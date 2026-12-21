@@ -50,6 +50,18 @@ body,
   touch-action: none;
 }
 
+.cinematic-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0) 58%,
+    rgba(6, 10, 18, 0.38) 100%
+  );
+}
+
 .hidden {
   display: none !important;
 }

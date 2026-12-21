@@ -1,5 +1,9 @@
 import './style.css';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   REVERE_LANDMARKS,
   getDistrictName,
@@ -24,6 +28,7 @@ interface AtmospherePreset {
   skyTop: number;
   skyMid: number;
   skyHorizon: number;
+  cloudColor: number;
   fogColor: number;
   fogNear: number;
   fogFar: number;
@@ -34,53 +39,72 @@ interface AtmospherePreset {
   hemiGround: number;
   hemiIntensity: number;
   headlightOpacity: number;
+  nightFactor: number;
+  bloomStrength: number;
+  bloomThreshold: number;
+  exposure: number;
 }
 
 const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
   golden: {
-    skyTop: 0x28456c,
-    skyMid: 0xa4716d,
-    skyHorizon: 0xf4b277,
-    fogColor: 0xdfa783,
-    fogNear: 360,
+    skyTop: 0x1e355e,
+    skyMid: 0xc26c76,
+    skyHorizon: 0xffb36b,
+    cloudColor: 0xffcfa0,
+    fogColor: 0xe69f7d,
+    fogNear: 340,
     fogFar: 1750,
-    sunColor: 0xffc78c,
-    sunIntensity: 2.4,
-    sunPos: [420, 165, -240],
-    hemiSky: 0xffe4c8,
-    hemiGround: 0x3b4856,
-    hemiIntensity: 1.0,
-    headlightOpacity: 0.16,
+    sunColor: 0xffc684,
+    sunIntensity: 2.65,
+    sunPos: [460, 125, -240],
+    hemiSky: 0xffd7b5,
+    hemiGround: 0x344354,
+    hemiIntensity: 1.05,
+    headlightOpacity: 0.22,
+    nightFactor: 0.0,
+    bloomStrength: 0.46,
+    bloomThreshold: 0.86,
+    exposure: 1.14,
   },
   day: {
-    skyTop: 0x2f7ec4,
-    skyMid: 0x7cb9e4,
-    skyHorizon: 0xd4eaf7,
-    fogColor: 0xc2e2f4,
-    fogNear: 440,
-    fogFar: 1950,
+    skyTop: 0x2072c4,
+    skyMid: 0x6ab4e8,
+    skyHorizon: 0xd4eefc,
+    cloudColor: 0xffffff,
+    fogColor: 0xc6e4f7,
+    fogNear: 460,
+    fogFar: 2050,
     sunColor: 0xfff8eb,
-    sunIntensity: 2.5,
+    sunIntensity: 2.55,
     sunPos: [260, 420, 180],
     hemiSky: 0xdcf0ff,
-    hemiGround: 0x4d5952,
-    hemiIntensity: 1.08,
+    hemiGround: 0x4d5b54,
+    hemiIntensity: 1.1,
     headlightOpacity: 0.0,
+    nightFactor: 0.0,
+    bloomStrength: 0.22,
+    bloomThreshold: 0.94,
+    exposure: 1.08,
   },
   night: {
-    skyTop: 0x060b16,
-    skyMid: 0x0e1a30,
-    skyHorizon: 0x1b2c47,
-    fogColor: 0x101c31,
-    fogNear: 210,
+    skyTop: 0x050914,
+    skyMid: 0x0d1b34,
+    skyHorizon: 0x1e2b4a,
+    cloudColor: 0x2b3e63,
+    fogColor: 0x0e182e,
+    fogNear: 200,
     fogFar: 1200,
-    sunColor: 0x89b2e6,
-    sunIntensity: 0.58,
-    sunPos: [-200, 280, -160],
-    hemiSky: 0x2c456b,
-    hemiGround: 0x0e141c,
-    hemiIntensity: 0.62,
-    headlightOpacity: 0.36,
+    sunColor: 0x89b8f2,
+    sunIntensity: 0.65,
+    sunPos: [-200, 240, -160],
+    hemiSky: 0x2e4c78,
+    hemiGround: 0x0d131d,
+    hemiIntensity: 0.68,
+    headlightOpacity: 0.44,
+    nightFactor: 1.0,
+    bloomStrength: 0.58,
+    bloomThreshold: 0.8,
+    exposure: 1.16,
   },
 };
 
@@ -127,12 +151,12 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.35 : 1.75));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 1.14;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(
@@ -142,13 +166,52 @@ async function bootstrap(): Promise<void> {
     2800
   );
 
+  // Cinematic GTA-style post-processing pipeline (half-res bloom for smooth phone FPS!)
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(
+      Math.max(1, Math.floor(window.innerWidth / 2)),
+      Math.max(1, Math.floor(window.innerHeight / 2))
+    ),
+    0.46,
+    0.55,
+    0.86
+  );
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+  let bloomEnabled = true;
+
+  // Live PMREMGenerator sky reflection cubemap (powers clearcoat cars, wet asphalt & glossy glass!)
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envScene = new THREE.Scene();
+  const envSky = createSkyDome();
+  envSky.mesh.scale.setScalar(0.05);
+  envScene.add(envSky.mesh);
+  let currentEnvRT: THREE.WebGLRenderTarget | null = null;
+
+  const rebuildEnvMap = (p: AtmospherePreset) => {
+    envSky.uniforms.topColor.value.setHex(p.skyTop);
+    envSky.uniforms.midColor.value.setHex(p.skyMid);
+    envSky.uniforms.horizonColor.value.setHex(p.skyHorizon);
+    envSky.uniforms.cloudColor.value.setHex(p.cloudColor);
+    envSky.uniforms.sunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
+    envSky.uniforms.sunColor.value.setHex(p.sunColor);
+    envSky.uniforms.uNightFactor.value = p.nightFactor;
+    const nextRT = pmrem.fromScene(envScene, 0.02);
+    scene.environment = nextRT.texture;
+    if (currentEnvRT) currentEnvRT.dispose();
+    currentEnvRT = nextRT;
+  };
+
   const skyDome = createSkyDome();
   scene.add(skyDome.mesh);
 
-  const hemiLight = new THREE.HemisphereLight(0xffe4c8, 0x3b4856, 1.0);
+  const hemiLight = new THREE.HemisphereLight(0xffd7b5, 0x344354, 1.05);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xffc78c, 2.4);
+  const sunLight = new THREE.DirectionalLight(0xffc684, 2.65);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(isTouchDevice ? 512 : 1024, isTouchDevice ? 512 : 1024);
   sunLight.shadow.camera.near = 20;
@@ -158,6 +221,7 @@ async function bootstrap(): Promise<void> {
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
+  sunLight.shadow.bias = -0.0005;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -226,8 +290,12 @@ async function bootstrap(): Promise<void> {
     skyDome.uniforms.topColor.value.setHex(p.skyTop);
     skyDome.uniforms.midColor.value.setHex(p.skyMid);
     skyDome.uniforms.horizonColor.value.setHex(p.skyHorizon);
+    skyDome.uniforms.cloudColor.value.setHex(p.cloudColor);
     skyDome.uniforms.sunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
+    skyDome.uniforms.uNightFactor.value = p.nightFactor;
+
+    rebuildEnvMap(p);
 
     scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
     sunLight.color.setHex(p.sunColor);
@@ -235,6 +303,10 @@ async function bootstrap(): Promise<void> {
     hemiLight.color.setHex(p.hemiSky);
     hemiLight.groundColor.setHex(p.hemiGround);
     hemiLight.intensity = p.hemiIntensity;
+    renderer.toneMappingExposure = p.exposure;
+    bloomPass.strength = p.bloomStrength;
+    bloomPass.threshold = p.bloomThreshold;
+
     world.setTimeAtmosphere(t);
     car.setHeadlightsIntensity(p.headlightOpacity);
     traffic.setNightOpacity(p.headlightOpacity * 0.75);
@@ -362,6 +434,15 @@ async function bootstrap(): Promise<void> {
     });
   });
 
+  (document.getElementById('toggle-bloom') as HTMLInputElement).addEventListener(
+    'change',
+    (e) => {
+      bloomEnabled = (e.target as HTMLInputElement).checked;
+      scene.environment = bloomEnabled && currentEnvRT ? currentEnvRT.texture : null;
+      showToast(bloomEnabled ? 'Bloom & Reflections ON' : 'Performance Mode (Bloom OFF)', 1.6);
+    }
+  );
+
   (document.getElementById('toggle-buildings') as HTMLInputElement).addEventListener(
     'change',
     (e) => {
@@ -485,9 +566,13 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(w, h);
+    composer.setSize(w, h);
+    bloomPass.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
   });
 
   applyAtmosphere('golden');
@@ -499,7 +584,7 @@ async function bootstrap(): Promise<void> {
     showToast(
       isTouchDevice
         ? 'Revere Beach Blvd · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Beach St Houses!'
-        : 'Welcome to Street Level · Revere! Try Jump ▾ to Beach Street Houses or Shirley Ave',
+        : 'Welcome to Street Level · Revere! Try Jump ▾ to Beach Street Houses or Shift for Nitro',
       3.8
     );
   }, 220);
@@ -508,6 +593,7 @@ async function bootstrap(): Promise<void> {
   const camTarget = new THREE.Vector3(car.x, 2, car.z);
   const desiredCamPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
+  let camRoll = 0;
 
   let lastTime = performance.now();
   let elapsed = 0;
@@ -533,6 +619,7 @@ async function bootstrap(): Promise<void> {
 
     world.update(dt, elapsed);
 
+    skyDome.uniforms.uTime.value = elapsed;
     skyDome.mesh.position.set(car.x, 0, car.z);
     const sunOff = ATMOSPHERES[timeOfDay].sunPos;
     sunLight.position.set(car.x + sunOff[0] * 0.45, sunOff[1], car.z + sunOff[2] * 0.45);
@@ -541,17 +628,23 @@ async function bootstrap(): Promise<void> {
 
     const fwdX = Math.sin(car.heading);
     const fwdZ = -Math.cos(car.heading);
+    let targetRoll = 0;
 
     if (cameraMode === 'chase') {
-      const dist = 11.2 + Math.abs(car.speed) * 0.14;
-      const height = 5.1 + Math.abs(car.speed) * 0.04;
+      const dist = 10.8 + Math.abs(car.speed) * 0.14;
+      const height = 4.85 + Math.abs(car.speed) * 0.038;
       desiredCamPos.set(car.x - fwdX * dist, height, car.z - fwdZ * dist);
-      desiredLook.set(car.x + fwdX * 15, 2.0, car.z + fwdZ * 15);
+      desiredLook.set(car.x + fwdX * 15.5, 1.95, car.z + fwdZ * 15.5);
       camPos.lerp(desiredCamPos, Math.min(1, dt * 6.5));
       camTarget.lerp(desiredLook, Math.min(1, dt * 9.5));
-      const targetFov = 62 + Math.min(14, Math.abs(car.speed) * 0.32) + (car.isBoosting ? 6 : 0);
+      const targetFov = 62 + Math.min(15, Math.abs(car.speed) * 0.34) + (car.isBoosting ? 7 : 0);
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
       camera.updateProjectionMatrix();
+      targetRoll = THREE.MathUtils.clamp(
+        -car.steerAngle * Math.min(1, Math.abs(car.speed) / 20) * (car.isDrifting ? 0.085 : 0.048),
+        -0.065,
+        0.065
+      );
     } else if (cameraMode === 'hood') {
       desiredCamPos.set(car.x + fwdX * 0.55, 1.62, car.z + fwdZ * 0.55);
       desiredLook.set(car.x + fwdX * 38, 1.55, car.z + fwdZ * 38);
@@ -573,8 +666,16 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    camRoll += (targetRoll - camRoll) * Math.min(1, dt * 7);
     camera.position.copy(camPos);
+    if (car.isBoosting && cameraMode !== 'aerial') {
+      camera.position.x += (Math.random() - 0.5) * 0.08;
+      camera.position.y += (Math.random() - 0.5) * 0.06;
+    }
     camera.lookAt(camTarget);
+    if (Math.abs(camRoll) > 0.0005) {
+      camera.rotateZ(camRoll);
+    }
 
     if (gameMode === 'run') {
       runTimer += dt;
@@ -655,7 +756,11 @@ async function bootstrap(): Promise<void> {
 
     audio.update(mph, car.isDrifting, car.isBoosting);
     minimap.render(car.x, car.z, car.heading, activeCheckpoint);
-    renderer.render(scene, camera);
+    if (bloomEnabled) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
   };
 
   requestAnimationFrame(tick);

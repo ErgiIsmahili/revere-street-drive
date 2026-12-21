@@ -8,7 +8,8 @@ import {
 import {
   FACADE_STYLE_COUNT,
   createBuildingFacadeTextures,
-  createOceanNormalTexture,
+  createOceanShaderMaterial,
+  createRadialGradientTexture,
   createRoadAsphaltTexture,
   createSidewalkTexture,
   createStorefrontSignTexture,
@@ -861,14 +862,17 @@ function buildRoadsAndSidewalks(): { roadsMesh: THREE.Mesh; sidewalksMesh: THREE
     }
   }
 
+  const { map: roadMap, roughnessMap: roadRoughMap } = createRoadAsphaltTexture();
   const roadsMesh = new THREE.Mesh(
     finalizeGeometry(roadBuf),
     new THREE.MeshStandardMaterial({
-      map: createRoadAsphaltTexture(),
-      roughness: 0.88,
-      metalness: 0.05,
+      map: roadMap,
+      roughnessMap: roadRoughMap,
+      roughness: 1.0,
+      metalness: 0.16,
+      envMapIntensity: 1.4,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.56,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     })
@@ -1227,7 +1231,7 @@ function buildParkedCars(parent: THREE.Group): void {
 function buildStreetlights(
   parent: THREE.Group,
   lampGlowMaterial: THREE.MeshBasicMaterial
-): void {
+): THREE.MeshBasicMaterial {
   const lampPositions: [number, number, number][] = [];
   for (const road of REVERE_CITY.roads) {
     if (road.t > 1) continue;
@@ -1262,15 +1266,30 @@ function buildStreetlights(
     }
   }
 
+  const lampPoolMat = new THREE.MeshBasicMaterial({
+    map: createRadialGradientTexture(
+      'rgba(255, 214, 140, 0.92)',
+      'rgba(255, 168, 76, 0.34)',
+      'rgba(255, 128, 36, 0)'
+    ),
+    transparent: true,
+    opacity: 0.24,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
   const count = lampPositions.length;
-  if (count === 0) return;
+  if (count === 0) return lampPoolMat;
 
   const poles = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.1, 0.15, 7.2, 6),
-    new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.55, metalness: 0.65 }),
+    new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.45, metalness: 0.72 }),
     count
   );
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.4, 8, 8), lampGlowMaterial, count);
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 8, 8), lampGlowMaterial, count);
+  const poolGeom = new THREE.PlaneGeometry(14.5, 14.5);
+  poolGeom.rotateX(-Math.PI / 2);
+  const pools = new THREE.InstancedMesh(poolGeom, lampPoolMat, count);
 
   const dummy = new THREE.Object3D();
   lampPositions.forEach(([x, z, ang], i) => {
@@ -1282,11 +1301,18 @@ function buildStreetlights(
     dummy.position.set(x, 7.25, z);
     dummy.updateMatrix();
     bulbs.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(x, 0.17, z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    pools.setMatrixAt(i, dummy.matrix);
   });
 
   poles.instanceMatrix.needsUpdate = true;
   bulbs.instanceMatrix.needsUpdate = true;
-  parent.add(poles, bulbs);
+  pools.instanceMatrix.needsUpdate = true;
+  parent.add(poles, bulbs, pools);
+  return lampPoolMat;
 }
 
 function buildParkTrees(parent: THREE.Group): void {
@@ -1323,31 +1349,59 @@ function buildParkTrees(parent: THREE.Group): void {
   if (count === 0) return;
 
   const trunks = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.22, 0.34, 3.0, 6),
-    new THREE.MeshStandardMaterial({ color: 0x544030, roughness: 0.95 }),
+    new THREE.CylinderGeometry(0.22, 0.34, 3.1, 6),
+    new THREE.MeshStandardMaterial({ color: 0x544030, roughness: 0.94 }),
     count
   );
   const canopies = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(2.6, 1),
-    new THREE.MeshStandardMaterial({ color: 0x3b6c46, roughness: 0.86 }),
+    new THREE.DodecahedronGeometry(2.55, 1),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }),
+    count
+  );
+  const canopiesTop = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1.9, 1),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }),
     count
   );
 
+  const foliagePalette = [0x356942, 0x457b4a, 0x2d5a3b, 0x568247, 0x3e7149];
+  const topPalette = [0x4c8952, 0x5f9655, 0x3e754a, 0x709950, 0x528b59];
   const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+
   spots.forEach(([x, z, scale], i) => {
-    dummy.position.set(x, 1.5 * scale, z);
+    dummy.position.set(x, 1.55 * scale, z);
     dummy.scale.set(scale, scale, scale);
     dummy.rotation.set(0, i * 0.9, 0);
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(x, 4.15 * scale, z);
-    dummy.scale.set(scale * 1.15, scale, scale * 1.15);
+    dummy.position.set(x, 4.05 * scale, z);
+    dummy.scale.set(scale * 1.18, scale * 0.96, scale * 1.18);
     dummy.updateMatrix();
     canopies.setMatrixAt(i, dummy.matrix);
+    col.setHex(foliagePalette[i % foliagePalette.length]);
+    canopies.setColorAt(i, col);
+
+    const ang = i * 1.7;
+    dummy.position.set(
+      x + Math.cos(ang) * 0.65 * scale,
+      5.55 * scale,
+      z + Math.sin(ang) * 0.65 * scale
+    );
+    dummy.scale.set(scale * 1.02, scale * 0.92, scale * 1.02);
+    dummy.updateMatrix();
+    canopiesTop.setMatrixAt(i, dummy.matrix);
+    col.setHex(topPalette[i % topPalette.length]);
+    canopiesTop.setColorAt(i, col);
   });
 
-  parent.add(trunks, canopies);
+  trunks.instanceMatrix.needsUpdate = true;
+  canopies.instanceMatrix.needsUpdate = true;
+  canopiesTop.instanceMatrix.needsUpdate = true;
+  if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
+  if (canopiesTop.instanceColor) canopiesTop.instanceColor.needsUpdate = true;
+  parent.add(trunks, canopies, canopiesTop);
 }
 
 function buildLandmarkBeacons(): THREE.Group {
@@ -1468,21 +1522,14 @@ export async function buildRevereWorld(
   westSkirt.position.set(-1600, -0.35, 0);
   group.add(westSkirt);
 
-  const oceanTex = createOceanNormalTexture();
-  oceanTex.repeat.set(38, 38);
+  const oceanShader = createOceanShaderMaterial();
+  oceanShader.uniforms.uShoreX.value = worldW / 2 - 15;
   const oceanMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(3800, 6500),
-    new THREE.MeshStandardMaterial({
-      color: 0x1a5e78,
-      map: oceanTex,
-      roughness: 0.22,
-      metalness: 0.38,
-      transparent: true,
-      opacity: 0.88,
-    })
+    oceanShader.material
   );
   oceanMesh.rotation.x = -Math.PI / 2;
-  oceanMesh.position.set(worldW / 2 + 1890, -0.15, 0);
+  oceanMesh.position.set(worldW / 2 + 1890, -0.14, 0);
   group.add(oceanMesh);
 
   onProgress?.(42, 'Constructing 3,931 Revere houses with gable roofs, porches & sampled colors…');
@@ -1526,14 +1573,16 @@ export async function buildRevereWorld(
   const buildingMaterials: THREE.MeshStandardMaterial[] = [];
   for (let s = 0; s < FACADE_STYLE_COUNT; s++) {
     if (wallBatches[s].indices.length === 0) continue;
-    const { map, emissiveMap } = createBuildingFacadeTextures(s);
+    const { map, emissiveMap, roughnessMap } = createBuildingFacadeTextures(s);
     const mat = new THREE.MeshStandardMaterial({
       map,
-      emissive: new THREE.Color(0xffd088),
+      roughnessMap,
+      emissive: new THREE.Color(0xffd28c),
       emissiveMap,
-      emissiveIntensity: 0.5,
-      roughness: s === 0 ? 0.44 : 0.82,
-      metalness: s === 0 ? 0.24 : 0.04,
+      emissiveIntensity: 0.62,
+      roughness: 1.0,
+      metalness: s === 0 ? 0.36 : 0.14,
+      envMapIntensity: s === 0 ? 1.45 : 1.15,
     });
     buildingMaterials.push(mat);
     const mesh = new THREE.Mesh(finalizeGeometry(wallBatches[s]), mat);
@@ -1560,8 +1609,8 @@ export async function buildRevereWorld(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: createShingleRoofTexture(),
-        roughness: 0.9,
-        metalness: 0.04,
+        roughness: 0.88,
+        metalness: 0.05,
       })
     );
     pitchedRoofMesh.castShadow = true;
@@ -1572,7 +1621,7 @@ export async function buildRevereWorld(
   if (trimPorchBuf.indices.length > 0) {
     const trimMesh = new THREE.Mesh(
       finalizeGeometry(trimPorchBuf),
-      new THREE.MeshStandardMaterial({ color: 0xedeae2, roughness: 0.78, metalness: 0.04 })
+      new THREE.MeshStandardMaterial({ color: 0xedeae2, roughness: 0.74, metalness: 0.06 })
     );
     trimMesh.castShadow = true;
     trimMesh.receiveShadow = true;
@@ -1615,8 +1664,8 @@ export async function buildRevereWorld(
   buildStreetProps(group);
   buildParkedCars(group);
 
-  const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a });
-  buildStreetlights(group, lampGlowMaterial);
+  const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
+  const lampPoolMat = buildStreetlights(group, lampGlowMaterial);
   buildParkTrees(group);
 
   const beaconsGroup = buildLandmarkBeacons();
@@ -1635,7 +1684,7 @@ export async function buildRevereWorld(
       vectorGround.visible = false;
       roadsMesh.visible = true;
       sidewalksMesh.visible = true;
-      roadMat.opacity = 0.44;
+      roadMat.opacity = 0.56;
       walkMat.opacity = 0.5;
     } else if (mode === 'satellite') {
       aerialGround.visible = true;
@@ -1653,22 +1702,43 @@ export async function buildRevereWorld(
   };
 
   const setTimeAtmosphere = (time: TimeOfDay) => {
-    const emitLevel = time === 'night' ? 1.45 : time === 'golden' ? 0.52 : 0.1;
+    const emitLevel = time === 'night' ? 1.55 : time === 'golden' ? 0.62 : 0.08;
     for (const mat of buildingMaterials) {
       mat.emissiveIntensity = emitLevel;
     }
-    lampGlowMaterial.color.setHex(
-      time === 'night' ? 0xffe49e : time === 'golden' ? 0xffcb7a : 0x9aa4ad
-    );
+    if (time === 'night') {
+      lampGlowMaterial.color.setRGB(1.85, 1.48, 0.88);
+      lampPoolMat.opacity = 0.44;
+      oceanShader.uniforms.uDeepColor.value.setHex(0x041221);
+      oceanShader.uniforms.uShallowColor.value.setHex(0x0b2c44);
+      oceanShader.uniforms.uSkyColor.value.setHex(0x1e355a);
+      oceanShader.uniforms.uSunColor.value.setHex(0x88b8ff);
+      oceanShader.uniforms.uSunDir.value.set(-200, 240, -160).normalize();
+    } else if (time === 'golden') {
+      lampGlowMaterial.color.setRGB(1.48, 1.12, 0.66);
+      lampPoolMat.opacity = 0.24;
+      oceanShader.uniforms.uDeepColor.value.setHex(0x0a3048);
+      oceanShader.uniforms.uShallowColor.value.setHex(0x1f7c8a);
+      oceanShader.uniforms.uSkyColor.value.setHex(0xff9a6c);
+      oceanShader.uniforms.uSunColor.value.setHex(0xffd28a);
+      oceanShader.uniforms.uSunDir.value.set(460, 125, -240).normalize();
+    } else {
+      lampGlowMaterial.color.setHex(0x9aa4ad);
+      lampPoolMat.opacity = 0.0;
+      oceanShader.uniforms.uDeepColor.value.setHex(0x0b4b75);
+      oceanShader.uniforms.uShallowColor.value.setHex(0x2899aa);
+      oceanShader.uniforms.uSkyColor.value.setHex(0xb8e0f7);
+      oceanShader.uniforms.uSunColor.value.setHex(0xfff6e0);
+      oceanShader.uniforms.uSunDir.value.set(260, 420, 180).normalize();
+    }
     const aerialMat = aerialGround.material as THREE.MeshStandardMaterial;
     aerialMat.color.setHex(
-      time === 'night' ? 0x62728e : time === 'golden' ? 0xffead4 : 0xffffff
+      time === 'night' ? 0x566785 : time === 'golden' ? 0xffe4cb : 0xffffff
     );
   };
 
-  const update = (dt: number, elapsed: number) => {
-    oceanTex.offset.x += dt * 0.04;
-    oceanTex.offset.y += dt * 0.018;
+  const update = (_dt: number, elapsed: number) => {
+    oceanShader.uniforms.uTime.value = elapsed;
 
     const cycle = elapsed % 10;
     trafficSignals.greenMat.color.setHex(cycle < 5.5 ? 0x22c55e : 0x0d2b18);

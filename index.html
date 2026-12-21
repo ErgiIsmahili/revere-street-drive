@@ -13,6 +13,7 @@
 <body>
   <div id="app">
     <canvas id="revere-canvas" class="full-viewport" aria-label="3D driving view of Revere, Massachusetts"></canvas>
+    <div class="cinematic-vignette" aria-hidden="true"></div>
 
     <!-- Loading screen -->
     <div id="loading-overlay" class="overlay-screen">
@@ -126,9 +127,9 @@
       <div class="setting-group">
         <div class="setting-label">Time of Day (T)</div>
         <div id="time-picker" class="chip-grid">
-          <button class="chip-btn active" data-time="golden" type="button">Golden Hour</button>
+          <button class="chip-btn active" data-time="golden" type="button">Vice Sunset</button>
           <button class="chip-btn" data-time="day" type="button">Coastal Day</button>
-          <button class="chip-btn" data-time="night" type="button">Night Drive</button>
+          <button class="chip-btn" data-time="night" type="button">Midnight Neon</button>
         </div>
       </div>
 
@@ -142,6 +143,10 @@
       </div>
 
       <div class="setting-group">
+        <label class="toggle-row">
+          <span>Bloom &amp; Reflections</span>
+          <input id="toggle-bloom" type="checkbox" checked />
+        </label>
         <label class="toggle-row">
           <span>3D Buildings</span>
           <input id="toggle-buildings" type="checkbox" checked />
