@@ -4,7 +4,7 @@ export class MinimapRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private mapCache: HTMLCanvasElement;
-  private cacheScale = 0.28; // pixels per world meter in offscreen cache
+  private cacheScale = 0.22; // pixels per world meter in offscreen cache
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -13,7 +13,7 @@ export class MinimapRenderer {
   }
 
   private buildStaticMapCache(): HTMLCanvasElement {
-    const { worldW, worldD } = REVERE_CITY.meta;
+    const { worldW, worldD, coast } = REVERE_CITY.meta;
     const cw = Math.ceil(worldW * this.cacheScale);
     const ch = Math.ceil(worldD * this.cacheScale);
     const c = document.createElement('canvas');
@@ -28,26 +28,43 @@ export class MinimapRenderer {
     ctx.fillStyle = '#151c24';
     ctx.fillRect(0, 0, cw, ch);
 
-    // Atlantic Ocean strip on Revere's eastern edge
-    ctx.fillStyle = '#0f384d';
-    ctx.beginPath();
-    ctx.moveTo(toX(840), 0);
-    ctx.lineTo(cw, 0);
-    ctx.lineTo(cw, ch);
-    ctx.lineTo(toX(885), ch);
-    ctx.quadraticCurveTo(toX(815), toY(120), toX(925), toY(-680));
-    ctx.lineTo(toX(990), 0);
-    ctx.closePath();
-    ctx.fill();
+    // Atlantic Ocean east of Revere's actual curving coastline (Beachmont -> Revere Beach -> Point of Pines)
+    if (coast && coast.length >= 2) {
+      ctx.fillStyle = '#0f384d';
+      ctx.beginPath();
+      ctx.moveTo(toX(coast[0][0]), 0);
+      for (const [cx, cz] of coast) {
+        ctx.lineTo(toX(cx), toY(cz));
+      }
+      ctx.lineTo(toX(coast[coast.length - 1][0]), ch);
+      ctx.lineTo(cw, ch);
+      ctx.lineTo(cw, 0);
+      ctx.closePath();
+      ctx.fill();
 
-    // Sandy beach band
-    ctx.strokeStyle = '#c8b288';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(toX(875), ch);
-    ctx.quadraticCurveTo(toX(800), toY(120), toX(912), toY(-680));
-    ctx.lineTo(toX(975), 0);
-    ctx.stroke();
+      // Sandy beach band
+      ctx.strokeStyle = '#c8b288';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(toX(coast[0][0]) - 2, toY(coast[0][1]));
+      for (let i = 1; i < coast.length; i++) {
+        ctx.lineTo(toX(coast[i][0]) - 2, toY(coast[i][1]));
+      }
+      ctx.stroke();
+    }
+
+    // Real beach polygons
+    ctx.fillStyle = 'rgba(210, 190, 145, 0.5)';
+    for (const poly of REVERE_CITY.beaches) {
+      if (poly.length < 3) continue;
+      ctx.beginPath();
+      ctx.moveTo(toX(poly[0][0]), toY(poly[0][1]));
+      for (let i = 1; i < poly.length; i++) {
+        ctx.lineTo(toX(poly[i][0]), toY(poly[i][1]));
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
 
     // Parks
     ctx.fillStyle = 'rgba(54, 114, 78, 0.55)';

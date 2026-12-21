@@ -17,6 +17,7 @@ import {
 } from './game/cityBuilder';
 import { CarController, CarModelId, DriveInputs } from './game/carController';
 import { TrafficSystem } from './game/traffic';
+import { NpcSystem } from './game/npcs';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
@@ -151,8 +152,23 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.35 : 1.75));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  const getViewportSize = () => {
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(
+      1,
+      Math.round(rect.width || window.visualViewport?.width || window.innerWidth || 1)
+    );
+    const h = Math.max(
+      1,
+      Math.round(rect.height || window.visualViewport?.height || window.innerHeight || 1)
+    );
+    const dpr = Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 1.75);
+    return { w, h, dpr };
+  };
+
+  const initView = getViewportSize();
+  renderer.setPixelRatio(initView.dpr);
+  renderer.setSize(initView.w, initView.h, false);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -161,18 +177,20 @@ async function bootstrap(): Promise<void> {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(
     62,
-    window.innerWidth / window.innerHeight,
+    initView.w / initView.h,
     0.4,
-    2800
+    3800
   );
 
   // Cinematic GTA-style post-processing pipeline (half-res bloom for smooth phone FPS!)
   const composer = new EffectComposer(renderer);
+  composer.setPixelRatio(initView.dpr);
+  composer.setSize(initView.w, initView.h);
   composer.addPass(new RenderPass(scene, camera));
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(
-      Math.max(1, Math.floor(window.innerWidth / 2)),
-      Math.max(1, Math.floor(window.innerHeight / 2))
+      Math.max(1, Math.floor((initView.w * initView.dpr) / 2)),
+      Math.max(1, Math.floor((initView.h * initView.dpr) / 2))
     ),
     0.46,
     0.55,
@@ -181,6 +199,30 @@ async function bootstrap(): Promise<void> {
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
   let bloomEnabled = true;
+
+  let lastViewW = initView.w;
+  let lastViewH = initView.h;
+  let lastViewDpr = initView.dpr;
+
+  const syncViewportSize = () => {
+    const { w, h, dpr } = getViewportSize();
+    if (w === lastViewW && h === lastViewH && Math.abs(dpr - lastViewDpr) < 0.01) {
+      return;
+    }
+    lastViewW = w;
+    lastViewH = h;
+    lastViewDpr = dpr;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(w, h, false);
+    composer.setPixelRatio(dpr);
+    composer.setSize(w, h);
+    bloomPass.setSize(
+      Math.max(1, Math.floor((w * dpr) / 2)),
+      Math.max(1, Math.floor((h * dpr) / 2))
+    );
+  };
 
   // Live PMREMGenerator sky reflection cubemap (powers clearcoat cars, wet asphalt & glossy glass!)
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -233,6 +275,8 @@ async function bootstrap(): Promise<void> {
   car.teleport(startStop.x, startStop.z, startStop.heading);
 
   const traffic = new TrafficSystem(scene);
+  const npcs = new NpcSystem(scene, isTouchDevice ? 54 : 74);
+  npcs.initAround(startStop.x, startStop.z);
   const minimap = new MinimapRenderer(
     document.getElementById('minimap-canvas') as HTMLCanvasElement
   );
@@ -371,6 +415,7 @@ async function bootstrap(): Promise<void> {
     btn.innerHTML = `<span class="travel-item-title">${lm.name}</span><span class="travel-item-sub">${lm.blurb}</span>`;
     btn.addEventListener('click', () => {
       car.teleport(lm.x, lm.z, lm.heading);
+      npcs.initAround(lm.x, lm.z);
       travelPanel.classList.add('hidden');
       showToast(`Jumped to ${lm.name}`);
     });
@@ -492,6 +537,7 @@ async function bootstrap(): Promise<void> {
       applyMapLayer(order[(order.indexOf(mapLayer) + 1) % order.length]);
     } else if (e.code === 'KeyH') {
       audio.playHorn();
+      npcs.reactToHorn(car.x, car.z);
     } else if (e.code === 'KeyU') {
       const on = audio.toggle();
       btnAudio.textContent = on ? '🔊' : '🔇';
@@ -556,6 +602,7 @@ async function bootstrap(): Promise<void> {
       btnAudio.textContent = '🔊';
     }
     audio.playHorn();
+    npcs.reactToHorn(car.x, car.z);
   });
 
   document.getElementById('touch-reset')!.addEventListener('pointerdown', (e) => {
@@ -565,15 +612,22 @@ async function bootstrap(): Promise<void> {
     showToast(`Reset onto ${snapped.roadName}`, 1.8);
   });
 
-  window.addEventListener('resize', () => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-    composer.setSize(w, h);
-    bloomPass.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
-  });
+  const scheduleViewportSync = () => {
+    syncViewportSize();
+    // Mobile browsers (especially iOS Safari) animate viewport dimensions across several frames on rotation
+    requestAnimationFrame(syncViewportSize);
+    setTimeout(syncViewportSize, 120);
+    setTimeout(syncViewportSize, 320);
+    setTimeout(syncViewportSize, 650);
+  };
+
+  window.addEventListener('resize', scheduleViewportSync);
+  window.addEventListener('orientationchange', scheduleViewportSync);
+  window.visualViewport?.addEventListener('resize', scheduleViewportSync);
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => syncViewportSize());
+    ro.observe(document.getElementById('app')!);
+  }
 
   applyAtmosphere('golden');
   setProgress(100, 'Ready to drive Revere!');
@@ -583,8 +637,8 @@ async function bootstrap(): Promise<void> {
     bottomHud.classList.remove('hidden');
     showToast(
       isTouchDevice
-        ? 'Revere Beach Blvd · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Beach St Houses!'
-        : 'Welcome to Street Level · Revere! Try Jump ▾ to Beach Street Houses or Shift for Nitro',
+        ? 'Revere Beach Blvd · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Point of Pines or Beach St!'
+        : 'Welcome to Street Level · Revere! Try Jump ▾ to Point of Pines or Shift for Nitro',
       3.8
     );
   }, 220);
@@ -601,6 +655,7 @@ async function bootstrap(): Promise<void> {
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
+    syncViewportSize();
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     elapsed += dt;
@@ -616,6 +671,7 @@ async function bootstrap(): Promise<void> {
       car.vx *= 0.65;
       car.vz *= 0.65;
     }
+    npcs.update(dt, car.x, car.z);
 
     world.update(dt, elapsed);
 
@@ -629,19 +685,26 @@ async function bootstrap(): Promise<void> {
     const fwdX = Math.sin(car.heading);
     const fwdZ = -Math.cos(car.heading);
     let targetRoll = 0;
+    const portraitFovBoost = camera.aspect < 1 ? Math.min(18, (1 - camera.aspect) * 28) : 0;
 
     if (cameraMode === 'chase') {
-      const dist = 10.8 + Math.abs(car.speed) * 0.14;
-      const height = 4.85 + Math.abs(car.speed) * 0.038;
+      const absSpeed = Math.abs(car.speed);
+      const dist = 10.6 + Math.min(7.5, absSpeed * 0.085);
+      const height = 4.75 + Math.min(2.2, absSpeed * 0.024);
       desiredCamPos.set(car.x - fwdX * dist, height, car.z - fwdZ * dist);
-      desiredLook.set(car.x + fwdX * 15.5, 1.95, car.z + fwdZ * 15.5);
-      camPos.lerp(desiredCamPos, Math.min(1, dt * 6.5));
-      camTarget.lerp(desiredLook, Math.min(1, dt * 9.5));
-      const targetFov = 62 + Math.min(15, Math.abs(car.speed) * 0.34) + (car.isBoosting ? 7 : 0);
+      desiredLook.set(car.x + fwdX * (15.5 + absSpeed * 0.12), 1.95, car.z + fwdZ * (15.5 + absSpeed * 0.12));
+      if (camPos.distanceToSquared(desiredCamPos) > 1600) {
+        camPos.copy(desiredCamPos);
+        camTarget.copy(desiredLook);
+      } else {
+        camPos.lerp(desiredCamPos, Math.min(1, dt * 7.5));
+        camTarget.lerp(desiredLook, Math.min(1, dt * 11.0));
+      }
+      const targetFov = 62 + portraitFovBoost + Math.min(20, absSpeed * 0.24) + (car.isBoosting ? 7 : 0);
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
       camera.updateProjectionMatrix();
       targetRoll = THREE.MathUtils.clamp(
-        -car.steerAngle * Math.min(1, Math.abs(car.speed) / 20) * (car.isDrifting ? 0.085 : 0.048),
+        -car.steerAngle * Math.min(1, absSpeed / 26) * (car.isDrifting ? 0.085 : 0.045),
         -0.065,
         0.065
       );
@@ -650,7 +713,7 @@ async function bootstrap(): Promise<void> {
       desiredLook.set(car.x + fwdX * 38, 1.55, car.z + fwdZ * 38);
       camPos.copy(desiredCamPos);
       camTarget.lerp(desiredLook, Math.min(1, dt * 18));
-      const targetFov = 72 + (car.isBoosting ? 5 : 0);
+      const targetFov = 72 + portraitFovBoost * 0.65 + Math.min(10, Math.abs(car.speed) * 0.12) + (car.isBoosting ? 5 : 0);
       if (Math.abs(camera.fov - targetFov) > 0.1) {
         camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
         camera.updateProjectionMatrix();
@@ -660,8 +723,9 @@ async function bootstrap(): Promise<void> {
       desiredLook.set(car.x + fwdX * 18, 0, car.z + fwdZ * 18);
       camPos.lerp(desiredCamPos, Math.min(1, dt * 4.5));
       camTarget.lerp(desiredLook, Math.min(1, dt * 6.5));
-      if (Math.abs(camera.fov - 54) > 0.1) {
-        camera.fov += (54 - camera.fov) * Math.min(1, dt * 6);
+      const aerialFov = 54 + portraitFovBoost * 0.5;
+      if (Math.abs(camera.fov - aerialFov) > 0.1) {
+        camera.fov += (aerialFov - camera.fov) * Math.min(1, dt * 6);
         camera.updateProjectionMatrix();
       }
     }
@@ -721,15 +785,17 @@ async function bootstrap(): Promise<void> {
         ? 'R'
         : mph < 2
         ? 'N'
-        : mph < 18
+        : mph < 32
         ? '1'
-        : mph < 34
+        : mph < 60
         ? '2'
-        : mph < 52
+        : mph < 92
         ? '3'
-        : mph < 68
+        : mph < 128
         ? '4'
-        : '5';
+        : mph < 162
+        ? '5'
+        : '6';
     boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
     driftPill.classList.toggle('hidden', !car.isDrifting);
     compassEl.textContent = compassCardinal(car.heading);

@@ -6,133 +6,140 @@ export interface FacadeTextures {
   roughnessMap: THREE.CanvasTexture;
 }
 
+type FacadeLayout =
+  | 'curtain'
+  | 'storefront'
+  | 'brickApt'
+  | 'colonial'
+  | 'cape'
+  | 'vinylMulti'
+  | 'ranch'
+  | 'garage';
+
 interface StyleSpec {
   baseColor: string;
   accentColor: string;
   trimColor: string;
+  doorColor: string;
   shutterColor?: string;
-  windowColor: string;
   litChance: number;
-  cols: number;
-  rows: number;
   siding: 'curtain' | 'brick' | 'shingle' | 'clapboard';
-  hasStorefront: boolean;
+  layout: FacadeLayout;
   tintMask?: boolean;
 }
 
-/** Index of the neutral clapboard facade that is tinted per-house by audited street-photo colors. */
+/** Neutral clapboard & shingle/vinyl styles recolored per-house from Mapillary street photos. */
 export const PHOTO_TINT_STYLE = 8;
+export const PHOTO_TINT_STYLE_ALT = 9;
 /** Linear-space value of the neutral siding gray (#c8c8c8) used to normalize the tint. */
 export const PHOTO_TINT_BASE_LINEAR = 0.5776;
 
-export const FACADE_STYLE_COUNT = 9;
+export const FACADE_STYLE_COUNT = 10;
 
 const STYLE_SPECS: StyleSpec[] = [
+  // 0: Beachfront modern coastal tower (Revere Beach Blvd / Wonderland)
   {
-    baseColor: '#d7dde3',
-    accentColor: '#b0bcc8',
+    baseColor: '#d5dde4',
+    accentColor: '#aebbc7',
     trimColor: '#f1f5f8',
-    windowColor: '#2a4860',
-    litChance: 0.48,
-    cols: 6,
-    rows: 7,
-    siding: 'curtain',
-    hasStorefront: true,
-  },
-  {
-    baseColor: '#984a3b',
-    accentColor: '#7a382c',
-    trimColor: '#dfd6c5',
-    windowColor: '#25313c',
-    litChance: 0.56,
-    cols: 5,
-    rows: 5,
-    siding: 'brick',
-    hasStorefront: true,
-  },
-  {
-    baseColor: '#a8674c',
-    accentColor: '#8d533b',
-    trimColor: '#e4dac8',
-    windowColor: '#24303a',
-    litChance: 0.48,
-    cols: 5,
-    rows: 5,
-    siding: 'brick',
-    hasStorefront: false,
-  },
-  {
-    baseColor: '#667e94',
-    accentColor: '#52687c',
-    trimColor: '#f3f6f8',
-    shutterColor: '#1f3142',
-    windowColor: '#223240',
+    doorColor: '#253340',
     litChance: 0.44,
-    cols: 4,
-    rows: 4,
-    siding: 'clapboard',
-    hasStorefront: false,
+    siding: 'curtain',
+    layout: 'curtain',
   },
+  // 1: Broadway / Shirley Ave brick commercial storefront
   {
-    baseColor: '#ded4be',
-    accentColor: '#c7ba9f',
-    trimColor: '#f8f5ee',
-    shutterColor: '#234232',
-    windowColor: '#263744',
-    litChance: 0.42,
-    cols: 4,
-    rows: 4,
-    siding: 'clapboard',
-    hasStorefront: false,
+    baseColor: '#964c3d',
+    accentColor: '#7b3c30',
+    trimColor: '#dfd6c5',
+    doorColor: '#1f2429',
+    litChance: 0.48,
+    siding: 'brick',
+    layout: 'storefront',
   },
+  // 2: Classic Revere red/tan brick apartment building
   {
-    baseColor: '#87988d',
-    accentColor: '#708176',
-    trimColor: '#f1f3ee',
-    shutterColor: '#2c353d',
-    windowColor: '#24353f',
-    litChance: 0.4,
-    cols: 4,
-    rows: 4,
-    siding: 'clapboard',
-    hasStorefront: false,
+    baseColor: '#a4654b',
+    accentColor: '#89513b',
+    trimColor: '#e5dccb',
+    doorColor: '#2a1d17',
+    litChance: 0.36,
+    siding: 'brick',
+    layout: 'brickApt',
   },
+  // 3: New England Colonial clapboard (coastal slate blue + white trim + crimson door)
   {
-    baseColor: '#d9c48d',
-    accentColor: '#c2ac74',
-    trimColor: '#faf6ec',
-    shutterColor: '#2f3d4c',
-    windowColor: '#253543',
-    litChance: 0.42,
-    cols: 4,
-    rows: 4,
+    baseColor: '#6d8295',
+    accentColor: '#5a6f82',
+    trimColor: '#f6f7f5',
+    doorColor: '#7c2424',
+    shutterColor: '#1f2e3d',
+    litChance: 0.32,
     siding: 'clapboard',
-    hasStorefront: false,
+    layout: 'colonial',
   },
+  // 4: Point of Pines / Cape Cod weathered cedar shingle cottage (natural gray-brown shakes)
   {
-    baseColor: '#9b9387',
-    accentColor: '#81796d',
-    trimColor: '#ede8dd',
-    shutterColor: '#2a3c48',
-    windowColor: '#2c3b47',
-    litChance: 0.34,
-    cols: 4,
-    rows: 3,
+    baseColor: '#9b9183',
+    accentColor: '#81786b',
+    trimColor: '#f5f3ec',
+    doorColor: '#1f4959',
+    litChance: 0.3,
     siding: 'shingle',
-    hasStorefront: false,
+    layout: 'cape',
   },
+  // 5: Revere vinyl siding 2-family / triple-decker (warm cream/sandstone, clean modern trim, no shutters)
   {
-    // PHOTO_TINT_STYLE: neutral gray clapboard; siding is recolored per house from Mapillary audit.
-    baseColor: '#c8c8c8',
-    accentColor: '#b6b6b6',
+    baseColor: '#ded6c4',
+    accentColor: '#c8bea8',
     trimColor: '#fbfaf6',
-    shutterColor: '#2a2f36',
-    windowColor: '#253543',
-    litChance: 0.42,
-    cols: 4,
-    rows: 4,
+    doorColor: '#263848',
+    litChance: 0.34,
     siding: 'clapboard',
-    hasStorefront: false,
+    layout: 'vinylMulti',
+  },
+  // 6: West / North Revere post-war Ranch / Split-level (sage siding + brick skirt + garage door)
+  {
+    baseColor: '#8e9d91',
+    accentColor: '#77877a',
+    trimColor: '#f4f5f0',
+    doorColor: '#5a2e22',
+    shutterColor: '#2a3630',
+    litChance: 0.28,
+    siding: 'clapboard',
+    layout: 'ranch',
+  },
+  // 7: Detached garage / beach shed (white/gray clapboard + overhead carriage garage door)
+  {
+    baseColor: '#d2cec4',
+    accentColor: '#bbb6aa',
+    trimColor: '#f5f4ef',
+    doorColor: '#eceae4',
+    litChance: 0.08,
+    siding: 'clapboard',
+    layout: 'garage',
+  },
+  // 8: PHOTO_TINT_STYLE — Mapillary photo-tinted clapboard Colonial / 2-family (with subtle shutters)
+  {
+    baseColor: '#c8c8c8',
+    accentColor: '#b7b7b7',
+    trimColor: '#fbfaf6',
+    doorColor: '#3a2720',
+    shutterColor: '#2a313a',
+    litChance: 0.32,
+    siding: 'clapboard',
+    layout: 'colonial',
+    tintMask: true,
+  },
+  // 9: PHOTO_TINT_STYLE_ALT — Mapillary photo-tinted shingle / vinyl cottage & multi-family (no shutters)
+  {
+    baseColor: '#c8c8c8',
+    accentColor: '#b5b5b5',
+    trimColor: '#f8f7f2',
+    doorColor: '#1f364a',
+    litChance: 0.3,
+    siding: 'shingle',
+    layout: 'vinylMulti',
     tintMask: true,
   },
 ];
@@ -145,8 +152,182 @@ function seededRand(seed: number): () => number {
   };
 }
 
+function drawHouseWindow(
+  ctx: CanvasRenderingContext2D,
+  ectx: CanvasRenderingContext2D,
+  rctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  trimColor: string,
+  shutterColor: string | undefined,
+  isLit: boolean,
+  rand: () => number,
+  mullions = true
+): void {
+  if (shutterColor) {
+    const sw = Math.max(7, Math.round(w * 0.28));
+    ctx.fillStyle = shutterColor;
+    ctx.fillRect(x - sw - 3, y, sw, h);
+    ctx.fillRect(x + w + 3, y, sw, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    for (let ly = y + 4; ly < y + h - 3; ly += 6) {
+      ctx.fillRect(x - sw - 2, ly, sw - 2, 1.5);
+      ctx.fillRect(x + w + 4, ly, sw - 2, 1.5);
+    }
+  }
+
+  // Subtle drop shadow + crisp white casing & sill
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(x - 3, y - 3, w + 6, h + 8);
+  ctx.fillStyle = trimColor;
+  ctx.fillRect(x - 4, y - 5, w + 8, 5);
+  ctx.fillRect(x - 5, y + h, w + 10, 6);
+  ctx.fillRect(x - 3, y, 3, h);
+  ctx.fillRect(x + w, y, 3, h);
+
+  // Glossy glass roughness
+  rctx.fillStyle = '#181818';
+  rctx.fillRect(x, y, w, h);
+
+  const grad = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
+  if (isLit) {
+    grad.addColorStop(0, '#8d7d60');
+    grad.addColorStop(1, '#3e372b');
+  } else {
+    grad.addColorStop(0, '#3a5163');
+    grad.addColorStop(1, '#151f28');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(x, y, w, h);
+
+  // Occasional pulled interior shade/blinds
+  if (rand() < 0.45) {
+    ctx.fillStyle = 'rgba(242,238,228,0.28)';
+    ctx.fillRect(x + 1, y + 1, w - 2, h * (0.25 + rand() * 0.25));
+  }
+
+  // Diagonal sky reflection
+  ctx.fillStyle = 'rgba(215, 236, 250, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(x, y + h * 0.45);
+  ctx.lineTo(x + w * 0.65, y);
+  ctx.lineTo(x + w * 0.88, y);
+  ctx.lineTo(x, y + h * 0.7);
+  ctx.closePath();
+  ctx.fill();
+
+  // Double-hung sash bar & muntins
+  ctx.fillStyle = trimColor;
+  ctx.fillRect(x, y + Math.round(h * 0.48), w, 2.5);
+  if (mullions && w >= 24) {
+    ctx.fillRect(x + Math.round(w * 0.5) - 1, y, 1.5, h);
+  }
+
+  if (isLit) {
+    ectx.fillStyle = rand() > 0.35 ? '#ffd68c' : '#ffedc2';
+    ectx.fillRect(x + 2, y + 2, w - 4, h - 4);
+  }
+}
+
+function drawEntryDoor(
+  ctx: CanvasRenderingContext2D,
+  ectx: CanvasRenderingContext2D,
+  rctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  trimColor: string,
+  doorColor: string
+): void {
+  // White door casing & header pediment
+  ctx.fillStyle = 'rgba(0,0,0,0.24)';
+  ctx.fillRect(x - 5, y - 7, w + 10, h + 7);
+  ctx.fillStyle = trimColor;
+  ctx.fillRect(x - 6, y - 8, w + 12, 8);
+  ctx.fillRect(x - 5, y, 5, h);
+  ctx.fillRect(x + w, y, 5, h);
+
+  // Solid painted New England door
+  ctx.fillStyle = doorColor;
+  ctx.fillRect(x, y, w, h);
+
+  // Raised panels
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x + 5, y + h * 0.42, w - 10, h * 0.22);
+  ctx.strokeRect(x + 5, y + h * 0.69, w - 10, h * 0.23);
+
+  // Small upper door glass lite
+  ctx.fillStyle = '#243542';
+  ctx.fillRect(x + 6, y + 7, w - 12, h * 0.26);
+  rctx.fillStyle = '#1b1b1b';
+  rctx.fillRect(x + 6, y + 7, w - 12, h * 0.26);
+  ectx.fillStyle = '#ffdca0';
+  ectx.fillRect(x + 7, y + 8, w - 14, h * 0.24);
+
+  // Brass doorknob + warm porch sconce beside door
+  ctx.fillStyle = '#d4af37';
+  ctx.fillRect(x + w - 7, y + h * 0.54, 3, 5);
+  ctx.fillStyle = '#fff0c4';
+  ctx.fillRect(x + w + 8, y + 12, 5, 8);
+  ectx.fillStyle = '#ffd580';
+  ectx.fillRect(x + w + 8, y + 12, 5, 8);
+}
+
+function drawGarageDoor(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  trimColor: string
+): void {
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(x - 4, y - 4, w + 8, h + 4);
+  ctx.fillStyle = trimColor;
+  ctx.fillRect(x - 4, y - 5, w + 8, 5);
+  ctx.fillRect(x - 4, y, 4, h);
+  ctx.fillRect(x + w, y, 4, h);
+
+  // White sectional overhead door panels
+  ctx.fillStyle = '#ebe9e3';
+  ctx.fillRect(x, y, w, h);
+  const rows = 4;
+  const rowH = h / rows;
+  ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+  ctx.lineWidth = 1.5;
+  for (let r = 0; r < rows; r++) {
+    const ry = y + r * rowH;
+    ctx.beginPath();
+    ctx.moveTo(x, ry);
+    ctx.lineTo(x + w, ry);
+    ctx.stroke();
+    // Recessed carriage panels (top row gets small frosted garage glass panes)
+    const cols = 4;
+    const cw = (w - 14) / cols;
+    for (let c = 0; c < cols; c++) {
+      const px = x + 7 + c * cw + 2;
+      const pw = cw - 4;
+      if (r === 0) {
+        ctx.fillStyle = '#2a3a48';
+        ctx.fillRect(px, ry + 5, pw, rowH - 10);
+      } else {
+        ctx.strokeStyle = 'rgba(0,0,0,0.14)';
+        ctx.strokeRect(px, ry + 4, pw, rowH - 8);
+      }
+    }
+  }
+}
+
 /**
- * Generates PBR albedo + emissive + roughness maps (glossy reflective windows vs matte walls!)
+ * Generates PBR albedo + emissive + roughness maps.
+ * Residential layouts use a 2-half horizontal atlas:
+ *   U in [0.0..0.5] = street-facing front wall (entry door / garage door + realistic spaced windows)
+ *   U in [0.5..1.0] = side & rear wall (mostly solid clapboard/shingle siding + 1-2 sparse windows)
+ *   Top-right strip = clean siding for roof gable triangles (zero sliced windows!).
  */
 export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures {
   const spec = STYLE_SPECS[styleIndex % STYLE_SPECS.length];
@@ -172,18 +353,13 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
   ctx.fillRect(0, 0, size, size);
   ectx.fillStyle = '#000000';
   ectx.fillRect(0, 0, size, size);
-  // Matte wall base roughness (~0.88 = rgb 224)
-  rctx.fillStyle = spec.siding === 'curtain' ? '#a8a8a8' : '#e2e2e2';
+  rctx.fillStyle = spec.siding === 'curtain' ? '#a8a8a8' : '#e4e4e4';
   rctx.fillRect(0, 0, size, size);
 
-  const aoGrad = ctx.createLinearGradient(0, 0, 0, size);
-  aoGrad.addColorStop(0, 'rgba(255,255,255,0.06)');
-  aoGrad.addColorStop(0.84, 'rgba(0,0,0,0.04)');
-  aoGrad.addColorStop(1, 'rgba(0,0,0,0.28)');
-
+  // 1. Base siding texture across full canvas
   if (spec.siding === 'clapboard') {
     for (let y = 0; y < size; y += 7) {
-      ctx.fillStyle = y % 14 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.09)';
+      ctx.fillStyle = y % 14 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
       ctx.fillRect(0, y, size, 2);
       ctx.strokeStyle = spec.accentColor;
       ctx.lineWidth = 1;
@@ -192,228 +368,221 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
       ctx.lineTo(size, y + 0.5);
       ctx.stroke();
     }
-    ctx.fillStyle = spec.trimColor;
-    ctx.fillRect(0, 0, 8, size);
-    ctx.fillRect(size - 8, 0, 8, size);
   } else if (spec.siding === 'brick') {
     const bh = 10;
     const bw = 24;
+    ctx.fillStyle = '#c8bfb2'; // subtle mortar lines
+    ctx.fillRect(0, 0, size, size);
     for (let row = 0; row < size / bh; row++) {
       const offset = (row % 2) * (bw / 2);
       for (let col = -1; col < size / bw + 1; col++) {
         const tone = rand();
         ctx.fillStyle =
-          tone < 0.35 ? spec.baseColor : tone < 0.72 ? spec.accentColor : '#ad5e49';
+          tone < 0.38 ? spec.baseColor : tone < 0.76 ? spec.accentColor : '#ad5e49';
         ctx.fillRect(col * bw + offset + 1, row * bh + 1, bw - 2, bh - 2);
       }
     }
   } else if (spec.siding === 'shingle') {
     ctx.strokeStyle = spec.accentColor;
     ctx.lineWidth = 1.2;
-    for (let y = 0; y < size; y += 13) {
+    for (let y = 0; y < size; y += 12) {
+      ctx.fillStyle = y % 24 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+      ctx.fillRect(0, y, size, 3);
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(size, y);
       ctx.stroke();
-      for (let x = ((y / 13) % 2) * 9; x < size; x += 18) {
+      for (let x = ((y / 12) % 2) * 9; x < size; x += 18) {
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x, y + 13);
+        ctx.lineTo(x, y + 12);
         ctx.stroke();
       }
     }
-    ctx.fillStyle = spec.trimColor;
-    ctx.fillRect(0, 0, 7, size);
-    ctx.fillRect(size - 7, 0, 7, size);
   } else if (spec.siding === 'curtain') {
-    const rowH = size / spec.rows;
-    for (let r = 0; r < spec.rows; r++) {
+    const rows = 7;
+    const rowH = size / rows;
+    for (let r = 0; r < rows; r++) {
       ctx.fillStyle = spec.trimColor;
-      ctx.fillRect(0, r * rowH, size, 8);
+      ctx.fillRect(0, r * rowH, size, 9);
       ctx.fillStyle = 'rgba(20,30,42,0.22)';
-      ctx.fillRect(0, r * rowH + 8, size, 6);
+      ctx.fillRect(0, r * rowH + 9, size, 6);
     }
   }
 
-  const storefrontH = spec.hasStorefront ? Math.floor(size * 0.28) : 0;
-  const upperBottom = size - storefrontH;
-  const upperRows = spec.hasStorefront ? Math.max(2, spec.rows - 1) : spec.rows;
+  // 2. Architectural layouts
+  const foundationH = 30;
+  const drawFoundation = (x0: number, w: number, brickSkirt = false) => {
+    ctx.fillStyle = brickSkirt ? '#7d4436' : '#64686f';
+    ctx.fillRect(x0, size - foundationH, w, foundationH);
+    ctx.fillStyle = spec.trimColor;
+    ctx.fillRect(x0, size - foundationH - 3, w, 3);
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+    ctx.lineWidth = 1;
+    for (let x = x0; x < x0 + w; x += 26) {
+      ctx.strokeRect(x, size - foundationH, 26, 15);
+      ctx.strokeRect(x + 13, size - foundationH + 15, 26, 15);
+    }
+  };
 
-  const cellW = size / spec.cols;
-  const cellH = upperBottom / upperRows;
+  if (spec.layout === 'curtain' || spec.layout === 'storefront' || spec.layout === 'brickApt') {
+    const hasStorefront = spec.layout === 'curtain' || spec.layout === 'storefront';
+    const storefrontH = hasStorefront ? Math.floor(size * 0.27) : 0;
+    const upperBottom = size - storefrontH - (hasStorefront ? 0 : foundationH);
+    const cols = spec.layout === 'curtain' ? 5 : 4;
+    const rows = spec.layout === 'curtain' ? 6 : spec.layout === 'brickApt' ? 4 : 3;
+    const cellW = size / cols;
+    const cellH = upperBottom / rows;
 
-  for (let r = 0; r < upperRows; r++) {
-    for (let c = 0; c < spec.cols; c++) {
-      const padX = spec.siding === 'curtain' ? cellW * 0.08 : cellW * 0.25;
-      const padY = spec.siding === 'curtain' ? cellH * 0.18 : cellH * 0.18;
-      const wx = c * cellW + padX;
-      const wy = r * cellH + padY;
-      const ww = cellW - padX * 2;
-      const wh = cellH - padY * 1.85;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        // Commercial/brick apartments have realistic masonry piers between windows (much less glass spam)
+        const padX = spec.layout === 'curtain' ? cellW * 0.1 : cellW * 0.31;
+        const padY = spec.layout === 'curtain' ? cellH * 0.2 : cellH * 0.24;
+        const wx = c * cellW + padX;
+        const wy = r * cellH + padY;
+        const ww = cellW - padX * 2;
+        const wh = cellH - padY * 1.95;
+        drawHouseWindow(
+          ctx,
+          ectx,
+          rctx,
+          wx,
+          wy,
+          ww,
+          wh,
+          spec.trimColor,
+          undefined,
+          rand() < spec.litChance,
+          rand,
+          spec.layout !== 'curtain'
+        );
+      }
+    }
 
-      if (spec.shutterColor) {
-        const sw = Math.max(10, ww * 0.24);
-        ctx.fillStyle = spec.shutterColor;
-        ctx.fillRect(wx - sw - 3, wy, sw, wh);
-        ctx.fillRect(wx + ww + 3, wy, sw, wh);
-        ctx.fillStyle = 'rgba(255,255,255,0.09)';
-        for (let ly = wy + 4; ly < wy + wh - 3; ly += 6) {
-          ctx.fillRect(wx - sw - 2, ly, sw - 2, 2);
-          ctx.fillRect(wx + ww + 4, ly, sw - 2, 2);
+    if (hasStorefront) {
+      const sfY = size - storefrontH;
+      ctx.fillStyle = '#c8bfb0';
+      ctx.fillRect(0, sfY - 8, size, 11);
+      ctx.fillStyle = spec.layout === 'curtain' ? '#2b333d' : '#26201e';
+      ctx.fillRect(0, sfY + 5, size, storefrontH - 5);
+      const bays = 3;
+      const bayW = size / bays;
+      for (let b = 0; b < bays; b++) {
+        const bx = b * bayW + 12;
+        const bw = bayW - 24;
+        const winY = sfY + 18;
+        const winH = storefrontH - 36;
+        rctx.fillStyle = '#141414';
+        rctx.fillRect(bx, winY, bw, winH);
+        const shopGrad = ctx.createLinearGradient(bx, winY, bx, winY + winH);
+        shopGrad.addColorStop(0, '#f3ca82');
+        shopGrad.addColorStop(0.55, '#9d7244');
+        shopGrad.addColorStop(1, '#332419');
+        ctx.fillStyle = shopGrad;
+        ctx.fillRect(bx, winY, bw, winH);
+        ectx.fillStyle = '#ffd587';
+        ectx.fillRect(bx + 3, winY + 3, bw - 6, winH - 6);
+        if (b === 1) {
+          const dw = bw * 0.34;
+          const dx = bx + (bw - dw) * 0.5;
+          ctx.fillStyle = '#1b1d20';
+          ctx.fillRect(dx, winY + 14, dw, storefrontH - 32);
         }
       }
-
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.fillRect(wx - 3, wy - 4, ww + 6, wh + 9);
-      ctx.fillStyle = spec.trimColor;
-      ctx.fillRect(wx - 4, wy - 6, ww + 8, 6);
-      ctx.fillRect(wx - 4, wy + wh, ww + 8, 6);
-      ctx.fillRect(wx - 3, wy, 4, wh);
-      ctx.fillRect(wx + ww - 1, wy, 4, wh);
-
-      // Glossy glass roughness (~0.10 = rgb 25) so sky/sunset reflects right off every window pane!
-      rctx.fillStyle = '#191919';
-      rctx.fillRect(wx, wy, ww, wh);
-
-      const isLit = rand() < spec.litChance;
-      const grad = ctx.createLinearGradient(wx, wy, wx + ww * 0.4, wy + wh);
-      if (isLit) {
-        grad.addColorStop(0, '#85775d');
-        grad.addColorStop(1, '#423b2f');
-      } else if (spec.siding === 'curtain') {
-        grad.addColorStop(0, '#6e9ec2');
-        grad.addColorStop(0.55, '#3b5d7a');
-        grad.addColorStop(1, '#1d3245');
-      } else {
-        grad.addColorStop(0, '#3e586d');
-        grad.addColorStop(1, '#17222d');
-      }
-      ctx.fillStyle = grad;
-      ctx.fillRect(wx, wy, ww, wh);
-
-      if (rand() < 0.45) {
-        ctx.fillStyle = 'rgba(240,236,225,0.24)';
-        ctx.fillRect(wx + 1, wy + 1, ww - 2, wh * (0.24 + rand() * 0.28));
-      }
-
-      ctx.fillStyle = 'rgba(215, 236, 250, 0.16)';
-      ctx.beginPath();
-      ctx.moveTo(wx, wy + wh * 0.45);
-      ctx.lineTo(wx + ww * 0.65, wy);
-      ctx.lineTo(wx + ww * 0.9, wy);
-      ctx.lineTo(wx, wy + wh * 0.72);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = spec.trimColor;
-      ctx.fillRect(wx, wy + wh * 0.48, ww, 3);
-      if (spec.siding !== 'curtain') {
-        ctx.fillRect(wx + ww * 0.49, wy, 2, wh);
-      }
-
-      if (isLit) {
-        const warmth = rand() > 0.3 ? '#ffda94' : '#fff0c2';
-        ectx.fillStyle = warmth;
-        ectx.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
-      }
-    }
-  }
-
-  if (spec.hasStorefront) {
-    const sfY = upperBottom;
-    ctx.fillStyle = '#c8bfb0';
-    ctx.fillRect(0, sfY - 8, size, 12);
-    ctx.fillStyle = 'rgba(0,0,0,0.34)';
-    ctx.fillRect(0, sfY + 4, size, 5);
-
-    ctx.fillStyle = styleIndex === 0 ? '#2b333d' : '#26201e';
-    ctx.fillRect(0, sfY + 9, size, storefrontH - 9);
-
-    const bays = 3;
-    const bayW = size / bays;
-    for (let b = 0; b < bays; b++) {
-      const bx = b * bayW + 10;
-      const bw = bayW - 20;
-      const winY = sfY + 22;
-      const winH = storefrontH - 42;
-
-      ctx.fillStyle = styleIndex === 0 ? '#bcc4cc' : spec.accentColor;
-      ctx.fillRect(b * bayW, sfY + 9, 9, storefrontH - 9);
-
-      // Glossy storefront plate glass
-      rctx.fillStyle = '#141414';
-      rctx.fillRect(bx, winY, bw, winH);
-
-      const shopGrad = ctx.createLinearGradient(bx, winY, bx, winY + winH);
-      shopGrad.addColorStop(0, '#ffd68c');
-      shopGrad.addColorStop(0.55, '#b5844d');
-      shopGrad.addColorStop(1, '#3d2c1e');
-      ctx.fillStyle = shopGrad;
-      ctx.fillRect(bx, winY, bw, winH);
-
-      ctx.fillStyle = '#fff5d6';
-      ctx.fillRect(bx + bw * 0.25, winY + 8, 12, 5);
-      ctx.fillRect(bx + bw * 0.65, winY + 8, 12, 5);
-      ctx.fillStyle = 'rgba(30,20,16,0.55)';
-      ctx.fillRect(bx + 6, winY + winH * 0.66, bw - 12, winH * 0.34);
-
-      ctx.fillStyle = 'rgba(195, 228, 250, 0.22)';
-      ctx.beginPath();
-      ctx.moveTo(bx, winY + winH * 0.55);
-      ctx.lineTo(bx + bw * 0.55, winY);
-      ctx.lineTo(bx + bw * 0.78, winY);
-      ctx.lineTo(bx, winY + winH * 0.85);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = '#161a1e';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(bx, winY, bw, winH);
-      ctx.beginPath();
-      ctx.moveTo(bx, winY + 18);
-      ctx.lineTo(bx + bw, winY + 18);
-      ctx.stroke();
-
-      if (b === 1) {
-        const dw = bw * 0.34;
-        const dx = bx + (bw - dw) * 0.5;
-        ctx.fillStyle = '#1b1d20';
-        ctx.fillRect(dx, winY + 18, dw, storefrontH - 40);
-        ctx.fillStyle = '#e0bc7b';
-        ctx.fillRect(dx + 4, winY + 24, dw - 8, winH * 0.55);
-      }
-
-      ctx.fillStyle = '#484d54';
-      ctx.fillRect(bx, winY + winH, bw, size - (winY + winH));
-
-      ectx.fillStyle = '#ffd587';
-      ectx.fillRect(bx + 3, winY + 3, bw - 6, winH - 6);
+    } else {
+      drawFoundation(0, size, false);
     }
   } else {
-    ctx.fillStyle = '#5c6066';
-    ctx.fillRect(0, size - 24, size, 24);
-    ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-    ctx.lineWidth = 1;
-    for (let x = 0; x < size; x += 28) {
-      ctx.strokeRect(x, size - 24, 28, 12);
-      ctx.strokeRect(x + 14, size - 12, 28, 12);
+    // RESIDENTIAL 2-HALF ATLAS:
+    // Left half [0..256] = Street-facing FRONT wall (authentic door + sparse spaced windows)
+    // Right half [256..512] = SIDE/REAR wall (85%+ solid siding, only 1-2 small spaced windows)
+    // White cornerboards framing both halves
+    ctx.fillStyle = spec.trimColor;
+    ctx.fillRect(0, 0, 7, size);
+    ctx.fillRect(249, 0, 14, size);
+    ctx.fillRect(size - 7, 0, 7, size);
+    // White eave frieze band at top
+    ctx.fillRect(0, 0, size, 9);
+
+    drawFoundation(0, size, spec.layout === 'ranch');
+
+    if (spec.layout === 'colonial') {
+      // FRONT [0..256]: Classic New England 2-story Colonial (life-size 2-story proportions)
+      const w2 = 34;
+      const h2 = 104;
+      for (const cx of [50, 128, 206]) {
+        drawHouseWindow(ctx, ectx, rctx, cx - w2 / 2, 70, w2, h2, spec.trimColor, spec.shutterColor, rand() < spec.litChance, rand);
+      }
+      // First floor: full-height front door centered + 2 flanking windows
+      drawEntryDoor(ctx, ectx, rctx, 106, size - foundationH - 186, 44, 182, spec.trimColor, spec.doorColor);
+      for (const cx of [50, 206]) {
+        drawHouseWindow(ctx, ectx, rctx, cx - w2 / 2, size - foundationH - 182, w2, 108, spec.trimColor, spec.shutterColor, rand() < spec.litChance, rand);
+      }
+      // SIDE [256..512]: Mostly solid siding with just 2 modest spaced windows
+      drawHouseWindow(ctx, ectx, rctx, 314, 86, 28, 86, spec.trimColor, undefined, rand() < spec.litChance * 0.6, rand);
+      drawHouseWindow(ctx, ectx, rctx, 422, size - foundationH - 172, 28, 88, spec.trimColor, undefined, rand() < spec.litChance * 0.6, rand);
+    } else if (spec.layout === 'cape') {
+      // FRONT [0..256]: Point of Pines / Revere Beach Cape Cod cottage (1.5-story human scale!)
+      drawEntryDoor(ctx, ectx, rctx, 104, size - foundationH - 252, 48, 248, spec.trimColor, spec.doorColor);
+      for (const cx of [46, 210]) {
+        drawHouseWindow(ctx, ectx, rctx, cx - 20, size - foundationH - 246, 40, 146, spec.trimColor, undefined, rand() < spec.litChance, rand);
+      }
+      // Upper eaves strip: clean weathered shingle siding
+      // SIDE [256..512]: Almost pure weathered cedar shingles + 1 cozy window
+      drawHouseWindow(ctx, ectx, rctx, 366, size - foundationH - 230, 34, 122, spec.trimColor, undefined, rand() < 0.25, rand);
+    } else if (spec.layout === 'vinylMulti') {
+      // FRONT [0..256]: Classic Revere 2-family / triple-decker (3 clean stories, generous siding between bays)
+      const floorsY = [46, 192, 340];
+      for (let f = 0; f < 3; f++) {
+        const fy = floorsY[f];
+        if (f === 2) {
+          drawEntryDoor(ctx, ectx, rctx, 42, size - foundationH - 134, 38, 130, spec.trimColor, spec.doorColor);
+        } else {
+          drawHouseWindow(ctx, ectx, rctx, 46, fy, 30, 76, spec.trimColor, undefined, rand() < spec.litChance, rand);
+        }
+        drawHouseWindow(ctx, ectx, rctx, 136, fy, 30, 76, spec.trimColor, undefined, rand() < spec.litChance, rand);
+        drawHouseWindow(ctx, ectx, rctx, 178, fy, 30, 76, spec.trimColor, undefined, rand() < spec.litChance, rand);
+      }
+      // SIDE [256..512]: Sparse small side windows (typical narrow-lot Revere side wall)
+      drawHouseWindow(ctx, ectx, rctx, 326, 198, 24, 64, spec.trimColor, undefined, rand() < 0.2, rand);
+      drawHouseWindow(ctx, ectx, rctx, 426, 348, 24, 64, spec.trimColor, undefined, rand() < 0.2, rand);
+    } else if (spec.layout === 'ranch') {
+      // FRONT [0..256]: West / North Revere 1-story Ranch — full-scale white garage door, entry door & picture window!
+      drawGarageDoor(ctx, 18, size - foundationH - 285, 92, 285, spec.trimColor);
+      drawEntryDoor(ctx, ectx, rctx, 124, size - foundationH - 260, 38, 256, spec.trimColor, spec.doorColor);
+      drawHouseWindow(ctx, ectx, rctx, 178, size - foundationH - 252, 60, 148, spec.trimColor, spec.shutterColor, rand() < spec.litChance, rand, true);
+      // SIDE [256..512]: Mostly solid siding + 1 bedroom window
+      drawHouseWindow(ctx, ectx, rctx, 366, size - foundationH - 240, 40, 112, spec.trimColor, undefined, rand() < 0.22, rand);
+    } else if (spec.layout === 'garage') {
+      // FRONT [0..256]: Detached garage — crisp full-height white overhead door + pure siding
+      drawGarageDoor(ctx, 44, size - foundationH - 310, 168, 310, spec.trimColor);
+      // SIDE [256..512]: Pure siding + one small workshop window
+      drawHouseWindow(ctx, ectx, rctx, 366, size - foundationH - 235, 34, 90, spec.trimColor, undefined, false, rand);
     }
   }
 
+  // Subtle vertical ambient occlusion (darker near foundation, brighter near eaves)
+  const aoGrad = ctx.createLinearGradient(0, 0, 0, size);
+  aoGrad.addColorStop(0, 'rgba(255,255,255,0.05)');
+  aoGrad.addColorStop(0.84, 'rgba(0,0,0,0.04)');
+  aoGrad.addColorStop(1, 'rgba(0,0,0,0.24)');
   ctx.fillStyle = aoGrad;
   ctx.fillRect(0, 0, size, size);
 
   if (spec.tintMask) {
-    // Flag neutral mid-gray siding pixels (not white trim, dark glass/shutters, or foundation)
-    // in the roughness map's RED channel; the wall shader tints only those pixels.
+    // Flag neutral mid-gray siding pixels (not white trim, painted door, dark glass/shutters, or foundation)
+    // in the roughness map's RED channel; the wall shader tints only those siding pixels!
     const cd = ctx.getImageData(0, 0, size, size).data;
     const rImg = rctx.getImageData(0, 0, size, size);
     const rd = rImg.data;
     for (let i = 0; i < cd.length; i += 4) {
-      const r = cd[i], g = cd[i + 1], b = cd[i + 2];
+      const r = cd[i];
+      const g = cd[i + 1];
+      const b = cd[i + 2];
       const mx = Math.max(r, g, b);
       const mn = Math.min(r, g, b);
-      rd[i] = mx - mn <= 8 && mx >= 110 && mx <= 228 ? 255 : 0;
+      rd[i] = mx - mn <= 8 && mx >= 122 && mx <= 228 ? 255 : 0;
     }
     rctx.putImageData(rImg, 0, 0);
   }

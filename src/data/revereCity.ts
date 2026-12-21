@@ -14,6 +14,7 @@ export interface CityMeta {
   minMercY: number;
   maxMercX: number;
   maxMercY: number;
+  coast?: [number, number][]; // [x, z] shoreline points sorted north -> south (ascending z)
 }
 
 export interface RoadData {
@@ -25,12 +26,12 @@ export interface RoadData {
 
 export interface BuildingData {
   h: number;
-  s: number; // legacy style
-  a?: number; // MassGIS archetype: 0=tower, 1=commercial, 2=triple-decker, 3=colonial/2-fam, 4=cape/ranch, 5=brick-apt, 6=garage
-  c?: number; // per-house color variation 0..7
+  s?: number; // legacy style
+  a?: number; // 0=tower, 1=commercial, 2=triple-decker, 3=colonial/2-fam, 4=cape/beach-cottage, 5=brick-apt, 6=garage, 7=ranch/split-level
+  c?: number; // deterministic architectural variation seed 0..15
   f?: number; // street-facing angle (radians)
-  ad?: string; // real MassGIS street address
-  rc?: number; // real MassGIS 2023 sampled roof RGB hex
+  ad?: string; // street address
+  rc?: number; // MassGIS/USGS aerial sampled roof RGB hex
   wc?: number; // siding RGB hex audited from Mapillary street-level photos (CC BY-SA)
   ob?: [number, number, number, number, number, number]; // [cx, cz, ux, uz, halfLen, halfWid]
   p: [number, number][];
@@ -90,6 +91,33 @@ export function latLngToWorld(lat: number, lng: number): { x: number; z: number 
   };
 }
 
+/**
+ * Returns the approximate world X coordinate of the Atlantic shoreline at a given world Z.
+ * Accurately follows Beachmont -> Revere Beach -> Oak Island -> Point of Pines!
+ */
+export function getCoastXAtZ(z: number): number {
+  const coast = REVERE_CITY.meta.coast;
+  if (!coast || coast.length < 2) {
+    return REVERE_CITY.meta.worldW * 0.45;
+  }
+  if (z <= coast[0][1]) return coast[0][0];
+  const last = coast[coast.length - 1];
+  if (z >= last[1]) return last[0];
+  for (let i = 0; i < coast.length - 1; i++) {
+    const [x0, z0] = coast[i];
+    const [x1, z1] = coast[i + 1];
+    if (z >= z0 && z <= z1) {
+      const t = (z - z0) / Math.max(0.001, z1 - z0);
+      return x0 + (x1 - x0) * t;
+    }
+  }
+  return last[0];
+}
+
+export function isOceanCoordinate(x: number, z: number): boolean {
+  return x > getCoastXAtZ(z) + 18;
+}
+
 export interface SnappedPoint {
   x: number;
   z: number;
@@ -147,94 +175,154 @@ export function snapToNearestRoad(
 }
 
 export function getDistrictName(x: number, z: number): string {
-  if (x > 845) return 'Revere Beach Shoreline';
-  if (x > 640 && z < -100) return 'Wonderland / North Beach';
-  if (x > 640 && z >= -100 && z < 560) return 'Revere Beach Promenade';
-  if (x > 640 && z >= 560) return 'South Revere Beach';
-  if (x > 200 && z > 180 && z < 560) return 'Shirley Avenue';
-  if (x < -760) return 'Broadway · Civic Center';
-  if (x >= -260 && x <= 140 && z >= -120 && z <= 320) return 'Bell Circle · Route 1A';
-  if (z < -420) return 'North Revere';
-  if (z > 620) return 'Beachmont · Parkway';
+  const { lat, lng } = worldToLatLng(x, z);
+  if (isOceanCoordinate(x, z)) return 'Massachusetts Bay';
+  if (lat > 42.432 && lng > -70.978) return 'Point of Pines';
+  if (lat > 42.421 && lat <= 42.433 && lng > -70.992) return 'Oak Island · North Beach';
+  if (lat > 42.426 && lng <= -70.992 && lng > -71.015) return 'North Revere · Rumney Marsh';
+  if (lat > 42.412 && lat <= 42.422 && lng > -70.995) return 'Wonderland · North Beach';
+  if (lat >= 42.402 && lat <= 42.413 && lng > -70.994) return 'Revere Beach Promenade';
+  if (lat < 42.402 && lng > -70.996) return 'Beachmont · Short Beach';
+  if (lat < 42.401 && lng <= -70.996 && lng > -71.008) return 'Suffolk Downs';
+  if (lat >= 42.404 && lat <= 42.412 && lng > -71.001 && lng <= -70.993) return 'Shirley Avenue';
+  if (lng < -71.014 && lat > 42.414) return 'West Revere · Northgate';
+  if (lng < -71.009 && lat <= 42.414) return 'Broadway · Civic Center';
+  if (lat >= 42.407 && lat <= 42.413 && lng >= -71.006 && lng <= -70.999) return 'Bell Circle · Route 1A';
   return 'Central Revere';
 }
 
-const RAW_LANDMARKS: Omit<LandmarkStop, 'heading' | 'lat' | 'lng'>[] = [
+const RAW_LANDMARKS: {
+  id: string;
+  name: string;
+  district: string;
+  blurb: string;
+  lat: number;
+  lng: number;
+  preferMajor?: boolean;
+}[] = [
   {
     id: 'revere-beach-blvd',
     name: 'Revere Beach Blvd',
     district: 'Revere Beach Promenade',
     blurb: "America's first public beach straightaway along Massachusetts Bay",
-    x: 772,
-    z: 425,
+    lat: 42.4074,
+    lng: -70.9914,
+    preferMajor: true,
+  },
+  {
+    id: 'point-of-pines',
+    name: 'Point of Pines',
+    district: 'Point of Pines',
+    blurb: 'Coastal peninsula neighborhood of beach cottages, yacht club & Pines River views',
+    lat: 42.4414,
+    lng: -70.9675,
+    preferMajor: false,
+  },
+  {
+    id: 'oak-island',
+    name: 'Oak Island · North Beach',
+    district: 'Oak Island · North Beach',
+    blurb: 'Northern Revere Beach stretch leading toward Point of Pines',
+    lat: 42.4258,
+    lng: -70.9845,
+    preferMajor: true,
+  },
+  {
+    id: 'wonderland',
+    name: 'Wonderland · Ocean Ave',
+    district: 'Wonderland · North Beach',
+    blurb: 'MBTA Blue Line terminus, modern towers & beachfront hotels',
+    lat: 42.4134,
+    lng: -70.9916,
+    preferMajor: true,
   },
   {
     id: 'shirley-ave',
     name: 'Shirley Avenue',
     district: 'Shirley Avenue',
     blurb: 'Bustling Revere storefronts, restaurants & neighborhood triple-deckers',
-    x: 590,
-    z: 385,
+    lat: 42.4076,
+    lng: -70.9938,
+    preferMajor: true,
+  },
+  {
+    id: 'beachmont',
+    name: 'Beachmont · Short Beach',
+    district: 'Beachmont · Short Beach',
+    blurb: 'Southern coastal hillside neighborhood, Beachmont Square & Short Beach',
+    lat: 42.3972,
+    lng: -70.9905,
+    preferMajor: false,
   },
   {
     id: 'city-hall',
     name: 'Broadway · City Hall',
     district: 'Broadway · Civic Center',
     blurb: 'Historic downtown Revere storefronts and civic center along Broadway',
-    x: -990,
-    z: 365,
-  },
-  {
-    id: 'wonderland',
-    name: 'Wonderland · Ocean Ave',
-    district: 'Wonderland / North Beach',
-    blurb: 'MBTA Blue Line terminus, modern towers & beachfront hotels',
-    x: 760,
-    z: -255,
+    lat: 42.4084,
+    lng: -71.0124,
+    preferMajor: true,
   },
   {
     id: 'library',
     name: 'Beach Street Houses',
     district: 'Central Revere',
-    blurb: 'Classic Revere residential homes near Revere Public Library',
-    x: -700,
-    z: 320,
+    blurb: 'Classic Northeast Revere residential homes near Revere Public Library',
+    lat: 42.4086,
+    lng: -71.0072,
+    preferMajor: false,
   },
   {
-    id: 'north-beach',
-    name: 'The Eliot · North Beach',
-    district: 'Wonderland / North Beach',
-    blurb: 'Northern beachfront towers and coastal cruise stretch',
-    x: 910,
-    z: -685,
+    id: 'west-revere',
+    name: 'West Revere · Northgate',
+    district: 'West Revere · Northgate',
+    blurb: 'Suburban ranch & Cape Cod neighborhoods along Squire Road & Route 1',
+    lat: 42.4202,
+    lng: -71.0218,
+    preferMajor: false,
+  },
+  {
+    id: 'north-revere',
+    name: 'North Revere · Salem St',
+    district: 'North Revere · Rumney Marsh',
+    blurb: 'Quiet residential hillside streets overlooking Rumney Marsh',
+    lat: 42.4342,
+    lng: -71.0082,
+    preferMajor: false,
   },
   {
     id: 'bell-circle',
     name: 'Bell Circle Rotary',
     district: 'Bell Circle · Route 1A',
     blurb: 'Classic North Shore rotary linking American Legion Hwy & Beach St',
-    x: -95,
-    z: 185,
+    lat: 42.4094,
+    lng: -71.0019,
+    preferMajor: true,
   },
   {
-    id: 'south-beach',
-    name: 'South Revere Beach',
-    district: 'South Revere Beach',
-    blurb: 'Southern beachfront curve heading toward Beachmont',
-    x: 825,
-    z: 810,
+    id: 'suffolk-downs',
+    name: 'Suffolk Downs',
+    district: 'Suffolk Downs',
+    blurb: 'Wide open southern boulevard near Beachmont & Route 1A',
+    lat: 42.3958,
+    lng: -70.9998,
+    preferMajor: true,
   },
 ];
 
 export const REVERE_LANDMARKS: LandmarkStop[] = RAW_LANDMARKS.map((lm) => {
-  const snapped = snapToNearestRoad(lm.x, lm.z, true);
+  const raw = latLngToWorld(lm.lat, lm.lng);
+  const snapped = snapToNearestRoad(raw.x, raw.z, lm.preferMajor ?? false);
   let heading = snapped.heading;
   if (lm.id === 'revere-beach-blvd' && Math.cos(heading) < 0) {
     heading += Math.PI;
   }
   const { lat, lng } = worldToLatLng(snapped.x, snapped.z);
   return {
-    ...lm,
+    id: lm.id,
+    name: lm.name,
+    district: lm.district,
+    blurb: lm.blurb,
     x: snapped.x,
     z: snapped.z,
     lat,

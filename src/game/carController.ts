@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { REVERE_CITY } from '../data/revereCity';
+import { REVERE_CITY, isOceanCoordinate } from '../data/revereCity';
 import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
@@ -25,10 +25,10 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Porsche 911 Carrera',
     bodyColor: 0xb9c0c8,
     underglowColor: 0xff6b35,
-    maxSpeed: 44,
-    accel: 30,
-    grip: 8.0,
-    turnRate: 2.45,
+    maxSpeed: 82.7, // ~185 mph real top speed (~205 mph w/ nitro)
+    accel: 42,
+    grip: 8.6,
+    turnRate: 2.55,
     paintRoughness: 0.16,
     plate: '911 RVR',
     body: CAR_BODIES.porsche911,
@@ -37,10 +37,10 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Toyota GR Supra',
     bodyColor: 0xe0401c,
     underglowColor: 0x38bdf8,
-    maxSpeed: 42,
-    accel: 28,
-    grip: 6.6,
-    turnRate: 2.42,
+    maxSpeed: 73.8, // ~165 mph real top speed (~182 mph w/ nitro)
+    accel: 37,
+    grip: 7.4,
+    turnRate: 2.5,
     paintRoughness: 0.14,
     plate: 'GR 2JZ',
     body: CAR_BODIES.supra,
@@ -49,10 +49,10 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Toyota Camry',
     bodyColor: 0x1d3c6e,
     underglowColor: 0x60a5fa,
-    maxSpeed: 35,
-    accel: 21,
-    grip: 7.6,
-    turnRate: 2.25,
+    maxSpeed: 60.4, // ~135 mph real top speed (~148 mph w/ nitro)
+    accel: 28,
+    grip: 8.0,
+    turnRate: 2.3,
     paintRoughness: 0.22,
     plate: '4CM 871',
     body: CAR_BODIES.camry,
@@ -61,10 +61,10 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Toyota RAV4',
     bodyColor: 0x5d6a58,
     underglowColor: 0x34d399,
-    maxSpeed: 33,
-    accel: 19.5,
-    grip: 7.8,
-    turnRate: 2.15,
+    maxSpeed: 53.6, // ~120 mph real top speed (~132 mph w/ nitro)
+    accel: 26,
+    grip: 8.2,
+    turnRate: 2.2,
     paintRoughness: 0.26,
     plate: '7RV 402',
     body: CAR_BODIES.rav4,
@@ -73,10 +73,10 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Toyota Tacoma',
     bodyColor: 0x2c5fa8,
     underglowColor: 0x2dd4bf,
-    maxSpeed: 32,
-    accel: 19,
-    grip: 6.9,
-    turnRate: 2.05,
+    maxSpeed: 51.4, // ~115 mph real top speed (~126 mph w/ nitro)
+    accel: 24,
+    grip: 7.3,
+    turnRate: 2.1,
     paintRoughness: 0.28,
     plate: 'TRD 4X4',
     body: CAR_BODIES.tacoma,
@@ -85,10 +85,10 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Revere PD',
     bodyColor: 0x111418,
     underglowColor: 0x3b82f6,
-    maxSpeed: 41,
-    accel: 27,
-    grip: 7.8,
-    turnRate: 2.48,
+    maxSpeed: 67.1, // ~150 mph real interceptor top speed (~165 mph w/ nitro)
+    accel: 34,
+    grip: 8.4,
+    turnRate: 2.52,
     paintRoughness: 0.2,
     plate: 'RPD 01',
     body: CAR_BODIES.police,
@@ -423,23 +423,29 @@ export class CarController {
       this.boostEnergy = Math.min(1, this.boostEnergy + dt * 0.16);
     }
 
-    const boostMult = wantsBoost ? 1.4 : 1.0;
+    const boostMult = wantsBoost ? 1.12 : 1.0;
     const maxFwd = spec.maxSpeed * boostMult;
-    const maxRev = -13.5;
+    const maxRev = -16.0;
 
     let accel = 0;
     if (inputs.forward) {
-      accel = vFwd < -0.5 ? spec.accel * 2.1 : spec.accel * boostMult;
+      // Strong low-end torque that tapers smoothly toward real top speed
+      const speedRatio = Math.max(0, Math.min(1, vFwd / maxFwd));
+      const torqueCurve = 1.12 - speedRatio * 0.62;
+      accel =
+        vFwd < -0.5
+          ? spec.accel * 2.2
+          : spec.accel * torqueCurve * (wantsBoost ? 1.45 : 1.0);
     } else if (inputs.backward) {
-      accel = vFwd > 0.5 ? -spec.accel * 2.3 : -spec.accel * 0.72;
+      accel = vFwd > 0.5 ? -(spec.accel * 2.3 + Math.abs(vFwd) * 0.55) : -spec.accel * 0.72;
     }
 
     vFwd += accel * dt;
     if (inputs.handbrake) {
-      vFwd *= Math.max(0, 1 - dt * 1.9);
+      vFwd *= Math.max(0, 1 - dt * 2.2);
     }
 
-    const drag = inputs.forward || inputs.backward ? 0.22 : 1.35;
+    const drag = inputs.forward || inputs.backward ? 0.045 : 0.95;
     vFwd *= Math.max(0, 1 - dt * drag);
     vFwd = Math.max(maxRev, Math.min(maxFwd, vFwd));
 
@@ -448,18 +454,18 @@ export class CarController {
     this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 12);
 
     const speedFactor = Math.min(1, Math.abs(vFwd) / 5.5);
-    const highSpeedDamp = 1 / (1 + Math.abs(vFwd) * 0.018);
+    const highSpeedDamp = 1 / (1 + Math.abs(vFwd) * 0.025);
     const dirSign = vFwd >= -0.1 ? 1 : -1;
-    const driftTurnBoost = inputs.handbrake ? 1.34 : 1.0;
+    const driftTurnBoost = inputs.handbrake ? 1.36 : 1.0;
     this.heading +=
       steerInput * spec.turnRate * speedFactor * highSpeedDamp * driftTurnBoost * dirSign * dt;
 
-    const lateralGrip = inputs.handbrake ? 2.0 : spec.grip;
+    const lateralGrip = inputs.handbrake ? 2.1 : spec.grip;
     vLat *= Math.max(0, 1 - dt * lateralGrip);
 
     this.isDrifting =
-      (inputs.handbrake && Math.abs(vFwd) > 7 && Math.abs(steerInput) > 0) ||
-      Math.abs(vLat) > 4.2;
+      (inputs.handbrake && Math.abs(vFwd) > 8 && Math.abs(steerInput) > 0) ||
+      Math.abs(vLat) > 4.6;
 
     const nFwdX = Math.sin(this.heading);
     const nFwdZ = -Math.cos(this.heading);
@@ -469,44 +475,52 @@ export class CarController {
     this.vx = nFwdX * vFwd + nRightX * vLat;
     this.vz = nFwdZ * vFwd + nRightZ * vLat;
 
-    let nextX = this.x + this.vx * dt;
-    let nextZ = this.z + this.vz * dt;
-
+    // Substep movement & collisions at high speeds (185+ mph) to prevent tunneling through houses
+    const stepDist = Math.hypot(this.vx * dt, this.vz * dt);
+    const substeps = Math.max(1, Math.min(6, Math.ceil(stepDist / 1.15)));
+    const subDt = dt / substeps;
+    let nextX = this.x;
+    let nextZ = this.z;
     const halfW = REVERE_CITY.meta.worldW * 0.5 - 16;
     const halfD = REVERE_CITY.meta.worldD * 0.5 - 16;
-    if (nextX < -halfW) {
-      nextX = -halfW;
-      this.vx = Math.abs(this.vx) * 0.3;
-    } else if (nextX > halfW) {
-      nextX = halfW;
-      this.vx = -Math.abs(this.vx) * 0.3;
-    }
-    if (nextZ < -halfD) {
-      nextZ = -halfD;
-      this.vz = Math.abs(this.vz) * 0.3;
-    } else if (nextZ > halfD) {
-      nextZ = halfD;
-      this.vz = -Math.abs(this.vz) * 0.3;
+
+    for (let step = 0; step < substeps; step++) {
+      nextX += this.vx * subDt;
+      nextZ += this.vz * subDt;
+
+      if (nextX < -halfW) {
+        nextX = -halfW;
+        this.vx = Math.abs(this.vx) * 0.3;
+      } else if (nextX > halfW) {
+        nextX = halfW;
+        this.vx = -Math.abs(this.vx) * 0.3;
+      }
+      if (nextZ < -halfD) {
+        nextZ = -halfD;
+        this.vz = Math.abs(this.vz) * 0.3;
+      } else if (nextZ > halfD) {
+        nextZ = halfD;
+        this.vz = -Math.abs(this.vz) * 0.3;
+      }
+
+      const col = collider.resolveCircle(nextX, nextZ, 1.45);
+      if (col.hit) {
+        nextX = col.x;
+        nextZ = col.z;
+        const vn = this.vx * col.nx + this.vz * col.nz;
+        if (vn < 0) {
+          this.vx -= 1.25 * vn * col.nx;
+          this.vz -= 1.25 * vn * col.nz;
+          this.vx *= 0.68;
+          this.vz *= 0.68;
+        }
+      }
     }
 
-    const beachEdgeX = 915 + Math.sin(nextZ * 0.0025) * 45;
-    this.inWater = nextX > beachEdgeX;
+    this.inWater = isOceanCoordinate(nextX, nextZ);
     if (this.inWater) {
       this.vx *= Math.max(0, 1 - dt * 3.8);
       this.vz *= Math.max(0, 1 - dt * 3.8);
-    }
-
-    const col = collider.resolveCircle(nextX, nextZ, 1.45);
-    if (col.hit) {
-      nextX = col.x;
-      nextZ = col.z;
-      const vn = this.vx * col.nx + this.vz * col.nz;
-      if (vn < 0) {
-        this.vx -= 1.25 * vn * col.nx;
-        this.vz -= 1.25 * vn * col.nz;
-        this.vx *= 0.72;
-        this.vz *= 0.72;
-      }
     }
 
     this.x = nextX;

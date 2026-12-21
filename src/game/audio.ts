@@ -90,12 +90,20 @@ export class DrivingAudio {
       return;
     }
     const now = this.ctx.currentTime;
-    const norm = Math.min(Math.abs(speedMph) / 85, 1.25);
-    const baseFreq = 54 + norm * 140 + (isBoosting ? 24 : 0);
-    this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.06);
-    this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.06);
-    this.engineGain.gain.setTargetAtTime(0.032 + norm * 0.035, now, 0.08);
-    this.driftGain.gain.setTargetAtTime(isDrifting && speedMph > 12 ? 0.055 : 0, now, 0.06);
+    const mph = Math.abs(speedMph);
+    // Simulate 6-speed gear shifts so engine note climbs realistically up to 185+ mph
+    const gearBounds = [0, 32, 60, 92, 128, 162, 220];
+    let gear = 0;
+    while (gear < 5 && mph >= gearBounds[gear + 1]) gear++;
+    const lo = gearBounds[gear];
+    const hi = gearBounds[gear + 1];
+    const gearRpm = mph < 2 ? 0 : 0.25 + 0.75 * Math.min(1, (mph - lo) / Math.max(1, hi - lo));
+    const overall = Math.min(mph / 185, 1.15);
+    const baseFreq = 52 + gearRpm * 130 + overall * 45 + (isBoosting ? 28 : 0);
+    this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.05);
+    this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.05);
+    this.engineGain.gain.setTargetAtTime(0.03 + overall * 0.038 + gearRpm * 0.012, now, 0.07);
+    this.driftGain.gain.setTargetAtTime(isDrifting && mph > 14 ? 0.055 : 0, now, 0.06);
   }
 
   public playHorn(): void {

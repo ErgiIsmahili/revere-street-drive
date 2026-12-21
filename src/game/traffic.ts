@@ -136,10 +136,10 @@ export class TrafficSystem {
       return len > 160;
     });
 
-    const count = Math.min(26, Math.max(12, goodRoads.length));
+    const count = Math.min(48, Math.max(18, goodRoads.length));
     for (let i = 0; i < count; i++) {
       const road = goodRoads[i % goodRoads.length];
-      const isBus = i === 0 || i === 7;
+      const isBus = i === 0 || i === 10 || i === 22;
       const isSuv = !isBus && i % 3 === 0;
       const color = TRAFFIC_COLORS[i % TRAFFIC_COLORS.length];
       const { group, headlightBeam } = buildTrafficMesh(color, isBus, isSuv);

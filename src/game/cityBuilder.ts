@@ -3,12 +3,15 @@ import {
   REVERE_CITY,
   REVERE_LANDMARKS,
   BuildingData,
+  getCoastXAtZ,
+  latLngToWorld,
   snapToNearestRoad,
 } from '../data/revereCity';
 import {
   FACADE_STYLE_COUNT,
   PHOTO_TINT_BASE_LINEAR,
   PHOTO_TINT_STYLE,
+  PHOTO_TINT_STYLE_ALT,
   createBuildingFacadeTextures,
   createOceanShaderMaterial,
   createRadialGradientTexture,
@@ -279,7 +282,8 @@ function appendOrientedBox(
   widthAlongT: number,
   height: number,
   depthAlongN: number,
-  colorRgb?: [number, number, number]
+  colorRgb?: [number, number, number],
+  uvRect?: [number, number, number, number]
 ): void {
   const hw = widthAlongT * 0.5;
   const hd = depthAlongN * 0.5;
@@ -303,13 +307,14 @@ function appendOrientedBox(
     [[c0x, y0, c0z, c3x, y0, c3z, c3x, y1, c3z, c0x, y1, c0z], [-tx, 0, -tz]],
   ];
 
+  const [u0, v0, u1, v1] = uvRect ?? [0, 0, 1, 1];
   for (const [verts, norm] of faces) {
     const base = buf.positions.length / 3;
     buf.positions.push(...verts);
     for (let k = 0; k < 4; k++) {
       buf.normals.push(norm[0], norm[1], norm[2]);
     }
-    buf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    buf.uvs.push(u0, v0, u1, v0, u1, v1, u0, v1);
     if (colorRgb) pushColorVerts(buf, 4, colorRgb);
     buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -355,7 +360,8 @@ function appendTri(
   p1: [number, number, number],
   p2: [number, number, number],
   colorRgb?: [number, number, number],
-  outFrom?: [number, number, number]
+  outFrom?: [number, number, number],
+  uvTri?: [number, number, number, number, number, number]
 ): void {
   const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
   const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
@@ -374,7 +380,11 @@ function appendTri(
   const base = buf.positions.length / 3;
   buf.positions.push(...p0, ...p1, ...p2);
   buf.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-  buf.uvs.push(0, 0, 1, 0, 0.5, 0.45);
+  if (uvTri) {
+    buf.uvs.push(...uvTri);
+  } else {
+    buf.uvs.push(0, 0, 1, 0, 0.5, 0.45);
+  }
   if (colorRgb) pushColorVerts(buf, 3, colorRgb);
   buf.indices.push(base, base + 1, base + 2);
 }
@@ -407,27 +417,52 @@ function createShingleRoofTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+// Authentic Northeast Massachusetts / North Shore siding color palette for homes without a Mapillary photo
+const NEW_ENGLAND_SIDING_PALETTE = [
+  0xe6e3da, // crisp New England white
+  0xd8d2c4, // warm clapboard cream
+  0xb9c0c6, // coastal light gray
+  0x8e9aa4, // weathered slate gray
+  0x76899b, // Cape Cod blue-gray
+  0xc8beaa, // sandy beige
+  0x9aa698, // muted coastal sage
+  0xdfd0a8, // pale butter yellow
+  0xa49684, // weathered cedar taupe
+  0xb5bcc4, // cool mist gray
+  0xc4b09b, // warm driftwood tan
+  0x6b7885, // classic Revere charcoal-blue
+];
+
+function isPhotoTintStyle(styleIdx: number): boolean {
+  return styleIdx === PHOTO_TINT_STYLE || styleIdx === PHOTO_TINT_STYLE_ALT;
+}
+
 function pickFacadeStyle(b: BuildingData): number {
-  if (b.wc !== undefined) return PHOTO_TINT_STYLE; // Siding color audited from Mapillary street photos
   const arch = b.a ?? 3;
   const col = b.c ?? 0;
   if (arch === 0) return 0; // Beachfront tower
-  if (arch === 1) return 1; // Brick commercial
+  if (arch === 1) return 1; // Brick commercial storefront
   if (arch === 5) return 2; // Brick apartment
-  if (arch === 6) return 7; // Garage / cedar
-  // Harmonize residential siding palette gently with the real sampled roof color warmth!
-  const rc = b.rc ?? 0x606568;
-  const r = (rc >> 16) & 255;
-  const bl = rc & 255;
-  if (r - bl > 14) {
-    // Warm tan/brown roof -> cream, butter yellow, or sage siding
-    return [4, 6, 5, 4, 7][col % 5];
+  if (arch === 6) return 7; // Detached garage (overhead door + solid siding)
+
+  // Houses with audited Mapillary siding color split between clapboard Colonial & shingle/vinyl multi
+  if (b.wc !== undefined) {
+    if (arch === 7 && col % 2 === 0) return 6; // Ranch with garage door still keeps ranch layout on half
+    return arch === 2 || arch === 4 || col % 2 === 1 ? PHOTO_TINT_STYLE_ALT : PHOTO_TINT_STYLE;
   }
-  return 3 + (col % 5);
+
+  // Non-audited houses (Point of Pines, Beachmont, West/North Revere): rich authentic Northeast Revere mix!
+  if (arch === 7) return col % 3 === 0 ? PHOTO_TINT_STYLE : 6; // Ranch w/ garage door & picture window
+  if (arch === 4) return col % 3 === 0 ? 4 : col % 3 === 1 ? PHOTO_TINT_STYLE_ALT : PHOTO_TINT_STYLE; // Cedar shingle Cape + painted Capes
+  if (arch === 2) return col % 2 === 0 ? 5 : PHOTO_TINT_STYLE_ALT; // Triple-decker vinyl / shingle
+  // Colonial / 2-family mix
+  const colonialStyles = [PHOTO_TINT_STYLE, 3, PHOTO_TINT_STYLE_ALT, 5, 4];
+  return colonialStyles[col % colonialStyles.length];
 }
 
 function appendBuildingArchitecture(
   b: BuildingData,
+  styleIdx: number,
   wallBuf: GeomBuffers,
   flatRoofBuf: GeomBuffers,
   pitchedRoofBuf: GeomBuffers,
@@ -440,9 +475,23 @@ function appendBuildingArchitecture(
   if (n < 3) return;
   const h = b.h;
   const arch = b.a ?? 3;
+  const variant = b.c ?? 0;
   const isStorefrontStyle = arch === 0 || arch === 1;
+  const isResidentialAtlas = arch === 2 || arch === 3 || arch === 4 || arch === 6 || arch === 7;
   const roofRgb = hexToLinearRgb(b.rc ?? 0x585d63);
-  const wallRgb = b.wc !== undefined ? hexToLinearRgb(b.wc) : undefined;
+
+  // Determine per-house linear tint color when using one of the photo-tintable facade batches
+  let wallRgb: [number, number, number] | undefined;
+  if (isPhotoTintStyle(styleIdx)) {
+    const wallHex =
+      b.wc !== undefined
+        ? b.wc
+        : NEW_ENGLAND_SIDING_PALETTE[
+            (variant + Math.abs(Math.round(pts[0][0] * 3 + pts[0][1] * 7))) %
+              NEW_ENGLAND_SIDING_PALETTE.length
+          ];
+    wallRgb = hexToLinearRgb(wallHex);
+  }
 
   let cx = 0;
   let cz = 0;
@@ -466,6 +515,9 @@ function appendBuildingArchitecture(
   const faceDirX = b.f !== undefined ? Math.sin(b.f) : 0;
   const faceDirZ = b.f !== undefined ? Math.cos(b.f) : 1;
 
+  // Pass 1: identify which polygon edge faces the street (front facade gets entry/garage door + front windows;
+  // side & rear walls get sparse-window solid siding so houses aren't covered in windows!)
+  let frontEdgeIdx = -1;
   let frontEdge: {
     mx: number;
     mz: number;
@@ -477,7 +529,35 @@ function appendBuildingArchitecture(
   } | null = null;
   let bestFrontScore = -Infinity;
 
-  // 1. Extruded Walls
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const c = pts[(i + 1) % n];
+    const dx = c[0] - a[0];
+    const dz = c[1] - a[1];
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 2.6) continue;
+    const tx = dx / segLen;
+    const tz = dz / segLen;
+    const nx = dz / segLen;
+    const nz = -dx / segLen;
+    const dot = nx * faceDirX + nz * faceDirZ;
+    const score = dot * 10 + Math.min(segLen, 14) * 0.25;
+    if (score > bestFrontScore) {
+      bestFrontScore = score;
+      frontEdgeIdx = i;
+      frontEdge = {
+        mx: (a[0] + c[0]) * 0.5,
+        mz: (a[1] + c[1]) * 0.5,
+        tx,
+        tz,
+        nx,
+        nz,
+        len: segLen,
+      };
+    }
+  }
+
+  // Pass 2: Extruded Walls with front-vs-side UV routing
   for (let i = 0; i < n; i++) {
     const a = pts[i];
     const c = pts[(i + 1) % n];
@@ -491,28 +571,34 @@ function appendBuildingArchitecture(
     const nx = dz / segLen;
     const nz = -dx / segLen;
 
-    if (segLen >= 3.2) {
-      const dot = nx * faceDirX + nz * faceDirZ;
-      const score = dot * 10 + Math.min(segLen, 14) * 0.25;
-      if (score > bestFrontScore) {
-        bestFrontScore = score;
-        frontEdge = {
-          mx: (a[0] + c[0]) * 0.5,
-          mz: (a[1] + c[1]) * 0.5,
-          tx,
-          tz,
-          nx,
-          nz,
-          len: segLen,
-        };
-      }
-    }
-
     const baseIdx = wallBuf.positions.length / 3;
-    const uRepeat = Math.max(1, Math.round(segLen / (isStorefrontStyle ? 11.5 : 8.5)));
-    const vTop = isStorefrontStyle
-      ? Math.max(0.85, Math.min(2.2, h / 14.2))
-      : Math.max(0.65, h / 9.8);
+    let u0 = 0;
+    let u1 = 1;
+    let vTop = 1;
+
+    if (isResidentialAtlas) {
+      if (i === frontEdgeIdx) {
+        // Street-facing front facade: exact 1x atlas left half (door + spaced front windows)
+        u0 = 0.005;
+        u1 = 0.495;
+      } else if (segLen < 3.4) {
+        // Short bump-outs / alcoves: pure solid siding strip (zero cut-off windows!)
+        u0 = 0.54;
+        u1 = 0.68;
+      } else {
+        // Side & rear walls: atlas right half (85%+ solid siding + 1-2 sparse small windows)
+        u0 = 0.505;
+        u1 = 0.995;
+      }
+      // Match canvas floor proportions cleanly without slicing windows in half
+      vTop = arch === 6 || arch === 7 ? 0.96 : 1.0;
+    } else {
+      u0 = 0;
+      u1 = Math.max(1, Math.round(segLen / (isStorefrontStyle ? 12.5 : 10.5)));
+      vTop = isStorefrontStyle
+        ? Math.max(0.85, Math.min(2.2, h / 14.5))
+        : Math.max(0.8, Math.round(h / 10.2));
+    }
 
     wallBuf.positions.push(
       a[0], 0, a[1],
@@ -521,7 +607,7 @@ function appendBuildingArchitecture(
       a[0], h, a[1]
     );
     wallBuf.normals.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
-    wallBuf.uvs.push(0, 0, uRepeat, 0, uRepeat, vTop, 0, vTop);
+    wallBuf.uvs.push(u0, 0, u1, 0, u1, vTop, u0, vTop);
     if (wallRgb) pushColorVerts(wallBuf, 4, wallRgb);
     wallBuf.indices.push(
       baseIdx, baseIdx + 1, baseIdx + 2,
@@ -566,41 +652,40 @@ function appendBuildingArchitecture(
     }
   }
 
-  // 2. Street-Facing Architectural Facade Details (Porches, Bay Windows, Stairs, Awnings)
+  // 2. Street-Facing Architectural Facade Details (Varied Porches, Enclosed Sunrooms, Stoops, Bay Windows, Awnings)
   if (frontEdge) {
     const { mx, mz, tx, tz, nx, nz, len } = frontEdge;
 
     if (arch === 2) {
-      // CLASSIC REVERE TRIPLE-DECKER: Stacked front porches + protruding front 3-story bay window!
-      const porchW = Math.min(len * 0.5, 4.8);
-      const porchD = 2.0;
-      // Offset porch slightly to one side & add a protruding 3-story bay window beside it (classic Boston/Revere look!)
-      const hasBay = len >= 7.2;
+      // CLASSIC REVERE TRIPLE-DECKER: Stacked front porches + protruding front 3-story bay window
+      const porchW = Math.min(len * 0.48, 4.6);
+      const porchD = 1.95;
+      const hasBay = len >= 7.0;
       const porchShift = hasBay ? -len * 0.18 : 0;
       const pmx = mx + tx * porchShift;
       const pmz = mz + tz * porchShift;
       const px = pmx + nx * (porchD * 0.5);
       const pz = pmz + nz * (porchD * 0.5);
-      const tiers = h >= 9.2 ? 3 : 2;
+      const tiers = h >= 9.0 ? 3 : 2;
       const floorH = Math.min(3.15, (h - 0.8) / tiers);
 
-      appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.78, porchD);
+      appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.72, porchD);
       appendOrientedBox(
         trimPorchBuf,
-        pmx + nx * (porchD + 0.45),
+        pmx + nx * (porchD + 0.42),
         0,
-        pmz + nz * (porchD + 0.45),
+        pmz + nz * (porchD + 0.42),
         tx,
         tz,
         nx,
         nz,
-        1.65,
-        0.42,
-        0.9
+        1.55,
+        0.4,
+        0.85
       );
 
       for (let t = 0; t < tiers; t++) {
-        const yFloor = 0.78 + t * floorH;
+        const yFloor = 0.72 + t * floorH;
         appendOrientedBox(trimPorchBuf, px, yFloor, pz, tx, tz, nx, nz, porchW + 0.14, 0.2, porchD + 0.12);
         appendOrientedBox(
           trimPorchBuf,
@@ -631,68 +716,96 @@ function appendBuildingArchitecture(
           );
         }
       }
-      const topY = 0.78 + tiers * floorH;
-      appendOrientedBox(flatRoofBuf, px, topY, pz, tx, tz, nx, nz, porchW + 0.4, 0.28, porchD + 0.35, roofRgb);
+      const topY = 0.72 + tiers * floorH;
+      appendOrientedBox(flatRoofBuf, px, topY, pz, tx, tz, nx, nz, porchW + 0.4, 0.26, porchD + 0.35, roofRgb);
 
-      // Iconic stacked bay window tower beside the triple-decker porch!
+      // Iconic stacked bay window beside the triple-decker porch (samples clean window column)
       if (hasBay) {
         const bayShift = len * 0.22;
-        const bmx = mx + tx * bayShift + nx * 0.45;
-        const bmz = mz + tz * bayShift + nz * 0.45;
-        appendOrientedBox(wallBuf, bmx, 0.7, bmz, tx, tz, nx, nz, Math.min(2.6, len * 0.28), h - 0.9, 0.9, wallRgb);
-      }
-    } else if (arch === 3 || arch === 4) {
-      // COLONIAL / TWO-FAMILY / CAPE COD: Covered New England front porch + pillars + steps!
-      const porchW = Math.min(len * 0.56, arch === 4 ? 3.8 : 5.4);
-      const porchD = arch === 4 ? 1.55 : 1.95;
-      const px = mx + nx * (porchD * 0.5);
-      const pz = mz + nz * (porchD * 0.5);
-      const porchH = Math.min(3.05, h * 0.62);
-
-      appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.65, porchD);
-      appendOrientedBox(
-        trimPorchBuf,
-        mx + nx * (porchD + 0.38),
-        0,
-        mz + nz * (porchD + 0.38),
-        tx,
-        tz,
-        nx,
-        nz,
-        1.55,
-        0.36,
-        0.75
-      );
-      appendOrientedBox(trimPorchBuf, px, 0.65, pz, tx, tz, nx, nz, porchW + 0.14, 0.16, porchD + 0.12);
-      appendOrientedBox(
-        trimPorchBuf,
-        mx + nx * (porchD - 0.08),
-        1.38,
-        mz + nz * (porchD - 0.08),
-        tx,
-        tz,
-        nx,
-        nz,
-        porchW,
-        0.12,
-        0.1
-      );
-      for (const s of [-0.45, 0.45]) {
+        const bmx = mx + tx * bayShift + nx * 0.42;
+        const bmz = mz + tz * bayShift + nz * 0.42;
         appendOrientedBox(
-          trimPorchBuf,
-          mx + tx * (porchW * s) + nx * (porchD - 0.14),
-          0.8,
-          mz + tz * (porchW * s) + nz * (porchD - 0.14),
+          wallBuf,
+          bmx,
+          0.65,
+          bmz,
           tx,
           tz,
           nx,
           nz,
-          0.18,
-          porchH - 0.8,
-          0.18
+          Math.min(2.5, len * 0.28),
+          h - 0.85,
+          0.85,
+          wallRgb,
+          [0.24, 0.04, 0.44, 0.96]
         );
       }
-      appendOrientedBox(flatRoofBuf, px, porchH, pz, tx, tz, nx, nz, porchW + 0.45, 0.26, porchD + 0.38, roofRgb);
+    } else if (arch === 3) {
+      // COLONIAL / TWO-FAMILY: 4 distinct Revere front porch variations so houses never look cloned!
+      const porchStyle = variant % 4;
+      if (porchStyle === 0) {
+        // 0: Full-width New England Farmer's Porch with 4 white columns
+        const porchW = Math.min(len * 0.72, 6.4);
+        const porchD = 1.9;
+        const px = mx + nx * (porchD * 0.5);
+        const pz = mz + nz * (porchD * 0.5);
+        const porchH = Math.min(3.0, h * 0.52);
+        appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.62, porchD);
+        appendOrientedBox(trimPorchBuf, mx + nx * (porchD + 0.36), 0, mz + nz * (porchD + 0.36), tx, tz, nx, nz, 1.5, 0.34, 0.72);
+        appendOrientedBox(trimPorchBuf, px, 0.62, pz, tx, tz, nx, nz, porchW + 0.14, 0.15, porchD + 0.12);
+        appendOrientedBox(trimPorchBuf, mx + nx * (porchD - 0.08), 1.32, mz + nz * (porchD - 0.08), tx, tz, nx, nz, porchW, 0.11, 0.1);
+        for (const s of [-0.46, -0.16, 0.16, 0.46]) {
+          appendOrientedBox(trimPorchBuf, mx + tx * (porchW * s) + nx * (porchD - 0.14), 0.77, mz + tz * (porchW * s) + nz * (porchD - 0.14), tx, tz, nx, nz, 0.16, porchH - 0.77, 0.16);
+        }
+        appendOrientedBox(flatRoofBuf, px, porchH, pz, tx, tz, nx, nz, porchW + 0.42, 0.24, porchD + 0.36, roofRgb);
+      } else if (porchStyle === 1) {
+        // 1: Classic Revere Enclosed 3-Season Front Sun Porch!
+        const porchW = Math.min(len * 0.58, 5.2);
+        const porchD = 1.85;
+        const px = mx + nx * (porchD * 0.5);
+        const pz = mz + nz * (porchD * 0.5);
+        const porchH = Math.min(3.05, h * 0.54);
+        appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.6, porchD);
+        appendOrientedBox(wallBuf, px, 0.6, pz, tx, tz, nx, nz, porchW, porchH - 0.6, porchD, wallRgb, [0.54, 0.55, 0.96, 0.96]);
+        appendOrientedBox(trimPorchBuf, mx + nx * (porchD + 0.32), 0, mz + nz * (porchD + 0.32), tx, tz, nx, nz, 1.4, 0.36, 0.65);
+        appendOrientedBox(flatRoofBuf, px, porchH, pz, tx, tz, nx, nz, porchW + 0.38, 0.25, porchD + 0.34, roofRgb);
+      } else if (porchStyle === 2) {
+        // 2: Compact Portico Hood + Front Steps (clean Colonial entryway)
+        const stoW = Math.min(len * 0.32, 2.5);
+        const stoD = 1.25;
+        const px = mx + nx * (stoD * 0.5);
+        const pz = mz + nz * (stoD * 0.5);
+        appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, stoW, 0.58, stoD);
+        appendOrientedBox(trimPorchBuf, mx + nx * (stoD + 0.28), 0, mz + nz * (stoD + 0.28), tx, tz, nx, nz, 1.35, 0.3, 0.58);
+        for (const s of [-0.42, 0.42]) {
+          appendOrientedBox(trimPorchBuf, mx + tx * (stoW * s) + nx * (stoD - 0.12), 0.58, mz + tz * (stoW * s) + nz * (stoD - 0.12), tx, tz, nx, nz, 0.14, 2.2, 0.14);
+        }
+        appendOrientedBox(flatRoofBuf, px, 2.78, pz, tx, tz, nx, nz, stoW + 0.36, 0.22, stoD + 0.32, roofRgb);
+      } else {
+        // 3: Simple Masonry Front Steps (no bulky porch roof)
+        appendOrientedBox(chimneyBrickBuf, mx + nx * 0.55, 0, mz + nz * 0.55, tx, tz, nx, nz, 2.1, 0.55, 1.1);
+        appendOrientedBox(trimPorchBuf, mx + nx * 1.25, 0, mz + nz * 1.25, tx, tz, nx, nz, 1.5, 0.28, 0.52);
+      }
+    } else if (arch === 4) {
+      // CAPE COD / POINT OF PINES BEACH COTTAGE: cozy stoop or coastal front deck
+      if (variant % 3 === 0) {
+        // Open coastal wooden front deck + steps
+        const deckW = Math.min(len * 0.56, 4.4);
+        const deckD = 1.65;
+        const px = mx + nx * (deckD * 0.5);
+        const pz = mz + nz * (deckD * 0.5);
+        appendOrientedBox(trimPorchBuf, px, 0.48, pz, tx, tz, nx, nz, deckW, 0.18, deckD);
+        appendOrientedBox(trimPorchBuf, mx + nx * (deckD - 0.08), 1.18, mz + nz * (deckD - 0.08), tx, tz, nx, nz, deckW, 0.1, 0.1);
+        appendOrientedBox(trimPorchBuf, mx + nx * (deckD + 0.3), 0, mz + nz * (deckD + 0.3), tx, tz, nx, nz, 1.4, 0.32, 0.62);
+      } else {
+        // Compact brick front steps + crisp white portico trim
+        appendOrientedBox(chimneyBrickBuf, mx + nx * 0.55, 0, mz + nz * 0.55, tx, tz, nx, nz, 2.0, 0.52, 1.1);
+        appendOrientedBox(trimPorchBuf, mx + nx * 1.2, 0, mz + nz * 1.2, tx, tz, nx, nz, 1.45, 0.26, 0.52);
+      }
+    } else if (arch === 7) {
+      // POST-WAR RANCH / SPLIT-LEVEL: clean brick entry stoop + low overhang
+      appendOrientedBox(chimneyBrickBuf, mx + nx * 0.5, 0, mz + nz * 0.5, tx, tz, nx, nz, 2.2, 0.42, 1.0);
+      appendOrientedBox(trimPorchBuf, mx + nx * 1.1, 0, mz + nz * 1.1, tx, tz, nx, nz, 1.5, 0.22, 0.48);
     } else if (arch === 1 && len >= 4.5) {
       const awnW = Math.min(len * 0.78, 12.0);
       appendOrientedBox(awningBuf, mx + nx * 0.85, 3.25, mz + nz * 0.85, tx, tz, nx, nz, awnW, 0.35, 1.65);
@@ -713,89 +826,117 @@ function appendBuildingArchitecture(
     }
   }
 
-  // 3. TRUE ORIENTED GABLE ROOFS (using MassGIS 2023 real sampled roof color + footprint principal axis!)
-  const wantsPitched = arch === 3 || arch === 4 || arch === 6 || (arch === 2 && h <= 9.6);
+  // 3. VARIED NEW ENGLAND ROOFS (Gable, Hip, Twin-Dormer Cape, and Flat with Bracketed Cornice)
+  const wantsPitched =
+    arch === 3 || arch === 4 || arch === 6 || arch === 7 || (arch === 2 && variant % 3 !== 0);
+  // Real Revere mix: ~40% of colonials/ranches/triple-deckers have 4-sided hip roofs instead of gables!
+  const wantsHipRoof =
+    wantsPitched &&
+    ((arch === 7 && variant % 2 === 0) ||
+      (arch === 3 && variant % 3 === 1) ||
+      (arch === 2 && variant % 3 === 1));
+
+  // Pure solid-siding UV triangle (top-right region of residential atlas -> ZERO sliced windows in gables!)
+  const gableUv: [number, number, number, number, number, number] | undefined = isResidentialAtlas
+    ? [0.55, 0.68, 0.95, 0.68, 0.75, 0.96]
+    : undefined;
 
   if (wantsPitched && b.ob) {
     const [ocx, ocz, ux, uz, hl, hw] = b.ob;
     const vx = -uz;
     const vz = ux;
-    const eaveOver = 0.44;
+    const eaveOver = arch === 6 ? 0.28 : 0.44;
     const ehl = hl + eaveOver;
     const ehw = hw + eaveOver;
-    const slopeRatio = arch === 4 ? 0.52 : arch === 6 ? 0.32 : 0.42;
-    const ridgeH = Math.min(4.2, Math.max(1.5, hw * slopeRatio));
+    const slopeRatio =
+      arch === 4 ? 0.56 : arch === 7 ? 0.28 : arch === 6 ? 0.3 : arch === 2 ? 0.26 : 0.42;
+    const ridgeH = Math.min(4.2, Math.max(1.25, hw * slopeRatio));
     const yBase = h - 0.08;
     const yPeak = h + ridgeH;
 
-    // 4 eave corners + 2 ridge endpoints
     const eA: [number, number, number] = [ocx - ux * ehl - vx * ehw, yBase, ocz - uz * ehl - vz * ehw];
     const eB: [number, number, number] = [ocx + ux * ehl - vx * ehw, yBase, ocz + uz * ehl - vz * ehw];
     const eC: [number, number, number] = [ocx + ux * ehl + vx * ehw, yBase, ocz + uz * ehl + vz * ehw];
     const eD: [number, number, number] = [ocx - ux * ehl + vx * ehw, yBase, ocz - uz * ehl + vz * ehw];
-    const r0: [number, number, number] = [ocx - ux * ehl, yPeak, ocz - uz * ehl];
-    const r1: [number, number, number] = [ocx + ux * ehl, yPeak, ocz + uz * ehl];
 
-    const uRep = Math.max(1, (ehl * 2) / 4.2);
-    const vRep = Math.max(1, Math.hypot(ehw, ridgeH) / 3.4);
+    if (wantsHipRoof) {
+      // 4-SIDED HIP ROOF (classic Revere 2-family, ranch & hipped triple-decker!)
+      const ridgeHalf = Math.max(0.4, ehl - ehw * 0.78);
+      const r0: [number, number, number] = [ocx - ux * ridgeHalf, yPeak, ocz - uz * ridgeHalf];
+      const r1: [number, number, number] = [ocx + ux * ridgeHalf, yPeak, ocz + uz * ridgeHalf];
+      const uRep = Math.max(1, (ehl * 2) / 4.2);
+      const vRep = Math.max(1, Math.hypot(ehw, ridgeH) / 3.4);
 
-    // Two sloped shingle roof planes tinted with the house's REAL MassGIS 2023 roof color!
-    appendQuad(pitchedRoofBuf, eA, eB, r1, r0, uRep, vRep, roofRgb, [ocx, h, ocz]);
-    appendQuad(pitchedRoofBuf, eC, eD, r0, r1, uRep, vRep, roofRgb, [ocx, h, ocz]);
+      appendQuad(pitchedRoofBuf, eA, eB, r1, r0, uRep, vRep, roofRgb, [ocx, h, ocz]);
+      appendQuad(pitchedRoofBuf, eC, eD, r0, r1, uRep, vRep, roofRgb, [ocx, h, ocz]);
+      appendTri(pitchedRoofBuf, eD, eA, r0, roofRgb, [ocx, h, ocz]);
+      appendTri(pitchedRoofBuf, eB, eC, r1, roofRgb, [ocx, h, ocz]);
+      appendOrientedBox(trimPorchBuf, ocx, yPeak - 0.05, ocz, ux, uz, vx, vz, ridgeHalf * 2.02, 0.14, 0.2);
+    } else {
+      // TRUE ORIENTED GABLE ROOF with clean windowless clapboard/shingle gable ends
+      const r0: [number, number, number] = [ocx - ux * ehl, yPeak, ocz - uz * ehl];
+      const r1: [number, number, number] = [ocx + ux * ehl, yPeak, ocz + uz * ehl];
+      const uRep = Math.max(1, (ehl * 2) / 4.2);
+      const vRep = Math.max(1, Math.hypot(ehw, ridgeH) / 3.4);
 
-    // Crisp white ridge trim cap beam
-    appendOrientedBox(trimPorchBuf, ocx, yPeak - 0.06, ocz, ux, uz, vx, vz, ehl * 2.01, 0.16, 0.22);
+      appendQuad(pitchedRoofBuf, eA, eB, r1, r0, uRep, vRep, roofRgb, [ocx, h, ocz]);
+      appendQuad(pitchedRoofBuf, eC, eD, r0, r1, uRep, vRep, roofRgb, [ocx, h, ocz]);
+      appendOrientedBox(trimPorchBuf, ocx, yPeak - 0.06, ocz, ux, uz, vx, vz, ehl * 2.01, 0.15, 0.22);
 
-    // Two triangular clapboard gable end walls closing the roof ends cleanly!
-    const gA: [number, number, number] = [ocx - ux * hl - vx * hw, h, ocz - uz * hl - vz * hw];
-    const gD: [number, number, number] = [ocx - ux * hl + vx * hw, h, ocz - uz * hl + vz * hw];
-    const gR0: [number, number, number] = [ocx - ux * hl, yPeak - 0.05, ocz - uz * hl];
-    appendTri(wallBuf, gD, gA, gR0, wallRgb, [ocx, h, ocz]);
+      // Two triangular solid-siding gable end walls (mapped strictly to windowless siding!)
+      const gA: [number, number, number] = [ocx - ux * hl - vx * hw, h, ocz - uz * hl - vz * hw];
+      const gD: [number, number, number] = [ocx - ux * hl + vx * hw, h, ocz - uz * hl + vz * hw];
+      const gR0: [number, number, number] = [ocx - ux * hl, yPeak - 0.05, ocz - uz * hl];
+      appendTri(wallBuf, gD, gA, gR0, wallRgb, [ocx, h, ocz], gableUv);
 
-    const gB: [number, number, number] = [ocx + ux * hl - vx * hw, h, ocz + uz * hl - vz * hw];
-    const gC: [number, number, number] = [ocx + ux * hl + vx * hw, h, ocz + uz * hl + vz * hw];
-    const gR1: [number, number, number] = [ocx + ux * hl, yPeak - 0.05, ocz + uz * hl];
-    appendTri(wallBuf, gB, gC, gR1, wallRgb, [ocx, h, ocz]);
+      const gB: [number, number, number] = [ocx + ux * hl - vx * hw, h, ocz + uz * hl - vz * hw];
+      const gC: [number, number, number] = [ocx + ux * hl + vx * hw, h, ocz + uz * hl + vz * hw];
+      const gR1: [number, number, number] = [ocx + ux * hl, yPeak - 0.05, ocz + uz * hl];
+      appendTri(wallBuf, gB, gC, gR1, wallRgb, [ocx, h, ocz], gableUv);
 
-    // Classic Cape Cod / Colonial roof dormer facing the street!
-    if ((arch === 4 || (arch === 3 && (b.c ?? 0) % 2 === 0)) && hl >= 4.2 && hw >= 3.2) {
-      const sideSign = vx * faceDirX + vz * faceDirZ >= 0 ? 1 : -1;
-      const dmx = ocx + vx * (hw * 0.48 * sideSign);
-      const dmz = ocz + vz * (hw * 0.48 * sideSign);
-      const dnx = vx * sideSign;
-      const dnz = vz * sideSign;
-      appendOrientedBox(trimPorchBuf, dmx, h + 0.15, dmz, ux, uz, dnx, dnz, 2.0, ridgeH * 0.62, 1.85);
-      appendOrientedBox(
-        pitchedRoofBuf,
-        dmx,
-        h + 0.15 + ridgeH * 0.62,
-        dmz,
-        ux,
-        uz,
-        dnx,
-        dnz,
-        2.3,
-        0.24,
-        2.1,
-        roofRgb
-      );
+      // Classic Cape Cod / Point of Pines twin roof dormers facing the street!
+      if ((arch === 4 || (arch === 3 && variant % 4 === 0)) && hl >= 4.2 && hw >= 3.0) {
+        const sideSign = vx * faceDirX + vz * faceDirZ >= 0 ? 1 : -1;
+        const dnx = vx * sideSign;
+        const dnz = vz * sideSign;
+        const dormerOffsets = arch === 4 && hl >= 5.2 ? [-hl * 0.42, hl * 0.42] : [0];
+        for (const uOff of dormerOffsets) {
+          const dmx = ocx + ux * uOff + vx * (hw * 0.48 * sideSign);
+          const dmz = ocz + uz * uOff + vz * (hw * 0.48 * sideSign);
+          appendOrientedBox(trimPorchBuf, dmx, h + 0.15, dmz, ux, uz, dnx, dnz, 1.85, ridgeH * 0.58, 1.75);
+          appendOrientedBox(
+            pitchedRoofBuf,
+            dmx,
+            h + 0.15 + ridgeH * 0.58,
+            dmz,
+            ux,
+            uz,
+            dnx,
+            dnz,
+            2.15,
+            0.22,
+            2.0,
+            roofRgb
+          );
+        }
+      }
     }
 
-    // Real 3D Massachusetts red-brick chimney rising cleanly out of the roof!
-    if (arch === 3 || arch === 4) {
-      const chSide = (b.c ?? 0) % 2 === 0 ? 1 : -1;
-      const chimX = ocx + ux * (hl * 0.35 * chSide) + vx * (hw * 0.25);
-      const chimZ = ocz + uz * (hl * 0.35 * chSide) + vz * (hw * 0.25);
-      appendOrientedBox(chimneyBrickBuf, chimX, h + 0.4, chimZ, ux, uz, vx, vz, 0.78, ridgeH + 0.85, 0.78);
+    // Real 3D Massachusetts red-brick chimney on residential homes (not garages)
+    if ((arch === 3 || arch === 4 || arch === 7) && variant % 3 !== 2) {
+      const chSide = variant % 2 === 0 ? 1 : -1;
+      const chimX = ocx + ux * (hl * 0.34 * chSide) + vx * (hw * 0.24);
+      const chimZ = ocz + uz * (hl * 0.34 * chSide) + vz * (hw * 0.24);
+      appendOrientedBox(chimneyBrickBuf, chimX, h + 0.35, chimZ, ux, uz, vx, vz, 0.76, ridgeH + 0.82, 0.76);
     }
   } else if (wantsPitched && n <= 10 && spanX < 26 && spanZ < 26) {
-    // Fallback hip roof for L-shaped / irregular residential footprints, tinted with real MassGIS roof color!
-    const peakH = h + Math.min(3.4, Math.max(1.5, Math.min(spanX, spanZ) * 0.22));
+    // Fallback hip roof for L-shaped / irregular residential footprints, tinted with real aerial roof color!
+    const peakH = h + Math.min(3.4, Math.max(1.3, Math.min(spanX, spanZ) * 0.22));
     const eavePts: [number, number][] = pts.map(([px, pz]) => {
-      const vx = px - cx;
-      const vz = pz - cz;
-      const d = Math.hypot(vx, vz) || 1;
-      return [px + (vx / d) * 0.4, pz + (vz / d) * 0.4];
+      const dx = px - cx;
+      const dz = pz - cz;
+      const d = Math.hypot(dx, dz) || 1;
+      return [px + (dx / d) * 0.38, pz + (dz / d) * 0.38];
     });
     for (let i = 0; i < n; i++) {
       const a = eavePts[i];
@@ -810,7 +951,7 @@ function appendBuildingArchitecture(
       );
     }
   } else {
-    // Flat architectural roof (tinted with REAL MassGIS 2023 sampled roof color!) + rooftop penthouses
+    // Flat architectural roof (tinted with REAL aerial sampled roof color!) + rooftop penthouses
     const contour = pts.map((p) => new THREE.Vector2(p[0], p[1]));
     const faces = THREE.ShapeUtils.triangulateShape(contour, []);
     const roofBase = flatRoofBuf.positions.length / 3;
@@ -825,8 +966,8 @@ function appendBuildingArchitecture(
     }
 
     if (arch === 2) {
-      // Classic Boston flat-roof triple-decker overhanging bracketed wood cornice!
-      appendOrientedBox(trimPorchBuf, cx, h - 0.14, cz, 1, 0, 0, 1, spanX * 1.02, 0.28, spanZ * 1.02);
+      // Classic Boston/Revere flat-roof triple-decker overhanging bracketed wood cornice!
+      appendOrientedBox(trimPorchBuf, cx, h - 0.14, cz, 1, 0, 0, 1, spanX * 1.02, 0.26, spanZ * 1.02);
     } else if (h >= 11 && spanX > 13 && spanZ > 13) {
       appendOrientedBox(
         flatRoofBuf,
@@ -1000,14 +1141,17 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x9b4636, roughness: 0.72 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xc9bfa8, roughness: 0.75 });
 
-  const pavilionSpots: [number, number, number][] = [
-    [820, 620, 0.16],
-    [814, 330, 0.04],
-    [844, -35, -0.14],
-    [932, -415, -0.26],
+  // Historic Revere Beach pavilions + Point of Pines waterfront pavilion (exact real lat/lng)
+  const pavilionGeo: [number, number, number][] = [
+    [42.4046, -70.9906, 0.14], // South Revere Beach Pavilion
+    [42.4084, -70.9904, 0.04], // Shirley Ave / Central Pavilion
+    [42.4126, -70.9896, -0.14], // Wonderland / Bandstand Pavilion
+    [42.4182, -70.9866, -0.26], // Oak Island Pavilion
+    [42.4416, -70.9646, -0.35], // Point of Pines Waterfront Gazebo
   ];
 
-  for (const [px, pz, rotY] of pavilionSpots) {
+  for (const [lat, lng, rotY] of pavilionGeo) {
+    const { x: px, z: pz } = latLngToWorld(lat, lng);
     const pav = new THREE.Group();
     pav.position.set(px, 0, pz);
     pav.rotation.y = rotY;
@@ -1073,12 +1217,16 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
     );
   }
 
+  // MBTA Blue Line stations: Wonderland, Revere Beach, Beachmont
   const mbtaBlue = new THREE.MeshStandardMaterial({ color: 0x003da5, roughness: 0.4 });
   const stationSteel = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.45, metalness: 0.5 });
-  for (const [sx, sz, rot] of [
-    [746, -276, -0.18],
-    [675, 355, 0.08],
-  ]) {
+  const stationGeo: [number, number, number][] = [
+    [42.4134, -70.9917, -0.18], // Wonderland Station
+    [42.4078, -70.9926, 0.08], // Revere Beach Station
+    [42.3975, -70.9923, 0.16], // Beachmont Station
+  ];
+  for (const [lat, lng, rot] of stationGeo) {
+    const { x: sx, z: sz } = latLngToWorld(lat, lng);
     const canopy = new THREE.Group();
     canopy.position.set(sx, 0, sz);
     canopy.rotation.y = rot;
@@ -1108,18 +1256,21 @@ function buildIntersections(parent: THREE.Group): {
   const greenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
   const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0.85 });
 
-  const spots = [
-    [773, 415],
-    [776, 290],
-    [835, -245],
-    [676, 405],
-    [-95, 185],
-    [-1055, 345],
-    [-705, 318],
-    [572, 383],
+  const geoSpots: [number, number][] = [
+    [42.4076, -70.9913], // Revere Beach Blvd & Shirley Ave
+    [42.4134, -70.9905], // Revere Beach Blvd & Wonderland
+    [42.4084, -71.0124], // Broadway & City Hall
+    [42.4094, -71.0019], // Bell Circle Rotary
+    [42.4079, -70.9938], // Shirley Ave & Ocean Ave
+    [42.3976, -70.9917], // Beachmont Square
+    [42.4375, -70.9718], // Carey Circle (Point of Pines entrance)
+    [42.4258, -70.9845], // Oak Island / Revere Beach Blvd
+    [42.4202, -71.0218], // Squire Rd / Northgate
+    [42.4086, -71.0072], // Beach St & Library
   ];
 
-  for (const [ix, iz] of spots) {
+  for (const [lat, lng] of geoSpots) {
+    const { x: ix, z: iz } = latLngToWorld(lat, lng);
     const snapped = snapToNearestRoad(ix, iz, true);
     const inter = new THREE.Group();
     inter.position.set(snapped.x, 0, snapped.z);
@@ -1160,7 +1311,7 @@ function buildStreetProps(parent: THREE.Group): void {
   for (const road of REVERE_CITY.roads) {
     if (road.t > 1) continue;
     const pts = road.p;
-    for (let i = 0; i < pts.length - 1 && hydrantSpots.length < 130; i += 4) {
+    for (let i = 0; i < pts.length - 1 && hydrantSpots.length < 220; i += 4) {
       const a = pts[i];
       const b = pts[i + 1];
       const dx = b[0] - a[0];
@@ -1190,7 +1341,8 @@ function buildStreetProps(parent: THREE.Group): void {
     parent.add(hyds);
   }
 
-  const benchCount = 28;
+  // Promenade benches curving cleanly along Revere Beach -> Oak Island -> Point of Pines!
+  const benchCount = 52;
   const benches = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.75, 0.55, 2.2),
     new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.85 }),
@@ -1198,8 +1350,8 @@ function buildStreetProps(parent: THREE.Group): void {
   );
   const dummy = new THREE.Object3D();
   for (let i = 0; i < benchCount; i++) {
-    const z = -660 + i * 52;
-    const x = 795 + Math.sin(z * 0.0028) * 28;
+    const z = -2750 + i * 98;
+    const x = getCoastXAtZ(z) - 52;
     dummy.position.set(x, 0.35, z);
     dummy.rotation.set(0, 0, 0);
     dummy.updateMatrix();
@@ -1213,7 +1365,7 @@ function buildParkedCars(parent: THREE.Group): void {
   for (const road of REVERE_CITY.roads) {
     if (road.t > 1) continue;
     const pts = road.p;
-    for (let i = 0; i < pts.length - 1 && spots.length < 110; i += 2) {
+    for (let i = 0; i < pts.length - 1 && spots.length < 220; i += 2) {
       const a = pts[i];
       const b = pts[i + 1];
       const dx = b[0] - a[0];
@@ -1293,7 +1445,7 @@ function buildStreetlights(
       const offset = road.w * 0.5 + 2.0;
 
       let d = spacing - (accum % spacing);
-      while (d < len && lampPositions.length < 400) {
+      while (d < len && lampPositions.length < 750) {
         const t = d / len;
         const side = lampPositions.length % 2 === 0 ? 1 : -1;
         lampPositions.push([
@@ -1374,16 +1526,16 @@ function buildParkTrees(parent: THREE.Group): void {
     }
     cx /= poly.length;
     cz /= poly.length;
-    const count = Math.min(6, Math.max(2, Math.floor(poly.length / 3)));
-    for (let i = 0; i < count && spots.length < 260; i++) {
+    const count = Math.min(8, Math.max(2, Math.floor(poly.length / 2)));
+    for (let i = 0; i < count && spots.length < 520; i++) {
       const p = poly[Math.floor(rand() * poly.length)];
       const mix = 0.25 + rand() * 0.55;
       spots.push([cx + (p[0] - cx) * mix, cz + (p[1] - cz) * mix, 0.78 + rand() * 0.65]);
     }
   }
 
-  for (let z = -720; z <= 780 && spots.length < 320; z += 56) {
-    spots.push([806 + (rand() - 0.5) * 6, z, 0.8 + rand() * 0.4]);
+  for (let z = -2800; z <= 2600 && spots.length < 620; z += 75) {
+    spots.push([getCoastXAtZ(z) - 60 + (rand() - 0.5) * 8, z, 0.8 + rand() * 0.45]);
   }
 
   const count = spots.length;
@@ -1556,28 +1708,48 @@ export async function buildRevereWorld(
   group.add(vectorGround);
 
   const westSkirt = new THREE.Mesh(
-    new THREE.PlaneGeometry(6500, 6500),
+    new THREE.PlaneGeometry(14000, 14000),
     new THREE.MeshStandardMaterial({ color: 0x2b3634, roughness: 1.0 })
   );
   westSkirt.rotation.x = -Math.PI / 2;
-  westSkirt.position.set(-1600, -0.35, 0);
+  westSkirt.position.set(-2200, -0.35, 0);
   group.add(westSkirt);
 
+  // Build curving ocean ribbon east of Revere's actual shoreline (Beachmont -> Revere Beach -> Oak Island -> Point of Pines)
   const oceanShader = createOceanShaderMaterial();
-  oceanShader.uniforms.uShoreX.value = worldW / 2 - 15;
-  const oceanMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(3800, 6500),
-    oceanShader.material
-  );
-  oceanMesh.rotation.x = -Math.PI / 2;
-  oceanMesh.position.set(worldW / 2 + 1890, -0.14, 0);
+  oceanShader.uniforms.uShoreX.value = worldW / 2 - 40;
+  const oceanBuf = createBuffers();
+  const coastSteps = 44;
+  const zMin = -worldD * 0.5 - 2400;
+  const zMax = worldD * 0.5 + 2400;
+  const oceanEastX = worldW * 0.5 + 5200;
+  for (let i = 0; i < coastSteps; i++) {
+    const za = zMin + ((zMax - zMin) * i) / coastSteps;
+    const zb = zMin + ((zMax - zMin) * (i + 1)) / coastSteps;
+    const xa = getCoastXAtZ(za) + 22;
+    const xb = getCoastXAtZ(zb) + 22;
+    const base = oceanBuf.positions.length / 3;
+    oceanBuf.positions.push(
+      xa, -0.14, za,
+      oceanEastX, -0.14, za,
+      oceanEastX, -0.14, zb,
+      xb, -0.14, zb
+    );
+    oceanBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+    oceanBuf.uvs.push(0, i, 1, i, 1, i + 1, 0, i + 1);
+    oceanBuf.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  }
+  const oceanMesh = new THREE.Mesh(finalizeGeometry(oceanBuf, true), oceanShader.material);
   group.add(oceanMesh);
 
-  onProgress?.(42, 'Constructing 3,931 Revere houses with gable roofs, porches & sampled colors…');
+  onProgress?.(
+    42,
+    `Constructing ${REVERE_CITY.buildings.length.toLocaleString()} Revere & Point of Pines homes…`
+  );
 
   const buildingsGroup = new THREE.Group();
   const wallBatches: GeomBuffers[] = Array.from({ length: FACADE_STYLE_COUNT }, (_, s) =>
-    createBuffers(s === PHOTO_TINT_STYLE)
+    createBuffers(isPhotoTintStyle(s))
   );
   const flatRoofBuf = createBuffers(true);
   const pitchedRoofBuf = createBuffers(true);
@@ -1590,6 +1762,7 @@ export async function buildRevereWorld(
     const styleIdx = pickFacadeStyle(b);
     appendBuildingArchitecture(
       b,
+      styleIdx,
       wallBatches[styleIdx],
       flatRoofBuf,
       pitchedRoofBuf,
@@ -1625,9 +1798,9 @@ export async function buildRevereWorld(
       metalness: s === 0 ? 0.36 : 0.14,
       envMapIntensity: s === 0 ? 1.45 : 1.15,
     });
-    if (s === PHOTO_TINT_STYLE) {
-      // Per-house siding color from the Mapillary street-photo audit, applied only where the
-      // roughness map's red channel flags siding (windows, trim & shutters keep their colors).
+    if (isPhotoTintStyle(s)) {
+      // Per-house siding color (Mapillary street-photo audit or North Shore coastal palette),
+      // applied only where the roughness map's red channel flags siding (windows, trim & doors keep their colors).
       mat.vertexColors = true;
       mat.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace(
