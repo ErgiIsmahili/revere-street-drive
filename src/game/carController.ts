@@ -17,82 +17,32 @@ interface CarSpec {
   paintRoughness: number;
   plate: string;
   body: BodyDef;
-  isPolice?: boolean;
 }
 
 const CAR_SPECS: Record<CarModelId, CarSpec> = {
   porsche911: {
     name: 'Porsche 911 Carrera',
-    bodyColor: 0xb9c0c8,
+    bodyColor: 0xc5ccd6, // GT Silver Metallic
     underglowColor: 0xff6b35,
-    maxSpeed: 82.7, // ~185 mph real top speed (~205 mph w/ nitro)
+    maxSpeed: 82.7, // ~185 mph real top speed (~207 mph w/ nitro)
     accel: 42,
-    grip: 8.6,
+    grip: 8.8,
     turnRate: 2.55,
-    paintRoughness: 0.16,
+    paintRoughness: 0.14,
     plate: '911 RVR',
     body: CAR_BODIES.porsche911,
   },
-  supra: {
-    name: 'Toyota GR Supra',
-    bodyColor: 0xe0401c,
-    underglowColor: 0x38bdf8,
-    maxSpeed: 73.8, // ~165 mph real top speed (~182 mph w/ nitro)
-    accel: 37,
-    grip: 7.4,
-    turnRate: 2.5,
-    paintRoughness: 0.14,
-    plate: 'GR 2JZ',
-    body: CAR_BODIES.supra,
-  },
   camry: {
-    name: 'Toyota Camry',
-    bodyColor: 0x1d3c6e,
+    name: 'Toyota Camry XSE',
+    bodyColor: 0x1b3b6f, // Deep Pearl Blue
     underglowColor: 0x60a5fa,
-    maxSpeed: 60.4, // ~135 mph real top speed (~148 mph w/ nitro)
-    accel: 28,
-    grip: 8.0,
-    turnRate: 2.3,
-    paintRoughness: 0.22,
+    maxSpeed: 60.4, // ~135 mph real top speed (~151 mph w/ nitro)
+    accel: 29,
+    grip: 8.2,
+    turnRate: 2.32,
+    paintRoughness: 0.18,
     plate: '4CM 871',
     body: CAR_BODIES.camry,
-  },
-  rav4: {
-    name: 'Toyota RAV4',
-    bodyColor: 0x5d6a58,
-    underglowColor: 0x34d399,
-    maxSpeed: 53.6, // ~120 mph real top speed (~132 mph w/ nitro)
-    accel: 26,
-    grip: 8.2,
-    turnRate: 2.2,
-    paintRoughness: 0.26,
-    plate: '7RV 402',
-    body: CAR_BODIES.rav4,
-  },
-  tacoma: {
-    name: 'Toyota Tacoma',
-    bodyColor: 0x2c5fa8,
-    underglowColor: 0x2dd4bf,
-    maxSpeed: 51.4, // ~115 mph real top speed (~126 mph w/ nitro)
-    accel: 24,
-    grip: 7.3,
-    turnRate: 2.1,
-    paintRoughness: 0.28,
-    plate: 'TRD 4X4',
-    body: CAR_BODIES.tacoma,
-  },
-  police: {
-    name: 'Revere PD',
-    bodyColor: 0x111418,
-    underglowColor: 0x3b82f6,
-    maxSpeed: 67.1, // ~150 mph real interceptor top speed (~165 mph w/ nitro)
-    accel: 34,
-    grip: 8.4,
-    turnRate: 2.52,
-    paintRoughness: 0.2,
-    plate: 'RPD 01',
-    body: CAR_BODIES.police,
-    isPolice: true,
   },
 };
 
@@ -130,8 +80,6 @@ export class CarController {
   private exhaustFlames: THREE.Mesh[] = [];
   private carHeadLight: THREE.PointLight;
   private carTailLight: THREE.PointLight;
-  private policeRed: THREE.MeshBasicMaterial | null = null;
-  private policeBlue: THREE.MeshBasicMaterial | null = null;
 
   // Drift smoke & fading rubber skid mark pools
   private smokeGroup = new THREE.Group();
@@ -234,32 +182,30 @@ export class CarController {
     this.headlightBeams = [];
     this.exhaustFlames = [];
     this.underglowMesh = null;
-    this.policeRed = null;
-    this.policeBlue = null;
 
     // Metallic clearcoat paint reflecting the live sky environment map
     const paintMat = new THREE.MeshPhysicalMaterial({
       color: spec.bodyColor,
       roughness: spec.paintRoughness,
-      metalness: 0.6,
+      metalness: 0.65,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
+      clearcoatRoughness: 0.05,
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0c1620,
-      roughness: 0.05,
-      metalness: 0.9,
+      color: 0x0b1520,
+      roughness: 0.04,
+      metalness: 0.92,
       clearcoat: 1.0,
       side: THREE.DoubleSide,
     });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.6, metalness: 0.3 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.58, metalness: 0.3 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe6edf5, roughness: 0.14, metalness: 0.95 });
     const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff8e0 });
-    this.brakeLightsMat = new THREE.MeshBasicMaterial({ color: 0xb91c1c });
+    this.brakeLightsMat = new THREE.MeshBasicMaterial({ color: 0xcc1d28 });
 
     // Grounded contact shadow
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(W * 1.45, L * 1.2),
+      new THREE.PlaneGeometry(W * 1.42, L * 1.18),
       new THREE.MeshBasicMaterial({
         map: createRadialGradientTexture('rgba(0,0,0,0.78)', 'rgba(0,0,0,0.42)', 'rgba(0,0,0,0)'),
         transparent: true,
@@ -267,26 +213,26 @@ export class CarController {
       })
     );
     contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.y = 0.17;
+    contactShadow.position.y = 0.165;
     this.bodyPivot.add(contactShadow);
 
     // Subtle underglow (brightens at sunset / night)
     this.underglowMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(W * 1.6, L * 1.15),
+      new THREE.PlaneGeometry(W * 1.56, L * 1.12),
       new THREE.MeshBasicMaterial({
         color: spec.underglowColor,
         map: createRadialGradientTexture('rgba(255,255,255,0.85)', 'rgba(255,255,255,0.3)', 'rgba(255,255,255,0)'),
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.18,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
     );
     this.underglowMesh.rotation.x = -Math.PI / 2;
-    this.underglowMesh.position.y = 0.18;
+    this.underglowMesh.position.y = 0.17;
     this.bodyPivot.add(this.underglowMesh);
 
-    // Real-car-style body (silhouette, glass, lamps, badges, plates, alloys)
+    // Sculpted high-detail hero body (Porsche 911 Carrera / Toyota Camry XSE)
     const built = buildCarBody(
       this.bodyPivot,
       d,
@@ -305,17 +251,11 @@ export class CarController {
       if (w.front) this.frontWheelPivots.push(w.pivot);
     }
 
-    // Twin exhaust tips + nitro flames
-    const pipeGeom = new THREE.CylinderGeometry(0.07, 0.07, 0.24, 10);
-    pipeGeom.rotateX(Math.PI / 2);
-    const flameGeom = new THREE.ConeGeometry(0.15, 1.1, 8);
+    // Twin nitro exhaust flames aligned to each model's sculpted chrome sport exhaust tips
+    const flameGeom = new THREE.ConeGeometry(0.13, 1.05, 8);
     flameGeom.rotateX(Math.PI / 2);
-    const pipeX = id === 'porsche911' ? 0.16 : W * 0.3;
+    const pipeX = id === 'porsche911' ? 0.42 : 0.56;
     for (const sx of [-pipeX, pipeX]) {
-      const pipe = new THREE.Mesh(pipeGeom, chromeMat);
-      pipe.position.set(sx, built.exhaustY, built.rearZ + 0.04);
-      this.bodyPivot.add(pipe);
-
       const flame = new THREE.Mesh(
         flameGeom,
         new THREE.MeshBasicMaterial({
@@ -326,7 +266,7 @@ export class CarController {
           depthWrite: false,
         })
       );
-      flame.position.set(sx, built.exhaustY, built.rearZ + 0.66);
+      flame.position.set(sx, built.exhaustY, built.rearZ + 0.58);
       flame.visible = false;
       this.bodyPivot.add(flame);
       this.exhaustFlames.push(flame);
@@ -357,21 +297,6 @@ export class CarController {
     }
     this.carHeadLight.position.set(0, built.headY + 0.5, built.frontZ - 0.9);
     this.carTailLight.position.set(0, d.tailY, built.rearZ + 0.4);
-
-    // Police lightbar
-    if (spec.isPolice) {
-      this.policeRed = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
-      this.policeBlue = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
-      const barY = built.roofY + 0.08;
-      const roofZ = -L / 2 + ((d.green[1][0] + d.green[2][0]) / 2) * L;
-      const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.1, 0.26), trimMat);
-      barBase.position.set(0, barY, roofZ);
-      const redPod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.15, 0.25), this.policeRed);
-      redPod.position.set(-0.34, barY + 0.05, roofZ);
-      const bluePod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.15, 0.25), this.policeBlue);
-      bluePod.position.set(0.34, barY + 0.05, roofZ);
-      this.bodyPivot.add(barBase, redPod, bluePod);
-    }
   }
 
   public setHeadlightsIntensity(nightLevel: number): void {
@@ -544,7 +469,7 @@ export class CarController {
     // Vivid brake lights + tail glow light
     const braking = (inputs.backward && vFwd > 0.4) || inputs.handbrake;
     if (this.brakeLightsMat) {
-      this.brakeLightsMat.color.setHex(braking ? 0xff3b3b : 0xb91c1c);
+      this.brakeLightsMat.color.setHex(braking ? 0xff3844 : 0xcc1d28);
     }
     this.carTailLight.intensity = braking ? 12 : 3.2;
 
@@ -558,12 +483,6 @@ export class CarController {
           Math.floor(elapsed * 30) % 2 === 0 ? 0x38bdf8 : 0xf97316
         );
       }
-    }
-
-    if (this.policeRed && this.policeBlue) {
-      const flash = Math.floor(elapsed * 9) % 2 === 0;
-      this.policeRed.color.setHex(flash ? 0xff2b2b : 0x3b0707);
-      this.policeBlue.color.setHex(flash ? 0x111f45 : 0x3b82f6);
     }
 
     this.updateSmokeAndSkids(dt, nFwdX, nFwdZ, nRightX, nRightZ);

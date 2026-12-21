@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { REVERE_CITY, RoadData, getCoastXAtZ } from '../data/revereCity';
+import { REVERE_CITY, RoadData, getCoastXAtZ, getEffectiveRoadWidth } from '../data/revereCity';
 
 type NpcRole = 'walker' | 'jogger' | 'beach';
 
 interface NpcAgent {
   root: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
+  leftLegPivot: THREE.Group;
+  rightLegPivot: THREE.Group;
+  leftArmPivot: THREE.Group;
+  rightArmPivot: THREE.Group;
   body: THREE.Group;
   role: NpcRole;
   road: RoadData | null;
@@ -53,6 +53,7 @@ const SHIRT_COLORS = [
 ];
 const PANTS_COLORS = [0x1e293b, 0x2b3e58, 0x3f3f46, 0x57534e, 0x172554, 0x6b5b47];
 const HAIR_COLORS = [0x1a1412, 0x3b281c, 0x6b4423, 0xb88b4a, 0x8b8e94, 0x7c2d12];
+const SHOE_COLORS = [0xf1f5f9, 0x1e293b, 0x991b1b, 0x3b82f6, 0x57534e];
 
 function shortestAngleDiff(from: number, to: number): number {
   let d = (to - from + Math.PI) % (Math.PI * 2);
@@ -66,24 +67,40 @@ export class NpcSystem {
   private roadList: RoadData[] = [];
   private recycleTimer = 0;
 
-  private headGeom = new THREE.SphereGeometry(0.16, 8, 7);
-  private capGeom = new THREE.CylinderGeometry(0.165, 0.17, 0.08, 8);
-  private torsoGeom = new THREE.BoxGeometry(0.42, 0.56, 0.24);
-  private limbGeom = new THREE.BoxGeometry(0.13, 0.68, 0.14);
-  private armGeom = new THREE.BoxGeometry(0.11, 0.54, 0.12);
-  private shadowGeom = new THREE.CircleGeometry(0.36, 10);
+  // Shared smooth organic human geometries (realistic ~1.73m adult proportions, zero blocky boxes!)
+  private headGeom = new THREE.SphereGeometry(0.108, 12, 10);
+  private neckGeom = new THREE.CylinderGeometry(0.048, 0.056, 0.11, 8);
+  private hairDomeGeom = new THREE.SphereGeometry(0.114, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  private ponytailGeom = new THREE.CapsuleGeometry(0.036, 0.14, 4, 8);
+  private capBrimGeom = new THREE.CylinderGeometry(0.11, 0.12, 0.018, 10, 1, false, -Math.PI * 0.4, Math.PI * 0.8);
+  private torsoGeom = new THREE.CylinderGeometry(0.165, 0.135, 0.44, 10);
+  private shoulderGeom = new THREE.CapsuleGeometry(0.064, 0.25, 5, 8);
+  private pelvisGeom = new THREE.CapsuleGeometry(0.088, 0.11, 5, 8);
+  private thighGeom = new THREE.CapsuleGeometry(0.066, 0.26, 5, 8);
+  private calfGeom = new THREE.CapsuleGeometry(0.050, 0.27, 5, 8);
+  private shoeGeom = new THREE.CapsuleGeometry(0.046, 0.11, 4, 8);
+  private upperArmGeom = new THREE.CapsuleGeometry(0.046, 0.19, 4, 8);
+  private forearmGeom = new THREE.CapsuleGeometry(0.036, 0.19, 4, 8);
+  private handGeom = new THREE.SphereGeometry(0.038, 7, 6);
+  private packGeom = new THREE.CapsuleGeometry(0.095, 0.22, 4, 8);
+  private glassesGeom = new THREE.BoxGeometry(0.16, 0.035, 0.03);
+  private shadowGeom = new THREE.CircleGeometry(0.38, 12);
 
-  constructor(scene: THREE.Scene, count = 68) {
+  constructor(scene: THREE.Scene, count = 64) {
     this.shadowGeom.rotateX(-Math.PI / 2);
-    // Only roads with meaningful length & valid segments (avoids zero-length segment jumps)
+    this.shoulderGeom.rotateZ(Math.PI / 2);
+    this.pelvisGeom.rotateZ(Math.PI / 2);
+    this.shoeGeom.rotateX(Math.PI / 2);
+
+    // Only roads with meaningful length & valid segments (avoids highway ramps & short stubs)
     this.roadList = REVERE_CITY.roads.filter((r) => {
       if (r.p.length < 2) return false;
-      if (r.t === 0 && r.w >= 13 && !r.n.toLowerCase().includes('beach')) return false;
+      if (r.t === 0 && r.w >= 12 && !r.n.toLowerCase().includes('beach')) return false;
       let len = 0;
       for (let i = 0; i < r.p.length - 1; i++) {
         len += Math.hypot(r.p[i + 1][0] - r.p[i][0], r.p[i + 1][1] - r.p[i][1]);
       }
-      return len >= 24;
+      return len >= 26;
     });
 
     const shadowMat = new THREE.MeshBasicMaterial({
@@ -93,17 +110,21 @@ export class NpcSystem {
       depthWrite: false,
     });
     const skinMats = SKIN_TONES.map(
-      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 })
+      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.72 })
     );
     const shirtMats = SHIRT_COLORS.map(
-      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 })
+      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.84 })
     );
     const pantsMats = PANTS_COLORS.map(
       (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.88 })
     );
     const hairMats = HAIR_COLORS.map(
-      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })
+      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.88 })
     );
+    const shoeMats = SHOE_COLORS.map(
+      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65 })
+    );
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.35, metalness: 0.4 });
 
     for (let i = 0; i < count; i++) {
       const role: NpcRole = i % 7 === 0 ? 'beach' : i % 4 === 0 ? 'jogger' : 'walker';
@@ -111,50 +132,134 @@ export class NpcSystem {
       const body = new THREE.Group();
       root.add(body);
 
-      const scale = 0.92 + ((i * 37) % 17) * 0.011;
-      body.scale.setScalar(scale);
+      const heightScale = 0.94 + ((i * 37) % 15) * 0.01;
+      body.scale.setScalar(heightScale);
 
       const skinMat = skinMats[i % skinMats.length];
       const shirtMat = shirtMats[(i * 5 + 3) % shirtMats.length];
       const pantsMat = pantsMats[(i * 3 + 1) % pantsMats.length];
       const hairMat = hairMats[(i * 7 + 2) % hairMats.length];
+      const shoeMat = shoeMats[(i * 11 + 1) % shoeMats.length];
+      const wearsShorts = role === 'beach' || (role === 'jogger' && i % 2 === 0);
+      const longSleeve = role === 'walker' && i % 2 === 0;
 
       const shadow = new THREE.Mesh(this.shadowGeom, shadowMat);
-      shadow.position.y = 0.08;
+      shadow.position.y = 0.02;
       root.add(shadow);
 
-      const leftLeg = new THREE.Mesh(this.limbGeom, pantsMat);
-      leftLeg.position.set(-0.11, 0.36, 0);
-      leftLeg.castShadow = true;
-      const rightLeg = new THREE.Mesh(this.limbGeom, pantsMat);
-      rightLeg.position.set(0.11, 0.36, 0);
-      rightLeg.castShadow = true;
+      // Smooth pelvis / hips
+      const pelvis = new THREE.Mesh(this.pelvisGeom, pantsMat);
+      pelvis.position.set(0, 0.88, 0);
+      pelvis.scale.set(1.0, 0.82, 0.88);
+      body.add(pelvis);
 
+      // Sculpted torso + rounded shoulders
       const torso = new THREE.Mesh(this.torsoGeom, shirtMat);
-      torso.position.set(0, 0.96, 0);
+      torso.position.set(0, 1.13, 0);
+      torso.scale.set(1.08, 1.0, 0.72);
       torso.castShadow = true;
+      const shoulders = new THREE.Mesh(this.shoulderGeom, shirtMat);
+      shoulders.position.set(0, 1.32, 0);
+      shoulders.scale.set(1.0, 0.92, 0.86);
+      body.add(torso, shoulders);
 
-      const leftArm = new THREE.Mesh(this.armGeom, shirtMat);
-      leftArm.position.set(-0.28, 0.94, 0);
-      const rightArm = new THREE.Mesh(this.armGeom, shirtMat);
-      rightArm.position.set(0.28, 0.94, 0);
+      // Optional backpack on ~25% of walkers
+      if (role === 'walker' && i % 4 === 1) {
+        const pack = new THREE.Mesh(this.packGeom, darkMat);
+        pack.position.set(0, 1.15, 0.14);
+        pack.scale.set(1.15, 1.0, 0.65);
+        body.add(pack);
+      }
 
+      // Neck & proportionally sized oval human head
+      const neck = new THREE.Mesh(this.neckGeom, skinMat);
+      neck.position.set(0, 1.40, 0);
       const head = new THREE.Mesh(this.headGeom, skinMat);
-      head.position.set(0, 1.42, 0);
+      head.position.set(0, 1.54, -0.01);
+      head.scale.set(0.92, 1.14, 1.0);
       head.castShadow = true;
+      body.add(neck, head);
 
-      const hair = new THREE.Mesh(this.capGeom, i % 5 === 0 ? shirtMat : hairMat);
-      hair.position.set(0, 1.51, 0);
+      // Varied hair or coastal baseball cap
+      const wearsCap = i % 5 === 0;
+      const hair = new THREE.Mesh(this.hairDomeGeom, wearsCap ? shirtMat : hairMat);
+      hair.position.set(0, 1.555, -0.005);
+      hair.scale.set(0.95, 1.08, 1.03);
+      body.add(hair);
+      if (wearsCap) {
+        const brim = new THREE.Mesh(this.capBrimGeom, shirtMat);
+        brim.position.set(0, 1.59, -0.085);
+        brim.rotation.y = Math.PI;
+        body.add(brim);
+      } else if (i % 3 === 1) {
+        // Ponytail
+        const pony = new THREE.Mesh(this.ponytailGeom, hairMat);
+        pony.position.set(0, 1.50, 0.11);
+        pony.rotation.x = 0.45;
+        body.add(pony);
+      }
 
-      body.add(leftLeg, rightLeg, torso, leftArm, rightArm, head, hair);
+      // Sunglasses on sunny Revere Beach walkers
+      if (role === 'beach' || i % 4 === 2) {
+        const shades = new THREE.Mesh(this.glassesGeom, darkMat);
+        shades.position.set(0, 1.55, -0.105);
+        body.add(shades);
+      }
+
+      // Hip-pivoted articulated legs (thigh + calf + sneaker)
+      const makeLeg = (xOff: number): THREE.Group => {
+        const pivot = new THREE.Group();
+        pivot.position.set(xOff, 0.87, 0);
+
+        const thigh = new THREE.Mesh(this.thighGeom, pantsMat);
+        thigh.position.set(0, -0.20, 0);
+        thigh.castShadow = true;
+
+        const calf = new THREE.Mesh(this.calfGeom, wearsShorts ? skinMat : pantsMat);
+        calf.position.set(0, -0.57, 0.01);
+        calf.castShadow = true;
+
+        const shoe = new THREE.Mesh(this.shoeGeom, shoeMat);
+        shoe.position.set(0, -0.81, -0.035);
+        shoe.scale.set(1.0, 0.72, 1.05);
+
+        pivot.add(thigh, calf, shoe);
+        return pivot;
+      };
+      const leftLegPivot = makeLeg(-0.095);
+      const rightLegPivot = makeLeg(0.095);
+      body.add(leftLegPivot, rightLegPivot);
+
+      // Shoulder-pivoted articulated arms (sleeve + forearm + hand)
+      const makeArm = (xOff: number): THREE.Group => {
+        const pivot = new THREE.Group();
+        pivot.position.set(xOff, 1.32, 0);
+
+        const upper = new THREE.Mesh(this.upperArmGeom, shirtMat);
+        upper.position.set(0, -0.14, 0);
+
+        const fore = new THREE.Mesh(this.forearmGeom, longSleeve ? shirtMat : skinMat);
+        fore.position.set(0, -0.37, -0.045);
+        fore.rotation.x = role === 'jogger' ? 0.85 : 0.25;
+
+        const hand = new THREE.Mesh(this.handGeom, skinMat);
+        hand.position.set(0, role === 'jogger' ? -0.42 : -0.50, role === 'jogger' ? -0.16 : -0.08);
+
+        pivot.add(upper, fore, hand);
+        return pivot;
+      };
+      const leftArmPivot = makeArm(-0.215);
+      const rightArmPivot = makeArm(0.215);
+      body.add(leftArmPivot, rightArmPivot);
+
       this.group.add(root);
 
       this.agents.push({
         root,
-        leftLeg,
-        rightLeg,
-        leftArm,
-        rightArm,
+        leftLegPivot,
+        rightLegPivot,
+        leftArmPivot,
+        rightArmPivot,
         body,
         role,
         road: null,
@@ -162,7 +267,12 @@ export class NpcSystem {
         t: 0.5,
         dir: i % 2 === 0 ? 1 : -1,
         side: i % 3 === 0 ? 1 : -1,
-        speed: role === 'jogger' ? 2.9 + (i % 3) * 0.35 : role === 'beach' ? 1.15 : 1.45 + (i % 4) * 0.22,
+        speed:
+          role === 'jogger'
+            ? 2.85 + (i % 3) * 0.35
+            : role === 'beach'
+              ? 1.15
+              : 1.42 + (i % 4) * 0.2,
         phase: i * 1.13,
         x: 0,
         z: 0,
@@ -186,7 +296,7 @@ export class NpcSystem {
   }
 
   private placeNear(agent: NpcAgent, px: number, pz: number, initial = false): void {
-    // Recycled NPCs spawn far out (175-275m away) so they never visibly pop in right ahead of the car!
+    // Recycled NPCs spawn far out (175-285m away) so they never visibly pop in right ahead of the car
     const minDist = initial ? 22 : 175;
     const maxDist = initial ? 235 : 285;
 
@@ -266,7 +376,7 @@ export class NpcSystem {
       const dx = b[0] - a[0];
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz) || 1;
-      const sidewalkOff = bestRoad.w * 0.5 + 1.35;
+      const sidewalkOff = getEffectiveRoadWidth(bestRoad) * 0.5 + 1.05;
       agent.offX = (-dz / len) * agent.side * sidewalkOff;
       agent.offZ = (dx / len) * agent.side * sidewalkOff;
       agent.x = a[0] + dx * agent.t + agent.offX;
@@ -326,7 +436,6 @@ export class NpcSystem {
         const segLen = Math.hypot(dx, dz);
 
         if (segLen < 0.4) {
-          // Step cleanly to adjacent segment instead of wrapping back to seg 0!
           if (a.dir === 1 && a.segIdx < pts.length - 2) {
             a.segIdx++;
             a.t = 0;
@@ -368,8 +477,8 @@ export class NpcSystem {
         const ux = (ndx / nlen) * a.dir;
         const uz = (ndz / nlen) * a.dir;
 
-        // Smoothly interpolate sidewalk offset so turning a corner NEVER teleports across the curb!
-        const sidewalkOff = a.road.w * 0.5 + 1.35;
+        // Smoothly interpolate sidewalk offset so turning corners NEVER snaps across the curb
+        const sidewalkOff = getEffectiveRoadWidth(a.road) * 0.5 + 1.05;
         const desiredOffX = (-ndz / nlen) * a.side * sidewalkOff;
         const desiredOffZ = (ndx / nlen) * a.side * sidewalkOff;
         const offLerp = Math.min(1, dt * 4.5);
@@ -391,7 +500,7 @@ export class NpcSystem {
         targetHeading = Math.atan2(ux, -uz);
       }
 
-      // Smoothly step aside if player car approaches — NEVER snap instantly!
+      // Smoothly step aside if player car approaches — NEVER snap instantly
       if (distPlayer < 9.5 && distPlayer > 0.1) {
         const awayX = (a.renderX - playerX) / distPlayer;
         const awayZ = (a.renderZ - playerZ) / distPlayer;
@@ -427,17 +536,18 @@ export class NpcSystem {
       // Smooth heading turn
       a.heading += shortestAngleDiff(a.heading, targetHeading) * Math.min(1, dt * 6.5);
 
-      const strideFreq = a.role === 'jogger' ? 11.5 : 7.2;
-      a.phase += dt * strideFreq * (a.dodgeTimer > 0 ? 1.35 : 1.0);
-      const swingAmp = a.role === 'jogger' ? 0.72 : 0.44;
+      const strideFreq = a.role === 'jogger' ? 10.5 : 6.8;
+      a.phase += dt * strideFreq * (a.dodgeTimer > 0 ? 1.3 : 1.0);
+      const swingAmp = a.role === 'jogger' ? 0.68 : 0.42;
       const swing = Math.sin(a.phase) * swingAmp;
-      a.leftLeg.rotation.x = swing;
-      a.rightLeg.rotation.x = -swing;
-      a.leftArm.rotation.x = -swing * 0.85;
-      a.rightArm.rotation.x = swing * 0.85;
-      a.body.position.y = Math.abs(Math.cos(a.phase)) * (a.role === 'jogger' ? 0.11 : 0.045);
+      a.leftLegPivot.rotation.x = swing;
+      a.rightLegPivot.rotation.x = -swing;
+      a.leftArmPivot.rotation.x = -swing * 0.78;
+      a.rightArmPivot.rotation.x = swing * 0.78;
+      a.body.position.y = Math.abs(Math.cos(a.phase)) * (a.role === 'jogger' ? 0.095 : 0.038);
 
-      a.root.position.set(a.renderX, 0.14, a.renderZ);
+      // Stand flush on sidewalks (y = 0.065) or beach sand (y = 0.05)
+      a.root.position.set(a.renderX, a.road ? 0.065 : 0.05, a.renderZ);
       a.root.rotation.y = -a.heading;
     }
   }

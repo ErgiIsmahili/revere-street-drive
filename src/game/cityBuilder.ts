@@ -4,6 +4,8 @@ import {
   REVERE_LANDMARKS,
   BuildingData,
   getCoastXAtZ,
+  getEffectiveRoadWidth,
+  isOceanCoordinate,
   latLngToWorld,
   snapToNearestRoad,
 } from '../data/revereCity';
@@ -16,10 +18,16 @@ import {
   createGroundDetailTexture,
   createOceanShaderMaterial,
   createRadialGradientTexture,
+  createRealGrassTextures,
+  createRealSandTextures,
+  createResidentialAsphaltTexture,
   createRoadAsphaltTexture,
   createSidewalkTexture,
   createStorefrontSignTexture,
   createStripedAwningTexture,
+  createTreeBarkTexture,
+  createTreeFoliageTexture,
+  createUrbanGroundTexture,
 } from './textures';
 import aerialMapUrl from '../assets/revere-aerial.jpg';
 
@@ -180,10 +188,119 @@ export class SpatialColliderGrid {
   }
 }
 
+interface IndexedRoadSeg {
+  roadIdx: number;
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  halfW: number;
+}
+
+/**
+ * Spatial grid indexing every road segment with its effective curb half-width so trees,
+ * bushes, fences, hydrants, signs, seawalls, streetlights, and parked cars can be strictly
+ * audited against ALL 1,455 Revere roads (guaranteed 0 trees or props inside any road!).
+ */
+class RoadClearanceGrid {
+  private cellSize = 44;
+  private cells = new Map<string, IndexedRoadSeg[]>();
+
+  constructor() {
+    for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
+      const road = REVERE_CITY.roads[rIdx];
+      const halfW = getEffectiveRoadWidth(road) * 0.5;
+      const pts = road.p;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const ax = pts[i][0];
+        const az = pts[i][1];
+        const bx = pts[i + 1][0];
+        const bz = pts[i + 1][1];
+        if (Math.hypot(bx - ax, bz - az) < 0.2) continue;
+        const seg: IndexedRoadSeg = { roadIdx: rIdx, ax, az, bx, bz, halfW };
+        const pad = halfW + 14;
+        const x0 = Math.floor((Math.min(ax, bx) - pad) / this.cellSize);
+        const x1 = Math.floor((Math.max(ax, bx) + pad) / this.cellSize);
+        const z0 = Math.floor((Math.min(az, bz) - pad) / this.cellSize);
+        const z1 = Math.floor((Math.max(az, bz) + pad) / this.cellSize);
+        for (let cx = x0; cx <= x1; cx++) {
+          for (let cz = z0; cz <= z1; cz++) {
+            const key = `${cx},${cz}`;
+            let list = this.cells.get(key);
+            if (!list) {
+              list = [];
+              this.cells.set(key, list);
+            }
+            list.push(seg);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Returns minimum signed distance from (x, z) to the curb edge of ALL nearby roads.
+   * Negative = inside road asphalt, 0 = on curb, positive = meters outside curb.
+   */
+  public minCurbClearance(x: number, z: number): number {
+    const cx = Math.floor(x / this.cellSize);
+    const cz = Math.floor(z / this.cellSize);
+    let minClear = Infinity;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const list = this.cells.get(`${cx + dx},${cz + dz}`);
+        if (!list) continue;
+        for (const s of list) {
+          const ex = s.bx - s.ax;
+          const ez = s.bz - s.az;
+          const l2 = ex * ex + ez * ez;
+          let t = l2 > 1e-4 ? ((x - s.ax) * ex + (z - s.az) * ez) / l2 : 0;
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+          const px = s.ax + t * ex;
+          const pz = s.az + t * ez;
+          const clear = Math.hypot(x - px, z - pz) - s.halfW;
+          if (clear < minClear) minClear = clear;
+        }
+      }
+    }
+    return minClear;
+  }
+
+  /**
+   * Returns true if (x, z) is within `margin` meters of any OTHER road's asphalt (e.g. a cross-street intersection).
+   */
+  public isNearOtherRoad(x: number, z: number, excludeRoadIdx: number, margin: number): boolean {
+    const cx = Math.floor(x / this.cellSize);
+    const cz = Math.floor(z / this.cellSize);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const list = this.cells.get(`${cx + dx},${cz + dz}`);
+        if (!list) continue;
+        for (const s of list) {
+          if (s.roadIdx === excludeRoadIdx) continue;
+          const ex = s.bx - s.ax;
+          const ez = s.bz - s.az;
+          const l2 = ex * ex + ez * ez;
+          let t = l2 > 1e-4 ? ((x - s.ax) * ex + (z - s.az) * ez) / l2 : 0;
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+          const px = s.ax + t * ex;
+          const pz = s.az + t * ez;
+          if (Math.hypot(x - px, z - pz) < s.halfW + margin) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+}
+
 export interface CityWorld {
   group: THREE.Group;
   buildingsGroup: THREE.Group;
-  roadsMesh: THREE.Mesh;
+  roadsMesh: THREE.Group;
   sidewalksMesh: THREE.Mesh;
   aerialGround: THREE.Mesh;
   vectorGround: THREE.Mesh;
@@ -1006,18 +1123,51 @@ function appendBuildingArchitecture(
   }
 }
 
-function buildRoadsAndSidewalks(): { roadsMesh: THREE.Mesh; sidewalksMesh: THREE.Mesh } {
-  const roadBuf = createBuffers();
+function appendFlatDisc(
+  buf: GeomBuffers,
+  cx: number,
+  y: number,
+  cz: number,
+  radius: number,
+  segs: number,
+  u: number,
+  v: number
+): void {
+  const centerIdx = buf.positions.length / 3;
+  buf.positions.push(cx, y, cz);
+  buf.normals.push(0, 1, 0);
+  buf.uvs.push(u, v);
+  for (let s = 0; s <= segs; s++) {
+    const a = (s / segs) * Math.PI * 2;
+    buf.positions.push(cx + Math.cos(a) * radius, y, cz + Math.sin(a) * radius);
+    buf.normals.push(0, 1, 0);
+    buf.uvs.push(u, v);
+  }
+  for (let s = 0; s < segs; s++) {
+    buf.indices.push(centerIdx, centerIdx + 1 + s + 1, centerIdx + 1 + s);
+  }
+}
+
+function buildRoadsAndSidewalks(): { roadsMesh: THREE.Group; sidewalksMesh: THREE.Mesh } {
+  const majorRoadBuf = createBuffers();
+  const localRoadBuf = createBuffers();
   const walkBuf = createBuffers();
+
+  // Strict non-overlapping elevation hierarchy:
+  // Ground = 0.00 < Sidewalk apron = 0.06 < Local street = 0.11 < Arterial = 0.13 < Major Blvd = 0.15
+  // Guarantees ZERO sidewalks can ever poke up across intersecting streets!
+  const walkY = 0.06;
 
   for (const road of REVERE_CITY.roads) {
     const pts = road.p;
     if (pts.length < 2) continue;
-    const halfW = road.w * 0.5;
-    const y = road.t === 0 ? 0.14 : road.t === 1 ? 0.12 : 0.1;
-    // Every street (including Point of Pines & West Revere residential roads!) gets crisp concrete sidewalks & curbs
-    const walkW = road.t <= 1 ? 2.6 : 1.7;
-    const walkY = y + 0.08; // Raised 8cm granite curb height!
+    const effW = getEffectiveRoadWidth(road);
+    const halfW = effW * 0.5;
+    const isMajorOrArt = road.t <= 1;
+    const roadBuf = isMajorOrArt ? majorRoadBuf : localRoadBuf;
+    const y = road.t === 0 ? 0.15 : road.t === 1 ? 0.13 : 0.11;
+    const walkW = road.t <= 1 ? 2.3 : 1.6;
+    const walkHalfW = halfW + walkW;
 
     let distAcc = 0;
     for (let i = 0; i < pts.length - 1; i++) {
@@ -1028,7 +1178,7 @@ function buildRoadsAndSidewalks(): { roadsMesh: THREE.Mesh; sidewalksMesh: THREE
       const dx = bx - ax;
       const dz = bz - az;
       const len = Math.hypot(dx, dz);
-      if (len < 0.2) continue;
+      if (len < 0.25) continue;
 
       const nx = -dz / len;
       const nz = dx / len;
@@ -1049,71 +1199,73 @@ function buildRoadsAndSidewalks(): { roadsMesh: THREE.Mesh; sidewalksMesh: THREE
       roadBuf.uvs.push(0, v0, 1, v0, 1, v1, 0, v1);
       roadBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 
-      // Left & right raised concrete sidewalks + curb strips outside the road edge
-      for (const side of [-1, 1]) {
-        const inner = halfW * side;
-        const outer = (halfW + walkW) * side;
-        const aInX = ax + nx * inner, aInZ = az + nz * inner;
-        const aOutX = ax + nx * outer, aOutZ = az + nz * outer;
-        const bInX = bx + nx * inner, bInZ = bz + nz * inner;
-        const bOutX = bx + nx * outer, bOutZ = bz + nz * outer;
+      // Continuous clean sidewalk apron underneath & flanking the curb (zero weird wedges at intersections!)
+      const wpx = nx * walkHalfW;
+      const wpz = nz * walkHalfW;
+      const wb = walkBuf.positions.length / 3;
+      walkBuf.positions.push(
+        ax - wpx, walkY, az - wpz,
+        ax + wpx, walkY, az + wpz,
+        bx + wpx, walkY, bz + wpz,
+        bx - wpx, walkY, bz - wpz
+      );
+      walkBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      walkBuf.uvs.push(0, v0 * 2.5, 4, v0 * 2.5, 4, v1 * 2.5, 0, v1 * 2.5);
+      walkBuf.indices.push(wb, wb + 1, wb + 2, wb, wb + 2, wb + 3);
 
-        // Top sidewalk surface
-        const wb = walkBuf.positions.length / 3;
-        if (side === 1) {
-          walkBuf.positions.push(
-            aInX, walkY, aInZ,
-            aOutX, walkY, aOutZ,
-            bOutX, walkY, bOutZ,
-            bInX, walkY, bInZ
-          );
-        } else {
-          walkBuf.positions.push(
-            aOutX, walkY, aOutZ,
-            aInX, walkY, aInZ,
-            bInX, walkY, bInZ,
-            bOutX, walkY, bOutZ
-          );
-        }
-        walkBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-        walkBuf.uvs.push(0, v0 * 2.5, 1, v0 * 2.5, 1, v1 * 2.5, 0, v1 * 2.5);
-        walkBuf.indices.push(wb, wb + 1, wb + 2, wb, wb + 2, wb + 3);
-
-        // Vertical granite curb face dropping down to the asphalt gutter
-        const cb = walkBuf.positions.length / 3;
-        const cnx = -nx * side;
-        const cnz = -nz * side;
-        walkBuf.positions.push(
-          aInX, y - 0.02, aInZ,
-          bInX, y - 0.02, bInZ,
-          bInX, walkY, bInZ,
-          aInX, walkY, aInZ
-        );
-        walkBuf.normals.push(cnx, 0, cnz, cnx, 0, cnz, cnx, 0, cnz, cnx, 0, cnz);
-        walkBuf.uvs.push(0, 0, 1, 0, 1, 0.2, 0, 0.2);
-        walkBuf.indices.push(cb, cb + 1, cb + 2, cb, cb + 2, cb + 3);
+      // Circular smooth asphalt & sidewalk corner caps at every polyline joint (eliminates corner cracks!)
+      if (i > 0) {
+        appendFlatDisc(roadBuf, ax, y - 0.002, az, halfW, 8, 0.25, 0.5);
+        appendFlatDisc(walkBuf, ax, walkY - 0.002, az, walkHalfW, 8, 0.5, 0.5);
       }
     }
+
+    // Rounded road & sidewalk caps at start/end junctions
+    const pFirst = pts[0];
+    const pLast = pts[pts.length - 1];
+    appendFlatDisc(roadBuf, pFirst[0], y - 0.002, pFirst[1], halfW, 8, 0.25, 0.5);
+    appendFlatDisc(roadBuf, pLast[0], y - 0.002, pLast[1], halfW, 8, 0.25, 0.5);
+    appendFlatDisc(walkBuf, pFirst[0], walkY - 0.002, pFirst[1], walkHalfW, 8, 0.5, 0.5);
+    appendFlatDisc(walkBuf, pLast[0], walkY - 0.002, pLast[1], walkHalfW, 8, 0.5, 0.5);
   }
 
-  const { map: roadMap, roughnessMap: roadRoughMap, bumpMap: roadBumpMap } = createRoadAsphaltTexture();
-  const roadsMesh = new THREE.Mesh(
-    finalizeGeometry(roadBuf, true),
+  const { map: majorMap, roughnessMap: majorRough, bumpMap: majorBump } = createRoadAsphaltTexture();
+  const majorMesh = new THREE.Mesh(
+    finalizeGeometry(majorRoadBuf, true),
     new THREE.MeshStandardMaterial({
-      map: roadMap,
-      roughnessMap: roadRoughMap,
-      bumpMap: roadBumpMap,
+      map: majorMap,
+      roughnessMap: majorRough,
+      bumpMap: majorBump,
       bumpScale: 0.06,
       roughness: 0.92,
       metalness: 0.14,
       envMapIntensity: 1.35,
-      transparent: true,
-      opacity: 0.92,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     })
   );
-  roadsMesh.receiveShadow = true;
+  majorMesh.receiveShadow = true;
+
+  const { map: localMap, roughnessMap: localRough, bumpMap: localBump } =
+    createResidentialAsphaltTexture();
+  const localMesh = new THREE.Mesh(
+    finalizeGeometry(localRoadBuf, true),
+    new THREE.MeshStandardMaterial({
+      map: localMap,
+      roughnessMap: localRough,
+      bumpMap: localBump,
+      bumpScale: 0.055,
+      roughness: 0.94,
+      metalness: 0.1,
+      envMapIntensity: 1.2,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    })
+  );
+  localMesh.receiveShadow = true;
+
+  const roadsMesh = new THREE.Group();
+  roadsMesh.add(localMesh, majorMesh);
 
   const { map: walkMap, bumpMap: walkBumpMap } = createSidewalkTexture();
   const sidewalksMesh = new THREE.Mesh(
@@ -1122,10 +1274,8 @@ function buildRoadsAndSidewalks(): { roadsMesh: THREE.Mesh; sidewalksMesh: THREE
       map: walkMap,
       bumpMap: walkBumpMap,
       bumpScale: 0.04,
-      roughness: 0.9,
-      metalness: 0.04,
-      transparent: true,
-      opacity: 0.88,
+      roughness: 0.92,
+      metalness: 0.03,
     })
   );
   sidewalksMesh.receiveShadow = true;
@@ -1363,12 +1513,18 @@ function buildIntersections(parent: THREE.Group): {
   return { redMat, yellowMat, greenMat };
 }
 
-function buildStreetProps(parent: THREE.Group): void {
+function buildStreetProps(
+  parent: THREE.Group,
+  roadGrid: RoadClearanceGrid,
+  collider: SpatialColliderGrid
+): void {
   const hydrantSpots: [number, number][] = [];
   const signSpots: [number, number, number][] = [];
 
-  for (const road of REVERE_CITY.roads) {
+  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
+    const road = REVERE_CITY.roads[rIdx];
     const pts = road.p;
+    const halfW = getEffectiveRoadWidth(road) * 0.5;
     if (road.t <= 1) {
       for (let i = 0; i < pts.length - 1 && hydrantSpots.length < 240; i += 4) {
         const a = pts[i];
@@ -1376,25 +1532,33 @@ function buildStreetProps(parent: THREE.Group): void {
         const dx = b[0] - a[0];
         const dz = b[1] - a[1];
         const len = Math.hypot(dx, dz);
-        if (len < 12) continue;
+        if (len < 14) continue;
         const nx = -dz / len;
         const nz = dx / len;
-        const off = road.w * 0.5 + 1.4;
-        hydrantSpots.push([a[0] + nx * off, a[1] + nz * off]);
+        const off = halfW + 0.9;
+        const hx = a[0] + dx * 0.3 + nx * off;
+        const hz = a[1] + dz * 0.3 + nz * off;
+        if (roadGrid.minCurbClearance(hx, hz) < 0.55) continue;
+        if (collider.resolveCircle(hx, hz, 0.5).hit) continue;
+        hydrantSpots.push([hx, hz]);
       }
     }
-    // Red octagonal STOP signs & green street signs at residential corners
+    // Red octagonal STOP signs & green street signs strictly on residential sidewalks (clear of all roads!)
     if (road.t === 2 && pts.length >= 2 && signSpots.length < 180) {
       const a = pts[0];
       const b = pts[1];
       const dx = b[0] - a[0];
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz);
-      if (len >= 10) {
+      if (len >= 12) {
         const nx = -dz / len;
         const nz = dx / len;
-        const off = road.w * 0.5 + 1.25;
-        signSpots.push([a[0] + nx * off, a[1] + nz * off, Math.atan2(dx, -dz)]);
+        const off = halfW + 0.85;
+        const sx = a[0] + (dx / len) * 5.0 + nx * off;
+        const sz = a[1] + (dz / len) * 5.0 + nz * off;
+        if (roadGrid.minCurbClearance(sx, sz) >= 0.55 && !collider.resolveCircle(sx, sz, 0.45).hit) {
+          signSpots.push([sx, sz, Math.atan2(dx, -dz)]);
+        }
       }
     }
   }
@@ -1404,7 +1568,7 @@ function buildStreetProps(parent: THREE.Group): void {
 
   if (hydrantSpots.length > 0) {
     const hyds = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.18, 0.22, 0.82, 8),
+      new THREE.CylinderGeometry(0.16, 0.2, 0.78, 8),
       new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.28 }),
       hydrantSpots.length
     );
@@ -1422,33 +1586,33 @@ function buildStreetProps(parent: THREE.Group): void {
   // Neighborhood STOP signs + green MA street-name signs
   if (signSpots.length > 0) {
     const poles = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.05, 0.055, 2.9, 6),
+      new THREE.CylinderGeometry(0.045, 0.05, 2.85, 6),
       new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.72, roughness: 0.35 }),
       signSpots.length
     );
     const stopOcts = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.36, 0.36, 0.04, 8),
+      new THREE.CylinderGeometry(0.34, 0.34, 0.04, 8),
       new THREE.MeshStandardMaterial({ color: 0xc81e1e, roughness: 0.4, metalness: 0.15 }),
       signSpots.length
     );
     const nameBlades = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.92, 0.2, 0.05),
+      new THREE.BoxGeometry(0.88, 0.19, 0.05),
       new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.48, metalness: 0.12 }),
       signSpots.length
     );
     signSpots.forEach(([x, z, ang], i) => {
-      dummy.position.set(x, 1.5, z);
+      dummy.position.set(x, 1.46, z);
       dummy.rotation.set(0, -ang, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       poles.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x, 2.35, z);
+      dummy.position.set(x, 2.3, z);
       dummy.rotation.set(Math.PI / 2, 0, ang);
       dummy.updateMatrix();
       stopOcts.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x, 2.92, z);
+      dummy.position.set(x, 2.86, z);
       dummy.rotation.set(0, -ang + Math.PI / 4, 0);
       dummy.updateMatrix();
       nameBlades.setMatrixAt(i, dummy.matrix);
@@ -1459,10 +1623,10 @@ function buildStreetProps(parent: THREE.Group): void {
     parent.add(poles, stopOcts, nameBlades);
   }
 
-  // Revere Beach seawall & promenade benches curving cleanly from Beachmont -> Revere Beach -> Point of Pines
+  // Revere Beach seawall & promenade benches — audited so segments NEVER cut across waterfront streets!
   const wallBuf = createBuffers();
   const railBuf = createBuffers();
-  const wallSteps = 60;
+  const wallSteps = 120;
   for (let i = 0; i < wallSteps; i++) {
     const za = -2650 + (5100 * i) / wallSteps;
     const zb = -2650 + (5100 * (i + 1)) / wallSteps;
@@ -1472,175 +1636,263 @@ function buildStreetProps(parent: THREE.Group): void {
     const dz = zb - za;
     const len = Math.hypot(dx, dz);
     if (len < 1) continue;
+    const mx = (xa + xb) * 0.5;
+    const mz = (za + zb) * 0.5;
+    // Skip any seawall segment that would intersect a street or building (e.g. Point of Pines / Beachmont)
+    if (
+      roadGrid.minCurbClearance(mx, mz) < 1.5 ||
+      roadGrid.minCurbClearance(xa, za) < 1.2 ||
+      roadGrid.minCurbClearance(xb, zb) < 1.2 ||
+      collider.resolveCircle(mx, mz, 1.2).hit
+    ) {
+      continue;
+    }
     const tx = dx / len, tz = dz / len;
     const nx = -tz, nz = tx;
-    const mx = (xa + xb) * 0.5, mz = (za + zb) * 0.5;
-    // Low historic granite/concrete Revere Beach seawall + steel railing bar
-    appendOrientedBox(wallBuf, mx, 0, mz, tx, tz, nx, nz, len + 0.2, 0.72, 0.48);
-    appendOrientedBox(railBuf, mx, 1.02, mz, tx, tz, nx, nz, len + 0.2, 0.08, 0.08);
+    appendOrientedBox(wallBuf, mx, 0, mz, tx, tz, nx, nz, len + 0.15, 0.72, 0.48);
+    appendOrientedBox(railBuf, mx, 1.02, mz, tx, tz, nx, nz, len + 0.15, 0.08, 0.08);
   }
-  const seawallMesh = new THREE.Mesh(
-    finalizeGeometry(wallBuf, true),
-    new THREE.MeshStandardMaterial({ color: 0xc8c2b6, roughness: 0.88 })
-  );
-  seawallMesh.receiveShadow = true;
-  const railMesh = new THREE.Mesh(
-    finalizeGeometry(railBuf, true),
-    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 })
-  );
-  parent.add(seawallMesh, railMesh);
+  if (wallBuf.indices.length > 0) {
+    const seawallMesh = new THREE.Mesh(
+      finalizeGeometry(wallBuf, true),
+      new THREE.MeshStandardMaterial({ color: 0xc8c2b6, roughness: 0.88 })
+    );
+    seawallMesh.receiveShadow = true;
+    const railMesh = new THREE.Mesh(
+      finalizeGeometry(railBuf, true),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 })
+    );
+    parent.add(seawallMesh, railMesh);
+  }
 
-  const benchCount = 52;
-  const benches = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.75, 0.55, 2.2),
-    new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.85 }),
-    benchCount
-  );
-  for (let i = 0; i < benchCount; i++) {
-    const z = -2650 + i * 98;
+  const benchSpots: [number, number][] = [];
+  for (let i = 0; i < 60; i++) {
+    const z = -2650 + i * 86;
     const x = getCoastXAtZ(z) - 46;
-    dummy.position.set(x, 0.35, z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    benches.setMatrixAt(i, dummy.matrix);
+    if (roadGrid.minCurbClearance(x, z) >= 1.2 && !collider.resolveCircle(x, z, 1.0).hit) {
+      benchSpots.push([x, z]);
+    }
   }
-  benches.instanceMatrix.needsUpdate = true;
-  parent.add(benches);
-
-  // Colorful beach umbrellas & towels along Revere Beach & Point of Pines Beach!
-  const umbCount = 95;
-  const umbPoles = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.035, 0.04, 2.35, 6),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.4, roughness: 0.4 }),
-    umbCount
-  );
-  const umbTops = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(1.55, 0.62, 8),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }),
-    umbCount
-  );
-  const towelGeom = new THREE.PlaneGeometry(1.15, 2.05);
-  towelGeom.rotateX(-Math.PI / 2);
-  const towels = new THREE.InstancedMesh(
-    towelGeom,
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }),
-    umbCount
-  );
-  const beachPalette = [0xe11d48, 0x0284c7, 0xf59e0b, 0x10b981, 0x6366f1, 0xf97316, 0xec4899, 0x14b8a6];
-  for (let i = 0; i < umbCount; i++) {
-    const z = -2550 + i * 52 + Math.sin(i * 3.7) * 14;
-    const x = getCoastXAtZ(z) - 20 - ((i * 19) % 18);
-    const tilt = ((i % 5) - 2) * 0.07;
-    dummy.position.set(x, 1.15, z);
-    dummy.rotation.set(tilt, i * 1.1, tilt * 0.6);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    umbPoles.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(x, 2.32, z);
-    dummy.updateMatrix();
-    umbTops.setMatrixAt(i, dummy.matrix);
-    col.setHex(beachPalette[i % beachPalette.length]);
-    umbTops.setColorAt(i, col);
-
-    dummy.position.set(x + 0.9, 0.09, z + 0.5);
-    dummy.rotation.set(0, i * 0.8, 0);
-    dummy.updateMatrix();
-    towels.setMatrixAt(i, dummy.matrix);
-    col.setHex(beachPalette[(i + 3) % beachPalette.length]);
-    towels.setColorAt(i, col);
+  if (benchSpots.length > 0) {
+    const benches = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.75, 0.55, 2.2),
+      new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.85 }),
+      benchSpots.length
+    );
+    benchSpots.forEach(([x, z], i) => {
+      dummy.position.set(x, 0.35, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      benches.setMatrixAt(i, dummy.matrix);
+    });
+    benches.instanceMatrix.needsUpdate = true;
+    parent.add(benches);
   }
-  umbPoles.instanceMatrix.needsUpdate = true;
-  umbTops.instanceMatrix.needsUpdate = true;
-  towels.instanceMatrix.needsUpdate = true;
-  if (umbTops.instanceColor) umbTops.instanceColor.needsUpdate = true;
-  if (towels.instanceColor) towels.instanceColor.needsUpdate = true;
-  parent.add(umbPoles, umbTops, towels);
+
+  // Colorful beach umbrellas & towels strictly on the open sandy beach (clear of all roads & houses!)
+  const umbSpots: [number, number, number][] = [];
+  for (let i = 0; i < 115; i++) {
+    const z = -2550 + i * 44 + Math.sin(i * 3.7) * 12;
+    const x = getCoastXAtZ(z) - 18 - ((i * 19) % 18);
+    if (roadGrid.minCurbClearance(x, z) < 3.0 || collider.resolveCircle(x, z, 2.2).hit) continue;
+    umbSpots.push([x, z, i]);
+  }
+  if (umbSpots.length > 0) {
+    const umbPoles = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.035, 0.04, 2.35, 6),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.4, roughness: 0.4 }),
+      umbSpots.length
+    );
+    const umbTops = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(1.55, 0.62, 8),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }),
+      umbSpots.length
+    );
+    const towelGeom = new THREE.PlaneGeometry(1.15, 2.05);
+    towelGeom.rotateX(-Math.PI / 2);
+    const towels = new THREE.InstancedMesh(
+      towelGeom,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }),
+      umbSpots.length
+    );
+    const beachPalette = [0xe11d48, 0x0284c7, 0xf59e0b, 0x10b981, 0x6366f1, 0xf97316, 0xec4899, 0x14b8a6];
+    umbSpots.forEach(([x, z, seed], i) => {
+      const tilt = ((seed % 5) - 2) * 0.07;
+      dummy.position.set(x, 1.15, z);
+      dummy.rotation.set(tilt, seed * 1.1, tilt * 0.6);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      umbPoles.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(x, 2.32, z);
+      dummy.updateMatrix();
+      umbTops.setMatrixAt(i, dummy.matrix);
+      col.setHex(beachPalette[seed % beachPalette.length]);
+      umbTops.setColorAt(i, col);
+
+      dummy.position.set(x + 0.9, 0.06, z + 0.5);
+      dummy.rotation.set(0, seed * 0.8, 0);
+      dummy.updateMatrix();
+      towels.setMatrixAt(i, dummy.matrix);
+      col.setHex(beachPalette[(seed + 3) % beachPalette.length]);
+      towels.setColorAt(i, col);
+    });
+    umbPoles.instanceMatrix.needsUpdate = true;
+    umbTops.instanceMatrix.needsUpdate = true;
+    towels.instanceMatrix.needsUpdate = true;
+    if (umbTops.instanceColor) umbTops.instanceColor.needsUpdate = true;
+    if (towels.instanceColor) towels.instanceColor.needsUpdate = true;
+    parent.add(umbPoles, umbTops, towels);
+  }
 }
 
 /**
- * Builds sleek contoured low-poly sedan geometry (sloped hood, windshield, greenhouse, trunk)
- * so parked cars look like real modern vehicles instead of crude boxes!
+ * Helper to append a transformed THREE.BufferGeometry into a GeomBuffers accumulator.
+ */
+function appendGeometryToBuffers(
+  dst: GeomBuffers,
+  src: THREE.BufferGeometry,
+  mat4: THREE.Matrix4,
+  customNormalCenter?: THREE.Vector3
+): void {
+  const posAttr = src.getAttribute('position');
+  const normAttr = src.getAttribute('normal');
+  const uvAttr = src.getAttribute('uv');
+  const idx = src.getIndex();
+  const base = dst.positions.length / 3;
+  const normalMat = new THREE.Matrix3().getNormalMatrix(mat4);
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    v.fromBufferAttribute(posAttr, i).applyMatrix4(mat4);
+    dst.positions.push(v.x, v.y, v.z);
+    if (customNormalCenter) {
+      n.copy(v).sub(customNormalCenter);
+      n.y += 1.4; // soft upward sky bias so leafy crowns catch warm daylight naturally
+      if (n.lengthSq() < 1e-5) n.set(0, 1, 0);
+      else n.normalize();
+    } else if (normAttr) {
+      n.fromBufferAttribute(normAttr, i).applyMatrix3(normalMat).normalize();
+    } else {
+      n.set(0, 1, 0);
+    }
+    dst.normals.push(n.x, n.y, n.z);
+    if (uvAttr) {
+      dst.uvs.push(uvAttr.getX(i), uvAttr.getY(i));
+    } else {
+      dst.uvs.push(0, 0);
+    }
+  }
+  if (idx) {
+    for (let i = 0; i < idx.count; i++) {
+      dst.indices.push(base + idx.getX(i));
+    }
+  } else {
+    for (let i = 0; i < posAttr.count; i++) {
+      dst.indices.push(base + i);
+    }
+  }
+}
+
+/**
+ * Builds sleek contoured parked-car geometry (sloped hood, windshield, greenhouse, trunk & ROUND tires)
+ * so curbside parked cars look realistic and proportionate to our Porsche 911 & Camry!
  */
 function createContouredCarGeometry(): {
   bodyGeom: THREE.BufferGeometry;
   cabinGeom: THREE.BufferGeometry;
   wheelsGeom: THREE.BufferGeometry;
 } {
-  // Side profile silhouette extruded cleanly across vehicle width
   const bodyShape = new THREE.Shape();
-  bodyShape.moveTo(-2.15, 0.28);
-  bodyShape.lineTo(2.15, 0.28);
-  bodyShape.lineTo(2.2, 0.58);
-  bodyShape.lineTo(2.08, 0.86);
+  bodyShape.moveTo(-2.2, 0.26);
+  bodyShape.lineTo(2.2, 0.26);
+  bodyShape.lineTo(2.26, 0.56);
+  bodyShape.lineTo(2.12, 0.85);
   bodyShape.lineTo(1.22, 0.94);
   bodyShape.lineTo(-1.32, 0.94);
-  bodyShape.lineTo(-2.1, 0.82);
-  bodyShape.lineTo(-2.22, 0.54);
+  bodyShape.lineTo(-2.14, 0.80);
+  bodyShape.lineTo(-2.26, 0.52);
   bodyShape.closePath();
 
   const bodyGeom = new THREE.ExtrudeGeometry(bodyShape, {
-    depth: 1.82,
+    depth: 1.80,
     bevelEnabled: true,
-    bevelThickness: 0.05,
-    bevelSize: 0.04,
-    bevelSegments: 1,
+    bevelThickness: 0.06,
+    bevelSize: 0.05,
+    bevelSegments: 2,
   });
-  bodyGeom.translate(0, 0, -0.91);
+  bodyGeom.translate(0, 0, -0.90);
   bodyGeom.rotateY(-Math.PI / 2);
 
-  // Sloped tinted glasshouse canopy
   const cabShape = new THREE.Shape();
-  cabShape.moveTo(-1.18, 0.9);
-  cabShape.lineTo(1.28, 0.9);
-  cabShape.lineTo(0.84, 1.46);
-  cabShape.lineTo(-0.72, 1.46);
+  cabShape.moveTo(-1.16, 0.90);
+  cabShape.lineTo(1.26, 0.90);
+  cabShape.lineTo(0.82, 1.44);
+  cabShape.lineTo(-0.74, 1.44);
   cabShape.closePath();
   const cabinGeom = new THREE.ExtrudeGeometry(cabShape, {
-    depth: 1.54,
-    bevelEnabled: false,
+    depth: 1.50,
+    bevelEnabled: true,
+    bevelThickness: 0.04,
+    bevelSize: 0.03,
+    bevelSegments: 1,
   });
-  cabinGeom.translate(0, 0, -0.77);
+  cabinGeom.translate(0, 0, -0.75);
   cabinGeom.rotateY(-Math.PI / 2);
 
-  // Combined 4-wheel single geometry for ultra-low draw calls
+  // Real cylindrical tires instead of blocky wheel boxes!
   const wheelBuf = createBuffers();
+  const singleTire = new THREE.CylinderGeometry(0.32, 0.32, 0.23, 12);
+  singleTire.rotateZ(Math.PI / 2);
+  const m = new THREE.Matrix4();
   const wheelPos: [number, number][] = [
-    [-0.9, -1.32],
-    [0.9, -1.32],
-    [-0.9, 1.32],
-    [0.9, 1.32],
+    [-0.86, -1.36],
+    [0.86, -1.36],
+    [-0.86, 1.36],
+    [0.86, 1.36],
   ];
   for (const [wx, wz] of wheelPos) {
-    appendOrientedBox(wheelBuf, wx, 0.04, wz, 1, 0, 0, 1, 0.24, 0.62, 0.62);
+    m.makeTranslation(wx, 0.33, wz);
+    appendGeometryToBuffers(wheelBuf, singleTire, m);
   }
-  const wheelsGeom = finalizeGeometry(wheelBuf, true);
+  const wheelsGeom = finalizeGeometry(wheelBuf);
 
   return { bodyGeom, cabinGeom, wheelsGeom };
 }
 
-function buildParkedCars(parent: THREE.Group): void {
+function buildParkedCars(
+  parent: THREE.Group,
+  roadGrid: RoadClearanceGrid,
+  collider: SpatialColliderGrid
+): void {
   const spots: [number, number, number][] = [];
-  for (const road of REVERE_CITY.roads) {
-    if (road.t === 0) continue; // Keep highways/boulevard driving lanes clear
+  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
+    const road = REVERE_CITY.roads[rIdx];
+    const effW = getEffectiveRoadWidth(road);
+    // Allow authentic curbside parallel parking on residential streets, arterials, and wide Revere Beach Blvd!
+    const isBeachBlvd = road.t === 0 && road.n.toLowerCase().includes('revere beach') && effW >= 15;
+    if (road.t === 0 && !isBeachBlvd) continue;
     const pts = road.p;
-    for (let i = 0; i < pts.length - 1 && spots.length < 280; i += 3) {
+    for (let i = 0; i < pts.length - 1 && spots.length < 340; i += 2) {
       const a = pts[i];
       const b = pts[i + 1];
       const dx = b[0] - a[0];
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz);
-      if (len < 16) continue;
+      if (len < 22) continue; // Only park along clear mid-block straightaways
       const nx = -dz / len;
       const nz = dx / len;
-      const offset = road.w * 0.5 - 0.65;
+      // Tucked realistically inside the curb parking lane (~1.15m inside the granite curb!)
+      const offset = effW * 0.5 - 1.15;
       const side = spots.length % 2 === 0 ? 1 : -1;
-      spots.push([
-        (a[0] + b[0]) * 0.5 + nx * offset * side,
-        (a[1] + b[1]) * 0.5 + nz * offset * side,
-        Math.atan2(dx, -dz),
-      ]);
+      const px = (a[0] + b[0]) * 0.5 + nx * offset * side;
+      const pz = (a[1] + b[1]) * 0.5 + nz * offset * side;
+      // Never park in or near a cross-street intersection or clipping a building!
+      if (roadGrid.isNearOtherRoad(px, pz, rIdx, 10.5)) continue;
+      if (collider.resolveCircle(px, pz, 1.6).hit) continue;
+      spots.push([px, pz, Math.atan2(dx, -dz) + (side < 0 ? Math.PI : 0)]);
     }
   }
 
@@ -1678,15 +1930,15 @@ function buildParkedCars(parent: THREE.Group): void {
 
   const palette = [
     0xdbe2ea, 0x263140, 0xf1f5f9, 0x1d3c6e, 0x8c2424,
-    0x334155, 0x4b5d4e, 0x94a3b8, 0x111418, 0xb45309,
+    0x334155, 0x4b5d4e, 0x94a3b8, 0x181c22, 0xb45309,
   ];
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
 
   spots.forEach(([x, z, ang], i) => {
-    const sc = i % 3 === 0 ? 1.08 : 0.98; // subtle mix of sedans & SUVs
-    const sy = i % 3 === 0 ? 1.16 : 0.96;
-    dummy.position.set(x, 0.1, z);
+    const sc = i % 3 === 0 ? 1.04 : 0.98;
+    const sy = i % 3 === 0 ? 1.14 : 0.96;
+    dummy.position.set(x, 0.12, z);
     dummy.rotation.set(0, -ang, 0);
     dummy.scale.set(sc, sy, sc);
     dummy.updateMatrix();
@@ -1705,13 +1957,51 @@ function buildParkedCars(parent: THREE.Group): void {
 }
 
 /**
- * Adds authentic Northeast Revere residential yard details: asphalt driveways,
- * white picket & wood privacy fences, and lush green front-yard foundation shrubs!
+ * Multi-card alpha-cutout organic bush geometry (zero blocky dodecahedrons!).
  */
-function buildResidentialYards(parent: THREE.Group): void {
-  const driveSpots: [number, number, number, number, number][] = []; // [x, z, rotY, w, len]
-  const fenceSpots: [number, number, number, number, number][] = []; // [x, z, rotY, len, isWhite]
-  const bushSpots: [number, number, number][] = []; // [x, z, scale]
+function buildLeafyBushGeometry(): THREE.BufferGeometry {
+  const buf = createBuffers();
+  const card = new THREE.PlaneGeometry(1.35, 1.12);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const s = new THREE.Vector3();
+  const p = new THREE.Vector3();
+  const center = new THREE.Vector3(0, 0.35, 0);
+
+  const specs: [number, number, number, number, number, number][] = [
+    [0, 0.48, 0, 0.15, 0.0, 1.0],
+    [0, 0.48, 0, -0.15, Math.PI / 3, 1.0],
+    [0, 0.48, 0, 0.18, (Math.PI * 2) / 3, 0.96],
+    [0.24, 0.42, 0.16, 0.45, 0.5, 0.85],
+    [-0.24, 0.42, -0.16, -0.45, 2.2, 0.85],
+    [0, 0.72, 0, 1.25, 0.9, 0.88],
+  ];
+  for (const [x, y, z, rx, ry, sc] of specs) {
+    e.set(rx, ry, 0);
+    q.setFromEuler(e);
+    p.set(x, y, z);
+    s.set(sc, sc, sc);
+    m.compose(p, q, s);
+    appendGeometryToBuffers(buf, card, m, center);
+  }
+  return finalizeGeometry(buf);
+}
+
+/**
+ * Adds authentic Northeast Revere residential yard details: asphalt driveways,
+ * white picket & wood privacy fences, and leafy green front-yard shrubs — strictly audited
+ * against RoadClearanceGrid so ZERO fences, bushes, or driveways intrude into roads!
+ */
+function buildResidentialYards(
+  parent: THREE.Group,
+  roadGrid: RoadClearanceGrid,
+  collider: SpatialColliderGrid,
+  foliageTex: THREE.CanvasTexture
+): void {
+  const driveSpots: [number, number, number, number, number][] = [];
+  const fenceSpots: [number, number, number, number, number][] = [];
+  const bushSpots: [number, number, number][] = [];
 
   for (let i = 0; i < REVERE_CITY.buildings.length; i++) {
     const b = REVERE_CITY.buildings[i];
@@ -1723,7 +2013,6 @@ function buildResidentialYards(parent: THREE.Group): void {
     const vz = ux;
     const fx = b.f !== undefined ? Math.sin(b.f) : vx;
     const fz = b.f !== undefined ? Math.cos(b.f) : vz;
-    // Outward front vector aligned with street-facing direction
     const vDot = vx * fx + vz * fz;
     const uDot = ux * fx + uz * fz;
     let fnx = vx, fnz = vz, ftx = ux, ftz = uz, fHalf = hw, sHalf = hl;
@@ -1735,30 +2024,50 @@ function buildResidentialYards(parent: THREE.Group): void {
     }
     const rotY = Math.atan2(ftx, ftz);
 
-    // Front-yard green shrubs flanking front wall / steps
-    if (bushSpots.length < 1800 && i % 2 === 0) {
+    // Front-yard leafy shrubs strictly outside roads & buildings
+    if (bushSpots.length < 1500 && i % 2 === 0) {
       for (const side of [-0.62, 0.62]) {
         const bx = cx + fnx * (fHalf + 0.72) + ftx * (sHalf * side);
         const bz = cz + fnz * (fHalf + 0.72) + ftz * (sHalf * side);
+        if (roadGrid.minCurbClearance(bx, bz) < 2.1) continue;
+        if (collider.resolveCircle(bx, bz, 0.25).hit) continue;
         bushSpots.push([bx, bz, 0.72 + ((i * 13) % 7) * 0.08]);
       }
     }
 
-    // Asphalt driveway apron alongside ranches, colonials & capes
-    if (driveSpots.length < 950 && (arch === 7 || i % 4 === 0)) {
+    // Asphalt driveway apron strictly between house and sidewalk (never jutting into road asphalt!)
+    if (driveSpots.length < 900 && (arch === 7 || i % 4 === 0)) {
       const side = i % 2 === 0 ? 1 : -1;
-      const dx = cx + ftx * (sHalf + 1.85) * side + fnx * (fHalf * 0.55);
-      const dz = cz + ftz * (sHalf + 1.85) * side + fnz * (fHalf * 0.55);
-      driveSpots.push([dx, dz, Math.atan2(fnx, fnz), 3.1, Math.min(9.5, fHalf * 1.45 + 3.2)]);
+      const dLen = Math.min(7.5, fHalf * 1.2 + 2.2);
+      const dx = cx + ftx * (sHalf + 1.85) * side + fnx * (fHalf * 0.45);
+      const dz = cz + ftz * (sHalf + 1.85) * side + fnz * (fHalf * 0.45);
+      const tipX = dx + fnx * (dLen * 0.5);
+      const tipZ = dz + fnz * (dLen * 0.5);
+      if (
+        roadGrid.minCurbClearance(dx, dz) >= 1.2 &&
+        roadGrid.minCurbClearance(tipX, tipZ) >= 0.3 &&
+        !collider.resolveCircle(dx, dz, 1.2).hit
+      ) {
+        driveSpots.push([dx, dz, Math.atan2(fnx, fnz), 2.9, dLen]);
+      }
     }
 
-    // Front white picket or side cedar stockade fence
-    if (fenceSpots.length < 900 && i % 3 === 0) {
+    // Front white picket or cedar fence — verify center AND both endpoints are well clear of sidewalks/roads!
+    if (fenceSpots.length < 850 && i % 3 === 0) {
       const isWhite = arch === 4 || i % 2 === 0 ? 1 : 0;
-      const fLen = Math.min(8.5, sHalf * 1.55);
-      const fcx = cx + fnx * (fHalf + 3.1);
-      const fcz = cz + fnz * (fHalf + 3.1);
-      fenceSpots.push([fcx, fcz, rotY, fLen, isWhite]);
+      const fLen = Math.min(7.8, sHalf * 1.45);
+      const fcx = cx + fnx * (fHalf + 2.8);
+      const fcz = cz + fnz * (fHalf + 2.8);
+      const e0x = fcx - ftx * (fLen * 0.5), e0z = fcz - ftz * (fLen * 0.5);
+      const e1x = fcx + ftx * (fLen * 0.5), e1z = fcz + ftz * (fLen * 0.5);
+      if (
+        roadGrid.minCurbClearance(fcx, fcz) >= 2.1 &&
+        roadGrid.minCurbClearance(e0x, e0z) >= 2.0 &&
+        roadGrid.minCurbClearance(e1x, e1z) >= 2.0 &&
+        !collider.resolveCircle(fcx, fcz, 0.35).hit
+      ) {
+        fenceSpots.push([fcx, fcz, rotY, fLen, isWhite]);
+      }
     }
   }
 
@@ -1770,12 +2079,12 @@ function buildResidentialYards(parent: THREE.Group): void {
     driveGeom.rotateX(-Math.PI / 2);
     const drives = new THREE.InstancedMesh(
       driveGeom,
-      new THREE.MeshStandardMaterial({ color: 0x363b42, roughness: 0.92, metalness: 0.05 }),
+      new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.92, metalness: 0.04 }),
       driveSpots.length
     );
     drives.receiveShadow = true;
     driveSpots.forEach(([x, z, rot, w, l], i) => {
-      dummy.position.set(x, 0.075, z);
+      dummy.position.set(x, 0.045, z);
       dummy.rotation.set(0, rot, 0);
       dummy.scale.set(w, 1, l);
       dummy.updateMatrix();
@@ -1787,13 +2096,13 @@ function buildResidentialYards(parent: THREE.Group): void {
 
   if (fenceSpots.length > 0) {
     const fences = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.14, 1.05, 1.0),
+      new THREE.BoxGeometry(0.14, 1.0, 1.0),
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }),
       fenceSpots.length
     );
     fences.receiveShadow = true;
     fenceSpots.forEach(([x, z, rot, len, isWhite], i) => {
-      dummy.position.set(x, isWhite ? 0.48 : 0.72, z);
+      dummy.position.set(x, isWhite ? 0.46 : 0.68, z);
       dummy.rotation.set(0, rot, 0);
       dummy.scale.set(1, isWhite ? 0.88 : 1.32, len);
       dummy.updateMatrix();
@@ -1807,17 +2116,24 @@ function buildResidentialYards(parent: THREE.Group): void {
   }
 
   if (bushSpots.length > 0) {
+    const bushGeom = buildLeafyBushGeometry();
     const bushes = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(0.75, 0),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86 }),
+      bushGeom,
+      new THREE.MeshStandardMaterial({
+        map: foliageTex,
+        alphaTest: 0.42,
+        side: THREE.DoubleSide,
+        color: 0xffffff,
+        roughness: 0.84,
+      }),
       bushSpots.length
     );
     bushes.receiveShadow = true;
-    const bushPalette = [0x2d5a34, 0x3b6e3c, 0x284d2e, 0x467841, 0x336238];
+    const bushPalette = [0x92b886, 0x9ec48e, 0x82a878, 0xa8cc94, 0x8cb37e];
     bushSpots.forEach(([x, z, sc], i) => {
-      dummy.position.set(x, 0.45 * sc, z);
+      dummy.position.set(x, 0.0, z);
       dummy.rotation.set(0, i * 1.1, 0);
-      dummy.scale.set(sc * 1.25, sc * 0.78, sc * 1.1);
+      dummy.scale.set(sc * 1.15, sc * 0.92, sc * 1.15);
       dummy.updateMatrix();
       bushes.setMatrixAt(i, dummy.matrix);
       col.setHex(bushPalette[i % bushPalette.length]);
@@ -1831,14 +2147,17 @@ function buildResidentialYards(parent: THREE.Group): void {
 
 function buildStreetlights(
   parent: THREE.Group,
-  lampGlowMaterial: THREE.MeshBasicMaterial
+  lampGlowMaterial: THREE.MeshBasicMaterial,
+  roadGrid: RoadClearanceGrid,
+  collider: SpatialColliderGrid
 ): THREE.MeshBasicMaterial {
   const lampPositions: [number, number, number][] = [];
   for (const road of REVERE_CITY.roads) {
     if (road.t > 1) continue;
     const pts = road.p;
+    const halfW = getEffectiveRoadWidth(road) * 0.5;
     let accum = 0;
-    const spacing = road.t === 0 ? 52 : 38;
+    const spacing = road.t === 0 ? 52 : 40;
     for (let i = 0; i < pts.length - 1; i++) {
       const ax = pts[i][0];
       const az = pts[i][1];
@@ -1850,17 +2169,17 @@ function buildStreetlights(
       if (len < 1) continue;
       const nx = -dz / len;
       const nz = dx / len;
-      const offset = road.w * 0.5 + 2.0;
+      const offset = halfW + 1.5;
 
       let d = spacing - (accum % spacing);
       while (d < len && lampPositions.length < 750) {
         const t = d / len;
         const side = lampPositions.length % 2 === 0 ? 1 : -1;
-        lampPositions.push([
-          ax + dx * t + nx * offset * side,
-          az + dz * t + nz * offset * side,
-          Math.atan2(dx, -dz),
-        ]);
+        const lx = ax + dx * t + nx * offset * side;
+        const lz = az + dz * t + nz * offset * side;
+        if (roadGrid.minCurbClearance(lx, lz) >= 0.7 && !collider.resolveCircle(lx, lz, 0.6).hit) {
+          lampPositions.push([lx, lz, Math.atan2(dx, -dz)]);
+        }
         d += spacing;
       }
       accum += len;
@@ -1918,10 +2237,102 @@ function buildStreetlights(
 }
 
 /**
- * Realistic multi-branch New England oaks, maples & coastal trees (flared trunk + angled
- * forked limbs + 4 irregular sunlit foliage clusters — no more single-blob trees!).
+ * Compound tapered trunk + 4 forked main limbs + 3 secondary upper branches (1 draw call via InstancedMesh!).
  */
-function buildParkTrees(parent: THREE.Group): void {
+function buildTreeWoodGeometry(): THREE.BufferGeometry {
+  const buf = createBuffers();
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const p = new THREE.Vector3();
+  const s = new THREE.Vector3(1, 1, 1);
+
+  // Flared oak/maple trunk
+  const trunk = new THREE.CylinderGeometry(0.19, 0.39, 3.8, 8);
+  m.makeTranslation(0, 1.85, 0);
+  appendGeometryToBuffers(buf, trunk, m);
+
+  // 4 primary angled forked boughs reaching out into the leafy crown
+  const bough = new THREE.CylinderGeometry(0.065, 0.145, 2.35, 6);
+  const boughs: [number, number, number, number, number, number][] = [
+    [0.52, 3.85, 0.15, 0.25, 0.2, -0.52],
+    [-0.48, 3.95, 0.32, 0.45, 1.4, 0.50],
+    [0.18, 4.10, -0.52, -0.54, 2.6, -0.22],
+    [-0.28, 3.75, -0.45, -0.48, 4.1, 0.38],
+  ];
+  for (const [bx, by, bz, rx, ry, rz] of boughs) {
+    e.set(rx, ry, rz);
+    q.setFromEuler(e);
+    p.set(bx, by, bz);
+    m.compose(p, q, s);
+    appendGeometryToBuffers(buf, bough, m);
+  }
+
+  // 2 smaller upper leader branches
+  const upper = new THREE.CylinderGeometry(0.04, 0.08, 1.55, 5);
+  for (const [ux, uy, uz, rx, rz] of [
+    [0.22, 4.95, 0.12, 0.2, -0.24],
+    [-0.25, 5.05, -0.18, -0.26, 0.28],
+  ] as [number, number, number, number, number][]) {
+    e.set(rx, 0, rz);
+    q.setFromEuler(e);
+    p.set(ux, uy, uz);
+    m.compose(p, q, s);
+    appendGeometryToBuffers(buf, upper, m);
+  }
+
+  return finalizeGeometry(buf);
+}
+
+/**
+ * Volumetric 14-card alpha-cutout deciduous leaf-cluster crown with soft outward-smoothed canopy normals
+ * so every oak & maple shows hundreds of individual crisp sunlit leaves (zero blocky icosahedrons!).
+ */
+function buildLeafyCrownGeometry(): THREE.BufferGeometry {
+  const buf = createBuffers();
+  const card = new THREE.PlaneGeometry(3.55, 3.55);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const p = new THREE.Vector3();
+  const s = new THREE.Vector3();
+  const crownCenter = new THREE.Vector3(0, 4.65, 0);
+
+  // 10 lush intersecting leaf-spray cards: 5 lower perimeter boughs + 3 mid-canopy + 2 top crown caps
+  const cards: [number, number, number, number, number, number, number][] = [
+    [1.35, 4.35, 0.12, 0.28, 0.18, 0.18, 1.04],
+    [0.42, 4.42, 1.30, 0.30, 1.32, -0.15, 1.02],
+    [-1.08, 4.32, 0.88, -0.26, 2.48, 0.16, 1.04],
+    [-1.12, 4.40, -0.84, 0.28, 3.72, -0.16, 1.02],
+    [0.52, 4.44, -1.24, -0.28, 5.05, 0.15, 1.00],
+    [0.72, 5.42, 0.48, -0.44, 0.65, 0.22, 0.96],
+    [-0.76, 5.48, 0.36, 0.42, 2.25, -0.22, 0.96],
+    [0.05, 5.52, -0.82, -0.46, 4.10, 0.18, 0.95],
+    [0.10, 6.22, 0.08, 1.18, 0.42, 0.14, 1.00],
+    [-0.08, 5.12, -0.06, 0.20, 1.65, -0.10, 0.96],
+  ];
+
+  for (const [cx, cy, cz, rx, ry, rz, sc] of cards) {
+    e.set(rx, ry, rz);
+    q.setFromEuler(e);
+    p.set(cx, cy, cz);
+    s.set(sc, sc * 0.95, sc);
+    m.compose(p, q, s);
+    appendGeometryToBuffers(buf, card, m, crownCenter);
+  }
+  return finalizeGeometry(buf);
+}
+
+/**
+ * Detailed New England oaks, maples & coastal trees with alpha-cutout leafy crowns and
+ * strict RoadClearanceGrid + building + coastline auditing (GUARANTEED 0 trees in roads or houses!).
+ */
+function buildParkTrees(
+  parent: THREE.Group,
+  roadGrid: RoadClearanceGrid,
+  collider: SpatialColliderGrid,
+  foliageTex: THREE.CanvasTexture
+): void {
   const spots: [number, number, number][] = [];
   let seed = 9001;
   const rand = () => {
@@ -1929,6 +2340,15 @@ function buildParkTrees(parent: THREE.Group): void {
     return seed / 4294967296;
   };
 
+  const canPlaceTree = (x: number, z: number): boolean => {
+    if (isOceanCoordinate(x, z)) return false;
+    if (x > getCoastXAtZ(z) - 45) return false; // Stay off sandy beach & seawall
+    if (roadGrid.minCurbClearance(x, z) < 3.4) return false; // STRICT: at least 3.4m clear of EVERY road curb!
+    if (collider.resolveCircle(x, z, 2.5).hit) return false; // STRICT: clear of EVERY house & porch!
+    return true;
+  };
+
+  // 1. Park groves
   for (const poly of REVERE_CITY.parks) {
     if (poly.length < 3) continue;
     let cx = 0;
@@ -1939,21 +2359,26 @@ function buildParkTrees(parent: THREE.Group): void {
     }
     cx /= poly.length;
     cz /= poly.length;
-    const count = Math.min(8, Math.max(2, Math.floor(poly.length / 2)));
+    const count = Math.min(10, Math.max(3, Math.floor(poly.length / 2)));
     for (let i = 0; i < count && spots.length < 520; i++) {
       const p = poly[Math.floor(rand() * poly.length)];
-      const mix = 0.25 + rand() * 0.55;
-      spots.push([cx + (p[0] - cx) * mix, cz + (p[1] - cz) * mix, 0.8 + rand() * 0.65]);
+      const mix = 0.2 + rand() * 0.6;
+      const tx = cx + (p[0] - cx) * mix;
+      const tz = cz + (p[1] - cz) * mix;
+      if (!canPlaceTree(tx, tz)) continue;
+      spots.push([tx, tz, 0.85 + rand() * 0.55]);
     }
   }
 
-  // Coastal trees along Revere Beach Blvd & Point of Pines
-  for (let z = -2700; z <= 2500 && spots.length < 620; z += 72) {
-    spots.push([getCoastXAtZ(z) - 58 + (rand() - 0.5) * 8, z, 0.85 + rand() * 0.45]);
+  // 2. Coastal boulevard shade trees inland of Revere Beach Blvd & Point of Pines
+  for (let z = -2700; z <= 2500 && spots.length < 640; z += 56) {
+    const tx = getCoastXAtZ(z) - 62 + (rand() - 0.5) * 14;
+    if (!canPlaceTree(tx, z)) continue;
+    spots.push([tx, z, 0.88 + rand() * 0.45]);
   }
 
-  // Neighborhood street-side maple/oak trees along residential blocks
-  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && spots.length < 860; rIdx += 4) {
+  // 3. Neighborhood yard & tree-belt maples/oaks along residential blocks
+  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && spots.length < 960; rIdx += 3) {
     const road = REVERE_CITY.roads[rIdx];
     if (road.t !== 2 || road.p.length < 2) continue;
     const a = road.p[0];
@@ -1961,87 +2386,73 @@ function buildParkTrees(parent: THREE.Group): void {
     const dx = b[0] - a[0];
     const dz = b[1] - a[1];
     const len = Math.hypot(dx, dz);
-    if (len < 16) continue;
+    if (len < 18) continue;
     const nx = -dz / len;
     const nz = dx / len;
     const side = rIdx % 2 === 0 ? 1 : -1;
-    const off = road.w * 0.5 + 3.4;
-    spots.push([
-      (a[0] + b[0]) * 0.5 + nx * off * side,
-      (a[1] + b[1]) * 0.5 + nz * off * side,
-      0.75 + rand() * 0.5,
-    ]);
+    const off = getEffectiveRoadWidth(road) * 0.5 + 4.4;
+    const tx = (a[0] + b[0]) * 0.5 + nx * off * side;
+    const tz = (a[1] + b[1]) * 0.5 + nz * off * side;
+    if (!canPlaceTree(tx, tz)) continue;
+    spots.push([tx, tz, 0.8 + rand() * 0.48]);
   }
 
   const count = spots.length;
   if (count === 0) return;
 
-  // Compound trunk + 2 angled branches built cleanly into one tree-wood mesh
-  const trunkGeom = new THREE.CylinderGeometry(0.18, 0.36, 3.8, 7);
-  const branchGeom = new THREE.CylinderGeometry(0.08, 0.16, 2.2, 5);
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x4f3c2d, roughness: 0.95 });
-
-  const trunks = new THREE.InstancedMesh(trunkGeom, barkMat, count);
-  const branchesA = new THREE.InstancedMesh(branchGeom, barkMat, count);
-  const branchesB = new THREE.InstancedMesh(branchGeom, barkMat, count);
+  const barkTex = createTreeBarkTexture();
+  const woodGeom = buildTreeWoodGeometry();
+  const woodMat = new THREE.MeshStandardMaterial({
+    map: barkTex,
+    roughness: 0.94,
+    metalness: 0.02,
+  });
+  const trunks = new THREE.InstancedMesh(woodGeom, woodMat, count);
   trunks.castShadow = true;
+  trunks.receiveShadow = true;
 
-  // 4 overlapping irregular leaf clusters per tree -> natural multi-tiered New England silhouette!
-  const leafGeom = new THREE.IcosahedronGeometry(1.65, 0);
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, metalness: 0.02 });
-  const crowns = new THREE.InstancedMesh(leafGeom, leafMat, count * 4);
+  const crownGeom = buildLeafyCrownGeometry();
+  const crownMat = new THREE.MeshStandardMaterial({
+    map: foliageTex,
+    alphaTest: 0.42,
+    side: THREE.DoubleSide,
+    color: 0xffffff,
+    roughness: 0.82,
+    metalness: 0.02,
+  });
+  const crowns = new THREE.InstancedMesh(crownGeom, crownMat, count);
+  crowns.castShadow = false;
   crowns.receiveShadow = true;
 
-  const baseGreens = [0x2d5e36, 0x3b6f40, 0x265232, 0x4a783e, 0x34663c, 0x567d42];
-  const sunlitGreens = [0x4c874d, 0x5d9452, 0x3f7546, 0x719b4d, 0x528b55, 0x8a7d3a]; // occasional warm maple accent!
+  // Natural New England summer/coastal leaf tints (multiplied gently over the painted green leaf texture!)
+  const canopyTints = [
+    0xd8ebd0, // lush coastal oak
+    0xcbe3c2, // deep New England maple
+    0xe6f2d4, // sunlit bright green
+    0xd3e6c6, // natural elm
+    0xefe2be, // warm golden-green birch accent
+    0xc6ddc0, // cool shaded pine-oak green
+  ];
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
 
   spots.forEach(([x, z, scale], i) => {
-    const yaw = i * 1.37;
-    dummy.position.set(x, 1.85 * scale, z);
-    dummy.scale.set(scale, scale, scale);
-    dummy.rotation.set(0, yaw, 0);
+    const yaw = i * 1.618;
+    const tilt = ((i % 7) - 3) * 0.015;
+    dummy.position.set(x, 0, z);
+    dummy.rotation.set(tilt, yaw, -tilt * 0.7);
+    dummy.scale.set(scale, scale * (0.94 + (i % 5) * 0.04), scale);
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
-
-    // Forked limbs reaching into the crown
-    dummy.position.set(x + Math.cos(yaw) * 0.5 * scale, 3.55 * scale, z + Math.sin(yaw) * 0.5 * scale);
-    dummy.rotation.set(0.55, yaw, 0.42);
-    dummy.scale.set(scale, scale, scale);
-    dummy.updateMatrix();
-    branchesA.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(x - Math.cos(yaw) * 0.45 * scale, 3.7 * scale, z - Math.sin(yaw) * 0.45 * scale);
-    dummy.rotation.set(-0.48, yaw + 1.4, -0.45);
-    dummy.updateMatrix();
-    branchesB.setMatrixAt(i, dummy.matrix);
-
-    // 4 clustered leaf boughs
-    const offsets: [number, number, number, number, number, boolean][] = [
-      [Math.cos(yaw) * 1.15, 4.35, Math.sin(yaw) * 1.15, 1.12, 0.86, false],
-      [Math.cos(yaw + 2.1) * 1.1, 4.55, Math.sin(yaw + 2.1) * 1.1, 1.05, 0.88, false],
-      [Math.cos(yaw + 4.2) * 1.0, 4.95, Math.sin(yaw + 4.2) * 1.0, 0.98, 0.92, true],
-      [Math.cos(yaw + 0.8) * 0.35, 5.85, Math.sin(yaw + 0.8) * 0.35, 1.08, 0.85, true],
-    ];
-    offsets.forEach(([ox, oy, oz, sx, sy, sunlit], k) => {
-      const idx = i * 4 + k;
-      dummy.position.set(x + ox * scale, oy * scale, z + oz * scale);
-      dummy.rotation.set(k * 0.6, yaw + k * 1.2, k * 0.4);
-      dummy.scale.set(scale * sx, scale * sy, scale * sx * 0.94);
-      dummy.updateMatrix();
-      crowns.setMatrixAt(idx, dummy.matrix);
-      col.setHex((sunlit ? sunlitGreens : baseGreens)[(i + k) % baseGreens.length]);
-      crowns.setColorAt(idx, col);
-    });
+    crowns.setMatrixAt(i, dummy.matrix);
+    col.setHex(canopyTints[i % canopyTints.length]);
+    crowns.setColorAt(i, col);
   });
 
   trunks.instanceMatrix.needsUpdate = true;
-  branchesA.instanceMatrix.needsUpdate = true;
-  branchesB.instanceMatrix.needsUpdate = true;
   crowns.instanceMatrix.needsUpdate = true;
   if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-  parent.add(trunks, branchesA, branchesB, crowns);
+  parent.add(trunks, crowns);
 }
 
 function buildLandmarkBeacons(): THREE.Group {
@@ -2104,6 +2515,88 @@ function buildCheckpointGate(): THREE.Group {
   return group;
 }
 
+/**
+ * Bakes a 512x512 linear land-use splat mask covering all of Revere:
+ *   R = Beach sand (Revere Beach, Short Beach, Point of Pines Beach & shoreline strip)
+ *   G = Lush New England grass (parks, residential yards, lawns & marshlands)
+ *   B = Paved urban / commercial lots (around storefronts, towers & brick apartments)
+ */
+function createLandUseMaskTexture(worldW: number, worldD: number): THREE.CanvasTexture {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+
+  const toX = (wx: number) => ((wx + worldW * 0.5) / worldW) * S;
+  const toY = (wz: number) => ((wz + worldD * 0.5) / worldD) * S;
+
+  // Base Revere land: lush New England residential lawn grass!
+  ctx.fillStyle = 'rgb(0, 235, 25)';
+  ctx.fillRect(0, 0, S, S);
+
+  // Paved urban courtyards around commercial storefronts, towers & multi-unit brick complexes
+  ctx.fillStyle = 'rgba(0, 20, 235, 0.72)';
+  for (const b of REVERE_CITY.buildings) {
+    const arch = b.a ?? 3;
+    if (arch !== 0 && arch !== 1 && arch !== 5) continue;
+    if (!b.ob) continue;
+    const [cx, cz, , , hl, hw] = b.ob;
+    const rad = Math.max(2.2, (Math.max(hl, hw) + 14) / worldW * S);
+    ctx.beginPath();
+    ctx.arc(toX(cx), toY(cz), rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Lush vibrant park polygons (pure green grass!)
+  ctx.fillStyle = 'rgb(0, 255, 0)';
+  for (const poly of REVERE_CITY.parks) {
+    if (poly.length < 3) continue;
+    ctx.beginPath();
+    ctx.moveTo(toX(poly[0][0]), toY(poly[0][1]));
+    for (let i = 1; i < poly.length; i++) {
+      ctx.lineTo(toX(poly[i][0]), toY(poly[i][1]));
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Revere Beach, Short Beach & Point of Pines sandy shoreline strip + beach polygons
+  ctx.fillStyle = 'rgb(255, 0, 0)';
+  for (const poly of REVERE_CITY.beaches) {
+    if (poly.length < 3) continue;
+    ctx.beginPath();
+    ctx.moveTo(toX(poly[0][0]), toY(poly[0][1]));
+    for (let i = 1; i < poly.length; i++) {
+      ctx.lineTo(toX(poly[i][0]), toY(poly[i][1]));
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Continuous sandy beach ribbon following Revere's true 49-point coastline
+  ctx.beginPath();
+  const steps = 64;
+  for (let i = 0; i <= steps; i++) {
+    const wz = -worldD * 0.5 + (worldD * i) / steps;
+    const wx = getCoastXAtZ(wz) - 44;
+    if (i === 0) ctx.moveTo(toX(wx), toY(wz));
+    else ctx.lineTo(toX(wx), toY(wz));
+  }
+  for (let i = steps; i >= 0; i--) {
+    const wz = -worldD * 0.5 + (worldD * i) / steps;
+    const wx = getCoastXAtZ(wz) + 60;
+    ctx.lineTo(toX(wx), toY(wz));
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
 export async function buildRevereWorld(
   renderer: THREE.WebGLRenderer,
   onProgress?: (pct: number, label: string) => void
@@ -2111,7 +2604,7 @@ export async function buildRevereWorld(
   const group = new THREE.Group();
   const { worldW, worldD } = REVERE_CITY.meta;
 
-  onProgress?.(16, 'Loading 2023 MassGIS aerial orthophotos of Revere…');
+  onProgress?.(16, 'Building lush New England grass, beach sand & Revere terrain…');
 
   const loader = new THREE.TextureLoader();
   const aerialTex = await new Promise<THREE.Texture>((resolve) => {
@@ -2130,7 +2623,7 @@ export async function buildRevereWorld(
         c.width = 4;
         c.height = 4;
         const ctx = c.getContext('2d')!;
-        ctx.fillStyle = '#36423a';
+        ctx.fillStyle = '#3d6330';
         ctx.fillRect(0, 0, 4, 4);
         resolve(new THREE.CanvasTexture(c));
       }
@@ -2138,15 +2631,25 @@ export async function buildRevereWorld(
   });
 
   const groundDetailTex = createGroundDetailTexture();
+  const { map: grassMap } = createRealGrassTextures();
+  const { map: sandMap } = createRealSandTextures();
+  const urbanGroundMap = createUrbanGroundTexture();
+  const landMaskTex = createLandUseMaskTexture(worldW, worldD);
+  const proceduralGroundUniform = { value: 1.0 }; // 1 = crisp real grass/sand/urban PBR, 0 = raw MassGIS aerial
+
   const aerialGroundMat = new THREE.MeshStandardMaterial({
     map: aerialTex,
     roughness: 0.94,
     metalness: 0.02,
   });
-  // Blend multi-scale procedural grass/sand/concrete micro-grain into the aerial orthophoto in world space
-  // so the terrain stays razor-sharp right beside the car instead of looking blurry!
   aerialGroundMat.onBeforeCompile = (shader) => {
     shader.uniforms.uDetailTex = { value: groundDetailTex };
+    shader.uniforms.uGrassTex = { value: grassMap };
+    shader.uniforms.uSandTex = { value: sandMap };
+    shader.uniforms.uUrbanTex = { value: urbanGroundMap };
+    shader.uniforms.uLandMask = { value: landMaskTex };
+    shader.uniforms.uProceduralMode = proceduralGroundUniform;
+
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
       .replace(
@@ -2156,17 +2659,37 @@ export async function buildRevereWorld(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform sampler2D uDetailTex;\nvarying vec3 vGroundWorld;'
+        `#include <common>
+         uniform sampler2D uDetailTex;
+         uniform sampler2D uGrassTex;
+         uniform sampler2D uSandTex;
+         uniform sampler2D uUrbanTex;
+         uniform sampler2D uLandMask;
+         uniform float uProceduralMode;
+         varying vec3 vGroundWorld;`
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-         float gFine = texture2D(uDetailTex, vGroundWorld.xz * 0.14).r;
-         float gMed = texture2D(uDetailTex, vGroundWorld.xz * 0.032).r;
-         float gMicro = mix(gFine, gMed, 0.42);
-         float gFade = 1.0 - smoothstep(45.0, 260.0, length(vViewPosition));
-         // Enhance natural grass/sand contrast gently up close
-         diffuseColor.rgb *= mix(1.0, 0.78 + gMicro * 0.44, gFade * 0.85);`
+         vec2 wp = vGroundWorld.xz;
+         if (uProceduralMode > 0.5) {
+           // Fast 4-sample PBR real grass, rippled beach sand & urban pavement with analytic macro turf variation
+           vec3 mask = texture2D(uLandMask, vMapUv).rgb;
+           float macroWave = 0.88 + 0.14 * sin(wp.x * 0.055 + sin(wp.y * 0.038) * 1.4) + 0.10 * cos(wp.y * 0.072 - wp.x * 0.031);
+           vec3 realGrass = texture2D(uGrassTex, wp * 0.125).rgb * macroWave;
+           vec3 realSand = texture2D(uSandTex, wp * 0.095).rgb * (0.95 + 0.06 * sin(wp.y * 0.05));
+           vec3 realUrban = texture2D(uUrbanTex, wp * 0.105).rgb * (0.94 + 0.08 * macroWave);
+
+           float wSand = mask.r;
+           float wGrass = mask.g * (1.0 - wSand);
+           float wUrban = mask.b * (1.0 - wSand);
+           float wSum = max(0.001, wSand + wGrass + wUrban);
+           diffuseColor.rgb = (realSand * wSand + realGrass * wGrass + realUrban * wUrban) / wSum;
+         } else {
+           float gFine = texture2D(uDetailTex, wp * 0.14).r;
+           float gFade = 1.0 - smoothstep(45.0, 240.0, length(vViewPosition));
+           diffuseColor.rgb *= mix(1.0, 0.82 + gFine * 0.36, gFade * 0.78);
+         }`
       );
   };
   const aerialGround = new THREE.Mesh(
@@ -2179,7 +2702,7 @@ export async function buildRevereWorld(
 
   const vectorGround = new THREE.Mesh(
     new THREE.PlaneGeometry(worldW, worldD),
-    new THREE.MeshStandardMaterial({ color: 0x202830, roughness: 0.95, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0x385930, roughness: 0.95, metalness: 0.02 })
   );
   vectorGround.rotation.x = -Math.PI / 2;
   vectorGround.position.y = -0.02;
@@ -2188,7 +2711,7 @@ export async function buildRevereWorld(
 
   const westSkirt = new THREE.Mesh(
     new THREE.PlaneGeometry(14000, 14000),
-    new THREE.MeshStandardMaterial({ color: 0x2b3634, roughness: 1.0 })
+    new THREE.MeshStandardMaterial({ color: 0x3b5832, roughness: 1.0 })
   );
   westSkirt.rotation.x = -Math.PI / 2;
   westSkirt.position.set(-2200, -0.35, 0);
@@ -2280,8 +2803,6 @@ export async function buildRevereWorld(
       envMapIntensity: s === 0 ? 1.45 : 1.18,
     });
     if (isPhotoTintStyle(s)) {
-      // Per-house siding color (Mapillary street-photo audit or North Shore coastal palette),
-      // applied only where the roughness map's red channel flags siding (windows, trim & doors keep their colors).
       mat.vertexColors = true;
       mat.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -2300,7 +2821,7 @@ export async function buildRevereWorld(
     buildingsGroup.add(mesh);
   }
 
-  // Vertex-colored flat & shingle gable roofs matching each house's REAL MassGIS 2023 roof color!
+  // Vertex-colored flat & shingle gable roofs matching each house's REAL MassGIS 2023 roof color
   const flatRoofMesh = new THREE.Mesh(
     finalizeGeometry(flatRoofBuf, true),
     new THREE.MeshStandardMaterial({
@@ -2365,7 +2886,10 @@ export async function buildRevereWorld(
 
   group.add(buildingsGroup);
 
-  onProgress?.(72, 'Adding storefronts, yards, seawall, trees & traffic…');
+  onProgress?.(72, 'Auditing roads, sidewalks, leafy trees, parking & props…');
+
+  const roadGrid = new RoadClearanceGrid();
+  const foliageTex = createTreeFoliageTexture();
 
   const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks();
   group.add(sidewalksMesh, roadsMesh);
@@ -2373,13 +2897,13 @@ export async function buildRevereWorld(
   buildRealRevereStorefronts(buildingsGroup);
   buildRevereBeachPavilions(group);
   const trafficSignals = buildIntersections(group);
-  buildStreetProps(group);
-  buildResidentialYards(group);
-  buildParkedCars(group);
+  buildStreetProps(group, roadGrid, collider);
+  buildResidentialYards(group, roadGrid, collider, foliageTex);
+  buildParkedCars(group, roadGrid, collider);
 
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
-  const lampPoolMat = buildStreetlights(group, lampGlowMaterial);
-  buildParkTrees(group);
+  const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider);
+  buildParkTrees(group, roadGrid, collider, foliageTex);
 
   const beaconsGroup = buildLandmarkBeacons();
   group.add(beaconsGroup);
@@ -2390,27 +2914,24 @@ export async function buildRevereWorld(
   onProgress?.(94, 'Ready to drive Revere!');
 
   const setMapLayer = (mode: MapLayerMode) => {
-    const roadMat = roadsMesh.material as THREE.MeshStandardMaterial;
-    const walkMat = sidewalksMesh.material as THREE.MeshStandardMaterial;
     if (mode === 'hybrid') {
+      proceduralGroundUniform.value = 1.0;
       aerialGround.visible = true;
       vectorGround.visible = false;
       roadsMesh.visible = true;
       sidewalksMesh.visible = true;
-      roadMat.opacity = 0.92;
-      walkMat.opacity = 0.88;
     } else if (mode === 'satellite') {
+      proceduralGroundUniform.value = 0.0;
       aerialGround.visible = true;
       vectorGround.visible = false;
       roadsMesh.visible = false;
       sidewalksMesh.visible = false;
     } else {
+      proceduralGroundUniform.value = 1.0;
       aerialGround.visible = false;
       vectorGround.visible = true;
       roadsMesh.visible = true;
       sidewalksMesh.visible = true;
-      roadMat.opacity = 0.98;
-      walkMat.opacity = 0.95;
     }
   };
 

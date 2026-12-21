@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { REVERE_CITY, RoadData } from '../data/revereCity';
+import { REVERE_CITY, RoadData, getEffectiveRoadWidth } from '../data/revereCity';
 
 interface TrafficCar {
   mesh: THREE.Group;
@@ -206,7 +206,7 @@ export class TrafficSystem {
         dir,
         baseSpeed: isBus ? 10.5 : 12.5 + (i % 5) * 1.6,
         currentSpeed: 12,
-        laneOffset: Math.min(2.6, road.w * 0.24),
+        laneOffset: Math.min(2.8, getEffectiveRoadWidth(road) * 0.2),
         x: road.p[segIdx][0],
         z: road.p[segIdx][1],
         heading: 0,

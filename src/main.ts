@@ -657,8 +657,10 @@ async function bootstrap(): Promise<void> {
     );
   }, 220);
 
-  const camPos = new THREE.Vector3(car.x, 12, car.z + 22);
-  const camTarget = new THREE.Vector3(car.x, 2, car.z);
+  const initFwdX = Math.sin(car.heading);
+  const initFwdZ = -Math.cos(car.heading);
+  const camPos = new THREE.Vector3(car.x - initFwdX * 6.2, 2.2, car.z - initFwdZ * 6.2);
+  const camTarget = new THREE.Vector3(car.x + initFwdX * 14, 1.18, car.z + initFwdZ * 14);
   const desiredCamPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
   let camRoll = 0;
@@ -702,32 +704,34 @@ async function bootstrap(): Promise<void> {
     const portraitFovBoost = camera.aspect < 1 ? Math.min(16, (1 - camera.aspect) * 24) : 0;
 
     if (cameraMode === 'chase') {
+      // Authentic Forza Horizon low-slung chase camera for realistic car-to-street proportions & speed feel
       const absSpeed = Math.abs(car.speed);
-      const dist = 10.8 + Math.min(3.8, absSpeed * 0.045);
-      const height = 4.75 + Math.min(1.2, absSpeed * 0.015);
+      const dist = 6.15 + Math.min(2.15, absSpeed * 0.026);
+      const height = 2.18 + Math.min(0.45, absSpeed * 0.006);
+      const lookAhead = 13.5 + Math.min(9.0, absSpeed * 0.11);
       desiredCamPos.set(car.x - fwdX * dist, height, car.z - fwdZ * dist);
-      desiredLook.set(car.x + fwdX * (15.5 + Math.min(8, absSpeed * 0.09)), 1.95, car.z + fwdZ * (15.5 + Math.min(8, absSpeed * 0.09)));
+      desiredLook.set(car.x + fwdX * lookAhead, 1.18, car.z + fwdZ * lookAhead);
       if (camPos.distanceToSquared(desiredCamPos) > 1600) {
         camPos.copy(desiredCamPos);
         camTarget.copy(desiredLook);
       } else {
-        camPos.lerp(desiredCamPos, Math.min(1, dt * 7.5));
-        camTarget.lerp(desiredLook, Math.min(1, dt * 11.0));
+        camPos.lerp(desiredCamPos, Math.min(1, dt * 8.5));
+        camTarget.lerp(desiredLook, Math.min(1, dt * 12.5));
       }
-      const targetFov = 62 + portraitFovBoost + Math.min(10, absSpeed * 0.12) + (car.isBoosting ? 4 : 0);
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4.5);
+      const targetFov = 60 + portraitFovBoost + Math.min(14, absSpeed * 0.17) + (car.isBoosting ? 5 : 0);
+      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5.0);
       camera.updateProjectionMatrix();
       targetRoll = THREE.MathUtils.clamp(
-        -car.steerAngle * Math.min(1, absSpeed / 26) * (car.isDrifting ? 0.085 : 0.045),
-        -0.065,
-        0.065
+        -car.steerAngle * Math.min(1, absSpeed / 26) * (car.isDrifting ? 0.075 : 0.038),
+        -0.06,
+        0.06
       );
     } else if (cameraMode === 'hood') {
-      desiredCamPos.set(car.x + fwdX * 0.55, 1.62, car.z + fwdZ * 0.55);
-      desiredLook.set(car.x + fwdX * 38, 1.55, car.z + fwdZ * 38);
+      desiredCamPos.set(car.x + fwdX * 0.55, 1.38, car.z + fwdZ * 0.55);
+      desiredLook.set(car.x + fwdX * 38, 1.32, car.z + fwdZ * 38);
       camPos.copy(desiredCamPos);
       camTarget.lerp(desiredLook, Math.min(1, dt * 18));
-      const targetFov = 72 + portraitFovBoost * 0.65 + Math.min(10, Math.abs(car.speed) * 0.12) + (car.isBoosting ? 5 : 0);
+      const targetFov = 70 + portraitFovBoost * 0.65 + Math.min(12, Math.abs(car.speed) * 0.15) + (car.isBoosting ? 5 : 0);
       if (Math.abs(camera.fov - targetFov) > 0.1) {
         camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
         camera.updateProjectionMatrix();

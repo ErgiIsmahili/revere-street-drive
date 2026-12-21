@@ -1051,6 +1051,463 @@ export function createGroundDetailTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * Crisp 512x512 tiled real New England grass texture (albedo + bumpMap) with thousands of layered
+ * grass blades, natural sunlit/shaded turf patches, and zero blurry satellite artifacts.
+ */
+export function createRealGrassTextures(): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+
+  const bc = document.createElement('canvas');
+  bc.width = S;
+  bc.height = S;
+  const bctx = bc.getContext('2d')!;
+
+  // Rich fertile turf soil / deep grass base
+  ctx.fillStyle = '#3b612c';
+  ctx.fillRect(0, 0, S, S);
+  bctx.fillStyle = '#5c5c5c';
+  bctx.fillRect(0, 0, S, S);
+
+  const rand = seededRand(7183);
+
+  // Broad organic lawn variation (wrapping cleanly across tile edges!)
+  for (let i = 0; i < 65; i++) {
+    const x = rand() * S;
+    const y = rand() * S;
+    const r = 28 + rand() * 56;
+    const shade = rand();
+    const col =
+      shade < 0.35
+        ? 'rgba(42, 74, 30, 0.28)'
+        : shade < 0.72
+          ? 'rgba(84, 128, 52, 0.24)'
+          : 'rgba(112, 146, 60, 0.16)';
+    for (const ox of [-S, 0, S]) {
+      for (const oy of [-S, 0, S]) {
+        const cx = x + ox;
+        const cy = y + oy;
+        if (cx + r < 0 || cx - r > S || cy + r < 0 || cy - r > S) continue;
+        const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+        g.addColorStop(0, col);
+        g.addColorStop(1, 'rgba(60,96,42,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      }
+    }
+  }
+
+  // Thousands of crisp layered individual grass blades (tiling seamlessly!)
+  const palette = ['#2d4f22', '#3c682b', '#4d7d36', '#5e9040', '#6fa048', '#80ad54', '#466f30'];
+  for (let i = 0; i < 16000; i++) {
+    const x = rand() * S;
+    const y = rand() * S;
+    const len = 4 + rand() * 9;
+    const ang = -Math.PI * 0.5 + (rand() - 0.5) * 1.4;
+    const dx = Math.cos(ang) * len;
+    const dy = Math.sin(ang) * len;
+    ctx.strokeStyle = palette[Math.floor(rand() * palette.length)];
+    ctx.lineWidth = 1.0 + rand() * 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dx, y + dy);
+    ctx.stroke();
+
+    const bv = 110 + Math.floor(rand() * 125);
+    bctx.strokeStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.lineWidth = 1.2;
+    bctx.beginPath();
+    bctx.moveTo(x, y);
+    bctx.lineTo(x + dx, y + dy);
+    bctx.stroke();
+  }
+
+  // Occasional subtle sunlit clover/dry-blade speckles for photoreal depth
+  for (let i = 0; i < 600; i++) {
+    const x = rand() * S;
+    const y = rand() * S;
+    ctx.fillStyle = rand() > 0.35 ? 'rgba(154,178,86,0.42)' : 'rgba(225,222,190,0.22)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+
+  const bumpMap = new THREE.CanvasTexture(bc);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = 4;
+
+  return { map, bumpMap };
+}
+
+/**
+ * Crisp 512x512 tiled Revere Beach coastal sand texture (albedo + bumpMap) with gentle wind ripples & quartz grain.
+ */
+export function createRealSandTextures(): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+
+  const bc = document.createElement('canvas');
+  bc.width = S;
+  bc.height = S;
+  const bctx = bc.getContext('2d')!;
+
+  ctx.fillStyle = '#ddd0b3';
+  ctx.fillRect(0, 0, S, S);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, S, S);
+
+  const rand = seededRand(5321);
+
+  // Subtle periodic wind-blown sand ripples (tiles cleanly!)
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x += 4) {
+      const wave =
+        Math.sin((y / S) * Math.PI * 16 + Math.sin((x / S) * Math.PI * 4) * 1.4) * 0.5 + 0.5;
+      if (wave > 0.52) {
+        ctx.fillStyle = `rgba(252,244,225,${((wave - 0.5) * 0.22).toFixed(3)})`;
+        ctx.fillRect(x, y, 4, 1);
+      } else {
+        ctx.fillStyle = `rgba(148,130,98,${((0.52 - wave) * 0.24).toFixed(3)})`;
+        ctx.fillRect(x, y, 4, 1);
+      }
+      const bv = Math.round(100 + wave * 68);
+      bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+      bctx.fillRect(x, y, 4, 1);
+    }
+  }
+
+  // Fine sand, shell & quartz grain
+  for (let i = 0; i < 14000; i++) {
+    const x = rand() * S;
+    const y = rand() * S;
+    const t = rand();
+    ctx.fillStyle =
+      t < 0.35
+        ? 'rgba(165,146,115,0.45)'
+        : t < 0.78
+          ? 'rgba(244,234,210,0.45)'
+          : 'rgba(122,110,92,0.36)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+
+  const bumpMap = new THREE.CanvasTexture(bc);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+
+  return { map, bumpMap };
+}
+
+/**
+ * Clean tiled weathered urban concrete / paved courtyard texture for non-grass paved lots in Hybrid mode.
+ */
+export function createUrbanGroundTexture(): THREE.CanvasTexture {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#8b8e90';
+  ctx.fillRect(0, 0, S, S);
+
+  const rand = seededRand(6194);
+  for (let i = 0; i < 40; i++) {
+    const x = rand() * S;
+    const y = rand() * S;
+    const r = 24 + rand() * 48;
+    const col = rand() > 0.5 ? 'rgba(155,158,160,0.16)' : 'rgba(98,101,106,0.16)';
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0, col);
+    g.addColorStop(1, 'rgba(139,142,144,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (let i = 0; i < 12000; i++) {
+    const x = rand() * S;
+    const y = rand() * S;
+    const v = 112 + Math.floor(rand() * 52);
+    ctx.fillStyle = `rgb(${v},${v},${v + 2})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Realistic Revere residential side-street asphalt (weathered gray-charcoal aggregate, curb gutters,
+ * tar cracks & subtle curb parking edge — NO loud highway double-yellow lines down quiet side streets!).
+ */
+export function createResidentialAsphaltTexture(): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+
+  const rc = document.createElement('canvas');
+  rc.width = S;
+  rc.height = S;
+  const rctx = rc.getContext('2d')!;
+
+  const bc = document.createElement('canvas');
+  bc.width = S;
+  bc.height = S;
+  const bctx = bc.getContext('2d')!;
+
+  ctx.fillStyle = '#383d44';
+  ctx.fillRect(0, 0, S, S);
+  rctx.fillStyle = '#cbcbcb';
+  rctx.fillRect(0, 0, S, S);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, S, S);
+
+  const rand = seededRand(4819);
+
+  // Subtle center travel-track wear
+  const track = ctx.createLinearGradient(S * 0.24, 0, S * 0.76, 0);
+  track.addColorStop(0, 'rgba(0,0,0,0)');
+  track.addColorStop(0.3, 'rgba(18,20,24,0.18)');
+  track.addColorStop(0.5, 'rgba(0,0,0,0.04)');
+  track.addColorStop(0.7, 'rgba(18,20,24,0.18)');
+  track.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = track;
+  ctx.fillRect(0, 0, S, S);
+
+  // Stone aggregate grain
+  for (let i = 0; i < 14000; i++) {
+    const x = rand() * S;
+    const y = rand() * S;
+    const v = 44 + Math.floor(rand() * 38);
+    ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+    ctx.fillRect(x, y, 2, 2);
+    const bv = 92 + Math.floor(rand() * 86);
+    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.fillRect(x, y, 2, 2);
+  }
+
+  // Realistic New England tar-sealed cracks
+  ctx.strokeStyle = 'rgba(16, 18, 22, 0.48)';
+  ctx.lineWidth = 1.5;
+  bctx.strokeStyle = '#3d3d3d';
+  bctx.lineWidth = 1.6;
+  for (let i = 0; i < 5; i++) {
+    let cx = 50 + rand() * (S - 100);
+    let cy = rand() * S;
+    ctx.beginPath();
+    bctx.beginPath();
+    ctx.moveTo(cx, cy);
+    bctx.moveTo(cx, cy);
+    for (let s = 0; s < 7; s++) {
+      cx += (rand() - 0.5) * 32;
+      cy += 12 + rand() * 24;
+      ctx.lineTo(cx, cy);
+      bctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+    bctx.stroke();
+  }
+
+  // Granite-curb gutter edge shading along both sides
+  const lg = ctx.createLinearGradient(0, 0, 26, 0);
+  lg.addColorStop(0, 'rgba(14,16,20,0.45)');
+  lg.addColorStop(1, 'rgba(14,16,20,0)');
+  ctx.fillStyle = lg;
+  ctx.fillRect(0, 0, 26, S);
+  const rg = ctx.createLinearGradient(S - 26, 0, S, 0);
+  rg.addColorStop(0, 'rgba(14,16,20,0)');
+  rg.addColorStop(1, 'rgba(14,16,20,0.45)');
+  ctx.fillStyle = rg;
+  ctx.fillRect(S - 26, 0, 26, S);
+
+  // Subtle concrete/granite curb lip strip at outer edges
+  ctx.fillStyle = '#a29e96';
+  ctx.fillRect(0, 0, 7, S);
+  ctx.fillRect(S - 7, 0, 7, S);
+
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.ClampToEdgeWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 12;
+
+  const roughnessMap = new THREE.CanvasTexture(rc);
+  roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const bumpMap = new THREE.CanvasTexture(bc);
+  bumpMap.wrapS = THREE.ClampToEdgeWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+
+  return { map, roughnessMap, bumpMap };
+}
+
+/**
+ * Detailed 256x256 RGBA alpha-cutout deciduous leaf-cluster spray texture (individual serrated leaves,
+ * sunlit outer tips, deep shaded inner foliage & fine woody twigs) for realistic non-blocky trees!
+ */
+export function createTreeFoliageTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+
+  const rand = seededRand(3347);
+
+  // Delicate dark branching twigs radiating from center-bottom
+  ctx.strokeStyle = '#3f2e1f';
+  ctx.lineCap = 'round';
+  const branches: [number, number, number, number, number][] = [
+    [128, 224, 128, 62, 5.0],
+    [128, 178, 66, 114, 3.6],
+    [128, 174, 192, 112, 3.6],
+    [128, 134, 54, 72, 2.8],
+    [128, 130, 202, 74, 2.8],
+    [128, 96, 86, 44, 2.2],
+    [128, 94, 170, 44, 2.2],
+    [94, 144, 48, 152, 2.2],
+    [164, 144, 210, 150, 2.2],
+  ];
+  for (const [x0, y0, x1, y1, w] of branches) {
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo((x0 + x1) * 0.5 + (rand() - 0.5) * 14, (y0 + y1) * 0.5, x1, y1);
+    ctx.stroke();
+  }
+
+  const drawLeaf = (cx: number, cy: number, ang: number, len: number, wid: number, fill: string, vein: string) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(len * 0.25, -wid, len * 0.72, -wid * 0.9, len, 0);
+    ctx.bezierCurveTo(len * 0.72, wid * 0.9, len * 0.25, wid, 0, 0);
+    ctx.closePath();
+    ctx.fill();
+    // Subtle center vein highlight
+    ctx.strokeStyle = vein;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(len * 0.08, 0);
+    ctx.lineTo(len * 0.84, 0);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // Three depth layers: dark core leaves -> mid foliage -> bright sunlit outer crown leaves
+  const layers: { count: number; rMin: number; rMax: number; colors: string[]; vein: string; len: [number, number] }[] = [
+    {
+      count: 42,
+      rMin: 6,
+      rMax: 68,
+      colors: ['#2b4722', '#335327', '#3b5e2c'],
+      vein: 'rgba(130,175,90,0.18)',
+      len: [22, 34],
+    },
+    {
+      count: 68,
+      rMin: 18,
+      rMax: 92,
+      colors: ['#456f32', '#52803a', '#5d8e41', '#4b7735'],
+      vein: 'rgba(180,218,120,0.24)',
+      len: [20, 32],
+    },
+    {
+      count: 58,
+      rMin: 36,
+      rMax: 106,
+      colors: ['#6b9e49', '#7db054', '#8cc05f', '#649544'],
+      vein: 'rgba(220,242,160,0.28)',
+      len: [16, 26],
+    },
+  ];
+
+  for (const layer of layers) {
+    for (let i = 0; i < layer.count; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = layer.rMin + Math.pow(rand(), 0.75) * (layer.rMax - layer.rMin);
+      const lx = 128 + Math.cos(a) * r * 0.96;
+      const ly = 122 + Math.sin(a) * r * 0.92;
+      if (lx < 16 || lx > S - 16 || ly < 16 || ly > S - 20) continue;
+      const leafLen = layer.len[0] + rand() * (layer.len[1] - layer.len[0]);
+      const leafWid = leafLen * (0.36 + rand() * 0.14);
+      const col = layer.colors[Math.floor(rand() * layer.colors.length)];
+      drawLeaf(lx, ly, a + (rand() - 0.5) * 1.1, leafLen, leafWid, col, layer.vein);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Rough textured New England oak/maple tree bark.
+ */
+export function createTreeBarkTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#524033';
+  ctx.fillRect(0, 0, S, S);
+  const rand = seededRand(2911);
+  for (let x = 0; x < S; x += 3) {
+    const shade = 52 + Math.floor(rand() * 38);
+    ctx.fillStyle = `rgb(${shade + 18},${shade + 6},${shade - 4})`;
+    ctx.fillRect(x, 0, 3, S);
+  }
+  for (let i = 0; i < 160; i++) {
+    const x = rand() * S;
+    const y = rand() * S;
+    ctx.fillStyle = rand() > 0.45 ? 'rgba(26,18,12,0.55)' : 'rgba(130,115,96,0.32)';
+    ctx.fillRect(x, y, 2, 14 + rand() * 24);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
  * Soft radial light/shadow glow sprite texture (used for warm streetlamp ground pools & car AO shadow)
  */
 export function createRadialGradientTexture(
