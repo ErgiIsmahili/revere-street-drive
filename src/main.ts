@@ -20,7 +20,7 @@ import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { GoogleMapsDriveEngine } from './game/googleDrive';
 
-type AppView = 'streetview' | 'google3d' | 'arcade';
+type AppView = 'google3d' | 'streetview' | 'arcade';
 type CameraMode = 'chase' | 'hood' | 'aerial';
 type GameMode = 'roam' | 'run';
 
@@ -121,7 +121,6 @@ async function bootstrap(): Promise<void> {
   const g3dContainer = document.getElementById('google3d-container')!;
   const cockpitOverlay = document.getElementById('cockpit-overlay')!;
   const steeringWheelEl = document.getElementById('steering-wheel')!;
-  const roadReticleEl = document.getElementById('road-reticle')!;
   const mapsErrorBanner = document.getElementById('maps-error-banner')!;
   const mapsErrorText = document.getElementById('maps-error-text')!;
 
@@ -150,6 +149,7 @@ async function bootstrap(): Promise<void> {
   const raceCpEl = document.getElementById('race-cp')!;
   const raceTargetEl = document.getElementById('race-target')!;
   const raceTimerEl = document.getElementById('race-timer')!;
+  const raceMetricLabel = document.getElementById('race-metric-label')!;
   const raceScoreEl = document.getElementById('race-score')!;
   const toastEl = document.getElementById('toast-banner')!;
   const travelPanel = document.getElementById('travel-panel')!;
@@ -202,10 +202,22 @@ async function bootstrap(): Promise<void> {
       mapsErrorBanner.classList.add('hidden');
     },
     onToast: (msg, sec) => showToast(msg, sec ?? 2.4),
+    onCheckpointChime: () => audio.playCheckpoint(),
+    onRaceUpdate: (active, cpLabel, targetName, timerSec, distMeters) => {
+      if (activeView !== 'google3d') return;
+      raceHud.classList.toggle('hidden', !active);
+      if (active) {
+        raceCpEl.textContent = cpLabel;
+        raceTargetEl.textContent = targetName;
+        raceTimerEl.textContent = formatTime(timerSec);
+        raceMetricLabel.textContent = 'DIST';
+        raceScoreEl.textContent = `${distMeters}m`;
+      }
+    },
   });
 
   // Shared state
-  let activeView: AppView = 'streetview';
+  let activeView: AppView = 'google3d';
   let cameraMode: CameraMode = 'chase';
   let timeOfDay: TimeOfDay = 'golden';
   let mapLayer: MapLayerMode = 'hybrid';
@@ -218,7 +230,7 @@ async function bootstrap(): Promise<void> {
   let bestRunTime: number | null = null;
   const discoveredIds = new Set<string>([REVERE_LANDMARKS[0].id]);
 
-  // Lazy-loaded Three.js Arcade Runtime (only initialized when Arcade 3D is opened!)
+  // Lazy-loaded Offline Arcade Runtime
   let arcade: ArcadeRuntime | null = null;
   let arcadeInitPromise: Promise<ArcadeRuntime | null> | null = null;
 
@@ -269,7 +281,7 @@ async function bootstrap(): Promise<void> {
 
     arcadeInitPromise = (async () => {
       loadingOverlay.classList.remove('hidden');
-      setProgress(12, 'Loading 3D Arcade Revere…');
+      setProgress(12, 'Loading Offline 3D Revere…');
 
       let renderer: THREE.WebGLRenderer;
       try {
@@ -322,6 +334,7 @@ async function bootstrap(): Promise<void> {
       scene.add(world.group);
 
       const car = new CarController(scene);
+      car.setCarModel(googleDrive.carModelId);
       const start = REVERE_LANDMARKS[0];
       car.teleport(start.x, start.z, start.heading);
 
@@ -347,7 +360,7 @@ async function bootstrap(): Promise<void> {
 
       applyArcadeAtmosphere(timeOfDay);
       applyArcadeMapLayer(mapLayer);
-      setProgress(100, 'Arcade 3D ready!');
+      setProgress(100, 'Offline 3D ready!');
       setTimeout(() => loadingOverlay.classList.add('hidden'), 180);
       return arcade;
     })();
@@ -371,8 +384,8 @@ async function bootstrap(): Promise<void> {
     const pos = getCurrentLatLngHeading();
     activeView = view;
 
-    btnViewSv.classList.toggle('active', view === 'streetview');
     btnViewG3d.classList.toggle('active', view === 'google3d');
+    btnViewSv.classList.toggle('active', view === 'streetview');
     btnViewArcade.classList.toggle('active', view === 'arcade');
 
     const isGoogle = view === 'streetview' || view === 'google3d';
@@ -385,20 +398,22 @@ async function bootstrap(): Promise<void> {
 
     if (isGoogle) {
       canvas.classList.add('hidden');
-      raceHud.classList.add('hidden');
-      driftPill.classList.add('hidden');
-      cockpitOverlay.classList.remove('hidden');
-      roadReticleEl.classList.toggle('hidden', view !== 'google3d');
-      camBadge.textContent = view === 'streetview' ? 'STREET' : googleDrive.cam3dPreset.toUpperCase();
+      // Show steering wheel cockpit only in Street View (in 3D Drive you see your actual 3D car!)
+      cockpitOverlay.classList.toggle('hidden', view !== 'streetview');
+      camBadge.textContent =
+        view === 'streetview' ? 'STREET' : googleDrive.cam3dPreset.toUpperCase();
       btnCruise.classList.toggle('active', googleDrive.autoCruise);
+      if (view !== 'google3d') {
+        raceHud.classList.add('hidden');
+      }
 
       const ok = await googleDrive.activate(view, pos.lat, pos.lng, pos.headingDeg);
       if (ok) {
         showToast(
-          view === 'streetview'
-            ? 'Real Street View · Hold GAS to drive, ◀ ▶ to steer or drag 360°'
-            : 'Photorealistic 3D Houses · Hold GAS & ◀ ▶ to cruise Revere in 3D',
-          3.4
+          view === 'google3d'
+            ? '3D Car on Photorealistic Revere · Hold GAS & ◀ ▶ · Tap Street View at any house!'
+            : 'Real Street View · Hold GAS to drive, drag 360° to inspect every house',
+          3.6
         );
       }
     } else {
@@ -406,6 +421,7 @@ async function bootstrap(): Promise<void> {
       mapsErrorBanner.classList.add('hidden');
       cockpitOverlay.classList.add('hidden');
       btnCruise.classList.remove('active');
+      raceHud.classList.toggle('hidden', gameMode !== 'run');
       canvas.classList.remove('hidden');
       const rt = await ensureArcadeRuntime();
       if (rt) {
@@ -413,7 +429,7 @@ async function bootstrap(): Promise<void> {
         const snapped = snapToNearestRoad(w.x, w.z, false);
         rt.car.teleport(snapped.x, snapped.z, snapped.heading);
         applyArcadeCamera(cameraMode);
-        showToast('Arcade 3D Mode · Drift with Brake, Race via Menu', 2.8);
+        showToast('Offline 3D Arcade · AI Traffic & Drift Mode', 2.6);
       }
     }
   };
@@ -436,9 +452,9 @@ async function bootstrap(): Promise<void> {
     travelList.appendChild(btn);
   }
 
-  // Wire Topbar & Menu buttons
-  btnViewSv.addEventListener('click', () => void switchView('streetview'));
+  // Wire Topbar & Garage buttons
   btnViewG3d.addEventListener('click', () => void switchView('google3d'));
+  btnViewSv.addEventListener('click', () => void switchView('streetview'));
   btnViewArcade.addEventListener('click', () => void switchView('arcade'));
   document.getElementById('btn-fallback-arcade')!.addEventListener('click', () => {
     void switchView('arcade');
@@ -447,7 +463,7 @@ async function bootstrap(): Promise<void> {
   btnCruise.addEventListener('click', () => {
     const on = googleDrive.toggleAutoCruise();
     btnCruise.classList.toggle('active', on);
-    showToast(on ? 'Auto-Cruise ON · Steer ◀ ▶ to turn down side streets' : 'Auto-Cruise paused', 2.0);
+    showToast(on ? 'Auto-Cruise ON · Steer ◀ ▶ to turn' : 'Auto-Cruise paused', 2.0);
   });
 
   const cycleCamera = () => {
@@ -496,10 +512,23 @@ async function bootstrap(): Promise<void> {
     googleDrive.set3DLabels((e.target as HTMLInputElement).checked);
   });
 
-  const setArcadeGameMode = (mode: GameMode) => {
+  const setDriveGameMode = (mode: GameMode) => {
     gameMode = mode;
     btnModeRoam.classList.toggle('active', mode === 'roam');
     btnModeRun.classList.toggle('active', mode === 'run');
+    settingsPanel.classList.add('hidden');
+
+    if (activeView === 'google3d') {
+      googleDrive.setRaceActive(mode === 'run');
+      return;
+    }
+    if (activeView === 'streetview') {
+      if (mode === 'run') {
+        void switchView('google3d').then(() => googleDrive.setRaceActive(true));
+      }
+      return;
+    }
+
     if (!arcade) return;
     if (mode === 'run') {
       cpIndex = 1;
@@ -511,8 +540,8 @@ async function bootstrap(): Promise<void> {
       raceHud.classList.remove('hidden');
       raceCpEl.textContent = `${cpIndex} / ${runCourse.length}`;
       raceTargetEl.textContent = runCourse[cpIndex].name;
+      raceMetricLabel.textContent = 'PTS';
       raceScoreEl.textContent = '0';
-      settingsPanel.classList.add('hidden');
       showToast(`Race started! Head to ${runCourse[cpIndex].name}`, 3.0);
     } else {
       arcade.world.checkpointMesh.visible = false;
@@ -520,12 +549,14 @@ async function bootstrap(): Promise<void> {
       showToast('Free Roam — Explore Revere, MA');
     }
   };
-  btnModeRoam.addEventListener('click', () => setArcadeGameMode('roam'));
-  btnModeRun.addEventListener('click', () => setArcadeGameMode('run'));
+  btnModeRoam.addEventListener('click', () => setDriveGameMode('roam'));
+  btnModeRun.addEventListener('click', () => setDriveGameMode('run'));
 
+  // Shared 3D Vehicle picker (updates BOTH Photorealistic 3D Car AND Offline 3D Car!)
   document.querySelectorAll('#car-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-car') as CarModelId;
+      googleDrive.setCarModel(id);
       arcade?.car.setCarModel(id);
       arcade?.car.setHeadlightsIntensity(ATMOSPHERES[timeOfDay].headlightOpacity);
       document
@@ -689,7 +720,7 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  // Boot straight into Real Google Street View on web origins with API key; fallback to Arcade 3D offline/artifact
+  // Boot straight into 3D Car Drive on Google Photorealistic 3D Revere!
   const canUseGoogle =
     googleDrive.hasApiKey() && window.location.protocol.startsWith('http');
 
@@ -697,8 +728,8 @@ async function bootstrap(): Promise<void> {
   bottomHud.classList.remove('hidden');
 
   if (canUseGoogle) {
-    setProgress(70, 'Connecting Google Street View on Revere Beach Blvd…');
-    await switchView('streetview');
+    setProgress(70, 'Spawning your 3D car on Photorealistic Revere Beach Blvd…');
+    await switchView('google3d');
     setProgress(100, 'Ready!');
     loadingOverlay.classList.add('hidden');
   } else {
@@ -731,17 +762,17 @@ async function bootstrap(): Promise<void> {
       speedEl.textContent = String(mph);
       gearEl.textContent = inputs.backward ? 'R' : mph > 0 ? 'D' : 'P';
       boostBar.style.width = inputs.boost ? '100%' : '65%';
+      driftPill.classList.toggle('hidden', !googleDrive.isDrifting);
 
       const deg = Math.round(googleDrive.headingDeg);
       googleCompassDir.textContent = compassCardinalDeg(deg);
       googleCompassDeg.textContent = `${deg}°`;
       steeringWheelEl.style.transform = `rotate(${Math.round(googleDrive.getSteerVisual() * 52)}deg)`;
 
-      audio.update(mph, false, inputs.boost);
+      audio.update(mph, googleDrive.isDrifting, inputs.boost);
       return;
     }
 
-    // Arcade 3D loop
     if (!arcade) return;
     const { car, world, traffic, skyDome, sunLight, scene, camera, renderer, minimap, camPos, camTarget } =
       arcade;
@@ -806,6 +837,7 @@ async function bootstrap(): Promise<void> {
       runTimer += dt;
       if (car.isDrifting) runScore += Math.round(dt * 120);
       raceTimerEl.textContent = formatTime(runTimer);
+      raceMetricLabel.textContent = 'PTS';
       raceScoreEl.textContent = String(runScore);
 
       const cp = runCourse[cpIndex];
