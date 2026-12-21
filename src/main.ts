@@ -68,24 +68,25 @@ const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
     exposure: 1.14,
   },
   day: {
-    skyTop: 0x2072c4,
-    skyMid: 0x6ab4e8,
-    skyHorizon: 0xd4eefc,
+    // Crisp Forza Horizon / GTA V coastal daylight!
+    skyTop: 0x1a68c4,
+    skyMid: 0x62b2ec,
+    skyHorizon: 0xdcf0fe,
     cloudColor: 0xffffff,
-    fogColor: 0xc6e4f7,
-    fogNear: 460,
-    fogFar: 2050,
-    sunColor: 0xfff8eb,
-    sunIntensity: 2.55,
-    sunPos: [260, 420, 180],
-    hemiSky: 0xdcf0ff,
-    hemiGround: 0x4d5b54,
-    hemiIntensity: 1.1,
+    fogColor: 0xcbe4f7,
+    fogNear: 520,
+    fogFar: 2450,
+    sunColor: 0xfff7e6,
+    sunIntensity: 2.85,
+    sunPos: [280, 390, 210],
+    hemiSky: 0xdbf0ff,
+    hemiGround: 0x4b5c4f,
+    hemiIntensity: 1.15,
     headlightOpacity: 0.0,
     nightFactor: 0.0,
     bloomStrength: 0.22,
-    bloomThreshold: 0.94,
-    exposure: 1.08,
+    bloomThreshold: 0.92,
+    exposure: 1.1,
   },
   night: {
     skyTop: 0x050914,
@@ -143,7 +144,7 @@ async function bootstrap(): Promise<void> {
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: !isTouchDevice,
+      antialias: true,
       powerPreference: 'high-performance',
     });
   } catch {
@@ -162,7 +163,7 @@ async function bootstrap(): Promise<void> {
       1,
       Math.round(rect.height || window.visualViewport?.height || window.innerHeight || 1)
     );
-    const dpr = Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 1.75);
+    const dpr = Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.85 : 2.0);
     return { w, h, dpr };
   };
 
@@ -253,17 +254,18 @@ async function bootstrap(): Promise<void> {
   const hemiLight = new THREE.HemisphereLight(0xffd7b5, 0x344354, 1.05);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xffc684, 2.65);
+  const sunLight = new THREE.DirectionalLight(0xfff7e6, 2.85);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(isTouchDevice ? 512 : 1024, isTouchDevice ? 512 : 1024);
+  sunLight.shadow.mapSize.set(isTouchDevice ? 1024 : 1536, isTouchDevice ? 1024 : 1536);
   sunLight.shadow.camera.near = 20;
-  sunLight.shadow.camera.far = 900;
-  const d = 140;
+  sunLight.shadow.camera.far = 950;
+  const d = 96;
   sunLight.shadow.camera.left = -d;
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.04;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -275,7 +277,7 @@ async function bootstrap(): Promise<void> {
   car.teleport(startStop.x, startStop.z, startStop.heading);
 
   const traffic = new TrafficSystem(scene);
-  const npcs = new NpcSystem(scene, isTouchDevice ? 54 : 74);
+  const npcs = new NpcSystem(scene, isTouchDevice ? 58 : 80);
   npcs.initAround(startStop.x, startStop.z);
   const minimap = new MinimapRenderer(
     document.getElementById('minimap-canvas') as HTMLCanvasElement
@@ -283,7 +285,7 @@ async function bootstrap(): Promise<void> {
   const audio = new DrivingAudio();
 
   let cameraMode: CameraMode = 'chase';
-  let timeOfDay: TimeOfDay = 'golden';
+  let timeOfDay: TimeOfDay = 'day';
   let mapLayer: MapLayerMode = 'hybrid';
   let gameMode: GameMode = 'roam';
 
@@ -641,7 +643,7 @@ async function bootstrap(): Promise<void> {
     ro.observe(document.getElementById('app')!);
   }
 
-  applyAtmosphere('golden');
+  applyAtmosphere('day');
   setProgress(100, 'Ready to drive Revere!');
   setTimeout(() => {
     loadingOverlay.classList.add('hidden');

@@ -34,27 +34,28 @@ function buildTrafficMesh(
   isSuv: boolean
 ): { group: THREE.Group; headlightBeam: THREE.Mesh } {
   const group = new THREE.Group();
-  const len = isBus ? 9.4 : isSuv ? 4.6 : 4.2;
-  const wid = isBus ? 2.4 : 1.9;
-  const h = isBus ? 2.4 : isSuv ? 0.9 : 0.68;
+  const len = isBus ? 9.4 : isSuv ? 4.55 : 4.35;
+  const wid = isBus ? 2.4 : isSuv ? 1.92 : 1.84;
 
-  const paintMat = new THREE.MeshStandardMaterial({
+  const paintMat = new THREE.MeshPhysicalMaterial({
     color: isBus ? 0xeef2f6 : color,
-    roughness: 0.38,
-    metalness: 0.35,
+    roughness: isBus ? 0.36 : 0.2,
+    metalness: isBus ? 0.25 : 0.56,
+    clearcoat: isBus ? 0.4 : 0.95,
+    clearcoatRoughness: 0.08,
   });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x16222c,
-    roughness: 0.15,
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0f1a24,
+    roughness: 0.06,
     metalness: 0.8,
+    clearcoat: 1.0,
   });
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(wid, h, len), paintMat);
-  body.position.y = 0.4 + h * 0.5;
-  body.castShadow = true;
-  group.add(body);
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.65, metalness: 0.25 });
 
   if (isBus) {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(wid, 2.4, len), paintMat);
+    body.position.y = 1.62;
+    body.castShadow = true;
     // Authentic MBTA yellow/blue transit stripe
     const stripe = new THREE.Mesh(
       new THREE.BoxGeometry(wid + 0.04, 0.42, len + 0.02),
@@ -62,29 +63,74 @@ function buildTrafficMesh(
     );
     stripe.position.y = 1.1;
     const windows = new THREE.Mesh(
-      new THREE.BoxGeometry(wid + 0.03, 0.88, len * 0.84),
+      new THREE.BoxGeometry(wid + 0.03, 0.88, len * 0.86),
       glassMat
     );
-    windows.position.y = 1.95;
-    group.add(stripe, windows);
+    windows.position.y = 1.98;
+    group.add(body, stripe, windows);
   } else {
-    const cabin = new THREE.Mesh(
-      new THREE.BoxGeometry(wid * 0.84, isSuv ? 0.62 : 0.52, len * (isSuv ? 0.62 : 0.48)),
-      glassMat
-    );
-    cabin.position.set(0, 0.4 + h + (isSuv ? 0.28 : 0.24), isSuv ? 0.15 : 0.12);
-    group.add(cabin);
+    // Sleek contoured sedan / SUV side silhouette extruded cleanly across vehicle width
+    const bodyShape = new THREE.Shape();
+    const hl = len * 0.5;
+    const belt = isSuv ? 1.04 : 0.9;
+    bodyShape.moveTo(-hl * 0.96, 0.3);
+    bodyShape.lineTo(hl * 0.96, 0.3);
+    bodyShape.lineTo(hl, 0.56);
+    bodyShape.lineTo(hl * 0.94, belt - 0.08);
+    bodyShape.lineTo(hl * 0.52, belt);
+    bodyShape.lineTo(-hl * 0.6, belt);
+    bodyShape.lineTo(-hl * 0.94, belt - 0.12);
+    bodyShape.lineTo(-hl, 0.52);
+    bodyShape.closePath();
+
+    const bodyGeom = new THREE.ExtrudeGeometry(bodyShape, {
+      depth: wid - 0.08,
+      bevelEnabled: true,
+      bevelThickness: 0.05,
+      bevelSize: 0.04,
+      bevelSegments: 2,
+    });
+    bodyGeom.translate(0, 0, -(wid - 0.08) * 0.5);
+    bodyGeom.rotateY(-Math.PI / 2);
+    const body = new THREE.Mesh(bodyGeom, paintMat);
+    body.castShadow = true;
+    body.receiveShadow = true;
+
+    const cabShape = new THREE.Shape();
+    const roofY = isSuv ? 1.64 : 1.44;
+    cabShape.moveTo(-hl * 0.52, belt - 0.04);
+    cabShape.lineTo(hl * (isSuv ? 0.72 : 0.58), belt - 0.04);
+    cabShape.lineTo(hl * (isSuv ? 0.54 : 0.36), roofY);
+    cabShape.lineTo(-hl * 0.28, roofY);
+    cabShape.closePath();
+
+    const cabGeom = new THREE.ExtrudeGeometry(cabShape, {
+      depth: wid * 0.82,
+      bevelEnabled: true,
+      bevelThickness: 0.04,
+      bevelSize: 0.03,
+      bevelSegments: 2,
+    });
+    cabGeom.translate(0, 0, -(wid * 0.82) * 0.5);
+    cabGeom.rotateY(-Math.PI / 2);
+    const cabin = new THREE.Mesh(cabGeom, glassMat);
+    cabin.castShadow = true;
+
+    // Front grille & bumpers
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.58, 0.24, 0.08), trimMat);
+    grille.position.set(0, 0.56, -hl - 0.02);
+    group.add(body, cabin, grille);
   }
 
   // Headlights & Taillights
-  const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff3cf });
-  const tlMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
-  const lightGeom = new THREE.BoxGeometry(0.36, 0.16, 0.08);
+  const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff5d6 });
+  const tlMat = new THREE.MeshBasicMaterial({ color: 0xef1d48 });
+  const lightGeom = new THREE.BoxGeometry(0.38, 0.14, 0.08);
   for (const side of [-1, 1]) {
     const hl = new THREE.Mesh(lightGeom, hlMat);
     hl.position.set(side * (wid * 0.34), 0.72, -len * 0.5 - 0.02);
     const tl = new THREE.Mesh(lightGeom, tlMat);
-    tl.position.set(side * (wid * 0.34), 0.74, len * 0.5 + 0.02);
+    tl.position.set(side * (wid * 0.34), 0.76, len * 0.5 + 0.02);
     group.add(hl, tl);
   }
 
@@ -103,19 +149,24 @@ function buildTrafficMesh(
   headlightBeam.position.set(0, 0.2, -len * 0.5 - 5.6);
   group.add(headlightBeam);
 
-  // Wheels
-  const wheelGeom = new THREE.CylinderGeometry(0.35, 0.35, 0.26, 8);
+  // Tires + alloy rims
+  const wheelGeom = new THREE.CylinderGeometry(0.35, 0.35, 0.24, 10);
   wheelGeom.rotateZ(Math.PI / 2);
+  const rimGeom = new THREE.CylinderGeometry(0.21, 0.21, 0.26, 8);
+  rimGeom.rotateZ(Math.PI / 2);
   const wheelMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.9 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.8 });
   for (const [wx, wz] of [
-    [-wid * 0.48, -len * 0.32],
-    [wid * 0.48, -len * 0.32],
-    [-wid * 0.48, len * 0.32],
-    [wid * 0.48, len * 0.32],
+    [-wid * 0.47, -len * 0.31],
+    [wid * 0.47, -len * 0.31],
+    [-wid * 0.47, len * 0.31],
+    [wid * 0.47, len * 0.31],
   ]) {
     const w = new THREE.Mesh(wheelGeom, wheelMat);
     w.position.set(wx, 0.35, wz);
-    group.add(w);
+    const r = new THREE.Mesh(rimGeom, rimMat);
+    r.position.set(wx, 0.35, wz);
+    group.add(w, r);
   }
 
   return { group, headlightBeam };

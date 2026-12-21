@@ -205,8 +205,8 @@ const RAW_LANDMARKS: {
     name: 'Revere Beach Blvd',
     district: 'Revere Beach Promenade',
     blurb: "America's first public beach straightaway along Massachusetts Bay",
-    lat: 42.4074,
-    lng: -70.9914,
+    lat: 42.4080,
+    lng: -70.9904,
     preferMajor: true,
   },
   {
