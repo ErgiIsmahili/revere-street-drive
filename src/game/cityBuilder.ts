@@ -7,6 +7,8 @@ import {
 } from '../data/revereCity';
 import {
   FACADE_STYLE_COUNT,
+  PHOTO_TINT_BASE_LINEAR,
+  PHOTO_TINT_STYLE,
   createBuildingFacadeTextures,
   createOceanShaderMaterial,
   createRadialGradientTexture,
@@ -210,7 +212,27 @@ function createBuffers(withColors = false): GeomBuffers {
   };
 }
 
-function finalizeGeometry(buf: GeomBuffers): THREE.BufferGeometry {
+function finalizeGeometry(buf: GeomBuffers, fixWinding = false): THREE.BufferGeometry {
+  if (fixWinding) {
+    // Make every triangle's front face (CCW) agree with its declared outward normal, so
+    // single-sided building materials never cull the outside of walls, roofs and boxes.
+    const P = buf.positions;
+    const N = buf.normals;
+    const I = buf.indices;
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+      const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      const gx = uy * vz - uz * vy;
+      const gy = uz * vx - ux * vz;
+      const gz = ux * vy - uy * vx;
+      if (gx * N[a] + gy * N[a + 1] + gz * N[a + 2] < 0) {
+        const tmp = I[t + 1];
+        I[t + 1] = I[t + 2];
+        I[t + 2] = tmp;
+      }
+    }
+  }
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(buf.positions, 3));
   geom.setAttribute('normal', new THREE.Float32BufferAttribute(buf.normals, 3));
@@ -301,14 +323,22 @@ function appendQuad(
   p3: [number, number, number],
   uScale: number,
   vScale: number,
-  colorRgb?: [number, number, number]
+  colorRgb?: [number, number, number],
+  outFrom?: [number, number, number]
 ): void {
   const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
   const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
   let nx = ay * bz - az * by;
   let ny = az * bx - ax * bz;
   let nz = ax * by - ay * bx;
-  const l = Math.hypot(nx, ny, nz) || 1;
+  let l = Math.hypot(nx, ny, nz) || 1;
+  if (outFrom) {
+    // Point the normal away from the building's interior (winding is fixed in finalizeGeometry).
+    const dx = (p0[0] + p2[0]) * 0.5 - outFrom[0];
+    const dy = (p0[1] + p2[1]) * 0.5 - outFrom[1];
+    const dz = (p0[2] + p2[2]) * 0.5 - outFrom[2];
+    if (nx * dx + ny * dy + nz * dz < 0) l = -l;
+  }
   nx /= l; ny /= l; nz /= l;
 
   const base = buf.positions.length / 3;
@@ -324,14 +354,21 @@ function appendTri(
   p0: [number, number, number],
   p1: [number, number, number],
   p2: [number, number, number],
-  colorRgb?: [number, number, number]
+  colorRgb?: [number, number, number],
+  outFrom?: [number, number, number]
 ): void {
   const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
   const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
   let nx = ay * bz - az * by;
   let ny = az * bx - ax * bz;
   let nz = ax * by - ay * bx;
-  const l = Math.hypot(nx, ny, nz) || 1;
+  let l = Math.hypot(nx, ny, nz) || 1;
+  if (outFrom) {
+    const dx = (p0[0] + p1[0] + p2[0]) / 3 - outFrom[0];
+    const dy = (p0[1] + p1[1] + p2[1]) / 3 - outFrom[1];
+    const dz = (p0[2] + p1[2] + p2[2]) / 3 - outFrom[2];
+    if (nx * dx + ny * dy + nz * dz < 0) l = -l;
+  }
   nx /= l; ny /= l; nz /= l;
 
   const base = buf.positions.length / 3;
@@ -371,6 +408,7 @@ function createShingleRoofTexture(): THREE.CanvasTexture {
 }
 
 function pickFacadeStyle(b: BuildingData): number {
+  if (b.wc !== undefined) return PHOTO_TINT_STYLE; // Siding color audited from Mapillary street photos
   const arch = b.a ?? 3;
   const col = b.c ?? 0;
   if (arch === 0) return 0; // Beachfront tower
@@ -404,6 +442,7 @@ function appendBuildingArchitecture(
   const arch = b.a ?? 3;
   const isStorefrontStyle = arch === 0 || arch === 1;
   const roofRgb = hexToLinearRgb(b.rc ?? 0x585d63);
+  const wallRgb = b.wc !== undefined ? hexToLinearRgb(b.wc) : undefined;
 
   let cx = 0;
   let cz = 0;
@@ -483,6 +522,7 @@ function appendBuildingArchitecture(
     );
     wallBuf.normals.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
     wallBuf.uvs.push(0, 0, uRepeat, 0, uRepeat, vTop, 0, vTop);
+    if (wallRgb) pushColorVerts(wallBuf, 4, wallRgb);
     wallBuf.indices.push(
       baseIdx, baseIdx + 1, baseIdx + 2,
       baseIdx, baseIdx + 2, baseIdx + 3
@@ -599,7 +639,7 @@ function appendBuildingArchitecture(
         const bayShift = len * 0.22;
         const bmx = mx + tx * bayShift + nx * 0.45;
         const bmz = mz + tz * bayShift + nz * 0.45;
-        appendOrientedBox(wallBuf, bmx, 0.7, bmz, tx, tz, nx, nz, Math.min(2.6, len * 0.28), h - 0.9, 0.9);
+        appendOrientedBox(wallBuf, bmx, 0.7, bmz, tx, tz, nx, nz, Math.min(2.6, len * 0.28), h - 0.9, 0.9, wallRgb);
       }
     } else if (arch === 3 || arch === 4) {
       // COLONIAL / TWO-FAMILY / CAPE COD: Covered New England front porch + pillars + steps!
@@ -700,8 +740,8 @@ function appendBuildingArchitecture(
     const vRep = Math.max(1, Math.hypot(ehw, ridgeH) / 3.4);
 
     // Two sloped shingle roof planes tinted with the house's REAL MassGIS 2023 roof color!
-    appendQuad(pitchedRoofBuf, eA, eB, r1, r0, uRep, vRep, roofRgb);
-    appendQuad(pitchedRoofBuf, eC, eD, r0, r1, uRep, vRep, roofRgb);
+    appendQuad(pitchedRoofBuf, eA, eB, r1, r0, uRep, vRep, roofRgb, [ocx, h, ocz]);
+    appendQuad(pitchedRoofBuf, eC, eD, r0, r1, uRep, vRep, roofRgb, [ocx, h, ocz]);
 
     // Crisp white ridge trim cap beam
     appendOrientedBox(trimPorchBuf, ocx, yPeak - 0.06, ocz, ux, uz, vx, vz, ehl * 2.01, 0.16, 0.22);
@@ -710,12 +750,12 @@ function appendBuildingArchitecture(
     const gA: [number, number, number] = [ocx - ux * hl - vx * hw, h, ocz - uz * hl - vz * hw];
     const gD: [number, number, number] = [ocx - ux * hl + vx * hw, h, ocz - uz * hl + vz * hw];
     const gR0: [number, number, number] = [ocx - ux * hl, yPeak - 0.05, ocz - uz * hl];
-    appendTri(wallBuf, gD, gA, gR0);
+    appendTri(wallBuf, gD, gA, gR0, wallRgb, [ocx, h, ocz]);
 
     const gB: [number, number, number] = [ocx + ux * hl - vx * hw, h, ocz + uz * hl - vz * hw];
     const gC: [number, number, number] = [ocx + ux * hl + vx * hw, h, ocz + uz * hl + vz * hw];
     const gR1: [number, number, number] = [ocx + ux * hl, yPeak - 0.05, ocz + uz * hl];
-    appendTri(wallBuf, gB, gC, gR1);
+    appendTri(wallBuf, gB, gC, gR1, wallRgb, [ocx, h, ocz]);
 
     // Classic Cape Cod / Colonial roof dormer facing the street!
     if ((arch === 4 || (arch === 3 && (b.c ?? 0) % 2 === 0)) && hl >= 4.2 && hw >= 3.2) {
@@ -765,7 +805,8 @@ function appendBuildingArchitecture(
         [a[0], h - 0.08, a[1]],
         [cx, peakH, cz],
         [c[0], h - 0.08, c[1]],
-        roofRgb
+        roofRgb,
+        [cx, h - 0.5, cz]
       );
     }
   } else {
@@ -1535,8 +1576,8 @@ export async function buildRevereWorld(
   onProgress?.(42, 'Constructing 3,931 Revere houses with gable roofs, porches & sampled colors…');
 
   const buildingsGroup = new THREE.Group();
-  const wallBatches: GeomBuffers[] = Array.from({ length: FACADE_STYLE_COUNT }, () =>
-    createBuffers(false)
+  const wallBatches: GeomBuffers[] = Array.from({ length: FACADE_STYLE_COUNT }, (_, s) =>
+    createBuffers(s === PHOTO_TINT_STYLE)
   );
   const flatRoofBuf = createBuffers(true);
   const pitchedRoofBuf = createBuffers(true);
@@ -1584,8 +1625,22 @@ export async function buildRevereWorld(
       metalness: s === 0 ? 0.36 : 0.14,
       envMapIntensity: s === 0 ? 1.45 : 1.15,
     });
+    if (s === PHOTO_TINT_STYLE) {
+      // Per-house siding color from the Mapillary street-photo audit, applied only where the
+      // roughness map's red channel flags siding (windows, trim & shutters keep their colors).
+      mat.vertexColors = true;
+      mat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          `#ifdef USE_COLOR
+             float sidingMask = texture2D(roughnessMap, vRoughnessMapUv).r;
+             diffuseColor.rgb *= mix(vec3(1.0), vColor * ${(1 / PHOTO_TINT_BASE_LINEAR).toFixed(4)}, sidingMask);
+           #endif`
+        );
+      };
+    }
     buildingMaterials.push(mat);
-    const mesh = new THREE.Mesh(finalizeGeometry(wallBatches[s]), mat);
+    const mesh = new THREE.Mesh(finalizeGeometry(wallBatches[s], true), mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     buildingsGroup.add(mesh);
@@ -1593,7 +1648,7 @@ export async function buildRevereWorld(
 
   // Vertex-colored flat & shingle gable roofs matching each house's REAL MassGIS 2023 roof color!
   const flatRoofMesh = new THREE.Mesh(
-    finalizeGeometry(flatRoofBuf),
+    finalizeGeometry(flatRoofBuf, true),
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.9,
@@ -1605,7 +1660,7 @@ export async function buildRevereWorld(
 
   if (pitchedRoofBuf.indices.length > 0) {
     const pitchedRoofMesh = new THREE.Mesh(
-      finalizeGeometry(pitchedRoofBuf),
+      finalizeGeometry(pitchedRoofBuf, true),
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: createShingleRoofTexture(),
@@ -1620,7 +1675,7 @@ export async function buildRevereWorld(
 
   if (trimPorchBuf.indices.length > 0) {
     const trimMesh = new THREE.Mesh(
-      finalizeGeometry(trimPorchBuf),
+      finalizeGeometry(trimPorchBuf, true),
       new THREE.MeshStandardMaterial({ color: 0xedeae2, roughness: 0.74, metalness: 0.06 })
     );
     trimMesh.castShadow = true;
@@ -1630,7 +1685,7 @@ export async function buildRevereWorld(
 
   if (chimneyBrickBuf.indices.length > 0) {
     const chimMesh = new THREE.Mesh(
-      finalizeGeometry(chimneyBrickBuf),
+      finalizeGeometry(chimneyBrickBuf, true),
       new THREE.MeshStandardMaterial({ color: 0x8b4437, roughness: 0.9, metalness: 0.02 })
     );
     chimMesh.castShadow = true;
@@ -1640,7 +1695,7 @@ export async function buildRevereWorld(
 
   if (awningBuf.indices.length > 0) {
     const awnMesh = new THREE.Mesh(
-      finalizeGeometry(awningBuf),
+      finalizeGeometry(awningBuf, true),
       new THREE.MeshStandardMaterial({
         color: 0x1e4e5f,
         map: createStripedAwningTexture(),

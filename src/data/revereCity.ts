@@ -31,6 +31,7 @@ export interface BuildingData {
   f?: number; // street-facing angle (radians)
   ad?: string; // real MassGIS street address
   rc?: number; // real MassGIS 2023 sampled roof RGB hex
+  wc?: number; // siding RGB hex audited from Mapillary street-level photos (CC BY-SA)
   ob?: [number, number, number, number, number, number]; // [cx, cz, ux, uz, halfLen, halfWid]
   p: [number, number][];
   n?: string;

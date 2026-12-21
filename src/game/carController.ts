@@ -2,87 +2,96 @@ import * as THREE from 'three';
 import { REVERE_CITY } from '../data/revereCity';
 import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
+import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 
-export type CarModelId = 'coupe' | 'muscle' | 'van' | 'police';
+export type { CarModelId } from './carModels';
 
 interface CarSpec {
   name: string;
   bodyColor: number;
-  stripeColor?: number;
   underglowColor: number;
   maxSpeed: number;
   accel: number;
   grip: number;
   turnRate: number;
-  length: number;
-  width: number;
-  height: number;
-  cabinScale: [number, number, number];
-  cabinZ: number;
+  paintRoughness: number;
+  plate: string;
+  body: BodyDef;
   isPolice?: boolean;
-  isVan?: boolean;
 }
 
 const CAR_SPECS: Record<CarModelId, CarSpec> = {
-  coupe: {
-    name: 'Coastal GT',
-    bodyColor: 0xe63946,
+  porsche911: {
+    name: 'Porsche 911 Carrera',
+    bodyColor: 0xb9c0c8,
     underglowColor: 0xff6b35,
-    maxSpeed: 39,
-    accel: 25.5,
-    grip: 7.4,
-    turnRate: 2.38,
-    length: 4.55,
-    width: 2.02,
-    height: 0.66,
-    cabinScale: [1.66, 0.52, 2.02],
-    cabinZ: 0.16,
+    maxSpeed: 44,
+    accel: 30,
+    grip: 8.0,
+    turnRate: 2.45,
+    paintRoughness: 0.16,
+    plate: '911 RVR',
+    body: CAR_BODIES.porsche911,
   },
-  muscle: {
-    name: 'North Shore V8',
-    bodyColor: 0x16325b,
-    stripeColor: 0xf8fafc,
+  supra: {
+    name: 'Toyota GR Supra',
+    bodyColor: 0xe0401c,
     underglowColor: 0x38bdf8,
     maxSpeed: 42,
     accel: 28,
-    grip: 5.7,
-    turnRate: 2.28,
-    length: 4.82,
-    width: 2.12,
-    height: 0.7,
-    cabinScale: [1.74, 0.52, 1.96],
-    cabinZ: 0.24,
+    grip: 6.6,
+    turnRate: 2.42,
+    paintRoughness: 0.14,
+    plate: 'GR 2JZ',
+    body: CAR_BODIES.supra,
   },
-  van: {
-    name: 'Beach Cruiser',
-    bodyColor: 0x20a39e,
-    stripeColor: 0xfaf0dc,
+  camry: {
+    name: 'Toyota Camry',
+    bodyColor: 0x1d3c6e,
+    underglowColor: 0x60a5fa,
+    maxSpeed: 35,
+    accel: 21,
+    grip: 7.6,
+    turnRate: 2.25,
+    paintRoughness: 0.22,
+    plate: '4CM 871',
+    body: CAR_BODIES.camry,
+  },
+  rav4: {
+    name: 'Toyota RAV4',
+    bodyColor: 0x5d6a58,
+    underglowColor: 0x34d399,
+    maxSpeed: 33,
+    accel: 19.5,
+    grip: 7.8,
+    turnRate: 2.15,
+    paintRoughness: 0.26,
+    plate: '7RV 402',
+    body: CAR_BODIES.rav4,
+  },
+  tacoma: {
+    name: 'Toyota Tacoma',
+    bodyColor: 0x2c5fa8,
     underglowColor: 0x2dd4bf,
     maxSpeed: 32,
     accel: 19,
-    grip: 8.2,
-    turnRate: 2.12,
-    length: 4.92,
-    width: 2.16,
-    height: 1.02,
-    cabinScale: [1.98, 0.7, 3.3],
-    cabinZ: 0.0,
-    isVan: true,
+    grip: 6.9,
+    turnRate: 2.05,
+    paintRoughness: 0.28,
+    plate: 'TRD 4X4',
+    body: CAR_BODIES.tacoma,
   },
   police: {
     name: 'Revere PD',
-    bodyColor: 0x12161c,
-    stripeColor: 0xf8fafc,
+    bodyColor: 0x111418,
     underglowColor: 0x3b82f6,
     maxSpeed: 41,
     accel: 27,
     grip: 7.8,
     turnRate: 2.48,
-    length: 4.78,
-    width: 2.06,
-    height: 0.72,
-    cabinScale: [1.74, 0.56, 2.2],
-    cabinZ: 0.08,
+    paintRoughness: 0.2,
+    plate: 'RPD 01',
+    body: CAR_BODIES.police,
     isPolice: true,
   },
 };
@@ -112,7 +121,7 @@ export class CarController {
   public isBoosting = false;
   public inWater = false;
 
-  private modelId: CarModelId = 'coupe';
+  private modelId: CarModelId = 'porsche911';
   private frontWheelPivots: THREE.Group[] = [];
   private wheelMeshes: THREE.Mesh[] = [];
   private brakeLightsMat: THREE.MeshBasicMaterial | null = null;
@@ -155,7 +164,7 @@ export class CarController {
     this.initSmokePool();
     this.initSkidPool();
     this.initNavArrow();
-    this.setCarModel('coupe');
+    this.setCarModel('porsche911');
   }
 
   private initSmokePool(): void {
@@ -213,6 +222,9 @@ export class CarController {
   public setCarModel(id: CarModelId): void {
     this.modelId = id;
     const spec = CAR_SPECS[id];
+    const d = spec.body;
+    const L = d.length;
+    const W = d.width;
 
     while (this.bodyPivot.children.length > 0) {
       this.bodyPivot.remove(this.bodyPivot.children[0]);
@@ -225,41 +237,31 @@ export class CarController {
     this.policeRed = null;
     this.policeBlue = null;
 
-    // Next-gen metallic clearcoat car paint reflecting the live sky environment map!
+    // Metallic clearcoat paint reflecting the live sky environment map
     const paintMat = new THREE.MeshPhysicalMaterial({
       color: spec.bodyColor,
-      roughness: 0.2,
-      metalness: 0.62,
+      roughness: spec.paintRoughness,
+      metalness: 0.6,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.07,
+      clearcoatRoughness: 0.06,
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0d1924,
-      roughness: 0.06,
+      color: 0x0c1620,
+      roughness: 0.05,
       metalness: 0.9,
       clearcoat: 1.0,
+      side: THREE.DoubleSide,
     });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: 0x161a20,
-      roughness: 0.65,
-      metalness: 0.35,
-    });
-    const chromeMat = new THREE.MeshStandardMaterial({
-      color: 0xe6edf5,
-      roughness: 0.14,
-      metalness: 0.95,
-    });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.6, metalness: 0.3 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe6edf5, roughness: 0.14, metalness: 0.95 });
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff8e0 });
+    this.brakeLightsMat = new THREE.MeshBasicMaterial({ color: 0xb91c1c });
 
-    // Grounded Contact Ambient Occlusion Shadow right underneath the car
-    const shadowTex = createRadialGradientTexture(
-      'rgba(0,0,0,0.78)',
-      'rgba(0,0,0,0.42)',
-      'rgba(0,0,0,0)'
-    );
+    // Grounded contact shadow
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(spec.width * 1.48, spec.length * 1.24),
+      new THREE.PlaneGeometry(W * 1.45, L * 1.2),
       new THREE.MeshBasicMaterial({
-        map: shadowTex,
+        map: createRadialGradientTexture('rgba(0,0,0,0.78)', 'rgba(0,0,0,0.42)', 'rgba(0,0,0,0)'),
         transparent: true,
         depthWrite: false,
       })
@@ -268,17 +270,12 @@ export class CarController {
     contactShadow.position.y = 0.17;
     this.bodyPivot.add(contactShadow);
 
-    // Coastal Neon Underglow (glows softly at Sunset & Midnight Neon!)
-    const ugTex = createRadialGradientTexture(
-      'rgba(255,255,255,0.85)',
-      'rgba(255,255,255,0.3)',
-      'rgba(255,255,255,0)'
-    );
+    // Subtle underglow (brightens at sunset / night)
     this.underglowMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(spec.width * 1.65, spec.length * 1.2),
+      new THREE.PlaneGeometry(W * 1.6, L * 1.15),
       new THREE.MeshBasicMaterial({
         color: spec.underglowColor,
-        map: ugTex,
+        map: createRadialGradientTexture('rgba(255,255,255,0.85)', 'rgba(255,255,255,0.3)', 'rgba(255,255,255,0)'),
         transparent: true,
         opacity: 0.22,
         depthWrite: false,
@@ -289,121 +286,34 @@ export class CarController {
     this.underglowMesh.position.y = 0.18;
     this.bodyPivot.add(this.underglowMesh);
 
-    // Sculpted lower body + tapered sporty hood + side skirts
-    const chassis = new THREE.Mesh(
-      new THREE.BoxGeometry(spec.width, spec.height, spec.length),
-      paintMat
+    // Real-car-style body (silhouette, glass, lamps, badges, plates, alloys)
+    const built = buildCarBody(
+      this.bodyPivot,
+      d,
+      {
+        paint: paintMat,
+        glass: glassMat,
+        trim: trimMat,
+        chrome: chromeMat,
+        head: hlMat,
+        tail: this.brakeLightsMat,
+      },
+      spec.plate
     );
-    chassis.position.y = 0.4 + spec.height * 0.5;
-    chassis.castShadow = true;
-    chassis.receiveShadow = true;
-    this.bodyPivot.add(chassis);
-
-    // Sculpted side skirts & flared fender arches
-    const skirtGeom = new THREE.BoxGeometry(spec.width + 0.08, 0.18, spec.length * 0.62);
-    const skirt = new THREE.Mesh(skirtGeom, trimMat);
-    skirt.position.set(0, 0.38, 0);
-    this.bodyPivot.add(skirt);
-
-    // Sport hood power-dome / sculpted deck
-    if (!spec.isVan) {
-      const hood = new THREE.Mesh(
-        new THREE.BoxGeometry(spec.width * 0.72, 0.12, spec.length * 0.34),
-        paintMat
-      );
-      hood.position.set(0, 0.4 + spec.height + 0.02, -spec.length * 0.28);
-      hood.rotation.x = 0.06;
-      this.bodyPivot.add(hood);
+    for (const w of built.wheels) {
+      this.wheelMeshes.push(w.tire as THREE.Mesh);
+      if (w.front) this.frontWheelPivots.push(w.pivot);
     }
 
-    // Racing / Police stripes
-    if (spec.stripeColor !== undefined) {
-      const stripeMat = new THREE.MeshPhysicalMaterial({
-        color: spec.stripeColor,
-        roughness: 0.25,
-        clearcoat: 0.9,
-      });
-      if (spec.isPolice) {
-        const doorBand = new THREE.Mesh(
-          new THREE.BoxGeometry(spec.width + 0.04, spec.height * 0.92, spec.length * 0.45),
-          stripeMat
-        );
-        doorBand.position.set(0, chassis.position.y, 0.05);
-        this.bodyPivot.add(doorBand);
-      } else {
-        for (const sx of [-0.24, 0.24]) {
-          const stripe = new THREE.Mesh(
-            new THREE.BoxGeometry(0.2, 0.03, spec.length - 0.08),
-            stripeMat
-          );
-          stripe.position.set(sx, 0.4 + spec.height + 0.03, 0);
-          this.bodyPivot.add(stripe);
-        }
-      }
-    }
-
-    // Cabin greenhouse with raked windshield feel
-    const [cw, ch, cl] = spec.cabinScale;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, cl), glassMat);
-    cabin.position.set(0, 0.4 + spec.height + ch * 0.44, spec.cabinZ);
-    cabin.castShadow = true;
-    this.bodyPivot.add(cabin);
-
-    const roofCap = new THREE.Mesh(
-      new THREE.BoxGeometry(cw * 0.95, 0.09, cl * 0.84),
-      spec.isPolice
-        ? new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.25, clearcoat: 0.8 })
-        : paintMat
-    );
-    roofCap.position.set(0, 0.4 + spec.height + ch * 0.9, spec.cabinZ);
-    this.bodyPivot.add(roofCap);
-
-    // Side mirrors
-    const mirrorGeom = new THREE.BoxGeometry(0.26, 0.14, 0.18);
-    for (const side of [-1, 1]) {
-      const mirror = new THREE.Mesh(mirrorGeom, paintMat);
-      mirror.position.set(side * (spec.width * 0.5 + 0.1), 0.4 + spec.height + 0.12, -spec.length * 0.14);
-      this.bodyPivot.add(mirror);
-    }
-
-    // Sport rear wing spoiler on Coastal GT & Muscle
-    if (!spec.isVan && !spec.isPolice) {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(spec.width * 0.92, 0.06, 0.28), paintMat);
-      wing.position.set(0, 0.4 + spec.height + 0.24, spec.length * 0.44);
-      for (const sx of [-0.62, 0.62]) {
-        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.18), trimMat);
-        strut.position.set(sx, 0.4 + spec.height + 0.12, spec.length * 0.44);
-        this.bodyPivot.add(strut);
-      }
-      this.bodyPivot.add(wing);
-    }
-
-    // Front splitter, grille & rear diffuser
-    const frontBumper = new THREE.Mesh(
-      new THREE.BoxGeometry(spec.width + 0.08, 0.22, 0.26),
-      trimMat
-    );
-    frontBumper.position.set(0, 0.42, -spec.length * 0.5 - 0.03);
-    const grille = new THREE.Mesh(
-      new THREE.BoxGeometry(spec.width * 0.52, 0.22, 0.08),
-      chromeMat
-    );
-    grille.position.set(0, 0.66, -spec.length * 0.5 - 0.01);
-    const rearBumper = new THREE.Mesh(
-      new THREE.BoxGeometry(spec.width + 0.08, 0.24, 0.26),
-      trimMat
-    );
-    rearBumper.position.set(0, 0.42, spec.length * 0.5 + 0.03);
-    this.bodyPivot.add(frontBumper, grille, rearBumper);
-
-    // Twin chrome exhaust tips + glowing nitro boost flames!
-    const pipeGeom = new THREE.CylinderGeometry(0.08, 0.08, 0.26, 8);
+    // Twin exhaust tips + nitro flames
+    const pipeGeom = new THREE.CylinderGeometry(0.07, 0.07, 0.24, 10);
     pipeGeom.rotateX(Math.PI / 2);
-    const flameGeom = new THREE.ConeGeometry(0.16, 1.15, 8);
+    const flameGeom = new THREE.ConeGeometry(0.15, 1.1, 8);
     flameGeom.rotateX(Math.PI / 2);
-    for (const sx of [-0.52, 0.52]) {
+    const pipeX = id === 'porsche911' ? 0.16 : W * 0.3;
+    for (const sx of [-pipeX, pipeX]) {
       const pipe = new THREE.Mesh(pipeGeom, chromeMat);
-      pipe.position.set(sx, 0.36, spec.length * 0.5 + 0.12);
+      pipe.position.set(sx, built.exhaustY, built.rearZ + 0.04);
       this.bodyPivot.add(pipe);
 
       const flame = new THREE.Mesh(
@@ -416,25 +326,19 @@ export class CarController {
           depthWrite: false,
         })
       );
-      flame.position.set(sx, 0.36, spec.length * 0.5 + 0.72);
+      flame.position.set(sx, built.exhaustY, built.rearZ + 0.66);
       flame.visible = false;
       this.bodyPivot.add(flame);
       this.exhaustFlames.push(flame);
     }
 
-    // Bright bloom-triggering LED Headlights & Volumetric Ground Cones
-    const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff8e0 });
-    const hlGeom = new THREE.BoxGeometry(0.46, 0.16, 0.08);
+    // Night headlight ground cones
     const coneTex = createRadialGradientTexture(
       'rgba(255,240,200,0.65)',
       'rgba(255,232,175,0.22)',
       'rgba(255,220,150,0)'
     );
     for (const side of [-1, 1]) {
-      const hl = new THREE.Mesh(hlGeom, hlMat);
-      hl.position.set(side * (spec.width * 0.34), 0.72, -spec.length * 0.5 - 0.02);
-      this.bodyPivot.add(hl);
-
       const beam = new THREE.Mesh(
         new THREE.PlaneGeometry(4.6, 20),
         new THREE.MeshBasicMaterial({
@@ -447,58 +351,26 @@ export class CarController {
         })
       );
       beam.rotation.x = -Math.PI / 2;
-      beam.position.set(side * 0.75, 0.21, -spec.length * 0.5 - 9.8);
+      beam.position.set(side * 0.75, 0.21, built.frontZ - 9.8);
       this.bodyPivot.add(beam);
       this.headlightBeams.push(beam);
     }
-
-    // Crisp LED Tail Light Bar (glows vividly under UnrealBloom!)
-    this.brakeLightsMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
-    const tlGeom = new THREE.BoxGeometry(0.54, 0.16, 0.09);
-    for (const side of [-1, 1]) {
-      const tl = new THREE.Mesh(tlGeom, this.brakeLightsMat);
-      tl.position.set(side * (spec.width * 0.33), 0.74, spec.length * 0.5 + 0.02);
-      this.bodyPivot.add(tl);
-    }
+    this.carHeadLight.position.set(0, built.headY + 0.5, built.frontZ - 0.9);
+    this.carTailLight.position.set(0, d.tailY, built.rearZ + 0.4);
 
     // Police lightbar
     if (spec.isPolice) {
       this.policeRed = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
       this.policeBlue = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
-      const barY = 0.4 + spec.height + ch + 0.1;
-      const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.12, 0.26), trimMat);
-      barBase.position.set(0, barY, spec.cabinZ - 0.05);
-      const redPod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.17, 0.25), this.policeRed);
-      redPod.position.set(-0.34, barY + 0.04, spec.cabinZ - 0.05);
-      const bluePod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.17, 0.25), this.policeBlue);
-      bluePod.position.set(0.34, barY + 0.04, spec.cabinZ - 0.05);
+      const barY = built.roofY + 0.08;
+      const roofZ = -L / 2 + ((d.green[1][0] + d.green[2][0]) / 2) * L;
+      const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.1, 0.26), trimMat);
+      barBase.position.set(0, barY, roofZ);
+      const redPod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.15, 0.25), this.policeRed);
+      redPod.position.set(-0.34, barY + 0.05, roofZ);
+      const bluePod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.15, 0.25), this.policeBlue);
+      bluePod.position.set(0.34, barY + 0.05, roofZ);
       this.bodyPivot.add(barBase, redPod, bluePod);
-    }
-
-    // 4 Wide Low-Profile Performance Wheels + Chrome Alloy Rims
-    const wheelGeom = new THREE.CylinderGeometry(0.38, 0.38, 0.34, 16);
-    wheelGeom.rotateZ(Math.PI / 2);
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.88 });
-    const rimGeom = new THREE.CylinderGeometry(0.24, 0.24, 0.36, 12);
-    rimGeom.rotateZ(Math.PI / 2);
-
-    const wheelOffsets: [number, number, boolean][] = [
-      [-spec.width * 0.5 + 0.06, -spec.length * 0.31, true],
-      [spec.width * 0.5 - 0.06, -spec.length * 0.31, true],
-      [-spec.width * 0.5 + 0.06, spec.length * 0.31, false],
-      [spec.width * 0.5 - 0.06, spec.length * 0.31, false],
-    ];
-
-    for (const [wx, wz, isFront] of wheelOffsets) {
-      const pivot = new THREE.Group();
-      pivot.position.set(wx, 0.38, wz);
-      const tire = new THREE.Mesh(wheelGeom, tireMat);
-      const rim = new THREE.Mesh(rimGeom, chromeMat);
-      tire.add(rim);
-      pivot.add(tire);
-      this.bodyPivot.add(pivot);
-      this.wheelMeshes.push(tire);
-      if (isFront) this.frontWheelPivots.push(pivot);
     }
   }
 

@@ -17,9 +17,15 @@ interface StyleSpec {
   rows: number;
   siding: 'curtain' | 'brick' | 'shingle' | 'clapboard';
   hasStorefront: boolean;
+  tintMask?: boolean;
 }
 
-export const FACADE_STYLE_COUNT = 8;
+/** Index of the neutral clapboard facade that is tinted per-house by audited street-photo colors. */
+export const PHOTO_TINT_STYLE = 8;
+/** Linear-space value of the neutral siding gray (#c8c8c8) used to normalize the tint. */
+export const PHOTO_TINT_BASE_LINEAR = 0.5776;
+
+export const FACADE_STYLE_COUNT = 9;
 
 const STYLE_SPECS: StyleSpec[] = [
   {
@@ -114,6 +120,20 @@ const STYLE_SPECS: StyleSpec[] = [
     rows: 3,
     siding: 'shingle',
     hasStorefront: false,
+  },
+  {
+    // PHOTO_TINT_STYLE: neutral gray clapboard; siding is recolored per house from Mapillary audit.
+    baseColor: '#c8c8c8',
+    accentColor: '#b6b6b6',
+    trimColor: '#fbfaf6',
+    shutterColor: '#2a2f36',
+    windowColor: '#253543',
+    litChance: 0.42,
+    cols: 4,
+    rows: 4,
+    siding: 'clapboard',
+    hasStorefront: false,
+    tintMask: true,
   },
 ];
 
@@ -382,6 +402,21 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
 
   ctx.fillStyle = aoGrad;
   ctx.fillRect(0, 0, size, size);
+
+  if (spec.tintMask) {
+    // Flag neutral mid-gray siding pixels (not white trim, dark glass/shutters, or foundation)
+    // in the roughness map's RED channel; the wall shader tints only those pixels.
+    const cd = ctx.getImageData(0, 0, size, size).data;
+    const rImg = rctx.getImageData(0, 0, size, size);
+    const rd = rImg.data;
+    for (let i = 0; i < cd.length; i += 4) {
+      const r = cd[i], g = cd[i + 1], b = cd[i + 2];
+      const mx = Math.max(r, g, b);
+      const mn = Math.min(r, g, b);
+      rd[i] = mx - mn <= 8 && mx >= 110 && mx <= 228 ? 255 : 0;
+    }
+    rctx.putImageData(rImg, 0, 0);
+  }
 
   const map = new THREE.CanvasTexture(colorCanvas);
   map.wrapS = THREE.RepeatWrapping;

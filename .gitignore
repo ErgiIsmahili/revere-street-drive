@@ -3,3 +3,4 @@ dist/
 dist-single/
 .env*
 .DS_Store
+scripts/.cache/
