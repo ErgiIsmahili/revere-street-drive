@@ -16,5 +16,5 @@ npm run dev
 ```
 
 ## Attribution
-- Aerial Imagery: USGS National Map (Public Domain)
+- Aerial Imagery: MassGIS 2023 Orthophotos (Public Domain)
 - Street & Building Geometry: © OpenStreetMap contributors

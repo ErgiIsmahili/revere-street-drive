@@ -54,10 +54,34 @@ export interface LandmarkStop {
   blurb: string;
   x: number;
   z: number;
-  heading: number;
+  lat: number;
+  lng: number;
+  heading: number; // radians, 0 = North, +PI/2 = East
 }
 
 export const REVERE_CITY: RevereCityData = rawCity as unknown as RevereCityData;
+
+const EARTH_R = 6378137.0;
+const CENTER_MERC_X = (REVERE_CITY.meta.minMercX + REVERE_CITY.meta.maxMercX) * 0.5;
+const CENTER_MERC_Y = (REVERE_CITY.meta.minMercY + REVERE_CITY.meta.maxMercY) * 0.5;
+const COS_CENTER_LAT = Math.cos((REVERE_CITY.meta.centerLat * Math.PI) / 180);
+
+export function worldToLatLng(x: number, z: number): { lat: number; lng: number } {
+  const mx = CENTER_MERC_X + x / COS_CENTER_LAT;
+  const my = CENTER_MERC_Y - z / COS_CENTER_LAT;
+  const lng = ((mx / EARTH_R) * 180) / Math.PI;
+  const lat = ((2 * Math.atan(Math.exp(my / EARTH_R)) - Math.PI / 2) * 180) / Math.PI;
+  return { lat, lng };
+}
+
+export function latLngToWorld(lat: number, lng: number): { x: number; z: number } {
+  const mx = EARTH_R * ((lng * Math.PI) / 180);
+  const my = EARTH_R * Math.log(Math.tan(Math.PI / 4 + ((lat * Math.PI) / 180) / 2));
+  return {
+    x: (mx - CENTER_MERC_X) * COS_CENTER_LAT,
+    z: -(my - CENTER_MERC_Y) * COS_CENTER_LAT,
+  };
+}
 
 export interface SnappedPoint {
   x: number;
@@ -67,9 +91,6 @@ export interface SnappedPoint {
   distSq: number;
 }
 
-/**
- * Finds the closest point and tangent heading on any real Revere road segment.
- */
 export function snapToNearestRoad(
   tx: number,
   tz: number,
@@ -131,7 +152,7 @@ export function getDistrictName(x: number, z: number): string {
   return 'Central Revere';
 }
 
-const RAW_LANDMARKS: Omit<LandmarkStop, 'heading'>[] = [
+const RAW_LANDMARKS: Omit<LandmarkStop, 'heading' | 'lat' | 'lng'>[] = [
   {
     id: 'revere-beach-blvd',
     name: 'Revere Beach Blvd',
@@ -141,28 +162,44 @@ const RAW_LANDMARKS: Omit<LandmarkStop, 'heading'>[] = [
     z: 425,
   },
   {
+    id: 'shirley-ave',
+    name: 'Shirley Avenue',
+    district: 'Shirley Avenue',
+    blurb: 'Bustling Revere storefronts, restaurants & neighborhood triple-deckers',
+    x: 590,
+    z: 385,
+  },
+  {
+    id: 'city-hall',
+    name: 'Broadway · City Hall',
+    district: 'Broadway · Civic Center',
+    blurb: 'Historic downtown Revere storefronts and civic center along Broadway',
+    x: -990,
+    z: 365,
+  },
+  {
     id: 'wonderland',
-    name: 'Wonderland Station',
+    name: 'Wonderland · Ocean Ave',
     district: 'Wonderland / North Beach',
-    blurb: 'MBTA Blue Line terminus, rotary & beachfront hotels',
+    blurb: 'MBTA Blue Line terminus, modern towers & beachfront hotels',
     x: 760,
     z: -255,
+  },
+  {
+    id: 'library',
+    name: 'Beach Street Houses',
+    district: 'Central Revere',
+    blurb: 'Classic Revere residential homes near Revere Public Library',
+    x: -700,
+    z: 320,
   },
   {
     id: 'north-beach',
     name: 'The Eliot · North Beach',
     district: 'Wonderland / North Beach',
-    blurb: 'High-rise oceanfront towers and coastal cruise stretch',
+    blurb: 'Northern beachfront towers and coastal cruise stretch',
     x: 910,
     z: -685,
-  },
-  {
-    id: 'shirley-ave',
-    name: 'Shirley Avenue',
-    district: 'Shirley Avenue',
-    blurb: 'Lively neighborhood strip leading directly from the beach',
-    x: 590,
-    z: 385,
   },
   {
     id: 'bell-circle',
@@ -171,22 +208,6 @@ const RAW_LANDMARKS: Omit<LandmarkStop, 'heading'>[] = [
     blurb: 'Classic North Shore rotary linking American Legion Hwy & Beach St',
     x: -95,
     z: 185,
-  },
-  {
-    id: 'city-hall',
-    name: 'Revere City Hall · Broadway',
-    district: 'Broadway · Civic Center',
-    blurb: 'Historic civic heart of Revere along bustling Broadway',
-    x: -990,
-    z: 365,
-  },
-  {
-    id: 'library',
-    name: 'Revere Public Library',
-    district: 'Central Revere',
-    blurb: 'Beach Street corridor near the historic library and youth center',
-    x: -700,
-    z: 320,
   },
   {
     id: 'south-beach',
@@ -200,15 +221,17 @@ const RAW_LANDMARKS: Omit<LandmarkStop, 'heading'>[] = [
 
 export const REVERE_LANDMARKS: LandmarkStop[] = RAW_LANDMARKS.map((lm) => {
   const snapped = snapToNearestRoad(lm.x, lm.z, true);
-  // Orient Revere Beach Blvd spawn facing North (-Z, heading near 0) for dramatic coastal view
   let heading = snapped.heading;
   if (lm.id === 'revere-beach-blvd' && Math.cos(heading) < 0) {
     heading += Math.PI;
   }
+  const { lat, lng } = worldToLatLng(snapped.x, snapped.z);
   return {
     ...lm,
     x: snapped.x,
     z: snapped.z,
+    lat,
+    lng,
     heading,
   };
 });
