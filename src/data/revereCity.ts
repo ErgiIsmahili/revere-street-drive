@@ -25,7 +25,11 @@ export interface RoadData {
 
 export interface BuildingData {
   h: number;
-  s: number; // 0..5 architectural style
+  s: number; // legacy style
+  a?: number; // MassGIS archetype: 0=tower, 1=commercial, 2=triple-decker, 3=colonial/2-fam, 4=cape/ranch, 5=brick-apt, 6=garage
+  c?: number; // per-house color variation 0..7
+  f?: number; // street-facing angle (radians)
+  ad?: string; // real MassGIS street address
   p: [number, number][];
   n?: string;
 }

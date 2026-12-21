@@ -6,6 +6,7 @@ import {
   snapToNearestRoad,
 } from '../data/revereCity';
 import {
+  FACADE_STYLE_COUNT,
   createBuildingFacadeTextures,
   createOceanNormalTexture,
   createRoadAsphaltTexture,
@@ -24,6 +25,7 @@ export interface BuildingCollider {
   minZ: number;
   maxZ: number;
   pts: [number, number][];
+  addr?: string;
 }
 
 export class SpatialColliderGrid {
@@ -46,6 +48,30 @@ export class SpatialColliderGrid {
         list.push(col);
       }
     }
+  }
+
+  public getNearestAddress(x: number, z: number): string | null {
+    const cx = Math.floor(x / this.cellSize);
+    const cz = Math.floor(z / this.cellSize);
+    let bestD2 = 34 * 34;
+    let bestAddr: string | null = null;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const list = this.cells.get(`${cx + dx},${cz + dz}`);
+        if (!list) continue;
+        for (const col of list) {
+          if (!col.addr) continue;
+          const mx = (col.minX + col.maxX) * 0.5;
+          const mz = (col.minZ + col.maxZ) * 0.5;
+          const d2 = (x - mx) * (x - mx) + (z - mz) * (z - mz);
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            bestAddr = col.addr;
+          }
+        }
+      }
+    }
+    return bestAddr;
   }
 
   public resolveCircle(
@@ -196,28 +222,49 @@ function ensureCCW(pts: [number, number][]): [number, number][] {
   return area > 0 ? pts : [...pts].reverse();
 }
 
-function appendBoxToBuf(
+/**
+ * Appends an oriented 3D architectural box (porch deck, pillar, rail, awning, step, chimney)
+ * aligned to a building edge's local tangent (tx, tz) and outward normal (nx, nz).
+ */
+function appendOrientedBox(
   buf: GeomBuffers,
   cx: number,
-  cy: number,
+  yBottom: number,
   cz: number,
-  w: number,
-  h: number,
-  d: number
+  tx: number,
+  tz: number,
+  nx: number,
+  nz: number,
+  widthAlongT: number,
+  height: number,
+  depthAlongN: number
 ): void {
-  const x0 = cx - w * 0.5;
-  const x1 = cx + w * 0.5;
-  const y0 = cy;
-  const y1 = cy + h;
-  const z0 = cz - d * 0.5;
-  const z1 = cz + d * 0.5;
+  const hw = widthAlongT * 0.5;
+  const hd = depthAlongN * 0.5;
+  const y0 = yBottom;
+  const y1 = yBottom + height;
+
+  // 4 XZ corners: (-t,-n), (+t,-n), (+t,+n), (-t,+n)
+  const c0x = cx - tx * hw - nx * hd;
+  const c0z = cz - tz * hw - nz * hd;
+  const c1x = cx + tx * hw - nx * hd;
+  const c1z = cz + tz * hw - nz * hd;
+  const c2x = cx + tx * hw + nx * hd;
+  const c2z = cz + tz * hw + nz * hd;
+  const c3x = cx - tx * hw + nx * hd;
+  const c3z = cz - tz * hw + nz * hd;
 
   const faces: [number[], number[]][] = [
-    [[x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0], [0, 1, 0]],
-    [[x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1], [0, 0, 1]],
-    [[x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0], [0, 0, -1]],
-    [[x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1], [1, 0, 0]],
-    [[x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0], [-1, 0, 0]],
+    // Top (+Y)
+    [[c0x, y1, c0z, c3x, y1, c3z, c2x, y1, c2z, c1x, y1, c1z], [0, 1, 0]],
+    // Front (+N)
+    [[c3x, y0, c3z, c2x, y0, c2z, c2x, y1, c2z, c3x, y1, c3z], [nx, 0, nz]],
+    // Back (-N)
+    [[c1x, y0, c1z, c0x, y0, c0z, c0x, y1, c0z, c1x, y1, c1z], [-nx, 0, -nz]],
+    // Right (+T)
+    [[c2x, y0, c2z, c1x, y0, c1z, c1x, y1, c1z, c2x, y1, c2z], [tx, 0, tz]],
+    // Left (-T)
+    [[c0x, y0, c0z, c3x, y0, c3z, c3x, y1, c3z, c0x, y1, c0z], [-tx, 0, -tz]],
   ];
 
   for (const [verts, norm] of faces) {
@@ -231,19 +278,49 @@ function appendBoxToBuf(
   }
 }
 
-function appendBuildingToBuffers(
+function appendBoxToBuf(
+  buf: GeomBuffers,
+  cx: number,
+  cy: number,
+  cz: number,
+  w: number,
+  h: number,
+  d: number
+): void {
+  appendOrientedBox(buf, cx, cy, cz, 1, 0, 0, 1, w, h, d);
+}
+
+/**
+ * Picks the exact 8-style architectural facade material for each building from its MassGIS archetype & color index.
+ */
+function pickFacadeStyle(b: BuildingData): number {
+  const arch = b.a ?? 3;
+  const col = b.c ?? 0;
+  if (arch === 0) return 0; // Modern beachfront tower
+  if (arch === 1) return 1; // Brick commercial storefront
+  if (arch === 5) return 2; // Brick apartment block
+  if (arch === 6) return 7; // Garage / weathered cedar
+  // Residential Triple-Deckers, Colonials, Two-Families, Capes: 5 varied authentic New England palettes (3..7)
+  return 3 + (col % 5);
+}
+
+function appendBuildingArchitecture(
   b: BuildingData,
   wallBuf: GeomBuffers,
   flatRoofBuf: GeomBuffers,
-  pitchedRoofBuf: GeomBuffers
+  pitchedRoofBuf: GeomBuffers,
+  trimPorchBuf: GeomBuffers,
+  chimneyBrickBuf: GeomBuffers,
+  awningBuf: GeomBuffers
 ): void {
   const pts = ensureCCW(b.p);
   const n = pts.length;
   if (n < 3) return;
   const h = b.h;
-  const isStorefrontStyle = b.s === 0 || b.s === 1;
+  const arch = b.a ?? 3;
+  const isStorefrontStyle = arch === 0 || arch === 1;
 
-  // Compute centroid & span for pitched roof vs rooftop penthouse
+  // Compute centroid, bbox & find the exact street-facing front edge!
   let cx = 0;
   let cz = 0;
   let minX = Infinity;
@@ -263,7 +340,21 @@ function appendBuildingToBuffers(
   const spanX = maxX - minX;
   const spanZ = maxZ - minZ;
 
-  // Walls: anchor v=0 at ground so storefront band sits right on the sidewalk!
+  const faceDirX = b.f !== undefined ? Math.sin(b.f) : 0;
+  const faceDirZ = b.f !== undefined ? Math.cos(b.f) : 1;
+
+  let frontEdge: {
+    mx: number;
+    mz: number;
+    tx: number;
+    tz: number;
+    nx: number;
+    nz: number;
+    len: number;
+  } | null = null;
+  let bestFrontScore = -Infinity;
+
+  // 1. Extruded Architectural Walls
   for (let i = 0; i < n; i++) {
     const a = pts[i];
     const c = pts[(i + 1) % n];
@@ -272,12 +363,34 @@ function appendBuildingToBuffers(
     const segLen = Math.hypot(dx, dz);
     if (segLen < 0.25) continue;
 
+    const tx = dx / segLen;
+    const tz = dz / segLen;
     const nx = dz / segLen;
     const nz = -dx / segLen;
+
+    // Score edge as candidate street-facing front facade
+    if (segLen >= 3.2) {
+      const dot = nx * faceDirX + nz * faceDirZ;
+      const score = dot * 10 + Math.min(segLen, 14) * 0.25;
+      if (score > bestFrontScore) {
+        bestFrontScore = score;
+        frontEdge = {
+          mx: (a[0] + c[0]) * 0.5,
+          mz: (a[1] + c[1]) * 0.5,
+          tx,
+          tz,
+          nx,
+          nz,
+          len: segLen,
+        };
+      }
+    }
+
     const baseIdx = wallBuf.positions.length / 3;
-    const uRepeat = Math.max(1, Math.round(segLen / 11.5));
-    // For storefront styles (0, 1), fit 1 full texture cycle per ~14m so bottom 28% (~4m) is always ground retail
-    const vTop = isStorefrontStyle ? Math.max(0.85, Math.min(2.0, h / 14.5)) : h / 11.0;
+    const uRepeat = Math.max(1, Math.round(segLen / (isStorefrontStyle ? 11.5 : 8.5)));
+    const vTop = isStorefrontStyle
+      ? Math.max(0.85, Math.min(2.2, h / 14.2))
+      : Math.max(0.65, h / 9.8);
 
     wallBuf.positions.push(
       a[0], 0, a[1],
@@ -291,22 +404,229 @@ function appendBuildingToBuffers(
       baseIdx, baseIdx + 1, baseIdx + 2,
       baseIdx, baseIdx + 2, baseIdx + 3
     );
+
+    // Projecting concrete balconies on Modern Beachfront Towers (a === 0)
+    if (arch === 0 && segLen >= 6 && h >= 14) {
+      const bW = Math.min(segLen * 0.72, 16);
+      for (let by = 4.2; by < h - 1.5; by += 3.5) {
+        appendOrientedBox(
+          trimPorchBuf,
+          (a[0] + c[0]) * 0.5 + nx * 0.65,
+          by,
+          (a[1] + c[1]) * 0.5 + nz * 0.65,
+          tx,
+          tz,
+          nx,
+          nz,
+          bW,
+          0.28,
+          1.3
+        );
+      }
+    }
+
+    // Projecting stone roof cornice trim on Brick Commercial & Apartment blocks (a === 1 || a === 5)
+    if ((arch === 1 || arch === 5) && segLen >= 3.0) {
+      appendOrientedBox(
+        trimPorchBuf,
+        (a[0] + c[0]) * 0.5 + nx * 0.24,
+        h - 0.18,
+        (a[1] + c[1]) * 0.5 + nz * 0.24,
+        tx,
+        tz,
+        nx,
+        nz,
+        segLen + 0.35,
+        0.42,
+        0.55
+      );
+    }
   }
 
-  // Pitched New England shingled roofs on compact residential buildings!
-  const usePitched = b.s >= 3 && n <= 8 && h <= 11.5 && spanX < 24 && spanZ < 24;
+  // 2. Street-Facing Architectural Facade Details (Porches, Stairs, Awnings, Columns!)
+  if (frontEdge) {
+    const { mx, mz, tx, tz, nx, nz, len } = frontEdge;
+
+    if (arch === 2) {
+      // CLASSIC REVERE TRIPLE-DECKER: Stacked 3-tier front wooden porches + white columns + railings + front stairs!
+      const porchW = Math.min(len * 0.68, 6.4);
+      const porchD = 2.05;
+      const px = mx + nx * (porchD * 0.5);
+      const pz = mz + nz * (porchD * 0.5);
+      const tiers = h >= 9.2 ? 3 : 2;
+      const floorH = Math.min(3.15, (h - 0.8) / tiers);
+
+      // Stone porch foundation plinth + front steps down to the street
+      appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.78, porchD);
+      appendOrientedBox(
+        trimPorchBuf,
+        mx + nx * (porchD + 0.45),
+        0,
+        mz + nz * (porchD + 0.45),
+        tx,
+        tz,
+        nx,
+        nz,
+        1.7,
+        0.42,
+        0.9
+      );
+
+      for (let t = 0; t < tiers; t++) {
+        const yFloor = 0.78 + t * floorH;
+        // Porch deck slab
+        appendOrientedBox(trimPorchBuf, px, yFloor, pz, tx, tz, nx, nz, porchW + 0.15, 0.2, porchD + 0.12);
+        // White porch front railing
+        appendOrientedBox(
+          trimPorchBuf,
+          mx + nx * (porchD - 0.08),
+          yFloor + 0.78,
+          mz + nz * (porchD - 0.08),
+          tx,
+          tz,
+          nx,
+          nz,
+          porchW,
+          0.14,
+          0.12
+        );
+        // 3 vertical white porch columns supporting the deck above
+        for (const s of [-0.46, 0, 0.46]) {
+          appendOrientedBox(
+            trimPorchBuf,
+            mx + tx * (porchW * s) + nx * (porchD - 0.14),
+            yFloor + 0.2,
+            mz + tz * (porchW * s) + nz * (porchD - 0.14),
+            tx,
+            tz,
+            nx,
+            nz,
+            0.18,
+            floorH - 0.2,
+            0.18
+          );
+        }
+      }
+      // Top porch roof canopy
+      const topY = 0.78 + tiers * floorH;
+      appendOrientedBox(flatRoofBuf, px, topY, pz, tx, tz, nx, nz, porchW + 0.4, 0.28, porchD + 0.35);
+    } else if (arch === 3 || arch === 4) {
+      // COLONIAL / TWO-FAMILY / CAPE COD: Covered New England front porch with white pillars & front stairs!
+      const porchW = Math.min(len * 0.56, arch === 4 ? 3.8 : 5.4);
+      const porchD = arch === 4 ? 1.55 : 1.95;
+      const px = mx + nx * (porchD * 0.5);
+      const pz = mz + nz * (porchD * 0.5);
+      const porchH = Math.min(3.05, h * 0.62);
+
+      // Foundation + steps
+      appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.65, porchD);
+      appendOrientedBox(
+        trimPorchBuf,
+        mx + nx * (porchD + 0.38),
+        0,
+        mz + nz * (porchD + 0.38),
+        tx,
+        tz,
+        nx,
+        nz,
+        1.55,
+        0.36,
+        0.75
+      );
+      // Porch deck + railing
+      appendOrientedBox(trimPorchBuf, px, 0.65, pz, tx, tz, nx, nz, porchW + 0.14, 0.16, porchD + 0.12);
+      appendOrientedBox(
+        trimPorchBuf,
+        mx + nx * (porchD - 0.08),
+        1.38,
+        mz + nz * (porchD - 0.08),
+        tx,
+        tz,
+        nx,
+        nz,
+        porchW,
+        0.12,
+        0.1
+      );
+      // White corner pillars
+      for (const s of [-0.45, 0.45]) {
+        appendOrientedBox(
+          trimPorchBuf,
+          mx + tx * (porchW * s) + nx * (porchD - 0.14),
+          0.8,
+          mz + tz * (porchW * s) + nz * (porchD - 0.14),
+          tx,
+          tz,
+          nx,
+          nz,
+          0.18,
+          porchH - 0.8,
+          0.18
+        );
+      }
+      // Porch roof slab
+      appendOrientedBox(flatRoofBuf, px, porchH, pz, tx, tz, nx, nz, porchW + 0.45, 0.26, porchD + 0.38);
+    } else if (arch === 1 && len >= 4.5) {
+      // BROADWAY / SHIRLEY AVE COMMERCIAL: 3D protruding fabric storefront awning along the street!
+      const awnW = Math.min(len * 0.78, 12.0);
+      appendOrientedBox(
+        awningBuf,
+        mx + nx * 0.85,
+        3.25,
+        mz + nz * 0.85,
+        tx,
+        tz,
+        nx,
+        nz,
+        awnW,
+        0.35,
+        1.65
+      );
+    } else if (arch === 5 && len >= 5.0) {
+      // BRICK APARTMENT: Sculpted stone entrance canopy
+      appendOrientedBox(
+        trimPorchBuf,
+        mx + nx * 0.85,
+        3.3,
+        mz + nz * 0.85,
+        tx,
+        tz,
+        nx,
+        nz,
+        Math.min(len * 0.36, 4.2),
+        0.32,
+        1.65
+      );
+    }
+  }
+
+  // 3. Authentic Roofs (Overhanging Pitched Shingle Roofs + Brick Chimneys vs Commercial Flat Roofs + Penthouses)
+  const usePitched =
+    (arch === 3 || arch === 4 || arch === 6 || (arch === 2 && h <= 9.6)) &&
+    n <= 10 &&
+    spanX < 26 &&
+    spanZ < 26;
+
   if (usePitched) {
-    const peakH = h + Math.min(3.2, Math.max(1.5, Math.min(spanX, spanZ) * 0.22));
+    const pitchFactor = arch === 4 ? 0.3 : 0.23;
+    const peakH = h + Math.min(3.6, Math.max(1.6, Math.min(spanX, spanZ) * pitchFactor));
+    // Overhanging New England roof eaves (extend 0.42m outward from walls!)
+    const eavePts: [number, number][] = pts.map(([px, pz]) => {
+      const vx = px - cx;
+      const vz = pz - cz;
+      const d = Math.hypot(vx, vz) || 1;
+      return [px + (vx / d) * 0.42, pz + (vz / d) * 0.42];
+    });
+
     for (let i = 0; i < n; i++) {
-      const a = pts[i];
-      const c = pts[(i + 1) % n];
+      const a = eavePts[i];
+      const c = eavePts[(i + 1) % n];
       const base = pitchedRoofBuf.positions.length / 3;
       const ax = c[0] - a[0];
       const az = c[1] - a[1];
       const bx = cx - a[0];
-      const by = peakH - h;
+      const by = peakH - (h - 0.12);
       const bz = cz - a[1];
-      // Outward roof slope normal
       let rnx = -(az * by);
       let rny = ax * bz - az * bx;
       let rnz = ax * by;
@@ -321,36 +641,46 @@ function appendBuildingToBuffers(
       rnz /= rl;
 
       pitchedRoofBuf.positions.push(
-        a[0], h, a[1],
-        c[0], h, c[1],
+        a[0], h - 0.12, a[1],
+        c[0], h - 0.12, c[1],
         cx, peakH, cz
       );
       pitchedRoofBuf.normals.push(rnx, rny, rnz, rnx, rny, rnz, rnx, rny, rnz);
       pitchedRoofBuf.uvs.push(0, 0, 1, 0, 0.5, 1);
       pitchedRoofBuf.indices.push(base, base + 2, base + 1);
     }
+
+    // Real 3D Massachusetts red-brick chimney rising cleanly from the pitched roof!
+    if (arch === 3 || arch === 4) {
+      const chimX = cx + (spanX * 0.18) * ((b.c ?? 0) % 2 === 0 ? 1 : -1);
+      const chimZ = cz + (spanZ * 0.12) * ((b.c ?? 0) % 3 === 0 ? -1 : 1);
+      appendBoxToBuf(chimneyBrickBuf, chimX, h + 0.5, chimZ, 0.78, peakH - h + 0.9, 0.78);
+    }
   } else {
-    // Flat architectural roof + mechanical penthouse on larger commercial/tower buildings
+    // Flat architectural roof (with parapet overhang + mechanical penthouse on larger buildings)
     const contour = pts.map((p) => new THREE.Vector2(p[0], p[1]));
     const faces = THREE.ShapeUtils.triangulateShape(contour, []);
     const roofBase = flatRoofBuf.positions.length / 3;
     for (const p of pts) {
-      flatRoofBuf.positions.push(p[0], h + 0.04, p[1]);
+      flatRoofBuf.positions.push(p[0], h + 0.05, p[1]);
       flatRoofBuf.normals.push(0, 1, 0);
       flatRoofBuf.uvs.push(p[0] * 0.08, p[1] * 0.08);
     }
     for (const f of faces) {
       flatRoofBuf.indices.push(roofBase + f[0], roofBase + f[2], roofBase + f[1]);
     }
-    if (h >= 12 && spanX > 14 && spanZ > 14) {
+    // Triple-decker flat overhanging roof fascia
+    if (arch === 2) {
+      appendBoxToBuf(trimPorchBuf, cx, h - 0.1, cz, spanX * 0.98, 0.25, spanZ * 0.98);
+    } else if (h >= 11 && spanX > 13 && spanZ > 13) {
       appendBoxToBuf(
         flatRoofBuf,
         cx,
-        h + 0.04,
+        h + 0.05,
         cz,
-        Math.min(7, spanX * 0.34),
-        Math.min(3.2, h * 0.14),
-        Math.min(6, spanZ * 0.34)
+        Math.min(7.5, spanX * 0.34),
+        Math.min(3.4, h * 0.14),
+        Math.min(6.5, spanZ * 0.34)
       );
     }
   }
@@ -442,17 +772,12 @@ function buildRoadsAndSidewalks(): { roadsMesh: THREE.Mesh; sidewalksMesh: THREE
   return { roadsMesh, sidewalksMesh };
 }
 
-/**
- * Mounts realistic 3D illuminated storefront signboards & striped awnings
- * for actual Revere businesses & landmarks facing their nearest street!
- */
-function buildRealRevereStorefronts(parent: THREE.Group): THREE.MeshBasicMaterial[] {
+function buildRealRevereStorefronts(parent: THREE.Group): void {
   const awningTex = createStripedAwningTexture();
   const awningGeom = new THREE.BoxGeometry(7.2, 0.16, 2.2);
   const signGeom = new THREE.PlaneGeometry(7.4, 1.85);
   const backingGeom = new THREE.BoxGeometry(7.6, 2.0, 0.22);
   const backingMat = new THREE.MeshStandardMaterial({ color: 0x1a1f26, roughness: 0.6 });
-  const signMats: THREE.MeshBasicMaterial[] = [];
 
   for (const poi of REVERE_CITY.pois) {
     const snapped = snapToNearestRoad(poi.x, poi.z, false);
@@ -461,7 +786,6 @@ function buildRealRevereStorefronts(parent: THREE.Group): THREE.MeshBasicMateria
     const dist = Math.hypot(dx, dz);
     if (dist < 2 || dist > 65) continue;
 
-    // Place signboard & awning along the street-facing edge of the storefront
     const ux = dx / dist;
     const uz = dz / dist;
     const pullFromRoad = Math.min(dist, 9.5);
@@ -471,13 +795,11 @@ function buildRealRevereStorefronts(parent: THREE.Group): THREE.MeshBasicMateria
 
     const { map, awningColor } = createStorefrontSignTexture(poi.name, poi.kind);
     const signMat = new THREE.MeshBasicMaterial({ map });
-    signMats.push(signMat);
 
     const holder = new THREE.Group();
     holder.position.set(sx, 0, sz);
     holder.rotation.y = faceAngle;
 
-    // Backlit signboard fascia at street level (y = 4.4m)
     const box = new THREE.Mesh(backingGeom, backingMat);
     box.position.set(0, 4.45, 0);
     const faceFront = new THREE.Mesh(signGeom, signMat);
@@ -487,7 +809,6 @@ function buildRealRevereStorefronts(parent: THREE.Group): THREE.MeshBasicMateria
     faceBack.rotation.y = Math.PI;
     holder.add(box, faceFront, faceBack);
 
-    // Striped fabric storefront awning tilted over the sidewalk
     const awningMat = new THREE.MeshStandardMaterial({
       color: awningColor,
       map: awningTex,
@@ -499,7 +820,6 @@ function buildRealRevereStorefronts(parent: THREE.Group): THREE.MeshBasicMateria
     awning.castShadow = true;
     holder.add(awning);
 
-    // Sleek support posts flanking the entrance
     const postGeom = new THREE.CylinderGeometry(0.08, 0.09, 3.4, 6);
     const postMat = new THREE.MeshStandardMaterial({ color: 0x262c34, metalness: 0.5 });
     for (const side of [-3.5, 3.5]) {
@@ -510,20 +830,13 @@ function buildRealRevereStorefronts(parent: THREE.Group): THREE.MeshBasicMateria
 
     parent.add(holder);
   }
-
-  return signMats;
 }
 
-/**
- * Handcrafted iconic Revere Beach arched colonnade pavilions & seawall promenade
- * positioned along real Revere Beach Boulevard!
- */
 function buildRevereBeachPavilions(parent: THREE.Group): void {
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd0, roughness: 0.82 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x9b4636, roughness: 0.72 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xc9bfa8, roughness: 0.75 });
 
-  // 4 historic Revere Beach pavilion locations along the real shoreline
   const pavilionSpots: [number, number, number][] = [
     [820, 620, 0.16],
     [814, 330, 0.04],
@@ -536,13 +849,11 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
     pav.position.set(px, 0, pz);
     pav.rotation.y = rotY;
 
-    // Raised stone deck overlooking Massachusetts Bay
     const deck = new THREE.Mesh(new THREE.BoxGeometry(10, 0.65, 28), stoneMat);
     deck.position.y = 0.32;
     deck.receiveShadow = true;
     pav.add(deck);
 
-    // Colonnade pillars
     const colGeom = new THREE.CylinderGeometry(0.32, 0.38, 4.4, 8);
     for (let z = -11; z <= 11; z += 4.4) {
       for (const x of [-4.0, 4.0]) {
@@ -553,7 +864,6 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
       }
     }
 
-    // Frieze entablature & iconic coastal terracotta pitched roof
     const beam = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.7, 25.5), trimMat);
     beam.position.y = 5.1;
     pav.add(beam);
@@ -568,7 +878,7 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
     parent.add(pav);
   }
 
-  // MBTA Blue Line twin rails + Wonderland & Revere Beach station canopies
+  // MBTA Blue Line rails & Wonderland / Revere Beach Station canopies
   const railBuf = createBuffers();
   for (const seg of REVERE_CITY.railways) {
     for (let i = 0; i < seg.length - 1; i++) {
@@ -593,14 +903,14 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
     }
   }
   if (railBuf.indices.length > 0) {
-    const rails = new THREE.Mesh(
-      finalizeGeometry(railBuf),
-      new THREE.MeshStandardMaterial({ color: 0x5c6470, roughness: 0.5, metalness: 0.65 })
+    parent.add(
+      new THREE.Mesh(
+        finalizeGeometry(railBuf),
+        new THREE.MeshStandardMaterial({ color: 0x5c6470, roughness: 0.5, metalness: 0.65 })
+      )
     );
-    parent.add(rails);
   }
 
-  // MBTA Blue Line Station Canopies (Wonderland & Revere Beach)
   const mbtaBlue = new THREE.MeshStandardMaterial({ color: 0x003da5, roughness: 0.4 });
   const stationSteel = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.45, metalness: 0.5 });
   for (const [sx, sz, rot] of [
@@ -624,9 +934,6 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
   }
 }
 
-/**
- * Places live-cycling 3D traffic signals & crisp painted crosswalks at key Revere intersections.
- */
 function buildIntersections(parent: THREE.Group): {
   redMat: THREE.MeshBasicMaterial;
   yellowMat: THREE.MeshBasicMaterial;
@@ -640,14 +947,14 @@ function buildIntersections(parent: THREE.Group): {
   const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0.85 });
 
   const spots = [
-    [773, 415], // Revere Beach Blvd x Shirley Ave
-    [776, 290], // Revere Beach Blvd mid
-    [835, -245], // Wonderland Blvd
-    [676, 405], // Shirley Ave x Revere Beach Station
-    [-95, 185], // Bell Circle
-    [-1055, 345], // Broadway x City Hall
-    [-705, 318], // Beach St x Library
-    [572, 383], // North Shore Rd x Shirley Ave
+    [773, 415],
+    [776, 290],
+    [835, -245],
+    [676, 405],
+    [-95, 185],
+    [-1055, 345],
+    [-705, 318],
+    [572, 383],
   ];
 
   for (const [ix, iz] of spots) {
@@ -656,7 +963,6 @@ function buildIntersections(parent: THREE.Group): {
     inter.position.set(snapped.x, 0, snapped.z);
     inter.rotation.y = -snapped.heading;
 
-    // White zebra crosswalk stripes across the street
     for (let s = -4.2; s <= 4.2; s += 1.4) {
       const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 3.2), stripeMat);
       stripe.rotation.x = -Math.PI / 2;
@@ -664,7 +970,6 @@ function buildIntersections(parent: THREE.Group): {
       inter.add(stripe);
     }
 
-    // Cantilevered traffic signal mast
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.4, 8), poleMat);
     mast.position.set(6.2, 3.2, 3.2);
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 6.4, 8), poleMat);
@@ -688,9 +993,57 @@ function buildIntersections(parent: THREE.Group): {
   return { redMat, yellowMat, greenMat };
 }
 
-/**
- * Adds ~110 instanced curbside parked cars along Revere Beach Blvd, Broadway, and Shirley Ave.
- */
+function buildStreetProps(parent: THREE.Group): void {
+  // Instanced Massachusetts red fire hydrants + Revere Beach coastal benches
+  const hydrantSpots: [number, number][] = [];
+  for (const road of REVERE_CITY.roads) {
+    if (road.t > 1) continue;
+    const pts = road.p;
+    for (let i = 0; i < pts.length - 1 && hydrantSpots.length < 130; i += 4) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz);
+      if (len < 12) continue;
+      const nx = -dz / len;
+      const nz = dx / len;
+      const off = road.w * 0.5 + 1.4;
+      hydrantSpots.push([a[0] + nx * off, a[1] + nz * off]);
+    }
+  }
+
+  if (hydrantSpots.length > 0) {
+    const hydGeom = new THREE.CylinderGeometry(0.18, 0.22, 0.82, 8);
+    const hydMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.25 });
+    const hyds = new THREE.InstancedMesh(hydGeom, hydMat, hydrantSpots.length);
+    const dummy = new THREE.Object3D();
+    hydrantSpots.forEach(([x, z], i) => {
+      dummy.position.set(x, 0.42, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      hyds.setMatrixAt(i, dummy.matrix);
+    });
+    parent.add(hyds);
+  }
+
+  // Coastal benches along Revere Beach Blvd promenade
+  const benchCount = 28;
+  const benchGeom = new THREE.BoxGeometry(0.75, 0.55, 2.2);
+  const benchMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.85 });
+  const benches = new THREE.InstancedMesh(benchGeom, benchMat, benchCount);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < benchCount; i++) {
+    const z = -660 + i * 52;
+    const x = 795 + Math.sin(z * 0.0028) * 28;
+    dummy.position.set(x, 0.35, z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    benches.setMatrixAt(i, dummy.matrix);
+  }
+  parent.add(benches);
+}
+
 function buildParkedCars(parent: THREE.Group): void {
   const spots: [number, number, number][] = [];
   for (const road of REVERE_CITY.roads) {
@@ -718,13 +1071,16 @@ function buildParkedCars(parent: THREE.Group): void {
   const count = spots.length;
   if (count === 0) return;
 
-  const bodyGeom = new THREE.BoxGeometry(1.85, 0.72, 4.1);
-  const bodyMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.35 });
-  const bodies = new THREE.InstancedMesh(bodyGeom, bodyMat, count);
-
-  const cabinGeom = new THREE.BoxGeometry(1.56, 0.52, 2.0);
-  const cabinMat = new THREE.MeshStandardMaterial({ color: 0x1c2733, roughness: 0.18, metalness: 0.75 });
-  const cabins = new THREE.InstancedMesh(cabinGeom, cabinMat, count);
+  const bodies = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.85, 0.72, 4.1),
+    new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.35 }),
+    count
+  );
+  const cabins = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.56, 0.52, 2.0),
+    new THREE.MeshStandardMaterial({ color: 0x1c2733, roughness: 0.18, metalness: 0.75 }),
+    count
+  );
 
   const palette = [0x3b4856, 0xcbd5e1, 0x1e293b, 0x7f1d1d, 0x264653, 0xe2e8f0, 0x475569];
   const dummy = new THREE.Object3D();
@@ -790,9 +1146,11 @@ function buildStreetlights(
   const count = lampPositions.length;
   if (count === 0) return;
 
-  const poleGeom = new THREE.CylinderGeometry(0.1, 0.15, 7.2, 6);
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.55, metalness: 0.65 });
-  const poles = new THREE.InstancedMesh(poleGeom, poleMat, count);
+  const poles = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.1, 0.15, 7.2, 6),
+    new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.55, metalness: 0.65 }),
+    count
+  );
   const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.4, 8, 8), lampGlowMaterial, count);
 
   const dummy = new THREE.Object3D();
@@ -831,14 +1189,14 @@ function buildParkTrees(parent: THREE.Group): void {
     cx /= poly.length;
     cz /= poly.length;
     const count = Math.min(6, Math.max(2, Math.floor(poly.length / 3)));
-    for (let i = 0; i < count && spots.length < 250; i++) {
+    for (let i = 0; i < count && spots.length < 260; i++) {
       const p = poly[Math.floor(rand() * poly.length)];
       const mix = 0.25 + rand() * 0.55;
       spots.push([cx + (p[0] - cx) * mix, cz + (p[1] - cz) * mix, 0.78 + rand() * 0.65]);
     }
   }
 
-  for (let z = -720; z <= 780 && spots.length < 310; z += 56) {
+  for (let z = -720; z <= 780 && spots.length < 320; z += 56) {
     spots.push([806 + (rand() - 0.5) * 6, z, 0.8 + rand() * 0.4]);
   }
 
@@ -940,7 +1298,7 @@ export async function buildRevereWorld(
   const group = new THREE.Group();
   const { worldW, worldD } = REVERE_CITY.meta;
 
-  onProgress?.(18, 'Loading ultra-HD 2023 MassGIS aerial orthophotos…');
+  onProgress?.(16, 'Loading 2023 MassGIS aerial orthophotos of Revere…');
 
   const loader = new THREE.TextureLoader();
   const aerialTex = await new Promise<THREE.Texture>((resolve) => {
@@ -1008,17 +1366,30 @@ export async function buildRevereWorld(
   oceanMesh.position.set(worldW / 2 + 1890, -0.15, 0);
   group.add(oceanMesh);
 
-  onProgress?.(44, 'Constructing 3,931 Revere storefronts & New England roofs…');
+  onProgress?.(42, 'Constructing 3,931 Revere houses with porches, eaves & chimneys…');
 
   const buildingsGroup = new THREE.Group();
-  const wallBatches: GeomBuffers[] = Array.from({ length: 6 }, () => createBuffers());
+  const wallBatches: GeomBuffers[] = Array.from({ length: FACADE_STYLE_COUNT }, () =>
+    createBuffers()
+  );
   const flatRoofBuf = createBuffers();
   const pitchedRoofBuf = createBuffers();
+  const trimPorchBuf = createBuffers();
+  const chimneyBrickBuf = createBuffers();
+  const awningBuf = createBuffers();
   const collider = new SpatialColliderGrid();
 
   for (const b of REVERE_CITY.buildings) {
-    const styleIdx = Math.max(0, Math.min(5, b.s | 0));
-    appendBuildingToBuffers(b, wallBatches[styleIdx], flatRoofBuf, pitchedRoofBuf);
+    const styleIdx = pickFacadeStyle(b);
+    appendBuildingArchitecture(
+      b,
+      wallBatches[styleIdx],
+      flatRoofBuf,
+      pitchedRoofBuf,
+      trimPorchBuf,
+      chimneyBrickBuf,
+      awningBuf
+    );
 
     let minX = Infinity;
     let maxX = -Infinity;
@@ -1030,11 +1401,11 @@ export async function buildRevereWorld(
       if (p[1] < minZ) minZ = p[1];
       if (p[1] > maxZ) maxZ = p[1];
     }
-    collider.add({ minX, maxX, minZ, maxZ, pts: b.p });
+    collider.add({ minX, maxX, minZ, maxZ, pts: b.p, addr: b.ad });
   }
 
   const buildingMaterials: THREE.MeshStandardMaterial[] = [];
-  for (let s = 0; s < 6; s++) {
+  for (let s = 0; s < FACADE_STYLE_COUNT; s++) {
     if (wallBatches[s].indices.length === 0) continue;
     const { map, emissiveMap } = createBuildingFacadeTextures(s);
     const mat = new THREE.MeshStandardMaterial({
@@ -1042,8 +1413,8 @@ export async function buildRevereWorld(
       emissive: new THREE.Color(0xffd088),
       emissiveMap,
       emissiveIntensity: 0.5,
-      roughness: s === 0 ? 0.45 : 0.82,
-      metalness: s === 0 ? 0.25 : 0.04,
+      roughness: s === 0 ? 0.44 : 0.82,
+      metalness: s === 0 ? 0.24 : 0.04,
     });
     buildingMaterials.push(mat);
     const mesh = new THREE.Mesh(finalizeGeometry(wallBatches[s]), mat);
@@ -1052,6 +1423,7 @@ export async function buildRevereWorld(
     buildingsGroup.add(mesh);
   }
 
+  // Batched Flat Roofs + Pitched Shingle Roofs + White Porches/Columns/Balconies + Brick Chimneys + Storefront Awnings
   const flatRoofMesh = new THREE.Mesh(
     finalizeGeometry(flatRoofBuf),
     new THREE.MeshStandardMaterial({ color: 0x4c525a, roughness: 0.92, metalness: 0.06 })
@@ -1062,16 +1434,49 @@ export async function buildRevereWorld(
   if (pitchedRoofBuf.indices.length > 0) {
     const pitchedRoofMesh = new THREE.Mesh(
       finalizeGeometry(pitchedRoofBuf),
-      new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.92, metalness: 0.05 })
+      new THREE.MeshStandardMaterial({ color: 0x393c42, roughness: 0.92, metalness: 0.05 })
     );
     pitchedRoofMesh.castShadow = true;
     pitchedRoofMesh.receiveShadow = true;
     buildingsGroup.add(pitchedRoofMesh);
   }
 
+  if (trimPorchBuf.indices.length > 0) {
+    const trimMesh = new THREE.Mesh(
+      finalizeGeometry(trimPorchBuf),
+      new THREE.MeshStandardMaterial({ color: 0xedeae2, roughness: 0.78, metalness: 0.04 })
+    );
+    trimMesh.castShadow = true;
+    trimMesh.receiveShadow = true;
+    buildingsGroup.add(trimMesh);
+  }
+
+  if (chimneyBrickBuf.indices.length > 0) {
+    const chimMesh = new THREE.Mesh(
+      finalizeGeometry(chimneyBrickBuf),
+      new THREE.MeshStandardMaterial({ color: 0x8b4437, roughness: 0.9, metalness: 0.02 })
+    );
+    chimMesh.castShadow = true;
+    chimMesh.receiveShadow = true;
+    buildingsGroup.add(chimMesh);
+  }
+
+  if (awningBuf.indices.length > 0) {
+    const awnMesh = new THREE.Mesh(
+      finalizeGeometry(awningBuf),
+      new THREE.MeshStandardMaterial({
+        color: 0x1e4e5f,
+        map: createStripedAwningTexture(),
+        roughness: 0.85,
+      })
+    );
+    awnMesh.castShadow = true;
+    buildingsGroup.add(awnMesh);
+  }
+
   group.add(buildingsGroup);
 
-  onProgress?.(68, 'Mounting real Revere business signs, awnings & Beach pavilions…');
+  onProgress?.(72, 'Adding storefronts, Beach pavilions, hydrants & traffic…');
 
   const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks();
   group.add(sidewalksMesh, roadsMesh);
@@ -1079,6 +1484,7 @@ export async function buildRevereWorld(
   buildRealRevereStorefronts(buildingsGroup);
   buildRevereBeachPavilions(group);
   const trafficSignals = buildIntersections(group);
+  buildStreetProps(group);
   buildParkedCars(group);
 
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a });
@@ -1091,7 +1497,7 @@ export async function buildRevereWorld(
   const checkpointMesh = buildCheckpointGate();
   group.add(checkpointMesh);
 
-  onProgress?.(90, 'Spawning Revere traffic & coastal atmosphere…');
+  onProgress?.(94, 'Ready to drive Revere!');
 
   const setMapLayer = (mode: MapLayerMode) => {
     const roadMat = roadsMesh.material as THREE.MeshStandardMaterial;
@@ -1136,7 +1542,6 @@ export async function buildRevereWorld(
     oceanTex.offset.x += dt * 0.04;
     oceanTex.offset.y += dt * 0.018;
 
-    // Live traffic light cycling every 10 seconds
     const cycle = elapsed % 10;
     trafficSignals.greenMat.color.setHex(cycle < 5.5 ? 0x22c55e : 0x0d2b18);
     trafficSignals.yellowMat.color.setHex(cycle >= 5.5 && cycle < 7.2 ? 0xfacc15 : 0x332707);

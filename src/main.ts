@@ -720,21 +720,10 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  // Boot straight into 3D Car Drive on Google Photorealistic 3D Revere!
-  const canUseGoogle =
-    googleDrive.hasApiKey() && window.location.protocol.startsWith('http');
-
+  // Boot straight into 100% local Revere 3D (Zero API calls! Google 3D & Street View load only on-demand)
   topbar.classList.remove('hidden');
   bottomHud.classList.remove('hidden');
-
-  if (canUseGoogle) {
-    setProgress(70, 'Spawning your 3D car on Photorealistic Revere Beach Blvd…');
-    await switchView('google3d');
-    setProgress(100, 'Ready!');
-    loadingOverlay.classList.add('hidden');
-  } else {
-    await switchView('arcade');
-  }
+  await switchView('arcade');
 
   // Main animation loop
   const desiredCamPos = new THREE.Vector3();
@@ -895,8 +884,11 @@ async function bootstrap(): Promise<void> {
     if (streetPollTimer > 0.25) {
       streetPollTimer = 0;
       const nearest = snapToNearestRoad(car.x, car.z, false);
+      const nearAddr = world.collider.getNearestAddress(car.x, car.z);
       streetEl.textContent = car.inWater
         ? 'Massachusetts Bay Surf'
+        : nearAddr
+        ? nearAddr
         : nearest.distSq < 900
         ? nearest.roadName
         : 'Off-Road · Revere';
