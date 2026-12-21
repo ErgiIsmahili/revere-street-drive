@@ -565,22 +565,34 @@ async function bootstrap(): Promise<void> {
   setTouchVisible(isTouchDevice);
   toggleTouchInput.addEventListener('change', () => setTouchVisible(toggleTouchInput.checked));
 
+  // Block accidental iOS Safari pinch/double-tap zoom on the driving HUD
+  const blockZoomGesture = (e: Event) => e.preventDefault();
+  document.addEventListener('gesturestart', blockZoomGesture, { passive: false });
+  document.addEventListener('gesturechange', blockZoomGesture, { passive: false });
+  document.addEventListener('gestureend', blockZoomGesture, { passive: false });
+
   const bindHoldButton = (id: string, key: keyof DriveInputs) => {
     const el = document.getElementById(id)!;
+    const activePointers = new Set<number>();
+    const sync = () => {
+      const held = activePointers.size > 0;
+      inputs[key] = held;
+      el.classList.toggle('pressed', held);
+    };
     const on = (e: PointerEvent) => {
       e.preventDefault();
+      activePointers.add(e.pointerId);
       try {
         el.setPointerCapture(e.pointerId);
       } catch {
         // Ignore
       }
-      inputs[key] = true;
-      el.classList.add('pressed');
+      sync();
     };
     const off = (e: PointerEvent) => {
       e.preventDefault();
-      inputs[key] = false;
-      el.classList.remove('pressed');
+      activePointers.delete(e.pointerId);
+      sync();
     };
     el.addEventListener('pointerdown', on);
     el.addEventListener('pointerup', off);
@@ -685,14 +697,14 @@ async function bootstrap(): Promise<void> {
     const fwdX = Math.sin(car.heading);
     const fwdZ = -Math.cos(car.heading);
     let targetRoll = 0;
-    const portraitFovBoost = camera.aspect < 1 ? Math.min(18, (1 - camera.aspect) * 28) : 0;
+    const portraitFovBoost = camera.aspect < 1 ? Math.min(16, (1 - camera.aspect) * 24) : 0;
 
     if (cameraMode === 'chase') {
       const absSpeed = Math.abs(car.speed);
-      const dist = 10.6 + Math.min(7.5, absSpeed * 0.085);
-      const height = 4.75 + Math.min(2.2, absSpeed * 0.024);
+      const dist = 10.8 + Math.min(3.8, absSpeed * 0.045);
+      const height = 4.75 + Math.min(1.2, absSpeed * 0.015);
       desiredCamPos.set(car.x - fwdX * dist, height, car.z - fwdZ * dist);
-      desiredLook.set(car.x + fwdX * (15.5 + absSpeed * 0.12), 1.95, car.z + fwdZ * (15.5 + absSpeed * 0.12));
+      desiredLook.set(car.x + fwdX * (15.5 + Math.min(8, absSpeed * 0.09)), 1.95, car.z + fwdZ * (15.5 + Math.min(8, absSpeed * 0.09)));
       if (camPos.distanceToSquared(desiredCamPos) > 1600) {
         camPos.copy(desiredCamPos);
         camTarget.copy(desiredLook);
@@ -700,8 +712,8 @@ async function bootstrap(): Promise<void> {
         camPos.lerp(desiredCamPos, Math.min(1, dt * 7.5));
         camTarget.lerp(desiredLook, Math.min(1, dt * 11.0));
       }
-      const targetFov = 62 + portraitFovBoost + Math.min(20, absSpeed * 0.24) + (car.isBoosting ? 7 : 0);
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+      const targetFov = 62 + portraitFovBoost + Math.min(10, absSpeed * 0.12) + (car.isBoosting ? 4 : 0);
+      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4.5);
       camera.updateProjectionMatrix();
       targetRoll = THREE.MathUtils.clamp(
         -car.steerAngle * Math.min(1, absSpeed / 26) * (car.isDrifting ? 0.085 : 0.045),

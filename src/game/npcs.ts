@@ -20,9 +20,16 @@ interface NpcAgent {
   phase: number;
   x: number;
   z: number;
+  // Smoothed world position & sidewalk offset so NPCs NEVER teleport on corners or dodges!
+  renderX: number;
+  renderZ: number;
+  offX: number;
+  offZ: number;
   heading: number;
   dodgeX: number;
   dodgeZ: number;
+  targetDodgeX: number;
+  targetDodgeZ: number;
   dodgeTimer: number;
   beachAnchorX: number;
   beachAnchorZ: number;
@@ -47,13 +54,18 @@ const SHIRT_COLORS = [
 const PANTS_COLORS = [0x1e293b, 0x2b3e58, 0x3f3f46, 0x57534e, 0x172554, 0x6b5b47];
 const HAIR_COLORS = [0x1a1412, 0x3b281c, 0x6b4423, 0xb88b4a, 0x8b8e94, 0x7c2d12];
 
+function shortestAngleDiff(from: number, to: number): number {
+  let d = (to - from + Math.PI) % (Math.PI * 2);
+  if (d < 0) d += Math.PI * 2;
+  return d - Math.PI;
+}
+
 export class NpcSystem {
   public group = new THREE.Group();
   private agents: NpcAgent[] = [];
   private roadList: RoadData[] = [];
   private recycleTimer = 0;
 
-  // Shared geometries for ultra-fast mobile rendering
   private headGeom = new THREE.SphereGeometry(0.16, 8, 7);
   private capGeom = new THREE.CylinderGeometry(0.165, 0.17, 0.08, 8);
   private torsoGeom = new THREE.BoxGeometry(0.42, 0.56, 0.24);
@@ -63,8 +75,16 @@ export class NpcSystem {
 
   constructor(scene: THREE.Scene, count = 68) {
     this.shadowGeom.rotateX(-Math.PI / 2);
-    // Keep roads with decent sidewalk segments
-    this.roadList = REVERE_CITY.roads.filter((r) => r.p.length >= 2);
+    // Only roads with meaningful length & valid segments (avoids zero-length segment jumps)
+    this.roadList = REVERE_CITY.roads.filter((r) => {
+      if (r.p.length < 2) return false;
+      if (r.t === 0 && r.w >= 13 && !r.n.toLowerCase().includes('beach')) return false;
+      let len = 0;
+      for (let i = 0; i < r.p.length - 1; i++) {
+        len += Math.hypot(r.p[i + 1][0] - r.p[i][0], r.p[i + 1][1] - r.p[i][1]);
+      }
+      return len >= 24;
+    });
 
     const shadowMat = new THREE.MeshBasicMaterial({
       color: 0x05080d,
@@ -103,7 +123,6 @@ export class NpcSystem {
       shadow.position.y = 0.08;
       root.add(shadow);
 
-      // Legs pivoted at hip
       const leftLeg = new THREE.Mesh(this.limbGeom, pantsMat);
       leftLeg.position.set(-0.11, 0.36, 0);
       leftLeg.castShadow = true;
@@ -111,18 +130,15 @@ export class NpcSystem {
       rightLeg.position.set(0.11, 0.36, 0);
       rightLeg.castShadow = true;
 
-      // Torso
       const torso = new THREE.Mesh(this.torsoGeom, shirtMat);
       torso.position.set(0, 0.96, 0);
       torso.castShadow = true;
 
-      // Arms
       const leftArm = new THREE.Mesh(this.armGeom, shirtMat);
       leftArm.position.set(-0.28, 0.94, 0);
       const rightArm = new THREE.Mesh(this.armGeom, shirtMat);
       rightArm.position.set(0.28, 0.94, 0);
 
-      // Head + hair/cap
       const head = new THREE.Mesh(this.headGeom, skinMat);
       head.position.set(0, 1.42, 0);
       head.castShadow = true;
@@ -133,7 +149,7 @@ export class NpcSystem {
       body.add(leftLeg, rightLeg, torso, leftArm, rightArm, head, hair);
       this.group.add(root);
 
-      const agent: NpcAgent = {
+      this.agents.push({
         root,
         leftLeg,
         rightLeg,
@@ -150,51 +166,67 @@ export class NpcSystem {
         phase: i * 1.13,
         x: 0,
         z: 0,
+        renderX: 0,
+        renderZ: 0,
+        offX: 0,
+        offZ: 0,
         heading: 0,
         dodgeX: 0,
         dodgeZ: 0,
+        targetDodgeX: 0,
+        targetDodgeZ: 0,
         dodgeTimer: 0,
         beachAnchorX: 0,
         beachAnchorZ: 0,
         beachAngle: i * 0.7,
-      };
-      this.agents.push(agent);
+      });
     }
 
     scene.add(this.group);
   }
 
   private placeNear(agent: NpcAgent, px: number, pz: number, initial = false): void {
-    const minDist = initial ? 18 : 65;
-    const maxDist = 230;
+    // Recycled NPCs spawn far out (175-275m away) so they never visibly pop in right ahead of the car!
+    const minDist = initial ? 22 : 175;
+    const maxDist = initial ? 235 : 285;
 
     if (agent.role === 'beach') {
-      const targetZ = pz + (Math.random() - 0.5) * 300;
+      const targetZ = pz + (Math.random() - 0.5) * 360;
       const coastX = getCoastXAtZ(targetZ);
-      // Only place beachgoers if player is reasonably near the coast
-      if (Math.abs(px - coastX) < 380) {
-        agent.beachAnchorX = coastX - 18 - Math.random() * 24;
+      const bx = coastX - 24 - Math.random() * 20;
+      const d = Math.hypot(bx - px, targetZ - pz);
+      if (d >= minDist && d <= maxDist + 60) {
+        agent.beachAnchorX = bx;
         agent.beachAnchorZ = targetZ;
-        agent.x = agent.beachAnchorX;
-        agent.z = agent.beachAnchorZ;
+        agent.x = bx;
+        agent.z = targetZ;
+        agent.renderX = bx;
+        agent.renderZ = targetZ;
+        agent.offX = 0;
+        agent.offZ = 0;
         agent.beachAngle = Math.random() * Math.PI * 2;
+        agent.heading = agent.beachAngle;
         agent.road = null;
+        agent.dodgeX = 0;
+        agent.dodgeZ = 0;
+        agent.targetDodgeX = 0;
+        agent.targetDodgeZ = 0;
+        agent.dodgeTimer = 0;
         return;
       }
     }
 
-    // Pick a nearby road segment for authentic sidewalk walking/jogging
     let bestRoad: RoadData | null = null;
     let bestSeg = 0;
-    const tries = 45;
-    for (let k = 0; k < tries; k++) {
+    for (let k = 0; k < 60; k++) {
       const road = this.roadList[Math.floor(Math.random() * this.roadList.length)];
       if (!road || road.p.length < 2) continue;
-      // Avoid highways (t === 0 with very wide asphalt like Route 1) unless Revere Beach Blvd
-      if (road.t === 0 && road.w >= 13 && !road.n.toLowerCase().includes('beach')) continue;
       const seg = Math.floor(Math.random() * (road.p.length - 1));
-      const mx = (road.p[seg][0] + road.p[seg + 1][0]) * 0.5;
-      const mz = (road.p[seg][1] + road.p[seg + 1][1]) * 0.5;
+      const a = road.p[seg];
+      const b = road.p[seg + 1];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 3) continue;
+      const mx = (a[0] + b[0]) * 0.5;
+      const mz = (a[1] + b[1]) * 0.5;
       const d = Math.hypot(mx - px, mz - pz);
       if (d >= minDist && d <= maxDist) {
         bestRoad = road;
@@ -203,15 +235,13 @@ export class NpcSystem {
       }
     }
 
-    // Fallback: deterministic scan for nearest road inside range
     if (!bestRoad) {
       let closestD = Infinity;
-      for (let i = 0; i < this.roadList.length; i += 3) {
+      for (let i = 0; i < this.roadList.length; i += 4) {
         const road = this.roadList[i];
-        if (road.p.length < 2) continue;
         const p0 = road.p[0];
         const d = Math.hypot(p0[0] - px, p0[1] - pz);
-        if (d > 14 && d < closestD) {
+        if (d >= minDist * 0.7 && d < closestD) {
           closestD = d;
           bestRoad = road;
           bestSeg = 0;
@@ -227,11 +257,23 @@ export class NpcSystem {
       agent.side = Math.random() > 0.5 ? 1 : -1;
       agent.dodgeX = 0;
       agent.dodgeZ = 0;
+      agent.targetDodgeX = 0;
+      agent.targetDodgeZ = 0;
       agent.dodgeTimer = 0;
+
       const a = bestRoad.p[bestSeg];
       const b = bestRoad.p[bestSeg + 1];
-      agent.x = a[0] + (b[0] - a[0]) * agent.t;
-      agent.z = a[1] + (b[1] - a[1]) * agent.t;
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz) || 1;
+      const sidewalkOff = bestRoad.w * 0.5 + 1.35;
+      agent.offX = (-dz / len) * agent.side * sidewalkOff;
+      agent.offZ = (dx / len) * agent.side * sidewalkOff;
+      agent.x = a[0] + dx * agent.t + agent.offX;
+      agent.z = a[1] + dz * agent.t + agent.offZ;
+      agent.renderX = agent.x;
+      agent.renderZ = agent.z;
+      agent.heading = Math.atan2((dx / len) * agent.dir, -(dz / len) * agent.dir);
     }
   }
 
@@ -243,66 +285,75 @@ export class NpcSystem {
 
   public reactToHorn(playerX: number, playerZ: number): void {
     for (const a of this.agents) {
-      const dx = a.x - playerX;
-      const dz = a.z - playerZ;
+      const dx = a.renderX - playerX;
+      const dz = a.renderZ - playerZ;
       const d = Math.hypot(dx, dz);
       if (d > 0.5 && d < 28) {
-        a.dodgeX = (dx / d) * 2.4;
-        a.dodgeZ = (dz / d) * 2.4;
-        a.dodgeTimer = 1.1;
+        a.targetDodgeX = (dx / d) * 2.1;
+        a.targetDodgeZ = (dz / d) * 2.1;
+        a.dodgeTimer = 1.25;
       }
     }
   }
 
   public update(dt: number, playerX: number, playerZ: number): void {
     this.recycleTimer += dt;
-    const shouldRecycle = this.recycleTimer > 0.7;
+    const shouldRecycle = this.recycleTimer > 0.85;
     if (shouldRecycle) this.recycleTimer = 0;
 
     for (const a of this.agents) {
-      const distPlayer = Math.hypot(a.x - playerX, a.z - playerZ);
-      if (shouldRecycle && (distPlayer > 270 || (!a.road && a.role !== 'beach'))) {
+      const distPlayer = Math.hypot(a.renderX - playerX, a.renderZ - playerZ);
+      if (shouldRecycle && (distPlayer > 310 || (!a.road && a.role !== 'beach'))) {
         this.placeNear(a, playerX, playerZ, false);
         continue;
       }
 
-      // Cull distant NPC animations for crisp mobile performance
-      const visible = distPlayer < 245;
+      const visible = distPlayer < 265;
       a.root.visible = visible;
       if (!visible) continue;
 
-      let ux = 0;
-      let uz = -1;
+      let targetHeading = a.heading;
 
       if (a.road && a.road.p.length >= 2) {
         const pts = a.road.p;
-        if (a.segIdx >= pts.length - 1) a.segIdx = 0;
+        if (a.segIdx >= pts.length - 1) a.segIdx = pts.length - 2;
+        if (a.segIdx < 0) a.segIdx = 0;
+
         const p0 = pts[a.segIdx];
         const p1 = pts[a.segIdx + 1];
         const dx = p1[0] - p0[0];
         const dz = p1[1] - p0[1];
         const segLen = Math.hypot(dx, dz);
-        if (segLen < 0.25) {
-          a.segIdx = (a.segIdx + 1) % (pts.length - 1);
+
+        if (segLen < 0.4) {
+          // Step cleanly to adjacent segment instead of wrapping back to seg 0!
+          if (a.dir === 1 && a.segIdx < pts.length - 2) {
+            a.segIdx++;
+            a.t = 0;
+          } else if (a.dir === -1 && a.segIdx > 0) {
+            a.segIdx--;
+            a.t = 1;
+          } else {
+            a.dir = a.dir === 1 ? -1 : 1;
+          }
           continue;
         }
-        ux = (dx / segLen) * a.dir;
-        uz = (dz / segLen) * a.dir;
 
-        const walkSpeed = a.dodgeTimer > 0 ? a.speed * 1.55 : a.speed;
+        const walkSpeed = a.dodgeTimer > 0 ? a.speed * 1.45 : a.speed;
         a.t += ((walkSpeed * dt) / segLen) * a.dir;
+
         if (a.t >= 1) {
-          a.t = 0;
           if (a.segIdx < pts.length - 2) {
             a.segIdx++;
+            a.t = 0;
           } else {
             a.dir = -1;
             a.t = 1;
           }
         } else if (a.t <= 0) {
-          a.t = 1;
           if (a.segIdx > 0) {
             a.segIdx--;
+            a.t = 1;
           } else {
             a.dir = 1;
             a.t = 0;
@@ -314,49 +365,70 @@ export class NpcSystem {
         const ndx = nb[0] - na[0];
         const ndz = nb[1] - na[1];
         const nlen = Math.hypot(ndx, ndz) || 1;
-        // Sidewalk normal offset cleanly outside asphalt curb
-        const nx = (-ndz / nlen) * a.side;
-        const nz = (ndx / nlen) * a.side;
-        const sidewalkOff = a.road.w * 0.5 + 1.35;
+        const ux = (ndx / nlen) * a.dir;
+        const uz = (ndz / nlen) * a.dir;
 
-        a.x = na[0] + ndx * a.t + nx * sidewalkOff;
-        a.z = na[1] + ndz * a.t + nz * sidewalkOff;
-        a.heading = Math.atan2(ux, -uz);
+        // Smoothly interpolate sidewalk offset so turning a corner NEVER teleports across the curb!
+        const sidewalkOff = a.road.w * 0.5 + 1.35;
+        const desiredOffX = (-ndz / nlen) * a.side * sidewalkOff;
+        const desiredOffZ = (ndx / nlen) * a.side * sidewalkOff;
+        const offLerp = Math.min(1, dt * 4.5);
+        a.offX += (desiredOffX - a.offX) * offLerp;
+        a.offZ += (desiredOffZ - a.offZ) * offLerp;
+
+        a.x = na[0] + ndx * a.t + a.offX;
+        a.z = na[1] + ndz * a.t + a.offZ;
+        targetHeading = Math.atan2(ux, -uz);
       } else {
-        // Beach stroller meandering along Revere Beach / Point of Pines sand
         a.beachAngle += Math.sin(a.phase * 0.25) * dt * 0.45;
-        ux = Math.sin(a.beachAngle);
-        uz = -Math.cos(a.beachAngle);
+        const ux = Math.sin(a.beachAngle);
+        const uz = -Math.cos(a.beachAngle);
         a.x += ux * a.speed * dt;
         a.z += uz * a.speed * dt;
-        // Keep within beach strip near anchor
         const coastX = getCoastXAtZ(a.z);
-        if (a.x > coastX - 6) a.beachAngle = -Math.PI * 0.5;
-        if (a.x < coastX - 48) a.beachAngle = Math.PI * 0.5;
-        a.heading = Math.atan2(ux, -uz);
+        if (a.x > coastX - 10) a.beachAngle = -Math.PI * 0.5;
+        if (a.x < coastX - 52) a.beachAngle = Math.PI * 0.5;
+        targetHeading = Math.atan2(ux, -uz);
       }
 
-      // Dodge away smoothly if player car drives right up to them
-      if (distPlayer < 8.5 && distPlayer > 0.05) {
-        const awayX = (a.x - playerX) / distPlayer;
-        const awayZ = (a.z - playerZ) / distPlayer;
-        a.dodgeX = awayX * 2.2;
-        a.dodgeZ = awayZ * 2.2;
-        a.dodgeTimer = Math.max(a.dodgeTimer, 0.85);
+      // Smoothly step aside if player car approaches — NEVER snap instantly!
+      if (distPlayer < 9.5 && distPlayer > 0.1) {
+        const awayX = (a.renderX - playerX) / distPlayer;
+        const awayZ = (a.renderZ - playerZ) / distPlayer;
+        a.targetDodgeX = awayX * 2.0;
+        a.targetDodgeZ = awayZ * 2.0;
+        a.dodgeTimer = Math.max(a.dodgeTimer, 0.9);
       }
       if (a.dodgeTimer > 0) {
         a.dodgeTimer = Math.max(0, a.dodgeTimer - dt);
       } else {
-        a.dodgeX *= Math.max(0, 1 - dt * 3.5);
-        a.dodgeZ *= Math.max(0, 1 - dt * 3.5);
+        a.targetDodgeX = 0;
+        a.targetDodgeZ = 0;
+      }
+      const dodgeLerp = Math.min(1, dt * 3.8);
+      a.dodgeX += (a.targetDodgeX - a.dodgeX) * dodgeLerp;
+      a.dodgeZ += (a.targetDodgeZ - a.dodgeZ) * dodgeLerp;
+
+      // Smooth final render coordinates (clamped step speed guarantees zero visual teleports)
+      const goalX = a.x + a.dodgeX;
+      const goalZ = a.z + a.dodgeZ;
+      const moveX = goalX - a.renderX;
+      const moveZ = goalZ - a.renderZ;
+      const moveD = Math.hypot(moveX, moveZ);
+      const maxStep = (a.speed * 2.4 + 2.5) * dt;
+      if (moveD > maxStep && moveD < 40) {
+        a.renderX += (moveX / moveD) * maxStep;
+        a.renderZ += (moveZ / moveD) * maxStep;
+      } else {
+        a.renderX = goalX;
+        a.renderZ = goalZ;
       }
 
-      const drawX = a.x + a.dodgeX;
-      const drawZ = a.z + a.dodgeZ;
+      // Smooth heading turn
+      a.heading += shortestAngleDiff(a.heading, targetHeading) * Math.min(1, dt * 6.5);
 
-      // Animate walk / jog stride
       const strideFreq = a.role === 'jogger' ? 11.5 : 7.2;
-      a.phase += dt * strideFreq * (a.dodgeTimer > 0 ? 1.4 : 1.0);
+      a.phase += dt * strideFreq * (a.dodgeTimer > 0 ? 1.35 : 1.0);
       const swingAmp = a.role === 'jogger' ? 0.72 : 0.44;
       const swing = Math.sin(a.phase) * swingAmp;
       a.leftLeg.rotation.x = swing;
@@ -365,7 +437,7 @@ export class NpcSystem {
       a.rightArm.rotation.x = swing * 0.85;
       a.body.position.y = Math.abs(Math.cos(a.phase)) * (a.role === 'jogger' ? 0.11 : 0.045);
 
-      a.root.position.set(drawX, 0.14, drawZ);
+      a.root.position.set(a.renderX, 0.14, a.renderZ);
       a.root.rotation.y = -a.heading;
     }
   }
