@@ -12,8 +12,6 @@ import {
 import {
   FACADE_STYLE_COUNT,
   PHOTO_TINT_BASE_LINEAR,
-  PHOTO_TINT_STYLE,
-  PHOTO_TINT_STYLE_ALT,
   createBuildingFacadeTextures,
   createGroundDetailTexture,
   createOceanShaderMaterial,
@@ -23,12 +21,13 @@ import {
   createResidentialAsphaltTexture,
   createRoadAsphaltTexture,
   createSidewalkTexture,
-  createStorefrontSignTexture,
   createStripedAwningTexture,
   createTreeBarkTexture,
   createTreeFoliageTexture,
   createUrbanGroundTexture,
+  isPhotoTintStyleIndex,
 } from './textures';
+import { buildBrandedBuildings } from './brandBuildings';
 import aerialMapUrl from '../assets/revere-aerial.jpg';
 
 export type MapLayerMode = 'hybrid' | 'satellite' | 'street';
@@ -570,30 +569,133 @@ const NEW_ENGLAND_SIDING_PALETTE = [
 ];
 
 function isPhotoTintStyle(styleIdx: number): boolean {
-  return styleIdx === PHOTO_TINT_STYLE || styleIdx === PHOTO_TINT_STYLE_ALT;
+  return isPhotoTintStyleIndex(styleIdx);
 }
+
+const MODERN_DARK_BRANDS = new Set([
+  'mcdonalds',
+  'tacobell',
+  'wendys',
+  'starbucks',
+  'verizon',
+  'harley',
+  'dryft',
+  'fineline',
+  'nicksbistro',
+  'missionbeach',
+  'amazon',
+]);
+
+const PLAZA_STUCCO_BRANDS = new Set([
+  'marketbasket',
+  'stopandshop',
+  'target',
+  'bjs',
+  'burlington',
+  'marshalls',
+  'pricerite',
+  'cvs',
+  'walgreens',
+  'dollartree',
+  'dollargeneral',
+  'dunkin',
+  'popeyes',
+  'ihop',
+  'kellys',
+  'seveneleven',
+  'boa',
+  'easternbank',
+  'tmobile',
+  'pearlevision',
+  'extraspace',
+  'planetfitness',
+  'advanceauto',
+]);
 
 function pickFacadeStyle(b: BuildingData): number {
   const arch = b.a ?? 3;
   const col = b.c ?? 0;
-  if (arch === 0) return 0; // Beachfront tower
-  if (arch === 1) return 1; // Brick commercial storefront
-  if (arch === 5) return 2; // Brick apartment
-  if (arch === 6) return 7; // Detached garage (overhead door + solid siding)
+  const br = b.br;
+  const bk = b.bk;
+  const cx = b.ob ? b.ob[0] : b.p[0][0];
+  const cz = b.ob ? b.ob[1] : b.p[0][1];
 
-  // Houses with audited Mapillary siding color split between clapboard Colonial & shingle/vinyl multi
-  if (b.wc !== undefined) {
-    if (arch === 7 && col % 2 === 0) return 6; // Ranch with garage door still keeps ranch layout on half
-    return arch === 2 || arch === 4 || col % 2 === 1 ? PHOTO_TINT_STYLE_ALT : PHOTO_TINT_STYLE;
+  // 1. Branded civic, fire, church, school, hotel & chain architectural matches
+  if (br === 'fire') return 10; // Classic red-brick Revere firehouse with red bay doors
+  if (br === 'cityhall' || br === 'library' || br === 'police' || bk === 'civic') return 8; // Limestone civic
+  if (br === 'church' || bk === 'church') return 13; // Stone & stained-glass church
+  if (br === 'school' || bk === 'school') return 12; // Warm ochre institutional brick school
+  if (arch === 8 || bk === 'industrial') return 9; // Corrugated steel warehouse / auto shop
+
+  // 2. Beachfront Towers & Hotels (4 distinct designs!)
+  if (arch === 0) {
+    if (bk === 'hotel' || br === 'springhill' || br === 'fourpoints' || br === 'hampton' || br === 'comfortinn' || br === 'holidayinn') {
+      return 1; // Warm sand/limestone coastal hotel
+    }
+    const lowerName = (b.n ?? '').toLowerCase();
+    if (lowerName.includes('eliot') || lowerName.includes('ryder') || lowerName.includes('beachmont')) return 2;
+    if (lowerName.includes('modera') || lowerName.includes('amaya') || lowerName.includes('point of pines')) return 3;
+    return col % 4; // 0=white glass, 1=sand limestone, 2=dark slate glass, 3=coastal brick tower
   }
 
-  // Non-audited houses (Point of Pines, Beachmont, West/North Revere): rich authentic Northeast Revere mix!
-  if (arch === 7) return col % 3 === 0 ? PHOTO_TINT_STYLE : 6; // Ranch w/ garage door & picture window
-  if (arch === 4) return col % 3 === 0 ? 4 : col % 3 === 1 ? PHOTO_TINT_STYLE_ALT : PHOTO_TINT_STYLE; // Cedar shingle Cape + painted Capes
-  if (arch === 2) return col % 2 === 0 ? 5 : PHOTO_TINT_STYLE_ALT; // Triple-decker vinyl / shingle
-  // Colonial / 2-family mix
-  const colonialStyles = [PHOTO_TINT_STYLE, 3, PHOTO_TINT_STYLE_ALT, 5, 4];
-  return colonialStyles[col % colonialStyles.length];
+  // 3. Commercial, Chains, Plazas & Storefronts (4 distinct commercial styles!)
+  if (arch === 1) {
+    if (br && MODERN_DARK_BRANDS.has(br)) return 7; // Dark slate & cedar wood-slat modern commercial
+    if (br && PLAZA_STUCCO_BRANDS.has(br)) return 6; // Northgate / Squire Rd cream EIFS plaza stucco
+    if (b.tn && b.tn.length >= 2) return 6; // Multi-tenant shopping center plaza
+    // Large modern commercial buildings on Squire Rd / Northgate / Furlong Dr -> stucco or modern slate
+    const isNorthgateCorridor = cz < -700 && cx < -200;
+    if (isNorthgateCorridor || (b.ob && b.ob[4] * b.ob[5] > 160)) {
+      return col % 3 === 0 ? 7 : 6;
+    }
+    // Broadway & Shirley Ave varied commercial row (mix red brick, buff brick, stucco & modern storefronts!)
+    const rowStyles = [4, 5, 6, 4, 7, 5];
+    return rowStyles[col % rowStyles.length];
+  }
+
+  // 4. Brick Apartments & Multi-Unit Buildings (3 distinct masonry styles!)
+  if (arch === 5) {
+    if (bk === 'hotel') return 1;
+    const aptStyles = [11, 12, 3, 11, 12];
+    return aptStyles[col % aptStyles.length];
+  }
+
+  // 5. Detached Garage / Carriage Shed
+  if (arch === 6) return 25;
+
+  // 6. RESIDENTIAL HOMES (11 distinct house designs, 6 with per-house Mapillary photo color tinting!)
+  const isPointOfPines = cz < -1200 && cx > 350;
+
+  if (arch === 7) {
+    // West/North Revere Ranches & Split-Levels: brick-front ranch, raised ranch, side-hall & modern dark-trim
+    const ranchStyles = b.wc !== undefined ? [15, 22, 19, 23, 14] : [22, 23, 15, 19, 22, 23];
+    return ranchStyles[col % ranchStyles.length];
+  }
+
+  if (arch === 4) {
+    // Cape Cod & Point of Pines Beach Cottages
+    if (isPointOfPines) {
+      const popStyles = [24, 18, 19, 15, 24, 18]; // Elevated coastal flood-skirt + cedar shingle + modern dark-trim!
+      return popStyles[col % popStyles.length];
+    }
+    const capeStyles = [18, 15, 14, 19, 24, 18];
+    return capeStyles[col % capeStyles.length];
+  }
+
+  if (arch === 2) {
+    // Classic Revere Triple-Deckers & Multi-Families
+    const deckerStyles = [17, 16, 17, 19, 15, 17];
+    return deckerStyles[col % deckerStyles.length];
+  }
+
+  // Colonial / 2-Family neighborhoods: huge block-to-block architectural diversity!
+  if (b.wc !== undefined) {
+    // Audited Mapillary siding colors distributed across 6 distinct photo-tinted layouts + occasional Tudor/raised ranch
+    const photoLayouts = [14, 15, 16, 17, 18, 19, 14, 16, 15, 21];
+    return photoLayouts[col % photoLayouts.length];
+  }
+  const colonialMix = [14, 15, 16, 20, 21, 19, 18, 23, 15, 16, 14, 20];
+  return colonialMix[col % colonialMix.length];
 }
 
 function appendBuildingArchitecture(
@@ -612,8 +714,8 @@ function appendBuildingArchitecture(
   const h = b.h;
   const arch = b.a ?? 3;
   const variant = b.c ?? 0;
-  const isStorefrontStyle = arch === 0 || arch === 1;
-  const isResidentialAtlas = arch === 2 || arch === 3 || arch === 4 || arch === 6 || arch === 7;
+  const isStorefrontStyle = styleIdx <= 10;
+  const isResidentialAtlas = styleIdx >= 14;
   const roofRgb = hexToLinearRgb(b.rc ?? 0x585d63);
 
   // Determine per-house linear tint color when using one of the photo-tintable facade batches
@@ -942,7 +1044,7 @@ function appendBuildingArchitecture(
       // POST-WAR RANCH / SPLIT-LEVEL: clean brick entry stoop + low overhang
       appendOrientedBox(chimneyBrickBuf, mx + nx * 0.5, 0, mz + nz * 0.5, tx, tz, nx, nz, 2.2, 0.42, 1.0);
       appendOrientedBox(trimPorchBuf, mx + nx * 1.1, 0, mz + nz * 1.1, tx, tz, nx, nz, 1.5, 0.22, 0.48);
-    } else if (arch === 1 && len >= 4.5) {
+    } else if (arch === 1 && len >= 4.5 && !b.br && !b.n && !b.tn) {
       const awnW = Math.min(len * 0.78, 12.0);
       appendOrientedBox(awningBuf, mx + nx * 0.85, 3.25, mz + nz * 0.85, tx, tz, nx, nz, awnW, 0.35, 1.65);
     } else if (arch === 5 && len >= 5.0) {
@@ -1281,66 +1383,6 @@ function buildRoadsAndSidewalks(): { roadsMesh: THREE.Group; sidewalksMesh: THRE
   sidewalksMesh.receiveShadow = true;
 
   return { roadsMesh, sidewalksMesh };
-}
-
-function buildRealRevereStorefronts(parent: THREE.Group): void {
-  const awningTex = createStripedAwningTexture();
-  const awningGeom = new THREE.BoxGeometry(7.2, 0.16, 2.2);
-  const signGeom = new THREE.PlaneGeometry(7.4, 1.85);
-  const backingGeom = new THREE.BoxGeometry(7.6, 2.0, 0.22);
-  const backingMat = new THREE.MeshStandardMaterial({ color: 0x1a1f26, roughness: 0.6 });
-
-  for (const poi of REVERE_CITY.pois) {
-    const snapped = snapToNearestRoad(poi.x, poi.z, false);
-    const dx = snapped.x - poi.x;
-    const dz = snapped.z - poi.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist < 2 || dist > 65) continue;
-
-    const ux = dx / dist;
-    const uz = dz / dist;
-    const pullFromRoad = Math.min(dist, 9.5);
-    const sx = snapped.x - ux * pullFromRoad;
-    const sz = snapped.z - uz * pullFromRoad;
-    const faceAngle = Math.atan2(ux, uz);
-
-    const { map, awningColor } = createStorefrontSignTexture(poi.name, poi.kind);
-    const signMat = new THREE.MeshBasicMaterial({ map });
-
-    const holder = new THREE.Group();
-    holder.position.set(sx, 0, sz);
-    holder.rotation.y = faceAngle;
-
-    const box = new THREE.Mesh(backingGeom, backingMat);
-    box.position.set(0, 4.45, 0);
-    const faceFront = new THREE.Mesh(signGeom, signMat);
-    faceFront.position.set(0, 4.45, 0.13);
-    const faceBack = new THREE.Mesh(signGeom, signMat);
-    faceBack.position.set(0, 4.45, -0.13);
-    faceBack.rotation.y = Math.PI;
-    holder.add(box, faceFront, faceBack);
-
-    const awningMat = new THREE.MeshStandardMaterial({
-      color: awningColor,
-      map: awningTex,
-      roughness: 0.85,
-    });
-    const awning = new THREE.Mesh(awningGeom, awningMat);
-    awning.position.set(0, 3.15, 0.95);
-    awning.rotation.x = 0.34;
-    awning.castShadow = true;
-    holder.add(awning);
-
-    const postGeom = new THREE.CylinderGeometry(0.08, 0.09, 3.4, 6);
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x262c34, metalness: 0.5 });
-    for (const side of [-3.5, 3.5]) {
-      const post = new THREE.Mesh(postGeom, postMat);
-      post.position.set(side, 1.7, 0);
-      holder.add(post);
-    }
-
-    parent.add(holder);
-  }
 }
 
 function buildRevereBeachPavilions(parent: THREE.Group): void {
@@ -2761,6 +2803,9 @@ export async function buildRevereWorld(
   const collider = new SpatialColliderGrid();
 
   for (const b of REVERE_CITY.buildings) {
+    // Open-sided 3D gas station canopies (a === 9) are built by brandBuildings.ts so you can drive under them!
+    if (b.a === 9) continue;
+
     const styleIdx = pickFacadeStyle(b);
     appendBuildingArchitecture(
       b,
@@ -2783,24 +2828,26 @@ export async function buildRevereWorld(
       if (p[1] < minZ) minZ = p[1];
       if (p[1] > maxZ) maxZ = p[1];
     }
-    collider.add({ minX, maxX, minZ, maxZ, pts: b.p, addr: b.ad });
+    collider.add({ minX, maxX, minZ, maxZ, pts: b.p, addr: b.n || b.ad });
   }
 
   const buildingMaterials: THREE.MeshStandardMaterial[] = [];
   for (let s = 0; s < FACADE_STYLE_COUNT; s++) {
     if (wallBatches[s].indices.length === 0) continue;
     const { map, emissiveMap, roughnessMap, bumpMap } = createBuildingFacadeTextures(s);
+    const isGlassTower = s === 0 || s === 2;
+    const isMetal = s === 9;
     const mat = new THREE.MeshStandardMaterial({
       map,
       roughnessMap,
       bumpMap,
-      bumpScale: s === 0 ? 0.14 : 0.28,
+      bumpScale: isGlassTower ? 0.14 : 0.26,
       emissive: new THREE.Color(0xffd28c),
       emissiveMap,
       emissiveIntensity: 0.12,
       roughness: 1.0,
-      metalness: s === 0 ? 0.36 : 0.14,
-      envMapIntensity: s === 0 ? 1.45 : 1.18,
+      metalness: isGlassTower ? 0.38 : isMetal ? 0.44 : 0.14,
+      envMapIntensity: isGlassTower ? 1.48 : 1.18,
     });
     if (isPhotoTintStyle(s)) {
       mat.vertexColors = true;
@@ -2886,7 +2933,7 @@ export async function buildRevereWorld(
 
   group.add(buildingsGroup);
 
-  onProgress?.(72, 'Auditing roads, sidewalks, leafy trees, parking & props…');
+  onProgress?.(72, 'Building Northgate chains, local restaurants, roads & leafy trees…');
 
   const roadGrid = new RoadClearanceGrid();
   const foliageTex = createTreeFoliageTexture();
@@ -2894,7 +2941,7 @@ export async function buildRevereWorld(
   const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks();
   group.add(sidewalksMesh, roadsMesh);
 
-  buildRealRevereStorefronts(buildingsGroup);
+  buildBrandedBuildings(buildingsGroup);
   buildRevereBeachPavilions(group);
   const trafficSignals = buildIntersections(group);
   buildStreetProps(group, roadGrid, collider);

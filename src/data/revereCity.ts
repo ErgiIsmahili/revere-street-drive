@@ -24,23 +24,34 @@ export interface RoadData {
   p: [number, number][];
 }
 
+export interface TenantData {
+  n: string;
+  br?: string;
+  x: number;
+  z: number;
+}
+
 export interface BuildingData {
   h: number;
   s?: number; // legacy style
-  a?: number; // 0=tower, 1=commercial, 2=triple-decker, 3=colonial/2-fam, 4=cape/beach-cottage, 5=brick-apt, 6=garage, 7=ranch/split-level
-  c?: number; // deterministic architectural variation seed 0..15
+  a?: number; // 0=tower, 1=commercial, 2=triple-decker, 3=colonial/2-fam, 4=cape/beach-cottage, 5=brick-apt, 6=garage, 7=ranch/split-level, 8=industrial, 9=fuel-canopy
+  c?: number; // deterministic architectural variation seed 0..31
   f?: number; // street-facing angle (radians)
   ad?: string; // street address
   rc?: number; // MassGIS/USGS aerial sampled roof RGB hex
   wc?: number; // siding RGB hex audited from Mapillary street-level photos (CC BY-SA)
   ob?: [number, number, number, number, number, number]; // [cx, cz, ux, uz, halfLen, halfWid]
   p: [number, number][];
-  n?: string;
+  n?: string; // real OSM building / business name
+  br?: string; // normalized real chain / brand ID (e.g. mcdonalds, tacobell, dunkin, kellys, marketbasket)
+  bk?: string; // business / building category (fast_food, restaurant, supermarket, fuel, civic, church, school...)
+  tn?: TenantData[]; // multi-tenant shopping center / plaza bays at exact GPS coords
 }
 
 export interface PoiData {
   name: string;
   kind: string;
+  br?: string;
   x: number;
   z: number;
 }
@@ -197,6 +208,7 @@ export function getDistrictName(x: number, z: number): string {
   if (isOceanCoordinate(x, z)) return 'Massachusetts Bay';
   if (lat > 42.432 && lng > -70.978) return 'Point of Pines';
   if (lat > 42.421 && lat <= 42.433 && lng > -70.992) return 'Oak Island · North Beach';
+  if (lng < -71.006 && lat >= 42.415 && lat <= 42.434) return 'West Revere · Northgate';
   if (lat > 42.426 && lng <= -70.992 && lng > -71.015) return 'North Revere · Rumney Marsh';
   if (lat > 42.412 && lat <= 42.422 && lng > -70.995) return 'Wonderland · North Beach';
   if (lat >= 42.402 && lat <= 42.413 && lng > -70.994) return 'Revere Beach Promenade';
@@ -238,18 +250,18 @@ const RAW_LANDMARKS: {
   },
   {
     id: 'oak-island',
-    name: 'Oak Island · North Beach',
+    name: "Kelly's · Oak Island Beach",
     district: 'Oak Island · North Beach',
-    blurb: 'Northern Revere Beach stretch leading toward Point of Pines',
-    lat: 42.4258,
-    lng: -70.9845,
+    blurb: "Historic Kelly's Roast Beef (est. 1951) along northern Revere Beach",
+    lat: 42.4235,
+    lng: -70.9844,
     preferMajor: true,
   },
   {
     id: 'wonderland',
     name: 'Wonderland · Ocean Ave',
     district: 'Wonderland · North Beach',
-    blurb: 'MBTA Blue Line terminus, modern towers & beachfront hotels',
+    blurb: 'MBTA Blue Line terminus, SpringHill Suites, Starbucks & beachfront towers',
     lat: 42.4134,
     lng: -70.9916,
     preferMajor: true,
@@ -276,7 +288,7 @@ const RAW_LANDMARKS: {
     id: 'city-hall',
     name: 'Broadway · City Hall',
     district: 'Broadway · Civic Center',
-    blurb: 'Historic downtown Revere storefronts and civic center along Broadway',
+    blurb: 'Historic Revere City Hall, downtown brick storefronts, CVS & Walgreens',
     lat: 42.4084,
     lng: -71.0124,
     preferMajor: true,
@@ -292,12 +304,12 @@ const RAW_LANDMARKS: {
   },
   {
     id: 'west-revere',
-    name: 'West Revere · Northgate',
+    name: 'Northgate · Taco Bell & McDonald’s',
     district: 'West Revere · Northgate',
-    blurb: 'Suburban ranch & Cape Cod neighborhoods along Squire Road & Route 1',
-    lat: 42.4202,
-    lng: -71.0218,
-    preferMajor: false,
+    blurb: "Northgate Shopping Center on Squire Rd: McDonald's, Taco Bell, Popeyes, Market Basket & CVS",
+    lat: 42.4272,
+    lng: -71.0133,
+    preferMajor: true,
   },
   {
     id: 'north-revere',
