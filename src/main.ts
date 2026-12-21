@@ -3,9 +3,7 @@ import * as THREE from 'three';
 import {
   REVERE_LANDMARKS,
   getDistrictName,
-  latLngToWorld,
   snapToNearestRoad,
-  worldToLatLng,
 } from './data/revereCity';
 import {
   buildRevereWorld,
@@ -18,9 +16,7 @@ import { TrafficSystem } from './game/traffic';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
-import { GoogleMapsDriveEngine } from './game/googleDrive';
 
-type AppView = 'google3d' | 'streetview' | 'arcade';
 type CameraMode = 'chase' | 'hood' | 'aerial';
 type GameMode = 'roam' | 'run';
 
@@ -88,10 +84,10 @@ const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
   },
 };
 
-function compassCardinalDeg(deg: number): string {
-  const norm = ((deg % 360) + 360) % 360;
+function compassCardinal(headingRad: number): string {
+  const deg = (((headingRad * 180) / Math.PI) % 360 + 360) % 360;
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  return dirs[Math.round(norm / 45) % 8];
+  return dirs[Math.round(deg / 45) % 8];
 }
 
 function formatTime(sec: number): string {
@@ -100,74 +96,12 @@ function formatTime(sec: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
 }
 
-interface ArcadeRuntime {
-  renderer: THREE.WebGLRenderer;
-  scene: THREE.Scene;
-  camera: THREE.PerspectiveCamera;
-  skyDome: ReturnType<typeof createSkyDome>;
-  hemiLight: THREE.HemisphereLight;
-  sunLight: THREE.DirectionalLight;
-  world: CityWorld;
-  car: CarController;
-  traffic: TrafficSystem;
-  minimap: MinimapRenderer;
-  camPos: THREE.Vector3;
-  camTarget: THREE.Vector3;
-}
-
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('revere-canvas') as HTMLCanvasElement;
-  const svContainer = document.getElementById('streetview-container')!;
-  const g3dContainer = document.getElementById('google3d-container')!;
-  const cockpitOverlay = document.getElementById('cockpit-overlay')!;
-  const steeringWheelEl = document.getElementById('steering-wheel')!;
-  const mapsErrorBanner = document.getElementById('maps-error-banner')!;
-  const mapsErrorText = document.getElementById('maps-error-text')!;
-
   const loadingOverlay = document.getElementById('loading-overlay')!;
   const loadingBar = document.getElementById('loading-bar')!;
   const loadingStatus = document.getElementById('loading-status')!;
   const webglError = document.getElementById('webgl-error')!;
-
-  const topbar = document.getElementById('hud-topbar')!;
-  const bottomHud = document.getElementById('hud-bottom')!;
-  const streetEl = document.getElementById('street-name')!;
-  const districtEl = document.getElementById('district-name')!;
-  const speedEl = document.getElementById('speed-value')!;
-  const gearEl = document.getElementById('gear-value')!;
-  const boostBar = document.getElementById('boost-bar')!;
-  const camBadge = document.getElementById('camera-badge')!;
-  const driftPill = document.getElementById('drift-pill')!;
-  const compassEl = document.getElementById('compass-badge')!;
-  const minimapShell = document.getElementById('minimap-shell')!;
-  const googleCompassPill = document.getElementById('google-compass-pill')!;
-  const googleCompassDir = document.getElementById('google-compass-dir')!;
-  const googleCompassDeg = document.getElementById('google-compass-deg')!;
-  const arcadeAttribution = document.getElementById('arcade-attribution')!;
-
-  const raceHud = document.getElementById('race-hud')!;
-  const raceCpEl = document.getElementById('race-cp')!;
-  const raceTargetEl = document.getElementById('race-target')!;
-  const raceTimerEl = document.getElementById('race-timer')!;
-  const raceMetricLabel = document.getElementById('race-metric-label')!;
-  const raceScoreEl = document.getElementById('race-score')!;
-  const toastEl = document.getElementById('toast-banner')!;
-  const travelPanel = document.getElementById('travel-panel')!;
-  const settingsPanel = document.getElementById('settings-panel')!;
-  const travelList = document.getElementById('travel-list')!;
-  const googleOptionsSection = document.getElementById('google-options-section')!;
-  const arcadeOptionsSection = document.getElementById('arcade-options-section')!;
-
-  const btnViewSv = document.getElementById('btn-view-sv')!;
-  const btnViewG3d = document.getElementById('btn-view-g3d')!;
-  const btnViewArcade = document.getElementById('btn-view-arcade')!;
-  const btnCruise = document.getElementById('btn-cruise')!;
-  const btnCamCycle = document.getElementById('btn-cam-cycle')!;
-  const btnModeRoam = document.getElementById('btn-mode-roam')!;
-  const btnModeRun = document.getElementById('btn-mode-run')!;
-  const btnAudio = document.getElementById('btn-audio')!;
-  const touchControls = document.getElementById('touch-controls')!;
-  const toggleTouchInput = document.getElementById('toggle-touch') as HTMLInputElement;
 
   const isTouchDevice =
     'ontouchstart' in window ||
@@ -175,49 +109,71 @@ async function bootstrap(): Promise<void> {
     window.matchMedia('(pointer: coarse)').matches ||
     window.innerWidth <= 860;
 
-  const audio = new DrivingAudio();
-
-  let toastTimer = 0;
-  const showToast = (msg: string, duration = 2.8) => {
-    toastEl.textContent = msg;
-    toastEl.classList.remove('hidden');
-    toastTimer = duration;
-  };
-
   const setProgress = (pct: number, msg: string) => {
     loadingBar.style.width = `${pct}%`;
     loadingStatus.textContent = msg;
   };
 
-  const googleDrive = new GoogleMapsDriveEngine(svContainer, g3dContainer, {
-    onStatus: (street, detail) => {
-      streetEl.textContent = street;
-      districtEl.textContent = detail;
-    },
-    onError: (msg) => {
-      mapsErrorText.textContent = msg;
-      mapsErrorBanner.classList.remove('hidden');
-    },
-    onClearError: () => {
-      mapsErrorBanner.classList.add('hidden');
-    },
-    onToast: (msg, sec) => showToast(msg, sec ?? 2.4),
-    onCheckpointChime: () => audio.playCheckpoint(),
-    onRaceUpdate: (active, cpLabel, targetName, timerSec, distMeters) => {
-      if (activeView !== 'google3d') return;
-      raceHud.classList.toggle('hidden', !active);
-      if (active) {
-        raceCpEl.textContent = cpLabel;
-        raceTargetEl.textContent = targetName;
-        raceTimerEl.textContent = formatTime(timerSec);
-        raceMetricLabel.textContent = 'DIST';
-        raceScoreEl.textContent = `${distMeters}m`;
-      }
-    },
-  });
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !isTouchDevice,
+      powerPreference: 'high-performance',
+    });
+  } catch {
+    loadingOverlay.classList.add('hidden');
+    webglError.classList.remove('hidden');
+    return;
+  }
 
-  // Shared state
-  let activeView: AppView = 'google3d';
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(
+    62,
+    window.innerWidth / window.innerHeight,
+    0.4,
+    2800
+  );
+
+  const skyDome = createSkyDome();
+  scene.add(skyDome.mesh);
+
+  const hemiLight = new THREE.HemisphereLight(0xffe4c8, 0x3b4856, 1.0);
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(0xffc78c, 2.4);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(isTouchDevice ? 512 : 1024, isTouchDevice ? 512 : 1024);
+  sunLight.shadow.camera.near = 20;
+  sunLight.shadow.camera.far = 900;
+  const d = 140;
+  sunLight.shadow.camera.left = -d;
+  sunLight.shadow.camera.right = d;
+  sunLight.shadow.camera.top = d;
+  sunLight.shadow.camera.bottom = -d;
+  scene.add(sunLight);
+  scene.add(sunLight.target);
+
+  const world: CityWorld = await buildRevereWorld(renderer, setProgress);
+  scene.add(world.group);
+
+  const car = new CarController(scene);
+  const startStop = REVERE_LANDMARKS[0];
+  car.teleport(startStop.x, startStop.z, startStop.heading);
+
+  const traffic = new TrafficSystem(scene);
+  const minimap = new MinimapRenderer(
+    document.getElementById('minimap-canvas') as HTMLCanvasElement
+  );
+  const audio = new DrivingAudio();
+
   let cameraMode: CameraMode = 'chase';
   let timeOfDay: TimeOfDay = 'golden';
   let mapLayer: MapLayerMode = 'hybrid';
@@ -228,259 +184,129 @@ async function bootstrap(): Promise<void> {
   let runTimer = 0;
   let runScore = 0;
   let bestRunTime: number | null = null;
-  const discoveredIds = new Set<string>([REVERE_LANDMARKS[0].id]);
+  const discoveredIds = new Set<string>([startStop.id]);
 
-  // Lazy-loaded Offline Arcade Runtime
-  let arcade: ArcadeRuntime | null = null;
-  let arcadeInitPromise: Promise<ArcadeRuntime | null> | null = null;
+  // HUD Elements
+  const topbar = document.getElementById('hud-topbar')!;
+  const bottomHud = document.getElementById('hud-bottom')!;
+  const streetEl = document.getElementById('street-name')!;
+  const districtEl = document.getElementById('district-name')!;
+  const speedEl = document.getElementById('speed-value')!;
+  const gearEl = document.getElementById('gear-value')!;
+  const boostBar = document.getElementById('boost-bar')!;
+  const camBadge = document.getElementById('camera-badge')!;
+  const driftPill = document.getElementById('drift-pill')!;
+  const compassEl = document.getElementById('compass-badge')!;
+  const raceHud = document.getElementById('race-hud')!;
+  const raceCpEl = document.getElementById('race-cp')!;
+  const raceTargetEl = document.getElementById('race-target')!;
+  const raceTimerEl = document.getElementById('race-timer')!;
+  const raceScoreEl = document.getElementById('race-score')!;
+  const toastEl = document.getElementById('toast-banner')!;
+  const travelPanel = document.getElementById('travel-panel')!;
+  const settingsPanel = document.getElementById('settings-panel')!;
+  const travelList = document.getElementById('travel-list')!;
+  const btnRoam = document.getElementById('btn-mode-roam')!;
+  const btnRun = document.getElementById('btn-mode-run')!;
+  const btnCamCycle = document.getElementById('btn-cam-cycle')!;
+  const btnAudio = document.getElementById('btn-audio')!;
+  const touchControls = document.getElementById('touch-controls')!;
+  const toggleTouchInput = document.getElementById('toggle-touch') as HTMLInputElement;
 
-  const applyArcadeAtmosphere = (t: TimeOfDay) => {
+  let toastTimer = 0;
+  const showToast = (msg: string, duration = 2.8) => {
+    toastEl.textContent = msg;
+    toastEl.classList.remove('hidden');
+    toastTimer = duration;
+  };
+
+  const applyAtmosphere = (t: TimeOfDay) => {
     timeOfDay = t;
+    const p = ATMOSPHERES[t];
+    skyDome.uniforms.topColor.value.setHex(p.skyTop);
+    skyDome.uniforms.midColor.value.setHex(p.skyMid);
+    skyDome.uniforms.horizonColor.value.setHex(p.skyHorizon);
+    skyDome.uniforms.sunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
+    skyDome.uniforms.sunColor.value.setHex(p.sunColor);
+
+    scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
+    sunLight.color.setHex(p.sunColor);
+    sunLight.intensity = p.sunIntensity;
+    hemiLight.color.setHex(p.hemiSky);
+    hemiLight.groundColor.setHex(p.hemiGround);
+    hemiLight.intensity = p.hemiIntensity;
+    world.setTimeAtmosphere(t);
+    car.setHeadlightsIntensity(p.headlightOpacity);
+    traffic.setNightOpacity(p.headlightOpacity * 0.75);
     document
       .querySelectorAll('#time-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-time') === t));
-    if (!arcade) return;
-    const p = ATMOSPHERES[t];
-    arcade.skyDome.uniforms.topColor.value.setHex(p.skyTop);
-    arcade.skyDome.uniforms.midColor.value.setHex(p.skyMid);
-    arcade.skyDome.uniforms.horizonColor.value.setHex(p.skyHorizon);
-    arcade.skyDome.uniforms.sunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
-    arcade.skyDome.uniforms.sunColor.value.setHex(p.sunColor);
-    arcade.scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
-    arcade.sunLight.color.setHex(p.sunColor);
-    arcade.sunLight.intensity = p.sunIntensity;
-    arcade.hemiLight.color.setHex(p.hemiSky);
-    arcade.hemiLight.groundColor.setHex(p.hemiGround);
-    arcade.hemiLight.intensity = p.hemiIntensity;
-    arcade.world.setTimeAtmosphere(t);
-    arcade.car.setHeadlightsIntensity(p.headlightOpacity);
-    arcade.traffic.setNightOpacity(p.headlightOpacity * 0.75);
   };
 
-  const applyArcadeMapLayer = (m: MapLayerMode) => {
+  const applyMapLayer = (m: MapLayerMode) => {
     mapLayer = m;
+    world.setMapLayer(m);
     document
       .querySelectorAll('#map-layer-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-layer') === m));
-    arcade?.world.setMapLayer(m);
   };
 
-  const applyArcadeCamera = (c: CameraMode) => {
+  const applyCameraMode = (c: CameraMode) => {
     cameraMode = c;
-    if (activeView === 'arcade') {
-      camBadge.textContent = c === 'chase' ? 'CHASE' : c === 'hood' ? 'HOOD' : 'AERIAL';
-    }
+    camBadge.textContent = c === 'chase' ? 'CHASE' : c === 'hood' ? 'HOOD' : 'AERIAL';
     document
       .querySelectorAll('#camera-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-cam') === c));
   };
 
-  const ensureArcadeRuntime = async (): Promise<ArcadeRuntime | null> => {
-    if (arcade) return arcade;
-    if (arcadeInitPromise) return arcadeInitPromise;
-
-    arcadeInitPromise = (async () => {
-      loadingOverlay.classList.remove('hidden');
-      setProgress(12, 'Loading Offline 3D Revere…');
-
-      let renderer: THREE.WebGLRenderer;
-      try {
-        renderer = new THREE.WebGLRenderer({
-          canvas,
-          antialias: !isTouchDevice,
-          powerPreference: 'high-performance',
-        });
-      } catch {
-        loadingOverlay.classList.add('hidden');
-        webglError.classList.remove('hidden');
-        return null;
-      }
-
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.1;
-
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(
-        62,
-        window.innerWidth / window.innerHeight,
-        0.4,
-        2800
-      );
-
-      const skyDome = createSkyDome();
-      scene.add(skyDome.mesh);
-
-      const hemiLight = new THREE.HemisphereLight(0xffe4c8, 0x3b4856, 1.0);
-      scene.add(hemiLight);
-
-      const sunLight = new THREE.DirectionalLight(0xffc78c, 2.4);
-      sunLight.castShadow = true;
-      sunLight.shadow.mapSize.set(isTouchDevice ? 512 : 1024, isTouchDevice ? 512 : 1024);
-      sunLight.shadow.camera.near = 20;
-      sunLight.shadow.camera.far = 900;
-      const d = 140;
-      sunLight.shadow.camera.left = -d;
-      sunLight.shadow.camera.right = d;
-      sunLight.shadow.camera.top = d;
-      sunLight.shadow.camera.bottom = -d;
-      scene.add(sunLight);
-      scene.add(sunLight.target);
-
-      const world = await buildRevereWorld(renderer, setProgress);
-      scene.add(world.group);
-
-      const car = new CarController(scene);
-      car.setCarModel(googleDrive.carModelId);
-      const start = REVERE_LANDMARKS[0];
-      car.teleport(start.x, start.z, start.heading);
-
-      const traffic = new TrafficSystem(scene);
-      const minimap = new MinimapRenderer(
-        document.getElementById('minimap-canvas') as HTMLCanvasElement
-      );
-
-      arcade = {
-        renderer,
-        scene,
-        camera,
-        skyDome,
-        hemiLight,
-        sunLight,
-        world,
-        car,
-        traffic,
-        minimap,
-        camPos: new THREE.Vector3(car.x, 12, car.z + 22),
-        camTarget: new THREE.Vector3(car.x, 2, car.z),
-      };
-
-      applyArcadeAtmosphere(timeOfDay);
-      applyArcadeMapLayer(mapLayer);
-      setProgress(100, 'Offline 3D ready!');
-      setTimeout(() => loadingOverlay.classList.add('hidden'), 180);
-      return arcade;
-    })();
-
-    return arcadeInitPromise;
+  const cycleCamera = () => {
+    const order: CameraMode[] = ['chase', 'hood', 'aerial'];
+    const next = order[(order.indexOf(cameraMode) + 1) % order.length];
+    applyCameraMode(next);
+    showToast(
+      `Camera: ${next === 'chase' ? 'Chase Cam' : next === 'hood' ? 'Street Hood' : 'Aerial Map'}`,
+      1.4
+    );
   };
 
-  const getCurrentLatLngHeading = (): { lat: number; lng: number; headingDeg: number } => {
-    if (activeView === 'arcade' && arcade) {
-      const { lat, lng } = worldToLatLng(arcade.car.x, arcade.car.z);
-      return { lat, lng, headingDeg: (arcade.car.heading * 180) / Math.PI };
-    }
-    if (googleDrive.activeKind) {
-      return { lat: googleDrive.lat, lng: googleDrive.lng, headingDeg: googleDrive.headingDeg };
-    }
-    const start = REVERE_LANDMARKS[0];
-    return { lat: start.lat, lng: start.lng, headingDeg: (start.heading * 180) / Math.PI };
-  };
-
-  const switchView = async (view: AppView) => {
-    const pos = getCurrentLatLngHeading();
-    activeView = view;
-
-    btnViewG3d.classList.toggle('active', view === 'google3d');
-    btnViewSv.classList.toggle('active', view === 'streetview');
-    btnViewArcade.classList.toggle('active', view === 'arcade');
-
-    const isGoogle = view === 'streetview' || view === 'google3d';
-    googleOptionsSection.classList.toggle('hidden', !isGoogle);
-    arcadeOptionsSection.classList.toggle('hidden', isGoogle);
-    btnCruise.classList.toggle('hidden', !isGoogle);
-    googleCompassPill.classList.toggle('hidden', !isGoogle);
-    minimapShell.classList.toggle('hidden', isGoogle);
-    arcadeAttribution.classList.toggle('hidden', isGoogle);
-
-    if (isGoogle) {
-      canvas.classList.add('hidden');
-      // Show steering wheel cockpit only in Street View (in 3D Drive you see your actual 3D car!)
-      cockpitOverlay.classList.toggle('hidden', view !== 'streetview');
-      camBadge.textContent =
-        view === 'streetview' ? 'STREET' : googleDrive.cam3dPreset.toUpperCase();
-      btnCruise.classList.toggle('active', googleDrive.autoCruise);
-      if (view !== 'google3d') {
-        raceHud.classList.add('hidden');
-      }
-
-      const ok = await googleDrive.activate(view, pos.lat, pos.lng, pos.headingDeg);
-      if (ok) {
-        showToast(
-          view === 'google3d'
-            ? '3D Car on Photorealistic Revere · Hold GAS & ◀ ▶ · Tap Street View at any house!'
-            : 'Real Street View · Hold GAS to drive, drag 360° to inspect every house',
-          3.6
-        );
-      }
+  const setGameMode = (mode: GameMode) => {
+    gameMode = mode;
+    btnRoam.classList.toggle('active', mode === 'roam');
+    btnRun.classList.toggle('active', mode === 'run');
+    if (mode === 'run') {
+      cpIndex = 1;
+      runTimer = 0;
+      runScore = 0;
+      car.teleport(runCourse[0].x, runCourse[0].z, runCourse[0].heading);
+      world.checkpointMesh.position.set(runCourse[cpIndex].x, 0, runCourse[cpIndex].z);
+      world.checkpointMesh.visible = true;
+      raceHud.classList.remove('hidden');
+      raceCpEl.textContent = `${cpIndex} / ${runCourse.length}`;
+      raceTargetEl.textContent = runCourse[cpIndex].name;
+      raceScoreEl.textContent = '0';
+      showToast(`Race started! Head to ${runCourse[cpIndex].name}`, 3.0);
     } else {
-      googleDrive.deactivate();
-      mapsErrorBanner.classList.add('hidden');
-      cockpitOverlay.classList.add('hidden');
-      btnCruise.classList.remove('active');
-      raceHud.classList.toggle('hidden', gameMode !== 'run');
-      canvas.classList.remove('hidden');
-      const rt = await ensureArcadeRuntime();
-      if (rt) {
-        const w = latLngToWorld(pos.lat, pos.lng);
-        const snapped = snapToNearestRoad(w.x, w.z, false);
-        rt.car.teleport(snapped.x, snapped.z, snapped.heading);
-        applyArcadeCamera(cameraMode);
-        showToast('Offline 3D Arcade · AI Traffic & Drift Mode', 2.6);
-      }
+      world.checkpointMesh.visible = false;
+      raceHud.classList.add('hidden');
+      showToast('Free Roam — Explore Revere, MA');
     }
   };
 
-  // Populate Fast Travel landmarks (works across ALL 3 views!)
   for (const lm of REVERE_LANDMARKS) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'travel-item';
     btn.innerHTML = `<span class="travel-item-title">${lm.name}</span><span class="travel-item-sub">${lm.blurb}</span>`;
     btn.addEventListener('click', () => {
+      car.teleport(lm.x, lm.z, lm.heading);
       travelPanel.classList.add('hidden');
-      if (activeView === 'arcade' && arcade) {
-        arcade.car.teleport(lm.x, lm.z, lm.heading);
-        showToast(`Jumped to ${lm.name}`);
-      } else {
-        void googleDrive.jumpTo(lm.lat, lm.lng, (lm.heading * 180) / Math.PI, lm.name);
-      }
+      showToast(`Jumped to ${lm.name}`);
     });
     travelList.appendChild(btn);
   }
 
-  // Wire Topbar & Garage buttons
-  btnViewG3d.addEventListener('click', () => void switchView('google3d'));
-  btnViewSv.addEventListener('click', () => void switchView('streetview'));
-  btnViewArcade.addEventListener('click', () => void switchView('arcade'));
-  document.getElementById('btn-fallback-arcade')!.addEventListener('click', () => {
-    void switchView('arcade');
-  });
-
-  btnCruise.addEventListener('click', () => {
-    const on = googleDrive.toggleAutoCruise();
-    btnCruise.classList.toggle('active', on);
-    showToast(on ? 'Auto-Cruise ON · Steer ◀ ▶ to turn' : 'Auto-Cruise paused', 2.0);
-  });
-
-  const cycleCamera = () => {
-    if (activeView === 'google3d') {
-      const label = googleDrive.cycle3DCamera();
-      camBadge.textContent = label;
-      showToast(`3D Camera: ${label}`, 1.5);
-    } else if (activeView === 'streetview') {
-      googleDrive.lookSide(45);
-      showToast('Turned view +45° to inspect houses', 1.4);
-    } else {
-      const order: CameraMode[] = ['chase', 'hood', 'aerial'];
-      const next = order[(order.indexOf(cameraMode) + 1) % order.length];
-      applyArcadeCamera(next);
-      showToast(`Camera: ${next.toUpperCase()}`, 1.4);
-    }
-  };
+  btnRoam.addEventListener('click', () => setGameMode('roam'));
+  btnRun.addEventListener('click', () => setGameMode('run'));
   btnCamCycle.addEventListener('click', cycleCamera);
 
   document.getElementById('btn-fast-travel')!.addEventListener('click', () => {
@@ -506,59 +332,11 @@ async function bootstrap(): Promise<void> {
     showToast(on ? 'Engine audio enabled' : 'Audio muted', 1.5);
   });
 
-  document.getElementById('btn-look-left')!.addEventListener('click', () => googleDrive.lookSide(-45));
-  document.getElementById('btn-look-right')!.addEventListener('click', () => googleDrive.lookSide(45));
-  (document.getElementById('toggle-3d-labels') as HTMLInputElement).addEventListener('change', (e) => {
-    googleDrive.set3DLabels((e.target as HTMLInputElement).checked);
-  });
-
-  const setDriveGameMode = (mode: GameMode) => {
-    gameMode = mode;
-    btnModeRoam.classList.toggle('active', mode === 'roam');
-    btnModeRun.classList.toggle('active', mode === 'run');
-    settingsPanel.classList.add('hidden');
-
-    if (activeView === 'google3d') {
-      googleDrive.setRaceActive(mode === 'run');
-      return;
-    }
-    if (activeView === 'streetview') {
-      if (mode === 'run') {
-        void switchView('google3d').then(() => googleDrive.setRaceActive(true));
-      }
-      return;
-    }
-
-    if (!arcade) return;
-    if (mode === 'run') {
-      cpIndex = 1;
-      runTimer = 0;
-      runScore = 0;
-      arcade.car.teleport(runCourse[0].x, runCourse[0].z, runCourse[0].heading);
-      arcade.world.checkpointMesh.position.set(runCourse[cpIndex].x, 0, runCourse[cpIndex].z);
-      arcade.world.checkpointMesh.visible = true;
-      raceHud.classList.remove('hidden');
-      raceCpEl.textContent = `${cpIndex} / ${runCourse.length}`;
-      raceTargetEl.textContent = runCourse[cpIndex].name;
-      raceMetricLabel.textContent = 'PTS';
-      raceScoreEl.textContent = '0';
-      showToast(`Race started! Head to ${runCourse[cpIndex].name}`, 3.0);
-    } else {
-      arcade.world.checkpointMesh.visible = false;
-      raceHud.classList.add('hidden');
-      showToast('Free Roam — Explore Revere, MA');
-    }
-  };
-  btnModeRoam.addEventListener('click', () => setDriveGameMode('roam'));
-  btnModeRun.addEventListener('click', () => setDriveGameMode('run'));
-
-  // Shared 3D Vehicle picker (updates BOTH Photorealistic 3D Car AND Offline 3D Car!)
   document.querySelectorAll('#car-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-car') as CarModelId;
-      googleDrive.setCarModel(id);
-      arcade?.car.setCarModel(id);
-      arcade?.car.setHeadlightsIntensity(ATMOSPHERES[timeOfDay].headlightOpacity);
+      car.setCarModel(id);
+      car.setHeadlightsIntensity(ATMOSPHERES[timeOfDay].headlightOpacity);
       document
         .querySelectorAll('#car-picker .chip-btn')
         .forEach((b) => b.classList.toggle('active', b === btn));
@@ -568,31 +346,36 @@ async function bootstrap(): Promise<void> {
 
   document.querySelectorAll('#map-layer-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      applyArcadeMapLayer(btn.getAttribute('data-layer') as MapLayerMode);
+      applyMapLayer(btn.getAttribute('data-layer') as MapLayerMode);
     });
   });
 
   document.querySelectorAll('#time-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      applyArcadeAtmosphere(btn.getAttribute('data-time') as TimeOfDay);
+      applyAtmosphere(btn.getAttribute('data-time') as TimeOfDay);
     });
   });
 
   document.querySelectorAll('#camera-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      applyArcadeCamera(btn.getAttribute('data-cam') as CameraMode);
+      applyCameraMode(btn.getAttribute('data-cam') as CameraMode);
     });
   });
 
-  (document.getElementById('toggle-buildings') as HTMLInputElement).addEventListener('change', (e) => {
-    if (arcade) arcade.world.buildingsGroup.visible = (e.target as HTMLInputElement).checked;
-  });
+  (document.getElementById('toggle-buildings') as HTMLInputElement).addEventListener(
+    'change',
+    (e) => {
+      world.buildingsGroup.visible = (e.target as HTMLInputElement).checked;
+    }
+  );
 
-  (document.getElementById('toggle-beacons') as HTMLInputElement).addEventListener('change', (e) => {
-    if (arcade) arcade.world.beaconsGroup.visible = (e.target as HTMLInputElement).checked;
-  });
+  (document.getElementById('toggle-beacons') as HTMLInputElement).addEventListener(
+    'change',
+    (e) => {
+      world.beaconsGroup.visible = (e.target as HTMLInputElement).checked;
+    }
+  );
 
-  // Inputs (Keyboard + Multi-Touch)
   const inputs: DriveInputs = {
     forward: false,
     backward: false,
@@ -620,26 +403,21 @@ async function bootstrap(): Promise<void> {
 
     if (e.code === 'KeyC') {
       cycleCamera();
-    } else if (e.code === 'KeyT' && activeView === 'arcade') {
+    } else if (e.code === 'KeyT') {
       const order: TimeOfDay[] = ['golden', 'day', 'night'];
-      applyArcadeAtmosphere(order[(order.indexOf(timeOfDay) + 1) % order.length]);
-    } else if (e.code === 'KeyM' && activeView === 'arcade') {
+      applyAtmosphere(order[(order.indexOf(timeOfDay) + 1) % order.length]);
+    } else if (e.code === 'KeyM') {
       const order: MapLayerMode[] = ['hybrid', 'satellite', 'street'];
-      applyArcadeMapLayer(order[(order.indexOf(mapLayer) + 1) % order.length]);
+      applyMapLayer(order[(order.indexOf(mapLayer) + 1) % order.length]);
     } else if (e.code === 'KeyH') {
       audio.playHorn();
     } else if (e.code === 'KeyU') {
       const on = audio.toggle();
       btnAudio.textContent = on ? '🔊' : '🔇';
     } else if (e.code === 'KeyR') {
-      const start = REVERE_LANDMARKS[0];
-      if (activeView === 'arcade' && arcade) {
-        const snapped = snapToNearestRoad(arcade.car.x, arcade.car.z, false);
-        arcade.car.teleport(snapped.x, snapped.z, snapped.heading);
-        showToast(`Reset onto ${snapped.roadName}`, 1.8);
-      } else {
-        void googleDrive.jumpTo(start.lat, start.lng, (start.heading * 180) / Math.PI, start.name);
-      }
+      const snapped = snapToNearestRoad(car.x, car.z, false);
+      car.teleport(snapped.x, snapped.z, snapped.heading);
+      showToast(`Reset onto ${snapped.roadName}`, 1.8);
     }
   });
 
@@ -653,7 +431,6 @@ async function bootstrap(): Promise<void> {
     inputs.boost = false;
   });
 
-  // Multi-Touch Phone Pedals
   const setTouchVisible = (show: boolean) => {
     touchControls.classList.toggle('hidden', !show);
     toggleTouchInput.checked = show;
@@ -702,32 +479,36 @@ async function bootstrap(): Promise<void> {
 
   document.getElementById('touch-reset')!.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    if (activeView === 'arcade' && arcade) {
-      const snapped = snapToNearestRoad(arcade.car.x, arcade.car.z, false);
-      arcade.car.teleport(snapped.x, snapped.z, snapped.heading);
-      showToast(`Reset onto ${snapped.roadName}`, 1.8);
-    } else {
-      const start = REVERE_LANDMARKS[0];
-      void googleDrive.jumpTo(start.lat, start.lng, (start.heading * 180) / Math.PI, start.name);
-    }
+    const snapped = snapToNearestRoad(car.x, car.z, false);
+    car.teleport(snapped.x, snapped.z, snapped.heading);
+    showToast(`Reset onto ${snapped.roadName}`, 1.8);
   });
 
   window.addEventListener('resize', () => {
-    if (arcade) {
-      arcade.camera.aspect = window.innerWidth / window.innerHeight;
-      arcade.camera.updateProjectionMatrix();
-      arcade.renderer.setSize(window.innerWidth, window.innerHeight);
-    }
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  // Boot straight into 100% local Revere 3D (Zero API calls! Google 3D & Street View load only on-demand)
-  topbar.classList.remove('hidden');
-  bottomHud.classList.remove('hidden');
-  await switchView('arcade');
+  applyAtmosphere('golden');
+  setProgress(100, 'Ready to drive Revere!');
+  setTimeout(() => {
+    loadingOverlay.classList.add('hidden');
+    topbar.classList.remove('hidden');
+    bottomHud.classList.remove('hidden');
+    showToast(
+      isTouchDevice
+        ? 'Revere Beach Blvd · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Beach St Houses!'
+        : 'Welcome to Street Level · Revere! Try Jump ▾ to Beach Street Houses or Shirley Ave',
+      3.8
+    );
+  }, 220);
 
-  // Main animation loop
+  const camPos = new THREE.Vector3(car.x, 12, car.z + 22);
+  const camTarget = new THREE.Vector3(car.x, 2, car.z);
   const desiredCamPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
+
   let lastTime = performance.now();
   let elapsed = 0;
   let streetPollTimer = 0;
@@ -737,34 +518,6 @@ async function bootstrap(): Promise<void> {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     elapsed += dt;
-
-    if (toastTimer > 0) {
-      toastTimer -= dt;
-      if (toastTimer <= 0) toastEl.classList.add('hidden');
-    }
-
-    if (activeView === 'streetview' || activeView === 'google3d') {
-      googleDrive.update(dt, inputs);
-      btnCruise.classList.toggle('active', googleDrive.autoCruise);
-
-      const mph = Math.round(googleDrive.speedMph);
-      speedEl.textContent = String(mph);
-      gearEl.textContent = inputs.backward ? 'R' : mph > 0 ? 'D' : 'P';
-      boostBar.style.width = inputs.boost ? '100%' : '65%';
-      driftPill.classList.toggle('hidden', !googleDrive.isDrifting);
-
-      const deg = Math.round(googleDrive.headingDeg);
-      googleCompassDir.textContent = compassCardinalDeg(deg);
-      googleCompassDeg.textContent = `${deg}°`;
-      steeringWheelEl.style.transform = `rotate(${Math.round(googleDrive.getSteerVisual() * 52)}deg)`;
-
-      audio.update(mph, googleDrive.isDrifting, inputs.boost);
-      return;
-    }
-
-    if (!arcade) return;
-    const { car, world, traffic, skyDome, sunLight, scene, camera, renderer, minimap, camPos, camTarget } =
-      arcade;
 
     const activeCheckpoint =
       gameMode === 'run' ? { x: runCourse[cpIndex].x, z: runCourse[cpIndex].z } : null;
@@ -777,6 +530,7 @@ async function bootstrap(): Promise<void> {
       car.vx *= 0.65;
       car.vz *= 0.65;
     }
+
     world.update(dt, elapsed);
 
     skyDome.mesh.position.set(car.x, 0, car.z);
@@ -826,7 +580,6 @@ async function bootstrap(): Promise<void> {
       runTimer += dt;
       if (car.isDrifting) runScore += Math.round(dt * 120);
       raceTimerEl.textContent = formatTime(runTimer);
-      raceMetricLabel.textContent = 'PTS';
       raceScoreEl.textContent = String(runScore);
 
       const cp = runCourse[cpIndex];
@@ -878,7 +631,7 @@ async function bootstrap(): Promise<void> {
         : '5';
     boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
     driftPill.classList.toggle('hidden', !car.isDrifting);
-    compassEl.textContent = compassCardinalDeg((car.heading * 180) / Math.PI);
+    compassEl.textContent = compassCardinal(car.heading);
 
     streetPollTimer += dt;
     if (streetPollTimer > 0.25) {
@@ -893,6 +646,11 @@ async function bootstrap(): Promise<void> {
         ? nearest.roadName
         : 'Off-Road · Revere';
       districtEl.textContent = getDistrictName(car.x, car.z);
+    }
+
+    if (toastTimer > 0) {
+      toastTimer -= dt;
+      if (toastTimer <= 0) toastEl.classList.add('hidden');
     }
 
     audio.update(mph, car.isDrifting, car.isBoosting);

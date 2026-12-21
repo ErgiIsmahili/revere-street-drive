@@ -1,29 +1,19 @@
 # Street Level · Revere, Massachusetts
 
-Drive around **Revere, Massachusetts** in three modes:
-1. **Real Street View Drive** — Live 360° Google Street View photography of every house, porch, and storefront in Revere with steering wheel cockpit, auto-cruise, and phone thumb controls.
-2. **Photorealistic 3D Houses** — Live Google Maps Photorealistic 3D Tiles (`maps3d`) letting you glide smoothly down Revere's actual 3D streets and drop straight into Street View at any house.
-3. **Arcade 3D Mode** — Offline-ready Three.js 3D Revere built from MassGIS 2023 aerial orthophotos, OpenStreetMap 3D buildings, AI traffic, drifting, and a timed Coastal Checkpoint Run.
+A 100% free, zero-API-call 3D coastal driving game set in **Revere, Massachusetts**—built with Three.js, public-domain **MassGIS 2023** aerial orthophotos & property parcel records, and **OpenStreetMap** road & building footprints.
 
 ## Play Live
 - **Play on Phone or Desktop:** https://ergiismahili.github.io/revere-street-drive/
 
-## Controls
-- **Phone / Touch:** Multi-touch thumb pedals (`◀` / `▶` steer, `GAS`, `REV`, `Fast`, `Brake`, `Horn`, `Reset`), `Cruise` auto-drive, `Cam` angle toggle, and `Jump ▾` to jump to Revere Beach Blvd, Shirley Ave, Broadway, Beach Street, Wonderland, or Bell Circle.
-- **Desktop:** `W A S D` / Arrow keys to drive, `Shift` faster speed/boost, `C` camera/look angle, `H` horn, `R` reset.
+## Highlights
+- **3,931 real Revere buildings** enriched from MassGIS assessor records (`STORIES`, `STYLE`, `SITE_ADDR`) and 2023 aerial orthophotos (real sampled roof colors & exact oriented gable roof axes).
+- Authentic New England architecture: 3-tier Revere Triple-Decker porches & bay windows, Colonial & Cape Cod gable roofs with dormers and brick chimneys, Broadway/Shirley Ave brick storefronts with awnings & 43 real backlit business signs, beachfront balcony towers, Revere Beach arched pavilions, MBTA Blue Line stations, traffic lights, and 26 living AI traffic vehicles.
+- **Zero external APIs, zero billing, works offline.**
 
-## Local Development
-Create a local `.env` (never committed):
-```bash
-VITE_GOOGLE_MAPS_API_KEY=your_restricted_browser_api_key
-```
-Then run:
-```bash
-npm install
-npm run dev
-```
+## Controls
+- **Phone / Touch:** Multi-touch thumb pedals (`◀` / `▶` steer, `GAS`, `REV`, `Drift`, `Boost`, `Horn`, `Reset`), `Cam`, `Jump ▾`, `Garage`, `Roam / Race`.
+- **Desktop:** `W A S D` / Arrow keys to drive, `Space` drift, `Shift` boost, `C` camera, `T` time of day, `M` map surface, `H` horn, `R` reset.
 
 ## Attribution
-- Street View & Photorealistic 3D Maps: Google Maps Platform
-- Arcade 3D Aerial Imagery: MassGIS 2023 Orthophotos (Public Domain)
-- Arcade 3D Street & Building Geometry: © OpenStreetMap contributors
+- Aerial Imagery & Property Parcels: MassGIS 2023 (Public Domain)
+- Street & Building Footprints: © OpenStreetMap contributors

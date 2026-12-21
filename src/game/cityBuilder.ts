@@ -195,11 +195,18 @@ interface GeomBuffers {
   positions: number[];
   normals: number[];
   uvs: number[];
+  colors?: number[];
   indices: number[];
 }
 
-function createBuffers(): GeomBuffers {
-  return { positions: [], normals: [], uvs: [], indices: [] };
+function createBuffers(withColors = false): GeomBuffers {
+  return {
+    positions: [],
+    normals: [],
+    uvs: [],
+    ...(withColors ? { colors: [] } : {}),
+    indices: [],
+  };
 }
 
 function finalizeGeometry(buf: GeomBuffers): THREE.BufferGeometry {
@@ -207,9 +214,24 @@ function finalizeGeometry(buf: GeomBuffers): THREE.BufferGeometry {
   geom.setAttribute('position', new THREE.Float32BufferAttribute(buf.positions, 3));
   geom.setAttribute('normal', new THREE.Float32BufferAttribute(buf.normals, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(buf.uvs, 2));
+  if (buf.colors && buf.colors.length > 0) {
+    geom.setAttribute('color', new THREE.Float32BufferAttribute(buf.colors, 3));
+  }
   geom.setIndex(buf.indices);
   geom.computeBoundingSphere();
   return geom;
+}
+
+function hexToLinearRgb(hex: number): [number, number, number] {
+  const c = new THREE.Color(hex);
+  return [c.r, c.g, c.b];
+}
+
+function pushColorVerts(buf: GeomBuffers, count: number, rgb: [number, number, number]): void {
+  if (!buf.colors) return;
+  for (let i = 0; i < count; i++) {
+    buf.colors.push(rgb[0], rgb[1], rgb[2]);
+  }
 }
 
 function ensureCCW(pts: [number, number][]): [number, number][] {
@@ -222,10 +244,6 @@ function ensureCCW(pts: [number, number][]): [number, number][] {
   return area > 0 ? pts : [...pts].reverse();
 }
 
-/**
- * Appends an oriented 3D architectural box (porch deck, pillar, rail, awning, step, chimney)
- * aligned to a building edge's local tangent (tx, tz) and outward normal (nx, nz).
- */
 function appendOrientedBox(
   buf: GeomBuffers,
   cx: number,
@@ -237,14 +255,14 @@ function appendOrientedBox(
   nz: number,
   widthAlongT: number,
   height: number,
-  depthAlongN: number
+  depthAlongN: number,
+  colorRgb?: [number, number, number]
 ): void {
   const hw = widthAlongT * 0.5;
   const hd = depthAlongN * 0.5;
   const y0 = yBottom;
   const y1 = yBottom + height;
 
-  // 4 XZ corners: (-t,-n), (+t,-n), (+t,+n), (-t,+n)
   const c0x = cx - tx * hw - nx * hd;
   const c0z = cz - tz * hw - nz * hd;
   const c1x = cx + tx * hw - nx * hd;
@@ -255,15 +273,10 @@ function appendOrientedBox(
   const c3z = cz - tz * hw + nz * hd;
 
   const faces: [number[], number[]][] = [
-    // Top (+Y)
     [[c0x, y1, c0z, c3x, y1, c3z, c2x, y1, c2z, c1x, y1, c1z], [0, 1, 0]],
-    // Front (+N)
     [[c3x, y0, c3z, c2x, y0, c2z, c2x, y1, c2z, c3x, y1, c3z], [nx, 0, nz]],
-    // Back (-N)
     [[c1x, y0, c1z, c0x, y0, c0z, c0x, y1, c0z, c1x, y1, c1z], [-nx, 0, -nz]],
-    // Right (+T)
     [[c2x, y0, c2z, c1x, y0, c1z, c1x, y1, c1z, c2x, y1, c2z], [tx, 0, tz]],
-    // Left (-T)
     [[c0x, y0, c0z, c3x, y0, c3z, c3x, y1, c3z, c0x, y1, c0z], [-tx, 0, -tz]],
   ];
 
@@ -274,33 +287,103 @@ function appendOrientedBox(
       buf.normals.push(norm[0], norm[1], norm[2]);
     }
     buf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    if (colorRgb) pushColorVerts(buf, 4, colorRgb);
     buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 }
 
-function appendBoxToBuf(
+function appendQuad(
   buf: GeomBuffers,
-  cx: number,
-  cy: number,
-  cz: number,
-  w: number,
-  h: number,
-  d: number
+  p0: [number, number, number],
+  p1: [number, number, number],
+  p2: [number, number, number],
+  p3: [number, number, number],
+  uScale: number,
+  vScale: number,
+  colorRgb?: [number, number, number]
 ): void {
-  appendOrientedBox(buf, cx, cy, cz, 1, 0, 0, 1, w, h, d);
+  const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+  const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+  let nx = ay * bz - az * by;
+  let ny = az * bx - ax * bz;
+  let nz = ax * by - ay * bx;
+  const l = Math.hypot(nx, ny, nz) || 1;
+  nx /= l; ny /= l; nz /= l;
+
+  const base = buf.positions.length / 3;
+  buf.positions.push(...p0, ...p1, ...p2, ...p3);
+  buf.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+  buf.uvs.push(0, 0, uScale, 0, uScale, vScale, 0, vScale);
+  if (colorRgb) pushColorVerts(buf, 4, colorRgb);
+  buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
-/**
- * Picks the exact 8-style architectural facade material for each building from its MassGIS archetype & color index.
- */
+function appendTri(
+  buf: GeomBuffers,
+  p0: [number, number, number],
+  p1: [number, number, number],
+  p2: [number, number, number],
+  colorRgb?: [number, number, number]
+): void {
+  const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+  const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+  let nx = ay * bz - az * by;
+  let ny = az * bx - ax * bz;
+  let nz = ax * by - ay * bx;
+  const l = Math.hypot(nx, ny, nz) || 1;
+  nx /= l; ny /= l; nz /= l;
+
+  const base = buf.positions.length / 3;
+  buf.positions.push(...p0, ...p1, ...p2);
+  buf.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+  buf.uvs.push(0, 0, 1, 0, 0.5, 0.45);
+  if (colorRgb) pushColorVerts(buf, 3, colorRgb);
+  buf.indices.push(base, base + 1, base + 2);
+}
+
+function createShingleRoofTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#d4d4d4';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Crisp overlapping asphalt roof shingle courses (neutral grayscale so vertexColors tint cleanly!)
+  for (let y = 0; y < 256; y += 14) {
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, y + 12, 256, 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(0, y, 256, 2);
+    const off = ((y / 14) % 2) * 14;
+    for (let x = off; x < 256; x += 28) {
+      ctx.fillStyle = 'rgba(0,0,0,0.16)';
+      ctx.fillRect(x, y, 2, 14);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 function pickFacadeStyle(b: BuildingData): number {
   const arch = b.a ?? 3;
   const col = b.c ?? 0;
-  if (arch === 0) return 0; // Modern beachfront tower
-  if (arch === 1) return 1; // Brick commercial storefront
-  if (arch === 5) return 2; // Brick apartment block
-  if (arch === 6) return 7; // Garage / weathered cedar
-  // Residential Triple-Deckers, Colonials, Two-Families, Capes: 5 varied authentic New England palettes (3..7)
+  if (arch === 0) return 0; // Beachfront tower
+  if (arch === 1) return 1; // Brick commercial
+  if (arch === 5) return 2; // Brick apartment
+  if (arch === 6) return 7; // Garage / cedar
+  // Harmonize residential siding palette gently with the real sampled roof color warmth!
+  const rc = b.rc ?? 0x606568;
+  const r = (rc >> 16) & 255;
+  const bl = rc & 255;
+  if (r - bl > 14) {
+    // Warm tan/brown roof -> cream, butter yellow, or sage siding
+    return [4, 6, 5, 4, 7][col % 5];
+  }
   return 3 + (col % 5);
 }
 
@@ -319,8 +402,8 @@ function appendBuildingArchitecture(
   const h = b.h;
   const arch = b.a ?? 3;
   const isStorefrontStyle = arch === 0 || arch === 1;
+  const roofRgb = hexToLinearRgb(b.rc ?? 0x585d63);
 
-  // Compute centroid, bbox & find the exact street-facing front edge!
   let cx = 0;
   let cz = 0;
   let minX = Infinity;
@@ -354,7 +437,7 @@ function appendBuildingArchitecture(
   } | null = null;
   let bestFrontScore = -Infinity;
 
-  // 1. Extruded Architectural Walls
+  // 1. Extruded Walls
   for (let i = 0; i < n; i++) {
     const a = pts[i];
     const c = pts[(i + 1) % n];
@@ -368,7 +451,6 @@ function appendBuildingArchitecture(
     const nx = dz / segLen;
     const nz = -dx / segLen;
 
-    // Score edge as candidate street-facing front facade
     if (segLen >= 3.2) {
       const dot = nx * faceDirX + nz * faceDirZ;
       const score = dot * 10 + Math.min(segLen, 14) * 0.25;
@@ -405,7 +487,7 @@ function appendBuildingArchitecture(
       baseIdx, baseIdx + 2, baseIdx + 3
     );
 
-    // Projecting concrete balconies on Modern Beachfront Towers (a === 0)
+    // Beachfront Tower projecting 3D concrete balconies
     if (arch === 0 && segLen >= 6 && h >= 14) {
       const bW = Math.min(segLen * 0.72, 16);
       for (let by = 4.2; by < h - 1.5; by += 3.5) {
@@ -425,7 +507,7 @@ function appendBuildingArchitecture(
       }
     }
 
-    // Projecting stone roof cornice trim on Brick Commercial & Apartment blocks (a === 1 || a === 5)
+    // Brick Commercial / Apartment projecting cornice
     if ((arch === 1 || arch === 5) && segLen >= 3.0) {
       appendOrientedBox(
         trimPorchBuf,
@@ -443,45 +525,47 @@ function appendBuildingArchitecture(
     }
   }
 
-  // 2. Street-Facing Architectural Facade Details (Porches, Stairs, Awnings, Columns!)
+  // 2. Street-Facing Architectural Facade Details (Porches, Bay Windows, Stairs, Awnings)
   if (frontEdge) {
     const { mx, mz, tx, tz, nx, nz, len } = frontEdge;
 
     if (arch === 2) {
-      // CLASSIC REVERE TRIPLE-DECKER: Stacked 3-tier front wooden porches + white columns + railings + front stairs!
-      const porchW = Math.min(len * 0.68, 6.4);
-      const porchD = 2.05;
-      const px = mx + nx * (porchD * 0.5);
-      const pz = mz + nz * (porchD * 0.5);
+      // CLASSIC REVERE TRIPLE-DECKER: Stacked front porches + protruding front 3-story bay window!
+      const porchW = Math.min(len * 0.5, 4.8);
+      const porchD = 2.0;
+      // Offset porch slightly to one side & add a protruding 3-story bay window beside it (classic Boston/Revere look!)
+      const hasBay = len >= 7.2;
+      const porchShift = hasBay ? -len * 0.18 : 0;
+      const pmx = mx + tx * porchShift;
+      const pmz = mz + tz * porchShift;
+      const px = pmx + nx * (porchD * 0.5);
+      const pz = pmz + nz * (porchD * 0.5);
       const tiers = h >= 9.2 ? 3 : 2;
       const floorH = Math.min(3.15, (h - 0.8) / tiers);
 
-      // Stone porch foundation plinth + front steps down to the street
       appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.78, porchD);
       appendOrientedBox(
         trimPorchBuf,
-        mx + nx * (porchD + 0.45),
+        pmx + nx * (porchD + 0.45),
         0,
-        mz + nz * (porchD + 0.45),
+        pmz + nz * (porchD + 0.45),
         tx,
         tz,
         nx,
         nz,
-        1.7,
+        1.65,
         0.42,
         0.9
       );
 
       for (let t = 0; t < tiers; t++) {
         const yFloor = 0.78 + t * floorH;
-        // Porch deck slab
-        appendOrientedBox(trimPorchBuf, px, yFloor, pz, tx, tz, nx, nz, porchW + 0.15, 0.2, porchD + 0.12);
-        // White porch front railing
+        appendOrientedBox(trimPorchBuf, px, yFloor, pz, tx, tz, nx, nz, porchW + 0.14, 0.2, porchD + 0.12);
         appendOrientedBox(
           trimPorchBuf,
-          mx + nx * (porchD - 0.08),
+          pmx + nx * (porchD - 0.08),
           yFloor + 0.78,
-          mz + nz * (porchD - 0.08),
+          pmz + nz * (porchD - 0.08),
           tx,
           tz,
           nx,
@@ -490,13 +574,12 @@ function appendBuildingArchitecture(
           0.14,
           0.12
         );
-        // 3 vertical white porch columns supporting the deck above
         for (const s of [-0.46, 0, 0.46]) {
           appendOrientedBox(
             trimPorchBuf,
-            mx + tx * (porchW * s) + nx * (porchD - 0.14),
+            pmx + tx * (porchW * s) + nx * (porchD - 0.14),
             yFloor + 0.2,
-            mz + tz * (porchW * s) + nz * (porchD - 0.14),
+            pmz + tz * (porchW * s) + nz * (porchD - 0.14),
             tx,
             tz,
             nx,
@@ -507,18 +590,24 @@ function appendBuildingArchitecture(
           );
         }
       }
-      // Top porch roof canopy
       const topY = 0.78 + tiers * floorH;
-      appendOrientedBox(flatRoofBuf, px, topY, pz, tx, tz, nx, nz, porchW + 0.4, 0.28, porchD + 0.35);
+      appendOrientedBox(flatRoofBuf, px, topY, pz, tx, tz, nx, nz, porchW + 0.4, 0.28, porchD + 0.35, roofRgb);
+
+      // Iconic stacked bay window tower beside the triple-decker porch!
+      if (hasBay) {
+        const bayShift = len * 0.22;
+        const bmx = mx + tx * bayShift + nx * 0.45;
+        const bmz = mz + tz * bayShift + nz * 0.45;
+        appendOrientedBox(wallBuf, bmx, 0.7, bmz, tx, tz, nx, nz, Math.min(2.6, len * 0.28), h - 0.9, 0.9);
+      }
     } else if (arch === 3 || arch === 4) {
-      // COLONIAL / TWO-FAMILY / CAPE COD: Covered New England front porch with white pillars & front stairs!
+      // COLONIAL / TWO-FAMILY / CAPE COD: Covered New England front porch + pillars + steps!
       const porchW = Math.min(len * 0.56, arch === 4 ? 3.8 : 5.4);
       const porchD = arch === 4 ? 1.55 : 1.95;
       const px = mx + nx * (porchD * 0.5);
       const pz = mz + nz * (porchD * 0.5);
       const porchH = Math.min(3.05, h * 0.62);
 
-      // Foundation + steps
       appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.65, porchD);
       appendOrientedBox(
         trimPorchBuf,
@@ -533,7 +622,6 @@ function appendBuildingArchitecture(
         0.36,
         0.75
       );
-      // Porch deck + railing
       appendOrientedBox(trimPorchBuf, px, 0.65, pz, tx, tz, nx, nz, porchW + 0.14, 0.16, porchD + 0.12);
       appendOrientedBox(
         trimPorchBuf,
@@ -548,7 +636,6 @@ function appendBuildingArchitecture(
         0.12,
         0.1
       );
-      // White corner pillars
       for (const s of [-0.45, 0.45]) {
         appendOrientedBox(
           trimPorchBuf,
@@ -564,26 +651,11 @@ function appendBuildingArchitecture(
           0.18
         );
       }
-      // Porch roof slab
-      appendOrientedBox(flatRoofBuf, px, porchH, pz, tx, tz, nx, nz, porchW + 0.45, 0.26, porchD + 0.38);
+      appendOrientedBox(flatRoofBuf, px, porchH, pz, tx, tz, nx, nz, porchW + 0.45, 0.26, porchD + 0.38, roofRgb);
     } else if (arch === 1 && len >= 4.5) {
-      // BROADWAY / SHIRLEY AVE COMMERCIAL: 3D protruding fabric storefront awning along the street!
       const awnW = Math.min(len * 0.78, 12.0);
-      appendOrientedBox(
-        awningBuf,
-        mx + nx * 0.85,
-        3.25,
-        mz + nz * 0.85,
-        tx,
-        tz,
-        nx,
-        nz,
-        awnW,
-        0.35,
-        1.65
-      );
+      appendOrientedBox(awningBuf, mx + nx * 0.85, 3.25, mz + nz * 0.85, tx, tz, nx, nz, awnW, 0.35, 1.65);
     } else if (arch === 5 && len >= 5.0) {
-      // BRICK APARTMENT: Sculpted stone entrance canopy
       appendOrientedBox(
         trimPorchBuf,
         mx + nx * 0.85,
@@ -600,64 +672,103 @@ function appendBuildingArchitecture(
     }
   }
 
-  // 3. Authentic Roofs (Overhanging Pitched Shingle Roofs + Brick Chimneys vs Commercial Flat Roofs + Penthouses)
-  const usePitched =
-    (arch === 3 || arch === 4 || arch === 6 || (arch === 2 && h <= 9.6)) &&
-    n <= 10 &&
-    spanX < 26 &&
-    spanZ < 26;
+  // 3. TRUE ORIENTED GABLE ROOFS (using MassGIS 2023 real sampled roof color + footprint principal axis!)
+  const wantsPitched = arch === 3 || arch === 4 || arch === 6 || (arch === 2 && h <= 9.6);
 
-  if (usePitched) {
-    const pitchFactor = arch === 4 ? 0.3 : 0.23;
-    const peakH = h + Math.min(3.6, Math.max(1.6, Math.min(spanX, spanZ) * pitchFactor));
-    // Overhanging New England roof eaves (extend 0.42m outward from walls!)
+  if (wantsPitched && b.ob) {
+    const [ocx, ocz, ux, uz, hl, hw] = b.ob;
+    const vx = -uz;
+    const vz = ux;
+    const eaveOver = 0.44;
+    const ehl = hl + eaveOver;
+    const ehw = hw + eaveOver;
+    const slopeRatio = arch === 4 ? 0.52 : arch === 6 ? 0.32 : 0.42;
+    const ridgeH = Math.min(4.2, Math.max(1.5, hw * slopeRatio));
+    const yBase = h - 0.08;
+    const yPeak = h + ridgeH;
+
+    // 4 eave corners + 2 ridge endpoints
+    const eA: [number, number, number] = [ocx - ux * ehl - vx * ehw, yBase, ocz - uz * ehl - vz * ehw];
+    const eB: [number, number, number] = [ocx + ux * ehl - vx * ehw, yBase, ocz + uz * ehl - vz * ehw];
+    const eC: [number, number, number] = [ocx + ux * ehl + vx * ehw, yBase, ocz + uz * ehl + vz * ehw];
+    const eD: [number, number, number] = [ocx - ux * ehl + vx * ehw, yBase, ocz - uz * ehl + vz * ehw];
+    const r0: [number, number, number] = [ocx - ux * ehl, yPeak, ocz - uz * ehl];
+    const r1: [number, number, number] = [ocx + ux * ehl, yPeak, ocz + uz * ehl];
+
+    const uRep = Math.max(1, (ehl * 2) / 4.2);
+    const vRep = Math.max(1, Math.hypot(ehw, ridgeH) / 3.4);
+
+    // Two sloped shingle roof planes tinted with the house's REAL MassGIS 2023 roof color!
+    appendQuad(pitchedRoofBuf, eA, eB, r1, r0, uRep, vRep, roofRgb);
+    appendQuad(pitchedRoofBuf, eC, eD, r0, r1, uRep, vRep, roofRgb);
+
+    // Crisp white ridge trim cap beam
+    appendOrientedBox(trimPorchBuf, ocx, yPeak - 0.06, ocz, ux, uz, vx, vz, ehl * 2.01, 0.16, 0.22);
+
+    // Two triangular clapboard gable end walls closing the roof ends cleanly!
+    const gA: [number, number, number] = [ocx - ux * hl - vx * hw, h, ocz - uz * hl - vz * hw];
+    const gD: [number, number, number] = [ocx - ux * hl + vx * hw, h, ocz - uz * hl + vz * hw];
+    const gR0: [number, number, number] = [ocx - ux * hl, yPeak - 0.05, ocz - uz * hl];
+    appendTri(wallBuf, gD, gA, gR0);
+
+    const gB: [number, number, number] = [ocx + ux * hl - vx * hw, h, ocz + uz * hl - vz * hw];
+    const gC: [number, number, number] = [ocx + ux * hl + vx * hw, h, ocz + uz * hl + vz * hw];
+    const gR1: [number, number, number] = [ocx + ux * hl, yPeak - 0.05, ocz + uz * hl];
+    appendTri(wallBuf, gB, gC, gR1);
+
+    // Classic Cape Cod / Colonial roof dormer facing the street!
+    if ((arch === 4 || (arch === 3 && (b.c ?? 0) % 2 === 0)) && hl >= 4.2 && hw >= 3.2) {
+      const sideSign = vx * faceDirX + vz * faceDirZ >= 0 ? 1 : -1;
+      const dmx = ocx + vx * (hw * 0.48 * sideSign);
+      const dmz = ocz + vz * (hw * 0.48 * sideSign);
+      const dnx = vx * sideSign;
+      const dnz = vz * sideSign;
+      appendOrientedBox(trimPorchBuf, dmx, h + 0.15, dmz, ux, uz, dnx, dnz, 2.0, ridgeH * 0.62, 1.85);
+      appendOrientedBox(
+        pitchedRoofBuf,
+        dmx,
+        h + 0.15 + ridgeH * 0.62,
+        dmz,
+        ux,
+        uz,
+        dnx,
+        dnz,
+        2.3,
+        0.24,
+        2.1,
+        roofRgb
+      );
+    }
+
+    // Real 3D Massachusetts red-brick chimney rising cleanly out of the roof!
+    if (arch === 3 || arch === 4) {
+      const chSide = (b.c ?? 0) % 2 === 0 ? 1 : -1;
+      const chimX = ocx + ux * (hl * 0.35 * chSide) + vx * (hw * 0.25);
+      const chimZ = ocz + uz * (hl * 0.35 * chSide) + vz * (hw * 0.25);
+      appendOrientedBox(chimneyBrickBuf, chimX, h + 0.4, chimZ, ux, uz, vx, vz, 0.78, ridgeH + 0.85, 0.78);
+    }
+  } else if (wantsPitched && n <= 10 && spanX < 26 && spanZ < 26) {
+    // Fallback hip roof for L-shaped / irregular residential footprints, tinted with real MassGIS roof color!
+    const peakH = h + Math.min(3.4, Math.max(1.5, Math.min(spanX, spanZ) * 0.22));
     const eavePts: [number, number][] = pts.map(([px, pz]) => {
       const vx = px - cx;
       const vz = pz - cz;
       const d = Math.hypot(vx, vz) || 1;
-      return [px + (vx / d) * 0.42, pz + (vz / d) * 0.42];
+      return [px + (vx / d) * 0.4, pz + (vz / d) * 0.4];
     });
-
     for (let i = 0; i < n; i++) {
       const a = eavePts[i];
       const c = eavePts[(i + 1) % n];
-      const base = pitchedRoofBuf.positions.length / 3;
-      const ax = c[0] - a[0];
-      const az = c[1] - a[1];
-      const bx = cx - a[0];
-      const by = peakH - (h - 0.12);
-      const bz = cz - a[1];
-      let rnx = -(az * by);
-      let rny = ax * bz - az * bx;
-      let rnz = ax * by;
-      const rl = Math.hypot(rnx, rny, rnz) || 1;
-      if (rny < 0) {
-        rnx = -rnx;
-        rny = -rny;
-        rnz = -rnz;
-      }
-      rnx /= rl;
-      rny /= rl;
-      rnz /= rl;
-
-      pitchedRoofBuf.positions.push(
-        a[0], h - 0.12, a[1],
-        c[0], h - 0.12, c[1],
-        cx, peakH, cz
+      appendTri(
+        pitchedRoofBuf,
+        [a[0], h - 0.08, a[1]],
+        [cx, peakH, cz],
+        [c[0], h - 0.08, c[1]],
+        roofRgb
       );
-      pitchedRoofBuf.normals.push(rnx, rny, rnz, rnx, rny, rnz, rnx, rny, rnz);
-      pitchedRoofBuf.uvs.push(0, 0, 1, 0, 0.5, 1);
-      pitchedRoofBuf.indices.push(base, base + 2, base + 1);
-    }
-
-    // Real 3D Massachusetts red-brick chimney rising cleanly from the pitched roof!
-    if (arch === 3 || arch === 4) {
-      const chimX = cx + (spanX * 0.18) * ((b.c ?? 0) % 2 === 0 ? 1 : -1);
-      const chimZ = cz + (spanZ * 0.12) * ((b.c ?? 0) % 3 === 0 ? -1 : 1);
-      appendBoxToBuf(chimneyBrickBuf, chimX, h + 0.5, chimZ, 0.78, peakH - h + 0.9, 0.78);
     }
   } else {
-    // Flat architectural roof (with parapet overhang + mechanical penthouse on larger buildings)
+    // Flat architectural roof (tinted with REAL MassGIS 2023 sampled roof color!) + rooftop penthouses
     const contour = pts.map((p) => new THREE.Vector2(p[0], p[1]));
     const faces = THREE.ShapeUtils.triangulateShape(contour, []);
     const roofBase = flatRoofBuf.positions.length / 3;
@@ -666,21 +777,28 @@ function appendBuildingArchitecture(
       flatRoofBuf.normals.push(0, 1, 0);
       flatRoofBuf.uvs.push(p[0] * 0.08, p[1] * 0.08);
     }
+    pushColorVerts(flatRoofBuf, pts.length, roofRgb);
     for (const f of faces) {
       flatRoofBuf.indices.push(roofBase + f[0], roofBase + f[2], roofBase + f[1]);
     }
-    // Triple-decker flat overhanging roof fascia
+
     if (arch === 2) {
-      appendBoxToBuf(trimPorchBuf, cx, h - 0.1, cz, spanX * 0.98, 0.25, spanZ * 0.98);
+      // Classic Boston flat-roof triple-decker overhanging bracketed wood cornice!
+      appendOrientedBox(trimPorchBuf, cx, h - 0.14, cz, 1, 0, 0, 1, spanX * 1.02, 0.28, spanZ * 1.02);
     } else if (h >= 11 && spanX > 13 && spanZ > 13) {
-      appendBoxToBuf(
+      appendOrientedBox(
         flatRoofBuf,
         cx,
         h + 0.05,
         cz,
+        1,
+        0,
+        0,
+        1,
         Math.min(7.5, spanX * 0.34),
         Math.min(3.4, h * 0.14),
-        Math.min(6.5, spanZ * 0.34)
+        Math.min(6.5, spanZ * 0.34),
+        roofRgb
       );
     }
   }
@@ -878,7 +996,6 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
     parent.add(pav);
   }
 
-  // MBTA Blue Line rails & Wonderland / Revere Beach Station canopies
   const railBuf = createBuffers();
   for (const seg of REVERE_CITY.railways) {
     for (let i = 0; i < seg.length - 1; i++) {
@@ -994,7 +1111,6 @@ function buildIntersections(parent: THREE.Group): {
 }
 
 function buildStreetProps(parent: THREE.Group): void {
-  // Instanced Massachusetts red fire hydrants + Revere Beach coastal benches
   const hydrantSpots: [number, number][] = [];
   for (const road of REVERE_CITY.roads) {
     if (road.t > 1) continue;
@@ -1014,9 +1130,11 @@ function buildStreetProps(parent: THREE.Group): void {
   }
 
   if (hydrantSpots.length > 0) {
-    const hydGeom = new THREE.CylinderGeometry(0.18, 0.22, 0.82, 8);
-    const hydMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.25 });
-    const hyds = new THREE.InstancedMesh(hydGeom, hydMat, hydrantSpots.length);
+    const hyds = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.18, 0.22, 0.82, 8),
+      new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.25 }),
+      hydrantSpots.length
+    );
     const dummy = new THREE.Object3D();
     hydrantSpots.forEach(([x, z], i) => {
       dummy.position.set(x, 0.42, z);
@@ -1027,11 +1145,12 @@ function buildStreetProps(parent: THREE.Group): void {
     parent.add(hyds);
   }
 
-  // Coastal benches along Revere Beach Blvd promenade
   const benchCount = 28;
-  const benchGeom = new THREE.BoxGeometry(0.75, 0.55, 2.2);
-  const benchMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.85 });
-  const benches = new THREE.InstancedMesh(benchGeom, benchMat, benchCount);
+  const benches = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.75, 0.55, 2.2),
+    new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.85 }),
+    benchCount
+  );
   const dummy = new THREE.Object3D();
   for (let i = 0; i < benchCount; i++) {
     const z = -660 + i * 52;
@@ -1366,17 +1485,17 @@ export async function buildRevereWorld(
   oceanMesh.position.set(worldW / 2 + 1890, -0.15, 0);
   group.add(oceanMesh);
 
-  onProgress?.(42, 'Constructing 3,931 Revere houses with porches, eaves & chimneys…');
+  onProgress?.(42, 'Constructing 3,931 Revere houses with gable roofs, porches & sampled colors…');
 
   const buildingsGroup = new THREE.Group();
   const wallBatches: GeomBuffers[] = Array.from({ length: FACADE_STYLE_COUNT }, () =>
-    createBuffers()
+    createBuffers(false)
   );
-  const flatRoofBuf = createBuffers();
-  const pitchedRoofBuf = createBuffers();
-  const trimPorchBuf = createBuffers();
-  const chimneyBrickBuf = createBuffers();
-  const awningBuf = createBuffers();
+  const flatRoofBuf = createBuffers(true);
+  const pitchedRoofBuf = createBuffers(true);
+  const trimPorchBuf = createBuffers(false);
+  const chimneyBrickBuf = createBuffers(false);
+  const awningBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
 
   for (const b of REVERE_CITY.buildings) {
@@ -1423,10 +1542,14 @@ export async function buildRevereWorld(
     buildingsGroup.add(mesh);
   }
 
-  // Batched Flat Roofs + Pitched Shingle Roofs + White Porches/Columns/Balconies + Brick Chimneys + Storefront Awnings
+  // Vertex-colored flat & shingle gable roofs matching each house's REAL MassGIS 2023 roof color!
   const flatRoofMesh = new THREE.Mesh(
     finalizeGeometry(flatRoofBuf),
-    new THREE.MeshStandardMaterial({ color: 0x4c525a, roughness: 0.92, metalness: 0.06 })
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.05,
+    })
   );
   flatRoofMesh.receiveShadow = true;
   buildingsGroup.add(flatRoofMesh);
@@ -1434,7 +1557,12 @@ export async function buildRevereWorld(
   if (pitchedRoofBuf.indices.length > 0) {
     const pitchedRoofMesh = new THREE.Mesh(
       finalizeGeometry(pitchedRoofBuf),
-      new THREE.MeshStandardMaterial({ color: 0x393c42, roughness: 0.92, metalness: 0.05 })
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: createShingleRoofTexture(),
+        roughness: 0.9,
+        metalness: 0.04,
+      })
     );
     pitchedRoofMesh.castShadow = true;
     pitchedRoofMesh.receiveShadow = true;

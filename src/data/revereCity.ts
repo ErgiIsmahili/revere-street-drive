@@ -30,6 +30,8 @@ export interface BuildingData {
   c?: number; // per-house color variation 0..7
   f?: number; // street-facing angle (radians)
   ad?: string; // real MassGIS street address
+  rc?: number; // real MassGIS 2023 sampled roof RGB hex
+  ob?: [number, number, number, number, number, number]; // [cx, cz, ux, uz, halfLen, halfWid]
   p: [number, number][];
   n?: string;
 }

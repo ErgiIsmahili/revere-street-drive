@@ -7,48 +7,19 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0d131a" />
-  <title>Street Level · Revere, Massachusetts — 3D Car Drive &amp; Real Street View</title>
-  <meta name="description" content="Drive a 3D car through Google Photorealistic 3D houses and live Street View of Revere, Massachusetts—from Revere Beach Boulevard to Shirley Ave and Broadway." />
+  <title>Street Level · Revere, Massachusetts — 3D Coastal Driving Game</title>
+  <meta name="description" content="Drive around a 3D recreation of Revere, Massachusetts built from MassGIS 2023 aerial orthophotos, parcel data, and OpenStreetMap geometry." />
 </head>
 <body>
   <div id="app">
-    <!-- Real Google Photorealistic 3D Map Container (with 3D Drivable Car Model!) -->
-    <div id="google3d-container" class="full-viewport hidden" aria-label="Photorealistic 3D Revere with drivable 3D car"></div>
-
-    <!-- Real Google Street View Container -->
-    <div id="streetview-container" class="full-viewport hidden" aria-label="Google Street View of Revere, Massachusetts"></div>
-
-    <!-- Offline Arcade 3D Three.js Canvas -->
-    <canvas id="revere-canvas" class="full-viewport hidden" aria-label="Offline 3D Arcade driving view of Revere, Massachusetts"></canvas>
-
-    <!-- Sleek Steering Wheel Cockpit Overlay (Street View mode) -->
-    <div id="cockpit-overlay" class="cockpit-overlay hidden" aria-hidden="true">
-      <div id="road-reticle" class="road-reticle hidden"></div>
-      <div id="steering-wheel-wrap" class="steering-wheel-wrap">
-        <svg id="steering-wheel" class="steering-wheel" viewBox="0 0 120 120" width="90" height="90">
-          <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(22,27,34,0.88)" stroke-width="11" />
-          <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.5" />
-          <path d="M56 10 L64 10 L63 18 L57 18 Z" fill="#e89b3c" />
-          <line x1="15" y1="56" x2="105" y2="56" stroke="rgba(22,27,34,0.9)" stroke-width="9" stroke-linecap="round" />
-          <line x1="60" y1="60" x2="60" y2="107" stroke="rgba(22,27,34,0.9)" stroke-width="9" stroke-linecap="round" />
-          <circle cx="60" cy="60" r="15" fill="rgba(18,22,28,0.95)" stroke="rgba(255,255,255,0.25)" stroke-width="2" />
-          <text x="60" y="63" text-anchor="middle" fill="#e89b3c" font-size="8" font-weight="700" font-family="sans-serif">REV</text>
-        </svg>
-      </div>
-    </div>
-
-    <!-- Maps API Error Banner -->
-    <div id="maps-error-banner" class="maps-error-banner hidden" role="alert">
-      <div id="maps-error-text" class="maps-error-text"></div>
-      <button id="btn-fallback-arcade" class="hud-btn active" type="button">Switch to Offline 3D</button>
-    </div>
+    <canvas id="revere-canvas" class="full-viewport" aria-label="3D driving view of Revere, Massachusetts"></canvas>
 
     <!-- Loading screen -->
     <div id="loading-overlay" class="overlay-screen">
       <div class="loading-card">
         <p class="eyebrow">REVERE, MASSACHUSETTS · 42.41° N, 71.00° W</p>
         <h1>Street Level · Revere</h1>
-        <p id="loading-status" class="loading-subtitle">Spawning your 3D car on Revere Beach Blvd…</p>
+        <p id="loading-status" class="loading-subtitle">Building Revere Beach, Broadway &amp; Shirley Ave…</p>
         <div class="progress-track">
           <div id="loading-bar" class="progress-fill"></div>
         </div>
@@ -61,12 +32,12 @@
         <p class="eyebrow">GRAPHICS NOTICE</p>
         <h2>WebGL Required</h2>
         <p class="loading-subtitle">
-          3D mode requires a browser with WebGL enabled. Try opening it in Safari or Chrome on your phone or desktop.
+          This 3D driving view of Revere, Massachusetts requires a browser with WebGL enabled.
         </p>
       </div>
     </div>
 
-    <!-- Top Bar -->
+    <!-- Clean Top Bar (Revere 3D only!) -->
     <header id="hud-topbar" class="hud-topbar hidden">
       <div class="brand-cluster">
         <div class="brand-title">
@@ -77,23 +48,21 @@
         <div id="location-readout" class="location-pill">
           <span id="street-name">Revere Beach Blvd</span>
           <span class="dot">•</span>
-          <span id="district-name">Photorealistic 3D Car</span>
+          <span id="district-name">Revere Beach Promenade</span>
         </div>
       </div>
 
       <div class="mode-controls">
-        <button id="btn-view-arcade" class="hud-btn active" type="button" title="100% Local 3D Revere Houses (Zero API Calls)">Revere 3D</button>
-        <button id="btn-view-g3d" class="hud-btn" type="button" title="Live Google Photorealistic 3D (on-demand)">Google 3D</button>
-        <button id="btn-view-sv" class="hud-btn" type="button" title="Live Google Street View photo at your exact location">Street View</button>
-        <button id="btn-cruise" class="hud-btn hidden" type="button" title="Auto-cruise down the street">Cruise</button>
+        <button id="btn-mode-roam" class="hud-btn active" type="button" title="Free Roam around Revere">Roam</button>
+        <button id="btn-mode-run" class="hud-btn" type="button" title="Timed Coastal Checkpoint Race">Race</button>
         <button id="btn-cam-cycle" class="hud-btn" type="button" title="Switch Camera View (C)">Cam</button>
         <button id="btn-fast-travel" class="hud-btn" type="button" title="Jump to Revere Streets &amp; Houses">Jump ▾</button>
-        <button id="btn-settings" class="hud-btn" type="button" title="Garage, Race &amp; World Options">Garage</button>
+        <button id="btn-settings" class="hud-btn" type="button" title="Garage, Map Layer &amp; Atmosphere">Garage</button>
         <button id="btn-audio" class="hud-btn icon-btn" type="button" aria-label="Toggle engine sound" title="Toggle Sound (U)">🔇</button>
       </div>
     </header>
 
-    <!-- Checkpoint Race Banner (Works in BOTH 3D Drive & Offline 3D!) -->
+    <!-- Checkpoint Race Banner -->
     <div id="race-hud" class="race-hud hidden">
       <div class="race-stat">
         <span class="race-label">CP</span>
@@ -111,8 +80,8 @@
       </div>
       <div class="race-divider"></div>
       <div class="race-stat">
-        <span id="race-metric-label" class="race-label">DIST</span>
-        <span id="race-score" class="race-value tabular">0m</span>
+        <span class="race-label">PTS</span>
+        <span id="race-score" class="race-value tabular">0</span>
       </div>
     </div>
 
@@ -128,14 +97,13 @@
       <div id="travel-list" class="travel-list"></div>
     </aside>
 
-    <!-- Garage & Options Popover -->
-    <aside id="settings-panel" class="popover-panel hidden" aria-label="Garage and Drive Options">
+    <!-- Garage & World Settings Popover -->
+    <aside id="settings-panel" class="popover-panel hidden" aria-label="Garage and World Options">
       <div class="popover-header">
-        <span>Garage &amp; Drive</span>
+        <span>Garage &amp; World</span>
         <button class="close-btn" data-close="settings-panel" type="button" aria-label="Close">×</button>
       </div>
 
-      <!-- Shared 3D Vehicle Picker (works on Photorealistic 3D Drive AND Offline 3D!) -->
       <div class="setting-group">
         <div class="setting-label">3D Vehicle</div>
         <div id="car-picker" class="chip-grid">
@@ -147,70 +115,41 @@
       </div>
 
       <div class="setting-group">
-        <div class="setting-label">Drive Mode</div>
-        <div class="chip-grid">
-          <button id="btn-mode-roam" class="chip-btn active" type="button">Free Roam</button>
-          <button id="btn-mode-run" class="chip-btn" type="button">Checkpoint Race</button>
-        </div>
-      </div>
-
-      <div id="google-options-section">
-        <div class="setting-group">
-          <div class="setting-label">Inspect Houses</div>
-          <div class="chip-grid">
-            <button id="btn-look-left" class="chip-btn" type="button">Look Left (-45°)</button>
-            <button id="btn-look-right" class="chip-btn" type="button">Look Right (+45°)</button>
-          </div>
-        </div>
-        <div class="setting-group">
-          <label class="toggle-row">
-            <span>Street Labels (3D Drive)</span>
-            <input id="toggle-3d-labels" type="checkbox" checked />
-          </label>
-        </div>
-      </div>
-
-      <div id="arcade-options-section" class="hidden">
-        <div class="setting-group">
-          <div class="setting-label">Map Surface (M)</div>
-          <div id="map-layer-picker" class="chip-grid">
-            <button class="chip-btn active" data-layer="hybrid" type="button">Aerial + Roads</button>
-            <button class="chip-btn" data-layer="satellite" type="button">Pure Aerial</button>
-            <button class="chip-btn" data-layer="street" type="button">Clean Vector</button>
-          </div>
-        </div>
-
-        <div class="setting-group">
-          <div class="setting-label">Time of Day (T)</div>
-          <div id="time-picker" class="chip-grid">
-            <button class="chip-btn active" data-time="golden" type="button">Golden Hour</button>
-            <button class="chip-btn" data-time="day" type="button">Coastal Day</button>
-            <button class="chip-btn" data-time="night" type="button">Night Drive</button>
-          </div>
-        </div>
-
-        <div class="setting-group">
-          <div class="setting-label">Camera View (C)</div>
-          <div id="camera-picker" class="chip-grid">
-            <button class="chip-btn active" data-cam="chase" type="button">Chase Cam</button>
-            <button class="chip-btn" data-cam="hood" type="button">Street Hood</button>
-            <button class="chip-btn" data-cam="aerial" type="button">Aerial Map</button>
-          </div>
-        </div>
-
-        <div class="setting-group">
-          <label class="toggle-row">
-            <span>3D Buildings</span>
-            <input id="toggle-buildings" type="checkbox" checked />
-          </label>
-          <label class="toggle-row">
-            <span>Landmark Beacons</span>
-            <input id="toggle-beacons" type="checkbox" checked />
-          </label>
+        <div class="setting-label">Map Surface (M)</div>
+        <div id="map-layer-picker" class="chip-grid">
+          <button class="chip-btn active" data-layer="hybrid" type="button">Aerial + Roads</button>
+          <button class="chip-btn" data-layer="satellite" type="button">Pure Aerial</button>
+          <button class="chip-btn" data-layer="street" type="button">Clean Vector</button>
         </div>
       </div>
 
       <div class="setting-group">
+        <div class="setting-label">Time of Day (T)</div>
+        <div id="time-picker" class="chip-grid">
+          <button class="chip-btn active" data-time="golden" type="button">Golden Hour</button>
+          <button class="chip-btn" data-time="day" type="button">Coastal Day</button>
+          <button class="chip-btn" data-time="night" type="button">Night Drive</button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-label">Camera View (C)</div>
+        <div id="camera-picker" class="chip-grid">
+          <button class="chip-btn active" data-cam="chase" type="button">Chase Cam</button>
+          <button class="chip-btn" data-cam="hood" type="button">Street Hood</button>
+          <button class="chip-btn" data-cam="aerial" type="button">Aerial Map</button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <label class="toggle-row">
+          <span>3D Buildings</span>
+          <input id="toggle-buildings" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Landmark Beacons</span>
+          <input id="toggle-beacons" type="checkbox" checked />
+        </label>
         <label class="toggle-row">
           <span>On-Screen Touch Pedals</span>
           <input id="toggle-touch" type="checkbox" />
@@ -220,26 +159,23 @@
 
     <!-- Bottom HUD -->
     <footer id="hud-bottom" class="hud-bottom hidden">
-      <div id="minimap-shell" class="minimap-shell hidden">
+      <div class="minimap-shell">
         <canvas id="minimap-canvas" width="180" height="180" aria-label="Revere city minimap"></canvas>
         <div id="compass-badge" class="compass-badge">N</div>
-      </div>
-
-      <div id="google-compass-pill" class="google-compass-pill">
-        <span id="google-compass-dir" class="compass-dir">N</span>
-        <span id="google-compass-deg" class="compass-deg tabular">0°</span>
       </div>
 
       <div class="center-hints">
         <div class="controls-strip" id="desktop-hints">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span>
           <span><kbd>Space</kbd> Drift</span>
-          <span><kbd>Shift</kbd> Fast</span>
+          <span><kbd>Shift</kbd> Boost</span>
           <span><kbd>C</kbd> Camera</span>
+          <span><kbd>T</kbd> Time</span>
+          <span><kbd>M</kbd> Imagery</span>
           <span><kbd>H</kbd> Horn</span>
         </div>
-        <div id="arcade-attribution" class="attribution-line hidden">
-          Imagery: MassGIS 2023 Orthos (Public Domain) · Map Data: © OpenStreetMap contributors
+        <div class="attribution-line">
+          Imagery &amp; Parcels: MassGIS 2023 (Public Domain) · Streets &amp; Footprints: © OpenStreetMap contributors
         </div>
       </div>
 
@@ -249,8 +185,8 @@
           <span class="speed-unit">MPH</span>
         </div>
         <div class="speedo-meta">
-          <span id="gear-value" class="gear-badge">D</span>
-          <div class="boost-track" title="Boost (Shift)">
+          <span id="gear-value" class="gear-badge">N</span>
+          <div class="boost-track" title="Turbo Boost (Shift)">
             <div id="boost-bar" class="boost-fill"></div>
           </div>
           <span id="camera-badge" class="cam-tag">CHASE</span>
@@ -274,7 +210,7 @@
       <div class="touch-right-col">
         <div class="touch-mini-row">
           <button id="touch-drift" class="touch-pill" type="button" aria-label="Handbrake Drift">Drift</button>
-          <button id="touch-boost" class="touch-pill boost-pill" type="button" aria-label="Fast Boost">Boost</button>
+          <button id="touch-boost" class="touch-pill boost-pill" type="button" aria-label="Turbo Boost">Boost</button>
         </div>
         <div class="touch-pedal-row">
           <button id="touch-brake" class="touch-btn brake-btn" type="button" aria-label="Reverse">REV</button>
