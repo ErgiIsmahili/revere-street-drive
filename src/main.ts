@@ -12,6 +12,8 @@ import {
   TimeOfDay,
 } from './game/cityBuilder';
 import { CarController, CarModelId, DriveInputs } from './game/carController';
+import { TrafficSystem } from './game/traffic';
+import { createSkyDome } from './game/textures';
 import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 
@@ -19,7 +21,9 @@ type CameraMode = 'chase' | 'hood' | 'aerial';
 type GameMode = 'roam' | 'run';
 
 interface AtmospherePreset {
-  sky: number;
+  skyTop: number;
+  skyMid: number;
+  skyHorizon: number;
   fogColor: number;
   fogNear: number;
   fogFar: number;
@@ -34,43 +38,49 @@ interface AtmospherePreset {
 
 const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
   golden: {
-    sky: 0xe6a172,
-    fogColor: 0xdca583,
-    fogNear: 340,
-    fogFar: 1650,
-    sunColor: 0xffc68a,
-    sunIntensity: 2.35,
-    sunPos: [420, 175, -240],
-    hemiSky: 0xffe2c4,
+    skyTop: 0x28456c,
+    skyMid: 0xa4716d,
+    skyHorizon: 0xf4b277,
+    fogColor: 0xdfa783,
+    fogNear: 360,
+    fogFar: 1750,
+    sunColor: 0xffc78c,
+    sunIntensity: 2.4,
+    sunPos: [420, 165, -240],
+    hemiSky: 0xffe4c8,
     hemiGround: 0x3b4856,
-    hemiIntensity: 0.95,
-    headlightOpacity: 0.14,
+    hemiIntensity: 1.0,
+    headlightOpacity: 0.16,
   },
   day: {
-    sky: 0x8cc7ea,
-    fogColor: 0xb7dbf0,
-    fogNear: 420,
-    fogFar: 1850,
+    skyTop: 0x2f7ec4,
+    skyMid: 0x7cb9e4,
+    skyHorizon: 0xd4eaf7,
+    fogColor: 0xc2e2f4,
+    fogNear: 440,
+    fogFar: 1950,
     sunColor: 0xfff8eb,
-    sunIntensity: 2.45,
+    sunIntensity: 2.5,
     sunPos: [260, 420, 180],
     hemiSky: 0xdcf0ff,
     hemiGround: 0x4d5952,
-    hemiIntensity: 1.05,
+    hemiIntensity: 1.08,
     headlightOpacity: 0.0,
   },
   night: {
-    sky: 0x0b1322,
-    fogColor: 0x0e182b,
-    fogNear: 200,
-    fogFar: 1150,
-    sunColor: 0x7ea6d9,
-    sunIntensity: 0.55,
+    skyTop: 0x060b16,
+    skyMid: 0x0e1a30,
+    skyHorizon: 0x1b2c47,
+    fogColor: 0x101c31,
+    fogNear: 210,
+    fogFar: 1200,
+    sunColor: 0x89b2e6,
+    sunIntensity: 0.58,
     sunPos: [-200, 280, -160],
-    hemiSky: 0x263c5e,
+    hemiSky: 0x2c456b,
     hemiGround: 0x0e141c,
-    hemiIntensity: 0.58,
-    headlightOpacity: 0.34,
+    hemiIntensity: 0.62,
+    headlightOpacity: 0.36,
   },
 };
 
@@ -122,21 +132,25 @@ async function bootstrap(): Promise<void> {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.1;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(
     62,
     window.innerWidth / window.innerHeight,
     0.4,
-    2600
+    2800
   );
 
+  // Gradient atmospheric sky dome
+  const skyDome = createSkyDome();
+  scene.add(skyDome.mesh);
+
   // Lights
-  const hemiLight = new THREE.HemisphereLight(0xffe2c4, 0x3b4856, 0.95);
+  const hemiLight = new THREE.HemisphereLight(0xffe4c8, 0x3b4856, 1.0);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xffc68a, 2.35);
+  const sunLight = new THREE.DirectionalLight(0xffc78c, 2.4);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(isTouchDevice ? 512 : 1024, isTouchDevice ? 512 : 1024);
   sunLight.shadow.camera.near = 20;
@@ -153,10 +167,12 @@ async function bootstrap(): Promise<void> {
   const world: CityWorld = await buildRevereWorld(renderer, setProgress);
   scene.add(world.group);
 
-  // Build car + minimap + audio
+  // Build car + AI traffic + minimap + audio
   const car = new CarController(scene);
   const startStop = REVERE_LANDMARKS[0];
   car.teleport(startStop.x, startStop.z, startStop.heading);
+
+  const traffic = new TrafficSystem(scene);
 
   const minimap = new MinimapRenderer(
     document.getElementById('minimap-canvas') as HTMLCanvasElement
@@ -214,7 +230,12 @@ async function bootstrap(): Promise<void> {
   const applyAtmosphere = (t: TimeOfDay) => {
     timeOfDay = t;
     const p = ATMOSPHERES[t];
-    scene.background = new THREE.Color(p.sky);
+    skyDome.uniforms.topColor.value.setHex(p.skyTop);
+    skyDome.uniforms.midColor.value.setHex(p.skyMid);
+    skyDome.uniforms.horizonColor.value.setHex(p.skyHorizon);
+    skyDome.uniforms.sunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
+    skyDome.uniforms.sunColor.value.setHex(p.sunColor);
+
     scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
     sunLight.color.setHex(p.sunColor);
     sunLight.intensity = p.sunIntensity;
@@ -223,6 +244,7 @@ async function bootstrap(): Promise<void> {
     hemiLight.intensity = p.hemiIntensity;
     world.setTimeAtmosphere(t);
     car.setHeadlightsIntensity(p.headlightOpacity);
+    traffic.setNightOpacity(p.headlightOpacity * 0.75);
     document
       .querySelectorAll('#time-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-time') === t));
@@ -248,7 +270,10 @@ async function bootstrap(): Promise<void> {
     const order: CameraMode[] = ['chase', 'hood', 'aerial'];
     const next = order[(order.indexOf(cameraMode) + 1) % order.length];
     applyCameraMode(next);
-    showToast(`Camera: ${next === 'chase' ? 'Chase Cam' : next === 'hood' ? 'Street Hood' : 'Aerial Map'}`, 1.4);
+    showToast(
+      `Camera: ${next === 'chase' ? 'Chase Cam' : next === 'hood' ? 'Street Hood' : 'Aerial Map'}`,
+      1.4
+    );
   };
 
   const setGameMode = (mode: GameMode) => {
@@ -419,7 +444,7 @@ async function bootstrap(): Promise<void> {
     inputs.boost = false;
   });
 
-  // Multi-Touch Controls for phones & tablets
+  // Multi-Touch Controls
   const setTouchVisible = (show: boolean) => {
     touchControls.classList.toggle('hidden', !show);
     toggleTouchInput.checked = show;
@@ -434,7 +459,7 @@ async function bootstrap(): Promise<void> {
       try {
         el.setPointerCapture(e.pointerId);
       } catch {
-        // Ignore capture failures on synthetic events
+        // Ignore capture failures
       }
       inputs[key] = true;
       el.classList.add('pressed');
@@ -488,13 +513,12 @@ async function bootstrap(): Promise<void> {
     bottomHud.classList.remove('hidden');
     showToast(
       isTouchDevice
-        ? 'Welcome to Revere Beach Blvd! Hold GAS & steer with ◀ ▶'
-        : 'Welcome to Revere Beach Blvd! Use WASD or Arrow Keys to drive',
-      3.8
+        ? 'Revere Beach Blvd · Hold GAS & steer with ◀ ▶ · Try Cam → Street Hood!'
+        : 'Welcome to Revere Beach Blvd! Try Street Hood view (C) to see storefronts up close',
+      4.0
     );
   }, 240);
 
-  // Camera smoothing vectors
   const camPos = new THREE.Vector3(car.x, 12, car.z + 22);
   const camTarget = new THREE.Vector3(car.x, 2, car.z);
   const desiredCamPos = new THREE.Vector3();
@@ -514,9 +538,20 @@ async function bootstrap(): Promise<void> {
       gameMode === 'run' ? { x: runCourse[cpIndex].x, z: runCourse[cpIndex].z } : null;
 
     car.update(dt, elapsed, inputs, world.collider, activeCheckpoint);
+
+    // Update living AI traffic & soft collision push
+    const trafficHit = traffic.update(dt, car.x, car.z);
+    if (trafficHit.hit) {
+      car.x += trafficHit.pushX * 0.65;
+      car.z += trafficHit.pushZ * 0.65;
+      car.vx *= 0.65;
+      car.vz *= 0.65;
+    }
+
     world.update(dt, elapsed);
 
-    // Move directional shadow frustum with the car
+    // Keep sky dome & sun shadow centered around car
+    skyDome.mesh.position.set(car.x, 0, car.z);
     const sunOff = ATMOSPHERES[timeOfDay].sunPos;
     sunLight.position.set(car.x + sunOff[0] * 0.45, sunOff[1], car.z + sunOff[2] * 0.45);
     sunLight.target.position.set(car.x, 0, car.z);
@@ -527,18 +562,18 @@ async function bootstrap(): Promise<void> {
     const fwdZ = -Math.cos(car.heading);
 
     if (cameraMode === 'chase') {
-      const dist = 11.5 + Math.abs(car.speed) * 0.14;
-      const height = 5.4 + Math.abs(car.speed) * 0.04;
+      const dist = 11.2 + Math.abs(car.speed) * 0.14;
+      const height = 5.1 + Math.abs(car.speed) * 0.04;
       desiredCamPos.set(car.x - fwdX * dist, height, car.z - fwdZ * dist);
-      desiredLook.set(car.x + fwdX * 14, 1.8, car.z + fwdZ * 14);
+      desiredLook.set(car.x + fwdX * 15, 2.0, car.z + fwdZ * 15);
       camPos.lerp(desiredCamPos, Math.min(1, dt * 6.5));
       camTarget.lerp(desiredLook, Math.min(1, dt * 9.5));
       const targetFov = 62 + Math.min(14, Math.abs(car.speed) * 0.32) + (car.isBoosting ? 6 : 0);
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
       camera.updateProjectionMatrix();
     } else if (cameraMode === 'hood') {
-      desiredCamPos.set(car.x + fwdX * 0.55, 1.58, car.z + fwdZ * 0.55);
-      desiredLook.set(car.x + fwdX * 36, 1.45, car.z + fwdZ * 36);
+      desiredCamPos.set(car.x + fwdX * 0.55, 1.62, car.z + fwdZ * 0.55);
+      desiredLook.set(car.x + fwdX * 38, 1.55, car.z + fwdZ * 38);
       camPos.copy(desiredCamPos);
       camTarget.lerp(desiredLook, Math.min(1, dt * 18));
       const targetFov = 72 + (car.isBoosting ? 5 : 0);
@@ -626,7 +661,6 @@ async function bootstrap(): Promise<void> {
     driftPill.classList.toggle('hidden', !car.isDrifting);
     compassEl.textContent = compassCardinal(car.heading);
 
-    // Street Name & District
     streetPollTimer += dt;
     if (streetPollTimer > 0.25) {
       streetPollTimer = 0;
