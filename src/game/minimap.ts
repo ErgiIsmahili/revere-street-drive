@@ -1,0 +1,168 @@
+import { REVERE_CITY, REVERE_LANDMARKS } from '../data/revereCity';
+
+export class MinimapRenderer {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private mapCache: HTMLCanvasElement;
+  private cacheScale = 0.28; // pixels per world meter in offscreen cache
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    this.mapCache = this.buildStaticMapCache();
+  }
+
+  private buildStaticMapCache(): HTMLCanvasElement {
+    const { worldW, worldD } = REVERE_CITY.meta;
+    const cw = Math.ceil(worldW * this.cacheScale);
+    const ch = Math.ceil(worldD * this.cacheScale);
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const ctx = c.getContext('2d')!;
+
+    const toX = (wx: number) => (wx + worldW / 2) * this.cacheScale;
+    const toY = (wz: number) => (wz + worldD / 2) * this.cacheScale;
+
+    // Land base
+    ctx.fillStyle = '#151c24';
+    ctx.fillRect(0, 0, cw, ch);
+
+    // Atlantic Ocean strip on Revere's eastern edge
+    ctx.fillStyle = '#0f384d';
+    ctx.beginPath();
+    ctx.moveTo(toX(840), 0);
+    ctx.lineTo(cw, 0);
+    ctx.lineTo(cw, ch);
+    ctx.lineTo(toX(885), ch);
+    ctx.quadraticCurveTo(toX(815), toY(120), toX(925), toY(-680));
+    ctx.lineTo(toX(990), 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sandy beach band
+    ctx.strokeStyle = '#c8b288';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(toX(875), ch);
+    ctx.quadraticCurveTo(toX(800), toY(120), toX(912), toY(-680));
+    ctx.lineTo(toX(975), 0);
+    ctx.stroke();
+
+    // Parks
+    ctx.fillStyle = 'rgba(54, 114, 78, 0.55)';
+    for (const poly of REVERE_CITY.parks) {
+      if (poly.length < 3) continue;
+      ctx.beginPath();
+      ctx.moveTo(toX(poly[0][0]), toY(poly[0][1]));
+      for (let i = 1; i < poly.length; i++) {
+        ctx.lineTo(toX(poly[i][0]), toY(poly[i][1]));
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Roads sorted local -> major
+    const sorted = [...REVERE_CITY.roads].sort((a, b) => b.t - a.t);
+    for (const road of sorted) {
+      if (road.p.length < 2) continue;
+      ctx.strokeStyle =
+        road.t === 0
+          ? 'rgba(241, 200, 118, 0.85)'
+          : road.t === 1
+          ? 'rgba(198, 212, 224, 0.72)'
+          : 'rgba(120, 140, 158, 0.36)';
+      ctx.lineWidth = road.t === 0 ? 2.4 : road.t === 1 ? 1.7 : 0.9;
+      ctx.beginPath();
+      ctx.moveTo(toX(road.p[0][0]), toY(road.p[0][1]));
+      for (let i = 1; i < road.p.length; i++) {
+        ctx.lineTo(toX(road.p[i][0]), toY(road.p[i][1]));
+      }
+      ctx.stroke();
+    }
+
+    return c;
+  }
+
+  public render(
+    carX: number,
+    carZ: number,
+    carHeading: number,
+    checkpoint: { x: number; z: number } | null
+  ): void {
+    const ctx = this.ctx;
+    const size = this.canvas.width;
+    const half = size / 2;
+    const { worldW, worldD } = REVERE_CITY.meta;
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.save();
+
+    // Circular radar mask
+    ctx.beginPath();
+    ctx.arc(half, half, half - 2, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.fillStyle = '#0e1620';
+    ctx.fillRect(0, 0, size, size);
+
+    // Rotate map around car heading so "up" is always forward
+    ctx.translate(half, half);
+    ctx.rotate(-carHeading);
+
+    const zoom = 0.86;
+    const px = (carX + worldW / 2) * this.cacheScale;
+    const py = (carZ + worldD / 2) * this.cacheScale;
+
+    ctx.scale(zoom, zoom);
+    ctx.drawImage(this.mapCache, -px, -py);
+
+    // Landmark pins
+    for (const lm of REVERE_LANDMARKS) {
+      const lx = (lm.x - carX) * this.cacheScale;
+      const lz = (lm.z - carZ) * this.cacheScale;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.beginPath();
+      ctx.arc(lx, lz, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Active checkpoint beacon
+    if (checkpoint) {
+      const cx = (checkpoint.x - carX) * this.cacheScale;
+      const cz = (checkpoint.z - carZ) * this.cacheScale;
+      ctx.fillStyle = '#f5b942';
+      ctx.beginPath();
+      ctx.arc(cx, cz, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Player chevron in center
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.fillStyle = '#f97316';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(6, 7);
+    ctx.lineTo(0, 4);
+    ctx.lineTo(-6, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Crisp circular border
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(half, half, half - 1.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
