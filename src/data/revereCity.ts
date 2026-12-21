@@ -56,6 +56,12 @@ export interface PoiData {
   z: number;
 }
 
+export interface FenceData {
+  k: number; // 0=chain_link, 1=athletic_tall, 2=construction_mesh, 3=wrought_iron, 4=retaining_wall, 5=guardrail
+  h: number;
+  p: [number, number][];
+}
+
 export interface RevereCityData {
   meta: CityMeta;
   roads: RoadData[];
@@ -63,6 +69,7 @@ export interface RevereCityData {
   parks: [number, number][][];
   beaches: [number, number][][];
   railways: [number, number][][];
+  fences?: FenceData[];
   pois: PoiData[];
 }
 

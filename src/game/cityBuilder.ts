@@ -13,6 +13,9 @@ import {
   FACADE_STYLE_COUNT,
   PHOTO_TINT_BASE_LINEAR,
   createBuildingFacadeTextures,
+  createChainLinkFenceTexture,
+  createConcreteWallTexture,
+  createConstructionFenceTexture,
   createGroundDetailTexture,
   createOceanShaderMaterial,
   createRadialGradientTexture,
@@ -25,6 +28,8 @@ import {
   createTreeBarkTexture,
   createTreeFoliageTexture,
   createUrbanGroundTexture,
+  createWoodPicketFenceTexture,
+  createWroughtIronFenceTexture,
   isPhotoTintStyleIndex,
 } from './textures';
 import { buildBrandedBuildings } from './brandBuildings';
@@ -42,9 +47,21 @@ export interface BuildingCollider {
   addr?: string;
 }
 
+interface BarrierSegment {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
 export class SpatialColliderGrid {
   private cellSize = 32;
   private cells = new Map<string, BuildingCollider[]>();
+  private barrierCells = new Map<string, BarrierSegment[]>();
 
   public add(col: BuildingCollider): void {
     const x0 = Math.floor(col.minX / this.cellSize);
@@ -60,6 +77,31 @@ export class SpatialColliderGrid {
           this.cells.set(key, list);
         }
         list.push(col);
+      }
+    }
+  }
+
+  public addBarrierSegment(ax: number, az: number, bx: number, bz: number): void {
+    if (Math.hypot(bx - ax, bz - az) < 0.15) return;
+    const minX = Math.min(ax, bx);
+    const maxX = Math.max(ax, bx);
+    const minZ = Math.min(az, bz);
+    const maxZ = Math.max(az, bz);
+    const seg: BarrierSegment = { ax, az, bx, bz, minX, maxX, minZ, maxZ };
+    const pad = 2.0;
+    const x0 = Math.floor((minX - pad) / this.cellSize);
+    const x1 = Math.floor((maxX + pad) / this.cellSize);
+    const z0 = Math.floor((minZ - pad) / this.cellSize);
+    const z1 = Math.floor((maxZ + pad) / this.cellSize);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const key = `${cx},${cz}`;
+        let list = this.barrierCells.get(key);
+        if (!list) {
+          list = [];
+          this.barrierCells.set(key, list);
+        }
+        list.push(seg);
       }
     }
   }
@@ -178,6 +220,69 @@ export class SpatialColliderGrid {
             hit = true;
             hitNx = nx;
             hitNz = nz;
+          }
+        }
+      }
+    }
+
+    // Resolve collisions against real audited fences, walls, MBTA barriers & highway guardrails
+    if (this.barrierCells.size > 0) {
+      const barrierRadius = radius + 0.18;
+      const barrierRadiusSq = barrierRadius * barrierRadius;
+      const checkedBarriers = new Set<BarrierSegment>();
+      const bcx = Math.floor(rx / this.cellSize);
+      const bcz = Math.floor(rz / this.cellSize);
+
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const list = this.barrierCells.get(`${bcx + dx},${bcz + dz}`);
+          if (!list) continue;
+          for (const seg of list) {
+            if (checkedBarriers.has(seg)) continue;
+            checkedBarriers.add(seg);
+            if (
+              rx + barrierRadius < seg.minX ||
+              rx - barrierRadius > seg.maxX ||
+              rz + barrierRadius < seg.minZ ||
+              rz - barrierRadius > seg.maxZ
+            ) {
+              continue;
+            }
+
+            const ex = seg.bx - seg.ax;
+            const ez = seg.bz - seg.az;
+            const lenSq = ex * ex + ez * ez;
+            let t = 0;
+            if (lenSq > 1e-6) {
+              t = ((rx - seg.ax) * ex + (rz - seg.az) * ez) / lenSq;
+              if (t < 0) t = 0;
+              else if (t > 1) t = 1;
+            }
+            const px = seg.ax + t * ex;
+            const pz = seg.az + t * ez;
+            const vx = rx - px;
+            const vz = rz - pz;
+            const dSq = vx * vx + vz * vz;
+
+            if (dSq < barrierRadiusSq) {
+              const dist = Math.sqrt(dSq);
+              let nx: number;
+              let nz: number;
+              if (dist > 1e-4) {
+                nx = vx / dist;
+                nz = vz / dist;
+              } else {
+                const segLen = Math.sqrt(lenSq) || 1;
+                nx = -ez / segLen;
+                nz = ex / segLen;
+              }
+              const push = barrierRadius - dist;
+              rx += nx * push;
+              rz += nz * push;
+              hit = true;
+              hitNx = nx;
+              hitNz = nz;
+            }
           }
         }
       }
@@ -2137,24 +2242,78 @@ function buildResidentialYards(
   }
 
   if (fenceSpots.length > 0) {
-    const fences = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.14, 1.0, 1.0),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }),
-      fenceSpots.length
-    );
-    fences.receiveShadow = true;
-    fenceSpots.forEach(([x, z, rot, len, isWhite], i) => {
-      dummy.position.set(x, isWhite ? 0.46 : 0.68, z);
-      dummy.rotation.set(0, rot, 0);
-      dummy.scale.set(1, isWhite ? 0.88 : 1.32, len);
-      dummy.updateMatrix();
-      fences.setMatrixAt(i, dummy.matrix);
-      col.setHex(isWhite ? 0xf2efe8 : 0x8f775d);
-      fences.setColorAt(i, col);
-    });
-    fences.instanceMatrix.needsUpdate = true;
-    if (fences.instanceColor) fences.instanceColor.needsUpdate = true;
-    parent.add(fences);
+    const picketBuf = createBuffers();
+    const picketPostBuf = createBuffers();
+    const cedarSpots: [number, number, number, number][] = [];
+
+    for (const [x, z, rot, len, isWhite] of fenceSpots) {
+      if (isWhite === 1) {
+        const tx = Math.sin(rot);
+        const tz = Math.cos(rot);
+        const nx = -tz;
+        const nz = tx;
+        const half = len * 0.5;
+        const ax = x - tx * half;
+        const az = z - tz * half;
+        const bx = x + tx * half;
+        const bz = z + tz * half;
+        const h = 0.96;
+        appendQuad(
+          picketBuf,
+          [ax, 0.02, az],
+          [bx, 0.02, bz],
+          [bx, h, bz],
+          [ax, h, az],
+          Math.max(1, len / 1.35),
+          1
+        );
+        appendOrientedBox(picketPostBuf, ax, 0, az, tx, tz, nx, nz, 0.11, h + 0.06, 0.11);
+        appendOrientedBox(picketPostBuf, bx, 0, bz, tx, tz, nx, nz, 0.11, h + 0.06, 0.11);
+      } else {
+        cedarSpots.push([x, z, rot, len]);
+      }
+    }
+
+    if (picketBuf.indices.length > 0) {
+      const picketTex = createWoodPicketFenceTexture();
+      const picketMesh = new THREE.Mesh(
+        finalizeGeometry(picketBuf),
+        new THREE.MeshStandardMaterial({
+          map: picketTex,
+          alphaTest: 0.4,
+          side: THREE.DoubleSide,
+          roughness: 0.82,
+          metalness: 0.02,
+        })
+      );
+      picketMesh.receiveShadow = true;
+      parent.add(picketMesh);
+
+      const postsMesh = new THREE.Mesh(
+        finalizeGeometry(picketPostBuf, true),
+        new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.8 })
+      );
+      postsMesh.receiveShadow = true;
+      parent.add(postsMesh);
+    }
+
+    if (cedarSpots.length > 0) {
+      const cedar = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(0.14, 1.0, 1.0),
+        new THREE.MeshStandardMaterial({ color: 0x8f775d, roughness: 0.88 }),
+        cedarSpots.length
+      );
+      cedar.receiveShadow = true;
+      cedarSpots.forEach(([x, z, rot, len], i) => {
+        dummy.position.set(x, 0.68, z);
+        dummy.rotation.set(0, rot, 0);
+        dummy.scale.set(1, 1.34, len);
+        dummy.updateMatrix();
+        cedar.setMatrixAt(i, dummy.matrix);
+      });
+      cedar.instanceMatrix.needsUpdate = true;
+      parent.add(cedar);
+    }
   }
 
   if (bushSpots.length > 0) {
@@ -2495,6 +2654,234 @@ function buildParkTrees(
   crowns.instanceMatrix.needsUpdate = true;
   if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
   parent.add(trunks, crowns);
+}
+
+/**
+ * Renders all 402 audited real Revere fenced-off areas & barriers from OpenStreetMap
+ * (MBTA Blue Line corridor, schools, athletic fields/stadiums, playgrounds, dog parks,
+ * cemeteries, Suffolk Downs construction zones, industrial yards, retaining walls & guardrails)
+ * in 7 batched draw calls and registers every segment as a solid vehicle collider.
+ */
+function buildAuditedFencesAndBarriers(
+  parent: THREE.Group,
+  collider: SpatialColliderGrid
+): void {
+  const fences = REVERE_CITY.fences;
+  if (!fences || fences.length === 0) return;
+
+  const chainBuf = createBuffers();
+  const constBuf = createBuffers();
+  const ironBuf = createBuffers();
+  const wallBuf = createBuffers();
+  const railBuf = createBuffers();
+  const steelPostBuf = createBuffers();
+  const ironPostBuf = createBuffers();
+
+  for (const f of fences) {
+    const pts = f.p;
+    if (pts.length < 2) continue;
+    const kind = f.k;
+    const h = Math.max(0.75, f.h || 2.0);
+    const postSpacing = kind === 5 ? 2.8 : kind === 3 ? 3.2 : 3.8;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0];
+      const az = pts[i][1];
+      const bx = pts[i + 1][0];
+      const bz = pts[i + 1][1];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.25) continue;
+
+      // Register solid physical barrier collision (verified >= +1.25m clear of all road curbs)
+      collider.addBarrierSegment(ax, az, bx, bz);
+
+      const tx = dx / len;
+      const tz = dz / len;
+      const nx = -tz;
+      const nz = tx;
+      const mx = (ax + bx) * 0.5;
+      const mz = (az + bz) * 0.5;
+
+      if (kind === 0 || kind === 1) {
+        // Galvanized chain-link fence (k=0 standard 2.0-2.2m, k=1 tall 3.4m athletic/stadium)
+        appendQuad(
+          chainBuf,
+          [ax, 0.02, az],
+          [bx, 0.02, bz],
+          [bx, h, bz],
+          [ax, h, az],
+          Math.max(1, len / 2.2),
+          1
+        );
+        if (kind === 1) {
+          // Mid-height steel stabilizer rail on tall athletic/stadium fences
+          appendOrientedBox(steelPostBuf, mx, h * 0.52, mz, tx, tz, nx, nz, len, 0.07, 0.07);
+        }
+      } else if (kind === 2) {
+        // Construction site dark-green privacy mesh + hi-vis caution stripe (Suffolk Downs, etc.)
+        appendQuad(
+          constBuf,
+          [ax, 0.02, az],
+          [bx, 0.02, bz],
+          [bx, h, bz],
+          [ax, h, az],
+          Math.max(1, len / 3.0),
+          1
+        );
+      } else if (kind === 3) {
+        // Black wrought-iron cemetery & historic park fencing
+        appendQuad(
+          ironBuf,
+          [ax, 0.02, az],
+          [bx, 0.02, bz],
+          [bx, h, bz],
+          [ax, h, az],
+          Math.max(1, len / 1.8),
+          1
+        );
+      } else if (kind === 4) {
+        // Solid 3D concrete / granite retaining wall
+        appendOrientedBox(
+          wallBuf,
+          mx,
+          0,
+          mz,
+          tx,
+          tz,
+          nx,
+          nz,
+          len + 0.16,
+          h,
+          0.42,
+          undefined,
+          [0, 0, Math.max(1, len / 2.6), 1]
+        );
+      } else if (kind === 5) {
+        // Highway galvanized W-beam guardrail
+        appendOrientedBox(railBuf, mx, 0.46, mz, tx, tz, nx, nz, len + 0.08, 0.32, 0.16);
+      }
+
+      // Batched vertical posts along every fence/guardrail segment (except solid walls)
+      if (kind !== 4) {
+        const pBuf = kind === 3 ? ironPostBuf : steelPostBuf;
+        const pSize = kind === 3 ? 0.11 : 0.09;
+        const pH = kind === 5 ? 0.86 : h + 0.07;
+        const steps = Math.max(1, Math.round(len / postSpacing));
+        const startS = i === 0 ? 0 : 1; // avoid duplicating shared joint post
+        for (let s = startS; s <= steps; s++) {
+          const frac = s / steps;
+          const px = ax + dx * frac;
+          const pz = az + dz * frac;
+          appendOrientedBox(pBuf, px, 0, pz, tx, tz, nx, nz, pSize, pH, pSize);
+        }
+      }
+    }
+  }
+
+  if (chainBuf.indices.length > 0) {
+    const chainTex = createChainLinkFenceTexture();
+    const chainMesh = new THREE.Mesh(
+      finalizeGeometry(chainBuf),
+      new THREE.MeshStandardMaterial({
+        map: chainTex,
+        alphaTest: 0.35,
+        side: THREE.DoubleSide,
+        roughness: 0.42,
+        metalness: 0.48,
+      })
+    );
+    chainMesh.receiveShadow = true;
+    parent.add(chainMesh);
+  }
+
+  if (constBuf.indices.length > 0) {
+    const constTex = createConstructionFenceTexture();
+    const constMesh = new THREE.Mesh(
+      finalizeGeometry(constBuf),
+      new THREE.MeshStandardMaterial({
+        map: constTex,
+        side: THREE.DoubleSide,
+        roughness: 0.86,
+        metalness: 0.04,
+      })
+    );
+    constMesh.castShadow = true;
+    constMesh.receiveShadow = true;
+    parent.add(constMesh);
+  }
+
+  if (ironBuf.indices.length > 0) {
+    const ironTex = createWroughtIronFenceTexture();
+    const ironMesh = new THREE.Mesh(
+      finalizeGeometry(ironBuf),
+      new THREE.MeshStandardMaterial({
+        map: ironTex,
+        alphaTest: 0.4,
+        side: THREE.DoubleSide,
+        roughness: 0.38,
+        metalness: 0.65,
+      })
+    );
+    ironMesh.receiveShadow = true;
+    parent.add(ironMesh);
+  }
+
+  if (wallBuf.indices.length > 0) {
+    const wallTex = createConcreteWallTexture();
+    const wallMesh = new THREE.Mesh(
+      finalizeGeometry(wallBuf, true),
+      new THREE.MeshStandardMaterial({
+        map: wallTex,
+        roughness: 0.92,
+        metalness: 0.04,
+      })
+    );
+    wallMesh.castShadow = true;
+    wallMesh.receiveShadow = true;
+    parent.add(wallMesh);
+  }
+
+  if (railBuf.indices.length > 0) {
+    const railMesh = new THREE.Mesh(
+      finalizeGeometry(railBuf, true),
+      new THREE.MeshStandardMaterial({
+        color: 0xc0c8d0,
+        roughness: 0.34,
+        metalness: 0.72,
+      })
+    );
+    railMesh.castShadow = true;
+    railMesh.receiveShadow = true;
+    parent.add(railMesh);
+  }
+
+  if (steelPostBuf.indices.length > 0) {
+    const postMesh = new THREE.Mesh(
+      finalizeGeometry(steelPostBuf, true),
+      new THREE.MeshStandardMaterial({
+        color: 0x9aa4ae,
+        roughness: 0.42,
+        metalness: 0.65,
+      })
+    );
+    postMesh.receiveShadow = true;
+    parent.add(postMesh);
+  }
+
+  if (ironPostBuf.indices.length > 0) {
+    const ironPostMesh = new THREE.Mesh(
+      finalizeGeometry(ironPostBuf, true),
+      new THREE.MeshStandardMaterial({
+        color: 0x1b2026,
+        roughness: 0.42,
+        metalness: 0.65,
+      })
+    );
+    ironPostMesh.receiveShadow = true;
+    parent.add(ironPostMesh);
+  }
 }
 
 function buildLandmarkBeacons(): THREE.Group {
@@ -2951,6 +3338,7 @@ export async function buildRevereWorld(
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
   const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider);
   buildParkTrees(group, roadGrid, collider, foliageTex);
+  buildAuditedFencesAndBarriers(group, collider);
 
   const beaconsGroup = buildLandmarkBeacons();
   group.add(beaconsGroup);

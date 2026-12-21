@@ -2109,3 +2109,195 @@ export function createSkyDome(): {
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(2400, 28, 18), mat);
   return { mesh, uniforms };
 }
+
+/**
+ * Transparent RGBA galvanized chain-link diamond wire mesh with steel top/bottom rails & vertical post seam.
+ */
+export function createChainLinkFenceTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+
+  // Diagonal galvanized wire diamond mesh
+  ctx.strokeStyle = 'rgba(188, 198, 208, 0.92)';
+  ctx.lineWidth = 2.0;
+  const step = 16;
+  for (let i = -S; i <= S * 2; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 6);
+    ctx.lineTo(i + S, S - 4);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(i, S - 4);
+    ctx.lineTo(i + S, 6);
+    ctx.stroke();
+  }
+
+  // Galvanized steel top pipe rail & bottom tension wire
+  ctx.fillStyle = '#aeb7c0';
+  ctx.fillRect(0, 2, S, 7);
+  ctx.fillStyle = '#dfe6ed';
+  ctx.fillRect(0, 3, S, 2);
+  ctx.fillStyle = '#8b95a0';
+  ctx.fillRect(0, S - 5, S, 4);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Dark forest-green construction site privacy mesh screen with steel pipe top rail & hi-vis safety stripe.
+ */
+export function createConstructionFenceTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#1f4432';
+  ctx.fillRect(0, 0, S, S);
+
+  // Subtle woven privacy tarp mesh grain
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  for (let y = 8; y < S - 8; y += 6) ctx.fillRect(0, y, S, 2);
+  for (let x = 0; x < S; x += 8) ctx.fillRect(x, 8, 1.5, S - 16);
+
+  // Hi-vis orange & white construction caution stripe across mid-height
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(0, 48, S, 18);
+  ctx.fillStyle = '#f8fafc';
+  for (let x = -32; x < S + 32; x += 28) {
+    ctx.beginPath();
+    ctx.moveTo(x, 48);
+    ctx.lineTo(x + 12, 48);
+    ctx.lineTo(x + 2, 66);
+    ctx.lineTo(x - 10, 66);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Steel top & bottom rails
+  ctx.fillStyle = '#9aa4ae';
+  ctx.fillRect(0, 0, S, 8);
+  ctx.fillRect(0, S - 6, S, 6);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Transparent RGBA black wrought-iron cemetery/park fence with pointed vertical pickets & crossbars.
+ */
+export function createWroughtIronFenceTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+
+  ctx.fillStyle = '#1b2026';
+  // Horizontal top & bottom crossbars
+  ctx.fillRect(0, 18, S, 7);
+  ctx.fillRect(0, S - 16, S, 7);
+
+  // Vertical iron pickets with finial spear tips
+  for (let x = 8; x < S; x += 16) {
+    ctx.fillRect(x - 2, 12, 5, S - 12);
+    ctx.beginPath();
+    ctx.moveTo(x + 0.5, 2);
+    ctx.lineTo(x + 5, 14);
+    ctx.lineTo(x - 4, 14);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Transparent RGBA white New England picket fence slats with rails (for residential front yards!).
+ */
+export function createWoodPicketFenceTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+
+  ctx.fillStyle = '#e8e4da';
+  ctx.fillRect(0, 34, S, 10);
+  ctx.fillRect(0, S - 26, S, 10);
+
+  for (let x = 4; x < S; x += 18) {
+    ctx.fillStyle = '#f5f2ea';
+    ctx.fillRect(x, 16, 11, S - 16);
+    ctx.beginPath();
+    ctx.moveTo(x + 5.5, 4);
+    ctx.lineTo(x + 11, 16);
+    ctx.lineTo(x, 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.14)';
+    ctx.fillRect(x + 10, 16, 1.5, S - 16);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Weathered cast concrete / granite retaining wall texture with expansion joints.
+ */
+export function createConcreteWallTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#a7a49c';
+  ctx.fillRect(0, 0, S, S);
+  const rand = seededRand(4409);
+  for (let i = 0; i < 1800; i++) {
+    const v = 138 + Math.floor(rand() * 44);
+    ctx.fillStyle = `rgb(${v},${v - 2},${v - 6})`;
+    ctx.fillRect(rand() * S, rand() * S, 2, 2);
+  }
+  // Concrete cap + vertical expansion seam
+  ctx.fillStyle = '#c4c0b6';
+  ctx.fillRect(0, 0, S, 12);
+  ctx.fillStyle = 'rgba(40,38,34,0.38)';
+  ctx.fillRect(0, 12, S, 3);
+  ctx.fillRect(S - 3, 12, 3, S - 12);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
