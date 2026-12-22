@@ -705,9 +705,9 @@ async function bootstrap(): Promise<void> {
       desktopHintsEl.innerHTML = onTennis
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Topspin</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob)</span><span><kbd>E</kbd> Lunge</span><span><kbd>Shift</kbd> Sprint</span>'
         : onCourt && onDefense
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Clamp D</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Lock-In D</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
         : onCourt
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Cross (<kbd>S</kbd>+<kbd>Q</kbd> Step-Back)</span><span><kbd>E</kbd> Jump / Rebound</span><span><kbd>Shift</kbd> Turbo</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Cross (<kbd>S</kbd>+<kbd>Q</kbd> Step-Back)</span><span><kbd>E</kbd> Dunk / Jump</span><span><kbd>Shift</kbd> Turbo</span>'
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Car / Board T</span>';
     } else {
       desktopHintsEl.innerHTML =
