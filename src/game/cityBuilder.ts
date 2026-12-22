@@ -36,7 +36,7 @@ import {
   getStyleDoorOffsetRatio,
   isPhotoTintStyleIndex,
 } from './textures';
-import { buildBrandedBuildings } from './brandBuildings';
+import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
 import aerialMapUrl from '../assets/revere-aerial.jpg';
 
 export type MapLayerMode = 'hybrid' | 'satellite' | 'street';
@@ -3351,19 +3351,24 @@ export async function buildRevereWorld(
     // Open-sided 3D gas station canopies (a === 9) are built by brandBuildings.ts so you can drive under them!
     if (b.a === 9) continue;
 
-    const styleIdx = pickFacadeStyle(b);
-    appendBuildingArchitecture(
-      b,
-      styleIdx,
-      wallBatches[styleIdx],
-      flatRoofBuf,
-      pitchedRoofBuf,
-      trimPorchBuf,
-      chimneyBrickBuf,
-      awningBuf,
-      plaqueBackBuf,
-      plaqueDigitBuf
-    );
+    // Bespoke standalone chains (Taco Bell, Pearle Vision, BofA ATM, McDonald's, IHOP, Market Basket, etc.)
+    // are built with custom true-to-photo 3D architecture in brandBuildings.ts — skip generic box extrusion
+    // while ALWAYS keeping their real footprint in the vehicle collider!
+    if (!isBespokeStandaloneBrand(b)) {
+      const styleIdx = pickFacadeStyle(b);
+      appendBuildingArchitecture(
+        b,
+        styleIdx,
+        wallBatches[styleIdx],
+        flatRoofBuf,
+        pitchedRoofBuf,
+        trimPorchBuf,
+        chimneyBrickBuf,
+        awningBuf,
+        plaqueBackBuf,
+        plaqueDigitBuf
+      );
+    }
 
     let minX = Infinity;
     let maxX = -Infinity;

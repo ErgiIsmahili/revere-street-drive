@@ -11,7 +11,25 @@ interface BrandStyle {
   fasciaHex: number;
   accentHex: number;
   wallAccentHex?: number;
-  logo?: 'mcdonalds' | 'tacobell' | 'dunkin' | 'starbucks' | 'target' | 'shell' | 'sunoco' | 'kellys' | 'ihop' | 'wendys' | 'marketbasket' | 'stopandshop' | 'seveneleven' | 'cvs' | 'boa' | 'harley' | 'bjs';
+  logo?:
+    | 'mcdonalds'
+    | 'tacobell'
+    | 'dunkin'
+    | 'starbucks'
+    | 'target'
+    | 'shell'
+    | 'sunoco'
+    | 'kellys'
+    | 'ihop'
+    | 'wendys'
+    | 'marketbasket'
+    | 'stopandshop'
+    | 'seveneleven'
+    | 'cvs'
+    | 'boa'
+    | 'harley'
+    | 'bjs'
+    | 'pearlevision';
   hasDriveThru?: boolean;
   hasPylon?: boolean;
   stripedAwning?: [string, string];
@@ -89,10 +107,11 @@ const BRAND_STYLES: Record<string, BrandStyle> = {
     label: 'POPEYES',
     sub: 'LOUISIANA KITCHEN',
     bg: '#f15a22',
-    accent: '#00a896',
+    accent: '#d92626',
+    accent2: '#115e4b',
     text: '#ffffff',
     fasciaHex: 0xf15a22,
-    accentHex: 0x00a896,
+    accentHex: 0xd92626,
     hasDriveThru: true,
     hasPylon: true,
   },
@@ -105,6 +124,7 @@ const BRAND_STYLES: Record<string, BrandStyle> = {
     fasciaHex: 0x1c2621,
     accentHex: 0x00704a,
     logo: 'starbucks',
+    hasDriveThru: true,
   },
   ihop: {
     label: 'IHOP',
@@ -156,7 +176,7 @@ const BRAND_STYLES: Record<string, BrandStyle> = {
   marketbasket: {
     label: 'MARKET BASKET',
     sub: 'MORE FOR YOUR DOLLAR',
-    bg: '#f8fafc',
+    bg: '#f4f5f7',
     accent: '#d91f26',
     text: '#d91f26',
     fasciaHex: 0xd91f26,
@@ -333,17 +353,18 @@ const BRAND_STYLES: Record<string, BrandStyle> = {
   },
   boa: {
     label: 'Bank of America',
-    sub: 'FINANCIAL CENTER',
-    bg: '#012169',
-    accent: '#e31837',
+    sub: 'ATM · FINANCIAL CENTER',
+    bg: '#d91b32',
+    accent: '#012169',
+    accent2: '#ffffff',
     text: '#ffffff',
-    fasciaHex: 0x012169,
-    accentHex: 0xe31837,
+    fasciaHex: 0xd91b32,
+    accentHex: 0x012169,
     logo: 'boa',
   },
   easternbank: {
     label: 'Eastern Bank',
-    sub: 'JOIN US FOR GOOD',
+    sub: 'DRIVE-UP ATM',
     bg: '#003b71',
     accent: '#38bdf8',
     text: '#ffffff',
@@ -388,11 +409,14 @@ const BRAND_STYLES: Record<string, BrandStyle> = {
   },
   pearlevision: {
     label: 'PEARLE VISION',
+    sub: 'EYECARE · EYEWEAR',
     bg: '#0f766e',
-    accent: '#ffffff',
+    accent: '#e2f5f0',
+    accent2: '#14b8a6',
     text: '#ffffff',
     fasciaHex: 0x0f766e,
-    accentHex: 0xffffff,
+    accentHex: 0x14b8a6,
+    logo: 'pearlevision',
   },
   springhill: {
     label: 'SPRINGHILL SUITES',
@@ -600,7 +624,382 @@ const BRAND_STYLES: Record<string, BrandStyle> = {
   },
 };
 
+/**
+ * Standalone company brands that receive full bespoke true-to-photo 3D architecture
+ * (instead of the generic batched commercial box from cityBuilder.ts).
+ */
+const BESPOKE_STANDALONE_BRANDS = new Set([
+  'tacobell',
+  'mcdonalds',
+  'pearlevision',
+  'boa',
+  'easternbank',
+  'dunkin',
+  'ihop',
+  'popeyes',
+  'wendys',
+  'kellys',
+  'starbucks',
+  'cvs',
+  'walgreens',
+  'marketbasket',
+  'bjs',
+  'pricerite',
+  'seveneleven',
+  'pizzahut',
+]);
+
+/**
+ * Returns true if this building is rendered as a custom true-to-photo 3D company model
+ * by buildBrandedBuildings(), so cityBuilder.ts skips generic box extrusion (while keeping collision!).
+ */
+export function isBespokeStandaloneBrand(b: BuildingData): boolean {
+  if (!b.br || !b.ob || b.a === 9) return false;
+  if (b.tn && b.tn.length >= 2) return false; // Multi-tenant plazas keep their exact L-shaped polygon + get 3D portals!
+  if (!BESPOKE_STANDALONE_BRANDS.has(b.br)) return false;
+  if (b.h > 16) return false;
+  return true;
+}
+
+// ============================================================================
+// Procedural Architectural Material & Texture Caches (zero runtime API calls)
+// ============================================================================
 const signTexCache = new Map<string, THREE.CanvasTexture>();
+const archMatCache = new Map<string, THREE.MeshStandardMaterial>();
+
+function createBrickMaterial(
+  baseHex: string,
+  mortarHex: string,
+  repeatX = 3,
+  repeatY = 2
+): THREE.MeshStandardMaterial {
+  const key = `brick|${baseHex}|${mortarHex}|${repeatX}|${repeatY}`;
+  const cached = archMatCache.get(key);
+  if (cached) return cached;
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = mortarHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const baseCol = new THREE.Color(baseHex);
+  const rows = 16;
+  const cols = 8;
+  const bw = 256 / cols;
+  const bh = 256 / rows;
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * (bw * 0.5);
+    for (let col = -1; col <= cols; col++) {
+      const shade = 0.84 + rand() * 0.3;
+      const colC = baseCol.clone().multiplyScalar(shade);
+      ctx.fillStyle = `#${colC.getHexString()}`;
+      ctx.fillRect(col * bw + off + 1.5, r * bh + 1.5, bw - 3, bh - 3);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.86, metalness: 0.04 });
+  archMatCache.set(key, mat);
+  return mat;
+}
+
+function createStuccoMaterial(baseHex: string, roughness = 0.78): THREE.MeshStandardMaterial {
+  const key = `stucco|${baseHex}|${roughness}`;
+  const cached = archMatCache.get(key);
+  if (cached) return cached;
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+  let seed = 4201;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 2400; i++) {
+    const a = rand() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+    ctx.fillStyle = a;
+    ctx.fillRect(rand() * 256, rand() * 256, 2 + rand() * 3, 2 + rand() * 3);
+  }
+  // Subtle EIFS architectural reveal lines
+  ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 128);
+  ctx.lineTo(256, 128);
+  ctx.moveTo(128, 0);
+  ctx.lineTo(128, 256);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness, metalness: 0.06 });
+  archMatCache.set(key, mat);
+  return mat;
+}
+
+function createWoodSlatMaterial(baseHex = '#a66b3c', repeatX = 4): THREE.MeshStandardMaterial {
+  const key = `wood|${baseHex}|${repeatX}`;
+  const cached = archMatCache.get(key);
+  if (cached) return cached;
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const base = new THREE.Color(baseHex);
+  const slats = 16;
+  const sw = 256 / slats;
+  let seed = 9187;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < slats; i++) {
+    const shade = 0.82 + rand() * 0.34;
+    const col = base.clone().multiplyScalar(shade);
+    ctx.fillStyle = `#${col.getHexString()}`;
+    ctx.fillRect(i * sw, 0, sw - 2, 256);
+    ctx.fillStyle = 'rgba(30,15,5,0.42)';
+    ctx.fillRect((i + 1) * sw - 2, 0, 2, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, 1);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, metalness: 0.05 });
+  archMatCache.set(key, mat);
+  return mat;
+}
+
+function createRibbedPanelMaterial(
+  baseHex: string,
+  lineHex: string,
+  repeatX = 5
+): THREE.MeshStandardMaterial {
+  const key = `rib|${baseHex}|${lineHex}|${repeatX}`;
+  const cached = archMatCache.get(key);
+  if (cached) return cached;
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 16) {
+    ctx.fillStyle = lineHex;
+    ctx.fillRect(x, 0, 4, 256);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(x + 4, 0, 3, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, 1);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.48, metalness: 0.28 });
+  archMatCache.set(key, mat);
+  return mat;
+}
+
+function createStripedAwningMaterial(colA: string, colB: string): THREE.MeshStandardMaterial {
+  const key = `stripe|${colA}|${colB}`;
+  const cached = archMatCache.get(key);
+  if (cached) return cached;
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const stripes = 12;
+  const sw = 256 / stripes;
+  for (let i = 0; i < stripes; i++) {
+    ctx.fillStyle = i % 2 === 0 ? colA : colB;
+    ctx.fillRect(i * sw, 0, sw + 0.5, 128);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(3, 1);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.76, metalness: 0.04 });
+  archMatCache.set(key, mat);
+  return mat;
+}
+
+function createStorefrontGlassMaterial(
+  frameHex: string,
+  interiorTop: string,
+  interiorBot: string,
+  bays = 4,
+  withDoubleDoor = true
+): THREE.MeshStandardMaterial {
+  const key = `glass|${frameHex}|${interiorTop}|${interiorBot}|${bays}|${withDoubleDoor}`;
+  const cached = archMatCache.get(key);
+  if (cached) return cached;
+
+  const W = 512;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+
+  // Warm illuminated interior gradient behind reflective storefront glazing
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, interiorTop);
+  grad.addColorStop(0.55, interiorBot);
+  grad.addColorStop(1, '#1e2630');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle ceiling downlight glow bands inside store
+  for (let i = 0; i < bays; i++) {
+    const cx = ((i + 0.5) / bays) * W;
+    const rg = ctx.createRadialGradient(cx, 54, 6, cx, 64, 64);
+    rg.addColorStop(0, 'rgba(255,248,220,0.45)');
+    rg.addColorStop(1, 'rgba(255,248,220,0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(cx - 64, 0, 128, 130);
+  }
+
+  // Diagonal sky reflection highlight across glass panes
+  ctx.fillStyle = 'rgba(186, 224, 255, 0.17)';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(W * 0.45, 0);
+  ctx.lineTo(W * 0.15, H);
+  ctx.lineTo(0, H);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(W * 0.58, 0);
+  ctx.lineTo(W * 0.78, 0);
+  ctx.lineTo(W * 0.48, H);
+  ctx.lineTo(W * 0.34, H);
+  ctx.closePath();
+  ctx.fill();
+
+  // Commercial aluminum mullions & horizontal transom bar
+  ctx.fillStyle = frameHex;
+  ctx.fillRect(0, 0, W, 12);
+  ctx.fillRect(0, H - 14, W, 14);
+  ctx.fillRect(0, 52, W, 8);
+  for (let i = 0; i <= bays; i++) {
+    const x = Math.round((i / bays) * (W - 10));
+    ctx.fillRect(x, 0, 10, H);
+  }
+
+  // Optional commercial glass entrance double doors in center bay
+  if (withDoubleDoor) {
+    const dw = Math.min(130, W * 0.34);
+    const dx = (W - dw) * 0.5;
+    ctx.strokeStyle = frameHex;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(dx, 56, dw, H - 62);
+    ctx.fillStyle = frameHex;
+    ctx.fillRect(W * 0.5 - 4, 56, 8, H - 62);
+    // Silver commercial push bars / door handles
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(dx + 14, H * 0.62, dw * 0.34, 7);
+    ctx.fillRect(W * 0.5 + 10, H * 0.62, dw * 0.34, 7);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.16,
+    metalness: 0.48,
+    emissive: new THREE.Color(interiorBot),
+    emissiveIntensity: 0.18,
+  });
+  archMatCache.set(key, mat);
+  return mat;
+}
+
+function createNorthgatePylonTexture(): THREE.CanvasTexture {
+  const key = 'northgate_pylon_v1';
+  const cached = signTexCache.get(key);
+  if (cached) return cached;
+
+  const W = 384;
+  const H = 512;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#f3f5f8';
+  ctx.fillRect(0, 0, W, H);
+
+  // Iconic green Northgate scalloped top crown (from actual 339 Squire Rd photo!)
+  ctx.fillStyle = '#2e7d54';
+  ctx.fillRect(0, 0, W, 118);
+  ctx.fillStyle = '#1b5e3c';
+  ctx.fillRect(0, 108, W, 12);
+
+  // Classic bold red NORTHGATE header band
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(14, 24, W - 28, 76);
+  ctx.strokeStyle = '#c8102e';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(14, 24, W - 28, 76);
+  ctx.fillStyle = '#c8102e';
+  ctx.font = '900 46px Impact, "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('NORTHGATE', W * 0.5, 64);
+
+  // White tenant directory board underneath
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(16, 134, W - 32, 356);
+
+  const tenants: [string, string][] = [
+    ['Burlington', '#b91c1c'],
+    ['CVS pharmacy', '#cc0000'],
+    ['petco', '#0056a4'],
+    ['Bank of America', '#012169'],
+    ['MARKET BASKET', '#d91f26'],
+    ['TACO BELL · McDONALD’S', '#4b1e73'],
+  ];
+  tenants.forEach(([name, col], idx) => {
+    const y = 172 + idx * 54;
+    ctx.fillStyle = col;
+    ctx.font = idx === 0 ? '900 34px Georgia, serif' : '900 24px sans-serif';
+    ctx.fillText(name, W * 0.5, y);
+    if (idx < tenants.length - 1) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(36, y + 26, W - 72, 2);
+    }
+  });
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  signTexCache.set(key, tex);
+  return tex;
+}
 
 function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasTexture {
   const key = `${label}|${style.bg}|${style.accent}|${style.logo ?? ''}`;
@@ -617,7 +1016,6 @@ function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasT
   ctx.fillStyle = style.bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle architectural top-to-bottom illumination sheen
   const sheen = ctx.createLinearGradient(0, 0, 0, H);
   sheen.addColorStop(0, 'rgba(255,255,255,0.16)');
   sheen.addColorStop(0.5, 'rgba(255,255,255,0)');
@@ -625,19 +1023,16 @@ function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasT
   ctx.fillStyle = sheen;
   ctx.fillRect(0, 0, W, H);
 
-  // Brand top/bottom accent stripes
   ctx.fillStyle = style.accent;
   ctx.fillRect(0, 0, W, 10);
   ctx.fillStyle = style.accent2 ?? style.accent;
   ctx.fillRect(0, H - 10, W, 10);
 
-  // Signature vector brand emblem on left side!
   let textStartX = W * 0.5;
   if (style.logo) {
     textStartX = W * 0.56;
     ctx.save();
     if (style.logo === 'mcdonalds') {
-      // Iconic Golden Arches M!
       ctx.strokeStyle = '#ffc72c';
       ctx.lineWidth = 11;
       ctx.lineCap = 'round';
@@ -647,7 +1042,6 @@ function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasT
       ctx.quadraticCurveTo(78, 18, 94, 96);
       ctx.stroke();
     } else if (style.logo === 'tacobell') {
-      // Iconic glowing Taco Bell purple/pink bell silhouette!
       ctx.fillStyle = '#e879f9';
       ctx.beginPath();
       ctx.arc(62, 58, 30, Math.PI, 0);
@@ -659,8 +1053,21 @@ function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasT
       ctx.beginPath();
       ctx.arc(62, 90, 9, 0, Math.PI * 2);
       ctx.fill();
+    } else if (style.logo === 'pearlevision') {
+      // Crisp Pearle Vision eyeglasses emblem!
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(44, 64, 16, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(84, 64, 16, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(60, 62);
+      ctx.lineTo(68, 62);
+      ctx.stroke();
     } else if (style.logo === 'dunkin') {
-      // Iconic Dunkin' coffee cup in orange & magenta!
       ctx.fillStyle = '#ff671f';
       ctx.fillRect(42, 42, 36, 48);
       ctx.fillStyle = '#da1884';
@@ -731,7 +1138,6 @@ function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasT
         ctx.fill();
       }
     } else if (style.logo === 'marketbasket') {
-      // Classic New England Market Basket red/white checker badge!
       for (let r = 0; r < 3; r++) {
         for (let cc = 0; cc < 3; cc++) {
           ctx.fillStyle = (r + cc) % 2 === 0 ? '#d91f26' : '#ffffff';
@@ -756,11 +1162,13 @@ function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasT
       ctx.lineTo(89, 59);
       ctx.fill();
     } else if (style.logo === 'boa') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(26, 36, 70, 56);
       ctx.fillStyle = '#e31837';
-      ctx.fillRect(30, 44, 62, 10);
-      ctx.fillRect(38, 60, 54, 10);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(30, 76, 62, 10);
+      ctx.fillRect(32, 42, 58, 9);
+      ctx.fillRect(40, 58, 50, 9);
+      ctx.fillStyle = '#012169';
+      ctx.fillRect(32, 74, 58, 9);
     } else if (style.logo === 'harley') {
       ctx.fillStyle = '#ff6600';
       ctx.fillRect(26, 46, 74, 34);
@@ -805,7 +1213,6 @@ function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasT
     ctx.restore();
   }
 
-  // Main brand text
   const maxTextW = style.logo ? 375 : 464;
   let fontSize = 46;
   ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
@@ -844,7 +1251,6 @@ function createGasPricePylonTexture(style: BrandStyle): THREE.CanvasTexture {
   ctx.textBaseline = 'middle';
   ctx.fillText(style.label.slice(0, 8), 80, 62);
 
-  // Illuminated LED fuel price board
   ctx.fillStyle = '#11161d';
   ctx.fillRect(0, 120, 160, 200);
   ctx.strokeStyle = style.accent;
@@ -875,7 +1281,12 @@ function createGasPricePylonTexture(style: BrandStyle): THREE.CanvasTexture {
 
 function getFallbackLocalStyle(name: string, bk?: string): BrandStyle {
   const lower = name.toLowerCase();
-  if (lower.includes('pizza') || lower.includes('italian') || lower.includes('bar') || lower.includes('grill')) {
+  if (
+    lower.includes('pizza') ||
+    lower.includes('italian') ||
+    lower.includes('bar') ||
+    lower.includes('grill')
+  ) {
     return {
       label: name.toUpperCase(),
       sub: 'REVERE, MA · DINING',
@@ -945,7 +1356,6 @@ interface WallEdge {
 }
 
 function getBuildingEdges(pts: [number, number][]): WallEdge[] {
-  // Ensure CCW winding so outward normal is (dz, -dx)
   let area = 0;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i];
@@ -994,9 +1404,6 @@ function pickFrontEdge(edges: WallEdge[], faceAngle?: number): WallEdge | null {
   return best;
 }
 
-/**
- * Projects a tenant's GPS point (tx, tz) onto the nearest street-facing exterior wall edge of a plaza building!
- */
 function projectTenantToWall(
   edges: WallEdge[],
   tx: number,
@@ -1025,6 +1432,1066 @@ function projectTenantToWall(
     }
   }
   return bestHit;
+}
+
+/**
+ * Computes a street-oriented local frame from b.ob = [cx, cz, ux, uz, hl, hw] and b.f
+ * so that local +Z ALWAYS faces the street/parking-lot front (`frontW` wide along X, `sideD` deep along Z).
+ */
+function createStreetFacingFrame(b: BuildingData): {
+  group: THREE.Group;
+  W: number;
+  D: number;
+  H: number;
+} {
+  const [cx, cz, ux, uz, hl, hw] = b.ob!;
+  const baseYaw = Math.atan2(ux, uz);
+  const fx = b.f !== undefined ? Math.sin(b.f) : ux;
+  const fz = b.f !== undefined ? Math.cos(b.f) : uz;
+
+  // Candidate local outward normals in world coords for the 4 sides of the OBB
+  const candidates: { extraYaw: number; nx: number; nz: number; w: number; d: number }[] = [
+    { extraYaw: 0, nx: ux, nz: uz, w: hw * 2, d: hl * 2 },
+    { extraYaw: Math.PI, nx: -ux, nz: -uz, w: hw * 2, d: hl * 2 },
+    { extraYaw: Math.PI / 2, nx: uz, nz: -ux, w: hl * 2, d: hw * 2 },
+    { extraYaw: -Math.PI / 2, nx: -uz, nz: ux, w: hl * 2, d: hw * 2 },
+  ];
+
+  let best = candidates[0];
+  let bestScore = -Infinity;
+  for (const cand of candidates) {
+    const dot = cand.nx * fx + cand.nz * fz;
+    // Prefer street-facing side; slightly prefer wider storefront when nearly tied
+    const score = dot * 10 + Math.min(cand.w, 30) * 0.06;
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+
+  const group = new THREE.Group();
+  group.position.set(cx, 0, cz);
+  group.rotation.y = baseYaw + best.extraYaw;
+  return {
+    group,
+    W: Math.max(3.6, best.w),
+    D: Math.max(3.4, best.d),
+    H: Math.max(3.2, b.h),
+  };
+}
+
+function addLocalSign(
+  parent: THREE.Group,
+  x: number,
+  y: number,
+  z: number,
+  rotY: number,
+  signW: number,
+  signH: number,
+  label: string,
+  style: BrandStyle
+): void {
+  const h = new THREE.Group();
+  h.position.set(x, y, z);
+  h.rotation.y = rotY;
+  const tex = createBrandSignTexture(label, style);
+  const back = new THREE.Mesh(
+    new THREE.BoxGeometry(signW + 0.18, signH + 0.14, 0.2),
+    new THREE.MeshStandardMaterial({ color: style.fasciaHex, roughness: 0.45, metalness: 0.2 })
+  );
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(signW, signH),
+    new THREE.MeshBasicMaterial({ map: tex })
+  );
+  face.position.z = 0.11;
+  h.add(back, face);
+  parent.add(h);
+}
+
+function addDriveThruCanopy(
+  parent: THREE.Group,
+  x: number,
+  z: number,
+  sideSign: 1 | -1,
+  canopyH: number,
+  roofHex: number,
+  trimHex: number,
+  emissive = false
+): void {
+  const dtMat = new THREE.MeshStandardMaterial({ color: roofHex, roughness: 0.45, metalness: 0.35 });
+  const trimMat = emissive
+    ? new THREE.MeshBasicMaterial({ color: trimHex })
+    : new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.35, metalness: 0.2 });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.45, metalness: 0.55 });
+
+  const overhang = 3.0;
+  const len = 5.4;
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(overhang, 0.24, len), dtMat);
+  roof.position.set(x + sideSign * (overhang * 0.5), canopyH, z);
+  roof.castShadow = true;
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(overhang + 0.08, 0.14, len + 0.08), trimMat);
+  trim.position.set(x + sideSign * (overhang * 0.5), canopyH + 0.15, z);
+  const light = new THREE.Mesh(
+    new THREE.PlaneGeometry(overhang - 0.5, len - 0.6),
+    new THREE.MeshBasicMaterial({ color: 0xfff8e7 })
+  );
+  light.rotation.x = Math.PI / 2;
+  light.position.set(x + sideSign * (overhang * 0.5), canopyH - 0.13, z);
+
+  // Illuminated drive-thru menu board kiosk just behind the pickup window
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 2.0, 2.2),
+    new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.4 })
+  );
+  board.position.set(x + sideSign * 2.4, 1.45, z - 3.6);
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.9, 1.5),
+    new THREE.MeshBasicMaterial({ color: 0xfef3c7 })
+  );
+  screen.position.set(x + sideSign * 2.56, 1.5, z - 3.6);
+  screen.rotation.y = sideSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+  // Yellow clearance steel bollards
+  const bollardGeom = new THREE.CylinderGeometry(0.1, 0.1, 1.05, 8);
+  const bollardMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+  for (const bz of [-2.3, 2.3]) {
+    const bol = new THREE.Mesh(bollardGeom, bollardMat);
+    bol.position.set(x + sideSign * 0.45, 0.52, z + bz);
+    parent.add(bol);
+  }
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, canopyH, 0.24), postMat);
+  post.position.set(x + sideSign * (overhang - 0.35), canopyH * 0.5, z + 2.1);
+
+  parent.add(roof, trim, light, board, screen, post);
+}
+
+function addFlatRoofMembrane(
+  parent: THREE.Group,
+  W: number,
+  D: number,
+  topY: number,
+  roofMat: THREE.Material,
+  metalMat: THREE.Material,
+  withHvac = true
+): void {
+  // Inset realistic dark gravel/EPDM commercial roof membrane so perimeter trim bands read cleanly as edge accents!
+  const mem = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.max(1.5, W - 0.35), 0.18, Math.max(1.5, D - 0.35)),
+    roofMat
+  );
+  mem.position.y = topY;
+  mem.receiveShadow = true;
+  parent.add(mem);
+  if (withHvac && W >= 8 && D >= 6) {
+    const hvac = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.95, 1.8), metalMat);
+    hvac.position.set(-W * 0.15, topY + 0.52, -D * 0.14);
+    hvac.castShadow = true;
+    parent.add(hvac);
+  }
+}
+
+// ============================================================================
+// BESPOKE TRUE-TO-PHOTO 3D ARCHITECTURAL COMPANY BUILDERS
+// ============================================================================
+
+function buildBespokeCompanyBuilding(parent: THREE.Group, b: BuildingData): void {
+  const br = b.br!;
+  const style = BRAND_STYLES[br];
+  if (!style || !b.ob) return;
+
+  const { group: g, W, D, H } = createStreetFacingFrame(b);
+  const roofDarkMat = new THREE.MeshStandardMaterial({ color: 0x4b515a, roughness: 0.92 });
+  const trimWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.55 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x22272e, roughness: 0.42, metalness: 0.52 });
+  const hvacMat = new THREE.MeshStandardMaterial({ color: 0x8d959e, roughness: 0.55, metalness: 0.45 });
+
+  // --------------------------------------------------------------------------
+  // 1. TACO BELL (339 Squire Rd — modern purple/slate corner tower + gray stucco + drive-thru)
+  // --------------------------------------------------------------------------
+  if (br === 'tacobell') {
+    const stuccoMat = createStuccoMaterial('#e2e5ea', 0.72);
+    const charcoalMat = new THREE.MeshStandardMaterial({ color: 0x2d323b, roughness: 0.62, metalness: 0.15 });
+    const purpleMat = new THREE.MeshStandardMaterial({ color: 0x4b1e73, roughness: 0.45, metalness: 0.18 });
+    const ribbedMat = createRibbedPanelMaterial('#9aa3b2', '#646e7d', 4);
+    const neonMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+    const glassMat = createStorefrontGlassMaterial('#1e242c', '#93c5fd', '#f5d0fe', 4, true);
+
+    // Main light-gray stucco body + dark charcoal foundation dado
+    const base = new THREE.Mesh(new THREE.BoxGeometry(W + 0.08, 1.15, D + 0.08), charcoalMat);
+    base.position.y = 0.575;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H - 1.0, D), stuccoMat);
+    body.position.y = 1.0 + (H - 1.0) * 0.5;
+    body.castShadow = true;
+    body.receiveShadow = true;
+
+    // Metallic silver-ribbed modern architectural panel along front-left wing (clear of right-center dining glass)
+    const ribWing = new THREE.Mesh(new THREE.BoxGeometry(W * 0.34, H - 0.6, 0.24), ribbedMat);
+    ribWing.position.set(-W * 0.31, H * 0.52, D * 0.5 + 0.06);
+
+    // Sleek dark slate roofline parapet + glowing magenta/purple LED trim
+    const parapet = new THREE.Mesh(new THREE.BoxGeometry(W + 0.34, 0.65, D + 0.34), charcoalMat);
+    parapet.position.y = H + 0.22;
+    const ledBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.42, 0.16, D + 0.42), neonMat);
+    ledBand.position.y = H + 0.52;
+    addFlatRoofMembrane(g, W, D, H + 0.54, roofDarkMat, hvacMat, true);
+
+    // Iconic tall cantilevered purple corner entrance tower (front-right corner)
+    const tw = Math.min(4.8, W * 0.36);
+    const td = Math.min(4.6, D * 0.38);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, H + 2.2, td), purpleMat);
+    tower.position.set(W * 0.5 - tw * 0.42, (H + 2.2) * 0.5, D * 0.5 - td * 0.42);
+    tower.castShadow = true;
+    const towerCap = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.55, 0.34, td + 0.55), charcoalMat);
+    towerCap.position.set(tower.position.x, H + 2.25, tower.position.z);
+    const towerNeon = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.62, 0.18, td + 0.62), neonMat);
+    towerNeon.position.set(tower.position.x, H + 1.98, tower.position.z);
+
+    // Wide corner floor-to-ceiling dining glass flush on front-right & right side (zero overlap with ribWing)
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.56, Math.min(3.3, H * 0.56)), glassMat);
+    frontGlass.position.set(W * 0.16, 1.95, D * 0.5 + 0.22);
+    const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(D * 0.58, Math.min(3.1, H * 0.52)), glassMat);
+    sideGlass.position.set(W * 0.5 + 0.22, 1.95, D * 0.06);
+    sideGlass.rotation.y = Math.PI / 2;
+
+    // Sleek dark cantilevered front entrance awning
+    const entryAwn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.55, 0.22, 1.6), charcoalMat);
+    entryAwn.position.set(W * 0.16, 3.75, D * 0.5 + 0.85);
+    entryAwn.castShadow = true;
+
+    g.add(base, body, ribWing, parapet, ledBand, tower, towerCap, towerNeon, frontGlass, sideGlass, entryAwn);
+
+    // Crisp illuminated TACO BELL signs on front tower, front fascia & both sides
+    addLocalSign(g, tower.position.x, H + 1.15, D * 0.5 + 0.38, 0, Math.min(tw * 1.15, 5.4), 1.35, 'TACO BELL', style);
+    addLocalSign(g, -W * 0.18, H - 0.55, D * 0.5 + 0.28, 0, Math.min(W * 0.48, 6.2), 1.4, 'TACO BELL', style);
+    addLocalSign(g, W * 0.5 + 0.28, H - 0.55, 0, Math.PI / 2, Math.min(D * 0.62, 6.0), 1.35, 'TACO BELL', style);
+    addLocalSign(g, -W * 0.5 - 0.28, H - 0.55, 0, -Math.PI / 2, Math.min(D * 0.62, 6.0), 1.35, 'TACO BELL', style);
+
+    // Side Drive-Thru canopy with glowing purple trim + menu board
+    addDriveThruCanopy(g, -W * 0.5, -D * 0.08, -1, 3.45, 0x2a2f38, 0xd946ef, true);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. PEARLE VISION (339 Squire Rd Unit 200 — bright warm cream stone + emerald-teal optical portal!)
+  // --------------------------------------------------------------------------
+  if (br === 'pearlevision') {
+    const creamStoneMat = createStuccoMaterial('#f1eadc', 0.76);
+    const taupeBaseMat = createBrickMaterial('#b5a996', '#8d8272', 4, 1);
+    const tealMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.45, metalness: 0.12 });
+    const bronzeMat = new THREE.MeshStandardMaterial({ color: 0x3b352d, roughness: 0.45, metalness: 0.48 });
+    const doorGlassMat = createStorefrontGlassMaterial('#3b352d', '#e0f7f4', '#fffbeb', 2, true);
+    const wingGlassMat = createStorefrontGlassMaterial('#3b352d', '#e0f7f4', '#fffbeb', 3, false);
+
+    // Bright warm limestone/stucco retail building (completely distinct from Taco Bell & BofA!)
+    const baseSkirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.12, 0.9, D + 0.12), taupeBaseMat);
+    baseSkirt.position.y = 0.45;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H - 0.7, D), creamStoneMat);
+    body.position.y = 0.7 + (H - 0.7) * 0.5;
+    body.castShadow = true;
+    body.receiveShadow = true;
+
+    // Classical stepped cream cornice cap around entire roof
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(W + 0.44, 0.42, D + 0.44), trimWhiteMat);
+    cornice.position.y = H + 0.12;
+    const tealTrim = new THREE.Mesh(new THREE.BoxGeometry(W + 0.48, 0.18, D + 0.48), tealMat);
+    tealTrim.position.y = H - 0.15;
+
+    // Centered Pearle Vision emerald-teal & white stepped pediment entrance portal!
+    const portalW = Math.min(6.4, W * 0.44);
+    const portal = new THREE.Mesh(new THREE.BoxGeometry(portalW, H + 1.35, 1.15), creamStoneMat);
+    portal.position.set(0, (H + 1.35) * 0.5, D * 0.5 + 0.35);
+    portal.castShadow = true;
+    const portalCap = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.45, 0.32, 1.45), tealMat);
+    portalCap.position.set(0, H + 1.38, D * 0.5 + 0.38);
+
+    // Architectural gable triangle crowning the Pearle Vision entrance
+    const gableShape = new THREE.Shape();
+    gableShape.moveTo(-portalW * 0.52, 0);
+    gableShape.lineTo(portalW * 0.52, 0);
+    gableShape.lineTo(0, 1.25);
+    gableShape.closePath();
+    const gableMesh = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(gableShape, { depth: 0.75, bevelEnabled: false }),
+      tealMat
+    );
+    gableMesh.position.set(0, H + 1.5, D * 0.5);
+
+    // Flush glass entrance on the projecting center portal + flush showcase windows on left & right wings!
+    const winH = Math.min(2.85, H * 0.58);
+    const centerDoors = new THREE.Mesh(new THREE.PlaneGeometry(portalW * 0.68, winH), doorGlassMat);
+    centerDoors.position.set(0, 1.65, D * 0.5 + 0.94);
+
+    const wingW = Math.max(2.0, (W - portalW) * 0.5 - 0.7);
+    const wingX = portalW * 0.5 + wingW * 0.5 + 0.3;
+    const leftWingWin = new THREE.Mesh(new THREE.PlaneGeometry(wingW, winH - 0.2), wingGlassMat);
+    leftWingWin.position.set(-wingX, 1.85, D * 0.5 + 0.05);
+    const rightWingWin = new THREE.Mesh(new THREE.PlaneGeometry(wingW, winH - 0.2), wingGlassMat);
+    rightWingWin.position.set(wingX, 1.85, D * 0.5 + 0.05);
+
+    const leftGlass = new THREE.Mesh(new THREE.PlaneGeometry(D * 0.52, Math.min(2.6, H * 0.54)), wingGlassMat);
+    leftGlass.position.set(-W * 0.5 - 0.05, 1.85, D * 0.12);
+    leftGlass.rotation.y = -Math.PI / 2;
+    const rightGlass = new THREE.Mesh(new THREE.PlaneGeometry(D * 0.52, Math.min(2.6, H * 0.54)), wingGlassMat);
+    rightGlass.position.set(W * 0.5 + 0.05, 1.85, D * 0.12);
+    rightGlass.rotation.y = Math.PI / 2;
+
+    // Dark bronze entrance canopy + boutique green planter boxes flanking the front door
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(portalW * 0.92, 0.2, 1.35), bronzeMat);
+    canopy.position.set(0, 3.25, D * 0.5 + 1.15);
+    const planterMat = new THREE.MeshStandardMaterial({ color: 0x7c7468, roughness: 0.85 });
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.82 });
+    for (const sx of [-1, 1]) {
+      const pot = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.62, 0.85), planterMat);
+      pot.position.set(sx * (portalW * 0.42), 0.31, D * 0.5 + 1.35);
+      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5, 1), bushMat);
+      bush.position.set(sx * (portalW * 0.42), 0.85, D * 0.5 + 1.35);
+      g.add(pot, bush);
+    }
+
+    g.add(
+      baseSkirt,
+      body,
+      cornice,
+      tealTrim,
+      portal,
+      portalCap,
+      gableMesh,
+      centerDoors,
+      leftWingWin,
+      rightWingWin,
+      leftGlass,
+      rightGlass,
+      canopy
+    );
+    addLocalSign(g, 0, H + 0.55, D * 0.5 + 0.98, 0, Math.min(portalW * 0.96, 6.2), 1.35, 'PEARLE VISION', style);
+    addLocalSign(g, W * 0.5 + 0.16, H - 0.85, 0, Math.PI / 2, Math.min(D * 0.68, 5.2), 1.15, 'PEARLE VISION', style);
+    addLocalSign(g, -W * 0.5 - 0.16, H - 0.85, 0, -Math.PI / 2, Math.min(D * 0.68, 5.2), 1.15, 'PEARLE VISION', style);
+
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. BANK OF AMERICA WALK-UP / DRIVE-UP ATM BOOTH (Exact 339 Squire Rd Northgate Photo!)
+  // --------------------------------------------------------------------------
+  if (br === 'boa') {
+    const brickMat = createBrickMaterial('#7d4e3d', '#4c3228', 2, 1.5);
+    const redFasciaMat = new THREE.MeshStandardMaterial({ color: 0xd91b32, roughness: 0.36, metalness: 0.18 });
+    const navyTrimMat = new THREE.MeshStandardMaterial({ color: 0x012169, roughness: 0.42, metalness: 0.22 });
+    const glassMat = createStorefrontGlassMaterial('#22262c', '#dbeafe', '#eff6ff', 2, true);
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.72 });
+    const atmScreenMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    // Compact warm-brown brick vestibule kiosk (exact match to real Northgate photo!)
+    const kioskH = Math.min(H, 3.6);
+    const wallH = kioskH - 0.95;
+    const brickBody = new THREE.Mesh(new THREE.BoxGeometry(W, wallH, D), brickMat);
+    brickBody.position.y = wallH * 0.5;
+    brickBody.castShadow = true;
+    brickBody.receiveShadow = true;
+
+    // Signature tall overhanging bright crimson-red Bank of America roof fascia!
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(W + 0.75, 1.1, D + 0.75), redFasciaMat);
+    fascia.position.y = wallH + 0.5;
+    fascia.castShadow = true;
+    const navyCap = new THREE.Mesh(new THREE.BoxGeometry(W + 0.85, 0.16, D + 0.85), navyTrimMat);
+    navyCap.position.y = wallH + 1.06;
+    addFlatRoofMembrane(g, W + 0.45, D + 0.45, wallH + 1.08, roofDarkMat, hvacMat, false);
+    const soffit = new THREE.Mesh(
+      new THREE.PlaneGeometry(W + 0.65, D + 0.65),
+      new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+    );
+    soffit.rotation.x = Math.PI / 2;
+    soffit.position.y = wallH - 0.04;
+
+    // Dark-bronze glass vestibule double door on front + glowing ATM screen bay on side
+    const frontDoor = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(W * 0.56, 2.7), wallH - 0.25), glassMat);
+    frontDoor.position.set(0, (wallH - 0.25) * 0.5 + 0.08, D * 0.5 + 0.04);
+
+    const atmPanel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.45, 1.25), steelMat);
+    atmPanel.position.set(W * 0.5 + 0.04, 1.35, 0);
+    const atmScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.52), atmScreenMat);
+    atmScreen.position.set(W * 0.5 + 0.15, 1.52, 0);
+    atmScreen.rotation.y = Math.PI / 2;
+
+    // 4 protective safety bollards around the brick booth corners
+    const bollardMat = new THREE.MeshStandardMaterial({ color: 0xd91b32, roughness: 0.45 });
+    const bollardGeom = new THREE.CylinderGeometry(0.11, 0.11, 0.96, 8);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const bol = new THREE.Mesh(bollardGeom, bollardMat);
+        bol.position.set(sx * (W * 0.5 + 0.48), 0.48, sz * (D * 0.5 + 0.48));
+        g.add(bol);
+      }
+    }
+
+    g.add(brickBody, fascia, navyCap, soffit, frontDoor, atmPanel, atmScreen);
+
+    // Bank of America white/flag lettering on all 4 overhanging red fascia faces!
+    addLocalSign(g, 0, wallH + 0.5, D * 0.5 + 0.42, 0, W + 0.35, 0.88, 'Bank of America', style);
+    addLocalSign(g, 0, wallH + 0.5, -D * 0.5 - 0.42, Math.PI, W + 0.35, 0.88, 'Bank of America', style);
+    addLocalSign(g, W * 0.5 + 0.42, wallH + 0.5, 0, Math.PI / 2, D + 0.25, 0.84, 'Bank of America', style);
+    addLocalSign(g, -W * 0.5 - 0.42, wallH + 0.5, 0, -Math.PI / 2, D + 0.25, 0.84, 'Bank of America', style);
+
+    // Iconic NORTHGATE Shopping Center Pylon Sign right next to the Northgate BofA ATM booth!
+    if (b.ob[0] < -1400 && b.ob[1] < -780) {
+      const pylonG = new THREE.Group();
+      pylonG.position.set(-W * 0.5 - 4.4, 0, -D * 0.5 - 2.2);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 9.5, 10), trimWhiteMat);
+      pole.position.y = 4.75;
+      pole.castShadow = true;
+      const signTex = createNorthgatePylonTexture();
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(4.4, 5.8, 0.55),
+        new THREE.MeshStandardMaterial({ color: 0x2e7d54, roughness: 0.5 })
+      );
+      board.position.y = 7.4;
+      board.castShadow = true;
+      const faceA = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 5.6), new THREE.MeshBasicMaterial({ map: signTex }));
+      faceA.position.set(0, 7.4, 0.29);
+      const faceB = faceA.clone();
+      faceB.position.z = -0.29;
+      faceB.rotation.y = Math.PI;
+      pylonG.add(pole, board, faceA, faceB);
+      g.add(pylonG);
+    }
+
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. EASTERN BANK DRIVE-UP ATM BOOTH (Northgate idx=1349)
+  // --------------------------------------------------------------------------
+  if (br === 'easternbank') {
+    const stoneMat = createRibbedPanelMaterial('#d9dfe6', '#b8c1cc', 3);
+    const navyMat = new THREE.MeshStandardMaterial({ color: 0x003b71, roughness: 0.4, metalness: 0.24 });
+    const cyanMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const kioskH = Math.min(H, 3.6);
+
+    const core = new THREE.Mesh(new THREE.BoxGeometry(W * 0.72, kioskH - 0.6, D * 0.72), stoneMat);
+    core.position.y = (kioskH - 0.6) * 0.5;
+    core.castShadow = true;
+
+    // Wide protective drive-up canopy cantilevered over ATM lane
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(W + 1.4, 0.75, D + 1.4), navyMat);
+    canopy.position.y = kioskH - 0.15;
+    canopy.castShadow = true;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(W + 1.48, 0.16, D + 1.48), cyanMat);
+    stripe.position.y = kioskH + 0.18;
+    addFlatRoofMembrane(g, W + 1.1, D + 1.1, kioskH + 0.2, roofDarkMat, hvacMat, false);
+
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.6), cyanMat);
+    screen.position.set(0, 1.48, D * 0.36 + 0.04);
+
+    // 4 steel support columns at canopy corners
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.26, kioskH - 0.4, 0.26), darkMetalMat);
+        col.position.set(sx * (W * 0.5 + 0.4), (kioskH - 0.4) * 0.5, sz * (D * 0.5 + 0.4));
+        g.add(col);
+      }
+    }
+
+    g.add(core, canopy, stripe, screen);
+    addLocalSign(g, 0, kioskH - 0.12, D * 0.5 + 0.78, 0, W + 0.4, 0.78, 'Eastern Bank', style);
+    addLocalSign(g, W * 0.5 + 0.78, kioskH - 0.12, 0, Math.PI / 2, D + 0.4, 0.78, 'Eastern Bank', style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. McDONALD'S (Exact 339 Squire Rd Revere Photo: dark charcoal walls + yellow awnings + McEyebrow!)
+  // --------------------------------------------------------------------------
+  if (br === 'mcdonalds') {
+    const charcoalMat = createStuccoMaterial('#373d47', 0.66);
+    const brickPierMat = createBrickMaterial('#7d3c32', '#4a2822', 2, 2);
+    const woodMat = createWoodSlatMaterial('#9e6438', 3);
+    const yellowMat = new THREE.MeshStandardMaterial({
+      color: 0xffc72c,
+      emissive: new THREE.Color(0xffb700),
+      emissiveIntensity: 0.18,
+      roughness: 0.34,
+      metalness: 0.14,
+    });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xda291c, roughness: 0.4 });
+    const glassMat = createStorefrontGlassMaterial('#1e2228', '#fde68a', '#fef3c7', 5, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), charcoalMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    body.receiveShadow = true;
+
+    // Warm brick corner pier & warm wood-slat accent panel cleanly framing the storefront glass
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(2.4, H + 0.6, 2.4), brickPierMat);
+    pier.position.set(-W * 0.5 + 1.15, (H + 0.6) * 0.5, D * 0.5 - 1.15);
+    const woodWall = new THREE.Mesh(new THREE.BoxGeometry(W * 0.22, H - 0.3, 0.24), woodMat);
+    woodWall.position.set(W * 0.38, H * 0.5, D * 0.5 + 0.06);
+
+    // Signature curved/tilted golden-yellow "McEyebrow" roof arch (from actual 339 Squire Rd photo!)
+    const eyebrow = new THREE.Mesh(new THREE.BoxGeometry(W * 0.86, 0.42, D * 0.42), yellowMat);
+    eyebrow.position.set(0, H + 0.72, D * 0.24);
+    eyebrow.rotation.x = -0.15;
+    eyebrow.castShadow = true;
+    const redAccent = new THREE.Mesh(new THREE.BoxGeometry(W + 0.25, 0.22, D + 0.25), redMat);
+    redAccent.position.y = H - 0.1;
+    addFlatRoofMembrane(g, W, D, H + 0.04, roofDarkMat, hvacMat, true);
+
+    // Bright McDonald's yellow canopies/awnings over flush storefront café glass
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.62, Math.min(3.2, H * 0.54)), glassMat);
+    frontGlass.position.set(-W * 0.04, 1.85, D * 0.5 + 0.06);
+    const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(D * 0.62, Math.min(3.1, H * 0.52)), glassMat);
+    sideGlass.position.set(W * 0.5 + 0.06, 1.85, 0);
+    sideGlass.rotation.y = Math.PI / 2;
+
+    for (let i = -1; i <= 1; i++) {
+      const awn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.22, 0.48, 1.45), yellowMat);
+      awn.position.set(-W * 0.04 + i * (W * 0.24), 3.45, D * 0.5 + 0.72);
+      awn.rotation.x = 0.26;
+      awn.castShadow = true;
+      g.add(awn);
+    }
+
+    // Glowing 3D Golden Arches crest on roofline!
+    const archL = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.14, 8, 18, Math.PI), yellowMat);
+    archL.position.set(-0.68, H + 1.0, D * 0.48);
+    const archR = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.14, 8, 18, Math.PI), yellowMat);
+    archR.position.set(0.68, H + 1.0, D * 0.48);
+
+    g.add(body, pier, woodWall, eyebrow, redAccent, frontGlass, sideGlass, archL, archR);
+    addLocalSign(g, 0, H - 0.9, D * 0.5 + 0.26, 0, Math.min(W * 0.62, 8.2), 1.55, "McDonald's", style);
+    addLocalSign(g, W * 0.5 + 0.22, H - 0.9, 0, Math.PI / 2, Math.min(D * 0.66, 6.4), 1.4, "McDonald's", style);
+    addLocalSign(g, -W * 0.5 - 0.22, H - 0.9, 0, -Math.PI / 2, Math.min(D * 0.66, 6.4), 1.4, "McDonald's", style);
+
+    addDriveThruCanopy(g, -W * 0.5, 0, -1, 3.55, 0x262a30, 0xffc72c, true);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 6. IHOP (Exact 105 Squire Rd Revere Photo: steep cobalt-blue metal roof + tall vertical cedar A-frame gable!)
+  // --------------------------------------------------------------------------
+  if (br === 'ihop') {
+    const woodMat = createWoodSlatMaterial('#b37b4c', 6);
+    const blueRoofMat = new THREE.MeshStandardMaterial({ color: 0x1565c0, roughness: 0.36, metalness: 0.34 });
+    const stoneBaseMat = createBrickMaterial('#8c7a69', '#5e5246', 5, 1.5);
+    const glassMat = createStorefrontGlassMaterial('#7f1d1d', '#fef08a', '#fed7aa', 5, true);
+
+    const wallH = Math.min(H * 0.58, 3.9);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(W + 0.12, 1.05, D + 0.12), stoneBaseMat);
+    base.position.y = 0.525;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, wallH, D), woodMat);
+    body.position.y = wallH * 0.5;
+    body.castShadow = true;
+
+    // Steep cobalt-blue standing-seam metal pitched roof spanning the whole diner!
+    const roofPeak = 3.6;
+    const sideRoofShape = new THREE.Shape();
+    sideRoofShape.moveTo(-D * 0.56, 0);
+    sideRoofShape.lineTo(D * 0.56, 0);
+    sideRoofShape.lineTo(0, roofPeak);
+    sideRoofShape.closePath();
+    const mainRoof = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(sideRoofShape, { depth: W + 1.2, bevelEnabled: false }),
+      blueRoofMat
+    );
+    mainRoof.rotation.y = Math.PI / 2;
+    mainRoof.position.set(-(W + 1.2) * 0.5, wallH - 0.1, 0);
+    mainRoof.castShadow = true;
+
+    // Signature warm cedar-plank front A-frame gable flush with the front diner wall (exact 105 Squire Rd match!)
+    const gableW = Math.min(W * 0.62, 15.5);
+    const gableH = roofPeak + 1.05;
+    const gShape = new THREE.Shape();
+    gShape.moveTo(-gableW * 0.5, 0);
+    gShape.lineTo(gableW * 0.5, 0);
+    gShape.lineTo(0, gableH);
+    gShape.closePath();
+    const frontGable = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(gShape, { depth: 3.4, bevelEnabled: false }),
+      woodMat
+    );
+    frontGable.position.set(0, wallH - 0.25, D * 0.5 - 3.25);
+    frontGable.castShadow = true;
+
+    // Blue gable fascia eaves trim along the A-frame triangle edges
+    const eaveLen = Math.hypot(gableW * 0.54, gableH);
+    const eaveAngle = Math.atan2(gableH, gableW * 0.54);
+    for (const s of [-1, 1]) {
+      const eave = new THREE.Mesh(new THREE.BoxGeometry(eaveLen, 0.34, 3.8), blueRoofMat);
+      eave.position.set(s * gableW * 0.26, wallH - 0.1 + gableH * 0.5, D * 0.5 - 1.55);
+      eave.rotation.z = -s * eaveAngle;
+      g.add(eave);
+    }
+
+    // Burgundy-red framed diner windows + crisp white double glass entry doors flush on front wall!
+    const frontWin = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.78, 2.2), glassMat);
+    frontWin.position.set(0, 1.95, D * 0.5 + 0.08);
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.5, 0.18), trimWhiteMat);
+    doorFrame.position.set(-gableW * 0.28, 1.35, D * 0.5 + 0.08);
+
+    g.add(base, body, mainRoof, frontGable, frontWin, doorFrame);
+    addLocalSign(g, 0, wallH + 1.85, D * 0.5 + 0.28, 0, 4.4, 1.35, 'IHOP', style);
+    addLocalSign(g, W * 0.5 + 0.2, wallH - 0.5, 0, Math.PI / 2, 4.4, 1.25, 'IHOP', style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 7. MARKET BASKET (Exact 275 Squire Rd Revere Photo: brick wings + tall white fluted center tower + red letters!)
+  // --------------------------------------------------------------------------
+  if (br === 'marketbasket') {
+    const brickMat = createBrickMaterial('#8a4b3c', '#57362c', 12, 3);
+    const flutedWhiteMat = createRibbedPanelMaterial('#e9ecf0', '#c8ced8', 8);
+    const centerGlassMat = createStorefrontGlassMaterial('#1f242b', '#fffbeb', '#fde68a', 6, true);
+    const wingGlassMat = createStorefrontGlassMaterial('#1f242b', '#fffbeb', '#fde68a', 4, false);
+
+    // Massive brick supermarket body
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), brickMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    body.receiveShadow = true;
+
+    // Dark-gray stepped parapet coping
+    const coping = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, 0.55, D + 0.5), darkMetalMat);
+    coping.position.y = H + 0.2;
+
+    // Iconic tall white vertically fluted center entrance tower (exact match to Revere photo!)
+    const towerW = Math.min(W * 0.44, 34);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(towerW, H + 2.4, 2.2), flutedWhiteMat);
+    tower.position.set(0, (H + 2.4) * 0.5, D * 0.5 + 0.4);
+    tower.castShadow = true;
+    const towerCap = new THREE.Mesh(new THREE.BoxGeometry(towerW + 0.8, 0.55, 2.8), darkMetalMat);
+    towerCap.position.set(0, H + 2.55, D * 0.5 + 0.45);
+
+    // Ground-floor warm-lit glass flush on white tower + flanking brick wings!
+    const centerGlass = new THREE.Mesh(new THREE.PlaneGeometry(towerW * 0.86, 4.4), centerGlassMat);
+    centerGlass.position.set(0, 2.25, D * 0.5 + 1.54);
+    const wingW = Math.max(6, (W * 0.8 - towerW) * 0.5 - 1.0);
+    const wingX = towerW * 0.5 + wingW * 0.5 + 0.8;
+    const leftWin = new THREE.Mesh(new THREE.PlaneGeometry(wingW, 4.1), wingGlassMat);
+    leftWin.position.set(-wingX, 2.15, D * 0.5 + 0.08);
+    const rightWin = new THREE.Mesh(new THREE.PlaneGeometry(wingW, 4.1), wingGlassMat);
+    rightWin.position.set(wingX, 2.15, D * 0.5 + 0.08);
+
+    // Covered pedestrian walkway & shopping-cart overhang canopy
+    const walkwayCanopy = new THREE.Mesh(new THREE.BoxGeometry(W * 0.82, 0.35, 3.2), darkMetalMat);
+    walkwayCanopy.position.set(0, 4.65, D * 0.5 + 2.4);
+    walkwayCanopy.castShadow = true;
+
+    // Black Victorian-style sidewalk lamp posts along the Market Basket front curb (from photo!)
+    for (let i = -3; i <= 3; i++) {
+      const lx = i * (W * 0.12);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.1, 8), darkMetalMat);
+      post.position.set(lx, 2.05, D * 0.5 + 4.4);
+      const globe = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfff5d6 })
+      );
+      globe.position.set(lx, 4.25, D * 0.5 + 4.4);
+      g.add(post, globe);
+    }
+
+    g.add(body, coping, tower, towerCap, centerGlass, leftWin, rightWin, walkwayCanopy);
+    addLocalSign(g, 0, H - 1.2, D * 0.5 + 1.62, 0, Math.min(towerW * 0.82, 22), 3.2, 'MARKET BASKET', style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 8. POPEYES (Exact photo: warm golden-yellow stucco + stacked stone base + bright red trim & awnings + green shutters!)
+  // --------------------------------------------------------------------------
+  if (br === 'popeyes') {
+    const yellowStuccoMat = createStuccoMaterial('#f2b632', 0.76);
+    const stoneSkirtMat = createBrickMaterial('#b8aa96', '#7a7064', 4, 1);
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.42 });
+    const greenShutterMat = new THREE.MeshStandardMaterial({ color: 0x115e4b, roughness: 0.65 });
+    const glassMat = createStorefrontGlassMaterial('#241c18', '#fed7aa', '#fef3c7', 4, true);
+
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.16, 1.05, D + 0.16), stoneSkirtMat);
+    skirt.position.y = 0.525;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H - 0.8, D), yellowStuccoMat);
+    body.position.y = 0.8 + (H - 0.8) * 0.5;
+    body.castShadow = true;
+
+    // Bright red parapet crown wrapping the entire roof
+    const redCrown = new THREE.Mesh(new THREE.BoxGeometry(W + 0.42, 0.55, D + 0.42), redMat);
+    redCrown.position.y = H + 0.2;
+    addFlatRoofMembrane(g, W, D, H + 0.4, roofDarkMat, hvacMat, true);
+
+    // Raised Popeyes corner entrance tower
+    const tw = Math.min(4.8, W * 0.42);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, H + 1.5, tw * 0.9), yellowStuccoMat);
+    tower.position.set(-W * 0.5 + tw * 0.46, (H + 1.5) * 0.5, D * 0.5 - tw * 0.42);
+    const towerCap = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.4, 0.42, tw * 0.9 + 0.4), redMat);
+    towerCap.position.set(tower.position.x, H + 1.6, tower.position.z);
+
+    // Front glass + vibrant red sloped awnings + dark green shutters on sides
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.72, 2.7), glassMat);
+    frontGlass.position.set(0, 1.85, D * 0.5 + 0.12);
+    for (const sx of [-W * 0.26, W * 0.26]) {
+      const awn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.36, 0.38, 1.35), redMat);
+      awn.position.set(sx, 3.25, D * 0.5 + 0.68);
+      awn.rotation.x = 0.28;
+      g.add(awn);
+    }
+    for (const sz of [-D * 0.22, D * 0.22]) {
+      const shutter = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.2, 0.9), greenShutterMat);
+      shutter.position.set(W * 0.5 + 0.08, 2.2, sz);
+      g.add(shutter);
+    }
+
+    g.add(skirt, body, redCrown, tower, towerCap, frontGlass);
+    addLocalSign(g, tower.position.x, H + 0.65, D * 0.5 + 0.28, 0, Math.min(tw * 1.15, 5.4), 1.3, 'POPEYES', style);
+    addLocalSign(g, W * 0.5 + 0.2, H - 0.65, 0, Math.PI / 2, Math.min(D * 0.65, 5.2), 1.25, 'POPEYES', style);
+    addDriveThruCanopy(g, -W * 0.5, 0, -1, 3.35, 0xd92626, 0xf2b632, false);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 9. WENDY'S (Modern Remodel: charcoal + cedar wood + tall cantilevered crimson blade wall!)
+  // --------------------------------------------------------------------------
+  if (br === 'wendys') {
+    const charcoalMat = createStuccoMaterial('#2b3038', 0.68);
+    const woodMat = createWoodSlatMaterial('#9e6238', 4);
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.36, metalness: 0.16 });
+    const glassMat = createStorefrontGlassMaterial('#1b1f26', '#fef3c7', '#fde68a', 5, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), charcoalMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+
+    const woodBay = new THREE.Mesh(new THREE.BoxGeometry(W * 0.3, H - 0.4, 0.24), woodMat);
+    woodBay.position.set(-W * 0.34, H * 0.5, D * 0.5 + 0.06);
+
+    // Signature tall crimson cantilevered vertical blade tower!
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(3.8, H + 2.3, 1.35), redMat);
+    blade.position.set(W * 0.12, (H + 2.3) * 0.5, D * 0.5 + 0.35);
+    blade.castShadow = true;
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.54, Math.min(3.5, H * 0.62)), glassMat);
+    frontGlass.position.set(W * 0.12, 1.95, D * 0.5 + 0.22);
+    const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(D * 0.58, Math.min(3.3, H * 0.58)), glassMat);
+    sideGlass.position.set(W * 0.5 + 0.08, 1.95, D * 0.1);
+    sideGlass.rotation.y = Math.PI / 2;
+
+    const redBar = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 0.24, D + 0.3), redMat);
+    redBar.position.y = H + 0.1;
+    addFlatRoofMembrane(g, W, D, H + 0.16, roofDarkMat, hvacMat, true);
+
+    g.add(body, woodBay, blade, frontGlass, sideGlass, redBar);
+    addLocalSign(g, blade.position.x, H + 1.0, D * 0.5 + 1.08, 0, 4.4, 1.3, "Wendy's", style);
+    addLocalSign(g, W * 0.5 + 0.22, H - 0.85, 0, Math.PI / 2, Math.min(D * 0.6, 5.4), 1.3, "Wendy's", style);
+    addDriveThruCanopy(g, -W * 0.5, 0, -1, 3.45, 0x262a30, 0xc8102e, true);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 10. KELLY'S ROAST BEEF (410 Revere Beach Blvd — coastal white stand + red/white striped awnings + iconic rooftop marquee!)
+  // --------------------------------------------------------------------------
+  if (br === 'kellys') {
+    const whiteMat = createStuccoMaterial('#f7f5ee', 0.68);
+    const navyMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.55 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.4 });
+    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 });
+    const stripedMat = createStripedAwningMaterial('#b91c1c', '#f8fafc');
+    const counterGlassMat = createStorefrontGlassMaterial('#b91c1c', '#fff7ed', '#fde68a', 6, false);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), whiteMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+
+    const navyBase = new THREE.Mesh(new THREE.BoxGeometry(W + 0.16, 1.05, D + 0.16), navyMat);
+    navyBase.position.y = 0.525;
+    const redTrim = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 0.5, D + 0.4), redMat);
+    redTrim.position.y = H + 0.15;
+    const yellowTrim = new THREE.Mesh(new THREE.BoxGeometry(W + 0.48, 0.2, D + 0.48), yellowMat);
+    yellowTrim.position.y = H + 0.46;
+    addFlatRoofMembrane(g, W, D, H + 0.5, roofDarkMat, hvacMat, true);
+
+    // Walk-up beachfront order windows & bright red/white striped awnings wrapping front & sides!
+    const orderGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.84, 2.3), counterGlassMat);
+    orderGlass.position.set(0, 2.15, D * 0.5 + 0.08);
+    const frontAwn = new THREE.Mesh(new THREE.BoxGeometry(W + 0.6, 0.42, 2.1), stripedMat);
+    frontAwn.position.set(0, 3.65, D * 0.5 + 1.05);
+    frontAwn.rotation.x = 0.28;
+    frontAwn.castShadow = true;
+    for (const sx of [-1, 1]) {
+      const sAwn = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.38, D * 0.76), stripedMat);
+      sAwn.position.set(sx * (W * 0.5 + 0.85), 3.65, 0);
+      sAwn.rotation.z = -sx * 0.28;
+      g.add(sAwn);
+    }
+
+    // Iconic giant double-sided rooftop KELLY'S ROAST BEEF · EST. 1951 neon marquee!
+    const mW = Math.min(W * 0.92, 11.5);
+    const marquee = new THREE.Mesh(new THREE.BoxGeometry(mW, 2.2, 0.55), redMat);
+    marquee.position.set(0, H + 1.85, 0);
+    marquee.castShadow = true;
+    const kTex = createBrandSignTexture("KELLY'S ROAST BEEF", style);
+    const fA = new THREE.Mesh(new THREE.PlaneGeometry(mW - 0.3, 1.95), new THREE.MeshBasicMaterial({ map: kTex }));
+    fA.position.set(0, H + 1.85, 0.3);
+    const fB = fA.clone();
+    fB.position.z = -0.3;
+    fB.rotation.y = Math.PI;
+
+    g.add(body, navyBase, redTrim, yellowTrim, orderGlass, frontAwn, marquee, fA, fB);
+    addLocalSign(g, 0, H - 0.65, D * 0.5 + 0.22, 0, Math.min(W * 0.78, 9.2), 1.45, "KELLY'S ROAST BEEF", style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 11. DUNKIN' (Modern Next Gen: bright white stucco + espresso tower + orange & hot-pink stripes!)
+  // --------------------------------------------------------------------------
+  if (br === 'dunkin') {
+    const whiteMat = createStuccoMaterial('#f7f5f0', 0.72);
+    const brownMat = createWoodSlatMaterial('#5c3a28', 3);
+    const orangeMat = new THREE.MeshStandardMaterial({ color: 0xff671f, roughness: 0.35 });
+    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xda1884, roughness: 0.35 });
+    const glassMat = createStorefrontGlassMaterial('#3b2820', '#ffedd5', '#fef3c7', 4, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), whiteMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+
+    const towerW = Math.min(4.2, W * 0.38);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(towerW, H + 1.45, Math.min(4.0, D * 0.42)), brownMat);
+    tower.position.set(W * 0.5 - towerW * 0.45, (H + 1.45) * 0.5, D * 0.5 - 1.6);
+
+    const orangeBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.36, 0.32, D + 0.36), orangeMat);
+    orangeBand.position.y = H + 0.22;
+    addFlatRoofMembrane(g, W, D, H + 0.32, roofDarkMat, hvacMat, true);
+    const pinkBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.42, 0.22, D + 0.42), pinkMat);
+    pinkBand.position.y = H - 0.08;
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.74, Math.min(3.0, H * 0.56)), glassMat);
+    frontGlass.position.set(-W * 0.04, 1.75, D * 0.5 + 0.08);
+    const awn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.54, 0.24, 1.35), orangeMat);
+    awn.position.set(-W * 0.05, 3.45, D * 0.5 + 0.68);
+    awn.rotation.x = 0.2;
+
+    g.add(body, tower, orangeBand, pinkBand, frontGlass, awn);
+    addLocalSign(g, 0, H - 0.72, D * 0.5 + 0.22, 0, Math.min(W * 0.72, 6.4), 1.35, "DUNKIN'", style);
+    addLocalSign(g, W * 0.5 + 0.2, H - 0.72, 0, Math.PI / 2, Math.min(D * 0.68, 5.4), 1.25, "DUNKIN'", style);
+    addDriveThruCanopy(g, -W * 0.5, 0, -1, 3.35, 0x432b20, 0xff671f, true);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 12. STARBUCKS (Dark espresso stucco + warm cedar vertical wood slats + deep flat overhang!)
+  // --------------------------------------------------------------------------
+  if (br === 'starbucks') {
+    const espressoMat = createStuccoMaterial('#242220', 0.74);
+    const cedarMat = createWoodSlatMaterial('#a96e3e', 5);
+    const greenMat = new THREE.MeshStandardMaterial({ color: 0x00704a, roughness: 0.38 });
+    const glassMat = createStorefrontGlassMaterial('#1e1e1e', '#fef3c7', '#e2e8f0', 4, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), espressoMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+
+    const cedarFeature = new THREE.Mesh(new THREE.BoxGeometry(W * 0.48, H - 0.3, 0.3), cedarMat);
+    cedarFeature.position.set(W * 0.22, H * 0.5, D * 0.5 + 0.08);
+
+    // Deep cantilevered flat roof canopy with warm timber soffit
+    const overhang = new THREE.Mesh(new THREE.BoxGeometry(W + 1.8, 0.36, D + 1.8), darkMetalMat);
+    overhang.position.y = H + 0.14;
+    overhang.castShadow = true;
+
+    // Iconic glowing circular green Siren medallion
+    const medallion = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.2, 20), greenMat);
+    medallion.rotation.x = Math.PI / 2;
+    medallion.position.set(W * 0.28, H - 0.95, D * 0.5 + 0.3);
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.76, Math.min(3.3, H * 0.58)), glassMat);
+    frontGlass.position.set(0, 1.85, D * 0.5 + 0.14);
+
+    g.add(body, cedarFeature, overhang, medallion, frontGlass);
+    addLocalSign(g, -W * 0.12, H - 0.85, D * 0.5 + 0.24, 0, Math.min(W * 0.56, 6.2), 1.25, 'STARBUCKS', style);
+    addLocalSign(g, W * 0.5 + 0.2, H - 0.85, 0, Math.PI / 2, Math.min(D * 0.65, 5.2), 1.2, 'STARBUCKS', style);
+    addDriveThruCanopy(g, -W * 0.5, 0, -1, 3.4, 0x1e2220, 0x00704a, true);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 13. CVS PHARMACY (Red brick + cream EIFS cornice + corner gabled pediment entry!)
+  // --------------------------------------------------------------------------
+  if (br === 'cvs') {
+    const brickMat = createBrickMaterial('#8c3c32', '#5b302a', 7, 3);
+    const creamMat = createStuccoMaterial('#efeae0', 0.76);
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xcc0000, roughness: 0.38 });
+    const glassMat = createStorefrontGlassMaterial('#2a2e35', '#e2e8f0', '#fef3c7', 6, true);
+
+    const lowerH = H * 0.74;
+    const brickBody = new THREE.Mesh(new THREE.BoxGeometry(W, lowerH, D), brickMat);
+    brickBody.position.y = lowerH * 0.5;
+    brickBody.castShadow = true;
+    const upperBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.24, H - lowerH + 0.35, D + 0.24), creamMat);
+    upperBand.position.y = lowerH + (H - lowerH + 0.35) * 0.5;
+    const redStripe = new THREE.Mesh(new THREE.BoxGeometry(W + 0.32, 0.26, D + 0.32), redMat);
+    redStripe.position.y = H + 0.22;
+
+    // Corner gabled pharmacy entry tower
+    const tw = Math.min(8.5, W * 0.34);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, H + 1.8, tw * 0.7), creamMat);
+    tower.position.set(W * 0.5 - tw * 0.45, (H + 1.8) * 0.5, D * 0.5 - tw * 0.32);
+    const gShape = new THREE.Shape();
+    gShape.moveTo(-tw * 0.55, 0);
+    gShape.lineTo(tw * 0.55, 0);
+    gShape.lineTo(0, 2.2);
+    gShape.closePath();
+    const pediment = new THREE.Mesh(new THREE.ExtrudeGeometry(gShape, { depth: 1.2, bevelEnabled: false }), redMat);
+    pediment.position.set(tower.position.x, H + 1.75, D * 0.5 - 0.5);
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.62, 3.8), glassMat);
+    frontGlass.position.set(0, 1.95, D * 0.5 + 0.12);
+
+    g.add(brickBody, upperBand, redStripe, tower, pediment, frontGlass);
+    addLocalSign(g, tower.position.x, H + 0.2, D * 0.5 + 0.32, 0, Math.min(tw * 0.95, 8.2), 1.85, 'CVS pharmacy', style);
+    addLocalSign(g, -W * 0.16, H - 1.4, D * 0.5 + 0.25, 0, Math.min(W * 0.45, 9.5), 1.9, 'CVS pharmacy', style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 14. WALGREENS (Warm beige/tan EIFS stucco + brick pilasters + hipped corner turret tower + dark awnings!)
+  // --------------------------------------------------------------------------
+  if (br === 'walgreens') {
+    const tanStuccoMat = createStuccoMaterial('#ddd2be', 0.78);
+    const brickBaseMat = createBrickMaterial('#8a4b3a', '#593328', 6, 1.5);
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xe31837, roughness: 0.38 });
+    const glassMat = createStorefrontGlassMaterial('#242930', '#dbeafe', '#fef3c7', 6, true);
+
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.18, 1.6, D + 0.18), brickBaseMat);
+    skirt.position.y = 0.8;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H - 1.2, D), tanStuccoMat);
+    body.position.y = 1.2 + (H - 1.2) * 0.5;
+    body.castShadow = true;
+
+    // Iconic Walgreens hipped corner entrance turret tower (from 430 Broadway & Commons photos!)
+    const tw = Math.min(8.0, W * 0.34);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, H + 1.4, tw * 0.75), tanStuccoMat);
+    tower.position.set(-W * 0.5 + tw * 0.45, (H + 1.4) * 0.5, D * 0.5 - tw * 0.34);
+    const turretRoof = new THREE.Mesh(new THREE.ConeGeometry(tw * 0.66, 2.8, 4), roofDarkMat);
+    turretRoof.rotation.y = Math.PI / 4;
+    turretRoof.position.set(tower.position.x, H + 2.7, tower.position.z);
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.68, 3.6), glassMat);
+    frontGlass.position.set(0, 1.9, D * 0.5 + 0.12);
+    const darkAwn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.72, 0.34, 1.55), darkMetalMat);
+    darkAwn.position.set(0, 3.85, D * 0.5 + 0.75);
+    darkAwn.rotation.x = 0.24;
+    const redStripe = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 0.24, D + 0.3), redMat);
+    redStripe.position.y = H + 0.15;
+
+    g.add(skirt, body, tower, turretRoof, frontGlass, darkAwn, redStripe);
+    addLocalSign(g, tower.position.x, H + 0.2, D * 0.5 + 0.28, 0, Math.min(tw * 0.95, 7.6), 1.75, 'Walgreens', style);
+    addLocalSign(g, W * 0.18, H - 1.3, D * 0.5 + 0.22, 0, Math.min(W * 0.45, 9.0), 1.8, 'Walgreens', style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 15. BJ's WHOLESALE CLUB & PRICE RITE (Big-Box Warehouse / Supermarket Architecture!)
+  // --------------------------------------------------------------------------
+  if (br === 'bjs' || br === 'pricerite') {
+    const isBjs = br === 'bjs';
+    const wallMat = createRibbedPanelMaterial(isBjs ? '#e2ded5' : '#f1ede4', '#c5c0b5', 14);
+    const brandMat = new THREE.MeshStandardMaterial({ color: style.fasciaHex, roughness: 0.4 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: style.accentHex, roughness: 0.38 });
+    const glassMat = createStorefrontGlassMaterial('#1e242c', '#f8fafc', '#fde68a', 8, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+
+    const topStripe = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 0.95, D + 0.4), brandMat);
+    topStripe.position.y = H - 0.1;
+
+    // Prominent projecting big-box entrance portal tower
+    const pW = Math.min(W * 0.32, 24);
+    const portal = new THREE.Mesh(new THREE.BoxGeometry(pW, H + 2.2, 2.4), brandMat);
+    portal.position.set(0, (H + 2.2) * 0.5, D * 0.5 + 0.5);
+    const accentBar = new THREE.Mesh(new THREE.BoxGeometry(pW + 0.6, 0.38, 2.7), accentMat);
+    accentBar.position.set(0, H + 2.25, D * 0.5 + 0.52);
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(pW * 0.82, 4.2), glassMat);
+    frontGlass.position.set(0, 2.15, D * 0.5 + 1.74);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(pW * 0.95, 0.32, 3.2), darkMetalMat);
+    canopy.position.set(0, 4.45, D * 0.5 + 2.4);
+
+    g.add(body, topStripe, portal, accentBar, frontGlass, canopy);
+    addLocalSign(g, 0, H - 0.2, D * 0.5 + 1.8, 0, Math.min(pW * 0.88, 18), 3.0, style.label, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 16. 7-ELEVEN & PIZZA HUT (Iconic Tri-Stripe & Mansard Roof!)
+  // --------------------------------------------------------------------------
+  if (br === 'seveneleven') {
+    const whiteMat = createStuccoMaterial('#f7f7f5', 0.72);
+    const greenMat = new THREE.MeshStandardMaterial({ color: 0x008053, roughness: 0.4 });
+    const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf36f21, roughness: 0.4 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xee2722, roughness: 0.4 });
+    const glassMat = createStorefrontGlassMaterial('#242930', '#e0f2fe', '#fef3c7', 5, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), whiteMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+
+    // Iconic 7-Eleven horizontal orange / green / red wraparound tri-stripe!
+    const s1 = new THREE.Mesh(new THREE.BoxGeometry(W + 0.34, 0.26, D + 0.34), orangeMat);
+    s1.position.y = H + 0.35;
+    addFlatRoofMembrane(g, W, D, H + 0.42, roofDarkMat, hvacMat, true);
+    const s2 = new THREE.Mesh(new THREE.BoxGeometry(W + 0.34, 0.26, D + 0.34), greenMat);
+    s2.position.y = H + 0.08;
+    const s3 = new THREE.Mesh(new THREE.BoxGeometry(W + 0.34, 0.24, D + 0.34), redMat);
+    s3.position.y = H - 0.18;
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.82, Math.min(3.1, H * 0.62)), glassMat);
+    frontGlass.position.set(0, 1.75, D * 0.5 + 0.08);
+
+    g.add(body, s1, s2, s3, frontGlass);
+    addLocalSign(g, 0, H - 0.8, D * 0.5 + 0.24, 0, Math.min(W * 0.66, 6.4), 1.35, '7-ELEVEN', style);
+    parent.add(g);
+    return;
+  }
+
+  if (br === 'pizzahut') {
+    const brickMat = createBrickMaterial('#8c3d32', '#573028', 4, 2);
+    const roofRedMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.55 });
+    const glassMat = createStorefrontGlassMaterial('#261d1a', '#fed7aa', '#fef3c7', 4, true);
+
+    const wallH = H * 0.66;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, wallH, D), brickMat);
+    body.position.y = wallH * 0.5;
+    body.castShadow = true;
+
+    // Iconic sloped Pizza Hut red trapezoid mansard roof!
+    const mansard = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.min(W, D) * 0.44, Math.max(W, D) * 0.72, H * 0.48, 4),
+      roofRedMat
+    );
+    mansard.rotation.y = Math.PI / 4;
+    mansard.scale.set(W / Math.max(W, D), 1, D / Math.max(W, D));
+    mansard.position.y = wallH + H * 0.24;
+    mansard.castShadow = true;
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.74, wallH * 0.68), glassMat);
+    frontGlass.position.set(0, wallH * 0.42, D * 0.5 + 0.08);
+
+    g.add(body, mansard, frontGlass);
+    addLocalSign(g, 0, wallH + 0.4, D * 0.5 + 0.3, 0, Math.min(W * 0.62, 6.2), 1.35, 'PIZZA HUT', style);
+    parent.add(g);
+    return;
+  }
 }
 
 /**
@@ -1078,6 +2545,86 @@ function mountFlushFacadeSign(
 }
 
 /**
+ * Builds a rich 3D architectural storefront entrance portal flush onto a multi-tenant shopping plaza wall
+ * (e.g., Target arch + red spheres, Burlington red tower, CVS pediment, Bank of America Financial Center, Stop & Shop canopy!).
+ */
+function mountPlazaTenantPortal(
+  parent: THREE.Group,
+  x: number,
+  z: number,
+  nx: number,
+  nz: number,
+  buildingH: number,
+  maxW: number,
+  label: string,
+  br: string | undefined,
+  style: BrandStyle
+): void {
+  const portalW = Math.min(maxW, Math.max(8.5, 9.2 * (style.signScale ?? 1.0)));
+  const portalH = Math.min(buildingH + 1.4, 13.6);
+  const holder = new THREE.Group();
+  holder.position.set(x + nx * 0.12, 0, z + nz * 0.12);
+  holder.rotation.y = Math.atan2(nx, nz);
+
+  const wallColor =
+    br === 'target'
+      ? '#dfd5c5'
+      : br === 'burlington'
+        ? '#f0ece4'
+        : br === 'cvs'
+          ? '#8c3c32'
+          : br === 'boa'
+            ? '#e5e8ee'
+            : br === 'stopandshop'
+              ? '#f3f1f6'
+              : '#ece9e1';
+  const wallMat =
+    br === 'cvs' ? createBrickMaterial('#8c3c32', '#5a2f28', 3, 2) : createStuccoMaterial(wallColor, 0.74);
+  const accentMat = new THREE.MeshStandardMaterial({ color: style.fasciaHex, roughness: 0.42, metalness: 0.18 });
+  const glassMat = createStorefrontGlassMaterial(
+    br === 'target' ? '#cc0000' : '#1f242c',
+    '#f8fafc',
+    '#fef3c7',
+    4,
+    true
+  );
+
+  // Projecting storefront bay surround
+  const surround = new THREE.Mesh(new THREE.BoxGeometry(portalW, portalH, 1.35), wallMat);
+  surround.position.set(0, portalH * 0.5, 0.55);
+  surround.castShadow = true;
+  const crown = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.45, 0.65, 1.65), accentMat);
+  crown.position.set(0, portalH + 0.15, 0.58);
+
+  // Ground-floor illuminated glass entrance doors & vestibule canopy
+  const doors = new THREE.Mesh(new THREE.PlaneGeometry(portalW * 0.72, 3.8), glassMat);
+  doors.position.set(0, 1.95, 1.25);
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(portalW * 0.84, 0.28, 2.2), accentMat);
+  canopy.position.set(0, 4.15, 1.85);
+  canopy.castShadow = true;
+
+  holder.add(surround, crown, doors, canopy);
+
+  // Iconic Target red concrete bollard spheres out front (matching real Target photo!)
+  if (br === 'target') {
+    const sphereMat = new THREE.MeshStandardMaterial({ color: 0xcc0000, roughness: 0.45 });
+    for (let i = -2; i <= 2; i++) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), sphereMat);
+      ball.position.set(i * 2.1, 0.42, 3.4);
+      ball.castShadow = true;
+      holder.add(ball);
+    }
+  }
+
+  // Crisp illuminated brand channel-letter sign mounted on upper portal facade
+  const signW = Math.min(portalW * 0.88, 12.5);
+  const signH = Math.min(2.55, 1.6 * Math.sqrt(style.signScale ?? 1));
+  addLocalSign(holder, 0, Math.min(portalH - 1.5, Math.max(6.2, portalH * 0.68)), 1.3, 0, signW, signH, label, style);
+
+  parent.add(holder);
+}
+
+/**
  * Builds a REAL open-sided 3D illuminated gas station canopy (Shell, Sunoco, Mobil, Speedway, BJ's Gas)
  * with structural columns, wraparound brand fascia, glowing white ceiling lights, fuel pump islands & price pylon!
  */
@@ -1093,7 +2640,6 @@ function buildGasStationCanopy(parent: THREE.Group, b: BuildingData, style: Bran
   g.position.set(cx, 0, cz);
   g.rotation.y = Math.atan2(ux, uz);
 
-  // Wraparound brand-colored canopy roof fascia + glowing accent trim stripe
   const fasciaMat = new THREE.MeshStandardMaterial({
     color: style.fasciaHex,
     roughness: 0.35,
@@ -1114,7 +2660,6 @@ function buildGasStationCanopy(parent: THREE.Group, b: BuildingData, style: Bran
   underLight.position.y = canopyY - fasciaH * 0.5 - 0.02;
   g.add(roofSlab, stripe, underLight);
 
-  // Illuminated brand signs on all 4 canopy sides!
   const tex = createBrandSignTexture(style.label, style);
   const signMat = new THREE.MeshBasicMaterial({ map: tex });
   const sideW = Math.min(len * 0.72, 6.2);
@@ -1129,7 +2674,6 @@ function buildGasStationCanopy(parent: THREE.Group, b: BuildingData, style: Bran
     g.add(sm, em);
   }
 
-  // Structural canopy columns + raised concrete fuel pump islands + modern fuel dispensers!
   const colZ = len > 11 ? [-len * 0.3, 0, len * 0.3] : [-len * 0.26, len * 0.26];
   const colGeom = new THREE.BoxGeometry(0.42, canopyY - 0.4, 0.42);
   const islandGeom = new THREE.BoxGeometry(1.15, 0.24, 3.2);
@@ -1147,7 +2691,6 @@ function buildGasStationCanopy(parent: THREE.Group, b: BuildingData, style: Bran
     g.add(col, island, pump, pumpTop);
   }
 
-  // Roadside illuminated fuel price pylon sign
   const pylonTex = createGasPricePylonTexture(style);
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 6.4, 8), steelMat);
   pole.position.set(wid * 0.5 + 2.2, 3.2, len * 0.45);
@@ -1162,14 +2705,13 @@ function buildGasStationCanopy(parent: THREE.Group, b: BuildingData, style: Bran
 }
 
 /**
- * Builds signature 3D architectural wraps, rooflines, drive-thrus, columns, steeples & flush brand signage
- * onto ALL real Revere chains, restaurants, shopping plazas, civic landmarks, and gas stations!
+ * Builds signature true-to-photo 3D bespoke company buildings, plaza anchor portals,
+ * gas canopies, civic landmarks & flush brand signage across all of Revere!
  */
 export function buildBrandedBuildings(parent: THREE.Group): void {
   const brandGroup = new THREE.Group();
 
   const whiteStoneMat = new THREE.MeshStandardMaterial({ color: 0xf0ece0, roughness: 0.72 });
-  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.45, metalness: 0.55 });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28, metalness: 0.65 });
 
   for (const b of REVERE_CITY.buildings) {
@@ -1184,7 +2726,15 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
       continue;
     }
 
-    // 2. Churches: graceful white New England belfry & steeple spire above roof!
+    // 2. Full Bespoke True-to-Photo 3D Standalone Company Buildings!
+    // (Taco Bell, Pearle Vision, Bank of America ATM, Eastern Bank ATM, McDonald's, IHOP, Market Basket,
+    //  Popeyes, Wendy's, Kelly's Roast Beef, Dunkin', Starbucks, CVS, Walgreens, BJ's, Price Rite, 7-Eleven, Pizza Hut)
+    if (isBespokeStandaloneBrand(b)) {
+      buildBespokeCompanyBuilding(brandGroup, b);
+      continue;
+    }
+
+    // 3. Churches: graceful white New England belfry & steeple spire above roof!
     if (br === 'church' && b.ob) {
       const [cx, cz, ux, uz, hl] = b.ob;
       const steeple = new THREE.Group();
@@ -1206,31 +2756,24 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
     const front = pickFrontEdge(edges, b.f);
     if (!front) continue;
 
-    // 3. Multi-Tenant Shopping Plazas (Northgate: Burlington/CVS/BofA, Furlong Dr: Stop&Shop/Target, Wonderland, etc.)
+    // 4. Multi-Tenant Shopping Plazas (Northgate: Bank of America Financial Center / Burlington / CVS,
+    //    Suffolk Downs: Stop & Shop / Target, Wonderland: Marshalls / Hook & Reel, etc.)
     if (tenants && tenants.length >= 2) {
       for (const tn of tenants) {
         const tStyle = (tn.br && BRAND_STYLES[tn.br]) || getFallbackLocalStyle(tn.n, b.bk);
         const hit = projectTenantToWall(edges, tn.x, tn.z, b.f);
         if (!hit) continue;
-        const scale = tStyle.signScale ?? 1.0;
-        const signW = Math.min(hit.maxW, 6.8 * scale);
-        const signH = Math.min(2.6, 1.55 * Math.sqrt(scale));
-        const signY = b.h >= 16 ? 4.8 : Math.min(b.h - 1.2, Math.max(4.1, b.h * 0.72));
-        mountFlushFacadeSign(
-          brandGroup,
-          hit.x,
-          signY,
-          hit.z,
-          hit.nx,
-          hit.nz,
-          signW,
-          signH,
-          tStyle.label === 'PIZZERIA' ? tn.n.toUpperCase() : tStyle.label,
-          tStyle,
-          b.h < 16
-        );
+        const label = tStyle.label === 'PIZZERIA' ? tn.n.toUpperCase() : tStyle.label;
+        if (b.h < 16 && (tn.br === 'target' || tn.br === 'burlington' || tn.br === 'cvs' || tn.br === 'boa' || tn.br === 'stopandshop' || tn.br === 'marshalls')) {
+          mountPlazaTenantPortal(brandGroup, hit.x, hit.z, hit.nx, hit.nz, b.h, hit.maxW, label, tn.br, tStyle);
+        } else {
+          const scale = tStyle.signScale ?? 1.0;
+          const signW = Math.min(hit.maxW, 6.8 * scale);
+          const signH = Math.min(2.6, 1.55 * Math.sqrt(scale));
+          const signY = b.h >= 16 ? 4.8 : Math.min(b.h - 1.2, Math.max(4.1, b.h * 0.72));
+          mountFlushFacadeSign(brandGroup, hit.x, signY, hit.z, hit.nx, hit.nz, signW, signH, label, tStyle, b.h < 16);
+        }
       }
-      // If it's a beachfront hotel tower like SpringHill Suites, also crown the rooftop with the hotel brand!
       if (br && BRAND_STYLES[br] && b.h >= 16) {
         const hStyle = BRAND_STYLES[br];
         mountFlushFacadeSign(
@@ -1250,7 +2793,7 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
       continue;
     }
 
-    // 4. Standalone Branded Chains, Restaurants, Supermarkets & Civic Landmarks!
+    // 5. Remaining Local Restaurants, Hotels & Civic Landmarks (City Hall, Library, Fire, Floramo's, New Deal Fruit, etc.)
     const style = (br && BRAND_STYLES[br]) || (name ? getFallbackLocalStyle(name, b.bk) : null);
     if (!style) continue;
     const displayLabel =
@@ -1263,7 +2806,6 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
     const signH = Math.min(2.7, 1.55 * Math.sqrt(scale));
     const signY = b.h >= 14 ? b.h - 1.5 : Math.min(b.h - 0.85, Math.max(3.8, b.h * 0.76));
 
-    // Flush main facade brand sign + awning on street-facing front wall
     mountFlushFacadeSign(
       brandGroup,
       front.mx,
@@ -1278,7 +2820,6 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
       b.h < 13 && br !== 'cityhall' && br !== 'library' && br !== 'fire'
     );
 
-    // Also add wraparound architectural parapet / brand trim around the top of standalone chain buildings!
     if (br && b.ob && b.h <= 14) {
       const [cx, cz, ux, uz, hl, hw] = b.ob;
       const g = new THREE.Group();
@@ -1294,99 +2835,22 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
       });
       const accentMat = new THREE.MeshStandardMaterial({
         color: style.accentHex,
-        emissive: new THREE.Color(style.accentHex),
-        emissiveIntensity: br === 'tacobell' || br === 'mcdonalds' || br === 'dunkin' ? 0.45 : 0.14,
         roughness: 0.35,
       });
 
-      // Raised colored architectural parapet crown around roofline
-      const parapet = new THREE.Mesh(
-        new THREE.BoxGeometry(bWid + 0.36, 0.85, bLen + 0.36),
-        fasciaMat
-      );
-      parapet.position.y = b.h + 0.32;
-      const accentBand = new THREE.Mesh(
-        new THREE.BoxGeometry(bWid + 0.48, 0.24, bLen + 0.48),
-        accentMat
-      );
-      accentBand.position.y = b.h + 0.62;
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(bWid + 0.36, 0.72, bLen + 0.36), fasciaMat);
+      parapet.position.y = b.h + 0.28;
+      const accentBand = new THREE.Mesh(new THREE.BoxGeometry(bWid + 0.44, 0.2, bLen + 0.44), accentMat);
+      accentBand.position.y = b.h + 0.56;
       g.add(parapet, accentBand);
 
-      // Iconic signature 3D architectural elements per major chain!
-      if (br === 'mcdonalds') {
-        // Signature yellow McDonald's angled eyebrow canopy & glowing rooftop Golden Arches blade!
-        const eyebrow = new THREE.Mesh(
-          new THREE.BoxGeometry(bWid + 1.2, 0.32, bLen * 0.45),
-          accentMat
-        );
-        eyebrow.position.set(0, b.h + 0.92, bLen * 0.28);
-        eyebrow.rotation.x = -0.14;
-        // Glowing 3D golden arch crest above roofline
-        const archLeft = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.12, 8, 16, Math.PI), accentMat);
-        archLeft.position.set(-0.56, b.h + 1.15, bLen * 0.48);
-        const archRight = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.12, 8, 16, Math.PI), accentMat);
-        archRight.position.set(0.56, b.h + 1.15, bLen * 0.48);
-        g.add(eyebrow, archLeft, archRight);
-      } else if (br === 'tacobell') {
-        // Signature Taco Bell tall purple corner tower + glowing magenta neon rim!
-        const tower = new THREE.Mesh(
-          new THREE.BoxGeometry(4.2, 2.2, 4.2),
-          new THREE.MeshStandardMaterial({ color: 0x4b1e73, roughness: 0.45 })
-        );
-        tower.position.set(bWid * 0.32, b.h + 1.2, bLen * 0.32);
-        const neonRing = new THREE.Mesh(
-          new THREE.BoxGeometry(4.36, 0.22, 4.36),
-          new THREE.MeshBasicMaterial({ color: 0xe879f9 })
-        );
-        neonRing.position.set(bWid * 0.32, b.h + 2.15, bLen * 0.32);
-        g.add(tower, neonRing);
-      } else if (br === 'dunkin') {
-        // Signature Dunkin' hot-pink secondary parapet stripe!
-        const pinkBand = new THREE.Mesh(
-          new THREE.BoxGeometry(bWid + 0.5, 0.2, bLen + 0.5),
-          new THREE.MeshStandardMaterial({ color: 0xda1884, roughness: 0.35 })
-        );
-        pinkBand.position.y = b.h + 0.32;
-        g.add(pinkBand);
-      } else if (br === 'ihop') {
-        // Unmistakable IHOP steeply-pitched cobalt blue gable crown!
-        const blueRoof = new THREE.Mesh(
-          new THREE.ConeGeometry(Math.min(bWid, bLen) * 0.62, 3.2, 4),
-          new THREE.MeshStandardMaterial({ color: 0x0066b2, roughness: 0.42 })
-        );
-        blueRoof.rotation.y = Math.PI / 4;
-        blueRoof.position.y = b.h + 2.1;
-        g.add(blueRoof);
-      } else if (br === 'wendys') {
-        // Modern Wendy's tall crimson vertical blade tower
-        const blade = new THREE.Mesh(
-          new THREE.BoxGeometry(3.4, 2.1, 1.2),
-          new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.38 })
-        );
-        blade.position.set(0, b.h + 1.2, bLen * 0.46);
-        g.add(blade);
-      } else if (br === 'kellys') {
-        // Kelly's Roast Beef iconic beachfront rooftop marquee!
-        const marquee = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.min(bWid * 0.9, 9.5), 1.85, 0.45),
-          new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.4 })
-        );
-        marquee.position.set(0, b.h + 1.45, 0);
-        const kTex = createBrandSignTexture("KELLY'S ROAST BEEF", style);
-        const kFaceA = new THREE.Mesh(
-          new THREE.PlaneGeometry(Math.min(bWid * 0.86, 9.0), 1.65),
-          new THREE.MeshBasicMaterial({ map: kTex })
-        );
-        kFaceA.position.set(0, b.h + 1.45, 0.25);
-        const kFaceB = kFaceA.clone();
-        kFaceB.position.z = -0.25;
-        kFaceB.rotation.y = Math.PI;
-        g.add(marquee, kFaceA, kFaceB);
-      } else if (br === 'cityhall') {
-        // Historic Revere City Hall Neoclassical portico columns & gold-trimmed cupola clock tower!
+      if (br === 'cityhall') {
         const cupolaBase = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.8, 4.2), whiteStoneMat);
         cupolaBase.position.y = b.h + 1.8;
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(1.8, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), goldMat);
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(1.8, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          goldMat
+        );
         dome.position.y = b.h + 3.2;
         g.add(cupolaBase, dome);
         for (let ci = -2; ci <= 2; ci++) {
@@ -1396,16 +2860,6 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
         }
       }
 
-      // Drive-thru side canopy for fast-food chains (McDonald's, Taco Bell, Dunkin', Wendy's, Popeyes)
-      if (style.hasDriveThru) {
-        const dtCanopy = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.24, 5.2), darkMetalMat);
-        dtCanopy.position.set(bWid * 0.5 + 1.35, 3.45, 0);
-        const dtTrim = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.14, 5.3), accentMat);
-        dtTrim.position.set(bWid * 0.5 + 1.35, 3.6, 0);
-        g.add(dtCanopy, dtTrim);
-      }
-
-      // Mount brand signage on up to 2 additional exterior walls so drivers see McDonald's / Taco Bell / Kelly's from every direction!
       const extraEdges = edges
         .filter((e) => e !== front && e.len >= 5.5)
         .sort((a, b2) => b2.len - a.len)
