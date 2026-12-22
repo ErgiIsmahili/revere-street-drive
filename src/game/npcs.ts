@@ -327,13 +327,13 @@ export class NpcSystem {
       });
     }
 
-    // Upgrade 1 in 3 walking/jogging pedestrians to rigged skeletal GLB (1 draw call vs 18 procedural meshes!)
+    // Upgrade 2 in 3 walking/jogging pedestrians to rigged skeletal GLB (1 draw call vs 18 procedural meshes!)
     void assetManager.loadGLB('pedestrian', './models/pedestrian.glb').then((asset) => {
       if (!asset) return;
-      const glbTints = [0x9eb8d6, 0xd8b49c, 0xa8c4b0, 0xc8b29a, 0x9ca3af, 0xb8a4c4];
+      const glbTints = [0x9eb8d6, 0xd8b49c, 0xa8c4b0, 0xc8b29a, 0x9ca3af, 0xb8a4c4, 0xd4a5a5, 0x8fb8c9];
       for (let idx = 0; idx < this.agents.length; idx++) {
         const a = this.agents[idx];
-        if (a.role === 'beach' || idx % 3 !== 0) continue;
+        if (a.role === 'beach' || idx % 3 === 2) continue;
         const skinned = assetManager.cloneSkinned(asset);
         const hScale = 1.02 + ((idx * 19) % 11) * 0.01;
         skinned.scale.setScalar(hScale);

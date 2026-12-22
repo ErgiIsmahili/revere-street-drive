@@ -219,3 +219,18 @@
 | Avg Software WebGL FPS | 0.4 FPS | **0.6 FPS** | **+50%** |
 | Console / Page / WebGL Errors | 0 / 0 / 0 | **0 / 0 / 0** | **0 regressions** |
 | Mobile HUD (`390×844`) | OK | **OK** | **Verified** |
+
+---
+
+## Cycle 13 — Broadway Draw-Call Crusher & Static Mesh Batching (Wave 2)
+- **Status:** PASS
+- **Changes:**
+  - Added `batchStaticGroupByMaterial()` to [`src/game/spatialChunks.ts`](src/game/spatialChunks.ts) which bakes world matrices, deduplicates untextured materials by visual signature, preserves dynamic meshes (`userData.dynamic`), and merges meshes within each spatial chunk into 1 draw call per material.
+  - Applied spatial material batching to `brandBuildings`, `pavilionsGroup`, and `parksAndCourts` in [`src/game/cityBuilder.ts`](src/game/cityBuilder.ts) while tagging animated basketball nets as dynamic in [`src/game/parksAndCourts.ts`](src/game/parksAndCourts.ts).
+  - Upgraded 2-in-3 walking/jogging sidewalk pedestrians in [`src/game/npcs.ts`](src/game/npcs.ts) to 1-draw-call rigged skeletal `pedestrian.glb` with an 8-color streetwear tint palette.
+- **Metrics (Cycle 12 → Cycle 13):**
+  - `avgDrawCalls`: **836.2 → 677.0** (**-19.0%**, **-63.6% vs baseline 1,861.5!**)
+  - Broadway draw calls: **1,508 → 1,080** (**-28.4%**); Revere Beach Blvd: **643 → 454** (**-29.4%**)
+  - `startupMs`: **26,567 → 24,696 ms** (wall `25,451 ms`, **-54.8% vs baseline!**) | `geometries`: **1,225 → 1,096**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Next Recommended Task:** **Cycle 14 — Revere Police Cruiser (`cruiser`), Live Garage Paint Swatches, Ocean Surf Ambience & Procedural Revere FM Radio Tuner**.

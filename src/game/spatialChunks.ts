@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const CITY_CHUNK_SIZE = 320;
 
@@ -330,5 +331,170 @@ export function buildChunkedBufferMeshes(
     meshes.push(mesh);
   }
   return meshes;
+}
+
+function getMaterialSignature(mat: THREE.Material): string {
+  const m = mat as THREE.MeshStandardMaterial & {
+    map?: THREE.Texture | null;
+    emissiveMap?: THREE.Texture | null;
+    normalMap?: THREE.Texture | null;
+    roughnessMap?: THREE.Texture | null;
+    alphaMap?: THREE.Texture | null;
+    color?: THREE.Color;
+    emissive?: THREE.Color;
+    emissiveIntensity?: number;
+    roughness?: number;
+    metalness?: number;
+  };
+  // Keep any textured or custom-shader material keyed by exact instance/map UUID
+  if (m.map || m.emissiveMap || m.normalMap || m.roughnessMap || m.alphaMap) {
+    return `tex:${mat.uuid}`;
+  }
+  const col = m.color ? m.color.getHexString() : 'none';
+  const emi = m.emissive ? m.emissive.getHexString() : '000000';
+  const emiI = m.emissiveIntensity !== undefined ? Math.round(m.emissiveIntensity * 20) : 0;
+  const r = m.roughness !== undefined ? Math.round(m.roughness * 20) : -1;
+  const met = m.metalness !== undefined ? Math.round(m.metalness * 20) : -1;
+  const op = Math.round(mat.opacity * 20);
+  return `flat:${mat.type}:${col}:${emi}:${emiI}:${r}:${met}:${op}:${mat.transparent ? 1 : 0}:${mat.side}:${mat.depthWrite ? 1 : 0}`;
+}
+
+/**
+ * Traverses a static hierarchy (such as branded storefronts or beach pavilions),
+ * bakes world matrices, deduplicates untextured materials by visual signature,
+ * and merges meshes within each spatial chunk into 1 draw call per material.
+ */
+export function batchStaticGroupByMaterial(
+  sourceGroup: THREE.Object3D,
+  parent: THREE.Object3D,
+  chunkMgr: SpatialChunkManager,
+  options: {
+    chunkSize?: number;
+    maxDist: number;
+    shadowDist?: number;
+  }
+): THREE.Mesh[] {
+  const chunkSize = options.chunkSize ?? 320;
+  sourceGroup.updateMatrixWorld(true);
+
+  interface Bucket {
+    chunkKey: string;
+    material: THREE.Material;
+    geoms: THREE.BufferGeometry[];
+    castShadow: boolean;
+    receiveShadow: boolean;
+  }
+  const buckets = new Map<string, Bucket>();
+  const leftOvers: THREE.Object3D[] = [];
+
+  sourceGroup.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    if (
+      mesh.userData?.dynamic ||
+      (mesh as THREE.InstancedMesh).isInstancedMesh ||
+      (mesh as THREE.SkinnedMesh).isSkinnedMesh
+    ) {
+      leftOvers.push(mesh);
+      return;
+    }
+    if (!mesh.geometry || Array.isArray(mesh.material)) {
+      leftOvers.push(mesh);
+      return;
+    }
+
+    _tmpBox.setFromObject(mesh);
+    if (_tmpBox.isEmpty()) return;
+    _tmpBox.getCenter(_tmpCenter);
+    const chunkKey = getChunkKey(_tmpCenter.x, _tmpCenter.z, chunkSize);
+    const matSig = getMaterialSignature(mesh.material);
+    const bKey = `${chunkKey}|${matSig}`;
+
+    const raw = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    raw.applyMatrix4(mesh.matrixWorld);
+    if (!raw.getAttribute('normal')) {
+      raw.computeVertexNormals();
+    }
+    const posAttr = raw.getAttribute('position');
+    if (!posAttr || posAttr.count === 0) {
+      raw.dispose();
+      return;
+    }
+    if (!raw.getAttribute('uv')) {
+      raw.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(posAttr.count * 2), 2));
+    }
+    // Strip extra optional attributes so mergeGeometries never fails on mismatched schemas
+    for (const attrName of Object.keys(raw.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+        raw.deleteAttribute(attrName);
+      }
+    }
+
+    let bucket = buckets.get(bKey);
+    if (!bucket) {
+      bucket = {
+        chunkKey,
+        material: mesh.material,
+        geoms: [],
+        castShadow: mesh.castShadow,
+        receiveShadow: mesh.receiveShadow,
+      };
+      buckets.set(bKey, bucket);
+    } else {
+      bucket.castShadow = bucket.castShadow || mesh.castShadow;
+      bucket.receiveShadow = bucket.receiveShadow || mesh.receiveShadow;
+    }
+    bucket.geoms.push(raw);
+  });
+
+  const created: THREE.Mesh[] = [];
+  for (const bucket of buckets.values()) {
+    const merged =
+      bucket.geoms.length === 1 ? bucket.geoms[0] : mergeGeometries(bucket.geoms, false);
+    if (bucket.geoms.length > 1) {
+      for (let i = 0; i < bucket.geoms.length; i++) bucket.geoms[i].dispose();
+    }
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    merged.computeBoundingBox();
+
+    const mesh = new THREE.Mesh(merged, bucket.material);
+    mesh.castShadow = bucket.castShadow;
+    mesh.receiveShadow = bucket.receiveShadow;
+    parent.add(mesh);
+
+    const box = merged.boundingBox!;
+    box.getCenter(_tmpCenter);
+    box.getSize(_tmpSize);
+    const radius = Math.hypot(_tmpSize.x, _tmpSize.z) * 0.5;
+    chunkMgr.register(
+      mesh,
+      _tmpCenter.x,
+      _tmpCenter.z,
+      radius,
+      options.maxDist,
+      bucket.castShadow ? (options.shadowDist ?? 75) : 0
+    );
+    created.push(mesh);
+  }
+
+  for (const lo of leftOvers) {
+    parent.attach(lo);
+    _tmpBox.setFromObject(lo);
+    if (!_tmpBox.isEmpty()) {
+      _tmpBox.getCenter(_tmpCenter);
+      _tmpBox.getSize(_tmpSize);
+      chunkMgr.register(
+        lo,
+        _tmpCenter.x,
+        _tmpCenter.z,
+        Math.hypot(_tmpSize.x, _tmpSize.z) * 0.5,
+        options.maxDist,
+        options.shadowDist ?? 75
+      );
+    }
+  }
+
+  return created;
 }
 

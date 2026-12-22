@@ -931,6 +931,7 @@ export function buildRevereParksAndCourts(
       // 3D white nylon net (origin at top of net so swish scaling ripples downward!)
       const net = new THREE.Mesh(netGeom, netMat);
       net.position.set(rimLocalX, 3.05 - 0.22, 0);
+      net.userData.dynamic = true;
       hg.add(net);
 
       cg.add(hg);

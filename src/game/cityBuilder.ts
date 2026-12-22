@@ -54,6 +54,7 @@ import {
 import { buildRevereTrafficAndSigns, TrafficControlState } from './trafficAndSigns';
 import {
   SpatialChunkManager,
+  batchStaticGroupByMaterial,
   buildChunkedBufferMeshes,
   buildChunkedInstancedMesh,
   InstancedPlacement,
@@ -4232,8 +4233,13 @@ export async function buildRevereWorld(
   group.add(sidewalksMesh, roadsMesh);
 
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
-  const parksAndCourts = buildRevereParksAndCourts(group, lampGlowMaterial);
-  chunkMgr.registerChildrenByBounds(parksAndCourts.group, 580, 125);
+  const parksTempGroup = new THREE.Group();
+  const parksAndCourts = buildRevereParksAndCourts(parksTempGroup, lampGlowMaterial);
+  batchStaticGroupByMaterial(parksAndCourts.group, group, chunkMgr, {
+    chunkSize: 320,
+    maxDist: 560,
+    shadowDist: 105,
+  });
 
   const getWalkSurfaceY = (x: number, z: number): number => {
     for (const c of parksAndCourts.courts) {
@@ -4262,14 +4268,19 @@ export async function buildRevereWorld(
 
   const brandGroup = new THREE.Group();
   buildBrandedBuildings(brandGroup);
-  buildingsGroup.add(brandGroup);
-  const brandTarget = brandGroup.children.length === 1 ? brandGroup.children[0] : brandGroup;
-  chunkMgr.registerChildrenByBounds(brandTarget, 520, 120);
+  batchStaticGroupByMaterial(brandGroup, buildingsGroup, chunkMgr, {
+    chunkSize: 280,
+    maxDist: 380,
+    shadowDist: 75,
+  });
 
   const pavilionsGroup = new THREE.Group();
   buildRevereBeachPavilions(pavilionsGroup);
-  group.add(pavilionsGroup);
-  chunkMgr.registerChildrenByBounds(pavilionsGroup, 680, 130);
+  batchStaticGroupByMaterial(pavilionsGroup, group, chunkMgr, {
+    chunkSize: 320,
+    maxDist: 520,
+    shadowDist: 95,
+  });
 
   const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
   buildStreetProps(group, roadGrid, collider, chunkMgr);
