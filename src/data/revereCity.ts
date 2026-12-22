@@ -151,6 +151,99 @@ export function getEffectiveRoadWidth(road: RoadData): number {
   return road.ow ? 6.8 : 8.2;
 }
 
+/** Raised top elevation (meters) of Revere concrete sidewalks & Chelmsford granite curbing (~13-16cm above road asphalt). */
+export const SIDEWALK_HEIGHT = 0.24;
+
+export interface RoadSidewalkSpec {
+  hasSidewalk: boolean;
+  leftW: number;
+  rightW: number;
+  isRevereBeachBlvd?: boolean;
+}
+
+const NO_SIDEWALK_HIGHWAY_KEYS = [
+  'northeast expressway',
+  'samuel r. cutler highway',
+  'bennett highway',
+  'william f. mcclellan highway',
+  'lee burbank highway',
+  'american legion highway',
+  'veterans of foreign wars',
+  'robert m. copeland circle',
+  'mahoney circle',
+  'butler circle',
+  'albert j. brown circle',
+  'eliot circle',
+];
+
+/**
+ * Audited real-world Revere sidewalk classification:
+ * - Excludes limited-access expressways, Route 1/1A/60 highways, highway ramps, and rotaries.
+ * - Omits median-side sidewalks on divided one-way arterials (Squire Rd, Revere Beach Pkwy, Lynnway, North Shore Rd).
+ * - Gives Revere Beach Boulevard its wide 3.8m oceanfront promenade on the east side and 2.2m on the west side.
+ */
+export function getRoadSidewalkSpec(road: RoadData): RoadSidewalkSpec {
+  const name = (road.n ?? '').trim();
+  const nl = name.toLowerCase();
+  const effW = getEffectiveRoadWidth(road);
+
+  // Unnamed major/arterial highway on-ramps, off-ramps & rotary connectors have NO pedestrian sidewalks
+  if (!name && road.t <= 1) {
+    return { hasSidewalk: false, leftW: 0, rightW: 0 };
+  }
+  for (const key of NO_SIDEWALK_HIGHWAY_KEYS) {
+    if (nl.includes(key)) {
+      return { hasSidewalk: false, leftW: 0, rightW: 0 };
+    }
+  }
+
+  // Revere Beach Boulevard: iconic wide concrete oceanfront promenade on the east (beach) side
+  if (nl.includes('revere beach boulevard')) {
+    return { hasSidewalk: true, leftW: 2.2, rightW: 3.8, isRevereBeachBlvd: true };
+  }
+
+  // Divided one-way commercial/arterial highways: outer (right) sidewalk only — never along the median!
+  if (
+    road.ow &&
+    (nl.includes('squire road') ||
+      nl.includes('revere beach parkway') ||
+      nl.includes('lynnway') ||
+      (nl.includes('north shore') && road.t === 0))
+  ) {
+    return { hasSidewalk: true, leftW: 0, rightW: 1.95 };
+  }
+
+  // Major commercial corridors (Broadway, Shirley Ave, Beach St, Ocean Ave, Revere St, Winthrop Ave, etc.)
+  if (road.t === 0 || (road.t === 1 && effW >= 10.0)) {
+    return { hasSidewalk: true, leftW: 2.05, rightW: 2.05 };
+  }
+
+  // Narrow courts & residential lanes
+  if (effW < 7.0) {
+    return { hasSidewalk: true, leftW: 1.15, rightW: 1.15 };
+  }
+
+  // Standard Revere residential 5-foot poured concrete sidewalk
+  return { hasSidewalk: true, leftW: 1.55, rightW: 1.55 };
+}
+
+/**
+ * Returns actual left (-nx,-nz) and right (+nx,+nz) sidewalk widths for a specific road segment,
+ * ensuring Revere Beach Boulevard's wide 3.8m promenade ALWAYS sits on the East (ocean) side regardless of polyline direction.
+ */
+export function getSegmentSidewalkWidths(
+  road: RoadData,
+  nx: number
+): { leftW: number; rightW: number } {
+  const spec = getRoadSidewalkSpec(road);
+  if (!spec.hasSidewalk) return { leftW: 0, rightW: 0 };
+  if (spec.isRevereBeachBlvd) {
+    // +nx points East if nx > 0; -nx points East if nx < 0
+    return nx >= 0 ? { leftW: 2.2, rightW: 3.8 } : { leftW: 3.8, rightW: 2.2 };
+  }
+  return { leftW: spec.leftW, rightW: spec.rightW };
+}
+
 export interface SnappedPoint {
   x: number;
   z: number;

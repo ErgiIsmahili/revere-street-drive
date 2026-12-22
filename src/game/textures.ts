@@ -2114,45 +2114,48 @@ export function createSidewalkTexture(): {
   const rd = rImg.data;
 
   const rand = seededRand(8812);
-  const slabH = 128; // 4 concrete slabs vertically per tile
+  const slabH = 128; // 4 concrete slabs vertically per tile (~1.5m per slab when v repeats every 6m)
+  const curbEndPx = 56; // u = 0..0.11 = street-side Chelmsford gray granite curb coping stone ONLY
 
-  // Broom-finished concrete slabs + Chelmsford gray granite curb strips along edges
+  // Single-side sidewalk top: [0..56] = street-facing granite curb top, [56..512] = broom-finished concrete slabs
   for (let y = 0; y < S; y++) {
     const v = y / S;
     const slabIdx = Math.floor(y / slabH);
-    const slabShade = ((slabIdx * 37) % 13) - 6;
+    const slabShade = ((slabIdx * 37) % 15) - 7;
     const distJoint = Math.min(y % slabH, slabH - (y % slabH));
     for (let x = 0; x < S; x++) {
       const u = x / S;
-      const isCurb = x < 34 || x >= S - 34;
+      const isCurb = x < curbEndPx;
       const fbm = tileableFbm(u, v, 8, 3, 8812);
-      const broom = Math.sin(y * 1.9 + fbm * 4) * 3.5; // Fine horizontal concrete broom finish!
+      const broom = Math.sin(y * 2.1 + fbm * 3.5) * 3.2; // Fine transverse concrete broom finish
       const grit = (rand() - 0.5) * 14;
       const idx = (y * S + x) * 4;
 
       if (isCurb) {
-        // Real Massachusetts speckled Chelmsford gray granite curbing
-        const gran = (rand() > 0.85 ? 24 : rand() < 0.14 ? -28 : 0) + (fbm - 0.5) * 18;
-        const gBase = 162 + gran + grit * 0.6;
+        // Real Massachusetts speckled Chelmsford gray granite curbing (top coping)
+        const gran = (rand() > 0.84 ? 26 : rand() < 0.14 ? -30 : 0) + (fbm - 0.5) * 18;
+        const bevel = x < 7 ? 12 : x > curbEndPx - 6 ? -14 : 0;
+        const gBase = 154 + gran + grit * 0.55 + bevel;
         d[idx] = Math.max(40, Math.min(240, Math.round(gBase)));
         d[idx + 1] = Math.max(40, Math.min(240, Math.round(gBase - 1)));
         d[idx + 2] = Math.max(40, Math.min(240, Math.round(gBase - 5)));
         d[idx + 3] = 255;
-        const bh = Math.max(40, Math.min(250, Math.round(176 + gran * 0.9)));
+        const bh = Math.max(40, Math.min(250, Math.round(184 + gran * 0.9 + bevel)));
         bd[idx] = bd[idx + 1] = bd[idx + 2] = bh;
         bd[idx + 3] = 255;
-        rd[idx] = rd[idx + 1] = rd[idx + 2] = 178;
+        rd[idx] = rd[idx + 1] = rd[idx + 2] = 176;
         rd[idx + 3] = 255;
       } else {
-        // Weathered poured concrete with subtle joint edge darkening & faint organic patina
-        const edgeWear = distJoint < 7 ? (7 - distJoint) * 4.5 : 0;
-        const cBase = 196 + slabShade + (fbm - 0.5) * 24 + broom + grit - edgeWear;
+        // Weathered poured concrete with crisp slab joint chamfer & subtle grass/property edge patina
+        const edgeWear = distJoint < 6 ? (6 - distJoint) * 4.2 : 0;
+        const outerPatina = x > S - 28 ? ((x - (S - 28)) / 28) * 14 : 0;
+        const cBase = 198 + slabShade + (fbm - 0.5) * 24 + broom + grit - edgeWear - outerPatina;
         d[idx] = Math.max(50, Math.min(245, Math.round(cBase)));
         d[idx + 1] = Math.max(50, Math.min(245, Math.round(cBase - 3)));
         d[idx + 2] = Math.max(50, Math.min(245, Math.round(cBase - 10)));
         d[idx + 3] = 255;
 
-        const bh = Math.max(20, Math.min(235, Math.round(138 + broom * 3 + grit * 1.1 - edgeWear * 4)));
+        const bh = Math.max(20, Math.min(235, Math.round(140 + broom * 3 + grit * 1.1 - edgeWear * 4.5)));
         bd[idx] = bd[idx + 1] = bd[idx + 2] = bh;
         bd[idx + 3] = 255;
 
@@ -2166,11 +2169,11 @@ export function createSidewalkTexture(): {
   bctx.putImageData(bImg, 0, 0);
   rctx.putImageData(rImg, 0, 0);
 
-  // Crisp concrete control/expansion joints + granite curb seam grooves
-  ctx.strokeStyle = 'rgba(52, 49, 44, 0.58)';
-  ctx.lineWidth = 2.5;
-  bctx.strokeStyle = '#282828';
-  bctx.lineWidth = 3.5;
+  // Crisp concrete control/expansion joints + cut granite block joints
+  ctx.strokeStyle = 'rgba(48, 45, 40, 0.62)';
+  ctx.lineWidth = 2.6;
+  bctx.strokeStyle = '#242424';
+  bctx.lineWidth = 3.8;
   for (let y = 0; y < S; y += slabH) {
     ctx.beginPath();
     ctx.moveTo(0, y + 1);
@@ -2181,39 +2184,107 @@ export function createSidewalkTexture(): {
     bctx.lineTo(S, y + 1);
     bctx.stroke();
   }
-  // Vertical bevel seam separating granite curb from concrete sidewalk
-  for (const cx of [34, S - 34]) {
-    ctx.strokeStyle = 'rgba(42, 40, 38, 0.55)';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(cx, 0);
-    ctx.lineTo(cx, S);
-    ctx.stroke();
-    bctx.strokeStyle = '#303030';
-    bctx.lineWidth = 3.0;
-    bctx.beginPath();
-    bctx.moveTo(cx, 0);
-    bctx.lineTo(cx, S);
-    bctx.stroke();
-  }
+  // Crisp troweled joint separating Chelmsford granite curb coping from concrete slab
+  ctx.strokeStyle = 'rgba(38, 36, 34, 0.68)';
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(curbEndPx, 0);
+  ctx.lineTo(curbEndPx, S);
+  ctx.stroke();
+  bctx.strokeStyle = '#262626';
+  bctx.lineWidth = 3.6;
+  bctx.beginPath();
+  bctx.moveTo(curbEndPx, 0);
+  bctx.lineTo(curbEndPx, S);
+  bctx.stroke();
+
+  // Subtle longitudinal center score line on wide concrete panels
+  ctx.strokeStyle = 'rgba(70, 66, 60, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(S - 4, 0);
+  ctx.lineTo(S - 4, S);
+  ctx.stroke();
 
   const map = new THREE.CanvasTexture(c);
-  map.wrapS = THREE.RepeatWrapping;
+  map.wrapS = THREE.ClampToEdgeWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 10;
 
   const bumpMap = new THREE.CanvasTexture(bc);
-  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapS = THREE.ClampToEdgeWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
 
-  const normalMap = heightCanvasToNormalMap(bc, 2.2, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  const normalMap = heightCanvasToNormalMap(bc, 2.4, THREE.ClampToEdgeWrapping, THREE.RepeatWrapping);
 
   const roughnessMap = new THREE.CanvasTexture(rc);
-  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
 
   return { map, bumpMap, normalMap, roughnessMap };
+}
+
+/**
+ * Vertical 3D Massachusetts Chelmsford gray granite curb face texture (u = along street, v = height bottom→top),
+ * featuring cut-stone block joints, coarse granite crystal speckles, crisp top chamfer & road-gutter splash darkening.
+ */
+export function createGraniteCurbTexture(): {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} {
+  const W = 256;
+  const H = 64;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+
+  const bc = document.createElement('canvas');
+  bc.width = W;
+  bc.height = H;
+  const bctx = bc.getContext('2d')!;
+  const bImg = bctx.createImageData(W, H);
+  const bd = bImg.data;
+
+  const rand = seededRand(9923);
+  const stoneW = 64; // 4 granite curb blocks per 6m tile (~1.5m per cut granite stone!)
+  for (let y = 0; y < H; y++) {
+    const vFromTop = y / H; // 0 = top curb chamfer, 1 = bottom asphalt gutter
+    const gutterDark = vFromTop > 0.65 ? ((vFromTop - 0.65) / 0.35) * 44 : 0;
+    const topHighlight = vFromTop < 0.14 ? (1 - vFromTop / 0.14) * 20 : 0;
+    for (let x = 0; x < W; x++) {
+      const stoneIdx = Math.floor(x / stoneW);
+      const stoneShade = ((stoneIdx * 23) % 13) - 6;
+      const distSeam = Math.min(x % stoneW, stoneW - (x % stoneW));
+      const seamDark = distSeam < 2 ? 42 : 0;
+      const fbm = tileableFbm(x / W, y / H, 6, 3, 9923);
+      const speckle = rand() > 0.82 ? 26 : rand() < 0.16 ? -28 : (rand() - 0.5) * 14;
+      const val = 148 + stoneShade + (fbm - 0.5) * 20 + speckle + topHighlight - gutterDark - seamDark;
+      const idx = (y * W + x) * 4;
+      d[idx] = Math.max(30, Math.min(238, Math.round(val)));
+      d[idx + 1] = Math.max(30, Math.min(238, Math.round(val - 1)));
+      d[idx + 2] = Math.max(30, Math.min(238, Math.round(val - 5)));
+      d[idx + 3] = 255;
+
+      const bh = Math.max(20, Math.min(245, Math.round(150 + speckle * 1.2 + topHighlight * 1.4 - seamDark * 2.5)));
+      bd[idx] = bd[idx + 1] = bd[idx + 2] = bh;
+      bd[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  bctx.putImageData(bImg, 0, 0);
+
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+
+  const normalMap = heightCanvasToNormalMap(bc, 2.6, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping);
+  return { map, normalMap };
 }
 
 /**

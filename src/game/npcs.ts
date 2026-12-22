@@ -1,5 +1,13 @@
 import * as THREE from 'three';
-import { REVERE_CITY, RoadData, getCoastXAtZ, getEffectiveRoadWidth } from '../data/revereCity';
+import {
+  REVERE_CITY,
+  SIDEWALK_HEIGHT,
+  RoadData,
+  getCoastXAtZ,
+  getEffectiveRoadWidth,
+  getRoadSidewalkSpec,
+  getSegmentSidewalkWidths,
+} from '../data/revereCity';
 
 type NpcRole = 'walker' | 'jogger' | 'beach';
 
@@ -22,6 +30,7 @@ interface NpcAgent {
   z: number;
   // Smoothed world position & sidewalk offset so NPCs NEVER teleport on corners or dodges!
   renderX: number;
+  renderY: number;
   renderZ: number;
   offX: number;
   offZ: number;
@@ -66,6 +75,7 @@ export class NpcSystem {
   private agents: NpcAgent[] = [];
   private roadList: RoadData[] = [];
   private recycleTimer = 0;
+  private getWalkSurfaceY: (x: number, z: number) => number;
 
   // Shared smooth organic human geometries (realistic ~1.73m adult proportions, zero blocky boxes!)
   private headGeom = new THREE.SphereGeometry(0.108, 12, 10);
@@ -86,16 +96,21 @@ export class NpcSystem {
   private glassesGeom = new THREE.BoxGeometry(0.16, 0.035, 0.03);
   private shadowGeom = new THREE.CircleGeometry(0.38, 12);
 
-  constructor(scene: THREE.Scene, count = 64) {
+  constructor(
+    scene: THREE.Scene,
+    count = 64,
+    getWalkSurfaceY?: (x: number, z: number) => number
+  ) {
+    this.getWalkSurfaceY = getWalkSurfaceY ?? (() => SIDEWALK_HEIGHT);
     this.shadowGeom.rotateX(-Math.PI / 2);
     this.shoulderGeom.rotateZ(Math.PI / 2);
     this.pelvisGeom.rotateZ(Math.PI / 2);
     this.shoeGeom.rotateX(Math.PI / 2);
 
-    // Only roads with meaningful length & valid segments (avoids highway ramps & short stubs)
+    // Strictly filter to audited sidewalk-eligible roads (NEVER highways, Route 1/1A/60, ramps, or rotaries!)
     this.roadList = REVERE_CITY.roads.filter((r) => {
       if (r.p.length < 2) return false;
-      if (r.t === 0 && r.w >= 12 && !r.n.toLowerCase().includes('beach')) return false;
+      if (!getRoadSidewalkSpec(r).hasSidewalk) return false;
       let len = 0;
       for (let i = 0; i < r.p.length - 1; i++) {
         len += Math.hypot(r.p[i + 1][0] - r.p[i][0], r.p[i + 1][1] - r.p[i][1]);
@@ -277,6 +292,7 @@ export class NpcSystem {
         x: 0,
         z: 0,
         renderX: 0,
+        renderY: SIDEWALK_HEIGHT,
         renderZ: 0,
         offX: 0,
         offZ: 0,
@@ -311,6 +327,7 @@ export class NpcSystem {
         agent.x = bx;
         agent.z = targetZ;
         agent.renderX = bx;
+        agent.renderY = 0.05;
         agent.renderZ = targetZ;
         agent.offX = 0;
         agent.offZ = 0;
@@ -364,7 +381,6 @@ export class NpcSystem {
       agent.segIdx = bestSeg;
       agent.t = Math.random();
       agent.dir = Math.random() > 0.5 ? 1 : -1;
-      agent.side = Math.random() > 0.5 ? 1 : -1;
       agent.dodgeX = 0;
       agent.dodgeZ = 0;
       agent.targetDodgeX = 0;
@@ -376,13 +392,25 @@ export class NpcSystem {
       const dx = b[0] - a[0];
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz) || 1;
-      const sidewalkOff = getEffectiveRoadWidth(bestRoad) * 0.5 + 1.05;
-      agent.offX = (-dz / len) * agent.side * sidewalkOff;
-      agent.offZ = (dx / len) * agent.side * sidewalkOff;
+      const nx = -dz / len;
+      const nz = dx / len;
+      const { leftW, rightW } = getSegmentSidewalkWidths(bestRoad, nx);
+      if (leftW <= 0.1 && rightW > 0.1) {
+        agent.side = 1;
+      } else if (rightW <= 0.1 && leftW > 0.1) {
+        agent.side = -1;
+      } else {
+        agent.side = Math.random() > 0.5 ? 1 : -1;
+      }
+      const sideW = agent.side === 1 ? rightW : leftW;
+      const sidewalkOff = getEffectiveRoadWidth(bestRoad) * 0.5 + Math.max(0.55, sideW * 0.5);
+      agent.offX = nx * agent.side * sidewalkOff;
+      agent.offZ = nz * agent.side * sidewalkOff;
       agent.x = a[0] + dx * agent.t + agent.offX;
       agent.z = a[1] + dz * agent.t + agent.offZ;
       agent.renderX = agent.x;
       agent.renderZ = agent.z;
+      agent.renderY = this.getWalkSurfaceY(agent.renderX, agent.renderZ);
       agent.heading = Math.atan2((dx / len) * agent.dir, -(dz / len) * agent.dir);
     }
   }
@@ -476,11 +504,17 @@ export class NpcSystem {
         const nlen = Math.hypot(ndx, ndz) || 1;
         const ux = (ndx / nlen) * a.dir;
         const uz = (ndz / nlen) * a.dir;
+        const nnx = -ndz / nlen;
+        const nnz = ndx / nlen;
 
-        // Smoothly interpolate sidewalk offset so turning corners NEVER snaps across the curb
-        const sidewalkOff = getEffectiveRoadWidth(a.road) * 0.5 + 1.05;
-        const desiredOffX = (-ndz / nlen) * a.side * sidewalkOff;
-        const desiredOffZ = (ndx / nlen) * a.side * sidewalkOff;
+        // Smoothly interpolate exact sidewalk centerline offset (adapts to wide promenades, narrow lanes & outer-only arterials)
+        const { leftW, rightW } = getSegmentSidewalkWidths(a.road, nnx);
+        if (a.side === -1 && leftW <= 0.1 && rightW > 0.1) a.side = 1;
+        else if (a.side === 1 && rightW <= 0.1 && leftW > 0.1) a.side = -1;
+        const sideW = a.side === 1 ? rightW : leftW;
+        const sidewalkOff = getEffectiveRoadWidth(a.road) * 0.5 + Math.max(0.55, sideW * 0.5);
+        const desiredOffX = nnx * a.side * sidewalkOff;
+        const desiredOffZ = nnz * a.side * sidewalkOff;
         const offLerp = Math.min(1, dt * 4.5);
         a.offX += (desiredOffX - a.offX) * offLerp;
         a.offZ += (desiredOffZ - a.offZ) * offLerp;
@@ -546,8 +580,10 @@ export class NpcSystem {
       a.rightArmPivot.rotation.x = swing * 0.78;
       a.body.position.y = Math.abs(Math.cos(a.phase)) * (a.role === 'jogger' ? 0.095 : 0.038);
 
-      // Stand flush on sidewalks (y = 0.065) or beach sand (y = 0.05)
-      a.root.position.set(a.renderX, a.road ? 0.065 : 0.05, a.renderZ);
+      // Stand flush on raised 0.24m sidewalks, stepping smoothly down to 0.10m crosswalk asphalt or 0.05m beach sand!
+      const targetY = a.road ? this.getWalkSurfaceY(a.renderX, a.renderZ) : 0.05;
+      a.renderY += (targetY - a.renderY) * Math.min(1, dt * 9.0);
+      a.root.position.set(a.renderX, a.renderY, a.renderZ);
       a.root.rotation.y = -a.heading;
     }
   }

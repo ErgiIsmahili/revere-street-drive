@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import {
   REVERE_CITY,
   REVERE_LANDMARKS,
+  SIDEWALK_HEIGHT,
   BuildingData,
   getCoastXAtZ,
   getEffectiveRoadWidth,
+  getRoadSidewalkSpec,
+  getSegmentSidewalkWidths,
   isOceanCoordinate,
   latLngToWorld,
   snapToNearestRoad,
@@ -19,6 +22,7 @@ import {
   createChainLinkFenceTexture,
   createConcreteWallTexture,
   createConstructionFenceTexture,
+  createGraniteCurbTexture,
   createGroundDetailTexture,
   createOceanShaderMaterial,
   createRadialGradientTexture,
@@ -378,11 +382,13 @@ class RoadClearanceGrid {
   }
 
   /**
-   * Returns true if (x, z) is within `margin` meters of any OTHER road's asphalt (e.g. a cross-street intersection).
+   * Returns minimum signed distance from (x, z) to the curb edge of ALL OTHER roads (excluding excludeRoadIdx).
+   * Negative = inside another road's asphalt, 0 = on its curb, positive = meters clear.
    */
-  public isNearOtherRoad(x: number, z: number, excludeRoadIdx: number, margin: number): boolean {
+  public minOtherRoadClearance(x: number, z: number, excludeRoadIdx: number): number {
     const cx = Math.floor(x / this.cellSize);
     const cz = Math.floor(z / this.cellSize);
+    let minClear = Infinity;
     for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
         const list = this.cells.get(`${cx + dx},${cz + dz}`);
@@ -397,13 +403,19 @@ class RoadClearanceGrid {
           else if (t > 1) t = 1;
           const px = s.ax + t * ex;
           const pz = s.az + t * ez;
-          if (Math.hypot(x - px, z - pz) < s.halfW + margin) {
-            return true;
-          }
+          const clear = Math.hypot(x - px, z - pz) - s.halfW;
+          if (clear < minClear) minClear = clear;
         }
       }
     }
-    return false;
+    return minClear;
+  }
+
+  /**
+   * Returns true if (x, z) is within `margin` meters of any OTHER road's asphalt (e.g. a cross-street intersection).
+   */
+  public isNearOtherRoad(x: number, z: number, excludeRoadIdx: number, margin: number): boolean {
+    return this.minOtherRoadClearance(x, z, excludeRoadIdx) < margin;
   }
 }
 
@@ -411,7 +423,8 @@ export interface CityWorld {
   group: THREE.Group;
   buildingsGroup: THREE.Group;
   roadsMesh: THREE.Group;
-  sidewalksMesh: THREE.Mesh;
+  sidewalksMesh: THREE.Group;
+  getWalkSurfaceY: (x: number, z: number) => number;
   aerialGround: THREE.Mesh;
   vectorGround: THREE.Mesh;
   oceanMesh: THREE.Mesh;
@@ -1645,85 +1658,571 @@ function appendFlatDisc(
   }
 }
 
-function buildRoadsAndSidewalks(): { roadsMesh: THREE.Group; sidewalksMesh: THREE.Mesh } {
+function buildRoadsAndSidewalks(
+  roadGrid: RoadClearanceGrid,
+  collider: SpatialColliderGrid
+): { roadsMesh: THREE.Group; sidewalksMesh: THREE.Group } {
   const majorRoadBuf = createBuffers();
   const localRoadBuf = createBuffers();
-  const walkBuf = createBuffers();
+  const walkTopBuf = createBuffers();
+  const curbFaceBuf = createBuffers();
+  const tactileBuf = createBuffers();
+  const crosswalkBuf = createBuffers();
 
-  // Strict non-overlapping elevation hierarchy:
-  // Ground = 0.00 < Sidewalk apron = 0.06 < Local street = 0.11 < Arterial = 0.13 < Major Blvd = 0.15
-  // Guarantees ZERO sidewalks can ever poke up across intersecting streets!
-  const walkY = 0.06;
+  // Authentic real-world elevation hierarchy:
+  // Ground = 0.00 < Local street = 0.075 < Arterial = 0.095 < Major Blvd = 0.115 < Crosswalks (+0.014) < Raised 3D Sidewalks = 0.24!
+  // Car shadows (0.165) & underglow (0.17) sit cleanly above road & crosswalks, while sidewalks rise 12.5-16.5cm with vertical granite curbs!
+  const walkY = SIDEWALK_HEIGHT;
+  const curbBotY = 0.04;
+  const rampLowY = 0.095;
 
-  for (const road of REVERE_CITY.roads) {
+  const pushWalkTopQuad = (
+    a0x: number,
+    a0z: number,
+    a1x: number,
+    a1z: number,
+    b1x: number,
+    b1z: number,
+    b0x: number,
+    b0z: number,
+    yA: number,
+    yB: number,
+    v0: number,
+    v1: number,
+    side: 1 | -1
+  ) => {
+    const base = walkTopBuf.positions.length / 3;
+    // Compute exact surface normal (strictly +Y on level walks, subtly tilted on ADA ramps)
+    let ny = 1;
+    let snx = 0;
+    let snz = 0;
+    if (Math.abs(yB - yA) > 1e-4) {
+      const fx = b0x - a0x;
+      const fz = b0z - a0z;
+      const fl = Math.hypot(fx, fz) || 1;
+      const slope = (yB - yA) / fl;
+      snx = -(fx / fl) * slope;
+      snz = -(fz / fl) * slope;
+      const nl = Math.hypot(snx, 1, snz);
+      snx /= nl;
+      ny = 1 / nl;
+      snz /= nl;
+    }
+    if (side === 1) {
+      walkTopBuf.positions.push(
+        a0x, yA, a0z,
+        a1x, yA, a1z,
+        b1x, yB, b1z,
+        b0x, yB, b0z
+      );
+      walkTopBuf.uvs.push(0, v0, 1, v0, 1, v1, 0, v1);
+    } else {
+      walkTopBuf.positions.push(
+        a0x, yA, a0z,
+        b0x, yB, b0z,
+        b1x, yB, b1z,
+        a1x, yA, a1z
+      );
+      walkTopBuf.uvs.push(0, v0, 0, v1, 1, v1, 1, v0);
+    }
+    walkTopBuf.normals.push(snx, ny, snz, snx, ny, snz, snx, ny, snz, snx, ny, snz);
+    walkTopBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  const pushVerticalCurb = (
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    yBot: number,
+    yTop0: number,
+    yTop1: number,
+    outNx: number,
+    outNz: number,
+    u0: number,
+    u1: number,
+    reverseWinding: boolean
+  ) => {
+    const base = curbFaceBuf.positions.length / 3;
+    if (!reverseWinding) {
+      curbFaceBuf.positions.push(
+        x0, yBot, z0,
+        x1, yBot, z1,
+        x1, yTop1, z1,
+        x0, yTop0, z0
+      );
+      curbFaceBuf.uvs.push(u0, 0, u1, 0, u1, 1, u0, 1);
+    } else {
+      curbFaceBuf.positions.push(
+        x1, yBot, z1,
+        x0, yBot, z0,
+        x0, yTop0, z0,
+        x1, yTop1, z1
+      );
+      curbFaceBuf.uvs.push(u1, 0, u0, 0, u0, 1, u1, 1);
+    }
+    curbFaceBuf.normals.push(
+      outNx, 0, outNz,
+      outNx, 0, outNz,
+      outNx, 0, outNz,
+      outNx, 0, outNz
+    );
+    curbFaceBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  const pushTactilePad = (
+    a0x: number,
+    a0z: number,
+    a1x: number,
+    a1z: number,
+    b1x: number,
+    b1z: number,
+    b0x: number,
+    b0z: number,
+    yA: number,
+    yB: number,
+    side: 1 | -1
+  ) => {
+    const base = tactileBuf.positions.length / 3;
+    const lift = 0.011;
+    if (side === 1) {
+      tactileBuf.positions.push(
+        a0x, yA + lift, a0z,
+        a1x, yA + lift, a1z,
+        b1x, yB + lift, b1z,
+        b0x, yB + lift, b0z
+      );
+    } else {
+      tactileBuf.positions.push(
+        a0x, yA + lift, a0z,
+        b0x, yB + lift, b0z,
+        b1x, yB + lift, b1z,
+        a1x, yA + lift, a1z
+      );
+    }
+    tactileBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+    tactileBuf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    tactileBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  // Track snapped intersection vertices so we can paint real Massachusetts ladder crosswalks accurately
+  interface LegEntry {
+    roadIdx: number;
+    roadName: string;
+    roadType: number;
+    halfW: number;
+    roadY: number;
+    hasSidewalk: boolean;
+    dirX: number;
+    dirZ: number;
+    segLen: number;
+  }
+  const junctionMap = new Map<string, { x: number; z: number; legs: LegEntry[] }>();
+  const registerLeg = (x: number, z: number, leg: LegEntry) => {
+    const key = `${Math.round(x)},${Math.round(z)}`;
+    let entry = junctionMap.get(key);
+    if (!entry) {
+      entry = { x, z, legs: [] };
+      junctionMap.set(key, entry);
+    }
+    entry.legs.push(leg);
+  };
+
+  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
+    const road = REVERE_CITY.roads[rIdx];
     const pts = road.p;
     if (pts.length < 2) continue;
     const effW = getEffectiveRoadWidth(road);
     const halfW = effW * 0.5;
     const isTwoWayMajor = road.t <= 1 && !road.ow && effW >= 9.0;
     const roadBuf = isTwoWayMajor ? majorRoadBuf : localRoadBuf;
-    const y = road.t === 0 ? 0.15 : road.t === 1 ? 0.13 : 0.11;
-    const walkW = road.t <= 1 && effW >= 10.0 ? 2.0 : effW <= 6.8 ? 1.1 : 1.45;
-    const walkHalfW = halfW + walkW;
+    const roadY = road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075;
+    const swSpec = getRoadSidewalkSpec(road);
+
+    // Precompute segment geometry & mitered vertex offsets so curved sidewalks & granite curbs join smoothly
+    const segCount = pts.length - 1;
+    const segDx = new Float32Array(segCount);
+    const segDz = new Float32Array(segCount);
+    const segLen = new Float32Array(segCount);
+    const segNx = new Float32Array(segCount);
+    const segNz = new Float32Array(segCount);
+
+    for (let i = 0; i < segCount; i++) {
+      const dx = pts[i + 1][0] - pts[i][0];
+      const dz = pts[i + 1][1] - pts[i][1];
+      const l = Math.hypot(dx, dz);
+      segDx[i] = dx;
+      segDz[i] = dz;
+      segLen[i] = l;
+      if (l >= 0.25) {
+        segNx[i] = -dz / l;
+        segNz[i] = dx / l;
+      }
+    }
+
+    // Smooth miter vectors at interior polyline vertices (clamped to avoid spikes on hairpin bends)
+    const vertMx = new Float32Array(pts.length);
+    const vertMz = new Float32Array(pts.length);
+    const vertMiterValid = new Uint8Array(pts.length);
+    for (let i = 1; i < pts.length - 1; i++) {
+      if (segLen[i - 1] < 0.25 || segLen[i] < 0.25) continue;
+      const nAx = segNx[i - 1];
+      const nAz = segNz[i - 1];
+      const nBx = segNx[i];
+      const nBz = segNz[i];
+      const dot = nAx * nBx + nAz * nBz;
+      if (dot > 0.35) {
+        const bx = nAx + nBx;
+        const bz = nAz + nBz;
+        const bl = Math.hypot(bx, bz);
+        if (bl > 0.01) {
+          const ux = bx / bl;
+          const uz = bz / bl;
+          const cosHalf = ux * nAx + uz * nAz;
+          const scale = Math.min(1.38, 1 / Math.max(0.65, cosHalf));
+          vertMx[i] = ux * scale;
+          vertMz[i] = uz * scale;
+          vertMiterValid[i] = 1;
+        }
+      }
+    }
 
     let distAcc = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
+    for (let i = 0; i < segCount; i++) {
       const ax = pts[i][0];
       const az = pts[i][1];
       const bx = pts[i + 1][0];
       const bz = pts[i + 1][1];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const len = Math.hypot(dx, dz);
+      const dx = segDx[i];
+      const dz = segDz[i];
+      const len = segLen[i];
       if (len < 0.25) continue;
 
-      const nx = -dz / len;
-      const nz = dx / len;
+      const nx = segNx[i];
+      const nz = segNz[i];
+      const tx = dx / len;
+      const tz = dz / len;
+
+      // Register both ends for crosswalk detection
+      const roadName = (road.n ?? '').trim();
+      registerLeg(ax, az, {
+        roadIdx: rIdx,
+        roadName,
+        roadType: road.t,
+        halfW,
+        roadY,
+        hasSidewalk: swSpec.hasSidewalk,
+        dirX: tx,
+        dirZ: tz,
+        segLen: len,
+      });
+      registerLeg(bx, bz, {
+        roadIdx: rIdx,
+        roadName,
+        roadType: road.t,
+        halfW,
+        roadY,
+        hasSidewalk: swSpec.hasSidewalk,
+        dirX: -tx,
+        dirZ: -tz,
+        segLen: len,
+      });
+
+      // 1. Road asphalt strip
       const px = nx * halfW;
       const pz = nz * halfW;
       const base = roadBuf.positions.length / 3;
       const v0 = distAcc / 14;
       const v1 = (distAcc + len) / 14;
+      const segDistStart = distAcc;
       distAcc += len;
 
       roadBuf.positions.push(
-        ax - px, y, az - pz,
-        ax + px, y, az + pz,
-        bx + px, y, bz + pz,
-        bx - px, y, bz - pz
+        ax - px, roadY, az - pz,
+        ax + px, roadY, az + pz,
+        bx + px, roadY, bz + pz,
+        bx - px, roadY, bz - pz
       );
       roadBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
       roadBuf.uvs.push(0, v0, 1, v0, 1, v1, 0, v1);
       roadBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 
-      // Continuous clean sidewalk apron underneath & flanking the curb (zero weird wedges at intersections!)
-      const wpx = nx * walkHalfW;
-      const wpz = nz * walkHalfW;
-      const wb = walkBuf.positions.length / 3;
-      walkBuf.positions.push(
-        ax - wpx, walkY, az - wpz,
-        ax + wpx, walkY, az + wpz,
-        bx + wpx, walkY, bz + wpz,
-        bx - wpx, walkY, bz - wpz
-      );
-      walkBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-      walkBuf.uvs.push(0, v0 * 2.5, 4, v0 * 2.5, 4, v1 * 2.5, 0, v1 * 2.5);
-      walkBuf.indices.push(wb, wb + 1, wb + 2, wb, wb + 2, wb + 3);
-
-      // Circular smooth asphalt & sidewalk corner caps at every polyline joint (eliminates corner cracks!)
+      // Smooth asphalt joint disc at interior vertices (keeps road asphalt seamless on bends — NO sidewalk blobs!)
       if (i > 0) {
-        appendFlatDisc(roadBuf, ax, y - 0.002, az, halfW, 8, 0.25, 0.5);
-        appendFlatDisc(walkBuf, ax, walkY - 0.002, az, walkHalfW, 8, 0.5, 0.5);
+        appendFlatDisc(roadBuf, ax, roadY - 0.002, az, halfW, 8, 0.25, 0.5);
+      }
+
+      // 2. TRUE RAISED 3D SIDEWALKS + CHELMSFORD GRANITE CURBS + ADA CURB RAMPS (only on sidewalk-eligible roads!)
+      if (!swSpec.hasSidewalk) continue;
+      const { leftW, rightW } = getSegmentSidewalkWidths(road, nx);
+      const sides: readonly (1 | -1)[] = [-1, 1];
+      const sampleStep = 1.35;
+      const steps = Math.max(1, Math.ceil(len / sampleStep));
+
+      for (const side of sides) {
+        const baseW = side === 1 ? rightW : leftW;
+        if (baseW <= 0.1) continue;
+
+        const sNx = nx * side;
+        const sNz = nz * side;
+        // Classify each fine sub-cell along this sidewalk edge: 0 = ok, 1 = blocked by cross-street, 2 = blocked by building
+        const cellState = new Uint8Array(steps);
+        const cellWidth = new Float32Array(steps);
+
+        for (let k = 0; k < steps; k++) {
+          const tMid = (k + 0.5) / steps;
+          const cx = ax + dx * tMid;
+          const cz = az + dz * tMid;
+          const inX = cx + sNx * halfW;
+          const inZ = cz + sNz * halfW;
+          const midX = cx + sNx * (halfW + baseW * 0.5);
+          const midZ = cz + sNz * (halfW + baseW * 0.5);
+
+          // Strict cross-street intersection clipping (prevents sidewalks from ever poking into intersecting roads!)
+          const midClear = roadGrid.minOtherRoadClearance(midX, midZ, rIdx);
+          const inClear = roadGrid.minOtherRoadClearance(inX, inZ, rIdx);
+          if (midClear < 0.14 || inClear < -0.18) {
+            cellState[k] = 1;
+            continue;
+          }
+
+          // Building clearance audit: dynamically narrow tight sidewalks so concrete never slices inside a house wall!
+          let wEff = baseW;
+          const outerX = cx + sNx * (halfW + wEff);
+          const outerZ = cz + sNz * (halfW + wEff);
+          if (collider.resolveCircle(outerX, outerZ, 0.12).hit) {
+            const shrunk = Math.max(0.85, baseW * 0.58);
+            const sOutX = cx + sNx * (halfW + shrunk);
+            const sOutZ = cz + sNz * (halfW + shrunk);
+            if (collider.resolveCircle(sOutX, sOutZ, 0.12).hit) {
+              const tightX = cx + sNx * (halfW + 0.45);
+              const tightZ = cz + sNz * (halfW + 0.45);
+              if (collider.resolveCircle(tightX, tightZ, 0.14).hit) {
+                cellState[k] = 2;
+                continue;
+              }
+              wEff = 0.72;
+            } else {
+              wEff = shrunk;
+            }
+          }
+          cellWidth[k] = wEff;
+        }
+
+        // Merge consecutive valid cells into clean continuous raised concrete runs (fast & low-poly!)
+        let k = 0;
+        while (k < steps) {
+          if (cellState[k] !== 0) {
+            k++;
+            continue;
+          }
+          const kStart = k;
+          let minW = cellWidth[k];
+          while (k + 1 < steps && cellState[k + 1] === 0 && Math.abs(cellWidth[k + 1] - minW) < 0.35) {
+            k++;
+            if (cellWidth[k] < minW) minW = cellWidth[k];
+          }
+          const kEnd = k;
+          k++;
+
+          const t0 = kStart / steps;
+          const t1 = (kEnd + 1) / steps;
+          const runLen = (t1 - t0) * len;
+          // Skip tiny stray slivers (< 1.1m) stuck between complex multi-lane intersections
+          if (runLen < 1.1) continue;
+
+          // Detect whether start/end of this run borders an intersection (for sloped ADA curb ramps!)
+          let cutStart = kStart > 0 && cellState[kStart - 1] === 1;
+          let cutEnd = kEnd < steps - 1 && cellState[kEnd + 1] === 1;
+          if (!cutStart && kStart === 0 && i === 0) {
+            const eMidX = ax + sNx * (halfW + minW * 0.5);
+            const eMidZ = az + sNz * (halfW + minW * 0.5);
+            if (roadGrid.minOtherRoadClearance(eMidX, eMidZ, rIdx) < 1.8) cutStart = true;
+          }
+          if (!cutEnd && kEnd === steps - 1 && i === segCount - 1) {
+            const eMidX = bx + sNx * (halfW + minW * 0.5);
+            const eMidZ = bz + sNz * (halfW + minW * 0.5);
+            if (roadGrid.minOtherRoadClearance(eMidX, eMidZ, rIdx) < 1.8) cutEnd = true;
+          }
+
+          // Smooth mitered corner offset at interior vertices (only when run extends to the vertex cleanly!)
+          const useMiter0 = kStart === 0 && vertMiterValid[i] === 1 && !cutStart;
+          const useMiter1 = kEnd === steps - 1 && vertMiterValid[i + 1] === 1 && !cutEnd;
+          const off0x = (useMiter0 ? vertMx[i] : nx) * side;
+          const off0z = (useMiter0 ? vertMz[i] : nz) * side;
+          const off1x = (useMiter1 ? vertMx[i + 1] : nx) * side;
+          const off1z = (useMiter1 ? vertMz[i + 1] : nz) * side;
+
+          const rampLen = runLen >= 2.2 ? Math.min(0.95, runLen * 0.25) : 0;
+          const tFlat0 = cutStart && rampLen > 0 ? t0 + rampLen / len : t0;
+          const tFlat1 = cutEnd && rampLen > 0 ? t1 - rampLen / len : t1;
+
+          const ptAt = (t: number, distFromCenter: number, useStartMiter: boolean, useEndMiter: boolean) => {
+            const ox = useStartMiter ? off0x : useEndMiter ? off1x : sNx;
+            const oz = useStartMiter ? off0z : useEndMiter ? off1z : sNz;
+            return [ax + dx * t + ox * distFromCenter, az + dz * t + oz * distFromCenter] as const;
+          };
+
+          const emitSpan = (
+            st0: number,
+            st1: number,
+            y0: number,
+            y1: number,
+            miterA: boolean,
+            miterB: boolean,
+            addTactileAtStart: boolean,
+            addTactileAtEnd: boolean
+          ) => {
+            if (st1 - st0 < 1e-4) return;
+            const [a0x, a0z] = ptAt(st0, halfW, miterA, false);
+            const [a1x, a1z] = ptAt(st0, halfW + minW, miterA, false);
+            const [b0x, b0z] = ptAt(st1, halfW, false, miterB);
+            const [b1x, b1z] = ptAt(st1, halfW + minW, false, miterB);
+
+            const sv0 = (segDistStart + st0 * len) / 6.0; // 4 concrete slabs per 6m tile = crisp 1.5m slabs!
+            const sv1 = (segDistStart + st1 * len) / 6.0;
+            pushWalkTopQuad(a0x, a0z, a1x, a1z, b1x, b1z, b0x, b0z, y0, y1, sv0, sv1, side);
+
+            // Vertical street-facing Chelmsford granite curb face (faces into the road!)
+            pushVerticalCurb(
+              a0x, a0z, b0x, b0z,
+              curbBotY, y0, y1,
+              -sNx, -sNz,
+              sv0, sv1,
+              side === 1
+            );
+            // Vertical outer concrete edge skirt (grounds the raised 3D slab cleanly into grass/yards)
+            pushVerticalCurb(
+              a1x, a1z, b1x, b1z,
+              0.0, y0, y1,
+              sNx, sNz,
+              sv0, sv1,
+              side === -1
+            );
+
+            // Authentic yellow Massachusetts ADA cast-iron tactile warning pad at bottom of curb ramps
+            if (addTactileAtStart) {
+              const padFrac = Math.min(0.55, 0.5 / Math.max(0.4, (st1 - st0) * len));
+              const pt1 = st0 + (st1 - st0) * padFrac;
+              const py1 = y0 + (y1 - y0) * padFrac;
+              const [p0x, p0z] = ptAt(st0 + 0.08 / len, halfW + 0.16, false, false);
+              const [p1x, p1z] = ptAt(st0 + 0.08 / len, halfW + Math.max(0.45, minW - 0.16), false, false);
+              const [q0x, q0z] = ptAt(pt1, halfW + 0.16, false, false);
+              const [q1x, q1z] = ptAt(pt1, halfW + Math.max(0.45, minW - 0.16), false, false);
+              pushTactilePad(p0x, p0z, p1x, p1z, q1x, q1z, q0x, q0z, y0, py1, side);
+            }
+            if (addTactileAtEnd) {
+              const padFrac = Math.min(0.55, 0.5 / Math.max(0.4, (st1 - st0) * len));
+              const pt0 = st1 - (st1 - st0) * padFrac;
+              const py0 = y1 - (y1 - y0) * padFrac;
+              const [p0x, p0z] = ptAt(pt0, halfW + 0.16, false, false);
+              const [p1x, p1z] = ptAt(pt0, halfW + Math.max(0.45, minW - 0.16), false, false);
+              const [q0x, q0z] = ptAt(st1 - 0.08 / len, halfW + 0.16, false, false);
+              const [q1x, q1z] = ptAt(st1 - 0.08 / len, halfW + Math.max(0.45, minW - 0.16), false, false);
+              pushTactilePad(p0x, p0z, p1x, p1z, q1x, q1z, q0x, q0z, py0, y1, side);
+            }
+          };
+
+          if (cutStart && rampLen > 0) {
+            emitSpan(t0, tFlat0, rampLowY, walkY, false, false, true, false);
+          }
+          emitSpan(
+            tFlat0,
+            tFlat1,
+            walkY,
+            walkY,
+            useMiter0 && !(cutStart && rampLen > 0),
+            useMiter1 && !(cutEnd && rampLen > 0),
+            false,
+            false
+          );
+          if (cutEnd && rampLen > 0) {
+            emitSpan(tFlat1, t1, walkY, rampLowY, false, false, false, true);
+          }
+        }
       }
     }
 
-    // Rounded road & sidewalk caps at start/end junctions
+    // Smooth asphalt end caps ONLY (no polygonal sidewalk discs!)
     const pFirst = pts[0];
     const pLast = pts[pts.length - 1];
-    appendFlatDisc(roadBuf, pFirst[0], y - 0.002, pFirst[1], halfW, 8, 0.25, 0.5);
-    appendFlatDisc(roadBuf, pLast[0], y - 0.002, pLast[1], halfW, 8, 0.25, 0.5);
-    appendFlatDisc(walkBuf, pFirst[0], walkY - 0.002, pFirst[1], walkHalfW, 8, 0.5, 0.5);
-    appendFlatDisc(walkBuf, pLast[0], walkY - 0.002, pLast[1], walkHalfW, 8, 0.5, 0.5);
+    appendFlatDisc(roadBuf, pFirst[0], roadY - 0.002, pFirst[1], halfW, 8, 0.25, 0.5);
+    appendFlatDisc(roadBuf, pLast[0], roadY - 0.002, pLast[1], halfW, 8, 0.25, 0.5);
+  }
+
+  // 3. Real Massachusetts Painted Ladder Crosswalks at audited pedestrian street intersections!
+  for (const junc of junctionMap.values()) {
+    const distinctNames = new Set<string>();
+    let hasMajorOrArterial = false;
+    let hasAnySidewalk = false;
+    for (const l of junc.legs) {
+      if (l.roadName) distinctNames.add(l.roadName);
+      if (l.hasSidewalk) {
+        hasAnySidewalk = true;
+        if (l.roadType <= 1) hasMajorOrArterial = true;
+      }
+    }
+    if (!hasAnySidewalk || distinctNames.size < 2) continue;
+    // Paint crosswalks at all arterial/major intersections + 4-way neighborhood intersections
+    if (!hasMajorOrArterial && junc.legs.length < 4) continue;
+
+    // Deduplicate incident legs by heading angle (within 26 deg)
+    const uniqueLegs: LegEntry[] = [];
+    for (const leg of junc.legs) {
+      if (!leg.hasSidewalk) continue;
+      const dup = uniqueLegs.some((u) => u.dirX * leg.dirX + u.dirZ * leg.dirZ > 0.9);
+      if (!dup) uniqueLegs.push(leg);
+    }
+    if (uniqueLegs.length < 2) continue;
+
+    for (const leg of uniqueLegs) {
+      // Find widest crossing leg to set clean crosswalk setback right outside the intersection box
+      let maxCrossHalfW = 4.2;
+      for (const other of junc.legs) {
+        if (other.roadIdx === leg.roadIdx) continue;
+        const absDot = Math.abs(other.dirX * leg.dirX + other.dirZ * leg.dirZ);
+        if (absDot < 0.72 && other.halfW > maxCrossHalfW) {
+          maxCrossHalfW = other.halfW;
+        }
+      }
+      const setback = maxCrossHalfW + 1.65;
+      if (leg.segLen < setback + 1.5) continue;
+
+      const cx = junc.x + leg.dirX * setback;
+      const cz = junc.z + leg.dirZ * setback;
+      // Verify crosswalk center sits strictly clear of any other crossing road's asphalt
+      if (roadGrid.minOtherRoadClearance(cx, cz, leg.roadIdx) < 0.35) continue;
+
+      const rx = -leg.dirZ;
+      const rz = leg.dirX;
+      const usableHalfW = leg.halfW - 0.85;
+      if (usableHalfW < 1.5) continue;
+
+      const cwY = leg.roadY + 0.015;
+      const barW = 0.52;
+      const barHalfLen = 1.22;
+      const spacing = 1.18;
+      const count = Math.max(2, Math.floor((usableHalfW * 2) / spacing));
+      const totalSpan = (count - 1) * spacing;
+      const startOff = -totalSpan * 0.5;
+
+      for (let b = 0; b < count; b++) {
+        const off = startOff + b * spacing;
+        const bx = cx + rx * off;
+        const bz = cz + rz * off;
+        const hw = barW * 0.5;
+        const base = crosswalkBuf.positions.length / 3;
+        crosswalkBuf.positions.push(
+          bx - rx * hw - leg.dirX * barHalfLen, cwY, bz - rz * hw - leg.dirZ * barHalfLen,
+          bx + rx * hw - leg.dirX * barHalfLen, cwY, bz + rz * hw - leg.dirZ * barHalfLen,
+          bx + rx * hw + leg.dirX * barHalfLen, cwY, bz + rz * hw + leg.dirZ * barHalfLen,
+          bx - rx * hw + leg.dirX * barHalfLen, cwY, bz - rz * hw + leg.dirZ * barHalfLen
+        );
+        crosswalkBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+        crosswalkBuf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+        crosswalkBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    }
   }
 
   const { map: majorMap, roughnessMap: majorRough, normalMap: majorNormal } =
@@ -1765,19 +2264,67 @@ function buildRoadsAndSidewalks(): { roadsMesh: THREE.Group; sidewalksMesh: THRE
   const roadsMesh = new THREE.Group();
   roadsMesh.add(localMesh, majorMesh);
 
+  // Assemble raised 3D sidewalk group: broom-finished concrete top + vertical Chelmsford granite curbs + ADA tactile pads + crosswalks
+  const sidewalksMesh = new THREE.Group();
   const { map: walkMap, normalMap: walkNormal, roughnessMap: walkRough } = createSidewalkTexture();
-  const sidewalksMesh = new THREE.Mesh(
-    finalizeGeometry(walkBuf, true),
+  const walkTopMesh = new THREE.Mesh(
+    finalizeGeometry(walkTopBuf, true),
     new THREE.MeshStandardMaterial({
       map: walkMap,
       normalMap: walkNormal,
-      normalScale: new THREE.Vector2(0.65, 0.65),
+      normalScale: new THREE.Vector2(0.75, 0.75),
       roughnessMap: walkRough,
-      roughness: 0.94,
+      roughness: 0.92,
       metalness: 0.03,
     })
   );
-  sidewalksMesh.receiveShadow = true;
+  walkTopMesh.receiveShadow = true;
+  sidewalksMesh.add(walkTopMesh);
+
+  if (curbFaceBuf.indices.length > 0) {
+    const { map: curbMap, normalMap: curbNormal } = createGraniteCurbTexture();
+    const curbMesh = new THREE.Mesh(
+      finalizeGeometry(curbFaceBuf, true),
+      new THREE.MeshStandardMaterial({
+        map: curbMap,
+        normalMap: curbNormal,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        roughness: 0.86,
+        metalness: 0.06,
+      })
+    );
+    curbMesh.receiveShadow = true;
+    curbMesh.castShadow = true;
+    sidewalksMesh.add(curbMesh);
+  }
+
+  if (tactileBuf.indices.length > 0) {
+    const tactileMesh = new THREE.Mesh(
+      finalizeGeometry(tactileBuf, true),
+      new THREE.MeshStandardMaterial({
+        color: 0xdca81b,
+        roughness: 0.68,
+        metalness: 0.14,
+      })
+    );
+    tactileMesh.receiveShadow = true;
+    sidewalksMesh.add(tactileMesh);
+  }
+
+  if (crosswalkBuf.indices.length > 0) {
+    const crosswalkMesh = new THREE.Mesh(
+      finalizeGeometry(crosswalkBuf, true),
+      new THREE.MeshStandardMaterial({
+        color: 0xebe9e2,
+        roughness: 0.82,
+        metalness: 0.04,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      })
+    );
+    crosswalkMesh.receiveShadow = true;
+    sidewalksMesh.add(crosswalkMesh);
+  }
 
   return { roadsMesh, sidewalksMesh };
 }
@@ -1900,7 +2447,6 @@ function buildIntersections(parent: THREE.Group): {
   const redMat = new THREE.MeshBasicMaterial({ color: 0x3f0a0a });
   const yellowMat = new THREE.MeshBasicMaterial({ color: 0x423007 });
   const greenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0.85 });
 
   const geoSpots: [number, number][] = [
     [42.4076, -70.9913], // Revere Beach Blvd & Shirley Ave
@@ -1921,13 +2467,6 @@ function buildIntersections(parent: THREE.Group): {
     const inter = new THREE.Group();
     inter.position.set(snapped.x, 0, snapped.z);
     inter.rotation.y = -snapped.heading;
-
-    for (let s = -4.2; s <= 4.2; s += 1.4) {
-      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 3.2), stripeMat);
-      stripe.rotation.x = -Math.PI / 2;
-      stripe.position.set(s, 0.17, 5.5);
-      inter.add(stripe);
-    }
 
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.4, 8), poleMat);
     mast.position.set(6.2, 3.2, 3.2);
@@ -1963,6 +2502,8 @@ function buildStreetProps(
   for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
     const road = REVERE_CITY.roads[rIdx];
     const pts = road.p;
+    const swSpec = getRoadSidewalkSpec(road);
+    if (!swSpec.hasSidewalk) continue;
     const halfW = getEffectiveRoadWidth(road) * 0.5;
     if (road.t <= 1) {
       for (let i = 0; i < pts.length - 1 && hydrantSpots.length < 240; i += 4) {
@@ -1974,10 +2515,12 @@ function buildStreetProps(
         if (len < 14) continue;
         const nx = -dz / len;
         const nz = dx / len;
-        const off = halfW + 0.9;
+        const { rightW } = getSegmentSidewalkWidths(road, nx);
+        if (rightW <= 0.1) continue;
+        const off = halfW + Math.min(0.65, rightW * 0.35);
         const hx = a[0] + dx * 0.3 + nx * off;
         const hz = a[1] + dz * 0.3 + nz * off;
-        if (roadGrid.minCurbClearance(hx, hz) < 0.55) continue;
+        if (roadGrid.minCurbClearance(hx, hz) < 0.35) continue;
         if (collider.resolveCircle(hx, hz, 0.5).hit) continue;
         hydrantSpots.push([hx, hz]);
       }
@@ -1992,10 +2535,10 @@ function buildStreetProps(
       if (len >= 12) {
         const nx = -dz / len;
         const nz = dx / len;
-        const off = halfW + 0.85;
+        const off = halfW + 0.55;
         const sx = a[0] + (dx / len) * 5.0 + nx * off;
         const sz = a[1] + (dz / len) * 5.0 + nz * off;
-        if (roadGrid.minCurbClearance(sx, sz) >= 0.55 && !collider.resolveCircle(sx, sz, 0.45).hit) {
+        if (roadGrid.minCurbClearance(sx, sz) >= 0.35 && !collider.resolveCircle(sx, sz, 0.45).hit) {
           signSpots.push([sx, sz, Math.atan2(dx, -dz)]);
         }
       }
@@ -2012,7 +2555,7 @@ function buildStreetProps(
       hydrantSpots.length
     );
     hydrantSpots.forEach(([x, z], i) => {
-      dummy.position.set(x, 0.42, z);
+      dummy.position.set(x, SIDEWALK_HEIGHT + 0.38, z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -2040,18 +2583,18 @@ function buildStreetProps(
       signSpots.length
     );
     signSpots.forEach(([x, z, ang], i) => {
-      dummy.position.set(x, 1.46, z);
+      dummy.position.set(x, SIDEWALK_HEIGHT + 1.42, z);
       dummy.rotation.set(0, -ang, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       poles.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x, 2.3, z);
+      dummy.position.set(x, SIDEWALK_HEIGHT + 2.26, z);
       dummy.rotation.set(Math.PI / 2, 0, ang);
       dummy.updateMatrix();
       stopOcts.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(x, 2.86, z);
+      dummy.position.set(x, SIDEWALK_HEIGHT + 2.82, z);
       dummy.rotation.set(0, -ang + Math.PI / 4, 0);
       dummy.updateMatrix();
       nameBlades.setMatrixAt(i, dummy.matrix);
@@ -2484,8 +3027,8 @@ function buildResidentialYards(
       const tipX = dx + fnx * (dLen * 0.5);
       const tipZ = dz + fnz * (dLen * 0.5);
       if (
-        roadGrid.minCurbClearance(dx, dz) >= 1.2 &&
-        roadGrid.minCurbClearance(tipX, tipZ) >= 0.3 &&
+        roadGrid.minCurbClearance(dx, dz) >= 2.0 &&
+        roadGrid.minCurbClearance(tipX, tipZ) >= 1.55 &&
         !collider.resolveCircle(dx, dz, 1.2).hit
       ) {
         driveSpots.push([dx, dz, Math.atan2(fnx, fnz), 2.9, dLen]);
@@ -3692,8 +4235,15 @@ export async function buildRevereWorld(
   const roadGrid = new RoadClearanceGrid();
   const foliageTex = createTreeFoliageTexture();
 
-  const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks();
+  const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks(roadGrid, collider);
   group.add(sidewalksMesh, roadsMesh);
+
+  const getWalkSurfaceY = (x: number, z: number): number => {
+    const clear = roadGrid.minCurbClearance(x, z);
+    if (clear < 0.05) return 0.10; // Stepping across road asphalt at an intersection crosswalk
+    if (clear < 4.2) return SIDEWALK_HEIGHT; // Standing flush on raised concrete sidewalk / promenade
+    return 0.05; // Off-sidewalk lawn / beach sand
+  };
 
   buildBrandedBuildings(buildingsGroup);
   buildRevereBeachPavilions(group);
@@ -3796,6 +4346,7 @@ export async function buildRevereWorld(
     buildingsGroup,
     roadsMesh,
     sidewalksMesh,
+    getWalkSurfaceY,
     aerialGround,
     vectorGround,
     oceanMesh,

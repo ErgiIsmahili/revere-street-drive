@@ -277,7 +277,7 @@ async function bootstrap(): Promise<void> {
   car.teleport(startStop.x, startStop.z, startStop.heading);
 
   const traffic = new TrafficSystem(scene);
-  const npcs = new NpcSystem(scene, isTouchDevice ? 58 : 80);
+  const npcs = new NpcSystem(scene, isTouchDevice ? 58 : 80, world.getWalkSurfaceY);
   npcs.initAround(startStop.x, startStop.z);
   const minimap = new MinimapRenderer(
     document.getElementById('minimap-canvas') as HTMLCanvasElement
