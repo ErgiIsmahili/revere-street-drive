@@ -21,6 +21,7 @@ import { NpcSystem } from './game/npcs';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
+import { PlayerOnFoot } from './game/playerOnFoot';
 
 type CameraMode = 'chase' | 'chase_far' | 'bumper' | 'hood' | 'cockpit' | 'orbit' | 'aerial';
 type GameMode = 'roam' | 'run';
@@ -283,6 +284,7 @@ async function bootstrap(): Promise<void> {
     document.getElementById('minimap-canvas') as HTMLCanvasElement
   );
   const audio = new DrivingAudio();
+  const player = new PlayerOnFoot(scene, world.basketballCourts, world.getWalkSurfaceY, audio);
 
   let cameraMode: CameraMode = 'chase';
   let timeOfDay: TimeOfDay = 'day';
@@ -307,6 +309,7 @@ async function bootstrap(): Promise<void> {
   const camBadge = document.getElementById('camera-badge')!;
   const driftPill = document.getElementById('drift-pill')!;
   const compassEl = document.getElementById('compass-badge')!;
+  const desktopHintsEl = document.getElementById('desktop-hints')!;
   const raceHud = document.getElementById('race-hud')!;
   const raceCpEl = document.getElementById('race-cp')!;
   const raceTargetEl = document.getElementById('race-target')!;
@@ -318,10 +321,32 @@ async function bootstrap(): Promise<void> {
   const travelList = document.getElementById('travel-list')!;
   const btnRoam = document.getElementById('btn-mode-roam')!;
   const btnRun = document.getElementById('btn-mode-run')!;
+  const btnExitCar = document.getElementById('btn-exit-car')!;
   const btnCamCycle = document.getElementById('btn-cam-cycle')!;
   const btnAudio = document.getElementById('btn-audio')!;
   const touchControls = document.getElementById('touch-controls')!;
   const toggleTouchInput = document.getElementById('toggle-touch') as HTMLInputElement;
+  const touchGasBtn = document.getElementById('touch-gas')!;
+  const touchBrakeBtn = document.getElementById('touch-brake')!;
+  const touchDriftBtn = document.getElementById('touch-drift')!;
+  const touchBoostBtn = document.getElementById('touch-boost')!;
+  const touchHornBtn = document.getElementById('touch-horn')!;
+  const touchResetBtn = document.getElementById('touch-reset')!;
+
+  // Basketball Court HUD Elements
+  const hoopsHud = document.getElementById('hoops-hud')!;
+  const hoopsCourtNameEl = document.getElementById('hoops-court-name')!;
+  const hoopsScoreEl = document.getElementById('hoops-score')!;
+  const hoopsFgEl = document.getElementById('hoops-fg')!;
+  const hoopsStreakEl = document.getElementById('hoops-streak')!;
+  const hoopsTimerWrap = document.getElementById('hoops-timer-wrap')!;
+  const hoopsTimerEl = document.getElementById('hoops-timer')!;
+  const btnShootout = document.getElementById('btn-shootout')!;
+  const shotMeterWrap = document.getElementById('shot-meter-wrap')!;
+  const shotRangeTag = document.getElementById('shot-range-tag')!;
+  const shotMeterGreen = document.getElementById('shot-meter-green')!;
+  const shotMeterNeedle = document.getElementById('shot-meter-needle')!;
+  const hoopsCalloutEl = document.getElementById('hoops-callout')!;
 
   let toastTimer = 0;
   const showToast = (msg: string, duration = 2.8) => {
@@ -417,23 +442,101 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const syncOnFootUi = (onCourt = false) => {
+    const onFoot = player.active;
+    document.body.classList.toggle('on-foot', onFoot);
+    document.body.classList.toggle('on-court', onFoot && onCourt);
+    btnExitCar.classList.toggle('on-foot', onFoot);
+    btnExitCar.textContent = onFoot ? 'Enter Car' : 'Walk';
+    touchGasBtn.textContent = onFoot ? 'WALK' : 'GAS';
+    touchBrakeBtn.textContent = onFoot ? 'BACK' : 'REV';
+    touchBoostBtn.textContent = onFoot ? 'Sprint' : 'Boost';
+    touchHornBtn.textContent = onFoot ? 'Car' : 'Horn';
+    touchResetBtn.textContent = onFoot ? (onCourt ? 'Ball' : 'Car') : 'Reset';
+    touchDriftBtn.textContent = onFoot ? (onCourt ? '🏀 SHOOT' : 'Jump') : 'Drift';
+    touchDriftBtn.classList.toggle('touch-shoot-btn', onFoot && onCourt);
+    if (onFoot) {
+      desktopHintsEl.innerHTML = onCourt
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Hold &amp; Shoot</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>R</kbd> Fresh Ball</span><span><kbd>E</kbd> Enter Car</span>'
+        : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Enter Car</span>';
+    } else {
+      desktopHintsEl.innerHTML =
+        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>H</kbd> Horn</span>';
+    }
+  };
+
+  const toggleOnFoot = () => {
+    if (player.active) {
+      player.enterCar();
+      hoopsHud.classList.add('hidden');
+      syncOnFootUi(false);
+      showToast('Back in the driver seat!', 1.8);
+      return;
+    }
+    if (gameMode === 'run') {
+      setGameMode('roam');
+    }
+    // Gently park car when stepping out
+    car.vx = 0;
+    car.vz = 0;
+    car.speed = 0;
+    audio.silenceEngine();
+    player.exitCar(car.x, car.z, car.heading, world.collider);
+    // Check if there is a basketball court nearby and face toward it!
+    let nearestCourtDist = Infinity;
+    let nearestCourtName = '';
+    for (const c of world.basketballCourts) {
+      const d = Math.hypot(player.x - c.x, player.z - c.z);
+      if (d < nearestCourtDist) {
+        nearestCourtDist = d;
+        nearestCourtName = c.name;
+        if (d < 85) {
+          player.heading = Math.atan2(c.x - player.x, -(c.z - player.z));
+        }
+      }
+    }
+    syncOnFootUi(Boolean(player.activeCourt));
+    if (player.activeCourt) {
+      showToast(`🏀 On ${player.activeCourt.name}! Hold SPACE or 🏀 SHOOT to shoot!`, 3.2);
+    } else if (nearestCourtDist < 90) {
+      showToast(`On foot! Walk ${Math.round(nearestCourtDist)}m to ${nearestCourtName} to play basketball!`, 3.2);
+    } else {
+      showToast('On foot! Explore Revere or Jump ▾ to a 🏀 basketball court!', 2.8);
+    }
+  };
+
   for (const lm of REVERE_LANDMARKS) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'travel-item';
     btn.innerHTML = `<span class="travel-item-title">${lm.name}</span><span class="travel-item-sub">${lm.blurb}</span>`;
     btn.addEventListener('click', () => {
+      if (player.active) {
+        player.enterCar();
+        hoopsHud.classList.add('hidden');
+        syncOnFootUi(false);
+      }
       car.teleport(lm.x, lm.z, lm.heading);
       npcs.initAround(lm.x, lm.z);
       travelPanel.classList.add('hidden');
-      showToast(`Jumped to ${lm.name}`);
+      if (lm.name.includes('🏀')) {
+        showToast(`${lm.name} — Tap "Walk" (or press E) to step out & hoop!`, 3.4);
+      } else {
+        showToast(`Jumped to ${lm.name}`);
+      }
     });
     travelList.appendChild(btn);
   }
 
   btnRoam.addEventListener('click', () => setGameMode('roam'));
   btnRun.addEventListener('click', () => setGameMode('run'));
+  btnExitCar.addEventListener('click', toggleOnFoot);
   btnCamCycle.addEventListener('click', cycleCamera);
+  btnShootout.addEventListener('click', () => {
+    const active = player.toggleShootout();
+    btnShootout.classList.toggle('active', active);
+    btnShootout.textContent = active ? 'Stop Game' : '60s Game';
+  });
 
   document.getElementById('btn-fast-travel')!.addEventListener('click', () => {
     settingsPanel.classList.add('hidden');
@@ -455,7 +558,7 @@ async function bootstrap(): Promise<void> {
   btnAudio.addEventListener('click', () => {
     const on = audio.toggle();
     btnAudio.textContent = on ? '🔊' : '🔇';
-    showToast(on ? 'Engine audio enabled' : 'Audio muted', 1.5);
+    showToast(on ? 'Audio enabled' : 'Audio muted', 1.5);
   });
 
   document.querySelectorAll('#car-picker .chip-btn').forEach((btn) => {
@@ -536,7 +639,15 @@ async function bootstrap(): Promise<void> {
     setKey(e.code, true);
     if (e.repeat) return;
 
-    if (e.code === 'KeyC') {
+    if (e.code === 'Escape') {
+      travelPanel.classList.add('hidden');
+      settingsPanel.classList.add('hidden');
+      return;
+    }
+
+    if (e.code === 'KeyE' || e.code === 'KeyF') {
+      toggleOnFoot();
+    } else if (e.code === 'KeyC') {
       cycleCamera();
     } else if (e.code === 'KeyT') {
       const order: TimeOfDay[] = ['golden', 'day', 'night'];
@@ -545,15 +656,22 @@ async function bootstrap(): Promise<void> {
       const order: MapLayerMode[] = ['hybrid', 'satellite', 'street'];
       applyMapLayer(order[(order.indexOf(mapLayer) + 1) % order.length]);
     } else if (e.code === 'KeyH') {
-      audio.playHorn();
-      npcs.reactToHorn(car.x, car.z);
+      if (!player.active) {
+        audio.playHorn();
+        npcs.reactToHorn(car.x, car.z);
+      }
     } else if (e.code === 'KeyU') {
       const on = audio.toggle();
       btnAudio.textContent = on ? '🔊' : '🔇';
     } else if (e.code === 'KeyR') {
-      const snapped = snapToNearestRoad(car.x, car.z, false);
-      car.teleport(snapped.x, snapped.z, snapped.heading);
-      showToast(`Reset onto ${snapped.roadName}`, 1.8);
+      if (player.active && player.activeCourt) {
+        player.giveBall();
+        showToast('Fresh basketball!', 1.2);
+      } else if (!player.active) {
+        const snapped = snapToNearestRoad(car.x, car.z, false);
+        car.teleport(snapped.x, snapped.z, snapped.heading);
+        showToast(`Reset onto ${snapped.roadName}`, 1.8);
+      }
     }
   });
 
@@ -618,6 +736,10 @@ async function bootstrap(): Promise<void> {
 
   document.getElementById('touch-horn')!.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    if (player.active) {
+      toggleOnFoot();
+      return;
+    }
     if (!audio.isEnabled()) {
       audio.toggle();
       btnAudio.textContent = '🔊';
@@ -628,6 +750,15 @@ async function bootstrap(): Promise<void> {
 
   document.getElementById('touch-reset')!.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    if (player.active) {
+      if (player.activeCourt) {
+        player.giveBall();
+        showToast('Fresh basketball!', 1.2);
+      } else {
+        toggleOnFoot();
+      }
+      return;
+    }
     const snapped = snapToNearestRoad(car.x, car.z, false);
     car.teleport(snapped.x, snapped.z, snapped.heading);
     showToast(`Reset onto ${snapped.roadName}`, 1.8);
@@ -675,6 +806,15 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   let elapsed = 0;
   let streetPollTimer = 0;
+  let prevOnCourt = false;
+  const idleDriveInputs: DriveInputs = {
+    forward: false,
+    backward: false,
+    left: false,
+    right: false,
+    handbrake: true,
+    boost: false,
+  };
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
@@ -684,36 +824,123 @@ async function bootstrap(): Promise<void> {
     elapsed += dt;
 
     const activeCheckpoint =
-      gameMode === 'run' ? { x: runCourse[cpIndex].x, z: runCourse[cpIndex].z } : null;
+      gameMode === 'run' && !player.active
+        ? { x: runCourse[cpIndex].x, z: runCourse[cpIndex].z }
+        : null;
 
-    car.update(dt, elapsed, inputs, world.collider, activeCheckpoint);
-    const trafficHit = traffic.update(dt, car.x, car.z);
-    if (trafficHit.hit) {
-      car.x += trafficHit.pushX * 0.65;
-      car.z += trafficHit.pushZ * 0.65;
-      car.vx *= 0.65;
-      car.vz *= 0.65;
+    if (player.active) {
+      car.update(dt, elapsed, idleDriveInputs, world.collider, null);
+      const hoops = player.update(
+        dt,
+        {
+          forward: inputs.forward,
+          backward: inputs.backward,
+          left: inputs.left,
+          right: inputs.right,
+          sprint: inputs.boost,
+          shoot: inputs.handbrake,
+        },
+        world.collider,
+        car.x,
+        car.z
+      );
+
+      if (hoops.onCourt !== prevOnCourt) {
+        prevOnCourt = hoops.onCourt;
+        syncOnFootUi(hoops.onCourt);
+      }
+
+      // Live Basketball Court HUD & Shot Timing Meter
+      hoopsHud.classList.toggle('hidden', !hoops.onCourt);
+      if (hoops.onCourt) {
+        hoopsCourtNameEl.textContent = `🏀 ${hoops.courtName}`;
+        hoopsScoreEl.textContent = String(hoops.score);
+        hoopsFgEl.textContent = `${hoops.makes}/${hoops.attempts}`;
+        hoopsStreakEl.textContent = hoops.streak >= 3 ? `🔥${hoops.streak}` : String(hoops.streak);
+        hoopsTimerWrap.classList.toggle('hidden', !hoops.shootoutActive);
+        if (hoops.shootoutActive) {
+          hoopsTimerEl.textContent = hoops.shootoutTime.toFixed(1);
+        }
+        btnShootout.classList.toggle('active', hoops.shootoutActive);
+        btnShootout.textContent = hoops.shootoutActive ? 'Stop' : '60s Game';
+
+        shotMeterWrap.classList.toggle('hidden', !hoops.charging);
+        if (hoops.charging) {
+          shotRangeTag.textContent = hoops.isThreeRange ? '3PT' : '2PT';
+          shotRangeTag.classList.toggle('three', hoops.isThreeRange);
+          shotMeterGreen.style.left = `${(hoops.greenMin * 100).toFixed(1)}%`;
+          shotMeterGreen.style.width = `${((hoops.greenMax - hoops.greenMin) * 100).toFixed(1)}%`;
+          shotMeterNeedle.style.left = `${(hoops.shotMeter * 100).toFixed(1)}%`;
+        }
+
+        if (hoops.callout) {
+          hoopsCalloutEl.textContent = hoops.callout;
+          hoopsCalloutEl.style.color = hoops.calloutColor;
+          hoopsCalloutEl.classList.remove('hidden');
+        } else {
+          hoopsCalloutEl.classList.add('hidden');
+        }
+      }
+    } else {
+      prevOnCourt = false;
+      car.update(dt, elapsed, inputs, world.collider, activeCheckpoint);
+      const trafficHit = traffic.update(dt, car.x, car.z);
+      if (trafficHit.hit) {
+        car.x += trafficHit.pushX * 0.65;
+        car.z += trafficHit.pushZ * 0.65;
+        car.vx *= 0.65;
+        car.vz *= 0.65;
+      }
     }
-    npcs.update(dt, car.x, car.z);
+
+    const focusX = player.active ? player.x : car.x;
+    const focusZ = player.active ? player.z : car.z;
+    const focusHeading = player.active ? player.heading : car.heading;
+
+    if (player.active) {
+      traffic.update(dt, focusX, focusZ);
+    }
+    npcs.update(dt, focusX, focusZ);
 
     world.update(dt, elapsed);
 
     skyDome.uniforms.uTime.value = elapsed;
-    skyDome.mesh.position.set(car.x, 0, car.z);
+    skyDome.mesh.position.set(focusX, 0, focusZ);
     const sunOff = ATMOSPHERES[timeOfDay].sunPos;
-    sunLight.position.set(car.x + sunOff[0] * 0.45, sunOff[1], car.z + sunOff[2] * 0.45);
-    sunLight.target.position.set(car.x, 0, car.z);
+    sunLight.position.set(focusX + sunOff[0] * 0.45, sunOff[1], focusZ + sunOff[2] * 0.45);
+    sunLight.target.position.set(focusX, 0, focusZ);
     sunLight.target.updateMatrixWorld();
 
-    const fwdX = Math.sin(car.heading);
-    const fwdZ = -Math.cos(car.heading);
-    const rightX = Math.cos(car.heading);
-    const rightZ = Math.sin(car.heading);
-    const absSpeed = Math.abs(car.speed);
+    const fwdX = Math.sin(focusHeading);
+    const fwdZ = -Math.cos(focusHeading);
+    const rightX = Math.cos(focusHeading);
+    const rightZ = Math.sin(focusHeading);
+    const absSpeed = Math.abs(player.active ? player.speed : car.speed);
     let targetRoll = 0;
     const portraitFovBoost = camera.aspect < 1 ? Math.min(16, (1 - camera.aspect) * 24) : 0;
 
-    if (cameraMode === 'chase') {
+    if (player.active) {
+      // Smooth 3rd-person On-Foot & Basketball Court camera (wide enough to frame full jump-shot arc + hoop!)
+      const onCourt = Boolean(player.activeCourt);
+      const dist = onCourt ? 5.6 : 4.5;
+      const height = onCourt ? 2.85 : 2.35;
+      const lookY = onCourt ? 2.15 : 1.55;
+      const lookAhead = onCourt ? 7.5 : 5.5;
+      desiredCamPos.set(player.x - fwdX * dist, player.y + height, player.z - fwdZ * dist);
+      desiredLook.set(player.x + fwdX * lookAhead, player.y + lookY, player.z + fwdZ * lookAhead);
+      if (camPos.distanceToSquared(desiredCamPos) > 1200) {
+        camPos.copy(desiredCamPos);
+        camTarget.copy(desiredLook);
+      } else {
+        camPos.lerp(desiredCamPos, Math.min(1, dt * 8.5));
+        camTarget.lerp(desiredLook, Math.min(1, dt * 11.5));
+      }
+      const targetFov = (onCourt ? 62 : 58) + portraitFovBoost * 0.85;
+      if (Math.abs(camera.fov - targetFov) > 0.1) {
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+        camera.updateProjectionMatrix();
+      }
+    } else if (cameraMode === 'chase') {
       // Authentic Forza Horizon low-slung chase camera for realistic car-to-street proportions & speed feel
       const dist = 6.15 + Math.min(2.15, absSpeed * 0.026);
       const height = 2.18 + Math.min(0.45, absSpeed * 0.006);
@@ -832,7 +1059,7 @@ async function bootstrap(): Promise<void> {
 
     camRoll += (targetRoll - camRoll) * Math.min(1, dt * 7);
     camera.position.copy(camPos);
-    if (car.isBoosting && cameraMode !== 'aerial') {
+    if (!player.active && car.isBoosting && cameraMode !== 'aerial') {
       camera.position.x += (Math.random() - 0.5) * 0.08;
       camera.position.y += (Math.random() - 0.5) * 0.06;
     }
@@ -841,7 +1068,7 @@ async function bootstrap(): Promise<void> {
       camera.rotateZ(camRoll);
     }
 
-    if (gameMode === 'run') {
+    if (gameMode === 'run' && !player.active) {
       runTimer += dt;
       if (car.isDrifting) runScore += Math.round(dt * 120);
       raceTimerEl.textContent = formatTime(runTimer);
@@ -870,7 +1097,7 @@ async function bootstrap(): Promise<void> {
       }
     } else {
       for (const lm of REVERE_LANDMARKS) {
-        if (!discoveredIds.has(lm.id) && Math.hypot(car.x - lm.x, car.z - lm.z) < 26) {
+        if (!discoveredIds.has(lm.id) && Math.hypot(focusX - lm.x, focusZ - lm.z) < 26) {
           discoveredIds.add(lm.id);
           audio.playCheckpoint();
           showToast(`Discovered ${lm.name} (${discoveredIds.size}/${REVERE_LANDMARKS.length})`, 3.0);
@@ -878,41 +1105,57 @@ async function bootstrap(): Promise<void> {
       }
     }
 
-    const mph = car.getSpeedMph();
-    speedEl.textContent = String(mph);
-    gearEl.textContent =
-      car.speed < -0.6
-        ? 'R'
-        : mph < 2
-        ? 'N'
-        : mph < 32
-        ? '1'
-        : mph < 60
-        ? '2'
-        : mph < 92
-        ? '3'
-        : mph < 128
-        ? '4'
-        : mph < 162
-        ? '5'
-        : '6';
-    boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
-    driftPill.classList.toggle('hidden', !car.isDrifting);
-    compassEl.textContent = compassCardinal(car.heading);
+    if (player.active) {
+      const walkMph = Math.round(Math.abs(player.speed) * 2.237);
+      speedEl.textContent = String(walkMph);
+      gearEl.textContent = player.activeCourt ? '🏀' : '🚶';
+      boostBar.style.width = player.activeCourt ? '100%' : '0%';
+      driftPill.classList.add('hidden');
+      camBadge.textContent = player.activeCourt ? 'COURT' : 'WALK';
+    } else {
+      const mph = car.getSpeedMph();
+      speedEl.textContent = String(mph);
+      gearEl.textContent =
+        car.speed < -0.6
+          ? 'R'
+          : mph < 2
+          ? 'N'
+          : mph < 32
+          ? '1'
+          : mph < 60
+          ? '2'
+          : mph < 92
+          ? '3'
+          : mph < 128
+          ? '4'
+          : mph < 162
+          ? '5'
+          : '6';
+      boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
+      driftPill.classList.toggle('hidden', !car.isDrifting);
+      audio.update(mph, car.isDrifting, car.isBoosting);
+    }
+    compassEl.textContent = compassCardinal(focusHeading);
 
     streetPollTimer += dt;
     if (streetPollTimer > 0.25) {
       streetPollTimer = 0;
-      const nearest = snapToNearestRoad(car.x, car.z, false);
-      const nearAddr = world.collider.getNearestAddress(car.x, car.z);
-      streetEl.textContent = car.inWater
-        ? 'Massachusetts Bay Surf'
-        : nearAddr
-        ? nearAddr
-        : nearest.distSq < 900
-        ? nearest.roadName
-        : 'Off-Road · Revere';
-      districtEl.textContent = getDistrictName(car.x, car.z);
+      if (player.active && player.activeCourt) {
+        streetEl.textContent = player.activeCourt.name;
+        districtEl.textContent = player.activeCourt.neighborhood;
+      } else {
+        const nearest = snapToNearestRoad(focusX, focusZ, false);
+        const nearAddr = world.collider.getNearestAddress(focusX, focusZ);
+        streetEl.textContent =
+          !player.active && car.inWater
+            ? 'Massachusetts Bay Surf'
+            : nearAddr
+            ? nearAddr
+            : nearest.distSq < 900
+            ? nearest.roadName
+            : 'Revere Park · Off-Road';
+        districtEl.textContent = getDistrictName(focusX, focusZ);
+      }
     }
 
     if (toastTimer > 0) {
@@ -920,8 +1163,13 @@ async function bootstrap(): Promise<void> {
       if (toastTimer <= 0) toastEl.classList.add('hidden');
     }
 
-    audio.update(mph, car.isDrifting, car.isBoosting);
-    minimap.render(car.x, car.z, car.heading, activeCheckpoint);
+    minimap.render(
+      focusX,
+      focusZ,
+      focusHeading,
+      activeCheckpoint,
+      player.active ? { x: car.x, z: car.z } : null
+    );
     if (bloomEnabled) {
       composer.render();
     } else {

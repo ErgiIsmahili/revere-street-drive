@@ -1,0 +1,1163 @@
+import * as THREE from 'three';
+
+export interface BasketballHoop {
+  /** World-space center of the 10-foot (3.05m) orange rim */
+  rimPos: THREE.Vector3;
+  /** Outward unit vector pointing from backboard toward center court */
+  inwardX: number;
+  inwardZ: number;
+  /** Backboard world-space plane center */
+  boardPos: THREE.Vector3;
+  /** Animated 3D net mesh for swish ripples */
+  netMesh: THREE.Mesh;
+  swishTimer: number;
+}
+
+export interface BasketballCourtDef {
+  id: string;
+  name: string;
+  neighborhood: string;
+  x: number;
+  z: number;
+  /** Full court length (meters, baseline to baseline) */
+  length: number;
+  /** Full court width (meters, sideline to sideline) */
+  width: number;
+  /** Orientation angle (radians) of the court length axis in world XZ: dir = (cos(angle), sin(angle)) */
+  angle: number;
+  surfaceColor: string;
+  keyColor: string;
+  apronColor: string;
+}
+
+export interface BuiltBasketballCourt extends BasketballCourtDef {
+  cosA: number;
+  sinA: number;
+  hoops: [BasketballHoop, BasketballHoop];
+}
+
+/**
+ * All 13 real public outdoor basketball courts in Revere, MA — verified directly against
+ * OpenStreetMap leisure=pitch polygons and MassGIS 2023 aerial orthophotos.
+ */
+export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
+  {
+    id: 'hill-park-east',
+    name: 'Hill Park Courts · East',
+    neighborhood: 'Harry Della Russo · Hill Park',
+    x: -1693.5,
+    z: 826.0,
+    length: 27.0,
+    width: 15.3,
+    angle: (111.1 * Math.PI) / 180,
+    surfaceColor: '#2d5c8a',
+    keyColor: '#9e382e',
+    apronColor: '#3f5162',
+  },
+  {
+    id: 'hill-park-west',
+    name: 'Hill Park Courts · West',
+    neighborhood: 'Harry Della Russo · Hill Park',
+    x: -1710.4,
+    z: 819.5,
+    length: 27.1,
+    width: 15.3,
+    angle: (111.0 * Math.PI) / 180,
+    surfaceColor: '#2d5c8a',
+    keyColor: '#9e382e',
+    apronColor: '#3f5162',
+  },
+  {
+    id: 'fredericks-park',
+    name: 'Fredericks Park Court',
+    neighborhood: 'Beachmont · Everard St',
+    x: 323.9,
+    z: 2733.9,
+    length: 28.5,
+    width: 16.5,
+    angle: (132.8 * Math.PI) / 180,
+    surfaceColor: '#2f5a87',
+    keyColor: '#a63932',
+    apronColor: '#8d3e37',
+  },
+  {
+    id: 'harmon-park',
+    name: 'Oak Island · Harmon Park Court',
+    neighborhood: 'Oak Island · Dashwood St',
+    x: 893.6,
+    z: -591.1,
+    length: 28.0,
+    width: 16.4,
+    angle: (-58.3 * Math.PI) / 180,
+    surfaceColor: '#2c6854',
+    keyColor: '#2a5680',
+    apronColor: '#455159',
+  },
+  {
+    id: 'louis-pasteur-park',
+    name: 'Louis Pasteur Park Court',
+    neighborhood: 'Beachmont · George Ave',
+    x: 686.8,
+    z: 2317.5,
+    length: 26.0,
+    width: 13.4,
+    angle: (-161.4 * Math.PI) / 180,
+    surfaceColor: '#355c7d',
+    keyColor: '#9b3c32',
+    apronColor: '#4a525a',
+  },
+  {
+    id: 'c-della-russo-park',
+    name: 'C. Della Russo Park Court',
+    neighborhood: 'Central Revere · Friend St',
+    x: 2.2,
+    z: 281.1,
+    length: 24.4,
+    width: 14.5,
+    angle: (16.0 * Math.PI) / 180,
+    surfaceColor: '#37614c',
+    keyColor: '#963b30',
+    apronColor: '#4c5256',
+  },
+  {
+    id: 'gibson-park',
+    name: 'Gibson Park Waterfront Court',
+    neighborhood: 'Point of Pines · Hayes Ave',
+    x: 2107.4,
+    z: -2433.7,
+    length: 22.8,
+    width: 14.6,
+    angle: (-2.6 * Math.PI) / 180,
+    surfaceColor: '#2d6282',
+    keyColor: '#2c6b4d',
+    apronColor: '#4b5961',
+  },
+  {
+    id: 'whelan-sba-park',
+    name: 'Whelan / SBA School Court',
+    neighborhood: 'West Revere · Newhall St',
+    x: -1981.0,
+    z: 41.8,
+    length: 28.2,
+    width: 16.4,
+    angle: (26.8 * Math.PI) / 180,
+    surfaceColor: '#2b5582',
+    keyColor: '#1f3a5c',
+    apronColor: '#4d535c',
+  },
+  {
+    id: 'garfield-community',
+    name: 'Garfield Ave Park Court',
+    neighborhood: 'Beachmont · Garfield Ave',
+    x: -245.0,
+    z: 2049.0,
+    length: 28.1,
+    width: 16.4,
+    angle: (-143.4 * Math.PI) / 180,
+    surfaceColor: '#315285',
+    keyColor: '#9b3a34',
+    apronColor: '#474c58',
+  },
+  {
+    id: 'garfield-school',
+    name: 'Garfield School Yard Court',
+    neighborhood: 'Beachmont · Garfield Ave',
+    x: 162.5,
+    z: 1855.4,
+    length: 22.8,
+    width: 14.2,
+    angle: (84.7 * Math.PI) / 180,
+    surfaceColor: '#305d7c',
+    keyColor: '#2f6a4f',
+    apronColor: '#555c63',
+  },
+  {
+    id: 'central-broadway',
+    name: 'Central Revere Park Court',
+    neighborhood: 'Broadway · Central Revere',
+    x: -1267.1,
+    z: 280.6,
+    length: 26.8,
+    width: 13.9,
+    angle: (-71.7 * Math.PI) / 180,
+    surfaceColor: '#2d5885',
+    keyColor: '#8d3c34',
+    apronColor: '#4c545c',
+  },
+  {
+    id: 'lincoln-park',
+    name: 'Lincoln / West Revere Court',
+    neighborhood: 'West Revere · Tuckerman St',
+    x: -1660.3,
+    z: 455.9,
+    length: 26.8,
+    width: 16.4,
+    angle: (-74.2 * Math.PI) / 180,
+    surfaceColor: '#2f684e',
+    keyColor: '#963b32',
+    apronColor: '#535a5e',
+  },
+  {
+    id: 'north-revere-court',
+    name: 'North Revere Park Court',
+    neighborhood: 'North Revere · Salem St',
+    x: -958.7,
+    z: -762.4,
+    length: 27.1,
+    width: 13.2,
+    angle: (134.4 * Math.PI) / 180,
+    surfaceColor: '#2e5d84',
+    keyColor: '#385168',
+    apronColor: '#4f575d',
+  },
+];
+
+interface TennisCourtDef {
+  x: number;
+  z: number;
+  length: number;
+  width: number;
+  angle: number;
+}
+
+const REVERE_TENNIS_COURTS: TennisCourtDef[] = [
+  // Gibson Park's 4 real waterfront tennis courts
+  { x: 2103.3, z: -2405.6, length: 23.8, width: 11.0, angle: (88.1 * Math.PI) / 180 },
+  { x: 2118.0, z: -2406.1, length: 23.8, width: 11.0, angle: (87.8 * Math.PI) / 180 },
+  { x: 2114.5, z: -2359.2, length: 23.8, width: 11.0, angle: (91.9 * Math.PI) / 180 },
+  { x: 2132.7, z: -2358.4, length: 23.8, width: 11.0, angle: (92.2 * Math.PI) / 180 },
+  // Hill Park's 2 real tennis courts right beside the basketball courts
+  { x: -1664.0, z: 828.9, length: 24.0, width: 11.0, angle: (20.8 * Math.PI) / 180 },
+  { x: -1668.8, z: 842.7, length: 24.0, width: 11.0, angle: (20.8 * Math.PI) / 180 },
+  // North Revere's 2 tennis courts
+  { x: -2169.6, z: -2323.5, length: 23.8, width: 11.5, angle: (127.2 * Math.PI) / 180 },
+  { x: -2157.8, z: -2314.8, length: 23.8, width: 11.6, angle: (127.0 * Math.PI) / 180 },
+];
+
+interface BaseballFieldDef {
+  name: string;
+  x: number;
+  z: number;
+  radius: number;
+  /** Direction from home plate toward center field (radians in XZ) */
+  angle: number;
+}
+
+const REVERE_BASEBALL_FIELDS: BaseballFieldDef[] = [
+  { name: 'Fredericks South Diamond', x: 283.5, z: 2856.9, radius: 32, angle: -Math.PI * 0.48 },
+  { name: 'Fredericks West Diamond', x: 198.2, z: 2884.8, radius: 31, angle: -Math.PI * 0.35 },
+  { name: 'Gibson Park Diamond', x: 2063.0, z: -2343.9, radius: 38, angle: -Math.PI * 0.45 },
+  { name: 'C. Della Russo Diamond', x: 18.7, z: 224.0, radius: 34, angle: Math.PI * 0.48 },
+  { name: 'Harmon / Oak Island Diamond', x: 874.0, z: -644.0, radius: 36, angle: -Math.PI * 0.18 },
+  { name: 'Curtis Park West Diamond', x: -2379.5, z: -1034.6, radius: 36, angle: -Math.PI * 0.62 },
+  { name: 'Curtis Park North Diamond', x: -2298.6, z: -1081.9, radius: 36, angle: Math.PI * 0.92 },
+  { name: 'Curtis Park South Diamond', x: -2283.9, z: -1009.4, radius: 35, angle: -Math.PI * 0.08 },
+  { name: 'Costa Park Diamond', x: -977.6, z: 1569.1, radius: 32, angle: -Math.PI * 0.38 },
+  { name: 'Erricola / Pomona Diamond', x: -805.1, z: 451.0, radius: 42, angle: Math.PI * 0.02 },
+  { name: 'Whelan Park Diamond', x: -1975.0, z: -37.4, radius: 36, angle: Math.PI * 0.58 },
+  { name: 'Louis Pasteur Diamond', x: 682.0, z: 2348.0, radius: 18, angle: Math.PI * 0.12 },
+];
+
+// Harry Della Russo Stadium at Hill Park (400m oval track + striped football/soccer field)
+const DELLA_RUSSO_STADIUM = {
+  x: -1676.0,
+  z: 896.0,
+  length: 148.0,
+  width: 78.0,
+  angle: (20.2 * Math.PI) / 180,
+};
+
+/**
+ * Returns true if (x, z) is on or immediately bordering any of Revere's 13 playable basketball courts
+ * (used to prevent legacy closed OSM fence cages from blocking pedestrian walk-on access!).
+ */
+export function isNearBasketballCourt(x: number, z: number, pad = 5.5): boolean {
+  for (const c of REVERE_BASKETBALL_COURTS) {
+    const dx = x - c.x;
+    const dz = z - c.z;
+    const ca = Math.cos(-c.angle);
+    const sa = Math.sin(-c.angle);
+    const lx = dx * ca - dz * sa;
+    const lz = dx * sa + dz * ca;
+    if (Math.abs(lx) < c.length * 0.5 + pad + 2.5 && Math.abs(lz) < c.width * 0.5 + pad + 2.0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true if world (x, z) falls inside ANY real Revere basketball court, tennis court,
+ * baseball field, or Harry Della Russo Stadium (with extra padding).
+ * Used by buildParkTrees() so trees NEVER grow inside courts or athletic fields!
+ */
+export function isInsideAthleticArea(x: number, z: number, pad = 4.0): boolean {
+  if (isNearBasketballCourt(x, z, pad)) return true;
+  for (const t of REVERE_TENNIS_COURTS) {
+    const dx = x - t.x;
+    const dz = z - t.z;
+    const ca = Math.cos(-t.angle);
+    const sa = Math.sin(-t.angle);
+    const lx = dx * ca - dz * sa;
+    const lz = dx * sa + dz * ca;
+    if (Math.abs(lx) < t.length * 0.5 + pad + 2.0 && Math.abs(lz) < t.width * 0.5 + pad + 2.0) {
+      return true;
+    }
+  }
+  for (const b of REVERE_BASEBALL_FIELDS) {
+    const d = Math.hypot(x - b.x, z - b.z);
+    if (d < b.radius + pad + 3.0) return true;
+  }
+  {
+    const s = DELLA_RUSSO_STADIUM;
+    const dx = x - s.x;
+    const dz = z - s.z;
+    const ca = Math.cos(-s.angle);
+    const sa = Math.sin(-s.angle);
+    const lx = dx * ca - dz * sa;
+    const lz = dx * sa + dz * ca;
+    if (Math.abs(lx) < s.length * 0.5 + pad + 6 && Math.abs(lz) < s.width * 0.5 + pad + 6) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** High-resolution 1024x512 painted outdoor acrylic basketball court canvas texture. */
+function createBasketballCourtTexture(
+  surfaceHex: string,
+  keyHex: string,
+  apronHex: string
+): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 512;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+
+  // Outer painted apron
+  ctx.fillStyle = apronHex;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle weathered sport-court asphalt micro-grain
+  let seed = surfaceHex.charCodeAt(1) * 997 + keyHex.charCodeAt(2) * 311;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  // Main court playing floor inset cleanly inside apron
+  const padX = 54;
+  const padY = 44;
+  const cw = W - padX * 2;
+  const ch = H - padY * 2;
+  ctx.fillStyle = surfaceHex;
+  ctx.fillRect(padX, padY, cw, ch);
+
+  // Authentic outdoor paint grit & subtle sun-faded scuff variation
+  for (let i = 0; i < 6500; i++) {
+    const gx = rand() * W;
+    const gy = rand() * H;
+    const bright = rand() > 0.5;
+    ctx.fillStyle = bright ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.042)';
+    ctx.fillRect(gx, gy, 2 + rand() * 3, 2 + rand() * 3);
+  }
+
+  // Painted keys (free-throw lanes) at both ends
+  const keyLen = cw * 0.205;
+  const keyH = ch * 0.32;
+  const keyY = (H - keyH) * 0.5;
+  ctx.fillStyle = keyHex;
+  ctx.fillRect(padX, keyY, keyLen, keyH);
+  ctx.fillRect(W - padX - keyLen, keyY, keyLen, keyH);
+
+  // Center jump circle fill accent
+  const midX = W * 0.5;
+  const midY = H * 0.5;
+  const centerR = ch * 0.135;
+  ctx.beginPath();
+  ctx.arc(midX, midY, centerR, 0, Math.PI * 2);
+  ctx.fillStyle = keyHex;
+  ctx.fill();
+
+  // Crisp regulation white painted lines
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.94)';
+  ctx.lineWidth = 4.5;
+  ctx.lineJoin = 'miter';
+
+  // Outer boundary
+  ctx.strokeRect(padX, padY, cw, ch);
+
+  // Half-court line & center circles
+  ctx.beginPath();
+  ctx.moveTo(midX, padY);
+  ctx.lineTo(midX, H - padY);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(midX, midY, centerR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(midX, midY, centerR * 0.34, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Keys, free-throw circles, restricted arcs, and 3-point arcs at BOTH ends
+  const ftRadius = keyH * 0.5;
+  const threeR = ch * 0.425;
+  const cornerStraight = cw * 0.055;
+  const cornerInsetY = (ch - threeR * 2) * 0.5;
+
+  // Left end (x = padX)
+  ctx.strokeRect(padX, keyY, keyLen, keyH);
+  ctx.beginPath();
+  ctx.arc(padX + keyLen, midY, ftRadius, -Math.PI * 0.5, Math.PI * 0.5);
+  ctx.stroke();
+  ctx.save();
+  ctx.setLineDash([8, 8]);
+  ctx.beginPath();
+  ctx.arc(padX + keyLen, midY, ftRadius, Math.PI * 0.5, Math.PI * 1.5);
+  ctx.stroke();
+  ctx.restore();
+  // Left 3-point line
+  ctx.beginPath();
+  ctx.moveTo(padX, padY + cornerInsetY);
+  ctx.lineTo(padX + cornerStraight, padY + cornerInsetY);
+  ctx.arc(padX + cornerStraight, midY, threeR, -Math.PI * 0.5, Math.PI * 0.5);
+  ctx.lineTo(padX, H - padY - cornerInsetY);
+  ctx.stroke();
+  // Left lane hash marks
+  for (const frac of [0.35, 0.52, 0.68, 0.84]) {
+    const hx = padX + keyLen * frac;
+    ctx.beginPath();
+    ctx.moveTo(hx, keyY - 7);
+    ctx.lineTo(hx, keyY);
+    ctx.moveTo(hx, keyY + keyH);
+    ctx.lineTo(hx, keyY + keyH + 7);
+    ctx.stroke();
+  }
+
+  // Right end (x = W - padX)
+  const rx = W - padX;
+  ctx.strokeRect(rx - keyLen, keyY, keyLen, keyH);
+  ctx.beginPath();
+  ctx.arc(rx - keyLen, midY, ftRadius, Math.PI * 0.5, Math.PI * 1.5);
+  ctx.stroke();
+  ctx.save();
+  ctx.setLineDash([8, 8]);
+  ctx.beginPath();
+  ctx.arc(rx - keyLen, midY, ftRadius, -Math.PI * 0.5, Math.PI * 0.5);
+  ctx.stroke();
+  ctx.restore();
+  // Right 3-point line
+  ctx.beginPath();
+  ctx.moveTo(rx, padY + cornerInsetY);
+  ctx.lineTo(rx - cornerStraight, padY + cornerInsetY);
+  ctx.arc(rx - cornerStraight, midY, threeR, -Math.PI * 0.5, Math.PI * 0.5, true);
+  ctx.lineTo(rx, H - padY - cornerInsetY);
+  ctx.stroke();
+  // Right lane hash marks
+  for (const frac of [0.35, 0.52, 0.68, 0.84]) {
+    const hx = rx - keyLen * frac;
+    ctx.beginPath();
+    ctx.moveTo(hx, keyY - 7);
+    ctx.lineTo(hx, keyY);
+    ctx.moveTo(hx, keyY + keyH);
+    ctx.lineTo(hx, keyY + keyH + 7);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 12;
+  return tex;
+}
+
+/** Crisp outdoor tennis court texture (US Open green/blue acrylic with regulation white lines). */
+function createTennisCourtTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#2d5c45'; // Dark forest green apron
+  ctx.fillRect(0, 0, W, H);
+  const px = 46;
+  const py = 36;
+  const cw = W - px * 2;
+  const ch = H - py * 2;
+  ctx.fillStyle = '#2b618a'; // US Open blue inner court
+  ctx.fillRect(px, py, cw, ch);
+
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.94)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(px, py, cw, ch);
+  // Singles sidelines
+  const alley = ch * 0.125;
+  ctx.beginPath();
+  ctx.moveTo(px, py + alley);
+  ctx.lineTo(W - px, py + alley);
+  ctx.moveTo(px, H - py - alley);
+  ctx.lineTo(W - px, H - py - alley);
+  // Service lines & center service line
+  const srv = cw * 0.23;
+  ctx.moveTo(px + srv, py + alley);
+  ctx.lineTo(px + srv, H - py - alley);
+  ctx.moveTo(W - px - srv, py + alley);
+  ctx.lineTo(W - px - srv, H - py - alley);
+  ctx.moveTo(px + srv, H * 0.5);
+  ctx.lineTo(W - px - srv, H * 0.5);
+  // Center net line
+  ctx.moveTo(W * 0.5, py - 8);
+  ctx.lineTo(W * 0.5, H - py + 8);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Baseball diamond texture (lush mowed outfield grass + terracotta-brown clay infield + bases & chalk foul lines). */
+function createBaseballFieldTexture(): THREE.CanvasTexture {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+
+  // Fan-shaped mowed outfield grass sector
+  const hx = S * 0.16;
+  const hy = S * 0.5;
+  const outR = S * 0.78;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(hx, hy);
+  ctx.arc(hx, hy, outR, -Math.PI * 0.26, Math.PI * 0.26);
+  ctx.closePath();
+  ctx.clip();
+
+  ctx.fillStyle = '#3b7333';
+  ctx.fillRect(0, 0, S, S);
+  // Subtle alternating mowed outfield stripes!
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
+  for (let x = 0; x < S; x += 28) {
+    ctx.fillRect(x, 0, 14, S);
+  }
+  // Warning track dirt strip along outfield fence
+  ctx.strokeStyle = '#9e7652';
+  ctx.lineWidth = 18;
+  ctx.beginPath();
+  ctx.arc(hx, hy, outR - 6, -Math.PI * 0.26, Math.PI * 0.26);
+  ctx.stroke();
+  ctx.restore();
+
+  // Clay/sandstone skinned infield arc
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(hx - 14, hy);
+  ctx.arc(hx, hy, S * 0.34, -Math.PI * 0.265, Math.PI * 0.265);
+  ctx.closePath();
+  ctx.fillStyle = '#b6895c';
+  ctx.fill();
+  ctx.restore();
+
+  // Inner mowed grass diamond inside basepaths
+  const baseDist = S * 0.19;
+  const c1x = hx + baseDist * Math.SQRT1_2;
+  const c1y = hy + baseDist * Math.SQRT1_2;
+  const c2x = hx + baseDist * Math.SQRT2;
+  const c2y = hy;
+  const c3x = hx + baseDist * Math.SQRT1_2;
+  const c3y = hy - baseDist * Math.SQRT1_2;
+
+  ctx.beginPath();
+  ctx.moveTo(hx + 22, hy);
+  ctx.lineTo(c1x, c1y - 16);
+  ctx.lineTo(c2x - 16, c2y);
+  ctx.lineTo(c3x, c3y + 16);
+  ctx.closePath();
+  ctx.fillStyle = '#437c39';
+  ctx.fill();
+
+  // Pitcher's mound clay circle + white rubber
+  const mx = hx + baseDist * 0.72;
+  ctx.beginPath();
+  ctx.arc(mx, hy, 12, 0, Math.PI * 2);
+  ctx.fillStyle = '#b48557';
+  ctx.fill();
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(mx - 1.5, hy - 5, 3, 10);
+
+  // Crisp white chalk foul lines
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(hx, hy);
+  ctx.lineTo(hx + Math.cos(-Math.PI * 0.25) * outR, hy + Math.sin(-Math.PI * 0.25) * outR);
+  ctx.moveTo(hx, hy);
+  ctx.lineTo(hx + Math.cos(Math.PI * 0.25) * outR, hy + Math.sin(Math.PI * 0.25) * outR);
+  ctx.stroke();
+
+  // Crisp white bases & home plate
+  ctx.fillStyle = '#ffffff';
+  for (const [bx, by] of [[hx, hy], [c1x, c1y], [c2x, c2y], [c3x, c3y]]) {
+    ctx.fillRect(bx - 4, by - 4, 8, 8);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Harry Della Russo Stadium texture (terracotta red 400m oval track + striped football/soccer field). */
+function createStadiumTrackTexture(): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 512;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, W, H);
+
+  const drawPill = (padX: number, padY: number, fill: string, stroke?: string, lw = 2) => {
+    const x0 = padX;
+    const y0 = padY;
+    const w = W - padX * 2;
+    const h = H - padY * 2;
+    const r = h * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x0 + r, y0);
+    ctx.lineTo(x0 + w - r, y0);
+    ctx.arc(x0 + w - r, y0 + r, r, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.lineTo(x0 + r, y0 + h);
+    ctx.arc(x0 + r, y0 + r, r, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.closePath();
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      ctx.stroke();
+    }
+  };
+
+  // Red rubberized 400m running track + lane markings
+  drawPill(16, 16, '#a54334', '#f8fafc', 3);
+  for (let lane = 1; lane <= 5; lane++) {
+    drawPill(16 + lane * 11, 16 + lane * 11, '', 'rgba(255,255,255,0.45)', 1.5);
+  }
+  // Inner lush green stadium field
+  drawPill(82, 82, '#357435', '#f8fafc', 3);
+
+  // Football / soccer pitch rectangle with alternating turf stripes & crisp white yard lines
+  const fx = 195;
+  const fy = 114;
+  const fw = W - fx * 2;
+  const fh = H - fy * 2;
+  const yardCols = 12; // 2 endzones + 10 x 10-yard bands
+  const bandW = fw / yardCols;
+  for (let i = 0; i < yardCols; i++) {
+    if (i === 0 || i === yardCols - 1) {
+      ctx.fillStyle = '#1e3a6e'; // Revere Patriots blue endzones!
+    } else {
+      ctx.fillStyle = i % 2 === 0 ? '#377c37' : '#2f6d31';
+    }
+    ctx.fillRect(fx + i * bandW, fy, bandW, fh);
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(fx, fy, fw, fh);
+  for (let i = 1; i < yardCols; i++) {
+    const x = fx + i * bandW;
+    ctx.beginPath();
+    ctx.moveTo(x, fy);
+    ctx.lineTo(x, fy + fh);
+    ctx.stroke();
+  }
+  // Midfield circle
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H * 0.5, 30, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 12;
+  return tex;
+}
+
+/** Alpha-cutout white nylon diamond basketball net texture. */
+function createBasketNetTexture(): THREE.CanvasTexture {
+  const W = 128;
+  const H = 64;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 2.6;
+  const cols = 10;
+  const step = W / cols;
+  for (let i = -2; i <= cols + 2; i++) {
+    const x0 = i * step;
+    ctx.beginPath();
+    ctx.moveTo(x0, 0);
+    ctx.lineTo(x0 + step * 2.1, H);
+    ctx.moveTo(x0 + step * 2.1, 0);
+    ctx.lineTo(x0, H);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/** Alpha-cutout outdoor backboard with clear acrylic tint, white frame & bright orange-red shooter's box. */
+function createBackboardTexture(): THREE.CanvasTexture {
+  const W = 256;
+  const H = 160;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#eef2f6';
+  ctx.fillRect(0, 0, W, H);
+  // Subtle brushed acrylic outdoor sheen
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, 'rgba(255,255,255,0.65)');
+  g.addColorStop(0.5, 'rgba(218,228,238,0.4)');
+  g.addColorStop(1, 'rgba(200,212,224,0.6)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // Bold perimeter border
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 9;
+  ctx.strokeRect(5, 5, W - 10, H - 10);
+  // Regulation shooter's square
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(W * 0.5 - 38, H - 68, 76, 54);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Chain-link fence alpha texture for court backstop fences & baseball backstops. */
+function createCourtFenceTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+  ctx.strokeStyle = 'rgba(205, 214, 222, 0.85)';
+  ctx.lineWidth = 2.0;
+  const step = 16;
+  for (let i = -S; i <= S * 2; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + S, S);
+    ctx.moveTo(i + S, 0);
+    ctx.lineTo(i, S);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+export interface ParksAndCourtsResult {
+  courts: BuiltBasketballCourt[];
+  updateNets: (dt: number) => void;
+}
+
+/**
+ * Recreates all 13 verified Revere outdoor basketball courts, 8 tennis courts,
+ * 12 baseball/softball diamonds, and Harry Della Russo Stadium in detailed 3D!
+ */
+export function buildRevereParksAndCourts(
+  parent: THREE.Group,
+  lampGlowMat: THREE.MeshBasicMaterial
+): ParksAndCourtsResult {
+  const group = new THREE.Group();
+  const builtCourts: BuiltBasketballCourt[] = [];
+
+  // Shared materials & geometries across all 13 courts (fast mobile WebGL!)
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x262c33, roughness: 0.45, metalness: 0.72 });
+  const padMat = new THREE.MeshStandardMaterial({ color: 0xb9b4a8, roughness: 0.9, metalness: 0.04 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.35, metalness: 0.65 });
+  const boardMat = new THREE.MeshStandardMaterial({
+    map: createBackboardTexture(),
+    roughness: 0.25,
+    metalness: 0.12,
+  });
+  const netTex = createBasketNetTexture();
+  const netMat = new THREE.MeshStandardMaterial({
+    map: netTex,
+    transparent: true,
+    alphaTest: 0.25,
+    side: THREE.DoubleSide,
+    roughness: 0.85,
+  });
+  const fenceTex = createCourtFenceTexture();
+  const fenceMat = new THREE.MeshStandardMaterial({
+    map: fenceTex,
+    transparent: true,
+    alphaTest: 0.3,
+    side: THREE.DoubleSide,
+    roughness: 0.55,
+    metalness: 0.55,
+  });
+  const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x7c5132, roughness: 0.85 });
+  const benchLegMat = new THREE.MeshStandardMaterial({ color: 0x22272c, roughness: 0.5, metalness: 0.65 });
+
+  const poleGeom = new THREE.CylinderGeometry(0.085, 0.10, 3.65, 8);
+  const armGeom = new THREE.BoxGeometry(1.15, 0.11, 0.11);
+  const boardGeom = new THREE.BoxGeometry(0.08, 1.08, 1.84);
+  const rimGeom = new THREE.TorusGeometry(0.23, 0.018, 8, 18);
+  rimGeom.rotateX(Math.PI / 2);
+  const netGeom = new THREE.CylinderGeometry(0.225, 0.135, 0.44, 12, 1, true);
+
+  // Cache court textures by color palette key
+  const courtTexCache = new Map<string, THREE.CanvasTexture>();
+
+  for (const def of REVERE_BASKETBALL_COURTS) {
+    const cg = new THREE.Group();
+    cg.position.set(def.x, 0, def.z);
+    // In Three.js, rotating by -def.angle around Y aligns local +X to (cos(angle), 0, sin(angle))!
+    cg.rotation.y = -def.angle;
+
+    const texKey = `${def.surfaceColor}|${def.keyColor}|${def.apronColor}`;
+    let courtTex = courtTexCache.get(texKey);
+    if (!courtTex) {
+      courtTex = createBasketballCourtTexture(def.surfaceColor, def.keyColor, def.apronColor);
+      courtTexCache.set(texKey, courtTex);
+    }
+
+    // Raised crisp acrylic court slab (+0.07m above grass so zero grass z-fighting!)
+    const apronL = def.length + 3.2;
+    const apronW = def.width + 2.6;
+    const floor = new THREE.Mesh(
+      new THREE.BoxGeometry(apronL, 0.14, apronW),
+      new THREE.MeshStandardMaterial({
+        map: courtTex,
+        roughness: 0.84,
+        metalness: 0.04,
+      })
+    );
+    floor.position.y = 0.04;
+    floor.receiveShadow = true;
+    cg.add(floor);
+
+    const cosA = Math.cos(def.angle);
+    const sinA = Math.sin(def.angle);
+
+    // Build BOTH regulation 10-foot (3.05m) outdoor gooseneck hoops!
+    const buildHoop = (endSign: -1 | 1): BasketballHoop => {
+      // endSign = -1 is at local x = -length/2 (facing +X inward); +1 is at +length/2 (facing -X inward)
+      const baseX = endSign * (def.length * 0.5 + 0.65);
+      const inwardLocal = -endSign;
+      const hg = new THREE.Group();
+      hg.position.set(baseX, 0.11, 0);
+
+      // Concrete footing pad
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, 0.6), padMat);
+      foot.position.y = 0.06;
+      hg.add(foot);
+
+      // Vertical heavy outdoor pole
+      const pole = new THREE.Mesh(poleGeom, poleMat);
+      pole.position.y = 1.82;
+      pole.castShadow = true;
+      hg.add(pole);
+
+      // Gooseneck horizontal extension arm toward court
+      const arm = new THREE.Mesh(armGeom, poleMat);
+      arm.position.set(inwardLocal * 0.56, 3.42, 0);
+      arm.castShadow = true;
+      hg.add(arm);
+
+      // Backboard
+      const boardLocalX = inwardLocal * 1.12;
+      const board = new THREE.Mesh(boardGeom, boardMat);
+      board.position.set(boardLocalX, 3.42, 0);
+      board.castShadow = true;
+      hg.add(board);
+
+      // Orange regulation 10-foot (3.05m above court top = 3.16m world Y -> 3.05m local!) steel rim
+      const rimLocalX = boardLocalX + inwardLocal * 0.32;
+      const rim = new THREE.Mesh(rimGeom, rimMat);
+      rim.position.set(rimLocalX, 3.05, 0);
+      hg.add(rim);
+
+      // 3D white nylon net (origin at top of net so swish scaling ripples downward!)
+      const net = new THREE.Mesh(netGeom, netMat);
+      net.position.set(rimLocalX, 3.05 - 0.22, 0);
+      hg.add(net);
+
+      cg.add(hg);
+
+      // Compute exact world-space rim & backboard coordinates
+      const rimWorldLocalX = baseX + rimLocalX;
+      const boardWorldLocalX = baseX + boardLocalX;
+      const rimPos = new THREE.Vector3(
+        def.x + rimWorldLocalX * cosA,
+        0.11 + 3.05,
+        def.z + rimWorldLocalX * sinA
+      );
+      const boardPos = new THREE.Vector3(
+        def.x + boardWorldLocalX * cosA,
+        0.11 + 3.42,
+        def.z + boardWorldLocalX * sinA
+      );
+      return {
+        rimPos,
+        inwardX: inwardLocal * cosA,
+        inwardZ: inwardLocal * sinA,
+        boardPos,
+        netMesh: net,
+        swishTimer: 0,
+      };
+    };
+
+    const hoopA = buildHoop(-1);
+    const hoopB = buildHoop(1);
+
+    // Tall chain-link ball-stop fences behind BOTH baselines (sidelines stay wide open for easy walk-on!)
+    const fenceH = 3.4;
+    const fenceW = apronW * 0.88;
+    const fTexClone = fenceTex.clone();
+    fTexClone.needsUpdate = true;
+    fTexClone.repeat.set(Math.round(fenceW * 0.8), 2.5);
+    const fMatEnd = fenceMat.clone();
+    fMatEnd.map = fTexClone;
+    for (const s of [-1, 1] as const) {
+      const fx = s * (apronL * 0.5 + 0.35);
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(fenceW, fenceH), fMatEnd);
+      panel.position.set(fx, fenceH * 0.5 + 0.08, 0);
+      panel.rotation.y = Math.PI * 0.5;
+      cg.add(panel);
+
+      // Fence top rail & posts
+      const topRail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, fenceW, 6), poleMat);
+      topRail.rotation.x = Math.PI * 0.5;
+      topRail.position.set(fx, fenceH + 0.08, 0);
+      cg.add(topRail);
+      for (let pz = -fenceW * 0.5; pz <= fenceW * 0.5 + 0.1; pz += fenceW * 0.25) {
+        const fPost = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, fenceH + 0.1, 6), poleMat);
+        fPost.position.set(fx, fenceH * 0.5 + 0.05, pz);
+        cg.add(fPost);
+      }
+    }
+
+    // Two classic park benches along one sideline + 2 court light poles
+    for (const bx of [-4.2, 4.2]) {
+      const bz = apronW * 0.5 + 1.05;
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 0.48), benchWoodMat);
+      seat.position.set(bx, 0.48, bz);
+      seat.castShadow = true;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.42, 0.07), benchWoodMat);
+      back.position.set(bx, 0.78, bz + 0.22);
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.46), benchLegMat);
+      legL.position.set(bx - 0.85, 0.24, bz);
+      const legR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.46), benchLegMat);
+      legR.position.set(bx + 0.85, 0.24, bz);
+      cg.add(seat, back, legL, legR);
+    }
+
+    // Dual outdoor court floodlight poles (glowing at sunset & night!)
+    for (const lx of [-def.length * 0.35, def.length * 0.35]) {
+      const lz = -(apronW * 0.5 + 0.85);
+      const lPole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 7.6, 6), poleMat);
+      lPole.position.set(lx, 3.8, lz);
+      const lHead = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.35), poleMat);
+      lHead.position.set(lx, 7.55, lz + 0.35);
+      const lGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.24), lampGlowMat);
+      lGlow.rotation.x = Math.PI * 0.42;
+      lGlow.position.set(lx, 7.42, lz + 0.42);
+      cg.add(lPole, lHead, lGlow);
+    }
+
+    group.add(cg);
+    builtCourts.push({
+      ...def,
+      cosA,
+      sinA,
+      hoops: [hoopA, hoopB],
+    });
+  }
+
+  // 2. Recreate all 8 real Revere Tennis Courts (Gibson Park x4, Hill Park x2, North Revere x2)
+  const tennisTex = createTennisCourtTexture();
+  const tennisFloorMat = new THREE.MeshStandardMaterial({
+    map: tennisTex,
+    roughness: 0.84,
+    metalness: 0.04,
+  });
+  const tennisNetMat = new THREE.MeshStandardMaterial({
+    map: netTex,
+    color: 0x1e2429,
+    transparent: true,
+    alphaTest: 0.25,
+    side: THREE.DoubleSide,
+  });
+  const netTapeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+
+  for (const tc of REVERE_TENNIS_COURTS) {
+    const tg = new THREE.Group();
+    tg.position.set(tc.x, 0, tc.z);
+    tg.rotation.y = -tc.angle;
+
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(tc.length + 2.4, 0.12, tc.width + 2.0), tennisFloorMat);
+    floor.position.y = 0.03;
+    floor.receiveShadow = true;
+    tg.add(floor);
+
+    // Tennis net & posts
+    const netW = tc.width + 0.6;
+    const netPanel = new THREE.Mesh(new THREE.PlaneGeometry(netW, 0.96), tennisNetMat);
+    netPanel.rotation.y = Math.PI * 0.5;
+    netPanel.position.set(0, 0.58, 0);
+    const tape = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.07, netW), netTapeMat);
+    tape.position.set(0, 1.07, 0);
+    for (const s of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.15, 6), poleMat);
+      post.position.set(0, 0.62, s * (netW * 0.5));
+      tg.add(post);
+    }
+    tg.add(netPanel, tape);
+    group.add(tg);
+  }
+
+  // 3. Recreate all 12 real Revere Baseball & Softball Diamonds (outfields, clay infields, bases, backstops!)
+  const baseballTex = createBaseballFieldTexture();
+  const baseballMat = new THREE.MeshStandardMaterial({
+    map: baseballTex,
+    transparent: true,
+    alphaTest: 0.25,
+    roughness: 0.92,
+    metalness: 0.02,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+
+  for (const bf of REVERE_BASEBALL_FIELDS) {
+    const bg = new THREE.Group();
+    bg.position.set(bf.x, 0, bf.z);
+    bg.rotation.y = -bf.angle;
+
+    const size = bf.radius * 2.0;
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(size, size), baseballMat);
+    field.rotation.x = -Math.PI * 0.5;
+    field.position.y = 0.042;
+    field.receiveShadow = true;
+    bg.add(field);
+
+    // 3D curved chain-link baseball backstop behind home plate (at local x = -0.34 * size)
+    const homeX = -size * 0.34;
+    const bsH = 4.2;
+    const bsSegments: [number, number, number][] = [
+      [homeX - 3.6, 0, Math.PI * 0.5],
+      [homeX - 2.3, -3.1, Math.PI * 0.25],
+      [homeX - 2.3, 3.1, -Math.PI * 0.25],
+    ];
+    for (const [bx, bz, rot] of bsSegments) {
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(4.4, bsH), fenceMat);
+      panel.position.set(bx, bsH * 0.5, bz);
+      panel.rotation.y = rot;
+      bg.add(panel);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, bsH, 6), poleMat);
+      post.position.set(bx, bsH * 0.5, bz);
+      bg.add(post);
+    }
+    group.add(bg);
+  }
+
+  // 4. Recreate Harry Della Russo Stadium at Hill Park (red oval track, striped turf, goalposts & bleachers!)
+  {
+    const st = DELLA_RUSSO_STADIUM;
+    const sg = new THREE.Group();
+    sg.position.set(st.x, 0, st.z);
+    sg.rotation.y = -st.angle;
+
+    const trackTex = createStadiumTrackTexture();
+    const field = new THREE.Mesh(
+      new THREE.PlaneGeometry(st.length, st.width),
+      new THREE.MeshStandardMaterial({
+        map: trackTex,
+        transparent: true,
+        alphaTest: 0.2,
+        roughness: 0.9,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+    );
+    field.rotation.x = -Math.PI * 0.5;
+    field.position.y = 0.052;
+    field.receiveShadow = true;
+    sg.add(field);
+
+    // Yellow football goalposts at both endzones
+    const goalMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.45 });
+    for (const s of [-1, 1]) {
+      const gx = s * (st.length * 0.31);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 3.05, 6), goalMat);
+      base.position.set(gx, 1.52, 0);
+      const cross = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 5.7, 6), goalMat);
+      cross.rotation.x = Math.PI * 0.5;
+      cross.position.set(gx, 3.05, 0);
+      const upL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 6.2, 6), goalMat);
+      upL.position.set(gx, 6.15, -2.85);
+      const upR = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 6.2, 6), goalMat);
+      upR.position.set(gx, 6.15, 2.85);
+      sg.add(base, cross, upL, upR);
+    }
+
+    // Aluminum home bleachers along the south sideline
+    const bleacherMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b0, roughness: 0.48, metalness: 0.55 });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x767c82, roughness: 0.9 });
+    for (let tier = 0; tier < 5; tier++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(58, 0.65, 1.4), bleacherMat);
+      step.position.set(0, 0.5 + tier * 0.68, st.width * 0.5 + 3.5 + tier * 1.15);
+      step.castShadow = true;
+      step.receiveShadow = true;
+      sg.add(step);
+    }
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(58, 3.8, 0.45), concreteMat);
+    backWall.position.set(0, 1.9, st.width * 0.5 + 9.2);
+    sg.add(backWall);
+
+    group.add(sg);
+  }
+
+  parent.add(group);
+
+  const updateNets = (dt: number) => {
+    for (const c of builtCourts) {
+      for (const h of c.hoops) {
+        if (h.swishTimer > 0) {
+          h.swishTimer = Math.max(0, h.swishTimer - dt);
+          const p = h.swishTimer;
+          const wave = Math.sin(p * 26) * Math.min(1, p * 1.8);
+          h.netMesh.scale.set(1 + Math.abs(wave) * 0.24, 1 - Math.abs(wave) * 0.14, 1 + Math.abs(wave) * 0.24);
+          h.netMesh.rotation.z = wave * 0.22;
+          h.netMesh.rotation.x = Math.cos(p * 22) * Math.min(1, p * 1.5) * 0.14;
+        } else {
+          h.netMesh.scale.set(1, 1, 1);
+          h.netMesh.rotation.set(0, 0, 0);
+        }
+      }
+    }
+  };
+
+  return { courts: builtCourts, updateNets };
+}

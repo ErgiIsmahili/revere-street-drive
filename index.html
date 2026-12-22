@@ -57,12 +57,35 @@
       <div class="mode-controls">
         <button id="btn-mode-roam" class="hud-btn active" type="button" title="Free Roam around Revere">Roam</button>
         <button id="btn-mode-run" class="hud-btn" type="button" title="Timed Coastal Checkpoint Race">Race</button>
+        <button id="btn-exit-car" class="hud-btn" type="button" title="Step Out / Enter Car (E)">Walk</button>
         <button id="btn-cam-cycle" class="hud-btn" type="button" title="Switch Camera View (C)">Cam</button>
-        <button id="btn-fast-travel" class="hud-btn" type="button" title="Jump to Revere Streets &amp; Houses">Jump ▾</button>
+        <button id="btn-fast-travel" class="hud-btn" type="button" title="Jump to Revere Streets &amp; Basketball Courts">Jump ▾</button>
         <button id="btn-settings" class="hud-btn" type="button" title="Garage, Map Layer &amp; Atmosphere">Garage</button>
-        <button id="btn-audio" class="hud-btn icon-btn" type="button" aria-label="Toggle engine sound" title="Toggle Sound (U)">🔇</button>
+        <button id="btn-audio" class="hud-btn icon-btn" type="button" aria-label="Toggle sound" title="Toggle Sound (U)">🔇</button>
       </div>
     </header>
+
+    <!-- Basketball Court Scoreboard & Shot Meter HUD -->
+    <div id="hoops-hud" class="hoops-hud hidden">
+      <div class="hoops-board">
+        <span id="hoops-court-name" class="hoops-title">🏀 Hill Park Courts</span>
+        <div class="hoops-divider"></div>
+        <div class="hoops-stat"><span class="hoops-label">PTS</span><span id="hoops-score" class="hoops-val tabular">0</span></div>
+        <div class="hoops-stat"><span class="hoops-label">FG</span><span id="hoops-fg" class="hoops-val tabular">0/0</span></div>
+        <div class="hoops-stat"><span class="hoops-label">STREAK</span><span id="hoops-streak" class="hoops-val tabular">0</span></div>
+        <div id="hoops-timer-wrap" class="hoops-stat hidden"><span class="hoops-label">TIME</span><span id="hoops-timer" class="hoops-val tabular">60.0</span></div>
+        <button id="btn-shootout" class="hoops-action-btn" type="button">60s Game</button>
+      </div>
+      <div id="shot-meter-wrap" class="shot-meter-wrap hidden">
+        <span id="shot-range-tag" class="shot-range-tag">2PT</span>
+        <div class="shot-meter-track">
+          <div id="shot-meter-green" class="shot-meter-green"></div>
+          <div id="shot-meter-needle" class="shot-meter-needle"></div>
+        </div>
+        <span class="shot-tip">RELEASE IN GREEN</span>
+      </div>
+      <div id="hoops-callout" class="hoops-callout hidden">SWISH! +3</div>
+    </div>
 
     <!-- Checkpoint Race Banner -->
     <div id="race-hud" class="race-hud hidden">

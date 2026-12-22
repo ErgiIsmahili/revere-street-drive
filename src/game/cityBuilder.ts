@@ -43,6 +43,12 @@ import {
   isTwoHalfCommercialStyle,
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
+import {
+  BuiltBasketballCourt,
+  buildRevereParksAndCourts,
+  isInsideAthleticArea,
+  isNearBasketballCourt,
+} from './parksAndCourts';
 import aerialMapUrl from '../assets/revere-aerial.jpg';
 
 export type MapLayerMode = 'hybrid' | 'satellite' | 'street';
@@ -425,6 +431,7 @@ export interface CityWorld {
   roadsMesh: THREE.Group;
   sidewalksMesh: THREE.Group;
   getWalkSurfaceY: (x: number, z: number) => number;
+  basketballCourts: BuiltBasketballCourt[];
   aerialGround: THREE.Mesh;
   vectorGround: THREE.Mesh;
   oceanMesh: THREE.Mesh;
@@ -3380,12 +3387,13 @@ function buildParkTrees(
   const canPlaceTree = (x: number, z: number): boolean => {
     if (isOceanCoordinate(x, z)) return false;
     if (x > getCoastXAtZ(z) - 45) return false; // Stay off sandy beach & seawall
+    if (isInsideAthleticArea(x, z, 4.5)) return false; // STRICT: NEVER plant trees inside courts, baseball diamonds, or stadium!
     if (roadGrid.minCurbClearance(x, z) < 3.4) return false; // STRICT: at least 3.4m clear of EVERY road curb!
     if (collider.resolveCircle(x, z, 2.5).hit) return false; // STRICT: clear of EVERY house & porch!
     return true;
   };
 
-  // 1. Park groves
+  // 1. Park groves — line real park perimeters while keeping athletic courts & ballfields 100% open!
   for (const poly of REVERE_CITY.parks) {
     if (poly.length < 3) continue;
     let cx = 0;
@@ -3396,10 +3404,11 @@ function buildParkTrees(
     }
     cx /= poly.length;
     cz /= poly.length;
+    if (isInsideAthleticArea(cx, cz, 1.0)) continue;
     const count = Math.min(10, Math.max(3, Math.floor(poly.length / 2)));
     for (let i = 0; i < count && spots.length < 520; i++) {
       const p = poly[Math.floor(rand() * poly.length)];
-      const mix = 0.2 + rand() * 0.6;
+      const mix = 0.68 + rand() * 0.26; // Natural park-edge shade trees (never center of fields!)
       const tx = cx + (p[0] - cx) * mix;
       const tz = cz + (p[1] - cz) * mix;
       if (!canPlaceTree(tx, tz)) continue;
@@ -3530,6 +3539,13 @@ function buildAuditedFencesAndBarriers(
       const len = Math.hypot(dx, dz);
       if (len < 0.25) continue;
 
+      const mx = (ax + bx) * 0.5;
+      const mz = (az + bz) * 0.5;
+
+      // Keep all 13 playable Revere basketball courts open for pedestrian walk-in access
+      // (parksAndCourts.ts renders dedicated open-sideline baseline backstop fences!)
+      if ((kind === 0 || kind === 1) && isNearBasketballCourt(mx, mz, 7.5)) continue;
+
       // Register solid physical barrier collision (verified >= +1.25m clear of all road curbs)
       collider.addBarrierSegment(ax, az, bx, bz);
 
@@ -3537,8 +3553,6 @@ function buildAuditedFencesAndBarriers(
       const tz = dz / len;
       const nx = -tz;
       const nz = tx;
-      const mx = (ax + bx) * 0.5;
-      const mz = (az + bz) * 0.5;
 
       if (kind === 0 || kind === 1) {
         // Galvanized chain-link fence (k=0 standard 2.0-2.2m, k=1 tall 3.4m athletic/stadium)
@@ -4238,11 +4252,23 @@ export async function buildRevereWorld(
   const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks(roadGrid, collider);
   group.add(sidewalksMesh, roadsMesh);
 
+  const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
+  const parksAndCourts = buildRevereParksAndCourts(group, lampGlowMaterial);
+
   const getWalkSurfaceY = (x: number, z: number): number => {
+    for (const c of parksAndCourts.courts) {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const lx = dx * c.cosA + dz * c.sinA;
+      const lz = -dx * c.sinA + dz * c.cosA;
+      if (Math.abs(lx) < c.length * 0.5 + 1.8 && Math.abs(lz) < c.width * 0.5 + 1.5) {
+        return 0.11; // Standing flush on painted basketball court floor
+      }
+    }
     const clear = roadGrid.minCurbClearance(x, z);
     if (clear < 0.05) return 0.10; // Stepping across road asphalt at an intersection crosswalk
     if (clear < 4.2) return SIDEWALK_HEIGHT; // Standing flush on raised concrete sidewalk / promenade
-    return 0.05; // Off-sidewalk lawn / beach sand
+    return 0.05; // Off-sidewalk lawn / park grass / beach sand
   };
 
   buildBrandedBuildings(buildingsGroup);
@@ -4252,7 +4278,6 @@ export async function buildRevereWorld(
   buildResidentialYards(group, roadGrid, collider, foliageTex);
   buildParkedCars(group, roadGrid, collider);
 
-  const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
   const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider);
   buildParkTrees(group, roadGrid, collider, foliageTex);
   buildAuditedFencesAndBarriers(group, collider);
@@ -4323,8 +4348,9 @@ export async function buildRevereWorld(
     );
   };
 
-  const update = (_dt: number, elapsed: number) => {
+  const update = (dt: number, elapsed: number) => {
     oceanShader.uniforms.uTime.value = elapsed;
+    parksAndCourts.updateNets(dt);
 
     const cycle = elapsed % 10;
     trafficSignals.greenMat.color.setHex(cycle < 5.5 ? 0x22c55e : 0x0d2b18);
@@ -4347,6 +4373,7 @@ export async function buildRevereWorld(
     roadsMesh,
     sidewalksMesh,
     getWalkSurfaceY,
+    basketballCourts: parksAndCourts.courts,
     aerialGround,
     vectorGround,
     oceanMesh,

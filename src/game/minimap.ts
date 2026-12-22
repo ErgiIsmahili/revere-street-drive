@@ -1,4 +1,5 @@
 import { REVERE_CITY, REVERE_LANDMARKS } from '../data/revereCity';
+import { REVERE_BASKETBALL_COURTS } from './parksAndCourts';
 
 export class MinimapRenderer {
   private canvas: HTMLCanvasElement;
@@ -102,10 +103,11 @@ export class MinimapRenderer {
   }
 
   public render(
-    carX: number,
-    carZ: number,
-    carHeading: number,
-    checkpoint: { x: number; z: number } | null
+    focusX: number,
+    focusZ: number,
+    focusHeading: number,
+    checkpoint: { x: number; z: number } | null,
+    parkedCar?: { x: number; z: number } | null
   ): void {
     const ctx = this.ctx;
     const size = this.canvas.width;
@@ -123,31 +125,57 @@ export class MinimapRenderer {
     ctx.fillStyle = '#0e1620';
     ctx.fillRect(0, 0, size, size);
 
-    // Rotate map around car heading so "up" is always forward
+    // Rotate map around player/car heading so "up" is always forward
     ctx.translate(half, half);
-    ctx.rotate(-carHeading);
+    ctx.rotate(-focusHeading);
 
     const zoom = 0.86;
-    const px = (carX + worldW / 2) * this.cacheScale;
-    const py = (carZ + worldD / 2) * this.cacheScale;
+    const px = (focusX + worldW / 2) * this.cacheScale;
+    const py = (focusZ + worldD / 2) * this.cacheScale;
 
     ctx.scale(zoom, zoom);
     ctx.drawImage(this.mapCache, -px, -py);
 
+    // Highlight all 13 real Revere basketball courts in bright basketball orange!
+    for (const court of REVERE_BASKETBALL_COURTS) {
+      const cx = (court.x - focusX) * this.cacheScale;
+      const cz = (court.z - focusZ) * this.cacheScale;
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.arc(cx, cz, 4.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff7ed';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+
     // Landmark pins
     for (const lm of REVERE_LANDMARKS) {
-      const lx = (lm.x - carX) * this.cacheScale;
-      const lz = (lm.z - carZ) * this.cacheScale;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      const lx = (lm.x - focusX) * this.cacheScale;
+      const lz = (lm.z - focusZ) * this.cacheScale;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
       ctx.beginPath();
-      ctx.arc(lx, lz, 2.6, 0, Math.PI * 2);
+      ctx.arc(lx, lz, 2.2, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Show parked car marker in cyan when walking on foot!
+    if (parkedCar) {
+      const pcx = (parkedCar.x - focusX) * this.cacheScale;
+      const pcz = (parkedCar.z - focusZ) * this.cacheScale;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(pcx, pcz, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
     }
 
     // Active checkpoint beacon
     if (checkpoint) {
-      const cx = (checkpoint.x - carX) * this.cacheScale;
-      const cz = (checkpoint.z - carZ) * this.cacheScale;
+      const cx = (checkpoint.x - focusX) * this.cacheScale;
+      const cz = (checkpoint.z - focusZ) * this.cacheScale;
       ctx.fillStyle = '#f5b942';
       ctx.beginPath();
       ctx.arc(cx, cz, 5.5, 0, Math.PI * 2);
