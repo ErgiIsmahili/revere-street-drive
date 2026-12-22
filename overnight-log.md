@@ -10,7 +10,7 @@
 - [x] **Cycle 5:** GLTF/GLB Asset Pipeline (`AssetManager.ts` with `GLTFLoader` + `DRACOLoader` + `MeshoptDecoder` + Instanced GLB helper) + curated CC0 `.glb` models in `public/models/` with procedural fallbacks
 - [x] **Cycle 6:** Next-Gen Lighting, HDRI PMREM environment, physical coastal Rayleigh/Mie sky & aerial haze, tight player-locked PCFSoft shadows, cobra-head streetlights & auto-fading beacons
 - [x] **Cycle 7:** Hero 3D GLB Vehicles (clearcoat, glass, chrome, lights, spinning wheels), Animated Characters, Instanced 3D Trees with wind sway & Street Clutter
-- [ ] **Cycle 8:** Architectural Depth (interior mapping shader on windows, contact AO), PBR Roads (tire wear & wet-road puddle reflections), & Selective Bloom/Post-Processing polish
+- [x] **Cycle 8:** Architectural Depth (interior mapping shader on windows, contact AO), PBR Roads (tire wear & wet-road puddle reflections), & Selective Bloom/Post-Processing polish
 - [ ] **Cycle 9:** Playable Basketball Overhaul (real 3D rim/backboard/net physics, live rebounds, dynamic court camera, layups/dunks, 1v1 AI defender, 3-Point Contest & Around the World)
 - [ ] **Cycle 10:** Playable Tennis Engine & AI across all 8 Revere Courts (auto-racket, Tennis HUD, topspin/slice/lob Magnus physics, net-tape & line-call detection, AI opponent & match scoring)
 - [ ] **Cycle 11:** Living Revere World & Signal-Obeying Traffic (AI stops at live red lights/STOP signs/crosswalks, vehicle suspension roll/pitch, enterable parked cars, MBTA Blue Line trains, Logan overhead planes, shoreline surf foam & seagulls)
@@ -135,3 +135,17 @@
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Visual Verification:** Visually inspected Broadway & Golden Hour Revere Beach screenshots; caught & fixed `ferrari_ao.png` blending (`MultiplyBlending`), confirmed grounded shadows, vivid Rosso Corsa clearcoat, and tinted GLB pedestrians.
 - **Next Recommended Task:** **Cycle 8 — Architectural Depth (Interior Mapping & Ground Contact AO), PBR Wet-Road Puddle Sheen & Selective Bloom Polish**.
+
+---
+
+## Cycle 8 — Architectural Depth, Parallax Interior Mapping, Foundation AO & Wet-Road Puddles
+- **Status:** PASS
+- **Changes:**
+  - Injected **Parallax 3D Cube-Room Interior Mapping** + **Building Foundation Contact AO** (`smoothstep(0.0, 1.35, worldPos.y)`) into all 42 building facade materials in [`src/game/cityBuilder.ts`](src/game/cityBuilder.ts) via `onBeforeCompile` (masked by `roughnessMap` glass pixels, sharing just 2 compiled shader programs).
+  - Injected **PBR Wet-Road Puddle Reflections** (`uRoadWetness` modulated per Day / Golden Hour / Midnight Neon) and longitudinal tire-track polish into `roadMat.onBeforeCompile` in [`src/game/cityBuilder.ts`](src/game/cityBuilder.ts) (sharing 1 shader program across all road styles).
+- **Metrics (Cycle 7 → Cycle 8):**
+  - `avgDrawCalls`: **884.0 → 791.0** (**-57.5% vs baseline!**)
+  - `avgTriangles`: **931,940 → 910,816** | `wallLoadMs`: **27,898 ms** (**-50.5% vs baseline!**)
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Visual Verification:** Verified grounded building foundation AO, parallax lit/shaded room interiors on Broadway & Revere Beach windows, and glossy sunset puddles shimmering on Revere Beach Blvd asphalt.
+- **Next Recommended Task:** **Cycle 9 — Playable Basketball Overhaul (real 3D rim/backboard/net physics, live rebounds, dynamic court camera, layups/dunks, crossover move, 1v1 AI defender, 3-Point Contest & Around the World)**.

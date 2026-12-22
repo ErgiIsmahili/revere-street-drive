@@ -1313,7 +1313,8 @@ function appendFlatDisc(
 function buildRoadsAndSidewalks(
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
-  chunkMgr: SpatialChunkManager
+  chunkMgr: SpatialChunkManager,
+  roadWetnessUniform: { value: number }
 ): { roadsMesh: THREE.Group; sidewalksMesh: THREE.Group } {
   const roadBufByStyle: Record<RoadMarkingStyle, ReturnType<typeof createBuffers>> = {
     local: createBuffers(),
@@ -1914,10 +1915,66 @@ function buildRoadsAndSidewalks(
       normalScale: new THREE.Vector2(isMajor ? 0.85 : 0.8, isMajor ? 0.85 : 0.8),
       roughness: isMajor ? 0.94 : 0.95,
       metalness: isMajor ? 0.12 : 0.08,
-      envMapIntensity: isMajor ? 1.38 : 1.22,
+      envMapIntensity: isMajor ? 1.48 : 1.28,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     });
+    roadMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uRoadWetness = roadWetnessUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vRevereRoadPos;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vRevereRoadPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vRevereRoadPos;
+          uniform float uRoadWetness;
+          float rvRoadHash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+          }
+          float rvRoadNoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(rvRoadHash(i), rvRoadHash(i + vec2(1.0, 0.0)), f.x),
+              mix(rvRoadHash(i + vec2(0.0, 1.0)), rvRoadHash(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          float rvPudN = rvRoadNoise(vRevereRoadPos.xz * 0.065) * 0.65 + rvRoadNoise(vRevereRoadPos.xz * 0.19) * 0.35;
+          float rvPuddle = smoothstep(0.54, 0.78, rvPudN) * uRoadWetness;
+          diffuseColor.rgb *= mix(1.0, 0.64, rvPuddle);`
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          #ifdef USE_MAP
+            float rvTrack = 1.0 - smoothstep(0.04, 0.18, abs(fract(vMapUv.x * 2.0) - 0.5));
+            roughnessFactor *= mix(1.0, 0.86, rvTrack);
+          #endif
+          roughnessFactor = mix(roughnessFactor, 0.065, rvPuddle);`
+        )
+        .replace(
+          '#include <metalnessmap_fragment>',
+          `#include <metalnessmap_fragment>
+          metalnessFactor = mix(metalnessFactor, 0.36, rvPuddle);`
+        );
+    };
+    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v1';
     buildChunkedBufferMeshes(buf, roadMat, roadsMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 380,
       fixWinding: true,
@@ -3938,12 +3995,14 @@ export async function buildRevereWorld(
     collider.add({ minX, maxX, minZ, maxZ, pts: b.p, addr: b.n || b.ad });
   }
 
+  const interiorGlowUniform = { value: 0.55 };
   const buildingMaterials: THREE.MeshStandardMaterial[] = [];
   for (let s = 0; s < FACADE_STYLE_COUNT; s++) {
     if (wallBatches[s].indices.length === 0) continue;
     const { map, emissiveMap, roughnessMap, normalMap } = createBuildingFacadeTextures(s);
     const isGlassTower = s === 0 || s === 2;
     const isMetal = s === 9;
+    const isTint = isPhotoTintStyle(s);
     const mat = new THREE.MeshStandardMaterial({
       map,
       roughnessMap,
@@ -3954,20 +4013,74 @@ export async function buildRevereWorld(
       emissiveIntensity: 0.12,
       roughness: 1.0,
       metalness: isGlassTower ? 0.38 : isMetal ? 0.44 : 0.12,
-      envMapIntensity: isGlassTower ? 1.52 : 1.24,
+      envMapIntensity: isGlassTower ? 1.56 : 1.28,
     });
-    if (isPhotoTintStyle(s)) {
+    if (isTint) {
       mat.vertexColors = true;
-      mat.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <color_fragment>',
-          `#ifdef USE_COLOR
-             float sidingMask = texture2D(roughnessMap, vRoughnessMapUv).r;
-             diffuseColor.rgb *= mix(vec3(1.0), vColor * ${(1 / PHOTO_TINT_BASE_LINEAR).toFixed(4)}, sidingMask);
-           #endif`
-        );
-      };
     }
+    const tintSnippet = isTint
+      ? `#ifdef USE_COLOR
+           float sidingMask = texture2D(roughnessMap, vRoughnessMapUv).r;
+           diffuseColor.rgb *= mix(vec3(1.0), vColor * ${(1 / PHOTO_TINT_BASE_LINEAR).toFixed(4)}, sidingMask);
+         #endif`
+      : '';
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uInteriorGlow = interiorGlowUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vRevereBldgPos;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vRevereBldgPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vRevereBldgPos;
+          uniform float uInteriorGlow;
+          float rvBldgHash(vec3 p) {
+            return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+          }`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `${tintSnippet}
+          float rvBaseAo = mix(0.68, 1.0, smoothstep(0.0, 1.35, vRevereBldgPos.y));
+          diffuseColor.rgb *= rvBaseAo;
+          float rvRoughSample = texture2D(roughnessMap, vRoughnessMapUv).r;
+          float rvGlassMask = 1.0 - smoothstep(0.18, 0.44, rvRoughSample);
+          vec3 rvRoomEmit = vec3(0.0);
+          if (rvGlassMask > 0.02) {
+            vec3 rvView = normalize(vRevereBldgPos - cameraPosition);
+            vec3 rvCellId = floor(vRevereBldgPos * vec3(0.27, 0.30, 0.27));
+            float rvRoomSeed = rvBldgHash(rvCellId);
+            float rvHoriz = fract((vRevereBldgPos.x + vRevereBldgPos.z) * 0.27 + (rvView.x + rvView.z) * 0.22);
+            float rvVert = clamp(fract(vRevereBldgPos.y * 0.30) + rvView.y * 0.28, 0.0, 1.0);
+            float rvBackWall = smoothstep(0.12, 0.32, rvHoriz) * (1.0 - smoothstep(0.68, 0.88, rvHoriz));
+            float rvCeiling = smoothstep(0.74, 0.92, rvVert);
+            float rvFloor = 1.0 - smoothstep(0.08, 0.24, rvVert);
+            vec3 rvWallTone = mix(vec3(0.18, 0.22, 0.28), vec3(0.42, 0.35, 0.27), step(0.45, rvRoomSeed));
+            vec3 rvRoomCol = rvWallTone * (0.48 + 0.52 * rvBackWall);
+            rvRoomCol += vec3(0.28, 0.26, 0.22) * rvCeiling * (0.35 + 0.65 * step(0.52, rvRoomSeed));
+            rvRoomCol *= mix(1.0, 0.55, rvFloor);
+            diffuseColor.rgb = mix(diffuseColor.rgb, rvRoomCol, rvGlassMask * 0.56);
+            float rvIsLit = step(0.54, rvRoomSeed);
+            vec3 rvLampColor = mix(vec3(1.0, 0.82, 0.54), vec3(0.84, 0.91, 1.0), step(0.84, rvRoomSeed));
+            rvRoomEmit = rvLampColor * rvIsLit * (0.28 + 0.72 * rvCeiling + 0.35 * rvBackWall) * rvGlassMask;
+          }`
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance += rvRoomEmit * uInteriorGlow;`
+        );
+    };
+    mat.customProgramCacheKey = () => (isTint ? 'revere-bldg-tint-v2' : 'revere-bldg-plain-v2');
     buildingMaterials.push(mat);
     buildChunkedBufferMeshes(wallBatches[s], mat, buildingsGroup, chunkMgr, finalizeGeometry, {
       chunkSize: 540,
@@ -4087,7 +4200,13 @@ export async function buildRevereWorld(
   const roadGrid = new RoadClearanceGrid();
   const foliageTex = createTreeFoliageTexture();
 
-  const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks(roadGrid, collider, chunkMgr);
+  const roadWetnessUniform = { value: 0.55 };
+  const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks(
+    roadGrid,
+    collider,
+    chunkMgr,
+    roadWetnessUniform
+  );
   group.add(sidewalksMesh, roadsMesh);
 
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
@@ -4167,6 +4286,8 @@ export async function buildRevereWorld(
     for (const mat of buildingMaterials) {
       mat.emissiveIntensity = emitLevel;
     }
+    interiorGlowUniform.value = time === 'night' ? 1.15 : time === 'golden' ? 0.56 : 0.12;
+    roadWetnessUniform.value = time === 'night' ? 0.82 : time === 'golden' ? 0.62 : 0.16;
     if (time === 'night') {
       lampGlowMaterial.color.setRGB(1.85, 1.48, 0.88);
       lampPoolMat.opacity = 0.44;
