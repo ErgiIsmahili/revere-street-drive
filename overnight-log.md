@@ -291,3 +291,25 @@
   - `avgDrawCalls`: **683.0** (Broadway **1,076**, Beach St **622**, Hill Park **511**) | `avgTriangles`: **938,422** | `geometries`: **1,100**
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Next Recommended Task:** **Cycle 18 — Final Wave 2 Audit & Verification** (`tsc`, `build:single`, `build`, E2E Playwright audit exercising Revere PD Cruiser + Paint Respray + FM Radio + Coastal Rain + Basketball shot-arc/trail + Tennis serve/bounce flash, visual screenshot inspection, and Wave 2 summary).
+
+---
+
+## Cycle 18 — Final Wave 2 Audit & End-to-End Verification
+- **Status:** PASS (ALL 18 CYCLES GREEN)
+- **Verification Results:**
+  - `npx tsc --noEmit`: **0 errors**
+  - `npm run build:single`: **PASS** (`dist-single/index.html`, 7,203 kB self-contained offline build)
+  - `npm run build`: **PASS** (`dist/` production bundle + local `./draco/` decoders + `./models/*.glb`)
+  - Headless Playwright Wave 2 E2E Audit: Revere PD Cruiser + Siren & HDR Lightbar + Paint Respray + Revere FM Radio + Vice Sunset Coastal Rain + Basketball `1v1 AI` 3D shot-arc preview + Tennis `Casual` serve & optic-yellow ball trail + 2 new 1-tap `🎾` landmarks → **`bball_ok=True`, `tennis_ok=True`, `tennis_landmarks=2`, `errors=[]`**!
+  - Visual check (`11-cruiser-coastal-rain.png`, `12-basketball-arc.png`, `13-tennis-rally.png`, `01..06*.png`): verified glowing Revere PD lightbar + mirror-wet rain puddles + slanted sunset rain streaks, crisp 3D basketball shot-arc dots, and live optic-yellow tennis ball trail clearing the net with zero HUD overlaps and zero errors.
+
+### Full Overnight Loop Progress (Baseline → Wave 1 → Wave 2 / Cycle 18)
+| Metric | Baseline (Cycle 1) | Wave 1 (Cycle 12) | Wave 2 Final (Cycle 18) | Total Delta |
+|---|---:|---:|---:|---:|
+| Cold Startup (`startupMs`) | 41,493 ms | 26,567 ms | **24,142 ms** | **-41.8%** |
+| Wall Load (`wallLoadMs`) | 56,303 ms | 27,298 ms | **24,922 ms** | **-55.7%** |
+| Avg Draw Calls / Frame | 1,861.5 (peak 2,647) | 836.2 | **683.0** *(Broadway 1,076)* | **-63.3%** |
+| Avg Triangles / Frame | 3,763,338 | 923,476 | **938,422** *(with GLB Ferrari + Hero Landmarks)* | **-75.1%** |
+| Geometries / Textures | 1,690 / 419 | 1,225 / 265 | **1,100 / 283** | **-34.9% / -32.5%** |
+| Console / Page / WebGL Errors | 0 / 0 / 0 | 0 / 0 / 0 | **0 / 0 / 0** | **0 regressions** |
+| Mobile HUD (`390×844`) | OK | OK | **OK** | **Verified** |
