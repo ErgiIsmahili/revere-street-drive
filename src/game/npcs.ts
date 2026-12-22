@@ -77,10 +77,19 @@ function shortestAngleDiff(from: number, to: number): number {
   return d - Math.PI;
 }
 
+interface SidewalkSegment {
+  road: RoadData;
+  segIdx: number;
+  mx: number;
+  mz: number;
+  len: number;
+}
+
 export class NpcSystem {
   public group = new THREE.Group();
   private agents: NpcAgent[] = [];
   private roadList: RoadData[] = [];
+  private sidewalkSegments: SidewalkSegment[] = [];
   private recycleTimer = 0;
   private getWalkSurfaceY: (x: number, z: number) => number;
   private maxVisibleDist = 125;
@@ -126,6 +135,21 @@ export class NpcSystem {
       }
       return len >= 26;
     });
+    for (const r of this.roadList) {
+      for (let si = 0; si < r.p.length - 1; si++) {
+        const a = r.p[si];
+        const b = r.p[si + 1];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len < 8) continue;
+        this.sidewalkSegments.push({
+          road: r,
+          segIdx: si,
+          mx: (a[0] + b[0]) * 0.5,
+          mz: (a[1] + b[1]) * 0.5,
+          len,
+        });
+      }
+    }
 
     const shadowMat = new THREE.MeshBasicMaterial({
       map: createRadialGradientTexture(
@@ -348,7 +372,8 @@ export class NpcSystem {
     ];
     for (let idx = 0; idx < this.agents.length; idx++) {
       const a = this.agents[idx];
-      const variant: HumanVariant = idx % 2 === 0 ? 'male' : 'female';
+      const variant: HumanVariant =
+        idx % 3 === 0 ? 'male' : idx % 3 === 1 ? 'female' : 'athlete_female';
       const heightM = (variant === 'male' ? 1.74 : 1.65) + ((idx * 17) % 12) * 0.012;
       const actor = new RiggedHumanActor(
         variant,
@@ -370,15 +395,26 @@ export class NpcSystem {
 
   private placeNear(agent: NpcAgent, px: number, pz: number, initial = false): void {
     // Recycled NPCs spawn outside visible ring so they walk smoothly into view
-    const minDist = initial ? 20 : 120;
-    const maxDist = initial ? 165 : 175;
+    const minDist = initial ? 22 : 122;
+    const maxDist = initial ? 165 : 178;
 
     if (agent.role === 'beach') {
-      const targetZ = pz + (Math.random() - 0.5) * 360;
-      const coastX = getCoastXAtZ(targetZ);
-      const bx = coastX - 24 - Math.random() * 20;
-      const d = Math.hypot(bx - px, targetZ - pz);
-      if (d >= minDist && d <= maxDist + 60) {
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const targetZ = pz + (Math.random() - 0.5) * 340;
+        const coastX = getCoastXAtZ(targetZ);
+        const bx = coastX - 20 - Math.random() * 24;
+        const d = Math.hypot(bx - px, targetZ - pz);
+        if (d < minDist || d > maxDist + 55) continue;
+        let tooClose = false;
+        for (let j = 0; j < this.agents.length; j++) {
+          const o = this.agents[j];
+          if (o === agent || (!o.road && o.beachAnchorX === 0 && o.beachAnchorZ === 0)) continue;
+          if (Math.hypot(o.renderX - bx, o.renderZ - targetZ) < 16) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
         agent.beachAnchorX = bx;
         agent.beachAnchorZ = targetZ;
         agent.x = bx;
@@ -401,82 +437,181 @@ export class NpcSystem {
       }
     }
 
-    let bestRoad: RoadData | null = null;
-    let bestSeg = 0;
-    for (let k = 0; k < 60; k++) {
-      const road = this.roadList[Math.floor(Math.random() * this.roadList.length)];
-      if (!road || road.p.length < 2) continue;
-      const seg = Math.floor(Math.random() * (road.p.length - 1));
-      const a = road.p[seg];
-      const b = road.p[seg + 1];
-      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 3) continue;
-      const mx = (a[0] + b[0]) * 0.5;
-      const mz = (a[1] + b[1]) * 0.5;
-      const d = Math.hypot(mx - px, mz - pz);
-      if (d >= minDist && d <= maxDist) {
-        bestRoad = road;
-        bestSeg = seg;
-        break;
+    // Count active NPCs per angular octant around (px, pz) for unified 360-degree sidewalk distribution
+    const octantCounts = [0, 0, 0, 0, 0, 0, 0, 0];
+    const getOctant = (x: number, z: number) => {
+      const ang = Math.atan2(z - pz, x - px) + Math.PI; // 0..2PI
+      return Math.min(7, Math.floor((ang / (Math.PI * 2)) * 8));
+    };
+    for (let j = 0; j < this.agents.length; j++) {
+      const o = this.agents[j];
+      if (o === agent || !o.road) continue;
+      if (Math.hypot(o.renderX - px, o.renderZ - pz) <= maxDist + 30) {
+        octantCounts[getOctant(o.renderX, o.renderZ)]++;
       }
     }
 
-    if (!bestRoad) {
-      let closestD = Infinity;
-      for (let i = 0; i < this.roadList.length; i += 4) {
-        const road = this.roadList[i];
-        const p0 = road.p[0];
-        const d = Math.hypot(p0[0] - px, p0[1] - pz);
-        if (d >= minDist * 0.7 && d < closestD) {
-          closestD = d;
-          bestRoad = road;
-          bestSeg = 0;
+    // Collect candidate sidewalk segments inside the target spatial ring, bucketed by octant
+    const buckets: SidewalkSegment[][] = [[], [], [], [], [], [], [], []];
+    const minDistSq = minDist * minDist;
+    const maxDistSq = maxDist * maxDist;
+    for (let i = 0; i < this.sidewalkSegments.length; i++) {
+      const seg = this.sidewalkSegments[i];
+      const dx = seg.mx - px;
+      const dz = seg.mz - pz;
+      const dSq = dx * dx + dz * dz;
+      if (dSq >= minDistSq && dSq <= maxDistSq) {
+        buckets[getOctant(seg.mx, seg.mz)].push(seg);
+      }
+    }
+
+    // Order octants from least populated -> most populated (with tiny random tie-break)
+    const octantOrder = [0, 1, 2, 3, 4, 5, 6, 7].sort(
+      (a, b) => octantCounts[a] - octantCounts[b] || Math.random() - 0.5
+    );
+
+    const hasSpacing = (x: number, z: number, minSepSq: number): boolean => {
+      for (let j = 0; j < this.agents.length; j++) {
+        const o = this.agents[j];
+        if (o === agent || (!o.road && o.beachAnchorX === 0 && o.beachAnchorZ === 0)) continue;
+        const dx = o.renderX - x;
+        const dz = o.renderZ - z;
+        if (dx * dx + dz * dz < minSepSq) return false;
+      }
+      return true;
+    };
+
+    const isSegmentSideFree = (road: RoadData, segIdx: number, side: 1 | -1): boolean => {
+      for (let j = 0; j < this.agents.length; j++) {
+        const o = this.agents[j];
+        if (o === agent || o.road !== road) continue;
+        if (o.segIdx === segIdx && o.side === side) return false;
+      }
+      return true;
+    };
+
+    // Two-pass allocation: strict 16m spacing + unique (road, segIdx, side), then relax to 10m if ring is dense
+    const tryPick = (minSep: number, requireUniqueSide: boolean): boolean => {
+      const minSepSq = minSep * minSep;
+      for (let oi = 0; oi < 8; oi++) {
+        const list = buckets[octantOrder[oi]];
+        if (list.length === 0) continue;
+        const tries = Math.min(list.length, 28);
+        const startOffset = Math.floor(Math.random() * list.length);
+        for (let k = 0; k < tries; k++) {
+          const seg = list[(startOffset + k * 7) % list.length];
+          const a = seg.road.p[seg.segIdx];
+          const b = seg.road.p[seg.segIdx + 1];
+          const dx = b[0] - a[0];
+          const dz = b[1] - a[1];
+          const len = seg.len || 1;
+          const nx = -dz / len;
+          const nz = dx / len;
+          const { leftW, rightW } = getSegmentSidewalkWidths(seg.road, nx);
+          let side: 1 | -1;
+          if (leftW <= 0.1 && rightW > 0.1) side = 1;
+          else if (rightW <= 0.1 && leftW > 0.1) side = -1;
+          else side = Math.random() > 0.5 ? 1 : -1;
+
+          if (requireUniqueSide && !isSegmentSideFree(seg.road, seg.segIdx, side)) continue;
+
+          const t = 0.15 + Math.random() * 0.7;
+          const sideW = side === 1 ? rightW : leftW;
+          const sidewalkOff = getEffectiveRoadWidth(seg.road) * 0.5 + Math.max(0.55, sideW * 0.5);
+          const offX = nx * side * sidewalkOff;
+          const offZ = nz * side * sidewalkOff;
+          const cx = a[0] + dx * t + offX;
+          const cz = a[1] + dz * t + offZ;
+
+          if (!hasSpacing(cx, cz, minSepSq)) continue;
+
+          agent.road = seg.road;
+          agent.segIdx = seg.segIdx;
+          agent.t = t;
+          agent.dir = Math.random() > 0.5 ? 1 : -1;
+          agent.side = side;
+          agent.offX = offX;
+          agent.offZ = offZ;
+          agent.x = cx;
+          agent.z = cz;
+          agent.renderX = cx;
+          agent.renderZ = cz;
+          agent.renderY = this.getWalkSurfaceY(cx, cz);
+          agent.targetSurfaceY = agent.renderY;
+          agent.dodgeX = 0;
+          agent.dodgeZ = 0;
+          agent.targetDodgeX = 0;
+          agent.targetDodgeZ = 0;
+          agent.dodgeTimer = 0;
+          agent.heading = Math.atan2((dx / len) * agent.dir, -(dz / len) * agent.dir);
+          return true;
         }
       }
-    }
+      return false;
+    };
 
-    if (bestRoad) {
-      agent.road = bestRoad;
-      agent.segIdx = bestSeg;
-      agent.t = Math.random();
+    if (tryPick(16, true)) return;
+    if (tryPick(10, true)) return;
+    if (tryPick(10, false)) return;
+
+    // Last-resort wide fallback across all segments if player is deep in open water/marsh
+    let bestSeg: SidewalkSegment | null = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < this.sidewalkSegments.length; i += 6) {
+      const seg = this.sidewalkSegments[i];
+      const d = Math.hypot(seg.mx - px, seg.mz - pz);
+      if (d < minDist * 0.7) continue;
+      if (d < bestScore && hasSpacing(seg.mx, seg.mz, 100)) {
+        bestScore = d;
+        bestSeg = seg;
+      }
+    }
+    if (bestSeg) {
+      const a = bestSeg.road.p[bestSeg.segIdx];
+      const b = bestSeg.road.p[bestSeg.segIdx + 1];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = bestSeg.len || 1;
+      const nx = -dz / len;
+      const nz = dx / len;
+      const { leftW, rightW } = getSegmentSidewalkWidths(bestSeg.road, nx);
+      const side: 1 | -1 = rightW >= leftW ? 1 : -1;
+      const sideW = side === 1 ? rightW : leftW;
+      const sidewalkOff = getEffectiveRoadWidth(bestSeg.road) * 0.5 + Math.max(0.55, sideW * 0.5);
+      agent.road = bestSeg.road;
+      agent.segIdx = bestSeg.segIdx;
+      agent.t = 0.5;
       agent.dir = Math.random() > 0.5 ? 1 : -1;
+      agent.side = side;
+      agent.offX = nx * side * sidewalkOff;
+      agent.offZ = nz * side * sidewalkOff;
+      agent.x = a[0] + dx * 0.5 + agent.offX;
+      agent.z = a[1] + dz * 0.5 + agent.offZ;
+      agent.renderX = agent.x;
+      agent.renderZ = agent.z;
+      agent.renderY = this.getWalkSurfaceY(agent.x, agent.z);
+      agent.targetSurfaceY = agent.renderY;
       agent.dodgeX = 0;
       agent.dodgeZ = 0;
       agent.targetDodgeX = 0;
       agent.targetDodgeZ = 0;
       agent.dodgeTimer = 0;
-
-      const a = bestRoad.p[bestSeg];
-      const b = bestRoad.p[bestSeg + 1];
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const len = Math.hypot(dx, dz) || 1;
-      const nx = -dz / len;
-      const nz = dx / len;
-      const { leftW, rightW } = getSegmentSidewalkWidths(bestRoad, nx);
-      if (leftW <= 0.1 && rightW > 0.1) {
-        agent.side = 1;
-      } else if (rightW <= 0.1 && leftW > 0.1) {
-        agent.side = -1;
-      } else {
-        agent.side = Math.random() > 0.5 ? 1 : -1;
-      }
-      const sideW = agent.side === 1 ? rightW : leftW;
-      const sidewalkOff = getEffectiveRoadWidth(bestRoad) * 0.5 + Math.max(0.55, sideW * 0.5);
-      agent.offX = nx * agent.side * sidewalkOff;
-      agent.offZ = nz * agent.side * sidewalkOff;
-      agent.x = a[0] + dx * agent.t + agent.offX;
-      agent.z = a[1] + dz * agent.t + agent.offZ;
-      agent.renderX = agent.x;
-      agent.renderZ = agent.z;
-      agent.renderY = this.getWalkSurfaceY(agent.renderX, agent.renderZ);
-      agent.targetSurfaceY = agent.renderY;
       agent.heading = Math.atan2((dx / len) * agent.dir, -(dz / len) * agent.dir);
     }
   }
 
   public initAround(playerX: number, playerZ: number): void {
-    for (const a of this.agents) {
-      this.placeNear(a, playerX, playerZ, true);
+    // Clear previous placements first so every agent checks spacing against freshly placed peers
+    for (let i = 0; i < this.agents.length; i++) {
+      const a = this.agents[i];
+      a.road = null;
+      a.beachAnchorX = 0;
+      a.beachAnchorZ = 0;
+      a.renderX = 0;
+      a.renderZ = 0;
+    }
+    for (let i = 0; i < this.agents.length; i++) {
+      this.placeNear(this.agents[i], playerX, playerZ, true);
     }
   }
 
@@ -616,6 +751,21 @@ export class NpcSystem {
       } else {
         a.targetDodgeX = 0;
         a.targetDodgeZ = 0;
+      }
+      // Lightweight personal-space separation (2.2m) so pedestrians pass naturally without clumping
+      for (let j = 0; j < this.agents.length; j++) {
+        if (j === idx) continue;
+        const other = this.agents[j];
+        if (!other.root.visible) continue;
+        const sdx = a.renderX - other.renderX;
+        const sdz = a.renderZ - other.renderZ;
+        const sdSq = sdx * sdx + sdz * sdz;
+        if (sdSq > 0.002 && sdSq < 4.84) {
+          const sd = Math.sqrt(sdSq);
+          const push = ((2.2 - sd) / 2.2) * 0.85;
+          a.targetDodgeX = Math.max(-0.85, Math.min(0.85, a.targetDodgeX + (sdx / sd) * push));
+          a.targetDodgeZ = Math.max(-0.85, Math.min(0.85, a.targetDodgeZ + (sdz / sd) * push));
+        }
       }
       const dodgeLerp = Math.min(1, dt * 3.8);
       a.dodgeX += (a.targetDodgeX - a.dodgeX) * dodgeLerp;

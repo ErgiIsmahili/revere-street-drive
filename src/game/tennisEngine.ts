@@ -322,12 +322,18 @@ export class TennisEngine {
     this.playerGlbRacket.visible = false;
     player.humanActor.attachToRightHand(this.playerGlbRacket);
 
-    // Animated Wimbledon-style AI opponent upgraded to realistic downloaded RPM Female Athlete GLB!
+    // Animated Wimbledon-style AI opponent upgraded to realistic multi-mesh PBR Athlete GLB!
     this.aiRig = buildTennisOpponentRig();
     this.aiHumanActor = new RiggedHumanActor(
-      'female',
-      1.74,
-      { jerseyHex: '#15803d', accentHex: '#f8fafc' },
+      'athlete_female',
+      1.75,
+      {
+        jerseyHex: '#15803d',
+        accentHex: '#f8fafc',
+        shortsHex: '#f8fafc',
+        shoesHex: '#f8fafc',
+        hideGlasses: true,
+      },
       this.aiRig.body
     );
     const aiGlbRacket = buildTennisRacket(0x16a34a);
@@ -724,7 +730,7 @@ export class TennisEngine {
   }
 
   public getCameraOverride(): CameraTargetOverride | null {
-    if (!this.activeCourt) return null;
+    if (!this.activeCourt || !this.playerRef.active) return null;
     if (!this.camSmoothInit) {
       const c = this.activeCourt;
       const halfLen = c.length * 0.5;
@@ -778,7 +784,7 @@ export class TennisEngine {
     let found: BuiltTennisCourt | null = null;
     for (const tc of this.courts) {
       const loc = this.worldToLocal(tc, player.x, player.z);
-      if (Math.abs(loc.lx) < tc.length * 0.5 + 2.8 && Math.abs(loc.lz) < tc.width * 0.5 + 2.4) {
+      if (Math.abs(loc.lx) < tc.length * 0.5 + 4.4 && Math.abs(loc.lz) < tc.width * 0.5 + 2.8) {
         found = tc;
         break;
       }
@@ -958,8 +964,15 @@ export class TennisEngine {
       pAnim = 'run';
       pPose = 'tennis_lunge';
     } else if (playerMoveSpeed > 0.35) {
-      if (Math.abs(this.pvz) > Math.abs(this.pvx) * 1.1) {
-        pAnim = this.pvz < 0 ? 'def_left' : 'def_right';
+      // Player is on -X side facing +X net: retreating means pvx < 0
+      if (this.pvx < -0.8 && Math.abs(this.pvx) >= Math.abs(this.pvz) * 0.75) {
+        pAnim = 'run_back';
+      } else if (Math.abs(this.pvz) > Math.abs(this.pvx) * 1.1) {
+        if (Math.abs(this.pvz) > 4.2) {
+          pAnim = this.pvz < 0 ? 'run_strafe_left' : 'run_strafe_right';
+        } else {
+          pAnim = this.pvz < 0 ? 'def_left' : 'def_right';
+        }
       } else {
         pAnim = playerMoveSpeed > 6.8 ? 'run' : 'jog';
       }
@@ -1439,7 +1452,18 @@ export class TennisEngine {
     if (this.aiHumanActor.ready) {
       let aiAnim: HumanAnimClipName = 'idle';
       if (moveRate > 0.35) {
-        aiAnim = moveRate > 4.8 ? 'jog' : this.avz < 0 ? 'def_right' : 'def_left';
+        // AI is on +X side facing -X net: retreating means avx > 0
+        if (this.avx > 0.8 && Math.abs(this.avx) >= Math.abs(this.avz) * 0.75) {
+          aiAnim = 'run_back';
+        } else if (Math.abs(this.avz) > Math.abs(this.avx) * 1.1) {
+          if (Math.abs(this.avz) > 4.2) {
+            aiAnim = this.avz < 0 ? 'run_strafe_right' : 'run_strafe_left';
+          } else {
+            aiAnim = this.avz < 0 ? 'def_right' : 'def_left';
+          }
+        } else {
+          aiAnim = moveRate > 4.8 ? 'jog' : 'walk';
+        }
       }
       const aiPose: SportsPoseMode =
         this.aiSwingTimer > 0 ? 'tennis_forehand' : 'tennis_ready';

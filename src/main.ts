@@ -1190,6 +1190,8 @@ async function bootstrap(): Promise<void> {
     getQuality: () => currentQuality,
     enterOnFootAt: (x: number, z: number, heading = 0) => {
       if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
+      tennis.exitCourt();
+      tennisHud.classList.add('hidden');
       car.vx = 0;
       car.vz = 0;
       car.speed = 0;
@@ -1201,15 +1203,17 @@ async function bootstrap(): Promise<void> {
       player.z = z;
       player.y = world.getWalkSurfaceY(x, z);
       player.heading = heading;
-      syncOnFootUi(Boolean(player.activeCourt));
+      syncOnFootUi(Boolean(player.activeCourt), false);
     },
     exitOnFoot: () => {
       if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
+      tennis.exitCourt();
+      tennisHud.classList.add('hidden');
       if (player.active) {
         player.enterCar();
         hoopsHud.classList.add('hidden');
-        syncOnFootUi(false);
       }
+      syncOnFootUi(false, false);
     },
     getPosition: () => {
       const rs = world.blueLine.getRideState();

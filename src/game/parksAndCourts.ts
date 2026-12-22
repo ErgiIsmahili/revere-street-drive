@@ -50,12 +50,12 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     neighborhood: 'Harry Della Russo · Hill Park',
     x: -1693.5,
     z: 826.0,
-    length: 27.0,
+    length: 27.4,
     width: 15.3,
     angle: (111.1 * Math.PI) / 180,
-    surfaceColor: '#2d5c8a',
-    keyColor: '#9e382e',
-    apronColor: '#3f5162',
+    surfaceColor: '#4a6274',
+    keyColor: '#3a5060',
+    apronColor: '#47684b',
   },
   {
     id: 'hill-park-west',
@@ -63,12 +63,12 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     neighborhood: 'Harry Della Russo · Hill Park',
     x: -1710.4,
     z: 819.5,
-    length: 27.1,
+    length: 27.4,
     width: 15.3,
     angle: (111.0 * Math.PI) / 180,
-    surfaceColor: '#2d5c8a',
-    keyColor: '#9e382e',
-    apronColor: '#3f5162',
+    surfaceColor: '#4a6274',
+    keyColor: '#3a5060',
+    apronColor: '#47684b',
   },
   {
     id: 'fredericks-park',
@@ -77,7 +77,7 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     x: 323.9,
     z: 2733.9,
     length: 28.5,
-    width: 16.5,
+    width: 15.8,
     angle: (132.8 * Math.PI) / 180,
     surfaceColor: '#2f5a87',
     keyColor: '#a63932',
@@ -90,7 +90,7 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     x: 893.6,
     z: -591.1,
     length: 28.0,
-    width: 16.4,
+    width: 15.8,
     angle: (-58.3 * Math.PI) / 180,
     surfaceColor: '#2c6854',
     keyColor: '#2a5680',
@@ -102,8 +102,8 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     neighborhood: 'Beachmont · George Ave',
     x: 686.8,
     z: 2317.5,
-    length: 26.0,
-    width: 13.4,
+    length: 26.2,
+    width: 15.2,
     angle: (-161.4 * Math.PI) / 180,
     surfaceColor: '#355c7d',
     keyColor: '#9b3c32',
@@ -115,8 +115,8 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     neighborhood: 'Central Revere · Friend St',
     x: 2.2,
     z: 281.1,
-    length: 24.4,
-    width: 14.5,
+    length: 26.0,
+    width: 15.2,
     angle: (16.0 * Math.PI) / 180,
     surfaceColor: '#37614c',
     keyColor: '#963b30',
@@ -128,8 +128,8 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     neighborhood: 'Point of Pines · Hayes Ave',
     x: 2107.4,
     z: -2433.7,
-    length: 22.8,
-    width: 14.6,
+    length: 26.0,
+    width: 15.2,
     angle: (-2.6 * Math.PI) / 180,
     surfaceColor: '#2d6282',
     keyColor: '#2c6b4d',
@@ -142,7 +142,7 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     x: -1981.0,
     z: 41.8,
     length: 28.2,
-    width: 16.4,
+    width: 15.8,
     angle: (26.8 * Math.PI) / 180,
     surfaceColor: '#2b5582',
     keyColor: '#1f3a5c',
@@ -155,7 +155,7 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     x: -245.0,
     z: 2049.0,
     length: 28.1,
-    width: 16.4,
+    width: 15.8,
     angle: (-143.4 * Math.PI) / 180,
     surfaceColor: '#315285',
     keyColor: '#9b3a34',
@@ -167,8 +167,8 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     neighborhood: 'Beachmont · Garfield Ave',
     x: 162.5,
     z: 1855.4,
-    length: 22.8,
-    width: 14.2,
+    length: 26.0,
+    width: 15.2,
     angle: (84.7 * Math.PI) / 180,
     surfaceColor: '#305d7c',
     keyColor: '#2f6a4f',
@@ -181,7 +181,7 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     x: -1267.1,
     z: 280.6,
     length: 26.8,
-    width: 13.9,
+    width: 15.2,
     angle: (-71.7 * Math.PI) / 180,
     surfaceColor: '#2d5885',
     keyColor: '#8d3c34',
@@ -194,7 +194,7 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     x: -1660.3,
     z: 455.9,
     length: 26.8,
-    width: 16.4,
+    width: 15.8,
     angle: (-74.2 * Math.PI) / 180,
     surfaceColor: '#2f684e',
     keyColor: '#963b32',
@@ -207,7 +207,7 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     x: -958.7,
     z: -762.4,
     length: 27.1,
-    width: 13.2,
+    width: 15.2,
     angle: (134.4 * Math.PI) / 180,
     surfaceColor: '#2e5d84',
     keyColor: '#385168',
@@ -224,6 +224,9 @@ export interface TennisCourtDef {
   length: number;
   width: number;
   angle: number;
+  /** Optional paired court slab overrides so adjacent courts sit flush without Z-fighting */
+  slabLength?: number;
+  slabWidth?: number;
 }
 
 export interface BuiltTennisCourt extends TennisCourtDef {
@@ -233,18 +236,19 @@ export interface BuiltTennisCourt extends TennisCourtDef {
   sinA: number;
 }
 
+// Exact ITF regulation doubles tennis court dimensions: 23.77m × 10.97m
 export const REVERE_TENNIS_COURTS: TennisCourtDef[] = [
   // Gibson Park's 4 real waterfront tennis courts
-  { id: 'gibson-tennis-1', name: 'Gibson Park Tennis · Court 1', neighborhood: 'Point of Pines · Gibson Park', x: 2103.3, z: -2405.6, length: 23.8, width: 11.0, angle: (88.1 * Math.PI) / 180 },
-  { id: 'gibson-tennis-2', name: 'Gibson Park Tennis · Court 2', neighborhood: 'Point of Pines · Gibson Park', x: 2118.0, z: -2406.1, length: 23.8, width: 11.0, angle: (87.8 * Math.PI) / 180 },
-  { id: 'gibson-tennis-3', name: 'Gibson Park Tennis · Court 3', neighborhood: 'Point of Pines · Gibson Park', x: 2114.5, z: -2359.2, length: 23.8, width: 11.0, angle: (91.9 * Math.PI) / 180 },
-  { id: 'gibson-tennis-4', name: 'Gibson Park Tennis · Court 4', neighborhood: 'Point of Pines · Gibson Park', x: 2132.7, z: -2358.4, length: 23.8, width: 11.0, angle: (92.2 * Math.PI) / 180 },
-  // Hill Park's 2 real tennis courts right beside the basketball courts
-  { id: 'hill-park-tennis-1', name: 'Hill Park Tennis · North', neighborhood: 'Harry Della Russo · Hill Park', x: -1664.0, z: 828.9, length: 24.0, width: 11.0, angle: (20.8 * Math.PI) / 180 },
-  { id: 'hill-park-tennis-2', name: 'Hill Park Tennis · South', neighborhood: 'Harry Della Russo · Hill Park', x: -1668.8, z: 842.7, length: 24.0, width: 11.0, angle: (20.8 * Math.PI) / 180 },
+  { id: 'gibson-tennis-1', name: 'Gibson Park Tennis · Court 1', neighborhood: 'Point of Pines · Gibson Park', x: 2103.3, z: -2405.6, length: 23.77, width: 10.97, angle: (88.1 * Math.PI) / 180, slabWidth: 14.5 },
+  { id: 'gibson-tennis-2', name: 'Gibson Park Tennis · Court 2', neighborhood: 'Point of Pines · Gibson Park', x: 2118.0, z: -2406.1, length: 23.77, width: 10.97, angle: (87.8 * Math.PI) / 180, slabWidth: 14.5 },
+  { id: 'gibson-tennis-3', name: 'Gibson Park Tennis · Court 3', neighborhood: 'Point of Pines · Gibson Park', x: 2114.5, z: -2359.2, length: 23.77, width: 10.97, angle: (91.9 * Math.PI) / 180 },
+  { id: 'gibson-tennis-4', name: 'Gibson Park Tennis · Court 4', neighborhood: 'Point of Pines · Gibson Park', x: 2132.7, z: -2358.4, length: 23.77, width: 10.97, angle: (92.2 * Math.PI) / 180 },
+  // Hill Park's 2 real lighted tennis courts right beside the basketball courts (14.6m center spacing)
+  { id: 'hill-park-tennis-1', name: 'Hill Park Tennis · North', neighborhood: 'Harry Della Russo · Hill Park', x: -1664.0, z: 828.9, length: 23.77, width: 10.97, angle: (20.8 * Math.PI) / 180, slabLength: 31.6, slabWidth: 14.4 },
+  { id: 'hill-park-tennis-2', name: 'Hill Park Tennis · South', neighborhood: 'Harry Della Russo · Hill Park', x: -1668.8, z: 842.7, length: 23.77, width: 10.97, angle: (20.8 * Math.PI) / 180, slabLength: 31.6, slabWidth: 14.4 },
   // North Revere's 2 tennis courts
-  { id: 'north-revere-tennis-1', name: 'North Revere Tennis · West', neighborhood: 'North Revere · Curtis Park', x: -2169.6, z: -2323.5, length: 23.8, width: 11.5, angle: (127.2 * Math.PI) / 180 },
-  { id: 'north-revere-tennis-2', name: 'North Revere Tennis · East', neighborhood: 'North Revere · Curtis Park', x: -2157.8, z: -2314.8, length: 23.8, width: 11.6, angle: (127.0 * Math.PI) / 180 },
+  { id: 'north-revere-tennis-1', name: 'North Revere Tennis · West', neighborhood: 'North Revere · Curtis Park', x: -2169.6, z: -2323.5, length: 23.77, width: 10.97, angle: (127.2 * Math.PI) / 180, slabWidth: 14.4 },
+  { id: 'north-revere-tennis-2', name: 'North Revere Tennis · East', neighborhood: 'North Revere · Curtis Park', x: -2157.8, z: -2314.8, length: 23.77, width: 10.97, angle: (127.0 * Math.PI) / 180, slabWidth: 14.4 },
 ];
 
 interface BaseballFieldDef {
@@ -294,7 +298,14 @@ export function registerSportsTerracePads(): void {
     registerLevelTerracePad(c.x, c.z, c.length + 5.0, c.width + 5.0, c.angle, 12.0);
   }
   for (const t of REVERE_TENNIS_COURTS) {
-    registerLevelTerracePad(t.x, t.z, t.length + 14.0, t.width + 18.0, t.angle, 16.0);
+    registerLevelTerracePad(
+      t.x,
+      t.z,
+      (t.slabLength ?? 31.6) + 8.0,
+      (t.slabWidth ?? 15.8) + 8.0,
+      t.angle,
+      16.0
+    );
   }
   for (const b of REVERE_BASEBALL_FIELDS) {
     registerLevelTerracePad(b.x, b.z, b.radius * 1.9, b.radius * 1.9, b.angle, 14.0);
@@ -339,7 +350,9 @@ export function isNearTennisCourt(x: number, z: number, pad = 4.5): boolean {
     const sa = Math.sin(-t.angle);
     const lx = dx * ca - dz * sa;
     const lz = dx * sa + dz * ca;
-    if (Math.abs(lx) < t.length * 0.5 + pad + 2.0 && Math.abs(lz) < t.width * 0.5 + pad + 2.0) {
+    const hl = (t.slabLength ?? 31.6) * 0.5;
+    const hw = (t.slabWidth ?? 15.8) * 0.5;
+    if (Math.abs(lx) < hl + pad && Math.abs(lz) < hw + pad) {
       return true;
     }
   }
@@ -353,17 +366,7 @@ export function isNearTennisCourt(x: number, z: number, pad = 4.5): boolean {
  */
 export function isInsideAthleticArea(x: number, z: number, pad = 4.0): boolean {
   if (isNearBasketballCourt(x, z, pad)) return true;
-  for (const t of REVERE_TENNIS_COURTS) {
-    const dx = x - t.x;
-    const dz = z - t.z;
-    const ca = Math.cos(-t.angle);
-    const sa = Math.sin(-t.angle);
-    const lx = dx * ca - dz * sa;
-    const lz = dx * sa + dz * ca;
-    if (Math.abs(lx) < t.length * 0.5 + pad + 2.0 && Math.abs(lz) < t.width * 0.5 + pad + 2.0) {
-      return true;
-    }
-  }
+  if (isNearTennisCourt(x, z, pad)) return true;
   for (const b of REVERE_BASEBALL_FIELDS) {
     const d = Math.hypot(x - b.x, z - b.z);
     if (d < b.radius + pad + 3.0) return true;
@@ -383,39 +386,51 @@ export function isInsideAthleticArea(x: number, z: number, pad = 4.0): boolean {
   return false;
 }
 
-/** High-resolution 1024x512 painted outdoor acrylic basketball court canvas texture. */
+/**
+ * High-resolution 1024x512 painted outdoor acrylic basketball court texture using
+ * EXACT world-meter-to-pixel mapping so 3PT arcs (6.45m centered on the exact rim),
+ * free-throw circles (1.83m), keys (5.8m x 4.9m), and center circle are true circles!
+ */
 function createBasketballCourtTexture(
   surfaceHex: string,
   keyHex: string,
-  apronHex: string
+  apronHex: string,
+  courtL: number,
+  courtW: number,
+  apronL: number,
+  apronW: number,
+  rimInsetM: number
 ): THREE.CanvasTexture {
   const W = 1024;
-  const H = 512;
+  const H = Math.max(512, Math.round((apronW / apronL) * W));
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const ctx = c.getContext('2d')!;
 
+  const px = (m: number) => (m / apronL) * W;
+  const py = (m: number) => (m / apronW) * H;
+  // Because H/W == apronW/apronL, pxPerM is uniform in both X and Y -> ZERO squashed ellipses!
+  const pxU = W / apronL;
+
   // Outer painted apron
   ctx.fillStyle = apronHex;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle weathered sport-court asphalt micro-grain
+  // Main court playing floor inset cleanly inside apron
+  const padX = px((apronL - courtL) * 0.5);
+  const padY = py((apronW - courtW) * 0.5);
+  const cw = px(courtL);
+  const ch = py(courtW);
+  ctx.fillStyle = surfaceHex;
+  ctx.fillRect(padX, padY, cw, ch);
+
+  // Authentic outdoor paint grit & subtle sun-faded scuff variation
   let seed = surfaceHex.charCodeAt(1) * 997 + keyHex.charCodeAt(2) * 311;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-
-  // Main court playing floor inset cleanly inside apron
-  const padX = 54;
-  const padY = 44;
-  const cw = W - padX * 2;
-  const ch = H - padY * 2;
-  ctx.fillStyle = surfaceHex;
-  ctx.fillRect(padX, padY, cw, ch);
-
-  // Authentic outdoor paint grit & subtle sun-faded scuff variation
   for (let i = 0; i < 6500; i++) {
     const gx = rand() * W;
     const gy = rand() * H;
@@ -424,32 +439,31 @@ function createBasketballCourtTexture(
     ctx.fillRect(gx, gy, 2 + rand() * 3, 2 + rand() * 3);
   }
 
-  // Painted keys (free-throw lanes) at both ends
-  const keyLen = cw * 0.205;
-  const keyH = ch * 0.32;
+  // Exact regulation key (5.8m long × 4.9m wide), FT circle (r=1.83m), and center circle (r=1.83m)
+  const keyLen = 5.8 * pxU;
+  const keyH = 4.9 * pxU;
   const keyY = (H - keyH) * 0.5;
   ctx.fillStyle = keyHex;
   ctx.fillRect(padX, keyY, keyLen, keyH);
   ctx.fillRect(W - padX - keyLen, keyY, keyLen, keyH);
 
-  // Center jump circle fill accent
   const midX = W * 0.5;
   const midY = H * 0.5;
-  const centerR = ch * 0.135;
+  const centerR = 1.83 * pxU;
   ctx.beginPath();
   ctx.arc(midX, midY, centerR, 0, Math.PI * 2);
   ctx.fillStyle = keyHex;
   ctx.fill();
 
-  // Crisp regulation white painted lines
+  // Crisp regulation white painted lines (approx 5cm scaled smoothly)
   ctx.strokeStyle = 'rgba(248, 250, 252, 0.94)';
-  ctx.lineWidth = 4.5;
+  ctx.lineWidth = Math.max(3.5, 0.08 * pxU);
   ctx.lineJoin = 'miter';
 
   // Outer boundary
   ctx.strokeRect(padX, padY, cw, ch);
 
-  // Half-court line & center circles
+  // Half-court line & center jump circles
   ctx.beginPath();
   ctx.moveTo(midX, padY);
   ctx.lineTo(midX, H - padY);
@@ -459,73 +473,71 @@ function createBasketballCourtTexture(
   ctx.arc(midX, midY, centerR, 0, Math.PI * 2);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(midX, midY, centerR * 0.34, 0, Math.PI * 2);
+  ctx.arc(midX, midY, 0.61 * pxU, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Keys, free-throw circles, restricted arcs, and 3-point arcs at BOTH ends
-  const ftRadius = keyH * 0.5;
-  const threeR = ch * 0.425;
-  const cornerStraight = cw * 0.055;
-  const cornerInsetY = (ch - threeR * 2) * 0.5;
+  // 3-point arc: true 6.45m circular arc centered directly on the exact 3D rim! (Matches playerOnFoot.ts!)
+  const ftRadius = 1.83 * pxU;
+  const threeM = 6.45;
+  const threeR = threeM * pxU;
+  const rimOffX = rimInsetM * pxU;
+  const cornerDistM = Math.min(courtW * 0.5 - 0.9, 6.2); // NFHS/high-school/outdoor corner 3 clearance
+  const cornerDy = cornerDistM * pxU;
+  const arcHalfAng = Math.asin(Math.min(0.99, cornerDistM / threeM));
+  const arcJoinDx = Math.cos(arcHalfAng) * threeR;
 
-  // Left end (x = padX)
-  ctx.strokeRect(padX, keyY, keyLen, keyH);
-  ctx.beginPath();
-  ctx.arc(padX + keyLen, midY, ftRadius, -Math.PI * 0.5, Math.PI * 0.5);
-  ctx.stroke();
-  ctx.save();
-  ctx.setLineDash([8, 8]);
-  ctx.beginPath();
-  ctx.arc(padX + keyLen, midY, ftRadius, Math.PI * 0.5, Math.PI * 1.5);
-  ctx.stroke();
-  ctx.restore();
-  // Left 3-point line
-  ctx.beginPath();
-  ctx.moveTo(padX, padY + cornerInsetY);
-  ctx.lineTo(padX + cornerStraight, padY + cornerInsetY);
-  ctx.arc(padX + cornerStraight, midY, threeR, -Math.PI * 0.5, Math.PI * 0.5);
-  ctx.lineTo(padX, H - padY - cornerInsetY);
-  ctx.stroke();
-  // Left lane hash marks
-  for (const frac of [0.35, 0.52, 0.68, 0.84]) {
-    const hx = padX + keyLen * frac;
+  const drawEnd = (endSign: -1 | 1) => {
+    const baseX = endSign < 0 ? padX : W - padX;
+    const inDir = -endSign;
+    const rimX = baseX + inDir * rimOffX;
+    const keyX = endSign < 0 ? padX : baseX - keyLen;
+    const ftX = baseX + inDir * keyLen;
+
+    // Painted key rectangle
+    ctx.strokeRect(keyX, keyY, keyLen, keyH);
+    // Free-throw outer solid semicircle
     ctx.beginPath();
-    ctx.moveTo(hx, keyY - 7);
-    ctx.lineTo(hx, keyY);
-    ctx.moveTo(hx, keyY + keyH);
-    ctx.lineTo(hx, keyY + keyH + 7);
+    ctx.arc(ftX, midY, ftRadius, inDir > 0 ? -Math.PI * 0.5 : Math.PI * 0.5, inDir > 0 ? Math.PI * 0.5 : Math.PI * 1.5);
     ctx.stroke();
-  }
-
-  // Right end (x = W - padX)
-  const rx = W - padX;
-  ctx.strokeRect(rx - keyLen, keyY, keyLen, keyH);
-  ctx.beginPath();
-  ctx.arc(rx - keyLen, midY, ftRadius, Math.PI * 0.5, Math.PI * 1.5);
-  ctx.stroke();
-  ctx.save();
-  ctx.setLineDash([8, 8]);
-  ctx.beginPath();
-  ctx.arc(rx - keyLen, midY, ftRadius, -Math.PI * 0.5, Math.PI * 0.5);
-  ctx.stroke();
-  ctx.restore();
-  // Right 3-point line
-  ctx.beginPath();
-  ctx.moveTo(rx, padY + cornerInsetY);
-  ctx.lineTo(rx - cornerStraight, padY + cornerInsetY);
-  ctx.arc(rx - cornerStraight, midY, threeR, -Math.PI * 0.5, Math.PI * 0.5, true);
-  ctx.lineTo(rx, H - padY - cornerInsetY);
-  ctx.stroke();
-  // Right lane hash marks
-  for (const frac of [0.35, 0.52, 0.68, 0.84]) {
-    const hx = rx - keyLen * frac;
+    // Free-throw inner dashed semicircle
+    ctx.save();
+    ctx.setLineDash([8, 8]);
     ctx.beginPath();
-    ctx.moveTo(hx, keyY - 7);
-    ctx.lineTo(hx, keyY);
-    ctx.moveTo(hx, keyY + keyH);
-    ctx.lineTo(hx, keyY + keyH + 7);
+    ctx.arc(ftX, midY, ftRadius, inDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5, inDir > 0 ? Math.PI * 1.5 : Math.PI * 0.5);
     ctx.stroke();
-  }
+    ctx.restore();
+
+    // Restricted area arc (1.22m radius centered on rim)
+    ctx.beginPath();
+    ctx.arc(rimX, midY, 1.22 * pxU, inDir > 0 ? -Math.PI * 0.5 : Math.PI * 0.5, inDir > 0 ? Math.PI * 0.5 : Math.PI * 1.5);
+    ctx.stroke();
+
+    // True circular 3-point arc + straight corner sidelines
+    ctx.beginPath();
+    ctx.moveTo(baseX, midY - cornerDy);
+    ctx.lineTo(rimX + inDir * arcJoinDx, midY - cornerDy);
+    if (inDir > 0) {
+      ctx.arc(rimX, midY, threeR, -arcHalfAng, arcHalfAng, false);
+    } else {
+      ctx.arc(rimX, midY, threeR, Math.PI + arcHalfAng, Math.PI - arcHalfAng, true);
+    }
+    ctx.lineTo(baseX, midY + cornerDy);
+    ctx.stroke();
+
+    // Lane hash marks
+    for (const frac of [0.35, 0.52, 0.68, 0.84]) {
+      const hx = baseX + inDir * keyLen * frac;
+      ctx.beginPath();
+      ctx.moveTo(hx, keyY - 0.22 * pxU);
+      ctx.lineTo(hx, keyY);
+      ctx.moveTo(hx, keyY + keyH);
+      ctx.lineTo(hx, keyY + keyH + 0.22 * pxU);
+      ctx.stroke();
+    }
+  };
+
+  drawEnd(-1);
+  drawEnd(1);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -533,49 +545,92 @@ function createBasketballCourtTexture(
   return tex;
 }
 
-/** Crisp outdoor tennis court texture (US Open green/blue acrylic with regulation white lines). */
-function createTennisCourtTexture(): THREE.CanvasTexture {
-  const W = 512;
-  const H = 256;
+/**
+ * Exact ITF regulation outdoor tennis court texture (23.77m × 10.97m doubles outer box,
+ * 8.23m singles sidelines, 6.40m service lines from net, center service line & baseline hash marks)
+ * painted with uniform meter-to-pixel scale inside the actual slab dimensions (e.g. 31.6m × 15.8m).
+ */
+function createTennisCourtTexture(
+  slabL: number,
+  slabW: number,
+  courtL = 23.77,
+  courtW = 10.97,
+  innerHex = '#486c86',
+  apronHex = '#43694a'
+): THREE.CanvasTexture {
+  const W = 1024;
+  const H = Math.max(400, Math.round((slabW / slabL) * W));
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#2d5c45'; // Dark forest green apron
+  const pxU = W / slabL;
+
+  // Forest-green acrylic runback apron (matches real Revere Hill Park & Gibson Park hardcourts!)
+  ctx.fillStyle = apronHex;
   ctx.fillRect(0, 0, W, H);
-  const px = 46;
-  const py = 36;
-  const cw = W - px * 2;
-  const ch = H - py * 2;
-  ctx.fillStyle = '#2b618a'; // US Open blue inner court
+
+  const cw = courtL * pxU;
+  const ch = courtW * pxU;
+  const px = (W - cw) * 0.5;
+  const py = (H - ch) * 0.5;
+
+  // Inner slate-blue / US Open acrylic court
+  ctx.fillStyle = innerHex;
   ctx.fillRect(px, py, cw, ch);
 
+  // Subtle hardcourt sand-acrylic micro-grain
+  let seed = Math.round(slabL * 100 + slabW * 13);
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 4200; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.028)' : 'rgba(0,0,0,0.036)';
+    ctx.fillRect(rand() * W, rand() * H, 2 + rand() * 2, 2 + rand() * 2);
+  }
+
   ctx.strokeStyle = 'rgba(248, 250, 252, 0.94)';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = Math.max(2.6, 0.065 * pxU);
+
+  // Regulation doubles boundary (23.77m × 10.97m)
   ctx.strokeRect(px, py, cw, ch);
-  // Singles sidelines
-  const alley = ch * 0.125;
+
+  // Singles sidelines (exact 1.37m doubles alley inside each edge -> 8.23m singles court)
+  const alley = 1.37 * pxU;
   ctx.beginPath();
   ctx.moveTo(px, py + alley);
   ctx.lineTo(W - px, py + alley);
   ctx.moveTo(px, H - py - alley);
   ctx.lineTo(W - px, H - py - alley);
-  // Service lines & center service line
-  const srv = cw * 0.23;
-  ctx.moveTo(px + srv, py + alley);
-  ctx.lineTo(px + srv, H - py - alley);
-  ctx.moveTo(W - px - srv, py + alley);
-  ctx.lineTo(W - px - srv, H - py - alley);
-  ctx.moveTo(px + srv, H * 0.5);
-  ctx.lineTo(W - px - srv, H * 0.5);
-  // Center net line
-  ctx.moveTo(W * 0.5, py - 8);
-  ctx.lineTo(W * 0.5, H - py + 8);
+
+  // Service lines (exact 6.40m from the net line on both sides)
+  const midX = W * 0.5;
+  const midY = H * 0.5;
+  const srvDist = 6.40 * pxU;
+  ctx.moveTo(midX - srvDist, py + alley);
+  ctx.lineTo(midX - srvDist, H - py - alley);
+  ctx.moveTo(midX + srvDist, py + alley);
+  ctx.lineTo(midX + srvDist, H - py - alley);
+
+  // Center service line
+  ctx.moveTo(midX - srvDist, midY);
+  ctx.lineTo(midX + srvDist, midY);
+
+  // Baseline center hash marks (10cm inward ticks)
+  ctx.moveTo(px, midY);
+  ctx.lineTo(px + 0.18 * pxU, midY);
+  ctx.moveTo(W - px, midY);
+  ctx.lineTo(W - px - 0.18 * pxU, midY);
+
+  // Center net line under net
+  ctx.moveTo(midX, py - 0.28 * pxU);
+  ctx.lineTo(midX, H - py + 0.28 * pxU);
   ctx.stroke();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 12;
   return tex;
 }
 
@@ -901,16 +956,26 @@ export function buildRevereParksAndCourts(
     // In Three.js, rotating by -def.angle around Y aligns local +X to (cos(angle), 0, sin(angle))!
     cg.rotation.y = -def.angle;
 
-    const texKey = `${def.surfaceColor}|${def.keyColor}|${def.apronColor}`;
+    const apronL = def.length + 3.2;
+    const apronW = def.width + 2.6;
+    const rimInsetM = 0.79; // matches baseX (length/2 + 0.65) + rimLocalX (-1.44)
+    const texKey = `${def.surfaceColor}|${def.keyColor}|${def.apronColor}|${def.length.toFixed(1)}|${def.width.toFixed(1)}`;
     let courtTex = courtTexCache.get(texKey);
     if (!courtTex) {
-      courtTex = createBasketballCourtTexture(def.surfaceColor, def.keyColor, def.apronColor);
+      courtTex = createBasketballCourtTexture(
+        def.surfaceColor,
+        def.keyColor,
+        def.apronColor,
+        def.length,
+        def.width,
+        apronL,
+        apronW,
+        rimInsetM
+      );
       courtTexCache.set(texKey, courtTex);
     }
 
     // Raised crisp acrylic court slab (top at +0.11m, deep concrete skirt downward to -0.39m so slopes never gap!)
-    const apronL = def.length + 3.2;
-    const apronW = def.width + 2.6;
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(apronL, 0.50, apronW),
       new THREE.MeshStandardMaterial({
@@ -1064,12 +1129,7 @@ export function buildRevereParksAndCourts(
   }
 
   // 2. Recreate all 8 real Revere Tennis Courts (Gibson Park x4, Hill Park x2, North Revere x2)
-  const tennisTex = createTennisCourtTexture();
-  const tennisFloorMat = new THREE.MeshStandardMaterial({
-    map: tennisTex,
-    roughness: 0.84,
-    metalness: 0.04,
-  });
+  const tennisTexCache = new Map<string, THREE.MeshStandardMaterial[]>();
   const tennisNetMat = new THREE.MeshStandardMaterial({
     map: netTex,
     color: 0x1e2429,
@@ -1078,26 +1138,47 @@ export function buildRevereParksAndCourts(
     side: THREE.DoubleSide,
   });
   const netTapeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
-
   const tennisSideMat = new THREE.MeshStandardMaterial({
     color: 0x9aa3ad,
     roughness: 0.9,
     metalness: 0.05,
   });
-  const tennisBoxMats = [
-    tennisSideMat,
-    tennisSideMat,
-    tennisFloorMat,
-    tennisSideMat,
-    tennisSideMat,
-    tennisSideMat,
-  ];
+  const tennisPoleMat = new THREE.MeshStandardMaterial({
+    color: 0x1d3528,
+    roughness: 0.45,
+    metalness: 0.65,
+  });
 
-  for (const tc of REVERE_TENNIS_COURTS) {
+  const getTennisBoxMats = (slabL: number, slabW: number, courtL: number, courtW: number): THREE.MeshStandardMaterial[] => {
+    const key = `${slabL.toFixed(2)}|${slabW.toFixed(2)}|${courtL.toFixed(2)}|${courtW.toFixed(2)}`;
+    const existing = tennisTexCache.get(key);
+    if (existing) return existing;
+    const tex = createTennisCourtTexture(slabL, slabW, courtL, courtW, '#486c86', '#43694a');
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.84,
+      metalness: 0.04,
+    });
+    const mats = [
+      tennisSideMat,
+      tennisSideMat,
+      floorMat,
+      tennisSideMat,
+      tennisSideMat,
+      tennisSideMat,
+    ];
+    tennisTexCache.set(key, mats);
+    return mats;
+  };
+
+  for (let tIdx = 0; tIdx < REVERE_TENNIS_COURTS.length; tIdx++) {
+    const tc = REVERE_TENNIS_COURTS[tIdx];
     const cosA = Math.cos(tc.angle);
     const sinA = Math.sin(tc.angle);
-    const halfL = tc.length * 0.5 + 4.5;
-    const halfW = tc.width * 0.5 + 5.5;
+    const slabL = tc.slabLength ?? 31.6;
+    const slabW = tc.slabWidth ?? 15.8;
+    const halfL = slabL * 0.5 + 3.0;
+    const halfW = slabW * 0.5 + 3.0;
     let tennisY = getTerrainHeight(tc.x, tc.z);
     for (const sl of [-1, 0, 1]) {
       for (const sw of [-1, 0, 1]) {
@@ -1109,7 +1190,7 @@ export function buildRevereParksAndCourts(
         if (h > tennisY) tennisY = h;
       }
     }
-    tennisY += 0.22;
+    tennisY += 0.22 + (tIdx % 2) * 0.002;
 
     const tg = new THREE.Group();
     tg.position.set(tc.x, tennisY, tc.z);
@@ -1117,8 +1198,8 @@ export function buildRevereParksAndCourts(
 
     // Top at +0.09m (matching TennisEngine COURT_FLOOR_Y) with 1.5m concrete retaining foundation skirt
     const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(tc.length + 2.4, 1.5, tc.width + 2.0),
-      tennisBoxMats
+      new THREE.BoxGeometry(slabL, 1.5, slabW),
+      getTennisBoxMats(slabL, slabW, tc.length, tc.width)
     );
     floor.position.y = -0.66;
     floor.receiveShadow = true;
@@ -1137,6 +1218,41 @@ export function buildRevereParksAndCourts(
       tg.add(post);
     }
     tg.add(netPanel, tape);
+
+    // Tall dark-green perimeter court floodlight poles & endchain fencing on Hill Park's lighted tennis courts
+    if (tc.id.startsWith('hill-park-tennis')) {
+      const isNorth = tc.id === 'hill-park-tennis-1';
+      const outerSideZ = isNorth ? -(slabW * 0.5 - 0.35) : slabW * 0.5 - 0.35;
+      for (const lx of [-slabL * 0.36, 0, slabL * 0.36]) {
+        const lPole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.105, 8.8, 6), tennisPoleMat);
+        lPole.position.set(lx, 4.49, outerSideZ);
+        const lHead = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.2, 0.42), tennisPoleMat);
+        lHead.position.set(lx, 8.9, outerSideZ + (isNorth ? 0.35 : -0.35));
+        const lGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.28), lampGlowMat);
+        lGlow.rotation.x = isNorth ? Math.PI * 0.42 : Math.PI * 0.58;
+        lGlow.position.set(lx, 8.76, outerSideZ + (isNorth ? 0.42 : -0.42));
+        tg.add(lPole, lHead, lGlow);
+      }
+      // End baseline backstop fencing (chain-link, 3.0m tall)
+      for (const endSign of [-1, 1]) {
+        const fx = endSign * (slabL * 0.5 - 0.15);
+        const fenceH = 3.0;
+        const fencePanel = new THREE.Mesh(new THREE.PlaneGeometry(slabW - 0.4, fenceH), fenceMat);
+        fencePanel.rotation.y = Math.PI * 0.5;
+        fencePanel.position.set(fx, fenceH * 0.5 + 0.09, 0);
+        tg.add(fencePanel);
+        const topRail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, slabW - 0.4, 6), tennisPoleMat);
+        topRail.rotation.x = Math.PI * 0.5;
+        topRail.position.set(fx, fenceH + 0.09, 0);
+        tg.add(topRail);
+        for (const pz of [-slabW * 0.48, 0, slabW * 0.48]) {
+          const fPost = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, fenceH + 0.1, 6), tennisPoleMat);
+          fPost.position.set(fx, fenceH * 0.5 + 0.09, pz);
+          tg.add(fPost);
+        }
+      }
+    }
+
     group.add(tg);
     builtTennisCourts.push({
       ...tc,

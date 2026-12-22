@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { assetManager, LoadedGLB } from './assetManager';
 
-export type HumanVariant = 'male' | 'female';
+export type HumanVariant = 'male' | 'female' | 'athlete_male' | 'athlete_female';
 export type HumanAnimClipName =
   | 'idle'
   | 'walk'
   | 'jog'
   | 'run'
+  | 'run_back'
+  | 'run_strafe_left'
+  | 'run_strafe_right'
   | 'def_left'
   | 'def_right'
   | 'jump';
@@ -30,12 +33,18 @@ export type SportsPoseMode =
   | 'tennis_lunge';
 
 export interface JerseyStyle {
-  /** Hex fill color painted cleanly onto the sleeveless jersey/top UV quadrant (preserving face, hair, skin & sneakers!) */
+  /** Hex fill color painted cleanly onto the jersey/top UV region (preserving face, hair, skin & sneakers!) */
   jerseyHex?: string;
   /** Optional jersey number painted on front & back (e.g. "23", "11") */
   number?: string;
   /** Accent trim/number color */
   accentHex?: string;
+  /** Optional athletic shorts/bottom tint (applies cleanly on multi-mesh models like athlete_female) */
+  shortsHex?: string;
+  /** Optional sneaker tint (applies cleanly on multi-mesh models like athlete_female) */
+  shoesHex?: string;
+  /** Hide eyewear on multi-mesh models when playing sports */
+  hideGlasses?: boolean;
 }
 
 const ANIM_URLS: Record<HumanAnimClipName, string> = {
@@ -43,15 +52,19 @@ const ANIM_URLS: Record<HumanAnimClipName, string> = {
   walk: './models/anims/walk.glb',
   jog: './models/anims/jog.glb',
   run: './models/anims/run.glb',
+  run_back: './models/anims/run_back.glb',
+  run_strafe_left: './models/anims/run_strafe_left.glb',
+  run_strafe_right: './models/anims/run_strafe_right.glb',
   def_left: './models/anims/def_left.glb',
   def_right: './models/anims/def_right.glb',
   jump: './models/anims/jump.glb',
 };
 
-const HUMAN_URLS: Record<HumanVariant, string> = {
+const HUMAN_URLS = {
   male: './models/humans/rpm_male.glb',
   female: './models/humans/rpm_fem_tpose.glb',
-};
+  athlete_female: './models/humans/rpm_female.glb',
+} as const;
 
 let sharedClipMap: Partial<Record<HumanAnimClipName, THREE.AnimationClip>> = {};
 let sharedHumanPromise: Promise<void> | null = null;
@@ -82,19 +95,22 @@ function sanitizeInPlaceClip(raw: THREE.AnimationClip, name: string): THREE.Anim
 }
 
 /**
- * Preloads the realistic Ready Player Me human meshes + all 7 studio mocap clips once.
+ * Preloads the realistic Ready Player Me human meshes (including multi-mesh PBR athlete_female)
+ * + all 10 studio mocap clips once.
  */
 export function preloadHumanAssets(): Promise<void> {
   if (sharedHumanPromise) return sharedHumanPromise;
   sharedHumanPromise = (async () => {
     const animKeys = Object.keys(ANIM_URLS) as HumanAnimClipName[];
-    const [male, female, ...animAssets] = await Promise.all([
+    const [male, female, athleteFemale, ...animAssets] = await Promise.all([
       assetManager.loadGLB('human_male', HUMAN_URLS.male),
       assetManager.loadGLB('human_female', HUMAN_URLS.female),
+      assetManager.loadGLB('human_athlete_female', HUMAN_URLS.athlete_female),
       ...animKeys.map((k) => assetManager.loadGLB(`human_anim_${k}`, ANIM_URLS[k])),
     ]);
     void male;
     void female;
+    void athleteFemale;
     for (let i = 0; i < animKeys.length; i++) {
       const a = animAssets[i];
       if (a && a.animations.length > 0) {
@@ -193,6 +209,74 @@ function getCustomJerseyTexture(
   return tex;
 }
 
+/**
+ * Creates a cached custom-colored jersey texture for the dedicated `Wolf3D_Outfit_Top`
+ * mesh on multi-mesh PBR characters (`rpm_female.glb`).
+ */
+function getMultiMeshTopTexture(
+  baseTex: THREE.Texture,
+  style: JerseyStyle
+): THREE.Texture {
+  const key = `mm_top|${style.jerseyHex ?? ''}|${style.number ?? ''}|${style.accentHex ?? ''}`;
+  const cached = jerseyTextureCache.get(key);
+  if (cached) return cached;
+
+  const img = baseTex.image as HTMLImageElement | ImageBitmap | HTMLCanvasElement | undefined;
+  if (!img || !style.jerseyHex) return baseTex;
+
+  const w = (img as HTMLImageElement).width || 512;
+  const h = (img as HTMLImageElement).height || 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'color';
+  ctx.fillStyle = style.jerseyHex;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = 0.52;
+  ctx.fillStyle = style.jerseyHex;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha = 0.16;
+  ctx.fillStyle = style.jerseyHex;
+  ctx.fillRect(0, 0, w, h);
+
+  if (style.number) {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.96;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = style.accentHex || '#f8fafc';
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = Math.max(2, Math.round(w * 0.008));
+
+    // Front chest panel on rpm_female Wolf3D_Outfit_Top UV
+    ctx.font = `900 ${Math.round(w * 0.11)}px system-ui, -apple-system, sans-serif`;
+    ctx.strokeText(style.number, Math.round(w * 0.72), Math.round(h * 0.36));
+    ctx.fillText(style.number, Math.round(w * 0.72), Math.round(h * 0.36));
+
+    // Back panel on rpm_female Wolf3D_Outfit_Top UV
+    ctx.font = `900 ${Math.round(w * 0.125)}px system-ui, -apple-system, sans-serif`;
+    ctx.strokeText(style.number, Math.round(w * 0.18), Math.round(h * 0.76));
+    ctx.fillText(style.number, Math.round(w * 0.18), Math.round(h * 0.76));
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = baseTex.flipY;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  jerseyTextureCache.set(key, tex);
+  return tex;
+}
+
 export interface RiggedHumanPoseInput {
   dt: number;
   anim: HumanAnimClipName;
@@ -255,7 +339,12 @@ export class RiggedHumanActor {
 
   private async initAsync(): Promise<void> {
     await preloadHumanAssets();
-    const key = this.variant === 'male' ? 'human_male' : 'human_female';
+    const key =
+      this.variant === 'athlete_female'
+        ? 'human_athlete_female'
+        : this.variant === 'female'
+        ? 'human_female'
+        : 'human_male';
     const loaded: LoadedGLB | null = assetManager.getCached(key);
     if (!loaded) return;
 
@@ -272,20 +361,61 @@ export class RiggedHumanActor {
     // RPM avatars face +Z locally; rotate PI so local -Z matches our world forward (sin(h), -cos(h))
     clone.rotation.y = Math.PI;
 
+    const isMultiMesh = this.variant === 'athlete_female';
     clone.traverse((obj) => {
       if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
         const sm = obj as THREE.SkinnedMesh;
+        if (sm.name === 'Wolf3D_Glasses' && this.jerseyStyle?.hideGlasses) {
+          sm.visible = false;
+          return;
+        }
         sm.castShadow = true;
         sm.receiveShadow = true;
         sm.frustumCulled = false; // prevents skinned bounds popping during jumps/dunks
         const mats = Array.isArray(sm.material) ? sm.material : [sm.material];
         const clonedMats = mats.map((rawMat) => {
           const mat = rawMat.clone() as THREE.MeshStandardMaterial;
-          if (mat.map && this.jerseyStyle?.jerseyHex) {
-            mat.map = getCustomJerseyTexture(this.variant, mat.map, this.jerseyStyle);
+          if (isMultiMesh) {
+            if (sm.name === 'Wolf3D_Outfit_Top') {
+              if (mat.map && this.jerseyStyle?.jerseyHex) {
+                mat.map = getMultiMeshTopTexture(mat.map, this.jerseyStyle);
+              } else if (this.jerseyStyle?.jerseyHex) {
+                mat.color.set(this.jerseyStyle.jerseyHex);
+              }
+              mat.roughness = 0.84;
+              mat.envMapIntensity = 0.85;
+            } else if (sm.name === 'Wolf3D_Outfit_Bottom') {
+              if (this.jerseyStyle?.shortsHex) {
+                mat.color.set(this.jerseyStyle.shortsHex);
+              }
+              mat.roughness = 0.86;
+              mat.envMapIntensity = 0.8;
+            } else if (sm.name === 'Wolf3D_Outfit_Footwear') {
+              if (this.jerseyStyle?.shoesHex) {
+                mat.color.set(this.jerseyStyle.shoesHex);
+              }
+              mat.roughness = 0.48;
+              mat.envMapIntensity = 1.05;
+            } else if (sm.name === 'Wolf3D_Head' || sm.name === 'Wolf3D_Body') {
+              mat.roughness = 0.68;
+              mat.envMapIntensity = 0.95;
+            } else if (sm.name === 'EyeLeft' || sm.name === 'EyeRight') {
+              mat.roughness = 0.14;
+              mat.envMapIntensity = 1.3;
+            } else if (sm.name === 'Wolf3D_Hair') {
+              mat.roughness = 0.65;
+              mat.envMapIntensity = 0.9;
+            } else {
+              mat.roughness = Math.min(0.88, Math.max(0.45, mat.roughness ?? 0.68));
+              mat.envMapIntensity = 1.0;
+            }
+          } else {
+            if (mat.map && this.jerseyStyle?.jerseyHex) {
+              mat.map = getCustomJerseyTexture(this.variant, mat.map, this.jerseyStyle);
+            }
+            mat.roughness = 0.68;
+            mat.envMapIntensity = 1.05;
           }
-          mat.roughness = Math.min(0.88, Math.max(0.45, mat.roughness ?? 0.68));
-          mat.envMapIntensity = 1.05;
           mat.needsUpdate = true;
           return mat;
         });

@@ -447,20 +447,27 @@ export class PlayerOnFoot {
     this.leftArmPivot = this.rig.leftArmPivot;
     this.rightArmPivot = this.rig.rightArmPivot;
     this.humanActor = new RiggedHumanActor(
-      'male',
-      1.86,
-      { jerseyHex: '#1d4ed8', number: '23', accentHex: '#facc15' },
+      'athlete_male',
+      1.88,
+      { jerseyHex: '#1d4ed8', number: '23', accentHex: '#facc15', hideGlasses: true },
       this.body
     );
     this.root.add(this.humanActor.container);
     scene.add(this.root);
 
-    // 1v1 AI Defender rig upgraded automatically to realistic Ready Player Me #11 Crimson Rival!
+    // 1v1 AI Defender rig upgraded to realistic multi-mesh PBR #11 Crimson Rival!
     this.aiRig = buildHooperRig(0xb91c1c, 0xf8fafc, 0xa8744f, 0x111827);
     this.aiHumanActor = new RiggedHumanActor(
-      'male',
-      1.88,
-      { jerseyHex: '#b91c1c', number: '11', accentHex: '#f8fafc' },
+      'athlete_female',
+      1.80,
+      {
+        jerseyHex: '#b91c1c',
+        number: '11',
+        accentHex: '#f8fafc',
+        shortsHex: '#111827',
+        shoesHex: '#f8fafc',
+        hideGlasses: true,
+      },
       this.aiRig.body
     );
     this.aiRig.root.add(this.aiHumanActor.container);
@@ -1460,19 +1467,42 @@ export class PlayerOnFoot {
 
     // Drive realistic downloaded RPM human actor on AI rival!
     if (this.aiHumanActor.ready) {
+      const aiFwdX = Math.sin(this.aiHeading);
+      const aiFwdZ = -Math.cos(this.aiHeading);
+      const aiRightX = Math.cos(this.aiHeading);
+      const aiRightZ = Math.sin(this.aiHeading);
+      const aiFwdDot = this.aiVelX * aiFwdX + this.aiVelZ * aiFwdZ;
+      const aiRightDot = this.aiVelX * aiRightX + this.aiVelZ * aiRightZ;
+
       let aiAnim: HumanAnimClipName = 'idle';
       let aiPose: SportsPoseMode = 'none';
       if (this.aiJumpY > 0.08) {
         aiAnim = 'jump';
         aiPose = this.aiShotPoseTimer > 0 ? 'shoot_release' : 'defense_block';
       } else if (this.ballState === 'held') {
-        aiAnim = moveSpeed > 0.35 ? 'def_left' : 'idle';
+        if (moveSpeed > 0.35) {
+          if (aiFwdDot < -0.55 && Math.abs(aiFwdDot) > Math.abs(aiRightDot) * 0.9) {
+            aiAnim = 'run_back';
+          } else {
+            aiAnim = aiRightDot < 0 ? 'def_left' : 'def_right';
+          }
+        }
         aiPose = this.aiStunTimer > 0 ? 'none' : 'defense_clamp';
       } else if (this.ballState === 'ai_held') {
-        aiAnim = moveSpeed > 3.6 ? 'jog' : moveSpeed > 0.3 ? 'walk' : 'idle';
+        if (aiFwdDot < -0.5) aiAnim = 'run_back';
+        else if (Math.abs(aiRightDot) > Math.abs(aiFwdDot) * 1.15 && moveSpeed > 2.4) {
+          aiAnim = aiRightDot < 0 ? 'run_strafe_left' : 'run_strafe_right';
+        } else {
+          aiAnim = moveSpeed > 3.6 ? 'jog' : moveSpeed > 0.3 ? 'walk' : 'idle';
+        }
         aiPose = 'dribble_right';
       } else if (moveSpeed > 0.3) {
-        aiAnim = moveSpeed > 3.6 ? 'jog' : 'walk';
+        if (aiFwdDot < -0.55) aiAnim = 'run_back';
+        else if (Math.abs(aiRightDot) > Math.abs(aiFwdDot) * 1.15 && moveSpeed > 2.6) {
+          aiAnim = aiRightDot < 0 ? 'run_strafe_left' : 'run_strafe_right';
+        } else {
+          aiAnim = moveSpeed > 3.6 ? 'jog' : 'walk';
+        }
       }
       this.aiHumanActor.update({
         dt,
@@ -2032,12 +2062,41 @@ export class PlayerOnFoot {
               ? 'shoot_charge'
               : 'none';
         } else if (this.defensiveClamp) {
-          anim = absSpeed > 0.3 ? (strafeSideDir < 0 ? 'def_left' : 'def_right') : 'idle';
+          const pFwdX = Math.sin(this.heading);
+          const pFwdZ = -Math.cos(this.heading);
+          const pRightX = Math.cos(this.heading);
+          const pRightZ = Math.sin(this.heading);
+          const pFwdDot = this.velX * pFwdX + this.velZ * pFwdZ;
+          const pRightDot = this.velX * pRightX + this.velZ * pRightZ;
+          if (absSpeed > 0.3) {
+            if (pFwdDot < -0.5 && Math.abs(pFwdDot) >= Math.abs(pRightDot) * 0.85) {
+              anim = 'run_back';
+            } else {
+              anim = (pRightDot !== 0 ? pRightDot : strafeSideDir) < 0 ? 'def_left' : 'def_right';
+            }
+          }
           animSpeed = Math.max(0.9, absSpeed / 3.8);
           sportsPose = this.stealAnimTimer > 0 ? 'defense_steal' : 'defense_clamp';
           posePhase = this.stealAnimTimer > 0 ? 1 - this.stealAnimTimer / 0.28 : this.dribblePhase;
         } else {
-          if (absSpeed > 6.2) {
+          const pFwdX = Math.sin(this.heading);
+          const pFwdZ = -Math.cos(this.heading);
+          const pRightX = Math.cos(this.heading);
+          const pRightZ = Math.sin(this.heading);
+          const pFwdDot = this.velX * pFwdX + this.velZ * pFwdZ;
+          const pRightDot = this.velX * pRightX + this.velZ * pRightZ;
+          if (this.activeCourt && !this.suppressBasketball && pFwdDot < -0.5 && absSpeed > 0.6) {
+            anim = 'run_back';
+            animSpeed = Math.max(0.85, absSpeed / 4.2);
+          } else if (
+            this.activeCourt &&
+            !this.suppressBasketball &&
+            Math.abs(pRightDot) > Math.abs(pFwdDot) * 1.15 &&
+            absSpeed > 2.8
+          ) {
+            anim = pRightDot < 0 ? 'run_strafe_left' : 'run_strafe_right';
+            animSpeed = Math.max(0.85, absSpeed / 4.6);
+          } else if (absSpeed > 6.2) {
             anim = 'run';
             animSpeed = absSpeed / 6.2;
           } else if (absSpeed > 3.2) {

@@ -18,6 +18,11 @@ import {
  * - Revere Beach Blvd waterfront condo towers (balconies, glass rails, crowns) + DRYFT sign
  * - Northgate Shopping Center colonnade facades + Squire Rd tenant pylon
  * - Revere Public Library (1903 Carnegie) & Revere Fire Department Headquarters (400 Broadway)
+ * - Massachusetts State Police A-5 Barracks (Revere Beach Blvd)
+ * - Kelly's Roast Beef (Original 1951 Revere Beach stand)
+ * - Revere Police Department Headquarters (Revere Beach Pkwy)
+ * - Historic Revere U.S. Post Office (Broadway)
+ * - William G. Reinstein Bandstand (Revere Beach seawall promenade at Shirley Ave)
  */
 
 export type HeroTimeOfDay = 'day' | 'golden' | 'night';
@@ -29,7 +34,17 @@ export interface HeroLandmarksController {
 // ---------------------------------------------------------------------------
 // Footprints replaced by bespoke hero geometry (matched by OSM oriented-box center)
 // ---------------------------------------------------------------------------
-type HeroKey = 'immaculate' | 'stanthony' | 'bianchis' | 'dellarusso' | 'library' | 'firehq';
+type HeroKey =
+  | 'immaculate'
+  | 'stanthony'
+  | 'bianchis'
+  | 'dellarusso'
+  | 'library'
+  | 'firehq'
+  | 'statepolice'
+  | 'kellys'
+  | 'policehq'
+  | 'postoffice';
 
 const HERO_FOOTPRINTS: { key: HeroKey; cx: number; cz: number }[] = [
   { key: 'immaculate', cx: -1190.8, cz: 1356.1 }, // 133 Beach Street
@@ -38,6 +53,10 @@ const HERO_FOOTPRINTS: { key: HeroKey; cx: number; cz: number }[] = [
   { key: 'dellarusso', cx: -1686.9, cz: 941.8 }, // Della Russo home grandstand
   { key: 'library', cx: -1143.8, cz: 1280.5 }, // 179 Beach St
   { key: 'firehq', cx: -1416.3, cz: 1005.7 }, // 400 Broadway
+  { key: 'statepolice', cx: 472.5, cz: 580.7 }, // Mass. State Police Troop A-5 Revere
+  { key: 'kellys', cx: 925.8, cz: -445.2 }, // Kelly's Roast Beef (Original 1951)
+  { key: 'policehq', cx: -371.8, cz: 1982.8 }, // Revere Police Department HQ
+  { key: 'postoffice', cx: -1517.1, cz: 1209.7 }, // Historic Revere Post Office
 ];
 
 function getHeroKey(b: BuildingData): HeroKey | null {
@@ -1564,6 +1583,441 @@ function buildNorthgate(
 }
 
 // ---------------------------------------------------------------------------
+// Massachusetts State Police Troop A-5 Barracks (Revere Beach Blvd)
+// ---------------------------------------------------------------------------
+function buildStatePoliceBarracks(
+  parent: THREE.Group,
+  fr: Frame,
+  M: HeroMats,
+  neonList: THREE.MeshBasicMaterial[],
+  blueBeaconList: THREE.MeshBasicMaterial[],
+  roadGrid: RoadClearanceGrid,
+  collider: SpatialColliderGrid
+): void {
+  const g = frameGroup(fr);
+  const W = fr.width;
+  const D = fr.depth;
+  const H = Math.max(9.8, fr.h);
+
+  // Limestone foundation + Colonial Revival red-brick main mass
+  put(g, tiledBox(W + 0.16, 1.1, D + 0.16), M.limestone, 0, 0.55, 0);
+  put(g, tiledBox(W, H, D), M.brickRed, 0, H / 2, 0, 0, true);
+  put(g, tiledBox(W + 0.28, 0.36, D + 0.28), M.limestone, 0, 4.9, 0);
+  put(g, tiledBox(W + 0.9, 0.65, D + 0.9), M.limestone, 0, H + 0.15, 0, 0, true);
+
+  // Steep hipped dark slate roof + central octagonal cupola lantern
+  put(g, pyramidRoof(W + 1.0, 4.2, D + 1.0), M.slate, 0, H + 0.45, 0, 0, true);
+  put(g, new THREE.BoxGeometry(3.4, 1.5, 3.4), M.white, 0, H + 3.85, 0, 0, true);
+  put(g, new THREE.CylinderGeometry(1.15, 1.25, 1.6, 8), M.white, 0, H + 5.2, 0, 0, true);
+  put(g, new THREE.CylinderGeometry(1.0, 1.0, 0.9, 8), M.warmWindow, 0, H + 5.25, 0);
+  put(g, new THREE.ConeGeometry(1.5, 1.6, 8), M.copper, 0, H + 6.75, 0, 0, true);
+  put(g, new THREE.CylinderGeometry(0.05, 0.08, 1.2, 6), M.gold, 0, H + 7.9, 0);
+
+  // Classical projecting entry portico facing Revere Beach Blvd
+  const portW = Math.min(10.5, W * 0.42);
+  const portD = Math.min(3.4, Math.max(1.8, frontClearance(fr, roadGrid) - 0.8));
+  put(g, tiledBox(portW + 0.6, 0.6, portD + 0.4), M.granite, 0, 0.3, D / 2 + portD / 2 - 0.1);
+  for (const cx of [-portW * 0.42, -portW * 0.14, portW * 0.14, portW * 0.42]) {
+    put(g, new THREE.CylinderGeometry(0.24, 0.28, 4.4, 10), M.limestone, cx, 2.8, D / 2 + portD - 0.35, 0, true);
+  }
+  put(g, tiledBox(portW + 0.8, 0.85, portD + 0.25), M.limestone, 0, 5.25, D / 2 + portD / 2 - 0.15, 0, true);
+  put(g, gablePrism(portW + 0.9, 1.5, portD + 0.3), M.limestone, 0, 5.65, D / 2 + portD / 2 - 0.15, 0, true);
+  archOpening(g, M.darkGlass, 0, 0.6, D / 2 + 0.03, 2.4, 3.3, 0.14);
+
+  const spTex = signTexture('MASSACHUSETTS STATE POLICE', {
+    w: 1024,
+    h: 112,
+    bg: '#13294b',
+    fg: '#93c5fd',
+    font: 'bold 54px Georgia, "Times New Roman", serif',
+    border: '#60a5fa',
+    borderW: 6,
+  });
+  const spMat = neonMat(spTex, neonList);
+  put(g, new THREE.PlaneGeometry(Math.min(portW * 0.96, 9.6), 0.78), spMat, 0, 5.26, D / 2 + portD + 0.02);
+
+  const a5Tex = signTexture('TROOP A-5 · REVERE', {
+    w: 512,
+    h: 80,
+    bg: '#0f172a',
+    fg: '#f8fafc',
+    font: 'bold 46px system-ui, sans-serif',
+    border: '#3b82f6',
+    borderW: 5,
+  });
+  put(g, new THREE.PlaneGeometry(4.4, 0.52), neonMat(a5Tex, neonList), 0, 4.15, D / 2 + portD + 0.02);
+
+  // Twin police cruiser blue beacons flanking the portico
+  const blueBeacon = new THREE.MeshBasicMaterial({ color: 0x3b82f6, toneMapped: false });
+  blueBeaconList.push(blueBeacon);
+  for (const bx of [-portW * 0.45, portW * 0.45]) {
+    put(g, new THREE.SphereGeometry(0.24, 10, 8), blueBeacon, bx, 4.55, D / 2 + portD + 0.12);
+    put(g, new THREE.BoxGeometry(0.18, 0.14, 0.18), M.steelDark, bx, 4.35, D / 2 + portD + 0.08);
+  }
+
+  // Two rows of symmetrical colonial windows on front & rear
+  for (const wy of [2.9, 7.1]) {
+    for (let x = -W / 2 + 2.4; x <= W / 2 - 2.4; x += 3.6) {
+      if (Math.abs(x) < portW * 0.5 + 0.8 && wy < 4.5) continue;
+      put(g, new THREE.BoxGeometry(1.25, 2.05, 0.12), M.warmWindow, x, wy, D / 2 + 0.04);
+      put(g, new THREE.BoxGeometry(1.5, 0.22, 0.22), M.limestone, x, wy + 1.08, D / 2 + 0.06);
+      put(g, new THREE.BoxGeometry(1.45, 0.16, 0.2), M.limestone, x, wy - 1.08, D / 2 + 0.06);
+      put(g, new THREE.BoxGeometry(1.25, 2.05, 0.12), M.warmWindow, x, wy, -D / 2 - 0.04);
+    }
+  }
+
+  // Flagpole on front lawn if clear of road curb
+  const [fx, fz] = toWorld(fr.cx, fr.cz, fr.rotY, W * 0.34, D / 2 + portD + 2.0);
+  if (roadGrid.minCurbClearance(fx, fz) >= 2.2) {
+    put(g, new THREE.CylinderGeometry(0.055, 0.09, 9.6, 8), M.aluminum, W * 0.34, 4.8, D / 2 + portD + 2.0, 0, true);
+    const flagMat = new THREE.MeshStandardMaterial({ map: flagTexture(), side: THREE.DoubleSide, roughness: 0.78 });
+    put(g, new THREE.PlaneGeometry(2.1, 1.2), flagMat, W * 0.34 + 1.05, 8.75, D / 2 + portD + 2.0);
+    addBoxCollider(collider, fx, fz, fr.rotY, 0.6, 0.6, 'State Police Barracks A-5');
+  }
+
+  parent.add(g);
+}
+
+// ---------------------------------------------------------------------------
+// Kelly's Roast Beef (Original 1951 Revere Beach Walk-Up Stand)
+// ---------------------------------------------------------------------------
+function buildKellysRoastBeef(
+  parent: THREE.Group,
+  fr: Frame,
+  M: HeroMats,
+  neonList: THREE.MeshBasicMaterial[],
+  roadGrid: RoadClearanceGrid
+): void {
+  const g = frameGroup(fr);
+  const W = Math.max(15.5, fr.width);
+  const D = Math.max(13.0, fr.depth);
+  const H = Math.max(5.8, fr.h);
+  const free = frontClearance(fr, roadGrid);
+
+  // Red-brick lower wainscot + crisp coastal white upper clapboard box
+  put(g, tiledBox(W + 0.1, 2.1, D + 0.1), M.brickRed, 0, 1.05, 0, 0, true);
+  put(g, tiledBox(W, H - 2.1, D), M.white, 0, 2.1 + (H - 2.1) / 2, 0, 0, true);
+  put(g, tiledBox(W + 0.45, 0.38, D + 0.45), M.red, 0, H - 0.1, 0);
+  put(g, tiledBox(W + 0.55, 0.34, D + 0.55), M.limestone, 0, H + 0.2, 0);
+
+  // Slanted classic red-and-white striped awnings over walk-up order windows
+  const awningTex = stripedAwningTexture('#c81e1e', '#f8fafc');
+  awningTex.repeat.set(Math.max(2, W / 3.2), 1);
+  const awningMat = new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.72, side: THREE.DoubleSide });
+  const awD = Math.min(2.6, Math.max(1.4, free - 0.5));
+  const frontAwning = new THREE.Mesh(new THREE.BoxGeometry(W - 0.4, 0.14, awD), awningMat);
+  frontAwning.position.set(0, 3.25, D / 2 + awD * 0.42);
+  frontAwning.rotation.x = 0.28;
+  frontAwning.castShadow = true;
+  g.add(frontAwning);
+
+  // Glowing walk-up counter windows & stainless order ledge
+  for (let wx = -W * 0.38; wx <= W * 0.38; wx += 3.2) {
+    put(g, new THREE.BoxGeometry(2.3, 1.45, 0.12), M.warmWindow, wx, 2.0, D / 2 + 0.06);
+    put(g, new THREE.BoxGeometry(2.5, 0.14, 0.55), M.aluminum, wx, 1.24, D / 2 + 0.28);
+  }
+  // Side awning wrapping boulevard corner
+  const sideAwning = new THREE.Mesh(new THREE.BoxGeometry(awD * 0.85, 0.14, D - 2.0), awningMat);
+  sideAwning.position.set(W / 2 + awD * 0.36, 3.25, 0);
+  sideAwning.rotation.z = -0.28;
+  g.add(sideAwning);
+
+  // Iconic glowing rooftop neon marquee billboard ("KELLY'S ROAST BEEF · EST. 1951")
+  for (const px of [-W * 0.28, W * 0.28]) {
+    put(g, new THREE.CylinderGeometry(0.16, 0.18, 3.6, 8), M.steelDark, px, H + 1.8, D * 0.22);
+  }
+  const kellyTex = signTexture("KELLY'S ROAST BEEF", {
+    w: 1024,
+    h: 192,
+    bg: '#b91c1c',
+    fg: '#fef08a',
+    font: '900 84px Georgia, "Times New Roman", serif',
+    border: '#fde047',
+    borderW: 12,
+  });
+  const kellySubTex = signTexture('EST. 1951 · ORIGINAL REVERE BEACH', {
+    w: 1024,
+    h: 96,
+    bg: '#7f1d1d',
+    fg: '#f8fafc',
+    font: 'bold 46px system-ui, sans-serif',
+    border: '#fef08a',
+    borderW: 6,
+  });
+  const kMat = neonMat(kellyTex, neonList);
+  const ksMat = neonMat(kellySubTex, neonList);
+  put(g, new THREE.BoxGeometry(W * 0.78, 2.2, 0.45), M.steelDark, 0, H + 3.0, D * 0.22, 0, true);
+  put(g, new THREE.PlaneGeometry(W * 0.75, 1.95), kMat, 0, H + 3.0, D * 0.22 + 0.24);
+  put(g, new THREE.PlaneGeometry(W * 0.75, 1.95), kMat, 0, H + 3.0, D * 0.22 - 0.24, Math.PI);
+  put(g, new THREE.BoxGeometry(W * 0.64, 0.72, 0.35), M.steelDark, 0, H + 1.5, D * 0.22);
+  put(g, new THREE.PlaneGeometry(W * 0.61, 0.62), ksMat, 0, H + 1.5, D * 0.22 + 0.19);
+  put(g, new THREE.PlaneGeometry(W * 0.61, 0.62), ksMat, 0, H + 1.5, D * 0.22 - 0.19, Math.PI);
+
+  // Coastal patio picnic tables in front if clear of road
+  if (free >= 4.2) {
+    for (const tx of [-4.2, 0, 4.2]) {
+      const tz = D / 2 + 2.8;
+      put(g, new THREE.BoxGeometry(1.9, 0.09, 0.85), M.wood, tx, 0.76, tz, 0, true);
+      put(g, new THREE.BoxGeometry(1.9, 0.08, 0.3), M.wood, tx, 0.44, tz - 0.62);
+      put(g, new THREE.BoxGeometry(1.9, 0.08, 0.3), M.wood, tx, 0.44, tz + 0.62);
+      for (const lx of [-0.65, 0.65]) {
+        put(g, new THREE.BoxGeometry(0.1, 0.76, 1.3), M.steelDark, tx + lx, 0.38, tz);
+      }
+    }
+  }
+
+  parent.add(g);
+}
+
+// ---------------------------------------------------------------------------
+// Revere Police Department Headquarters (Revere Beach Pkwy)
+// ---------------------------------------------------------------------------
+function buildReverePoliceHQ(
+  parent: THREE.Group,
+  fr: Frame,
+  M: HeroMats,
+  neonList: THREE.MeshBasicMaterial[],
+  blueBeaconList: THREE.MeshBasicMaterial[],
+  roadGrid: RoadClearanceGrid,
+  collider: SpatialColliderGrid
+): void {
+  const g = frameGroup(fr);
+  const W = fr.width;
+  const D = fr.depth;
+  const H = Math.max(11.2, fr.h);
+
+  // Modern civic brick & buff limestone wings
+  put(g, tiledBox(W + 0.15, 1.4, D + 0.15), M.granite, 0, 0.7, 0);
+  put(g, tiledBox(W, H, D), M.brickBuff, 0, H / 2, 0, 0, true);
+  put(g, tiledBox(W + 0.6, 0.7, D + 0.6), M.limestone, 0, H + 0.2, 0, 0, true);
+  put(g, tiledBox(W + 0.25, 0.36, D + 0.25), M.navy, 0, 4.9, 0);
+
+  // Central projecting 2-story glass atrium lobby
+  const atW = Math.min(18.0, W * 0.32);
+  put(g, new THREE.BoxGeometry(atW + 1.2, H + 1.8, 3.2), M.limestone, 0, (H + 1.8) / 2, D / 2 + 0.4, 0, true);
+  put(g, new THREE.BoxGeometry(atW - 0.6, H - 0.6, 0.24), M.darkGlass, 0, H / 2, D / 2 + 2.02);
+  put(g, new THREE.BoxGeometry(atW - 0.8, 2.9, 0.16), M.warmWindow, 0, 2.1, D / 2 + 1.98);
+  for (let mx = -atW * 0.45; mx <= atW * 0.45; mx += 3.0) {
+    put(g, new THREE.BoxGeometry(0.18, H - 0.2, 0.35), M.aluminum, mx, H / 2, D / 2 + 2.06);
+  }
+
+  // Cantilevered steel & limestone entrance canopy + blue beacons
+  const canD = Math.min(4.2, Math.max(2.0, frontClearance(fr, roadGrid) - 0.4));
+  put(g, new THREE.BoxGeometry(atW + 2.2, 0.52, canD), M.navy, 0, 4.55, D / 2 + 2.0 + canD / 2, 0, true);
+  const pdTex = signTexture('REVERE POLICE HEADQUARTERS', {
+    w: 1024,
+    h: 112,
+    bg: '#0f2744',
+    fg: '#facc15',
+    font: 'bold 54px system-ui, -apple-system, sans-serif',
+    border: '#3b82f6',
+    borderW: 8,
+  });
+  put(g, new THREE.PlaneGeometry(Math.min(atW + 1.6, 17.5), 1.0), neonMat(pdTex, neonList), 0, H + 0.35, D / 2 + 2.04);
+
+  const blueBeacon = new THREE.MeshBasicMaterial({ color: 0x3b82f6, toneMapped: false });
+  blueBeaconList.push(blueBeacon);
+  for (const bx of [-atW * 0.42, atW * 0.42]) {
+    put(g, new THREE.SphereGeometry(0.28, 10, 8), blueBeacon, bx, 4.95, D / 2 + 2.0 + canD - 0.25);
+  }
+
+  // Symmetrical modern bay windows on both wings
+  for (const wy of [2.9, 6.8, 9.6]) {
+    if (wy + 1.0 > H - 0.3) continue;
+    for (let x = -W / 2 + 2.8; x <= W / 2 - 2.8; x += 4.2) {
+      if (Math.abs(x) < atW * 0.5 + 2.2) continue;
+      put(g, new THREE.BoxGeometry(2.4, 1.85, 0.14), M.warmWindow, x, wy, D / 2 + 0.05);
+      put(g, new THREE.BoxGeometry(2.6, 0.18, 0.22), M.limestone, x, wy - 0.98, D / 2 + 0.08);
+      put(g, new THREE.BoxGeometry(2.4, 1.85, 0.14), M.warmWindow, x, wy, -D / 2 - 0.05);
+    }
+  }
+
+  // Flagpole plaza if clear
+  const [fx, fz] = toWorld(fr.cx, fr.cz, fr.rotY, atW * 0.68, D / 2 + canD + 2.2);
+  if (roadGrid.minCurbClearance(fx, fz) >= 2.2) {
+    put(g, new THREE.CylinderGeometry(0.06, 0.095, 10.5, 8), M.aluminum, atW * 0.68, 5.25, D / 2 + canD + 2.2, 0, true);
+    const flagMat = new THREE.MeshStandardMaterial({ map: flagTexture(), side: THREE.DoubleSide, roughness: 0.78 });
+    put(g, new THREE.PlaneGeometry(2.3, 1.35), flagMat, atW * 0.68 + 1.15, 9.5, D / 2 + canD + 2.2);
+    addBoxCollider(collider, fx, fz, fr.rotY, 0.6, 0.6, 'Revere Police Headquarters');
+  }
+
+  parent.add(g);
+}
+
+// ---------------------------------------------------------------------------
+// Historic Revere U.S. Post Office (Broadway Civic Center)
+// ---------------------------------------------------------------------------
+function buildReverePostOffice(
+  parent: THREE.Group,
+  fr: Frame,
+  M: HeroMats,
+  lampGlow: THREE.MeshBasicMaterial,
+  roadGrid: RoadClearanceGrid
+): void {
+  const g = frameGroup(fr);
+  const W = fr.width;
+  const D = fr.depth;
+  const H = Math.max(9.8, Math.min(12.2, fr.h));
+  const free = frontClearance(fr, roadGrid);
+
+  // Heavy granite watertable + classical red-brick body + dentil limestone cornice
+  put(g, tiledBox(W + 0.25, 1.35, D + 0.25), M.granite, 0, 0.675, 0);
+  put(g, tiledBox(W, H, D), M.brickRed, 0, H / 2, 0, 0, true);
+  put(g, tiledBox(W + 0.9, 0.85, D + 0.9), M.limestone, 0, H + 0.15, 0, 0, true);
+  put(g, pyramidRoof(W + 0.4, 3.2, D + 0.4), M.slate, 0, H + 0.55, 0, 0, true);
+
+  // Pedimented limestone classical portico + carved frieze sign
+  const portW = Math.min(12.5, W * 0.62);
+  const portD = Math.min(2.9, Math.max(1.4, free - 0.5));
+  const colH = 5.8;
+  put(g, tiledBox(portW + 0.8, 0.9, portD + 0.5), M.granite, 0, 0.45, D / 2 + portD / 2 - 0.2);
+  for (let i = 0; i < 4; i++) {
+    const cx = -portW * 0.4 + (i * portW * 0.8) / 3;
+    put(g, new THREE.CylinderGeometry(0.28, 0.34, colH, 12), M.limestone, cx, 0.9 + colH / 2, D / 2 + portD - 0.4, 0, true);
+    put(g, new THREE.BoxGeometry(0.9, 0.28, 0.9), M.limestone, cx, 0.9 + colH + 0.14, D / 2 + portD - 0.4);
+  }
+  put(g, tiledBox(portW + 0.9, 0.95, portD + 0.3), M.limestone, 0, 0.9 + colH + 0.72, D / 2 + portD / 2 - 0.2);
+  put(g, gablePrism(portW + 1.1, 1.8, portD + 0.4), M.limestone, 0, 0.9 + colH + 1.2, D / 2 + portD / 2 - 0.2, 0, true);
+
+  const poTex = signTexture('UNITED STATES POST OFFICE', {
+    w: 1024,
+    h: 96,
+    bg: '#e5dfd1',
+    fg: '#1e3a5f',
+    font: 'bold 54px Georgia, "Times New Roman", serif',
+  });
+  put(
+    g,
+    new THREE.PlaneGeometry(portW + 0.2, 0.68),
+    new THREE.MeshStandardMaterial({ map: poTex, roughness: 0.72 }),
+    0,
+    0.9 + colH + 0.72,
+    D / 2 + portD + 0.02
+  );
+  archOpening(g, M.wood, 0, 0.9, D / 2 + 0.03, 2.2, 3.6, 0.14);
+
+  // Tall arched civic windows flanking portico
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 2; k++) {
+      const wx = side * (portW * 0.5 + 2.0 + k * 2.8);
+      if (Math.abs(wx) > W * 0.46) continue;
+      archOpening(g, M.warmWindow, wx, 2.0, D / 2 + 0.04, 1.4, 3.4, 0.12);
+      put(g, new THREE.BoxGeometry(1.7, 0.2, 0.22), M.limestone, wx, 1.9, D / 2 + 0.08);
+    }
+  }
+  // Twin bronze globe lanterns flanking stairs
+  for (const lx of [-portW * 0.48, portW * 0.48]) {
+    put(g, new THREE.CylinderGeometry(0.06, 0.09, 2.2, 8), M.steelDark, lx, 2.0, D / 2 + portD - 0.25);
+    put(g, new THREE.SphereGeometry(0.24, 10, 8), lampGlow, lx, 3.25, D / 2 + portD - 0.25);
+  }
+  // Classic blue USPS collection mailboxes outside if clear
+  if (free >= 2.8) {
+    for (const mx of [-portW * 0.36, -portW * 0.36 + 0.95]) {
+      const mz = D / 2 + portD + 0.9;
+      put(g, new THREE.BoxGeometry(0.54, 0.95, 0.54), M.mbtaBlue, mx, 0.48, mz, 0, true);
+      const hood = new THREE.CylinderGeometry(0.27, 0.27, 0.54, 10, 1, false, 0, Math.PI);
+      hood.rotateZ(Math.PI / 2);
+      put(g, hood, M.mbtaBlue, mx, 0.95, mz);
+    }
+  }
+
+  parent.add(g);
+}
+
+// ---------------------------------------------------------------------------
+// William G. Reinstein Bandstand (Revere Beach seawall promenade at Shirley Ave)
+// ---------------------------------------------------------------------------
+function buildRevereBandstand(
+  parent: THREE.Group,
+  M: HeroMats,
+  lampGlow: THREE.MeshBasicMaterial,
+  neonList: THREE.MeshBasicMaterial[],
+  roadGrid: RoadClearanceGrid,
+  collider: SpatialColliderGrid
+): void {
+  // Directly across from Shirley Ave on the east seawall promenade (clear of RBB carriageway!)
+  let bx = 336.0;
+  const bz = 1362.4;
+  for (let k = 0; k < 28; k++) {
+    if (roadGrid.minCurbClearance(bx, bz) >= 8.2) break;
+    bx += 1.0;
+  }
+  const baseY = getTerrainHeight(bx, bz);
+  const g = new THREE.Group();
+  g.position.set(bx, baseY, bz);
+
+  const R = 6.2;
+  const deckH = 1.15;
+  // Deep granite foundation skirt so promenade edge never floats
+  put(g, new THREE.CylinderGeometry(R + 0.35, R + 0.65, deckH + 1.8, 8), M.granite, 0, (deckH - 1.8) * 0.5, 0, Math.PI / 8, true);
+  put(g, new THREE.CylinderGeometry(R + 0.48, R + 0.48, 0.22, 8), M.limestone, 0, deckH + 0.05, 0, Math.PI / 8);
+
+  // West (blvd) & East (ocean) broad granite entry steps
+  for (const sDir of [-1, 1]) {
+    for (let s = 0; s < 3; s++) {
+      const sh = deckH * (1 - (s + 1) / 4);
+      put(g, tiledBox(1.1, sh, 3.6), M.granite, sDir * (R + 0.35 + s * 0.55), sh * 0.5, 0);
+    }
+  }
+
+  // 8 classical white columns + balustrade railing around the octagonal stage
+  const colH = 4.2;
+  const colR = R - 0.55;
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4 + Math.PI / 8;
+    const cx = Math.cos(a) * colR;
+    const cz = Math.sin(a) * colR;
+    put(g, new THREE.CylinderGeometry(0.18, 0.22, colH, 10), M.white, cx, deckH + colH / 2, cz, 0, true);
+    put(g, new THREE.BoxGeometry(0.56, 0.22, 0.56), M.limestone, cx, deckH + colH - 0.08, cz);
+    put(g, new THREE.BoxGeometry(0.54, 0.2, 0.54), M.limestone, cx, deckH + 0.22, cz);
+
+    // Railings on all sides except West (i=3->4) & East (i=7->0) stair openings
+    if (i !== 3 && i !== 7) {
+      const aNext = ((i + 1) * Math.PI) / 4 + Math.PI / 8;
+      const nx = Math.cos(aNext) * colR;
+      const nz = Math.sin(aNext) * colR;
+      const mx = (cx + nx) * 0.5;
+      const mz = (cz + nz) * 0.5;
+      const segLen = Math.hypot(nx - cx, nz - cz);
+      const segRot = Math.atan2(nx - cx, nz - cz);
+      put(g, new THREE.BoxGeometry(0.14, 0.14, segLen), M.white, mx, deckH + 0.96, mz, segRot);
+      put(g, new THREE.BoxGeometry(0.16, 0.12, segLen), M.white, mx, deckH + 0.22, mz, segRot);
+      for (const f of [0.22, 0.4, 0.6, 0.78]) {
+        put(g, new THREE.CylinderGeometry(0.035, 0.035, 0.72, 6), M.white, cx + (nx - cx) * f, deckH + 0.58, cz + (nz - cz) * f);
+      }
+    }
+  }
+
+  // White octagonal entablature fascia + ribbed verdigris copper dome + brass finial
+  put(g, new THREE.CylinderGeometry(R + 0.15, R + 0.1, 0.78, 8), M.white, 0, deckH + colH + 0.36, 0, Math.PI / 8, true);
+  put(g, new THREE.CylinderGeometry(R + 0.42, R + 0.25, 0.22, 8), M.limestone, 0, deckH + colH + 0.82, 0, Math.PI / 8);
+  put(g, new THREE.ConeGeometry(R + 0.22, 3.6, 8), M.copper, 0, deckH + colH + 2.7, 0, Math.PI / 8, true);
+  put(g, new THREE.CylinderGeometry(0.06, 0.12, 1.4, 6), M.gold, 0, deckH + colH + 5.1, 0);
+  put(g, new THREE.SphereGeometry(0.24, 10, 8), M.gold, 0, deckH + colH + 4.55, 0);
+
+  // "REINSTEIN BANDSTAND" plaque facing Revere Beach Blvd (west) and Ocean (east)
+  const bandTex = signTexture('REINSTEIN BANDSTAND', {
+    w: 1024,
+    h: 112,
+    bg: '#1b4332',
+    fg: '#fef3c7',
+    font: 'bold 62px Georgia, "Times New Roman", serif',
+    border: '#d4af37',
+    borderW: 8,
+  });
+  const bandMat = neonMat(bandTex, neonList);
+  put(g, new THREE.PlaneGeometry(4.2, 0.52), bandMat, -(R - 0.18), deckH + colH + 0.36, 0, -Math.PI / 2);
+  put(g, new THREE.PlaneGeometry(4.2, 0.52), bandMat, R - 0.18, deckH + colH + 0.36, 0, Math.PI / 2);
+
+  // Warm interior stage light fixture + soft night glow halo
+  put(g, new THREE.SphereGeometry(0.32, 10, 8), lampGlow, 0, deckH + colH - 0.25, 0);
+  put(g, new THREE.PlaneGeometry(6.5, 6.5), M.glow, 0, deckH + 1.8, 0, Math.PI / 2);
+
+  parent.add(g);
+  addBoxCollider(collider, bx, bz, 0, R * 1.65, R * 1.65, 'William G. Reinstein Bandstand');
+}
+
+// ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
 export function buildRevereHeroLandmarks(
@@ -1579,6 +2033,7 @@ export function buildRevereHeroLandmarks(
   const M = createMats();
   const neonList: THREE.MeshBasicMaterial[] = [];
   const beaconList: THREE.MeshBasicMaterial[] = [];
+  const blueBeaconList: THREE.MeshBasicMaterial[] = [];
   const staticGroup = new THREE.Group();
 
   const heroBuildings = new Map<HeroKey, BuildingData>();
@@ -1627,7 +2082,16 @@ export function buildRevereHeroLandmarks(
   if (lib) safe('Library', () => buildLibrary(staticGroup, frameFor(lib), M, lampGlowMaterial, roadGrid));
   const fire = heroBuildings.get('firehq');
   if (fire) safe('Fire HQ', () => buildFireHQ(staticGroup, frameFor(fire), M, beaconList, roadGrid, collider));
+  const sp = heroBuildings.get('statepolice');
+  if (sp) safe('State Police A-5', () => buildStatePoliceBarracks(staticGroup, frameFor(sp, [-1, 0]), M, neonList, blueBeaconList, roadGrid, collider));
+  const kelly = heroBuildings.get('kellys');
+  if (kelly) safe("Kelly's Roast Beef", () => buildKellysRoastBeef(staticGroup, frameFor(kelly, [1, 0]), M, neonList, roadGrid));
+  const pd = heroBuildings.get('policehq');
+  if (pd) safe('Revere Police HQ', () => buildReverePoliceHQ(staticGroup, frameFor(pd, [0.6, -0.8]), M, neonList, blueBeaconList, roadGrid, collider));
+  const po = heroBuildings.get('postoffice');
+  if (po) safe('Revere Post Office', () => buildReverePostOffice(staticGroup, frameFor(po), M, lampGlowMaterial, roadGrid));
 
+  safe('Reinstein Bandstand', () => buildRevereBandstand(staticGroup, M, lampGlowMaterial, neonList, roadGrid, collider));
   safe('Della Russo Stadium', () => buildDellaRussoStadium(staticGroup, M, lampGlowMaterial, neonList, collider));
   safe('Wonderland bridge', () => buildWonderlandBridge(staticGroup, M, lampGlowMaterial, neonList, roadGrid, collider));
   safe('Condo towers', () => buildCondoTowers(staticGroup, parent, chunkMgr, M, neonList));
@@ -1644,6 +2108,7 @@ export function buildRevereHeroLandmarks(
     for (const m of neonList) m.color.setScalar(neon);
     const beacon = time === 'night' ? 2.2 : time === 'golden' ? 1.4 : 0.8;
     for (const m of beaconList) m.color.setRGB(beacon, 0.12 * beacon, 0.12 * beacon);
+    for (const m of blueBeaconList) m.color.setRGB(0.18 * beacon, 0.45 * beacon, beacon);
     M.stained.emissiveIntensity = time === 'night' ? 1.25 : time === 'golden' ? 0.45 : 0.12;
     M.warmWindow.emissiveIntensity = time === 'night' ? 1.35 : time === 'golden' ? 0.5 : 0.04;
     M.glow.opacity = time === 'night' ? 0.85 : time === 'golden' ? 0.28 : 0.0;
