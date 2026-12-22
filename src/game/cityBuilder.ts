@@ -434,8 +434,8 @@ function pickFacadeStyle(b: BuildingData): number {
       const shop1Styles = [39, 40, 41, 6, 7, 39, 40, 41];
       return shop1Styles[hHash % shop1Styles.length];
     }
-    // Multi-story commercial (2-3 story mixed-use Broadway / Shirley Ave storefronts)
-    const rowStyles = [4, 5, 6, 7, 4, 5];
+    // Multi-story commercial (2-3 story mixed-use Broadway / Shirley Ave brick storefronts)
+    const rowStyles = [4, 5, 4, 5, 7];
     return rowStyles[hHash % rowStyles.length];
   }
 
@@ -1573,11 +1573,13 @@ function appendBuildingArchitecture(
         // Clean Low Flush Granite Step + Single Wrought-Iron Handrail
         appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 1.72, 0.88, 0.32, 2, 1);
       }
-    } else if (arch === 1 && len >= 4.5 && !b.br && !b.n && !b.tn) {
+    } else if (arch === 1 && len >= 4.5 && h >= 4.2 && !b.br && !b.n && !b.tn) {
       const awnW = Math.min(len * 0.78, 12.0);
-      appendOrientedBox(awningBuf, mx + nx * 0.85, 3.25, mz + nz * 0.85, tx, tz, nx, nz, awnW, 0.35, 1.65);
+      appendOrientedBox(awningBuf, mx + nx * 0.85, 3.22, mz + nz * 0.85, tx, tz, nx, nz, awnW, 0.34, 1.55);
+      // Crisp storefront fascia sign-band molding above the awning
+      appendOrientedBox(trimPorchBuf, mx + nx * 0.14, 3.68, mz + nz * 0.14, tx, tz, nx, nz, Math.min(len * 0.82, 12.6), 0.24, 0.22);
       plaqueX = mx + nx * 0.08;
-      plaqueY = Math.min(h - 0.45, 3.82);
+      plaqueY = Math.min(h - 0.45, 4.02);
       plaqueZ = mz + nz * 0.08;
     } else if (arch === 5 && len >= 5.0) {
       const canW = Math.min(len * 0.36, 4.2);
@@ -5738,7 +5740,7 @@ export async function buildRevereWorld(
   };
 
   const brandGroup = new THREE.Group();
-  buildBrandedBuildings(brandGroup);
+  buildBrandedBuildings(brandGroup, roadGrid);
   batchStaticGroupByMaterial(brandGroup, buildingsGroup, chunkMgr, {
     chunkSize: 280,
     maxDist: 380,

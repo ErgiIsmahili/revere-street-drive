@@ -630,6 +630,56 @@ const BRAND_STYLES: Record<string, BrandStyle> = {
     accentHex: 0xff9900,
     signScale: 1.7,
   },
+  murrays: {
+    label: "MURRAY'S TAVERN",
+    sub: 'CRAFT BREWS · ELEVATED EATS',
+    bg: '#143326',
+    accent: '#d4a64a',
+    text: '#fef9e7',
+    fasciaHex: 0x143326,
+    accentHex: 0xd4a64a,
+    stripedAwning: ['#143326', '#f5f0e1'],
+  },
+  volare: {
+    label: 'VOLARE',
+    sub: 'RESTAURANT & BAR · BROADWAY',
+    bg: '#5c141d',
+    accent: '#e2b857',
+    text: '#fffaf0',
+    fasciaHex: 0x5c141d,
+    accentHex: 0xe2b857,
+    stripedAwning: ['#6d1822', '#faf5e8'],
+  },
+  demainos: {
+    label: "DeMAINO'S",
+    sub: 'ITALIAN RESTAURANT · EST. 1966',
+    bg: '#6e1920',
+    accent: '#f5e6c8',
+    text: '#fffaf0',
+    fasciaHex: 0x6e1920,
+    accentHex: 0xf5e6c8,
+    stripedAwning: ['#6e1920', '#faf5e8'],
+  },
+  marina: {
+    label: 'MARINA AT THE WHARF',
+    sub: 'ITALIAN & SEAFOOD · NORTH SHORE',
+    bg: '#16314a',
+    accent: '#d9b56c',
+    text: '#f8fafc',
+    fasciaHex: 0x16314a,
+    accentHex: 0xd9b56c,
+    stripedAwning: ['#16314a', '#f8fafc'],
+    signScale: 1.1,
+  },
+  carnaval: {
+    label: 'CARNAVAL LATINO',
+    sub: 'RESTAURANT & BAR',
+    bg: '#7c1722',
+    accent: '#f59e0b',
+    text: '#fffbeb',
+    fasciaHex: 0x7c1722,
+    accentHex: 0xf59e0b,
+  },
 };
 
 /**
@@ -655,6 +705,31 @@ const BESPOKE_STANDALONE_BRANDS = new Set([
   'pricerite',
   'seveneleven',
   'pizzahut',
+  'stopandshop',
+  'uno',
+  'ninetynine',
+  'floramos',
+  'marina',
+  'newbridge',
+  'esquite',
+  'nicksbistro',
+  'murrays',
+  'demainos',
+  'pizzeria',
+  'dollartree',
+  'newdeal',
+  'convenient',
+  'bank',
+]);
+
+const BESPOKE_TALL_BIGBOX_BRANDS = new Set([
+  'cvs',
+  'walgreens',
+  'marketbasket',
+  'bjs',
+  'pricerite',
+  'stopandshop',
+  'dollartree',
 ]);
 
 /**
@@ -662,11 +737,20 @@ const BESPOKE_STANDALONE_BRANDS = new Set([
  * by buildBrandedBuildings(), so cityBuilder.ts skips generic box extrusion (while keeping collision!).
  */
 export function isBespokeStandaloneBrand(b: BuildingData): boolean {
-  if (!b.br || !b.ob || b.a === 9) return false;
+  if (!b.ob || b.a === 9) return false;
   if (b.tn && b.tn.length >= 2) return false; // Multi-tenant plazas keep their exact L-shaped polygon + get 3D portals!
-  if (!BESPOKE_STANDALONE_BRANDS.has(b.br)) return false;
-  if (b.h > 16) return false;
-  return true;
+  if (b.br && BESPOKE_STANDALONE_BRANDS.has(b.br)) {
+    const maxH = BESPOKE_TALL_BIGBOX_BRANDS.has(b.br) ? 16 : 9.5;
+    if (b.h <= maxH) return true;
+  }
+  // Standalone local restaurants, fast food, cafes, gas marts & named 1-story retail shops
+  if (b.a === 1 && b.h <= 9.5 && b.n) {
+    if (b.bk === 'restaurant' || b.bk === 'fast_food' || b.bk === 'cafe' || b.bk === 'fuel') {
+      return true;
+    }
+    if (b.bk === 'retail') return true;
+  }
+  return false;
 }
 
 // ============================================================================
@@ -674,6 +758,27 @@ export function isBespokeStandaloneBrand(b: BuildingData): boolean {
 // ============================================================================
 const signTexCache = new Map<string, THREE.CanvasTexture>();
 const archMatCache = new Map<string, THREE.MeshStandardMaterial>();
+const solidMatCache = new Map<string, THREE.MeshStandardMaterial>();
+const basicMatCache = new Map<number, THREE.MeshBasicMaterial>();
+
+function solidMat(hex: number, roughness = 0.5, metalness = 0.15): THREE.MeshStandardMaterial {
+  const k = `${hex}|${roughness.toFixed(2)}|${metalness.toFixed(2)}`;
+  let m = solidMatCache.get(k);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color: hex, roughness, metalness });
+    solidMatCache.set(k, m);
+  }
+  return m;
+}
+
+function basicMat(hex: number): THREE.MeshBasicMaterial {
+  let m = basicMatCache.get(hex);
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({ color: hex });
+    basicMatCache.set(hex, m);
+  }
+  return m;
+}
 
 function createBrickMaterial(
   baseHex: string,
@@ -1417,23 +1522,83 @@ function createGasPricePylonTexture(style: BrandStyle): THREE.CanvasTexture {
 
 function getFallbackLocalStyle(name: string, bk?: string): BrandStyle {
   const lower = name.toLowerCase();
+  if (lower.includes('diner')) {
+    return {
+      label: name.toUpperCase(),
+      sub: 'CLASSIC DINER · REVERE',
+      bg: '#991b1b',
+      accent: '#e2e8f0',
+      text: '#ffffff',
+      fasciaHex: 0x991b1b,
+      accentHex: 0xe2e8f0,
+      stripedAwning: ['#991b1b', '#f8fafc'],
+    };
+  }
+  if (lower.includes('fish') || lower.includes('seafood') || lower.includes('marina') || lower.includes('wharf')) {
+    return {
+      label: name.toUpperCase(),
+      sub: 'FRESH SEAFOOD · REVERE',
+      bg: '#0c3b5e',
+      accent: '#7dd3fc',
+      text: '#f0f9ff',
+      fasciaHex: 0x0c3b5e,
+      accentHex: 0x38bdf8,
+      stripedAwning: ['#0c3b5e', '#f8fafc'],
+    };
+  }
   if (
     lower.includes('pizza') ||
     lower.includes('italian') ||
-    lower.includes('bar') ||
-    lower.includes('grill')
+    lower.includes('ristorante') ||
+    lower.includes('bistro')
   ) {
     return {
       label: name.toUpperCase(),
-      sub: 'REVERE, MA · DINING',
+      sub: 'REVERE, MA · ITALIAN & PIZZA',
       bg: '#7f1d1d',
       accent: '#f5c26b',
       text: '#fffaf0',
       fasciaHex: 0x7f1d1d,
       accentHex: 0xf5c26b,
+      stripedAwning: ['#8b1e24', '#faf3e0'],
     };
   }
-  if (bk === 'cafe' || lower.includes('cafe') || lower.includes('coffee') || lower.includes('bakery')) {
+  if (lower.includes('lounge') || lower.includes('bar') || lower.includes('tavern') || lower.includes('grill')) {
+    return {
+      label: name.toUpperCase(),
+      sub: 'BAR & GRILL · REVERE',
+      bg: '#1c2430',
+      accent: '#d9a441',
+      text: '#fef9e7',
+      fasciaHex: 0x1c2430,
+      accentHex: 0xd9a441,
+      stripedAwning: ['#1c2430', '#e5c17b'],
+    };
+  }
+  if (lower.includes('liquor') || lower.includes('wine') || lower.includes('spirits')) {
+    return {
+      label: name.toUpperCase(),
+      sub: 'WINES & SPIRITS',
+      bg: '#3f1d2b',
+      accent: '#e2b857',
+      text: '#fdf4f6',
+      fasciaHex: 0x3f1d2b,
+      accentHex: 0xe2b857,
+    };
+  }
+  if (lower.includes('market') || lower.includes('fruit') || lower.includes('mart') || lower.includes('grocery')) {
+    return {
+      label: name.toUpperCase(),
+      sub: 'MARKET & PROVISIONS',
+      bg: '#166534',
+      accent: '#facc15',
+      text: '#f0fdf4',
+      fasciaHex: 0x166534,
+      accentHex: 0xfacc15,
+      stripedAwning: ['#166534', '#f8fafc'],
+    };
+  }
+  if (bk === 'cafe' || lower.includes('cafe') || lower.includes('coffee') || lower.includes('espresso') || lower.includes('bakery')) {
     return {
       label: name.toUpperCase(),
       sub: 'COFFEE & BAKERY · REVERE',
@@ -1442,6 +1607,7 @@ function getFallbackLocalStyle(name: string, bk?: string): BrandStyle {
       text: '#fff7ec',
       fasciaHex: 0x3b2419,
       accentHex: 0xf5a642,
+      stripedAwning: ['#4a2e20', '#fef3c7'],
     };
   }
   if (bk === 'restaurant' || bk === 'fast_food') {
@@ -1453,6 +1619,7 @@ function getFallbackLocalStyle(name: string, bk?: string): BrandStyle {
       text: '#fffaf0',
       fasciaHex: 0x144536,
       accentHex: 0xf0cf7b,
+      stripedAwning: ['#144536', '#f7f3e8'],
     };
   }
   if (bk === 'civic' || bk === 'school') {
@@ -1739,16 +1906,72 @@ function addFlatRoofMembrane(
 // BESPOKE TRUE-TO-PHOTO 3D ARCHITECTURAL COMPANY BUILDERS
 // ============================================================================
 
-function buildBespokeCompanyBuilding(parent: THREE.Group, b: BuildingData): void {
-  const br = b.br!;
-  const style = BRAND_STYLES[br];
+interface RoadClearanceGrid {
+  minCurbClearance(x: number, z: number): number;
+}
+
+function isLocalOffsetClearOfRoad(
+  group: THREE.Group,
+  lx: number,
+  lz: number,
+  roadGrid: RoadClearanceGrid | undefined,
+  minClear = 3.2
+): boolean {
+  if (!roadGrid) return false;
+  const ry = group.rotation.y;
+  const wx = group.position.x + lx * Math.cos(ry) + lz * Math.sin(ry);
+  const wz = group.position.z - lx * Math.sin(ry) + lz * Math.cos(ry);
+  return roadGrid.minCurbClearance(wx, wz) >= minClear;
+}
+
+function hasNearbyFuelCanopy(b: BuildingData): boolean {
+  if (!b.ob) return false;
+  const [cx, cz] = b.ob;
+  for (const other of REVERE_CITY.buildings) {
+    if (other.a === 9 && other.ob) {
+      if (Math.hypot(other.ob[0] - cx, other.ob[1] - cz) < 42) return true;
+    }
+  }
+  return false;
+}
+
+function addWallLanterns(
+  parent: THREE.Group,
+  halfSpan: number,
+  y: number,
+  z: number
+): void {
+  const brassMat = solidMat(0x272c33, 0.4, 0.55);
+  const bulbMat = basicMat(0xffe8a3);
+  for (const s of [-1, 1]) {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, 0.2), brassMat);
+    cap.position.set(s * halfSpan, y, z + 0.1);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.16), bulbMat);
+    bulb.position.set(s * halfSpan, y - 0.04, z + 0.13);
+    parent.add(cap, bulb);
+  }
+}
+
+function buildBespokeCompanyBuilding(
+  parent: THREE.Group,
+  b: BuildingData,
+  roadGrid?: RoadClearanceGrid
+): void {
+  const br = b.br ?? '';
+  const style =
+    (br && BRAND_STYLES[br]) ||
+    (b.n ? getFallbackLocalStyle(b.n, b.bk) : null);
   if (!style || !b.ob) return;
+  const displayLabel =
+    br && BRAND_STYLES[br] && br !== 'pizzeria' && br !== 'buffet'
+      ? style.label
+      : (b.n ?? style.label).toUpperCase();
 
   const { group: g, W, D, H } = createStreetFacingFrame(b);
-  const roofDarkMat = new THREE.MeshStandardMaterial({ color: 0x4b515a, roughness: 0.92 });
-  const trimWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.55 });
-  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x22272e, roughness: 0.42, metalness: 0.52 });
-  const hvacMat = new THREE.MeshStandardMaterial({ color: 0x8d959e, roughness: 0.55, metalness: 0.45 });
+  const roofDarkMat = solidMat(0x4b515a, 0.92, 0.05);
+  const trimWhiteMat = solidMat(0xf4f2ec, 0.55, 0.05);
+  const darkMetalMat = solidMat(0x22272e, 0.42, 0.52);
+  const hvacMat = solidMat(0x8d959e, 0.55, 0.45);
 
   // --------------------------------------------------------------------------
   // 1. TACO BELL (339 Squire Rd — modern purple/slate corner tower + gray stucco + drive-thru)
@@ -2637,6 +2860,475 @@ function buildBespokeCompanyBuilding(parent: THREE.Group, b: BuildingData): void
     parent.add(g);
     return;
   }
+
+  // --------------------------------------------------------------------------
+  // 17. UNO PIZZERIA & GRILL (Chicago red brick + dark green/burgundy cornice + portico!)
+  // --------------------------------------------------------------------------
+  if (br === 'uno') {
+    const brickMat = createBrickMaterial('#8a382c', '#583127', 6, 2);
+    const greenMat = solidMat(0x16422c, 0.48, 0.14);
+    const burgundyMat = solidMat(0x7f1d1d, 0.46, 0.12);
+    const stoneDadoMat = solidMat(0x9a9389, 0.85, 0.04);
+    const glassMat = createStorefrontGlassMaterial('#1d2422', '#fde68a', '#fcd34d', 5, true);
+    const awnMat = createStripedAwningMaterial('#7f1d1d', '#faf3e0');
+
+    const dado = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, 1.0, D + 0.14), stoneDadoMat);
+    dado.position.y = 0.5;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), brickMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(W + 0.42, 0.72, D + 0.42), greenMat);
+    cornice.position.y = H + 0.28;
+    const band = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, 0.24, D + 0.5), burgundyMat);
+    band.position.y = H + 0.64;
+    addFlatRoofMembrane(g, W, D, H + 0.35, roofDarkMat, hvacMat, true);
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.72, Math.min(2.8, H * 0.48)), glassMat);
+    frontGlass.position.set(0, 1.95, D * 0.5 + 0.08);
+    const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(D * 0.62, Math.min(2.6, H * 0.44)), glassMat);
+    sideGlass.position.set(W * 0.5 + 0.08, 1.95, 0);
+    sideGlass.rotation.y = Math.PI / 2;
+
+    const awn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.78, 0.22, 1.45), awnMat);
+    awn.position.set(0, 3.45, D * 0.5 + 0.72);
+    awn.rotation.x = 0.26;
+    awn.castShadow = true;
+
+    // Pitched dark-wood entry vestibule portico
+    const portW = Math.min(5.2, W * 0.28);
+    const port = new THREE.Mesh(new THREE.BoxGeometry(portW, 3.75, 1.85), greenMat);
+    port.position.set(0, 1.875, D * 0.5 + 0.85);
+    port.castShadow = true;
+    const portDoor = new THREE.Mesh(new THREE.PlaneGeometry(portW * 0.64, 2.75), glassMat);
+    portDoor.position.set(0, 1.45, D * 0.5 + 1.8);
+    addWallLanterns(g, portW * 0.56, 2.6, D * 0.5 + 1.72);
+
+    g.add(dado, body, cornice, band, frontGlass, sideGlass, awn, port, portDoor);
+    addLocalSign(g, 0, H - 0.55, D * 0.5 + 0.3, 0, Math.min(W * 0.66, 9.6), 1.65, style.label, style);
+    addLocalSign(g, W * 0.5 + 0.24, H - 0.55, 0, Math.PI / 2, Math.min(D * 0.62, 8.2), 1.45, style.label, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 18. NINETY NINE RESTAURANT & PUB (Red brick + hunter green clapboard band + timber portico!)
+  // --------------------------------------------------------------------------
+  if (br === 'ninetynine') {
+    const brickMat = createBrickMaterial('#853a30', '#542f26', 6, 2);
+    const greenMat = solidMat(0x14532d, 0.52, 0.1);
+    const goldMat = solidMat(0xd4a64a, 0.38, 0.45);
+    const glassMat = createStorefrontGlassMaterial('#1b2a22', '#fde68a', '#fed7aa', 5, true);
+
+    const lowerH = H * 0.58;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, lowerH, D), brickMat);
+    body.position.y = lowerH * 0.5;
+    body.castShadow = true;
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(W + 0.16, H - lowerH + 0.3, D + 0.16), greenMat);
+    upper.position.y = lowerH + (H - lowerH + 0.3) * 0.5;
+    const trimBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.36, 0.22, D + 0.36), goldMat);
+    trimBand.position.y = H + 0.32;
+    addFlatRoofMembrane(g, W, D, H + 0.28, roofDarkMat, hvacMat, true);
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.7, 2.75), glassMat);
+    frontGlass.position.set(0, 1.9, D * 0.5 + 0.08);
+    const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(D * 0.6, 2.6), glassMat);
+    sideGlass.position.set(W * 0.5 + 0.08, 1.9, 0);
+    sideGlass.rotation.y = Math.PI / 2;
+
+    const awn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.74, 0.2, 1.4), greenMat);
+    awn.position.set(0, 3.38, D * 0.5 + 0.68);
+    awn.rotation.x = 0.26;
+    awn.castShadow = true;
+
+    const portW = Math.min(4.8, W * 0.26);
+    const port = new THREE.Mesh(new THREE.BoxGeometry(portW, 3.9, 1.7), greenMat);
+    port.position.set(0, 1.95, D * 0.5 + 0.78);
+    const portDoor = new THREE.Mesh(new THREE.PlaneGeometry(portW * 0.62, 2.7), glassMat);
+    portDoor.position.set(0, 1.4, D * 0.5 + 1.66);
+    addWallLanterns(g, portW * 0.58, 2.55, D * 0.5 + 1.56);
+
+    g.add(body, upper, trimBand, frontGlass, sideGlass, awn, port, portDoor);
+    addLocalSign(g, 0, H - 0.65, D * 0.5 + 0.32, 0, Math.min(W * 0.62, 9.2), 1.65, style.label, style);
+    addLocalSign(g, W * 0.5 + 0.24, H - 0.65, 0, Math.PI / 2, Math.min(D * 0.58, 7.6), 1.45, style.label, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 19. FLORAMO'S RESTAURANT (492 Revere Beach Blvd — crimson fascia + striped awnings + coastal patio!)
+  // --------------------------------------------------------------------------
+  if (br === 'floramos') {
+    const brickMat = createBrickMaterial('#8c3d32', '#5b302a', 5, 2);
+    const creamMat = createStuccoMaterial('#f2ece0', 0.74);
+    const redMat = solidMat(0x991b1b, 0.44, 0.14);
+    const goldMat = solidMat(0xfacc15, 0.35, 0.32);
+    const awnMat = createStripedAwningMaterial('#991b1b', '#faf3e0');
+    const glassMat = createStorefrontGlassMaterial('#241a18', '#fde68a', '#fed7aa', 5, true);
+
+    const baseH = H * 0.56;
+    const brickBase = new THREE.Mesh(new THREE.BoxGeometry(W, baseH, D), brickMat);
+    brickBase.position.y = baseH * 0.5;
+    brickBase.castShadow = true;
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, H - baseH, D + 0.14), creamMat);
+    upper.position.y = baseH + (H - baseH) * 0.5;
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(W + 0.36, 0.78, D + 0.36), redMat);
+    fascia.position.y = H + 0.25;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(W + 0.44, 0.18, D + 0.44), goldMat);
+    stripe.position.y = H + 0.62;
+    addFlatRoofMembrane(g, W, D, H + 0.28, roofDarkMat, hvacMat, true);
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.78, 2.85), glassMat);
+    frontGlass.position.set(0, 1.9, D * 0.5 + 0.1);
+    const awn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.84, 0.22, 1.55), awnMat);
+    awn.position.set(0, 3.45, D * 0.5 + 0.75);
+    awn.rotation.x = 0.24;
+    awn.castShadow = true;
+    addWallLanterns(g, Math.min(3.4, W * 0.28), 2.55, D * 0.5 + 0.1);
+
+    // Optional ocean-facing patio deck & umbrellas strictly when road clearance permits
+    if (isLocalOffsetClearOfRoad(g, 0, D * 0.5 + 3.2, roadGrid, 4.2)) {
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(W * 0.72, 0.22, 2.9), solidMat(0x6b4c34, 0.82, 0.05));
+      deck.position.set(0, 0.11, D * 0.5 + 1.55);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(W * 0.72, 0.08, 0.08), darkMetalMat);
+      rail.position.set(0, 1.0, D * 0.5 + 2.95);
+      g.add(deck, rail);
+      for (const tx of [-W * 0.18, W * 0.18]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6), darkMetalMat);
+        pole.position.set(tx, 1.2, D * 0.5 + 1.9);
+        const umb = new THREE.Mesh(new THREE.ConeGeometry(1.15, 0.45, 8), redMat);
+        umb.position.set(tx, 2.35, D * 0.5 + 1.9);
+        g.add(pole, umb);
+      }
+    }
+
+    g.add(brickBase, upper, fascia, stripe, frontGlass, awn);
+    addLocalSign(g, 0, H - 0.65, D * 0.5 + 0.3, 0, Math.min(W * 0.72, 9.6), 1.65, style.label, style);
+    addLocalSign(g, W * 0.5 + 0.22, H - 0.65, 0, Math.PI / 2, Math.min(D * 0.62, 7.8), 1.45, style.label, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 20. THE MARINA AT THE WHARF (543 North Shore Rd — coastal navy & white clapboard wharf dining!)
+  // --------------------------------------------------------------------------
+  if (br === 'marina') {
+    const clapMat = createRibbedPanelMaterial('#6f7e8d', '#586675', 8);
+    const navyMat = solidMat(0x16314a, 0.46, 0.18);
+    const awnMat = createStripedAwningMaterial('#16314a', '#f8fafc');
+    const glassMat = createStorefrontGlassMaterial('#132230', '#fef3c7', '#bae6fd', 6, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), clapMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 0.7, D + 0.4), navyMat);
+    fascia.position.y = H + 0.25;
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(W + 0.55, 0.22, D + 0.55), trimWhiteMat);
+    trim.position.y = H + 0.62;
+    addFlatRoofMembrane(g, W, D, H + 0.3, roofDarkMat, hvacMat, true);
+
+    // Lower + upper ocean-view dining windows
+    const lowGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.78, 2.75), glassMat);
+    lowGlass.position.set(0, 1.85, D * 0.5 + 0.08);
+    const awn = new THREE.Mesh(new THREE.BoxGeometry(W * 0.82, 0.22, 1.5), awnMat);
+    awn.position.set(0, 3.4, D * 0.5 + 0.72);
+    awn.rotation.x = 0.25;
+    if (H >= 6.4) {
+      const hiGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.72, 1.75), glassMat);
+      hiGlass.position.set(0, 5.15, D * 0.5 + 0.08);
+      g.add(hiGlass);
+    }
+    addWallLanterns(g, Math.min(3.6, W * 0.3), 2.5, D * 0.5 + 0.1);
+
+    if (isLocalOffsetClearOfRoad(g, 0, D * 0.5 + 3.0, roadGrid, 4.2)) {
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(W * 0.84, 0.24, 2.6), solidMat(0x7c6248, 0.85, 0.04));
+      deck.position.set(0, 0.12, D * 0.5 + 1.35);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(W * 0.84, 0.09, 0.09), trimWhiteMat);
+      rail.position.set(0, 1.05, D * 0.5 + 2.6);
+      g.add(deck, rail);
+    }
+
+    g.add(body, fascia, trim, lowGlass, awn);
+    addLocalSign(g, 0, H - 0.65, D * 0.5 + 0.28, 0, Math.min(W * 0.72, 11.2), 1.75, style.label, style);
+    addLocalSign(g, W * 0.5 + 0.24, H - 0.65, 0, Math.PI / 2, Math.min(D * 0.6, 8.8), 1.5, style.label, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 21. STANDALONE STOP & SHOP (540 Squire Rd — purple/green/orange bands + tower!)
+  // --------------------------------------------------------------------------
+  if (br === 'stopandshop') {
+    const wallMat = createStuccoMaterial('#edeae2', 0.76);
+    const purpleMat = solidMat(0x5d287d, 0.42, 0.16);
+    const greenMat = solidMat(0x78be20, 0.42, 0.1);
+    const orangeMat = solidMat(0xf58220, 0.42, 0.1);
+    const glassMat = createStorefrontGlassMaterial('#241c2c', '#f8fafc', '#fef3c7', 8, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const bandP = new THREE.Mesh(new THREE.BoxGeometry(W + 0.35, 0.75, D + 0.35), purpleMat);
+    bandP.position.y = H - 0.2;
+    const bandG = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 0.26, D + 0.4), greenMat);
+    bandG.position.y = H + 0.3;
+    const bandO = new THREE.Mesh(new THREE.BoxGeometry(W + 0.44, 0.22, D + 0.44), orangeMat);
+    bandO.position.y = H + 0.54;
+
+    const pW = Math.min(W * 0.34, 24);
+    const portal = new THREE.Mesh(new THREE.BoxGeometry(pW, H + 2.0, 2.2), purpleMat);
+    portal.position.set(0, (H + 2.0) * 0.5, D * 0.5 + 0.5);
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(pW * 0.84, 4.0), glassMat);
+    frontGlass.position.set(0, 2.05, D * 0.5 + 1.64);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(Math.min(W * 0.75, pW * 1.8), 0.3, 2.8), darkMetalMat);
+    canopy.position.set(0, 4.35, D * 0.5 + 2.0);
+    canopy.castShadow = true;
+
+    g.add(body, bandP, bandG, bandO, portal, frontGlass, canopy);
+    addLocalSign(g, 0, H - 0.2, D * 0.5 + 1.72, 0, Math.min(pW * 0.88, 17), 2.75, style.label, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 22. DOLLAR TREE (147 Squire Rd — tan stucco + bright green fascia & canopy!)
+  // --------------------------------------------------------------------------
+  if (br === 'dollartree') {
+    const wallMat = createStuccoMaterial('#e7e0d2', 0.78);
+    const greenMat = solidMat(0x16803c, 0.42, 0.14);
+    const limeMat = solidMat(0x84cc16, 0.4, 0.1);
+    const glassMat = createStorefrontGlassMaterial('#1b2a22', '#ecfdf5', '#fef9c3', 6, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(W + 0.32, 0.85, D + 0.32), greenMat);
+    fascia.position.y = H - 0.05;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(W + 0.38, 0.22, D + 0.38), limeMat);
+    stripe.position.y = H + 0.45;
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.58, 3.6), glassMat);
+    frontGlass.position.set(0, 1.85, D * 0.5 + 0.1);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(W * 0.62, 0.26, 2.0), greenMat);
+    canopy.position.set(0, 3.85, D * 0.5 + 1.0);
+
+    g.add(body, fascia, stripe, frontGlass, canopy);
+    addLocalSign(g, 0, H - 0.4, D * 0.5 + 0.3, 0, Math.min(W * 0.48, 12.5), 2.1, style.label, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 23. STANDALONE CREDIT UNION / BANK (St. Jean's Credit Union — classical pediment & columns!)
+  // --------------------------------------------------------------------------
+  if (br === 'bank') {
+    const brickMat = createBrickMaterial('#8a4b3a', '#5d362b', 5, 2);
+    const stoneMat = solidMat(0xe7e3d8, 0.68, 0.06);
+    const navyMat = solidMat(0x0b2545, 0.42, 0.2);
+    const glassMat = createStorefrontGlassMaterial('#1a2432', '#dbeafe', '#e2e8f0', 5, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), brickMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 0.65, D + 0.4), stoneMat);
+    cornice.position.y = H + 0.25;
+    addFlatRoofMembrane(g, W, D, H + 0.22, roofDarkMat, hvacMat, true);
+
+    const portW = Math.min(W * 0.55, 11.2);
+    const portH = Math.min(H - 0.4, 5.2);
+    for (let ci = 0; ci < 4; ci++) {
+      const cxOff = -portW * 0.42 + (ci * portW * 0.84) / 3;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, portH, 10), stoneMat);
+      col.position.set(cxOff, portH * 0.5, D * 0.5 + 1.05);
+      g.add(col);
+    }
+    const entab = new THREE.Mesh(new THREE.BoxGeometry(portW + 0.6, 0.72, 1.9), navyMat);
+    entab.position.set(0, portH + 0.32, D * 0.5 + 0.85);
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.68, 3.2), glassMat);
+    frontGlass.position.set(0, 1.85, D * 0.5 + 0.08);
+
+    g.add(body, cornice, entab, frontGlass);
+    addLocalSign(g, 0, Math.min(H - 0.6, portH + 1.25), D * 0.5 + 0.3, 0, Math.min(W * 0.66, 9.4), 1.45, displayLabel, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 24. GAS STATION CONVENIENCE MART (Sunoco, Mobil, Shell, Speedway + forecourt canopy if unmapped!)
+  // --------------------------------------------------------------------------
+  if (b.bk === 'fuel') {
+    const wallMat = createStuccoMaterial('#eceae3', 0.74);
+    const brandMat = solidMat(style.fasciaHex, 0.38, 0.22);
+    const accentMat = basicMat(style.accentHex);
+    const glassMat = createStorefrontGlassMaterial('#1e242c', '#e0f2fe', '#fef9c3', 5, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(W + 0.32, 0.78, D + 0.32), brandMat);
+    fascia.position.y = H - 0.05;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(W + 0.38, 0.2, D + 0.38), accentMat);
+    stripe.position.y = H + 0.35;
+    addFlatRoofMembrane(g, W, D, H + 0.22, roofDarkMat, hvacMat, true);
+
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.74, Math.min(2.85, H * 0.58)), glassMat);
+    frontGlass.position.set(0, 1.65, D * 0.5 + 0.08);
+    // Iconic blue outdoor ice-chest freezer box beside convenience store door
+    const iceBox = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.15, 0.75), solidMat(0x2563eb, 0.45, 0.15));
+    iceBox.position.set(Math.min(W * 0.38, 4.2), 0.58, D * 0.5 + 0.42);
+    g.add(body, fascia, stripe, frontGlass, iceBox);
+    addLocalSign(g, 0, H - 0.45, D * 0.5 + 0.28, 0, Math.min(W * 0.68, 7.2), 1.35, style.label, style);
+
+    // If no standalone OSM a===9 canopy exists nearby (e.g., Sunoco 15 Squire, Mobil Squire), add compact forecourt canopy!
+    if (!hasNearbyFuelCanopy(b) && isLocalOffsetClearOfRoad(g, 0, D * 0.5 + 6.5, roadGrid, 4.0)) {
+      const cW = Math.min(W * 0.92, 13.5);
+      const cD = 6.0;
+      const cZ = D * 0.5 + 5.8;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(cW, 0.75, cD), brandMat);
+      slab.position.set(0, 4.3, cZ);
+      slab.castShadow = true;
+      const cStripe = new THREE.Mesh(new THREE.BoxGeometry(cW + 0.08, 0.18, cD + 0.08), accentMat);
+      cStripe.position.set(0, 4.0, cZ);
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(cW - 0.8, cD - 0.8), basicMat(0xf8fafc));
+      glow.rotation.x = Math.PI / 2;
+      glow.position.set(0, 3.9, cZ);
+      g.add(slab, cStripe, glow);
+      for (const px of [-cW * 0.28, cW * 0.28]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.36, 4.1, 0.36), solidMat(0xdbe2ea, 0.38, 0.5));
+        col.position.set(px, 2.05, cZ);
+        const isl = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 2.8), solidMat(0x9ca3af, 0.85, 0.05));
+        isl.position.set(px, 0.11, cZ);
+        const pump = new THREE.Mesh(new THREE.BoxGeometry(0.54, 1.75, 0.85), solidMat(0x262c34, 0.45, 0.38));
+        pump.position.set(px, 1.0, cZ + 0.65);
+        g.add(col, isl, pump);
+      }
+      addLocalSign(g, 0, 4.34, cZ + cD * 0.5 + 0.08, 0, Math.min(cW * 0.52, 5.2), 0.72, style.label, style);
+    }
+
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 25. LOCAL STANDALONE RESTAURANTS, DINERS, CAFES, PIZZERIAS & TAVERNS
+  // --------------------------------------------------------------------------
+  const isFood =
+    b.bk === 'restaurant' ||
+    b.bk === 'fast_food' ||
+    b.bk === 'cafe' ||
+    br === 'newbridge' ||
+    br === 'esquite' ||
+    br === 'nicksbistro' ||
+    br === 'murrays' ||
+    br === 'demainos' ||
+    br === 'pizzeria';
+  if (isFood) {
+    const lowName = (b.n ?? '').toLowerCase();
+    const isDiner = lowName.includes('diner');
+    const isCafe = b.bk === 'cafe' || br === 'esquite' || lowName.includes('chocolaffee') || lowName.includes('valsos') || lowName.includes('santa fe');
+
+    const wallMat = isDiner
+      ? createRibbedPanelMaterial('#d6dbe2', '#aab3bf', 8)
+      : isCafe
+        ? createStuccoMaterial('#ede6da', 0.76)
+        : createBrickMaterial('#853d33', '#543028', 5, 2);
+    const dadoMat = solidMat(isDiner ? 0x991b1b : 0x5c5852, 0.65, isDiner ? 0.35 : 0.05);
+    const fasciaMat = solidMat(style.fasciaHex, 0.44, 0.18);
+    const accentMat = solidMat(style.accentHex, 0.38, 0.18);
+    const glassMat = createStorefrontGlassMaterial(
+      isDiner ? '#1f242c' : '#261d18',
+      isCafe ? '#fef3c7' : '#fde68a',
+      isDiner ? '#e0f2fe' : '#fed7aa',
+      5,
+      true
+    );
+
+    const dado = new THREE.Mesh(new THREE.BoxGeometry(W + 0.12, 0.85, D + 0.12), dadoMat);
+    dado.position.y = 0.425;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+
+    if (isCafe) {
+      const cedarPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(W * 0.34, H - 0.25, 0.24),
+        createWoodSlatMaterial('#9f683a', 3)
+      );
+      cedarPanel.position.set(W * 0.28, H * 0.5, D * 0.5 + 0.06);
+      g.add(cedarPanel);
+    }
+
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(W + 0.34, 0.66, D + 0.34), fasciaMat);
+    cornice.position.y = H + 0.22;
+    const accentBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.42, 0.18, D + 0.42), accentMat);
+    accentBand.position.y = H + 0.56;
+    addFlatRoofMembrane(g, W, D, H + 0.22, roofDarkMat, hvacMat, true);
+
+    const glassH = Math.min(2.85, H * 0.52);
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.78, glassH), glassMat);
+    frontGlass.position.set(0, 0.8 + glassH * 0.5, D * 0.5 + 0.08);
+    if (D >= 8.5) {
+      const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(D * 0.62, glassH * 0.92), glassMat);
+      sideGlass.position.set(W * 0.5 + 0.08, 0.8 + glassH * 0.48, 0);
+      sideGlass.rotation.y = Math.PI / 2;
+      g.add(sideGlass);
+    }
+
+    const awnMat = style.stripedAwning
+      ? createStripedAwningMaterial(style.stripedAwning[0], style.stripedAwning[1])
+      : fasciaMat;
+    const awn = new THREE.Mesh(new THREE.BoxGeometry(Math.min(W * 0.84, 16), 0.22, 1.45), awnMat);
+    awn.position.set(0, Math.min(H - 0.85, 3.45), D * 0.5 + 0.72);
+    awn.rotation.x = 0.24;
+    awn.castShadow = true;
+    addWallLanterns(g, Math.min(3.2, W * 0.32), 2.55, D * 0.5 + 0.1);
+
+    g.add(dado, body, cornice, accentBand, frontGlass, awn);
+    addLocalSign(g, 0, Math.min(H - 0.35, Math.max(3.95, H * 0.78)), D * 0.5 + 0.28, 0, Math.min(W * 0.78, 9.2), 1.48, displayLabel, style);
+    if (D >= 10) {
+      addLocalSign(g, W * 0.5 + 0.22, Math.min(H - 0.4, Math.max(3.95, H * 0.78)), 0, Math.PI / 2, Math.min(D * 0.6, 6.8), 1.28, displayLabel, style);
+    }
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 26. STANDALONE LOCAL RETAIL (New Deal Fruit, Blanchards, Convenient, Pine River Fish Market, etc.)
+  // --------------------------------------------------------------------------
+  {
+    const isMarket = br === 'newdeal' || br === 'convenient' || (b.n ?? '').toLowerCase().includes('market');
+    const wallMat = isMarket
+      ? createBrickMaterial('#8d473a', '#59332a', 5, 2)
+      : createStuccoMaterial('#eae5db', 0.76);
+    const fasciaMat = solidMat(style.fasciaHex, 0.46, 0.16);
+    const accentMat = solidMat(style.accentHex, 0.42, 0.14);
+    const glassMat = createStorefrontGlassMaterial('#202630', '#f8fafc', '#fef3c7', 5, true);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(W + 0.32, 0.68, D + 0.32), fasciaMat);
+    cornice.position.y = H + 0.2;
+    const band = new THREE.Mesh(new THREE.BoxGeometry(W + 0.38, 0.18, D + 0.38), accentMat);
+    band.position.y = H + 0.52;
+    addFlatRoofMembrane(g, W, D, H + 0.2, roofDarkMat, hvacMat, true);
+
+    const glassH = Math.min(3.0, H * 0.55);
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.76, glassH), glassMat);
+    frontGlass.position.set(0, 0.65 + glassH * 0.5, D * 0.5 + 0.08);
+    const awnMat = style.stripedAwning
+      ? createStripedAwningMaterial(style.stripedAwning[0], style.stripedAwning[1])
+      : br === 'newdeal'
+        ? createStripedAwningMaterial('#166534', '#dc2626')
+        : fasciaMat;
+    const awn = new THREE.Mesh(new THREE.BoxGeometry(Math.min(W * 0.82, 16), 0.22, 1.45), awnMat);
+    awn.position.set(0, Math.min(H - 0.85, 3.45), D * 0.5 + 0.72);
+    awn.rotation.x = 0.24;
+    awn.castShadow = true;
+
+    g.add(body, cornice, band, frontGlass, awn);
+    addLocalSign(g, 0, Math.min(H - 0.35, Math.max(4.0, H * 0.76)), D * 0.5 + 0.28, 0, Math.min(W * 0.78, 9.6), 1.5, displayLabel, style);
+    parent.add(g);
+    return;
+  }
 }
 
 /**
@@ -2663,7 +3355,7 @@ function mountFlushFacadeSign(
   const tex = createBrandSignTexture(label, style);
   const backing = new THREE.Mesh(
     new THREE.BoxGeometry(signW + 0.25, signH + 0.18, 0.28),
-    new THREE.MeshStandardMaterial({ color: style.fasciaHex, roughness: 0.48, metalness: 0.22 })
+    solidMat(style.fasciaHex, 0.48, 0.22)
   );
   const face = new THREE.Mesh(
     new THREE.PlaneGeometry(signW, signH),
@@ -2674,12 +3366,10 @@ function mountFlushFacadeSign(
 
   if (withAwning && y >= 3.2) {
     const awnW = Math.min(signW * 1.05, 13);
-    const awnMat = new THREE.MeshStandardMaterial({
-      color: style.accentHex,
-      roughness: 0.65,
-      metalness: 0.12,
-    });
-    const awn = new THREE.Mesh(new THREE.BoxGeometry(awnW, 0.22, 1.55), awnMat);
+    const awn = new THREE.Mesh(
+      new THREE.BoxGeometry(awnW, 0.22, 1.55),
+      solidMat(style.accentHex, 0.65, 0.12)
+    );
     awn.position.set(0, -signH * 0.5 - 0.45, 0.72);
     awn.rotation.x = 0.22;
     awn.castShadow = true;
@@ -2690,8 +3380,148 @@ function mountFlushFacadeSign(
 }
 
 /**
+ * Mounts a grounded 3D street-level storefront (bulkhead, pilasters, illuminated glass
+ * display windows + double doors, sloped striped/accent awning, wall lanterns & fascia sign)
+ * across y = 0..4.35m on mixed-use multi-story buildings and plaza/tower ground-floor bays.
+ */
+function mountGroundFloorStorefront(
+  parent: THREE.Group,
+  x: number,
+  z: number,
+  nx: number,
+  nz: number,
+  maxW: number,
+  baseY: number,
+  label: string,
+  style: BrandStyle
+): void {
+  if (maxW < 2.4) return;
+  const storeW = Math.min(maxW, Math.max(3.4, 7.6 * Math.min(style.signScale ?? 1.0, 1.15)));
+  const holder = new THREE.Group();
+  holder.position.set(x + nx * 0.12, baseY, z + nz * 0.12);
+  holder.rotation.y = Math.atan2(nx, nz);
+
+  const bulkheadMat = solidMat(style.fasciaHex, 0.56, 0.18);
+  const trimMat = solidMat(0x262b33, 0.45, 0.35);
+  const awnMat = solidMat(style.accentHex, 0.68, 0.08);
+  const stripeMat = solidMat(0xf8fafc, 0.62, 0.06);
+  const glassBays = Math.min(4, Math.max(2, Math.round(storeW / 2.4)));
+  const glassMat = createStorefrontGlassMaterial('#242933', '#f8f2e4', '#fde68a', glassBays, true);
+
+  // Bulkhead knee-wall across ground sill (y = 0..0.64, z = -0.05..0.17)
+  const bulkhead = new THREE.Mesh(new THREE.BoxGeometry(storeW, 0.64, 0.22), bulkheadMat);
+  bulkhead.position.set(0, 0.32, 0.06);
+
+  // Flanking pilasters framing the bay (y = 0..4.35)
+  const pilasterGeom = new THREE.BoxGeometry(0.28, 4.35, 0.3);
+  const leftPil = new THREE.Mesh(pilasterGeom, trimMat);
+  leftPil.position.set(-storeW * 0.5 + 0.14, 2.175, 0.08);
+  const rightPil = new THREE.Mesh(pilasterGeom, trimMat);
+  rightPil.position.set(storeW * 0.5 - 0.14, 2.175, 0.08);
+
+  // Warm illuminated storefront display glazing + double entrance doors (y = 0.64..3.16)
+  const glassW = Math.max(1.8, storeW - 0.56);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(glassW, 2.52), glassMat);
+  glass.position.set(0, 1.9, 0.175);
+
+  holder.add(bulkhead, leftPil, rightPil, glass);
+
+  // Slim open doorway framing mullions (no opaque center covering the glass)
+  if (storeW >= 4.2) {
+    const jambGeom = new THREE.BoxGeometry(0.09, 2.46, 0.08);
+    const leftJamb = new THREE.Mesh(jambGeom, trimMat);
+    leftJamb.position.set(-0.92, 1.24, 0.195);
+    const rightJamb = new THREE.Mesh(jambGeom, trimMat);
+    rightJamb.position.set(0.92, 1.24, 0.195);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.09, 0.08), trimMat);
+    lintel.position.set(0, 2.46, 0.195);
+    holder.add(leftJamb, rightJamb, lintel);
+  }
+
+  // Upper dark sign-band transom beam (y = 3.38..4.35)
+  const signBand = new THREE.Mesh(new THREE.BoxGeometry(storeW + 0.12, 0.96, 0.32), bulkheadMat);
+  signBand.position.set(0, 3.88, 0.1);
+
+  // Sloped storefront awning at y = 3.22m with thin front valance trim
+  const awnW = Math.min(storeW * 0.98, 12.5);
+  const awn = new THREE.Mesh(new THREE.BoxGeometry(awnW, 0.18, 1.38), awnMat);
+  awn.position.set(0, 3.22, 0.68);
+  awn.rotation.x = 0.24;
+  awn.castShadow = true;
+
+  const valance = new THREE.Mesh(new THREE.BoxGeometry(awnW + 0.02, 0.18, 0.06), stripeMat);
+  valance.position.set(0, 2.96, 1.36);
+
+  holder.add(signBand, awn, valance);
+
+  // Flanking warm architectural wall lanterns at pedestrian eye height
+  if (storeW >= 4.8) {
+    addWallLanterns(holder, Math.min(storeW * 0.44, 4.8), 2.55, 0.14);
+  }
+
+  // Crisp illuminated sign centered cleanly inside the ground-floor fascia band (y = 3.92)
+  const signW = Math.min(storeW * 0.88, 9.6);
+  const signH = Math.min(0.84, Math.max(0.68, signW * 0.14));
+  addLocalSign(holder, 0, 3.92, 0.28, 0, signW, signH, label, style);
+
+  parent.add(holder);
+}
+
+/**
+ * Helper to mount a clearance-checked hotel drive-up porte-cochère canopy at street level.
+ */
+function mountHotelPorteCochere(
+  parent: THREE.Group,
+  x: number,
+  z: number,
+  nx: number,
+  nz: number,
+  baseY: number,
+  style: BrandStyle,
+  roadGrid: RoadClearanceGrid | undefined,
+  maxW: number
+): void {
+  const canopyW = Math.min(maxW * 0.65, 9.6);
+  const canopyD = 5.4;
+  const checkX = x + nx * (canopyD + 0.6);
+  const checkZ = z + nz * (canopyD + 0.6);
+  if (roadGrid && roadGrid.minCurbClearance(checkX, checkZ) < 4.5) return;
+  if (!roadGrid) return;
+
+  const holder = new THREE.Group();
+  holder.position.set(x + nx * 0.1, baseY, z + nz * 0.1);
+  holder.rotation.y = Math.atan2(nx, nz);
+
+  const roofMat = solidMat(style.fasciaHex, 0.44, 0.24);
+  const trimMat = solidMat(style.accentHex, 0.38, 0.28);
+  const colMat = solidMat(0xe5e7eb, 0.58, 0.12);
+  const glowMat = basicMat(0xfff4d6);
+
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(canopyW, 0.58, canopyD), roofMat);
+  slab.position.set(0, 4.15, canopyD * 0.5);
+  slab.castShadow = true;
+  const band = new THREE.Mesh(new THREE.BoxGeometry(canopyW + 0.12, 0.16, canopyD + 0.12), trimMat);
+  band.position.set(0, 3.92, canopyD * 0.5);
+  const underLight = new THREE.Mesh(new THREE.PlaneGeometry(canopyW - 0.8, canopyD - 0.8), glowMat);
+  underLight.rotation.x = Math.PI / 2;
+  underLight.position.set(0, 3.84, canopyD * 0.5);
+  holder.add(slab, band, underLight);
+
+  const colGeom = new THREE.BoxGeometry(0.42, 4.0, 0.42);
+  for (const sx of [-1, 1]) {
+    const col = new THREE.Mesh(colGeom, colMat);
+    col.position.set(sx * (canopyW * 0.42), 2.0, canopyD - 0.45);
+    col.castShadow = true;
+    holder.add(col);
+  }
+
+  parent.add(holder);
+}
+
+/**
  * Builds a rich 3D architectural storefront entrance portal flush onto a multi-tenant shopping plaza wall
- * (e.g., Target arch + red spheres, Burlington red tower, CVS pediment, Bank of America Financial Center, Stop & Shop canopy!).
+ * (e.g., Target arch + red spheres, Burlington red tower, CVS pediment, Bank of America Financial Center,
+ *  Stop & Shop canopy, Harley-Davidson showroom, Hook & Reel coastal facade, Dunkin', Dollar Tree!).
  */
 function mountPlazaTenantPortal(
   parent: THREE.Group,
@@ -2723,12 +3553,29 @@ function mountPlazaTenantPortal(
             ? '#e5e8ee'
             : br === 'stopandshop'
               ? '#f3f1f6'
-              : '#ece9e1';
+              : br === 'harley'
+                ? '#22252a'
+                : br === 'hookandreel'
+                  ? '#1e3a5f'
+                  : br === 'dunkin'
+                    ? '#fff7ed'
+                    : br === 'dollartree'
+                      ? '#edf7ee'
+                      : br === 'tmobile'
+                        ? '#f5edf4'
+                        : br === 'verizon'
+                          ? '#f0f1f3'
+                          : '#ece9e1';
   const wallMat =
-    br === 'cvs' ? createBrickMaterial('#8c3c32', '#5a2f28', 3, 2) : createStuccoMaterial(wallColor, 0.74);
-  const accentMat = new THREE.MeshStandardMaterial({ color: style.fasciaHex, roughness: 0.42, metalness: 0.18 });
+    br === 'cvs'
+      ? createBrickMaterial('#8c3c32', '#5a2f28', 3, 2)
+      : br === 'harley'
+        ? solidMat(0x22252a, 0.52, 0.35)
+        : createStuccoMaterial(wallColor, 0.74);
+  const accentMat = solidMat(style.fasciaHex, 0.42, 0.18);
+  const trimAccentMat = solidMat(style.accentHex, 0.4, 0.22);
   const glassMat = createStorefrontGlassMaterial(
-    br === 'target' ? '#cc0000' : '#1f242c',
+    br === 'target' ? '#cc0000' : br === 'harley' ? '#ea580c' : '#1f242c',
     '#f8fafc',
     '#fef3c7',
     4,
@@ -2751,15 +3598,57 @@ function mountPlazaTenantPortal(
 
   holder.add(surround, crown, doors, canopy);
 
-  // Iconic Target red concrete bollard spheres out front (matching real Target photo!)
+  // Iconic brand-specific architectural portal details
   if (br === 'target') {
-    const sphereMat = new THREE.MeshStandardMaterial({ color: 0xcc0000, roughness: 0.45 });
+    const sphereMat = solidMat(0xcc0000, 0.45, 0.08);
     for (let i = -2; i <= 2; i++) {
       const ball = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), sphereMat);
       ball.position.set(i * 2.1, 0.42, 3.4);
       ball.castShadow = true;
       holder.add(ball);
     }
+  } else if (br === 'harley') {
+    const orangeBar = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.55, 0.34, 1.72), solidMat(0xf97316, 0.38, 0.22));
+    orangeBar.position.set(0, 4.45, 0.62);
+    const finGeom = new THREE.BoxGeometry(0.42, portalH + 0.6, 1.95);
+    const steelMat = solidMat(0x111317, 0.38, 0.62);
+    for (const sx of [-1, 1]) {
+      const fin = new THREE.Mesh(finGeom, steelMat);
+      fin.position.set(sx * (portalW * 0.5 - 0.15), portalH * 0.5 + 0.2, 0.7);
+      holder.add(fin);
+    }
+    holder.add(orangeBar);
+  } else if (br === 'hookandreel') {
+    const whiteTrim = solidMat(0xf8fafc, 0.5, 0.08);
+    const ropeBand = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.5, 0.28, 1.7), solidMat(0xd97706, 0.55, 0.12));
+    ropeBand.position.set(0, 4.48, 0.65);
+    const gable = new THREE.Mesh(new THREE.CylinderGeometry(0.08, portalW * 0.42, 1.5, 3), whiteTrim);
+    gable.rotation.y = Math.PI / 6;
+    gable.scale.set(1, 1, 0.22);
+    gable.position.set(0, portalH + 0.9, 1.0);
+    holder.add(ropeBand, gable);
+    addWallLanterns(holder, portalW * 0.4, 2.7, 1.24);
+  } else if (br === 'dunkin') {
+    const orangeBand = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.5, 0.34, 1.72), solidMat(0xff671f, 0.42, 0.08));
+    orangeBand.position.set(0, portalH - 0.25, 0.62);
+    const magentaBand = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.5, 0.26, 1.74), solidMat(0xda1884, 0.42, 0.08));
+    magentaBand.position.set(0, 4.42, 0.64);
+    holder.add(orangeBand, magentaBand);
+  } else if (br === 'dollartree') {
+    const greenCap = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.52, 0.52, 1.72), solidMat(0x15803d, 0.42, 0.1));
+    greenCap.position.set(0, portalH + 0.4, 0.6);
+    const pilGeom = new THREE.BoxGeometry(0.36, portalH, 0.36);
+    const whiteMat = solidMat(0xf8fafc, 0.52, 0.05);
+    for (const sx of [-1, 1]) {
+      const pil = new THREE.Mesh(pilGeom, whiteMat);
+      pil.position.set(sx * (portalW * 0.48), portalH * 0.5, 1.28);
+      holder.add(pil);
+    }
+    holder.add(greenCap);
+  } else {
+    const subStripe = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.48, 0.2, 1.68), trimAccentMat);
+    subStripe.position.set(0, 4.38, 0.62);
+    holder.add(subStripe);
   }
 
   // Crisp illuminated brand channel-letter sign mounted on upper portal facade
@@ -2854,11 +3743,11 @@ function buildGasStationCanopy(parent: THREE.Group, b: BuildingData, style: Bran
  * Builds signature true-to-photo 3D bespoke company buildings, plaza anchor portals,
  * gas canopies, civic landmarks & flush brand signage across all of Revere!
  */
-export function buildBrandedBuildings(parent: THREE.Group): void {
+export function buildBrandedBuildings(parent: THREE.Group, roadGrid?: RoadClearanceGrid): void {
   const brandGroup = new THREE.Group();
 
-  const whiteStoneMat = new THREE.MeshStandardMaterial({ color: 0xf0ece0, roughness: 0.72 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28, metalness: 0.65 });
+  const whiteStoneMat = solidMat(0xf0ece0, 0.72, 0.04);
+  const goldMat = solidMat(0xfacc15, 0.28, 0.65);
 
   for (const b of REVERE_CITY.buildings) {
     // Footprints rebuilt by heroLandmarks.ts (Library, Fire HQ, churches, Bianchi's...)
@@ -2876,9 +3765,10 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
 
     // 2. Full Bespoke True-to-Photo 3D Standalone Company Buildings!
     // (Taco Bell, Pearle Vision, Bank of America ATM, Eastern Bank ATM, McDonald's, IHOP, Market Basket,
-    //  Popeyes, Wendy's, Kelly's Roast Beef, Dunkin', Starbucks, CVS, Walgreens, BJ's, Price Rite, 7-Eleven, Pizza Hut)
+    //  Popeyes, Wendy's, Kelly's Roast Beef, Dunkin', Starbucks, CVS, Walgreens, BJ's, Price Rite, 7-Eleven, Pizza Hut,
+    //  Uno, 99, Floramo's, Marina at the Wharf, Stop & Shop, Dollar Tree, banks, gas marts & local restaurants/retail)
     if (isBespokeStandaloneBrand(b)) {
-      buildBespokeCompanyBuilding(brandGroup, b);
+      buildBespokeCompanyBuilding(brandGroup, b, roadGrid);
       continue;
     }
 
@@ -2906,25 +3796,39 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
     const front = pickFrontEdge(edges, b.f);
     if (!front) continue;
 
-    // 4. Multi-Tenant Shopping Plazas (Northgate: Bank of America Financial Center / Burlington / CVS,
-    //    Suffolk Downs: Stop & Shop / Target, Wonderland: Marshalls / Hook & Reel, etc.)
+    // 4. Multi-Tenant Shopping Plazas & Ground-Floor Mixed-Use Towers
+    // (Northgate, Suffolk Downs, Wonderland, Dryft/500 Ocean, SpringHill Suites, Everett Ave plazas...)
     if (tenants && tenants.length >= 2) {
+      const isDryftTower = br === 'dryft' || /dryft/i.test(name ?? '');
+      const isTallHotel = b.h >= 16 && b.bk === 'hotel';
       for (const tn of tenants) {
+        if (isTallHotel && tn.br && tn.br === br) continue;
         const tStyle = (tn.br && BRAND_STYLES[tn.br]) || getFallbackLocalStyle(tn.n, b.bk);
         const hit = projectTenantToWall(edges, tn.x, tn.z, b.f);
         if (!hit) continue;
         const label = tStyle.label === 'PIZZERIA' ? tn.n.toUpperCase() : tStyle.label;
-        if (b.h < 16 && (tn.br === 'target' || tn.br === 'burlington' || tn.br === 'cvs' || tn.br === 'boa' || tn.br === 'stopandshop' || tn.br === 'marshalls')) {
+        const isPlazaAnchor =
+          tn.br === 'target' ||
+          tn.br === 'burlington' ||
+          tn.br === 'cvs' ||
+          tn.br === 'boa' ||
+          tn.br === 'stopandshop' ||
+          tn.br === 'marshalls' ||
+          tn.br === 'harley' ||
+          tn.br === 'dollartree' ||
+          tn.br === 'hookandreel' ||
+          tn.br === 'buffet' ||
+          tn.br === 'dunkin' ||
+          tn.br === 'tmobile' ||
+          tn.br === 'verizon' ||
+          tn.br === 'pizzeria';
+        if (b.h < 13 && isPlazaAnchor) {
           mountPlazaTenantPortal(brandGroup, hit.x, hit.z, hit.nx, hit.nz, b.h, hit.maxW, label, tn.br, tStyle, baseY);
         } else {
-          const scale = tStyle.signScale ?? 1.0;
-          const signW = Math.min(hit.maxW, 6.8 * scale);
-          const signH = Math.min(2.6, 1.55 * Math.sqrt(scale));
-          const signY = b.h >= 16 ? 4.8 : Math.min(b.h - 1.2, Math.max(4.1, b.h * 0.72));
-          mountFlushFacadeSign(brandGroup, hit.x, baseY + signY, hit.z, hit.nx, hit.nz, signW, signH, label, tStyle, b.h < 16);
+          mountGroundFloorStorefront(brandGroup, hit.x, hit.z, hit.nx, hit.nz, hit.maxW, baseY, label, tStyle);
         }
       }
-      if (br && BRAND_STYLES[br] && b.h >= 16) {
+      if (br && BRAND_STYLES[br] && b.h >= 16 && !isDryftTower) {
         const hStyle = BRAND_STYLES[br];
         mountFlushFacadeSign(
           brandGroup,
@@ -2939,17 +3843,66 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
           hStyle,
           false
         );
+        if (isTallHotel) {
+          mountHotelPorteCochere(
+            brandGroup,
+            front.mx,
+            front.mz,
+            front.nx,
+            front.nz,
+            baseY,
+            hStyle,
+            roadGrid,
+            front.len
+          );
+        }
       }
       continue;
     }
 
-    // 5. Remaining Local Restaurants, Hotels & Civic Landmarks (City Hall, Library, Fire, Floramo's, New Deal Fruit, etc.)
+    // 5. Remaining Local Restaurants, Mixed-Use Storefronts, Hotels & Civic Landmarks
     const style = (br && BRAND_STYLES[br]) || (name ? getFallbackLocalStyle(name, b.bk) : null);
     if (!style) continue;
     const displayLabel =
       br && BRAND_STYLES[br] && br !== 'pizzeria' && br !== 'buffet'
         ? style.label
         : (name ?? style.label).toUpperCase();
+
+    const isUpperSignBuilding =
+      b.bk === 'hotel' ||
+      b.bk === 'civic' ||
+      b.bk === 'fire' ||
+      b.bk === 'police' ||
+      b.bk === 'school' ||
+      b.bk === 'church' ||
+      b.bk === 'industrial' ||
+      br === 'cityhall' ||
+      br === 'library' ||
+      br === 'fire' ||
+      br === 'police' ||
+      br === 'school' ||
+      br === 'church' ||
+      br === 'springhill' ||
+      br === 'hampton' ||
+      br === 'comfortinn';
+
+    // Restaurants, cafes, bars, retail, pharmacies & banks inside multi-story mixed-use shells
+    // (e.g., Volare, Margaritas & Martinis, Revere beach pizzeria, Shirley Ave brick blocks)
+    // get grounded street-level storefronts instead of floating upper-floor signs!
+    if ((b.h >= 9.0 || b.a === 0) && !isUpperSignBuilding) {
+      mountGroundFloorStorefront(
+        brandGroup,
+        front.mx,
+        front.mz,
+        front.nx,
+        front.nz,
+        front.len * 0.88,
+        baseY,
+        displayLabel,
+        style
+      );
+      continue;
+    }
 
     const scale = style.signScale ?? 1.0;
     const signW = Math.min(front.len * 0.84, 7.6 * scale);
@@ -2967,8 +3920,22 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
       signH,
       displayLabel,
       style,
-      b.h < 13 && br !== 'cityhall' && br !== 'library' && br !== 'fire'
+      !isUpperSignBuilding && b.h < 13
     );
+
+    if (b.bk === 'hotel') {
+      mountHotelPorteCochere(
+        brandGroup,
+        front.mx,
+        front.mz,
+        front.nx,
+        front.nz,
+        baseY,
+        style,
+        roadGrid,
+        front.len
+      );
+    }
 
     if (br && b.ob && b.h <= 14) {
       const [cx, cz, ux, uz, hl, hw] = b.ob;
@@ -3141,16 +4108,41 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
  * - Hampton Inn Boston-Logan (230 Lee Burbank Hwy)
  * (MBTA Blue Line tracks, overhead catenary & stations are built in blueLine.ts!)
  */
+function hasBuildingNear(tx: number, tz: number, radius = 30): boolean {
+  const r2 = radius * radius;
+  for (const b of REVERE_CITY.buildings) {
+    let cx = 0;
+    let cz = 0;
+    if (b.ob) {
+      cx = b.ob[0];
+      cz = b.ob[1];
+    } else if (b.p && b.p.length > 0) {
+      for (const pt of b.p) {
+        cx += pt[0];
+        cz += pt[1];
+      }
+      cx /= b.p.length;
+      cz /= b.p.length;
+    } else {
+      continue;
+    }
+    const dx = cx - tx;
+    const dz = cz - tz;
+    if (dx * dx + dz * dz <= r2) return true;
+  }
+  return false;
+}
+
 function buildMissingRevereLandmarks(parent: THREE.Group): void {
   const whiteSteelMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
   const blueLineMat = new THREE.MeshLambertMaterial({ color: 0x003da5 });
   const glassBlueMat = new THREE.MeshLambertMaterial({ color: 0x7dd3fc });
   const brickRedMat = new THREE.MeshLambertMaterial({ color: 0x8f342b });
   const bayRedMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
-  const plinthMat = new THREE.MeshStandardMaterial({ color: 0x7b7a75, roughness: 0.94, metalness: 0.04 });
+  const plinthMat = solidMat(0x7b7a75, 0.94, 0.04);
 
-  // 1. Alden A. Mills Point of Pines Fire Station (140 Lynnway / Alden Ave — missing in OSM footprints!)
-  {
+  // 1. Alden A. Mills Point of Pines Fire Station (140 Lynnway / Alden Ave) — only if missing in OSM footprints
+  if (!hasBuildingNear(2229, -2282, 30)) {
     const fg = new THREE.Group();
     fg.position.set(2229, getTerrainHeight(2229, -2282), -2282);
     fg.rotation.y = -0.58;
@@ -3173,8 +4165,8 @@ function buildMissingRevereLandmarks(parent: THREE.Group): void {
     parent.add(fg);
   }
 
-  // 3. Hampton Inn Boston-Logan Airport (230 Lee Burbank Hwy — missing 5-story hotel in OSM footprints!)
-  {
+  // 3. Hampton Inn Boston-Logan Airport (230 Lee Burbank Hwy) — only if missing in OSM footprints
+  if (!hasBuildingNear(-906, 2024, 30)) {
     const hg = new THREE.Group();
     hg.position.set(-906, getTerrainHeight(-906, 2024), 2024);
     hg.rotation.y = 0.42;
