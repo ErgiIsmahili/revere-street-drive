@@ -22,6 +22,7 @@ import { createSkyDome } from './game/textures';
 import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { PlayerOnFoot } from './game/playerOnFoot';
+import { BenchTelemetry } from './game/bench';
 
 type CameraMode = 'chase' | 'chase_far' | 'bumper' | 'hood' | 'cockpit' | 'orbit' | 'aerial';
 type GameMode = 'roam' | 'run';
@@ -124,6 +125,7 @@ function formatTime(sec: number): string {
 }
 
 async function bootstrap(): Promise<void> {
+  const bench = new BenchTelemetry(performance.now());
   const canvas = document.getElementById('revere-canvas') as HTMLCanvasElement;
   const loadingOverlay = document.getElementById('loading-overlay')!;
   const loadingBar = document.getElementById('loading-bar')!;
@@ -817,12 +819,78 @@ async function bootstrap(): Promise<void> {
     boost: false,
   };
 
+  bench.attach(renderer, {
+    teleportToLandmark: (id: string) => {
+      const lm = REVERE_LANDMARKS.find((l) => l.id === id);
+      if (!lm) return false;
+      if (player.active) {
+        player.enterCar();
+        hoopsHud.classList.add('hidden');
+        syncOnFootUi(false);
+      }
+      car.teleport(lm.x, lm.z, lm.heading);
+      npcs.initAround(lm.x, lm.z);
+      streetEl.textContent = lm.name;
+      const fx = Math.sin(lm.heading);
+      const fz = -Math.cos(lm.heading);
+      camPos.set(lm.x - fx * 6.2, 2.2, lm.z - fz * 6.2);
+      camTarget.set(lm.x + fx * 14, 1.18, lm.z + fz * 14);
+      return true;
+    },
+    teleportTo: (x: number, z: number, heading = 0) => {
+      if (player.active) {
+        player.enterCar();
+        hoopsHud.classList.add('hidden');
+        syncOnFootUi(false);
+      }
+      car.teleport(x, z, heading);
+      npcs.initAround(x, z);
+      const fx = Math.sin(heading);
+      const fz = -Math.cos(heading);
+      camPos.set(x - fx * 6.2, 2.2, z - fz * 6.2);
+      camTarget.set(x + fx * 14, 1.18, z + fz * 14);
+    },
+    setTimeOfDay: (t) => applyAtmosphere(t),
+    setCameraMode: (c) => {
+      if (CAMERA_ORDER.includes(c as CameraMode)) {
+        applyCameraMode(c as CameraMode);
+      }
+    },
+    enterOnFootAt: (x: number, z: number, heading = 0) => {
+      car.vx = 0;
+      car.vz = 0;
+      car.speed = 0;
+      car.teleport(x - 4, z - 4, heading);
+      if (!player.active) {
+        player.exitCar(x, z, heading, world.collider);
+      }
+      player.x = x;
+      player.z = z;
+      player.heading = heading;
+      syncOnFootUi(Boolean(player.activeCourt));
+    },
+    exitOnFoot: () => {
+      if (player.active) {
+        player.enterCar();
+        hoopsHud.classList.add('hidden');
+        syncOnFootUi(false);
+      }
+    },
+    getPosition: () => ({
+      x: Math.round((player.active ? player.x : car.x) * 10) / 10,
+      z: Math.round((player.active ? player.z : car.z) * 10) / 10,
+      heading: Math.round((player.active ? player.heading : car.heading) * 1000) / 1000,
+      onFoot: player.active,
+    }),
+  });
+
   const tick = (now: number) => {
     requestAnimationFrame(tick);
     if (document.hidden) {
       lastTime = now;
       return;
     }
+    bench.beginFrame();
     syncViewportSize();
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
@@ -1180,6 +1248,7 @@ async function bootstrap(): Promise<void> {
     } else {
       renderer.render(scene, camera);
     }
+    bench.endFrame(performance.now());
   };
 
   requestAnimationFrame(tick);

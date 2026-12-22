@@ -1,0 +1,197 @@
+import * as THREE from 'three';
+
+export interface BenchSnapshot {
+  startupMs: number;
+  sampleCount: number;
+  avgFps: number;
+  onePercentLowFps: number;
+  avgFrameMs: number;
+  p99FrameMs: number;
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  programs: number;
+  jsHeapMb: number | null;
+  webglErrorCount: number;
+  position: { x: number; z: number; heading: number; onFoot: boolean };
+  quality?: string;
+}
+
+export interface BenchHooks {
+  teleportToLandmark: (id: string) => boolean;
+  teleportTo: (x: number, z: number, heading?: number) => void;
+  setTimeOfDay: (t: 'day' | 'golden' | 'night') => void;
+  setCameraMode: (c: string) => void;
+  setQuality?: (q: string) => void;
+  getQuality?: () => string;
+  enterOnFootAt: (x: number, z: number, heading?: number) => void;
+  exitOnFoot: () => void;
+  getPosition: () => { x: number; z: number; heading: number; onFoot: boolean };
+}
+
+export interface RevereBenchApi {
+  enabled: boolean;
+  ready: boolean;
+  startupMs: number;
+  resetSamples: () => void;
+  getSnapshot: () => BenchSnapshot;
+  teleportToLandmark: (id: string) => boolean;
+  teleportTo: (x: number, z: number, heading?: number) => void;
+  setTimeOfDay: (t: 'day' | 'golden' | 'night') => void;
+  setCameraMode: (c: string) => void;
+  setQuality: (q: string) => void;
+  enterOnFootAt: (x: number, z: number, heading?: number) => void;
+  exitOnFoot: () => void;
+}
+
+declare global {
+  interface Window {
+    __revereBench?: RevereBenchApi;
+  }
+}
+
+export function isBenchMode(): boolean {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('bench') === '1' || params.get('bench') === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export class BenchTelemetry {
+  public readonly enabled: boolean;
+  private readonly startPerfMs: number;
+  private startupMs = 0;
+  private firstFrameRecorded = false;
+  private frameTimes: number[] = [];
+  private readonly maxSamples = 180;
+  private lastFrameMs = 0;
+  private lastDrawCalls = 0;
+  private lastTriangles = 0;
+  private webglErrorCount = 0;
+  private renderer: THREE.WebGLRenderer | null = null;
+  private hooks: BenchHooks | null = null;
+
+  constructor(startPerfMs: number) {
+    this.enabled = isBenchMode();
+    this.startPerfMs = startPerfMs;
+  }
+
+  public attach(renderer: THREE.WebGLRenderer, hooks: BenchHooks): void {
+    this.renderer = renderer;
+    this.hooks = hooks;
+
+    if (!this.enabled) return;
+
+    renderer.info.autoReset = false;
+
+    const api: RevereBenchApi = {
+      enabled: true,
+      ready: false,
+      startupMs: 0,
+      resetSamples: () => {
+        this.frameTimes.length = 0;
+      },
+      getSnapshot: () => this.getSnapshot(),
+      teleportToLandmark: (id: string) => hooks.teleportToLandmark(id),
+      teleportTo: (x: number, z: number, heading = 0) => hooks.teleportTo(x, z, heading),
+      setTimeOfDay: (t) => hooks.setTimeOfDay(t),
+      setCameraMode: (c) => hooks.setCameraMode(c),
+      setQuality: (q) => hooks.setQuality?.(q),
+      enterOnFootAt: (x, z, heading = 0) => hooks.enterOnFootAt(x, z, heading),
+      exitOnFoot: () => hooks.exitOnFoot(),
+    };
+
+    window.__revereBench = api;
+  }
+
+  public beginFrame(): void {
+    if (!this.enabled || !this.renderer) return;
+    this.renderer.info.reset();
+  }
+
+  public endFrame(nowMs: number): void {
+    if (!this.enabled || !this.renderer) return;
+
+    if (!this.firstFrameRecorded) {
+      this.firstFrameRecorded = true;
+      this.startupMs = Math.round(nowMs - this.startPerfMs);
+      this.lastFrameMs = nowMs;
+      if (window.__revereBench) {
+        window.__revereBench.startupMs = this.startupMs;
+        window.__revereBench.ready = true;
+      }
+      return;
+    }
+
+    const deltaMs = nowMs - this.lastFrameMs;
+    this.lastFrameMs = nowMs;
+    if (deltaMs > 0 && deltaMs < 15000) {
+      this.frameTimes.push(deltaMs);
+      if (this.frameTimes.length > this.maxSamples) {
+        this.frameTimes.shift();
+      }
+    }
+
+    this.lastDrawCalls = this.renderer.info.render.calls;
+    this.lastTriangles = this.renderer.info.render.triangles;
+
+    // Sample WebGL error periodically (every 30 frames) to avoid pipeline stalls
+    if (this.frameTimes.length % 30 === 1) {
+      const gl = this.renderer.getContext();
+      if (gl) {
+        const err = gl.getError();
+        if (err !== gl.NO_ERROR) {
+          this.webglErrorCount++;
+        }
+      }
+    }
+  }
+
+  public getSnapshot(): BenchSnapshot {
+    const samples = this.frameTimes.slice().sort((a, b) => a - b);
+    const count = samples.length;
+    let avgMs = 0;
+    let p99Ms = 0;
+    if (count > 0) {
+      let sum = 0;
+      for (let i = 0; i < count; i++) sum += samples[i];
+      avgMs = sum / count;
+      const p99Idx = Math.min(count - 1, Math.floor(count * 0.99));
+      p99Ms = samples[p99Idx];
+    }
+
+    const avgFps = avgMs > 0 ? Math.round((1000 / avgMs) * 10) / 10 : 0;
+    const onePercentLowFps = p99Ms > 0 ? Math.round((1000 / p99Ms) * 10) / 10 : 0;
+
+    const perfAny = performance as Performance & {
+      memory?: { usedJSHeapSize: number };
+    };
+    const jsHeapMb = perfAny.memory
+      ? Math.round((perfAny.memory.usedJSHeapSize / (1024 * 1024)) * 10) / 10
+      : null;
+
+    const mem = this.renderer?.info.memory;
+    const programs = this.renderer?.info.programs?.length ?? 0;
+
+    return {
+      startupMs: this.startupMs,
+      sampleCount: count,
+      avgFps,
+      onePercentLowFps,
+      avgFrameMs: Math.round(avgMs * 100) / 100,
+      p99FrameMs: Math.round(p99Ms * 100) / 100,
+      drawCalls: this.lastDrawCalls,
+      triangles: this.lastTriangles,
+      geometries: mem?.geometries ?? 0,
+      textures: mem?.textures ?? 0,
+      programs,
+      jsHeapMb,
+      webglErrorCount: this.webglErrorCount,
+      position: this.hooks?.getPosition() ?? { x: 0, z: 0, heading: 0, onFoot: false },
+      quality: this.hooks?.getQuality?.(),
+    };
+  }
+}

@@ -1,0 +1,151 @@
+{
+  "timestamp": "2026-12-22T05:29:21Z",
+  "bundle": {
+    "totalKb": 6014.3,
+    "jsKb": 3622.6,
+    "cssKb": 18.4
+  },
+  "wallLoadMs": 56303,
+  "summary": {
+    "startupMs": 41493,
+    "avgFps": 0.4,
+    "avgDrawCalls": 1861.5,
+    "avgTriangles": 3763338,
+    "geometries": 1690,
+    "textures": 419,
+    "consoleErrors": 0,
+    "pageErrors": 0,
+    "webglErrors": 0,
+    "mobileHudOk": true
+  },
+  "spots": [
+    {
+      "startupMs": 41493,
+      "sampleCount": 3,
+      "avgFps": 0.4,
+      "onePercentLowFps": 0.3,
+      "avgFrameMs": 2526.4,
+      "p99FrameMs": 2858.7,
+      "drawCalls": 2647,
+      "triangles": 3845025,
+      "geometries": 1626,
+      "textures": 414,
+      "programs": 55,
+      "jsHeapMb": 195.1,
+      "webglErrorCount": 0,
+      "position": {
+        "x": -1359.8,
+        "z": 1208.4,
+        "heading": -0.513,
+        "onFoot": false
+      },
+      "quality": null,
+      "spotId": "city-hall",
+      "label": "Broadway \u00b7 City Hall",
+      "screenshot": "bench-shots/01-broadway-city-hall.png"
+    },
+    {
+      "startupMs": 41493,
+      "sampleCount": 3,
+      "avgFps": 0.5,
+      "onePercentLowFps": 0.5,
+      "avgFrameMs": 2176.27,
+      "p99FrameMs": 2208,
+      "drawCalls": 1495,
+      "triangles": 3708921,
+      "geometries": 1690,
+      "textures": 419,
+      "programs": 55,
+      "jsHeapMb": 196,
+      "webglErrorCount": 0,
+      "position": {
+        "x": -979.5,
+        "z": 1189.1,
+        "heading": -1.47,
+        "onFoot": false
+      },
+      "quality": null,
+      "spotId": "library",
+      "label": "Beach St Houses",
+      "screenshot": "bench-shots/02-beach-st-houses.png"
+    },
+    {
+      "startupMs": 41493,
+      "sampleCount": 3,
+      "avgFps": 0.3,
+      "onePercentLowFps": 0.2,
+      "avgFrameMs": 2980.87,
+      "p99FrameMs": 6594.9,
+      "drawCalls": 1888,
+      "triangles": 3852577,
+      "geometries": 1690,
+      "textures": 419,
+      "programs": 55,
+      "jsHeapMb": 195.2,
+      "webglErrorCount": 0,
+      "position": {
+        "x": -1674.2,
+        "z": 807.2,
+        "heading": -1.215,
+        "onFoot": false
+      },
+      "quality": null,
+      "spotId": "hill-park-courts",
+      "label": "Hill Park Courts",
+      "screenshot": "bench-shots/03-hill-park-courts.png"
+    },
+    {
+      "startupMs": 41493,
+      "sampleCount": 3,
+      "avgFps": 0.4,
+      "onePercentLowFps": 0.2,
+      "avgFrameMs": 2851.67,
+      "p99FrameMs": 6241.2,
+      "drawCalls": 1416,
+      "triangles": 3646827,
+      "geometries": 1690,
+      "textures": 419,
+      "programs": 55,
+      "jsHeapMb": 195.3,
+      "webglErrorCount": 0,
+      "position": {
+        "x": 329,
+        "z": 1274.1,
+        "heading": 0.096,
+        "onFoot": false
+      },
+      "quality": null,
+      "spotId": "revere-beach-blvd",
+      "label": "Revere Beach Blvd",
+      "screenshot": "bench-shots/04-revere-beach-blvd.png"
+    }
+  ],
+  "mobile": {
+    "layout": {
+      "vw": 390,
+      "vh": 844,
+      "rects": {
+        "hud-topbar": {
+          "x": 12,
+          "y": 10,
+          "w": 366,
+          "h": 60
+        },
+        "hud-bottom": {
+          "x": 14,
+          "y": 92,
+          "w": 362,
+          "h": 84
+        }
+      },
+      "overflow": false,
+      "overlap": false
+    },
+    "errors": []
+  },
+  "errors": {
+    "console": [],
+    "page": [],
+    "mobile": []
+  }
+}

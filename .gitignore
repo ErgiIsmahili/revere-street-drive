@@ -4,3 +4,5 @@ dist-single/
 .env*
 .DS_Store
 scripts/.cache/
+bench-shots/
+
