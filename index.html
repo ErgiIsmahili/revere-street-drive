@@ -71,10 +71,19 @@
         <span id="hoops-court-name" class="hoops-title">🏀 Hill Park Courts</span>
         <div class="hoops-divider"></div>
         <div class="hoops-stat"><span class="hoops-label">PTS</span><span id="hoops-score" class="hoops-val tabular">0</span></div>
+        <div id="hoops-ai-wrap" class="hoops-stat hidden"><span class="hoops-label">AI</span><span id="hoops-ai-score" class="hoops-val tabular">0</span></div>
         <div class="hoops-stat"><span class="hoops-label">FG</span><span id="hoops-fg" class="hoops-val tabular">0/0</span></div>
         <div class="hoops-stat"><span class="hoops-label">STREAK</span><span id="hoops-streak" class="hoops-val tabular">0</span></div>
         <div id="hoops-timer-wrap" class="hoops-stat hidden"><span class="hoops-label">TIME</span><span id="hoops-timer" class="hoops-val tabular">60.0</span></div>
         <button id="btn-shootout" class="hoops-action-btn" type="button">60s Game</button>
+      </div>
+      <div id="hoops-modes" class="hoops-modes">
+        <button class="hoops-mode-btn active" data-bmode="free" type="button">Free</button>
+        <button class="hoops-mode-btn" data-bmode="shootout" type="button">60s</button>
+        <button class="hoops-mode-btn" data-bmode="1v1" type="button">1v1 AI</button>
+        <button class="hoops-mode-btn" data-bmode="3pt" type="button">3PT</button>
+        <button class="hoops-mode-btn" data-bmode="world" type="button">World</button>
+        <span id="hoops-spot-badge" class="hoops-spot-badge hidden">RACK 1/5</span>
       </div>
       <div id="shot-meter-wrap" class="shot-meter-wrap hidden">
         <span id="shot-range-tag" class="shot-range-tag">2PT</span>

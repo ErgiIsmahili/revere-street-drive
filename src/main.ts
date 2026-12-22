@@ -21,7 +21,7 @@ import { NpcSystem } from './game/npcs';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
-import { PlayerOnFoot } from './game/playerOnFoot';
+import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
 import { BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager } from './game/inputManager';
@@ -347,11 +347,15 @@ async function bootstrap(): Promise<void> {
   const hoopsHud = document.getElementById('hoops-hud')!;
   const hoopsCourtNameEl = document.getElementById('hoops-court-name')!;
   const hoopsScoreEl = document.getElementById('hoops-score')!;
+  const hoopsAiWrap = document.getElementById('hoops-ai-wrap')!;
+  const hoopsAiScoreEl = document.getElementById('hoops-ai-score')!;
   const hoopsFgEl = document.getElementById('hoops-fg')!;
   const hoopsStreakEl = document.getElementById('hoops-streak')!;
   const hoopsTimerWrap = document.getElementById('hoops-timer-wrap')!;
   const hoopsTimerEl = document.getElementById('hoops-timer')!;
   const btnShootout = document.getElementById('btn-shootout')!;
+  const hoopsSpotBadge = document.getElementById('hoops-spot-badge')!;
+  const hoopsModeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#hoops-modes .hoops-mode-btn'));
   const shotMeterWrap = document.getElementById('shot-meter-wrap')!;
   const shotRangeTag = document.getElementById('shot-range-tag')!;
   const shotMeterGreen = document.getElementById('shot-meter-green')!;
@@ -497,7 +501,7 @@ async function bootstrap(): Promise<void> {
     touchDriftBtn.classList.toggle('touch-shoot-btn', onFoot && onCourt);
     if (onFoot) {
       desktopHintsEl.innerHTML = onCourt
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Hold &amp; Shoot</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>R</kbd> Fresh Ball</span><span><kbd>E</kbd> Enter Car</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Crossover</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>R</kbd> Ball</span><span><kbd>E</kbd> Car</span>'
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Enter Car</span>';
     } else {
       desktopHintsEl.innerHTML =
@@ -581,6 +585,12 @@ async function bootstrap(): Promise<void> {
     btnShootout.classList.toggle('active', active);
     btnShootout.textContent = active ? 'Stop Game' : '60s Game';
   });
+  for (const btn of hoopsModeBtns) {
+    btn.addEventListener('click', () => {
+      const m = btn.getAttribute('data-bmode') as BasketballMode | null;
+      if (m) player.setMode(m);
+    });
+  }
 
   document.getElementById('btn-fast-travel')!.addEventListener('click', () => {
     settingsPanel.classList.add('hidden');
@@ -789,6 +799,7 @@ async function bootstrap(): Promise<void> {
     right: false,
     sprint: false,
     shoot: false,
+    special: false,
   };
   const parkedCarPosScratch = { x: 0, z: 0 };
 
@@ -891,6 +902,7 @@ async function bootstrap(): Promise<void> {
       onFootInputScratch.right = inputs.right;
       onFootInputScratch.sprint = inputs.boost;
       onFootInputScratch.shoot = inputs.handbrake;
+      onFootInputScratch.special = inputMgr.specialHeld;
       const hoops = player.update(
         dt,
         onFootInputScratch,
@@ -909,6 +921,10 @@ async function bootstrap(): Promise<void> {
       if (hoops.onCourt) {
         hoopsCourtNameEl.textContent = `🏀 ${hoops.courtName}`;
         hoopsScoreEl.textContent = String(hoops.score);
+        hoopsAiWrap.classList.toggle('hidden', hoops.mode !== '1v1');
+        if (hoops.mode === '1v1') {
+          hoopsAiScoreEl.textContent = String(hoops.aiScore);
+        }
         hoopsFgEl.textContent = `${hoops.makes}/${hoops.attempts}`;
         hoopsStreakEl.textContent = hoops.streak >= 3 ? `🔥${hoops.streak}` : String(hoops.streak);
         hoopsTimerWrap.classList.toggle('hidden', !hoops.shootoutActive);
@@ -918,9 +934,20 @@ async function bootstrap(): Promise<void> {
         btnShootout.classList.toggle('active', hoops.shootoutActive);
         btnShootout.textContent = hoops.shootoutActive ? 'Stop' : '60s Game';
 
+        for (let i = 0; i < hoopsModeBtns.length; i++) {
+          hoopsModeBtns[i].classList.toggle(
+            'active',
+            hoopsModeBtns[i].getAttribute('data-bmode') === hoops.mode
+          );
+        }
+        hoopsSpotBadge.classList.toggle('hidden', !hoops.spotProgress);
+        if (hoops.spotProgress) {
+          hoopsSpotBadge.textContent = hoops.spotProgress;
+        }
+
         shotMeterWrap.classList.toggle('hidden', !hoops.charging);
         if (hoops.charging) {
-          shotRangeTag.textContent = hoops.isThreeRange ? '3PT' : '2PT';
+          shotRangeTag.textContent = hoops.contested ? `${hoops.shotTypeLabel} !` : hoops.shotTypeLabel;
           shotRangeTag.classList.toggle('three', hoops.isThreeRange);
           shotMeterGreen.style.left = `${(hoops.greenMin * 100).toFixed(1)}%`;
           shotMeterGreen.style.width = `${((hoops.greenMax - hoops.greenMin) * 100).toFixed(1)}%`;
@@ -982,6 +1009,7 @@ async function bootstrap(): Promise<void> {
       steerAngle: car.steerAngle,
       isDrifting: car.isDrifting,
       isBoosting: car.isBoosting,
+      override: player.getCameraOverride(),
     });
 
     if (gameMode === 'run' && !player.active) {

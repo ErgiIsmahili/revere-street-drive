@@ -11,7 +11,7 @@
 - [x] **Cycle 6:** Next-Gen Lighting, HDRI PMREM environment, physical coastal Rayleigh/Mie sky & aerial haze, tight player-locked PCFSoft shadows, cobra-head streetlights & auto-fading beacons
 - [x] **Cycle 7:** Hero 3D GLB Vehicles (clearcoat, glass, chrome, lights, spinning wheels), Animated Characters, Instanced 3D Trees with wind sway & Street Clutter
 - [x] **Cycle 8:** Architectural Depth (interior mapping shader on windows, contact AO), PBR Roads (tire wear & wet-road puddle reflections), & Selective Bloom/Post-Processing polish
-- [ ] **Cycle 9:** Playable Basketball Overhaul (real 3D rim/backboard/net physics, live rebounds, dynamic court camera, layups/dunks, 1v1 AI defender, 3-Point Contest & Around the World)
+- [x] **Cycle 9:** Playable Basketball Overhaul (real 3D rim/backboard/net physics, live rebounds, dynamic court camera, layups/dunks, 1v1 AI defender, 3-Point Contest & Around the World)
 - [ ] **Cycle 10:** Playable Tennis Engine & AI across all 8 Revere Courts (auto-racket, Tennis HUD, topspin/slice/lob Magnus physics, net-tape & line-call detection, AI opponent & match scoring)
 - [ ] **Cycle 11:** Living Revere World & Signal-Obeying Traffic (AI stops at live red lights/STOP signs/crosswalks, vehicle suspension roll/pitch, enterable parked cars, MBTA Blue Line trains, Logan overhead planes, shoreline surf foam & seagulls)
 - [ ] **Cycle 12:** Final verification, regression & visual audit across all spots, `tsc` + `build` + `build:single`
@@ -149,3 +149,18 @@
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Visual Verification:** Verified grounded building foundation AO, parallax lit/shaded room interiors on Broadway & Revere Beach windows, and glossy sunset puddles shimmering on Revere Beach Blvd asphalt.
 - **Next Recommended Task:** **Cycle 9 — Playable Basketball Overhaul (real 3D rim/backboard/net physics, live rebounds, dynamic court camera, layups/dunks, crossover move, 1v1 AI defender, 3-Point Contest & Around the World)**.
+
+---
+
+## Cycle 9 — Playable Basketball Overhaul (3D Physics, Court Camera, Dunks & 1v1 AI)
+- **Status:** PASS
+- **Changes:**
+  - Replaced scripted shot curves in [`src/game/playerOnFoot.ts`](src/game/playerOnFoot.ts) with substepped **real 3D ballistic physics** (`GRAVITY = 11.4`, backboard plane collisions & wing bank-shot detection, 3D rim torus bounce/roll, net drag swish impulse, and live rebound pickups).
+  - Added smooth camera-relative hoop movement, **Dynamic Court Camera** (`getCameraOverride()`), **Slam Dunks** & **Finger-Roll Layups** when driving the paint, hand-synced left/right dribbling, and **`Q` Crossover / Step-Back** moves with ankle-breaker stun.
+  - Added 5 selectable modes in `#hoops-hud` ([`index.html`](index.html), [`src/style.css`](src/style.css), [`src/main.ts`](src/main.ts)): **Free Shoot**, **60s Shootout**, **1v1 Streetball AI** (animated crimson rival to 11 with defensive contest & rebounding), **3-Point Contest** (5 racks + glowing Money Ball +2), and **Around the World** (7 illuminated spots).
+- **Metrics (Cycle 8 → Cycle 9):**
+  - `startupMs`: **26,858 ms** (wall `27,574 ms`, **-51.0% vs baseline!**)
+  - `avgDrawCalls`: **823.0** | `avgTriangles`: **921,431** | `geometries`: **1,124**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Visual Verification:** Tested live on Hill Park Basketball Court via Playwright (`1v1 AI` mode), verified HUD, scoreboard, mode chips, player & AI defender rigs, and snapped court camera alignment.
+- **Next Recommended Task:** **Cycle 10 — Playable Tennis Engine & AI across all 8 Revere Courts**.
