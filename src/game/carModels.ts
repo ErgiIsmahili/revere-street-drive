@@ -1006,15 +1006,6 @@ function buildMotorcycleBody(
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.42, metalness: 0.72 });
   const goldForkMat = new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.24, metalness: 0.92 });
   const seatMat = new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.88, metalness: 0.04 });
-  const jacketMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.62, metalness: 0.12 });
-  const jeansMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.88 });
-  const helmetMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf8fafc,
-    roughness: 0.14,
-    metalness: 0.35,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-  });
 
   // Rear wheel + swingarm
   const rearPivot = new THREE.Group();
@@ -1109,32 +1100,6 @@ function buildMotorcycleBody(
   screen.rotation.x = 0.58;
   frontPivot.add(screen);
 
-  // Seated 3D sportbike rider (helmet, visor, tucked leather jacket, arms to grips, legs hugging tank)
-  const rider = new THREE.Group();
-  parent.add(rider);
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.155, 0.34, 6, 10), jacketMat);
-  torso.position.set(0, 1.12, 0.12);
-  torso.rotation.x = 0.58;
-  torso.castShadow = true;
-  rider.add(torso);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), helmetMat);
-  head.position.set(0, 1.44, -0.08);
-  head.castShadow = true;
-  rider.add(head);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.075, 0.09), mats.glass);
-  visor.position.set(0, 1.43, -0.19);
-  rider.add(visor);
-
-  for (const s of [-1, 1]) {
-    addTubeBetween(rider, [s * 0.19, 1.24, 0.02], [s * 0.33, 0.98, -0.48], 0.048, jacketMat);
-    addTubeBetween(rider, [s * 0.14, 0.82, 0.26], [s * 0.21, 0.62, -0.04], 0.066, jeansMat);
-    addTubeBetween(rider, [s * 0.21, 0.62, -0.04], [s * 0.19, 0.36, 0.22], 0.052, jeansMat);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.07, 0.21), jacketMat);
-    boot.position.set(s * 0.19, 0.34, 0.16);
-    rider.add(boot);
-  }
-
   return {
     wheels: [
       { pivot: frontPivot, tire: frontWheel, front: true },
@@ -1160,10 +1125,6 @@ function buildBicycleBody(
 
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.78 });
   const saddleMat = new THREE.MeshStandardMaterial({ color: 0x1f1d1b, roughness: 0.84 });
-  const jerseyMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.78 });
-  const shortsMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.86 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.68 });
-  const helmetMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28, metalness: 0.15 });
 
   const rearPivot = new THREE.Group();
   rearPivot.position.set(0, r, rearZ);
@@ -1245,60 +1206,17 @@ function buildBicycleBody(
   frontLamp.position.set(0, 0.93, 0.14);
   frontPivot.add(frontLamp);
 
-  // Seated 3D cyclist with animated pedaling legs!
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.34, 6, 10), jerseyMat);
-  torso.position.set(0, 1.24, 0.14);
-  torso.rotation.x = 0.52;
-  torso.castShadow = true;
-  parent.add(torso);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.108, 12, 10), skinMat);
-  head.position.set(0, 1.54, -0.05);
-  parent.add(head);
-  const helmet = new THREE.Mesh(
-    new THREE.SphereGeometry(0.125, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
-    helmetMat
-  );
-  helmet.position.set(0, 1.55, -0.05);
-  helmet.castShadow = true;
-  parent.add(helmet);
-
-  for (const s of [-1, 1]) {
-    addTubeBetween(parent, [s * 0.16, 1.34, 0.04], [s * 0.26, 0.97, -0.36], 0.036, skinMat);
-  }
-
-  const makeLegPivot = (side: -1 | 1): THREE.Group => {
-    const hip = new THREE.Group();
-    hip.position.set(side * 0.11, 0.98, 0.24);
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.054, 0.26, 4, 8), shortsMat);
-    thigh.position.set(0, -0.18, -0.08);
-    thigh.rotation.x = -0.36;
-    thigh.castShadow = true;
-    const calf = new THREE.Mesh(new THREE.CapsuleGeometry(0.040, 0.28, 4, 8), skinMat);
-    calf.position.set(0, -0.44, -0.13);
-    calf.rotation.x = 0.25;
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.17), jerseyMat);
-    shoe.position.set(0, -0.60, -0.12);
-    hip.add(thigh, calf, shoe);
-    parent.add(hip);
-    return hip;
-  };
-  const riderLeftLeg = makeLegPivot(-1);
-  const riderRightLeg = makeLegPivot(1);
-
   return {
     wheels: [
       { pivot: frontPivot, tire: frontWheel, front: true },
       { pivot: rearPivot, tire: rearWheel, front: false },
     ],
-    roofY: 1.66,
+    roofY: 1.24,
     frontZ: -L * 0.5,
     rearZ: L * 0.5,
     exhaustY: def.exhaustY,
     headY: def.headY,
     pedalCrank,
-    riderLeftLeg,
-    riderRightLeg,
   };
 }
 

@@ -347,7 +347,7 @@ export class CarController {
       contactShadowMat
     );
     contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.y = d.isTwoWheeler ? 0.03 : 0.165;
+    contactShadow.position.y = 0.165;
     this.bodyPivot.add(contactShadow);
 
     // Subtle underglow (brightens at sunset / night; skipped on bicycle)
@@ -364,7 +364,7 @@ export class CarController {
         })
       );
       this.underglowMesh.rotation.x = -Math.PI / 2;
-      this.underglowMesh.position.y = d.isTwoWheeler ? 0.035 : 0.17;
+      this.underglowMesh.position.y = 0.17;
       this.bodyPivot.add(this.underglowMesh);
     }
 
@@ -491,6 +491,72 @@ export class CarController {
           this.frontWheelPivots = glbFrontPivots;
           this.wheelMeshes = glbWheels;
         }
+      });
+    } else if (id === 'motorcycle' || id === 'bicycle') {
+      const glbKey = id === 'motorcycle' ? 'motorcycle' : 'bicycle';
+      const glbUrl = id === 'motorcycle' ? './models/motorcycle.glb' : './models/bicycle.glb';
+      const targetLen = id === 'motorcycle' ? 2.12 : 1.78;
+      const clearcoatVal = id === 'motorcycle' ? 0.78 : 0.55;
+      const clearcoatRough = id === 'motorcycle' ? 0.07 : 0.11;
+
+      this.modelReadyPromise = assetManager.loadGLB(glbKey, glbUrl).then((asset) => {
+        if (loadGen !== this.modelLoadGen || !asset) return;
+        const glbRoot = assetManager.cloneStatic(asset);
+
+        // Normalize dimensions, center X/Z, face -Z forward, and sit tires flush on road (y = 0.16)
+        const box = asset.bounds;
+        const size = asset.size;
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        const rawLen = Math.max(size.x, size.z);
+        const scale = rawLen > 0.001 ? targetLen / rawLen : 1.0;
+
+        // Mint.gg two-wheelers have their long axis along Z (+Z nose) -> rotate PI to face -Z forward
+        const wrapper = new THREE.Group();
+        const rotY = size.x > size.z ? Math.PI * 0.5 : Math.PI;
+        glbRoot.scale.setScalar(scale);
+        glbRoot.rotation.y = rotY;
+        glbRoot.position.set(
+          -center.x * scale * Math.cos(rotY) - center.z * scale * Math.sin(rotY),
+          -box.min.y * scale + 0.16,
+          center.x * scale * Math.sin(rotY) - center.z * scale * Math.cos(rotY)
+        );
+        wrapper.add(glbRoot);
+
+        // Upgrade embedded PBR material to gleaming clearcoat MeshPhysicalMaterial
+        glbRoot.traverse((obj) => {
+          if (!(obj as THREE.Mesh).isMesh) return;
+          const mesh = obj as THREE.Mesh;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const raw = mesh.material as THREE.MeshStandardMaterial | undefined;
+          if (raw && raw.isMeshStandardMaterial) {
+            mesh.material = new THREE.MeshPhysicalMaterial({
+              map: raw.map ?? null,
+              normalMap: raw.normalMap ?? null,
+              normalScale: raw.normalScale ? raw.normalScale.clone() : new THREE.Vector2(1, 1),
+              roughnessMap: raw.roughnessMap ?? null,
+              metalnessMap: raw.metalnessMap ?? null,
+              aoMap: raw.aoMap ?? null,
+              aoMapIntensity: raw.aoMapIntensity ?? 1.0,
+              color: 0xffffff,
+              roughness: raw.roughness ?? 0.5,
+              metalness: raw.metalness ?? 0.4,
+              clearcoat: clearcoatVal,
+              clearcoatRoughness: clearcoatRough,
+              envMapIntensity: 1.55,
+            });
+          }
+        });
+
+        this.bodyPivot.remove(fallbackHolder);
+        this.bodyPivot.add(wrapper);
+        // Clear procedural wheel/pedal references since the realistic GLB is a unified PBR mesh
+        this.frontWheelPivots = [];
+        this.wheelMeshes = [];
+        this.pedalCrank = null;
+        this.riderLeftLeg = null;
+        this.riderRightLeg = null;
       });
     } else {
       this.modelReadyPromise = Promise.resolve();
