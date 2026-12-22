@@ -45,7 +45,11 @@ import {
   isTwoHalfCommercialStyle,
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
-import { buildRevereHeroLandmarks, isHeroLandmarkFootprint } from './heroLandmarks';
+import {
+  buildRevereHeroLandmarks,
+  isHeroLandmarkFootprint,
+  isWalkablePlazaCanopyFootprint,
+} from './heroLandmarks';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { buildRevereParkingLots, REVERE_PARKING_LOTS } from './parkingBuilder';
 import { NPC_CAR_FLEET, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
@@ -102,7 +106,8 @@ export interface CityWorld {
   buildingsGroup: THREE.Group;
   roadsMesh: THREE.Group;
   sidewalksMesh: THREE.Group;
-  getWalkSurfaceY: (x: number, z: number) => number;
+  getWalkSurfaceY: (x: number, z: number, currentY?: number) => number;
+  constrainWalkPosition: (x: number, z: number, y: number) => { x: number; z: number } | null;
   basketballCourts: BuiltBasketballCourt[];
   tennisCourts: BuiltTennisCourt[];
   blueLine: BlueLineSystem;
@@ -5564,6 +5569,8 @@ export async function buildRevereWorld(
     if (b.a === 9) continue;
     // Skip legacy OSM station-overpass boxes that extrude solidly across the Blue Line tracks
     if (isObstructingBlueLineCorridor(b.p)) continue;
+    // Skip open-air pedestrian plaza canopies (e.g. Dryft / Wonderland Plaza) replaced by walk-through pergolas
+    if (isWalkablePlazaCanopyFootprint(b)) continue;
 
     if (!isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b)) {
       const styleIdx = pickFacadeStyle(b);
@@ -5863,7 +5870,33 @@ export async function buildRevereWorld(
 
   const blueLine = new BlueLineSystem(group, roadGrid, collider, chunkMgr, lampGlowMaterial);
 
-  const getWalkSurfaceY = (x: number, z: number): number => {
+  const brandGroup = new THREE.Group();
+  buildBrandedBuildings(brandGroup, roadGrid);
+  batchStaticGroupByMaterial(brandGroup, buildingsGroup, chunkMgr, {
+    chunkSize: 280,
+    maxDist: 380,
+    shadowDist: 75,
+  });
+
+  const pavilionsGroup = new THREE.Group();
+  buildRevereBeachPavilions(pavilionsGroup, lampGlowMaterial);
+  batchStaticGroupByMaterial(pavilionsGroup, group, chunkMgr, {
+    chunkSize: 320,
+    maxDist: 520,
+    shadowDist: 95,
+  });
+
+  // Hero Revere landmarks (Wonderland bridge, Dryft plaza, Revere Beach Clock, Della Russo Stadium, churches...)
+  const heroLandmarks = buildRevereHeroLandmarks(buildingsGroup, {
+    lampGlowMaterial,
+    collider,
+    roadGrid,
+    chunkMgr,
+  });
+
+  const getWalkSurfaceY = (x: number, z: number, currentY?: number): number => {
+    const heroY = heroLandmarks.getWalkSurfaceY(x, z, currentY);
+    if (heroY !== null) return heroY;
     const blY = blueLine.getWalkSurfaceY(x, z);
     if (blY !== null) return blY;
     for (const c of parksAndCourts.courts) {
@@ -5890,30 +5923,6 @@ export async function buildRevereWorld(
     if (clear < 4.2) return baseY + SIDEWALK_HEIGHT;
     return baseY + 0.05;
   };
-
-  const brandGroup = new THREE.Group();
-  buildBrandedBuildings(brandGroup, roadGrid);
-  batchStaticGroupByMaterial(brandGroup, buildingsGroup, chunkMgr, {
-    chunkSize: 280,
-    maxDist: 380,
-    shadowDist: 75,
-  });
-
-  const pavilionsGroup = new THREE.Group();
-  buildRevereBeachPavilions(pavilionsGroup, lampGlowMaterial);
-  batchStaticGroupByMaterial(pavilionsGroup, group, chunkMgr, {
-    chunkSize: 320,
-    maxDist: 520,
-    shadowDist: 95,
-  });
-
-  // Hero Revere landmarks (Wonderland bridge, Della Russo Stadium, churches, Bianchi's, Northgate...)
-  const heroLandmarks = buildRevereHeroLandmarks(buildingsGroup, {
-    lampGlowMaterial,
-    collider,
-    roadGrid,
-    chunkMgr,
-  });
 
   const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
   buildStreetProps(group, roadGrid, collider, chunkMgr);
@@ -6099,6 +6108,7 @@ export async function buildRevereWorld(
     roadsMesh,
     sidewalksMesh,
     getWalkSurfaceY,
+    constrainWalkPosition: heroLandmarks.constrainWalkPosition,
     basketballCourts: parksAndCourts.courts,
     tennisCourts: parksAndCourts.tennisCourts,
     blueLine,

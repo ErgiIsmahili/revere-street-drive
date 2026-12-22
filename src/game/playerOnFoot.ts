@@ -381,7 +381,12 @@ export class PlayerOnFoot {
   private trailSampleAccum = 0;
 
   private courts: BuiltBasketballCourt[];
-  private getWalkSurfaceY: (x: number, z: number) => number;
+  private getWalkSurfaceY: (x: number, z: number, currentY?: number) => number;
+  private constrainWalkPosition?: (
+    x: number,
+    z: number,
+    y: number
+  ) => { x: number; z: number } | null;
   private audio: DrivingAudio;
   private suppressBasketball = false;
 
@@ -434,12 +439,14 @@ export class PlayerOnFoot {
   constructor(
     scene: THREE.Scene,
     courts: BuiltBasketballCourt[],
-    getWalkSurfaceY: (x: number, z: number) => number,
-    audio: DrivingAudio
+    getWalkSurfaceY: (x: number, z: number, currentY?: number) => number,
+    audio: DrivingAudio,
+    constrainWalkPosition?: (x: number, z: number, y: number) => { x: number; z: number } | null
   ) {
     this.courts = courts;
     this.getWalkSurfaceY = getWalkSurfaceY;
     this.audio = audio;
+    this.constrainWalkPosition = constrainWalkPosition;
 
     try {
       const saved = Number(localStorage.getItem('revere_hoops_best') || '0');
@@ -2005,6 +2012,15 @@ export class PlayerOnFoot {
       this.z = hit.z;
     }
 
+    // Elevated walkway guardrail containment (e.g. Wonderland Pedestrian Skybridge glass walls)
+    if (this.constrainWalkPosition) {
+      const clamped = this.constrainWalkPosition(this.x, this.z, this.y);
+      if (clamped) {
+        this.x = clamped.x;
+        this.z = clamped.z;
+      }
+    }
+
     // Gentle collision against your own parked car
     const dCarX = this.x - carX;
     const dCarZ = this.z - carZ;
@@ -2015,8 +2031,8 @@ export class PlayerOnFoot {
       this.z += (dCarZ / dCar) * push;
     }
 
-    // Surface height
-    const groundY = this.getWalkSurfaceY(this.x, this.z);
+    // Surface height (height-aware so ramps & elevated bridges work cleanly without affecting ground walkers below)
+    const groundY = this.getWalkSurfaceY(this.x, this.z, this.y);
     this.y += (groundY - this.y) * Math.min(1, dt * 14);
 
     // Jump physics (smoothly paused during controlled jump-shot gather/rise while charging)

@@ -334,7 +334,13 @@ async function bootstrap(): Promise<void> {
     document.getElementById('minimap-canvas') as HTMLCanvasElement
   );
   const audio = new DrivingAudio();
-  const player = new PlayerOnFoot(scene, world.basketballCourts, world.getWalkSurfaceY, audio);
+  const player = new PlayerOnFoot(
+    scene,
+    world.basketballCourts,
+    world.getWalkSurfaceY,
+    audio,
+    world.constrainWalkPosition
+  );
   const tennis = new TennisEngine(scene, world.tennisCourts, player, audio);
 
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
