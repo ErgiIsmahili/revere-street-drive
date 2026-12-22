@@ -50,6 +50,12 @@ import {
   isNearBasketballCourt,
 } from './parksAndCourts';
 import { buildRevereTrafficAndSigns } from './trafficAndSigns';
+import {
+  SpatialChunkManager,
+  buildChunkedBufferMeshes,
+  buildChunkedInstancedMesh,
+  InstancedPlacement,
+} from './spatialChunks';
 import aerialMapUrl from '../assets/revere-aerial.jpg';
 
 export type MapLayerMode = 'hybrid' | 'satellite' | 'street';
@@ -443,7 +449,8 @@ export interface CityWorld {
   checkpointMesh: THREE.Group;
   setMapLayer: (mode: MapLayerMode) => void;
   setTimeAtmosphere: (time: TimeOfDay) => void;
-  update: (dt: number, elapsed: number) => void;
+  setViewDistanceScale: (viewScale: number, shadowScale?: number) => void;
+  update: (dt: number, elapsed: number, focusX?: number, focusZ?: number) => void;
 }
 
 interface GeomBuffers {
@@ -1668,7 +1675,8 @@ function appendFlatDisc(
 
 function buildRoadsAndSidewalks(
   roadGrid: RoadClearanceGrid,
-  collider: SpatialColliderGrid
+  collider: SpatialColliderGrid,
+  chunkMgr: SpatialChunkManager
 ): { roadsMesh: THREE.Group; sidewalksMesh: THREE.Group } {
   const roadBufByStyle: Record<RoadMarkingStyle, ReturnType<typeof createBuffers>> = {
     local: createBuffers(),
@@ -2262,84 +2270,89 @@ function buildRoadsAndSidewalks(
     if (buf.indices.length === 0) continue;
     const isMajor = style !== 'local';
     const { map, roughnessMap, normalMap } = createRoadMarkingTexture(style);
-    const mesh = new THREE.Mesh(
-      finalizeGeometry(buf, true),
-      new THREE.MeshStandardMaterial({
-        map,
-        roughnessMap,
-        normalMap,
-        normalScale: new THREE.Vector2(isMajor ? 0.85 : 0.8, isMajor ? 0.85 : 0.8),
-        roughness: isMajor ? 0.94 : 0.95,
-        metalness: isMajor ? 0.12 : 0.08,
-        envMapIntensity: isMajor ? 1.38 : 1.22,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      })
-    );
-    mesh.receiveShadow = true;
-    roadsMesh.add(mesh);
+    const roadMat = new THREE.MeshStandardMaterial({
+      map,
+      roughnessMap,
+      normalMap,
+      normalScale: new THREE.Vector2(isMajor ? 0.85 : 0.8, isMajor ? 0.85 : 0.8),
+      roughness: isMajor ? 0.94 : 0.95,
+      metalness: isMajor ? 0.12 : 0.08,
+      envMapIntensity: isMajor ? 1.38 : 1.22,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    buildChunkedBufferMeshes(buf, roadMat, roadsMesh, chunkMgr, finalizeGeometry, {
+      chunkSize: 380,
+      fixWinding: true,
+      maxDist: isMajor ? 1180 : 620,
+      receiveShadow: true,
+    });
   }
 
   // Assemble raised 3D sidewalk group: broom-finished concrete top + vertical Chelmsford granite curbs + ADA tactile pads + crosswalks
   const sidewalksMesh = new THREE.Group();
   const { map: walkMap, normalMap: walkNormal, roughnessMap: walkRough } = createSidewalkTexture();
-  const walkTopMesh = new THREE.Mesh(
-    finalizeGeometry(walkTopBuf, true),
-    new THREE.MeshStandardMaterial({
-      map: walkMap,
-      normalMap: walkNormal,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      roughnessMap: walkRough,
-      roughness: 0.92,
-      metalness: 0.03,
-    })
-  );
-  walkTopMesh.receiveShadow = true;
-  sidewalksMesh.add(walkTopMesh);
+  const walkTopMat = new THREE.MeshStandardMaterial({
+    map: walkMap,
+    normalMap: walkNormal,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: walkRough,
+    roughness: 0.92,
+    metalness: 0.03,
+  });
+  buildChunkedBufferMeshes(walkTopBuf, walkTopMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
+    chunkSize: 360,
+    fixWinding: true,
+    maxDist: 520,
+    receiveShadow: true,
+  });
 
   if (curbFaceBuf.indices.length > 0) {
     const { map: curbMap, normalMap: curbNormal } = createGraniteCurbTexture();
-    const curbMesh = new THREE.Mesh(
-      finalizeGeometry(curbFaceBuf, true),
-      new THREE.MeshStandardMaterial({
-        map: curbMap,
-        normalMap: curbNormal,
-        normalScale: new THREE.Vector2(0.95, 0.95),
-        roughness: 0.86,
-        metalness: 0.06,
-      })
-    );
-    curbMesh.receiveShadow = true;
-    curbMesh.castShadow = true;
-    sidewalksMesh.add(curbMesh);
+    const curbMat = new THREE.MeshStandardMaterial({
+      map: curbMap,
+      normalMap: curbNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughness: 0.86,
+      metalness: 0.06,
+    });
+    buildChunkedBufferMeshes(curbFaceBuf, curbMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
+      chunkSize: 360,
+      fixWinding: true,
+      maxDist: 340,
+      castShadow: false,
+      receiveShadow: true,
+    });
   }
 
   if (tactileBuf.indices.length > 0) {
-    const tactileMesh = new THREE.Mesh(
-      finalizeGeometry(tactileBuf, true),
-      new THREE.MeshStandardMaterial({
-        color: 0xdca81b,
-        roughness: 0.68,
-        metalness: 0.14,
-      })
-    );
-    tactileMesh.receiveShadow = true;
-    sidewalksMesh.add(tactileMesh);
+    const tactileMat = new THREE.MeshStandardMaterial({
+      color: 0xdca81b,
+      roughness: 0.68,
+      metalness: 0.14,
+    });
+    buildChunkedBufferMeshes(tactileBuf, tactileMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
+      chunkSize: 360,
+      fixWinding: true,
+      maxDist: 200,
+      receiveShadow: true,
+    });
   }
 
   if (crosswalkBuf.indices.length > 0) {
-    const crosswalkMesh = new THREE.Mesh(
-      finalizeGeometry(crosswalkBuf, true),
-      new THREE.MeshStandardMaterial({
-        color: 0xebe9e2,
-        roughness: 0.82,
-        metalness: 0.04,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-      })
-    );
-    crosswalkMesh.receiveShadow = true;
-    sidewalksMesh.add(crosswalkMesh);
+    const crosswalkMat = new THREE.MeshStandardMaterial({
+      color: 0xebe9e2,
+      roughness: 0.82,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    buildChunkedBufferMeshes(crosswalkBuf, crosswalkMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
+      chunkSize: 360,
+      fixWinding: true,
+      maxDist: 280,
+      receiveShadow: true,
+    });
   }
 
   return { roadsMesh, sidewalksMesh };
@@ -2456,7 +2469,8 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
 function buildStreetProps(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
-  collider: SpatialColliderGrid
+  collider: SpatialColliderGrid,
+  chunkMgr: SpatialChunkManager
 ): void {
   const hydrantSpots: [number, number][] = [];
 
@@ -2488,24 +2502,15 @@ function buildStreetProps(
     }
   }
 
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
-
   if (hydrantSpots.length > 0) {
-    const hyds = new THREE.InstancedMesh(
+    buildChunkedInstancedMesh(
       new THREE.CylinderGeometry(0.16, 0.2, 0.78, 8),
       new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.28 }),
-      hydrantSpots.length
+      hydrantSpots.map(([x, z]) => ({ x, y: SIDEWALK_HEIGHT + 0.38, z })),
+      parent,
+      chunkMgr,
+      { chunkSize: 360, maxDist: 200 }
     );
-    hydrantSpots.forEach(([x, z], i) => {
-      dummy.position.set(x, SIDEWALK_HEIGHT + 0.38, z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      hyds.setMatrixAt(i, dummy.matrix);
-    });
-    hyds.instanceMatrix.needsUpdate = true;
-    parent.add(hyds);
   }
 
   // Revere Beach seawall & promenade benches — audited so segments NEVER cut across waterfront streets!
@@ -2523,7 +2528,6 @@ function buildStreetProps(
     if (len < 1) continue;
     const mx = (xa + xb) * 0.5;
     const mz = (za + zb) * 0.5;
-    // Skip any seawall segment that would intersect a street or building (e.g. Point of Pines / Beachmont)
     if (
       roadGrid.minCurbClearance(mx, mz) < 1.5 ||
       roadGrid.minCurbClearance(xa, za) < 1.2 ||
@@ -2538,16 +2542,22 @@ function buildStreetProps(
     appendOrientedBox(railBuf, mx, 1.02, mz, tx, tz, nx, nz, len + 0.15, 0.08, 0.08);
   }
   if (wallBuf.indices.length > 0) {
-    const seawallMesh = new THREE.Mesh(
-      finalizeGeometry(wallBuf, true),
-      new THREE.MeshStandardMaterial({ color: 0xc8c2b6, roughness: 0.88 })
+    buildChunkedBufferMeshes(
+      wallBuf,
+      new THREE.MeshStandardMaterial({ color: 0xc8c2b6, roughness: 0.88 }),
+      parent,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 420, fixWinding: true, maxDist: 560, receiveShadow: true }
     );
-    seawallMesh.receiveShadow = true;
-    const railMesh = new THREE.Mesh(
-      finalizeGeometry(railBuf, true),
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 })
+    buildChunkedBufferMeshes(
+      railBuf,
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 }),
+      parent,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 420, fixWinding: true, maxDist: 420 }
     );
-    parent.add(seawallMesh, railMesh);
   }
 
   const benchSpots: [number, number][] = [];
@@ -2559,20 +2569,14 @@ function buildStreetProps(
     }
   }
   if (benchSpots.length > 0) {
-    const benches = new THREE.InstancedMesh(
+    buildChunkedInstancedMesh(
       new THREE.BoxGeometry(0.75, 0.55, 2.2),
       new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.85 }),
-      benchSpots.length
+      benchSpots.map(([x, z]) => ({ x, y: 0.35, z })),
+      parent,
+      chunkMgr,
+      { chunkSize: 400, maxDist: 260 }
     );
-    benchSpots.forEach(([x, z], i) => {
-      dummy.position.set(x, 0.35, z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      benches.setMatrixAt(i, dummy.matrix);
-    });
-    benches.instanceMatrix.needsUpdate = true;
-    parent.add(benches);
   }
 
   // Colorful beach umbrellas & towels strictly on the open sandy beach (clear of all roads & houses!)
@@ -2584,51 +2588,56 @@ function buildStreetProps(
     umbSpots.push([x, z, i]);
   }
   if (umbSpots.length > 0) {
-    const umbPoles = new THREE.InstancedMesh(
+    const beachPalette = [0xe11d48, 0x0284c7, 0xf59e0b, 0x10b981, 0x6366f1, 0xf97316, 0xec4899, 0x14b8a6];
+    const polePlacements: InstancedPlacement[] = [];
+    const topPlacements: InstancedPlacement[] = [];
+    const towelPlacements: InstancedPlacement[] = [];
+    for (const [x, z, seed] of umbSpots) {
+      const tilt = ((seed % 5) - 2) * 0.07;
+      polePlacements.push({ x, y: 1.15, z, rx: tilt, ry: seed * 1.1, rz: tilt * 0.6 });
+      topPlacements.push({
+        x,
+        y: 2.32,
+        z,
+        rx: tilt,
+        ry: seed * 1.1,
+        rz: tilt * 0.6,
+        colorHex: beachPalette[seed % beachPalette.length],
+      });
+      towelPlacements.push({
+        x: x + 0.9,
+        y: 0.06,
+        z: z + 0.5,
+        ry: seed * 0.8,
+        colorHex: beachPalette[(seed + 3) % beachPalette.length],
+      });
+    }
+    buildChunkedInstancedMesh(
       new THREE.CylinderGeometry(0.035, 0.04, 2.35, 6),
       new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.4, roughness: 0.4 }),
-      umbSpots.length
+      polePlacements,
+      parent,
+      chunkMgr,
+      { chunkSize: 400, maxDist: 340 }
     );
-    const umbTops = new THREE.InstancedMesh(
+    buildChunkedInstancedMesh(
       new THREE.ConeGeometry(1.55, 0.62, 8),
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }),
-      umbSpots.length
+      topPlacements,
+      parent,
+      chunkMgr,
+      { chunkSize: 400, maxDist: 420, useColors: true }
     );
     const towelGeom = new THREE.PlaneGeometry(1.15, 2.05);
     towelGeom.rotateX(-Math.PI / 2);
-    const towels = new THREE.InstancedMesh(
+    buildChunkedInstancedMesh(
       towelGeom,
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }),
-      umbSpots.length
+      towelPlacements,
+      parent,
+      chunkMgr,
+      { chunkSize: 400, maxDist: 220, useColors: true }
     );
-    const beachPalette = [0xe11d48, 0x0284c7, 0xf59e0b, 0x10b981, 0x6366f1, 0xf97316, 0xec4899, 0x14b8a6];
-    umbSpots.forEach(([x, z, seed], i) => {
-      const tilt = ((seed % 5) - 2) * 0.07;
-      dummy.position.set(x, 1.15, z);
-      dummy.rotation.set(tilt, seed * 1.1, tilt * 0.6);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      umbPoles.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(x, 2.32, z);
-      dummy.updateMatrix();
-      umbTops.setMatrixAt(i, dummy.matrix);
-      col.setHex(beachPalette[seed % beachPalette.length]);
-      umbTops.setColorAt(i, col);
-
-      dummy.position.set(x + 0.9, 0.06, z + 0.5);
-      dummy.rotation.set(0, seed * 0.8, 0);
-      dummy.updateMatrix();
-      towels.setMatrixAt(i, dummy.matrix);
-      col.setHex(beachPalette[(seed + 3) % beachPalette.length]);
-      towels.setColorAt(i, col);
-    });
-    umbPoles.instanceMatrix.needsUpdate = true;
-    umbTops.instanceMatrix.needsUpdate = true;
-    towels.instanceMatrix.needsUpdate = true;
-    if (umbTops.instanceColor) umbTops.instanceColor.needsUpdate = true;
-    if (towels.instanceColor) towels.instanceColor.needsUpdate = true;
-    parent.add(umbPoles, umbTops, towels);
   }
 }
 
@@ -2750,13 +2759,13 @@ function createContouredCarGeometry(): {
 function buildParkedCars(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
-  collider: SpatialColliderGrid
+  collider: SpatialColliderGrid,
+  chunkMgr: SpatialChunkManager
 ): void {
   const spots: [number, number, number][] = [];
   for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
     const road = REVERE_CITY.roads[rIdx];
     const effW = getEffectiveRoadWidth(road);
-    // Allow authentic curbside parallel parking only on streets wide enough (>= 7.2m) so narrow courts stay clear!
     if (effW < 7.2) continue;
     const isBeachBlvd = road.t === 0 && road.n.toLowerCase().includes('revere beach') && effW >= 14.5;
     if (road.t === 0 && !isBeachBlvd) continue;
@@ -2767,26 +2776,42 @@ function buildParkedCars(
       const dx = b[0] - a[0];
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz);
-      if (len < 22) continue; // Only park along clear mid-block straightaways
+      if (len < 22) continue;
       const nx = -dz / len;
       const nz = dx / len;
-      // Tucked realistically inside the curb parking lane (~1.15m inside the granite curb!)
       const offset = effW * 0.5 - 1.15;
       const side = spots.length % 2 === 0 ? 1 : -1;
       const px = (a[0] + b[0]) * 0.5 + nx * offset * side;
       const pz = (a[1] + b[1]) * 0.5 + nz * offset * side;
-      // Never park in or near a cross-street intersection or clipping a building!
       if (roadGrid.isNearOtherRoad(px, pz, rIdx, 10.5)) continue;
       if (collider.resolveCircle(px, pz, 1.6).hit) continue;
       spots.push([px, pz, Math.atan2(dx, -dz) + (side < 0 ? Math.PI : 0)]);
     }
   }
 
-  const count = spots.length;
-  if (count === 0) return;
+  if (spots.length === 0) return;
 
   const { bodyGeom, cabinGeom, wheelsGeom } = createContouredCarGeometry();
-  const bodies = new THREE.InstancedMesh(
+  const palette = [
+    0xdbe2ea, 0x263140, 0xf1f5f9, 0x1d3c6e, 0x8c2424,
+    0x334155, 0x4b5d4e, 0x94a3b8, 0x181c22, 0xb45309,
+  ];
+  const placements: InstancedPlacement[] = spots.map(([x, z, ang], i) => {
+    const sc = i % 3 === 0 ? 1.04 : 0.98;
+    const sy = i % 3 === 0 ? 1.14 : 0.96;
+    return {
+      x,
+      y: 0.12,
+      z,
+      ry: -ang,
+      sx: sc,
+      sy,
+      sz: sc,
+      colorHex: palette[i % palette.length],
+    };
+  });
+
+  buildChunkedInstancedMesh(
     bodyGeom,
     new THREE.MeshPhysicalMaterial({
       roughness: 0.22,
@@ -2794,9 +2819,12 @@ function buildParkedCars(
       clearcoat: 0.9,
       clearcoatRoughness: 0.08,
     }),
-    count
+    placements,
+    parent,
+    chunkMgr,
+    { chunkSize: 360, maxDist: 340, shadowDist: 105, castShadow: true, receiveShadow: true, useColors: true }
   );
-  const cabins = new THREE.InstancedMesh(
+  buildChunkedInstancedMesh(
     cabinGeom,
     new THREE.MeshPhysicalMaterial({
       color: 0x111a24,
@@ -2804,42 +2832,19 @@ function buildParkedCars(
       metalness: 0.78,
       clearcoat: 1.0,
     }),
-    count
+    placements,
+    parent,
+    chunkMgr,
+    { chunkSize: 360, maxDist: 340 }
   );
-  const wheels = new THREE.InstancedMesh(
+  buildChunkedInstancedMesh(
     wheelsGeom,
     new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.88 }),
-    count
+    placements,
+    parent,
+    chunkMgr,
+    { chunkSize: 360, maxDist: 260 }
   );
-  bodies.castShadow = true;
-  bodies.receiveShadow = true;
-
-  const palette = [
-    0xdbe2ea, 0x263140, 0xf1f5f9, 0x1d3c6e, 0x8c2424,
-    0x334155, 0x4b5d4e, 0x94a3b8, 0x181c22, 0xb45309,
-  ];
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
-
-  spots.forEach(([x, z, ang], i) => {
-    const sc = i % 3 === 0 ? 1.04 : 0.98;
-    const sy = i % 3 === 0 ? 1.14 : 0.96;
-    dummy.position.set(x, 0.12, z);
-    dummy.rotation.set(0, -ang, 0);
-    dummy.scale.set(sc, sy, sc);
-    dummy.updateMatrix();
-    bodies.setMatrixAt(i, dummy.matrix);
-    cabins.setMatrixAt(i, dummy.matrix);
-    wheels.setMatrixAt(i, dummy.matrix);
-    col.setHex(palette[i % palette.length]);
-    bodies.setColorAt(i, col);
-  });
-
-  bodies.instanceMatrix.needsUpdate = true;
-  if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
-  cabins.instanceMatrix.needsUpdate = true;
-  wheels.instanceMatrix.needsUpdate = true;
-  parent.add(bodies, cabins, wheels);
 }
 
 /**
@@ -2883,7 +2888,8 @@ function buildResidentialYards(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
-  foliageTex: THREE.CanvasTexture
+  foliageTex: THREE.CanvasTexture,
+  chunkMgr: SpatialChunkManager
 ): void {
   const driveSpots: [number, number, number, number, number][] = [];
   const fenceSpots: [number, number, number, number, number][] = [];
@@ -2957,27 +2963,17 @@ function buildResidentialYards(
     }
   }
 
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
-
   if (driveSpots.length > 0) {
     const driveGeom = new THREE.PlaneGeometry(1, 1);
     driveGeom.rotateX(-Math.PI / 2);
-    const drives = new THREE.InstancedMesh(
+    buildChunkedInstancedMesh(
       driveGeom,
       new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.92, metalness: 0.04 }),
-      driveSpots.length
+      driveSpots.map(([x, z, rot, w, l]) => ({ x, y: 0.045, z, ry: rot, sx: w, sy: 1, sz: l })),
+      parent,
+      chunkMgr,
+      { chunkSize: 360, maxDist: 280, receiveShadow: true }
     );
-    drives.receiveShadow = true;
-    driveSpots.forEach(([x, z, rot, w, l], i) => {
-      dummy.position.set(x, 0.045, z);
-      dummy.rotation.set(0, rot, 0);
-      dummy.scale.set(w, 1, l);
-      dummy.updateMatrix();
-      drives.setMatrixAt(i, dummy.matrix);
-    });
-    drives.instanceMatrix.needsUpdate = true;
-    parent.add(drives);
   }
 
   if (fenceSpots.length > 0) {
@@ -3015,49 +3011,46 @@ function buildResidentialYards(
 
     if (picketBuf.indices.length > 0) {
       const picketTex = createWoodPicketFenceTexture();
-      const picketMesh = new THREE.Mesh(
-        finalizeGeometry(picketBuf),
+      buildChunkedBufferMeshes(
+        picketBuf,
         new THREE.MeshStandardMaterial({
           map: picketTex,
           alphaTest: 0.4,
           side: THREE.DoubleSide,
           roughness: 0.82,
           metalness: 0.02,
-        })
+        }),
+        parent,
+        chunkMgr,
+        finalizeGeometry,
+        { chunkSize: 360, maxDist: 220, receiveShadow: true }
       );
-      picketMesh.receiveShadow = true;
-      parent.add(picketMesh);
-
-      const postsMesh = new THREE.Mesh(
-        finalizeGeometry(picketPostBuf, true),
-        new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.8 })
+      buildChunkedBufferMeshes(
+        picketPostBuf,
+        new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.8 }),
+        parent,
+        chunkMgr,
+        finalizeGeometry,
+        { chunkSize: 360, fixWinding: true, maxDist: 220, receiveShadow: true }
       );
-      postsMesh.receiveShadow = true;
-      parent.add(postsMesh);
     }
 
     if (cedarSpots.length > 0) {
-      const cedar = new THREE.InstancedMesh(
+      buildChunkedInstancedMesh(
         new THREE.BoxGeometry(0.14, 1.0, 1.0),
         new THREE.MeshStandardMaterial({ color: 0x8f775d, roughness: 0.88 }),
-        cedarSpots.length
+        cedarSpots.map(([x, z, rot, len]) => ({ x, y: 0.68, z, ry: rot, sx: 1, sy: 1.34, sz: len })),
+        parent,
+        chunkMgr,
+        { chunkSize: 360, maxDist: 220, receiveShadow: true }
       );
-      cedar.receiveShadow = true;
-      cedarSpots.forEach(([x, z, rot, len], i) => {
-        dummy.position.set(x, 0.68, z);
-        dummy.rotation.set(0, rot, 0);
-        dummy.scale.set(1, 1.34, len);
-        dummy.updateMatrix();
-        cedar.setMatrixAt(i, dummy.matrix);
-      });
-      cedar.instanceMatrix.needsUpdate = true;
-      parent.add(cedar);
     }
   }
 
   if (bushSpots.length > 0) {
     const bushGeom = buildLeafyBushGeometry();
-    const bushes = new THREE.InstancedMesh(
+    const bushPalette = [0x92b886, 0x9ec48e, 0x82a878, 0xa8cc94, 0x8cb37e];
+    buildChunkedInstancedMesh(
       bushGeom,
       new THREE.MeshStandardMaterial({
         map: foliageTex,
@@ -3066,22 +3059,20 @@ function buildResidentialYards(
         color: 0xffffff,
         roughness: 0.84,
       }),
-      bushSpots.length
+      bushSpots.map(([x, z, sc], i) => ({
+        x,
+        y: 0.0,
+        z,
+        ry: i * 1.1,
+        sx: sc * 1.15,
+        sy: sc * 0.92,
+        sz: sc * 1.15,
+        colorHex: bushPalette[i % bushPalette.length],
+      })),
+      parent,
+      chunkMgr,
+      { chunkSize: 360, maxDist: 220, receiveShadow: true, useColors: true }
     );
-    bushes.receiveShadow = true;
-    const bushPalette = [0x92b886, 0x9ec48e, 0x82a878, 0xa8cc94, 0x8cb37e];
-    bushSpots.forEach(([x, z, sc], i) => {
-      dummy.position.set(x, 0.0, z);
-      dummy.rotation.set(0, i * 1.1, 0);
-      dummy.scale.set(sc * 1.15, sc * 0.92, sc * 1.15);
-      dummy.updateMatrix();
-      bushes.setMatrixAt(i, dummy.matrix);
-      col.setHex(bushPalette[i % bushPalette.length]);
-      bushes.setColorAt(i, col);
-    });
-    bushes.instanceMatrix.needsUpdate = true;
-    if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true;
-    parent.add(bushes);
   }
 }
 
@@ -3089,7 +3080,8 @@ function buildStreetlights(
   parent: THREE.Group,
   lampGlowMaterial: THREE.MeshBasicMaterial,
   roadGrid: RoadClearanceGrid,
-  collider: SpatialColliderGrid
+  collider: SpatialColliderGrid,
+  chunkMgr: SpatialChunkManager
 ): THREE.MeshBasicMaterial {
   const lampPositions: [number, number, number][] = [];
   for (const road of REVERE_CITY.roads) {
@@ -3138,41 +3130,34 @@ function buildStreetlights(
     depthWrite: false,
   });
 
-  const count = lampPositions.length;
-  if (count === 0) return lampPoolMat;
+  if (lampPositions.length === 0) return lampPoolMat;
 
-  const poles = new THREE.InstancedMesh(
+  buildChunkedInstancedMesh(
     new THREE.CylinderGeometry(0.1, 0.15, 7.2, 6),
     new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.45, metalness: 0.72 }),
-    count
+    lampPositions.map(([x, z, ang]) => ({ x, y: 3.6, z, ry: ang })),
+    parent,
+    chunkMgr,
+    { chunkSize: 380, maxDist: 480 }
   );
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 8, 8), lampGlowMaterial, count);
+  buildChunkedInstancedMesh(
+    new THREE.SphereGeometry(0.42, 8, 8),
+    lampGlowMaterial,
+    lampPositions.map(([x, z, ang]) => ({ x, y: 7.25, z, ry: ang })),
+    parent,
+    chunkMgr,
+    { chunkSize: 380, maxDist: 520 }
+  );
   const poolGeom = new THREE.PlaneGeometry(14.5, 14.5);
   poolGeom.rotateX(-Math.PI / 2);
-  const pools = new THREE.InstancedMesh(poolGeom, lampPoolMat, count);
-
-  const dummy = new THREE.Object3D();
-  lampPositions.forEach(([x, z, ang], i) => {
-    dummy.position.set(x, 3.6, z);
-    dummy.rotation.set(0, ang, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    poles.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(x, 7.25, z);
-    dummy.updateMatrix();
-    bulbs.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(x, 0.17, z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    pools.setMatrixAt(i, dummy.matrix);
-  });
-
-  poles.instanceMatrix.needsUpdate = true;
-  bulbs.instanceMatrix.needsUpdate = true;
-  pools.instanceMatrix.needsUpdate = true;
-  parent.add(poles, bulbs, pools);
+  buildChunkedInstancedMesh(
+    poolGeom,
+    lampPoolMat,
+    lampPositions.map(([x, z]) => ({ x, y: 0.17, z })),
+    parent,
+    chunkMgr,
+    { chunkSize: 380, maxDist: 380 }
+  );
   return lampPoolMat;
 }
 
@@ -3271,7 +3256,8 @@ function buildParkTrees(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
-  foliageTex: THREE.CanvasTexture
+  foliageTex: THREE.CanvasTexture,
+  chunkMgr: SpatialChunkManager
 ): void {
   const spots: [number, number, number][] = [];
   let seed = 9001;
@@ -3282,14 +3268,13 @@ function buildParkTrees(
 
   const canPlaceTree = (x: number, z: number): boolean => {
     if (isOceanCoordinate(x, z)) return false;
-    if (x > getCoastXAtZ(z) - 45) return false; // Stay off sandy beach & seawall
-    if (isInsideAthleticArea(x, z, 4.5)) return false; // STRICT: NEVER plant trees inside courts, baseball diamonds, or stadium!
-    if (roadGrid.minCurbClearance(x, z) < 3.4) return false; // STRICT: at least 3.4m clear of EVERY road curb!
-    if (collider.resolveCircle(x, z, 2.5).hit) return false; // STRICT: clear of EVERY house & porch!
+    if (x > getCoastXAtZ(z) - 45) return false;
+    if (isInsideAthleticArea(x, z, 4.5)) return false;
+    if (roadGrid.minCurbClearance(x, z) < 3.4) return false;
+    if (collider.resolveCircle(x, z, 2.5).hit) return false;
     return true;
   };
 
-  // 1. Park groves — line real park perimeters while keeping athletic courts & ballfields 100% open!
   for (const poly of REVERE_CITY.parks) {
     if (poly.length < 3) continue;
     let cx = 0;
@@ -3304,7 +3289,7 @@ function buildParkTrees(
     const count = Math.min(10, Math.max(3, Math.floor(poly.length / 2)));
     for (let i = 0; i < count && spots.length < 520; i++) {
       const p = poly[Math.floor(rand() * poly.length)];
-      const mix = 0.68 + rand() * 0.26; // Natural park-edge shade trees (never center of fields!)
+      const mix = 0.68 + rand() * 0.26;
       const tx = cx + (p[0] - cx) * mix;
       const tz = cz + (p[1] - cz) * mix;
       if (!canPlaceTree(tx, tz)) continue;
@@ -3312,14 +3297,12 @@ function buildParkTrees(
     }
   }
 
-  // 2. Coastal boulevard shade trees inland of Revere Beach Blvd & Point of Pines
   for (let z = -2700; z <= 2500 && spots.length < 640; z += 56) {
     const tx = getCoastXAtZ(z) - 62 + (rand() - 0.5) * 14;
     if (!canPlaceTree(tx, z)) continue;
     spots.push([tx, z, 0.88 + rand() * 0.45]);
   }
 
-  // 3. Neighborhood yard & tree-belt maples/oaks along residential blocks
   for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && spots.length < 960; rIdx += 3) {
     const road = REVERE_CITY.roads[rIdx];
     if (road.t !== 2 || road.p.length < 2) continue;
@@ -3339,8 +3322,7 @@ function buildParkTrees(
     spots.push([tx, tz, 0.8 + rand() * 0.48]);
   }
 
-  const count = spots.length;
-  if (count === 0) return;
+  if (spots.length === 0) return;
 
   const barkTex = createTreeBarkTexture();
   const woodGeom = buildTreeWoodGeometry();
@@ -3349,9 +3331,6 @@ function buildParkTrees(
     roughness: 0.94,
     metalness: 0.02,
   });
-  const trunks = new THREE.InstancedMesh(woodGeom, woodMat, count);
-  trunks.castShadow = true;
-  trunks.receiveShadow = true;
 
   const crownGeom = buildLeafyCrownGeometry();
   const crownMat = new THREE.MeshStandardMaterial({
@@ -3362,39 +3341,45 @@ function buildParkTrees(
     roughness: 0.82,
     metalness: 0.02,
   });
-  const crowns = new THREE.InstancedMesh(crownGeom, crownMat, count);
-  crowns.castShadow = false;
-  crowns.receiveShadow = true;
 
-  // Natural New England summer/coastal leaf tints (multiplied gently over the painted green leaf texture!)
   const canopyTints = [
-    0xd8ebd0, // lush coastal oak
-    0xcbe3c2, // deep New England maple
-    0xe6f2d4, // sunlit bright green
-    0xd3e6c6, // natural elm
-    0xefe2be, // warm golden-green birch accent
-    0xc6ddc0, // cool shaded pine-oak green
+    0xd8ebd0,
+    0xcbe3c2,
+    0xe6f2d4,
+    0xd3e6c6,
+    0xefe2be,
+    0xc6ddc0,
   ];
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
-
-  spots.forEach(([x, z, scale], i) => {
+  const placements: InstancedPlacement[] = spots.map(([x, z, scale], i) => {
     const yaw = i * 1.618;
     const tilt = ((i % 7) - 3) * 0.015;
-    dummy.position.set(x, 0, z);
-    dummy.rotation.set(tilt, yaw, -tilt * 0.7);
-    dummy.scale.set(scale, scale * (0.94 + (i % 5) * 0.04), scale);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
-    crowns.setMatrixAt(i, dummy.matrix);
-    col.setHex(canopyTints[i % canopyTints.length]);
-    crowns.setColorAt(i, col);
+    return {
+      x,
+      y: 0,
+      z,
+      rx: tilt,
+      ry: yaw,
+      rz: -tilt * 0.7,
+      sx: scale,
+      sy: scale * (0.94 + (i % 5) * 0.04),
+      sz: scale,
+      colorHex: canopyTints[i % canopyTints.length],
+    };
   });
 
-  trunks.instanceMatrix.needsUpdate = true;
-  crowns.instanceMatrix.needsUpdate = true;
-  if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-  parent.add(trunks, crowns);
+  buildChunkedInstancedMesh(woodGeom, woodMat, placements, parent, chunkMgr, {
+    chunkSize: 360,
+    maxDist: 720,
+    shadowDist: 115,
+    castShadow: true,
+    receiveShadow: true,
+  });
+  buildChunkedInstancedMesh(crownGeom, crownMat, placements, parent, chunkMgr, {
+    chunkSize: 360,
+    maxDist: 760,
+    receiveShadow: true,
+    useColors: true,
+  });
 }
 
 /**
@@ -3405,7 +3390,8 @@ function buildParkTrees(
  */
 function buildAuditedFencesAndBarriers(
   parent: THREE.Group,
-  collider: SpatialColliderGrid
+  collider: SpatialColliderGrid,
+  chunkMgr: SpatialChunkManager
 ): void {
   const fences = REVERE_CITY.fences;
   if (!fences || fences.length === 0) return;
@@ -3528,105 +3514,116 @@ function buildAuditedFencesAndBarriers(
 
   if (chainBuf.indices.length > 0) {
     const chainTex = createChainLinkFenceTexture();
-    const chainMesh = new THREE.Mesh(
-      finalizeGeometry(chainBuf),
+    buildChunkedBufferMeshes(
+      chainBuf,
       new THREE.MeshStandardMaterial({
         map: chainTex,
         alphaTest: 0.35,
         side: THREE.DoubleSide,
         roughness: 0.42,
         metalness: 0.48,
-      })
+      }),
+      parent,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 360, maxDist: 320, receiveShadow: true }
     );
-    chainMesh.receiveShadow = true;
-    parent.add(chainMesh);
   }
 
   if (constBuf.indices.length > 0) {
     const constTex = createConstructionFenceTexture();
-    const constMesh = new THREE.Mesh(
-      finalizeGeometry(constBuf),
+    buildChunkedBufferMeshes(
+      constBuf,
       new THREE.MeshStandardMaterial({
         map: constTex,
         side: THREE.DoubleSide,
         roughness: 0.86,
         metalness: 0.04,
-      })
+      }),
+      parent,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 360, maxDist: 360, shadowDist: 105, castShadow: true, receiveShadow: true }
     );
-    constMesh.castShadow = true;
-    constMesh.receiveShadow = true;
-    parent.add(constMesh);
   }
 
   if (ironBuf.indices.length > 0) {
     const ironTex = createWroughtIronFenceTexture();
-    const ironMesh = new THREE.Mesh(
-      finalizeGeometry(ironBuf),
+    buildChunkedBufferMeshes(
+      ironBuf,
       new THREE.MeshStandardMaterial({
         map: ironTex,
         alphaTest: 0.4,
         side: THREE.DoubleSide,
         roughness: 0.38,
         metalness: 0.65,
-      })
+      }),
+      parent,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 360, maxDist: 280, receiveShadow: true }
     );
-    ironMesh.receiveShadow = true;
-    parent.add(ironMesh);
   }
 
   if (wallBuf.indices.length > 0) {
     const wallTex = createConcreteWallTexture();
-    const wallMesh = new THREE.Mesh(
-      finalizeGeometry(wallBuf, true),
+    buildChunkedBufferMeshes(
+      wallBuf,
       new THREE.MeshStandardMaterial({
         map: wallTex,
         roughness: 0.92,
         metalness: 0.04,
-      })
+      }),
+      parent,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 360, fixWinding: true, maxDist: 420, shadowDist: 110, castShadow: true, receiveShadow: true }
     );
-    wallMesh.castShadow = true;
-    wallMesh.receiveShadow = true;
-    parent.add(wallMesh);
   }
 
   if (railBuf.indices.length > 0) {
-    const railMesh = new THREE.Mesh(
-      finalizeGeometry(railBuf, true),
+    buildChunkedBufferMeshes(
+      railBuf,
       new THREE.MeshStandardMaterial({
         color: 0xc0c8d0,
         roughness: 0.34,
         metalness: 0.72,
-      })
+      }),
+      parent,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 360, fixWinding: true, maxDist: 340, receiveShadow: true }
     );
-    railMesh.castShadow = true;
-    railMesh.receiveShadow = true;
-    parent.add(railMesh);
   }
 
   if (steelPostBuf.indices.length > 0) {
-    const postMesh = new THREE.Mesh(
-      finalizeGeometry(steelPostBuf, true),
+    buildChunkedBufferMeshes(
+      steelPostBuf,
       new THREE.MeshStandardMaterial({
         color: 0x9aa4ae,
         roughness: 0.42,
         metalness: 0.65,
-      })
+      }),
+      parent,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 360, fixWinding: true, maxDist: 260, receiveShadow: true }
     );
-    postMesh.receiveShadow = true;
-    parent.add(postMesh);
   }
 
   if (ironPostBuf.indices.length > 0) {
-    const ironPostMesh = new THREE.Mesh(
-      finalizeGeometry(ironPostBuf, true),
+    buildChunkedBufferMeshes(
+      ironPostBuf,
       new THREE.MeshStandardMaterial({
         color: 0x1b2026,
         roughness: 0.42,
         metalness: 0.65,
-      })
+      }),
+      parent,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 360, fixWinding: true, maxDist: 240, receiveShadow: true }
     );
-    ironPostMesh.receiveShadow = true;
-    parent.add(ironPostMesh);
   }
 }
 
@@ -3965,6 +3962,7 @@ export async function buildRevereWorld(
     `Constructing ${REVERE_CITY.buildings.length.toLocaleString()} Revere & Point of Pines homes…`
   );
 
+  const chunkMgr = new SpatialChunkManager();
   const buildingsGroup = new THREE.Group();
   const wallBatches: GeomBuffers[] = Array.from({ length: FACADE_STYLE_COUNT }, (_, s) =>
     createBuffers(isPhotoTintStyle(s))
@@ -3979,12 +3977,8 @@ export async function buildRevereWorld(
   const collider = new SpatialColliderGrid();
 
   for (const b of REVERE_CITY.buildings) {
-    // Open-sided 3D gas station canopies (a === 9) are built by brandBuildings.ts so you can drive under them!
     if (b.a === 9) continue;
 
-    // Bespoke standalone chains (Taco Bell, Pearle Vision, BofA ATM, McDonald's, IHOP, Market Basket, etc.)
-    // are built with custom true-to-photo 3D architecture in brandBuildings.ts — skip generic box extrusion
-    // while ALWAYS keeping their real footprint in the vehicle collider!
     if (!isBespokeStandaloneBrand(b)) {
       const styleIdx = pickFacadeStyle(b);
       appendBuildingArchitecture(
@@ -4045,28 +4039,34 @@ export async function buildRevereWorld(
       };
     }
     buildingMaterials.push(mat);
-    const mesh = new THREE.Mesh(finalizeGeometry(wallBatches[s], true), mat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    buildingsGroup.add(mesh);
+    buildChunkedBufferMeshes(wallBatches[s], mat, buildingsGroup, chunkMgr, finalizeGeometry, {
+      chunkSize: 540,
+      fixWinding: true,
+      maxDist: isGlassTower ? 1300 : 880,
+      shadowDist: 120,
+      castShadow: true,
+      receiveShadow: true,
+    });
   }
 
   // Vertex-colored flat & shingle gable roofs matching each house's REAL MassGIS 2023 roof color
-  const flatRoofMesh = new THREE.Mesh(
-    finalizeGeometry(flatRoofBuf, true),
+  buildChunkedBufferMeshes(
+    flatRoofBuf,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.9,
       metalness: 0.05,
-    })
+    }),
+    buildingsGroup,
+    chunkMgr,
+    finalizeGeometry,
+    { chunkSize: 380, fixWinding: true, maxDist: 1050, receiveShadow: true }
   );
-  flatRoofMesh.receiveShadow = true;
-  buildingsGroup.add(flatRoofMesh);
 
   if (pitchedRoofBuf.indices.length > 0) {
     const { map: shingleMap, normalMap: shingleNormal } = createShingleRoofTextures();
-    const pitchedRoofMesh = new THREE.Mesh(
-      finalizeGeometry(pitchedRoofBuf, true),
+    buildChunkedBufferMeshes(
+      pitchedRoofBuf,
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: shingleMap,
@@ -4074,58 +4074,67 @@ export async function buildRevereWorld(
         normalScale: new THREE.Vector2(0.85, 0.85),
         roughness: 0.86,
         metalness: 0.06,
-      })
+      }),
+      buildingsGroup,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 380, fixWinding: true, maxDist: 920, shadowDist: 120, castShadow: true, receiveShadow: true }
     );
-    pitchedRoofMesh.castShadow = true;
-    pitchedRoofMesh.receiveShadow = true;
-    buildingsGroup.add(pitchedRoofMesh);
   }
 
   if (trimPorchBuf.indices.length > 0) {
-    const trimMesh = new THREE.Mesh(
-      finalizeGeometry(trimPorchBuf, true),
-      new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.72, metalness: 0.06 })
+    buildChunkedBufferMeshes(
+      trimPorchBuf,
+      new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.72, metalness: 0.06 }),
+      buildingsGroup,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 340, fixWinding: true, maxDist: 230, shadowDist: 95, castShadow: true, receiveShadow: true }
     );
-    trimMesh.castShadow = true;
-    trimMesh.receiveShadow = true;
-    buildingsGroup.add(trimMesh);
   }
 
   if (chimneyBrickBuf.indices.length > 0) {
-    const chimMesh = new THREE.Mesh(
-      finalizeGeometry(chimneyBrickBuf, true),
-      new THREE.MeshStandardMaterial({ color: 0x8b4437, roughness: 0.9, metalness: 0.02 })
+    buildChunkedBufferMeshes(
+      chimneyBrickBuf,
+      new THREE.MeshStandardMaterial({ color: 0x8b4437, roughness: 0.9, metalness: 0.02 }),
+      buildingsGroup,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 360, fixWinding: true, maxDist: 290, shadowDist: 95, castShadow: true, receiveShadow: true }
     );
-    chimMesh.castShadow = true;
-    chimMesh.receiveShadow = true;
-    buildingsGroup.add(chimMesh);
   }
 
   if (awningBuf.indices.length > 0) {
-    const awnMesh = new THREE.Mesh(
-      finalizeGeometry(awningBuf, true),
+    buildChunkedBufferMeshes(
+      awningBuf,
       new THREE.MeshStandardMaterial({
         color: 0x1e4e5f,
         map: createStripedAwningTexture(),
         roughness: 0.85,
-      })
+      }),
+      buildingsGroup,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 340, fixWinding: true, maxDist: 220, shadowDist: 95, castShadow: true }
     );
-    awnMesh.castShadow = true;
-    buildingsGroup.add(awnMesh);
   }
 
-  // Batched street-facing New England house address plaques & crisp brass numerals (2 draw calls for ALL homes!)
+  // Batched street-facing New England house address plaques & crisp brass numerals (chunked for near-camera visibility!)
   if (plaqueBackBuf.indices.length > 0 && plaqueDigitBuf.indices.length > 0) {
-    const plaqueBackMesh = new THREE.Mesh(
-      finalizeGeometry(plaqueBackBuf, true),
+    buildChunkedBufferMeshes(
+      plaqueBackBuf,
       new THREE.MeshStandardMaterial({
         map: createAddressPlaqueBackTexture(),
         roughness: 0.42,
         metalness: 0.55,
-      })
+      }),
+      buildingsGroup,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 320, fixWinding: true, maxDist: 135 }
     );
-    const plaqueDigitMesh = new THREE.Mesh(
-      finalizeGeometry(plaqueDigitBuf, true),
+    buildChunkedBufferMeshes(
+      plaqueDigitBuf,
       new THREE.MeshStandardMaterial({
         map: createAddressDigitAtlasTexture(),
         alphaTest: 0.35,
@@ -4133,9 +4142,12 @@ export async function buildRevereWorld(
         metalness: 0.4,
         emissive: new THREE.Color(0xfff1c8),
         emissiveIntensity: 0.26,
-      })
+      }),
+      buildingsGroup,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 320, fixWinding: true, maxDist: 135 }
     );
-    buildingsGroup.add(plaqueBackMesh, plaqueDigitMesh);
   }
 
   group.add(buildingsGroup);
@@ -4145,11 +4157,12 @@ export async function buildRevereWorld(
   const roadGrid = new RoadClearanceGrid();
   const foliageTex = createTreeFoliageTexture();
 
-  const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks(roadGrid, collider);
+  const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks(roadGrid, collider, chunkMgr);
   group.add(sidewalksMesh, roadsMesh);
 
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
   const parksAndCourts = buildRevereParksAndCourts(group, lampGlowMaterial);
+  chunkMgr.registerChildrenByBounds(parksAndCourts.group, 580, 125);
 
   const getWalkSurfaceY = (x: number, z: number): number => {
     for (const c of parksAndCourts.courts) {
@@ -4158,25 +4171,34 @@ export async function buildRevereWorld(
       const lx = dx * c.cosA + dz * c.sinA;
       const lz = -dx * c.sinA + dz * c.cosA;
       if (Math.abs(lx) < c.length * 0.5 + 1.8 && Math.abs(lz) < c.width * 0.5 + 1.5) {
-        return 0.11; // Standing flush on painted basketball court floor
+        return 0.11;
       }
     }
     const clear = roadGrid.minCurbClearance(x, z);
-    if (clear < 0.05) return 0.10; // Stepping across road asphalt at an intersection crosswalk
-    if (clear < 4.2) return SIDEWALK_HEIGHT; // Standing flush on raised concrete sidewalk / promenade
-    return 0.05; // Off-sidewalk lawn / park grass / beach sand
+    if (clear < 0.05) return 0.10;
+    if (clear < 4.2) return SIDEWALK_HEIGHT;
+    return 0.05;
   };
 
-  buildBrandedBuildings(buildingsGroup);
-  buildRevereBeachPavilions(group);
-  const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
-  buildStreetProps(group, roadGrid, collider);
-  buildResidentialYards(group, roadGrid, collider, foliageTex);
-  buildParkedCars(group, roadGrid, collider);
+  const brandGroup = new THREE.Group();
+  buildBrandedBuildings(brandGroup);
+  buildingsGroup.add(brandGroup);
+  const brandTarget = brandGroup.children.length === 1 ? brandGroup.children[0] : brandGroup;
+  chunkMgr.registerChildrenByBounds(brandTarget, 520, 120);
 
-  const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider);
-  buildParkTrees(group, roadGrid, collider, foliageTex);
-  buildAuditedFencesAndBarriers(group, collider);
+  const pavilionsGroup = new THREE.Group();
+  buildRevereBeachPavilions(pavilionsGroup);
+  group.add(pavilionsGroup);
+  chunkMgr.registerChildrenByBounds(pavilionsGroup, 680, 130);
+
+  const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
+  buildStreetProps(group, roadGrid, collider, chunkMgr);
+  buildResidentialYards(group, roadGrid, collider, foliageTex, chunkMgr);
+  buildParkedCars(group, roadGrid, collider, chunkMgr);
+
+  const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr);
+  buildParkTrees(group, roadGrid, collider, foliageTex, chunkMgr);
+  buildAuditedFencesAndBarriers(group, collider, chunkMgr);
 
   const beaconsGroup = buildLandmarkBeacons();
   group.add(beaconsGroup);
@@ -4244,7 +4266,14 @@ export async function buildRevereWorld(
     );
   };
 
-  const update = (dt: number, elapsed: number) => {
+  const setViewDistanceScale = (viewScale: number, shadowScale = viewScale) => {
+    chunkMgr.setScales(viewScale, shadowScale);
+  };
+
+  const update = (dt: number, elapsed: number, focusX?: number, focusZ?: number) => {
+    if (focusX !== undefined && focusZ !== undefined) {
+      chunkMgr.update(focusX, focusZ);
+    }
     oceanShader.uniforms.uTime.value = elapsed;
     parksAndCourts.updateNets(dt);
     trafficSignals.update(elapsed);
@@ -4276,6 +4305,7 @@ export async function buildRevereWorld(
     checkpointMesh,
     setMapLayer,
     setTimeAtmosphere,
+    setViewDistanceScale,
     update,
   };
 }

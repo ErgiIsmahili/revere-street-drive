@@ -4,7 +4,7 @@
 
 ## Roadmap Queue
 - [x] **Cycle 1:** Telemetry (`?bench=1` / `window.__revereBench`) & Playwright multi-spot benchmark harness (`scripts/bench.py`, `benchmark.json`)
-- [ ] **Cycle 2:** Spatial chunking (`250m–350m` grid) + shadow-frustum culling + NPC/traffic/brand distance culling & geometry sharing
+- [x] **Cycle 2:** Spatial chunking (`250m–350m` grid) + shadow-frustum culling + NPC/traffic/brand distance culling & geometry sharing
 - [ ] **Cycle 3:** Monolith refactoring (`cityBuilder.ts` & `main.ts` modularization) + per-frame GC elimination + bug fixes
 - [ ] **Cycle 4:** Startup speedup (`willReadFrequently`, unused bumpMap removal, faster normal baking) + Graphics Quality Presets (`Low / Medium / High / Ultra`)
 - [ ] **Cycle 5:** GLTF/GLB Asset Pipeline (`AssetManager.ts` with `GLTFLoader` + `DRACOLoader` + `MeshoptDecoder` + Instanced GLB helper) + curated CC0 `.glb` models in `public/models/` with procedural fallbacks
@@ -38,3 +38,22 @@
   3. 62+ Canvas2D `getImageData()` calls lack `{ willReadFrequently: true }`, triggering GPU-to-CPU readback stalls during startup (~41s cold load).
   4. Visual notes from screenshots: landmark cyan beacons cover the car when parked at a landmark (should fade within 40m); streetlight tops are large plain spheres without cobra-head arms; district pill lags after fast travel.
 - **Next Recommended Task:** **Cycle 2 — Spatial Chunking & Distance LOD** (highest leverage: target >70% triangle reduction & >80% draw-call reduction).
+
+---
+
+## Cycle 2 — Spatial Chunking, Shadow Culling & Draw-Call Reduction
+- **Status:** PASS
+- **Changes:**
+  - Created [`src/game/spatialChunks.ts`](src/game/spatialChunks.ts) (`SpatialChunkManager`, `buildChunkedBufferMeshes`, `buildChunkedInstancedMesh`) partitioning static city geometry and instanced props into `320m–540m` spatial chunks with per-tier distance LOD and tight `~120m` shadow-frustum culling.
+  - Chunked all 42 building facade layers, flat/pitched roofs, trims, chimneys, awnings, address plaques, roads, sidewalks, curbs (disabled curb shadow-casting), crosswalks, tactile pads, fences, trees, streetlights, parked cars, hydrants, benches, beach props, and residential yards in [`src/game/cityBuilder.ts`](src/game/cityBuilder.ts).
+  - Registered individual branded buildings, pavilions, and park/court groups by bounding center in `SpatialChunkManager`.
+  - Refactored [`src/game/traffic.ts`](src/game/traffic.ts) to share sedan/SUV/bus geometries & materials, merge wheels/rims/lights, cull beyond `340m`, shadow-cull beyond `95m`, and eliminate per-frame allocations.
+  - Tightened [`src/game/npcs.ts`](src/game/npcs.ts) LOD visibility (`125m`) and shadow culling (`45m`), and throttled `getWalkSurfaceY` lookups to 4 Hz.
+- **Metrics (Before → After):**
+  - `avgTriangles`: **3,763,338 → 419,304** (**-88.9%**)
+  - `avgDrawCalls`: **1,861.5 → 1,023.8** (**-45.0%**)
+  - `geometries`: **1,690 → 1,278** (**-24.4%**) | `textures`: **419 → 257** (**-38.7%**)
+  - `avgFps`: **0.4 → 0.6** (**+50%**) | `wallLoadMs`: **56,303 → 51,768 ms**
+  - `jsHeap`: **195.4 → 190.0 MB** | `bundle`: **3,630.6 kB** JS
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Next Recommended Task:** **Cycle 3 — Monolith Refactor & GC Elimination** (extract `spatialGrid.ts`, `inputManager.ts`, `cameraRig.ts`, eliminate per-call `new Set()` / string keys in collision lookups, fix stale district pill on fast travel).

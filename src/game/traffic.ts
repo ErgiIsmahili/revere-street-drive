@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { REVERE_CITY, RoadData, getEffectiveRoadWidth } from '../data/revereCity';
 
-interface TrafficCar {
+export interface TrafficCar {
   mesh: THREE.Group;
+  shadowMeshes: THREE.Mesh[];
   road: RoadData;
   segIdx: number;
   t: number;
@@ -15,6 +17,10 @@ interface TrafficCar {
   heading: number;
   radius: number;
   headlightBeam: THREE.Mesh;
+  isBus: boolean;
+  isSuv: boolean;
+  colorHex: number;
+  lastShadowOn: boolean;
 }
 
 const TRAFFIC_COLORS = [
@@ -28,50 +34,38 @@ const TRAFFIC_COLORS = [
   0xd99b26, // Boston cab yellow
 ];
 
-function buildTrafficMesh(
-  color: number,
-  isBus: boolean,
-  isSuv: boolean
-): { group: THREE.Group; headlightBeam: THREE.Mesh } {
-  const group = new THREE.Group();
+interface SharedVehicleTemplate {
+  bodyGeom: THREE.BufferGeometry;
+  cabinGeom: THREE.BufferGeometry;
+  trimGeom: THREE.BufferGeometry;
+  wheelsGeom: THREE.BufferGeometry;
+  rimsGeom: THREE.BufferGeometry;
+  headlightGeom: THREE.BufferGeometry;
+  taillightGeom: THREE.BufferGeometry;
+  beamGeom: THREE.BufferGeometry;
+  beamZ: number;
+}
+
+function buildVehicleTemplate(isBus: boolean, isSuv: boolean): SharedVehicleTemplate {
   const len = isBus ? 9.4 : isSuv ? 4.55 : 4.35;
   const wid = isBus ? 2.4 : isSuv ? 1.92 : 1.84;
+  const hl = len * 0.5;
 
-  const paintMat = new THREE.MeshPhysicalMaterial({
-    color: isBus ? 0xeef2f6 : color,
-    roughness: isBus ? 0.36 : 0.2,
-    metalness: isBus ? 0.25 : 0.56,
-    clearcoat: isBus ? 0.4 : 0.95,
-    clearcoatRoughness: 0.08,
-  });
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0f1a24,
-    roughness: 0.06,
-    metalness: 0.8,
-    clearcoat: 1.0,
-  });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.65, metalness: 0.25 });
+  let bodyGeom: THREE.BufferGeometry;
+  let cabinGeom: THREE.BufferGeometry;
+  let trimGeom: THREE.BufferGeometry;
 
   if (isBus) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(wid, 2.4, len), paintMat);
-    body.position.y = 1.62;
-    body.castShadow = true;
-    // Authentic MBTA yellow/blue transit stripe
-    const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(wid + 0.04, 0.42, len + 0.02),
-      new THREE.MeshStandardMaterial({ color: 0xf4b41a, roughness: 0.4 })
-    );
-    stripe.position.y = 1.1;
-    const windows = new THREE.Mesh(
-      new THREE.BoxGeometry(wid + 0.03, 0.88, len * 0.86),
-      glassMat
-    );
-    windows.position.y = 1.98;
-    group.add(body, stripe, windows);
+    bodyGeom = new THREE.BoxGeometry(wid, 2.4, len);
+    bodyGeom.translate(0, 1.62, 0);
+
+    cabinGeom = new THREE.BoxGeometry(wid + 0.03, 0.88, len * 0.86);
+    cabinGeom.translate(0, 1.98, 0);
+
+    trimGeom = new THREE.BoxGeometry(wid + 0.04, 0.42, len + 0.02);
+    trimGeom.translate(0, 1.1, 0);
   } else {
-    // Sleek contoured sedan / SUV side silhouette extruded cleanly across vehicle width
     const bodyShape = new THREE.Shape();
-    const hl = len * 0.5;
     const belt = isSuv ? 1.04 : 0.9;
     bodyShape.moveTo(-hl * 0.96, 0.3);
     bodyShape.lineTo(hl * 0.96, 0.3);
@@ -83,7 +77,7 @@ function buildTrafficMesh(
     bodyShape.lineTo(-hl, 0.52);
     bodyShape.closePath();
 
-    const bodyGeom = new THREE.ExtrudeGeometry(bodyShape, {
+    bodyGeom = new THREE.ExtrudeGeometry(bodyShape, {
       depth: wid - 0.08,
       bevelEnabled: true,
       bevelThickness: 0.05,
@@ -92,9 +86,6 @@ function buildTrafficMesh(
     });
     bodyGeom.translate(0, 0, -(wid - 0.08) * 0.5);
     bodyGeom.rotateY(-Math.PI / 2);
-    const body = new THREE.Mesh(bodyGeom, paintMat);
-    body.castShadow = true;
-    body.receiveShadow = true;
 
     const cabShape = new THREE.Shape();
     const roofY = isSuv ? 1.64 : 1.44;
@@ -104,80 +95,128 @@ function buildTrafficMesh(
     cabShape.lineTo(-hl * 0.28, roofY);
     cabShape.closePath();
 
-    const cabGeom = new THREE.ExtrudeGeometry(cabShape, {
+    cabinGeom = new THREE.ExtrudeGeometry(cabShape, {
       depth: wid * 0.82,
       bevelEnabled: true,
       bevelThickness: 0.04,
       bevelSize: 0.03,
       bevelSegments: 2,
     });
-    cabGeom.translate(0, 0, -(wid * 0.82) * 0.5);
-    cabGeom.rotateY(-Math.PI / 2);
-    const cabin = new THREE.Mesh(cabGeom, glassMat);
-    cabin.castShadow = true;
+    cabinGeom.translate(0, 0, -(wid * 0.82) * 0.5);
+    cabinGeom.rotateY(-Math.PI / 2);
 
-    // Front grille & bumpers
-    const grille = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.58, 0.24, 0.08), trimMat);
-    grille.position.set(0, 0.56, -hl - 0.02);
-    group.add(body, cabin, grille);
+    trimGeom = new THREE.BoxGeometry(wid * 0.58, 0.24, 0.08);
+    trimGeom.translate(0, 0.56, -hl - 0.02);
   }
 
-  // Headlights & Taillights
-  const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff5d6 });
-  const tlMat = new THREE.MeshBasicMaterial({ color: 0xef1d48 });
-  const lightGeom = new THREE.BoxGeometry(0.38, 0.14, 0.08);
-  for (const side of [-1, 1]) {
-    const hl = new THREE.Mesh(lightGeom, hlMat);
-    hl.position.set(side * (wid * 0.34), 0.72, -len * 0.5 - 0.02);
-    const tl = new THREE.Mesh(lightGeom, tlMat);
-    tl.position.set(side * (wid * 0.34), 0.76, len * 0.5 + 0.02);
-    group.add(hl, tl);
-  }
-
-  // Night headlight cone
-  const headlightBeam = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.6, 11),
-    new THREE.MeshBasicMaterial({
-      color: 0xffe9b5,
-      transparent: true,
-      opacity: 0.12,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    })
-  );
-  headlightBeam.rotation.x = -Math.PI / 2;
-  headlightBeam.position.set(0, 0.2, -len * 0.5 - 5.6);
-  group.add(headlightBeam);
-
-  // Tires + alloy rims
-  const wheelGeom = new THREE.CylinderGeometry(0.35, 0.35, 0.24, 10);
-  wheelGeom.rotateZ(Math.PI / 2);
-  const rimGeom = new THREE.CylinderGeometry(0.21, 0.21, 0.26, 8);
-  rimGeom.rotateZ(Math.PI / 2);
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.9 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.8 });
+  // Merge all 4 tires & 4 rims into 2 shared geometries (cuts 8 draw calls -> 2 per car!)
+  const wheelParts: THREE.BufferGeometry[] = [];
+  const rimParts: THREE.BufferGeometry[] = [];
   for (const [wx, wz] of [
     [-wid * 0.47, -len * 0.31],
     [wid * 0.47, -len * 0.31],
     [-wid * 0.47, len * 0.31],
     [wid * 0.47, len * 0.31],
   ]) {
-    const w = new THREE.Mesh(wheelGeom, wheelMat);
-    w.position.set(wx, 0.35, wz);
-    const r = new THREE.Mesh(rimGeom, rimMat);
-    r.position.set(wx, 0.35, wz);
-    group.add(w, r);
-  }
+    const w = new THREE.CylinderGeometry(0.35, 0.35, 0.24, 10);
+    w.rotateZ(Math.PI / 2);
+    w.translate(wx, 0.35, wz);
+    wheelParts.push(w);
 
-  return { group, headlightBeam };
+    const r = new THREE.CylinderGeometry(0.21, 0.21, 0.26, 8);
+    r.rotateZ(Math.PI / 2);
+    r.translate(wx, 0.35, wz);
+    rimParts.push(r);
+  }
+  const wheelsGeom = mergeGeometries(wheelParts, false)!;
+  const rimsGeom = mergeGeometries(rimParts, false)!;
+  wheelParts.forEach((g) => g.dispose());
+  rimParts.forEach((g) => g.dispose());
+
+  // Merge left+right headlights and taillights (cuts 4 draw calls -> 2 per car!)
+  const hlParts: THREE.BufferGeometry[] = [];
+  const tlParts: THREE.BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    const h = new THREE.BoxGeometry(0.38, 0.14, 0.08);
+    h.translate(side * (wid * 0.34), 0.72, -hl - 0.02);
+    hlParts.push(h);
+
+    const t = new THREE.BoxGeometry(0.38, 0.14, 0.08);
+    t.translate(side * (wid * 0.34), 0.76, hl + 0.02);
+    tlParts.push(t);
+  }
+  const headlightGeom = mergeGeometries(hlParts, false)!;
+  const taillightGeom = mergeGeometries(tlParts, false)!;
+  hlParts.forEach((g) => g.dispose());
+  tlParts.forEach((g) => g.dispose());
+
+  const beamGeom = new THREE.PlaneGeometry(3.6, 11);
+  beamGeom.rotateX(-Math.PI / 2);
+
+  return {
+    bodyGeom,
+    cabinGeom,
+    trimGeom,
+    wheelsGeom,
+    rimsGeom,
+    headlightGeom,
+    taillightGeom,
+    beamGeom,
+    beamZ: -hl - 5.6,
+  };
 }
 
 export class TrafficSystem {
   public group = new THREE.Group();
-  private cars: TrafficCar[] = [];
+  public cars: TrafficCar[] = [];
+  private hitResult = { hit: false, pushX: 0, pushZ: 0 };
+  private beamMat: THREE.MeshBasicMaterial;
+  private maxVisibleDistSq = 340 * 340;
+  private maxShadowDistSq = 95 * 95;
 
   constructor(scene: THREE.Scene) {
-    // Select long arterial/major Revere roads for smooth continuous traffic
+    // Shared geometries & materials across all 48 vehicles (eliminates ~550 redundant geometries/materials!)
+    const sedanTpl = buildVehicleTemplate(false, false);
+    const suvTpl = buildVehicleTemplate(false, true);
+    const busTpl = buildVehicleTemplate(true, false);
+
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0f1a24,
+      roughness: 0.06,
+      metalness: 0.8,
+      clearcoat: 1.0,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.65, metalness: 0.25 });
+    const busStripeMat = new THREE.MeshStandardMaterial({ color: 0xf4b41a, roughness: 0.4 });
+    const busPaintMat = new THREE.MeshPhysicalMaterial({
+      color: 0xeef2f6,
+      roughness: 0.36,
+      metalness: 0.25,
+      clearcoat: 0.4,
+      clearcoatRoughness: 0.12,
+    });
+    const paintMats = TRAFFIC_COLORS.map(
+      (color) =>
+        new THREE.MeshPhysicalMaterial({
+          color,
+          roughness: 0.2,
+          metalness: 0.56,
+          clearcoat: 0.95,
+          clearcoatRoughness: 0.08,
+        })
+    );
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff5d6 });
+    const tlMat = new THREE.MeshBasicMaterial({ color: 0xef1d48 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.9 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.8 });
+    this.beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffe9b5,
+      transparent: true,
+      opacity: 0.12,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
     const goodRoads = REVERE_CITY.roads.filter((r) => {
       if (r.t > 1 || r.p.length < 5) return false;
       let len = 0;
@@ -192,14 +231,34 @@ export class TrafficSystem {
       const road = goodRoads[i % goodRoads.length];
       const isBus = i === 0 || i === 10 || i === 22;
       const isSuv = !isBus && i % 3 === 0;
-      const color = TRAFFIC_COLORS[i % TRAFFIC_COLORS.length];
-      const { group, headlightBeam } = buildTrafficMesh(color, isBus, isSuv);
+      const tpl = isBus ? busTpl : isSuv ? suvTpl : sedanTpl;
+      const colorIdx = i % TRAFFIC_COLORS.length;
+      const colorHex = TRAFFIC_COLORS[colorIdx];
+
+      const group = new THREE.Group();
+      const body = new THREE.Mesh(tpl.bodyGeom, isBus ? busPaintMat : paintMats[colorIdx]);
+      body.castShadow = true;
+      body.receiveShadow = true;
+
+      const cabin = new THREE.Mesh(tpl.cabinGeom, glassMat);
+      const trim = new THREE.Mesh(tpl.trimGeom, isBus ? busStripeMat : trimMat);
+      const wheels = new THREE.Mesh(tpl.wheelsGeom, wheelMat);
+      const rims = new THREE.Mesh(tpl.rimsGeom, rimMat);
+      const lightsH = new THREE.Mesh(tpl.headlightGeom, hlMat);
+      const lightsT = new THREE.Mesh(tpl.taillightGeom, tlMat);
+
+      const headlightBeam = new THREE.Mesh(tpl.beamGeom, this.beamMat);
+      headlightBeam.position.set(0, 0.2, tpl.beamZ);
+      headlightBeam.visible = false;
+
+      group.add(body, cabin, trim, wheels, rims, lightsH, lightsT, headlightBeam);
       this.group.add(group);
 
       const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
       const segIdx = Math.floor((i * 3) % Math.max(1, road.p.length - 1));
-      const car: TrafficCar = {
+      this.cars.push({
         mesh: group,
+        shadowMeshes: [body],
         road,
         segIdx,
         t: (i * 0.27) % 1,
@@ -212,17 +271,28 @@ export class TrafficSystem {
         heading: 0,
         radius: isBus ? 2.5 : 1.7,
         headlightBeam,
-      };
-      this.cars.push(car);
+        isBus,
+        isSuv,
+        colorHex,
+        lastShadowOn: true,
+      });
     }
 
     scene.add(this.group);
   }
 
+  public setViewDistanceScale(scale: number): void {
+    const vis = 340 * Math.max(0.45, Math.min(1.4, scale));
+    const sh = 95 * Math.max(0.0, Math.min(1.3, scale));
+    this.maxVisibleDistSq = vis * vis;
+    this.maxShadowDistSq = sh * sh;
+  }
+
   public setNightOpacity(opacity: number): void {
-    for (const c of this.cars) {
-      (c.headlightBeam.material as THREE.MeshBasicMaterial).opacity = opacity;
-      c.headlightBeam.visible = opacity > 0.02;
+    this.beamMat.opacity = opacity;
+    const vis = opacity > 0.02;
+    for (let i = 0; i < this.cars.length; i++) {
+      this.cars[i].headlightBeam.visible = vis;
     }
   }
 
@@ -235,7 +305,8 @@ export class TrafficSystem {
     let pushX = 0;
     let pushZ = 0;
 
-    for (const c of this.cars) {
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
       const pts = c.road.p;
       const a = pts[c.segIdx];
       const b = pts[c.segIdx + 1];
@@ -251,19 +322,17 @@ export class TrafficSystem {
 
       const ux = (dx / segLen) * c.dir;
       const uz = (dz / segLen) * c.dir;
-      // Right-hand lane normal
       const rx = -uz;
       const rz = ux;
 
-      // Yield/slow down if player is right ahead
       const toPlayerX = playerX - c.x;
       const toPlayerZ = playerZ - c.z;
-      const distPlayer = Math.hypot(toPlayerX, toPlayerZ);
+      const distSq = toPlayerX * toPlayerX + toPlayerZ * toPlayerZ;
+      const distPlayer = Math.sqrt(distSq);
       const aheadDot = (toPlayerX * ux + toPlayerZ * uz) / (distPlayer + 0.001);
       const targetSpeed = distPlayer < 14 && aheadDot > 0.55 ? 0 : c.baseSpeed;
       c.currentSpeed += (targetSpeed - c.currentSpeed) * Math.min(1, dt * 4.5);
 
-      // Advance along segment
       const deltaT = (c.currentSpeed * dt) / segLen;
       c.t += deltaT * c.dir;
 
@@ -291,14 +360,25 @@ export class TrafficSystem {
       c.z = na[1] + (nb[1] - na[1]) * c.t + rz * c.laneOffset;
       c.heading = Math.atan2(ux, -uz);
 
-      c.mesh.position.set(c.x, 0, c.z);
-      c.mesh.rotation.y = -c.heading;
-
-      // Soft collision with player car
-      const minDist = c.radius + 1.45;
+      // Distance & shadow culling
       const pdx = playerX - c.x;
       const pdz = playerZ - c.z;
       const pdSq = pdx * pdx + pdz * pdz;
+      const visible = pdSq < this.maxVisibleDistSq;
+      c.mesh.visible = visible;
+      if (visible) {
+        c.mesh.position.set(c.x, 0, c.z);
+        c.mesh.rotation.y = -c.heading;
+        const shouldCast = pdSq < this.maxShadowDistSq;
+        if (shouldCast !== c.lastShadowOn) {
+          c.lastShadowOn = shouldCast;
+          for (let j = 0; j < c.shadowMeshes.length; j++) {
+            c.shadowMeshes[j].castShadow = shouldCast;
+          }
+        }
+      }
+
+      const minDist = c.radius + 1.45;
       if (pdSq < minDist * minDist && pdSq > 0.001) {
         const pd = Math.sqrt(pdSq);
         const push = minDist - pd;
@@ -308,6 +388,9 @@ export class TrafficSystem {
       }
     }
 
-    return { hit, pushX, pushZ };
+    this.hitResult.hit = hit;
+    this.hitResult.pushX = pushX;
+    this.hitResult.pushZ = pushZ;
+    return this.hitResult;
   }
 }

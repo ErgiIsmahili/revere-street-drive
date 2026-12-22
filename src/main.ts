@@ -278,6 +278,7 @@ async function bootstrap(): Promise<void> {
   const car = new CarController(scene);
   const startStop = REVERE_LANDMARKS[0];
   car.teleport(startStop.x, startStop.z, startStop.heading);
+  world.update(0, 0, startStop.x, startStop.z);
 
   const traffic = new TrafficSystem(scene);
   const npcs = new NpcSystem(scene, isTouchDevice ? 58 : 80, world.getWalkSurfaceY);
@@ -975,7 +976,7 @@ async function bootstrap(): Promise<void> {
     }
     npcs.update(dt, focusX, focusZ);
 
-    world.update(dt, elapsed);
+    world.update(dt, elapsed, focusX, focusZ);
 
     skyDome.uniforms.uTime.value = elapsed;
     skyDome.mesh.position.set(focusX, 0, focusZ);

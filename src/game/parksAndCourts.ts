@@ -776,6 +776,7 @@ function createCourtFenceTexture(): THREE.CanvasTexture {
 }
 
 export interface ParksAndCourtsResult {
+  group: THREE.Group;
   courts: BuiltBasketballCourt[];
   updateNets: (dt: number) => void;
 }
@@ -1159,5 +1160,5 @@ export function buildRevereParksAndCourts(
     }
   };
 
-  return { courts: builtCourts, updateNets };
+  return { group, courts: builtCourts, updateNets };
 }

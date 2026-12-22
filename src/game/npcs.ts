@@ -43,6 +43,10 @@ interface NpcAgent {
   beachAnchorX: number;
   beachAnchorZ: number;
   beachAngle: number;
+  shadowMeshes: THREE.Mesh[];
+  lastShadowOn: boolean;
+  surfacePollTimer: number;
+  targetSurfaceY: number;
 }
 
 const SKIN_TONES = [0xf2c8a2, 0xe2b086, 0xc98f65, 0x9c6742, 0x6f472d, 0xf7d8bc];
@@ -76,6 +80,8 @@ export class NpcSystem {
   private roadList: RoadData[] = [];
   private recycleTimer = 0;
   private getWalkSurfaceY: (x: number, z: number) => number;
+  private maxVisibleDist = 125;
+  private maxShadowDist = 45;
 
   // Shared smooth organic human geometries (realistic ~1.73m adult proportions, zero blocky boxes!)
   private headGeom = new THREE.SphereGeometry(0.108, 12, 10);
@@ -269,6 +275,13 @@ export class NpcSystem {
 
       this.group.add(root);
 
+      const shadowMeshes: THREE.Mesh[] = [];
+      root.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh && obj.castShadow) {
+          shadowMeshes.push(obj as THREE.Mesh);
+        }
+      });
+
       this.agents.push({
         root,
         leftLegPivot,
@@ -305,16 +318,25 @@ export class NpcSystem {
         beachAnchorX: 0,
         beachAnchorZ: 0,
         beachAngle: i * 0.7,
+        shadowMeshes,
+        lastShadowOn: true,
+        surfacePollTimer: (i % 10) * 0.025,
+        targetSurfaceY: SIDEWALK_HEIGHT,
       });
     }
 
     scene.add(this.group);
   }
 
+  public setViewDistanceScale(scale: number): void {
+    this.maxVisibleDist = Math.round(125 * Math.max(0.5, Math.min(1.4, scale)));
+    this.maxShadowDist = Math.round(45 * Math.max(0.0, Math.min(1.3, scale)));
+  }
+
   private placeNear(agent: NpcAgent, px: number, pz: number, initial = false): void {
-    // Recycled NPCs spawn far out (175-285m away) so they never visibly pop in right ahead of the car
-    const minDist = initial ? 22 : 175;
-    const maxDist = initial ? 235 : 285;
+    // Recycled NPCs spawn outside visible ring so they walk smoothly into view
+    const minDist = initial ? 20 : 120;
+    const maxDist = initial ? 165 : 175;
 
     if (agent.role === 'beach') {
       const targetZ = pz + (Math.random() - 0.5) * 360;
@@ -439,16 +461,26 @@ export class NpcSystem {
     const shouldRecycle = this.recycleTimer > 0.85;
     if (shouldRecycle) this.recycleTimer = 0;
 
-    for (const a of this.agents) {
+    const recycleDist = Math.max(185, this.maxVisibleDist + 60);
+    for (let idx = 0; idx < this.agents.length; idx++) {
+      const a = this.agents[idx];
       const distPlayer = Math.hypot(a.renderX - playerX, a.renderZ - playerZ);
-      if (shouldRecycle && (distPlayer > 310 || (!a.road && a.role !== 'beach'))) {
+      if (shouldRecycle && (distPlayer > recycleDist || (!a.road && a.role !== 'beach'))) {
         this.placeNear(a, playerX, playerZ, false);
         continue;
       }
 
-      const visible = distPlayer < 265;
+      const visible = distPlayer < this.maxVisibleDist;
       a.root.visible = visible;
       if (!visible) continue;
+
+      const shouldCast = this.maxShadowDist > 1 && distPlayer < this.maxShadowDist;
+      if (shouldCast !== a.lastShadowOn) {
+        a.lastShadowOn = shouldCast;
+        for (let s = 0; s < a.shadowMeshes.length; s++) {
+          a.shadowMeshes[s].castShadow = shouldCast;
+        }
+      }
 
       let targetHeading = a.heading;
 
@@ -581,8 +613,12 @@ export class NpcSystem {
       a.body.position.y = Math.abs(Math.cos(a.phase)) * (a.role === 'jogger' ? 0.095 : 0.038);
 
       // Stand flush on raised 0.24m sidewalks, stepping smoothly down to 0.10m crosswalk asphalt or 0.05m beach sand!
-      const targetY = a.road ? this.getWalkSurfaceY(a.renderX, a.renderZ) : 0.05;
-      a.renderY += (targetY - a.renderY) * Math.min(1, dt * 9.0);
+      a.surfacePollTimer -= dt;
+      if (a.surfacePollTimer <= 0) {
+        a.surfacePollTimer = 0.25;
+        a.targetSurfaceY = a.road ? this.getWalkSurfaceY(a.renderX, a.renderZ) : 0.05;
+      }
+      a.renderY += (a.targetSurfaceY - a.renderY) * Math.min(1, dt * 9.0);
       a.root.position.set(a.renderX, a.renderY, a.renderZ);
       a.root.rotation.y = -a.heading;
     }
