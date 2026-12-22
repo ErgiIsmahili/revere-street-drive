@@ -1526,9 +1526,14 @@ async function bootstrap(): Promise<void> {
       z: focusZ,
       heading: focusHeading,
       speed: rideState ? rideState.speedMps : player.active ? player.speed : car.speed,
+      vx: player.active || rideState ? 0 : car.vx,
+      vz: player.active || rideState ? 0 : car.vz,
       steerAngle: car.steerAngle,
       isDrifting: car.isDrifting,
       isBoosting: car.isBoosting,
+      isTwoWheeler: !player.active && !rideState && car.isTwoWheeler(),
+      isBicycle: !player.active && !rideState && car.isBicycle(),
+      impactShake: player.active || rideState ? 0 : car.impactShake,
       override:
         world.blueLine.getRideCameraOverride() ??
         tennis.getCameraOverride() ??

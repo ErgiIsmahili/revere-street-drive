@@ -50,10 +50,22 @@ export interface CameraRigUpdateInput {
   z: number;
   heading: number;
   speed: number;
+  vx?: number;
+  vz?: number;
   steerAngle: number;
   isDrifting: boolean;
   isBoosting: boolean;
+  isTwoWheeler?: boolean;
+  isBicycle?: boolean;
+  impactShake?: number;
   override?: CameraTargetOverride | null;
+}
+
+function shortestAngleDelta(from: number, to: number): number {
+  let d = (to - from) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
 }
 
 /**
@@ -67,6 +79,8 @@ export class CameraRig {
   private desiredCamPos = new THREE.Vector3();
   private desiredLook = new THREE.Vector3();
   private camRoll = 0;
+  private chaseHeading = 0;
+  private chaseHeadingInit = false;
 
   constructor(private camera: THREE.PerspectiveCamera, initX: number, initZ: number, initHeading: number) {
     this.snapTo(initX, initZ, initHeading);
@@ -85,6 +99,8 @@ export class CameraRig {
     this.camPos.set(camX, camY, camZ);
     this.camTarget.set(lookX, lookY, lookZ);
     this.camRoll = 0;
+    this.chaseHeading = heading;
+    this.chaseHeadingInit = true;
   }
 
   public setMode(mode: CameraMode): void {
@@ -98,7 +114,26 @@ export class CameraRig {
   }
 
   public update(s: CameraRigUpdateInput): void {
-    const { dt, elapsed, onFoot, onCourt, x, y, z, heading, speed, steerAngle, isDrifting, isBoosting, override } = s;
+    const {
+      dt,
+      elapsed,
+      onFoot,
+      onCourt,
+      x,
+      y,
+      z,
+      heading,
+      speed,
+      vx = 0,
+      vz = 0,
+      steerAngle,
+      isDrifting,
+      isBoosting,
+      isTwoWheeler = false,
+      isBicycle = false,
+      impactShake = 0,
+      override,
+    } = s;
     const camera = this.camera;
     const fwdX = Math.sin(heading);
     const fwdZ = -Math.cos(heading);
@@ -108,6 +143,31 @@ export class CameraRig {
     let targetRoll = 0;
     const portraitFovBoost = camera.aspect < 1 ? Math.min(16, (1 - camera.aspect) * 24) : 0;
 
+    if (!this.chaseHeadingInit) {
+      this.chaseHeading = heading;
+      this.chaseHeadingInit = true;
+    }
+
+    // Blend chase-camera angle slightly toward velocity vector during forward slides (GTA V / Forza drift framing)
+    let followTargetHeading = heading;
+    const velMag = Math.hypot(vx, vz);
+    if (!onFoot && speed > 4.0 && velMag > 4.0) {
+      const velHeading = Math.atan2(vx, -vz);
+      const slipBlend = isDrifting ? 0.45 : 0.16;
+      followTargetHeading = heading + shortestAngleDelta(heading, velHeading) * slipBlend;
+    }
+    const hDelta = shortestAngleDelta(this.chaseHeading, followTargetHeading);
+    if (Math.abs(hDelta) > 1.45) {
+      this.chaseHeading = followTargetHeading;
+    } else {
+      const hK = isDrifting ? 4.2 : 7.2;
+      this.chaseHeading += hDelta * (1 - Math.exp(-hK * dt));
+    }
+    const chaseFx = Math.sin(this.chaseHeading);
+    const chaseFz = -Math.cos(this.chaseHeading);
+
+    const expAlpha = (rate: number) => 1 - Math.exp(-rate * dt);
+
     if (override) {
       this.desiredCamPos.set(override.camX, override.camY, override.camZ);
       this.desiredLook.set(override.lookX, override.lookY, override.lookZ);
@@ -115,12 +175,12 @@ export class CameraRig {
         this.camPos.copy(this.desiredCamPos);
         this.camTarget.copy(this.desiredLook);
       } else {
-        this.camPos.lerp(this.desiredCamPos, Math.min(1, dt * 6.5));
-        this.camTarget.lerp(this.desiredLook, Math.min(1, dt * 9.5));
+        this.camPos.lerp(this.desiredCamPos, expAlpha(6.5));
+        this.camTarget.lerp(this.desiredLook, expAlpha(9.5));
       }
       const targetFov = override.fov + portraitFovBoost * 0.75;
       if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+        camera.fov += (targetFov - camera.fov) * expAlpha(6);
         camera.updateProjectionMatrix();
       }
     } else if (onFoot) {
@@ -137,51 +197,61 @@ export class CameraRig {
         this.camPos.copy(this.desiredCamPos);
         this.camTarget.copy(this.desiredLook);
       } else {
-        this.camPos.lerp(this.desiredCamPos, Math.min(1, dt * 8.5));
-        this.camTarget.lerp(this.desiredLook, Math.min(1, dt * 11.5));
+        this.camPos.lerp(this.desiredCamPos, expAlpha(8.5));
+        this.camTarget.lerp(this.desiredLook, expAlpha(11.5));
       }
       const targetFov = (onCourt ? 62 : 58) + portraitFovBoost * 0.85;
       if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+        camera.fov += (targetFov - camera.fov) * expAlpha(6);
         camera.updateProjectionMatrix();
       }
     } else if (this.mode === 'chase') {
-      const dist = 6.15 + Math.min(2.15, absSpeed * 0.026);
-      const height = 2.18 + Math.min(0.45, absSpeed * 0.006);
-      const lookAhead = 13.5 + Math.min(9.0, absSpeed * 0.11);
-      const camX = x - fwdX * dist;
-      const camZ = z - fwdZ * dist;
-      const lookX = x + fwdX * lookAhead;
-      const lookZ = z + fwdZ * lookAhead;
+      const dist = isBicycle
+        ? 3.85
+        : isTwoWheeler
+        ? 4.45 + Math.min(1.3, absSpeed * 0.018)
+        : 6.15 + Math.min(2.15, absSpeed * 0.026);
+      const height = isBicycle
+        ? 1.62
+        : isTwoWheeler
+        ? 1.72 + Math.min(0.3, absSpeed * 0.004)
+        : 2.18 + Math.min(0.45, absSpeed * 0.006);
+      const lookAhead = (isBicycle ? 10.5 : isTwoWheeler ? 12.5 : 13.5) + Math.min(9.0, absSpeed * 0.11);
+      const apexShift = steerAngle * Math.min(3.2, absSpeed * 0.12);
+      const camX = x - chaseFx * dist;
+      const camZ = z - chaseFz * dist;
+      const lookX = x + chaseFx * lookAhead + rightX * apexShift;
+      const lookZ = z + chaseFz * lookAhead + rightZ * apexShift;
       const camY = Math.max(y, getTerrainHeight(camX, camZ)) + height;
-      const lookY = y * 0.55 + getTerrainHeight(lookX, lookZ) * 0.45 + 1.18;
+      const lookY = y * 0.55 + getTerrainHeight(lookX, lookZ) * 0.45 + (isTwoWheeler ? 1.05 : 1.18);
       this.desiredCamPos.set(camX, camY, camZ);
       this.desiredLook.set(lookX, lookY, lookZ);
       if (this.camPos.distanceToSquared(this.desiredCamPos) > 1600) {
         this.camPos.copy(this.desiredCamPos);
         this.camTarget.copy(this.desiredLook);
       } else {
-        this.camPos.lerp(this.desiredCamPos, Math.min(1, dt * 8.5));
-        this.camTarget.lerp(this.desiredLook, Math.min(1, dt * 12.5));
+        this.camPos.lerp(this.desiredCamPos, expAlpha(9.5));
+        this.camTarget.lerp(this.desiredLook, expAlpha(13.5));
       }
-      const targetFov = 60 + portraitFovBoost + Math.min(14, absSpeed * 0.17) + (isBoosting ? 5 : 0);
+      const targetFov = 60 + portraitFovBoost + Math.min(14, absSpeed * 0.17) + (isBoosting ? 5.5 : 0);
       if (Math.abs(camera.fov - targetFov) > 0.08) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5.0);
+        camera.fov += (targetFov - camera.fov) * expAlpha(5.5);
         camera.updateProjectionMatrix();
       }
       targetRoll = THREE.MathUtils.clamp(
-        -steerAngle * Math.min(1, absSpeed / 26) * (isDrifting ? 0.075 : 0.038),
-        -0.06,
-        0.06
+        steerAngle * (isTwoWheeler ? 0.06 : -0.04) * Math.min(1, absSpeed / 24) * (isDrifting ? 1.65 : 1.0),
+        -0.068,
+        0.068
       );
     } else if (this.mode === 'chase_far') {
-      const dist = 9.4 + Math.min(2.8, absSpeed * 0.032);
-      const height = 3.7 + Math.min(0.7, absSpeed * 0.008);
+      const dist = isBicycle ? 5.6 : isTwoWheeler ? 6.8 + Math.min(1.8, absSpeed * 0.022) : 9.4 + Math.min(2.8, absSpeed * 0.032);
+      const height = isBicycle ? 2.45 : isTwoWheeler ? 2.75 : 3.7 + Math.min(0.7, absSpeed * 0.008);
       const lookAhead = 15.0 + Math.min(10.0, absSpeed * 0.12);
-      const camX = x - fwdX * dist;
-      const camZ = z - fwdZ * dist;
-      const lookX = x + fwdX * lookAhead;
-      const lookZ = z + fwdZ * lookAhead;
+      const apexShift = steerAngle * Math.min(2.8, absSpeed * 0.1);
+      const camX = x - chaseFx * dist;
+      const camZ = z - chaseFz * dist;
+      const lookX = x + chaseFx * lookAhead + rightX * apexShift;
+      const lookZ = z + chaseFz * lookAhead + rightZ * apexShift;
       const camY = Math.max(y, getTerrainHeight(camX, camZ)) + height;
       const lookY = y * 0.55 + getTerrainHeight(lookX, lookZ) * 0.45 + 1.35;
       this.desiredCamPos.set(camX, camY, camZ);
@@ -190,25 +260,29 @@ export class CameraRig {
         this.camPos.copy(this.desiredCamPos);
         this.camTarget.copy(this.desiredLook);
       } else {
-        this.camPos.lerp(this.desiredCamPos, Math.min(1, dt * 7.5));
-        this.camTarget.lerp(this.desiredLook, Math.min(1, dt * 11.5));
+        this.camPos.lerp(this.desiredCamPos, expAlpha(8.0));
+        this.camTarget.lerp(this.desiredLook, expAlpha(12.0));
       }
-      const targetFov = 58 + portraitFovBoost + Math.min(12, absSpeed * 0.14) + (isBoosting ? 4 : 0);
+      const targetFov = 58 + portraitFovBoost + Math.min(12, absSpeed * 0.14) + (isBoosting ? 4.5 : 0);
       if (Math.abs(camera.fov - targetFov) > 0.08) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5.0);
+        camera.fov += (targetFov - camera.fov) * expAlpha(5.2);
         camera.updateProjectionMatrix();
       }
-      targetRoll = THREE.MathUtils.clamp(-steerAngle * Math.min(1, absSpeed / 30) * 0.032, -0.045, 0.045);
+      targetRoll = THREE.MathUtils.clamp(
+        steerAngle * (isTwoWheeler ? 0.04 : -0.032) * Math.min(1, absSpeed / 28),
+        -0.048,
+        0.048
+      );
     } else if (this.mode === 'bumper') {
       const lookX = x + fwdX * 42;
       const lookZ = z + fwdZ * 42;
       this.desiredCamPos.set(x + fwdX * 2.38, y + 0.68, z + fwdZ * 2.38);
       this.desiredLook.set(lookX, y * 0.45 + getTerrainHeight(lookX, lookZ) * 0.55 + 0.72, lookZ);
       this.camPos.copy(this.desiredCamPos);
-      this.camTarget.lerp(this.desiredLook, Math.min(1, dt * 22));
+      this.camTarget.lerp(this.desiredLook, expAlpha(22));
       const targetFov = 72 + portraitFovBoost * 0.6 + Math.min(13, absSpeed * 0.16) + (isBoosting ? 6 : 0);
       if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+        camera.fov += (targetFov - camera.fov) * expAlpha(6);
         camera.updateProjectionMatrix();
       }
       targetRoll = THREE.MathUtils.clamp(-steerAngle * Math.min(1, absSpeed / 26) * 0.03, -0.04, 0.04);
@@ -218,10 +292,10 @@ export class CameraRig {
       this.desiredCamPos.set(x + fwdX * 1.12, y + 1.22, z + fwdZ * 1.12);
       this.desiredLook.set(lookX, y * 0.45 + getTerrainHeight(lookX, lookZ) * 0.55 + 1.08, lookZ);
       this.camPos.copy(this.desiredCamPos);
-      this.camTarget.lerp(this.desiredLook, Math.min(1, dt * 18));
+      this.camTarget.lerp(this.desiredLook, expAlpha(18));
       const targetFov = 68 + portraitFovBoost * 0.65 + Math.min(12, absSpeed * 0.15) + (isBoosting ? 5 : 0);
       if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+        camera.fov += (targetFov - camera.fov) * expAlpha(6);
         camera.updateProjectionMatrix();
       }
     } else if (this.mode === 'cockpit') {
@@ -234,10 +308,10 @@ export class CameraRig {
         lookZ
       );
       this.camPos.copy(this.desiredCamPos);
-      this.camTarget.lerp(this.desiredLook, Math.min(1, dt * 20));
+      this.camTarget.lerp(this.desiredLook, expAlpha(20));
       const targetFov = 66 + portraitFovBoost * 0.65 + Math.min(10, absSpeed * 0.12) + (isBoosting ? 4 : 0);
       if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+        camera.fov += (targetFov - camera.fov) * expAlpha(6);
         camera.updateProjectionMatrix();
       }
       targetRoll = THREE.MathUtils.clamp(-steerAngle * Math.min(1, absSpeed / 28) * 0.025, -0.035, 0.035);
@@ -256,33 +330,33 @@ export class CameraRig {
         this.camPos.copy(this.desiredCamPos);
         this.camTarget.copy(this.desiredLook);
       } else {
-        this.camPos.lerp(this.desiredCamPos, Math.min(1, dt * 7.0));
-        this.camTarget.lerp(this.desiredLook, Math.min(1, dt * 11.0));
+        this.camPos.lerp(this.desiredCamPos, expAlpha(7.0));
+        this.camTarget.lerp(this.desiredLook, expAlpha(11.0));
       }
       const targetFov = 54 + portraitFovBoost * 0.7;
       if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
+        camera.fov += (targetFov - camera.fov) * expAlpha(5);
         camera.updateProjectionMatrix();
       }
     } else {
       this.desiredCamPos.set(x - fwdX * 36, y + 92, z - fwdZ * 36);
       this.desiredLook.set(x + fwdX * 18, y, z + fwdZ * 18);
-      this.camPos.lerp(this.desiredCamPos, Math.min(1, dt * 4.5));
-      this.camTarget.lerp(this.desiredLook, Math.min(1, dt * 6.5));
+      this.camPos.lerp(this.desiredCamPos, expAlpha(4.5));
+      this.camTarget.lerp(this.desiredLook, expAlpha(6.5));
       const aerialFov = 54 + portraitFovBoost * 0.5;
       if (Math.abs(camera.fov - aerialFov) > 0.1) {
-        camera.fov += (aerialFov - camera.fov) * Math.min(1, dt * 6);
+        camera.fov += (aerialFov - camera.fov) * expAlpha(6);
         camera.updateProjectionMatrix();
       }
     }
 
-    this.camRoll += (targetRoll - this.camRoll) * Math.min(1, dt * 7);
+    this.camRoll += (targetRoll - this.camRoll) * expAlpha(7.5);
     camera.position.copy(this.camPos);
     if (!onFoot && !override && this.mode !== 'aerial' && this.mode !== 'orbit') {
-      // Subtle road-texture micro-shake when cruising, drifting, or boosting (GTA V feel)
+      // Subtle road-texture micro-shake when cruising, drifting, boosting, or scraping walls (GTA V feel)
       const cruiseShake = absSpeed > 12 ? Math.min(0.036, (absSpeed - 12) * 0.00058) : 0;
       const driftShake = isDrifting && absSpeed > 8 ? 0.022 : 0;
-      const shake = isBoosting ? 0.068 : Math.max(cruiseShake, driftShake);
+      const shake = Math.max(impactShake, isBoosting ? 0.068 : Math.max(cruiseShake, driftShake));
       if (shake > 0.001) {
         camera.position.x += (Math.sin(elapsed * 43.7) * 0.65 + Math.cos(elapsed * 29.1) * 0.35) * shake;
         camera.position.y += (Math.cos(elapsed * 51.3) * 0.7 + Math.sin(elapsed * 33.4) * 0.3) * shake * 0.75;

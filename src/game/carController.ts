@@ -27,9 +27,9 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     bodyColor: 0xc8102e, // Rosso Corsa Metallic
     underglowColor: 0xff3b30,
     maxSpeed: 88.5, // ~198 mph real top speed (~222 mph w/ nitro)
-    accel: 46,
-    grip: 9.2,
-    turnRate: 2.65,
+    accel: 33,
+    grip: 9.6,
+    turnRate: 2.55,
     paintRoughness: 0.12,
     plate: '458 RVR',
     body: CAR_BODIES.ferrari458,
@@ -39,9 +39,9 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     bodyColor: 0xc5ccd6, // GT Silver Metallic
     underglowColor: 0xff6b35,
     maxSpeed: 82.7, // ~185 mph real top speed (~207 mph w/ nitro)
-    accel: 42,
-    grip: 8.8,
-    turnRate: 2.55,
+    accel: 30,
+    grip: 9.4,
+    turnRate: 2.5,
     paintRoughness: 0.14,
     plate: '911 RVR',
     body: CAR_BODIES.porsche911,
@@ -51,9 +51,9 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     bodyColor: 0x1b3b6f, // Deep Pearl Blue
     underglowColor: 0x60a5fa,
     maxSpeed: 60.4, // ~135 mph real top speed (~151 mph w/ nitro)
-    accel: 29,
-    grip: 8.2,
-    turnRate: 2.32,
+    accel: 21,
+    grip: 8.8,
+    turnRate: 2.28,
     paintRoughness: 0.18,
     plate: '4CM 871',
     body: CAR_BODIES.camry,
@@ -63,9 +63,9 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     bodyColor: 0x111827, // Glossy Cruiser Black w/ White Doors
     underglowColor: 0x3b82f6,
     maxSpeed: 73.5, // ~164 mph pursuit interceptor
-    accel: 38,
-    grip: 8.9,
-    turnRate: 2.48,
+    accel: 27,
+    grip: 9.2,
+    turnRate: 2.42,
     paintRoughness: 0.15,
     plate: 'RPD 911',
     body: CAR_BODIES.cruiser,
@@ -75,9 +75,9 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     bodyColor: 0xdc2626, // Rosso Corsa
     underglowColor: 0xef4444,
     maxSpeed: 76.5, // ~171 mph sportbike
-    accel: 52,
-    grip: 10.2,
-    turnRate: 3.05,
+    accel: 38,
+    grip: 10.6,
+    turnRate: 2.95,
     paintRoughness: 0.12,
     plate: 'MOTO 1',
     body: CAR_BODIES.motorcycle,
@@ -87,9 +87,9 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     bodyColor: 0x0ea5e9, // Ocean Teal
     underglowColor: 0x38bdf8,
     maxSpeed: 10.2, // ~23 mph coastal sprint
-    accel: 14,
-    grip: 11.5,
-    turnRate: 3.35,
+    accel: 12,
+    grip: 11.8,
+    turnRate: 3.25,
     paintRoughness: 0.24,
     plate: 'BIKE',
     body: CAR_BODIES.bicycle,
@@ -138,6 +138,12 @@ export class CarController {
 
   private slopePitch = 0;
   private slopeRoll = 0;
+  private steerSmoothed = 0;
+  private yawVel = 0;
+  private throttleSmoothed = 0;
+  private brakeSmoothed = 0;
+  private driftBlend = 0;
+  public impactShake = 0;
 
   private modelId: CarModelId = 'ferrari458';
   private modelLoadGen = 0;
@@ -624,6 +630,12 @@ export class CarController {
     this.vz = 0;
     this.speed = 0;
     this.steerAngle = 0;
+    this.steerSmoothed = 0;
+    this.yawVel = 0;
+    this.throttleSmoothed = 0;
+    this.brakeSmoothed = 0;
+    this.driftBlend = 0;
+    this.impactShake = 0;
     this.inWater = false;
     this.syncTransform();
   }
@@ -636,6 +648,9 @@ export class CarController {
     checkpoint: { x: number; z: number } | null
   ): void {
     const spec = CAR_SPECS[this.modelId];
+    const expAlpha = (rate: number) => 1 - Math.exp(-rate * dt);
+
+    this.impactShake = Math.max(0, this.impactShake - dt * 0.85);
 
     const fwdX = Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
@@ -657,17 +672,24 @@ export class CarController {
     const maxFwd = spec.maxSpeed * boostMult;
     const maxRev = -16.0;
 
+    // Progressive throttle & brake pedal feel (smooth build instead of binary snap)
+    this.throttleSmoothed += ((inputs.forward ? 1 : 0) - this.throttleSmoothed) * expAlpha(inputs.forward ? 7.5 : 10.0);
+    this.brakeSmoothed += ((inputs.backward ? 1 : 0) - this.brakeSmoothed) * expAlpha(9.0);
+
     let accel = 0;
-    if (inputs.forward) {
-      // Strong low-end torque that tapers smoothly toward real top speed
+    if (this.throttleSmoothed > 0.01) {
       const speedRatio = Math.max(0, Math.min(1, vFwd / maxFwd));
       const torqueCurve = 1.12 - speedRatio * 0.62;
-      accel =
+      accel +=
         vFwd < -0.5
-          ? spec.accel * 2.2
-          : spec.accel * torqueCurve * (wantsBoost ? 1.45 : 1.0);
-    } else if (inputs.backward) {
-      accel = vFwd > 0.5 ? -(spec.accel * 2.3 + Math.abs(vFwd) * 0.55) : -spec.accel * 0.72;
+          ? spec.accel * 2.2 * this.throttleSmoothed
+          : spec.accel * torqueCurve * (wantsBoost ? 1.45 : 1.0) * this.throttleSmoothed;
+    }
+    if (this.brakeSmoothed > 0.01) {
+      accel +=
+        vFwd > 0.5
+          ? -(spec.accel * 2.3 + Math.abs(vFwd) * 0.55) * this.brakeSmoothed
+          : -spec.accel * 0.72 * this.brakeSmoothed;
     }
 
     vFwd += accel * dt;
@@ -675,31 +697,57 @@ export class CarController {
     if (Math.abs(vFwd) > 0.35 || inputs.forward || inputs.backward) {
       vFwd -= Math.sin(this.slopePitch) * 4.6 * dt;
     }
-    if (inputs.handbrake) {
-      vFwd *= Math.max(0, 1 - dt * 2.2);
-    }
-
-    const drag = inputs.forward || inputs.backward ? 0.045 : 0.95;
-    vFwd *= Math.max(0, 1 - dt * drag);
-    vFwd = Math.max(maxRev, Math.min(maxFwd, vFwd));
 
     const steerInput = (inputs.left ? -1 : 0) + (inputs.right ? 1 : 0);
-    const targetSteer = steerInput * 0.52;
-    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 12);
+    if (inputs.handbrake) {
+      // Preserve drift momentum while steering & sliding; firm stop when braking straight!
+      const hbDrag = steerInput !== 0 && Math.abs(vFwd) > 6 ? 0.72 : 3.4;
+      vFwd *= Math.max(0, 1 - dt * hbDrag);
+    }
+
+    // Natural coasting: gentle rolling resistance + realistic quadratic aerodynamic drag
+    if (!inputs.forward && !inputs.backward) {
+      vFwd *= Math.max(0, 1 - dt * 0.22);
+      if (Math.abs(vFwd) < 0.35 && !inputs.handbrake) {
+        vFwd = 0;
+      }
+    }
+    vFwd -= 0.00018 * vFwd * Math.abs(vFwd) * dt * 60;
+    vFwd = Math.max(maxRev, Math.min(maxFwd, vFwd));
+
+    // Weighty steering rack: crisp turn-in, snappy self-centering return & faster counter-steer!
+    const steerRate =
+      steerInput === 0
+        ? 14.0
+        : Math.sign(steerInput) !== Math.sign(this.steerSmoothed) && Math.abs(this.steerSmoothed) > 0.05
+        ? 15.0
+        : 9.0;
+    this.steerSmoothed += (steerInput - this.steerSmoothed) * expAlpha(steerRate);
+    this.steerAngle = this.steerSmoothed * 0.52;
+
+    // Smooth Forza-style drift transition (0 = full grip, 1 = controlled power slide)
+    const wantsDrift = inputs.handbrake && Math.abs(vFwd) > 5.5 && !this.isBicycle();
+    this.driftBlend += ((wantsDrift ? 1 : 0) - this.driftBlend) * expAlpha(7.5);
 
     const speedFactor = Math.min(1, Math.abs(vFwd) / 5.5);
-    const highSpeedDamp = 1 / (1 + Math.abs(vFwd) * 0.025);
+    const highSpeedDamp = 1 / (1 + Math.abs(vFwd) * 0.028);
     const dirSign = vFwd >= -0.1 ? 1 : -1;
-    const driftTurnBoost = inputs.handbrake ? 1.36 : 1.0;
-    this.heading +=
-      steerInput * spec.turnRate * speedFactor * highSpeedDamp * driftTurnBoost * dirSign * dt;
+    const driftTurnBoost = 1 + this.driftBlend * 0.34;
+    const targetYawVel =
+      this.steerSmoothed * spec.turnRate * speedFactor * highSpeedDamp * driftTurnBoost * dirSign;
+    this.yawVel += (targetYawVel - this.yawVel) * expAlpha(this.driftBlend > 0.2 ? 6.5 : 11.5);
+    this.heading += this.yawVel * dt;
 
-    const lateralGrip = inputs.handbrake ? 2.1 : spec.grip;
-    vLat *= Math.max(0, 1 - dt * lateralGrip);
+    const lateralGrip = THREE.MathUtils.lerp(spec.grip, 2.35, this.driftBlend);
+    vLat *= Math.exp(-lateralGrip * dt);
 
     this.isDrifting =
-      (inputs.handbrake && Math.abs(vFwd) > 8 && Math.abs(steerInput) > 0) ||
-      Math.abs(vLat) > 4.6;
+      (this.driftBlend > 0.25 && Math.abs(vFwd) > 7 && Math.abs(this.steerSmoothed) > 0.12) ||
+      Math.abs(vLat) > 4.4;
+    if (this.isDrifting && !wantsBoost) {
+      // Reward clean drifts with gentle Nitro refill!
+      this.boostEnergy = Math.min(1, this.boostEnergy + dt * 0.14);
+    }
 
     const nFwdX = Math.sin(this.heading);
     const nFwdZ = -Math.cos(this.heading);
@@ -744,10 +792,14 @@ export class CarController {
         nextZ = col.z;
         const vn = this.vx * col.nx + this.vz * col.nz;
         if (vn < 0) {
-          this.vx -= 1.25 * vn * col.nx;
-          this.vz -= 1.25 * vn * col.nz;
-          this.vx *= 0.68;
-          this.vz *= 0.68;
+          // Clean glancing wall-scrape response: minimal bounce & preserve slide momentum on shallow hits!
+          const impactMag = -vn;
+          this.vx -= 1.06 * vn * col.nx;
+          this.vz -= 1.06 * vn * col.nz;
+          const keepTangential = impactMag < 5 ? 0.94 : Math.max(0.60, 0.94 - (impactMag - 5) * 0.025);
+          this.vx *= keepTangential;
+          this.vz *= keepTangential;
+          this.impactShake = Math.min(0.24, Math.max(this.impactShake, impactMag * 0.016));
         }
       }
     }
@@ -762,7 +814,7 @@ export class CarController {
     this.z = nextZ;
     this.y = getTerrainHeight(this.x, this.z);
     const slope = getTerrainPitchRoll(this.x, this.z, this.heading, this.isTwoWheeler() ? 1.15 : 2.2);
-    const slLerp = Math.min(1, dt * 13);
+    const slLerp = expAlpha(13);
     this.slopePitch += (slope.pitch - this.slopePitch) * slLerp;
     this.slopeRoll += (slope.roll - this.slopeRoll) * slLerp;
     this.speed = this.vx * nFwdX + this.vz * nFwdZ;
@@ -771,18 +823,18 @@ export class CarController {
     let roll = 0;
     let pitch = 0;
     if (this.isBicycle()) {
-      roll = THREE.MathUtils.clamp(steerInput * speedFactor * 0.26, -0.28, 0.28);
+      roll = THREE.MathUtils.clamp(this.steerSmoothed * speedFactor * 0.26, -0.28, 0.28);
       pitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.05);
     } else if (this.isTwoWheeler()) {
-      roll = THREE.MathUtils.clamp(steerInput * speedFactor * 0.44 + vLat * 0.02, -0.46, 0.46);
+      roll = THREE.MathUtils.clamp(this.steerSmoothed * speedFactor * 0.44 + vLat * 0.02, -0.46, 0.46);
       const wheelie = this.isBoosting && vFwd > 8 ? 0.16 : 0;
       pitch = THREE.MathUtils.clamp(-accel * 0.0032 + wheelie, -0.09, 0.22);
     } else {
-      roll = THREE.MathUtils.clamp(-vLat * 0.014 - steerInput * speedFactor * 0.056, -0.125, 0.125);
+      roll = THREE.MathUtils.clamp(-vLat * 0.014 - this.steerSmoothed * speedFactor * 0.056, -0.125, 0.125);
       pitch = THREE.MathUtils.clamp(-accel * 0.0030 - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
     }
-    this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * Math.min(1, dt * 10);
-    this.bodyPivot.rotation.x += (pitch - this.bodyPivot.rotation.x) * Math.min(1, dt * 11);
+    this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * expAlpha(10);
+    this.bodyPivot.rotation.x += (pitch - this.bodyPivot.rotation.x) * expAlpha(11);
     const speedBump =
       Math.abs(this.speed) > 4
         ? Math.sin(elapsed * (12 + Math.min(22, Math.abs(this.speed) * 0.45))) *
@@ -791,7 +843,7 @@ export class CarController {
     const squatY = this.isBicycle()
       ? speedBump * 0.6
       : THREE.MathUtils.clamp(-Math.abs(accel) * 0.00065, -0.032, 0) + speedBump;
-    this.bodyPivot.position.y += (squatY - this.bodyPivot.position.y) * Math.min(1, dt * 14);
+    this.bodyPivot.position.y += (squatY - this.bodyPivot.position.y) * expAlpha(14);
 
     for (const pivot of this.frontWheelPivots) {
       pivot.rotation.y = -this.steerAngle * (this.isTwoWheeler() ? 1.15 : 1.0);

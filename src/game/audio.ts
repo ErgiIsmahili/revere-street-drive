@@ -26,6 +26,8 @@ export class DrivingAudio {
   private radioStation: RadioStation = 'off';
   private radioInterval: number | null = null;
   private radioStep = 0;
+  private lastGear = 0;
+  private shiftPopTimer = 0;
 
   public isEnabled(): boolean {
     return this.enabled;
@@ -404,14 +406,36 @@ export class DrivingAudio {
     const hi = gearBounds[gear + 1];
     const gearRpm = mph < 2 ? 0 : 0.25 + 0.75 * Math.min(1, (mph - lo) / Math.max(1, hi - lo));
     const overall = Math.min(mph / 185, 1.15);
+
+    if (gear > this.lastGear && mph > 28) {
+      // Brief ignition-cut dip + subtle exhaust burble pop on upshifts!
+      this.shiftPopTimer = 0.09;
+      const popOsc = this.ctx.createOscillator();
+      const popGain = this.ctx.createGain();
+      popOsc.type = 'triangle';
+      popOsc.frequency.setValueAtTime(vehicleKind === 'motorcycle' ? 135 : 95, now);
+      popOsc.frequency.exponentialRampToValueAtTime(vehicleKind === 'motorcycle' ? 75 : 55, now + 0.085);
+      popGain.gain.setValueAtTime(0.04, now);
+      popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      popOsc.connect(popGain);
+      popGain.connect(this.ctx.destination);
+      popOsc.start(now);
+      popOsc.stop(now + 0.095);
+    }
+    this.lastGear = gear;
+    if (this.shiftPopTimer > 0) {
+      this.shiftPopTimer = Math.max(0, this.shiftPopTimer - 0.016);
+    }
+    const shiftDip = this.shiftPopTimer > 0 ? 0.62 : 1.0;
+
     const pitchMult = vehicleKind === 'motorcycle' ? 1.55 : 1.0;
-    const baseFreq = (52 + gearRpm * 130 + overall * 45 + (isBoosting ? 28 : 0)) * pitchMult;
+    const baseFreq = (52 + gearRpm * 130 + overall * 45 + (isBoosting ? 28 : 0)) * pitchMult * (this.shiftPopTimer > 0 ? 0.92 : 1.0);
     this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.05);
     this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.05);
     this.engineGain.gain.setTargetAtTime(
-      (vehicleKind === 'motorcycle' ? 0.026 : 0.03) + overall * 0.038 + gearRpm * 0.012,
+      ((vehicleKind === 'motorcycle' ? 0.026 : 0.03) + overall * 0.038 + gearRpm * 0.012) * shiftDip,
       now,
-      0.07
+      0.045
     );
     this.driftGain.gain.setTargetAtTime(isDrifting && mph > 14 ? 0.055 : 0, now, 0.06);
   }
