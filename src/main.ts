@@ -792,6 +792,13 @@ async function bootstrap(): Promise<void> {
   };
   const parkedCarPosScratch = { x: 0, z: 0 };
 
+  if (bench.enabled) {
+    await Promise.race([
+      car.getModelReadyPromise(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 2000)),
+    ]);
+  }
+
   bench.attach(renderer, {
     teleportToLandmark: (id: string) => {
       const lm = REVERE_LANDMARKS.find((l) => l.id === id);

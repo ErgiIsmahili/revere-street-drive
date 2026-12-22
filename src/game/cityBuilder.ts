@@ -2939,7 +2939,8 @@ function buildParkTrees(
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   foliageTex: THREE.CanvasTexture,
-  chunkMgr: SpatialChunkManager
+  chunkMgr: SpatialChunkManager,
+  windTimeUniform: { value: number }
 ): void {
   const spots: [number, number, number][] = [];
   let seed = 9001;
@@ -3023,6 +3024,29 @@ function buildParkTrees(
     roughness: 0.82,
     metalness: 0.02,
   });
+  crownMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = windTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uWindTime;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float windH = clamp((position.y - 2.2) * 0.22, 0.0, 1.0);
+        vec3 instOrigin = vec3(0.0);
+        #ifdef USE_INSTANCING
+          instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        #endif
+        float phase = uWindTime * 1.65 + (instOrigin.x + position.x) * 0.23 + (instOrigin.z + position.z) * 0.19;
+        float sway = sin(phase) * 0.14 + cos(phase * 1.7 + 0.6) * 0.05;
+        transformed.x += sway * windH;
+        transformed.z += sway * 0.65 * windH;`
+      );
+  };
+  crownMat.customProgramCacheKey = () => 'revere-tree-wind-v1';
 
   const canopyTints = [
     0xd8ebd0,
@@ -3062,6 +3086,230 @@ function buildParkTrees(
     receiveShadow: true,
     useColors: true,
   });
+}
+
+/**
+ * Adds spatially chunked hero street clutter along Revere Beach, Broadway, and major arteries:
+ * Revere Beach elevated lifeguard towers, MBTA glass bus shelters, USPS blue mailboxes,
+ * and street trash receptacles (all verified clear of roads & buildings).
+ */
+function buildHeroStreetClutter(
+  parent: THREE.Group,
+  roadGrid: RoadClearanceGrid,
+  collider: SpatialColliderGrid,
+  chunkMgr: SpatialChunkManager
+): void {
+  const metalBuf = createBuffers();
+  const whiteWoodBuf = createBuffers();
+  const redAccentBuf = createBuffers();
+  const blueMailBuf = createBuffers();
+  const glassBuf = createBuffers();
+
+  const mat4 = new THREE.Matrix4();
+  const rot4 = new THREE.Matrix4();
+  const trans4 = new THREE.Matrix4();
+  const part4 = new THREE.Matrix4();
+  const addBox = (
+    buf: ReturnType<typeof createBuffers>,
+    w: number,
+    h: number,
+    d: number,
+    lx: number,
+    ly: number,
+    lz: number,
+    wx: number,
+    wz: number,
+    yaw: number
+  ) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    part4.makeTranslation(lx, ly, lz);
+    rot4.makeRotationY(yaw);
+    trans4.makeTranslation(wx, 0, wz);
+    mat4.copy(trans4).multiply(rot4).multiply(part4);
+    appendGeometryToBuffers(buf, g, mat4);
+    g.dispose();
+  };
+
+  // 1. Revere Beach Lifeguard Towers along the sandy shoreline
+  for (let z = -1480; z <= 1480; z += 250) {
+    const lx = getCoastXAtZ(z) - 21;
+    if (isOceanCoordinate(lx, z)) continue;
+    const yaw = -Math.PI * 0.5; // face ocean (+X)
+    // 4 stilted wooden legs + cross bracing
+    for (const sx of [-0.95, 0.95]) {
+      for (const sz of [-0.95, 0.95]) {
+        addBox(whiteWoodBuf, 0.14, 2.35, 0.14, sx, 1.18, sz, lx, z, yaw);
+      }
+    }
+    // Elevated deck + railing + seat + ladder
+    addBox(whiteWoodBuf, 2.3, 0.14, 2.3, 0, 2.28, 0, lx, z, yaw);
+    addBox(whiteWoodBuf, 2.3, 0.85, 0.1, 0, 2.75, 1.1, lx, z, yaw);
+    addBox(whiteWoodBuf, 0.1, 0.85, 2.3, -1.1, 2.75, 0, lx, z, yaw);
+    addBox(whiteWoodBuf, 0.1, 0.85, 2.3, 1.1, 2.75, 0, lx, z, yaw);
+    // Corner roof posts + red rescue pitched roof + rescue buoy box
+    for (const sx of [-1.05, 1.05]) {
+      for (const sz of [-1.05, 1.05]) {
+        addBox(whiteWoodBuf, 0.1, 1.85, 0.1, sx, 3.25, sz, lx, z, yaw);
+      }
+    }
+    addBox(redAccentBuf, 2.65, 0.22, 2.65, 0, 4.24, 0, lx, z, yaw);
+    addBox(redAccentBuf, 0.95, 0.26, 0.12, 0, 2.68, -1.14, lx, z, yaw);
+    collider.add({
+      minX: lx - 1.2,
+      maxX: lx + 1.2,
+      minZ: z - 1.2,
+      maxZ: z + 1.2,
+      pts: [
+        [lx - 1.2, z - 1.2],
+        [lx + 1.2, z - 1.2],
+        [lx + 1.2, z + 1.2],
+        [lx - 1.2, z + 1.2],
+      ],
+    });
+  }
+
+  // 2. MBTA Glass Bus Shelters, USPS Blue Mailboxes & Trash Bins along major sidewalks
+  const placed: [number, number][] = [];
+  const tooClose = (x: number, z: number, minD: number): boolean => {
+    const d2 = minD * minD;
+    for (let i = 0; i < placed.length; i++) {
+      const dx = placed[i][0] - x;
+      const dz = placed[i][1] - z;
+      if (dx * dx + dz * dz < d2) return true;
+    }
+    return false;
+  };
+
+  for (const r of REVERE_CITY.roads) {
+    if (r.t > 1 || r.p.length < 3) continue;
+    const isHeroCorridor = /broadway|revere beach|beach st|squire|north shore/i.test(r.n || '');
+    if (!isHeroCorridor) continue;
+    const hw = getEffectiveRoadWidth(r) * 0.5;
+    let distAcc = 45;
+    for (let i = 0; i < r.p.length - 1; i++) {
+      const a = r.p[i];
+      const b = r.p[i + 1];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const segLen = Math.hypot(dx, dz);
+      if (segLen < 8) continue;
+      distAcc += segLen;
+      if (distAcc < 95) continue;
+      distAcc = 0;
+
+      const tx = dx / segLen;
+      const tz = dz / segLen;
+      const nx = -tz;
+      const nz = tx;
+      const side = i % 2 === 0 ? 1 : -1;
+      const offset = hw + 2.05;
+      const px = a[0] + dx * 0.5 + nx * side * offset;
+      const pz = a[1] + dz * 0.5 + nz * side * offset;
+
+      if (isOceanCoordinate(px, pz)) continue;
+      if (roadGrid.minCurbClearance(px, pz) < 1.35) continue;
+      if (collider.resolveCircle(px, pz, 1.6).hit) continue;
+      if (tooClose(px, pz, 58)) continue;
+
+      const yaw = Math.atan2(tx, tz) + (side > 0 ? 0 : Math.PI);
+      placed.push([px, pz]);
+
+      if (placed.length % 3 === 0) {
+        // MBTA Bus Shelter (dark steel frame + glass back/sides + sloped canopy + bench)
+        addBox(metalBuf, 0.1, 2.4, 0.1, -1.65, 1.44, -0.55, px, pz, yaw);
+        addBox(metalBuf, 0.1, 2.4, 0.1, 1.65, 1.44, -0.55, px, pz, yaw);
+        addBox(metalBuf, 0.1, 2.35, 0.1, -1.65, 1.42, 0.55, px, pz, yaw);
+        addBox(metalBuf, 0.1, 2.35, 0.1, 1.65, 1.42, 0.55, px, pz, yaw);
+        addBox(metalBuf, 3.6, 0.14, 1.45, 0, 2.66, 0, px, pz, yaw);
+        // Bench inside shelter
+        addBox(metalBuf, 2.2, 0.08, 0.44, 0, 0.72, -0.18, px, pz, yaw);
+        addBox(metalBuf, 0.08, 0.46, 0.36, -0.9, 0.47, -0.18, px, pz, yaw);
+        addBox(metalBuf, 0.08, 0.46, 0.36, 0.9, 0.47, -0.18, px, pz, yaw);
+        // Tinted glass walls
+        addBox(glassBuf, 3.2, 2.05, 0.05, 0, 1.48, -0.55, px, pz, yaw);
+        addBox(glassBuf, 0.05, 2.05, 1.05, -1.65, 1.48, 0, px, pz, yaw);
+        // Blue MBTA header stripe
+        addBox(blueMailBuf, 3.55, 0.16, 0.12, 0, 2.52, 0.68, px, pz, yaw);
+        collider.add({
+          minX: px - 0.85,
+          maxX: px + 0.85,
+          minZ: pz - 0.85,
+          maxZ: pz + 0.85,
+          pts: [
+            [px - 0.85, pz - 0.85],
+            [px + 0.85, pz - 0.85],
+            [px + 0.85, pz + 0.85],
+            [px - 0.85, pz + 0.85],
+          ],
+        });
+      } else if (placed.length % 3 === 1) {
+        // USPS Blue Collection Mailbox
+        addBox(blueMailBuf, 0.58, 0.96, 0.56, 0, 0.92, 0, px, pz, yaw);
+        addBox(blueMailBuf, 0.56, 0.18, 0.54, 0, 1.44, 0, px, pz, yaw);
+        for (const sx of [-0.22, 0.22]) {
+          for (const sz of [-0.22, 0.22]) {
+            addBox(metalBuf, 0.06, 0.24, 0.06, sx, 0.36, sz, px, pz, yaw);
+          }
+        }
+        addBox(whiteWoodBuf, 0.46, 0.16, 0.04, 0, 1.08, 0.29, px, pz, yaw);
+      } else {
+        // Dark ribbed street trash receptacle
+        addBox(metalBuf, 0.56, 0.92, 0.56, 0, 0.70, 0, px, pz, yaw);
+        addBox(metalBuf, 0.62, 0.14, 0.62, 0, 1.20, 0, px, pz, yaw);
+      }
+    }
+  }
+
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: 0x262d36,
+    roughness: 0.45,
+    metalness: 0.68,
+  });
+  const whiteWoodMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.72,
+    metalness: 0.05,
+  });
+  const redMat = new THREE.MeshStandardMaterial({
+    color: 0xc81e2b,
+    roughness: 0.46,
+    metalness: 0.12,
+  });
+  const blueMat = new THREE.MeshStandardMaterial({
+    color: 0x18488a,
+    roughness: 0.36,
+    metalness: 0.38,
+  });
+  const shelterGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xaad4e8,
+    roughness: 0.08,
+    metalness: 0.15,
+    transparent: true,
+    opacity: 0.46,
+    clearcoat: 1.0,
+  });
+
+  const opts = { chunkSize: 320, maxDist: 280, shadowDist: 85, castShadow: true, receiveShadow: true };
+  if (metalBuf.positions.length > 0) {
+    buildChunkedBufferMeshes(metalBuf, metalMat, parent, chunkMgr, finalizeGeometry, opts);
+  }
+  if (whiteWoodBuf.positions.length > 0) {
+    buildChunkedBufferMeshes(whiteWoodBuf, whiteWoodMat, parent, chunkMgr, finalizeGeometry, opts);
+  }
+  if (redAccentBuf.positions.length > 0) {
+    buildChunkedBufferMeshes(redAccentBuf, redMat, parent, chunkMgr, finalizeGeometry, opts);
+  }
+  if (blueMailBuf.positions.length > 0) {
+    buildChunkedBufferMeshes(blueMailBuf, blueMat, parent, chunkMgr, finalizeGeometry, opts);
+  }
+  if (glassBuf.positions.length > 0) {
+    buildChunkedBufferMeshes(glassBuf, shelterGlassMat, parent, chunkMgr, finalizeGeometry, {
+      chunkSize: 320,
+      maxDist: 260,
+      castShadow: false,
+      receiveShadow: false,
+    });
+  }
 }
 
 /**
@@ -3879,7 +4127,9 @@ export async function buildRevereWorld(
   buildParkedCars(group, roadGrid, collider, chunkMgr);
 
   const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr);
-  buildParkTrees(group, roadGrid, collider, foliageTex, chunkMgr);
+  const windTimeUniform = { value: 0 };
+  buildParkTrees(group, roadGrid, collider, foliageTex, chunkMgr, windTimeUniform);
+  buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
   buildAuditedFencesAndBarriers(group, collider, chunkMgr);
 
   const beaconsGroup = buildLandmarkBeacons();
@@ -3968,6 +4218,7 @@ export async function buildRevereWorld(
       }
     }
     oceanShader.uniforms.uTime.value = elapsed;
+    windTimeUniform.value = elapsed;
     parksAndCourts.updateNets(dt);
     trafficSignals.update(elapsed);
 

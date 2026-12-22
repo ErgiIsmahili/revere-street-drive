@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { REVERE_CITY, RoadData, getEffectiveRoadWidth } from '../data/revereCity';
+import { assetManager } from './assetManager';
 
 export interface TrafficCar {
   mesh: THREE.Group;
+  bodyHolder: THREE.Group;
   shadowMeshes: THREE.Mesh[];
+  mixer?: THREE.AnimationMixer;
   road: RoadData;
   segIdx: number;
   t: number;
@@ -19,6 +22,7 @@ export interface TrafficCar {
   headlightBeam: THREE.Mesh;
   isBus: boolean;
   isSuv: boolean;
+  isTruck: boolean;
   colorHex: number;
   lastShadowOn: boolean;
 }
@@ -230,12 +234,14 @@ export class TrafficSystem {
     for (let i = 0; i < count; i++) {
       const road = goodRoads[i % goodRoads.length];
       const isBus = i === 0 || i === 10 || i === 22;
-      const isSuv = !isBus && i % 3 === 0;
-      const tpl = isBus ? busTpl : isSuv ? suvTpl : sedanTpl;
+      const isTruck = !isBus && i % 6 === 1;
+      const isSuv = !isBus && !isTruck && i % 3 === 0;
+      const tpl = isBus ? busTpl : isSuv || isTruck ? suvTpl : sedanTpl;
       const colorIdx = i % TRAFFIC_COLORS.length;
       const colorHex = TRAFFIC_COLORS[colorIdx];
 
       const group = new THREE.Group();
+      const bodyHolder = new THREE.Group();
       const body = new THREE.Mesh(tpl.bodyGeom, isBus ? busPaintMat : paintMats[colorIdx]);
       body.castShadow = true;
       body.receiveShadow = true;
@@ -247,36 +253,71 @@ export class TrafficSystem {
       const lightsH = new THREE.Mesh(tpl.headlightGeom, hlMat);
       const lightsT = new THREE.Mesh(tpl.taillightGeom, tlMat);
 
+      bodyHolder.add(body, cabin, trim, wheels, rims, lightsH, lightsT);
+
       const headlightBeam = new THREE.Mesh(tpl.beamGeom, this.beamMat);
       headlightBeam.position.set(0, 0.2, tpl.beamZ);
       headlightBeam.visible = false;
 
-      group.add(body, cabin, trim, wheels, rims, lightsH, lightsT, headlightBeam);
+      group.add(bodyHolder, headlightBeam);
       this.group.add(group);
 
       const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
       const segIdx = Math.floor((i * 3) % Math.max(1, road.p.length - 1));
       this.cars.push({
         mesh: group,
+        bodyHolder,
         shadowMeshes: [body],
         road,
         segIdx,
         t: (i * 0.27) % 1,
         dir,
-        baseSpeed: isBus ? 10.5 : 12.5 + (i % 5) * 1.6,
+        baseSpeed: isBus ? 10.5 : isTruck ? 11.4 : 12.5 + (i % 5) * 1.6,
         currentSpeed: 12,
         laneOffset: Math.min(2.8, getEffectiveRoadWidth(road) * 0.2),
         x: road.p[segIdx][0],
         z: road.p[segIdx][1],
         heading: 0,
-        radius: isBus ? 2.5 : 1.7,
+        radius: isBus ? 2.5 : isTruck ? 2.0 : 1.7,
         headlightBeam,
         isBus,
         isSuv,
+        isTruck,
         colorHex,
         lastShadowOn: true,
       });
     }
+
+    // Upgrade designated delivery trucks to real 3D GLB models asynchronously (keeps procedural fallback offline)
+    void assetManager.loadGLB('delivery_truck', './models/delivery_truck.glb').then((asset) => {
+      if (!asset) return;
+      for (const car of this.cars) {
+        if (!car.isTruck) continue;
+        const truck = assetManager.cloneStatic(asset);
+        truck.rotation.y = Math.PI; // CesiumMilkTruck faces +Z -> rotate to -Z forward
+        truck.scale.setScalar(0.98);
+        truck.position.set(0, 0.16, 0);
+        const shadows: THREE.Mesh[] = [];
+        truck.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) {
+            const m = o as THREE.Mesh;
+            m.castShadow = car.lastShadowOn;
+            m.receiveShadow = true;
+            shadows.push(m);
+          }
+        });
+        car.mesh.remove(car.bodyHolder);
+        car.bodyHolder = truck;
+        car.shadowMeshes = shadows;
+        car.mesh.add(truck);
+        if (asset.animations.length > 0) {
+          const mixer = new THREE.AnimationMixer(truck);
+          const action = mixer.clipAction(asset.animations[0]);
+          action.play();
+          car.mixer = mixer;
+        }
+      }
+    });
 
     scene.add(this.group);
   }
@@ -369,6 +410,9 @@ export class TrafficSystem {
       if (visible) {
         c.mesh.position.set(c.x, 0, c.z);
         c.mesh.rotation.y = -c.heading;
+        if (c.mixer && c.currentSpeed > 0.2) {
+          c.mixer.update(dt * (c.currentSpeed / 6.5));
+        }
         const shouldCast = pdSq < this.maxShadowDistSq;
         if (shouldCast !== c.lastShadowOn) {
           c.lastShadowOn = shouldCast;

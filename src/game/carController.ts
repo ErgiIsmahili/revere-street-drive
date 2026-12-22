@@ -3,6 +3,7 @@ import { REVERE_CITY, isOceanCoordinate } from '../data/revereCity';
 import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
+import { assetManager } from './assetManager';
 
 export type { CarModelId } from './carModels';
 
@@ -20,6 +21,18 @@ interface CarSpec {
 }
 
 const CAR_SPECS: Record<CarModelId, CarSpec> = {
+  ferrari458: {
+    name: 'Ferrari 458 Italia',
+    bodyColor: 0xc8102e, // Rosso Corsa Metallic
+    underglowColor: 0xff3b30,
+    maxSpeed: 88.5, // ~198 mph real top speed (~222 mph w/ nitro)
+    accel: 46,
+    grip: 9.2,
+    turnRate: 2.65,
+    paintRoughness: 0.12,
+    plate: '458 RVR',
+    body: CAR_BODIES.ferrari458,
+  },
   porsche911: {
     name: 'Porsche 911 Carrera',
     bodyColor: 0xc5ccd6, // GT Silver Metallic
@@ -71,10 +84,15 @@ export class CarController {
   public isBoosting = false;
   public inWater = false;
 
-  private modelId: CarModelId = 'porsche911';
+  private modelId: CarModelId = 'ferrari458';
+  private modelLoadGen = 0;
+  private modelReadyPromise: Promise<void> = Promise.resolve();
+  private paintMat: THREE.MeshPhysicalMaterial | null = null;
   private frontWheelPivots: THREE.Group[] = [];
-  private wheelMeshes: THREE.Mesh[] = [];
+  private wheelMeshes: THREE.Object3D[] = [];
   private brakeLightsMat: THREE.MeshBasicMaterial | null = null;
+  private glbBrakeMat: THREE.MeshStandardMaterial | null = null;
+  private glbHeadlightMat: THREE.MeshStandardMaterial | null = null;
   private headlightBeams: THREE.Mesh[] = [];
   private underglowMesh: THREE.Mesh | null = null;
   private exhaustFlames: THREE.Mesh[] = [];
@@ -112,7 +130,17 @@ export class CarController {
     this.initSmokePool();
     this.initSkidPool();
     this.initNavArrow();
-    this.setCarModel('porsche911');
+    this.setCarModel('ferrari458');
+  }
+
+  public getModelReadyPromise(): Promise<void> {
+    return this.modelReadyPromise;
+  }
+
+  public setPaintColor(hex: number): void {
+    if (this.paintMat) {
+      this.paintMat.color.setHex(hex);
+    }
   }
 
   private initSmokePool(): void {
@@ -167,8 +195,9 @@ export class CarController {
     this.group.add(this.navArrow);
   }
 
-  public setCarModel(id: CarModelId): void {
+  public setCarModel(id: CarModelId, customPaintHex?: number): void {
     this.modelId = id;
+    const loadGen = ++this.modelLoadGen;
     const spec = CAR_SPECS[id];
     const d = spec.body;
     const L = d.length;
@@ -182,21 +211,27 @@ export class CarController {
     this.headlightBeams = [];
     this.exhaustFlames = [];
     this.underglowMesh = null;
+    this.glbBrakeMat = null;
+    this.glbHeadlightMat = null;
 
     // Metallic clearcoat paint reflecting the live sky environment map
     const paintMat = new THREE.MeshPhysicalMaterial({
-      color: spec.bodyColor,
+      color: customPaintHex ?? spec.bodyColor,
       roughness: spec.paintRoughness,
-      metalness: 0.65,
+      metalness: id === 'ferrari458' ? 0.72 : 0.65,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
+      clearcoatRoughness: 0.045,
+      envMapIntensity: 1.6,
     });
+    this.paintMat = paintMat;
+
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0x0b1520,
       roughness: 0.04,
       metalness: 0.92,
       clearcoat: 1.0,
       side: THREE.DoubleSide,
+      envMapIntensity: 1.7,
     });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.58, metalness: 0.3 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe6edf5, roughness: 0.14, metalness: 0.95 });
@@ -204,13 +239,14 @@ export class CarController {
     this.brakeLightsMat = new THREE.MeshBasicMaterial({ color: 0xcc1d28 });
 
     // Grounded contact shadow
+    const contactShadowMat = new THREE.MeshBasicMaterial({
+      map: createRadialGradientTexture('rgba(0,0,0,0.78)', 'rgba(0,0,0,0.42)', 'rgba(0,0,0,0)'),
+      transparent: true,
+      depthWrite: false,
+    });
     const contactShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(W * 1.42, L * 1.18),
-      new THREE.MeshBasicMaterial({
-        map: createRadialGradientTexture('rgba(0,0,0,0.78)', 'rgba(0,0,0,0.42)', 'rgba(0,0,0,0)'),
-        transparent: true,
-        depthWrite: false,
-      })
+      contactShadowMat
     );
     contactShadow.rotation.x = -Math.PI / 2;
     contactShadow.position.y = 0.165;
@@ -232,9 +268,11 @@ export class CarController {
     this.underglowMesh.position.y = 0.17;
     this.bodyPivot.add(this.underglowMesh);
 
-    // Sculpted high-detail hero body (Porsche 911 Carrera / Toyota Camry XSE)
+    // Sculpted procedural hero body (instant frame-1 display & offline fallback)
+    const fallbackHolder = new THREE.Group();
+    this.bodyPivot.add(fallbackHolder);
     const built = buildCarBody(
-      this.bodyPivot,
+      fallbackHolder,
       d,
       {
         paint: paintMat,
@@ -247,14 +285,118 @@ export class CarController {
       spec.plate
     );
     for (const w of built.wheels) {
-      this.wheelMeshes.push(w.tire as THREE.Mesh);
+      this.wheelMeshes.push(w.tire);
       if (w.front) this.frontWheelPivots.push(w.pivot);
+    }
+
+    // Upgrade Ferrari 458 Italia to real Draco-compressed 3D GLB model with clearcoat paint & spinning wheels
+    if (id === 'ferrari458') {
+      this.modelReadyPromise = Promise.all([
+        assetManager.loadGLB('ferrari', './models/ferrari.glb'),
+        assetManager.loadTexture('./models/ferrari_ao.png'),
+      ]).then(([asset, aoTex]) => {
+        if (loadGen !== this.modelLoadGen || !asset) return;
+        const glbRoot = assetManager.cloneStatic(asset);
+        glbRoot.scale.setScalar(1.04);
+        glbRoot.position.set(0, 0.16, 0.08);
+
+        const glbGlassMat = new THREE.MeshPhysicalMaterial({
+          color: 0x09131e,
+          metalness: 0.28,
+          roughness: 0.04,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          transparent: true,
+          opacity: 0.72,
+          envMapIntensity: 1.85,
+        });
+        const glbBrakeMat = new THREE.MeshStandardMaterial({
+          color: 0xb80e1c,
+          emissive: 0xff1e2e,
+          emissiveIntensity: 1.25,
+          roughness: 0.14,
+          metalness: 0.2,
+        });
+        const glbHeadMat = new THREE.MeshStandardMaterial({
+          color: 0xfff8e6,
+          emissive: 0xfff0cc,
+          emissiveIntensity: 1.4,
+          roughness: 0.1,
+          metalness: 0.1,
+        });
+        this.glbBrakeMat = glbBrakeMat;
+        this.glbHeadlightMat = glbHeadMat;
+
+        glbRoot.traverse((obj) => {
+          if (!(obj as THREE.Mesh).isMesh) return;
+          const mesh = obj as THREE.Mesh;
+          const m = mesh.material as THREE.MeshStandardMaterial | undefined;
+          const matName = m?.name || '';
+          const nodeName = mesh.name || '';
+          const isExterior =
+            matName === 'Body_Color' ||
+            nodeName === 'body' ||
+            matName === 'Tires' ||
+            /wheel|rim|tire/i.test(nodeName);
+          mesh.castShadow = isExterior;
+          mesh.receiveShadow = true;
+          if (matName === 'Body_Color' || nodeName === 'body') {
+            mesh.material = paintMat;
+          } else if (matName === 'Glass_Gray' || nodeName === 'glass') {
+            mesh.material = glbGlassMat;
+          } else if (matName === 'Taillight_Glass' || nodeName === 'lights_red') {
+            mesh.material = glbBrakeMat;
+          } else if (matName === 'Projector_Glass' || matName === 'Turn_Signal_LED') {
+            mesh.material = glbHeadMat;
+          } else if (m && m.isMeshStandardMaterial) {
+            m.envMapIntensity = Math.max(m.envMapIntensity ?? 1, 1.35);
+          }
+        });
+
+        // Wire real steering pivots (front) & wheel rotation (all 4) on ferrari.glb
+        const glbFrontPivots: THREE.Group[] = [];
+        const glbWheels: THREE.Object3D[] = [];
+        for (const wName of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'] as const) {
+          const wObj = glbRoot.getObjectByName(wName);
+          if (!wObj || !wObj.parent) continue;
+          if (wName === 'wheel_fl' || wName === 'wheel_fr') {
+            const steerPivot = new THREE.Group();
+            steerPivot.name = `${wName}_steer_pivot`;
+            steerPivot.position.copy(wObj.position);
+            wObj.parent.add(steerPivot);
+            wObj.position.set(0, 0, 0);
+            steerPivot.add(wObj);
+            glbFrontPivots.push(steerPivot);
+          }
+          glbWheels.push(wObj);
+        }
+
+        if (aoTex) {
+          contactShadowMat.map = aoTex;
+          contactShadowMat.blending = THREE.MultiplyBlending;
+          contactShadowMat.premultipliedAlpha = false;
+          contactShadowMat.transparent = true;
+          contactShadowMat.opacity = 0.88;
+          contactShadowMat.needsUpdate = true;
+          contactShadow.geometry.dispose();
+          contactShadow.geometry = new THREE.PlaneGeometry(2.68, 5.25);
+        }
+
+        this.bodyPivot.remove(fallbackHolder);
+        this.bodyPivot.add(glbRoot);
+        if (glbWheels.length > 0) {
+          this.frontWheelPivots = glbFrontPivots;
+          this.wheelMeshes = glbWheels;
+        }
+      });
+    } else {
+      this.modelReadyPromise = Promise.resolve();
     }
 
     // Twin nitro exhaust flames aligned to each model's sculpted chrome sport exhaust tips
     const flameGeom = new THREE.ConeGeometry(0.13, 1.05, 8);
     flameGeom.rotateX(Math.PI / 2);
-    const pipeX = id === 'porsche911' ? 0.42 : 0.56;
+    const pipeX = id === 'ferrari458' ? 0.16 : id === 'porsche911' ? 0.42 : 0.56;
     for (const sx of [-pipeX, pipeX]) {
       const flame = new THREE.Mesh(
         flameGeom,
@@ -305,6 +447,9 @@ export class CarController {
       beam.visible = nightLevel > 0.02;
     }
     this.carHeadLight.intensity = nightLevel * 38;
+    if (this.glbHeadlightMat) {
+      this.glbHeadlightMat.emissiveIntensity = 1.1 + nightLevel * 2.8;
+    }
     if (this.underglowMesh) {
       (this.underglowMesh.material as THREE.MeshBasicMaterial).opacity =
         nightLevel > 0.25 ? 0.55 : nightLevel > 0.05 ? 0.25 : 0.06;
@@ -470,6 +615,9 @@ export class CarController {
     const braking = (inputs.backward && vFwd > 0.4) || inputs.handbrake;
     if (this.brakeLightsMat) {
       this.brakeLightsMat.color.setHex(braking ? 0xff3844 : 0xcc1d28);
+    }
+    if (this.glbBrakeMat) {
+      this.glbBrakeMat.emissiveIntensity = braking ? 3.4 : 1.15;
     }
     this.carTailLight.intensity = braking ? 12 : 3.2;
 

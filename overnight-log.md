@@ -9,7 +9,7 @@
 - [x] **Cycle 4:** Startup speedup (`willReadFrequently`, unused bumpMap removal, faster normal baking) + Graphics Quality Presets (`Low / Medium / High / Ultra`)
 - [x] **Cycle 5:** GLTF/GLB Asset Pipeline (`AssetManager.ts` with `GLTFLoader` + `DRACOLoader` + `MeshoptDecoder` + Instanced GLB helper) + curated CC0 `.glb` models in `public/models/` with procedural fallbacks
 - [x] **Cycle 6:** Next-Gen Lighting, HDRI PMREM environment, physical coastal Rayleigh/Mie sky & aerial haze, tight player-locked PCFSoft shadows, cobra-head streetlights & auto-fading beacons
-- [ ] **Cycle 7:** Hero 3D GLB Vehicles (clearcoat, glass, chrome, lights, spinning wheels), Animated Characters, Instanced 3D Trees with wind sway & Street Clutter
+- [x] **Cycle 7:** Hero 3D GLB Vehicles (clearcoat, glass, chrome, lights, spinning wheels), Animated Characters, Instanced 3D Trees with wind sway & Street Clutter
 - [ ] **Cycle 8:** Architectural Depth (interior mapping shader on windows, contact AO), PBR Roads (tire wear & wet-road puddle reflections), & Selective Bloom/Post-Processing polish
 - [ ] **Cycle 9:** Playable Basketball Overhaul (real 3D rim/backboard/net physics, live rebounds, dynamic court camera, layups/dunks, 1v1 AI defender, 3-Point Contest & Around the World)
 - [ ] **Cycle 10:** Playable Tennis Engine & AI across all 8 Revere Courts (auto-racket, Tennis HUD, topspin/slice/lob Magnus physics, net-tape & line-call detection, AI opponent & match scoring)
@@ -118,3 +118,20 @@
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Visual Verification:** Verified arched cobra-head streetlights, clean City Hall view without beacon wash, and backlit Golden Hour sunset sky on Revere Beach Blvd.
 - **Next Recommended Task:** **Cycle 7 — Hero 3D GLB Vehicles (Ferrari 458 Italia), Delivery Trucks, Rigged Skeletal Characters, Wind-Sway Trees & Hero Street Clutter**.
+
+---
+
+## Cycle 7 — Hero 3D GLB Vehicles, Rigged Characters, Wind-Sway Foliage & Street Clutter
+- **Status:** PASS
+- **Changes:**
+  - Upgraded player hero vehicle to real 3D Draco-compressed **Ferrari 458 Italia** (`public/models/ferrari.glb` + `ferrari_ao.png`) in [`src/game/carController.ts`](src/game/carController.ts), [`src/game/carModels.ts`](src/game/carModels.ts), and [`index.html`](index.html), featuring Rosso Corsa clearcoat `MeshPhysicalMaterial`, glossy tinted glass, reactive HDR brake/headlights, steering & spinning wheel nodes, `MultiplyBlending` under-car AO shadow, and instant procedural fallback.
+  - Upgraded delivery trucks in [`src/game/traffic.ts`](src/game/traffic.ts) to `delivery_truck.glb` with animated spinning wheels and procedural fallback.
+  - Upgraded 1-in-3 sidewalk pedestrians in [`src/game/npcs.ts`](src/game/npcs.ts) to rigged skeletal `pedestrian.glb` (`SkeletonUtils.clone()` + `AnimationMixer` + varied streetwear tints), slashing per-NPC draw calls from 18 → 1.
+  - Added GPU coastal wind-sway vertex shader to tree foliage crowns (`crownMat.onBeforeCompile`) and spatially chunked **Hero Street Clutter** (Revere Beach lifeguard towers, MBTA glass bus shelters, USPS blue mailboxes, trash bins) in [`src/game/cityBuilder.ts`](src/game/cityBuilder.ts).
+- **Metrics (Cycle 6 → Cycle 7):**
+  - `avgDrawCalls`: **1,003.8 → 884.0** (**-11.9%** — **-52.5% vs baseline!**)
+  - `wallLoadMs`: **35,425 → 28,244 ms** (**-49.8% vs baseline!**) | `startupMs`: **27,486 ms**
+  - `avgTriangles`: **931,940** (includes high-detail studio Ferrari 458 Spider with exterior-only shadow casting) | `geometries`: **1,205**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Visual Verification:** Visually inspected Broadway & Golden Hour Revere Beach screenshots; caught & fixed `ferrari_ao.png` blending (`MultiplyBlending`), confirmed grounded shadows, vivid Rosso Corsa clearcoat, and tinted GLB pedestrians.
+- **Next Recommended Task:** **Cycle 8 — Architectural Depth (Interior Mapping & Ground Contact AO), PBR Wet-Road Puddle Sheen & Selective Bloom Polish**.

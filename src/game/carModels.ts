@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type CarModelId = 'porsche911' | 'camry';
+export type CarModelId = 'ferrari458' | 'porsche911' | 'camry';
 
 export interface BodyDef {
   id: CarModelId;
@@ -34,6 +34,18 @@ export interface BuiltCar {
 }
 
 export const CAR_BODIES: Record<CarModelId, BodyDef> = {
+  ferrari458: {
+    id: 'ferrari458',
+    length: 4.58,
+    width: 1.96,
+    wheelR: 0.36,
+    wheelFracs: [0.22, 0.81],
+    headY: 0.68,
+    tailY: 0.82,
+    exhaustY: 0.34,
+    sportCalipers: true,
+    centerExhaust: true,
+  },
   porsche911: {
     id: 'porsche911',
     length: 4.52,
@@ -867,7 +879,7 @@ export function buildCarBody(
   mats: CarMats,
   plate: string
 ): BuiltCar {
-  if (def.id === 'porsche911') {
+  if (def.id === 'porsche911' || def.id === 'ferrari458') {
     return buildPorsche911(parent, def, mats, plate);
   }
   return buildToyotaCamry(parent, def, mats, plate);
