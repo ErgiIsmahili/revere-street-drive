@@ -26,6 +26,7 @@ import {
   createRealSandTextures,
   createResidentialAsphaltTexture,
   createRoadAsphaltTexture,
+  createShingleRoofTextures,
   createSidewalkTexture,
   createStripedAwningTexture,
   createTreeBarkTexture,
@@ -615,51 +616,7 @@ function appendTri(
   buf.indices.push(base, base + 1, base + 2);
 }
 
-function createShingleRoofTextures(): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#d4d4d4';
-  ctx.fillRect(0, 0, 256, 256);
-
-  const bc = document.createElement('canvas');
-  bc.width = 256;
-  bc.height = 256;
-  const bctx = bc.getContext('2d')!;
-  bctx.fillStyle = '#969696';
-  bctx.fillRect(0, 0, 256, 256);
-
-  // Crisp overlapping asphalt roof shingle courses (neutral grayscale so vertexColors tint cleanly!)
-  for (let y = 0; y < 256; y += 14) {
-    ctx.fillStyle = 'rgba(0,0,0,0.24)';
-    ctx.fillRect(0, y + 12, 256, 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.09)';
-    ctx.fillRect(0, y, 256, 2);
-    bctx.fillStyle = '#383838';
-    bctx.fillRect(0, y + 12, 256, 2);
-    bctx.fillStyle = '#d4d4d4';
-    bctx.fillRect(0, y, 256, 3);
-    const off = ((y / 14) % 2) * 14;
-    for (let x = off; x < 256; x += 28) {
-      ctx.fillStyle = 'rgba(0,0,0,0.18)';
-      ctx.fillRect(x, y, 2, 14);
-      bctx.fillStyle = '#4c4c4c';
-      bctx.fillRect(x, y, 2, 14);
-    }
-  }
-  const map = new THREE.CanvasTexture(c);
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-
-  const bumpMap = new THREE.CanvasTexture(bc);
-  bumpMap.wrapS = THREE.RepeatWrapping;
-  bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.anisotropy = 4;
-  return { map, bumpMap };
-}
+// Upgraded 512x512 dimensional roof shingle albedo + tangent-space normalMap imported from ./textures
 
 // Authentic Northeast Massachusetts / North Shore siding color palette for homes without a Mapillary photo
 const NEW_ENGLAND_SIDING_PALETTE = [
@@ -1591,35 +1548,36 @@ function buildRoadsAndSidewalks(): { roadsMesh: THREE.Group; sidewalksMesh: THRE
     appendFlatDisc(walkBuf, pLast[0], walkY - 0.002, pLast[1], walkHalfW, 8, 0.5, 0.5);
   }
 
-  const { map: majorMap, roughnessMap: majorRough, bumpMap: majorBump } = createRoadAsphaltTexture();
+  const { map: majorMap, roughnessMap: majorRough, normalMap: majorNormal } =
+    createRoadAsphaltTexture();
   const majorMesh = new THREE.Mesh(
     finalizeGeometry(majorRoadBuf, true),
     new THREE.MeshStandardMaterial({
       map: majorMap,
       roughnessMap: majorRough,
-      bumpMap: majorBump,
-      bumpScale: 0.06,
-      roughness: 0.92,
-      metalness: 0.14,
-      envMapIntensity: 1.35,
+      normalMap: majorNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.94,
+      metalness: 0.12,
+      envMapIntensity: 1.38,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     })
   );
   majorMesh.receiveShadow = true;
 
-  const { map: localMap, roughnessMap: localRough, bumpMap: localBump } =
+  const { map: localMap, roughnessMap: localRough, normalMap: localNormal } =
     createResidentialAsphaltTexture();
   const localMesh = new THREE.Mesh(
     finalizeGeometry(localRoadBuf, true),
     new THREE.MeshStandardMaterial({
       map: localMap,
       roughnessMap: localRough,
-      bumpMap: localBump,
-      bumpScale: 0.055,
-      roughness: 0.94,
-      metalness: 0.1,
-      envMapIntensity: 1.2,
+      normalMap: localNormal,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughness: 0.95,
+      metalness: 0.08,
+      envMapIntensity: 1.22,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     })
@@ -1629,14 +1587,15 @@ function buildRoadsAndSidewalks(): { roadsMesh: THREE.Group; sidewalksMesh: THRE
   const roadsMesh = new THREE.Group();
   roadsMesh.add(localMesh, majorMesh);
 
-  const { map: walkMap, bumpMap: walkBumpMap } = createSidewalkTexture();
+  const { map: walkMap, normalMap: walkNormal, roughnessMap: walkRough } = createSidewalkTexture();
   const sidewalksMesh = new THREE.Mesh(
     finalizeGeometry(walkBuf, true),
     new THREE.MeshStandardMaterial({
       map: walkMap,
-      bumpMap: walkBumpMap,
-      bumpScale: 0.04,
-      roughness: 0.92,
+      normalMap: walkNormal,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughnessMap: walkRough,
+      roughness: 0.94,
       metalness: 0.03,
     })
   );
@@ -3120,14 +3079,33 @@ function createLandUseMaskTexture(worldW: number, worldD: number): THREE.CanvasT
   ctx.fillStyle = 'rgb(0, 235, 25)';
   ctx.fillRect(0, 0, S, S);
 
-  // Paved urban courtyards around commercial storefronts, towers & multi-unit brick complexes
-  ctx.fillStyle = 'rgba(0, 20, 235, 0.72)';
+  // Paved urban courtyards & parking lots around commercial plazas, towers, supermarkets & brick complexes
+  ctx.fillStyle = 'rgba(0, 12, 245, 0.82)';
   for (const b of REVERE_CITY.buildings) {
     const arch = b.a ?? 3;
-    if (arch !== 0 && arch !== 1 && arch !== 5) continue;
-    if (!b.ob) continue;
-    const [cx, cz, , , hl, hw] = b.ob;
-    const rad = Math.max(2.2, (Math.max(hl, hw) + 14) / worldW * S);
+    if (arch !== 0 && arch !== 1 && arch !== 5 && arch !== 8) continue;
+    let cx = 0;
+    let cz = 0;
+    let radiusM = 18;
+    if (b.ob) {
+      cx = b.ob[0];
+      cz = b.ob[1];
+      radiusM = Math.max(b.ob[4], b.ob[5]) + (arch === 1 ? 26 : 16);
+    } else if (b.p.length >= 3) {
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const pt of b.p) {
+        if (pt[0] < minX) minX = pt[0];
+        if (pt[0] > maxX) maxX = pt[0];
+        if (pt[1] < minZ) minZ = pt[1];
+        if (pt[1] > maxZ) maxZ = pt[1];
+      }
+      cx = (minX + maxX) * 0.5;
+      cz = (minZ + maxZ) * 0.5;
+      radiusM = Math.max(maxX - minX, maxZ - minZ) * 0.58 + 32;
+    } else {
+      continue;
+    }
+    const rad = Math.max(2.4, (radiusM / worldW) * S);
     ctx.beginPath();
     ctx.arc(toX(cx), toY(cz), rad, 0, Math.PI * 2);
     ctx.fill();
@@ -3258,18 +3236,40 @@ export async function buildRevereWorld(
         `#include <map_fragment>
          vec2 wp = vGroundWorld.xz;
          if (uProceduralMode > 0.5) {
-           // Fast 4-sample PBR real grass, rippled beach sand & urban pavement with analytic macro turf variation
+           // Dual-scale rotated anti-tiling + MassGIS 2023 satellite-guided parking lot & driveway detection!
+           vec3 sat = diffuseColor.rgb;
            vec3 mask = texture2D(uLandMask, vMapUv).rgb;
-           float macroWave = 0.88 + 0.14 * sin(wp.x * 0.055 + sin(wp.y * 0.038) * 1.4) + 0.10 * cos(wp.y * 0.072 - wp.x * 0.031);
-           vec3 realGrass = texture2D(uGrassTex, wp * 0.125).rgb * macroWave;
-           vec3 realSand = texture2D(uSandTex, wp * 0.095).rgb * (0.95 + 0.06 * sin(wp.y * 0.05));
-           vec3 realUrban = texture2D(uUrbanTex, wp * 0.105).rgb * (0.94 + 0.08 * macroWave);
+
+           vec2 wpRot = vec2(wp.x * 0.7986 - wp.y * 0.6018, wp.x * 0.6018 + wp.y * 0.7986);
+           float macroWave = 0.90 + 0.11 * sin(wp.x * 0.048 + sin(wp.y * 0.034) * 1.4) + 0.08 * cos(wp.y * 0.062 - wp.x * 0.027);
+
+           // Anti-tiled grass, sand & commercial parking-lot asphalt (zero repetitive tile grid!)
+           vec3 grassHi = texture2D(uGrassTex, wp * 0.135).rgb;
+           vec3 grassLo = texture2D(uGrassTex, wpRot * 0.042).rgb;
+           float satLum = dot(sat, vec3(0.299, 0.587, 0.114));
+           float satShade = clamp(0.76 + satLum * 0.95, 0.76, 1.15);
+           vec3 realGrass = mix(grassHi, grassLo, 0.36) * macroWave * satShade;
+
+           vec3 sandHi = texture2D(uSandTex, wp * 0.095).rgb;
+           vec3 sandLo = texture2D(uSandTex, wpRot * 0.032).rgb;
+           vec3 realSand = mix(sandHi, sandLo, 0.34) * (0.95 + 0.05 * sin(wp.y * 0.05));
+
+           vec3 urbanHi = texture2D(uUrbanTex, wp * 0.115).rgb;
+           vec3 urbanLo = texture2D(uUrbanTex, wpRot * 0.038).rgb;
+           vec3 realUrban = mix(urbanHi, urbanLo, 0.38) * clamp(0.78 + satLum * 1.15, 0.72, 1.24);
+
+           // Detect real gray asphalt parking lots & residential driveways directly from MassGIS 2023 aerial!
+           float satMax = max(sat.r, max(sat.g, sat.b));
+           float satMin = min(sat.r, min(sat.g, sat.b));
+           float satChroma = satMax - satMin;
+           float greenExcess = sat.g - max(sat.r, sat.b) * 0.95;
+           float isPark = smoothstep(0.92, 0.99, mask.g) * (1.0 - smoothstep(0.02, 0.12, mask.b));
+           float satPaved = smoothstep(0.018, -0.004, greenExcess) * smoothstep(0.085, 0.032, satChroma) * (1.0 - isPark);
 
            float wSand = mask.r;
-           float wGrass = mask.g * (1.0 - wSand);
-           float wUrban = mask.b * (1.0 - wSand);
-           float wSum = max(0.001, wSand + wGrass + wUrban);
-           diffuseColor.rgb = (realSand * wSand + realGrass * wGrass + realUrban * wUrban) / wSum;
+           float wUrban = clamp(max(mask.b, satPaved * 0.92), 0.0, 1.0) * (1.0 - wSand);
+           float wGrass = max(0.0, 1.0 - wSand - wUrban);
+           diffuseColor.rgb = realSand * wSand + realGrass * wGrass + realUrban * wUrban;
          } else {
            float gFine = texture2D(uDetailTex, wp * 0.14).r;
            float gFade = 1.0 - smoothstep(45.0, 240.0, length(vViewPosition));
@@ -3386,20 +3386,20 @@ export async function buildRevereWorld(
   const buildingMaterials: THREE.MeshStandardMaterial[] = [];
   for (let s = 0; s < FACADE_STYLE_COUNT; s++) {
     if (wallBatches[s].indices.length === 0) continue;
-    const { map, emissiveMap, roughnessMap, bumpMap } = createBuildingFacadeTextures(s);
+    const { map, emissiveMap, roughnessMap, normalMap } = createBuildingFacadeTextures(s);
     const isGlassTower = s === 0 || s === 2;
     const isMetal = s === 9;
     const mat = new THREE.MeshStandardMaterial({
       map,
       roughnessMap,
-      bumpMap,
-      bumpScale: isGlassTower ? 0.14 : 0.26,
+      normalMap,
+      normalScale: new THREE.Vector2(isGlassTower ? 0.55 : 0.92, isGlassTower ? 0.55 : 0.92),
       emissive: new THREE.Color(0xffd28c),
       emissiveMap,
       emissiveIntensity: 0.12,
       roughness: 1.0,
-      metalness: isGlassTower ? 0.38 : isMetal ? 0.44 : 0.14,
-      envMapIntensity: isGlassTower ? 1.48 : 1.18,
+      metalness: isGlassTower ? 0.38 : isMetal ? 0.44 : 0.12,
+      envMapIntensity: isGlassTower ? 1.52 : 1.24,
     });
     if (isPhotoTintStyle(s)) {
       mat.vertexColors = true;
@@ -3433,16 +3433,16 @@ export async function buildRevereWorld(
   buildingsGroup.add(flatRoofMesh);
 
   if (pitchedRoofBuf.indices.length > 0) {
-    const { map: shingleMap, bumpMap: shingleBump } = createShingleRoofTextures();
+    const { map: shingleMap, normalMap: shingleNormal } = createShingleRoofTextures();
     const pitchedRoofMesh = new THREE.Mesh(
       finalizeGeometry(pitchedRoofBuf, true),
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: shingleMap,
-        bumpMap: shingleBump,
-        bumpScale: 0.22,
-        roughness: 0.88,
-        metalness: 0.05,
+        normalMap: shingleNormal,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughness: 0.86,
+        metalness: 0.06,
       })
     );
     pitchedRoofMesh.castShadow = true;

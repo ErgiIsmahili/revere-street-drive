@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BuildingData, REVERE_CITY } from '../data/revereCity';
+import { heightCanvasToNormalMap, tileableFbm } from './textures';
 
 interface BrandStyle {
   label: string;
@@ -677,18 +678,26 @@ function createBrickMaterial(
   const cached = archMatCache.get(key);
   if (cached) return cached;
 
+  const S = 256;
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = S;
+  c.height = S;
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = mortarHex;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, S, S);
+
+  const hc = document.createElement('canvas');
+  hc.width = S;
+  hc.height = S;
+  const hctx = hc.getContext('2d')!;
+  hctx.fillStyle = '#303030';
+  hctx.fillRect(0, 0, S, S);
 
   const baseCol = new THREE.Color(baseHex);
   const rows = 16;
   const cols = 8;
-  const bw = 256 / cols;
-  const bh = 256 / rows;
+  const bw = S / cols;
+  const bh = S / rows;
   let seed = 1337;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -697,10 +706,20 @@ function createBrickMaterial(
   for (let r = 0; r < rows; r++) {
     const off = (r % 2) * (bw * 0.5);
     for (let col = -1; col <= cols; col++) {
-      const shade = 0.84 + rand() * 0.3;
+      const shade = 0.8 + rand() * 0.36;
       const colC = baseCol.clone().multiplyScalar(shade);
+      const bx = col * bw + off + 1.5;
+      const by = r * bh + 1.5;
       ctx.fillStyle = `#${colC.getHexString()}`;
-      ctx.fillRect(col * bw + off + 1.5, r * bh + 1.5, bw - 3, bh - 3);
+      ctx.fillRect(bx, by, bw - 3, bh - 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(bx, by, bw - 3, 1.5);
+      ctx.fillStyle = 'rgba(0,0,0,0.16)';
+      ctx.fillRect(bx, by + bh - 4.5, bw - 3, 1.5);
+
+      const hv = 172 + Math.floor(rand() * 38);
+      hctx.fillStyle = `rgb(${hv},${hv},${hv})`;
+      hctx.fillRect(bx, by, bw - 3, bh - 3);
     }
   }
   const tex = new THREE.CanvasTexture(c);
@@ -708,7 +727,18 @@ function createBrickMaterial(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.86, metalness: 0.04 });
+  tex.anisotropy = 8;
+
+  const normalMap = heightCanvasToNormalMap(hc, 2.3, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  normalMap.repeat.set(repeatX, repeatY);
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    normalMap,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughness: 0.86,
+    metalness: 0.04,
+  });
   archMatCache.set(key, mat);
   return mat;
 }
@@ -718,38 +748,83 @@ function createStuccoMaterial(baseHex: string, roughness = 0.78): THREE.MeshStan
   const cached = archMatCache.get(key);
   if (cached) return cached;
 
+  const S = 256;
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = S;
+  c.height = S;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 256, 256);
+  const base = new THREE.Color(baseHex);
+  const img = ctx.createImageData(S, S);
+  const d = img.data;
+
+  const hc = document.createElement('canvas');
+  hc.width = S;
+  hc.height = S;
+  const hctx = hc.getContext('2d')!;
+  const hImg = hctx.createImageData(S, S);
+  const hd = hImg.data;
+
   let seed = 4201;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-  for (let i = 0; i < 2400; i++) {
-    const a = rand() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
-    ctx.fillStyle = a;
-    ctx.fillRect(rand() * 256, rand() * 256, 2 + rand() * 3, 2 + rand() * 3);
+  const br = Math.round(base.r * 255);
+  const bg = Math.round(base.g * 255);
+  const bb = Math.round(base.b * 255);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const f = tileableFbm(x / S, y / S, 6, 3, 4201);
+      const grit = (rand() - 0.5) * 14 + (f - 0.5) * 18;
+      const idx = (y * S + x) * 4;
+      d[idx] = Math.max(10, Math.min(250, Math.round(br + grit)));
+      d[idx + 1] = Math.max(10, Math.min(250, Math.round(bg + grit)));
+      d[idx + 2] = Math.max(10, Math.min(250, Math.round(bb + grit)));
+      d[idx + 3] = 255;
+
+      const hv = Math.max(40, Math.min(220, Math.round(128 + (f - 0.5) * 64 + (rand() - 0.5) * 28)));
+      hd[idx] = hd[idx + 1] = hd[idx + 2] = hv;
+      hd[idx + 3] = 255;
+    }
   }
-  // Subtle EIFS architectural reveal lines
-  ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+  ctx.putImageData(img, 0, 0);
+  hctx.putImageData(hImg, 0, 0);
+
+  // Subtle recessed EIFS architectural expansion reveal joints
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
   ctx.lineWidth = 2;
+  hctx.strokeStyle = '#3c3c3c';
+  hctx.lineWidth = 2.5;
   ctx.beginPath();
+  hctx.beginPath();
   ctx.moveTo(0, 128);
-  ctx.lineTo(256, 128);
+  ctx.lineTo(S, 128);
   ctx.moveTo(128, 0);
-  ctx.lineTo(128, 256);
+  ctx.lineTo(128, S);
+  hctx.moveTo(0, 128);
+  hctx.lineTo(S, 128);
+  hctx.moveTo(128, 0);
+  hctx.lineTo(128, S);
   ctx.stroke();
+  hctx.stroke();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 2);
-  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness, metalness: 0.06 });
+  tex.anisotropy = 8;
+
+  const normalMap = heightCanvasToNormalMap(hc, 1.5, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  normalMap.repeat.set(3, 2);
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    normalMap,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    roughness,
+    metalness: 0.05,
+  });
   archMatCache.set(key, mat);
   return mat;
 }
@@ -759,32 +834,60 @@ function createWoodSlatMaterial(baseHex = '#a66b3c', repeatX = 4): THREE.MeshSta
   const cached = archMatCache.get(key);
   if (cached) return cached;
 
+  const S = 256;
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = S;
+  c.height = S;
   const ctx = c.getContext('2d')!;
+
+  const hc = document.createElement('canvas');
+  hc.width = S;
+  hc.height = S;
+  const hctx = hc.getContext('2d')!;
+
   const base = new THREE.Color(baseHex);
   const slats = 16;
-  const sw = 256 / slats;
+  const sw = S / slats;
   let seed = 9187;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
   for (let i = 0; i < slats; i++) {
-    const shade = 0.82 + rand() * 0.34;
+    const shade = 0.8 + rand() * 0.36;
     const col = base.clone().multiplyScalar(shade);
     ctx.fillStyle = `#${col.getHexString()}`;
-    ctx.fillRect(i * sw, 0, sw - 2, 256);
-    ctx.fillStyle = 'rgba(30,15,5,0.42)';
-    ctx.fillRect((i + 1) * sw - 2, 0, 2, 256);
+    ctx.fillRect(i * sw, 0, sw - 2, S);
+    // Fine vertical cedar wood grain fibers
+    for (let gx = 1; gx < sw - 3; gx += 2.5) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,220,170,0.08)' : 'rgba(40,18,6,0.1)';
+      ctx.fillRect(i * sw + gx, 0, 1.2, S);
+    }
+    ctx.fillStyle = 'rgba(25,12,4,0.48)';
+    ctx.fillRect((i + 1) * sw - 2, 0, 2, S);
+
+    hctx.fillStyle = '#c8c8c8';
+    hctx.fillRect(i * sw, 0, sw - 2, S);
+    hctx.fillStyle = '#242424';
+    hctx.fillRect((i + 1) * sw - 2, 0, 2, S);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, 1);
-  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, metalness: 0.05 });
+  tex.anisotropy = 8;
+
+  const normalMap = heightCanvasToNormalMap(hc, 2.2, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  normalMap.repeat.set(repeatX, 1);
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.72,
+    metalness: 0.05,
+  });
   archMatCache.set(key, mat);
   return mat;
 }
@@ -798,24 +901,48 @@ function createRibbedPanelMaterial(
   const cached = archMatCache.get(key);
   if (cached) return cached;
 
+  const S = 256;
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = S;
+  c.height = S;
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 256, 256);
-  for (let x = 0; x < 256; x += 16) {
+  ctx.fillRect(0, 0, S, S);
+
+  const hc = document.createElement('canvas');
+  hc.width = S;
+  hc.height = S;
+  const hctx = hc.getContext('2d')!;
+  hctx.fillStyle = '#a0a0a0';
+  hctx.fillRect(0, 0, S, S);
+
+  for (let x = 0; x < S; x += 16) {
     ctx.fillStyle = lineHex;
-    ctx.fillRect(x, 0, 4, 256);
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(x + 4, 0, 3, 256);
+    ctx.fillRect(x, 0, 4, S);
+    ctx.fillStyle = 'rgba(255,255,255,0.24)';
+    ctx.fillRect(x + 4, 0, 3, S);
+    hctx.fillStyle = '#383838';
+    hctx.fillRect(x, 0, 4, S);
+    hctx.fillStyle = '#e0e0e0';
+    hctx.fillRect(x + 4, 0, 12, S);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, 1);
-  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.48, metalness: 0.28 });
+  tex.anisotropy = 8;
+
+  const normalMap = heightCanvasToNormalMap(hc, 2.0, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  normalMap.repeat.set(repeatX, 1);
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.44,
+    metalness: 0.32,
+  });
   archMatCache.set(key, mat);
   return mat;
 }
