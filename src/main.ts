@@ -23,6 +23,7 @@ import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
 import { TennisDifficulty, TennisEngine } from './game/tennisEngine';
+import { LivingWorldSystem } from './game/livingWorld';
 import { BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager } from './game/inputManager';
@@ -291,6 +292,7 @@ async function bootstrap(): Promise<void> {
   world.update(0, 0, startStop.x, startStop.z);
 
   const traffic = new TrafficSystem(scene);
+  const livingWorld = new LivingWorldSystem(scene);
   const npcs = new NpcSystem(scene, isTouchDevice ? 58 : 80, world.getWalkSurfaceY);
   npcs.initAround(startStop.x, startStop.z);
   const minimap = new MinimapRenderer(
@@ -527,12 +529,39 @@ async function bootstrap(): Promise<void> {
 
   const toggleOnFoot = () => {
     if (player.active) {
+      const distOwnCar = Math.hypot(player.x - car.x, player.z - car.z);
+      let enteredParkedMsg = 'Back in the driver seat!';
+      if (distOwnCar > 5.2) {
+        let bestSpot: (typeof world.parkedCars)[number] | null = null;
+        let bestD = 5.2;
+        for (let i = 0; i < world.parkedCars.length; i++) {
+          const sp = world.parkedCars[i];
+          const d = Math.hypot(player.x - sp.x, player.z - sp.z);
+          if (d < bestD) {
+            bestD = d;
+            bestSpot = sp;
+          }
+        }
+        if (bestSpot) {
+          const nextModel: CarModelId = bestSpot.isSuv ? 'camry' : 'porsche911';
+          car.setCarModel(nextModel, bestSpot.colorHex);
+          car.teleport(bestSpot.x, bestSpot.z, bestSpot.heading);
+          cameraRig.snapTo(bestSpot.x, bestSpot.z, bestSpot.heading);
+          document
+            .querySelectorAll('#car-picker .chip-btn')
+            .forEach((b) => b.classList.toggle('active', b.getAttribute('data-car') === nextModel));
+          enteredParkedMsg =
+            nextModel === 'camry'
+              ? 'Entered parked Toyota Camry XSE!'
+              : 'Entered parked Porsche 911 Carrera!';
+        }
+      }
       player.enterCar();
       tennis.exitCourt();
       hoopsHud.classList.add('hidden');
       tennisHud.classList.add('hidden');
       syncOnFootUi(false, false);
-      showToast('Back in the driver seat!', 1.8);
+      showToast(enteredParkedMsg, 2.2);
       return;
     }
     if (gameMode === 'run') {
@@ -1030,7 +1059,7 @@ async function bootstrap(): Promise<void> {
       prevOnTennis = false;
       tennisHud.classList.add('hidden');
       car.update(dt, elapsed, inputs, world.collider, activeCheckpoint);
-      const trafficHit = traffic.update(dt, car.x, car.z);
+      const trafficHit = traffic.update(dt, car.x, car.z, world.queryTrafficControl);
       if (trafficHit.hit) {
         car.x += trafficHit.pushX * 0.65;
         car.z += trafficHit.pushZ * 0.65;
@@ -1044,9 +1073,10 @@ async function bootstrap(): Promise<void> {
     const focusHeading = player.active ? player.heading : car.heading;
 
     if (player.active) {
-      traffic.update(dt, focusX, focusZ);
+      traffic.update(dt, focusX, focusZ, world.queryTrafficControl);
     }
     npcs.update(dt, focusX, focusZ);
+    livingWorld.update(dt, elapsed, focusX, focusZ);
 
     world.update(dt, elapsed, focusX, focusZ);
 

@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { REVERE_CITY, RoadData, getEffectiveRoadWidth } from '../data/revereCity';
 import { assetManager } from './assetManager';
+import { TrafficControlState } from './trafficAndSigns';
 
 export interface TrafficCar {
   mesh: THREE.Group;
   bodyHolder: THREE.Group;
+  taillightMesh: THREE.Mesh;
   shadowMeshes: THREE.Mesh[];
   mixer?: THREE.AnimationMixer;
   road: RoadData;
@@ -25,6 +27,9 @@ export interface TrafficCar {
   isTruck: boolean;
   colorHex: number;
   lastShadowOn: boolean;
+  stopSignWait: number;
+  stopSignCooldown: number;
+  isBraking: boolean;
 }
 
 const TRAFFIC_COLORS = [
@@ -175,6 +180,8 @@ export class TrafficSystem {
   public cars: TrafficCar[] = [];
   private hitResult = { hit: false, pushX: 0, pushZ: 0 };
   private beamMat: THREE.MeshBasicMaterial;
+  private tailMat: THREE.MeshBasicMaterial;
+  private brakeMat: THREE.MeshBasicMaterial;
   private maxVisibleDistSq = 340 * 340;
   private maxShadowDistSq = 95 * 95;
 
@@ -210,7 +217,8 @@ export class TrafficSystem {
         })
     );
     const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff5d6 });
-    const tlMat = new THREE.MeshBasicMaterial({ color: 0xef1d48 });
+    this.tailMat = new THREE.MeshBasicMaterial({ color: 0xb8142c });
+    this.brakeMat = new THREE.MeshBasicMaterial({ color: 0xff2a3c, toneMapped: false });
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.9 });
     const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.8 });
     this.beamMat = new THREE.MeshBasicMaterial({
@@ -251,7 +259,7 @@ export class TrafficSystem {
       const wheels = new THREE.Mesh(tpl.wheelsGeom, wheelMat);
       const rims = new THREE.Mesh(tpl.rimsGeom, rimMat);
       const lightsH = new THREE.Mesh(tpl.headlightGeom, hlMat);
-      const lightsT = new THREE.Mesh(tpl.taillightGeom, tlMat);
+      const lightsT = new THREE.Mesh(tpl.taillightGeom, this.tailMat);
 
       bodyHolder.add(body, cabin, trim, wheels, rims, lightsH, lightsT);
 
@@ -267,6 +275,7 @@ export class TrafficSystem {
       this.cars.push({
         mesh: group,
         bodyHolder,
+        taillightMesh: lightsT,
         shadowMeshes: [body],
         road,
         segIdx,
@@ -285,6 +294,9 @@ export class TrafficSystem {
         isTruck,
         colorHex,
         lastShadowOn: true,
+        stopSignWait: 0,
+        stopSignCooldown: 0,
+        isBraking: false,
       });
     }
 
@@ -340,7 +352,8 @@ export class TrafficSystem {
   public update(
     dt: number,
     playerX: number,
-    playerZ: number
+    playerZ: number,
+    queryControl?: (x: number, z: number, ux: number, uz: number) => TrafficControlState
   ): { hit: boolean; pushX: number; pushZ: number } {
     let hit = false;
     let pushX = 0;
@@ -371,8 +384,61 @@ export class TrafficSystem {
       const distSq = toPlayerX * toPlayerX + toPlayerZ * toPlayerZ;
       const distPlayer = Math.sqrt(distSq);
       const aheadDot = (toPlayerX * ux + toPlayerZ * uz) / (distPlayer + 0.001);
-      const targetSpeed = distPlayer < 14 && aheadDot > 0.55 ? 0 : c.baseSpeed;
-      c.currentSpeed += (targetSpeed - c.currentSpeed) * Math.min(1, dt * 4.5);
+
+      let targetSpeed = c.baseSpeed;
+      if (distPlayer < 15.5 && aheadDot > 0.55) {
+        targetSpeed = 0;
+      }
+
+      // Obey live Massachusetts red/yellow traffic signals & STOP signs!
+      if (c.stopSignCooldown > 0) c.stopSignCooldown = Math.max(0, c.stopSignCooldown - dt);
+      if (c.stopSignWait > 0) {
+        c.stopSignWait = Math.max(0, c.stopSignWait - dt);
+        targetSpeed = 0;
+        if (c.stopSignWait === 0) c.stopSignCooldown = 5.5;
+      } else if (queryControl && targetSpeed > 0) {
+        const ctrl = queryControl(c.x, c.z, ux, uz);
+        if (ctrl === 'red') {
+          targetSpeed = 0;
+        } else if (ctrl === 'stop_sign' && c.stopSignCooldown <= 0) {
+          c.stopSignWait = 1.15;
+          targetSpeed = 0;
+        }
+      }
+
+      // Yield & slow respectfully through Bell Circle Rotary
+      const bellD2 = (c.x - 42) * (c.x - 42) + (c.z - 224) * (c.z - 224);
+      if (bellD2 < 52 * 52) {
+        targetSpeed = Math.min(targetSpeed, 6.8);
+      }
+
+      // Queue cleanly behind slower/stopped traffic vehicles ahead in the same lane!
+      if (targetSpeed > 0) {
+        for (let j = 0; j < this.cars.length; j++) {
+          if (i === j) continue;
+          const o = this.cars[j];
+          const ox = o.x - c.x;
+          const oz = o.z - c.z;
+          const od2 = ox * ox + oz * oz;
+          if (od2 > 18 * 18 || od2 < 0.01) continue;
+          const ahead = ox * ux + oz * uz;
+          if (ahead < 1.0 || ahead > 15.0) continue;
+          const lat = Math.abs(-ox * uz + oz * ux);
+          if (lat < 2.2) {
+            targetSpeed = Math.min(targetSpeed, ahead < 8.5 ? 0 : o.currentSpeed * 0.9);
+          }
+        }
+      }
+
+      const rate = targetSpeed < c.currentSpeed ? 6.2 : 3.6;
+      c.currentSpeed += (targetSpeed - c.currentSpeed) * Math.min(1, dt * rate);
+
+      // Vivid working brake lights whenever decelerating or held at a signal/STOP sign!
+      const brakingNow = targetSpeed < c.currentSpeed - 1.2 || c.currentSpeed < 1.1;
+      if (brakingNow !== c.isBraking) {
+        c.isBraking = brakingNow;
+        c.taillightMesh.material = brakingNow ? this.brakeMat : this.tailMat;
+      }
 
       const deltaT = (c.currentSpeed * dt) / segLen;
       c.t += deltaT * c.dir;

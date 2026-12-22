@@ -23,8 +23,11 @@ export interface BuildingColliderLookup {
   resolveCircle(x: number, z: number, radius: number): { hit: boolean };
 }
 
+export type TrafficControlState = 'go' | 'red' | 'stop_sign';
+
 export interface TrafficSignalController {
   update(elapsedSec: number): void;
+  queryControl(x: number, z: number, ux: number, uz: number): TrafficControlState;
   signalCount: number;
   signCount: number;
   markingCount: number;
@@ -1058,11 +1061,34 @@ export function buildRevereTrafficAndSigns(
     phase: 0 | 1;
   }
 
+  interface StopControlEntry {
+    x: number;
+    z: number;
+    dirX: number; // approach travel direction INTO intersection
+    dirZ: number;
+    kind: 'signal' | 'stop_sign';
+    phase: 0 | 1;
+  }
+
   const signPosts: PoleInst[] = [];
   const mastPoles: PoleInst[] = [];
   const mastArms: MastArmInst[] = [];
   const signalHeads: SignalHeadInst[] = [];
   const pedHeads: PedHeadInst[] = [];
+  const stopControlCells = new Map<number, StopControlEntry[]>();
+  const STOP_CELL = 64;
+  const packStopCell = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
+  const registerStopControl = (entry: StopControlEntry) => {
+    const cx = Math.floor(entry.x / STOP_CELL);
+    const cz = Math.floor(entry.z / STOP_CELL);
+    const key = packStopCell(cx, cz);
+    let list = stopControlCells.get(key);
+    if (!list) {
+      list = [];
+      stopControlCells.set(key, list);
+    }
+    list.push(entry);
+  };
 
   // Helper to deduplicate legs in nearly identical directions at a node
   const collapseLegs = (legs: JunctionLeg[]): JunctionLeg[] => {
@@ -1450,6 +1476,14 @@ export function buildRevereTrafficAndSigns(
                 v1
               );
               markingCount++;
+              registerStopControl({
+                x: sx,
+                z: sz,
+                dirX: -leg.dirX,
+                dirZ: -leg.dirZ,
+                kind: 'signal',
+                phase,
+              });
 
               // 2. Paint white turn / straight lane arrows behind the stop bar!
               const arrowSetback = stopSetback + 5.2;
@@ -1718,6 +1752,14 @@ export function buildRevereTrafficAndSigns(
           v1
         );
         markingCount++;
+        registerStopControl({
+          x: sx,
+          z: sz,
+          dirX: -leg.dirX,
+          dirZ: -leg.dirZ,
+          kind: 'stop_sign',
+          phase: 0,
+        });
       }
 
       // Red octagonal textured STOP sign (+ ALL WAY plaque on 4-way stops + real crossed street-name blades!)
@@ -2331,6 +2373,9 @@ export function buildRevereTrafficAndSigns(
 
   parent.add(trafficGroup);
 
+  let phaseARedOrYellow = false;
+  let phaseBRedOrYellow = true;
+
   // Live authentic Massachusetts 2-phase signal controller (16.4s cycle):
   //   0.0 - 6.0s: Phase A GREEN  | Phase B RED
   //   6.0 - 7.5s: Phase A YELLOW | Phase B RED
@@ -2347,6 +2392,9 @@ export function buildRevereTrafficAndSigns(
     const bGreen = t >= 8.2 && t < 14.2;
     const bYellow = t >= 14.2 && t < 15.7;
     const bRed = t < 8.2 || t >= 15.7;
+
+    phaseARedOrYellow = !aGreen;
+    phaseBRedOrYellow = !bGreen;
 
     greenMatA.color.setHex(aGreen ? 0x22c55e : 0x0b2a17);
     yellowMatA.color.setHex(aYellow ? 0xfacc15 : 0x3b2c06);
@@ -2369,8 +2417,42 @@ export function buildRevereTrafficAndSigns(
     pedHandMatB.color.setHex(!bGreen || (pedBFlash && flash) ? 0xf97316 : 0x381506);
   };
 
+  const queryControl = (x: number, z: number, ux: number, uz: number): TrafficControlState => {
+    const cx = Math.floor(x / STOP_CELL);
+    const cz = Math.floor(z / STOP_CELL);
+    let foundStopSign = false;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const list = stopControlCells.get(packStopCell(cx + dx, cz + dz));
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const e = list[i];
+          const toX = e.x - x;
+          const toZ = e.z - z;
+          const ahead = toX * ux + toZ * uz;
+          if (ahead < 1.5 || ahead > 15.5) continue;
+          // Lateral lane offset check
+          const lat = Math.abs(-toX * uz + toZ * ux);
+          if (lat > 5.4) continue;
+          // Approach direction alignment check
+          const align = e.dirX * ux + e.dirZ * uz;
+          if (align < 0.62) continue;
+
+          if (e.kind === 'signal') {
+            const mustStop = e.phase === 0 ? phaseARedOrYellow : phaseBRedOrYellow;
+            if (mustStop) return 'red';
+          } else if (ahead < 11.5) {
+            foundStopSign = true;
+          }
+        }
+      }
+    }
+    return foundStopSign ? 'stop_sign' : 'go';
+  };
+
   return {
     update,
+    queryControl,
     signalCount,
     signCount,
     markingCount,

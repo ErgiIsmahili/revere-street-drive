@@ -51,7 +51,7 @@ import {
   isNearBasketballCourt,
   isNearTennisCourt,
 } from './parksAndCourts';
-import { buildRevereTrafficAndSigns } from './trafficAndSigns';
+import { buildRevereTrafficAndSigns, TrafficControlState } from './trafficAndSigns';
 import {
   SpatialChunkManager,
   buildChunkedBufferMeshes,
@@ -62,6 +62,14 @@ import aerialMapUrl from '../assets/revere-aerial.jpg';
 
 export type MapLayerMode = 'hybrid' | 'satellite' | 'street';
 export type TimeOfDay = 'golden' | 'day' | 'night';
+
+export interface ParkedCarSpot {
+  x: number;
+  z: number;
+  heading: number;
+  colorHex: number;
+  isSuv: boolean;
+}
 
 import {
   BuildingCollider,
@@ -79,6 +87,8 @@ export interface CityWorld {
   getWalkSurfaceY: (x: number, z: number) => number;
   basketballCourts: BuiltBasketballCourt[];
   tennisCourts: BuiltTennisCourt[];
+  parkedCars: ParkedCarSpot[];
+  queryTrafficControl: (x: number, z: number, ux: number, uz: number) => TrafficControlState;
   aerialGround: THREE.Mesh;
   vectorGround: THREE.Mesh;
   oceanMesh: THREE.Mesh;
@@ -2458,7 +2468,7 @@ function buildParkedCars(
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager
-): void {
+): ParkedCarSpot[] {
   const spots: [number, number, number][] = [];
   for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
     const road = REVERE_CITY.roads[rIdx];
@@ -2486,16 +2496,20 @@ function buildParkedCars(
     }
   }
 
-  if (spots.length === 0) return;
+  if (spots.length === 0) return [];
 
   const { bodyGeom, cabinGeom, wheelsGeom } = createContouredCarGeometry();
   const palette = [
     0xdbe2ea, 0x263140, 0xf1f5f9, 0x1d3c6e, 0x8c2424,
     0x334155, 0x4b5d4e, 0x94a3b8, 0x181c22, 0xb45309,
   ];
+  const parkedCars: ParkedCarSpot[] = [];
   const placements: InstancedPlacement[] = spots.map(([x, z, ang], i) => {
-    const sc = i % 3 === 0 ? 1.04 : 0.98;
-    const sy = i % 3 === 0 ? 1.14 : 0.96;
+    const isSuv = i % 3 === 0;
+    const sc = isSuv ? 1.04 : 0.98;
+    const sy = isSuv ? 1.14 : 0.96;
+    const colorHex = palette[i % palette.length];
+    parkedCars.push({ x, z, heading: ang, colorHex, isSuv });
     return {
       x,
       y: 0.12,
@@ -2504,7 +2518,7 @@ function buildParkedCars(
       sx: sc,
       sy,
       sz: sc,
-      colorHex: palette[i % palette.length],
+      colorHex,
     };
   });
 
@@ -2542,6 +2556,7 @@ function buildParkedCars(
     chunkMgr,
     { chunkSize: 360, maxDist: 260 }
   );
+  return parkedCars;
 }
 
 /**
@@ -4259,7 +4274,7 @@ export async function buildRevereWorld(
   const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
   buildStreetProps(group, roadGrid, collider, chunkMgr);
   buildResidentialYards(group, roadGrid, collider, foliageTex, chunkMgr);
-  buildParkedCars(group, roadGrid, collider, chunkMgr);
+  const parkedCars = buildParkedCars(group, roadGrid, collider, chunkMgr);
 
   const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr);
   const windTimeUniform = { value: 0 };
@@ -4377,6 +4392,8 @@ export async function buildRevereWorld(
     getWalkSurfaceY,
     basketballCourts: parksAndCourts.courts,
     tennisCourts: parksAndCourts.tennisCourts,
+    parkedCars,
+    queryTrafficControl: trafficSignals.queryControl,
     aerialGround,
     vectorGround,
     oceanMesh,

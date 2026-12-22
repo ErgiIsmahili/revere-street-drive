@@ -13,7 +13,7 @@
 - [x] **Cycle 8:** Architectural Depth (interior mapping shader on windows, contact AO), PBR Roads (tire wear & wet-road puddle reflections), & Selective Bloom/Post-Processing polish
 - [x] **Cycle 9:** Playable Basketball Overhaul (real 3D rim/backboard/net physics, live rebounds, dynamic court camera, layups/dunks, 1v1 AI defender, 3-Point Contest & Around the World)
 - [x] **Cycle 10:** Playable Tennis Engine & AI across all 8 Revere Courts (auto-racket, Tennis HUD, topspin/slice/lob Magnus physics, net-tape & line-call detection, AI opponent & match scoring)
-- [ ] **Cycle 11:** Living Revere World & Signal-Obeying Traffic (AI stops at live red lights/STOP signs/crosswalks, vehicle suspension roll/pitch, enterable parked cars, MBTA Blue Line trains, Logan overhead planes, shoreline surf foam & seagulls)
+- [x] **Cycle 11:** Living Revere World & Signal-Obeying Traffic (AI stops at live red lights/STOP signs/crosswalks, vehicle suspension roll/pitch, enterable parked cars, MBTA Blue Line trains, Logan overhead planes, shoreline surf foam & seagulls)
 - [ ] **Cycle 12:** Final verification, regression & visual audit across all spots, `tsc` + `build` + `build:single`
 
 ---
@@ -180,3 +180,19 @@
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Visual Verification:** Tested live on Hill Park Tennis Court · North via Playwright (`tennis_vis: True`, `hoops_vis: False`, 0 errors), inspected broadcast camera, aim reticle, AI opponent, and pulled camera 2m back so player stands cleanly above the bottom controls bar.
 - **Next Recommended Task:** **Cycle 11 — Living Revere World & Signal-Obeying Traffic** (AI stops at live red lights/STOP signs/crosswalks, working traffic brake lights, enterable parked cars, MBTA Blue Line trains, Logan overhead planes, shoreline surf foam & circling GLB seagulls).
+
+---
+
+## Cycle 11 — Living Revere World & Signal-Obeying Traffic
+- **Status:** PASS
+- **Changes:**
+  - Added O(1) spatial stop-control index & live `queryControl(x, z, ux, uz)` (`'go' | 'red' | 'stop_sign'`) to [`src/game/trafficAndSigns.ts`](src/game/trafficAndSigns.ts) covering every signalized stop bar & STOP sign in Revere.
+  - Upgraded [`src/game/traffic.ts`](src/game/traffic.ts) so AI traffic obeys live red/yellow signals, pauses at STOP signs, yields through Bell Circle rotary, queues cleanly behind vehicles ahead, and lights up bright working **brake lights**.
+  - Exposed `parkedCars` from [`src/game/cityBuilder.ts`](src/game/cityBuilder.ts) and wired GTA-style **enterable parked cars** (`E` / `Enter Car` within `5.2m` of any parked car switches model & paint color to match!).
+  - Created [`src/game/livingWorld.ts`](src/game/livingWorld.ts) adding **MBTA Blue Line** 3-car stainless/blue commuter trains along `REVERE_CITY.railways`, **Logan Airport** commercial jets banking overhead with nav strobes, and circling **Revere Beach seagulls** (upgraded asynchronously to animated `stork.glb` with procedural flapping fallback).
+- **Metrics (Cycle 10 → Cycle 11):**
+  - `avgFps`: **0.5 → 0.6** (Beach St `0.8`)
+  - `startupMs`: **26,567 ms** (wall `27,298 ms`, **-51.5% vs baseline!**) | `avgDrawCalls`: **836.2** | `avgTriangles`: **923,476**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Visual Verification:** Inspected Revere Beach Blvd desktop & `390×844` mobile HUD screenshots; verified clean zero-overlap mobile layout, lifeguard towers on the sand, USPS mailboxes on Revere Beach Blvd, and crisp Ferrari 458 reflections.
+- **Next Recommended Task:** **Cycle 12 — Final Verification, Full Audit (`tsc`, `build`, `build:single`, final multi-spot + sports smoke test) & Summary**.
