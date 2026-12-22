@@ -426,6 +426,81 @@ const BRAND_STYLES: Record<string, BrandStyle> = {
     accentHex: 0x14b8a6,
     logo: 'pearlevision',
   },
+  petco: {
+    label: 'petco',
+    sub: 'HEALTH + WELLNESS CO.',
+    bg: '#0056a4',
+    accent: '#e31837',
+    text: '#ffffff',
+    fasciaHex: 0x0056a4,
+    accentHex: 0xe31837,
+    signScale: 1.35,
+  },
+  rainbow: {
+    label: 'Rainbow',
+    sub: 'FASHION · SHOES · ACCESSORIES',
+    bg: '#d91b24',
+    accent: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0xd91b24,
+    accentHex: 0xffffff,
+    signScale: 1.3,
+  },
+  snipes: {
+    label: 'SNIPES',
+    sub: 'SNEAKERS · STREETWEAR',
+    bg: '#111111',
+    accent: '#f97316',
+    text: '#ffffff',
+    fasciaHex: 0x141414,
+    accentHex: 0xf97316,
+    signScale: 1.25,
+  },
+  skechers: {
+    label: 'SKECHERS',
+    sub: 'WAREHOUSE OUTLET',
+    bg: '#004b93',
+    accent: '#38bdf8',
+    text: '#ffffff',
+    fasciaHex: 0x004b93,
+    accentHex: 0x38bdf8,
+    signScale: 1.3,
+  },
+  gnc: {
+    label: 'GNC',
+    sub: 'LIVE WELL',
+    bg: '#c8102e',
+    accent: '#facc15',
+    text: '#ffffff',
+    fasciaHex: 0xc8102e,
+    accentHex: 0xfacc15,
+  },
+  sallybeauty: {
+    label: 'SALLY BEAUTY',
+    bg: '#b91c1c',
+    accent: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0xb91c1c,
+    accentHex: 0xffffff,
+  },
+  subway: {
+    label: 'SUBWAY',
+    bg: '#008c15',
+    accent: '#ffc600',
+    text: '#ffffff',
+    fasciaHex: 0x008c15,
+    accentHex: 0xffc600,
+  },
+  mattress: {
+    label: 'MATTRESS SUPERSTORE',
+    sub: 'REVERE SHOWROOM',
+    bg: '#1e3a8a',
+    accent: '#f59e0b',
+    text: '#ffffff',
+    fasciaHex: 0x1e3a8a,
+    accentHex: 0xf59e0b,
+    signScale: 1.25,
+  },
   springhill: {
     label: 'SPRINGHILL SUITES',
     sub: 'MARRIOTT · REVERE BEACH',
@@ -3821,7 +3896,12 @@ export function buildBrandedBuildings(parent: THREE.Group, roadGrid?: RoadCleara
           tn.br === 'dunkin' ||
           tn.br === 'tmobile' ||
           tn.br === 'verizon' ||
-          tn.br === 'pizzeria';
+          tn.br === 'pizzeria' ||
+          tn.br === 'petco' ||
+          tn.br === 'rainbow' ||
+          tn.br === 'snipes' ||
+          tn.br === 'skechers' ||
+          tn.br === 'subway';
         if (b.h < 13 && isPlazaAnchor) {
           mountPlazaTenantPortal(brandGroup, hit.x, hit.z, hit.nx, hit.nz, b.h, hit.maxW, label, tn.br, tStyle, baseY);
         } else {
