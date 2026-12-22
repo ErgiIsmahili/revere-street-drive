@@ -1122,68 +1122,147 @@ body,
   box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.45), inset 0 2px 4px rgba(255, 255, 255, 0.4);
 }
 
-.shot-meter-wrap {
+/* NBA 2K27 / Pro Tennis Curved Arc Meter floating right beside the shooter */
+.player-arc-meter {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 35;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  background: rgba(10, 15, 24, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  gap: 2px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.65));
+  transition: opacity 0.12s ease-out;
 }
 
-.shot-range-tag {
-  font-size: 11px;
-  font-weight: 800;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: #2563eb;
+.player-arc-meter.hidden {
+  display: none;
+}
+
+.arc-meter-svg {
+  overflow: visible;
+}
+
+.arc-track-outer {
+  stroke: rgba(8, 12, 22, 0.88);
+  stroke-width: 13;
+  stroke-linecap: round;
+}
+
+.arc-track-inner {
+  stroke: rgba(255, 255, 255, 0.16);
+  stroke-width: 7.5;
+  stroke-linecap: round;
+}
+
+.arc-green-zone {
+  stroke: rgba(34, 197, 94, 0.92);
+  stroke-width: 8.5;
+  stroke-linecap: butt;
+}
+
+.arc-fill {
+  stroke: #38bdf8;
+  stroke-width: 6.5;
+  stroke-linecap: round;
+  transition: stroke 0.06s linear;
+}
+
+.player-arc-meter.in-green .arc-fill,
+.player-arc-meter.result-green .arc-fill {
+  stroke: #4ade80;
+}
+
+.player-arc-meter.in-late .arc-fill,
+.player-arc-meter.result-late .arc-fill,
+.player-arc-meter.result-miss .arc-fill {
+  stroke: #f87171;
+}
+
+.player-arc-meter.result-early .arc-fill {
+  stroke: #fbbf24;
+}
+
+.player-arc-meter.result-green .arc-track-outer {
+  stroke: rgba(16, 185, 129, 0.95);
+}
+
+.arc-tick {
+  stroke: #ffffff;
+  stroke-width: 10.5;
+  stroke-linecap: butt;
+}
+
+.arc-meter-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  margin-left: -6px;
+}
+
+.arc-meter-tag {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(10, 15, 26, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #e2e8f0;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.arc-meter-tag.three {
+  background: rgba(217, 119, 6, 0.92);
+  border-color: rgba(253, 224, 71, 0.7);
   color: #ffffff;
 }
 
-.shot-range-tag.three {
-  background: #d97706;
+.arc-meter-tag.tennis {
+  background: rgba(101, 163, 13, 0.92);
+  border-color: rgba(190, 242, 100, 0.75);
+  color: #0b1205;
 }
 
-.shot-meter-track {
-  position: relative;
-  width: 170px;
-  height: 14px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #dc2626 0%, #eab308 45%, #eab308 88%, #dc2626 100%);
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.28);
+.arc-meter-tag.contested {
+  background: rgba(220, 38, 38, 0.92);
+  border-color: rgba(252, 165, 165, 0.75);
+  color: #ffffff;
 }
 
-.shot-meter-green {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 65%;
-  width: 18%;
-  background: #22c55e;
-  box-shadow: 0 0 10px rgba(34, 197, 94, 0.9);
-}
-
-.shot-meter-needle {
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
-  left: 0%;
-  width: 5px;
-  transform: translateX(-50%);
-  background: #ffffff;
-  border-radius: 3px;
-  box-shadow: 0 0 8px #ffffff;
-}
-
-.shot-tip {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #cbd5e1;
+.arc-meter-result {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 5px;
+  text-transform: uppercase;
   white-space: nowrap;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55);
+}
+
+.arc-meter-result.hidden {
+  display: none;
+}
+
+.arc-meter-result.green {
+  background: #22c55e;
+  color: #052e16;
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.95);
+}
+
+.arc-meter-result.warn {
+  background: #fbbf24;
+  color: #1f1602;
+}
+
+.arc-meter-result.bad {
+  background: #ef4444;
+  color: #ffffff;
 }
 
 .hoops-callout {
@@ -1232,11 +1311,12 @@ body.on-court .toast-banner {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .shot-meter-track {
-    width: 130px;
+  .player-arc-meter {
+    transform-origin: left center;
   }
-  .shot-tip {
-    display: none;
+  .arc-meter-svg {
+    width: 44px;
+    height: 98px;
   }
 }
 

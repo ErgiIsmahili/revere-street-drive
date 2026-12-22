@@ -96,18 +96,10 @@
         </div>
         <span id="hoops-contest-badge" class="hoops-contest-badge open">WIDE OPEN</span>
       </div>
-      <div id="shot-meter-wrap" class="shot-meter-wrap hidden">
-        <span id="shot-range-tag" class="shot-range-tag">2PT</span>
-        <div class="shot-meter-track">
-          <div id="shot-meter-green" class="shot-meter-green"></div>
-          <div id="shot-meter-needle" class="shot-meter-needle"></div>
-        </div>
-        <span class="shot-tip">RELEASE IN GREEN</span>
-      </div>
       <div id="hoops-callout" class="hoops-callout hidden">SWISH! +3</div>
     </div>
 
-    <!-- Tennis Court Scoreboard & Shot Power HUD -->
+    <!-- Tennis Court Scoreboard HUD -->
     <div id="tennis-hud" class="hoops-hud tennis-hud hidden">
       <div class="hoops-board tennis-board">
         <span id="tennis-court-name" class="hoops-title tennis-title">🎾 Hill Park Tennis</span>
@@ -121,15 +113,36 @@
         <button class="hoops-mode-btn tennis-mode-btn active" data-tdiff="casual" type="button">Casual</button>
         <button class="hoops-mode-btn tennis-mode-btn" data-tdiff="pro" type="button">Pro</button>
       </div>
-      <div id="tennis-power-wrap" class="shot-meter-wrap hidden">
-        <span id="tennis-shot-tag" class="shot-range-tag tennis-tag">SERVE</span>
-        <div class="shot-meter-track">
-          <div class="shot-meter-green" style="left:60%;width:28%;"></div>
-          <div id="tennis-power-needle" class="shot-meter-needle"></div>
-        </div>
-        <span class="shot-tip">SPACE SWING · X SLICE · Q LOB · V LUNGE</span>
-      </div>
       <div id="tennis-callout" class="hoops-callout hidden">ACE!</div>
+    </div>
+
+    <!-- NBA 2K27 / Pro Tennis Curved Arc Meter anchored right alongside the shooter/player -->
+    <div id="player-arc-meter" class="player-arc-meter hidden" aria-hidden="true">
+      <svg class="arc-meter-svg" width="54" height="118" viewBox="0 0 54 118" fill="none">
+        <defs>
+          <filter id="arcGlow" x="-40%" y="-20%" width="180%" height="140%">
+            <feGaussianBlur stdDeviation="2.6" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+        <!-- Outer dark curved shell -->
+        <path class="arc-track-outer" d="M 14 106 Q 38 59 14 12" pathLength="100" />
+        <!-- Inner recessed track -->
+        <path class="arc-track-inner" d="M 14 106 Q 38 59 14 12" pathLength="100" />
+        <!-- Dynamic glowing sweet-spot green window -->
+        <path id="arc-meter-green" class="arc-green-zone" d="M 14 106 Q 38 59 14 12" pathLength="100" filter="url(#arcGlow)" />
+        <!-- Live upward sweeping meter fill -->
+        <path id="arc-meter-fill" class="arc-fill" d="M 14 106 Q 38 59 14 12" pathLength="100" />
+        <!-- Razor-crisp white release tick -->
+        <path id="arc-meter-tick" class="arc-tick" d="M 14 106 Q 38 59 14 12" pathLength="100" />
+      </svg>
+      <div class="arc-meter-meta">
+        <span id="arc-meter-tag" class="arc-meter-tag">3PT</span>
+        <span id="arc-meter-result" class="arc-meter-result hidden">GREEN</span>
+      </div>
     </div>
 
     <!-- MBTA Blue Line Station / Live Rider HUD -->

@@ -51,6 +51,15 @@ export interface BasketballHudState {
   callout: string;
   calloutColor: string;
   nearCar: boolean;
+  // NBA 2K27 on-player curved arc meter feedback & world anchor height
+  meterAnchorY: number;
+  meterFeedback: '' | 'green' | 'early' | 'late' | 'miss';
+  meterFeedbackLabel: string;
+  meterFeedbackTimer: number;
+  meterDisplayValue: number;
+  meterDisplayGreenMin: number;
+  meterDisplayGreenMax: number;
+  meterDisplayLabel: string;
 }
 
 type BallState = 'hidden' | 'held' | 'airborne' | 'ai_held';
@@ -371,6 +380,29 @@ export class PlayerOnFoot {
   private shotMeter = 0;
   private jumpY = 0;
   private jumpVel = 0;
+  private velX = 0;
+  private velZ = 0;
+  private aiVelX = 0;
+  private aiVelZ = 0;
+  private stepBackWindowTimer = 0;
+  private lastShotWasGreen = false;
+  private meterFeedback: '' | 'green' | 'early' | 'late' | 'miss' = '';
+  private meterFeedbackLabel = '';
+  private meterFeedbackTimer = 0;
+  private meterFrozenValue = 0;
+  private meterFrozenGreenMin = 0.62;
+  private meterFrozenGreenMax = 0.86;
+  private meterFrozenLabel = '2PT';
+  private greenSplashRing!: THREE.Mesh;
+  private greenSplashMat!: THREE.MeshBasicMaterial;
+  private greenSplashTimer = 0;
+  private camSmoothInit = false;
+  private camSmoothX = 0;
+  private camSmoothY = 0;
+  private camSmoothZ = 0;
+  private lookSmoothX = 0;
+  private lookSmoothY = 0;
+  private lookSmoothZ = 0;
   private stridePhase = 0;
   private dribblePhase = 0;
   private lastDribbleSign = 1;
@@ -529,6 +561,20 @@ export class PlayerOnFoot {
       scene.add(m);
       this.ballTrail.push(m);
     }
+
+    // NBA 2K27 emerald Green-Release Splash burst ring expanding under shooter's feet!
+    const splashGeom = new THREE.RingGeometry(0.42, 0.72, 32);
+    splashGeom.rotateX(-Math.PI / 2);
+    this.greenSplashMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.greenSplashRing = new THREE.Mesh(splashGeom, this.greenSplashMat);
+    this.greenSplashRing.visible = false;
+    scene.add(this.greenSplashRing);
   }
 
   public setExternalSportsPose(
@@ -552,6 +598,10 @@ export class PlayerOnFoot {
     }
     this.playerCourtRing.visible = false;
     this.aiCourtRing.visible = false;
+    this.greenSplashRing.visible = false;
+    this.greenSplashTimer = 0;
+    this.meterFeedbackTimer = 0;
+    this.camSmoothInit = false;
     this.trailCount = 0;
   }
 
@@ -856,17 +906,43 @@ export class PlayerOnFoot {
       this.courtCamAnchorDirZ /= n;
     }
 
-    const backDist = Math.min(7.4, 5.4 + dist * 0.16);
-    const camHeight = Math.min(4.2, 3.05 + dist * 0.08);
-    this.courtCamOverride.camX = this.x - this.courtCamAnchorDirX * backDist;
-    this.courtCamOverride.camY = this.y + camHeight;
-    this.courtCamOverride.camZ = this.z - this.courtCamAnchorDirZ * backDist;
+    const backDist = Math.min(7.2, 5.2 + dist * 0.15) - (this.charging ? 0.35 : 0);
+    const camHeight = Math.min(4.1, 2.95 + dist * 0.08);
+    const desiredCamX = this.x - this.courtCamAnchorDirX * backDist;
+    const desiredCamY = this.y + camHeight;
+    const desiredCamZ = this.z - this.courtCamAnchorDirZ * backDist;
 
-    const blendToRim = this.ballState === 'airborne' ? 0.56 : 0.42;
-    this.courtCamOverride.lookX = THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim);
-    this.courtCamOverride.lookY = THREE.MathUtils.lerp(this.y + 1.45, hoop.rimPos.y - 0.15, blendToRim);
-    this.courtCamOverride.lookZ = THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim);
-    this.courtCamOverride.fov = 61;
+    const blendToRim = this.ballState === 'airborne' ? 0.56 : this.charging ? 0.48 : 0.40;
+    const desiredLookX = THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim);
+    const desiredLookY = THREE.MathUtils.lerp(this.y + 1.48, hoop.rimPos.y - 0.12, blendToRim);
+    const desiredLookZ = THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim);
+
+    if (!this.camSmoothInit) {
+      this.camSmoothInit = true;
+      this.camSmoothX = desiredCamX;
+      this.camSmoothY = desiredCamY;
+      this.camSmoothZ = desiredCamZ;
+      this.lookSmoothX = desiredLookX;
+      this.lookSmoothY = desiredLookY;
+      this.lookSmoothZ = desiredLookZ;
+    } else {
+      const kCam = 0.18;
+      const kLook = 0.24;
+      this.camSmoothX += (desiredCamX - this.camSmoothX) * kCam;
+      this.camSmoothY += (desiredCamY - this.camSmoothY) * kCam;
+      this.camSmoothZ += (desiredCamZ - this.camSmoothZ) * kCam;
+      this.lookSmoothX += (desiredLookX - this.lookSmoothX) * kLook;
+      this.lookSmoothY += (desiredLookY - this.lookSmoothY) * kLook;
+      this.lookSmoothZ += (desiredLookZ - this.lookSmoothZ) * kLook;
+    }
+
+    this.courtCamOverride.camX = this.camSmoothX;
+    this.courtCamOverride.camY = this.camSmoothY;
+    this.courtCamOverride.camZ = this.camSmoothZ;
+    this.courtCamOverride.lookX = this.lookSmoothX;
+    this.courtCamOverride.lookY = this.lookSmoothY;
+    this.courtCamOverride.lookZ = this.lookSmoothZ;
+    this.courtCamOverride.fov = this.charging ? 57.5 : 60.5;
     return this.courtCamOverride;
   }
 
@@ -893,6 +969,9 @@ export class PlayerOnFoot {
       this.aiActive = false;
       this.aiRig.root.visible = false;
       this.spotRing.visible = false;
+      this.camSmoothInit = false;
+      this.velX = 0;
+      this.velZ = 0;
       const hoop = this.getAttackHoop(found);
       const d = Math.hypot(hoop.rimPos.x - this.x, hoop.rimPos.z - this.z) || 1;
       this.courtCamAnchorDirX = (hoop.rimPos.x - this.x) / d;
@@ -974,11 +1053,13 @@ export class PlayerOnFoot {
   }
 
   private getGreenHalfWidth(hoop: BasketballHoop, isLayup: boolean, isFadeaway = false): number {
-    let half = isLayup ? 0.15 : this.isThreePointRange(hoop) ? 0.086 : 0.112;
-    const effContest = isFadeaway ? this.contestPct * 0.45 : this.contestPct;
+    let half = isLayup ? 0.16 : this.isThreePointRange(hoop) ? 0.092 : 0.118;
+    const effContest = isFadeaway ? this.contestPct * 0.42 : this.contestPct;
     if (effContest > 0.12) {
-      half *= Math.max(0.55, 1.0 - effContest * 0.48);
+      half *= Math.max(0.55, 1.0 - effContest * 0.46);
     }
+    // NBA 2K27 Step-Back Rhythm Combo widens green window when shooting immediately off a step-back!
+    if (this.stepBackWindowTimer > 0 && !isLayup) half *= 1.18;
     if (this.takeoverTimer > 0) half *= 1.35;
     return half;
   }
@@ -989,11 +1070,20 @@ export class PlayerOnFoot {
     const dist = Math.hypot(this.x - hoop.rimPos.x, this.z - hoop.rimPos.z);
     const isThree = !isLayup && dist >= 6.45;
     const isMoneyBall = this.isMoneyBallActive();
+    const isRhythmCombo = this.stepBackWindowTimer > 0 && !isLayup;
     const points = this.mode === '3pt' ? (isMoneyBall ? 2 : 1) : isThree ? 3 : 2;
     const greenCenter = 0.74;
     const greenHalf = this.getGreenHalfWidth(hoop, isLayup, isFadeaway);
     const err = this.shotMeter - greenCenter;
     const absErr = Math.abs(err);
+
+    // Freeze on-player 2K27 curved arc meter right at release point for instant visual feedback!
+    this.meterFrozenValue = this.shotMeter;
+    this.meterFrozenGreenMin = greenCenter - greenHalf;
+    this.meterFrozenGreenMax = greenCenter + greenHalf;
+    this.meterFrozenLabel = isLayup ? 'LAYUP' : isFadeaway ? 'FADE' : isThree ? '3PT' : '2PT';
+    this.meterFeedbackTimer = 0.78;
+    this.stepBackWindowTimer = 0;
 
     // Check bank-shot angle: 28°–62° wing angle inside 5.8m encourages kissing the glass!
     const toPlayerX = (this.x - hoop.rimPos.x) / Math.max(0.1, dist);
@@ -1002,8 +1092,9 @@ export class PlayerOnFoot {
     const isWingBankAngle = dist < 5.6 && facingDot > 0.42 && facingDot < 0.86;
 
     this.attempts++;
-    this.jumpVel = isLayup ? 4.35 : isFadeaway ? 3.85 : 3.55;
-    this.shotPoseTimer = 0.52;
+    // Smooth follow-through apex continuation from the jump-shot gather rise!
+    this.jumpVel = isLayup ? 3.2 : isFadeaway ? 2.65 : 2.35;
+    this.shotPoseTimer = 0.54;
 
     if (isFadeaway) {
       // Athletic fade drift backward away from the hoop!
@@ -1023,9 +1114,20 @@ export class PlayerOnFoot {
     const perpZ = hoop.inwardX;
 
     if (absErr <= greenHalf) {
-      // Pure 2K GREEN release: dead-center swish or sweet wing bank!
+      // Pure 2K27 GREEN release: dead-center swish or sweet wing bank + 3D Green Splash Ring!
+      this.lastShotWasGreen = true;
+      this.meterFeedback = 'green';
+      this.meterFeedbackLabel = isRhythmCombo ? 'RHYTHM GREEN' : 'GREEN';
+      this.greenSplashTimer = 0.56;
+      this.greenSplashRing.position.set(this.x, this.activeCourt.y + 0.135, this.z);
+      this.greenSplashRing.scale.setScalar(0.7);
+      this.greenSplashRing.visible = true;
       this.setCallout(
-        isFadeaway ? '💚 GREEN FADEAWAY!' : '💚 EXCELLENT — GREEN!',
+        isRhythmCombo
+          ? '💚 RHYTHM STEP-BACK GREEN!'
+          : isFadeaway
+          ? '💚 GREEN FADEAWAY!'
+          : '💚 EXCELLENT — GREEN!',
         '#4ade80',
         1.15
       );
@@ -1038,6 +1140,9 @@ export class PlayerOnFoot {
         targetPos.y = hoop.rimPos.y + 0.02;
       }
     } else if (absErr <= greenHalf * 2.15) {
+      this.lastShotWasGreen = false;
+      this.meterFeedback = err < 0 ? 'early' : 'late';
+      this.meterFeedbackLabel = err < 0 ? 'SL. EARLY' : 'SL. LATE';
       this.setCallout(err < 0 ? 'SLIGHTLY EARLY' : 'SLIGHTLY LATE', '#fbbf24', 0.95);
       const rimBias = err < 0 ? 0.165 : -0.155;
       const sideJitter = (Math.random() - 0.5) * 0.16;
@@ -1045,6 +1150,9 @@ export class PlayerOnFoot {
       targetPos.z += hoop.inwardZ * rimBias + perpZ * sideJitter;
       targetPos.y = hoop.rimPos.y + 0.04;
     } else {
+      this.lastShotWasGreen = false;
+      this.meterFeedback = 'miss';
+      this.meterFeedbackLabel = err < 0 ? 'EARLY' : 'LATE';
       this.setCallout(err < 0 ? 'VERY EARLY' : 'VERY LATE', '#f87171', 0.95);
       const missDepth = err < 0 ? 0.25 + absErr * 0.22 : -(0.23 + absErr * 0.24);
       const sideMiss = (Math.random() - 0.5) * 0.34;
@@ -1331,12 +1439,19 @@ export class PlayerOnFoot {
     const dx = goalX - this.aiX;
     const dz = goalZ - this.aiZ;
     const dist = Math.hypot(dx, dz);
-    let moveSpeed = 0;
+    let desAiVx = 0;
+    let desAiVz = 0;
     if (dist > 0.12) {
-      moveSpeed = Math.min(maxAiSpeed, dist * 5.2);
-      this.aiX += (dx / dist) * moveSpeed * dt;
-      this.aiZ += (dz / dist) * moveSpeed * dt;
+      const targetSpd = Math.min(maxAiSpeed, dist * 5.2);
+      desAiVx = (dx / dist) * targetSpd;
+      desAiVz = (dz / dist) * targetSpd;
     }
+    const aiBlend = Math.min(1, dt * 13.5);
+    this.aiVelX += (desAiVx - this.aiVelX) * aiBlend;
+    this.aiVelZ += (desAiVz - this.aiVelZ) * aiBlend;
+    this.aiX += this.aiVelX * dt;
+    this.aiZ += this.aiVelZ * dt;
+    const moveSpeed = Math.hypot(this.aiVelX, this.aiVelZ);
 
     const lookX = this.ballState === 'ai_held' ? hoop.rimPos.x : this.x;
     const lookZ = this.ballState === 'ai_held' ? hoop.rimPos.z : this.z;
@@ -1428,6 +1543,24 @@ export class PlayerOnFoot {
     }
     if (this.crossoverTimer > 0) this.crossoverTimer = Math.max(0, this.crossoverTimer - dt);
     if (this.crossoverCooldown > 0) this.crossoverCooldown = Math.max(0, this.crossoverCooldown - dt);
+    if (this.stepBackWindowTimer > 0) this.stepBackWindowTimer = Math.max(0, this.stepBackWindowTimer - dt);
+    if (this.meterFeedbackTimer > 0) {
+      this.meterFeedbackTimer = Math.max(0, this.meterFeedbackTimer - dt);
+      if (this.meterFeedbackTimer === 0) {
+        this.meterFeedback = '';
+        this.meterFeedbackLabel = '';
+      }
+    }
+    if (this.greenSplashTimer > 0) {
+      this.greenSplashTimer = Math.max(0, this.greenSplashTimer - dt);
+      const u = 1 - this.greenSplashTimer / 0.56;
+      const sc = 0.7 + u * 2.3;
+      this.greenSplashRing.scale.set(sc, 1, sc);
+      this.greenSplashMat.opacity = Math.max(0, (1 - u) * 0.9);
+      if (this.greenSplashTimer === 0) {
+        this.greenSplashRing.visible = false;
+      }
+    }
     if (this.spinMoveTimer > 0) this.spinMoveTimer = Math.max(0, this.spinMoveTimer - dt);
     if (this.pumpFakeTimer > 0) this.pumpFakeTimer = Math.max(0, this.pumpFakeTimer - dt);
     if (this.pumpFakeCooldown > 0) this.pumpFakeCooldown = Math.max(0, this.pumpFakeCooldown - dt);
@@ -1618,11 +1751,12 @@ export class PlayerOnFoot {
           }
         }
 
-        // X: Step-Back / Behind-the-Back Separation!
+        // X: Step-Back / Behind-the-Back Separation (+ arms 2K27 Rhythm Step-Back green boost!)
         if (stepBackPressed && this.crossoverCooldown <= 0 && this.stamina > 0.08) {
           this.dribbleHand = this.dribbleHand === 1 ? -1 : 1;
           this.crossoverTimer = 0.3;
           this.crossoverCooldown = 0.62;
+          this.stepBackWindowTimer = 0.72;
           this.stamina = Math.max(0, this.stamina - 0.15);
           const awayX = this.x - hoop.rimPos.x;
           const awayZ = this.z - hoop.rimPos.z;
@@ -1702,13 +1836,19 @@ export class PlayerOnFoot {
         : turboWanted
         ? 7.8 * takeoverSpeedMult
         : 5.3 * takeoverSpeedMult;
-      if (this.charging || this.pumpFakeTimer > 0) maxSpeed *= 0.2;
+      if (this.charging || this.pumpFakeTimer > 0) maxSpeed *= 0.22;
 
       const targetVx = moveX * maxSpeed + (this.crossoverTimer > 0 ? this.crossoverBurstX : 0);
       const targetVz = moveZ * maxSpeed + (this.crossoverTimer > 0 ? this.crossoverBurstZ : 0);
-      this.x += targetVx * dt;
-      this.z += targetVz * dt;
-      this.speed = Math.hypot(targetVx, targetVz);
+      // Smooth 2K27 footwork inertia (snappy first-step launch + athletic deceleration instead of instant digital steps!)
+      const hasMove = mLen > 0.05 || this.crossoverTimer > 0;
+      const accelRate = this.crossoverTimer > 0 ? 24.0 : hasMove ? 18.5 : 13.5;
+      const vLerp = Math.min(1, dt * accelRate);
+      this.velX += (targetVx - this.velX) * vLerp;
+      this.velZ += (targetVz - this.velZ) * vLerp;
+      this.x += this.velX * dt;
+      this.z += this.velZ * dt;
+      this.speed = Math.hypot(this.velX, this.velZ);
 
       if (this.spinMoveTimer > 0) {
         this.heading += this.spinMoveDir * ((Math.PI * 2) / 0.4) * dt;
@@ -1767,8 +1907,8 @@ export class PlayerOnFoot {
     const groundY = this.getWalkSurfaceY(this.x, this.z);
     this.y += (groundY - this.y) * Math.min(1, dt * 14);
 
-    // Jump physics
-    if (this.jumpY > 0 || this.jumpVel !== 0) {
+    // Jump physics (smoothly paused during controlled jump-shot gather/rise while charging)
+    if (!this.charging && (this.jumpY > 0 || this.jumpVel !== 0)) {
       this.jumpY += this.jumpVel * dt;
       this.jumpVel -= 14.5 * dt;
       if (this.jumpY <= 0) {
@@ -1798,11 +1938,25 @@ export class PlayerOnFoot {
         } else {
           this.charging = true;
           this.shotMeter = 0;
+          this.meterFeedbackTimer = 0;
+          this.meterFeedback = '';
         }
       }
       if (this.charging) {
-        const fillSpeed = isDrivingLayup ? 1.42 : 1.12;
+        const fillSpeed = isDrivingLayup ? 1.36 : 1.08;
         this.shotMeter += dt * fillSpeed;
+        // True 2K27 Jump-Shot Gather & Rise: player smoothly rises toward jump apex as meter enters green zone!
+        const riseProgress = THREE.MathUtils.clamp((this.shotMeter - 0.16) / 0.58, 0, 1);
+        const risePeak = isDrivingLayup ? 0.52 : isFadeaway ? 0.44 : 0.38;
+        this.jumpY = Math.sin(riseProgress * Math.PI * 0.5) * risePeak;
+        this.jumpVel = 0;
+        if (isDrivingLayup && distRim > 0.9) {
+          // Smooth finger-roll glide toward the basket during layup charge
+          const toRimX = (hoop.rimPos.x - this.x) / distRim;
+          const toRimZ = (hoop.rimPos.z - this.z) / distRim;
+          this.x += toRimX * 2.8 * dt;
+          this.z += toRimZ * 2.8 * dt;
+        }
         if (shootJustReleased || this.shotMeter >= 1.0) {
           this.shotMeter = Math.min(1.0, this.shotMeter);
           this.releaseShot(isDrivingLayup, isFadeaway);
@@ -1867,7 +2021,8 @@ export class PlayerOnFoot {
         let posePower = this.shotMeter;
 
         if (this.jumpY > 0.08) {
-          anim = 'jump';
+          const isJumpShot = this.charging || this.shotPoseTimer > 0;
+          anim = isJumpShot ? 'idle' : 'jump';
           sportsPose =
             this.blockPoseTimer > 0
               ? 'defense_block'
@@ -2243,6 +2398,7 @@ export class PlayerOnFoot {
         if (this.trailCount < this.ballTrail.length) this.trailCount++;
       }
       const onFire = this.streak >= 3 || this.takeoverTimer > 0 || Boolean(this.activeShot?.isMoneyBall);
+      const isGreenShot = this.lastShotWasGreen && this.activeShot?.owner === 'player';
       for (let i = 0; i < this.ballTrail.length; i++) {
         const m = this.ballTrail[i];
         if (i < this.trailCount && i > 0) {
@@ -2251,6 +2407,8 @@ export class PlayerOnFoot {
           const mat = m.material as THREE.MeshBasicMaterial;
           if (onFire) {
             mat.color.setHex(i < 4 ? 0xfef08a : 0xf97316);
+          } else if (isGreenShot) {
+            mat.color.setHex(i < 4 ? 0x86efac : 0x22c55e);
           } else {
             mat.color.setHex(0xfb923c);
           }
@@ -2310,6 +2468,7 @@ export class PlayerOnFoot {
       spotProgress = possession === 'ai' ? '1v1 · DEFENSE' : '1v1 · OFFENSE';
     }
 
+    const showFrozen = !this.charging && this.meterFeedbackTimer > 0;
     return {
       onCourt: onBasketballCourt,
       courtName: this.activeCourt?.name ?? '',
@@ -2341,6 +2500,14 @@ export class PlayerOnFoot {
       callout: this.callout,
       calloutColor: this.calloutColor,
       nearCar,
+      meterAnchorY: this.y + this.jumpY + 1.56,
+      meterFeedback: showFrozen ? this.meterFeedback : '',
+      meterFeedbackLabel: showFrozen ? this.meterFeedbackLabel : '',
+      meterFeedbackTimer: this.meterFeedbackTimer,
+      meterDisplayValue: showFrozen ? this.meterFrozenValue : this.shotMeter,
+      meterDisplayGreenMin: showFrozen ? this.meterFrozenGreenMin : 0.74 - greenHalf,
+      meterDisplayGreenMax: showFrozen ? this.meterFrozenGreenMax : 0.74 + greenHalf,
+      meterDisplayLabel: showFrozen ? this.meterFrozenLabel : shotTypeLabel,
     };
   }
 }

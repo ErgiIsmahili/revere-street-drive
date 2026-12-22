@@ -27,6 +27,14 @@ export interface TennisHudState {
   shotStyleLabel: string;
   callout: string;
   calloutColor: string;
+  meterAnchorY: number;
+  meterFeedback: '' | 'green' | 'early' | 'late' | 'miss';
+  meterFeedbackLabel: string;
+  meterFeedbackTimer: number;
+  meterDisplayValue: number;
+  meterDisplayGreenMin: number;
+  meterDisplayGreenMax: number;
+  meterDisplayLabel: string;
 }
 
 const TENNIS_GRAVITY = 9.85;
@@ -212,11 +220,15 @@ export class TennisEngine {
   private isServeBall = false;
   private faultCount = 0;
 
-  // Player & AI court-local positions & dedicated tennis lunge state
+  // Player & AI court-local positions, smooth velocity inertia & dedicated tennis lunge state
   private plx = -10.4;
   private plz = 0.8;
+  private pvx = 0;
+  private pvz = 0;
   private alx = 10.2;
   private alz = -0.8;
+  private avx = 0;
+  private avz = 0;
   private aiStride = 0;
   private aiSwingTimer = 0;
   private aiServeTimer = 0;
@@ -242,16 +254,33 @@ export class TennisEngine {
   private rallyCount = 0;
   private bestRally = 0;
 
-  // Input charging & aim reticle (opponent-court local coords)
+  // Input charging, 0.26s early swing buffer, frozen arc meter feedback & aim reticle
   private prevShoot = false;
   private charging = false;
   private chargePower = 0;
+  private swingBufferTimer = 0;
+  private bufferedPower = 0;
+  private bufferedStyle: ShotStyle = 'topspin';
+  private meterFeedback: '' | 'green' | 'early' | 'late' | 'miss' = '';
+  private meterFeedbackLabel = '';
+  private meterFeedbackTimer = 0;
+  private meterFrozenValue = 0;
+  private meterFrozenLabel = 'TOPSPIN';
   private aimLx = 8.4;
   private aimLz = 0;
 
   private callout = '';
   private calloutColor = '#bef264';
   private calloutTimer = 0;
+
+  private camSmoothInit = false;
+  private camSmoothX = 0;
+  private camSmoothY = 6.8;
+  private camSmoothZ = 0;
+  private lookSmoothX = 0;
+  private lookSmoothY = 0.95;
+  private lookSmoothZ = 0;
+  private camSmoothFov = 56;
 
   private camOverride: CameraTargetOverride = {
     camX: 0,
@@ -260,7 +289,7 @@ export class TennisEngine {
     lookX: 0,
     lookY: 1.0,
     lookZ: 0,
-    fov: 58,
+    fov: 56,
   };
 
   constructor(
@@ -445,6 +474,15 @@ export class TennisEngine {
     this.phase = 'idle';
     this.charging = false;
     this.chargePower = 0;
+    this.pvx = 0;
+    this.pvz = 0;
+    this.avx = 0;
+    this.avz = 0;
+    this.swingBufferTimer = 0;
+    this.meterFeedback = '';
+    this.meterFeedbackLabel = '';
+    this.meterFeedbackTimer = 0;
+    this.camSmoothInit = false;
     this.lungeTimer = 0;
     this.playerRacket.visible = false;
     this.playerGlbRacket.visible = false;
@@ -465,6 +503,31 @@ export class TennisEngine {
     this.calloutTimer = duration;
   }
 
+  private recordMeterFeedback(
+    power: number,
+    shotLabel: string,
+    override?: { feedback: 'green' | 'early' | 'late' | 'miss'; label: string }
+  ): void {
+    this.meterFrozenValue = THREE.MathUtils.clamp(power, 0, 1);
+    this.meterFrozenLabel = shotLabel;
+    this.meterFeedbackTimer = 0.72;
+    if (override) {
+      this.meterFeedback = override.feedback;
+      this.meterFeedbackLabel = override.label;
+      return;
+    }
+    if (power >= 0.62 && power <= 0.86) {
+      this.meterFeedback = 'green';
+      this.meterFeedbackLabel = 'PERFECT';
+    } else if (power < 0.62) {
+      this.meterFeedback = 'early';
+      this.meterFeedbackLabel = power >= 0.48 ? 'SL. EARLY' : 'EARLY';
+    } else {
+      this.meterFeedback = 'late';
+      this.meterFeedbackLabel = power <= 0.93 ? 'SL. LATE' : 'LATE';
+    }
+  }
+
   private setupServe(): void {
     if (!this.activeCourt) return;
     const halfLen = this.activeCourt.length * 0.5;
@@ -473,6 +536,11 @@ export class TennisEngine {
     this.rallyCount = 0;
     this.charging = false;
     this.chargePower = 0;
+    this.pvx = 0;
+    this.pvz = 0;
+    this.avx = 0;
+    this.avz = 0;
+    this.swingBufferTimer = 0;
     this.bouncesSinceHit = 0;
     this.crossedNetSinceHit = false;
     this.isServeBall = true;
@@ -657,21 +725,30 @@ export class TennisEngine {
 
   public getCameraOverride(): CameraTargetOverride | null {
     if (!this.activeCourt) return null;
-    const c = this.activeCourt;
-    const halfLen = c.length * 0.5;
-    // Broadcast US Open camera perched cleanly behind player's baseline so player & full court stay framed above HUD
-    const camLocalX = -(halfLen + 7.8);
-    const camLocalZ = this.plz * 0.42;
-    const lookLocalX = 1.6;
-    const lookLocalZ = this.plz * 0.2;
+    if (!this.camSmoothInit) {
+      const c = this.activeCourt;
+      const halfLen = c.length * 0.5;
+      const camLocalX = -(halfLen + 7.8);
+      const camLocalZ = this.plz * 0.42;
+      const lookLocalX = 1.6;
+      const lookLocalZ = this.plz * 0.2;
+      this.camSmoothX = this.localToWorldX(c, camLocalX, camLocalZ);
+      this.camSmoothY = c.y + 6.8;
+      this.camSmoothZ = this.localToWorldZ(c, camLocalX, camLocalZ);
+      this.lookSmoothX = this.localToWorldX(c, lookLocalX, lookLocalZ);
+      this.lookSmoothY = c.y + 0.95;
+      this.lookSmoothZ = this.localToWorldZ(c, lookLocalX, lookLocalZ);
+      this.camSmoothFov = 56;
+      this.camSmoothInit = true;
+    }
 
-    this.camOverride.camX = this.localToWorldX(c, camLocalX, camLocalZ);
-    this.camOverride.camY = c.y + 6.8;
-    this.camOverride.camZ = this.localToWorldZ(c, camLocalX, camLocalZ);
-    this.camOverride.lookX = this.localToWorldX(c, lookLocalX, lookLocalZ);
-    this.camOverride.lookY = c.y + 0.95;
-    this.camOverride.lookZ = this.localToWorldZ(c, lookLocalX, lookLocalZ);
-    this.camOverride.fov = 56;
+    this.camOverride.camX = this.camSmoothX;
+    this.camOverride.camY = this.camSmoothY;
+    this.camOverride.camZ = this.camSmoothZ;
+    this.camOverride.lookX = this.lookSmoothX;
+    this.camOverride.lookY = this.lookSmoothY;
+    this.camOverride.lookZ = this.lookSmoothZ;
+    this.camOverride.fov = this.camSmoothFov;
     return this.camOverride;
   }
 
@@ -679,6 +756,16 @@ export class TennisEngine {
     if (this.calloutTimer > 0) {
       this.calloutTimer = Math.max(0, this.calloutTimer - dt);
       if (this.calloutTimer === 0) this.callout = '';
+    }
+    if (this.meterFeedbackTimer > 0) {
+      this.meterFeedbackTimer = Math.max(0, this.meterFeedbackTimer - dt);
+      if (this.meterFeedbackTimer === 0) {
+        this.meterFeedback = '';
+        this.meterFeedbackLabel = '';
+      }
+    }
+    if (this.swingBufferTimer > 0) {
+      this.swingBufferTimer = Math.max(0, this.swingBufferTimer - dt);
     }
 
     if (!player.active) {
@@ -703,6 +790,7 @@ export class TennisEngine {
 
     if (found && found !== this.activeCourt) {
       this.activeCourt = found;
+      this.camSmoothInit = false;
       player.setBasketballSuppressed(true);
       this.playerRacket.visible = !player.humanActor.ready;
       this.playerGlbRacket.visible = true;
@@ -734,11 +822,11 @@ export class TennisEngine {
     const halfLen = c.length * 0.5;
     const halfWid = c.width * 0.5;
 
-    // 1. Court-relative smooth player footwork (W=net, S=deep, A=left, D=right) + V Diving Lunge!
+    // 1. Court-relative smooth player footwork with velocity inertia + magnetic rally assist + V Diving Lunge
     const moveFwd = (inputs.forward ? 1 : 0) - (inputs.backward ? 1 : 0);
     const moveSide = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
     const mMag = Math.hypot(moveFwd, moveSide);
-    const footSpeed = inputs.sprint ? 8.4 : 6.2;
+    const footSpeed = inputs.sprint ? 8.6 : 6.4;
 
     const lungePressed = Boolean(inputs.spinMove) && !this.prevLungeInput;
     this.prevLungeInput = Boolean(inputs.spinMove);
@@ -748,22 +836,28 @@ export class TennisEngine {
       const toBallZ = this.blz - this.plz;
       const dB = Math.hypot(toBallX, toBallZ);
       if (this.bvx < -0.5 && dB > 0.4) {
-        this.lungeVx = (toBallX / dB) * 10.2;
-        this.lungeVz = (toBallZ / dB) * 10.2;
+        this.lungeVx = (toBallX / dB) * 10.4;
+        this.lungeVz = (toBallZ / dB) * 10.4;
       } else if (mMag > 0.01) {
-        this.lungeVx = (moveFwd / mMag) * 9.5;
-        this.lungeVz = (moveSide / mMag) * 9.5;
+        this.lungeVx = (moveFwd / mMag) * 9.6;
+        this.lungeVz = (moveSide / mMag) * 9.6;
       } else {
         this.lungeVx = 0;
-        this.lungeVz = 8.5;
+        this.lungeVz = 8.6;
       }
+      this.pvx = this.lungeVx;
+      this.pvz = this.lungeVz;
       this.lungeTimer = 0.28;
-      this.lungeCooldown = 0.95;
+      this.lungeCooldown = 0.92;
     }
 
     if (this.phase === 'serve_ready') {
-      // Allow sliding along baseline before serving
-      this.plz = THREE.MathUtils.clamp(this.plz + moveSide * 4.5 * dt, -(halfWid - 0.6), halfWid - 0.6);
+      // Smooth damped baseline slide before serving
+      const targetVz = moveSide * 4.6;
+      const alpha = 1 - Math.exp(-16 * dt);
+      this.pvx = 0;
+      this.pvz += (targetVz - this.pvz) * alpha;
+      this.plz = THREE.MathUtils.clamp(this.plz + this.pvz * dt, -(halfWid - 0.6), halfWid - 0.6);
       this.plx = -(halfLen - 0.45);
       this.blx = this.plx + 0.42;
       this.blz = this.plz - 0.24;
@@ -771,23 +865,78 @@ export class TennisEngine {
     } else if (this.lungeTimer > 0) {
       this.plx = Math.min(-0.65, this.plx + this.lungeVx * dt);
       this.plz = THREE.MathUtils.clamp(this.plz + this.lungeVz * dt, -(halfWid + 1.8), halfWid + 1.8);
-    } else if (mMag > 0.01) {
-      const moveScale = this.charging ? 0.65 : 1.0;
-      this.plx += (moveFwd / mMag) * footSpeed * moveScale * dt;
-      this.plz += (moveSide / mMag) * footSpeed * moveScale * dt;
-      // Stay cleanly on player's side of the net (allow walking off back/side to exit court naturally!)
-      this.plx = Math.min(-0.65, this.plx);
+    } else {
+      const moveScale = this.charging ? 0.68 : 1.0;
+      let targetVx = mMag > 0.01 ? (moveFwd / mMag) * footSpeed * moveScale : 0;
+      let targetVz = mMag > 0.01 ? (moveSide / mMag) * footSpeed * moveScale : 0;
+
+      // Subtle magnetic rally footwork assist when charging & ball is incoming within 2.75m
+      if (this.phase === 'rally' && this.charging && this.bvx < -0.5 && this.blx < 3.5) {
+        const pred = this.predictLanding();
+        const aimBx = pred && pred.lx < -0.7 ? THREE.MathUtils.clamp(pred.lx - 0.55, -(halfLen + 0.6), -0.85) : this.blx - 0.45;
+        const aimBz = pred && pred.lx < -0.7 ? pred.lz : this.blz;
+        const dxB = aimBx - this.plx;
+        const dzB = aimBz - this.plz;
+        const distAssist = Math.hypot(dxB, dzB);
+        if (distAssist > 0.22 && distAssist < 2.75) {
+          const pull = Math.min(3.8, distAssist * 2.4);
+          targetVx += (dxB / distAssist) * pull;
+          targetVz += (dzB / distAssist) * pull;
+        }
+      }
+
+      const accelRate = mMag > 0.01 ? 22 : 15;
+      const alpha = 1 - Math.exp(-accelRate * dt);
+      this.pvx += (targetVx - this.pvx) * alpha;
+      this.pvz += (targetVz - this.pvz) * alpha;
+      this.plx = Math.min(-0.65, this.plx + this.pvx * dt);
+      this.plz += this.pvz * dt;
     }
+
+    const playerMoveSpeed = Math.hypot(this.pvx, this.pvz);
 
     // Write smooth court-local coordinates back into player world transform
     player.x = this.localToWorldX(c, this.plx, this.plz);
     player.z = this.localToWorldZ(c, this.plx, this.plz);
     player.y = courtY + COURT_FLOOR_Y;
-    player.speed = this.lungeTimer > 0 ? 9.5 : mMag > 0.01 ? footSpeed : 0;
+    player.speed = this.lungeTimer > 0 ? 9.5 : playerMoveSpeed;
     // Always face smoothly across the net (+U = (cosA, sinA))
     player.heading = Math.atan2(c.cosA, -c.sinA);
     player.rig.root.position.set(player.x, player.y, player.z);
     player.rig.root.rotation.y = -player.heading;
+
+    // Smooth US Open broadcast camera follow + subtle charge FOV focus zoom (keeps player feet cleanly above bottom bar)
+    const desiredCamLocalX = -(halfLen + 9.2) + (this.plx + halfLen) * 0.16;
+    const desiredCamLocalZ = this.plz * 0.44;
+    const desiredLookLocalX = 0.25 + (this.phase === 'rally' ? THREE.MathUtils.clamp(this.blx * 0.08, -0.9, 1.2) : 0);
+    const desiredLookLocalZ = this.plz * 0.22 + (this.phase === 'rally' ? THREE.MathUtils.clamp(this.blz * 0.1, -0.8, 0.8) : 0);
+    const targetCamX = this.localToWorldX(c, desiredCamLocalX, desiredCamLocalZ);
+    const targetCamY = courtY + 6.95;
+    const targetCamZ = this.localToWorldZ(c, desiredCamLocalX, desiredCamLocalZ);
+    const targetLookX = this.localToWorldX(c, desiredLookLocalX, desiredLookLocalZ);
+    const targetLookY = courtY + 0.85;
+    const targetLookZ = this.localToWorldZ(c, desiredLookLocalX, desiredLookLocalZ);
+    const targetFov = this.charging ? 53.5 : 56.0;
+    if (!this.camSmoothInit) {
+      this.camSmoothX = targetCamX;
+      this.camSmoothY = targetCamY;
+      this.camSmoothZ = targetCamZ;
+      this.lookSmoothX = targetLookX;
+      this.lookSmoothY = targetLookY;
+      this.lookSmoothZ = targetLookZ;
+      this.camSmoothFov = targetFov;
+      this.camSmoothInit = true;
+    } else {
+      const cAlpha = 1 - Math.exp(-7.5 * dt);
+      const fAlpha = 1 - Math.exp(-9.0 * dt);
+      this.camSmoothX += (targetCamX - this.camSmoothX) * cAlpha;
+      this.camSmoothY += (targetCamY - this.camSmoothY) * cAlpha;
+      this.camSmoothZ += (targetCamZ - this.camSmoothZ) * cAlpha;
+      this.lookSmoothX += (targetLookX - this.lookSmoothX) * cAlpha;
+      this.lookSmoothY += (targetLookY - this.lookSmoothY) * cAlpha;
+      this.lookSmoothZ += (targetLookZ - this.lookSmoothZ) * cAlpha;
+      this.camSmoothFov += (targetFov - this.camSmoothFov) * fAlpha;
+    }
 
     // Animate player tennis swing on both fallback rig AND realistic RPM human skeleton!
     if (this.playerSwingTimer > 0) {
@@ -808,11 +957,11 @@ export class TennisEngine {
     if (this.lungeTimer > 0) {
       pAnim = 'run';
       pPose = 'tennis_lunge';
-    } else if (mMag > 0.01) {
-      if (Math.abs(moveSide) > Math.abs(moveFwd) * 1.1) {
-        pAnim = moveSide < 0 ? 'def_left' : 'def_right';
+    } else if (playerMoveSpeed > 0.35) {
+      if (Math.abs(this.pvz) > Math.abs(this.pvx) * 1.1) {
+        pAnim = this.pvz < 0 ? 'def_left' : 'def_right';
       } else {
-        pAnim = inputs.sprint ? 'run' : 'jog';
+        pAnim = playerMoveSpeed > 6.8 ? 'run' : 'jog';
       }
     }
     if (this.playerServeAnimTimer > 0) {
@@ -826,7 +975,7 @@ export class TennisEngine {
     }
     player.setExternalSportsPose({
       anim: pAnim,
-      animSpeed: mMag > 0.01 ? (inputs.sprint ? 1.25 : 1.05) : 0.9,
+      animSpeed: playerMoveSpeed > 0.35 ? THREE.MathUtils.clamp(playerMoveSpeed / 5.5, 0.85, 1.35) : 0.9,
       sportsPose: pPose,
       posePhase: pPhase,
       posePower: this.chargePower,
@@ -839,6 +988,24 @@ export class TennisEngine {
     const style: ShotStyle = inputs.special ? 'lob' : inputs.stepBack ? 'slice' : 'topspin';
     this.selectedShotStyle = style;
 
+    const styleLabel = (s: ShotStyle): string =>
+      s === 'lob' ? 'LOB' : s === 'slice' ? 'DROP SLICE' : 'TOPSPIN';
+
+    const updateAimReticleStyle = (s: ShotStyle, pwr: number): void => {
+      const mat = this.aimReticle.material as THREE.MeshBasicMaterial;
+      const inSweetSpot = this.charging && pwr >= 0.62 && pwr <= 0.86;
+      if (inSweetSpot) {
+        mat.color.setHex(0x22c55e);
+        mat.opacity = 0.95;
+        const pulse = 1.12 + Math.sin(performance.now() * 0.018) * 0.08;
+        this.aimReticle.scale.set(pulse, pulse, 1);
+      } else {
+        mat.color.setHex(s === 'slice' ? 0x38bdf8 : s === 'lob' ? 0xfbbf24 : 0xbef264);
+        mat.opacity = 0.85;
+        this.aimReticle.scale.set(1, 1, 1);
+      }
+    };
+
     if (this.phase === 'serve_ready') {
       this.aimReticle.visible = true;
       this.aimLz = THREE.MathUtils.clamp(this.aimLz + moveSide * 6.5 * dt, -(halfWid - 1.1), halfWid - 1.1);
@@ -848,26 +1015,31 @@ export class TennisEngine {
         courtY + COURT_FLOOR_Y + 0.025,
         this.localToWorldZ(c, this.aimLx, this.aimLz)
       );
+      updateAimReticleStyle(style, this.chargePower);
 
       if (shootPressed) {
         this.charging = true;
         this.chargePower = 0;
+        this.meterFeedbackTimer = 0;
       }
       if (this.charging) {
-        this.chargePower = Math.min(1, this.chargePower + dt * 1.25);
+        this.chargePower = Math.min(1, this.chargePower + dt * 1.18);
+        updateAimReticleStyle(style, this.chargePower);
         if (shootReleased || this.chargePower >= 1) {
-          const sweet = 1 - Math.abs(this.chargePower - 0.78) * 1.8;
-          const power = THREE.MathUtils.clamp(0.45 + sweet * 0.55, 0.3, 1.0);
-          const serveSpread = (1 - Math.max(0, sweet)) * 1.1 * (Math.random() - 0.5);
+          const inGreen = this.chargePower >= 0.62 && this.chargePower <= 0.86;
+          const sweet = inGreen ? 1.0 : Math.max(0, 1 - Math.abs(this.chargePower - 0.74) * 2.1);
+          const power = THREE.MathUtils.clamp(0.46 + sweet * 0.54, 0.34, 1.0);
+          const serveSpread = (1 - sweet) * 1.05 * (Math.random() - 0.5);
           this.playerSwingTimer = 0.32;
           this.playerServeAnimTimer = 0.36;
           this.playerSwingSide = 1;
           this.by = 2.25;
-          if (sweet > 0.78) {
-            this.setCallout('⚡ PERFECT POWER SERVE!', '#bef264', 1.1);
+          this.recordMeterFeedback(this.chargePower, 'SERVE');
+          if (inGreen) {
+            this.setCallout('⚡ PERFECT POWER SERVE!', '#4ade80', 1.15);
           }
           this.launchTennisBall(
-            this.aimLx + (this.chargePower > 0.96 ? 2.2 : 0),
+            this.aimLx + (this.chargePower > 0.96 ? 2.1 : 0),
             this.aimLz + serveSpread,
             style === 'slice' ? 'slice' : 'topspin',
             power,
@@ -875,6 +1047,7 @@ export class TennisEngine {
             true
           );
           this.charging = false;
+          this.chargePower = 0;
           this.aimReticle.visible = false;
         }
       }
@@ -901,10 +1074,12 @@ export class TennisEngine {
       const ballComingToPlayer = this.bvx < -0.5;
       if (shootPressed) {
         this.charging = true;
-        this.chargePower = 0.2;
+        this.chargePower = 0.18;
+        this.swingBufferTimer = 0;
+        this.meterFeedbackTimer = 0;
       }
       if (this.charging) {
-        this.chargePower = Math.min(1, this.chargePower + dt * 1.15);
+        this.chargePower = Math.min(1, this.chargePower + dt * 1.12);
         this.aimLz = THREE.MathUtils.clamp(
           this.aimLz + moveSide * 8.5 * dt,
           -(halfWid - 0.85),
@@ -921,33 +1096,50 @@ export class TennisEngine {
           courtY + COURT_FLOOR_Y + 0.025,
           this.localToWorldZ(c, this.aimLx, this.aimLz)
         );
+        updateAimReticleStyle(style, this.chargePower);
       } else {
         this.aimReticle.visible = false;
       }
 
       const distToBall = Math.hypot(this.blx - this.plx, this.blz - this.plz);
-      const reachRadius = this.lungeTimer > 0 ? 4.15 : 3.15;
+      const reachRadius = this.lungeTimer > 0 ? 4.2 : 3.25;
       const canStrike =
         ballComingToPlayer &&
-        this.blx < 0.2 &&
+        this.blx < 0.25 &&
         distToBall < reachRadius &&
-        this.by < 2.85 &&
+        this.by < 2.9 &&
         this.bouncesSinceHit <= 1;
 
       const lungeAutoSave = this.lungeTimer > 0 && canStrike;
+      const bufferedReady = this.swingBufferTimer > 0 && canStrike;
       if (
         canStrike &&
         (lungeAutoSave ||
           shootReleased ||
+          bufferedReady ||
           (this.charging && distToBall < 1.35 && this.blx < this.plx + 0.5))
       ) {
+        const rawPower = lungeAutoSave
+          ? 0.74
+          : bufferedReady && !shootReleased
+          ? this.bufferedPower
+          : this.chargePower;
+        const shotStyle: ShotStyle = lungeAutoSave
+          ? 'lob'
+          : bufferedReady && !shootReleased
+          ? this.bufferedStyle
+          : style;
+        const inGreen = rawPower >= 0.62 && rawPower <= 0.86;
         const power = lungeAutoSave
-          ? 0.58
-          : THREE.MathUtils.clamp(this.chargePower, 0.35, 0.98);
+          ? 0.62
+          : inGreen
+          ? THREE.MathUtils.clamp(0.76 + (0.86 - Math.abs(rawPower - 0.74)) * 0.22, 0.74, 0.98)
+          : THREE.MathUtils.clamp(rawPower, 0.36, 0.94);
+
         this.playerSwingSide = this.blz >= this.plz ? 1 : -1;
         this.playerSwingTimer = 0.32;
         this.rallyCount++;
-        const shotStyle: ShotStyle = lungeAutoSave ? 'lob' : style;
+
         const targetZ = this.aimLz;
         const targetX =
           shotStyle === 'lob'
@@ -955,21 +1147,32 @@ export class TennisEngine {
             : shotStyle === 'slice'
             ? Math.min(this.aimLx, 4.2) // crisp drop-shot slice!
             : this.aimLx;
+
         if (lungeAutoSave) {
+          this.recordMeterFeedback(0.74, 'LUNGE', { feedback: 'green', label: 'SAVE!' });
           this.setCallout('🤸 DIVING LUNGE SAVE!', '#38bdf8', 1.25);
-        } else if (shotStyle === 'slice') {
-          this.setCallout('❄️ DROP SLICE!', '#38bdf8', 0.95);
-        } else if (shotStyle === 'lob') {
-          this.setCallout('🌈 HIGH LOB!', '#fbbf24', 0.95);
-        } else if (power > 0.72 && power < 0.88) {
-          this.setCallout('⚡ PERFECT TOPSPIN!', '#bef264', 0.95);
+        } else {
+          this.recordMeterFeedback(rawPower, styleLabel(shotStyle));
+          if (shotStyle === 'slice') {
+            this.setCallout(inGreen ? '❄️ PERFECT DROP SLICE!' : '❄️ DROP SLICE!', '#38bdf8', 0.95);
+          } else if (shotStyle === 'lob') {
+            this.setCallout(inGreen ? '🌈 PERFECT LOB!' : '🌈 HIGH LOB!', '#fbbf24', 0.95);
+          } else if (inGreen) {
+            this.setCallout('⚡ PERFECT TOPSPIN!', '#4ade80', 1.0);
+          }
         }
         this.launchTennisBall(targetX, targetZ, shotStyle, power, 'player', false);
         this.charging = false;
         this.chargePower = 0;
+        this.swingBufferTimer = 0;
         this.aimReticle.visible = false;
       } else if (shootReleased) {
-        // Swung early / whiffed -> reset charge cleanly
+        // Arm a 0.26s early swing buffer if ball is approaching instead of immediately whiffing!
+        if (ballComingToPlayer && distToBall < 6.8 && this.blx > this.plx - 1.2) {
+          this.swingBufferTimer = 0.26;
+          this.bufferedPower = this.chargePower;
+          this.bufferedStyle = style;
+        }
         this.charging = false;
         this.chargePower = 0;
         this.aimReticle.visible = false;
@@ -1179,12 +1382,14 @@ export class TennisEngine {
     const dx = targetLx - this.alx;
     const dz = targetLz - this.alz;
     const d = Math.hypot(dx, dz);
-    let moveRate = 0;
-    if (d > 0.14) {
-      moveRate = Math.min(aiSpeed, d * 5.2);
-      this.alx += (dx / d) * moveRate * dt;
-      this.alz += (dz / d) * moveRate * dt;
-    }
+    const desVx = d > 0.14 ? (dx / d) * Math.min(aiSpeed, d * 5.2) : 0;
+    const desVz = d > 0.14 ? (dz / d) * Math.min(aiSpeed, d * 5.2) : 0;
+    const aiAlpha = 1 - Math.exp(-12.5 * dt);
+    this.avx += (desVx - this.avx) * aiAlpha;
+    this.avz += (desVz - this.avz) * aiAlpha;
+    this.alx += this.avx * dt;
+    this.alz += this.avz * dt;
+    const moveRate = Math.hypot(this.avx, this.avz);
 
     // AI Return Strike!
     if (this.phase === 'rally' && this.bvx > 0.5 && this.blx > 0.3 && this.bouncesSinceHit <= 1) {
@@ -1234,7 +1439,7 @@ export class TennisEngine {
     if (this.aiHumanActor.ready) {
       let aiAnim: HumanAnimClipName = 'idle';
       if (moveRate > 0.35) {
-        aiAnim = moveRate > 4.8 ? 'jog' : dz < 0 ? 'def_right' : 'def_left';
+        aiAnim = moveRate > 4.8 ? 'jog' : this.avz < 0 ? 'def_right' : 'def_left';
       }
       const aiPose: SportsPoseMode =
         this.aiSwingTimer > 0 ? 'tennis_forehand' : 'tennis_ready';
@@ -1282,6 +1487,7 @@ export class TennisEngine {
         : this.selectedShotStyle === 'slice'
         ? 'DROP SLICE'
         : 'TOPSPIN';
+    const showingFeedback = !this.charging && this.meterFeedbackTimer > 0;
     return {
       onCourt: Boolean(this.activeCourt),
       courtName: this.activeCourt?.name ?? '',
@@ -1298,6 +1504,14 @@ export class TennisEngine {
       charging: this.charging,
       power: this.chargePower,
       shotStyleLabel: shotLabel,
+      meterAnchorY: (this.activeCourt?.y ?? 0) + COURT_FLOOR_Y + 1.82,
+      meterFeedback: this.meterFeedback,
+      meterFeedbackLabel: this.meterFeedbackLabel,
+      meterFeedbackTimer: this.meterFeedbackTimer,
+      meterDisplayValue: showingFeedback ? this.meterFrozenValue : this.chargePower,
+      meterDisplayGreenMin: 0.62,
+      meterDisplayGreenMax: 0.86,
+      meterDisplayLabel: showingFeedback ? this.meterFrozenLabel : shotLabel,
       callout: this.callout,
       calloutColor: this.calloutColor,
     };

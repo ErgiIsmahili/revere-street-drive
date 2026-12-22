@@ -371,10 +371,6 @@ async function bootstrap(): Promise<void> {
   const hoopsTakeoverFill = document.getElementById('hoops-takeover-fill')!;
   const hoopsContestBadge = document.getElementById('hoops-contest-badge')!;
   const hoopsModeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#hoops-modes .hoops-mode-btn'));
-  const shotMeterWrap = document.getElementById('shot-meter-wrap')!;
-  const shotRangeTag = document.getElementById('shot-range-tag')!;
-  const shotMeterGreen = document.getElementById('shot-meter-green')!;
-  const shotMeterNeedle = document.getElementById('shot-meter-needle')!;
   const hoopsCalloutEl = document.getElementById('hoops-callout')!;
 
   const tennisHud = document.getElementById('tennis-hud')!;
@@ -383,10 +379,30 @@ async function bootstrap(): Promise<void> {
   const tennisGamesEl = document.getElementById('tennis-games')!;
   const tennisRallyEl = document.getElementById('tennis-rally')!;
   const tennisModeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#tennis-modes .tennis-mode-btn'));
-  const tennisPowerWrap = document.getElementById('tennis-power-wrap')!;
-  const tennisShotTag = document.getElementById('tennis-shot-tag')!;
-  const tennisPowerNeedle = document.getElementById('tennis-power-needle')!;
   const tennisCalloutEl = document.getElementById('tennis-callout')!;
+
+  // NBA 2K27 / Pro Tennis curved arc meter anchored right alongside the shooter/player
+  const playerArcMeter = document.getElementById('player-arc-meter')!;
+  const arcMeterGreen = document.getElementById('arc-meter-green') as unknown as SVGPathElement;
+  const arcMeterFill = document.getElementById('arc-meter-fill') as unknown as SVGPathElement;
+  const arcMeterTick = document.getElementById('arc-meter-tick') as unknown as SVGPathElement;
+  const arcMeterTag = document.getElementById('arc-meter-tag')!;
+  const arcMeterResult = document.getElementById('arc-meter-result')!;
+  const _arcProj = new THREE.Vector3();
+  const arcMeterFrame = {
+    active: false,
+    isTennis: false,
+    isThree: false,
+    contested: false,
+    charging: false,
+    anchorY: 1.55,
+    value: 0,
+    greenMin: 0.62,
+    greenMax: 0.86,
+    tag: '',
+    feedback: '' as '' | 'green' | 'early' | 'late' | 'miss',
+    feedbackLabel: '',
+  };
 
   const blueLineHud = document.getElementById('blueline-hud')!;
   const blueLineTitleEl = document.getElementById('blueline-title')!;
@@ -1238,6 +1254,7 @@ async function bootstrap(): Promise<void> {
         ? { x: runCourse[cpIndex].x, z: runCourse[cpIndex].z }
         : null;
 
+    arcMeterFrame.active = false;
     if (world.blueLine.isRiding) {
       car.update(dt, elapsed, idleDriveInputs, world.collider, null);
       hoopsHud.classList.add('hidden');
@@ -1275,7 +1292,7 @@ async function bootstrap(): Promise<void> {
         syncOnFootUi(hoops.onCourt, tState.onCourt, onDefenseNow);
       }
 
-      // Live Basketball Court HUD, 2K Turbo/Takeover/Contest Strip & Shot Timing Meter
+      // Live Basketball Court HUD, 2K Turbo/Takeover/Contest Strip & On-Player Arc Meter
       hoopsHud.classList.toggle('hidden', !hoops.onCourt || tState.onCourt);
       if (hoops.onCourt && !tState.onCourt) {
         hoopsCourtNameEl.textContent = `🏀 ${hoops.courtName}`;
@@ -1311,13 +1328,21 @@ async function bootstrap(): Promise<void> {
         hoopsContestBadge.classList.toggle('contested', !onDefenseNow && hoops.contested);
         hoopsContestBadge.classList.toggle('defense', onDefenseNow);
 
-        shotMeterWrap.classList.toggle('hidden', !hoops.charging);
-        if (hoops.charging) {
-          shotRangeTag.textContent = hoops.contested ? `${hoops.shotTypeLabel} !` : hoops.shotTypeLabel;
-          shotRangeTag.classList.toggle('three', hoops.isThreeRange);
-          shotMeterGreen.style.left = `${(hoops.greenMin * 100).toFixed(1)}%`;
-          shotMeterGreen.style.width = `${((hoops.greenMax - hoops.greenMin) * 100).toFixed(1)}%`;
-          shotMeterNeedle.style.left = `${(hoops.shotMeter * 100).toFixed(1)}%`;
+        if (hoops.charging || hoops.meterFeedbackTimer > 0) {
+          arcMeterFrame.active = true;
+          arcMeterFrame.isTennis = false;
+          arcMeterFrame.isThree = hoops.isThreeRange;
+          arcMeterFrame.contested = hoops.contested;
+          arcMeterFrame.charging = hoops.charging;
+          arcMeterFrame.anchorY = hoops.meterAnchorY;
+          arcMeterFrame.value = hoops.meterDisplayValue;
+          arcMeterFrame.greenMin = hoops.meterDisplayGreenMin;
+          arcMeterFrame.greenMax = hoops.meterDisplayGreenMax;
+          arcMeterFrame.tag = hoops.contested
+            ? `${hoops.meterDisplayLabel} !`
+            : hoops.meterDisplayLabel;
+          arcMeterFrame.feedback = hoops.charging ? '' : hoops.meterFeedback;
+          arcMeterFrame.feedbackLabel = hoops.charging ? '' : hoops.meterFeedbackLabel;
         }
 
         if (hoops.callout) {
@@ -1345,10 +1370,19 @@ async function bootstrap(): Promise<void> {
             tennisModeBtns[i].getAttribute('data-tdiff') === tState.difficulty
           );
         }
-        tennisPowerWrap.classList.toggle('hidden', !tState.charging);
-        if (tState.charging) {
-          tennisShotTag.textContent = tState.shotStyleLabel;
-          tennisPowerNeedle.style.left = `${(tState.power * 100).toFixed(1)}%`;
+        if (tState.charging || tState.meterFeedbackTimer > 0) {
+          arcMeterFrame.active = true;
+          arcMeterFrame.isTennis = true;
+          arcMeterFrame.isThree = false;
+          arcMeterFrame.contested = false;
+          arcMeterFrame.charging = tState.charging;
+          arcMeterFrame.anchorY = tState.meterAnchorY;
+          arcMeterFrame.value = tState.meterDisplayValue;
+          arcMeterFrame.greenMin = tState.meterDisplayGreenMin;
+          arcMeterFrame.greenMax = tState.meterDisplayGreenMax;
+          arcMeterFrame.tag = tState.meterDisplayLabel;
+          arcMeterFrame.feedback = tState.charging ? '' : tState.meterFeedback;
+          arcMeterFrame.feedbackLabel = tState.charging ? '' : tState.meterFeedbackLabel;
         }
         if (tState.callout) {
           tennisCalloutEl.textContent = tState.callout;
@@ -1489,6 +1523,60 @@ async function bootstrap(): Promise<void> {
         tennis.getCameraOverride() ??
         player.getCameraOverride(),
     });
+
+    // Project NBA 2K27 / Pro Tennis curved arc meter directly beside the shooter with zero camera lag
+    if (arcMeterFrame.active && player.active) {
+      camera.updateMatrixWorld();
+      _arcProj.set(player.x, arcMeterFrame.anchorY, player.z).project(camera);
+      if (_arcProj.z <= 1) {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const sx = THREE.MathUtils.clamp((_arcProj.x * 0.5 + 0.5) * vw + 34, 12, Math.max(12, vw - 135));
+        const sy = THREE.MathUtils.clamp((-_arcProj.y * 0.5 + 0.5) * vh - 62, 68, Math.max(68, vh - 184));
+        playerArcMeter.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
+
+        const gMin = THREE.MathUtils.clamp(arcMeterFrame.greenMin * 100, 0, 96);
+        const gMax = THREE.MathUtils.clamp(arcMeterFrame.greenMax * 100, gMin + 4, 100);
+        const val = THREE.MathUtils.clamp(arcMeterFrame.value * 100, 0, 100);
+
+        arcMeterGreen.setAttribute('stroke-dasharray', `${(gMax - gMin).toFixed(1)} 100`);
+        arcMeterGreen.setAttribute('stroke-dashoffset', `${(-gMin).toFixed(1)}`);
+        arcMeterFill.setAttribute('stroke-dasharray', `${val.toFixed(1)} 100`);
+        arcMeterFill.style.opacity = val > 0.5 ? '1' : '0';
+        arcMeterTick.setAttribute('stroke-dasharray', '2.5 100');
+        arcMeterTick.setAttribute('stroke-dashoffset', `${(-Math.max(0, val - 1.25)).toFixed(1)}`);
+
+        const inGreen = arcMeterFrame.charging && val >= gMin && val <= gMax;
+        const inLate = arcMeterFrame.charging && val > gMax;
+        const fb = arcMeterFrame.feedback;
+        playerArcMeter.classList.toggle('in-green', inGreen);
+        playerArcMeter.classList.toggle('in-late', inLate);
+        playerArcMeter.classList.toggle('result-green', fb === 'green');
+        playerArcMeter.classList.toggle('result-early', fb === 'early');
+        playerArcMeter.classList.toggle('result-late', fb === 'late');
+        playerArcMeter.classList.toggle('result-miss', fb === 'miss');
+
+        arcMeterTag.textContent = arcMeterFrame.tag;
+        arcMeterTag.classList.toggle('three', !arcMeterFrame.isTennis && arcMeterFrame.isThree);
+        arcMeterTag.classList.toggle('tennis', arcMeterFrame.isTennis);
+        arcMeterTag.classList.toggle('contested', !arcMeterFrame.isTennis && arcMeterFrame.contested);
+
+        if (arcMeterFrame.feedbackLabel) {
+          arcMeterResult.textContent = arcMeterFrame.feedbackLabel;
+          arcMeterResult.classList.remove('hidden');
+          arcMeterResult.classList.toggle('green', fb === 'green');
+          arcMeterResult.classList.toggle('warn', fb === 'early');
+          arcMeterResult.classList.toggle('bad', fb === 'late' || fb === 'miss');
+        } else {
+          arcMeterResult.classList.add('hidden');
+        }
+        playerArcMeter.classList.remove('hidden');
+      } else {
+        playerArcMeter.classList.add('hidden');
+      }
+    } else {
+      playerArcMeter.classList.add('hidden');
+    }
 
     if (gameMode === 'run' && !player.active) {
       runTimer += dt;

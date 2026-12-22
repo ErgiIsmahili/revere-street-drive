@@ -294,7 +294,7 @@ export function registerSportsTerracePads(): void {
     registerLevelTerracePad(c.x, c.z, c.length + 5.0, c.width + 5.0, c.angle, 12.0);
   }
   for (const t of REVERE_TENNIS_COURTS) {
-    registerLevelTerracePad(t.x, t.z, t.length + 4.5, t.width + 4.5, t.angle, 12.0);
+    registerLevelTerracePad(t.x, t.z, t.length + 14.0, t.width + 18.0, t.angle, 16.0);
   }
   for (const b of REVERE_BASEBALL_FIELDS) {
     registerLevelTerracePad(b.x, b.z, b.radius * 1.9, b.radius * 1.9, b.angle, 14.0);
@@ -1079,14 +1079,48 @@ export function buildRevereParksAndCourts(
   });
   const netTapeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
 
+  const tennisSideMat = new THREE.MeshStandardMaterial({
+    color: 0x9aa3ad,
+    roughness: 0.9,
+    metalness: 0.05,
+  });
+  const tennisBoxMats = [
+    tennisSideMat,
+    tennisSideMat,
+    tennisFloorMat,
+    tennisSideMat,
+    tennisSideMat,
+    tennisSideMat,
+  ];
+
   for (const tc of REVERE_TENNIS_COURTS) {
-    const tennisY = getTerrainHeight(tc.x, tc.z);
+    const cosA = Math.cos(tc.angle);
+    const sinA = Math.sin(tc.angle);
+    const halfL = tc.length * 0.5 + 4.5;
+    const halfW = tc.width * 0.5 + 5.5;
+    let tennisY = getTerrainHeight(tc.x, tc.z);
+    for (const sl of [-1, 0, 1]) {
+      for (const sw of [-1, 0, 1]) {
+        const lx = sl * halfL;
+        const lz = sw * halfW;
+        const wx = tc.x + lx * cosA - lz * sinA;
+        const wz = tc.z + lx * sinA + lz * cosA;
+        const h = getTerrainHeight(wx, wz);
+        if (h > tennisY) tennisY = h;
+      }
+    }
+    tennisY += 0.22;
+
     const tg = new THREE.Group();
     tg.position.set(tc.x, tennisY, tc.z);
     tg.rotation.y = -tc.angle;
 
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(tc.length + 2.4, 0.50, tc.width + 2.0), tennisFloorMat);
-    floor.position.y = -0.16;
+    // Top at +0.09m (matching TennisEngine COURT_FLOOR_Y) with 1.5m concrete retaining foundation skirt
+    const floor = new THREE.Mesh(
+      new THREE.BoxGeometry(tc.length + 2.4, 1.5, tc.width + 2.0),
+      tennisBoxMats
+    );
+    floor.position.y = -0.66;
     floor.receiveShadow = true;
     tg.add(floor);
 
@@ -1107,8 +1141,8 @@ export function buildRevereParksAndCourts(
     builtTennisCourts.push({
       ...tc,
       y: tennisY,
-      cosA: Math.cos(tc.angle),
-      sinA: Math.sin(tc.angle),
+      cosA,
+      sinA,
     });
   }
 

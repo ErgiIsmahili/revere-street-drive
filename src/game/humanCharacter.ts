@@ -390,27 +390,35 @@ export class RiggedHumanActor {
         guardFore.rotation.z += isRight ? -0.45 : 0.45;
       }
     } else if (pose === 'shoot_charge' || pose === 'pump_fake') {
-      const lift = pose === 'pump_fake' ? 0.72 : 0.45 + pwr * 0.85;
-      if (this.spine1Bone) this.spine1Bone.rotation.x -= 0.08 * lift;
+      const lift = pose === 'pump_fake' ? 0.65 : 0.45 + pwr * 0.75;
+      if (this.spine1Bone) this.spine1Bone.rotation.x -= 0.06 * lift;
       if (this.rightArmBone) {
-        this.rightArmBone.rotation.x -= 1.05 + lift * 0.75;
+        this.rightArmBone.rotation.x -= 0.85 + lift * 0.48;
+        this.rightArmBone.rotation.y += 0.36;
+        this.rightArmBone.rotation.z += 0.22;
       }
       if (this.rightForeArmBone) {
-        this.rightForeArmBone.rotation.z += 0.72;
+        this.rightForeArmBone.rotation.z += 0.82;
       }
       if (this.leftArmBone) {
-        this.leftArmBone.rotation.x -= 0.95 + lift * 0.65;
+        this.leftArmBone.rotation.x -= 0.8 + lift * 0.42;
+        this.leftArmBone.rotation.y -= 0.36;
+        this.leftArmBone.rotation.z -= 0.22;
       }
       if (this.leftForeArmBone) {
-        this.leftForeArmBone.rotation.z -= 0.65;
+        this.leftForeArmBone.rotation.z -= 0.78;
       }
     } else if (pose === 'shoot_release') {
-      // High NBA jump-shot release with goose-neck follow-through
+      // High NBA jump-shot release with tucked forward follow-through
       if (this.rightArmBone) {
-        this.rightArmBone.rotation.x -= 2.15;
+        this.rightArmBone.rotation.x -= 1.45;
+        this.rightArmBone.rotation.y += 0.3;
+        this.rightArmBone.rotation.z += 0.18;
       }
       if (this.leftArmBone) {
-        this.leftArmBone.rotation.x -= 1.75;
+        this.leftArmBone.rotation.x -= 1.25;
+        this.leftArmBone.rotation.y -= 0.3;
+        this.leftArmBone.rotation.z -= 0.18;
       }
     } else if (pose === 'dunk') {
       // Explosive rim-rocking slam dunk pose!
