@@ -5,6 +5,8 @@ All `.glb` assets in `public/models/` are permissively licensed and paired with 
 | File | Source | License | Usage in Revere Street Drive |
 |---|---|---|---|
 | `ferrari.glb`, `ferrari_ao.png` | [mrdoob/three.js](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf) (Ferrari 458 Italia, Draco-compressed) | MIT (Three.js examples) | Hero driveable 3D Supercar with clearcoat paint, glass, interior & spinning wheels |
+| `motorcycle.glb` | [Mint.gg Free 3D Motorcycle Models](https://mint.gg/free-3d-models/red-sport-bike-motorcycle) (`red-sport-bike-motorcycle.glb`) | CC0 1.0 Universal | Realistic PBR 3D Sportbike Motorcycle with clearcoat fairings, ORM & normal maps |
+| `bicycle.glb` | [Mint.gg Free 3D Bicycle Models](https://mint.gg/free-3d-models/road-racing-bicycle) (`road-racing-bicycle.glb`) | CC0 1.0 Universal | Realistic PBR 3D Road Racing Bicycle with clearcoat frame, ORM & normal maps |
 | `delivery_truck.glb` | [KhronosGroup/glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMilkTruck) (`CesiumMilkTruck.glb`) | Apache-2.0 / CC-BY 4.0 (Cesium) | 3D Delivery Truck / Van traffic & parked fleet |
 | `soldier.glb` | [mrdoob/three.js](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf) (`Soldier.glb`, Mixamo rig) | MIT (Three.js examples) | Rigged skeletal character (Idle/Walk/Run) |
 | `pedestrian.glb` | [KhronosGroup/glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan) (`CesiumMan.glb`) | CC-BY 4.0 (Cesium) | Rigged walking pedestrian |
