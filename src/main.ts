@@ -619,6 +619,8 @@ async function bootstrap(): Promise<void> {
       travelPanel.classList.add('hidden');
       if (lm.name.includes('🏀')) {
         showToast(`${lm.name} — Tap "Walk" (or press E) to step out & hoop!`, 3.4);
+      } else if (lm.name.includes('🎾')) {
+        showToast(`${lm.name} — Tap "Walk" (or press E) and step onto the court to serve!`, 3.4);
       } else {
         showToast(`Jumped to ${lm.name}`);
       }

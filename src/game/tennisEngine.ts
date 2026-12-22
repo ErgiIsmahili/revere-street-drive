@@ -179,11 +179,20 @@ export class TennisEngine {
   private playerRacket: THREE.Group;
   private aiRig: ReturnType<typeof buildTennisOpponentRig>;
 
-  // Optic-yellow 3D tennis ball + shadow + bounce predictor + aim reticle
+  // Optic-yellow 3D tennis ball + shadow + bounce predictor + aim reticle + trail + IN/OUT flash ring
   private ballMesh: THREE.Mesh;
   private ballShadow: THREE.Mesh;
   private bounceMarker: THREE.Mesh;
   private aimReticle: THREE.Mesh;
+  private bounceFlashRing: THREE.Mesh;
+  private bounceFlashMat: THREE.MeshBasicMaterial;
+  private bounceFlashTimer = 0;
+  private ballTrail: THREE.Mesh[] = [];
+  private trailX = new Float32Array(10);
+  private trailY = new Float32Array(10);
+  private trailZ = new Float32Array(10);
+  private trailCount = 0;
+  private trailSampleAccum = 0;
 
   // Ball physics state (in court-local coordinates: lx along length, y height, lz across width)
   private blx = -9.5;
@@ -324,6 +333,37 @@ export class TennisEngine {
     );
     this.aimReticle.visible = false;
     scene.add(this.aimReticle);
+
+    // Vivid IN (green) / OUT (red) surface bounce flash ring
+    const flashGeom = new THREE.RingGeometry(0.18, 0.42, 24);
+    flashGeom.rotateX(-Math.PI / 2);
+    this.bounceFlashMat = new THREE.MeshBasicMaterial({
+      color: 0x4ade80,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.bounceFlashRing = new THREE.Mesh(flashGeom, this.bounceFlashMat);
+    this.bounceFlashRing.visible = false;
+    scene.add(this.bounceFlashRing);
+
+    // Pooled optic-yellow motion trail for crisp ball tracking on serves & rallies
+    const tTrailGeom = new THREE.SphereGeometry(BALL_RADIUS * 0.78, 8, 6);
+    for (let i = 0; i < 10; i++) {
+      const fade = 1 - i / 10;
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xbef264,
+        transparent: true,
+        opacity: fade * 0.46,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(tTrailGeom, mat);
+      m.scale.setScalar(Math.max(0.28, fade * 0.92));
+      m.visible = false;
+      scene.add(m);
+      this.ballTrail.push(m);
+    }
   }
 
   private localToWorldX(c: BuiltTennisCourt, lx: number, lz: number): number {
@@ -363,6 +403,14 @@ export class TennisEngine {
     }
   }
 
+  private clearTrail(): void {
+    this.trailCount = 0;
+    this.trailSampleAccum = 0;
+    for (let i = 0; i < this.ballTrail.length; i++) {
+      this.ballTrail[i].visible = false;
+    }
+  }
+
   public exitCourt(): void {
     this.activeCourt = null;
     this.phase = 'idle';
@@ -374,6 +422,9 @@ export class TennisEngine {
     this.ballShadow.visible = false;
     this.bounceMarker.visible = false;
     this.aimReticle.visible = false;
+    this.bounceFlashRing.visible = false;
+    this.bounceFlashTimer = 0;
+    this.clearTrail();
   }
 
   private setCallout(text: string, color: string, duration = 1.6): void {
@@ -393,6 +444,7 @@ export class TennisEngine {
     this.bouncesSinceHit = 0;
     this.crossedNetSinceHit = false;
     this.isServeBall = true;
+    this.clearTrail();
 
     this.plx = -(halfLen - 0.55);
     this.plz = serveSide * 1.35;
@@ -875,6 +927,18 @@ export class TennisEngine {
             Math.abs(this.blz) <= singlesHalfW + 0.25;
 
           if (this.bouncesSinceHit === 1) {
+            // Pop vivid green (IN) or crimson (OUT) surface bounce flash ring at exact contact point
+            this.bounceFlashRing.position.set(
+              this.localToWorldX(c, this.blx, this.blz),
+              COURT_FLOOR_Y + 0.026,
+              this.localToWorldZ(c, this.blx, this.blz)
+            );
+            this.bounceFlashMat.color.setHex(inBounds ? 0x4ade80 : 0xf87171);
+            this.bounceFlashMat.opacity = 0.92;
+            this.bounceFlashRing.scale.setScalar(0.55);
+            this.bounceFlashRing.visible = true;
+            this.bounceFlashTimer = 0.48;
+
             if (!inBounds) {
               if (this.isServeBall && this.faultCount === 0) {
                 this.faultCount = 1;
@@ -917,7 +981,7 @@ export class TennisEngine {
     // 4. Animated AI Opponent across the net
     this.updateAiTennisPlayer(dt, c, halfLen, halfWid);
 
-    // 5. Sync 3D tennis ball & ground shadow to world coordinates
+    // 5. Sync 3D tennis ball, ground shadow, bounce flash ring & optic-yellow motion trail
     const wx = this.localToWorldX(c, this.blx, this.blz);
     const wz = this.localToWorldZ(c, this.blx, this.blz);
     this.ballMesh.position.set(wx, this.by, wz);
@@ -925,6 +989,44 @@ export class TennisEngine {
     this.ballShadow.position.set(wx, COURT_FLOOR_Y + 0.015, wz);
     const sScale = Math.max(0.35, 1 - Math.max(0, this.by - COURT_FLOOR_Y) * 0.12);
     this.ballShadow.scale.set(sScale, 1, sScale);
+
+    if (this.bounceFlashTimer > 0) {
+      this.bounceFlashTimer = Math.max(0, this.bounceFlashTimer - dt);
+      const u = 1 - this.bounceFlashTimer / 0.48;
+      this.bounceFlashRing.scale.setScalar(0.55 + u * 2.2);
+      this.bounceFlashMat.opacity = Math.max(0, (1 - u) * 0.92);
+      if (this.bounceFlashTimer === 0) this.bounceFlashRing.visible = false;
+    }
+
+    if (this.phase === 'rally') {
+      this.trailSampleAccum += dt;
+      if (this.trailSampleAccum >= 0.018) {
+        this.trailSampleAccum = 0;
+        const maxIdx = Math.min(this.trailCount, this.ballTrail.length - 1);
+        for (let i = maxIdx; i > 0; i--) {
+          this.trailX[i] = this.trailX[i - 1];
+          this.trailY[i] = this.trailY[i - 1];
+          this.trailZ[i] = this.trailZ[i - 1];
+        }
+        this.trailX[0] = wx;
+        this.trailY[0] = this.by;
+        this.trailZ[0] = wz;
+        if (this.trailCount < this.ballTrail.length) this.trailCount++;
+      }
+      const trailHex = this.ballSpin < -0.25 ? 0x38bdf8 : this.ballSpin > 1.8 ? 0xfacc15 : 0xbef264;
+      for (let i = 0; i < this.ballTrail.length; i++) {
+        const m = this.ballTrail[i];
+        if (i < this.trailCount && i > 0) {
+          m.visible = true;
+          m.position.set(this.trailX[i], this.trailY[i], this.trailZ[i]);
+          (m.material as THREE.MeshBasicMaterial).color.setHex(trailHex);
+        } else {
+          m.visible = false;
+        }
+      }
+    } else if (this.trailCount > 0) {
+      this.clearTrail();
+    }
 
     return this.getHudState();
   }

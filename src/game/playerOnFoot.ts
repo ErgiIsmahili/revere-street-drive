@@ -312,6 +312,16 @@ export class PlayerOnFoot {
   private spotIndex = 0;
   private rackBallIdx = 0;
 
+  // Zero-GC pooled 3D shot-arc preview dots & blazing airborne ball trail
+  private arcDots: THREE.Mesh[] = [];
+  private arcDotMat: THREE.MeshBasicMaterial;
+  private ballTrail: THREE.Mesh[] = [];
+  private trailPosX = new Float32Array(10);
+  private trailPosY = new Float32Array(10);
+  private trailPosZ = new Float32Array(10);
+  private trailCount = 0;
+  private trailSampleAccum = 0;
+
   private courts: BuiltBasketballCourt[];
   private getWalkSurfaceY: (x: number, z: number) => number;
   private audio: DrivingAudio;
@@ -407,6 +417,48 @@ export class PlayerOnFoot {
     );
     this.spotRing.visible = false;
     scene.add(this.spotRing);
+
+    // 3D Shot-arc preview dots while charging a jumper (turns emerald green inside sweet spot!)
+    const arcDotGeom = new THREE.SphereGeometry(0.055, 8, 6);
+    this.arcDotMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 8; i++) {
+      const dot = new THREE.Mesh(arcDotGeom, this.arcDotMat);
+      dot.visible = false;
+      scene.add(dot);
+      this.arcDots.push(dot);
+    }
+
+    // Pooled airborne basketball motion trail (blazes fire gold/orange on 3+ streak or Money Ball!)
+    const trailGeom = new THREE.SphereGeometry(BALL_RADIUS * 0.86, 8, 6);
+    for (let i = 0; i < 10; i++) {
+      const fade = 1 - i / 10;
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: fade * 0.42,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(trailGeom, mat);
+      m.scale.setScalar(Math.max(0.28, fade * 0.92));
+      m.visible = false;
+      scene.add(m);
+      this.ballTrail.push(m);
+    }
+  }
+
+  private hideShotVisuals(): void {
+    for (let i = 0; i < this.arcDots.length; i++) {
+      this.arcDots[i].visible = false;
+    }
+    for (let i = 0; i < this.ballTrail.length; i++) {
+      this.ballTrail[i].visible = false;
+    }
+    this.trailCount = 0;
   }
 
   public setBasketballSuppressed(suppressed: boolean): void {
@@ -416,6 +468,7 @@ export class PlayerOnFoot {
       this.ballShadow.visible = false;
       this.spotRing.visible = false;
       this.aiRig.root.visible = false;
+      this.hideShotVisuals();
     }
   }
 
@@ -468,6 +521,7 @@ export class PlayerOnFoot {
     this.activeShot = null;
     this.dunkAnim = null;
     this.activeCourt = null;
+    this.hideShotVisuals();
   }
 
   public teleportToCourt(court: BuiltBasketballCourt): void {
@@ -749,6 +803,7 @@ export class PlayerOnFoot {
       this.ballShadow.visible = false;
       this.activeShot = null;
       this.dunkAnim = null;
+      this.hideShotVisuals();
     } else if (found && justEntered && this.ballState === 'hidden') {
       this.giveBall();
     }
@@ -1668,6 +1723,87 @@ export class PlayerOnFoot {
     const shadowScale = Math.max(0.35, 1 - heightAbove * 0.14);
     this.ballShadow.position.set(this.ballPos.x, courtFloorY + 0.015, this.ballPos.z);
     this.ballShadow.scale.set(shadowScale, 1, shadowScale);
+
+    // 3D Ballistic Shot-Arc Preview Dots while holding SPACE to shoot!
+    if (this.charging && this.ballState === 'held' && this.activeCourt && !this.suppressBasketball) {
+      const hoop = this.getAttackHoop(this.activeCourt);
+      const dist = Math.hypot(this.x - hoop.rimPos.x, this.z - hoop.rimPos.z);
+      const isLayup = dist < 3.45;
+      const greenHalf = this.getGreenHalfWidth(hoop, isLayup);
+      const err = this.shotMeter - 0.74;
+      const inGreen = Math.abs(err) <= greenHalf;
+      this.arcDotMat.color.setHex(inGreen ? 0x4ade80 : err > greenHalf ? 0xf87171 : 0xfbbf24);
+      this.arcDotMat.opacity = inGreen ? 0.92 : 0.65;
+
+      const sx = this.ballPos.x;
+      const sy = this.ballPos.y;
+      const sz = this.ballPos.z;
+      const tx = hoop.rimPos.x;
+      const ty = hoop.rimPos.y + 0.04;
+      const tz = hoop.rimPos.z;
+      const apexY = isLayup ? hoop.rimPos.y + 0.72 : hoop.rimPos.y + 1.02 + Math.min(2.3, dist * 0.17);
+      const upH = Math.max(0.28, apexY - sy);
+      const dnH = Math.max(0.22, apexY - ty);
+      const vy0 = Math.sqrt(2 * GRAVITY * upH);
+      const totalT = vy0 / GRAVITY + Math.sqrt((2 * dnH) / GRAVITY);
+
+      for (let i = 0; i < this.arcDots.length; i++) {
+        const u = (i + 1) / (this.arcDots.length + 1);
+        const t = u * totalT;
+        const dot = this.arcDots[i];
+        dot.visible = true;
+        dot.position.set(
+          sx + (tx - sx) * u,
+          sy + vy0 * t - 0.5 * GRAVITY * t * t,
+          sz + (tz - sz) * u
+        );
+        const s = inGreen ? 1.15 : 0.85;
+        dot.scale.setScalar(s * (1.0 - Math.abs(u - 0.5) * 0.35));
+      }
+    } else {
+      for (let i = 0; i < this.arcDots.length; i++) {
+        this.arcDots[i].visible = false;
+      }
+    }
+
+    // Pooled blazing airborne basketball motion trail (fire gold/red when ON FIRE 3+ streak or Money Ball!)
+    if (this.ballState === 'airborne' && this.ballPos.y > courtFloorY + 0.25) {
+      this.trailSampleAccum += dt;
+      if (this.trailSampleAccum >= 0.02) {
+        this.trailSampleAccum = 0;
+        const maxIdx = Math.min(this.trailCount, this.ballTrail.length - 1);
+        for (let i = maxIdx; i > 0; i--) {
+          this.trailPosX[i] = this.trailPosX[i - 1];
+          this.trailPosY[i] = this.trailPosY[i - 1];
+          this.trailPosZ[i] = this.trailPosZ[i - 1];
+        }
+        this.trailPosX[0] = this.ballPos.x;
+        this.trailPosY[0] = this.ballPos.y;
+        this.trailPosZ[0] = this.ballPos.z;
+        if (this.trailCount < this.ballTrail.length) this.trailCount++;
+      }
+      const onFire = this.streak >= 3 || Boolean(this.activeShot?.isMoneyBall);
+      for (let i = 0; i < this.ballTrail.length; i++) {
+        const m = this.ballTrail[i];
+        if (i < this.trailCount && i > 0) {
+          m.visible = true;
+          m.position.set(this.trailPosX[i], this.trailPosY[i], this.trailPosZ[i]);
+          const mat = m.material as THREE.MeshBasicMaterial;
+          if (onFire) {
+            mat.color.setHex(i < 4 ? 0xfef08a : 0xf97316);
+          } else {
+            mat.color.setHex(0xfb923c);
+          }
+        } else {
+          m.visible = false;
+        }
+      }
+    } else if (this.trailCount > 0) {
+      this.trailCount = 0;
+      for (let i = 0; i < this.ballTrail.length; i++) {
+        this.ballTrail[i].visible = false;
+      }
+    }
   }
 
   private getHudState(nearCar: boolean): BasketballHudState {

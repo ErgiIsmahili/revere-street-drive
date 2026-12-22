@@ -263,3 +263,17 @@
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Visual Verification:** Inspected `01-broadway-city-hall.png`, `04-revere-beach-blvd.png`, and `06-revere-beach-golden.png` — clean zero-overlap HUD, glowing seawall promenade acorn lamps in Golden Hour, crisp wet-asphalt reflections, zero Z-fighting.
 - **Next Recommended Task:** **Cycle 16 — Basketball & Tennis Polish & Feel Pass** (pooled blazing shot-arc & ball motion trails, 3D aiming arc dots while charging a jumper, tennis optic-yellow ball trail + IN/OUT court bounce flash ring, and 1-tap Tennis Court quick-jump landmarks).
+
+---
+
+## Cycle 16 — Basketball & Tennis Polish & Feel Pass
+- **Status:** PASS
+- **Changes:**
+  - Upgraded **Basketball** in [`src/game/playerOnFoot.ts`](src/game/playerOnFoot.ts) with zero-GC pooled **3D ballistic shot-arc preview dots** while holding `Space` (shifting amber → emerald green inside the sweet spot → coral red on over-hold) and a pooled **airborne ball motion trail** that turns into blazing gold/orange fire on a 3+ make streak (`🔥 ON FIRE`) or Money Ball.
+  - Upgraded **Tennis** in [`src/game/tennisEngine.ts`](src/game/tennisEngine.ts) with a pooled **optic-yellow ball motion trail** (tinted lime for topspin, icy sky-blue for slice, gold for heavy topspin/lobs) and an expanding **IN (green) / OUT (red) surface bounce flash ring** right at the contact point.
+  - Added 1-tap `🎾 Hill Park Tennis Courts` and `🎾 Gibson Park Waterfront Tennis` quick-jump landmarks in [`src/data/revereCity.ts`](src/data/revereCity.ts) with dedicated tennis jump toasts in [`src/main.ts`](src/main.ts).
+- **Metrics (Cycle 15 → Cycle 16):**
+  - `startupMs`: **27,697 → 24,246 ms** (wall **25,017 ms**, **-55.6% vs baseline!**)
+  - `avgDrawCalls`: **700.8 → 683.0** (Hill Park **494**, Revere Beach **493**) | `geometries`: **1,100**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Next Recommended Task:** **Cycle 17 — Dynamic Coastal Weather & Rain Mode** (`Clear`, `Coastal Mist`, `Coastal Rain` with single-draw-call GPU-friendly falling slanted rain streaks around the camera, mirror-glossy rain-slicked road puddles, moody overcast fog, and live spatial rain audio bed).

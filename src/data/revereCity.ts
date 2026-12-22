@@ -436,6 +436,15 @@ const RAW_LANDMARKS: {
     preferMajor: false,
   },
   {
+    id: 'hill-park-tennis',
+    name: '🎾 Hill Park Tennis Courts',
+    district: 'Hill Park · Harry Della Russo',
+    blurb: 'Twin playable hardcourts with live AI match play — walk on to serve!',
+    lat: 42.4123,
+    lng: -71.0151,
+    preferMajor: false,
+  },
+  {
     id: 'fredericks-park-court',
     name: '🏀 Fredericks Park Court',
     district: 'Beachmont · Everard St',
@@ -451,6 +460,15 @@ const RAW_LANDMARKS: {
     blurb: 'Waterfront basketball court, 4 tennis courts & baseball diamond on Pines River',
     lat: 42.4411,
     lng: -70.9696,
+    preferMajor: false,
+  },
+  {
+    id: 'gibson-park-tennis',
+    name: '🎾 Gibson Park Waterfront Tennis',
+    district: 'Point of Pines · Gibson Park',
+    blurb: '4 waterfront tennis courts overlooking Pines River — Rally, Casual & Pro AI!',
+    lat: 42.4414,
+    lng: -70.9693,
     preferMajor: false,
   },
   {
