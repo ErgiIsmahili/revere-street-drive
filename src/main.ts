@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   REVERE_LANDMARKS,
+  getCoastXAtZ,
   getDistrictName,
   snapToNearestRoad,
 } from './data/revereCity';
@@ -19,7 +20,7 @@ import { CarController, CarModelId, DriveInputs } from './game/carController';
 import { TrafficSystem } from './game/traffic';
 import { NpcSystem } from './game/npcs';
 import { createSkyDome } from './game/textures';
-import { DrivingAudio } from './game/audio';
+import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
 import { TennisDifficulty, TennisEngine } from './game/tennisEngine';
@@ -678,8 +679,53 @@ async function bootstrap(): Promise<void> {
       document
         .querySelectorAll('#car-picker .chip-btn')
         .forEach((b) => b.classList.toggle('active', b === btn));
-      showToast(`Switched to ${btn.textContent}`, 1.8);
+      showToast(
+        id === 'cruiser'
+          ? 'Switched to Revere PD Cruiser — Press H for Siren & Lightbar!'
+          : `Switched to ${btn.textContent}`,
+        2.2
+      );
     });
+  });
+
+  document.querySelectorAll('#paint-picker .paint-swatch').forEach((sw) => {
+    sw.addEventListener('click', () => {
+      const hexStr = sw.getAttribute('data-color');
+      if (!hexStr) return;
+      const hexNum = parseInt(hexStr.replace('#', ''), 16);
+      if (Number.isFinite(hexNum)) {
+        car.setPaintColor(hexNum);
+        document
+          .querySelectorAll('#paint-picker .paint-swatch')
+          .forEach((b) => b.classList.toggle('active', b === sw));
+        showToast(`Resprayed: ${sw.getAttribute('title') || hexStr}`, 1.6);
+      }
+    });
+  });
+
+  const syncRadioUi = (st: RadioStation) => {
+    document
+      .querySelectorAll('#radio-picker .chip-btn')
+      .forEach((b) => b.classList.toggle('active', b.getAttribute('data-radio') === st));
+    if (audio.isEnabled()) btnAudio.textContent = '🔊';
+  };
+
+  document.querySelectorAll('#radio-picker .chip-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const st = btn.getAttribute('data-radio') as RadioStation | null;
+      if (!st) return;
+      audio.setRadioStation(st);
+      syncRadioUi(st);
+      showToast(`📻 ${RADIO_LABELS[st]}`, 2.0);
+    });
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyF' && !e.repeat) {
+      const next = audio.cycleRadioStation();
+      syncRadioUi(next);
+      showToast(`📻 ${RADIO_LABELS[next]}`, 2.0);
+    }
   });
 
   document.querySelectorAll('#map-layer-picker .chip-btn').forEach((btn) => {
@@ -751,7 +797,13 @@ async function bootstrap(): Promise<void> {
       },
       onHorn: () => {
         if (!player.active) {
-          audio.playHorn();
+          if (car.getModelId() === 'cruiser') {
+            const on = car.toggleSiren();
+            if (on) audio.playSirenChirp();
+            showToast(on ? '🚨 Revere PD Siren & Lightbar ON' : 'Siren OFF', 1.5);
+          } else {
+            audio.playHorn();
+          }
           npcs.reactToHorn(car.x, car.z);
         }
       },
@@ -1077,6 +1129,7 @@ async function bootstrap(): Promise<void> {
     }
     npcs.update(dt, focusX, focusZ);
     livingWorld.update(dt, elapsed, focusX, focusZ);
+    audio.updateSpatialAmbience(getCoastXAtZ(focusZ) - focusX, elapsed, 0);
 
     world.update(dt, elapsed, focusX, focusZ);
 

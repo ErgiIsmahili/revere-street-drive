@@ -1,13 +1,149 @@
+export type RadioStation = 'off' | 'synthwave' | 'lofi' | 'beats';
+
+export const RADIO_LABELS: Record<RadioStation, string> = {
+  off: 'Radio Off',
+  synthwave: '🌊 104.5 Coastal Synth',
+  lofi: '🌆 98.3 Midnight Lo-Fi',
+  beats: '⚡ 107.9 Broadway Beats',
+};
+
+const RADIO_ORDER: RadioStation[] = ['off', 'synthwave', 'lofi', 'beats'];
+
 export class DrivingAudio {
   private ctx: AudioContext | null = null;
   private engineOsc: OscillatorNode | null = null;
   private engineSubOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
   private driftGain: GainNode | null = null;
+  private surfGain: GainNode | null = null;
+  private surfFilter: BiquadFilterNode | null = null;
+  private rainGain: GainNode | null = null;
   private enabled = false;
+  private radioStation: RadioStation = 'off';
+  private radioInterval: number | null = null;
+  private radioStep = 0;
 
   public isEnabled(): boolean {
     return this.enabled;
+  }
+
+  public getRadioStation(): RadioStation {
+    return this.radioStation;
+  }
+
+  public setRadioStation(station: RadioStation): void {
+    this.radioStation = station;
+    if (station !== 'off' && !this.enabled) {
+      this.toggle();
+    }
+    this.syncRadioTimer();
+  }
+
+  public cycleRadioStation(): RadioStation {
+    const next = RADIO_ORDER[(RADIO_ORDER.indexOf(this.radioStation) + 1) % RADIO_ORDER.length];
+    this.setRadioStation(next);
+    return next;
+  }
+
+  private syncRadioTimer(): void {
+    if (this.radioInterval !== null) {
+      window.clearInterval(this.radioInterval);
+      this.radioInterval = null;
+    }
+    if (!this.enabled || this.radioStation === 'off') return;
+    const stepMs = this.radioStation === 'lofi' ? 290 : this.radioStation === 'beats' ? 215 : 235;
+    this.radioInterval = window.setInterval(() => this.playRadioStep(), stepMs);
+  }
+
+  private playRadioStep(): void {
+    if (!this.enabled || !this.ctx || this.radioStation === 'off') return;
+    const now = this.ctx.currentTime;
+    const step = this.radioStep++ % 16;
+
+    if (this.radioStation === 'synthwave') {
+      // Lush 80s coastal synthwave arpeggio + warm sub bass
+      const arp = [220, 261.63, 329.63, 392, 329.63, 261.63, 246.94, 329.63];
+      const bass = [110, 110, 87.31, 98.0];
+      const osc = this.ctx.createOscillator();
+      const flt = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = arp[step % arp.length];
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(1400, now);
+      flt.frequency.exponentialRampToValueAtTime(420, now + 0.19);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.026, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+      osc.connect(flt);
+      flt.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+
+      if (step % 4 === 0) {
+        const b = this.ctx.createOscillator();
+        const bg = this.ctx.createGain();
+        b.type = 'triangle';
+        b.frequency.value = bass[Math.floor(step / 4) % bass.length];
+        bg.gain.setValueAtTime(0.042, now);
+        bg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        b.connect(bg);
+        bg.connect(this.ctx.destination);
+        b.start(now);
+        b.stop(now + 0.44);
+      }
+    } else if (this.radioStation === 'lofi') {
+      // Warm midnight jazz/lo-fi Rhodes triad on beats 0 and 8
+      if (step === 0 || step === 8) {
+        const chord = step === 0 ? [261.63, 329.63, 392, 493.88] : [220, 261.63, 329.63, 392];
+        for (const f of chord) {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = f;
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.016, now + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.98);
+        }
+      }
+    } else if (this.radioStation === 'beats') {
+      // Punchy driving bass kick + crisp off-beat synth lead
+      if (step % 4 === 0) {
+        const k = this.ctx.createOscillator();
+        const kg = this.ctx.createGain();
+        k.type = 'sine';
+        k.frequency.setValueAtTime(125, now);
+        k.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+        kg.gain.setValueAtTime(0.065, now);
+        kg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        k.connect(kg);
+        kg.connect(this.ctx.destination);
+        k.start(now);
+        k.stop(now + 0.17);
+      }
+      if (step % 2 === 1) {
+        const lead = [196, 233.08, 261.63, 293.66];
+        const s = this.ctx.createOscillator();
+        const sg = this.ctx.createGain();
+        s.type = 'square';
+        s.frequency.value = lead[(step >> 1) % lead.length];
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.value = 820;
+        sg.gain.setValueAtTime(0.015, now);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        s.connect(flt);
+        flt.connect(sg);
+        sg.connect(this.ctx.destination);
+        s.start(now);
+        s.stop(now + 0.13);
+      }
+    }
   }
 
   public toggle(): boolean {
@@ -17,13 +153,16 @@ export class DrivingAudio {
       if (this.ctx?.state === 'suspended') {
         void this.ctx.resume();
       }
+      this.syncRadioTimer();
     } else {
       this.enabled = false;
-      if (this.engineGain && this.ctx) {
-        this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
-      }
-      if (this.driftGain && this.ctx) {
-        this.driftGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+      this.syncRadioTimer();
+      if (this.ctx) {
+        const now = this.ctx.currentTime;
+        this.engineGain?.gain.setTargetAtTime(0, now, 0.08);
+        this.driftGain?.gain.setTargetAtTime(0, now, 0.06);
+        this.surfGain?.gain.setTargetAtTime(0, now, 0.12);
+        this.rainGain?.gain.setTargetAtTime(0, now, 0.12);
       }
     }
     return this.enabled;
@@ -60,8 +199,8 @@ export class DrivingAudio {
     this.engineOsc.start();
     this.engineSubOsc.start();
 
-    // Tire drift filtered white noise
-    const bufferSize = this.ctx.sampleRate * 1.5;
+    // Shared looped white-noise source for tire drift, Atlantic ocean surf, and coastal rain
+    const bufferSize = this.ctx.sampleRate * 2.0;
     const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
@@ -82,7 +221,60 @@ export class DrivingAudio {
     noise.connect(band);
     band.connect(this.driftGain);
     this.driftGain.connect(this.ctx.destination);
+
+    // Spatial Atlantic Ocean surf (low-passed rolling wave bed)
+    this.surfFilter = this.ctx.createBiquadFilter();
+    this.surfFilter.type = 'lowpass';
+    this.surfFilter.frequency.value = 380;
+    this.surfGain = this.ctx.createGain();
+    this.surfGain.gain.value = 0;
+    noise.connect(this.surfFilter);
+    this.surfFilter.connect(this.surfGain);
+    this.surfGain.connect(this.ctx.destination);
+
+    // Coastal Rain patter bed
+    const rainFilter = this.ctx.createBiquadFilter();
+    rainFilter.type = 'highpass';
+    rainFilter.frequency.value = 2100;
+    this.rainGain = this.ctx.createGain();
+    this.rainGain.gain.value = 0;
+    noise.connect(rainFilter);
+    rainFilter.connect(this.rainGain);
+    this.rainGain.connect(this.ctx.destination);
+
     noise.start();
+  }
+
+  public updateSpatialAmbience(distToCoastM: number, elapsed: number, rainIntensity = 0): void {
+    if (!this.enabled || !this.ctx || !this.surfGain || !this.surfFilter || !this.rainGain) return;
+    const now = this.ctx.currentTime;
+    const coastProx = Math.max(0, 1 - Math.abs(distToCoastM) / 210);
+    const waveSwell = 0.65 + Math.sin(elapsed * 0.72) * 0.35;
+    this.surfGain.gain.setTargetAtTime(coastProx * coastProx * 0.045 * waveSwell, now, 0.25);
+    this.surfFilter.frequency.setTargetAtTime(240 + waveSwell * 260, now, 0.25);
+    this.rainGain.gain.setTargetAtTime(rainIntensity * 0.032, now, 0.25);
+  }
+
+  public playSirenChirp(): void {
+    if (!this.enabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(1420, now + 0.24);
+    osc.frequency.exponentialRampToValueAtTime(680, now + 0.52);
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.value = 1050;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.055, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+    osc.connect(flt);
+    flt.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.56);
   }
 
   public update(speedMph: number, isDrifting: boolean, isBoosting: boolean): void {

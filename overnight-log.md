@@ -234,3 +234,17 @@
   - `startupMs`: **26,567 → 24,696 ms** (wall `25,451 ms`, **-54.8% vs baseline!**) | `geometries`: **1,225 → 1,096**
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Next Recommended Task:** **Cycle 14 — Revere Police Cruiser (`cruiser`), Live Garage Paint Swatches, Ocean Surf Ambience & Procedural Revere FM Radio Tuner**.
+
+---
+
+## Cycle 14 — Revere Police Cruiser, Live Paint Respray, Surf Ambience & Revere FM Radio
+- **Status:** PASS
+- **Changes:**
+  - Added **Revere PD Cruiser (`cruiser`)** in [`src/game/carModels.ts`](src/game/carModels.ts) and [`src/game/carController.ts`](src/game/carController.ts) with black-and-white livery, steel front push bumper, roof LED emergency lightbar, flashing red/blue HDR strobes & PointLight, and `H` siren toggle (`playSirenChirp()`).
+  - Added 7 glossy **Custom Paint Respray** swatches in [`index.html`](index.html), [`src/style.css`](src/style.css), and [`src/main.ts`](src/main.ts) applying live clearcoat colors to any vehicle including the Ferrari 458 GLB.
+  - Added spatial **Atlantic Ocean surf ambience** (`updateSpatialAmbience()`) and a 3-station offline Web Audio **Revere FM Radio** (`🌊 Coastal Synth`, `🌆 Midnight Lo-Fi`, `⚡ Broadway Beats`, toggleable via `F` or Garage) in [`src/game/audio.ts`](src/game/audio.ts).
+- **Metrics (Cycle 13 → Cycle 14):**
+  - `avgFps`: **0.5 → 0.6** (Beach St `0.6`, Revere Beach Blvd `0.6`)
+  - `avgDrawCalls`: **711.5** (Hill Park `495`, Revere Beach `510`) | `wallLoadMs`: **25,834 ms**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Next Recommended Task:** **Cycle 15 — Hero Revere Landmarks & Coastal Promenade Realism** (Revere City Hall clock tower & portico steps, Victorian Revere Beach pavilions with promenade globe lamps & cast-iron seawall bollards).

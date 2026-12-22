@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type CarModelId = 'ferrari458' | 'porsche911' | 'camry';
+export type CarModelId = 'ferrari458' | 'porsche911' | 'camry' | 'cruiser';
 
 export interface BodyDef {
   id: CarModelId;
@@ -67,6 +67,18 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
     headY: 0.68,
     tailY: 0.86,
     exhaustY: 0.34,
+    sportCalipers: false,
+    centerExhaust: false,
+  },
+  cruiser: {
+    id: 'cruiser',
+    length: 5.02,
+    width: 1.92,
+    wheelR: 0.36,
+    wheelFracs: [0.185, 0.795],
+    headY: 0.72,
+    tailY: 0.88,
+    exhaustY: 0.36,
     sportCalipers: false,
     centerExhaust: false,
   },

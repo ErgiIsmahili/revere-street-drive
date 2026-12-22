@@ -57,6 +57,18 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     plate: '4CM 871',
     body: CAR_BODIES.camry,
   },
+  cruiser: {
+    name: 'Revere PD Cruiser',
+    bodyColor: 0x111827, // Glossy Cruiser Black w/ White Doors
+    underglowColor: 0x3b82f6,
+    maxSpeed: 73.5, // ~164 mph pursuit interceptor
+    accel: 38,
+    grip: 8.9,
+    turnRate: 2.48,
+    paintRoughness: 0.15,
+    plate: 'RPD 911',
+    body: CAR_BODIES.cruiser,
+  },
 };
 
 export interface DriveInputs {
@@ -83,6 +95,7 @@ export class CarController {
   public isDrifting = false;
   public isBoosting = false;
   public inWater = false;
+  public sirenActive = false;
 
   private modelId: CarModelId = 'ferrari458';
   private modelLoadGen = 0;
@@ -93,6 +106,9 @@ export class CarController {
   private brakeLightsMat: THREE.MeshBasicMaterial | null = null;
   private glbBrakeMat: THREE.MeshStandardMaterial | null = null;
   private glbHeadlightMat: THREE.MeshStandardMaterial | null = null;
+  private lightbarBlueMat: THREE.MeshBasicMaterial | null = null;
+  private lightbarRedMat: THREE.MeshBasicMaterial | null = null;
+  private sirenLight: THREE.PointLight | null = null;
   private headlightBeams: THREE.Mesh[] = [];
   private underglowMesh: THREE.Mesh | null = null;
   private exhaustFlames: THREE.Mesh[] = [];
@@ -131,6 +147,19 @@ export class CarController {
     this.initSkidPool();
     this.initNavArrow();
     this.setCarModel('ferrari458');
+  }
+
+  public getModelId(): CarModelId {
+    return this.modelId;
+  }
+
+  public toggleSiren(): boolean {
+    if (this.modelId !== 'cruiser') {
+      this.sirenActive = false;
+      return false;
+    }
+    this.sirenActive = !this.sirenActive;
+    return this.sirenActive;
   }
 
   public getModelReadyPromise(): Promise<void> {
@@ -213,6 +242,10 @@ export class CarController {
     this.underglowMesh = null;
     this.glbBrakeMat = null;
     this.glbHeadlightMat = null;
+    this.lightbarBlueMat = null;
+    this.lightbarRedMat = null;
+    this.sirenLight = null;
+    if (id !== 'cruiser') this.sirenActive = false;
 
     // Metallic clearcoat paint reflecting the live sky environment map
     const paintMat = new THREE.MeshPhysicalMaterial({
@@ -391,6 +424,56 @@ export class CarController {
       });
     } else {
       this.modelReadyPromise = Promise.resolve();
+    }
+
+    if (id === 'cruiser') {
+      // Authentic Revere PD black-and-white cruiser livery doors + steel push bumper + roof LED lightbar!
+      const whiteDoorMat = new THREE.MeshPhysicalMaterial({
+        color: 0xf8fafc,
+        roughness: 0.16,
+        metalness: 0.25,
+        clearcoat: 1.0,
+      });
+      const doorPanels = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.56, L * 0.44), whiteDoorMat);
+      doorPanels.position.set(0, 0.72, 0.06);
+      const roofCap = new THREE.Mesh(new THREE.BoxGeometry(W * 0.68, 0.06, L * 0.36), whiteDoorMat);
+      roofCap.position.set(0, built.roofY + 0.01, 0.16);
+
+      // Front steel pursuit push-bumper
+      const bumperBar = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.1, 0.14), trimMat);
+      bumperBar.position.set(0, 0.58, built.frontZ - 0.14);
+      const bLeft = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.18), trimMat);
+      bLeft.position.set(-0.46, 0.54, built.frontZ - 0.1);
+      const bRight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.18), trimMat);
+      bRight.position.set(0.46, 0.54, built.frontZ - 0.1);
+
+      // Roof LED Emergency Lightbar
+      const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.08, 0.28), trimMat);
+      barBase.position.set(0, built.roofY + 0.09, 0.08);
+      this.lightbarBlueMat = new THREE.MeshBasicMaterial({ color: 0x2563eb, toneMapped: false });
+      this.lightbarRedMat = new THREE.MeshBasicMaterial({ color: 0xdc2626, toneMapped: false });
+      const blueLens = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.11, 0.24), this.lightbarBlueMat);
+      blueLens.position.set(-0.32, built.roofY + 0.15, 0.08);
+      const redLens = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.11, 0.24), this.lightbarRedMat);
+      redLens.position.set(0.32, built.roofY + 0.15, 0.08);
+      const centerPod = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.26), chromeMat);
+      centerPod.position.set(0, built.roofY + 0.15, 0.08);
+
+      this.sirenLight = new THREE.PointLight(0x3b82f6, 0, 22, 1.8);
+      this.sirenLight.position.set(0, built.roofY + 0.55, 0.08);
+
+      this.bodyPivot.add(
+        doorPanels,
+        roofCap,
+        bumperBar,
+        bLeft,
+        bRight,
+        barBase,
+        blueLens,
+        redLens,
+        centerPod,
+        this.sirenLight
+      );
     }
 
     // Twin nitro exhaust flames aligned to each model's sculpted chrome sport exhaust tips
@@ -630,6 +713,22 @@ export class CarController {
         (flame.material as THREE.MeshBasicMaterial).color.setHex(
           Math.floor(elapsed * 30) % 2 === 0 ? 0x38bdf8 : 0xf97316
         );
+      }
+    }
+
+    // Flashing Revere PD Cruiser LED emergency lightbar!
+    if (this.lightbarBlueMat && this.lightbarRedMat && this.sirenLight) {
+      const flashActive = this.sirenActive || this.isBoosting;
+      if (flashActive) {
+        const phase = Math.floor(elapsed * 11) % 2 === 0;
+        this.lightbarBlueMat.color.setRGB(phase ? 0.35 : 0.08, phase ? 1.15 : 0.14, phase ? 3.2 : 0.45);
+        this.lightbarRedMat.color.setRGB(!phase ? 3.2 : 0.45, !phase ? 0.22 : 0.05, !phase ? 0.25 : 0.06);
+        this.sirenLight.color.setHex(phase ? 0x3b82f6 : 0xef4444);
+        this.sirenLight.intensity = 22;
+      } else {
+        this.lightbarBlueMat.color.setHex(0x1d4ed8);
+        this.lightbarRedMat.color.setHex(0x991b1b);
+        this.sirenLight.intensity = 0;
       }
     }
 
