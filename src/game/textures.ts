@@ -960,25 +960,25 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
 
   // 1. High-detail photorealistic base surface siding across full 512x512 canvas
   if (spec.siding === 'clapboard') {
-    const plankH = 8;
+    const plankH = 6;
     for (let y = 0; y < size; y += plankH) {
-      // Realistic sloped clapboard bevel gradient (bright top lap -> deep underside shadow!)
+      // Subtle realistic New England painted clapboard / vinyl lap bevel (never harsh zebra stripes!)
       const g = ctx.createLinearGradient(0, y, 0, y + plankH);
-      g.addColorStop(0, 'rgba(255,255,255,0.09)');
-      g.addColorStop(0.55, 'rgba(255,255,255,0.0)');
-      g.addColorStop(0.84, 'rgba(0,0,0,0.09)');
-      g.addColorStop(1, 'rgba(0,0,0,0.22)');
+      g.addColorStop(0, 'rgba(255,255,255,0.055)');
+      g.addColorStop(0.62, 'rgba(255,255,255,0.0)');
+      g.addColorStop(0.86, 'rgba(0,0,0,0.045)');
+      g.addColorStop(1, 'rgba(0,0,0,0.105)');
       ctx.fillStyle = g;
       ctx.fillRect(0, y, size, plankH);
-      // Subtle per-board weathering variation
-      const tone = (rand() - 0.5) * 0.05;
-      if (Math.abs(tone) > 0.012) {
+      // Gentle per-board painted tone variation
+      const tone = (rand() - 0.5) * 0.032;
+      if (Math.abs(tone) > 0.008) {
         ctx.fillStyle = tone > 0 ? `rgba(255,255,255,${tone.toFixed(3)})` : `rgba(0,0,0,${(-tone).toFixed(3)})`;
         ctx.fillRect(0, y, size, plankH - 1);
       }
-      // Subtle horizontal plank butt-joint seam
+      // Subtle plank butt-joint seam
       const seamX = Math.floor(rand() * size);
-      ctx.fillStyle = 'rgba(0,0,0,0.12)';
+      ctx.fillStyle = 'rgba(0,0,0,0.065)';
       ctx.fillRect(seamX, y, 1, plankH);
     }
   } else if (spec.siding === 'brick') {
@@ -1008,23 +1008,23 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
       }
     }
   } else if (spec.siding === 'shingle') {
-    const rowH = 14;
+    const rowH = 10;
     for (let y = 0; y < size; y += rowH) {
-      let x = -((y / rowH) % 2) * 9;
+      let x = -((y / rowH) % 2) * 7;
       while (x < size) {
-        const sw = 12 + Math.floor(rand() * 11); // authentic irregular Cape Cod cedar shake widths!
-        const shade = (rand() - 0.5) * 0.14;
+        const sw = 10 + Math.floor(rand() * 9); // authentic Cape Cod cedar shake widths
+        const shade = (rand() - 0.5) * 0.095;
         const g = ctx.createLinearGradient(x, y, x, y + rowH);
-        g.addColorStop(0, shade > 0 ? `rgba(255,255,255,${(0.05 + shade).toFixed(3)})` : `rgba(0,0,0,${(0.03 - shade).toFixed(3)})`);
-        g.addColorStop(0.82, shade > 0 ? `rgba(255,255,255,${(shade * 0.5).toFixed(3)})` : `rgba(0,0,0,${(0.08 - shade * 0.5).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(0,0,0,0.28)');
+        g.addColorStop(0, shade > 0 ? `rgba(255,255,255,${(0.035 + shade).toFixed(3)})` : `rgba(0,0,0,${(0.02 - shade).toFixed(3)})`);
+        g.addColorStop(0.84, shade > 0 ? `rgba(255,255,255,${(shade * 0.45).toFixed(3)})` : `rgba(0,0,0,${(0.045 - shade * 0.45).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(0,0,0,0.145)');
         ctx.fillStyle = g;
-        ctx.fillRect(x, y, sw - 1.2, rowH);
-        // Vertical cedar shake shadow gap & subtle wood grain streak
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
-        ctx.fillRect(x + sw - 1.2, y, 1.2, rowH);
-        ctx.fillStyle = 'rgba(0,0,0,0.07)';
-        ctx.fillRect(x + sw * 0.45, y + 1, 1, rowH - 3);
+        ctx.fillRect(x, y, sw - 1.0, rowH);
+        // Soft vertical cedar shake gap & subtle wood grain streak
+        ctx.fillStyle = 'rgba(0,0,0,0.12)';
+        ctx.fillRect(x + sw - 1.0, y, 1.0, rowH);
+        ctx.fillStyle = 'rgba(0,0,0,0.045)';
+        ctx.fillRect(x + sw * 0.45, y + 1, 1, rowH - 2);
         x += sw;
       }
     }
@@ -1649,42 +1649,42 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
   bctx.fillRect(0, 0, size, size);
 
   if (spec.siding === 'clapboard') {
-    const plankH = 8;
+    const plankH = 6;
     for (let y = 0; y < size; y += plankH) {
       const bg = bctx.createLinearGradient(0, y, 0, y + plankH);
-      bg.addColorStop(0, '#505050');
-      bg.addColorStop(0.22, '#9c9c9c');
-      bg.addColorStop(0.86, '#d4d4d4');
-      bg.addColorStop(1, '#323232');
+      bg.addColorStop(0, '#787878');
+      bg.addColorStop(0.25, '#969696');
+      bg.addColorStop(0.86, '#b4b4b4');
+      bg.addColorStop(1, '#686868');
       bctx.fillStyle = bg;
       bctx.fillRect(0, y, size, plankH);
     }
   } else if (spec.siding === 'brick') {
-    bctx.fillStyle = '#363636';
+    bctx.fillStyle = '#484848';
     bctx.fillRect(0, 0, size, size);
     const bh = 10;
     const bw = 24;
     for (let row = 0; row < size / bh; row++) {
       const offset = (row % 2) * (bw / 2);
       for (let col = -1; col < size / bw + 1; col++) {
-        const hv = 172 + Math.floor(rand() * 32);
+        const hv = 162 + Math.floor(rand() * 26);
         bctx.fillStyle = `rgb(${hv},${hv},${hv})`;
         bctx.fillRect(col * bw + offset + 1.5, row * bh + 1.5, bw - 3, bh - 3);
       }
     }
   } else if (spec.siding === 'shingle') {
-    const rowH = 14;
+    const rowH = 10;
     for (let y = 0; y < size; y += rowH) {
       const bg = bctx.createLinearGradient(0, y, 0, y + rowH);
-      bg.addColorStop(0, '#5a5a5a');
-      bg.addColorStop(0.25, '#a8a8a8');
-      bg.addColorStop(0.86, '#d0d0d0');
-      bg.addColorStop(1, '#2c2c2c');
+      bg.addColorStop(0, '#747474');
+      bg.addColorStop(0.28, '#989898');
+      bg.addColorStop(0.86, '#b2b2b2');
+      bg.addColorStop(1, '#626262');
       bctx.fillStyle = bg;
       bctx.fillRect(0, y, size, rowH);
-      for (let x = ((y / rowH) % 2) * 9; x < size; x += 17) {
-        bctx.fillStyle = '#3c3c3c';
-        bctx.fillRect(x, y, 1.5, rowH);
+      for (let x = ((y / rowH) % 2) * 7; x < size; x += 14) {
+        bctx.fillStyle = '#686868';
+        bctx.fillRect(x, y, 1.2, rowH);
       }
     }
   } else if (spec.siding === 'metal') {

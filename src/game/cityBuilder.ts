@@ -590,6 +590,234 @@ function appendHouseAddressPlaque(
   }
 }
 
+/**
+ * Grounded New England poured-concrete / granite entry stoop with graded steps (extended -0.55m
+ * below grade so zero steps ever float on hills) and slim dark wrought-iron handrails!
+ */
+function appendConcreteSteps(
+  stoopBuf: GeomBuffers,
+  trimBuf: GeomBuffers,
+  metalBuf: GeomBuffers,
+  dmx: number,
+  dmz: number,
+  tx: number,
+  tz: number,
+  nx: number,
+  nz: number,
+  width: number,
+  depth: number,
+  topY: number,
+  stepCount: number,
+  railSides: -1 | 0 | 1 | 2 // -1=left, 1=right, 2=both, 0=none
+): void {
+  const bury = 0.55;
+  const lx = dmx + nx * (depth * 0.5);
+  const lz = dmz + nz * (depth * 0.5);
+  // Solid concrete landing base anchored deep into hillside
+  appendOrientedBox(stoopBuf, lx, -bury, lz, tx, tz, nx, nz, width, topY + bury - 0.055, depth);
+  // Crisp bullnose granite/concrete landing cap slab
+  appendOrientedBox(trimBuf, lx, topY - 0.055, lz, tx, tz, nx, nz, width + 0.08, 0.065, depth + 0.07);
+
+  // Graded concrete treads descending smoothly from landing to yard/walkway
+  const treadD = 0.30;
+  const stepW = Math.min(width - 0.14, 1.38);
+  for (let s = 1; s <= stepCount; s++) {
+    const sy = Math.max(0.08, topY * (1 - s / (stepCount + 1)));
+    const dist = depth + (s - 0.5) * treadD;
+    const sx = dmx + nx * dist;
+    const sz = dmz + nz * dist;
+    appendOrientedBox(stoopBuf, sx, -bury, sz, tx, tz, nx, nz, stepW, sy + bury, treadD + 0.03);
+  }
+
+  // Slim matte-black New England wrought-iron newel posts & sloped handrails (0.04m profile — never chunky blocks!)
+  if (railSides !== 0) {
+    const sides = railSides === 2 ? [-1, 1] : [railSides];
+    const railH = 0.84;
+    const totalStepOut = depth + stepCount * treadD - 0.08;
+    const halfSpan = stepW * 0.48;
+    for (const side of sides) {
+      const rx0 = dmx + tx * (halfSpan * side) + nx * 0.14;
+      const rz0 = dmz + tz * (halfSpan * side) + nz * 0.14;
+      const rx1 = dmx + tx * (halfSpan * side) + nx * Math.max(0.32, depth - 0.10);
+      const rz1 = dmz + tz * (halfSpan * side) + nz * Math.max(0.32, depth - 0.10);
+      const rx2 = dmx + tx * (halfSpan * side) + nx * totalStepOut;
+      const rz2 = dmz + tz * (halfSpan * side) + nz * totalStepOut;
+
+      // Landing corner post + bottom newel post
+      appendOrientedBox(metalBuf, rx1, topY, rz1, tx, tz, nx, nz, 0.042, railH, 0.042);
+      appendOrientedBox(metalBuf, rx2, 0.0, rz2, tx, tz, nx, nz, 0.044, railH + 0.14, 0.044);
+      // Level landing top rail back to wall
+      if (depth > 0.45) {
+        const lmX = (rx0 + rx1) * 0.5;
+        const lmZ = (rz0 + rz1) * 0.5;
+        appendOrientedBox(metalBuf, lmX, topY + railH - 0.04, lmZ, tx, tz, nx, nz, 0.04, 0.042, depth - 0.22);
+        // Subtle mid-landing picket
+        appendOrientedBox(metalBuf, lmX, topY, lmZ, tx, tz, nx, nz, 0.025, railH - 0.04, 0.025);
+      }
+      // Smooth continuous diagonally-sloped wrought-iron handrail prism from landing post to bottom newel post
+      const y1 = topY + railH - 0.02;
+      const y2 = railH + 0.12;
+      const hr = 0.021; // half-thickness of forged iron bar
+      const pBase = metalBuf.positions.length / 3;
+      const ptsRail: [number, number, number][] = [
+        [rx1 - tx * hr, y1 - hr, rz1 - tz * hr],
+        [rx1 + tx * hr, y1 - hr, rz1 + tz * hr],
+        [rx1 + tx * hr, y1 + hr, rz1 + tz * hr],
+        [rx1 - tx * hr, y1 + hr, rz1 - tz * hr],
+        [rx2 - tx * hr, y2 - hr, rz2 - tz * hr],
+        [rx2 + tx * hr, y2 - hr, rz2 + tz * hr],
+        [rx2 + tx * hr, y2 + hr, rz2 + tz * hr],
+        [rx2 - tx * hr, y2 + hr, rz2 - tz * hr],
+      ];
+      for (const p of ptsRail) {
+        metalBuf.positions.push(p[0], p[1], p[2]);
+        metalBuf.normals.push(0, 1, 0);
+        metalBuf.uvs.push(0, 0);
+      }
+      // 4 side quads (top, bottom, left, right) along the diagonal bar
+      const qFaces: [number, number, number, number][] = [
+        [3, 2, 6, 7], // top
+        [0, 4, 5, 1], // bottom
+        [0, 3, 7, 4], // left
+        [1, 5, 6, 2], // right
+      ];
+      for (const [a, b, c, d] of qFaces) {
+        metalBuf.indices.push(pBase + a, pBase + b, pBase + c, pBase + a, pBase + c, pBase + d);
+      }
+      // Intermediate vertical iron baluster cleanly meeting the diagonal handrail
+      const midX = (rx1 + rx2) * 0.5;
+      const midZ = (rz1 + rz2) * 0.5;
+      const midFootY = topY * 0.45;
+      const midTopY = (y1 + y2) * 0.5;
+      appendOrientedBox(metalBuf, midX, midFootY, midZ, tx, tz, nx, nz, 0.024, Math.max(0.2, midTopY - midFootY), 0.024);
+    }
+  }
+}
+
+/**
+ * True sloped shingled shed porch/entry roof (angled roof surface + crisp thin white fascia — never a flat block!).
+ */
+function appendSlopedShedRoof(
+  pitchedRoofBuf: GeomBuffers,
+  trimBuf: GeomBuffers,
+  mx: number,
+  mz: number,
+  tx: number,
+  tz: number,
+  nx: number,
+  nz: number,
+  width: number,
+  depth: number,
+  eaveY: number,
+  rise: number,
+  roofRgb: [number, number, number]
+): void {
+  const hw = width * 0.5 + 0.16;
+  const dOut = depth + 0.20;
+  const yBack = eaveY + rise;
+  const pBL: [number, number, number] = [mx - tx * hw, yBack, mz - tz * hw];
+  const pBR: [number, number, number] = [mx + tx * hw, yBack, mz + tz * hw];
+  const pFR: [number, number, number] = [mx + tx * hw + nx * dOut, eaveY, mz + tz * hw + nz * dOut];
+  const pFL: [number, number, number] = [mx - tx * hw + nx * dOut, eaveY, mz - tz * hw + nz * dOut];
+  const ctr: [number, number, number] = [mx + nx * (dOut * 0.5), eaveY - 0.5, mz + nz * (dOut * 0.5)];
+  appendQuad(pitchedRoofBuf, pBL, pBR, pFR, pFL, Math.max(1, width / 2.6), Math.max(0.6, depth / 2.2), roofRgb, ctr);
+  // Slim front fascia trim & soffit closure under eave
+  appendOrientedBox(trimBuf, mx + nx * (dOut - 0.05), eaveY - 0.11, mz + nz * (dOut - 0.05), tx, tz, nx, nz, width + 0.30, 0.12, 0.10);
+  appendOrientedBox(trimBuf, mx + nx * (depth * 0.5), eaveY - 0.09, mz + nz * (depth * 0.5), tx, tz, nx, nz, width + 0.12, 0.08, depth);
+}
+
+/**
+ * True pitched triangular shingled gable entry portico hood (two sloped shingle planes + crisp white triangular pediment!).
+ */
+function appendGableHoodRoof(
+  pitchedRoofBuf: GeomBuffers,
+  trimBuf: GeomBuffers,
+  dmx: number,
+  dmz: number,
+  tx: number,
+  tz: number,
+  nx: number,
+  nz: number,
+  width: number,
+  depth: number,
+  eaveY: number,
+  peakRise: number,
+  roofRgb: [number, number, number]
+): void {
+  const hw = width * 0.5 + 0.18;
+  const dOut = depth + 0.20;
+  const yPeak = eaveY + peakRise;
+  const bL: [number, number, number] = [dmx - tx * hw, eaveY, dmz - tz * hw];
+  const bR: [number, number, number] = [dmx + tx * hw, eaveY, dmz + tz * hw];
+  const bP: [number, number, number] = [dmx, yPeak, dmz];
+  const fL: [number, number, number] = [dmx - tx * hw + nx * dOut, eaveY, dmz - tz * hw + nz * dOut];
+  const fR: [number, number, number] = [dmx + tx * hw + nx * dOut, eaveY, dmz + tz * hw + nz * dOut];
+  const fP: [number, number, number] = [dmx + nx * dOut, yPeak, dmz + nz * dOut];
+  const ctr: [number, number, number] = [dmx + nx * (dOut * 0.5), eaveY - 0.4, dmz + nz * (dOut * 0.5)];
+  const slopeLen = Math.hypot(hw, peakRise);
+  appendQuad(pitchedRoofBuf, bL, fL, fP, bP, Math.max(0.6, dOut / 2.2), Math.max(0.6, slopeLen / 2.2), roofRgb, ctr);
+  appendQuad(pitchedRoofBuf, fR, bR, bP, fP, Math.max(0.6, dOut / 2.2), Math.max(0.6, slopeLen / 2.2), roofRgb, ctr);
+  // Crisp white triangular front gable pediment + slim soffit beam
+  const pedIn = depth + 0.12;
+  const pedW = width * 0.5 + 0.04;
+  const pedL: [number, number, number] = [dmx - tx * pedW + nx * pedIn, eaveY, dmz - tz * pedW + nz * pedIn];
+  const pedR: [number, number, number] = [dmx + tx * pedW + nx * pedIn, eaveY, dmz + tz * pedW + nz * pedIn];
+  const pedP: [number, number, number] = [dmx + nx * pedIn, yPeak - 0.05, dmz + nz * pedIn];
+  appendTri(trimBuf, pedL, pedR, pedP, undefined, ctr);
+  appendOrientedBox(trimBuf, dmx + nx * (depth * 0.5), eaveY - 0.10, dmz + nz * (depth * 0.5), tx, tz, nx, nz, width + 0.10, 0.11, depth);
+}
+
+/**
+ * Authentic windowed gabled Cape Cod / Colonial roof dormer (real residential window UV + pitched gable shingle roof!).
+ */
+function appendGableDormer(
+  wallBuf: GeomBuffers,
+  pitchedRoofBuf: GeomBuffers,
+  trimBuf: GeomBuffers,
+  dmx: number,
+  dmz: number,
+  ux: number,
+  uz: number,
+  dnx: number,
+  dnz: number,
+  baseY: number,
+  dormerW: number,
+  dormerH: number,
+  dormerD: number,
+  wallRgb: [number, number, number] | undefined,
+  roofRgb: [number, number, number],
+  isResidentialAtlas: boolean
+): void {
+  // Side/rear dormer cheeks in solid siding, front face mapped to single residential window bay!
+  const bodyUV: [number, number, number, number] | undefined = isResidentialAtlas
+    ? [0.53, 0.18, 0.72, 0.82]
+    : undefined;
+  appendOrientedBox(wallBuf, dmx, baseY, dmz, ux, uz, dnx, dnz, dormerW, dormerH, dormerD, wallRgb, bodyUV);
+  // Front windowed facade panel cleanly offset +0.025m in front of dormer box
+  if (isResidentialAtlas) {
+    const hw = dormerW * 0.46;
+    const fx = dmx + dnx * (dormerD * 0.5 + 0.025);
+    const fz = dmz + dnz * (dormerD * 0.5 + 0.025);
+    const p0: [number, number, number] = [fx - ux * hw, baseY + 0.06, fz - uz * hw];
+    const p1: [number, number, number] = [fx + ux * hw, baseY + 0.06, fz + uz * hw];
+    const p2: [number, number, number] = [fx + ux * hw, baseY + dormerH - 0.06, fz + uz * hw];
+    const p3: [number, number, number] = [fx - ux * hw, baseY + dormerH - 0.06, fz - uz * hw];
+    const base = wallBuf.positions.length / 3;
+    wallBuf.positions.push(...p0, ...p1, ...p2, ...p3);
+    wallBuf.normals.push(dnx, 0, dnz, dnx, 0, dnz, dnx, 0, dnz, dnx, 0, dnz);
+    // Single-window zone [0.76..0.99] upper half of residential atlas
+    wallBuf.uvs.push(0.775, 0.54, 0.975, 0.54, 0.975, 0.96, 0.775, 0.96);
+    if (wallRgb) pushColorVerts(wallBuf, 4, wallRgb);
+    wallBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  // Pitched triangular gable roof over dormer
+  const eaveY = baseY + dormerH;
+  const peakRise = dormerW * 0.34;
+  const backX = dmx - dnx * (dormerD * 0.5);
+  const backZ = dmz - dnz * (dormerD * 0.5);
+  appendGableHoodRoof(pitchedRoofBuf, trimBuf, backX, backZ, ux, uz, dnx, dnz, dormerW + 0.04, dormerD, eaveY, peakRise, roofRgb);
+}
+
 function appendBuildingArchitecture(
   b: BuildingData,
   styleIdx: number,
@@ -601,7 +829,9 @@ function appendBuildingArchitecture(
   awningBuf: GeomBuffers,
   plaqueBackBuf: GeomBuffers,
   plaqueDigitBuf: GeomBuffers,
-  foundationBuf: GeomBuffers
+  foundationBuf: GeomBuffers,
+  stoopStoneBuf: GeomBuffers,
+  metalRailBuf: GeomBuffers
 ): void {
   const pts = ensureCCW(b.p);
   const n = pts.length;
@@ -616,6 +846,8 @@ function appendBuildingArchitecture(
   const awnStart = awningBuf.positions.length;
   const pbStart = plaqueBackBuf.positions.length;
   const pdStart = plaqueDigitBuf.positions.length;
+  const stoopStart = stoopStoneBuf.positions.length;
+  const metalStart = metalRailBuf.positions.length;
   const h = b.h;
   const arch = b.a ?? 3;
   const variant = b.c ?? 0;
@@ -975,175 +1207,351 @@ function appendBuildingArchitecture(
     let plaqueZ = dmz + tz * 0.78 + nz * 0.07;
 
     if (arch === 2) {
-      // CLASSIC REVERE TRIPLE-DECKER: 3 distinct 3D porch/bay configurations matching styles 17, 37, 38!
+      // CLASSIC REVERE TRIPLE-DECKER: 3 realistic, non-blocky Greater Boston architectural variants (ZERO pixel stick scaffolding!)
       const isRightEntry = styleIdx === 37;
       const isCenterEntry = styleIdx === 38;
-      const porchW = isCenterEntry ? Math.min(len * 0.54, 4.8) : Math.min(len * 0.48, 4.6);
-      const porchD = 1.95;
-      const hasBay = !isCenterEntry && len >= 7.0;
-      const porchShift = hasBay ? (isRightEntry ? len * 0.18 : -len * 0.18) : 0;
-      const pmx = mx + tx * porchShift;
-      const pmz = mz + tz * porchShift;
-      const px = pmx + nx * (porchD * 0.5);
-      const pz = pmz + nz * (porchD * 0.5);
-      const tiers = h >= 8.8 ? 3 : 2;
-      const floorH = Math.min(3.15, (h - 0.8) / tiers);
+      const tdVariant = bHash % 3;
+      const hasBay = !isCenterEntry && len >= 6.8;
 
-      appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.72, porchD);
-      appendOrientedBox(
-        trimPorchBuf,
-        pmx + nx * (porchD + 0.42),
-        0,
-        pmz + nz * (porchD + 0.42),
-        tx,
-        tz,
-        nx,
-        nz,
-        1.55,
-        0.4,
-        0.85
-      );
-
-      for (let t = 0; t < tiers; t++) {
-        const yFloor = 0.72 + t * floorH;
-        appendOrientedBox(trimPorchBuf, px, yFloor, pz, tx, tz, nx, nz, porchW + 0.14, 0.2, porchD + 0.12);
-        appendOrientedBox(
-          trimPorchBuf,
-          pmx + nx * (porchD - 0.08),
-          yFloor + 0.78,
-          pmz + nz * (porchD - 0.08),
-          tx,
-          tz,
-          nx,
-          nz,
-          porchW,
-          0.14,
-          0.12
-        );
-        for (const s of [-0.46, 0, 0.46]) {
+      if (tdVariant === 0) {
+        // Variant 0: Clean Bay-Front Triple-Decker + Pitched Gable Door Portico + Graded Granite/Concrete Steps & Iron Handrails
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 1.85, 1.05, 0.56, 3, 2);
+        const hoodY = Math.min(2.85, h - 1.2);
+        appendGableHoodRoof(pitchedRoofBuf, trimPorchBuf, dmx, dmz, tx, tz, nx, nz, 1.95, 1.05, hoodY, 0.55, roofRgb);
+        // Slim diagonal architectural corbel brackets supporting gable hood
+        for (const s of [-0.42, 0.42]) {
           appendOrientedBox(
             trimPorchBuf,
-            pmx + tx * (porchW * s) + nx * (porchD - 0.14),
-            yFloor + 0.2,
-            pmz + tz * (porchW * s) + nz * (porchD - 0.14),
+            dmx + tx * (1.95 * s) + nx * 0.36,
+            hoodY - 0.38,
+            dmz + tz * (1.95 * s) + nz * 0.36,
             tx,
             tz,
             nx,
             nz,
-            0.18,
-            floorH - 0.2,
-            0.18
+            0.09,
+            0.34,
+            0.52
           );
         }
-      }
-      const topY = 0.72 + tiers * floorH;
-      appendOrientedBox(flatRoofBuf, px, topY, pz, tx, tz, nx, nz, porchW + 0.4, 0.26, porchD + 0.35, roofRgb);
+        plaqueX = dmx + nx * 1.18;
+        plaqueY = hoodY + 0.16;
+        plaqueZ = dmz + nz * 1.18;
+      } else if (tdVariant === 1) {
+        // Variant 1: Classic Enclosed 3-Story Windowed New England Sun-Porch Stack + Concrete Entry Steps
+        const sunW = Math.min(len * 0.40, 3.6);
+        const sunD = 1.25;
+        const sunShift = isCenterEntry ? 0 : isRightEntry ? len * 0.20 : -len * 0.20;
+        const smx = mx + tx * sunShift;
+        const smz = mz + tz * sunShift;
+        const spx = smx + nx * (sunD * 0.5);
+        const spz = smz + nz * (sunD * 0.5);
+        const sunH = h - 0.45;
+        const sunUv: [number, number, number, number] = isRightEntry
+          ? [0.255, 0.04, 0.415, 0.96]
+          : [0.066, 0.04, 0.234, 0.96];
+        // Concrete foundation under sunroom
+        appendOrientedBox(stoopStoneBuf, spx, -0.55, spz, tx, tz, nx, nz, sunW, 1.05, sunD);
+        // Windowed enclosed 3-story sun-porch volume
+        appendOrientedBox(wallBuf, spx, 0.50, spz, tx, tz, nx, nz, sunW, Math.max(2.2, sunH - 0.50), sunD, wallRgb, sunUv);
+        // Clean horizontal white belt courses between floors + sloped shingle cap
+        const tiers = h >= 8.8 ? 3 : 2;
+        const flH = (sunH - 0.50) / tiers;
+        for (let t = 1; t < tiers; t++) {
+          appendOrientedBox(trimPorchBuf, spx, 0.50 + t * flH - 0.06, spz, tx, tz, nx, nz, sunW + 0.10, 0.11, sunD + 0.08);
+        }
+        appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, smx, smz, tx, tz, nx, nz, sunW, sunD, sunH, 0.42, roofRgb);
+        // Clean concrete entry steps aligned to the entry door (opposite or front of sunroom)
+        const stepX = isCenterEntry ? smx + nx * sunD : dmx;
+        const stepZ = isCenterEntry ? smz + nz * sunD : dmz;
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, stepX, stepZ, tx, tz, nx, nz, 1.72, 0.95, 0.52, 3, 2);
+        plaqueX = stepX + nx * 0.12 + tx * 0.72;
+        plaqueY = 2.38;
+        plaqueZ = stepZ + nz * 0.12 + tz * 0.72;
+      } else {
+        // Variant 2: Solid-Parapet Stacked Triple-Decker Balcony (solid clapboard knee walls, slim 0.095m posts & sloped shingle roof!)
+        const porchW = Math.min(len * 0.44, 3.9);
+        const porchD = 1.40;
+        const porchShift = hasBay ? (isRightEntry ? len * 0.19 : -len * 0.19) : 0;
+        const pmx = mx + tx * porchShift;
+        const pmz = mz + tz * porchShift;
+        const px = pmx + nx * (porchD * 0.5);
+        const pz = pmz + nz * (porchD * 0.5);
+        const tiers = h >= 8.8 ? 3 : 2;
+        const floorH = Math.min(3.05, (h - 0.85) / tiers);
 
-      // Mount address plaque cleanly on the ground-floor porch front header beam!
-      plaqueX = pmx + nx * (porchD + 0.10);
-      plaqueY = 0.72 + floorH + 0.08;
-      plaqueZ = pmz + nz * (porchD + 0.10);
-
-      // Iconic stacked bay window beside the triple-decker porch (cleanly aligned to paired window column!)
-      if (hasBay) {
-        const bayShift = isRightEntry ? -len * 0.22 : len * 0.22;
-        const bayUv: [number, number, number, number] = isRightEntry
-          ? [0.066, 0.02, 0.234, 0.98]
-          : [0.255, 0.02, 0.415, 0.98];
-        const bmx = mx + tx * bayShift + nx * 0.42;
-        const bmz = mz + tz * bayShift + nz * 0.42;
-        appendOrientedBox(
-          wallBuf,
-          bmx,
-          0.65,
-          bmz,
+        // Grounded poured-concrete base pier under the balcony stack (no floating gap!)
+        appendOrientedBox(stoopStoneBuf, px, -0.55, pz, tx, tz, nx, nz, porchW, 1.13, porchD);
+        // Graded concrete steps with matte-black wrought-iron handrails descending from ground-floor deck
+        appendConcreteSteps(
+          stoopStoneBuf,
+          trimPorchBuf,
+          metalRailBuf,
+          pmx + nx * porchD,
+          pmz + nz * porchD,
           tx,
           tz,
           nx,
           nz,
-          Math.min(2.5, len * 0.28),
-          h - 0.85,
-          0.85,
-          wallRgb,
-          bayUv
+          1.62,
+          0.42,
+          0.58,
+          3,
+          2
         );
+
+        for (let t = 0; t < tiers; t++) {
+          const yFloor = 0.58 + t * floorH;
+          // Deck fascia band
+          appendOrientedBox(trimPorchBuf, px, yFloor - 0.06, pz, tx, tz, nx, nz, porchW + 0.10, 0.14, porchD + 0.08);
+          // Solid siding knee-wall front & sides (0.86m tall — authentic Boston enclosed-rail triple-decker!)
+          const kneeH = 0.86;
+          appendOrientedBox(
+            wallBuf,
+            pmx + nx * (porchD - 0.07),
+            yFloor + 0.08,
+            pmz + nz * (porchD - 0.07),
+            tx,
+            tz,
+            nx,
+            nz,
+            porchW,
+            kneeH,
+            0.14,
+            wallRgb,
+            [0.52, 0.18, 0.72, 0.48]
+          );
+          for (const side of [-1, 1]) {
+            appendOrientedBox(
+              wallBuf,
+              pmx + tx * (porchW * 0.5 * side - 0.07 * side) + nx * (porchD * 0.5),
+              yFloor + 0.08,
+              pmz + tz * (porchW * 0.5 * side - 0.07 * side) + nz * (porchD * 0.5),
+              tx,
+              tz,
+              nx,
+              nz,
+              0.14,
+              kneeH,
+              porchD,
+              wallRgb,
+              [0.52, 0.18, 0.72, 0.48]
+            );
+          }
+          // Crisp white rail coping cap on top of knee-wall
+          appendOrientedBox(trimPorchBuf, pmx + nx * (porchD - 0.07), yFloor + 0.08 + kneeH, pmz + nz * (porchD - 0.07), tx, tz, nx, nz, porchW + 0.10, 0.07, 0.20);
+          // Slender corner columns (0.095m — architectural, never thick white pixel blocks!)
+          for (const s of [-0.46, 0.46]) {
+            appendOrientedBox(
+              trimPorchBuf,
+              pmx + tx * (porchW * s) + nx * (porchD - 0.09),
+              yFloor + 0.08 + kneeH,
+              pmz + tz * (porchW * s) + nz * (porchD - 0.09),
+              tx,
+              tz,
+              nx,
+              nz,
+              0.095,
+              Math.max(0.6, floorH - kneeH - 0.12),
+              0.095
+            );
+          }
+        }
+        // True sloped shingle awning roof over top balcony!
+        const topY = 0.58 + tiers * floorH;
+        appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, pmx, pmz, tx, tz, nx, nz, porchW, porchD, topY, 0.48, roofRgb);
+        plaqueX = pmx + nx * (porchD + 0.08);
+        plaqueY = 0.58 + floorH + 0.02;
+        plaqueZ = pmz + nz * (porchD + 0.08);
+      }
+
+      // Iconic stacked bay window on triple-deckers (variants 0 & 2) with crisp trim & sloped roof cap!
+      if (hasBay && tdVariant !== 1) {
+        const bayShift = isRightEntry ? -len * 0.22 : len * 0.22;
+        const bayUv: [number, number, number, number] = isRightEntry
+          ? [0.066, 0.02, 0.234, 0.98]
+          : [0.255, 0.02, 0.415, 0.98];
+        const bayW = Math.min(2.35, len * 0.27);
+        const bayD = 0.65;
+        const bmx = mx + tx * bayShift;
+        const bmz = mz + tz * bayShift;
+        appendOrientedBox(stoopStoneBuf, bmx + nx * (bayD * 0.5), -0.55, bmz + nz * (bayD * 0.5), tx, tz, nx, nz, bayW, 1.15, bayD);
+        appendOrientedBox(wallBuf, bmx + nx * (bayD * 0.5), 0.60, bmz + nz * (bayD * 0.5), tx, tz, nx, nz, bayW, h - 0.95, bayD, wallRgb, bayUv);
+        appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, bmx, bmz, tx, tz, nx, nz, bayW, bayD, h - 0.35, 0.32, roofRgb);
       }
     } else if (arch === 3) {
-      // COLONIAL / TWO-FAMILY: 4 distinct Revere front porch variations aligned to actual entry door!
-      const porchStyle = (bHash >> 1) % 4;
-      if (porchStyle === 0) {
-        // 0: Full-width New England Farmer's Porch with 4 white columns
-        const porchW = Math.min(len * 0.72, 6.4);
-        const porchD = 1.9;
-        const px = mx + nx * (porchD * 0.5);
-        const pz = mz + nz * (porchD * 0.5);
-        const porchH = Math.min(3.0, h * 0.52);
-        appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.62, porchD);
-        appendOrientedBox(trimPorchBuf, dmx + nx * (porchD + 0.36), 0, dmz + nz * (porchD + 0.36), tx, tz, nx, nz, 1.5, 0.34, 0.72);
-        appendOrientedBox(trimPorchBuf, px, 0.62, pz, tx, tz, nx, nz, porchW + 0.14, 0.15, porchD + 0.12);
-        appendOrientedBox(trimPorchBuf, mx + nx * (porchD - 0.08), 1.32, mz + nz * (porchD - 0.08), tx, tz, nx, nz, porchW, 0.11, 0.1);
-        for (const s of [-0.46, -0.16, 0.16, 0.46]) {
-          appendOrientedBox(trimPorchBuf, mx + tx * (porchW * s) + nx * (porchD - 0.14), 0.77, mz + tz * (porchW * s) + nz * (porchD - 0.14), tx, tz, nx, nz, 0.16, porchH - 0.77, 0.16);
+      // COLONIAL / TWO-FAMILY: 5 distinct, realistic New England residential entries (ZERO pixel stick scaffolding or red-brick cubes!)
+      const entryStyle = (bHash >> 1) % 5;
+      if (entryStyle === 0) {
+        // 0: Classic Gabled Entry Portico + Slim 0.10m Columns + Graded Concrete Steps & Black Wrought-Iron Handrails
+        const stoW = Math.min(len * 0.30, 2.25);
+        const stoD = 1.15;
+        const hoodY = Math.min(2.75, h - 0.75);
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, stoW, stoD, 0.52, 3, 2);
+        for (const s of [-0.43, 0.43]) {
+          appendOrientedBox(
+            trimPorchBuf,
+            dmx + tx * (stoW * s) + nx * (stoD - 0.10),
+            0.52,
+            dmz + tz * (stoW * s) + nz * (stoD - 0.10),
+            tx,
+            tz,
+            nx,
+            nz,
+            0.105,
+            hoodY - 0.60,
+            0.105
+          );
         }
-        appendOrientedBox(flatRoofBuf, px, porchH, pz, tx, tz, nx, nz, porchW + 0.42, 0.24, porchD + 0.36, roofRgb);
-        plaqueX = mx + nx * (porchD + 0.22);
-        plaqueY = porchH + 0.10;
-        plaqueZ = mz + nz * (porchD + 0.22);
-      } else if (porchStyle === 1) {
-        // 1: Classic Revere Enclosed 3-Season Front Sun Porch (pure solid siding UV — ZERO smeared side windows!)
-        const porchW = Math.min(len * 0.58, 5.2);
-        const porchD = 1.85;
-        const px = mx + nx * (porchD * 0.5);
-        const pz = mz + nz * (porchD * 0.5);
-        const porchH = Math.min(3.05, h * 0.54);
-        appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.6, porchD);
-        appendOrientedBox(wallBuf, px, 0.6, pz, tx, tz, nx, nz, porchW, porchH - 0.6, porchD, wallRgb, [0.53, 0.18, 0.72, 0.88]);
-        // Crisp white porch trim band + front corner boards
-        appendOrientedBox(trimPorchBuf, px, porchH - 0.16, pz, tx, tz, nx, nz, porchW + 0.12, 0.16, porchD + 0.12);
-        appendOrientedBox(trimPorchBuf, mx + nx * (porchD + 0.32), 0, mz + nz * (porchD + 0.32), tx, tz, nx, nz, 1.4, 0.36, 0.65);
-        appendOrientedBox(flatRoofBuf, px, porchH, pz, tx, tz, nx, nz, porchW + 0.38, 0.25, porchD + 0.34, roofRgb);
-        plaqueX = mx + nx * (porchD + 0.08);
-        plaqueY = porchH - 0.55;
-        plaqueZ = mz + nz * (porchD + 0.08);
-      } else if (porchStyle === 2) {
-        // 2: Compact Portico Hood + Front Steps aligned directly to the front entry door!
-        const stoW = Math.min(len * 0.32, 2.4);
-        const stoD = 1.25;
-        const px = dmx + nx * (stoD * 0.5);
-        const pz = dmz + nz * (stoD * 0.5);
-        const hoodY = Math.min(2.75, h - 0.8);
-        appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, stoW, 0.58, stoD);
-        appendOrientedBox(trimPorchBuf, dmx + nx * (stoD + 0.28), 0, dmz + nz * (stoD + 0.28), tx, tz, nx, nz, 1.35, 0.3, 0.58);
+        appendGableHoodRoof(pitchedRoofBuf, trimPorchBuf, dmx, dmz, tx, tz, nx, nz, stoW, stoD, hoodY, 0.62, roofRgb);
+        plaqueX = dmx + nx * (stoD + 0.15);
+        plaqueY = hoodY + 0.14;
+        plaqueZ = dmz + nz * (stoD + 0.15);
+      } else if (entryStyle === 1) {
+        // 1: Cantilevered Sloped Entry Canopy with Architectural Brackets + Concrete Steps & Iron Handrails
+        const hoodW = 1.72;
+        const hoodD = 0.82;
+        const hoodY = Math.min(2.72, h - 0.72);
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 1.78, 1.02, 0.48, 3, 2);
+        appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, dmx, dmz, tx, tz, nx, nz, hoodW, hoodD, hoodY, 0.38, roofRgb);
         for (const s of [-0.42, 0.42]) {
-          appendOrientedBox(trimPorchBuf, dmx + tx * (stoW * s) + nx * (stoD - 0.12), 0.58, dmz + tz * (stoW * s) + nz * (stoD - 0.12), tx, tz, nx, nz, 0.14, hoodY - 0.58, 0.14);
+          appendOrientedBox(
+            metalRailBuf,
+            dmx + tx * (hoodW * s) + nx * 0.32,
+            hoodY - 0.36,
+            dmz + tz * (hoodW * s) + nz * 0.32,
+            tx,
+            tz,
+            nx,
+            nz,
+            0.055,
+            0.34,
+            0.52
+          );
         }
-        appendOrientedBox(flatRoofBuf, px, hoodY, pz, tx, tz, nx, nz, stoW + 0.36, 0.22, stoD + 0.32, roofRgb);
-        plaqueX = dmx + nx * (stoD + 0.20);
-        plaqueY = hoodY + 0.08;
-        plaqueZ = dmz + nz * (stoD + 0.20);
+        plaqueX = dmx + tx * 0.86 + nx * 0.08;
+        plaqueY = 2.25;
+        plaqueZ = dmz + tz * 0.86 + nz * 0.08;
+      } else if (entryStyle === 2) {
+        // 2: Compact Covered Front Stoop with Solid Clapboard Knee-Wall, Slim Posts & Sloped Shingle Roof
+        const porchW = Math.min(len * 0.48, 3.7);
+        const porchD = 1.42;
+        const px = mx + nx * (porchD * 0.5);
+        const pz = mz + nz * (porchD * 0.5);
+        const porchH = Math.min(2.85, h * 0.52);
+        appendOrientedBox(stoopStoneBuf, px, -0.55, pz, tx, tz, nx, nz, porchW, 1.07, porchD);
+        appendOrientedBox(trimPorchBuf, px, 0.48, pz, tx, tz, nx, nz, porchW + 0.08, 0.07, porchD + 0.06);
+        // Solid clapboard side & partial front knee-walls (leaving crisp open stair entrance!)
+        const kneeH = 0.78;
+        for (const side of [-1, 1]) {
+          appendOrientedBox(
+            wallBuf,
+            mx + tx * (porchW * 0.5 * side - 0.07 * side) + nx * (porchD * 0.5),
+            0.55,
+            mz + tz * (porchW * 0.5 * side - 0.07 * side) + nz * (porchD * 0.5),
+            tx,
+            tz,
+            nx,
+            nz,
+            0.14,
+            kneeH,
+            porchD,
+            wallRgb,
+            [0.52, 0.18, 0.72, 0.48]
+          );
+          appendOrientedBox(
+            trimPorchBuf,
+            mx + tx * (porchW * 0.45 * side) + nx * (porchD - 0.10),
+            0.55 + kneeH,
+            mz + tz * (porchW * 0.45 * side) + nz * (porchD - 0.10),
+            tx,
+            tz,
+            nx,
+            nz,
+            0.10,
+            Math.max(0.7, porchH - 0.55 - kneeH - 0.08),
+            0.10
+          );
+        }
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx + nx * porchD, dmz + nz * porchD, tx, tz, nx, nz, 1.56, 0.35, 0.52, 3, 2);
+        appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, mx, mz, tx, tz, nx, nz, porchW, porchD, porchH, 0.52, roofRgb);
+        plaqueX = mx + nx * (porchD + 0.12);
+        plaqueY = porchH - 0.02;
+        plaqueZ = mz + nz * (porchD + 0.12);
+      } else if (entryStyle === 3) {
+        // 3: Clean Flush Entry with Granite/Concrete Stoop, Graded Steps & Slim Black Wrought-Iron Handrails + Door Pediment
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 1.88, 1.05, 0.48, 3, 2);
+        // Subtle architectural crown molding over front door
+        appendOrientedBox(trimPorchBuf, dmx + nx * 0.12, Math.min(2.65, h - 0.6), dmz + nz * 0.12, tx, tz, nx, nz, 1.38, 0.14, 0.22);
       } else {
-        // 3: Simple Masonry Front Steps aligned directly to the front entry door!
-        appendOrientedBox(chimneyBrickBuf, dmx + nx * 0.55, 0, dmz + nz * 0.55, tx, tz, nx, nz, 2.0, 0.55, 1.1);
-        appendOrientedBox(trimPorchBuf, dmx + nx * 1.25, 0, dmz + nz * 1.25, tx, tz, nx, nz, 1.45, 0.28, 0.52);
+        // 4: Ground-Floor Projecting Bay Window + Clean Concrete Steps & Wrought-Iron Handrail at Door
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 1.72, 0.96, 0.46, 3, 1);
+        if (len >= 7.2) {
+          const baySide = doorShift >= 0 ? -1 : 1;
+          const bmx = mx + tx * (len * 0.24 * baySide);
+          const bmz = mz + tz * (len * 0.24 * baySide);
+          const bayW = Math.min(2.4, len * 0.28);
+          const bayD = 0.58;
+          const bayTop = Math.min(2.85, h - 0.65);
+          appendOrientedBox(stoopStoneBuf, bmx + nx * (bayD * 0.5), -0.55, bmz + nz * (bayD * 0.5), tx, tz, nx, nz, bayW, 1.08, bayD);
+          appendOrientedBox(
+            wallBuf,
+            bmx + nx * (bayD * 0.5),
+            0.53,
+            bmz + nz * (bayD * 0.5),
+            tx,
+            tz,
+            nx,
+            nz,
+            bayW,
+            bayTop - 0.53,
+            bayD,
+            wallRgb,
+            [0.77, 0.08, 0.98, 0.48]
+          );
+          appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, bmx, bmz, tx, tz, nx, nz, bayW, bayD, bayTop, 0.30, roofRgb);
+        }
       }
     } else if (arch === 4) {
-      // CAPE COD / POINT OF PINES BEACH COTTAGE: cozy stoop or coastal front deck aligned to door!
-      if ((bHash >> 2) % 3 === 0) {
-        const deckW = Math.min(len * 0.56, 4.4);
-        const deckD = 1.65;
-        const px = mx + nx * (deckD * 0.5);
-        const pz = mz + nz * (deckD * 0.5);
-        appendOrientedBox(trimPorchBuf, px, 0.48, pz, tx, tz, nx, nz, deckW, 0.18, deckD);
-        appendOrientedBox(trimPorchBuf, mx + nx * (deckD - 0.08), 1.18, mz + nz * (deckD - 0.08), tx, tz, nx, nz, deckW, 0.1, 0.1);
-        appendOrientedBox(trimPorchBuf, dmx + nx * (deckD + 0.3), 0, dmz + nz * (deckD + 0.3), tx, tz, nx, nz, 1.4, 0.32, 0.62);
+      // CAPE COD / POINT OF PINES BEACH COTTAGE: 3 authentic refined New England entries (zero bulky boxes!)
+      const capeStyle = (bHash >> 2) % 3;
+      if (capeStyle === 0) {
+        // Crisp Gabled Entry Portico + Concrete Steps & Iron Rail
+        const hoodY = Math.min(2.65, h - 0.55);
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 1.80, 1.05, 0.44, 2, 2);
+        appendGableHoodRoof(pitchedRoofBuf, trimPorchBuf, dmx, dmz, tx, tz, nx, nz, 1.85, 1.0, hoodY, 0.52, roofRgb);
+        for (const s of [-0.42, 0.42]) {
+          appendOrientedBox(trimPorchBuf, dmx + tx * (1.85 * s) + nx * 0.90, 0.44, dmz + tz * (1.85 * s) + nz * 0.90, tx, tz, nx, nz, 0.095, hoodY - 0.52, 0.095);
+        }
+        plaqueX = dmx + nx * 1.12;
+        plaqueY = hoodY + 0.14;
+        plaqueZ = dmz + nz * 1.12;
+      } else if (capeStyle === 1) {
+        // Clean Granite Steps + Wrought-Iron Handrail + Subtle Bracketed Door Canopy
+        const hoodY = Math.min(2.58, h - 0.50);
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 1.74, 0.98, 0.42, 2, 1);
+        appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, dmx, dmz, tx, tz, nx, nz, 1.60, 0.72, hoodY, 0.32, roofRgb);
       } else {
-        appendOrientedBox(chimneyBrickBuf, dmx + nx * 0.55, 0, dmz + nz * 0.55, tx, tz, nx, nz, 1.95, 0.52, 1.1);
-        appendOrientedBox(trimPorchBuf, dmx + nx * 1.2, 0, dmz + nz * 1.2, tx, tz, nx, nz, 1.4, 0.26, 0.52);
+        // Classic Understated Cape Cod Flush Granite Stoop (2 steps + iron handrail + door lintel trim)
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 1.78, 0.96, 0.40, 2, 2);
+        appendOrientedBox(trimPorchBuf, dmx + nx * 0.10, Math.min(2.55, h - 0.45), dmz + nz * 0.10, tx, tz, nx, nz, 1.32, 0.12, 0.18);
       }
     } else if (arch === 7) {
-      // POST-WAR RANCH / SPLIT-LEVEL: clean brick entry stoop aligned directly to front entry door!
-      appendOrientedBox(chimneyBrickBuf, dmx + nx * 0.5, 0, dmz + nz * 0.5, tx, tz, nx, nz, 2.0, 0.42, 1.0);
-      appendOrientedBox(trimPorchBuf, dmx + nx * 1.1, 0, dmz + nz * 1.1, tx, tz, nx, nz, 1.4, 0.22, 0.48);
+      // POST-WAR RANCH / SPLIT-LEVEL: 3 authentic suburban concrete/granite entries (no red-brick Minecraft blocks!)
+      const ranchStyle = (bHash >> 2) % 3;
+      if (ranchStyle === 0) {
+        // Wide Concrete Entry Landing + 2 Graded Steps + Mid-Century Black Wrought-Iron Handrails
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 2.05, 1.04, 0.38, 2, 2);
+      } else if (ranchStyle === 1) {
+        // Compact Sloped Overhang + Slim Black Iron Corner Column + Concrete Steps
+        const hoodY = Math.min(2.58, h - 0.42);
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 1.92, 1.08, 0.38, 2, -1);
+        appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, dmx, dmz, tx, tz, nx, nz, 1.92, 1.05, hoodY, 0.28, roofRgb);
+        appendOrientedBox(metalRailBuf, dmx + tx * 0.84 + nx * 0.96, 0.38, dmz + tz * 0.84 + nz * 0.96, tx, tz, nx, nz, 0.075, hoodY - 0.45, 0.075);
+      } else {
+        // Clean Low Flush Granite Step + Single Wrought-Iron Handrail
+        appendConcreteSteps(stoopStoneBuf, trimPorchBuf, metalRailBuf, dmx, dmz, tx, tz, nx, nz, 1.72, 0.88, 0.32, 2, 1);
+      }
     } else if (arch === 1 && len >= 4.5 && !b.br && !b.n && !b.tn) {
       const awnW = Math.min(len * 0.78, 12.0);
       appendOrientedBox(awningBuf, mx + nx * 0.85, 3.25, mz + nz * 0.85, tx, tz, nx, nz, awnW, 0.35, 1.65);
@@ -1156,6 +1564,25 @@ function appendBuildingArchitecture(
       plaqueX = mx + nx * 1.72;
       plaqueY = 3.46;
       plaqueZ = mz + nz * 1.72;
+    }
+
+    // Crisp New England vertical white corner trim boards on residential clapboard/shingle homes!
+    if (isResidentialAtlas && arch !== 6 && len >= 4.2) {
+      for (const side of [-1, 1]) {
+        appendOrientedBox(
+          trimPorchBuf,
+          mx + tx * (len * 0.5 * side - 0.05 * side) + nx * 0.03,
+          0.0,
+          mz + tz * (len * 0.5 * side - 0.05 * side) + nz * 0.03,
+          tx,
+          tz,
+          nx,
+          nz,
+          0.11,
+          h,
+          0.08
+        );
+      }
     }
 
     // Mount realistic New England address plaque on every numbered house & apartment (skipping garages & branded chains)
@@ -1235,40 +1662,47 @@ function appendBuildingArchitecture(
       const gR1: [number, number, number] = [ocx + ux * hl, yPeak - 0.05, ocz + uz * hl];
       appendTri(wallBuf, gB, gC, gR1, wallRgb, [ocx, h, ocz], gableUv);
 
-      // Classic Cape Cod / Point of Pines twin roof dormers facing the street!
+      // Authentic windowed gabled Cape Cod / Colonial roof dormers facing the street (zero blank white cubes!)
       if ((arch === 4 || (arch === 3 && (bHash2 % 4) === 0)) && hl >= 4.2 && hw >= 3.0) {
         const sideSign = vx * faceDirX + vz * faceDirZ >= 0 ? 1 : -1;
         const dnx = vx * sideSign;
         const dnz = vz * sideSign;
         const dormerOffsets = arch === 4 && hl >= 5.2 ? [-hl * 0.42, hl * 0.42] : [0];
+        const dormerH = Math.min(1.55, Math.max(1.05, ridgeH * 0.56));
         for (const uOff of dormerOffsets) {
-          const dmx = ocx + ux * uOff + vx * (hw * 0.48 * sideSign);
-          const dmz = ocz + uz * uOff + vz * (hw * 0.48 * sideSign);
-          appendOrientedBox(trimPorchBuf, dmx, h + 0.15, dmz, ux, uz, dnx, dnz, 1.85, ridgeH * 0.58, 1.75);
-          appendOrientedBox(
+          const dmx = ocx + ux * uOff + vx * (hw * 0.46 * sideSign);
+          const dmz = ocz + uz * uOff + vz * (hw * 0.46 * sideSign);
+          appendGableDormer(
+            wallBuf,
             pitchedRoofBuf,
+            trimPorchBuf,
             dmx,
-            h + 0.15 + ridgeH * 0.58,
             dmz,
             ux,
             uz,
             dnx,
             dnz,
-            2.15,
-            0.22,
-            2.0,
-            roofRgb
+            h + 0.14,
+            1.58,
+            dormerH,
+            1.65,
+            wallRgb,
+            roofRgb,
+            isResidentialAtlas
           );
         }
       }
     }
 
-    // Real 3D Massachusetts red-brick chimney on residential homes (not garages)
+    // Real 3D Massachusetts red-brick chimney with concrete crown cap & dark flue pipe (not a bare rectangle!)
     if ((arch === 3 || arch === 4 || arch === 7) && (bHash2 % 3) !== 2) {
       const chSide = (bHash2 & 2) === 0 ? 1 : -1;
       const chimX = ocx + ux * (hl * 0.34 * chSide) + vx * (hw * 0.24);
       const chimZ = ocz + uz * (hl * 0.34 * chSide) + vz * (hw * 0.24);
-      appendOrientedBox(chimneyBrickBuf, chimX, h + 0.35, chimZ, ux, uz, vx, vz, 0.76, ridgeH + 0.82, 0.76);
+      const chimTop = h + 0.35 + ridgeH + 0.78;
+      appendOrientedBox(chimneyBrickBuf, chimX, h + 0.35, chimZ, ux, uz, vx, vz, 0.72, ridgeH + 0.78, 0.72);
+      appendOrientedBox(stoopStoneBuf, chimX, chimTop, chimZ, ux, uz, vx, vz, 0.84, 0.09, 0.84);
+      appendOrientedBox(metalRailBuf, chimX, chimTop + 0.09, chimZ, ux, uz, vx, vz, 0.28, 0.22, 0.28);
     }
   } else if (wantsPitched && n <= 10 && spanX < 26 && spanZ < 26) {
     // Fallback hip roof for L-shaped / irregular residential footprints, tinted with real aerial roof color!
@@ -1326,7 +1760,7 @@ function appendBuildingArchitecture(
       );
     }
   }
-  // Elevate entire building (walls, porches, steps, roofs, chimneys, awnings, plaques) to real terrain elevation
+  // Elevate entire building (walls, porches, steps, roofs, chimneys, awnings, plaques, stoops & handrails) to real terrain elevation
   if (Math.abs(baseY) > 1e-4) {
     const shiftY = (buf: GeomBuffers, start: number) => {
       const pos = buf.positions;
@@ -1342,6 +1776,8 @@ function appendBuildingArchitecture(
     shiftY(awningBuf, awnStart);
     shiftY(plaqueBackBuf, pbStart);
     shiftY(plaqueDigitBuf, pdStart);
+    shiftY(stoopStoneBuf, stoopStart);
+    shiftY(metalRailBuf, metalStart);
   }
 
   // Solid New England poured-concrete foundation skirt extending into the hillside so ZERO corners float on slopes!
@@ -4773,6 +5209,8 @@ export async function buildRevereWorld(
   const plaqueBackBuf = createBuffers(false);
   const plaqueDigitBuf = createBuffers(false);
   const foundationBuf = createBuffers(false);
+  const stoopStoneBuf = createBuffers(false);
+  const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
 
   for (const b of REVERE_CITY.buildings) {
@@ -4793,7 +5231,9 @@ export async function buildRevereWorld(
         awningBuf,
         plaqueBackBuf,
         plaqueDigitBuf,
-        foundationBuf
+        foundationBuf,
+        stoopStoneBuf,
+        metalRailBuf
       );
     }
 
@@ -5016,6 +5456,28 @@ export async function buildRevereWorld(
       chunkMgr,
       finalizeGeometry,
       { chunkSize: 420, fixWinding: true, maxDist: 560, receiveShadow: true }
+    );
+  }
+
+  if (stoopStoneBuf.indices.length > 0) {
+    buildChunkedBufferMeshes(
+      stoopStoneBuf,
+      new THREE.MeshStandardMaterial({ color: 0xaba8a0, roughness: 0.90, metalness: 0.04 }),
+      buildingsGroup,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 320, fixWinding: true, maxDist: 230, shadowDist: 95, castShadow: true, receiveShadow: true }
+    );
+  }
+
+  if (metalRailBuf.indices.length > 0) {
+    buildChunkedBufferMeshes(
+      metalRailBuf,
+      new THREE.MeshStandardMaterial({ color: 0x22252b, roughness: 0.42, metalness: 0.68 }),
+      buildingsGroup,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 280, fixWinding: true, maxDist: 165, shadowDist: 75, castShadow: true }
     );
   }
 

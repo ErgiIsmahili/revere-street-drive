@@ -384,8 +384,9 @@ export class NpcSystem {
         agent.x = bx;
         agent.z = targetZ;
         agent.renderX = bx;
-        agent.renderY = 0.05;
         agent.renderZ = targetZ;
+        agent.renderY = this.getWalkSurfaceY(bx, targetZ);
+        agent.targetSurfaceY = agent.renderY;
         agent.offX = 0;
         agent.offZ = 0;
         agent.beachAngle = Math.random() * Math.PI * 2;
@@ -468,6 +469,7 @@ export class NpcSystem {
       agent.renderX = agent.x;
       agent.renderZ = agent.z;
       agent.renderY = this.getWalkSurfaceY(agent.renderX, agent.renderZ);
+      agent.targetSurfaceY = agent.renderY;
       agent.heading = Math.atan2((dx / len) * agent.dir, -(dz / len) * agent.dir);
     }
   }
@@ -656,8 +658,8 @@ export class NpcSystem {
       // Stand flush on raised 0.24m sidewalks, stepping smoothly down to 0.10m crosswalk asphalt or 0.05m beach sand!
       a.surfacePollTimer -= dt;
       if (a.surfacePollTimer <= 0) {
-        a.surfacePollTimer = 0.25;
-        a.targetSurfaceY = a.road ? this.getWalkSurfaceY(a.renderX, a.renderZ) : 0.05;
+        a.surfacePollTimer = 0.22;
+        a.targetSurfaceY = this.getWalkSurfaceY(a.renderX, a.renderZ);
       }
       a.renderY += (a.targetSurfaceY - a.renderY) * Math.min(1, dt * 9.0);
       a.root.position.set(a.renderX, a.renderY, a.renderZ);
