@@ -505,9 +505,9 @@ function pickFacadeStyle(b: BuildingData): number {
 function extractHouseNumber(ad?: string): string | null {
   if (!ad) return null;
   const trimmed = ad.trim();
-  const m = trimmed.match(/^(\d{1,5}[A-Da-d]?)(?:\s*[;-]\s*(\d{1,5}))?/);
+  const m = trimmed.match(/^(\d{1,5}[A-DRa-dr]?)(?:\s*[;-]\s*(\d{1,5}[A-DRa-dr]?))?/);
   if (!m) return null;
-  // Keep plaque concise & realistic (single primary number, e.g. "28", "418", "921")
+  // Keep plaque concise & realistic (single primary number, e.g. "28", "77R", "418", "921")
   return m[1].toUpperCase();
 }
 
@@ -554,9 +554,9 @@ function appendHouseAddressPlaque(
   if (chars.length === 0) return;
   const rx = nz;
   const rz = -nx;
-  const charW = 0.205;
-  const plaqueH = 0.36;
-  const plaqueW = Math.max(0.50, chars.length * charW + 0.22);
+  const charW = 0.175;
+  const plaqueH = 0.34;
+  const plaqueW = Math.max(0.46, chars.length * charW + 0.20);
 
   appendPlaqueQuad(plaqueBackBuf, px, py, pz, rx, rz, nx, nz, plaqueW, plaqueH, 0, 1);
 
@@ -1222,10 +1222,10 @@ function appendBuildingArchitecture(
     const dmx = mx + tx * doorShift;
     const dmz = mz + tz * doorShift;
 
-    // Track where to mount this house's realistic street-facing address plaque (never occluded by porch!)
-    let plaqueX = dmx + tx * 0.78 + nx * 0.07;
-    let plaqueY = Math.min(h - 0.55, 2.32);
-    let plaqueZ = dmz + tz * 0.78 + nz * 0.07;
+    // Track where to mount this house's realistic street-facing address plaque (centered cleanly above door lintel!)
+    let plaqueX = dmx + nx * 0.13;
+    let plaqueY = Math.min(h - 0.48, 2.66);
+    let plaqueZ = dmz + nz * 0.13;
 
     if (arch === 2) {
       // CLASSIC REVERE TRIPLE-DECKER: 3 realistic, non-blocky Greater Boston architectural variants (ZERO pixel stick scaffolding!)
@@ -1450,9 +1450,9 @@ function appendBuildingArchitecture(
             0.52
           );
         }
-        plaqueX = dmx + tx * 0.86 + nx * 0.08;
-        plaqueY = 2.25;
-        plaqueZ = dmz + tz * 0.86 + nz * 0.08;
+        plaqueX = dmx + nx * (hoodD + 0.09);
+        plaqueY = hoodY - 0.04;
+        plaqueZ = dmz + nz * (hoodD + 0.09);
       } else if (entryStyle === 2) {
         // 2: Compact Covered Front Stoop with Solid Clapboard Knee-Wall, Slim Posts & Sloped Shingle Roof
         const porchW = Math.min(len * 0.48, 3.7);
@@ -1610,7 +1610,20 @@ function appendBuildingArchitecture(
     if (arch !== 6 && arch !== 9 && !b.br && len >= 3.2) {
       const houseNum = extractHouseNumber(b.ad);
       if (houseNum) {
-        appendHouseAddressPlaque(houseNum, plaqueX, plaqueY, plaqueZ, nx, nz, plaqueBackBuf, plaqueDigitBuf);
+        const alongT = (plaqueX - mx) * tx + (plaqueZ - mz) * tz;
+        const maxAlong = Math.max(0, len * 0.5 - 0.58);
+        const clampedT = Math.max(-maxAlong, Math.min(maxAlong, alongT));
+        const shift = clampedT - alongT;
+        appendHouseAddressPlaque(
+          houseNum,
+          plaqueX + tx * shift,
+          plaqueY,
+          plaqueZ + tz * shift,
+          nx,
+          nz,
+          plaqueBackBuf,
+          plaqueDigitBuf
+        );
       }
     }
   }
@@ -5510,8 +5523,8 @@ export async function buildRevereWorld(
     buildChunkedBufferMeshes(wallBatches[s], mat, buildingsGroup, chunkMgr, finalizeGeometry, {
       chunkSize: 540,
       fixWinding: true,
-      maxDist: isGlassTower ? 1300 : 880,
-      shadowDist: 120,
+      maxDist: isGlassTower ? 1100 : 680,
+      shadowDist: 85,
       castShadow: true,
       receiveShadow: true,
     });
@@ -5546,7 +5559,7 @@ export async function buildRevereWorld(
       buildingsGroup,
       chunkMgr,
       finalizeGeometry,
-      { chunkSize: 380, fixWinding: true, maxDist: 920, shadowDist: 120, castShadow: true, receiveShadow: true }
+      { chunkSize: 380, fixWinding: true, maxDist: 720, shadowDist: 85, castShadow: true, receiveShadow: true }
     );
   }
 
@@ -5557,7 +5570,7 @@ export async function buildRevereWorld(
       buildingsGroup,
       chunkMgr,
       finalizeGeometry,
-      { chunkSize: 340, fixWinding: true, maxDist: 230, shadowDist: 95, castShadow: true, receiveShadow: true }
+      { chunkSize: 340, fixWinding: true, maxDist: 230, shadowDist: 0, castShadow: false, receiveShadow: true }
     );
   }
 
@@ -5568,7 +5581,7 @@ export async function buildRevereWorld(
       buildingsGroup,
       chunkMgr,
       finalizeGeometry,
-      { chunkSize: 360, fixWinding: true, maxDist: 290, shadowDist: 95, castShadow: true, receiveShadow: true }
+      { chunkSize: 360, fixWinding: true, maxDist: 290, shadowDist: 0, castShadow: false, receiveShadow: true }
     );
   }
 
@@ -5583,7 +5596,7 @@ export async function buildRevereWorld(
       buildingsGroup,
       chunkMgr,
       finalizeGeometry,
-      { chunkSize: 340, fixWinding: true, maxDist: 220, shadowDist: 95, castShadow: true }
+      { chunkSize: 340, fixWinding: true, maxDist: 220, shadowDist: 0, castShadow: false }
     );
   }
 
@@ -5599,7 +5612,7 @@ export async function buildRevereWorld(
       buildingsGroup,
       chunkMgr,
       finalizeGeometry,
-      { chunkSize: 320, fixWinding: true, maxDist: 135 }
+      { chunkSize: 320, fixWinding: true, maxDist: 105 }
     );
     buildChunkedBufferMeshes(
       plaqueDigitBuf,
@@ -5610,11 +5623,14 @@ export async function buildRevereWorld(
         metalness: 0.4,
         emissive: new THREE.Color(0xfff1c8),
         emissiveIntensity: 0.26,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       }),
       buildingsGroup,
       chunkMgr,
       finalizeGeometry,
-      { chunkSize: 320, fixWinding: true, maxDist: 135 }
+      { chunkSize: 320, fixWinding: true, maxDist: 105 }
     );
   }
 
@@ -5647,7 +5663,7 @@ export async function buildRevereWorld(
       buildingsGroup,
       chunkMgr,
       finalizeGeometry,
-      { chunkSize: 280, fixWinding: true, maxDist: 165, shadowDist: 75, castShadow: true }
+      { chunkSize: 280, fixWinding: true, maxDist: 140, shadowDist: 0, castShadow: false }
     );
   }
 

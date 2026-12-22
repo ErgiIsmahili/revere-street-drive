@@ -94,6 +94,7 @@ export class NpcSystem {
   private getWalkSurfaceY: (x: number, z: number) => number;
   private maxVisibleDist = 125;
   private maxShadowDist = 45;
+  private animFrameCount = 0;
 
   // Shared smooth organic human geometries (realistic ~1.73m adult proportions, zero blocky boxes!)
   private headGeom = new THREE.SphereGeometry(0.108, 12, 10);
@@ -372,8 +373,7 @@ export class NpcSystem {
     ];
     for (let idx = 0; idx < this.agents.length; idx++) {
       const a = this.agents[idx];
-      const variant: HumanVariant =
-        idx % 3 === 0 ? 'male' : idx % 3 === 1 ? 'female' : 'athlete_female';
+      const variant: HumanVariant = idx % 2 === 0 ? 'male' : 'female';
       const heightM = (variant === 'male' ? 1.74 : 1.65) + ((idx * 17) % 12) * 0.012;
       const actor = new RiggedHumanActor(
         variant,
@@ -629,6 +629,7 @@ export class NpcSystem {
   }
 
   public update(dt: number, playerX: number, playerZ: number): void {
+    this.animFrameCount = (this.animFrameCount + 1) | 0;
     this.recycleTimer += dt;
     const shouldRecycle = this.recycleTimer > 0.85;
     if (shouldRecycle) this.recycleTimer = 0;
@@ -790,9 +791,13 @@ export class NpcSystem {
       a.heading += shortestAngleDiff(a.heading, targetHeading) * Math.min(1, dt * 6.5);
 
       if (a.humanActor && a.humanActor.ready) {
-        const animClip = a.role === 'jogger' ? 'jog' : 'walk';
-        const animRate = (a.role === 'jogger' ? 1.08 : 0.95) * (a.dodgeTimer > 0 ? 1.25 : 1.0);
-        a.humanActor.update({ dt, anim: animClip, animSpeed: animRate });
+        const distSq = distPlayer * distPlayer;
+        const stepEvery = distSq < 45 * 45 ? 1 : distSq < 85 * 85 ? 2 : 3;
+        if ((this.animFrameCount + idx) % stepEvery === 0) {
+          const animClip = a.role === 'jogger' ? 'jog' : 'walk';
+          const animRate = (a.role === 'jogger' ? 1.08 : 0.95) * (a.dodgeTimer > 0 ? 1.25 : 1.0);
+          a.humanActor.update({ dt: dt * stepEvery, anim: animClip, animSpeed: animRate });
+        }
       } else {
         const strideFreq = a.role === 'jogger' ? 10.5 : 6.8;
         a.phase += dt * strideFreq * (a.dodgeTimer > 0 ? 1.3 : 1.0);

@@ -25,6 +25,7 @@ export interface BenchHooks {
   setCameraMode: (c: string) => void;
   setQuality?: (q: string) => void;
   getQuality?: () => string;
+  setCarModel?: (id: string) => void;
   enterOnFootAt: (x: number, z: number, heading?: number) => void;
   exitOnFoot: () => void;
   getPosition: () => { x: number; z: number; heading: number; onFoot: boolean };
@@ -45,6 +46,7 @@ export interface RevereBenchApi {
   setTimeOfDay: (t: 'day' | 'golden' | 'night') => void;
   setCameraMode: (c: string) => void;
   setQuality: (q: string) => void;
+  setCarModel: (id: string) => void;
   enterOnFootAt: (x: number, z: number, heading?: number) => void;
   exitOnFoot: () => void;
   boardBlueLine: (trainIdx?: number) => boolean;
@@ -108,6 +110,7 @@ export class BenchTelemetry {
       setTimeOfDay: (t) => hooks.setTimeOfDay(t),
       setCameraMode: (c) => hooks.setCameraMode(c),
       setQuality: (q) => hooks.setQuality?.(q),
+      setCarModel: (id) => hooks.setCarModel?.(id),
       enterOnFootAt: (x, z, heading = 0) => hooks.enterOnFootAt(x, z, heading),
       exitOnFoot: () => hooks.exitOnFoot(),
       boardBlueLine: (trainIdx = 0) => hooks.boardBlueLine?.(trainIdx) ?? false,

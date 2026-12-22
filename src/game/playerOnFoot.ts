@@ -5,6 +5,9 @@ import { DrivingAudio } from './audio';
 import { CameraTargetOverride } from './cameraRig';
 import { HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
 
+const _shotStartScratch = new THREE.Vector3();
+const _shotTargetScratch = new THREE.Vector3();
+
 export type BasketballMode = 'free' | 'shootout' | '1v1' | '3pt' | 'world';
 
 export interface OnFootInputs {
@@ -1110,13 +1113,14 @@ export class PlayerOnFoot {
       this.crossoverTimer = 0.28;
     }
 
-    const startPos = new THREE.Vector3(
+    _shotStartScratch.set(
       this.x + Math.sin(this.heading) * 0.34,
       this.y + this.jumpY + (isLayup ? 2.18 : 2.08),
       this.z - Math.cos(this.heading) * 0.34
     );
+    const startPos = _shotStartScratch;
 
-    const targetPos = hoop.rimPos.clone();
+    const targetPos = _shotTargetScratch.copy(hoop.rimPos);
     const perpX = -hoop.inwardZ;
     const perpZ = hoop.inwardX;
 
@@ -1418,8 +1422,9 @@ export class PlayerOnFoot {
         this.aiJumpVel = 3.5;
         this.aiShotPoseTimer = 0.54;
         const courtFloorY = (this.activeCourt?.y ?? 0) + 0.11;
-        const startPos = new THREE.Vector3(this.aiX, courtFloorY + 2.08, this.aiZ);
-        const target = hoop.rimPos.clone();
+        _shotStartScratch.set(this.aiX, courtFloorY + 2.08, this.aiZ);
+        const startPos = _shotStartScratch;
+        const target = _shotTargetScratch.copy(hoop.rimPos);
         if (!willHit) {
           const perpX = -hoop.inwardZ;
           const perpZ = hoop.inwardX;

@@ -70,7 +70,44 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     plate: 'RPD 911',
     body: CAR_BODIES.cruiser,
   },
+  motorcycle: {
+    name: 'Ducati Streetfighter V4',
+    bodyColor: 0xdc2626, // Rosso Corsa
+    underglowColor: 0xef4444,
+    maxSpeed: 76.5, // ~171 mph sportbike
+    accel: 52,
+    grip: 10.2,
+    turnRate: 3.05,
+    paintRoughness: 0.12,
+    plate: 'MOTO 1',
+    body: CAR_BODIES.motorcycle,
+  },
+  bicycle: {
+    name: 'Revere Coastal Bike',
+    bodyColor: 0x0ea5e9, // Ocean Teal
+    underglowColor: 0x38bdf8,
+    maxSpeed: 10.2, // ~23 mph coastal sprint
+    accel: 14,
+    grip: 11.5,
+    turnRate: 3.35,
+    paintRoughness: 0.24,
+    plate: 'BIKE',
+    body: CAR_BODIES.bicycle,
+  },
 };
+
+function disposeObjectTree(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.geometry?.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        if (m) m.dispose();
+      }
+    }
+  });
+}
 
 export interface DriveInputs {
   forward: boolean;
@@ -108,6 +145,10 @@ export class CarController {
   private paintMat: THREE.MeshPhysicalMaterial | null = null;
   private frontWheelPivots: THREE.Group[] = [];
   private wheelMeshes: THREE.Object3D[] = [];
+  private pedalCrank: THREE.Group | null = null;
+  private riderLeftLeg: THREE.Group | null = null;
+  private riderRightLeg: THREE.Group | null = null;
+  private pedalPhase = 0;
   private brakeLightsMat: THREE.MeshBasicMaterial | null = null;
   private glbBrakeMat: THREE.MeshStandardMaterial | null = null;
   private glbHeadlightMat: THREE.MeshStandardMaterial | null = null;
@@ -131,6 +172,14 @@ export class CarController {
   private skidTimer = 0;
 
   public navArrow = new THREE.Group();
+
+  public isTwoWheeler(): boolean {
+    return Boolean(CAR_SPECS[this.modelId].body.isTwoWheeler);
+  }
+
+  public isBicycle(): boolean {
+    return Boolean(CAR_SPECS[this.modelId].body.isBicycle);
+  }
 
   constructor(scene: THREE.Scene) {
     this.group.add(this.bodyPivot);
@@ -238,10 +287,15 @@ export class CarController {
     const W = d.width;
 
     while (this.bodyPivot.children.length > 0) {
-      this.bodyPivot.remove(this.bodyPivot.children[0]);
+      const old = this.bodyPivot.children[0];
+      disposeObjectTree(old);
+      this.bodyPivot.remove(old);
     }
     this.frontWheelPivots = [];
     this.wheelMeshes = [];
+    this.pedalCrank = null;
+    this.riderLeftLeg = null;
+    this.riderRightLeg = null;
     this.headlightBeams = [];
     this.exhaustFlames = [];
     this.underglowMesh = null;
@@ -256,9 +310,9 @@ export class CarController {
     const paintMat = new THREE.MeshPhysicalMaterial({
       color: customPaintHex ?? spec.bodyColor,
       roughness: spec.paintRoughness,
-      metalness: id === 'ferrari458' ? 0.72 : 0.65,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.045,
+      metalness: id === 'ferrari458' ? 0.72 : id === 'bicycle' ? 0.42 : 0.65,
+      clearcoat: id === 'bicycle' ? 0.65 : 1.0,
+      clearcoatRoughness: id === 'bicycle' ? 0.1 : 0.045,
       envMapIntensity: 1.6,
     });
     this.paintMat = paintMat;
@@ -276,35 +330,37 @@ export class CarController {
     const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff8e0 });
     this.brakeLightsMat = new THREE.MeshBasicMaterial({ color: 0xcc1d28 });
 
-    // Grounded contact shadow
+    // Grounded contact shadow (sized cleanly for 2-wheelers vs cars)
     const contactShadowMat = new THREE.MeshBasicMaterial({
       map: createRadialGradientTexture('rgba(0,0,0,0.78)', 'rgba(0,0,0,0.42)', 'rgba(0,0,0,0)'),
       transparent: true,
       depthWrite: false,
     });
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(W * 1.42, L * 1.18),
+      new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.42, d.isTwoWheeler ? L * 1.05 : L * 1.18),
       contactShadowMat
     );
     contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.y = 0.165;
+    contactShadow.position.y = d.isTwoWheeler ? 0.03 : 0.165;
     this.bodyPivot.add(contactShadow);
 
-    // Subtle underglow (brightens at sunset / night)
-    this.underglowMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(W * 1.56, L * 1.12),
-      new THREE.MeshBasicMaterial({
-        color: spec.underglowColor,
-        map: createRadialGradientTexture('rgba(255,255,255,0.85)', 'rgba(255,255,255,0.3)', 'rgba(255,255,255,0)'),
-        transparent: true,
-        opacity: 0.18,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-    );
-    this.underglowMesh.rotation.x = -Math.PI / 2;
-    this.underglowMesh.position.y = 0.17;
-    this.bodyPivot.add(this.underglowMesh);
+    // Subtle underglow (brightens at sunset / night; skipped on bicycle)
+    if (!d.isBicycle) {
+      this.underglowMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.35 : W * 1.56, L * 1.12),
+        new THREE.MeshBasicMaterial({
+          color: spec.underglowColor,
+          map: createRadialGradientTexture('rgba(255,255,255,0.85)', 'rgba(255,255,255,0.3)', 'rgba(255,255,255,0)'),
+          transparent: true,
+          opacity: 0.18,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      this.underglowMesh.rotation.x = -Math.PI / 2;
+      this.underglowMesh.position.y = d.isTwoWheeler ? 0.035 : 0.17;
+      this.bodyPivot.add(this.underglowMesh);
+    }
 
     // Sculpted procedural hero body (instant frame-1 display & offline fallback)
     const fallbackHolder = new THREE.Group();
@@ -322,6 +378,9 @@ export class CarController {
       },
       spec.plate
     );
+    this.pedalCrank = built.pedalCrank ?? null;
+    this.riderLeftLeg = built.riderLeftLeg ?? null;
+    this.riderRightLeg = built.riderRightLeg ?? null;
     for (const w of built.wheels) {
       this.wheelMeshes.push(w.tire);
       if (w.front) this.frontWheelPivots.push(w.pivot);
@@ -481,25 +540,34 @@ export class CarController {
       );
     }
 
-    // Twin nitro exhaust flames aligned to each model's sculpted chrome sport exhaust tips
-    const flameGeom = new THREE.ConeGeometry(0.13, 1.05, 8);
-    flameGeom.rotateX(Math.PI / 2);
-    const pipeX = id === 'ferrari458' ? 0.16 : id === 'porsche911' ? 0.42 : 0.56;
-    for (const sx of [-pipeX, pipeX]) {
-      const flame = new THREE.Mesh(
-        flameGeom,
-        new THREE.MeshBasicMaterial({
-          color: 0x38bdf8,
-          transparent: true,
-          opacity: 0.92,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      flame.position.set(sx, built.exhaustY, built.rearZ + 0.58);
-      flame.visible = false;
-      this.bodyPivot.add(flame);
-      this.exhaustFlames.push(flame);
+    // Twin nitro exhaust flames aligned to each model's sculpted chrome sport exhaust tips (skipped on bicycle!)
+    if (!d.isBicycle) {
+      const flameGeom = new THREE.ConeGeometry(d.isTwoWheeler ? 0.065 : 0.13, d.isTwoWheeler ? 0.62 : 1.05, 8);
+      flameGeom.rotateX(Math.PI / 2);
+      const pipeX =
+        id === 'ferrari458'
+          ? 0.16
+          : id === 'porsche911'
+          ? 0.42
+          : id === 'motorcycle'
+          ? 0.21
+          : 0.56;
+      for (const sx of [-pipeX, pipeX]) {
+        const flame = new THREE.Mesh(
+          flameGeom,
+          new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.92,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        flame.position.set(sx, built.exhaustY + (d.isTwoWheeler ? 0.12 : 0), built.rearZ + (d.isTwoWheeler ? 0.18 : 0.58));
+        flame.visible = false;
+        this.bodyPivot.add(flame);
+        this.exhaustFlames.push(flame);
+      }
     }
 
     // Night headlight ground cones
@@ -669,7 +737,8 @@ export class CarController {
         this.vz = -Math.abs(this.vz) * 0.3;
       }
 
-      const col = collider.resolveCircle(nextX, nextZ, 1.45);
+      const colRadius = this.isBicycle() ? 0.6 : this.isTwoWheeler() ? 0.78 : 1.45;
+      const col = collider.resolveCircle(nextX, nextZ, colRadius);
       if (col.hit) {
         nextX = col.x;
         nextZ = col.z;
@@ -692,15 +761,26 @@ export class CarController {
     this.x = nextX;
     this.z = nextZ;
     this.y = getTerrainHeight(this.x, this.z);
-    const slope = getTerrainPitchRoll(this.x, this.z, this.heading, 2.2);
+    const slope = getTerrainPitchRoll(this.x, this.z, this.heading, this.isTwoWheeler() ? 1.15 : 2.2);
     const slLerp = Math.min(1, dt * 13);
     this.slopePitch += (slope.pitch - this.slopePitch) * slLerp;
     this.slopeRoll += (slope.roll - this.slopeRoll) * slLerp;
     this.speed = this.vx * nFwdX + this.vz * nFwdZ;
 
-    // Suspension roll, acceleration squat, hard-braking nose-dive & subtle road heave
-    const roll = THREE.MathUtils.clamp(-vLat * 0.014 - steerInput * speedFactor * 0.056, -0.125, 0.125);
-    const pitch = THREE.MathUtils.clamp(-accel * 0.0030 - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
+    // Suspension roll (or realistic lean INTO turns on motorcycle & bicycle!), pitch & road heave
+    let roll = 0;
+    let pitch = 0;
+    if (this.isBicycle()) {
+      roll = THREE.MathUtils.clamp(steerInput * speedFactor * 0.26, -0.28, 0.28);
+      pitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.05);
+    } else if (this.isTwoWheeler()) {
+      roll = THREE.MathUtils.clamp(steerInput * speedFactor * 0.44 + vLat * 0.02, -0.46, 0.46);
+      const wheelie = this.isBoosting && vFwd > 8 ? 0.16 : 0;
+      pitch = THREE.MathUtils.clamp(-accel * 0.0032 + wheelie, -0.09, 0.22);
+    } else {
+      roll = THREE.MathUtils.clamp(-vLat * 0.014 - steerInput * speedFactor * 0.056, -0.125, 0.125);
+      pitch = THREE.MathUtils.clamp(-accel * 0.0030 - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
+    }
     this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * Math.min(1, dt * 10);
     this.bodyPivot.rotation.x += (pitch - this.bodyPivot.rotation.x) * Math.min(1, dt * 11);
     const speedBump =
@@ -708,15 +788,28 @@ export class CarController {
         ? Math.sin(elapsed * (12 + Math.min(22, Math.abs(this.speed) * 0.45))) *
           Math.min(0.016, Math.abs(this.speed) * 0.00035)
         : 0;
-    const squatY = THREE.MathUtils.clamp(-Math.abs(accel) * 0.00065, -0.032, 0) + speedBump;
+    const squatY = this.isBicycle()
+      ? speedBump * 0.6
+      : THREE.MathUtils.clamp(-Math.abs(accel) * 0.00065, -0.032, 0) + speedBump;
     this.bodyPivot.position.y += (squatY - this.bodyPivot.position.y) * Math.min(1, dt * 14);
 
     for (const pivot of this.frontWheelPivots) {
-      pivot.rotation.y = -this.steerAngle;
+      pivot.rotation.y = -this.steerAngle * (this.isTwoWheeler() ? 1.15 : 1.0);
     }
-    const wheelSpin = (this.speed / 0.38) * dt;
+    const wheelR = CAR_SPECS[this.modelId].body.wheelR;
+    const wheelSpin = (this.speed / wheelR) * dt;
     for (const w of this.wheelMeshes) {
       w.rotation.x -= wheelSpin;
+    }
+
+    // Animate bicycle crankset & cyclist legs synced to wheel speed!
+    if (this.pedalCrank) {
+      this.pedalPhase += wheelSpin * 0.72;
+      this.pedalCrank.rotation.x = -this.pedalPhase;
+      if (this.riderLeftLeg && this.riderRightLeg) {
+        this.riderLeftLeg.rotation.x = Math.sin(this.pedalPhase) * 0.34;
+        this.riderRightLeg.rotation.x = -Math.sin(this.pedalPhase) * 0.34;
+      }
     }
 
     // Vivid brake lights + tail glow light
@@ -727,7 +820,7 @@ export class CarController {
     if (this.glbBrakeMat) {
       this.glbBrakeMat.emissiveIntensity = braking ? 3.4 : 1.15;
     }
-    this.carTailLight.intensity = braking ? 12 : 3.2;
+    this.carTailLight.intensity = this.isBicycle() ? (braking ? 2.2 : 0.6) : braking ? 12 : 3.2;
 
     // Animated blue-orange Nitro Boost exhaust flames!
     for (const flame of this.exhaustFlames) {
@@ -780,11 +873,14 @@ export class CarController {
   ): void {
     this.smokeTimer += dt;
     this.skidTimer += dt;
+    const isBike = this.isBicycle();
+    const isMoto = this.isTwoWheeler() && !isBike;
+    const tireOffsets = isMoto ? [0] : [-0.85, 0.85];
+    const skidOffsets = isMoto ? [0] : [-0.82, 0.82];
 
-    if ((this.isDrifting || this.isBoosting) && Math.abs(this.speed) > 6 && this.smokeTimer > 0.04) {
+    if (!isBike && (this.isDrifting || this.isBoosting) && Math.abs(this.speed) > 6 && this.smokeTimer > 0.04) {
       this.smokeTimer = 0;
-      for (let sIdx = 0; sIdx < 2; sIdx++) {
-        const side = sIdx === 0 ? -0.85 : 0.85;
+      for (const side of tireOffsets) {
         let slot: (typeof this.smokePool)[number] | undefined;
         for (let i = 0; i < this.smokePool.length; i++) {
           if (this.smokePool[i].life <= 0) {
@@ -795,10 +891,11 @@ export class CarController {
         if (!slot) break;
         slot.life = 0.58;
         slot.mesh.visible = true;
-        const sx = this.x - fwdX * 1.65 + rightX * side;
-        const sz = this.z - fwdZ * 1.65 + rightZ * side;
+        const backDist = isMoto ? 0.72 : 1.65;
+        const sx = this.x - fwdX * backDist + rightX * side;
+        const sz = this.z - fwdZ * backDist + rightZ * side;
         slot.mesh.position.set(sx, getTerrainHeight(sx, sz) + 0.32, sz);
-        slot.mesh.scale.setScalar(0.65);
+        slot.mesh.scale.setScalar(isMoto ? 0.45 : 0.65);
         slot.vx = (Math.random() - 0.5) * 1.3;
         slot.vy = 1.2 + Math.random() * 0.8;
         slot.vz = (Math.random() - 0.5) * 1.3;
@@ -808,16 +905,16 @@ export class CarController {
     }
 
     // Persistent fading black rubber tire skid marks during drifts!
-    if (this.isDrifting && Math.abs(this.speed) > 7 && this.skidTimer > 0.04) {
+    if (!isBike && this.isDrifting && Math.abs(this.speed) > 7 && this.skidTimer > 0.04) {
       this.skidTimer = 0;
-      for (let sIdx = 0; sIdx < 2; sIdx++) {
-        const side = sIdx === 0 ? -0.82 : 0.82;
+      for (const side of skidOffsets) {
         const slot = this.skidPool[this.skidCursor];
         this.skidCursor = (this.skidCursor + 1) % this.skidPool.length;
         slot.life = 11.5;
         slot.mesh.visible = true;
-        const kx = this.x - fwdX * 1.45 + rightX * side;
-        const kz = this.z - fwdZ * 1.45 + rightZ * side;
+        const backDist = isMoto ? 0.68 : 1.45;
+        const kx = this.x - fwdX * backDist + rightX * side;
+        const kz = this.z - fwdZ * backDist + rightZ * side;
         slot.mesh.position.set(kx, getTerrainHeight(kx, kz) + 0.165, kz);
         slot.mesh.rotation.order = 'YXZ';
         slot.mesh.rotation.set(this.slopePitch, -this.heading, -this.slopeRoll);

@@ -93,7 +93,7 @@ export function detectInitialQuality(isTouchDevice: boolean): QualityLevel {
     return mem <= 3 ? 'low' : 'medium';
   }
   const cores = navigator.hardwareConcurrency ?? 4;
-  return cores >= 8 ? 'high' : 'high';
+  return cores >= 8 ? 'high' : 'medium';
 }
 
 export function saveQualityPreference(level: QualityLevel): void {

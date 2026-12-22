@@ -1023,7 +1023,7 @@ async function bootstrap(): Promise<void> {
             if (on) audio.playSirenChirp();
             showToast(on ? '🚨 Revere PD Siren & Lightbar ON' : 'Siren OFF', 1.5);
           } else {
-            audio.playHorn();
+            audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
           }
           npcs.reactToHorn(car.x, car.z);
         }
@@ -1052,7 +1052,7 @@ async function bootstrap(): Promise<void> {
           audio.toggle();
           btnAudio.textContent = '🔊';
         }
-        audio.playHorn();
+        audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
         npcs.reactToHorn(car.x, car.z);
       },
       onTouchReset: () => {
@@ -1111,6 +1111,7 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   let elapsed = 0;
   let streetPollTimer = 0;
+  let minimapTimer = 0.05;
   let prevOnCourt = false;
   let prevOnTennis = false;
   const idleDriveInputs: DriveInputs = {
@@ -1188,6 +1189,12 @@ async function bootstrap(): Promise<void> {
       if (isQualityLevel(q)) applyQuality(q, false);
     },
     getQuality: () => currentQuality,
+    setCarModel: (id) => {
+      if (['ferrari458', 'porsche911', 'camry', 'cruiser', 'motorcycle', 'bicycle'].includes(id)) {
+        car.setCarModel(id as CarModelId);
+        audio.silenceEngine();
+      }
+    },
     enterOnFootAt: (x: number, z: number, heading = 0) => {
       if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
       tennis.exitCourt();
@@ -1641,25 +1648,31 @@ async function bootstrap(): Promise<void> {
     } else {
       const mph = car.getSpeedMph();
       speedEl.textContent = String(mph);
-      gearEl.textContent =
-        car.speed < -0.6
-          ? 'R'
-          : mph < 2
-          ? 'N'
-          : mph < 32
-          ? '1'
-          : mph < 60
-          ? '2'
-          : mph < 92
-          ? '3'
-          : mph < 128
-          ? '4'
-          : mph < 162
-          ? '5'
-          : '6';
+      gearEl.textContent = car.isBicycle()
+        ? '🚲'
+        : car.speed < -0.6
+        ? 'R'
+        : mph < 2
+        ? 'N'
+        : mph < 32
+        ? '1'
+        : mph < 60
+        ? '2'
+        : mph < 92
+        ? '3'
+        : mph < 128
+        ? '4'
+        : mph < 162
+        ? '5'
+        : '6';
       boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
       driftPill.classList.toggle('hidden', !car.isDrifting);
-      audio.update(mph, car.isDrifting, car.isBoosting);
+      audio.update(
+        mph,
+        car.isDrifting,
+        car.isBoosting,
+        car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car'
+      );
     }
     compassEl.textContent = compassCardinal(focusHeading);
 
@@ -1698,13 +1711,17 @@ async function bootstrap(): Promise<void> {
       parkedCarPosScratch.x = car.x;
       parkedCarPosScratch.z = car.z;
     }
-    minimap.render(
-      focusX,
-      focusZ,
-      focusHeading,
-      activeCheckpoint,
-      player.active ? parkedCarPosScratch : null
-    );
+    minimapTimer += dt;
+    if (minimapTimer >= 0.05) {
+      minimapTimer = 0;
+      minimap.render(
+        focusX,
+        focusZ,
+        focusHeading,
+        activeCheckpoint,
+        player.active ? parkedCarPosScratch : null
+      );
+    }
     if (bloomEnabled) {
       composer.render();
     } else {

@@ -238,7 +238,7 @@ export function mountChunkedParkedGlbFleet(
     }
   }
   buildChunkedInstancedMesh(shadowGeom, shadowMat, shadowPlacements, parent, chunkMgr, {
-    chunkSize: 180,
+    chunkSize: 280,
     maxDist: 175,
   });
 
@@ -256,7 +256,7 @@ export function mountChunkedParkedGlbFleet(
       loadedAny = true;
       for (const part of asset.parts) {
         buildChunkedInstancedMesh(part.geom, part.mat, list, glbGroup, chunkMgr, {
-          chunkSize: 180,
+          chunkSize: 280,
           maxDist: 175,
           shadowDist: 55,
           castShadow: true,

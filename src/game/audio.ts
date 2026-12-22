@@ -380,11 +380,21 @@ export class DrivingAudio {
     osc.stop(now + 0.56);
   }
 
-  public update(speedMph: number, isDrifting: boolean, isBoosting: boolean): void {
+  public update(
+    speedMph: number,
+    isDrifting: boolean,
+    isBoosting: boolean,
+    vehicleKind: 'car' | 'motorcycle' | 'bicycle' = 'car'
+  ): void {
     if (!this.enabled || !this.ctx || !this.engineOsc || !this.engineSubOsc || !this.engineGain || !this.driftGain) {
       return;
     }
     const now = this.ctx.currentTime;
+    if (vehicleKind === 'bicycle') {
+      this.engineGain.gain.setTargetAtTime(0, now, 0.06);
+      this.driftGain.gain.setTargetAtTime(0, now, 0.06);
+      return;
+    }
     const mph = Math.abs(speedMph);
     // Simulate 6-speed gear shifts so engine note climbs realistically up to 185+ mph
     const gearBounds = [0, 32, 60, 92, 128, 162, 220];
@@ -394,17 +404,43 @@ export class DrivingAudio {
     const hi = gearBounds[gear + 1];
     const gearRpm = mph < 2 ? 0 : 0.25 + 0.75 * Math.min(1, (mph - lo) / Math.max(1, hi - lo));
     const overall = Math.min(mph / 185, 1.15);
-    const baseFreq = 52 + gearRpm * 130 + overall * 45 + (isBoosting ? 28 : 0);
+    const pitchMult = vehicleKind === 'motorcycle' ? 1.55 : 1.0;
+    const baseFreq = (52 + gearRpm * 130 + overall * 45 + (isBoosting ? 28 : 0)) * pitchMult;
     this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.05);
     this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.05);
-    this.engineGain.gain.setTargetAtTime(0.03 + overall * 0.038 + gearRpm * 0.012, now, 0.07);
+    this.engineGain.gain.setTargetAtTime(
+      (vehicleKind === 'motorcycle' ? 0.026 : 0.03) + overall * 0.038 + gearRpm * 0.012,
+      now,
+      0.07
+    );
     this.driftGain.gain.setTargetAtTime(isDrifting && mph > 14 ? 0.055 : 0, now, 0.06);
   }
 
-  public playHorn(): void {
+  public playHorn(vehicleKind: 'car' | 'motorcycle' | 'bicycle' = 'car'): void {
     if (!this.enabled || !this.ctx) return;
     const now = this.ctx.currentTime;
-    for (const freq of [392, 493.88]) {
+    if (vehicleKind === 'bicycle') {
+      // Classic brass double-ring bicycle bell ("ding-ding!")
+      for (const offset of [0, 0.13]) {
+        const t0 = now + offset;
+        for (const [freq, amp] of [[2637, 0.065], [5274, 0.028]]) {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.001, t0);
+          gain.gain.linearRampToValueAtTime(amp, t0 + 0.006);
+          gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.42);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.44);
+        }
+      }
+      return;
+    }
+    const freqs = vehicleKind === 'motorcycle' ? [493.88, 622.25] : [392, 493.88];
+    for (const freq of freqs) {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'sawtooth';
@@ -412,7 +448,7 @@ export class DrivingAudio {
 
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.value = 780;
+      filter.frequency.value = vehicleKind === 'motorcycle' ? 1050 : 780;
 
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.exponentialRampToValueAtTime(0.065, now + 0.03);

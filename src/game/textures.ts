@@ -3539,7 +3539,7 @@ export function createConcreteWallTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-export const ADDRESS_DIGIT_CHARS = '0123456789-ABCD ';
+export const ADDRESS_DIGIT_CHARS = '0123456789-ABCDR';
 
 /**
  * Classic New England dark cast-aluminum & antique-brass bordered house number plaque backing.
@@ -3582,11 +3582,11 @@ export function createAddressPlaqueBackTexture(): THREE.CanvasTexture {
 }
 
 /**
- * 16-slot transparent RGBA house numeral atlas ("0123456789-ABCD ") for crisp, batched
+ * 16-slot transparent RGBA house numeral atlas ("0123456789-ABCDR") for crisp, batched
  * street-facing house address numbers across all 10,800+ Revere homes in a single draw call.
  */
 export function createAddressDigitAtlasTexture(): THREE.CanvasTexture {
-  const slotW = 32;
+  const slotW = 48;
   const slotH = 64;
   const count = ADDRESS_DIGIT_CHARS.length;
   const c = document.createElement('canvas');
@@ -3597,22 +3597,21 @@ export function createAddressDigitAtlasTexture(): THREE.CanvasTexture {
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 44px Georgia, "Times New Roman", serif';
+  ctx.font = '700 46px Georgia, "Times New Roman", serif';
 
   for (let i = 0; i < count; i++) {
     const ch = ADDRESS_DIGIT_CHARS[i];
-    if (ch === ' ') continue;
     const cx = i * slotW + slotW * 0.5;
     const cy = slotH * 0.53;
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillText(ch, cx + 1.5, cy + 2);
-    ctx.fillStyle = '#f8efd4';
+    ctx.fillStyle = 'rgba(0,0,0,0.58)';
+    ctx.fillText(ch, cx + 1.8, cy + 2.2);
+    ctx.fillStyle = '#fbf4df';
     ctx.fillText(ch, cx, cy);
   }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
