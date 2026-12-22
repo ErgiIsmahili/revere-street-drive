@@ -80,6 +80,8 @@ import {
 export type { BuildingCollider } from './spatialGrid';
 export { SpatialColliderGrid, RoadClearanceGrid } from './spatialGrid';
 
+import type { WeatherMode } from './weather';
+
 export interface CityWorld {
   group: THREE.Group;
   buildingsGroup: THREE.Group;
@@ -100,6 +102,7 @@ export interface CityWorld {
   checkpointMesh: THREE.Group;
   setMapLayer: (mode: MapLayerMode) => void;
   setTimeAtmosphere: (time: TimeOfDay) => void;
+  setWeather: (mode: WeatherMode) => void;
   setViewDistanceScale: (viewScale: number, shadowScale?: number) => void;
   update: (dt: number, elapsed: number, focusX?: number, focusZ?: number) => void;
 }
@@ -4365,13 +4368,33 @@ export async function buildRevereWorld(
     }
   };
 
+  let activeTimeOfDay: TimeOfDay = 'golden';
+  let activeWeatherMode: WeatherMode = 'clear';
+
+  const syncRoadWetness = () => {
+    if (activeWeatherMode === 'rain') {
+      roadWetnessUniform.value = 0.98;
+    } else if (activeWeatherMode === 'mist') {
+      roadWetnessUniform.value = Math.max(0.54, activeTimeOfDay === 'night' ? 0.85 : 0.56);
+    } else {
+      roadWetnessUniform.value =
+        activeTimeOfDay === 'night' ? 0.82 : activeTimeOfDay === 'golden' ? 0.62 : 0.16;
+    }
+  };
+
+  const setWeather = (mode: WeatherMode) => {
+    activeWeatherMode = mode;
+    syncRoadWetness();
+  };
+
   const setTimeAtmosphere = (time: TimeOfDay) => {
+    activeTimeOfDay = time;
     const emitLevel = time === 'night' ? 1.55 : time === 'golden' ? 0.62 : 0.08;
     for (const mat of buildingMaterials) {
       mat.emissiveIntensity = emitLevel;
     }
     interiorGlowUniform.value = time === 'night' ? 1.15 : time === 'golden' ? 0.56 : 0.12;
-    roadWetnessUniform.value = time === 'night' ? 0.82 : time === 'golden' ? 0.62 : 0.16;
+    syncRoadWetness();
     if (time === 'night') {
       lampGlowMaterial.color.setRGB(1.85, 1.48, 0.88);
       lampPoolMat.opacity = 0.44;
@@ -4457,6 +4480,7 @@ export async function buildRevereWorld(
     checkpointMesh,
     setMapLayer,
     setTimeAtmosphere,
+    setWeather,
     setViewDistanceScale,
     update,
   };

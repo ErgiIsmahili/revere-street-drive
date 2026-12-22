@@ -277,3 +277,17 @@
   - `avgDrawCalls`: **700.8 → 683.0** (Hill Park **494**, Revere Beach **493**) | `geometries`: **1,100**
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Next Recommended Task:** **Cycle 17 — Dynamic Coastal Weather & Rain Mode** (`Clear`, `Coastal Mist`, `Coastal Rain` with single-draw-call GPU-friendly falling slanted rain streaks around the camera, mirror-glossy rain-slicked road puddles, moody overcast fog, and live spatial rain audio bed).
+
+---
+
+## Cycle 17 — Dynamic Coastal Weather & Rain Mode
+- **Status:** PASS
+- **Changes:**
+  - Created [`src/game/weather.ts`](src/game/weather.ts) (`WeatherSystem`) rendering 680 slanted coastal rain streaks wrapping seamlessly around the focus position in a **single `THREE.LineSegments` draw call** with zero per-frame allocations (completely disabled when weather is not `'rain'`).
+  - Exposed `setWeather(mode)` on `CityWorld` in [`src/game/cityBuilder.ts`](src/game/cityBuilder.ts) so `'rain'` cranks `roadWetnessUniform` to `0.98` (mirror-slick wet asphalt puddles) and `'mist'` lifts wetness to `0.56` while staying synchronized across Day / Vice Sunset / Midnight Neon switches.
+  - Added `#weather-picker` (`☀️ Clear`, `🌫️ Coastal Mist`, `🌧️ Coastal Rain`) in [`index.html`](index.html) and wired overcast fog/sky mood, automatic rainy headlights, rain particle updates, and live spatial rain audio into [`src/main.ts`](src/main.ts).
+- **Metrics (Cycle 16 → Cycle 17):**
+  - `startupMs`: **24,246 → 24,142 ms** (wall **24,922 ms**, **-55.7% vs baseline 56,303 ms!**)
+  - `avgDrawCalls`: **683.0** (Broadway **1,076**, Beach St **622**, Hill Park **511**) | `avgTriangles`: **938,422** | `geometries`: **1,100**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Next Recommended Task:** **Cycle 18 — Final Wave 2 Audit & Verification** (`tsc`, `build:single`, `build`, E2E Playwright audit exercising Revere PD Cruiser + Paint Respray + FM Radio + Coastal Rain + Basketball shot-arc/trail + Tennis serve/bounce flash, visual screenshot inspection, and Wave 2 summary).

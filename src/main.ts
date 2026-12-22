@@ -25,6 +25,7 @@ import { MinimapRenderer } from './game/minimap';
 import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
 import { TennisDifficulty, TennisEngine } from './game/tennisEngine';
 import { LivingWorldSystem } from './game/livingWorld';
+import { WeatherMode, WeatherSystem } from './game/weather';
 import { BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager } from './game/inputManager';
@@ -294,6 +295,7 @@ async function bootstrap(): Promise<void> {
 
   const traffic = new TrafficSystem(scene);
   const livingWorld = new LivingWorldSystem(scene);
+  const weather = new WeatherSystem(scene);
   const npcs = new NpcSystem(scene, isTouchDevice ? 58 : 80, world.getWalkSurfaceY);
   npcs.initAround(startStop.x, startStop.z);
   const minimap = new MinimapRenderer(
@@ -305,6 +307,7 @@ async function bootstrap(): Promise<void> {
 
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
   let timeOfDay: TimeOfDay = 'day';
+  let currentWeather: WeatherMode = 'clear';
   let mapLayer: MapLayerMode = 'hybrid';
   let gameMode: GameMode = 'roam';
 
@@ -385,13 +388,21 @@ async function bootstrap(): Promise<void> {
     toastTimer = duration;
   };
 
+  const getWeatherFogMult = (): number =>
+    currentWeather === 'mist' ? 2.35 : currentWeather === 'rain' ? 1.88 : 1.0;
+
   const applyAtmosphere = (t: TimeOfDay) => {
     timeOfDay = t;
     const p = ATMOSPHERES[t];
-    skyDome.uniforms.topColor.value.setHex(p.skyTop);
-    skyDome.uniforms.midColor.value.setHex(p.skyMid);
-    skyDome.uniforms.horizonColor.value.setHex(p.skyHorizon);
-    skyDome.uniforms.cloudColor.value.setHex(p.cloudColor);
+    const isRain = currentWeather === 'rain';
+    const isMist = currentWeather === 'mist';
+
+    skyDome.uniforms.topColor.value.setHex(isRain && t === 'day' ? 0x475569 : p.skyTop);
+    skyDome.uniforms.midColor.value.setHex(isRain && t === 'day' ? 0x64748b : p.skyMid);
+    skyDome.uniforms.horizonColor.value.setHex(
+      isRain ? (t === 'night' ? 0x162236 : 0x94a3b8) : isMist && t === 'day' ? 0xdbeafe : p.skyHorizon
+    );
+    skyDome.uniforms.cloudColor.value.setHex(isRain && t !== 'night' ? 0x94a3b8 : p.cloudColor);
     skyDome.uniforms.sunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
     skyDome.uniforms.uNightFactor.value = p.nightFactor;
@@ -399,22 +410,35 @@ async function bootstrap(): Promise<void> {
     rebuildEnvMap(p);
 
     const qCfg = QUALITY_PRESETS[currentQuality];
-    scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity / qCfg.fogScale);
+    const fogHex = isRain && t === 'day' ? 0x94a3b8 : isMist && t === 'day' ? 0xcbd5e1 : p.fogColor;
+    scene.fog = new THREE.FogExp2(fogHex, (p.fogDensity * getWeatherFogMult()) / qCfg.fogScale);
     sunLight.color.setHex(p.sunColor);
-    sunLight.intensity = p.sunIntensity;
+    sunLight.intensity = p.sunIntensity * (isRain ? 0.56 : isMist ? 0.78 : 1.0);
     hemiLight.color.setHex(p.hemiSky);
     hemiLight.groundColor.setHex(p.hemiGround);
-    hemiLight.intensity = p.hemiIntensity;
-    renderer.toneMappingExposure = p.exposure;
-    bloomPass.strength = p.bloomStrength;
+    hemiLight.intensity = p.hemiIntensity * (isRain ? 0.92 : 1.0);
+    renderer.toneMappingExposure = p.exposure * (isRain ? 0.96 : 1.0);
+    bloomPass.strength = p.bloomStrength + (isRain ? 0.1 : 0);
     bloomPass.threshold = p.bloomThreshold;
 
     world.setTimeAtmosphere(t);
-    car.setHeadlightsIntensity(p.headlightOpacity);
-    traffic.setNightOpacity(p.headlightOpacity * 0.75);
+    weather.setTone(t);
+    const hlOpacity = isRain ? Math.max(0.55, p.headlightOpacity) : p.headlightOpacity;
+    car.setHeadlightsIntensity(hlOpacity);
+    traffic.setNightOpacity(hlOpacity * 0.75);
     document
       .querySelectorAll('#time-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-time') === t));
+  };
+
+  const applyWeather = (mode: WeatherMode) => {
+    currentWeather = mode;
+    weather.setMode(mode);
+    world.setWeather(mode);
+    applyAtmosphere(timeOfDay);
+    document
+      .querySelectorAll('#weather-picker .chip-btn')
+      .forEach((b) => b.classList.toggle('active', b.getAttribute('data-weather') === mode));
   };
 
   const bloomToggleEl = document.getElementById('toggle-bloom') as HTMLInputElement;
@@ -449,7 +473,13 @@ async function bootstrap(): Promise<void> {
     npcs.setViewDistanceScale(q.viewScale);
 
     const p = ATMOSPHERES[timeOfDay];
-    scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity / q.fogScale);
+    const fogHex =
+      currentWeather === 'rain' && timeOfDay === 'day'
+        ? 0x94a3b8
+        : currentWeather === 'mist' && timeOfDay === 'day'
+        ? 0xcbd5e1
+        : p.fogColor;
+    scene.fog = new THREE.FogExp2(fogHex, (p.fogDensity * getWeatherFogMult()) / q.fogScale);
     syncViewportSize(true);
 
     document
@@ -739,6 +769,22 @@ async function bootstrap(): Promise<void> {
   document.querySelectorAll('#time-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       applyAtmosphere(btn.getAttribute('data-time') as TimeOfDay);
+    });
+  });
+
+  document.querySelectorAll('#weather-picker .chip-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const w = btn.getAttribute('data-weather') as WeatherMode | null;
+      if (!w) return;
+      applyWeather(w);
+      showToast(
+        w === 'rain'
+          ? '🌧️ Coastal Rain — Mirror-wet Revere roads & rain audio!'
+          : w === 'mist'
+          ? '🌫️ Atlantic Coastal Mist rolled in!'
+          : '☀️ Clear Revere skies!',
+        2.0
+      );
     });
   });
 
@@ -1131,7 +1177,12 @@ async function bootstrap(): Promise<void> {
     }
     npcs.update(dt, focusX, focusZ);
     livingWorld.update(dt, elapsed, focusX, focusZ);
-    audio.updateSpatialAmbience(getCoastXAtZ(focusZ) - focusX, elapsed, 0);
+    weather.update(dt, focusX, player.active ? player.y : 0, focusZ);
+    audio.updateSpatialAmbience(
+      getCoastXAtZ(focusZ) - focusX,
+      elapsed,
+      currentWeather === 'rain' ? 1.0 : 0
+    );
 
     world.update(dt, elapsed, focusX, focusZ);
 
