@@ -22,6 +22,7 @@ import { createSkyDome } from './game/textures';
 import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { PlayerOnFoot } from './game/playerOnFoot';
+import { loadCoastalHdri } from './game/externalModels';
 
 type CameraMode = 'chase' | 'chase_far' | 'bumper' | 'hood' | 'cockpit' | 'orbit' | 'aerial';
 type GameMode = 'roam' | 'run';
@@ -234,6 +235,7 @@ async function bootstrap(): Promise<void> {
   envSky.mesh.scale.setScalar(0.05);
   envScene.add(envSky.mesh);
   let currentEnvRT: THREE.WebGLRenderTarget | null = null;
+  let procEnvRT: THREE.WebGLRenderTarget | null = null;
 
   const rebuildEnvMap = (p: AtmospherePreset) => {
     envSky.uniforms.topColor.value.setHex(p.skyTop);
@@ -244,9 +246,10 @@ async function bootstrap(): Promise<void> {
     envSky.uniforms.sunColor.value.setHex(p.sunColor);
     envSky.uniforms.uNightFactor.value = p.nightFactor;
     const nextRT = pmrem.fromScene(envScene, 0.02);
-    scene.environment = nextRT.texture;
-    if (currentEnvRT) currentEnvRT.dispose();
+    if (procEnvRT) procEnvRT.dispose();
+    procEnvRT = nextRT;
     currentEnvRT = nextRT;
+    if (bloomEnabled) scene.environment = nextRT.texture;
   };
 
   const skyDome = createSkyDome();
@@ -366,7 +369,19 @@ async function bootstrap(): Promise<void> {
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
     skyDome.uniforms.uNightFactor.value = p.nightFactor;
 
+    scene.background = null;
+    skyDome.mesh.visible = true;
     rebuildEnvMap(p);
+    // Upgrade to real 360° Poly Haven CC0 HDRI reflections & sky dome!
+    loadCoastalHdri(t, pmrem, (envRT, bgTex) => {
+      if (timeOfDay !== t) return;
+      currentEnvRT = envRT;
+      if (bloomEnabled) scene.environment = envRT.texture;
+      scene.background = bgTex;
+      scene.backgroundBlurriness = 0.015;
+      scene.backgroundIntensity = t === 'night' ? 0.55 : t === 'golden' ? 1.05 : 1.0;
+      skyDome.mesh.visible = false;
+    });
 
     scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
     sunLight.color.setHex(p.sunColor);

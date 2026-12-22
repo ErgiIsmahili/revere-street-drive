@@ -50,6 +50,7 @@ import {
   isNearBasketballCourt,
 } from './parksAndCourts';
 import { buildRevereTrafficAndSigns } from './trafficAndSigns';
+import { upgradeInstancedGltfProp } from './externalModels';
 import aerialMapUrl from '../assets/revere-aerial.jpg';
 
 export type MapLayerMode = 'hybrid' | 'satellite' | 'street';
@@ -2506,6 +2507,14 @@ function buildStreetProps(
     });
     hyds.instanceMatrix.needsUpdate = true;
     parent.add(hyds);
+    // Upgrade to Poly Haven CC0 photogrammetry cast-iron fire hydrant (E2)!
+    upgradeInstancedGltfProp(
+      './assets/polyhaven/models/fire_hydrant.glb',
+      0.84,
+      hydrantSpots.map(([x, z], i) => ({ x, y: SIDEWALK_HEIGHT, z, rotY: (i * 1.618) % (Math.PI * 2) })),
+      parent,
+      [hyds]
+    );
   }
 
   // Revere Beach seawall & promenade benches — audited so segments NEVER cut across waterfront streets!
@@ -3173,6 +3182,37 @@ function buildStreetlights(
   bulbs.instanceMatrix.needsUpdate = true;
   pools.instanceMatrix.needsUpdate = true;
   parent.add(poles, bulbs, pools);
+
+  // Upgrade to Poly Haven CC0 urban street lamps (E3):
+  // Ornate lamp_01 along Revere Beach / coastal promenade & downtown, sleek lamp_02 along arterials!
+  const lamp01Spots: { x: number; y: number; z: number; rotY: number }[] = [];
+  const lamp02Spots: { x: number; y: number; z: number; rotY: number }[] = [];
+  lampPositions.forEach(([x, z, ang], i) => {
+    const isCoastalOrDowntown = x > 180 || (x < -900 && x > -1700 && z > 200 && z < 1550);
+    if (isCoastalOrDowntown || i % 3 === 0) {
+      lamp01Spots.push({ x, y: SIDEWALK_HEIGHT, z, rotY: ang });
+    } else {
+      lamp02Spots.push({ x, y: SIDEWALK_HEIGHT, z, rotY: ang });
+    }
+  });
+  if (lamp01Spots.length > 0) {
+    upgradeInstancedGltfProp(
+      './assets/polyhaven/models/street_lamp_01.glb',
+      7.4,
+      lamp01Spots,
+      parent,
+      [poles]
+    );
+  }
+  if (lamp02Spots.length > 0) {
+    upgradeInstancedGltfProp(
+      './assets/polyhaven/models/street_lamp_02.glb',
+      7.4,
+      lamp02Spots,
+      parent,
+      []
+    );
+  }
   return lampPoolMat;
 }
 
