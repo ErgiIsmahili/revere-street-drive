@@ -212,7 +212,10 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
   },
 ];
 
-interface TennisCourtDef {
+export interface TennisCourtDef {
+  id: string;
+  name: string;
+  neighborhood: string;
   x: number;
   z: number;
   length: number;
@@ -220,18 +223,23 @@ interface TennisCourtDef {
   angle: number;
 }
 
-const REVERE_TENNIS_COURTS: TennisCourtDef[] = [
+export interface BuiltTennisCourt extends TennisCourtDef {
+  cosA: number;
+  sinA: number;
+}
+
+export const REVERE_TENNIS_COURTS: TennisCourtDef[] = [
   // Gibson Park's 4 real waterfront tennis courts
-  { x: 2103.3, z: -2405.6, length: 23.8, width: 11.0, angle: (88.1 * Math.PI) / 180 },
-  { x: 2118.0, z: -2406.1, length: 23.8, width: 11.0, angle: (87.8 * Math.PI) / 180 },
-  { x: 2114.5, z: -2359.2, length: 23.8, width: 11.0, angle: (91.9 * Math.PI) / 180 },
-  { x: 2132.7, z: -2358.4, length: 23.8, width: 11.0, angle: (92.2 * Math.PI) / 180 },
+  { id: 'gibson-tennis-1', name: 'Gibson Park Tennis · Court 1', neighborhood: 'Point of Pines · Gibson Park', x: 2103.3, z: -2405.6, length: 23.8, width: 11.0, angle: (88.1 * Math.PI) / 180 },
+  { id: 'gibson-tennis-2', name: 'Gibson Park Tennis · Court 2', neighborhood: 'Point of Pines · Gibson Park', x: 2118.0, z: -2406.1, length: 23.8, width: 11.0, angle: (87.8 * Math.PI) / 180 },
+  { id: 'gibson-tennis-3', name: 'Gibson Park Tennis · Court 3', neighborhood: 'Point of Pines · Gibson Park', x: 2114.5, z: -2359.2, length: 23.8, width: 11.0, angle: (91.9 * Math.PI) / 180 },
+  { id: 'gibson-tennis-4', name: 'Gibson Park Tennis · Court 4', neighborhood: 'Point of Pines · Gibson Park', x: 2132.7, z: -2358.4, length: 23.8, width: 11.0, angle: (92.2 * Math.PI) / 180 },
   // Hill Park's 2 real tennis courts right beside the basketball courts
-  { x: -1664.0, z: 828.9, length: 24.0, width: 11.0, angle: (20.8 * Math.PI) / 180 },
-  { x: -1668.8, z: 842.7, length: 24.0, width: 11.0, angle: (20.8 * Math.PI) / 180 },
+  { id: 'hill-park-tennis-1', name: 'Hill Park Tennis · North', neighborhood: 'Harry Della Russo · Hill Park', x: -1664.0, z: 828.9, length: 24.0, width: 11.0, angle: (20.8 * Math.PI) / 180 },
+  { id: 'hill-park-tennis-2', name: 'Hill Park Tennis · South', neighborhood: 'Harry Della Russo · Hill Park', x: -1668.8, z: 842.7, length: 24.0, width: 11.0, angle: (20.8 * Math.PI) / 180 },
   // North Revere's 2 tennis courts
-  { x: -2169.6, z: -2323.5, length: 23.8, width: 11.5, angle: (127.2 * Math.PI) / 180 },
-  { x: -2157.8, z: -2314.8, length: 23.8, width: 11.6, angle: (127.0 * Math.PI) / 180 },
+  { id: 'north-revere-tennis-1', name: 'North Revere Tennis · West', neighborhood: 'North Revere · Curtis Park', x: -2169.6, z: -2323.5, length: 23.8, width: 11.5, angle: (127.2 * Math.PI) / 180 },
+  { id: 'north-revere-tennis-2', name: 'North Revere Tennis · East', neighborhood: 'North Revere · Curtis Park', x: -2157.8, z: -2314.8, length: 23.8, width: 11.6, angle: (127.0 * Math.PI) / 180 },
 ];
 
 interface BaseballFieldDef {
@@ -280,6 +288,24 @@ export function isNearBasketballCourt(x: number, z: number, pad = 5.5): boolean 
     const lx = dx * ca - dz * sa;
     const lz = dx * sa + dz * ca;
     if (Math.abs(lx) < c.length * 0.5 + pad + 2.5 && Math.abs(lz) < c.width * 0.5 + pad + 2.0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true if (x, z) is on or immediately bordering any of Revere's 8 playable tennis courts.
+ */
+export function isNearTennisCourt(x: number, z: number, pad = 4.5): boolean {
+  for (const t of REVERE_TENNIS_COURTS) {
+    const dx = x - t.x;
+    const dz = z - t.z;
+    const ca = Math.cos(-t.angle);
+    const sa = Math.sin(-t.angle);
+    const lx = dx * ca - dz * sa;
+    const lz = dx * sa + dz * ca;
+    if (Math.abs(lx) < t.length * 0.5 + pad + 2.0 && Math.abs(lz) < t.width * 0.5 + pad + 2.0) {
       return true;
     }
   }
@@ -778,6 +804,7 @@ function createCourtFenceTexture(): THREE.CanvasTexture {
 export interface ParksAndCourtsResult {
   group: THREE.Group;
   courts: BuiltBasketballCourt[];
+  tennisCourts: BuiltTennisCourt[];
   updateNets: (dt: number) => void;
 }
 
@@ -791,6 +818,7 @@ export function buildRevereParksAndCourts(
 ): ParksAndCourtsResult {
   const group = new THREE.Group();
   const builtCourts: BuiltBasketballCourt[] = [];
+  const builtTennisCourts: BuiltTennisCourt[] = [];
 
   // Shared materials & geometries across all 13 courts (fast mobile WebGL!)
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x262c33, roughness: 0.45, metalness: 0.72 });
@@ -1037,6 +1065,11 @@ export function buildRevereParksAndCourts(
     }
     tg.add(netPanel, tape);
     group.add(tg);
+    builtTennisCourts.push({
+      ...tc,
+      cosA: Math.cos(tc.angle),
+      sinA: Math.sin(tc.angle),
+    });
   }
 
   // 3. Recreate all 12 real Revere Baseball & Softball Diamonds (outfields, clay infields, bases, backstops!)
@@ -1160,5 +1193,5 @@ export function buildRevereParksAndCourts(
     }
   };
 
-  return { group, courts: builtCourts, updateNets };
+  return { group, courts: builtCourts, tennisCourts: builtTennisCourts, updateNets };
 }

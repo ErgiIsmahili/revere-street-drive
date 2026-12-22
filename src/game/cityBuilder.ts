@@ -45,9 +45,11 @@ import {
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
 import {
   BuiltBasketballCourt,
+  BuiltTennisCourt,
   buildRevereParksAndCourts,
   isInsideAthleticArea,
   isNearBasketballCourt,
+  isNearTennisCourt,
 } from './parksAndCourts';
 import { buildRevereTrafficAndSigns } from './trafficAndSigns';
 import {
@@ -76,6 +78,7 @@ export interface CityWorld {
   sidewalksMesh: THREE.Group;
   getWalkSurfaceY: (x: number, z: number) => number;
   basketballCourts: BuiltBasketballCourt[];
+  tennisCourts: BuiltTennisCourt[];
   aerialGround: THREE.Mesh;
   vectorGround: THREE.Mesh;
   oceanMesh: THREE.Mesh;
@@ -3411,9 +3414,13 @@ function buildAuditedFencesAndBarriers(
       const mx = (ax + bx) * 0.5;
       const mz = (az + bz) * 0.5;
 
-      // Keep all 13 playable Revere basketball courts open for pedestrian walk-in access
-      // (parksAndCourts.ts renders dedicated open-sideline baseline backstop fences!)
-      if ((kind === 0 || kind === 1) && isNearBasketballCourt(mx, mz, 7.5)) continue;
+      // Keep all 13 playable Revere basketball courts & 8 tennis courts open for pedestrian walk-in access
+      if (
+        (kind === 0 || kind === 1) &&
+        (isNearBasketballCourt(mx, mz, 7.5) || isNearTennisCourt(mx, mz, 5.5))
+      ) {
+        continue;
+      }
 
       // Register solid physical barrier collision (verified >= +1.25m clear of all road curbs)
       collider.addBarrierSegment(ax, az, bx, bz);
@@ -4223,6 +4230,15 @@ export async function buildRevereWorld(
         return 0.11;
       }
     }
+    for (const t of parksAndCourts.tennisCourts) {
+      const dx = x - t.x;
+      const dz = z - t.z;
+      const lx = dx * t.cosA + dz * t.sinA;
+      const lz = -dx * t.sinA + dz * t.cosA;
+      if (Math.abs(lx) < t.length * 0.5 + 2.0 && Math.abs(lz) < t.width * 0.5 + 1.8) {
+        return 0.095;
+      }
+    }
     const clear = roadGrid.minCurbClearance(x, z);
     if (clear < 0.05) return 0.10;
     if (clear < 4.2) return SIDEWALK_HEIGHT;
@@ -4360,6 +4376,7 @@ export async function buildRevereWorld(
     sidewalksMesh,
     getWalkSurfaceY,
     basketballCourts: parksAndCourts.courts,
+    tennisCourts: parksAndCourts.tennisCourts,
     aerialGround,
     vectorGround,
     oceanMesh,

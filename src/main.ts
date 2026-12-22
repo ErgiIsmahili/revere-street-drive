@@ -22,6 +22,7 @@ import { createSkyDome } from './game/textures';
 import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
+import { TennisDifficulty, TennisEngine } from './game/tennisEngine';
 import { BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager } from './game/inputManager';
@@ -297,6 +298,7 @@ async function bootstrap(): Promise<void> {
   );
   const audio = new DrivingAudio();
   const player = new PlayerOnFoot(scene, world.basketballCourts, world.getWalkSurfaceY, audio);
+  const tennis = new TennisEngine(scene, world.tennisCourts, player, audio);
 
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
   let timeOfDay: TimeOfDay = 'day';
@@ -361,6 +363,17 @@ async function bootstrap(): Promise<void> {
   const shotMeterGreen = document.getElementById('shot-meter-green')!;
   const shotMeterNeedle = document.getElementById('shot-meter-needle')!;
   const hoopsCalloutEl = document.getElementById('hoops-callout')!;
+
+  const tennisHud = document.getElementById('tennis-hud')!;
+  const tennisCourtNameEl = document.getElementById('tennis-court-name')!;
+  const tennisPointsEl = document.getElementById('tennis-points')!;
+  const tennisGamesEl = document.getElementById('tennis-games')!;
+  const tennisRallyEl = document.getElementById('tennis-rally')!;
+  const tennisModeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#tennis-modes .tennis-mode-btn'));
+  const tennisPowerWrap = document.getElementById('tennis-power-wrap')!;
+  const tennisShotTag = document.getElementById('tennis-shot-tag')!;
+  const tennisPowerNeedle = document.getElementById('tennis-power-needle')!;
+  const tennisCalloutEl = document.getElementById('tennis-callout')!;
 
   let toastTimer = 0;
   const showToast = (msg: string, duration = 2.8) => {
@@ -486,21 +499,24 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const syncOnFootUi = (onCourt = false) => {
+  const syncOnFootUi = (onCourt = false, onTennis = false) => {
     const onFoot = player.active;
+    const inSport = onCourt || onTennis;
     document.body.classList.toggle('on-foot', onFoot);
-    document.body.classList.toggle('on-court', onFoot && onCourt);
+    document.body.classList.toggle('on-court', onFoot && inSport);
     btnExitCar.classList.toggle('on-foot', onFoot);
     btnExitCar.textContent = onFoot ? 'Enter Car' : 'Walk';
     touchGasBtn.textContent = onFoot ? 'WALK' : 'GAS';
     touchBrakeBtn.textContent = onFoot ? 'BACK' : 'REV';
-    touchBoostBtn.textContent = onFoot ? 'Sprint' : 'Boost';
+    touchBoostBtn.textContent = onFoot ? (onTennis ? 'Slice' : 'Sprint') : 'Boost';
     touchHornBtn.textContent = onFoot ? 'Car' : 'Horn';
     touchResetBtn.textContent = onFoot ? (onCourt ? 'Ball' : 'Car') : 'Reset';
-    touchDriftBtn.textContent = onFoot ? (onCourt ? '🏀 SHOOT' : 'Jump') : 'Drift';
-    touchDriftBtn.classList.toggle('touch-shoot-btn', onFoot && onCourt);
+    touchDriftBtn.textContent = onFoot ? (onTennis ? '🎾 HIT' : onCourt ? '🏀 SHOOT' : 'Jump') : 'Drift';
+    touchDriftBtn.classList.toggle('touch-shoot-btn', onFoot && inSport);
     if (onFoot) {
-      desktopHintsEl.innerHTML = onCourt
+      desktopHintsEl.innerHTML = onTennis
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move &amp; Aim</span><span><kbd>Space</kbd> Serve / Swing</span><span><kbd>Q</kbd> Lob</span><span><kbd>Shift</kbd> Slice / Sprint</span><span><kbd>E</kbd> Car</span>'
+        : onCourt
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Crossover</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>R</kbd> Ball</span><span><kbd>E</kbd> Car</span>'
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Enter Car</span>';
     } else {
@@ -512,8 +528,10 @@ async function bootstrap(): Promise<void> {
   const toggleOnFoot = () => {
     if (player.active) {
       player.enterCar();
+      tennis.exitCourt();
       hoopsHud.classList.add('hidden');
-      syncOnFootUi(false);
+      tennisHud.classList.add('hidden');
+      syncOnFootUi(false, false);
       showToast('Back in the driver seat!', 1.8);
       return;
     }
@@ -557,8 +575,10 @@ async function bootstrap(): Promise<void> {
     btn.addEventListener('click', () => {
       if (player.active) {
         player.enterCar();
+        tennis.exitCourt();
         hoopsHud.classList.add('hidden');
-        syncOnFootUi(false);
+        tennisHud.classList.add('hidden');
+        syncOnFootUi(false, false);
       }
       car.teleport(lm.x, lm.z, lm.heading);
       cameraRig.snapTo(lm.x, lm.z, lm.heading);
@@ -589,6 +609,12 @@ async function bootstrap(): Promise<void> {
     btn.addEventListener('click', () => {
       const m = btn.getAttribute('data-bmode') as BasketballMode | null;
       if (m) player.setMode(m);
+    });
+  }
+  for (const btn of tennisModeBtns) {
+    btn.addEventListener('click', () => {
+      const d = btn.getAttribute('data-tdiff') as TennisDifficulty | null;
+      if (d) tennis.setDifficulty(d);
     });
   }
 
@@ -784,6 +810,7 @@ async function bootstrap(): Promise<void> {
   let elapsed = 0;
   let streetPollTimer = 0;
   let prevOnCourt = false;
+  let prevOnTennis = false;
   const idleDriveInputs: DriveInputs = {
     forward: false,
     backward: false,
@@ -816,8 +843,10 @@ async function bootstrap(): Promise<void> {
       if (!lm) return false;
       if (player.active) {
         player.enterCar();
+        tennis.exitCourt();
         hoopsHud.classList.add('hidden');
-        syncOnFootUi(false);
+        tennisHud.classList.add('hidden');
+        syncOnFootUi(false, false);
       }
       car.teleport(lm.x, lm.z, lm.heading);
       cameraRig.snapTo(lm.x, lm.z, lm.heading);
@@ -830,8 +859,10 @@ async function bootstrap(): Promise<void> {
     teleportTo: (x: number, z: number, heading = 0) => {
       if (player.active) {
         player.enterCar();
+        tennis.exitCourt();
         hoopsHud.classList.add('hidden');
-        syncOnFootUi(false);
+        tennisHud.classList.add('hidden');
+        syncOnFootUi(false, false);
       }
       car.teleport(x, z, heading);
       cameraRig.snapTo(x, z, heading);
@@ -910,15 +941,17 @@ async function bootstrap(): Promise<void> {
         car.x,
         car.z
       );
+      const tState = tennis.update(dt, player, onFootInputScratch);
 
-      if (hoops.onCourt !== prevOnCourt) {
+      if (hoops.onCourt !== prevOnCourt || tState.onCourt !== prevOnTennis) {
         prevOnCourt = hoops.onCourt;
-        syncOnFootUi(hoops.onCourt);
+        prevOnTennis = tState.onCourt;
+        syncOnFootUi(hoops.onCourt, tState.onCourt);
       }
 
       // Live Basketball Court HUD & Shot Timing Meter
-      hoopsHud.classList.toggle('hidden', !hoops.onCourt);
-      if (hoops.onCourt) {
+      hoopsHud.classList.toggle('hidden', !hoops.onCourt || tState.onCourt);
+      if (hoops.onCourt && !tState.onCourt) {
         hoopsCourtNameEl.textContent = `🏀 ${hoops.courtName}`;
         hoopsScoreEl.textContent = String(hoops.score);
         hoopsAiWrap.classList.toggle('hidden', hoops.mode !== '1v1');
@@ -962,8 +995,40 @@ async function bootstrap(): Promise<void> {
           hoopsCalloutEl.classList.add('hidden');
         }
       }
+
+      // Live Tennis Court HUD (all 8 Revere courts!)
+      tennisHud.classList.toggle('hidden', !tState.onCourt);
+      if (tState.onCourt) {
+        tennisCourtNameEl.textContent = `🎾 ${tState.courtName}`;
+        tennisPointsEl.textContent =
+          tState.difficulty === 'rally'
+            ? `BEST ${tState.bestRally}`
+            : `${tState.playerPointLabel} - ${tState.aiPointLabel}`;
+        tennisGamesEl.textContent = `${tState.playerGames} - ${tState.aiGames}`;
+        tennisRallyEl.textContent = String(tState.rallyCount);
+        for (let i = 0; i < tennisModeBtns.length; i++) {
+          tennisModeBtns[i].classList.toggle(
+            'active',
+            tennisModeBtns[i].getAttribute('data-tdiff') === tState.difficulty
+          );
+        }
+        tennisPowerWrap.classList.toggle('hidden', !tState.charging);
+        if (tState.charging) {
+          tennisShotTag.textContent = tState.shotStyleLabel;
+          tennisPowerNeedle.style.left = `${(tState.power * 100).toFixed(1)}%`;
+        }
+        if (tState.callout) {
+          tennisCalloutEl.textContent = tState.callout;
+          tennisCalloutEl.style.color = tState.calloutColor;
+          tennisCalloutEl.classList.remove('hidden');
+        } else {
+          tennisCalloutEl.classList.add('hidden');
+        }
+      }
     } else {
       prevOnCourt = false;
+      prevOnTennis = false;
+      tennisHud.classList.add('hidden');
       car.update(dt, elapsed, inputs, world.collider, activeCheckpoint);
       const trafficHit = traffic.update(dt, car.x, car.z);
       if (trafficHit.hit) {
@@ -1000,7 +1065,7 @@ async function bootstrap(): Promise<void> {
       dt,
       elapsed,
       onFoot: player.active,
-      onCourt: Boolean(player.activeCourt),
+      onCourt: Boolean(player.activeCourt || tennis.activeCourt),
       x: focusX,
       y: player.active ? player.y : 0,
       z: focusZ,
@@ -1009,7 +1074,7 @@ async function bootstrap(): Promise<void> {
       steerAngle: car.steerAngle,
       isDrifting: car.isDrifting,
       isBoosting: car.isBoosting,
-      override: player.getCameraOverride(),
+      override: tennis.getCameraOverride() ?? player.getCameraOverride(),
     });
 
     if (gameMode === 'run' && !player.active) {

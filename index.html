@@ -96,6 +96,31 @@
       <div id="hoops-callout" class="hoops-callout hidden">SWISH! +3</div>
     </div>
 
+    <!-- Tennis Court Scoreboard & Shot Power HUD -->
+    <div id="tennis-hud" class="hoops-hud tennis-hud hidden">
+      <div class="hoops-board tennis-board">
+        <span id="tennis-court-name" class="hoops-title tennis-title">🎾 Hill Park Tennis</span>
+        <div class="hoops-divider"></div>
+        <div class="hoops-stat"><span class="hoops-label">POINTS</span><span id="tennis-points" class="hoops-val tabular">0 - 0</span></div>
+        <div class="hoops-stat"><span class="hoops-label">GAMES</span><span id="tennis-games" class="hoops-val tabular">0 - 0</span></div>
+        <div class="hoops-stat"><span class="hoops-label">RALLY</span><span id="tennis-rally" class="hoops-val tabular">0</span></div>
+      </div>
+      <div id="tennis-modes" class="hoops-modes">
+        <button class="hoops-mode-btn tennis-mode-btn" data-tdiff="rally" type="button">Rally</button>
+        <button class="hoops-mode-btn tennis-mode-btn active" data-tdiff="casual" type="button">Casual</button>
+        <button class="hoops-mode-btn tennis-mode-btn" data-tdiff="pro" type="button">Pro</button>
+      </div>
+      <div id="tennis-power-wrap" class="shot-meter-wrap hidden">
+        <span id="tennis-shot-tag" class="shot-range-tag tennis-tag">SERVE</span>
+        <div class="shot-meter-track">
+          <div class="shot-meter-green" style="left:60%;width:28%;"></div>
+          <div id="tennis-power-needle" class="shot-meter-needle"></div>
+        </div>
+        <span class="shot-tip">SPACE SWING · Q LOB · SHIFT SLICE</span>
+      </div>
+      <div id="tennis-callout" class="hoops-callout hidden">ACE!</div>
+    </div>
+
     <!-- Checkpoint Race Banner -->
     <div id="race-hud" class="race-hud hidden">
       <div class="race-stat">

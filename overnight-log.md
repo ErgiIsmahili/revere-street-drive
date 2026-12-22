@@ -12,7 +12,7 @@
 - [x] **Cycle 7:** Hero 3D GLB Vehicles (clearcoat, glass, chrome, lights, spinning wheels), Animated Characters, Instanced 3D Trees with wind sway & Street Clutter
 - [x] **Cycle 8:** Architectural Depth (interior mapping shader on windows, contact AO), PBR Roads (tire wear & wet-road puddle reflections), & Selective Bloom/Post-Processing polish
 - [x] **Cycle 9:** Playable Basketball Overhaul (real 3D rim/backboard/net physics, live rebounds, dynamic court camera, layups/dunks, 1v1 AI defender, 3-Point Contest & Around the World)
-- [ ] **Cycle 10:** Playable Tennis Engine & AI across all 8 Revere Courts (auto-racket, Tennis HUD, topspin/slice/lob Magnus physics, net-tape & line-call detection, AI opponent & match scoring)
+- [x] **Cycle 10:** Playable Tennis Engine & AI across all 8 Revere Courts (auto-racket, Tennis HUD, topspin/slice/lob Magnus physics, net-tape & line-call detection, AI opponent & match scoring)
 - [ ] **Cycle 11:** Living Revere World & Signal-Obeying Traffic (AI stops at live red lights/STOP signs/crosswalks, vehicle suspension roll/pitch, enterable parked cars, MBTA Blue Line trains, Logan overhead planes, shoreline surf foam & seagulls)
 - [ ] **Cycle 12:** Final verification, regression & visual audit across all spots, `tsc` + `build` + `build:single`
 
@@ -164,3 +164,19 @@
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Visual Verification:** Tested live on Hill Park Basketball Court via Playwright (`1v1 AI` mode), verified HUD, scoreboard, mode chips, player & AI defender rigs, and snapped court camera alignment.
 - **Next Recommended Task:** **Cycle 10 — Playable Tennis Engine & AI across all 8 Revere Courts**.
+
+---
+
+## Cycle 10 — Playable Tennis Engine & AI Across All 8 Revere Courts
+- **Status:** PASS
+- **Changes:**
+  - Exported all 8 named `BuiltTennisCourt`s (Gibson Park ×4, Hill Park ×2, North Revere ×2) + `isNearTennisCourt()` fence-clearance helper from [`src/game/parksAndCourts.ts`](src/game/parksAndCourts.ts) and [`src/game/cityBuilder.ts`](src/game/cityBuilder.ts).
+  - Added synthesized tennis SFX (`playTennisHit`, `playTennisBounce`, `playTennisNet`, `playTennisPoint`) in [`src/game/audio.ts`](src/game/audio.ts).
+  - Built [`src/game/tennisEngine.ts`](src/game/tennisEngine.ts) featuring auto-equipped 3D racket, broadcast US Open court camera, court-relative movement & glowing aim reticle, substepped 3D Magnus topspin/slice/lob physics, net-tape clip & IN/OUT/FAULT/ACE/WINNER line calls, animated Wimbledon-style AI opponent with `Rally`, `Casual`, and `Pro` modes, and full tennis match scoring (`0-15-30-40-Deuce-Adv-Games-Sets`).
+  - Wired `#tennis-hud` into [`index.html`](index.html), [`src/style.css`](src/style.css), and [`src/main.ts`](src/main.ts).
+- **Metrics (Cycle 9 → Cycle 10):**
+  - `startupMs`: **26,215 ms** (wall `26,985 ms`, **-52.1% vs baseline!**)
+  - `avgDrawCalls`: **825.0** | `avgTriangles`: **924,564** | `geometries`: **1,205**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Visual Verification:** Tested live on Hill Park Tennis Court · North via Playwright (`tennis_vis: True`, `hoops_vis: False`, 0 errors), inspected broadcast camera, aim reticle, AI opponent, and pulled camera 2m back so player stands cleanly above the bottom controls bar.
+- **Next Recommended Task:** **Cycle 11 — Living Revere World & Signal-Obeying Traffic** (AI stops at live red lights/STOP signs/crosswalks, working traffic brake lights, enterable parked cars, MBTA Blue Line trains, Logan overhead planes, shoreline surf foam & circling GLB seagulls).
