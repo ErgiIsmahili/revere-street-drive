@@ -518,6 +518,7 @@ async function bootstrap(): Promise<void> {
       }
       car.teleport(lm.x, lm.z, lm.heading);
       npcs.initAround(lm.x, lm.z);
+      streetEl.textContent = lm.name;
       travelPanel.classList.add('hidden');
       if (lm.name.includes('🏀')) {
         showToast(`${lm.name} — Tap "Walk" (or press E) to step out & hoop!`, 3.4);
@@ -818,6 +819,10 @@ async function bootstrap(): Promise<void> {
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
+    if (document.hidden) {
+      lastTime = now;
+      return;
+    }
     syncViewportSize();
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;

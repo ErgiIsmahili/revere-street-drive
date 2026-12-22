@@ -16,6 +16,7 @@ import {
   ADDRESS_DIGIT_CHARS,
   FACADE_STYLE_COUNT,
   PHOTO_TINT_BASE_LINEAR,
+  RoadMarkingStyle,
   createAddressDigitAtlasTexture,
   createAddressPlaqueBackTexture,
   createBuildingFacadeTextures,
@@ -28,8 +29,7 @@ import {
   createRadialGradientTexture,
   createRealGrassTextures,
   createRealSandTextures,
-  createResidentialAsphaltTexture,
-  createRoadAsphaltTexture,
+  createRoadMarkingTexture,
   createShingleRoofTextures,
   createSidewalkTexture,
   createStripedAwningTexture,
@@ -49,6 +49,7 @@ import {
   isInsideAthleticArea,
   isNearBasketballCourt,
 } from './parksAndCourts';
+import { buildRevereTrafficAndSigns } from './trafficAndSigns';
 import aerialMapUrl from '../assets/revere-aerial.jpg';
 
 export type MapLayerMode = 'hybrid' | 'satellite' | 'street';
@@ -1669,8 +1670,14 @@ function buildRoadsAndSidewalks(
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid
 ): { roadsMesh: THREE.Group; sidewalksMesh: THREE.Group } {
-  const majorRoadBuf = createBuffers();
-  const localRoadBuf = createBuffers();
+  const roadBufByStyle: Record<RoadMarkingStyle, ReturnType<typeof createBuffers>> = {
+    local: createBuffers(),
+    major2: createBuffers(),
+    major4: createBuffers(),
+    oneway1: createBuffers(),
+    oneway2: createBuffers(),
+    oneway3: createBuffers(),
+  };
   const walkTopBuf = createBuffers();
   const curbFaceBuf = createBuffers();
   const tactileBuf = createBuffers();
@@ -1841,8 +1848,17 @@ function buildRoadsAndSidewalks(
     if (pts.length < 2) continue;
     const effW = getEffectiveRoadWidth(road);
     const halfW = effW * 0.5;
-    const isTwoWayMajor = road.t <= 1 && !road.ow && effW >= 9.0;
-    const roadBuf = isTwoWayMajor ? majorRoadBuf : localRoadBuf;
+    let roadStyle: RoadMarkingStyle = 'local';
+    if (road.t <= 1) {
+      if (road.ow) {
+        roadStyle = effW >= 10.8 ? 'oneway3' : effW >= 7.4 ? 'oneway2' : 'oneway1';
+      } else if (effW >= 12.2) {
+        roadStyle = 'major4';
+      } else if (effW >= 8.2) {
+        roadStyle = 'major2';
+      }
+    }
+    const roadBuf = roadBufByStyle[roadStyle];
     const roadY = road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075;
     const swSpec = getRoadSidewalkSpec(road);
 
@@ -1956,7 +1972,7 @@ function buildRoadsAndSidewalks(
 
       // Smooth asphalt joint disc at interior vertices (keeps road asphalt seamless on bends — NO sidewalk blobs!)
       if (i > 0) {
-        appendFlatDisc(roadBuf, ax, roadY - 0.002, az, halfW, 8, 0.25, 0.5);
+        appendFlatDisc(roadBuf, ax, roadY - 0.002, az, halfW, 8, 0.15, 0.5);
       }
 
       // 2. TRUE RAISED 3D SIDEWALKS + CHELMSFORD GRANITE CURBS + ADA CURB RAMPS (only on sidewalk-eligible roads!)
@@ -2232,44 +2248,37 @@ function buildRoadsAndSidewalks(
     }
   }
 
-  const { map: majorMap, roughnessMap: majorRough, normalMap: majorNormal } =
-    createRoadAsphaltTexture();
-  const majorMesh = new THREE.Mesh(
-    finalizeGeometry(majorRoadBuf, true),
-    new THREE.MeshStandardMaterial({
-      map: majorMap,
-      roughnessMap: majorRough,
-      normalMap: majorNormal,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: 0.94,
-      metalness: 0.12,
-      envMapIntensity: 1.38,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    })
-  );
-  majorMesh.receiveShadow = true;
-
-  const { map: localMap, roughnessMap: localRough, normalMap: localNormal } =
-    createResidentialAsphaltTexture();
-  const localMesh = new THREE.Mesh(
-    finalizeGeometry(localRoadBuf, true),
-    new THREE.MeshStandardMaterial({
-      map: localMap,
-      roughnessMap: localRough,
-      normalMap: localNormal,
-      normalScale: new THREE.Vector2(0.8, 0.8),
-      roughness: 0.95,
-      metalness: 0.08,
-      envMapIntensity: 1.22,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    })
-  );
-  localMesh.receiveShadow = true;
-
   const roadsMesh = new THREE.Group();
-  roadsMesh.add(localMesh, majorMesh);
+  const roadStyleOrder: RoadMarkingStyle[] = [
+    'local',
+    'major2',
+    'major4',
+    'oneway1',
+    'oneway2',
+    'oneway3',
+  ];
+  for (const style of roadStyleOrder) {
+    const buf = roadBufByStyle[style];
+    if (buf.indices.length === 0) continue;
+    const isMajor = style !== 'local';
+    const { map, roughnessMap, normalMap } = createRoadMarkingTexture(style);
+    const mesh = new THREE.Mesh(
+      finalizeGeometry(buf, true),
+      new THREE.MeshStandardMaterial({
+        map,
+        roughnessMap,
+        normalMap,
+        normalScale: new THREE.Vector2(isMajor ? 0.85 : 0.8, isMajor ? 0.85 : 0.8),
+        roughness: isMajor ? 0.94 : 0.95,
+        metalness: isMajor ? 0.12 : 0.08,
+        envMapIntensity: isMajor ? 1.38 : 1.22,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+    );
+    mesh.receiveShadow = true;
+    roadsMesh.add(mesh);
+  }
 
   // Assemble raised 3D sidewalk group: broom-finished concrete top + vertical Chelmsford granite curbs + ADA tactile pads + crosswalks
   const sidewalksMesh = new THREE.Group();
@@ -2444,67 +2453,12 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
   }
 }
 
-function buildIntersections(parent: THREE.Group): {
-  redMat: THREE.MeshBasicMaterial;
-  yellowMat: THREE.MeshBasicMaterial;
-  greenMat: THREE.MeshBasicMaterial;
-} {
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a313a, metalness: 0.65, roughness: 0.4 });
-  const boxMat = new THREE.MeshStandardMaterial({ color: 0x181c20, roughness: 0.7 });
-  const redMat = new THREE.MeshBasicMaterial({ color: 0x3f0a0a });
-  const yellowMat = new THREE.MeshBasicMaterial({ color: 0x423007 });
-  const greenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-
-  const geoSpots: [number, number][] = [
-    [42.4076, -70.9913], // Revere Beach Blvd & Shirley Ave
-    [42.4134, -70.9905], // Revere Beach Blvd & Wonderland
-    [42.4084, -71.0124], // Broadway & City Hall
-    [42.4094, -71.0019], // Bell Circle Rotary
-    [42.4079, -70.9938], // Shirley Ave & Ocean Ave
-    [42.3976, -70.9917], // Beachmont Square
-    [42.4375, -70.9718], // Carey Circle (Point of Pines entrance)
-    [42.4258, -70.9845], // Oak Island / Revere Beach Blvd
-    [42.4202, -71.0218], // Squire Rd / Northgate
-    [42.4086, -71.0072], // Beach St & Library
-  ];
-
-  for (const [lat, lng] of geoSpots) {
-    const { x: ix, z: iz } = latLngToWorld(lat, lng);
-    const snapped = snapToNearestRoad(ix, iz, true);
-    const inter = new THREE.Group();
-    inter.position.set(snapped.x, 0, snapped.z);
-    inter.rotation.y = -snapped.heading;
-
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.4, 8), poleMat);
-    mast.position.set(6.2, 3.2, 3.2);
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 6.4, 8), poleMat);
-    arm.rotation.z = Math.PI / 2;
-    arm.position.set(3.2, 6.1, 3.2);
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.5, 0.45), boxMat);
-    housing.position.set(0.8, 5.75, 3.2);
-
-    const bulbGeom = new THREE.SphereGeometry(0.16, 8, 8);
-    const rLamp = new THREE.Mesh(bulbGeom, redMat);
-    rLamp.position.set(0.8, 6.22, 3.44);
-    const yLamp = new THREE.Mesh(bulbGeom, yellowMat);
-    yLamp.position.set(0.8, 5.75, 3.44);
-    const gLamp = new THREE.Mesh(bulbGeom, greenMat);
-    gLamp.position.set(0.8, 5.28, 3.44);
-
-    inter.add(mast, arm, housing, rLamp, yLamp, gLamp);
-    parent.add(inter);
-  }
-
-  return { redMat, yellowMat, greenMat };
-}
-
 function buildStreetProps(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid
 ): void {
   const hydrantSpots: [number, number][] = [];
-  const signSpots: [number, number, number][] = [];
 
   for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
     const road = REVERE_CITY.roads[rIdx];
@@ -2532,24 +2486,6 @@ function buildStreetProps(
         hydrantSpots.push([hx, hz]);
       }
     }
-    // Red octagonal STOP signs & green street signs strictly on residential sidewalks (clear of all roads!)
-    if (road.t === 2 && pts.length >= 2 && signSpots.length < 180) {
-      const a = pts[0];
-      const b = pts[1];
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const len = Math.hypot(dx, dz);
-      if (len >= 12) {
-        const nx = -dz / len;
-        const nz = dx / len;
-        const off = halfW + 0.55;
-        const sx = a[0] + (dx / len) * 5.0 + nx * off;
-        const sz = a[1] + (dz / len) * 5.0 + nz * off;
-        if (roadGrid.minCurbClearance(sx, sz) >= 0.35 && !collider.resolveCircle(sx, sz, 0.45).hit) {
-          signSpots.push([sx, sz, Math.atan2(dx, -dz)]);
-        }
-      }
-    }
   }
 
   const dummy = new THREE.Object3D();
@@ -2570,46 +2506,6 @@ function buildStreetProps(
     });
     hyds.instanceMatrix.needsUpdate = true;
     parent.add(hyds);
-  }
-
-  // Neighborhood STOP signs + green MA street-name signs
-  if (signSpots.length > 0) {
-    const poles = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.045, 0.05, 2.85, 6),
-      new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.72, roughness: 0.35 }),
-      signSpots.length
-    );
-    const stopOcts = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.34, 0.34, 0.04, 8),
-      new THREE.MeshStandardMaterial({ color: 0xc81e1e, roughness: 0.4, metalness: 0.15 }),
-      signSpots.length
-    );
-    const nameBlades = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.88, 0.19, 0.05),
-      new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.48, metalness: 0.12 }),
-      signSpots.length
-    );
-    signSpots.forEach(([x, z, ang], i) => {
-      dummy.position.set(x, SIDEWALK_HEIGHT + 1.42, z);
-      dummy.rotation.set(0, -ang, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      poles.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(x, SIDEWALK_HEIGHT + 2.26, z);
-      dummy.rotation.set(Math.PI / 2, 0, ang);
-      dummy.updateMatrix();
-      stopOcts.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(x, SIDEWALK_HEIGHT + 2.82, z);
-      dummy.rotation.set(0, -ang + Math.PI / 4, 0);
-      dummy.updateMatrix();
-      nameBlades.setMatrixAt(i, dummy.matrix);
-    });
-    poles.instanceMatrix.needsUpdate = true;
-    stopOcts.instanceMatrix.needsUpdate = true;
-    nameBlades.instanceMatrix.needsUpdate = true;
-    parent.add(poles, stopOcts, nameBlades);
   }
 
   // Revere Beach seawall & promenade benches — audited so segments NEVER cut across waterfront streets!
@@ -4273,7 +4169,7 @@ export async function buildRevereWorld(
 
   buildBrandedBuildings(buildingsGroup);
   buildRevereBeachPavilions(group);
-  const trafficSignals = buildIntersections(group);
+  const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
   buildStreetProps(group, roadGrid, collider);
   buildResidentialYards(group, roadGrid, collider, foliageTex);
   buildParkedCars(group, roadGrid, collider);
@@ -4351,11 +4247,7 @@ export async function buildRevereWorld(
   const update = (dt: number, elapsed: number) => {
     oceanShader.uniforms.uTime.value = elapsed;
     parksAndCourts.updateNets(dt);
-
-    const cycle = elapsed % 10;
-    trafficSignals.greenMat.color.setHex(cycle < 5.5 ? 0x22c55e : 0x0d2b18);
-    trafficSignals.yellowMat.color.setHex(cycle >= 5.5 && cycle < 7.2 ? 0xfacc15 : 0x332707);
-    trafficSignals.redMat.color.setHex(cycle >= 7.2 ? 0xef4444 : 0x3b0d0d);
+    trafficSignals.update(elapsed);
 
     if (checkpointMesh.visible) {
       const pulse = 1 + Math.sin(elapsed * 4.2) * 0.07;

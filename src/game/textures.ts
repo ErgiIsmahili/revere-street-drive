@@ -1889,17 +1889,30 @@ export function createStripedAwningTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function generateAsphaltSurface(
-  S: number,
-  seed: number,
-  baseRgb: [number, number, number],
-  majorLines: boolean
-): {
-  map: THREE.CanvasTexture;
+export type RoadMarkingStyle =
+  | 'local'
+  | 'major2'
+  | 'major4'
+  | 'oneway1'
+  | 'oneway2'
+  | 'oneway3';
+
+interface SharedAsphaltBase {
+  baseCanvas: HTMLCanvasElement;
   roughnessMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
-} {
+}
+
+let cachedAsphaltBase: SharedAsphaltBase | null = null;
+
+function getSharedAsphaltBase(): SharedAsphaltBase {
+  if (cachedAsphaltBase) return cachedAsphaltBase;
+
+  const S = 512;
+  const seed = 4241;
+  const [br, bg, bb] = [50, 54, 60];
+
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
@@ -1922,9 +1935,8 @@ function generateAsphaltSurface(
   const bd = bImg.data;
 
   const rand = seededRand(seed);
-  const [br, bg, bb] = baseRgb;
 
-  // 1. Continuous multi-octave weathered asphalt aggregate + mineral stone flecks + wheel-track wear
+  // 1. Continuous multi-octave weathered asphalt aggregate + mineral stone flecks + wheel-track wear (computed ONCE!)
   for (let y = 0; y < S; y++) {
     const v = y / S;
     for (let x = 0; x < S; x++) {
@@ -1934,23 +1946,18 @@ function generateAsphaltSurface(
       const grain = (rand() - 0.5) * 26;
       const speck = rand();
 
-      // Polished darker tire ruts in both travel lanes
       const dL = Math.abs(u - 0.27);
       const dR = Math.abs(u - 0.73);
-      const rut = Math.max(0, 1 - dL * 7.2) + Math.max(0, 1 - dR * 7.2);
-      // Faint oil/grease center-lane darkening
-      const oil = Math.max(0, 1 - Math.abs(u - 0.27) * 18) * 0.5 + Math.max(0, 1 - Math.abs(u - 0.73) * 18) * 0.5;
-      // Gutter edge darkening next to curbs
+      const rut = Math.max(0, 1 - dL * 7.5) + Math.max(0, 1 - dR * 7.5);
+      const oil = Math.max(0, 1 - dL * 18) * 0.45 + Math.max(0, 1 - dR * 18) * 0.45;
       const gutter = Math.max(0, 1 - u * 16) + Math.max(0, 1 - (1 - u) * 16);
 
-      let lumShift = (macro - 0.5) * 26 + (med - 0.5) * 18 + grain - rut * 12 - oil * 5 - gutter * 16;
+      let lumShift = (macro - 0.5) * 26 + (med - 0.5) * 18 + grain - rut * 10 - oil * 4.5 - gutter * 16;
       let warm = 0;
       if (speck > 0.945) {
-        // Pale granite/quartz mineral aggregate flecks in Massachusetts asphalt
         lumShift += 34;
         warm = 4;
       } else if (speck < 0.045) {
-        // Dark basalt binder pit
         lumShift -= 22;
       }
 
@@ -1960,14 +1967,12 @@ function generateAsphaltSurface(
       d[idx + 2] = Math.max(14, Math.min(235, Math.round(bb + lumShift)));
       d[idx + 3] = 255;
 
-      // PBR Roughness: coarse stone aggregate is matte (~205), polished tire ruts slightly sleeker (~155)
-      const rough = Math.max(96, Math.min(242, Math.round(208 - rut * 42 + (med - 0.5) * 34 + (speck > 0.95 ? -24 : 0))));
+      const rough = Math.max(96, Math.min(242, Math.round(208 - rut * 36 + (med - 0.5) * 34 + (speck > 0.95 ? -24 : 0))));
       rd[idx] = rough;
       rd[idx + 1] = rough;
       rd[idx + 2] = rough;
       rd[idx + 3] = 255;
 
-      // Heightmap: coarse asphalt pebbles for tangent-space normal relief
       const hVal = Math.max(15, Math.min(245, Math.round(128 + (med - 0.5) * 76 + grain * 1.6 + (speck > 0.94 ? 38 : speck < 0.05 ? -36 : 0))));
       bd[idx] = hVal;
       bd[idx + 1] = hVal;
@@ -1979,14 +1984,13 @@ function generateAsphaltSurface(
   rctx.putImageData(rImg, 0, 0);
   bctx.putImageData(bImg, 0, 0);
 
-  // 2. Realistic weathered New England black tar-sealed pavement cracks (glossy tar in roughnessMap!)
-  const crackCount = majorLines ? 6 : 5;
-  for (let i = 0; i < crackCount; i++) {
+  // 2. Weathered New England black tar-sealed pavement cracks
+  for (let i = 0; i < 6; i++) {
     let cx = 42 + rand() * (S - 84);
     let cy = rand() * S;
     ctx.strokeStyle = 'rgba(13, 15, 19, 0.72)';
     ctx.lineWidth = 2.1;
-    rctx.strokeStyle = 'rgba(42, 42, 42, 0.85)'; // tar sealant catches sunlight sheen!
+    rctx.strokeStyle = 'rgba(42, 42, 42, 0.85)';
     rctx.lineWidth = 3.2;
     bctx.strokeStyle = '#363636';
     bctx.lineWidth = 2.0;
@@ -2009,8 +2013,8 @@ function generateAsphaltSurface(
     bctx.stroke();
   }
 
-  // 3. Subtle coastal damp-sheen variation patches (natural specular variation, not wet mirror puddles)
-  for (let i = 0; i < (majorLines ? 12 : 7); i++) {
+  // 3. Subtle coastal damp-sheen variation patches
+  for (let i = 0; i < 10; i++) {
     const px = 48 + rand() * (S - 96);
     const py = rand() * S;
     const rad = 28 + rand() * 58;
@@ -2021,42 +2025,6 @@ function generateAsphaltSurface(
     rctx.fillStyle = g;
     rctx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
   }
-
-  // 4. Painted lane markings (with subtle asphalt aggregate wear so paint looks real, not stickers!)
-  const drawWeatheredStripe = (x0: number, w: number, col: string) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(x0, 0, w, S);
-    rctx.fillStyle = '#a0a0a0';
-    rctx.fillRect(x0, 0, w, S);
-    for (let k = 0; k < 220; k++) {
-      const px = x0 + rand() * w;
-      const py = rand() * S;
-      ctx.fillStyle = `rgba(${br},${bg},${bb},${(0.18 + rand() * 0.32).toFixed(2)})`;
-      ctx.fillRect(px, py, 1.5 + rand() * 1.5, 1.5 + rand() * 2.5);
-    }
-  };
-
-  if (majorLines) {
-    // Crisp white edge fog lines + Massachusetts double-yellow center line
-    drawWeatheredStripe(18, 7, 'rgba(238, 240, 242, 0.86)');
-    drawWeatheredStripe(S - 25, 7, 'rgba(238, 240, 242, 0.86)');
-    drawWeatheredStripe(S / 2 - 10, 6, 'rgba(235, 184, 48, 0.92)');
-    drawWeatheredStripe(S / 2 + 4, 6, 'rgba(235, 184, 48, 0.92)');
-  } else {
-    // Subtle granite curb lip strip along quiet residential edges
-    ctx.fillStyle = '#9a968e';
-    ctx.fillRect(0, 0, 7, S);
-    ctx.fillRect(S - 7, 0, 7, S);
-    bctx.fillStyle = '#d4d4d4';
-    bctx.fillRect(0, 0, 7, S);
-    bctx.fillRect(S - 7, 0, 7, S);
-  }
-
-  const map = new THREE.CanvasTexture(c);
-  map.wrapS = THREE.ClampToEdgeWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 12;
 
   const roughnessMap = new THREE.CanvasTexture(rc);
   roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
@@ -2073,7 +2041,91 @@ function generateAsphaltSurface(
     THREE.RepeatWrapping
   );
 
-  return { map, roughnessMap, bumpMap, normalMap };
+  cachedAsphaltBase = { baseCanvas: c, roughnessMap, bumpMap, normalMap };
+  return cachedAsphaltBase;
+}
+
+export function createRoadMarkingTexture(style: RoadMarkingStyle): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} {
+  const base = getSharedAsphaltBase();
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(base.baseCanvas, 0, 0);
+
+  // Subtle brightness lift for quiet local residential streets
+  if (style === 'local') {
+    ctx.fillStyle = 'rgba(210, 218, 230, 0.07)';
+    ctx.fillRect(0, 0, S, S);
+  }
+
+  const rand = seededRand(style.length * 977 + style.charCodeAt(style.length - 1) * 31);
+  const drawWeatheredStripe = (x0: number, w: number, col: string, yStart = 0, yLen = S) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x0, yStart, w, yLen);
+    const wearN = Math.round((yLen / S) * 160);
+    for (let k = 0; k < wearN; k++) {
+      const px = x0 + rand() * w;
+      const py = yStart + rand() * yLen;
+      ctx.fillStyle = `rgba(48,52,58,${(0.16 + rand() * 0.26).toFixed(2)})`;
+      ctx.fillRect(px, py, 1.4 + rand() * 1.4, 1.4 + rand() * 2.2);
+    }
+  };
+  const drawDashedLane = (centerX: number, w: number, col: string) => {
+    drawWeatheredStripe(centerX - w * 0.5, w, col, 48, 134);
+  };
+
+  const WHITE_LINE = 'rgba(241, 243, 245, 0.90)';
+  const YELLOW_LINE = 'rgba(239, 186, 44, 0.95)';
+
+  if (style === 'major2') {
+    drawWeatheredStripe(16, 6.5, WHITE_LINE);
+    drawWeatheredStripe(S - 22.5, 6.5, WHITE_LINE);
+    drawWeatheredStripe(S / 2 - 9.5, 5.8, YELLOW_LINE);
+    drawWeatheredStripe(S / 2 + 3.7, 5.8, YELLOW_LINE);
+  } else if (style === 'major4') {
+    drawWeatheredStripe(13, 5.5, WHITE_LINE);
+    drawWeatheredStripe(S - 18.5, 5.5, WHITE_LINE);
+    drawDashedLane(S * 0.265, 5.2, WHITE_LINE);
+    drawDashedLane(S * 0.735, 5.2, WHITE_LINE);
+    drawWeatheredStripe(S / 2 - 8.5, 5.2, YELLOW_LINE);
+    drawWeatheredStripe(S / 2 + 3.3, 5.2, YELLOW_LINE);
+  } else if (style === 'oneway1') {
+    drawWeatheredStripe(16, 6.5, YELLOW_LINE);
+    drawWeatheredStripe(S - 22.5, 6.5, WHITE_LINE);
+  } else if (style === 'oneway2') {
+    drawWeatheredStripe(14, 6.5, YELLOW_LINE);
+    drawDashedLane(S * 0.5, 6.0, WHITE_LINE);
+    drawWeatheredStripe(S - 20.5, 6.5, WHITE_LINE);
+  } else if (style === 'oneway3') {
+    drawWeatheredStripe(12, 6.0, YELLOW_LINE);
+    drawDashedLane(S * 0.34, 5.5, WHITE_LINE);
+    drawDashedLane(S * 0.66, 5.5, WHITE_LINE);
+    drawWeatheredStripe(S - 18, 6.0, WHITE_LINE);
+  } else {
+    ctx.fillStyle = '#9a968e';
+    ctx.fillRect(0, 0, 7, S);
+    ctx.fillRect(S - 7, 0, 7, S);
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.ClampToEdgeWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+
+  return {
+    map,
+    roughnessMap: base.roughnessMap,
+    bumpMap: base.bumpMap,
+    normalMap: base.normalMap,
+  };
 }
 
 export function createRoadAsphaltTexture(): {
@@ -2082,7 +2134,7 @@ export function createRoadAsphaltTexture(): {
   bumpMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
 } {
-  return generateAsphaltSurface(512, 4241, [48, 52, 58], true);
+  return createRoadMarkingTexture('major2');
 }
 
 export function createSidewalkTexture(): {
@@ -2558,7 +2610,7 @@ export function createResidentialAsphaltTexture(): {
   bumpMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
 } {
-  return generateAsphaltSurface(512, 4819, [58, 62, 68], false);
+  return createRoadMarkingTexture('local');
 }
 
 /**
