@@ -3,6 +3,11 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { REVERE_CITY, RoadData, getEffectiveRoadWidth } from '../data/revereCity';
 import { assetManager } from './assetManager';
 import { TrafficControlState } from './trafficAndSigns';
+import {
+  NPC_CAR_FLEET,
+  buildTrafficCarMeshFromAsset,
+  loadNormalizedCarAsset,
+} from './npcVehicleFleet';
 
 export interface TrafficCar {
   mesh: THREE.Group;
@@ -328,6 +333,59 @@ export class TrafficSystem {
           action.play();
           car.mixer = mixer;
         }
+      }
+    });
+
+    // Upgrade 100% of passenger NPC traffic cars (sedans, SUVs, pickups, hatchbacks, minivans)
+    // to our 9 downloaded realistic CC0 3D GLB models while keeping working rear brake lights!
+    void Promise.all(NPC_CAR_FLEET.map((spec) => loadNormalizedCarAsset(spec))).then((assets) => {
+      const validAssets = assets.filter((a): a is NonNullable<typeof a> => a !== null);
+      if (validAssets.length === 0) return;
+
+      const sedanAssets = validAssets.filter((a) => !a.spec.isSuv);
+      const suvAssets = validAssets.filter((a) => a.spec.isSuv);
+
+      let sedanCursor = 0;
+      let suvCursor = 0;
+      for (let i = 0; i < this.cars.length; i++) {
+        const car = this.cars[i];
+        if (car.isBus || car.isTruck) continue;
+
+        const pool = car.isSuv && suvAssets.length > 0
+          ? suvAssets
+          : !car.isSuv && sedanAssets.length > 0
+            ? sedanAssets
+            : validAssets;
+        const idx = car.isSuv ? suvCursor++ : sedanCursor++;
+        const chosen = pool[idx % pool.length];
+
+        const { group: glbGroup, shadowMeshes } = buildTrafficCarMeshFromAsset(
+          chosen,
+          car.lastShadowOn
+        );
+        glbGroup.position.set(0, 0.14, 0);
+
+        // Attach crisp rear taillight/brake-light lenses matched to this GLB's exact rear dimensions
+        const tlParts: THREE.BufferGeometry[] = [];
+        const tailZ = chosen.length * 0.492;
+        const tailY = chosen.height * 0.48;
+        const tailX = chosen.width * 0.33;
+        for (const side of [-1, 1]) {
+          const tBox = new THREE.BoxGeometry(0.34, 0.11, 0.06);
+          tBox.translate(side * tailX, tailY, tailZ);
+          tlParts.push(tBox);
+        }
+        const tlGeom = mergeGeometries(tlParts, false)!;
+        tlParts.forEach((g) => g.dispose());
+        const brakeMesh = new THREE.Mesh(tlGeom, car.isBraking ? this.brakeMat : this.tailMat);
+        glbGroup.add(brakeMesh);
+
+        car.mesh.remove(car.bodyHolder);
+        car.bodyHolder = glbGroup;
+        car.taillightMesh = brakeMesh;
+        car.shadowMeshes = shadowMeshes;
+        car.colorHex = chosen.spec.colorHex;
+        car.mesh.add(glbGroup);
       }
     });
 

@@ -43,6 +43,8 @@ import {
   isTwoHalfCommercialStyle,
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
+import { buildRevereParkingLots, REVERE_PARKING_LOTS } from './parkingBuilder';
+import { NPC_CAR_FLEET, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import {
   BuiltBasketballCourt,
   BuiltTennisCourt,
@@ -2526,61 +2528,195 @@ function buildParkedCars(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
-  chunkMgr: SpatialChunkManager
+  chunkMgr: SpatialChunkManager,
+  lotCarSpots: [number, number, number][] = []
 ): ParkedCarSpot[] {
-  const spots: [number, number, number][] = [];
-  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
+  const streetSpots: [number, number, number][] = [];
+  const curbLineBuf = createBuffers();
+  let rng = 4219;
+  const nextRand = () => {
+    rng = (rng * 1664525 + 1013904223) >>> 0;
+    return rng / 4294967296;
+  };
+
+  // Helper to paint subtle white parallel-parking curb bay ticks along Broadway & Revere Beach Blvd
+  const pushParkingTick = (x0: number, z0: number, x1: number, z1: number, w = 0.11, y = 0.148) => {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.2) return;
+    const hw = w * 0.5;
+    const nx = (-dz / len) * hw;
+    const nz = (dx / len) * hw;
+    const base = curbLineBuf.positions.length / 3;
+    curbLineBuf.positions.push(
+      x0 - nx, y, z0 - nz,
+      x0 + nx, y, z0 + nz,
+      x1 + nx, y, z1 + nz,
+      x1 - nx, y, z1 - nz
+    );
+    curbLineBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+    curbLineBuf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    const ax = (x0 + nx) - (x0 - nx);
+    const az = (z0 + nz) - (z0 - nz);
+    const bx = (x1 + nx) - (x0 - nx);
+    const bz = (z1 + nz) - (z0 - nz);
+    if (az * bx - ax * bz >= 0) {
+      curbLineBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    } else {
+      curbLineBuf.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    }
+  };
+
+  const MAX_STREET_CARS = 620;
+  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && streetSpots.length < MAX_STREET_CARS; rIdx++) {
     const road = REVERE_CITY.roads[rIdx];
     const effW = getEffectiveRoadWidth(road);
-    if (effW < 7.2) continue;
-    const isBeachBlvd = road.t === 0 && road.n.toLowerCase().includes('revere beach') && effW >= 14.5;
+    if (effW < 6.4) continue;
+    const nameLow = road.n.toLowerCase();
+    const isBeachBlvd = road.t === 0 && nameLow.includes('revere beach') && effW >= 14.0;
     if (road.t === 0 && !isBeachBlvd) continue;
+    const isPaintedCorridor =
+      isBeachBlvd ||
+      nameLow.includes('broadway') ||
+      nameLow.includes('shirley ave') ||
+      nameLow.includes('ocean ave');
+
+    // Narrow side streets (6.4–8.2m) park on 1 curb side; wider streets park on both curbs!
+    const sides: (1 | -1)[] = effW >= 8.2 ? [1, -1] : [rIdx % 2 === 0 ? 1 : -1];
     const pts = road.p;
-    for (let i = 0; i < pts.length - 1 && spots.length < 340; i += 2) {
+
+    for (let i = 0; i < pts.length - 1 && streetSpots.length < MAX_STREET_CARS; i++) {
       const a = pts[i];
       const b = pts[i + 1];
       const dx = b[0] - a[0];
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz);
-      if (len < 22) continue;
-      const nx = -dz / len;
-      const nz = dx / len;
-      const offset = effW * 0.5 - 1.15;
-      const side = spots.length % 2 === 0 ? 1 : -1;
-      const px = (a[0] + b[0]) * 0.5 + nx * offset * side;
-      const pz = (a[1] + b[1]) * 0.5 + nz * offset * side;
-      if (roadGrid.isNearOtherRoad(px, pz, rIdx, 10.5)) continue;
-      if (collider.resolveCircle(px, pz, 1.6).hit) continue;
-      spots.push([px, pz, Math.atan2(dx, -dz) + (side < 0 ? Math.PI : 0)]);
+      if (len < 16) continue;
+      const ux = dx / len;
+      const uz = dz / len;
+      const nx = -uz;
+      const nz = ux;
+      const offset = effW * 0.5 - 1.12;
+
+      for (const side of sides) {
+        // Keep 9m clear of intersections/crosswalks at both segment ends
+        let dist = 9.0 + nextRand() * 3.0;
+        const maxDist = len - 9.0;
+        while (dist < maxDist && streetSpots.length < MAX_STREET_CARS) {
+          const px = a[0] + ux * dist + nx * offset * side;
+          const pz = a[1] + uz * dist + nz * offset * side;
+
+          if (
+            !roadGrid.isNearOtherRoad(px, pz, rIdx, 10.5) &&
+            !collider.resolveCircle(px, pz, 1.55).hit
+          ) {
+            // Paint crisp parallel-parking bay tick marks on Broadway / Revere Beach Blvd / Shirley Ave
+            if (isPaintedCorridor) {
+              const curbOff = effW * 0.5 - 0.18;
+              const laneOff = effW * 0.5 - 2.25;
+              const tickDist = dist - 3.2;
+              if (tickDist > 6.5) {
+                pushParkingTick(
+                  a[0] + ux * tickDist + nx * curbOff * side,
+                  a[1] + uz * tickDist + nz * curbOff * side,
+                  a[0] + ux * tickDist + nx * laneOff * side,
+                  a[1] + uz * tickDist + nz * laneOff * side
+                );
+                // Short L-corner longitudinal dash marking outer stall line
+                pushParkingTick(
+                  a[0] + ux * (tickDist - 0.55) + nx * laneOff * side,
+                  a[1] + uz * (tickDist - 0.55) + nz * laneOff * side,
+                  a[0] + ux * (tickDist + 0.55) + nx * laneOff * side,
+                  a[1] + uz * (tickDist + 0.55) + nz * laneOff * side
+                );
+              }
+            }
+
+            // Natural Revere curb occupancy (~64% full so rows look realistic with open spaces!)
+            if (nextRand() < 0.64) {
+              const hdg = Math.atan2(ux, -uz) + (side < 0 ? Math.PI : 0);
+              streetSpots.push([px, pz, hdg]);
+            }
+          }
+          // Standard parallel parking bay pitch (~6.8m..8.6m)
+          dist += isPaintedCorridor ? 7.0 : 7.4 + nextRand() * 2.2;
+        }
+      }
     }
   }
 
-  if (spots.length === 0) return [];
+  // Render painted Broadway / Beach Blvd parallel parking bay ticks (spatially chunked!)
+  if (curbLineBuf.indices.length > 0) {
+    buildChunkedBufferMeshes(
+      curbLineBuf,
+      new THREE.MeshStandardMaterial({
+        color: 0xe8edf3,
+        roughness: 0.72,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+      parent,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 280, maxDist: 260, receiveShadow: true }
+    );
+  }
 
-  const { bodyGeom, cabinGeom, wheelsGeom } = createContouredCarGeometry();
-  const palette = [
-    0xdbe2ea, 0x263140, 0xf1f5f9, 0x1d3c6e, 0x8c2424,
-    0x334155, 0x4b5d4e, 0x94a3b8, 0x181c22, 0xb45309,
+  const allSpots: { x: number; z: number; ang: number; y: number }[] = [
+    ...streetSpots.map(([x, z, ang]) => ({ x, z, ang, y: 0.14 })),
+    ...lotCarSpots.map(([x, z, ang]) => ({ x, z, ang, y: 0.07 })),
   ];
+
+  if (allSpots.length === 0) return [];
+
   const parkedCars: ParkedCarSpot[] = [];
-  const placements: InstancedPlacement[] = spots.map(([x, z, ang], i) => {
-    const isSuv = i % 3 === 0;
-    const sc = isSuv ? 1.04 : 0.98;
-    const sy = isSuv ? 1.14 : 0.96;
-    const colorHex = palette[i % palette.length];
-    parkedCars.push({ x, z, heading: ang, colorHex, isSuv });
-    return {
-      x,
-      y: 0.12,
-      z,
-      ry: -ang,
+  const fallbackPlacements: InstancedPlacement[] = [];
+  const glbPlacementsByFleet = new Map<number, InstancedPlacement[]>();
+
+  for (let i = 0; i < allSpots.length; i++) {
+    const sp = allSpots[i];
+    // Deterministic hash across all 9 downloaded CC0 realistic vehicle archetypes
+    const fleetIdx = (i * 7 + Math.abs(Math.round(sp.x + sp.z))) % NPC_CAR_FLEET.length;
+    const spec = NPC_CAR_FLEET[fleetIdx];
+    parkedCars.push({
+      x: sp.x,
+      z: sp.z,
+      heading: sp.ang,
+      colorHex: spec.colorHex,
+      isSuv: spec.isSuv,
+    });
+
+    const glbList = glbPlacementsByFleet.get(fleetIdx) ?? [];
+    glbList.push({
+      x: sp.x,
+      y: sp.y,
+      z: sp.z,
+      ry: -sp.ang,
+      sx: 1,
+      sy: 1,
+      sz: 1,
+    });
+    glbPlacementsByFleet.set(fleetIdx, glbList);
+
+    const sc = spec.isSuv ? 1.04 : 0.98;
+    const sy = spec.isSuv ? 1.14 : 0.96;
+    fallbackPlacements.push({
+      x: sp.x,
+      y: sp.y,
+      z: sp.z,
+      ry: -sp.ang,
       sx: sc,
       sy,
       sz: sc,
-      colorHex,
-    };
-  });
+      colorHex: spec.colorHex,
+    });
+  }
 
+  // Instant frame-0 procedural fallback group (automatically hidden once real 3D GLB car fleet mounts!)
+  const fallbackGroup = new THREE.Group();
+  parent.add(fallbackGroup);
+  const { bodyGeom, cabinGeom, wheelsGeom } = createContouredCarGeometry();
   buildChunkedInstancedMesh(
     bodyGeom,
     new THREE.MeshPhysicalMaterial({
@@ -2589,10 +2725,10 @@ function buildParkedCars(
       clearcoat: 0.9,
       clearcoatRoughness: 0.08,
     }),
-    placements,
-    parent,
+    fallbackPlacements,
+    fallbackGroup,
     chunkMgr,
-    { chunkSize: 360, maxDist: 340, shadowDist: 105, castShadow: true, receiveShadow: true, useColors: true }
+    { chunkSize: 220, maxDist: 235, shadowDist: 82, castShadow: true, receiveShadow: true, useColors: true }
   );
   buildChunkedInstancedMesh(
     cabinGeom,
@@ -2602,19 +2738,23 @@ function buildParkedCars(
       metalness: 0.78,
       clearcoat: 1.0,
     }),
-    placements,
-    parent,
+    fallbackPlacements,
+    fallbackGroup,
     chunkMgr,
-    { chunkSize: 360, maxDist: 340 }
+    { chunkSize: 220, maxDist: 235 }
   );
   buildChunkedInstancedMesh(
     wheelsGeom,
     new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.88 }),
-    placements,
-    parent,
+    fallbackPlacements,
+    fallbackGroup,
     chunkMgr,
-    { chunkSize: 360, maxDist: 260 }
+    { chunkSize: 220, maxDist: 200 }
   );
+
+  // Mount 100% downloaded realistic CC0 3D car GLBs across all street & parking-lot spots!
+  mountChunkedParkedGlbFleet(glbPlacementsByFleet, parent, fallbackGroup, chunkMgr);
+
   return parkedCars;
 }
 
@@ -2854,43 +2994,90 @@ function buildStreetlights(
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager
 ): THREE.MeshBasicMaterial {
-  // Store [x, z, rotY_pointing_into_road]
-  const lampPositions: [number, number, number][] = [];
+  const beachLampPositions: [number, number, number][] = [];
+  const arterialLampPositions: [number, number, number][] = [];
+  const residentialPolePositions: [number, number, number][] = [];
+
   for (const road of REVERE_CITY.roads) {
-    if (road.t > 1) continue;
     const pts = road.p;
     const halfW = getEffectiveRoadWidth(road) * 0.5;
     let accum = 0;
-    const spacing = road.t === 0 ? 52 : 40;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const ax = pts[i][0];
-      const az = pts[i][1];
-      const bx = pts[i + 1][0];
-      const bz = pts[i + 1][1];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const len = Math.hypot(dx, dz);
-      if (len < 1) continue;
-      const nx = -dz / len;
-      const nz = dx / len;
-      const offset = halfW + 1.5;
 
-      let d = spacing - (accum % spacing);
-      while (d < len && lampPositions.length < 750) {
-        const t = d / len;
-        const side = lampPositions.length % 2 === 0 ? 1 : -1;
-        const lx = ax + dx * t + nx * offset * side;
-        const lz = az + dz * t + nz * offset * side;
-        if (roadGrid.minCurbClearance(lx, lz) >= 0.7 && !collider.resolveCircle(lx, lz, 0.6).hit) {
-          // Point mast arm inward toward road centerline: (-nx * side, -nz * side)
-          const inX = -nx * side;
-          const inZ = -nz * side;
-          const armRotY = Math.atan2(inX, inZ);
-          lampPositions.push([lx, lz, armRotY]);
+    if (road.t <= 1) {
+      const spacing = road.t === 0 ? 50 : 40;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const ax = pts[i][0];
+        const az = pts[i][1];
+        const bx = pts[i + 1][0];
+        const bz = pts[i + 1][1];
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dz);
+        if (len < 1) continue;
+        const nx = -dz / len;
+        const nz = dx / len;
+        const offset = halfW + 1.5;
+
+        let d = spacing - (accum % spacing);
+        while (d < len && beachLampPositions.length + arterialLampPositions.length < 780) {
+          const t = d / len;
+          const totalPlaced = beachLampPositions.length + arterialLampPositions.length;
+          const side = totalPlaced % 2 === 0 ? 1 : -1;
+          const lx = ax + dx * t + nx * offset * side;
+          const lz = az + dz * t + nz * offset * side;
+          if (roadGrid.minCurbClearance(lx, lz) >= 0.7 && !collider.resolveCircle(lx, lz, 0.6).hit) {
+            const inX = -nx * side;
+            const inZ = -nz * side;
+            const armRotY = Math.atan2(inX, inZ);
+            // Ornate Victorian coastal lamps belong STRICTLY along Revere Beach Blvd / Ocean Ave waterfront!
+            const isRevereBeachPromenade =
+              lx >= getCoastXAtZ(lz) - 115 && lz >= -1650 && lz <= 1650;
+            if (isRevereBeachPromenade) {
+              beachLampPositions.push([lx, lz, armRotY]);
+            } else {
+              arterialLampPositions.push([lx, lz, armRotY]);
+            }
+          }
+          d += spacing;
         }
-        d += spacing;
+        accum += len;
       }
-      accum += len;
+    } else if (road.t === 2 && residentialPolePositions.length < 520) {
+      // Authentic New England treated-wood utility poles along residential side streets
+      const spacing = 48;
+      for (let i = 0; i < pts.length - 1 && residentialPolePositions.length < 520; i++) {
+        const ax = pts[i][0];
+        const az = pts[i][1];
+        const bx = pts[i + 1][0];
+        const bz = pts[i + 1][1];
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dz);
+        if (len < 12) continue;
+        const nx = -dz / len;
+        const nz = dx / len;
+        const offset = halfW + 1.35;
+
+        let d = spacing - (accum % spacing);
+        while (d < len && residentialPolePositions.length < 520) {
+          const t = d / len;
+          const side = 1;
+          const lx = ax + dx * t + nx * offset * side;
+          const lz = az + dz * t + nz * offset * side;
+          const isBeach = lx >= getCoastXAtZ(lz) - 115 && lz >= -1650 && lz <= 1650;
+          if (
+            !isBeach &&
+            roadGrid.minCurbClearance(lx, lz) >= 0.65 &&
+            !collider.resolveCircle(lx, lz, 0.6).hit
+          ) {
+            const inX = -nx * side;
+            const inZ = -nz * side;
+            residentialPolePositions.push([lx, lz, Math.atan2(inX, inZ)]);
+          }
+          d += spacing;
+        }
+        accum += len;
+      }
     }
   }
 
@@ -2906,111 +3093,179 @@ function buildStreetlights(
     depthWrite: false,
   });
 
-  if (lampPositions.length === 0) return lampPoolMat;
+  // 1. Inland Arterials & Broadway: Authentic Massachusetts galvanized steel cantilevered cobra-head street poles
+  if (arterialLampPositions.length > 0) {
+    const poleBuf = createBuffers();
+    const idMat = new THREE.Matrix4();
+    const baseCyl = new THREE.CylinderGeometry(0.17, 0.22, 0.72, 8);
+    baseCyl.translate(0, 0.36, 0);
+    appendGeometryToBuffers(poleBuf, baseCyl, idMat);
+    baseCyl.dispose();
 
-  // Authentic New England galvanized steel pole + pedestal base + curved cobra mast arm + luminaire hood
-  const poleBuf = createBuffers();
-  const idMat = new THREE.Matrix4();
-  const baseCyl = new THREE.CylinderGeometry(0.16, 0.21, 0.75, 8);
-  baseCyl.translate(0, 0.375, 0);
-  appendGeometryToBuffers(poleBuf, baseCyl, idMat);
-  baseCyl.dispose();
+    const shaft = new THREE.CylinderGeometry(0.082, 0.138, 7.6, 8);
+    shaft.translate(0, 4.0, 0);
+    appendGeometryToBuffers(poleBuf, shaft, idMat);
+    shaft.dispose();
 
-  const shaft = new THREE.CylinderGeometry(0.085, 0.135, 7.2, 8);
-  shaft.translate(0, 3.8, 0);
-  appendGeometryToBuffers(poleBuf, shaft, idMat);
-  shaft.dispose();
+    const arm1 = new THREE.CylinderGeometry(0.048, 0.06, 1.45, 6);
+    arm1.rotateX(Math.PI * 0.36);
+    arm1.translate(0, 7.72, 0.65);
+    appendGeometryToBuffers(poleBuf, arm1, idMat);
+    arm1.dispose();
 
-  // Rising bracket arm extending +Z toward road
-  const arm1 = new THREE.CylinderGeometry(0.048, 0.06, 1.35, 6);
-  arm1.rotateX(Math.PI * 0.36);
-  arm1.translate(0, 7.35, 0.62);
-  appendGeometryToBuffers(poleBuf, arm1, idMat);
-  arm1.dispose();
+    const arm2 = new THREE.CylinderGeometry(0.042, 0.048, 1.2, 6);
+    arm2.rotateX(Math.PI * 0.46);
+    arm2.translate(0, 8.1, 1.72);
+    appendGeometryToBuffers(poleBuf, arm2, idMat);
+    arm2.dispose();
 
-  const arm2 = new THREE.CylinderGeometry(0.042, 0.048, 1.15, 6);
-  arm2.rotateX(Math.PI * 0.46);
-  arm2.translate(0, 7.72, 1.65);
-  appendGeometryToBuffers(poleBuf, arm2, idMat);
-  arm2.dispose();
+    const hood = new THREE.BoxGeometry(0.38, 0.14, 0.92);
+    hood.translate(0, 8.2, 2.42);
+    appendGeometryToBuffers(poleBuf, hood, idMat);
+    hood.dispose();
 
-  // Sleek aerodynamic cobra-head housing
-  const hood = new THREE.BoxGeometry(0.38, 0.14, 0.88);
-  hood.translate(0, 7.82, 2.32);
-  appendGeometryToBuffers(poleBuf, hood, idMat);
-  hood.dispose();
+    const poleGeom = finalizeGeometry(poleBuf);
+    const lensGeom = new THREE.BoxGeometry(0.28, 0.06, 0.56);
+    lensGeom.translate(0, 8.11, 2.44);
 
-  const poleGeom = finalizeGeometry(poleBuf);
-  const lensGeom = new THREE.BoxGeometry(0.28, 0.06, 0.56);
-  lensGeom.translate(0, 7.73, 2.34);
+    buildChunkedInstancedMesh(
+      poleGeom,
+      new THREE.MeshStandardMaterial({ color: 0x7c8691, roughness: 0.38, metalness: 0.72 }),
+      arterialLampPositions.map(([x, z, ang]) => ({ x, y: SIDEWALK_HEIGHT, z, ry: ang })),
+      parent,
+      chunkMgr,
+      { chunkSize: 340, maxDist: 420 }
+    );
+    buildChunkedInstancedMesh(
+      lensGeom,
+      lampGlowMaterial,
+      arterialLampPositions.map(([x, z, ang]) => ({ x, y: SIDEWALK_HEIGHT, z, ry: ang })),
+      parent,
+      chunkMgr,
+      { chunkSize: 340, maxDist: 460 }
+    );
+  }
 
-  const polesFallback = new THREE.Group();
-  parent.add(polesFallback);
-  buildChunkedInstancedMesh(
-    poleGeom,
-    new THREE.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.42, metalness: 0.78 }),
-    lampPositions.map(([x, z, ang]) => ({ x, y: 0, z, ry: ang })),
-    polesFallback,
-    chunkMgr,
-    { chunkSize: 380, maxDist: 480 }
-  );
-  buildChunkedInstancedMesh(
-    lensGeom,
-    lampGlowMaterial,
-    lampPositions.map(([x, z, ang]) => ({ x, y: 0, z, ry: ang })),
-    parent,
-    chunkMgr,
-    { chunkSize: 380, maxDist: 520 }
-  );
-  const poolGeom = new THREE.PlaneGeometry(14.5, 14.5);
-  poolGeom.rotateX(-Math.PI / 2);
-  buildChunkedInstancedMesh(
-    poolGeom,
-    lampPoolMat,
-    lampPositions.map(([x, z, ang]) => ({
-      x: x + Math.sin(ang) * 2.3,
-      y: 0.17,
-      z: z + Math.cos(ang) * 2.3,
-    })),
-    parent,
-    chunkMgr,
-    { chunkSize: 380, maxDist: 380 }
-  );
+  // 2. Residential Neighborhood Side Streets: Authentic New England wooden utility poles + side cobra-head arms
+  if (residentialPolePositions.length > 0) {
+    const woodBuf = createBuffers();
+    const metalBuf = createBuffers();
+    const idMat = new THREE.Matrix4();
 
-  // Upgrade to Poly Haven CC0 urban street lamps (E3):
-  // Ornate lamp_01 along Revere Beach / coastal promenade & downtown, sleek lamp_02 along arterials!
-  const lamp01Spots: { x: number; y: number; z: number; rotY: number }[] = [];
-  const lamp02Spots: { x: number; y: number; z: number; rotY: number }[] = [];
-  lampPositions.forEach(([x, z, ang], i) => {
-    const isCoastalOrDowntown = x > 180 || (x < -900 && x > -1700 && z > 200 && z < 1550);
-    if (isCoastalOrDowntown || i % 3 === 0) {
-      lamp01Spots.push({ x, y: SIDEWALK_HEIGHT, z, rotY: ang });
-    } else {
-      lamp02Spots.push({ x, y: SIDEWALK_HEIGHT, z, rotY: ang });
-    }
-  });
-  if (lamp01Spots.length > 0) {
+    const timber = new THREE.CylinderGeometry(0.11, 0.16, 8.6, 7);
+    timber.translate(0, 4.3, 0);
+    appendGeometryToBuffers(woodBuf, timber, idMat);
+    timber.dispose();
+
+    // Horizontal timber utility crossarm near pole top (parallel to street = X axis)
+    const crossarm = new THREE.BoxGeometry(1.75, 0.12, 0.12);
+    crossarm.translate(0, 8.15, 0);
+    appendGeometryToBuffers(woodBuf, crossarm, idMat);
+    crossarm.dispose();
+
+    // Curved galvanized aluminum streetlamp mast arm cantilevered out toward road (+Z)
+    const armA = new THREE.CylinderGeometry(0.036, 0.044, 1.45, 6);
+    armA.rotateX(Math.PI * 0.40);
+    armA.translate(0, 6.72, 0.65);
+    appendGeometryToBuffers(metalBuf, armA, idMat);
+    armA.dispose();
+
+    const cobraHead = new THREE.BoxGeometry(0.32, 0.11, 0.74);
+    cobraHead.translate(0, 7.05, 1.52);
+    appendGeometryToBuffers(metalBuf, cobraHead, idMat);
+    cobraHead.dispose();
+
+    const resLens = new THREE.BoxGeometry(0.24, 0.05, 0.46);
+    resLens.translate(0, 6.98, 1.54);
+
+    const resPlacements = residentialPolePositions.map(([x, z, ang]) => ({
+      x,
+      y: SIDEWALK_HEIGHT,
+      z,
+      ry: ang,
+    }));
+    buildChunkedInstancedMesh(
+      finalizeGeometry(woodBuf),
+      new THREE.MeshStandardMaterial({ color: 0x5c4738, roughness: 0.9, metalness: 0.04 }),
+      resPlacements,
+      parent,
+      chunkMgr,
+      { chunkSize: 300, maxDist: 290 }
+    );
+    buildChunkedInstancedMesh(
+      finalizeGeometry(metalBuf),
+      new THREE.MeshStandardMaterial({ color: 0x8b949e, roughness: 0.42, metalness: 0.68 }),
+      resPlacements,
+      parent,
+      chunkMgr,
+      { chunkSize: 300, maxDist: 260 }
+    );
+    buildChunkedInstancedMesh(
+      resLens,
+      lampGlowMaterial,
+      resPlacements,
+      parent,
+      chunkMgr,
+      { chunkSize: 300, maxDist: 300 }
+    );
+  }
+
+  // 3. Revere Beach Coastal Promenade ONLY: Ornate Victorian cast-iron coastal lamps (street_lamp_01.glb)
+  if (beachLampPositions.length > 0) {
+    const beachFallback = new THREE.Group();
+    parent.add(beachFallback);
+    const bPole = new THREE.CylinderGeometry(0.09, 0.16, 6.4, 8);
+    bPole.translate(0, 3.2, 0);
+    buildChunkedInstancedMesh(
+      bPole,
+      new THREE.MeshStandardMaterial({ color: 0x252d36, roughness: 0.48, metalness: 0.7 }),
+      beachLampPositions.map(([x, z, ang]) => ({ x, y: SIDEWALK_HEIGHT, z, ry: ang })),
+      beachFallback,
+      chunkMgr,
+      { chunkSize: 340, maxDist: 420 }
+    );
+
+    const beachLens = new THREE.SphereGeometry(0.22, 8, 6);
+    beachLens.translate(0, 6.75, 0);
+    buildChunkedInstancedMesh(
+      beachLens,
+      lampGlowMaterial,
+      beachLampPositions.map(([x, z, ang]) => ({ x, y: SIDEWALK_HEIGHT, z, ry: ang })),
+      parent,
+      chunkMgr,
+      { chunkSize: 340, maxDist: 460 }
+    );
+
     upgradeInstancedGltfProp(
       './assets/polyhaven/models/street_lamp_01.glb',
-      7.4,
-      lamp01Spots,
+      7.2,
+      beachLampPositions.map(([x, z, ang]) => ({ x, y: SIDEWALK_HEIGHT, z, rotY: ang })),
       parent,
-      [polesFallback],
+      [beachFallback],
       chunkMgr,
-      { chunkSize: 380, maxDist: 420 }
+      { chunkSize: 340, maxDist: 420 }
     );
   }
-  if (lamp02Spots.length > 0) {
-    upgradeInstancedGltfProp(
-      './assets/polyhaven/models/street_lamp_02.glb',
-      7.4,
-      lamp02Spots,
+
+  // Soft warm night road-surface light pools under arterial & coastal streetlights
+  const poolTargets = [...arterialLampPositions, ...beachLampPositions];
+  if (poolTargets.length > 0) {
+    const poolGeom = new THREE.PlaneGeometry(14.5, 14.5);
+    poolGeom.rotateX(-Math.PI / 2);
+    buildChunkedInstancedMesh(
+      poolGeom,
+      lampPoolMat,
+      poolTargets.map(([x, z, ang]) => ({
+        x: x + Math.sin(ang) * 2.2,
+        y: 0.17,
+        z: z + Math.cos(ang) * 2.2,
+      })),
       parent,
-      [],
       chunkMgr,
-      { chunkSize: 380, maxDist: 420 }
+      { chunkSize: 340, maxDist: 360 }
     );
   }
+
   return lampPoolMat;
 }
 
@@ -3111,7 +3366,8 @@ function buildParkTrees(
   collider: SpatialColliderGrid,
   foliageTex: THREE.CanvasTexture,
   chunkMgr: SpatialChunkManager,
-  windTimeUniform: { value: number }
+  windTimeUniform: { value: number },
+  isInsideParkingLot?: (x: number, z: number) => boolean
 ): void {
   const spots: [number, number, number][] = [];
   let seed = 9001;
@@ -3124,6 +3380,7 @@ function buildParkTrees(
     if (isOceanCoordinate(x, z)) return false;
     if (x > getCoastXAtZ(z) - 45) return false;
     if (isInsideAthleticArea(x, z, 4.5)) return false;
+    if (isInsideParkingLot && isInsideParkingLot(x, z)) return false;
     if (roadGrid.minCurbClearance(x, z) < 3.4) return false;
     if (collider.resolveCircle(x, z, 2.5).hit) return false;
     return true;
@@ -3799,7 +4056,7 @@ function buildCheckpointGate(): THREE.Group {
  *   B = Paved urban / commercial lots (around storefronts, towers & brick apartments)
  */
 function createLandUseMaskTexture(worldW: number, worldD: number): THREE.CanvasTexture {
-  const S = 512;
+  const S = 1024;
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
@@ -3808,12 +4065,12 @@ function createLandUseMaskTexture(worldW: number, worldD: number): THREE.CanvasT
   const toX = (wx: number) => ((wx + worldW * 0.5) / worldW) * S;
   const toY = (wz: number) => ((wz + worldD * 0.5) / worldD) * S;
 
-  // Base Revere land: lush New England residential lawn grass!
-  ctx.fillStyle = 'rgb(0, 235, 25)';
+  // Base Revere land: cohesive New England residential lawn grass!
+  ctx.fillStyle = 'rgb(0, 235, 20)';
   ctx.fillRect(0, 0, S, S);
 
-  // Paved urban courtyards & parking lots around commercial plazas, towers, supermarkets & brick complexes
-  ctx.fillStyle = 'rgba(0, 12, 245, 0.82)';
+  // Paved urban courtyards & aprons around commercial plazas, towers, supermarkets & brick complexes
+  ctx.fillStyle = 'rgba(0, 12, 245, 0.85)';
   for (const b of REVERE_CITY.buildings) {
     const arch = b.a ?? 3;
     if (arch !== 0 && arch !== 1 && arch !== 5 && arch !== 8) continue;
@@ -3834,13 +4091,27 @@ function createLandUseMaskTexture(worldW: number, worldD: number): THREE.CanvasT
       }
       cx = (minX + maxX) * 0.5;
       cz = (minZ + maxZ) * 0.5;
-      radiusM = Math.max(maxX - minX, maxZ - minZ) * 0.58 + 32;
+      radiusM = Math.max(maxX - minX, maxZ - minZ) * 0.58 + 30;
     } else {
       continue;
     }
-    const rad = Math.max(2.4, (radiusM / worldW) * S);
+    const rad = Math.max(2.6, (radiusM / worldW) * S);
     ctx.beginPath();
     ctx.arc(toX(cx), toY(cz), rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Exact real OpenStreetMap Revere surface parking lots (crisp paved asphalt in distant LOD too!)
+  ctx.fillStyle = 'rgb(0, 0, 255)';
+  for (const lot of REVERE_PARKING_LOTS) {
+    const poly = lot.p;
+    if (poly.length < 3) continue;
+    ctx.beginPath();
+    ctx.moveTo(toX(poly[0][0]), toY(poly[0][1]));
+    for (let i = 1; i < poly.length; i++) {
+      ctx.lineTo(toX(poly[i][0]), toY(poly[i][1]));
+    }
+    ctx.closePath();
     ctx.fill();
   }
 
@@ -3870,12 +4141,12 @@ function createLandUseMaskTexture(worldW: number, worldD: number): THREE.CanvasT
     ctx.fill();
   }
 
-  // Continuous sandy beach ribbon following Revere's true 49-point coastline
+  // Continuous sandy beach ribbon strictly EAST of Revere Beach Blvd along the true shoreline
   ctx.beginPath();
   const steps = 64;
   for (let i = 0; i <= steps; i++) {
     const wz = -worldD * 0.5 + (worldD * i) / steps;
-    const wx = getCoastXAtZ(wz) - 44;
+    const wx = getCoastXAtZ(wz) - 18;
     if (i === 0) ctx.moveTo(toX(wx), toY(wz));
     else ctx.lineTo(toX(wx), toY(wz));
   }
@@ -3969,38 +4240,41 @@ export async function buildRevereWorld(
         `#include <map_fragment>
          vec2 wp = vGroundWorld.xz;
          if (uProceduralMode > 0.5) {
-           // Dual-scale rotated anti-tiling + MassGIS 2023 satellite-guided parking lot & driveway detection!
+           // Clean dual-scale PBR grass, sand & paved urban lots (eliminates noisy random aerial blotches!)
            vec3 sat = diffuseColor.rgb;
            vec3 mask = texture2D(uLandMask, vMapUv).rgb;
 
            vec2 wpRot = vec2(wp.x * 0.7986 - wp.y * 0.6018, wp.x * 0.6018 + wp.y * 0.7986);
-           float macroWave = 0.90 + 0.11 * sin(wp.x * 0.048 + sin(wp.y * 0.034) * 1.4) + 0.08 * cos(wp.y * 0.062 - wp.x * 0.027);
+           float macroWave = 0.94 + 0.06 * sin(wp.x * 0.042 + sin(wp.y * 0.030) * 1.2) + 0.05 * cos(wp.y * 0.054 - wp.x * 0.024);
 
-           // Anti-tiled grass, sand & commercial parking-lot asphalt (zero repetitive tile grid!)
+           float satLum = dot(sat, vec3(0.299, 0.587, 0.114));
+           float cleanShade = clamp(0.86 + satLum * 0.34, 0.85, 1.08);
+
            vec3 grassHi = texture2D(uGrassTex, wp * 0.135).rgb;
            vec3 grassLo = texture2D(uGrassTex, wpRot * 0.042).rgb;
-           float satLum = dot(sat, vec3(0.299, 0.587, 0.114));
-           float satShade = clamp(0.76 + satLum * 0.95, 0.76, 1.15);
-           vec3 realGrass = mix(grassHi, grassLo, 0.36) * macroWave * satShade;
+           vec3 realGrass = mix(grassHi, grassLo, 0.36) * vec3(0.68, 0.96, 0.58) * macroWave * cleanShade;
 
            vec3 sandHi = texture2D(uSandTex, wp * 0.095).rgb;
            vec3 sandLo = texture2D(uSandTex, wpRot * 0.032).rgb;
-           vec3 realSand = mix(sandHi, sandLo, 0.34) * (0.95 + 0.05 * sin(wp.y * 0.05));
+           vec3 realSand = mix(sandHi, sandLo, 0.34) * (0.96 + 0.04 * sin(wp.y * 0.05));
 
            vec3 urbanHi = texture2D(uUrbanTex, wp * 0.115).rgb;
            vec3 urbanLo = texture2D(uUrbanTex, wpRot * 0.038).rgb;
-           vec3 realUrban = mix(urbanHi, urbanLo, 0.38) * clamp(0.78 + satLum * 1.15, 0.72, 1.24);
+           vec3 realUrban = mix(urbanHi, urbanLo, 0.38) * clamp(0.88 + satLum * 0.30, 0.86, 1.08);
 
-           // Detect real gray asphalt parking lots & residential driveways directly from MassGIS 2023 aerial!
+           // Only detect clear sunlit paved driveways/aprons from aerial (ignore dark tree/roof shadows!)
            float satMax = max(sat.r, max(sat.g, sat.b));
            float satMin = min(sat.r, min(sat.g, sat.b));
            float satChroma = satMax - satMin;
-           float greenExcess = sat.g - max(sat.r, sat.b) * 0.95;
-           float isPark = smoothstep(0.92, 0.99, mask.g) * (1.0 - smoothstep(0.02, 0.12, mask.b));
-           float satPaved = smoothstep(0.018, -0.004, greenExcess) * smoothstep(0.085, 0.032, satChroma) * (1.0 - isPark);
+           float greenExcess = sat.g - max(sat.r, sat.b) * 0.96;
+           float isPark = smoothstep(0.90, 0.99, mask.g) * (1.0 - smoothstep(0.02, 0.14, mask.b));
+           float satPaved = smoothstep(0.010, -0.008, greenExcess)
+             * smoothstep(0.055, 0.022, satChroma)
+             * smoothstep(0.18, 0.30, satLum)
+             * (1.0 - isPark);
 
            float wSand = mask.r;
-           float wUrban = clamp(max(mask.b, satPaved * 0.92), 0.0, 1.0) * (1.0 - wSand);
+           float wUrban = clamp(max(mask.b, satPaved * 0.65), 0.0, 1.0) * (1.0 - wSand);
            float wGrass = max(0.0, 1.0 - wSand - wUrban);
            diffuseColor.rgb = realSand * wSand + realGrass * wGrass + realUrban * wUrban;
          } else {
@@ -4379,12 +4653,33 @@ export async function buildRevereWorld(
 
   const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
   buildStreetProps(group, roadGrid, collider, chunkMgr);
+  const parkingLots = buildRevereParkingLots(
+    group,
+    roadGrid,
+    collider,
+    chunkMgr,
+    lampGlowMaterial
+  );
   buildResidentialYards(group, roadGrid, collider, foliageTex, chunkMgr);
-  const parkedCars = buildParkedCars(group, roadGrid, collider, chunkMgr);
+  const parkedCars = buildParkedCars(
+    group,
+    roadGrid,
+    collider,
+    chunkMgr,
+    parkingLots.carSpots
+  );
 
   const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr);
   const windTimeUniform = { value: 0 };
-  buildParkTrees(group, roadGrid, collider, foliageTex, chunkMgr, windTimeUniform);
+  buildParkTrees(
+    group,
+    roadGrid,
+    collider,
+    foliageTex,
+    chunkMgr,
+    windTimeUniform,
+    parkingLots.isInsideParkingLot
+  );
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
   buildAuditedFencesAndBarriers(group, collider, chunkMgr);
 
