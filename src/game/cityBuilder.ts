@@ -1154,22 +1154,43 @@ function appendBuildingArchitecture(
       pushWallPanel(a[0], a[1], c[0], c[1], nx, nz, 0, u1, vTop);
     }
 
-    // Beachfront Tower projecting 3D concrete balconies
-    if (arch === 0 && segLen >= 6 && h >= 14) {
-      const bW = Math.min(segLen * 0.72, 16);
-      for (let by = 4.2; by < h - 1.5; by += 3.5) {
+    // Beachfront Condo projecting 3D balconies (safely inset from corners; skip flush glass hotels like SpringHill Suites!)
+    const bNameLow = (b.n ?? '').toLowerCase();
+    const isFlushHotel =
+      bNameLow.includes('suites') ||
+      bNameLow.includes('hotel') ||
+      bNameLow.includes('marriott') ||
+      bNameLow.includes('hampton') ||
+      bNameLow.includes('inn');
+    if (arch === 0 && !isFlushHotel && segLen >= 8.2 && h >= 15) {
+      const bW = Math.min(segLen - 2.8, 13.5);
+      for (let by = 4.4; by < h - 2.0; by += 3.5) {
         appendOrientedBox(
           trimPorchBuf,
-          (a[0] + c[0]) * 0.5 + nx * 0.65,
+          (a[0] + c[0]) * 0.5 + nx * 0.52,
           by,
-          (a[1] + c[1]) * 0.5 + nz * 0.65,
+          (a[1] + c[1]) * 0.5 + nz * 0.52,
           tx,
           tz,
           nx,
           nz,
           bW,
-          0.28,
-          1.3
+          0.22,
+          1.05
+        );
+        // Dark metal/glass balcony balustrade rail along outer slab edge
+        appendOrientedBox(
+          metalRailBuf,
+          (a[0] + c[0]) * 0.5 + nx * 0.98,
+          by + 0.22,
+          (a[1] + c[1]) * 0.5 + nz * 0.98,
+          tx,
+          tz,
+          nx,
+          nz,
+          bW - 0.1,
+          0.86,
+          0.08
         );
       }
     }
@@ -1609,11 +1630,38 @@ function appendBuildingArchitecture(
     ? [0.52, 0.16, 0.73, 0.16, 0.625, 0.86]
     : undefined;
 
-  if (wantsPitched && b.ob) {
+  // Compute exact shoelace polygon area so L-shaped/notched footprints NEVER receive a floating rectangular OBB roof!
+  let signedArea2 = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const c = pts[(i + 1) % n];
+    signedArea2 += a[0] * c[1] - c[0] * a[1];
+  }
+  const polyArea = Math.abs(signedArea2) * 0.5;
+  const obbFillRatio =
+    b.ob && b.ob[4] > 0.5 && b.ob[5] > 0.5 ? polyArea / (4 * b.ob[4] * b.ob[5]) : 0;
+
+  // Star-shaped test around (cx, cz) for footprint-hugging hip roof on moderately irregular homes
+  let isStarShaped = n >= 3 && n <= 12 && spanX < 24 && spanZ < 24;
+  if (isStarShaped) {
+    const expectedSign = signedArea2 >= 0 ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const c = pts[(i + 1) % n];
+      const cross = (a[0] - cx) * (c[1] - cz) - (a[1] - cz) * (c[0] - cx);
+      const edgeLen = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      if (cross * expectedSign <= edgeLen * 0.55) {
+        isStarShaped = false;
+        break;
+      }
+    }
+  }
+
+  if (wantsPitched && b.ob && obbFillRatio >= 0.90) {
     const [ocx, ocz, ux, uz, hl, hw] = b.ob;
     const vx = -uz;
     const vz = ux;
-    const eaveOver = arch === 6 ? 0.28 : 0.44;
+    const eaveOver = arch === 6 ? 0.26 : 0.40;
     const ehl = hl + eaveOver;
     const ehw = hw + eaveOver;
     const slopeRatio =
@@ -1704,29 +1752,29 @@ function appendBuildingArchitecture(
       appendOrientedBox(stoopStoneBuf, chimX, chimTop, chimZ, ux, uz, vx, vz, 0.84, 0.09, 0.84);
       appendOrientedBox(metalRailBuf, chimX, chimTop + 0.09, chimZ, ux, uz, vx, vz, 0.28, 0.22, 0.28);
     }
-  } else if (wantsPitched && n <= 10 && spanX < 26 && spanZ < 26) {
-    // Fallback hip roof for L-shaped / irregular residential footprints, tinted with real aerial roof color!
-    const peakH = h + Math.min(3.4, Math.max(1.3, Math.min(spanX, spanZ) * 0.22));
+  } else if (wantsPitched && isStarShaped) {
+    // True footprint-hugging hip roof for star-shaped irregular residential footprints (ZERO floating overhang!)
+    const peakH = h + Math.min(3.1, Math.max(1.25, Math.min(spanX, spanZ) * 0.20));
     const eavePts: [number, number][] = pts.map(([px, pz]) => {
       const dx = px - cx;
       const dz = pz - cz;
       const d = Math.hypot(dx, dz) || 1;
-      return [px + (dx / d) * 0.38, pz + (dz / d) * 0.38];
+      return [px + (dx / d) * 0.26, pz + (dz / d) * 0.26];
     });
     for (let i = 0; i < n; i++) {
       const a = eavePts[i];
       const c = eavePts[(i + 1) % n];
       appendTri(
         pitchedRoofBuf,
-        [a[0], h - 0.08, a[1]],
+        [a[0], h - 0.06, a[1]],
         [cx, peakH, cz],
-        [c[0], h - 0.08, c[1]],
+        [c[0], h - 0.06, c[1]],
         roofRgb,
         [cx, h - 0.5, cz]
       );
     }
   } else {
-    // Flat architectural roof (tinted with REAL aerial sampled roof color!) + rooftop penthouses
+    // Exact footprint-hugging architectural roof (tinted with REAL aerial sampled roof color!) + clean eave fascia
     const contour = pts.map((p) => new THREE.Vector2(p[0], p[1]));
     const faces = THREE.ShapeUtils.triangulateShape(contour, []);
     const roofBase = flatRoofBuf.positions.length / 3;
@@ -1740,10 +1788,34 @@ function appendBuildingArchitecture(
       flatRoofBuf.indices.push(roofBase + f[0], roofBase + f[2], roofBase + f[1]);
     }
 
-    if (arch === 2) {
-      // Classic Boston/Revere flat-roof triple-decker overhanging bracketed wood cornice!
-      appendOrientedBox(trimPorchBuf, cx, h - 0.14, cz, 1, 0, 0, 1, spanX * 1.02, 0.26, spanZ * 1.02);
-    } else if (h >= 11 && spanX > 13 && spanZ > 13) {
+    // Crisp perimeter fascia trim along every wall edge for L-shaped/flat residential homes (never overhangs empty air!)
+    if (arch === 2 || wantsPitched) {
+      for (let i = 0; i < n; i++) {
+        const a = pts[i];
+        const c = pts[(i + 1) % n];
+        const edx = c[0] - a[0];
+        const edz = c[1] - a[1];
+        const eLen = Math.hypot(edx, edz);
+        if (eLen < 0.8) continue;
+        const etx = edx / eLen;
+        const etz = edz / eLen;
+        const enx = edz / eLen;
+        const enz = -edx / eLen;
+        appendOrientedBox(
+          trimPorchBuf,
+          (a[0] + c[0]) * 0.5 + enx * 0.14,
+          h - 0.14,
+          (a[1] + c[1]) * 0.5 + enz * 0.14,
+          etx,
+          etz,
+          enx,
+          enz,
+          eLen + 0.18,
+          0.24,
+          0.32
+        );
+      }
+    } else if (h >= 11 && spanX > 13 && spanZ > 13 && obbFillRatio >= 0.72) {
       appendOrientedBox(
         flatRoofBuf,
         cx,
@@ -2611,9 +2683,9 @@ function buildRoadsAndSidewalks(
     const curbMat = new THREE.MeshStandardMaterial({
       map: curbMap,
       normalMap: curbNormal,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughness: 0.86,
-      metalness: 0.06,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughness: 0.88,
+      metalness: 0.04,
     });
     buildChunkedBufferMeshes(curbFaceBuf, curbMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 360,
@@ -3152,17 +3224,48 @@ function buildParkedCars(
     }
   };
 
-  const MAX_STREET_CARS = 620;
-  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && streetSpots.length < MAX_STREET_CARS; rIdx++) {
+  const MAX_STREET_CARS = 1150;
+  // Pass 1: Iconic Revere parking corridors FIRST (Revere Beach Blvd oceanfront, Broadway, Shirley Ave, Beach St, Ocean Ave, Revere St)
+  // Pass 2: Distributed residential streets city-wide via coprime stride so every neighborhood gets curbside parking!
+  const roadOrder: number[] = [];
+  const addedRoad = new Uint8Array(REVERE_CITY.roads.length);
+  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
+    const nl = REVERE_CITY.roads[rIdx].n.toLowerCase();
+    if (
+      nl.includes('revere beach boulevard') ||
+      nl === 'broadway' ||
+      nl.includes('shirley ave') ||
+      nl === 'beach street' ||
+      nl.includes('ocean ave') ||
+      nl === 'revere street' ||
+      nl === 'winthrop avenue'
+    ) {
+      roadOrder.push(rIdx);
+      addedRoad[rIdx] = 1;
+    }
+  }
+  const nRoads = REVERE_CITY.roads.length;
+  const stride = 7;
+  for (let pass = 0; pass < stride; pass++) {
+    for (let rIdx = pass; rIdx < nRoads; rIdx += stride) {
+      if (!addedRoad[rIdx]) {
+        roadOrder.push(rIdx);
+        addedRoad[rIdx] = 1;
+      }
+    }
+  }
+
+  for (let oi = 0; oi < roadOrder.length && streetSpots.length < MAX_STREET_CARS; oi++) {
+    const rIdx = roadOrder[oi];
     const road = REVERE_CITY.roads[rIdx];
     const effW = getEffectiveRoadWidth(road);
     if (effW < 6.4) continue;
     const nameLow = road.n.toLowerCase();
-    const isBeachBlvd = road.t === 0 && nameLow.includes('revere beach') && effW >= 14.0;
-    if (road.t === 0 && !isBeachBlvd) continue;
+    const isBeachBlvd = nameLow.includes('revere beach boulevard');
+    if (road.t === 0 && !isBeachBlvd && nameLow !== 'broadway') continue;
     const isPaintedCorridor =
       isBeachBlvd ||
-      nameLow.includes('broadway') ||
+      nameLow === 'broadway' ||
       nameLow.includes('shirley ave') ||
       nameLow.includes('ocean ave');
 
@@ -3176,7 +3279,7 @@ function buildParkedCars(
       const dx = b[0] - a[0];
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz);
-      if (len < 16) continue;
+      if (len < 15) continue;
       const ux = dx / len;
       const uz = dz / len;
       const nx = -uz;
@@ -3184,6 +3287,10 @@ function buildParkedCars(
       const offset = effW * 0.5 - 1.12;
 
       for (const side of sides) {
+        // On Revere Beach Blvd, keep oceanfront east curb densely parked (matches real promenade!), west curb lighter
+        const sideIsEast = nx * side > 0;
+        if (isBeachBlvd && !sideIsEast && effW < 11.5) continue;
+
         // Keep 9m clear of intersections/crosswalks at both segment ends
         let dist = 9.0 + nextRand() * 3.0;
         const maxDist = len - 9.0;
@@ -3217,14 +3324,15 @@ function buildParkedCars(
               }
             }
 
-            // Natural Revere curb occupancy (~64% full so rows look realistic with open spaces!)
-            if (nextRand() < 0.64) {
+            // Natural Revere curb occupancy (~70% on beach/commercial corridors, ~58% on residential streets)
+            const occ = isBeachBlvd && sideIsEast ? 0.78 : isPaintedCorridor ? 0.68 : 0.58;
+            if (nextRand() < occ) {
               const hdg = Math.atan2(ux, -uz) + (side < 0 ? Math.PI : 0);
               streetSpots.push([px, pz, hdg]);
             }
           }
           // Standard parallel parking bay pitch (~6.8m..8.6m)
-          dist += isPaintedCorridor ? 7.0 : 7.4 + nextRand() * 2.2;
+          dist += isPaintedCorridor ? 6.9 : 7.4 + nextRand() * 2.2;
         }
       }
     }
@@ -4022,7 +4130,8 @@ function buildParkTrees(
   foliageTex: THREE.CanvasTexture,
   chunkMgr: SpatialChunkManager,
   windTimeUniform: { value: number },
-  isInsideParkingLot?: (x: number, z: number) => boolean
+  isInsideParkingLot?: (x: number, z: number) => boolean,
+  isGrassAt?: (x: number, z: number) => boolean
 ): void {
   const spots: [number, number, number][] = [];
   let seed = 9001;
@@ -4033,7 +4142,8 @@ function buildParkTrees(
 
   const canPlaceTree = (x: number, z: number): boolean => {
     if (isOceanCoordinate(x, z)) return false;
-    if (x > getCoastXAtZ(z) - 45) return false;
+    if (x > getCoastXAtZ(z) - 58) return false;
+    if (isGrassAt && !isGrassAt(x, z)) return false;
     if (isInsideAthleticArea(x, z, 4.5)) return false;
     if (isInsideParkingLot && isInsideParkingLot(x, z)) return false;
     if (roadGrid.minCurbClearance(x, z) < 3.4) return false;
@@ -4063,13 +4173,48 @@ function buildParkTrees(
     }
   }
 
-  for (let z = -2700; z <= 2500 && spots.length < 640; z += 56) {
-    const tx = getCoastXAtZ(z) - 62 + (rand() - 0.5) * 14;
+  // Lush shade tree avenue along Revere Beach Blvd's west parkway lawn (matches real Mapillary street view!)
+  for (let z = -2650; z <= 2450 && spots.length < 760; z += 26) {
+    const tx = getCoastXAtZ(z) - 67 + (rand() - 0.5) * 10;
     if (!canPlaceTree(tx, z)) continue;
-    spots.push([tx, z, 0.88 + rand() * 0.45]);
+    spots.push([tx, z, 1.0 + rand() * 0.52]);
   }
 
-  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && spots.length < 960; rIdx += 3) {
+  // Mature New England street trees along key neighborhood corridors (Beach St, Revere St, Winthrop Ave, Park Ave)
+  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && spots.length < 1060; rIdx++) {
+    const road = REVERE_CITY.roads[rIdx];
+    const nl = road.n.toLowerCase();
+    const isTreeCorridor =
+      nl === 'beach street' ||
+      nl === 'revere street' ||
+      nl === 'winthrop avenue' ||
+      nl === 'park avenue' ||
+      nl === 'mountain avenue' ||
+      nl === 'proctor avenue';
+    if (!isTreeCorridor || road.p.length < 2) continue;
+    const off = getEffectiveRoadWidth(road) * 0.5 + 4.0;
+    for (let si = 0; si < road.p.length - 1 && spots.length < 1060; si++) {
+      const a = road.p[si];
+      const b = road.p[si + 1];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz);
+      if (len < 16) continue;
+      const ux = dx / len;
+      const uz = dz / len;
+      const nx = -uz;
+      const nz = ux;
+      for (let d = 10; d < len - 6 && spots.length < 1060; d += 26 + rand() * 14) {
+        const side = (rIdx + si + Math.round(d)) % 2 === 0 ? 1 : -1;
+        const tx = a[0] + ux * d + nx * off * side;
+        const tz = a[1] + uz * d + nz * off * side;
+        if (!canPlaceTree(tx, tz)) continue;
+        spots.push([tx, tz, 0.92 + rand() * 0.52]);
+      }
+    }
+  }
+
+  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && spots.length < 1450; rIdx += 2) {
     const road = REVERE_CITY.roads[rIdx];
     if (road.t !== 2 || road.p.length < 2) continue;
     const a = road.p[0];
@@ -4085,7 +4230,7 @@ function buildParkTrees(
     const tx = (a[0] + b[0]) * 0.5 + nx * off * side;
     const tz = (a[1] + b[1]) * 0.5 + nz * off * side;
     if (!canPlaceTree(tx, tz)) continue;
-    spots.push([tx, tz, 0.8 + rand() * 0.48]);
+    spots.push([tx, tz, 0.85 + rand() * 0.5]);
   }
 
   if (spots.length === 0) return;
@@ -4734,12 +4879,15 @@ function buildCheckpointGate(): THREE.Group {
  *   G = Lush New England grass (parks, residential yards, lawns & marshlands)
  *   B = Paved urban / commercial lots (around storefronts, towers & brick apartments)
  */
-function createLandUseMaskTexture(worldW: number, worldD: number): THREE.CanvasTexture {
+function createLandUseMaskTexture(worldW: number, worldD: number): {
+  tex: THREE.CanvasTexture;
+  isGrassAt: (wx: number, wz: number) => boolean;
+} {
   const S = 2048;
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
 
   const toX = (wx: number) => ((wx + worldW * 0.5) / worldW) * S;
   const toY = (wz: number) => ((wz + worldD * 0.5) / worldD) * S;
@@ -4856,10 +5004,32 @@ function createLandUseMaskTexture(worldW: number, worldD: number): THREE.CanvasT
   ctx.closePath();
   ctx.fill();
 
+  // Downsample into a lightweight 512x512 grass-only bitmap so 3D grass tufts & street trees NEVER spawn on paved plazas!
+  const MS = 512;
+  const mc = document.createElement('canvas');
+  mc.width = MS;
+  mc.height = MS;
+  const mctx = mc.getContext('2d', { willReadFrequently: true })!;
+  mctx.drawImage(c, 0, 0, MS, MS);
+  const mData = mctx.getImageData(0, 0, MS, MS).data;
+  const grassGrid = new Uint8Array(MS * MS);
+  for (let i = 0; i < MS * MS; i++) {
+    const r = mData[i * 4];
+    const g = mData[i * 4 + 1];
+    const b = mData[i * 4 + 2];
+    grassGrid[i] = g > 140 && b < 115 && r < 80 ? 1 : 0;
+  }
+  const isGrassAt = (wx: number, wz: number): boolean => {
+    const px = Math.floor(((wx + worldW * 0.5) / worldW) * MS);
+    const py = Math.floor(((wz + worldD * 0.5) / worldD) * MS);
+    if (px < 0 || px >= MS || py < 0 || py >= MS) return false;
+    return grassGrid[py * MS + px] === 1;
+  };
+
   const tex = new THREE.CanvasTexture(c);
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  return tex;
+  return { tex, isGrassAt };
 }
 
 export async function buildRevereWorld(
@@ -4909,7 +5079,7 @@ export async function buildRevereWorld(
     roughnessMap: sandRough,
   } = createRealSandTextures();
   const urbanGroundMap = createUrbanGroundTexture();
-  const landMaskTex = createLandUseMaskTexture(worldW, worldD);
+  const { tex: landMaskTex, isGrassAt: isLandMaskGrass } = createLandUseMaskTexture(worldW, worldD);
   const proceduralGroundUniform = { value: 1.0 }; // 1 = crisp real grass/sand/urban PBR, 0 = raw MassGIS aerial
 
   const aerialGroundMat = new THREE.MeshStandardMaterial({
@@ -5580,6 +5750,8 @@ export async function buildRevereWorld(
 
   const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr);
   const windTimeUniform = { value: 0 };
+  const isGrassTurf = (x: number, z: number): boolean =>
+    isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);
   buildParkTrees(
     group,
     roadGrid,
@@ -5587,7 +5759,8 @@ export async function buildRevereWorld(
     foliageTex,
     chunkMgr,
     windTimeUniform,
-    parkingLots.isInsideParkingLot
+    parkingLots.isInsideParkingLot,
+    isGrassTurf
   );
   const groundDetails = buildNaturalGroundDetails(group, {
     roadGrid,
@@ -5595,6 +5768,7 @@ export async function buildRevereWorld(
     chunkMgr,
     windTimeUniform,
     isInsideParkingLot: parkingLots.isInsideParkingLot,
+    isGrassAt: isGrassTurf,
   });
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
   const streetDetails = buildRevereStreetDetails(

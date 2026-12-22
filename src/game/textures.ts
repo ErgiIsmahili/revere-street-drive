@@ -2400,23 +2400,23 @@ export function createGraniteCurbTexture(): {
   const stoneW = 64; // 4 granite curb blocks per 6m tile (~1.5m per cut granite stone!)
   for (let y = 0; y < H; y++) {
     const vFromTop = y / H; // 0 = top curb chamfer, 1 = bottom asphalt gutter
-    const gutterDark = vFromTop > 0.65 ? ((vFromTop - 0.65) / 0.35) * 44 : 0;
-    const topHighlight = vFromTop < 0.14 ? (1 - vFromTop / 0.14) * 20 : 0;
+    const gutterDark = vFromTop > 0.68 ? ((vFromTop - 0.68) / 0.32) * 32 : 0;
+    const topHighlight = vFromTop < 0.16 ? (1 - vFromTop / 0.16) * 18 : 0;
     for (let x = 0; x < W; x++) {
       const stoneIdx = Math.floor(x / stoneW);
-      const stoneShade = ((stoneIdx * 23) % 13) - 6;
+      const stoneShade = ((stoneIdx * 17) % 9) - 4;
       const distSeam = Math.min(x % stoneW, stoneW - (x % stoneW));
-      const seamDark = distSeam < 2 ? 42 : 0;
+      const seamDark = distSeam < 1.5 ? 24 : 0;
       const fbm = tileableFbm(x / W, y / H, 6, 3, 9923);
-      const speckle = rand() > 0.82 ? 26 : rand() < 0.16 ? -28 : (rand() - 0.5) * 14;
-      const val = 148 + stoneShade + (fbm - 0.5) * 20 + speckle + topHighlight - gutterDark - seamDark;
+      const fineGrain = (rand() - 0.5) * 11;
+      const val = 166 + stoneShade + (fbm - 0.5) * 14 + fineGrain + topHighlight - gutterDark - seamDark;
       const idx = (y * W + x) * 4;
-      d[idx] = Math.max(30, Math.min(238, Math.round(val)));
-      d[idx + 1] = Math.max(30, Math.min(238, Math.round(val - 1)));
-      d[idx + 2] = Math.max(30, Math.min(238, Math.round(val - 5)));
+      d[idx] = Math.max(55, Math.min(228, Math.round(val)));
+      d[idx + 1] = Math.max(55, Math.min(228, Math.round(val - 1)));
+      d[idx + 2] = Math.max(55, Math.min(228, Math.round(val - 4)));
       d[idx + 3] = 255;
 
-      const bh = Math.max(20, Math.min(245, Math.round(150 + speckle * 1.2 + topHighlight * 1.4 - seamDark * 2.5)));
+      const bh = Math.max(40, Math.min(230, Math.round(145 + (fbm - 0.5) * 16 + fineGrain * 0.5 + topHighlight * 1.1 - seamDark * 1.8)));
       bd[idx] = bd[idx + 1] = bd[idx + 2] = bh;
       bd[idx + 3] = 255;
     }
@@ -2428,9 +2428,10 @@ export function createGraniteCurbTexture(): {
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.ClampToEdgeWrapping;
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = 12;
 
-  const normalMap = heightCanvasToNormalMap(bc, 2.6, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping);
+  const normalMap = heightCanvasToNormalMap(bc, 0.85, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping);
+  normalMap.anisotropy = 8;
   return { map, normalMap };
 }
 

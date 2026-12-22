@@ -10,6 +10,7 @@ export interface GroundDetailsContext {
   chunkMgr: SpatialChunkManager;
   windTimeUniform: { value: number };
   isInsideParkingLot?: (x: number, z: number) => boolean;
+  isGrassAt?: (x: number, z: number) => boolean;
 }
 
 export interface NaturalGroundDetailsSystem {
@@ -58,10 +59,10 @@ function createGrassTuftTexture(kind: 'lawn' | 'dune'): THREE.CanvasTexture {
 
     const grad = ctx.createLinearGradient(baseX, baseY, baseX + lean, baseY - height);
     if (kind === 'lawn') {
-      const hueShift = (rand() - 0.5) * 16;
-      grad.addColorStop(0.0, `rgb(${Math.round(78 + hueShift * 0.5)}, ${Math.round(112 + hueShift * 0.6)}, 44)`);
-      grad.addColorStop(0.48, `rgb(${Math.round(108 + hueShift)}, ${Math.round(146 + hueShift)}, 56)`);
-      grad.addColorStop(1.0, `rgb(${Math.round(146 + hueShift)}, ${Math.round(182 + hueShift)}, 78)`);
+      const hueShift = (rand() - 0.5) * 14;
+      grad.addColorStop(0.0, `rgb(${Math.round(62 + hueShift * 0.4)}, ${Math.round(84 + hueShift * 0.5)}, 42)`);
+      grad.addColorStop(0.5, `rgb(${Math.round(82 + hueShift * 0.7)}, ${Math.round(110 + hueShift * 0.8)}, 52)`);
+      grad.addColorStop(1.0, `rgb(${Math.round(108 + hueShift * 0.8)}, ${Math.round(136 + hueShift * 0.9)}, 68)`);
     } else {
       // Sun-bleached olive/straw New England beach marram grass (Amophila breviligulata)
       const dry = rand();
@@ -180,20 +181,20 @@ export function buildNaturalGroundDetails(
   parent: THREE.Group,
   ctx: GroundDetailsContext
 ): NaturalGroundDetailsSystem {
-  const { roadGrid, collider, windTimeUniform, isInsideParkingLot } = ctx;
+  const { roadGrid, collider, windTimeUniform, isInsideParkingLot, isGrassAt } = ctx;
 
   // 1. Dynamic Dense 3D Lawn/Park Grass Mesh
   const MAX_LAWN = 2200;
   const lawnTex = createGrassTuftTexture('lawn');
-  const lawnGeom = createCrossedTuftGeometry(0.64, 0.21);
+  const lawnGeom = createCrossedTuftGeometry(0.64, 0.19);
   const lawnMat = new THREE.MeshStandardMaterial({
     map: lawnTex,
     alphaTest: 0.42,
     side: THREE.DoubleSide,
-    roughness: 0.88,
+    roughness: 0.9,
     metalness: 0.0,
   });
-  attachWindSway(lawnMat, windTimeUniform, 0.055, 0.21);
+  attachWindSway(lawnMat, windTimeUniform, 0.05, 0.19);
   const lawnMesh = new THREE.InstancedMesh(lawnGeom, lawnMat, MAX_LAWN);
   lawnMesh.count = 0;
   lawnMesh.receiveShadow = true;
@@ -247,11 +248,11 @@ export function buildNaturalGroundDetails(
   parent.add(shellMesh);
 
   const lawnColors = [
-    new THREE.Color(0x9bc866),
-    new THREE.Color(0x88b858),
-    new THREE.Color(0x78a84c),
-    new THREE.Color(0xadd074),
-    new THREE.Color(0x82b253),
+    new THREE.Color(0x88ab66),
+    new THREE.Color(0x7a9c5a),
+    new THREE.Color(0x6e8f50),
+    new THREE.Color(0x95b272),
+    new THREE.Color(0x769658),
   ];
   const duneColors = [
     new THREE.Color(0xc8c27e),
@@ -283,6 +284,7 @@ export function buildNaturalGroundDetails(
   const isClearForLawn = (x: number, z: number, coastX: number): boolean => {
     if (x > coastX - 43.2) return false;
     if (isOceanCoordinate(x, z)) return false;
+    if (isGrassAt && !isGrassAt(x, z)) return false;
     if (isInsideAthleticArea(x, z, 2.8)) return false;
     if (isInsideParkingLot && isInsideParkingLot(x, z)) return false;
     // Keep off roads & sidewalks (minCurbClearance < 3.4 is street + sidewalk strip)
