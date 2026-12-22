@@ -247,13 +247,14 @@ export class CameraRig {
 
     this.camRoll += (targetRoll - this.camRoll) * Math.min(1, dt * 7);
     camera.position.copy(this.camPos);
-    if (!onFoot && !override && this.mode !== 'aerial') {
-      // Subtle high-speed & boost road micro-shake (GTA V feel)
-      const speedShake = absSpeed > 32 ? Math.min(0.035, (absSpeed - 32) * 0.0007) : 0;
-      const shake = isBoosting ? 0.075 : speedShake;
+    if (!onFoot && !override && this.mode !== 'aerial' && this.mode !== 'orbit') {
+      // Subtle road-texture micro-shake when cruising, drifting, or boosting (GTA V feel)
+      const cruiseShake = absSpeed > 12 ? Math.min(0.036, (absSpeed - 12) * 0.00058) : 0;
+      const driftShake = isDrifting && absSpeed > 8 ? 0.022 : 0;
+      const shake = isBoosting ? 0.068 : Math.max(cruiseShake, driftShake);
       if (shake > 0.001) {
-        camera.position.x += Math.sin(elapsed * 47.3) * shake;
-        camera.position.y += Math.cos(elapsed * 53.7) * shake * 0.75;
+        camera.position.x += (Math.sin(elapsed * 43.7) * 0.65 + Math.cos(elapsed * 29.1) * 0.35) * shake;
+        camera.position.y += (Math.cos(elapsed * 51.3) * 0.7 + Math.sin(elapsed * 33.4) * 0.3) * shake * 0.75;
       }
     }
     camera.lookAt(this.camTarget);

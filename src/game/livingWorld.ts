@@ -355,7 +355,29 @@ export class LivingWorldSystem {
     });
   }
 
-  public update(dt: number, elapsed: number, focusX: number, focusZ: number): void {
+  private audioCue = {
+    nearestJetDistM: 9999,
+    nearestTrainDistM: 9999,
+    trainMoving: false,
+    nearestSeagullDistM: 9999,
+  };
+
+  public update(
+    dt: number,
+    elapsed: number,
+    focusX: number,
+    focusZ: number
+  ): {
+    nearestJetDistM: number;
+    nearestTrainDistM: number;
+    trainMoving: boolean;
+    nearestSeagullDistM: number;
+  } {
+    let minTrainD2 = 9999 * 9999;
+    let trainMoving = false;
+    let minJetD2 = 9999 * 9999;
+    let minBirdD2 = 9999 * 9999;
+
     // 1. Update MBTA Blue Line trains
     for (let i = 0; i < this.trains.length; i++) {
       const tr = this.trains[i];
@@ -375,10 +397,14 @@ export class LivingWorldSystem {
       }
 
       const leadSample = samplePolyline(tr.track, tr.cumDist, tr.dist);
-      const vis =
+      const td2 =
         (leadSample.x - focusX) * (leadSample.x - focusX) +
-          (leadSample.z - focusZ) * (leadSample.z - focusZ) <
-        920 * 920;
+        (leadSample.z - focusZ) * (leadSample.z - focusZ);
+      if (td2 < minTrainD2) {
+        minTrainD2 = td2;
+        trainMoving = tr.stationWait <= 0;
+      }
+      const vis = td2 < 920 * 920;
 
       for (let c = 0; c < tr.cars.length; c++) {
         const carMesh = tr.cars[c];
@@ -407,10 +433,15 @@ export class LivingWorldSystem {
       const dz = pl.endZ - pl.startZ;
       const heading = Math.atan2(dx, -dz);
 
-      pl.group.visible = pl.progress >= 0 && pl.progress <= 1;
+      const inFlight = pl.progress >= 0 && pl.progress <= 1;
+      pl.group.visible = inFlight;
       pl.group.position.set(px, pl.altitude + Math.sin(u * Math.PI) * 18, pz);
       pl.group.rotation.set(0.05, -heading, pl.bankAngle);
       pl.strobeMesh.visible = strobeOn;
+      if (inFlight) {
+        const jd2 = (px - focusX) * (px - focusX) + (pz - focusZ) * (pz - focusZ);
+        if (jd2 < minJetD2) minJetD2 = jd2;
+      }
     }
 
     // 3. Update Revere Beach circling seagulls
@@ -420,6 +451,7 @@ export class LivingWorldSystem {
       const bx = b.centerX + Math.cos(b.angle) * b.radiusX;
       const bz = b.centerZ + Math.sin(b.angle) * b.radiusZ;
       const d2 = (bx - focusX) * (bx - focusX) + (bz - focusZ) * (bz - focusZ);
+      if (d2 < minBirdD2) minBirdD2 = d2;
       const vis = d2 < 580 * 580;
       b.root.visible = vis;
       if (!vis) continue;
@@ -440,5 +472,11 @@ export class LivingWorldSystem {
         b.rightWing.rotation.z = -flap;
       }
     }
+
+    this.audioCue.nearestJetDistM = Math.sqrt(minJetD2);
+    this.audioCue.nearestTrainDistM = Math.sqrt(minTrainD2);
+    this.audioCue.trainMoving = trainMoving;
+    this.audioCue.nearestSeagullDistM = Math.sqrt(minBirdD2);
+    return this.audioCue;
   }
 }

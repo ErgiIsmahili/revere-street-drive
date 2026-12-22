@@ -3043,19 +3043,111 @@ export function createOceanShaderMaterial(): {
         float broadSpec = pow(max(dot(N, H), 0.0), 18.0) * 0.28;
         col += uSunColor * (spec * 1.85 + broadSpec);
 
-        // Rolling white Atlantic surf foam near Revere Beach
-        float foamWave = sin(shoreDist * 0.35 - uTime * 2.4 + sin(p.y * 0.04) * 3.0);
-        float foam = smoothstep(0.65, 0.95, foamWave) * smoothstep(55.0, 4.0, shoreDist);
-        col = mix(col, vec3(0.95, 0.96, 0.98), foam * 0.72);
+        // Multi-band rolling white Atlantic surf foam & shoreline swash on Revere Beach
+        float zJitter = sin(p.y * 0.035) * 3.4 + cos(p.y * 0.09) * 1.4;
+        float foamWave1 = sin((shoreDist + zJitter) * 0.42 - uTime * 2.5);
+        float foamWave2 = sin((shoreDist + zJitter * 0.7) * 0.24 - uTime * 1.65 + 1.8);
+        float swashEdge = smoothstep(10.5, 0.4, shoreDist) * (0.62 + 0.38 * sin(uTime * 2.1 + p.y * 0.06));
+        float foam = max(
+          smoothstep(0.60, 0.94, foamWave1) * smoothstep(52.0, 3.0, shoreDist),
+          smoothstep(0.72, 0.96, foamWave2) * smoothstep(32.0, 2.0, shoreDist) * 0.78
+        );
+        foam = max(foam, swashEdge * 0.85);
+        col = mix(col, vec3(0.95, 0.97, 0.99), clamp(foam * 0.84, 0.0, 0.92));
 
-        // Soft shoreline feathering
-        float alpha = smoothstep(0.0, 14.0, shoreDist) * 0.92;
-        gl_FragColor = vec4(col, max(alpha, 0.86));
+        // Soft shoreline feathering into wet sand
+        float alpha = smoothstep(0.0, 7.5, shoreDist) * 0.94;
+        gl_FragColor = vec4(col, max(alpha, 0.55));
       }
     `,
   });
 
   return { material, uniforms };
+}
+
+/**
+ * Weathered cast-iron Massachusetts sewer manhole cover decal texture (128x128).
+ */
+export function createManholeCoverTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+  const cx = S * 0.5;
+  const cy = S * 0.5;
+
+  // Subtle asphalt tar collar ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, 58, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(22, 24, 28, 0.85)';
+  ctx.fill();
+
+  // Cast-iron rim & cover plate
+  const g = ctx.createRadialGradient(cx - 8, cy - 8, 6, cx, cy, 52);
+  g.addColorStop(0, '#5a5f66');
+  g.addColorStop(0.65, '#3e4247');
+  g.addColorStop(1, '#26292e');
+  ctx.beginPath();
+  ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+  ctx.fillStyle = g;
+  ctx.fill();
+
+  // Concentric waffle rings + cross ribs
+  ctx.strokeStyle = 'rgba(20, 22, 26, 0.75)';
+  ctx.lineWidth = 2.2;
+  for (const r of [16, 30, 44]) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let a = 0; a < 8; a++) {
+    const ang = (a * Math.PI) / 4;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(ang) * 16, cy + Math.sin(ang) * 16);
+    ctx.lineTo(cx + Math.cos(ang) * 48, cy + Math.sin(ang) * 48);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Massachusetts curb-gutter cast-iron storm drain grate decal texture (128x128).
+ */
+export function createStormDrainGrateTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+
+  // Dark concrete/asphalt catch-basin surround
+  ctx.fillStyle = 'rgba(26, 29, 34, 0.92)';
+  ctx.fillRect(6, 12, 116, 104);
+
+  // Cast-iron outer frame
+  ctx.strokeStyle = '#50565f';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(12, 18, 104, 92);
+
+  // Dark abyss beneath grate + iron bars
+  ctx.fillStyle = '#0d1014';
+  ctx.fillRect(18, 24, 92, 80);
+
+  ctx.fillStyle = '#535a64';
+  for (let x = 24; x <= 98; x += 12) {
+    ctx.fillRect(x, 24, 5, 80);
+  }
+  ctx.fillRect(18, 60, 92, 7);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 /**

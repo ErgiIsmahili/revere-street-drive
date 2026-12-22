@@ -45,6 +45,7 @@ import {
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
 import { buildRevereParkingLots, REVERE_PARKING_LOTS } from './parkingBuilder';
 import { NPC_CAR_FLEET, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
+import { buildRevereStreetDetails } from './streetDetails';
 import {
   BuiltBasketballCourt,
   BuiltTennisCourt,
@@ -3502,15 +3503,15 @@ function buildParkTrees(
   });
 
   buildChunkedInstancedMesh(woodGeom, woodMat, placements, parent, chunkMgr, {
-    chunkSize: 360,
-    maxDist: 720,
-    shadowDist: 115,
+    chunkSize: 320,
+    maxDist: 680,
+    shadowDist: 105,
     castShadow: true,
     receiveShadow: true,
   });
   buildChunkedInstancedMesh(crownGeom, crownMat, placements, parent, chunkMgr, {
-    chunkSize: 360,
-    maxDist: 760,
+    chunkSize: 320,
+    maxDist: 720,
     receiveShadow: true,
     useColors: true,
   });
@@ -4681,6 +4682,13 @@ export async function buildRevereWorld(
     parkingLots.isInsideParkingLot
   );
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
+  const streetDetails = buildRevereStreetDetails(
+    group,
+    roadGrid,
+    collider,
+    chunkMgr,
+    parkingLots.isInsideParkingLot
+  );
   buildAuditedFencesAndBarriers(group, collider, chunkMgr);
 
   const beaconsGroup = buildLandmarkBeacons();
@@ -4734,6 +4742,7 @@ export async function buildRevereWorld(
 
   const setTimeAtmosphere = (time: TimeOfDay) => {
     activeTimeOfDay = time;
+    streetDetails.setTimeOfDay(time);
     const emitLevel = time === 'night' ? 1.55 : time === 'golden' ? 0.62 : 0.08;
     for (const mat of buildingMaterials) {
       mat.emissiveIntensity = emitLevel;

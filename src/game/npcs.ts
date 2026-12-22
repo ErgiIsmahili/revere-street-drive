@@ -9,6 +9,7 @@ import {
   getSegmentSidewalkWidths,
 } from '../data/revereCity';
 import { RiggedHumanActor, HumanVariant } from './humanCharacter';
+import { createRadialGradientTexture } from './textures';
 
 type NpcRole = 'walker' | 'jogger' | 'beach';
 
@@ -102,7 +103,7 @@ export class NpcSystem {
   private handGeom = new THREE.SphereGeometry(0.038, 7, 6);
   private packGeom = new THREE.CapsuleGeometry(0.095, 0.22, 4, 8);
   private glassesGeom = new THREE.BoxGeometry(0.16, 0.035, 0.03);
-  private shadowGeom = new THREE.CircleGeometry(0.38, 12);
+  private shadowGeom = new THREE.PlaneGeometry(0.92, 0.92);
 
   constructor(
     scene: THREE.Scene,
@@ -127,10 +128,15 @@ export class NpcSystem {
     });
 
     const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x05080d,
+      map: createRadialGradientTexture(
+        'rgba(6, 9, 15, 0.64)',
+        'rgba(6, 9, 15, 0.24)',
+        'rgba(6, 9, 15, 0)'
+      ),
       transparent: true,
-      opacity: 0.34,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
     });
     const skinMats = SKIN_TONES.map(
       (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.72 })

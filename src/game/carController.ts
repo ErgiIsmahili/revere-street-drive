@@ -680,11 +680,18 @@ export class CarController {
     this.z = nextZ;
     this.speed = this.vx * nFwdX + this.vz * nFwdZ;
 
-    // Suspension roll/pitch + wheels
-    const roll = THREE.MathUtils.clamp(-vLat * 0.013 - steerInput * speedFactor * 0.05, -0.11, 0.11);
-    const pitch = THREE.MathUtils.clamp(-accel * 0.0024, -0.06, 0.06);
+    // Suspension roll, acceleration squat, hard-braking nose-dive & subtle road heave
+    const roll = THREE.MathUtils.clamp(-vLat * 0.014 - steerInput * speedFactor * 0.056, -0.125, 0.125);
+    const pitch = THREE.MathUtils.clamp(-accel * 0.0030 - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
     this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * Math.min(1, dt * 10);
-    this.bodyPivot.rotation.x += (pitch - this.bodyPivot.rotation.x) * Math.min(1, dt * 10);
+    this.bodyPivot.rotation.x += (pitch - this.bodyPivot.rotation.x) * Math.min(1, dt * 11);
+    const speedBump =
+      Math.abs(this.speed) > 4
+        ? Math.sin(elapsed * (12 + Math.min(22, Math.abs(this.speed) * 0.45))) *
+          Math.min(0.016, Math.abs(this.speed) * 0.00035)
+        : 0;
+    const squatY = THREE.MathUtils.clamp(-Math.abs(accel) * 0.00065, -0.032, 0) + speedBump;
+    this.bodyPivot.position.y += (squatY - this.bodyPivot.position.y) * Math.min(1, dt * 14);
 
     for (const pivot of this.frontWheelPivots) {
       pivot.rotation.y = -this.steerAngle;
@@ -785,13 +792,13 @@ export class CarController {
     }
 
     // Persistent fading black rubber tire skid marks during drifts!
-    if (this.isDrifting && Math.abs(this.speed) > 7 && this.skidTimer > 0.045) {
+    if (this.isDrifting && Math.abs(this.speed) > 7 && this.skidTimer > 0.04) {
       this.skidTimer = 0;
       for (let sIdx = 0; sIdx < 2; sIdx++) {
         const side = sIdx === 0 ? -0.82 : 0.82;
         const slot = this.skidPool[this.skidCursor];
         this.skidCursor = (this.skidCursor + 1) % this.skidPool.length;
-        slot.life = 8.0;
+        slot.life = 11.5;
         slot.mesh.visible = true;
         slot.mesh.position.set(
           this.x - fwdX * 1.45 + rightX * side,
@@ -799,7 +806,7 @@ export class CarController {
           this.z - fwdZ * 1.45 + rightZ * side
         );
         slot.mesh.rotation.y = -this.heading;
-        (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.58;
+        (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.66;
       }
     }
 
@@ -823,8 +830,8 @@ export class CarController {
       sk.life -= dt;
       if (sk.life <= 0) {
         sk.mesh.visible = false;
-      } else if (sk.life < 2.0) {
-        (sk.mesh.material as THREE.MeshBasicMaterial).opacity = (sk.life / 2.0) * 0.58;
+      } else if (sk.life < 2.5) {
+        (sk.mesh.material as THREE.MeshBasicMaterial).opacity = (sk.life / 2.5) * 0.66;
       }
     }
   }

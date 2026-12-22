@@ -6,13 +6,17 @@ import { TrafficControlState } from './trafficAndSigns';
 import {
   NPC_CAR_FLEET,
   buildTrafficCarMeshFromAsset,
+  getVehicleContactShadowAssets,
   loadNormalizedCarAsset,
 } from './npcVehicleFleet';
+import { createRadialGradientTexture } from './textures';
 
 export interface TrafficCar {
   mesh: THREE.Group;
   bodyHolder: THREE.Group;
   taillightMesh: THREE.Mesh;
+  blinkerMesh: THREE.Mesh;
+  glowGroup: THREE.Group;
   shadowMeshes: THREE.Mesh[];
   mixer?: THREE.AnimationMixer;
   road: RoadData;
@@ -25,6 +29,9 @@ export interface TrafficCar {
   x: number;
   z: number;
   heading: number;
+  prevHeading: number;
+  pitch: number;
+  roll: number;
   radius: number;
   headlightBeam: THREE.Mesh;
   isBus: boolean;
@@ -35,6 +42,7 @@ export interface TrafficCar {
   stopSignWait: number;
   stopSignCooldown: number;
   isBraking: boolean;
+  blinkerTimer: number;
 }
 
 const TRAFFIC_COLORS = [
@@ -224,6 +232,7 @@ export class TrafficSystem {
     const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff5d6 });
     this.tailMat = new THREE.MeshBasicMaterial({ color: 0xb8142c });
     this.brakeMat = new THREE.MeshBasicMaterial({ color: 0xff2a3c, toneMapped: false });
+    const blinkerMat = new THREE.MeshBasicMaterial({ color: 0xffaa1d, toneMapped: false });
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.9 });
     const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.8 });
     this.beamMat = new THREE.MeshBasicMaterial({
@@ -233,6 +242,30 @@ export class TrafficSystem {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+
+    // Shared soft contact AO shadow + additive night/sunset headlight & taillight glow sprites
+    const { geom: shadowGeom, mat: shadowMat } = getVehicleContactShadowAssets();
+    const headHaloMat = new THREE.SpriteMaterial({
+      map: createRadialGradientTexture(
+        'rgba(255, 244, 210, 0.95)',
+        'rgba(255, 218, 145, 0.36)',
+        'rgba(255, 195, 110, 0)'
+      ),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const tailHaloMat = new THREE.SpriteMaterial({
+      map: createRadialGradientTexture(
+        'rgba(255, 58, 72, 0.9)',
+        'rgba(230, 28, 42, 0.34)',
+        'rgba(180, 15, 24, 0)'
+      ),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const blinkerGeom = new THREE.BoxGeometry(0.18, 0.12, 0.08);
 
     const goodRoads = REVERE_CITY.roads.filter((r) => {
       if (r.t > 1 || r.p.length < 5) return false;
@@ -268,6 +301,45 @@ export class TrafficSystem {
 
       bodyHolder.add(body, cabin, trim, wheels, rims, lightsH, lightsT);
 
+      // Soft contact AO shadow seated right on road asphalt so traffic never floats at mid/far distance
+      const contactAo = new THREE.Mesh(shadowGeom, shadowMat);
+      contactAo.position.set(0, 0.155, 0);
+      contactAo.scale.set(isBus ? 1.28 : isSuv ? 1.05 : 0.96, 1, isBus ? 2.0 : 1.0);
+      group.add(contactAo);
+
+      // Amber turn / hazard blinker indicator pair (mounted at outer rear corners)
+      const hl = isBus ? 4.72 : isSuv ? 2.3 : 2.22;
+      const hw = isBus ? 1.1 : 0.82;
+      const blParts: THREE.BufferGeometry[] = [];
+      for (const side of [-1, 1]) {
+        const g1 = blinkerGeom.clone();
+        g1.translate(side * hw, 0.78, hl);
+        blParts.push(g1);
+        const g2 = blinkerGeom.clone();
+        g2.translate(side * hw, 0.72, -hl);
+        blParts.push(g2);
+      }
+      const blinkerMesh = new THREE.Mesh(mergeGeometries(blParts, false)!, blinkerMat);
+      blParts.forEach((g) => g.dispose());
+      blinkerMesh.visible = false;
+      group.add(blinkerMesh);
+
+      // Soft additive night/sunset headlight & taillight bloom halos
+      const glowGroup = new THREE.Group();
+      for (const side of [-1, 1]) {
+        const hs = new THREE.Sprite(headHaloMat);
+        hs.position.set(side * (hw * 0.85), 0.74, -hl - 0.12);
+        hs.scale.set(1.05, 0.75, 1);
+        glowGroup.add(hs);
+
+        const ts = new THREE.Sprite(tailHaloMat);
+        ts.position.set(side * (hw * 0.85), 0.78, hl + 0.12);
+        ts.scale.set(0.95, 0.68, 1);
+        glowGroup.add(ts);
+      }
+      glowGroup.visible = false;
+      group.add(glowGroup);
+
       const headlightBeam = new THREE.Mesh(tpl.beamGeom, this.beamMat);
       headlightBeam.position.set(0, 0.2, tpl.beamZ);
       headlightBeam.visible = false;
@@ -281,6 +353,8 @@ export class TrafficSystem {
         mesh: group,
         bodyHolder,
         taillightMesh: lightsT,
+        blinkerMesh,
+        glowGroup,
         shadowMeshes: [body],
         road,
         segIdx,
@@ -292,6 +366,9 @@ export class TrafficSystem {
         x: road.p[segIdx][0],
         z: road.p[segIdx][1],
         heading: 0,
+        prevHeading: 0,
+        pitch: 0,
+        roll: 0,
         radius: isBus ? 2.5 : isTruck ? 2.0 : 1.7,
         headlightBeam,
         isBus,
@@ -302,6 +379,7 @@ export class TrafficSystem {
         stopSignWait: 0,
         stopSignCooldown: 0,
         isBraking: false,
+        blinkerTimer: (i * 0.37) % 1.0,
       });
     }
 
@@ -404,6 +482,7 @@ export class TrafficSystem {
     const vis = opacity > 0.02;
     for (let i = 0; i < this.cars.length; i++) {
       this.cars[i].headlightBeam.visible = vis;
+      this.cars[i].glowGroup.visible = vis;
     }
   }
 
@@ -488,8 +567,10 @@ export class TrafficSystem {
         }
       }
 
+      const prevSpeed = c.currentSpeed;
       const rate = targetSpeed < c.currentSpeed ? 6.2 : 3.6;
       c.currentSpeed += (targetSpeed - c.currentSpeed) * Math.min(1, dt * rate);
+      const accel = (c.currentSpeed - prevSpeed) / Math.max(0.016, dt);
 
       // Vivid working brake lights whenever decelerating or held at a signal/STOP sign!
       const brakingNow = targetSpeed < c.currentSpeed - 1.2 || c.currentSpeed < 1.1;
@@ -523,7 +604,17 @@ export class TrafficSystem {
       const nb = pts[c.segIdx + 1];
       c.x = na[0] + (nb[0] - na[0]) * c.t + rx * c.laneOffset;
       c.z = na[1] + (nb[1] - na[1]) * c.t + rz * c.laneOffset;
+      c.prevHeading = c.heading;
       c.heading = Math.atan2(ux, -uz);
+
+      // Subtle suspension nose-dive when braking, squat when accelerating, and body roll on curves
+      let dHdg = c.heading - c.prevHeading;
+      if (dHdg > Math.PI) dHdg -= Math.PI * 2;
+      if (dHdg < -Math.PI) dHdg += Math.PI * 2;
+      const targetPitch = THREE.MathUtils.clamp(-accel * 0.0038, -0.045, 0.052);
+      const targetRoll = THREE.MathUtils.clamp((dHdg / Math.max(0.016, dt)) * 0.04, -0.055, 0.055);
+      c.pitch += (targetPitch - c.pitch) * Math.min(1, dt * 8);
+      c.roll += (targetRoll - c.roll) * Math.min(1, dt * 7);
 
       // Distance & shadow culling
       const pdx = playerX - c.x;
@@ -534,6 +625,18 @@ export class TrafficSystem {
       if (visible) {
         c.mesh.position.set(c.x, 0, c.z);
         c.mesh.rotation.y = -c.heading;
+        if (!c.isTruck) {
+          c.bodyHolder.rotation.x = c.pitch;
+          c.bodyHolder.rotation.z = c.roll;
+        }
+        // Blinking amber hazards on stopped/slow delivery trucks & turn signals when braking into curves
+        c.blinkerTimer += dt;
+        const wantsBlinker =
+          (c.isTruck && c.currentSpeed < 4.5) ||
+          (c.isBraking && Math.abs(dHdg) > 0.015) ||
+          (c.stopSignWait > 0);
+        c.blinkerMesh.visible = wantsBlinker && Math.floor(c.blinkerTimer * 2.6) % 2 === 0;
+
         if (c.mixer && c.currentSpeed > 0.2) {
           c.mixer.update(dt * (c.currentSpeed / 6.5));
         }

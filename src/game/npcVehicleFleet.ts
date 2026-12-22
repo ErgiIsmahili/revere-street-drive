@@ -47,11 +47,45 @@ const isFileProtocol =
 
 const cache = new Map<string, Promise<NormalizedCarAsset | null>>();
 
+import { createRadialGradientTexture } from './textures';
+
+let sharedCarShadowMat: THREE.MeshBasicMaterial | null = null;
+let sharedCarShadowGeom: THREE.PlaneGeometry | null = null;
+
+/**
+ * Shared soft-feathered contact AO shadow decal for parked & moving NPC vehicles.
+ * Eliminates any mid/far-distance floating look when real shadow maps cull beyond ~55m.
+ */
+export function getVehicleContactShadowAssets(): {
+  geom: THREE.PlaneGeometry;
+  mat: THREE.MeshBasicMaterial;
+} {
+  if (!sharedCarShadowGeom) {
+    sharedCarShadowGeom = new THREE.PlaneGeometry(2.42, 5.15);
+    sharedCarShadowGeom.rotateX(-Math.PI / 2);
+  }
+  if (!sharedCarShadowMat) {
+    sharedCarShadowMat = new THREE.MeshBasicMaterial({
+      map: createRadialGradientTexture(
+        'rgba(6, 9, 14, 0.72)',
+        'rgba(6, 9, 14, 0.34)',
+        'rgba(6, 9, 14, 0)'
+      ),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+  }
+  return { geom: sharedCarShadowGeom, mat: sharedCarShadowMat };
+}
+
 /**
  * Loads and normalizes a single CC0 car GLB once:
  * - Centered on X/Z, tires grounded cleanly at y = 0
  * - Uniformly scaled so Z length == spec.targetLen
  * - Rotated PI around Y so vehicle nose faces -Z forward
+ * - Tuned with automotive clearcoat + Poly Haven HDRI reflections so cars gleam like real paint/glass
  */
 export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarAsset | null> {
   if (isFileProtocol) return Promise.resolve(null);
@@ -101,14 +135,25 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
           g.computeBoundingSphere();
           if (g.boundingBox) finalBox.union(g.boundingBox);
 
-          const mat = rawMat.clone();
-          if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-            const sm = mat as THREE.MeshStandardMaterial;
-            sm.envMapIntensity = 1.25;
-            // Subtle glossy paint polish without blowing out tire/rubber roughness maps
-            if (!sm.roughnessMap) {
-              sm.roughness = Math.min(sm.roughness, 0.36);
-            }
+          let mat: THREE.Material;
+          if ((rawMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+            const sm = rawMat as THREE.MeshStandardMaterial;
+            // Upgrade scanned car GLB to glossy clearcoated automotive lacquer picking up our 360° HDRIs
+            mat = new THREE.MeshPhysicalMaterial({
+              color: sm.color ? sm.color.clone() : new THREE.Color(0xffffff),
+              map: sm.map ?? null,
+              normalMap: sm.normalMap ?? null,
+              normalScale: sm.normalScale ? sm.normalScale.clone() : new THREE.Vector2(1, 1),
+              roughnessMap: sm.roughnessMap ?? null,
+              metalnessMap: sm.metalnessMap ?? null,
+              roughness: sm.roughnessMap ? Math.min(sm.roughness, 0.62) : 0.24,
+              metalness: sm.metalnessMap ? Math.max(sm.metalness, 0.36) : 0.42,
+              clearcoat: 0.88,
+              clearcoatRoughness: 0.09,
+              envMapIntensity: 1.65,
+            });
+          } else {
+            mat = rawMat.clone();
           }
           parts.push({ geom: g, mat });
         });
@@ -157,8 +202,8 @@ export function buildTrafficCarMeshFromAsset(
 
 /**
  * Loads all needed CC0 car archetypes in parallel and renders every street-parked
- * and parking-lot-parked vehicle as spatially chunked GPU InstancedMeshes, hiding
- * the instant-frame-0 procedural fallback once the real 3D fleet is ready.
+ * and parking-lot-parked vehicle as spatially chunked GPU InstancedMeshes with
+ * soft contact AO shadow decals underneath, hiding the fallback once ready.
  */
 export function mountChunkedParkedGlbFleet(
   placementsByIdx: Map<number, InstancedPlacement[]>,
@@ -170,6 +215,30 @@ export function mountChunkedParkedGlbFleet(
 
   const entries = Array.from(placementsByIdx.entries()).filter(([, list]) => list.length > 0);
   if (entries.length === 0) return;
+
+  // Ground ALL parked cars immediately with soft contact AO shadow decals (1 draw call per chunk!)
+  const { geom: shadowGeom, mat: shadowMat } = getVehicleContactShadowAssets();
+  const shadowPlacements: InstancedPlacement[] = [];
+  for (const [fleetIdx, list] of entries) {
+    const spec = NPC_CAR_FLEET[fleetIdx % NPC_CAR_FLEET.length];
+    const lenScale = spec.targetLen / 4.6;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      shadowPlacements.push({
+        x: p.x,
+        y: p.y + 0.018,
+        z: p.z,
+        ry: p.ry,
+        sx: spec.isSuv ? 1.06 : 0.96,
+        sy: 1,
+        sz: lenScale,
+      });
+    }
+  }
+  buildChunkedInstancedMesh(shadowGeom, shadowMat, shadowPlacements, parent, chunkMgr, {
+    chunkSize: 180,
+    maxDist: 175,
+  });
 
   void Promise.all(
     entries.map(async ([fleetIdx, list]) => {

@@ -18,6 +18,10 @@ export class DrivingAudio {
   private surfGain: GainNode | null = null;
   private surfFilter: BiquadFilterNode | null = null;
   private rainGain: GainNode | null = null;
+  private jetGain: GainNode | null = null;
+  private jetFilter: BiquadFilterNode | null = null;
+  private railGain: GainNode | null = null;
+  private nextGullAt = 6.0;
   private enabled = false;
   private radioStation: RadioStation = 'off';
   private radioInterval: number | null = null;
@@ -163,6 +167,8 @@ export class DrivingAudio {
         this.driftGain?.gain.setTargetAtTime(0, now, 0.06);
         this.surfGain?.gain.setTargetAtTime(0, now, 0.12);
         this.rainGain?.gain.setTargetAtTime(0, now, 0.12);
+        this.jetGain?.gain.setTargetAtTime(0, now, 0.15);
+        this.railGain?.gain.setTargetAtTime(0, now, 0.12);
       }
     }
     return this.enabled;
@@ -199,7 +205,7 @@ export class DrivingAudio {
     this.engineOsc.start();
     this.engineSubOsc.start();
 
-    // Shared looped white-noise source for tire drift, Atlantic ocean surf, and coastal rain
+    // Shared looped white-noise source for tire drift, ocean surf, rain, Logan jets & MBTA rail clatter
     const bufferSize = this.ctx.sampleRate * 2.0;
     const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
@@ -242,10 +248,66 @@ export class DrivingAudio {
     rainFilter.connect(this.rainGain);
     this.rainGain.connect(this.ctx.destination);
 
+    // Logan Airport overhead commercial jet turbine rumble
+    this.jetFilter = this.ctx.createBiquadFilter();
+    this.jetFilter.type = 'lowpass';
+    this.jetFilter.frequency.value = 210;
+    this.jetGain = this.ctx.createGain();
+    this.jetGain.gain.value = 0;
+    noise.connect(this.jetFilter);
+    this.jetFilter.connect(this.jetGain);
+    this.jetGain.connect(this.ctx.destination);
+
+    // MBTA Blue Line steel-wheel rail clatter near Beachmont / Revere Beach / Wonderland tracks
+    const railFilter = this.ctx.createBiquadFilter();
+    railFilter.type = 'bandpass';
+    railFilter.frequency.value = 540;
+    railFilter.Q.value = 2.4;
+    this.railGain = this.ctx.createGain();
+    this.railGain.gain.value = 0;
+    noise.connect(railFilter);
+    railFilter.connect(this.railGain);
+    this.railGain.connect(this.ctx.destination);
+
     noise.start();
   }
 
-  public updateSpatialAmbience(distToCoastM: number, elapsed: number, rainIntensity = 0): void {
+  private playSeagullCall(): void {
+    if (!this.enabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const flt = this.ctx.createBiquadFilter();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    // Natural two-syllable coastal herring gull cry
+    osc.frequency.setValueAtTime(1680, now);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.24);
+    osc.frequency.setValueAtTime(1520, now + 0.30);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.56);
+    flt.type = 'bandpass';
+    flt.frequency.value = 1450;
+    flt.Q.value = 2.8;
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(0.014, now + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    g.gain.linearRampToValueAtTime(0.011, now + 0.34);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.60);
+    osc.connect(flt);
+    flt.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.62);
+  }
+
+  public updateSpatialAmbience(
+    distToCoastM: number,
+    elapsed: number,
+    rainIntensity = 0,
+    nearestJetDistM = 9999,
+    nearestTrainDistM = 9999,
+    trainMoving = false,
+    nearestSeagullDistM = 9999
+  ): void {
     if (!this.enabled || !this.ctx || !this.surfGain || !this.surfFilter || !this.rainGain) return;
     const now = this.ctx.currentTime;
     const coastProx = Math.max(0, 1 - Math.abs(distToCoastM) / 210);
@@ -253,6 +315,26 @@ export class DrivingAudio {
     this.surfGain.gain.setTargetAtTime(coastProx * coastProx * 0.045 * waveSwell, now, 0.25);
     this.surfFilter.frequency.setTargetAtTime(240 + waveSwell * 260, now, 0.25);
     this.rainGain.gain.setTargetAtTime(rainIntensity * 0.032, now, 0.25);
+
+    // Overhead Logan Airport jet rumble (smooth low-end turbine swell when plane passes within 720m)
+    if (this.jetGain && this.jetFilter) {
+      const jetProx = Math.max(0, 1 - nearestJetDistM / 720);
+      this.jetGain.gain.setTargetAtTime(jetProx * jetProx * 0.055, now, 0.35);
+      this.jetFilter.frequency.setTargetAtTime(160 + jetProx * 230, now, 0.35);
+    }
+
+    // Rhythmic MBTA Blue Line steel-rail clatter when a moving train passes within 220m
+    if (this.railGain) {
+      const trainProx = trainMoving ? Math.max(0, 1 - nearestTrainDistM / 220) : 0;
+      const clackPulse = 0.55 + 0.45 * Math.pow(Math.abs(Math.sin(elapsed * 7.8)), 3);
+      this.railGain.gain.setTargetAtTime(trainProx * trainProx * 0.042 * clackPulse, now, 0.12);
+    }
+
+    // Occasional coastal seagull calls near Revere Beach
+    if (nearestSeagullDistM < 260 && elapsed >= this.nextGullAt) {
+      this.nextGullAt = elapsed + 8.5 + Math.random() * 8.0;
+      this.playSeagullCall();
+    }
   }
 
   public playSirenChirp(): void {

@@ -1235,12 +1235,16 @@ async function bootstrap(): Promise<void> {
       traffic.update(dt, focusX, focusZ, world.queryTrafficControl);
     }
     npcs.update(dt, focusX, focusZ);
-    livingWorld.update(dt, elapsed, focusX, focusZ);
+    const livingAudio = livingWorld.update(dt, elapsed, focusX, focusZ);
     weather.update(dt, focusX, player.active ? player.y : 0, focusZ);
     audio.updateSpatialAmbience(
       getCoastXAtZ(focusZ) - focusX,
       elapsed,
-      currentWeather === 'rain' ? 1.0 : 0
+      currentWeather === 'rain' ? 1.0 : 0,
+      livingAudio.nearestJetDistM,
+      livingAudio.nearestTrainDistM,
+      livingAudio.trainMoving,
+      livingAudio.nearestSeagullDistM
     );
 
     world.update(dt, elapsed, focusX, focusZ);
