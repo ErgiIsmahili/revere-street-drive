@@ -42,8 +42,7 @@ interface AtmospherePreset {
   skyHorizon: number;
   cloudColor: number;
   fogColor: number;
-  fogNear: number;
-  fogFar: number;
+  fogDensity: number;
   sunColor: number;
   sunIntensity: number;
   sunPos: [number, number, number];
@@ -59,65 +58,62 @@ interface AtmospherePreset {
 
 const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
   golden: {
-    skyTop: 0x1e355e,
-    skyMid: 0xc26c76,
-    skyHorizon: 0xffb36b,
-    cloudColor: 0xffcfa0,
-    fogColor: 0xe69f7d,
-    fogNear: 340,
-    fogFar: 1750,
-    sunColor: 0xffc684,
-    sunIntensity: 2.65,
-    sunPos: [460, 125, -240],
-    hemiSky: 0xffd7b5,
-    hemiGround: 0x344354,
-    hemiIntensity: 1.05,
-    headlightOpacity: 0.22,
+    skyTop: 0x16294f,
+    skyMid: 0xc26574,
+    skyHorizon: 0xffb268,
+    cloudColor: 0xffd2a4,
+    fogColor: 0xe6a17c,
+    fogDensity: 0.00072,
+    sunColor: 0xffbe76,
+    sunIntensity: 3.15,
+    sunPos: [480, 118, -260],
+    hemiSky: 0xffd6b0,
+    hemiGround: 0x2b3648,
+    hemiIntensity: 0.88,
+    headlightOpacity: 0.24,
     nightFactor: 0.0,
-    bloomStrength: 0.46,
-    bloomThreshold: 0.86,
-    exposure: 1.14,
+    bloomStrength: 0.36,
+    bloomThreshold: 0.9,
+    exposure: 1.12,
   },
   day: {
-    // Crisp Forza Horizon / GTA V coastal daylight!
-    skyTop: 0x1a68c4,
-    skyMid: 0x62b2ec,
-    skyHorizon: 0xdcf0fe,
+    // Crisp GTA V / Los Santos coastal daylight with punchy sunlit-vs-shadow contrast!
+    skyTop: 0x1556a8,
+    skyMid: 0x5aaae8,
+    skyHorizon: 0xd9eefc,
     cloudColor: 0xffffff,
-    fogColor: 0xcbe4f7,
-    fogNear: 520,
-    fogFar: 2450,
-    sunColor: 0xfff7e6,
-    sunIntensity: 2.85,
-    sunPos: [280, 390, 210],
-    hemiSky: 0xdbf0ff,
-    hemiGround: 0x4b5c4f,
-    hemiIntensity: 1.15,
+    fogColor: 0xc9e2f5,
+    fogDensity: 0.00052,
+    sunColor: 0xfff4dc,
+    sunIntensity: 3.25,
+    sunPos: [300, 340, 210],
+    hemiSky: 0xcde7ff,
+    hemiGround: 0x3b4852,
+    hemiIntensity: 0.92,
     headlightOpacity: 0.0,
     nightFactor: 0.0,
-    bloomStrength: 0.22,
-    bloomThreshold: 0.92,
-    exposure: 1.1,
+    bloomStrength: 0.16,
+    bloomThreshold: 0.96,
+    exposure: 1.08,
   },
   night: {
-    skyTop: 0x050914,
-    skyMid: 0x0d1b34,
-    skyHorizon: 0x1e2b4a,
-    cloudColor: 0x2b3e63,
-    fogColor: 0x0e182e,
-    fogNear: 200,
-    fogFar: 1200,
+    skyTop: 0x040812,
+    skyMid: 0x0c1932,
+    skyHorizon: 0x1c2b4a,
+    cloudColor: 0x26395c,
+    fogColor: 0x0d172c,
+    fogDensity: 0.00105,
     sunColor: 0x89b8f2,
-    sunIntensity: 0.65,
+    sunIntensity: 0.72,
     sunPos: [-200, 240, -160],
-    hemiSky: 0x2e4c78,
-    hemiGround: 0x0d131d,
-    hemiIntensity: 0.68,
-    headlightOpacity: 0.44,
+    hemiSky: 0x2c4a76,
+    hemiGround: 0x0c121b,
+    hemiIntensity: 0.62,
+    headlightOpacity: 0.46,
     nightFactor: 1.0,
-    bloomStrength: 0.58,
-    bloomThreshold: 0.8,
-    exposure: 1.16,
+    bloomStrength: 0.48,
+    bloomThreshold: 0.84,
+    exposure: 1.15,
   },
 };
 
@@ -383,7 +379,7 @@ async function bootstrap(): Promise<void> {
     rebuildEnvMap(p);
 
     const qCfg = QUALITY_PRESETS[currentQuality];
-    scene.fog = new THREE.Fog(p.fogColor, p.fogNear * qCfg.fogScale, p.fogFar * qCfg.fogScale);
+    scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity / qCfg.fogScale);
     sunLight.color.setHex(p.sunColor);
     sunLight.intensity = p.sunIntensity;
     hemiLight.color.setHex(p.hemiSky);
@@ -433,7 +429,7 @@ async function bootstrap(): Promise<void> {
     npcs.setViewDistanceScale(q.viewScale);
 
     const p = ATMOSPHERES[timeOfDay];
-    scene.fog = new THREE.Fog(p.fogColor, p.fogNear * q.fogScale, p.fogFar * q.fogScale);
+    scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity / q.fogScale);
     syncViewportSize(true);
 
     document
@@ -958,8 +954,12 @@ async function bootstrap(): Promise<void> {
     skyDome.uniforms.uTime.value = elapsed;
     skyDome.mesh.position.set(focusX, 0, focusZ);
     const sunOff = ATMOSPHERES[timeOfDay].sunPos;
-    sunLight.position.set(focusX + sunOff[0] * 0.45, sunOff[1], focusZ + sunOff[2] * 0.45);
-    sunLight.target.position.set(focusX, 0, focusZ);
+    const qShadow = QUALITY_PRESETS[currentQuality];
+    const texelWorld = (qShadow.shadowFrustum * 2) / qShadow.shadowMapSize;
+    const snapX = Math.round(focusX / texelWorld) * texelWorld;
+    const snapZ = Math.round(focusZ / texelWorld) * texelWorld;
+    sunLight.position.set(snapX + sunOff[0] * 0.45, sunOff[1], snapZ + sunOff[2] * 0.45);
+    sunLight.target.position.set(snapX, 0, snapZ);
     sunLight.target.updateMatrixWorld();
 
     cameraRig.update({

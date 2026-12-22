@@ -2720,6 +2720,7 @@ function buildStreetlights(
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager
 ): THREE.MeshBasicMaterial {
+  // Store [x, z, rotY_pointing_into_road]
   const lampPositions: [number, number, number][] = [];
   for (const road of REVERE_CITY.roads) {
     if (road.t > 1) continue;
@@ -2747,7 +2748,11 @@ function buildStreetlights(
         const lx = ax + dx * t + nx * offset * side;
         const lz = az + dz * t + nz * offset * side;
         if (roadGrid.minCurbClearance(lx, lz) >= 0.7 && !collider.resolveCircle(lx, lz, 0.6).hit) {
-          lampPositions.push([lx, lz, Math.atan2(dx, -dz)]);
+          // Point mast arm inward toward road centerline: (-nx * side, -nz * side)
+          const inX = -nx * side;
+          const inZ = -nz * side;
+          const armRotY = Math.atan2(inX, inZ);
+          lampPositions.push([lx, lz, armRotY]);
         }
         d += spacing;
       }
@@ -2769,18 +2774,54 @@ function buildStreetlights(
 
   if (lampPositions.length === 0) return lampPoolMat;
 
+  // Authentic New England galvanized steel pole + pedestal base + curved cobra mast arm + luminaire hood
+  const poleBuf = createBuffers();
+  const idMat = new THREE.Matrix4();
+  const baseCyl = new THREE.CylinderGeometry(0.16, 0.21, 0.75, 8);
+  baseCyl.translate(0, 0.375, 0);
+  appendGeometryToBuffers(poleBuf, baseCyl, idMat);
+  baseCyl.dispose();
+
+  const shaft = new THREE.CylinderGeometry(0.085, 0.135, 7.2, 8);
+  shaft.translate(0, 3.8, 0);
+  appendGeometryToBuffers(poleBuf, shaft, idMat);
+  shaft.dispose();
+
+  // Rising bracket arm extending +Z toward road
+  const arm1 = new THREE.CylinderGeometry(0.048, 0.06, 1.35, 6);
+  arm1.rotateX(Math.PI * 0.36);
+  arm1.translate(0, 7.35, 0.62);
+  appendGeometryToBuffers(poleBuf, arm1, idMat);
+  arm1.dispose();
+
+  const arm2 = new THREE.CylinderGeometry(0.042, 0.048, 1.15, 6);
+  arm2.rotateX(Math.PI * 0.46);
+  arm2.translate(0, 7.72, 1.65);
+  appendGeometryToBuffers(poleBuf, arm2, idMat);
+  arm2.dispose();
+
+  // Sleek aerodynamic cobra-head housing
+  const hood = new THREE.BoxGeometry(0.38, 0.14, 0.88);
+  hood.translate(0, 7.82, 2.32);
+  appendGeometryToBuffers(poleBuf, hood, idMat);
+  hood.dispose();
+
+  const poleGeom = finalizeGeometry(poleBuf);
+  const lensGeom = new THREE.BoxGeometry(0.28, 0.06, 0.56);
+  lensGeom.translate(0, 7.73, 2.34);
+
   buildChunkedInstancedMesh(
-    new THREE.CylinderGeometry(0.1, 0.15, 7.2, 6),
-    new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.45, metalness: 0.72 }),
-    lampPositions.map(([x, z, ang]) => ({ x, y: 3.6, z, ry: ang })),
+    poleGeom,
+    new THREE.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.42, metalness: 0.78 }),
+    lampPositions.map(([x, z, ang]) => ({ x, y: 0, z, ry: ang })),
     parent,
     chunkMgr,
     { chunkSize: 380, maxDist: 480 }
   );
   buildChunkedInstancedMesh(
-    new THREE.SphereGeometry(0.42, 8, 8),
+    lensGeom,
     lampGlowMaterial,
-    lampPositions.map(([x, z, ang]) => ({ x, y: 7.25, z, ry: ang })),
+    lampPositions.map(([x, z, ang]) => ({ x, y: 0, z, ry: ang })),
     parent,
     chunkMgr,
     { chunkSize: 380, maxDist: 520 }
@@ -2790,7 +2831,11 @@ function buildStreetlights(
   buildChunkedInstancedMesh(
     poolGeom,
     lampPoolMat,
-    lampPositions.map(([x, z]) => ({ x, y: 0.17, z })),
+    lampPositions.map(([x, z, ang]) => ({
+      x: x + Math.sin(ang) * 2.3,
+      y: 0.17,
+      z: z + Math.cos(ang) * 2.3,
+    })),
     parent,
     chunkMgr,
     { chunkSize: 380, maxDist: 380 }
@@ -3910,6 +3955,17 @@ export async function buildRevereWorld(
   const update = (dt: number, elapsed: number, focusX?: number, focusZ?: number) => {
     if (focusX !== undefined && focusZ !== undefined) {
       chunkMgr.update(focusX, focusZ);
+      // Hide landmark beacons when close (<42m) or far (>950m) so they guide cleanly from afar without covering your car
+      if (beaconsGroup.visible) {
+        const bChildren = beaconsGroup.children;
+        for (let i = 0; i < bChildren.length; i++) {
+          const b = bChildren[i];
+          const dx = b.position.x - focusX;
+          const dz = b.position.z - focusZ;
+          const d2 = dx * dx + dz * dz;
+          b.visible = d2 > 42 * 42 && d2 < 950 * 950;
+        }
+      }
     }
     oceanShader.uniforms.uTime.value = elapsed;
     parksAndCourts.updateNets(dt);

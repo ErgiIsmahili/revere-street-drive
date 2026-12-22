@@ -3071,31 +3071,54 @@ export function createSkyDome(): {
       void main() {
         vec3 dir = normalize(vWorldDir);
         float h = clamp(dir.y, 0.0, 1.0);
+        vec3 sDir = normalize(sunDir);
 
-        // Rich multi-band coastal atmosphere gradient
-        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.26, h));
-        col = mix(col, topColor, smoothstep(0.20, 0.78, h));
+        // Physical Rayleigh-inspired sky dome + warm/cool coastal Mie horizon band
+        float rayleigh = pow(1.0 - h, 2.35);
+        vec3 col = mix(topColor, midColor, smoothstep(0.08, 0.72, rayleigh));
+        col = mix(col, horizonColor, smoothstep(0.55, 1.0, rayleigh));
 
-        // Mie forward sun scatter + glowing solar disc
-        float sunAmt = max(dot(dir, normalize(sunDir)), 0.0);
-        col += sunColor * pow(sunAmt, 8.0) * 0.42;
-        col += sunColor * pow(sunAmt, 42.0) * 0.55;
-        col += sunColor * smoothstep(0.9965, 0.999, sunAmt) * 1.45;
+        // Coastal sea-haze scatter band concentrated near horizon
+        float horizonBand = exp(-abs(dir.y) * 9.5);
+        col = mix(col, horizonColor * (1.06 - uNightFactor * 0.25), horizonBand * 0.42);
 
-        // Layered sunlit coastal cumulus clouds
-        if (dir.y > 0.02) {
-          vec2 uv = dir.xz / (dir.y + 0.16) * 1.35 + vec2(uTime * 0.012, uTime * 0.005);
-          float c = fbm(uv);
-          float cloudMask = smoothstep(0.48, 0.78, c) * smoothstep(0.02, 0.18, dir.y) * smoothstep(0.95, 0.35, dir.y);
-          vec3 litCloud = mix(cloudColor * 0.62, cloudColor * 1.18 + sunColor * pow(sunAmt, 4.0) * 0.45, smoothstep(0.45, 0.82, c));
-          col = mix(col, litCloud, cloudMask * (0.72 - uNightFactor * 0.45));
+        // Mie forward sun scatter + soft aureole + crisp solar disc
+        float sunAmt = max(dot(dir, sDir), 0.0);
+        float mieWide = pow(sunAmt, 5.0) * (0.32 + horizonBand * 0.35);
+        float mieCore = pow(sunAmt, 38.0) * 0.62;
+        float sunDisc = smoothstep(0.9972, 0.9992, sunAmt) * (1.65 - uNightFactor * 1.1);
+        col += sunColor * (mieWide + mieCore + sunDisc);
+
+        // Dual-layer volumetric sunlit coastal cumulus clouds with backlit silver lining
+        if (dir.y > 0.015) {
+          vec2 uv1 = dir.xz / (dir.y + 0.17) * 1.25 + vec2(uTime * 0.011, uTime * 0.004);
+          vec2 uv2 = dir.xz / (dir.y + 0.24) * 2.35 - vec2(uTime * 0.007, -uTime * 0.006);
+          float c1 = fbm(uv1);
+          float c2 = fbm(uv2);
+          float density = c1 * 0.72 + c2 * 0.28;
+          float heightFade = smoothstep(0.015, 0.16, dir.y) * smoothstep(0.96, 0.34, dir.y);
+          float cloudMask = smoothstep(0.49, 0.76, density) * heightFade;
+
+          // Self-shadowed cloud undersides + bright sunlit silver lining
+          float shade = smoothstep(0.46, 0.80, c1 + (c2 - 0.5) * 0.25);
+          vec3 cloudShadow = mix(midColor * 0.55, cloudColor * 0.58, 0.55);
+          vec3 cloudLit = cloudColor * 1.15 + sunColor * pow(sunAmt, 4.0) * 0.68;
+          vec3 finalCloud = mix(cloudShadow, cloudLit, shade);
+          col = mix(col, finalCloud, cloudMask * (0.76 - uNightFactor * 0.52));
+        }
+
+        // Ground hemisphere bounce for realistic PMREM clearcoat car reflections (dark asphalt + coastal horizon)
+        if (dir.y < 0.0) {
+          float g = clamp(-dir.y, 0.0, 1.0);
+          vec3 groundDark = mix(horizonColor * 0.32, vec3(0.07, 0.09, 0.12), smoothstep(0.0, 0.35, g));
+          col = mix(horizonColor * 0.78, groundDark, smoothstep(0.0, 0.18, g));
         }
 
         // Crisp twinkling stars at Night Drive
         if (uNightFactor > 0.2 && dir.y > 0.08) {
-          vec2 sUv = floor(dir.xz / (dir.y + 0.2) * 140.0);
-          float star = step(0.996, hash(sUv));
-          col += vec3(0.85, 0.92, 1.0) * star * uNightFactor * smoothstep(0.08, 0.35, dir.y);
+          vec2 sUv = floor(dir.xz / (dir.y + 0.2) * 155.0);
+          float star = step(0.9955, hash(sUv));
+          col += vec3(0.86, 0.93, 1.0) * star * uNightFactor * smoothstep(0.08, 0.35, dir.y);
         }
 
         gl_FragColor = vec4(col, 1.0);

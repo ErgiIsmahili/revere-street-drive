@@ -8,7 +8,7 @@
 - [x] **Cycle 3:** Monolith refactoring (`cityBuilder.ts` & `main.ts` modularization) + per-frame GC elimination + bug fixes
 - [x] **Cycle 4:** Startup speedup (`willReadFrequently`, unused bumpMap removal, faster normal baking) + Graphics Quality Presets (`Low / Medium / High / Ultra`)
 - [x] **Cycle 5:** GLTF/GLB Asset Pipeline (`AssetManager.ts` with `GLTFLoader` + `DRACOLoader` + `MeshoptDecoder` + Instanced GLB helper) + curated CC0 `.glb` models in `public/models/` with procedural fallbacks
-- [ ] **Cycle 6:** Next-Gen Lighting, HDRI PMREM environment, physical coastal Rayleigh/Mie sky & aerial haze, tight player-locked PCFSoft shadows, cobra-head streetlights & auto-fading beacons
+- [x] **Cycle 6:** Next-Gen Lighting, HDRI PMREM environment, physical coastal Rayleigh/Mie sky & aerial haze, tight player-locked PCFSoft shadows, cobra-head streetlights & auto-fading beacons
 - [ ] **Cycle 7:** Hero 3D GLB Vehicles (clearcoat, glass, chrome, lights, spinning wheels), Animated Characters, Instanced 3D Trees with wind sway & Street Clutter
 - [ ] **Cycle 8:** Architectural Depth (interior mapping shader on windows, contact AO), PBR Roads (tire wear & wet-road puddle reflections), & Selective Bloom/Post-Processing polish
 - [ ] **Cycle 9:** Playable Basketball Overhaul (real 3D rim/backboard/net physics, live rebounds, dynamic court camera, layups/dunks, 1v1 AI defender, 3-Point Contest & Around the World)
@@ -102,3 +102,19 @@
   - `avgDrawCalls`: **1,069.5 → ~997** | `avgTriangles`: **428,731 → ~413k**
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Next Recommended Task:** **Cycle 6 — Next-Gen Lighting, Physical Coastal Sky/Haze, Sharp Shadows, Cobra-Head Streetlights & Auto-Fading Beacons**.
+
+---
+
+## Cycle 6 — Next-Gen Lighting, Physical Sky/Haze, Sharp Shadows & Cobra-Head Streetlights
+- **Status:** PASS
+- **Changes:**
+  - Upgraded `createSkyDome()` in [`src/game/textures.ts`](src/game/textures.ts) with Rayleigh/Mie horizon scattering, dual-layer backlit volumetric cumulus clouds, and dark ground-hemisphere bounce for richer PMREM clearcoat reflections.
+  - Upgraded `buildStreetlights()` in [`src/game/cityBuilder.ts`](src/game/cityBuilder.ts) from plain pole spheres to arched galvanized New England cobra-head luminaires pointing over the road; added proximity auto-hide (`42m < dist < 950m`) to `beaconsGroup` so landmark cylinders don't wash over the player's car.
+  - Tightened directional shadow frustum (`68m` High / `82m` Ultra) in [`src/game/quality.ts`](src/game/quality.ts) and added texel-snapping + `THREE.FogExp2` coastal aerial perspective haze in [`src/main.ts`](src/main.ts).
+- **Metrics (Cycle 5 → Cycle 6):**
+  - `avgFps`: **0.7** (Broadway `0.8`, Beach St `0.9`, Hill Park `0.6`, Revere Beach `0.6`)
+  - `avgDrawCalls`: **1,003.8** | `avgTriangles`: **413,889** | `geometries`: **1,273** | `textures`: **257**
+  - `startupMs`: **28,006 ms** (wall `35,425 ms`) | `jsHeap`: **207 MB**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Visual Verification:** Verified arched cobra-head streetlights, clean City Hall view without beacon wash, and backlit Golden Hour sunset sky on Revere Beach Blvd.
+- **Next Recommended Task:** **Cycle 7 — Hero 3D GLB Vehicles (Ferrari 458 Italia), Delivery Trucks, Rigged Skeletal Characters, Wind-Sway Trees & Hero Street Clutter**.
