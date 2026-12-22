@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { REVERE_CITY, isOceanCoordinate } from '../data/revereCity';
+import { getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
 import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
@@ -85,6 +86,7 @@ export class CarController {
   public bodyPivot = new THREE.Group();
 
   public x = 0;
+  public y = 0;
   public z = 0;
   public heading = 0;
   public vx = 0;
@@ -96,6 +98,9 @@ export class CarController {
   public isBoosting = false;
   public inWater = false;
   public sirenActive = false;
+
+  private slopePitch = 0;
+  private slopeRoll = 0;
 
   private modelId: CarModelId = 'ferrari458';
   private modelLoadGen = 0;
@@ -543,6 +548,10 @@ export class CarController {
     this.x = x;
     this.z = z;
     this.heading = heading;
+    this.y = getTerrainHeight(x, z);
+    const sl = getTerrainPitchRoll(x, z, heading, 2.2);
+    this.slopePitch = sl.pitch;
+    this.slopeRoll = sl.roll;
     this.vx = 0;
     this.vz = 0;
     this.speed = 0;
@@ -594,6 +603,10 @@ export class CarController {
     }
 
     vFwd += accel * dt;
+    // Subtle hill gravity component when driving on slopes (Beachmont Hill / West Revere)
+    if (Math.abs(vFwd) > 0.35 || inputs.forward || inputs.backward) {
+      vFwd -= Math.sin(this.slopePitch) * 4.6 * dt;
+    }
     if (inputs.handbrake) {
       vFwd *= Math.max(0, 1 - dt * 2.2);
     }
@@ -678,6 +691,11 @@ export class CarController {
 
     this.x = nextX;
     this.z = nextZ;
+    this.y = getTerrainHeight(this.x, this.z);
+    const slope = getTerrainPitchRoll(this.x, this.z, this.heading, 2.2);
+    const slLerp = Math.min(1, dt * 13);
+    this.slopePitch += (slope.pitch - this.slopePitch) * slLerp;
+    this.slopeRoll += (slope.roll - this.slopeRoll) * slLerp;
     this.speed = this.vx * nFwdX + this.vz * nFwdZ;
 
     // Suspension roll, acceleration squat, hard-braking nose-dive & subtle road heave
@@ -777,11 +795,9 @@ export class CarController {
         if (!slot) break;
         slot.life = 0.58;
         slot.mesh.visible = true;
-        slot.mesh.position.set(
-          this.x - fwdX * 1.65 + rightX * side,
-          0.32,
-          this.z - fwdZ * 1.65 + rightZ * side
-        );
+        const sx = this.x - fwdX * 1.65 + rightX * side;
+        const sz = this.z - fwdZ * 1.65 + rightZ * side;
+        slot.mesh.position.set(sx, getTerrainHeight(sx, sz) + 0.32, sz);
         slot.mesh.scale.setScalar(0.65);
         slot.vx = (Math.random() - 0.5) * 1.3;
         slot.vy = 1.2 + Math.random() * 0.8;
@@ -800,12 +816,11 @@ export class CarController {
         this.skidCursor = (this.skidCursor + 1) % this.skidPool.length;
         slot.life = 11.5;
         slot.mesh.visible = true;
-        slot.mesh.position.set(
-          this.x - fwdX * 1.45 + rightX * side,
-          0.165,
-          this.z - fwdZ * 1.45 + rightZ * side
-        );
-        slot.mesh.rotation.y = -this.heading;
+        const kx = this.x - fwdX * 1.45 + rightX * side;
+        const kz = this.z - fwdZ * 1.45 + rightZ * side;
+        slot.mesh.position.set(kx, getTerrainHeight(kx, kz) + 0.165, kz);
+        slot.mesh.rotation.order = 'YXZ';
+        slot.mesh.rotation.set(this.slopePitch, -this.heading, -this.slopeRoll);
         (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.66;
       }
     }
@@ -837,8 +852,9 @@ export class CarController {
   }
 
   private syncTransform(): void {
-    this.group.position.set(this.x, 0, this.z);
-    this.group.rotation.y = -this.heading;
+    this.group.position.set(this.x, this.y, this.z);
+    this.group.rotation.order = 'YXZ';
+    this.group.rotation.set(this.slopePitch, -this.heading, -this.slopeRoll);
   }
 
   public getSpeedMph(): number {

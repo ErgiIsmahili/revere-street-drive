@@ -638,7 +638,7 @@ export class PlayerOnFoot {
     this.active = true;
     this.x = court.x;
     this.z = court.z;
-    this.y = 0.11;
+    this.y = court.y + 0.11;
     const hoop = court.hoops[0];
     this.heading = Math.atan2(hoop.rimPos.x - this.x, -(hoop.rimPos.z - this.z));
     this.speed = 0;
@@ -708,7 +708,7 @@ export class PlayerOnFoot {
       this.aiX = hoop.rimPos.x + hoop.inwardX * 3.6;
       this.aiZ = hoop.rimPos.z + hoop.inwardZ * 3.6;
       this.aiHeading = Math.atan2(this.x - this.aiX, -(this.z - this.aiZ));
-      this.aiRig.root.position.set(this.aiX, 0.11, this.aiZ);
+      this.aiRig.root.position.set(this.aiX, this.activeCourt.y + 0.11, this.aiZ);
       this.snapCameraToHoop(hoop);
       this.giveBall();
       this.setCallout('🔥 1v1 STREETBALL TO 11! (Q CROSSOVER)', '#f97316', 2.6);
@@ -794,7 +794,7 @@ export class PlayerOnFoot {
     this.speed = 0;
     this.heading = Math.atan2(hoop.rimPos.x - this.x, -(hoop.rimPos.z - this.z));
     this.snapCameraToHoop(hoop);
-    this.spotRing.position.set(sp.x, 0.135, sp.z);
+    this.spotRing.position.set(sp.x, (this.activeCourt?.y ?? 0) + 0.135, sp.z);
     this.spotRing.visible = true;
     this.updateMoneyBallTint();
   }
@@ -1302,7 +1302,8 @@ export class PlayerOnFoot {
         const willHit = Math.random() < makeChance;
         this.aiJumpVel = 3.5;
         this.aiShotPoseTimer = 0.54;
-        const startPos = new THREE.Vector3(this.aiX, 0.11 + 2.08, this.aiZ);
+        const courtFloorY = (this.activeCourt?.y ?? 0) + 0.11;
+        const startPos = new THREE.Vector3(this.aiX, courtFloorY + 2.08, this.aiZ);
         const target = hoop.rimPos.clone();
         if (!willHit) {
           const perpX = -hoop.inwardZ;
@@ -1386,10 +1387,11 @@ export class PlayerOnFoot {
       }
     }
 
-    this.aiRig.root.position.set(this.aiX, 0.11 + this.aiJumpY, this.aiZ);
+    const courtFloorY = (this.activeCourt?.y ?? 0) + 0.11;
+    this.aiRig.root.position.set(this.aiX, courtFloorY + this.aiJumpY, this.aiZ);
     this.aiRig.root.rotation.y = -this.aiHeading;
     this.aiCourtRing.visible = true;
-    this.aiCourtRing.position.set(this.aiX, 0.125, this.aiZ);
+    this.aiCourtRing.position.set(this.aiX, courtFloorY + 0.015, this.aiZ);
 
     // Compute live NBA 2K defensive contest % when player has the ball!
     const dPlayerAi = Math.hypot(this.x - this.aiX, this.z - this.aiZ);
@@ -1403,7 +1405,7 @@ export class PlayerOnFoot {
 
     // Live AI rebound pickup!
     if (this.ballState === 'airborne' && this.activeShot && this.activeShot.age > 0.65 && !this.activeShot.scored) {
-      if (this.ballPos.y < 1.95 && Math.hypot(this.ballPos.x - this.aiX, this.ballPos.z - this.aiZ) < 1.15) {
+      if (this.ballPos.y < courtFloorY + 1.84 && Math.hypot(this.ballPos.x - this.aiX, this.ballPos.z - this.aiZ) < 1.15) {
         this.ballState = 'ai_held';
         this.activeShot = null;
         this.aiThinkTimer = 1.05;
@@ -1513,10 +1515,11 @@ export class PlayerOnFoot {
       if (this.humanActor.ready) {
         this.humanActor.update({ dt, anim: 'jump', sportsPose: 'dunk', posePhase: u });
       }
+      const dunkFloorY = (this.activeCourt?.y ?? 0) + 0.11;
       this.playerCourtRing.visible = true;
-      this.playerCourtRing.position.set(this.x, 0.125, this.z);
+      this.playerCourtRing.position.set(this.x, dunkFloorY + 0.015, this.z);
       this.ballMesh.position.copy(this.ballPos);
-      this.ballShadow.position.set(this.ballPos.x, 0.125, this.ballPos.z);
+      this.ballShadow.position.set(this.ballPos.x, dunkFloorY + 0.015, this.ballPos.z);
       if (this.activeCourt) this.updateAiOpponent(dt, this.getAttackHoop(this.activeCourt));
       return this.getHudState(nearCar);
     }
@@ -1588,7 +1591,7 @@ export class PlayerOnFoot {
           this.blockPoseTimer = 0.35;
           if (this.ballState === 'airborne' && this.activeShot && !this.activeShot.scored) {
             const dBall = Math.hypot(this.ballPos.x - this.x, this.ballPos.z - this.z);
-            if (dBall < 2.4 && this.ballPos.y < 2.65) {
+            if (dBall < 2.4 && this.ballPos.y < this.activeCourt.y + 2.65) {
               this.giveBall();
               this.addTakeover(0.2);
               this.setCallout('💪 SNAGGED THE BOARD!', '#4ade80', 1.3);
@@ -1819,7 +1822,7 @@ export class PlayerOnFoot {
         this.jumpVel = 5.1;
         this.blockPoseTimer = 0.45;
         const dBall = Math.hypot(this.ballPos.x - this.x, this.ballPos.z - this.z);
-        if (dBall < 2.45 && this.ballPos.y < 3.45) {
+        if (dBall < 2.45 && this.ballPos.y < this.activeCourt.y + 3.45) {
           this.ballVel.x = -this.ballVel.x * 0.85 + (Math.random() - 0.5) * 3.5;
           this.ballVel.z = -this.ballVel.z * 0.85 + (Math.random() - 0.5) * 3.5;
           this.ballVel.y = 2.4;
@@ -1952,7 +1955,7 @@ export class PlayerOnFoot {
     // 4. Update 1v1 AI, 2K under-foot indicator ring & Real 3D Basketball Physics
     if (this.activeCourt && !this.suppressBasketball) {
       this.playerCourtRing.visible = true;
-      this.playerCourtRing.position.set(this.x, 0.125, this.z);
+      this.playerCourtRing.position.set(this.x, this.activeCourt.y + 0.125, this.z);
       this.playerCourtRingMat.color.setHex(
         this.takeoverTimer > 0 ? 0xfbbf24 : this.defensiveClamp ? 0x22d3ee : 0x3b82f6
       );
@@ -1969,7 +1972,7 @@ export class PlayerOnFoot {
 
   private updateBasketballPhysics(dt: number, absSpeed: number): void {
     if (this.ballState === 'hidden') return;
-    const courtFloorY = 0.11;
+    const courtFloorY = (this.activeCourt?.y ?? 0) + 0.11;
 
     if (this.ballState === 'held') {
       const fwdX = Math.sin(this.heading);
@@ -2158,7 +2161,7 @@ export class PlayerOnFoot {
       }
       const canPickupRebound =
         (!meta || meta.age > 0.55) &&
-        this.ballPos.y < 2.15 &&
+        this.ballPos.y < courtFloorY + 2.04 &&
         Math.hypot(this.ballPos.x - this.x, this.ballPos.z - this.z) < 1.55;
 
       if (canPickupRebound && (!meta || !meta.scored)) {

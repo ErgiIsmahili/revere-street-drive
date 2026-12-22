@@ -50,12 +50,18 @@ import { buildRevereParkingLots, REVERE_PARKING_LOTS } from './parkingBuilder';
 import { NPC_CAR_FLEET, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
 import {
+  getFootprintElevationRange,
+  getTerrainHeight,
+  getTerrainPitchRoll,
+} from '../data/elevation';
+import {
   BuiltBasketballCourt,
   BuiltTennisCourt,
   buildRevereParksAndCourts,
   isInsideAthleticArea,
   isNearBasketballCourt,
   isNearTennisCourt,
+  registerSportsTerracePads,
 } from './parksAndCourts';
 import { buildRevereTrafficAndSigns, TrafficControlState } from './trafficAndSigns';
 import {
@@ -593,11 +599,22 @@ function appendBuildingArchitecture(
   chimneyBrickBuf: GeomBuffers,
   awningBuf: GeomBuffers,
   plaqueBackBuf: GeomBuffers,
-  plaqueDigitBuf: GeomBuffers
+  plaqueDigitBuf: GeomBuffers,
+  foundationBuf: GeomBuffers
 ): void {
   const pts = ensureCCW(b.p);
   const n = pts.length;
   if (n < 3) return;
+  const elev = getFootprintElevationRange(pts);
+  const baseY = elev.avgY + (elev.maxY - elev.avgY) * 0.45;
+  const wallStart = wallBuf.positions.length;
+  const flatStart = flatRoofBuf.positions.length;
+  const pitchStart = pitchedRoofBuf.positions.length;
+  const trimStart = trimPorchBuf.positions.length;
+  const chimStart = chimneyBrickBuf.positions.length;
+  const awnStart = awningBuf.positions.length;
+  const pbStart = plaqueBackBuf.positions.length;
+  const pdStart = plaqueDigitBuf.positions.length;
   const h = b.h;
   const arch = b.a ?? 3;
   const variant = b.c ?? 0;
@@ -1308,12 +1325,55 @@ function appendBuildingArchitecture(
       );
     }
   }
+  // Elevate entire building (walls, porches, steps, roofs, chimneys, awnings, plaques) to real terrain elevation
+  if (Math.abs(baseY) > 1e-4) {
+    const shiftY = (buf: GeomBuffers, start: number) => {
+      const pos = buf.positions;
+      for (let k = start + 1; k < pos.length; k += 3) {
+        pos[k] += baseY;
+      }
+    };
+    shiftY(wallBuf, wallStart);
+    shiftY(flatRoofBuf, flatStart);
+    shiftY(pitchedRoofBuf, pitchStart);
+    shiftY(trimPorchBuf, trimStart);
+    shiftY(chimneyBrickBuf, chimStart);
+    shiftY(awningBuf, awnStart);
+    shiftY(plaqueBackBuf, pbStart);
+    shiftY(plaqueDigitBuf, pdStart);
+  }
+
+  // Solid New England poured-concrete foundation skirt extending into the hillside so ZERO corners float on slopes!
+  const skirtBot = elev.minY - 2.2;
+  const skirtTop = baseY + 0.14;
+  if (skirtTop > skirtBot + 0.05) {
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const c = pts[(i + 1) % n];
+      const dx = c[0] - a[0];
+      const dz = c[1] - a[1];
+      const segLen = Math.hypot(dx, dz);
+      if (segLen < 0.25) continue;
+      const nx = dz / segLen;
+      const nz = -dx / segLen;
+      const fBase = foundationBuf.positions.length / 3;
+      foundationBuf.positions.push(
+        a[0], skirtBot, a[1],
+        c[0], skirtBot, c[1],
+        c[0], skirtTop, c[1],
+        a[0], skirtTop, a[1]
+      );
+      foundationBuf.normals.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+      foundationBuf.uvs.push(0, 0, segLen * 0.25, 0, segLen * 0.25, 1, 0, 1);
+      foundationBuf.indices.push(fBase, fBase + 1, fBase + 2, fBase, fBase + 2, fBase + 3);
+    }
+  }
 }
 
 function appendFlatDisc(
   buf: GeomBuffers,
   cx: number,
-  y: number,
+  yOffset: number,
   cz: number,
   radius: number,
   segs: number,
@@ -1321,12 +1381,14 @@ function appendFlatDisc(
   v: number
 ): void {
   const centerIdx = buf.positions.length / 3;
-  buf.positions.push(cx, y, cz);
+  buf.positions.push(cx, getTerrainHeight(cx, cz) + yOffset, cz);
   buf.normals.push(0, 1, 0);
   buf.uvs.push(u, v);
   for (let s = 0; s <= segs; s++) {
     const a = (s / segs) * Math.PI * 2;
-    buf.positions.push(cx + Math.cos(a) * radius, y, cz + Math.sin(a) * radius);
+    const vx = cx + Math.cos(a) * radius;
+    const vz = cz + Math.sin(a) * radius;
+    buf.positions.push(vx, getTerrainHeight(vx, vz) + yOffset, vz);
     buf.normals.push(0, 1, 0);
     buf.uvs.push(u, v);
   }
@@ -1362,7 +1424,7 @@ function buildRoadsAndSidewalks(
   // Ground = 0.00 < Local street = 0.075 < Arterial = 0.095 < Major Blvd = 0.115 < Crosswalks (+0.014) < Raised 3D Sidewalks = 0.24!
   // Car shadows (0.165) & underglow (0.17) sit cleanly above road & crosswalks, while sidewalks rise 12.5-16.5cm with vertical granite curbs!
   const walkY = SIDEWALK_HEIGHT;
-  const curbBotY = 0.04;
+  const curbBotY = -0.45;
   const rampLowY = 0.095;
 
   const pushWalkTopQuad = (
@@ -1381,15 +1443,19 @@ function buildRoadsAndSidewalks(
     side: 1 | -1
   ) => {
     const base = walkTopBuf.positions.length / 3;
-    // Compute exact surface normal (strictly +Y on level walks, subtly tilted on ADA ramps)
+    const ya0 = getTerrainHeight(a0x, a0z) + yA;
+    const ya1 = getTerrainHeight(a1x, a1z) + yA;
+    const yb1 = getTerrainHeight(b1x, b1z) + yB;
+    const yb0 = getTerrainHeight(b0x, b0z) + yB;
+    // Compute exact surface normal including hillside slope & ADA ramps
     let ny = 1;
     let snx = 0;
     let snz = 0;
-    if (Math.abs(yB - yA) > 1e-4) {
+    if (Math.abs(yb0 - ya0) > 1e-4) {
       const fx = b0x - a0x;
       const fz = b0z - a0z;
       const fl = Math.hypot(fx, fz) || 1;
-      const slope = (yB - yA) / fl;
+      const slope = (yb0 - ya0) / fl;
       snx = -(fx / fl) * slope;
       snz = -(fz / fl) * slope;
       const nl = Math.hypot(snx, 1, snz);
@@ -1399,18 +1465,18 @@ function buildRoadsAndSidewalks(
     }
     if (side === 1) {
       walkTopBuf.positions.push(
-        a0x, yA, a0z,
-        a1x, yA, a1z,
-        b1x, yB, b1z,
-        b0x, yB, b0z
+        a0x, ya0, a0z,
+        a1x, ya1, a1z,
+        b1x, yb1, b1z,
+        b0x, yb0, b0z
       );
       walkTopBuf.uvs.push(0, v0, 1, v0, 1, v1, 0, v1);
     } else {
       walkTopBuf.positions.push(
-        a0x, yA, a0z,
-        b0x, yB, b0z,
-        b1x, yB, b1z,
-        a1x, yA, a1z
+        a0x, ya0, a0z,
+        b0x, yb0, b0z,
+        b1x, yb1, b1z,
+        a1x, ya1, a1z
       );
       walkTopBuf.uvs.push(0, v0, 0, v1, 1, v1, 1, v0);
     }
@@ -1423,9 +1489,9 @@ function buildRoadsAndSidewalks(
     z0: number,
     x1: number,
     z1: number,
-    yBot: number,
-    yTop0: number,
-    yTop1: number,
+    yBotOff: number,
+    yTopOff0: number,
+    yTopOff1: number,
     outNx: number,
     outNz: number,
     u0: number,
@@ -1433,20 +1499,26 @@ function buildRoadsAndSidewalks(
     reverseWinding: boolean
   ) => {
     const base = curbFaceBuf.positions.length / 3;
+    const h0 = getTerrainHeight(x0, z0);
+    const h1 = getTerrainHeight(x1, z1);
+    const yb0 = h0 + yBotOff;
+    const yb1 = h1 + yBotOff;
+    const yt0 = h0 + yTopOff0;
+    const yt1 = h1 + yTopOff1;
     if (!reverseWinding) {
       curbFaceBuf.positions.push(
-        x0, yBot, z0,
-        x1, yBot, z1,
-        x1, yTop1, z1,
-        x0, yTop0, z0
+        x0, yb0, z0,
+        x1, yb1, z1,
+        x1, yt1, z1,
+        x0, yt0, z0
       );
       curbFaceBuf.uvs.push(u0, 0, u1, 0, u1, 1, u0, 1);
     } else {
       curbFaceBuf.positions.push(
-        x1, yBot, z1,
-        x0, yBot, z0,
-        x0, yTop0, z0,
-        x1, yTop1, z1
+        x1, yb1, z1,
+        x0, yb0, z0,
+        x0, yt0, z0,
+        x1, yt1, z1
       );
       curbFaceBuf.uvs.push(u1, 0, u0, 0, u0, 1, u1, 1);
     }
@@ -1473,20 +1545,24 @@ function buildRoadsAndSidewalks(
     side: 1 | -1
   ) => {
     const base = tactileBuf.positions.length / 3;
-    const lift = 0.011;
+    const lift = 0.014;
+    const ya0 = getTerrainHeight(a0x, a0z) + yA + lift;
+    const ya1 = getTerrainHeight(a1x, a1z) + yA + lift;
+    const yb1 = getTerrainHeight(b1x, b1z) + yB + lift;
+    const yb0 = getTerrainHeight(b0x, b0z) + yB + lift;
     if (side === 1) {
       tactileBuf.positions.push(
-        a0x, yA + lift, a0z,
-        a1x, yA + lift, a1z,
-        b1x, yB + lift, b1z,
-        b0x, yB + lift, b0z
+        a0x, ya0, a0z,
+        a1x, ya1, a1z,
+        b1x, yb1, b1z,
+        b0x, yb0, b0z
       );
     } else {
       tactileBuf.positions.push(
-        a0x, yA + lift, a0z,
-        b0x, yB + lift, b0z,
-        b1x, yB + lift, b1z,
-        a1x, yA + lift, a1z
+        a0x, ya0, a0z,
+        b0x, yb0, b0z,
+        b1x, yb1, b1z,
+        a1x, ya1, a1z
       );
     }
     tactileBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
@@ -1640,24 +1716,49 @@ function buildRoadsAndSidewalks(
         segLen: len,
       });
 
-      // 1. Road asphalt strip
+      // 1. Road asphalt strip (subdivided every ~10m so asphalt hugs Beachmont & West Revere hills smoothly!)
       const px = nx * halfW;
       const pz = nz * halfW;
-      const base = roadBuf.positions.length / 3;
-      const v0 = distAcc / 14;
-      const v1 = (distAcc + len) / 14;
       const segDistStart = distAcc;
       distAcc += len;
+      const subN = Math.max(1, Math.ceil(len / 10));
+      for (let sub = 0; sub < subN; sub++) {
+        const f0 = sub / subN;
+        const f1 = (sub + 1) / subN;
+        const sx0 = ax + dx * f0;
+        const sz0 = az + dz * f0;
+        const sx1 = ax + dx * f1;
+        const sz1 = az + dz * f1;
+        const v0 = (segDistStart + len * f0) / 14;
+        const v1 = (segDistStart + len * f1) / 14;
+        const base = roadBuf.positions.length / 3;
 
-      roadBuf.positions.push(
-        ax - px, roadY, az - pz,
-        ax + px, roadY, az + pz,
-        bx + px, roadY, bz + pz,
-        bx - px, roadY, bz - pz
-      );
-      roadBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-      roadBuf.uvs.push(0, v0, 1, v0, 1, v1, 0, v1);
-      roadBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        const y0L = getTerrainHeight(sx0 - px, sz0 - pz) + roadY;
+        const y0R = getTerrainHeight(sx0 + px, sz0 + pz) + roadY;
+        const y1R = getTerrainHeight(sx1 + px, sz1 + pz) + roadY;
+        const y1L = getTerrainHeight(sx1 - px, sz1 - pz) + roadY;
+
+        // Compute slope normal so hills catch golden-hour sunlight realistically
+        const subLen = len / subN;
+        const slopeFwd = ((y1L + y1R) - (y0L + y0R)) * 0.5 / Math.max(0.25, subLen);
+        let rnx = -tx * slopeFwd;
+        let rny = 1;
+        let rnz = -tz * slopeFwd;
+        const rnl = Math.hypot(rnx, rny, rnz);
+        rnx /= rnl;
+        rny /= rnl;
+        rnz /= rnl;
+
+        roadBuf.positions.push(
+          sx0 - px, y0L, sz0 - pz,
+          sx0 + px, y0R, sz0 + pz,
+          sx1 + px, y1R, sz1 + pz,
+          sx1 - px, y1L, sz1 - pz
+        );
+        roadBuf.normals.push(rnx, rny, rnz, rnx, rny, rnz, rnx, rny, rnz, rnx, rny, rnz);
+        roadBuf.uvs.push(0, v0, 1, v0, 1, v1, 0, v1);
+        roadBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
 
       // Smooth asphalt joint disc at interior vertices (keeps road asphalt seamless on bends — NO sidewalk blobs!)
       if (i > 0) {
@@ -1786,31 +1887,43 @@ function buildRoadsAndSidewalks(
             addTactileAtEnd: boolean
           ) => {
             if (st1 - st0 < 1e-4) return;
-            const [a0x, a0z] = ptAt(st0, halfW, miterA, false);
-            const [a1x, a1z] = ptAt(st0, halfW + minW, miterA, false);
-            const [b0x, b0z] = ptAt(st1, halfW, false, miterB);
-            const [b1x, b1z] = ptAt(st1, halfW + minW, false, miterB);
+            const spanLen = (st1 - st0) * len;
+            const subN = Math.max(1, Math.ceil(spanLen / 9.5));
+            for (let sub = 0; sub < subN; sub++) {
+              const f0 = sub / subN;
+              const f1 = (sub + 1) / subN;
+              const u0 = st0 + (st1 - st0) * f0;
+              const u1 = st0 + (st1 - st0) * f1;
+              const sy0 = y0 + (y1 - y0) * f0;
+              const sy1 = y0 + (y1 - y0) * f1;
+              const useMA = sub === 0 && miterA;
+              const useMB = sub === subN - 1 && miterB;
+              const [a0x, a0z] = ptAt(u0, halfW, useMA, false);
+              const [a1x, a1z] = ptAt(u0, halfW + minW, useMA, false);
+              const [b0x, b0z] = ptAt(u1, halfW, false, useMB);
+              const [b1x, b1z] = ptAt(u1, halfW + minW, false, useMB);
 
-            const sv0 = (segDistStart + st0 * len) / 6.0; // 4 concrete slabs per 6m tile = crisp 1.5m slabs!
-            const sv1 = (segDistStart + st1 * len) / 6.0;
-            pushWalkTopQuad(a0x, a0z, a1x, a1z, b1x, b1z, b0x, b0z, y0, y1, sv0, sv1, side);
+              const sv0 = (segDistStart + u0 * len) / 6.0; // 4 concrete slabs per 6m tile = crisp 1.5m slabs!
+              const sv1 = (segDistStart + u1 * len) / 6.0;
+              pushWalkTopQuad(a0x, a0z, a1x, a1z, b1x, b1z, b0x, b0z, sy0, sy1, sv0, sv1, side);
 
-            // Vertical street-facing Chelmsford granite curb face (faces into the road!)
-            pushVerticalCurb(
-              a0x, a0z, b0x, b0z,
-              curbBotY, y0, y1,
-              -sNx, -sNz,
-              sv0, sv1,
-              side === 1
-            );
-            // Vertical outer concrete edge skirt (grounds the raised 3D slab cleanly into grass/yards)
-            pushVerticalCurb(
-              a1x, a1z, b1x, b1z,
-              0.0, y0, y1,
-              sNx, sNz,
-              sv0, sv1,
-              side === -1
-            );
+              // Vertical street-facing Chelmsford granite curb face (faces into the road!)
+              pushVerticalCurb(
+                a0x, a0z, b0x, b0z,
+                curbBotY, sy0, sy1,
+                -sNx, -sNz,
+                sv0, sv1,
+                side === 1
+              );
+              // Vertical outer concrete edge skirt (grounds the raised 3D slab cleanly into sloped grass/yards)
+              pushVerticalCurb(
+                a1x, a1z, b1x, b1z,
+                curbBotY, sy0, sy1,
+                sNx, sNz,
+                sv0, sv1,
+                side === -1
+              );
+            }
 
             // Authentic yellow Massachusetts ADA cast-iron tactile warning pad at bottom of curb ramps
             if (addTactileAtStart) {
@@ -1924,11 +2037,19 @@ function buildRoadsAndSidewalks(
         const bz = cz + rz * off;
         const hw = barW * 0.5;
         const base = crosswalkBuf.positions.length / 3;
+        const p0x = bx - rx * hw - leg.dirX * barHalfLen;
+        const p0z = bz - rz * hw - leg.dirZ * barHalfLen;
+        const p1x = bx + rx * hw - leg.dirX * barHalfLen;
+        const p1z = bz + rz * hw - leg.dirZ * barHalfLen;
+        const p2x = bx + rx * hw + leg.dirX * barHalfLen;
+        const p2z = bz + rz * hw + leg.dirZ * barHalfLen;
+        const p3x = bx - rx * hw + leg.dirX * barHalfLen;
+        const p3z = bz - rz * hw + leg.dirZ * barHalfLen;
         crosswalkBuf.positions.push(
-          bx - rx * hw - leg.dirX * barHalfLen, cwY, bz - rz * hw - leg.dirZ * barHalfLen,
-          bx + rx * hw - leg.dirX * barHalfLen, cwY, bz + rz * hw - leg.dirZ * barHalfLen,
-          bx + rx * hw + leg.dirX * barHalfLen, cwY, bz + rz * hw + leg.dirZ * barHalfLen,
-          bx - rx * hw + leg.dirX * barHalfLen, cwY, bz - rz * hw + leg.dirZ * barHalfLen
+          p0x, getTerrainHeight(p0x, p0z) + cwY, p0z,
+          p1x, getTerrainHeight(p1x, p1z) + cwY, p1z,
+          p2x, getTerrainHeight(p2x, p2z) + cwY, p2z,
+          p3x, getTerrainHeight(p3x, p3z) + cwY, p3z
         );
         crosswalkBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
         crosswalkBuf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
@@ -2124,11 +2245,11 @@ function buildRevereBeachPavilions(
   for (const [lat, lng, rotY] of pavilionGeo) {
     const { x: px, z: pz } = latLngToWorld(lat, lng);
     const pav = new THREE.Group();
-    pav.position.set(px, 0, pz);
+    pav.position.set(px, getTerrainHeight(px, pz), pz);
     pav.rotation.y = rotY;
 
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.36, 28.8), trimMat);
-    plinth.position.y = 0.18;
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(10.8, 1.36, 28.8), trimMat);
+    plinth.position.y = -0.32;
     const deck = new THREE.Mesh(new THREE.BoxGeometry(10, 0.65, 28), stoneMat);
     deck.position.y = 0.38;
     deck.receiveShadow = true;
@@ -2177,16 +2298,18 @@ function buildRevereBeachPavilions(
   for (let z = -1480; z <= 1480; z += 26) {
     const wx = getCoastXAtZ(z) - 43.2;
     if (isOceanCoordinate(wx, z)) continue;
+    const wy = getTerrainHeight(wx, z);
     const post = new THREE.Mesh(postGeom, ironMat);
-    post.position.set(wx, 1.98, z);
+    post.position.set(wx, wy + 1.98, z);
     const acorn = new THREE.Mesh(acornGeom, lampGlowMat);
-    acorn.position.set(wx, 3.92, z);
+    acorn.position.set(wx, wy + 3.92, z);
     parent.add(post, acorn);
 
     // Intermediate seawall promenade bollard
     const bwx = getCoastXAtZ(z + 13) - 43.2;
+    const bwy = getTerrainHeight(bwx, z + 13);
     const bollard = new THREE.Mesh(bollardGeom, ironMat);
-    bollard.position.set(bwx, 0.68, z + 13);
+    bollard.position.set(bwx, bwy + 0.68, z + 13);
     parent.add(bollard);
   }
 
@@ -2204,16 +2327,25 @@ function buildRevereBeachPavilions(
       if (len < 0.2) continue;
       const px = (-dz / len) * 1.4;
       const pz = (dx / len) * 1.4;
-      const base = railBuf.positions.length / 3;
-      railBuf.positions.push(
-        a[0] - px, 0.16, a[1] - pz,
-        a[0] + px, 0.16, a[1] + pz,
-        b[0] + px, 0.16, b[1] + pz,
-        b[0] - px, 0.16, b[1] - pz
-      );
-      railBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-      railBuf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
-      railBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      const subN = Math.max(1, Math.ceil(len / 10));
+      for (let sub = 0; sub < subN; sub++) {
+        const f0 = sub / subN;
+        const f1 = (sub + 1) / subN;
+        const sx0 = a[0] + dx * f0;
+        const sz0 = a[1] + dz * f0;
+        const sx1 = a[0] + dx * f1;
+        const sz1 = a[1] + dz * f1;
+        const base = railBuf.positions.length / 3;
+        railBuf.positions.push(
+          sx0 - px, getTerrainHeight(sx0 - px, sz0 - pz) + 0.16, sz0 - pz,
+          sx0 + px, getTerrainHeight(sx0 + px, sz0 + pz) + 0.16, sz0 + pz,
+          sx1 + px, getTerrainHeight(sx1 + px, sz1 + pz) + 0.16, sz1 + pz,
+          sx1 - px, getTerrainHeight(sx1 - px, sz1 - pz) + 0.16, sz1 - pz
+        );
+        railBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+        railBuf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+        railBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
     }
   }
   if (railBuf.indices.length > 0) {
@@ -2268,7 +2400,7 @@ function buildStreetProps(
     buildChunkedInstancedMesh(
       new THREE.CylinderGeometry(0.16, 0.2, 0.78, 8),
       new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.28 }),
-      hydrantSpots.map(([x, z]) => ({ x, y: SIDEWALK_HEIGHT + 0.38, z })),
+      hydrantSpots.map(([x, z]) => ({ x, y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT + 0.38, z })),
       hydrantFallback,
       chunkMgr,
       { chunkSize: 360, maxDist: 200 }
@@ -2277,7 +2409,12 @@ function buildStreetProps(
     upgradeInstancedGltfProp(
       './assets/polyhaven/models/fire_hydrant.glb',
       0.84,
-      hydrantSpots.map(([x, z], i) => ({ x, y: SIDEWALK_HEIGHT, z, rotY: (i * 1.618) % (Math.PI * 2) })),
+      hydrantSpots.map(([x, z], i) => ({
+        x,
+        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT,
+        z,
+        rotY: (i * 1.618) % (Math.PI * 2),
+      })),
       parent,
       [hydrantFallback],
       chunkMgr,
@@ -2288,7 +2425,7 @@ function buildStreetProps(
   // Revere Beach seawall & promenade benches — audited so segments NEVER cut across waterfront streets!
   const wallBuf = createBuffers();
   const railBuf = createBuffers();
-  const wallSteps = 120;
+  const wallSteps = 180;
   for (let i = 0; i < wallSteps; i++) {
     const za = -2650 + (5100 * i) / wallSteps;
     const zb = -2650 + (5100 * (i + 1)) / wallSteps;
@@ -2310,8 +2447,9 @@ function buildStreetProps(
     }
     const tx = dx / len, tz = dz / len;
     const nx = -tz, nz = tx;
-    appendOrientedBox(wallBuf, mx, 0, mz, tx, tz, nx, nz, len + 0.15, 0.72, 0.48);
-    appendOrientedBox(railBuf, mx, 1.02, mz, tx, tz, nx, nz, len + 0.15, 0.08, 0.08);
+    const wy = getTerrainHeight(mx, mz);
+    appendOrientedBox(wallBuf, mx, wy - 0.8, mz, tx, tz, nx, nz, len + 0.15, 1.52, 0.48);
+    appendOrientedBox(railBuf, mx, wy + 1.02, mz, tx, tz, nx, nz, len + 0.15, 0.08, 0.08);
   }
   if (wallBuf.indices.length > 0) {
     buildChunkedBufferMeshes(
@@ -2344,7 +2482,7 @@ function buildStreetProps(
     buildChunkedInstancedMesh(
       new THREE.BoxGeometry(0.75, 0.55, 2.2),
       new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.85 }),
-      benchSpots.map(([x, z]) => ({ x, y: 0.35, z })),
+      benchSpots.map(([x, z]) => ({ x, y: getTerrainHeight(x, z) + 0.35, z })),
       parent,
       chunkMgr,
       { chunkSize: 400, maxDist: 260 }
@@ -2365,11 +2503,12 @@ function buildStreetProps(
     const topPlacements: InstancedPlacement[] = [];
     const towelPlacements: InstancedPlacement[] = [];
     for (const [x, z, seed] of umbSpots) {
+      const ty = getTerrainHeight(x, z);
       const tilt = ((seed % 5) - 2) * 0.07;
-      polePlacements.push({ x, y: 1.15, z, rx: tilt, ry: seed * 1.1, rz: tilt * 0.6 });
+      polePlacements.push({ x, y: ty + 1.15, z, rx: tilt, ry: seed * 1.1, rz: tilt * 0.6 });
       topPlacements.push({
         x,
-        y: 2.32,
+        y: ty + 2.32,
         z,
         rx: tilt,
         ry: seed * 1.1,
@@ -2378,7 +2517,7 @@ function buildStreetProps(
       });
       towelPlacements.push({
         x: x + 0.9,
-        y: 0.06,
+        y: getTerrainHeight(x + 0.9, z + 0.5) + 0.06,
         z: z + 0.5,
         ry: seed * 0.8,
         colorHex: beachPalette[(seed + 3) % beachPalette.length],
@@ -2544,7 +2683,7 @@ function buildParkedCars(
   };
 
   // Helper to paint subtle white parallel-parking curb bay ticks along Broadway & Revere Beach Blvd
-  const pushParkingTick = (x0: number, z0: number, x1: number, z1: number, w = 0.11, y = 0.148) => {
+  const pushParkingTick = (x0: number, z0: number, x1: number, z1: number, w = 0.11, yOff = 0.148) => {
     const dx = x1 - x0;
     const dz = z1 - z0;
     const len = Math.hypot(dx, dz);
@@ -2553,11 +2692,15 @@ function buildParkedCars(
     const nx = (-dz / len) * hw;
     const nz = (dx / len) * hw;
     const base = curbLineBuf.positions.length / 3;
+    const p0x = x0 - nx, p0z = z0 - nz;
+    const p1x = x0 + nx, p1z = z0 + nz;
+    const p2x = x1 + nx, p2z = z1 + nz;
+    const p3x = x1 - nx, p3z = z1 - nz;
     curbLineBuf.positions.push(
-      x0 - nx, y, z0 - nz,
-      x0 + nx, y, z0 + nz,
-      x1 + nx, y, z1 + nz,
-      x1 - nx, y, z1 - nz
+      p0x, getTerrainHeight(p0x, p0z) + yOff, p0z,
+      p1x, getTerrainHeight(p1x, p1z) + yOff, p1z,
+      p2x, getTerrainHeight(p2x, p2z) + yOff, p2z,
+      p3x, getTerrainHeight(p3x, p3z) + yOff, p3z
     );
     curbLineBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
     curbLineBuf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
@@ -2668,8 +2811,8 @@ function buildParkedCars(
   }
 
   const allSpots: { x: number; z: number; ang: number; y: number }[] = [
-    ...streetSpots.map(([x, z, ang]) => ({ x, z, ang, y: 0.14 })),
-    ...lotCarSpots.map(([x, z, ang]) => ({ x, z, ang, y: 0.07 })),
+    ...streetSpots.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.14 })),
+    ...lotCarSpots.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.07 })),
   ];
 
   if (allSpots.length === 0) return [];
@@ -2683,6 +2826,7 @@ function buildParkedCars(
     // Deterministic hash across all 9 downloaded CC0 realistic vehicle archetypes
     const fleetIdx = (i * 7 + Math.abs(Math.round(sp.x + sp.z))) % NPC_CAR_FLEET.length;
     const spec = NPC_CAR_FLEET[fleetIdx];
+    const slope = getTerrainPitchRoll(sp.x, sp.z, sp.ang, 1.9);
     parkedCars.push({
       x: sp.x,
       z: sp.z,
@@ -2696,7 +2840,9 @@ function buildParkedCars(
       x: sp.x,
       y: sp.y,
       z: sp.z,
+      rx: slope.pitch,
       ry: -sp.ang,
+      rz: -slope.roll,
       sx: 1,
       sy: 1,
       sz: 1,
@@ -2709,7 +2855,9 @@ function buildParkedCars(
       x: sp.x,
       y: sp.y,
       z: sp.z,
+      rx: slope.pitch,
       ry: -sp.ang,
+      rz: -slope.roll,
       sx: sc,
       sy,
       sz: sc,
@@ -2879,15 +3027,42 @@ function buildResidentialYards(
   }
 
   if (driveSpots.length > 0) {
-    const driveGeom = new THREE.PlaneGeometry(1, 1);
-    driveGeom.rotateX(-Math.PI / 2);
-    buildChunkedInstancedMesh(
-      driveGeom,
-      new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.92, metalness: 0.04 }),
-      driveSpots.map(([x, z, rot, w, l]) => ({ x, y: 0.045, z, ry: rot, sx: w, sy: 1, sz: l })),
+    const driveBuf = createBuffers();
+    for (const [x, z, rot, w, l] of driveSpots) {
+      const fx = Math.sin(rot);
+      const fz = Math.cos(rot);
+      const rx = fz;
+      const rz = -fx;
+      const hw = w * 0.5;
+      const hl = l * 0.5;
+      const p0x = x - rx * hw - fx * hl, p0z = z - rz * hw - fz * hl;
+      const p1x = x + rx * hw - fx * hl, p1z = z + rz * hw - fz * hl;
+      const p2x = x + rx * hw + fx * hl, p2z = z + rz * hw + fz * hl;
+      const p3x = x - rx * hw + fx * hl, p3z = z - rz * hw + fz * hl;
+      const base = driveBuf.positions.length / 3;
+      driveBuf.positions.push(
+        p0x, getTerrainHeight(p0x, p0z) + 0.055, p0z,
+        p1x, getTerrainHeight(p1x, p1z) + 0.055, p1z,
+        p2x, getTerrainHeight(p2x, p2z) + 0.055, p2z,
+        p3x, getTerrainHeight(p3x, p3z) + 0.055, p3z
+      );
+      driveBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      driveBuf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+      driveBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    buildChunkedBufferMeshes(
+      driveBuf,
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4048,
+        roughness: 0.92,
+        metalness: 0.04,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
       parent,
       chunkMgr,
-      { chunkSize: 360, maxDist: 280, receiveShadow: true }
+      finalizeGeometry,
+      { chunkSize: 360, fixWinding: true, maxDist: 280, receiveShadow: true }
     );
   }
 
@@ -2907,18 +3082,20 @@ function buildResidentialYards(
         const az = z - tz * half;
         const bx = x + tx * half;
         const bz = z + tz * half;
+        const ya = getTerrainHeight(ax, az);
+        const yb = getTerrainHeight(bx, bz);
         const h = 0.96;
         appendQuad(
           picketBuf,
-          [ax, 0.02, az],
-          [bx, 0.02, bz],
-          [bx, h, bz],
-          [ax, h, az],
+          [ax, ya + 0.02, az],
+          [bx, yb + 0.02, bz],
+          [bx, yb + h, bz],
+          [ax, ya + h, az],
           Math.max(1, len / 1.35),
           1
         );
-        appendOrientedBox(picketPostBuf, ax, 0, az, tx, tz, nx, nz, 0.11, h + 0.06, 0.11);
-        appendOrientedBox(picketPostBuf, bx, 0, bz, tx, tz, nx, nz, 0.11, h + 0.06, 0.11);
+        appendOrientedBox(picketPostBuf, ax, ya - 0.15, az, tx, tz, nx, nz, 0.11, h + 0.21, 0.11);
+        appendOrientedBox(picketPostBuf, bx, yb - 0.15, bz, tx, tz, nx, nz, 0.11, h + 0.21, 0.11);
       } else {
         cedarSpots.push([x, z, rot, len]);
       }
@@ -2954,7 +3131,15 @@ function buildResidentialYards(
       buildChunkedInstancedMesh(
         new THREE.BoxGeometry(0.14, 1.0, 1.0),
         new THREE.MeshStandardMaterial({ color: 0x8f775d, roughness: 0.88 }),
-        cedarSpots.map(([x, z, rot, len]) => ({ x, y: 0.68, z, ry: rot, sx: 1, sy: 1.34, sz: len })),
+        cedarSpots.map(([x, z, rot, len]) => ({
+          x,
+          y: getTerrainHeight(x, z) + 0.58,
+          z,
+          ry: rot,
+          sx: 1,
+          sy: 1.54,
+          sz: len,
+        })),
         parent,
         chunkMgr,
         { chunkSize: 360, maxDist: 220, receiveShadow: true }
@@ -2976,7 +3161,7 @@ function buildResidentialYards(
       }),
       bushSpots.map(([x, z, sc], i) => ({
         x,
-        y: 0.0,
+        y: getTerrainHeight(x, z) - 0.08,
         z,
         ry: i * 1.1,
         sx: sc * 1.15,
@@ -3135,7 +3320,12 @@ function buildStreetlights(
     buildChunkedInstancedMesh(
       poleGeom,
       new THREE.MeshStandardMaterial({ color: 0x7c8691, roughness: 0.38, metalness: 0.72 }),
-      arterialLampPositions.map(([x, z, ang]) => ({ x, y: SIDEWALK_HEIGHT, z, ry: ang })),
+      arterialLampPositions.map(([x, z, ang]) => ({
+        x,
+        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.14,
+        z,
+        ry: ang,
+      })),
       parent,
       chunkMgr,
       { chunkSize: 340, maxDist: 420 }
@@ -3143,7 +3333,12 @@ function buildStreetlights(
     buildChunkedInstancedMesh(
       lensGeom,
       lampGlowMaterial,
-      arterialLampPositions.map(([x, z, ang]) => ({ x, y: SIDEWALK_HEIGHT, z, ry: ang })),
+      arterialLampPositions.map(([x, z, ang]) => ({
+        x,
+        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.14,
+        z,
+        ry: ang,
+      })),
       parent,
       chunkMgr,
       { chunkSize: 340, maxDist: 460 }
@@ -3184,7 +3379,7 @@ function buildStreetlights(
 
     const resPlacements = residentialPolePositions.map(([x, z, ang]) => ({
       x,
-      y: SIDEWALK_HEIGHT,
+      y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.14,
       z,
       ry: ang,
     }));
@@ -3223,7 +3418,12 @@ function buildStreetlights(
     buildChunkedInstancedMesh(
       bPole,
       new THREE.MeshStandardMaterial({ color: 0x252d36, roughness: 0.48, metalness: 0.7 }),
-      beachLampPositions.map(([x, z, ang]) => ({ x, y: SIDEWALK_HEIGHT, z, ry: ang })),
+      beachLampPositions.map(([x, z, ang]) => ({
+        x,
+        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.1,
+        z,
+        ry: ang,
+      })),
       beachFallback,
       chunkMgr,
       { chunkSize: 340, maxDist: 420 }
@@ -3234,7 +3434,12 @@ function buildStreetlights(
     buildChunkedInstancedMesh(
       beachLens,
       lampGlowMaterial,
-      beachLampPositions.map(([x, z, ang]) => ({ x, y: SIDEWALK_HEIGHT, z, ry: ang })),
+      beachLampPositions.map(([x, z, ang]) => ({
+        x,
+        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.1,
+        z,
+        ry: ang,
+      })),
       parent,
       chunkMgr,
       { chunkSize: 340, maxDist: 460 }
@@ -3243,7 +3448,12 @@ function buildStreetlights(
     upgradeInstancedGltfProp(
       './assets/polyhaven/models/street_lamp_01.glb',
       7.2,
-      beachLampPositions.map(([x, z, ang]) => ({ x, y: SIDEWALK_HEIGHT, z, rotY: ang })),
+      beachLampPositions.map(([x, z, ang]) => ({
+        x,
+        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.1,
+        z,
+        rotY: ang,
+      })),
       parent,
       [beachFallback],
       chunkMgr,
@@ -3259,11 +3469,15 @@ function buildStreetlights(
     buildChunkedInstancedMesh(
       poolGeom,
       lampPoolMat,
-      poolTargets.map(([x, z, ang]) => ({
-        x: x + Math.sin(ang) * 2.2,
-        y: 0.17,
-        z: z + Math.cos(ang) * 2.2,
-      })),
+      poolTargets.map(([x, z, ang]) => {
+        const px = x + Math.sin(ang) * 2.2;
+        const pz = z + Math.cos(ang) * 2.2;
+        return {
+          x: px,
+          y: getTerrainHeight(px, pz) + 0.22,
+          z: pz,
+        };
+      }),
       parent,
       chunkMgr,
       { chunkSize: 340, maxDist: 360 }
@@ -3493,7 +3707,7 @@ function buildParkTrees(
     const tilt = ((i % 7) - 3) * 0.015;
     return {
       x,
-      y: 0,
+      y: getTerrainHeight(x, z) - 0.22,
       z,
       rx: tilt,
       ry: yaw,
@@ -3556,7 +3770,7 @@ function buildHeroStreetClutter(
     const g = new THREE.BoxGeometry(w, h, d);
     part4.makeTranslation(lx, ly, lz);
     rot4.makeRotationY(yaw);
-    trans4.makeTranslation(wx, 0, wz);
+    trans4.makeTranslation(wx, getTerrainHeight(wx, wz), wz);
     mat4.copy(trans4).multiply(rot4).multiply(part4);
     appendGeometryToBuffers(buf, g, mat4);
     g.dispose();
@@ -3808,63 +4022,81 @@ function buildAuditedFencesAndBarriers(
       const nx = -tz;
       const nz = tx;
 
-      if (kind === 0 || kind === 1) {
-        // Galvanized chain-link fence (k=0 standard 2.0-2.2m, k=1 tall 3.4m athletic/stadium)
-        appendQuad(
-          chainBuf,
-          [ax, 0.02, az],
-          [bx, 0.02, bz],
-          [bx, h, bz],
-          [ax, h, az],
-          Math.max(1, len / 2.2),
-          1
-        );
-        if (kind === 1) {
-          // Mid-height steel stabilizer rail on tall athletic/stadium fences
-          appendOrientedBox(steelPostBuf, mx, h * 0.52, mz, tx, tz, nx, nz, len, 0.07, 0.07);
+      const subN = Math.max(1, Math.ceil(len / 10));
+      for (let sub = 0; sub < subN; sub++) {
+        const f0 = sub / subN;
+        const f1 = (sub + 1) / subN;
+        const sax = ax + dx * f0;
+        const saz = az + dz * f0;
+        const sbx = ax + dx * f1;
+        const sbz = az + dz * f1;
+        const smx = (sax + sbx) * 0.5;
+        const smz = (saz + sbz) * 0.5;
+        const subLen = len / subN;
+        const ya = getTerrainHeight(sax, saz);
+        const yb = getTerrainHeight(sbx, sbz);
+        const ym = getTerrainHeight(smx, smz);
+
+        if (kind === 0 || kind === 1) {
+          // Galvanized chain-link fence (k=0 standard 2.0-2.2m, k=1 tall 3.4m athletic/stadium)
+          appendQuad(
+            chainBuf,
+            [sax, ya + 0.02, saz],
+            [sbx, yb + 0.02, sbz],
+            [sbx, yb + h, sbz],
+            [sax, ya + h, saz],
+            Math.max(1, subLen / 2.2),
+            1
+          );
+          if (kind === 1) {
+            // Mid-height steel stabilizer rail on tall athletic/stadium fences
+            appendOrientedBox(steelPostBuf, smx, ym + h * 0.52, smz, tx, tz, nx, nz, subLen, 0.07, 0.07);
+          }
+        } else if (kind === 2) {
+          // Construction site dark-green privacy mesh + hi-vis caution stripe (Suffolk Downs, etc.)
+          appendQuad(
+            constBuf,
+            [sax, ya + 0.02, saz],
+            [sbx, yb + 0.02, sbz],
+            [sbx, yb + h, sbz],
+            [sax, ya + h, saz],
+            Math.max(1, subLen / 3.0),
+            1
+          );
+        } else if (kind === 3) {
+          // Black wrought-iron cemetery & historic park fencing
+          appendQuad(
+            ironBuf,
+            [sax, ya + 0.02, saz],
+            [sbx, yb + 0.02, sbz],
+            [sbx, yb + h, sbz],
+            [sax, ya + h, saz],
+            Math.max(1, subLen / 1.8),
+            1
+          );
+        } else if (kind === 4) {
+          // Solid 3D concrete / granite retaining wall (extended downward into hillside so zero gaps!)
+          const minEndY = Math.min(ya, yb) - 0.85;
+          const topY = Math.max(ya, yb) + h;
+          appendOrientedBox(
+            wallBuf,
+            smx,
+            minEndY,
+            smz,
+            tx,
+            tz,
+            nx,
+            nz,
+            subLen + 0.16,
+            Math.max(h, topY - minEndY),
+            0.42,
+            undefined,
+            [0, 0, Math.max(1, subLen / 2.6), 1]
+          );
+        } else if (kind === 5) {
+          // Highway galvanized W-beam guardrail
+          appendOrientedBox(railBuf, smx, ym + 0.46, smz, tx, tz, nx, nz, subLen + 0.08, 0.32, 0.16);
         }
-      } else if (kind === 2) {
-        // Construction site dark-green privacy mesh + hi-vis caution stripe (Suffolk Downs, etc.)
-        appendQuad(
-          constBuf,
-          [ax, 0.02, az],
-          [bx, 0.02, bz],
-          [bx, h, bz],
-          [ax, h, az],
-          Math.max(1, len / 3.0),
-          1
-        );
-      } else if (kind === 3) {
-        // Black wrought-iron cemetery & historic park fencing
-        appendQuad(
-          ironBuf,
-          [ax, 0.02, az],
-          [bx, 0.02, bz],
-          [bx, h, bz],
-          [ax, h, az],
-          Math.max(1, len / 1.8),
-          1
-        );
-      } else if (kind === 4) {
-        // Solid 3D concrete / granite retaining wall
-        appendOrientedBox(
-          wallBuf,
-          mx,
-          0,
-          mz,
-          tx,
-          tz,
-          nx,
-          nz,
-          len + 0.16,
-          h,
-          0.42,
-          undefined,
-          [0, 0, Math.max(1, len / 2.6), 1]
-        );
-      } else if (kind === 5) {
-        // Highway galvanized W-beam guardrail
-        appendOrientedBox(railBuf, mx, 0.46, mz, tx, tz, nx, nz, len + 0.08, 0.32, 0.16);
       }
 
       // Batched vertical posts along every fence/guardrail segment (except solid walls)
@@ -3878,7 +4110,7 @@ function buildAuditedFencesAndBarriers(
           const frac = s / steps;
           const px = ax + dx * frac;
           const pz = az + dz * frac;
-          appendOrientedBox(pBuf, px, 0, pz, tx, tz, nx, nz, pSize, pH, pSize);
+          appendOrientedBox(pBuf, px, getTerrainHeight(px, pz) - 0.18, pz, tx, tz, nx, nz, pSize, pH + 0.18, pSize);
         }
       }
     }
@@ -4014,7 +4246,7 @@ function buildLandmarkBeacons(): THREE.Group {
 
   for (const lm of REVERE_LANDMARKS) {
     const holder = new THREE.Group();
-    holder.position.set(lm.x, 0, lm.z);
+    holder.position.set(lm.x, getTerrainHeight(lm.x, lm.z), lm.z);
     const ring = new THREE.Mesh(ringGeom, ringMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.55;
@@ -4178,6 +4410,8 @@ export async function buildRevereWorld(
   renderer: THREE.WebGLRenderer,
   onProgress?: (pct: number, label: string) => void
 ): Promise<CityWorld> {
+  // Register level graded terrace pads for all sports courts & Della Russo Stadium BEFORE displacing terrain or placing buildings/roads!
+  registerSportsTerracePads();
   const group = new THREE.Group();
   const { worldW, worldD } = REVERE_CITY.meta;
 
@@ -4218,6 +4452,9 @@ export async function buildRevereWorld(
     map: aerialTex,
     roughness: 0.94,
     metalness: 0.02,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
   });
   aerialGroundMat.onBeforeCompile = (shader) => {
     shader.uniforms.uDetailTex = { value: groundDetailTex };
@@ -4294,32 +4531,85 @@ export async function buildRevereWorld(
          }`
       );
   };
-  const aerialGround = new THREE.Mesh(
-    new THREE.PlaneGeometry(worldW, worldD),
-    aerialGroundMat
-  );
-  aerialGround.rotation.x = -Math.PI / 2;
+  // 3D Real-World Revere Topography Mesh (USGS 3DEP DEM: sea-level Revere Beach -> 28m Beachmont Hill -> 56m West Revere / Overlook Ridge!)
+  const terrainGeom = new THREE.PlaneGeometry(worldW, worldD, 256, 256);
+  terrainGeom.rotateX(-Math.PI / 2);
+  {
+    const tPos = terrainGeom.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < tPos.count; i++) {
+      const vx = tPos.getX(i);
+      const vz = tPos.getZ(i);
+      tPos.setY(i, getTerrainHeight(vx, vz));
+    }
+    tPos.needsUpdate = true;
+    terrainGeom.computeVertexNormals();
+  }
+  const aerialGround = new THREE.Mesh(terrainGeom, aerialGroundMat);
   aerialGround.receiveShadow = true;
   group.add(aerialGround);
 
   const vectorGround = new THREE.Mesh(
-    new THREE.PlaneGeometry(worldW, worldD),
-    new THREE.MeshStandardMaterial({ color: 0x385930, roughness: 0.95, metalness: 0.02 })
+    terrainGeom,
+    new THREE.MeshStandardMaterial({
+      color: 0x385930,
+      roughness: 0.95,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
+    })
   );
-  vectorGround.rotation.x = -Math.PI / 2;
   vectorGround.position.y = -0.02;
   vectorGround.visible = false;
   group.add(vectorGround);
 
+  // Outer-only horizon skirt strictly outside Revere's bounds (never overlaps interior hills, roads, or courts!)
+  const skirtBuf = createBuffers();
+  const addSkirtRibbon = (
+    x0: number,
+    x1: number,
+    z0: number,
+    z1: number,
+    nx: number,
+    nz: number
+  ) => {
+    const base = skirtBuf.positions.length / 3;
+    for (let iz = 0; iz <= nz; iz++) {
+      const vz = z0 + ((z1 - z0) * iz) / nz;
+      for (let ix = 0; ix <= nx; ix++) {
+        const vx = x0 + ((x1 - x0) * ix) / nx;
+        const vy = getTerrainHeight(vx, vz) - 0.55;
+        skirtBuf.positions.push(vx, vy, vz);
+        skirtBuf.normals.push(0, 1, 0);
+        skirtBuf.uvs.push(ix / nx, iz / nz);
+      }
+    }
+    const stride = nx + 1;
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const a = base + iz * stride + ix;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        skirtBuf.indices.push(a, c, b, b, c, d);
+      }
+    }
+  };
+  const halfW = worldW * 0.5;
+  const halfD = worldD * 0.5;
+  // West horizon beyond Route 1 / Malden / Everett
+  addSkirtRibbon(-9200, -halfW, -7200, 7200, 14, 36);
+  // North horizon beyond Saugus / Lynn (inland west of shoreline)
+  addSkirtRibbon(-halfW, halfW, -7200, -halfD, 24, 12);
+  // South horizon beyond East Boston / Winthrop (inland west of shoreline)
+  addSkirtRibbon(-halfW, halfW, halfD, 7200, 24, 12);
   const westSkirt = new THREE.Mesh(
-    new THREE.PlaneGeometry(14000, 14000),
+    finalizeGeometry(skirtBuf, true),
     new THREE.MeshStandardMaterial({ color: 0x3b5832, roughness: 1.0 })
   );
-  westSkirt.rotation.x = -Math.PI / 2;
-  westSkirt.position.set(-2200, -0.35, 0);
   group.add(westSkirt);
 
-  // Build curving ocean ribbon east of Revere's actual shoreline (Beachmont -> Revere Beach -> Oak Island -> Point of Pines)
+  // Build curving ocean ribbon east of Revere's actual shoreline (extends slightly inland under sloping sand so waterline meets seamlessly!)
   const oceanShader = createOceanShaderMaterial();
   oceanShader.uniforms.uShoreX.value = worldW / 2 - 40;
   const oceanBuf = createBuffers();
@@ -4330,8 +4620,8 @@ export async function buildRevereWorld(
   for (let i = 0; i < coastSteps; i++) {
     const za = zMin + ((zMax - zMin) * i) / coastSteps;
     const zb = zMin + ((zMax - zMin) * (i + 1)) / coastSteps;
-    const xa = getCoastXAtZ(za) + 22;
-    const xb = getCoastXAtZ(zb) + 22;
+    const xa = getCoastXAtZ(za) - 10;
+    const xb = getCoastXAtZ(zb) - 10;
     const base = oceanBuf.positions.length / 3;
     oceanBuf.positions.push(
       xa, -0.14, za,
@@ -4363,6 +4653,7 @@ export async function buildRevereWorld(
   const awningBuf = createBuffers(false);
   const plaqueBackBuf = createBuffers(false);
   const plaqueDigitBuf = createBuffers(false);
+  const foundationBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
 
   for (const b of REVERE_CITY.buildings) {
@@ -4382,7 +4673,8 @@ export async function buildRevereWorld(
         chimneyBrickBuf,
         awningBuf,
         plaqueBackBuf,
-        plaqueDigitBuf
+        plaqueDigitBuf,
+        foundationBuf
       );
     }
 
@@ -4597,6 +4889,17 @@ export async function buildRevereWorld(
     );
   }
 
+  if (foundationBuf.indices.length > 0) {
+    buildChunkedBufferMeshes(
+      foundationBuf,
+      new THREE.MeshStandardMaterial({ color: 0x7b7a75, roughness: 0.94, metalness: 0.04 }),
+      buildingsGroup,
+      chunkMgr,
+      finalizeGeometry,
+      { chunkSize: 420, fixWinding: true, maxDist: 560, receiveShadow: true }
+    );
+  }
+
   group.add(buildingsGroup);
 
   onProgress?.(72, 'Building Northgate chains, local restaurants, roads & leafy trees…');
@@ -4633,7 +4936,7 @@ export async function buildRevereWorld(
       const lx = dx * c.cosA + dz * c.sinA;
       const lz = -dx * c.sinA + dz * c.cosA;
       if (Math.abs(lx) < c.length * 0.5 + 1.8 && Math.abs(lz) < c.width * 0.5 + 1.5) {
-        return 0.11;
+        return c.y + 0.11;
       }
     }
     for (const t of parksAndCourts.tennisCourts) {
@@ -4642,13 +4945,14 @@ export async function buildRevereWorld(
       const lx = dx * t.cosA + dz * t.sinA;
       const lz = -dx * t.sinA + dz * t.cosA;
       if (Math.abs(lx) < t.length * 0.5 + 2.0 && Math.abs(lz) < t.width * 0.5 + 1.8) {
-        return 0.095;
+        return t.y + 0.095;
       }
     }
+    const baseY = getTerrainHeight(x, z);
     const clear = roadGrid.minCurbClearance(x, z);
-    if (clear < 0.05) return 0.10;
-    if (clear < 4.2) return SIDEWALK_HEIGHT;
-    return 0.05;
+    if (clear < 0.05) return baseY + 0.10;
+    if (clear < 4.2) return baseY + SIDEWALK_HEIGHT;
+    return baseY + 0.05;
   };
 
   const brandGroup = new THREE.Group();

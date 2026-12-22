@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getTerrainHeight, registerLevelTerracePad } from '../data/elevation';
 
 export interface BasketballHoop {
   /** World-space center of the 10-foot (3.05m) orange rim */
@@ -31,6 +32,8 @@ export interface BasketballCourtDef {
 }
 
 export interface BuiltBasketballCourt extends BasketballCourtDef {
+  /** Real-world graded terrace elevation (meters) of the court base */
+  y: number;
   cosA: number;
   sinA: number;
   hoops: [BasketballHoop, BasketballHoop];
@@ -224,6 +227,8 @@ export interface TennisCourtDef {
 }
 
 export interface BuiltTennisCourt extends TennisCourtDef {
+  /** Real-world graded terrace elevation (meters) of the court base */
+  y: number;
   cosA: number;
   sinA: number;
 }
@@ -274,6 +279,35 @@ const DELLA_RUSSO_STADIUM = {
   width: 78.0,
   angle: (20.2 * Math.PI) / 180,
 };
+
+let sportsTerracePadsRegistered = false;
+
+/**
+ * Registers level graded terrain pads for all 13 basketball courts, 8 tennis courts,
+ * 12 baseball diamonds, and Harry Della Russo Stadium so sports surfaces sit dead-level
+ * at their real-world Revere elevation. Must be called before terrain mesh & world build.
+ */
+export function registerSportsTerracePads(): void {
+  if (sportsTerracePadsRegistered) return;
+  sportsTerracePadsRegistered = true;
+  for (const c of REVERE_BASKETBALL_COURTS) {
+    registerLevelTerracePad(c.x, c.z, c.length + 5.0, c.width + 5.0, c.angle, 12.0);
+  }
+  for (const t of REVERE_TENNIS_COURTS) {
+    registerLevelTerracePad(t.x, t.z, t.length + 4.5, t.width + 4.5, t.angle, 12.0);
+  }
+  for (const b of REVERE_BASEBALL_FIELDS) {
+    registerLevelTerracePad(b.x, b.z, b.radius * 1.9, b.radius * 1.9, b.angle, 14.0);
+  }
+  registerLevelTerracePad(
+    DELLA_RUSSO_STADIUM.x,
+    DELLA_RUSSO_STADIUM.z,
+    DELLA_RUSSO_STADIUM.length + 24.0,
+    DELLA_RUSSO_STADIUM.width + 38.0,
+    DELLA_RUSSO_STADIUM.angle,
+    18.0
+  );
+}
 
 /**
  * Returns true if (x, z) is on or immediately bordering any of Revere's 13 playable basketball courts
@@ -859,9 +893,11 @@ export function buildRevereParksAndCourts(
   // Cache court textures by color palette key
   const courtTexCache = new Map<string, THREE.CanvasTexture>();
 
+  registerSportsTerracePads();
   for (const def of REVERE_BASKETBALL_COURTS) {
+    const courtY = getTerrainHeight(def.x, def.z);
     const cg = new THREE.Group();
-    cg.position.set(def.x, 0, def.z);
+    cg.position.set(def.x, courtY, def.z);
     // In Three.js, rotating by -def.angle around Y aligns local +X to (cos(angle), 0, sin(angle))!
     cg.rotation.y = -def.angle;
 
@@ -872,18 +908,18 @@ export function buildRevereParksAndCourts(
       courtTexCache.set(texKey, courtTex);
     }
 
-    // Raised crisp acrylic court slab (+0.07m above grass so zero grass z-fighting!)
+    // Raised crisp acrylic court slab (top at +0.11m, deep concrete skirt downward to -0.39m so slopes never gap!)
     const apronL = def.length + 3.2;
     const apronW = def.width + 2.6;
     const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(apronL, 0.14, apronW),
+      new THREE.BoxGeometry(apronL, 0.50, apronW),
       new THREE.MeshStandardMaterial({
         map: courtTex,
         roughness: 0.84,
         metalness: 0.04,
       })
     );
-    floor.position.y = 0.04;
+    floor.position.y = -0.14;
     floor.receiveShadow = true;
     cg.add(floor);
 
@@ -922,7 +958,7 @@ export function buildRevereParksAndCourts(
       board.castShadow = true;
       hg.add(board);
 
-      // Orange regulation 10-foot (3.05m above court top = 3.16m world Y -> 3.05m local!) steel rim
+      // Orange regulation 10-foot (3.05m above court top = 3.16m local Y) steel rim
       const rimLocalX = boardLocalX + inwardLocal * 0.32;
       const rim = new THREE.Mesh(rimGeom, rimMat);
       rim.position.set(rimLocalX, 3.05, 0);
@@ -941,12 +977,12 @@ export function buildRevereParksAndCourts(
       const boardWorldLocalX = baseX + boardLocalX;
       const rimPos = new THREE.Vector3(
         def.x + rimWorldLocalX * cosA,
-        0.11 + 3.05,
+        courtY + 0.11 + 3.05,
         def.z + rimWorldLocalX * sinA
       );
       const boardPos = new THREE.Vector3(
         def.x + boardWorldLocalX * cosA,
-        0.11 + 3.42,
+        courtY + 0.11 + 3.42,
         def.z + boardWorldLocalX * sinA
       );
       return {
@@ -1020,6 +1056,7 @@ export function buildRevereParksAndCourts(
     group.add(cg);
     builtCourts.push({
       ...def,
+      y: courtY,
       cosA,
       sinA,
       hoops: [hoopA, hoopB],
@@ -1043,12 +1080,13 @@ export function buildRevereParksAndCourts(
   const netTapeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
 
   for (const tc of REVERE_TENNIS_COURTS) {
+    const tennisY = getTerrainHeight(tc.x, tc.z);
     const tg = new THREE.Group();
-    tg.position.set(tc.x, 0, tc.z);
+    tg.position.set(tc.x, tennisY, tc.z);
     tg.rotation.y = -tc.angle;
 
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(tc.length + 2.4, 0.12, tc.width + 2.0), tennisFloorMat);
-    floor.position.y = 0.03;
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(tc.length + 2.4, 0.50, tc.width + 2.0), tennisFloorMat);
+    floor.position.y = -0.16;
     floor.receiveShadow = true;
     tg.add(floor);
 
@@ -1068,6 +1106,7 @@ export function buildRevereParksAndCourts(
     group.add(tg);
     builtTennisCourts.push({
       ...tc,
+      y: tennisY,
       cosA: Math.cos(tc.angle),
       sinA: Math.sin(tc.angle),
     });
@@ -1086,8 +1125,9 @@ export function buildRevereParksAndCourts(
   });
 
   for (const bf of REVERE_BASEBALL_FIELDS) {
+    const bfY = getTerrainHeight(bf.x, bf.z);
     const bg = new THREE.Group();
-    bg.position.set(bf.x, 0, bf.z);
+    bg.position.set(bf.x, bfY, bf.z);
     bg.rotation.y = -bf.angle;
 
     const size = bf.radius * 2.0;
@@ -1120,8 +1160,9 @@ export function buildRevereParksAndCourts(
   // 4. Recreate Harry Della Russo Stadium at Hill Park (red oval track, striped turf, goalposts & bleachers!)
   {
     const st = DELLA_RUSSO_STADIUM;
+    const stY = getTerrainHeight(st.x, st.z);
     const sg = new THREE.Group();
-    sg.position.set(st.x, 0, st.z);
+    sg.position.set(st.x, stY, st.z);
     sg.rotation.y = -st.angle;
 
     const trackTex = createStadiumTrackTexture();

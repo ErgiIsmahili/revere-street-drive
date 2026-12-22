@@ -666,10 +666,10 @@ export class TennisEngine {
     const lookLocalZ = this.plz * 0.2;
 
     this.camOverride.camX = this.localToWorldX(c, camLocalX, camLocalZ);
-    this.camOverride.camY = 6.8;
+    this.camOverride.camY = c.y + 6.8;
     this.camOverride.camZ = this.localToWorldZ(c, camLocalX, camLocalZ);
     this.camOverride.lookX = this.localToWorldX(c, lookLocalX, lookLocalZ);
-    this.camOverride.lookY = 0.95;
+    this.camOverride.lookY = c.y + 0.95;
     this.camOverride.lookZ = this.localToWorldZ(c, lookLocalX, lookLocalZ);
     this.camOverride.fov = 56;
     return this.camOverride;
@@ -730,6 +730,7 @@ export class TennisEngine {
     this.playerGlbRacket.visible = true;
 
     const c = this.activeCourt;
+    const courtY = c.y;
     const halfLen = c.length * 0.5;
     const halfWid = c.width * 0.5;
 
@@ -781,7 +782,7 @@ export class TennisEngine {
     // Write smooth court-local coordinates back into player world transform
     player.x = this.localToWorldX(c, this.plx, this.plz);
     player.z = this.localToWorldZ(c, this.plx, this.plz);
-    player.y = COURT_FLOOR_Y;
+    player.y = courtY + COURT_FLOOR_Y;
     player.speed = this.lungeTimer > 0 ? 9.5 : mMag > 0.01 ? footSpeed : 0;
     // Always face smoothly across the net (+U = (cosA, sinA))
     player.heading = Math.atan2(c.cosA, -c.sinA);
@@ -844,7 +845,7 @@ export class TennisEngine {
       this.aimLx = halfLen * 0.54;
       this.aimReticle.position.set(
         this.localToWorldX(c, this.aimLx, this.aimLz),
-        COURT_FLOOR_Y + 0.025,
+        courtY + COURT_FLOOR_Y + 0.025,
         this.localToWorldZ(c, this.aimLx, this.aimLz)
       );
 
@@ -917,7 +918,7 @@ export class TennisEngine {
         this.aimReticle.visible = true;
         this.aimReticle.position.set(
           this.localToWorldX(c, this.aimLx, this.aimLz),
-          COURT_FLOOR_Y + 0.025,
+          courtY + COURT_FLOOR_Y + 0.025,
           this.localToWorldZ(c, this.aimLx, this.aimLz)
         );
       } else {
@@ -1053,7 +1054,7 @@ export class TennisEngine {
             // Pop vivid green (IN) or crimson (OUT) surface bounce flash ring at exact contact point
             this.bounceFlashRing.position.set(
               this.localToWorldX(c, this.blx, this.blz),
-              COURT_FLOOR_Y + 0.026,
+              courtY + COURT_FLOOR_Y + 0.026,
               this.localToWorldZ(c, this.blx, this.blz)
             );
             this.bounceFlashMat.color.setHex(inBounds ? 0x4ade80 : 0xf87171);
@@ -1090,7 +1091,7 @@ export class TennisEngine {
           this.bounceMarker.visible = true;
           this.bounceMarker.position.set(
             this.localToWorldX(c, pred.lx, pred.lz),
-            COURT_FLOOR_Y + 0.02,
+            courtY + COURT_FLOOR_Y + 0.02,
             this.localToWorldZ(c, pred.lx, pred.lz)
           );
         } else {
@@ -1107,9 +1108,9 @@ export class TennisEngine {
     // 5. Sync 3D tennis ball, ground shadow, bounce flash ring & optic-yellow motion trail
     const wx = this.localToWorldX(c, this.blx, this.blz);
     const wz = this.localToWorldZ(c, this.blx, this.blz);
-    this.ballMesh.position.set(wx, this.by, wz);
+    this.ballMesh.position.set(wx, courtY + this.by, wz);
     this.ballMesh.rotation.x += dt * 12;
-    this.ballShadow.position.set(wx, COURT_FLOOR_Y + 0.015, wz);
+    this.ballShadow.position.set(wx, courtY + COURT_FLOOR_Y + 0.015, wz);
     const sScale = Math.max(0.35, 1 - Math.max(0, this.by - COURT_FLOOR_Y) * 0.12);
     this.ballShadow.scale.set(sScale, 1, sScale);
 
@@ -1132,7 +1133,7 @@ export class TennisEngine {
           this.trailZ[i] = this.trailZ[i - 1];
         }
         this.trailX[0] = wx;
-        this.trailY[0] = this.by;
+        this.trailY[0] = courtY + this.by;
         this.trailZ[0] = wz;
         if (this.trailCount < this.ballTrail.length) this.trailCount++;
       }
@@ -1266,7 +1267,7 @@ export class TennisEngine {
 
     const ax = this.localToWorldX(c, this.alx, this.alz);
     const az = this.localToWorldZ(c, this.alx, this.alz);
-    this.aiRig.root.position.set(ax, COURT_FLOOR_Y, az);
+    this.aiRig.root.position.set(ax, c.y + COURT_FLOOR_Y, az);
     // Face player (-U = (-cosA, -sinA))
     const aiHeading = Math.atan2(-c.cosA, c.sinA);
     this.aiRig.root.rotation.y = -aiHeading;

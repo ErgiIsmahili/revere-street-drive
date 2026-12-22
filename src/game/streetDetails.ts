@@ -18,6 +18,11 @@ import {
   createManholeCoverTexture,
   createStormDrainGrateTexture,
 } from './textures';
+import {
+  getFootprintElevationRange,
+  getTerrainHeight,
+  getTerrainPitchRoll,
+} from '../data/elevation';
 import { isHeroLandmarkFootprint } from './heroLandmarks';
 
 export interface StreetDetailsController {
@@ -71,18 +76,23 @@ export function buildRevereStreetDetails(
       const uz = dz / len;
       const nx = -uz;
       const nz = ux;
-      const roadRotY = Math.atan2(ux, uz);
+      const roadHdg = Math.atan2(ux, -uz);
 
       // Cast-iron manhole covers down lane centers every ~34m
       if (manholeSpots.length < 780) {
         let d = 14 + (accum % 20);
         while (d < len - 6 && manholeSpots.length < 780) {
           const off = (rand() - 0.5) * Math.min(2.2, halfW * 0.45);
+          const mx = a[0] + ux * d + nx * off;
+          const mz = a[1] + uz * d + nz * off;
+          const sl = getTerrainPitchRoll(mx, mz, roadHdg, 1.2);
           manholeSpots.push({
-            x: a[0] + ux * d + nx * off,
-            y: 0.149,
-            z: a[1] + uz * d + nz * off,
-            ry: rand() * Math.PI * 2,
+            x: mx,
+            y: getTerrainHeight(mx, mz) + 0.149,
+            z: mz,
+            rx: sl.pitch,
+            ry: -roadHdg,
+            rz: -sl.roll,
           });
           d += 32 + rand() * 14;
         }
@@ -93,11 +103,16 @@ export function buildRevereStreetDetails(
         const dOff = halfW - 0.48;
         const side: 1 | -1 = (rIdx + i) % 2 === 0 ? 1 : -1;
         const d = Math.min(len * 0.5, 9.5);
+        const gx = a[0] + ux * d + nx * dOff * side;
+        const gz = a[1] + uz * d + nz * dOff * side;
+        const sl = getTerrainPitchRoll(gx, gz, roadHdg, 1.2);
         drainSpots.push({
-          x: a[0] + ux * d + nx * dOff * side,
-          y: 0.149,
-          z: a[1] + uz * d + nz * dOff * side,
-          ry: roadRotY,
+          x: gx,
+          y: getTerrainHeight(gx, gz) + 0.149,
+          z: gz,
+          rx: sl.pitch,
+          ry: -roadHdg,
+          rz: -sl.roll,
         });
       }
 
@@ -105,11 +120,17 @@ export function buildRevereStreetDetails(
       if (tarPatchSpots.length < 520 && len >= 22 && rand() < 0.45) {
         const d = 8 + rand() * (len - 16);
         const off = (rand() - 0.5) * Math.max(1.0, halfW - 1.4);
+        const tx = a[0] + ux * d + nx * off;
+        const tz = a[1] + uz * d + nz * off;
+        const hdg = roadHdg + (rand() - 0.5) * 0.16;
+        const sl = getTerrainPitchRoll(tx, tz, hdg, 1.5);
         tarPatchSpots.push({
-          x: a[0] + ux * d + nx * off,
-          y: 0.147,
-          z: a[1] + uz * d + nz * off,
-          ry: roadRotY + (rand() - 0.5) * 0.16,
+          x: tx,
+          y: getTerrainHeight(tx, tz) + 0.147,
+          z: tz,
+          rx: sl.pitch,
+          ry: -hdg,
+          rz: -sl.roll,
           sx: 0.8 + rand() * 0.9,
           sy: 1,
           sz: 0.75 + rand() * 1.15,
@@ -132,9 +153,9 @@ export function buildRevereStreetDetails(
           const isGreen = rand() < 0.58;
           trashBarrelSpots.push({
             x: tx,
-            y: SIDEWALK_HEIGHT,
+            y: getTerrainHeight(tx, tz) + SIDEWALK_HEIGHT,
             z: tz,
-            ry: roadRotY + (rand() - 0.5) * 0.35,
+            ry: -roadHdg + (rand() - 0.5) * 0.35,
             colorHex: isGreen ? 0x1e5638 : 0x262c34,
           });
         }
@@ -314,25 +335,28 @@ export function buildRevereStreetDetails(
       const span = Math.hypot(p1.x - p0.x, p1.z - p0.z);
       if (span < 12 || span > 62) continue;
       const sag = Math.min(1.15, span * 0.022);
-      const topY = SIDEWALK_HEIGHT + 8.15;
+      const base0 = getTerrainHeight(p0.x, p0.z) + SIDEWALK_HEIGHT - 0.14;
+      const base1 = getTerrainHeight(p1.x, p1.z) + SIDEWALK_HEIGHT - 0.14;
+      const topY0 = base0 + 8.15;
+      const topY1 = base1 + 8.15;
       // Two upper primary phase wires on crossarm tips + one lower neutral/telecom cable
       for (const armOff of [-0.62, 0.62]) {
         pushCatenarySpan(
           p0.x + p0.rx * armOff,
-          topY,
+          topY0,
           p0.z + p0.rz * armOff,
           p1.x + p1.rx * armOff,
-          topY,
+          topY1,
           p1.z + p1.rz * armOff,
           sag
         );
       }
       pushCatenarySpan(
         p0.x,
-        SIDEWALK_HEIGHT + 6.4,
+        base0 + 6.4,
         p0.z,
         p1.x,
-        SIDEWALK_HEIGHT + 6.4,
+        base1 + 6.4,
         p1.z,
         sag * 1.18
       );
@@ -365,13 +389,15 @@ export function buildRevereStreetDetails(
   const wetIdx: number[] = [];
   const zMin = -2900;
   const zMax = 2900;
-  const wetSteps = 96;
+  const wetSteps = 120;
   for (let i = 0; i <= wetSteps; i++) {
     const wz = zMin + ((zMax - zMin) * i) / wetSteps;
     const coastX = getCoastXAtZ(wz);
-    const xInner = coastX + 8.0; // dry-to-wet sand edge
-    const xOuter = coastX + 24.5; // meets rolling ocean surf foam
-    wetPos.push(xInner, 0.048, wz, xOuter, 0.048, wz);
+    const xInner = coastX - 11.0; // dry-to-wet sand edge
+    const xOuter = coastX + 4.5; // meets rolling ocean surf foam at sea level
+    const yInner = Math.max(-0.08, getTerrainHeight(xInner, wz) + 0.035);
+    const yOuter = Math.max(-0.11, getTerrainHeight(xOuter, wz) + 0.035);
+    wetPos.push(xInner, yInner, wz, xOuter, yOuter, wz);
     wetNorm.push(0, 1, 0, 0, 1, 0);
     wetUv.push(0, i * 0.25, 1, i * 0.25);
     if (i < wetSteps) {
@@ -421,9 +447,11 @@ export function buildRevereStreetDetails(
     const frontDist = dotU > 0.7 ? halfLen : halfWid;
     const px = cx + faceX * (frontDist + 0.16);
     const pz = cz + faceZ * (frontDist + 0.16);
+    const elev = getFootprintElevationRange(b.p);
+    const baseY = elev.avgY + (elev.maxY - elev.avgY) * 0.45;
     porchLightSpots.push({
       x: px,
-      y: Math.min(2.65, Math.max(2.1, b.h * 0.42)),
+      y: baseY + Math.min(2.65, Math.max(2.1, b.h * 0.42)),
       z: pz,
     });
   }

@@ -7,6 +7,7 @@ import {
   getSegmentSidewalkWidths,
   latLngToWorld,
 } from '../data/revereCity';
+import { getTerrainHeight } from '../data/elevation';
 import massdotSignsRaw from '../data/massdotSigns.json';
 
 interface MassdotSignDataset {
@@ -57,7 +58,7 @@ function buildGeom(buf: GeomBuf): THREE.BufferGeometry {
 function pushGroundQuad(
   buf: GeomBuf,
   cx: number,
-  y: number,
+  yOff: number,
   cz: number,
   dirX: number, // local +V (points away from junction / along arrow tip)
   dirZ: number,
@@ -74,12 +75,16 @@ function pushGroundQuad(
   const hw = width * 0.5;
   const hl = length * 0.5;
   const base = buf.positions.length / 3;
+  const p0x = cx - rx * hw - dirX * hl, p0z = cz - rz * hw - dirZ * hl;
+  const p1x = cx - rx * hw + dirX * hl, p1z = cz - rz * hw + dirZ * hl;
+  const p2x = cx + rx * hw + dirX * hl, p2z = cz + rz * hw + dirZ * hl;
+  const p3x = cx + rx * hw - dirX * hl, p3z = cz + rz * hw - dirZ * hl;
   // Counter-clockwise when viewed from +Y so normal is +Y
   buf.positions.push(
-    cx - rx * hw - dirX * hl, y, cz - rz * hw - dirZ * hl,
-    cx - rx * hw + dirX * hl, y, cz - rz * hw + dirZ * hl,
-    cx + rx * hw + dirX * hl, y, cz + rz * hw + dirZ * hl,
-    cx + rx * hw - dirX * hl, y, cz + rz * hw - dirZ * hl
+    p0x, getTerrainHeight(p0x, p0z) + yOff, p0z,
+    p1x, getTerrainHeight(p1x, p1z) + yOff, p1z,
+    p2x, getTerrainHeight(p2x, p2z) + yOff, p2z,
+    p3x, getTerrainHeight(p3x, p3z) + yOff, p3z
   );
   buf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
   // Canvas Y=0 is top (v=1 in Three.js flipY=true), so tip (+dir) maps to v1
@@ -1200,13 +1205,14 @@ export function buildRevereTrafficAndSigns(
     slot: number,
     w: number,
     h: number,
-    baseY = SIDEWALK_HEIGHT,
+    baseYOff = SIDEWALK_HEIGHT,
     subSlot?: number,
     subW = 0.62,
     subH = 0.26,
     bladeNames?: [string, string?]
   ) => {
-    const poleH = bladeNames ? 3.15 : 2.55;
+    const baseY = getTerrainHeight(px, pz) + baseYOff - 0.1;
+    const poleH = bladeNames ? 3.25 : 2.65;
     signPosts.push({ x: px, y: baseY + poleH * 0.5, z: pz, h: poleH, r: 0.042 });
     const [u0, v0, u1, v1] = signUV(slot);
     // Offset 5cm in front of pole so pole never pokes through the sign face
@@ -1610,8 +1616,8 @@ export function buildRevereTrafficAndSigns(
           if (!poleSpot) continue;
 
           const [px, pz] = poleSpot;
-          const baseY = leg.hasSidewalk ? SIDEWALK_HEIGHT : 0.08;
-          const poleH = 6.55;
+          const baseY = getTerrainHeight(px, pz) + (leg.hasSidewalk ? SIDEWALK_HEIGHT : 0.08) - 0.14;
+          const poleH = 6.70;
           mastPoles.push({ x: px, y: baseY + poleH * 0.5, z: pz, h: poleH, r: 0.16 });
 
           // Horizontal cantilever arm reaches LEFT (-rx, -rz) over the approaching travel lanes

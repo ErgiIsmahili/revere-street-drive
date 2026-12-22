@@ -11,6 +11,7 @@ import {
 } from './spatialChunks';
 import { upgradeTextureFromUrl } from './externalModels';
 import { createUrbanGroundTexture } from './textures';
+import { getTerrainHeight } from '../data/elevation';
 
 export interface ParkingLotData {
   p: [number, number][];
@@ -100,6 +101,62 @@ function finalizeBuf(buf: GeomBuffersLike, fixWinding = false): THREE.BufferGeom
   return geom;
 }
 
+function pushTerrainTri(
+  buf: GeomBuffersLike,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number,
+  yOff: number,
+  uvScale: number,
+  depth = 0
+): void {
+  if (depth < 3) {
+    const ab = Math.hypot(bx - ax, bz - az);
+    const bc = Math.hypot(cx - bx, cz - bz);
+    const ca = Math.hypot(ax - cx, az - cz);
+    const maxLen = Math.max(ab, bc, ca);
+    if (maxLen > 18) {
+      if (ab >= bc && ab >= ca) {
+        const mx = (ax + bx) * 0.5;
+        const mz = (az + bz) * 0.5;
+        pushTerrainTri(buf, ax, az, mx, mz, cx, cz, yOff, uvScale, depth + 1);
+        pushTerrainTri(buf, mx, mz, bx, bz, cx, cz, yOff, uvScale, depth + 1);
+      } else if (bc >= ca) {
+        const mx = (bx + cx) * 0.5;
+        const mz = (bz + cz) * 0.5;
+        pushTerrainTri(buf, ax, az, bx, bz, mx, mz, yOff, uvScale, depth + 1);
+        pushTerrainTri(buf, ax, az, mx, mz, cx, cz, yOff, uvScale, depth + 1);
+      } else {
+        const mx = (cx + ax) * 0.5;
+        const mz = (cz + az) * 0.5;
+        pushTerrainTri(buf, ax, az, bx, bz, mx, mz, yOff, uvScale, depth + 1);
+        pushTerrainTri(buf, mx, mz, bx, bz, cx, cz, yOff, uvScale, depth + 1);
+      }
+      return;
+    }
+  }
+  const base = buf.positions.length / 3;
+  buf.positions.push(
+    ax, getTerrainHeight(ax, az) + yOff, az,
+    bx, getTerrainHeight(bx, bz) + yOff, bz,
+    cx, getTerrainHeight(cx, cz) + yOff, cz
+  );
+  buf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+  buf.uvs.push(ax * uvScale, az * uvScale, bx * uvScale, bz * uvScale, cx * uvScale, cz * uvScale);
+  const ux = bx - ax;
+  const uz = bz - az;
+  const vx = cx - ax;
+  const vz = cz - az;
+  if (uz * vx - ux * vz >= 0) {
+    buf.indices.push(base, base + 1, base + 2);
+  } else {
+    buf.indices.push(base, base + 2, base + 1);
+  }
+}
+
 function addFlatQuad(
   buf: GeomBuffersLike,
   x0: number,
@@ -110,11 +167,16 @@ function addFlatQuad(
   z2: number,
   x3: number,
   z3: number,
-  y: number,
+  yOff: number,
   uvScale = 0.2
 ): void {
   const base = buf.positions.length / 3;
-  buf.positions.push(x0, y, z0, x1, y, z1, x2, y, z2, x3, y, z3);
+  buf.positions.push(
+    x0, getTerrainHeight(x0, z0) + yOff, z0,
+    x1, getTerrainHeight(x1, z1) + yOff, z1,
+    x2, getTerrainHeight(x2, z2) + yOff, z2,
+    x3, getTerrainHeight(x3, z3) + yOff, z3
+  );
   buf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
   buf.uvs.push(
     x0 * uvScale,
@@ -146,7 +208,7 @@ function addStripeLine(
   bx: number,
   bz: number,
   width: number,
-  y: number
+  yOff: number
 ): void {
   const dx = bx - ax;
   const dz = bz - az;
@@ -165,7 +227,7 @@ function addStripeLine(
     bz + nz,
     bx - nx,
     bz - nz,
-    y,
+    yOff,
     0.25
   );
 }
@@ -177,8 +239,8 @@ function addCurbBeam(
   bx: number,
   bz: number,
   width: number,
-  yBot: number,
-  yTop: number
+  yBotOff: number,
+  yTopOff: number
 ): void {
   const dx = bx - ax;
   const dz = bz - az;
@@ -187,22 +249,41 @@ function addCurbBeam(
   const hw = width * 0.5;
   const nx = (-dz / len) * hw;
   const nz = (dx / len) * hw;
-
-  // Top face
-  addFlatQuad(buf, ax - nx, az - nz, ax + nx, az + nz, bx + nx, bz + nz, bx - nx, bz - nz, yTop, 0.25);
-
-  // Two vertical faces
-  const pushSide = (sx0: number, sz0: number, sx1: number, sz1: number, outX: number, outZ: number) => {
-    const base = buf.positions.length / 3;
-    buf.positions.push(sx0, yBot, sz0, sx1, yBot, sz1, sx1, yTop, sz1, sx0, yTop, sz0);
-    buf.normals.push(outX, 0, outZ, outX, 0, outZ, outX, 0, outZ, outX, 0, outZ);
-    buf.uvs.push(0, 0, len * 0.3, 0, len * 0.3, 0.3, 0, 0.3);
-    buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  };
   const unx = -dz / len;
   const unz = dx / len;
-  pushSide(ax + nx, az + nz, bx + nx, bz + nz, unx, unz);
-  pushSide(bx - nx, bz - nz, ax - nx, az - nz, -unx, -unz);
+  const subN = Math.max(1, Math.ceil(len / 10));
+  const botOff = Math.min(yBotOff, -0.35);
+
+  for (let s = 0; s < subN; s++) {
+    const f0 = s / subN;
+    const f1 = (s + 1) / subN;
+    const sax = ax + dx * f0;
+    const saz = az + dz * f0;
+    const sbx = ax + dx * f1;
+    const sbz = az + dz * f1;
+    const subLen = len / subN;
+
+    // Top face
+    addFlatQuad(buf, sax - nx, saz - nz, sax + nx, saz + nz, sbx + nx, sbz + nz, sbx - nx, sbz - nz, yTopOff, 0.25);
+
+    // Two vertical faces
+    const pushSide = (sx0: number, sz0: number, sx1: number, sz1: number, outX: number, outZ: number) => {
+      const h0 = getTerrainHeight(sx0, sz0);
+      const h1 = getTerrainHeight(sx1, sz1);
+      const base = buf.positions.length / 3;
+      buf.positions.push(
+        sx0, h0 + botOff, sz0,
+        sx1, h1 + botOff, sz1,
+        sx1, h1 + yTopOff, sz1,
+        sx0, h0 + yTopOff, sz0
+      );
+      buf.normals.push(outX, 0, outZ, outX, 0, outZ, outX, 0, outZ, outX, 0, outZ);
+      buf.uvs.push(0, 0, subLen * 0.3, 0, subLen * 0.3, 0.3, 0, 0.3);
+      buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    };
+    pushSide(sax + nx, saz + nz, sbx + nx, sbz + nz, unx, unz);
+    pushSide(sbx - nx, sbz - nz, sax - nx, saz - nz, -unx, -unz);
+  }
 }
 
 function makeIndexedLot(pts: [number, number][], name?: string): IndexedLot | null {
@@ -399,28 +480,19 @@ export function buildRevereParkingLots(
     const lot = lots[lIdx];
     const pts = lot.pts;
 
-    // 1. Triangulate paved asphalt apron at y = 0.068
+    // 1. Triangulate paved asphalt apron hugging real Revere terrain (recursive midpoint split for large lots!)
     const contour = pts.map(([x, z]) => new THREE.Vector2(x, z));
     const tris = THREE.ShapeUtils.triangulateShape(contour, []);
-    const baseVert = asphaltBuf.positions.length / 3;
-    for (let i = 0; i < pts.length; i++) {
-      const [x, z] = pts[i];
-      asphaltBuf.positions.push(x, 0.068, z);
-      asphaltBuf.normals.push(0, 1, 0);
-      asphaltBuf.uvs.push(x * 0.14, z * 0.14);
-    }
     for (let t = 0; t < tris.length; t++) {
       const [a, b, c] = tris[t];
-      // Ensure upward (+Y) facing winding
-      const ax = pts[b][0] - pts[a][0];
-      const az = pts[b][1] - pts[a][1];
-      const bx = pts[c][0] - pts[a][0];
-      const bz = pts[c][1] - pts[a][1];
-      if (az * bx - ax * bz >= 0) {
-        asphaltBuf.indices.push(baseVert + a, baseVert + b, baseVert + c);
-      } else {
-        asphaltBuf.indices.push(baseVert + a, baseVert + c, baseVert + b);
-      }
+      pushTerrainTri(
+        asphaltBuf,
+        pts[a][0], pts[a][1],
+        pts[b][0], pts[b][1],
+        pts[c][0], pts[c][1],
+        0.068,
+        0.14
+      );
     }
 
     // 2. Perimeter concrete curb along non-road edges + find longest edge angle for stall layout
@@ -504,7 +576,7 @@ export function buildRevereParkingLots(
           ) {
             lightPolePlacements.push({
               x: lx,
-              y: 0.068,
+              y: getTerrainHeight(lx, lz) + 0.068 - 0.12,
               z: lz,
               ry: Math.atan2(bestUx, bestUz),
             });
@@ -593,10 +665,12 @@ export function buildRevereParkingLots(
           // Concrete wheel stop near front of stall (every other stall on mega lots, all on smaller lots)
           if (lot.area < 12000 || lotStallCount % 2 === 0) {
             const wsV = vFront - sub.frontSign * 0.72;
+            const wsx = bestUx * uMid + vx * wsV;
+            const wsz = bestUz * uMid + vz * wsV;
             wheelStopPlacements.push({
-              x: bestUx * uMid + vx * wsV,
-              y: 0.068,
-              z: bestUz * uMid + vz * wsV,
+              x: wsx,
+              y: getTerrainHeight(wsx, wsz) + 0.068,
+              z: wsz,
               ry: Math.atan2(bestUx, bestUz),
             });
           }

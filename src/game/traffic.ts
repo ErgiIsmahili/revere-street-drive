@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { REVERE_CITY, RoadData, getRoadLaneSpec } from '../data/revereCity';
+import { getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
 import { assetManager } from './assetManager';
 import { TrafficControlState } from './trafficAndSigns';
 import {
@@ -662,8 +663,11 @@ export class TrafficSystem {
       const visible = pdSq < this.maxVisibleDistSq;
       c.mesh.visible = visible;
       if (visible) {
-        c.mesh.position.set(c.x, 0, c.z);
-        c.mesh.rotation.y = -c.heading;
+        const cy = getTerrainHeight(c.x, c.z);
+        const sl = getTerrainPitchRoll(c.x, c.z, c.heading, 2.0);
+        c.mesh.position.set(c.x, cy, c.z);
+        c.mesh.rotation.order = 'YXZ';
+        c.mesh.rotation.set(sl.pitch, -c.heading, -sl.roll);
         if (!c.isTruck) {
           c.bodyHolder.rotation.x = c.pitch;
           c.bodyHolder.rotation.z = c.roll;

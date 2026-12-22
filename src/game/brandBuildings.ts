@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { BuildingData, REVERE_CITY } from '../data/revereCity';
+import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation';
 import { heightCanvasToNormalMap, tileableFbm } from './textures';
 import { isHeroLandmarkFootprint } from './heroLandmarks';
+
+function getBuildingBaseY(b: BuildingData): { baseY: number; minY: number } {
+  const elev = getFootprintElevationRange(b.p);
+  return { baseY: elev.avgY + (elev.maxY - elev.avgY) * 0.45, minY: elev.minY };
+}
 
 interface BrandStyle {
   label: string;
@@ -1597,15 +1603,24 @@ function createStreetFacingFrame(b: BuildingData): {
     }
   }
 
+  const { baseY, minY } = getBuildingBaseY(b);
+  const W = Math.max(3.6, best.w);
+  const D = Math.max(3.4, best.d);
+  const H = Math.max(3.2, b.h);
   const group = new THREE.Group();
-  group.position.set(cx, 0, cz);
+  group.position.set(cx, baseY, cz);
   group.rotation.y = baseYaw + best.extraYaw;
-  return {
-    group,
-    W: Math.max(3.6, best.w),
-    D: Math.max(3.4, best.d),
-    H: Math.max(3.2, b.h),
-  };
+
+  // Solid poured-concrete foundation plinth extending into hillside so slopes never reveal gaps
+  const skirtH = Math.max(1.2, baseY - minY + 2.0);
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(W + 0.14, skirtH, D + 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x7b7a75, roughness: 0.94, metalness: 0.04 })
+  );
+  plinth.position.y = -skirtH * 0.5 + 0.06;
+  group.add(plinth);
+
+  return { group, W, D, H };
 }
 
 function addLocalSign(
@@ -2686,12 +2701,13 @@ function mountPlazaTenantPortal(
   maxW: number,
   label: string,
   br: string | undefined,
-  style: BrandStyle
+  style: BrandStyle,
+  baseY = 0
 ): void {
   const portalW = Math.min(maxW, Math.max(8.5, 9.2 * (style.signScale ?? 1.0)));
   const portalH = Math.min(buildingH + 1.4, 13.6);
   const holder = new THREE.Group();
-  holder.position.set(x + nx * 0.12, 0, z + nz * 0.12);
+  holder.position.set(x + nx * 0.12, baseY, z + nz * 0.12);
   holder.rotation.y = Math.atan2(nx, nz);
 
   const wallColor =
@@ -2765,7 +2781,7 @@ function buildGasStationCanopy(parent: THREE.Group, b: BuildingData, style: Bran
   const fasciaH = 1.05;
 
   const g = new THREE.Group();
-  g.position.set(cx, 0, cz);
+  g.position.set(cx, getTerrainHeight(cx, cz), cz);
   g.rotation.y = Math.atan2(ux, uz);
 
   const fasciaMat = new THREE.MeshStandardMaterial({
@@ -2803,15 +2819,15 @@ function buildGasStationCanopy(parent: THREE.Group, b: BuildingData, style: Bran
   }
 
   const colZ = len > 11 ? [-len * 0.3, 0, len * 0.3] : [-len * 0.26, len * 0.26];
-  const colGeom = new THREE.BoxGeometry(0.42, canopyY - 0.4, 0.42);
-  const islandGeom = new THREE.BoxGeometry(1.15, 0.24, 3.2);
+  const colGeom = new THREE.BoxGeometry(0.42, canopyY + 0.4, 0.42);
+  const islandGeom = new THREE.BoxGeometry(1.15, 0.84, 3.2);
   const pumpGeom = new THREE.BoxGeometry(0.56, 1.85, 0.92);
   for (const czOff of colZ) {
     const col = new THREE.Mesh(colGeom, steelMat);
-    col.position.set(0, (canopyY - 0.4) * 0.5, czOff);
+    col.position.set(0, (canopyY - 0.4) * 0.5 - 0.4, czOff);
     col.castShadow = true;
     const island = new THREE.Mesh(islandGeom, steelMat);
-    island.position.set(0, 0.12, czOff);
+    island.position.set(0, -0.18, czOff);
     const pump = new THREE.Mesh(pumpGeom, pumpMat);
     pump.position.set(0, 1.05, czOff + 0.95);
     const pumpTop = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.28, 0.96), accentMat);
@@ -2820,8 +2836,8 @@ function buildGasStationCanopy(parent: THREE.Group, b: BuildingData, style: Bran
   }
 
   const pylonTex = createGasPricePylonTexture(style);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 6.4, 8), steelMat);
-  pole.position.set(wid * 0.5 + 2.2, 3.2, len * 0.45);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 7.2, 8), steelMat);
+  pole.position.set(wid * 0.5 + 2.2, 2.8, len * 0.45);
   const board = new THREE.Mesh(
     new THREE.BoxGeometry(1.65, 3.2, 0.32),
     new THREE.MeshBasicMaterial({ map: pylonTex })
@@ -2864,11 +2880,13 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
       continue;
     }
 
+    const { baseY } = getBuildingBaseY(b);
+
     // 3. Churches: graceful white New England belfry & steeple spire above roof!
     if (br === 'church' && b.ob) {
       const [cx, cz, ux, uz, hl] = b.ob;
       const steeple = new THREE.Group();
-      steeple.position.set(cx + ux * (hl * 0.45), b.h, cz + uz * (hl * 0.45));
+      steeple.position.set(cx + ux * (hl * 0.45), baseY + b.h, cz + uz * (hl * 0.45));
       const base = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.2, 2.8), whiteStoneMat);
       base.position.y = 1.6;
       const belfry = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 2.6, 8), whiteStoneMat);
@@ -2895,13 +2913,13 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
         if (!hit) continue;
         const label = tStyle.label === 'PIZZERIA' ? tn.n.toUpperCase() : tStyle.label;
         if (b.h < 16 && (tn.br === 'target' || tn.br === 'burlington' || tn.br === 'cvs' || tn.br === 'boa' || tn.br === 'stopandshop' || tn.br === 'marshalls')) {
-          mountPlazaTenantPortal(brandGroup, hit.x, hit.z, hit.nx, hit.nz, b.h, hit.maxW, label, tn.br, tStyle);
+          mountPlazaTenantPortal(brandGroup, hit.x, hit.z, hit.nx, hit.nz, b.h, hit.maxW, label, tn.br, tStyle, baseY);
         } else {
           const scale = tStyle.signScale ?? 1.0;
           const signW = Math.min(hit.maxW, 6.8 * scale);
           const signH = Math.min(2.6, 1.55 * Math.sqrt(scale));
           const signY = b.h >= 16 ? 4.8 : Math.min(b.h - 1.2, Math.max(4.1, b.h * 0.72));
-          mountFlushFacadeSign(brandGroup, hit.x, signY, hit.z, hit.nx, hit.nz, signW, signH, label, tStyle, b.h < 16);
+          mountFlushFacadeSign(brandGroup, hit.x, baseY + signY, hit.z, hit.nx, hit.nz, signW, signH, label, tStyle, b.h < 16);
         }
       }
       if (br && BRAND_STYLES[br] && b.h >= 16) {
@@ -2909,7 +2927,7 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
         mountFlushFacadeSign(
           brandGroup,
           front.mx,
-          b.h - 1.4,
+          baseY + b.h - 1.4,
           front.mz,
           front.nx,
           front.nz,
@@ -2939,7 +2957,7 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
     mountFlushFacadeSign(
       brandGroup,
       front.mx,
-      signY,
+      baseY + signY,
       front.mz,
       front.nx,
       front.nz,
@@ -2953,7 +2971,7 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
     if (br && b.ob && b.h <= 14) {
       const [cx, cz, ux, uz, hl, hw] = b.ob;
       const g = new THREE.Group();
-      g.position.set(cx, 0, cz);
+      g.position.set(cx, baseY, cz);
       g.rotation.y = Math.atan2(ux, uz);
       const bLen = hl * 2;
       const bWid = hw * 2;
@@ -3093,7 +3111,7 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
         mountFlushFacadeSign(
           brandGroup,
           sideEdge.mx,
-          signY,
+          baseY + signY,
           sideEdge.mz,
           sideEdge.nx,
           sideEdge.nz,
@@ -3127,17 +3145,20 @@ function buildMissingRevereLandmarks(parent: THREE.Group): void {
   const glassBlueMat = new THREE.MeshLambertMaterial({ color: 0x7dd3fc });
   const brickRedMat = new THREE.MeshLambertMaterial({ color: 0x8f342b });
   const bayRedMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+  const plinthMat = new THREE.MeshStandardMaterial({ color: 0x7b7a75, roughness: 0.94, metalness: 0.04 });
 
   // 1. Alden A. Mills Point of Pines Fire Station (140 Lynnway / Alden Ave — missing in OSM footprints!)
   {
     const fg = new THREE.Group();
-    fg.position.set(2229, 0, -2282);
+    fg.position.set(2229, getTerrainHeight(2229, -2282), -2282);
     fg.rotation.y = -0.58;
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(14.7, 2.0, 16.7), plinthMat);
+    plinth.position.y = -0.95;
     const body = new THREE.Mesh(new THREE.BoxGeometry(14.5, 7.4, 16.5), brickRedMat);
     body.position.y = 3.7;
     const cornice = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.65, 17.2), whiteSteelMat);
     cornice.position.y = 7.55;
-    fg.add(body, cornice);
+    fg.add(plinth, body, cornice);
     for (const bx of [-3.3, 3.3]) {
       const bay = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.8, 0.25), bayRedMat);
       bay.position.set(bx, 1.9, 8.3);
@@ -3153,18 +3174,20 @@ function buildMissingRevereLandmarks(parent: THREE.Group): void {
   // 3. Hampton Inn Boston-Logan Airport (230 Lee Burbank Hwy — missing 5-story hotel in OSM footprints!)
   {
     const hg = new THREE.Group();
-    hg.position.set(-906, 0, 2024);
+    hg.position.set(-906, getTerrainHeight(-906, 2024), 2024);
     hg.rotation.y = 0.42;
     const creamMat = new THREE.MeshLambertMaterial({ color: 0xeae5db });
     const slateMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
     const winBandMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(34.2, 2.2, 16.2), plinthMat);
+    plinth.position.y = -1.05;
     const main = new THREE.Mesh(new THREE.BoxGeometry(34, 16.5, 16), creamMat);
     main.position.y = 8.25;
     const tower = new THREE.Mesh(new THREE.BoxGeometry(10.5, 18.2, 17.2), slateMat);
     tower.position.set(0, 9.1, 0.3);
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.6, 6.2), blueLineMat);
     canopy.position.set(0, 4.2, 10.4);
-    hg.add(main, tower, canopy);
+    hg.add(plinth, main, tower, canopy);
     for (let fl = 0; fl < 4; fl++) {
       const band = new THREE.Mesh(new THREE.BoxGeometry(34.2, 1.25, 16.2), winBandMat);
       band.position.y = 4.6 + fl * 3.1;

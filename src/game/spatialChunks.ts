@@ -192,6 +192,7 @@ export function buildChunkedInstancedMesh(
     inst.castShadow = Boolean(options.castShadow);
     inst.receiveShadow = Boolean(options.receiveShadow);
 
+    _tmpDummy.rotation.order = 'YXZ';
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
       _tmpDummy.position.set(p.x, p.y, p.z);

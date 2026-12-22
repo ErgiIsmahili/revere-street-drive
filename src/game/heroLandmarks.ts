@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { REVERE_CITY, BuildingData } from '../data/revereCity';
+import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import {
   SpatialChunkManager,
@@ -481,6 +482,8 @@ function archOpening(
 interface Frame {
   cx: number;
   cz: number;
+  baseY: number;
+  minY: number;
   rotY: number;
   width: number; // along local X
   depth: number; // along local Z (front = +Z)
@@ -520,13 +523,22 @@ function frameFor(b: BuildingData, prefer?: [number, number]): Frame {
     depth = hw * 2;
     width = hl * 2;
   }
-  return { cx, cz, rotY: Math.atan2(Fx, Fz), width, depth, h: b.h };
+  const elev = getFootprintElevationRange(b.p);
+  const baseY = elev.avgY + (elev.maxY - elev.avgY) * 0.45;
+  return { cx, cz, baseY, minY: elev.minY, rotY: Math.atan2(Fx, Fz), width, depth, h: b.h };
 }
 
 function frameGroup(fr: Frame): THREE.Group {
   const g = new THREE.Group();
-  g.position.set(fr.cx, 0, fr.cz);
+  g.position.set(fr.cx, fr.baseY, fr.cz);
   g.rotation.y = fr.rotY;
+  const skirtH = Math.max(1.2, fr.baseY - fr.minY + 2.0);
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(fr.width + 0.14, skirtH, fr.depth + 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x7b7a75, roughness: 0.94, metalness: 0.04 })
+  );
+  plinth.position.y = -skirtH * 0.5 + 0.06;
+  g.add(plinth);
   return g;
 }
 
@@ -1092,7 +1104,7 @@ function buildDellaRussoStadium(
 ): void {
   const rotY = -STADIUM.angle; // local +X = field long axis (east), local +Z = south (home side)
   const g = new THREE.Group();
-  g.position.set(STADIUM.x, 0, STADIUM.z);
+  g.position.set(STADIUM.x, getTerrainHeight(STADIUM.x, STADIUM.z), STADIUM.z);
   g.rotation.y = rotY;
 
   // Home grandstand occupying the OSM grandstand footprint (local center x 5.6, z 46.7)
@@ -1274,7 +1286,7 @@ function buildWonderlandBridge(
   const deckMid = (deckStart + deckEnd) / 2;
 
   const g = new THREE.Group();
-  g.position.set(midX, 0, midZ);
+  g.position.set(midX, getTerrainHeight(midX, midZ), midZ);
   g.rotation.y = rotY;
 
   const deckY = 6.4;
@@ -1386,6 +1398,8 @@ function buildCondoTowers(
     const b = findBuildingAt(tcx, tcz);
     if (!b || !b.ob) continue;
     const [cx, cz, ux, uz, hl, hw] = b.ob;
+    const elev = getFootprintElevationRange(b.p);
+    const baseY = elev.avgY + (elev.maxY - elev.avgY) * 0.45;
     const h = b.h;
     const px = -uz;
     const pz = ux;
@@ -1407,14 +1421,14 @@ function buildCondoTowers(
           if (seed % 9 === 0) continue;
           const bx = cx + f.nx * f.dist + f.tx * o;
           const bz = cz + f.nz * f.dist + f.tz * o;
-          slabs.push({ x: bx + f.nx * 0.7, y, z: bz + f.nz * 0.7, ry });
-          rails.push({ x: bx + f.nx * 1.36, y: y + 0.6, z: bz + f.nz * 1.36, ry });
+          slabs.push({ x: bx + f.nx * 0.7, y: baseY + y, z: bz + f.nz * 0.7, ry });
+          rails.push({ x: bx + f.nx * 1.36, y: baseY + y + 0.6, z: bz + f.nz * 1.36, ry });
         }
       }
     }
     // Rooftop crown: mechanical penthouse + glowing parapet band
     const crown = new THREE.Group();
-    crown.position.set(cx, h, cz);
+    crown.position.set(cx, baseY + h, cz);
     crown.rotation.y = Math.atan2(ux, uz);
     put(crown, new THREE.BoxGeometry(hw * 1.1, 3.4, hl * 1.1), M.darkGlass, 0, 1.7, 0, 0, true);
     put(crown, new THREE.BoxGeometry(hw * 1.18, 0.35, hl * 1.18), M.steelWhite, 0, 3.55, 0);
@@ -1481,6 +1495,8 @@ function buildNorthgate(
     const b = findBuildingAt(pcx, pcz);
     if (!b || !b.ob) continue;
     const [cx, cz, ux, uz, hl, hw] = b.ob;
+    const elev = getFootprintElevationRange(b.p);
+    const baseY = elev.avgY + (elev.maxY - elev.avgY) * 0.45;
     let nx = -uz;
     let nz = ux;
     const toX = NORTHGATE_LOT_TARGET[0] - cx;
@@ -1490,7 +1506,7 @@ function buildNorthgate(
       nz = -nz;
     }
     const g = new THREE.Group();
-    g.position.set(cx, 0, cz);
+    g.position.set(cx, baseY, cz);
     g.rotation.y = Math.atan2(nx, nz); // local +Z = storefront normal, local X = along façade
     const len = hl * 2 - 1.0;
     const fz = hw;
@@ -1498,7 +1514,7 @@ function buildNorthgate(
     put(g, new THREE.BoxGeometry(len, 1.5, 0.4), fasciaMat, 0, 5.2, fz + 3.15);
     put(g, new THREE.BoxGeometry(len + 0.1, 0.18, 0.45), M.green, 0, 5.98, fz + 3.15);
     for (let x = -len / 2 + 0.4; x <= len / 2 - 0.4 + 0.01; x += 6.5) {
-      put(g, tiledBox(0.55, 4.3, 0.55), M.brickRed, x, 2.15, fz + 3.0);
+      put(g, tiledBox(0.55, 5.1, 0.55), M.brickRed, x, 1.75, fz + 3.0);
     }
     put(g, new THREE.PlaneGeometry(Math.min(len * 0.6, 24), 1.15), ngMat, 0, 5.2, fz + 3.37);
     // Storefront glazing band under the colonnade
@@ -1530,7 +1546,7 @@ function buildNorthgate(
     pz += nz;
   }
   const pg = new THREE.Group();
-  pg.position.set(px, 0, pz);
+  pg.position.set(px, getTerrainHeight(px, pz) - 0.15, pz);
   pg.rotation.y = Math.atan2(tdx, tdz); // faces along Squire Rd so both directions see it
   for (const lx of [-2.1, 2.1]) {
     put(pg, tiledBox(0.9, 11.5, 0.9), M.brickRed, lx, 5.75, 0, 0, true);

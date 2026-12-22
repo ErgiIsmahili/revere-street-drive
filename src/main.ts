@@ -10,6 +10,7 @@ import {
   getDistrictName,
   snapToNearestRoad,
 } from './data/revereCity';
+import { getTerrainHeight } from './data/elevation';
 import {
   buildRevereWorld,
   CityWorld,
@@ -570,7 +571,7 @@ async function bootstrap(): Promise<void> {
     const res = world.blueLine.requestOrExitTrain(forceNow);
     if (res.exited && res.pose) {
       player.placeAt(res.pose.x, res.pose.y, res.pose.z, res.pose.heading);
-      cameraRig.snapTo(res.pose.x, res.pose.z, res.pose.heading);
+      cameraRig.snapTo(res.pose.x, res.pose.z, res.pose.heading, res.pose.y);
       audio.playMbtaChime();
       syncOnFootUi(false, false);
       showToast(`🚇 Stepped off at ${res.pose.stationName} Station!`, 2.8);
@@ -595,7 +596,11 @@ async function bootstrap(): Promise<void> {
       runTimer = 0;
       runScore = 0;
       car.teleport(runCourse[0].x, runCourse[0].z, runCourse[0].heading);
-      world.checkpointMesh.position.set(runCourse[cpIndex].x, 0, runCourse[cpIndex].z);
+      world.checkpointMesh.position.set(
+        runCourse[cpIndex].x,
+        getTerrainHeight(runCourse[cpIndex].x, runCourse[cpIndex].z),
+        runCourse[cpIndex].z
+      );
       world.checkpointMesh.visible = true;
       raceHud.classList.remove('hidden');
       raceCpEl.textContent = `${cpIndex} / ${runCourse.length}`;
@@ -1441,7 +1446,8 @@ async function bootstrap(): Promise<void> {
     }
     npcs.update(dt, focusX, focusZ);
     const livingAudio = livingWorld.update(dt, elapsed, focusX, focusZ);
-    weather.update(dt, focusX, player.active ? player.y : 0, focusZ);
+    const focusY = rideState ? rideState.y : player.active ? player.y : car.y;
+    weather.update(dt, focusX, focusY, focusZ);
     audio.updateSpatialAmbience(
       getCoastXAtZ(focusZ) - focusX,
       elapsed,
@@ -1461,8 +1467,8 @@ async function bootstrap(): Promise<void> {
     const texelWorld = (qShadow.shadowFrustum * 2) / qShadow.shadowMapSize;
     const snapX = Math.round(focusX / texelWorld) * texelWorld;
     const snapZ = Math.round(focusZ / texelWorld) * texelWorld;
-    sunLight.position.set(snapX + sunOff[0] * 0.45, sunOff[1], snapZ + sunOff[2] * 0.45);
-    sunLight.target.position.set(snapX, 0, snapZ);
+    sunLight.position.set(snapX + sunOff[0] * 0.45, focusY + sunOff[1], snapZ + sunOff[2] * 0.45);
+    sunLight.target.position.set(snapX, focusY, snapZ);
     sunLight.target.updateMatrixWorld();
 
     cameraRig.update({
@@ -1471,7 +1477,7 @@ async function bootstrap(): Promise<void> {
       onFoot: player.active,
       onCourt: Boolean(player.activeCourt || tennis.activeCourt),
       x: focusX,
-      y: player.active ? player.y : 0,
+      y: focusY,
       z: focusZ,
       heading: focusHeading,
       speed: rideState ? rideState.speedMps : player.active ? player.speed : car.speed,
@@ -1507,7 +1513,11 @@ async function bootstrap(): Promise<void> {
         } else {
           showToast(`Reached ${cp.name}! Next → ${runCourse[cpIndex].name}`, 2.6);
         }
-        world.checkpointMesh.position.set(runCourse[cpIndex].x, 0, runCourse[cpIndex].z);
+        world.checkpointMesh.position.set(
+          runCourse[cpIndex].x,
+          getTerrainHeight(runCourse[cpIndex].x, runCourse[cpIndex].z),
+          runCourse[cpIndex].z
+        );
         raceCpEl.textContent = `${cpIndex === 0 ? runCourse.length : cpIndex} / ${runCourse.length}`;
         raceTargetEl.textContent = runCourse[cpIndex].name;
       }
