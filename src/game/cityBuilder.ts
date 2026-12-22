@@ -2267,13 +2267,15 @@ function buildStreetProps(
       chunkMgr,
       { chunkSize: 360, maxDist: 200 }
     );
-    // Upgrade to Poly Haven CC0 photogrammetry cast-iron fire hydrant (E2)!
+    // Upgrade to Poly Haven CC0 photogrammetry cast-iron fire hydrant (E2), spatially chunked!
     upgradeInstancedGltfProp(
       './assets/polyhaven/models/fire_hydrant.glb',
       0.84,
       hydrantSpots.map(([x, z], i) => ({ x, y: SIDEWALK_HEIGHT, z, rotY: (i * 1.618) % (Math.PI * 2) })),
       parent,
-      [hydrantFallback]
+      [hydrantFallback],
+      chunkMgr,
+      { chunkSize: 340, maxDist: 180 }
     );
   }
 
@@ -2993,7 +2995,9 @@ function buildStreetlights(
       7.4,
       lamp01Spots,
       parent,
-      [polesFallback]
+      [polesFallback],
+      chunkMgr,
+      { chunkSize: 380, maxDist: 420 }
     );
   }
   if (lamp02Spots.length > 0) {
@@ -3002,7 +3006,9 @@ function buildStreetlights(
       7.4,
       lamp02Spots,
       parent,
-      []
+      [],
+      chunkMgr,
+      { chunkSize: 380, maxDist: 420 }
     );
   }
   return lampPoolMat;

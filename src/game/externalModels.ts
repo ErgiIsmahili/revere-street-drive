@@ -88,18 +88,22 @@ export function loadCoastalHdri(
   );
 }
 
+import { buildChunkedInstancedMesh, SpatialChunkManager } from './spatialChunks';
+
 /**
  * Loads a game-ready GLB prop (e.g. Poly Haven fire_hydrant.glb, street_lamp_01.glb,
  * street_lamp_02.glb), normalizes its bounding box to exact real-world height seated
- * cleanly at y = 0, converts all sub-meshes into GPU-instanced meshes, and swaps out
- * the fallback placeholder geometry seamlessly!
+ * cleanly at y = 0, converts all sub-meshes into spatially-chunked GPU-instanced meshes,
+ * and swaps out the fallback placeholder geometry seamlessly!
  */
 export function upgradeInstancedGltfProp(
   url: string,
   targetHeight: number,
   placements: { x: number; y: number; z: number; rotY: number; scale?: number }[],
   parent: THREE.Group,
-  fallbackMeshes: THREE.Object3D[]
+  fallbackMeshes: THREE.Object3D[],
+  chunkMgr?: SpatialChunkManager,
+  chunkOptions?: { chunkSize?: number; maxDist?: number }
 ): void {
   if (isFileProtocol || placements.length === 0) return;
 
@@ -121,7 +125,7 @@ export function upgradeInstancedGltfProp(
       const offsetY = -box.min.y;
       const offsetZ = -center.z;
 
-      const subMeshes: { geom: THREE.BufferGeometry; mat: THREE.Material; localMat: THREE.Matrix4 }[] = [];
+      const subMeshes: { geom: THREE.BufferGeometry; mat: THREE.Material }[] = [];
       root.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
@@ -135,32 +139,49 @@ export function upgradeInstancedGltfProp(
           g.scale(normScale, normScale, normScale);
           g.computeBoundingSphere();
 
-          // Convert heavy roughness/metalness textures cleanly while keeping real scanned diffuse + normal
           if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
             const sm = mat as THREE.MeshStandardMaterial;
             sm.envMapIntensity = 1.15;
           }
-          subMeshes.push({ geom: g, mat, localMat: new THREE.Matrix4() });
+          subMeshes.push({ geom: g, mat });
         }
       });
 
       if (subMeshes.length === 0) return;
 
-      const dummy = new THREE.Object3D();
       const group = new THREE.Group();
-      for (const sm of subMeshes) {
-        const inst = new THREE.InstancedMesh(sm.geom, sm.mat, placements.length);
-        for (let i = 0; i < placements.length; i++) {
-          const p = placements[i];
-          const s = p.scale ?? 1.0;
-          dummy.position.set(p.x, p.y, p.z);
-          dummy.rotation.set(0, p.rotY, 0);
-          dummy.scale.set(s, s, s);
-          dummy.updateMatrix();
-          inst.setMatrixAt(i, dummy.matrix);
+      if (chunkMgr) {
+        const mapped = placements.map((p) => ({
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          ry: p.rotY,
+          sx: p.scale ?? 1.0,
+          sy: p.scale ?? 1.0,
+          sz: p.scale ?? 1.0,
+        }));
+        for (const sm of subMeshes) {
+          buildChunkedInstancedMesh(sm.geom, sm.mat, mapped, group, chunkMgr, {
+            chunkSize: chunkOptions?.chunkSize ?? 360,
+            maxDist: chunkOptions?.maxDist ?? 320,
+          });
         }
-        inst.instanceMatrix.needsUpdate = true;
-        group.add(inst);
+      } else {
+        const dummy = new THREE.Object3D();
+        for (const sm of subMeshes) {
+          const inst = new THREE.InstancedMesh(sm.geom, sm.mat, placements.length);
+          for (let i = 0; i < placements.length; i++) {
+            const p = placements[i];
+            const s = p.scale ?? 1.0;
+            dummy.position.set(p.x, p.y, p.z);
+            dummy.rotation.set(0, p.rotY, 0);
+            dummy.scale.set(s, s, s);
+            dummy.updateMatrix();
+            inst.setMatrixAt(i, dummy.matrix);
+          }
+          inst.instanceMatrix.needsUpdate = true;
+          group.add(inst);
+        }
       }
 
       parent.add(group);
