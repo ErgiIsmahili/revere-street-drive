@@ -170,9 +170,62 @@ function attachWindSway(
   };
 }
 
+function createSummerPlantTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+
+  const rand = seededRand(59317);
+
+  // Broad arching summer fern / hosta / perennial leaves radiating from base
+  for (let i = 0; i < 24; i++) {
+    const baseX = S * (0.24 + rand() * 0.52);
+    const baseY = S + 4;
+    const h = S * (0.38 + rand() * 0.44);
+    const lean = (rand() - 0.5) * 165;
+    const w = 13 + rand() * 14;
+    const grad = ctx.createLinearGradient(baseX, baseY, baseX + lean, baseY - h);
+    const gShift = (rand() - 0.5) * 18;
+    grad.addColorStop(0.0, `rgb(${Math.round(34 + gShift * 0.3)}, ${Math.round(74 + gShift * 0.5)}, 28)`);
+    grad.addColorStop(0.55, `rgb(${Math.round(58 + gShift * 0.6)}, ${Math.round(112 + gShift * 0.8)}, 42)`);
+    grad.addColorStop(1.0, `rgb(${Math.round(88 + gShift * 0.7)}, ${Math.round(146 + gShift * 0.9)}, 58)`);
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(baseX - w * 0.25, baseY);
+    ctx.quadraticCurveTo(baseX + lean * 0.45 - w * 0.75, baseY - h * 0.58, baseX + lean, baseY - h);
+    ctx.quadraticCurveTo(baseX + lean * 0.45 + w * 0.75, baseY - h * 0.58, baseX + w * 0.25, baseY);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Subtle summer wildflower buds (white daisies, golden buttercups, lavender clover)
+  for (let f = 0; f < 9; f++) {
+    const fx = S * (0.18 + rand() * 0.64);
+    const fy = S * (0.18 + rand() * 0.42);
+    ctx.fillStyle = f % 3 === 0 ? '#fef08a' : f % 3 === 1 ? '#f8fafc' : '#e0e7ff';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 6.5 + rand() * 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#eab308';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 /**
  * GTA V-style dynamic player-following dense 3D foliage & coastal beach surface detail system:
  *  - Dense lush 3D swaying grass blade tufts across every lawn, park & hillside within 34m of the player (1 draw call!)
+ *  - Lush summer understory ferns, hostas & wildflower plants across lawns, yards & parks within 36m (1 draw call!)
  *  - Dense swaying golden coastal dune sea-oats along the Revere Beach seawall & upper dunes (1 draw call!)
  *  - Dense 3D Atlantic beach pebbles & quahog clam shells scattered across open beach sand (2 draw calls!)
  * All positions are deterministically hashed on a world grid so there is zero popping as you walk or drive.
@@ -184,22 +237,40 @@ export function buildNaturalGroundDetails(
   const { roadGrid, collider, windTimeUniform, isInsideParkingLot, isGrassAt } = ctx;
 
   // 1. Dynamic Dense 3D Lawn/Park Grass Mesh
-  const MAX_LAWN = 2200;
+  const MAX_LAWN = 2600;
   const lawnTex = createGrassTuftTexture('lawn');
-  const lawnGeom = createCrossedTuftGeometry(0.64, 0.19);
+  const lawnGeom = createCrossedTuftGeometry(0.66, 0.21);
   const lawnMat = new THREE.MeshStandardMaterial({
     map: lawnTex,
     alphaTest: 0.42,
     side: THREE.DoubleSide,
-    roughness: 0.9,
+    roughness: 0.88,
     metalness: 0.0,
   });
-  attachWindSway(lawnMat, windTimeUniform, 0.05, 0.19);
+  attachWindSway(lawnMat, windTimeUniform, 0.052, 0.21);
   const lawnMesh = new THREE.InstancedMesh(lawnGeom, lawnMat, MAX_LAWN);
   lawnMesh.count = 0;
   lawnMesh.receiveShadow = true;
   lawnMesh.frustumCulled = false;
   parent.add(lawnMesh);
+
+  // 1b. Dynamic 3D Summer Understory Plants (ferns, hostas & wildflower clumps — 1 draw call!)
+  const MAX_PLANTS = 760;
+  const plantTex = createSummerPlantTexture();
+  const plantGeom = createCrossedTuftGeometry(0.92, 0.46);
+  const plantMat = new THREE.MeshStandardMaterial({
+    map: plantTex,
+    alphaTest: 0.38,
+    side: THREE.DoubleSide,
+    roughness: 0.84,
+    metalness: 0.0,
+  });
+  attachWindSway(plantMat, windTimeUniform, 0.075, 0.46);
+  const plantMesh = new THREE.InstancedMesh(plantGeom, plantMat, MAX_PLANTS);
+  plantMesh.count = 0;
+  plantMesh.receiveShadow = true;
+  plantMesh.frustumCulled = false;
+  parent.add(plantMesh);
 
   // 2. Dynamic Dense 3D Coastal Beach Dune Sea-Oats Mesh
   const MAX_DUNE = 520;
@@ -248,11 +319,18 @@ export function buildNaturalGroundDetails(
   parent.add(shellMesh);
 
   const lawnColors = [
-    new THREE.Color(0x88ab66),
-    new THREE.Color(0x7a9c5a),
-    new THREE.Color(0x6e8f50),
-    new THREE.Color(0x95b272),
-    new THREE.Color(0x769658),
+    new THREE.Color(0x78a852),
+    new THREE.Color(0x6b9b49),
+    new THREE.Color(0x5e8e40),
+    new THREE.Color(0x86b45e),
+    new THREE.Color(0x669646),
+  ];
+  const plantColors = [
+    new THREE.Color(0xd2f0c4),
+    new THREE.Color(0xc4e8b8),
+    new THREE.Color(0xe4f5cf),
+    new THREE.Color(0xdbe8ff),
+    new THREE.Color(0xffe6e6),
   ];
   const duneColors = [
     new THREE.Color(0xc8c27e),
@@ -302,9 +380,9 @@ export function buildNaturalGroundDetails(
     lastUpdateX = focusX;
     lastUpdateZ = focusZ;
 
-    // --- A. Rebuild Dense 3D Grass Carpet within 34m ---
-    const lawnCell = 1.45;
-    const lawnRad = 34.0;
+    // --- A. Rebuild Dense 3D Summer Grass Carpet & Understory Plants within 36m ---
+    const lawnCell = 1.40;
+    const lawnRad = 35.0;
     const lawnRadSq = lawnRad * lawnRad;
     const gxMin = Math.floor((focusX - lawnRad) / lawnCell);
     const gxMax = Math.ceil((focusX + lawnRad) / lawnCell);
@@ -312,11 +390,12 @@ export function buildNaturalGroundDetails(
     const gzMax = Math.ceil((focusZ + lawnRad) / lawnCell);
 
     let lawnCount = 0;
+    let plantCount = 0;
     for (let gz = gzMin; gz <= gzMax && lawnCount < MAX_LAWN; gz++) {
       for (let gx = gxMin; gx <= gxMax && lawnCount < MAX_LAWN; gx++) {
-        // Organic clumpy density (~68% occupancy with smooth patchy variation)
+        // Lush peak-summer clumpy density (~78% occupancy)
         const hKeep = cellHash(gx, gz, 11);
-        if (hKeep > 0.68) continue;
+        if (hKeep > 0.78) continue;
 
         const wx = (gx + 0.15 + cellHash(gx, gz, 23) * 0.70) * lawnCell;
         const wz = (gz + 0.15 + cellHash(gx, gz, 37) * 0.70) * lawnCell;
@@ -331,9 +410,9 @@ export function buildNaturalGroundDetails(
         if (wy < 0.25) continue;
 
         const dist = Math.sqrt(distSq);
-        const edgeFade = dist > 24.0 ? Math.max(0.05, 1.0 - (dist - 24.0) / 10.0) : 1.0;
-        const sc = (0.68 + cellHash(gx, gz, 53) * 0.68) * edgeFade;
-        const sy = sc * (0.76 + cellHash(gx, gz, 71) * 0.52);
+        const edgeFade = dist > 25.0 ? Math.max(0.05, 1.0 - (dist - 25.0) / 10.0) : 1.0;
+        const sc = (0.72 + cellHash(gx, gz, 53) * 0.72) * edgeFade;
+        const sy = sc * (0.78 + cellHash(gx, gz, 71) * 0.54);
 
         dummy.position.set(wx, wy, wz);
         dummy.rotation.set(0, cellHash(gx, gz, 89) * Math.PI * 2, 0);
@@ -345,11 +424,30 @@ export function buildNaturalGroundDetails(
           lawnColors[Math.floor(cellHash(gx, gz, 101) * lawnColors.length)]
         );
         lawnCount++;
+
+        // Scatter leafy summer ferns, hostas & wildflower clumps (~22% of grass cells)
+        if (plantCount < MAX_PLANTS && cellHash(gx, gz, 419) < 0.22) {
+          const psc = (0.75 + cellHash(gx, gz, 431) * 0.75) * edgeFade;
+          dummy.position.set(wx + (cellHash(gx, gz, 443) - 0.5) * 0.5, wy, wz + (cellHash(gx, gz, 457) - 0.5) * 0.5);
+          dummy.rotation.set(0, cellHash(gx, gz, 461) * Math.PI * 2, 0);
+          dummy.scale.set(psc, psc * (0.82 + cellHash(gx, gz, 467) * 0.45), psc);
+          dummy.updateMatrix();
+          plantMesh.setMatrixAt(plantCount, dummy.matrix);
+          plantMesh.setColorAt(
+            plantCount,
+            plantColors[Math.floor(cellHash(gx, gz, 479) * plantColors.length)]
+          );
+          plantCount++;
+        }
       }
     }
     lawnMesh.count = lawnCount;
     lawnMesh.instanceMatrix.needsUpdate = true;
     if (lawnMesh.instanceColor) lawnMesh.instanceColor.needsUpdate = true;
+
+    plantMesh.count = plantCount;
+    plantMesh.instanceMatrix.needsUpdate = true;
+    if (plantMesh.instanceColor) plantMesh.instanceColor.needsUpdate = true;
 
     // --- B. Rebuild Coastal Dune Sea-Oats & Beach Pebbles/Shells ONLY when near the coast! ---
     const focusCoastX = getCoastXAtZ(focusZ);

@@ -2926,7 +2926,7 @@ export function createTreeFoliageTexture(): THREE.CanvasTexture {
     ctx.restore();
   };
 
-  // Three rich organic depth layers (muted realistic New England oak/maple foliage tones!)
+  // Three rich organic depth layers (lush peak-summer New England oak/maple foliage!)
   const layers: {
     count: number;
     rMin: number;
@@ -2936,55 +2936,120 @@ export function createTreeFoliageTexture(): THREE.CanvasTexture {
     len: [number, number];
   }[] = [
     {
-      count: 68,
-      rMin: 10,
-      rMax: 136,
+      count: 82,
+      rMin: 8,
+      rMax: 142,
       colors: [
-        ['#233b1d', '#2e4c24'],
-        ['#2b4522', '#37582a'],
-        ['#314e25', '#3e622f'],
+        ['#1d3d18', '#295220'],
+        ['#23481d', '#315f25'],
+        ['#285020', '#386a2a'],
       ],
-      vein: 'rgba(118,160,82,0.16)',
-      len: [38, 58],
+      vein: 'rgba(116,174,80,0.18)',
+      len: [40, 60],
+    },
+    {
+      count: 132,
+      rMin: 30,
+      rMax: 192,
+      colors: [
+        ['#316324', '#468430'],
+        ['#3b7029', '#549438'],
+        ['#437b2d', '#60a140'],
+      ],
+      vein: 'rgba(168,218,108,0.24)',
+      len: [36, 56],
     },
     {
       count: 112,
-      rMin: 34,
-      rMax: 184,
+      rMin: 66,
+      rMax: 220,
       colors: [
-        ['#3a5f2b', '#4d7a36'],
-        ['#446c31', '#5a883f'],
-        ['#4c7536', '#659347'],
+        ['#4c8a33', '#72b548'],
+        ['#58983a', '#82c453'],
+        ['#64a340', '#92ce5e'],
       ],
-      vein: 'rgba(170,206,112,0.22)',
-      len: [34, 54],
-    },
-    {
-      count: 96,
-      rMin: 70,
-      rMax: 214,
-      colors: [
-        ['#56823b', '#76a44e'],
-        ['#628f42', '#87b25a'],
-        ['#6c9646', '#94ba62'],
-      ],
-      vein: 'rgba(216,236,154,0.26)',
-      len: [28, 46],
+      vein: 'rgba(214,242,148,0.28)',
+      len: [30, 48],
     },
   ];
 
   for (const layer of layers) {
     for (let i = 0; i < layer.count; i++) {
       const a = rand() * Math.PI * 2;
-      const r = layer.rMin + Math.pow(rand(), 0.75) * (layer.rMax - layer.rMin);
+      const r = layer.rMin + Math.pow(rand(), 0.72) * (layer.rMax - layer.rMin);
       const lx = 256 + Math.cos(a) * r * 0.96;
       const ly = 244 + Math.sin(a) * r * 0.92;
-      if (lx < 28 || lx > S - 28 || ly < 28 || ly > S - 36) continue;
+      if (lx < 24 || lx > S - 24 || ly < 24 || ly > S - 32) continue;
       const leafLen = layer.len[0] + rand() * (layer.len[1] - layer.len[0]);
-      const leafWid = leafLen * (0.36 + rand() * 0.14);
+      const leafWid = leafLen * (0.38 + rand() * 0.14);
       const [c0, c1] = layer.colors[Math.floor(rand() * layer.colors.length)];
       drawLeaf(lx, ly, a + (rand() - 0.5) * 1.15, leafLen, leafWid, c0, c1, layer.vein);
     }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * 256x256 RGBA alpha-cutout summer flowering shrub & perennial plant texture
+ * (lush deep-green leaves topped with bright neutral-white summer blossom clusters
+ * that tint cleanly per instance into hydrangeas, coastal roses, daylilies & garden beds).
+ */
+export function createSummerFlowerBushTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+
+  const rand = seededRand(7741);
+
+  // Dense lower & mid leafy shrub base
+  for (let i = 0; i < 115; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = Math.pow(rand(), 0.65) * 96;
+    const lx = 128 + Math.cos(a) * r * 1.04;
+    const ly = 138 + Math.sin(a) * r * 0.88;
+    if (lx < 16 || lx > S - 16 || ly < 20 || ly > S - 12) continue;
+    const len = 22 + rand() * 22;
+    const wid = len * 0.44;
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(a + (rand() - 0.5) * 1.0);
+    const shade = rand();
+    ctx.fillStyle = shade < 0.35 ? '#224a1e' : shade < 0.72 ? '#346b28' : '#4a8836';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(len * 0.3, -wid, len * 0.75, -wid * 0.8, len, 0);
+    ctx.bezierCurveTo(len * 0.75, wid * 0.8, len * 0.3, wid, 0, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Sunlit summer blossom clusters (hydrangea / rose / daylily puffs near upper-outer crown)
+  for (let b = 0; b < 18; b++) {
+    const bx = 42 + rand() * 172;
+    const by = 40 + rand() * 118;
+    const distC = Math.hypot((bx - 128) * 0.9, (by - 112) * 1.05);
+    if (distC > 94) continue;
+    const petals = 5 + Math.floor(rand() * 4);
+    for (let p = 0; p < petals; p++) {
+      const pa = (p / petals) * Math.PI * 2 + rand() * 0.5;
+      const pr = 4 + rand() * 8;
+      ctx.fillStyle = p % 2 === 0 ? '#f8fafc' : '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(bx + Math.cos(pa) * pr, by + Math.sin(pa) * pr, 5.5 + rand() * 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   const tex = new THREE.CanvasTexture(c);

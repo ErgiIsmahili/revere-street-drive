@@ -34,6 +34,7 @@ import {
   createShingleRoofTextures,
   createSidewalkTexture,
   createStripedAwningTexture,
+  createSummerFlowerBushTexture,
   createTreeBarkTexture,
   createTreeFoliageTexture,
   createUrbanGroundTexture,
@@ -3512,11 +3513,13 @@ function buildResidentialYards(
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   foliageTex: THREE.CanvasTexture,
+  flowerBushTex: THREE.CanvasTexture,
   chunkMgr: SpatialChunkManager
 ): void {
   const driveSpots: [number, number, number, number, number][] = [];
   const fenceSpots: [number, number, number, number, number][] = [];
   const bushSpots: [number, number, number][] = [];
+  const flowerSpots: [number, number, number][] = [];
 
   for (let i = 0; i < REVERE_CITY.buildings.length; i++) {
     const b = REVERE_CITY.buildings[i];
@@ -3539,14 +3542,33 @@ function buildResidentialYards(
     }
     const rotY = Math.atan2(ftx, ftz);
 
-    // Front-yard leafy shrubs strictly outside roads & buildings
-    if (bushSpots.length < 1500 && i % 2 === 0) {
-      for (const side of [-0.62, 0.62]) {
-        const bx = cx + fnx * (fHalf + 0.72) + ftx * (sHalf * side);
-        const bz = cz + fnz * (fHalf + 0.72) + ftz * (sHalf * side);
-        if (roadGrid.minCurbClearance(bx, bz) < 2.1) continue;
+    // Lush summer front-yard, corner & side-yard leafy shrubs strictly outside roads & buildings
+    if (bushSpots.length < 4200) {
+      for (const side of [-0.72, 0.72]) {
+        const bx = cx + fnx * (fHalf + 0.78) + ftx * (sHalf * side);
+        const bz = cz + fnz * (fHalf + 0.78) + ftz * (sHalf * side);
+        if (roadGrid.minCurbClearance(bx, bz) < 2.0) continue;
         if (collider.resolveCircle(bx, bz, 0.25).hit) continue;
-        bushSpots.push([bx, bz, 0.72 + ((i * 13) % 7) * 0.08]);
+        bushSpots.push([bx, bz, 0.78 + ((i * 13 + (side > 0 ? 3 : 0)) % 7) * 0.09]);
+      }
+      // Side-yard privacy shrubs / hedges between neighboring Revere houses
+      if (i % 2 === 0 && bushSpots.length < 4200) {
+        const sSign = i % 4 === 0 ? 1 : -1;
+        const sx = cx + ftx * (sHalf + 0.85) * sSign + fnx * (fHalf * 0.22);
+        const sz = cz + ftz * (sHalf + 0.85) * sSign + fnz * (fHalf * 0.22);
+        if (roadGrid.minCurbClearance(sx, sz) >= 2.2 && !collider.resolveCircle(sx, sz, 0.28).hit) {
+          bushSpots.push([sx, sz, 0.92 + ((i * 17) % 6) * 0.11]);
+        }
+      }
+    }
+
+    // Summer flowering perennials & hydrangea shrubs along front porches & yards
+    if (flowerSpots.length < 1500 && i % 2 === 1) {
+      const fSide = i % 4 === 1 ? -0.38 : 0.38;
+      const flx = cx + fnx * (fHalf + 1.05) + ftx * (sHalf * fSide);
+      const flz = cz + fnz * (fHalf + 1.05) + ftz * (sHalf * fSide);
+      if (roadGrid.minCurbClearance(flx, flz) >= 2.0 && !collider.resolveCircle(flx, flz, 0.22).hit) {
+        flowerSpots.push([flx, flz, 0.68 + ((i * 19) % 6) * 0.08]);
       }
     }
 
@@ -3707,9 +3729,18 @@ function buildResidentialYards(
     }
   }
 
+  // Revere Beach Blvd promenade coastal flower & shrub beds (matches real August Mapillary street view!)
+  for (let z = -2200; z <= 2200 && flowerSpots.length < 1800; z += 36) {
+    const px = getCoastXAtZ(z) - 44.2;
+    if (roadGrid.minCurbClearance(px, z) < 1.6) continue;
+    if (collider.resolveCircle(px, z, 0.4).hit) continue;
+    flowerSpots.push([px, z, 0.76]);
+    flowerSpots.push([px, z + 1.4, 0.68]);
+  }
+
+  const bushGeom = buildLeafyBushGeometry();
   if (bushSpots.length > 0) {
-    const bushGeom = buildLeafyBushGeometry();
-    const bushPalette = [0x92b886, 0x9ec48e, 0x82a878, 0xa8cc94, 0x8cb37e];
+    const bushPalette = [0x6ea858, 0x7cb864, 0x5c9648, 0x86c26b, 0x64a04f];
     buildChunkedInstancedMesh(
       bushGeom,
       new THREE.MeshStandardMaterial({
@@ -3717,21 +3748,49 @@ function buildResidentialYards(
         alphaTest: 0.42,
         side: THREE.DoubleSide,
         color: 0xffffff,
-        roughness: 0.84,
+        roughness: 0.82,
       }),
       bushSpots.map(([x, z, sc], i) => ({
         x,
         y: getTerrainHeight(x, z) - 0.08,
         z,
         ry: i * 1.1,
-        sx: sc * 1.15,
-        sy: sc * 0.92,
-        sz: sc * 1.15,
+        sx: sc * 1.22,
+        sy: sc * 0.96,
+        sz: sc * 1.22,
         colorHex: bushPalette[i % bushPalette.length],
       })),
       parent,
       chunkMgr,
-      { chunkSize: 360, maxDist: 220, receiveShadow: true, useColors: true }
+      { chunkSize: 320, maxDist: 220, receiveShadow: true, useColors: true }
+    );
+  }
+
+  if (flowerSpots.length > 0) {
+    // Classic New England summer garden palette: blue/lavender hydrangea, pink rose, warm daylily, crisp white
+    const flowerPalette = [0xcbe4ff, 0xffd1e0, 0xffe4b8, 0xf2f7ef, 0xd9ccff, 0xc8f0c8];
+    buildChunkedInstancedMesh(
+      bushGeom,
+      new THREE.MeshStandardMaterial({
+        map: flowerBushTex,
+        alphaTest: 0.4,
+        side: THREE.DoubleSide,
+        color: 0xffffff,
+        roughness: 0.80,
+      }),
+      flowerSpots.map(([x, z, sc], i) => ({
+        x,
+        y: getTerrainHeight(x, z) - 0.08,
+        z,
+        ry: i * 1.7,
+        sx: sc * 1.12,
+        sy: sc * 0.88,
+        sz: sc * 1.12,
+        colorHex: flowerPalette[i % flowerPalette.length],
+      })),
+      parent,
+      chunkMgr,
+      { chunkSize: 320, maxDist: 175, receiveShadow: true, useColors: true }
     );
   }
 }
@@ -4149,23 +4208,25 @@ function buildParkTrees(
   isGrassAt?: (x: number, z: number) => boolean
 ): void {
   const spots: [number, number, number][] = [];
+  const understoryBushes: [number, number, number][] = [];
   let seed = 9001;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
 
-  const canPlaceTree = (x: number, z: number): boolean => {
+  const canPlaceTree = (x: number, z: number, curbPad = 3.0): boolean => {
     if (isOceanCoordinate(x, z)) return false;
-    if (x > getCoastXAtZ(z) - 58) return false;
+    if (x > getCoastXAtZ(z) - 56) return false;
     if (isGrassAt && !isGrassAt(x, z)) return false;
-    if (isInsideAthleticArea(x, z, 4.5)) return false;
+    if (isInsideAthleticArea(x, z, 4.2)) return false;
     if (isInsideParkingLot && isInsideParkingLot(x, z)) return false;
-    if (roadGrid.minCurbClearance(x, z) < 3.4) return false;
-    if (collider.resolveCircle(x, z, 2.5).hit) return false;
+    if (roadGrid.minCurbClearance(x, z) < curbPad) return false;
+    if (collider.resolveCircle(x, z, 2.2).hit) return false;
     return true;
   };
 
+  // 1. Dense summer park groves (Hill Park, Gibson Park, Fredericks Park, Harmon Park, Rumney Marsh edges)
   for (const poly of REVERE_CITY.parks) {
     if (poly.length < 3) continue;
     let cx = 0;
@@ -4177,26 +4238,44 @@ function buildParkTrees(
     cx /= poly.length;
     cz /= poly.length;
     if (isInsideAthleticArea(cx, cz, 1.0)) continue;
-    const count = Math.min(10, Math.max(3, Math.floor(poly.length / 2)));
-    for (let i = 0; i < count && spots.length < 520; i++) {
+    const count = Math.min(22, Math.max(6, Math.floor(poly.length * 0.85)));
+    for (let i = 0; i < count && spots.length < 1050; i++) {
       const p = poly[Math.floor(rand() * poly.length)];
-      const mix = 0.68 + rand() * 0.26;
-      const tx = cx + (p[0] - cx) * mix;
-      const tz = cz + (p[1] - cz) * mix;
-      if (!canPlaceTree(tx, tz)) continue;
-      spots.push([tx, tz, 0.85 + rand() * 0.55]);
+      const mix = 0.28 + rand() * 0.66;
+      const tx = cx + (p[0] - cx) * mix + (rand() - 0.5) * 6.0;
+      const tz = cz + (p[1] - cz) * mix + (rand() - 0.5) * 6.0;
+      if (!canPlaceTree(tx, tz, 3.0)) continue;
+      const sc = 0.92 + rand() * 0.62;
+      spots.push([tx, tz, sc]);
+      if (understoryBushes.length < 1300 && rand() < 0.72) {
+        const ba = rand() * Math.PI * 2;
+        const br = 1.6 + rand() * 2.2;
+        const bx = tx + Math.cos(ba) * br;
+        const bz = tz + Math.sin(ba) * br;
+        if (canPlaceTree(bx, bz, 2.2)) {
+          understoryBushes.push([bx, bz, 0.95 + rand() * 0.55]);
+        }
+      }
     }
   }
 
-  // Lush shade tree avenue along Revere Beach Blvd's west parkway lawn (matches real Mapillary street view!)
-  for (let z = -2650; z <= 2450 && spots.length < 760; z += 26) {
-    const tx = getCoastXAtZ(z) - 67 + (rand() - 0.5) * 10;
-    if (!canPlaceTree(tx, z)) continue;
-    spots.push([tx, z, 1.0 + rand() * 0.52]);
+  // 2. Continuous lush August shade treeline along Revere Beach Blvd's west parkway (matches real summer Mapillary!)
+  for (let z = -2650; z <= 2450 && spots.length < 1460; z += 13) {
+    const rowOff = (Math.floor((z + 2650) / 13) % 2 === 0 ? 63 : 71) + (rand() - 0.5) * 5;
+    const tx = getCoastXAtZ(z) - rowOff;
+    if (!canPlaceTree(tx, z, 2.8)) continue;
+    spots.push([tx, z, 1.02 + rand() * 0.56]);
+    if (understoryBushes.length < 1300 && rand() < 0.65) {
+      const bx = tx + (rand() - 0.5) * 4.5;
+      const bz = z + (rand() - 0.5) * 5.0;
+      if (canPlaceTree(bx, bz, 2.0)) {
+        understoryBushes.push([bx, bz, 1.0 + rand() * 0.45]);
+      }
+    }
   }
 
-  // Mature New England street trees along key neighborhood corridors (Beach St, Revere St, Winthrop Ave, Park Ave)
-  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && spots.length < 1060; rIdx++) {
+  // 3. Mature New England street trees along major corridors & neighborhood avenues
+  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && spots.length < 2250; rIdx++) {
     const road = REVERE_CITY.roads[rIdx];
     const nl = road.n.toLowerCase();
     const isTreeCorridor =
@@ -4205,47 +4284,88 @@ function buildParkTrees(
       nl === 'winthrop avenue' ||
       nl === 'park avenue' ||
       nl === 'mountain avenue' ||
-      nl === 'proctor avenue';
+      nl === 'proctor avenue' ||
+      nl === 'shirley avenue' ||
+      nl === 'broadway' ||
+      nl === 'malden street' ||
+      nl === 'salem street' ||
+      nl === 'washington avenue' ||
+      nl === 'north shore road' ||
+      nl === 'squire road' ||
+      nl === 'american legion highway';
     if (!isTreeCorridor || road.p.length < 2) continue;
-    const off = getEffectiveRoadWidth(road) * 0.5 + 4.0;
-    for (let si = 0; si < road.p.length - 1 && spots.length < 1060; si++) {
+    const off = getEffectiveRoadWidth(road) * 0.5 + 3.6;
+    for (let si = 0; si < road.p.length - 1 && spots.length < 2250; si++) {
       const a = road.p[si];
       const b = road.p[si + 1];
       const dx = b[0] - a[0];
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz);
-      if (len < 16) continue;
+      if (len < 12) continue;
       const ux = dx / len;
       const uz = dz / len;
       const nx = -uz;
       const nz = ux;
-      for (let d = 10; d < len - 6 && spots.length < 1060; d += 26 + rand() * 14) {
+      for (let d = 7; d < len - 5 && spots.length < 2250; d += 16 + rand() * 9) {
         const side = (rIdx + si + Math.round(d)) % 2 === 0 ? 1 : -1;
         const tx = a[0] + ux * d + nx * off * side;
         const tz = a[1] + uz * d + nz * off * side;
-        if (!canPlaceTree(tx, tz)) continue;
-        spots.push([tx, tz, 0.92 + rand() * 0.52]);
+        if (!canPlaceTree(tx, tz, 2.9)) continue;
+        spots.push([tx, tz, 0.94 + rand() * 0.56]);
       }
     }
   }
 
-  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && spots.length < 1450; rIdx += 2) {
+  // 4. Residential neighborhood street trees across ALL street segments (not just segment 0!)
+  for (let rIdx = 0; rIdx < REVERE_CITY.roads.length && spots.length < 2900; rIdx++) {
     const road = REVERE_CITY.roads[rIdx];
     if (road.t !== 2 || road.p.length < 2) continue;
-    const a = road.p[0];
-    const b = road.p[1];
-    const dx = b[0] - a[0];
-    const dz = b[1] - a[1];
-    const len = Math.hypot(dx, dz);
-    if (len < 18) continue;
-    const nx = -dz / len;
-    const nz = dx / len;
-    const side = rIdx % 2 === 0 ? 1 : -1;
-    const off = getEffectiveRoadWidth(road) * 0.5 + 4.4;
-    const tx = (a[0] + b[0]) * 0.5 + nx * off * side;
-    const tz = (a[1] + b[1]) * 0.5 + nz * off * side;
-    if (!canPlaceTree(tx, tz)) continue;
-    spots.push([tx, tz, 0.85 + rand() * 0.5]);
+    const off = getEffectiveRoadWidth(road) * 0.5 + 3.8;
+    for (let si = 0; si < road.p.length - 1 && spots.length < 2900; si++) {
+      const a = road.p[si];
+      const b = road.p[si + 1];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz);
+      if (len < 14) continue;
+      const ux = dx / len;
+      const uz = dz / len;
+      const nx = -uz;
+      const nz = ux;
+      for (let d = 8; d < len - 6 && spots.length < 2900; d += 22 + rand() * 12) {
+        const side = (rIdx + si + Math.round(d)) % 2 === 0 ? 1 : -1;
+        const tx = a[0] + ux * d + nx * off * side;
+        const tz = a[1] + uz * d + nz * off * side;
+        if (!canPlaceTree(tx, tz, 2.9)) continue;
+        spots.push([tx, tz, 0.88 + rand() * 0.52]);
+      }
+    }
+  }
+
+  // 5. Summer backyard & side-yard mature canopy trees rising behind/between Revere houses!
+  for (let bi = 0; bi < REVERE_CITY.buildings.length && spots.length < 3650; bi += 2) {
+    const b = REVERE_CITY.buildings[bi];
+    const arch = b.a ?? 3;
+    if (arch !== 2 && arch !== 3 && arch !== 4 && arch !== 7) continue;
+    if (!b.ob) continue;
+    const [cx, cz, ux, uz, hl, hw] = b.ob;
+    const vx = -uz;
+    const vz = ux;
+    const fx = b.f !== undefined ? Math.sin(b.f) : vx;
+    const fz = b.f !== undefined ? Math.cos(b.f) : vz;
+    const backDist = Math.max(hl, hw) + 4.2 + rand() * 3.5;
+    const sideShift = (rand() - 0.5) * 6.0;
+    const tx = cx - fx * backDist + (-fz) * sideShift;
+    const tz = cz - fz * backDist + fx * sideShift;
+    if (!canPlaceTree(tx, tz, 2.8)) continue;
+    spots.push([tx, tz, 0.96 + rand() * 0.62]);
+    if (understoryBushes.length < 1300 && rand() < 0.35) {
+      const bx = tx + (rand() - 0.5) * 3.2;
+      const bz = tz + (rand() - 0.5) * 3.2;
+      if (canPlaceTree(bx, bz, 2.0)) {
+        understoryBushes.push([bx, bz, 0.9 + rand() * 0.45]);
+      }
+    }
   }
 
   if (spots.length === 0) return;
@@ -4264,7 +4384,7 @@ function buildParkTrees(
     alphaTest: 0.42,
     side: THREE.DoubleSide,
     color: 0xffffff,
-    roughness: 0.82,
+    roughness: 0.80,
     metalness: 0.02,
   });
   crownMat.onBeforeCompile = (shader) => {
@@ -4291,17 +4411,19 @@ function buildParkTrees(
   };
   crownMat.customProgramCacheKey = () => 'revere-tree-wind-v1';
 
+  // Rich peak-summer New England chlorophyll greens (oak, maple, linden, coastal sycamore)
   const canopyTints = [
-    0xd8ebd0,
-    0xcbe3c2,
-    0xe6f2d4,
-    0xd3e6c6,
-    0xefe2be,
-    0xc6ddc0,
+    0xb8e0a4,
+    0xa5d490,
+    0xc6e8ae,
+    0x98c984,
+    0xd0ecba,
+    0x8cc07a,
   ];
   const placements: InstancedPlacement[] = spots.map(([x, z, scale], i) => {
     const yaw = i * 1.618;
     const tilt = ((i % 7) - 3) * 0.015;
+    const lushScale = scale * 1.08;
     return {
       x,
       y: getTerrainHeight(x, z) - 0.22,
@@ -4309,26 +4431,55 @@ function buildParkTrees(
       rx: tilt,
       ry: yaw,
       rz: -tilt * 0.7,
-      sx: scale,
-      sy: scale * (0.94 + (i % 5) * 0.04),
-      sz: scale,
+      sx: lushScale,
+      sy: lushScale * (0.94 + (i % 5) * 0.045),
+      sz: lushScale,
       colorHex: canopyTints[i % canopyTints.length],
     };
   });
 
   buildChunkedInstancedMesh(woodGeom, woodMat, placements, parent, chunkMgr, {
-    chunkSize: 320,
-    maxDist: 680,
-    shadowDist: 105,
+    chunkSize: 280,
+    maxDist: 620,
+    shadowDist: 95,
     castShadow: true,
     receiveShadow: true,
   });
   buildChunkedInstancedMesh(crownGeom, crownMat, placements, parent, chunkMgr, {
-    chunkSize: 320,
-    maxDist: 720,
+    chunkSize: 280,
+    maxDist: 660,
     receiveShadow: true,
     useColors: true,
   });
+
+  // Park, treeline & backyard understory bushes (shared lightweight geometry + foliageTex)
+  if (understoryBushes.length > 0) {
+    const understoryGeom = buildLeafyBushGeometry();
+    const understoryPalette = [0x649e50, 0x74b05c, 0x568c42, 0x80bc66, 0x6ca855];
+    buildChunkedInstancedMesh(
+      understoryGeom,
+      new THREE.MeshStandardMaterial({
+        map: foliageTex,
+        alphaTest: 0.42,
+        side: THREE.DoubleSide,
+        color: 0xffffff,
+        roughness: 0.84,
+      }),
+      understoryBushes.map(([x, z, sc], i) => ({
+        x,
+        y: getTerrainHeight(x, z) - 0.1,
+        z,
+        ry: i * 1.37,
+        sx: sc * 1.38,
+        sy: sc * 1.05,
+        sz: sc * 1.38,
+        colorHex: understoryPalette[i % understoryPalette.length],
+      })),
+      parent,
+      chunkMgr,
+      { chunkSize: 280, maxDist: 210, receiveShadow: true, useColors: true }
+    );
+  }
 }
 
 /**
@@ -5690,6 +5841,7 @@ export async function buildRevereWorld(
 
   const roadGrid = new RoadClearanceGrid();
   const foliageTex = createTreeFoliageTexture();
+  const flowerBushTex = createSummerFlowerBushTexture();
 
   const roadWetnessUniform = { value: 0.55 };
   const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks(
@@ -5772,7 +5924,7 @@ export async function buildRevereWorld(
     chunkMgr,
     lampGlowMaterial
   );
-  buildResidentialYards(group, roadGrid, collider, foliageTex, chunkMgr);
+  buildResidentialYards(group, roadGrid, collider, foliageTex, flowerBushTex, chunkMgr);
   const parkedCars = buildParkedCars(
     group,
     roadGrid,
