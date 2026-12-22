@@ -7,7 +7,7 @@
 - [x] **Cycle 2:** Spatial chunking (`250m–350m` grid) + shadow-frustum culling + NPC/traffic/brand distance culling & geometry sharing
 - [x] **Cycle 3:** Monolith refactoring (`cityBuilder.ts` & `main.ts` modularization) + per-frame GC elimination + bug fixes
 - [x] **Cycle 4:** Startup speedup (`willReadFrequently`, unused bumpMap removal, faster normal baking) + Graphics Quality Presets (`Low / Medium / High / Ultra`)
-- [ ] **Cycle 5:** GLTF/GLB Asset Pipeline (`AssetManager.ts` with `GLTFLoader` + `DRACOLoader` + `MeshoptDecoder` + Instanced GLB helper) + curated CC0 `.glb` models in `public/models/` with procedural fallbacks
+- [x] **Cycle 5:** GLTF/GLB Asset Pipeline (`AssetManager.ts` with `GLTFLoader` + `DRACOLoader` + `MeshoptDecoder` + Instanced GLB helper) + curated CC0 `.glb` models in `public/models/` with procedural fallbacks
 - [ ] **Cycle 6:** Next-Gen Lighting, HDRI PMREM environment, physical coastal Rayleigh/Mie sky & aerial haze, tight player-locked PCFSoft shadows, cobra-head streetlights & auto-fading beacons
 - [ ] **Cycle 7:** Hero 3D GLB Vehicles (clearcoat, glass, chrome, lights, spinning wheels), Animated Characters, Instanced 3D Trees with wind sway & Street Clutter
 - [ ] **Cycle 8:** Architectural Depth (interior mapping shader on windows, contact AO), PBR Roads (tire wear & wet-road puddle reflections), & Selective Bloom/Post-Processing polish
@@ -88,3 +88,17 @@
   - `avgFps`: **0.5 → 0.6** | `avgDrawCalls`: **1,069.5** | `avgTriangles`: **428,731** | `geometries`: **1,264** | `textures`: **257**
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Next Recommended Task:** **Cycle 5 — GLTF/GLB Asset Pipeline & Curated CC0/MIT Models** (`AssetManager.ts` with `GLTFLoader` + `DRACOLoader` + `MeshoptDecoder` + Instanced GLB helper + curated `.glb` models in `public/models/` with procedural fallback).
+
+---
+
+## Cycle 5 — GLTF/GLB Asset Pipeline, Local Draco Decoders & Curated Models
+- **Status:** PASS
+- **Changes:**
+  - Installed local Draco WASM decoders in [`public/draco/`](public/draco/) (`draco_decoder.js`, `draco_decoder.wasm`, `draco_wasm_wrapper.js`) so compressed GLBs decode 100% offline with zero external CDN requests.
+  - Downloaded verified permissively licensed 3D `.glb` assets into [`public/models/`](public/models/) (`ferrari.glb` + `ferrari_ao.png`, `delivery_truck.glb`, `soldier.glb`, `pedestrian.glb`, `stork.glb`) with license attribution in [`public/models/CREDITS.md`](public/models/CREDITS.md).
+  - Created [`src/game/assetManager.ts`](src/game/assetManager.ts) wiring `GLTFLoader`, `DRACOLoader`, `MeshoptDecoder`, `SkeletonUtils.clone()`, spatially chunked `createInstancedFromGLB()`, non-blocking background preloading, and graceful null fallback for `build:single`/offline mode.
+- **Metrics (Cycle 4 → Cycle 5):**
+  - `avgFps`: **0.6 → 0.7** (Broadway `0.7`, Beach St `0.9`, Hill Park `0.6`, Revere Beach `0.7`)
+  - `avgDrawCalls`: **1,069.5 → ~997** | `avgTriangles`: **428,731 → ~413k**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Next Recommended Task:** **Cycle 6 — Next-Gen Lighting, Physical Coastal Sky/Haze, Sharp Shadows, Cobra-Head Streetlights & Auto-Fading Beacons**.

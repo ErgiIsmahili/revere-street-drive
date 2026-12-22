@@ -32,6 +32,7 @@ import {
   isQualityLevel,
   saveQualityPreference,
 } from './game/quality';
+import { assetManager } from './game/assetManager';
 
 type GameMode = 'roam' | 'run';
 
@@ -759,6 +760,7 @@ async function bootstrap(): Promise<void> {
 
   applyAtmosphere('day');
   applyQuality(currentQuality, false);
+  void assetManager.preloadCoreModels();
   setProgress(100, 'Ready to drive Revere!');
   setTimeout(() => {
     loadingOverlay.classList.add('hidden');
