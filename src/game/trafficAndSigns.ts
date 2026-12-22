@@ -7,6 +7,13 @@ import {
   getSegmentSidewalkWidths,
   latLngToWorld,
 } from '../data/revereCity';
+import massdotSignsRaw from '../data/massdotSigns.json';
+
+interface MassdotSignDataset {
+  signals: [number, number][];
+  signs: [number, number, number, number, number][];
+}
+const MASSDOT_REVERE = massdotSignsRaw as unknown as MassdotSignDataset;
 export interface RoadClearanceLookup {
   minCurbClearance(x: number, z: number): number;
   minOtherRoadClearance(x: number, z: number, excludeRoadIdx: number): number;
@@ -828,34 +835,52 @@ function isLimitedAccessExpressway(name: string): boolean {
   );
 }
 
-function getRevereSpeedLimitSlot(name: string, roadType: number): number {
+function getRevereSpeedLimitSlot(name: string, roadType: number, zWorld = 0): number {
   const nl = name.toLowerCase();
   if (
     nl.includes('cutler') ||
     nl.includes('northeast expressway') ||
     nl.includes('bennett highway') ||
-    nl.includes('mcclellan')
+    nl.includes('mcclellan') ||
+    nl.includes('salem turnpike')
   ) {
     return SIGN_SPEED_45;
   }
+  if (isRotaryName(nl)) {
+    return SIGN_SPEED_25;
+  }
+  if (nl === 'broadway') {
+    // Official MassDOT SpeedRegInventory: 25 MPH downtown Broadway, 35 MPH North Broadway
+    return zWorld > 250 ? SIGN_SPEED_25 : SIGN_SPEED_35;
+  }
+  if (nl.includes('revere street') || nl.includes('central avenue') || nl.includes('malden street')) {
+    return SIGN_SPEED_25;
+  }
   if (
     nl.includes('revere beach parkway') ||
-    nl.includes('north shore') ||
     nl.includes('american legion') ||
     nl.includes('lynnway') ||
     nl.includes('lee burbank') ||
-    nl.includes('veterans of foreign wars')
+    nl.includes('veterans of foreign wars') ||
+    nl.includes('sargent street')
   ) {
     return SIGN_SPEED_35;
   }
   if (
+    nl.includes('beach street') ||
+    nl.includes('north shore') ||
     nl.includes('revere beach boulevard') ||
     nl.includes('squire road') ||
-    nl.includes('revere street') ||
     nl.includes('winthrop avenue') ||
     nl.includes('winthrop parkway') ||
     nl.includes('washington avenue') ||
-    nl.includes('salem street')
+    nl.includes('salem street') ||
+    nl.includes('proctor avenue') ||
+    nl.includes('cushman avenue') ||
+    nl.includes('fuller street') ||
+    nl.includes('lincoln avenue') ||
+    nl.includes('mills avenue') ||
+    nl.includes('lynn street')
   ) {
     return SIGN_SPEED_30;
   }
@@ -1066,27 +1091,31 @@ export function buildRevereTrafficAndSigns(
   // Verified real Revere signalized hotspots (ensures key corridors like City Hall, Wonderland,
   // Northgate Plaza, Shirley Ave, Beach St, Revere St, Oak Island always get full traffic signals)
   const guaranteedSignalWorld: [number, number][] = [
-    [42.4076, -70.9913], // Revere Beach Blvd & Shirley Ave
-    [42.4134, -70.9905], // Revere Beach Blvd & Wonderland / Chester Ave
-    [42.4084, -71.0124], // Broadway & City Hall / Pleasant St
-    [42.4079, -70.9938], // Shirley Ave & Ocean Ave
-    [42.4114, -70.9927], // Revere St & Ocean Ave
-    [42.4036, -70.9942], // Beach St & Ocean Ave
-    [42.4034, -70.9920], // Beach St & Revere Beach Blvd
-    [42.4112, -70.9907], // Revere St & Revere Beach Blvd
-    [42.3976, -70.9917], // Beachmont Square (Winthrop Ave & Bennington St)
-    [42.4258, -70.9845], // Oak Island & Revere Beach Blvd
-    [42.4202, -71.0218], // Squire Rd & Northgate Plaza
-    [42.4184, -71.0135], // Squire Rd & Sigourney St
-    [42.4086, -71.0072], // Beach St & School St / Library
-    [42.4148, -71.0078], // Broadway & Revere St
-    [42.4094, -71.0114], // Broadway & Beach St
-    [42.4150, -71.0033], // American Legion Hwy & Revere St
-    [42.4024, -71.0020], // Revere Beach Pkwy & Winthrop Ave
-  ].map(([lat, lng]) => {
-    const p = latLngToWorld(lat, lng);
-    return [p.x, p.z];
-  });
+    ...[
+      [42.4076, -70.9913], // Revere Beach Blvd & Shirley Ave
+      [42.4134, -70.9905], // Revere Beach Blvd & Wonderland / Chester Ave
+      [42.4084, -71.0124], // Broadway & City Hall / Pleasant St
+      [42.4079, -70.9938], // Shirley Ave & Ocean Ave
+      [42.4114, -70.9927], // Revere St & Ocean Ave
+      [42.4036, -70.9942], // Beach St & Ocean Ave
+      [42.4034, -70.9920], // Beach St & Revere Beach Blvd
+      [42.4112, -70.9907], // Revere St & Revere Beach Blvd
+      [42.3976, -70.9917], // Beachmont Square (Winthrop Ave & Bennington St)
+      [42.4258, -70.9845], // Oak Island & Revere Beach Blvd
+      [42.4202, -71.0218], // Squire Rd & Northgate Plaza
+      [42.4184, -71.0135], // Squire Rd & Sigourney St
+      [42.4086, -71.0072], // Beach St & School St / Library
+      [42.4148, -71.0078], // Broadway & Revere St
+      [42.4094, -71.0114], // Broadway & Beach St
+      [42.4150, -71.0033], // American Legion Hwy & Revere St
+      [42.4024, -71.0020], // Revere Beach Pkwy & Winthrop Ave
+    ].map(([lat, lng]): [number, number] => {
+      const p = latLngToWorld(lat, lng);
+      return [p.x, p.z];
+    }),
+    // All 24 official MassDOT Assets/Signals state highway intersections in Revere, MA
+    ...MASSDOT_REVERE.signals,
+  ];
 
   const isNearGuaranteedSignal = (x: number, z: number) =>
     guaranteedSignalWorld.some(([gx, gz]) => (x - gx) ** 2 + (z - gz) ** 2 < 42 * 42);
@@ -1757,6 +1786,56 @@ export function buildRevereTrafficAndSigns(
   }
 
   // -------------------------------------------------------------------------
+  // 2B. OFFICIAL MASSDOT SURVEYED STATE-HIGHWAY SIGNS (616 real Revere signs!)
+  //     Exact GPS locations & compass orientations from MassDOT Assets/Signs
+  //     (strictly audited clear of asphalt & buildings!)
+  // -------------------------------------------------------------------------
+  const signDimBySlot = (slot: number): [number, number] => {
+    if (slot === SIGN_ONE_WAY_R || slot === SIGN_ONE_WAY_L) return [0.92, 0.46];
+    if (slot === SIGN_YIELD) return [0.92, 0.82];
+    if (slot === SIGN_NO_PARKING) return [0.48, 0.68];
+    if (slot === SIGN_KEEP_RIGHT) return [0.62, 0.76];
+    if (slot >= SIGN_SPEED_25 && slot <= SIGN_SPEED_45) return [0.66, 0.82];
+    if (slot === SIGN_PED_XING || slot === SIGN_ROTARY_AHEAD) return [0.84, 0.84];
+    if (slot >= SIGN_US_1 && slot <= SIGN_MA_145) return [0.72, 0.72];
+    return [0.78, 0.78]; // STOP & DO NOT ENTER
+  };
+
+  for (const [mx, mz, nx, nz, slot] of MASSDOT_REVERE.signs) {
+    if (!isFarFrom(placedSignClusters, mx, mz, 5.5)) continue;
+    let px = mx;
+    let pz = mz;
+    // Strict road & building audit: if GPS point sits near curb edge, test gentle radial curb nudges
+    if (roadGrid.minCurbClearance(px, pz) < 0.25) {
+      let found = false;
+      const nudges: [number, number][] = [
+        [1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1],
+        [1.9, 1.1], [-1.9, -1.1], [1.9, -1.1], [-1.9, 1.1],
+      ];
+      for (const [ox, oz] of nudges) {
+        if (
+          roadGrid.minCurbClearance(mx + ox, mz + oz) >= 0.28 &&
+          !collider.resolveCircle(mx + ox, mz + oz, 0.34).hit
+        ) {
+          px = mx + ox;
+          pz = mz + oz;
+          found = true;
+          break;
+        }
+      }
+      if (!found) continue;
+    } else if (collider.resolveCircle(px, pz, 0.34).hit) {
+      continue;
+    }
+
+    placedSignClusters.push([px, pz]);
+    const [w, h] = signDimBySlot(slot);
+    const clear = roadGrid.minCurbClearance(px, pz);
+    const baseY = clear < 3.6 ? SIDEWALK_HEIGHT : 0.08;
+    addPostSign(px, pz, nx, nz, slot, w, h, baseY);
+  }
+
+  // -------------------------------------------------------------------------
   // 3. CORRIDOR SIGNS & ROADWAY MARKINGS (Speed Limits, Route Shields,
   //    ONE WAY signs & arrows, PED XING, Rotary Warnings, Curb Parking Stalls)
   // -------------------------------------------------------------------------
@@ -1886,7 +1965,7 @@ export function buildRevereTrafficAndSigns(
             const faceNx = -tx;
             const faceNz = -tz;
             const shield = getRevereRouteShieldSlot(name);
-            const speedSlot = getRevereSpeedLimitSlot(name, road.t);
+            const speedSlot = getRevereSpeedLimitSlot(name, road.t, mz);
             const cycleIdx = (rIdx + i) % 4;
 
             if (isRotaryName(name)) {
