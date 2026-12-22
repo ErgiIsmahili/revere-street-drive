@@ -36,6 +36,7 @@ import {
   createWroughtIronFenceTexture,
   getStyleDoorOffsetRatio,
   isPhotoTintStyleIndex,
+  isTwoHalfCommercialStyle,
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
 import aerialMapUrl from '../assets/revere-aerial.jpg';
@@ -618,21 +619,34 @@ function appendTri(
 
 // Upgraded 512x512 dimensional roof shingle albedo + tangent-space normalMap imported from ./textures
 
-// Authentic Northeast Massachusetts / North Shore siding color palette for homes without a Mapillary photo
+// Authentic Northeast Massachusetts / North Shore siding color palette for homes without a Mapillary photo (18 distinct tones)
 const NEW_ENGLAND_SIDING_PALETTE = [
-  0xe6e3da, // crisp New England white
-  0xd8d2c4, // warm clapboard cream
-  0xb9c0c6, // coastal light gray
-  0x8e9aa4, // weathered slate gray
-  0x76899b, // Cape Cod blue-gray
-  0xc8beaa, // sandy beige
-  0x9aa698, // muted coastal sage
-  0xdfd0a8, // pale butter yellow
-  0xa49684, // weathered cedar taupe
-  0xb5bcc4, // cool mist gray
-  0xc4b09b, // warm driftwood tan
-  0x6b7885, // classic Revere charcoal-blue
+  0xe8e5dc, // crisp New England white
+  0xdcd4c4, // warm clapboard cream
+  0xbcc4ca, // coastal light gray
+  0x8a97a2, // weathered slate gray
+  0x718598, // Cape Cod blue-gray
+  0xc9bfaa, // sandy beige
+  0x96a494, // muted coastal sage
+  0xe0d1a6, // pale butter yellow
+  0xa29380, // weathered cedar taupe
+  0xb2bac2, // cool mist gray
+  0xc4af98, // warm driftwood tan
+  0x667482, // classic Revere charcoal-blue
+  0x8fa7b3, // dusty seafoam blue
+  0x8c9282, // colonial olive-gray
+  0xe2dccb, // warm linen ivory
+  0x9b5a52, // weathered barn-red clapboard
+  0x5b6c7e, // colonial slate-navy
+  0xb8ad9c, // warm pebble khaki
 ];
+
+/** Strong spatial anti-repetition integer hash so adjacent homes on the same street get uncorrelated styles, colors, porches & flips. */
+function buildingSpatialHash(cx: number, cz: number, salt = 0): number {
+  let h = (Math.round(cx * 2) * 374761393 + Math.round(cz * 2) * 668265263 + salt * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
 
 function isPhotoTintStyle(styleIdx: number): boolean {
   return isPhotoTintStyleIndex(styleIdx);
@@ -685,6 +699,8 @@ function pickFacadeStyle(b: BuildingData): number {
   const bk = b.bk;
   const cx = b.ob ? b.ob[0] : b.p[0][0];
   const cz = b.ob ? b.ob[1] : b.p[0][1];
+  const hHash = buildingSpatialHash(cx, cz, col * 17 + 3);
+  const h = b.h;
 
   // 1. Branded civic, fire, church, school, hotel & chain architectural matches
   if (br === 'fire') return 10; // Classic red-brick Revere firehouse with red bay doors
@@ -701,73 +717,92 @@ function pickFacadeStyle(b: BuildingData): number {
     const lowerName = (b.n ?? '').toLowerCase();
     if (lowerName.includes('eliot') || lowerName.includes('ryder') || lowerName.includes('beachmont')) return 2;
     if (lowerName.includes('modera') || lowerName.includes('amaya') || lowerName.includes('point of pines')) return 3;
-    return col % 4; // 0=white glass, 1=sand limestone, 2=dark slate glass, 3=coastal brick tower
+    return hHash % 4; // 0=white glass, 1=sand limestone, 2=dark slate glass, 3=coastal brick tower
   }
 
-  // 3. Commercial, Chains, Plazas & Storefronts (4 distinct commercial styles!)
+  // 3. Commercial, Chains, Plazas & Storefronts — strictly match 1-story vs multi-story!
   if (arch === 1) {
     if (br && MODERN_DARK_BRANDS.has(br)) return 7; // Dark slate & cedar wood-slat modern commercial
     if (br && PLAZA_STUCCO_BRANDS.has(br)) return 6; // Northgate / Squire Rd cream EIFS plaza stucco
     if (b.tn && b.tn.length >= 2) return 6; // Multi-tenant shopping center plaza
-    // Large modern commercial buildings on Squire Rd / Northgate / Furlong Dr -> stucco or modern slate
     const isNorthgateCorridor = cz < -700 && cx < -200;
-    if (isNorthgateCorridor || (b.ob && b.ob[4] * b.ob[5] > 160)) {
-      return col % 3 === 0 ? 7 : 6;
+    const isLargeFootprint = Boolean(b.ob && b.ob[4] * b.ob[5] > 160);
+    if (h < 7.8) {
+      // 1-story commercial buildings NEVER get 3-story storefront textures!
+      if (isNorthgateCorridor || isLargeFootprint) {
+        const plaza1Styles = [6, 7, 40, 39, 6, 7];
+        return plaza1Styles[hHash % plaza1Styles.length];
+      }
+      // Broadway, Shirley Ave & Beachmont varied 1-story local shops (red brick, buff brick, clapboard, stucco, modern)
+      const shop1Styles = [39, 40, 41, 6, 7, 39, 40, 41];
+      return shop1Styles[hHash % shop1Styles.length];
     }
-    // Broadway & Shirley Ave varied commercial row (mix red brick, buff brick, stucco & modern storefronts!)
-    const rowStyles = [4, 5, 6, 4, 7, 5];
-    return rowStyles[col % rowStyles.length];
+    // Multi-story commercial (2-3 story mixed-use Broadway / Shirley Ave storefronts)
+    const rowStyles = [4, 5, 6, 7, 4, 5];
+    return rowStyles[hHash % rowStyles.length];
   }
 
   // 4. Brick Apartments & Multi-Unit Buildings (3 distinct masonry styles!)
   if (arch === 5) {
     if (bk === 'hotel') return 1;
     const aptStyles = [11, 12, 3, 11, 12];
-    return aptStyles[col % aptStyles.length];
+    return aptStyles[hHash % aptStyles.length];
   }
 
   // 5. Detached Garage / Carriage Shed
   if (arch === 6) return 25;
 
-  // 6. RESIDENTIAL HOMES — STRICTLY match facade story count to actual building height b.h!
-  // Prevents 2-story/3-story textures from squashing onto 1-story ranches/capes or giant doors on 2-story homes.
+  // 6. RESIDENTIAL HOMES — STRICTLY match facade story count to actual building height b.h,
+  // with strong spatial anti-clumping across 25 distinct residential architectural styles!
   const isPointOfPines = cz < -1200 && cx > 350;
-  const h = b.h;
+  const maxDim = b.ob ? Math.max(b.ob[4], b.ob[5]) * 2 : 9.0;
 
-  // 3-story homes (Revere Triple-Deckers, h >= 8.8m) -> 3-story photo-tinted multi-family layout
+  // 3-story homes (Revere Triple-Deckers, h >= 8.8m) -> 3 distinct triple-decker layouts (17, 37, 38)!
   if (h >= 8.8) {
-    return 17;
+    const tripleStyles = [17, 37, 38];
+    return tripleStyles[hHash % tripleStyles.length];
   }
 
-  // 1-story homes (h < 5.9m): ONLY 1-story residential layouts (18=cape, 22=ranchBrick, 24=coastalRaised, 26=ranchClapboard, 27=cottageShingle)
+  // 1-story homes (h < 5.9m): 11 distinct 1-story layouts (18, 22, 24, 26, 27, 28, 29, 30, 31, 32, 33)
   if (h < 5.9) {
     if (isPointOfPines) {
-      const popStyles = [24, 18, 27, 26, 24, 27];
-      return popStyles[col % popStyles.length];
+      const popStyles = [24, 18, 27, 30, 31, 33, 28, 26, 32];
+      return popStyles[hHash % popStyles.length];
     }
-    if (arch === 7) {
-      const ranch1Styles = b.wc !== undefined ? [26, 27, 18, 22, 26] : [22, 26, 27, 18, 22, 26];
-      return ranch1Styles[col % ranch1Styles.length];
+    if (arch === 7 || maxDim >= 11.2) {
+      // Wider ranches & capes: favor ranch, bay-window, garage-ranch & modern ranch mixed with cottages
+      const ranch1Styles =
+        b.wc !== undefined
+          ? [26, 28, 29, 32, 18, 30, 31, 33, 27]
+          : [26, 28, 29, 22, 32, 18, 30, 31, 33, 27];
+      return ranch1Styles[hHash % ranch1Styles.length];
     }
-    const cape1Styles = b.wc !== undefined ? [18, 27, 26, 27, 18] : [18, 27, 26, 24, 22, 27];
-    return cape1Styles[col % cape1Styles.length];
+    // Compact Capes & cottages across Revere neighborhoods
+    const cape1Styles =
+      b.wc !== undefined
+        ? [18, 27, 28, 30, 31, 33, 26, 29, 32]
+        : [18, 27, 28, 30, 31, 33, 26, 24, 22, 32, 29];
+    return cape1Styles[hHash % cape1Styles.length];
   }
 
-  // 2-story homes (5.9m <= h < 8.8m): ONLY 2-story residential layouts (14, 15, 16, 19, 20, 21, 23)
+  // 2-story homes (5.9m <= h < 8.8m): 10 distinct 2-story layouts (14, 15, 16, 19, 20, 21, 23, 34, 35, 36)
   if (arch === 7) {
-    const raisedStyles = b.wc !== undefined ? [15, 19, 23, 14, 15] : [23, 15, 19, 14, 23];
-    return raisedStyles[col % raisedStyles.length];
+    const raisedStyles =
+      b.wc !== undefined
+        ? [15, 19, 34, 35, 36, 14, 23]
+        : [23, 15, 19, 34, 35, 36, 14, 21];
+    return raisedStyles[hHash % raisedStyles.length];
   }
   if (arch === 2) {
-    const twoFamStyles = [16, 15, 19, 16, 14];
-    return twoFamStyles[col % twoFamStyles.length];
+    const twoFamStyles = [16, 36, 15, 35, 19, 14, 34];
+    return twoFamStyles[hHash % twoFamStyles.length];
   }
   if (b.wc !== undefined) {
-    const photo2Styles = [14, 15, 16, 19, 14, 16, 15, 21];
-    return photo2Styles[col % photo2Styles.length];
+    const photo2Styles = [14, 15, 16, 19, 34, 35, 36, 21];
+    return photo2Styles[hHash % photo2Styles.length];
   }
-  const colonial2Mix = [14, 15, 16, 20, 21, 19, 23, 15, 16, 14, 20];
-  return colonial2Mix[col % colonial2Mix.length];
+  const colonial2Mix = [14, 15, 16, 19, 20, 21, 23, 34, 35, 36];
+  return colonial2Mix[hHash % colonial2Mix.length];
 }
 
 function extractHouseNumber(ad?: string): string | null {
@@ -876,22 +911,9 @@ function appendBuildingArchitecture(
   const h = b.h;
   const arch = b.a ?? 3;
   const variant = b.c ?? 0;
-  const isStorefrontStyle = styleIdx <= 10;
-  const isResidentialAtlas = styleIdx >= 14;
+  const isResidentialAtlas = styleIdx >= 14 && styleIdx <= 38;
+  const isTwoHalfComm = isTwoHalfCommercialStyle(styleIdx);
   const roofRgb = hexToLinearRgb(b.rc ?? 0x585d63);
-
-  // Determine per-house linear tint color when using one of the photo-tintable facade batches
-  let wallRgb: [number, number, number] | undefined;
-  if (isPhotoTintStyle(styleIdx)) {
-    const wallHex =
-      b.wc !== undefined
-        ? b.wc
-        : NEW_ENGLAND_SIDING_PALETTE[
-            (variant + Math.abs(Math.round(pts[0][0] * 3 + pts[0][1] * 7))) %
-              NEW_ENGLAND_SIDING_PALETTE.length
-          ];
-    wallRgb = hexToLinearRgb(wallHex);
-  }
 
   let cx = 0;
   let cz = 0;
@@ -911,6 +933,23 @@ function appendBuildingArchitecture(
   cz /= n;
   const spanX = maxX - minX;
   const spanZ = maxZ - minZ;
+
+  // Spatial per-building hash decorrelates siding tint, front mirroring, side windows, porch type & roof shape!
+  const bHash = buildingSpatialHash(cx, cz, variant * 31 + 7);
+  const bHash2 = buildingSpatialHash(cx + 41, cz - 29, variant * 13 + 19);
+
+  // Determine per-house linear tint color when using one of the photo-tintable facade batches
+  let wallRgb: [number, number, number] | undefined;
+  if (isPhotoTintStyle(styleIdx)) {
+    const wallHex =
+      b.wc !== undefined
+        ? b.wc
+        : NEW_ENGLAND_SIDING_PALETTE[bHash2 % NEW_ENGLAND_SIDING_PALETTE.length];
+    wallRgb = hexToLinearRgb(wallHex);
+  }
+
+  // Horizontally mirror ~50% of asymmetrical 1- and 2-story houses so neighboring homes never clone door/window sides
+  const flipFront = isResidentialAtlas && arch !== 2 && styleIdx !== 25 && (bHash & 1) === 1;
 
   const faceDirX = b.f !== undefined ? Math.sin(b.f) : 0;
   const faceDirZ = b.f !== undefined ? Math.cos(b.f) : 1;
@@ -977,7 +1016,7 @@ function appendBuildingArchitecture(
     wallBuf.indices.push(baseIdx, baseIdx + 1, baseIdx + 2, baseIdx, baseIdx + 2, baseIdx + 3);
   };
 
-  // Pass 2: Extruded Walls with true-proportion horizontal bay subdivision (zero stretched or squished windows!)
+  // Pass 2: Extruded Walls — non-repeating 3-zone residential & 2-half commercial UV mapping!
   for (let i = 0; i < n; i++) {
     const a = pts[i];
     const c = pts[(i + 1) % n];
@@ -991,54 +1030,187 @@ function appendBuildingArchitecture(
     const nx = dz / segLen;
     const nz = -dx / segLen;
 
+    const pushSeg = (t0: number, t1: number, u0: number, u1: number, vTop = 1.0) => {
+      if (t1 - t0 < 1e-4) return;
+      pushWallPanel(
+        a[0] + dx * t0,
+        a[1] + dz * t0,
+        a[0] + dx * t1,
+        a[1] + dz * t1,
+        nx,
+        nz,
+        u0,
+        u1,
+        vTop
+      );
+    };
+
     if (isResidentialAtlas) {
       if (i === frontEdgeIdx) {
-        if (segLen > 12.2) {
-          // Wide front wall (ranch / large 2-family): center a proportional 9.4m main entry facade
-          // flanked by clean side-window wings so windows never stretch wide!
-          const mainSpan = 9.4;
+        const frontU0 = flipFront ? 0.495 : 0.005;
+        const frontU1 = flipFront ? 0.005 : 0.495;
+        if (segLen > 12.6) {
+          // Wide front wall (ranch / large 2-family): center a true-scale 9.8m entry facade flanked
+          // by pure solid siding wings (with at most ONE asymmetrical accent window on one side — never cloned wings!)
+          const mainSpan = 9.8;
           const wingLen = (segLen - mainSpan) * 0.5;
-          const wingU0 = wingLen < 3.6 ? 0.52 : 0.505;
-          const wingU1 = wingLen < 3.6 ? 0.60 : 0.995;
           const f0 = wingLen / segLen;
           const f1 = (wingLen + mainSpan) / segLen;
-          const p1x = a[0] + dx * f0, p1z = a[1] + dz * f0;
-          const p2x = a[0] + dx * f1, p2z = a[1] + dz * f1;
-          pushWallPanel(a[0], a[1], p1x, p1z, nx, nz, wingU0, wingU1, 1.0);
-          pushWallPanel(p1x, p1z, p2x, p2z, nx, nz, 0.005, 0.495, 1.0);
-          pushWallPanel(p2x, p2z, c[0], c[1], nx, nz, wingU0, wingU1, 1.0);
+          const addWindowSide = wingLen >= 4.8 ? ((bHash >> 2) & 1) : -1;
+
+          if (addWindowSide === 0) {
+            const winFrac = 3.0 / segLen;
+            const wMid = f0 * 0.5;
+            pushSeg(0, wMid - winFrac * 0.5, 0.51, 0.74, 1.0);
+            pushSeg(wMid - winFrac * 0.5, wMid + winFrac * 0.5, 0.76, 0.99, 1.0);
+            pushSeg(wMid + winFrac * 0.5, f0, 0.51, 0.74, 1.0);
+          } else {
+            pushSeg(0, f0, 0.51, 0.74, 1.0);
+          }
+
+          pushSeg(f0, f1, frontU0, frontU1, 1.0);
+
+          if (addWindowSide === 1) {
+            const winFrac = 3.0 / segLen;
+            const wMid = f1 + (1 - f1) * 0.5;
+            pushSeg(f1, wMid - winFrac * 0.5, 0.51, 0.74, 1.0);
+            pushSeg(wMid - winFrac * 0.5, wMid + winFrac * 0.5, 0.76, 0.99, 1.0);
+            pushSeg(wMid + winFrac * 0.5, 1.0, 0.51, 0.74, 1.0);
+          } else {
+            pushSeg(f1, 1.0, 0.51, 0.74, 1.0);
+          }
         } else {
-          pushWallPanel(a[0], a[1], c[0], c[1], nx, nz, 0.005, 0.495, 1.0);
+          pushSeg(0, 1.0, frontU0, frontU1, 1.0);
         }
-      } else if (segLen < 4.4) {
-        // Short bump-outs / alcoves: pure windowless solid siding (zero squished or sliced windows!)
-        pushWallPanel(a[0], a[1], c[0], c[1], nx, nz, 0.52, 0.60, 1.0);
-      } else if (segLen > 10.8) {
-        // Long side / rear wall: subdivide into ~7.8m bays so side windows keep true architectural proportions!
-        const bays = Math.max(2, Math.round(segLen / 7.8));
-        for (let bi = 0; bi < bays; bi++) {
-          const t0 = bi / bays;
-          const t1 = (bi + 1) / bays;
-          pushWallPanel(
-            a[0] + dx * t0,
-            a[1] + dz * t0,
-            a[0] + dx * t1,
-            a[1] + dz * t1,
-            nx,
-            nz,
-            0.505,
-            0.995,
-            1.0
-          );
+      } else if (styleIdx === 25) {
+        // Detached garage side & rear walls: pure solid siding (or 1 single small side window if >= 6.5m)
+        if (segLen >= 6.5 && ((bHash + i) & 1) === 0) {
+          const wHalf = 1.4 / segLen;
+          pushSeg(0, 0.5 - wHalf, 0.51, 0.74, 1.0);
+          pushSeg(0.5 - wHalf, 0.5 + wHalf, 0.76, 0.99, 1.0);
+          pushSeg(0.5 + wHalf, 1.0, 0.51, 0.74, 1.0);
+        } else {
+          pushSeg(0, 1.0, 0.51, 0.74, 1.0);
         }
+      } else if (segLen < 5.2) {
+        // Short bump-outs / alcoves / narrow sides: 100% pure windowless solid siding!
+        pushSeg(0, 1.0, 0.51, 0.74, 1.0);
+      } else if (segLen <= 11.4) {
+        // Standard house side/rear wall: pure solid siding + ONE modest architectural window bay at hash-varied offset!
+        const bayW = Math.min(3.1, segLen * 0.42);
+        const halfFrac = (bayW * 0.5) / segLen;
+        const rawCenter = 0.36 + (((bHash >> 3) + i * 5) % 6) * 0.055; // 0.36..0.635
+        const center = Math.max(halfFrac + 0.08, Math.min(1 - halfFrac - 0.08, rawCenter));
+        pushSeg(0, center - halfFrac, 0.51, 0.74, 1.0);
+        pushSeg(center - halfFrac, center + halfFrac, 0.76, 0.99, 1.0);
+        pushSeg(center + halfFrac, 1.0, 0.51, 0.74, 1.0);
       } else {
-        pushWallPanel(a[0], a[1], c[0], c[1], nx, nz, 0.505, 0.995, 1.0);
+        // Long house side/rear wall (>11.4m): 2 (or at most 3 on 24m+ rows) spaced single-window bays separated by wide pure siding!
+        const winCount = segLen >= 22.0 ? 3 : 2;
+        const bayW = 3.0;
+        const halfFrac = (bayW * 0.5) / segLen;
+        const jitter = ((((bHash >> 4) + i * 3) % 5) - 2) * 0.018;
+        let cursor = 0;
+        for (let wi = 0; wi < winCount; wi++) {
+          const baseCenter = (wi + 0.5) / winCount;
+          const cPos = Math.max(
+            cursor + halfFrac + 0.06,
+            Math.min(1 - halfFrac - 0.06, baseCenter + jitter)
+          );
+          const w0 = cPos - halfFrac;
+          const w1 = cPos + halfFrac;
+          if (w0 > cursor + 0.005) {
+            pushSeg(cursor, w0, 0.51, 0.74, 1.0);
+          }
+          pushSeg(w0, w1, 0.76, 0.99, 1.0);
+          cursor = w1;
+        }
+        if (cursor < 0.995) {
+          pushSeg(cursor, 1.0, 0.51, 0.74, 1.0);
+        }
+      }
+    } else if (isTwoHalfComm) {
+      // 2-HALF COMMERCIAL & INDUSTRIAL ATLAS:
+      //   [0.00..0.50] = street-facing glass storefront / garage bay
+      //   [0.50..0.75] = solid pilastered brick / stucco / steel masonry (ZERO windows!)
+      //   [0.75..1.00] = solid masonry + single steel service door & louver vent
+      const isMultiStoryComm = styleIdx === 4 || styleIdx === 5;
+      const vTop = isMultiStoryComm ? Math.max(0.64, Math.min(1.0, h / 10.6)) : 1.0;
+      const faceDot = nx * faceDirX + nz * faceDirZ;
+      const isCommFront = i === frontEdgeIdx || (faceDot > 0.35 && segLen >= 7.5);
+
+      if (!isCommFront) {
+        // Side & rear commercial walls (e.g., Northgate's 291m rear & side walls): solid pilastered masonry!
+        // Insert at most one steel service-door bay every ~38m on long back walls — ZERO fake storefront windows!
+        const panels = Math.max(1, Math.round(segLen / 14.0));
+        const serviceStep = segLen >= 20.0 ? Math.max(3, Math.round(38.0 / (segLen / panels))) : 999;
+        for (let pi = 0; pi < panels; pi++) {
+          const t0 = pi / panels;
+          const t1 = (pi + 1) / panels;
+          const wantServiceDoor = segLen >= 20.0 && pi > 0 && pi < panels - 1 && pi % serviceStep === 1;
+          if (wantServiceDoor) {
+            const pLen = (t1 - t0) * segLen;
+            const doorFrac = Math.min((t1 - t0) * 0.45, 4.4 / segLen);
+            const mid = (t0 + t1) * 0.5;
+            if (pLen > 5.5) {
+              pushSeg(t0, mid - doorFrac * 0.5, 0.51, 0.74, vTop);
+              pushSeg(mid - doorFrac * 0.5, mid + doorFrac * 0.5, 0.76, 0.99, vTop);
+              pushSeg(mid + doorFrac * 0.5, t1, 0.51, 0.74, vTop);
+            } else {
+              pushSeg(t0, t1, 0.76, 0.99, vTop);
+            }
+          } else {
+            pushSeg(t0, t1, 0.51, 0.74, vTop);
+          }
+        }
+      } else if (segLen <= 14.5) {
+        // Single retail storefront facade
+        pushSeg(0, 1.0, 0.005, 0.495, vTop);
+      } else {
+        // Long strip-plaza front wall (Northgate / Squire Rd): alternate distinct ~10.5m storefronts
+        // with ~2.6m solid masonry divider piers so suites never blur into endless copy-pasted glass!
+        const endPierM = 1.4;
+        const innerLen = Math.max(6.0, segLen - endPierM * 2);
+        const numShops = Math.max(2, Math.round(innerLen / 13.0));
+        const pierM = 2.5;
+        const shopM = Math.max(5.5, (innerLen - pierM * (numShops - 1)) / numShops);
+        let dist = 0;
+        pushSeg(0, endPierM / segLen, 0.515, 0.62, vTop);
+        dist += endPierM;
+        for (let si = 0; si < numShops; si++) {
+          const s0 = dist / segLen;
+          const s1 = Math.min(1.0, (dist + shopM) / segLen);
+          pushSeg(s0, s1, 0.005, 0.495, vTop);
+          dist += shopM;
+          if (si < numShops - 1) {
+            const p0 = dist / segLen;
+            const p1 = Math.min(1.0, (dist + pierM) / segLen);
+            pushSeg(p0, p1, 0.515, 0.64, vTop);
+            dist += pierM;
+          }
+        }
+        if (dist < segLen - 0.1) {
+          pushSeg(dist / segLen, 1.0, 0.515, 0.62, vTop);
+        }
       }
     } else {
-      const u1 = Math.max(1, Math.round(segLen / (isStorefrontStyle ? 12.5 : 10.5)));
-      const vTop = isStorefrontStyle
-        ? Math.max(0.85, Math.min(2.2, h / 14.5))
-        : Math.max(0.8, Math.round(h / 10.2));
+      // Multi-story apartments, schools, civic buildings, firehouses, churches & beachfront towers:
+      // Exact floor-count vertical cropping so 2-story brick apts never squash 4 floors & 4-story apts never double to 8!
+      let vTop = 1.0;
+      if (styleIdx === 11) {
+        // brickApt (4-story atlas)
+        vTop = Math.max(0.25, Math.min(1.0, Math.round(h / 3.25) / 4));
+      } else if (styleIdx === 12) {
+        // schoolBrick (3-story atlas)
+        vTop = Math.max(0.33, Math.min(1.0, Math.round(h / 3.6) / 3));
+      } else if (styleIdx <= 3) {
+        // Beachfront towers & hotels (~6 upper floors + lobby = ~21m per tile)
+        vTop = Math.max(0.45, Math.min(1.9, h / 21.0));
+      } else {
+        // Civic stone (8), firehouse (10), church (13)
+        vTop = 1.0;
+      }
+      const u1 = segLen < 5.0 ? 0.5 : Math.max(1, Math.round(segLen / 12.0));
       pushWallPanel(a[0], a[1], c[0], c[1], nx, nz, 0, u1, vTop);
     }
 
@@ -1083,8 +1255,9 @@ function appendBuildingArchitecture(
   // 2. Street-Facing Architectural Facade Details (Door-Aligned Porches, Sunrooms, Stoops, Bay Windows & Address Plaques)
   if (frontEdge) {
     const { mx, mz, tx, tz, nx, nz, len } = frontEdge;
-    const facadeSpan = Math.min(len, 9.4);
-    const doorShift = isResidentialAtlas ? getStyleDoorOffsetRatio(styleIdx) * facadeSpan : 0;
+    const facadeSpan = Math.min(len, 9.8);
+    const rawDoorOff = isResidentialAtlas ? getStyleDoorOffsetRatio(styleIdx) : 0;
+    const doorShift = (flipFront ? -rawDoorOff : rawDoorOff) * facadeSpan;
     const dmx = mx + tx * doorShift;
     const dmz = mz + tz * doorShift;
 
@@ -1094,11 +1267,13 @@ function appendBuildingArchitecture(
     let plaqueZ = dmz + tz * 0.78 + nz * 0.07;
 
     if (arch === 2) {
-      // CLASSIC REVERE TRIPLE-DECKER: Stacked front porches + protruding front 3-story bay window
-      const porchW = Math.min(len * 0.48, 4.6);
+      // CLASSIC REVERE TRIPLE-DECKER: 3 distinct 3D porch/bay configurations matching styles 17, 37, 38!
+      const isRightEntry = styleIdx === 37;
+      const isCenterEntry = styleIdx === 38;
+      const porchW = isCenterEntry ? Math.min(len * 0.54, 4.8) : Math.min(len * 0.48, 4.6);
       const porchD = 1.95;
-      const hasBay = len >= 7.0;
-      const porchShift = hasBay ? -len * 0.18 : 0;
+      const hasBay = !isCenterEntry && len >= 7.0;
+      const porchShift = hasBay ? (isRightEntry ? len * 0.18 : -len * 0.18) : 0;
       const pmx = mx + tx * porchShift;
       const pmz = mz + tz * porchShift;
       const px = pmx + nx * (porchD * 0.5);
@@ -1163,7 +1338,10 @@ function appendBuildingArchitecture(
 
       // Iconic stacked bay window beside the triple-decker porch (cleanly aligned to paired window column!)
       if (hasBay) {
-        const bayShift = len * 0.22;
+        const bayShift = isRightEntry ? -len * 0.22 : len * 0.22;
+        const bayUv: [number, number, number, number] = isRightEntry
+          ? [0.066, 0.02, 0.234, 0.98]
+          : [0.255, 0.02, 0.415, 0.98];
         const bmx = mx + tx * bayShift + nx * 0.42;
         const bmz = mz + tz * bayShift + nz * 0.42;
         appendOrientedBox(
@@ -1179,12 +1357,12 @@ function appendBuildingArchitecture(
           h - 0.85,
           0.85,
           wallRgb,
-          [0.255, 0.02, 0.415, 0.98]
+          bayUv
         );
       }
     } else if (arch === 3) {
       // COLONIAL / TWO-FAMILY: 4 distinct Revere front porch variations aligned to actual entry door!
-      const porchStyle = variant % 4;
+      const porchStyle = (bHash >> 1) % 4;
       if (porchStyle === 0) {
         // 0: Full-width New England Farmer's Porch with 4 white columns
         const porchW = Math.min(len * 0.72, 6.4);
@@ -1211,7 +1389,7 @@ function appendBuildingArchitecture(
         const pz = mz + nz * (porchD * 0.5);
         const porchH = Math.min(3.05, h * 0.54);
         appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.6, porchD);
-        appendOrientedBox(wallBuf, px, 0.6, pz, tx, tz, nx, nz, porchW, porchH - 0.6, porchD, wallRgb, [0.52, 0.25, 0.60, 0.85]);
+        appendOrientedBox(wallBuf, px, 0.6, pz, tx, tz, nx, nz, porchW, porchH - 0.6, porchD, wallRgb, [0.53, 0.18, 0.72, 0.88]);
         // Crisp white porch trim band + front corner boards
         appendOrientedBox(trimPorchBuf, px, porchH - 0.16, pz, tx, tz, nx, nz, porchW + 0.12, 0.16, porchD + 0.12);
         appendOrientedBox(trimPorchBuf, mx + nx * (porchD + 0.32), 0, mz + nz * (porchD + 0.32), tx, tz, nx, nz, 1.4, 0.36, 0.65);
@@ -1242,7 +1420,7 @@ function appendBuildingArchitecture(
       }
     } else if (arch === 4) {
       // CAPE COD / POINT OF PINES BEACH COTTAGE: cozy stoop or coastal front deck aligned to door!
-      if (variant % 3 === 0) {
+      if ((bHash >> 2) % 3 === 0) {
         const deckW = Math.min(len * 0.56, 4.4);
         const deckD = 1.65;
         const px = mx + nx * (deckD * 0.5);
@@ -1283,17 +1461,17 @@ function appendBuildingArchitecture(
 
   // 3. VARIED NEW ENGLAND ROOFS (Gable, Hip, Twin-Dormer Cape, and Flat with Bracketed Cornice)
   const wantsPitched =
-    arch === 3 || arch === 4 || arch === 6 || arch === 7 || (arch === 2 && variant % 3 !== 0);
+    arch === 3 || arch === 4 || arch === 6 || arch === 7 || (arch === 2 && (bHash2 % 3) !== 0);
   // Real Revere mix: ~40% of colonials/ranches/triple-deckers have 4-sided hip roofs instead of gables!
   const wantsHipRoof =
     wantsPitched &&
-    ((arch === 7 && variant % 2 === 0) ||
-      (arch === 3 && variant % 3 === 1) ||
-      (arch === 2 && variant % 3 === 1));
+    ((arch === 7 && (bHash2 & 1) === 0) ||
+      (arch === 3 && (bHash2 % 3) === 1) ||
+      (arch === 2 && (bHash2 % 3) === 1));
 
-  // Pure solid-siding UV triangle (top-right region of residential atlas -> ZERO sliced windows in gables!)
+  // Pure solid-siding UV triangle strictly inside [0.50..0.75] of 3-zone residential atlas -> ZERO sliced windows in gables!
   const gableUv: [number, number, number, number, number, number] | undefined = isResidentialAtlas
-    ? [0.55, 0.68, 0.95, 0.68, 0.75, 0.96]
+    ? [0.52, 0.16, 0.73, 0.16, 0.625, 0.86]
     : undefined;
 
   if (wantsPitched && b.ob) {
@@ -1350,7 +1528,7 @@ function appendBuildingArchitecture(
       appendTri(wallBuf, gB, gC, gR1, wallRgb, [ocx, h, ocz], gableUv);
 
       // Classic Cape Cod / Point of Pines twin roof dormers facing the street!
-      if ((arch === 4 || (arch === 3 && variant % 4 === 0)) && hl >= 4.2 && hw >= 3.0) {
+      if ((arch === 4 || (arch === 3 && (bHash2 % 4) === 0)) && hl >= 4.2 && hw >= 3.0) {
         const sideSign = vx * faceDirX + vz * faceDirZ >= 0 ? 1 : -1;
         const dnx = vx * sideSign;
         const dnz = vz * sideSign;
@@ -1378,8 +1556,8 @@ function appendBuildingArchitecture(
     }
 
     // Real 3D Massachusetts red-brick chimney on residential homes (not garages)
-    if ((arch === 3 || arch === 4 || arch === 7) && variant % 3 !== 2) {
-      const chSide = variant % 2 === 0 ? 1 : -1;
+    if ((arch === 3 || arch === 4 || arch === 7) && (bHash2 % 3) !== 2) {
+      const chSide = (bHash2 & 2) === 0 ? 1 : -1;
       const chimX = ocx + ux * (hl * 0.34 * chSide) + vx * (hw * 0.24);
       const chimZ = ocz + uz * (hl * 0.34 * chSide) + vz * (hw * 0.24);
       appendOrientedBox(chimneyBrickBuf, chimX, h + 0.35, chimZ, ux, uz, vx, vz, 0.76, ridgeH + 0.82, 0.76);
