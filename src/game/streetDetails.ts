@@ -18,6 +18,7 @@ import {
   createManholeCoverTexture,
   createStormDrainGrateTexture,
 } from './textures';
+import { isHeroLandmarkFootprint } from './heroLandmarks';
 
 export interface StreetDetailsController {
   setTimeOfDay: (time: 'day' | 'golden' | 'night') => void;
@@ -411,6 +412,7 @@ export function buildRevereStreetDetails(
     const arch = b.a ?? 3;
     if (arch !== 2 && arch !== 3 && arch !== 4 && arch !== 7) continue;
     if (!b.ob || b.f === undefined) continue;
+    if (isHeroLandmarkFootprint(b)) continue;
     const [cx, cz, ux, uz, halfLen, halfWid] = b.ob;
     const faceX = Math.sin(b.f);
     const faceZ = -Math.cos(b.f);

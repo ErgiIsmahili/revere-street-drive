@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BuildingData, REVERE_CITY } from '../data/revereCity';
 import { heightCanvasToNormalMap, tileableFbm } from './textures';
+import { isHeroLandmarkFootprint } from './heroLandmarks';
 
 interface BrandStyle {
   label: string;
@@ -2842,6 +2843,8 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28, metalness: 0.65 });
 
   for (const b of REVERE_CITY.buildings) {
+    // Footprints rebuilt by heroLandmarks.ts (Library, Fire HQ, churches, Bianchi's...)
+    if (isHeroLandmarkFootprint(b)) continue;
     const br = b.br;
     const name = b.n;
     const tenants = b.tn;
@@ -3169,8 +3172,9 @@ function buildMissingRevereLandmarks(parent: THREE.Group): void {
   const bayRedMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
 
   // 1. MBTA Blue Line Stations at official MassDOT/MBTA coordinates
-  const mbtaStations: { name: string; x: number; z: number; rotY: number; len: number; skybridge?: boolean }[] = [
-    { name: 'Wonderland', x: 294.4, z: 670.5, rotY: 0.14, len: 46, skybridge: true },
+  const mbtaStations: { name: string; x: number; z: number; rotY: number; len: number }[] = [
+    // Wonderland's tied-arch footbridge over Ocean Ave is built in heroLandmarks.ts
+    { name: 'Wonderland', x: 294.4, z: 670.5, rotY: 0.14, len: 46 },
     { name: 'Revere Beach', x: 223.0, z: 1301.0, rotY: 0.08, len: 36 },
     { name: 'Beachmont', x: 226.0, z: 2462.0, rotY: 0.22, len: 34 },
   ];
@@ -3220,20 +3224,6 @@ function buildMissingRevereLandmarks(parent: THREE.Group): void {
       sb.position.set(side * 6.5, 4.7, -st.len * 0.36);
       sb.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
       g.add(sb);
-    }
-
-    // Iconic Wonderland glazed pedestrian skybridge arching east across Ocean Avenue!
-    if (st.skybridge) {
-      const bridgeLen = 36;
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(bridgeLen, 0.55, 4.4), concreteMat);
-      deck.position.set(bridgeLen * 0.5 + 4.5, 6.2, -4);
-      const glassWall = new THREE.Mesh(new THREE.BoxGeometry(bridgeLen - 1, 2.8, 4.1), glassBlueMat);
-      glassWall.position.set(bridgeLen * 0.5 + 4.5, 7.8, -4);
-      const bridgeRoof = new THREE.Mesh(new THREE.BoxGeometry(bridgeLen + 0.5, 0.45, 4.8), whiteSteelMat);
-      bridgeRoof.position.set(bridgeLen * 0.5 + 4.5, 9.3, -4);
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(1.4, 6.2, 4.2), concreteMat);
-      pier.position.set(bridgeLen + 4.0, 3.1, -4);
-      g.add(deck, glassWall, bridgeRoof, pier);
     }
 
     parent.add(g);

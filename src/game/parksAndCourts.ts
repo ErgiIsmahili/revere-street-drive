@@ -1157,19 +1157,7 @@ export function buildRevereParksAndCourts(
       sg.add(base, cross, upL, upR);
     }
 
-    // Aluminum home bleachers along the south sideline
-    const bleacherMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b0, roughness: 0.48, metalness: 0.55 });
-    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x767c82, roughness: 0.9 });
-    for (let tier = 0; tier < 5; tier++) {
-      const step = new THREE.Mesh(new THREE.BoxGeometry(58, 0.65, 1.4), bleacherMat);
-      step.position.set(0, 0.5 + tier * 0.68, st.width * 0.5 + 3.5 + tier * 1.15);
-      step.castShadow = true;
-      step.receiveShadow = true;
-      sg.add(step);
-    }
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(58, 3.8, 0.45), concreteMat);
-    backWall.position.set(0, 1.9, st.width * 0.5 + 9.2);
-    sg.add(backWall);
+    // Home grandstand, press box, scoreboard, visitor bleachers & floodlights: see heroLandmarks.ts
 
     group.add(sg);
   }

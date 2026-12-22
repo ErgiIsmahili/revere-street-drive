@@ -43,6 +43,7 @@ import {
   isTwoHalfCommercialStyle,
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
+import { buildRevereHeroLandmarks, isHeroLandmarkFootprint } from './heroLandmarks';
 import { buildRevereParkingLots, REVERE_PARKING_LOTS } from './parkingBuilder';
 import { NPC_CAR_FLEET, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
@@ -4359,7 +4360,7 @@ export async function buildRevereWorld(
   for (const b of REVERE_CITY.buildings) {
     if (b.a === 9) continue;
 
-    if (!isBespokeStandaloneBrand(b)) {
+    if (!isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b)) {
       const styleIdx = pickFacadeStyle(b);
       appendBuildingArchitecture(
         b,
@@ -4652,6 +4653,14 @@ export async function buildRevereWorld(
     shadowDist: 95,
   });
 
+  // Hero Revere landmarks (Wonderland bridge, Della Russo Stadium, churches, Bianchi's, Northgate...)
+  const heroLandmarks = buildRevereHeroLandmarks(buildingsGroup, {
+    lampGlowMaterial,
+    collider,
+    roadGrid,
+    chunkMgr,
+  });
+
   const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
   buildStreetProps(group, roadGrid, collider, chunkMgr);
   const parkingLots = buildRevereParkingLots(
@@ -4743,6 +4752,7 @@ export async function buildRevereWorld(
   const setTimeAtmosphere = (time: TimeOfDay) => {
     activeTimeOfDay = time;
     streetDetails.setTimeOfDay(time);
+    heroLandmarks.setTimeOfDay(time);
     const emitLevel = time === 'night' ? 1.55 : time === 'golden' ? 0.62 : 0.08;
     for (const mat of buildingMaterials) {
       mat.emissiveIntensity = emitLevel;
