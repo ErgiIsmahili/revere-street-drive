@@ -15,6 +15,7 @@ export class MinimapRenderer {
 
   private buildStaticMapCache(): HTMLCanvasElement {
     const { worldW, worldD, coast } = REVERE_CITY.meta;
+    this.cacheScale = Math.min(this.cacheScale, 768 / Math.max(worldW, worldD));
     const cw = Math.ceil(worldW * this.cacheScale);
     const ch = Math.ceil(worldD * this.cacheScale);
     const c = document.createElement('canvas');

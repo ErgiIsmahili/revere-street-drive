@@ -2925,7 +2925,7 @@ function buildStreetProps(
       hydrantSpots.map(([x, z]) => ({ x, y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT + 0.38, z })),
       hydrantFallback,
       chunkMgr,
-      { chunkSize: 360, maxDist: 200 }
+      { chunkSize: 160, maxDist: 120 }
     );
     // Upgrade to Poly Haven CC0 photogrammetry cast-iron fire hydrant (E2), spatially chunked!
     upgradeInstancedGltfProp(
@@ -2940,7 +2940,7 @@ function buildStreetProps(
       parent,
       [hydrantFallback],
       chunkMgr,
-      { chunkSize: 340, maxDist: 180 }
+      { chunkSize: 120, maxDist: 55 }
     );
   }
 
@@ -4015,7 +4015,7 @@ function buildStreetlights(
       parent,
       [beachFallback],
       chunkMgr,
-      { chunkSize: 340, maxDist: 420 }
+      { chunkSize: 180, maxDist: 180 }
     );
   }
 
@@ -4892,11 +4892,15 @@ function buildCheckpointGate(): THREE.Group {
  *   G = Lush New England grass (parks, residential yards, lawns & marshlands)
  *   B = Paved urban / commercial lots (around storefronts, towers & brick apartments)
  */
-function createLandUseMaskTexture(worldW: number, worldD: number): {
+function createLandUseMaskTexture(
+  worldW: number,
+  worldD: number,
+  compact = false
+): {
   tex: THREE.CanvasTexture;
   isGrassAt: (wx: number, wz: number) => boolean;
 } {
-  const S = 2048;
+  const S = compact ? 1024 : 2048;
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
@@ -5025,6 +5029,8 @@ function createLandUseMaskTexture(worldW: number, worldD: number): {
   const mctx = mc.getContext('2d', { willReadFrequently: true })!;
   mctx.drawImage(c, 0, 0, MS, MS);
   const mData = mctx.getImageData(0, 0, MS, MS).data;
+  mc.width = 0;
+  mc.height = 0;
   const grassGrid = new Uint8Array(MS * MS);
   for (let i = 0; i < MS * MS; i++) {
     const r = mData[i * 4];
@@ -5047,7 +5053,8 @@ function createLandUseMaskTexture(worldW: number, worldD: number): {
 
 export async function buildRevereWorld(
   renderer: THREE.WebGLRenderer,
-  onProgress?: (pct: number, label: string) => void
+  onProgress?: (pct: number, label: string) => void,
+  compactTextures = false
 ): Promise<CityWorld> {
   // Register level graded terrace pads for all sports courts & Della Russo Stadium BEFORE displacing terrain or placing buildings/roads!
   registerSportsTerracePads();
@@ -5092,7 +5099,11 @@ export async function buildRevereWorld(
     roughnessMap: sandRough,
   } = createRealSandTextures();
   const urbanGroundMap = createUrbanGroundTexture();
-  const { tex: landMaskTex, isGrassAt: isLandMaskGrass } = createLandUseMaskTexture(worldW, worldD);
+  const { tex: landMaskTex, isGrassAt: isLandMaskGrass } = createLandUseMaskTexture(
+    worldW,
+    worldD,
+    compactTextures
+  );
   const proceduralGroundUniform = { value: 1.0 }; // 1 = crisp real grass/sand/urban PBR, 0 = raw MassGIS aerial
 
   const aerialGroundMat = new THREE.MeshStandardMaterial({
@@ -5437,7 +5448,10 @@ export async function buildRevereWorld(
   const buildingMaterials: THREE.MeshStandardMaterial[] = [];
   for (let s = 0; s < FACADE_STYLE_COUNT; s++) {
     if (wallBatches[s].indices.length === 0) continue;
-    const { map, emissiveMap, roughnessMap, normalMap } = createBuildingFacadeTextures(s);
+    const { map, emissiveMap, roughnessMap, normalMap } = createBuildingFacadeTextures(
+      s,
+      compactTextures
+    );
     const isGlassTower = s === 0 || s === 2;
     const isMetal = s === 9;
     const isTint = isPhotoTintStyle(s);
@@ -5529,6 +5543,7 @@ export async function buildRevereWorld(
       receiveShadow: true,
     });
   }
+  wallBatches.length = 0;
 
   // Vertex-colored flat & shingle gable roofs matching each house's REAL MassGIS 2023 roof color
   buildChunkedBufferMeshes(

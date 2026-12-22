@@ -634,12 +634,17 @@ export function heightCanvasToNormalMap(
   heightCanvas: HTMLCanvasElement,
   strength = 2.4,
   wrapS: THREE.Wrapping = THREE.RepeatWrapping,
-  wrapT: THREE.Wrapping = THREE.RepeatWrapping
+  wrapT: THREE.Wrapping = THREE.RepeatWrapping,
+  releaseSource = false
 ): THREE.CanvasTexture {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
   const hctx = heightCanvas.getContext('2d', { willReadFrequently: true })!;
   const src = hctx.getImageData(0, 0, w, h).data;
+  if (releaseSource) {
+    heightCanvas.width = 0;
+    heightCanvas.height = 0;
+  }
 
   const outCanvas = document.createElement('canvas');
   outCanvas.width = w;
@@ -924,11 +929,25 @@ function drawGarageDoor(
   }
 }
 
+function downsampleAndRelease(src: HTMLCanvasElement, targetSize: number): HTMLCanvasElement {
+  if (src.width === targetSize && src.height === targetSize) {
+    return src;
+  }
+  const out = document.createElement('canvas');
+  out.width = targetSize;
+  out.height = targetSize;
+  const octx = out.getContext('2d')!;
+  octx.drawImage(src, 0, 0, targetSize, targetSize);
+  src.width = 0;
+  src.height = 0;
+  return out;
+}
+
 /**
- * Generates photorealistic 512x512 PBR albedo + emissive + roughness + normal maps
- * for all 28 distinct Revere architectural styles.
+ * Generates photorealistic PBR albedo + emissive + roughness + normal maps
+ * for all 42 distinct Revere architectural styles (512 albedo / 256 PBR on desktop, 256 / 128 on mobile).
  */
-export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures {
+export function createBuildingFacadeTextures(styleIndex: number, compact = false): FacadeTextures {
   const spec = STYLE_SPECS[styleIndex % STYLE_SPECS.length];
   const rand = seededRand(styleIndex * 9187 + 2026);
 
@@ -1629,6 +1648,8 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
         rd[i] = md[i];
       }
       rctx.putImageData(rImg, 0, 0);
+      maskCanvas.width = 0;
+      maskCanvas.height = 0;
     }
   }
 
@@ -1741,18 +1762,25 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
     bctx.putImageData(bImg, 0, 0);
   }
 
-  const map = new THREE.CanvasTexture(colorCanvas);
+  const albedoSize = compact ? 256 : 512;
+  const secSize = compact ? 128 : 256;
+  const finalColorCanvas = downsampleAndRelease(colorCanvas, albedoSize);
+  const finalEmitCanvas = downsampleAndRelease(emitCanvas, secSize);
+  const finalRoughCanvas = downsampleAndRelease(roughCanvas, secSize);
+  const finalBumpCanvas = downsampleAndRelease(bumpCanvas, secSize);
+
+  const map = new THREE.CanvasTexture(finalColorCanvas);
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = compact ? 2 : 4;
 
-  const emissiveMap = new THREE.CanvasTexture(emitCanvas);
+  const emissiveMap = new THREE.CanvasTexture(finalEmitCanvas);
   emissiveMap.wrapS = THREE.RepeatWrapping;
   emissiveMap.wrapT = THREE.RepeatWrapping;
   emissiveMap.colorSpace = THREE.SRGBColorSpace;
 
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  const roughnessMap = new THREE.CanvasTexture(finalRoughCanvas);
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
 
@@ -1763,10 +1791,11 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
         ? 1.9
         : 1.5;
   const normalMap = heightCanvasToNormalMap(
-    bumpCanvas,
+    finalBumpCanvas,
     normalStrength,
     THREE.RepeatWrapping,
-    THREE.RepeatWrapping
+    THREE.RepeatWrapping,
+    true
   );
 
   return { map, emissiveMap, roughnessMap, bumpMap: roughnessMap, normalMap };
@@ -2430,7 +2459,7 @@ export function createGraniteCurbTexture(): {
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 12;
 
-  const normalMap = heightCanvasToNormalMap(bc, 0.85, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping);
+  const normalMap = heightCanvasToNormalMap(bc, 0.85, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, true);
   normalMap.anisotropy = 8;
   return { map, normalMap };
 }

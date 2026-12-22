@@ -158,7 +158,7 @@ async function bootstrap(): Promise<void> {
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !isTouchDevice,
       powerPreference: 'high-performance',
     });
   } catch {
@@ -167,6 +167,7 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
+  let contextLost = false;
   let currentQuality: QualityLevel = detectInitialQuality(isTouchDevice);
 
   const getViewportSize = () => {
@@ -201,23 +202,47 @@ async function bootstrap(): Promise<void> {
     3800
   );
 
-  // Cinematic GTA-style post-processing pipeline (half-res bloom for smooth phone FPS!)
-  const composer = new EffectComposer(renderer);
-  composer.setPixelRatio(initView.dpr);
-  composer.setSize(initView.w, initView.h);
-  composer.addPass(new RenderPass(scene, camera));
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(
-      Math.max(1, Math.floor((initView.w * initView.dpr) / 2)),
-      Math.max(1, Math.floor((initView.h * initView.dpr) / 2))
-    ),
-    0.46,
-    0.55,
-    0.86
-  );
-  composer.addPass(bloomPass);
-  composer.addPass(new OutputPass());
+  // Lazy GTA-style post-processing pipeline — ZERO bloom FBO VRAM allocated on Low/Medium/Mobile!
+  let composer: EffectComposer | null = null;
+  let bloomPass: UnrealBloomPass | null = null;
   let bloomEnabled = initPreset.bloom;
+  let lastBloomStrength = 0.46;
+  let lastBloomThreshold = 0.86;
+
+  const disposeComposer = () => {
+    if (bloomPass) {
+      bloomPass.dispose();
+      bloomPass = null;
+    }
+    if (composer) {
+      composer.dispose();
+      composer = null;
+    }
+  };
+
+  const ensureComposer = () => {
+    if (composer && bloomPass) return;
+    const v = getViewportSize();
+    composer = new EffectComposer(renderer);
+    composer.setPixelRatio(v.dpr);
+    composer.setSize(v.w, v.h);
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(
+        Math.max(1, Math.floor((v.w * v.dpr) / 2)),
+        Math.max(1, Math.floor((v.h * v.dpr) / 2))
+      ),
+      lastBloomStrength,
+      0.55,
+      lastBloomThreshold
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+  };
+
+  if (bloomEnabled) {
+    ensureComposer();
+  }
 
   let lastViewW = initView.w;
   let lastViewH = initView.h;
@@ -235,12 +260,14 @@ async function bootstrap(): Promise<void> {
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
-    composer.setPixelRatio(dpr);
-    composer.setSize(w, h);
-    bloomPass.setSize(
-      Math.max(1, Math.floor((w * dpr) / 2)),
-      Math.max(1, Math.floor((h * dpr) / 2))
-    );
+    if (composer && bloomPass) {
+      composer.setPixelRatio(dpr);
+      composer.setSize(w, h);
+      bloomPass.setSize(
+        Math.max(1, Math.floor((w * dpr) / 2)),
+        Math.max(1, Math.floor((h * dpr) / 2))
+      );
+    }
   };
 
   // Live PMREMGenerator sky reflection cubemap (powers clearcoat cars, wet asphalt & glossy glass!)
@@ -275,11 +302,11 @@ async function bootstrap(): Promise<void> {
   scene.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight(0xfff7e6, 2.85);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(isTouchDevice ? 1024 : 1536, isTouchDevice ? 1024 : 1536);
+  sunLight.castShadow = initPreset.shadows;
+  sunLight.shadow.mapSize.set(initPreset.shadowMapSize, initPreset.shadowMapSize);
   sunLight.shadow.camera.near = 20;
   sunLight.shadow.camera.far = 950;
-  const d = 96;
+  const d = initPreset.shadowFrustum;
   sunLight.shadow.camera.left = -d;
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
@@ -289,7 +316,8 @@ async function bootstrap(): Promise<void> {
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const world: CityWorld = await buildRevereWorld(renderer, setProgress);
+  const compactTextures = isTouchDevice || currentQuality === 'low';
+  const world: CityWorld = await buildRevereWorld(renderer, setProgress, compactTextures);
   scene.add(world.group);
 
   const car = new CarController(scene);
@@ -462,8 +490,12 @@ async function bootstrap(): Promise<void> {
     hemiLight.groundColor.setHex(p.hemiGround);
     hemiLight.intensity = p.hemiIntensity * (isRain ? 0.92 : 1.0);
     renderer.toneMappingExposure = p.exposure * (isRain ? 0.96 : 1.0);
-    bloomPass.strength = p.bloomStrength + (isRain ? 0.1 : 0);
-    bloomPass.threshold = p.bloomThreshold;
+    lastBloomStrength = p.bloomStrength + (isRain ? 0.1 : 0);
+    lastBloomThreshold = p.bloomThreshold;
+    if (bloomPass) {
+      bloomPass.strength = lastBloomStrength;
+      bloomPass.threshold = lastBloomThreshold;
+    }
 
     world.setTimeAtmosphere(t);
     weather.setTone(t);
@@ -510,6 +542,11 @@ async function bootstrap(): Promise<void> {
 
     bloomEnabled = q.bloom;
     bloomToggleEl.checked = q.bloom;
+    if (bloomEnabled) {
+      ensureComposer();
+    } else {
+      disposeComposer();
+    }
     scene.environment = q.envMap && currentEnvRT ? currentEnvRT.texture : null;
 
     world.setViewDistanceScale(q.viewScale, q.shadowScale);
@@ -981,10 +1018,29 @@ async function bootstrap(): Promise<void> {
     'change',
     (e) => {
       bloomEnabled = (e.target as HTMLInputElement).checked;
+      if (bloomEnabled) {
+        ensureComposer();
+      } else {
+        disposeComposer();
+      }
       scene.environment = bloomEnabled && currentEnvRT ? currentEnvRT.texture : null;
       showToast(bloomEnabled ? 'Bloom & Reflections ON' : 'Performance Mode (Bloom OFF)', 1.6);
     }
   );
+
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    disposeComposer();
+    showToast('Graphics context paused — recovering in Low mode…', 4.0);
+    if (currentQuality !== 'low') {
+      applyQuality('low', false);
+    }
+  });
+
+  canvas.addEventListener('webglcontextrestored', () => {
+    window.location.replace('?quality=low');
+  });
 
   (document.getElementById('toggle-buildings') as HTMLInputElement).addEventListener(
     'change',
@@ -1250,7 +1306,7 @@ async function bootstrap(): Promise<void> {
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
-    if (document.hidden) {
+    if (document.hidden || contextLost) {
       lastTime = now;
       return;
     }
@@ -1727,7 +1783,7 @@ async function bootstrap(): Promise<void> {
         player.active ? parkedCarPosScratch : null
       );
     }
-    if (bloomEnabled) {
+    if (bloomEnabled && composer) {
       composer.render();
     } else {
       renderer.render(scene, camera);
@@ -1738,4 +1794,17 @@ async function bootstrap(): Promise<void> {
   requestAnimationFrame(tick);
 }
 
-void bootstrap();
+bootstrap().catch((err) => {
+  console.error('Street Level Revere failed to start:', err);
+  const loadingOverlay = document.getElementById('loading-overlay');
+  const webglError = document.getElementById('webgl-error');
+  if (loadingOverlay) loadingOverlay.classList.add('hidden');
+  if (webglError) {
+    webglError.classList.remove('hidden');
+    const msg = err instanceof Error ? err.message : String(err);
+    const sub = webglError.querySelector('.loading-subtitle');
+    if (sub) {
+      sub.innerHTML = `Could not initialize 3D view (${msg.replace(/</g, '&lt;')}). <a href="?quality=low" style="color:#38bdf8;text-decoration:underline;">Reload in Low Graphics Mode</a>.`;
+    }
+  }
+});

@@ -24,7 +24,27 @@ export function upgradeTextureFromUrl(
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
-    targetTex.image = img;
+    const MAX_TEX = 512;
+    const isCanvas =
+      typeof HTMLCanvasElement !== 'undefined' && targetTex.image instanceof HTMLCanvasElement;
+    if (isCanvas) {
+      const canvas = targetTex.image as HTMLCanvasElement;
+      const tw = Math.min(MAX_TEX, Math.max(256, canvas.width || MAX_TEX));
+      const th = Math.min(MAX_TEX, Math.max(256, canvas.height || MAX_TEX));
+      if (canvas.width !== tw || canvas.height !== th) {
+        // Dispose old WebGL2 immutable texStorage2D handle before changing dimensions!
+        targetTex.dispose();
+        canvas.width = tw;
+        canvas.height = th;
+      }
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, tw, th);
+      }
+    } else {
+      targetTex.dispose();
+      targetTex.image = img;
+    }
     if (isColor) {
       targetTex.colorSpace = THREE.SRGBColorSpace;
     }
@@ -88,7 +108,11 @@ export function loadCoastalHdri(
   );
 }
 
-import { buildChunkedInstancedMesh, SpatialChunkManager } from './spatialChunks';
+import {
+  buildChunkedInstancedMesh,
+  releaseGeometryCpuArraysOnUpload,
+  SpatialChunkManager,
+} from './spatialChunks';
 
 /**
  * Loads a game-ready GLB prop (e.g. Poly Haven fire_hydrant.glb, street_lamp_01.glb,
@@ -138,6 +162,7 @@ export function upgradeInstancedGltfProp(
           g.translate(offsetX, offsetY, offsetZ);
           g.scale(normScale, normScale, normScale);
           g.computeBoundingSphere();
+          releaseGeometryCpuArraysOnUpload(g);
 
           if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
             const sm = mat as THREE.MeshStandardMaterial;
@@ -164,6 +189,7 @@ export function upgradeInstancedGltfProp(
           buildChunkedInstancedMesh(sm.geom, sm.mat, mapped, group, chunkMgr, {
             chunkSize: chunkOptions?.chunkSize ?? 360,
             maxDist: chunkOptions?.maxDist ?? 320,
+            castShadow: false,
           });
         }
       } else {

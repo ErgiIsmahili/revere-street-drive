@@ -318,9 +318,10 @@ function createBallastTexture(): THREE.CanvasTexture {
 
 function createMbtaStationBanner(stationName: string, subtitle = 'MBTA BLUE LINE · BOWDOIN — WONDERLAND'): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 224;
+  c.width = 512;
+  c.height = 112;
   const g = c.getContext('2d')!;
+  g.scale(0.5, 0.5);
   g.fillStyle = '#003da5';
   g.fillRect(0, 0, 1024, 224);
   g.fillStyle = '#ffffff';

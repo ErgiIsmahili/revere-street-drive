@@ -255,18 +255,22 @@ function signTexture(text: string, o: SignOpts): THREE.CanvasTexture {
   const key = `sign|${text}|${JSON.stringify(o)}`;
   const hit = texCache.get(key);
   if (hit) return hit;
-  const w = o.w ?? 1024;
-  const h = o.h ?? 192;
+  const rawW = o.w ?? 512;
+  const rawH = o.h ?? 192;
+  const scale = rawW > 512 ? 512 / rawW : 1;
+  const w = Math.max(128, Math.round(rawW * scale));
+  const h = Math.max(48, Math.round(rawH * scale));
   const [c, g] = makeCanvas(w, h);
+  g.scale(scale, scale);
   if (o.bg) {
     g.fillStyle = o.bg;
-    g.fillRect(0, 0, w, h);
+    g.fillRect(0, 0, rawW, rawH);
   }
   if (o.border) {
     const bw = o.borderW ?? 10;
     g.strokeStyle = o.border;
     g.lineWidth = bw;
-    g.strokeRect(bw / 2, bw / 2, w - bw, h - bw);
+    g.strokeRect(bw / 2, bw / 2, rawW - bw, rawH - bw);
   }
   g.textAlign = 'center';
   g.textBaseline = 'middle';
@@ -276,12 +280,12 @@ function signTexture(text: string, o: SignOpts): THREE.CanvasTexture {
   }
   g.fillStyle = o.fg;
   g.font = o.font;
-  const mainY = o.sub ? h * 0.4 : h * 0.53;
-  g.fillText(text, w / 2, mainY, w * 0.92);
+  const mainY = o.sub ? rawH * 0.4 : rawH * 0.53;
+  g.fillText(text, rawW / 2, mainY, rawW * 0.92);
   if (o.sub) {
     g.font = o.subFont ?? o.font;
     g.fillStyle = o.subColor ?? o.fg;
-    g.fillText(o.sub, w / 2, h * 0.78, w * 0.9);
+    g.fillText(o.sub, rawW / 2, rawH * 0.78, rawW * 0.9);
   }
   const tex = finishTex(c, false);
   texCache.set(key, tex);
@@ -289,7 +293,8 @@ function signTexture(text: string, o: SignOpts): THREE.CanvasTexture {
 }
 
 function scoreboardTexture(): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(1024, 420);
+  const [c, g] = makeCanvas(512, 210);
+  g.scale(0.5, 0.5);
   g.fillStyle = '#0b1220';
   g.fillRect(0, 0, 1024, 420);
   g.fillStyle = '#b91c1c';

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { buildChunkedInstancedMesh, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
+import {
+  buildChunkedInstancedMesh,
+  InstancedPlacement,
+  releaseGeometryCpuArraysOnUpload,
+  SpatialChunkManager,
+} from './spatialChunks';
 
 export interface NpcCarSpec {
   id: string;
@@ -155,6 +160,7 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
           } else {
             mat = rawMat.clone();
           }
+          releaseGeometryCpuArraysOnUpload(g);
           parts.push({ geom: g, mat });
         });
 
@@ -238,8 +244,8 @@ export function mountChunkedParkedGlbFleet(
     }
   }
   buildChunkedInstancedMesh(shadowGeom, shadowMat, shadowPlacements, parent, chunkMgr, {
-    chunkSize: 280,
-    maxDist: 175,
+    chunkSize: 140,
+    maxDist: 105,
   });
 
   void Promise.all(
@@ -256,10 +262,9 @@ export function mountChunkedParkedGlbFleet(
       loadedAny = true;
       for (const part of asset.parts) {
         buildChunkedInstancedMesh(part.geom, part.mat, list, glbGroup, chunkMgr, {
-          chunkSize: 280,
-          maxDist: 175,
-          shadowDist: 55,
-          castShadow: true,
+          chunkSize: 120,
+          maxDist: 90,
+          castShadow: false,
           receiveShadow: true,
         });
       }

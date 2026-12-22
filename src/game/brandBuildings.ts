@@ -736,7 +736,7 @@ function createBrickMaterial(
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = 8;
 
-  const normalMap = heightCanvasToNormalMap(hc, 2.3, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  const normalMap = heightCanvasToNormalMap(hc, 2.3, THREE.RepeatWrapping, THREE.RepeatWrapping, true);
   normalMap.repeat.set(repeatX, repeatY);
 
   const mat = new THREE.MeshStandardMaterial({
@@ -822,7 +822,7 @@ function createStuccoMaterial(baseHex: string, roughness = 0.78): THREE.MeshStan
   tex.repeat.set(3, 2);
   tex.anisotropy = 8;
 
-  const normalMap = heightCanvasToNormalMap(hc, 1.5, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  const normalMap = heightCanvasToNormalMap(hc, 1.5, THREE.RepeatWrapping, THREE.RepeatWrapping, true);
   normalMap.repeat.set(3, 2);
 
   const mat = new THREE.MeshStandardMaterial({
@@ -885,7 +885,7 @@ function createWoodSlatMaterial(baseHex = '#a66b3c', repeatX = 4): THREE.MeshSta
   tex.repeat.set(repeatX, 1);
   tex.anisotropy = 8;
 
-  const normalMap = heightCanvasToNormalMap(hc, 2.2, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  const normalMap = heightCanvasToNormalMap(hc, 2.2, THREE.RepeatWrapping, THREE.RepeatWrapping, true);
   normalMap.repeat.set(repeatX, 1);
 
   const mat = new THREE.MeshStandardMaterial({
@@ -940,7 +940,7 @@ function createRibbedPanelMaterial(
   tex.repeat.set(repeatX, 1);
   tex.anisotropy = 8;
 
-  const normalMap = heightCanvasToNormalMap(hc, 2.0, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  const normalMap = heightCanvasToNormalMap(hc, 2.0, THREE.RepeatWrapping, THREE.RepeatWrapping, true);
   normalMap.repeat.set(repeatX, 1);
 
   const mat = new THREE.MeshStandardMaterial({
@@ -993,9 +993,10 @@ function createStorefrontGlassMaterial(
   const W = 512;
   const H = 256;
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = 256;
+  c.height = 128;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.scale(0.5, 0.5);
 
   // Warm illuminated interior gradient behind reflective storefront glazing
   const grad = ctx.createLinearGradient(0, 0, 0, H);
@@ -1143,9 +1144,10 @@ function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasT
   const W = 512;
   const H = 128;
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = 256;
+  c.height = 64;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.scale(0.5, 0.5);
 
   ctx.fillStyle = style.bg;
   ctx.fillRect(0, 0, W, H);

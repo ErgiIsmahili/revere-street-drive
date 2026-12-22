@@ -102,15 +102,13 @@ export function preloadHumanAssets(): Promise<void> {
   if (sharedHumanPromise) return sharedHumanPromise;
   sharedHumanPromise = (async () => {
     const animKeys = Object.keys(ANIM_URLS) as HumanAnimClipName[];
-    const [male, female, athleteFemale, ...animAssets] = await Promise.all([
+    const [male, female, ...animAssets] = await Promise.all([
       assetManager.loadGLB('human_male', HUMAN_URLS.male),
       assetManager.loadGLB('human_female', HUMAN_URLS.female),
-      assetManager.loadGLB('human_athlete_female', HUMAN_URLS.athlete_female),
       ...animKeys.map((k) => assetManager.loadGLB(`human_anim_${k}`, ANIM_URLS[k])),
     ]);
     void male;
     void female;
-    void athleteFemale;
     for (let i = 0; i < animKeys.length; i++) {
       const a = animAssets[i];
       if (a && a.animations.length > 0) {
@@ -345,7 +343,10 @@ export class RiggedHumanActor {
         : this.variant === 'female'
         ? 'human_female'
         : 'human_male';
-    const loaded: LoadedGLB | null = assetManager.getCached(key);
+    let loaded: LoadedGLB | null = assetManager.getCached(key);
+    if (!loaded && this.variant === 'athlete_female') {
+      loaded = await assetManager.loadGLB('human_athlete_female', HUMAN_URLS.athlete_female);
+    }
     if (!loaded) return;
 
     const clone = assetManager.cloneSkinned(loaded);

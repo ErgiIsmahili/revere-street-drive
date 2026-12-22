@@ -16,6 +16,30 @@ export function getChunkCenter(key: string, chunkSize = CITY_CHUNK_SIZE): [numbe
   return [(cx + 0.5) * chunkSize, (cz + 0.5) * chunkSize];
 }
 
+function freeFloatAttrArray(this: THREE.BufferAttribute): void {
+  this.array = new Float32Array(0);
+}
+function freeIndexAttrArray(this: THREE.BufferAttribute): void {
+  this.array = new Uint16Array(0);
+}
+
+/**
+ * Releases CPU-side TypedArrays from static BufferGeometries immediately after Three.js
+ * uploads them to the GPU. Never call on dynamic/animated geometries or geometries read later.
+ */
+export function releaseGeometryCpuArraysOnUpload(geom: THREE.BufferGeometry): void {
+  if (!geom.boundingSphere) geom.computeBoundingSphere();
+  if (!geom.boundingBox) geom.computeBoundingBox();
+  for (const attr of Object.values(geom.attributes)) {
+    if (attr instanceof THREE.BufferAttribute) {
+      attr.onUpload(freeFloatAttrArray);
+    }
+  }
+  if (geom.index instanceof THREE.BufferAttribute) {
+    geom.index.onUpload(freeIndexAttrArray);
+  }
+}
+
 export interface ChunkEntry {
   object: THREE.Object3D;
   cx: number;
@@ -312,10 +336,24 @@ export function buildChunkedBufferMeshes(
     );
   }
 
+  // Release raw city-wide source arrays immediately so closures never retain them
+  buf.positions.length = 0;
+  buf.normals.length = 0;
+  buf.uvs.length = 0;
+  buf.indices.length = 0;
+  if (buf.colors) buf.colors.length = 0;
+
   const meshes: THREE.Mesh[] = [];
   const halfDiag = chunkSize * 0.72;
   for (const [key, bucket] of buckets.entries()) {
     const geom = finalizeFn(bucket.buf, options.fixWinding);
+    releaseGeometryCpuArraysOnUpload(geom);
+    bucket.remap.clear();
+    bucket.buf.positions.length = 0;
+    bucket.buf.normals.length = 0;
+    bucket.buf.uvs.length = 0;
+    bucket.buf.indices.length = 0;
+    if (bucket.buf.colors) bucket.buf.colors.length = 0;
     const mesh = new THREE.Mesh(geom, material);
     mesh.castShadow = Boolean(options.castShadow);
     mesh.receiveShadow = Boolean(options.receiveShadow);
@@ -331,6 +369,7 @@ export function buildChunkedBufferMeshes(
     );
     meshes.push(mesh);
   }
+  buckets.clear();
   return meshes;
 }
 
@@ -387,6 +426,7 @@ export function batchStaticGroupByMaterial(
   }
   const buckets = new Map<string, Bucket>();
   const leftOvers: THREE.Object3D[] = [];
+  const bakedSources: THREE.Mesh[] = [];
 
   sourceGroup.traverse((obj) => {
     if (!(obj as THREE.Mesh).isMesh) return;
@@ -412,6 +452,7 @@ export function batchStaticGroupByMaterial(
     const bKey = `${chunkKey}|${matSig}`;
 
     const raw = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    bakedSources.push(mesh);
     raw.applyMatrix4(mesh.matrixWorld);
     if (!raw.getAttribute('normal')) {
       raw.computeVertexNormals();
@@ -455,9 +496,11 @@ export function batchStaticGroupByMaterial(
     if (bucket.geoms.length > 1) {
       for (let i = 0; i < bucket.geoms.length; i++) bucket.geoms[i].dispose();
     }
+    bucket.geoms.length = 0;
     if (!merged) continue;
     merged.computeBoundingSphere();
     merged.computeBoundingBox();
+    releaseGeometryCpuArraysOnUpload(merged);
 
     const mesh = new THREE.Mesh(merged, bucket.material);
     mesh.castShadow = bucket.castShadow;
@@ -478,6 +521,7 @@ export function batchStaticGroupByMaterial(
     );
     created.push(mesh);
   }
+  buckets.clear();
 
   for (const lo of leftOvers) {
     parent.attach(lo);
@@ -495,6 +539,11 @@ export function batchStaticGroupByMaterial(
       );
     }
   }
+
+  for (let i = 0; i < bakedSources.length; i++) {
+    bakedSources[i].geometry.dispose();
+  }
+  sourceGroup.clear();
 
   return created;
 }

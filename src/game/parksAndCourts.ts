@@ -404,9 +404,10 @@ function createBasketballCourtTexture(
   const W = 1024;
   const H = Math.max(512, Math.round((apronW / apronL) * W));
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = Math.round(W * 0.5);
+  c.height = Math.round(H * 0.5);
   const ctx = c.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   const px = (m: number) => (m / apronL) * W;
   const py = (m: number) => (m / apronW) * H;
@@ -561,9 +562,10 @@ function createTennisCourtTexture(
   const W = 1024;
   const H = Math.max(400, Math.round((slabW / slabL) * W));
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = Math.round(W * 0.5);
+  c.height = Math.round(H * 0.5);
   const ctx = c.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
   const pxU = W / slabL;
 
   // Forest-green acrylic runback apron (matches real Revere Hill Park & Gibson Park hardcourts!)
@@ -733,9 +735,10 @@ function createStadiumTrackTexture(): THREE.CanvasTexture {
   const W = 1024;
   const H = 512;
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = 512;
+  c.height = 256;
   const ctx = c.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
   ctx.clearRect(0, 0, W, H);
 
   const drawPill = (padX: number, padY: number, fill: string, stroke?: string, lw = 2) => {

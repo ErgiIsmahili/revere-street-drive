@@ -89,8 +89,13 @@ export function detectInitialQuality(isTouchDevice: boolean): QualityLevel {
   }
 
   if (isTouchDevice) {
-    const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
-    return mem <= 3 ? 'low' : 'medium';
+    QUALITY_PRESETS.medium.dprCap = 1.25;
+    const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    const isMobileUa = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+    if ((mem !== undefined && mem <= 4) || (isMobileUa && (window.devicePixelRatio || 1) >= 2 && (mem === undefined || mem <= 6))) {
+      return 'low';
+    }
+    return 'medium';
   }
   const cores = navigator.hardwareConcurrency ?? 4;
   return cores >= 8 ? 'high' : 'medium';
