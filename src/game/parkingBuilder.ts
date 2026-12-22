@@ -616,8 +616,12 @@ export function buildRevereParkingLots(
             pointInPoly(c1x, c1z, pts) &&
             pointInPoly(c2x, c2z, pts) &&
             pointInPoly(c3x, c3z, pts) &&
-            roadGrid.minCurbClearance(sx, sz) > 1.8 &&
-            !collider.resolveCircle(sx, sz, 2.35).hit;
+            roadGrid.minCurbClearance(sx, sz) > 3.4 &&
+            roadGrid.minCurbClearance(c0x, c0z) > 1.4 &&
+            roadGrid.minCurbClearance(c1x, c1z) > 1.4 &&
+            roadGrid.minCurbClearance(c2x, c2z) > 1.4 &&
+            roadGrid.minCurbClearance(c3x, c3z) > 1.4 &&
+            !collider.resolveCircle(sx, sz, 2.55).hit;
 
           if (!valid) {
             if (prevValid) {
@@ -686,7 +690,7 @@ export function buildRevereParkingLots(
             carSpots.length < MAX_LOT_CARS
           ) {
             const backedIn = ((stallHash >> 8) & 3) === 0;
-            const jitterAng = (((stallHash >> 10) & 7) - 3.5) * 0.015;
+            const jitterAng = (((stallHash >> 10) & 7) - 3.5) * 0.005;
             const carHdg = noseHeading + (backedIn ? Math.PI : 0) + jitterAng;
             carSpots.push([sx, sz, carHdg]);
             lotCarCount++;

@@ -3279,20 +3279,36 @@ function buildParkedCars(
   for (let oi = 0; oi < roadOrder.length && streetSpots.length < MAX_STREET_CARS; oi++) {
     const rIdx = roadOrder[oi];
     const road = REVERE_CITY.roads[rIdx];
-    const effW = getEffectiveRoadWidth(road);
-    if (effW < 6.4) continue;
+    const laneSpec = getRoadLaneSpec(road);
+    const effW = laneSpec.effW;
+    // Never park in active travel lanes on highways, 3+/4-lane arterials, or multi-lane one-way roads!
+    if (laneSpec.lanes >= 3) continue;
+    if (laneSpec.oneWay && laneSpec.lanes >= 2) continue;
+    // Narrow streets (<7.8m) have no room for a parking lane without blocking traffic
+    if (effW < 7.8) continue;
+
     const nameLow = road.n.toLowerCase();
     const isBeachBlvd = nameLow.includes('revere beach boulevard');
-    if (road.t === 0 && !isBeachBlvd && nameLow !== 'broadway') continue;
-    const isPaintedCorridor =
-      isBeachBlvd ||
-      nameLow === 'broadway' ||
-      nameLow.includes('shirley ave') ||
-      nameLow.includes('ocean ave');
+    if (road.t === 0 && !laneSpec.hasCurbParking) continue;
+    // On arterials (t === 1), only allow curb parking when the road actually has dedicated curb parking lanes
+    if (road.t === 1 && !laneSpec.hasCurbParking) continue;
 
-    // Narrow side streets (6.4–8.2m) park on 1 curb side; wider streets park on both curbs!
-    const sides: (1 | -1)[] = effW >= 8.2 ? [1, -1] : [rIdx % 2 === 0 ? 1 : -1];
+    const isPaintedCorridor =
+      laneSpec.hasCurbParking &&
+      (isBeachBlvd ||
+        nameLow === 'broadway' ||
+        nameLow.includes('shirley ave') ||
+        nameLow.includes('ocean ave'));
+
+    // Single-side parking on medium local streets (7.8–9.5m); both curbs on wide local streets (>=9.6m) or major2p
+    const sides: (1 | -1)[] =
+      laneSpec.hasCurbParking || effW >= 9.6 ? [1, -1] : [rIdx % 2 === 0 ? 1 : -1];
     const pts = road.p;
+
+    // Exact parking bay width: on major2p roads the white parking stripe sits at 0.165 * effW from the curb
+    const parkingLaneW = laneSpec.hasCurbParking ? Math.min(2.15, effW * 0.165) : 1.95;
+    // Tuck car flush against the granite curb (0.95m from curb edge -> outer wheel ~0.05m from curb, never spilling into travel lane!)
+    const offset = effW * 0.5 - Math.min(0.95, parkingLaneW * 0.48);
 
     for (let i = 0; i < pts.length - 1 && streetSpots.length < MAX_STREET_CARS; i++) {
       const a = pts[i];
@@ -3300,60 +3316,67 @@ function buildParkedCars(
       const dx = b[0] - a[0];
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz);
-      if (len < 15) continue;
+      if (len < 16) continue;
       const ux = dx / len;
       const uz = dz / len;
       const nx = -uz;
       const nz = ux;
-      const offset = effW * 0.5 - 1.12;
 
       for (const side of sides) {
         // On Revere Beach Blvd, keep oceanfront east curb densely parked (matches real promenade!), west curb lighter
         const sideIsEast = nx * side > 0;
-        if (isBeachBlvd && !sideIsEast && effW < 11.5) continue;
+        if (isBeachBlvd && !sideIsEast && effW < 12.2) continue;
 
-        // Keep 9m clear of intersections/crosswalks at both segment ends
-        let dist = 9.0 + nextRand() * 3.0;
-        const maxDist = len - 9.0;
+        // Keep 10m clear of intersections/crosswalks at both segment ends
+        let dist = 10.0 + nextRand() * 2.5;
+        const maxDist = len - 10.0;
         while (dist < maxDist && streetSpots.length < MAX_STREET_CARS) {
           const px = a[0] + ux * dist + nx * offset * side;
           const pz = a[1] + uz * dist + nz * offset * side;
+          // Also check front & rear bumper positions (±2.2m along road) so bumpers never poke into cross-streets
+          const fx = px + ux * 2.2;
+          const fz = pz + uz * 2.2;
+          const rx = px - ux * 2.2;
+          const rz = pz - uz * 2.2;
 
           if (
-            !roadGrid.isNearOtherRoad(px, pz, rIdx, 10.5) &&
+            !roadGrid.isNearOtherRoad(px, pz, rIdx, 11.5) &&
+            !roadGrid.isNearOtherRoad(fx, fz, rIdx, 9.5) &&
+            !roadGrid.isNearOtherRoad(rx, rz, rIdx, 9.5) &&
             !collider.resolveCircle(px, pz, 1.55).hit
           ) {
-            // Paint crisp parallel-parking bay tick marks on Broadway / Revere Beach Blvd / Shirley Ave
+            // Paint crisp parallel-parking bay tick marks strictly inside the major2p parking lane
             if (isPaintedCorridor) {
-              const curbOff = effW * 0.5 - 0.18;
-              const laneOff = effW * 0.5 - 2.25;
-              const tickDist = dist - 3.2;
-              if (tickDist > 6.5) {
+              const curbOff = effW * 0.5 - 0.14;
+              const laneOff = effW * 0.5 - parkingLaneW;
+              const tickDist = dist - 3.35;
+              if (tickDist > 7.5) {
                 pushParkingTick(
                   a[0] + ux * tickDist + nx * curbOff * side,
                   a[1] + uz * tickDist + nz * curbOff * side,
                   a[0] + ux * tickDist + nx * laneOff * side,
                   a[1] + uz * tickDist + nz * laneOff * side
                 );
-                // Short L-corner longitudinal dash marking outer stall line
+                // Short L-corner longitudinal dash aligned right on the outer parking-lane stripe
                 pushParkingTick(
-                  a[0] + ux * (tickDist - 0.55) + nx * laneOff * side,
-                  a[1] + uz * (tickDist - 0.55) + nz * laneOff * side,
-                  a[0] + ux * (tickDist + 0.55) + nx * laneOff * side,
-                  a[1] + uz * (tickDist + 0.55) + nz * laneOff * side
+                  a[0] + ux * (tickDist - 0.5) + nx * laneOff * side,
+                  a[1] + uz * (tickDist - 0.5) + nz * laneOff * side,
+                  a[0] + ux * (tickDist + 0.5) + nx * laneOff * side,
+                  a[1] + uz * (tickDist + 0.5) + nz * laneOff * side
                 );
               }
             }
 
-            // Natural Revere curb occupancy (~70% on beach/commercial corridors, ~58% on residential streets)
-            const occ = isBeachBlvd && sideIsEast ? 0.78 : isPaintedCorridor ? 0.68 : 0.58;
+            // Natural Revere curb occupancy (~72% on beach/commercial corridors, ~55% on residential streets)
+            const occ = isBeachBlvd && sideIsEast ? 0.76 : isPaintedCorridor ? 0.66 : 0.55;
             if (nextRand() < occ) {
-              const hdg = Math.atan2(ux, -uz) + (side < 0 ? Math.PI : 0);
+              // On one-way streets, both curbs park facing WITH the one-way traffic direction
+              const hdg = Math.atan2(ux, -uz) + (!laneSpec.oneWay && side < 0 ? Math.PI : 0);
               streetSpots.push([px, pz, hdg]);
             }
           }
-          // Standard parallel parking bay pitch (~6.8m..8.6m)
-          dist += isPaintedCorridor ? 6.9 : 7.4 + nextRand() * 2.2;
+          // Standard parallel parking bay pitch (~6.9m..9.4m)
+          dist += isPaintedCorridor ? 6.9 : 7.6 + nextRand() * 2.2;
         }
       }
     }
