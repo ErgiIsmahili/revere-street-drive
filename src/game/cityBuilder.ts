@@ -49,6 +49,7 @@ import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorrido
 import { buildRevereParkingLots, REVERE_PARKING_LOTS } from './parkingBuilder';
 import { NPC_CAR_FLEET, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
+import { buildNaturalGroundDetails } from './groundDetails';
 import {
   getFootprintElevationRange,
   getTerrainHeight,
@@ -4298,7 +4299,7 @@ function buildCheckpointGate(): THREE.Group {
  *   B = Paved urban / commercial lots (around storefronts, towers & brick apartments)
  */
 function createLandUseMaskTexture(worldW: number, worldD: number): THREE.CanvasTexture {
-  const S = 1024;
+  const S = 2048;
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
@@ -4383,12 +4384,31 @@ function createLandUseMaskTexture(worldW: number, worldD: number): THREE.CanvasT
     ctx.fill();
   }
 
-  // Continuous sandy beach ribbon strictly EAST of Revere Beach Blvd along the true shoreline
+  // Keep the Revere Beach Blvd grassy promenade verge (west of seawall at coastX - 42) lush green grass!
+  ctx.fillStyle = 'rgb(0, 245, 10)';
   ctx.beginPath();
-  const steps = 64;
+  const promSteps = 80;
+  for (let i = 0; i <= promSteps; i++) {
+    const wz = -1750 + (3500 * i) / promSteps;
+    const wx = getCoastXAtZ(wz) - 68;
+    if (i === 0) ctx.moveTo(toX(wx), toY(wz));
+    else ctx.lineTo(toX(wx), toY(wz));
+  }
+  for (let i = promSteps; i >= 0; i--) {
+    const wz = -1750 + (3500 * i) / promSteps;
+    const wx = getCoastXAtZ(wz) - 42.6;
+    ctx.lineTo(toX(wx), toY(wz));
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Continuous sandy beach ribbon strictly EAST of the Revere Beach seawall (coastX - 42) along the true shoreline
+  ctx.fillStyle = 'rgb(255, 0, 0)';
+  ctx.beginPath();
+  const steps = 120;
   for (let i = 0; i <= steps; i++) {
     const wz = -worldD * 0.5 + (worldD * i) / steps;
-    const wx = getCoastXAtZ(wz) - 18;
+    const wx = getCoastXAtZ(wz) - 41.2;
     if (i === 0) ctx.moveTo(toX(wx), toY(wz));
     else ctx.lineTo(toX(wx), toY(wz));
   }
@@ -4442,15 +4462,23 @@ export async function buildRevereWorld(
   });
 
   const groundDetailTex = createGroundDetailTexture();
-  const { map: grassMap } = createRealGrassTextures();
-  const { map: sandMap } = createRealSandTextures();
+  const {
+    map: grassMap,
+    normalMap: grassNor,
+    roughnessMap: grassRough,
+  } = createRealGrassTextures();
+  const {
+    map: sandMap,
+    normalMap: sandNor,
+    roughnessMap: sandRough,
+  } = createRealSandTextures();
   const urbanGroundMap = createUrbanGroundTexture();
   const landMaskTex = createLandUseMaskTexture(worldW, worldD);
   const proceduralGroundUniform = { value: 1.0 }; // 1 = crisp real grass/sand/urban PBR, 0 = raw MassGIS aerial
 
   const aerialGroundMat = new THREE.MeshStandardMaterial({
     map: aerialTex,
-    roughness: 0.94,
+    roughness: 0.92,
     metalness: 0.02,
     polygonOffset: true,
     polygonOffsetFactor: 2,
@@ -4459,16 +4487,25 @@ export async function buildRevereWorld(
   aerialGroundMat.onBeforeCompile = (shader) => {
     shader.uniforms.uDetailTex = { value: groundDetailTex };
     shader.uniforms.uGrassTex = { value: grassMap };
+    shader.uniforms.uGrassNor = { value: grassNor };
+    shader.uniforms.uGrassRough = { value: grassRough };
     shader.uniforms.uSandTex = { value: sandMap };
+    shader.uniforms.uSandNor = { value: sandNor };
+    shader.uniforms.uSandRough = { value: sandRough };
     shader.uniforms.uUrbanTex = { value: urbanGroundMap };
     shader.uniforms.uLandMask = { value: landMaskTex };
     shader.uniforms.uProceduralMode = proceduralGroundUniform;
 
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vGroundWorld;\nvarying vec3 vTerrainViewT;'
+      )
       .replace(
         '#include <worldpos_vertex>',
-        '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+        `#include <worldpos_vertex>
+         vGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+         vTerrainViewT = normalize((viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -4476,58 +4513,140 @@ export async function buildRevereWorld(
         `#include <common>
          uniform sampler2D uDetailTex;
          uniform sampler2D uGrassTex;
+         uniform sampler2D uGrassNor;
+         uniform sampler2D uGrassRough;
          uniform sampler2D uSandTex;
+         uniform sampler2D uSandNor;
+         uniform sampler2D uSandRough;
          uniform sampler2D uUrbanTex;
          uniform sampler2D uLandMask;
          uniform float uProceduralMode;
-         varying vec3 vGroundWorld;`
+         varying vec3 vGroundWorld;
+         varying vec3 vTerrainViewT;`
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
          vec2 wp = vGroundWorld.xz;
+         vec2 wpRot = vec2(wp.x * 0.7986 - wp.y * 0.6018, wp.x * 0.6018 + wp.y * 0.7986);
+         float wSand = 0.0;
+         float wUrban = 0.0;
+         float wGrass = 1.0;
+         float sandDamp = 0.0;
+         float gBlend = 0.34;
+         float sBlend = 0.34;
+         float macroField = 0.5;
          if (uProceduralMode > 0.5) {
-           // Clean dual-scale PBR grass, sand & paved urban lots (eliminates noisy random aerial blotches!)
+           // True multi-layer 1K PBR grass, sculpted wind-rippled beach sand & urban tarmac
            vec3 sat = diffuseColor.rgb;
            vec3 mask = texture2D(uLandMask, vMapUv).rgb;
 
-           vec2 wpRot = vec2(wp.x * 0.7986 - wp.y * 0.6018, wp.x * 0.6018 + wp.y * 0.7986);
-           float macroWave = 0.94 + 0.06 * sin(wp.x * 0.042 + sin(wp.y * 0.030) * 1.2) + 0.05 * cos(wp.y * 0.054 - wp.x * 0.024);
+           // Organic anti-tiling multi-frequency modulation (eliminates repeat grids & flat gradients)
+           macroField = 0.5 + 0.25 * sin(wp.x * 0.043 + sin(wp.y * 0.031) * 1.6) + 0.25 * cos(wp.y * 0.051 - wp.x * 0.027);
+           float clumpField = 0.5 + 0.28 * sin(wp.x * 0.52 + cos(wp.y * 0.44) * 1.4) + 0.22 * cos(wp.y * 0.63 - wp.x * 0.39);
+           float edgeNoise = (sin(wp.x * 0.41 + wp.y * 0.33) + cos(wp.y * 0.67 - wp.x * 0.29)) * 0.08;
+           gBlend = clamp(0.22 + macroField * 0.36, 0.18, 0.58);
+           sBlend = clamp(0.22 + (1.0 - macroField) * 0.34, 0.18, 0.56);
 
+           // 1. Photorealistic lush New England Grass (-0.75 LOD bias keeps individual blades razor sharp at street angles!)
+           vec3 grassHi = texture2D(uGrassTex, wp * 0.34, -0.75).rgb;
+           vec3 grassLo = texture2D(uGrassTex, wpRot * 0.105, -0.55).rgb;
+           vec3 grassPatchTint = mix(vec3(0.84, 0.96, 0.78), vec3(1.10, 1.06, 0.88), macroField);
+           vec3 realGrass = mix(grassHi, grassLo, gBlend) * grassPatchTint * (0.84 + 0.30 * clumpField);
+
+           // 2. Photorealistic Atlantic Beach Sand (bold wind-ripples + granular sand + sunlit coastal warmth)
+           vec3 sandHi = texture2D(uSandTex, wp * 0.28, -0.75).rgb;
+           vec3 sandLo = texture2D(uSandTex, wpRot * 0.088, -0.55).rgb;
+           float windWave = 0.92 + 0.10 * sin(wp.x * 0.65 + sin(wp.y * 0.18) * 1.8);
+           vec3 realSand = mix(sandHi, sandLo, sBlend) * windWave * vec3(1.04, 1.00, 0.93);
+
+           // 3. Commercial / parking lot urban tarmac
            float satLum = dot(sat, vec3(0.299, 0.587, 0.114));
-           float cleanShade = clamp(0.86 + satLum * 0.34, 0.85, 1.08);
+           vec3 urbanHi = texture2D(uUrbanTex, wp * 0.16, -0.45).rgb;
+           vec3 urbanLo = texture2D(uUrbanTex, wpRot * 0.052).rgb;
+           vec3 realUrban = mix(urbanHi, urbanLo, 0.38) * clamp(0.88 + satLum * 0.26, 0.86, 1.06);
 
-           vec3 grassHi = texture2D(uGrassTex, wp * 0.135).rgb;
-           vec3 grassLo = texture2D(uGrassTex, wpRot * 0.042).rgb;
-           vec3 realGrass = mix(grassHi, grassLo, 0.36) * vec3(0.68, 0.96, 0.58) * macroWave * cleanShade;
-
-           vec3 sandHi = texture2D(uSandTex, wp * 0.095).rgb;
-           vec3 sandLo = texture2D(uSandTex, wpRot * 0.032).rgb;
-           vec3 realSand = mix(sandHi, sandLo, 0.34) * (0.96 + 0.04 * sin(wp.y * 0.05));
-
-           vec3 urbanHi = texture2D(uUrbanTex, wp * 0.115).rgb;
-           vec3 urbanLo = texture2D(uUrbanTex, wpRot * 0.038).rgb;
-           vec3 realUrban = mix(urbanHi, urbanLo, 0.38) * clamp(0.88 + satLum * 0.30, 0.86, 1.08);
-
-           // Only detect clear sunlit paved driveways/aprons from aerial (ignore dark tree/roof shadows!)
            float satMax = max(sat.r, max(sat.g, sat.b));
            float satMin = min(sat.r, min(sat.g, sat.b));
            float satChroma = satMax - satMin;
            float greenExcess = sat.g - max(sat.r, sat.b) * 0.96;
            float isPark = smoothstep(0.90, 0.99, mask.g) * (1.0 - smoothstep(0.02, 0.14, mask.b));
-           float satPaved = smoothstep(0.010, -0.008, greenExcess)
-             * smoothstep(0.055, 0.022, satChroma)
-             * smoothstep(0.18, 0.30, satLum)
+           float satPaved = smoothstep(0.008, -0.010, greenExcess)
+             * smoothstep(0.048, 0.020, satChroma)
+             * smoothstep(0.24, 0.38, satLum)
              * (1.0 - isPark);
 
-           float wSand = mask.r;
-           float wUrban = clamp(max(mask.b, satPaved * 0.65), 0.0, 1.0) * (1.0 - wSand);
-           float wGrass = max(0.0, 1.0 - wSand - wUrban);
+           // Crisp yet organic sand-to-grass boundary (no blurry airbrushed bleed!)
+           wSand = smoothstep(0.42, 0.58, mask.r + edgeNoise);
+           wUrban = clamp(max(mask.b, satPaved * 0.42), 0.0, 1.0) * (1.0 - wSand);
+           wGrass = max(0.0, 1.0 - wSand - wUrban);
+
+           // Smooth coastal wet-sand darkening as beach slopes down toward the Atlantic waterline
+           sandDamp = wSand * smoothstep(1.25, 0.02, vGroundWorld.y);
+           realSand = mix(realSand, realSand * vec3(0.55, 0.51, 0.45), sandDamp * 0.85);
+
            diffuseColor.rgb = realSand * wSand + realGrass * wGrass + realUrban * wUrban;
          } else {
            float gFine = texture2D(uDetailTex, wp * 0.14).r;
            float gFade = 1.0 - smoothstep(45.0, 240.0, length(vViewPosition));
            diffuseColor.rgb *= mix(1.0, 0.82 + gFine * 0.36, gFade * 0.78);
+         }`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+         if (uProceduralMode > 0.5) {
+           float rGrass = mix(
+             texture2D(uGrassRough, wp * 0.34, -0.6).g,
+             texture2D(uGrassRough, wpRot * 0.105).g,
+             gBlend
+           );
+           float rSand = mix(
+             texture2D(uSandRough, wp * 0.28, -0.6).g,
+             texture2D(uSandRough, wpRot * 0.088).g,
+             sBlend
+           );
+           // Sunlit dry beach quartz/mica micro-sparkle vs glossy wet tidal shoreline!
+           float quartzGlint = smoothstep(0.91, 0.985, fract(sin(dot(floor(wp * 24.0), vec2(12.9898, 78.233))) * 43758.5453));
+           float sandRoughFinal = mix(clamp(0.74 + rSand * 0.24 - quartzGlint * 0.40, 0.34, 0.97), 0.20, sandDamp);
+           float grassRoughFinal = clamp(0.72 + rGrass * 0.26, 0.68, 0.97);
+           float urbanRoughFinal = 0.88;
+           roughnessFactor = sandRoughFinal * wSand + grassRoughFinal * wGrass + urbanRoughFinal * wUrban;
+         }`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+         if (uProceduralMode > 0.5) {
+           float distFade = 1.0 - smoothstep(32.0, 210.0, length(vViewPosition));
+           if (distFade > 0.01) {
+             vec3 gNHi = texture2D(uGrassNor, wp * 0.34, -0.8).xyz * 2.0 - 1.0;
+             vec3 gNLoRaw = texture2D(uGrassNor, wpRot * 0.105, -0.5).xyz * 2.0 - 1.0;
+             vec2 gNLoXY = vec2(gNLoRaw.x * 0.7986 + gNLoRaw.y * 0.6018, -gNLoRaw.x * 0.6018 + gNLoRaw.y * 0.7986);
+             // Analytical turf-clump relief that never mipmaps flat at grazing street angles!
+             vec2 gProcN = vec2(
+               cos(wp.x * 0.52 + cos(wp.y * 0.44) * 1.4) * 0.18 + sin(wp.x * 1.45 - wp.y * 1.1) * 0.12,
+               -sin(wp.y * 0.63 - wp.x * 0.39) * 0.18 + cos(wp.y * 1.35 + wp.x * 0.95) * 0.12
+             );
+             vec3 gNor = normalize(vec3(mix(gNHi.xy, gNLoXY, gBlend) * 1.65 + gProcN, mix(gNHi.z, gNLoRaw.z, gBlend)));
+
+             vec3 sNHi = texture2D(uSandNor, wp * 0.28, -0.8).xyz * 2.0 - 1.0;
+             vec3 sNLoRaw = texture2D(uSandNor, wpRot * 0.088, -0.5).xyz * 2.0 - 1.0;
+             vec2 sNLoXY = vec2(sNLoRaw.x * 0.7986 + sNLoRaw.y * 0.6018, -sNLoRaw.x * 0.6018 + sNLoRaw.y * 0.7986);
+             // Sculpted wind-blown Atlantic beach ripple normals that stay crisp from 1m to 100m!
+             float rPhase = wp.x * 0.65 + sin(wp.y * 0.18) * 1.8;
+             vec2 sProcN = vec2(cos(rPhase) * 0.26, cos(wp.y * 0.18) * 0.10) * (1.0 - sandDamp * 0.65);
+             float sandNorStrength = mix(1.95, 0.70, sandDamp);
+             vec3 sNor = normalize(vec3(mix(sNHi.xy, sNLoXY, sBlend) * sandNorStrength + sProcN, mix(sNHi.z, sNLoRaw.z, sBlend)));
+
+             vec3 uNor = vec3(0.0, 0.0, 1.0);
+             vec3 blendedN = normalize(sNor * wSand + gNor * wGrass + uNor * wUrban);
+             vec3 mapN = normalize(mix(vec3(0.0, 0.0, 1.0), blendedN, distFade));
+
+             vec3 tT = normalize(vTerrainViewT - normal * dot(vTerrainViewT, normal));
+             vec3 tB = normalize(cross(normal, tT));
+             normal = normalize(tT * mapN.x + tB * mapN.y + normal * mapN.z);
+           }
          }`
       );
   };
@@ -5008,6 +5127,13 @@ export async function buildRevereWorld(
     windTimeUniform,
     parkingLots.isInsideParkingLot
   );
+  const groundDetails = buildNaturalGroundDetails(group, {
+    roadGrid,
+    collider,
+    chunkMgr,
+    windTimeUniform,
+    isInsideParkingLot: parkingLots.isInsideParkingLot,
+  });
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
   const streetDetails = buildRevereStreetDetails(
     group,
@@ -5118,6 +5244,7 @@ export async function buildRevereWorld(
   const update = (dt: number, elapsed: number, focusX?: number, focusZ?: number) => {
     if (focusX !== undefined && focusZ !== undefined) {
       chunkMgr.update(focusX, focusZ);
+      groundDetails.update(focusX, focusZ);
       // Hide landmark beacons when close (<42m) or far (>950m) so they guide cleanly from afar without covering your car
       if (beaconsGroup.visible) {
         const bChildren = beaconsGroup.children;

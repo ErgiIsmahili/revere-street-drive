@@ -2472,6 +2472,7 @@ export function createRealGrassTextures(): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
 } {
   const S = 512;
   const c = document.createElement('canvas');
@@ -2556,29 +2557,44 @@ export function createRealGrassTextures(): {
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = 16;
 
   const bumpMap = new THREE.CanvasTexture(bc);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = 16;
 
-  const normalMap = heightCanvasToNormalMap(bc, 2.0, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  const normalMap = heightCanvasToNormalMap(bc, 2.2, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  normalMap.anisotropy = 16;
 
-  // Seamless Poly Haven CC0 leafy_grass photogrammetry upgrade!
+  const rc = document.createElement('canvas');
+  rc.width = 16;
+  rc.height = 16;
+  const rctx = rc.getContext('2d')!;
+  rctx.fillStyle = 'rgb(220,220,220)';
+  rctx.fillRect(0, 0, 16, 16);
+  const roughnessMap = new THREE.CanvasTexture(rc);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = 16;
+
+  // Seamless CC0 AmbientCG Grass004 1K photogrammetry PBR upgrade (Color + NormalGL + Roughness)!
   upgradeTextureFromUrl(map, './assets/polyhaven/tex/grass_diff.jpg', true);
   upgradeTextureFromUrl(normalMap, './assets/polyhaven/tex/grass_nor.jpg', false);
+  upgradeTextureFromUrl(roughnessMap, './assets/polyhaven/tex/grass_rough.jpg', false);
 
-  return { map, bumpMap, normalMap };
+  return { map, bumpMap, normalMap, roughnessMap };
 }
 
 /**
- * Photorealistic 512x512 tiled Revere Beach coastal sand (albedo + tangent-space normalMap):
- * smooth fBm-warped Atlantic wind ripples, quartz sparkles & fine crushed shell flecks.
+ * Photorealistic 1K tiled Revere Beach coastal sand (albedo + tangent-space normalMap + roughnessMap):
+ * real granular Atlantic beach sand with footprints, wind ripples, quartz sparkles & crushed shell flecks.
  */
 export function createRealSandTextures(): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
 } {
   const S = 512;
   const c = document.createElement('canvas');
@@ -2629,19 +2645,33 @@ export function createRealSandTextures(): {
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = 16;
 
   const bumpMap = new THREE.CanvasTexture(bc);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = 16;
 
-  const normalMap = heightCanvasToNormalMap(bc, 2.2, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  const normalMap = heightCanvasToNormalMap(bc, 2.4, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  normalMap.anisotropy = 16;
 
-  // Seamless Poly Haven CC0 coast_sand_rocks_02 photogrammetry upgrade!
+  const rc = document.createElement('canvas');
+  rc.width = 16;
+  rc.height = 16;
+  const rctx = rc.getContext('2d')!;
+  rctx.fillStyle = 'rgb(218,218,218)';
+  rctx.fillRect(0, 0, 16, 16);
+  const roughnessMap = new THREE.CanvasTexture(rc);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = 16;
+
+  // Seamless CC0 AmbientCG Ground054 + Ground097 wind-rippled Atlantic beach sand 1K PBR upgrade!
   upgradeTextureFromUrl(map, './assets/polyhaven/tex/sand_diff.jpg', true);
   upgradeTextureFromUrl(normalMap, './assets/polyhaven/tex/sand_nor.jpg', false);
+  upgradeTextureFromUrl(roughnessMap, './assets/polyhaven/tex/sand_rough.jpg', false);
 
-  return { map, bumpMap, normalMap };
+  return { map, bumpMap, normalMap, roughnessMap };
 }
 
 /**

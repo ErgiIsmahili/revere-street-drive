@@ -1,0 +1,478 @@
+import * as THREE from 'three';
+import { getCoastXAtZ, isOceanCoordinate } from '../data/revereCity';
+import { getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
+import { isInsideAthleticArea } from './parksAndCourts';
+import { SpatialChunkManager } from './spatialChunks';
+
+export interface GroundDetailsContext {
+  roadGrid: { minCurbClearance: (x: number, z: number) => number };
+  collider: { resolveCircle: (x: number, z: number, r: number) => { hit: boolean } };
+  chunkMgr: SpatialChunkManager;
+  windTimeUniform: { value: number };
+  isInsideParkingLot?: (x: number, z: number) => boolean;
+}
+
+export interface NaturalGroundDetailsSystem {
+  update: (focusX: number, focusZ: number) => void;
+}
+
+function seededRand(seedInit: number): () => number {
+  let s = seedInit >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** Fast deterministic hash -> [0, 1) from integer grid coordinates (zero allocations). */
+function cellHash(ix: number, iz: number, salt: number): number {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(salt, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = h ^ (h >>> 16);
+  return (h >>> 0) / 4294967296;
+}
+
+/**
+ * Crisp 256x256 alpha-cutout multi-blade grass tuft texture (lush New England turf OR golden-olive beach sea-oats).
+ */
+function createGrassTuftTexture(kind: 'lawn' | 'dune'): THREE.CanvasTexture {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, S, S);
+
+  const rand = seededRand(kind === 'lawn' ? 41923 : 88217);
+  const bladeCount = kind === 'lawn' ? 54 : 34;
+
+  for (let i = 0; i < bladeCount; i++) {
+    const baseX = S * (0.08 + rand() * 0.84);
+    const baseY = S + 4;
+    const height =
+      kind === 'lawn'
+        ? S * (0.34 + rand() * 0.56)
+        : S * (0.50 + rand() * 0.46);
+    const lean = (rand() - 0.5) * (kind === 'lawn' ? 110 : 158);
+    const width = kind === 'lawn' ? 3.8 + rand() * 3.6 : 3.6 + rand() * 3.4;
+
+    const grad = ctx.createLinearGradient(baseX, baseY, baseX + lean, baseY - height);
+    if (kind === 'lawn') {
+      const hueShift = (rand() - 0.5) * 16;
+      grad.addColorStop(0.0, `rgb(${Math.round(78 + hueShift * 0.5)}, ${Math.round(112 + hueShift * 0.6)}, 44)`);
+      grad.addColorStop(0.48, `rgb(${Math.round(108 + hueShift)}, ${Math.round(146 + hueShift)}, 56)`);
+      grad.addColorStop(1.0, `rgb(${Math.round(146 + hueShift)}, ${Math.round(182 + hueShift)}, 78)`);
+    } else {
+      // Sun-bleached olive/straw New England beach marram grass (Amophila breviligulata)
+      const dry = rand();
+      grad.addColorStop(0.0, dry > 0.5 ? '#868d54' : '#968b58');
+      grad.addColorStop(0.48, dry > 0.45 ? '#b3ba72' : '#c7b878');
+      grad.addColorStop(1.0, dry > 0.4 ? '#e2d69a' : '#cfd292');
+    }
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(baseX - width * 0.5, baseY);
+    ctx.quadraticCurveTo(
+      baseX + lean * 0.35 - width * 0.28,
+      baseY - height * 0.55,
+      baseX + lean,
+      baseY - height
+    );
+    ctx.quadraticCurveTo(
+      baseX + lean * 0.38 + width * 0.28,
+      baseY - height * 0.55,
+      baseX + width * 0.5,
+      baseY
+    );
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Lightweight 3-plane crossed tuft geometry (6 triangles total) with soft upward-tilted normals
+ * so tufts blend naturally into the terrain lighting below without flat card shading seams.
+ */
+function createCrossedTuftGeometry(width: number, height: number): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const angles = [0, Math.PI / 3, (Math.PI * 2) / 3];
+  const hw = width * 0.5;
+  for (let i = 0; i < angles.length; i++) {
+    const a = angles[i];
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const base = i * 4;
+    const yBot = -0.04;
+    const splay = 1.18;
+    positions.push(
+      -hw * ca, yBot, -hw * sa,
+       hw * ca, yBot,  hw * sa,
+       hw * splay * ca, height,  hw * splay * sa,
+      -hw * splay * ca, height, -hw * splay * sa
+    );
+    normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  return geom;
+}
+
+function attachWindSway(
+  mat: THREE.MeshStandardMaterial,
+  windTimeUniform: { value: number },
+  swayAmp: number,
+  heightScale: number
+): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = windTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nvarying vec3 vUpViewN;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         vUpViewN = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+         float tipMask = clamp(position.y / ${heightScale.toFixed(2)}, 0.0, 1.0);
+         tipMask *= tipMask;
+         #ifdef USE_INSTANCING
+           vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+         #else
+           vec3 instPos = vec3(0.0);
+         #endif
+         float phase = uWindTime * 2.25 + instPos.x * 0.24 + instPos.z * 0.19;
+         transformed.x += sin(phase) * ${swayAmp.toFixed(3)} * tipMask;
+         transformed.z += cos(phase * 0.81) * ${(swayAmp * 0.65).toFixed(3)} * tipMask;`
+      );
+    // Keep normal pointing sky-upward on BOTH front & back faces of DoubleSide grass cards so backfaces never turn black!
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vUpViewN;')
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+         normal = normalize(vUpViewN);`
+      );
+  };
+}
+
+/**
+ * GTA V-style dynamic player-following dense 3D foliage & coastal beach surface detail system:
+ *  - Dense lush 3D swaying grass blade tufts across every lawn, park & hillside within 34m of the player (1 draw call!)
+ *  - Dense swaying golden coastal dune sea-oats along the Revere Beach seawall & upper dunes (1 draw call!)
+ *  - Dense 3D Atlantic beach pebbles & quahog clam shells scattered across open beach sand (2 draw calls!)
+ * All positions are deterministically hashed on a world grid so there is zero popping as you walk or drive.
+ */
+export function buildNaturalGroundDetails(
+  parent: THREE.Group,
+  ctx: GroundDetailsContext
+): NaturalGroundDetailsSystem {
+  const { roadGrid, collider, windTimeUniform, isInsideParkingLot } = ctx;
+
+  // 1. Dynamic Dense 3D Lawn/Park Grass Mesh
+  const MAX_LAWN = 2200;
+  const lawnTex = createGrassTuftTexture('lawn');
+  const lawnGeom = createCrossedTuftGeometry(0.64, 0.21);
+  const lawnMat = new THREE.MeshStandardMaterial({
+    map: lawnTex,
+    alphaTest: 0.42,
+    side: THREE.DoubleSide,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+  attachWindSway(lawnMat, windTimeUniform, 0.055, 0.21);
+  const lawnMesh = new THREE.InstancedMesh(lawnGeom, lawnMat, MAX_LAWN);
+  lawnMesh.count = 0;
+  lawnMesh.receiveShadow = true;
+  lawnMesh.frustumCulled = false;
+  parent.add(lawnMesh);
+
+  // 2. Dynamic Dense 3D Coastal Beach Dune Sea-Oats Mesh
+  const MAX_DUNE = 520;
+  const duneTex = createGrassTuftTexture('dune');
+  const duneGeom = createCrossedTuftGeometry(0.86, 0.54);
+  const duneMat = new THREE.MeshStandardMaterial({
+    map: duneTex,
+    alphaTest: 0.38,
+    side: THREE.DoubleSide,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+  attachWindSway(duneMat, windTimeUniform, 0.125, 0.54);
+  const duneMesh = new THREE.InstancedMesh(duneGeom, duneMat, MAX_DUNE);
+  duneMesh.count = 0;
+  duneMesh.receiveShadow = true;
+  duneMesh.frustumCulled = false;
+  parent.add(duneMesh);
+
+  // 3. Dynamic 3D Atlantic Beach Pebbles & Smooth Cobbles Mesh
+  const MAX_PEBBLES = 700;
+  const pebbleGeom = new THREE.DodecahedronGeometry(0.088, 0);
+  const pebbleMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.76,
+    metalness: 0.06,
+  });
+  const pebbleMesh = new THREE.InstancedMesh(pebbleGeom, pebbleMat, MAX_PEBBLES);
+  pebbleMesh.count = 0;
+  pebbleMesh.receiveShadow = true;
+  pebbleMesh.frustumCulled = false;
+  parent.add(pebbleMesh);
+
+  // 4. Dynamic 3D New England Quahog / Clam Shells Mesh
+  const MAX_SHELLS = 420;
+  const shellGeom = new THREE.SphereGeometry(0.068, 6, 4, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  const shellMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.42,
+    metalness: 0.08,
+  });
+  const shellMesh = new THREE.InstancedMesh(shellGeom, shellMat, MAX_SHELLS);
+  shellMesh.count = 0;
+  shellMesh.receiveShadow = true;
+  shellMesh.frustumCulled = false;
+  parent.add(shellMesh);
+
+  const lawnColors = [
+    new THREE.Color(0x9bc866),
+    new THREE.Color(0x88b858),
+    new THREE.Color(0x78a84c),
+    new THREE.Color(0xadd074),
+    new THREE.Color(0x82b253),
+  ];
+  const duneColors = [
+    new THREE.Color(0xc8c27e),
+    new THREE.Color(0xb6b972),
+    new THREE.Color(0xd8ca8b),
+    new THREE.Color(0xa3ac68),
+  ];
+  const pebbleColors = [
+    new THREE.Color(0x8c877d),
+    new THREE.Color(0x6d6a64),
+    new THREE.Color(0xa49884),
+    new THREE.Color(0x5b5a57),
+    new THREE.Color(0x9a8f7b),
+  ];
+  const shellColors = [
+    new THREE.Color(0xf4efe4),
+    new THREE.Color(0xe9e1d2),
+    new THREE.Color(0xded7cd),
+    new THREE.Color(0xeee9e2),
+  ];
+
+  // Zero-GC reusable transform scratch
+  const dummy = new THREE.Object3D();
+  dummy.rotation.order = 'YXZ';
+
+  let lastUpdateX = Number.NaN;
+  let lastUpdateZ = Number.NaN;
+
+  const isClearForLawn = (x: number, z: number, coastX: number): boolean => {
+    if (x > coastX - 43.2) return false;
+    if (isOceanCoordinate(x, z)) return false;
+    if (isInsideAthleticArea(x, z, 2.8)) return false;
+    if (isInsideParkingLot && isInsideParkingLot(x, z)) return false;
+    // Keep off roads & sidewalks (minCurbClearance < 3.4 is street + sidewalk strip)
+    if (roadGrid.minCurbClearance(x, z) < 3.5) return false;
+    if (collider.resolveCircle(x, z, 1.35).hit) return false;
+    return true;
+  };
+
+  const update = (focusX: number, focusZ: number): void => {
+    if (!Number.isNaN(lastUpdateX)) {
+      const dx = focusX - lastUpdateX;
+      const dz = focusZ - lastUpdateZ;
+      if (dx * dx + dz * dz < 9.0) return; // only rebuild ring when player moves >= 3m
+    }
+    lastUpdateX = focusX;
+    lastUpdateZ = focusZ;
+
+    // --- A. Rebuild Dense 3D Grass Carpet within 34m ---
+    const lawnCell = 1.45;
+    const lawnRad = 34.0;
+    const lawnRadSq = lawnRad * lawnRad;
+    const gxMin = Math.floor((focusX - lawnRad) / lawnCell);
+    const gxMax = Math.ceil((focusX + lawnRad) / lawnCell);
+    const gzMin = Math.floor((focusZ - lawnRad) / lawnCell);
+    const gzMax = Math.ceil((focusZ + lawnRad) / lawnCell);
+
+    let lawnCount = 0;
+    for (let gz = gzMin; gz <= gzMax && lawnCount < MAX_LAWN; gz++) {
+      for (let gx = gxMin; gx <= gxMax && lawnCount < MAX_LAWN; gx++) {
+        // Organic clumpy density (~68% occupancy with smooth patchy variation)
+        const hKeep = cellHash(gx, gz, 11);
+        if (hKeep > 0.68) continue;
+
+        const wx = (gx + 0.15 + cellHash(gx, gz, 23) * 0.70) * lawnCell;
+        const wz = (gz + 0.15 + cellHash(gx, gz, 37) * 0.70) * lawnCell;
+        const dx = wx - focusX;
+        const dz = wz - focusZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq > lawnRadSq) continue;
+
+        const coastX = getCoastXAtZ(wz);
+        if (!isClearForLawn(wx, wz, coastX)) continue;
+        const wy = getTerrainHeight(wx, wz);
+        if (wy < 0.25) continue;
+
+        const dist = Math.sqrt(distSq);
+        const edgeFade = dist > 24.0 ? Math.max(0.05, 1.0 - (dist - 24.0) / 10.0) : 1.0;
+        const sc = (0.68 + cellHash(gx, gz, 53) * 0.68) * edgeFade;
+        const sy = sc * (0.76 + cellHash(gx, gz, 71) * 0.52);
+
+        dummy.position.set(wx, wy, wz);
+        dummy.rotation.set(0, cellHash(gx, gz, 89) * Math.PI * 2, 0);
+        dummy.scale.set(sc, sy, sc);
+        dummy.updateMatrix();
+        lawnMesh.setMatrixAt(lawnCount, dummy.matrix);
+        lawnMesh.setColorAt(
+          lawnCount,
+          lawnColors[Math.floor(cellHash(gx, gz, 101) * lawnColors.length)]
+        );
+        lawnCount++;
+      }
+    }
+    lawnMesh.count = lawnCount;
+    lawnMesh.instanceMatrix.needsUpdate = true;
+    if (lawnMesh.instanceColor) lawnMesh.instanceColor.needsUpdate = true;
+
+    // --- B. Rebuild Coastal Dune Sea-Oats & Beach Pebbles/Shells ONLY when near the coast! ---
+    const focusCoastX = getCoastXAtZ(focusZ);
+    if (focusX < focusCoastX - 115) {
+      if (duneMesh.count !== 0) duneMesh.count = 0;
+      if (pebbleMesh.count !== 0) pebbleMesh.count = 0;
+      if (shellMesh.count !== 0) shellMesh.count = 0;
+      return;
+    }
+
+    // 1. Coastal Sea-Oats tucked along Revere Beach seawall & upper sand dunes (coastX - 41.4 .. coastX - 32.0)
+    const duneCell = 1.75;
+    const duneRad = 48.0;
+    const duneRadSq = duneRad * duneRad;
+    const dxMin = Math.floor((focusX - duneRad) / duneCell);
+    const dxMax = Math.ceil((focusX + duneRad) / duneCell);
+    const dzMin = Math.floor((focusZ - duneRad) / duneCell);
+    const dzMax = Math.ceil((focusZ + duneRad) / duneCell);
+
+    let duneCount = 0;
+    for (let gz = dzMin; gz <= dzMax && duneCount < MAX_DUNE; gz++) {
+      for (let gx = dxMin; gx <= dxMax && duneCount < MAX_DUNE; gx++) {
+        const wx = (gx + 0.15 + cellHash(gx, gz, 131) * 0.70) * duneCell;
+        const wz = (gz + 0.15 + cellHash(gx, gz, 149) * 0.70) * duneCell;
+        const coastX = getCoastXAtZ(wz);
+        const distFromSeawall = wx - (coastX - 41.5);
+        if (distFromSeawall < 0.4 || distFromSeawall > 9.5) continue;
+        // Denser right beside the seawall, tapering naturally out onto upper dry sand
+        const chance = distFromSeawall < 3.6 ? 0.56 : 0.24;
+        if (cellHash(gx, gz, 163) > chance) continue;
+
+        const ddx = wx - focusX;
+        const ddz = wz - focusZ;
+        const distSq = ddx * ddx + ddz * ddz;
+        if (distSq > duneRadSq) continue;
+        if (isOceanCoordinate(wx, wz)) continue;
+        const wy = getTerrainHeight(wx, wz);
+        if (wy < 0.75) continue;
+
+        const dist = Math.sqrt(distSq);
+        const fade = dist > 36.0 ? Math.max(0.05, 1.0 - (dist - 36.0) / 12.0) : 1.0;
+        const sc = (0.72 + cellHash(gx, gz, 179) * 0.65) * fade;
+
+        dummy.position.set(wx, wy, wz);
+        dummy.rotation.set(0, cellHash(gx, gz, 193) * Math.PI * 2, 0);
+        dummy.scale.set(sc, sc * (0.82 + cellHash(gx, gz, 211) * 0.48), sc);
+        dummy.updateMatrix();
+        duneMesh.setMatrixAt(duneCount, dummy.matrix);
+        duneMesh.setColorAt(
+          duneCount,
+          duneColors[Math.floor(cellHash(gx, gz, 227) * duneColors.length)]
+        );
+        duneCount++;
+      }
+    }
+    duneMesh.count = duneCount;
+    duneMesh.instanceMatrix.needsUpdate = true;
+    if (duneMesh.instanceColor) duneMesh.instanceColor.needsUpdate = true;
+
+    // 2. Beach Pebbles & Quahog Clam Shells across open Revere Beach sand within 28m
+    const beachCell = 1.65;
+    const beachRad = 28.0;
+    const beachRadSq = beachRad * beachRad;
+    const bxMin = Math.floor((focusX - beachRad) / beachCell);
+    const bxMax = Math.ceil((focusX + beachRad) / beachCell);
+    const bzMin = Math.floor((focusZ - beachRad) / beachCell);
+    const bzMax = Math.ceil((focusZ + beachRad) / beachCell);
+
+    let pebbleCount = 0;
+    let shellCount = 0;
+    for (let gz = bzMin; gz <= bzMax; gz++) {
+      for (let gx = bxMin; gx <= bxMax; gx++) {
+        const wx = (gx + 0.1 + cellHash(gx, gz, 251) * 0.8) * beachCell;
+        const wz = (gz + 0.1 + cellHash(gx, gz, 263) * 0.8) * beachCell;
+        const coastX = getCoastXAtZ(wz);
+        if (wx < coastX - 40.5 || wx > coastX - 2.5) continue;
+        const ddx = wx - focusX;
+        const ddz = wz - focusZ;
+        const distSq = ddx * ddx + ddz * ddz;
+        if (distSq > beachRadSq) continue;
+        if (isOceanCoordinate(wx, wz)) continue;
+        const wy = getTerrainHeight(wx, wz);
+        if (wy < 0.05) continue;
+
+        const kindRoll = cellHash(gx, gz, 277);
+        if (kindRoll < 0.34 && pebbleCount < MAX_PEBBLES) {
+          const slope = getTerrainPitchRoll(wx, wz, 0);
+          const s = 0.58 + cellHash(gx, gz, 293) * 1.15;
+          dummy.position.set(wx, wy + 0.012, wz);
+          dummy.rotation.set(slope.pitch, cellHash(gx, gz, 307) * Math.PI * 2, -slope.roll);
+          dummy.scale.set(
+            s * (0.85 + cellHash(gx, gz, 313) * 0.45),
+            s * 0.42,
+            s * (0.85 + cellHash(gx, gz, 331) * 0.45)
+          );
+          dummy.updateMatrix();
+          pebbleMesh.setMatrixAt(pebbleCount, dummy.matrix);
+          pebbleMesh.setColorAt(
+            pebbleCount,
+            pebbleColors[Math.floor(cellHash(gx, gz, 347) * pebbleColors.length)]
+          );
+          pebbleCount++;
+        } else if (kindRoll >= 0.34 && kindRoll < 0.54 && wx > coastX - 28.0 && shellCount < MAX_SHELLS) {
+          const s = 0.72 + cellHash(gx, gz, 359) * 0.85;
+          dummy.position.set(wx, wy + 0.010, wz);
+          dummy.rotation.set(0, cellHash(gx, gz, 373) * Math.PI * 2, 0);
+          dummy.scale.set(s, s * 0.52, s * 0.85);
+          dummy.updateMatrix();
+          shellMesh.setMatrixAt(shellCount, dummy.matrix);
+          shellMesh.setColorAt(
+            shellCount,
+            shellColors[Math.floor(cellHash(gx, gz, 389) * shellColors.length)]
+          );
+          shellCount++;
+        }
+      }
+    }
+    pebbleMesh.count = pebbleCount;
+    pebbleMesh.instanceMatrix.needsUpdate = true;
+    if (pebbleMesh.instanceColor) pebbleMesh.instanceColor.needsUpdate = true;
+
+    shellMesh.count = shellCount;
+    shellMesh.instanceMatrix.needsUpdate = true;
+    if (shellMesh.instanceColor) shellMesh.instanceColor.needsUpdate = true;
+  };
+
+  return { update };
+}

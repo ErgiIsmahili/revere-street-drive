@@ -389,17 +389,18 @@ export function buildRevereStreetDetails(
   const wetIdx: number[] = [];
   const zMin = -2900;
   const zMax = 2900;
-  const wetSteps = 120;
+  const wetSteps = 160;
   for (let i = 0; i <= wetSteps; i++) {
     const wz = zMin + ((zMax - zMin) * i) / wetSteps;
     const coastX = getCoastXAtZ(wz);
-    const xInner = coastX - 11.0; // dry-to-wet sand edge
+    const xInner = coastX - 10.5; // feathered dry-to-wet sand edge
     const xOuter = coastX + 4.5; // meets rolling ocean surf foam at sea level
-    const yInner = Math.max(-0.08, getTerrainHeight(xInner, wz) + 0.035);
-    const yOuter = Math.max(-0.11, getTerrainHeight(xOuter, wz) + 0.035);
+    const yInner = Math.max(-0.08, getTerrainHeight(xInner, wz) + 0.032);
+    const yOuter = Math.max(-0.11, getTerrainHeight(xOuter, wz) + 0.032);
     wetPos.push(xInner, yInner, wz, xOuter, yOuter, wz);
     wetNorm.push(0, 1, 0, 0, 1, 0);
-    wetUv.push(0, i * 0.25, 1, i * 0.25);
+    // World-scale UVs (~4m per repeat) so wet sand grain & ripples match dry sand cleanly
+    wetUv.push(0, wz * 0.28, 3.8, wz * 0.28);
     if (i < wetSteps) {
       const b = i * 2;
       wetIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
@@ -412,15 +413,46 @@ export function buildRevereStreetDetails(
   wetGeom.setIndex(wetIdx);
   wetGeom.computeBoundingSphere();
 
+  const wetLoader = new THREE.TextureLoader();
+  const wetDiffTex = wetLoader.load('./assets/polyhaven/tex/sand_diff.jpg');
+  wetDiffTex.wrapS = THREE.RepeatWrapping;
+  wetDiffTex.wrapT = THREE.RepeatWrapping;
+  wetDiffTex.colorSpace = THREE.SRGBColorSpace;
+  wetDiffTex.anisotropy = 8;
+  const wetNorTex = wetLoader.load('./assets/polyhaven/tex/sand_nor.jpg');
+  wetNorTex.wrapS = THREE.RepeatWrapping;
+  wetNorTex.wrapT = THREE.RepeatWrapping;
+  wetNorTex.anisotropy = 8;
+
+  // Soft gradient alpha map so dry beach sand transitions smoothly into glossy wet tidal sand
+  const wetAlphaCanvas = document.createElement('canvas');
+  wetAlphaCanvas.width = 64;
+  wetAlphaCanvas.height = 4;
+  const wactx = wetAlphaCanvas.getContext('2d')!;
+  const grad = wactx.createLinearGradient(0, 0, 64, 0);
+  grad.addColorStop(0.0, 'rgb(0,0,0)');
+  grad.addColorStop(0.32, 'rgb(150,150,150)');
+  grad.addColorStop(0.75, 'rgb(225,225,225)');
+  grad.addColorStop(1.0, 'rgb(245,245,245)');
+  wactx.fillStyle = grad;
+  wactx.fillRect(0, 0, 64, 4);
+  const wetAlphaTex = new THREE.CanvasTexture(wetAlphaCanvas);
+  wetAlphaTex.wrapS = THREE.ClampToEdgeWrapping;
+  wetAlphaTex.wrapT = THREE.RepeatWrapping;
+
   const wetSandMat = new THREE.MeshPhysicalMaterial({
-    color: 0x705d47,
-    roughness: 0.14,
-    metalness: 0.18,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 1.55,
+    color: 0x7b6752,
+    map: wetDiffTex,
+    normalMap: wetNorTex,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    alphaMap: wetAlphaTex,
+    roughness: 0.16,
+    metalness: 0.14,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.14,
+    envMapIntensity: 1.45,
     transparent: true,
-    opacity: 0.76,
+    opacity: 0.84,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
