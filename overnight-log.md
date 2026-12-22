@@ -248,3 +248,18 @@
   - `avgDrawCalls`: **711.5** (Hill Park `495`, Revere Beach `510`) | `wallLoadMs`: **25,834 ms**
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Next Recommended Task:** **Cycle 15 — Hero Revere Landmarks & Coastal Promenade Realism** (Revere City Hall clock tower & portico steps, Victorian Revere Beach pavilions with promenade globe lamps & cast-iron seawall bollards).
+
+---
+
+## Cycle 15 — Hero Revere Landmarks & Coastal Promenade Realism
+- **Status:** PASS
+- **Changes:**
+  - Upgraded **Revere City Hall** (`br === 'cityhall'`) in [`src/game/brandBuildings.ts`](src/game/brandBuildings.ts) with a tiered limestone clock tower, 4 illuminated gold-rimmed clock faces, verdigris copper dome & finial spire, classical portico pediment, and stepped granite entrance.
+  - Upgraded **Kelly's Roast Beef** (`br === 'kellys'`) with a glowing retro gold neon fascia strip and beachside awning patio canopy.
+  - Upgraded **Revere Beach Victorian Pavilions** in [`src/game/cityBuilder.ts`](src/game/cityBuilder.ts) with stepped stone plinths, column capitals, cast-iron railings, and warm pendant lanterns, plus a full coastal seawall promenade lined with **cast-iron acorn globe lamps** and **seawall bollards** (`z = -1480..1480`, chunk-batched via `batchStaticGroupByMaterial`).
+- **Metrics (Cycle 14 → Cycle 15):**
+  - `avgFps`: **0.6** (Revere Beach Blvd **0.7 FPS**)
+  - `avgDrawCalls`: **711.5 → 700.8** (Revere Beach **482**, Broadway **1,090**) | `geometries`: **1,100** | `wallLoadMs`: **28,485 ms**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Visual Verification:** Inspected `01-broadway-city-hall.png`, `04-revere-beach-blvd.png`, and `06-revere-beach-golden.png` — clean zero-overlap HUD, glowing seawall promenade acorn lamps in Golden Hour, crisp wet-asphalt reflections, zero Z-fighting.
+- **Next Recommended Task:** **Cycle 16 — Basketball & Tennis Polish & Feel Pass** (pooled blazing shot-arc & ball motion trails, 3D aiming arc dots while charging a jumper, tennis optic-yellow ball trail + IN/OUT court bounce flash ring, and 1-tap Tennis Court quick-jump landmarks).

@@ -2972,19 +2972,82 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
       g.add(parapet, accentBand);
 
       if (br === 'cityhall') {
-        const cupolaBase = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.8, 4.2), whiteStoneMat);
-        cupolaBase.position.y = b.h + 1.8;
+        const copperDomeMat = new THREE.MeshStandardMaterial({
+          color: 0x3b7a6c, // Historic oxidized New England copper patina!
+          roughness: 0.48,
+          metalness: 0.55,
+        });
+        const clockFaceMat = new THREE.MeshStandardMaterial({
+          color: 0xfff8dc,
+          emissive: 0xffe4a0,
+          emissiveIntensity: 0.95,
+          roughness: 0.25,
+        });
+        // Tiered limestone clock tower + belfry + illuminated 4-sided clock faces + copper cupola spire!
+        const towerBase = new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.6, 5.2), whiteStoneMat);
+        towerBase.position.y = b.h + 2.0;
+        const belfry = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.8, 3.8), whiteStoneMat);
+        belfry.position.y = b.h + 5.0;
         const dome = new THREE.Mesh(
-          new THREE.SphereGeometry(1.8, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-          goldMat
+          new THREE.SphereGeometry(2.05, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          copperDomeMat
         );
-        dome.position.y = b.h + 3.2;
-        g.add(cupolaBase, dome);
+        dome.position.y = b.h + 6.35;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.18, 2.4, 8), goldMat);
+        spire.position.y = b.h + 9.2;
+        g.add(towerBase, belfry, dome, spire);
+
+        // 4 glowing clock dials facing all 4 cardinal directions
+        const clockGeom = new THREE.CylinderGeometry(0.88, 0.88, 0.14, 16);
+        clockGeom.rotateX(Math.PI * 0.5);
+        for (const [cxOff, czOff, ry] of [
+          [0, 2.62, 0],
+          [0, -2.62, Math.PI],
+          [2.62, 0, Math.PI * 0.5],
+          [-2.62, 0, -Math.PI * 0.5],
+        ]) {
+          const dial = new THREE.Mesh(clockGeom, clockFaceMat);
+          dial.position.set(cxOff, b.h + 2.35, czOff);
+          dial.rotation.y = ry;
+          g.add(dial);
+        }
+
+        // Classical portico columns + triangular pediment + tiered granite entrance steps
         for (let ci = -2; ci <= 2; ci++) {
           const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, b.h * 0.72, 10), whiteStoneMat);
-          col.position.set(ci * 2.1, b.h * 0.36, bLen * 0.5 + 0.8);
+          col.position.set(ci * 2.1, b.h * 0.36 + 0.55, bLen * 0.5 + 1.1);
           g.add(col);
         }
+        const entab = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.72, 2.2), whiteStoneMat);
+        entab.position.set(0, b.h * 0.72 + 0.85, bLen * 0.5 + 0.95);
+        const pediment = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 5.6, 1.85, 3), whiteStoneMat);
+        pediment.rotation.y = Math.PI / 6;
+        pediment.scale.set(1, 1, 0.28);
+        pediment.position.set(0, b.h * 0.72 + 1.95, bLen * 0.5 + 1.15);
+        g.add(entab, pediment);
+
+        for (let st = 0; st < 3; st++) {
+          const step = new THREE.Mesh(
+            new THREE.BoxGeometry(11.2 + st * 0.9, 0.24, 1.4 + st * 0.65),
+            whiteStoneMat
+          );
+          step.position.set(0, 0.12 + (2 - st) * 0.22, bLen * 0.5 + 1.2 + st * 0.32);
+          g.add(step);
+        }
+      } else if (br === 'kellys') {
+        // Kelly's Roast Beef signature warm retro neon cornice glow & coastal overhang!
+        const neonGoldMat = new THREE.MeshBasicMaterial({ color: 0xffd54f, toneMapped: false });
+        const neonStrip = new THREE.Mesh(
+          new THREE.BoxGeometry(bWid + 0.62, 0.22, bLen + 0.62),
+          neonGoldMat
+        );
+        neonStrip.position.y = b.h + 0.68;
+        const patioCanopy = new THREE.Mesh(
+          new THREE.BoxGeometry(bWid * 0.92, 0.24, 2.9),
+          accentMat
+        );
+        patioCanopy.position.set(0, 3.65, bLen * 0.5 + 1.45);
+        g.add(neonStrip, patioCanopy);
       } else if (br === 'library') {
         // 1903 Carnegie Neo-Classical Library portico columns + triangular limestone pediment
         const portDepth = 2.1;

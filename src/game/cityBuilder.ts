@@ -2066,10 +2066,14 @@ function buildRoadsAndSidewalks(
   return { roadsMesh, sidewalksMesh };
 }
 
-function buildRevereBeachPavilions(parent: THREE.Group): void {
+function buildRevereBeachPavilions(
+  parent: THREE.Group,
+  lampGlowMat: THREE.MeshBasicMaterial
+): void {
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd0, roughness: 0.82 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x9b4636, roughness: 0.72 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xc9bfa8, roughness: 0.75 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.72 });
 
   // Historic Revere Beach pavilions + Point of Pines waterfront pavilion (exact real lat/lng)
   const pavilionGeo: [number, number, number][] = [
@@ -2080,39 +2084,77 @@ function buildRevereBeachPavilions(parent: THREE.Group): void {
     [42.4416, -70.9646, -0.35], // Point of Pines Waterfront Gazebo
   ];
 
+  const colGeom = new THREE.CylinderGeometry(0.32, 0.38, 4.4, 8);
+  const capGeom = new THREE.BoxGeometry(0.95, 0.28, 0.95);
+  const globeGeom = new THREE.SphereGeometry(0.24, 8, 6);
+
   for (const [lat, lng, rotY] of pavilionGeo) {
     const { x: px, z: pz } = latLngToWorld(lat, lng);
     const pav = new THREE.Group();
     pav.position.set(px, 0, pz);
     pav.rotation.y = rotY;
 
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.36, 28.8), trimMat);
+    plinth.position.y = 0.18;
     const deck = new THREE.Mesh(new THREE.BoxGeometry(10, 0.65, 28), stoneMat);
-    deck.position.y = 0.32;
+    deck.position.y = 0.38;
     deck.receiveShadow = true;
-    pav.add(deck);
+    pav.add(plinth, deck);
 
-    const colGeom = new THREE.CylinderGeometry(0.32, 0.38, 4.4, 8);
     for (let z = -11; z <= 11; z += 4.4) {
       for (const x of [-4.0, 4.0]) {
         const col = new THREE.Mesh(colGeom, stoneMat);
-        col.position.set(x, 2.75, z);
+        col.position.set(x, 2.8, z);
         col.castShadow = true;
-        pav.add(col);
+        const cap = new THREE.Mesh(capGeom, trimMat);
+        cap.position.set(x, 4.95, z);
+        pav.add(col, cap);
       }
+      // Warm under-canopy Victorian pendant lanterns along center spine
+      const globe = new THREE.Mesh(globeGeom, lampGlowMat);
+      globe.position.set(0, 4.48, z);
+      pav.add(globe);
     }
 
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.7, 25.5), trimMat);
-    beam.position.y = 5.1;
+    // Cast-iron coastal railings on both ends
+    for (const endZ of [-13.4, 13.4]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.1, 0.1), ironMat);
+      rail.position.set(0, 1.55, endZ);
+      pav.add(rail);
+    }
+
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.74, 25.8), trimMat);
+    beam.position.y = 5.18;
     pav.add(beam);
 
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(7.2, 2.6, 4), roofMat);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(7.3, 2.65, 4), roofMat);
     roof.rotation.y = Math.PI / 4;
     roof.scale.set(1.0, 1.0, 2.65);
-    roof.position.y = 6.7;
+    roof.position.y = 6.75;
     roof.castShadow = true;
     pav.add(roof);
 
     parent.add(pav);
+  }
+
+  // Iconic Revere Beach Blvd Cast-Iron Promenade Acorn Globe Lamps & Seawall Bollards!
+  const postGeom = new THREE.CylinderGeometry(0.08, 0.13, 3.6, 7);
+  const acornGeom = new THREE.SphereGeometry(0.24, 8, 6);
+  const bollardGeom = new THREE.CylinderGeometry(0.11, 0.13, 0.92, 7);
+  for (let z = -1480; z <= 1480; z += 26) {
+    const wx = getCoastXAtZ(z) - 43.2;
+    if (isOceanCoordinate(wx, z)) continue;
+    const post = new THREE.Mesh(postGeom, ironMat);
+    post.position.set(wx, 1.98, z);
+    const acorn = new THREE.Mesh(acornGeom, lampGlowMat);
+    acorn.position.set(wx, 3.92, z);
+    parent.add(post, acorn);
+
+    // Intermediate seawall promenade bollard
+    const bwx = getCoastXAtZ(z + 13) - 43.2;
+    const bollard = new THREE.Mesh(bollardGeom, ironMat);
+    bollard.position.set(bwx, 0.68, z + 13);
+    parent.add(bollard);
   }
 
   const railBuf = createBuffers();
@@ -4275,7 +4317,7 @@ export async function buildRevereWorld(
   });
 
   const pavilionsGroup = new THREE.Group();
-  buildRevereBeachPavilions(pavilionsGroup);
+  buildRevereBeachPavilions(pavilionsGroup, lampGlowMaterial);
   batchStaticGroupByMaterial(pavilionsGroup, group, chunkMgr, {
     chunkSize: 320,
     maxDist: 520,
