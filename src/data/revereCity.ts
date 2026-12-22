@@ -22,6 +22,9 @@ export interface RoadData {
   t: number; // 0=major, 1=arterial, 2=local
   w: number;
   ow?: number; // 1=one-way street or divided highway carriageway
+  ln?: number; // real OSM travel lane count (audited against OpenStreetMap)
+  lf?: number; // asymmetric forward lanes along p[] direction (e.g. 2+1 arterials)
+  lb?: number; // asymmetric backward lanes opposite p[] direction
   p: [number, number][];
 }
 
@@ -149,6 +152,50 @@ export function getEffectiveRoadWidth(road: RoadData): number {
   if (road.t === 0) return road.ow ? 8.6 : 13.5;
   if (road.t === 1) return road.ow ? 8.2 : 10.6;
   return road.ow ? 6.8 : 8.2;
+}
+
+export interface RoadLaneSpec {
+  lanes: number;
+  oneWay: boolean;
+  forwardLanes: number;
+  backwardLanes: number;
+  hasCurbParking: boolean;
+  effW: number;
+}
+
+/**
+ * Single source of truth for real-world lane count & configuration on every Revere road,
+ * derived directly from OpenStreetMap `lanes`, `lanes:forward`, `lanes:backward`, and `oneway`.
+ */
+export function getRoadLaneSpec(road: RoadData): RoadLaneSpec {
+  const effW = getEffectiveRoadWidth(road);
+  const oneWay = Boolean(road.ow);
+  const lanes =
+    road.ln && road.ln >= 1
+      ? Math.min(6, Math.round(road.ln))
+      : oneWay
+      ? effW >= 13.8
+        ? 4
+        : effW >= 10.8
+        ? 3
+        : effW >= 7.6
+        ? 2
+        : 1
+      : effW >= 13.2
+      ? 4
+      : 2;
+
+  let forwardLanes = oneWay ? lanes : Math.max(1, Math.ceil(lanes / 2));
+  let backwardLanes = oneWay ? 0 : Math.max(1, lanes - forwardLanes);
+  if (!oneWay && road.lf && road.lb) {
+    forwardLanes = road.lf;
+    backwardLanes = road.lb;
+  }
+
+  // Wide 2-lane two-way streets (e.g., Broadway, Revere Beach Blvd) have dedicated curb parking shoulders
+  const hasCurbParking = !oneWay && lanes === 2 && effW >= 11.8;
+
+  return { lanes, oneWay, forwardLanes, backwardLanes, hasCurbParking, effW };
 }
 
 /** Raised top elevation (meters) of Revere concrete sidewalks & Chelmsford granite curbing (~13-16cm above road asphalt). */

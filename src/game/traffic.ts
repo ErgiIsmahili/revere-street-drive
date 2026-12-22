@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { REVERE_CITY, RoadData, getEffectiveRoadWidth } from '../data/revereCity';
+import { REVERE_CITY, RoadData, getRoadLaneSpec } from '../data/revereCity';
 import { assetManager } from './assetManager';
 import { TrafficControlState } from './trafficAndSigns';
 import {
@@ -347,7 +347,42 @@ export class TrafficSystem {
       group.add(bodyHolder, headlightBeam);
       this.group.add(group);
 
-      const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      const laneSpec = getRoadLaneSpec(road);
+      const dir: 1 | -1 = laneSpec.oneWay ? 1 : i % 2 === 0 ? 1 : -1;
+      // Pick exact lateral lane center (positive = right of travel direction `dir`)
+      let laneOffset = 0;
+      const w = laneSpec.effW;
+      if (laneSpec.oneWay) {
+        if (laneSpec.lanes === 1) {
+          laneOffset = 0;
+        } else if (laneSpec.lanes === 2) {
+          laneOffset = (i % 2 === 0 ? -0.23 : 0.23) * w;
+        } else if (laneSpec.lanes === 3) {
+          const slots = [-0.31, 0, 0.31];
+          laneOffset = slots[i % 3] * w;
+        } else {
+          const slots = [-0.35, -0.12, 0.12, 0.35];
+          laneOffset = slots[i % 4] * w;
+        }
+      } else {
+        const myLanes = dir === 1 ? laneSpec.forwardLanes : laneSpec.backwardLanes;
+        if (laneSpec.hasCurbParking) {
+          // Stay cleanly inside the 2 center travel lanes (clear of curb-parked cars on Broadway & Revere Beach Blvd!)
+          laneOffset = w * 0.175;
+        } else if (laneSpec.lanes === 3) {
+          if (myLanes === 1) {
+            laneOffset = w * 0.32;
+          } else {
+            // 2-lane side spans from 0.15*w (centerline) to 0.5*w (curb) -> lanes at 0.01*w and 0.33*w
+            laneOffset = (i % 2 === 0 ? 0.02 : 0.33) * w;
+          }
+        } else if (myLanes >= 2) {
+          laneOffset = (i % 2 === 0 ? 0.13 : 0.35) * w;
+        } else {
+          laneOffset = Math.min(2.4, w * 0.23);
+        }
+      }
+
       const segIdx = Math.floor((i * 3) % Math.max(1, road.p.length - 1));
       this.cars.push({
         mesh: group,
@@ -362,7 +397,7 @@ export class TrafficSystem {
         dir,
         baseSpeed: isBus ? 10.5 : isTruck ? 11.4 : 12.5 + (i % 5) * 1.6,
         currentSpeed: 12,
-        laneOffset: Math.min(2.8, getEffectiveRoadWidth(road) * 0.2),
+        laneOffset,
         x: road.p[segIdx][0],
         z: road.p[segIdx][1],
         heading: 0,
@@ -586,6 +621,10 @@ export class TrafficSystem {
         c.t = 0;
         if (c.segIdx < pts.length - 2) {
           c.segIdx++;
+        } else if (c.road.ow) {
+          // One-way street / divided highway: never reverse into oncoming traffic — wrap cleanly to start!
+          c.segIdx = 0;
+          c.t = 0;
         } else {
           c.dir = -1;
           c.t = 1;

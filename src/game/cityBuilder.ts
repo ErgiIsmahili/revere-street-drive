@@ -6,6 +6,7 @@ import {
   BuildingData,
   getCoastXAtZ,
   getEffectiveRoadWidth,
+  getRoadLaneSpec,
   getRoadSidewalkSpec,
   getSegmentSidewalkWidths,
   isOceanCoordinate,
@@ -1343,10 +1344,14 @@ function buildRoadsAndSidewalks(
   const roadBufByStyle: Record<RoadMarkingStyle, ReturnType<typeof createBuffers>> = {
     local: createBuffers(),
     major2: createBuffers(),
+    major2p: createBuffers(),
+    major3_21: createBuffers(),
+    major3_12: createBuffers(),
     major4: createBuffers(),
     oneway1: createBuffers(),
     oneway2: createBuffers(),
     oneway3: createBuffers(),
+    oneway4: createBuffers(),
   };
   const walkTopBuf = createBuffers();
   const curbFaceBuf = createBuffers();
@@ -1516,17 +1521,31 @@ function buildRoadsAndSidewalks(
     const road = REVERE_CITY.roads[rIdx];
     const pts = road.p;
     if (pts.length < 2) continue;
-    const effW = getEffectiveRoadWidth(road);
+    const laneSpec = getRoadLaneSpec(road);
+    const effW = laneSpec.effW;
     const halfW = effW * 0.5;
     let roadStyle: RoadMarkingStyle = 'local';
-    if (road.t <= 1) {
-      if (road.ow) {
-        roadStyle = effW >= 10.8 ? 'oneway3' : effW >= 7.4 ? 'oneway2' : 'oneway1';
-      } else if (effW >= 12.2) {
+    if (road.t <= 1 || laneSpec.lanes >= 3 || (laneSpec.oneWay && laneSpec.lanes >= 2)) {
+      if (laneSpec.oneWay) {
+        roadStyle =
+          laneSpec.lanes >= 4
+            ? 'oneway4'
+            : laneSpec.lanes === 3
+            ? 'oneway3'
+            : laneSpec.lanes === 2
+            ? 'oneway2'
+            : 'oneway1';
+      } else if (laneSpec.lanes >= 4) {
         roadStyle = 'major4';
-      } else if (effW >= 8.2) {
+      } else if (laneSpec.lanes === 3) {
+        roadStyle = laneSpec.forwardLanes >= laneSpec.backwardLanes ? 'major3_21' : 'major3_12';
+      } else if (laneSpec.hasCurbParking) {
+        roadStyle = 'major2p';
+      } else if (laneSpec.lanes >= 2 && effW >= 7.8) {
         roadStyle = 'major2';
       }
+    } else if (laneSpec.oneWay && (road.n ?? '').toLowerCase().includes('parkway')) {
+      roadStyle = 'oneway1';
     }
     const roadBuf = roadBufByStyle[roadStyle];
     const roadY = road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075;
@@ -1922,10 +1941,14 @@ function buildRoadsAndSidewalks(
   const roadStyleOrder: RoadMarkingStyle[] = [
     'local',
     'major2',
+    'major2p',
+    'major3_21',
+    'major3_12',
     'major4',
     'oneway1',
     'oneway2',
     'oneway3',
+    'oneway4',
   ];
   for (const style of roadStyleOrder) {
     const buf = roadBufByStyle[style];

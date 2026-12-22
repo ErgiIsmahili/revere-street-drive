@@ -1901,10 +1901,14 @@ export function createStripedAwningTexture(): THREE.CanvasTexture {
 export type RoadMarkingStyle =
   | 'local'
   | 'major2'
+  | 'major2p'
+  | 'major3_21'
+  | 'major3_12'
   | 'major4'
   | 'oneway1'
   | 'oneway2'
-  | 'oneway3';
+  | 'oneway3'
+  | 'oneway4';
 
 interface SharedAsphaltBase {
   baseCanvas: HTMLCanvasElement;
@@ -2125,6 +2129,26 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
       drawWeatheredStripe(S - 22.5, 6.5, WHITE_LINE);
       drawWeatheredStripe(S / 2 - 9.5, 5.8, YELLOW_LINE);
       drawWeatheredStripe(S / 2 + 3.7, 5.8, YELLOW_LINE);
+    } else if (style === 'major2p') {
+      // Wide 2-lane commercial/coastal street with dedicated curb parking lanes (Broadway, Revere Beach Blvd!)
+      drawWeatheredStripe(Math.round(S * 0.165), 5.8, WHITE_LINE);
+      drawWeatheredStripe(Math.round(S * 0.835) - 5.8, 5.8, WHITE_LINE);
+      drawWeatheredStripe(S / 2 - 9.2, 5.6, YELLOW_LINE);
+      drawWeatheredStripe(S / 2 + 3.6, 5.6, YELLOW_LINE);
+    } else if (style === 'major3_21') {
+      // 3-lane two-way arterial: 1 backward lane on left (u=0..0.35), 2 forward lanes on right (u=0.35..1)
+      drawWeatheredStripe(14, 5.8, WHITE_LINE);
+      drawWeatheredStripe(S - 19.8, 5.8, WHITE_LINE);
+      drawWeatheredStripe(Math.round(S * 0.35) - 8.5, 5.2, YELLOW_LINE);
+      drawWeatheredStripe(Math.round(S * 0.35) + 3.3, 5.2, YELLOW_LINE);
+      drawDashedLane(S * 0.665, 5.4, WHITE_LINE);
+    } else if (style === 'major3_12') {
+      // 3-lane two-way arterial: 2 backward lanes on left (u=0..0.65), 1 forward lane on right (u=0.65..1)
+      drawWeatheredStripe(14, 5.8, WHITE_LINE);
+      drawWeatheredStripe(S - 19.8, 5.8, WHITE_LINE);
+      drawDashedLane(S * 0.335, 5.4, WHITE_LINE);
+      drawWeatheredStripe(Math.round(S * 0.65) - 8.5, 5.2, YELLOW_LINE);
+      drawWeatheredStripe(Math.round(S * 0.65) + 3.3, 5.2, YELLOW_LINE);
     } else if (style === 'major4') {
       drawWeatheredStripe(13, 5.5, WHITE_LINE);
       drawWeatheredStripe(S - 18.5, 5.5, WHITE_LINE);
@@ -2144,6 +2168,12 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
       drawDashedLane(S * 0.34, 5.5, WHITE_LINE);
       drawDashedLane(S * 0.66, 5.5, WHITE_LINE);
       drawWeatheredStripe(S - 18, 6.0, WHITE_LINE);
+    } else if (style === 'oneway4') {
+      drawWeatheredStripe(11, 5.5, YELLOW_LINE);
+      drawDashedLane(S * 0.265, 5.2, WHITE_LINE);
+      drawDashedLane(S * 0.5, 5.2, WHITE_LINE);
+      drawDashedLane(S * 0.735, 5.2, WHITE_LINE);
+      drawWeatheredStripe(S - 16.5, 5.5, WHITE_LINE);
     } else {
       ctx.fillStyle = '#9a968e';
       ctx.fillRect(0, 0, 7, S);
