@@ -59,6 +59,7 @@ import {
   buildChunkedInstancedMesh,
   InstancedPlacement,
 } from './spatialChunks';
+import { upgradeInstancedGltfProp } from './externalModels';
 import aerialMapUrl from '../assets/revere-aerial.jpg';
 
 export type MapLayerMode = 'hybrid' | 'satellite' | 'street';
@@ -2256,13 +2257,23 @@ function buildStreetProps(
   }
 
   if (hydrantSpots.length > 0) {
+    const hydrantFallback = new THREE.Group();
+    parent.add(hydrantFallback);
     buildChunkedInstancedMesh(
       new THREE.CylinderGeometry(0.16, 0.2, 0.78, 8),
       new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.28 }),
       hydrantSpots.map(([x, z]) => ({ x, y: SIDEWALK_HEIGHT + 0.38, z })),
-      parent,
+      hydrantFallback,
       chunkMgr,
       { chunkSize: 360, maxDist: 200 }
+    );
+    // Upgrade to Poly Haven CC0 photogrammetry cast-iron fire hydrant (E2)!
+    upgradeInstancedGltfProp(
+      './assets/polyhaven/models/fire_hydrant.glb',
+      0.84,
+      hydrantSpots.map(([x, z], i) => ({ x, y: SIDEWALK_HEIGHT, z, rotY: (i * 1.618) % (Math.PI * 2) })),
+      parent,
+      [hydrantFallback]
     );
   }
 
@@ -2931,11 +2942,13 @@ function buildStreetlights(
   const lensGeom = new THREE.BoxGeometry(0.28, 0.06, 0.56);
   lensGeom.translate(0, 7.73, 2.34);
 
+  const polesFallback = new THREE.Group();
+  parent.add(polesFallback);
   buildChunkedInstancedMesh(
     poleGeom,
     new THREE.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.42, metalness: 0.78 }),
     lampPositions.map(([x, z, ang]) => ({ x, y: 0, z, ry: ang })),
-    parent,
+    polesFallback,
     chunkMgr,
     { chunkSize: 380, maxDist: 480 }
   );
@@ -2961,6 +2974,37 @@ function buildStreetlights(
     chunkMgr,
     { chunkSize: 380, maxDist: 380 }
   );
+
+  // Upgrade to Poly Haven CC0 urban street lamps (E3):
+  // Ornate lamp_01 along Revere Beach / coastal promenade & downtown, sleek lamp_02 along arterials!
+  const lamp01Spots: { x: number; y: number; z: number; rotY: number }[] = [];
+  const lamp02Spots: { x: number; y: number; z: number; rotY: number }[] = [];
+  lampPositions.forEach(([x, z, ang], i) => {
+    const isCoastalOrDowntown = x > 180 || (x < -900 && x > -1700 && z > 200 && z < 1550);
+    if (isCoastalOrDowntown || i % 3 === 0) {
+      lamp01Spots.push({ x, y: SIDEWALK_HEIGHT, z, rotY: ang });
+    } else {
+      lamp02Spots.push({ x, y: SIDEWALK_HEIGHT, z, rotY: ang });
+    }
+  });
+  if (lamp01Spots.length > 0) {
+    upgradeInstancedGltfProp(
+      './assets/polyhaven/models/street_lamp_01.glb',
+      7.4,
+      lamp01Spots,
+      parent,
+      [polesFallback]
+    );
+  }
+  if (lamp02Spots.length > 0) {
+    upgradeInstancedGltfProp(
+      './assets/polyhaven/models/street_lamp_02.glb',
+      7.4,
+      lamp02Spots,
+      parent,
+      []
+    );
+  }
   return lampPoolMat;
 }
 

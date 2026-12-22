@@ -37,6 +37,7 @@ import {
   saveQualityPreference,
 } from './game/quality';
 import { assetManager } from './game/assetManager';
+import { loadCoastalHdri } from './game/externalModels';
 
 type GameMode = 'roam' | 'run';
 
@@ -249,6 +250,7 @@ async function bootstrap(): Promise<void> {
   envSky.mesh.scale.setScalar(0.05);
   envScene.add(envSky.mesh);
   let currentEnvRT: THREE.WebGLRenderTarget | null = null;
+  let procEnvRT: THREE.WebGLRenderTarget | null = null;
 
   const rebuildEnvMap = (p: AtmospherePreset) => {
     envSky.uniforms.topColor.value.setHex(p.skyTop);
@@ -259,9 +261,10 @@ async function bootstrap(): Promise<void> {
     envSky.uniforms.sunColor.value.setHex(p.sunColor);
     envSky.uniforms.uNightFactor.value = p.nightFactor;
     const nextRT = pmrem.fromScene(envScene, 0.02);
-    scene.environment = nextRT.texture;
-    if (currentEnvRT) currentEnvRT.dispose();
+    if (procEnvRT) procEnvRT.dispose();
+    procEnvRT = nextRT;
     currentEnvRT = nextRT;
+    if (bloomEnabled) scene.environment = nextRT.texture;
   };
 
   const skyDome = createSkyDome();
@@ -407,7 +410,22 @@ async function bootstrap(): Promise<void> {
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
     skyDome.uniforms.uNightFactor.value = p.nightFactor;
 
+    scene.background = null;
+    skyDome.mesh.visible = true;
     rebuildEnvMap(p);
+    // Upgrade to real 360° Poly Haven CC0 HDRI reflections & sky dome!
+    loadCoastalHdri(t, pmrem, (envRT, bgTex) => {
+      if (timeOfDay !== t) return;
+      currentEnvRT = envRT;
+      if (QUALITY_PRESETS[currentQuality].envMap) {
+        scene.environment = envRT.texture;
+      }
+      scene.background = bgTex;
+      scene.backgroundBlurriness = currentWeather === 'rain' ? 0.08 : 0.015;
+      const baseBgInt = t === 'night' ? 0.55 : t === 'golden' ? 1.05 : 1.0;
+      scene.backgroundIntensity = currentWeather === 'rain' ? baseBgInt * 0.64 : baseBgInt;
+      skyDome.mesh.visible = false;
+    });
 
     const qCfg = QUALITY_PRESETS[currentQuality];
     const fogHex = isRain && t === 'day' ? 0x94a3b8 : isMist && t === 'day' ? 0xcbd5e1 : p.fogColor;

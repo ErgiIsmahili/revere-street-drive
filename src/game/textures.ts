@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadPhotogrammetryImage, upgradeTextureFromUrl } from './externalModels';
 
 export interface FacadeTextures {
   map: THREE.CanvasTexture;
@@ -2050,7 +2051,30 @@ function getSharedAsphaltBase(): SharedAsphaltBase {
   );
 
   cachedAsphaltBase = { baseCanvas: c, roughnessMap, bumpMap, normalMap };
+  // Seamless Poly Haven CC0 photogrammetry asphalt_02 normal & roughness upgrade!
+  upgradeTextureFromUrl(normalMap, './assets/polyhaven/tex/asphalt_nor.jpg', false);
+  upgradeTextureFromUrl(roughnessMap, './assets/polyhaven/tex/asphalt_rough.jpg', false);
   return cachedAsphaltBase;
+}
+
+let cachedRealAsphaltPhoto: HTMLImageElement | null = null;
+const asphaltRedrawListeners: ((img: HTMLImageElement) => void)[] = [];
+let realAsphaltRequested = false;
+
+function requestRealAsphaltPhoto(cb: (img: HTMLImageElement) => void): void {
+  if (cachedRealAsphaltPhoto) {
+    cb(cachedRealAsphaltPhoto);
+    return;
+  }
+  asphaltRedrawListeners.push(cb);
+  if (!realAsphaltRequested) {
+    realAsphaltRequested = true;
+    loadPhotogrammetryImage('./assets/polyhaven/tex/asphalt_diff.jpg', (img) => {
+      cachedRealAsphaltPhoto = img;
+      for (const fn of asphaltRedrawListeners) fn(img);
+      asphaltRedrawListeners.length = 0;
+    });
+  }
 }
 
 export function createRoadMarkingTexture(style: RoadMarkingStyle): {
@@ -2065,68 +2089,81 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
   c.width = S;
   c.height = S;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(base.baseCanvas, 0, 0);
 
-  // Subtle brightness lift for quiet local residential streets
-  if (style === 'local') {
-    ctx.fillStyle = 'rgba(210, 218, 230, 0.07)';
-    ctx.fillRect(0, 0, S, S);
-  }
+  const paintOnBase = (source: CanvasImageSource) => {
+    ctx.drawImage(source, 0, 0, S, S);
+    if (style === 'local') {
+      ctx.fillStyle = 'rgba(210, 218, 230, 0.08)';
+      ctx.fillRect(0, 0, S, S);
+    } else {
+      // Subtle dark-asphalt contrast lift so white/yellow Massachusetts lane lines pop crisply
+      ctx.fillStyle = 'rgba(18, 22, 28, 0.16)';
+      ctx.fillRect(0, 0, S, S);
+    }
 
-  const rand = seededRand(style.length * 977 + style.charCodeAt(style.length - 1) * 31);
-  const drawWeatheredStripe = (x0: number, w: number, col: string, yStart = 0, yLen = S) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(x0, yStart, w, yLen);
-    const wearN = Math.round((yLen / S) * 160);
-    for (let k = 0; k < wearN; k++) {
-      const px = x0 + rand() * w;
-      const py = yStart + rand() * yLen;
-      ctx.fillStyle = `rgba(48,52,58,${(0.16 + rand() * 0.26).toFixed(2)})`;
-      ctx.fillRect(px, py, 1.4 + rand() * 1.4, 1.4 + rand() * 2.2);
+    const rand = seededRand(style.length * 977 + style.charCodeAt(style.length - 1) * 31);
+    const drawWeatheredStripe = (x0: number, w: number, col: string, yStart = 0, yLen = S) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(x0, yStart, w, yLen);
+      const wearN = Math.round((yLen / S) * 140);
+      for (let k = 0; k < wearN; k++) {
+        const px = x0 + rand() * w;
+        const py = yStart + rand() * yLen;
+        ctx.fillStyle = `rgba(48,52,58,${(0.14 + rand() * 0.24).toFixed(2)})`;
+        ctx.fillRect(px, py, 1.4 + rand() * 1.4, 1.4 + rand() * 2.2);
+      }
+    };
+    const drawDashedLane = (centerX: number, w: number, col: string) => {
+      drawWeatheredStripe(centerX - w * 0.5, w, col, 48, 134);
+    };
+
+    const WHITE_LINE = 'rgba(241, 243, 245, 0.92)';
+    const YELLOW_LINE = 'rgba(242, 190, 44, 0.96)';
+
+    if (style === 'major2') {
+      drawWeatheredStripe(16, 6.5, WHITE_LINE);
+      drawWeatheredStripe(S - 22.5, 6.5, WHITE_LINE);
+      drawWeatheredStripe(S / 2 - 9.5, 5.8, YELLOW_LINE);
+      drawWeatheredStripe(S / 2 + 3.7, 5.8, YELLOW_LINE);
+    } else if (style === 'major4') {
+      drawWeatheredStripe(13, 5.5, WHITE_LINE);
+      drawWeatheredStripe(S - 18.5, 5.5, WHITE_LINE);
+      drawDashedLane(S * 0.265, 5.2, WHITE_LINE);
+      drawDashedLane(S * 0.735, 5.2, WHITE_LINE);
+      drawWeatheredStripe(S / 2 - 8.5, 5.2, YELLOW_LINE);
+      drawWeatheredStripe(S / 2 + 3.3, 5.2, YELLOW_LINE);
+    } else if (style === 'oneway1') {
+      drawWeatheredStripe(16, 6.5, YELLOW_LINE);
+      drawWeatheredStripe(S - 22.5, 6.5, WHITE_LINE);
+    } else if (style === 'oneway2') {
+      drawWeatheredStripe(14, 6.5, YELLOW_LINE);
+      drawDashedLane(S * 0.5, 6.0, WHITE_LINE);
+      drawWeatheredStripe(S - 20.5, 6.5, WHITE_LINE);
+    } else if (style === 'oneway3') {
+      drawWeatheredStripe(12, 6.0, YELLOW_LINE);
+      drawDashedLane(S * 0.34, 5.5, WHITE_LINE);
+      drawDashedLane(S * 0.66, 5.5, WHITE_LINE);
+      drawWeatheredStripe(S - 18, 6.0, WHITE_LINE);
+    } else {
+      ctx.fillStyle = '#9a968e';
+      ctx.fillRect(0, 0, 7, S);
+      ctx.fillRect(S - 7, 0, 7, S);
     }
   };
-  const drawDashedLane = (centerX: number, w: number, col: string) => {
-    drawWeatheredStripe(centerX - w * 0.5, w, col, 48, 134);
-  };
 
-  const WHITE_LINE = 'rgba(241, 243, 245, 0.90)';
-  const YELLOW_LINE = 'rgba(239, 186, 44, 0.95)';
-
-  if (style === 'major2') {
-    drawWeatheredStripe(16, 6.5, WHITE_LINE);
-    drawWeatheredStripe(S - 22.5, 6.5, WHITE_LINE);
-    drawWeatheredStripe(S / 2 - 9.5, 5.8, YELLOW_LINE);
-    drawWeatheredStripe(S / 2 + 3.7, 5.8, YELLOW_LINE);
-  } else if (style === 'major4') {
-    drawWeatheredStripe(13, 5.5, WHITE_LINE);
-    drawWeatheredStripe(S - 18.5, 5.5, WHITE_LINE);
-    drawDashedLane(S * 0.265, 5.2, WHITE_LINE);
-    drawDashedLane(S * 0.735, 5.2, WHITE_LINE);
-    drawWeatheredStripe(S / 2 - 8.5, 5.2, YELLOW_LINE);
-    drawWeatheredStripe(S / 2 + 3.3, 5.2, YELLOW_LINE);
-  } else if (style === 'oneway1') {
-    drawWeatheredStripe(16, 6.5, YELLOW_LINE);
-    drawWeatheredStripe(S - 22.5, 6.5, WHITE_LINE);
-  } else if (style === 'oneway2') {
-    drawWeatheredStripe(14, 6.5, YELLOW_LINE);
-    drawDashedLane(S * 0.5, 6.0, WHITE_LINE);
-    drawWeatheredStripe(S - 20.5, 6.5, WHITE_LINE);
-  } else if (style === 'oneway3') {
-    drawWeatheredStripe(12, 6.0, YELLOW_LINE);
-    drawDashedLane(S * 0.34, 5.5, WHITE_LINE);
-    drawDashedLane(S * 0.66, 5.5, WHITE_LINE);
-    drawWeatheredStripe(S - 18, 6.0, WHITE_LINE);
-  } else {
-    ctx.fillStyle = '#9a968e';
-    ctx.fillRect(0, 0, 7, S);
-    ctx.fillRect(S - 7, 0, 7, S);
-  }
+  paintOnBase(base.baseCanvas);
 
   const map = new THREE.CanvasTexture(c);
   map.wrapS = THREE.ClampToEdgeWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
+
+  // Hot-swap scanned Poly Haven asphalt_02 diffuse underneath our Massachusetts lane stripes!
+  requestRealAsphaltPhoto((img) => {
+    paintOnBase(img);
+    map.needsUpdate = true;
+  });
 
   return {
     map,
@@ -2281,6 +2318,26 @@ export function createSidewalkTexture(): {
   const roughnessMap = new THREE.CanvasTexture(rc);
   roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  // Seamless Poly Haven CC0 photogrammetry pavement_02 upgrade on the concrete slab portion!
+  loadPhotogrammetryImage('./assets/polyhaven/tex/sidewalk_diff.jpg', (img) => {
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.drawImage(img, curbEndPx + 2, 0, S - curbEndPx - 2, S);
+    ctx.restore();
+    // Re-crisp slab expansion joints over the real concrete scan
+    ctx.strokeStyle = 'rgba(42, 40, 36, 0.56)';
+    ctx.lineWidth = 2.4;
+    for (let y = 0; y < S; y += slabH) {
+      ctx.beginPath();
+      ctx.moveTo(curbEndPx, y + 1);
+      ctx.lineTo(S, y + 1);
+      ctx.stroke();
+    }
+    map.needsUpdate = true;
+  });
+  upgradeTextureFromUrl(normalMap, './assets/polyhaven/tex/sidewalk_nor.jpg', false);
+  upgradeTextureFromUrl(roughnessMap, './assets/polyhaven/tex/sidewalk_rough.jpg', false);
 
   return { map, bumpMap, normalMap, roughnessMap };
 }
@@ -2477,6 +2534,10 @@ export function createRealGrassTextures(): {
 
   const normalMap = heightCanvasToNormalMap(bc, 2.0, THREE.RepeatWrapping, THREE.RepeatWrapping);
 
+  // Seamless Poly Haven CC0 leafy_grass photogrammetry upgrade!
+  upgradeTextureFromUrl(map, './assets/polyhaven/tex/grass_diff.jpg', true);
+  upgradeTextureFromUrl(normalMap, './assets/polyhaven/tex/grass_nor.jpg', false);
+
   return { map, bumpMap, normalMap };
 }
 
@@ -2545,6 +2606,10 @@ export function createRealSandTextures(): {
   bumpMap.wrapT = THREE.RepeatWrapping;
 
   const normalMap = heightCanvasToNormalMap(bc, 2.2, THREE.RepeatWrapping, THREE.RepeatWrapping);
+
+  // Seamless Poly Haven CC0 coast_sand_rocks_02 photogrammetry upgrade!
+  upgradeTextureFromUrl(map, './assets/polyhaven/tex/sand_diff.jpg', true);
+  upgradeTextureFromUrl(normalMap, './assets/polyhaven/tex/sand_nor.jpg', false);
 
   return { map, bumpMap, normalMap };
 }
