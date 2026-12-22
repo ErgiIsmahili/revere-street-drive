@@ -10,8 +10,11 @@ import {
   snapToNearestRoad,
 } from '../data/revereCity';
 import {
+  ADDRESS_DIGIT_CHARS,
   FACADE_STYLE_COUNT,
   PHOTO_TINT_BASE_LINEAR,
+  createAddressDigitAtlasTexture,
+  createAddressPlaqueBackTexture,
   createBuildingFacadeTextures,
   createChainLinkFenceTexture,
   createConcreteWallTexture,
@@ -30,6 +33,7 @@ import {
   createUrbanGroundTexture,
   createWoodPicketFenceTexture,
   createWroughtIronFenceTexture,
+  getStyleDoorOffsetRatio,
   isPhotoTintStyleIndex,
 } from './textures';
 import { buildBrandedBuildings } from './brandBuildings';
@@ -768,39 +772,133 @@ function pickFacadeStyle(b: BuildingData): number {
   // 5. Detached Garage / Carriage Shed
   if (arch === 6) return 25;
 
-  // 6. RESIDENTIAL HOMES (11 distinct house designs, 6 with per-house Mapillary photo color tinting!)
+  // 6. RESIDENTIAL HOMES — STRICTLY match facade story count to actual building height b.h!
+  // Prevents 2-story/3-story textures from squashing onto 1-story ranches/capes or giant doors on 2-story homes.
   const isPointOfPines = cz < -1200 && cx > 350;
+  const h = b.h;
 
-  if (arch === 7) {
-    // West/North Revere Ranches & Split-Levels: brick-front ranch, raised ranch, side-hall & modern dark-trim
-    const ranchStyles = b.wc !== undefined ? [15, 22, 19, 23, 14] : [22, 23, 15, 19, 22, 23];
-    return ranchStyles[col % ranchStyles.length];
+  // 3-story homes (Revere Triple-Deckers, h >= 8.8m) -> 3-story photo-tinted multi-family layout
+  if (h >= 8.8) {
+    return 17;
   }
 
-  if (arch === 4) {
-    // Cape Cod & Point of Pines Beach Cottages
+  // 1-story homes (h < 5.9m): ONLY 1-story residential layouts (18=cape, 22=ranchBrick, 24=coastalRaised, 26=ranchClapboard, 27=cottageShingle)
+  if (h < 5.9) {
     if (isPointOfPines) {
-      const popStyles = [24, 18, 19, 15, 24, 18]; // Elevated coastal flood-skirt + cedar shingle + modern dark-trim!
+      const popStyles = [24, 18, 27, 26, 24, 27];
       return popStyles[col % popStyles.length];
     }
-    const capeStyles = [18, 15, 14, 19, 24, 18];
-    return capeStyles[col % capeStyles.length];
+    if (arch === 7) {
+      const ranch1Styles = b.wc !== undefined ? [26, 27, 18, 22, 26] : [22, 26, 27, 18, 22, 26];
+      return ranch1Styles[col % ranch1Styles.length];
+    }
+    const cape1Styles = b.wc !== undefined ? [18, 27, 26, 27, 18] : [18, 27, 26, 24, 22, 27];
+    return cape1Styles[col % cape1Styles.length];
   }
 
+  // 2-story homes (5.9m <= h < 8.8m): ONLY 2-story residential layouts (14, 15, 16, 19, 20, 21, 23)
+  if (arch === 7) {
+    const raisedStyles = b.wc !== undefined ? [15, 19, 23, 14, 15] : [23, 15, 19, 14, 23];
+    return raisedStyles[col % raisedStyles.length];
+  }
   if (arch === 2) {
-    // Classic Revere Triple-Deckers & Multi-Families
-    const deckerStyles = [17, 16, 17, 19, 15, 17];
-    return deckerStyles[col % deckerStyles.length];
+    const twoFamStyles = [16, 15, 19, 16, 14];
+    return twoFamStyles[col % twoFamStyles.length];
   }
-
-  // Colonial / 2-Family neighborhoods: huge block-to-block architectural diversity!
   if (b.wc !== undefined) {
-    // Audited Mapillary siding colors distributed across 6 distinct photo-tinted layouts + occasional Tudor/raised ranch
-    const photoLayouts = [14, 15, 16, 17, 18, 19, 14, 16, 15, 21];
-    return photoLayouts[col % photoLayouts.length];
+    const photo2Styles = [14, 15, 16, 19, 14, 16, 15, 21];
+    return photo2Styles[col % photo2Styles.length];
   }
-  const colonialMix = [14, 15, 16, 20, 21, 19, 18, 23, 15, 16, 14, 20];
-  return colonialMix[col % colonialMix.length];
+  const colonial2Mix = [14, 15, 16, 20, 21, 19, 23, 15, 16, 14, 20];
+  return colonial2Mix[col % colonial2Mix.length];
+}
+
+function extractHouseNumber(ad?: string): string | null {
+  if (!ad) return null;
+  const trimmed = ad.trim();
+  const m = trimmed.match(/^(\d{1,5}[A-Da-d]?)(?:\s*[;-]\s*(\d{1,5}))?/);
+  if (!m) return null;
+  // Keep plaque concise & realistic (single primary number, e.g. "28", "418", "921")
+  return m[1].toUpperCase();
+}
+
+function appendPlaqueQuad(
+  buf: GeomBuffers,
+  cx: number,
+  cy: number,
+  cz: number,
+  rx: number,
+  rz: number,
+  nx: number,
+  nz: number,
+  w: number,
+  h: number,
+  u0: number,
+  u1: number
+): void {
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const base = buf.positions.length / 3;
+  // Left-to-right along viewer's right vector (rx, rz) = (nz, -nx)
+  buf.positions.push(
+    cx - rx * hw, cy - hh, cz - rz * hw,
+    cx + rx * hw, cy - hh, cz + rz * hw,
+    cx + rx * hw, cy + hh, cz + rz * hw,
+    cx - rx * hw, cy + hh, cz - rz * hw
+  );
+  buf.normals.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+  buf.uvs.push(u0, 0, u1, 0, u1, 1, u0, 1);
+  buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
+function appendHouseAddressPlaque(
+  numStr: string,
+  px: number,
+  py: number,
+  pz: number,
+  nx: number,
+  nz: number,
+  plaqueBackBuf: GeomBuffers,
+  plaqueDigitBuf: GeomBuffers
+): void {
+  const chars = numStr.slice(0, 6);
+  if (chars.length === 0) return;
+  const rx = nz;
+  const rz = -nx;
+  const charW = 0.205;
+  const plaqueH = 0.36;
+  const plaqueW = Math.max(0.50, chars.length * charW + 0.22);
+
+  appendPlaqueQuad(plaqueBackBuf, px, py, pz, rx, rz, nx, nz, plaqueW, plaqueH, 0, 1);
+
+  const slotStep = 1 / ADDRESS_DIGIT_CHARS.length;
+  const digitH = 0.27;
+  const totalDigitW = chars.length * charW;
+  const startOff = -totalDigitW * 0.5 + charW * 0.5;
+  const dx = px + nx * 0.014;
+  const dz = pz + nz * 0.014;
+
+  for (let i = 0; i < chars.length; i++) {
+    const idx = ADDRESS_DIGIT_CHARS.indexOf(chars[i]);
+    if (idx < 0) continue;
+    const off = startOff + i * charW;
+    const u0 = idx * slotStep + 0.002;
+    const u1 = (idx + 1) * slotStep - 0.002;
+    appendPlaqueQuad(
+      plaqueDigitBuf,
+      dx + rx * off,
+      py,
+      dz + rz * off,
+      rx,
+      rz,
+      nx,
+      nz,
+      charW * 0.96,
+      digitH,
+      u0,
+      u1
+    );
+  }
 }
 
 function appendBuildingArchitecture(
@@ -811,7 +909,9 @@ function appendBuildingArchitecture(
   pitchedRoofBuf: GeomBuffers,
   trimPorchBuf: GeomBuffers,
   chimneyBrickBuf: GeomBuffers,
-  awningBuf: GeomBuffers
+  awningBuf: GeomBuffers,
+  plaqueBackBuf: GeomBuffers,
+  plaqueDigitBuf: GeomBuffers
 ): void {
   const pts = ensureCCW(b.p);
   const n = pts.length;
@@ -858,8 +958,8 @@ function appendBuildingArchitecture(
   const faceDirX = b.f !== undefined ? Math.sin(b.f) : 0;
   const faceDirZ = b.f !== undefined ? Math.cos(b.f) : 1;
 
-  // Pass 1: identify which polygon edge faces the street (front facade gets entry/garage door + front windows;
-  // side & rear walls get sparse-window solid siding so houses aren't covered in windows!)
+  // Pass 1: identify which polygon edge faces the street (preferring substantial facade walls >= 4.2m
+  // so small bump-outs never steal the house front facade!)
   let frontEdgeIdx = -1;
   let frontEdge: {
     mx: number;
@@ -884,7 +984,8 @@ function appendBuildingArchitecture(
     const nx = dz / segLen;
     const nz = -dx / segLen;
     const dot = nx * faceDirX + nz * faceDirZ;
-    const score = dot * 10 + Math.min(segLen, 14) * 0.25;
+    const lenBonus = segLen >= 4.2 ? Math.min(segLen, 14) * 0.32 + 2.5 : segLen * 0.25;
+    const score = dot * 10 + lenBonus;
     if (score > bestFrontScore) {
       bestFrontScore = score;
       frontEdgeIdx = i;
@@ -900,7 +1001,26 @@ function appendBuildingArchitecture(
     }
   }
 
-  // Pass 2: Extruded Walls with front-vs-side UV routing
+  const pushWallPanel = (
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    nx: number,
+    nz: number,
+    u0: number,
+    u1: number,
+    vTop: number
+  ) => {
+    const baseIdx = wallBuf.positions.length / 3;
+    wallBuf.positions.push(x0, 0, z0, x1, 0, z1, x1, h, z1, x0, h, z0);
+    wallBuf.normals.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+    wallBuf.uvs.push(u0, 0, u1, 0, u1, vTop, u0, vTop);
+    if (wallRgb) pushColorVerts(wallBuf, 4, wallRgb);
+    wallBuf.indices.push(baseIdx, baseIdx + 1, baseIdx + 2, baseIdx, baseIdx + 2, baseIdx + 3);
+  };
+
+  // Pass 2: Extruded Walls with true-proportion horizontal bay subdivision (zero stretched or squished windows!)
   for (let i = 0; i < n; i++) {
     const a = pts[i];
     const c = pts[(i + 1) % n];
@@ -914,48 +1034,56 @@ function appendBuildingArchitecture(
     const nx = dz / segLen;
     const nz = -dx / segLen;
 
-    const baseIdx = wallBuf.positions.length / 3;
-    let u0 = 0;
-    let u1 = 1;
-    let vTop = 1;
-
     if (isResidentialAtlas) {
       if (i === frontEdgeIdx) {
-        // Street-facing front facade: exact 1x atlas left half (door + spaced front windows)
-        u0 = 0.005;
-        u1 = 0.495;
-      } else if (segLen < 3.4) {
-        // Short bump-outs / alcoves: pure solid siding strip (zero cut-off windows!)
-        u0 = 0.54;
-        u1 = 0.68;
+        if (segLen > 12.2) {
+          // Wide front wall (ranch / large 2-family): center a proportional 9.4m main entry facade
+          // flanked by clean side-window wings so windows never stretch wide!
+          const mainSpan = 9.4;
+          const wingLen = (segLen - mainSpan) * 0.5;
+          const wingU0 = wingLen < 3.6 ? 0.52 : 0.505;
+          const wingU1 = wingLen < 3.6 ? 0.60 : 0.995;
+          const f0 = wingLen / segLen;
+          const f1 = (wingLen + mainSpan) / segLen;
+          const p1x = a[0] + dx * f0, p1z = a[1] + dz * f0;
+          const p2x = a[0] + dx * f1, p2z = a[1] + dz * f1;
+          pushWallPanel(a[0], a[1], p1x, p1z, nx, nz, wingU0, wingU1, 1.0);
+          pushWallPanel(p1x, p1z, p2x, p2z, nx, nz, 0.005, 0.495, 1.0);
+          pushWallPanel(p2x, p2z, c[0], c[1], nx, nz, wingU0, wingU1, 1.0);
+        } else {
+          pushWallPanel(a[0], a[1], c[0], c[1], nx, nz, 0.005, 0.495, 1.0);
+        }
+      } else if (segLen < 4.4) {
+        // Short bump-outs / alcoves: pure windowless solid siding (zero squished or sliced windows!)
+        pushWallPanel(a[0], a[1], c[0], c[1], nx, nz, 0.52, 0.60, 1.0);
+      } else if (segLen > 10.8) {
+        // Long side / rear wall: subdivide into ~7.8m bays so side windows keep true architectural proportions!
+        const bays = Math.max(2, Math.round(segLen / 7.8));
+        for (let bi = 0; bi < bays; bi++) {
+          const t0 = bi / bays;
+          const t1 = (bi + 1) / bays;
+          pushWallPanel(
+            a[0] + dx * t0,
+            a[1] + dz * t0,
+            a[0] + dx * t1,
+            a[1] + dz * t1,
+            nx,
+            nz,
+            0.505,
+            0.995,
+            1.0
+          );
+        }
       } else {
-        // Side & rear walls: atlas right half (85%+ solid siding + 1-2 sparse small windows)
-        u0 = 0.505;
-        u1 = 0.995;
+        pushWallPanel(a[0], a[1], c[0], c[1], nx, nz, 0.505, 0.995, 1.0);
       }
-      // Match canvas floor proportions cleanly without slicing windows in half
-      vTop = arch === 6 || arch === 7 ? 0.96 : 1.0;
     } else {
-      u0 = 0;
-      u1 = Math.max(1, Math.round(segLen / (isStorefrontStyle ? 12.5 : 10.5)));
-      vTop = isStorefrontStyle
+      const u1 = Math.max(1, Math.round(segLen / (isStorefrontStyle ? 12.5 : 10.5)));
+      const vTop = isStorefrontStyle
         ? Math.max(0.85, Math.min(2.2, h / 14.5))
         : Math.max(0.8, Math.round(h / 10.2));
+      pushWallPanel(a[0], a[1], c[0], c[1], nx, nz, 0, u1, vTop);
     }
-
-    wallBuf.positions.push(
-      a[0], 0, a[1],
-      c[0], 0, c[1],
-      c[0], h, c[1],
-      a[0], h, a[1]
-    );
-    wallBuf.normals.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
-    wallBuf.uvs.push(u0, 0, u1, 0, u1, vTop, u0, vTop);
-    if (wallRgb) pushColorVerts(wallBuf, 4, wallRgb);
-    wallBuf.indices.push(
-      baseIdx, baseIdx + 1, baseIdx + 2,
-      baseIdx, baseIdx + 2, baseIdx + 3
-    );
 
     // Beachfront Tower projecting 3D concrete balconies
     if (arch === 0 && segLen >= 6 && h >= 14) {
@@ -995,9 +1123,18 @@ function appendBuildingArchitecture(
     }
   }
 
-  // 2. Street-Facing Architectural Facade Details (Varied Porches, Enclosed Sunrooms, Stoops, Bay Windows, Awnings)
+  // 2. Street-Facing Architectural Facade Details (Door-Aligned Porches, Sunrooms, Stoops, Bay Windows & Address Plaques)
   if (frontEdge) {
     const { mx, mz, tx, tz, nx, nz, len } = frontEdge;
+    const facadeSpan = Math.min(len, 9.4);
+    const doorShift = isResidentialAtlas ? getStyleDoorOffsetRatio(styleIdx) * facadeSpan : 0;
+    const dmx = mx + tx * doorShift;
+    const dmz = mz + tz * doorShift;
+
+    // Track where to mount this house's realistic street-facing address plaque (never occluded by porch!)
+    let plaqueX = dmx + tx * 0.78 + nx * 0.07;
+    let plaqueY = Math.min(h - 0.55, 2.32);
+    let plaqueZ = dmz + tz * 0.78 + nz * 0.07;
 
     if (arch === 2) {
       // CLASSIC REVERE TRIPLE-DECKER: Stacked front porches + protruding front 3-story bay window
@@ -1009,7 +1146,7 @@ function appendBuildingArchitecture(
       const pmz = mz + tz * porchShift;
       const px = pmx + nx * (porchD * 0.5);
       const pz = pmz + nz * (porchD * 0.5);
-      const tiers = h >= 9.0 ? 3 : 2;
+      const tiers = h >= 8.8 ? 3 : 2;
       const floorH = Math.min(3.15, (h - 0.8) / tiers);
 
       appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.72, porchD);
@@ -1062,7 +1199,12 @@ function appendBuildingArchitecture(
       const topY = 0.72 + tiers * floorH;
       appendOrientedBox(flatRoofBuf, px, topY, pz, tx, tz, nx, nz, porchW + 0.4, 0.26, porchD + 0.35, roofRgb);
 
-      // Iconic stacked bay window beside the triple-decker porch (samples clean window column)
+      // Mount address plaque cleanly on the ground-floor porch front header beam!
+      plaqueX = pmx + nx * (porchD + 0.10);
+      plaqueY = 0.72 + floorH + 0.08;
+      plaqueZ = pmz + nz * (porchD + 0.10);
+
+      // Iconic stacked bay window beside the triple-decker porch (cleanly aligned to paired window column!)
       if (hasBay) {
         const bayShift = len * 0.22;
         const bmx = mx + tx * bayShift + nx * 0.42;
@@ -1080,11 +1222,11 @@ function appendBuildingArchitecture(
           h - 0.85,
           0.85,
           wallRgb,
-          [0.24, 0.04, 0.44, 0.96]
+          [0.255, 0.02, 0.415, 0.98]
         );
       }
     } else if (arch === 3) {
-      // COLONIAL / TWO-FAMILY: 4 distinct Revere front porch variations so houses never look cloned!
+      // COLONIAL / TWO-FAMILY: 4 distinct Revere front porch variations aligned to actual entry door!
       const porchStyle = variant % 4;
       if (porchStyle === 0) {
         // 0: Full-width New England Farmer's Porch with 4 white columns
@@ -1094,78 +1236,91 @@ function appendBuildingArchitecture(
         const pz = mz + nz * (porchD * 0.5);
         const porchH = Math.min(3.0, h * 0.52);
         appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.62, porchD);
-        appendOrientedBox(trimPorchBuf, mx + nx * (porchD + 0.36), 0, mz + nz * (porchD + 0.36), tx, tz, nx, nz, 1.5, 0.34, 0.72);
+        appendOrientedBox(trimPorchBuf, dmx + nx * (porchD + 0.36), 0, dmz + nz * (porchD + 0.36), tx, tz, nx, nz, 1.5, 0.34, 0.72);
         appendOrientedBox(trimPorchBuf, px, 0.62, pz, tx, tz, nx, nz, porchW + 0.14, 0.15, porchD + 0.12);
         appendOrientedBox(trimPorchBuf, mx + nx * (porchD - 0.08), 1.32, mz + nz * (porchD - 0.08), tx, tz, nx, nz, porchW, 0.11, 0.1);
         for (const s of [-0.46, -0.16, 0.16, 0.46]) {
           appendOrientedBox(trimPorchBuf, mx + tx * (porchW * s) + nx * (porchD - 0.14), 0.77, mz + tz * (porchW * s) + nz * (porchD - 0.14), tx, tz, nx, nz, 0.16, porchH - 0.77, 0.16);
         }
         appendOrientedBox(flatRoofBuf, px, porchH, pz, tx, tz, nx, nz, porchW + 0.42, 0.24, porchD + 0.36, roofRgb);
+        plaqueX = mx + nx * (porchD + 0.22);
+        plaqueY = porchH + 0.10;
+        plaqueZ = mz + nz * (porchD + 0.22);
       } else if (porchStyle === 1) {
-        // 1: Classic Revere Enclosed 3-Season Front Sun Porch!
+        // 1: Classic Revere Enclosed 3-Season Front Sun Porch (pure solid siding UV — ZERO smeared side windows!)
         const porchW = Math.min(len * 0.58, 5.2);
         const porchD = 1.85;
         const px = mx + nx * (porchD * 0.5);
         const pz = mz + nz * (porchD * 0.5);
         const porchH = Math.min(3.05, h * 0.54);
         appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, porchW, 0.6, porchD);
-        appendOrientedBox(wallBuf, px, 0.6, pz, tx, tz, nx, nz, porchW, porchH - 0.6, porchD, wallRgb, [0.54, 0.55, 0.96, 0.96]);
+        appendOrientedBox(wallBuf, px, 0.6, pz, tx, tz, nx, nz, porchW, porchH - 0.6, porchD, wallRgb, [0.52, 0.25, 0.60, 0.85]);
+        // Crisp white porch trim band + front corner boards
+        appendOrientedBox(trimPorchBuf, px, porchH - 0.16, pz, tx, tz, nx, nz, porchW + 0.12, 0.16, porchD + 0.12);
         appendOrientedBox(trimPorchBuf, mx + nx * (porchD + 0.32), 0, mz + nz * (porchD + 0.32), tx, tz, nx, nz, 1.4, 0.36, 0.65);
         appendOrientedBox(flatRoofBuf, px, porchH, pz, tx, tz, nx, nz, porchW + 0.38, 0.25, porchD + 0.34, roofRgb);
+        plaqueX = mx + nx * (porchD + 0.08);
+        plaqueY = porchH - 0.55;
+        plaqueZ = mz + nz * (porchD + 0.08);
       } else if (porchStyle === 2) {
-        // 2: Compact Portico Hood + Front Steps (clean Colonial entryway)
-        const stoW = Math.min(len * 0.32, 2.5);
+        // 2: Compact Portico Hood + Front Steps aligned directly to the front entry door!
+        const stoW = Math.min(len * 0.32, 2.4);
         const stoD = 1.25;
-        const px = mx + nx * (stoD * 0.5);
-        const pz = mz + nz * (stoD * 0.5);
+        const px = dmx + nx * (stoD * 0.5);
+        const pz = dmz + nz * (stoD * 0.5);
+        const hoodY = Math.min(2.75, h - 0.8);
         appendOrientedBox(chimneyBrickBuf, px, 0, pz, tx, tz, nx, nz, stoW, 0.58, stoD);
-        appendOrientedBox(trimPorchBuf, mx + nx * (stoD + 0.28), 0, mz + nz * (stoD + 0.28), tx, tz, nx, nz, 1.35, 0.3, 0.58);
+        appendOrientedBox(trimPorchBuf, dmx + nx * (stoD + 0.28), 0, dmz + nz * (stoD + 0.28), tx, tz, nx, nz, 1.35, 0.3, 0.58);
         for (const s of [-0.42, 0.42]) {
-          appendOrientedBox(trimPorchBuf, mx + tx * (stoW * s) + nx * (stoD - 0.12), 0.58, mz + tz * (stoW * s) + nz * (stoD - 0.12), tx, tz, nx, nz, 0.14, 2.2, 0.14);
+          appendOrientedBox(trimPorchBuf, dmx + tx * (stoW * s) + nx * (stoD - 0.12), 0.58, dmz + tz * (stoW * s) + nz * (stoD - 0.12), tx, tz, nx, nz, 0.14, hoodY - 0.58, 0.14);
         }
-        appendOrientedBox(flatRoofBuf, px, 2.78, pz, tx, tz, nx, nz, stoW + 0.36, 0.22, stoD + 0.32, roofRgb);
+        appendOrientedBox(flatRoofBuf, px, hoodY, pz, tx, tz, nx, nz, stoW + 0.36, 0.22, stoD + 0.32, roofRgb);
+        plaqueX = dmx + nx * (stoD + 0.20);
+        plaqueY = hoodY + 0.08;
+        plaqueZ = dmz + nz * (stoD + 0.20);
       } else {
-        // 3: Simple Masonry Front Steps (no bulky porch roof)
-        appendOrientedBox(chimneyBrickBuf, mx + nx * 0.55, 0, mz + nz * 0.55, tx, tz, nx, nz, 2.1, 0.55, 1.1);
-        appendOrientedBox(trimPorchBuf, mx + nx * 1.25, 0, mz + nz * 1.25, tx, tz, nx, nz, 1.5, 0.28, 0.52);
+        // 3: Simple Masonry Front Steps aligned directly to the front entry door!
+        appendOrientedBox(chimneyBrickBuf, dmx + nx * 0.55, 0, dmz + nz * 0.55, tx, tz, nx, nz, 2.0, 0.55, 1.1);
+        appendOrientedBox(trimPorchBuf, dmx + nx * 1.25, 0, dmz + nz * 1.25, tx, tz, nx, nz, 1.45, 0.28, 0.52);
       }
     } else if (arch === 4) {
-      // CAPE COD / POINT OF PINES BEACH COTTAGE: cozy stoop or coastal front deck
+      // CAPE COD / POINT OF PINES BEACH COTTAGE: cozy stoop or coastal front deck aligned to door!
       if (variant % 3 === 0) {
-        // Open coastal wooden front deck + steps
         const deckW = Math.min(len * 0.56, 4.4);
         const deckD = 1.65;
         const px = mx + nx * (deckD * 0.5);
         const pz = mz + nz * (deckD * 0.5);
         appendOrientedBox(trimPorchBuf, px, 0.48, pz, tx, tz, nx, nz, deckW, 0.18, deckD);
         appendOrientedBox(trimPorchBuf, mx + nx * (deckD - 0.08), 1.18, mz + nz * (deckD - 0.08), tx, tz, nx, nz, deckW, 0.1, 0.1);
-        appendOrientedBox(trimPorchBuf, mx + nx * (deckD + 0.3), 0, mz + nz * (deckD + 0.3), tx, tz, nx, nz, 1.4, 0.32, 0.62);
+        appendOrientedBox(trimPorchBuf, dmx + nx * (deckD + 0.3), 0, dmz + nz * (deckD + 0.3), tx, tz, nx, nz, 1.4, 0.32, 0.62);
       } else {
-        // Compact brick front steps + crisp white portico trim
-        appendOrientedBox(chimneyBrickBuf, mx + nx * 0.55, 0, mz + nz * 0.55, tx, tz, nx, nz, 2.0, 0.52, 1.1);
-        appendOrientedBox(trimPorchBuf, mx + nx * 1.2, 0, mz + nz * 1.2, tx, tz, nx, nz, 1.45, 0.26, 0.52);
+        appendOrientedBox(chimneyBrickBuf, dmx + nx * 0.55, 0, dmz + nz * 0.55, tx, tz, nx, nz, 1.95, 0.52, 1.1);
+        appendOrientedBox(trimPorchBuf, dmx + nx * 1.2, 0, dmz + nz * 1.2, tx, tz, nx, nz, 1.4, 0.26, 0.52);
       }
     } else if (arch === 7) {
-      // POST-WAR RANCH / SPLIT-LEVEL: clean brick entry stoop + low overhang
-      appendOrientedBox(chimneyBrickBuf, mx + nx * 0.5, 0, mz + nz * 0.5, tx, tz, nx, nz, 2.2, 0.42, 1.0);
-      appendOrientedBox(trimPorchBuf, mx + nx * 1.1, 0, mz + nz * 1.1, tx, tz, nx, nz, 1.5, 0.22, 0.48);
+      // POST-WAR RANCH / SPLIT-LEVEL: clean brick entry stoop aligned directly to front entry door!
+      appendOrientedBox(chimneyBrickBuf, dmx + nx * 0.5, 0, dmz + nz * 0.5, tx, tz, nx, nz, 2.0, 0.42, 1.0);
+      appendOrientedBox(trimPorchBuf, dmx + nx * 1.1, 0, dmz + nz * 1.1, tx, tz, nx, nz, 1.4, 0.22, 0.48);
     } else if (arch === 1 && len >= 4.5 && !b.br && !b.n && !b.tn) {
       const awnW = Math.min(len * 0.78, 12.0);
       appendOrientedBox(awningBuf, mx + nx * 0.85, 3.25, mz + nz * 0.85, tx, tz, nx, nz, awnW, 0.35, 1.65);
+      plaqueX = mx + nx * 0.08;
+      plaqueY = Math.min(h - 0.45, 3.82);
+      plaqueZ = mz + nz * 0.08;
     } else if (arch === 5 && len >= 5.0) {
-      appendOrientedBox(
-        trimPorchBuf,
-        mx + nx * 0.85,
-        3.3,
-        mz + nz * 0.85,
-        tx,
-        tz,
-        nx,
-        nz,
-        Math.min(len * 0.36, 4.2),
-        0.32,
-        1.65
-      );
+      const canW = Math.min(len * 0.36, 4.2);
+      appendOrientedBox(trimPorchBuf, mx + nx * 0.85, 3.3, mz + nz * 0.85, tx, tz, nx, nz, canW, 0.32, 1.65);
+      plaqueX = mx + nx * 1.72;
+      plaqueY = 3.46;
+      plaqueZ = mz + nz * 1.72;
+    }
+
+    // Mount realistic New England address plaque on every numbered house & apartment (skipping garages & branded chains)
+    if (arch !== 6 && arch !== 9 && !b.br && len >= 3.2) {
+      const houseNum = extractHouseNumber(b.ad);
+      if (houseNum) {
+        appendHouseAddressPlaque(houseNum, plaqueX, plaqueY, plaqueZ, nx, nz, plaqueBackBuf, plaqueDigitBuf);
+      }
     }
   }
 
@@ -1370,10 +1525,10 @@ function buildRoadsAndSidewalks(): { roadsMesh: THREE.Group; sidewalksMesh: THRE
     if (pts.length < 2) continue;
     const effW = getEffectiveRoadWidth(road);
     const halfW = effW * 0.5;
-    const isMajorOrArt = road.t <= 1;
-    const roadBuf = isMajorOrArt ? majorRoadBuf : localRoadBuf;
+    const isTwoWayMajor = road.t <= 1 && !road.ow && effW >= 9.0;
+    const roadBuf = isTwoWayMajor ? majorRoadBuf : localRoadBuf;
     const y = road.t === 0 ? 0.15 : road.t === 1 ? 0.13 : 0.11;
-    const walkW = road.t <= 1 ? 2.3 : 1.6;
+    const walkW = road.t <= 1 && effW >= 10.0 ? 2.0 : effW <= 6.8 ? 1.1 : 1.45;
     const walkHalfW = halfW + walkW;
 
     let distAcc = 0;
@@ -2018,8 +2173,9 @@ function buildParkedCars(
   for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
     const road = REVERE_CITY.roads[rIdx];
     const effW = getEffectiveRoadWidth(road);
-    // Allow authentic curbside parallel parking on residential streets, arterials, and wide Revere Beach Blvd!
-    const isBeachBlvd = road.t === 0 && road.n.toLowerCase().includes('revere beach') && effW >= 15;
+    // Allow authentic curbside parallel parking only on streets wide enough (>= 7.2m) so narrow courts stay clear!
+    if (effW < 7.2) continue;
+    const isBeachBlvd = road.t === 0 && road.n.toLowerCase().includes('revere beach') && effW >= 14.5;
     if (road.t === 0 && !isBeachBlvd) continue;
     const pts = road.p;
     for (let i = 0; i < pts.length - 1 && spots.length < 340; i += 2) {
@@ -3187,6 +3343,8 @@ export async function buildRevereWorld(
   const trimPorchBuf = createBuffers(false);
   const chimneyBrickBuf = createBuffers(false);
   const awningBuf = createBuffers(false);
+  const plaqueBackBuf = createBuffers(false);
+  const plaqueDigitBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
 
   for (const b of REVERE_CITY.buildings) {
@@ -3202,7 +3360,9 @@ export async function buildRevereWorld(
       pitchedRoofBuf,
       trimPorchBuf,
       chimneyBrickBuf,
-      awningBuf
+      awningBuf,
+      plaqueBackBuf,
+      plaqueDigitBuf
     );
 
     let minX = Infinity;
@@ -3316,6 +3476,30 @@ export async function buildRevereWorld(
     );
     awnMesh.castShadow = true;
     buildingsGroup.add(awnMesh);
+  }
+
+  // Batched street-facing New England house address plaques & crisp brass numerals (2 draw calls for ALL homes!)
+  if (plaqueBackBuf.indices.length > 0 && plaqueDigitBuf.indices.length > 0) {
+    const plaqueBackMesh = new THREE.Mesh(
+      finalizeGeometry(plaqueBackBuf, true),
+      new THREE.MeshStandardMaterial({
+        map: createAddressPlaqueBackTexture(),
+        roughness: 0.42,
+        metalness: 0.55,
+      })
+    );
+    const plaqueDigitMesh = new THREE.Mesh(
+      finalizeGeometry(plaqueDigitBuf, true),
+      new THREE.MeshStandardMaterial({
+        map: createAddressDigitAtlasTexture(),
+        alphaTest: 0.35,
+        roughness: 0.35,
+        metalness: 0.4,
+        emissive: new THREE.Color(0xfff1c8),
+        emissiveIntensity: 0.26,
+      })
+    );
+    buildingsGroup.add(plaqueBackMesh, plaqueDigitMesh);
   }
 
   group.add(buildingsGroup);

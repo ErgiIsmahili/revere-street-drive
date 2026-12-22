@@ -22,7 +22,7 @@ import { createSkyDome } from './game/textures';
 import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 
-type CameraMode = 'chase' | 'hood' | 'aerial';
+type CameraMode = 'chase' | 'chase_far' | 'bumper' | 'hood' | 'cockpit' | 'orbit' | 'aerial';
 type GameMode = 'roam' | 'run';
 
 interface AtmospherePreset {
@@ -369,22 +369,29 @@ async function bootstrap(): Promise<void> {
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-layer') === m));
   };
 
+  const CAMERA_ORDER: CameraMode[] = ['chase', 'chase_far', 'bumper', 'hood', 'cockpit', 'orbit', 'aerial'];
+  const CAMERA_META: Record<CameraMode, { badge: string; label: string }> = {
+    chase: { badge: 'CHASE', label: 'Chase Near' },
+    chase_far: { badge: 'FAR', label: 'Chase Far (Wide)' },
+    bumper: { badge: 'BUMPER', label: 'Bumper Cam' },
+    hood: { badge: 'HOOD', label: 'Street Hood' },
+    cockpit: { badge: 'DRIVER', label: 'Driver View' },
+    orbit: { badge: '360°', label: 'Cinematic 360°' },
+    aerial: { badge: 'AERIAL', label: 'Aerial Map' },
+  };
+
   const applyCameraMode = (c: CameraMode) => {
     cameraMode = c;
-    camBadge.textContent = c === 'chase' ? 'CHASE' : c === 'hood' ? 'HOOD' : 'AERIAL';
+    camBadge.textContent = CAMERA_META[c].badge;
     document
       .querySelectorAll('#camera-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-cam') === c));
   };
 
   const cycleCamera = () => {
-    const order: CameraMode[] = ['chase', 'hood', 'aerial'];
-    const next = order[(order.indexOf(cameraMode) + 1) % order.length];
+    const next = CAMERA_ORDER[(CAMERA_ORDER.indexOf(cameraMode) + 1) % CAMERA_ORDER.length];
     applyCameraMode(next);
-    showToast(
-      `Camera: ${next === 'chase' ? 'Chase Cam' : next === 'hood' ? 'Street Hood' : 'Aerial Map'}`,
-      1.4
-    );
+    showToast(`Camera: ${CAMERA_META[next].label}`, 1.4);
   };
 
   const setGameMode = (mode: GameMode) => {
@@ -700,12 +707,14 @@ async function bootstrap(): Promise<void> {
 
     const fwdX = Math.sin(car.heading);
     const fwdZ = -Math.cos(car.heading);
+    const rightX = Math.cos(car.heading);
+    const rightZ = Math.sin(car.heading);
+    const absSpeed = Math.abs(car.speed);
     let targetRoll = 0;
     const portraitFovBoost = camera.aspect < 1 ? Math.min(16, (1 - camera.aspect) * 24) : 0;
 
     if (cameraMode === 'chase') {
       // Authentic Forza Horizon low-slung chase camera for realistic car-to-street proportions & speed feel
-      const absSpeed = Math.abs(car.speed);
       const dist = 6.15 + Math.min(2.15, absSpeed * 0.026);
       const height = 2.18 + Math.min(0.45, absSpeed * 0.006);
       const lookAhead = 13.5 + Math.min(9.0, absSpeed * 0.11);
@@ -726,14 +735,87 @@ async function bootstrap(): Promise<void> {
         -0.06,
         0.06
       );
-    } else if (cameraMode === 'hood') {
-      desiredCamPos.set(car.x + fwdX * 0.55, 1.38, car.z + fwdZ * 0.55);
-      desiredLook.set(car.x + fwdX * 38, 1.32, car.z + fwdZ * 38);
+    } else if (cameraMode === 'chase_far') {
+      // Classic GTA wide high chase view — great visibility of both sides of Revere streets & houses!
+      const dist = 9.4 + Math.min(2.8, absSpeed * 0.032);
+      const height = 3.7 + Math.min(0.7, absSpeed * 0.008);
+      const lookAhead = 15.0 + Math.min(10.0, absSpeed * 0.12);
+      desiredCamPos.set(car.x - fwdX * dist, height, car.z - fwdZ * dist);
+      desiredLook.set(car.x + fwdX * lookAhead, 1.35, car.z + fwdZ * lookAhead);
+      if (camPos.distanceToSquared(desiredCamPos) > 1800) {
+        camPos.copy(desiredCamPos);
+        camTarget.copy(desiredLook);
+      } else {
+        camPos.lerp(desiredCamPos, Math.min(1, dt * 7.5));
+        camTarget.lerp(desiredLook, Math.min(1, dt * 11.5));
+      }
+      const targetFov = 58 + portraitFovBoost + Math.min(12, absSpeed * 0.14) + (car.isBoosting ? 4 : 0);
+      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5.0);
+      camera.updateProjectionMatrix();
+      targetRoll = THREE.MathUtils.clamp(-car.steerAngle * Math.min(1, absSpeed / 30) * 0.032, -0.045, 0.045);
+    } else if (cameraMode === 'bumper') {
+      // Intense low road-level bumper cam right ahead of the front splitter
+      desiredCamPos.set(car.x + fwdX * 2.38, 0.68, car.z + fwdZ * 2.38);
+      desiredLook.set(car.x + fwdX * 42, 0.72, car.z + fwdZ * 42);
       camPos.copy(desiredCamPos);
-      camTarget.lerp(desiredLook, Math.min(1, dt * 18));
-      const targetFov = 70 + portraitFovBoost * 0.65 + Math.min(12, Math.abs(car.speed) * 0.15) + (car.isBoosting ? 5 : 0);
+      camTarget.lerp(desiredLook, Math.min(1, dt * 22));
+      const targetFov = 72 + portraitFovBoost * 0.6 + Math.min(13, absSpeed * 0.16) + (car.isBoosting ? 6 : 0);
       if (Math.abs(camera.fov - targetFov) > 0.1) {
         camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+        camera.updateProjectionMatrix();
+      }
+      targetRoll = THREE.MathUtils.clamp(-car.steerAngle * Math.min(1, absSpeed / 26) * 0.03, -0.04, 0.04);
+    } else if (cameraMode === 'hood') {
+      // Clean over-the-hood driving cam clear of both Porsche & Camry windshield cowls and fenders
+      desiredCamPos.set(car.x + fwdX * 1.12, 1.22, car.z + fwdZ * 1.12);
+      desiredLook.set(car.x + fwdX * 38, 1.08, car.z + fwdZ * 38);
+      camPos.copy(desiredCamPos);
+      camTarget.lerp(desiredLook, Math.min(1, dt * 18));
+      const targetFov = 68 + portraitFovBoost * 0.65 + Math.min(12, absSpeed * 0.15) + (car.isBoosting ? 5 : 0);
+      if (Math.abs(camera.fov - targetFov) > 0.1) {
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+        camera.updateProjectionMatrix();
+      }
+    } else if (cameraMode === 'cockpit') {
+      // US left-hand driver roof-line POV clear of both Porsche & Camry canopies looking over the left hood
+      desiredCamPos.set(
+        car.x + fwdX * 0.36 - rightX * 0.34,
+        1.58,
+        car.z + fwdZ * 0.36 - rightZ * 0.34
+      );
+      desiredLook.set(
+        car.x + fwdX * 34 - rightX * 0.18 + rightX * car.steerAngle * 2.2,
+        1.22,
+        car.z + fwdZ * 34 - rightZ * 0.18 + rightZ * car.steerAngle * 2.2
+      );
+      camPos.copy(desiredCamPos);
+      camTarget.lerp(desiredLook, Math.min(1, dt * 20));
+      const targetFov = 66 + portraitFovBoost * 0.65 + Math.min(10, absSpeed * 0.12) + (car.isBoosting ? 4 : 0);
+      if (Math.abs(camera.fov - targetFov) > 0.1) {
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+        camera.updateProjectionMatrix();
+      }
+      targetRoll = THREE.MathUtils.clamp(-car.steerAngle * Math.min(1, absSpeed / 28) * 0.025, -0.035, 0.035);
+    } else if (cameraMode === 'orbit') {
+      // Smooth 360° cinematic showcase & drift cam — great for admiring cars, houses & addresses!
+      const orbitAng = car.heading + Math.PI * 0.78 + elapsed * 0.36;
+      const radius = 7.4 + Math.min(2.0, absSpeed * 0.025);
+      desiredCamPos.set(
+        car.x + Math.sin(orbitAng) * radius,
+        2.35 + Math.sin(elapsed * 0.55) * 0.25,
+        car.z - Math.cos(orbitAng) * radius
+      );
+      desiredLook.set(car.x + fwdX * 1.4, 1.05, car.z + fwdZ * 1.4);
+      if (camPos.distanceToSquared(desiredCamPos) > 1600) {
+        camPos.copy(desiredCamPos);
+        camTarget.copy(desiredLook);
+      } else {
+        camPos.lerp(desiredCamPos, Math.min(1, dt * 7.0));
+        camTarget.lerp(desiredLook, Math.min(1, dt * 11.0));
+      }
+      const targetFov = 54 + portraitFovBoost * 0.7;
+      if (Math.abs(camera.fov - targetFov) > 0.1) {
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
         camera.updateProjectionMatrix();
       }
     } else {

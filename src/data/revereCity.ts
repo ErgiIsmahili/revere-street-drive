@@ -21,6 +21,7 @@ export interface RoadData {
   n: string;
   t: number; // 0=major, 1=arterial, 2=local
   w: number;
+  ow?: number; // 1=one-way street or divided highway carriageway
   p: [number, number][];
 }
 
@@ -138,20 +139,16 @@ export function isOceanCoordinate(x: number, z: number): boolean {
 
 /**
  * Real-world curb-to-curb road width (meters) for Revere, MA streets,
- * accounting for travel lanes + curbside parallel parking while respecting
- * actual building setbacks measured from OSM footprints.
+ * audited from OpenStreetMap lanes, oneway/divided-carriageway tags,
+ * curbside parking norms, and actual building-to-building setbacks.
  */
 export function getEffectiveRoadWidth(road: RoadData): number {
-  if (road.t === 0) {
-    // Divided/ramp segments (road.w <= 9) stay ~9.6m; main boulevards (Revere Beach Blvd, 1A) = 15.6m
-    return road.w <= 9.2 ? Math.max(road.w, 9.6) : Math.max(road.w, 15.6);
+  if (Number.isFinite(road.w) && road.w > 0) {
+    return Math.max(5.0, Math.min(16.5, road.w));
   }
-  if (road.t === 1) {
-    // Broadway, Shirley Ave, Beach St, Ocean Ave: 2 travel lanes + 2 curb parking lanes (~39 ft)
-    return road.w <= 8.2 ? Math.max(road.w, 9.4) : Math.max(road.w, 11.8);
-  }
-  // Residential Revere streets (Point of Pines, Beachmont, side streets): ~29 ft incl. curb parking
-  return Math.max(road.w, 8.8);
+  if (road.t === 0) return road.ow ? 8.6 : 13.5;
+  if (road.t === 1) return road.ow ? 8.2 : 10.6;
+  return road.ow ? 6.8 : 8.2;
 }
 
 export interface SnappedPoint {
