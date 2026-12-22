@@ -23,8 +23,9 @@ import { DrivingAudio } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { PlayerOnFoot } from './game/playerOnFoot';
 import { BenchTelemetry } from './game/bench';
+import { CameraMode, CameraRig, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
+import { InputManager } from './game/inputManager';
 
-type CameraMode = 'chase' | 'chase_far' | 'bumper' | 'hood' | 'cockpit' | 'orbit' | 'aerial';
 type GameMode = 'roam' | 'run';
 
 interface AtmospherePreset {
@@ -289,7 +290,7 @@ async function bootstrap(): Promise<void> {
   const audio = new DrivingAudio();
   const player = new PlayerOnFoot(scene, world.basketballCourts, world.getWalkSurfaceY, audio);
 
-  let cameraMode: CameraMode = 'chase';
+  const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
   let timeOfDay: TimeOfDay = 'day';
   let mapLayer: MapLayerMode = 'hybrid';
   let gameMode: GameMode = 'roam';
@@ -327,8 +328,6 @@ async function bootstrap(): Promise<void> {
   const btnExitCar = document.getElementById('btn-exit-car')!;
   const btnCamCycle = document.getElementById('btn-cam-cycle')!;
   const btnAudio = document.getElementById('btn-audio')!;
-  const touchControls = document.getElementById('touch-controls')!;
-  const toggleTouchInput = document.getElementById('toggle-touch') as HTMLInputElement;
   const touchGasBtn = document.getElementById('touch-gas')!;
   const touchBrakeBtn = document.getElementById('touch-brake')!;
   const touchDriftBtn = document.getElementById('touch-drift')!;
@@ -397,19 +396,8 @@ async function bootstrap(): Promise<void> {
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-layer') === m));
   };
 
-  const CAMERA_ORDER: CameraMode[] = ['chase', 'chase_far', 'bumper', 'hood', 'cockpit', 'orbit', 'aerial'];
-  const CAMERA_META: Record<CameraMode, { badge: string; label: string }> = {
-    chase: { badge: 'CHASE', label: 'Chase Near' },
-    chase_far: { badge: 'FAR', label: 'Chase Far (Wide)' },
-    bumper: { badge: 'BUMPER', label: 'Bumper Cam' },
-    hood: { badge: 'HOOD', label: 'Street Hood' },
-    cockpit: { badge: 'DRIVER', label: 'Driver View' },
-    orbit: { badge: '360°', label: 'Cinematic 360°' },
-    aerial: { badge: 'AERIAL', label: 'Aerial Map' },
-  };
-
   const applyCameraMode = (c: CameraMode) => {
-    cameraMode = c;
+    cameraRig.setMode(c);
     camBadge.textContent = CAMERA_META[c].badge;
     document
       .querySelectorAll('#camera-picker .chip-btn')
@@ -417,7 +405,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const cycleCamera = () => {
-    const next = CAMERA_ORDER[(CAMERA_ORDER.indexOf(cameraMode) + 1) % CAMERA_ORDER.length];
+    const next = cameraRig.cycleMode();
     applyCameraMode(next);
     showToast(`Camera: ${CAMERA_META[next].label}`, 1.4);
   };
@@ -520,8 +508,11 @@ async function bootstrap(): Promise<void> {
         syncOnFootUi(false);
       }
       car.teleport(lm.x, lm.z, lm.heading);
+      cameraRig.snapTo(lm.x, lm.z, lm.heading);
       npcs.initAround(lm.x, lm.z);
+      world.update(0, 0, lm.x, lm.z);
       streetEl.textContent = lm.name;
+      districtEl.textContent = lm.district;
       travelPanel.classList.add('hidden');
       if (lm.name.includes('🏀')) {
         showToast(`${lm.name} — Tap "Walk" (or press E) to step out & hoop!`, 3.4);
@@ -618,155 +609,74 @@ async function bootstrap(): Promise<void> {
     }
   );
 
-  const inputs: DriveInputs = {
-    forward: false,
-    backward: false,
-    left: false,
-    right: false,
-    handbrake: false,
-    boost: false,
-  };
-
-  const setKey = (code: string, down: boolean) => {
-    if (code === 'KeyW' || code === 'ArrowUp') inputs.forward = down;
-    if (code === 'KeyS' || code === 'ArrowDown') inputs.backward = down;
-    if (code === 'KeyA' || code === 'ArrowLeft') inputs.left = down;
-    if (code === 'KeyD' || code === 'ArrowRight') inputs.right = down;
-    if (code === 'Space') inputs.handbrake = down;
-    if (code === 'ShiftLeft' || code === 'ShiftRight') inputs.boost = down;
-  };
-
-  window.addEventListener('keydown', (e) => {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
-      e.preventDefault();
-    }
-    setKey(e.code, true);
-    if (e.repeat) return;
-
-    if (e.code === 'Escape') {
-      travelPanel.classList.add('hidden');
-      settingsPanel.classList.add('hidden');
-      return;
-    }
-
-    if (e.code === 'KeyE' || e.code === 'KeyF') {
-      toggleOnFoot();
-    } else if (e.code === 'KeyC') {
-      cycleCamera();
-    } else if (e.code === 'KeyT') {
-      const order: TimeOfDay[] = ['golden', 'day', 'night'];
-      applyAtmosphere(order[(order.indexOf(timeOfDay) + 1) % order.length]);
-    } else if (e.code === 'KeyM') {
-      const order: MapLayerMode[] = ['hybrid', 'satellite', 'street'];
-      applyMapLayer(order[(order.indexOf(mapLayer) + 1) % order.length]);
-    } else if (e.code === 'KeyH') {
-      if (!player.active) {
+  const inputMgr = new InputManager(
+    {
+      onEscape: () => {
+        travelPanel.classList.add('hidden');
+        settingsPanel.classList.add('hidden');
+      },
+      onToggleOnFoot: toggleOnFoot,
+      onCycleCamera: cycleCamera,
+      onCycleTime: () => {
+        const order: TimeOfDay[] = ['golden', 'day', 'night'];
+        applyAtmosphere(order[(order.indexOf(timeOfDay) + 1) % order.length]);
+      },
+      onCycleMapLayer: () => {
+        const order: MapLayerMode[] = ['hybrid', 'satellite', 'street'];
+        applyMapLayer(order[(order.indexOf(mapLayer) + 1) % order.length]);
+      },
+      onHorn: () => {
+        if (!player.active) {
+          audio.playHorn();
+          npcs.reactToHorn(car.x, car.z);
+        }
+      },
+      onToggleAudio: () => {
+        const on = audio.toggle();
+        btnAudio.textContent = on ? '🔊' : '🔇';
+      },
+      onResetOrBall: () => {
+        if (player.active && player.activeCourt) {
+          player.giveBall();
+          showToast('Fresh basketball!', 1.2);
+        } else if (!player.active) {
+          const snapped = snapToNearestRoad(car.x, car.z, false);
+          car.teleport(snapped.x, snapped.z, snapped.heading);
+          cameraRig.snapTo(snapped.x, snapped.z, snapped.heading);
+          showToast(`Reset onto ${snapped.roadName}`, 1.8);
+        }
+      },
+      onTouchHorn: () => {
+        if (player.active) {
+          toggleOnFoot();
+          return;
+        }
+        if (!audio.isEnabled()) {
+          audio.toggle();
+          btnAudio.textContent = '🔊';
+        }
         audio.playHorn();
         npcs.reactToHorn(car.x, car.z);
-      }
-    } else if (e.code === 'KeyU') {
-      const on = audio.toggle();
-      btnAudio.textContent = on ? '🔊' : '🔇';
-    } else if (e.code === 'KeyR') {
-      if (player.active && player.activeCourt) {
-        player.giveBall();
-        showToast('Fresh basketball!', 1.2);
-      } else if (!player.active) {
+      },
+      onTouchReset: () => {
+        if (player.active) {
+          if (player.activeCourt) {
+            player.giveBall();
+            showToast('Fresh basketball!', 1.2);
+          } else {
+            toggleOnFoot();
+          }
+          return;
+        }
         const snapped = snapToNearestRoad(car.x, car.z, false);
         car.teleport(snapped.x, snapped.z, snapped.heading);
+        cameraRig.snapTo(snapped.x, snapped.z, snapped.heading);
         showToast(`Reset onto ${snapped.roadName}`, 1.8);
-      }
-    }
-  });
-
-  window.addEventListener('keyup', (e) => setKey(e.code, false));
-  window.addEventListener('blur', () => {
-    inputs.forward = false;
-    inputs.backward = false;
-    inputs.left = false;
-    inputs.right = false;
-    inputs.handbrake = false;
-    inputs.boost = false;
-  });
-
-  const setTouchVisible = (show: boolean) => {
-    touchControls.classList.toggle('hidden', !show);
-    toggleTouchInput.checked = show;
-  };
-  setTouchVisible(isTouchDevice);
-  toggleTouchInput.addEventListener('change', () => setTouchVisible(toggleTouchInput.checked));
-
-  // Block accidental iOS Safari pinch/double-tap zoom on the driving HUD
-  const blockZoomGesture = (e: Event) => e.preventDefault();
-  document.addEventListener('gesturestart', blockZoomGesture, { passive: false });
-  document.addEventListener('gesturechange', blockZoomGesture, { passive: false });
-  document.addEventListener('gestureend', blockZoomGesture, { passive: false });
-
-  const bindHoldButton = (id: string, key: keyof DriveInputs) => {
-    const el = document.getElementById(id)!;
-    const activePointers = new Set<number>();
-    const sync = () => {
-      const held = activePointers.size > 0;
-      inputs[key] = held;
-      el.classList.toggle('pressed', held);
-    };
-    const on = (e: PointerEvent) => {
-      e.preventDefault();
-      activePointers.add(e.pointerId);
-      try {
-        el.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore
-      }
-      sync();
-    };
-    const off = (e: PointerEvent) => {
-      e.preventDefault();
-      activePointers.delete(e.pointerId);
-      sync();
-    };
-    el.addEventListener('pointerdown', on);
-    el.addEventListener('pointerup', off);
-    el.addEventListener('pointercancel', off);
-    el.addEventListener('lostpointercapture', off);
-  };
-
-  bindHoldButton('touch-left', 'left');
-  bindHoldButton('touch-right', 'right');
-  bindHoldButton('touch-gas', 'forward');
-  bindHoldButton('touch-brake', 'backward');
-  bindHoldButton('touch-drift', 'handbrake');
-  bindHoldButton('touch-boost', 'boost');
-
-  document.getElementById('touch-horn')!.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    if (player.active) {
-      toggleOnFoot();
-      return;
-    }
-    if (!audio.isEnabled()) {
-      audio.toggle();
-      btnAudio.textContent = '🔊';
-    }
-    audio.playHorn();
-    npcs.reactToHorn(car.x, car.z);
-  });
-
-  document.getElementById('touch-reset')!.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    if (player.active) {
-      if (player.activeCourt) {
-        player.giveBall();
-        showToast('Fresh basketball!', 1.2);
-      } else {
-        toggleOnFoot();
-      }
-      return;
-    }
-    const snapped = snapToNearestRoad(car.x, car.z, false);
-    car.teleport(snapped.x, snapped.z, snapped.heading);
-    showToast(`Reset onto ${snapped.roadName}`, 1.8);
-  });
+      },
+    },
+    isTouchDevice
+  );
+  const inputs = inputMgr.drive;
 
   const scheduleViewportSync = () => {
     syncViewportSize();
@@ -799,14 +709,6 @@ async function bootstrap(): Promise<void> {
     );
   }, 220);
 
-  const initFwdX = Math.sin(car.heading);
-  const initFwdZ = -Math.cos(car.heading);
-  const camPos = new THREE.Vector3(car.x - initFwdX * 6.2, 2.2, car.z - initFwdZ * 6.2);
-  const camTarget = new THREE.Vector3(car.x + initFwdX * 14, 1.18, car.z + initFwdZ * 14);
-  const desiredCamPos = new THREE.Vector3();
-  const desiredLook = new THREE.Vector3();
-  let camRoll = 0;
-
   let lastTime = performance.now();
   let elapsed = 0;
   let streetPollTimer = 0;
@@ -819,6 +721,15 @@ async function bootstrap(): Promise<void> {
     handbrake: true,
     boost: false,
   };
+  const onFootInputScratch = {
+    forward: false,
+    backward: false,
+    left: false,
+    right: false,
+    sprint: false,
+    shoot: false,
+  };
+  const parkedCarPosScratch = { x: 0, z: 0 };
 
   bench.attach(renderer, {
     teleportToLandmark: (id: string) => {
@@ -830,12 +741,11 @@ async function bootstrap(): Promise<void> {
         syncOnFootUi(false);
       }
       car.teleport(lm.x, lm.z, lm.heading);
+      cameraRig.snapTo(lm.x, lm.z, lm.heading);
       npcs.initAround(lm.x, lm.z);
+      world.update(0, 0, lm.x, lm.z);
       streetEl.textContent = lm.name;
-      const fx = Math.sin(lm.heading);
-      const fz = -Math.cos(lm.heading);
-      camPos.set(lm.x - fx * 6.2, 2.2, lm.z - fz * 6.2);
-      camTarget.set(lm.x + fx * 14, 1.18, lm.z + fz * 14);
+      districtEl.textContent = lm.district;
       return true;
     },
     teleportTo: (x: number, z: number, heading = 0) => {
@@ -845,11 +755,10 @@ async function bootstrap(): Promise<void> {
         syncOnFootUi(false);
       }
       car.teleport(x, z, heading);
+      cameraRig.snapTo(x, z, heading);
       npcs.initAround(x, z);
-      const fx = Math.sin(heading);
-      const fz = -Math.cos(heading);
-      camPos.set(x - fx * 6.2, 2.2, z - fz * 6.2);
-      camTarget.set(x + fx * 14, 1.18, z + fz * 14);
+      world.update(0, 0, x, z);
+      districtEl.textContent = getDistrictName(x, z);
     },
     setTimeOfDay: (t) => applyAtmosphere(t),
     setCameraMode: (c) => {
@@ -904,16 +813,15 @@ async function bootstrap(): Promise<void> {
 
     if (player.active) {
       car.update(dt, elapsed, idleDriveInputs, world.collider, null);
+      onFootInputScratch.forward = inputs.forward;
+      onFootInputScratch.backward = inputs.backward;
+      onFootInputScratch.left = inputs.left;
+      onFootInputScratch.right = inputs.right;
+      onFootInputScratch.sprint = inputs.boost;
+      onFootInputScratch.shoot = inputs.handbrake;
       const hoops = player.update(
         dt,
-        {
-          forward: inputs.forward,
-          backward: inputs.backward,
-          left: inputs.left,
-          right: inputs.right,
-          sprint: inputs.boost,
-          shoot: inputs.handbrake,
-        },
+        onFootInputScratch,
         world.collider,
         car.x,
         car.z
@@ -985,162 +893,20 @@ async function bootstrap(): Promise<void> {
     sunLight.target.position.set(focusX, 0, focusZ);
     sunLight.target.updateMatrixWorld();
 
-    const fwdX = Math.sin(focusHeading);
-    const fwdZ = -Math.cos(focusHeading);
-    const rightX = Math.cos(focusHeading);
-    const rightZ = Math.sin(focusHeading);
-    const absSpeed = Math.abs(player.active ? player.speed : car.speed);
-    let targetRoll = 0;
-    const portraitFovBoost = camera.aspect < 1 ? Math.min(16, (1 - camera.aspect) * 24) : 0;
-
-    if (player.active) {
-      // Smooth 3rd-person On-Foot & Basketball Court camera (wide enough to frame full jump-shot arc + hoop!)
-      const onCourt = Boolean(player.activeCourt);
-      const dist = onCourt ? 5.6 : 4.5;
-      const height = onCourt ? 2.85 : 2.35;
-      const lookY = onCourt ? 2.15 : 1.55;
-      const lookAhead = onCourt ? 7.5 : 5.5;
-      desiredCamPos.set(player.x - fwdX * dist, player.y + height, player.z - fwdZ * dist);
-      desiredLook.set(player.x + fwdX * lookAhead, player.y + lookY, player.z + fwdZ * lookAhead);
-      if (camPos.distanceToSquared(desiredCamPos) > 1200) {
-        camPos.copy(desiredCamPos);
-        camTarget.copy(desiredLook);
-      } else {
-        camPos.lerp(desiredCamPos, Math.min(1, dt * 8.5));
-        camTarget.lerp(desiredLook, Math.min(1, dt * 11.5));
-      }
-      const targetFov = (onCourt ? 62 : 58) + portraitFovBoost * 0.85;
-      if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
-        camera.updateProjectionMatrix();
-      }
-    } else if (cameraMode === 'chase') {
-      // Authentic Forza Horizon low-slung chase camera for realistic car-to-street proportions & speed feel
-      const dist = 6.15 + Math.min(2.15, absSpeed * 0.026);
-      const height = 2.18 + Math.min(0.45, absSpeed * 0.006);
-      const lookAhead = 13.5 + Math.min(9.0, absSpeed * 0.11);
-      desiredCamPos.set(car.x - fwdX * dist, height, car.z - fwdZ * dist);
-      desiredLook.set(car.x + fwdX * lookAhead, 1.18, car.z + fwdZ * lookAhead);
-      if (camPos.distanceToSquared(desiredCamPos) > 1600) {
-        camPos.copy(desiredCamPos);
-        camTarget.copy(desiredLook);
-      } else {
-        camPos.lerp(desiredCamPos, Math.min(1, dt * 8.5));
-        camTarget.lerp(desiredLook, Math.min(1, dt * 12.5));
-      }
-      const targetFov = 60 + portraitFovBoost + Math.min(14, absSpeed * 0.17) + (car.isBoosting ? 5 : 0);
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5.0);
-      camera.updateProjectionMatrix();
-      targetRoll = THREE.MathUtils.clamp(
-        -car.steerAngle * Math.min(1, absSpeed / 26) * (car.isDrifting ? 0.075 : 0.038),
-        -0.06,
-        0.06
-      );
-    } else if (cameraMode === 'chase_far') {
-      // Classic GTA wide high chase view — great visibility of both sides of Revere streets & houses!
-      const dist = 9.4 + Math.min(2.8, absSpeed * 0.032);
-      const height = 3.7 + Math.min(0.7, absSpeed * 0.008);
-      const lookAhead = 15.0 + Math.min(10.0, absSpeed * 0.12);
-      desiredCamPos.set(car.x - fwdX * dist, height, car.z - fwdZ * dist);
-      desiredLook.set(car.x + fwdX * lookAhead, 1.35, car.z + fwdZ * lookAhead);
-      if (camPos.distanceToSquared(desiredCamPos) > 1800) {
-        camPos.copy(desiredCamPos);
-        camTarget.copy(desiredLook);
-      } else {
-        camPos.lerp(desiredCamPos, Math.min(1, dt * 7.5));
-        camTarget.lerp(desiredLook, Math.min(1, dt * 11.5));
-      }
-      const targetFov = 58 + portraitFovBoost + Math.min(12, absSpeed * 0.14) + (car.isBoosting ? 4 : 0);
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5.0);
-      camera.updateProjectionMatrix();
-      targetRoll = THREE.MathUtils.clamp(-car.steerAngle * Math.min(1, absSpeed / 30) * 0.032, -0.045, 0.045);
-    } else if (cameraMode === 'bumper') {
-      // Intense low road-level bumper cam right ahead of the front splitter
-      desiredCamPos.set(car.x + fwdX * 2.38, 0.68, car.z + fwdZ * 2.38);
-      desiredLook.set(car.x + fwdX * 42, 0.72, car.z + fwdZ * 42);
-      camPos.copy(desiredCamPos);
-      camTarget.lerp(desiredLook, Math.min(1, dt * 22));
-      const targetFov = 72 + portraitFovBoost * 0.6 + Math.min(13, absSpeed * 0.16) + (car.isBoosting ? 6 : 0);
-      if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
-        camera.updateProjectionMatrix();
-      }
-      targetRoll = THREE.MathUtils.clamp(-car.steerAngle * Math.min(1, absSpeed / 26) * 0.03, -0.04, 0.04);
-    } else if (cameraMode === 'hood') {
-      // Clean over-the-hood driving cam clear of both Porsche & Camry windshield cowls and fenders
-      desiredCamPos.set(car.x + fwdX * 1.12, 1.22, car.z + fwdZ * 1.12);
-      desiredLook.set(car.x + fwdX * 38, 1.08, car.z + fwdZ * 38);
-      camPos.copy(desiredCamPos);
-      camTarget.lerp(desiredLook, Math.min(1, dt * 18));
-      const targetFov = 68 + portraitFovBoost * 0.65 + Math.min(12, absSpeed * 0.15) + (car.isBoosting ? 5 : 0);
-      if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
-        camera.updateProjectionMatrix();
-      }
-    } else if (cameraMode === 'cockpit') {
-      // US left-hand driver roof-line POV clear of both Porsche & Camry canopies looking over the left hood
-      desiredCamPos.set(
-        car.x + fwdX * 0.36 - rightX * 0.34,
-        1.58,
-        car.z + fwdZ * 0.36 - rightZ * 0.34
-      );
-      desiredLook.set(
-        car.x + fwdX * 34 - rightX * 0.18 + rightX * car.steerAngle * 2.2,
-        1.22,
-        car.z + fwdZ * 34 - rightZ * 0.18 + rightZ * car.steerAngle * 2.2
-      );
-      camPos.copy(desiredCamPos);
-      camTarget.lerp(desiredLook, Math.min(1, dt * 20));
-      const targetFov = 66 + portraitFovBoost * 0.65 + Math.min(10, absSpeed * 0.12) + (car.isBoosting ? 4 : 0);
-      if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
-        camera.updateProjectionMatrix();
-      }
-      targetRoll = THREE.MathUtils.clamp(-car.steerAngle * Math.min(1, absSpeed / 28) * 0.025, -0.035, 0.035);
-    } else if (cameraMode === 'orbit') {
-      // Smooth 360° cinematic showcase & drift cam — great for admiring cars, houses & addresses!
-      const orbitAng = car.heading + Math.PI * 0.78 + elapsed * 0.36;
-      const radius = 7.4 + Math.min(2.0, absSpeed * 0.025);
-      desiredCamPos.set(
-        car.x + Math.sin(orbitAng) * radius,
-        2.35 + Math.sin(elapsed * 0.55) * 0.25,
-        car.z - Math.cos(orbitAng) * radius
-      );
-      desiredLook.set(car.x + fwdX * 1.4, 1.05, car.z + fwdZ * 1.4);
-      if (camPos.distanceToSquared(desiredCamPos) > 1600) {
-        camPos.copy(desiredCamPos);
-        camTarget.copy(desiredLook);
-      } else {
-        camPos.lerp(desiredCamPos, Math.min(1, dt * 7.0));
-        camTarget.lerp(desiredLook, Math.min(1, dt * 11.0));
-      }
-      const targetFov = 54 + portraitFovBoost * 0.7;
-      if (Math.abs(camera.fov - targetFov) > 0.1) {
-        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
-        camera.updateProjectionMatrix();
-      }
-    } else {
-      desiredCamPos.set(car.x - fwdX * 36, 92, car.z - fwdZ * 36);
-      desiredLook.set(car.x + fwdX * 18, 0, car.z + fwdZ * 18);
-      camPos.lerp(desiredCamPos, Math.min(1, dt * 4.5));
-      camTarget.lerp(desiredLook, Math.min(1, dt * 6.5));
-      const aerialFov = 54 + portraitFovBoost * 0.5;
-      if (Math.abs(camera.fov - aerialFov) > 0.1) {
-        camera.fov += (aerialFov - camera.fov) * Math.min(1, dt * 6);
-        camera.updateProjectionMatrix();
-      }
-    }
-
-    camRoll += (targetRoll - camRoll) * Math.min(1, dt * 7);
-    camera.position.copy(camPos);
-    if (!player.active && car.isBoosting && cameraMode !== 'aerial') {
-      camera.position.x += (Math.random() - 0.5) * 0.08;
-      camera.position.y += (Math.random() - 0.5) * 0.06;
-    }
-    camera.lookAt(camTarget);
-    if (Math.abs(camRoll) > 0.0005) {
-      camera.rotateZ(camRoll);
-    }
+    cameraRig.update({
+      dt,
+      elapsed,
+      onFoot: player.active,
+      onCourt: Boolean(player.activeCourt),
+      x: focusX,
+      y: player.active ? player.y : 0,
+      z: focusZ,
+      heading: focusHeading,
+      speed: player.active ? player.speed : car.speed,
+      steerAngle: car.steerAngle,
+      isDrifting: car.isDrifting,
+      isBoosting: car.isBoosting,
+    });
 
     if (gameMode === 'run' && !player.active) {
       runTimer += dt;
@@ -1237,12 +1003,16 @@ async function bootstrap(): Promise<void> {
       if (toastTimer <= 0) toastEl.classList.add('hidden');
     }
 
+    if (player.active) {
+      parkedCarPosScratch.x = car.x;
+      parkedCarPosScratch.z = car.z;
+    }
     minimap.render(
       focusX,
       focusZ,
       focusHeading,
       activeCheckpoint,
-      player.active ? { x: car.x, z: car.z } : null
+      player.active ? parkedCarPosScratch : null
     );
     if (bloomEnabled) {
       composer.render();

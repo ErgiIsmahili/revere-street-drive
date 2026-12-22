@@ -511,8 +511,15 @@ export class CarController {
 
     if ((this.isDrifting || this.isBoosting) && Math.abs(this.speed) > 6 && this.smokeTimer > 0.04) {
       this.smokeTimer = 0;
-      for (const side of [-0.85, 0.85]) {
-        const slot = this.smokePool.find((p) => p.life <= 0);
+      for (let sIdx = 0; sIdx < 2; sIdx++) {
+        const side = sIdx === 0 ? -0.85 : 0.85;
+        let slot: (typeof this.smokePool)[number] | undefined;
+        for (let i = 0; i < this.smokePool.length; i++) {
+          if (this.smokePool[i].life <= 0) {
+            slot = this.smokePool[i];
+            break;
+          }
+        }
         if (!slot) break;
         slot.life = 0.58;
         slot.mesh.visible = true;
@@ -533,7 +540,8 @@ export class CarController {
     // Persistent fading black rubber tire skid marks during drifts!
     if (this.isDrifting && Math.abs(this.speed) > 7 && this.skidTimer > 0.045) {
       this.skidTimer = 0;
-      for (const side of [-0.82, 0.82]) {
+      for (let sIdx = 0; sIdx < 2; sIdx++) {
+        const side = sIdx === 0 ? -0.82 : 0.82;
         const slot = this.skidPool[this.skidCursor];
         this.skidCursor = (this.skidCursor + 1) % this.skidPool.length;
         slot.life = 8.0;

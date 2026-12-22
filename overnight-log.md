@@ -5,7 +5,7 @@
 ## Roadmap Queue
 - [x] **Cycle 1:** Telemetry (`?bench=1` / `window.__revereBench`) & Playwright multi-spot benchmark harness (`scripts/bench.py`, `benchmark.json`)
 - [x] **Cycle 2:** Spatial chunking (`250m–350m` grid) + shadow-frustum culling + NPC/traffic/brand distance culling & geometry sharing
-- [ ] **Cycle 3:** Monolith refactoring (`cityBuilder.ts` & `main.ts` modularization) + per-frame GC elimination + bug fixes
+- [x] **Cycle 3:** Monolith refactoring (`cityBuilder.ts` & `main.ts` modularization) + per-frame GC elimination + bug fixes
 - [ ] **Cycle 4:** Startup speedup (`willReadFrequently`, unused bumpMap removal, faster normal baking) + Graphics Quality Presets (`Low / Medium / High / Ultra`)
 - [ ] **Cycle 5:** GLTF/GLB Asset Pipeline (`AssetManager.ts` with `GLTFLoader` + `DRACOLoader` + `MeshoptDecoder` + Instanced GLB helper) + curated CC0 `.glb` models in `public/models/` with procedural fallbacks
 - [ ] **Cycle 6:** Next-Gen Lighting, HDRI PMREM environment, physical coastal Rayleigh/Mie sky & aerial haze, tight player-locked PCFSoft shadows, cobra-head streetlights & auto-fading beacons
@@ -57,3 +57,19 @@
   - `jsHeap`: **195.4 → 190.0 MB** | `bundle`: **3,630.6 kB** JS
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Next Recommended Task:** **Cycle 3 — Monolith Refactor & GC Elimination** (extract `spatialGrid.ts`, `inputManager.ts`, `cameraRig.ts`, eliminate per-call `new Set()` / string keys in collision lookups, fix stale district pill on fast travel).
+
+---
+
+## Cycle 3 — Monolith Refactor, Zero-GC Collision & Bug Fixes
+- **Status:** PASS
+- **Changes:**
+  - Extracted [`src/game/spatialGrid.ts`](src/game/spatialGrid.ts) (`SpatialColliderGrid`, `RoadClearanceGrid`) out of `cityBuilder.ts` (-365 lines from `cityBuilder.ts`), replacing string cell keys with integer-packed keys and replacing per-call `new Set()` allocations with monotonic `queryStamp` + reusable `CircleCollisionResult`.
+  - Extracted [`src/game/cameraRig.ts`](src/game/cameraRig.ts) (`CameraRig`) and [`src/game/inputManager.ts`](src/game/inputManager.ts) (`InputManager`) out of `main.ts` (-230 lines from `main.ts`) with dynamic court-camera override hook ready for Basketball & Tennis.
+  - Eliminated per-frame `.find()` closure and array allocations in [`src/game/carController.ts`](src/game/carController.ts) and scratch-allocated on-foot/minimap objects in [`src/main.ts`](src/main.ts).
+  - Fixed stale district HUD pill on fast travel & `?bench=1` landmark teleport (`Beach Street Houses • Central Revere` verified via screenshot).
+- **Metrics (Cycle 2 → Cycle 3):**
+  - `avgDrawCalls`: **1,023.8 → 1,001.0** | `avgTriangles`: **419,304 → 414,837**
+  - `wallLoadMs`: **51,768 → 49,790 ms** (`startupMs`: `43,292 → 41,250 ms`)
+  - `geometries`: **1,278 → 1,274** | `textures`: **257** | `jsHeap`: **190.6 MB**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Next Recommended Task:** **Cycle 4 — Startup Speedup & Graphics Quality Presets** (`willReadFrequently: true` on all procedural Canvas2D contexts, unrolled Sobel normal-map baking, drop unused `bumpMap` CanvasTexture, add `Low / Medium / High / Ultra` presets with auto-detection & UI selector).
