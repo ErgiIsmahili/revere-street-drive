@@ -44,6 +44,7 @@ import {
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
 import { buildRevereHeroLandmarks, isHeroLandmarkFootprint } from './heroLandmarks';
+import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { buildRevereParkingLots, REVERE_PARKING_LOTS } from './parkingBuilder';
 import { NPC_CAR_FLEET, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
@@ -95,6 +96,7 @@ export interface CityWorld {
   getWalkSurfaceY: (x: number, z: number) => number;
   basketballCourts: BuiltBasketballCourt[];
   tennisCourts: BuiltTennisCourt[];
+  blueLine: BlueLineSystem;
   parkedCars: ParkedCarSpot[];
   queryTrafficControl: (x: number, z: number, ux: number, uz: number) => TrafficControlState;
   aerialGround: THREE.Mesh;
@@ -2166,7 +2168,10 @@ function buildRevereBeachPavilions(
   }
 
   const railBuf = createBuffers();
-  for (const seg of REVERE_CITY.railways) {
+  for (let rIdx = 0; rIdx < REVERE_CITY.railways.length; rIdx++) {
+    // Real MBTA Blue Line ballast, ties, steel rails, overhead catenary & stations are built by BlueLineSystem
+    if (BLUE_LINE_RAILWAY_INDICES.has(rIdx)) continue;
+    const seg = REVERE_CITY.railways[rIdx];
     for (let i = 0; i < seg.length - 1; i++) {
       const a = seg[i];
       const b = seg[i + 1];
@@ -2195,32 +2200,6 @@ function buildRevereBeachPavilions(
         new THREE.MeshStandardMaterial({ color: 0x5c6470, roughness: 0.5, metalness: 0.65 })
       )
     );
-  }
-
-  // MBTA Blue Line stations: Wonderland, Revere Beach, Beachmont
-  const mbtaBlue = new THREE.MeshStandardMaterial({ color: 0x003da5, roughness: 0.4 });
-  const stationSteel = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.45, metalness: 0.5 });
-  const stationGeo: [number, number, number][] = [
-    [42.4134, -70.9917, -0.18], // Wonderland Station
-    [42.4078, -70.9926, 0.08], // Revere Beach Station
-    [42.3975, -70.9923, 0.16], // Beachmont Station
-  ];
-  for (const [lat, lng, rot] of stationGeo) {
-    const { x: sx, z: sz } = latLngToWorld(lat, lng);
-    const canopy = new THREE.Group();
-    canopy.position.set(sx, 0, sz);
-    canopy.rotation.y = rot;
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(10, 0.45, 34), stationSteel);
-    roof.position.y = 5.4;
-    const band = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.55, 34.2), mbtaBlue);
-    band.position.y = 5.05;
-    canopy.add(roof, band);
-    for (let z = -12; z <= 12; z += 8) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), stationSteel);
-      pillar.position.set(0, 2.6, z);
-      canopy.add(pillar);
-    }
-    parent.add(canopy);
   }
 }
 
@@ -3751,7 +3730,8 @@ function buildHeroStreetClutter(
 function buildAuditedFencesAndBarriers(
   parent: THREE.Group,
   collider: SpatialColliderGrid,
-  chunkMgr: SpatialChunkManager
+  chunkMgr: SpatialChunkManager,
+  isInsideRailEnvelope?: (x: number, z: number) => boolean
 ): void {
   const fences = REVERE_CITY.fences;
   if (!fences || fences.length === 0) return;
@@ -3789,6 +3769,11 @@ function buildAuditedFencesAndBarriers(
         (kind === 0 || kind === 1) &&
         (isNearBasketballCourt(mx, mz, 7.5) || isNearTennisCourt(mx, mz, 5.5))
       ) {
+        continue;
+      }
+
+      // Keep MBTA Blue Line double tracks and all 4 station platforms clear of misaligned OSM corridor fences
+      if (isInsideRailEnvelope && (isInsideRailEnvelope(mx, mz) || isInsideRailEnvelope(ax, az) || isInsideRailEnvelope(bx, bz))) {
         continue;
       }
 
@@ -4359,6 +4344,8 @@ export async function buildRevereWorld(
 
   for (const b of REVERE_CITY.buildings) {
     if (b.a === 9) continue;
+    // Skip legacy OSM station-overpass boxes that extrude solidly across the Blue Line tracks
+    if (isObstructingBlueLineCorridor(b.p)) continue;
 
     if (!isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b)) {
       const styleIdx = pickFacadeStyle(b);
@@ -4612,7 +4599,11 @@ export async function buildRevereWorld(
     shadowDist: 105,
   });
 
+  const blueLine = new BlueLineSystem(group, roadGrid, collider, chunkMgr, lampGlowMaterial);
+
   const getWalkSurfaceY = (x: number, z: number): number => {
+    const blY = blueLine.getWalkSurfaceY(x, z);
+    if (blY !== null) return blY;
     for (const c of parksAndCourts.courts) {
       const dx = x - c.x;
       const dz = z - c.z;
@@ -4698,7 +4689,9 @@ export async function buildRevereWorld(
     chunkMgr,
     parkingLots.isInsideParkingLot
   );
-  buildAuditedFencesAndBarriers(group, collider, chunkMgr);
+  buildAuditedFencesAndBarriers(group, collider, chunkMgr, (x, z) =>
+    blueLine.isInsideStationOrTrackEnvelope(x, z)
+  );
 
   const beaconsGroup = buildLandmarkBeacons();
   group.add(beaconsGroup);
@@ -4753,6 +4746,7 @@ export async function buildRevereWorld(
     activeTimeOfDay = time;
     streetDetails.setTimeOfDay(time);
     heroLandmarks.setTimeOfDay(time);
+    blueLine.setTimeOfDay(time);
     const emitLevel = time === 'night' ? 1.55 : time === 'golden' ? 0.62 : 0.08;
     for (const mat of buildingMaterials) {
       mat.emissiveIntensity = emitLevel;
@@ -4832,6 +4826,7 @@ export async function buildRevereWorld(
     getWalkSurfaceY,
     basketballCourts: parksAndCourts.courts,
     tennisCourts: parksAndCourts.tennisCourts,
+    blueLine,
     parkedCars,
     queryTrafficControl: trafficSignals.queryControl,
     aerialGround,

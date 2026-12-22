@@ -1413,5 +1413,108 @@ body.on-court .toast-banner {
   border-color: rgba(34, 211, 238, 0.45);
 }
 
+/* MBTA Blue Line Station & Rider HUD */
+.blueline-hud {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 36;
+  pointer-events: auto;
+  max-width: calc(100vw - 24px);
+}
+
+.blueline-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(9, 17, 32, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(59, 130, 246, 0.55);
+  box-shadow: 0 8px 28px rgba(0, 28, 84, 0.45);
+  color: #f8fafc;
+}
+
+.blueline-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #003da5;
+  border: 2px solid #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.blueline-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.blueline-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.blueline-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #93c5fd;
+  white-space: nowrap;
+}
+
+.blueline-action-btn,
+.blueline-alt-btn {
+  appearance: none;
+  border: none;
+  border-radius: var(--radius-pill);
+  padding: 6px 12px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.blueline-action-btn {
+  background: #003da5;
+  color: #ffffff;
+  border: 1px solid rgba(191, 219, 254, 0.5);
+}
+
+.blueline-action-btn:hover {
+  background: #1d4ed8;
+  transform: translateY(-1px);
+}
+
+.blueline-action-btn.stop-req {
+  background: #d97706;
+}
+
+.blueline-alt-btn {
+  background: rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.blueline-alt-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+
 
 

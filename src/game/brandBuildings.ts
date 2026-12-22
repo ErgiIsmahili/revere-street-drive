@@ -3116,120 +3116,19 @@ export function buildBrandedBuildings(parent: THREE.Group): void {
 }
 
 /**
- * Generates an authentic MBTA Blue Line station sign texture with the iconic white-on-black 'T' roundel!
- */
-function createMbtaStationSignTexture(stationName: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.fillStyle = '#003da5'; // Official MBTA Blue Line cobalt blue
-  ctx.fillRect(0, 0, 512, 128);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 108, 512, 12);
-
-  // Iconic MBTA circular 'T' roundel on left
-  ctx.beginPath();
-  ctx.arc(64, 58, 40, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = '#111827';
-  ctx.stroke();
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(36, 36, 56, 13);
-  ctx.fillRect(57, 46, 14, 44);
-
-  // Station name in bold Helvetica/Arial
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '800 38px "Helvetica Neue", Arial, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(stationName.toUpperCase(), 120, 48, 376);
-  ctx.font = '700 18px "Helvetica Neue", Arial, sans-serif';
-  ctx.fillStyle = '#bfdbfe';
-  ctx.fillText('MBTA BLUE LINE · BOWDOIN — WONDERLAND', 122, 86, 370);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
  * Builds missing real-world Revere landmarks caught in the MassDOT / MBTA corridor audit:
- * - MBTA Blue Line Wonderland Station + glazed pedestrian skybridge over Ocean Ave
- * - MBTA Blue Line Revere Beach Station & Beachmont Station canopies + headhouses
  * - Alden A. Mills Point of Pines Fire Station (140 Lynnway)
  * - Hampton Inn Boston-Logan (230 Lee Burbank Hwy)
+ * (MBTA Blue Line tracks, overhead catenary & stations are built in blueLine.ts!)
  */
 function buildMissingRevereLandmarks(parent: THREE.Group): void {
-  const steelMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
   const whiteSteelMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
   const blueLineMat = new THREE.MeshLambertMaterial({ color: 0x003da5 });
   const glassBlueMat = new THREE.MeshLambertMaterial({ color: 0x7dd3fc });
-  const concreteMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
   const brickRedMat = new THREE.MeshLambertMaterial({ color: 0x8f342b });
   const bayRedMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
 
-  // 1. MBTA Blue Line Stations at official MassDOT/MBTA coordinates
-  const mbtaStations: { name: string; x: number; z: number; rotY: number; len: number }[] = [
-    // Wonderland's tied-arch footbridge over Ocean Ave is built in heroLandmarks.ts
-    { name: 'Wonderland', x: 294.4, z: 670.5, rotY: 0.14, len: 46 },
-    { name: 'Revere Beach', x: 223.0, z: 1301.0, rotY: 0.08, len: 36 },
-    { name: 'Beachmont', x: 226.0, z: 2462.0, rotY: 0.22, len: 34 },
-  ];
-
-  for (const st of mbtaStations) {
-    const g = new THREE.Group();
-    g.position.set(st.x, 0, st.z);
-    g.rotation.y = st.rotY;
-
-    // Concrete elevated boarding platform
-    const platform = new THREE.Mesh(new THREE.BoxGeometry(10.5, 1.25, st.len), concreteMat);
-    platform.position.set(0, 0.62, 0);
-    g.add(platform);
-
-    // Glass & brick station headhouse at north/front end
-    const headhouse = new THREE.Mesh(new THREE.BoxGeometry(12.2, 5.4, 11.5), brickRedMat);
-    headhouse.position.set(0, 2.7, -st.len * 0.36);
-    const headGlass = new THREE.Mesh(new THREE.BoxGeometry(12.4, 3.2, 7.6), glassBlueMat);
-    headGlass.position.set(0, 2.5, -st.len * 0.36);
-    const fascia = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.9, 12.0), blueLineMat);
-    fascia.position.set(0, 5.65, -st.len * 0.36);
-    g.add(headhouse, headGlass, fascia);
-
-    // Sweeping steel & skylight platform canopy
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.36, st.len), whiteSteelMat);
-    canopy.position.set(0, 5.35, 0);
-    const skylight = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.44, st.len - 4), glassBlueMat);
-    skylight.position.set(0, 5.45, 0);
-    const blueStripe = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.32, st.len + 0.1), blueLineMat);
-    blueStripe.position.set(0, 5.05, 0);
-    g.add(canopy, skylight, blueStripe);
-
-    // Structural platform canopy columns
-    for (let zOff = -st.len * 0.42; zOff <= st.len * 0.42; zOff += 8.5) {
-      for (const side of [-4.2, 4.2]) {
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 4.2, 6), steelMat);
-        col.position.set(side, 3.2, zOff);
-        g.add(col);
-      }
-    }
-
-    // Authentic MBTA Blue Line 'T' station signage on both east/west sides
-    const signTex = createMbtaStationSignTexture(st.name);
-    const signMat = new THREE.MeshBasicMaterial({ map: signTex });
-    for (const side of [-1, 1]) {
-      const sb = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 2.2), signMat);
-      sb.position.set(side * 6.5, 4.7, -st.len * 0.36);
-      sb.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-      g.add(sb);
-    }
-
-    parent.add(g);
-  }
-
-  // 2. Alden A. Mills Point of Pines Fire Station (140 Lynnway / Alden Ave — missing in OSM footprints!)
+  // 1. Alden A. Mills Point of Pines Fire Station (140 Lynnway / Alden Ave — missing in OSM footprints!)
   {
     const fg = new THREE.Group();
     fg.position.set(2229, 0, -2282);

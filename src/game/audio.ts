@@ -337,6 +337,27 @@ export class DrivingAudio {
     }
   }
 
+  /** Authentic MBTA Blue Line 3-tone door / station arrival chime. */
+  public playMbtaChime(): void {
+    if (!this.enabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const freqs = [659.25, 523.25, 392.0]; // E5 -> C5 -> G4
+    freqs.forEach((f, i) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'sine';
+      const t0 = now + i * 0.22;
+      osc.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(0.0005, t0);
+      g.gain.linearRampToValueAtTime(0.065, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.34);
+      osc.connect(g);
+      g.connect(this.ctx!.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.36);
+    });
+  }
+
   public playSirenChirp(): void {
     if (!this.enabled || !this.ctx) return;
     const now = this.ctx.currentTime;

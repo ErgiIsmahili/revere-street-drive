@@ -28,6 +28,10 @@ export interface BenchHooks {
   enterOnFootAt: (x: number, z: number, heading?: number) => void;
   exitOnFoot: () => void;
   getPosition: () => { x: number; z: number; heading: number; onFoot: boolean };
+  boardBlueLine?: (trainIdx?: number) => boolean;
+  cycleBlueLineCam?: () => string;
+  exitBlueLine?: () => void;
+  getBlueLineRideState?: () => unknown;
 }
 
 export interface RevereBenchApi {
@@ -43,6 +47,10 @@ export interface RevereBenchApi {
   setQuality: (q: string) => void;
   enterOnFootAt: (x: number, z: number, heading?: number) => void;
   exitOnFoot: () => void;
+  boardBlueLine: (trainIdx?: number) => boolean;
+  cycleBlueLineCam: () => string;
+  exitBlueLine: () => void;
+  getBlueLineRideState: () => unknown;
 }
 
 declare global {
@@ -102,6 +110,10 @@ export class BenchTelemetry {
       setQuality: (q) => hooks.setQuality?.(q),
       enterOnFootAt: (x, z, heading = 0) => hooks.enterOnFootAt(x, z, heading),
       exitOnFoot: () => hooks.exitOnFoot(),
+      boardBlueLine: (trainIdx = 0) => hooks.boardBlueLine?.(trainIdx) ?? false,
+      cycleBlueLineCam: () => hooks.cycleBlueLineCam?.() ?? 'chase',
+      exitBlueLine: () => hooks.exitBlueLine?.(),
+      getBlueLineRideState: () => hooks.getBlueLineRideState?.() ?? null,
     };
 
     window.__revereBench = api;

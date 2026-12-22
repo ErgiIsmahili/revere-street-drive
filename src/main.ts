@@ -387,6 +387,12 @@ async function bootstrap(): Promise<void> {
   const tennisPowerNeedle = document.getElementById('tennis-power-needle')!;
   const tennisCalloutEl = document.getElementById('tennis-callout')!;
 
+  const blueLineHud = document.getElementById('blueline-hud')!;
+  const blueLineTitleEl = document.getElementById('blueline-title')!;
+  const blueLineSubEl = document.getElementById('blueline-sub')!;
+  const btnBlueLineAction = document.getElementById('btn-blueline-action')!;
+  const btnBlueLineAlt = document.getElementById('btn-blueline-alt')!;
+
   let toastTimer = 0;
   const showToast = (msg: string, duration = 2.8) => {
     toastEl.textContent = msg;
@@ -525,9 +531,54 @@ async function bootstrap(): Promise<void> {
   };
 
   const cycleCamera = () => {
+    if (world.blueLine.isRiding) {
+      const view = world.blueLine.cycleRideCamera();
+      const label =
+        view === 'cab' ? 'Operator Cab View' : view === 'window' ? 'Passenger Window' : 'Rail Chase';
+      showToast(`🚇 Blue Line Cam: ${label}`, 1.6);
+      return;
+    }
     const next = cameraRig.cycleMode();
     applyCameraMode(next);
     showToast(`Camera: ${CAMERA_META[next].label}`, 1.4);
+  };
+
+  const boardBlueLineTrain = (trainIdx: number) => {
+    if (!player.active) {
+      car.vx = 0;
+      car.vz = 0;
+      car.speed = 0;
+      audio.silenceEngine();
+      player.exitCar(car.x, car.z, car.heading, world.collider);
+    }
+    tennis.exitCourt();
+    hoopsHud.classList.add('hidden');
+    tennisHud.classList.add('hidden');
+    if (world.blueLine.boardTrain(trainIdx)) {
+      player.setAvatarVisible(false);
+      audio.playMbtaChime();
+      const rs = world.blueLine.getRideState();
+      syncOnFootUi(false, false);
+      showToast(
+        `🚇 Boarded MBTA Blue Line → ${rs?.destination ?? 'WONDERLAND'}! Press C for Cab View, E at a station to exit.`,
+        3.6
+      );
+    }
+  };
+
+  const handleBlueLineExitPress = (forceNow = false) => {
+    const res = world.blueLine.requestOrExitTrain(forceNow);
+    if (res.exited && res.pose) {
+      player.placeAt(res.pose.x, res.pose.y, res.pose.z, res.pose.heading);
+      cameraRig.snapTo(res.pose.x, res.pose.z, res.pose.heading);
+      audio.playMbtaChime();
+      syncOnFootUi(false, false);
+      showToast(`🚇 Stepped off at ${res.pose.stationName} Station!`, 2.8);
+    } else if (res.stopRequested) {
+      showToast('🔔 Stop Requested — Doors will open at the next Blue Line station!', 2.8);
+    } else {
+      showToast('Stop Request cleared — Staying onboard!', 2.0);
+    }
   };
 
   const setGameMode = (mode: GameMode) => {
@@ -535,6 +586,11 @@ async function bootstrap(): Promise<void> {
     btnRoam.classList.toggle('active', mode === 'roam');
     btnRun.classList.toggle('active', mode === 'run');
     if (mode === 'run') {
+      if (world.blueLine.isRiding) {
+        world.blueLine.forceExitSilent();
+        player.enterCar();
+        syncOnFootUi(false, false);
+      }
       cpIndex = 1;
       runTimer = 0;
       runScore = 0;
@@ -555,11 +611,12 @@ async function bootstrap(): Promise<void> {
 
   const syncOnFootUi = (onCourt = false, onTennis = false, onDefense = false) => {
     const onFoot = player.active;
+    const ridingT = world.blueLine.isRiding;
     const inSport = onCourt || onTennis;
     document.body.classList.toggle('on-foot', onFoot);
     document.body.classList.toggle('on-court', onFoot && inSport);
     btnExitCar.classList.toggle('on-foot', onFoot);
-    btnExitCar.textContent = onFoot ? 'Enter Car' : 'Walk';
+    btnExitCar.textContent = ridingT ? 'Exit T' : onFoot ? 'Enter Car' : 'Walk';
     touchGasBtn.textContent = onFoot ? 'MOVE' : 'GAS';
     touchBrakeBtn.textContent = onFoot ? 'BACK' : 'REV';
     touchBoostBtn.textContent = onFoot
@@ -583,14 +640,17 @@ async function bootstrap(): Promise<void> {
         : 'Jump'
       : 'Drift';
     touchDriftBtn.classList.toggle('touch-shoot-btn', onFoot && inSport);
-    if (onFoot) {
+    if (ridingT) {
+      desktopHintsEl.innerHTML =
+        '<span><kbd>C</kbd> Rail Cam (Chase / Cab / Window)</span><span><kbd>E</kbd> Request Stop / Exit at Station</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span>';
+    } else if (onFoot) {
       desktopHintsEl.innerHTML = onTennis
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Topspin / Serve</span><span><kbd>X</kbd> Drop Slice</span><span><kbd>Q</kbd> Lob</span><span><kbd>V</kbd> Diving Lunge</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>E</kbd> Car</span>'
         : onCourt && onDefense
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> 2K Intense D</span><span><kbd>Q</kbd> Steal</span><span><kbd>Space</kbd> Block</span><span><kbd>X</kbd> Closeout</span><span><kbd>V</kbd> Rebound</span><span><kbd>E</kbd> Car</span>'
         : onCourt
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Cross</span><span><kbd>X</kbd> Step-Back</span><span><kbd>V</kbd> 360 Spin</span><span><kbd>B</kbd> Pump Fake</span><span><kbd>Shift</kbd> Turbo</span><span><kbd>E</kbd> Car</span>'
-        : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Enter Car</span>';
+        : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Car / Board T</span>';
     } else {
       desktopHintsEl.innerHTML =
         '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span><span><kbd>H</kbd> Horn</span>';
@@ -598,8 +658,19 @@ async function bootstrap(): Promise<void> {
   };
 
   const toggleOnFoot = () => {
+    if (world.blueLine.isRiding) {
+      handleBlueLineExitPress(false);
+      return;
+    }
     if (player.active) {
+      // If standing at a Blue Line station with a boarding train (and not right beside your car), board the T!
       const distOwnCar = Math.hypot(player.x - car.x, player.z - car.z);
+      const prox = world.blueLine.getStationProximity(player.x, player.z);
+      if (prox && prox.boardingTrainIdx >= 0 && distOwnCar > 4.5) {
+        boardBlueLineTrain(prox.boardingTrainIdx);
+        return;
+      }
+
       let enteredParkedMsg = 'Back in the driver seat!';
       if (distOwnCar > 5.2) {
         let bestSpot: (typeof world.parkedCars)[number] | null = null;
@@ -656,13 +727,19 @@ async function bootstrap(): Promise<void> {
         }
       }
     }
+    const blProx = world.blueLine.getStationProximity(player.x, player.z);
     syncOnFootUi(Boolean(player.activeCourt));
-    if (player.activeCourt) {
+    if (blProx) {
+      showToast(
+        `🚇 Near ${blProx.station.name} MBTA Blue Line Station! Walk onto the platform to ride the T!`,
+        3.2
+      );
+    } else if (player.activeCourt) {
       showToast(`🏀 On ${player.activeCourt.name}! Hold SPACE or 🏀 SHOOT to shoot!`, 3.2);
     } else if (nearestCourtDist < 90) {
       showToast(`On foot! Walk ${Math.round(nearestCourtDist)}m to ${nearestCourtName} to play basketball!`, 3.2);
     } else {
-      showToast('On foot! Explore Revere or Jump ▾ to a 🏀 basketball court!', 2.8);
+      showToast('On foot! Explore Revere or Jump ▾ to a 🏀 basketball court or 🚇 T station!', 2.8);
     }
   };
 
@@ -672,6 +749,9 @@ async function bootstrap(): Promise<void> {
     btn.className = 'travel-item';
     btn.innerHTML = `<span class="travel-item-title">${lm.name}</span><span class="travel-item-sub">${lm.blurb}</span>`;
     btn.addEventListener('click', () => {
+      if (world.blueLine.isRiding) {
+        world.blueLine.forceExitSilent();
+      }
       if (player.active) {
         player.enterCar();
         tennis.exitCourt();
@@ -690,12 +770,45 @@ async function bootstrap(): Promise<void> {
         showToast(`${lm.name} — Tap "Walk" (or press E) to step out & hoop!`, 3.4);
       } else if (lm.name.includes('🎾')) {
         showToast(`${lm.name} — Tap "Walk" (or press E) and step onto the court to serve!`, 3.4);
+      } else if (lm.name.includes('🚇')) {
+        showToast(`${lm.name} — Tap "Walk" (or press E) to walk onto the platform & ride the Blue Line!`, 3.6);
       } else {
         showToast(`Jumped to ${lm.name}`);
       }
     });
     travelList.appendChild(btn);
   }
+
+  btnBlueLineAction.addEventListener('click', () => {
+    if (world.blueLine.isRiding) {
+      handleBlueLineExitPress(false);
+      return;
+    }
+    const px = player.active ? player.x : car.x;
+    const pz = player.active ? player.z : car.z;
+    const prox = world.blueLine.getStationProximity(px, pz);
+    if (!prox) return;
+    if (prox.boardingTrainIdx >= 0) {
+      boardBlueLineTrain(prox.boardingTrainIdx);
+    } else {
+      world.blueLine.summonTrainToStation(prox.station.id);
+      showToast(`🚇 Next Blue Line train approaching ${prox.station.name} Station!`, 2.6);
+    }
+  });
+
+  btnBlueLineAlt.addEventListener('click', () => {
+    if (world.blueLine.isRiding) {
+      cycleCamera();
+      return;
+    }
+    const px = player.active ? player.x : car.x;
+    const pz = player.active ? player.z : car.z;
+    const prox = world.blueLine.getStationProximity(px, pz);
+    if (prox) {
+      world.blueLine.summonTrainToStation(prox.station.id);
+      showToast(`🚇 Blue Line train pulling into ${prox.station.name} now!`, 2.6);
+    }
+  });
 
   btnRoam.addEventListener('click', () => setGameMode('roam'));
   btnRun.addEventListener('click', () => setGameMode('run'));
@@ -1013,6 +1126,7 @@ async function bootstrap(): Promise<void> {
     teleportToLandmark: (id: string) => {
       const lm = REVERE_LANDMARKS.find((l) => l.id === id);
       if (!lm) return false;
+      if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
       if (player.active) {
         player.enterCar();
         tennis.exitCourt();
@@ -1029,6 +1143,7 @@ async function bootstrap(): Promise<void> {
       return true;
     },
     teleportTo: (x: number, z: number, heading = 0) => {
+      if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
       if (player.active) {
         player.enterCar();
         tennis.exitCourt();
@@ -1053,6 +1168,7 @@ async function bootstrap(): Promise<void> {
     },
     getQuality: () => currentQuality,
     enterOnFootAt: (x: number, z: number, heading = 0) => {
+      if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
       car.vx = 0;
       car.vz = 0;
       car.speed = 0;
@@ -1062,22 +1178,42 @@ async function bootstrap(): Promise<void> {
       }
       player.x = x;
       player.z = z;
+      player.y = world.getWalkSurfaceY(x, z);
       player.heading = heading;
       syncOnFootUi(Boolean(player.activeCourt));
     },
     exitOnFoot: () => {
+      if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
       if (player.active) {
         player.enterCar();
         hoopsHud.classList.add('hidden');
         syncOnFootUi(false);
       }
     },
-    getPosition: () => ({
-      x: Math.round((player.active ? player.x : car.x) * 10) / 10,
-      z: Math.round((player.active ? player.z : car.z) * 10) / 10,
-      heading: Math.round((player.active ? player.heading : car.heading) * 1000) / 1000,
-      onFoot: player.active,
-    }),
+    getPosition: () => {
+      const rs = world.blueLine.getRideState();
+      if (rs) {
+        return {
+          x: Math.round(rs.x * 10) / 10,
+          z: Math.round(rs.z * 10) / 10,
+          heading: Math.round(rs.heading * 1000) / 1000,
+          onFoot: true,
+        };
+      }
+      return {
+        x: Math.round((player.active ? player.x : car.x) * 10) / 10,
+        z: Math.round((player.active ? player.z : car.z) * 10) / 10,
+        heading: Math.round((player.active ? player.heading : car.heading) * 1000) / 1000,
+        onFoot: player.active,
+      };
+    },
+    boardBlueLine: (trainIdx = 0) => {
+      boardBlueLineTrain(trainIdx);
+      return world.blueLine.isRiding;
+    },
+    cycleBlueLineCam: () => world.blueLine.cycleRideCamera(),
+    exitBlueLine: () => handleBlueLineExitPress(true),
+    getBlueLineRideState: () => world.blueLine.getRideState(),
   });
 
   const tick = (now: number) => {
@@ -1097,7 +1233,11 @@ async function bootstrap(): Promise<void> {
         ? { x: runCourse[cpIndex].x, z: runCourse[cpIndex].z }
         : null;
 
-    if (player.active) {
+    if (world.blueLine.isRiding) {
+      car.update(dt, elapsed, idleDriveInputs, world.collider, null);
+      hoopsHud.classList.add('hidden');
+      tennisHud.classList.add('hidden');
+    } else if (player.active) {
       car.update(dt, elapsed, idleDriveInputs, world.collider, null);
       onFootInputScratch.forward = inputs.forward;
       onFootInputScratch.backward = inputs.backward;
@@ -1227,9 +1367,74 @@ async function bootstrap(): Promise<void> {
       }
     }
 
-    const focusX = player.active ? player.x : car.x;
-    const focusZ = player.active ? player.z : car.z;
-    const focusHeading = player.active ? player.heading : car.heading;
+    const preX = player.active ? player.x : car.x;
+    const preZ = player.active ? player.z : car.z;
+    const blueLineRes = world.blueLine.update(dt, preX, preZ);
+    if (blueLineRes.chimeTriggered) {
+      audio.playMbtaChime();
+    }
+    if (blueLineRes.autoDisembark) {
+      const p = blueLineRes.autoDisembark;
+      player.placeAt(p.x, p.y, p.z, p.heading);
+      cameraRig.snapTo(p.x, p.z, p.heading);
+      syncOnFootUi(false, false);
+      showToast(`🚇 Arrived at ${p.stationName} Station — Stepped onto platform!`, 3.2);
+    }
+
+    const rideState = world.blueLine.getRideState();
+    if (rideState) {
+      player.x = rideState.x;
+      player.y = rideState.y;
+      player.z = rideState.z;
+      player.heading = rideState.heading;
+    }
+
+    const focusX = rideState ? rideState.x : player.active ? player.x : car.x;
+    const focusZ = rideState ? rideState.z : player.active ? player.z : car.z;
+    const focusHeading = rideState ? rideState.heading : player.active ? player.heading : car.heading;
+
+    if (rideState) {
+      blueLineHud.classList.remove('hidden');
+      const dirLabel = rideState.direction === 'outbound' ? 'OUTBOUND' : 'INBOUND';
+      blueLineTitleEl.textContent = `MBTA BLUE LINE · ${dirLabel} → ${rideState.destination}`;
+      blueLineSubEl.textContent = rideState.doorsOpen
+        ? `DOORS OPEN · ${rideState.atStationName?.toUpperCase()} STATION`
+        : `NEXT STOP: ${rideState.nextStationName.toUpperCase()} · ${rideState.nextStationDistM}m`;
+      btnBlueLineAction.textContent = rideState.doorsOpen
+        ? '🚶 Exit Station (E)'
+        : rideState.stopRequested
+        ? '🔔 Stop Requested'
+        : '🔔 Request Stop (E)';
+      btnBlueLineAction.classList.toggle('stop-req', rideState.stopRequested && !rideState.doorsOpen);
+      btnBlueLineAlt.classList.remove('hidden');
+      btnBlueLineAlt.textContent =
+        rideState.camView === 'cab'
+          ? '🎥 Cab View (C)'
+          : rideState.camView === 'window'
+          ? '🎥 Window (C)'
+          : '🎥 Rail Cam (C)';
+    } else if (!player.activeCourt && !tennis.activeCourt) {
+      const prox = world.blueLine.getStationProximity(focusX, focusZ);
+      if (prox && (player.active || prox.distM < 34)) {
+        blueLineHud.classList.remove('hidden');
+        blueLineTitleEl.textContent = `🚇 ${prox.station.shortName} · MBTA BLUE LINE`;
+        const outEta = prox.nextOutboundSec === 0 ? 'BOARDING' : `${prox.nextOutboundSec}s`;
+        const inEta = prox.nextInboundSec === 0 ? 'BOARDING' : `${prox.nextInboundSec}s`;
+        blueLineSubEl.textContent = `→ WONDERLAND: ${outEta}  ·  → BOWDOIN: ${inEta}`;
+        btnBlueLineAction.classList.remove('stop-req');
+        if (prox.boardingTrainIdx >= 0) {
+          btnBlueLineAction.textContent = player.active ? '🚇 Board Train (E)' : '🚇 Board Train';
+          btnBlueLineAlt.classList.add('hidden');
+        } else {
+          btnBlueLineAction.textContent = '⚡ Call Next Train';
+          btnBlueLineAlt.classList.add('hidden');
+        }
+      } else {
+        blueLineHud.classList.add('hidden');
+      }
+    } else {
+      blueLineHud.classList.add('hidden');
+    }
 
     if (player.active) {
       traffic.update(dt, focusX, focusZ, world.queryTrafficControl);
@@ -1242,8 +1447,8 @@ async function bootstrap(): Promise<void> {
       elapsed,
       currentWeather === 'rain' ? 1.0 : 0,
       livingAudio.nearestJetDistM,
-      livingAudio.nearestTrainDistM,
-      livingAudio.trainMoving,
+      blueLineRes.nearestTrainDistM,
+      blueLineRes.trainMoving,
       livingAudio.nearestSeagullDistM
     );
 
@@ -1269,11 +1474,14 @@ async function bootstrap(): Promise<void> {
       y: player.active ? player.y : 0,
       z: focusZ,
       heading: focusHeading,
-      speed: player.active ? player.speed : car.speed,
+      speed: rideState ? rideState.speedMps : player.active ? player.speed : car.speed,
       steerAngle: car.steerAngle,
       isDrifting: car.isDrifting,
       isBoosting: car.isBoosting,
-      override: tennis.getCameraOverride() ?? player.getCameraOverride(),
+      override:
+        world.blueLine.getRideCameraOverride() ??
+        tennis.getCameraOverride() ??
+        player.getCameraOverride(),
     });
 
     if (gameMode === 'run' && !player.active) {
@@ -1313,7 +1521,15 @@ async function bootstrap(): Promise<void> {
       }
     }
 
-    if (player.active) {
+    if (rideState) {
+      const trainMph = Math.round(rideState.speedMps * 2.237);
+      speedEl.textContent = String(trainMph);
+      gearEl.textContent = 'BL';
+      boostBar.style.width = `${Math.min(100, Math.round((trainMph / 45) * 100))}%`;
+      driftPill.classList.add('hidden');
+      camBadge.textContent =
+        rideState.camView === 'cab' ? 'CAB' : rideState.camView === 'window' ? 'WINDOW' : 'RAIL';
+    } else if (player.active) {
       const walkMph = Math.round(Math.abs(player.speed) * 2.237);
       speedEl.textContent = String(walkMph);
       gearEl.textContent = player.activeCourt ? '🏀' : '🚶';
@@ -1348,7 +1564,12 @@ async function bootstrap(): Promise<void> {
     streetPollTimer += dt;
     if (streetPollTimer > 0.25) {
       streetPollTimer = 0;
-      if (player.active && player.activeCourt) {
+      if (rideState) {
+        streetEl.textContent = `MBTA Blue Line → ${rideState.destination}`;
+        districtEl.textContent = rideState.doorsOpen
+          ? `${rideState.atStationName} Station`
+          : `Next: ${rideState.nextStationName}`;
+      } else if (player.active && player.activeCourt) {
         streetEl.textContent = player.activeCourt.name;
         districtEl.textContent = player.activeCourt.neighborhood;
       } else {

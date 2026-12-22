@@ -356,11 +356,20 @@ const RAW_LANDMARKS: {
   },
   {
     id: 'wonderland',
-    name: 'Wonderland · Ocean Ave',
+    name: '🚇 Wonderland · MBTA Blue Line',
     district: 'Wonderland · North Beach',
-    blurb: 'MBTA Blue Line terminus, SpringHill Suites, Starbucks & beachfront towers',
+    blurb: 'Rideable MBTA Blue Line terminus, arched skybridge, SpringHill Suites & beachfront towers',
     lat: 42.4134,
     lng: -70.9916,
+    preferMajor: true,
+  },
+  {
+    id: 'revere-beach-station',
+    name: '🚇 Revere Beach T Station',
+    district: 'Shirley Ave · MBTA Blue Line',
+    blurb: 'Board the live Blue Line trains north to Wonderland or south to Beachmont & Suffolk Downs',
+    lat: 42.4078,
+    lng: -70.9926,
     preferMajor: true,
   },
   {

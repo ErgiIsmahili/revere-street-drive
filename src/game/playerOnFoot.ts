@@ -618,6 +618,22 @@ export class PlayerOnFoot {
     this.hideShotVisuals();
   }
 
+  public placeAt(x: number, y: number, z: number, heading: number): void {
+    this.active = true;
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.heading = heading;
+    this.speed = 0;
+    this.root.position.set(x, y, z);
+    this.root.rotation.y = -heading;
+    this.root.visible = true;
+  }
+
+  public setAvatarVisible(visible: boolean): void {
+    this.root.visible = visible;
+  }
+
   public teleportToCourt(court: BuiltBasketballCourt): void {
     this.active = true;
     this.x = court.x;

@@ -1,17 +1,6 @@
 import * as THREE from 'three';
-import { REVERE_CITY, getCoastXAtZ } from '../data/revereCity';
+import { getCoastXAtZ } from '../data/revereCity';
 import { assetManager } from './assetManager';
-
-interface BlueLineTrain {
-  cars: THREE.Group[];
-  track: [number, number][];
-  cumDist: number[];
-  totalLen: number;
-  dist: number;
-  dir: 1 | -1;
-  speed: number;
-  stationWait: number;
-}
 
 interface LoganPlane {
   group: THREE.Group;
@@ -40,78 +29,6 @@ interface BeachBird {
   angle: number;
   angSpeed: number;
   flapPhase: number;
-}
-
-function buildBlueLineCarMesh(isLead: boolean): THREE.Group {
-  const g = new THREE.Group();
-  const len = 14.2;
-  const wid = 2.75;
-  const bodyH = 2.95;
-
-  const steelMat = new THREE.MeshStandardMaterial({
-    color: 0xd5dce4,
-    roughness: 0.32,
-    metalness: 0.72,
-  });
-  const blueStripeMat = new THREE.MeshStandardMaterial({
-    color: 0x003da5, // Official MBTA Blue Line blue!
-    roughness: 0.4,
-    metalness: 0.25,
-  });
-  const roofMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
-    roughness: 0.65,
-    metalness: 0.35,
-  });
-  const windowMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    emissive: 0xffe4a8,
-    emissiveIntensity: 0.55,
-    roughness: 0.12,
-    metalness: 0.4,
-  });
-  const bogieMat = new THREE.MeshStandardMaterial({ color: 0x1e2329, roughness: 0.85 });
-
-  // Main brushed stainless car body
-  const body = new THREE.Mesh(new THREE.BoxGeometry(wid, bodyH, len), steelMat);
-  body.position.y = 2.15;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  g.add(body);
-
-  // Signature MBTA Blue stripe along both sides & ends
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(wid + 0.04, 0.52, len + 0.02), blueStripeMat);
-  stripe.position.y = 1.65;
-  g.add(stripe);
-
-  // Illuminated passenger window band
-  const winBand = new THREE.Mesh(new THREE.BoxGeometry(wid + 0.03, 0.92, len * 0.88), windowMat);
-  winBand.position.y = 2.48;
-  g.add(winBand);
-
-  // Roof HVAC shroud
-  const hvac = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.78, 0.36, len * 0.86), roofMat);
-  hvac.position.y = 3.75;
-  g.add(hvac);
-
-  // Undercarriage bogies
-  for (const bz of [-4.4, 4.4]) {
-    const bogie = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.82, 0.65, 2.5), bogieMat);
-    bogie.position.set(0, 0.58, bz);
-    g.add(bogie);
-  }
-
-  // Headlights / tail marker lights on lead cars
-  if (isLead) {
-    const headMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4, toneMapped: false });
-    for (const sx of [-0.82, 0.82]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.08), headMat);
-      hl.position.set(sx, 1.38, -len * 0.5 - 0.04);
-      g.add(hl);
-    }
-  }
-
-  return g;
 }
 
 function buildCommercialPlane(): { group: THREE.Group; strobeMesh: THREE.Mesh } {
@@ -193,92 +110,21 @@ function buildFallbackSeagull(): { root: THREE.Group; wings: THREE.Group; left: 
   return { root, wings, left, right };
 }
 
-function samplePolyline(
-  pts: [number, number][],
-  cum: number[],
-  dist: number
-): { x: number; z: number; tx: number; tz: number } {
-  const total = cum[cum.length - 1];
-  const d = Math.max(0, Math.min(total, dist));
-  let lo = 0;
-  let hi = cum.length - 2;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (cum[mid + 1] < d) lo = mid + 1;
-    else hi = mid;
-  }
-  const segLen = Math.max(0.001, cum[lo + 1] - cum[lo]);
-  const f = (d - cum[lo]) / segLen;
-  const a = pts[lo];
-  const b = pts[lo + 1];
-  const dx = b[0] - a[0];
-  const dz = b[1] - a[1];
-  const len = Math.hypot(dx, dz) || 1;
-  return {
-    x: a[0] + dx * f,
-    z: a[1] + dz * f,
-    tx: dx / len,
-    tz: dz / len,
-  };
-}
-
 /**
  * Brings Revere, MA to life with signature local details:
- * - MBTA Blue Line 3-car trains running along the real Beachmont -> Revere Beach -> Wonderland tracks
  * - Logan Airport commercial jets banking low over the Revere coastline with nav strobes
  * - Circling Revere Beach seagulls (upgraded asynchronously to animated stork.glb with procedural fallback)
+ * (MBTA Blue Line trains, tracks, overhead catenary & rideable stations are in blueLine.ts!)
  */
 export class LivingWorldSystem {
   public group = new THREE.Group();
-  private trains: BlueLineTrain[] = [];
   private planes: LoganPlane[] = [];
   private birds: BeachBird[] = [];
 
   constructor(scene: THREE.Scene) {
-    this.initBlueLineTrains();
     this.initLoganPlanes();
     this.initRevereBeachSeagulls();
     scene.add(this.group);
-  }
-
-  private initBlueLineTrains(): void {
-    // Pick the two longest real MBTA Blue Line track polylines in Revere
-    const ranked = REVERE_CITY.railways
-      .filter((pts) => pts.length >= 6)
-      .map((pts) => {
-        const cum: number[] = [0];
-        let total = 0;
-        for (let i = 0; i < pts.length - 1; i++) {
-          total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
-          cum.push(total);
-        }
-        return { pts, cum, total };
-      })
-      .filter((t) => t.total > 320)
-      .sort((a, b) => b.total - a.total);
-
-    if (ranked.length === 0) return;
-
-    const trainCount = Math.min(2, ranked.length === 1 ? 2 : 2);
-    for (let tIdx = 0; tIdx < trainCount; tIdx++) {
-      const track = ranked[tIdx % ranked.length];
-      const cars: THREE.Group[] = [];
-      for (let c = 0; c < 3; c++) {
-        const carMesh = buildBlueLineCarMesh(c === 0 || c === 2);
-        this.group.add(carMesh);
-        cars.push(carMesh);
-      }
-      this.trains.push({
-        cars,
-        track: track.pts,
-        cumDist: track.cum,
-        totalLen: track.total,
-        dist: tIdx === 0 ? track.total * 0.25 : track.total * 0.72,
-        dir: tIdx === 0 ? 1 : -1,
-        speed: 19.5, // ~44 mph authentic MBTA Blue Line cruising speed
-        stationWait: 0,
-      });
-    }
   }
 
   private initLoganPlanes(): void {
@@ -373,52 +219,12 @@ export class LivingWorldSystem {
     trainMoving: boolean;
     nearestSeagullDistM: number;
   } {
-    let minTrainD2 = 9999 * 9999;
-    let trainMoving = false;
+    const minTrainD2 = 9999 * 9999;
+    const trainMoving = false;
     let minJetD2 = 9999 * 9999;
     let minBirdD2 = 9999 * 9999;
 
-    // 1. Update MBTA Blue Line trains
-    for (let i = 0; i < this.trains.length; i++) {
-      const tr = this.trains[i];
-      if (tr.stationWait > 0) {
-        tr.stationWait -= dt;
-      } else {
-        tr.dist += tr.dir * tr.speed * dt;
-        if (tr.dist >= tr.totalLen - 45) {
-          tr.dist = tr.totalLen - 45;
-          tr.dir = -1;
-          tr.stationWait = 3.5;
-        } else if (tr.dist <= 45) {
-          tr.dist = 45;
-          tr.dir = 1;
-          tr.stationWait = 3.5;
-        }
-      }
-
-      const leadSample = samplePolyline(tr.track, tr.cumDist, tr.dist);
-      const td2 =
-        (leadSample.x - focusX) * (leadSample.x - focusX) +
-        (leadSample.z - focusZ) * (leadSample.z - focusZ);
-      if (td2 < minTrainD2) {
-        minTrainD2 = td2;
-        trainMoving = tr.stationWait <= 0;
-      }
-      const vis = td2 < 920 * 920;
-
-      for (let c = 0; c < tr.cars.length; c++) {
-        const carMesh = tr.cars[c];
-        carMesh.visible = vis;
-        if (!vis) continue;
-        const carDist = tr.dist - tr.dir * (c * 15.1);
-        const s = samplePolyline(tr.track, tr.cumDist, carDist);
-        carMesh.position.set(s.x, 0.08, s.z);
-        const heading = Math.atan2(s.tx * tr.dir, -s.tz * tr.dir);
-        carMesh.rotation.y = -heading;
-      }
-    }
-
-    // 2. Update Logan Airport commercial jets
+    // 1. Update Logan Airport commercial jets
     const strobeOn = Math.floor(elapsed * 2.2) % 3 === 0;
     for (let i = 0; i < this.planes.length; i++) {
       const pl = this.planes[i];
