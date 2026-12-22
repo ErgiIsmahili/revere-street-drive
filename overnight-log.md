@@ -6,7 +6,7 @@
 - [x] **Cycle 1:** Telemetry (`?bench=1` / `window.__revereBench`) & Playwright multi-spot benchmark harness (`scripts/bench.py`, `benchmark.json`)
 - [x] **Cycle 2:** Spatial chunking (`250m–350m` grid) + shadow-frustum culling + NPC/traffic/brand distance culling & geometry sharing
 - [x] **Cycle 3:** Monolith refactoring (`cityBuilder.ts` & `main.ts` modularization) + per-frame GC elimination + bug fixes
-- [ ] **Cycle 4:** Startup speedup (`willReadFrequently`, unused bumpMap removal, faster normal baking) + Graphics Quality Presets (`Low / Medium / High / Ultra`)
+- [x] **Cycle 4:** Startup speedup (`willReadFrequently`, unused bumpMap removal, faster normal baking) + Graphics Quality Presets (`Low / Medium / High / Ultra`)
 - [ ] **Cycle 5:** GLTF/GLB Asset Pipeline (`AssetManager.ts` with `GLTFLoader` + `DRACOLoader` + `MeshoptDecoder` + Instanced GLB helper) + curated CC0 `.glb` models in `public/models/` with procedural fallbacks
 - [ ] **Cycle 6:** Next-Gen Lighting, HDRI PMREM environment, physical coastal Rayleigh/Mie sky & aerial haze, tight player-locked PCFSoft shadows, cobra-head streetlights & auto-fading beacons
 - [ ] **Cycle 7:** Hero 3D GLB Vehicles (clearcoat, glass, chrome, lights, spinning wheels), Animated Characters, Instanced 3D Trees with wind sway & Street Clutter
@@ -73,3 +73,18 @@
   - `geometries`: **1,278 → 1,274** | `textures`: **257** | `jsHeap`: **190.6 MB**
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Next Recommended Task:** **Cycle 4 — Startup Speedup & Graphics Quality Presets** (`willReadFrequently: true` on all procedural Canvas2D contexts, unrolled Sobel normal-map baking, drop unused `bumpMap` CanvasTexture, add `Low / Medium / High / Ultra` presets with auto-detection & UI selector).
+
+---
+
+## Cycle 4 — Startup Speedup, Normal-Map Baking & Graphics Quality Presets
+- **Status:** PASS
+- **Changes:**
+  - Added [`src/game/quality.ts`](src/game/quality.ts) with 4 Graphics Quality Presets (`Low / Medium / High / Ultra`), device auto-detection, URL `?quality=` override, `localStorage` persistence, and Garage UI selector in [`index.html`](index.html).
+  - Rewrote `heightCanvasToNormalMap()` in [`src/game/textures.ts`](src/game/textures.ts) with precomputed horizontal neighbor offsets and direct scanline typed-array indexing (zero per-pixel closures).
+  - Set `{ willReadFrequently: true }` on all procedural Canvas2D contexts across `textures.ts` and `brandBuildings.ts` (eliminating 62 GPU-to-CPU Canvas2D readback stalls).
+  - Removed 42 unused 512px `bumpMap` CanvasTexture allocations in `createBuildingFacadeTextures()`.
+- **Metrics (Cycle 3 → Cycle 4, default High tier):**
+  - `startupMs`: **41,250 → 27,131 ms** (**-34.2%**) | `wallLoadMs`: **49,790 → 33,641 ms** (**-40.3% vs baseline!**)
+  - `avgFps`: **0.5 → 0.6** | `avgDrawCalls`: **1,069.5** | `avgTriangles`: **428,731** | `geometries`: **1,264** | `textures`: **257**
+  - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
+- **Next Recommended Task:** **Cycle 5 — GLTF/GLB Asset Pipeline & Curated CC0/MIT Models** (`AssetManager.ts` with `GLTFLoader` + `DRACOLoader` + `MeshoptDecoder` + Instanced GLB helper + curated `.glb` models in `public/models/` with procedural fallback).

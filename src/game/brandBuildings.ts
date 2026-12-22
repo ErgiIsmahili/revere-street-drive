@@ -682,14 +682,14 @@ function createBrickMaterial(
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = mortarHex;
   ctx.fillRect(0, 0, S, S);
 
   const hc = document.createElement('canvas');
   hc.width = S;
   hc.height = S;
-  const hctx = hc.getContext('2d')!;
+  const hctx = hc.getContext('2d', { willReadFrequently: true })!;
   hctx.fillStyle = '#303030';
   hctx.fillRect(0, 0, S, S);
 
@@ -752,7 +752,7 @@ function createStuccoMaterial(baseHex: string, roughness = 0.78): THREE.MeshStan
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const base = new THREE.Color(baseHex);
   const img = ctx.createImageData(S, S);
   const d = img.data;
@@ -760,7 +760,7 @@ function createStuccoMaterial(baseHex: string, roughness = 0.78): THREE.MeshStan
   const hc = document.createElement('canvas');
   hc.width = S;
   hc.height = S;
-  const hctx = hc.getContext('2d')!;
+  const hctx = hc.getContext('2d', { willReadFrequently: true })!;
   const hImg = hctx.createImageData(S, S);
   const hd = hImg.data;
 
@@ -838,12 +838,12 @@ function createWoodSlatMaterial(baseHex = '#a66b3c', repeatX = 4): THREE.MeshSta
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
 
   const hc = document.createElement('canvas');
   hc.width = S;
   hc.height = S;
-  const hctx = hc.getContext('2d')!;
+  const hctx = hc.getContext('2d', { willReadFrequently: true })!;
 
   const base = new THREE.Color(baseHex);
   const slats = 16;
@@ -905,14 +905,14 @@ function createRibbedPanelMaterial(
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, S, S);
 
   const hc = document.createElement('canvas');
   hc.width = S;
   hc.height = S;
-  const hctx = hc.getContext('2d')!;
+  const hctx = hc.getContext('2d', { willReadFrequently: true })!;
   hctx.fillStyle = '#a0a0a0';
   hctx.fillRect(0, 0, S, S);
 
@@ -955,7 +955,7 @@ function createStripedAwningMaterial(colA: string, colB: string): THREE.MeshStan
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 128;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const stripes = 12;
   const sw = 256 / stripes;
   for (let i = 0; i < stripes; i++) {
@@ -988,7 +988,7 @@ function createStorefrontGlassMaterial(
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
 
   // Warm illuminated interior gradient behind reflective storefront glazing
   const grad = ctx.createLinearGradient(0, 0, 0, H);
@@ -1074,7 +1074,7 @@ function createNorthgatePylonTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
 
   ctx.fillStyle = '#f3f5f8';
   ctx.fillRect(0, 0, W, H);
@@ -1138,7 +1138,7 @@ function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasT
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
 
   ctx.fillStyle = style.bg;
   ctx.fillRect(0, 0, W, H);
@@ -1369,7 +1369,7 @@ function createGasPricePylonTexture(style: BrandStyle): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 160;
   c.height = 320;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = style.bg;
   ctx.fillRect(0, 0, 160, 120);
   ctx.fillStyle = style.text;
@@ -3056,7 +3056,7 @@ function createMbtaStationSignTexture(stationName: string): THREE.CanvasTexture 
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 128;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = '#003da5'; // Official MBTA Blue Line cobalt blue
   ctx.fillRect(0, 0, 512, 128);
   ctx.fillStyle = '#ffffff';

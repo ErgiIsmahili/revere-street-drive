@@ -1,0 +1,105 @@
+export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
+
+export interface QualityPresetConfig {
+  id: QualityLevel;
+  label: string;
+  dprCap: number;
+  shadows: boolean;
+  shadowMapSize: number;
+  shadowFrustum: number;
+  bloom: boolean;
+  envMap: boolean;
+  viewScale: number;
+  shadowScale: number;
+  fogScale: number;
+}
+
+export const QUALITY_PRESETS: Record<QualityLevel, QualityPresetConfig> = {
+  low: {
+    id: 'low',
+    label: 'Low',
+    dprCap: 1.0,
+    shadows: false,
+    shadowMapSize: 512,
+    shadowFrustum: 60,
+    bloom: false,
+    envMap: false,
+    viewScale: 0.58,
+    shadowScale: 0.0,
+    fogScale: 0.65,
+  },
+  medium: {
+    id: 'medium',
+    label: 'Medium',
+    dprCap: 1.35,
+    shadows: true,
+    shadowMapSize: 1024,
+    shadowFrustum: 74,
+    bloom: false,
+    envMap: true,
+    viewScale: 0.82,
+    shadowScale: 0.78,
+    fogScale: 0.88,
+  },
+  high: {
+    id: 'high',
+    label: 'High',
+    dprCap: 1.75,
+    shadows: true,
+    shadowMapSize: 1536,
+    shadowFrustum: 82,
+    bloom: true,
+    envMap: true,
+    viewScale: 1.0,
+    shadowScale: 1.0,
+    fogScale: 1.0,
+  },
+  ultra: {
+    id: 'ultra',
+    label: 'Ultra',
+    dprCap: 2.0,
+    shadows: true,
+    shadowMapSize: 2048,
+    shadowFrustum: 96,
+    bloom: true,
+    envMap: true,
+    viewScale: 1.25,
+    shadowScale: 1.25,
+    fogScale: 1.15,
+  },
+};
+
+export const QUALITY_ORDER: QualityLevel[] = ['low', 'medium', 'high', 'ultra'];
+
+const STORAGE_KEY = 'revere_quality_preset';
+
+export function isQualityLevel(v: string | null | undefined): v is QualityLevel {
+  return v === 'low' || v === 'medium' || v === 'high' || v === 'ultra';
+}
+
+export function detectInitialQuality(isTouchDevice: boolean): QualityLevel {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qp = params.get('quality')?.toLowerCase();
+    if (isQualityLevel(qp)) return qp;
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (isQualityLevel(saved)) return saved;
+  } catch {
+    // ignore storage/URL errors
+  }
+
+  if (isTouchDevice) {
+    const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
+    return mem <= 3 ? 'low' : 'medium';
+  }
+  const cores = navigator.hardwareConcurrency ?? 4;
+  return cores >= 8 ? 'high' : 'high';
+}
+
+export function saveQualityPreference(level: QualityLevel): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, level);
+  } catch {
+    // ignore
+  }
+}

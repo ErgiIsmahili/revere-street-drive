@@ -25,6 +25,13 @@ import { PlayerOnFoot } from './game/playerOnFoot';
 import { BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager } from './game/inputManager';
+import {
+  QUALITY_PRESETS,
+  QualityLevel,
+  detectInitialQuality,
+  isQualityLevel,
+  saveQualityPreference,
+} from './game/quality';
 
 type GameMode = 'roam' | 'run';
 
@@ -157,6 +164,8 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
+  let currentQuality: QualityLevel = detectInitialQuality(isTouchDevice);
+
   const getViewportSize = () => {
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(
@@ -167,14 +176,16 @@ async function bootstrap(): Promise<void> {
       1,
       Math.round(rect.height || window.visualViewport?.height || window.innerHeight || 1)
     );
-    const dpr = Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.85 : 2.0);
+    const presetDpr = QUALITY_PRESETS[currentQuality].dprCap;
+    const dpr = Math.min(window.devicePixelRatio || 1, presetDpr);
     return { w, h, dpr };
   };
 
   const initView = getViewportSize();
+  const initPreset = QUALITY_PRESETS[currentQuality];
   renderer.setPixelRatio(initView.dpr);
   renderer.setSize(initView.w, initView.h, false);
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = initPreset.shadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.14;
@@ -203,15 +214,15 @@ async function bootstrap(): Promise<void> {
   );
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
-  let bloomEnabled = true;
+  let bloomEnabled = initPreset.bloom;
 
   let lastViewW = initView.w;
   let lastViewH = initView.h;
   let lastViewDpr = initView.dpr;
 
-  const syncViewportSize = () => {
+  const syncViewportSize = (force = false) => {
     const { w, h, dpr } = getViewportSize();
-    if (w === lastViewW && h === lastViewH && Math.abs(dpr - lastViewDpr) < 0.01) {
+    if (!force && w === lastViewW && h === lastViewH && Math.abs(dpr - lastViewDpr) < 0.01) {
       return;
     }
     lastViewW = w;
@@ -370,7 +381,8 @@ async function bootstrap(): Promise<void> {
 
     rebuildEnvMap(p);
 
-    scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
+    const qCfg = QUALITY_PRESETS[currentQuality];
+    scene.fog = new THREE.Fog(p.fogColor, p.fogNear * qCfg.fogScale, p.fogFar * qCfg.fogScale);
     sunLight.color.setHex(p.sunColor);
     sunLight.intensity = p.sunIntensity;
     hemiLight.color.setHex(p.hemiSky);
@@ -386,6 +398,46 @@ async function bootstrap(): Promise<void> {
     document
       .querySelectorAll('#time-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-time') === t));
+  };
+
+  const bloomToggleEl = document.getElementById('toggle-bloom') as HTMLInputElement;
+
+  const applyQuality = (level: QualityLevel, persist = true) => {
+    currentQuality = level;
+    if (persist) saveQualityPreference(level);
+    const q = QUALITY_PRESETS[level];
+
+    renderer.shadowMap.enabled = q.shadows;
+    sunLight.castShadow = q.shadows;
+    if (sunLight.shadow.mapSize.width !== q.shadowMapSize) {
+      sunLight.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+    }
+    const d = q.shadowFrustum;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.camera.updateProjectionMatrix();
+
+    bloomEnabled = q.bloom;
+    bloomToggleEl.checked = q.bloom;
+    scene.environment = q.envMap && currentEnvRT ? currentEnvRT.texture : null;
+
+    world.setViewDistanceScale(q.viewScale, q.shadowScale);
+    traffic.setViewDistanceScale(q.viewScale);
+    npcs.setViewDistanceScale(q.viewScale);
+
+    const p = ATMOSPHERES[timeOfDay];
+    scene.fog = new THREE.Fog(p.fogColor, p.fogNear * q.fogScale, p.fogFar * q.fogScale);
+    syncViewportSize(true);
+
+    document
+      .querySelectorAll('#quality-picker .chip-btn')
+      .forEach((b) => b.classList.toggle('active', b.getAttribute('data-quality') === level));
   };
 
   const applyMapLayer = (m: MapLayerMode) => {
@@ -586,6 +638,16 @@ async function bootstrap(): Promise<void> {
     });
   });
 
+  document.querySelectorAll('#quality-picker .chip-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const q = btn.getAttribute('data-quality');
+      if (isQualityLevel(q)) {
+        applyQuality(q);
+        showToast(`Graphics Quality: ${QUALITY_PRESETS[q].label}`, 1.6);
+      }
+    });
+  });
+
   (document.getElementById('toggle-bloom') as HTMLInputElement).addEventListener(
     'change',
     (e) => {
@@ -681,10 +743,10 @@ async function bootstrap(): Promise<void> {
   const scheduleViewportSync = () => {
     syncViewportSize();
     // Mobile browsers (especially iOS Safari) animate viewport dimensions across several frames on rotation
-    requestAnimationFrame(syncViewportSize);
-    setTimeout(syncViewportSize, 120);
-    setTimeout(syncViewportSize, 320);
-    setTimeout(syncViewportSize, 650);
+    requestAnimationFrame(() => syncViewportSize());
+    setTimeout(() => syncViewportSize(), 120);
+    setTimeout(() => syncViewportSize(), 320);
+    setTimeout(() => syncViewportSize(), 650);
   };
 
   window.addEventListener('resize', scheduleViewportSync);
@@ -696,6 +758,7 @@ async function bootstrap(): Promise<void> {
   }
 
   applyAtmosphere('day');
+  applyQuality(currentQuality, false);
   setProgress(100, 'Ready to drive Revere!');
   setTimeout(() => {
     loadingOverlay.classList.add('hidden');
@@ -766,6 +829,10 @@ async function bootstrap(): Promise<void> {
         applyCameraMode(c as CameraMode);
       }
     },
+    setQuality: (q) => {
+      if (isQualityLevel(q)) applyQuality(q, false);
+    },
+    getQuality: () => currentQuality,
     enterOnFootAt: (x: number, z: number, heading = 0) => {
       car.vx = 0;
       car.vz = 0;

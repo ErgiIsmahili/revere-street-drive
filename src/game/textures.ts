@@ -637,46 +637,59 @@ export function heightCanvasToNormalMap(
 ): THREE.CanvasTexture {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
-  const hctx = heightCanvas.getContext('2d')!;
+  const hctx = heightCanvas.getContext('2d', { willReadFrequently: true })!;
   const src = hctx.getImageData(0, 0, w, h).data;
 
   const outCanvas = document.createElement('canvas');
   outCanvas.width = w;
   outCanvas.height = h;
-  const octx = outCanvas.getContext('2d')!;
+  const octx = outCanvas.getContext('2d', { willReadFrequently: true })!;
   const outImg = octx.createImageData(w, h);
   const dst = outImg.data;
 
   const clampX = wrapS === THREE.ClampToEdgeWrapping;
   const clampY = wrapT === THREE.ClampToEdgeWrapping;
-  const sample = (x: number, y: number): number => {
-    const sx = clampX ? Math.max(0, Math.min(w - 1, x)) : (x + w) % w;
-    const sy = clampY ? Math.max(0, Math.min(h - 1, y)) : (y + h) % h;
-    return src[(sy * w + sx) * 4] / 255;
-  };
+  const scale = strength / 255;
 
+  const xmOff = new Int32Array(w);
+  const x0Off = new Int32Array(w);
+  const xpOff = new Int32Array(w);
+  for (let x = 0; x < w; x++) {
+    const lx = x === 0 ? (clampX ? 0 : w - 1) : x - 1;
+    const rx = x === w - 1 ? (clampX ? w - 1 : 0) : x + 1;
+    xmOff[x] = lx << 2;
+    x0Off[x] = x << 2;
+    xpOff[x] = rx << 2;
+  }
+
+  const rowStride = w << 2;
   for (let y = 0; y < h; y++) {
+    const ym = (y === 0 ? (clampY ? 0 : h - 1) : y - 1) * rowStride;
+    const y0 = y * rowStride;
+    const yp = (y === h - 1 ? (clampY ? h - 1 : 0) : y + 1) * rowStride;
+
     for (let x = 0; x < w; x++) {
-      const tl = sample(x - 1, y - 1);
-      const t = sample(x, y - 1);
-      const tr = sample(x + 1, y - 1);
-      const l = sample(x - 1, y);
-      const r = sample(x + 1, y);
-      const bl = sample(x - 1, y + 1);
-      const b = sample(x, y + 1);
-      const br = sample(x + 1, y + 1);
+      const lx = xmOff[x];
+      const cx = x0Off[x];
+      const rx = xpOff[x];
 
-      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
-      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
-      const nx = -dx;
-      const ny = dy;
-      const nz = 1.0;
-      const invLen = 1 / Math.hypot(nx, ny, nz);
+      const tl = src[ym + lx];
+      const t = src[ym + cx];
+      const tr = src[ym + rx];
+      const l = src[y0 + lx];
+      const r = src[y0 + rx];
+      const bl = src[yp + lx];
+      const b = src[yp + cx];
+      const br = src[yp + rx];
 
-      const idx = (y * w + x) * 4;
-      dst[idx] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
-      dst[idx + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
-      dst[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
+      const nx = -(tr + (r << 1) + br - (tl + (l << 1) + bl)) * scale;
+      const ny = (bl + (b << 1) + br - (tl + (t << 1) + tr)) * scale;
+      const invLen = 127.5 / Math.sqrt(nx * nx + ny * ny + 1.0);
+
+      const idx = y0 + cx;
+      dst[idx] = (nx * invLen + 128) | 0;
+      dst[idx + 1] = (ny * invLen + 128) | 0;
+      dst[idx + 2] = (invLen + 128) | 0;
       dst[idx + 3] = 255;
     }
   }
@@ -925,17 +938,17 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
   colorCanvas.height = size;
-  const ctx = colorCanvas.getContext('2d')!;
+  const ctx = colorCanvas.getContext('2d', { willReadFrequently: true })!;
 
   const emitCanvas = document.createElement('canvas');
   emitCanvas.width = size;
   emitCanvas.height = size;
-  const ectx = emitCanvas.getContext('2d')!;
+  const ectx = emitCanvas.getContext('2d', { willReadFrequently: true })!;
 
   const roughCanvas = document.createElement('canvas');
   roughCanvas.width = size;
   roughCanvas.height = size;
-  const rctx = roughCanvas.getContext('2d')!;
+  const rctx = roughCanvas.getContext('2d', { willReadFrequently: true })!;
 
   ctx.fillStyle = spec.baseColor;
   ctx.fillRect(0, 0, size, size);
@@ -1363,7 +1376,7 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
       maskCanvas = document.createElement('canvas');
       maskCanvas.width = size;
       maskCanvas.height = size;
-      mctx = maskCanvas.getContext('2d')!;
+      mctx = maskCanvas.getContext('2d', { willReadFrequently: true })!;
       mctx.fillStyle = '#ffffff';
       mctx.fillRect(0, 0, size, size);
     }
@@ -1630,7 +1643,7 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
   const bumpCanvas = document.createElement('canvas');
   bumpCanvas.width = size;
   bumpCanvas.height = size;
-  const bctx = bumpCanvas.getContext('2d')!;
+  const bctx = bumpCanvas.getContext('2d', { willReadFrequently: true })!;
   bctx.fillStyle = '#888888';
   bctx.fillRect(0, 0, size, size);
 
@@ -1742,11 +1755,6 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
 
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-  bumpMap.wrapS = THREE.RepeatWrapping;
-  bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.anisotropy = 4;
-
   const normalStrength =
     spec.siding === 'brick' || spec.siding === 'stone'
       ? 2.2
@@ -1760,7 +1768,7 @@ export function createBuildingFacadeTextures(styleIndex: number): FacadeTextures
     THREE.RepeatWrapping
   );
 
-  return { map, emissiveMap, roughnessMap, bumpMap, normalMap };
+  return { map, emissiveMap, roughnessMap, bumpMap: roughnessMap, normalMap };
 }
 
 export function createStorefrontSignTexture(
@@ -1770,7 +1778,7 @@ export function createStorefrontSignTexture(
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 128;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
 
   const lower = name.toLowerCase();
   let bg = '#1b2d42';
@@ -1874,7 +1882,7 @@ export function createStripedAwningTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 64;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   for (let x = 0; x < 128; x += 32) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(x, 0, 16, 64);
@@ -1916,21 +1924,21 @@ function getSharedAsphaltBase(): SharedAsphaltBase {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const img = ctx.createImageData(S, S);
   const d = img.data;
 
   const rc = document.createElement('canvas');
   rc.width = S;
   rc.height = S;
-  const rctx = rc.getContext('2d')!;
+  const rctx = rc.getContext('2d', { willReadFrequently: true })!;
   const rImg = rctx.createImageData(S, S);
   const rd = rImg.data;
 
   const bc = document.createElement('canvas');
   bc.width = S;
   bc.height = S;
-  const bctx = bc.getContext('2d')!;
+  const bctx = bc.getContext('2d', { willReadFrequently: true })!;
   const bImg = bctx.createImageData(S, S);
   const bd = bImg.data;
 
@@ -2056,7 +2064,7 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(base.baseCanvas, 0, 0);
 
   // Subtle brightness lift for quiet local residential streets
@@ -2147,21 +2155,21 @@ export function createSidewalkTexture(): {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const img = ctx.createImageData(S, S);
   const d = img.data;
 
   const bc = document.createElement('canvas');
   bc.width = S;
   bc.height = S;
-  const bctx = bc.getContext('2d')!;
+  const bctx = bc.getContext('2d', { willReadFrequently: true })!;
   const bImg = bctx.createImageData(S, S);
   const bd = bImg.data;
 
   const rc = document.createElement('canvas');
   rc.width = S;
   rc.height = S;
-  const rctx = rc.getContext('2d')!;
+  const rctx = rc.getContext('2d', { willReadFrequently: true })!;
   const rImg = rctx.createImageData(S, S);
   const rd = rImg.data;
 
@@ -2290,14 +2298,14 @@ export function createGraniteCurbTexture(): {
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const img = ctx.createImageData(W, H);
   const d = img.data;
 
   const bc = document.createElement('canvas');
   bc.width = W;
   bc.height = H;
-  const bctx = bc.getContext('2d')!;
+  const bctx = bc.getContext('2d', { willReadFrequently: true })!;
   const bImg = bctx.createImageData(W, H);
   const bd = bImg.data;
 
@@ -2347,7 +2355,7 @@ export function createGroundDetailTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const img = ctx.createImageData(S, S);
   const d = img.data;
   const rand = seededRand(9927);
@@ -2382,14 +2390,14 @@ export function createRealGrassTextures(): {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const img = ctx.createImageData(S, S);
   const d = img.data;
 
   const bc = document.createElement('canvas');
   bc.width = S;
   bc.height = S;
-  const bctx = bc.getContext('2d')!;
+  const bctx = bc.getContext('2d', { willReadFrequently: true })!;
   const bImg = bctx.createImageData(S, S);
   const bd = bImg.data;
 
@@ -2485,14 +2493,14 @@ export function createRealSandTextures(): {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const img = ctx.createImageData(S, S);
   const d = img.data;
 
   const bc = document.createElement('canvas');
   bc.width = S;
   bc.height = S;
-  const bctx = bc.getContext('2d')!;
+  const bctx = bc.getContext('2d', { willReadFrequently: true })!;
   const bImg = bctx.createImageData(S, S);
   const bd = bImg.data;
 
@@ -2550,7 +2558,7 @@ export function createUrbanGroundTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const img = ctx.createImageData(S, S);
   const d = img.data;
 
@@ -2626,12 +2634,12 @@ export function createShingleRoofTextures(): {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
 
   const bc = document.createElement('canvas');
   bc.width = S;
   bc.height = S;
-  const bctx = bc.getContext('2d')!;
+  const bctx = bc.getContext('2d', { willReadFrequently: true })!;
 
   const rand = seededRand(3917);
   ctx.fillStyle = '#cfcfcf';
@@ -2713,7 +2721,7 @@ export function createTreeFoliageTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.clearRect(0, 0, S, S);
 
   const rand = seededRand(3347);
@@ -2838,7 +2846,7 @@ export function createTreeBarkTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const img = ctx.createImageData(S, S);
   const d = img.data;
   const rand = seededRand(2911);
@@ -2881,7 +2889,7 @@ export function createRadialGradientTexture(
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
   g.addColorStop(0, innerRgba);
   g.addColorStop(0.48, midRgba);
@@ -3107,7 +3115,7 @@ export function createChainLinkFenceTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.clearRect(0, 0, S, S);
 
   // Diagonal galvanized wire diamond mesh
@@ -3150,7 +3158,7 @@ export function createConstructionFenceTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
 
   ctx.fillStyle = '#1f4432';
   ctx.fillRect(0, 0, S, S);
@@ -3195,7 +3203,7 @@ export function createWroughtIronFenceTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.clearRect(0, 0, S, S);
 
   ctx.fillStyle = '#1b2026';
@@ -3230,7 +3238,7 @@ export function createWoodPicketFenceTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.clearRect(0, 0, S, S);
 
   ctx.fillStyle = '#e8e4da';
@@ -3266,7 +3274,7 @@ export function createConcreteWallTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = '#a7a49c';
   ctx.fillRect(0, 0, S, S);
   const rand = seededRand(4409);
@@ -3301,7 +3309,7 @@ export function createAddressPlaqueBackTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
 
   const g = ctx.createLinearGradient(0, 0, 0, h);
   g.addColorStop(0, '#1e2733');
@@ -3343,7 +3351,7 @@ export function createAddressDigitAtlasTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = slotW * count;
   c.height = slotH;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.clearRect(0, 0, c.width, c.height);
 
   ctx.textAlign = 'center';
