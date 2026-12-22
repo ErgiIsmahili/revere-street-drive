@@ -1327,6 +1327,91 @@ body.on-court .toast-banner {
     font-size: 10px;
     padding: 3px 9px;
   }
+  .hoops-2k-bar {
+    gap: 6px;
+    padding: 2px 8px;
+  }
+  .hoops-mini-track {
+    width: 44px;
+  }
 }
+
+/* NBA 2K Turbo, Takeover & Live Defensive Contest Strip */
+.hoops-2k-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(11, 16, 24, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.hoops-mini-meter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hoops-mini-lbl {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(226, 232, 240, 0.78);
+}
+
+.hoops-mini-track {
+  width: 58px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.hoops-mini-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: var(--radius-pill);
+  transition: width 0.08s linear;
+}
+
+.hoops-mini-fill.turbo {
+  background: linear-gradient(90deg, #38bdf8, #22d3ee);
+}
+
+.hoops-mini-fill.takeover {
+  width: 0%;
+  background: linear-gradient(90deg, #f97316, #fbbf24);
+}
+
+.hoops-mini-fill.takeover.active {
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.9);
+}
+
+.hoops-contest-badge {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(74, 222, 128, 0.18);
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.35);
+}
+
+.hoops-contest-badge.contested {
+  background: rgba(248, 113, 113, 0.22);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.hoops-contest-badge.defense {
+  background: rgba(34, 211, 238, 0.2);
+  color: #67e8f9;
+  border-color: rgba(34, 211, 238, 0.45);
+}
+
 
 

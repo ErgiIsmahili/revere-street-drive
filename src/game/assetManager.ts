@@ -200,6 +200,15 @@ export class AssetManager {
       this.loadGLB('delivery_truck', './models/delivery_truck.glb'),
       this.loadGLB('stork', './models/stork.glb'),
       this.loadGLB('pedestrian', './models/pedestrian.glb'),
+      this.loadGLB('human_male', './models/humans/rpm_male.glb'),
+      this.loadGLB('human_female', './models/humans/rpm_fem_tpose.glb'),
+      this.loadGLB('human_anim_idle', './models/anims/idle.glb'),
+      this.loadGLB('human_anim_walk', './models/anims/walk.glb'),
+      this.loadGLB('human_anim_jog', './models/anims/jog.glb'),
+      this.loadGLB('human_anim_run', './models/anims/run.glb'),
+      this.loadGLB('human_anim_def_left', './models/anims/def_left.glb'),
+      this.loadGLB('human_anim_def_right', './models/anims/def_right.glb'),
+      this.loadGLB('human_anim_jump', './models/anims/jump.glb'),
     ]);
   }
 

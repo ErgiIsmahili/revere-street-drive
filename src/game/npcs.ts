@@ -8,7 +8,7 @@ import {
   getRoadSidewalkSpec,
   getSegmentSidewalkWidths,
 } from '../data/revereCity';
-import { assetManager } from './assetManager';
+import { RiggedHumanActor, HumanVariant } from './humanCharacter';
 
 type NpcRole = 'walker' | 'jogger' | 'beach';
 
@@ -19,7 +19,7 @@ interface NpcAgent {
   leftArmPivot: THREE.Group;
   rightArmPivot: THREE.Group;
   body: THREE.Group;
-  glbMixer?: THREE.AnimationMixer;
+  humanActor?: RiggedHumanActor;
   role: NpcRole;
   road: RoadData | null;
   segIdx: number;
@@ -327,46 +327,32 @@ export class NpcSystem {
       });
     }
 
-    // Upgrade 2 in 3 walking/jogging pedestrians to rigged skeletal GLB (1 draw call vs 18 procedural meshes!)
-    void assetManager.loadGLB('pedestrian', './models/pedestrian.glb').then((asset) => {
-      if (!asset) return;
-      const glbTints = [0x9eb8d6, 0xd8b49c, 0xa8c4b0, 0xc8b29a, 0x9ca3af, 0xb8a4c4, 0xd4a5a5, 0x8fb8c9];
-      for (let idx = 0; idx < this.agents.length; idx++) {
-        const a = this.agents[idx];
-        if (a.role === 'beach' || idx % 3 === 2) continue;
-        const skinned = assetManager.cloneSkinned(asset);
-        const hScale = 1.02 + ((idx * 19) % 11) * 0.01;
-        skinned.scale.setScalar(hScale);
-        skinned.rotation.y = Math.PI; // CesiumMan walks +Z -> align with -Z heading
-        const tint = glbTints[idx % glbTints.length];
-        const shadows: THREE.Mesh[] = [];
-        skinned.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) {
-            const m = o as THREE.Mesh;
-            m.castShadow = a.lastShadowOn;
-            m.receiveShadow = true;
-            if ((m.material as THREE.MeshStandardMaterial)?.isMeshStandardMaterial) {
-              const mat = (m.material as THREE.MeshStandardMaterial).clone();
-              mat.color.setHex(tint);
-              mat.roughness = 0.82;
-              mat.metalness = 0.04;
-              m.material = mat;
-            }
-            shadows.push(m);
-          }
-        });
-        a.body.visible = false;
-        a.shadowMeshes = shadows;
-        a.root.add(skinned);
-        if (asset.animations.length > 0) {
-          const mixer = new THREE.AnimationMixer(skinned);
-          const action = mixer.clipAction(asset.animations[0]);
-          action.time = (idx * 0.37) % Math.max(0.5, asset.animations[0].duration);
-          action.play();
-          a.glbMixer = mixer;
-        }
-      }
-    });
+    // Upgrade 100% of Revere pedestrians, joggers & beachgoers to realistic downloaded 1-draw-call RPM human GLBs!
+    const npcOutfits = [
+      '#1d4ed8', // Royal Blue
+      '#b91c1c', // Crimson
+      '#0f766e', // Coastal Teal
+      '#d97706', // Sunset Gold
+      '#f1f5f9', // Clean White
+      '#334155', // Charcoal
+      '#15803d', // Emerald
+      '#7c3aed', // Violet
+      '#be185d', // Berry
+      '#0369a1', // Ocean Blue
+    ];
+    for (let idx = 0; idx < this.agents.length; idx++) {
+      const a = this.agents[idx];
+      const variant: HumanVariant = idx % 2 === 0 ? 'male' : 'female';
+      const heightM = (variant === 'male' ? 1.74 : 1.65) + ((idx * 17) % 12) * 0.012;
+      const actor = new RiggedHumanActor(
+        variant,
+        heightM,
+        { jerseyHex: npcOutfits[idx % npcOutfits.length] },
+        a.body
+      );
+      a.root.add(actor.container);
+      a.humanActor = actor;
+    }
 
     scene.add(this.group);
   }
@@ -645,9 +631,10 @@ export class NpcSystem {
       // Smooth heading turn
       a.heading += shortestAngleDiff(a.heading, targetHeading) * Math.min(1, dt * 6.5);
 
-      if (a.glbMixer) {
-        const animRate = (a.role === 'jogger' ? 1.55 : 1.0) * (a.dodgeTimer > 0 ? 1.25 : 1.0);
-        a.glbMixer.update(dt * animRate);
+      if (a.humanActor && a.humanActor.ready) {
+        const animClip = a.role === 'jogger' ? 'jog' : 'walk';
+        const animRate = (a.role === 'jogger' ? 1.08 : 0.95) * (a.dodgeTimer > 0 ? 1.25 : 1.0);
+        a.humanActor.update({ dt, anim: animClip, animSpeed: animRate });
       } else {
         const strideFreq = a.role === 'jogger' ? 10.5 : 6.8;
         a.phase += dt * strideFreq * (a.dodgeTimer > 0 ? 1.3 : 1.0);

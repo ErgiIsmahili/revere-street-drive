@@ -366,6 +366,9 @@ async function bootstrap(): Promise<void> {
   const hoopsTimerEl = document.getElementById('hoops-timer')!;
   const btnShootout = document.getElementById('btn-shootout')!;
   const hoopsSpotBadge = document.getElementById('hoops-spot-badge')!;
+  const hoopsStaminaFill = document.getElementById('hoops-stamina-fill')!;
+  const hoopsTakeoverFill = document.getElementById('hoops-takeover-fill')!;
+  const hoopsContestBadge = document.getElementById('hoops-contest-badge')!;
   const hoopsModeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#hoops-modes .hoops-mode-btn'));
   const shotMeterWrap = document.getElementById('shot-meter-wrap')!;
   const shotRangeTag = document.getElementById('shot-range-tag')!;
@@ -550,29 +553,47 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const syncOnFootUi = (onCourt = false, onTennis = false) => {
+  const syncOnFootUi = (onCourt = false, onTennis = false, onDefense = false) => {
     const onFoot = player.active;
     const inSport = onCourt || onTennis;
     document.body.classList.toggle('on-foot', onFoot);
     document.body.classList.toggle('on-court', onFoot && inSport);
     btnExitCar.classList.toggle('on-foot', onFoot);
     btnExitCar.textContent = onFoot ? 'Enter Car' : 'Walk';
-    touchGasBtn.textContent = onFoot ? 'WALK' : 'GAS';
+    touchGasBtn.textContent = onFoot ? 'MOVE' : 'GAS';
     touchBrakeBtn.textContent = onFoot ? 'BACK' : 'REV';
-    touchBoostBtn.textContent = onFoot ? (onTennis ? 'Slice' : 'Sprint') : 'Boost';
+    touchBoostBtn.textContent = onFoot
+      ? onTennis
+        ? 'Sprint'
+        : onDefense
+        ? '🛡️ Clamp D'
+        : onCourt
+        ? 'Turbo'
+        : 'Sprint'
+      : 'Boost';
     touchHornBtn.textContent = onFoot ? 'Car' : 'Horn';
     touchResetBtn.textContent = onFoot ? (onCourt ? 'Ball' : 'Car') : 'Reset';
-    touchDriftBtn.textContent = onFoot ? (onTennis ? '🎾 HIT' : onCourt ? '🏀 SHOOT' : 'Jump') : 'Drift';
+    touchDriftBtn.textContent = onFoot
+      ? onTennis
+        ? '🎾 HIT'
+        : onDefense
+        ? '🚫 BLOCK'
+        : onCourt
+        ? '🏀 SHOOT'
+        : 'Jump'
+      : 'Drift';
     touchDriftBtn.classList.toggle('touch-shoot-btn', onFoot && inSport);
     if (onFoot) {
       desktopHintsEl.innerHTML = onTennis
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move &amp; Aim</span><span><kbd>Space</kbd> Serve / Swing</span><span><kbd>Q</kbd> Lob</span><span><kbd>Shift</kbd> Slice / Sprint</span><span><kbd>E</kbd> Car</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Topspin / Serve</span><span><kbd>X</kbd> Drop Slice</span><span><kbd>Q</kbd> Lob</span><span><kbd>V</kbd> Diving Lunge</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>E</kbd> Car</span>'
+        : onCourt && onDefense
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> 2K Intense D</span><span><kbd>Q</kbd> Steal</span><span><kbd>Space</kbd> Block</span><span><kbd>X</kbd> Closeout</span><span><kbd>V</kbd> Rebound</span><span><kbd>E</kbd> Car</span>'
         : onCourt
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Crossover</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>R</kbd> Ball</span><span><kbd>E</kbd> Car</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Cross</span><span><kbd>X</kbd> Step-Back</span><span><kbd>V</kbd> 360 Spin</span><span><kbd>B</kbd> Pump Fake</span><span><kbd>Shift</kbd> Turbo</span><span><kbd>E</kbd> Car</span>'
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Enter Car</span>';
     } else {
       desktopHintsEl.innerHTML =
-        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>H</kbd> Horn</span>';
+        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span><span><kbd>H</kbd> Horn</span>';
     }
   };
 
@@ -974,7 +995,11 @@ async function bootstrap(): Promise<void> {
     sprint: false,
     shoot: false,
     special: false,
+    stepBack: false,
+    spinMove: false,
+    pumpFake: false,
   };
+  let prevOnDefense = false;
   const parkedCarPosScratch = { x: 0, z: 0 };
 
   if (bench.enabled) {
@@ -1081,6 +1106,9 @@ async function bootstrap(): Promise<void> {
       onFootInputScratch.sprint = inputs.boost;
       onFootInputScratch.shoot = inputs.handbrake;
       onFootInputScratch.special = inputMgr.specialHeld;
+      onFootInputScratch.stepBack = inputMgr.stepBackHeld;
+      onFootInputScratch.spinMove = inputMgr.spinMoveHeld;
+      onFootInputScratch.pumpFake = inputMgr.pumpFakeHeld;
       const hoops = player.update(
         dt,
         onFootInputScratch,
@@ -1089,14 +1117,20 @@ async function bootstrap(): Promise<void> {
         car.z
       );
       const tState = tennis.update(dt, player, onFootInputScratch);
+      const onDefenseNow = hoops.onCourt && !tState.onCourt && hoops.mode === '1v1' && hoops.possession === 'ai';
 
-      if (hoops.onCourt !== prevOnCourt || tState.onCourt !== prevOnTennis) {
+      if (
+        hoops.onCourt !== prevOnCourt ||
+        tState.onCourt !== prevOnTennis ||
+        onDefenseNow !== prevOnDefense
+      ) {
         prevOnCourt = hoops.onCourt;
         prevOnTennis = tState.onCourt;
-        syncOnFootUi(hoops.onCourt, tState.onCourt);
+        prevOnDefense = onDefenseNow;
+        syncOnFootUi(hoops.onCourt, tState.onCourt, onDefenseNow);
       }
 
-      // Live Basketball Court HUD & Shot Timing Meter
+      // Live Basketball Court HUD, 2K Turbo/Takeover/Contest Strip & Shot Timing Meter
       hoopsHud.classList.toggle('hidden', !hoops.onCourt || tState.onCourt);
       if (hoops.onCourt && !tState.onCourt) {
         hoopsCourtNameEl.textContent = `🏀 ${hoops.courtName}`;
@@ -1124,6 +1158,13 @@ async function bootstrap(): Promise<void> {
         if (hoops.spotProgress) {
           hoopsSpotBadge.textContent = hoops.spotProgress;
         }
+
+        hoopsStaminaFill.style.width = `${Math.round(hoops.stamina * 100)}%`;
+        hoopsTakeoverFill.style.width = `${Math.round(hoops.takeover * 100)}%`;
+        hoopsTakeoverFill.classList.toggle('active', hoops.takeoverActive);
+        hoopsContestBadge.textContent = hoops.takeoverActive ? '🔥 TAKEOVER' : hoops.contestLabel;
+        hoopsContestBadge.classList.toggle('contested', !onDefenseNow && hoops.contested);
+        hoopsContestBadge.classList.toggle('defense', onDefenseNow);
 
         shotMeterWrap.classList.toggle('hidden', !hoops.charging);
         if (hoops.charging) {
