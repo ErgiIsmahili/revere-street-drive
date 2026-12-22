@@ -14,7 +14,7 @@
 - [x] **Cycle 9:** Playable Basketball Overhaul (real 3D rim/backboard/net physics, live rebounds, dynamic court camera, layups/dunks, 1v1 AI defender, 3-Point Contest & Around the World)
 - [x] **Cycle 10:** Playable Tennis Engine & AI across all 8 Revere Courts (auto-racket, Tennis HUD, topspin/slice/lob Magnus physics, net-tape & line-call detection, AI opponent & match scoring)
 - [x] **Cycle 11:** Living Revere World & Signal-Obeying Traffic (AI stops at live red lights/STOP signs/crosswalks, vehicle suspension roll/pitch, enterable parked cars, MBTA Blue Line trains, Logan overhead planes, shoreline surf foam & seagulls)
-- [ ] **Cycle 12:** Final verification, regression & visual audit across all spots, `tsc` + `build` + `build:single`
+- [x] **Cycle 12:** Final verification, regression & visual audit across all spots, `tsc` + `build` + `build:single`
 
 ---
 
@@ -196,3 +196,26 @@
   - `errors`: `console=0`, `page=0`, `webgl=0`, `mobileHudOk=true`
 - **Visual Verification:** Inspected Revere Beach Blvd desktop & `390×844` mobile HUD screenshots; verified clean zero-overlap mobile layout, lifeguard towers on the sand, USPS mailboxes on Revere Beach Blvd, and crisp Ferrari 458 reflections.
 - **Next Recommended Task:** **Cycle 12 — Final Verification, Full Audit (`tsc`, `build`, `build:single`, final multi-spot + sports smoke test) & Summary**.
+
+---
+
+## Cycle 12 — Final Verification, Offline Singlefile Audit & End-to-End Sports QA
+- **Status:** PASS (ALL 12 CYCLES GREEN)
+- **Verification Results:**
+  - `npx tsc --noEmit`: **0 errors**
+  - `npm run build:single`: **PASS** (`dist-single/index.html`, offline procedural fallback resilient)
+  - `npm run build`: **PASS** (`dist/` production bundle + local `./draco/` decoders + `./models/*.glb`)
+  - Headless Playwright E2E Audit: Garage vehicle switching (`ferrari458` / `porsche911` / `camry`), Quality presets (`Low` / `Medium` / `High` / `Ultra`), Basketball (`1v1 AI`, `3PT`, `World` + live shooting), Tennis (`Rally`, `Casual`, `Pro` + live serving) → **`basketball_ok: True`, `tennis_ok: True`, `errors: []`**!
+  - Visual check (`09-final-basketball-1v1.png`, `10-final-tennis.png`, `01..06*.png`): crisp broadcast camera framing on both Basketball and Tennis, zero mobile HUD overlaps (`390×844`), zero console/WebGL errors.
+
+### Overnight Loop Summary (Baseline → Final)
+| Metric | Baseline (Cycle 1) | Final (Cycle 12) | Delta |
+|---|---:|---:|---:|
+| Cold Startup (`startupMs`) | 41,493 ms | **26,567 ms** | **-36.0%** |
+| Wall Load (`wallLoadMs`) | 56,303 ms | **27,298 ms** | **-51.5%** |
+| Avg Draw Calls / Frame | 1,861.5 (peak 2,647) | **836.2** | **-55.1%** |
+| Avg Triangles / Frame | 3,763,338 | **923,476** *(413k w/ procedural car)* | **-75.5%** *(or -89.0%)* |
+| Geometries / Textures | 1,690 / 419 | **1,225 / 265** | **-27.5% / -36.8%** |
+| Avg Software WebGL FPS | 0.4 FPS | **0.6 FPS** | **+50%** |
+| Console / Page / WebGL Errors | 0 / 0 / 0 | **0 / 0 / 0** | **0 regressions** |
+| Mobile HUD (`390×844`) | OK | **OK** | **Verified** |
