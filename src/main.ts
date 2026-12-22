@@ -703,11 +703,11 @@ async function bootstrap(): Promise<void> {
         '<span><kbd>C</kbd> Rail Cam (Chase / Cab / Window)</span><span><kbd>E</kbd> Request Stop / Exit at Station</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span>';
     } else if (onFoot) {
       desktopHintsEl.innerHTML = onTennis
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Topspin / Serve</span><span><kbd>X</kbd> Drop Slice</span><span><kbd>Q</kbd> Lob</span><span><kbd>V</kbd> Diving Lunge</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>E</kbd> Car</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Topspin</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob)</span><span><kbd>E</kbd> Lunge</span><span><kbd>Shift</kbd> Sprint</span>'
         : onCourt && onDefense
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> 2K Intense D</span><span><kbd>Q</kbd> Steal</span><span><kbd>Space</kbd> Block</span><span><kbd>X</kbd> Closeout</span><span><kbd>V</kbd> Rebound</span><span><kbd>E</kbd> Car</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Clamp D</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
         : onCourt
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Cross</span><span><kbd>X</kbd> Step-Back</span><span><kbd>V</kbd> 360 Spin</span><span><kbd>B</kbd> Pump Fake</span><span><kbd>Shift</kbd> Turbo</span><span><kbd>E</kbd> Car</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Cross (<kbd>S</kbd>+<kbd>Q</kbd> Step-Back)</span><span><kbd>E</kbd> Jump / Rebound</span><span><kbd>Shift</kbd> Turbo</span>'
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Car / Board T</span>';
     } else {
       desktopHintsEl.innerHTML =
@@ -715,9 +715,13 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const toggleOnFoot = () => {
+  const toggleOnFoot = (forceFromButton = false) => {
     if (world.blueLine.isRiding) {
       handleBlueLineExitPress(false);
+      return;
+    }
+    if (!forceFromButton && player.active && (player.activeCourt || tennis.activeCourt)) {
+      // On-court, E is dedicated to Jump / Block / Rebound / Lunge; use the "Enter Car" button to leave.
       return;
     }
     if (player.active) {
@@ -870,7 +874,7 @@ async function bootstrap(): Promise<void> {
 
   btnRoam.addEventListener('click', () => setGameMode('roam'));
   btnRun.addEventListener('click', () => setGameMode('run'));
-  btnExitCar.addEventListener('click', toggleOnFoot);
+  btnExitCar.addEventListener('click', () => toggleOnFoot(true));
   btnCamCycle.addEventListener('click', cycleCamera);
   btnShootout.addEventListener('click', () => {
     const active = player.toggleShootout();
@@ -1186,9 +1190,7 @@ async function bootstrap(): Promise<void> {
     sprint: false,
     shoot: false,
     special: false,
-    stepBack: false,
-    spinMove: false,
-    pumpFake: false,
+    jumpBlock: false,
   };
   let prevOnDefense = false;
   const parkedCarPosScratch = { x: 0, z: 0 };
@@ -1335,9 +1337,7 @@ async function bootstrap(): Promise<void> {
       onFootInputScratch.sprint = inputs.boost;
       onFootInputScratch.shoot = inputs.handbrake;
       onFootInputScratch.special = inputMgr.specialHeld;
-      onFootInputScratch.stepBack = inputMgr.stepBackHeld;
-      onFootInputScratch.spinMove = inputMgr.spinMoveHeld;
-      onFootInputScratch.pumpFake = inputMgr.pumpFakeHeld;
+      onFootInputScratch.jumpBlock = inputMgr.jumpBlockHeld;
       const hoops = player.update(
         dt,
         onFootInputScratch,

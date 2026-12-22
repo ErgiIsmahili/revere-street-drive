@@ -26,10 +26,8 @@ export class InputManager {
     handbrake: false,
     boost: false,
   };
-  public specialHeld = false; // Q: Basketball Crossover / Steal | Tennis Lob
-  public stepBackHeld = false; // X: Basketball Step-Back | Tennis Slice/Drop Shot
-  public spinMoveHeld = false; // V: Basketball 360 Spin / Rebound | Tennis Diving Lunge
-  public pumpFakeHeld = false; // B / G: Basketball Pump Fake / Hands-Up Contest
+  public specialHeld = false; // Q: Basketball Cross / Step-Back / Steal | Tennis Slice / Lob
+  public jumpBlockHeld = false; // E: On-court Jump / Block / Rebound | Tennis Diving Lunge
 
   constructor(actions: InputActions, isTouchDevice: boolean) {
     const setKey = (code: string, down: boolean) => {
@@ -40,9 +38,7 @@ export class InputManager {
       if (code === 'Space') this.drive.handbrake = down;
       if (code === 'ShiftLeft' || code === 'ShiftRight') this.drive.boost = down;
       if (code === 'KeyQ') this.specialHeld = down;
-      if (code === 'KeyX') this.stepBackHeld = down;
-      if (code === 'KeyV') this.spinMoveHeld = down;
-      if (code === 'KeyB' || code === 'KeyG') this.pumpFakeHeld = down;
+      if (code === 'KeyE') this.jumpBlockHeld = down;
     };
 
     window.addEventListener('keydown', (e) => {
@@ -88,9 +84,7 @@ export class InputManager {
       this.drive.handbrake = false;
       this.drive.boost = false;
       this.specialHeld = false;
-      this.stepBackHeld = false;
-      this.spinMoveHeld = false;
-      this.pumpFakeHeld = false;
+      this.jumpBlockHeld = false;
     });
 
     const touchControls = document.getElementById('touch-controls')!;
