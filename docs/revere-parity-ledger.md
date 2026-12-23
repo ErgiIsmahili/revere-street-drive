@@ -20,6 +20,20 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 
 ---
 
+## Residential Streets (homes, ground and roads)
+
+| Area | Status | What was matched | Where |
+| :--- | :--- | :--- | :--- |
+| Shawmut St (26 homes) | `matched to photos` | Shape, roof, storeys, siding color, entry, stairs, window rows, dormers, fences | `src/data/houseSpecs.json` |
+| Fernwood Ave (12 homes) | `matched to photos` | Same | `src/data/houseSpecs.json` |
+| All other homes | `believable stand-in` | Built from the footprint, using the mix of house types seen on the photographed streets | `inventSpec()` in `src/game/revereHouses.ts` |
+
+- Photos were viewed on the City of Revere assessor's public site for reference only. None are stored here, and specs hold no house numbers or owner names.
+- To match another street, add its homes to `houseSpecs.json` by map position.
+- The ground is drawn on grid lines that match the elevation data and is kept below every road. Before this, grass showed through the pavement on 235 streets.
+
+---
+
 ## Completed Street View Audit Fixes (`facingOutliers`: 9 → 0)
 
 | Address | Building / Brand | Corridor | Fix Applied (`verified-businesses.json`) | State |
