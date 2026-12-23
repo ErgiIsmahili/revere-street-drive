@@ -119,7 +119,7 @@ function lookOf(b: BuildingData, downtown: boolean, R: () => number): Look {
   else if (units >= 4 && long / short > 1.9) kind = 'row';
   else kind = R() < (long > 34 ? 0.3 : 0.6) ? 'walkup' : 'garden';
   const brick = pick(['#a9705c', '#b07a63', '#9d6757', '#b98a6c', '#a57564', '#c0a283', '#a86e5f', '#b59a86'], R());
-  const siding = photo?.siding ?? (kind === 'modern' || (kind === 'shops' && R() < 0.42));
+  const siding = photo?.siding ?? (kind === 'modern' || (kind === 'shops' && R() < (floors > 2 ? 0.2 : 0.42)));
   const modern = kind === 'modern' ? pick([['#8d939a', '#55595f'], ['#c9ccce', '#4a4e54'], ['#d8d5cc', '#7b4a40'], ['#a9adb0', '#e4e4e0'], ['#6b7178', '#b9a58c']], R()) : null;
   const wall = photo?.wall ?? modern?.[0] ?? (siding ? pick(['#d9d4c7', '#e6e3da', '#b9bcc0', '#cdbf9f', '#9fa8a4', '#c2b7a4'], R()) : brick);
   const wall2 = photo?.wall2 ?? modern?.[1] ?? (siding ? brick : wall);
