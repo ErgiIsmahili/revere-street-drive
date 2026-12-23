@@ -281,6 +281,8 @@ function getMultiMeshTopTexture(
   return tex;
 }
 
+export type DunkStyle = 'tomahawk' | 'twohand' | 'windmill';
+
 export interface RiggedHumanPoseInput {
   dt: number;
   anim: HumanAnimClipName;
@@ -290,6 +292,7 @@ export interface RiggedHumanPoseInput {
   posePower?: number; // 0..1 charge / swing intensity
   poseSide?: 1 | -1;  // 1 right/forehand, -1 left/backhand
   isFadeaway?: boolean;
+  dunkStyle?: DunkStyle;
 }
 
 const enum PoseBoneIdx {
@@ -313,11 +316,55 @@ const enum PoseBoneIdx {
   Count = 17,
 }
 
+// Zero-GC scratch objects for analytical 2-bone arm IK
+const _ikContainerQuat = new THREE.Quaternion();
+const _ikShoulderW = new THREE.Vector3();
+const _ikElbowW = new THREE.Vector3();
+const _ikHandW = new THREE.Vector3();
+const _ikTargetW = new THREE.Vector3();
+const _ikPoleW = new THREE.Vector3();
+const _ikAimW = new THREE.Vector3();
+const _ikPalmW = new THREE.Vector3();
+const _ikToTarget = new THREE.Vector3();
+const _ikDir = new THREE.Vector3();
+const _ikPoleDir = new THREE.Vector3();
+const _ikElbowTargetW = new THREE.Vector3();
+const _ikDesiredUpper = new THREE.Vector3();
+const _ikDesiredFore = new THREE.Vector3();
+const _ikCurY = new THREE.Vector3();
+const _ikCurZ = new THREE.Vector3();
+const _ikProjCurZ = new THREE.Vector3();
+const _ikProjTgtZ = new THREE.Vector3();
+const _ikCross = new THREE.Vector3();
+const _ikQCur = new THREE.Quaternion();
+const _ikQParent = new THREE.Quaternion();
+const _ikQSwing = new THREE.Quaternion();
+const _ikQNewW = new THREE.Quaternion();
+const _ikQNewLocal = new THREE.Quaternion();
+const _ikQTwist = new THREE.Quaternion();
+const _ikTgtRPos = new THREE.Vector3();
+const _ikTgtRPole = new THREE.Vector3();
+const _ikTgtRAim = new THREE.Vector3();
+const _ikTgtRPalm = new THREE.Vector3();
+const _ikTgtLPos = new THREE.Vector3();
+const _ikTgtLPole = new THREE.Vector3();
+const _ikTgtLAim = new THREE.Vector3();
+const _ikTgtLPalm = new THREE.Vector3();
+const _ikUpAxis = new THREE.Vector3(0, 1, 0);
+const _ikFwdAxis = new THREE.Vector3(0, 0, 1);
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = THREE.MathUtils.clamp((x - edge0) / Math.max(1e-5, edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 /**
  * Drives a realistic downloaded 3D Ready Player Me human character with studio
  * motion-capture locomotion + smooth full-body procedural sports kinetic chains
- * (2K dribble, crossover, step-back, jump shot, fadeaway, layup, dunk, lockdown D,
- * steal swipe, shot block, and tennis racket swings attached directly to the RightHand bone!).
+ * (2K dribble, crossover, step-back, jump shot, fadeaway, layup, multi-style dunk,
+ * lockdown D, steal swipe, shot block, and tennis racket swings attached directly
+ * to the RightHand bone!). Uses analytical 2-bone Arm IK in container space so arms
+ * and hands land with millimeter precision across all RPM/Mixamo character rigs.
  */
 export class RiggedHumanActor {
   public readonly container = new THREE.Group();
@@ -343,6 +390,18 @@ export class RiggedHumanActor {
   private tgtRotZ = new Float32Array(PoseBoneIdx.Count);
   private curHipsY = 0;
   private tgtHipsY = 0;
+
+  // Zero-GC Analytical 2-Bone Arm IK state (container-local meters: +X right, +Y up, -Z forward!)
+  private curRightIkW = 0;
+  private curLeftIkW = 0;
+  private curRightHandPos = new THREE.Vector3(0.24, 1.05, -0.18);
+  private curRightElbowPole = new THREE.Vector3(0.32, 1.15, 0.14);
+  private curRightHandAim = new THREE.Vector3(0, -1, 0);
+  private curRightPalmNormal = new THREE.Vector3(-1, 0, 0);
+  private curLeftHandPos = new THREE.Vector3(-0.24, 1.05, -0.18);
+  private curLeftElbowPole = new THREE.Vector3(-0.32, 1.15, 0.14);
+  private curLeftHandAim = new THREE.Vector3(0, -1, 0);
+  private curLeftPalmNormal = new THREE.Vector3(1, 0, 0);
 
   private fallbackToHide?: THREE.Object3D;
 
@@ -559,6 +618,147 @@ export class RiggedHumanActor {
     }
   }
 
+  /**
+   * Analytical 2-Bone Arm IK solver operating in container-local meters
+   * (+X player right, +Y up, -Z forward toward basket). Uses exact live bone lengths
+   * and Law of Cosines + forearm-distributed palm twist so arms, elbows, and hands
+   * land accurately on every RPM/Mixamo character rig with zero T-pose artifacts.
+   */
+  private solveArmIK(
+    side: 'right' | 'left',
+    handTargetLocal: THREE.Vector3,
+    elbowPoleLocal: THREE.Vector3,
+    handAimLocal: THREE.Vector3,
+    palmNormalLocal: THREE.Vector3,
+    weight: number
+  ): void {
+    if (weight <= 0.002) return;
+    const armBone = this.poseBones[side === 'right' ? PoseBoneIdx.RightArm : PoseBoneIdx.LeftArm];
+    const foreBone = this.poseBones[side === 'right' ? PoseBoneIdx.RightForeArm : PoseBoneIdx.LeftForeArm];
+    const handBone = this.poseBones[side === 'right' ? PoseBoneIdx.RightHand : PoseBoneIdx.LeftHand];
+    if (!armBone || !foreBone || !handBone || !armBone.parent || !foreBone.parent || !handBone.parent) {
+      return;
+    }
+
+    const hScale = this.targetHeight / 1.88;
+    const w = THREE.MathUtils.clamp(weight, 0, 1);
+
+    // Transform container-local IK targets to world space
+    this.container.getWorldQuaternion(_ikContainerQuat);
+    _ikTargetW.copy(handTargetLocal).multiplyScalar(hScale).applyMatrix4(this.container.matrixWorld);
+    _ikPoleW.copy(elbowPoleLocal).multiplyScalar(hScale).applyMatrix4(this.container.matrixWorld);
+    _ikAimW.copy(handAimLocal).normalize().applyQuaternion(_ikContainerQuat);
+    _ikPalmW.copy(palmNormalLocal).normalize().applyQuaternion(_ikContainerQuat);
+
+    // Read exact live world-space bone positions & lengths
+    armBone.getWorldPosition(_ikShoulderW);
+    foreBone.getWorldPosition(_ikElbowW);
+    handBone.getWorldPosition(_ikHandW);
+
+    const L1 = Math.max(0.05, _ikShoulderW.distanceTo(_ikElbowW));
+    const L2 = Math.max(0.05, _ikElbowW.distanceTo(_ikHandW));
+
+    _ikToTarget.subVectors(_ikTargetW, _ikShoulderW);
+    const rawDist = _ikToTarget.length();
+    if (rawDist < 1e-4) return;
+    _ikDir.copy(_ikToTarget).divideScalar(rawDist);
+
+    // Clamp reach distance inside triangle inequality to guarantee NaN-free Law of Cosines
+    const minReach = Math.abs(L1 - L2) + 0.02;
+    const maxReach = (L1 + L2) * 0.992;
+    const dist = THREE.MathUtils.clamp(rawDist, minReach, maxReach);
+
+    // Project elbow pole perpendicular to shoulder->target axis
+    _ikPoleDir.subVectors(_ikPoleW, _ikShoulderW);
+    _ikPoleDir.addScaledVector(_ikDir, -_ikPoleDir.dot(_ikDir));
+    if (_ikPoleDir.lengthSq() < 1e-6) {
+      _ikPoleDir.set(side === 'right' ? 1 : -1, -0.3, 0.5).applyQuaternion(_ikContainerQuat);
+      _ikPoleDir.addScaledVector(_ikDir, -_ikPoleDir.dot(_ikDir));
+    }
+    _ikPoleDir.normalize();
+
+    // Analytical Law of Cosines for exact elbow point
+    const cosAngle = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+    const sinAngle = Math.sqrt(Math.max(0, 1 - cosAngle * cosAngle));
+
+    _ikElbowTargetW
+      .copy(_ikShoulderW)
+      .addScaledVector(_ikDir, L1 * cosAngle)
+      .addScaledVector(_ikPoleDir, L1 * sinAngle);
+
+    // Desired unit directions for upper arm and forearm
+    _ikDesiredUpper.subVectors(_ikElbowTargetW, _ikShoulderW).normalize();
+    _ikDesiredFore
+      .copy(_ikShoulderW)
+      .addScaledVector(_ikDir, dist)
+      .sub(_ikElbowTargetW)
+      .normalize();
+
+    // 1. Swing Upper Arm (+Y bone axis -> _ikDesiredUpper)
+    armBone.getWorldQuaternion(_ikQCur);
+    _ikCurY.copy(_ikUpAxis).applyQuaternion(_ikQCur).normalize();
+    _ikQSwing.setFromUnitVectors(_ikCurY, _ikDesiredUpper);
+    _ikQNewW.copy(_ikQSwing).multiply(_ikQCur);
+    armBone.parent.getWorldQuaternion(_ikQParent);
+    _ikQNewLocal.copy(_ikQParent).invert().multiply(_ikQNewW);
+    armBone.quaternion.slerp(_ikQNewLocal, w);
+    armBone.updateWorldMatrix(false, true);
+
+    // 2. Swing Forearm (+Y bone axis -> _ikDesiredFore)
+    foreBone.getWorldQuaternion(_ikQCur);
+    _ikCurY.copy(_ikUpAxis).applyQuaternion(_ikQCur).normalize();
+    _ikQSwing.setFromUnitVectors(_ikCurY, _ikDesiredFore);
+    _ikQNewW.copy(_ikQSwing).multiply(_ikQCur);
+    foreBone.parent.getWorldQuaternion(_ikQParent);
+    _ikQNewLocal.copy(_ikQParent).invert().multiply(_ikQNewW);
+    foreBone.quaternion.slerp(_ikQNewLocal, w);
+    foreBone.updateWorldMatrix(false, true);
+
+    // 3. Forearm-distributed pronation/supination so palm (+Z on Hand bone) faces _ikPalmW without wrist pinch
+    handBone.getWorldQuaternion(_ikQCur);
+    _ikCurZ.copy(_ikFwdAxis).applyQuaternion(_ikQCur).normalize();
+    _ikProjCurZ.copy(_ikCurZ).addScaledVector(_ikDesiredFore, -_ikCurZ.dot(_ikDesiredFore));
+    _ikProjTgtZ.copy(_ikPalmW).addScaledVector(_ikDesiredFore, -_ikPalmW.dot(_ikDesiredFore));
+    if (_ikProjCurZ.lengthSq() > 1e-4 && _ikProjTgtZ.lengthSq() > 1e-4) {
+      _ikProjCurZ.normalize();
+      _ikProjTgtZ.normalize();
+      const dotP = THREE.MathUtils.clamp(_ikProjCurZ.dot(_ikProjTgtZ), -1, 1);
+      _ikCross.crossVectors(_ikProjCurZ, _ikProjTgtZ);
+      const twistRad = THREE.MathUtils.clamp(
+        Math.atan2(_ikCross.dot(_ikDesiredFore), dotP),
+        -2.25,
+        2.25
+      );
+      // Apply 65% of forearm roll to ForeArm bone
+      _ikQTwist.setFromAxisAngle(_ikDesiredFore, twistRad * 0.65);
+      foreBone.getWorldQuaternion(_ikQCur);
+      _ikQNewW.copy(_ikQTwist).multiply(_ikQCur);
+      foreBone.parent.getWorldQuaternion(_ikQParent);
+      _ikQNewLocal.copy(_ikQParent).invert().multiply(_ikQNewW);
+      foreBone.quaternion.slerp(_ikQNewLocal, w);
+      foreBone.updateWorldMatrix(false, true);
+
+      // Apply remaining 35% to Hand bone before finger flexion
+      _ikQTwist.setFromAxisAngle(_ikDesiredFore, twistRad * 0.35);
+      handBone.getWorldQuaternion(_ikQCur);
+      _ikQNewW.copy(_ikQTwist).multiply(_ikQCur);
+      handBone.parent.getWorldQuaternion(_ikQParent);
+      _ikQNewLocal.copy(_ikQParent).invert().multiply(_ikQNewW);
+      handBone.quaternion.slerp(_ikQNewLocal, w);
+      handBone.updateWorldMatrix(false, true);
+    }
+
+    // 4. Aim Hand fingers (+Y bone axis -> _ikAimW) for crisp wrist cock-back or goose-neck snap
+    handBone.getWorldQuaternion(_ikQCur);
+    _ikCurY.copy(_ikUpAxis).applyQuaternion(_ikQCur).normalize();
+    _ikQSwing.setFromUnitVectors(_ikCurY, _ikAimW);
+    _ikQNewW.copy(_ikQSwing).multiply(_ikQCur);
+    handBone.parent.getWorldQuaternion(_ikQParent);
+    _ikQNewLocal.copy(_ikQParent).invert().multiply(_ikQNewW);
+    handBone.quaternion.slerp(_ikQNewLocal, w);
+    handBone.updateWorldMatrix(false, true);
+  }
+
   public update(input: RiggedHumanPoseInput): void {
     if (!this.ready || !this.mixer) return;
 
@@ -583,7 +783,12 @@ export class RiggedHumanActor {
 
     this.mixer.update(input.dt);
 
-    // 2. Reset target deltas to zero each frame, then author full-body sports kinetic chain
+    // 2. Reset target deltas to zero each frame, then author full-body sports kinetic chain.
+    // Verified RPM/Mixamo bone axes:
+    //   UpLeg: +rotX lifts thigh FORWARD (squat/knee drive), -rotX kicks thigh BACKWARD
+    //   Leg:   -rotX bends knee BACKWARD (natural knee flex)
+    //   Spine: +rotX leans forward, -rotX arches back; +rotY turns chest LEFT, -rotY turns RIGHT
+    //   Head:  -rotX tilts chin UP toward rim
     const tx = this.tgtRotX;
     const ty = this.tgtRotY;
     const tz = this.tgtRotZ;
@@ -597,237 +802,548 @@ export class RiggedHumanActor {
     const pwr = input.posePower ?? 0;
     const side: 1 | -1 = input.poseSide ?? 1;
     const isFade = Boolean(input.isFadeaway);
+    const dunkStyle: DunkStyle = input.dunkStyle ?? 'tomahawk';
 
     let blendSpeed = 18;
+    let ikBlendSpeed = 24;
+    let tgtRightIkW = 0;
+    let tgtLeftIkW = 0;
 
     if (pose === 'dribble_right' || pose === 'dribble_left') {
       const bounce = Math.abs(Math.sin(ph));
       const pump = 1 - bounce; // 1 when pushing ball down, 0 at apex
       const isRight = pose === 'dribble_right';
-      const dribArm = isRight ? PoseBoneIdx.RightArm : PoseBoneIdx.LeftArm;
-      const dribFore = isRight ? PoseBoneIdx.RightForeArm : PoseBoneIdx.LeftForeArm;
-      const dribHand = isRight ? PoseBoneIdx.RightHand : PoseBoneIdx.LeftHand;
-      const guardArm = isRight ? PoseBoneIdx.LeftArm : PoseBoneIdx.RightArm;
-      const guardFore = isRight ? PoseBoneIdx.LeftForeArm : PoseBoneIdx.RightForeArm;
       const sign = isRight ? 1 : -1;
 
-      this.tgtHipsY = -0.045 - pump * 0.015;
-      tx[PoseBoneIdx.LeftUpLeg] = -0.18;
-      tx[PoseBoneIdx.RightUpLeg] = -0.18;
-      tx[PoseBoneIdx.LeftLeg] = -0.22;
-      tx[PoseBoneIdx.RightLeg] = -0.22;
+      this.tgtHipsY = -0.055 - pump * 0.02;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.24 + pump * 0.05;
+      tx[PoseBoneIdx.RightUpLeg] = 0.24 + pump * 0.05;
+      tx[PoseBoneIdx.LeftLeg] = -0.42 - pump * 0.06;
+      tx[PoseBoneIdx.RightLeg] = -0.42 - pump * 0.06;
 
-      tx[PoseBoneIdx.Spine] = 0.12 + pump * 0.03;
-      tx[PoseBoneIdx.Spine1] = 0.06;
-      ty[PoseBoneIdx.Spine1] = -sign * 0.10;
-      tx[PoseBoneIdx.Head] = -0.12; // keep eyes up on rim!
+      tx[PoseBoneIdx.Spine] = 0.14 + pump * 0.04;
+      tx[PoseBoneIdx.Spine1] = 0.08;
+      ty[PoseBoneIdx.Spine1] = sign * 0.12; // subtle protective shoulder angle
+      tx[PoseBoneIdx.Head] = -0.16; // eyes up scanning court & rim
 
-      tx[dribArm] = -(0.48 - pump * 0.28);
-      tz[dribArm] = -sign * (0.14 + bounce * 0.08);
-      tz[dribFore] = sign * (0.58 + bounce * 0.34);
-      tx[dribHand] = pump * 0.42 - 0.12;
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
+      const dribY = 0.94 + bounce * 0.24;
+      if (isRight) {
+        _ikTgtRPos.set(0.32, dribY, -0.32);
+        _ikTgtRPole.set(0.46, 1.24, 0.06);
+        _ikTgtRAim.set(0.05, -0.25 - pump * 0.45, -0.88);
+        _ikTgtRPalm.set(-0.15, -0.95, -0.25);
 
-      tx[guardArm] = -0.34;
-      tz[guardArm] = sign * 0.22;
-      tz[guardFore] = -sign * 0.56;
+        _ikTgtLPos.set(-0.32, 1.18, -0.28);
+        _ikTgtLPole.set(-0.48, 1.24, 0.08);
+        _ikTgtLAim.set(0.35, -0.15, -0.92);
+        _ikTgtLPalm.set(0.85, -0.3, -0.42);
+      } else {
+        _ikTgtLPos.set(-0.32, dribY, -0.32);
+        _ikTgtLPole.set(-0.46, 1.24, 0.06);
+        _ikTgtLAim.set(-0.05, -0.25 - pump * 0.45, -0.88);
+        _ikTgtLPalm.set(0.15, -0.95, -0.25);
+
+        _ikTgtRPos.set(0.32, 1.18, -0.28);
+        _ikTgtRPole.set(0.48, 1.24, 0.08);
+        _ikTgtRAim.set(-0.35, -0.15, -0.92);
+        _ikTgtRPalm.set(-0.85, -0.3, -0.42);
+      }
     } else if (pose === 'dribble_crossover') {
-      blendSpeed = 24;
+      blendSpeed = 26;
+      ikBlendSpeed = 30;
       const u = THREE.MathUtils.clamp(ph, 0, 1);
       const snap = Math.sin(u * Math.PI);
-      this.tgtHipsY = -0.085 * snap - 0.045;
-      tx[PoseBoneIdx.LeftUpLeg] = -0.28 * snap - 0.12;
-      tx[PoseBoneIdx.RightUpLeg] = -0.28 * snap - 0.12;
-      tx[PoseBoneIdx.LeftLeg] = -0.34 * snap - 0.14;
-      tx[PoseBoneIdx.RightLeg] = -0.34 * snap - 0.14;
+      this.tgtHipsY = -0.095 * snap - 0.045;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.34 * snap + 0.16;
+      tx[PoseBoneIdx.RightUpLeg] = 0.34 * snap + 0.16;
+      tx[PoseBoneIdx.LeftLeg] = -0.54 * snap - 0.24;
+      tx[PoseBoneIdx.RightLeg] = -0.54 * snap - 0.24;
 
-      tx[PoseBoneIdx.Spine] = 0.22 * snap + 0.08;
-      ty[PoseBoneIdx.Spine1] = side * 0.34 * snap;
-      tz[PoseBoneIdx.Spine2] = -side * 0.14 * snap;
-      tx[PoseBoneIdx.Head] = -0.18 * snap;
+      tx[PoseBoneIdx.Spine] = 0.24 * snap + 0.08;
+      ty[PoseBoneIdx.Spine1] = -side * 0.32 * snap;
+      tz[PoseBoneIdx.Spine2] = -side * 0.12 * snap;
+      tx[PoseBoneIdx.Head] = -0.22 * snap;
 
-      tx[PoseBoneIdx.RightArm] = -(0.62 + 0.22 * (1 - u));
-      tz[PoseBoneIdx.RightArm] = 0.28 * snap;
-      tz[PoseBoneIdx.RightForeArm] = 0.68 + 0.26 * snap;
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
+      const sweepX = THREE.MathUtils.lerp(-0.24 * side, 0.24 * side, u);
+      _ikTgtRPos.set(side > 0 ? Math.max(0.06, sweepX + 0.08) : 0.22, 0.88 + 0.16 * (1 - snap), -0.36);
+      _ikTgtRPole.set(0.46, 1.18, 0.06);
+      _ikTgtRAim.set(-0.35, -0.45, -0.82);
+      _ikTgtRPalm.set(-0.3, -0.92, -0.25);
 
-      tx[PoseBoneIdx.LeftArm] = -(0.62 + 0.22 * u);
-      tz[PoseBoneIdx.LeftArm] = -0.28 * snap;
-      tz[PoseBoneIdx.LeftForeArm] = -(0.68 + 0.26 * snap);
+      _ikTgtLPos.set(side < 0 ? Math.min(-0.06, sweepX - 0.08) : -0.22, 0.88 + 0.16 * (1 - snap), -0.36);
+      _ikTgtLPole.set(-0.46, 1.18, 0.06);
+      _ikTgtLAim.set(0.35, -0.45, -0.82);
+      _ikTgtLPalm.set(0.3, -0.92, -0.25);
     } else if (pose === 'dribble_stepback') {
       blendSpeed = 24;
+      ikBlendSpeed = 28;
       const u = THREE.MathUtils.clamp(ph, 0, 1);
       const snap = Math.sin(u * Math.PI);
-      this.tgtHipsY = -0.075 * snap - 0.03;
-      tx[PoseBoneIdx.LeftUpLeg] = -0.26 * snap;
-      tx[PoseBoneIdx.RightUpLeg] = -0.22 * snap;
-      tx[PoseBoneIdx.LeftLeg] = -0.32 * snap;
-      tx[PoseBoneIdx.RightLeg] = -0.24 * snap;
+      this.tgtHipsY = -0.08 * snap - 0.03;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.30 * snap + 0.10;
+      tx[PoseBoneIdx.RightUpLeg] = 0.26 * snap + 0.08;
+      tx[PoseBoneIdx.LeftLeg] = -0.48 * snap - 0.16;
+      tx[PoseBoneIdx.RightLeg] = -0.42 * snap - 0.14;
 
-      tx[PoseBoneIdx.Spine] = -0.06 * snap;
-      tx[PoseBoneIdx.Spine1] = -0.16 * snap;
-      tx[PoseBoneIdx.Head] = 0.14 * snap;
+      tx[PoseBoneIdx.Spine] = 0.06 - 0.12 * snap;
+      tx[PoseBoneIdx.Spine1] = -0.10 * snap;
+      ty[PoseBoneIdx.Spine2] = 0.14 * snap;
+      tx[PoseBoneIdx.Head] = -0.12 * snap;
 
-      // Tuck ball tightly into shooting pocket off the step-back hop
-      tx[PoseBoneIdx.RightArm] = -(0.72 + 0.2 * snap);
-      ty[PoseBoneIdx.RightArm] = 0.28;
-      tz[PoseBoneIdx.RightForeArm] = 0.85;
-      tx[PoseBoneIdx.LeftArm] = -(0.68 + 0.2 * snap);
-      ty[PoseBoneIdx.LeftArm] = -0.28;
-      tz[PoseBoneIdx.LeftForeArm] = -0.82;
+      // Tuck ball tightly into two-hand shooting pocket off the step-back hop
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
+      _ikTgtRPos.set(0.10, 1.28 + 0.12 * snap, -0.32);
+      _ikTgtRPole.set(0.24, 1.12, -0.12);
+      _ikTgtRAim.set(-0.1, 0.45, -0.88);
+      _ikTgtRPalm.set(-0.35, 0.88, -0.32);
+
+      _ikTgtLPos.set(-0.11, 1.30 + 0.12 * snap, -0.32);
+      _ikTgtLPole.set(-0.36, 1.18, -0.08);
+      _ikTgtLAim.set(0.15, 0.65, -0.74);
+      _ikTgtLPalm.set(0.92, 0.28, -0.25);
     } else if (pose === 'shoot_charge' || pose === 'pump_fake') {
-      blendSpeed = 22;
-      const lift = pose === 'pump_fake' ? 0.68 : THREE.MathUtils.clamp(pwr, 0, 1);
-      const dip = pose === 'pump_fake' ? 0.25 : Math.sin(Math.min(1, lift / 0.48) * Math.PI) * (1 - lift * 0.6);
+      blendSpeed = 24;
+      ikBlendSpeed = 28;
+      const lift = pose === 'pump_fake' ? 0.72 : THREE.MathUtils.clamp(pwr, 0, 1);
+      // Smooth S-curve rise from shot pocket (hip/chest) up to textbook high forehead set point
+      const rise = smoothstep01(0.04, 0.70, lift);
+      const dip =
+        pose === 'pump_fake'
+          ? 0.35
+          : Math.sin(THREE.MathUtils.clamp(lift / 0.42, 0, 1) * Math.PI) * (1 - rise * 0.68);
 
-      this.tgtHipsY = -0.07 * dip;
-      tx[PoseBoneIdx.LeftUpLeg] = -0.24 * dip;
-      tx[PoseBoneIdx.RightUpLeg] = -0.24 * dip;
-      tx[PoseBoneIdx.LeftLeg] = -0.30 * dip;
-      tx[PoseBoneIdx.RightLeg] = -0.30 * dip;
+      // Authentic athletic knee load before jumping, then graceful aerial leg balance
+      this.tgtHipsY = -0.095 * dip;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.36 * dip + (isFade ? 0.26 * rise : 0.10 * rise);
+      tx[PoseBoneIdx.RightUpLeg] = 0.32 * dip + (isFade ? 0.14 * rise : 0.08 * rise);
+      tx[PoseBoneIdx.LeftLeg] = -0.60 * dip - (isFade ? 0.26 * rise : 0.14 * rise);
+      tx[PoseBoneIdx.RightLeg] = -0.54 * dip - (isFade ? 0.18 * rise : 0.12 * rise);
 
-      tx[PoseBoneIdx.Spine] = 0.08 * dip - (isFade ? 0.12 * lift : 0);
-      tx[PoseBoneIdx.Spine1] = -0.08 * lift - (isFade ? 0.14 * lift : 0);
-      ty[PoseBoneIdx.Spine2] = -0.12 * lift; // classic shooting shoulder slight turn
-      tx[PoseBoneIdx.Head] = -(0.08 + 0.08 * lift);
+      // Slight turn of torso left (+rotY) aligns right shooting shoulder/elbow/wrist straight at rim!
+      tx[PoseBoneIdx.Spine] = 0.12 * dip - (isFade ? 0.14 * rise : 0.04 * rise);
+      tx[PoseBoneIdx.Spine1] = 0.06 * dip - (isFade ? 0.16 * rise : 0.05 * rise);
+      ty[PoseBoneIdx.Spine2] = 0.16 * rise;
+      tx[PoseBoneIdx.Head] = -(0.10 + 0.14 * rise); // eyes locked directly on rim
 
-      // High L-shape shooting pocket above forehead + cocked wrist
-      tx[PoseBoneIdx.RightArm] = -(0.92 + lift * 0.62);
-      ty[PoseBoneIdx.RightArm] = 0.34;
-      tz[PoseBoneIdx.RightArm] = 0.22;
-      tz[PoseBoneIdx.RightForeArm] = 0.86 - lift * 0.16;
-      tx[PoseBoneIdx.RightHand] = -0.38 * lift;
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
 
-      // Guide hand cupping side of ball
-      tx[PoseBoneIdx.LeftArm] = -(0.86 + lift * 0.50);
-      ty[PoseBoneIdx.LeftArm] = -0.36;
-      tz[PoseBoneIdx.LeftArm] = -0.22;
-      tz[PoseBoneIdx.LeftForeArm] = -0.78;
+      // Right (Shooting) Hand: rises from shot pocket to high forehead set point with tucked elbow & cocked wrist
+      _ikTgtRPos.set(
+        THREE.MathUtils.lerp(0.12, 0.09, rise),
+        THREE.MathUtils.lerp(1.26, 1.80, rise),
+        THREE.MathUtils.lerp(-0.32, -0.25, rise)
+      );
+      _ikTgtRPole.set(
+        THREE.MathUtils.lerp(0.22, 0.15, rise),
+        THREE.MathUtils.lerp(1.16, 1.50, rise),
+        THREE.MathUtils.lerp(-0.22, -0.44, rise)
+      );
+      // Cocked wrist ("waiter's tray"): fingers tilted up & back under the ball
+      _ikTgtRAim.set(0.0, THREE.MathUtils.lerp(0.65, 0.40, rise), THREE.MathUtils.lerp(-0.76, 0.91, rise));
+      _ikTgtRPalm.set(-0.08, 0.92, -0.38);
+
+      // Left (Guide) Hand: cups the left side of the basketball symmetrically through the rise
+      _ikTgtLPos.set(
+        THREE.MathUtils.lerp(-0.12, -0.10, rise),
+        THREE.MathUtils.lerp(1.28, 1.82, rise),
+        THREE.MathUtils.lerp(-0.32, -0.25, rise)
+      );
+      _ikTgtLPole.set(
+        THREE.MathUtils.lerp(-0.38, -0.42, rise),
+        THREE.MathUtils.lerp(1.22, 1.54, rise),
+        THREE.MathUtils.lerp(-0.16, -0.22, rise)
+      );
+      _ikTgtLAim.set(0.10, 0.92, -0.36);
+      _ikTgtLPalm.set(0.95, 0.22, -0.20);
     } else if (pose === 'shoot_release') {
-      blendSpeed = 26;
+      blendSpeed = 28;
+      ikBlendSpeed = 34;
       const u = THREE.MathUtils.clamp(ph, 0, 1);
-      const flick = Math.min(1, u * 3.0);
+      const snap = smoothstep01(0.0, 0.26, u); // explosive wrist flick in first 0.14s, held cleanly!
 
-      tx[PoseBoneIdx.Spine1] = isFade ? -0.22 : -0.05;
-      tx[PoseBoneIdx.Spine2] = isFade ? -0.10 : 0.0;
-      ty[PoseBoneIdx.Spine2] = -0.08;
-      tx[PoseBoneIdx.Head] = -0.14;
+      tx[PoseBoneIdx.Spine] = isFade ? -0.14 : -0.03;
+      tx[PoseBoneIdx.Spine1] = isFade ? -0.20 : -0.06;
+      ty[PoseBoneIdx.Spine2] = 0.12;
+      tx[PoseBoneIdx.Head] = -0.18;
 
       if (isFade) {
-        tx[PoseBoneIdx.RightUpLeg] = -0.18;
-        tx[PoseBoneIdx.LeftUpLeg] = -0.32;
-        tx[PoseBoneIdx.LeftLeg] = -0.28;
+        // Classic Kobe/Dirk airborne fadeaway leg kick for balance
+        tx[PoseBoneIdx.LeftUpLeg] = 0.36;
+        tx[PoseBoneIdx.LeftLeg] = -0.30;
+        tx[PoseBoneIdx.RightUpLeg] = 0.16;
+        tx[PoseBoneIdx.RightLeg] = -0.20;
+      } else {
+        tx[PoseBoneIdx.LeftUpLeg] = 0.10;
+        tx[PoseBoneIdx.RightUpLeg] = 0.08;
+        tx[PoseBoneIdx.LeftLeg] = -0.16;
+        tx[PoseBoneIdx.RightLeg] = -0.14;
       }
 
-      // High follow-through extension + crisp goose-neck wrist flick
-      tx[PoseBoneIdx.RightArm] = -(1.65 + flick * 0.2);
-      ty[PoseBoneIdx.RightArm] = 0.24;
-      tz[PoseBoneIdx.RightArm] = 0.16;
-      tz[PoseBoneIdx.RightForeArm] = 0.26 * (1 - flick * 0.55);
-      tx[PoseBoneIdx.RightHand] = 0.55 * flick;
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
 
-      // Guide hand stays poised alongside release
-      tx[PoseBoneIdx.LeftArm] = -1.32;
-      ty[PoseBoneIdx.LeftArm] = -0.28;
-      tz[PoseBoneIdx.LeftArm] = -0.20;
-      tz[PoseBoneIdx.LeftForeArm] = -0.34;
+      // High extension follow-through + crisp downward goose-neck wrist snap ("hand in the cookie jar")
+      _ikTgtRPos.set(
+        THREE.MathUtils.lerp(0.09, 0.07, snap),
+        THREE.MathUtils.lerp(1.82, 2.04, snap),
+        THREE.MathUtils.lerp(-0.25, -0.34, snap)
+      );
+      _ikTgtRPole.set(0.12, 1.84, -0.36);
+      _ikTgtRAim.set(
+        0.0,
+        THREE.MathUtils.lerp(0.40, -0.82, snap),
+        THREE.MathUtils.lerp(0.91, -0.57, snap)
+      );
+      _ikTgtRPalm.set(
+        0.0,
+        THREE.MathUtils.lerp(0.90, -0.35, snap),
+        THREE.MathUtils.lerp(-0.42, -0.94, snap)
+      );
+
+      // Guide hand releases cleanly and stays poised high alongside shooting arm
+      _ikTgtLPos.set(-0.18, 1.80, -0.29);
+      _ikTgtLPole.set(-0.40, 1.56, -0.20);
+      _ikTgtLAim.set(0.06, 0.92, -0.38);
+      _ikTgtLPalm.set(0.94, 0.10, -0.32);
     } else if (pose === 'layup') {
       blendSpeed = 24;
+      ikBlendSpeed = 28;
       const u = THREE.MathUtils.clamp(ph, 0, 1);
-      const reach = Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.5);
+      const reach = smoothstep01(0.0, 0.72, u);
 
-      // Driving finger-roll with high opposite knee
-      tx[PoseBoneIdx.Spine] = 0.10 * (1 - reach);
+      // Classic right-hand layup: right knee drives high ("string from right elbow to right knee"), left leg trails
+      tx[PoseBoneIdx.Spine] = 0.08 * (1 - reach) - 0.04 * reach;
       tx[PoseBoneIdx.Spine1] = -0.08 * reach;
-      ty[PoseBoneIdx.Spine2] = -0.18 * reach;
-      tx[PoseBoneIdx.LeftUpLeg] = -0.52 * reach;
-      tx[PoseBoneIdx.LeftLeg] = -0.58 * reach;
-      tx[PoseBoneIdx.RightUpLeg] = 0.12 * reach;
+      ty[PoseBoneIdx.Spine2] = 0.18 * reach;
+      tx[PoseBoneIdx.Head] = -0.22 * reach;
 
-      tx[PoseBoneIdx.RightArm] = -(1.45 + reach * 0.72);
-      ty[PoseBoneIdx.RightArm] = 0.22;
-      tz[PoseBoneIdx.RightArm] = 0.14;
-      tz[PoseBoneIdx.RightForeArm] = 0.24 * (1 - reach * 0.7);
-      tx[PoseBoneIdx.RightHand] = 0.34 * reach;
+      tx[PoseBoneIdx.RightUpLeg] = 0.82 * reach + 0.14 * (1 - reach);
+      tx[PoseBoneIdx.RightLeg] = -1.10 * reach - 0.22 * (1 - reach);
+      tx[PoseBoneIdx.LeftUpLeg] = -0.16 * reach;
+      tx[PoseBoneIdx.LeftLeg] = -0.20 * reach;
 
-      tx[PoseBoneIdx.LeftArm] = -0.78;
-      tz[PoseBoneIdx.LeftArm] = -0.26;
-      tz[PoseBoneIdx.LeftForeArm] = -0.62;
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
+
+      // Graceful high right-hand finger-roll scoop toward backboard/rim
+      _ikTgtRPos.set(
+        THREE.MathUtils.lerp(0.14, 0.09, reach),
+        THREE.MathUtils.lerp(1.28, 2.04, reach),
+        THREE.MathUtils.lerp(-0.30, -0.36, reach)
+      );
+      _ikTgtRPole.set(0.22, THREE.MathUtils.lerp(1.18, 1.78, reach), -0.30);
+      _ikTgtRAim.set(0.0, THREE.MathUtils.lerp(0.55, 0.62, reach), THREE.MathUtils.lerp(-0.84, -0.78, reach));
+      _ikTgtRPalm.set(-0.08, 0.92, -0.38);
+
+      // Left arm shields defender cleanly across torso
+      _ikTgtLPos.set(-0.28, 1.46, -0.28);
+      _ikTgtLPole.set(-0.46, 1.38, -0.04);
+      _ikTgtLAim.set(0.25, 0.45, -0.86);
+      _ikTgtLPalm.set(0.86, 0.20, -0.46);
     } else if (pose === 'dunk') {
-      blendSpeed = 28;
+      blendSpeed = 30;
+      ikBlendSpeed = 36;
       const u = THREE.MathUtils.clamp(ph, 0, 1);
-      if (u < 0.55) {
-        // Phase 1: Explosive flight cock-back behind head
-        const k = u / 0.55;
-        tx[PoseBoneIdx.Spine] = -0.14 * k;
-        tx[PoseBoneIdx.Spine1] = -0.24 * k;
-        tx[PoseBoneIdx.LeftUpLeg] = -0.45 * k;
-        tx[PoseBoneIdx.RightUpLeg] = -0.35 * k;
-        tx[PoseBoneIdx.LeftLeg] = -0.62 * k;
-        tx[PoseBoneIdx.RightLeg] = -0.55 * k;
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
 
-        tx[PoseBoneIdx.RightArm] = -(2.15 + 0.45 * k);
-        tz[PoseBoneIdx.RightArm] = -0.12 * k;
-        tz[PoseBoneIdx.RightForeArm] = 0.35 * k;
-        tx[PoseBoneIdx.LeftArm] = -(1.95 + 0.32 * k);
-        tz[PoseBoneIdx.LeftForeArm] = -0.32 * k;
+      if (dunkStyle === 'twohand') {
+        // STYLE B: SYMMETRIC TWO-HAND POWER JAM
+        if (u < 0.46) {
+          const k = smoothstep01(0.0, 0.46, u);
+          tx[PoseBoneIdx.Spine] = -0.12 * k;
+          tx[PoseBoneIdx.Spine1] = -0.22 * k;
+          tx[PoseBoneIdx.Head] = -0.24 * k;
+          // Athletic double knee tuck mid-flight
+          tx[PoseBoneIdx.LeftUpLeg] = 0.56 * k;
+          tx[PoseBoneIdx.RightUpLeg] = 0.52 * k;
+          tx[PoseBoneIdx.LeftLeg] = -1.16 * k;
+          tx[PoseBoneIdx.RightLeg] = -1.12 * k;
+
+          _ikTgtRPos.set(
+            THREE.MathUtils.lerp(0.14, 0.11, k),
+            THREE.MathUtils.lerp(1.42, 1.98, k),
+            THREE.MathUtils.lerp(-0.28, 0.14, k)
+          );
+          _ikTgtRPole.set(0.36, 1.82, -0.08);
+          _ikTgtRAim.set(-0.15, 0.42, 0.89);
+          _ikTgtRPalm.set(-0.84, 0.24, -0.48);
+
+          _ikTgtLPos.set(
+            THREE.MathUtils.lerp(-0.14, -0.11, k),
+            THREE.MathUtils.lerp(1.42, 1.98, k),
+            THREE.MathUtils.lerp(-0.28, 0.14, k)
+          );
+          _ikTgtLPole.set(-0.36, 1.82, -0.08);
+          _ikTgtLAim.set(0.15, 0.42, 0.89);
+          _ikTgtLPalm.set(0.84, 0.24, -0.48);
+        } else if (u < 0.74) {
+          const s = smoothstep01(0.46, 0.70, u);
+          const arcLift = Math.sin(s * Math.PI) * 0.18;
+          tx[PoseBoneIdx.Spine] = THREE.MathUtils.lerp(-0.12, 0.20, s);
+          tx[PoseBoneIdx.Spine1] = THREE.MathUtils.lerp(-0.22, 0.24, s);
+          tx[PoseBoneIdx.Head] = THREE.MathUtils.lerp(-0.24, 0.04, s);
+          tx[PoseBoneIdx.LeftUpLeg] = THREE.MathUtils.lerp(0.56, 0.22, s);
+          tx[PoseBoneIdx.RightUpLeg] = THREE.MathUtils.lerp(0.52, 0.18, s);
+          tx[PoseBoneIdx.LeftLeg] = THREE.MathUtils.lerp(-1.16, -0.46, s);
+          tx[PoseBoneIdx.RightLeg] = THREE.MathUtils.lerp(-1.12, -0.42, s);
+
+          const handY = THREE.MathUtils.lerp(1.98, 1.70, s) + arcLift;
+          const handZ = THREE.MathUtils.lerp(0.14, -0.46, s);
+          _ikTgtRPos.set(0.11, handY, handZ);
+          _ikTgtRPole.set(0.32, 1.86, -0.24);
+          _ikTgtRAim.set(-0.1, THREE.MathUtils.lerp(0.35, -0.88, s), THREE.MathUtils.lerp(0.5, -0.46, s));
+          _ikTgtRPalm.set(-0.55, -0.68, -0.48);
+
+          _ikTgtLPos.set(-0.11, handY, handZ);
+          _ikTgtLPole.set(-0.32, 1.86, -0.24);
+          _ikTgtLAim.set(0.1, THREE.MathUtils.lerp(0.35, -0.88, s), THREE.MathUtils.lerp(0.5, -0.46, s));
+          _ikTgtLPalm.set(0.55, -0.68, -0.48);
+        } else {
+          const l = smoothstep01(0.74, 1.0, u);
+          this.tgtHipsY = -0.07 * l;
+          tx[PoseBoneIdx.Spine] = THREE.MathUtils.lerp(0.20, 0.10, l);
+          tx[PoseBoneIdx.Spine1] = THREE.MathUtils.lerp(0.24, 0.06, l);
+          tx[PoseBoneIdx.LeftUpLeg] = THREE.MathUtils.lerp(0.22, 0.34, l);
+          tx[PoseBoneIdx.RightUpLeg] = THREE.MathUtils.lerp(0.18, 0.30, l);
+          tx[PoseBoneIdx.LeftLeg] = THREE.MathUtils.lerp(-0.46, -0.58, l);
+          tx[PoseBoneIdx.RightLeg] = THREE.MathUtils.lerp(-0.42, -0.54, l);
+
+          _ikTgtRPos.set(THREE.MathUtils.lerp(0.11, 0.24, l), THREE.MathUtils.lerp(1.68, 1.24, l), THREE.MathUtils.lerp(-0.44, -0.22, l));
+          _ikTgtRPole.set(0.36, 1.48, -0.06);
+          _ikTgtRAim.set(0, -0.85, -0.52);
+          _ikTgtRPalm.set(-0.6, -0.6, -0.5);
+
+          _ikTgtLPos.set(THREE.MathUtils.lerp(-0.11, -0.24, l), THREE.MathUtils.lerp(1.68, 1.24, l), THREE.MathUtils.lerp(-0.44, -0.22, l));
+          _ikTgtLPole.set(-0.36, 1.48, -0.06);
+          _ikTgtLAim.set(0, -0.85, -0.52);
+          _ikTgtLPalm.set(0.6, -0.6, -0.5);
+        }
+      } else if (dunkStyle === 'windmill') {
+        // STYLE C: 270° SHOWTIME WINDMILL DUNK
+        if (u < 0.72) {
+          const wProg = smoothstep01(0.0, 0.70, u);
+          const openChest = Math.sin(wProg * Math.PI);
+          // Circular 270° right-arm sweep: front-low -> down past hip -> wide back -> high overhead -> rim slam!
+          const angle = THREE.MathUtils.lerp(-0.32 * Math.PI, -2.28 * Math.PI, wProg);
+          const rad = 0.49;
+          const handX = THREE.MathUtils.lerp(0.24, 0.06, smoothstep01(0.50, 0.70, u)) + Math.sin(wProg * Math.PI) * 0.10;
+          const handY = 1.54 + Math.sin(angle) * rad + smoothstep01(0.55, 0.70, u) * 0.14;
+          const handZ = -0.04 - Math.cos(angle) * rad;
+
+          tx[PoseBoneIdx.Spine] = -0.10 * openChest + 0.18 * smoothstep01(0.55, 0.70, u);
+          tx[PoseBoneIdx.Spine1] = -0.18 * openChest + 0.22 * smoothstep01(0.55, 0.70, u);
+          ty[PoseBoneIdx.Spine2] = -0.42 * openChest + 0.18 * smoothstep01(0.58, 0.72, u);
+          tx[PoseBoneIdx.Head] = -0.22 * (1 - smoothstep01(0.60, 0.72, u));
+
+          // Explosive Jordan split-leg hang
+          const split = Math.sin(THREE.MathUtils.clamp(u / 0.72, 0, 1) * Math.PI * 0.85);
+          tx[PoseBoneIdx.LeftUpLeg] = 0.74 * split;
+          tx[PoseBoneIdx.LeftLeg] = -1.12 * split;
+          tx[PoseBoneIdx.RightUpLeg] = -0.32 * split;
+          tx[PoseBoneIdx.RightLeg] = -0.56 * split;
+
+          _ikTgtRPos.set(handX, handY, handZ);
+          _ikTgtRPole.set(handX + 0.22, handY - 0.08, handZ + 0.12);
+          const slamming = smoothstep01(0.52, 0.70, u);
+          _ikTgtRAim.set(0.0, THREE.MathUtils.lerp(0.2, -0.92, slamming), THREE.MathUtils.lerp(-0.95, -0.38, slamming));
+          _ikTgtRPalm.set(-0.25, THREE.MathUtils.lerp(0.25, -0.82, slamming), THREE.MathUtils.lerp(-0.92, -0.52, slamming));
+
+          // Left off-arm sweeps wide for showtime aerial balance
+          _ikTgtLPos.set(-0.42, 1.50 - 0.18 * slamming, THREE.MathUtils.lerp(-0.28, 0.12, slamming));
+          _ikTgtLPole.set(-0.54, 1.38, 0.14);
+          _ikTgtLAim.set(-0.45, -0.25, -0.85);
+          _ikTgtLPalm.set(0.45, -0.75, -0.45);
+        } else {
+          const l = smoothstep01(0.72, 1.0, u);
+          this.tgtHipsY = -0.07 * l;
+          tx[PoseBoneIdx.Spine] = THREE.MathUtils.lerp(0.18, 0.08, l);
+          tx[PoseBoneIdx.Spine1] = THREE.MathUtils.lerp(0.22, 0.06, l);
+          tx[PoseBoneIdx.LeftUpLeg] = THREE.MathUtils.lerp(0.32, 0.34, l);
+          tx[PoseBoneIdx.RightUpLeg] = THREE.MathUtils.lerp(0.16, 0.28, l);
+          tx[PoseBoneIdx.LeftLeg] = THREE.MathUtils.lerp(-0.48, -0.56, l);
+          tx[PoseBoneIdx.RightLeg] = THREE.MathUtils.lerp(-0.38, -0.50, l);
+
+          _ikTgtRPos.set(THREE.MathUtils.lerp(0.06, 0.24, l), THREE.MathUtils.lerp(1.66, 1.24, l), THREE.MathUtils.lerp(-0.44, -0.22, l));
+          _ikTgtRPole.set(0.36, 1.48, -0.06);
+          _ikTgtRAim.set(0, -0.88, -0.46);
+          _ikTgtRPalm.set(-0.3, -0.8, -0.5);
+
+          _ikTgtLPos.set(-0.34, THREE.MathUtils.lerp(1.32, 1.18, l), THREE.MathUtils.lerp(0.10, -0.14, l));
+          _ikTgtLPole.set(-0.46, 1.28, 0.14);
+          _ikTgtLAim.set(0, -0.7, -0.7);
+          _ikTgtLPalm.set(0.8, -0.4, -0.4);
+        }
       } else {
-        // Phase 2: Rim-rocking smash down + torso crunch
-        const k = (u - 0.55) / 0.45;
-        const slam = Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.5);
-        tx[PoseBoneIdx.Spine] = 0.18 * slam;
-        tx[PoseBoneIdx.Spine1] = 0.22 * slam;
-        tx[PoseBoneIdx.LeftUpLeg] = -0.28 * (1 - k);
-        tx[PoseBoneIdx.RightUpLeg] = -0.24 * (1 - k);
-        tx[PoseBoneIdx.LeftLeg] = -0.35 * (1 - k);
-        tx[PoseBoneIdx.RightLeg] = -0.32 * (1 - k);
+        // STYLE A: ICONIC ONE-HAND TOMAHAWK POSTERIZER (Jordan / LeBron cock-back & hammer slam!)
+        if (u < 0.44) {
+          const k = smoothstep01(0.0, 0.44, u);
+          tx[PoseBoneIdx.Spine] = -0.10 * k;
+          tx[PoseBoneIdx.Spine1] = -0.18 * k;
+          ty[PoseBoneIdx.Spine2] = -0.34 * k; // coil right shoulder back to load power!
+          tx[PoseBoneIdx.Head] = -0.24 * k;
 
-        tx[PoseBoneIdx.RightArm] = -(2.55 - slam * 1.38);
-        tx[PoseBoneIdx.RightHand] = 0.6 * slam;
-        tx[PoseBoneIdx.LeftArm] = -(2.25 - slam * 1.2);
+          // Iconic Jordan split-leg hang: left knee high forward, right leg trailing dynamically back
+          tx[PoseBoneIdx.LeftUpLeg] = 0.78 * k;
+          tx[PoseBoneIdx.LeftLeg] = -1.14 * k;
+          tx[PoseBoneIdx.RightUpLeg] = -0.36 * k;
+          tx[PoseBoneIdx.RightLeg] = -0.60 * k;
+
+          // Right hand cocks HIGH & WIDE behind right ear
+          _ikTgtRPos.set(
+            THREE.MathUtils.lerp(0.18, 0.30, k),
+            THREE.MathUtils.lerp(1.44, 1.96, k),
+            THREE.MathUtils.lerp(-0.24, 0.16, k)
+          );
+          _ikTgtRPole.set(0.46, 1.78, 0.08);
+          _ikTgtRAim.set(0.15, 0.48, 0.86);
+          _ikTgtRPalm.set(-0.20, 0.52, -0.83);
+
+          // Left arm extends out forward/left for athletic aerial balance
+          _ikTgtLPos.set(
+            THREE.MathUtils.lerp(-0.24, -0.42, k),
+            THREE.MathUtils.lerp(1.36, 1.52, k),
+            THREE.MathUtils.lerp(-0.26, -0.30, k)
+          );
+          _ikTgtLPole.set(-0.52, 1.38, 0.10);
+          _ikTgtLAim.set(-0.40, 0.10, -0.90);
+          _ikTgtLPalm.set(0.42, -0.78, -0.46);
+        } else if (u < 0.74) {
+          const s = smoothstep01(0.44, 0.70, u);
+          const arcLift = Math.sin(s * Math.PI) * 0.22; // high tomahawk whip arc over the head!
+          tx[PoseBoneIdx.Spine] = THREE.MathUtils.lerp(-0.10, 0.20, s);
+          tx[PoseBoneIdx.Spine1] = THREE.MathUtils.lerp(-0.18, 0.24, s);
+          ty[PoseBoneIdx.Spine2] = THREE.MathUtils.lerp(-0.34, 0.22, s);
+          tx[PoseBoneIdx.Head] = THREE.MathUtils.lerp(-0.24, 0.04, s);
+
+          tx[PoseBoneIdx.LeftUpLeg] = THREE.MathUtils.lerp(0.78, 0.32, s);
+          tx[PoseBoneIdx.LeftLeg] = THREE.MathUtils.lerp(-1.14, -0.50, s);
+          tx[PoseBoneIdx.RightUpLeg] = THREE.MathUtils.lerp(-0.36, 0.24, s);
+          tx[PoseBoneIdx.RightLeg] = THREE.MathUtils.lerp(-0.60, -0.38, s);
+
+          // Whip right hand over top and hammer straight down THROUGH the rim!
+          _ikTgtRPos.set(
+            THREE.MathUtils.lerp(0.30, 0.05, s),
+            THREE.MathUtils.lerp(1.96, 1.72, s) + arcLift,
+            THREE.MathUtils.lerp(0.16, -0.46, s)
+          );
+          _ikTgtRPole.set(
+            THREE.MathUtils.lerp(0.44, 0.24, s),
+            1.94,
+            THREE.MathUtils.lerp(0.04, -0.26, s)
+          );
+          _ikTgtRAim.set(0.0, THREE.MathUtils.lerp(0.40, -0.92, s), THREE.MathUtils.lerp(0.55, -0.38, s));
+          _ikTgtRPalm.set(-0.15, THREE.MathUtils.lerp(0.40, -0.84, s), THREE.MathUtils.lerp(-0.88, -0.52, s));
+
+          // Left arm pulls back to drive explosive shoulder torque
+          _ikTgtLPos.set(-0.38, THREE.MathUtils.lerp(1.52, 1.24, s), THREE.MathUtils.lerp(-0.30, 0.14, s));
+          _ikTgtLPole.set(-0.48, 1.32, 0.24);
+          _ikTgtLAim.set(-0.2, -0.5, 0.84);
+          _ikTgtLPalm.set(0.85, -0.35, -0.35);
+        } else {
+          const l = smoothstep01(0.74, 1.0, u);
+          this.tgtHipsY = -0.075 * l;
+          tx[PoseBoneIdx.Spine] = THREE.MathUtils.lerp(0.20, 0.10, l);
+          tx[PoseBoneIdx.Spine1] = THREE.MathUtils.lerp(0.24, 0.06, l);
+          ty[PoseBoneIdx.Spine2] = THREE.MathUtils.lerp(0.22, 0.0, l);
+          tx[PoseBoneIdx.LeftUpLeg] = THREE.MathUtils.lerp(0.32, 0.36, l);
+          tx[PoseBoneIdx.RightUpLeg] = THREE.MathUtils.lerp(0.24, 0.32, l);
+          tx[PoseBoneIdx.LeftLeg] = THREE.MathUtils.lerp(-0.50, -0.60, l);
+          tx[PoseBoneIdx.RightLeg] = THREE.MathUtils.lerp(-0.38, -0.54, l);
+
+          _ikTgtRPos.set(THREE.MathUtils.lerp(0.05, 0.22, l), THREE.MathUtils.lerp(1.66, 1.24, l), THREE.MathUtils.lerp(-0.44, -0.22, l));
+          _ikTgtRPole.set(0.34, 1.48, -0.08);
+          _ikTgtRAim.set(0, -0.88, -0.46);
+          _ikTgtRPalm.set(-0.3, -0.8, -0.5);
+
+          _ikTgtLPos.set(-0.34, THREE.MathUtils.lerp(1.24, 1.18, l), THREE.MathUtils.lerp(0.14, -0.14, l));
+          _ikTgtLPole.set(-0.46, 1.28, 0.14);
+          _ikTgtLAim.set(0, -0.7, -0.7);
+          _ikTgtLPalm.set(0.8, -0.4, -0.4);
+        }
       }
     } else if (pose === 'defense_clamp') {
-      const sway = Math.sin(ph * 6.5) * 0.14;
-      this.tgtHipsY = -0.075;
-      tx[PoseBoneIdx.LeftUpLeg] = -0.28;
-      tx[PoseBoneIdx.RightUpLeg] = -0.28;
-      tx[PoseBoneIdx.LeftLeg] = -0.34;
-      tx[PoseBoneIdx.RightLeg] = -0.34;
+      const sway = Math.sin(ph * 6.5) * 0.12;
+      this.tgtHipsY = -0.09;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.36;
+      tx[PoseBoneIdx.RightUpLeg] = 0.36;
+      tx[PoseBoneIdx.LeftLeg] = -0.56;
+      tx[PoseBoneIdx.RightLeg] = -0.56;
 
-      tx[PoseBoneIdx.Spine] = 0.16;
-      tx[PoseBoneIdx.Spine1] = 0.05;
-      tx[PoseBoneIdx.Head] = -0.14;
+      tx[PoseBoneIdx.Spine] = 0.18;
+      tx[PoseBoneIdx.Spine1] = 0.06;
+      tx[PoseBoneIdx.Head] = -0.18;
 
-      tx[PoseBoneIdx.RightArm] = -0.58;
-      tz[PoseBoneIdx.RightArm] = -(0.42 + sway);
-      tz[PoseBoneIdx.RightForeArm] = 0.44;
-      tx[PoseBoneIdx.LeftArm] = -0.58;
-      tz[PoseBoneIdx.LeftArm] = 0.42 + sway;
-      tz[PoseBoneIdx.LeftForeArm] = -0.44;
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
+      _ikTgtRPos.set(0.50, 1.20 + sway, -0.34);
+      _ikTgtRPole.set(0.46, 1.20, 0.06);
+      _ikTgtRAim.set(0.42, 0.24, -0.88);
+      _ikTgtRPalm.set(-0.25, -0.15, -0.95);
+
+      _ikTgtLPos.set(-0.50, 1.20 - sway, -0.34);
+      _ikTgtLPole.set(-0.46, 1.20, 0.06);
+      _ikTgtLAim.set(-0.42, 0.24, -0.88);
+      _ikTgtLPalm.set(0.25, -0.15, -0.95);
     } else if (pose === 'defense_steal') {
       blendSpeed = 28;
-      const swipe = Math.sin(Math.min(1, ph) * Math.PI);
-      this.tgtHipsY = -0.07 * swipe;
+      ikBlendSpeed = 34;
+      const swipe = Math.sin(THREE.MathUtils.clamp(ph, 0, 1) * Math.PI);
+      this.tgtHipsY = -0.08 * swipe;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.34 * swipe;
+      tx[PoseBoneIdx.RightUpLeg] = 0.26 * swipe;
+      tx[PoseBoneIdx.LeftLeg] = -0.52 * swipe;
+      tx[PoseBoneIdx.RightLeg] = -0.42 * swipe;
       tx[PoseBoneIdx.Spine] = 0.24 * swipe;
-      ty[PoseBoneIdx.Spine1] = -0.44 * swipe;
-      tx[PoseBoneIdx.RightArm] = -(1.05 * swipe + 0.25);
-      tz[PoseBoneIdx.RightArm] = 0.28 * swipe;
-      tz[PoseBoneIdx.RightForeArm] = 0.25 * (1 - swipe);
-      tx[PoseBoneIdx.LeftArm] = -0.42;
-      tz[PoseBoneIdx.LeftArm] = 0.35;
+      ty[PoseBoneIdx.Spine1] = 0.38 * swipe;
+      tx[PoseBoneIdx.Head] = -0.16 * swipe;
+
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
+      _ikTgtRPos.set(THREE.MathUtils.lerp(0.42, -0.06, swipe), 1.12, THREE.MathUtils.lerp(-0.32, -0.56, swipe));
+      _ikTgtRPole.set(0.36, 1.22, -0.12);
+      _ikTgtRAim.set(-0.35, -0.20, -0.92);
+      _ikTgtRPalm.set(-0.55, -0.55, -0.62);
+
+      _ikTgtLPos.set(-0.44, 1.24, -0.20);
+      _ikTgtLPole.set(-0.52, 1.26, 0.14);
+      _ikTgtLAim.set(-0.3, -0.2, -0.92);
+      _ikTgtLPalm.set(0.4, -0.4, -0.82);
     } else if (pose === 'defense_block') {
-      blendSpeed = 26;
+      blendSpeed = 28;
+      ikBlendSpeed = 34;
       tx[PoseBoneIdx.Spine1] = -0.10;
-      tx[PoseBoneIdx.Head] = -0.16;
-      tx[PoseBoneIdx.RightArm] = -2.42;
-      tz[PoseBoneIdx.RightArm] = 0.08;
-      tx[PoseBoneIdx.LeftArm] = -2.32;
-      tz[PoseBoneIdx.LeftArm] = -0.08;
+      tx[PoseBoneIdx.Head] = -0.20;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.14;
+      tx[PoseBoneIdx.RightUpLeg] = 0.14;
+      tx[PoseBoneIdx.LeftLeg] = -0.24;
+      tx[PoseBoneIdx.RightLeg] = -0.24;
+
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
+      // Straight-up vertical shot contest without fouling!
+      _ikTgtRPos.set(0.18, 2.08, -0.22);
+      _ikTgtRPole.set(0.28, 1.76, -0.14);
+      _ikTgtRAim.set(0.0, 0.96, -0.28);
+      _ikTgtRPalm.set(0.0, 0.25, -0.96);
+
+      _ikTgtLPos.set(-0.18, 2.04, -0.22);
+      _ikTgtLPole.set(-0.28, 1.74, -0.14);
+      _ikTgtLAim.set(0.0, 0.96, -0.28);
+      _ikTgtLPalm.set(0.0, 0.25, -0.96);
     } else if (pose === 'tennis_ready') {
       const splitBob = Math.sin(ph * 4.5) * 0.012;
       this.tgtHipsY = -0.055 + splitBob;
-      tx[PoseBoneIdx.LeftUpLeg] = -0.22;
-      tx[PoseBoneIdx.RightUpLeg] = -0.22;
-      tx[PoseBoneIdx.LeftLeg] = -0.28;
-      tx[PoseBoneIdx.RightLeg] = -0.28;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.22;
+      tx[PoseBoneIdx.RightUpLeg] = 0.22;
+      tx[PoseBoneIdx.LeftLeg] = -0.34;
+      tx[PoseBoneIdx.RightLeg] = -0.34;
 
       tx[PoseBoneIdx.Spine] = 0.14;
       tx[PoseBoneIdx.Head] = -0.10;
@@ -843,10 +1359,10 @@ export class RiggedHumanActor {
       const coil = 0.4 + THREE.MathUtils.clamp(pwr, 0, 1) * 0.6;
       const isFh = side >= 0;
       this.tgtHipsY = -0.065 * coil;
-      tx[PoseBoneIdx.LeftUpLeg] = -0.24 * coil;
-      tx[PoseBoneIdx.RightUpLeg] = -0.24 * coil;
-      tx[PoseBoneIdx.LeftLeg] = -0.30 * coil;
-      tx[PoseBoneIdx.RightLeg] = -0.30 * coil;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.24 * coil;
+      tx[PoseBoneIdx.RightUpLeg] = 0.24 * coil;
+      tx[PoseBoneIdx.LeftLeg] = -0.36 * coil;
+      tx[PoseBoneIdx.RightLeg] = -0.36 * coil;
 
       tx[PoseBoneIdx.Spine] = 0.14;
       ty[PoseBoneIdx.Spine1] = (isFh ? -0.48 : 0.48) * coil;
@@ -927,10 +1443,10 @@ export class RiggedHumanActor {
         // Phase 1: Left-arm ball toss upward + slight knee load
         const k = u / 0.38;
         this.tgtHipsY = -0.055 * k;
-        tx[PoseBoneIdx.LeftUpLeg] = -0.20 * k;
-        tx[PoseBoneIdx.RightUpLeg] = -0.20 * k;
-        tx[PoseBoneIdx.LeftLeg] = -0.24 * k;
-        tx[PoseBoneIdx.RightLeg] = -0.24 * k;
+        tx[PoseBoneIdx.LeftUpLeg] = 0.20 * k;
+        tx[PoseBoneIdx.RightUpLeg] = 0.20 * k;
+        tx[PoseBoneIdx.LeftLeg] = -0.30 * k;
+        tx[PoseBoneIdx.RightLeg] = -0.30 * k;
         tx[PoseBoneIdx.LeftArm] = -1.65 * k;
         tx[PoseBoneIdx.RightArm] = -0.55 * k;
         tz[PoseBoneIdx.RightArm] = -0.35 * k;
@@ -939,10 +1455,10 @@ export class RiggedHumanActor {
         // Phase 2: Trophy pose with elbow dropped behind head
         const k = (u - 0.38) / 0.18;
         this.tgtHipsY = -0.07;
-        tx[PoseBoneIdx.LeftUpLeg] = -0.28;
-        tx[PoseBoneIdx.RightUpLeg] = -0.28;
-        tx[PoseBoneIdx.LeftLeg] = -0.34;
-        tx[PoseBoneIdx.RightLeg] = -0.34;
+        tx[PoseBoneIdx.LeftUpLeg] = 0.28;
+        tx[PoseBoneIdx.RightUpLeg] = 0.28;
+        tx[PoseBoneIdx.LeftLeg] = -0.40;
+        tx[PoseBoneIdx.RightLeg] = -0.40;
         tx[PoseBoneIdx.Spine1] = -0.18 * k;
         ty[PoseBoneIdx.Spine1] = -0.28 * k;
         tx[PoseBoneIdx.LeftArm] = -1.95;
@@ -967,9 +1483,9 @@ export class RiggedHumanActor {
     } else if (pose === 'tennis_lunge') {
       blendSpeed = 28;
       this.tgtHipsY = -0.11;
-      tx[PoseBoneIdx.LeftUpLeg] = -0.36;
-      tx[PoseBoneIdx.RightUpLeg] = 0.24;
-      tx[PoseBoneIdx.LeftLeg] = -0.42;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.36;
+      tx[PoseBoneIdx.RightUpLeg] = -0.24;
+      tx[PoseBoneIdx.LeftLeg] = -0.48;
       tx[PoseBoneIdx.Spine] = 0.36;
       ty[PoseBoneIdx.Spine1] = side * 0.36;
       tx[PoseBoneIdx.RightArm] = -1.42;
@@ -978,8 +1494,9 @@ export class RiggedHumanActor {
       tz[PoseBoneIdx.LeftArm] = -0.42;
     }
 
-    // 3. Smoothly interpolate current additive deltas toward target deltas (zero snapping!)
-    const alpha = 1 - Math.exp(-blendSpeed * Math.max(0.001, input.dt));
+    // 3. Smoothly interpolate additive spine/head/leg deltas toward target deltas (zero snapping!)
+    const dtClamped = Math.max(0.001, Math.min(0.05, input.dt));
+    const alpha = 1 - Math.exp(-blendSpeed * dtClamped);
     const cx = this.curRotX;
     const cy = this.curRotY;
     const cz = this.curRotZ;
@@ -999,6 +1516,62 @@ export class RiggedHumanActor {
       if (Math.abs(cx[i]) > 0.0005) bone.rotation.x += cx[i];
       if (Math.abs(cy[i]) > 0.0005) bone.rotation.y += cy[i];
       if (Math.abs(cz[i]) > 0.0005) bone.rotation.z += cz[i];
+    }
+
+    // 4. Smoothly interpolate & solve Analytical 2-Bone Arm IK (post-spine so shoulder origins are exact!)
+    const ikAlpha = 1 - Math.exp(-ikBlendSpeed * dtClamped);
+    if (tgtRightIkW > 0.01) {
+      if (this.curRightIkW < 0.02) {
+        this.curRightHandPos.copy(_ikTgtRPos);
+        this.curRightElbowPole.copy(_ikTgtRPole);
+        this.curRightHandAim.copy(_ikTgtRAim);
+        this.curRightPalmNormal.copy(_ikTgtRPalm);
+      } else {
+        this.curRightHandPos.lerp(_ikTgtRPos, ikAlpha);
+        this.curRightElbowPole.lerp(_ikTgtRPole, ikAlpha);
+        this.curRightHandAim.lerp(_ikTgtRAim, ikAlpha);
+        this.curRightPalmNormal.lerp(_ikTgtRPalm, ikAlpha);
+      }
+    }
+    if (tgtLeftIkW > 0.01) {
+      if (this.curLeftIkW < 0.02) {
+        this.curLeftHandPos.copy(_ikTgtLPos);
+        this.curLeftElbowPole.copy(_ikTgtLPole);
+        this.curLeftHandAim.copy(_ikTgtLAim);
+        this.curLeftPalmNormal.copy(_ikTgtLPalm);
+      } else {
+        this.curLeftHandPos.lerp(_ikTgtLPos, ikAlpha);
+        this.curLeftElbowPole.lerp(_ikTgtLPole, ikAlpha);
+        this.curLeftHandAim.lerp(_ikTgtLAim, ikAlpha);
+        this.curLeftPalmNormal.lerp(_ikTgtLPalm, ikAlpha);
+      }
+    }
+
+    this.curRightIkW += (tgtRightIkW - this.curRightIkW) * ikAlpha;
+    this.curLeftIkW += (tgtLeftIkW - this.curLeftIkW) * ikAlpha;
+
+    if (this.curRightIkW > 0.005 || this.curLeftIkW > 0.005) {
+      this.container.updateWorldMatrix(true, true);
+      if (this.curRightIkW > 0.005) {
+        this.solveArmIK(
+          'right',
+          this.curRightHandPos,
+          this.curRightElbowPole,
+          this.curRightHandAim,
+          this.curRightPalmNormal,
+          this.curRightIkW
+        );
+      }
+      if (this.curLeftIkW > 0.005) {
+        this.solveArmIK(
+          'left',
+          this.curLeftHandPos,
+          this.curLeftElbowPole,
+          this.curLeftHandAim,
+          this.curLeftPalmNormal,
+          this.curLeftIkW
+        );
+      }
     }
   }
 }

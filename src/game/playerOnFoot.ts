@@ -3,7 +3,7 @@ import { BuiltBasketballCourt, BasketballHoop } from './parksAndCourts';
 import { SpatialColliderGrid } from './cityBuilder';
 import { DrivingAudio } from './audio';
 import { CameraTargetOverride } from './cameraRig';
-import { HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
+import { DunkStyle, HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
 
 const _shotStartScratch = new THREE.Vector3();
 const _shotTargetScratch = new THREE.Vector3();
@@ -92,6 +92,8 @@ interface DunkAnim {
   elapsed: number;
   duration: number;
   slammed: boolean;
+  style: DunkStyle;
+  peakY: number;
 }
 
 interface CharacterRig {
@@ -296,6 +298,7 @@ export class PlayerOnFoot {
   private ballSpinZ = 0;
   private activeShot: ActiveShotMeta | null = null;
   private dunkAnim: DunkAnim | null = null;
+  private dunkStyleCounter = 0;
   private autoReturnTimer = 0;
   private lastRimClankAge = -1;
 
@@ -930,15 +933,33 @@ export class PlayerOnFoot {
       this.courtCamAnchorDirZ /= n;
     }
 
-    const backDist = Math.min(7.2, 5.2 + dist * 0.15) - (this.charging ? 0.35 : 0);
-    const camHeight = Math.min(4.1, 2.95 + dist * 0.08);
-    const desiredCamX = this.x - this.courtCamAnchorDirX * backDist;
-    const desiredCamY = this.y + camHeight;
-    const desiredCamZ = this.z - this.courtCamAnchorDirZ * backDist;
+    const isDunking = Boolean(this.dunkAnim);
+    const dunkSideSwing = isDunking
+      ? Math.sin(Math.min(1, (this.dunkAnim!.elapsed / Math.max(0.01, this.dunkAnim!.duration)) * 1.15) * Math.PI * 0.78) * 0.56
+      : this.dunkCameraKick > 0
+      ? (this.dunkCameraKick / 0.28) * 0.34
+      : 0;
+    // Rotate anchor dir ~28-32 deg to player's right side during dunk for iconic 3/4 posterizer framing
+    const cosS = Math.cos(dunkSideSwing);
+    const sinS = Math.sin(dunkSideSwing);
+    const camDirX = this.courtCamAnchorDirX * cosS - this.courtCamAnchorDirZ * sinS;
+    const camDirZ = this.courtCamAnchorDirX * sinS + this.courtCamAnchorDirZ * cosS;
 
-    const blendToRim = this.ballState === 'airborne' ? 0.56 : this.charging ? 0.48 : 0.40;
+    const backDist = isDunking
+      ? 4.65
+      : Math.min(7.2, 5.2 + dist * 0.15) - (this.charging ? 0.35 : 0);
+    const camHeight = isDunking
+      ? 2.25
+      : Math.min(4.1, 2.95 + dist * 0.08);
+    const desiredCamX = this.x - camDirX * backDist;
+    const desiredCamY = this.y + camHeight;
+    const desiredCamZ = this.z - camDirZ * backDist;
+
+    const blendToRim = isDunking ? 0.44 : this.ballState === 'airborne' ? 0.56 : this.charging ? 0.48 : 0.40;
     const desiredLookX = THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim);
-    const desiredLookY = THREE.MathUtils.lerp(this.y + 1.48, hoop.rimPos.y - 0.12, blendToRim);
+    const desiredLookY = isDunking
+      ? THREE.MathUtils.lerp(this.y + this.jumpY + 1.45, hoop.rimPos.y + 0.05, 0.48)
+      : THREE.MathUtils.lerp(this.y + 1.48, hoop.rimPos.y - 0.12, blendToRim);
     const desiredLookZ = THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim);
 
     if (!this.camSmoothInit) {
@@ -950,8 +971,8 @@ export class PlayerOnFoot {
       this.lookSmoothY = desiredLookY;
       this.lookSmoothZ = desiredLookZ;
     } else {
-      const kCam = 0.18;
-      const kLook = 0.24;
+      const kCam = isDunking ? 0.24 : 0.18;
+      const kLook = isDunking ? 0.30 : 0.24;
       this.camSmoothX += (desiredCamX - this.camSmoothX) * kCam;
       this.camSmoothY += (desiredCamY - this.camSmoothY) * kCam;
       this.camSmoothZ += (desiredCamZ - this.camSmoothZ) * kCam;
@@ -967,9 +988,9 @@ export class PlayerOnFoot {
     this.courtCamOverride.lookY = this.lookSmoothY;
     this.courtCamOverride.lookZ = this.lookSmoothZ;
     this.courtCamOverride.fov = this.dunkAnim
-      ? 54.5
+      ? 53.0
       : this.dunkCameraKick > 0
-      ? 56.5
+      ? 56.0
       : this.charging
       ? 57.5
       : 60.5;
@@ -1135,11 +1156,19 @@ export class PlayerOnFoot {
       this.crossoverTimer = 0.28;
     }
 
-    _shotStartScratch.set(
-      this.x + Math.sin(this.heading) * 0.34,
-      this.y + this.jumpY + (isLayup ? 2.18 : 2.08),
-      this.z - Math.cos(this.heading) * 0.34
-    );
+    if (this.humanActor.getHandWorldPosition('right', _handPosScratch)) {
+      _shotStartScratch.set(
+        _handPosScratch.x + Math.sin(this.heading) * 0.05,
+        _handPosScratch.y + 0.10,
+        _handPosScratch.z - Math.cos(this.heading) * 0.05
+      );
+    } else {
+      _shotStartScratch.set(
+        this.x + Math.sin(this.heading) * 0.34,
+        this.y + this.jumpY + (isLayup ? 2.18 : 2.08),
+        this.z - Math.cos(this.heading) * 0.34
+      );
+    }
     const startPos = _shotStartScratch;
 
     const targetPos = _shotTargetScratch.copy(hoop.rimPos);
@@ -1212,7 +1241,7 @@ export class PlayerOnFoot {
     this.shotMeter = 0;
   }
 
-  private startSlamDunk(hoop: BasketballHoop): void {
+  private startSlamDunk(hoop: BasketballHoop, isTurboDrive = false): void {
     this.attempts++;
     this.charging = false;
     this.isChargingLayup = false;
@@ -1220,24 +1249,43 @@ export class PlayerOnFoot {
     this.shotMeter = 0;
     this.stamina = Math.max(0, this.stamina - 0.14);
     const dist = Math.hypot(this.x - hoop.rimPos.x, this.z - hoop.rimPos.z);
+
+    // Cycle authentic NBA dunk styles: Showtime Windmill on turbo/takeover drives, alternating Tomahawk & Two-Hand Power Jam!
+    const cycleIdx = this.dunkStyleCounter++;
+    let style: DunkStyle;
+    if ((this.takeoverTimer > 0 || (isTurboDrive && dist >= 2.7)) && cycleIdx % 2 === 1) {
+      style = 'windmill';
+    } else {
+      const rotation: DunkStyle[] = ['tomahawk', 'twohand', 'windmill'];
+      style = rotation[cycleIdx % rotation.length];
+    }
+
+    // Calibrate apex jump height to the exact hoop rim height so the dunker's hands slam cleanly THROUGH the cylinder
+    const rimDeltaY = hoop.rimPos.y - this.y;
+    const peakY = THREE.MathUtils.clamp(rimDeltaY - 1.66, 1.05, 1.48);
+    const baseDur = style === 'windmill' ? 0.62 : 0.56;
+
     this.dunkAnim = {
       hoop,
       startX: this.x,
       startZ: this.z,
-      targetX: hoop.rimPos.x + hoop.inwardX * 0.44,
-      targetZ: hoop.rimPos.z + hoop.inwardZ * 0.44,
+      targetX: hoop.rimPos.x + hoop.inwardX * 0.54,
+      targetZ: hoop.rimPos.z + hoop.inwardZ * 0.54,
       elapsed: 0,
-      duration: THREE.MathUtils.clamp(0.42 + dist * 0.04, 0.46, 0.60),
+      duration: THREE.MathUtils.clamp(baseDur + dist * 0.032, 0.54, 0.72),
       slammed: false,
+      style,
+      peakY,
     };
     this.heading = Math.atan2(hoop.rimPos.x - this.x, -(hoop.rimPos.z - this.z));
-    this.setCallout(
-      this.aiActive && Math.hypot(this.x - this.aiX, this.z - this.aiZ) < 2.85
-        ? '💥 POSTERIZER DUNK!'
-        : '⚡ TAKING FLIGHT!',
-      '#fbbf24',
-      0.85
-    );
+    const isPoster = this.aiActive && Math.hypot(this.x - this.aiX, this.z - this.aiZ) < 2.85;
+    const styleBanner =
+      style === 'windmill'
+        ? '🌪️ SHOWTIME WINDMILL!'
+        : style === 'twohand'
+        ? '🔨 TWO-HAND POWER JAM!'
+        : '⚡ TOMAHAWK JAM!';
+    this.setCallout(isPoster ? '💥 POSTERIZER DUNK!' : styleBanner, '#fbbf24', 0.95);
   }
 
   private handleBasketScored(meta: ActiveShotMeta): void {
@@ -1762,38 +1810,80 @@ export class PlayerOnFoot {
       const da = this.dunkAnim;
       da.elapsed += dt;
       const u = Math.min(1, da.elapsed / da.duration);
-      this.x = THREE.MathUtils.lerp(da.startX, da.targetX, u);
-      this.z = THREE.MathUtils.lerp(da.startZ, da.targetZ, u);
-      this.jumpY = Math.sin(u * Math.PI) * 1.56;
+      // Fast explosive takeoff gliding smoothly up to the rim (arriving right at u=0.70 slam!)
+      const horizU = THREE.MathUtils.clamp(u / 0.78, 0, 1);
+      const horizEase = 1 - Math.pow(1 - horizU, 1.85);
+      this.x = THREE.MathUtils.lerp(da.startX, da.targetX, horizEase);
+      this.z = THREE.MathUtils.lerp(da.startZ, da.targetZ, horizEase);
+      // Asymmetric hang-time curve peaking near the rim before landing cleanly
+      this.jumpY = Math.pow(Math.max(0, Math.sin(u * Math.PI)), 0.80) * da.peakY;
       this.leftArmPivot.rotation.x = -2.7;
       this.rightArmPivot.rotation.x = -2.7;
       this.root.position.set(this.x, this.y + this.jumpY, this.z);
       this.root.rotation.y = -this.heading;
       if (this.humanActor.ready) {
-        this.humanActor.update({ dt, anim: 'jump', sportsPose: 'dunk', posePhase: u });
+        // Use clean 'idle' base (never flailing 'jump' clip) so 2-bone IK + split-leg flight look razor sharp
+        this.humanActor.update({
+          dt,
+          anim: 'idle',
+          sportsPose: 'dunk',
+          posePhase: u,
+          dunkStyle: da.style,
+        });
       }
       this.root.updateMatrixWorld(true);
+      const fwdX = Math.sin(this.heading);
+      const fwdZ = -Math.cos(this.heading);
       if (!da.slammed) {
-        if (this.humanActor.getHandWorldPosition('right', _handPosScratch)) {
+        const hasR = this.humanActor.getHandWorldPosition('right', _handPosScratch);
+        const hasL = this.humanActor.getHandWorldPosition('left', _otherHandPosScratch);
+        if (da.style === 'twohand' && hasR && hasL) {
+          this.ballPos
+            .copy(_handPosScratch)
+            .add(_otherHandPosScratch)
+            .multiplyScalar(0.5);
+          this.ballPos.x += fwdX * 0.04;
+          this.ballPos.y += 0.06;
+          this.ballPos.z += fwdZ * 0.04;
+        } else if (hasR) {
+          // Seat basketball right inside right palm/fingertips
           this.ballPos.set(
-            _handPosScratch.x + Math.sin(this.heading) * 0.08,
-            _handPosScratch.y + 0.08,
-            _handPosScratch.z - Math.cos(this.heading) * 0.08
+            _handPosScratch.x + fwdX * 0.07,
+            _handPosScratch.y + 0.06,
+            _handPosScratch.z + fwdZ * 0.07
           );
         } else {
           this.ballPos.set(
-            this.x + Math.sin(this.heading) * 0.34,
+            this.x + fwdX * 0.34,
             this.y + this.jumpY + 2.02,
-            this.z - Math.cos(this.heading) * 0.34
+            this.z + fwdZ * 0.34
           );
         }
+        // Smooth final-approach blend straight into the rim cylinder (zero teleport pop on slam!)
+        if (u > 0.58) {
+          const rimPull = THREE.MathUtils.clamp((u - 0.58) / 0.12, 0, 1);
+          const pullEase = rimPull * rimPull;
+          this.ballPos.x = THREE.MathUtils.lerp(this.ballPos.x, da.hoop.rimPos.x, pullEase);
+          this.ballPos.y = THREE.MathUtils.lerp(this.ballPos.y, da.hoop.rimPos.y + 0.06, pullEase);
+          this.ballPos.z = THREE.MathUtils.lerp(this.ballPos.z, da.hoop.rimPos.z, pullEase);
+        }
+      } else {
+        // Ball rockets straight down through the swishing net while the dunker lands!
+        this.ballVel.y -= GRAVITY * dt;
+        this.ballPos.addScaledVector(this.ballVel, dt);
+        const floorBallY = (this.activeCourt?.y ?? 0) + 0.11 + BALL_RADIUS;
+        if (this.ballPos.y < floorBallY) {
+          this.ballPos.y = floorBallY;
+          this.ballVel.y = Math.abs(this.ballVel.y) * 0.55;
+        }
+        this.ballMesh.rotation.x += dt * 7.5;
       }
-      if (u >= 0.72 && !da.slammed) {
+      if (u >= 0.70 && !da.slammed) {
         da.slammed = true;
         this.dunkCameraKick = 0.28;
         this.audio.playRimClank();
         this.ballPos.set(da.hoop.rimPos.x, da.hoop.rimPos.y - 0.04, da.hoop.rimPos.z);
-        this.ballVel.set(da.hoop.inwardX * 0.9, -4.8, da.hoop.inwardZ * 0.9);
+        this.ballVel.set(da.hoop.inwardX * 0.9, -5.2, da.hoop.inwardZ * 0.9);
         this.activeShot = {
           owner: 'player',
           hoop: da.hoop,
@@ -2131,7 +2221,7 @@ export class PlayerOnFoot {
 
       if (shootJustPressed) {
         if (isDrivingDunk) {
-          this.startSlamDunk(hoop);
+          this.startSlamDunk(hoop, inputs.sprint);
         } else {
           this.charging = true;
           this.isChargingLayup = isDrivingLayup;
@@ -2165,7 +2255,7 @@ export class PlayerOnFoot {
       } else if (jumpBlockPressed && this.jumpY === 0) {
         // E on offense: Dunk when near the rim (< 3.95m), otherwise athletic vertical hop!
         if (distRim < 3.95 && this.mode !== '3pt' && this.mode !== 'world') {
-          this.startSlamDunk(hoop);
+          this.startSlamDunk(hoop, inputs.sprint);
         } else {
           this.jumpVel = 5.5;
         }
@@ -2208,8 +2298,8 @@ export class PlayerOnFoot {
         let isFadeawayPose = false;
 
         if (this.jumpY > 0.08) {
-          const isJumpShot = this.charging || this.shotPoseTimer > 0;
-          anim = isJumpShot ? 'idle' : 'jump';
+          const isCleanAirPose = this.charging || this.shotPoseTimer > 0 || this.blockPoseTimer > 0;
+          anim = isCleanAirPose ? 'idle' : 'jump';
           if (this.blockPoseTimer > 0) {
             sportsPose = 'defense_block';
           } else if (this.shotPoseTimer > 0) {
@@ -2369,11 +2459,20 @@ export class PlayerOnFoot {
       const rightZ = Math.sin(this.heading);
 
       if (this.charging) {
-        if (this.humanActor.getHandWorldPosition('right', _handPosScratch)) {
+        const hasR = this.humanActor.getHandWorldPosition('right', _handPosScratch);
+        const hasL = this.humanActor.getHandWorldPosition('left', _otherHandPosScratch);
+        if (!this.isChargingLayup && hasR && hasL) {
+          // Seat ball right between shooting palm (58%) & guide hand (42%), cradled cleanly on fingertips
           this.ballPos.set(
-            _handPosScratch.x + fwdX * 0.08,
-            _handPosScratch.y + 0.09,
-            _handPosScratch.z + fwdZ * 0.08
+            _handPosScratch.x * 0.58 + _otherHandPosScratch.x * 0.42 + fwdX * 0.04,
+            _handPosScratch.y * 0.58 + _otherHandPosScratch.y * 0.42 + 0.085,
+            _handPosScratch.z * 0.58 + _otherHandPosScratch.z * 0.42 + fwdZ * 0.04
+          );
+        } else if (hasR) {
+          this.ballPos.set(
+            _handPosScratch.x + fwdX * 0.06,
+            _handPosScratch.y + 0.095,
+            _handPosScratch.z + fwdZ * 0.06
           );
         } else {
           const liftY = this.y + this.jumpY + 1.48 + this.shotMeter * 0.56;
@@ -2411,11 +2510,15 @@ export class PlayerOnFoot {
               this.z + rightZ * THREE.MathUtils.lerp(-0.34 * this.dribbleHand, 0.34 * this.dribbleHand, u) + fwdZ * 0.36
             );
           }
-        } else if (this.stepBackAnimTimer > 0 && this.humanActor.getHandWorldPosition('right', _handPosScratch)) {
+        } else if (
+          this.stepBackAnimTimer > 0 &&
+          this.humanActor.getHandWorldPosition('right', _handPosScratch) &&
+          this.humanActor.getHandWorldPosition('left', _otherHandPosScratch)
+        ) {
           this.ballPos.set(
-            _handPosScratch.x + fwdX * 0.10,
-            _handPosScratch.y - 0.02,
-            _handPosScratch.z + fwdZ * 0.10
+            (_handPosScratch.x + _otherHandPosScratch.x) * 0.5 + fwdX * 0.06,
+            (_handPosScratch.y + _otherHandPosScratch.y) * 0.5 + 0.06,
+            (_handPosScratch.z + _otherHandPosScratch.z) * 0.5 + fwdZ * 0.06
           );
         } else if (this.humanActor.getHandWorldPosition(targetHandSide, _handPosScratch)) {
           const handWeight = Math.pow(bounce, 0.72);
@@ -2442,11 +2545,19 @@ export class PlayerOnFoot {
       const rightX = Math.cos(this.aiHeading);
       const rightZ = Math.sin(this.aiHeading);
       if (this.aiShotGatherTimer > 0) {
-        if (this.aiHumanActor.getHandWorldPosition('right', _handPosScratch)) {
+        const hasR = this.aiHumanActor.getHandWorldPosition('right', _handPosScratch);
+        const hasL = this.aiHumanActor.getHandWorldPosition('left', _otherHandPosScratch);
+        if (hasR && hasL) {
           this.ballPos.set(
-            _handPosScratch.x + fwdX * 0.08,
-            _handPosScratch.y + 0.09,
-            _handPosScratch.z + fwdZ * 0.08
+            _handPosScratch.x * 0.58 + _otherHandPosScratch.x * 0.42 + fwdX * 0.04,
+            _handPosScratch.y * 0.58 + _otherHandPosScratch.y * 0.42 + 0.085,
+            _handPosScratch.z * 0.58 + _otherHandPosScratch.z * 0.42 + fwdZ * 0.04
+          );
+        } else if (hasR) {
+          this.ballPos.set(
+            _handPosScratch.x + fwdX * 0.06,
+            _handPosScratch.y + 0.095,
+            _handPosScratch.z + fwdZ * 0.06
           );
         } else {
           const g = 1 - this.aiShotGatherTimer / 0.50;

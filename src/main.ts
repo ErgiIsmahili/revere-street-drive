@@ -1338,7 +1338,7 @@ async function bootstrap(): Promise<void> {
     }
     bench.beginFrame();
     syncViewportSize();
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    const dt = Math.max(0.001, Math.min(0.05, (now - lastTime) / 1000));
     lastTime = now;
     elapsed += dt;
 
