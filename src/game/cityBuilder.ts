@@ -45,6 +45,7 @@ import {
   isTwoHalfCommercialStyle,
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
+import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
 import { buildRevereHouses, drivewayCars, houseShrubs, isHouse, isPavedYard } from './revereHouses';
 import {
   buildRevereHeroLandmarks,
@@ -3692,7 +3693,8 @@ function buildLeafyBushGeometry(): THREE.BufferGeometry {
  * against RoadClearanceGrid so ZERO fences, bushes, or driveways intrude into roads!
  */
 /** Ordinary homes, drawn by revereHouses.ts together with their yards and fences. */
-const isPlainHouse = (b: BuildingData): boolean => isHouse(b) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
+const isPlainBlock = (b: BuildingData): boolean => (isPhotoBlock(b) || (isBlock(b) && !isHouse(b))) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
+const isPlainHouse = (b: BuildingData): boolean => isHouse(b) && !isPhotoBlock(b) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
 
 function buildResidentialYards(
   parent: THREE.Group,
@@ -5775,6 +5777,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   const houses: BuildingData[] = [];
+  const blocks: BuildingData[] = [];
 
   for (const b of REVERE_CITY.buildings) {
     if (b.a === 9) continue;
@@ -5784,6 +5787,7 @@ export async function buildRevereWorld(
     if (isWalkablePlazaCanopyFootprint(b)) continue;
 
     if (isPlainHouse(b)) houses.push(b);
+    else if (isPlainBlock(b)) blocks.push(b);
     else if (!isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b)) {
       const styleIdx = pickFacadeStyle(b);
       appendBuildingArchitecture(
@@ -6113,7 +6117,7 @@ export async function buildRevereWorld(
     buildRevereHouses(houses, buildingsGroup, chunkMgr, { map: shingleMap, normalMap: shingleNormal }, {
       curb: (x, z) => roadGrid.minCurbClearance(x, z),
       blocked: (x, z, radius) => collider.resolveCircle(x, z, radius).hit,
-    })
+    }, { list: blocks, draw: drawBlock })
   );
 
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
