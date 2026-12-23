@@ -308,7 +308,7 @@
     "192-shirley-ave-esquite": {
       "locked": true,
       "verifiedAt": "2026-12-23",
-      "source": "streetview",
+      "source": "mapillary",
       "corridor": "shirley-ave",
       "anchorId": "shirley-ave",
       "match": {
@@ -321,9 +321,192 @@
         "br": "esquite",
         "bk": "fast_food",
         "h": 5.0,
-        "a": 1
+        "a": 1,
+        "f": -0.17
       },
-      "notes": "1-story commercial storefront on Shirley Ave"
+      "notes": "Mapillary-verified 1-story commercial storefront facing south onto Shirley Ave (was f=-1.74 sideways)"
+    },
+    "198-shirley-ave-elks-lodge": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "shirley-ave",
+      "anchorId": "shirley-ave",
+      "match": {
+        "address": "198 Shirley Avenue",
+        "centroid": [157.4, 1308.9],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "Elks Lodge",
+        "h": 8.6,
+        "a": 1,
+        "c": 0,
+        "f": -0.17,
+        "wc": 10245448
+      },
+      "notes": "Mapillary-verified 2-story warm red-brick hall with front porch facing Shirley Ave (was 6.6m gray box)"
+    },
+    "202-shirley-ave-ocean-liquor": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "shirley-ave",
+      "anchorId": "shirley-ave",
+      "match": {
+        "address": "202;210 Shirley Avenue",
+        "centroid": [178.0, 1323.3],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "Ocean liquor",
+        "h": 4.8,
+        "a": 1,
+        "c": 6,
+        "f": -0.17,
+        "wc": 13815492
+      },
+      "notes": "Mapillary-verified 1-story light-tan/gray storefront strip (Revere Dry Cleaners / Ocean Liquor, was inflated 11.8m dark-blue box)"
+    },
+    "195-shirley-ave-retail-strip": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "shirley-ave",
+      "anchorId": "shirley-ave",
+      "match": {
+        "address": "Shirley Avenue",
+        "centroid": [146.4, 1356.6],
+        "maxDistM": 18
+      },
+      "override": {
+        "h": 4.8,
+        "a": 1,
+        "c": 7,
+        "f": 2.97,
+        "wc": 7027254
+      },
+      "notes": "Mapillary-verified 1-story dark burgundy brick retail strip on south side of Shirley Ave (was 7.9m dark-blue warehouse box)"
+    },
+    "15-squire-rd-sunoco": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "northgate",
+      "match": {
+        "address": "15 Squire Road",
+        "centroid": [-794.9, -269.8],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "Sunoco",
+        "br": "sunoco",
+        "bk": "fuel",
+        "h": 4.6,
+        "a": 1,
+        "f": 0.06,
+        "wc": 14077890
+      },
+      "notes": "Mapillary-verified 1-story beige convenience store & Sunoco station facing south toward Squire Rd (was f=2.63 facing north)"
+    },
+    "630-squire-rd-speedway": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "northgate",
+      "match": {
+        "address": "630 Squire Road",
+        "centroid": [-2298.9, -1271.8],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "Speedway",
+        "br": "speedway",
+        "bk": "fuel",
+        "h": 4.8,
+        "a": 1,
+        "f": 2.75,
+        "wc": 14210000
+      },
+      "notes": "Mapillary-verified 1-story Speedway station facing Squire Rd (was f=-0.91 facing away)"
+    },
+    "309-american-legion-rodeway": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "vfw-everett",
+      "match": {
+        "address": "309 American Legion Highway",
+        "centroid": [-592.5, 229.9],
+        "maxDistM": 20
+      },
+      "override": {
+        "n": "Rodeway Inn",
+        "br": "rodeway",
+        "bk": "hotel",
+        "h": 7.8,
+        "a": 5,
+        "f": -1.95,
+        "wc": 8078395
+      },
+      "notes": "Mapillary-verified 2-story warm red-brick motel facing American Legion Hwy (was 180° inverted f=1.19 showing blank rear wall)"
+    },
+    "5-everett-st-pizzahut": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "vfw-everett",
+      "match": {
+        "address": "5 Everett Street",
+        "centroid": [-418.6, 1057.8],
+        "maxDistM": 20
+      },
+      "override": {
+        "n": "Pizza Hut",
+        "br": "pizzahut",
+        "bk": "fast_food",
+        "h": 5.0,
+        "a": 1,
+        "f": -1.82,
+        "wc": 13156276
+      },
+      "notes": "Mapillary-verified 1-story Pizza Hut retail strip facing Everett St (fixed backwards facing f=0.51 -> -1.82)"
+    },
+    "154-bradstreet-ave-school": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "beachmont",
+      "match": {
+        "address": "154 Bradstreet Avenue",
+        "centroid": [690.3, 2607.5],
+        "maxDistM": 22
+      },
+      "override": {
+        "n": "Broad Street Avenue School",
+        "br": "school",
+        "bk": "school",
+        "f": -0.51
+      },
+      "notes": "Fixed 180° inverted school frontage (f=2.56 -> -0.51 toward Bradstreet Ave)"
+    },
+    "176-garfield-ave-school": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "osm-audit",
+      "corridor": "central-revere",
+      "match": {
+        "address": "176 Garfield Avenue",
+        "centroid": [206.8, 1771.9],
+        "maxDistM": 25
+      },
+      "override": {
+        "n": "Garfield Elementary / Middle School",
+        "br": "school",
+        "bk": "school",
+        "f": -1.52
+      },
+      "notes": "Fixed backwards school frontage (f=2.79 -> -1.52 toward Garfield Ave)"
     },
     "220-revere-beach-blvd-state-police": {
       "locked": true,

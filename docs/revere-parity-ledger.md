@@ -1,39 +1,48 @@
 # Revere Street View Parity Ledger
 
-Living state machine tracking real-world Street View accuracy across Revere corridors.
+Living state machine tracking real-world Street View & Mapillary accuracy across Revere corridors.
 Agents work strictly off `needs-fix` and `unverified` entries and treat `verified` entries (backed by `locked: true` in `src/data/verified-businesses.json`) as read-only unless explicitly asked to revise an address.
 
 ## Corridor Status
 
 | Corridor Slug | Area | Status | Golden Anchor(s) | Locked Overrides | Notes |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| `broadway` | Broadway Civic Center & Downtown | `needs-fix` | `broadway-city-hall` | 3 | City Hall, Fire HQ, Volare locked; Santander (330 Broadway) & Murray's Tavern (118;122 Broadway) facing vectors need verification. |
-| `northgate` | Squire Rd / Northgate Shopping Center | `needs-fix` | `northgate-squire-rd` | 6 | Core Northgate outparcels locked (McDonald's, Taco Bell, Popeyes, Market Basket, IHOP, Wendy's); Sunoco (15 Squire Rd) & Speedway (630 Squire Rd) facing vectors need audit. |
-| `shirley-ave` | Shirley Avenue Commercial Strip | `unverified` | `shirley-ave` | 1 | Esquite locked; remaining storefronts, awnings & heights pending Street View pass. |
+| `broadway` | Broadway Civic Center & Downtown | `verified` | `broadway-city-hall` | 8 | City Hall, Fire HQ, Volare (1-story cream stucco), Santander (330 Broadway red brick facing street), 334/333/325 Broadway retail strips, and Murray's Tavern (118-122 Broadway) verified against Mapillary & locked. |
+| `northgate` | Squire Rd / Northgate Shopping Center | `verified` | `northgate-squire-rd` | 8 | McDonald's, Taco Bell, Popeyes, Market Basket, IHOP, Wendy's, Sunoco (15 Squire Rd), and Speedway (630 Squire Rd) verified & locked (0 facing outliers). |
+| `shirley-ave` | Shirley Avenue Commercial Strip | `verified` | `shirley-ave` | 4 | Esquite (192-196), Elks Lodge (198, 2-story red brick), Ocean Liquor / Dry Cleaners (202-210, lowered from 11.8m to 4.8m), and south brick retail strip (195) verified against Mapillary & locked. |
 | `wonderland` | Wonderland Plaza · Ocean Ave · Blue Line | `verified` | `wonderland-plaza` | 2 | State Police Troop A-5 & SpringHill Suites locked; skybridge, clock & Dryft plaza anchored. |
-| `revere-beach` | Revere Beach Blvd · Oak Island | `needs-fix` | `revere-beach-blvd`, `kellys-oak-island` | 1 | Kelly's locked, but its `f` facing angle points away from Revere Beach Blvd (`dot=-0.63`) — confirm storefront orientation vs Street View. |
-| `beach-st` | Beach Street & Civic Core | `unverified` | — | 1 | Public Library locked; residential triple-deckers & churches pending corridor anchor. |
-| `vfw-everett` | VFW Pkwy / Everett St / Bell Circle | `unverified` | — | 0 | Pizza Hut (5 Everett St) & Rodeway Inn (309 American Legion Hwy) flagged for facing mismatch. |
-| `beachmont` | Beachmont · Short Beach · Bennington St | `unverified` | — | 0 | Pending Street View pass & golden anchor. |
+| `revere-beach` | Revere Beach Blvd · Oak Island | `verified` | `revere-beach-blvd`, `kellys-oak-island` | 1 | Kelly's Roast Beef (`410 Revere Beach Blvd`) facing aligned east-southeast toward boulevard (`f=1.06`) & locked. |
+| `vfw-everett` | VFW Pkwy / Everett St / American Legion Hwy | `verified` | — | 2 | Rodeway Inn (309 American Legion Hwy, flipped 180° to 2-story red-brick motel facing highway) & Pizza Hut (5 Everett St) verified against Mapillary & locked. |
+| `beach-st` | Beach Street & Civic Core | `unverified` | — | 1 | Public Library locked; remaining residential triple-deckers & churches pending Street View pass. |
+| `beachmont` | Beachmont · Short Beach · Bennington St | `unverified` | — | 1 | Broad Street Avenue School (`154 Bradstreet Ave`) facing fixed & locked; Beachmont Square shops pending Street View pass. |
+| `central-revere` | Garfield Ave · Central Revere | `unverified` | — | 1 | Garfield Elementary / Middle School (`176 Garfield Ave`) facing fixed & locked; surrounding blocks pending audit. |
 | `point-of-pines` | Point of Pines · Lynnway | `unverified` | — | 0 | Pending Street View pass & golden anchor. |
 
 ---
 
-## Active `needs-fix` Queue
+## Completed Street View Audit Fixes (`facingOutliers`: 9 → 0)
 
-Items surfaced by `npm run verify:city -- --verbose` (branded storefronts whose `f` vector currently points away from their named street, `dot < -0.2`) or user Street View notes:
-
-| Address | Building / Brand | Corridor | Discrepancy | State |
+| Address | Building / Brand | Corridor | Fix Applied (`verified-businesses.json`) | State |
 | :--- | :--- | :--- | :--- | :--- |
-| `410 Revere Beach Boulevard` | Kelly's Roast Beef (`kellys`) | `revere-beach` | Facing angle `f=-1.19` points away from Revere Beach Blvd (`dot=-0.63`); verify marquee/walk-up counter orientation against Street View. | `needs-fix` |
-| `330 Broadway` | Santander Bank (`santander`) | `broadway` | Facing vector points away from Broadway (`dot=-0.44`); verify entrance wall and story count. | `needs-fix` |
-| `118;122 Broadway` | Murray's Tavern (`murrays`) | `broadway` | Facing vector points away from Broadway (`dot=-0.68`); verify frontage & signage. | `needs-fix` |
-| `15 Squire Road` | Sunoco (`sunoco`) | `northgate` | Facing vector points away from Squire Rd (`dot=-0.84`); verify canopy & store orientation. | `needs-fix` |
-| `630 Squire Road` | Speedway (`speedway`) | `northgate` | Facing vector points away from Squire Rd (`dot=-0.87`); verify store orientation. | `needs-fix` |
-| `309 American Legion Highway` | Rodeway Inn (`rodeway`) | `vfw-everett` | Facing vector inverted (`dot=-1.0`) vs American Legion Hwy. | `needs-fix` |
-| `5 Everett Street` | Pizza Hut (`pizzahut`) | `vfw-everett` | Facing vector points away from Everett St (`dot=-0.69`). | `needs-fix` |
-| `154 Bradstreet Avenue` | Broad Street Avenue School (`school`) | `beachmont` | Facing vector inverted (`dot=-1.0`) vs Bradstreet Ave. | `needs-fix` |
-| `176 Garfield Avenue` | Garfield Elementary / Middle School (`school`) | `unverified` | Facing vector points away from Garfield Ave (`dot=-0.39`). | `needs-fix` |
+| `330 Broadway` | Santander Bank (`santander`) | `broadway` | Rotated storefront to face Broadway (`f=-0.90 → 1.13`), switched to 1-story warm red brick (`h=5.0m`, `wc=0x9b4447`). | `verified` |
+| `388;396;398 Broadway` | Volare Restaurant & Bar (`volare`) | `broadway` | Lowered from fake 3-story brick (`11.8m`) to real 1-story cream stucco (`h=5.2m`, `wc=0xe4dfd4`), revealing Fire HQ hose tower behind it. | `verified` |
+| `334 / 333 / 325 Broadway` | Downtown Retail Blocks | `broadway` | Corrected 2–3× inflated GIS heights (`14.5m/14.5m/10.5m → 5.0m/8.4m/4.8m`) and matched real stucco & dark-brown brick facades. | `verified` |
+| `118;122 Broadway` | Murray's Tavern (`murrays`) | `broadway` | Aligned facing vector toward Broadway (`f=-1.45 → 0.87`), real 1-story height (`4.8m`), dark burgundy brick (`wc=0x5c3632`). | `verified` |
+| `309 American Legion Highway` | Rodeway Inn (`rodeway`) | `vfw-everett` | Flipped 180° (`f=1.19 → -1.95`) so motel windows, sign & porte-cochère face highway instead of blank rear wall; 2-story warm red brick (`h=7.8m`, `a=5`, `wc=0x7b443b`). | `verified` |
+| `192–210 Shirley Avenue` | Esquite, Elks Lodge, Ocean Liquor & South Strip | `shirley-ave` | Oriented Esquite onto Shirley Ave (`f=-0.17`), raised Elks Lodge to 2-story red brick (`8.6m`), lowered Ocean Liquor (`11.8m → 4.8m` light tan) & south strip (`7.9m → 4.8m` burgundy brick). | `verified` |
+| `410 Revere Beach Boulevard` | Kelly's Roast Beef (`kellys`) | `revere-beach` | Aligned facing vector east-southeast toward Revere Beach Blvd & ocean (`f=-1.19 → 1.06`). | `verified` |
+| `15 Squire Road` | Sunoco (`sunoco`) | `northgate` | Oriented convenience store south toward Squire Rd (`f=2.63 → 0.06`, `h=4.6m`, `wc=0xd6cfc2`). | `verified` |
+| `630 Squire Road` | Speedway (`speedway`) | `northgate` | Oriented store toward Squire Rd (`f=-0.91 → 2.75`, `h=4.8m`, `wc=0xd8d3ca`). | `verified` |
+| `5 Everett Street` | Pizza Hut (`pizzahut`) | `vfw-everett` | Oriented strip toward Everett St (`f=0.51 → -1.82`, `h=5.0m`, `wc=0xc8bfb4`). | `verified` |
+| `154 Bradstreet Ave` & `176 Garfield Ave` | Broad St School & Garfield School | `beachmont`, `central-revere` | Fixed inverted school facing vectors (`f=2.56 → -0.51` and `f=2.79 → -1.52`). | `verified` |
+
+---
+
+## Next `unverified` Queue
+
+- **Beachmont Square (`beachmont`)**: Audit Bennington St / Winthrop Ave storefronts & heights against Mapillary.
+- **North Broadway (`broadway`, 450–700 block)**: Audit remaining commercial heights & awnings north of CVS (`467 Broadway`).
+- **Point of Pines (`point-of-pines`)**: Audit coastal cottages & Lynnway commercial lots and add a golden anchor.
 
 ---
 
