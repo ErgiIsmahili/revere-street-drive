@@ -1,3 +1,4 @@
+import { REVERE_CITY } from '../data/revereCity';
 import type * as THREE from 'three';
 import stopsFile from '../data/photoStops.json';
 import {
@@ -173,6 +174,27 @@ export class PhotoCompare {
     this.panel.scrollTop = 0;
   }
 
+  /**
+   * Without the photo's exact camera, step back (up to 6 m, about the far sidewalk) and widen the
+   * view until the whole front fits.
+   */
+  private fitHouse(x: number, z: number, fx: number, fz: number, dist: number, aspect: number): { back: number; fov: number } {
+    const footprint = REVERE_CITY.buildings.find((b) => b.ad === this.stop.ad)?.p ?? [];
+    let best = { back: 0, fov: 80 };
+    for (let back = 0; back <= 6; back += 0.5) {
+      let half = ((this.stop.h + 3) * 0.5) / Math.max(dist + back, 6);
+      for (const [cx, cz] of footprint) {
+        const ahead = (cx - x) * fx + (cz - z) * fz + back;
+        const aside = Math.abs((cz - z) * fx - (cx - x) * fz);
+        // Corners well behind the front wall are hidden, so only those near it count
+        if (ahead > 2 && ahead < dist + back + 6) half = Math.max(half, (aside + 0.8) / ahead / aspect);
+      }
+      best = { back, fov: Math.max(45, Math.min(85, (2 * Math.atan(half) * 180) / Math.PI)) };
+      if (best.fov <= 68) break;
+    }
+    return best;
+  }
+
   /** Runs every frame after the normal camera, so this view always wins. */
   public applyCamera(camera: THREE.PerspectiveCamera): void {
     const { look, h, eye } = this.stop;
@@ -187,11 +209,12 @@ export class PhotoCompare {
     fx /= dist;
     fz /= dist;
 
-    const px = x + fx * this.nudge.forward - fz * this.nudge.right;
-    const pz = z + fz * this.nudge.forward + fx * this.nudge.right;
+    const fit = sameView ? { back: 0, fov: 50 } : this.fitHouse(x, z, fx, fz, dist, camera.aspect);
+    const forward = this.nudge.forward - fit.back;
+    const px = x + fx * forward - fz * this.nudge.right;
+    const pz = z + fz * forward + fx * this.nudge.right;
     const py = this.hooks.groundY(x, z) + eye + this.nudge.up;
-    const fitHouse = (2 * Math.atan(((h + 4) * 0.5) / Math.max(dist, 6)) * 180) / Math.PI;
-    const fov = (sameView ? pose.fov ?? 50 : Math.max(45, Math.min(80, fitHouse))) + this.nudge.fov;
+    const fov = (sameView ? pose.fov ?? 50 : fit.fov) + this.nudge.fov;
     const aimY = sameView ? py : this.hooks.groundY(look[0], look[1]) + h * 0.5 + this.nudge.up;
 
     camera.position.set(px, py, pz);
