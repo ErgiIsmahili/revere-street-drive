@@ -34,6 +34,34 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 
 ---
 
+## Landmark Photo Audit
+
+Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.
+
+| Landmark | What was wrong | Now | State |
+| :--- | :--- | :--- | :--- |
+| City Hall | Gray stone box, wrong side to Broadway | Red brick, five arched windows, white clock tower, side porch | `matched to photo` |
+| Public Library | Buff brick temple facing the parking lot | Red brick and white stone front on Beach St, rainbow steps | `matched to photo` |
+| Central Fire Station | Three storeys, four plain doors, no tower | Two storeys, three arched doors, corner lookout tower | `matched to photo` |
+| St. Anthony's | Tan brick | Gray fieldstone, white rose window, tile roofs, bell tower, rectory | `matched to photo` |
+| State Police barracks | Plain brick block | Tile roofs, bell tower, turret, copper bay window | `matched to photo` |
+| Police headquarters | Tan brick and glass block | Gray panels over brick, curved canopy, stone sign wall, three flagpoles | `matched to photo` |
+| Old post office | Facing away from Broadway | White columned porch, gable, cupola, facing Broadway | `matched to photo` |
+| Kelly's | White box, red sign | Angled brick stand, shingled skirt roof, white oval sign (lettering only, no logo) | `matched to photo` |
+| Bianchi's | Neon stand | Low brick building, whitewashed front, black windows | `matched to photo` |
+| Beachmont coffee shop | Generic white store | Brown shingled gables, orange awnings | `matched to photo` |
+| Wonderland footbridge (`heroLandmarks.ts`) | Glass tube under an arch | Two leaning white towers with cables, glass elevator tower | `matched to photo` |
+| Wonderland garage | Drawn as an apartment block | Open parking decks with pale bands | `matched to photo` |
+| Beach pavilion (`heroLandmarks.ts`) | White columns, copper dome | Slim iron posts, curled brackets, low dark roof | `matched to photo` |
+| Revere Beach T entrance (`blueLine.ts`) | Dark red brick box | Brushed steel | `materials matched` |
+| Oceanfront condos (`heroLandmarks.ts`) | Balconies and roof line floating in the air | Attached to the real outline | `bug fixed` |
+| Immaculate Conception Church | No usable photo of the church found | Unchanged | `unverified` |
+| Beach clock, Della Russo Stadium, Northgate, Suffolk Downs | Not checked against photos in this pass | Unchanged | `unverified` |
+
+Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a building puts it in view.
+
+---
+
 ## Completed Street View Audit Fixes (`facingOutliers`: 9 → 0)
 
 | Address | Building / Brand | Corridor | Fix Applied (`verified-businesses.json`) | State |
