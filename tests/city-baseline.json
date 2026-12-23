@@ -1,11 +1,11 @@
 {
   "description": "Monotonic quality ratchet enforced by npm run verify:city. Update only after intentional improvements.",
   "updatedAt": "2026-12-23",
-  "minTotalBuildings": 11937,
-  "minBrandedBuildings": 99,
-  "minNamedBuildings": 165,
-  "minMultiTenantBuildings": 12,
-  "minTenantBays": 36,
+  "minTotalBuildings": 11940,
+  "minBrandedBuildings": 126,
+  "minNamedBuildings": 193,
+  "minMultiTenantBuildings": 13,
+  "minTenantBays": 47,
   "minLockedOverrides": 28,
   "maxFacingMisalignedBranded": 0
 }
