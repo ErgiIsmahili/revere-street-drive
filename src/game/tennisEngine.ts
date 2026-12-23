@@ -343,7 +343,8 @@ export class TennisEngine {
         shoesHex: '#f8fafc',
         hideGlasses: true,
       },
-      this.aiRig.body
+      this.aiRig.body,
+      'kit_tennis'
     );
     const aiGlbRacket = buildTennisRacket(0x16a34a);
     aiGlbRacket.position.set(0, 0.08, 0.03);

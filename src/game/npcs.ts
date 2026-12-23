@@ -9,6 +9,7 @@ import {
   getSegmentSidewalkWidths,
 } from '../data/revereCity';
 import { RiggedHumanActor, HumanVariant } from './humanCharacter';
+import { pedestrianLook, useOldPeople } from './people';
 import { createRadialGradientTexture } from './textures';
 
 type NpcRole = 'walker' | 'jogger' | 'beach';
@@ -358,7 +359,8 @@ export class NpcSystem {
       });
     }
 
-    // Upgrade 100% of Revere pedestrians, joggers & beachgoers to realistic downloaded 1-draw-call RPM human GLBs!
+    // Every pedestrian, jogger & beachgoer is one of 16 realistic people, each a single draw call
+    const oldPeople = useOldPeople();
     const npcOutfits = [
       '#1d4ed8', // Royal Blue
       '#b91c1c', // Crimson
@@ -373,13 +375,15 @@ export class NpcSystem {
     ];
     for (let idx = 0; idx < this.agents.length; idx++) {
       const a = this.agents[idx];
-      const variant: HumanVariant = idx % 2 === 0 ? 'male' : 'female';
+      const look = pedestrianLook(idx);
+      const variant: HumanVariant = (oldPeople ? idx % 2 === 0 : look.isMale) ? 'male' : 'female';
       const heightM = (variant === 'male' ? 1.74 : 1.65) + ((idx * 17) % 12) * 0.012;
       const actor = new RiggedHumanActor(
         variant,
         heightM,
-        { jerseyHex: npcOutfits[idx % npcOutfits.length] },
-        a.body
+        { jerseyHex: oldPeople ? npcOutfits[idx % npcOutfits.length] : look.shirt },
+        a.body,
+        look.id
       );
       a.root.add(actor.container);
       a.humanActor = actor;

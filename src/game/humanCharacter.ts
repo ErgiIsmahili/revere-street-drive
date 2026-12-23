@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { assetManager, LoadedGLB } from './assetManager';
+import { loadPerson, personMaterial, PersonId, useOldPeople } from './people';
 
 export type HumanVariant = 'male' | 'female' | 'athlete_male' | 'athlete_female';
 export type HumanAnimClipName =
@@ -64,6 +65,7 @@ const ANIM_URLS: Record<HumanAnimClipName, string> = {
   jump: './models/anims/jump.glb',
 };
 
+// Previous characters. Loaded only with ?people=old, or if one of the new people fails to load.
 const HUMAN_URLS = {
   male: './models/humans/rpm_male.glb',
   female: './models/humans/rpm_fem_tpose.glb',
@@ -100,21 +102,31 @@ function sanitizeInPlaceClip(raw: THREE.AnimationClip, name: string): THREE.Anim
   return clip;
 }
 
-/**
- * Preloads the realistic Ready Player Me human meshes (including multi-mesh PBR athlete_female)
- * + all 10 studio mocap clips once.
- */
+const FALLBACK_HUMAN: Record<HumanVariant, readonly [string, string]> = {
+  male: ['human_male', HUMAN_URLS.male],
+  athlete_male: ['human_male', HUMAN_URLS.male],
+  female: ['human_female', HUMAN_URLS.female],
+  athlete_female: ['human_athlete_female', HUMAN_URLS.athlete_female],
+};
+
+const DEFAULT_LOOK: Record<HumanVariant, PersonId> = {
+  male: 'ped_m3',
+  female: 'ped_f1',
+  athlete_male: 'kit_guard',
+  athlete_female: 'kit_wing',
+};
+
+// Hip height as a share of full height on the skeleton the mocap clips were recorded for
+const CLIP_HIP_RATIO = 1.02 / 1.84;
+
+/** Loads all 10 studio mocap clips once. People are loaded one by one as they are needed. */
 export function preloadHumanAssets(): Promise<void> {
   if (sharedHumanPromise) return sharedHumanPromise;
   sharedHumanPromise = (async () => {
     const animKeys = Object.keys(ANIM_URLS) as HumanAnimClipName[];
-    const [male, female, ...animAssets] = await Promise.all([
-      assetManager.loadGLB('human_male', HUMAN_URLS.male),
-      assetManager.loadGLB('human_female', HUMAN_URLS.female),
-      ...animKeys.map((k) => assetManager.loadGLB(`human_anim_${k}`, ANIM_URLS[k])),
-    ]);
-    void male;
-    void female;
+    const animAssets = await Promise.all(
+      animKeys.map((k) => assetManager.loadGLB(`human_anim_${k}`, ANIM_URLS[k]))
+    );
     for (let i = 0; i < animKeys.length; i++) {
       const a = animAssets[i];
       if (a && a.animations.length > 0) {
@@ -404,13 +416,18 @@ export class RiggedHumanActor {
   private curLeftPalmNormal = new THREE.Vector3(1, 0, 0);
 
   private fallbackToHide?: THREE.Object3D;
+  private look: PersonId;
+  /** Plays clips slightly faster on people with shorter legs, so their feet do not slide. */
+  private strideRate = 1;
 
   constructor(
     variant: HumanVariant,
     targetHeight: number,
     jerseyStyle?: JerseyStyle,
-    fallbackToHide?: THREE.Object3D
+    fallbackToHide?: THREE.Object3D,
+    look: PersonId = DEFAULT_LOOK[variant]
   ) {
+    this.look = look;
     this.variant = variant;
     this.targetHeight = targetHeight;
     this.jerseyStyle = jerseyStyle;
@@ -441,15 +458,11 @@ export class RiggedHumanActor {
 
   private async initAsync(): Promise<void> {
     await preloadHumanAssets();
-    const key =
-      this.variant === 'athlete_female'
-        ? 'human_athlete_female'
-        : this.variant === 'female'
-        ? 'human_female'
-        : 'human_male';
-    let loaded: LoadedGLB | null = assetManager.getCached(key);
-    if (!loaded && this.variant === 'athlete_female') {
-      loaded = await assetManager.loadGLB('human_athlete_female', HUMAN_URLS.athlete_female);
+    const personAsset = useOldPeople() ? null : await loadPerson(this.look);
+    let loaded: LoadedGLB | null = personAsset;
+    if (!loaded) {
+      const [key, url] = FALLBACK_HUMAN[this.variant];
+      loaded = assetManager.getCached(key) ?? (await assetManager.loadGLB(key, url));
     }
     if (!loaded) return;
 
@@ -463,7 +476,12 @@ export class RiggedHumanActor {
     const scale = size.y > 0.2 ? this.targetHeight / size.y : 1;
     clone.scale.setScalar(scale);
     clone.position.y = -box.min.y * scale;
-    // RPM avatars face +Z locally; rotate PI so local -Z matches our world forward (sin(h), -cos(h))
+    if (personAsset) {
+      const hips = clone.getObjectByName('Hips');
+      const hipRatio = hips && size.y > 0.2 ? hips.position.y / size.y : CLIP_HIP_RATIO;
+      this.strideRate = THREE.MathUtils.clamp(CLIP_HIP_RATIO / hipRatio, 0.85, 1.2);
+    }
+    // These characters face +Z locally; rotate PI so local -Z matches our world forward (sin(h), -cos(h))
     clone.rotation.y = Math.PI;
 
     const isMultiMesh = this.variant === 'athlete_female';
@@ -477,6 +495,16 @@ export class RiggedHumanActor {
         sm.castShadow = true;
         sm.receiveShadow = true;
         sm.frustumCulled = false; // prevents skinned bounds popping during jumps/dunks
+        if (personAsset) {
+          const style = this.jerseyStyle;
+          sm.material = personMaterial(this.look, sm.material as THREE.MeshStandardMaterial, {
+            shirt: style?.jerseyHex,
+            shorts: style?.shortsHex,
+            number: style?.number,
+            numberHex: style?.accentHex,
+          });
+          return;
+        }
         const mats = Array.isArray(sm.material) ? sm.material : [sm.material];
         const clonedMats = mats.map((rawMat) => {
           const mat = rawMat.clone() as THREE.MeshStandardMaterial;
@@ -778,7 +806,7 @@ export class RiggedHumanActor {
 
     const activeAction = this.actions[this.activeAnim];
     if (activeAction) {
-      activeAction.timeScale = input.animSpeed ?? 1.0;
+      activeAction.timeScale = (input.animSpeed ?? 1.0) * this.strideRate;
     }
 
     this.mixer.update(input.dt);

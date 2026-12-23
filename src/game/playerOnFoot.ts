@@ -469,7 +469,7 @@ export class PlayerOnFoot {
     this.humanActor = new RiggedHumanActor(
       'athlete_male',
       1.88,
-      { jerseyHex: '#1d4ed8', number: '23', accentHex: '#facc15', hideGlasses: true },
+      { jerseyHex: '#1d4ed8', number: '23', accentHex: '#facc15', shortsHex: '#1e3a8a', hideGlasses: true },
       this.body
     );
     this.root.add(this.humanActor.container);
