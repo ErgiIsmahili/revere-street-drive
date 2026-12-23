@@ -161,3 +161,20 @@ export function getFootprintElevationRange(pts: [number, number][]): {
   }
   return { minY, maxY, avgY: sum / pts.length };
 }
+
+/**
+ * Grid lines for drawing the ground. They pass through every elevation sample, with `parts` steps
+ * in between, so the drawn surface agrees with getTerrainHeight() and never cuts through a road.
+ */
+export function getTerrainGridLines(parts: number, halfW: number, halfD: number): { xs: number[]; zs: number[] } {
+  const lines = (min: number, step: number, half: number): number[] => {
+    const out = [-half];
+    for (let i = 0; i < (N - 1) * parts + 1; i++) {
+      const v = min + (i * step) / parts;
+      if (v > -half + 0.5 && v < half - 0.5) out.push(v);
+    }
+    out.push(half);
+    return out;
+  };
+  return { xs: lines(X_MIN, 1 / INV_X_SPAN, halfW), zs: lines(Z_MIN, 1 / INV_Z_SPAN, halfD) };
+}

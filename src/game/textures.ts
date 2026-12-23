@@ -2375,26 +2375,7 @@ export function createSidewalkTexture(): {
   roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
 
-  // Seamless Poly Haven CC0 photogrammetry pavement_02 upgrade on the concrete slab portion!
-  loadPhotogrammetryImage('./assets/polyhaven/tex/sidewalk_diff.jpg', (img) => {
-    ctx.save();
-    ctx.globalAlpha = 0.72;
-    ctx.drawImage(img, curbEndPx + 2, 0, S - curbEndPx - 2, S);
-    ctx.restore();
-    // Re-crisp slab expansion joints over the real concrete scan
-    ctx.strokeStyle = 'rgba(42, 40, 36, 0.56)';
-    ctx.lineWidth = 2.4;
-    for (let y = 0; y < S; y += slabH) {
-      ctx.beginPath();
-      ctx.moveTo(curbEndPx, y + 1);
-      ctx.lineTo(S, y + 1);
-      ctx.stroke();
-    }
-    map.needsUpdate = true;
-  });
-  upgradeTextureFromUrl(normalMap, './assets/polyhaven/tex/sidewalk_nor.jpg', false);
-  upgradeTextureFromUrl(roughnessMap, './assets/polyhaven/tex/sidewalk_rough.jpg', false);
-
+  // Revere's sidewalks are plain gray concrete, so no stone-pavement photo goes on top
   return { map, bumpMap, normalMap, roughnessMap };
 }
 

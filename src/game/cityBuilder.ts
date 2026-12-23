@@ -14,12 +14,6 @@ import {
   snapToNearestRoad,
 } from '../data/revereCity';
 import {
-  applyFacadeRecipes,
-  flipForDoor,
-  isCompareMode,
-  loadRecipes,
-} from '../data/facadeRecipes';
-import {
   ADDRESS_DIGIT_CHARS,
   FACADE_STYLE_COUNT,
   PHOTO_TINT_BASE_LINEAR,
@@ -51,6 +45,7 @@ import {
   isTwoHalfCommercialStyle,
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
+import { buildRevereHouses, drivewayCars, houseShrubs, isHouse, isPavedYard } from './revereHouses';
 import {
   buildRevereHeroLandmarks,
   isHeroLandmarkFootprint,
@@ -63,6 +58,7 @@ import { buildRevereStreetDetails } from './streetDetails';
 import { buildNaturalGroundDetails } from './groundDetails';
 import {
   getFootprintElevationRange,
+  getTerrainGridLines,
   getTerrainHeight,
   getTerrainPitchRoll,
 } from '../data/elevation';
@@ -402,7 +398,6 @@ const PLAZA_STUCCO_BRANDS = new Set([
 ]);
 
 function pickFacadeStyle(b: BuildingData): number {
-  if (b.fx?.style !== undefined) return b.fx.style; // photo-matched recipe wins over the position hash
   const arch = b.a ?? 3;
   const col = b.c ?? 0;
   const br = b.br;
@@ -868,7 +863,6 @@ function appendBuildingArchitecture(
   const h = b.h;
   const arch = b.a ?? 3;
   const variant = b.c ?? 0;
-  const fx = b.fx;
   const isResidentialAtlas = styleIdx >= 14 && styleIdx <= 38;
   const isTwoHalfComm = isTwoHalfCommercialStyle(styleIdx);
   const roofRgb = hexToLinearRgb(b.rc ?? 0x585d63);
@@ -907,10 +901,7 @@ function appendBuildingArchitecture(
   }
 
   // Horizontally mirror ~50% of asymmetrical 1- and 2-story houses so neighboring homes never clone door/window sides
-  const canFlipFront = isResidentialAtlas && arch !== 2 && styleIdx !== 25;
-  const flipFront =
-    canFlipFront &&
-    flipForDoor(getStyleDoorOffsetRatio(styleIdx), fx?.door, (bHash & 1) === 1);
+  const flipFront = isResidentialAtlas && arch !== 2 && styleIdx !== 25 && (bHash & 1) === 1;
 
   const faceDirX = b.f !== undefined ? Math.sin(b.f) : 0;
   const faceDirZ = b.f !== undefined ? Math.cos(b.f) : 1;
@@ -1252,7 +1243,7 @@ function appendBuildingArchitecture(
       // CLASSIC REVERE TRIPLE-DECKER: 3 realistic, non-blocky Greater Boston architectural variants (ZERO pixel stick scaffolding!)
       const isRightEntry = styleIdx === 37;
       const isCenterEntry = styleIdx === 38;
-      const tdVariant = fx?.entry ?? bHash % 3;
+      const tdVariant = bHash % 3;
       const hasBay = !isCenterEntry && len >= 6.8;
 
       if (tdVariant === 0) {
@@ -1421,10 +1412,9 @@ function appendBuildingArchitecture(
         appendOrientedBox(wallBuf, bmx + nx * (bayD * 0.5), 0.60, bmz + nz * (bayD * 0.5), tx, tz, nx, nz, bayW, h - 0.95, bayD, wallRgb, bayUv);
         appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, bmx, bmz, tx, tz, nx, nz, bayW, bayD, h - 0.35, 0.32, roofRgb);
       }
-    } else if (arch === 3 || (fx?.entry !== undefined && (arch === 4 || arch === 7))) {
-      // Capes and ranches with a recipe use this wider set of entries too
+    } else if (arch === 3) {
       // COLONIAL / TWO-FAMILY: 5 distinct, realistic New England residential entries (ZERO pixel stick scaffolding or red-brick cubes!)
-      const entryStyle = fx?.entry ?? (bHash >> 1) % 5;
+      const entryStyle = (bHash >> 1) % 5;
       if (entryStyle === 0) {
         // 0: Classic Gabled Entry Portico + Slim 0.10m Columns + Graded Concrete Steps & Black Wrought-Iron Handrails
         const stoW = Math.min(len * 0.30, 2.25);
@@ -1550,8 +1540,7 @@ function appendBuildingArchitecture(
             bayTop - 0.53,
             bayD,
             wallRgb,
-            // One-story fronts fill the whole texture height, so sample the band this bay really covers
-            h < 5.9 ? [0.77, 0.53 / h, 0.98, bayTop / h] : [0.77, 0.08, 0.98, 0.48]
+            [0.77, 0.08, 0.98, 0.48]
           );
           appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, bmx, bmz, tx, tz, nx, nz, bayW, bayD, bayTop, 0.30, roofRgb);
         }
@@ -1631,8 +1620,8 @@ function appendBuildingArchitecture(
       }
     }
 
-    // Mount realistic New England address plaque on every numbered house & apartment (skipping garages & branded chains)
-    if (arch !== 6 && arch !== 9 && !b.br && len >= 3.2) {
+    // Address plaques on apartment and commercial buildings. Homes don't show numbers
+    if (arch !== 6 && arch !== 9 && !isResidentialAtlas && !b.br && len >= 3.2) {
       const houseNum = extractHouseNumber(b.ad);
       if (houseNum) {
         const alongT = (plaqueX - mx) * tx + (plaqueZ - mz) * tz;
@@ -1654,13 +1643,11 @@ function appendBuildingArchitecture(
   }
 
   // 3. VARIED NEW ENGLAND ROOFS (Gable, Hip, Twin-Dormer Cape, and Flat with Bracketed Cornice)
-  const wantsPitched = fx?.roof
-    ? fx.roof !== 'flat'
-    : arch === 3 || arch === 4 || arch === 6 || arch === 7 || (arch === 2 && (bHash2 % 3) !== 0);
+  const wantsPitched =
+    arch === 3 || arch === 4 || arch === 6 || arch === 7 || (arch === 2 && (bHash2 % 3) !== 0);
   // Real Revere mix: ~40% of colonials/ranches/triple-deckers have 4-sided hip roofs instead of gables!
-  const wantsHipRoof = fx?.roof
-    ? fx.roof === 'hip'
-    : wantsPitched &&
+  const wantsHipRoof =
+    wantsPitched &&
     ((arch === 7 && (bHash2 & 1) === 0) ||
       (arch === 3 && (bHash2 % 3) === 1) ||
       (arch === 2 && (bHash2 % 3) === 1));
@@ -1751,14 +1738,11 @@ function appendBuildingArchitecture(
       appendTri(wallBuf, gB, gC, gR1, wallRgb, [ocx, h, ocz], gableUv);
 
       // Authentic windowed gabled Cape Cod / Colonial roof dormers facing the street (zero blank white cubes!)
-      const wantsDormers =
-        fx?.dormers !== undefined ? fx.dormers > 0 : arch === 4 || (arch === 3 && (bHash2 % 4) === 0);
-      if (wantsDormers && hl >= 4.2 && hw >= 3.0) {
+      if ((arch === 4 || (arch === 3 && (bHash2 % 4) === 0)) && hl >= 4.2 && hw >= 3.0) {
         const sideSign = vx * faceDirX + vz * faceDirZ >= 0 ? 1 : -1;
         const dnx = vx * sideSign;
         const dnz = vz * sideSign;
-        const wantsPair = fx?.dormers !== undefined ? fx.dormers === 2 : arch === 4 && hl >= 5.2;
-        const dormerOffsets = wantsPair ? [-hl * 0.42, hl * 0.42] : [0];
+        const dormerOffsets = arch === 4 && hl >= 5.2 ? [-hl * 0.42, hl * 0.42] : [0];
         const dormerH = Math.min(1.55, Math.max(1.05, ridgeH * 0.56));
         for (const uOff of dormerOffsets) {
           const dmx = ocx + ux * uOff + vx * (hw * 0.46 * sideSign);
@@ -1786,7 +1770,7 @@ function appendBuildingArchitecture(
     }
 
     // Real 3D Massachusetts red-brick chimney with concrete crown cap & dark flue pipe (not a bare rectangle!)
-    if (fx?.chimney ?? ((arch === 3 || arch === 4 || arch === 7) && (bHash2 % 3) !== 2)) {
+    if ((arch === 3 || arch === 4 || arch === 7) && (bHash2 % 3) !== 2) {
       const chSide = (bHash2 & 2) === 0 ? 1 : -1;
       const chimX = ocx + ux * (hl * 0.34 * chSide) + vx * (hw * 0.24);
       const chimZ = ocz + uz * (hl * 0.34 * chSide) + vz * (hw * 0.24);
@@ -1947,6 +1931,89 @@ function appendFlatDisc(
   for (let s = 0; s < segs; s++) {
     buf.indices.push(centerIdx, centerIdx + 1 + s + 1, centerIdx + 1 + s);
   }
+}
+
+/** Distance between road cross-sections, in meters. */
+const ROAD_STEP = 5;
+
+/**
+ * The ground, drawn on grid lines that match the elevation data. Afterwards any corner that would
+ * lift the ground through a road is lowered, so grass never shows on top of pavement.
+ */
+function buildTerrainGeometry(worldW: number, worldD: number): THREE.PlaneGeometry {
+  const { xs, zs } = getTerrainGridLines(4, worldW / 2, worldD / 2);
+  const nx = xs.length;
+  const nz = zs.length;
+  const h = new Float32Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) h[j * nx + i] = getTerrainHeight(xs[i], zs[j]);
+
+  const cell = (lines: number[], v: number): number => {
+    let lo = 0;
+    let hi = lines.length - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (lines[mid] <= v) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+  const keepBelow = (x: number, z: number, limit: number): void => {
+    if (Math.abs(x) >= worldW / 2 || Math.abs(z) >= worldD / 2) return;
+    const i = cell(xs, x);
+    const j = cell(zs, z);
+    const u = (x - xs[i]) / (xs[i + 1] - xs[i]);
+    const v = (z - zs[j]) / (zs[j + 1] - zs[j]);
+    const a = j * nx + i;
+    const near = u + v <= 1;
+    const corner = near ? a : a + nx + 1;
+    const [cu, cv] = near ? [u, v] : [1 - u, 1 - v];
+    const [pu, pv] = near ? [a + 1, a + nx] : [a + nx, a + 1];
+    const y = h[corner] + (h[pu] - h[corner]) * cu + (h[pv] - h[corner]) * cv;
+    if (y <= limit) return;
+    for (const k of [corner, pu, pv]) h[k] -= y - limit;
+  };
+  for (const road of REVERE_CITY.roads) {
+    const lift = (road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075) - 0.045;
+    const half = getEffectiveRoadWidth(road) * 0.5;
+    for (let k = 0; k + 1 < road.p.length; k++) {
+      const [ax, az] = road.p[k];
+      const [bx, bz] = road.p[k + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.1) continue;
+      const [tx, tz] = [(bx - ax) / len, (bz - az) / len];
+      const n = Math.max(1, Math.ceil(len / ROAD_STEP));
+      for (const side of [-1, 0, 1]) {
+        const [ox, oz] = [-tz * half * side, tx * half * side];
+        // The middle of the road is drawn flat between its two edges
+        const surface = (f: number): number => {
+          const [x, z] = [ax + (bx - ax) * f, az + (bz - az) * f];
+          if (side !== 0) return getTerrainHeight(x + ox, z + oz);
+          return (getTerrainHeight(x - tz * half, z + tx * half) + getTerrainHeight(x + tz * half, z - tx * half)) / 2;
+        };
+        let y0 = surface(0);
+        for (let q = 0; q < n; q++) {
+          const y1 = surface((q + 1) / n);
+          for (const g of [0, 0.5]) {
+            const f = (q + g) / n;
+            keepBelow(ax + (bx - ax) * f + ox, az + (bz - az) * f + oz, y0 + (y1 - y0) * g + lift);
+          }
+          y0 = y1;
+        }
+      }
+    }
+  }
+
+  const geom = new THREE.PlaneGeometry(worldW, worldD, nx - 1, nz - 1);
+  geom.rotateX(-Math.PI / 2);
+  const pos = geom.attributes.position as THREE.BufferAttribute;
+  const uv = geom.attributes.uv as THREE.BufferAttribute;
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i;
+    pos.setXYZ(k, xs[i], h[k], zs[j]);
+    uv.setXY(k, xs[i] / worldW + 0.5, 0.5 - zs[j] / worldD);
+  }
+  geom.computeVertexNormals();
+  return geom;
 }
 
 function buildRoadsAndSidewalks(
@@ -2270,12 +2337,12 @@ function buildRoadsAndSidewalks(
         segLen: len,
       });
 
-      // 1. Road asphalt strip (subdivided every ~10m so asphalt hugs Beachmont & West Revere hills smoothly!)
+      // 1. Road asphalt strip (subdivided every ~5m so asphalt hugs Beachmont & West Revere hills smoothly!)
       const px = nx * halfW;
       const pz = nz * halfW;
       const segDistStart = distAcc;
       distAcc += len;
-      const subN = Math.max(1, Math.ceil(len / 10));
+      const subN = Math.max(1, Math.ceil(len / ROAD_STEP));
       for (let sub = 0; sub < subN; sub++) {
         const f0 = sub / subN;
         const f1 = (sub + 1) / subN;
@@ -3489,6 +3556,7 @@ function buildParkedCars(
   const allSpots: { x: number; z: number; ang: number; y: number }[] = [
     ...streetSpots.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.14 })),
     ...lotCarSpots.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.07 })),
+    ...drivewayCars.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.05 })),
   ];
 
   if (allSpots.length === 0) return [];
@@ -3623,6 +3691,9 @@ function buildLeafyBushGeometry(): THREE.BufferGeometry {
  * white picket & wood privacy fences, and leafy green front-yard shrubs — strictly audited
  * against RoadClearanceGrid so ZERO fences, bushes, or driveways intrude into roads!
  */
+/** Ordinary homes, drawn by revereHouses.ts together with their yards and fences. */
+const isPlainHouse = (b: BuildingData): boolean => isHouse(b) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
+
 function buildResidentialYards(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
@@ -3640,7 +3711,7 @@ function buildResidentialYards(
     const b = REVERE_CITY.buildings[i];
     const arch = b.a ?? 3;
     if (arch !== 2 && arch !== 3 && arch !== 4 && arch !== 7) continue;
-    if (!b.ob) continue;
+    if (!b.ob || isPlainHouse(b)) continue;
     const [cx, cz, ux, uz, hl, hw] = b.ob;
     const vx = -uz;
     const vz = ux;
@@ -3722,6 +3793,8 @@ function buildResidentialYards(
       }
     }
   }
+
+  bushSpots.push(...houseShrubs);
 
   if (driveSpots.length > 0) {
     const driveBuf = createBuffers();
@@ -5363,8 +5436,6 @@ export async function buildRevereWorld(
 ): Promise<CityWorld> {
   // Register level graded terrace pads for all sports courts & Della Russo Stadium BEFORE displacing terrain or placing buildings/roads!
   registerSportsTerracePads();
-  // Photo-matched house fronts must be in place before any builder reads the building list
-  applyFacadeRecipes(REVERE_CITY.buildings, loadRecipes(isCompareMode()));
   const group = new THREE.Group();
   const { worldW, worldD } = REVERE_CITY.meta;
 
@@ -5589,18 +5660,7 @@ export async function buildRevereWorld(
       );
   };
   // 3D Real-World Revere Topography Mesh (USGS 3DEP DEM: sea-level Revere Beach -> 28m Beachmont Hill -> 56m West Revere / Overlook Ridge!)
-  const terrainGeom = new THREE.PlaneGeometry(worldW, worldD, 256, 256);
-  terrainGeom.rotateX(-Math.PI / 2);
-  {
-    const tPos = terrainGeom.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < tPos.count; i++) {
-      const vx = tPos.getX(i);
-      const vz = tPos.getZ(i);
-      tPos.setY(i, getTerrainHeight(vx, vz));
-    }
-    tPos.needsUpdate = true;
-    terrainGeom.computeVertexNormals();
-  }
+  const terrainGeom = buildTerrainGeometry(worldW, worldD);
   const aerialGround = new THREE.Mesh(terrainGeom, aerialGroundMat);
   aerialGround.receiveShadow = true;
   group.add(aerialGround);
@@ -5714,6 +5774,7 @@ export async function buildRevereWorld(
   const stoopStoneBuf = createBuffers(false);
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
+  const houses: BuildingData[] = [];
 
   for (const b of REVERE_CITY.buildings) {
     if (b.a === 9) continue;
@@ -5722,7 +5783,8 @@ export async function buildRevereWorld(
     // Skip open-air pedestrian plaza canopies (e.g. Dryft / Wonderland Plaza) replaced by walk-through pergolas
     if (isWalkablePlazaCanopyFootprint(b)) continue;
 
-    if (!isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b)) {
+    if (isPlainHouse(b)) houses.push(b);
+    else if (!isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b)) {
       const styleIdx = pickFacadeStyle(b);
       appendBuildingArchitecture(
         b,
@@ -5901,8 +5963,8 @@ export async function buildRevereWorld(
     { chunkSize: 380, fixWinding: true, maxDist: 1050, receiveShadow: true }
   );
 
+  const { map: shingleMap, normalMap: shingleNormal } = createShingleRoofTextures();
   if (pitchedRoofBuf.indices.length > 0) {
-    const { map: shingleMap, normalMap: shingleNormal } = createShingleRoofTextures();
     buildChunkedBufferMeshes(
       pitchedRoofBuf,
       new THREE.MeshStandardMaterial({
@@ -6047,6 +6109,13 @@ export async function buildRevereWorld(
   );
   group.add(sidewalksMesh, roadsMesh);
 
+  buildingMaterials.push(
+    buildRevereHouses(houses, buildingsGroup, chunkMgr, { map: shingleMap, normalMap: shingleNormal }, {
+      curb: (x, z) => roadGrid.minCurbClearance(x, z),
+      blocked: (x, z, radius) => collider.resolveCircle(x, z, radius).hit,
+    })
+  );
+
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
   const parksTempGroup = new THREE.Group();
   const parksAndCourts = buildRevereParksAndCourts(parksTempGroup, lampGlowMaterial);
@@ -6148,7 +6217,9 @@ export async function buildRevereWorld(
     collider,
     chunkMgr,
     windTimeUniform,
-    isInsideParkingLot: parkingLots.isInsideParkingLot,
+    // Yards are mowed, so wild tufts stay away from buildings as well as pavement
+    isInsideParkingLot: (x, z) =>
+      parkingLots.isInsideParkingLot(x, z) || isPavedYard(x, z) || collider.resolveCircle(x, z, 9).hit,
     isGrassAt: isGrassTurf,
   });
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);

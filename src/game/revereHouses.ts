@@ -1,0 +1,1499 @@
+import * as THREE from 'three';
+import { getTerrainHeight } from '../data/elevation';
+import type { BuildingData } from '../data/revereCity';
+import specsFile from '../data/houseSpecs.json';
+import { GeomBuffersLike, releaseGeometryCpuArraysOnUpload, SpatialChunkManager } from './spatialChunks';
+
+/**
+ * Revere's houses, modeled on the city assessor's street photos: narrow homes with the gable or
+ * gambrel end facing the street, two-families with a hipped roof and attic dormer, bungalows,
+ * capes with a sunporch, split ranches and duplexes, with raised front doors, stairs, lattice,
+ * bays, vinyl and chain-link fences and paved yards.
+ *
+ * Streets checked against photos have a spec per house in houseSpecs.json. Every other house gets
+ * one from inventSpec(), which follows the mix of types and colors seen around the city.
+ */
+
+type RoofType = 'gable' | 'gambrel' | 'hip' | 'side' | 'flat';
+type EntryType = 'stoop' | 'vestibule' | 'sunporch' | 'porch' | 'ground' | 'none';
+type FenceType = 'vinyl' | 'chain' | 'iron' | 'picket' | 'hedge' | 'brick' | 'none';
+
+export interface HouseSpec {
+  /** gable and gambrel have that end facing the street; side has the ridge along the street. */
+  type: RoofType;
+  /** Full floors above the base. A gambrel's top floor sits inside the roof. */
+  floors: number;
+  /** Height of the first floor above the yard, in meters. */
+  raise: number;
+  wall: string;
+  /** Color above the first floor, when it differs. */
+  wall2?: string;
+  skin?: 'clapboard' | 'brick';
+  base?: 'concrete' | 'wall' | 'block' | 'brick' | 'posts' | string;
+  trim?: string;
+  roof?: string;
+  pitch?: number;
+  attic?: string;
+  dormer?: boolean;
+  shutters?: string;
+  /** Windows per floor from the ground up, for example "3@-.5 1@.5". See WINDOWS for the kinds. */
+  front?: string[];
+  door?: { at: number; color?: string; style?: 'storm' | 'panel' | 'oval' | 'half' };
+  entry?: EntryType;
+  stairs?: 'front' | 'left' | 'right';
+  rail?: string;
+  /** Two-story bay on one side of the front: position, then number of floors. */
+  bay?: [number, number];
+  garage?: number;
+  fence?: FenceType;
+  yard?: 'paved' | 'grass';
+  /** Real width and depth, where the map outline is off. */
+  size?: [number, number];
+}
+
+type V3 = [number, number, number];
+type Rgb = [number, number, number];
+interface Buf extends GeomBuffersLike {
+  colors: number[];
+}
+
+const newBuf = (): Buf => ({ positions: [], normals: [], uvs: [], colors: [], indices: [] });
+const FLOOR = 2.7;
+
+// ---------------------------------------------------------------- texture atlas
+
+const COLS = 8;
+const ROWS = 4;
+const CELL = 256;
+const CELLS = {
+  solid: 0, win: 1, winBlind: 2, winPair: 3, winPicture: 4, winSmall: 5, winDark: 6, doorStorm: 7,
+  doorPanel: 8, doorOval: 9, doorHalf: 10, garage: 11, lattice: 12, balusters: 13, iron: 14, chain: 15,
+  vinyl: 16, brick: 17, concrete: 18, shutter: 19, block: 20, asphalt: 21, hedge: 22, picket: 23,
+  slider: 24, vent: 25, porchFloor: 26,
+} as const;
+type Cell = keyof typeof CELLS;
+
+/** Window kinds used in HouseSpec.front: atlas cell, width and height in meters. */
+const WINDOWS: Record<string, [Cell, number, number]> = {
+  '1': ['win', 0.92, 1.5],
+  b: ['winBlind', 0.92, 1.5],
+  d: ['winDark', 0.92, 1.5],
+  a: ['winBlind', 0.92, 1.5], // with an air conditioner
+  '2': ['winPair', 1.75, 1.45],
+  '3': ['winPicture', 2.5, 1.45],
+  s: ['winSmall', 0.8, 0.62],
+  v: ['vent', 0.5, 0.6],
+};
+
+function rand(seed: number): () => number {
+  let s = (seed >>> 0) || 1;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function drawAtlas(): { color: HTMLCanvasElement; glow: HTMLCanvasElement; rough: HTMLCanvasElement } {
+  const make = (fill: string): [HTMLCanvasElement, CanvasRenderingContext2D] => {
+    const c = document.createElement('canvas');
+    c.width = COLS * CELL;
+    c.height = ROWS * CELL;
+    const g = c.getContext('2d')!;
+    g.fillStyle = fill;
+    g.fillRect(0, 0, c.width, c.height);
+    return [c, g];
+  };
+  const [color, g] = make('#ffffff');
+  const [glow, e] = make('#000000');
+  const [rough, r] = make('#d0d0d0');
+  const at = (cell: Cell): [number, number] => [(CELLS[cell] % COLS) * CELL, Math.floor(CELLS[cell] / COLS) * CELL];
+  const R = rand(7);
+
+  // A sash: white frame, dark glass reflecting the sky, a curtain or blinds, and a meeting rail
+  const pane = (x: number, y: number, w: number, h: number, dress: 'curtain' | 'blind' | 'none', split = true, lit = 0.8): void => {
+    const sky = g.createLinearGradient(x, y, x + w * 0.4, y + h);
+    sky.addColorStop(0, '#7f95a6');
+    sky.addColorStop(0.45, '#3c4854');
+    sky.addColorStop(1, '#222a32');
+    g.fillStyle = sky;
+    g.fillRect(x, y, w, h);
+    if (dress === 'curtain') {
+      g.fillStyle = 'rgba(232,229,220,0.62)';
+      g.fillRect(x, y, w * 0.24, h);
+      g.fillRect(x + w * 0.76, y, w * 0.24, h);
+      g.fillStyle = 'rgba(232,229,220,0.45)';
+      g.fillRect(x, y, w, h * 0.2);
+    } else if (dress === 'blind') {
+      g.fillStyle = 'rgba(224,224,220,0.7)';
+      g.fillRect(x, y, w, h * 0.52);
+      g.fillStyle = 'rgba(120,124,128,0.35)';
+      for (let k = 0; k < 14; k++) g.fillRect(x, y + (h * 0.52 * k) / 14, w, 2);
+    }
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    g.beginPath();
+    g.moveTo(x + w * 0.1, y + h);
+    g.lineTo(x + w * 0.5, y);
+    g.lineTo(x + w * 0.72, y);
+    g.lineTo(x + w * 0.32, y + h);
+    g.fill();
+    if (split) {
+      g.fillStyle = '#f7f7f5';
+      g.fillRect(x, y + h * 0.48, w, 9);
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.fillRect(x, y + h * 0.48 + 9, w, 3);
+    }
+    e.fillStyle = `rgba(255,206,130,${lit})`;
+    e.fillRect(x, y, w, h);
+    r.fillStyle = '#262626';
+    r.fillRect(x, y, w, h);
+  };
+  const frame = (cell: Cell, cols: number[], dress: 'curtain' | 'blind' | 'none', split = true, lit = 0.8): void => {
+    const [x, y] = at(cell);
+    g.fillStyle = '#fbfbf9';
+    g.fillRect(x, y, CELL, CELL);
+    g.strokeStyle = 'rgba(60,60,60,0.35)';
+    g.lineWidth = 4;
+    g.strokeRect(x + 4, y + 4, CELL - 8, CELL - 8);
+    const pad = 22;
+    const total = cols.reduce((a, b) => a + b, 0);
+    let cx = x + pad;
+    for (const c of cols) {
+      const w = ((CELL - pad * 2 - (cols.length - 1) * 12) * c) / total;
+      pane(cx, y + pad, w, CELL - pad * 2, dress, split && c < 2, lit);
+      cx += w + 12;
+    }
+  };
+  frame('win', [1], 'curtain');
+  frame('winBlind', [1], 'blind', true, 0.35);
+  frame('winDark', [1], 'none', true, 0.0);
+  frame('winPair', [1, 1], 'curtain');
+  frame('winPicture', [1, 2.4, 1], 'curtain');
+  frame('winSmall', [1, 1], 'none', false, 0.2);
+  frame('slider', [1, 1], 'blind', false, 0.5);
+
+  // Doors are drawn light so the paint color can be multiplied in
+  const door = (cell: Cell, body: (x: number, y: number) => void): void => {
+    const [x, y] = at(cell);
+    g.fillStyle = '#f2f2f2';
+    g.fillRect(x, y, CELL, CELL);
+    body(x, y);
+    g.fillStyle = '#9a8f6a';
+    g.beginPath();
+    g.arc(x + CELL - 34, y + CELL * 0.54, 7, 0, 7);
+    g.fill();
+  };
+  const glass = (x: number, y: number, w: number, h: number): void => {
+    const s = g.createLinearGradient(x, y, x + w, y + h);
+    s.addColorStop(0, '#8fa1ad');
+    s.addColorStop(1, '#39434c');
+    g.fillStyle = s;
+    g.fillRect(x, y, w, h);
+    e.fillStyle = 'rgba(255,206,130,0.45)';
+    e.fillRect(x, y, w, h);
+    r.fillStyle = '#2c2c2c';
+    r.fillRect(x, y, w, h);
+  };
+  const panelLine = (x: number, y: number, w: number, h: number): void => {
+    g.strokeStyle = 'rgba(0,0,0,0.28)';
+    g.lineWidth = 5;
+    g.strokeRect(x, y, w, h);
+    g.strokeStyle = 'rgba(255,255,255,0.7)';
+    g.lineWidth = 2;
+    g.strokeRect(x + 5, y + 5, w - 4, h - 4);
+  };
+  door('doorStorm', (x, y) => glass(x + 40, y + 26, CELL - 80, CELL - 80));
+  door('doorPanel', (x, y) => {
+    for (const [px, py, w, h] of [[36, 22, 80, 46], [140, 22, 80, 46], [36, 88, 80, 74], [140, 88, 80, 74], [36, 182, 80, 56], [140, 182, 80, 56]]) panelLine(x + px, y + py, w, h);
+  });
+  door('doorOval', (x, y) => {
+    g.save();
+    g.beginPath();
+    g.ellipse(x + CELL / 2, y + 100, 52, 76, 0, 0, 7);
+    g.clip();
+    glass(x + 70, y + 20, 116, 160);
+    g.restore();
+    panelLine(x + 44, y + 194, CELL - 88, 44);
+  });
+  door('doorHalf', (x, y) => {
+    glass(x + 40, y + 24, CELL - 80, 96);
+    g.fillStyle = '#f2f2f2';
+    g.fillRect(x + CELL / 2 - 4, y + 24, 8, 96);
+    g.fillRect(x + 40, y + 68, CELL - 80, 7);
+    panelLine(x + 36, y + 144, 80, 90);
+    panelLine(x + 140, y + 144, 80, 90);
+  });
+  {
+    const [x, y] = at('garage');
+    g.fillStyle = '#f4f4f2';
+    g.fillRect(x, y, CELL, CELL);
+    for (let row = 0; row < 4; row++) for (let c = 0; c < 4; c++) {
+      const px = x + 8 + c * 61;
+      const py = y + 8 + row * 62;
+      if (row === 0) glass(px + 5, py + 8, 48, 40);
+      else panelLine(px + 5, py + 6, 48, 46);
+    }
+  }
+
+  // See-through cells: what isn't drawn is cut out by the alpha test
+  const cut = (cell: Cell, body: (x: number, y: number) => void): void => {
+    const [x, y] = at(cell);
+    g.clearRect(x, y, CELL, CELL);
+    g.save();
+    g.beginPath();
+    g.rect(x, y, CELL, CELL);
+    g.clip();
+    body(x, y);
+    g.restore();
+  };
+  cut('lattice', (x, y) => {
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 13;
+    for (let k = -CELL; k < CELL * 2; k += 42) {
+      g.beginPath();
+      g.moveTo(x + k, y);
+      g.lineTo(x + k + CELL, y + CELL);
+      g.moveTo(x + k, y);
+      g.lineTo(x + k - CELL, y + CELL);
+      g.stroke();
+    }
+    g.lineWidth = 22;
+    g.strokeRect(x + 4, y + 4, CELL - 8, CELL - 8);
+  });
+  const bars = (cell: Cell, step: number, w: number, top: number, ends: boolean): void =>
+    cut(cell, (x, y) => {
+      g.fillStyle = '#ffffff';
+      g.fillRect(x, y + top, CELL, w * 2.1);
+      g.fillRect(x, y + CELL - 34, CELL, w * 1.5);
+      for (let k = step / 2; k < CELL; k += step) g.fillRect(x + k - w / 2, y + (ends ? 4 : top), w, CELL);
+    });
+  bars('balusters', 25.6, 9, 4, false);
+  bars('iron', 25.6, 6, 26, true);
+  cut('picket', (x, y) => {
+    g.fillStyle = '#ffffff';
+    for (let k = 0; k < 8; k++) {
+      const px = x + k * 32 + 5;
+      g.fillRect(px, y + 22, 22, CELL);
+      g.beginPath();
+      g.moveTo(px, y + 23);
+      g.lineTo(px + 11, y + 4);
+      g.lineTo(px + 22, y + 23);
+      g.fill();
+    }
+    g.fillStyle = '#e6e6e6';
+    g.fillRect(x, y + 70, CELL, 16);
+    g.fillRect(x, y + 190, CELL, 16);
+  });
+  cut('chain', (x, y) => {
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 5;
+    for (let k = -CELL; k < CELL * 2; k += 32) {
+      g.beginPath();
+      g.moveTo(x + k, y);
+      g.lineTo(x + k + CELL, y + CELL);
+      g.moveTo(x + k, y);
+      g.lineTo(x + k - CELL, y + CELL);
+      g.stroke();
+    }
+    g.lineWidth = 16;
+    g.beginPath();
+    g.moveTo(x, y + 8);
+    g.lineTo(x + CELL, y + 8);
+    g.moveTo(x + 6, y);
+    g.lineTo(x + 6, y + CELL);
+    g.stroke();
+  });
+
+  const speckle = (cell: Cell, base: string, dark: string, light: string, n: number, size: number): [number, number] => {
+    const [x, y] = at(cell);
+    g.fillStyle = base;
+    g.fillRect(x, y, CELL, CELL);
+    for (let k = 0; k < n; k++) {
+      g.fillStyle = R() < 0.5 ? dark : light;
+      const s = size * (0.4 + R());
+      g.fillRect(x + R() * (CELL - s), y + R() * (CELL - s), s, s);
+    }
+    return [x, y];
+  };
+  speckle('concrete', '#f0f0ee', 'rgba(0,0,0,0.06)', 'rgba(255,255,255,0.12)', 900, 7);
+  speckle('asphalt', '#f0f0f0', 'rgba(0,0,0,0.12)', 'rgba(255,255,255,0.12)', 1600, 5);
+  speckle('hedge', '#d8d8d8', 'rgba(0,0,0,0.42)', 'rgba(255,255,255,0.35)', 2600, 11);
+  {
+    const [x, y] = speckle('brick', '#e9e4df', 'rgba(0,0,0,0.05)', 'rgba(255,255,255,0.1)', 300, 6);
+    for (let row = 0; row < 16; row++) for (let c = -1; c < 5; c++) {
+      const v = 200 + Math.floor(R() * 45);
+      g.fillStyle = `rgb(${v},${v - 8},${v - 12})`;
+      const bx = x + c * 64 + (row % 2) * 32;
+      const x0 = Math.max(x, bx + 2);
+      const x1 = Math.min(x + CELL, bx + 62);
+      if (x1 > x0) g.fillRect(x0, y + row * 16 + 2, x1 - x0, 12);
+    }
+  }
+  {
+    const [x, y] = speckle('block', '#ededeb', 'rgba(0,0,0,0.05)', 'rgba(255,255,255,0.1)', 400, 9);
+    g.strokeStyle = 'rgba(0,0,0,0.28)';
+    g.lineWidth = 4;
+    for (let row = 0; row < 4; row++) for (let c = -1; c < 3; c++) g.strokeRect(x + c * 128 + (row % 2) * 64, y + row * 64, 128, 64);
+  }
+  {
+    const [x, y] = at('vinyl');
+    g.fillStyle = '#fafafa';
+    g.fillRect(x, y, CELL, CELL);
+    g.fillStyle = 'rgba(0,0,0,0.10)';
+    for (let k = 1; k < 9; k++) g.fillRect(x + k * 28, y + 24, 2, CELL - 40);
+    g.fillRect(x, y + 22, CELL, 4);
+    g.fillRect(x, y + CELL - 20, CELL, 4);
+  }
+  for (const [cell, n] of [['shutter', 16], ['vent', 9]] as const) {
+    const [x, y] = at(cell);
+    g.fillStyle = '#f0f0f0';
+    g.fillRect(x, y, CELL, CELL);
+    g.fillStyle = 'rgba(0,0,0,0.30)';
+    for (let k = 0; k < n; k++) if (cell === 'vent' || Math.abs(k - n / 2) > 0.6) g.fillRect(x + 34, y + 20 + (k * (CELL - 40)) / n, CELL - 68, (CELL - 40) / n / 2.4);
+  }
+  {
+    const [x, y] = at('porchFloor');
+    g.fillStyle = '#ececec';
+    g.fillRect(x, y, CELL, CELL);
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let k = 0; k < 10; k++) g.fillRect(x + k * 25.6, y, 3, CELL);
+  }
+  return { color, glow, rough };
+}
+
+function repeating(size: number, draw: (g: CanvasRenderingContext2D) => void, srgb: boolean): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Vinyl clapboard: 8 boards per tile, and one tile is 0.88 m. */
+const CLAP_TILE = 0.88;
+const BRICK_TILE = 1.0;
+
+function clapboard(): { map: THREE.Texture; normal: THREE.Texture } {
+  const R = rand(3);
+  const map = repeating(256, (g) => {
+    for (let b = 0; b < 8; b++) {
+      const y = b * 32;
+      const s = g.createLinearGradient(0, y, 0, y + 32);
+      s.addColorStop(0, '#dedede');
+      s.addColorStop(0.12, '#f4f4f4');
+      s.addColorStop(0.82, '#fbfbfb');
+      s.addColorStop(0.9, '#ffffff');
+      s.addColorStop(0.91, '#a9a9a9');
+      s.addColorStop(1, '#8f8f8f');
+      g.fillStyle = s;
+      g.fillRect(0, y, 256, 32);
+      for (let k = 0; k < 10; k++) {
+        g.fillStyle = `rgba(0,0,0,${R() * 0.035})`;
+        g.fillRect(R() * 256, y + R() * 28, 60 + R() * 120, 1 + R() * 2);
+      }
+    }
+  }, true);
+  const normal = repeating(256, (g) => {
+    for (let b = 0; b < 8; b++) {
+      g.fillStyle = 'rgb(128,146,250)';
+      g.fillRect(0, b * 32, 256, 32);
+      g.fillStyle = 'rgb(128,48,205)';
+      g.fillRect(0, b * 32 + 28, 256, 4);
+    }
+  }, false);
+  return { map, normal };
+}
+
+function brickwork(): { map: THREE.Texture; normal: THREE.Texture } {
+  const R = rand(5);
+  const map = repeating(256, (g) => {
+    g.fillStyle = '#cfc8c0';
+    g.fillRect(0, 0, 256, 256);
+    for (let row = 0; row < 14; row++) for (let c = -1; c < 5; c++) {
+      const v = 196 + Math.floor(R() * 56);
+      g.fillStyle = `rgb(${v},${v - 6},${v - 10})`;
+      g.fillRect(c * 56 + (row % 2) * 28 + 2, (row * 256) / 14 + 1.5, 52, 256 / 14 - 3.4);
+    }
+  }, true);
+  const normal = repeating(256, (g) => {
+    g.fillStyle = 'rgb(128,128,240)';
+    g.fillRect(0, 0, 256, 256);
+    for (let row = 0; row < 14; row++) {
+      g.fillStyle = 'rgb(128,70,215)';
+      g.fillRect(0, (row * 256) / 14, 256, 2.5);
+    }
+  }, false);
+  return { map, normal };
+}
+
+// ---------------------------------------------------------------- one house
+
+const colorCache = new Map<string, Rgb>();
+function rgb(hex: string, k = 1): Rgb {
+  let c = colorCache.get(hex);
+  if (!c) {
+    const t = new THREE.Color(hex);
+    c = [t.r, t.g, t.b];
+    colorCache.set(hex, c);
+  }
+  return k === 1 ? c : [c[0] * k, c[1] * k, c[2] * k];
+}
+
+const WHITE = '#f1f1ee';
+
+export interface HouseSite {
+  /** Distance from the curb at a point; the sidewalk takes up the first 2 m or so. */
+  curb: (x: number, z: number) => number;
+  blocked: (x: number, z: number, radius: number) => boolean;
+}
+
+interface Frame {
+  cx: number;
+  cz: number;
+  /** Direction the front faces, then the direction to the right as seen from the street. */
+  nx: number;
+  nz: number;
+  rx: number;
+  rz: number;
+  halfW: number;
+  halfD: number;
+}
+
+export function houseFrame(b: BuildingData): Frame | null {
+  if (!b.ob) return null;
+  const [cx, cz, ux, uz, hl, hw] = b.ob;
+  const vx = -uz;
+  const vz = ux;
+  const fx = b.f !== undefined ? Math.sin(b.f) : vx;
+  const fz = b.f !== undefined ? Math.cos(b.f) : vz;
+  const u = ux * fx + uz * fz;
+  const v = vx * fx + vz * fz;
+  let nx: number;
+  let nz: number;
+  let halfD: number;
+  let halfW: number;
+  if (Math.abs(u) > Math.abs(v)) {
+    const s = Math.sign(u) || 1;
+    [nx, nz, halfD, halfW] = [ux * s, uz * s, hl, hw];
+  } else {
+    const s = Math.sign(v) || 1;
+    [nx, nz, halfD, halfW] = [vx * s, vz * s, hw, hl];
+  }
+  // L-shaped outlines fill only part of their box. Trim the back so the volume stays honest
+  let area = 0;
+  for (let i = 0, j = b.p.length - 1; i < b.p.length; j = i++) area += b.p[j][0] * b.p[i][1] - b.p[i][0] * b.p[j][1];
+  const fill = Math.min(1, Math.abs(area) / 2 / (4 * halfD * halfW));
+  if (fill < 0.86) {
+    const cut = halfD * (1 - Math.max(0.6, fill + 0.08));
+    halfD -= cut;
+    return { cx: cx + nx * cut, cz: cz + nz * cut, nx, nz, rx: nz, rz: -nx, halfW, halfD };
+  }
+  return { cx, cz, nx, nz, rx: nz, rz: -nx, halfW, halfD };
+}
+
+class HouseBuilder {
+  private f!: Frame;
+  private y0 = 0;
+
+  constructor(
+    private wall: Buf,
+    private brick: Buf,
+    private roof: Buf,
+    private detail: Buf
+  ) {}
+
+  private at(p: V3): V3 {
+    const f = this.f;
+    return [f.cx + f.rx * p[0] + f.nx * p[2], this.y0 + p[1], f.cz + f.rz * p[0] + f.nz * p[2]];
+  }
+
+  /** Corners counterclockwise as seen from outside. */
+  private quad(buf: Buf, a: V3, b: V3, c: V3, d: V3, uv: number[], color: Rgb): void {
+    const [A, B, C, D] = [this.at(a), this.at(b), this.at(c), this.at(d)];
+    const e1 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+    const e2 = [D[0] - B[0], D[1] - B[1], D[2] - B[2]];
+    let n: V3 = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const l = Math.hypot(n[0], n[1], n[2]);
+    if (l < 1e-6) return;
+    n = [n[0] / l, n[1] / l, n[2] / l];
+    const i = buf.positions.length / 3;
+    for (const p of [A, B, C, D]) {
+      buf.positions.push(p[0], p[1], p[2]);
+      buf.normals.push(n[0], n[1], n[2]);
+      buf.colors.push(color[0], color[1], color[2]);
+    }
+    for (const t of uv) buf.uvs.push(t);
+    buf.indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  }
+
+  private cell(c: Cell, flipU = false): number[] {
+    const k = CELLS[c];
+    // Plain surfaces can use a wide margin, so neighboring cells never bleed into them
+    const pad = (c === 'solid' || c === 'concrete' || c === 'asphalt' || c === 'hedge' ? 26 : 3) / CELL;
+    let u0 = ((k % COLS) + pad) / COLS;
+    let u1 = ((k % COLS) + 1 - pad) / COLS;
+    const v0 = 1 - (Math.floor(k / COLS) + 1 - pad) / ROWS;
+    const v1 = 1 - (Math.floor(k / COLS) + pad) / ROWS;
+    if (flipU) [u0, u1] = [u1, u0];
+    return [u0, v0, u1, v0, u1, v1, u0, v1];
+  }
+
+  private panel(c: Cell, a: V3, b: V3, d: V3, e: V3, color: Rgb, flip = false): void {
+    this.quad(this.detail, a, b, d, e, this.cell(c, flip), color);
+  }
+
+  /** Box from min to max corner. `skip` leaves out hidden faces: any of l r f k t b. */
+  private box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: Rgb, skip = '', c: Cell = 'solid'): void {
+    const q = (s: string, a: V3, b: V3, d: V3, e: V3): void => {
+      if (!skip.includes(s)) this.panel(c, a, b, d, e, color);
+    };
+    q('f', [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
+    q('k', [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]);
+    q('r', [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]);
+    q('l', [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]);
+    q('t', [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]);
+    q('b', [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]);
+  }
+
+  /** Upright siding from one ground point to the next, left to right as seen from outside. */
+  private side(buf: Buf, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, color: Rgb): void {
+    if (y1 - y0 < 0.02) return;
+    const t = buf === this.brick ? BRICK_TILE : CLAP_TILE;
+    const L = Math.hypot(x1 - x0, z1 - z0) / t;
+    this.quad(buf, [x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], [0, y0 / t, L, y0 / t, L, y1 / t, 0, y1 / t], color);
+  }
+
+  /** A flat-bottomed slice of gable wall: width at the bottom and top, at depth z. */
+  private slice(buf: Buf, z: number, w0: number, y0: number, w1: number, y1: number, color: Rgb, alongX = false, x = 0): void {
+    const t = buf === this.brick ? BRICK_TILE : CLAP_TILE;
+    const s = z >= 0 ? 1 : -1;
+    const p = (w: number, y: number): V3 => (alongX ? [z, y, x - w * s] : [w * s, y, z]);
+    this.quad(buf, p(-w0, y0), p(w0, y0), p(w1, y1), p(-w1, y1), [-w0 / t, y0 / t, w0 / t, y0 / t, w1 / t, y1 / t, -w1 / t, y1 / t], color);
+  }
+
+  /** A sloping roof plane with a visible edge. a-b is the lower edge, c-d the upper. */
+  private plane(a: V3, b: V3, c: V3, d: V3, roof: Rgb, trim: Rgb, thick = 0.17): void {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const H = Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2]);
+    this.quad(this.roof, a, b, c, d, [0, 0, L / 2.2, 0, L / 2.2, H / 2.2, 0, H / 2.2], roof);
+    const dn = (p: V3): V3 => [p[0], p[1] - thick, p[2]];
+    this.panel('solid', dn(a), dn(b), b, a, trim);
+    this.panel('solid', dn(b), dn(c), c, b, trim);
+    this.panel('solid', dn(d), dn(a), a, d, trim);
+    this.panel('solid', dn(b), dn(a), dn(d), dn(c), [trim[0] * 0.8, trim[1] * 0.8, trim[2] * 0.8]);
+  }
+
+  private hung(face: 'f' | 'k' | 'l' | 'r', u: number, y: number, w: number, h: number, c: Cell, color: Rgb, out = 0.045, z0?: number): void {
+    const { halfW: W, halfD: D } = this.f;
+    const p = (s: number, yy: number): V3 =>
+      face === 'f' ? [u + s, yy, (z0 ?? D) + out]
+      : face === 'k' ? [u - s, yy, -D - out]
+      : face === 'r' ? [W + out, yy, u - s]
+      : [-W - out, yy, u + s];
+    this.panel(c, p(-w / 2, y), p(w / 2, y), p(w / 2, y + h), p(-w / 2, y + h), color);
+  }
+
+  private windowsOn(row: string, floorY: number, z: number, trim: Rgb, shutters: Rgb | null, span: number): void {
+    for (const token of row.split(' ')) {
+      const m = /^(.)@(-?[\d.]+)$/.exec(token);
+      if (!m) continue;
+      if (m[1] === 'B') {
+        this.boxBay(Number(m[2]) * span, floorY + 0.75, z, trim);
+        continue;
+      }
+      const kind = WINDOWS[m[1]];
+      if (!kind) continue;
+      const [cell, w0, h] = kind;
+      const w = Math.min(w0, span * 1.7);
+      const x = Math.max(-span + w / 2 + 0.12, Math.min(span - w / 2 - 0.12, Number(m[2]) * span));
+      const y = m[1] === 's' || m[1] === 'v' ? floorY + 1.2 : floorY + 0.85;
+      this.hung('f', x, y, w, h, cell, trim, 0.05, z);
+      if (m[1] !== 'v') this.box(x - w / 2 - 0.05, y - 0.07, z, x + w / 2 + 0.05, y, z + 0.11, trim, 'kb');
+      if (m[1] === 'a') this.box(x - 0.3, y + 0.02, z, x + 0.3, y + 0.42, z + 0.36, rgb('#d9d9d4'), 'k');
+      if (shutters && 'bd12a3'.includes(m[1])) {
+        this.hung('f', x - w / 2 - 0.2, y, 0.34, h, 'shutter', shutters, 0.04, z);
+        this.hung('f', x + w / 2 + 0.2, y, 0.34, h, 'shutter', shutters, 0.04, z);
+      }
+    }
+  }
+
+  /** The projecting three-sided picture window seen all over Revere. */
+  private boxBay(x: number, y: number, z: number, trim: Rgb): void {
+    const [w, d, h] = [1.15, 0.5, 1.5];
+    const seg: [V3, V3, Cell][] = [
+      [[x - w, 0, z], [x - w * 0.62, 0, z + d], 'win'],
+      [[x - w * 0.62, 0, z + d], [x + w * 0.62, 0, z + d], 'winPair'],
+      [[x + w * 0.62, 0, z + d], [x + w, 0, z], 'win'],
+    ];
+    for (const [a, b, c] of seg) this.panel(c, [a[0], y, a[2]], [b[0], y, b[2]], [b[0], y + h, b[2]], [a[0], y + h, a[2]], trim);
+    const under = rgb('#d6d6d2');
+    this.panel('solid', [x - w * 0.5, y - 0.32, z], [x + w * 0.5, y - 0.32, z], [x + w * 0.62, y, z + d], [x - w * 0.62, y, z + d], under);
+    this.panel('solid', [x - w * 0.62, y + h, z + d + 0.08], [x + w * 0.62, y + h, z + d + 0.08], [x + w * 0.5, y + h + 0.32, z], [x - w * 0.5, y + h + 0.32, z], rgb('#5d5a57'));
+  }
+
+  /** Full-height bay with angled sides. */
+  private tallBay(x: number, y0: number, y1: number, floors: number, floor0: number, spec: HouseSpec, wall: Rgb, trim: Rgb, roof: Rgb): void {
+    const D = this.f.halfD;
+    const [w, d] = [1.35, 0.85];
+    const buf = spec.skin === 'brick' ? this.brick : this.wall;
+    const seg: [number, number, number, number][] = [
+      [x - w, D, x - w * 0.55, D + d],
+      [x - w * 0.55, D + d, x + w * 0.55, D + d],
+      [x + w * 0.55, D + d, x + w, D],
+    ];
+    seg.forEach(([ax, az, bx, bz], i) => {
+      this.side(buf, ax, az, bx, bz, y0, y1, wall);
+      const L = Math.hypot(bx - ax, bz - az);
+      const nx = (bz - az) / L;
+      const nz = -(bx - ax) / L;
+      for (let k = 0; k < floors; k++) {
+        const y = floor0 + k * FLOOR + 0.8;
+        const ww = i === 1 ? 1.05 : 0.62;
+        const p = (t: number, yy: number): V3 => [ax + (bx - ax) * t - nx * 0.05, yy, az + (bz - az) * t - nz * 0.05];
+        const [t0, t1] = [0.5 - ww / 2 / L, 0.5 + ww / 2 / L];
+        this.panel(k % 2 ? 'winBlind' : 'win', p(t0, y), p(t1, y), p(t1, y + 1.5), p(t0, y + 1.5), trim);
+      }
+    });
+    if (floors * FLOOR + floor0 < y1 + 0.4) return;
+    this.plane([x - w - 0.1, y1, D], [x - w * 0.55, y1, D + d + 0.15], [x - w * 0.4, y1 + 0.5, D], [x - w * 0.4, y1 + 0.5, D], roof, trim, 0.1);
+    this.plane([x - w * 0.55, y1, D + d + 0.15], [x + w * 0.55, y1, D + d + 0.15], [x + w * 0.4, y1 + 0.5, D], [x - w * 0.4, y1 + 0.5, D], roof, trim, 0.1);
+    this.plane([x + w * 0.55, y1, D + d + 0.15], [x + w + 0.1, y1, D], [x + w * 0.4, y1 + 0.5, D], [x + w * 0.4, y1 + 0.5, D], roof, trim, 0.1);
+  }
+
+  private railing(a: V3, b: V3, color: Rgb, cell: Cell, h = 0.92, posts = true): void {
+    const L = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    if (L < 0.12) return;
+    const n = Math.max(1, Math.round(L / 1.25));
+    for (let i = 0; i < n; i++) {
+      const p = (t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+      const [q, r] = [p(i / n), p((i + 1) / n)];
+      this.panel(cell, q, r, [r[0], r[1] + h, r[2]], [q[0], q[1] + h, q[2]], color);
+    }
+    if (!posts) return;
+    for (const p of [a, b]) this.box(p[0] - 0.055, p[1] - 0.02, p[2] - 0.055, p[0] + 0.055, p[1] + h + 0.1, p[2] + 0.055, color, 'b');
+  }
+
+  /** Steps from the yard up to `top`, ending against depth z0 (front) or running along the wall. */
+  private steps(x: number, z0: number, top: number, w: number, dir: 'front' | 'left' | 'right', tread: Rgb, rail: Rgb, railCell: Cell, skirt: Rgb, open: boolean): void {
+    const n = Math.max(1, Math.round(top / 0.19));
+    const rise = top / n;
+    const run = 0.265;
+    if (dir === 'front') {
+      for (let i = 0; i < n; i++) {
+        const y = top - i * rise;
+        const z = z0 + i * run;
+        this.panel('porchFloor', [x - w / 2, y, z + run], [x + w / 2, y, z + run], [x + w / 2, y, z], [x - w / 2, y, z], tread);
+        this.panel('solid', [x - w / 2, y - rise, z + run], [x + w / 2, y - rise, z + run], [x + w / 2, y, z + run], [x - w / 2, y, z + run], skirt);
+      }
+      const end = z0 + n * run;
+      for (const s of [-1, 1]) {
+        const sx = x + (s * w) / 2;
+        const tri: [V3, V3, V3, V3] = s < 0
+          ? [[sx, 0, z0], [sx, 0, end], [sx, 0.02, end], [sx, top, z0]]
+          : [[sx, 0, end], [sx, 0, z0], [sx, top, z0], [sx, 0.02, end]];
+        this.panel('solid', ...tri, skirt);
+        if (n >= 2) this.railing([sx, top, z0], [sx, rise, end - 0.05], rail, railCell);
+      }
+      return;
+    }
+    const s = dir === 'right' ? 1 : -1;
+    const z1 = z0 + w;
+    const xEnd = x + s * n * run;
+    for (let i = 0; i < n; i++) {
+      const y = top - i * rise;
+      const [xa, xb] = [x + s * i * run, x + s * (i + 1) * run];
+      const [l, r] = s > 0 ? [xa, xb] : [xb, xa];
+      this.panel('porchFloor', [l, y, z1], [r, y, z1], [r, y, z0], [l, y, z0], tread);
+      if (s > 0) this.panel('solid', [xb, y - rise, z1], [xb, y - rise, z0], [xb, y, z0], [xb, y, z1], skirt);
+      else this.panel('solid', [xb, y - rise, z0], [xb, y - rise, z1], [xb, y, z1], [xb, y, z0], skirt);
+    }
+    const [l, r] = s > 0 ? [x, xEnd] : [xEnd, x];
+    const [yl, yr] = s > 0 ? [top - 0.1, 0.02] : [0.02, top - 0.1];
+    this.panel(open ? 'lattice' : 'solid', [l, 0, z1], [r, 0, z1], [r, yr, z1], [l, yl, z1], skirt);
+    this.railing([x, top, z1], [xEnd, rise, z1], rail, railCell);
+  }
+
+  public build(frame: Frame, spec: HouseSpec, site: HouseSite, seed: number): void {
+    const R = rand(seed);
+    const f = { ...frame };
+    if (spec.size) {
+      // Keep the front where it is and let the real depth run back from it
+      const d = spec.size[1] / 2;
+      f.cx += f.nx * (f.halfD - d);
+      f.cz += f.nz * (f.halfD - d);
+      [f.halfW, f.halfD] = [spec.size[0] / 2, d];
+    }
+    // Room between the front wall and the sidewalk
+    const reach = (): number => {
+      let far = 0;
+      for (let t = 0.25; t <= 9; t += 0.25) {
+        const wx = f.cx + f.nx * (f.halfD + t);
+        const wz = f.cz + f.nz * (f.halfD + t);
+        if (site.curb(wx, wz) < 2.0 || (t > 1 && site.blocked(wx, wz, 0.05))) break;
+        far = t;
+      }
+      return far;
+    };
+    let entry: EntryType = spec.entry ?? 'stoop';
+    let wantStairs = spec.stairs ?? 'front';
+    const depth = { stoop: 1.05, vestibule: 1.45, sunporch: 1.9, porch: 1.9, ground: 0, none: 0 };
+    let room = reach();
+    // City outlines include the porch, so when the front is tight the wall behind it steps back
+    const short = Math.min(depth[entry] * 0.95, depth[entry] + 0.5 - room);
+    if (short > 0.1 && f.halfD > 3.4) {
+      f.halfD -= short / 2;
+      f.cx -= (f.nx * short) / 2;
+      f.cz -= (f.nz * short) / 2;
+      room += short;
+    }
+    if (depth[entry] > room + 0.9 && entry !== 'stoop') entry = 'stoop';
+    this.f = f;
+    const { halfW: W, halfD: D } = f;
+    const ground = (x: number, z: number): number => getTerrainHeight(f.cx + f.rx * x + f.nx * z, f.cz + f.rz * x + f.nz * z);
+    const front = ground(0, D + 1);
+    const corners = [ground(-W, D), ground(W, D), ground(-W, -D), ground(W, -D)];
+    this.y0 = front;
+    const low = Math.min(...corners) - front - 0.35;
+    const high = Math.max(...corners) - front;
+    const raise = Math.max(spec.raise, high + 0.15);
+
+    const wall = rgb(spec.wall);
+    const upper = spec.wall2 ? rgb(spec.wall2) : wall;
+    const trim = rgb(spec.trim ?? WHITE);
+    const roof = rgb(spec.roof ?? '#5b5c60');
+    const shut = spec.shutters ? rgb(spec.shutters) : null;
+    const body = spec.skin === 'brick' ? this.brick : this.wall;
+    const gambrel = spec.type === 'gambrel';
+    const wallFloors = gambrel ? Math.max(1, spec.floors - 1) : spec.floors;
+    const eave = raise + wallFloors * FLOOR + 0.12;
+
+    const stairRun = Math.round(raise / 0.19) * 0.265;
+
+    // ---- base
+    const base = spec.base ?? 'concrete';
+    if (base === 'posts') {
+      const wood = rgb('#a07c52');
+      for (const x of [-W + 0.15, 0, W - 0.15]) for (const z of [D - 0.15, -D + 0.15]) this.box(x - 0.09, low, z - 0.09, x + 0.09, raise - 0.05, z + 0.09, wood, 'tb');
+      this.box(-W, raise - 0.25, -D, W, raise, D, trim, 't');
+    } else {
+      const ring: [number, number, number, number][] = [[-W, D, W, D], [W, D, W, -D], [W, -D, -W, -D], [-W, -D, -W, D]];
+      for (const [x0, z0, x1, z1] of ring) {
+        if (base === 'wall') this.side(body, x0, z0, x1, z1, low, raise, wall);
+        else if (base === 'brick') this.side(this.brick, x0, z0, x1, z1, low, raise, rgb('#8d4f3e'));
+        else {
+          const tone = base.startsWith('#') ? rgb(base) : base === 'block' ? rgb('#b8ab97') : rgb('#a9a69f');
+          const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 2.4));
+          for (let i = 0; i < n; i++) {
+            const p = (t: number): [number, number] => [x0 + (x1 - x0) * t, z0 + (z1 - z0) * t];
+            const [a, c] = [p(i / n), p((i + 1) / n)];
+            this.panel(base === 'block' ? 'block' : 'concrete', [a[0], low, a[1]], [c[0], low, c[1]], [c[0], raise, c[1]], [a[0], raise, a[1]], tone);
+          }
+        }
+      }
+      if (raise > 0.95) for (const z of [D * 0.45, -D * 0.4]) for (const s of ['l', 'r'] as const) this.hung(s, z, raise - 0.62, 0.8, 0.45, 'winSmall', trim, 0.03);
+    }
+
+    // ---- walls
+    const split = raise + FLOOR + 0.1;
+    const two = spec.wall2 && wallFloors > 1;
+    const walls = (y0: number, y1: number, c: Rgb): void => {
+      this.side(body, -W, D, W, D, y0, y1, c);
+      this.side(body, W, D, W, -D, y0, y1, c);
+      this.side(body, W, -D, -W, -D, y0, y1, c);
+      this.side(body, -W, -D, -W, D, y0, y1, c);
+    };
+    if (two) {
+      walls(raise, split, wall);
+      walls(split, eave, upper);
+    } else walls(raise, eave, wall);
+
+    // White corner boards and downspouts
+    for (const s of [-1, 1]) {
+      const x = s * W;
+      this.box(Math.min(x, x + s * 0.03), raise, D - 0.12, Math.max(x, x + s * 0.03), eave, D + 0.025, trim, 'tbk');
+      this.box(x - (s > 0 ? 0.13 : 0), raise, D, x + (s > 0 ? 0 : 0.13), eave, D + 0.028, trim, 'tbklr');
+      this.box(Math.min(x, x + s * 0.03), raise, -D - 0.02, Math.max(x, x + s * 0.03), eave, -D + 0.12, trim, 'tbk');
+    }
+
+    // ---- roof
+    const over = 0.38;
+    const top = this.roofOn(spec, W, D, eave, over, body, upper, trim, roof, R);
+
+    // ---- side and rear windows
+    const sideKinds: Cell[] = ['win', 'winBlind', 'winDark'];
+    for (let k = 0; k < wallFloors; k++) {
+      const y = raise + k * FLOOR + 0.85;
+      const n = Math.max(1, Math.min(4, Math.round((D * 2) / 3.6)));
+      for (const s of ['l', 'r'] as const) for (let i = 0; i < n; i++) {
+        if (R() < 0.12) continue;
+        this.hung(s, -D + ((i + 0.5 + (R() - 0.5) * 0.3) * 2 * D) / n, y, 0.92, 1.5, sideKinds[Math.floor(R() * 3)], trim, 0.04);
+      }
+      for (const x of W > 3 ? [-W * 0.5, W * 0.5] : [0]) this.hung('k', x, y, 0.92, 1.5, sideKinds[Math.floor(R() * 3)], trim, 0.04);
+    }
+
+    // ---- front
+    const door = spec.door ?? { at: 0.5 };
+    const doorX = Math.max(-W + 0.7, Math.min(W - 0.7, door.at * W));
+    const doorCell: Cell = { storm: 'doorStorm', panel: 'doorPanel', oval: 'doorOval', half: 'doorHalf' }[door.style ?? 'storm'] as Cell;
+    const doorRgb = rgb(door.color ?? WHITE);
+    const hangDoor = (x: number, y: number, z: number): void => {
+      this.hung('f', x, y, 1.2, 2.2, 'solid', trim, 0.03, z);
+      this.hung('f', x, y + 0.02, 0.96, 2.06, doorCell, doorRgb, 0.05, z);
+    };
+    const rows = spec.front ?? [];
+    const bay = spec.bay;
+    if (bay) {
+      const y1 = bay[1] >= wallFloors ? eave - 0.02 : raise + bay[1] * FLOOR + 0.05;
+      this.tallBay(Math.max(-W + 1.45, Math.min(W - 1.45, bay[0] * W)), Math.min(0, low), y1, bay[1], raise, spec, wall, trim, roof);
+    }
+
+    const railName = spec.rail ?? 'white';
+    const railCell: Cell = railName === 'iron' ? 'iron' : 'balusters';
+    const rail = rgb({ white: WHITE, iron: '#26282b', red: '#7d2f2a', brown: '#6d4a35', gray: '#8f9398' }[railName] ?? railName);
+    const masonry = railName === 'iron';
+    const tread = masonry ? rgb('#a19c95') : railName === 'red' ? rgb('#8a3a33') : rgb('#8d9196');
+    const skirt = masonry ? rgb('#96604e') : railName === 'red' || railName === 'brown' ? rail : rgb(WHITE);
+
+    if (entry === 'ground' && raise > 0.35) entry = 'stoop';
+    if (entry !== 'none' && entry !== 'ground' && wantStairs === 'front' && depth[entry] + stairRun > room + 0.9) wantStairs = doorX <= 0 ? 'right' : 'left';
+
+    if (spec.garage !== undefined && raise > 2.0) this.hung('f', spec.garage * W, 0.02, Math.min(2.6, W * 1.1), Math.min(2.15, raise - 0.12), 'garage', trim, 0.04);
+    else if (raise > 1.5 && base !== 'posts') this.hung('f', -Math.sign(doorX || 1) * W * 0.4, raise - 1.05, 1.0, 0.72, 'winSmall', trim, 0.04);
+
+    let openZ = D;
+    if (entry === 'sunporch' || entry === 'vestibule') {
+      const full = entry === 'sunporch';
+      const half = full ? Math.min(W - 0.05, Math.max(1.7, W * 0.82)) : 1.08;
+      const px = full ? Math.sign(doorX || 1) * (W - half) : Math.max(-W + half, Math.min(W - half, doorX));
+      const z = D + depth[entry];
+      const h = full ? 2.45 : 2.35;
+      const [x0, x1] = [px - half, px + half];
+      const foot = Math.min(0, low);
+      const c = base === 'wall' || full ? wall : rgb('#a9a69f');
+      if (base === 'wall' || spec.skin === 'brick') {
+        this.side(body, x0, z, x1, z, foot, raise, c);
+        this.side(body, x1, z, x1, D, foot, raise, c);
+        this.side(body, x0, D, x0, z, foot, raise, c);
+      } else for (const [ax, az, bx, bz] of [[x0, z, x1, z], [x1, z, x1, D], [x0, D, x0, z]]) this.panel('concrete', [ax, foot, az], [bx, foot, bz], [bx, raise, bz], [ax, raise, az], rgb('#a9a69f'));
+      this.side(body, x0, z, x1, z, raise, raise + h, wall);
+      this.side(body, x1, z, x1, D, raise, raise + h, wall);
+      this.side(body, x0, D, x0, z, raise, raise + h, wall);
+      const y = raise + h;
+      if (full) {
+        this.plane([x0 - 0.2, y, z + 0.25], [x1 + 0.2, y, z + 0.25], [x1 + 0.2, y + 0.5, D], [x0 - 0.2, y + 0.5, D], roof, trim);
+        const dx = Math.sign(doorX || 1) * (half - 0.75) + px;
+        hangDoor(dx, raise, z);
+        const free = 2 * half - 1.5;
+        const n = Math.max(1, Math.round(free / 1.05));
+        for (let i = 0; i < n; i++) {
+          const wx = doorX >= 0 ? x0 + ((i + 0.5) * free) / n : x1 - ((i + 0.5) * free) / n;
+          this.hung('f', wx, raise + 0.8, Math.min(0.98, free / n - 0.06), 1.4, i % 2 ? 'winBlind' : 'win', trim, 0.05, z);
+        }
+        openZ = z;
+      } else {
+        this.slice(body, z, half, y, 0, y + half * 0.5, wall);
+        this.plane([x0 - 0.22, y - 0.1, D], [x0 - 0.22, y - 0.1, z + 0.22], [px, y + half * 0.52, z + 0.22], [px, y + half * 0.52, D], roof, trim, 0.13);
+        this.plane([x1 + 0.22, y - 0.1, z + 0.22], [x1 + 0.22, y - 0.1, D], [px, y + half * 0.52, D], [px, y + half * 0.52, z + 0.22], roof, trim, 0.13);
+        hangDoor(px, raise, z);
+        openZ = z;
+      }
+      const sx = full ? Math.sign(doorX || 1) * (half - 0.75) + px : px;
+      if (raise > 0.25) {
+        const land = wantStairs === 'front' ? 0.35 : 1.1;
+        this.box(sx - 0.7, foot, z, sx + 0.7, raise, z + land, tread, 'kb', masonry ? 'brick' : 'solid');
+        if (wantStairs === 'front') this.steps(sx, z + land, raise, 1.4, 'front', tread, rail, railCell, skirt, false);
+        else {
+          this.steps(sx + (wantStairs === 'right' ? 0.7 : -0.7), z, raise, 1.1, wantStairs, tread, rail, railCell, skirt, !masonry);
+          this.railing([sx - 0.7, raise, z + land], [sx + 0.7, raise, z + land], rail, railCell);
+        }
+        openZ = z + land + (wantStairs === 'front' ? stairRun : 0);
+      }
+    } else if (entry === 'porch') {
+      const z = D + depth.porch;
+      this.box(-W, raise - 0.18, D, W, raise, z, tread, 'k');
+      const under = raise - 0.18;
+      if (under > 0.25) {
+        const n = Math.max(2, Math.round((W * 2) / 1.6));
+        for (let i = 0; i < n; i++) this.panel('lattice', [-W + (i * 2 * W) / n, 0, z - 0.03], [-W + ((i + 1) * 2 * W) / n, 0, z - 0.03], [-W + ((i + 1) * 2 * W) / n, under, z - 0.03], [-W + (i * 2 * W) / n, under, z - 0.03], trim);
+        for (const [x, a, c] of [[-W, D, z], [W, z, D]] as const) this.panel('lattice', [x, 0, a], [x, 0, c], [x, under, c], [x, under, a], trim);
+      }
+      const y = raise + 2.35;
+      const posts = W > 4 ? 5 : 4;
+      for (let i = 0; i < posts; i++) {
+        const x = -W + 0.12 + (i * (2 * W - 0.24)) / (posts - 1);
+        this.box(x - 0.08, raise, z - 0.2, x + 0.08, y, z - 0.04, trim, 'tb');
+      }
+      this.box(-W, y - 0.02, z - 0.22, W, y + 0.2, z - 0.02, trim, 'tk');
+      this.plane([-W - 0.25, y + 0.2, z + 0.25], [W + 0.25, y + 0.2, z + 0.25], [W + 0.25, y + 0.75, D], [-W - 0.25, y + 0.75, D], roof, trim);
+      hangDoor(doorX, raise, D);
+      const gap = 0.75;
+      this.railing([-W + 0.1, raise, z - 0.12], [doorX - gap, raise, z - 0.12], rail, railCell, 0.85, false);
+      this.railing([doorX + gap, raise, z - 0.12], [W - 0.1, raise, z - 0.12], rail, railCell, 0.85, false);
+      this.railing([-W + 0.1, raise, D], [-W + 0.1, raise, z - 0.12], rail, railCell, 0.85, false);
+      this.railing([W - 0.1, raise, D], [W - 0.1, raise, z - 0.12], rail, railCell, 0.85, false);
+      this.steps(doorX, z, raise, 1.45, 'front', tread, rail, railCell, skirt, false);
+      openZ = z + stairRun;
+    } else if (entry === 'stoop') {
+      hangDoor(doorX, raise, D);
+      const land = depth.stoop;
+      const lw = wantStairs === 'front' ? 0.75 : 0.8;
+      const z = D + land;
+      if (masonry) this.box(doorX - lw, Math.min(0, low), D, doorX + lw, raise, z, rgb('#96604e'), 'kbt', 'brick');
+      else if (raise > 0.7) {
+        this.panel('lattice', [doorX - lw, 0, z], [doorX + lw, 0, z], [doorX + lw, raise - 0.12, z], [doorX - lw, raise - 0.12, z], skirt);
+        this.panel('lattice', [doorX + lw, 0, z], [doorX + lw, 0, D], [doorX + lw, raise - 0.12, D], [doorX + lw, raise - 0.12, z], skirt);
+        this.panel('lattice', [doorX - lw, 0, D], [doorX - lw, 0, z], [doorX - lw, raise - 0.12, z], [doorX - lw, raise - 0.12, D], skirt);
+      }
+      this.box(doorX - lw, raise - 0.14, D, doorX + lw, raise, z, tread, 'k');
+      if (wantStairs === 'front') {
+        this.railing([doorX - lw, raise, D + 0.05], [doorX - lw, raise, z], rail, railCell, 0.92, false);
+        this.railing([doorX + lw, raise, z], [doorX + lw, raise, D + 0.05], rail, railCell, 0.92, false);
+        this.steps(doorX, z, raise, lw * 2, 'front', tread, rail, railCell, skirt, false);
+        openZ = z + stairRun;
+      } else {
+        const s = wantStairs === 'right' ? 1 : -1;
+        this.railing([doorX - lw, raise, z], [doorX + lw, raise, z], rail, railCell);
+        this.railing([doorX - s * lw, raise, D + 0.05], [doorX - s * lw, raise, z], rail, railCell, 0.92, false);
+        this.steps(doorX + s * lw, D, raise, land, wantStairs, tread, rail, railCell, skirt, !masonry);
+        openZ = z;
+      }
+      // A small hood keeps the rain off the step on about half of them
+      if (R() < 0.45) this.plane([doorX - 0.85, raise + 2.28, D + 0.95], [doorX + 0.85, raise + 2.28, D + 0.95], [doorX + 0.85, raise + 2.6, D], [doorX - 0.85, raise + 2.6, D], roof, trim, 0.09);
+    } else if (entry === 'ground') hangDoor(doorX, Math.max(0.05, raise), D);
+
+    for (let k = 0; k < spec.floors; k++) {
+      if (k === 0 && entry === 'sunporch') continue;
+      const row = rows[k];
+      if (row) this.windowsOn(row, raise + k * FLOOR, D, trim, shut, W * (gambrel && k === spec.floors - 1 ? 0.74 : 1));
+    }
+
+    // ---- chimney, bins, yard
+    if (R() < 0.38 && top > 0) {
+      const [x, z] = [W * (0.2 + R() * 0.3) * (R() < 0.5 ? -1 : 1), -D * (0.1 + R() * 0.5)];
+      this.box(x - 0.3, eave - 0.2, z - 0.3, x + 0.3, top + 0.75, z + 0.3, rgb('#93513f'), 'b', 'brick');
+      this.box(x - 0.34, top + 0.75, z - 0.34, x + 0.34, top + 0.86, z + 0.34, rgb('#8a857d'), 'b');
+    }
+    this.yard(spec, f, site, room, openZ, doorX, R, ground);
+  }
+
+  /** Returns the height of the highest point. */
+  private roofOn(spec: HouseSpec, W: number, D: number, eave: number, over: number, body: Buf, wall: Rgb, trim: Rgb, roof: Rgb, R: () => number): number {
+    const attic = (y: number, z: number, kind: string): void => {
+      const w = WINDOWS[kind];
+      if (w) this.hung('f', 0, y, w[1], Math.min(w[2], 1.25), w[0], trim, 0.05, z);
+    };
+    if (spec.type === 'gable') {
+      const pitch = spec.pitch ?? 0.72;
+      const top = eave + W * pitch;
+      this.slice(body, D, W, eave, 0, top, wall);
+      this.slice(body, -D, W, eave, 0, top, wall);
+      const e = eave - over * 0.7 * pitch;
+      const x = W + over * 0.7;
+      this.plane([-x, e, -D - over], [-x, e, D + over], [0, top + 0.06, D + over], [0, top + 0.06, -D - over], roof, trim, 0.2);
+      this.plane([x, e, D + over], [x, e, -D - over], [0, top + 0.06, -D - over], [0, top + 0.06, D + over], roof, trim, 0.2);
+      if (spec.attic) attic(eave + (top - eave) * (spec.attic === 'v' ? 0.52 : 0.18), D, spec.attic);
+      if (spec.dormer) this.shedDormer(R() < 0.5 ? -1 : 1, W, D, eave, pitch, body, wall, trim, roof);
+      return top;
+    }
+    if (spec.type === 'gambrel') {
+      const [bx, by] = [W * 0.74, eave + 2.35];
+      const top = by + bx * 0.52;
+      for (const z of [D, -D]) {
+        this.slice(body, z, W, eave, bx, by, wall);
+        this.slice(body, z, bx, by, 0, top, wall);
+      }
+      const zf = D + over * 0.7;
+      const x = W + 0.24;
+      this.plane([-x, eave - 0.3, -zf], [-x, eave - 0.3, zf], [-bx - 0.05, by + 0.05, zf], [-bx - 0.05, by + 0.05, -zf], roof, trim, 0.2);
+      this.plane([x, eave - 0.3, zf], [x, eave - 0.3, -zf], [bx + 0.05, by + 0.05, -zf], [bx + 0.05, by + 0.05, zf], roof, trim, 0.2);
+      this.plane([-bx - 0.09, by, -zf], [-bx - 0.09, by, zf], [0, top + 0.06, zf], [0, top + 0.06, -zf], roof, trim, 0.2);
+      this.plane([bx + 0.09, by, zf], [bx + 0.09, by, -zf], [0, top + 0.06, -zf], [0, top + 0.06, zf], roof, trim, 0.2);
+      if (spec.attic) attic(by + 0.1, D, spec.attic);
+      return top;
+    }
+    if (spec.type === 'side') {
+      const pitch = spec.pitch ?? 0.6;
+      const top = eave + D * pitch;
+      this.slice(body, W, D, eave, 0, top, wall, true);
+      this.slice(body, -W, D, eave, 0, top, wall, true);
+      const e = eave - over * 0.8 * pitch;
+      const z = D + over * 0.8;
+      this.plane([-W - over, e, z], [W + over, e, z], [W + over, top + 0.06, 0], [-W - over, top + 0.06, 0], roof, trim, 0.2);
+      this.plane([W + over, e, -z], [-W - over, e, -z], [-W - over, top + 0.06, 0], [W + over, top + 0.06, 0], roof, trim, 0.2);
+      if (spec.dormer) {
+        const dw = Math.min(W * 0.62, 2.6);
+        const [zf, zb] = [D * 0.78, D * 0.02];
+        const y0 = eave + (D - zf) * pitch - 0.05;
+        const y1 = Math.min(y0 + 1.75, top - 0.12);
+        this.side(body, -dw, zf, dw, zf, y0, y1, wall);
+        for (const s of [-1, 1]) {
+          const a: V3 = [s * dw, y0, zf];
+          const c: V3 = [s * dw, y1, zf];
+          const t: V3 = [s * dw, y1, zb];
+          if (s > 0) this.quad(body, a, t, t, c, [0, 0, 1, 1, 1, 1, 0, 1], wall);
+          else this.quad(body, t, a, c, t, [1, 1, 0, 0, 0, 1, 1, 1], wall);
+        }
+        this.plane([-dw - 0.2, y1, zf + 0.25], [dw + 0.2, y1, zf + 0.25], [dw + 0.2, Math.min(top + 0.1, y1 + 0.45), zb], [-dw - 0.2, Math.min(top + 0.1, y1 + 0.45), zb], roof, trim, 0.14);
+        for (const x of dw > 1.6 ? [-dw * 0.45, dw * 0.45] : [0]) this.hung('f', x, y0 + 0.28, dw > 1.6 ? 1.5 : 1.3, Math.min(1.25, y1 - y0 - 0.4), 'winPair', trim, 0.05, zf);
+      }
+      return top;
+    }
+    if (spec.type === 'hip') {
+      const pitch = spec.pitch ?? 0.52;
+      const o = 0.5;
+      const [w, d] = [W + o, D + o];
+      const h = Math.min(w, d) * pitch;
+      const e = eave - 0.06;
+      const [rx, rz] = [Math.max(0, w - d), Math.max(0, d - w)];
+      const p = (x: number, z: number): V3 => [x, e, z];
+      const q = (sx: number, sz: number): V3 => [sx * rx, e + h, sz * rz];
+      this.plane(p(-w, d), p(w, d), q(1, 1), q(-1, 1), roof, trim, 0.22);
+      this.plane(p(w, d), p(w, -d), q(1, -1), q(1, 1), roof, trim, 0.22);
+      this.plane(p(w, -d), p(-w, -d), q(-1, -1), q(1, -1), roof, trim, 0.22);
+      this.plane(p(-w, -d), p(-w, d), q(-1, 1), q(-1, -1), roof, trim, 0.22);
+      if (spec.dormer) {
+        const [dw, dh] = [0.95, 1.05];
+        const back = Math.min(1.5, (d * h) / Math.max(h, 0.1) * 0.35);
+        const y0 = e + back * (h / (d - rz)) - 0.05;
+        const zf = d - back;
+        this.side(body, -dw, zf, dw, zf, y0, y0 + dh, wall);
+        const zb = zf - (dh + 0.1) / (h / (d - rz));
+        this.side(body, dw, zf, dw, zb, y0, y0 + dh, wall);
+        this.side(body, -dw, zb, -dw, zf, y0, y0 + dh, wall);
+        const [y1, ov, hh] = [y0 + dh, 0.24, 0.5];
+        this.plane([-dw - ov, y1, zf + ov], [dw + ov, y1, zf + ov], [0, y1 + hh, zf - dw], [0, y1 + hh, zf - dw], roof, trim, 0.12);
+        this.plane([dw + ov, y1, zf + ov], [dw + ov, y1, zb], [0, y1 + hh, zb], [0, y1 + hh, zf - dw], roof, trim, 0.12);
+        this.plane([-dw - ov, y1, zb], [-dw - ov, y1, zf + ov], [0, y1 + hh, zf - dw], [0, y1 + hh, zb], roof, trim, 0.12);
+        this.hung('f', 0, y0 + 0.24, 1.35, 0.72, 'winSmall', trim, 0.05, zf);
+      }
+      return e + h;
+    }
+    // flat: a shallow slope to the rear behind a white cornice
+    this.plane([-W - 0.32, eave + 0.32, D + 0.36], [W + 0.32, eave + 0.32, D + 0.36], [W + 0.2, eave + 0.08, -D - 0.2], [-W - 0.2, eave + 0.08, -D - 0.2], roof, trim, 0.32);
+    return eave + 0.3;
+  }
+
+  private shedDormer(s: number, W: number, D: number, eave: number, pitch: number, body: Buf, wall: Rgb, trim: Rgb, roof: Rgb): void {
+    const L = Math.min(D * 0.55, 3);
+    const xo = s * W * 0.82;
+    const y0 = eave + W * 0.18 * pitch - 0.05;
+    const y1 = Math.min(eave + W * pitch - 0.15, y0 + 1.6);
+    const z0 = -L * 0.2 - L;
+    const z1 = -L * 0.2 + L;
+    if (s > 0) this.side(body, xo, z1, xo, z0, y0, y1, wall);
+    else this.side(body, xo, z0, xo, z1, y0, y1, wall);
+    for (const z of [z0, z1]) this.quad(body, [xo, y0, z], [0, y1, z], [0, y1 + 0.2, z], [xo, y1, z], [0, 0, 1, 1, 1, 1, 0, 1], wall);
+    const e: V3 = [xo + s * 0.2, y1, z0 - 0.15];
+    const g: V3 = [xo + s * 0.2, y1, z1 + 0.15];
+    const t = y1 + 0.35;
+    if (s > 0) this.plane(g, e, [0, t, z0 - 0.15], [0, t, z1 + 0.15], roof, trim, 0.12);
+    else this.plane(e, g, [0, t, z1 + 0.15], [0, t, z0 - 0.15], roof, trim, 0.12);
+  }
+
+  private yard(spec: HouseSpec, f: Frame, site: HouseSite, room: number, openZ: number, doorX: number, R: () => number, ground: (x: number, z: number) => number): void {
+    const { halfW: W, halfD: D } = f;
+    const G = (x: number, z: number): number => ground(x, z) - this.y0;
+    const world = (x: number, z: number): [number, number] => [f.cx + f.rx * x + f.nx * z, f.cz + f.rz * x + f.nz * z];
+    const slabOn = (x0: number, z0: number, x1: number, z1: number, color: Rgb, cell: Cell, lift: number): void => {
+      recordPaved([world(x0 - 0.3, z0 - 0.3), world(x1 + 0.3, z0 - 0.3), world(x1 + 0.3, z1 + 0.3), world(x0 - 0.3, z1 + 0.3)]);
+      const n = Math.max(1, Math.round((z1 - z0) / 2.5));
+      for (let i = 0; i < n; i++) {
+        const [a, b] = [z0 + ((z1 - z0) * i) / n, z0 + ((z1 - z0) * (i + 1)) / n];
+        this.panel(cell, [x0, G(x0, b) + lift, b], [x1, G(x1, b) + lift, b], [x1, G(x1, a) + lift, a], [x0, G(x0, a) + lift, a], color);
+      }
+    };
+    const clear = (x: number, z: number, r: number): boolean => !site.blocked(...world(x, z), r);
+
+    // Driveway down whichever side has the space
+    let drive = 0;
+    for (const s of R() < 0.5 ? [1, -1] : [-1, 1]) {
+      const x = s * (W + 1.55);
+      if (clear(x, D * 0.2, 1.25) && clear(x, D + 0.5, 1.25) && room > 0.4) {
+        drive = s;
+        break;
+      }
+    }
+    const asphalt = rgb('#4b4d50');
+    const line = D + room + 0.35;
+    if (drive && R() < 0.8) {
+      const [x0, x1] = drive > 0 ? [W + 0.15, W + 2.95] : [-W - 2.95, -W - 0.15];
+      const back = clear(drive * (W + 1.55), -D * 0.6, 1.25) ? -D * 0.8 : D * 0.05;
+      slabOn(x0, back, x1, line, asphalt, 'asphalt', 0.05);
+      const at = Math.min(D + 0.3, line - 2.7);
+      const carX = drive * (W + 1.55);
+      if (R() < 0.45 && at - back > 2.2 && clear(carX, at, 1.05) && clear(carX, at - 1.7, 1.0)) {
+        const [wx, wz] = world(carX, at);
+        const out = R() < 0.3 ? 1 : -1; // most people pull in nose first
+        drivewayCars.push([wx, wz, Math.atan2(f.nx * out, -f.nz * out)]);
+      }
+    } else drive = 0;
+
+    const paved = spec.yard ? spec.yard === 'paved' : R() < 0.42;
+    if (room > 0.5) {
+      if (paved) slabOn(-W - 0.1, D + 0.02, W + 0.1, line, R() < 0.6 ? asphalt : rgb('#a5a29c'), R() < 0.6 ? 'asphalt' : 'concrete', 0.04);
+      else if (line > openZ + 0.4) slabOn(doorX - 0.6, openZ - 0.05, doorX + 0.6, line, rgb('#aaa69f'), 'concrete', 0.045);
+    }
+
+    if (!paved && room > 1.2) for (const x of [-W * 0.82, -W * 0.3, W * 0.3, W * 0.82]) {
+      if (R() < 0.45 || Math.abs(x - doorX) < 1.3) continue;
+      const z = D + 0.55 + R() * 0.2;
+      if (z < openZ + 0.3 && Math.abs(x - doorX) < 2.4) continue;
+      const [wx, wz] = world(x, z);
+      houseShrubs.push([wx, wz, 0.5 + R() * 0.42]);
+    }
+
+    // Fence along the sidewalk with an opening at the steps
+    const fence = spec.fence ?? (['none', 'none', 'chain', 'vinyl', 'iron', 'hedge', 'picket', 'brick', 'chain', 'none'] as FenceType[])[Math.floor(R() * 10)];
+    const zf = D + room - 0.05;
+    if (fence !== 'none' && zf > openZ + 0.25 && room > 1.1) {
+      const run = (x0: number, x1: number): void => {
+        if (x1 - x0 < 0.5) return;
+        const n = Math.max(1, Math.round((x1 - x0) / 1.9));
+        for (let i = 0; i < n; i++) {
+          const [a, b] = [x0 + ((x1 - x0) * i) / n, x0 + ((x1 - x0) * (i + 1)) / n];
+          const [ya, yb] = [G(a, zf), G(b, zf)];
+          if (fence === 'hedge' || fence === 'brick') {
+            const h = fence === 'hedge' ? 0.95 : 0.55;
+            const deep = fence === 'hedge' ? 0.55 : 0.28;
+            const top = Math.max(ya, yb) + h;
+            this.box(a, Math.min(ya, yb) - 0.1, zf - deep, b, top, zf, rgb(fence === 'hedge' ? '#3f6b2f' : '#96543f'), 'b', fence === 'hedge' ? 'hedge' : 'brick');
+            if (fence === 'brick') this.box(a, top, zf - deep - 0.05, b, top + 0.07, zf + 0.05, rgb('#c9c5bb'), 'kblr', 'solid');
+            continue;
+          }
+          const h = fence === 'vinyl' ? 1.25 : fence === 'picket' ? 0.95 : 1.1;
+          const c = fence === 'chain' ? rgb('#8f9496') : fence === 'iron' ? rgb('#2a2c2f') : rgb(WHITE);
+          const cell: Cell = fence === 'chain' ? 'chain' : fence === 'iron' ? 'iron' : fence === 'vinyl' ? 'vinyl' : 'picket';
+          this.panel(cell, [a, ya, zf], [b, yb, zf], [b, yb + h, zf], [a, ya + h, zf], c);
+          this.box(b - 0.045, yb - 0.1, zf - 0.045, b + 0.045, yb + h + 0.06, zf + 0.045, c, 'b');
+        }
+      };
+      run(-W - (drive < 0 ? 0 : 0.6), doorX - 0.85);
+      run(doorX + 0.85, W + (drive > 0 ? 0 : 0.6));
+    }
+    // Tall vinyl fence down the side away from the driveway
+    if (R() < 0.45) {
+      const s = drive ? -drive : R() < 0.5 ? 1 : -1;
+      const x = s * (W + 0.55);
+      const n = Math.max(2, Math.round((D * 1.3) / 2.2));
+      for (let i = 0; i < n; i++) {
+        const [a, b] = [D * 0.9 - (i * D * 1.3) / n, D * 0.9 - ((i + 1) * D * 1.3) / n];
+        if (!clear(x, a, 0.12) || !clear(x, b, 0.12)) continue;
+        this.panel('vinyl', [x, G(x, a) - 0.05, a], [x, G(x, b) - 0.05, b], [x, G(x, b) + 1.75, b], [x, G(x, a) + 1.75, a], rgb(WHITE));
+      }
+    }
+    // The city's blue recycling cart, and a brown or black one for trash
+    if (room > 0.9 && R() < 0.4) {
+      const s = drive || (doorX > 0 ? -1 : 1);
+      ['#1d3f8a', R() < 0.5 ? '#4a2a26' : '#26282b'].forEach((c, i) => {
+        const x = s * (W - 0.4 - i * 0.68);
+        if (Math.abs(x - doorX) < 1.1) return;
+        const y = G(x, D + 0.45);
+        this.box(x - 0.27, y, D + 0.15, x + 0.27, y + 0.95, D + 0.72, rgb(c), 'b');
+        this.box(x - 0.3, y + 0.95, D + 0.12, x + 0.3, y + 1.04, D + 0.78, rgb(c, 1.35), 'b');
+      });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- houses without a photo
+
+const WALLS: [string, number][] = [
+  ['#ecebe7', 26], ['#e2e3e4', 12], ['#efe9d9', 9], ['#d6d8da', 7], ['#b4b8bd', 8], ['#8b9097', 7], ['#666c74', 5],
+  ['#cfc5b2', 7], ['#bfae96', 3], ['#c2d2dc', 4], ['#8fa9bd', 3], ['#3a4f6e', 2], ['#c9d6c8', 4], ['#a3a98c', 3],
+  ['#ead9a4', 4], ['#7d3a35', 1.5], ['#8a7460', 2],
+];
+const ROOFS = ['#55575b', '#636569', '#4a4b4f', '#6d6259', '#5d5a57', '#75777b'];
+const DOORS = [WHITE, WHITE, WHITE, '#7a2a28', '#1f3350', '#2c4a3a', '#1f2022', '#5b3a2a', '#2f7f96'];
+const SHUTTERS = ['#20242a', '#20242a', '#6e2b2e', '#2f4660', '#38513f', '#5f6a75'];
+
+function pick<T>(list: readonly T[], t: number): T {
+  return list[Math.min(list.length - 1, Math.floor(t * list.length))];
+}
+
+function pickWall(b: BuildingData, t: number): string {
+  if (b.wc !== undefined) {
+    // Colors sampled from street photos carry glare and shade, so use the nearest real siding color
+    const [r, g, bl] = [(b.wc >> 16) & 255, (b.wc >> 8) & 255, b.wc & 255];
+    const sat = (Math.max(r, g, bl) - Math.min(r, g, bl)) / 255;
+    if (Math.min(r, g, bl) > 175 && sat < 0.24) return pick(['#ecebe7', '#ecebe7', '#e2e3e4', '#efe9d9'], t);
+    let best = WALLS[0][0];
+    let d0 = Infinity;
+    for (const [hex] of WALLS) {
+      const n = parseInt(hex.slice(1), 16);
+      const d = (r - ((n >> 16) & 255)) ** 2 + (g - ((n >> 8) & 255)) ** 2 + (bl - (n & 255)) ** 2;
+      if (d < d0) [d0, best] = [d, hex];
+    }
+    return best;
+  }
+  const total = WALLS.reduce((a, w) => a + w[1], 0);
+  let k = t * total;
+  for (const [hex, w] of WALLS) if ((k -= w) <= 0) return hex;
+  return WALLS[0][0];
+}
+
+export function inventSpec(b: BuildingData, W: number, D: number, seed: number): HouseSpec {
+  const R = rand(seed);
+  const arch = b.a ?? 3;
+  const width = W * 2;
+  const wall = pickWall(b, R());
+  const roll = R();
+  const s = R() < 0.5 ? -1 : 1;
+  const dark = parseInt(wall.slice(1, 3), 16) < 150;
+  const spec: HouseSpec = {
+    type: 'gable',
+    floors: 2,
+    raise: 0.6 + R() * 0.75,
+    wall,
+    roof: pick(ROOFS, R()),
+    base: pick(['concrete', 'concrete', 'block', 'wall', 'concrete'], R()),
+    shutters: !dark && R() < 0.42 ? pick(SHUTTERS, R()) : undefined,
+    door: { at: s * 0.55, color: pick(DOORS, R()), style: pick(['storm', 'storm', 'panel', 'oval', 'half'] as const, R()) },
+    entry: 'stoop',
+    rail: pick(['white', 'white', 'white', 'iron', 'iron', 'red', 'gray', 'brown'], R()),
+    pitch: 0.62 + R() * 0.28,
+  };
+  const w = (kinds: string): string => pick(kinds.split(''), R());
+  const o = -s;
+
+  if (arch === 2 && width > 6 && roll < 0.62) {
+    // Three-decker
+    Object.assign(spec, { type: 'flat', floors: 3, bay: width > 7 ? [o * 0.52, 3] : undefined, entry: R() < 0.5 ? 'porch' : 'stoop' });
+    spec.front = width > 7 ? [`${w('1b')}@${s * 0.05}`, `${w('1b')}@${s * 0.62} ${w('1b')}@${s * 0.05}`, `${w('1b')}@${s * 0.62} ${w('1b')}@${s * 0.05}`] : [`2@${o * 0.4}`, '1@-.45 b@.45', '1@-.45 b@.45'];
+    return spec;
+  }
+  if (arch === 7 || (width > 10.5 && D < W)) {
+    // Split-level or ranch: long side to the street, picture window, brick below
+    Object.assign(spec, {
+      type: roll < 0.72 ? 'side' : 'hip', floors: arch === 3 ? 2 : 1, raise: 0.9 + R() * 0.7, pitch: 0.38,
+      base: pick(['brick', 'concrete', 'brick', 'wall'], R()), rail: R() < 0.6 ? 'iron' : 'white', door: { ...spec.door!, at: s * 0.12 },
+      entry: 'stoop', yard: 'grass',
+    });
+    if (width < 7.6) {
+      Object.assign(spec, { type: 'gable', pitch: 0.42, door: { ...spec.door!, at: s * 0.6 }, raise: 1.1 + R() * 0.9 });
+      spec.front = [`${roll < 0.5 ? '3' : 'B'}@${o * 0.35}`];
+    } else spec.front = [`3@${o * 0.52} 2@${s * 0.62}`, '1@-.72 1@-.25 1@.25 1@.72'];
+    return spec;
+  }
+  const narrow = width < 7.4;
+  if (arch === 3 || arch === 2) {
+    if (!narrow && roll < 0.42) {
+      // Two-family with a hipped roof and an attic dormer
+      Object.assign(spec, { type: 'hip', dormer: R() < 0.8, entry: pick(['vestibule', 'porch', 'porch', 'stoop'] as const, R()) });
+      spec.bay = R() < 0.62 ? [o * 0.55, 2] : undefined;
+      spec.front = spec.bay ? ['', `${w('1b')}@${s * 0.5}`] : [`3@${o * 0.42}`, `2@${o * 0.45} 2@${s * 0.5}`];
+      return spec;
+    }
+    if (roll < 0.8) {
+      Object.assign(spec, { attic: pick(['1', '2', '2', 'v'], R()), dormer: R() < 0.3, entry: pick(['porch', 'vestibule', 'stoop', 'sunporch'] as const, R()) });
+      spec.bay = !narrow && R() < 0.4 ? [o * 0.55, 2] : undefined;
+      spec.front = spec.bay ? ['', `${w('1b')}@${s * 0.45}`] : [narrow ? `2@${o * 0.42}` : `3@${o * 0.42}`, narrow ? '1@-.45 b@.45' : `${w('12')}@-.5 ${w('12')}@.5`];
+      return spec;
+    }
+    if (roll < 0.9) {
+      Object.assign(spec, { type: 'gambrel', floors: 3, attic: '2', entry: pick(['porch', 'vestibule'] as const, R()) });
+      spec.front = [`2@${o * 0.42}`, narrow ? '1@-.45 1@.45' : '2@-.5 2@.5', ''];
+      return spec;
+    }
+    Object.assign(spec, { type: 'side', entry: R() < 0.5 ? 'porch' : 'stoop', door: { ...spec.door!, at: narrow ? s * 0.5 : 0 } });
+    spec.front = narrow ? [`2@${o * 0.4}`, '1@-.45 1@.45'] : ['2@-.6 2@.6', '1@-.68 1@0 1@.68'];
+    return spec;
+  }
+
+  // Capes, cottages and small singles
+  if (narrow) {
+    if (roll < 0.4) {
+      Object.assign(spec, { attic: R() < 0.6 ? 'v' : '1', pitch: 0.42 + R() * 0.3, entry: R() < 0.3 ? 'sunporch' : 'stoop', stairs: R() < 0.4 ? (s > 0 ? 'left' : 'right') : 'front' });
+      spec.front = [`${w('2B')}@${o * 0.42}`, R() < 0.5 ? `2@${o * 0.3}` : '1@-.42 b@.42'];
+    } else if (roll < 0.58) {
+      Object.assign(spec, { floors: 1, attic: '2', pitch: 0.95, raise: 0.8 + R() * 0.6, entry: R() < 0.45 ? 'sunporch' : 'stoop' });
+      spec.front = [`2@${o * 0.42}`];
+    } else if (roll < 0.74) {
+      Object.assign(spec, { type: 'gambrel', entry: R() < 0.5 ? 'sunporch' : 'stoop', attic: 'v' });
+      spec.front = [`2@${o * 0.42}`, '1@-.5 1@.5'];
+    } else if (roll < 0.86) {
+      // Garage underneath, long stairs up to the main floor
+      Object.assign(spec, { raise: 2.25, base: 'wall', garage: o * 0.38, rail: 'white', attic: R() < 0.5 ? '2' : 'v', pitch: 0.5, yard: 'paved' });
+      spec.front = [`B@${o * 0.38}`, '1@-.4 1@.4'];
+      if (R() < 0.45) Object.assign(spec, { floors: 1, attic: '2', pitch: 0.7 });
+    } else {
+      Object.assign(spec, { type: 'flat', bay: undefined });
+      spec.front = [`B@${o * 0.4}`, '1@-.45 1@.45'];
+    }
+    return spec;
+  }
+  if (roll < 0.34) {
+    Object.assign(spec, { type: 'side', floors: 1, dormer: true, pitch: 0.78, entry: R() < 0.4 ? 'sunporch' : R() < 0.5 ? 'porch' : 'stoop', door: { ...spec.door!, at: 0 }, raise: 0.6 + R() * 0.5 });
+    spec.front = ['2@-.58 2@.58'];
+  } else if (roll < 0.58) {
+    // Bungalow
+    Object.assign(spec, { type: 'hip', floors: 1, dormer: true, pitch: 0.6, entry: pick(['porch', 'stoop', 'stoop'] as const, R()), door: { ...spec.door!, at: s * 0.08 } });
+    spec.front = [`2@${o * 0.55} 2@${s * 0.6}`];
+  } else if (roll < 0.86) {
+    Object.assign(spec, { attic: pick(['1', '2'], R()), pitch: 0.75, floors: R() < 0.55 ? 2 : 1, entry: pick(['vestibule', 'stoop', 'porch', 'sunporch'] as const, R()), dormer: R() < 0.35 });
+    spec.front = [`3@${o * 0.42}`, '1@-.45 1@.45'];
+  } else {
+    Object.assign(spec, { type: 'gambrel', attic: 'v', entry: pick(['vestibule', 'porch'] as const, R()) });
+    spec.front = [`3@${o * 0.42}`, '1@-.5 1@.5'];
+  }
+  return spec;
+}
+
+// ---------------------------------------------------------------- the whole city
+
+interface SpecEntry extends HouseSpec {
+  at: [number, number];
+}
+
+const photoSpecs = (specsFile as unknown as { houses: SpecEntry[] }).houses;
+
+/** True for ordinary homes, which this module draws. Named, branded and landmark buildings keep their own models. */
+export function isHouse(b: BuildingData): boolean {
+  const arch = b.a ?? 3;
+  if (arch !== 2 && arch !== 3 && arch !== 4 && arch !== 7) return false;
+  if (b.br || b.n || b.tn || b.bk || !b.ob) return false;
+  const [, , , , hl, hw] = b.ob;
+  return hl >= 2.4 && hw >= 1.5 && hl <= 15 && hw <= 11;
+}
+
+function specFor(b: BuildingData): SpecEntry | undefined {
+  const [x, z] = b.ob!;
+  let best: SpecEntry | undefined;
+  let d0 = 2.5 * 2.5;
+  for (const s of photoSpecs) {
+    const d = (s.at[0] - x) ** 2 + (s.at[1] - z) ** 2;
+    if (d < d0) [d0, best] = [d, s];
+  }
+  return best;
+}
+
+const pavedCells = new Map<string, number[][]>();
+const PAVED_GRID = 8;
+
+function recordPaved(corners: [number, number][]): void {
+  const flat = corners.flat();
+  const xs = corners.map((c) => c[0]);
+  const zs = corners.map((c) => c[1]);
+  for (let gx = Math.floor(Math.min(...xs) / PAVED_GRID); gx <= Math.floor(Math.max(...xs) / PAVED_GRID); gx++)
+    for (let gz = Math.floor(Math.min(...zs) / PAVED_GRID); gz <= Math.floor(Math.max(...zs) / PAVED_GRID); gz++) {
+      const key = `${gx},${gz}`;
+      const list = pavedCells.get(key);
+      if (list) list.push(flat);
+      else pavedCells.set(key, [flat]);
+    }
+}
+
+/** True on driveways, walks and paved front yards, where grass must not grow. */
+export function isPavedYard(x: number, z: number): boolean {
+  for (const q of pavedCells.get(`${Math.floor(x / PAVED_GRID)},${Math.floor(z / PAVED_GRID)}`) ?? []) {
+    let sign = 0;
+    let inside = true;
+    for (let i = 0; i < 4 && inside; i++) {
+      const [ax, az, bx, bz] = [q[i * 2], q[i * 2 + 1], q[((i + 1) % 4) * 2], q[((i + 1) % 4) * 2 + 1]];
+      const c = (bx - ax) * (z - az) - (bz - az) * (x - ax);
+      if (sign === 0) sign = Math.sign(c);
+      else if (c * sign < 0) inside = false;
+    }
+    if (inside) return true;
+  }
+  return false;
+}
+
+/** Cars parked in driveways: x, z and heading. */
+export const drivewayCars: [number, number, number][] = [];
+
+/** Shrubs in front of grass-yard houses: x, z and size. Drawn with the city's other bushes. */
+export const houseShrubs: [number, number, number][] = [];
+
+const TILE = 240;
+
+/** Packs one tile's shapes. Colors and normals fit in bytes, which keeps ten thousand houses light. */
+function toGeometry(buf: Buf): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const n = buf.positions.length / 3;
+  const normals = new Int8Array(n * 4);
+  const colors = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) {
+      normals[i * 4 + k] = Math.round(buf.normals[i * 3 + k] * 127);
+      colors[i * 4 + k] = Math.min(255, Math.round(buf.colors[i * 3 + k] * 255));
+    }
+    colors[i * 4 + 3] = 255;
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(buf.positions, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normals, 4, true));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(buf.uvs, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 4, true));
+  g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(buf.indices, 1) : new THREE.Uint16BufferAttribute(buf.indices, 1));
+  g.computeBoundingSphere();
+  releaseGeometryCpuArraysOnUpload(g);
+  return g;
+}
+
+/** Builds every house and returns the material whose windows light up at night. */
+export function buildRevereHouses(
+  houses: BuildingData[],
+  parent: THREE.Object3D,
+  chunkMgr: SpatialChunkManager,
+  shingles: { map: THREE.Texture; normalMap: THREE.Texture },
+  site: HouseSite
+): THREE.MeshStandardMaterial {
+  const clap = clapboard();
+  const wallMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, map: clap.map, normalMap: clap.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.86, envMapIntensity: 0.8,
+    color: new THREE.Color(1.24, 1.15, 1.02), // offsets the blue skylight, which made white siding look gray
+  });
+  const bricks = brickwork();
+  const brickMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: bricks.map, normalMap: bricks.normal, roughness: 0.92, envMapIntensity: 0.6 });
+  const roofMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, map: shingles.map, normalMap: shingles.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.92, envMapIntensity: 0.55,
+  });
+  const atlas = drawAtlas();
+  const tex = (c: HTMLCanvasElement, srgb: boolean): THREE.CanvasTexture => {
+    const t = new THREE.CanvasTexture(c);
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const detailMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, map: tex(atlas.color, true), roughnessMap: tex(atlas.rough, false), emissiveMap: tex(atlas.glow, true),
+    emissive: new THREE.Color(0xffc978), emissiveIntensity: 0.05, roughness: 1, alphaTest: 0.5, side: THREE.DoubleSide, envMapIntensity: 1.0,
+  });
+
+  const tiles = new Map<string, BuildingData[]>();
+  for (const b of houses) {
+    const key = `${Math.floor(b.ob![0] / TILE)},${Math.floor(b.ob![1] / TILE)}`;
+    const list = tiles.get(key);
+    if (list) list.push(b);
+    else tiles.set(key, [b]);
+  }
+  for (const [key, list] of tiles) {
+    const [wall, brick, roof, detail] = [newBuf(), newBuf(), newBuf(), newBuf()];
+    const builder = new HouseBuilder(wall, brick, roof, detail);
+    for (const b of list) {
+      const frame = houseFrame(b);
+      if (!frame) continue;
+      const seed = (Math.round(frame.cx * 7.3) * 73856093) ^ (Math.round(frame.cz * 7.3) * 19349663) ^ ((b.c ?? 0) * 83492791);
+      const spec = specFor(b) ?? inventSpec(b, frame.halfW, frame.halfD, seed);
+      builder.build(frame, spec, site, seed ^ 0x5bd1e995);
+    }
+    const [tx, tz] = key.split(',').map(Number);
+    const add = (buf: Buf, mat: THREE.Material, maxDist: number, shadowDist: number): void => {
+      if (!buf.indices.length) return;
+      const mesh = new THREE.Mesh(toGeometry(buf), mat);
+      mesh.castShadow = shadowDist > 0;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      chunkMgr.register(mesh, (tx + 0.5) * TILE, (tz + 0.5) * TILE, TILE * 0.72, maxDist, shadowDist);
+    };
+    add(wall, wallMat, 1050, 150);
+    add(brick, brickMat, 1050, 150);
+    add(roof, roofMat, 1050, 150);
+    add(detail, detailMat, 520, 60);
+  }
+  return detailMat;
+}
