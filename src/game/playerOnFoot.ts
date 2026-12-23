@@ -778,12 +778,12 @@ export class PlayerOnFoot {
       this.aiRig.root.visible = true;
       this.aiStunTimer = 0;
       this.aiThinkTimer = 0.8;
-      // Place player at top of key & AI defending between player and hoop
-      this.x = hoop.rimPos.x + hoop.inwardX * 6.8;
-      this.z = hoop.rimPos.z + hoop.inwardZ * 6.8;
+      // Place player just beyond NBA top-of-key 3PT arc & AI defending near the free-throw line
+      this.x = hoop.rimPos.x + hoop.inwardX * 7.55;
+      this.z = hoop.rimPos.z + hoop.inwardZ * 7.55;
       this.heading = Math.atan2(hoop.rimPos.x - this.x, -(hoop.rimPos.z - this.z));
-      this.aiX = hoop.rimPos.x + hoop.inwardX * 3.6;
-      this.aiZ = hoop.rimPos.z + hoop.inwardZ * 3.6;
+      this.aiX = hoop.rimPos.x + hoop.inwardX * 4.35;
+      this.aiZ = hoop.rimPos.z + hoop.inwardZ * 4.35;
       this.aiHeading = Math.atan2(this.x - this.aiX, -(this.z - this.aiZ));
       this.aiRig.root.position.set(this.aiX, this.activeCourt.y + 0.11, this.aiZ);
       this.snapCameraToHoop(hoop);
@@ -829,27 +829,31 @@ export class PlayerOnFoot {
     const perpZ = inX;
     const spots: { x: number; z: number }[] = [];
     if (kind === '3pt') {
-      // 5 racks around the 3-point arc (6.85m from rim)
-      const angles = [-1.18, -0.58, 0, 0.58, 1.18];
-      const rad = 6.95;
-      for (const a of angles) {
-        const ca = Math.cos(a);
-        const sa = Math.sin(a);
+      // 5 regulation NBA 3-Point Contest racks: Left Corner -> Left Wing -> Top of Key -> Right Wing -> Right Corner
+      const cornerSide = Math.min((this.activeCourt?.width ?? 15.2) * 0.5 - 0.52, 7.05);
+      const defs: [number, number][] = [
+        [0.85, -cornerSide],
+        [5.92, -4.78],
+        [7.62, 0.0],
+        [5.92, 4.78],
+        [0.85, cornerSide],
+      ];
+      for (const [fwd, side] of defs) {
         spots.push({
-          x: hoop.rimPos.x + (inX * ca + perpX * sa) * rad,
-          z: hoop.rimPos.z + (inZ * ca + perpZ * sa) * rad,
+          x: hoop.rimPos.x + inX * fwd + perpX * side,
+          z: hoop.rimPos.z + inZ * fwd + perpZ * side,
         });
       }
     } else {
-      // 7 Around-the-World spots: left block -> left elbow -> free throw -> right elbow -> right block -> left wing 3 -> top 3
+      // 7 Around-the-World spots aligned to the regulation 5.8m key (FT line at 4.22m from rim) & NBA 3PT line
       const defs: [number, number][] = [
-        [2.6, -2.5],
-        [4.8, -2.4],
-        [5.2, 0.0],
-        [4.8, 2.4],
-        [2.6, 2.5],
-        [5.9, -4.1],
-        [7.1, 0.0],
+        [1.9, -2.65],
+        [4.25, -2.55],
+        [4.35, 0.0],
+        [4.25, 2.55],
+        [1.9, 2.65],
+        [5.92, -4.78],
+        [7.62, 0.0],
       ];
       for (const [fwd, side] of defs) {
         spots.push({
@@ -907,9 +911,20 @@ export class PlayerOnFoot {
     return d0 <= d1 ? court.hoops[0] : court.hoops[1];
   }
 
+  /** Checks whether a court XZ point is behind the painted NBA 3-point line (7.24m arc or 6.71m straight corner). */
+  private isPointThreeRange(px: number, pz: number, hoop: BasketballHoop): boolean {
+    const dx = px - hoop.rimPos.x;
+    const dz = pz - hoop.rimPos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist >= 7.20) return true;
+    const fwd = dx * hoop.inwardX + dz * hoop.inwardZ;
+    const side = Math.abs(-dx * hoop.inwardZ + dz * hoop.inwardX);
+    const cornerLine = Math.min((this.activeCourt?.width ?? 15.2) * 0.5 - 0.90, 6.71) - 0.04;
+    return side >= cornerLine && fwd <= 2.85;
+  }
+
   private isThreePointRange(hoop: BasketballHoop): boolean {
-    const dist = Math.hypot(this.x - hoop.rimPos.x, this.z - hoop.rimPos.z);
-    return dist >= 6.45;
+    return this.isPointThreeRange(this.x, this.z, hoop);
   }
 
   /**
@@ -945,21 +960,22 @@ export class PlayerOnFoot {
     const camDirX = this.courtCamAnchorDirX * cosS - this.courtCamAnchorDirZ * sinS;
     const camDirZ = this.courtCamAnchorDirX * sinS + this.courtCamAnchorDirZ * cosS;
 
+    // Spacious NBA 2K half-court broadcast pullback & elevation with tighter telephoto FOV
     const backDist = isDunking
-      ? 4.65
-      : Math.min(7.2, 5.2 + dist * 0.15) - (this.charging ? 0.35 : 0);
+      ? 4.75
+      : Math.min(8.4, 6.0 + dist * 0.16) - (this.charging ? 0.32 : 0);
     const camHeight = isDunking
-      ? 2.25
-      : Math.min(4.1, 2.95 + dist * 0.08);
+      ? 2.28
+      : Math.min(4.65, 3.35 + dist * 0.085);
     const desiredCamX = this.x - camDirX * backDist;
     const desiredCamY = this.y + camHeight;
     const desiredCamZ = this.z - camDirZ * backDist;
 
-    const blendToRim = isDunking ? 0.44 : this.ballState === 'airborne' ? 0.56 : this.charging ? 0.48 : 0.40;
+    const blendToRim = isDunking ? 0.44 : this.ballState === 'airborne' ? 0.56 : this.charging ? 0.48 : 0.42;
     const desiredLookX = THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim);
     const desiredLookY = isDunking
       ? THREE.MathUtils.lerp(this.y + this.jumpY + 1.45, hoop.rimPos.y + 0.05, 0.48)
-      : THREE.MathUtils.lerp(this.y + 1.48, hoop.rimPos.y - 0.12, blendToRim);
+      : THREE.MathUtils.lerp(this.y + 1.42, hoop.rimPos.y - 0.16, blendToRim);
     const desiredLookZ = THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim);
 
     if (!this.camSmoothInit) {
@@ -988,12 +1004,12 @@ export class PlayerOnFoot {
     this.courtCamOverride.lookY = this.lookSmoothY;
     this.courtCamOverride.lookZ = this.lookSmoothZ;
     this.courtCamOverride.fov = this.dunkAnim
-      ? 53.0
+      ? 52.5
       : this.dunkCameraKick > 0
-      ? 56.0
+      ? 55.0
       : this.charging
-      ? 57.5
-      : 60.5;
+      ? 54.5
+      : 56.5;
     return this.courtCamOverride;
   }
 
@@ -1119,7 +1135,7 @@ export class PlayerOnFoot {
     if (!this.activeCourt || this.ballState !== 'held') return;
     const hoop = this.getAttackHoop(this.activeCourt);
     const dist = Math.hypot(this.x - hoop.rimPos.x, this.z - hoop.rimPos.z);
-    const isThree = !isLayup && dist >= 6.45;
+    const isThree = !isLayup && this.isThreePointRange(hoop);
     const isMoneyBall = this.isMoneyBallActive();
     const isRhythmCombo = this.stepBackWindowTimer > 0 && !isLayup;
     const points = this.mode === '3pt' ? (isMoneyBall ? 2 : 1) : isThree ? 3 : 2;
@@ -1395,11 +1411,11 @@ export class PlayerOnFoot {
     if (this.mode === '1v1' && this.aiActive) {
       if (owner === 'player') {
         if (scored) {
-          // Make-it-take-it check at top of key!
-          this.x = hoop.rimPos.x + hoop.inwardX * 6.5;
-          this.z = hoop.rimPos.z + hoop.inwardZ * 6.5;
-          this.aiX = hoop.rimPos.x + hoop.inwardX * 3.6;
-          this.aiZ = hoop.rimPos.z + hoop.inwardZ * 3.6;
+          // Make-it-take-it check just outside the NBA top-of-key 3PT arc!
+          this.x = hoop.rimPos.x + hoop.inwardX * 7.5;
+          this.z = hoop.rimPos.z + hoop.inwardZ * 7.5;
+          this.aiX = hoop.rimPos.x + hoop.inwardX * 4.3;
+          this.aiZ = hoop.rimPos.z + hoop.inwardZ * 4.3;
           this.giveBall();
         } else {
           // Missed shot -> AI takes possession unless player grabbed live rebound
@@ -1410,10 +1426,10 @@ export class PlayerOnFoot {
         }
       } else {
         // AI just shot -> back to player check ball at top of key
-        this.x = hoop.rimPos.x + hoop.inwardX * 6.5;
-        this.z = hoop.rimPos.z + hoop.inwardZ * 6.5;
-        this.aiX = hoop.rimPos.x + hoop.inwardX * 3.8;
-        this.aiZ = hoop.rimPos.z + hoop.inwardZ * 3.8;
+        this.x = hoop.rimPos.x + hoop.inwardX * 7.5;
+        this.z = hoop.rimPos.z + hoop.inwardZ * 7.5;
+        this.aiX = hoop.rimPos.x + hoop.inwardX * 4.4;
+        this.aiZ = hoop.rimPos.z + hoop.inwardZ * 4.4;
         this.giveBall();
       }
       return;
@@ -1425,8 +1441,8 @@ export class PlayerOnFoot {
   private pickAiAttackSpot(hoop: BasketballHoop): void {
     const perpX = -hoop.inwardZ;
     const perpZ = hoop.inwardX;
-    const side = (Math.random() - 0.5) * 6.5;
-    const depth = 3.6 + Math.random() * 3.4;
+    const side = (Math.random() - 0.5) * 7.4;
+    const depth = 3.8 + Math.random() * 4.0;
     this.aiTargetX = hoop.rimPos.x + hoop.inwardX * depth + perpX * side;
     this.aiTargetZ = hoop.rimPos.z + hoop.inwardZ * depth + perpZ * side;
   }
@@ -1519,7 +1535,8 @@ export class PlayerOnFoot {
           _shotStartScratch.set(this.aiX, courtFloorY + this.aiJumpY + 2.02, this.aiZ);
           const startPos = _shotStartScratch;
           const target = _shotTargetScratch.copy(hoop.rimPos);
-          const pts = dRim >= 6.45 ? 3 : 2;
+          const aiIsThree = this.isPointThreeRange(this.aiX, this.aiZ, hoop);
+          const pts = aiIsThree ? 3 : 2;
 
           // Instant swat if player jumped to block right in AI's face at release!
           const instantSwat =
@@ -1541,7 +1558,7 @@ export class PlayerOnFoot {
                 ? 0.22
                 : cPct >= 0.18
                 ? 0.44
-                : dRim > 6.45
+                : aiIsThree
                 ? 0.52
                 : 0.66;
             const willHit = Math.random() < makeChance;

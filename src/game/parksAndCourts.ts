@@ -404,10 +404,9 @@ function createBasketballCourtTexture(
   const W = 1024;
   const H = Math.max(512, Math.round((apronW / apronL) * W));
   const c = document.createElement('canvas');
-  c.width = Math.round(W * 0.5);
-  c.height = Math.round(H * 0.5);
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d')!;
-  ctx.scale(0.5, 0.5);
 
   const px = (m: number) => (m / apronL) * W;
   const py = (m: number) => (m / apronW) * H;
@@ -440,7 +439,7 @@ function createBasketballCourtTexture(
     ctx.fillRect(gx, gy, 2 + rand() * 3, 2 + rand() * 3);
   }
 
-  // Exact regulation key (5.8m long × 4.9m wide), FT circle (r=1.83m), and center circle (r=1.83m)
+  // Exact NBA regulation key (5.8m long × 4.9m wide), FT circle (r=1.83m), and center circle (r=1.83m)
   const keyLen = 5.8 * pxU;
   const keyH = 4.9 * pxU;
   const keyY = (H - keyH) * 0.5;
@@ -458,7 +457,7 @@ function createBasketballCourtTexture(
 
   // Crisp regulation white painted lines (approx 5cm scaled smoothly)
   ctx.strokeStyle = 'rgba(248, 250, 252, 0.94)';
-  ctx.lineWidth = Math.max(3.5, 0.08 * pxU);
+  ctx.lineWidth = Math.max(3.5, 0.065 * pxU);
   ctx.lineJoin = 'miter';
 
   // Outer boundary
@@ -477,12 +476,13 @@ function createBasketballCourtTexture(
   ctx.arc(midX, midY, 0.61 * pxU, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 3-point arc: true 6.45m circular arc centered directly on the exact 3D rim! (Matches playerOnFoot.ts!)
+  // NBA regulation 3-point line: 7.24m (23'9") circular arc centered on the exact 3D rim + 6.71m (22') straight corners!
+  // With 1.58m rim inset, top of 3PT arc sits at 8.82m from baseline — 1.19m (4 ft) cleanly past the 7.63m FT circle!
   const ftRadius = 1.83 * pxU;
-  const threeM = 6.45;
+  const threeM = 7.24;
   const threeR = threeM * pxU;
   const rimOffX = rimInsetM * pxU;
-  const cornerDistM = Math.min(courtW * 0.5 - 0.9, 6.2); // NFHS/high-school/outdoor corner 3 clearance
+  const cornerDistM = Math.min(courtW * 0.5 - 0.90, 6.71);
   const cornerDy = cornerDistM * pxU;
   const arcHalfAng = Math.asin(Math.min(0.99, cornerDistM / threeM));
   const arcJoinDx = Math.cos(arcHalfAng) * threeR;
@@ -941,8 +941,9 @@ export function buildRevereParksAndCourts(
   const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x7c5132, roughness: 0.85 });
   const benchLegMat = new THREE.MeshStandardMaterial({ color: 0x22272c, roughness: 0.5, metalness: 0.65 });
 
-  const poleGeom = new THREE.CylinderGeometry(0.085, 0.10, 3.65, 8);
-  const armGeom = new THREE.BoxGeometry(1.15, 0.11, 0.11);
+  const poleGeom = new THREE.CylinderGeometry(0.092, 0.112, 3.68, 10);
+  const armGeom = new THREE.BoxGeometry(2.04, 0.12, 0.12);
+  const braceGeom = new THREE.BoxGeometry(1.36, 0.08, 0.08);
   const boardGeom = new THREE.BoxGeometry(0.08, 1.08, 1.84);
   const rimGeom = new THREE.TorusGeometry(0.23, 0.018, 8, 18);
   rimGeom.rotateX(Math.PI / 2);
@@ -959,9 +960,9 @@ export function buildRevereParksAndCourts(
     // In Three.js, rotating by -def.angle around Y aligns local +X to (cos(angle), 0, sin(angle))!
     cg.rotation.y = -def.angle;
 
-    const apronL = def.length + 3.2;
+    const apronL = def.length + 4.4;
     const apronW = def.width + 2.6;
-    const rimInsetM = 0.79; // matches baseX (length/2 + 0.65) + rimLocalX (-1.44)
+    const rimInsetM = 1.58; // regulation 5'2" rim center inside baseline: baseX (length/2 + 0.78) - rimLocalX (2.36)
     const texKey = `${def.surfaceColor}|${def.keyColor}|${def.apronColor}|${def.length.toFixed(1)}|${def.width.toFixed(1)}`;
     let courtTex = courtTexCache.get(texKey);
     if (!courtTex) {
@@ -994,40 +995,46 @@ export function buildRevereParksAndCourts(
     const cosA = Math.cos(def.angle);
     const sinA = Math.sin(def.angle);
 
-    // Build BOTH regulation 10-foot (3.05m) outdoor gooseneck hoops!
+    // Build BOTH regulation 10-foot (3.05m) outdoor gooseneck hoops with true 4ft backboard / 5'2" rim overhang!
     const buildHoop = (endSign: -1 | 1): BasketballHoop => {
       // endSign = -1 is at local x = -length/2 (facing +X inward); +1 is at +length/2 (facing -X inward)
-      const baseX = endSign * (def.length * 0.5 + 0.65);
+      const baseX = endSign * (def.length * 0.5 + 0.78);
       const inwardLocal = -endSign;
       const hg = new THREE.Group();
       hg.position.set(baseX, 0.11, 0);
 
       // Concrete footing pad
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, 0.6), padMat);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.12, 0.66), padMat);
       foot.position.y = 0.06;
       hg.add(foot);
 
       // Vertical heavy outdoor pole
       const pole = new THREE.Mesh(poleGeom, poleMat);
-      pole.position.y = 1.82;
+      pole.position.y = 1.84;
       pole.castShadow = true;
       hg.add(pole);
 
-      // Gooseneck horizontal extension arm toward court
+      // Heavy gooseneck horizontal extension arm + diagonal steel brace strut toward court
       const arm = new THREE.Mesh(armGeom, poleMat);
-      arm.position.set(inwardLocal * 0.56, 3.42, 0);
+      arm.position.set(inwardLocal * 1.00, 3.42, 0);
       arm.castShadow = true;
       hg.add(arm);
 
-      // Backboard
-      const boardLocalX = inwardLocal * 1.12;
+      const brace = new THREE.Mesh(braceGeom, poleMat);
+      brace.position.set(inwardLocal * 0.56, 2.94, 0);
+      brace.rotation.z = inwardLocal * 0.72;
+      brace.castShadow = true;
+      hg.add(brace);
+
+      // Backboard positioned 1.22m (4 ft) inside baseline (2.00m from pole)
+      const boardLocalX = inwardLocal * 2.00;
       const board = new THREE.Mesh(boardGeom, boardMat);
       board.position.set(boardLocalX, 3.42, 0);
       board.castShadow = true;
       hg.add(board);
 
-      // Orange regulation 10-foot (3.05m above court top = 3.16m local Y) steel rim
-      const rimLocalX = boardLocalX + inwardLocal * 0.32;
+      // Orange regulation 10-foot (3.05m above court top) steel rim centered 1.58m inside baseline
+      const rimLocalX = boardLocalX + inwardLocal * 0.36;
       const rim = new THREE.Mesh(rimGeom, rimMat);
       rim.position.set(rimLocalX, 3.05, 0);
       hg.add(rim);
