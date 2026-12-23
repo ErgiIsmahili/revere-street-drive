@@ -843,6 +843,8 @@ export class BlueLineSystem {
     const whiteSteelMat = new THREE.MeshStandardMaterial({ color: 0xe6ecf2, roughness: 0.4, metalness: 0.55 });
     const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x2a3441, roughness: 0.45, metalness: 0.65 });
     const brickMat = new THREE.MeshStandardMaterial({ color: 0x8d3a2f, roughness: 0.84 });
+    const stainlessMat = new THREE.MeshStandardMaterial({ color: 0xa4a9ad, roughness: 0.42, metalness: 0.6 });
+    const stonePanelMat = new THREE.MeshStandardMaterial({ color: 0xa3928c, roughness: 0.75 });
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0x9ad1ea,
       roughness: 0.1,
@@ -1004,20 +1006,48 @@ export class BlueLineSystem {
       const hhWorldX = st.x + hhLocalX * cosR;
       const hhWorldZ = st.z - hhLocalX * sinR;
       if (roadGrid.minCurbClearance(hhWorldX, hhWorldZ) > 5.0) {
-        const hh = new THREE.Mesh(new THREE.BoxGeometry(7.2, 5.2, 14.5), brickMat);
+        // Revere Beach has a brushed steel entrance; Beachmont is clad in pale stone panels
+        const steel = st.id === 'revere-beach';
+        const wallMat = steel ? stainlessMat : st.id === 'beachmont' ? stonePanelMat : brickMat;
+        const hh = new THREE.Mesh(new THREE.BoxGeometry(7.2, 5.2, 14.5), wallMat);
         hh.position.set(hhLocalX, 2.6, 0);
         hh.castShadow = true;
         hh.receiveShadow = true;
         const hhGlass = new THREE.Mesh(new THREE.BoxGeometry(7.36, 3.0, 9.5), glassMat);
         hhGlass.position.set(hhLocalX, 2.4, 0);
-        const hhRoof = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.42, 15.6), whiteSteelMat);
+        const hhRoof = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.42, 15.6), steel ? stainlessMat : whiteSteelMat);
         hhRoof.position.set(hhLocalX, 5.4, 0);
-        const hhBand = new THREE.Mesh(new THREE.BoxGeometry(8.3, 0.56, 15.7), mbtaBlueMat);
+        const hhBand = new THREE.Mesh(new THREE.BoxGeometry(8.3, 0.56, 15.7), steel ? stainlessMat : mbtaBlueMat);
         hhBand.position.set(hhLocalX, 5.05, 0);
         const hhSign = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 1.85), bannerMat);
         hhSign.position.set(hhLocalX + 3.68, 4.15, 0);
         hhSign.rotation.y = Math.PI * 0.5;
         g.add(hh, hhGlass, hhRoof, hhBand, hhSign);
+        if (steel) {
+          // Rounded corner drums, panel joints and an open frame over the doors
+          for (const ez of [-7.25, 7.25]) {
+            const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 5.6, 20), stainlessMat);
+            drum.position.set(hhLocalX + 2.6, 2.8, ez);
+            drum.castShadow = true;
+            g.add(drum);
+          }
+          for (const jy of [1.3, 2.6, 3.9]) {
+            const joint = new THREE.Mesh(new THREE.BoxGeometry(7.28, 0.04, 14.58), darkSteelMat);
+            joint.position.set(hhLocalX, jy, 0);
+            g.add(joint);
+          }
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 10.5), stainlessMat);
+          beam.position.set(hhLocalX + 5.4, 5.05, 0);
+          g.add(beam);
+          for (const ez of [-4.9, 4.9]) {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 5, 16), stainlessMat);
+            post.position.set(hhLocalX + 5.4, 2.5, ez);
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(2, 0.7, 0.7), stainlessMat);
+            arm.position.set(hhLocalX + 4.5, 5.05, ez);
+            post.castShadow = true;
+            g.add(post, arm);
+          }
+        }
 
         // Register solid collider ONLY on the headhouse (platforms remain walkable!)
         const hw = 3.8;
