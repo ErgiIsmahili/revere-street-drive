@@ -37,7 +37,21 @@ interface BrandStyle {
     | 'boa'
     | 'harley'
     | 'bjs'
-    | 'pearlevision';
+    | 'pearlevision'
+    | 'dominos'
+    | 'tdbank'
+    | 'citizens'
+    | 'rocklandtrust'
+    | 'papajohns'
+    | 'planetfitness'
+    | 'staples'
+    | 'autozone'
+    | 'advanceauto'
+    | 'valvoline'
+    | 'hertz'
+    | 'twistnshake'
+    | 'nicksplace'
+    | 'school';
   hasDriveThru?: boolean;
   hasPylon?: boolean;
   stripedAwning?: [string, string];
@@ -774,6 +788,360 @@ const BRAND_STYLES: Record<string, BrandStyle> = {
     fasciaHex: 0x7c1722,
     accentHex: 0xf59e0b,
   },
+  dominos: {
+    label: "DOMINO'S PIZZA",
+    sub: 'CARRYOUT · DELIVERY · BROADWAY',
+    bg: '#006491',
+    accent: '#e31837',
+    accent2: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0x006491,
+    accentHex: 0xe31837,
+    logo: 'dominos',
+    signScale: 1.15,
+  },
+  tdbank: {
+    label: 'TD BANK',
+    sub: 'AMERICA\'S MOST CONVENIENT BANK',
+    bg: '#008a00',
+    accent: '#ffffff',
+    accent2: '#005c00',
+    text: '#ffffff',
+    fasciaHex: 0x008a00,
+    accentHex: 0xffffff,
+    logo: 'tdbank',
+    signScale: 1.25,
+  },
+  citizens: {
+    label: 'Citizens Bank',
+    sub: 'BANKING · ATM · BROADWAY',
+    bg: '#008852',
+    accent: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0x008852,
+    accentHex: 0xffffff,
+    logo: 'citizens',
+    signScale: 1.15,
+  },
+  rocklandtrust: {
+    label: 'ROCKLAND TRUST',
+    sub: 'BANK · ATM · MORTGAGE',
+    bg: '#0c2340',
+    accent: '#d4a64a',
+    text: '#ffffff',
+    fasciaHex: 0x0c2340,
+    accentHex: 0xd4a64a,
+    logo: 'rocklandtrust',
+    signScale: 1.15,
+  },
+  papajohns: {
+    label: "PAPA JOHN'S",
+    sub: 'BETTER INGREDIENTS · BETTER PIZZA',
+    bg: '#ab131b',
+    accent: '#006a4e',
+    accent2: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0x006a4e,
+    accentHex: 0xab131b,
+    logo: 'papajohns',
+    signScale: 1.15,
+  },
+  planetfitness: {
+    label: 'planet fitness',
+    sub: 'THE JUDGEMENT FREE ZONE',
+    bg: '#5b21b6',
+    accent: '#facc15',
+    text: '#ffffff',
+    fasciaHex: 0x5b21b6,
+    accentHex: 0xfacc15,
+    logo: 'planetfitness',
+    signScale: 1.65,
+  },
+  staples: {
+    label: 'STAPLES',
+    sub: 'PRINT · TECH · OFFICE SUPPLIES',
+    bg: '#cc0000',
+    accent: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0xcc0000,
+    accentHex: 0xffffff,
+    logo: 'staples',
+    signScale: 1.55,
+  },
+  stjeans: {
+    label: "ST. JEAN'S CREDIT UNION",
+    sub: 'COMMUNITY BANKING · ATM',
+    bg: '#14325c',
+    accent: '#e2b857',
+    text: '#ffffff',
+    fasciaHex: 0x14325c,
+    accentHex: 0xe2b857,
+    signScale: 1.25,
+  },
+  autozone: {
+    label: 'AutoZone',
+    sub: 'AUTO PARTS · FREE TESTING',
+    bg: '#141414',
+    accent: '#ff6600',
+    accent2: '#e31837',
+    text: '#ff6600',
+    fasciaHex: 0xff6600,
+    accentHex: 0xe31837,
+    logo: 'autozone',
+    signScale: 1.45,
+  },
+  advanceauto: {
+    label: 'Advance Auto Parts',
+    sub: 'PARTS · BATTERIES · SERVICE',
+    bg: '#c8102e',
+    accent: '#ffcd00',
+    text: '#ffffff',
+    fasciaHex: 0xc8102e,
+    accentHex: 0xffcd00,
+    logo: 'advanceauto',
+    signScale: 1.35,
+  },
+  valvoline: {
+    label: 'Valvoline',
+    sub: 'INSTANT OIL CHANGE · DRIVE-THRU',
+    bg: '#004b93',
+    accent: '#e31837',
+    accent2: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0x004b93,
+    accentHex: 0xe31837,
+    logo: 'valvoline',
+    signScale: 1.2,
+  },
+  hertz: {
+    label: 'Hertz',
+    sub: 'CAR RENTAL · BOSTON LOGAN',
+    bg: '#111111',
+    accent: '#ffd100',
+    text: '#ffd100',
+    fasciaHex: 0x141414,
+    accentHex: 0xffd100,
+    logo: 'hertz',
+    signScale: 1.45,
+  },
+  famousfootwear: {
+    label: 'FAMOUS FOOTWEAR',
+    sub: 'ATHLETIC · CASUAL SHOES',
+    bg: '#c8102e',
+    accent: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0xc8102e,
+    accentHex: 0xffffff,
+    signScale: 1.35,
+  },
+  mattressfirm: {
+    label: 'MATTRESS FIRM',
+    sub: 'SLEEP EXPERTS · SHOWROOM',
+    bg: '#b91c1c',
+    accent: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0xb91c1c,
+    accentHex: 0xffffff,
+    signScale: 1.3,
+  },
+  twistnshake: {
+    label: 'TWIST & SHAKE',
+    sub: 'SOFT SERVE · ICE CREAM · REVERE BEACH',
+    bg: '#db2777',
+    accent: '#fde047',
+    accent2: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0xdb2777,
+    accentHex: 0x38bdf8,
+    logo: 'twistnshake',
+    stripedAwning: ['#db2777', '#ffffff'],
+    signScale: 1.15,
+  },
+  lubertos: {
+    label: "LUBERTO'S PASTRY SHOP",
+    sub: 'ITALIAN BAKERY · SICILIAN PIZZA',
+    bg: '#14532d',
+    accent: '#dc2626',
+    text: '#fffaf0',
+    fasciaHex: 0x14532d,
+    accentHex: 0xdc2626,
+    stripedAwning: ['#15803d', '#ffffff'],
+    signScale: 1.15,
+  },
+  mannes: {
+    label: "MANNE'S BAKERY",
+    sub: 'FRESH BREAD · PASTRIES · PIZZA',
+    bg: '#6d1824',
+    accent: '#f5d08a',
+    text: '#fffaf0',
+    fasciaHex: 0x6d1824,
+    accentHex: 0xf5d08a,
+    stripedAwning: ['#7c1d28', '#faf5e8'],
+    signScale: 1.1,
+  },
+  revere_hop: {
+    label: 'REVERE HOUSE OF PIZZA',
+    sub: 'PIZZA · SUBS · CALZONES · BROADWAY',
+    bg: '#991b1b',
+    accent: '#facc15',
+    text: '#fffaf0',
+    fasciaHex: 0x991b1b,
+    accentHex: 0xfacc15,
+    stripedAwning: ['#991b1b', '#fef3c7'],
+    signScale: 1.15,
+  },
+  brewin: {
+    label: 'BREWIN CAFE',
+    sub: 'ESPRESSO · TURKISH COFFEE · WRAPS',
+    bg: '#3b2416',
+    accent: '#eab308',
+    text: '#fef3c7',
+    fasciaHex: 0x3b2416,
+    accentHex: 0xeab308,
+    stripedAwning: ['#4a2e1b', '#f8f1e5'],
+    signScale: 1.1,
+  },
+  mgh: {
+    label: 'MASS GENERAL',
+    sub: 'BROADWAY PRIMARY CARE · REVERE',
+    bg: '#003a70',
+    accent: '#38bdf8',
+    text: '#ffffff',
+    fasciaHex: 0x003a70,
+    accentHex: 0x38bdf8,
+    signScale: 1.2,
+  },
+  staybridge: {
+    label: 'STAYBRIDGE SUITES',
+    sub: 'AN IHG HOTEL · BOSTON LOGAN',
+    bg: '#1c355e',
+    accent: '#d97706',
+    text: '#ffffff',
+    fasciaHex: 0x1c355e,
+    accentHex: 0xd97706,
+    signScale: 1.55,
+  },
+  perrospaisas: {
+    label: 'PERROS PAISAS',
+    sub: 'COLOMBIAN STREET FOOD · BEACH ST',
+    bg: '#b91c1c',
+    accent: '#facc15',
+    text: '#fef08a',
+    fasciaHex: 0xb91c1c,
+    accentHex: 0xfacc15,
+    stripedAwning: ['#dc2626', '#facc15'],
+    signScale: 1.1,
+  },
+  seasidepharm: {
+    label: 'SEASIDE PHARMACY',
+    sub: 'PRESCRIPTIONS · SHIRLEY AVE',
+    bg: '#0f766e',
+    accent: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0x0f766e,
+    accentHex: 0x5eead4,
+    signScale: 1.1,
+  },
+  haaswellness: {
+    label: 'HAAS HEALTH & WELLNESS',
+    sub: 'CITY OF REVERE FITNESS CENTER',
+    bg: '#0f3d5e',
+    accent: '#84cc16',
+    text: '#ffffff',
+    fasciaHex: 0x0f3d5e,
+    accentHex: 0x84cc16,
+    signScale: 1.55,
+  },
+  oceanside: {
+    label: 'OCEANSIDE EVENTS CENTER',
+    sub: 'BALLROOM · REVERE BEACH',
+    bg: '#172554',
+    accent: '#e2b857',
+    text: '#f8fafc',
+    fasciaHex: 0x172554,
+    accentHex: 0xe2b857,
+    signScale: 1.4,
+  },
+  margaritas: {
+    label: 'MARGARITAS MEXICAN',
+    sub: 'CANTINA · GRILL · SQUIRE RD',
+    bg: '#9a3412',
+    accent: '#14b8a6',
+    text: '#fffbeb',
+    fasciaHex: 0x9a3412,
+    accentHex: 0x14b8a6,
+    stripedAwning: ['#9a3412', '#fef3c7'],
+    signScale: 1.3,
+  },
+  auto1a: {
+    label: '1A AUTO WAY',
+    sub: 'PRE-OWNED AUTOS · ROUTE 1A',
+    bg: '#18181b',
+    accent: '#dc2626',
+    text: '#ffffff',
+    fasciaHex: 0x18181b,
+    accentHex: 0xdc2626,
+    signScale: 1.2,
+  },
+  jennysnails: {
+    label: "JENNY'S NAIL BAR",
+    sub: 'MANICURE · PEDICURE · SPA',
+    bg: '#881337',
+    accent: '#f9a8d4',
+    text: '#fff1f2',
+    fasciaHex: 0x881337,
+    accentHex: 0xf9a8d4,
+    stripedAwning: ['#9d174d', '#fdf2f8'],
+  },
+  nicksplace: {
+    label: "NICK'S PLACE",
+    sub: 'PIZZA · ROAST BEEF · SEAFOOD · REVERE BEACH',
+    bg: '#8b1e24',
+    accent: '#facc15',
+    accent2: '#0f2547',
+    text: '#fffaf0',
+    fasciaHex: 0x8b1e24,
+    accentHex: 0xfacc15,
+    logo: 'nicksplace',
+    stripedAwning: ['#991b1b', '#fffaf0'],
+    signScale: 1.3,
+  },
+  revere_high: {
+    label: 'REVERE HIGH SCHOOL',
+    sub: 'HOME OF THE PATRIOTS · 101 SCHOOL ST',
+    bg: '#7f1d1d',
+    accent: '#facc15',
+    accent2: '#0f2547',
+    text: '#ffffff',
+    fasciaHex: 0x7f1d1d,
+    accentHex: 0xfacc15,
+    logo: 'school',
+    signScale: 1.65,
+  },
+  school: {
+    label: 'REVERE PUBLIC SCHOOLS',
+    sub: 'REVERE PUBLIC SCHOOLS · EST. 1871',
+    bg: '#13294b',
+    accent: '#facc15',
+    accent2: '#991b1b',
+    text: '#ffffff',
+    fasciaHex: 0x13294b,
+    accentHex: 0xfacc15,
+    logo: 'school',
+    signScale: 1.55,
+  },
+  ic_school: {
+    label: 'IMMACULATE CONCEPTION SCHOOL',
+    sub: 'CATHOLIC EDUCATION · EST. 1888',
+    bg: '#1e3a8a',
+    accent: '#facc15',
+    accent2: '#ffffff',
+    text: '#ffffff',
+    fasciaHex: 0x1e3a8a,
+    accentHex: 0xfacc15,
+    logo: 'school',
+    signScale: 1.45,
+  },
 };
 
 /**
@@ -814,6 +1182,17 @@ const BESPOKE_STANDALONE_BRANDS = new Set([
   'newdeal',
   'convenient',
   'bank',
+  'dominos',
+  'tdbank',
+  'rocklandtrust',
+  'papajohns',
+  'autozone',
+  'valvoline',
+  'hertz',
+  'twistnshake',
+  'seasidepharm',
+  'auto1a',
+  'jennysnails',
 ]);
 
 const BESPOKE_TALL_BIGBOX_BRANDS = new Set([
@@ -824,6 +1203,9 @@ const BESPOKE_TALL_BIGBOX_BRANDS = new Set([
   'pricerite',
   'stopandshop',
   'dollartree',
+  'autozone',
+  'hertz',
+  'tdbank',
 ]);
 
 /**
@@ -1544,14 +1926,207 @@ function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasT
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText("BJ's", 61, 66);
+    } else if (style.logo === 'dominos') {
+      // Iconic tilted red & royal-blue Domino's tile with white pips!
+      ctx.translate(62, 64);
+      ctx.rotate(-Math.PI / 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-34, -19, 68, 38);
+      ctx.fillStyle = '#e31837';
+      ctx.fillRect(-31, -16, 29, 32);
+      ctx.fillStyle = '#006491';
+      ctx.fillRect(2, -16, 29, 32);
+      ctx.fillStyle = '#ffffff';
+      for (const [px, py] of [[-16, 0], [11, -7], [22, 7]]) {
+        ctx.beginPath();
+        ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (style.logo === 'tdbank') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(26, 28, 72, 72);
+      ctx.fillStyle = '#008a00';
+      ctx.fillRect(32, 34, 60, 60);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 36px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('TD', 62, 66);
+    } else if (style.logo === 'citizens') {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(62, 64, 30, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#008852';
+      ctx.font = '900 38px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('C', 62, 66);
+    } else if (style.logo === 'rocklandtrust') {
+      ctx.fillStyle = '#d4a64a';
+      ctx.beginPath();
+      ctx.moveTo(62, 24);
+      ctx.lineTo(94, 42);
+      ctx.lineTo(88, 86);
+      ctx.lineTo(62, 102);
+      ctx.lineTo(36, 86);
+      ctx.lineTo(30, 42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#0c2340';
+      ctx.font = '900 28px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('RT', 62, 65);
+    } else if (style.logo === 'papajohns') {
+      ctx.fillStyle = '#006a4e';
+      ctx.beginPath();
+      ctx.arc(62, 64, 32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 28px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PJ', 62, 66);
+    } else if (style.logo === 'planetfitness') {
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(62, 64, 33, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#5b21b6';
+      ctx.font = '900 32px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('pf', 62, 66);
+    } else if (style.logo === 'staples') {
+      // Iconic bent red/white staple arch
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(36, 92);
+      ctx.lineTo(36, 48);
+      ctx.quadraticCurveTo(36, 32, 54, 32);
+      ctx.lineTo(84, 32);
+      ctx.lineTo(84, 62);
+      ctx.stroke();
+    } else if (style.logo === 'autozone') {
+      // Bold slanted orange/red AutoZone speed bars
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = i < 2 ? '#e31837' : '#ff6600';
+        const sx = 24 + i * 16;
+        ctx.beginPath();
+        ctx.moveTo(sx + 10, 30);
+        ctx.lineTo(sx + 22, 30);
+        ctx.lineTo(sx + 10, 96);
+        ctx.lineTo(sx - 2, 96);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (style.logo === 'advanceauto') {
+      ctx.fillStyle = '#ffcd00';
+      ctx.beginPath();
+      ctx.moveTo(28, 92);
+      ctx.lineTo(54, 30);
+      ctx.lineTo(94, 30);
+      ctx.lineTo(68, 92);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#111111';
+      ctx.font = '900 36px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('A', 61, 64);
+    } else if (style.logo === 'valvoline') {
+      // Iconic red-and-blue Valvoline V emblem
+      ctx.fillStyle = '#e31837';
+      ctx.beginPath();
+      ctx.moveTo(26, 34);
+      ctx.lineTo(48, 34);
+      ctx.lineTo(66, 94);
+      ctx.lineTo(52, 94);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(96, 34);
+      ctx.lineTo(74, 34);
+      ctx.lineTo(58, 94);
+      ctx.lineTo(70, 94);
+      ctx.closePath();
+      ctx.fill();
+    } else if (style.logo === 'hertz') {
+      ctx.fillStyle = '#ffd100';
+      ctx.fillRect(24, 34, 76, 60);
+      ctx.fillStyle = '#111111';
+      ctx.font = 'italic 900 36px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('H', 62, 66);
+    } else if (style.logo === 'twistnshake') {
+      // Beachside soft-serve cone emblem
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.moveTo(46, 64);
+      ctx.lineTo(78, 64);
+      ctx.lineTo(62, 102);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(62, 54, 18, 0, Math.PI * 2);
+      ctx.arc(62, 38, 12, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (style.logo === 'nicksplace') {
+      // Classic Revere Beach gold-rimmed crimson oval crest with bold script N
+      ctx.fillStyle = '#0f2547';
+      ctx.beginPath();
+      ctx.arc(62, 64, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'italic 900 42px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('N', 62, 66);
+    } else if (style.logo === 'school') {
+      // Academic / Revere Patriots crimson-navy-gold crest shield with star
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(30, 30);
+      ctx.lineTo(94, 30);
+      ctx.lineTo(94, 66);
+      ctx.quadraticCurveTo(94, 92, 62, 104);
+      ctx.quadraticCurveTo(30, 92, 30, 66);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = style.accent2 || '#7f1d1d';
+      ctx.beginPath();
+      ctx.moveTo(36, 36);
+      ctx.lineTo(88, 36);
+      ctx.lineTo(88, 64);
+      ctx.quadraticCurveTo(88, 86, 62, 97);
+      ctx.quadraticCurveTo(36, 86, 36, 64);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 32px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('R', 62, 64);
     }
     ctx.restore();
   }
 
-  const maxTextW = style.logo ? 375 : 464;
+  const maxTextW = style.logo ? 360 : 460;
   let fontSize = 46;
   ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-  while (ctx.measureText(label).width > maxTextW && fontSize > 20) {
+  while (ctx.measureText(label).width > maxTextW && fontSize > 13) {
     fontSize -= 2;
     ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
   }
@@ -3302,6 +3877,143 @@ function buildBespokeCompanyBuilding(
   }
 
   // --------------------------------------------------------------------------
+  // 24B. VALVOLINE INSTANT OIL CHANGE (twin drive-thru service bays + blue/red racing fascia)
+  // --------------------------------------------------------------------------
+  if (br === 'valvoline') {
+    const wallMat = createStuccoMaterial('#f1f5f9', 0.72);
+    const blueMat = solidMat(0x004b93, 0.38, 0.22);
+    const redMat = solidMat(0xe31837, 0.38, 0.22);
+    const bayGlassMat = createStorefrontGlassMaterial('#182230', '#cbd5e1', '#93c5fd', 3, true);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(W + 0.34, 0.85, D + 0.34), blueMat);
+    fascia.position.y = H + 0.22;
+    const redStripe = new THREE.Mesh(new THREE.BoxGeometry(W + 0.42, 0.24, D + 0.42), redMat);
+    redStripe.position.y = H - 0.24;
+    addFlatRoofMembrane(g, W, D, H + 0.22, roofDarkMat, hvacMat, true);
+    // Twin drive-thru oil-change service bay roll-up doors
+    const bayCount = W >= 14 ? 3 : 2;
+    const bayW = Math.min(3.5, (W * 0.72) / bayCount);
+    for (let i = 0; i < bayCount; i++) {
+      const bx = -((bayCount - 1) * (bayW + 0.8)) * 0.5 + i * (bayW + 0.8);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.28, 3.5, 0.2), redMat);
+      frame.position.set(bx, 1.75, D * 0.5 + 0.04);
+      const bayDoor = new THREE.Mesh(new THREE.PlaneGeometry(bayW, 3.25), bayGlassMat);
+      bayDoor.position.set(bx, 1.65, D * 0.5 + 0.16);
+      g.add(frame, bayDoor);
+    }
+    g.add(body, fascia, redStripe);
+    addLocalSign(g, 0, H + 0.22, D * 0.5 + 0.28, 0, Math.min(W * 0.78, 9.5), 1.48, displayLabel, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 24C. HERTZ CAR RENTAL (sleek jet-black & bright Hertz-yellow showroom & canopy)
+  // --------------------------------------------------------------------------
+  if (br === 'hertz') {
+    const charcoalMat = createRibbedPanelMaterial('#262930', '#181a1f', 6);
+    const yellowMat = solidMat(0xffd100, 0.36, 0.18);
+    const blackMat = solidMat(0x111111, 0.42, 0.35);
+    const glassMat = createStorefrontGlassMaterial('#181d26', '#fef08a', '#f8fafc', 6, true);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), charcoalMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(W + 0.42, 0.88, D + 0.42), blackMat);
+    crown.position.y = H + 0.24;
+    const yellowBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.52, 0.36, D + 0.52), yellowMat);
+    yellowBand.position.y = H + 0.62;
+    const glassH = Math.min(3.4, H * 0.52);
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.82, glassH), glassMat);
+    frontGlass.position.set(0, 0.5 + glassH * 0.5, D * 0.5 + 0.08);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(Math.min(W * 0.52, 14), 0.34, 2.4), yellowMat);
+    canopy.position.set(0, Math.min(H - 1.2, 4.15), D * 0.5 + 1.2);
+    canopy.castShadow = true;
+    addFlatRoofMembrane(g, W, D, H + 0.24, roofDarkMat, hvacMat, true);
+    g.add(body, crown, yellowBand, frontGlass, canopy);
+    addLocalSign(g, 0, Math.min(H - 0.15, Math.max(4.8, H * 0.78)), D * 0.5 + 0.34, 0, Math.min(W * 0.55, 11.5), 1.85, displayLabel, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 24D. TD BANK & ROCKLAND TRUST (emerald glass bank / New England colonial brick bank)
+  // --------------------------------------------------------------------------
+  if (br === 'tdbank' || br === 'rocklandtrust') {
+    const isTD = br === 'tdbank';
+    const wallMat = isTD
+      ? createStuccoMaterial('#eef2f0', 0.68)
+      : createBrickMaterial('#8a3c32', '#5b2e26', 5, 2);
+    const fasciaMat = solidMat(style.fasciaHex, 0.38, 0.18);
+    const accentMat = solidMat(style.accentHex, 0.36, 0.24);
+    const glassMat = createStorefrontGlassMaterial(isTD ? '#0f3320' : '#182436', '#d1fae5', '#fef3c7', 5, true);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wallMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 0.85, D + 0.4), fasciaMat);
+    crown.position.y = H + 0.28;
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(W + 0.48, 0.2, D + 0.48), accentMat);
+    trim.position.y = H + 0.72;
+    const glassH = Math.min(3.3, H * 0.55);
+    const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.76, glassH), glassMat);
+    frontGlass.position.set(0, 0.75 + glassH * 0.5, D * 0.5 + 0.08);
+    // Projecting entrance vestibule with pillars
+    const portW = Math.min(W * 0.44, 6.8);
+    const portH = Math.min(H + 1.0, 6.2);
+    const portal = new THREE.Mesh(new THREE.BoxGeometry(portW, portH, 1.15), isTD ? fasciaMat : trimWhiteMat);
+    portal.position.set(0, portH * 0.5, D * 0.5 + 0.45);
+    portal.castShadow = true;
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(portW + 0.9, 0.28, 2.0), fasciaMat);
+    canopy.position.set(0, Math.min(H - 1.0, 3.85), D * 0.5 + 1.15);
+    addFlatRoofMembrane(g, W, D, H + 0.28, roofDarkMat, hvacMat, true);
+    addWallLanterns(g, portW * 0.44, 2.65, D * 0.5 + 1.05);
+    g.add(body, crown, trim, frontGlass, portal, canopy);
+    addLocalSign(g, 0, Math.min(H + 0.15, Math.max(4.35, portH - 0.9)), D * 0.5 + 1.12, 0, Math.min(W * 0.78, 9.4), 1.58, displayLabel, style);
+    if (D >= 8.5) {
+      const sideY = Math.min(H - 0.35, Math.max(4.1, H * 0.78));
+      const sideW = Math.min(D * 0.62, 7.6);
+      addLocalSign(g, W * 0.5 + 0.24, sideY, 0, Math.PI / 2, sideW, 1.38, displayLabel, style);
+      addLocalSign(g, -W * 0.5 - 0.24, sideY, 0, -Math.PI / 2, sideW, 1.38, displayLabel, style);
+    }
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // 24E. TWIST & SHAKE ICE CREAM (iconic Revere Beach soft-serve stand!)
+  // --------------------------------------------------------------------------
+  if (br === 'twistnshake') {
+    const clapMat = createStuccoMaterial('#fff7fa', 0.72);
+    const pinkMat = solidMat(0xdb2777, 0.42, 0.12);
+    const aquaMat = solidMat(0x38bdf8, 0.42, 0.12);
+    const winMat = createStorefrontGlassMaterial('#3b1830', '#fce7f3', '#fef08a', 4, true);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), clapMat);
+    body.position.y = H * 0.5;
+    body.castShadow = true;
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(W + 0.36, 0.72, D + 0.36), pinkMat);
+    cornice.position.y = H + 0.22;
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(W + 0.44, 0.2, D + 0.44), aquaMat);
+    trim.position.y = H + 0.56;
+    const serveWin = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.74, Math.min(2.2, H * 0.44)), winMat);
+    serveWin.position.set(0, 1.95, D * 0.5 + 0.08);
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(W * 0.78, 0.16, 0.65), trimWhiteMat);
+    counter.position.set(0, 1.02, D * 0.5 + 0.32);
+    const awn = new THREE.Mesh(
+      new THREE.BoxGeometry(W * 0.88, 0.22, 1.65),
+      createStripedAwningMaterial('#db2777', '#ffffff')
+    );
+    awn.position.set(0, Math.min(H - 0.75, 3.25), D * 0.5 + 0.78);
+    awn.rotation.x = 0.24;
+    awn.castShadow = true;
+    addFlatRoofMembrane(g, W, D, H + 0.22, roofDarkMat, hvacMat, false);
+    g.add(body, cornice, trim, serveWin, counter, awn);
+    addLocalSign(g, 0, Math.min(H - 0.15, Math.max(3.8, H * 0.8)), D * 0.5 + 0.28, 0, Math.min(W * 0.86, 8.2), 1.48, displayLabel, style);
+    parent.add(g);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
   // 25. LOCAL STANDALONE RESTAURANTS, DINERS, CAFES, PIZZERIAS & TAVERNS
   // --------------------------------------------------------------------------
   const isFood =
@@ -3313,7 +4025,9 @@ function buildBespokeCompanyBuilding(
     br === 'nicksbistro' ||
     br === 'murrays' ||
     br === 'demainos' ||
-    br === 'pizzeria';
+    br === 'pizzeria' ||
+    br === 'dominos' ||
+    br === 'papajohns';
   if (isFood) {
     const lowName = (b.n ?? '').toLowerCase();
     const isDiner = lowName.includes('diner');
@@ -3378,7 +4092,10 @@ function buildBespokeCompanyBuilding(
     g.add(dado, body, cornice, accentBand, frontGlass, awn);
     addLocalSign(g, 0, Math.min(H - 0.35, Math.max(3.95, H * 0.78)), D * 0.5 + 0.28, 0, Math.min(W * 0.78, 9.2), 1.48, displayLabel, style);
     if (D >= 10) {
-      addLocalSign(g, W * 0.5 + 0.22, Math.min(H - 0.4, Math.max(3.95, H * 0.78)), 0, Math.PI / 2, Math.min(D * 0.6, 6.8), 1.28, displayLabel, style);
+      const sideY = Math.min(H - 0.4, Math.max(3.95, H * 0.78));
+      const sideW = Math.min(D * 0.6, 6.8);
+      addLocalSign(g, W * 0.5 + 0.22, sideY, 0, Math.PI / 2, sideW, 1.28, displayLabel, style);
+      addLocalSign(g, -W * 0.5 - 0.22, sideY, 0, -Math.PI / 2, sideW, 1.28, displayLabel, style);
     }
     parent.add(g);
     return;
@@ -3420,6 +4137,12 @@ function buildBespokeCompanyBuilding(
 
     g.add(body, cornice, band, frontGlass, awn);
     addLocalSign(g, 0, Math.min(H - 0.35, Math.max(4.0, H * 0.76)), D * 0.5 + 0.28, 0, Math.min(W * 0.78, 9.6), 1.5, displayLabel, style);
+    if (D >= 8.5) {
+      const sideY = Math.min(H - 0.38, Math.max(3.95, H * 0.76));
+      const sideW = Math.min(D * 0.6, 6.4);
+      addLocalSign(g, W * 0.5 + 0.22, sideY, 0, Math.PI / 2, sideW, 1.24, displayLabel, style);
+      addLocalSign(g, -W * 0.5 - 0.22, sideY, 0, -Math.PI / 2, sideW, 1.24, displayLabel, style);
+    }
     parent.add(g);
     return;
   }
@@ -3612,6 +4335,160 @@ function mountHotelPorteCochere(
   parent.add(holder);
 }
 
+let cachedUsFlagTex: THREE.CanvasTexture | null = null;
+function getUsFlagTexture(): THREE.CanvasTexture {
+  if (cachedUsFlagTex) return cachedUsFlagTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 144;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  const sh = c.height / 13;
+  for (let i = 0; i < 13; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#b22234' : '#ffffff';
+    ctx.fillRect(0, i * sh, c.width, sh + 0.5);
+  }
+  ctx.fillStyle = '#3c3b6e';
+  ctx.fillRect(0, 0, c.width * 0.42, sh * 7);
+  ctx.fillStyle = '#ffffff';
+  for (let r = 0; r < 5; r++) {
+    for (let col = 0; col < 6; col++) {
+      ctx.fillRect(7 + col * 16, 6 + r * 14, 4, 4);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedUsFlagTex = tex;
+  return tex;
+}
+
+/**
+ * Mounts an authentic New England school campus entrance portico (fluted limestone columns,
+ * crimson/navy & gold pediment, illuminated double entrance doors, granite steps) plus
+ * a clearance-checked aluminum flagpole flying the US flag — and for Revere High School,
+ * a signature Patriots rooftop clock pediment above the main School Street facade!
+ */
+function mountSchoolEntranceCampus(
+  parent: THREE.Group,
+  x: number,
+  z: number,
+  nx: number,
+  nz: number,
+  baseY: number,
+  buildingH: number,
+  frontLen: number,
+  br: string | undefined,
+  style: BrandStyle,
+  roadGrid: RoadClearanceGrid | undefined
+): void {
+  const portW = Math.min(Math.max(7.2, frontLen * 0.34), 12.6);
+  const portD = 2.35;
+  const portH = Math.min(Math.max(4.4, buildingH * 0.48), 5.6);
+
+  // Skip protruding portico only if literally touching curb (< 2.4m)
+  if (roadGrid && roadGrid.minCurbClearance(x + nx * (portD + 0.5), z + nz * (portD + 0.5)) < 2.2) {
+    return;
+  }
+
+  const holder = new THREE.Group();
+  holder.position.set(x + nx * 0.12, baseY, z + nz * 0.12);
+  holder.rotation.y = Math.atan2(nx, nz);
+
+  const stoneMat = solidMat(0xebe6da, 0.72, 0.04);
+  const graniteMat = solidMat(0x9ca3af, 0.82, 0.06);
+  const fasciaMat = solidMat(style.fasciaHex, 0.42, 0.18);
+  const goldTrimMat = solidMat(style.accentHex, 0.32, 0.48);
+  const entryGlassMat = createStorefrontGlassMaterial('#1e293b', '#e0f2fe', '#fef3c7', 4, true);
+
+  // Granite entry landing & steps
+  const step1 = new THREE.Mesh(new THREE.BoxGeometry(portW + 0.9, 0.32, portD + 0.8), graniteMat);
+  step1.position.set(0, 0.16, portD * 0.5 + 0.2);
+  const step2 = new THREE.Mesh(new THREE.BoxGeometry(portW + 0.4, 0.24, portD + 0.35), graniteMat);
+  step2.position.set(0, 0.44, portD * 0.5);
+  holder.add(step1, step2);
+
+  // Recessed illuminated school vestibule glass & double entry doors flush on facade
+  const vestW = portW * 0.76;
+  const vestH = Math.min(3.5, portH - 0.85);
+  const vestFrame = new THREE.Mesh(new THREE.BoxGeometry(vestW + 0.4, vestH + 0.3, 0.24), fasciaMat);
+  vestFrame.position.set(0, 0.56 + vestH * 0.5, 0.08);
+  const vestGlass = new THREE.Mesh(new THREE.PlaneGeometry(vestW, vestH), entryGlassMat);
+  vestGlass.position.set(0, 0.56 + vestH * 0.5, 0.22);
+  holder.add(vestFrame, vestGlass);
+
+  // 4 classical limestone columns supporting the portico canopy
+  const colH = portH - 0.56;
+  const colGeom = new THREE.CylinderGeometry(0.22, 0.26, colH, 10);
+  const colOffsets = [-portW * 0.44, -portW * 0.16, portW * 0.16, portW * 0.44];
+  for (const cxOff of colOffsets) {
+    const col = new THREE.Mesh(colGeom, stoneMat);
+    col.position.set(cxOff, 0.56 + colH * 0.5, portD - 0.35);
+    col.castShadow = true;
+    holder.add(col);
+  }
+
+  // Entablature roof slab + school-color frieze + gold cornice trim
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(portW + 0.6, 0.58, portD + 0.35), stoneMat);
+  slab.position.set(0, portH + 0.22, portD * 0.5);
+  slab.castShadow = true;
+  const frieze = new THREE.Mesh(new THREE.BoxGeometry(portW + 0.66, 0.24, portD + 0.4), fasciaMat);
+  frieze.position.set(0, portH + 0.52, portD * 0.5);
+  const goldStrip = new THREE.Mesh(new THREE.BoxGeometry(portW + 0.72, 0.12, portD + 0.44), goldTrimMat);
+  goldStrip.position.set(0, portH + 0.68, portD * 0.5);
+  holder.add(slab, frieze, goldStrip);
+
+  // Warm flanking wall lanterns
+  addWallLanterns(holder, vestW * 0.52, 2.75, 0.14);
+
+  // Signature Revere High School Patriots rooftop clock cupola pediment!
+  if (br === 'revere_high') {
+    const pedW = Math.min(portW * 1.15, 13.5);
+    const pedBox = new THREE.Mesh(new THREE.BoxGeometry(pedW, 2.2, 1.4), stoneMat);
+    pedBox.position.set(0, buildingH + 1.1, -0.5);
+    const pedCap = new THREE.Mesh(new THREE.BoxGeometry(pedW + 0.5, 0.32, 1.7), fasciaMat);
+    pedCap.position.set(0, buildingH + 2.3, -0.5);
+    const pedGold = new THREE.Mesh(new THREE.BoxGeometry(pedW + 0.58, 0.14, 1.76), goldTrimMat);
+    pedGold.position.set(0, buildingH + 2.5, -0.5);
+    const clockMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8dc,
+      emissive: 0xffe4a0,
+      emissiveIntensity: 0.75,
+      roughness: 0.3,
+    });
+    const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.16, 18), clockMat);
+    dial.rotation.x = Math.PI * 0.5;
+    dial.position.set(0, buildingH + 1.15, 0.22);
+    holder.add(pedBox, pedCap, pedGold, dial);
+  }
+
+  // Clearance-checked brushed-aluminum school flagpole + US flag on front lawn/plaza
+  const poleLocalX = portW * 0.5 + 2.6;
+  const poleLocalZ = 3.8;
+  const ry = holder.rotation.y;
+  const poleWX = holder.position.x + poleLocalX * Math.cos(ry) + poleLocalZ * Math.sin(ry);
+  const poleWZ = holder.position.z - poleLocalX * Math.sin(ry) + poleLocalZ * Math.cos(ry);
+  if (!roadGrid || roadGrid.minCurbClearance(poleWX, poleWZ) >= 3.0) {
+    const poleMat = solidMat(0xd1d5db, 0.28, 0.85);
+    const poleH = 8.8;
+    const poleBase = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.45, 10), graniteMat);
+    poleBase.position.set(poleLocalX, 0.225, poleLocalZ);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, poleH, 8), poleMat);
+    pole.position.set(poleLocalX, poleH * 0.5, poleLocalZ);
+    pole.castShadow = true;
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), goldTrimMat);
+    finial.position.set(poleLocalX, poleH + 0.1, poleLocalZ);
+    const flagMat = new THREE.MeshStandardMaterial({
+      map: getUsFlagTexture(),
+      roughness: 0.75,
+      side: THREE.DoubleSide,
+    });
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.18), flagMat);
+    flag.position.set(poleLocalX + 1.08, poleH - 0.68, poleLocalZ);
+    holder.add(poleBase, pole, finial, flag);
+  }
+
+  parent.add(holder);
+}
+
 /**
  * Builds a rich 3D architectural storefront entrance portal flush onto a multi-tenant shopping plaza wall
  * (e.g., Target arch + red spheres, Burlington red tower, CVS pediment, Bank of America Financial Center,
@@ -3659,19 +4536,31 @@ function mountPlazaTenantPortal(
                         ? '#f5edf4'
                         : br === 'verizon'
                           ? '#f0f1f3'
-                          : '#ece9e1';
+                          : br === 'planetfitness'
+                            ? '#3b1670'
+                            : br === 'staples'
+                              ? '#f4f0ec'
+                              : br === 'advanceauto'
+                                ? '#262930'
+                                : br === 'ninetynine'
+                                  ? '#183a26'
+                                  : '#ece9e1';
   const wallMat =
     br === 'cvs'
       ? createBrickMaterial('#8c3c32', '#5a2f28', 3, 2)
-      : br === 'harley'
+      : br === 'harley' || br === 'advanceauto'
         ? solidMat(0x22252a, 0.52, 0.35)
-        : createStuccoMaterial(wallColor, 0.74);
+        : br === 'planetfitness'
+          ? solidMat(0x4c1d95, 0.48, 0.16)
+          : br === 'ninetynine'
+            ? createBrickMaterial('#6e362c', '#47261f', 3, 2)
+            : createStuccoMaterial(wallColor, 0.74);
   const accentMat = solidMat(style.fasciaHex, 0.42, 0.18);
   const trimAccentMat = solidMat(style.accentHex, 0.4, 0.22);
   const glassMat = createStorefrontGlassMaterial(
-    br === 'target' ? '#cc0000' : br === 'harley' ? '#ea580c' : '#1f242c',
+    br === 'target' || br === 'staples' ? '#cc0000' : br === 'harley' ? '#ea580c' : br === 'planetfitness' ? '#5b21b6' : '#1f242c',
     '#f8fafc',
-    '#fef3c7',
+    br === 'planetfitness' ? '#fef08a' : '#fef3c7',
     4,
     true
   );
@@ -3701,6 +4590,14 @@ function mountPlazaTenantPortal(
       ball.castShadow = true;
       holder.add(ball);
     }
+  } else if (br === 'planetfitness') {
+    // Iconic vibrant yellow Judgement Free Zone cornice band & vertical purple/gold fins!
+    const pfYellow = solidMat(0xfacc15, 0.34, 0.18);
+    const topBand = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.6, 0.42, 1.76), pfYellow);
+    topBand.position.set(0, portalH + 0.52, 0.62);
+    const midBand = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.52, 0.28, 1.72), pfYellow);
+    midBand.position.set(0, 4.44, 0.64);
+    holder.add(topBand, midBand);
   } else if (br === 'harley') {
     const orangeBar = new THREE.Mesh(new THREE.BoxGeometry(portalW + 0.55, 0.34, 1.72), solidMat(0xf97316, 0.38, 0.22));
     orangeBar.position.set(0, 4.45, 0.62);
@@ -3920,7 +4817,14 @@ export function buildBrandedBuildings(parent: THREE.Group, roadGrid?: RoadCleara
           tn.br === 'rainbow' ||
           tn.br === 'snipes' ||
           tn.br === 'skechers' ||
-          tn.br === 'subway';
+          tn.br === 'subway' ||
+          tn.br === 'planetfitness' ||
+          tn.br === 'staples' ||
+          tn.br === 'stjeans' ||
+          tn.br === 'ninetynine' ||
+          tn.br === 'advanceauto' ||
+          tn.br === 'famousfootwear' ||
+          tn.br === 'mattressfirm';
         if (b.h < 13 && isPlazaAnchor) {
           mountPlazaTenantPortal(brandGroup, hit.x, hit.z, hit.nx, hit.nz, b.h, hit.maxW, label, tn.br, tStyle, baseY);
         } else {
@@ -3963,30 +4867,33 @@ export function buildBrandedBuildings(parent: THREE.Group, roadGrid?: RoadCleara
     const style = (br && BRAND_STYLES[br]) || (name ? getFallbackLocalStyle(name, b.bk) : null);
     if (!style) continue;
     const displayLabel =
-      br && BRAND_STYLES[br] && br !== 'pizzeria' && br !== 'buffet'
+      br && BRAND_STYLES[br] && br !== 'pizzeria' && br !== 'buffet' && br !== 'school'
         ? style.label
         : (name ?? style.label).toUpperCase();
 
+    const isSchoolBuilding = b.bk === 'school' || br === 'school' || br === 'revere_high' || br === 'ic_school';
     const isUpperSignBuilding =
       b.bk === 'hotel' ||
       b.bk === 'civic' ||
       b.bk === 'fire' ||
       b.bk === 'police' ||
-      b.bk === 'school' ||
+      isSchoolBuilding ||
       b.bk === 'church' ||
       b.bk === 'industrial' ||
       br === 'cityhall' ||
       br === 'library' ||
       br === 'fire' ||
       br === 'police' ||
-      br === 'school' ||
       br === 'church' ||
       br === 'springhill' ||
       br === 'hampton' ||
-      br === 'comfortinn';
+      br === 'comfortinn' ||
+      br === 'staybridge' ||
+      br === 'haaswellness' ||
+      br === 'oceanside';
 
     // Restaurants, cafes, bars, retail, pharmacies & banks inside multi-story mixed-use shells
-    // (e.g., Volare, Margaritas & Martinis, Revere beach pizzeria, Shirley Ave brick blocks)
+    // (e.g., Volare, Nick's Place, Margaritas & Martinis, Shirley Ave brick blocks)
     // get grounded street-level storefronts instead of floating upper-floor signs!
     if ((b.h >= 9.0 || b.a === 0) && !isUpperSignBuilding) {
       mountGroundFloorStorefront(
@@ -4034,9 +4941,44 @@ export function buildBrandedBuildings(parent: THREE.Group, roadGrid?: RoadCleara
         roadGrid,
         front.len
       );
+    } else if (isSchoolBuilding && b.h <= 16) {
+      mountSchoolEntranceCampus(
+        brandGroup,
+        front.mx,
+        front.mz,
+        front.nx,
+        front.nz,
+        baseY,
+        b.h,
+        front.len,
+        br,
+        style,
+        roadGrid
+      );
+      if (!b.ob || b.p.length > 4) {
+        const schoolSideEdges = edges
+          .filter((e) => e !== front && e.len >= 16)
+          .sort((a, b2) => b2.len - a.len)
+          .slice(0, 2);
+        for (const sideEdge of schoolSideEdges) {
+          mountFlushFacadeSign(
+            brandGroup,
+            sideEdge.mx,
+            baseY + signY,
+            sideEdge.mz,
+            sideEdge.nx,
+            sideEdge.nz,
+            Math.min(sideEdge.len * 0.65, signW * 0.88),
+            signH * 0.9,
+            displayLabel,
+            style,
+            false
+          );
+        }
+      }
     }
 
-    if (br && b.ob && b.h <= 14) {
+    if (br && b.ob && b.h <= 14 && !(isSchoolBuilding && b.p.length > 4)) {
       const [cx, cz, ux, uz, hl, hw] = b.ob;
       const g = new THREE.Group();
       g.position.set(cx, baseY, cz);
