@@ -489,7 +489,7 @@ export class PlayerOnFoot {
     this.humanActor = new RiggedHumanActor(
       'athlete_male',
       1.88,
-      { jerseyHex: '#1d4ed8', number: '23', accentHex: '#facc15', hideGlasses: true },
+      { jerseyHex: '#1d4ed8', number: '23', accentHex: '#facc15', shortsHex: '#1e3a8a', hideGlasses: true },
       this.body
     );
     this.root.add(this.humanActor.container);
@@ -1849,6 +1849,7 @@ export class PlayerOnFoot {
 
     const courtFloorY = (this.activeCourt?.y ?? 0) + 0.11;
     this.aiRig.root.position.set(this.aiX, courtFloorY + this.aiJumpY, this.aiZ);
+    this.aiHumanActor.heightOffFloor = this.aiJumpY;
     this.aiRig.root.rotation.y = -this.aiHeading;
     this.aiCourtRing.visible = true;
     this.aiCourtRing.position.set(this.aiX, courtFloorY + 0.015, this.aiZ);
@@ -2432,6 +2433,7 @@ export class PlayerOnFoot {
 
     // Sync root transform before updating actor & reading hand bone world positions
     this.root.position.set(this.x, this.y + this.jumpY, this.z);
+    this.humanActor.heightOffFloor = this.jumpY;
     this.root.rotation.y = -this.heading;
 
     if (this.humanActor.ready) {

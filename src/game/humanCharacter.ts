@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { matchStridePhase } from './locomotion';
 import { assetManager, LoadedGLB } from './assetManager';
+import { loadPerson, personMaterial, PersonId, useOldPeople } from './people';
 
 export type HumanVariant = 'male' | 'female' | 'athlete_male' | 'athlete_female';
 export type HumanAnimClipName =
@@ -65,6 +66,7 @@ const ANIM_URLS: Record<HumanAnimClipName, string> = {
   jump: './models/anims/jump.glb',
 };
 
+// Previous characters. Loaded only with ?people=old, or if one of the new people fails to load.
 const HUMAN_URLS = {
   male: './models/humans/rpm_male.glb',
   female: './models/humans/rpm_fem_tpose.glb',
@@ -74,6 +76,33 @@ const HUMAN_URLS = {
 let sharedClipMap: Partial<Record<HumanAnimClipName, THREE.AnimationClip>> = {};
 let sharedHumanPromise: Promise<void> | null = null;
 const jerseyTextureCache = new Map<string, THREE.CanvasTexture>();
+
+/**
+ * How far to straighten the back in clips that lean too much, in degrees. As recorded, the
+ * defensive slides bend the torso 65 degrees forward, strafing 45 and sprinting 33.
+ */
+const STRAIGHTEN_DEG: Partial<Record<HumanAnimClipName, number>> = {
+  def_left: 32,
+  def_right: 30,
+  run_strafe_left: 20,
+  run_strafe_right: 20,
+  run: 12,
+};
+const STRAIGHTEN_SHARE: Record<string, number> = { Spine: 0.45, Spine1: 0.33, Spine2: 0.22, Neck: -0.2 };
+
+function straightenBack(clip: THREE.AnimationClip, degrees: number): void {
+  const turn = new THREE.Quaternion();
+  const q = new THREE.Quaternion();
+  const sideways = new THREE.Vector3(1, 0, 0);
+  for (const track of clip.tracks) {
+    const share = STRAIGHTEN_SHARE[track.name.replace(/\.quaternion$/, '')];
+    if (share === undefined || !track.name.endsWith('.quaternion')) continue;
+    turn.setFromAxisAngle(sideways, THREE.MathUtils.degToRad(-degrees * share));
+    for (let k = 0; k < track.values.length; k += 4) {
+      q.fromArray(track.values, k).premultiply(turn).toArray(track.values, k);
+    }
+  }
+}
 
 /**
  * Strips horizontal (X, Z) root-motion drift from Hips.position tracks while keeping
@@ -101,25 +130,38 @@ function sanitizeInPlaceClip(raw: THREE.AnimationClip, name: string): THREE.Anim
   return clip;
 }
 
-/**
- * Preloads the realistic Ready Player Me human meshes (including multi-mesh PBR athlete_female)
- * + all 10 studio mocap clips once.
- */
+const FALLBACK_HUMAN: Record<HumanVariant, readonly [string, string]> = {
+  male: ['human_male', HUMAN_URLS.male],
+  athlete_male: ['human_male', HUMAN_URLS.male],
+  female: ['human_female', HUMAN_URLS.female],
+  athlete_female: ['human_athlete_female', HUMAN_URLS.athlete_female],
+};
+
+const DEFAULT_LOOK: Record<HumanVariant, PersonId> = {
+  male: 'ped_m3',
+  female: 'ped_f1',
+  athlete_male: 'kit_guard',
+  athlete_female: 'kit_wing',
+};
+
+// Hip height as a share of full height on the skeleton the mocap clips were recorded for
+const CLIP_HIP_RATIO = 1.02 / 1.84;
+
+/** Loads all 10 studio mocap clips once. People are loaded one by one as they are needed. */
 export function preloadHumanAssets(): Promise<void> {
   if (sharedHumanPromise) return sharedHumanPromise;
   sharedHumanPromise = (async () => {
     const animKeys = Object.keys(ANIM_URLS) as HumanAnimClipName[];
-    const [male, female, ...animAssets] = await Promise.all([
-      assetManager.loadGLB('human_male', HUMAN_URLS.male),
-      assetManager.loadGLB('human_female', HUMAN_URLS.female),
-      ...animKeys.map((k) => assetManager.loadGLB(`human_anim_${k}`, ANIM_URLS[k])),
-    ]);
-    void male;
-    void female;
+    const animAssets = await Promise.all(
+      animKeys.map((k) => assetManager.loadGLB(`human_anim_${k}`, ANIM_URLS[k]))
+    );
     for (let i = 0; i < animKeys.length; i++) {
       const a = animAssets[i];
       if (a && a.animations.length > 0) {
-        sharedClipMap[animKeys[i]] = sanitizeInPlaceClip(a.animations[0], animKeys[i]);
+        const clip = sanitizeInPlaceClip(a.animations[0], animKeys[i]);
+        const degrees = STRAIGHTEN_DEG[animKeys[i]];
+        if (degrees) straightenBack(clip, degrees);
+        sharedClipMap[animKeys[i]] = clip;
       }
     }
   })();
@@ -351,6 +393,19 @@ const _ikTgtLPos = new THREE.Vector3();
 const _ikTgtLPole = new THREE.Vector3();
 const _ikTgtLAim = new THREE.Vector3();
 const _ikTgtLPalm = new THREE.Vector3();
+// Zero-GC scratch objects for planting the feet
+const _legAnkleL = new THREE.Vector3();
+const _legAnkleR = new THREE.Vector3();
+const _legFootQL = new THREE.Quaternion();
+const _legFootQR = new THREE.Quaternion();
+const _legHip = new THREE.Vector3();
+const _legKnee = new THREE.Vector3();
+const _legAnkle = new THREE.Vector3();
+const _legTarget = new THREE.Vector3();
+const _legDir = new THREE.Vector3();
+const _legPole = new THREE.Vector3();
+const _legFrom = new THREE.Vector3();
+const _legTo = new THREE.Vector3();
 const _ikUpAxis = new THREE.Vector3(0, 1, 0);
 const _ikFwdAxis = new THREE.Vector3(0, 0, 1);
 
@@ -372,6 +427,8 @@ export class RiggedHumanActor {
   public ready = false;
   public rightHandBone: THREE.Bone | null = null;
   public leftHandBone: THREE.Bone | null = null;
+  /** How far a jump has lifted this person off the floor, in meters. The feet are only planted near 0. */
+  public heightOffFloor = 0;
 
   private variant: HumanVariant;
   private targetHeight: number;
@@ -389,6 +446,17 @@ export class RiggedHumanActor {
   private tgtRotX = new Float32Array(PoseBoneIdx.Count);
   private tgtRotY = new Float32Array(PoseBoneIdx.Count);
   private tgtRotZ = new Float32Array(PoseBoneIdx.Count);
+  private footBones: { left: THREE.Bone | null; right: THREE.Bone | null } = { left: null, right: null };
+  private plantW = 1;
+  // The clip's own rotation for every bone the poses touch, see restoreClipPose()
+  private clipQuats: THREE.Quaternion[] = [];
+  private clipHipsPos = new THREE.Vector3();
+  private posedLastFrame = false;
+  private restHipsY = 1;
+  private toeBones: { left: THREE.Bone | null; right: THREE.Bone | null } = { left: null, right: null };
+  private restAnkleY = 0.08;
+  private restToeY = 0.03;
+  private blendTimer = 0;
   private curHipsY = 0;
   private tgtHipsY = 0;
 
@@ -405,13 +473,18 @@ export class RiggedHumanActor {
   private curLeftPalmNormal = new THREE.Vector3(1, 0, 0);
 
   private fallbackToHide?: THREE.Object3D;
+  private look: PersonId;
+  /** Plays clips slightly faster on people with shorter legs, so their feet do not slide. */
+  private strideRate = 1;
 
   constructor(
     variant: HumanVariant,
     targetHeight: number,
     jerseyStyle?: JerseyStyle,
-    fallbackToHide?: THREE.Object3D
+    fallbackToHide?: THREE.Object3D,
+    look: PersonId = DEFAULT_LOOK[variant]
   ) {
+    this.look = look;
     this.variant = variant;
     this.targetHeight = targetHeight;
     this.jerseyStyle = jerseyStyle;
@@ -442,15 +515,11 @@ export class RiggedHumanActor {
 
   private async initAsync(): Promise<void> {
     await preloadHumanAssets();
-    const key =
-      this.variant === 'athlete_female'
-        ? 'human_athlete_female'
-        : this.variant === 'female'
-        ? 'human_female'
-        : 'human_male';
-    let loaded: LoadedGLB | null = assetManager.getCached(key);
-    if (!loaded && this.variant === 'athlete_female') {
-      loaded = await assetManager.loadGLB('human_athlete_female', HUMAN_URLS.athlete_female);
+    const personAsset = useOldPeople() ? null : await loadPerson(this.look);
+    let loaded: LoadedGLB | null = personAsset;
+    if (!loaded) {
+      const [key, url] = FALLBACK_HUMAN[this.variant];
+      loaded = assetManager.getCached(key) ?? (await assetManager.loadGLB(key, url));
     }
     if (!loaded) return;
 
@@ -464,7 +533,13 @@ export class RiggedHumanActor {
     const scale = size.y > 0.2 ? this.targetHeight / size.y : 1;
     clone.scale.setScalar(scale);
     clone.position.y = -box.min.y * scale;
-    // RPM avatars face +Z locally; rotate PI so local -Z matches our world forward (sin(h), -cos(h))
+    const restHips = clone.getObjectByName('Hips');
+    const hipRatio = restHips && size.y > 0.2 ? restHips.position.y / size.y : CLIP_HIP_RATIO;
+    this.restHipsY = hipRatio * this.targetHeight;
+    if (personAsset) {
+      this.strideRate = THREE.MathUtils.clamp(CLIP_HIP_RATIO / hipRatio, 0.85, 1.2);
+    }
+    // These characters face +Z locally; rotate PI so local -Z matches our world forward (sin(h), -cos(h))
     clone.rotation.y = Math.PI;
 
     const isMultiMesh = this.variant === 'athlete_female';
@@ -478,6 +553,16 @@ export class RiggedHumanActor {
         sm.castShadow = true;
         sm.receiveShadow = true;
         sm.frustumCulled = false; // prevents skinned bounds popping during jumps/dunks
+        if (personAsset) {
+          const style = this.jerseyStyle;
+          sm.material = personMaterial(this.look, sm.material as THREE.MeshStandardMaterial, {
+            shirt: style?.jerseyHex,
+            shorts: style?.shortsHex,
+            number: style?.number,
+            numberHex: style?.accentHex,
+          });
+          return;
+        }
         const mats = Array.isArray(sm.material) ? sm.material : [sm.material];
         const clonedMats = mats.map((rawMat) => {
           const mat = rawMat.clone() as THREE.MeshStandardMaterial;
@@ -583,9 +668,25 @@ export class RiggedHumanActor {
           case 'RightLeg':
             this.poseBones[PoseBoneIdx.RightLeg] = b;
             break;
+          case 'LeftFoot':
+            this.footBones.left = b;
+            break;
+          case 'RightFoot':
+            this.footBones.right = b;
+            break;
+          case 'LeftToeBase':
+            this.toeBones.left = b;
+            break;
+          case 'RightToeBase':
+            this.toeBones.right = b;
+            break;
         }
       }
     });
+
+    clone.updateMatrixWorld(true);
+    if (this.footBones.left) this.restAnkleY = _legAnkle.setFromMatrixPosition(this.footBones.left.matrixWorld).y;
+    if (this.toeBones.left) this.restToeY = _legAnkle.setFromMatrixPosition(this.toeBones.left.matrixWorld).y;
 
     this.container.add(clone);
 
@@ -760,6 +861,125 @@ export class RiggedHumanActor {
     handBone.updateWorldMatrix(false, true);
   }
 
+  private posedBone(i: number): THREE.Bone | null {
+    if (i < PoseBoneIdx.Count) return this.poseBones[i];
+    return i === PoseBoneIdx.Count ? this.footBones.left : this.footBones.right;
+  }
+
+  /**
+   * Undoes last frame's stance before the mixer runs. The mixer only writes a bone when the clip's
+   * value changes, so on a repeated mocap frame the stance would otherwise be added on top of
+   * itself and the limb would jerk for one frame.
+   */
+  private restoreClipPose(): void {
+    if (!this.posedLastFrame) return;
+    for (let i = 0; i < this.clipQuats.length; i++) this.posedBone(i)?.quaternion.copy(this.clipQuats[i]);
+    this.poseBones[PoseBoneIdx.Hips]?.position.copy(this.clipHipsPos);
+  }
+
+  private saveClipPose(): void {
+    for (let i = 0; i < PoseBoneIdx.Count + 2; i++) {
+      const bone = this.posedBone(i);
+      const q = (this.clipQuats[i] ??= new THREE.Quaternion());
+      if (bone) q.copy(bone.quaternion);
+    }
+    const hips = this.poseBones[PoseBoneIdx.Hips];
+    if (hips) this.clipHipsPos.copy(hips.position);
+    this.posedLastFrame = true;
+  }
+
+  /** Turns a bone so that the direction `from` (world space) points along `to`. */
+  private swingBone(bone: THREE.Bone, from: THREE.Vector3, to: THREE.Vector3): void {
+    _ikQSwing.setFromUnitVectors(from.normalize(), to.normalize());
+    bone.getWorldQuaternion(_ikQCur);
+    _ikQNewW.copy(_ikQSwing).multiply(_ikQCur);
+    bone.parent!.getWorldQuaternion(_ikQParent);
+    bone.quaternion.copy(_ikQParent.invert().multiply(_ikQNewW));
+    bone.updateWorldMatrix(false, true);
+  }
+
+  /**
+   * Sports stances bend the legs on top of the mocap clip, which on its own lifts the shoes off
+   * the floor or pushes them through it. This lowers the hips to suit the bend, then bends each
+   * knee so that both feet are back at the height and tilt the clip had them (`_legAnkle*`, `_legFootQ*`).
+   */
+  private plantFeet(weight: number): void {
+    const hips = this.poseBones[PoseBoneIdx.Hips];
+    const { left, right } = this.footBones;
+    if (weight < 0.002 || !hips?.parent || !left || !right) return;
+
+    hips.updateWorldMatrix(false, true);
+    const dl = _legAnkleL.y - _legAnkle.setFromMatrixPosition(left.matrixWorld).y;
+    const dr = _legAnkleR.y - _legAnkle.setFromMatrixPosition(right.matrixWorld).y;
+    const scale = Math.max(1e-4, hips.parent.matrixWorld.getMaxScaleOnAxis());
+    // Sink no more than 20 cm below the clip, and never into a full squat; the knees do the rest
+    const clipY = (hips.position.y - this.curHipsY) * scale;
+    const lowest = Math.max(clipY - 0.2, Math.min(clipY - 0.03, this.restHipsY * 0.74));
+    const wanted = hips.position.y * scale + Math.min(dl, dr) * 0.7 + Math.max(dl, dr) * 0.3;
+    const shift = (THREE.MathUtils.clamp(wanted, lowest, clipY + 0.02) - hips.position.y * scale) * weight;
+    hips.position.y += shift / scale;
+    hips.updateWorldMatrix(false, true);
+
+    for (let i = 0; i < 2; i++) {
+      const foot = i === 0 ? left : right;
+      const thigh = this.poseBones[i === 0 ? PoseBoneIdx.LeftUpLeg : PoseBoneIdx.RightUpLeg];
+      const shin = this.poseBones[i === 0 ? PoseBoneIdx.LeftLeg : PoseBoneIdx.RightLeg];
+      if (!thigh?.parent || !shin?.parent || !foot.parent) continue;
+      _legHip.setFromMatrixPosition(thigh.matrixWorld);
+      _legKnee.setFromMatrixPosition(shin.matrixWorld);
+      _legAnkle.setFromMatrixPosition(foot.matrixWorld);
+      const L1 = _legHip.distanceTo(_legKnee);
+      const L2 = _legKnee.distanceTo(_legAnkle);
+      _legTarget.copy(_legAnkle);
+      _legTarget.y += ((i === 0 ? _legAnkleL.y : _legAnkleR.y) - _legAnkle.y) * weight;
+
+      _legDir.subVectors(_legTarget, _legHip);
+      const dist = THREE.MathUtils.clamp(_legDir.length(), Math.abs(L1 - L2) + 0.03, (L1 + L2) * 0.998);
+      _legDir.normalize();
+      // Keep the knee pointing the way it already does; a straight leg bends toward the front
+      _legPole.subVectors(_legKnee, _legHip);
+      _legPole.addScaledVector(_legDir, -_legPole.dot(_legDir));
+      if (_legPole.lengthSq() < 4e-4) {
+        _legPole.set(0, 0, -1).applyQuaternion(this.container.getWorldQuaternion(_ikContainerQuat));
+        _legPole.addScaledVector(_legDir, -_legPole.dot(_legDir));
+      }
+      _legPole.normalize();
+      const cos = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+      _legTarget.copy(_legHip).addScaledVector(_legDir, dist);
+
+      _legFrom.subVectors(_legKnee, _legHip);
+      _legTo.copy(_legDir).multiplyScalar(cos).addScaledVector(_legPole, Math.sqrt(1 - cos * cos));
+      this.swingBone(thigh, _legFrom, _legTo);
+      _legKnee.setFromMatrixPosition(shin.matrixWorld);
+      _legFrom.setFromMatrixPosition(foot.matrixWorld).sub(_legKnee);
+      _legTo.subVectors(_legTarget, _legKnee);
+      this.swingBone(shin, _legFrom, _legTo);
+
+      foot.parent.getWorldQuaternion(_ikQParent);
+      _ikQNewLocal.copy(_ikQParent).invert().multiply(i === 0 ? _legFootQL : _legFootQR);
+      foot.quaternion.slerp(_ikQNewLocal, weight);
+      foot.updateWorldMatrix(false, true);
+    }
+  }
+
+  /** Blending two clips can average the legs into the ground, so raise the body until no shoe is below it. */
+  private liftOutOfFloor(): void {
+    const hips = this.poseBones[PoseBoneIdx.Hips];
+    if (!hips?.parent) return;
+    this.container.updateWorldMatrix(true, true);
+    const floorY = this.container.matrixWorld.elements[13] - this.heightOffFloor;
+    let low = 0;
+    for (const [bone, rest] of [
+      [this.footBones.left, this.restAnkleY],
+      [this.footBones.right, this.restAnkleY],
+      [this.toeBones.left, this.restToeY],
+      [this.toeBones.right, this.restToeY],
+    ] as const) {
+      if (bone) low = Math.min(low, bone.matrixWorld.elements[13] - rest - floorY);
+    }
+    if (low < -0.001) hips.position.y -= low / Math.max(1e-4, hips.parent.matrixWorld.getMaxScaleOnAxis());
+  }
+
   public update(input: RiggedHumanPoseInput): void {
     if (!this.ready || !this.mixer) return;
 
@@ -777,15 +997,18 @@ export class RiggedHumanActor {
           prevAct.crossFadeTo(nextAct, 0.18, false);
         }
         this.activeAnim = desired;
+        this.blendTimer = 0.25;
       }
     }
 
     const activeAction = this.actions[this.activeAnim];
     if (activeAction) {
-      activeAction.timeScale = input.animSpeed ?? 1.0;
+      activeAction.timeScale = (input.animSpeed ?? 1.0) * this.strideRate;
     }
 
+    this.restoreClipPose();
     this.mixer.update(input.dt);
+    this.saveClipPose();
 
     // 2. Reset target deltas to zero each frame, then author full-body sports kinetic chain.
     // Verified RPM/Mixamo bone axes:
@@ -1505,6 +1728,24 @@ export class RiggedHumanActor {
     const cy = this.curRotY;
     const cz = this.curRotZ;
 
+    // Note where the clip alone puts the feet, before the stance bends the legs
+    const inAir = pose === 'dunk' || input.anim === 'jump';
+    const plantTarget = inAir ? 0 : 1 - smoothstep01(0.02, 0.14, this.heightOffFloor);
+    this.plantW += (plantTarget - this.plantW) * (1 - Math.exp(-30 * dtClamped));
+    let legsPosed = pose !== 'none' || Math.abs(this.curHipsY) > 0.002;
+    for (let i = PoseBoneIdx.LeftUpLeg; i <= PoseBoneIdx.RightLeg && !legsPosed; i++) {
+      legsPosed = Math.abs(cx[i]) + Math.abs(cy[i]) + Math.abs(cz[i]) > 0.004;
+    }
+    const { left: footL, right: footR } = this.footBones;
+    const plant = legsPosed && this.plantW > 0.002 && footL !== null && footR !== null;
+    if (plant) {
+      this.container.updateWorldMatrix(true, true);
+      _legAnkleL.setFromMatrixPosition(footL!.matrixWorld);
+      _legAnkleR.setFromMatrixPosition(footR!.matrixWorld);
+      footL!.getWorldQuaternion(_legFootQL);
+      footR!.getWorldQuaternion(_legFootQR);
+    }
+
     this.curHipsY += (this.tgtHipsY - this.curHipsY) * alpha;
     const hips = this.poseBones[PoseBoneIdx.Hips];
     if (hips && Math.abs(this.curHipsY) > 0.0005) {
@@ -1521,6 +1762,10 @@ export class RiggedHumanActor {
       if (Math.abs(cy[i]) > 0.0005) bone.rotation.y += cy[i];
       if (Math.abs(cz[i]) > 0.0005) bone.rotation.z += cz[i];
     }
+
+    if (plant) this.plantFeet(this.plantW);
+    this.blendTimer = Math.max(0, this.blendTimer - input.dt);
+    if (!inAir && (plant || this.blendTimer > 0)) this.liftOutOfFloor();
 
     // 4. Smoothly interpolate & solve Analytical 2-Bone Arm IK (post-spine so shoulder origins are exact!)
     const ikAlpha = 1 - Math.exp(-ikBlendSpeed * dtClamped);
