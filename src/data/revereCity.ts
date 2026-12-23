@@ -381,6 +381,8 @@ const RAW_LANDMARKS: {
   lat: number;
   lng: number;
   preferMajor?: boolean;
+  /** Center of the building and the street it faces: the stop is placed so you can see its front. */
+  facing?: { x: number; z: number; road: string };
 }[] = [
   {
     id: 'revere-beach-blvd',
@@ -462,6 +464,7 @@ const RAW_LANDMARKS: {
     lat: 42.4084,
     lng: -71.0124,
     preferMajor: true,
+    facing: { x: -1477.2, z: 1297.2, road: 'Broadway' },
   },
   {
     id: 'library',
@@ -570,57 +573,63 @@ const RAW_LANDMARKS: {
     lat: 42.40732,
     lng: -71.00974,
     preferMajor: false,
+    facing: { x: -1190.8, z: 1356.1, road: 'Beach Street' },
   },
   {
     id: 'fire-hq-broadway',
     name: '🚒 Revere Fire HQ · Broadway',
     district: 'Broadway · Civic Center',
-    blurb: 'Red-brick Fire Department Headquarters with apparatus bays & hose tower',
+    blurb: 'Central Fire Station: three arched red doors and a corner lookout tower',
     lat: 42.41047,
     lng: -71.01248,
     preferMajor: true,
+    facing: { x: -1407.6, z: 1009.6, road: 'Broadway' },
   },
   {
     id: 'bianchis',
     name: "🍕 Bianchi's Pizza · Revere Beach",
     district: 'Oak Island · Revere Beach Blvd',
-    blurb: "Iconic neon-signed Bianchi's & Renzo's pizza stand on the boulevard",
+    blurb: "Beach pizza spot with a whitewashed brick front and sidewalk tables",
     lat: 42.42244,
     lng: -70.98478,
     preferMajor: true,
+    facing: { x: 860.7, z: -326.1, road: 'Revere Beach Boulevard' },
   },
   {
     id: 'st-anthony',
     name: "⛪ St. Anthony's · Revere St",
     district: 'Revere Street',
-    blurb: 'Buff-brick Romanesque church with Italian campanile bell tower',
+    blurb: 'Gray fieldstone church with a white rose window, tile roofs and bell tower',
     lat: 42.41821,
     lng: -71.00105,
     preferMajor: false,
+    facing: { x: -477, z: 161, road: 'Revere Street' },
   },
   {
     id: 'state-police-revere',
     name: '🚔 State Police Barracks A-5',
     district: 'Revere Beach Blvd · Wonderland',
-    blurb: 'Historic 1899 red-brick Colonial Revival Troop A-5 barracks overlooking Revere Beach',
+    blurb: 'Historic red-brick barracks with tile roofs and a square bell tower',
     lat: 42.41429,
     lng: -70.98950,
     preferMajor: true,
+    facing: { x: 472.5, z: 580.7, road: 'Revere Beach Boulevard' },
   },
   {
     id: 'kellys-roast-beef',
     name: "🥪 Kelly's Roast Beef · Est. 1951",
     district: 'Oak Island · Revere Beach Blvd',
-    blurb: "Original 1951 Revere Beach walk-up stand with iconic neon marquee & patio",
+    blurb: "Original 1951 walk-up stand with its shingled skirt roof and white oval sign",
     lat: 42.42351,
     lng: -70.98398,
     preferMajor: true,
+    facing: { x: 925.8, z: -445.2, road: 'Revere Beach Boulevard' },
   },
   {
     id: 'revere-bandstand',
     name: '🎶 Reinstein Bandstand · Beach',
     district: 'Revere Beach · Shirley Ave',
-    blurb: 'Octagonal granite & copper-domed oceanfront pavilion on the seawall promenade',
+    blurb: 'Eight-sided beach pavilion with slim iron posts and curled brackets',
     lat: 42.40727,
     lng: -70.99137,
     preferMajor: true,
@@ -629,19 +638,21 @@ const RAW_LANDMARKS: {
     id: 'revere-police-hq',
     name: '🛡️ Revere Police Headquarters',
     district: 'Beachmont · Revere Beach Pkwy',
-    blurb: 'Modern brick & limestone Police HQ with 2-story glass atrium & plaza flagpole',
+    blurb: 'Modern gray-panel and brick headquarters with three flagpoles out front',
     lat: 42.40169,
     lng: -70.99977,
     preferMajor: true,
+    facing: { x: -371.8, z: 1982.8, road: 'Revere Beach Parkway' },
   },
   {
     id: 'revere-post-office',
     name: '📮 Revere U.S. Post Office',
     district: 'Broadway · Civic Center',
-    blurb: 'Classical red-brick & limestone federal post office across from City Hall',
+    blurb: 'Old brick post office with white columns, a gable and a small copper-topped cupola',
     lat: 42.40864,
     lng: -71.01371,
     preferMajor: true,
+    facing: { x: -1517.1, z: 1209.7, road: 'Broadway' },
   },
   {
     id: 'suffolk-downs',
@@ -654,9 +665,63 @@ const RAW_LANDMARKS: {
   },
 ];
 
+/** True when the straight line from a to b passes through a building other than the one at b. */
+function viewBlocked(ax: number, az: number, bx: number, bz: number, near: BuildingData[]): boolean {
+  const side = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) => (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
+  for (const b of near) {
+    for (let i = 0; i < b.p.length; i++) {
+      const [cx, cz] = b.p[i];
+      const [dx, dz] = b.p[(i + 1) % b.p.length];
+      if (side(ax, az, bx, bz, cx, cz) * side(ax, az, bx, bz, dx, dz) < 0 && side(cx, cz, dx, dz, ax, az) * side(cx, cz, dx, dz, bx, bz) < 0) return true;
+    }
+  }
+  return false;
+}
+
+/** Spot on the named street, short of a building and pointed along the road, with the building in view. */
+function stopFacing(target: { x: number; z: number; road: string }): { x: number; z: number; heading: number } | null {
+  const near: BuildingData[] = [];
+  let own: BuildingData | null = null;
+  let ownDist = Infinity;
+  for (const b of REVERE_CITY.buildings) {
+    const d = Math.hypot((b.ob ? b.ob[0] : b.p[0][0]) - target.x, (b.ob ? b.ob[1] : b.p[0][1]) - target.z);
+    if (d > 110) continue;
+    near.push(b);
+    if (d < ownDist) [own, ownDist] = [b, d];
+  }
+  const others = near.filter((b) => b !== own);
+  let best: { x: number; z: number; heading: number } | null = null;
+  let bestScore = Infinity;
+  for (const road of REVERE_CITY.roads) {
+    if (road.n !== target.road) continue;
+    for (let i = 0; i + 1 < road.p.length; i++) {
+      const [ax, az] = road.p[i];
+      const [bx, bz] = road.p[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.5) continue;
+      for (let t = 0; t <= len; t += 4) {
+        const [x, z] = [ax + ((bx - ax) * t) / len, az + ((bz - az) * t) / len];
+        const [dx, dz] = [target.x - x, target.z - z];
+        const d = Math.hypot(dx, dz);
+        if (d < 26 || d > 105) continue;
+        for (const s of [1, -1]) {
+          const ahead = ((bx - ax) * s * dx + (bz - az) * s * dz) / (len * d);
+          const angle = Math.acos(Math.max(-1, Math.min(1, ahead))) * (180 / Math.PI);
+          if (angle > 50) continue;
+          const score = Math.abs(d - 46) + angle * 1.8 + (viewBlocked(x, z, target.x, target.z, others) ? 60 : 0);
+          if (score >= bestScore) continue;
+          bestScore = score;
+          best = { x, z, heading: Math.atan2((bx - ax) * s, -(bz - az) * s) };
+        }
+      }
+    }
+  }
+  return best;
+}
+
 export const REVERE_LANDMARKS: LandmarkStop[] = RAW_LANDMARKS.map((lm) => {
   const raw = latLngToWorld(lm.lat, lm.lng);
-  const snapped = snapToNearestRoad(raw.x, raw.z, lm.preferMajor ?? false);
+  const snapped = (lm.facing && stopFacing(lm.facing)) || snapToNearestRoad(raw.x, raw.z, lm.preferMajor ?? false);
   let heading = snapped.heading;
   if (lm.id === 'revere-beach-blvd' && Math.cos(heading) < 0) {
     heading += Math.PI;

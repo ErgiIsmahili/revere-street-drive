@@ -1002,8 +1002,8 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
     }
   } else if (spec.siding === 'brick') {
     // Realistic fine-scale New England running-bond brickwork (authentic masonry scale, never blocky!)
-    const bh = 6;
-    const bw = 15;
+    const bh = 4;
+    const bw = 11;
     ctx.fillStyle = '#9c9487'; // authentic weathered New England lime mortar
     ctx.fillRect(0, 0, size, size);
     const baseCol = new THREE.Color(spec.baseColor);
@@ -1015,14 +1015,14 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
         const cMix = baseCol.clone().lerp(accCol, t);
         const kiln = 0.84 + rand() * 0.28;
         cMix.multiplyScalar(kiln);
-        const bx = col * bw + offset + 1.0;
-        const by = row * bh + 1.0;
+        const bx = col * bw + offset + 0.5;
+        const by = row * bh + 0.5;
         ctx.fillStyle = `#${cMix.getHexString()}`;
-        ctx.fillRect(bx, by, bw - 1.8, bh - 1.8);
+        ctx.fillRect(bx, by, bw - 1.1, bh - 1.1);
         ctx.fillStyle = 'rgba(255,255,255,0.05)';
-        ctx.fillRect(bx, by, bw - 1.8, 1.0);
+        ctx.fillRect(bx, by, bw - 1.1, 0.8);
         ctx.fillStyle = 'rgba(0,0,0,0.10)';
-        ctx.fillRect(bx, by + bh - 2.8, bw - 1.8, 1.0);
+        ctx.fillRect(bx, by + bh - 1.9, bw - 1.1, 0.8);
       }
     }
   } else if (spec.siding === 'shingle') {
