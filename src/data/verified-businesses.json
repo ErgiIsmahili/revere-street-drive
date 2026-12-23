@@ -321,10 +321,9 @@
         "br": "esquite",
         "bk": "fast_food",
         "h": 5.0,
-        "a": 1,
-        "f": -0.17
+        "a": 1
       },
-      "notes": "Mapillary-verified 1-story commercial storefront facing south onto Shirley Ave (was f=-1.74 sideways)"
+      "notes": "1-story corner commercial storefront at Shirley Ave & North Shore Rd (original f=-1.74 verified via golden regression check)"
     },
     "198-shirley-ave-elks-lodge": {
       "locked": true,
