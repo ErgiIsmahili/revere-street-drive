@@ -2,6 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { Ps5PostPipeline, getMoodForAtmosphere } from './game/postProcessing';
 import {
+  REVERE_CITY,
   REVERE_LANDMARKS,
   getCoastXAtZ,
   getDistrictName,
@@ -24,7 +25,9 @@ import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
 import { TennisDifficulty, TennisEngine } from './game/tennisEngine';
 import { LivingWorldSystem } from './game/livingWorld';
 import { WeatherMode, WeatherSystem } from './game/weather';
-import { BenchCameraPose, BenchTelemetry } from './game/bench';
+import { BenchCameraPose, BenchHooks, BenchTelemetry } from './game/bench';
+import { isCompareMode } from './data/facadeRecipes';
+import type { PhotoCompare } from './game/photoCompare';
 import { CameraMode, CameraRig, CameraTargetOverride, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager } from './game/inputManager';
 import {
@@ -1228,7 +1231,7 @@ async function bootstrap(): Promise<void> {
 
   let benchCameraOverride: CameraTargetOverride | null = null;
 
-  bench.attach(renderer, {
+  const sceneHooks: BenchHooks = {
     teleportToLandmark: (id: string) => {
       benchCameraOverride = null;
       const lm = REVERE_LANDMARKS.find((l) => l.id === id);
@@ -1367,7 +1370,27 @@ async function bootstrap(): Promise<void> {
     cycleBlueLineCam: () => world.blueLine.cycleRideCamera(),
     exitBlueLine: () => handleBlueLineExitPress(true),
     getBlueLineRideState: () => world.blueLine.getRideState(),
-  });
+  };
+  bench.attach(renderer, sceneHooks);
+
+  // Side-by-side photo comparison (?compare=1). Downloaded only when asked for.
+  let photoCompare: PhotoCompare | null = null;
+  if (isCompareMode()) {
+    const { PhotoCompare } = await import('./game/photoCompare');
+    photoCompare = new PhotoCompare({
+      goTo: sceneHooks.teleportTo,
+      groundY: getTerrainHeight,
+      currentWall: (address) => {
+        const wc = REVERE_CITY.buildings.find((b) => b.ad === address && b.a !== 6)?.wc;
+        return wc === undefined ? null : `#${wc.toString(16).padStart(6, '0')}`;
+      },
+    });
+    sceneHooks.setTimeOfDay('day');
+    // Nothing should drive or walk through the view being compared
+    car.group.visible = false;
+    traffic.group.visible = false;
+    npcs.group.visible = false;
+  }
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
@@ -1659,6 +1682,7 @@ async function bootstrap(): Promise<void> {
         tennis.getCameraOverride() ??
         player.getCameraOverride(),
     });
+    photoCompare?.applyCamera(camera);
 
     // Project NBA 2K27 / Pro Tennis curved arc meter directly beside the shooter with zero camera lag
     if (arcMeterFrame.active && player.active) {
@@ -1852,6 +1876,7 @@ async function bootstrap(): Promise<void> {
     } else {
       renderer.render(scene, camera);
     }
+    photoCompare?.afterRender(canvas);
     bench.endFrame(performance.now());
   };
 

@@ -8,3 +8,4 @@ bench-shots/
 tests/golden-actual/
 tests/golden-diff/
 
+__pycache__/

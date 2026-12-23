@@ -14,6 +14,12 @@ import {
   snapToNearestRoad,
 } from '../data/revereCity';
 import {
+  applyFacadeRecipes,
+  flipForDoor,
+  isCompareMode,
+  loadRecipes,
+} from '../data/facadeRecipes';
+import {
   ADDRESS_DIGIT_CHARS,
   FACADE_STYLE_COUNT,
   PHOTO_TINT_BASE_LINEAR,
@@ -396,6 +402,7 @@ const PLAZA_STUCCO_BRANDS = new Set([
 ]);
 
 function pickFacadeStyle(b: BuildingData): number {
+  if (b.fx?.style !== undefined) return b.fx.style; // photo-matched recipe wins over the position hash
   const arch = b.a ?? 3;
   const col = b.c ?? 0;
   const br = b.br;
@@ -861,6 +868,7 @@ function appendBuildingArchitecture(
   const h = b.h;
   const arch = b.a ?? 3;
   const variant = b.c ?? 0;
+  const fx = b.fx;
   const isResidentialAtlas = styleIdx >= 14 && styleIdx <= 38;
   const isTwoHalfComm = isTwoHalfCommercialStyle(styleIdx);
   const roofRgb = hexToLinearRgb(b.rc ?? 0x585d63);
@@ -899,7 +907,10 @@ function appendBuildingArchitecture(
   }
 
   // Horizontally mirror ~50% of asymmetrical 1- and 2-story houses so neighboring homes never clone door/window sides
-  const flipFront = isResidentialAtlas && arch !== 2 && styleIdx !== 25 && (bHash & 1) === 1;
+  const canFlipFront = isResidentialAtlas && arch !== 2 && styleIdx !== 25;
+  const flipFront =
+    canFlipFront &&
+    flipForDoor(getStyleDoorOffsetRatio(styleIdx), fx?.door, (bHash & 1) === 1);
 
   const faceDirX = b.f !== undefined ? Math.sin(b.f) : 0;
   const faceDirZ = b.f !== undefined ? Math.cos(b.f) : 1;
@@ -1241,7 +1252,7 @@ function appendBuildingArchitecture(
       // CLASSIC REVERE TRIPLE-DECKER: 3 realistic, non-blocky Greater Boston architectural variants (ZERO pixel stick scaffolding!)
       const isRightEntry = styleIdx === 37;
       const isCenterEntry = styleIdx === 38;
-      const tdVariant = bHash % 3;
+      const tdVariant = fx?.entry ?? bHash % 3;
       const hasBay = !isCenterEntry && len >= 6.8;
 
       if (tdVariant === 0) {
@@ -1410,9 +1421,10 @@ function appendBuildingArchitecture(
         appendOrientedBox(wallBuf, bmx + nx * (bayD * 0.5), 0.60, bmz + nz * (bayD * 0.5), tx, tz, nx, nz, bayW, h - 0.95, bayD, wallRgb, bayUv);
         appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, bmx, bmz, tx, tz, nx, nz, bayW, bayD, h - 0.35, 0.32, roofRgb);
       }
-    } else if (arch === 3) {
+    } else if (arch === 3 || (fx?.entry !== undefined && (arch === 4 || arch === 7))) {
+      // Capes and ranches with a recipe use this wider set of entries too
       // COLONIAL / TWO-FAMILY: 5 distinct, realistic New England residential entries (ZERO pixel stick scaffolding or red-brick cubes!)
-      const entryStyle = (bHash >> 1) % 5;
+      const entryStyle = fx?.entry ?? (bHash >> 1) % 5;
       if (entryStyle === 0) {
         // 0: Classic Gabled Entry Portico + Slim 0.10m Columns + Graded Concrete Steps & Black Wrought-Iron Handrails
         const stoW = Math.min(len * 0.30, 2.25);
@@ -1538,7 +1550,8 @@ function appendBuildingArchitecture(
             bayTop - 0.53,
             bayD,
             wallRgb,
-            [0.77, 0.08, 0.98, 0.48]
+            // One-story fronts fill the whole texture height, so sample the band this bay really covers
+            h < 5.9 ? [0.77, 0.53 / h, 0.98, bayTop / h] : [0.77, 0.08, 0.98, 0.48]
           );
           appendSlopedShedRoof(pitchedRoofBuf, trimPorchBuf, bmx, bmz, tx, tz, nx, nz, bayW, bayD, bayTop, 0.30, roofRgb);
         }
@@ -1641,11 +1654,13 @@ function appendBuildingArchitecture(
   }
 
   // 3. VARIED NEW ENGLAND ROOFS (Gable, Hip, Twin-Dormer Cape, and Flat with Bracketed Cornice)
-  const wantsPitched =
-    arch === 3 || arch === 4 || arch === 6 || arch === 7 || (arch === 2 && (bHash2 % 3) !== 0);
+  const wantsPitched = fx?.roof
+    ? fx.roof !== 'flat'
+    : arch === 3 || arch === 4 || arch === 6 || arch === 7 || (arch === 2 && (bHash2 % 3) !== 0);
   // Real Revere mix: ~40% of colonials/ranches/triple-deckers have 4-sided hip roofs instead of gables!
-  const wantsHipRoof =
-    wantsPitched &&
+  const wantsHipRoof = fx?.roof
+    ? fx.roof === 'hip'
+    : wantsPitched &&
     ((arch === 7 && (bHash2 & 1) === 0) ||
       (arch === 3 && (bHash2 % 3) === 1) ||
       (arch === 2 && (bHash2 % 3) === 1));
@@ -1736,11 +1751,14 @@ function appendBuildingArchitecture(
       appendTri(wallBuf, gB, gC, gR1, wallRgb, [ocx, h, ocz], gableUv);
 
       // Authentic windowed gabled Cape Cod / Colonial roof dormers facing the street (zero blank white cubes!)
-      if ((arch === 4 || (arch === 3 && (bHash2 % 4) === 0)) && hl >= 4.2 && hw >= 3.0) {
+      const wantsDormers =
+        fx?.dormers !== undefined ? fx.dormers > 0 : arch === 4 || (arch === 3 && (bHash2 % 4) === 0);
+      if (wantsDormers && hl >= 4.2 && hw >= 3.0) {
         const sideSign = vx * faceDirX + vz * faceDirZ >= 0 ? 1 : -1;
         const dnx = vx * sideSign;
         const dnz = vz * sideSign;
-        const dormerOffsets = arch === 4 && hl >= 5.2 ? [-hl * 0.42, hl * 0.42] : [0];
+        const wantsPair = fx?.dormers !== undefined ? fx.dormers === 2 : arch === 4 && hl >= 5.2;
+        const dormerOffsets = wantsPair ? [-hl * 0.42, hl * 0.42] : [0];
         const dormerH = Math.min(1.55, Math.max(1.05, ridgeH * 0.56));
         for (const uOff of dormerOffsets) {
           const dmx = ocx + ux * uOff + vx * (hw * 0.46 * sideSign);
@@ -1768,7 +1786,7 @@ function appendBuildingArchitecture(
     }
 
     // Real 3D Massachusetts red-brick chimney with concrete crown cap & dark flue pipe (not a bare rectangle!)
-    if ((arch === 3 || arch === 4 || arch === 7) && (bHash2 % 3) !== 2) {
+    if (fx?.chimney ?? ((arch === 3 || arch === 4 || arch === 7) && (bHash2 % 3) !== 2)) {
       const chSide = (bHash2 & 2) === 0 ? 1 : -1;
       const chimX = ocx + ux * (hl * 0.34 * chSide) + vx * (hw * 0.24);
       const chimZ = ocz + uz * (hl * 0.34 * chSide) + vz * (hw * 0.24);
@@ -5345,6 +5363,8 @@ export async function buildRevereWorld(
 ): Promise<CityWorld> {
   // Register level graded terrace pads for all sports courts & Della Russo Stadium BEFORE displacing terrain or placing buildings/roads!
   registerSportsTerracePads();
+  // Photo-matched house fronts must be in place before any builder reads the building list
+  applyFacadeRecipes(REVERE_CITY.buildings, loadRecipes(isCompareMode()));
   const group = new THREE.Group();
   const { worldW, worldD } = REVERE_CITY.meta;
 
