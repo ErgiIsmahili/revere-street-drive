@@ -46,7 +46,7 @@
     "388-broadway-volare": {
       "locked": true,
       "verifiedAt": "2026-12-23",
-      "source": "streetview",
+      "source": "mapillary",
       "corridor": "broadway",
       "anchorId": "broadway-city-hall",
       "match": {
@@ -58,10 +58,115 @@
         "n": "Volare Restaurant & Bar",
         "br": "volare",
         "bk": "restaurant",
-        "h": 11.8,
-        "a": 1
+        "h": 5.2,
+        "a": 1,
+        "f": 1.11,
+        "wc": 14999508
       },
-      "notes": "Downtown Broadway brick storefront block housing Volare Restaurant & Bar"
+      "notes": "Mapillary-verified 1-story cream stucco corner restaurant (was inflated 11.8m brick block hiding Fire HQ tower behind it)"
+    },
+    "330-broadway-santander": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "broadway",
+      "anchorId": "broadway-city-hall",
+      "match": {
+        "address": "330 Broadway",
+        "centroid": [-1478.9, 1167.9],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "Santander Bank",
+        "br": "santander",
+        "bk": "bank",
+        "h": 5.0,
+        "a": 1,
+        "f": 1.13,
+        "wc": 10175559
+      },
+      "notes": "Mapillary-verified 1-story warm red-brick bank facing Broadway (fixed backwards facing f=-0.90 -> 1.13)"
+    },
+    "334-broadway-retail-strip": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "broadway",
+      "anchorId": "broadway-city-hall",
+      "match": {
+        "address": "Broadway",
+        "centroid": [-1473.4, 1136.2],
+        "maxDistM": 15
+      },
+      "override": {
+        "h": 5.0,
+        "a": 1,
+        "c": 2,
+        "f": 1.13,
+        "wc": 13684424
+      },
+      "notes": "Mapillary-verified 1-story light-gray stucco Flowers/retail strip north of 330 Broadway (was inflated 14.5m)"
+    },
+    "333-broadway-corner-brick": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "broadway",
+      "anchorId": "broadway-city-hall",
+      "match": {
+        "address": "Broadway",
+        "centroid": [-1427.6, 1154.4],
+        "maxDistM": 15
+      },
+      "override": {
+        "h": 8.4,
+        "a": 1,
+        "c": 1,
+        "f": -2.01,
+        "wc": 6442308
+      },
+      "notes": "Mapillary-verified 2-story dark-brown brick corner storefront on east side of Broadway (was inflated 14.5m)"
+    },
+    "325-broadway-retail-strip": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "broadway",
+      "anchorId": "broadway-city-hall",
+      "match": {
+        "address": "Broadway",
+        "centroid": [-1445.1, 1194.2],
+        "maxDistM": 15
+      },
+      "override": {
+        "h": 4.8,
+        "a": 1,
+        "c": 2,
+        "f": -2.01,
+        "wc": 14341580
+      },
+      "notes": "Mapillary-verified 1-story cream storefront strip (Mai's Nail Salon) on east side of Broadway (was inflated 10.5m)"
+    },
+    "118-broadway-murrays": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "broadway",
+      "match": {
+        "address": "118;122 Broadway",
+        "centroid": [-1711.7, 1570.2],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "Murray's Tavern",
+        "br": "murrays",
+        "bk": "restaurant",
+        "h": 4.8,
+        "a": 1,
+        "f": 0.87,
+        "wc": 6043186
+      },
+      "notes": "Mapillary-verified 1-story dark burgundy brick tavern facing Broadway (fixed backwards facing f=-1.45 -> 0.87)"
     },
     "179-beach-st-library": {
       "locked": true,
@@ -263,7 +368,7 @@
     "410-revere-beach-blvd-kellys": {
       "locked": true,
       "verifiedAt": "2026-12-23",
-      "source": "streetview",
+      "source": "mapillary",
       "corridor": "revere-beach",
       "anchorId": "kellys-oak-island",
       "match": {
@@ -276,9 +381,10 @@
         "br": "kellys",
         "bk": "fast_food",
         "h": 6.4,
-        "a": 1
+        "a": 1,
+        "f": 1.06
       },
-      "notes": "Original 1951 Kelly's Roast Beef walk-up stand on Revere Beach Blvd"
+      "notes": "Original 1951 Kelly's Roast Beef walk-up stand facing Revere Beach Blvd & ocean (fixed facing f=-1.19 -> 1.06)"
     }
   }
 }

@@ -27,6 +27,7 @@ export interface VerifiedBusinessOverrideFields {
   h?: number;
   floors?: number;
   a?: number;
+  c?: number;
   f?: number;
   facing?: number | CardinalFacing;
   ad?: string;
@@ -131,6 +132,7 @@ export function normalizeOverrideToPatch(
     patch.h = Math.round((ov.floors * 3.4 + 1.4) * 10) / 10;
   }
   if (ov.a !== undefined) patch.a = ov.a;
+  if (ov.c !== undefined) patch.c = ov.c;
   if (ov.f !== undefined) {
     patch.f = ov.f;
   } else if (ov.facing !== undefined) {

@@ -425,6 +425,9 @@ function pickFacadeStyle(b: BuildingData): number {
 
   // 3. Commercial, Chains, Plazas & Storefronts — strictly match 1-story vs multi-story!
   if (arch === 1) {
+    if (br === 'santander') return 39; // 330 Broadway: 1-story warm red-brick bank
+    if (br === 'volare') return 6; // 388 Broadway: 1-story crisp cream/off-white stucco corner restaurant
+    if (br === 'rodeway') return 11; // 309 American Legion Hwy: 2-story warm red-brick motel
     if (br && MODERN_DARK_BRANDS.has(br)) return 7; // Dark slate & cedar wood-slat modern commercial
     if (br && PLAZA_STUCCO_BRANDS.has(br)) return 6; // Northgate / Squire Rd cream EIFS plaza stucco
     if (b.tn && b.tn.length >= 2) return 6; // Multi-tenant shopping center plaza
@@ -447,6 +450,7 @@ function pickFacadeStyle(b: BuildingData): number {
 
   // 4. Brick Apartments & Multi-Unit Buildings (3 distinct masonry styles!)
   if (arch === 5) {
+    if (br === 'rodeway') return 11; // 309 American Legion Hwy: 2-story red-brick motel
     if (bk === 'hotel') return 1;
     const aptStyles = [11, 12, 3, 11, 12];
     return aptStyles[hHash % aptStyles.length];
