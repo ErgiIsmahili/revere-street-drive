@@ -3,6 +3,7 @@ import { BuiltTennisCourt } from './parksAndCourts';
 import { DrivingAudio } from './audio';
 import { CameraTargetOverride } from './cameraRig';
 import { OnFootInputs, PlayerOnFoot } from './playerOnFoot';
+import { pickLocomotion } from './locomotion';
 import { HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
 
 export type TennisDifficulty = 'rally' | 'casual' | 'pro';
@@ -44,6 +45,12 @@ const BALL_RADIUS = 0.068; // Slightly oversized optic yellow for crisp 3D visib
 const DOUBLES_ALLEY_W = 1.37; // Exact ITF doubles alley width painted in parksAndCourts.ts
 const SERVICE_LINE_X = 6.40;  // Exact ITF service line distance from net painted in parksAndCourts.ts
 const _tennisHandScratch = new THREE.Vector3();
+
+/** First to 6 games by 2, or 7-6 after a tiebreak. */
+function isSetOver(a: number, b: number): boolean {
+  const most = Math.max(a, b);
+  return (most >= 6 && Math.abs(a - b) >= 2) || most === 7;
+}
 
 function buildTennisRacket(frameHex: number): THREE.Group {
   const g = new THREE.Group();
@@ -223,6 +230,9 @@ export class TennisEngine {
   private isServeBall = false;
   private serveSide: 1 | -1 = 1; // 1 = deuce (+lz), -1 = ad (-lz)
   private faultCount = 0;
+  private serveClippedNet = false;
+  private playerLocoAnim: HumanAnimClipName = 'idle';
+  private aiLocoAnim: HumanAnimClipName = 'idle';
 
   // Player & AI court-local positions, smooth velocity inertia & dedicated tennis lunge state
   private plx = -10.4;
@@ -543,13 +553,15 @@ export class TennisEngine {
     }
   }
 
-  private setupServe(): void {
+  /** keepFault: the last serve missed, so this is the second serve of the same point. */
+  private setupServe(keepFault = false): void {
     if (!this.activeCourt) return;
     const halfLen = this.activeCourt.length * 0.5;
     const singlesHalfW = Math.max(2.6, this.activeCourt.width * 0.5 - DOUBLES_ALLEY_W);
     const serveSide: 1 | -1 = (this.playerPoints + this.aiPoints) % 2 === 0 ? 1 : -1;
     this.serveSide = serveSide;
-    this.faultCount = 0;
+    if (!keepFault) this.faultCount = 0;
+    this.serveClippedNet = false;
     this.rallyCount = 0;
     this.charging = false;
     this.chargePower = 0;
@@ -655,6 +667,7 @@ export class TennisEngine {
   private awardPoint(winner: 'player' | 'ai', reason: string): void {
     this.phase = 'point_over';
     this.phaseTimer = 1.65;
+    this.faultCount = 0;
     this.charging = false;
     this.aimReticle.visible = false;
     this.bounceMarker.visible = false;
@@ -683,12 +696,14 @@ export class TennisEngine {
       this.aiPoints++;
     }
 
-    // Check game win (>=4 points & lead by 2)
+    // Check game win: 4 points (7 in a tiebreak) and a lead of 2
+    const tiebreak = this.isTiebreak();
+    const needed = tiebreak ? 7 : 4;
     let gameWonBy: 'player' | 'ai' | null = null;
-    if (this.playerPoints >= 4 && this.playerPoints - this.aiPoints >= 2) {
+    if (this.playerPoints >= needed && this.playerPoints - this.aiPoints >= 2) {
       this.playerGames++;
       gameWonBy = 'player';
-    } else if (this.aiPoints >= 4 && this.aiPoints - this.playerPoints >= 2) {
+    } else if (this.aiPoints >= needed && this.aiPoints - this.playerPoints >= 2) {
       this.aiGames++;
       gameWonBy = 'ai';
     }
@@ -697,7 +712,7 @@ export class TennisEngine {
       this.playerPoints = 0;
       this.aiPoints = 0;
       this.server = this.server === 'player' ? 'ai' : 'player';
-      if (this.playerGames >= 6 || this.aiGames >= 6) {
+      if (isSetOver(this.playerGames, this.aiGames)) {
         this.setCallout(
           gameWonBy === 'player'
             ? `🏆 SET YOU! (${this.playerGames}-${this.aiGames})`
@@ -717,13 +732,50 @@ export class TennisEngine {
         );
       }
     } else {
-      const pLbl = formatTennisPoints(this.playerPoints, this.aiPoints);
-      const aLbl = formatTennisPoints(this.aiPoints, this.playerPoints);
+      // In a tiebreak the serve changes hands after the first point, then every two
+      if (tiebreak && (this.playerPoints + this.aiPoints) % 2 === 1) {
+        this.server = this.server === 'player' ? 'ai' : 'player';
+      }
+      const pLbl = this.pointLabel('player');
+      const aLbl = this.pointLabel('ai');
       const scoreText =
-        this.playerPoints >= 3 && this.aiPoints >= 3 && this.playerPoints === this.aiPoints
+        !tiebreak && this.playerPoints >= 3 && this.aiPoints >= 3 && this.playerPoints === this.aiPoints
           ? 'DEUCE'
           : `${pLbl}-${aLbl}`;
       this.setCallout(`${reason} · ${scoreText}`, winner === 'player' ? '#bef264' : '#fca5a5', 1.6);
+    }
+  }
+
+  private isTiebreak(): boolean {
+    return this.playerGames === 6 && this.aiGames === 6;
+  }
+
+  private pointLabel(who: 'player' | 'ai'): string {
+    const [mine, theirs] =
+      who === 'player' ? [this.playerPoints, this.aiPoints] : [this.aiPoints, this.playerPoints];
+    return this.isTiebreak() ? String(mine) : formatTennisPoints(mine, theirs);
+  }
+
+  /**
+   * Turns the AI's next shot into a miss: into the net, long, or wide. Call after launching.
+   * Rushed, stretched players miss into the net or wide more than they hit long.
+   */
+  private spoilAiShot(halfLen: number, singlesHalfW: number): void {
+    const effG = TENNIS_GRAVITY + this.ballSpin * 2.15;
+    const roll = Math.random();
+    if (roll < 0.45) {
+      const tNet = this.blx / Math.max(1, -this.bvx);
+      const netY = 0.45 + Math.random() * 0.4;
+      this.bvy = (netY - this.by + 0.5 * effG * tNet * tNet) / Math.max(0.1, tNet);
+      return;
+    }
+    const pred = this.predictLanding();
+    if (!pred) return;
+    if (roll < 0.75) {
+      this.bvx = -(halfLen + 0.35 + Math.random() * 1.1 + this.blx) / pred.t;
+    } else {
+      const side = pred.lz >= 0 ? 1 : -1;
+      this.bvz = (side * (singlesHalfW + 0.3 + Math.random() * 0.8) - this.blz) / pred.t;
     }
   }
 
@@ -979,6 +1031,7 @@ export class TennisEngine {
 
     const incomingSide: 1 | -1 = this.blz >= this.plz ? 1 : -1;
     let pAnim: HumanAnimClipName = 'idle';
+    let pAnimSpeed = 1.35;
     let pPose: SportsPoseMode = 'tennis_ready';
     let pPhase = 0;
     let pSide: 1 | -1 = this.playerSwingSide;
@@ -986,20 +1039,11 @@ export class TennisEngine {
       pAnim = 'run';
       pPose = 'tennis_lunge';
       pSide = incomingSide;
-    } else if (playerMoveSpeed > 0.35) {
-      // Player is on -X side facing +X net: retreating means pvx < 0
-      if (this.pvx < -0.8 && Math.abs(this.pvx) >= Math.abs(this.pvz) * 0.75) {
-        pAnim = 'run_back';
-      } else if (Math.abs(this.pvz) > Math.abs(this.pvx) * 1.1) {
-        if (Math.abs(this.pvz) > 4.2) {
-          pAnim = this.pvz < 0 ? 'run_strafe_left' : 'run_strafe_right';
-        } else {
-          pAnim = this.pvz < 0 ? 'def_left' : 'def_right';
-        }
-      } else {
-        pAnim = playerMoveSpeed > 6.8 ? 'run' : 'jog';
-      }
+    } else {
+      // Player is on -X side facing the +X net, so +Z is to the right
+      ({ anim: pAnim, animSpeed: pAnimSpeed } = pickLocomotion(this.pvx, this.pvz, this.playerLocoAnim));
     }
+    this.playerLocoAnim = pAnim;
     if (this.playerServeAnimTimer > 0) {
       pPose = 'tennis_serve';
       pPhase = 0.52 + (1 - this.playerServeAnimTimer / 0.36) * 0.48;
@@ -1025,7 +1069,7 @@ export class TennisEngine {
     }
     player.setExternalSportsPose({
       anim: pAnim,
-      animSpeed: playerMoveSpeed > 0.35 ? THREE.MathUtils.clamp(playerMoveSpeed / 5.5, 0.85, 1.35) : 0.9,
+      animSpeed: pAnimSpeed,
       sportsPose: pPose,
       posePhase: pPhase,
       posePower: this.chargePower,
@@ -1140,7 +1184,12 @@ export class TennisEngine {
         const aiSrvMinZ = this.serveSide > 0 ? 0.45 : -(singlesHalfW - 0.45);
         const aiSrvMaxZ = this.serveSide > 0 ? singlesHalfW - 0.45 : -0.45;
         const targetZ = THREE.MathUtils.lerp(aiSrvMinZ, aiSrvMaxZ, 0.25 + Math.random() * 0.55);
-        const targetX = -(SERVICE_LINE_X * (this.difficulty === 'pro' ? 0.86 : 0.74));
+        // First serves are riskier than second serves, as in real play
+        const missChance = this.faultCount === 1 ? 0.04 : this.difficulty === 'pro' ? 0.22 : 0.3;
+        const missesServe = Math.random() < missChance;
+        const targetX = missesServe
+          ? -(SERVICE_LINE_X + 0.35 + Math.random() * 0.9)
+          : -(SERVICE_LINE_X * (this.difficulty === 'pro' ? 0.86 : 0.74));
         this.by = 2.2;
         this.launchTennisBall(
           targetX,
@@ -1294,21 +1343,22 @@ export class TennisEngine {
     } else if (this.phase === 'point_over') {
       this.phaseTimer -= dt;
       if (this.phaseTimer <= 0) {
-        this.setupServe();
+        this.setupServe(this.faultCount === 1);
       }
     }
 
     // 3. Substepped 3D Tennis Ball Physics + Magnus Spin + Net-Tape + Exact ITF Line Calls
     if (this.phase === 'rally') {
-      const substeps = 4;
+      const substeps = Math.max(4, Math.ceil(dt * 240));
       const subDt = dt / substeps;
       for (let s = 0; s < substeps; s++) {
         const prevLx = this.blx;
         const effG = TENNIS_GRAVITY + this.ballSpin * 2.15;
-        this.bvy -= effG * subDt;
+        // Exact under constant gravity, so shots land where they were aimed at any frame rate
         this.blx += this.bvx * subDt;
-        this.by += this.bvy * subDt;
+        this.by += this.bvy * subDt - 0.5 * effG * subDt * subDt;
         this.blz += this.bvz * subDt;
+        this.bvy -= effG * subDt;
 
         // Net plane crossing at lx = 0
         if ((prevLx < 0 && this.blx >= 0) || (prevLx > 0 && this.blx <= 0)) {
@@ -1336,7 +1386,7 @@ export class TennisEngine {
               this.bvy = Math.max(1.2, this.bvy + 0.8);
               this.crossedNetSinceHit = true;
               if (this.isServeBall) {
-                this.setCallout('LET — REPLAY SERVE!', '#38bdf8', 1.3);
+                this.serveClippedNet = true; // a let only if it still lands in; decided at the bounce
               } else {
                 this.setCallout('NET CORD!', '#fbbf24', 0.9);
               }
@@ -1406,6 +1456,12 @@ export class TennisEngine {
                 const winner = this.lastHitter === 'player' ? 'ai' : 'player';
                 this.awardPoint(winner, this.isServeBall ? 'DOUBLE FAULT!' : 'OUT!');
               }
+              break;
+            }
+            if (this.isServeBall && this.serveClippedNet) {
+              this.setCallout('LET — REPLAY SERVE!', '#38bdf8', 1.3);
+              this.phase = 'point_over';
+              this.phaseTimer = 1.1;
               break;
             }
           } else if (this.bouncesSinceHit >= 2) {
@@ -1529,6 +1585,15 @@ export class TennisEngine {
         this.aiSwingTimer = 0.34;
         this.aiSwingSide = this.blz <= this.alz ? 1 : -1;
         this.rallyCount++;
+        // How much trouble the shot gave the AI: reaching, running, pace, and a low slice
+        const strain = THREE.MathUtils.clamp(
+          0.4 * (distBall / reach) ** 2 +
+            0.35 * Math.min(1, moveRate / aiSpeed) +
+            0.25 * THREE.MathUtils.clamp((Math.abs(this.bvx) - 7) / 7, 0, 1) +
+            (this.ballSpin < 0 ? 0.12 : 0),
+          0,
+          1
+        );
         let retX = -(halfLen * 0.62);
         let retZ = 0;
         let retStyle: ShotStyle = 'topspin';
@@ -1561,6 +1626,13 @@ export class TennisEngine {
           }
         }
         this.launchTennisBall(retX, retZ, retStyle, retPower, 'ai', false);
+        // Rally mode is for practice, so the AI keeps the ball in play there
+        if (this.difficulty !== 'rally') {
+          const [steady, pressured] = this.difficulty === 'pro' ? [0.02, 0.5] : [0.05, 0.65];
+          if (Math.random() < steady + pressured * strain * strain) {
+            this.spoilAiShot(halfLen, Math.max(2.6, halfWid - DOUBLES_ALLEY_W));
+          }
+        }
       }
     }
 
@@ -1572,21 +1644,9 @@ export class TennisEngine {
       this.aiServeAnimTimer = Math.max(0, this.aiServeAnimTimer - dt);
     }
     if (this.aiHumanActor.ready) {
-      let aiAnim: HumanAnimClipName = 'idle';
-      if (moveRate > 0.35) {
-        // AI is on +X side facing -X net: retreating means avx > 0
-        if (this.avx > 0.8 && Math.abs(this.avx) >= Math.abs(this.avz) * 0.75) {
-          aiAnim = 'run_back';
-        } else if (Math.abs(this.avz) > Math.abs(this.avx) * 1.1) {
-          if (Math.abs(this.avz) > 4.2) {
-            aiAnim = this.avz < 0 ? 'run_strafe_right' : 'run_strafe_left';
-          } else {
-            aiAnim = this.avz < 0 ? 'def_right' : 'def_left';
-          }
-        } else {
-          aiAnim = moveRate > 4.8 ? 'jog' : 'walk';
-        }
-      }
+      // AI is on the +X side facing the -X net, so both axes are reversed
+      const steps = pickLocomotion(-this.avx, -this.avz, this.aiLocoAnim);
+      this.aiLocoAnim = steps.anim;
       const ballApproachingAi = this.phase === 'rally' && this.bvx > 0.5 && this.blx > 2.0;
       const aiIncomingSide: 1 | -1 = this.blz <= this.alz ? 1 : -1;
       let aiPose: SportsPoseMode = 'tennis_ready';
@@ -1610,8 +1670,8 @@ export class TennisEngine {
       }
       this.aiHumanActor.update({
         dt,
-        anim: aiAnim,
-        animSpeed: Math.max(0.9, moveRate / 4.0),
+        anim: steps.anim,
+        animSpeed: steps.animSpeed,
         sportsPose: aiPose,
         posePhase: aiPhase,
         posePower: 0.72,
@@ -1661,8 +1721,8 @@ export class TennisEngine {
       neighborhood: this.activeCourt?.neighborhood ?? '',
       difficulty: this.difficulty,
       phase: this.phase,
-      playerPointLabel: formatTennisPoints(this.playerPoints, this.aiPoints),
-      aiPointLabel: formatTennisPoints(this.aiPoints, this.playerPoints),
+      playerPointLabel: this.pointLabel('player'),
+      aiPointLabel: this.pointLabel('ai'),
       playerGames: this.playerGames,
       aiGames: this.aiGames,
       server: this.server,

@@ -3,6 +3,8 @@ import { BuiltBasketballCourt, BasketballHoop } from './parksAndCourts';
 import { SpatialColliderGrid } from './cityBuilder';
 import { DrivingAudio } from './audio';
 import { CameraTargetOverride } from './cameraRig';
+import { BOARD_BOUNCE, BOARD_CONTACT_GAP, solveBankShot } from './bankShot';
+import { pickLocomotion } from './locomotion';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
 
 const _shotStartScratch = new THREE.Vector3();
@@ -109,6 +111,12 @@ const BALL_RADIUS = 0.125;
 const RIM_RADIUS = 0.23;
 const RIM_TUBE_RADIUS = 0.018;
 const GRAVITY = 11.4;
+const STEAL_REACH_M = 2.0;
+/** How far a jumping player can really get a hand to the ball, with a little forgiveness. */
+const BLOCK_REACH_M = 1.6;
+const REBOUND_REACH_M = 1.9;
+const AI_GATHER_S = 0.5;
+const AI_STEPBACK_S = 0.3;
 
 function createBasketballTexture(): THREE.CanvasTexture {
   const W = 256;
@@ -311,6 +319,10 @@ export class PlayerOnFoot {
   private stepBackAnimTimer = 0;
   private stealAnimTimer = 0;
   private stealCooldown = 0;
+  private reachPenaltyTimer = 0;
+  private shakenTimer = 0;
+  private failedReaches = 0;
+  private locoAnim: HumanAnimClipName = 'idle';
   private blockPoseTimer = 0;
   private defensiveClamp = false;
   private stamina = 1.0;
@@ -357,6 +369,14 @@ export class PlayerOnFoot {
   private aiStunTimer = 0;
   private aiThinkTimer = 0;
   private aiShotGatherTimer = 0;
+  private aiShotKind: 'jumper' | 'layup' = 'jumper';
+  private aiMove: 'probe' | 'drive' | 'stepback' = 'probe';
+  private aiMoveTimer = 0;
+  private aiUsedShake = false;
+  private aiResets = 0;
+  private aiDriveSide: 1 | -1 = 1;
+  private aiGatherTotal = AI_GATHER_S;
+  private aiLocoAnim: HumanAnimClipName = 'idle';
   private aiShotPoseTimer = 0;
   private aiTargetX = 0;
   private aiTargetZ = 0;
@@ -1190,6 +1210,9 @@ export class PlayerOnFoot {
     const targetPos = _shotTargetScratch.copy(hoop.rimPos);
     const perpX = -hoop.inwardZ;
     const perpZ = hoop.inwardX;
+    const apexY = isLayup
+      ? hoop.rimPos.y + 0.72
+      : hoop.rimPos.y + (isFadeaway ? 1.38 : 1.04) + Math.min(2.3, dist * 0.17);
 
     if (absErr <= greenHalf) {
       // Pure 2K27 GREEN release: dead-center swish or sweet wing bank + 3D Green Splash Ring!
@@ -1209,11 +1232,28 @@ export class PlayerOnFoot {
         '#4ade80',
         1.15
       );
-      if (isLayup || (isWingBankAngle && err > greenHalf * 0.2)) {
-        targetPos.copy(hoop.boardPos);
-        targetPos.x += hoop.inwardX * (BALL_RADIUS + 0.02);
-        targetPos.z += hoop.inwardZ * (BALL_RADIUS + 0.02);
-        targetPos.y = hoop.rimPos.y + 0.36;
+      // Kiss it off the glass when the angle allows, aiming so the rebound drops straight in
+      const wantsBank = isLayup || (isWingBankAngle && err > greenHalf * 0.2);
+      const relX = startPos.x - hoop.rimPos.x;
+      const relZ = startPos.z - hoop.rimPos.z;
+      const boardToRim =
+        (hoop.rimPos.x - hoop.boardPos.x) * hoop.inwardX + (hoop.rimPos.z - hoop.boardPos.z) * hoop.inwardZ;
+      const bank = wantsBank
+        ? solveBankShot({
+            out: relX * hoop.inwardX + relZ * hoop.inwardZ,
+            side: relX * perpX + relZ * perpZ,
+            up: startPos.y - hoop.rimPos.y,
+            apex: apexY - hoop.rimPos.y,
+            boardToRim,
+            ballRadius: BALL_RADIUS,
+            gravity: GRAVITY,
+          })
+        : null;
+      if (bank) {
+        const contactOut = BALL_RADIUS + BOARD_CONTACT_GAP;
+        targetPos.x = hoop.boardPos.x + hoop.inwardX * contactOut + perpX * bank.side;
+        targetPos.z = hoop.boardPos.z + hoop.inwardZ * contactOut + perpZ * bank.side;
+        targetPos.y = hoop.rimPos.y + bank.up;
       } else {
         targetPos.y = hoop.rimPos.y + 0.02;
       }
@@ -1238,10 +1278,6 @@ export class PlayerOnFoot {
       targetPos.z += hoop.inwardZ * missDepth + perpZ * sideMiss;
       targetPos.y = hoop.rimPos.y + 0.08;
     }
-
-    const apexY = isLayup
-      ? hoop.rimPos.y + 0.72
-      : hoop.rimPos.y + (isFadeaway ? 1.38 : 1.04) + Math.min(2.3, dist * 0.17);
 
     this.launchBallisticShot(
       startPos,
@@ -1438,11 +1474,88 @@ export class PlayerOnFoot {
     this.giveBall();
   }
 
+  /**
+   * True while the ball is far enough from the ball-handler's hand to poke away.
+   * The ring under the AI turns green during this window, once per dribble.
+   */
+  private isStealOpen(): boolean {
+    if (this.ballState !== 'ai_held' || this.aiShotGatherTimer > 0) return false;
+    const toMeX = this.x - this.aiX;
+    const toMeZ = this.z - this.aiZ;
+    const dist = Math.hypot(toMeX, toMeZ);
+    if (dist > STEAL_REACH_M) return false;
+    // No reaching through the ball-handler's back
+    const facing = (toMeX * Math.sin(this.aiHeading) - toMeZ * Math.cos(this.aiHeading)) / Math.max(0.05, dist);
+    if (facing < -0.25) return false;
+    const ballHeight = Math.abs(Math.sin(this.dribblePhase)); // 0 at the floor, 1 in the hand
+    const window = (this.defensiveClamp ? 0.62 : 0.5) * Math.pow(0.6, this.failedReaches);
+    return ballHeight < window;
+  }
+
+  /**
+   * At the attack spot, the AI reads the defense: drive an open lane, shake a tight guard,
+   * work closer, or shoot. It gets one shake per possession.
+   */
+  private chooseAiMove(hoop: BasketballHoop, distToDef: number, laneBlocked: boolean): void {
+    const rimDist = Math.hypot(this.aiX - hoop.rimPos.x, this.aiZ - hoop.rimPos.z);
+    const roll = Math.random();
+    if (!laneBlocked && rimDist > 2.2 && roll < 0.8) {
+      this.aiMove = 'drive';
+      this.aiMoveTimer = 2.2;
+      this.setCallout('AI DRIVING — CUT IT OFF!', '#fbbf24', 0.8);
+      return;
+    }
+    if (distToDef < 1.9 && rimDist > 2.6 && !this.aiUsedShake && roll < 0.7) {
+      // Sitting on Shift alone won't stop these: the lock-in breaks for a moment
+      this.aiUsedShake = true;
+      this.audio.playDribble();
+      if (roll < 0.35) {
+        this.aiMove = 'drive';
+        this.aiMoveTimer = 2.0;
+        this.aiDriveSide = Math.random() < 0.5 ? 1 : -1;
+        this.shakenTimer = 0.5;
+        this.setCallout('AI CROSSOVER — RECOVER!', '#fbbf24', 0.8);
+      } else {
+        this.aiMove = 'stepback';
+        this.aiMoveTimer = AI_STEPBACK_S;
+        this.shakenTimer = 0.45;
+      }
+      return;
+    }
+    if (laneBlocked && rimDist > 5.6 && this.aiResets < 2) {
+      // Too far out and covered: keep the dribble and try a closer spot
+      this.aiResets++;
+      this.pickAiSpot(hoop, 2.6, 5.0);
+      this.aiThinkTimer = 0.9;
+      return;
+    }
+    this.beginAiShot('jumper', distToDef);
+  }
+
+  private beginAiShot(kind: 'jumper' | 'layup', distToDef: number, gather = AI_GATHER_S): void {
+    this.aiShotKind = kind;
+    this.aiMove = 'probe';
+    this.aiGatherTotal = gather;
+    this.aiShotGatherTimer = gather;
+    if (distToDef < 3.4) {
+      this.setCallout('⚠️ AI RISING UP — PRESS E TO BLOCK!', '#fbbf24', 0.65);
+    }
+  }
+
+  /** Fresh possession: forget the last one's moves and steal attempts. */
   private pickAiAttackSpot(hoop: BasketballHoop): void {
+    this.aiMove = 'probe';
+    this.aiUsedShake = false;
+    this.aiResets = 0;
+    this.failedReaches = 0;
+    this.pickAiSpot(hoop, 3.8, 7.8);
+  }
+
+  private pickAiSpot(hoop: BasketballHoop, minDepth: number, maxDepth: number): void {
     const perpX = -hoop.inwardZ;
     const perpZ = hoop.inwardX;
     const side = (Math.random() - 0.5) * 7.4;
-    const depth = 3.8 + Math.random() * 4.0;
+    const depth = minDepth + Math.random() * (maxDepth - minDepth);
     this.aiTargetX = hoop.rimPos.x + hoop.inwardX * depth + perpX * side;
     this.aiTargetZ = hoop.rimPos.z + hoop.inwardZ * depth + perpZ * side;
   }
@@ -1518,9 +1631,9 @@ export class PlayerOnFoot {
       maxAiSpeed = 5.1;
     } else if (this.ballState === 'ai_held') {
       if (this.aiShotGatherTimer > 0) {
-        // Telegraphed 0.50s AI shot gather so player can visually read, contest, and BLOCK with E!
+        // Telegraphed AI shot gather so player can visually read, contest, and BLOCK with E!
         this.aiShotGatherTimer = Math.max(0, this.aiShotGatherTimer - dt);
-        const gatherProg = 1 - this.aiShotGatherTimer / 0.50;
+        const gatherProg = 1 - this.aiShotGatherTimer / this.aiGatherTotal;
         this.aiJumpY = Math.sin(Math.min(1, gatherProg * 1.15) * Math.PI * 0.5) * 0.44;
         this.aiJumpVel = 0;
         maxAiSpeed = 0.25;
@@ -1532,17 +1645,23 @@ export class PlayerOnFoot {
           const courtFloorY = (this.activeCourt?.y ?? 0) + 0.11;
           this.aiJumpVel = 2.6;
           this.aiShotPoseTimer = 0.54;
-          _shotStartScratch.set(this.aiX, courtFloorY + this.aiJumpY + 2.02, this.aiZ);
+          // Let the ball leave from the shooting hand, not from a point above the head
+          if (this.aiHumanActor.getHandWorldPosition('right', _shotStartScratch)) {
+            _shotStartScratch.y += 0.1;
+          } else {
+            _shotStartScratch.set(this.aiX, courtFloorY + this.aiJumpY + 2.02, this.aiZ);
+          }
           const startPos = _shotStartScratch;
+          const isLayup = this.aiShotKind === 'layup';
           const target = _shotTargetScratch.copy(hoop.rimPos);
           const aiIsThree = this.isPointThreeRange(this.aiX, this.aiZ, hoop);
           const pts = aiIsThree ? 3 : 2;
 
           // Instant swat if player jumped to block right in AI's face at release!
           const instantSwat =
-            (this.blockPoseTimer > 0 || this.jumpY > 0.22) && distToDef < 2.35;
+            this.jumpY > 0.3 && distToDef < BLOCK_REACH_M - 0.2;
           if (instantSwat) {
-            this.launchBallisticShot(startPos, target, hoop.rimPos.y + 1.0, 'ai', hoop, pts, 'jumper', false);
+            this.launchBallisticShot(startPos, target, hoop.rimPos.y + 1.0, 'ai', hoop, pts, this.aiShotKind, false);
             if (this.activeShot) this.activeShot.blocked = true;
             this.ballVel.x = -this.ballVel.x * 0.95 + (Math.random() - 0.5) * 3.2;
             this.ballVel.z = -this.ballVel.z * 0.95 + (Math.random() - 0.5) * 3.2;
@@ -1551,16 +1670,9 @@ export class PlayerOnFoot {
             this.addTakeover(0.35);
             this.setCallout('🚫 REJECTED — BLOCKED!', '#38bdf8', 1.9);
           } else {
-            const makeChance =
-              cPct >= 0.72
-                ? 0.06
-                : cPct >= 0.40
-                ? 0.22
-                : cPct >= 0.18
-                ? 0.44
-                : aiIsThree
-                ? 0.52
-                : 0.66;
+            // Chance to score when smothered, contested, bothered, or open
+            const odds = isLayup ? [0.12, 0.34, 0.6, 0.88] : [0.06, 0.22, 0.44, aiIsThree ? 0.52 : 0.66];
+            const makeChance = odds[cPct >= 0.72 ? 0 : cPct >= 0.4 ? 1 : cPct >= 0.18 ? 2 : 3];
             const willHit = Math.random() < makeChance;
             if (!willHit) {
               const perpX = -hoop.inwardZ;
@@ -1572,11 +1684,11 @@ export class PlayerOnFoot {
             this.launchBallisticShot(
               startPos,
               target,
-              hoop.rimPos.y + 1.05 + dRim * 0.15,
+              isLayup ? hoop.rimPos.y + 0.72 : hoop.rimPos.y + 1.05 + dRim * 0.15,
               'ai',
               hoop,
               pts,
-              'jumper',
+              this.aiShotKind,
               false
             );
             if (cPct >= 0.72) {
@@ -1589,18 +1701,42 @@ export class PlayerOnFoot {
           }
         }
       } else {
-        // Drive/dribble to shooting spot — physically slowed when player locks in with Shift!
-        goalX = this.aiTargetX;
-        goalZ = this.aiTargetZ;
+        // Dribble with a purpose — physically slowed when player locks in with Shift!
         const clampedByPlayer = this.defensiveClamp && distToDef < 2.25;
-        maxAiSpeed = clampedByPlayer ? 1.65 : 4.75;
-        const dTarget = Math.hypot(goalX - this.aiX, goalZ - this.aiZ);
-        this.aiThinkTimer -= dt;
-        if (dTarget < 0.85 || this.aiThinkTimer <= 0) {
-          // Begin telegraphed 0.50s shot gather!
-          this.aiShotGatherTimer = 0.50;
-          if (distToDef < 3.4) {
-            this.setCallout('⚠️ AI RISING UP — PRESS E TO BLOCK!', '#fbbf24', 0.65);
+        const rimX = hoop.rimPos.x - this.aiX;
+        const rimZ = hoop.rimPos.z - this.aiZ;
+        const rimDist = Math.hypot(rimX, rimZ) || 1;
+        const towardMe =
+          (rimX * (this.x - this.aiX) + rimZ * (this.z - this.aiZ)) / (rimDist * Math.max(0.05, distToDef));
+        const laneBlocked = distToDef < 2.8 && towardMe > 0.45;
+        this.aiMoveTimer -= dt;
+
+        if (this.aiMove === 'drive') {
+          goalX = hoop.rimPos.x + hoop.inwardX * 0.8;
+          goalZ = hoop.rimPos.z + hoop.inwardZ * 0.8;
+          const beating = this.shakenTimer > 0;
+          if (beating) {
+            // Go around the defender, not through
+            goalX = this.aiX + (rimX / rimDist) * 2 - hoop.inwardZ * 2.4 * this.aiDriveSide;
+            goalZ = this.aiZ + (rimZ / rimDist) * 2 + hoop.inwardX * 2.4 * this.aiDriveSide;
+          }
+          maxAiSpeed = clampedByPlayer && laneBlocked && !beating ? 1.65 : 5.6;
+          if (rimDist < 1.9) this.beginAiShot('layup', distToDef, 0.42);
+          else if ((laneBlocked && distToDef < 1.6 && !beating) || this.aiMoveTimer <= 0) {
+            this.beginAiShot('jumper', distToDef);
+          }
+        } else if (this.aiMove === 'stepback') {
+          goalX = this.aiX - (rimX / rimDist) * 2;
+          goalZ = this.aiZ - (rimZ / rimDist) * 2;
+          maxAiSpeed = 6.2;
+          if (this.aiMoveTimer <= 0) this.beginAiShot('jumper', distToDef, 0.34);
+        } else {
+          goalX = this.aiTargetX;
+          goalZ = this.aiTargetZ;
+          maxAiSpeed = clampedByPlayer ? 1.65 : 4.75;
+          this.aiThinkTimer -= dt;
+          if (Math.hypot(goalX - this.aiX, goalZ - this.aiZ) < 0.85 || this.aiThinkTimer <= 0) {
+            this.chooseAiMove(hoop, distToDef, laneBlocked);
           }
         }
       }
@@ -1654,47 +1790,40 @@ export class PlayerOnFoot {
       const aiFwdDot = this.aiVelX * aiFwdX + this.aiVelZ * aiFwdZ;
       const aiRightDot = this.aiVelX * aiRightX + this.aiVelZ * aiRightZ;
 
-      let aiAnim: HumanAnimClipName = 'idle';
+      const steps = pickLocomotion(aiFwdDot, aiRightDot, this.aiLocoAnim);
+      this.aiLocoAnim = steps.anim;
+      let aiAnim: HumanAnimClipName = steps.anim;
       let aiPose: SportsPoseMode = 'none';
+      let aiPhase = this.dribblePhase;
       let aiPosePower = 0;
+      const isLayup = this.aiShotKind === 'layup';
       if (this.aiShotGatherTimer > 0) {
+        const gather = 1 - this.aiShotGatherTimer / this.aiGatherTotal;
         aiAnim = 'idle';
-        aiPose = 'shoot_charge';
-        aiPosePower = 1 - this.aiShotGatherTimer / 0.50;
+        aiPose = isLayup ? 'layup' : 'shoot_charge';
+        aiPhase = gather * 0.72;
+        aiPosePower = gather;
+      } else if (this.aiShotPoseTimer > 0) {
+        // Play the release from start to finish, and hold the follow-through on the way down
+        const release = 1 - this.aiShotPoseTimer / 0.54;
+        aiAnim = 'idle';
+        aiPose = isLayup ? 'layup' : 'shoot_release';
+        aiPhase = isLayup ? 0.72 + release * 0.28 : release;
       } else if (this.aiJumpY > 0.08) {
-        aiAnim = this.aiShotPoseTimer > 0 ? 'idle' : 'jump';
-        aiPose = this.aiShotPoseTimer > 0 ? 'shoot_release' : 'defense_block';
+        aiAnim = 'jump';
+        aiPose = 'defense_block';
       } else if (this.ballState === 'held') {
-        if (moveSpeed > 0.35) {
-          if (aiFwdDot < -0.55 && Math.abs(aiFwdDot) > Math.abs(aiRightDot) * 0.9) {
-            aiAnim = 'run_back';
-          } else {
-            aiAnim = aiRightDot < 0 ? 'def_left' : 'def_right';
-          }
-        }
         aiPose = this.aiStunTimer > 0 ? 'none' : 'defense_clamp';
       } else if (this.ballState === 'ai_held') {
-        if (aiFwdDot < -0.5) aiAnim = 'run_back';
-        else if (Math.abs(aiRightDot) > Math.abs(aiFwdDot) * 1.15 && moveSpeed > 2.4) {
-          aiAnim = aiRightDot < 0 ? 'run_strafe_left' : 'run_strafe_right';
-        } else {
-          aiAnim = moveSpeed > 3.6 ? 'jog' : moveSpeed > 0.3 ? 'walk' : 'idle';
-        }
-        aiPose = 'dribble_right';
-      } else if (moveSpeed > 0.3) {
-        if (aiFwdDot < -0.55) aiAnim = 'run_back';
-        else if (Math.abs(aiRightDot) > Math.abs(aiFwdDot) * 1.15 && moveSpeed > 2.6) {
-          aiAnim = aiRightDot < 0 ? 'run_strafe_left' : 'run_strafe_right';
-        } else {
-          aiAnim = moveSpeed > 3.6 ? 'jog' : 'walk';
-        }
+        aiPose = this.aiMove === 'stepback' ? 'dribble_stepback' : 'dribble_right';
+        if (this.aiMove === 'stepback') aiPhase = 1 - Math.max(0, this.aiMoveTimer) / AI_STEPBACK_S;
       }
       this.aiHumanActor.update({
         dt,
         anim: aiAnim,
-        animSpeed: Math.max(0.85, moveSpeed / 3.8),
+        animSpeed: aiAnim === steps.anim ? steps.animSpeed : 1,
         sportsPose: aiPose,
-        posePhase: this.dribblePhase,
+        posePhase: aiPhase,
         posePower: aiPosePower,
       });
     } else {
@@ -1725,7 +1854,13 @@ export class PlayerOnFoot {
     this.aiCourtRing.position.set(this.aiX, courtFloorY + 0.015, this.aiZ);
     // Visual cue on AI's floor ring: bright gold when rising up to shoot, cyan when clamped!
     this.aiCourtRingMat.color.setHex(
-      this.aiShotGatherTimer > 0 ? 0xfacc15 : this.defLockedIn ? 0x22d3ee : 0xf87171
+      this.aiShotGatherTimer > 0
+        ? 0xfacc15
+        : this.isStealOpen()
+        ? 0x4ade80
+        : this.defLockedIn
+        ? 0x22d3ee
+        : 0xf87171
     );
 
     // Compute live NBA 2K defensive contest % when player has the ball!
@@ -1784,6 +1919,8 @@ export class PlayerOnFoot {
     if (this.stepBackAnimTimer > 0) this.stepBackAnimTimer = Math.max(0, this.stepBackAnimTimer - dt);
     if (this.stealAnimTimer > 0) this.stealAnimTimer = Math.max(0, this.stealAnimTimer - dt);
     if (this.stealCooldown > 0) this.stealCooldown = Math.max(0, this.stealCooldown - dt);
+    if (this.reachPenaltyTimer > 0) this.reachPenaltyTimer = Math.max(0, this.reachPenaltyTimer - dt);
+    if (this.shakenTimer > 0) this.shakenTimer = Math.max(0, this.shakenTimer - dt);
     if (this.blockPoseTimer > 0) this.blockPoseTimer = Math.max(0, this.blockPoseTimer - dt);
     if (this.dunkCameraKick > 0) this.dunkCameraKick = Math.max(0, this.dunkCameraKick - dt);
     if (this.takeoverTimer > 0) {
@@ -1937,7 +2074,6 @@ export class PlayerOnFoot {
     this.prevSpecialInput = Boolean(inputs.special);
     this.prevJumpBlockInput = Boolean(inputs.jumpBlock);
 
-    let strafeSideDir = 0;
     this.defensiveClamp = false;
 
     if (this.activeCourt && !this.suppressBasketball) {
@@ -1950,7 +2086,6 @@ export class PlayerOnFoot {
 
       const inFwd = (inputs.forward ? 1 : 0) - (inputs.backward ? 1 : 0);
       const inRight = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
-      strafeSideDir = inRight;
       const camFwdX = this.courtCamAnchorDirX;
       const camFwdZ = this.courtCamAnchorDirZ;
       const camRightX = -camFwdZ;
@@ -1965,14 +2100,18 @@ export class PlayerOnFoot {
           this.stealAnimTimer = 0.28;
           this.stealCooldown = 0.85;
           this.stamina = Math.max(0, this.stamina - 0.14);
-          const dAi = Math.hypot(this.x - this.aiX, this.z - this.aiZ);
-          if (dAi < 2.25) {
+          if (this.isStealOpen()) {
             this.audio.playDribble();
             this.giveBall();
             this.addTakeover(0.32);
             this.setCallout('⚡ STEAL! YOUR BALL!', '#38bdf8', 1.6);
           } else {
-            this.setCallout('REACH-IN WHIFF!', '#fca5a5', 0.8);
+            // A bad reach costs you: you're off balance, and the ball-handler gets more careful
+            const inReach = Math.hypot(this.x - this.aiX, this.z - this.aiZ) < STEAL_REACH_M;
+            this.stealCooldown = 1.2;
+            this.reachPenaltyTimer = 0.45;
+            if (inReach) this.failedReaches++;
+            this.setCallout(inReach ? 'BALL PROTECTED!' : 'REACH-IN WHIFF!', '#fca5a5', 0.8);
           }
         }
       } else if (this.ballState === 'held' && !this.charging && !lockedToSpot) {
@@ -2045,12 +2184,14 @@ export class PlayerOnFoot {
         ? 7.8 * takeoverSpeedMult
         : 5.3 * takeoverSpeedMult;
       if (this.charging) maxSpeed *= 0.22;
+      if (this.reachPenaltyTimer > 0) maxSpeed *= 0.4;
+      if (this.shakenTimer > 0) maxSpeed *= 0.55;
 
       let targetVx = moveX * maxSpeed + (this.crossoverTimer > 0 ? this.crossoverBurstX : 0);
       let targetVz = moveZ * maxSpeed + (this.crossoverTimer > 0 ? this.crossoverBurstZ : 0);
 
       // True NBA 2K Lock-In Defense: holding Shift shades & locks you onto the AI's hip between AI and hoop!
-      if (onDefense && this.defensiveClamp && this.aiActive && this.ballState === 'ai_held') {
+      if (onDefense && this.defensiveClamp && this.shakenTimer <= 0 && this.aiActive && this.ballState === 'ai_held') {
         const aiToRimX = hoop.rimPos.x - this.aiX;
         const aiToRimZ = hoop.rimPos.z - this.aiZ;
         const dAiRim = Math.hypot(aiToRimX, aiToRimZ) || 1;
@@ -2196,13 +2337,13 @@ export class PlayerOnFoot {
       (this.blockPoseTimer > 0 || this.jumpY > 0.25)
     ) {
       const dBall = Math.hypot(this.ballPos.x - this.x, this.ballPos.z - this.z);
-      const reachY = this.y + this.jumpY + 2.55;
+      const reachY = this.y + this.jumpY * 0.75 + 2.35;
       if (
         this.aiActive &&
         this.activeShot.owner === 'ai' &&
         !this.activeShot.blocked &&
         this.activeShot.age < 0.95 &&
-        dBall < 2.65 &&
+        dBall < BLOCK_REACH_M &&
         this.ballPos.y <= reachY
       ) {
         this.activeShot.blocked = true;
@@ -2214,7 +2355,7 @@ export class PlayerOnFoot {
         this.setCallout('🚫 REJECTED — BLOCKED!', '#38bdf8', 1.9);
       } else if (
         this.activeShot.age > 0.45 &&
-        dBall < 2.55 &&
+        dBall < REBOUND_REACH_M &&
         this.ballPos.y <= reachY
       ) {
         if (this.mode === '3pt' || this.mode === 'world') {
@@ -2337,14 +2478,7 @@ export class PlayerOnFoot {
           const pRightZ = Math.sin(this.heading);
           const pFwdDot = this.velX * pFwdX + this.velZ * pFwdZ;
           const pRightDot = this.velX * pRightX + this.velZ * pRightZ;
-          if (absSpeed > 0.3) {
-            if (pFwdDot < -0.5 && Math.abs(pFwdDot) >= Math.abs(pRightDot) * 0.85) {
-              anim = 'run_back';
-            } else {
-              anim = (pRightDot !== 0 ? pRightDot : strafeSideDir) < 0 ? 'def_left' : 'def_right';
-            }
-          }
-          animSpeed = Math.max(0.9, absSpeed / 3.8);
+          ({ anim, animSpeed } = pickLocomotion(pFwdDot, pRightDot, this.locoAnim));
           sportsPose = this.stealAnimTimer > 0 ? 'defense_steal' : 'defense_clamp';
           posePhase = this.stealAnimTimer > 0 ? 1 - this.stealAnimTimer / 0.28 : this.dribblePhase;
         } else {
@@ -2352,29 +2486,11 @@ export class PlayerOnFoot {
           const pFwdZ = -Math.cos(this.heading);
           const pRightX = Math.cos(this.heading);
           const pRightZ = Math.sin(this.heading);
-          const pFwdDot = this.velX * pFwdX + this.velZ * pFwdZ;
-          const pRightDot = this.velX * pRightX + this.velZ * pRightZ;
-          if (this.activeCourt && !this.suppressBasketball && pFwdDot < -0.5 && absSpeed > 0.6) {
-            anim = 'run_back';
-            animSpeed = Math.max(0.85, absSpeed / 4.2);
-          } else if (
-            this.activeCourt &&
-            !this.suppressBasketball &&
-            Math.abs(pRightDot) > Math.abs(pFwdDot) * 1.15 &&
-            absSpeed > 2.8
-          ) {
-            anim = pRightDot < 0 ? 'run_strafe_left' : 'run_strafe_right';
-            animSpeed = Math.max(0.85, absSpeed / 4.6);
-          } else if (absSpeed > 6.2) {
-            anim = 'run';
-            animSpeed = absSpeed / 6.2;
-          } else if (absSpeed > 3.2) {
-            anim = 'jog';
-            animSpeed = absSpeed / 4.2;
-          } else if (absSpeed > 0.25) {
-            anim = 'walk';
-            animSpeed = absSpeed / 1.9;
-          }
+          // On the street the body always faces the way it walks, so only signed speed matters
+          const onCourt = Boolean(this.activeCourt) && !this.suppressBasketball;
+          const pFwdDot = onCourt ? this.velX * pFwdX + this.velZ * pFwdZ : this.speed;
+          const pRightDot = onCourt ? this.velX * pRightX + this.velZ * pRightZ : 0;
+          ({ anim, animSpeed } = pickLocomotion(pFwdDot, pRightDot, this.locoAnim));
 
           if (this.activeCourt && !this.suppressBasketball) {
             if (this.charging) {
@@ -2405,6 +2521,7 @@ export class PlayerOnFoot {
           }
         }
 
+        this.locoAnim = anim;
         this.humanActor.update({
           dt,
           anim,
@@ -2577,7 +2694,7 @@ export class PlayerOnFoot {
             _handPosScratch.z + fwdZ * 0.06
           );
         } else {
-          const g = 1 - this.aiShotGatherTimer / 0.50;
+          const g = 1 - this.aiShotGatherTimer / this.aiGatherTotal;
           this.ballPos.set(this.aiX + fwdX * 0.34, courtFloorY + this.aiJumpY + 1.52 + g * 0.52, this.aiZ + fwdZ * 0.34);
         }
       } else {
@@ -2598,17 +2715,19 @@ export class PlayerOnFoot {
       }
       this.ballMesh.rotation.x += dt * 4.5;
     } else if (this.ballState === 'airborne') {
-      const substeps = 4;
+      // Steps stay under 1/240 s so slow devices get the same bounces as fast ones
+      const substeps = Math.max(4, Math.ceil(dt * 240));
       const subDt = dt / substeps;
       const meta = this.activeShot;
       if (meta) meta.age += dt;
 
       for (let s = 0; s < substeps; s++) {
         const prevY = this.ballPos.y;
-        this.ballVel.y -= GRAVITY * subDt;
+        // Exact solution under constant gravity: a perfect shot lands the same at any frame rate
         this.ballPos.x += this.ballVel.x * subDt;
-        this.ballPos.y += this.ballVel.y * subDt;
+        this.ballPos.y += this.ballVel.y * subDt - 0.5 * GRAVITY * subDt * subDt;
         this.ballPos.z += this.ballVel.z * subDt;
+        this.ballVel.y -= GRAVITY * subDt;
 
         // 1. Backboard & 3D Rim Torus collision on both hoops of the active court
         if (this.activeCourt) {
@@ -2631,13 +2750,14 @@ export class PlayerOnFoot {
               const vn = this.ballVel.x * hoop.inwardX + this.ballVel.z * hoop.inwardZ;
               if ((distFromBoardPlane >= 0 && vn < 0) || (distFromBoardPlane < 0 && vn > 0)) {
                 const sign = distFromBoardPlane >= 0 ? 1 : -1;
-                this.ballPos.x += hoop.inwardX * (sign * (BALL_RADIUS + 0.046) - distFromBoardPlane);
-                this.ballPos.z += hoop.inwardZ * (sign * (BALL_RADIUS + 0.046) - distFromBoardPlane);
-                this.ballVel.x -= 1.62 * vn * hoop.inwardX;
-                this.ballVel.z -= 1.62 * vn * hoop.inwardZ;
-                this.ballVel.x *= 0.88;
-                this.ballVel.z *= 0.88;
-                this.ballVel.y *= 0.86;
+                const contact = BALL_RADIUS + BOARD_CONTACT_GAP;
+                this.ballPos.x += hoop.inwardX * (sign * contact - distFromBoardPlane);
+                this.ballPos.z += hoop.inwardZ * (sign * contact - distFromBoardPlane);
+                this.ballVel.x -= (1 + BOARD_BOUNCE.normal) * vn * hoop.inwardX;
+                this.ballVel.z -= (1 + BOARD_BOUNCE.normal) * vn * hoop.inwardZ;
+                this.ballVel.x *= BOARD_BOUNCE.drag;
+                this.ballVel.z *= BOARD_BOUNCE.drag;
+                this.ballVel.y *= BOARD_BOUNCE.vertical;
                 if (meta && meta.hoop === hoop) meta.hitBoard = true;
                 if (meta && meta.age - this.lastRimClankAge > 0.14) {
                   this.lastRimClankAge = meta.age;
