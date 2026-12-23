@@ -34,6 +34,18 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 
 ---
 
+## Regions Rebuilt From Records and Photos
+
+Homes take their style and storeys from `src/data/homeFacts.json` (public MassGIS property records, FY2026), and
+their roof, bays, porches and colors from the usual mix for that style. Homes in `src/data/houseSpecs.json` and
+buildings in `src/data/blockSpecs.json` are matched by hand to City of Revere assessor photos. No owners, house
+numbers or photos are stored. Storeys and roof shape both came out right on 28 newly photographed homes 70% of the
+time (20% before the records), and on the first 38 homes 28% of the time (20% before; 13 of those had no record yet).
+
+| Region | Buildings with records | Matched to photos |
+| :--- | :--- | :--- |
+| 1. Beach, Shirley Ave, Wonderland | 1,430 | 38 homes, 11 larger buildings |
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.

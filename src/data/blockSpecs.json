@@ -1,0 +1,16 @@
+{
+"note":"Shops and apartment buildings matched to street photos in the City of Revere assessor database (public record). Keyed by map position. See BlockSpec in src/game/revereBlocks.ts.",
+"blocks":[
+{"at":[-221.4,1214.7],"kind":"modern","floors":5,"wall":"#9a9da1","wall2":"#33363a"},
+{"at":[171.9,1364.9],"kind":"modern","floors":5},
+{"at":[-271.6,1225.5],"kind":"walkup","floors":3,"wall":"#a06058","cornice":"#5a5d63","bays":false},
+{"at":[-132.7,1183.4],"kind":"walkup","floors":3,"wall":"#ab6a55","cornice":"#efece2","bays":false},
+{"at":[-1.4,1288.2],"kind":"walkup","floors":3,"wall":"#a8635a","cornice":"#d2b468","bays":true},
+{"at":[-21.9,1280.9],"kind":"shops","floors":3,"wall":"#9b6a5c","cornice":"#5b3a30","bays":false,"siding":false},
+{"at":[176.3,1238.6],"kind":"shops","floors":3,"siding":true,"wall":"#e6e4de","wall2":"#a96552","trim":"#6d7b80","cornice":"#5f6c70","bays":true},
+{"at":[-154.4,1242.6],"kind":"modern","floors":5,"wall":"#d3d6d8","wall2":"#6b7075"},
+{"at":[-103.4,1222.6],"kind":"garden","floors":12,"wall":"#a98a70","balconies":false},
+{"at":[-255.1,1117.8],"kind":"walkup","floors":4,"siding":true,"wall":"#a4555a","trim":"#efe2bf","cornice":"#efe2bf","bays":true},
+{"at":[-202.4,1237.8],"kind":"strip","wall":"#ece9e2","siding":true,"sign":"#2b2d31","awning":"#2b2d31"}
+]
+}
