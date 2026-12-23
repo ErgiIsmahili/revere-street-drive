@@ -98,6 +98,7 @@ function lookOf(b: BuildingData, R: () => number): Look {
   let kind: Kind;
   if (photo?.kind) kind = photo.kind;
   else if (b.a === 1 || code?.[0] === 'M') kind = floors === 1 ? 'strip' : 'shops';
+  else if (!code && /^[\d;]+[A-Z]? (Broadway|Shirley Avenue)$/.test(b.ad ?? '')) kind = 'shops'; // the two old shopping streets
   else if (floors >= 4) kind = 'modern';
   else if (units >= 4 && long / short > 1.9) kind = 'row';
   else kind = R() < (long > 34 ? 0.3 : 0.6) ? 'walkup' : 'garden';
