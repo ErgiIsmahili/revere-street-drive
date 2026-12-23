@@ -57,7 +57,8 @@ export function pickLocomotion(forward: number, right: number, prev: HumanAnimCl
     else anim = right < 0 ? 'def_left' : 'def_right';
   } else if (forward < 0) {
     anim = speed > (prev === 'run_back' ? 1.9 : 2.4) ? 'run_back' : 'walk';
-  } else if (speed > (prev === 'run' ? 4.4 : 4.9)) {
+  } else if (speed > (prev === 'run' ? 3.8 : 4.2)) {
+    // Normal running pace is 4.9 m/s. A sped-up jog there makes the legs flutter
     anim = 'run';
   } else if (speed > (wasIn(prev, 'jog', 'run') ? 2.1 : 2.6)) {
     anim = 'jog';

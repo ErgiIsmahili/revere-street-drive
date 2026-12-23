@@ -79,14 +79,14 @@ const jerseyTextureCache = new Map<string, THREE.CanvasTexture>();
 
 /**
  * How far to straighten the back in clips that lean too much, in degrees. As recorded, the
- * defensive slides bend the torso 65 degrees forward, strafing 45 and sprinting 33.
+ * defensive slides bend the torso 65 degrees forward and strafing 45. Jog and run are already
+ * clean, see scripts/people/clean_run.py.
  */
 const STRAIGHTEN_DEG: Partial<Record<HumanAnimClipName, number>> = {
   def_left: 32,
   def_right: 30,
   run_strafe_left: 20,
   run_strafe_right: 20,
-  run: 12,
 };
 const STRAIGHTEN_SHARE: Record<string, number> = { Spine: 0.45, Spine1: 0.33, Spine2: 0.22, Neck: -0.2 };
 
