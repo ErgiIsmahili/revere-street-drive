@@ -4,6 +4,7 @@ import {
   applyVerifiedBusinessOverrides,
   type VerifiedBusinessesFile,
 } from './verifiedOverrides';
+import type { FacadeOverrides } from './facadeRecipes';
 
 export interface CityMeta {
   name: string;
@@ -55,6 +56,7 @@ export interface BuildingData {
   br?: string; // normalized real chain / brand ID (e.g. mcdonalds, tacobell, dunkin, kellys, marketbasket)
   bk?: string; // business / building category (fast_food, restaurant, supermarket, fuel, civic, church, school...)
   tn?: TenantData[]; // multi-tenant shopping center / plaza bays at exact GPS coords
+  fx?: FacadeOverrides; // photo-matched facade choices, set at startup from facadeRecipes.json
 }
 
 export interface PoiData {
