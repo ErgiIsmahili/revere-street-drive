@@ -38,6 +38,7 @@ export interface CameraTargetOverride {
   lookY: number;
   lookZ: number;
   fov: number;
+  instant?: boolean;
 }
 
 export interface CameraRigUpdateInput {
@@ -171,15 +172,20 @@ export class CameraRig {
     if (override) {
       this.desiredCamPos.set(override.camX, override.camY, override.camZ);
       this.desiredLook.set(override.lookX, override.lookY, override.lookZ);
-      if (this.camPos.distanceToSquared(this.desiredCamPos) > 1600) {
+      if (override.instant || this.camPos.distanceToSquared(this.desiredCamPos) > 1600) {
         this.camPos.copy(this.desiredCamPos);
         this.camTarget.copy(this.desiredLook);
       } else {
         this.camPos.lerp(this.desiredCamPos, expAlpha(6.5));
         this.camTarget.lerp(this.desiredLook, expAlpha(9.5));
       }
-      const targetFov = override.fov + portraitFovBoost * 0.75;
-      if (Math.abs(camera.fov - targetFov) > 0.1) {
+      const targetFov = override.fov + (override.instant ? 0 : portraitFovBoost * 0.75);
+      if (override.instant) {
+        if (Math.abs(camera.fov - targetFov) > 0.01) {
+          camera.fov = targetFov;
+          camera.updateProjectionMatrix();
+        }
+      } else if (Math.abs(camera.fov - targetFov) > 0.1) {
         camera.fov += (targetFov - camera.fov) * expAlpha(6);
         camera.updateProjectionMatrix();
       }

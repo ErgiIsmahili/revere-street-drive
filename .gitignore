@@ -5,4 +5,6 @@ dist-single/
 .DS_Store
 scripts/.cache/
 bench-shots/
+tests/golden-actual/
+tests/golden-diff/
 

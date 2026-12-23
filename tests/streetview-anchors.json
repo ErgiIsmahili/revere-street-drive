@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "viewport": { "width": 1024, "height": 576 },
+  "defaults": {
+    "timeOfDay": "day",
+    "hideHud": true,
+    "warmupFrames": 2,
+    "maxMeanDiff": 4.0,
+    "maxChangedPct": 5.0,
+    "pixelChannelThreshold": 14
+  },
+  "anchors": [
+    {
+      "id": "broadway-city-hall",
+      "corridor": "broadway",
+      "label": "Broadway & Revere City Hall",
+      "mode": "landmark",
+      "landmark": "city-hall",
+      "timeOfDay": "day",
+      "assertion": "Historic red-brick Revere City Hall visible along Broadway with downtown brick storefronts and sidewalks aligned to the street."
+    },
+    {
+      "id": "northgate-squire-rd",
+      "corridor": "northgate",
+      "label": "Northgate · Squire Rd Commercial Strip",
+      "mode": "landmark",
+      "landmark": "west-revere",
+      "timeOfDay": "day",
+      "assertion": "Squire Rd divided arterial with Northgate outparcel storefronts (McDonald's, Taco Bell, Popeyes, Plaza signage) facing Squire Rd."
+    },
+    {
+      "id": "shirley-ave",
+      "corridor": "shirley-ave",
+      "label": "Shirley Avenue Storefronts",
+      "mode": "landmark",
+      "landmark": "shirley-ave",
+      "timeOfDay": "day",
+      "assertion": "Shirley Ave commercial storefronts, Esquite/convenience shops, sidewalks, and triple-decker backdrop."
+    },
+    {
+      "id": "wonderland-plaza",
+      "corridor": "wonderland",
+      "label": "Wonderland · Revere Beach Clock & Skybridge",
+      "mode": "landmark",
+      "landmark": "revere-beach-clock",
+      "timeOfDay": "day",
+      "assertion": "Revere Beach Clock, Wonderland walkable skybridge, Dryft plaza, and oceanfront towers clearly framed."
+    },
+    {
+      "id": "revere-beach-blvd",
+      "corridor": "revere-beach",
+      "label": "Revere Beach Blvd Promenade",
+      "mode": "landmark",
+      "landmark": "revere-beach-blvd",
+      "timeOfDay": "day",
+      "assertion": "Revere Beach Blvd straightaway with wide eastern promenade, seawall, ocean horizon, and beachfront buildings on west."
+    },
+    {
+      "id": "kellys-oak-island",
+      "corridor": "revere-beach",
+      "label": "Kelly's Roast Beef · Oak Island",
+      "mode": "landmark",
+      "landmark": "kellys-roast-beef",
+      "timeOfDay": "day",
+      "assertion": "Original 1951 Kelly's Roast Beef marquee, red-and-white striped awning, and Revere Beach Blvd frontage."
+    }
+  ]
+}

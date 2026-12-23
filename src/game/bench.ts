@@ -18,9 +18,21 @@ export interface BenchSnapshot {
   quality?: string;
 }
 
+export interface BenchCameraPose {
+  x: number;
+  y?: number;
+  z: number;
+  yaw: number;
+  pitch?: number;
+  fov?: number;
+  relativeY?: boolean;
+}
+
 export interface BenchHooks {
   teleportToLandmark: (id: string) => boolean;
   teleportTo: (x: number, z: number, heading?: number) => void;
+  setCameraPose?: (pose: BenchCameraPose | null) => void;
+  setHudVisible?: (visible: boolean) => void;
   setTimeOfDay: (t: 'day' | 'golden' | 'night') => void;
   setCameraMode: (c: string) => void;
   setQuality?: (q: string) => void;
@@ -43,6 +55,8 @@ export interface RevereBenchApi {
   getSnapshot: () => BenchSnapshot;
   teleportToLandmark: (id: string) => boolean;
   teleportTo: (x: number, z: number, heading?: number) => void;
+  setCameraPose: (pose: BenchCameraPose | null) => void;
+  setHudVisible: (visible: boolean) => void;
   setTimeOfDay: (t: 'day' | 'golden' | 'night') => void;
   setCameraMode: (c: string) => void;
   setQuality: (q: string) => void;
@@ -107,6 +121,8 @@ export class BenchTelemetry {
       getSnapshot: () => this.getSnapshot(),
       teleportToLandmark: (id: string) => hooks.teleportToLandmark(id),
       teleportTo: (x: number, z: number, heading = 0) => hooks.teleportTo(x, z, heading),
+      setCameraPose: (pose) => hooks.setCameraPose?.(pose),
+      setHudVisible: (visible) => hooks.setHudVisible?.(visible),
       setTimeOfDay: (t) => hooks.setTimeOfDay(t),
       setCameraMode: (c) => hooks.setCameraMode(c),
       setQuality: (q) => hooks.setQuality?.(q),

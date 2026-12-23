@@ -24,8 +24,8 @@ import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
 import { TennisDifficulty, TennisEngine } from './game/tennisEngine';
 import { LivingWorldSystem } from './game/livingWorld';
 import { WeatherMode, WeatherSystem } from './game/weather';
-import { BenchTelemetry } from './game/bench';
-import { CameraMode, CameraRig, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
+import { BenchCameraPose, BenchTelemetry } from './game/bench';
+import { CameraMode, CameraRig, CameraTargetOverride, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager } from './game/inputManager';
 import {
   QUALITY_PRESETS,
@@ -1226,8 +1226,11 @@ async function bootstrap(): Promise<void> {
     ]);
   }
 
+  let benchCameraOverride: CameraTargetOverride | null = null;
+
   bench.attach(renderer, {
     teleportToLandmark: (id: string) => {
+      benchCameraOverride = null;
       const lm = REVERE_LANDMARKS.find((l) => l.id === id);
       if (!lm) return false;
       if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
@@ -1247,6 +1250,7 @@ async function bootstrap(): Promise<void> {
       return true;
     },
     teleportTo: (x: number, z: number, heading = 0) => {
+      benchCameraOverride = null;
       if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
       if (player.active) {
         player.enterCar();
@@ -1260,6 +1264,41 @@ async function bootstrap(): Promise<void> {
       npcs.initAround(x, z);
       world.update(0, 0, x, z);
       districtEl.textContent = getDistrictName(x, z);
+    },
+    setCameraPose: (pose: BenchCameraPose | null) => {
+      if (!pose) {
+        benchCameraOverride = null;
+        return;
+      }
+      const gy = getTerrainHeight(pose.x, pose.z);
+      const camY = pose.relativeY === false ? (pose.y ?? gy + 2.4) : gy + (pose.y ?? 2.4);
+      const pitch = pose.pitch ?? 0;
+      const cosPitch = Math.cos(pitch);
+      const dirX = Math.sin(pose.yaw) * cosPitch;
+      const dirY = Math.sin(pitch);
+      const dirZ = -Math.cos(pose.yaw) * cosPitch;
+      benchCameraOverride = {
+        camX: pose.x,
+        camY,
+        camZ: pose.z,
+        lookX: pose.x + dirX * 25,
+        lookY: camY + dirY * 25,
+        lookZ: pose.z + dirZ * 25,
+        fov: pose.fov ?? 60,
+        instant: true,
+      };
+      // Park the car out of frame behind the camera while keeping chunk streaming centered on the anchor
+      car.teleport(pose.x - dirX * 14, pose.z - dirZ * 14, pose.yaw);
+      world.update(0, 0, pose.x, pose.z);
+      districtEl.textContent = getDistrictName(pose.x, pose.z);
+    },
+    setHudVisible: (visible: boolean) => {
+      for (const id of ['hud-topbar', 'hud-bottom', 'touch-controls', 'toast-banner']) {
+        const el = document.getElementById(id);
+        if (el) {
+          el.style.visibility = visible ? '' : 'hidden';
+        }
+      }
     },
     setTimeOfDay: (t) => applyAtmosphere(t),
     setCameraMode: (c) => {
@@ -1615,6 +1654,7 @@ async function bootstrap(): Promise<void> {
       isBicycle: !player.active && !rideState && car.isBicycle(),
       impactShake: player.active || rideState ? 0 : car.impactShake,
       override:
+        benchCameraOverride ??
         world.blueLine.getRideCameraOverride() ??
         tennis.getCameraOverride() ??
         player.getCameraOverride(),

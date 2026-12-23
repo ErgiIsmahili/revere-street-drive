@@ -7,7 +7,10 @@
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "vite build",
     "build:single": "SINGLEFILE=1 vite build --outDir dist-single",
-    "start": "node server.js"
+    "start": "node server.js",
+    "verify:city": "node scripts/verify-city.mjs",
+    "verify:visual": "python3 scripts/golden-check.py",
+    "verify:visual:update": "python3 scripts/golden-check.py --update"
   },
   "dependencies": {
     "express": "^4.21.2",

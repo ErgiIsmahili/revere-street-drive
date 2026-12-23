@@ -1,4 +1,9 @@
 import rawCity from './revere-city.json';
+import verifiedBusinesses from './verified-businesses.json';
+import {
+  applyVerifiedBusinessOverrides,
+  type VerifiedBusinessesFile,
+} from './verifiedOverrides';
 
 export interface CityMeta {
   name: string;
@@ -89,7 +94,10 @@ export interface LandmarkStop {
   heading: number; // radians, 0 = North, +PI/2 = East
 }
 
-export const REVERE_CITY: RevereCityData = rawCity as unknown as RevereCityData;
+export const REVERE_CITY: RevereCityData = applyVerifiedBusinessOverrides(
+  rawCity as unknown as RevereCityData,
+  verifiedBusinesses as unknown as VerifiedBusinessesFile
+);
 
 const EARTH_R = 6378137.0;
 const CENTER_MERC_X = (REVERE_CITY.meta.minMercX + REVERE_CITY.meta.maxMercX) * 0.5;

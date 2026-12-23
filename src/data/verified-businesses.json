@@ -1,0 +1,284 @@
+{
+  "$schema": "./verified-businesses.schema.json",
+  "version": 1,
+  "description": "Verified Street View & imagery overrides applied deterministically on top of src/data/revere-city.json at load time. Entries with locked:true are immutable unless the user explicitly asks to revise that address.",
+  "records": {
+    "281-broadway-city-hall": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "streetview",
+      "corridor": "broadway",
+      "anchorId": "broadway-city-hall",
+      "match": {
+        "address": "281 Broadway",
+        "centroid": [-1477.2, 1297.2],
+        "maxDistM": 20
+      },
+      "override": {
+        "n": "Revere City Hall",
+        "br": "cityhall",
+        "bk": "civic",
+        "h": 11.0,
+        "a": 1
+      },
+      "notes": "Historic red-brick Revere City Hall facing Broadway civic plaza"
+    },
+    "400-broadway-fire-hq": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "streetview",
+      "corridor": "broadway",
+      "anchorId": "broadway-city-hall",
+      "match": {
+        "address": "400;410 Broadway",
+        "centroid": [-1416.3, 1005.7],
+        "maxDistM": 20
+      },
+      "override": {
+        "n": "Revere Fire Department",
+        "br": "fire",
+        "bk": "fire",
+        "h": 11.8,
+        "a": 1
+      },
+      "notes": "Red-brick Revere Fire HQ with apparatus bays on Broadway"
+    },
+    "388-broadway-volare": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "streetview",
+      "corridor": "broadway",
+      "anchorId": "broadway-city-hall",
+      "match": {
+        "address": "388;396;398 Broadway",
+        "centroid": [-1417.4, 1035.3],
+        "maxDistM": 20
+      },
+      "override": {
+        "n": "Volare Restaurant & Bar",
+        "br": "volare",
+        "bk": "restaurant",
+        "h": 11.8,
+        "a": 1
+      },
+      "notes": "Downtown Broadway brick storefront block housing Volare Restaurant & Bar"
+    },
+    "179-beach-st-library": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "streetview",
+      "corridor": "beach-st",
+      "match": {
+        "address": "179 Beach Street",
+        "centroid": [-1143.8, 1280.5],
+        "maxDistM": 20
+      },
+      "override": {
+        "n": "Revere Public Library",
+        "br": "library",
+        "bk": "civic",
+        "h": 6.5,
+        "a": 1
+      },
+      "notes": "Carnegie-era brick Revere Public Library facing Beach St"
+    },
+    "339-squire-rd-mcdonalds": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "northgate",
+      "anchorId": "northgate-squire-rd",
+      "match": {
+        "address": "339 Squire Road",
+        "centroid": [-1521.4, -910.0],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "McDonald's",
+        "br": "mcdonalds",
+        "bk": "fast_food",
+        "h": 6.4,
+        "a": 1
+      },
+      "notes": "Northgate outparcel McDonald's on Squire Rd with drive-thru"
+    },
+    "339-squire-rd-tacobell": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "northgate",
+      "anchorId": "northgate-squire-rd",
+      "match": {
+        "address": "339 Squire Road",
+        "centroid": [-1440.5, -819.3],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "Taco Bell",
+        "br": "tacobell",
+        "bk": "fast_food",
+        "h": 6.3,
+        "a": 1
+      },
+      "notes": "Northgate outparcel Taco Bell on Squire Rd"
+    },
+    "304-squire-rd-popeyes": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "northgate",
+      "anchorId": "northgate-squire-rd",
+      "match": {
+        "address": "304 Squire Road",
+        "centroid": [-1503.3, -770.7],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "Popeyes",
+        "br": "popeyes",
+        "bk": "fast_food",
+        "h": 4.8,
+        "a": 1
+      },
+      "notes": "1-story Popeyes across Squire Rd from Northgate Plaza"
+    },
+    "275-squire-rd-marketbasket": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "northgate",
+      "anchorId": "northgate-squire-rd",
+      "match": {
+        "address": "275 Squire Road",
+        "centroid": [-1255.2, -890.2],
+        "maxDistM": 25
+      },
+      "override": {
+        "n": "Market Basket",
+        "br": "marketbasket",
+        "bk": "supermarket",
+        "h": 8.8,
+        "a": 1
+      },
+      "notes": "Northgate Market Basket flagship supermarket anchor"
+    },
+    "105-squire-rd-ihop": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "northgate",
+      "match": {
+        "address": "105 Squire Road",
+        "centroid": [-1042.2, -395.1],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "IHOP",
+        "br": "ihop",
+        "bk": "restaurant",
+        "h": 6.7,
+        "a": 1
+      },
+      "notes": "Standalone IHOP restaurant along Squire Rd"
+    },
+    "39-squire-rd-wendys": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "mapillary",
+      "corridor": "northgate",
+      "match": {
+        "address": "39 Squire Road",
+        "centroid": [-886.3, -306.8],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "Wendy's",
+        "br": "wendys",
+        "bk": "fast_food",
+        "h": 5.7,
+        "a": 1
+      },
+      "notes": "Standalone Wendy's near Squire Rd / Brown Circle"
+    },
+    "192-shirley-ave-esquite": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "streetview",
+      "corridor": "shirley-ave",
+      "anchorId": "shirley-ave",
+      "match": {
+        "address": "192;194;196 Shirley Avenue",
+        "centroid": [137.3, 1315.4],
+        "maxDistM": 18
+      },
+      "override": {
+        "n": "Esquite",
+        "br": "esquite",
+        "bk": "fast_food",
+        "h": 5.0,
+        "a": 1
+      },
+      "notes": "1-story commercial storefront on Shirley Ave"
+    },
+    "220-revere-beach-blvd-state-police": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "streetview",
+      "corridor": "wonderland",
+      "anchorId": "wonderland-plaza",
+      "match": {
+        "address": "220 Revere Beach Boulevard",
+        "centroid": [472.5, 580.7],
+        "maxDistM": 20
+      },
+      "override": {
+        "n": "Sp Revere",
+        "br": "police",
+        "bk": "police",
+        "h": 9.8,
+        "a": 1
+      },
+      "notes": "Historic 1899 red-brick Mass State Police Troop A-5 Barracks overlooking Revere Beach"
+    },
+    "400-ocean-ave-springhill": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "streetview",
+      "corridor": "wonderland",
+      "anchorId": "wonderland-plaza",
+      "match": {
+        "address": "400 Ocean Avenue",
+        "centroid": [344.8, 704.4],
+        "maxDistM": 25
+      },
+      "override": {
+        "n": "SpringHill Suites",
+        "br": "springhill",
+        "bk": "hotel",
+        "h": 23.0,
+        "a": 0
+      },
+      "notes": "Oceanfront SpringHill Suites hotel adjacent to Wonderland skybridge"
+    },
+    "410-revere-beach-blvd-kellys": {
+      "locked": true,
+      "verifiedAt": "2026-12-23",
+      "source": "streetview",
+      "corridor": "revere-beach",
+      "anchorId": "kellys-oak-island",
+      "match": {
+        "address": "410 Revere Beach Boulevard",
+        "centroid": [925.8, -445.2],
+        "maxDistM": 20
+      },
+      "override": {
+        "n": "Kelly's Roast Beef",
+        "br": "kellys",
+        "bk": "fast_food",
+        "h": 6.4,
+        "a": 1
+      },
+      "notes": "Original 1951 Kelly's Roast Beef walk-up stand on Revere Beach Blvd"
+    }
+  }
+}
