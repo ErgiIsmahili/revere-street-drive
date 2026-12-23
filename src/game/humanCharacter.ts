@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { matchStridePhase } from './locomotion';
 import { assetManager, LoadedGLB } from './assetManager';
 
 export type HumanVariant = 'male' | 'female' | 'athlete_male' | 'athlete_female';
@@ -768,9 +769,12 @@ export class RiggedHumanActor {
       const prevAct = this.actions[this.activeAnim];
       const nextAct = this.actions[desired];
       if (nextAct) {
+        // Enter the new clip on the same foot, so a walk turns into a jog without a hop
+        const prevPhase = prevAct ? prevAct.time / Math.max(0.01, prevAct.getClip().duration) : 0;
         nextAct.reset().setEffectiveWeight(1).play();
+        nextAct.time = matchStridePhase(this.activeAnim, prevPhase, desired) * nextAct.getClip().duration;
         if (prevAct) {
-          prevAct.crossFadeTo(nextAct, 0.14, false);
+          prevAct.crossFadeTo(nextAct, 0.18, false);
         }
         this.activeAnim = desired;
       }
