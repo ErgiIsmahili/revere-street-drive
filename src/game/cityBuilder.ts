@@ -1931,7 +1931,9 @@ function buildRoadsAndSidewalks(
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager,
-  roadWetnessUniform: { value: number }
+  roadWetnessUniform: { value: number },
+  timeUniform: { value: number },
+  rainIntensityUniform: { value: number }
 ): { roadsMesh: THREE.Group; sidewalksMesh: THREE.Group } {
   const roadBufByStyle: Record<RoadMarkingStyle, ReturnType<typeof createBuffers>> = {
     local: createBuffers(),
@@ -2610,15 +2612,17 @@ function buildRoadsAndSidewalks(
       map,
       roughnessMap,
       normalMap,
-      normalScale: new THREE.Vector2(isMajor ? 0.85 : 0.8, isMajor ? 0.85 : 0.8),
-      roughness: isMajor ? 0.94 : 0.95,
-      metalness: isMajor ? 0.12 : 0.08,
-      envMapIntensity: isMajor ? 1.48 : 1.28,
+      normalScale: new THREE.Vector2(isMajor ? 0.65 : 0.60, isMajor ? 0.65 : 0.60),
+      roughness: isMajor ? 0.90 : 0.92,
+      metalness: isMajor ? 0.08 : 0.06,
+      envMapIntensity: isMajor ? 1.55 : 1.32,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     });
     roadMat.onBeforeCompile = (shader) => {
       shader.uniforms.uRoadWetness = roadWetnessUniform;
+      shader.uniforms.uTime = timeUniform;
+      shader.uniforms.uRainRate = rainIntensityUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -2636,6 +2640,8 @@ function buildRoadsAndSidewalks(
           `#include <common>
           varying vec3 vRevereRoadPos;
           uniform float uRoadWetness;
+          uniform float uTime;
+          uniform float uRainRate;
           float rvRoadHash(vec2 p) {
             return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
           }
@@ -2653,26 +2659,67 @@ function buildRoadsAndSidewalks(
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-          float rvPudN = rvRoadNoise(vRevereRoadPos.xz * 0.065) * 0.65 + rvRoadNoise(vRevereRoadPos.xz * 0.19) * 0.35;
-          float rvPuddle = smoothstep(0.54, 0.78, rvPudN) * uRoadWetness;
-          diffuseColor.rgb *= mix(1.0, 0.64, rvPuddle);`
+          vec2 rvW = vRevereRoadPos.xz;
+          // Crisp multi-scale world-space asphalt mineral aggregate (eliminates wide-road stretch!)
+          float rvGrainHi = rvRoadNoise(rvW * 7.5);
+          float rvGrainMid = rvRoadNoise(rvW * 1.9);
+          float rvMacroWear = rvRoadNoise(rvW * 0.14);
+          diffuseColor.rgb *= (0.86 + 0.14 * rvGrainHi + 0.09 * rvGrainMid + 0.08 * rvMacroWear);
+
+          // Authentic New England tar crack-sealing ribbons across weathered asphalt
+          float rvCrackField = rvRoadNoise(rvW * 0.42 + vec2(rvMacroWear * 2.1, -rvGrainMid * 1.3));
+          float rvTarCrack = 1.0 - smoothstep(0.0, 0.022, abs(rvCrackField - 0.5));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.42, rvTarCrack * 0.55);
+
+          // Grounded curb-gutter contact AO darkening along both street edges
+          #ifdef USE_MAP
+            float rvEdgeDist = min(vMapUv.x, 1.0 - vMapUv.x);
+            float rvGutterAo = mix(0.62, 1.0, smoothstep(0.0, 0.085, rvEdgeDist));
+            diffuseColor.rgb *= rvGutterAo;
+          #endif
+
+          // Rainwater puddles & wet tarmac darkening
+          float rvPudN = rvRoadNoise(rvW * 0.068) * 0.65 + rvRoadNoise(rvW * 0.21) * 0.35;
+          float rvPuddle = smoothstep(0.50, 0.74, rvPudN) * uRoadWetness;
+          float rvDamp = clamp(uRoadWetness * 0.55, 0.0, 0.55);
+          diffuseColor.rgb *= mix(1.0, 0.74, rvDamp);
+          diffuseColor.rgb *= mix(1.0, 0.54, rvPuddle);`
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
           #ifdef USE_MAP
-            float rvTrack = 1.0 - smoothstep(0.04, 0.18, abs(fract(vMapUv.x * 2.0) - 0.5));
-            roughnessFactor *= mix(1.0, 0.86, rvTrack);
+            float rvTrack = 1.0 - smoothstep(0.04, 0.17, abs(fract(vMapUv.x * 2.0) - 0.5));
+            roughnessFactor *= mix(1.0, 0.80, rvTrack);
           #endif
-          roughnessFactor = mix(roughnessFactor, 0.065, rvPuddle);`
+          roughnessFactor = mix(roughnessFactor, 0.38, clamp(uRoadWetness * 0.55, 0.0, 0.55));
+          roughnessFactor = mix(roughnessFactor, 0.045, rvPuddle);`
         )
         .replace(
           '#include <metalnessmap_fragment>',
           `#include <metalnessmap_fragment>
-          metalnessFactor = mix(metalnessFactor, 0.36, rvPuddle);`
+          metalnessFactor = mix(metalnessFactor, 0.44, rvPuddle);`
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          // Flatten asphalt grain inside standing puddles + add live concentric raindrop ripples during Rain!
+          if (rvPuddle > 0.02) {
+            normal = normalize(mix(normal, vec3(0.0, 0.0, 1.0), rvPuddle * 0.72));
+            if (uRainRate > 0.1) {
+              vec2 rCell = floor(vRevereRoadPos.xz * 2.2);
+              vec2 rLocal = fract(vRevereRoadPos.xz * 2.2) - 0.5;
+              float rSeed = rvRoadHash(rCell);
+              float rCycle = fract(uTime * 1.45 + rSeed * 6.28);
+              float rDist = length(rLocal);
+              float rRing = sin((rDist - rCycle * 0.45) * 48.0) * exp(-rDist * 7.5) * (1.0 - rCycle) * smoothstep(0.02, 0.14, rCycle);
+              vec2 rGrad = normalize(rLocal + vec2(1e-4)) * rRing * 0.14 * rvPuddle * uRainRate;
+              normal = normalize(vec3(normal.xy + rGrad, normal.z));
+            }
+          }`
         );
     };
-    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v1';
+    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v2';
     buildChunkedBufferMeshes(buf, roadMat, roadsMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 380,
       fixWinding: true,
@@ -2687,11 +2734,29 @@ function buildRoadsAndSidewalks(
   const walkTopMat = new THREE.MeshStandardMaterial({
     map: walkMap,
     normalMap: walkNormal,
-    normalScale: new THREE.Vector2(0.75, 0.75),
+    normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap: walkRough,
     roughness: 0.92,
     metalness: 0.03,
+    envMapIntensity: 0.72,
   });
+  walkTopMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRoadWetness = roadWetnessUniform;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uRoadWetness;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float swWet = clamp(uRoadWetness * 0.65, 0.0, 0.65);
+        diffuseColor.rgb *= mix(1.0, 0.66, swWet);`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.24, clamp(uRoadWetness * 0.65, 0.0, 0.65));`
+      );
+  };
+  walkTopMat.customProgramCacheKey = () => 'revere-sidewalk-wet-v1';
   buildChunkedBufferMeshes(walkTopBuf, walkTopMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
     chunkSize: 360,
     fixWinding: true,
@@ -4402,8 +4467,9 @@ function buildParkTrees(
   const woodGeom = buildTreeWoodGeometry();
   const woodMat = new THREE.MeshStandardMaterial({
     map: barkTex,
-    roughness: 0.94,
-    metalness: 0.02,
+    roughness: 0.95,
+    metalness: 0.01,
+    envMapIntensity: 0.55,
   });
 
   const crownGeom = buildLeafyCrownGeometry();
@@ -4412,8 +4478,9 @@ function buildParkTrees(
     alphaTest: 0.42,
     side: THREE.DoubleSide,
     color: 0xffffff,
-    roughness: 0.80,
-    metalness: 0.02,
+    roughness: 0.84,
+    metalness: 0.01,
+    envMapIntensity: 0.52,
   });
   crownMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windTimeUniform;
@@ -4421,11 +4488,19 @@ function buildParkTrees(
       .replace(
         '#include <common>',
         `#include <common>
-        uniform float uWindTime;`
+        uniform float uWindTime;
+        varying float vCanopyAo;
+        varying float vCanopyTop;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        // Volumetric canopy self-shadowing AO (rich dark shade under & inside crown, sunlit upper/outer tips!)
+        float cRadial = clamp(length(position - vec3(0.0, 4.65, 0.0)) / 2.65, 0.0, 1.0);
+        float cVert = clamp((position.y - 3.1) / 3.4, 0.0, 1.0);
+        vCanopyAo = mix(0.48, 1.12, clamp(cVert * 0.62 + cRadial * 0.48, 0.0, 1.0));
+        vCanopyTop = cVert;
+
         float windH = clamp((position.y - 2.2) * 0.22, 0.0, 1.0);
         vec3 instOrigin = vec3(0.0);
         #ifdef USE_INSTANCING
@@ -4436,22 +4511,43 @@ function buildParkTrees(
         transformed.x += sway * windH;
         transformed.z += sway * 0.65 * windH;`
       );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying float vCanopyAo;
+        varying float vCanopyTop;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        // Rich shaded foliage core + warm translucent backlit leaf highlights on crown tips
+        vec3 sssTint = mix(vec3(0.84, 0.92, 0.86), vec3(1.12, 1.08, 0.84), vCanopyTop);
+        diffuseColor.rgb *= vCanopyAo * sssTint;`
+      );
   };
-  crownMat.customProgramCacheKey = () => 'revere-tree-wind-v1';
+  crownMat.customProgramCacheKey = () => 'revere-tree-wind-ao-v2';
 
-  // Rich peak-summer New England chlorophyll greens (oak, maple, linden, coastal sycamore)
+  // Custom alpha-tested depth material so tree crowns cast real organic DAPPLED LEAF SHADOWS across Revere!
+  const crownDepthMat = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking,
+    map: foliageTex,
+    alphaTest: 0.42,
+  });
+
+  // Authentic photographic New England summer oak, maple, linden & coastal sycamore hues (never neon!)
   const canopyTints = [
-    0xb8e0a4,
-    0xa5d490,
-    0xc6e8ae,
-    0x98c984,
-    0xd0ecba,
-    0x8cc07a,
+    0x5e7d4b,
+    0x4e6e3e,
+    0x6a8954,
+    0x466638,
+    0x728d58,
+    0x547444,
   ];
   const placements: InstancedPlacement[] = spots.map(([x, z, scale], i) => {
     const yaw = i * 1.618;
     const tilt = ((i % 7) - 3) * 0.015;
-    const lushScale = scale * 1.08;
+    const lushScale = scale * 1.12;
     return {
       x,
       y: getTerrainHeight(x, z) - 0.22,
@@ -4469,21 +4565,26 @@ function buildParkTrees(
   buildChunkedInstancedMesh(woodGeom, woodMat, placements, parent, chunkMgr, {
     chunkSize: 280,
     maxDist: 620,
-    shadowDist: 95,
+    shadowDist: 105,
     castShadow: true,
     receiveShadow: true,
   });
-  buildChunkedInstancedMesh(crownGeom, crownMat, placements, parent, chunkMgr, {
+  const crownMeshes = buildChunkedInstancedMesh(crownGeom, crownMat, placements, parent, chunkMgr, {
     chunkSize: 280,
-    maxDist: 660,
+    maxDist: 680,
+    shadowDist: 105,
+    castShadow: true,
     receiveShadow: true,
     useColors: true,
   });
+  for (let i = 0; i < crownMeshes.length; i++) {
+    crownMeshes[i].customDepthMaterial = crownDepthMat;
+  }
 
   // Park, treeline & backyard understory bushes (shared lightweight geometry + foliageTex)
   if (understoryBushes.length > 0) {
     const understoryGeom = buildLeafyBushGeometry();
-    const understoryPalette = [0x649e50, 0x74b05c, 0x568c42, 0x80bc66, 0x6ca855];
+    const understoryPalette = [0x3f6334, 0x4b703c, 0x35562c, 0x547842, 0x456938];
     buildChunkedInstancedMesh(
       understoryGeom,
       new THREE.MeshStandardMaterial({
@@ -4491,7 +4592,8 @@ function buildParkTrees(
         alphaTest: 0.42,
         side: THREE.DoubleSide,
         color: 0xffffff,
-        roughness: 0.84,
+        roughness: 0.88,
+        envMapIntensity: 0.5,
       }),
       understoryBushes.map(([x, z, sc], i) => ({
         x,
@@ -5289,8 +5391,9 @@ export async function buildRevereWorld(
 
   const aerialGroundMat = new THREE.MeshStandardMaterial({
     map: aerialTex,
-    roughness: 0.92,
-    metalness: 0.02,
+    roughness: 0.94,
+    metalness: 0.01,
+    envMapIntensity: 0.54,
     polygonOffset: true,
     polygonOffsetFactor: 2,
     polygonOffsetUnits: 2,
@@ -5359,17 +5462,17 @@ export async function buildRevereWorld(
            gBlend = clamp(0.22 + macroField * 0.36, 0.18, 0.58);
            sBlend = clamp(0.22 + (1.0 - macroField) * 0.34, 0.18, 0.56);
 
-           // 1. Photorealistic lush New England Grass (-0.75 LOD bias keeps individual blades razor sharp at street angles!)
+           // 1. Photorealistic rich New England Grass (-0.75 LOD bias keeps individual blades razor sharp at street angles!)
            vec3 grassHi = texture2D(uGrassTex, wp * 0.34, -0.75).rgb;
            vec3 grassLo = texture2D(uGrassTex, wpRot * 0.105, -0.55).rgb;
-           vec3 grassPatchTint = mix(vec3(0.84, 0.96, 0.78), vec3(1.10, 1.06, 0.88), macroField);
-           vec3 realGrass = mix(grassHi, grassLo, gBlend) * grassPatchTint * (0.84 + 0.30 * clumpField);
+           vec3 grassPatchTint = mix(vec3(0.56, 0.68, 0.44), vec3(0.74, 0.78, 0.50), macroField);
+           vec3 realGrass = mix(grassHi, grassLo, gBlend) * grassPatchTint * (0.82 + 0.28 * clumpField);
 
-           // 2. Photorealistic Atlantic Beach Sand (bold wind-ripples + granular sand + sunlit coastal warmth)
+           // 2. Photorealistic Atlantic Beach Sand (bold wind-ripples + granular sand + natural coastal warmth)
            vec3 sandHi = texture2D(uSandTex, wp * 0.28, -0.75).rgb;
            vec3 sandLo = texture2D(uSandTex, wpRot * 0.088, -0.55).rgb;
-           float windWave = 0.92 + 0.10 * sin(wp.x * 0.65 + sin(wp.y * 0.18) * 1.8);
-           vec3 realSand = mix(sandHi, sandLo, sBlend) * windWave * vec3(1.04, 1.00, 0.93);
+           float windWave = 0.90 + 0.11 * sin(wp.x * 0.65 + sin(wp.y * 0.18) * 1.8);
+           vec3 realSand = mix(sandHi, sandLo, sBlend) * windWave * vec3(0.88, 0.85, 0.78);
 
            // 3. Commercial / parking lot urban tarmac
            float satLum = dot(sat, vec3(0.299, 0.587, 0.114));
@@ -5642,13 +5745,13 @@ export async function buildRevereWorld(
       map,
       roughnessMap,
       normalMap,
-      normalScale: new THREE.Vector2(isGlassTower ? 0.55 : 0.92, isGlassTower ? 0.55 : 0.92),
-      emissive: new THREE.Color(0xffd28c),
+      normalScale: new THREE.Vector2(isGlassTower ? 0.34 : 0.44, isGlassTower ? 0.34 : 0.44),
+      emissive: new THREE.Color(0xffc978),
       emissiveMap,
-      emissiveIntensity: 0.12,
+      emissiveIntensity: 0.08,
       roughness: 1.0,
-      metalness: isGlassTower ? 0.38 : isMetal ? 0.44 : 0.12,
-      envMapIntensity: isGlassTower ? 1.56 : 1.28,
+      metalness: isGlassTower ? 0.34 : isMetal ? 0.42 : 0.04,
+      envMapIntensity: isGlassTower ? 1.85 : 0.82,
     });
     if (isTint) {
       mat.vertexColors = true;
@@ -5656,7 +5759,9 @@ export async function buildRevereWorld(
     const tintSnippet = isTint
       ? `#ifdef USE_COLOR
            float sidingMask = texture2D(roughnessMap, vRoughnessMapUv).r;
-           diffuseColor.rgb *= mix(vec3(1.0), vColor * ${(1 / PHOTO_TINT_BASE_LINEAR).toFixed(4)}, sidingMask);
+           // Clamp residential siding brightness so sunlit walls stay photographic & never clip flat white
+           vec3 balancedTint = clamp(vColor * ${(0.88 / PHOTO_TINT_BASE_LINEAR).toFixed(4)}, vec3(0.18), vec3(1.18));
+           diffuseColor.rgb *= mix(vec3(1.0), balancedTint, sidingMask);
          #endif`
       : '';
     mat.onBeforeCompile = (shader) => {
@@ -5665,48 +5770,76 @@ export async function buildRevereWorld(
         .replace(
           '#include <common>',
           `#include <common>
-          varying vec3 vRevereBldgPos;`
+          varying vec3 vRevereBldgPos;
+          varying vec3 vRevereBldgNorm;`
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-          vRevereBldgPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+          vRevereBldgPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vRevereBldgNorm = normalize(mat3(modelMatrix) * objectNormal);`
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
           varying vec3 vRevereBldgPos;
+          varying vec3 vRevereBldgNorm;
           uniform float uInteriorGlow;
           float rvBldgHash(vec3 p) {
             return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+          }
+          float rvWallNoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453);
+            float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
+            float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+            float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
           }`
         )
         .replace(
           '#include <color_fragment>',
           `${tintSnippet}
-          float rvBaseAo = mix(0.68, 1.0, smoothstep(0.0, 1.35, vRevereBldgPos.y));
-          diffuseColor.rgb *= rvBaseAo;
-          float rvRoughSample = texture2D(roughnessMap, vRoughnessMapUv).r;
-          float rvGlassMask = 1.0 - smoothstep(0.18, 0.44, rvRoughSample);
+          // Subtle macro architectural weathering patina so large walls feel real & hand-crafted
+          float rvPatina = rvWallNoise((vRevereBldgPos.xz + vRevereBldgPos.y * 0.4) * 0.22);
+          float rvFineGrime = rvWallNoise((vRevereBldgPos.xz - vRevereBldgPos.y * 0.7) * 0.85);
+          diffuseColor.rgb *= (0.91 + 0.13 * rvPatina + 0.04 * rvFineGrime);
+
+          // Elevation-independent foundation contact AO & upper eave shadow AO (works on sea-level & 50m hills!)
+          #ifdef USE_MAP
+            float rvBaseAo = mix(0.66, 1.0, smoothstep(0.0, 0.14, fract(vMapUv.y)));
+            float rvEaveAo = mix(0.76, 1.0, smoothstep(1.0, 0.88, fract(vMapUv.y)));
+            diffuseColor.rgb *= rvBaseAo * rvEaveAo;
+          #endif
+
+          float rvRoughSample = texture2D(roughnessMap, vRoughnessMapUv).g;
+          float rvGlassMask = 1.0 - smoothstep(0.16, 0.40, rvRoughSample);
           vec3 rvRoomEmit = vec3(0.0);
           if (rvGlassMask > 0.02) {
             vec3 rvView = normalize(vRevereBldgPos - cameraPosition);
-            vec3 rvCellId = floor(vRevereBldgPos * vec3(0.27, 0.30, 0.27));
+            vec3 rvCellId = floor(vRevereBldgPos * vec3(0.28, 0.31, 0.28));
             float rvRoomSeed = rvBldgHash(rvCellId);
-            float rvHoriz = fract((vRevereBldgPos.x + vRevereBldgPos.z) * 0.27 + (rvView.x + rvView.z) * 0.22);
-            float rvVert = clamp(fract(vRevereBldgPos.y * 0.30) + rvView.y * 0.28, 0.0, 1.0);
-            float rvBackWall = smoothstep(0.12, 0.32, rvHoriz) * (1.0 - smoothstep(0.68, 0.88, rvHoriz));
-            float rvCeiling = smoothstep(0.74, 0.92, rvVert);
-            float rvFloor = 1.0 - smoothstep(0.08, 0.24, rvVert);
-            vec3 rvWallTone = mix(vec3(0.18, 0.22, 0.28), vec3(0.42, 0.35, 0.27), step(0.45, rvRoomSeed));
-            vec3 rvRoomCol = rvWallTone * (0.48 + 0.52 * rvBackWall);
-            rvRoomCol += vec3(0.28, 0.26, 0.22) * rvCeiling * (0.35 + 0.65 * step(0.52, rvRoomSeed));
-            rvRoomCol *= mix(1.0, 0.55, rvFloor);
-            diffuseColor.rgb = mix(diffuseColor.rgb, rvRoomCol, rvGlassMask * 0.56);
-            float rvIsLit = step(0.54, rvRoomSeed);
-            vec3 rvLampColor = mix(vec3(1.0, 0.82, 0.54), vec3(0.84, 0.91, 1.0), step(0.84, rvRoomSeed));
-            rvRoomEmit = rvLampColor * rvIsLit * (0.28 + 0.72 * rvCeiling + 0.35 * rvBackWall) * rvGlassMask;
+            // Deeper 3D parallax interior room mapping (back wall, ceiling fixture, warm drapes)
+            float rvHoriz = fract((vRevereBldgPos.x + vRevereBldgPos.z) * 0.28 + (rvView.x + rvView.z) * 0.34);
+            float rvVert = clamp(fract(vRevereBldgPos.y * 0.31) + rvView.y * 0.36, 0.0, 1.0);
+            float rvBackWall = smoothstep(0.10, 0.34, rvHoriz) * (1.0 - smoothstep(0.66, 0.90, rvHoriz));
+            float rvCeiling = smoothstep(0.72, 0.94, rvVert);
+            float rvFloor = 1.0 - smoothstep(0.06, 0.26, rvVert);
+            vec3 rvWallTone = mix(vec3(0.08, 0.11, 0.15), vec3(0.24, 0.20, 0.15), step(0.45, rvRoomSeed));
+            vec3 rvRoomCol = rvWallTone * (0.42 + 0.58 * rvBackWall);
+            rvRoomCol += vec3(0.20, 0.18, 0.14) * rvCeiling * (0.3 + 0.7 * step(0.52, rvRoomSeed));
+            rvRoomCol *= mix(1.0, 0.45, rvFloor);
+            // Crisp Fresnel glazing sheen at oblique driving angles
+            float rvNdotV = max(dot(normalize(vRevereBldgNorm), -rvView), 0.0);
+            float rvFresnel = pow(1.0 - rvNdotV, 3.5);
+            vec3 rvGlassTint = mix(rvRoomCol, vec3(0.18, 0.26, 0.36), rvFresnel * 0.65);
+            diffuseColor.rgb = mix(diffuseColor.rgb, rvGlassTint, rvGlassMask * 0.72);
+            float rvIsLit = step(0.56, rvRoomSeed);
+            vec3 rvLampColor = mix(vec3(1.0, 0.76, 0.42), vec3(0.86, 0.92, 1.0), step(0.86, rvRoomSeed));
+            rvRoomEmit = rvLampColor * rvIsLit * (0.24 + 0.76 * rvCeiling + 0.38 * rvBackWall) * rvGlassMask;
           }`
         )
         .replace(
@@ -5715,13 +5848,13 @@ export async function buildRevereWorld(
           totalEmissiveRadiance += rvRoomEmit * uInteriorGlow;`
         );
     };
-    mat.customProgramCacheKey = () => (isTint ? 'revere-bldg-tint-v2' : 'revere-bldg-plain-v2');
+    mat.customProgramCacheKey = () => (isTint ? 'revere-bldg-tint-v3' : 'revere-bldg-plain-v3');
     buildingMaterials.push(mat);
     buildChunkedBufferMeshes(wallBatches[s], mat, buildingsGroup, chunkMgr, finalizeGeometry, {
       chunkSize: 540,
       fixWinding: true,
-      maxDist: isGlassTower ? 1100 : 680,
-      shadowDist: 85,
+      maxDist: isGlassTower ? 1150 : 720,
+      shadowDist: 125,
       castShadow: true,
       receiveShadow: true,
     });
@@ -5733,8 +5866,10 @@ export async function buildRevereWorld(
     flatRoofBuf,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.9,
-      metalness: 0.05,
+      color: 0xb8bac0,
+      roughness: 0.94,
+      metalness: 0.03,
+      envMapIntensity: 0.65,
     }),
     buildingsGroup,
     chunkMgr,
@@ -5748,27 +5883,29 @@ export async function buildRevereWorld(
       pitchedRoofBuf,
       new THREE.MeshStandardMaterial({
         vertexColors: true,
+        color: 0xc2c5ca,
         map: shingleMap,
         normalMap: shingleNormal,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        roughness: 0.86,
-        metalness: 0.06,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.90,
+        metalness: 0.04,
+        envMapIntensity: 0.65,
       }),
       buildingsGroup,
       chunkMgr,
       finalizeGeometry,
-      { chunkSize: 380, fixWinding: true, maxDist: 720, shadowDist: 85, castShadow: true, receiveShadow: true }
+      { chunkSize: 380, fixWinding: true, maxDist: 760, shadowDist: 125, castShadow: true, receiveShadow: true }
     );
   }
 
   if (trimPorchBuf.indices.length > 0) {
     buildChunkedBufferMeshes(
       trimPorchBuf,
-      new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.72, metalness: 0.06 }),
+      new THREE.MeshStandardMaterial({ color: 0xd8d4cb, roughness: 0.78, metalness: 0.04, envMapIntensity: 0.72 }),
       buildingsGroup,
       chunkMgr,
       finalizeGeometry,
-      { chunkSize: 340, fixWinding: true, maxDist: 230, shadowDist: 0, castShadow: false, receiveShadow: true }
+      { chunkSize: 340, fixWinding: true, maxDist: 250, shadowDist: 0, castShadow: false, receiveShadow: true }
     );
   }
 
@@ -5874,11 +6011,15 @@ export async function buildRevereWorld(
   const flowerBushTex = createSummerFlowerBushTexture();
 
   const roadWetnessUniform = { value: 0.55 };
+  const windTimeUniform = { value: 0 };
+  const rainIntensityUniform = { value: 0 };
   const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks(
     roadGrid,
     collider,
     chunkMgr,
-    roadWetnessUniform
+    roadWetnessUniform,
+    windTimeUniform,
+    rainIntensityUniform
   );
   group.add(sidewalksMesh, roadsMesh);
 
@@ -5966,7 +6107,6 @@ export async function buildRevereWorld(
   );
 
   const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr);
-  const windTimeUniform = { value: 0 };
   const isGrassTurf = (x: number, z: number): boolean =>
     isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);
   buildParkTrees(
@@ -6035,11 +6175,14 @@ export async function buildRevereWorld(
   const syncRoadWetness = () => {
     if (activeWeatherMode === 'rain') {
       roadWetnessUniform.value = 0.98;
+      rainIntensityUniform.value = 1.0;
     } else if (activeWeatherMode === 'mist') {
-      roadWetnessUniform.value = Math.max(0.54, activeTimeOfDay === 'night' ? 0.85 : 0.56);
+      roadWetnessUniform.value = Math.max(0.56, activeTimeOfDay === 'night' ? 0.85 : 0.58);
+      rainIntensityUniform.value = 0.0;
     } else {
       roadWetnessUniform.value =
-        activeTimeOfDay === 'night' ? 0.82 : activeTimeOfDay === 'golden' ? 0.62 : 0.16;
+        activeTimeOfDay === 'night' ? 0.72 : activeTimeOfDay === 'golden' ? 0.32 : 0.08;
+      rainIntensityUniform.value = 0.0;
     }
   };
 
@@ -6053,40 +6196,40 @@ export async function buildRevereWorld(
     streetDetails.setTimeOfDay(time);
     heroLandmarks.setTimeOfDay(time);
     blueLine.setTimeOfDay(time);
-    const emitLevel = time === 'night' ? 1.55 : time === 'golden' ? 0.62 : 0.08;
+    const emitLevel = time === 'night' ? 1.85 : time === 'golden' ? 0.55 : 0.0;
     for (const mat of buildingMaterials) {
       mat.emissiveIntensity = emitLevel;
     }
-    interiorGlowUniform.value = time === 'night' ? 1.15 : time === 'golden' ? 0.56 : 0.12;
+    interiorGlowUniform.value = time === 'night' ? 1.48 : time === 'golden' ? 0.48 : 0.0;
     syncRoadWetness();
     if (time === 'night') {
-      lampGlowMaterial.color.setRGB(1.85, 1.48, 0.88);
-      lampPoolMat.opacity = 0.44;
-      oceanShader.uniforms.uDeepColor.value.setHex(0x041221);
-      oceanShader.uniforms.uShallowColor.value.setHex(0x0b2c44);
-      oceanShader.uniforms.uSkyColor.value.setHex(0x1e355a);
-      oceanShader.uniforms.uSunColor.value.setHex(0x88b8ff);
-      oceanShader.uniforms.uSunDir.value.set(-200, 240, -160).normalize();
+      lampGlowMaterial.color.setRGB(2.65, 1.95, 1.05);
+      lampPoolMat.opacity = 0.62;
+      oceanShader.uniforms.uDeepColor.value.setHex(0x020914);
+      oceanShader.uniforms.uShallowColor.value.setHex(0x061b2c);
+      oceanShader.uniforms.uSkyColor.value.setHex(0x11223d);
+      oceanShader.uniforms.uSunColor.value.setHex(0x74a4eb);
+      oceanShader.uniforms.uSunDir.value.set(-220, 210, -180).normalize();
     } else if (time === 'golden') {
-      lampGlowMaterial.color.setRGB(1.48, 1.12, 0.66);
-      lampPoolMat.opacity = 0.24;
-      oceanShader.uniforms.uDeepColor.value.setHex(0x0a3048);
-      oceanShader.uniforms.uShallowColor.value.setHex(0x1f7c8a);
-      oceanShader.uniforms.uSkyColor.value.setHex(0xff9a6c);
-      oceanShader.uniforms.uSunColor.value.setHex(0xffd28a);
-      oceanShader.uniforms.uSunDir.value.set(460, 125, -240).normalize();
+      lampGlowMaterial.color.setRGB(1.85, 1.28, 0.68);
+      lampPoolMat.opacity = 0.28;
+      oceanShader.uniforms.uDeepColor.value.setHex(0x072438);
+      oceanShader.uniforms.uShallowColor.value.setHex(0x165e6b);
+      oceanShader.uniforms.uSkyColor.value.setHex(0xe88656);
+      oceanShader.uniforms.uSunColor.value.setHex(0xffbe6a);
+      oceanShader.uniforms.uSunDir.value.set(480, 96, -240).normalize();
     } else {
-      lampGlowMaterial.color.setHex(0x9aa4ad);
+      lampGlowMaterial.color.setHex(0x7c8690);
       lampPoolMat.opacity = 0.0;
-      oceanShader.uniforms.uDeepColor.value.setHex(0x0b4b75);
-      oceanShader.uniforms.uShallowColor.value.setHex(0x2899aa);
-      oceanShader.uniforms.uSkyColor.value.setHex(0xb8e0f7);
-      oceanShader.uniforms.uSunColor.value.setHex(0xfff6e0);
-      oceanShader.uniforms.uSunDir.value.set(260, 420, 180).normalize();
+      oceanShader.uniforms.uDeepColor.value.setHex(0x073b61);
+      oceanShader.uniforms.uShallowColor.value.setHex(0x1c7d8f);
+      oceanShader.uniforms.uSkyColor.value.setHex(0x9ecae8);
+      oceanShader.uniforms.uSunColor.value.setHex(0xfff2da);
+      oceanShader.uniforms.uSunDir.value.set(255, 210, 175).normalize();
     }
     const aerialMat = aerialGround.material as THREE.MeshStandardMaterial;
     aerialMat.color.setHex(
-      time === 'night' ? 0x566785 : time === 'golden' ? 0xffe4cb : 0xffffff
+      time === 'night' ? 0x62738c : time === 'golden' ? 0xffe4c8 : 0xffffff
     );
   };
 

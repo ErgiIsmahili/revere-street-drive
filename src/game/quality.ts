@@ -8,6 +8,8 @@ export interface QualityPresetConfig {
   shadowMapSize: number;
   shadowFrustum: number;
   bloom: boolean;
+  ssao: boolean;
+  smaa: boolean;
   envMap: boolean;
   viewScale: number;
   shadowScale: number;
@@ -23,6 +25,8 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPresetConfig> = {
     shadowMapSize: 512,
     shadowFrustum: 60,
     bloom: false,
+    ssao: false,
+    smaa: false,
     envMap: false,
     viewScale: 0.58,
     shadowScale: 0.0,
@@ -33,39 +37,45 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPresetConfig> = {
     label: 'Medium',
     dprCap: 1.35,
     shadows: true,
-    shadowMapSize: 1024,
-    shadowFrustum: 74,
+    shadowMapSize: 1536,
+    shadowFrustum: 76,
     bloom: false,
+    ssao: false,
+    smaa: false,
     envMap: true,
-    viewScale: 0.82,
-    shadowScale: 0.78,
-    fogScale: 0.88,
+    viewScale: 0.85,
+    shadowScale: 0.85,
+    fogScale: 0.90,
   },
   high: {
     id: 'high',
     label: 'High',
     dprCap: 1.75,
     shadows: true,
-    shadowMapSize: 1536,
-    shadowFrustum: 68,
+    shadowMapSize: 2048,
+    shadowFrustum: 82,
     bloom: true,
+    ssao: true,
+    smaa: true,
     envMap: true,
-    viewScale: 1.0,
-    shadowScale: 1.0,
-    fogScale: 1.0,
+    viewScale: 1.05,
+    shadowScale: 1.15,
+    fogScale: 1.05,
   },
   ultra: {
     id: 'ultra',
     label: 'Ultra',
     dprCap: 2.0,
     shadows: true,
-    shadowMapSize: 2048,
-    shadowFrustum: 82,
+    shadowMapSize: 3072,
+    shadowFrustum: 96,
     bloom: true,
+    ssao: true,
+    smaa: true,
     envMap: true,
-    viewScale: 1.25,
-    shadowScale: 1.25,
-    fogScale: 1.15,
+    viewScale: 1.28,
+    shadowScale: 1.35,
+    fogScale: 1.18,
   },
 };
 

@@ -164,8 +164,10 @@ export class CarController {
   private headlightBeams: THREE.Mesh[] = [];
   private underglowMesh: THREE.Mesh | null = null;
   private exhaustFlames: THREE.Mesh[] = [];
-  private carHeadLight: THREE.PointLight;
+  private carHeadLight: THREE.SpotLight;
+  private carHeadTarget: THREE.Object3D;
   private carTailLight: THREE.PointLight;
+  private nightLevel = 0;
 
   // Drift smoke & fading rubber skid mark pools
   private smokeGroup = new THREE.Group();
@@ -190,13 +192,17 @@ export class CarController {
   constructor(scene: THREE.Scene) {
     this.group.add(this.bodyPivot);
 
-    // Real dynamic local PointLights casting headlight & brake glow onto Revere streets and houses!
-    this.carHeadLight = new THREE.PointLight(0xffe8b8, 0, 26, 1.8);
-    this.carHeadLight.position.set(0, 1.3, -3.4);
-    this.group.add(this.carHeadLight);
+    // Real forward automotive LED SpotLight casting crisp headlight beams onto Revere streets & buildings at Night!
+    this.carHeadLight = new THREE.SpotLight(0xfff1d6, 0, 58, Math.PI * 0.28, 0.72, 1.45);
+    this.carHeadLight.position.set(0, 1.05, -2.1);
+    this.carHeadTarget = new THREE.Object3D();
+    this.carHeadTarget.position.set(0, 0.0, -24.0);
+    this.carHeadLight.target = this.carHeadTarget;
+    this.group.add(this.carHeadLight, this.carHeadTarget);
 
-    this.carTailLight = new THREE.PointLight(0xff2a38, 0, 11, 2.0);
-    this.carTailLight.position.set(0, 0.9, 2.8);
+    // Subtle ground-skimming crimson brake glow behind the rear diffuser (positioned back so it NEVER glares on chrome exhausts!)
+    this.carTailLight = new THREE.PointLight(0xff1e2d, 0, 10, 1.8);
+    this.carTailLight.position.set(0, 0.46, 3.6);
     this.group.add(this.carTailLight);
 
     scene.add(this.group);
@@ -312,45 +318,47 @@ export class CarController {
     this.sirenLight = null;
     if (id !== 'cruiser') this.sirenActive = false;
 
-    // Metallic clearcoat paint reflecting the live sky environment map
+    // Showroom Gran Turismo / Forza metallic clearcoat paint reflecting the live sky environment map
     const paintMat = new THREE.MeshPhysicalMaterial({
       color: customPaintHex ?? spec.bodyColor,
-      roughness: spec.paintRoughness,
-      metalness: id === 'ferrari458' ? 0.72 : id === 'bicycle' ? 0.42 : 0.65,
+      roughness: Math.max(0.15, spec.paintRoughness + 0.03),
+      metalness: id === 'ferrari458' ? 0.56 : id === 'bicycle' ? 0.42 : 0.54,
       clearcoat: id === 'bicycle' ? 0.65 : 1.0,
-      clearcoatRoughness: id === 'bicycle' ? 0.1 : 0.045,
-      envMapIntensity: 1.6,
+      clearcoatRoughness: id === 'bicycle' ? 0.1 : 0.03,
+      ior: 1.52,
+      envMapIntensity: 2.35,
     });
     this.paintMat = paintMat;
 
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0b1520,
-      roughness: 0.04,
-      metalness: 0.92,
+      color: 0x071019,
+      roughness: 0.03,
+      metalness: 0.25,
       clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
       side: THREE.DoubleSide,
-      envMapIntensity: 1.7,
+      envMapIntensity: 2.4,
     });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.58, metalness: 0.3 });
-    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe6edf5, roughness: 0.14, metalness: 0.95 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.58, metalness: 0.3, envMapIntensity: 1.2 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.16, metalness: 0.94, envMapIntensity: 2.0 });
     const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff8e0 });
     this.brakeLightsMat = new THREE.MeshBasicMaterial({ color: 0xcc1d28 });
 
     // Grounded contact shadow (sized cleanly for 2-wheelers vs cars)
     const contactShadowMat = new THREE.MeshBasicMaterial({
-      map: createRadialGradientTexture('rgba(0,0,0,0.78)', 'rgba(0,0,0,0.42)', 'rgba(0,0,0,0)'),
+      map: createRadialGradientTexture('rgba(0,0,0,0.86)', 'rgba(0,0,0,0.48)', 'rgba(0,0,0,0)'),
       transparent: true,
       depthWrite: false,
     });
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.42, d.isTwoWheeler ? L * 1.05 : L * 1.18),
+      new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.46, d.isTwoWheeler ? L * 1.05 : L * 1.22),
       contactShadowMat
     );
     contactShadow.rotation.x = -Math.PI / 2;
     contactShadow.position.y = 0.165;
     this.bodyPivot.add(contactShadow);
 
-    // Subtle underglow (brightens at sunset / night; skipped on bicycle)
+    // Subtle night-only underglow (hidden during clear daytime!)
     if (!d.isBicycle) {
       this.underglowMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.35 : W * 1.56, L * 1.12),
@@ -358,7 +366,7 @@ export class CarController {
           color: spec.underglowColor,
           map: createRadialGradientTexture('rgba(255,255,255,0.85)', 'rgba(255,255,255,0.3)', 'rgba(255,255,255,0)'),
           transparent: true,
-          opacity: 0.18,
+          opacity: 0.0,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         })
@@ -404,26 +412,26 @@ export class CarController {
         glbRoot.position.set(0, 0.16, 0.08);
 
         const glbGlassMat = new THREE.MeshPhysicalMaterial({
-          color: 0x09131e,
-          metalness: 0.28,
-          roughness: 0.04,
+          color: 0x060d15,
+          metalness: 0.18,
+          roughness: 0.03,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.03,
+          clearcoatRoughness: 0.02,
           transparent: true,
-          opacity: 0.72,
-          envMapIntensity: 1.85,
+          opacity: 0.78,
+          envMapIntensity: 2.5,
         });
         const glbBrakeMat = new THREE.MeshStandardMaterial({
-          color: 0xb80e1c,
-          emissive: 0xff1e2e,
-          emissiveIntensity: 1.25,
-          roughness: 0.14,
-          metalness: 0.2,
+          color: 0x7a040c,
+          emissive: 0xd90410,
+          emissiveIntensity: 0.45,
+          roughness: 0.12,
+          metalness: 0.12,
         });
         const glbHeadMat = new THREE.MeshStandardMaterial({
           color: 0xfff8e6,
           emissive: 0xfff0cc,
-          emissiveIntensity: 1.4,
+          emissiveIntensity: 0.9,
           roughness: 0.1,
           metalness: 0.1,
         });
@@ -452,7 +460,7 @@ export class CarController {
           } else if (matName === 'Projector_Glass' || matName === 'Turn_Signal_LED') {
             mesh.material = glbHeadMat;
           } else if (m && m.isMeshStandardMaterial) {
-            m.envMapIntensity = Math.max(m.envMapIntensity ?? 1, 1.35);
+            m.envMapIntensity = Math.max(m.envMapIntensity ?? 1, 1.8);
           }
         });
 
@@ -665,22 +673,25 @@ export class CarController {
       this.bodyPivot.add(beam);
       this.headlightBeams.push(beam);
     }
-    this.carHeadLight.position.set(0, built.headY + 0.5, built.frontZ - 0.9);
-    this.carTailLight.position.set(0, d.tailY, built.rearZ + 0.4);
+    this.carHeadLight.position.set(0, built.headY + 0.32, built.frontZ - 0.1);
+    this.carHeadTarget.position.set(0, 0.0, built.frontZ - 26.0);
+    // Keep tail PointLight well behind the rear diffuser so it casts road glow without glaring on chrome exhausts
+    this.carTailLight.position.set(0, 0.44, built.rearZ + 1.35);
   }
 
   public setHeadlightsIntensity(nightLevel: number): void {
+    this.nightLevel = nightLevel;
     for (const beam of this.headlightBeams) {
-      (beam.material as THREE.MeshBasicMaterial).opacity = nightLevel * 1.45;
-      beam.visible = nightLevel > 0.02;
+      (beam.material as THREE.MeshBasicMaterial).opacity = nightLevel * 0.36;
+      beam.visible = nightLevel > 0.05;
     }
-    this.carHeadLight.intensity = nightLevel * 38;
+    this.carHeadLight.intensity = nightLevel * 135;
     if (this.glbHeadlightMat) {
-      this.glbHeadlightMat.emissiveIntensity = 1.1 + nightLevel * 2.8;
+      this.glbHeadlightMat.emissiveIntensity = 0.7 + nightLevel * 3.4;
     }
     if (this.underglowMesh) {
       (this.underglowMesh.material as THREE.MeshBasicMaterial).opacity =
-        nightLevel > 0.25 ? 0.55 : nightLevel > 0.05 ? 0.25 : 0.06;
+        nightLevel > 0.55 ? 0.16 : nightLevel > 0.2 ? 0.06 : 0.0;
     }
   }
 
@@ -930,15 +941,26 @@ export class CarController {
       }
     }
 
-    // Vivid brake lights + tail glow light
+    // Vivid LED brake lights + realistic night/braking road tail glow (zero daytime bumper hotspot!)
     const braking = (inputs.backward && vFwd > 0.4) || inputs.handbrake;
     if (this.brakeLightsMat) {
       this.brakeLightsMat.color.setHex(braking ? 0xff3844 : 0xcc1d28);
     }
     if (this.glbBrakeMat) {
-      this.glbBrakeMat.emissiveIntensity = braking ? 3.4 : 1.15;
+      this.glbBrakeMat.emissiveIntensity = braking
+        ? 2.2
+        : this.nightLevel > 0.35
+        ? 1.05
+        : 0.42;
     }
-    this.carTailLight.intensity = this.isBicycle() ? (braking ? 2.2 : 0.6) : braking ? 12 : 3.2;
+    const nightTail = this.nightLevel > 0.3 ? this.nightLevel * 2.4 : 0;
+    this.carTailLight.intensity = this.isBicycle()
+      ? braking
+        ? 1.4
+        : nightTail * 0.4
+      : braking
+      ? 5.8
+      : nightTail;
 
     // Animated blue-orange Nitro Boost exhaust flames!
     for (const flame of this.exhaustFlames) {

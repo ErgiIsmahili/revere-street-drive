@@ -2,16 +2,16 @@ import * as THREE from 'three';
 
 export type WeatherMode = 'clear' | 'mist' | 'rain';
 
-const RAIN_COUNT = 680;
-const BOX_W = 48;
-const BOX_H = 24;
-const BOX_D = 48;
+const RAIN_COUNT = 1350;
+const BOX_W = 54;
+const BOX_H = 26;
+const BOX_D = 54;
 const HALF_W = BOX_W * 0.5;
 const HALF_D = BOX_D * 0.5;
 
 /**
  * Single-draw-call dynamic coastal weather renderer.
- * Draws 680 slanted Atlantic rain streaks wrapping seamlessly around the player/car
+ * Draws 1,350 wind-driven slanted Atlantic rain streaks wrapping seamlessly around the player/car
  * with zero per-frame garbage allocations, hidden completely when weather !== 'rain'.
  */
 export class WeatherSystem {
@@ -34,8 +34,8 @@ export class WeatherSystem {
       this.ox[i] = (Math.random() - 0.5) * BOX_W;
       this.oy[i] = Math.random() * BOX_H;
       this.oz[i] = (Math.random() - 0.5) * BOX_D;
-      this.fallSpeed[i] = 22 + Math.random() * 11;
-      this.streakLen[i] = 0.72 + Math.random() * 0.58;
+      this.fallSpeed[i] = 24 + Math.random() * 14;
+      this.streakLen[i] = 0.55 + Math.random() * 0.65;
     }
 
     const geom = new THREE.BufferGeometry();
@@ -44,9 +44,9 @@ export class WeatherSystem {
     geom.setAttribute('position', this.posAttr);
 
     this.mat = new THREE.LineBasicMaterial({
-      color: 0xdbeafe,
+      color: 0xcbd8e8,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.34,
       depthWrite: false,
     });
 
@@ -63,14 +63,14 @@ export class WeatherSystem {
 
   public setTone(time: 'day' | 'golden' | 'night'): void {
     if (time === 'night') {
-      this.mat.color.setHex(0x93c5fd);
-      this.mat.opacity = 0.48;
+      this.mat.color.setHex(0x88b4e8);
+      this.mat.opacity = 0.36;
     } else if (time === 'golden') {
-      this.mat.color.setHex(0xfde68a);
-      this.mat.opacity = 0.42;
+      this.mat.color.setHex(0xf6cba0);
+      this.mat.opacity = 0.32;
     } else {
-      this.mat.color.setHex(0xe2e8f0);
-      this.mat.opacity = 0.40;
+      this.mat.color.setHex(0xcbd5e1);
+      this.mat.opacity = 0.30;
     }
   }
 

@@ -151,11 +151,11 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
               normalScale: sm.normalScale ? sm.normalScale.clone() : new THREE.Vector2(1, 1),
               roughnessMap: sm.roughnessMap ?? null,
               metalnessMap: sm.metalnessMap ?? null,
-              roughness: sm.roughnessMap ? Math.min(sm.roughness, 0.62) : 0.24,
-              metalness: sm.metalnessMap ? Math.max(sm.metalness, 0.36) : 0.42,
-              clearcoat: 0.88,
-              clearcoatRoughness: 0.09,
-              envMapIntensity: 1.65,
+              roughness: sm.roughnessMap ? Math.min(sm.roughness, 0.56) : 0.20,
+              metalness: sm.metalnessMap ? Math.max(sm.metalness, 0.36) : 0.44,
+              clearcoat: 0.94,
+              clearcoatRoughness: 0.05,
+              envMapIntensity: 2.15,
             });
           } else {
             mat = rawMat.clone();

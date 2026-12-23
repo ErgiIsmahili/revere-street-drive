@@ -747,37 +747,37 @@ function drawHouseWindow(
   }
 
   // Deep recessed exterior casing & sill drop shadow for realistic 3D depth
-  ctx.fillStyle = 'rgba(0,0,0,0.34)';
-  ctx.fillRect(x - 3, y - 2, w + 6, h + 9);
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.fillRect(x - 3, y - 2, w + 6, h + 10);
   ctx.fillStyle = trimColor;
   ctx.fillRect(x - 4, y - 5, w + 8, 5);
   ctx.fillRect(x - 5, y + h, w + 10, 6);
   ctx.fillRect(x - 3, y, 3, h);
   ctx.fillRect(x + w, y, 3, h);
-  // Crisp highlight on top of window sill + subtle shadow under header molding
-  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  // Crisp highlight on top of window sill + deeper lintel shadow under header molding
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
   ctx.fillRect(x - 5, y + h, w + 10, 1.5);
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
-  ctx.fillRect(x - 3, y, w + 6, 2.5);
+  ctx.fillStyle = 'rgba(0,0,0,0.38)';
+  ctx.fillRect(x - 3, y, w + 6, 3.5);
 
-  rctx.fillStyle = '#101010'; // Ultra-glossy glass reflects live PMREM sky!
+  rctx.fillStyle = '#0c0c0c'; // Ultra-glossy glass reflects live PMREM sky!
   rctx.fillRect(x, y, w, h);
 
   const grad = ctx.createLinearGradient(x, y, x + w * 0.25, y + h);
   if (arched) {
-    grad.addColorStop(0, isLit ? '#d49a42' : '#3a4b68');
-    grad.addColorStop(0.5, isLit ? '#8a4f66' : '#263650');
-    grad.addColorStop(1, isLit ? '#466185' : '#182232');
+    grad.addColorStop(0, isLit ? '#b88234' : '#26354d');
+    grad.addColorStop(0.5, isLit ? '#724054' : '#182436');
+    grad.addColorStop(1, isLit ? '#344864' : '#0c131e');
   } else if (isLit) {
-    grad.addColorStop(0, '#c8a870');
-    grad.addColorStop(0.45, '#7e6949');
-    grad.addColorStop(1, '#2d261d');
+    grad.addColorStop(0, '#9c8056');
+    grad.addColorStop(0.45, '#594832');
+    grad.addColorStop(1, '#1a1510');
   } else {
-    // Realistic sky-over-horizon outdoor glass reflection
-    grad.addColorStop(0, '#5a7894');
-    grad.addColorStop(0.44, '#2d4152');
-    grad.addColorStop(0.52, '#1b2630');
-    grad.addColorStop(1, '#11181f');
+    // Deep, realistic dark architectural window glass reflecting coastal sky over dark room interior
+    grad.addColorStop(0, '#2e4459');
+    grad.addColorStop(0.42, '#172430');
+    grad.addColorStop(0.54, '#0f1720');
+    grad.addColorStop(1, '#090e14');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(x, y, w, h);
@@ -981,69 +981,65 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
   if (spec.siding === 'clapboard') {
     const plankH = 6;
     for (let y = 0; y < size; y += plankH) {
-      // Subtle realistic New England painted clapboard / vinyl lap bevel (never harsh zebra stripes!)
+      // Subtle realistic New England painted clapboard / vinyl lap bevel (zero zebra moiré!)
       const g = ctx.createLinearGradient(0, y, 0, y + plankH);
-      g.addColorStop(0, 'rgba(255,255,255,0.055)');
-      g.addColorStop(0.62, 'rgba(255,255,255,0.0)');
-      g.addColorStop(0.86, 'rgba(0,0,0,0.045)');
-      g.addColorStop(1, 'rgba(0,0,0,0.105)');
+      g.addColorStop(0, 'rgba(255,255,255,0.025)');
+      g.addColorStop(0.68, 'rgba(255,255,255,0.0)');
+      g.addColorStop(0.90, 'rgba(0,0,0,0.028)');
+      g.addColorStop(1, 'rgba(0,0,0,0.052)');
       ctx.fillStyle = g;
       ctx.fillRect(0, y, size, plankH);
       // Gentle per-board painted tone variation
-      const tone = (rand() - 0.5) * 0.032;
-      if (Math.abs(tone) > 0.008) {
+      const tone = (rand() - 0.5) * 0.022;
+      if (Math.abs(tone) > 0.006) {
         ctx.fillStyle = tone > 0 ? `rgba(255,255,255,${tone.toFixed(3)})` : `rgba(0,0,0,${(-tone).toFixed(3)})`;
         ctx.fillRect(0, y, size, plankH - 1);
       }
       // Subtle plank butt-joint seam
       const seamX = Math.floor(rand() * size);
-      ctx.fillStyle = 'rgba(0,0,0,0.065)';
+      ctx.fillStyle = 'rgba(0,0,0,0.035)';
       ctx.fillRect(seamX, y, 1, plankH);
     }
   } else if (spec.siding === 'brick') {
-    const bh = 10;
-    const bw = 24;
-    ctx.fillStyle = '#bdb5a7'; // weathered New England lime mortar
+    // Realistic fine-scale New England running-bond brickwork (authentic masonry scale, never blocky!)
+    const bh = 6;
+    const bw = 15;
+    ctx.fillStyle = '#9c9487'; // authentic weathered New England lime mortar
     ctx.fillRect(0, 0, size, size);
     const baseCol = new THREE.Color(spec.baseColor);
     const accCol = new THREE.Color(spec.accentColor);
     for (let row = 0; row < size / bh; row++) {
-      const offset = (row % 2) * (bw / 2);
+      const offset = (row % 2) * (bw * 0.5);
       for (let col = -1; col < size / bw + 1; col++) {
         const t = rand();
         const cMix = baseCol.clone().lerp(accCol, t);
-        // Realistic fired-clay kiln variation (occasional darker clinker or warmer terracotta brick!)
-        const kiln = 0.86 + rand() * 0.26;
+        const kiln = 0.84 + rand() * 0.28;
         cMix.multiplyScalar(kiln);
-        const bx = col * bw + offset + 1.5;
-        const by = row * bh + 1.5;
+        const bx = col * bw + offset + 1.0;
+        const by = row * bh + 1.0;
         ctx.fillStyle = `#${cMix.getHexString()}`;
-        ctx.fillRect(bx, by, bw - 3, bh - 3);
-        // Subtle top-edge sun highlight & bottom-edge mortar shadow on every brick
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.fillRect(bx, by, bw - 3, 1.5);
-        ctx.fillStyle = 'rgba(0,0,0,0.14)';
-        ctx.fillRect(bx, by + bh - 4.5, bw - 3, 1.5);
+        ctx.fillRect(bx, by, bw - 1.8, bh - 1.8);
+        ctx.fillStyle = 'rgba(255,255,255,0.05)';
+        ctx.fillRect(bx, by, bw - 1.8, 1.0);
+        ctx.fillStyle = 'rgba(0,0,0,0.10)';
+        ctx.fillRect(bx, by + bh - 2.8, bw - 1.8, 1.0);
       }
     }
   } else if (spec.siding === 'shingle') {
-    const rowH = 10;
+    const rowH = 9;
     for (let y = 0; y < size; y += rowH) {
-      let x = -((y / rowH) % 2) * 7;
+      let x = -((y / rowH) % 2) * 6;
       while (x < size) {
-        const sw = 10 + Math.floor(rand() * 9); // authentic Cape Cod cedar shake widths
-        const shade = (rand() - 0.5) * 0.095;
+        const sw = 9 + Math.floor(rand() * 8); // authentic Cape Cod cedar shake widths
+        const shade = (rand() - 0.5) * 0.068;
         const g = ctx.createLinearGradient(x, y, x, y + rowH);
-        g.addColorStop(0, shade > 0 ? `rgba(255,255,255,${(0.035 + shade).toFixed(3)})` : `rgba(0,0,0,${(0.02 - shade).toFixed(3)})`);
-        g.addColorStop(0.84, shade > 0 ? `rgba(255,255,255,${(shade * 0.45).toFixed(3)})` : `rgba(0,0,0,${(0.045 - shade * 0.45).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(0,0,0,0.145)');
+        g.addColorStop(0, shade > 0 ? `rgba(255,255,255,${(0.02 + shade).toFixed(3)})` : `rgba(0,0,0,${(0.015 - shade).toFixed(3)})`);
+        g.addColorStop(0.84, shade > 0 ? `rgba(255,255,255,${(shade * 0.35).toFixed(3)})` : `rgba(0,0,0,${(0.03 - shade * 0.35).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(0,0,0,0.088)');
         ctx.fillStyle = g;
-        ctx.fillRect(x, y, sw - 1.0, rowH);
-        // Soft vertical cedar shake gap & subtle wood grain streak
-        ctx.fillStyle = 'rgba(0,0,0,0.12)';
-        ctx.fillRect(x + sw - 1.0, y, 1.0, rowH);
-        ctx.fillStyle = 'rgba(0,0,0,0.045)';
-        ctx.fillRect(x + sw * 0.45, y + 1, 1, rowH - 2);
+        ctx.fillRect(x, y, sw - 0.9, rowH);
+        ctx.fillStyle = 'rgba(0,0,0,0.075)';
+        ctx.fillRect(x + sw - 0.9, y, 0.9, rowH);
         x += sw;
       }
     }
@@ -1655,10 +1651,10 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
 
   // Realistic roof-eave shadow at top & ground-contact ambient occlusion at base
   const aoGrad = ctx.createLinearGradient(0, 0, 0, size);
-  aoGrad.addColorStop(0, 'rgba(0,0,0,0.22)');
-  aoGrad.addColorStop(0.055, 'rgba(0,0,0,0.0)');
-  aoGrad.addColorStop(0.84, 'rgba(0,0,0,0.04)');
-  aoGrad.addColorStop(1, 'rgba(0,0,0,0.28)');
+  aoGrad.addColorStop(0, 'rgba(0,0,0,0.34)');
+  aoGrad.addColorStop(0.08, 'rgba(0,0,0,0.04)');
+  aoGrad.addColorStop(0.82, 'rgba(0,0,0,0.04)');
+  aoGrad.addColorStop(1, 'rgba(0,0,0,0.38)');
   ctx.fillStyle = aoGrad;
   ctx.fillRect(0, 0, size, size);
 
@@ -1673,64 +1669,64 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
     const plankH = 6;
     for (let y = 0; y < size; y += plankH) {
       const bg = bctx.createLinearGradient(0, y, 0, y + plankH);
-      bg.addColorStop(0, '#787878');
-      bg.addColorStop(0.25, '#969696');
-      bg.addColorStop(0.86, '#b4b4b4');
-      bg.addColorStop(1, '#686868');
+      bg.addColorStop(0, '#828282');
+      bg.addColorStop(0.35, '#8e8e8e');
+      bg.addColorStop(0.88, '#9a9a9a');
+      bg.addColorStop(1, '#787878');
       bctx.fillStyle = bg;
       bctx.fillRect(0, y, size, plankH);
     }
   } else if (spec.siding === 'brick') {
-    bctx.fillStyle = '#484848';
+    bctx.fillStyle = '#686868';
     bctx.fillRect(0, 0, size, size);
-    const bh = 10;
-    const bw = 24;
+    const bh = 6;
+    const bw = 15;
     for (let row = 0; row < size / bh; row++) {
-      const offset = (row % 2) * (bw / 2);
+      const offset = (row % 2) * (bw * 0.5);
       for (let col = -1; col < size / bw + 1; col++) {
-        const hv = 162 + Math.floor(rand() * 26);
+        const hv = 154 + Math.floor(rand() * 18);
         bctx.fillStyle = `rgb(${hv},${hv},${hv})`;
-        bctx.fillRect(col * bw + offset + 1.5, row * bh + 1.5, bw - 3, bh - 3);
+        bctx.fillRect(col * bw + offset + 1.0, row * bh + 1.0, bw - 1.8, bh - 1.8);
       }
     }
   } else if (spec.siding === 'shingle') {
-    const rowH = 10;
+    const rowH = 9;
     for (let y = 0; y < size; y += rowH) {
       const bg = bctx.createLinearGradient(0, y, 0, y + rowH);
-      bg.addColorStop(0, '#747474');
-      bg.addColorStop(0.28, '#989898');
-      bg.addColorStop(0.86, '#b2b2b2');
-      bg.addColorStop(1, '#626262');
+      bg.addColorStop(0, '#808080');
+      bg.addColorStop(0.32, '#909090');
+      bg.addColorStop(0.88, '#9e9e9e');
+      bg.addColorStop(1, '#747474');
       bctx.fillStyle = bg;
       bctx.fillRect(0, y, size, rowH);
-      for (let x = ((y / rowH) % 2) * 7; x < size; x += 14) {
-        bctx.fillStyle = '#686868';
-        bctx.fillRect(x, y, 1.2, rowH);
+      for (let x = ((y / rowH) % 2) * 6; x < size; x += 13) {
+        bctx.fillStyle = '#767676';
+        bctx.fillRect(x, y, 1.0, rowH);
       }
     }
   } else if (spec.siding === 'metal') {
     for (let x = 0; x < size; x += 10) {
-      bctx.fillStyle = '#d8d8d8';
+      bctx.fillStyle = '#b4b4b4';
       bctx.fillRect(x, 0, 5, size);
-      bctx.fillStyle = '#484848';
+      bctx.fillStyle = '#686868';
       bctx.fillRect(x + 5, 0, 5, size);
     }
   } else if (spec.siding === 'woodSlat') {
     for (let x = 0; x < size; x += 8) {
-      bctx.fillStyle = '#c8c8c8';
+      bctx.fillStyle = '#b0b0b0';
       bctx.fillRect(x, S(128), 6, S(115));
-      bctx.fillStyle = '#383838';
+      bctx.fillStyle = '#5c5c5c';
       bctx.fillRect(x + 6, S(128), 2, S(115));
     }
   } else if (spec.siding === 'stone') {
-    bctx.fillStyle = '#3a3a3a';
+    bctx.fillStyle = '#5c5c5c';
     bctx.fillRect(0, 0, size, size);
     const bh = 22;
     const bw = 48;
     for (let row = 0; row < size / bh; row++) {
       const off = (row % 2) * (bw / 2);
       for (let col = -1; col < size / bw + 1; col++) {
-        bctx.fillStyle = '#c4c4c4';
+        bctx.fillStyle = '#aeaeae';
         bctx.fillRect(col * bw + off + 2, row * bh + 2, bw - 4, bh - 4);
       }
     }
@@ -1739,7 +1735,7 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
     const bd = bImg.data;
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const hv = Math.round(112 + tileableFbm(x / size, y / size, 12, 3, styleIndex * 29 + 7) * 48);
+        const hv = Math.round(118 + tileableFbm(x / size, y / size, 12, 3, styleIndex * 29 + 7) * 32);
         const i = (y * size + x) * 4;
         bd[i] = bd[i + 1] = bd[i + 2] = hv;
       }
@@ -1754,9 +1750,9 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
     const bd = bImg.data;
     for (let i = 0; i < rd.length; i += 4) {
       if (rd[i + 1] < 60) {
-        bd[i] = 20;
-        bd[i + 1] = 20;
-        bd[i + 2] = 20;
+        bd[i] = 36;
+        bd[i + 1] = 36;
+        bd[i + 2] = 36;
       }
     }
     bctx.putImageData(bImg, 0, 0);
@@ -1764,16 +1760,17 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
 
   const albedoSize = compact ? 256 : 512;
   const secSize = compact ? 128 : 256;
+  const normalSize = compact ? 256 : 512;
   const finalColorCanvas = downsampleAndRelease(colorCanvas, albedoSize);
   const finalEmitCanvas = downsampleAndRelease(emitCanvas, secSize);
   const finalRoughCanvas = downsampleAndRelease(roughCanvas, secSize);
-  const finalBumpCanvas = downsampleAndRelease(bumpCanvas, secSize);
+  const finalBumpCanvas = downsampleAndRelease(bumpCanvas, normalSize);
 
   const map = new THREE.CanvasTexture(finalColorCanvas);
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = compact ? 2 : 4;
+  map.anisotropy = compact ? 2 : 8;
 
   const emissiveMap = new THREE.CanvasTexture(finalEmitCanvas);
   emissiveMap.wrapS = THREE.RepeatWrapping;
@@ -1786,10 +1783,10 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
 
   const normalStrength =
     spec.siding === 'brick' || spec.siding === 'stone'
-      ? 2.2
+      ? 1.05
       : spec.siding === 'clapboard' || spec.siding === 'shingle'
-        ? 1.9
-        : 1.5;
+        ? 0.72
+        : 0.9;
   const normalMap = heightCanvasToNormalMap(
     finalBumpCanvas,
     normalStrength,
@@ -2126,11 +2123,11 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
   const paintOnBase = (source: CanvasImageSource) => {
     ctx.drawImage(source, 0, 0, S, S);
     if (style === 'local') {
-      ctx.fillStyle = 'rgba(210, 218, 230, 0.08)';
+      ctx.fillStyle = 'rgba(20, 24, 30, 0.28)';
       ctx.fillRect(0, 0, S, S);
     } else {
-      // Subtle dark-asphalt contrast lift so white/yellow Massachusetts lane lines pop crisply
-      ctx.fillStyle = 'rgba(18, 22, 28, 0.16)';
+      // Rich dark New England asphalt tone so weathered white/yellow lane lines pop realistically
+      ctx.fillStyle = 'rgba(12, 15, 20, 0.42)';
       ctx.fillRect(0, 0, S, S);
     }
 
@@ -2303,19 +2300,19 @@ export function createSidewalkTexture(): {
         rd[idx + 3] = 255;
       } else {
         // Weathered poured concrete with crisp slab joint chamfer & subtle grass/property edge patina
-        const edgeWear = distJoint < 6 ? (6 - distJoint) * 4.2 : 0;
-        const outerPatina = x > S - 28 ? ((x - (S - 28)) / 28) * 14 : 0;
-        const cBase = 198 + slabShade + (fbm - 0.5) * 24 + broom + grit - edgeWear - outerPatina;
-        d[idx] = Math.max(50, Math.min(245, Math.round(cBase)));
-        d[idx + 1] = Math.max(50, Math.min(245, Math.round(cBase - 3)));
-        d[idx + 2] = Math.max(50, Math.min(245, Math.round(cBase - 10)));
+        const edgeWear = distJoint < 6 ? (6 - distJoint) * 4.8 : 0;
+        const outerPatina = x > S - 30 ? ((x - (S - 30)) / 30) * 18 : 0;
+        const cBase = 166 + slabShade + (fbm - 0.5) * 24 + broom + grit - edgeWear - outerPatina;
+        d[idx] = Math.max(44, Math.min(220, Math.round(cBase)));
+        d[idx + 1] = Math.max(44, Math.min(220, Math.round(cBase - 2)));
+        d[idx + 2] = Math.max(44, Math.min(220, Math.round(cBase - 6)));
         d[idx + 3] = 255;
 
         const bh = Math.max(20, Math.min(235, Math.round(140 + broom * 3 + grit * 1.1 - edgeWear * 4.5)));
         bd[idx] = bd[idx + 1] = bd[idx + 2] = bh;
         bd[idx + 3] = 255;
 
-        const rv = Math.max(150, Math.min(245, Math.round(218 - (fbm - 0.5) * 28)));
+        const rv = Math.max(165, Math.min(248, Math.round(224 - (fbm - 0.5) * 24)));
         rd[idx] = rd[idx + 1] = rd[idx + 2] = rv;
         rd[idx + 3] = 255;
       }
@@ -2326,8 +2323,8 @@ export function createSidewalkTexture(): {
   rctx.putImageData(rImg, 0, 0);
 
   // Crisp concrete control/expansion joints + cut granite block joints
-  ctx.strokeStyle = 'rgba(48, 45, 40, 0.62)';
-  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = 'rgba(34, 32, 28, 0.72)';
+  ctx.lineWidth = 2.8;
   bctx.strokeStyle = '#242424';
   bctx.lineWidth = 3.8;
   for (let y = 0; y < S; y += slabH) {
@@ -2797,41 +2794,41 @@ export function createShingleRoofTextures(): {
   const bctx = bc.getContext('2d', { willReadFrequently: true })!;
 
   const rand = seededRand(3917);
-  ctx.fillStyle = '#cfcfcf';
+  ctx.fillStyle = '#8a8c90';
   ctx.fillRect(0, 0, S, S);
-  bctx.fillStyle = '#8e8e8e';
+  bctx.fillStyle = '#888888';
   bctx.fillRect(0, 0, S, S);
 
-  const courseH = 24;
-  const tabW = 54;
+  const courseH = 22;
+  const tabW = 50;
   for (let row = 0; row < S / courseH; row++) {
     const y = row * courseH;
     const off = (row % 2) * (tabW * 0.5);
     for (let col = -1; col < S / tabW + 1; col++) {
       const x = col * tabW + off;
-      const shade = 186 + Math.floor(rand() * 44);
+      const shade = 114 + Math.floor(rand() * 44);
       const grad = ctx.createLinearGradient(x, y, x, y + courseH);
-      grad.addColorStop(0, `rgb(${shade - 18},${shade - 18},${shade - 18})`);
-      grad.addColorStop(0.22, `rgb(${shade + 10},${shade + 10},${shade + 10})`);
-      grad.addColorStop(0.84, `rgb(${shade},${shade},${shade})`);
-      grad.addColorStop(1, `rgb(${shade - 46},${shade - 46},${shade - 46})`);
+      grad.addColorStop(0, `rgb(${shade - 22},${shade - 22},${shade - 20})`);
+      grad.addColorStop(0.24, `rgb(${shade + 8},${shade + 8},${shade + 10})`);
+      grad.addColorStop(0.84, `rgb(${shade},${shade},${shade + 2})`);
+      grad.addColorStop(1, `rgb(${shade - 44},${shade - 44},${shade - 42})`);
       ctx.fillStyle = grad;
       ctx.fillRect(x + 1, y, tabW - 2, courseH);
 
-      // Heightmap: beveled architectural tab thickness & deep shadow lap
+      // Heightmap: subtle beveled architectural tab thickness & crisp shadow lap
       const bGrad = bctx.createLinearGradient(x, y, x, y + courseH);
-      bGrad.addColorStop(0, '#585858');
-      bGrad.addColorStop(0.18, '#b4b4b4');
-      bGrad.addColorStop(0.86, '#dcdcdc');
-      bGrad.addColorStop(1, '#262626');
+      bGrad.addColorStop(0, '#6a6a6a');
+      bGrad.addColorStop(0.20, '#a4a4a4');
+      bGrad.addColorStop(0.86, '#bdbdbd');
+      bGrad.addColorStop(1, '#444444');
       bctx.fillStyle = bGrad;
       bctx.fillRect(x + 1, y, tabW - 2, courseH);
 
       // Vertical tab cutout slot
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
-      ctx.fillRect(x, y + 6, 2.2, courseH - 6);
-      bctx.fillStyle = '#2e2e2e';
-      bctx.fillRect(x, y + 6, 2.5, courseH - 6);
+      ctx.fillStyle = 'rgba(0,0,0,0.40)';
+      ctx.fillRect(x, y + 5, 2.0, courseH - 5);
+      bctx.fillStyle = '#484848';
+      bctx.fillRect(x, y + 5, 2.0, courseH - 5);
     }
   }
 
@@ -2841,12 +2838,12 @@ export function createShingleRoofTextures(): {
   const bImg = bctx.getImageData(0, 0, S, S);
   const bd = bImg.data;
   for (let i = 0; i < d.length; i += 4) {
-    const g = (rand() - 0.5) * 26;
-    d[i] = Math.max(24, Math.min(250, d[i] + g));
-    d[i + 1] = Math.max(24, Math.min(250, d[i + 1] + g));
-    d[i + 2] = Math.max(24, Math.min(250, d[i + 2] + g));
-    const bg = (rand() - 0.5) * 32;
-    const bv = Math.max(10, Math.min(250, bd[i] + bg));
+    const g = (rand() - 0.5) * 24;
+    d[i] = Math.max(18, Math.min(220, d[i] + g));
+    d[i + 1] = Math.max(18, Math.min(220, d[i + 1] + g));
+    d[i + 2] = Math.max(18, Math.min(224, d[i + 2] + g));
+    const bg = (rand() - 0.5) * 20;
+    const bv = Math.max(20, Math.min(230, bd[i] + bg));
     bd[i] = bd[i + 1] = bd[i + 2] = bv;
   }
   ctx.putImageData(img, 0, 0);
@@ -2862,7 +2859,7 @@ export function createShingleRoofTextures(): {
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
 
-  const normalMap = heightCanvasToNormalMap(bc, 2.5, THREE.RepeatWrapping, THREE.RepeatWrapping);
+  const normalMap = heightCanvasToNormalMap(bc, 1.35, THREE.RepeatWrapping, THREE.RepeatWrapping);
 
   return { map, bumpMap, normalMap };
 }
@@ -3168,51 +3165,82 @@ export function createOceanShaderMaterial(): {
       uniform float uShoreX;
       varying vec3 vWorldPos;
 
-      float wave(vec2 p, float t) {
-        float w = sin(p.x * 0.14 + t * 1.4 + sin(p.y * 0.08) * 1.2) * 0.5;
-        w += sin(p.y * 0.11 - t * 1.1 + p.x * 0.06) * 0.35;
-        w += sin((p.x - p.y) * 0.27 + t * 2.2) * 0.2;
+      float wHash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+
+      float wNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(wHash(i), wHash(i + vec2(1.0, 0.0)), u.x),
+          mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      // Multi-octave rolling coastal swells + fine wind capillary ripples
+      float waveHeight(vec2 p, float t) {
+        float w = sin(p.x * 0.13 + t * 1.25 + sin(p.y * 0.07) * 1.4) * 0.42;
+        w += sin(p.y * 0.095 - t * 0.95 + p.x * 0.055) * 0.30;
+        w += sin((p.x * 0.8 - p.y * 0.6) * 0.28 + t * 2.05) * 0.16;
+        w += (wNoise(p * 0.42 + vec2(-t * 0.55, t * 0.32)) - 0.5) * 0.24;
+        w += (wNoise(p * 1.35 + vec2(t * 0.85, -t * 0.65)) - 0.5) * 0.11;
         return w;
       }
 
       void main() {
         vec2 p = vWorldPos.xz;
-        float e = 0.6;
-        float h0 = wave(p, uTime);
-        float hx = wave(p + vec2(e, 0.0), uTime);
-        float hz = wave(p + vec2(0.0, e), uTime);
-        vec3 N = normalize(vec3((h0 - hx) * 0.22, 1.0, (h0 - hz) * 0.22));
+        float dist = length(cameraPosition - vWorldPos);
+        float eps = mix(0.28, 1.15, clamp(dist / 360.0, 0.0, 1.0));
+        float h0 = waveHeight(p, uTime);
+        float hx = waveHeight(p + vec2(eps, 0.0), uTime);
+        float hz = waveHeight(p + vec2(0.0, eps), uTime);
+        float detailFade = 1.0 - smoothstep(140.0, 900.0, dist);
+        vec3 N = normalize(vec3((h0 - hx) * (0.28 + 0.18 * detailFade), 1.0, (h0 - hz) * (0.28 + 0.18 * detailFade)));
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 L = normalize(uSunDir);
 
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
+        // Schlick Fresnel reflection (F0 = 0.02 for realistic seawater!)
+        float ndotv = max(dot(N, V), 0.0);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
+
         float shoreDist = max(0.0, vWorldPos.x - uShoreX);
-        float shallowMix = exp(-shoreDist * 0.012);
-
+        // Physical Beer-Lambert depth absorption from translucent emerald-teal shallows to deep North Atlantic navy
+        float shallowMix = exp(-shoreDist * 0.015);
         vec3 waterCol = mix(uDeepColor, uShallowColor, shallowMix);
-        vec3 col = mix(waterCol, uSkyColor, clamp(fresnel * 0.85, 0.0, 0.88));
 
-        // Crisp sparkling sun glints across waves
+        // Subtle subsurface wave-crest turquoise scatter when backlit by the sun
+        float sss = pow(max(dot(V, -L + N * 0.6), 0.0), 3.0) * (0.25 + 0.75 * shallowMix);
+        waterCol += uShallowColor * uSunColor * sss * 0.35;
+
+        vec3 col = mix(waterCol, uSkyColor, clamp(fresnel * 0.92, 0.04, 0.90));
+
+        // Dual-lobe crisp sparkling sun glitter path across wave facets
         vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), 110.0);
-        float broadSpec = pow(max(dot(N, H), 0.0), 18.0) * 0.28;
-        col += uSunColor * (spec * 1.85 + broadSpec);
+        float specTight = pow(max(dot(N, H), 0.0), 320.0) * 3.4;
+        float specMid = pow(max(dot(N, H), 0.0), 42.0) * 0.42;
+        col += uSunColor * (specTight + specMid);
 
-        // Multi-band rolling white Atlantic surf foam & shoreline swash on Revere Beach
-        float zJitter = sin(p.y * 0.035) * 3.4 + cos(p.y * 0.09) * 1.4;
-        float foamWave1 = sin((shoreDist + zJitter) * 0.42 - uTime * 2.5);
-        float foamWave2 = sin((shoreDist + zJitter * 0.7) * 0.24 - uTime * 1.65 + 1.8);
-        float swashEdge = smoothstep(10.5, 0.4, shoreDist) * (0.62 + 0.38 * sin(uTime * 2.1 + p.y * 0.06));
+        // Organic lacy Atlantic surf foam & rolling shoreline swash
+        float fNoise = wNoise(p * 0.36 + vec2(-uTime * 0.4, uTime * 0.18)) * 0.65
+                     + wNoise(p * 1.15 - vec2(uTime * 0.25, -uTime * 0.35)) * 0.35;
+        float zJitter = sin(p.y * 0.032) * 3.8 + cos(p.y * 0.085) * 1.6;
+        float foamWave1 = sin((shoreDist + zJitter) * 0.38 - uTime * 2.2) + (fNoise - 0.5) * 0.55;
+        float foamWave2 = sin((shoreDist + zJitter * 0.7) * 0.22 - uTime * 1.5 + 1.8) + (fNoise - 0.5) * 0.45;
+        float swashEdge = smoothstep(9.5, 0.3, shoreDist) * (0.55 + 0.45 * sin(uTime * 1.9 + p.y * 0.055)) * smoothstep(0.28, 0.75, fNoise);
         float foam = max(
-          smoothstep(0.60, 0.94, foamWave1) * smoothstep(52.0, 3.0, shoreDist),
-          smoothstep(0.72, 0.96, foamWave2) * smoothstep(32.0, 2.0, shoreDist) * 0.78
+          smoothstep(0.62, 0.96, foamWave1) * smoothstep(48.0, 3.0, shoreDist),
+          smoothstep(0.70, 0.98, foamWave2) * smoothstep(30.0, 2.0, shoreDist) * 0.75
         );
-        foam = max(foam, swashEdge * 0.85);
-        col = mix(col, vec3(0.95, 0.97, 0.99), clamp(foam * 0.84, 0.0, 0.92));
+        foam = max(foam, swashEdge * 0.9);
+        vec3 foamCol = mix(vec3(0.84, 0.89, 0.93), vec3(0.98, 0.99, 1.0), clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0));
+        col = mix(col, foamCol * (0.65 + 0.35 * uSunColor), clamp(foam * 0.88, 0.0, 0.92));
 
         // Soft shoreline feathering into wet sand
-        float alpha = smoothstep(0.0, 7.5, shoreDist) * 0.94;
-        gl_FragColor = vec4(col, max(alpha, 0.55));
+        float alpha = smoothstep(0.0, 6.8, shoreDist) * 0.96;
+        gl_FragColor = vec4(col, max(alpha, 0.58));
       }
     `,
   });
@@ -3306,7 +3334,8 @@ export function createStormDrainGrateTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Cinematic GTA 6-Style Sky Dome with Volumetric Drifting Sunset Clouds, Mie Sun Glow & Night Stars!
+ * PS5-Grade Physical Atmospheric Sky Dome with Volumetric Multi-Octave Cumulus Clouds,
+ * Henyey-Greenstein Mie Sun/Moon Scattering, Storm Overcast Blending & Starry Coastal Night!
  */
 export function createSkyDome(): {
   mesh: THREE.Mesh;
@@ -3319,17 +3348,19 @@ export function createSkyDome(): {
     sunDir: { value: THREE.Vector3 };
     sunColor: { value: THREE.Color };
     uNightFactor: { value: number };
+    uRainFactor: { value: number };
   };
 } {
   const uniforms = {
     uTime: { value: 0 },
-    topColor: { value: new THREE.Color(0x1e355e) },
-    midColor: { value: new THREE.Color(0xc26c76) },
-    horizonColor: { value: new THREE.Color(0xffb570) },
-    cloudColor: { value: new THREE.Color(0xffd2a1) },
-    sunDir: { value: new THREE.Vector3(0.75, 0.22, -0.45).normalize() },
-    sunColor: { value: new THREE.Color(0xffe1a8) },
+    topColor: { value: new THREE.Color(0x134a94) },
+    midColor: { value: new THREE.Color(0x4b93d6) },
+    horizonColor: { value: new THREE.Color(0xcbe4f7) },
+    cloudColor: { value: new THREE.Color(0xf8fbff) },
+    sunDir: { value: new THREE.Vector3(0.65, 0.52, 0.45).normalize() },
+    sunColor: { value: new THREE.Color(0xfff2da) },
     uNightFactor: { value: 0.0 },
+    uRainFactor: { value: 0.0 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -3352,6 +3383,7 @@ export function createSkyDome(): {
       uniform vec3 sunDir;
       uniform vec3 sunColor;
       uniform float uNightFactor;
+      uniform float uRainFactor;
       varying vec3 vWorldDir;
 
       float hash(vec2 p) {
@@ -3372,9 +3404,10 @@ export function createSkyDome(): {
       float fbm(vec2 p) {
         float v = 0.0;
         float a = 0.5;
-        for (int i = 0; i < 4; i++) {
+        mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+        for (int i = 0; i < 5; i++) {
           v += a * noise(p);
-          p *= 2.05;
+          p = rot * p * 2.04 + vec2(1.7, 9.2);
           a *= 0.5;
         }
         return v;
@@ -3385,52 +3418,79 @@ export function createSkyDome(): {
         float h = clamp(dir.y, 0.0, 1.0);
         vec3 sDir = normalize(sunDir);
 
-        // Physical Rayleigh-inspired sky dome + warm/cool coastal Mie horizon band
-        float rayleigh = pow(1.0 - h, 2.35);
-        vec3 col = mix(topColor, midColor, smoothstep(0.08, 0.72, rayleigh));
-        col = mix(col, horizonColor, smoothstep(0.55, 1.0, rayleigh));
+        // Physical Rayleigh vertical gradient + warm coastal sunset / night urban horizon
+        float rayleigh = pow(1.0 - h, 2.25);
+        vec3 col = mix(topColor, midColor, smoothstep(0.05, 0.68, rayleigh));
+        col = mix(col, horizonColor, smoothstep(0.52, 1.0, rayleigh));
 
         // Coastal sea-haze scatter band concentrated near horizon
-        float horizonBand = exp(-abs(dir.y) * 9.5);
-        col = mix(col, horizonColor * (1.06 - uNightFactor * 0.25), horizonBand * 0.42);
+        float horizonBand = exp(-abs(dir.y) * 10.5);
+        col = mix(col, horizonColor * (1.04 - uNightFactor * 0.25), horizonBand * 0.45);
 
-        // Mie forward sun scatter + soft aureole + crisp solar disc
+        // Subtle warm Boston skyline light-pollution horizon glow to the southwest at Night!
+        if (uNightFactor > 0.1) {
+          float bostonDir = smoothstep(-0.2, 0.85, dot(normalize(dir.xz + vec2(1e-5)), normalize(vec2(-0.55, 0.83))));
+          float nightGlow = exp(-max(dir.y, 0.0) * 14.0) * (0.28 + 0.72 * bostonDir);
+          col += vec3(0.14, 0.09, 0.055) * nightGlow * uNightFactor * (1.0 - uRainFactor * 0.4);
+        }
+
+        // Physical Henyey-Greenstein Mie forward sun/moon scatter + crisp solar/lunar disc
         float sunAmt = max(dot(dir, sDir), 0.0);
-        float mieWide = pow(sunAmt, 5.0) * (0.32 + horizonBand * 0.35);
-        float mieCore = pow(sunAmt, 38.0) * 0.62;
-        float sunDisc = smoothstep(0.9972, 0.9992, sunAmt) * (1.65 - uNightFactor * 1.1);
+        float clearFactor = 1.0 - uRainFactor * 0.86;
+        float mieWide = pow(sunAmt, 4.5) * (0.34 + horizonBand * 0.42) * clearFactor;
+        float mieCore = pow(sunAmt, 42.0) * 0.78 * clearFactor;
+        float sunDisc = smoothstep(0.9978, 0.9994, sunAmt) * mix(2.4, 0.85, uNightFactor) * clearFactor;
         col += sunColor * (mieWide + mieCore + sunDisc);
 
-        // Dual-layer volumetric sunlit coastal cumulus clouds with backlit silver lining
-        if (dir.y > 0.015) {
-          vec2 uv1 = dir.xz / (dir.y + 0.17) * 1.25 + vec2(uTime * 0.011, uTime * 0.004);
-          vec2 uv2 = dir.xz / (dir.y + 0.24) * 2.35 - vec2(uTime * 0.007, -uTime * 0.006);
+        // Volumetric multi-layer coastal cumulus clouds with Beer-Lambert backlit silver lining
+        if (dir.y > 0.008) {
+          vec2 uvBase = dir.xz / (dir.y + 0.16);
+          vec2 uv1 = uvBase * 1.15 + vec2(uTime * 0.008, uTime * 0.003);
+          vec2 uv2 = uvBase * 2.45 - vec2(uTime * 0.005, -uTime * 0.004);
           float c1 = fbm(uv1);
-          float c2 = fbm(uv2);
-          float density = c1 * 0.72 + c2 * 0.28;
-          float heightFade = smoothstep(0.015, 0.16, dir.y) * smoothstep(0.96, 0.34, dir.y);
-          float cloudMask = smoothstep(0.49, 0.76, density) * heightFade;
+          float c2 = fbm(uv2 + c1 * 0.55);
+          float density = c1 * 0.68 + c2 * 0.32;
 
-          // Self-shadowed cloud undersides + bright sunlit silver lining
-          float shade = smoothstep(0.46, 0.80, c1 + (c2 - 0.5) * 0.25);
-          vec3 cloudShadow = mix(midColor * 0.55, cloudColor * 0.58, 0.55);
-          vec3 cloudLit = cloudColor * 1.15 + sunColor * pow(sunAmt, 4.0) * 0.68;
-          vec3 finalCloud = mix(cloudShadow, cloudLit, shade);
-          col = mix(col, finalCloud, cloudMask * (0.76 - uNightFactor * 0.52));
+          // Rain overcast expands cloud cover seamlessly
+          float covLow = mix(0.47, 0.26, uRainFactor);
+          float covHigh = mix(0.75, 0.58, uRainFactor);
+          float heightFade = smoothstep(0.008, 0.14, dir.y) * smoothstep(0.98, 0.25, dir.y);
+          float cloudMask = smoothstep(covLow, covHigh, density) * heightFade;
+
+          // Directional cloud self-shadowing (sample slightly toward sun for 3D volumetric thickness!)
+          vec2 sunOff = sDir.xz * 0.09;
+          float cSun = fbm(uv1 + sunOff);
+          float litEdge = clamp(1.0 - (cSun - c1) * 2.8, 0.15, 1.15);
+          float silverLining = pow(sunAmt, 6.0) * smoothstep(0.78, 0.42, density) * 0.95 * clearFactor;
+
+          vec3 cloudShadow = mix(midColor * 0.42, cloudColor * 0.46, 0.45);
+          if (uRainFactor > 0.1) {
+            cloudShadow = mix(cloudShadow, vec3(0.14, 0.17, 0.22) * (1.0 - uNightFactor * 0.78), uRainFactor * 0.8);
+          }
+          vec3 cloudLit = cloudColor * (1.08 - uRainFactor * 0.35) + sunColor * (pow(sunAmt, 3.5) * 0.62 + silverLining);
+          vec3 finalCloud = mix(cloudShadow, cloudLit, clamp(litEdge * 0.72 + c2 * 0.28, 0.0, 1.0));
+          float cloudOpacity = mix(0.84, 0.94, uRainFactor) * (1.0 - uNightFactor * 0.48);
+          col = mix(col, finalCloud, cloudMask * cloudOpacity);
         }
 
-        // Ground hemisphere bounce for realistic PMREM clearcoat car reflections (dark asphalt + coastal horizon)
+        // Ground hemisphere bounce for realistic PMREM clearcoat car reflections
         if (dir.y < 0.0) {
           float g = clamp(-dir.y, 0.0, 1.0);
-          vec3 groundDark = mix(horizonColor * 0.32, vec3(0.07, 0.09, 0.12), smoothstep(0.0, 0.35, g));
-          col = mix(horizonColor * 0.78, groundDark, smoothstep(0.0, 0.18, g));
+          vec3 groundDark = mix(horizonColor * 0.26, vec3(0.04, 0.05, 0.07), smoothstep(0.0, 0.32, g));
+          col = mix(horizonColor * 0.68, groundDark, smoothstep(0.0, 0.16, g));
         }
 
-        // Crisp twinkling stars at Night Drive
-        if (uNightFactor > 0.2 && dir.y > 0.08) {
-          vec2 sUv = floor(dir.xz / (dir.y + 0.2) * 155.0);
-          float star = step(0.9955, hash(sUv));
-          col += vec3(0.86, 0.93, 1.0) * star * uNightFactor * smoothstep(0.08, 0.35, dir.y);
+        // Crisp multi-magnitude twinkling starfield on clear Night drives
+        if (uNightFactor > 0.2 && uRainFactor < 0.65 && dir.y > 0.06) {
+          vec2 sUv1 = floor(dir.xz / (dir.y + 0.18) * 190.0);
+          float r1 = hash(sUv1);
+          float star1 = step(0.9962, r1) * (0.65 + 0.35 * sin(uTime * 2.4 + r1 * 120.0));
+          vec2 sUv2 = floor(dir.xz / (dir.y + 0.22) * 320.0 + 37.0);
+          float r2 = hash(sUv2);
+          float star2 = step(0.9975, r2) * 0.55;
+          vec3 starTint = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.92, 0.80), fract(r1 * 47.0));
+          float skyClear = (1.0 - uRainFactor * 1.4) * smoothstep(0.06, 0.32, dir.y);
+          col += starTint * (star1 * 1.25 + star2) * uNightFactor * max(0.0, skyClear);
         }
 
         gl_FragColor = vec4(col, 1.0);
@@ -3438,7 +3498,7 @@ export function createSkyDome(): {
     `,
   });
 
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(2400, 28, 18), mat);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(2400, 32, 20), mat);
   return { mesh, uniforms };
 }
 

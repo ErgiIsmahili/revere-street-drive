@@ -59,16 +59,16 @@ function createGrassTuftTexture(kind: 'lawn' | 'dune'): THREE.CanvasTexture {
 
     const grad = ctx.createLinearGradient(baseX, baseY, baseX + lean, baseY - height);
     if (kind === 'lawn') {
-      const hueShift = (rand() - 0.5) * 14;
-      grad.addColorStop(0.0, `rgb(${Math.round(62 + hueShift * 0.4)}, ${Math.round(84 + hueShift * 0.5)}, 42)`);
-      grad.addColorStop(0.5, `rgb(${Math.round(82 + hueShift * 0.7)}, ${Math.round(110 + hueShift * 0.8)}, 52)`);
-      grad.addColorStop(1.0, `rgb(${Math.round(108 + hueShift * 0.8)}, ${Math.round(136 + hueShift * 0.9)}, 68)`);
+      const hueShift = (rand() - 0.5) * 10;
+      grad.addColorStop(0.0, `rgb(${Math.round(44 + hueShift * 0.3)}, ${Math.round(62 + hueShift * 0.4)}, 30)`);
+      grad.addColorStop(0.5, `rgb(${Math.round(58 + hueShift * 0.5)}, ${Math.round(82 + hueShift * 0.6)}, 38)`);
+      grad.addColorStop(1.0, `rgb(${Math.round(76 + hueShift * 0.6)}, ${Math.round(100 + hueShift * 0.7)}, 48)`);
     } else {
       // Sun-bleached olive/straw New England beach marram grass (Amophila breviligulata)
       const dry = rand();
-      grad.addColorStop(0.0, dry > 0.5 ? '#868d54' : '#968b58');
-      grad.addColorStop(0.48, dry > 0.45 ? '#b3ba72' : '#c7b878');
-      grad.addColorStop(1.0, dry > 0.4 ? '#e2d69a' : '#cfd292');
+      grad.addColorStop(0.0, dry > 0.5 ? '#6e7544' : '#7d7348');
+      grad.addColorStop(0.48, dry > 0.45 ? '#969c5d' : '#a89a62');
+      grad.addColorStop(1.0, dry > 0.4 ? '#bfb57c' : '#b2b478');
     }
 
     ctx.fillStyle = grad;
@@ -180,18 +180,18 @@ function createSummerPlantTexture(): THREE.CanvasTexture {
 
   const rand = seededRand(59317);
 
-  // Broad arching summer fern / hosta / perennial leaves radiating from base
-  for (let i = 0; i < 24; i++) {
-    const baseX = S * (0.24 + rand() * 0.52);
+  // Broad arching New England summer fern / hosta / clover leaves radiating from base
+  for (let i = 0; i < 28; i++) {
+    const baseX = S * (0.20 + rand() * 0.60);
     const baseY = S + 4;
-    const h = S * (0.38 + rand() * 0.44);
-    const lean = (rand() - 0.5) * 165;
-    const w = 13 + rand() * 14;
+    const h = S * (0.34 + rand() * 0.42);
+    const lean = (rand() - 0.5) * 160;
+    const w = 11 + rand() * 12;
     const grad = ctx.createLinearGradient(baseX, baseY, baseX + lean, baseY - h);
-    const gShift = (rand() - 0.5) * 18;
-    grad.addColorStop(0.0, `rgb(${Math.round(34 + gShift * 0.3)}, ${Math.round(74 + gShift * 0.5)}, 28)`);
-    grad.addColorStop(0.55, `rgb(${Math.round(58 + gShift * 0.6)}, ${Math.round(112 + gShift * 0.8)}, 42)`);
-    grad.addColorStop(1.0, `rgb(${Math.round(88 + gShift * 0.7)}, ${Math.round(146 + gShift * 0.9)}, 58)`);
+    const gShift = (rand() - 0.5) * 14;
+    grad.addColorStop(0.0, `rgb(${Math.round(28 + gShift * 0.3)}, ${Math.round(54 + gShift * 0.4)}, 22)`);
+    grad.addColorStop(0.55, `rgb(${Math.round(44 + gShift * 0.5)}, ${Math.round(78 + gShift * 0.6)}, 32)`);
+    grad.addColorStop(1.0, `rgb(${Math.round(62 + gShift * 0.6)}, ${Math.round(98 + gShift * 0.7)}, 42)`);
 
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -202,17 +202,13 @@ function createSummerPlantTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Subtle summer wildflower buds (white daisies, golden buttercups, lavender clover)
-  for (let f = 0; f < 9; f++) {
-    const fx = S * (0.18 + rand() * 0.64);
-    const fy = S * (0.18 + rand() * 0.42);
-    ctx.fillStyle = f % 3 === 0 ? '#fef08a' : f % 3 === 1 ? '#f8fafc' : '#e0e7ff';
+  // Delicate, subtle natural clover & tiny buttercup buds (organic, never distracting white stickers!)
+  for (let f = 0; f < 4; f++) {
+    const fx = S * (0.24 + rand() * 0.52);
+    const fy = S * (0.28 + rand() * 0.34);
+    ctx.fillStyle = f % 2 === 0 ? 'rgba(218, 206, 148, 0.85)' : 'rgba(212, 218, 204, 0.82)';
     ctx.beginPath();
-    ctx.arc(fx, fy, 6.5 + rand() * 3.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#eab308';
-    ctx.beginPath();
-    ctx.arc(fx, fy, 2.5, 0, Math.PI * 2);
+    ctx.arc(fx, fy, 3.0 + rand() * 1.8, 0, Math.PI * 2);
     ctx.fill();
   }
 

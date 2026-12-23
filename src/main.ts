@@ -1,9 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { Ps5PostPipeline, getMoodForAtmosphere } from './game/postProcessing';
 import {
   REVERE_LANDMARKS,
   getCoastXAtZ,
@@ -55,71 +52,73 @@ interface AtmospherePreset {
   hemiSky: number;
   hemiGround: number;
   hemiIntensity: number;
+  envIntensity: number;
   headlightOpacity: number;
   nightFactor: number;
-  bloomStrength: number;
-  bloomThreshold: number;
   exposure: number;
+  useHdriBackground: boolean;
 }
 
 const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
   golden: {
-    skyTop: 0x16294f,
-    skyMid: 0xc26574,
-    skyHorizon: 0xffb268,
-    cloudColor: 0xffd2a4,
-    fogColor: 0xe6a17c,
-    fogDensity: 0.00072,
-    sunColor: 0xffbe76,
-    sunIntensity: 3.15,
-    sunPos: [480, 118, -260],
-    hemiSky: 0xffd6b0,
-    hemiGround: 0x2b3648,
-    hemiIntensity: 0.88,
-    headlightOpacity: 0.24,
+    // Cinematic PS5 Golden Hour over Revere Beach & Massachusetts Bay
+    skyTop: 0x0f1f42,
+    skyMid: 0xb85358,
+    skyHorizon: 0xff9b48,
+    cloudColor: 0xffc88a,
+    fogColor: 0xc97b58,
+    fogDensity: 0.00056,
+    sunColor: 0xffa652,
+    sunIntensity: 4.55,
+    sunPos: [480, 96, -240],
+    hemiSky: 0xd99272,
+    hemiGround: 0x262e44,
+    hemiIntensity: 0.48,
+    envIntensity: 0.58,
+    headlightOpacity: 0.36,
     nightFactor: 0.0,
-    bloomStrength: 0.36,
-    bloomThreshold: 0.9,
-    exposure: 1.12,
+    exposure: 1.02,
+    useHdriBackground: false,
   },
   day: {
-    // Crisp GTA V / Los Santos coastal daylight with punchy sunlit-vs-shadow contrast!
-    skyTop: 0x1556a8,
-    skyMid: 0x5aaae8,
-    skyHorizon: 0xd9eefc,
-    cloudColor: 0xffffff,
-    fogColor: 0xc9e2f5,
-    fogDensity: 0.00052,
-    sunColor: 0xfff4dc,
-    sunIntensity: 3.25,
-    sunPos: [300, 340, 210],
-    hemiSky: 0xcde7ff,
-    hemiGround: 0x3b4852,
-    hemiIntensity: 0.92,
+    // Crisp Forza Horizon / GTA VI New England coastal sunlight with rich shadow contrast
+    skyTop: 0x134a94,
+    skyMid: 0x4b93d6,
+    skyHorizon: 0xcbe4f7,
+    cloudColor: 0xf8fbff,
+    fogColor: 0x9ec0de,
+    fogDensity: 0.00042,
+    sunColor: 0xfff2da,
+    sunIntensity: 4.15,
+    sunPos: [255, 210, 175],
+    hemiSky: 0x94c2ed,
+    hemiGround: 0x2a333c,
+    hemiIntensity: 0.42,
+    envIntensity: 0.50,
     headlightOpacity: 0.0,
     nightFactor: 0.0,
-    bloomStrength: 0.16,
-    bloomThreshold: 0.96,
-    exposure: 1.08,
+    exposure: 1.0,
+    useHdriBackground: true,
   },
   night: {
-    skyTop: 0x040812,
-    skyMid: 0x0c1932,
-    skyHorizon: 0x1c2b4a,
-    cloudColor: 0x26395c,
-    fogColor: 0x0d172c,
-    fogDensity: 0.00105,
-    sunColor: 0x89b8f2,
-    sunIntensity: 0.72,
-    sunPos: [-200, 240, -160],
-    hemiSky: 0x2c4a76,
-    hemiGround: 0x0c121b,
-    hemiIntensity: 0.62,
-    headlightOpacity: 0.46,
+    // Moody true PS5 midnight drive: deep navy skies, glowing streetlamps & neon reflections
+    skyTop: 0x02050c,
+    skyMid: 0x071124,
+    skyHorizon: 0x13203a,
+    cloudColor: 0x1c2c4a,
+    fogColor: 0x060b17,
+    fogDensity: 0.00086,
+    sunColor: 0x628ed4,
+    sunIntensity: 0.56,
+    sunPos: [-220, 210, -180],
+    hemiSky: 0x1b3054,
+    hemiGround: 0x05080f,
+    hemiIntensity: 0.24,
+    envIntensity: 0.13,
+    headlightOpacity: 0.82,
     nightFactor: 1.0,
-    bloomStrength: 0.48,
-    bloomThreshold: 0.84,
-    exposure: 1.15,
+    exposure: 1.0,
+    useHdriBackground: false,
   },
 };
 
@@ -191,56 +190,64 @@ async function bootstrap(): Promise<void> {
   renderer.setSize(initView.w, initView.h, false);
   renderer.shadowMap.enabled = initPreset.shadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.14;
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = 1.02;
 
   const scene = new THREE.Scene();
+  scene.environmentIntensity = 0.5;
   const camera = new THREE.PerspectiveCamera(
-    62,
+    60,
     initView.w / initView.h,
     0.4,
     3800
   );
 
-  // Lazy GTA-style post-processing pipeline — ZERO bloom FBO VRAM allocated on Low/Medium/Mobile!
-  let composer: EffectComposer | null = null;
-  let bloomPass: UnrealBloomPass | null = null;
+  // Next-Gen PS5 HDR Post-Processing Pipeline (Depth SSAO, Sun Shafts, Aerial Haze, Calibrated Bloom, AgX Grade, SMAA)
+  let postPipeline: Ps5PostPipeline | null = null;
   let bloomEnabled = initPreset.bloom;
-  let lastBloomStrength = 0.46;
-  let lastBloomThreshold = 0.86;
+  let postEnabled = initPreset.bloom || initPreset.ssao || initPreset.smaa;
+  const _sunDirScratch = new THREE.Vector3(0.5, 0.5, 0.3).normalize();
 
   const disposeComposer = () => {
-    if (bloomPass) {
-      bloomPass.dispose();
-      bloomPass = null;
-    }
-    if (composer) {
-      composer.dispose();
-      composer = null;
+    if (postPipeline) {
+      postPipeline.dispose();
+      postPipeline = null;
     }
   };
 
-  const ensureComposer = () => {
-    if (composer && bloomPass) return;
+  const syncPostMood = () => {
+    if (!postPipeline) return;
+    const p = ATMOSPHERES[timeOfDay];
+    _sunDirScratch.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
+    const mood = getMoodForAtmosphere(timeOfDay, currentWeather);
+    postPipeline.applyMood(mood, _sunDirScratch);
+    postPipeline.setBloomEnabled(bloomEnabled);
+    postPipeline.setAoEnabled(QUALITY_PRESETS[currentQuality].ssao);
+  };
+
+  const ensureComposer = (forceRebuild = false) => {
+    if (forceRebuild) disposeComposer();
+    if (postPipeline) {
+      postPipeline.setBloomEnabled(bloomEnabled);
+      postPipeline.setAoEnabled(QUALITY_PRESETS[currentQuality].ssao);
+      return;
+    }
     const v = getViewportSize();
-    composer = new EffectComposer(renderer);
-    composer.setPixelRatio(v.dpr);
-    composer.setSize(v.w, v.h);
-    composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(
-        Math.max(1, Math.floor((v.w * v.dpr) / 2)),
-        Math.max(1, Math.floor((v.h * v.dpr) / 2))
-      ),
-      lastBloomStrength,
-      0.55,
-      lastBloomThreshold
+    const q = QUALITY_PRESETS[currentQuality];
+    postPipeline = new Ps5PostPipeline(
+      renderer,
+      scene,
+      camera,
+      v.w,
+      v.h,
+      v.dpr,
+      q.smaa,
+      q.ssao
     );
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
+    postPipeline.setBloomEnabled(bloomEnabled);
   };
 
-  if (bloomEnabled) {
+  if (postEnabled) {
     ensureComposer();
   }
 
@@ -260,13 +267,8 @@ async function bootstrap(): Promise<void> {
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
-    if (composer && bloomPass) {
-      composer.setPixelRatio(dpr);
-      composer.setSize(w, h);
-      bloomPass.setSize(
-        Math.max(1, Math.floor((w * dpr) / 2)),
-        Math.max(1, Math.floor((h * dpr) / 2))
-      );
+    if (postPipeline) {
+      postPipeline.setSize(w, h, dpr);
     }
   };
 
@@ -280,39 +282,43 @@ async function bootstrap(): Promise<void> {
   let currentEnvRT: THREE.WebGLRenderTarget | null = null;
   let procEnvRT: THREE.WebGLRenderTarget | null = null;
 
-  const rebuildEnvMap = (p: AtmospherePreset) => {
-    envSky.uniforms.topColor.value.setHex(p.skyTop);
-    envSky.uniforms.midColor.value.setHex(p.skyMid);
-    envSky.uniforms.horizonColor.value.setHex(p.skyHorizon);
-    envSky.uniforms.cloudColor.value.setHex(p.cloudColor);
+  const rebuildEnvMap = (p: AtmospherePreset, rainAmt = 0) => {
+    envSky.uniforms.topColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x2c3747 : p.skyTop);
+    envSky.uniforms.midColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x455264 : p.skyMid);
+    envSky.uniforms.horizonColor.value.setHex(
+      rainAmt > 0.5 ? (p.nightFactor > 0.5 ? 0x0b1220 : 0x708094) : p.skyHorizon
+    );
+    envSky.uniforms.cloudColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x6f7c8c : p.cloudColor);
     envSky.uniforms.sunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
     envSky.uniforms.sunColor.value.setHex(p.sunColor);
     envSky.uniforms.uNightFactor.value = p.nightFactor;
+    envSky.uniforms.uRainFactor.value = rainAmt;
     const nextRT = pmrem.fromScene(envScene, 0.02);
     if (procEnvRT) procEnvRT.dispose();
     procEnvRT = nextRT;
     currentEnvRT = nextRT;
-    if (bloomEnabled) scene.environment = nextRT.texture;
+    if (QUALITY_PRESETS[currentQuality].envMap) scene.environment = nextRT.texture;
   };
 
   const skyDome = createSkyDome();
   scene.add(skyDome.mesh);
 
-  const hemiLight = new THREE.HemisphereLight(0xffd7b5, 0x344354, 1.05);
+  const hemiLight = new THREE.HemisphereLight(0x94c2ed, 0x2a333c, 0.42);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff7e6, 2.85);
+  const sunLight = new THREE.DirectionalLight(0xfff2da, 4.15);
   sunLight.castShadow = initPreset.shadows;
   sunLight.shadow.mapSize.set(initPreset.shadowMapSize, initPreset.shadowMapSize);
-  sunLight.shadow.camera.near = 20;
-  sunLight.shadow.camera.far = 950;
+  sunLight.shadow.camera.near = 12;
+  sunLight.shadow.camera.far = 760;
   const d = initPreset.shadowFrustum;
   sunLight.shadow.camera.left = -d;
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.bias = -0.00028;
+  sunLight.shadow.normalBias = 0.026;
+  sunLight.shadow.radius = 2.2;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -459,55 +465,63 @@ async function bootstrap(): Promise<void> {
     const p = ATMOSPHERES[t];
     const isRain = currentWeather === 'rain';
     const isMist = currentWeather === 'mist';
+    const rainAmt = isRain ? 1.0 : isMist ? 0.35 : 0.0;
 
-    skyDome.uniforms.topColor.value.setHex(isRain && t === 'day' ? 0x475569 : p.skyTop);
-    skyDome.uniforms.midColor.value.setHex(isRain && t === 'day' ? 0x64748b : p.skyMid);
+    skyDome.uniforms.topColor.value.setHex(isRain && t !== 'night' ? 0x2c3747 : p.skyTop);
+    skyDome.uniforms.midColor.value.setHex(isRain && t !== 'night' ? 0x455264 : p.skyMid);
     skyDome.uniforms.horizonColor.value.setHex(
-      isRain ? (t === 'night' ? 0x162236 : 0x94a3b8) : isMist && t === 'day' ? 0xdbeafe : p.skyHorizon
+      isRain ? (t === 'night' ? 0x0a1322 : 0x708094) : isMist && t === 'day' ? 0xc2d8ec : p.skyHorizon
     );
-    skyDome.uniforms.cloudColor.value.setHex(isRain && t !== 'night' ? 0x94a3b8 : p.cloudColor);
+    skyDome.uniforms.cloudColor.value.setHex(isRain && t !== 'night' ? 0x768394 : p.cloudColor);
     skyDome.uniforms.sunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
     skyDome.uniforms.uNightFactor.value = p.nightFactor;
+    skyDome.uniforms.uRainFactor.value = rainAmt;
 
     scene.background = null;
     skyDome.mesh.visible = true;
-    rebuildEnvMap(p);
-    // Upgrade to real 360° Poly Haven CC0 HDRI reflections & sky dome!
-    loadCoastalHdri(t, pmrem, (envRT, bgTex) => {
-      if (timeOfDay !== t) return;
-      currentEnvRT = envRT;
-      if (QUALITY_PRESETS[currentQuality].envMap) {
-        scene.environment = envRT.texture;
-      }
-      scene.background = bgTex;
-      scene.backgroundBlurriness = currentWeather === 'rain' ? 0.08 : 0.015;
-      const baseBgInt = t === 'night' ? 0.55 : t === 'golden' ? 1.05 : 1.0;
-      scene.backgroundIntensity = currentWeather === 'rain' ? baseBgInt * 0.64 : baseBgInt;
-      skyDome.mesh.visible = false;
-    });
+    rebuildEnvMap(p, rainAmt);
+
+    // Use real 360° Poly Haven Day HDRI for crisp daytime sky & IBL reflections;
+    // Keep our cinematic physical Rayleigh/Mie volumetric Sky Dome + PMREM for Golden Hour & Night
+    // (eliminates washed-out overcast golden.hdr and giant blurry Manhattan skyscraper night.hdr!)
+    if (p.useHdriBackground && !isRain) {
+      loadCoastalHdri(t, pmrem, (envRT, bgTex) => {
+        if (timeOfDay !== t || currentWeather === 'rain') return;
+        currentEnvRT = envRT;
+        if (QUALITY_PRESETS[currentQuality].envMap) {
+          scene.environment = envRT.texture;
+        }
+        scene.background = bgTex;
+        scene.backgroundBlurriness = isMist ? 0.05 : 0.008;
+        scene.backgroundIntensity = isMist ? 0.88 : 0.94;
+        skyDome.mesh.visible = false;
+      });
+    }
 
     const qCfg = QUALITY_PRESETS[currentQuality];
-    const fogHex = isRain && t === 'day' ? 0x94a3b8 : isMist && t === 'day' ? 0xcbd5e1 : p.fogColor;
+    const fogHex =
+      isRain && t !== 'night'
+        ? 0x627285
+        : isMist && t === 'day'
+        ? 0xb5cbe0
+        : p.fogColor;
     scene.fog = new THREE.FogExp2(fogHex, (p.fogDensity * getWeatherFogMult()) / qCfg.fogScale);
+    scene.environmentIntensity = p.envIntensity * (isRain ? 0.72 : isMist ? 0.86 : 1.0);
+
     sunLight.color.setHex(p.sunColor);
-    sunLight.intensity = p.sunIntensity * (isRain ? 0.56 : isMist ? 0.78 : 1.0);
-    hemiLight.color.setHex(p.hemiSky);
+    sunLight.intensity = p.sunIntensity * (isRain ? 0.34 : isMist ? 0.68 : 1.0);
+    hemiLight.color.setHex(isRain && t !== 'night' ? 0x6b7c92 : p.hemiSky);
     hemiLight.groundColor.setHex(p.hemiGround);
-    hemiLight.intensity = p.hemiIntensity * (isRain ? 0.92 : 1.0);
-    renderer.toneMappingExposure = p.exposure * (isRain ? 0.96 : 1.0);
-    lastBloomStrength = p.bloomStrength + (isRain ? 0.1 : 0);
-    lastBloomThreshold = p.bloomThreshold;
-    if (bloomPass) {
-      bloomPass.strength = lastBloomStrength;
-      bloomPass.threshold = lastBloomThreshold;
-    }
+    hemiLight.intensity = p.hemiIntensity * (isRain ? 1.05 : 1.0);
+    renderer.toneMappingExposure = p.exposure * (isRain ? 0.94 : 1.0);
+    syncPostMood();
 
     world.setTimeAtmosphere(t);
     weather.setTone(t);
-    const hlOpacity = isRain ? Math.max(0.55, p.headlightOpacity) : p.headlightOpacity;
+    const hlOpacity = isRain ? Math.max(0.62, p.headlightOpacity) : p.headlightOpacity;
     car.setHeadlightsIntensity(hlOpacity);
-    traffic.setNightOpacity(hlOpacity * 0.75);
+    traffic.setNightOpacity(hlOpacity * 0.85);
     document
       .querySelectorAll('#time-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-time') === t));
@@ -547,9 +561,11 @@ async function bootstrap(): Promise<void> {
     sunLight.shadow.camera.updateProjectionMatrix();
 
     bloomEnabled = q.bloom;
+    postEnabled = q.bloom || q.ssao || q.smaa;
     bloomToggleEl.checked = q.bloom;
-    if (bloomEnabled) {
-      ensureComposer();
+    if (postEnabled) {
+      ensureComposer(true);
+      syncPostMood();
     } else {
       disposeComposer();
     }
@@ -561,10 +577,10 @@ async function bootstrap(): Promise<void> {
 
     const p = ATMOSPHERES[timeOfDay];
     const fogHex =
-      currentWeather === 'rain' && timeOfDay === 'day'
-        ? 0x94a3b8
+      currentWeather === 'rain' && timeOfDay !== 'night'
+        ? 0x627285
         : currentWeather === 'mist' && timeOfDay === 'day'
-        ? 0xcbd5e1
+        ? 0xb5cbe0
         : p.fogColor;
     scene.fog = new THREE.FogExp2(fogHex, (p.fogDensity * getWeatherFogMult()) / q.fogScale);
     syncViewportSize(true);
@@ -1028,13 +1044,15 @@ async function bootstrap(): Promise<void> {
     'change',
     (e) => {
       bloomEnabled = (e.target as HTMLInputElement).checked;
-      if (bloomEnabled) {
+      postEnabled = bloomEnabled || QUALITY_PRESETS[currentQuality].ssao || QUALITY_PRESETS[currentQuality].smaa;
+      if (postEnabled) {
         ensureComposer();
+        syncPostMood();
       } else {
         disposeComposer();
       }
-      scene.environment = bloomEnabled && currentEnvRT ? currentEnvRT.texture : null;
-      showToast(bloomEnabled ? 'Bloom & Reflections ON' : 'Performance Mode (Bloom OFF)', 1.6);
+      scene.environment = (bloomEnabled || QUALITY_PRESETS[currentQuality].envMap) && currentEnvRT ? currentEnvRT.texture : null;
+      showToast(bloomEnabled ? 'PS5 Post-FX & Bloom ON' : 'Bloom OFF', 1.6);
     }
   );
 
@@ -1789,8 +1807,8 @@ async function bootstrap(): Promise<void> {
         player.active ? parkedCarPosScratch : null
       );
     }
-    if (bloomEnabled && composer) {
-      composer.render();
+    if (postEnabled && postPipeline) {
+      postPipeline.render(elapsed);
     } else {
       renderer.render(scene, camera);
     }

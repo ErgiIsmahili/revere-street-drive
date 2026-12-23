@@ -24,13 +24,13 @@ export function upgradeTextureFromUrl(
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
-    const MAX_TEX = 512;
+    const MAX_TEX = 1024;
     const isCanvas =
       typeof HTMLCanvasElement !== 'undefined' && targetTex.image instanceof HTMLCanvasElement;
     if (isCanvas) {
       const canvas = targetTex.image as HTMLCanvasElement;
-      const tw = Math.min(MAX_TEX, Math.max(256, canvas.width || MAX_TEX));
-      const th = Math.min(MAX_TEX, Math.max(256, canvas.height || MAX_TEX));
+      const tw = Math.min(MAX_TEX, Math.max(512, img.naturalWidth || canvas.width || MAX_TEX));
+      const th = Math.min(MAX_TEX, Math.max(512, img.naturalHeight || canvas.height || MAX_TEX));
       if (canvas.width !== tw || canvas.height !== th) {
         // Dispose old WebGL2 immutable texStorage2D handle before changing dimensions!
         targetTex.dispose();
