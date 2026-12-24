@@ -34,7 +34,9 @@ rmSync(tmp, { recursive: true, force: true });
 const DT = 1 / 60;
 const MPH = 2.23694;
 const CARS = {
-  ferrari: { accel: 33, maxSpeed: 88.5, grip: 9.6, isBicycle: false },
+  porsche: { accel: 34, maxSpeed: 91.6, grip: 9.8, isBicycle: false },
+  mclaren: { accel: 36, maxSpeed: 97.0, grip: 10.0, isBicycle: false }, // the fastest
+  ferrari: { accel: 33, maxSpeed: 88.5, grip: 9.6, isBicycle: false }, // the car everybody starts in
   camry: { accel: 21, maxSpeed: 60.4, grip: 8.8, isBicycle: false },
 };
 const keys = (o = {}) => ({ forward: false, backward: false, left: false, right: false, handbrake: false, ...o });
