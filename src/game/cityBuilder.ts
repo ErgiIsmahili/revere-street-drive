@@ -49,6 +49,7 @@ import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
 import { nextPaint } from './startup';
 import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
+import { buildRevereLots, lotRise, lotsReady, planRevereLots } from './revereLots';
 import { buildRevereHouses, drivewayCars, houseShrubs, isHouse, isPavedYard } from './revereHouses';
 import {
   buildRevereHeroLandmarks,
@@ -4827,7 +4828,8 @@ function buildCheckpointGate(): THREE.Group {
 function createLandUseMaskTexture(
   worldW: number,
   worldD: number,
-  compact = false
+  compact = false,
+  cover: HTMLImageElement | null = null
 ): {
   tex: THREE.CanvasTexture;
   isGrassAt: (wx: number, wz: number) => boolean;
@@ -4902,6 +4904,19 @@ function createLandUseMaskTexture(
     }
     ctx.closePath();
     ctx.fill();
+  }
+
+  // Real paving, lawns and bare ground, from the state's one-metre land cover map
+  if (cover) {
+    const tiles = 64;
+    const size = S / tiles;
+    const from = cover.width / tiles;
+    for (let i = 0; i < tiles; i++) {
+      for (let j = 0; j < tiles; j++) {
+        if (!lotsReady(((i + 0.5) / tiles - 0.5) * worldW, ((j + 0.5) / tiles - 0.5) * worldD)) continue;
+        ctx.drawImage(cover, i * from, j * from, from, from, i * size, j * size, size, size);
+      }
+    }
   }
 
   // Revere Beach, Short Beach & Point of Pines sandy shoreline strip + beach polygons
@@ -5002,6 +5017,13 @@ export async function buildRevereWorld(
   await stage(16, 'Building lush New England grass, beach sand & Revere terrain…');
 
   const loader = new THREE.TextureLoader();
+  // Without the ground cover map the city still loads, with lawns where it would show paving
+  const coverLoading = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = './assets/ground/cover-map.png';
+  });
   // The aerial photo downloads while the city is built, and is waited for at the end
   const aerialLoading = new Promise<THREE.Texture>((resolve) => {
     loader.load(
@@ -5041,7 +5063,8 @@ export async function buildRevereWorld(
   const { tex: landMaskTex, isGrassAt: isLandMaskGrass } = createLandUseMaskTexture(
     worldW,
     worldD,
-    compactTextures
+    compactTextures,
+    await coverLoading
   );
   const proceduralGroundUniform = { value: 1.0 }; // 1 = crisp real grass/sand/urban PBR, 0 = raw MassGIS aerial
 
@@ -5677,6 +5700,7 @@ export async function buildRevereWorld(
   buildingMaterials.push(houseMaterial);
 
   // Driveways are known now, so the curbs can drop for them
+  planRevereLots();
   await stage(48, 'Paving Revere roads & sidewalks…');
   const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks(
     roadGrid,
@@ -5753,8 +5777,8 @@ export async function buildRevereWorld(
         return t.y + 0.095;
       }
     }
-    const baseY = getTerrainHeight(x, z);
-    return standAt(x, z, roadGrid);
+    const lot = lotRise(x, z);
+    return lot === null ? standAt(x, z, roadGrid) : Math.max(getTerrainHeight(x, z) + lot, standAt(x, z, roadGrid));
   };
 
   await stage(72, 'Placing signs, parking lots & yards…');
@@ -5767,6 +5791,8 @@ export async function buildRevereWorld(
     chunkMgr,
     lampGlowMaterial
   );
+  const lots = buildRevereLots(group, roadGrid, collider, chunkMgr, lampGlowMaterial, roadWetnessUniform);
+  const isInsideAnyLot = (x: number, z: number): boolean => lots.isInsideLot(x, z) || parkingLots.isInsideParkingLot(x, z);
   await nextPaint();
   buildResidentialYards(group, roadGrid, collider, foliageTex, flowerBushTex, chunkMgr);
   const parkedCars = buildParkedCars(
@@ -5774,7 +5800,7 @@ export async function buildRevereWorld(
     roadGrid,
     collider,
     chunkMgr,
-    parkingLots.carSpots
+    [...lots.carSpots, ...parkingLots.carSpots]
   );
 
   await stage(80, 'Wiring up streetlights & planting trees…');
@@ -5792,7 +5818,7 @@ export async function buildRevereWorld(
     windTimeUniform,
     // Yards are mowed, so wild tufts stay away from buildings as well as pavement
     isInsideParkingLot: (x, z) =>
-      parkingLots.isInsideParkingLot(x, z) || isPavedYard(x, z) || collider.resolveCircle(x, z, 9).hit,
+      isInsideAnyLot(x, z) || isPavedYard(x, z) || collider.resolveCircle(x, z, 9).hit,
     isGrassAt: isGrassTurf,
   });
   await stage(86, 'Adding the finishing touches…');
@@ -5802,7 +5828,7 @@ export async function buildRevereWorld(
     roadGrid,
     collider,
     chunkMgr,
-    parkingLots.isInsideParkingLot
+    isInsideAnyLot
   );
   buildAuditedFencesAndBarriers(group, collider, chunkMgr, (x, z) =>
     blueLine.isInsideStationOrTrackEnvelope(x, z)
