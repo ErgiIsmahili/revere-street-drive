@@ -1476,6 +1476,302 @@ body.on-court .toast-banner {
 }
 
 
+/* GPS */
+.gps-open {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.gps-open span {
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: #2b87ff;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.gps-open:hover span {
+  background: #4b9aff;
+}
+
+.gps-banner {
+  position: fixed;
+  top: max(60px, calc(env(safe-area-inset-top) + 48px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  min-width: 270px;
+  max-width: min(440px, calc(100vw - 24px));
+  padding: 9px 8px 9px 14px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+}
+
+.gps-banner.near {
+  border-color: #2b87ff;
+  background: #0d2a52;
+}
+
+.gps-banner svg {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.gps-arrow {
+  width: 38px;
+  height: 38px;
+}
+
+.gps-words {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.gps-distance {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.gps-text {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.gps-left {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gps-then {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+.gps-then svg {
+  width: 20px;
+  height: 20px;
+}
+
+.gps-then.hidden {
+  display: none;
+}
+
+body.gps-on .toast-banner {
+  top: max(150px, calc(env(safe-area-inset-top) + 138px));
+}
+
+body.gps-on .blueline-hud {
+  top: 148px;
+}
+
+.gps-panel {
+  position: fixed;
+  inset: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  max-width: 940px;
+  margin: 0 auto;
+  z-index: 40;
+  overflow: hidden;
+  background: #18202a;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.gps-map {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.gps-map:active {
+  cursor: grabbing;
+}
+
+.gps-round {
+  appearance: none;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-strong);
+  color: var(--ink);
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.gps-round svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.gps-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.gps-zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gps-pick {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 66px;
+  padding: 10px 12px 10px 16px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.gps-pick-words {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.gps-pick-name {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gps-pick-sub {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.gps-go {
+  appearance: none;
+  min-height: 44px;
+  padding: 0 22px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: #2b87ff;
+  color: #ffffff;
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gps-go.gps-stop {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.travel-row {
+  display: flex;
+  gap: 6px;
+}
+
+.travel-row .travel-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.travel-drive {
+  appearance: none;
+  flex-shrink: 0;
+  width: 58px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(43, 135, 255, 0.55);
+  background: rgba(43, 135, 255, 0.18);
+  color: #9cc7ff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.travel-drive:hover {
+  background: rgba(43, 135, 255, 0.34);
+}
+
+@media (max-width: 860px), (pointer: coarse) {
+  .gps-panel {
+    inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .gps-banner {
+    top: max(190px, calc(env(safe-area-inset-top) + 180px));
+    min-width: 250px;
+    padding: 7px 6px 7px 12px;
+  }
+  .gps-arrow {
+    width: 32px;
+    height: 32px;
+  }
+  body.gps-on .toast-banner {
+    top: max(272px, calc(env(safe-area-inset-top) + 262px));
+  }
+  body.gps-on .blueline-hud {
+    top: 268px;
+  }
+}
+
+@media (max-height: 520px) {
+  .gps-banner {
+    top: max(46px, calc(env(safe-area-inset-top) + 40px));
+  }
+  body.gps-on .toast-banner {
+    top: max(126px, calc(env(safe-area-inset-top) + 120px));
+  }
+  body.gps-on .blueline-hud {
+    top: 124px;
+  }
+}
+
 /* Blurring the moving 3D picture behind some twenty buttons, on every frame, is a lot of work for a phone,
    and it barely shows through panels this dark. */
 @media (hover: none) and (pointer: coarse) {

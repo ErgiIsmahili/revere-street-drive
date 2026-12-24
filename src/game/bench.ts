@@ -28,6 +28,15 @@ export interface BenchCameraPose {
   relativeY?: boolean;
 }
 
+/** What the checks use of the GPS. */
+export interface GpsControls {
+  goTo: (stopId: string) => boolean;
+  stop: () => void;
+  open: () => void;
+  close: () => void;
+  state: () => { place: string | null; left: number; turns: string[]; open: boolean };
+}
+
 export interface BenchHooks {
   teleportToLandmark: (id: string) => boolean;
   teleportTo: (x: number, z: number, heading?: number) => void;
@@ -46,6 +55,7 @@ export interface BenchHooks {
   cycleBlueLineCam?: () => string;
   exitBlueLine?: () => void;
   getBlueLineRideState?: () => unknown;
+  gps?: () => GpsControls;
 }
 
 export interface RevereBenchApi {
@@ -69,6 +79,7 @@ export interface RevereBenchApi {
   cycleBlueLineCam: () => string;
   exitBlueLine: () => void;
   getBlueLineRideState: () => unknown;
+  gps: () => GpsControls | null;
 }
 
 declare global {
@@ -139,6 +150,7 @@ export class BenchTelemetry {
       cycleBlueLineCam: () => hooks.cycleBlueLineCam?.() ?? 'chase',
       exitBlueLine: () => hooks.exitBlueLine?.(),
       getBlueLineRideState: () => hooks.getBlueLineRideState?.() ?? null,
+      gps: () => hooks.gps?.() ?? null,
     };
 
     window.__revereBench = api;

@@ -34,6 +34,8 @@ jobs:
         run: npm run verify:driving
       - name: Streets connect
         run: npm run verify:streets
+      - name: GPS directions
+        run: npm run verify:gps
       - name: Build
         run: npm run build
       - uses: actions/upload-artifact@v4
@@ -66,6 +68,11 @@ jobs:
           path: bench-shots
           retention-days: 7
           if-no-files-found: ignore
+      - name: Use the GPS
+        # [pictures] in the commit message also writes small pictures into the log
+        env:
+          PICTURES: ${{ contains(github.event.head_commit.message, '[pictures]') && '1' || '' }}
+        run: python3 scripts/play-gps.py
 
   safari:
     # The phone version in Safari's engine, which every browser on an iPhone uses.
@@ -81,6 +88,7 @@ jobs:
           path: dist
       - run: pip install --quiet playwright pillow && python3 -m playwright install --with-deps webkit
       - run: python3 scripts/smoke.py --only phone --safari
+      - run: python3 scripts/play-gps.py --only phone --safari
       - uses: actions/upload-artifact@v4
         if: always()
         with:

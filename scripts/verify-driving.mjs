@@ -181,6 +181,22 @@ for (const early of [0.3, 0.6, 1.2]) {
   report[`corner, pressed ${early} s before: round in s`] = +median(took).toFixed(2);
 }
 
+// Setting off from the middle of a two-way street, as after a jump: the car belongs on the right
+let right = 0;
+let settled = 0;
+for (const r of roads) {
+  if (r.ow) continue;
+  const i = r.p.findIndex((p, k) => r.p[k + 1] && Math.hypot(r.p[k + 1][0] - p[0], r.p[k + 1][1] - p[1]) > 90);
+  if (i < 0) continue;
+  const h = headingOf(r.p[i], r.p[i + 1]);
+  const s = start(r.p[i][0], r.p[i][1], h, 0);
+  guide.release();
+  for (let t = 0; t < 4; t += DT) step(s, keys({ forward: mph(s) < 30 }), CARS.ferrari, guide);
+  settled++;
+  if ((s.x - r.p[i][0]) * Math.cos(h) + (s.z - r.p[i][1]) * Math.sin(h) > 0.8) right++;
+}
+report['set off from the middle: on the right %'] = Math.round((right / settled) * 100);
+
 // No side street near: holding the wheel must still turn the car, and quickly
 const swings = [];
 for (const r of roads) {
@@ -209,6 +225,7 @@ const limits = [
   ['corner, pressed 0.6 s before: taken %', (v) => v >= 90, 'at least 90'],
   ['corner, pressed 1.2 s before: taken %', (v) => v >= 90, 'at least 90'],
   ['corner, pressed 0.6 s before: round in s', (v) => v <= 1, 'at most 1 (higher feels sluggish)'],
+  ['set off from the middle: on the right %', (v) => v >= 97, 'at least 97 (the other side is for oncoming cars)'],
   ['mid-street, wheel held: 45 degrees in s', (v) => v <= 1, 'at most 1 (higher feels stuck to the street)'],
 ];
 const failed = limits.filter(([k, ok]) => !ok(report[k]));

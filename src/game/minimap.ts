@@ -1,6 +1,7 @@
 import { WATER } from '../data/water';
 import { REVERE_CITY, REVERE_LANDMARKS } from '../data/revereCity';
 import { REVERE_BASKETBALL_COURTS } from './parksAndCourts';
+import type { GpsOnMinimap } from './gps';
 
 export class MinimapRenderer {
   private canvas: HTMLCanvasElement;
@@ -95,7 +96,8 @@ export class MinimapRenderer {
     focusZ: number,
     focusHeading: number,
     checkpoint: { x: number; z: number } | null,
-    parkedCar?: { x: number; z: number } | null
+    parkedCar?: { x: number; z: number } | null,
+    gps?: GpsOnMinimap | null
   ): void {
     const ctx = this.ctx;
     const size = this.canvas.width;
@@ -123,6 +125,23 @@ export class MinimapRenderer {
 
     ctx.scale(zoom, zoom);
     ctx.drawImage(this.mapCache, -px, -py);
+
+    // The rest of the GPS route, from the car on
+    if (gps) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      for (let i = gps.next; i < gps.points.length; i++) {
+        ctx.lineTo((gps.points[i][0] - focusX) * this.cacheScale, (gps.points[i][1] - focusZ) * this.cacheScale);
+      }
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(8, 20, 40, 0.9)';
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.strokeStyle = '#2b87ff';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+    }
 
     // Highlight all 13 real Revere basketball courts in bright basketball orange!
     for (const court of REVERE_BASKETBALL_COURTS) {
@@ -170,6 +189,22 @@ export class MinimapRenderer {
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    // Where the GPS is taking you; at the rim, in the right direction, while it is further than the map shows
+    if (gps) {
+      let gx = (gps.place.x - focusX) * this.cacheScale;
+      let gz = (gps.place.z - focusZ) * this.cacheScale;
+      const rim = (half - 9) / zoom;
+      const d = Math.hypot(gx, gz);
+      if (d > rim) [gx, gz] = [(gx / d) * rim, (gz / d) * rim];
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(gx, gz, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
 

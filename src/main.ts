@@ -22,6 +22,7 @@ import { NpcSystem } from './game/npcs';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
+import { mountGps } from './game/gps';
 import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
 import { TennisDifficulty, TennisEngine } from './game/tennisEngine';
 import { LivingWorldSystem } from './game/livingWorld';
@@ -710,13 +711,26 @@ async function bootstrap(): Promise<void> {
     cameraRig.snapTo(stop.x, stop.z, stop.heading);
     npcs.initAround(stop.x, stop.z);
     world.update(0, 0, stop.x, stop.z);
+    gps.again();
   };
+
+  const gps = mountGps({
+    scene,
+    car,
+    marker: world.checkpointMesh,
+    showToast,
+    chime: () => audio.playCheckpoint(),
+    onSetOff: () => {
+      if (gameMode === 'run') setGameMode('roam');
+    },
+  });
 
   const setGameMode = (mode: GameMode) => {
     gameMode = mode;
     btnRoam.classList.toggle('active', mode === 'roam');
     btnRun.classList.toggle('active', mode === 'run');
     if (mode === 'run') {
+      gps.stop();
       cpIndex = 1;
       runTimer = 0;
       runScore = 0;
@@ -783,7 +797,7 @@ async function bootstrap(): Promise<void> {
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Car / Board T</span>';
     } else {
       desktopHintsEl.innerHTML =
-        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span><span><kbd>H</kbd> Horn</span>';
+        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>N</kbd> GPS</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span><span><kbd>H</kbd> Horn</span>';
     }
   };
 
@@ -894,7 +908,19 @@ async function bootstrap(): Promise<void> {
         showToast(`Jumped to ${lm.name}`);
       }
     });
-    travelList.appendChild(btn);
+    const row = document.createElement('div');
+    row.className = 'travel-row';
+    const drive = document.createElement('button');
+    drive.type = 'button';
+    drive.className = 'travel-drive';
+    drive.textContent = 'Drive';
+    drive.setAttribute('aria-label', `Drive to ${lm.name}`);
+    drive.addEventListener('click', () => {
+      travelPanel.classList.add('hidden');
+      gps.goTo(lm.id);
+    });
+    row.append(btn, drive);
+    travelList.appendChild(row);
   }
 
   btnBlueLineAction.addEventListener('click', () => {
@@ -1308,7 +1334,7 @@ async function bootstrap(): Promise<void> {
       districtEl.textContent = getDistrictName(pose.x, pose.z);
     },
     setHudVisible: (visible: boolean) => {
-      for (const id of ['hud-topbar', 'hud-bottom', 'touch-controls', 'toast-banner']) {
+      for (const id of ['hud-topbar', 'hud-bottom', 'touch-controls', 'toast-banner', 'gps-banner']) {
         const el = document.getElementById(id);
         if (el) {
           el.style.visibility = visible ? '' : 'hidden';
@@ -1391,6 +1417,7 @@ async function bootstrap(): Promise<void> {
     cycleBlueLineCam: () => world.blueLine.cycleRideCamera(),
     exitBlueLine: () => handleBlueLineExitPress(true),
     getBlueLineRideState: () => world.blueLine.getRideState(),
+    gps: () => gps,
   });
 
   let started = false;
@@ -1562,6 +1589,8 @@ async function bootstrap(): Promise<void> {
         car.vz *= 0.65;
       }
     }
+
+    gps.update(dt, !player.active && !world.blueLine.isRiding);
 
     const preX = player.active ? player.x : car.x;
     const preZ = player.active ? player.z : car.z;
@@ -1871,7 +1900,8 @@ async function bootstrap(): Promise<void> {
         focusZ,
         focusHeading,
         activeCheckpoint,
-        player.active ? parkedCarPosScratch : null
+        player.active ? parkedCarPosScratch : null,
+        gps.onMinimap()
       );
     }
     if (!started && !shaders.readyForFirstFrame()) return;
