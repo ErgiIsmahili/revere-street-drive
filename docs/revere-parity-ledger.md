@@ -98,7 +98,7 @@ State parkways, Revere Beach Boulevard, Ocean Avenue and Broadway keep metal lam
 | Driveway places and materials | Side yards wide enough for one; city photos show mostly asphalt | `typical` |
 | Concrete or asphalt sidewalks | None | `typical`: concrete with curbs, a mix without |
 
-The inventory is reported by cities and towns and can be years out of date. Streets without a record (mostly private ways) keep the earlier look.
+The inventory is reported by cities and towns and can be years out of date. Streets without a record (mostly private ways) are drawn as fair asphalt with curbs and the usual sidewalks. One-way side streets are drawn without lane lines, which is `typical`, not checked.
 
 | Region | Done |
 | :--- | :--- |
