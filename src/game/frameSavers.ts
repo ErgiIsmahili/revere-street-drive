@@ -67,7 +67,7 @@ function shaderTraits(mesh: THREE.Mesh): number {
 
 /** Milliseconds a frame may spend preparing shaders ahead of time. Most turn out to be ready already. */
 const BUDGET = 2.5;
-/** Seconds of play after which to look for materials that arrived since, such as models that load late. */
+/** Seconds after the start at which to look for materials that arrived since, such as models that load late. */
 const LOOKS = [0.5, 5, 12, 25, 45];
 
 /**
@@ -78,7 +78,8 @@ export class ShaderWarmUp {
   private done = new WeakMap<THREE.Material, Set<number>>();
   private queue: THREE.Object3D[] = [];
   private looks = 0;
-  private playTime = 0;
+  /** When play began, or when the graphics settings last changed. */
+  private since = 0;
   private first: 'waiting' | 'ready' | null = null;
 
   constructor(
@@ -111,14 +112,15 @@ export class ShaderWarmUp {
   }
 
   /** Call after each frame. Works through what is left, a little at a time. */
-  public afterFrame(dt: number): void {
-    this.playTime += dt;
-    if (this.looks < LOOKS.length && this.playTime > LOOKS[this.looks]) {
+  public afterFrame(): void {
+    const now = performance.now();
+    this.since ||= now;
+    if (this.looks < LOOKS.length && now - this.since > LOOKS[this.looks] * 1000) {
       this.looks++;
       this.queue.push(...this.find(null));
       this.nearestFirst();
     }
-    const until = performance.now() + BUDGET;
+    const until = now + BUDGET;
     while (this.queue.length > 0 && performance.now() < until) {
       try {
         this.asDrawn(this.queue.splice(0, 4), (batch) => this.renderer.compile(batch, this.camera, this.scene));
@@ -143,7 +145,7 @@ export class ShaderWarmUp {
   /** The graphics settings changed, and with them the shaders. */
   public startOver(): void {
     this.looks = 0;
-    this.playTime = 0;
+    this.since = 0;
     this.queue = [];
     this.done = new WeakMap();
   }

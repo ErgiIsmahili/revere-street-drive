@@ -313,3 +313,33 @@
 | Geometries / Textures | 1,690 / 419 | 1,225 / 265 | **1,100 / 283** | **-34.9% / -32.5%** |
 | Console / Page / WebGL Errors | 0 / 0 / 0 | 0 / 0 / 0 | **0 / 0 / 0** | **0 regressions** |
 | Mobile HUD (`390×844`) | OK | OK | **OK** | **Verified** |
+
+---
+
+## Cycle 19 — Real checks on every push, fixes, and lighter loading and driving (2026-12-24)
+- **Status:** PASS. Branch `chore/overnight-health`, merged with `main` through parking lots region 5.
+- **Checks (`.github/workflows/checks.yml`):** real `tsc`, `verify:city`, `verify:driving`, build, a play-through in Chrome as desktop and phone, and one in Safari's engine. On request in the commit message: `[compare]` lays pictures of 16 spots over the version of `main` the branch started from, `[profile]` lists time and memory by function, `[visual]` runs the saved reference pictures.
+- **Fixes:**
+  - Several seconds of freeze as characters loaded: splitting shirts from shorts read a picture back from the graphics chip, which waits for everything still queued there (14 s on the test machine).
+  - Getting into a parked car gave a Camry or a Porsche and left the parked car standing. Now it is that car, and its spot is empty.
+  - Starting a race on foot left the player behind. Engine and radio kept playing in background tabs. Cmd/Ctrl/Alt shortcuts triggered game keys and could leave one stuck.
+  - Paint was lost when switching cars, bikes claimed to be repainted, headlight beams lit up in daytime after a switch, porch lights came on in daytime.
+  - Car, paint and best race time are remembered on the device.
+- **Lighter driving:**
+  - The lawn re-checked every spot under it every 3 m, and the coastline lookup made throwaway lists: up to 27 MB of garbage a frame near the beach.
+  - Hidden objects are no longer placed again each frame (`skipHiddenObjects`); shaders are prepared before they are needed (`ShaderWarmUp`), both in `src/game/frameSavers.ts`.
+  - Instanced cars, trees and props only have a mesh while near (`SpatialChunkManager.registerInstances`): 19,400 instanced meshes became 100 to 500, with the same instances shown.
+  - Pedestrians behind the camera are not drawn or animated. No blur behind buttons on phones.
+- **Lighter loading:** exact-size lists when splitting the city into chunks (4.5 times faster, 18% off a phone's peak memory), noise values and wall bumps worked out once, ground heights by map square, a quick `touches` check for placing things, photo sky reflections made once (never on Low). The engine and the map are separate files, so an update is a smaller download.
+- **Proof that nothing else changed:** coastline, noise, ground heights, collisions and chunk shapes compared old against new on 400,000 to 1.5 million inputs each with no difference, and `[compare]` found every desktop spot the same.
+- **Metrics (software graphics on the test machine, so compare ratios):**
+
+| Phone, Low | Before | After |
+|---|---:|---:|
+| Loading work | 21.0 s | PHONE_LOAD |
+| Game code per frame, by the beach | 35.1 ms | PHONE_FRAME |
+| Garbage per frame, by the beach | 26.8 MB | PHONE_TRASH |
+| Peak memory while loading (simulated iPhone, average of 3) | 1,510 MB | 1,240 MB |
+| Objects in the scene | 29,600 | 10,300 |
+
+- **Left as is:** `public/models/soldier.glb`, `golden.hdr`, `night.hdr` and `sidewalk_*.jpg` are not used by the game (5 MB in the repo, never downloaded by players). The race still visits every Jump stop in list order. Curbs and grass do not slow the car.

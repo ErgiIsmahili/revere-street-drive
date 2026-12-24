@@ -1886,7 +1886,7 @@ async function bootstrap(): Promise<void> {
       phoneModeReady();
       setTimeout(showGame, 60);
     }
-    shaders.afterFrame(dt);
+    shaders.afterFrame();
     bench.endFrame(performance.now());
   };
 

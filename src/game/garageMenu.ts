@@ -31,7 +31,7 @@ export function mountGarageMenu(
   };
 
   const last = readChoice(CAR_KEY);
-  if (last && last in CAR_BODIES && last !== car.getModelId()) drive(last as CarModelId);
+  if (last && Object.hasOwn(CAR_BODIES, last) && last !== car.getModelId()) drive(last as CarModelId);
   else if (paint !== null) car.setPaintColor(paint);
   refresh();
 
