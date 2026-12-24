@@ -64,6 +64,18 @@ const ALSO: [RegExp, string, string][] = [
   [/tennis/i, 'Tennis courts', 'tennis'],
   [/courts?\b(?!.*tennis)/i, 'Basketball courts', 'basketball hoops court'],
   [/library/i, 'Library', 'books'],
+  [/pharmacy|\bcvs\b|walgreens/i, 'Pharmacy', 'drugstore medicine'],
+  [/\bbank\b|credit union|rockland trust/i, 'Bank', 'atm money'],
+  [/dental|dentist|orthodon/i, 'Dentist', 'teeth'],
+  [/funeral/i, 'Funeral home', ''],
+  [/primary care|medical|health|clinic|physical therapy/i, 'Doctor', 'health clinic medical'],
+  [/fitness|\bgym\b/i, 'Gym', 'workout'],
+  [/espresso|coffee|\bcaf[eé]\b/i, 'Café', 'coffee'],
+  [/post office/i, 'Post office', 'mail usps'],
+  [/registry of motor/i, 'Registry', 'rmv dmv license'],
+  [/restaurant|grill|buffet|\bdiner\b|^subway$|^ninety nine$|halal|happy garden/i, 'Restaurant', 'food eat dinner'],
+  [/\bauto\b|\btires?\b|collision/i, 'Auto shop', 'mechanic garage car'],
+  [/convenient|convenience|food mart|7-eleven/i, 'Convenience store', 'store corner'],
   [/stadium/i, 'Stadium', 'football track'],
 ];
 /** Numbered routes, by the streets they run along. */
@@ -106,8 +118,13 @@ function nearly(a: string, b: string): boolean {
   );
 }
 
+/** What a place scores when its kind is what was typed. */
+const KIND_ITSELF = 15.5;
+
 /** How well a place fits what was typed; 0 = not at all. Every word typed has to be found. `spelling` allows a wrong letter. */
 function fit(entry: Entry, typed: string[], spelling = true): number {
+  // A kind of place: they are all as good, so the nearest comes first. "library" is the library before it is Library Street.
+  if (entry.isA === typed.join(' ')) return KIND_ITSELF;
   let score = 0;
   for (let t = 0; t < typed.length; t++) {
     const w = typed[t];
@@ -128,10 +145,9 @@ function fit(entry: Entry, typed: string[], spelling = true): number {
     if (!best) return 0;
     score += best;
   }
-  // The very thing: "library" is the library before it is Library Street
-  if (entry.isA === typed.join(' ')) score += 6 * typed.length;
   // The whole name rather than part of a longer one
-  return score / typed.length + (typed.length / Math.max(1, entry.own)) * 2;
+  const whole = typed.length === entry.own && typed.every((w, i) => w === entry.words[i]);
+  return score / typed.length + (typed.length / Math.max(1, entry.own)) * 2 + (whole ? 2 : 0);
 }
 
 export class GpsSearch {
@@ -154,7 +170,8 @@ export class GpsSearch {
           return away < 90 && (own.every((w) => theirs.includes(w)) || theirs.every((w) => own.includes(w)));
         });
       if (same) return;
-      this.entries.push({ name, words: [...own, ...searchWords(more)], own: own.length, kind, what, isA: areas.has(what) ? '' : searchWords(what).join(' '), x, z });
+      const type = kind === 'street' || areas.has(what) || what === 'Place' || what === 'Area' ? [] : searchWords(what);
+      this.entries.push({ name, words: [...own, ...type, ...searchWords(more)], own: own.length, kind, what, isA: type.join(' '), x, z });
     };
     const describe = (name: string, kind: string | undefined): [string, string] => {
       const [what, more] = KINDS[kind ?? ''] ?? ['', ''];
@@ -241,10 +258,11 @@ export class GpsSearch {
     // Guess at the spelling only when nothing is spelled that way
     const exact = all(false);
     const found = (exact.length > 0 ? exact : all(true))
-      .map((f) => ({ ...f, score: f.score + (f.e.kind === 'stop' ? 1 : 0) - Math.min(2.5, f.away / 2200) }))
+      .map((f) => ({ ...f, score: f.score + (f.e.kind === 'stop' && f.score !== KIND_ITSELF ? 1 : 0) - Math.min(2.5, f.away / 2200) }))
       .sort((a, b) => b.score - a.score);
-    // One good match makes the poor ones noise
-    const good = found.filter((f) => f.score > found[0].score * 0.55);
+    // One good match makes the poor ones noise, but "coffee" is also what a café is for
+    const enough = found.length > 0 ? found[0].score * (found[0].e.isA === typed.join(' ') ? 0.4 : 0.55) : 0;
+    const good = found.filter((f) => f.score > enough);
     return [...corner, ...good.map(({ e, away }) => ({ name: e.kind === 'street' ? shortStreetName(e.name) : e.name, kind: e.kind, what: e.what, x: e.x, z: e.z, away }))].slice(0, most);
   }
 

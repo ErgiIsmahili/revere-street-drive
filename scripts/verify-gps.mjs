@@ -164,8 +164,8 @@ const TYPED = [
   ['kellys', "Kelly's Roast Beef"], ['Kelly’s roast', "Kelly's Roast Beef"], ['kelleys', "Kelly's Roast Beef"], ['dunkin donuts', "Dunkin'"],
   ['starbuks', 'Starbucks'], ['stop and shop', 'Stop & Shop'], ['market bask', 'Market Basket'], ['saint anthonys', "St. Anthony's"], ['city hall', 'City Hall'],
   ['revere high', 'Revere High School'], ['library', 'Revere Public Library'], ['suffolk downs', 'Suffolk Downs'], ['bell circle', /^Bell Circle/],
-  ['wonderland', 'Wonderland'], ['gas', /^(Sunoco|Shell|Mobil|Speedway|Gulf)/], ['pizza', /Pizz/i], ['coffee', /Dunkin|Starbucks/], ['hill park', /^Hill Park/],
-  ['broadway', 'Broadway'], ['Shawmut Street', 'Shawmut St'], ['123 shawmut st', 'Shawmut St'], ['vfw parkway', 'VFW Pkwy'], ['route 60', /^(Squire Rd|American Legion)/],
+  ['wonderland', 'Wonderland'], ['gas', /^(Sunoco|Shell|Mobil|Speedway|Gulf)/], ['pizza', /Pizz/i], ['coffee', /Dunkin|Starbucks/], ['supermarket', /Stop|Market|Food|Shaw/i], ['restaurant', /./], ['pharmacy', /CVS|Walgreens|Pharm/], ['hill park', /^Hill Park/],
+  ['broadway', 'Broadway'], ['beach st', 'Beach St'], ['revere st', 'Revere St'], ['Shawmut Street', 'Shawmut St'], ['123 shawmut st', 'Shawmut St'], ['vfw parkway', 'VFW Pkwy'], ['route 60', /^(Squire Rd|American Legion)/],
   ['broadway and revere', 'Broadway & Revere St'], ['shirley ave & ocean', 'Shirley Ave & Ocean Ave'], ['Revere St at Broadway', 'Revere St & Broadway'],
 ];
 const searchMisses = [];
