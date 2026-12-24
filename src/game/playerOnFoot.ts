@@ -2287,7 +2287,7 @@ export class PlayerOnFoot {
     }
 
     // Building & fence collision
-    const hit = collider.resolveCircle(this.x, this.z, 0.42);
+    const hit = collider.resolveCircle(this.x, this.z, 0.42, this.y);
     if (hit.hit) {
       this.x = hit.x;
       this.z = hit.z;
