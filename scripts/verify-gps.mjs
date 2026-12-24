@@ -18,7 +18,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'revere-gps-'));
 const out = join(tmp, 'gps.mjs');
 buildSync({
   stdin: {
-    contents: `export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity';`,
+    contents: `export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/gpsSearch'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -156,6 +156,36 @@ for (const { a, b } of results) {
   }
 }
 report['line past the edge of the street %'] = +((off / total) * 100).toFixed(2);
+
+// Typing a place: what comes up first, and whether there is a way there
+const search = new G.GpsSearch();
+const hall = stops.find((l) => l.id === 'city-hall');
+const TYPED = [
+  ['kellys', "Kelly's Roast Beef"], ['Kelly’s roast', "Kelly's Roast Beef"], ['kelleys', "Kelly's Roast Beef"], ['dunkin donuts', "Dunkin'"],
+  ['starbuks', 'Starbucks'], ['stop and shop', 'Stop & Shop'], ['market bask', 'Market Basket'], ['saint anthonys', "St. Anthony's"], ['city hall', 'City Hall'],
+  ['revere high', 'Revere High School'], ['library', 'Revere Public Library'], ['suffolk downs', 'Suffolk Downs'], ['bell circle', /^Bell Circle/],
+  ['wonderland', 'Wonderland'], ['gas', /^(Sunoco|Shell|Mobil|Speedway|Gulf)/], ['pizza', /Pizz/i], ['coffee', /Dunkin|Starbucks/], ['supermarket', /Stop|Market|Food|Shaw/i], ['restaurant', /./], ['pharmacy', /CVS|Walgreens|Pharm/], ['hill park', /^Hill Park/],
+  ['broadway', 'Broadway'], ['beach st', 'Beach St'], ['revere st', 'Revere St'], ['Shawmut Street', 'Shawmut St'], ['123 shawmut st', 'Shawmut St'], ['vfw parkway', 'VFW Pkwy'], ['route 60', /^(Squire Rd|American Legion)/],
+  ['broadway and revere', 'Broadway & Revere St'], ['shirley ave & ocean', 'Shirley Ave & Ocean Ave'], ['Revere St at Broadway', 'Revere St & Broadway'],
+];
+const searchMisses = [];
+for (const [typed, want] of TYPED) {
+  const first = search.find(typed, hall.x, hall.z)[0];
+  const right = first && (want instanceof RegExp ? want.test(first.name) : first.name === want);
+  if (!right) searchMisses.push(`"${typed}" gave ${first?.name ?? 'nothing'}`);
+}
+for (const typed of ['', '   ', '!!', 'zzzzqq', '&', 'and', 'broadway and', '12']) search.find(typed, 0, 0); // must not throw
+report['searches that find the right thing'] = `${TYPED.length - searchMisses.length} of ${TYPED.length}`;
+// Everything that can be found can be driven to
+const everything = search.all();
+const noWay = everything.filter((p) => {
+  const from = network.nearest(hall.x, hall.z, hall.heading);
+  const to = network.nearest(p.x, p.z);
+  return !from || !to || !network.route(from, to, hall.heading);
+});
+report['places and streets to search'] = everything.length;
+report['of those with no way there'] = noWay.length;
+
 const t0 = performance.now();
 const gps = new G.GpsGuide(network, roads);
 gps.start({ name: '', x: stops[1].x, z: stops[1].z }, stops[11].x, stops[11].z, 0);
@@ -170,8 +200,12 @@ const limits = [
   ['arrived %', (v) => v >= 99.5, 'at least 99.5'],
   ['never needed another way %', (v) => v >= 85, 'at least 85'],
   ['line past the edge of the street %', (v) => v <= 1, 'at most 1'],
+  ['searches that find the right thing', () => searchMisses.length === 0, 'all'],
+  ['of those with no way there', (v) => v <= everything.length * 0.02, 'at most 2%'],
 ];
 const failed = limits.filter(([k, ok]) => !ok(report[k]));
+for (const miss of searchMisses) console.error(`FAILED  search: ${miss}`);
+if (process.argv.includes('--list')) for (const p of noWay) console.log(`no way to ${p.name}`);
 for (const [k, , want] of failed) console.error(`FAILED  ${k}: ${report[k]}, wanted ${want}`);
 console.log(failed.length ? 'verify:gps FAILED' : 'verify:gps PASSED');
 if (failed.length) process.exitCode = 1;
