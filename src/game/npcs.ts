@@ -52,7 +52,11 @@ interface NpcAgent {
   lastShadowOn: boolean;
   surfacePollTimer: number;
   targetSurfaceY: number;
+  /** Near enough to be shown, whether or not the camera points that way. */
+  inRange: boolean;
 }
+
+const viewSphere = new THREE.Sphere();
 
 const SKIN_TONES = [0xf2c8a2, 0xe2b086, 0xc98f65, 0x9c6742, 0x6f472d, 0xf7d8bc];
 const SHIRT_COLORS = [
@@ -320,6 +324,7 @@ export class NpcSystem {
 
       this.agents.push({
         root,
+        inRange: false,
         leftLegPivot,
         rightLegPivot,
         leftArmPivot,
@@ -634,7 +639,7 @@ export class NpcSystem {
     }
   }
 
-  public update(dt: number, playerX: number, playerZ: number): void {
+  public update(dt: number, playerX: number, playerZ: number, view: THREE.Frustum): void {
     this.animFrameCount = (this.animFrameCount + 1) | 0;
     this.recycleTimer += dt;
     const shouldRecycle = this.recycleTimer > 0.85;
@@ -649,9 +654,13 @@ export class NpcSystem {
         continue;
       }
 
-      const visible = distPlayer < this.maxVisibleDist;
-      a.root.visible = visible;
-      if (!visible) continue;
+      a.inRange = distPlayer < this.maxVisibleDist;
+      // People outside the picture keep walking, but are neither drawn nor animated. The generous size leaves
+      // room for their shadows and for quick turns of the camera.
+      viewSphere.center.set(a.renderX, a.renderY + 0.9, a.renderZ);
+      viewSphere.radius = 6 + distPlayer * 0.05;
+      a.root.visible = a.inRange && view.intersectsSphere(viewSphere);
+      if (!a.inRange) continue;
 
       const shouldCast = this.maxShadowDist > 1 && distPlayer < this.maxShadowDist;
       if (shouldCast !== a.lastShadowOn) {
@@ -763,7 +772,7 @@ export class NpcSystem {
       for (let j = 0; j < this.agents.length; j++) {
         if (j === idx) continue;
         const other = this.agents[j];
-        if (!other.root.visible) continue;
+        if (!other.inRange) continue;
         const sdx = a.renderX - other.renderX;
         const sdz = a.renderZ - other.renderZ;
         const sdSq = sdx * sdx + sdz * sdz;
@@ -796,7 +805,9 @@ export class NpcSystem {
       // Smooth heading turn
       a.heading += shortestAngleDiff(a.heading, targetHeading) * Math.min(1, dt * 6.5);
 
-      if (a.humanActor && a.humanActor.ready) {
+      if (!a.root.visible) {
+        // Nobody sees them move their legs
+      } else if (a.humanActor && a.humanActor.ready) {
         const distSq = distPlayer * distPlayer;
         const stepEvery = distSq < 45 * 45 ? 1 : distSq < 85 * 85 ? 2 : 3;
         if ((this.animFrameCount + idx) % stepEvery === 0) {

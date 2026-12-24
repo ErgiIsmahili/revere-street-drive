@@ -65,7 +65,8 @@ function shaderTraits(mesh: THREE.Mesh): number {
   );
 }
 
-const PER_FRAME = 2;
+/** Milliseconds a frame may spend preparing shaders ahead of time. Most turn out to be ready already. */
+const BUDGET = 2.5;
 /** Seconds of play after which to look for materials that arrived since, such as models that load late. */
 const LOOKS = [0.5, 5, 12, 25, 45];
 
@@ -103,7 +104,7 @@ export class ShaderWarmUp {
       const view = new THREE.Frustum().setFromProjectionMatrix(
         new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
       );
-      this.compile(this.find(view)).then(ready, ready);
+      this.asDrawn(this.find(view), (batch) => this.renderer.compileAsync(batch, this.camera, this.scene)).then(ready, ready);
       setTimeout(ready, 5_000);
     }
     return this.first === 'ready';
@@ -114,9 +115,29 @@ export class ShaderWarmUp {
     this.playTime += dt;
     if (this.looks < LOOKS.length && this.playTime > LOOKS[this.looks]) {
       this.looks++;
-      this.queue = this.find(null);
+      this.queue.push(...this.find(null));
+      this.nearestFirst();
     }
-    if (this.queue.length > 0) void this.compile(this.queue.splice(0, PER_FRAME)).catch(() => {});
+    const until = performance.now() + BUDGET;
+    while (this.queue.length > 0 && performance.now() < until) {
+      try {
+        this.asDrawn(this.queue.splice(0, 4), (batch) => this.renderer.compile(batch, this.camera, this.scene));
+      } catch {
+        // They are compiled when first drawn instead, as usual
+      }
+    }
+  }
+
+  private nearestFirst(): void {
+    const here = this.camera.position;
+    const spot = new THREE.Vector3();
+    const distance = new Map<THREE.Object3D, number>();
+    for (const object of this.queue) {
+      const mesh = object as THREE.InstancedMesh;
+      const sphere = mesh.isInstancedMesh ? mesh.boundingSphere : mesh.geometry?.boundingSphere;
+      distance.set(object, sphere ? spot.copy(sphere.center).applyMatrix4(object.matrixWorld).distanceTo(here) : 0);
+    }
+    this.queue.sort((a, b) => distance.get(a)! - distance.get(b)!);
   }
 
   /** The graphics settings changed, and with them the shaders. */
@@ -127,12 +148,12 @@ export class ShaderWarmUp {
     this.done = new WeakMap();
   }
 
-  private compile(items: THREE.Object3D[]): Promise<unknown> {
-    if (items.length === 0) return Promise.resolve();
+  /** Runs a compile call as if drawing the scene, since shaders depend on where the result goes. */
+  private asDrawn<T>(items: THREE.Object3D[], compile: (batch: THREE.Object3D) => T): T {
     const before = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.target());
     try {
-      return this.renderer.compileAsync(new Batch(items), this.camera, this.scene);
+      return compile(new Batch(items));
     } finally {
       this.renderer.setRenderTarget(before);
     }

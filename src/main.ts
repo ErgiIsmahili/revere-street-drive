@@ -1394,6 +1394,8 @@ async function bootstrap(): Promise<void> {
   });
 
   let started = false;
+  const view = new THREE.Frustum();
+  const viewMatrix = new THREE.Matrix4();
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
@@ -1632,7 +1634,7 @@ async function bootstrap(): Promise<void> {
     if (player.active) {
       traffic.update(dt, focusX, focusZ, world.queryTrafficControl);
     }
-    npcs.update(dt, focusX, focusZ);
+    npcs.update(dt, focusX, focusZ, view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)));
     const livingAudio = livingWorld.update(dt, elapsed, focusX, focusZ);
     const focusY = rideState ? rideState.y : player.active ? player.y : car.y;
     weather.update(dt, focusX, focusY, focusZ);
