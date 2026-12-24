@@ -190,11 +190,17 @@ not copied into the game. The city site gives no dates for them.
 | Store by the tracks on Winthrop Ave | 12 m brick block | One-story cream stucco with a green roof edge (matched by position, not by lot number) |
 | Brick apartments on Winthrop Ave | Homes and a triple-decker | Two three-story red-brick blocks, one long two-story block with a red tile edge |
 | Apartments on Bennington St | 17 m tower | Five-story red brick with stacked balconies (city record says seven, the photo shows five) |
+| Beachmont station (`src/game/beachmontStation.ts`) | Tracks and platforms at street level, trains crossing Winthrop Ave on the road | On a bridge over Winthrop Ave: stone and glass-block walls, blue columns, sloped metal roofs, red wire trusses, a hall under the tracks with stairs up to both platforms |
 | 26 homes on both streets | Fronts guessed from records | Colors, bays, porches, doors, roofs and fences from photos |
 
 Signs are plain lettering in `src/data/shopSigns.json`, drawn by `src/game/shopSigns.ts`. They are not copies of any
 logo. Side and back walls, and anything the photos do not show, are still typical guesses. Not found in the game: a
 house near the south end of Bennington St, two rows of townhouses and a yellow triple-decker.
+
+The station follows freely licensed photos on Wikimedia Commons (2012 to 2019, for reference only). Its clock tower is
+left out because it was gone by December 2019. Room sizes, stair positions, the height of the bridge, and the concrete
+walls along the ramps are typical, not measured. The tracks still cross Revere Beach Parkway at street level, which has
+not been checked.
 
 ---
 
@@ -246,7 +252,7 @@ Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a bui
 
 ## Next `unverified` Queue
 
-- **Beachmont station (`beachmont`)**: The real station and tracks cross above Winthrop Ave; the game still has them at street level.
+- **Blue Line at Revere Beach Parkway**: The game has the tracks crossing the road at street level. Check against photos.
 - **North Broadway (`broadway`, 450–700 block)**: Audit remaining commercial heights & awnings north of CVS (`467 Broadway`).
 - **Point of Pines (`point-of-pines`)**: Audit coastal cottages & Lynnway commercial lots and add a golden anchor.
 
