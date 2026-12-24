@@ -40,12 +40,14 @@ Homes take their style and storeys from `src/data/homeFacts.json` (public MassGI
 their roof, bays, porches and colors from the usual mix for that style. Homes in `src/data/houseSpecs.json` and
 buildings in `src/data/blockSpecs.json` are matched by hand to City of Revere assessor photos. No owners, house
 numbers or photos are stored. Storeys and roof shape both came out right on 28 newly photographed homes 70% of the
-time (20% before the records), on 15 homes off Broadway 42% (9% before), and on the first 38 homes 30% of the time (20% before; 13 of those had no record yet).
+time (20% before the records), on 15 homes off Broadway 42% (9% before), on 10
+homes in Beachmont 58% (26% before), and on the first 38 homes 30% of the time (20% before; 13 of those had no record yet).
 
 | Region | Buildings with records | Matched to photos |
 | :--- | :--- | :--- |
 | 1. Beach, Shirley Ave, Wonderland | 1,430 | 38 homes, 11 larger buildings |
 | 2. Broadway, Central Revere, Bell Circle | 6,663 in total, including 72% of West Revere's homes | 15 homes, 4 shop rows on Broadway |
+| 3. Beachmont, Suffolk Downs | 7,678 in total | 10 homes; 21 fuel tanks by Lee Burbank Highway, which had been drawn as brick apartments |
 
 ## Landmark Photo Audit
 

@@ -11,7 +11,7 @@ import { pick, rand, recordFor, rgb, type HouseBuilder, type HouseSite } from '.
 import blocksFile from '../data/blockSpecs.json';
 
 type Rgb = [number, number, number];
-type Kind = 'walkup' | 'garden' | 'row' | 'modern' | 'shops' | 'strip';
+type Kind = 'walkup' | 'garden' | 'row' | 'modern' | 'shops' | 'strip' | 'tank';
 
 /** What a photo shows for one building. Anything left out follows the usual pattern for its kind. */
 interface BlockSpec {
@@ -92,7 +92,7 @@ export function isBlock(b: BuildingData): boolean {
   if (photoFor(b)) return true;
   const code = recordFor(b);
   const big = Math.max(b.ob[4], b.ob[5]) > 60;
-  if (b.a === 5) return !b.br && !b.n && !b.bk && !big;
+  if (b.a === 5) return !b.br && !big && (!b.bk || (!!b.n && b.bk === 'rowhouse'));
   if (b.a === 1) {
     if (big) return false;
     if (!b.br && !b.n) return b.bk !== 'civic' && b.bk !== 'school' && b.bk !== 'church';
@@ -181,8 +181,68 @@ function wallsOf(b: BuildingData, site: HouseSite): { walls: Wall[]; pts: [numbe
   return { walls, pts };
 }
 
+/** Fuel storage tank: the circle that best fits the map outline, with weld seams, a low cone roof and a spiral stair. */
+function drawTank(h: HouseBuilder, b: BuildingData, R: () => number): void {
+  // Least-squares circle x^2 + z^2 = 2ax + 2bz + c, solved about the first corner
+  const [ox, oz] = b.p[0];
+  const m = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  for (const [px, pz] of b.p) {
+    const row = [2 * (px - ox), 2 * (pz - oz), 1];
+    const v = (px - ox) ** 2 + (pz - oz) ** 2;
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) m[i][j] += row[i] * row[j];
+      m[i][3] += row[i] * v;
+    }
+  }
+  for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) {
+    if (k === i) continue;
+    const f = m[k][i] / m[i][i];
+    for (let j = i; j < 4; j++) m[k][j] -= f * m[i][j];
+  }
+  const [a, c, d] = [0, 1, 2].map((i) => m[i][3] / m[i][i]);
+  const [cx, cz, r] = [ox + a, oz + c, Math.sqrt(d + a * a + c * c)];
+  const ground = getFootprintElevationRange(b.p);
+  const [y0, low] = [ground.avgY, ground.minY - ground.avgY - 0.4];
+  const H = Math.max(9, Math.min(14.5, b.h));
+  const paint = rgb(pick(['#e9e9e4', '#e2e4e2', '#dfe0da', '#ececea'], R()));
+  const [seam, rust] = [paint.map((v) => v * 0.8) as Rgb, rgb('#a59a8c')];
+  const n = Math.max(20, Math.round(r * 2));
+  h.face(cx, cz, 0, 1, y0);
+  const at = (t: number, rad: number, y: number): [number, number, number] => [Math.sin(t) * rad, y, Math.cos(t) * rad];
+  const ring = (y1: number, y2: number, rad: number, tone: Rgb, rad2 = rad): void => {
+    for (let i = 0; i < n; i++) {
+      const [t, u] = [(i / n) * Math.PI * 2, ((i + 1) / n) * Math.PI * 2];
+      h.panel('solid', at(t, rad, y1), at(u, rad, y1), at(u, rad2, y2), at(t, rad2, y2), tone);
+    }
+  };
+  ring(low, 0.35, r + 0.25, rust);
+  ring(0.3, H, r, paint);
+  for (let y = 2.4; y < H - 0.5; y += 2.4) ring(y, y + 0.06, r + 0.02, seam);
+  ring(H - 0.05, H + 0.16, r + 0.12, seam);
+  ring(H + 0.15, H + 0.3 + r * 0.07, r + 0.1, paint.map((v) => v * 0.93) as Rgb, 0.02);
+  // Spiral stair up the side, with a handrail
+  const rise = 0.42;
+  const steps = Math.floor((H - 0.2) / rise);
+  const start = R() * Math.PI * 2;
+  const step = 0.44 / r;
+  const steel = rgb('#8f9498');
+  for (let i = 0; i <= steps; i++) {
+    const t = start + i * step;
+    const y = 0.2 + i * rise;
+    h.face(cx, cz, Math.sin(t), Math.cos(t), y0);
+    h.box(-0.26, y, r, 0.26, y + 0.06, r + 0.8, steel, 'k');
+    if (i % 3 === 0) h.box(-0.03, y, r + 0.76, 0.03, y + 1.05, r + 0.82, steel, 'b');
+  }
+  h.face(cx, cz, 0, 1, y0);
+  for (let i = 0; i < steps; i++) {
+    const [t, u, y] = [start + i * step, start + (i + 1) * step, 1.15 + i * rise];
+    h.panel('solid', at(t, r + 0.82, y), at(u, r + 0.82, y + rise), at(u, r + 0.82, y + rise + 0.07), at(t, r + 0.82, y + 0.07), steel);
+  }
+}
+
 export function drawBlock(h: HouseBuilder, b: BuildingData, site: HouseSite, seed: number): void {
   const R = rand(seed);
+  if (photoFor(b)?.kind === 'tank') return drawTank(h, b, R);
   const { walls, pts } = wallsOf(b, site);
   const shopWalls = walls.filter((w) => w.L > 3 && !w.party && facesShops(w));
   const k = lookOf(b, shopWalls.length ? facesShops(shopWalls[0]) : undefined, R);
@@ -474,7 +534,7 @@ export function drawBlock(h: HouseBuilder, b: BuildingData, site: HouseSite, see
       } else doorway(x, base, true);
     }
     if (show) {
-      const gap = garden ? (k.kind === 'row' ? Math.max(2.2, L / Math.max(1, count) / 2) : 3.3) : front ? 2.5 : 3.2;
+      const gap = garden ? (k.kind === 'row' ? Math.max(2.2, L / Math.max(1, count) / Math.max(2, Math.round(L / Math.max(1, count) / 3.2))) : 3.3) : front ? 2.5 : 3.2;
       const n = Math.max(1, Math.round(L / gap));
       for (let f = 0; f < k.floors; f++) for (let i = 0; i < n; i++) {
         const x = a + ((i + 0.5) * L) / n;
