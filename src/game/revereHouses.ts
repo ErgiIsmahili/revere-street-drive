@@ -56,6 +56,8 @@ export interface HouseSpec {
   deckColor?: string;
   /** Porch rails hidden behind boards. */
   deckSolid?: boolean;
+  /** The floor above the porch is an enclosed room with windows on three sides. */
+  deckRoom?: boolean;
   garage?: number;
   fence?: FenceType;
   yard?: 'paved' | 'grass';
@@ -790,7 +792,18 @@ export class HouseBuilder {
         } else this.railing(a, b, k ? wood : rail, k ? 'balusters' : railCell, 0.88, false);
       };
       const zr = z - 0.12;
-      if (k === 0) {
+      if (k > 0 && spec.deckRoom) {
+        const skin = rgb(spec.wall2 ?? spec.wall);
+        this.side(this.wall, x0, z, x1, z, y - 0.05, lid, skin);
+        this.side(this.wall, x1, z, x1, D, y - 0.05, lid, skin);
+        this.side(this.wall, x0, D, x0, z, y - 0.05, lid, skin);
+        const panes = Math.max(1, Math.round((x1 - x0 - 0.3) / 1.0));
+        for (let i = 0; i < panes; i++) this.hung('f', x0 + 0.15 + ((i + 0.5) * (x1 - x0 - 0.3)) / panes, y + 0.85, (x1 - x0 - 0.3) / panes - 0.08, 1.4, i % 2 ? 'winBlind' : 'win', trim, 0.04, z);
+        for (const x of [x0 - 0.04, x1 + 0.04]) {
+          const [near, far] = x < x0 ? [D + 0.35, z - 0.35] : [z - 0.35, D + 0.35];
+          this.panel('win', [x, y + 0.85, near], [x, y + 0.85, far], [x, y + 2.25, far], [x, y + 2.25, near], trim);
+        }
+      } else if (k === 0) {
         fence([x0 + 0.1, y, zr], [Math.max(x0 + 0.1, doorX - 0.78), y, zr]);
         fence([Math.min(x1 - 0.1, doorX + 0.78), y, zr], [x1 - 0.1, y, zr]);
       } else {
@@ -801,8 +814,10 @@ export class HouseBuilder {
         if (wide) this.hung('f', mid - (x1 - x0) * 0.2, y + 0.85, 0.92, 1.45, 'win', trim, 0.05);
         if (x1 - x0 > 6) this.hung('f', mid, y + 0.85, 0.92, 1.45, 'winBlind', trim, 0.05);
       }
-      fence([x0 + 0.1, y, D], [x0 + 0.1, y, zr]);
-      fence([x1 - 0.1, y, zr], [x1 - 0.1, y, D]);
+      if (!(k > 0 && spec.deckRoom)) {
+        fence([x0 + 0.1, y, D], [x0 + 0.1, y, zr]);
+        fence([x1 - 0.1, y, zr], [x1 - 0.1, y, D]);
+      }
       if (!last) continue;
       if (spec.deckOpen) {
         if (n < wallFloors) {
@@ -1444,6 +1459,7 @@ function fromRecord(spec: HouseSpec, code: string, W: number, D: number, s: numb
       spec.deckOpen = levels < floors && R() < 0.55;
       if (R() < 0.22) spec.deckColor = pick(['#7a4b36', '#8b6a4a', '#8d9196'], R());
       else if (R() < 0.12) spec.deckSolid = true;
+      if (floors === 2 && levels === 2 && R() < 0.45) Object.assign(spec, { deckRoom: true, deckOpen: false, deckSolid: false });
       covered = levels + (spec.deckOpen ? 1 : 0);
     } else spec.entry = pick(['vestibule', 'stoop', 'stoop'] as const, R());
     const beside = wide ? `${w('1b')}@${(middle - s * 0.28).toFixed(2)}` : '';
@@ -1667,7 +1683,7 @@ export function isHouse(b: BuildingData): boolean {
   const listed = code !== undefined && 'OWTABCRSNG'.includes(code[0]) && parseInt(code.slice(1), 10) < 5;
   if (arch !== 2 && arch !== 3 && arch !== 4 && arch !== 7 && !listed) return false;
   const home = code ?? recordFor(b);
-  if (home && (home[0] === 'M' || (home[0] === 'G' && parseInt(home.slice(1), 10) >= 4))) return false;
+  if (home && (home[0] === 'M' || home[0] === 'K' || (home[0] === 'G' && parseInt(home.slice(1), 10) >= 4))) return false;
   if (b.br || b.n || b.tn || b.bk || !b.ob) return false;
   const [, , , , hl, hw] = b.ob;
   return hl >= 2.4 && hw >= 1.5 && hl <= 15 && hw <= 11;
