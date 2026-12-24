@@ -252,6 +252,8 @@ const RECORDED_DISTRICTS = new Set([
   'Bell Circle · Route 1A',
   'Beachmont · Short Beach',
   'Suffolk Downs',
+  'Point of Pines',
+  'Oak Island · North Beach',
 ]);
 const streetRecords = new Map<RoadData, StreetRecord | undefined>();
 let streetNumbers: Map<RoadData, number> | null = null;
