@@ -62,6 +62,29 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  safari:
+    # The phone version in Safari's engine, which every browser on an iPhone uses.
+    name: Play it as an iPhone (Safari's engine)
+    needs: code
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: pip install --quiet playwright pillow && python3 -m playwright install --with-deps webkit
+      - run: python3 scripts/smoke.py --only phone --safari
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari-shots
+          path: bench-shots
+          retention-days: 7
+          if-no-files-found: ignore
+
   compare:
     # Pictures from this branch against pictures from main. Ask for it with [compare] in the commit message.
     name: Same look as main

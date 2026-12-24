@@ -137,13 +137,14 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["desktop", "phone"])
+    ap.add_argument("--safari", action="store_true", help="use Safari's engine: `python3 -m playwright install webkit` first")
     args = ap.parse_args()
     if not DIST.exists():
         print("dist/ not found. Run `npm run build` first.", file=sys.stderr)
         return 1
     base = serve(DIST)
     with sync_playwright() as p:
-        browser = launch(p)
+        browser = launch(p, safari=args.safari)
         full = play(browser, base, "desktop") if args.only != "phone" else None
         phone = play(browser, base, "phone") if args.only != "desktop" else None
         browser.close()

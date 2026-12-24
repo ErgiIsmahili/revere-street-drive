@@ -44,7 +44,9 @@ def serve(folder: Path) -> str:
     return f"http://127.0.0.1:{httpd.server_address[1]}/"
 
 
-def launch(playwright: Any, *extra: str) -> Any:
+def launch(playwright: Any, *extra: str, safari: bool = False) -> Any:
+    if safari:
+        return playwright.webkit.launch()  # Safari's engine, which every browser on an iPhone uses
     chrome = "/usr/bin/google-chrome"
     return playwright.chromium.launch(
         executable_path=chrome if os.path.exists(chrome) else None,
