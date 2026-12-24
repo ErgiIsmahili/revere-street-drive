@@ -2326,7 +2326,7 @@ export class PlayerOnFoot {
       }
     }
 
-    // Detect if player stepped onto or left any of Revere's 13 basketball courts
+    // Detect if player stepped onto or left any of Revere's 12 basketball courts
     this.detectCourtAndBall(false);
     this.dressForPlace();
 

@@ -61,7 +61,7 @@ import {
   isWalkablePlazaCanopyFootprint,
 } from './heroLandmarks';
 import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, SCHOOLYARD_TREES } from './playgrounds';
-import { courtyardTrees } from './schoolBuildings';
+import { buildSchools, courtyardTrees } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
@@ -5686,7 +5686,8 @@ export async function buildRevereWorld(
     maxDist: 560,
     shadowDist: 105,
   });
-  const playgrounds = buildPlaygrounds(group, chunkMgr, collider, drawnGround, roadWetnessUniform, windTimeUniform);
+  await breathe();
+  const playgrounds = await buildPlaygrounds(group, chunkMgr, collider, drawnGround, roadWetnessUniform, windTimeUniform);
 
   await nextPaint();
   const blueLine = new BlueLineSystem(group, roadGrid, collider, chunkMgr, lampGlowMaterial);
@@ -5719,6 +5720,7 @@ export async function buildRevereWorld(
     roadGrid,
     chunkMgr,
   });
+  await buildSchools(buildingsGroup, chunkMgr, roadGrid, collider);
 
   const getWalkSurfaceY = (x: number, z: number, currentY?: number): number => {
     const heroY = heroLandmarks.getWalkSurfaceY(x, z, currentY);

@@ -44,7 +44,7 @@ import {
   buildWonderlandGarage,
   setLandmarkWindowGlow,
 } from './landmarkBuildings';
-import { buildSchools, setSchoolWindowGlow } from './schoolBuildings';
+import { setSchoolWindowGlow } from './schoolBuildings';
 
 /**
  * Hero Revere landmarks (all procedural, low-poly, merged per spatial chunk):
@@ -1413,7 +1413,6 @@ export function buildRevereHeroLandmarks(
     deckZones.push(buildRevereBeachClock(staticGroup, M, lampGlowMaterial, neonList, roadGrid, collider));
   });
   safe('Condo towers', () => buildCondoTowers(staticGroup, parent, chunkMgr, M, neonList));
-  safe('Schools', () => buildSchools(parent, chunkMgr, roadGrid, collider));
   safe('Northgate', () => buildNorthgate(staticGroup, M, neonList, roadGrid, collider));
 
   batchStaticGroupByMaterial(staticGroup, parent, chunkMgr, {

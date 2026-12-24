@@ -65,4 +65,5 @@ for (const r of show) {
 }
 console.log(`${rows.length} buildings drawn and measured in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 console.log(bad.length ? 'verify:houses FAILED' : 'verify:houses PASSED');
-if (bad.length) process.exitCode = 1;
+// The game's loading helpers keep a message channel open, which would keep node waiting
+process.exit(bad.length ? 1 : 0);

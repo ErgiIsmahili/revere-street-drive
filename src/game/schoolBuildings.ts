@@ -14,6 +14,7 @@ import type { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { releaseGeometryCpuArraysOnUpload, type SpatialChunkManager } from './spatialChunks';
 import type { TreeSpot } from './revereTrees';
 import { finishTex, flagTexture, makeCanvas, seeded } from './landmarkKit';
+import { breathe } from './startup';
 import {
   brick,
   faceAt,
@@ -1014,10 +1015,11 @@ export function shapeSchool(key: string, roads: Pick<RoadClearanceGrid, 'minCurb
 }
 
 /** Builds every school found in the city: at most five meshes each, sharing five materials. */
-export function buildSchools(parent: THREE.Object3D, chunkMgr: SpatialChunkManager, roads: RoadClearanceGrid, collider: SpatialColliderGrid): void {
+export async function buildSchools(parent: THREE.Object3D, chunkMgr: SpatialChunkManager, roads: RoadClearanceGrid, collider: SpatialColliderGrid): Promise<void> {
   const mats = materials();
   for (const b of REVERE_CITY.buildings) {
     if (!b.sc || !SCHOOLS[b.sc]) continue;
+    await breathe();
     const site = SCHOOL_SITES[b.sc];
     const { shell, floor } = shapeSchool(b.sc, roads);
     const group = new THREE.Group();
