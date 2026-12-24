@@ -103,6 +103,7 @@ The inventory is reported by cities and towns and can be years out of date. Stre
 | Region | Done |
 | :--- | :--- |
 | 1. Beach, Shirley Ave, Wonderland | yes |
+| 2. Broadway, Central Revere, Bell Circle | yes |
 
 ## Landmark Photo Audit
 
