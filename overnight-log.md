@@ -331,14 +331,14 @@
   - Instanced cars, trees and props only have a mesh while near (`SpatialChunkManager.registerInstances`): 19,400 instanced meshes became 100 to 500, with the same instances shown.
   - Pedestrians behind the camera are not drawn or animated. No blur behind buttons on phones.
 - **Lighter loading:** exact-size lists when splitting the city into chunks (4.5 times faster, 18% off a phone's peak memory), noise values and wall bumps worked out once, ground heights by map square, a quick `touches` check for placing things, photo sky reflections made once (never on Low). The engine and the map are separate files, so an update is a smaller download.
-- **Proof that nothing else changed:** coastline, noise, ground heights, collisions and chunk shapes compared old against new on 400,000 to 1.5 million inputs each with no difference, and `[compare]` found every desktop spot the same.
+- **Proof that nothing else changed:** coastline, noise, ground heights, collisions and chunk shapes compared old against new on 400,000 to 1.5 million inputs each with no difference, and `[compare]` found all 16 spots the same on desktop High and phone Low.
 - **Metrics (software graphics on the test machine, so compare ratios):**
 
 | Phone, Low | Before | After |
 |---|---:|---:|
-| Loading work | 21.0 s | PHONE_LOAD |
-| Game code per frame, by the beach | 35.1 ms | PHONE_FRAME |
-| Garbage per frame, by the beach | 26.8 MB | PHONE_TRASH |
+| Loading work | 21.0 s | 9.2 s |
+| Game code per frame, by the beach | 35.1 ms | 9.9 ms |
+| Garbage per frame, by the beach | 26.8 MB | 0.5 MB |
 | Peak memory while loading (simulated iPhone, average of 3) | 1,510 MB | 1,240 MB |
 | Objects in the scene | 29,600 | 10,300 |
 
