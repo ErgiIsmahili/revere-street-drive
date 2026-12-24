@@ -33,6 +33,15 @@ SAME_RANDOM = """(() => { let s = 20261224; Math.random = () => {
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })()"""
 
 
+# Notes when each step of the loading screen begins
+LOADING_STEPS = """(() => { window.__steps = []; const look = () => {
+  const el = document.getElementById('loading-status'); if (!el) return;
+  const note = () => { const t = el.textContent; const last = window.__steps.at(-1);
+    if (!last || last[0] !== t) window.__steps.push([t, Math.round(performance.now())]); };
+  note(); new MutationObserver(note).observe(el, { childList: true, characterData: true, subtree: true }); };
+  document.addEventListener('DOMContentLoaded', look); })()"""
+
+
 class _Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         pass
@@ -71,6 +80,14 @@ def frames(page: Any, n: int) -> None:
 
 def wait_ready(page: Any) -> None:
     page.wait_for_function("() => window.__revereBench && __revereBench.ready")
+
+
+def show_loading_steps(page: Any) -> None:
+    """Prints how long each step of the loading screen took. Needs LOADING_STEPS."""
+    steps, ready = page.evaluate("() => [window.__steps, window.__revereBench.startupMs]")
+    ends = [t for _, t in steps[1:]] + [ready]
+    for (what, start), end in zip(steps, ends):
+        print(f"    {(end - start) / 1000:5.1f} s  {what}")
 
 
 def watch_errors(page: Any) -> list[str]:

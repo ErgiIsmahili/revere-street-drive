@@ -19,7 +19,7 @@ from typing import Any
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import Page, sync_playwright
 
-from play_common import DEVICES, ROOT, SHOTS, frames, launch, serve, wait_ready, watch_errors
+from play_common import DEVICES, LOADING_STEPS, ROOT, SHOTS, frames, launch, serve, show_loading_steps, wait_ready, watch_errors
 
 DIST = ROOT / "dist"
 SPOTS = ["revere-beach-blvd", "city-hall", "library", "shirley-ave", "beachmont"]
@@ -49,6 +49,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     ctx = browser.new_context(**device)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
+    page.add_init_script(LOADING_STEPS)
     errors = watch_errors(page)
     failed: list[str] = []
     page.on("requestfailed", lambda r: failed.append(r.url))
@@ -58,6 +59,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     page.goto(f"{base}?bench=1&quality=low{query}")
     wait_ready(page)
     print(f"  loaded in {time.monotonic() - t:.0f} s")
+    show_loading_steps(page)
 
     # Same camera, same spot, so desktop and phone pictures can be compared
     shots: dict[str, Image.Image] = {}
