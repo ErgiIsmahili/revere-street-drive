@@ -681,7 +681,6 @@ const stoneCorner: Build = (s) => {
   doorway(g, o, south, 1.5, 1.0, 0.06);
   glazing(g, o, south, 2.5, south.L - 0.9, 1.25, 2.4, 2);
   sign(g, south, 'CAR KEYS', 0.8, south.L - 0.8, 2.65, 3.75, 0.12, '#1e2224', '#f3f1ec');
-  sign(g, w, 'TAX SERVICE', 1.2, 4.6, 2.75, 3.5, 0.1, '#1f3f77', '#ffffff');
 };
 
 const lowOffice: Build = (s) => {
