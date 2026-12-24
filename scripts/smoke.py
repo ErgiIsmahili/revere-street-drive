@@ -56,7 +56,7 @@ def show(name: str, img: Image.Image) -> None:
 
 
 def play_courts(page: Page, name: str) -> None:
-    """Dribbles, crosses over and shoots at Hill Park, then serves on the tennis court next to it."""
+    """Dribbles, crosses over and shoots at Hill Park, serves on the tennis court next to it, then walks off."""
 
     def shoot(what: str, x: float, z: float) -> None:
         here = position(page)
@@ -66,11 +66,16 @@ def play_courts(page: Page, name: str) -> None:
         show(f"{name}-{what}", picture(page, f"{name}-{what}"))
         page.evaluate("() => __revereBench.setCameraPose(null)")
 
+    def wears(what: str, where: str) -> None:
+        clothes = page.evaluate("() => __revereBench.clothes()")
+        check(clothes == what, f"he wears his {'kit' if what == 'kit' else 'street clothes'} {where}", f"{clothes}")
+
     page.evaluate("() => { __revereBench.setTimeOfDay('day'); __revereBench.enterOnFootAt(-1693.5, 826); }")
     frames(page, 3)
     page.wait_for_timeout(6_000)
     frames(page, 3)
     check(page.locator("#hoops-hud").is_visible(), "the basketball court starts a game")
+    wears("kit", "to play basketball")
     page.evaluate("() => __revereBench.setHudVisible(false)")
     shoot("dribble", 2.2, 2.4)
     a = position(page)
@@ -93,6 +98,7 @@ def play_courts(page: Page, name: str) -> None:
     page.wait_for_timeout(4_000)
     frames(page, 3)
     check(page.locator("#tennis-hud").is_visible(), "the tennis court starts a match")
+    wears("kit", "to play tennis")
     page.evaluate("() => __revereBench.setHudVisible(false)")
     shoot("tennis-ready", 2.6, 1.8)
     page.keyboard.down("Space")
@@ -102,6 +108,10 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     shoot("tennis-serve", 2.6, 1.8)
     frames(page, 30)
+    page.evaluate("() => __revereBench.enterOnFootAt(-1640, 866, Math.PI)")
+    frames(page, 4)
+    wears("street", "off the court")
+    shoot("street-clothes", 0.7, 3.3)
     page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); }")
 
 
@@ -229,6 +239,23 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     return shots
 
 
+def loading_film(browser: Any, base: str, name: str) -> None:
+    """Opens the game the way a player does, and checks the loading screen hands over to it."""
+    print(f"\nloading screen, {name}")
+    device, query = DEVICES[name]
+    ctx = browser.new_context(**device)
+    page = ctx.new_page()
+    page.set_default_timeout(240_000)
+    errors = watch_errors(page)
+    page.goto(f"{base}?quality=low&time=night{query}")
+    check(page.evaluate("() => window.revereLoading?.timeOfDay") == "night", "the loading screen started")
+    page.wait_for_selector("#loading-overlay", state="hidden")
+    check(page.locator("#hud-topbar").is_visible(), "it gives way to the game")
+    check("Shawmut" in (page.locator("#street-name").text_content() or ""), "the car is on Shawmut Street")
+    check(not errors, "no script errors", " | ".join(errors[:4]))
+    ctx.close()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["desktop", "phone"])
@@ -242,6 +269,7 @@ def main() -> int:
         browser = launch(p, safari=args.safari)
         full = play(browser, base, "desktop") if args.only != "phone" else None
         phone = play(browser, base, "phone") if args.only != "desktop" else None
+        loading_film(browser, base, args.only or "desktop")
         browser.close()
     if full and phone:
         print("\nphone mode against the full version")

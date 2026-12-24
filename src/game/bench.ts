@@ -28,6 +28,15 @@ export interface BenchCameraPose {
   relativeY?: boolean;
 }
 
+/** What the checks use of the GPS. */
+export interface GpsControls {
+  goTo: (stopId: string) => boolean;
+  stop: () => void;
+  open: () => void;
+  close: () => void;
+  state: () => { place: string | null; left: number; turns: string[]; open: boolean };
+}
+
 export interface BenchHooks {
   teleportToLandmark: (id: string) => boolean;
   teleportTo: (x: number, z: number, heading?: number) => void;
@@ -41,11 +50,13 @@ export interface BenchHooks {
   enterOnFootAt: (x: number, z: number, heading?: number) => void;
   exitOnFoot: () => void;
   getPosition: () => { x: number; z: number; heading: number; onFoot: boolean };
+  clothes?: () => 'kit' | 'street' | null;
   nearestParkedCar?: () => { x: number; z: number; name: string } | null;
   boardBlueLine?: (trainIdx?: number) => boolean;
   cycleBlueLineCam?: () => string;
   exitBlueLine?: () => void;
   getBlueLineRideState?: () => unknown;
+  gps?: () => GpsControls;
 }
 
 export interface RevereBenchApi {
@@ -64,11 +75,14 @@ export interface RevereBenchApi {
   setCarModel: (id: string) => void;
   enterOnFootAt: (x: number, z: number, heading?: number) => void;
   exitOnFoot: () => void;
+  /** What the player has on. */
+  clothes: () => 'kit' | 'street' | null;
   nearestParkedCar: () => { x: number; z: number; name: string } | null;
   boardBlueLine: (trainIdx?: number) => boolean;
   cycleBlueLineCam: () => string;
   exitBlueLine: () => void;
   getBlueLineRideState: () => unknown;
+  gps: () => GpsControls | null;
 }
 
 declare global {
@@ -134,11 +148,13 @@ export class BenchTelemetry {
       setCarModel: (id) => hooks.setCarModel?.(id),
       enterOnFootAt: (x, z, heading = 0) => hooks.enterOnFootAt(x, z, heading),
       exitOnFoot: () => hooks.exitOnFoot(),
+      clothes: () => hooks.clothes?.() ?? null,
       nearestParkedCar: () => hooks.nearestParkedCar?.() ?? null,
       boardBlueLine: (trainIdx = 0) => hooks.boardBlueLine?.(trainIdx) ?? false,
       cycleBlueLineCam: () => hooks.cycleBlueLineCam?.() ?? 'chase',
       exitBlueLine: () => hooks.exitBlueLine?.(),
       getBlueLineRideState: () => hooks.getBlueLineRideState?.() ?? null,
+      gps: () => hooks.gps?.() ?? null,
     };
 
     window.__revereBench = api;

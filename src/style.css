@@ -76,7 +76,256 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* Loading & WebGL Fallback Overlay */
+/* Loading screen (public/loading/film.js) */
+@font-face {
+  font-family: "Overpass";
+  src: url("./assets/fonts/overpass-loading.woff") format("woff");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+.loading-film {
+  --film-back: #0b1119;
+  --film-accent: #ffb454;
+  --film-soft: #ffd9a6;
+  --film-shade: 7, 10, 16;
+  /* How far the finished picture still has to come in from the left */
+  --left: 100%;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: hidden;
+  background: var(--film-back);
+  color: #fff;
+  font-family: "Overpass", "Inter", "Segoe UI", sans-serif;
+  transition: opacity 0.7s ease;
+}
+
+.loading-film[data-look="sunset"] {
+  --film-back: #1b111d;
+  --film-accent: #ff9a5c;
+  --film-soft: #ffd3b0;
+  --film-shade: 20, 9, 18;
+}
+
+.loading-film[data-look="day"] {
+  --film-back: #1f5a9e;
+  --film-accent: #ffd23f;
+  --film-soft: #ffe48f;
+  --film-shade: 9, 30, 58;
+}
+
+/* Fills the window like the game's own camera: same height, more or less of the sides */
+.film-stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100vw, 213.34vh);
+  width: max(100dvw, 213.34dvh);
+  height: max(100vh, 46.875vw);
+  height: max(100dvh, 46.875dvw);
+  transform: translate(-50%, -50%);
+}
+
+.film-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.film-clip {
+  opacity: 0;
+}
+
+.film-clip.on {
+  opacity: 1;
+}
+
+.film-label {
+  position: absolute;
+  font-size: clamp(13px, 3.1vh, 30px);
+  line-height: 1;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #fff;
+  text-shadow: 0 0 8px rgb(var(--film-shade)), 0 0 8px rgb(var(--film-shade)), 0 0 3px rgb(var(--film-shade));
+  opacity: 0;
+  animation: film-label 0.6s ease 1.6s forwards;
+  transition: visibility 0s linear 0.3s;
+}
+
+.film-label:nth-of-type(n + 3) {
+  animation-delay: 2.3s;
+}
+
+@keyframes film-label {
+  to {
+    opacity: 1;
+  }
+}
+
+.loading-film:not([data-phase="map"]) .film-label {
+  animation: none;
+}
+
+/* The finished street slides in from the left while its picture stays put */
+.film-build {
+  overflow: hidden;
+  transform: translateX(calc(-1 * var(--left)));
+  transition: transform 0.9s cubic-bezier(0.3, 0, 0.3, 1);
+}
+
+.film-build .film-fill {
+  transform: translateX(var(--left));
+  transition: transform 0.9s cubic-bezier(0.3, 0, 0.3, 1);
+}
+
+.film-build::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 4px;
+  height: 80%;
+  background: linear-gradient(var(--film-accent) 72%, transparent);
+  box-shadow: 0 0 22px 3px var(--film-accent);
+}
+
+.loading-film:not([data-phase="build"]):not([data-phase="out"]) .film-build {
+  visibility: hidden;
+}
+
+.film-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 560px 540px at 0% 100%, rgba(var(--film-shade), 0.85), rgba(var(--film-shade), 0)),
+    radial-gradient(ellipse 640px 340px at 100% 100%, rgba(var(--film-shade), 0.78), rgba(var(--film-shade), 0)),
+    linear-gradient(rgba(var(--film-shade), 0) 60%, rgba(var(--film-shade), 0.8) 97%);
+  transition: opacity 0.4s ease;
+}
+
+.film-text {
+  position: absolute;
+  left: max(5vmin, env(safe-area-inset-left));
+  right: max(5vmin, env(safe-area-inset-right));
+  bottom: calc(max(6vmin, env(safe-area-inset-bottom)) + 12px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  transition: opacity 0.4s ease;
+}
+
+.film-title {
+  flex: none;
+}
+
+.film-title h1 {
+  margin: 0;
+  font-size: clamp(46px, 12.8vmin, 132px);
+  line-height: 0.86;
+  font-weight: 900;
+  letter-spacing: -0.035em;
+}
+
+.film-title p {
+  margin: 0.7em 0 0;
+  font-size: clamp(15px, 3.5vmin, 34px);
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--film-soft);
+  white-space: nowrap;
+}
+
+.film-progress {
+  max-width: 32ch;
+  text-align: right;
+}
+
+.film-percent {
+  font-size: clamp(38px, 10.4vmin, 108px);
+  line-height: 0.9;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.film-progress p {
+  margin: 0.6em 0 0;
+  min-height: 2.64em;
+  font-size: clamp(14px, 3.1vmin, 29px);
+  line-height: 1.32;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.film-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: max(8px, 1.6vmin);
+  background: rgba(255, 255, 255, 0.2);
+  transition: opacity 0.4s ease;
+}
+
+.film-bar > div {
+  height: 100%;
+  background: var(--film-accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.film-skip {
+  position: absolute;
+  top: max(20px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  min-width: 88px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: var(--radius-pill);
+  background: rgba(var(--film-shade), 0.6);
+  color: #fff;
+  font: 700 17px/1 "Overpass", "Inter", sans-serif;
+  cursor: pointer;
+  transition: opacity 0.3s ease;
+}
+
+.loading-film[data-phase="build"] .film-skip {
+  opacity: 0;
+}
+
+.loading-film[data-phase="out"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loading-film[data-phase="out"] :is(.film-text, .film-bar, .film-shade) {
+  opacity: 0;
+}
+
+@media (max-aspect-ratio: 1 / 1) {
+  .film-label {
+    display: none;
+  }
+
+  .film-progress {
+    max-width: 41vw;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .film-build,
+  .film-build .film-fill {
+    transition: none;
+  }
+}
+
+/* WebGL Fallback Overlay */
 .overlay-screen {
   position: fixed;
   inset: 0;
@@ -115,21 +364,6 @@ body,
   font-size: 14px;
   line-height: 1.5;
   color: var(--ink-muted);
-}
-
-.progress-track {
-  width: 100%;
-  height: 4px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.14);
-  overflow: hidden;
-}
-
-.progress-fill {
-  width: 12%;
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent), #f5c97a);
-  transition: width 0.25s ease;
 }
 
 /* Top Bar */
@@ -1546,6 +1780,302 @@ body.on-court .toast-banner {
   background: rgba(255, 255, 255, 0.22);
 }
 
+
+/* GPS */
+.gps-open {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.gps-open span {
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: #2b87ff;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.gps-open:hover span {
+  background: #4b9aff;
+}
+
+.gps-banner {
+  position: fixed;
+  top: max(60px, calc(env(safe-area-inset-top) + 48px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  min-width: 270px;
+  max-width: min(440px, calc(100vw - 24px));
+  padding: 9px 8px 9px 14px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+}
+
+.gps-banner.near {
+  border-color: #2b87ff;
+  background: #0d2a52;
+}
+
+.gps-banner svg {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.gps-arrow {
+  width: 38px;
+  height: 38px;
+}
+
+.gps-words {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.gps-distance {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.gps-text {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.gps-left {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gps-then {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+.gps-then svg {
+  width: 20px;
+  height: 20px;
+}
+
+.gps-then.hidden {
+  display: none;
+}
+
+body.gps-on .toast-banner {
+  top: max(150px, calc(env(safe-area-inset-top) + 138px));
+}
+
+body.gps-on .blueline-hud {
+  top: 148px;
+}
+
+.gps-panel {
+  position: fixed;
+  inset: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  max-width: 940px;
+  margin: 0 auto;
+  z-index: 40;
+  overflow: hidden;
+  background: #18202a;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.gps-map {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.gps-map:active {
+  cursor: grabbing;
+}
+
+.gps-round {
+  appearance: none;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-strong);
+  color: var(--ink);
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.gps-round svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.gps-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.gps-zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gps-pick {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 66px;
+  padding: 10px 12px 10px 16px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.gps-pick-words {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.gps-pick-name {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gps-pick-sub {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.gps-go {
+  appearance: none;
+  min-height: 44px;
+  padding: 0 22px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: #2b87ff;
+  color: #ffffff;
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gps-go.gps-stop {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.travel-row {
+  display: flex;
+  gap: 6px;
+}
+
+.travel-row .travel-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.travel-drive {
+  appearance: none;
+  flex-shrink: 0;
+  width: 58px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(43, 135, 255, 0.55);
+  background: rgba(43, 135, 255, 0.18);
+  color: #9cc7ff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.travel-drive:hover {
+  background: rgba(43, 135, 255, 0.34);
+}
+
+@media (max-width: 860px), (pointer: coarse) {
+  .gps-panel {
+    inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .gps-banner {
+    top: max(190px, calc(env(safe-area-inset-top) + 180px));
+    min-width: 250px;
+    padding: 7px 6px 7px 12px;
+  }
+  .gps-arrow {
+    width: 32px;
+    height: 32px;
+  }
+  body.gps-on .toast-banner {
+    top: max(272px, calc(env(safe-area-inset-top) + 262px));
+  }
+  body.gps-on .blueline-hud {
+    top: 268px;
+  }
+}
+
+@media (max-height: 520px) {
+  .gps-banner {
+    top: max(46px, calc(env(safe-area-inset-top) + 40px));
+  }
+  body.gps-on .toast-banner {
+    top: max(126px, calc(env(safe-area-inset-top) + 120px));
+  }
+  body.gps-on .blueline-hud {
+    top: 124px;
+  }
+}
 
 /* Blurring the moving 3D picture behind some twenty buttons, on every frame, is a lot of work for a phone,
    and it barely shows through panels this dark. */

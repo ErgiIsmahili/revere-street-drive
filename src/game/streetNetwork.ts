@@ -124,6 +124,10 @@ const HIGHWAY_STEP = 25;
 const TURNAROUND_COST = 600;
 /** What going against a one-way street counts for. Only where the map leaves no other way in or out. */
 const AGAINST_COST = 8;
+/** What a turn counts for (m), so a route is not a staircase of side streets. */
+const TURN_COST = 45;
+/** What setting off against the way the car is facing counts for (m). */
+const FACE_ABOUT_COST = 160;
 
 /** A spot on the network: on which stretch of street, and how far along it (0..1). */
 export interface StreetSpot {
@@ -140,8 +144,21 @@ export interface StreetRoute {
   points: Point[];
   /** The street each step is on, one fewer than `points`. -1 = a turnaround at the edge of the map. */
   roads: number[];
+  /** The network's own number for each point, for `waysOn`. -1 at both ends. */
+  nodes: number[];
   length: number;
 }
+
+/** A street that can be taken from a point. */
+export interface WayOn {
+  road: number;
+  heading: number;
+}
+
+/** Game heading: 0 = north (-z), +PI/2 = east (+x). */
+export const headingOf = (dx: number, dz: number) => Math.atan2(dx, -dz);
+/** The same angle between -PI and PI. */
+export const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 interface Stretch {
   a: number;
@@ -370,14 +387,18 @@ export class StreetNetwork {
     );
   }
 
-  /** The closest spot on a street that connects to the rest of the city. */
-  public nearest(x: number, z: number): StreetSpot | null {
+  /**
+   * The closest spot on a street that connects to the rest of the city. With a heading, a street that runs that
+   * way is preferred over one it crosses, and the right side of a divided highway over the other.
+   */
+  public nearest(x: number, z: number, heading?: number): StreetSpot | null {
     let best: StreetSpot | null = null;
+    let least = Infinity;
     const cx = Math.floor(x / CELL);
     const cz = Math.floor(z / CELL);
     for (let ring = 0; ring < 200; ring++) {
       // Everything in this ring is at least this far away
-      if (best && best.away < (ring - 1) * CELL) break;
+      if (least < (ring - 1) * CELL) break;
       for (let i = -ring; i <= ring; i++) {
         for (let j = -ring; j <= ring; j += Math.abs(i) === ring ? 1 : Math.max(1, ring * 2)) {
           for (const id of this.cells.get(cellKey(cx + i, cz + j)) ?? []) {
@@ -385,7 +406,13 @@ export class StreetNetwork {
             const a: Point = [this.xs[s.a], this.zs[s.a]];
             const b: Point = [this.xs[s.b], this.zs[s.b]];
             const { t, d } = closest([x, z], a, b);
-            if (best && d >= best.away) continue;
+            let score = d;
+            if (heading !== undefined) {
+              const along = Math.cos(headingOf(b[0] - a[0], b[1] - a[1]) - heading);
+              score += (1 - Math.abs(along)) * 6 + (s.back === Infinity && along < -0.2 ? 40 : 0);
+            }
+            if (score >= least) continue;
+            least = score;
             best = { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, away: d, road: s.road, stretch: id, t };
           }
         }
@@ -394,19 +421,44 @@ export class StreetNetwork {
     return best;
   }
 
-  /** The quickest way between two spots, or null if there is none. */
-  public route(from: StreetSpot, to: StreetSpot): StreetRoute | null {
+  /** The streets that can be taken from a point of a route, other than back where it came from. */
+  public waysOn(node: number, cameFrom: number): WayOn[] {
+    const ways: WayOn[] = [];
+    if (node < 0) return ways;
+    for (const id of this.touching[node]) {
+      const s = this.stretches[id];
+      const other = s.a === node ? s.b : s.a;
+      if (other === cameFrom || s.road < 0 || (s.a === node ? s.ahead : s.back) === Infinity) continue;
+      // Going against a one-way street is a last resort of the route finder, not a street anyone would take
+      if (s.a !== node && s.back > s.ahead) continue;
+      ways.push({ road: s.road, heading: headingOf(this.xs[other] - this.xs[node], this.zs[other] - this.zs[node]) });
+    }
+    return ways;
+  }
+
+  /** The quickest way between two spots, or null if there is none. `heading` is the way the car is facing. */
+  public route(from: StreetSpot, to: StreetSpot, heading?: number): StreetRoute | null {
     const { xs, zs, cost, via, stretches } = this;
     const first = stretches[from.stretch];
     const final = stretches[to.stretch];
+    // Setting off the other way than the car is facing means turning around first
+    let aboutAhead = 0;
+    let aboutBack = 0;
+    if (heading !== undefined) {
+      const along = Math.cos(headingOf(xs[first.b] - xs[first.a], zs[first.b] - zs[first.a]) - heading);
+      if (along < -0.3) aboutAhead = FACE_ABOUT_COST;
+      if (along > 0.3) aboutBack = FACE_ABOUT_COST;
+    }
     const direct =
       from.stretch === to.stretch
         ? to.t >= from.t
-          ? first.ahead * (to.t - from.t)
-          : first.back * (from.t - to.t)
+          ? first.ahead * (to.t - from.t) + aboutAhead
+          : first.back * (from.t - to.t) + aboutBack
         : Infinity;
     cost.fill(Infinity);
     via.fill(-1);
+    /** Nodes reached straight from the start. */
+    const opening = new Uint8Array(xs.length);
     const heapCost: number[] = [];
     const heapNode: number[] = [];
     const push = (c: number, node: number) => {
@@ -444,14 +496,26 @@ export class StreetNetwork {
       return top;
     };
     const guess = (i: number) => Math.hypot(xs[i] - to.x, zs[i] - to.z) / PACE[0];
-    const reach = (i: number, c: number, stretch: number) => {
+    const reach = (i: number, c: number, stretch: number, atStart = 0) => {
       if (c >= cost[i]) return;
       cost[i] = c;
       via[i] = stretch;
+      opening[i] = atStart;
       push(c + guess(i), i);
     };
-    reach(first.b, first.ahead * (1 - from.t), from.stretch);
-    reach(first.a, first.back === Infinity ? Infinity : first.back * from.t, from.stretch);
+    /** Extra for turning at `u`, having come from (px, pz), to go to (x, z). */
+    const turning = (px: number, pz: number, u: number, x: number, z: number) => {
+      const ax = xs[u] - px;
+      const az = zs[u] - pz;
+      const bx = x - xs[u];
+      const bz = z - zs[u];
+      const both = Math.hypot(ax, az) * Math.hypot(bx, bz);
+      if (both < 1e-6) return 0;
+      const straight = (ax * bx + az * bz) / both;
+      return straight > 0.7 ? 0 : straight > -0.8 ? TURN_COST : TURN_COST * 3;
+    };
+    reach(first.b, first.ahead * (1 - from.t) + aboutAhead, from.stretch, 1);
+    if (first.back < Infinity) reach(first.a, first.back * from.t + aboutBack, from.stretch, 1);
 
     let best = direct;
     let end = -1;
@@ -462,47 +526,54 @@ export class StreetNetwork {
       const u = pop();
       if (done[u]) continue;
       done[u] = 1;
-      if (u === final.a && cost[u] + final.ahead * to.t < best) {
-        best = cost[u] + final.ahead * to.t;
-        end = u;
+      const came = stretches[via[u]];
+      const before = came.a === u ? came.b : came.a;
+      const px = opening[u] ? from.x : xs[before];
+      const pz = opening[u] ? from.z : zs[before];
+      if (u === final.a) {
+        const c = cost[u] + final.ahead * to.t + turning(px, pz, u, to.x, to.z);
+        if (c < best) [best, end] = [c, u];
       }
-      if (u === final.b && final.back < Infinity && cost[u] + final.back * (1 - to.t) < best) {
-        best = cost[u] + final.back * (1 - to.t);
-        end = u;
+      if (u === final.b && final.back < Infinity) {
+        const c = cost[u] + final.back * (1 - to.t) + turning(px, pz, u, to.x, to.z);
+        if (c < best) [best, end] = [c, u];
       }
       for (const id of this.touching[u]) {
         const s = stretches[id];
-        if (s.a === u) reach(s.b, cost[u] + s.ahead, id);
-        else if (s.back < Infinity) reach(s.a, cost[u] + s.back, id);
+        const next = s.a === u ? s.b : s.a;
+        const c = s.a === u ? s.ahead : s.back;
+        if (c < Infinity) reach(next, cost[u] + c + (s.road < 0 ? 0 : turning(px, pz, u, xs[next], zs[next])), id);
       }
     }
     if (best === Infinity) return null;
 
     const points: Point[] = [[to.x, to.z]];
     const roads: number[] = [];
+    const nodes: number[] = [-1];
     if (end >= 0) {
       roads.push(to.road);
-      let u = end;
-      for (;;) {
+      for (let u = end; ; ) {
         points.push([xs[u], zs[u]]);
+        nodes.push(u);
         const s = stretches[via[u]];
         roads.push(s.road);
-        const before = s.a === u ? s.b : s.a;
         // The first stretch starts at the spot itself, not at its far end
-        if (via[u] === from.stretch && cost[u] === (s.b === u ? s.ahead * (1 - from.t) : s.back * from.t)) break;
-        u = before;
+        if (opening[u]) break;
+        u = s.a === u ? s.b : s.a;
       }
     } else {
       roads.push(from.road);
     }
     points.push([from.x, from.z]);
+    nodes.push(-1);
     points.reverse();
     roads.reverse();
+    nodes.reverse();
     let length = 0;
     for (let i = 1; i < points.length; i++) {
       length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
     }
-    return { points, roads, length };
+    return { points, roads, nodes, length };
   }
 
   /** For the checks: how much street there is, how much of it is on the network, and where the exceptions are. */

@@ -1,7 +1,7 @@
 MIT License
 
-Copyright (c) 2022 Tiffany Do (all people except hooper.glb and rival.glb)
-Copyright (c) 2020 Microsoft (hooper.glb and rival.glb, from the Microsoft Rocketbox avatar library)
+Copyright (c) 2022 Tiffany Do (all people except hooper.glb, hooper_street.glb and rival.glb)
+Copyright (c) 2020 Microsoft (hooper.glb, hooper_street.glb and rival.glb, from the Microsoft Rocketbox avatar library)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

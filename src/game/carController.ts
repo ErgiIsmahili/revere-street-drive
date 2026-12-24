@@ -8,7 +8,7 @@ import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { assetManager } from './assetManager';
 import { buildGarageCar, forgetOldGarageCars, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
-import { EasyState, HandlingMode, RoadGuide, createEasyState, stepEasyDriving } from './easyDriving';
+import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
 import { joinStreets } from './streetNetwork';
 
 export type { CarModelId } from './carModels';
@@ -280,6 +280,11 @@ export class CarController {
 
   public getModelId(): CarModelId {
     return this.modelId;
+  }
+
+  /** The turn the GPS is about to ask for, so that Easy Cruise takes that street and not one next to it. */
+  public setWantedTurn(turn: WantedTurn | null): void {
+    this.roadGuide.wanted = turn;
   }
 
   public toggleSiren(): boolean {

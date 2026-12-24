@@ -16,17 +16,34 @@
     <canvas id="revere-canvas" class="full-viewport" aria-label="3D driving view of Revere, Massachusetts"></canvas>
     <div class="cinematic-vignette" aria-hidden="true"></div>
 
-    <!-- Loading screen -->
-    <div id="loading-overlay" class="overlay-screen">
-      <div class="loading-card">
-        <p class="eyebrow">REVERE, MASSACHUSETTS · 42.41° N, 71.00° W</p>
-        <h1>Street Level · Revere</h1>
-        <p id="loading-status" class="loading-subtitle">Building Revere Beach, Point of Pines, Broadway &amp; Beachmont…</p>
-        <div class="progress-track">
-          <div id="loading-bar" class="progress-fill"></div>
+    <!-- Loading screen: run by public/loading/film.js, which starts before the game has downloaded -->
+    <div id="loading-overlay" class="loading-film" data-phase="map">
+      <div class="film-stage" aria-hidden="true">
+        <img id="film-base" class="film-fill" alt="" />
+        <video id="film-map" class="film-fill film-clip" muted playsinline preload="auto" disablepictureinpicture></video>
+        <span class="film-label" style="left: 46.35%; top: 65.8%">Broadway</span>
+        <span class="film-label" style="left: 63.4%; top: 61.9%">Revere Beach</span>
+        <span class="film-label" style="left: 60.4%; top: 77.2%">Beachmont</span>
+        <span class="film-label" style="left: 64.1%; top: 13.6%">Point of Pines</span>
+        <span class="film-label" style="left: 43.9%; top: 25.8%">Northgate</span>
+        <video id="film-dive" class="film-fill film-clip" muted playsinline preload="auto" disablepictureinpicture></video>
+        <div class="film-fill film-build"><img id="film-street" class="film-fill" alt="" /></div>
+      </div>
+      <div class="film-shade" aria-hidden="true"></div>
+      <div class="film-text">
+        <div class="film-title">
+          <h1>Street<br />Level</h1>
+          <p id="film-place">Revere, Massachusetts</p>
+        </div>
+        <div class="film-progress">
+          <div id="film-percent" class="film-percent">0%</div>
+          <p id="loading-status">Starting up…</p>
         </div>
       </div>
+      <div class="film-bar"><div id="loading-bar"></div></div>
+      <button id="film-skip" class="film-skip hidden" type="button">Skip</button>
     </div>
+    <script src="./loading/film.js"></script>
 
     <!-- WebGL fallback notice -->
     <div id="webgl-error" class="overlay-screen hidden" role="alert">
@@ -184,6 +201,40 @@
     <!-- Discovery Toast -->
     <div id="toast-banner" class="toast-banner hidden" aria-live="polite"></div>
 
+    <!-- GPS: next turn -->
+    <div id="gps-banner" class="gps-banner hidden">
+      <svg class="gps-arrow" viewBox="0 0 24 24" aria-hidden="true"><path id="gps-arrow" d="" /></svg>
+      <div class="gps-words">
+        <span id="gps-distance" class="gps-distance tabular"></span>
+        <span id="gps-text" class="gps-text"></span>
+        <span id="gps-left" class="gps-left tabular"></span>
+      </div>
+      <div id="gps-then" class="gps-then hidden">
+        <span>then</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="gps-then-arrow" d="" /></svg>
+      </div>
+      <button id="gps-banner-end" class="close-btn" type="button" aria-label="End route">×</button>
+    </div>
+
+    <!-- GPS: map to pick a place on -->
+    <section id="gps-panel" class="gps-panel hidden" aria-label="GPS map">
+      <canvas id="gps-map" class="gps-map" aria-label="Map of Revere. Tap a place to go there."></canvas>
+      <button id="gps-close" class="gps-round gps-close" type="button" aria-label="Close map">×</button>
+      <div class="gps-zoom">
+        <button id="gps-zoom-in" class="gps-round" type="button" aria-label="Zoom in">+</button>
+        <button id="gps-zoom-out" class="gps-round" type="button" aria-label="Zoom out">−</button>
+        <button id="gps-center" class="gps-round" type="button" aria-label="Show my car"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v5M12 17v5M2 12h5M17 12h5" /></svg></button>
+      </div>
+      <div class="gps-pick">
+        <div class="gps-pick-words">
+          <span id="gps-pick-name" class="gps-pick-name">Where to?</span>
+          <span id="gps-pick-sub" class="gps-pick-sub tabular"></span>
+        </div>
+        <button id="gps-end" class="gps-go gps-stop hidden" type="button">End route</button>
+        <button id="gps-start" class="gps-go hidden" type="button">Start</button>
+      </div>
+    </section>
+
     <!-- Fast Travel Popover -->
     <aside id="travel-panel" class="popover-panel hidden" aria-label="Revere Fast Travel">
       <div class="popover-header">
@@ -323,6 +374,7 @@
       <div class="minimap-shell">
         <canvas id="minimap-canvas" width="180" height="180" aria-label="Revere city minimap"></canvas>
         <div id="compass-badge" class="compass-badge">N</div>
+        <button id="btn-gps" class="gps-open" type="button" title="GPS (N)" aria-label="Open the GPS map"><span>GPS</span></button>
       </div>
 
       <div class="center-hints">
@@ -330,6 +382,7 @@
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span>
           <span><kbd>Space</kbd> Drift</span>
           <span><kbd>Shift</kbd> Boost</span>
+          <span><kbd>N</kbd> GPS</span>
           <span><kbd>C</kbd> Camera</span>
           <span><kbd>T</kbd> Time</span>
           <span><kbd>M</kbd> Imagery</span>
