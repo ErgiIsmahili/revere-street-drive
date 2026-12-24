@@ -1,4 +1,5 @@
 import rawElevation from './revereElevation.json';
+import { BRIDGES, eachGroundChange } from './water';
 
 interface ElevationGridData {
   n: number;
@@ -10,12 +11,30 @@ interface ElevationGridData {
 }
 
 const GRID = rawElevation as ElevationGridData;
-const N = GRID.n;
+/** The survey grid is drawn four times finer, so beaches and river banks can have a shape of their own. */
+const FINER = 4;
+const N = (GRID.n - 1) * FINER + 1;
 const X_MIN = GRID.xMin;
 const Z_MIN = GRID.zMin;
 const INV_X_SPAN = (N - 1) / (GRID.xMax - GRID.xMin);
 const INV_Z_SPAN = (N - 1) / (GRID.zMax - GRID.zMin);
-const DM = GRID.dm;
+/** Heights in meters. */
+const HEIGHTS = new Float32Array(N * N);
+for (let j = 0; j < N; j++) {
+  const row = Math.min(GRID.n - 2, Math.floor(j / FINER));
+  const v = j / FINER - row;
+  for (let i = 0; i < N; i++) {
+    const col = Math.min(GRID.n - 2, Math.floor(i / FINER));
+    const u = i / FINER - col;
+    const at = row * GRID.n + col;
+    const near = GRID.dm[at] + (GRID.dm[at + 1] - GRID.dm[at]) * u;
+    const far = GRID.dm[at + GRID.n] + (GRID.dm[at + GRID.n + 1] - GRID.dm[at + GRID.n]) * u;
+    HEIGHTS[j * N + i] = (near + (far - near) * v) * 0.1;
+  }
+}
+eachGroundChange((point, height) => {
+  HEIGHTS[point] = height;
+});
 
 interface FlatPad {
   x: number;
@@ -28,9 +47,11 @@ interface FlatPad {
   /** No farther than this from the middle does the pad change anything. */
   reach: number;
   y: number;
+  /** Set on bridges, which run from one height to another and may rise in the middle. */
+  deck?: { from: number; to: number; rise: number; ramp: number };
 }
 
-/** Level pads by map square. Heights are asked for millions of times, and most squares have no pad. */
+/** Level pads and bridges by map square. Heights are asked for millions of times, and most squares have no pad. */
 const PAD_CELL = 64;
 const padCells = new Map<number, FlatPad[]>();
 const padKey = (cx: number, cz: number): number => (cx + 32768) * 65536 + (cz + 32768);
@@ -54,14 +75,14 @@ export function getRawTerrainHeight(x: number, z: number): number {
 
   const row0 = iz * N + ix;
   const row1 = row0 + N;
-  const h00 = DM[row0];
-  const h10 = DM[row0 + 1];
-  const h01 = DM[row1];
-  const h11 = DM[row1 + 1];
+  const h00 = HEIGHTS[row0];
+  const h10 = HEIGHTS[row0 + 1];
+  const h01 = HEIGHTS[row1];
+  const h11 = HEIGHTS[row1 + 1];
 
   const h0 = h00 + (h10 - h00) * fx;
   const h1 = h01 + (h11 - h01) * fx;
-  return (h0 + (h1 - h0) * fz) * 0.1;
+  return h0 + (h1 - h0) * fz;
 }
 
 /**
@@ -79,8 +100,12 @@ export function registerLevelTerracePad(
   const y = Math.max(0.4, getRawTerrainHeight(x, z));
   const halfLen = length * 0.5 + 2.5;
   const halfWid = width * 0.5 + 2.5;
-  const reach = Math.max(halfLen, halfWid) + feather;
-  const pad: FlatPad = { x, z, halfLen, halfWid, cosA: Math.cos(angleRad), sinA: Math.sin(angleRad), feather, reach, y };
+  addPad({ x, z, halfLen, halfWid, cosA: Math.cos(angleRad), sinA: Math.sin(angleRad), feather, reach: Math.max(halfLen, halfWid) + feather, y });
+  return y;
+}
+
+function addPad(pad: FlatPad): void {
+  const { x, z, reach } = pad;
   for (let cx = Math.floor((x - reach) / PAD_CELL); cx <= Math.floor((x + reach) / PAD_CELL); cx++) {
     for (let cz = Math.floor((z - reach) / PAD_CELL); cz <= Math.floor((z + reach) / PAD_CELL); cz++) {
       const list = padCells.get(padKey(cx, cz));
@@ -88,7 +113,25 @@ export function registerLevelTerracePad(
       else padCells.set(padKey(cx, cz), [pad]);
     }
   }
-  return y;
+}
+
+// Bridges keep their roads and tracks level from bank to bank, whatever the ground does under them
+for (const { a, b, half, rise } of BRIDGES) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [ux, uz] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+  const ramp = Math.min(80, len * 0.3);
+  addPad({
+    x: (a[0] + b[0]) / 2,
+    z: (a[1] + b[1]) / 2,
+    halfLen: len / 2 + (rise > 0 ? ramp : 4),
+    halfWid: half + 2.6,
+    cosA: ux,
+    sinA: uz,
+    feather: rise > 3 ? 11 : 5,
+    reach: len / 2 + half + ramp + 14,
+    y: 0,
+    deck: { from: Math.max(1.2, getRawTerrainHeight(a[0] - ux * 12, a[1] - uz * 12)), to: Math.max(1.2, getRawTerrainHeight(b[0] + ux * 12, b[1] + uz * 12)), rise, ramp },
+  });
 }
 
 /**
@@ -109,12 +152,27 @@ export function getTerrainHeight(x: number, z: number): number {
     const lz = Math.abs(-dx * p.sinA + dz * p.cosA);
     const ox = lx - p.halfLen;
     const oz = lz - p.halfWid;
-    if (ox <= 0 && oz <= 0) return p.y;
+    let y = p.y;
+    if (p.deck) {
+      const { from, to, rise, ramp } = p.deck;
+      const along = dx * p.cosA + dz * p.sinA;
+      const half = p.halfLen - (rise > 0 ? ramp : 4);
+      const u = Math.min(1, Math.max(0, along / (half * 2) + 0.5));
+      const t = Math.min(1, Math.max(0, (half - lx + ramp) / (ramp * 2)));
+      y = from + (to - from) * u + rise * t * t * (3 - 2 * t);
+      // Past the ends the deck hands over to the land
+      if (lx > half) y = h + (y - h) * Math.max(0, 1 - (lx - half) / (p.halfLen - half));
+    }
+    if (ox <= 0 && oz <= 0) {
+      if (!p.deck) return y;
+      h = y;
+      continue;
+    }
     const dist = Math.hypot(Math.max(0, ox), Math.max(0, oz));
     if (dist < p.feather) {
       const t = dist / p.feather;
       const w = 1 - t * t * (3 - 2 * t); // smoothstep blend
-      h = h + (p.y - h) * w;
+      h = h + (y - h) * w;
     }
   }
   return h;

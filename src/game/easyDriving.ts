@@ -1,8 +1,9 @@
 import { RoadData, getRoadLaneSpec } from '../data/revereCity';
 
 /**
- * "Easy" driving model: real momentum with a forgiving tire-grip limit, calm steering, and a road
- * guide that follows the street for you whenever you let go of the steering.
+ * "Easy" driving model: real momentum with a forgiving tire-grip limit, and a road guide that follows the
+ * street for you whenever you let go of the steering. A tap changes lanes. Holding the wheel over is a
+ * clear wish to turn, so then the car slows and turns quickly, into a side street if there is one.
  *
  * Everything here is plain math (no three.js) so it can be run and measured outside the browser:
  *   npm run verify:driving
@@ -15,27 +16,31 @@ export type HandlingMode = 'easy' | 'classic';
 export const EASY_TUNING = {
   /** Sideways grip before the tires slide (9.81 = 1 g). About what GTA gives its muscle cars. */
   grip: 19.5,
+  /** Extra grip while the driver is turning, so that turns are quick without making the cruise twitchy. */
+  turnGrip: 34,
   /** How quickly a small sideways slide is cleaned up (1/s). */
   slideRecovery: 9,
-  /** Tightest turning circle at walking pace (m) and the fastest the car may ever rotate (rad/s). */
-  minTurnRadius: 4.7,
+  /** Tightest turning circle at walking pace (m) and the fastest the car may rotate (rad/s), cruising / turning. */
+  minTurnRadius: 3.6,
   maxYawRate: 1.8,
+  turnYawRate: 2.9,
   /** Steering wheel speed: seconds to full lock when slow / when fast. */
-  steerTimeSlow: 0.3,
-  steerTimeFast: 0.62,
-  steerReturnTime: 0.16,
+  steerTimeSlow: 0.12,
+  steerTimeFast: 0.26,
+  steerReturnTime: 0.12,
   /** A press shorter than this (s) is a lane change; longer is a turn. */
   tapTime: 0.2,
   /** Speed for taking a street corner, and how hard the car may brake for one you asked for. */
-  cornerSpeed: 12,
-  turnBrake: 19,
-  /** Above this speed steering alone cannot take the car off the street; it rides the edge and slows. */
-  leaveRoadSpeed: 8,
+  cornerSpeed: 14,
+  turnBrake: 30,
+  /** With no side street near, the street's edge holds the car this long (s) before a held wheel turns it off. */
+  letGoTime: 0.25,
   /** Fraction of the original engine punch and the brake strength. */
   accelScale: 0.27,
   brake: 15,
-  /** Slow the car gently when the wheel is held over at speed, so turns are makeable. */
-  turnEase: 5.5,
+  /** Holding the wheel over slows the car this hard, down to this speed, since slower turns are tighter. */
+  turnEase: 20,
+  turnSpeed: 10,
   /** Guide: comfortable cornering, and how hard it may slow for a bend. */
   guideCorner: 14.5,
   guideBrake: 10,
@@ -63,6 +68,8 @@ interface GuideRoad {
   name: string;
   oneWay: boolean;
   halfW: number;
+  /** Divided highway: exits and ramps only, no turning around. */
+  highway: boolean;
   /** Lane centers for travel along the point order; mirrored for the other way. + = right. */
   lanes: number[];
   /** Furthest a car center may sit from the middle and stay clear of the curb and parked cars. */
@@ -88,6 +95,8 @@ interface PlannedTurn {
   idx: number;
   dir: 1 | -1;
   heading: number;
+  /** Heading of the old street where it reaches the corner. */
+  inHeading: number;
 }
 
 /** Lane centers used by the game's own traffic (traffic.ts), so guided cars line up with it. */
@@ -129,6 +138,8 @@ export class RoadGuide {
   private ends = false;
   private endDist = Infinity;
   private turn: PlannedTurn | null = null;
+  /** The driver asked for this turn (as opposed to the end of a street), so take it briskly. */
+  private quick = false;
 
   constructor(roads: RoadData[]) {
     roads.forEach((r, i) => {
@@ -140,6 +151,7 @@ export class RoadGuide {
         name: (r.n ?? '').trim(),
         oneWay: spec.oneWay,
         halfW,
+        highway: spec.oneWay && r.t === 0,
         lanes: laneCenters(r),
         maxOff: Math.max(0.3, halfW - CAR_HALF_WIDTH - 0.35 - parked),
       });
@@ -174,6 +186,7 @@ export class RoadGuide {
     if (this.roadIdx >= 0) this.lastRoad = this.roadIdx;
     this.roadIdx = -1;
     this.turn = null;
+    this.quick = false;
   }
 
   /** Distance past the pavement edge at a point (negative = on the pavement). */
@@ -302,7 +315,7 @@ export class RoadGuide {
         const cost = Math.abs(swing) - r.halfW * 0.12 - (swing > 0 ? 0.15 : 0);
         if (cost < best) {
           best = cost;
-          found = { from: road, at: atIdx, road: l.road, idx: l.idx, dir, heading: h };
+          found = { from: road, at: atIdx, road: l.road, idx: l.idx, dir, heading: h, inHeading: heading };
         }
       }
     }
@@ -456,6 +469,50 @@ export class RoadGuide {
 
   public cancelTurn(): void {
     this.turn = null;
+    this.quick = false;
+  }
+
+  /** True from the moment the driver asks for a turn until the car has settled on the new street. */
+  public get isQuick(): boolean {
+    return this.quick;
+  }
+
+  /**
+   * The driver has turned by hand and is now pointing down a street: follow it, so the turn ends straight
+   * instead of swinging past. False when no street runs this way here.
+   */
+  public catchStreet(x: number, z: number, heading: number, side: number): boolean {
+    const was = this.roadIdx;
+    const seg = this.seg;
+    const dir = this.dir;
+    this.roadIdx = -1;
+    if (this.locate(x, z, heading, 0.5)) {
+      this.trace(x, z, 24);
+      const r = this.roads[this.roadIdx];
+      const left = wrap(this.roadHeading() - heading) * side;
+      if (Math.abs(this.offset) < r.halfW + 4 && left > -0.12 && left < 0.5) {
+        this.targetOff = this.nearestLane(this.offset, true);
+        this.turn = null;
+        this.quick = true;
+        this.settling = 1.4;
+        return true;
+      }
+    }
+    this.roadIdx = was;
+    this.seg = seg;
+    this.dir = dir;
+    return false;
+  }
+
+  public get onHighway(): boolean {
+    return this.roadIdx >= 0 && this.roads[this.roadIdx].highway;
+  }
+
+  /** Meters to the corner of the planned turn; 0 when already in it. */
+  public turnDistance(x: number, z: number): number {
+    if (!this.turn) return 0;
+    const p = this.roads[this.turn.road].pts[this.turn.idx];
+    return Math.hypot(x - p[0], z - p[1]);
   }
 
   public get isTurning(): boolean {
@@ -483,10 +540,11 @@ export class RoadGuide {
     let b = r.pts[i + dir];
     let h = headingOf(b[0] - a[0], b[1] - a[1]);
     let gone = (a[0] - x) * Math.sin(h) - (a[1] - z) * Math.cos(h);
-    const reach = Math.max(0, speed * speed - T.cornerSpeed * T.cornerSpeed) / (2 * T.turnBrake) + speed * 0.55 + 10;
+    // About two and a half seconds ahead at any speed, and less when creeping along looking for a driveway
+    const reach = Math.max(0, speed * speed - T.cornerSpeed * T.cornerSpeed) / (2 * T.turnBrake) + speed * 2 + clamp(speed - 5, 0, 8);
     let inHeading = h;
     for (let guard = 0; guard < 60 && gone < reach; guard++) {
-      if (gone > -3.5) {
+      if (gone > -4.5) {
         const links = this.nodes.get(nodeKey(r.pts[i]));
         if (links && links.length > 1) {
           const on = i + dir >= 0 && i + dir < r.pts.length ? r.pts[i + dir] : null;
@@ -511,16 +569,20 @@ export class RoadGuide {
               if (wrap(lh - cont) * side < 0.2 || swing < 0.12 || swing > 2.2) continue;
               // Sharp turns have to be slowed for; gentle ramps do not
               const need = swing < 0.6 ? 0 : (speed * speed - T.cornerSpeed * T.cornerSpeed) / (2 * T.turnBrake);
-              if (gone + 5 < need) continue;
+              if (gone + 10 < need) continue;
               const cost = Math.abs(swing - Math.PI / 2);
               if (cost < best) {
                 best = cost;
-                found = { from: road, at: i, road: l.road, idx: l.idx, dir: d, heading: lh };
+                found = { from: road, at: i, road: l.road, idx: l.idx, dir: d, heading: lh, inHeading };
               }
             }
           }
           if (found) {
             this.turn = found;
+            this.quick = true;
+            // Move over to that side at once, so the car answers the wheel well before the corner
+            this.targetOff = side * this.roads[this.roadIdx].maxOff;
+            if (gone < 1) this.enterTurn(); // already at the corner: go for the new street right away
             return true;
           }
         }
@@ -548,7 +610,7 @@ export class RoadGuide {
   }
 
   private justJoined = false;
-  private settling = 0; // frames left to finish swinging onto a street just turned into
+  private settling = 0; // seconds left to finish swinging onto a street just turned into
 
   /**
    * Moves along the current street, rolling onto the next one at its end. Streets are only chosen afresh
@@ -603,13 +665,22 @@ export class RoadGuide {
     const past = (x - p[0]) * Math.sin(t.heading) - (z - p[1]) * Math.cos(t.heading);
     const near = Math.hypot(x - p[0], z - p[1]);
     const left = Math.abs(wrap(t.heading - heading));
-    if (near > 26 || left > 0.95 || (past < 1.5 && (near > 9 || left > 0.75))) return false;
+    // Overshooting the corner is no reason to give up on it: from there on, steer for the new street
+    const beyond = (x - p[0]) * Math.sin(t.inHeading) - (z - p[1]) * Math.cos(t.inHeading);
+    const overshot = this.quick && beyond > 0 && near < 26;
+    if (!overshot && (near > 26 || left > 0.95 || (past < 1.5 && (near > 9 || left > 0.75)))) return false;
+    this.enterTurn();
+    return true;
+  }
+
+  private enterTurn(): void {
+    const t = this.turn!;
     this.roadIdx = t.road;
     this.dir = t.dir;
     this.seg = t.dir === 1 ? t.idx : t.idx - 1;
     this.turn = null;
     this.justJoined = true;
-    return true;
+    this.settling = 1.4;
   }
 
   // Outputs of follow()
@@ -617,19 +688,19 @@ export class RoadGuide {
   public safeSpeed = Infinity;
 
   /** Steering and a comfortable speed for the street ahead. Returns false when there is no street to follow. */
-  public follow(x: number, z: number, heading: number, speed: number, edgeSide = 0): boolean {
+  public follow(x: number, z: number, heading: number, speed: number, dt: number, edgeSide = 0): boolean {
     const before = this.roadIdx;
     if (this.turn && this.joinTurn(x, z, heading)) {
       // Now on the new street: take its right-hand side
       this.trace(x, z, 12);
       this.targetOff = this.nearestLane(this.offset, true);
-      this.settling = 40;
     } else if (!this.advance(x, z, heading) && !this.locate(x, z, heading, 0.95)) {
       this.roadIdx = -1;
-      this.turn = null;
+      this.cancelTurn();
       return false;
     }
-    if (this.settling > 0) this.settling--;
+    if (this.settling > 0) this.settling -= dt;
+    else if (!this.turn) this.quick = false;
     const v = Math.max(3, speed);
     this.trace(x, z, 12 + v * 2.9, edgeSide === 0);
     if (this.count < 4) return false;
@@ -642,7 +713,7 @@ export class RoadGuide {
     this.justJoined = false;
 
     // Aim at a point ahead in the chosen lane
-    const ahead = clamp(v * 0.62, 8, 34);
+    const ahead = clamp(v * (this.quick ? 0.5 : 0.62), this.quick ? 6.5 : 8, 34);
     const fi = Math.min(this.count - 2, ahead / SAMPLE_STEP);
     const k = Math.floor(fi);
     const f = fi - k;
@@ -654,7 +725,7 @@ export class RoadGuide {
     const tz = this.pz[k1] - this.pz[k0];
     const tl = Math.max(1e-6, Math.hypot(tx, tz));
     // Glide across to the lane rather than snapping to it
-    const maxShift = (1.1 + ahead * 0.085) * (edgeSide !== 0 ? 1.25 : 1);
+    const maxShift = (1.1 + ahead * 0.085) * (edgeSide !== 0 ? 1.9 : 1);
     // Tuck in early when the street narrows ahead
     const room = Math.min(this.room[k], this.room[k + 1], this.room[Math.min(this.count - 1, k + 3)]);
     const lane = edgeSide !== 0 ? edgeSide * room : clamp(this.targetOff, -room, room);
@@ -668,15 +739,17 @@ export class RoadGuide {
     // Look for bends and work out how fast to be going now to take them comfortably
     // (starting with the one the car is already in)
     const now = Math.abs(Math.sin(err)) * (2 / dist);
-    let safe = now > 0.004 ? Math.sqrt(EASY_TUNING.guideCorner / now) : Infinity;
+    const cornering = this.quick ? EASY_TUNING.turnGrip * 0.85 : EASY_TUNING.guideCorner;
+    const braking = this.quick ? EASY_TUNING.turnBrake : EASY_TUNING.guideBrake;
+    let safe = now > 0.004 ? Math.sqrt(cornering / now) : Infinity;
     for (let q = 1; q < this.count - 4; q++) {
       const h0 = headingOf(this.px[q + 2] - this.px[q], this.pz[q + 2] - this.pz[q]);
       const h1 = headingOf(this.px[q + 4] - this.px[q + 2], this.pz[q + 4] - this.pz[q + 2]);
       const bend = Math.abs(wrap(h1 - h0)) / (SAMPLE_STEP * 2);
       if (bend < 0.002) continue;
-      const corner = Math.max(this.turn ? 70 : 40, EASY_TUNING.guideCorner / bend);
+      const corner = Math.max(this.quick ? 110 : this.turn ? 70 : 40, cornering / bend);
       const room = Math.max(0, q * SAMPLE_STEP - 2);
-      const s = Math.sqrt(corner + 2 * EASY_TUNING.guideBrake * 0.8 * room);
+      const s = Math.sqrt(corner + 2 * braking * 0.8 * room);
       if (s < safe) safe = s;
     }
     if (this.ends) {
@@ -751,6 +824,19 @@ export function settledTopSpeed(accel: number, maxSpeed: number): number {
   return hi;
 }
 
+/**
+ * How firmly (0..1) the street's edge keeps a car on the pavement while the driver steers and there is no side
+ * street to take. A short press only ever moves the car within the street. Keep holding and the car slows,
+ * the edge lets go, and it swings round as tightly as it can. A highway never lets go at speed.
+ */
+function edgeGrip(speed: number, held: number, highway: boolean): number {
+  if (highway) return clamp((speed - 8) / 4, 0, 1);
+  const T = EASY_TUNING;
+  const tooFast = clamp((speed - T.turnSpeed - 2) / 6, 0, 1);
+  const tooSoon = 1 - clamp((held - T.letGoTime) / 0.25, 0, 1);
+  return Math.max(tooFast, tooSoon) * (1 - clamp((held - 0.8) / 0.3, 0, 1)) * clamp(speed - 7, 0, 1);
+}
+
 /** Updates heading and velocity for one frame. Position, walls and hills stay in carController. */
 export function stepEasyDriving(
   s: EasyState,
@@ -770,7 +856,6 @@ export function stepEasyDriving(
   let vf = s.vx * fx + s.vz * fz;
   const speed = Math.hypot(s.vx, s.vz);
   const fast = clamp((speed - 9) / 32, 0, 1);
-  const grip = T.grip * clamp(spec.grip / 9.6, 0.9, 1.12);
 
   // --- Drift (Space): the back end lets go, but never far enough to spin
   const wantsDrift = inp.handbrake && Math.abs(vf) > 5.5 && !spec.isBicycle;
@@ -795,19 +880,27 @@ export function stepEasyDriving(
       s.auto = false;
       guide?.cancelTurn();
     }
-    const before = s.steerHeld;
     s.steerHeld += dt;
     s.lastSteer = input;
-    // Holding the wheel near a side street or ramp means "take it"
-    if (guide && before < T.tapTime * 0.75 && s.steerHeld >= T.tapTime * 0.75 && vf > 5 && !inp.handbrake && s.drift < 0.25) {
-      s.auto = guide.planTurn(s.x, s.z, s.heading, vf, input);
-    } else if (guide && !s.auto && s.turnDone === 0 && vf > 5 && !inp.handbrake && s.drift < 0.25 && Math.abs(wrap(s.heading - s.turnFrom)) < 0.35 && s.steerHeld > T.tapTime) {
+    // Holding the wheel near a side street or ramp means "take it". Get going right away; if it turns out
+    // to be a tap, letting go calls the turn off again.
+    if (guide && !s.auto && s.turnDone === 0 && vf > 5 && !inp.handbrake && s.drift < 0.25 && Math.abs(wrap(s.heading - s.turnFrom)) < 0.35) {
       s.auto = guide.planTurn(s.x, s.z, s.heading, vf, input);
     }
+    // Turned by hand onto another street: catch it, so the turn ends pointing down it
+    if (guide && !s.auto && s.turnDone === 0 && vf > 5 && !inp.handbrake && s.drift < 0.25 && Math.abs(wrap(s.heading - s.turnFrom)) > 0.8) {
+      s.auto = guide.catchStreet(s.x, s.z, s.heading, input);
+    }
     if (s.auto && guide && !guide.isTurning && Math.abs(guide.headingError(s.heading)) < 0.3) {
-      // Turn finished: keep following for a moment while the finger comes off the key
+      // Turn finished: keep following for a moment while the finger comes off the key. Still held after
+      // that means "keep turning": the next street on that side, or right round.
       s.turnDone += dt;
-      if (s.turnDone > 0.55) s.auto = false;
+      if (s.turnDone > 1.2) {
+        s.auto = false;
+        s.turnDone = 0;
+        s.turnFrom = s.heading;
+        s.steerHeld = T.tapTime;
+      }
     }
     if (inp.handbrake) s.auto = false;
     if (!s.auto) s.assist = Math.max(0, s.assist - dt * 6);
@@ -815,7 +908,9 @@ export function stepEasyDriving(
     const justLetGo = s.steerHeld > 0;
     if (guide && vf > 2.5 && s.drift < 0.25 && !inp.handbrake) {
       const lost = guide.roadIdx < 0;
-      if (justLetGo && s.auto && guide.roadIdx >= 0) {
+      // A short hold well before a corner was only a nudge to the side; otherwise the turn is a promise
+      const meant = s.steerHeld >= 0.6 || (s.steerHeld >= T.tapTime && guide.turnDistance(s.x, s.z) < vf + 6);
+      if (justLetGo && s.auto && guide.roadIdx >= 0 && meant) {
         // Let the planned turn finish by itself
       } else if (justLetGo) {
         const swung = wrap(s.heading - s.turnFrom);
@@ -830,12 +925,19 @@ export function stepEasyDriving(
   }
   const guided = input === 0 || s.auto;
 
+  // How much the driver means it: 0 for a tap, 1 once the wheel is clearly being held over
+  const turning = input === 0 ? (guide?.isQuick ? 1 : 0) : s.auto ? clamp(s.steerHeld / 0.1, 0, 1) : clamp((s.steerHeld - T.tapTime * 0.6) / 0.15, 0, 1);
+  const grip = (T.grip + (T.turnGrip - T.grip) * turning) * clamp(spec.grip / 9.6, 0.9, 1.12);
+
+  // The speed a held wheel slows the car to (a bicycle does everything at under half a car's pace)
+  const pace = spec.isBicycle ? 0.45 : 1;
+  const easeTo = T.turnSpeed * pace;
   let guideYaw = 0;
   let safeSpeed = Infinity;
   let edgeHold = 0; // 0..1 how firmly the street's edge holds the car while it is being steered
   if (guide && guide.roadIdx >= 0 && vf > 2.5 && s.drift < 0.25 && !inp.handbrake) {
-    if (guide.follow(s.x, s.z, s.heading, vf, guided ? 0 : input)) {
-      if (!guided) edgeHold = clamp((vf - T.leaveRoadSpeed * (spec.isBicycle ? 0.45 : 1)) / 4, 0, 1);
+    if (guide.follow(s.x, s.z, s.heading, vf, dt, guided ? 0 : input)) {
+      if (!guided) edgeHold = edgeGrip(vf / pace, s.steerHeld, guide.onHighway);
       if (guided) s.assist = Math.min(1, s.assist + dt * (s.auto ? 9 : 4.5));
       guideYaw = guide.yawRate;
       if (guided) safeSpeed = guide.safeSpeed;
@@ -860,17 +962,14 @@ export function stepEasyDriving(
   if (vf > top) accel -= (vf - top) * 0.9;
   if (!inp.forward && !inp.backward) accel -= Math.sign(vf) * Math.min(Math.abs(vf) * 0.14 + 0.9, Math.abs(vf) / dt);
 
-  // Holding the wheel over at speed eases the car down so the turn is makeable
-  const lean = Math.abs(s.steer);
-  // (down to walking-the-curb speed on a street, where it may then leave it for a driveway or lot)
-  const easeTo = edgeHold > 0 ? T.leaveRoadSpeed : 13;
-  if (input !== 0 && !s.auto && s.steerHeld > 0.3 && vf > easeTo && !wantsDrift) {
-    accel -= (T.turnEase + punch * 0.85 * s.throttle) * lean * clamp((vf - easeTo) / 5, 0, 1) * clamp((s.steerHeld - 0.3) / 0.35, 0, 1);
+  // Holding the wheel over slows the car, because a slower car turns tighter
+  if (input !== 0 && !s.auto && vf > easeTo && !wantsDrift) {
+    accel -= ((guide?.onHighway ? 5.5 : T.turnEase) + punch * 1.1 * s.throttle) * clamp((s.steerHeld - T.tapTime * 0.8) / 0.16, 0, 1) * clamp((vf - easeTo) / 3, 0, 1);
   }
   // The guide slows for bends it can see coming, more gently than the brake pedal
   if (safeSpeed < Infinity && vf > safeSpeed) {
     const over = vf - safeSpeed;
-    accel = Math.min(accel, 0) - Math.min(guide?.isTurning ? T.turnBrake * 1.1 : T.guideBrake, over * 5);
+    accel = Math.min(accel, 0) - Math.min(guide?.isQuick ? T.turnBrake * 1.1 * turning : guide?.isTurning ? 20.9 : T.guideBrake, over * 5);
   } else if (safeSpeed < Infinity && accel > 0) {
     accel *= clamp((safeSpeed - vf) / 3, 0, 1);
   }
@@ -884,10 +983,11 @@ export function stepEasyDriving(
   const absV = Math.max(0.1, Math.abs(vf));
   const lowSpeed = absV / T.minTurnRadius;
   const gripLimit = (grip * 0.9) / absV;
-  const yawMax = Math.min(T.maxYawRate, lowSpeed, gripLimit) * (1 + s.drift * 0.45);
-  const shaped = Math.sign(s.steer) * Math.pow(Math.abs(s.steer), 1.35);
+  const topYaw = T.maxYawRate + (T.turnYawRate - T.maxYawRate) * turning;
+  const yawMax = Math.min(topYaw, lowSpeed, gripLimit) * (1 + s.drift * 0.45);
+  const shaped = s.steer;
   const own = shaped * yawMax * (vf >= -0.1 ? 1 : -1);
-  const guideMax = Math.min(T.maxYawRate, lowSpeed, (grip * 0.95) / absV);
+  const guideMax = Math.min(topYaw, lowSpeed, (grip * 0.95) / absV);
   const helped = clamp(guideYaw, -guideMax, guideMax);
   let targetYaw: number;
   if (guided) {
@@ -897,7 +997,7 @@ export function stepEasyDriving(
     const capped = input > 0 ? Math.min(own, helped) : Math.max(own, helped);
     targetYaw = own + (capped - own) * edgeHold;
   }
-  s.yaw += (targetYaw - s.yaw) * ease(s.drift > 0.2 ? 5.5 : 10);
+  s.yaw += (targetYaw - s.yaw) * ease(s.drift > 0.2 ? 5.5 : 10 + 6 * turning);
 
   // Never let the nose swing more than ~35 degrees away from where the car is actually going
   if (speed > 5 && vf > 0) {

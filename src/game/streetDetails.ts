@@ -1,7 +1,7 @@
+import { WATER, isSea } from '../data/water';
 import * as THREE from 'three';
 import {
   REVERE_CITY,
-  getCoastXAtZ,
   getEffectiveRoadWidth,
   isOceanCoordinate,
 } from '../data/revereCity';
@@ -251,30 +251,46 @@ export function buildRevereStreetDetails(
   const wetPos: number[] = [];
   const wetNorm: number[] = [];
   const wetUv: number[] = [];
+  const wetAcross: number[] = [];
   const wetIdx: number[] = [];
-  const zMin = -2900;
-  const zMax = 2900;
-  const wetSteps = 160;
-  for (let i = 0; i <= wetSteps; i++) {
-    const wz = zMin + ((zMax - zMin) * i) / wetSteps;
-    const coastX = getCoastXAtZ(wz);
-    const xInner = coastX - 10.5; // feathered dry-to-wet sand edge
-    const xOuter = coastX + 4.5; // meets rolling ocean surf foam at sea level
-    const yInner = Math.max(-0.08, getTerrainHeight(xInner, wz) + 0.032);
-    const yOuter = Math.max(-0.11, getTerrainHeight(xOuter, wz) + 0.032);
-    wetPos.push(xInner, yInner, wz, xOuter, yOuter, wz);
-    wetNorm.push(0, 1, 0, 0, 1, 0);
-    // World-scale UVs (~4m per repeat) so wet sand grain & ripples match dry sand cleanly
-    wetUv.push(0, wz * 0.28, 3.8, wz * 0.28);
-    if (i < wetSteps) {
-      const b = i * 2;
-      wetIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
-    }
+  // Follows the edge of the sea wherever the shore is a gentle beach
+  for (const body of WATER) {
+    if (body.kind !== 'sea') continue;
+    const line = body.shores[0].points;
+    const sea = [...line.keys()].map((i) => line[(i + 1) % line.length]);
+    let joined = false;
+    let along = 0;
+    line.forEach(([ax, az], i) => {
+      const [bx, bz] = sea[i];
+      const len = Math.hypot(bx - ax, bz - az);
+      const parts = Math.max(1, Math.ceil(len / 12));
+      for (let k = 0; k < parts; k++) {
+        const f = k / parts;
+        const [x, z] = [ax + (bx - ax) * f, az + (bz - az) * f];
+        let [nx, nz] = [(bz - az) / len, -(bx - ax) / len];
+        if (isSea(x + nx * 6, z + nz * 6)) [nx, nz] = [-nx, -nz];
+        const beach = len > 0.5 && Math.abs(x) < 3040 && Math.abs(z) < 3200 && !isSea(x + nx * 9, z + nz * 9) && getTerrainHeight(x + nx * 9, z + nz * 9) < 0.55;
+        if (!beach) {
+          joined = false;
+          continue;
+        }
+        const [ix, iz, ox, oz] = [x + nx * 13, z + nz * 13, x - nx * 5, z - nz * 5];
+        wetPos.push(ix, Math.max(-0.08, getTerrainHeight(ix, iz) + 0.03), iz, ox, Math.max(-0.11, getTerrainHeight(ox, oz) + 0.03), oz);
+        wetNorm.push(0, 1, 0, 0, 1, 0);
+        along += len / parts;
+        wetUv.push(0, along * 0.28, 4.6, along * 0.28);
+        wetAcross.push(0, 0, 1, 0);
+        const at = wetPos.length / 3 - 2;
+        if (joined) wetIdx.push(at - 2, at - 1, at, at - 1, at + 1, at);
+        joined = true;
+      }
+    });
   }
   const wetGeom = new THREE.BufferGeometry();
   wetGeom.setAttribute('position', new THREE.Float32BufferAttribute(wetPos, 3));
   wetGeom.setAttribute('normal', new THREE.Float32BufferAttribute(wetNorm, 3));
   wetGeom.setAttribute('uv', new THREE.Float32BufferAttribute(wetUv, 2));
+  wetGeom.setAttribute('uv1', new THREE.Float32BufferAttribute(wetAcross, 2));
   wetGeom.setIndex(wetIdx);
   wetGeom.computeBoundingSphere();
 
@@ -296,28 +312,30 @@ export function buildRevereStreetDetails(
   const wactx = wetAlphaCanvas.getContext('2d')!;
   const grad = wactx.createLinearGradient(0, 0, 64, 0);
   grad.addColorStop(0.0, 'rgb(0,0,0)');
-  grad.addColorStop(0.32, 'rgb(150,150,150)');
+  grad.addColorStop(0.35, 'rgb(70,70,70)');
   grad.addColorStop(0.75, 'rgb(225,225,225)');
   grad.addColorStop(1.0, 'rgb(245,245,245)');
   wactx.fillStyle = grad;
   wactx.fillRect(0, 0, 64, 4);
   const wetAlphaTex = new THREE.CanvasTexture(wetAlphaCanvas);
+  wetAlphaTex.channel = 1;
   wetAlphaTex.wrapS = THREE.ClampToEdgeWrapping;
   wetAlphaTex.wrapT = THREE.RepeatWrapping;
 
   const wetSandMat = new THREE.MeshPhysicalMaterial({
-    color: 0x7b6752,
+    side: THREE.DoubleSide,
+    color: 0x8f7a62,
     map: wetDiffTex,
     normalMap: wetNorTex,
     normalScale: new THREE.Vector2(0.45, 0.45),
     alphaMap: wetAlphaTex,
-    roughness: 0.16,
-    metalness: 0.14,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.14,
-    envMapIntensity: 1.45,
+    roughness: 0.3,
+    metalness: 0,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.2,
+    envMapIntensity: 0.9,
     transparent: true,
-    opacity: 0.84,
+    opacity: 0.8,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,

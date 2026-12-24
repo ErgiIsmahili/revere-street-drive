@@ -41,6 +41,7 @@ import {
   getStyleDoorOffsetRatio,
   isPhotoTintStyleIndex,
   isTwoHalfCommercialStyle,
+  createTrackTexture,
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
@@ -49,6 +50,8 @@ import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './re
 import { nextPaint } from './startup';
 import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
 import { buildRevereLots, lotRise, planRevereLots } from './revereLots';
+import { CutGround, buildRevereWater, cutWaterFromGround, seaSurface, shoreTexture } from './revereWater';
+import { SEA_LEVEL, isInlandWater, isSea, isWater, wadeDepth } from '../data/water';
 import { buildRevereHouses, drivewayCars, houseShrubs, isHouse, isPavedYard } from './revereHouses';
 import {
   buildRevereHeroLandmarks,
@@ -61,6 +64,7 @@ import { buildRevereStreetDetails } from './streetDetails';
 import { buildNaturalGroundDetails } from './groundDetails';
 import {
   getFootprintElevationRange,
+  getRawTerrainHeight,
   getTerrainGridLines,
   getTerrainHeight,
   getTerrainPitchRoll,
@@ -1945,12 +1949,19 @@ const ROAD_STEP = 5;
  * The ground, drawn on grid lines that match the elevation data. Afterwards any corner that would
  * lift the ground through a road is lowered, so grass never shows on top of pavement.
  */
-function buildTerrainGeometry(worldW: number, worldD: number): THREE.PlaneGeometry {
-  const { xs, zs } = getTerrainGridLines(4, worldW / 2, worldD / 2);
+function buildTerrainGeometry(worldW: number, worldD: number): CutGround {
+  const { xs, zs } = getTerrainGridLines(1, worldW / 2, worldD / 2);
   const nx = xs.length;
   const nz = zs.length;
   const h = new Float32Array(nx * nz);
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) h[j * nx + i] = getTerrainHeight(xs[i], zs[j]);
+  // The sea bed does not follow a bridge up, and neither do the corners it shares with the river
+  const step = xs[2] - xs[1];
+  const isSeaBed = (x: number, z: number): boolean =>
+    isSea(x, z) || (isInlandWater(x, z) && [-step, 0, step].some((dx) => [-step, 0, step].some((dz) => isSea(x + dx, z + dz))));
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const [raw, y] = [getRawTerrainHeight(xs[i], zs[j]), getTerrainHeight(xs[i], zs[j])];
+      h[j * nx + i] = y > raw && isSeaBed(xs[i], zs[j]) ? Math.min(raw, SEA_LEVEL - 0.9) : y;
+    }
 
   const cell = (lines: number[], v: number): number => {
     let lo = 0;
@@ -2018,7 +2029,7 @@ function buildTerrainGeometry(worldW: number, worldD: number): THREE.PlaneGeomet
     uv.setXY(k, xs[i] / worldW + 0.5, 0.5 - zs[j] / worldD);
   }
   geom.computeVertexNormals();
-  return geom;
+  return cutWaterFromGround(geom, xs, zs, h);
 }
 
 /** Middle of each yellow pad on a corner ramp, which street furniture has to leave clear. */
@@ -3048,8 +3059,8 @@ function buildRevereBeachPavilions(
       const dz = b[1] - a[1];
       const len = Math.hypot(dx, dz);
       if (len < 0.2) continue;
-      const px = (-dz / len) * 1.4;
-      const pz = (dx / len) * 1.4;
+      const px = (-dz / len) * 1.6;
+      const pz = (dx / len) * 1.6;
       const subN = Math.max(1, Math.ceil(len / 10));
       for (let sub = 0; sub < subN; sub++) {
         const f0 = sub / subN;
@@ -3066,7 +3077,7 @@ function buildRevereBeachPavilions(
           sx1 - px, getTerrainHeight(sx1 - px, sz1 - pz) + 0.16, sz1 - pz
         );
         railBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-        railBuf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+        railBuf.uvs.push(0, (len * f0) / 2.4, 1, (len * f0) / 2.4, 1, (len * f1) / 2.4, 0, (len * f1) / 2.4);
         railBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
     }
@@ -3075,7 +3086,7 @@ function buildRevereBeachPavilions(
     parent.add(
       new THREE.Mesh(
         finalizeGeometry(railBuf),
-        new THREE.MeshStandardMaterial({ color: 0x5c6470, roughness: 0.5, metalness: 0.65 })
+        new THREE.MeshStandardMaterial({ map: createTrackTexture(), roughness: 0.9 })
       )
     );
   }
@@ -3237,7 +3248,8 @@ function buildStreetProps(
   const umbSpots: [number, number, number][] = [];
   for (let i = 0; i < 115; i++) {
     const z = -2550 + i * 44 + Math.sin(i * 3.7) * 12;
-    const x = getCoastXAtZ(z) - 18 - ((i * 19) % 18);
+    // The sand is only a narrow strip south of Revere Beach
+    const x = getCoastXAtZ(z) - 18 - (z > 1760 ? 0 : (i * 19) % 18);
     if (roadGrid.minCurbClearance(x, z) < 3.0 || collider.touches(x, z, 2.2)) continue;
     umbSpots.push([x, z, i]);
   }
@@ -4562,7 +4574,8 @@ function buildAuditedFencesAndBarriers(
       }
 
       // Register solid physical barrier collision (verified >= +1.25m clear of all road curbs)
-      collider.addBarrierSegment(ax, az, bx, bz);
+      const overWater = kind !== 4 && isWater(mx, mz);
+      if (!overWater) collider.addBarrierSegment(ax, az, bx, bz);
 
       const tx = dx / len;
       const tz = dz / len;
@@ -4580,6 +4593,8 @@ function buildAuditedFencesAndBarriers(
         const smx = (sax + sbx) * 0.5;
         const smz = (saz + sbz) * 0.5;
         const subLen = len / subN;
+        // Fences stop at the water's edge
+        if (kind !== 4 && isWater(smx, smz)) continue;
         const ya = getTerrainHeight(sax, saz);
         const yb = getTerrainHeight(sbx, sbz);
         const ym = getTerrainHeight(smx, smz);
@@ -4657,6 +4672,7 @@ function buildAuditedFencesAndBarriers(
           const frac = s / steps;
           const px = ax + dx * frac;
           const pz = az + dz * frac;
+          if (isWater(px, pz)) continue;
           appendOrientedBox(pBuf, px, getTerrainHeight(px, pz) - 0.18, pz, tx, tz, nx, nz, pSize, pH + 0.18, pSize);
         }
       }
@@ -4841,7 +4857,7 @@ function buildCheckpointGate(): THREE.Group {
 /**
  * Bakes a 512x512 linear land-use splat mask covering all of Revere:
  *   R = Beach sand (Revere Beach, Short Beach, Point of Pines Beach & shoreline strip)
- *   G = Lush New England grass (parks, residential yards, lawns & marshlands)
+ *   G = Lush New England grass (parks, residential yards & lawns); with a quarter of R it is salt marsh
  *   B = Paved urban / commercial lots (around storefronts, towers & brick apartments)
  */
 function createLandUseMaskTexture(
@@ -4852,6 +4868,7 @@ function createLandUseMaskTexture(
 ): {
   tex: THREE.CanvasTexture;
   isGrassAt: (wx: number, wz: number) => boolean;
+  isMarshAt: (wx: number, wz: number) => boolean;
 } {
   const S = compact ? 1024 : 2048;
   const c = document.createElement('canvas');
@@ -4882,57 +4899,8 @@ function createLandUseMaskTexture(
   // Real paving, lawns and bare ground, from the state's one-metre land cover map
   if (cover) ctx.drawImage(cover, 0, 0, S, S);
 
-  // Revere Beach, Short Beach & Point of Pines sandy shoreline strip + beach polygons
-  ctx.fillStyle = 'rgb(255, 0, 0)';
-  for (const poly of REVERE_CITY.beaches) {
-    if (poly.length < 3) continue;
-    ctx.beginPath();
-    ctx.moveTo(toX(poly[0][0]), toY(poly[0][1]));
-    for (let i = 1; i < poly.length; i++) {
-      ctx.lineTo(toX(poly[i][0]), toY(poly[i][1]));
-    }
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Keep the Revere Beach Blvd grassy promenade verge (west of seawall at coastX - 42) lush green grass!
-  ctx.fillStyle = 'rgb(0, 245, 10)';
-  ctx.beginPath();
-  const promSteps = 80;
-  for (let i = 0; i <= promSteps; i++) {
-    const wz = -1750 + (3500 * i) / promSteps;
-    const wx = getCoastXAtZ(wz) - 68;
-    if (i === 0) ctx.moveTo(toX(wx), toY(wz));
-    else ctx.lineTo(toX(wx), toY(wz));
-  }
-  for (let i = promSteps; i >= 0; i--) {
-    const wz = -1750 + (3500 * i) / promSteps;
-    const wx = getCoastXAtZ(wz) - 42.6;
-    ctx.lineTo(toX(wx), toY(wz));
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  // Continuous sandy beach ribbon strictly EAST of the Revere Beach seawall (coastX - 42) along the true shoreline
-  ctx.fillStyle = 'rgb(255, 0, 0)';
-  ctx.beginPath();
-  const steps = 120;
-  for (let i = 0; i <= steps; i++) {
-    const wz = -worldD * 0.5 + (worldD * i) / steps;
-    const wx = getCoastXAtZ(wz) - 41.2;
-    if (i === 0) ctx.moveTo(toX(wx), toY(wz));
-    else ctx.lineTo(toX(wx), toY(wz));
-  }
-  for (let i = steps; i >= 0; i--) {
-    const wz = -worldD * 0.5 + (worldD * i) / steps;
-    const wx = getCoastXAtZ(wz) + 60;
-    ctx.lineTo(toX(wx), toY(wz));
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  // Downsample into a lightweight 512x512 grass-only bitmap so 3D grass tufts & street trees NEVER spawn on paved plazas!
-  const MS = 512;
+  // A smaller copy says where lawns (1) and salt marsh (2) are, so grass never grows on paving
+  const MS = 1024;
   const mc = document.createElement('canvas');
   mc.width = MS;
   mc.height = MS;
@@ -4946,19 +4914,19 @@ function createLandUseMaskTexture(
     const r = mData[i * 4];
     const g = mData[i * 4 + 1];
     const b = mData[i * 4 + 2];
-    grassGrid[i] = g > 140 && b < 115 && r < 80 ? 1 : 0;
+    grassGrid[i] = g > 140 && b < 115 && r < 80 ? (r > 40 && g > 180 && b < 40 ? 2 : 1) : 0;
   }
-  const isGrassAt = (wx: number, wz: number): boolean => {
+  const growsAt = (wx: number, wz: number): number => {
     const px = Math.floor(((wx + worldW * 0.5) / worldW) * MS);
     const py = Math.floor(((wz + worldD * 0.5) / worldD) * MS);
-    if (px < 0 || px >= MS || py < 0 || py >= MS) return false;
-    return grassGrid[py * MS + px] === 1;
+    if (px < 0 || px >= MS || py < 0 || py >= MS) return 0;
+    return grassGrid[py * MS + px];
   };
 
   const tex = new THREE.CanvasTexture(c);
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  return { tex, isGrassAt };
+  return { tex, isGrassAt: (x, z) => growsAt(x, z) > 0, isMarshAt: (x, z) => growsAt(x, z) === 2 };
 }
 
 export async function buildRevereWorld(
@@ -5023,7 +4991,7 @@ export async function buildRevereWorld(
     roughnessMap: sandRough,
   } = createRealSandTextures();
   const urbanGroundMap = createUrbanGroundTexture();
-  const { tex: landMaskTex, isGrassAt: isLandMaskGrass } = createLandUseMaskTexture(
+  const { tex: landMaskTex, isGrassAt: isLandMaskGrass, isMarshAt } = createLandUseMaskTexture(
     worldW,
     worldD,
     compactTextures,
@@ -5077,7 +5045,13 @@ export async function buildRevereWorld(
          uniform sampler2D uLandMask;
          uniform float uProceduralMode;
          varying vec3 vGroundWorld;
-         varying vec3 vTerrainViewT;`
+         varying vec3 vTerrainViewT;
+         float marshHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+         float marshNoise(vec2 p) {
+           vec2 i = floor(p), f = fract(p);
+           f = f * f * (3.0 - 2.0 * f);
+           return mix(mix(marshHash(i), marshHash(i + vec2(1.0, 0.0)), f.x), mix(marshHash(i + vec2(0.0, 1.0)), marshHash(i + vec2(1.0, 1.0)), f.x), f.y);
+         }`
       )
       .replace(
         '#include <map_fragment>',
@@ -5133,11 +5107,28 @@ export async function buildRevereWorld(
 
            // Crisp yet organic sand-to-grass boundary (no blurry airbrushed bleed!)
            wSand = smoothstep(0.42, 0.58, mask.r + edgeNoise);
-           wUrban = clamp(max(mask.b, satPaved * 0.42), 0.0, 1.0) * (1.0 - wSand);
+           float marsh = smoothstep(0.10, 0.20, mask.r) * (1.0 - wSand) * smoothstep(0.45, 0.75, mask.g);
+           if (marsh > 0.01) {
+             // Salt marsh: a mosaic of olive, gold and brown, crossed by the narrow ditches dug to drain it
+             vec2 bend = vec2(marshNoise(wp * 0.05), marshNoise(wp * 0.05 + 40.0)) * 9.0;
+             float broad = marshNoise((wp + bend) * 0.021) * 0.6 + marshNoise((wp + bend) * 0.083) * 0.4;
+             float tuft = marshNoise(wp * 0.55) * 0.55 + marshNoise(wp * 2.1) * 0.45;
+             vec3 straw = mix(vec3(0.086, 0.122, 0.030), vec3(0.178, 0.182, 0.056), smoothstep(0.30, 0.66, broad + (tuft - 0.5) * 0.35));
+             straw = mix(straw, vec3(0.150, 0.118, 0.058), 0.6 * smoothstep(0.62, 0.80, marshNoise((wp - bend) * 0.047 + 90.0) + (tuft - 0.5) * 0.3));
+             float blades = dot(mix(grassHi, grassLo, gBlend), vec3(0.333));
+             straw *= (0.30 + 1.5 * blades) * (0.55 + 0.80 * tuft);
+             float turn = floor(marshNoise(wp * 0.0016) * 3.0) * 0.6 + 0.35;
+             float across = wp.x * cos(turn) + wp.y * sin(turn) + 3.0 * marshNoise(wp * 0.03);
+             float px = fwidth(across);
+             float dug = step(0.42, marshHash(vec2(floor(across / 31.0), turn))) * step(0.3, marshNoise(vec2((wp.y * cos(turn) - wp.x * sin(turn)) * 0.012, floor(across / 31.0) * 7.0)));
+             straw *= 1.0 - 0.55 * dug * (1.0 - smoothstep(0.25, 0.55 + px, abs(fract(across / 31.0) - 0.5) * 31.0)) * min(1.0, 1.2 / (0.6 + px));
+             realGrass = mix(realGrass, straw, marsh);
+           }
+           wUrban = clamp(max(mask.b, satPaved * 0.42 * (1.0 - marsh)), 0.0, 1.0) * (1.0 - wSand);
            wGrass = max(0.0, 1.0 - wSand - wUrban);
 
            // Smooth coastal wet-sand darkening as beach slopes down toward the Atlantic waterline
-           sandDamp = wSand * smoothstep(1.25, 0.02, vGroundWorld.y);
+           sandDamp = wSand * smoothstep(0.62, 0.04, vGroundWorld.y + (edgeNoise + clumpField - 0.5) * 0.10);
            realSand = mix(realSand, realSand * vec3(0.55, 0.51, 0.45), sandDamp * 0.85);
 
            diffuseColor.rgb = realSand * wSand + realGrass * wGrass + realUrban * wUrban;
@@ -5206,7 +5197,7 @@ export async function buildRevereWorld(
       );
   };
   // 3D Real-World Revere Topography Mesh (USGS 3DEP DEM: sea-level Revere Beach -> 28m Beachmont Hill -> 56m West Revere / Overlook Ridge!)
-  const terrainGeom = buildTerrainGeometry(worldW, worldD);
+  const { geometry: terrainGeom, heightAt: drawnGround } = buildTerrainGeometry(worldW, worldD);
   const aerialGround = new THREE.Mesh(terrainGeom, aerialGroundMat);
   aerialGround.receiveShadow = true;
   group.add(aerialGround);
@@ -5272,31 +5263,10 @@ export async function buildRevereWorld(
   );
   group.add(westSkirt);
 
-  // Build curving ocean ribbon east of Revere's actual shoreline (extends slightly inland under sloping sand so waterline meets seamlessly!)
-  const oceanShader = createOceanShaderMaterial();
-  oceanShader.uniforms.uShoreX.value = worldW / 2 - 40;
-  const oceanBuf = createBuffers();
-  const coastSteps = 44;
-  const zMin = -worldD * 0.5 - 2400;
-  const zMax = worldD * 0.5 + 2400;
-  const oceanEastX = worldW * 0.5 + 5200;
-  for (let i = 0; i < coastSteps; i++) {
-    const za = zMin + ((zMax - zMin) * i) / coastSteps;
-    const zb = zMin + ((zMax - zMin) * (i + 1)) / coastSteps;
-    const xa = getCoastXAtZ(za) - 10;
-    const xb = getCoastXAtZ(zb) - 10;
-    const base = oceanBuf.positions.length / 3;
-    oceanBuf.positions.push(
-      xa, -0.14, za,
-      oceanEastX, -0.14, za,
-      oceanEastX, -0.14, zb,
-      xb, -0.14, zb
-    );
-    oceanBuf.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-    oceanBuf.uvs.push(0, i, 1, i, 1, i + 1, 0, i + 1);
-    oceanBuf.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
-  }
-  const oceanMesh = new THREE.Mesh(finalizeGeometry(oceanBuf, true), oceanShader.material);
+  // The sea meets the beach along the real shoreline. The sand slopes under it, so the edge is where they cross.
+  const oceanShader = createOceanShaderMaterial(shoreTexture(), new THREE.Vector2(worldW, worldD));
+  const oceanMesh = new THREE.Mesh(seaSurface(), oceanShader.material);
+  oceanMesh.position.y = SEA_LEVEL;
   group.add(oceanMesh);
 
   await stage(
@@ -5740,6 +5710,9 @@ export async function buildRevereWorld(
         return t.y + 0.095;
       }
     }
+    const ground = getTerrainHeight(x, z);
+    const wade = wadeDepth(x, z, ground);
+    if (wade > 0) return ground - wade;
     const lot = lotRise(x, z);
     return lot === null ? standAt(x, z, roadGrid) : Math.max(getTerrainHeight(x, z) + lot, standAt(x, z, roadGrid));
   };
@@ -5764,6 +5737,7 @@ export async function buildRevereWorld(
   const isGrassTurf = (x: number, z: number): boolean =>
     isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);
   // Every tree stands where the state's canopy map shows one
+  buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
   buildMappedTrees(group, chunkMgr, windTimeUniform, mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1)));
   await nextPaint();
   const groundDetails = buildNaturalGroundDetails(group, {
@@ -5775,6 +5749,7 @@ export async function buildRevereWorld(
     isInsideParkingLot: (x, z) =>
       lots.isInsideLot(x, z) || isPavedYard(x, z) || collider.touches(x, z, 9),
     isGrassAt: isGrassTurf,
+    isMarshAt,
   });
   await stage(86, 'Adding the finishing touches…');
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
@@ -5875,8 +5850,8 @@ export async function buildRevereWorld(
     } else {
       lampGlowMaterial.color.setHex(0x7c8690);
       lampPoolMat.opacity = 0.0;
-      oceanShader.uniforms.uDeepColor.value.setHex(0x073b61);
-      oceanShader.uniforms.uShallowColor.value.setHex(0x1c7d8f);
+      oceanShader.uniforms.uDeepColor.value.setHex(0x0f3b47);
+      oceanShader.uniforms.uShallowColor.value.setHex(0x3a6b68);
       oceanShader.uniforms.uSkyColor.value.setHex(0x9ecae8);
       oceanShader.uniforms.uSunColor.value.setHex(0xfff2da);
       oceanShader.uniforms.uSunDir.value.set(255, 210, 175).normalize();
