@@ -3,8 +3,9 @@ import { BuiltTennisCourt } from './parksAndCourts';
 import { DrivingAudio } from './audio';
 import { CameraTargetOverride } from './cameraRig';
 import { OnFootInputs, PlayerOnFoot } from './playerOnFoot';
-import { pickLocomotion } from './locomotion';
-import { HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
+import { pickGuardStep, pickLocomotion } from './locomotion';
+import { HumanAnimClipName, RiggedHumanActor } from './humanCharacter';
+import { GRIP_ANGLE, READY_TO_HIT, StrokeName } from './tennisStrokes';
 import { readBest, saveChoice } from './savedChoice';
 
 export type TennisDifficulty = 'rally' | 'casual' | 'pro';
@@ -46,6 +47,59 @@ const BALL_RADIUS = 0.068; // Slightly oversized optic yellow for crisp 3D visib
 const DOUBLES_ALLEY_W = 1.37; // Exact ITF doubles alley width painted in parksAndCourts.ts
 const SERVICE_LINE_X = 6.40;  // Exact ITF service line distance from net painted in parksAndCourts.ts
 const _tennisHandScratch = new THREE.Vector3();
+/** Where the body wants the ball: this far in front of the feet and out to the side. */
+const HIT_AHEAD_M = 0.5;
+const HIT_ASIDE_M = 0.85;
+/** Seconds from the hit to the end of the follow-through. */
+const FOLLOW_S = 0.46;
+/** A serve: how long after the start the ball leaves the hand, and how long the swing up to it takes. */
+const TOSS_RELEASE_S = 0.27;
+const SERVE_SWING_S = 0.17;
+const AI_SERVE_S = 0.85;
+/** The body follows a pose about this much later, so swings start that much early. */
+const BODY_LAG_S = 0.045;
+
+/** Puts the racket in the right hand at the angle the strokes expect. */
+function gripRacket(racket: THREE.Group): void {
+  const alongX = Math.sin(GRIP_ANGLE);
+  const alongY = Math.cos(GRIP_ANGLE);
+  racket.position.set(-alongX * 0.07, 0.085 - alongY * 0.07, 0.035);
+  racket.rotation.set(0, 0, Math.PI - GRIP_ANGLE);
+}
+
+/** One player's stroke, from the take-back through the hit to the finish. */
+interface Swing {
+  name: StrokeName;
+  /** Point in the stroke, see tennisStrokes.ts. */
+  t: number;
+  /** Seconds until the strings meet the ball, or 0 when no hit is under way. */
+  toHit: number;
+  toHitTotal: number;
+  from: number;
+  follow: number;
+  followTotal: number;
+  /** The hit seen from the player's feet: right, up, minus forward. */
+  ball: [number, number, number];
+  hasBall: boolean;
+  stretch: number;
+  onHit: (() => void) | null;
+}
+
+const newSwing = (): Swing => ({
+  name: 'forehand', t: 0, toHit: 0, toHitTotal: 0, from: 0, follow: 0, followTotal: FOLLOW_S,
+  ball: [0, 0, 0], hasBall: false, stretch: 0, onHit: null,
+});
+
+/** Where a tossed ball is `clock` seconds into the serve, once it has left the hand. */
+function tossHeight(clock: number): number {
+  const t = clock - TOSS_RELEASE_S;
+  return 1.74 + 4.1 * t - 0.5 * 9.81 * t * t;
+}
+
+/** How far into the serve stroke the player is while tossing. */
+function tossStroke(clock: number): number {
+  return READY_TO_HIT.back * Math.min(1, clock / 0.55);
+}
 
 /** First to 6 games by 2, or 7-6 after a tiebreak. */
 function isSetOver(a: number, b: number): boolean {
@@ -245,13 +299,13 @@ export class TennisEngine {
   private avz = 0;
   private aiStride = 0;
   private aiSwingTimer = 0;
-  private aiSwingSide: 1 | -1 = 1;
-  private aiServeAnimTimer = 0;
   private aiServeTimer = 0;
   private playerSwingTimer = 0;
   private playerSwingSide: 1 | -1 = 1; // 1 forehand, -1 backhand
   private playerSwingStyle: ShotStyle = 'topspin';
-  private playerServeAnimTimer = 0;
+  private swing = newSwing();
+  private aiSwing = newSwing();
+  private serveClock = 0;
   private lungeTimer = 0;
   private lungeCooldown = 0;
   private lungeVx = 0;
@@ -331,8 +385,7 @@ export class TennisEngine {
     player.rig.rightArmPivot.add(this.playerRacket);
 
     this.playerGlbRacket = buildTennisRacket(0x2563eb);
-    this.playerGlbRacket.position.set(0, 0.08, 0.03);
-    this.playerGlbRacket.rotation.set(Math.PI * 0.52, 0, Math.PI);
+    gripRacket(this.playerGlbRacket);
     this.playerGlbRacket.visible = false;
     player.humanActor.attachToRightHand(this.playerGlbRacket);
 
@@ -352,8 +405,7 @@ export class TennisEngine {
       'kit_tennis'
     );
     const aiGlbRacket = buildTennisRacket(0x16a34a);
-    aiGlbRacket.position.set(0, 0.08, 0.03);
-    aiGlbRacket.rotation.set(Math.PI * 0.52, 0, Math.PI);
+    gripRacket(aiGlbRacket);
     this.aiHumanActor.attachToRightHand(aiGlbRacket);
     this.aiRig.root.add(this.aiHumanActor.container);
     scene.add(this.aiRig.root);
@@ -581,6 +633,9 @@ export class TennisEngine {
     this.ballMesh.visible = true;
     this.ballShadow.visible = true;
     this.bounceMarker.visible = false;
+    this.serveClock = 0;
+    this.restSwing(this.swing);
+    this.restSwing(this.aiSwing);
 
     if (this.server === 'player' || this.difficulty === 'rally') {
       this.phase = 'serve_ready';
@@ -593,7 +648,7 @@ export class TennisEngine {
       this.ballSpin = 0;
     } else {
       this.phase = 'serve_toss';
-      this.aiServeTimer = 0.85;
+      this.aiServeTimer = AI_SERVE_S;
       this.blx = this.alx - 0.45;
       this.by = 1.25;
       this.blz = this.alz;
@@ -630,20 +685,22 @@ export class TennisEngine {
       spin = 0.30;
     }
 
-    const flightT = Math.max(0.55, dist / Math.max(6.2, speedHoriz));
+    let flightT = Math.max(0.55, dist / Math.max(6.2, speedHoriz));
     const effectiveG = TENNIS_GRAVITY + spin * 2.15;
     // Solve vertical velocity to reach ground (y = COURT_FLOOR_Y + BALL_RADIUS) at flightT
-    let vy = (COURT_FLOOR_Y + BALL_RADIUS - this.by + 0.5 * effectiveG * flightT * flightT) / flightT;
+    const vyFor = (t: number): number => (COURT_FLOOR_Y + BALL_RADIUS - this.by + 0.5 * effectiveG * t * t) / t;
+    let vy = vyFor(flightT);
     if (style === 'lob') {
       vy = Math.max(vy, 8.6);
     }
 
-    // Ensure non-overhit normal shots clear the net unless very weak/late
+    // A normal shot that would catch the net gets more air under it, and still lands where it was aimed
     if (!isServe && style !== 'lob' && power > 0.2) {
-      const tNet = Math.abs(this.blx) / Math.max(1, Math.abs(targetLx - this.blx)) * flightT;
-      const yAtNet = this.by + vy * tNet - 0.5 * effectiveG * tNet * tNet;
-      if (yAtNet < NET_HEIGHT + 0.24) {
-        vy += (NET_HEIGHT + 0.28 - yAtNet) / Math.max(0.15, tNet);
+      const share = Math.abs(this.blx) / Math.max(1, Math.abs(targetLx - this.blx));
+      const heightAtNet = (): number => this.by + vy * share * flightT - 0.5 * effectiveG * (share * flightT) ** 2;
+      while (heightAtNet() < NET_HEIGHT + 0.26 && flightT < 2.2) {
+        flightT += 0.02;
+        vy = vyFor(flightT);
       }
     }
 
@@ -784,6 +841,127 @@ export class TennisEngine {
     };
   }
 
+  /**
+   * Follows the ball until it comes level with a player's hitting zone, or until just before it
+   * would bounce twice. Same physics as the real ball, in bigger steps.
+   */
+  private meetBall(planeX: number, maxT: number): { t: number; x: number; y: number; z: number } {
+    const step = 1 / 120;
+    const dir = Math.sign(this.bvx) || 1;
+    const floor = COURT_FLOOR_Y + BALL_RADIUS;
+    let { blx: x, by: y, blz: z, bvx: vx, bvy: vy, bvz: vz, ballSpin: spin, bouncesSinceHit: bounces } = this;
+    let t = 0;
+    // A ball that has just bounced may come a little closer, so it can rise off the ankles first
+    while (t < maxT && ((x - planeX) * dir < 0 || (y < 0.75 && vy > 0 && (x - planeX) * dir < 0.55))) {
+      const g = TENNIS_GRAVITY + spin * 2.15;
+      const nextY = y + vy * step - 0.5 * g * step * step;
+      if (nextY <= floor) {
+        if (bounces >= 1) break;
+        bounces++;
+        vy = Math.abs(vy) * (spin < 0 ? 0.64 : 0.74);
+        vx *= spin > 0 ? 1.03 : 0.92;
+        vz *= 0.94;
+        spin *= 0.55;
+        y = floor;
+      } else {
+        // On its way down for the second time and already at the ankles: take it now
+        if (bounces >= 1 && vy < 0 && nextY < 0.32) break;
+        y = nextY;
+        vy -= g * step;
+      }
+      x += vx * step;
+      z += vz * step;
+      t += step;
+    }
+    return { t: Math.max(0.05, t), x, y, z };
+  }
+
+  /** Where the opponent stands to hit a ball that passes at `z`: on the nearer side of it, a bit more often for a forehand. */
+  private besideBall(z: number): number {
+    // His right is toward -Z
+    return this.alz > z - 0.35 ? z + HIT_ASIDE_M : z - HIT_ASIDE_M;
+  }
+
+  private topspinSide(side: 1 | -1, slice: boolean): StrokeName {
+    if (side >= 0) return slice ? 'chop' : 'forehand';
+    return slice ? 'slice' : 'backhand';
+  }
+
+  /** Holds the ball in the left hand, then tosses it up in front of the hitting shoulder. `dir` is 1 for the player's side. */
+  private placeServeBall(
+    c: BuiltTennisCourt,
+    who: RiggedHumanActor,
+    clock: number,
+    lx: number,
+    lz: number,
+    dir: 1 | -1
+  ): void {
+    const u = THREE.MathUtils.clamp((clock - TOSS_RELEASE_S) / 0.4, 0, 1);
+    // Straight from the hand at release to just in front of the right shoulder
+    const tossX = lx + dir * (0.5 - 0.08 * u);
+    const tossZ = lz + dir * (-0.14 + 0.38 * u);
+    if (clock <= TOSS_RELEASE_S && who.getHandWorldPosition('left', _tennisHandScratch)) {
+      const hand = this.worldToLocal(c, _tennisHandScratch.x, _tennisHandScratch.z);
+      const letGo = THREE.MathUtils.smoothstep(clock, TOSS_RELEASE_S - 0.08, TOSS_RELEASE_S);
+      this.blx = THREE.MathUtils.lerp(hand.lx + dir * 0.06, tossX, letGo);
+      this.blz = THREE.MathUtils.lerp(hand.lz, tossZ, letGo);
+      this.by = THREE.MathUtils.lerp(_tennisHandScratch.y - c.y + 0.09, tossHeight(TOSS_RELEASE_S), letGo);
+      return;
+    }
+    this.blx = tossX;
+    this.blz = tossZ;
+    this.by = clock <= TOSS_RELEASE_S ? 1.15 : Math.max(1, tossHeight(clock));
+  }
+
+  /** Starts swinging at a ball that will be met in `t` seconds, `right` and `ahead` meters from the feet. */
+  private startSwing(w: Swing, t: number, right: number, up: number, ahead: number, slice: boolean, onHit: () => void): void {
+    w.name = up > 1.85 ? 'serve' : this.topspinSide(right >= 0 ? 1 : -1, slice);
+    w.from = Math.max(w.t, READY_TO_HIT.back * 0.8);
+    w.toHit = w.toHitTotal = t;
+    w.follow = 0;
+    this.aimSwing(w, right, up, ahead);
+    w.onHit = onHit;
+  }
+
+  private aimSwing(w: Swing, right: number, up: number, ahead: number): void {
+    w.ball[0] = right;
+    w.ball[1] = up;
+    w.ball[2] = -ahead;
+    w.hasBall = true;
+    w.stretch = THREE.MathUtils.clamp((Math.abs(right) - 1.25) / 1.1, 0, 1);
+  }
+
+  /** Moves a stroke along, and calls `onHit` when the strings meet the ball. */
+  private advanceSwing(w: Swing, dt: number): void {
+    if (w.toHit > 0) {
+      w.toHit = Math.max(0, w.toHit - dt);
+      const u = 1 - Math.max(0, w.toHit - BODY_LAG_S) / w.toHitTotal;
+      w.t = w.from + (READY_TO_HIT.hit - w.from) * u * u * (1.6 - 0.6 * u);
+      if (w.toHit === 0) {
+        w.t = READY_TO_HIT.hit;
+        w.follow = w.followTotal;
+        const hit = w.onHit;
+        w.onHit = null;
+        hit?.();
+      }
+    } else if (w.follow > 0) {
+      w.follow = Math.max(0, w.follow - dt);
+      const left = w.follow / w.followTotal;
+      w.t = 1 - (1 - READY_TO_HIT.hit) * Math.pow(left, 1.7);
+      if (w.follow === 0) this.restSwing(w);
+    }
+  }
+
+  private restSwing(w: Swing): void {
+    w.t = 0;
+    w.toHit = 0;
+    w.follow = 0;
+    w.followTotal = FOLLOW_S;
+    w.hasBall = false;
+    w.stretch = 0;
+    w.onHit = null;
+  }
+
   public getCameraOverride(): CameraTargetOverride | null {
     if (!this.activeCourt || !this.playerRef.active) return null;
     if (!this.camSmoothInit) {
@@ -847,7 +1025,6 @@ export class TennisEngine {
 
     if (this.lungeTimer > 0) this.lungeTimer = Math.max(0, this.lungeTimer - dt);
     if (this.lungeCooldown > 0) this.lungeCooldown = Math.max(0, this.lungeCooldown - dt);
-    if (this.playerServeAnimTimer > 0) this.playerServeAnimTimer = Math.max(0, this.playerServeAnimTimer - dt);
 
     if (found && found !== this.activeCourt) {
       this.activeCourt = found;
@@ -922,14 +1099,7 @@ export class TennisEngine {
       this.plx = -(halfLen - 0.45);
       this.blx = this.plx + 0.42;
       this.blz = this.plz - 0.24;
-      if (this.charging && this.chargePower < 0.65 && player.humanActor.getHandWorldPosition('left', _tennisHandScratch)) {
-        const localHand = this.worldToLocal(c, _tennisHandScratch.x, _tennisHandScratch.z);
-        this.blx = localHand.lx;
-        this.blz = localHand.lz;
-        this.by = Math.max(1.05, _tennisHandScratch.y - courtY + 0.08 + Math.max(0, this.chargePower - 0.35) * 2.2);
-      } else {
-        this.by = 1.12 + (this.charging ? this.chargePower * 1.25 : 0);
-      }
+      this.placeServeBall(c, player.humanActor, this.serveClock, this.plx, this.plz, 1);
     } else if (this.lungeTimer > 0) {
       this.plx = Math.min(-0.65, this.plx + this.lungeVx * dt);
       this.plz = THREE.MathUtils.clamp(this.plz + this.lungeVz * dt, -(halfWid + 1.8), halfWid + 1.8);
@@ -942,7 +1112,9 @@ export class TennisEngine {
       if (this.phase === 'rally' && this.charging && this.bvx < -0.5 && this.blx < 3.5) {
         const pred = this.predictLanding();
         const aimBx = pred && pred.lx < -0.7 ? THREE.MathUtils.clamp(pred.lx - 0.55, -(halfLen + 0.6), -0.85) : this.blx - 0.45;
-        const aimBz = pred && pred.lx < -0.7 ? pred.lz : this.blz;
+        // Line up beside the ball, not behind it
+        const ballZ = pred && pred.lx < -0.7 ? pred.lz : this.blz;
+        const aimBz = ballZ - (ballZ >= this.plz ? HIT_ASIDE_M : -HIT_ASIDE_M);
         const dxB = aimBx - this.plx;
         const dzB = aimBz - this.plz;
         const distAssist = Math.hypot(dxB, dzB);
@@ -959,6 +1131,16 @@ export class TennisEngine {
       this.pvz += (targetVz - this.pvz) * alpha;
       this.plx = Math.min(-0.65, this.plx + this.pvx * dt);
       this.plz += this.pvz * dt;
+    }
+
+    if (this.phase === 'rally' && this.swing.toHit > 0) {
+      // Last steps: get the ball to the comfortable distance at the side
+      const off = this.swing.ball[0];
+      const want = off - Math.sign(off || 1) * HIT_ASIDE_M;
+      const move = THREE.MathUtils.clamp((want * dt) / Math.max(dt, this.swing.toHit), -6.5 * dt, 6.5 * dt);
+      this.plz += move;
+      this.swing.ball[0] -= move + this.pvz * dt;
+      this.swing.ball[2] += this.pvx * dt;
     }
 
     const playerMoveSpeed = Math.hypot(this.pvx, this.pvz);
@@ -1019,51 +1201,36 @@ export class TennisEngine {
       player.rig.rightArmPivot.rotation.z *= 0.82;
     }
 
-    const incomingSide: 1 | -1 = this.blz >= this.plz ? 1 : -1;
-    let pAnim: HumanAnimClipName = 'idle';
-    let pAnimSpeed = 1.35;
-    let pPose: SportsPoseMode = 'tennis_ready';
-    let pPhase = 0;
-    let pSide: 1 | -1 = this.playerSwingSide;
-    if (this.lungeTimer > 0) {
-      pAnim = 'run';
-      pPose = 'tennis_lunge';
-      pSide = incomingSide;
-    } else {
-      // Player is on -X side facing the +X net, so +Z is to the right
-      ({ anim: pAnim, animSpeed: pAnimSpeed } = pickLocomotion(this.pvx, this.pvz, this.playerLocoAnim));
+    // Player is on -X side facing the +X net, so +Z is to the right
+    let steps = pickLocomotion(this.pvx, this.pvz, this.playerLocoAnim);
+    this.playerLocoAnim = steps.anim;
+    if (player.humanActor.canSidestep) steps = pickGuardStep(steps, Math.abs(this.pvz));
+    this.advanceSwing(this.swing, dt);
+    if (this.phase === 'serve_ready' && this.swing.toHit === 0) {
+      if (this.charging) {
+        this.swing.name = 'serve';
+        this.swing.t = tossStroke(this.serveClock);
+      }
+    } else if (this.phase === 'rally' && this.charging && this.swing.toHit === 0 && this.swing.follow === 0) {
+      // Take the racket back on the side the ball is coming to
+      const meet = this.bvx < -0.5 ? this.meetBall(this.plx + HIT_AHEAD_M, 1.6) : null;
+      const right = meet ? meet.z - this.plz : 1;
+      const side: 1 | -1 = right > 0.25 ? 1 : right < -0.25 ? -1 : this.swing.name === 'backhand' || this.swing.name === 'slice' ? -1 : 1;
+      this.swing.name = this.topspinSide(side, this.activeChargeStyle === 'slice');
+      this.swing.hasBall = false;
+      this.swing.t = Math.min(READY_TO_HIT.back, this.swing.t + dt * 1.5);
+    } else if (this.phase !== 'serve_ready' && this.swing.toHit === 0 && this.swing.follow === 0) {
+      this.swing.t = Math.max(0, this.swing.t - dt * 2);
     }
-    this.playerLocoAnim = pAnim;
-    if (this.playerServeAnimTimer > 0) {
-      pPose = 'tennis_serve';
-      pPhase = 0.52 + (1 - this.playerServeAnimTimer / 0.36) * 0.48;
-      pSide = 1;
-    } else if (this.phase === 'serve_ready' && this.charging) {
-      pPose = 'tennis_serve';
-      pPhase = this.chargePower * 0.52;
-      pSide = 1;
-    } else if (this.playerSwingTimer > 0) {
-      pPose =
-        this.playerSwingStyle === 'slice'
-          ? 'tennis_slice'
-          : this.playerSwingSide >= 0
-          ? 'tennis_forehand'
-          : 'tennis_backhand';
-      pPhase = 1 - this.playerSwingTimer / 0.32;
-      pSide = this.playerSwingSide;
-    } else if (this.charging) {
-      pPose = 'tennis_charge';
-      pSide = incomingSide;
-    } else {
-      pPhase = performance.now() * 0.001;
-    }
+    const striking = this.swing.t > 0 || (this.phase === 'serve_ready' && this.charging);
     player.setExternalSportsPose({
-      anim: pAnim,
-      animSpeed: pAnimSpeed,
-      sportsPose: pPose,
-      posePhase: pPhase,
-      posePower: this.chargePower,
-      poseSide: pSide,
+      anim: this.lungeTimer > 0 ? 'run' : steps.anim,
+      animSpeed: this.lungeTimer > 0 ? 1.35 : steps.animSpeed,
+      sportsPose: striking ? 'tennis_stroke' : 'tennis_ready',
+      posePhase: striking ? this.swing.t : performance.now() * 0.001,
+      stroke: this.swing.name,
+      strikePoint: this.swing.hasBall ? this.swing.ball : null,
+      stretch: Math.max(this.swing.stretch, this.lungeTimer > 0 ? 0.8 : 0),
     });
 
     // 2. Simplified Tennis Shot Selector:
@@ -1128,13 +1295,17 @@ export class TennisEngine {
       );
       updateAimReticleStyle(style, this.chargePower);
 
-      if (swingPressed) {
+      const serving = this.swing.toHit > 0;
+      if (serving) this.serveClock += dt;
+      if (swingPressed && !serving) {
         this.charging = true;
+        this.serveClock = 0;
         this.activeChargeStyle = specialJustDown ? liveFinesseStyle : 'topspin';
         this.chargePower = 0;
         this.meterFeedbackTimer = 0;
       }
       if (this.charging) {
+        this.serveClock += dt;
         this.chargePower = Math.min(1, this.chargePower + dt * 1.12);
         updateAimReticleStyle(this.activeChargeStyle, this.chargePower);
         if (swingReleased || this.chargePower >= 1) {
@@ -1142,23 +1313,24 @@ export class TennisEngine {
           const sweet = inGreen ? 1.0 : Math.max(0, 1 - Math.abs(this.chargePower - 0.74) * 2.1);
           const power = THREE.MathUtils.clamp(0.46 + sweet * 0.54, 0.34, 1.0);
           const serveSpread = inGreen ? 0 : (1 - sweet) * 0.55 * (Math.random() - 0.5);
-          this.playerSwingTimer = 0.32;
-          this.playerServeAnimTimer = 0.36;
           this.playerSwingSide = 1;
           this.playerSwingStyle = this.activeChargeStyle === 'slice' ? 'slice' : 'topspin';
-          this.by = 2.25;
           this.recordMeterFeedback(this.chargePower, 'SERVE');
           if (inGreen) {
             this.setCallout('⚡ PERFECT POWER SERVE!', '#4ade80', 1.15);
           }
-          this.launchTennisBall(
-            this.aimLx + (this.chargePower > 0.96 ? 1.1 : 0),
-            this.aimLz + serveSpread,
-            this.playerSwingStyle,
-            power,
-            'player',
-            true
-          );
+          const serveX = this.aimLx + (this.chargePower > 0.96 ? 1.1 : 0);
+          const serveZ = this.aimLz + serveSpread;
+          // The racket still has to come up to the ball, and a tapped serve needs its toss first
+          const wait = SERVE_SWING_S + Math.max(0, TOSS_RELEASE_S + 0.24 - this.serveClock);
+          const hitY = THREE.MathUtils.clamp(tossHeight(this.serveClock + wait), 2.05, 2.5);
+          this.swing.t = tossStroke(this.serveClock);
+          this.startSwing(this.swing, wait, 0.24, hitY, 0.42, false, () => {
+            this.playerSwingTimer = 0.32;
+            this.by = hitY;
+            this.launchTennisBall(serveX, serveZ, this.playerSwingStyle, power, 'player', true);
+          });
+          this.swing.followTotal = 0.56;
           this.charging = false;
           this.chargePower = 0;
           this.aimReticle.visible = false;
@@ -1167,10 +1339,10 @@ export class TennisEngine {
     } else if (this.phase === 'serve_toss') {
       // AI serves cleanly into the legal diagonal service box!
       this.aiServeTimer -= dt;
-      this.by = 1.2 + Math.sin(Math.max(0, 1 - this.aiServeTimer / 0.85) * Math.PI) * 1.25;
+      const aiClock = AI_SERVE_S - this.aiServeTimer;
+      this.placeServeBall(c, this.aiHumanActor, aiClock, this.alx, this.alz, -1);
       if (this.aiServeTimer <= 0) {
         this.aiSwingTimer = 0.34;
-        this.aiServeAnimTimer = 0.42;
         const aiSrvMinZ = this.serveSide > 0 ? 0.45 : -(singlesHalfW - 0.45);
         const aiSrvMaxZ = this.serveSide > 0 ? singlesHalfW - 0.45 : -0.45;
         const targetZ = THREE.MathUtils.lerp(aiSrvMinZ, aiSrvMaxZ, 0.25 + Math.random() * 0.55);
@@ -1251,6 +1423,7 @@ export class TennisEngine {
       const reachRadius = this.lungeTimer > 0 ? 4.2 : 3.25;
       const canStrike =
         ballComingToPlayer &&
+        this.swing.toHit === 0 &&
         this.blx < 0.25 &&
         distToBall < reachRadius &&
         this.by < 2.9 &&
@@ -1283,10 +1456,7 @@ export class TennisEngine {
           ? THREE.MathUtils.clamp(0.76 + (0.86 - Math.abs(rawPower - 0.74)) * 0.22, 0.74, 0.98)
           : THREE.MathUtils.clamp(rawPower, 0.36, 0.94);
 
-        this.playerSwingSide = this.blz >= this.plz ? 1 : -1;
         this.playerSwingStyle = shotStyle;
-        this.playerSwingTimer = 0.32;
-        this.rallyCount++;
 
         // Exact placement to your aim reticle (zero scatter on green/good timing, tiny scatter if very off!)
         const timingScatter = inGreen ? 0 : Math.max(0, Math.abs(rawPower - 0.74) - 0.16) * 0.9;
@@ -1315,7 +1485,18 @@ export class TennisEngine {
             this.setCallout('⚡ PERFECT TOPSPIN!', '#4ade80', 1.0);
           }
         }
-        this.launchTennisBall(targetX, targetZ, shotStyle, power, 'player', false);
+        // The shot is decided now; the ball leaves when it reaches the strings
+        const meet = this.meetBall(this.plx + HIT_AHEAD_M, 0.42);
+        this.playerSwingSide = meet.z >= this.plz ? 1 : -1;
+        this.startSwing(
+          this.swing, meet.t, meet.z - this.plz, meet.y, meet.x - this.plx, shotStyle === 'slice',
+          () => {
+            if (this.phase !== 'rally') return;
+            this.playerSwingTimer = 0.32;
+            this.rallyCount++;
+            this.launchTennisBall(targetX, targetZ, shotStyle, power, 'player', false);
+          }
+        );
         this.charging = false;
         this.chargePower = 0;
         this.swingBufferTimer = 0;
@@ -1544,11 +1725,17 @@ export class TennisEngine {
       const pred = this.predictLanding();
       if (pred && pred.lx > 0) {
         targetLx = THREE.MathUtils.clamp(pred.lx + 0.85, 2.2, halfLen + 0.9);
-        targetLz = THREE.MathUtils.clamp(pred.lz, -(halfWid - 0.3), halfWid - 0.3);
+        targetLz = THREE.MathUtils.clamp(this.besideBall(pred.lz), -(halfWid + 0.4), halfWid + 0.4);
       } else {
         targetLx = THREE.MathUtils.clamp(this.blx, 2.2, halfLen + 0.8);
-        targetLz = THREE.MathUtils.clamp(this.blz, -(halfWid - 0.3), halfWid - 0.3);
+        targetLz = THREE.MathUtils.clamp(this.besideBall(this.blz), -(halfWid + 0.4), halfWid + 0.4);
       }
+    }
+
+    if (this.phase === 'serve_toss') {
+      // Stand still to serve
+      targetLx = this.alx;
+      targetLz = this.alz;
     }
 
     const aiSpeed = this.difficulty === 'pro' ? 7.4 : this.difficulty === 'casual' ? 5.6 : 6.4;
@@ -1565,13 +1752,10 @@ export class TennisEngine {
     const moveRate = Math.hypot(this.avx, this.avz);
 
     // AI Return Strike!
-    if (this.phase === 'rally' && this.bvx > 0.5 && this.blx > 0.3 && this.bouncesSinceHit <= 1) {
+    if (this.phase === 'rally' && this.bvx > 0.5 && this.blx > 0.3 && this.bouncesSinceHit <= 1 && this.aiSwing.toHit === 0) {
       const distBall = Math.hypot(this.blx - this.alx, this.blz - this.alz);
       const reach = this.difficulty === 'pro' ? 2.55 : this.difficulty === 'rally' ? 2.95 : 2.15;
       if (distBall < reach && this.by < 2.65 && (this.bouncesSinceHit >= 1 || this.blx > this.alx - 0.6)) {
-        this.aiSwingTimer = 0.34;
-        this.aiSwingSide = this.blz <= this.alz ? 1 : -1;
-        this.rallyCount++;
         // How much trouble the shot gave the AI: reaching, running, pace, and a low slice
         const strain = THREE.MathUtils.clamp(
           0.4 * (distBall / reach) ** 2 +
@@ -1612,14 +1796,22 @@ export class TennisEngine {
             retPower = 0.64 + Math.random() * 0.18;
           }
         }
-        this.launchTennisBall(retX, retZ, retStyle, retPower, 'ai', false);
-        // Rally mode is for practice, so the AI keeps the ball in play there
-        if (this.difficulty !== 'rally') {
-          const [steady, pressured] = this.difficulty === 'pro' ? [0.02, 0.5] : [0.05, 0.65];
-          if (Math.random() < steady + pressured * strain * strain) {
-            this.spoilAiShot(halfLen, Math.max(2.6, halfWid - DOUBLES_ALLEY_W));
+        // As with the player, the ball leaves when it reaches the strings
+        const meet = this.meetBall(this.alx - HIT_AHEAD_M, 0.42);
+        this.startSwing(this.aiSwing, meet.t, this.alz - meet.z, meet.y, this.alx - meet.x, retStyle === 'slice', () => {
+          if (this.phase !== 'rally') return;
+          this.aiSwingTimer = 0.34;
+          this.rallyCount++;
+          this.launchTennisBall(retX, retZ, retStyle, retPower, 'ai', false);
+          // Rally mode is for practice, so the AI keeps the ball in play there
+          if (this.difficulty !== 'rally') {
+            // Long balls are left to bounce out now, so every miss costs a point and he misses less often
+            const [steady, pressured] = this.difficulty === 'pro' ? [0.01, 0.2] : [0.03, 0.36];
+            if (Math.random() < steady + pressured * strain * strain) {
+              this.spoilAiShot(halfLen, Math.max(2.6, halfWid - DOUBLES_ALLEY_W));
+            }
           }
-        }
+        });
       }
     }
 
@@ -1627,42 +1819,45 @@ export class TennisEngine {
     if (this.aiSwingTimer > 0) {
       this.aiSwingTimer = Math.max(0, this.aiSwingTimer - dt);
     }
-    if (this.aiServeAnimTimer > 0) {
-      this.aiServeAnimTimer = Math.max(0, this.aiServeAnimTimer - dt);
+    if (this.aiSwing.toHit > 0) {
+      const off = this.aiSwing.ball[0];
+      const want = off - Math.sign(off || 1) * HIT_ASIDE_M;
+      const move = THREE.MathUtils.clamp((want * dt) / Math.max(dt, this.aiSwing.toHit), -6.5 * dt, 6.5 * dt);
+      this.alz -= move;
+      this.aiSwing.ball[0] += this.avz * dt - move;
+      this.aiSwing.ball[2] -= this.avx * dt;
+    }
+    this.advanceSwing(this.aiSwing, dt);
+    const aiW = this.aiSwing;
+    if (this.phase === 'serve_toss') {
+      const aiClock = AI_SERVE_S - this.aiServeTimer;
+      const up = THREE.MathUtils.clamp(1 - (this.aiServeTimer - BODY_LAG_S) / SERVE_SWING_S, 0, 1);
+      aiW.name = 'serve';
+      aiW.t = tossStroke(aiClock) + (READY_TO_HIT.hit - READY_TO_HIT.back) * up * up;
+      aiW.followTotal = aiW.follow = 0.56;
+    } else if (aiW.toHit === 0 && aiW.follow === 0) {
+      const meet = this.phase === 'rally' && this.bvx > 0.5 ? this.meetBall(this.alx - HIT_AHEAD_M, 1.2) : null;
+      if (meet && meet.t < 0.85) {
+        aiW.name = this.topspinSide(meet.z <= this.alz ? 1 : -1, false);
+        aiW.t = Math.min(READY_TO_HIT.back, aiW.t + dt * 1.2);
+      } else {
+        aiW.t = Math.max(0, aiW.t - dt * 2);
+      }
     }
     if (this.aiHumanActor.ready) {
       // AI is on the +X side facing the -X net, so both axes are reversed
-      const steps = pickLocomotion(-this.avx, -this.avz, this.aiLocoAnim);
+      let steps = pickLocomotion(-this.avx, -this.avz, this.aiLocoAnim);
       this.aiLocoAnim = steps.anim;
-      const ballApproachingAi = this.phase === 'rally' && this.bvx > 0.5 && this.blx > 2.0;
-      const aiIncomingSide: 1 | -1 = this.blz <= this.alz ? 1 : -1;
-      let aiPose: SportsPoseMode = 'tennis_ready';
-      let aiPhase = performance.now() * 0.001;
-      let aiSide: 1 | -1 = this.aiSwingSide;
-      if (this.phase === 'serve_toss') {
-        aiPose = 'tennis_serve';
-        aiPhase = THREE.MathUtils.clamp((1 - this.aiServeTimer / 0.85) * 0.54, 0, 0.54);
-        aiSide = 1;
-      } else if (this.aiServeAnimTimer > 0) {
-        aiPose = 'tennis_serve';
-        aiPhase = 0.54 + (1 - this.aiServeAnimTimer / 0.42) * 0.46;
-        aiSide = 1;
-      } else if (this.aiSwingTimer > 0) {
-        aiPose = this.aiSwingSide >= 0 ? 'tennis_forehand' : 'tennis_backhand';
-        aiPhase = 1 - this.aiSwingTimer / 0.34;
-        aiSide = this.aiSwingSide;
-      } else if (ballApproachingAi) {
-        aiPose = 'tennis_charge';
-        aiSide = aiIncomingSide;
-      }
+      if (this.aiHumanActor.canSidestep) steps = pickGuardStep(steps, Math.abs(this.avz));
       this.aiHumanActor.update({
         dt,
         anim: steps.anim,
         animSpeed: steps.animSpeed,
-        sportsPose: aiPose,
-        posePhase: aiPhase,
-        posePower: 0.72,
-        poseSide: aiSide,
+        sportsPose: aiW.t > 0 ? 'tennis_stroke' : 'tennis_ready',
+        posePhase: aiW.t > 0 ? aiW.t : performance.now() * 0.001 + 2,
+        stroke: aiW.name,
+        strikePoint: aiW.hasBall ? aiW.ball : null,
+        stretch: aiW.stretch,
       });
     } else {
       if (moveRate > 0.3) {

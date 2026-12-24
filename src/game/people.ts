@@ -22,6 +22,8 @@ const person = (file: string, shirts?: readonly string[]): PersonLook => ({
 
 export const PEOPLE = {
   // Athletes: more detail, and both shirt and shorts take team colors
+  hooper: person('hooper'),
+  rival: person('rival'),
   kit_guard: person('kit_guard'),
   kit_wing: person('kit_wing'),
   kit_tennis: person('kit_tennis'),

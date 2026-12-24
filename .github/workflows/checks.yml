@@ -55,6 +55,9 @@ jobs:
           path: dist
       - run: pip install --quiet playwright pillow
       - name: Smoke test
+        # [pictures] in the commit message also writes small pictures of the courts into the log
+        env:
+          PICTURES: ${{ contains(github.event.head_commit.message, '[pictures]') && '1' || '' }}
         run: python3 scripts/smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
