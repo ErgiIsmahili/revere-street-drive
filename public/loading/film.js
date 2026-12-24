@@ -11,6 +11,8 @@
  *
  * The clips were filmed in the game itself on 24 December 2026. The drop follows the game's own camera to
  * exactly where the car starts (START_SPOT in src/main.ts), so if that moves, the clips need filming again.
+ * The end of the drop and the last picture (*-street.webp) show the starting car, DEFAULT_CAR in
+ * src/game/carController.ts, so if that changes, they need its picture instead.
  * Talks to src/main.ts through window.revereLoading.
  */
 (() => {

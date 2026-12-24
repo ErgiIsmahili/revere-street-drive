@@ -15,7 +15,8 @@ import {
   TimeOfDay,
 } from './game/cityBuilder';
 import { CarController, CarModelId, DriveInputs } from './game/carController';
-import { mountGarageMenu } from './game/garageMenu';
+import { CAR_BODIES } from './game/carModels';
+import { mountGarageMenu, savedCar } from './game/garageMenu';
 import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
 import { NpcSystem } from './game/npcs';
@@ -371,7 +372,7 @@ async function bootstrap(): Promise<void> {
 
   packShapes(world.group);
 
-  const car = new CarController(scene);
+  const car = new CarController(scene, savedCar());
   car.teleport(startStop.x, startStop.z, startStop.heading);
   world.update(0, 0, startStop.x, startStop.z);
 
@@ -1387,7 +1388,7 @@ async function bootstrap(): Promise<void> {
     },
     getQuality: () => currentQuality,
     setCarModel: (id) => {
-      if (['ferrari458', 'porsche911', 'camry', 'cruiser', 'motorcycle', 'bicycle'].includes(id)) {
+      if (Object.hasOwn(CAR_BODIES, id)) {
         car.setCarModel(id as CarModelId);
         audio.silenceEngine();
       }

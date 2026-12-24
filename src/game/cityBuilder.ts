@@ -5697,7 +5697,7 @@ export async function buildRevereWorld(
   const getWalkSurfaceY = (x: number, z: number, currentY?: number): number => {
     const heroY = heroLandmarks.getWalkSurfaceY(x, z, currentY);
     if (heroY !== null) return heroY;
-    const blY = blueLine.getWalkSurfaceY(x, z);
+    const blY = blueLine.getWalkSurfaceY(x, z, currentY);
     if (blY !== null) return blY;
     for (const c of parksAndCourts.courts) {
       const dx = x - c.x;
