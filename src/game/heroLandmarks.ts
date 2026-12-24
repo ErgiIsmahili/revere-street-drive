@@ -43,6 +43,7 @@ import {
 } from './landmarkBuildings';
 import { buildClockTowerChurch, buildCornerSteepleChurch, buildFuneralHome, buildImmaculateConception, buildOldMeetinghouse, buildOldRectory } from './beachStreet';
 import { buildGarfieldSchool } from './garfieldSchool';
+import { buildUpperBroadway, isUpperBroadway } from './upperBroadway';
 import { buildMillsFireStation, buildMirageHall, buildYachtClub } from './pointOfPines';
 
 /**
@@ -130,7 +131,7 @@ function getHeroKey(b: BuildingData): HeroKey | null {
 
 /** True when the generic OSM extrusion should be skipped (collision is still registered!). */
 export function isHeroLandmarkFootprint(b: BuildingData): boolean {
-  return getHeroKey(b) !== null;
+  return getHeroKey(b) !== null || isUpperBroadway(b);
 }
 
 /**
@@ -1263,6 +1264,7 @@ export function buildRevereHeroLandmarks(
   if (garfield) safe('garfield', () => buildGarfieldSchool(staticGroup, garfield, M));
   const mills = heroBuildings.get('millsfire');
   if (mills) safe('millsfire', () => buildMillsFireStation(staticGroup, mills, M));
+  safe('upper Broadway', () => buildUpperBroadway(staticGroup, M));
   const mirage = heroBuildings.get('mirage');
   if (mirage) safe('mirage', () => buildMirageHall(staticGroup, mirage, M));
 

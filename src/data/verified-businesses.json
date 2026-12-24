@@ -642,6 +642,328 @@
         "f": -0.06
       },
       "notes": "White clapboard clubhouse with a round navy awning, from the city assessor's street photo. The base map had it as an unnamed house."
+    },
+    "522-broadway-gas-canopy": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "522 Broadway",
+        "centroid": [-1275.2, 739.4],
+        "maxDistM": 3
+      },
+      "override": {
+        "bk": "fuel",
+        "h": 4.8,
+        "a": 9,
+        "f": 1.13
+      },
+      "notes": "Yellow gas station canopy in front of the 540 Broadway store, from the city assessor's street photo. The base map had it as a house."
+    },
+    "487-broadway-gas-canopy": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "487 Broadway",
+        "centroid": [-1289.5, 843.9],
+        "maxDistM": 3
+      },
+      "override": {
+        "bk": "fuel",
+        "h": 4.8,
+        "a": 9,
+        "f": -2.0
+      },
+      "notes": "White and orange gas station canopy in front of the 485 Broadway garage, from the city assessor's street photo. The base map had it as a house."
+    },
+    "502-broadway-gas-canopy": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "502 Broadway",
+        "centroid": [-1314.2, 821.5],
+        "maxDistM": 3
+      },
+      "override": {
+        "bk": "fuel",
+        "h": 4.8,
+        "a": 9,
+        "f": 1.13
+      },
+      "notes": "Red gas station canopy in front of the 500 Broadway garage, from the city assessor's street photo. The base map had it as a house."
+    },
+    "540-broadway-station-store": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "520;540 Broadway",
+        "centroid": [-1286.7, 738.1],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 4.1,
+        "a": 1,
+        "f": 1.13
+      },
+      "notes": "One-story gas station store, from the city assessor's street photo. The base map had it as a house."
+    },
+    "485-broadway-garage": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "485 Broadway",
+        "centroid": [-1273.7, 846.0],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 4.5,
+        "a": 1,
+        "f": -2.0
+      },
+      "notes": "One-story yellow garage with three bays, from the city assessor's street photo. The base map had it as a house."
+    },
+    "500-broadway-garage": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "500 Broadway",
+        "centroid": [-1328.4, 811.0],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 5.2,
+        "a": 1,
+        "f": 1.13
+      },
+      "notes": "One-story brick garage with a shingled roof edge, from the city assessor's street photo. The base map had it as a house."
+    },
+    "454-broadway-medical": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "Broadway",
+        "centroid": [-1358.5, 894.1],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 12.3,
+        "a": 1,
+        "f": 1.13
+      },
+      "notes": "Three-story cream and brick medical building with a clock tower at Fernwood Ave, from the city assessor's street photo."
+    },
+    "488-broadway-corner-restaurant": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "488 Broadway",
+        "centroid": [-1331.4, 839.4],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 4.7,
+        "f": 1.13
+      },
+      "notes": "One-story restaurant with its door across the corner of Mountain Ave, from the city assessor's street photo. The base map had it more than twice as tall. The sign in the photo has an earlier or later name, so the map name is kept."
+    },
+    "510-broadway-studio-garage": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "Broadway",
+        "centroid": [-1310.4, 792.5],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 4.9,
+        "a": 1,
+        "f": 1.13
+      },
+      "notes": "One-story hair studio (510) with a brick garage set back beside it (516), from the city assessor's street photo. The base map had one tall apartment block."
+    },
+    "531-broadway-shops": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "531;533;535 Broadway",
+        "centroid": [-1238.4, 772.9],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 5.0,
+        "f": -2.0
+      },
+      "notes": "One-story shops: salmon-painted restaurant on the south half, metal-front shops on the north half, from the city assessor's street photo. The base map had it more than twice as tall."
+    },
+    "509-broadway-apartments": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "509 Broadway",
+        "centroid": [-1253.5, 813.6],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 11.9,
+        "f": -2.0
+      },
+      "notes": "Four-level brown brick apartments with open walkways, from the city assessor's street photo."
+    },
+    "589-broadway-apartments": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "589 Broadway",
+        "centroid": [-1190.5, 647.2],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 11.8,
+        "f": -2.07
+      },
+      "notes": "Four-story brown brick apartments with a round cloth canopy, from the city assessor's street photo."
+    },
+    "551-broadway-salon": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "551;553 Broadway",
+        "centroid": [-1229.7, 722.7],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 5.7,
+        "a": 1,
+        "f": -2.0
+      },
+      "notes": "Gray gabled house behind a flat one-story salon front, from the city assessor's street photo."
+    },
+    "557-broadway-spa": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "557 Broadway",
+        "centroid": [-1226.2, 713.2],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 4.5,
+        "a": 1,
+        "f": -2.0
+      },
+      "notes": "One-story brick shop with a white barred window, from the city assessor's street photo."
+    },
+    "632-broadway-store": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "632 Broadway",
+        "centroid": [-1201.3, 537.7],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 4.2,
+        "a": 1,
+        "f": 1.13
+      },
+      "notes": "One-story convenience store under a light shingled roof edge, from the city assessor's street photo. The base map had it as a house facing the wrong way."
+    },
+    "653-broadway-shop": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "655 Broadway",
+        "centroid": [-1121.3, 489.5],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 4.1,
+        "a": 1,
+        "f": -2.07
+      },
+      "notes": "One-story stucco and stone shop with a three-story house behind, from the city assessor's street photo."
+    },
+    "657-broadway-office": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "657 Broadway",
+        "centroid": [-1107.2, 465.5],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 3.4,
+        "a": 1,
+        "f": -2.07
+      },
+      "notes": "Low gray stucco building with a wide white roof edge, from the city assessor's street photo."
+    },
+    "691-broadway-market": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "691 Broadway",
+        "centroid": [-1088.6, 438.5],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 4.7,
+        "a": 1,
+        "f": -2.07
+      },
+      "notes": "One-story beige stucco market with an orange awning, from the city assessor's street photo. The base map had it as a house."
+    },
+    "701-broadway-corner-market": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "broadway",
+      "match": {
+        "address": "701 Broadway",
+        "centroid": [-1082.7, 418.1],
+        "maxDistM": 3
+      },
+      "override": {
+        "h": 7.3,
+        "a": 1,
+        "f": -2.07
+      },
+      "notes": "Two-story corner market with a shingled roof edge, from the city assessor's street photo. The base map had it as a house."
     }
   }
 }
