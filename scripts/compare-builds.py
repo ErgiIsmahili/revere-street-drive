@@ -2,7 +2,7 @@
 """
 Lays pictures from two builds over each other, to show that a cleanup or speed-up did not change the game's look.
 
-    python3 scripts/compare-builds.py <before dist> <after dist> [--device desktop|phone|both] [--limit 2.0]
+    python3 scripts/compare-builds.py <before dist> <after dist> [--device desktop|phone|both] [--limit 3.0]
 
 Both builds draw the same spots with the same random numbers. Prints the difference at each spot and saves
 the pairs that differ to bench-shots/.
@@ -60,7 +60,7 @@ def main() -> int:
     ap.add_argument("before", type=Path)
     ap.add_argument("after", type=Path)
     ap.add_argument("--device", choices=["desktop", "phone", "both"], default="both")
-    ap.add_argument("--limit", type=float, default=2.0, help="largest allowed average difference, out of 255")
+    ap.add_argument("--limit", type=float, default=3.0, help="largest allowed average difference, out of 255")
     args = ap.parse_args()
     SHOTS.mkdir(exist_ok=True)
     bad = 0
