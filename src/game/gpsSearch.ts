@@ -27,6 +27,8 @@ interface Entry {
   own: number;
   kind: FoundKind;
   what: string;
+  /** The kind of place, cleaned up like the words; empty when `what` is only the part of town. */
+  isA: string;
   x: number;
   z: number;
 }
@@ -127,7 +129,7 @@ function fit(entry: Entry, typed: string[], spelling = true): number {
     score += best;
   }
   // The very thing: "library" is the library before it is Library Street
-  if (searchWords(entry.what).join(' ') === typed.join(' ')) score += 6 * typed.length;
+  if (entry.isA === typed.join(' ')) score += 6 * typed.length;
   // The whole name rather than part of a longer one
   return score / typed.length + (typed.length / Math.max(1, entry.own)) * 2;
 }
@@ -137,6 +139,7 @@ export class GpsSearch {
   private readonly corners = new Map<string, { x: number; z: number }[]>();
 
   constructor(city: RevereCityData = REVERE_CITY) {
+    const areas = new Set(REVERE_LANDMARKS.map((lm) => lm.district.split(' · ')[0]));
     const add = (name: string, kind: FoundKind, what: string, x: number, z: number, more = '') => {
       const own = searchWords(name);
       if (own.length === 0) return;
@@ -151,7 +154,7 @@ export class GpsSearch {
           return away < 90 && (own.every((w) => theirs.includes(w)) || theirs.every((w) => own.includes(w)));
         });
       if (same) return;
-      this.entries.push({ name, words: [...own, ...searchWords(more)], own: own.length, kind, what, x, z });
+      this.entries.push({ name, words: [...own, ...searchWords(more)], own: own.length, kind, what, isA: areas.has(what) ? '' : searchWords(what).join(' '), x, z });
     };
     const describe = (name: string, kind: string | undefined): [string, string] => {
       const [what, more] = KINDS[kind ?? ''] ?? ['', ''];
