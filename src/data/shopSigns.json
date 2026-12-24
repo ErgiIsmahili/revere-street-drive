@@ -9,6 +9,7 @@
 {"at":[239.6,2499.4],"along":0.91,"y":2.95,"w":3.4,"h":0.6,"text":"SAMUEL BARBERSHOP","bg":"#1c2b52","ink":"#f3f3f0","edge":"#b3262b"},
 {"at":[-1252.9,1331.1],"along":0,"y":4.1,"w":8.2,"h":1.0,"text":"7-ELEVEN","bg":"#f4f3ee","ink":"#c9302c","stripes":["#e8842c","#c9302c","#1f7a4d"],"face":0.913},
 {"at":[-1240.7,1316.1],"along":0,"y":3.42,"w":6.2,"h":0.5,"text":"REVERE YOUTH CENTER","bg":"#6a4a2c","ink":"#efece4"},
-{"at":[-1206.9,1205.6],"along":0.47,"y":4.05,"w":1.9,"h":1.0,"text":"verizon","bg":"#17181b","ink":"#f3f3f1","face":0.913}
+{"at":[-1206.9,1205.6],"along":0.47,"y":4.05,"w":1.9,"h":1.0,"text":"verizon","bg":"#17181b","ink":"#f3f3f1","face":0.913},
+{"at":[-1167.2,584.5],"along":-0.2,"y":3.2,"w":3.4,"h":0.5,"text":"FLOWER GALLERY","bg":"#2b2d30","ink":"#f0ece2","face":-2.07}
 ]
 }

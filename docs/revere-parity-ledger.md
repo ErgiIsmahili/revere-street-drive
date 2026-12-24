@@ -7,7 +7,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 
 | Corridor Slug | Area | Status | Golden Anchor(s) | Locked Overrides | Notes |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| `broadway` | Broadway Civic Center & Downtown | `verified` | `broadway-city-hall` | 8 | City Hall, Fire HQ, Volare (1-story cream stucco), Santander (330 Broadway red brick facing street), 334/333/325 Broadway retail strips, and Murray's Tavern (118-122 Broadway) verified against Mapillary & locked. |
+| `broadway` | Broadway Civic Center & Downtown | `verified` | `broadway-city-hall` | 8 | City Hall, Fire HQ, Volare (1-story cream stucco), Santander (330 Broadway red brick facing street), 334/333/325 Broadway retail strips, and Murray's Tavern (118-122 Broadway) verified against Mapillary & locked. North of CVS: see "Upper Broadway" below. |
 | `northgate` | Squire Rd / Northgate Shopping Center | `verified` | `northgate-squire-rd` | 8 | McDonald's, Taco Bell, Popeyes, Market Basket, IHOP, Wendy's, Sunoco (15 Squire Rd), and Speedway (630 Squire Rd) verified & locked (0 facing outliers). |
 | `shirley-ave` | Shirley Avenue Commercial Strip | `verified` | `shirley-ave` | 4 | Esquite (192-196), Elks Lodge (198, 2-story red brick), Ocean Liquor / Dry Cleaners (202-210, lowered from 11.8m to 4.8m), and south brick retail strip (195) verified against Mapillary & locked. |
 | `wonderland` | Wonderland Plaza · Ocean Ave · Blue Line | `verified` | `wonderland-plaza` | 2 | State Police Troop A-5 & SpringHill Suites locked; skybridge, clock & Dryft plaza anchored. |
@@ -275,6 +275,20 @@ position; its lot number was not checked on a map.
 
 ---
 
+## Upper Broadway
+
+Broadway north of CVS, about 450 to 701, matched to the city assessor's street photos (viewed for reference, none copied; photo dates are not shown, so a sign may have changed since). Hand-built fronts are in `src/game/upperBroadway.ts`, homes in `houseSpecs.json`. Lettering is plain, with no copied logos.
+
+- **454**: three stories, cream over brick, with the clock tower at Fernwood Ave.
+- **485, 500 and 540**: three gas stations. Their canopies (487, 502, 522) were drawn as houses; they are now open canopies with pumps, with the garage or store behind.
+- **488, 510/516 and 531-535**: one story. The base map had them at 10.8 to 12.5 m. 488 keeps its map name because the photo shows a different one.
+- **509 and 589**: dark brick apartments with open walkways and with side balconies.
+- **549, 551, 557, 570, 575, 632**: barber shop, salon, spa, two shingled shops, bank, convenience store. The second shop at 570 has no sign because its side of the building was not confirmed.
+- **653, 657, 691, 701**: small shops and markets up to the corner.
+- **543, 584, 597, 603, 604, 610, 616, 619**: homes and house-like shops. The one-story stone shop beside 597 is not on the map outline and is left out.
+- **Not seen**: 471, 473, 505, 507, 585, 624, the west side above 632 and the east side above 701. These keep their typical fronts. Side and rear walls are plain.
+- A photo recipe now also overrules a property record that lists a house as a shop (597 Broadway, 49 Shirley Ave).
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.
@@ -367,7 +381,7 @@ Left alone, they look like old map labels on other buildings: "Garfield Magnet S
 ## Next `unverified` Queue
 
 - **Blue Line at Revere Beach Parkway**: The game has the tracks crossing the road at street level. Check against photos.
-- **North Broadway (`broadway`, 450–700 block)**: Audit remaining commercial heights & awnings north of CVS (`467 Broadway`).
+- **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---
 
