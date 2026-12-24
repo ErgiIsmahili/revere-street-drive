@@ -267,7 +267,7 @@ function broadleaf(kind: Kind, seed: number, far: boolean): THREE.BufferGeometry
       const a = i * 2.39996 + R() * 0.7;
       const s = Math.sqrt(Math.max(0, 1 - h * h));
       const dir = V(Math.cos(a) * s, h, Math.sin(a) * s);
-      const depth = 0.62 + R() * 0.38;
+      const depth = 0.5 + R() * 0.4;
       const p = V(lx + dir.x * lr * depth, ly + dir.y * lr * depth * 0.42 * squash, lz + dir.z * lr * depth);
       const flat = Math.hypot(p.x, p.z);
       if (flat > 0.9) p.multiply(V(0.9 / flat, 1, 0.9 / flat));
@@ -364,7 +364,7 @@ export function buildMappedTrees(
         }`
       );
   };
-  material.customProgramCacheKey = () => 'revere-mapped-trees-v4';
+  material.customProgramCacheKey = () => 'revere-mapped-trees-v5';
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5, side: THREE.DoubleSide });
 
   type Name = 'maple' | 'oak' | 'street' | 'evergreen';

@@ -1702,7 +1702,7 @@ export function buildRevereTrafficAndSigns(
             scale: 0.82,
           });
 
-          // Overhead illuminated GREEN Massachusetts street-name sign bolted to the mast arm!
+          // Street name on top of the mast arm, clear of the signal heads
           // Shows the CROSSING street name so approaching drivers know which street they are crossing!
           const crossStreet = phase === 0 ? phase1Name || phase0Name : phase0Name || phase1Name;
           const crossSlot = bladeSlots.get(crossStreet);
@@ -1712,12 +1712,12 @@ export function buildRevereTrafficAndSigns(
             pushVerticalSignQuad(
               bladeBuf,
               px + armDirX * signT + leg.dirX * 0.24,
-              baseY + 6.26,
+              baseY + 6.63,
               pz + armDirZ * signT + leg.dirZ * 0.24,
               leg.dirX,
               leg.dirZ,
-              2.25,
-              0.46,
+              2.1,
+              0.36,
               bu0,
               bv0,
               bu1,
