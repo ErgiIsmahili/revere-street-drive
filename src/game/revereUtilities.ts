@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { BuildingData, REVERE_CITY, RoadData, getEffectiveRoadWidth, isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { nearDeck } from '../data/parkwayBridge';
 import { standAt } from './revereGround';
 import { wireCorners } from './revereHouses';
 import { buildChunkedInstancedMesh, getChunkCenter, getChunkKey, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
@@ -286,6 +287,8 @@ export async function buildUtilityPoles(
     }
   };
   const span = (a: Pole, b: Pole, tap: boolean): void => {
+    // The parkway bridge is almost as high as the poles beside it, so no wires cross it
+    for (let t = 0; t <= 1; t += 0.05) if (nearDeck(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)) return;
     const d = Math.hypot(a.x - b.x, a.z - b.z);
     const at = (p: Pole, y: number, o: number): V3 => [p.x + p.ix * o, p.y + y, p.z + p.iz * o];
     const flip = a.ix * b.ix + a.iz * b.iz < 0 ? -1 : 1;

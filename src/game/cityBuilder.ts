@@ -60,6 +60,7 @@ import {
   isHeroLandmarkFootprint,
   isWalkablePlazaCanopyFootprint,
 } from './heroLandmarks';
+import { isInfieldEdge } from './garfieldField';
 import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, schoolyardCourtLimits, SCHOOLYARD_TREES } from './playgrounds';
 import { buildSchools, courtyardTrees } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
@@ -72,7 +73,12 @@ import {
   getTerrainGridLines,
   getTerrainHeight,
   getTerrainPitchRoll,
+  getDeckHeight,
+  getHeightNear,
+  measureFor,
 } from '../data/elevation';
+import { BRIDGE_BOX, deckStep, nearDeck } from '../data/parkwayBridge';
+import { buildParkwayBridge } from './parkwayBridge';
 import {
   BuiltBasketballCourt,
   BuiltTennisCourt,
@@ -1955,7 +1961,7 @@ const ROAD_STEP = 5;
  * The ground, drawn on grid lines that match the elevation data. Afterwards any corner that would
  * lift the ground through a road is lowered, so grass never shows on top of pavement.
  */
-async function buildTerrainGeometry(worldW: number, worldD: number): Promise<CutGround> {
+async function buildTerrainGeometry(worldW: number, worldD: number): Promise<CutGround & { besideBank: (x: number, z: number) => number }> {
   const { xs, zs } = getTerrainGridLines(1, worldW / 2, worldD / 2);
   const nx = xs.length;
   const nz = zs.length;
@@ -2029,6 +2035,18 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
 
   for (const [x, z, y] of schoolyardCourtLimits()) keepBelow(x, z, y);
 
+  // The bank of the parkway bridge has ground of its own. This one meets it along its rim and stays out of sight under it.
+  const rim = h.slice();
+  const besideBank = (x: number, z: number): number => {
+    const [i, j] = [cell(xs, x), cell(zs, z)];
+    const [u, v] = [(x - xs[i]) / (xs[i + 1] - xs[i]), (z - zs[j]) / (zs[j + 1] - zs[j])];
+    const a = j * nx + i;
+    return u + v <= 1 ? rim[a] + (rim[a + 1] - rim[a]) * u + (rim[a + nx] - rim[a]) * v : rim[a + nx + 1] + (rim[a + nx] - rim[a + nx + 1]) * (1 - u) + (rim[a + 1] - rim[a + nx + 1]) * (1 - v);
+  };
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    if (xs[i] > BRIDGE_BOX.x0 + 1 && xs[i] < BRIDGE_BOX.x1 - 1 && zs[j] > BRIDGE_BOX.z0 + 1 && zs[j] < BRIDGE_BOX.z1 - 1) h[j * nx + i] -= 6;
+  }
+
   const geom = new THREE.PlaneGeometry(worldW, worldD, nx - 1, nz - 1);
   geom.rotateX(-Math.PI / 2);
   const pos = geom.attributes.position as THREE.BufferAttribute;
@@ -2041,7 +2059,7 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
   await breathe();
   geom.computeVertexNormals();
   await breathe();
-  return cutWaterFromGround(geom, xs, zs, h);
+  return { ...(await cutWaterFromGround(geom, xs, zs, h)), besideBank };
 }
 
 /** Middle of each yellow pad on a corner ramp, which street furniture has to leave clear. */
@@ -2257,8 +2275,10 @@ async function buildRoadsAndSidewalks(
   };
 
   for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
+    measureFor(null);
     await breathe();
     const road = REVERE_CITY.roads[rIdx];
+    measureFor(road);
     const pts = road.p;
     if (pts.length < 2) continue;
     const laneSpec = getRoadLaneSpec(road);
@@ -2656,6 +2676,7 @@ async function buildRoadsAndSidewalks(
     appendFlatDisc(roadBuf, pLast[0], roadY - 0.002, pLast[1], halfW, 8, 0.15, -0.5);
     paint(roadBuf, pavement);
   }
+  measureFor(null);
 
   // 3. Real Massachusetts Painted Ladder Crosswalks at audited pedestrian street intersections!
   for (const junc of junctionMap.values()) {
@@ -4567,7 +4588,7 @@ async function buildAuditedFencesAndBarriers(
     await breathe();
     const pts = f.p;
     // Playgrounds draw their own fence, with gates
-    if (pts.length < 2 || isPlaygroundFence(pts)) continue;
+    if (pts.length < 2 || isPlaygroundFence(pts) || isInfieldEdge(pts)) continue;
     const kind = f.k;
     // The map still has the fence from when the Point of Pines fire station was being built
     if (kind === 2 && Math.hypot(pts[0][0] - 2228, pts[0][1] + 2275) < 40) continue;
@@ -5228,7 +5249,7 @@ export async function buildRevereWorld(
       );
   };
   // 3D Real-World Revere Topography Mesh (USGS 3DEP DEM: sea-level Revere Beach -> 28m Beachmont Hill -> 56m West Revere / Overlook Ridge!)
-  const { geometry: terrainGeom, heightAt: drawnGround } = await buildTerrainGeometry(worldW, worldD);
+  const { geometry: terrainGeom, heightAt: drawnGround, besideBank } = await buildTerrainGeometry(worldW, worldD);
   const aerialGround = new THREE.Mesh(terrainGeom, aerialGroundMat);
   aerialGround.receiveShadow = true;
   group.add(aerialGround);
@@ -5323,7 +5344,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
-  collider.setKeepOut(isInsidePlayground);
+  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r));
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 
@@ -5645,6 +5666,7 @@ export async function buildRevereWorld(
   group.add(buildingsGroup);
 
   const roadGrid = new RoadClearanceGrid();
+  buildParkwayBridge(group, roadGrid, collider, aerialGroundMat, besideBank);
   const foliageTex = createTreeFoliageTexture();
   const flowerBushTex = createSummerFlowerBushTexture();
 
@@ -5730,6 +5752,10 @@ export async function buildRevereWorld(
   const getWalkSurfaceY = (x: number, z: number, currentY?: number): number => {
     const heroY = heroLandmarks.getWalkSurfaceY(x, z, currentY);
     if (heroY !== null) return heroY;
+    if (currentY !== undefined) {
+      const deck = getDeckHeight(x, z);
+      if (deck !== null && getHeightNear(x, z, currentY) === deck) return deck + deckStep(x, z);
+    }
     const blY = blueLine.getWalkSurfaceY(x, z, currentY);
     if (blY !== null) return blY;
     for (const c of parksAndCourts.courts) {

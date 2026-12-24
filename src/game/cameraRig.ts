@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from '../data/elevation';
+import { getHeightNear, getStartHeight } from '../data/elevation';
 
 export type CameraMode =
   | 'chase'
@@ -90,13 +90,13 @@ export class CameraRig {
   public snapTo(x: number, z: number, heading: number, y?: number): void {
     const fx = Math.sin(heading);
     const fz = -Math.cos(heading);
-    const gy = y ?? getTerrainHeight(x, z);
+    const gy = y ?? getStartHeight(x, z, heading);
     const camX = x - fx * 6.2;
     const camZ = z - fz * 6.2;
     const lookX = x + fx * 14;
     const lookZ = z + fz * 14;
-    const camY = Math.max(gy, getTerrainHeight(camX, camZ)) + 2.2;
-    const lookY = gy * 0.55 + getTerrainHeight(lookX, lookZ) * 0.45 + 1.18;
+    const camY = Math.max(gy, getHeightNear(camX, camZ, gy)) + 2.2;
+    const lookY = gy * 0.55 + getHeightNear(lookX, lookZ, gy) * 0.45 + 1.18;
     this.camPos.set(camX, camY, camZ);
     this.camTarget.set(lookX, lookY, lookZ);
     this.camRoll = 0;
@@ -196,7 +196,7 @@ export class CameraRig {
       const lookAhead = onCourt ? 7.5 : 5.5;
       const camX = x - fwdX * dist;
       const camZ = z - fwdZ * dist;
-      const camY = Math.max(y + height, getTerrainHeight(camX, camZ) + 1.15);
+      const camY = Math.max(y + height, getHeightNear(camX, camZ, y) + 1.15);
       this.desiredCamPos.set(camX, camY, camZ);
       this.desiredLook.set(x + fwdX * lookAhead, y + lookYOff, z + fwdZ * lookAhead);
       if (this.camPos.distanceToSquared(this.desiredCamPos) > 1200) {
@@ -228,8 +228,8 @@ export class CameraRig {
       const camZ = z - chaseFz * dist;
       const lookX = x + chaseFx * lookAhead + rightX * apexShift;
       const lookZ = z + chaseFz * lookAhead + rightZ * apexShift;
-      const camY = Math.max(y, getTerrainHeight(camX, camZ)) + height;
-      const lookY = y * 0.55 + getTerrainHeight(lookX, lookZ) * 0.45 + (isTwoWheeler ? 1.05 : 1.18);
+      const camY = Math.max(y, getHeightNear(camX, camZ, y)) + height;
+      const lookY = y * 0.55 + getHeightNear(lookX, lookZ, y) * 0.45 + (isTwoWheeler ? 1.05 : 1.18);
       this.desiredCamPos.set(camX, camY, camZ);
       this.desiredLook.set(lookX, lookY, lookZ);
       if (this.camPos.distanceToSquared(this.desiredCamPos) > 1600) {
@@ -258,8 +258,8 @@ export class CameraRig {
       const camZ = z - chaseFz * dist;
       const lookX = x + chaseFx * lookAhead + rightX * apexShift;
       const lookZ = z + chaseFz * lookAhead + rightZ * apexShift;
-      const camY = Math.max(y, getTerrainHeight(camX, camZ)) + height;
-      const lookY = y * 0.55 + getTerrainHeight(lookX, lookZ) * 0.45 + 1.35;
+      const camY = Math.max(y, getHeightNear(camX, camZ, y)) + height;
+      const lookY = y * 0.55 + getHeightNear(lookX, lookZ, y) * 0.45 + 1.35;
       this.desiredCamPos.set(camX, camY, camZ);
       this.desiredLook.set(lookX, lookY, lookZ);
       if (this.camPos.distanceToSquared(this.desiredCamPos) > 1800) {
@@ -283,7 +283,7 @@ export class CameraRig {
       const lookX = x + fwdX * 42;
       const lookZ = z + fwdZ * 42;
       this.desiredCamPos.set(x + fwdX * 2.38, y + 0.68, z + fwdZ * 2.38);
-      this.desiredLook.set(lookX, y * 0.45 + getTerrainHeight(lookX, lookZ) * 0.55 + 0.72, lookZ);
+      this.desiredLook.set(lookX, y * 0.45 + getHeightNear(lookX, lookZ, y) * 0.55 + 0.72, lookZ);
       this.camPos.copy(this.desiredCamPos);
       this.camTarget.lerp(this.desiredLook, expAlpha(22));
       const targetFov = 72 + portraitFovBoost * 0.6 + Math.min(13, absSpeed * 0.16) + (isBoosting ? 6 : 0);
@@ -296,7 +296,7 @@ export class CameraRig {
       const lookX = x + fwdX * 38;
       const lookZ = z + fwdZ * 38;
       this.desiredCamPos.set(x + fwdX * 1.12, y + 1.22, z + fwdZ * 1.12);
-      this.desiredLook.set(lookX, y * 0.45 + getTerrainHeight(lookX, lookZ) * 0.55 + 1.08, lookZ);
+      this.desiredLook.set(lookX, y * 0.45 + getHeightNear(lookX, lookZ, y) * 0.55 + 1.08, lookZ);
       this.camPos.copy(this.desiredCamPos);
       this.camTarget.lerp(this.desiredLook, expAlpha(18));
       const targetFov = 68 + portraitFovBoost * 0.65 + Math.min(12, absSpeed * 0.15) + (isBoosting ? 5 : 0);
@@ -310,7 +310,7 @@ export class CameraRig {
       this.desiredCamPos.set(x + fwdX * 0.36 - rightX * 0.34, y + 1.58, z + fwdZ * 0.36 - rightZ * 0.34);
       this.desiredLook.set(
         lookX,
-        y * 0.45 + getTerrainHeight(lookX, lookZ) * 0.55 + 1.22,
+        y * 0.45 + getHeightNear(lookX, lookZ, y) * 0.55 + 1.22,
         lookZ
       );
       this.camPos.copy(this.desiredCamPos);
@@ -328,7 +328,7 @@ export class CameraRig {
       const camZ = z - Math.cos(orbitAng) * radius;
       this.desiredCamPos.set(
         camX,
-        Math.max(y, getTerrainHeight(camX, camZ)) + 2.35 + Math.sin(elapsed * 0.55) * 0.25,
+        Math.max(y, getHeightNear(camX, camZ, y)) + 2.35 + Math.sin(elapsed * 0.55) * 0.25,
         camZ
       );
       this.desiredLook.set(x + fwdX * 1.4, y + 1.05, z + fwdZ * 1.4);

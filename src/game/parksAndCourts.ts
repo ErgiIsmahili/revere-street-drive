@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildGarfieldField, onGarfieldField } from './garfieldField';
 import { getTerrainHeight, registerLevelTerracePad } from '../data/elevation';
 import { isInsidePlayground } from './playgrounds';
 
@@ -354,6 +355,7 @@ export function isNearTennisCourt(x: number, z: number, pad = 4.5): boolean {
  */
 export function isInsideAthleticArea(x: number, z: number, pad = 4.0): boolean {
   if (isInsidePlayground(x, z, pad)) return true;
+  if (onGarfieldField(x, z, pad)) return true;
   if (isNearBasketballCourt(x, z, pad)) return true;
   if (isNearTennisCourt(x, z, pad)) return true;
   for (const b of REVERE_BASEBALL_FIELDS) {
@@ -1305,6 +1307,8 @@ export function buildRevereParksAndCourts(
     }
     group.add(bg);
   }
+
+  buildGarfieldField(group, fenceMat, poleMat);
 
   // 4. Recreate Harry Della Russo Stadium at Hill Park (red oval track, striped turf, goalposts & bleachers!)
   {

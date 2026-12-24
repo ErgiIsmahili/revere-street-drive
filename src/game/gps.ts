@@ -31,6 +31,7 @@ const ARROWS: Record<TurnKind, string> = {
 
 export interface GpsCar {
   x: number;
+  y: number;
   z: number;
   heading: number;
   speed: number;
@@ -204,7 +205,7 @@ export function mountGps(deps: {
     car.setWantedTurn(null);
     banner.classList.add('hidden');
     document.body.classList.remove('gps-on');
-    line.update(guide);
+    line.update(guide, car.y);
   };
 
   const setOff = (place: GpsPlace): boolean => {
@@ -305,7 +306,7 @@ export function mountGps(deps: {
       }
     }
     marker.visible = true;
-    line.update(guide);
+    line.update(guide, car.y);
     const next = driving ? guide.prompt() : null;
     car.setWantedTurn(next?.turn.wanted ?? null);
     banner.classList.toggle('hidden', !next);

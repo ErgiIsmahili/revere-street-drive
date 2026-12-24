@@ -216,8 +216,8 @@ house near the south end of Bennington St, two rows of townhouses and a yellow t
 
 The station follows freely licensed photos on Wikimedia Commons (2012 to 2019, for reference only). Its clock tower is
 left out because it was gone by December 2019. Room sizes, stair positions, the height of the bridge, and the concrete
-walls along the ramps are typical, not measured. The tracks still cross Revere Beach Parkway at street level, which has
-not been checked.
+walls along the ramps are typical, not measured. Farther north the tracks pass under Revere Beach Parkway, see
+"Revere Beach Parkway Bridge" below.
 
 ---
 
@@ -252,8 +252,32 @@ Matched to the street photos in the city assessor database (for reference only).
 | 64 homes on Garfield Ave, North Shore Rd, Dix, Blake, Avalon and Cove Sts, and Wolcott Rd | Fronts guessed from records; two real homes drawn as sheds | Colors, porches, bays, roofs, stairs and doors from photos |
 | Apartments south of the ball field | Generic block | Two-story brick with white panels |
 
-No photo shows the side of the school by the tracks, so it repeats the classroom windows. The photos show a baseball field
-beside the school where the game has a basketball court; that is unchanged. A few homes in these blocks had no usable photo.
+No photo shows the side of the school by the tracks, so it repeats the classroom windows. A few homes in these blocks had no
+usable photo.
+
+The basketball court beside the school is real: aerial photos show it exactly where the game has it. What was missing is the
+baseball field next to it (`src/game/garfieldField.ts`). The game drew the edge of its infield as a chain-link fence on patchy
+ground. It now has a full-size diamond at its real place, size and angle, with the outfield running up to the school (USGS aerial
+photos, public domain). The backstop, benches and mowing stripes are typical.
+
+---
+
+## Revere Beach Parkway Bridge
+
+Bridge R-05-016 carries the parkway over the Blue Line and State Road. The game had all three crossing at street level.
+
+| What | Source |
+| :--- | :--- |
+| The bank the road climbs, the height of the deck (8.2 to 8.6 m, tracks and State Road at about 2.7 m) and the walls on both sides of the tracks | USGS 1 m lidar height map, public domain (`src/data/parkwayBridge.json`) |
+| Place, skew and width of the deck, State Road under the east half | USGS aerial photos, public domain |
+| Two spans of steel beams under a concrete deck, on the old walls | The bridge engineer's project page |
+| Stand-in | Railings and fence, the pier, stone and concrete, paint, thickness of the deck. No usable street photo was found |
+
+- One spot on the map can now have two heights there. Cars, people, traffic, cameras and the GPS line keep to the level they are on
+  (`getHeightNear` in `src/data/elevation.ts`); streets are drawn at theirs (`measureFor`).
+- The overhead wire and the arms on the train roofs come down to pass under the beams. Power lines along State Road stop at the bridge.
+- Not changed: the tracks still cross Shirley Avenue, Beach Street and Revere Street at street level, and the parkway still
+  crosses Broadway at street level. See the queue below.
 
 ---
 
@@ -380,7 +404,8 @@ Left alone, they look like old map labels on other buildings: "Garfield Magnet S
 
 ## Next `unverified` Queue
 
-- **Blue Line at Revere Beach Parkway**: The game has the tracks crossing the road at street level. Check against photos.
+- **Blue Line at Shirley Avenue, Beach Street and Revere Street**: The game has the tracks crossing these streets at street level. Check against lidar and photos.
+- **Revere Beach Parkway at Broadway**: A bridge in reality (R-05-015), a street-level crossing in the game.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---

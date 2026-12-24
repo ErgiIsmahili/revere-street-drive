@@ -691,7 +691,8 @@ export class PlayerOnFoot {
     carX: number,
     carZ: number,
     carHeading: number,
-    collider: SpatialColliderGrid
+    collider: SpatialColliderGrid,
+    carY?: number
   ): void {
     const leftX = -Math.cos(carHeading);
     const leftZ = -Math.sin(carHeading);
@@ -704,7 +705,7 @@ export class PlayerOnFoot {
     this.active = true;
     this.x = sx;
     this.z = sz;
-    this.y = this.getWalkSurfaceY(sx, sz);
+    this.y = this.getWalkSurfaceY(sx, sz, carY);
     this.heading = carHeading;
     this.speed = 0;
     this.jumpY = 0;
