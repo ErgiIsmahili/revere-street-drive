@@ -1,5 +1,5 @@
 {
-"note":"Shops and apartment buildings matched to street photos in the City of Revere assessor database (public record). Keyed by map position. See BlockSpec in src/game/revereBlocks.ts.",
+"note":"Shops and apartment buildings matched to street photos in the City of Revere assessor database (public record), and fuel tanks identified from their round map outlines. Keyed by map position. See BlockSpec in src/game/revereBlocks.ts.",
 "blocks":[
 {"at":[-221.4,1214.7],"kind":"modern","floors":5,"wall":"#9a9da1","wall2":"#33363a"},
 {"at":[171.9,1364.9],"kind":"modern","floors":5},
@@ -15,6 +15,27 @@
 {"at":[-1445.1,1194.2],"kind":"strip","floors":1,"wall":"#8f6455","sign":"#2b2d31","cornice":"#9a9186"},
 {"at":[-1427.6,1154.4],"kind":"strip","floors":1,"wall":"#7f5a4c","sign":"#34464a","cornice":"#8b8378"},
 {"at":[-1448.6,1087.4],"kind":"strip","floors":1,"wall":"#a2a4a3","sign":"#2b2d31","cornice":"#ecebe6"},
-{"at":[-1473.4,1136.2],"kind":"strip","floors":1,"wall":"#a3aaa4","sign":"#8c2f2f","cornice":"#efeee9"}
+{"at":[-1473.4,1136.2],"kind":"strip","floors":1,"wall":"#a3aaa4","sign":"#8c2f2f","cornice":"#efeee9"},
+{"at":[-941.3,2377.5],"kind":"tank"},
+{"at":[-884.9,2416.7],"kind":"tank"},
+{"at":[-947.6,2458.9],"kind":"tank"},
+{"at":[-822.2,2459.8],"kind":"tank"},
+{"at":[-886.2,2502.2],"kind":"tank"},
+{"at":[-762.3,2501.8],"kind":"tank"},
+{"at":[-949.7,2535.2],"kind":"tank"},
+{"at":[-822.4,2549.1],"kind":"tank"},
+{"at":[-977.4,2573.9],"kind":"tank"},
+{"at":[-891.2,2599.7],"kind":"tank"},
+{"at":[-759.4,2590.8],"kind":"tank"},
+{"at":[-1007.1,2615.8],"kind":"tank"},
+{"at":[-696.3,2636.7],"kind":"tank"},
+{"at":[-930.6,2659.9],"kind":"tank"},
+{"at":[-808.8,2655.5],"kind":"tank"},
+{"at":[-851.7,2715.7],"kind":"tank"},
+{"at":[-740.8,2707.1],"kind":"tank"},
+{"at":[-976.4,2723.3],"kind":"tank"},
+{"at":[-785.4,2760.9],"kind":"tank"},
+{"at":[-866.6,2791.3],"kind":"tank"},
+{"at":[-988.1,2439.3],"kind":"tank"}
 ]
 }

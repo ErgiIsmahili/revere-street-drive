@@ -15,14 +15,14 @@ import { GeomBuffersLike, releaseGeometryCpuArraysOnUpload, SpatialChunkManager 
  * one from inventSpec(), which follows the mix of types and colors seen around the city.
  */
 
-type RoofType = 'gable' | 'gambrel' | 'hip' | 'side' | 'flat';
+type RoofType = 'gable' | 'gambrel' | 'hip' | 'side' | 'flat' | 'mansard';
 type EntryType = 'stoop' | 'vestibule' | 'sunporch' | 'porch' | 'ground' | 'none';
 type FenceType = 'vinyl' | 'chain' | 'iron' | 'picket' | 'hedge' | 'brick' | 'none';
 
 export interface HouseSpec {
   /** gable and gambrel have that end facing the street; side has the ridge along the street. */
   type: RoofType;
-  /** Full floors above the base. A gambrel's top floor sits inside the roof. */
+  /** Full floors above the base. The top floor of a gambrel or mansard sits inside the roof. */
   floors: number;
   /** Height of the first floor above the yard, in meters. */
   raise: number;
@@ -36,6 +36,8 @@ export interface HouseSpec {
   pitch?: number;
   attic?: string;
   dormer?: boolean;
+  /** Small gabled dormers in a row, for capes whose ridge runs along the street. */
+  dormers?: number;
   shutters?: string;
   /** Windows per floor from the ground up, for example "3@-.5 1@.5". See WINDOWS for the kinds. */
   front?: string[];
@@ -56,8 +58,8 @@ export interface HouseSpec {
   deckColor?: string;
   /** Porch rails hidden behind boards. */
   deckSolid?: boolean;
-  /** The floor above the porch is an enclosed room with windows on three sides. */
-  deckRoom?: boolean;
+  /** The floor above the porch is an enclosed room with windows on three sides; 'all' encloses the ground floor too. */
+  deckRoom?: boolean | 'all';
   garage?: number;
   fence?: FenceType;
   yard?: 'paved' | 'grass';
@@ -621,6 +623,16 @@ export class HouseBuilder {
   }
 
   public panel(c: Cell, a: V3, b: V3, d: V3, e: V3, color: Rgb, flip = false): void {
+    if (c.startsWith('win') && Math.max(...color) < 0.42) {
+      // Dark trim: a painted frame around ordinary glass, so the color does not tint the panes
+      this.quad(this.detail, a, b, d, e, this.cell('solid'), color);
+      const [u, v]: V3[] = [[b[0] - a[0], b[1] - a[1], b[2] - a[2]], [e[0] - a[0], e[1] - a[1], e[2] - a[2]]];
+      const n: V3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const l = Math.hypot(...n) || 1;
+      const at = (s: number, t: number): V3 => [0, 1, 2].map((i) => a[i] + u[i] * s + v[i] * t + (n[i] / l) * 0.012) as V3;
+      this.quad(this.detail, at(0.1, 0.07), at(0.9, 0.07), at(0.9, 0.93), at(0.1, 0.93), this.cell(c, flip), [0.62, 0.62, 0.6]);
+      return;
+    }
     this.quad(this.detail, a, b, d, e, this.cell(c, flip), color);
   }
 
@@ -792,13 +804,13 @@ export class HouseBuilder {
         } else this.railing(a, b, k ? wood : rail, k ? 'balusters' : railCell, 0.88, false);
       };
       const zr = z - 0.12;
-      if (k > 0 && spec.deckRoom) {
+      if (spec.deckRoom && (k > 0 || spec.deckRoom === 'all')) {
         const skin = rgb(spec.wall2 ?? spec.wall);
         this.side(this.wall, x0, z, x1, z, y - 0.05, lid, skin);
         this.side(this.wall, x1, z, x1, D, y - 0.05, lid, skin);
         this.side(this.wall, x0, D, x0, z, y - 0.05, lid, skin);
         const panes = Math.max(1, Math.round((x1 - x0 - 0.3) / 1.0));
-        for (let i = 0; i < panes; i++) this.hung('f', x0 + 0.15 + ((i + 0.5) * (x1 - x0 - 0.3)) / panes, y + 0.85, (x1 - x0 - 0.3) / panes - 0.08, 1.4, i % 2 ? 'winBlind' : 'win', trim, 0.04, z);
+        for (let i = 0; i < panes; i++) if (k > 0 || Math.abs(x0 + 0.15 + ((i + 0.5) * (x1 - x0 - 0.3)) / panes - doorX) > 1) this.hung('f', x0 + 0.15 + ((i + 0.5) * (x1 - x0 - 0.3)) / panes, y + 0.85, (x1 - x0 - 0.3) / panes - 0.08, 1.4, i % 2 ? 'winBlind' : 'win', trim, 0.04, z);
         for (const x of [x0 - 0.04, x1 + 0.04]) {
           const [near, far] = x < x0 ? [D + 0.35, z - 0.35] : [z - 0.35, D + 0.35];
           this.panel('win', [x, y + 0.85, near], [x, y + 0.85, far], [x, y + 2.25, far], [x, y + 2.25, near], trim);
@@ -814,7 +826,7 @@ export class HouseBuilder {
         if (wide) this.hung('f', mid - (x1 - x0) * 0.2, y + 0.85, 0.92, 1.45, 'win', trim, 0.05);
         if (x1 - x0 > 6) this.hung('f', mid, y + 0.85, 0.92, 1.45, 'winBlind', trim, 0.05);
       }
-      if (!(k > 0 && spec.deckRoom)) {
+      if (!(spec.deckRoom && (k > 0 || spec.deckRoom === 'all'))) {
         fence([x0 + 0.1, y, D], [x0 + 0.1, y, zr]);
         fence([x1 - 0.1, y, zr], [x1 - 0.1, y, D]);
       }
@@ -943,7 +955,7 @@ export class HouseBuilder {
     const roof = rgb(spec.roof ?? '#5b5c60');
     const shut = spec.shutters ? rgb(spec.shutters) : null;
     const body = spec.skin === 'brick' ? this.brick : this.wall;
-    const gambrel = spec.type === 'gambrel';
+    const gambrel = spec.type === 'gambrel' || spec.type === 'mansard';
     const wallFloors = gambrel ? Math.max(1, spec.floors - 1) : spec.floors;
     const eave = raise + wallFloors * FLOOR + 0.12;
 
@@ -1090,7 +1102,7 @@ export class HouseBuilder {
       }
     } else if (entry === 'porch' && spec.decks) {
       const z = this.porches(spec, W, D, depth.porch, raise, eave, wallFloors, doorX, trim, roof, rail, railCell, tread, hangDoor);
-      hangDoor(doorX, raise, D);
+      hangDoor(doorX, raise, spec.deckRoom === 'all' ? z : D);
       this.steps(doorX, z, raise, 1.45, 'front', tread, rail, railCell, skirt, false);
       openZ = z + stairRun;
     } else if (entry === 'porch') {
@@ -1196,6 +1208,29 @@ export class HouseBuilder {
       if (spec.attic) attic(by + 0.1, D, spec.attic);
       return top;
     }
+    if (spec.type === 'mansard') {
+      // Steep shingled walls with dormer windows, then a nearly flat top
+      const [lean, h] = [0.62, 2.55];
+      const [o, y1] = [0.3, eave + h];
+      const ring: [number, number][] = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
+      ring.forEach(([ax, az], i) => {
+        const [bx, bz] = ring[(i + 1) % 4];
+        this.plane([ax * (W + o), eave - 0.02, az * (D + o)], [bx * (W + o), eave - 0.02, bz * (D + o)], [bx * (W - lean), y1, bz * (D - lean)], [ax * (W - lean), y1, az * (D - lean)], roof, trim, 0.2);
+      });
+      this.box(-W + lean - 0.18, y1 - 0.02, -D + lean - 0.18, W - lean + 0.18, y1 + 0.14, D - lean + 0.18, trim, 'b');
+      const across = W > 3.4 ? [-0.56, 0, 0.56] : [-0.42, 0.42];
+      for (const t of across) {
+        const x = t * W;
+        this.box(x - 0.62, eave + 0.4, D - 0.75, x + 0.62, eave + 2.15, D - 0.04, trim, 'k');
+        this.hung('f', x, eave + 0.52, 1.0, 1.45, 'win', trim, 0.03, D - 0.04);
+      }
+      for (const s of [-1, 1]) for (const z of [D * 0.4, -D * 0.4]) {
+        const [xa, xb] = s > 0 ? [W - 0.75, W - 0.04] : [-W + 0.04, -W + 0.75];
+        this.box(xa, eave + 0.4, z - 0.6, xb, eave + 2.1, z + 0.6, trim, s > 0 ? 'l' : 'r');
+        this.hung(s > 0 ? 'r' : 'l', z, eave + 0.52, 0.95, 1.4, 'winBlind', trim, -0.01);
+      }
+      return y1;
+    }
     if (spec.type === 'side') {
       const pitch = spec.pitch ?? 0.6;
       const top = eave + D * pitch;
@@ -1205,7 +1240,26 @@ export class HouseBuilder {
       const z = D + over * 0.8;
       this.plane([-W - over, e, z], [W + over, e, z], [W + over, top + 0.06, 0], [-W - over, top + 0.06, 0], roof, trim, 0.2);
       this.plane([W + over, e, -z], [-W - over, e, -z], [-W - over, top + 0.06, 0], [W + over, top + 0.06, 0], roof, trim, 0.2);
-      if (spec.dormer) {
+      const small = Math.min(spec.dormers ?? 0, Math.floor(W / 1.6));
+      for (let i = 0; i < small; i++) {
+        const x = small === 1 ? 0 : (-0.55 + (i * 1.1) / (small - 1)) * W;
+        const [dw, zf, rise] = [0.72, D * 0.76, 0.62];
+        const y0 = eave + (D - zf) * pitch - 0.05;
+        const y1 = Math.min(y0 + 1.3, top - 0.35);
+        const back = (y: number): number => Math.max(0, D - (y - eave) / pitch);
+        this.side(body, x - dw, zf, x + dw, zf, y0, y1, wall);
+        this.quad(body, [x - dw, y1, zf], [x + dw, y1, zf], [x, y1 + rise, zf], [x, y1 + rise, zf], [0, 0, 1.6, 0, 0.8, 0.7, 0.8, 0.7], wall);
+        for (const s of [-1, 1]) {
+          const [a, c, t]: V3[] = [[x + s * dw, y0, zf], [x + s * dw, y1, zf], [x + s * dw, y1, back(y1)]];
+          if (s > 0) this.quad(body, a, t, t, c, [0, 0, 1, 1, 1, 1, 0, 1], wall);
+          else this.quad(body, t, a, c, t, [1, 1, 0, 0, 0, 1, 1, 1], wall);
+        }
+        const [lo, hi] = [y1 - 0.08, y1 + rise + 0.05];
+        this.plane([x - dw - 0.16, lo, back(lo)], [x - dw - 0.16, lo, zf + 0.2], [x, hi, zf + 0.2], [x, hi, back(hi)], roof, trim, 0.11);
+        this.plane([x + dw + 0.16, lo, zf + 0.2], [x + dw + 0.16, lo, back(lo)], [x, hi, back(hi)], [x, hi, zf + 0.2], roof, trim, 0.11);
+        this.hung('f', x, y0 + 0.2, 0.86, Math.max(0.5, y1 - y0 - 0.28), 'win', trim, 0.04, zf);
+      }
+      if (spec.dormer && !small) {
         const dw = Math.min(W * 0.62, 2.6);
         const [zf, zb] = [D * 0.78, D * 0.02];
         const y0 = eave + (D - zf) * pitch - 0.05;
@@ -1443,7 +1497,7 @@ function fromRecord(spec: HouseSpec, code: string, W: number, D: number, s: numb
 
   /** Bay on one side, porch or door on the other. */
   const faceOn = (bayOdds: number, porchOdds: number): void => {
-    const floors = spec.type === 'gambrel' ? spec.floors - 1 : spec.floors;
+    const floors = spec.type === 'gambrel' || spec.type === 'mansard' ? spec.floors - 1 : spec.floors;
     const bayed = wide && R() < bayOdds;
     const bw = bayHalf(W);
     const bx = o * (W - bw - 0.15);
@@ -1512,7 +1566,8 @@ function fromRecord(spec: HouseSpec, code: string, W: number, D: number, s: numb
   if (style === 'C' || (n === 1 && upper && wide && W > D * 0.9)) {
     // Cape: ridge along the street, or its gable end on narrow lots
     if (wide || W > D) {
-      Object.assign(spec, { type: 'side', floors: 1, dormer: R() < 0.6, pitch: Math.min(0.88, 4 / D), entry: pick(['stoop', 'stoop', 'vestibule'] as const, R()), door: { ...spec.door!, at: 0 }, raise: 0.45 + R() * 0.45 });
+      const kind = R();
+      Object.assign(spec, { type: 'side', floors: 1, dormers: kind < 0.42 ? 2 : undefined, dormer: kind > 0.7, pitch: Math.min(0.88, 4 / D), entry: pick(['stoop', 'stoop', 'vestibule'] as const, R()), door: { ...spec.door!, at: 0 }, raise: 0.45 + R() * 0.45 });
       spec.front = ['2@-.58 2@.58'];
     } else {
       Object.assign(spec, { floors: 1, attic: '2', pitch: 0.95, dormer: R() < 0.5 });
@@ -1545,8 +1600,8 @@ function fromRecord(spec: HouseSpec, code: string, W: number, D: number, s: numb
   // Two full floors
   if (upper) Object.assign(spec, mix([attic(), 80], [{ type: 'gambrel', floors: 3, attic: '2' } as Partial<HouseSpec>, 10], [{ type: 'hip', dormer: true } as Partial<HouseSpec>, 10]));
   else if (style === 'N') Object.assign(spec, { type: wide && W >= D * 0.75 ? mix(['side', 60], ['hip', 20], ['gable', 20]) : mix(['gable', 62], ['hip', 26], ['side', 12]), attic: '1', pitch: 0.56 });
-  else if (style === 'W') Object.assign(spec, { type: mix(['hip', 38], ['gable', 40], ['flat', 14], ['gambrel', 8]), attic: pick(['v', '1', '2'], R()), pitch: 0.55 + R() * 0.12, dormer: R() < 0.45 });
-  else Object.assign(spec, { type: mix(['gable', 54], ['gambrel', 20], ['flat', 17], ['hip', 9]), attic: pick(['v', '1', '2'], R()), pitch: 0.6 + R() * 0.2, dormer: R() < 0.2 });
+  else if (style === 'W') Object.assign(spec, { type: mix(['hip', 38], ['gable', 40], ['flat', 14], ['gambrel', 8], ['mansard', 3]), attic: pick(['v', '1', '2'], R()), pitch: 0.55 + R() * 0.12, dormer: R() < 0.45 });
+  else Object.assign(spec, { type: mix(['gable', 54], ['gambrel', 20], ['flat', 17], ['hip', 9], ['mansard', 4]), attic: pick(['v', '1', '2'], R()), pitch: 0.6 + R() * 0.2, dormer: R() < 0.2 });
   if (spec.type === 'side') {
     Object.assign(spec, { entry: R() < 0.35 ? 'porch' : 'stoop', door: { ...spec.door!, at: wide ? 0 : s * 0.5 }, dormer: false });
     spec.front = wide ? ['2@-.6 2@.6', '1@-.68 1@0 1@.68'] : [`2@${o * 0.4}`, '1@-.45 1@.45'];
@@ -1555,6 +1610,7 @@ function fromRecord(spec: HouseSpec, code: string, W: number, D: number, s: numb
   if (spec.type === 'gambrel' && !upper) spec.floors = 2;
   faceOn(style === 'W' ? 0.6 : 0.34, style === 'W' ? 0.58 : 0.42);
   if (spec.type === 'gambrel' && spec.floors === 2) spec.front![1] = '1@-.48 1@.48';
+  if (spec.type === 'mansard') spec.front![spec.floors - 1] = '';
   return spec;
 }
 
