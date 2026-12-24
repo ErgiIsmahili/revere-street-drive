@@ -89,8 +89,6 @@ body,
   --film-accent: #ffb454;
   --film-soft: #ffd9a6;
   --film-shade: 7, 10, 16;
-  /* How far the finished picture still has to come in from the left */
-  --left: 100%;
   position: fixed;
   inset: 0;
   z-index: 50;
@@ -152,34 +150,16 @@ body,
   color: #fff;
   text-shadow: 0 0 8px rgb(var(--film-shade)), 0 0 8px rgb(var(--film-shade)), 0 0 3px rgb(var(--film-shade));
   opacity: 0;
-  animation: film-label 0.6s ease 1.6s forwards;
-  transition: visibility 0s linear 0.3s;
 }
 
-.film-label:nth-of-type(n + 3) {
-  animation-delay: 2.3s;
-}
-
-@keyframes film-label {
-  to {
-    opacity: 1;
-  }
-}
-
-.loading-film:not([data-phase="map"]) .film-label {
-  animation: none;
-}
-
-/* The finished street slides in from the left while its picture stays put */
+/* The finished street slides in from the left while its picture stays put. film.js moves both. */
 .film-build {
   overflow: hidden;
-  transform: translateX(calc(-1 * var(--left)));
-  transition: transform 0.9s cubic-bezier(0.3, 0, 0.3, 1);
+  transform: translateX(-100%);
 }
 
 .film-build .film-fill {
-  transform: translateX(var(--left));
-  transition: transform 0.9s cubic-bezier(0.3, 0, 0.3, 1);
+  transform: translateX(100%);
 }
 
 .film-build::after {
@@ -191,10 +171,6 @@ body,
   height: 80%;
   background: linear-gradient(var(--film-accent) 72%, transparent);
   box-shadow: 0 0 22px 3px var(--film-accent);
-}
-
-.loading-film:not([data-phase="build"]):not([data-phase="out"]) .film-build {
-  visibility: hidden;
 }
 
 .film-shade {
@@ -231,13 +207,23 @@ body,
   letter-spacing: -0.035em;
 }
 
-.film-title p {
+.film-where {
   margin: 0.7em 0 0;
   font-size: clamp(15px, 3.5vmin, 34px);
   line-height: 1.2;
   font-weight: 600;
   color: var(--film-soft);
   white-space: nowrap;
+  display: grid;
+}
+
+/* The two names share one spot and fade from one to the other */
+.film-where > span {
+  grid-area: 1 / 1;
+}
+
+#film-arrived {
+  opacity: 0;
 }
 
 .film-progress {
@@ -251,6 +237,26 @@ body,
   font-weight: 900;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* One roll of digits for the tens and one for the units, each showing one line */
+.film-digits {
+  height: 1em;
+  line-height: 1em;
+  overflow: hidden;
+}
+
+.film-roll {
+  display: block;
+}
+
+.film-roll i {
+  display: block;
+  height: 1em;
+  font-style: normal;
+  text-align: right;
 }
 
 .film-progress p {
@@ -295,10 +301,6 @@ body,
   transition: opacity 0.3s ease;
 }
 
-.loading-film[data-phase="build"] .film-skip {
-  opacity: 0;
-}
-
 .loading-film[data-phase="out"] {
   opacity: 0;
   pointer-events: none;
@@ -316,12 +318,9 @@ body,
   .film-progress {
     max-width: 41vw;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .film-build,
-  .film-build .film-fill {
-    transition: none;
+  .film-progress p {
+    min-height: 3.96em;
   }
 }
 

@@ -8,7 +8,7 @@ A 100% free, zero-API-call 3D coastal driving game set in **Revere, Massachusett
 ## Highlights
 - **3,931 real Revere buildings** enriched from MassGIS assessor records (`STORIES`, `STYLE`, `SITE_ADDR`) and 2023 aerial orthophotos (real sampled roof colors & exact oriented gable roof axes).
 - Authentic New England architecture: 3-tier Revere Triple-Decker porches & bay windows, Colonial & Cape Cod gable roofs with dormers and brick chimneys, Broadway/Shirley Ave brick storefronts with awnings & 43 real backlit business signs, beachfront balcony towers, Revere Beach arched pavilions, MBTA Blue Line stations, traffic lights, and 26 living AI traffic vehicles.
-- **A loading screen that is Revere:** the map lights up, the camera drops onto Shawmut Street, and the street builds itself into the running game. It comes in day, sunset and night, matched to where the sun is over Revere right now, and the game starts at that time of day (`public/loading/film.js`; try `?time=day`, `?time=sunset` or `?time=night`).
+- **A loading screen that is Revere:** the map lights up, the camera drops onto Shawmut Street, and the street builds itself into the running game. It comes in day, sunset and night, matched to where the sun is over Revere right now, and the game starts at that time of day. It keeps moving however busy the page is, and paces itself to how long loading took last time (`public/loading/film.js`; try `?time=day`, `?time=sunset` or `?time=night`).
 - **Zero external APIs, zero billing, works offline.**
 
 ## Controls
