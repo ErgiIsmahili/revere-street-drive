@@ -249,6 +249,29 @@ Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a bui
 
 ---
 
+## Playgrounds
+
+Nineteen playgrounds: eight at schools or right beside them, and eleven in city, housing and neighborhood parks. Where they are and what stands in them is in `src/data/playgrounds.json`; `src/game/playgrounds.ts` builds them from the equipment in `src/game/playgroundKit.ts`.
+
+| Source | What |
+| :--- | :--- |
+| Map (OpenStreetMap) | The outline and place of every playground. The fences the map draws round them, now with gates. The outline of the painted yard at the Beachmont School. |
+| Aerial photos (USGS, public domain) | Lincoln: tan chips, red and blue structure, green and purple structure, swings and merry-go-round where they stand, open asphalt yard. Ciarlone Tot Lot: sand-colored pad, long brown structure, climbing dome, merry-go-round and swings in place, pale paved corner by the court. Beachmont: red and light blue painted yard round the court, gray play area by the building. Garfield: turning circle with a planted island. |
+| City of Revere | Lincoln has a green and purple play structure and a merry-go-round. Which playgrounds were community builds. |
+| Stand-in | Equipment, colors and surfacing everywhere else. At the four schools above: exact models, benches, tables, painted games, gate positions and the wording of the rules sign. Every fence's height and color. |
+
+Changed because the playgrounds were in the way:
+
+| What | Why |
+| :--- | :--- |
+| Parking on Ciarlone Tot Lot, Harmon Park, the Neponset St playground and the Garfield School circle | The land cover map only says "paved". Stalls, parked cars and lamp posts there are gone; so are those inside the Repucci, Paul Revere, Overlook Ridge and Lincoln yards. |
+| Basketball court in Consiglia Della Russo Park | It was centered exactly on the playground's outline. The map has a playground there and no court. |
+| Small diamond in Louis Pasteur Park | Same: the map has the playground there. |
+
+State: `unverified` at street level. No street photos were checked for this pass.
+
+---
+
 ## Completed Street View Audit Fixes (`facingOutliers`: 9 → 0)
 
 | Address | Building / Brand | Corridor | Fix Applied (`verified-businesses.json`) | State |

@@ -296,6 +296,7 @@ const NOISE = /* glsl */ `
     return mix(mix(pgHash(i), pgHash(i + vec2(1.0, 0.0)), f.x), mix(pgHash(i + vec2(0.0, 1.0)), pgHash(i + vec2(1.0, 1.0)), f.x), f.y);
   }
   float pgChips(vec2 w, float near) {
+    if (near < 0.01) return 0.56;
     float best = 0.0;
     for (int k = 0; k < 3; k++) {
       float a = 0.4 + float(k) * 1.07;
@@ -329,10 +330,10 @@ const GROUND_LOOK = /* glsl */ `
     if (kind < 0.5 || (kind > 3.5 && kind < 4.5)) {
       // Loose chips, scuffed paler where children run and darker where they stay damp
       c *= 0.50 + 0.62 * pgChips(w, near) + 0.20 * some;
-      c *= 0.84 + 0.30 * big;
+      c *= 0.74 + 0.44 * big;
     } else if (kind < 1.5) {
       float grain = mix(0.5, pgHash(floor(w * 95.0)), near);
-      c *= 0.80 + 0.22 * grain + 0.10 * big + 0.06 * fine;
+      c *= 0.58 + 0.16 * grain + 0.10 * big + 0.06 * fine;
       c = mix(c, vec3(0.05), 0.20 * near * step(0.86, pgHash(floor(w * 70.0) + 5.0)));
     } else {
       float slabs = 0.0;
@@ -348,8 +349,8 @@ const GROUND_LOOK = /* glsl */ `
         slabs = (1.0 - smoothstep(0.010, 0.022 + fwidth(g.x + g.y), min(g.x, g.y))) * step(0.42, pgNoise(w * 0.11 + 40.0));
         if (kind > 4.5) c = mix(c, vec3(0.13, 0.13, 0.135), 0.55 * smoothstep(0.62, 0.86, some * 0.55 + fine * 0.45) * mid);
       }
-      c *= 1.0 - 0.45 * slabs * mid;
-      c *= 0.78 + 0.16 * big + 0.12 * fine + 0.14 * mix(0.5, pgHash(floor(w * 55.0)), near);
+      c *= 1.0 - 0.34 * slabs * mid;
+      c *= 0.62 + 0.18 * big + 0.12 * fine + 0.14 * mix(0.5, pgHash(floor(w * 55.0)), near);
     }
     c *= mix(1.0, 0.76, clamp(uPgWet * 0.55, 0.0, 0.55));
     diffuseColor.rgb = c;
@@ -407,7 +408,7 @@ function chainLink(): THREE.CanvasTexture {
   c.width = c.height = S;
   const ctx = c.getContext('2d')!;
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 1.7;
   for (let i = -S; i <= S * 2; i += S / 8) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
