@@ -59,7 +59,7 @@ interface Lot {
 }
 
 /** Districts whose lots use the new system. */
-const LOT_DISTRICTS = new Set(['Shirley Avenue', 'Wonderland · North Beach', 'Revere Beach Promenade', 'Broadway · Civic Center', 'Central Revere', 'Bell Circle · Route 1A', 'Beachmont · Short Beach', 'Suffolk Downs']);
+const LOT_DISTRICTS = new Set(['Shirley Avenue', 'Wonderland · North Beach', 'Revere Beach Promenade', 'Broadway · Civic Center', 'Central Revere', 'Bell Circle · Route 1A', 'Beachmont · Short Beach', 'Suffolk Downs', 'Point of Pines', 'Oak Island · North Beach']);
 export const lotsReady = (x: number, z: number): boolean => LOT_DISTRICTS.has(getDistrictName(x, z));
 
 const STALL = 2.7;
