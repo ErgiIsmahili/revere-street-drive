@@ -540,6 +540,10 @@ export class RiggedHumanActor {
   private clipAge = 0;
   private rightHandAttachment: THREE.Object3D | null = null;
   private person: THREE.Object3D | null = null;
+  // Both sets of clothes hang on the same joints, so changing only means showing the other one
+  private kitMesh: THREE.SkinnedMesh | null = null;
+  private streetMesh: THREE.SkinnedMesh | null = null;
+  private inKit = true;
   private bodyYaw = 0;
   private tgtBodyYaw = 0;
   // Fingers close around a racket. `clip` is what the animation alone does with the joint
@@ -593,7 +597,9 @@ export class RiggedHumanActor {
     targetHeight: number,
     jerseyStyle?: JerseyStyle,
     fallbackToHide?: THREE.Object3D,
-    look: PersonId = DEFAULT_LOOK[variant]
+    look: PersonId = DEFAULT_LOOK[variant],
+    /** The same person in everyday clothes, built on the same joints. See wearKit(). */
+    private readonly streetLook?: PersonId
   ) {
     this.look = look;
     this.variant = variant;
@@ -602,6 +608,35 @@ export class RiggedHumanActor {
     this.fallbackToHide = fallbackToHide;
 
     void this.initAsync();
+  }
+
+  /** Team kit or everyday clothes. People without everyday clothes always wear what they came in. */
+  public wearKit(kit: boolean): void {
+    this.inKit = kit;
+    if (!this.kitMesh || !this.streetMesh) return;
+    this.kitMesh.visible = kit;
+    this.streetMesh.visible = !kit;
+  }
+
+  /** What this person has on, or null while still loading. */
+  public get clothes(): 'kit' | 'street' | null {
+    if (!this.ready) return null;
+    return this.streetMesh?.visible ? 'street' : 'kit';
+  }
+
+  private packStreetClothes(id: PersonId, asset: LoadedGLB): void {
+    const kit = this.kitMesh;
+    const source = asset.scene.getObjectByProperty('isSkinnedMesh', true) as THREE.SkinnedMesh | undefined;
+    if (!kit?.parent || !source) return;
+    const street = new THREE.SkinnedMesh(source.geometry, personMaterial(id, source.material as THREE.MeshStandardMaterial, {}));
+    street.name = 'StreetClothes';
+    street.castShadow = true;
+    street.receiveShadow = true;
+    street.frustumCulled = false;
+    street.bind(kit.skeleton, kit.bindMatrix);
+    kit.parent.add(street);
+    this.streetMesh = street;
+    this.wearKit(this.inKit);
   }
 
   public attachToRightHand(obj: THREE.Object3D): void {
@@ -683,7 +718,10 @@ export class RiggedHumanActor {
 
   private async initAsync(): Promise<void> {
     await preloadHumanAssets();
-    const personAsset = useOldPeople() ? null : await loadPerson(this.look);
+    // Both sets of clothes at once, so nobody is seen in the wrong ones first
+    const [personAsset, streetAsset] = useOldPeople()
+      ? [null, null]
+      : await Promise.all([loadPerson(this.look), this.streetLook ? loadPerson(this.streetLook) : null]);
     let loaded: LoadedGLB | null = personAsset;
     if (!loaded) {
       const [key, url] = FALLBACK_HUMAN[this.variant];
@@ -730,6 +768,7 @@ export class RiggedHumanActor {
             number: style?.number,
             numberHex: style?.accentHex,
           });
+          this.kitMesh = sm;
           return;
         }
         const mats = Array.isArray(sm.material) ? sm.material : [sm.material];
@@ -865,6 +904,8 @@ export class RiggedHumanActor {
     clone.updateMatrixWorld(true);
     if (this.footBones.left) this.restAnkleY = _legAnkle.setFromMatrixPosition(this.footBones.left.matrixWorld).y;
     if (this.toeBones.left) this.restToeY = _legAnkle.setFromMatrixPosition(this.toeBones.left.matrixWorld).y;
+
+    if (this.streetLook && streetAsset) this.packStreetClothes(this.streetLook, streetAsset);
 
     this.container.add(clone);
 
