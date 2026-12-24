@@ -104,7 +104,7 @@ export class ShaderWarmUp {
         new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
       );
       this.compile(this.find(view)).then(ready, ready);
-      setTimeout(ready, 10_000);
+      setTimeout(ready, 5_000);
     }
     return this.first === 'ready';
   }
