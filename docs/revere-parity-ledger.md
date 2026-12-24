@@ -276,8 +276,32 @@ Bridge R-05-016 carries the parkway over the Blue Line and State Road. The game 
 - One spot on the map can now have two heights there. Cars, people, traffic, cameras and the GPS line keep to the level they are on
   (`getHeightNear` in `src/data/elevation.ts`); streets are drawn at theirs (`measureFor`).
 - The overhead wire and the arms on the train roofs come down to pass under the beams. Power lines along State Road stop at the bridge.
-- Not changed: the tracks still cross Shirley Avenue, Beach Street and Revere Street at street level, and the parkway still
-  crosses Broadway at street level. See the queue below.
+- Not changed: the commuter rail still crosses Revere Street at street level, and the parkway still crosses Broadway at street
+  level. See the queue below. The Blue Line at Shirley Avenue and Beach Street has a section of its own.
+
+---
+
+## Blue Line Cut and Revere Beach Station
+
+Beach Street and Shirley Avenue cross over the Blue Line, which runs in a cut 5.5 m below them with the station in between. The
+game had the tracks at street level, a made-up station in a parking lot, and no health center.
+
+| What | Source |
+| :--- | :--- |
+| Height of the streets, the banks and the track bed (1.8 m at the rails, 7.2 to 7.4 m on the bridges), and the real ground of the blocks around them, which was up to 3 m too low | USGS 1 m lidar height map, public domain (`src/data/blueLineCut.json`) |
+| Place and size of both bridges, the walls, platforms, canopies, lobby, the path along the top of the wall and the health center | USGS lidar and aerial photos, public domain |
+| Steel lobby over the tracks, quarter-round window, green columns, orange ribs, wood ceiling, tile band, name strips, old stone at the Shirley Avenue end, stairs from the outbound platform to both streets | Photos on a transit fan site, seen for reference only; none copied (`src/game/revereBeachStation.ts`) |
+| Health center: rounded ends, roof stepping up to the middle | USGS aerial photos; white panels and blue-green window bands from photos seen for reference only (`src/game/healthCenter.ts`) |
+| Stand-in | Inside of the lobby, stairs and elevators in it, doors, railings, lamps, benches, beams under the bridges, floor heights and entrance of the health center |
+
+- The map's outline of the health center runs on over the tracks along the lobby, so the game used to leave the building out. It is
+  drawn from its own plan now. No sign: none could be read.
+- People can walk from the path through the lobby down to both platforms, and up from the outbound platform to both streets. The real
+  stairs at the ends are exits only.
+- Crossings are now a list (`CROSSINGS` in `src/data/crossings.ts`), each with its ground, walls and decks; `src/game/crossings.ts`
+  draws them all.
+- The land around these blocks still has its old heights, which are up to 2 m too low along Revere Beach Boulevard. The new ground
+  eases into it at its edges.
 
 ---
 
@@ -404,7 +428,7 @@ Two old map labels came off at the owner's request, with `noName` in `src/data/v
 
 ## Next `unverified` Queue
 
-- **Blue Line at Shirley Avenue, Beach Street and Revere Street**: The game has the tracks crossing these streets at street level. Check against lidar and photos.
+- **Commuter rail at Revere Street**: The game has the tracks crossing the street at street level. Lidar shows the street on a bridge.
 - **Revere Beach Parkway at Broadway**: A bridge in reality (R-05-015), a street-level crossing in the game.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 

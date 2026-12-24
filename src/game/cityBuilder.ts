@@ -77,8 +77,9 @@ import {
   getHeightNear,
   measureFor,
 } from '../data/elevation';
-import { BRIDGE_BOX, deckStep, nearDeck } from '../data/parkwayBridge';
-import { buildParkwayBridge } from './parkwayBridge';
+import { CROSSINGS, deckStep, inRailCut, nearDeck } from '../data/crossings';
+import { buildCrossings } from './crossings';
+import { buildHealthCenter } from './healthCenter';
 import {
   BuiltBasketballCourt,
   BuiltTennisCourt,
@@ -2035,7 +2036,7 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
 
   for (const [x, z, y] of schoolyardCourtLimits()) keepBelow(x, z, y);
 
-  // The bank of the parkway bridge has ground of its own. This one meets it along its rim and stays out of sight under it.
+  // Bridge crossings have finer ground of their own. This one meets it along its rim and stays out of sight under it.
   const rim = h.slice();
   const besideBank = (x: number, z: number): number => {
     const [i, j] = [cell(xs, x), cell(zs, z)];
@@ -2044,7 +2045,7 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
     return u + v <= 1 ? rim[a] + (rim[a + 1] - rim[a]) * u + (rim[a + nx] - rim[a]) * v : rim[a + nx + 1] + (rim[a + nx] - rim[a + nx + 1]) * (1 - u) + (rim[a + 1] - rim[a + nx + 1]) * (1 - v);
   };
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-    if (xs[i] > BRIDGE_BOX.x0 + 1 && xs[i] < BRIDGE_BOX.x1 - 1 && zs[j] > BRIDGE_BOX.z0 + 1 && zs[j] < BRIDGE_BOX.z1 - 1) h[j * nx + i] -= 6;
+    if (CROSSINGS.some((c) => xs[i] > c.x0 + 1 && xs[i] < c.x1 - 1 && zs[j] > c.z0 + 1 && zs[j] < c.z1 - 1)) h[j * nx + i] -= 6;
   }
 
   const geom = new THREE.PlaneGeometry(worldW, worldD, nx - 1, nz - 1);
@@ -5344,7 +5345,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
-  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r));
+  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r));
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 
@@ -5666,7 +5667,7 @@ export async function buildRevereWorld(
   group.add(buildingsGroup);
 
   const roadGrid = new RoadClearanceGrid();
-  buildParkwayBridge(group, roadGrid, collider, aerialGroundMat, besideBank);
+  buildCrossings(group, roadGrid, collider, aerialGroundMat, besideBank);
   const foliageTex = createTreeFoliageTexture();
   const flowerBushTex = createSummerFlowerBushTexture();
 
@@ -5718,6 +5719,7 @@ export async function buildRevereWorld(
 
   await nextPaint();
   const blueLine = new BlueLineSystem(group, roadGrid, collider, chunkMgr, lampGlowMaterial);
+  buildHealthCenter(buildingsGroup, chunkMgr, collider);
 
   const brandGroup = new THREE.Group();
   await breathe();
@@ -5752,9 +5754,11 @@ export async function buildRevereWorld(
   const getWalkSurfaceY = (x: number, z: number, currentY?: number): number => {
     const heroY = heroLandmarks.getWalkSurfaceY(x, z, currentY);
     if (heroY !== null) return heroY;
-    if (currentY !== undefined) {
+    // Over tracks people are on the bridge unless they are known to be below it
+    const level = currentY ?? (inRailCut(x, z) ? 99 : null);
+    if (level !== null) {
       const deck = getDeckHeight(x, z);
-      if (deck !== null && getHeightNear(x, z, currentY) === deck) return deck + deckStep(x, z);
+      if (deck !== null && getHeightNear(x, z, level) === deck) return deck + deckStep(x, z);
     }
     const blY = blueLine.getWalkSurfaceY(x, z, currentY);
     if (blY !== null) return blY;
@@ -5810,7 +5814,7 @@ export async function buildRevereWorld(
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
   await breathe();
-  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1)), ...SCHOOLYARD_TREES, ...courtyardTrees()];
+  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z)), ...SCHOOLYARD_TREES, ...courtyardTrees()];
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;

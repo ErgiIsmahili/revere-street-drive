@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { REVERE_CITY, RoadData } from '../data/revereCity';
 import { getDeckHeight, getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
-import { isUpperRoad } from '../data/parkwayBridge';
+import { isUpperRoad } from '../data/crossings';
 import { assetManager } from './assetManager';
 import { TrafficControlState } from './trafficAndSigns';
 import {

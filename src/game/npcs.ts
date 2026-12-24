@@ -9,7 +9,7 @@ import {
   getSegmentSidewalkWidths,
   getStreetRecord,
 } from '../data/revereCity';
-import { isUpperRoad } from '../data/parkwayBridge';
+import { isUpperRoad } from '../data/crossings';
 import { RiggedHumanActor, HumanVariant } from './humanCharacter';
 import { pedestrianLook, useOldPeople } from './people';
 import { createRadialGradientTexture } from './textures';
