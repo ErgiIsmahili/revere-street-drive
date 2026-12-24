@@ -3248,7 +3248,8 @@ function buildStreetProps(
   const umbSpots: [number, number, number][] = [];
   for (let i = 0; i < 115; i++) {
     const z = -2550 + i * 44 + Math.sin(i * 3.7) * 12;
-    const x = getCoastXAtZ(z) - 18 - ((i * 19) % 18);
+    // The sand is only a narrow strip south of Revere Beach
+    const x = getCoastXAtZ(z) - 18 - (z > 1760 ? 0 : (i * 19) % 18);
     if (roadGrid.minCurbClearance(x, z) < 3.0 || collider.touches(x, z, 2.2)) continue;
     umbSpots.push([x, z, i]);
   }
