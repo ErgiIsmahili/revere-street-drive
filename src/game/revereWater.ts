@@ -10,6 +10,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { GeomBuffersLike, InstancedPlacement, SpatialChunkManager, buildChunkedBufferMeshes, buildChunkedInstancedMesh } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { attachWindSway } from './groundDetails';
+import { breathe } from './startup';
 
 const hash = (n: number): number => {
   const s = Math.sin(n * 91.7 + 3.1) * 43758.5453;
@@ -38,7 +39,7 @@ export interface CutGround {
 }
 
 /** Takes rivers and ponds out of the ground mesh, whose points stand on the lines `xs` and `zs`. */
-export function cutWaterFromGround(whole: THREE.BufferGeometry, xs: number[], zs: number[], h: Float32Array): CutGround {
+export async function cutWaterFromGround(whole: THREE.BufferGeometry, xs: number[], zs: number[], h: Float32Array): Promise<CutGround> {
   const nx = xs.length;
   const cell = (lines: number[], v: number): number => {
     let lo = 0;
@@ -88,6 +89,7 @@ export function cutWaterFromGround(whole: THREE.BufferGeometry, xs: number[], zs
   const base = P.length / 3;
   const [w, d] = [xs[nx - 1] * 2, zs[zs.length - 1] * 2];
   for (let j = 0, q = 0; j + 1 < zs.length; j++) {
+    await breathe();
     for (let i = 0; i + 1 < nx; i++, q += 6) {
       const at = j * nx + i;
       const here = edges.get(at);

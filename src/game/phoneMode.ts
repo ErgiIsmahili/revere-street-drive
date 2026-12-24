@@ -183,12 +183,19 @@ export function packShapes(root: THREE.Object3D): void {
   });
 }
 
+/** Cars from the garage. Their pictures are small, and the player is waiting for them. */
+const PICKED_CAR = /models\/(garage\/|ferrari|motorcycle|bicycle)/;
+
 /** Models download and unpack one after another, so their full-size pictures are never all in memory together. */
 function loadModelsOneByOne(): void {
   const load = GLTFLoader.prototype.load;
   let queue: Promise<void> = Promise.resolve();
   GLTFLoader.prototype.load = function (this: GLTFLoader, url, onLoad, onProgress, onError) {
-    if (light && !/ferrari|motorcycle|bicycle/.test(url)) {
+    if (PICKED_CAR.test(url)) {
+      load.call(this, url, onLoad, onProgress, onError);
+      return;
+    }
+    if (light) {
       // Simple stand-ins are already in place for everything else
       setTimeout(() => onError?.(new Error('Skipped in light mode')), 0);
       return;

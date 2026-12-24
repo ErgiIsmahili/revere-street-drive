@@ -10,7 +10,10 @@ export interface BuildingCollider {
   _stamp?: number;
 }
 
+/** `lo` and `hi`: heights above sea level between which the barrier stops people, for places with more than one level. */
 interface BarrierSegment {
+  lo?: number;
+  hi?: number;
   ax: number;
   az: number;
   bx: number;
@@ -75,13 +78,13 @@ export class SpatialColliderGrid {
     }
   }
 
-  public addBarrierSegment(ax: number, az: number, bx: number, bz: number): void {
+  public addBarrierSegment(ax: number, az: number, bx: number, bz: number, lo?: number, hi?: number): void {
     if (Math.hypot(bx - ax, bz - az) < 0.15) return;
     const minX = Math.min(ax, bx);
     const maxX = Math.max(ax, bx);
     const minZ = Math.min(az, bz);
     const maxZ = Math.max(az, bz);
-    const seg: BarrierSegment = { ax, az, bx, bz, minX, maxX, minZ, maxZ, _stamp: 0 };
+    const seg: BarrierSegment = { ax, az, bx, bz, minX, maxX, minZ, maxZ, lo, hi, _stamp: 0 };
     const pad = 2.0;
     const x0 = Math.floor((minX - pad) / this.cellSize);
     const x1 = Math.floor((maxX + pad) / this.cellSize);
@@ -168,6 +171,7 @@ export class SpatialColliderGrid {
         if (!list) continue;
         for (let li = 0; li < list.length; li++) {
           const seg = list[li];
+          if (seg.lo !== undefined) continue;
           if (x + reach < seg.minX || x - reach > seg.maxX || z + reach < seg.minZ || z - reach > seg.maxZ) continue;
           const ex = seg.bx - seg.ax;
           const ez = seg.bz - seg.az;
@@ -182,8 +186,8 @@ export class SpatialColliderGrid {
     return false;
   }
 
-  /** Pushes a circle out of every building and barrier it overlaps. */
-  public resolveCircle(x: number, z: number, radius: number): CircleCollisionResult {
+  /** Pushes a circle out of every building and barrier it overlaps. Without a height `y` it is taken to be on the ground. */
+  public resolveCircle(x: number, z: number, radius: number, y?: number): CircleCollisionResult {
     const stamp = ++this.queryStamp;
     const cx = Math.floor(x / this.cellSize);
     const cz = Math.floor(z / this.cellSize);
@@ -291,6 +295,8 @@ export class SpatialColliderGrid {
             const seg = list[li];
             if (seg._stamp === stamp) continue;
             seg._stamp = stamp;
+            if (seg.lo !== undefined && (y === undefined || y < seg.lo)) continue;
+            if (seg.hi !== undefined && y !== undefined && y > seg.hi) continue;
             if (
               rx + barrierRadius < seg.minX ||
               rx - barrierRadius > seg.maxX ||

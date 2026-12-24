@@ -25,6 +25,8 @@ export type TrafficControlState = 'go' | 'red' | 'stop_sign';
 export interface TrafficSignalController {
   update(elapsedSec: number): void;
   queryControl(x: number, z: number, ux: number, uz: number): TrafficControlState;
+  /** Meters to the closest red light and stop sign lines up to 16 m ahead, looking one way. Infinity = none. */
+  stopLines(x: number, z: number, ux: number, uz: number): { red: number; sign: number };
   signalCount: number;
   signCount: number;
   markingCount: number;
@@ -2487,10 +2489,12 @@ export function buildRevereTrafficAndSigns(
     pedHandMatB.color.setHex(!bGreen || (pedBFlash && flash) ? 0xf97316 : 0x381506);
   };
 
-  const queryControl = (x: number, z: number, ux: number, uz: number): TrafficControlState => {
+  const lines = { red: Infinity, sign: Infinity };
+  const stopLines = (x: number, z: number, ux: number, uz: number): { red: number; sign: number } => {
+    lines.red = Infinity;
+    lines.sign = Infinity;
     const cx = Math.floor(x / STOP_CELL);
     const cz = Math.floor(z / STOP_CELL);
-    let foundStopSign = false;
     for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
         const list = stopControlCells.get(packStopCell(cx + dx, cz + dz));
@@ -2500,7 +2504,7 @@ export function buildRevereTrafficAndSigns(
           const toX = e.x - x;
           const toZ = e.z - z;
           const ahead = toX * ux + toZ * uz;
-          if (ahead < 1.5 || ahead > 15.5) continue;
+          if (ahead < 1.5 || ahead > 16) continue;
           // Lateral lane offset check
           const lat = Math.abs(-toX * uz + toZ * ux);
           if (lat > 5.4) continue;
@@ -2510,19 +2514,25 @@ export function buildRevereTrafficAndSigns(
 
           if (e.kind === 'signal') {
             const mustStop = e.phase === 0 ? phaseARedOrYellow : phaseBRedOrYellow;
-            if (mustStop) return 'red';
-          } else if (ahead < 11.5) {
-            foundStopSign = true;
+            if (mustStop && ahead < lines.red) lines.red = ahead;
+          } else if (ahead < lines.sign) {
+            lines.sign = ahead;
           }
         }
       }
     }
-    return foundStopSign ? 'stop_sign' : 'go';
+    return lines;
+  };
+
+  const queryControl = (x: number, z: number, ux: number, uz: number): TrafficControlState => {
+    const { red, sign } = stopLines(x, z, ux, uz);
+    return red <= 15.5 ? 'red' : sign < 11.5 ? 'stop_sign' : 'go';
   };
 
   return {
     update,
     queryControl,
+    stopLines,
     signalCount,
     signCount,
     markingCount,

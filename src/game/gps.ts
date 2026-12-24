@@ -1,6 +1,8 @@
 import type * as THREE from 'three';
 import { REVERE_CITY, REVERE_LANDMARKS } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { Autopilot, PilotPlan, PilotWorld } from './autopilot';
+import type { DriveInputs } from './carController';
 import { setText } from './frameSavers';
 import { GpsGuide, GpsPlace, TurnKind, sayDistance, shortStreetName } from './gpsGuide';
 import { GpsLine } from './gpsLine';
@@ -32,6 +34,8 @@ export interface GpsCar {
   heading: number;
   speed: number;
   setWantedTurn(turn: WantedTurn | null): void;
+  setPilot(plan: PilotPlan | null): void;
+  teleport(x: number, z: number, heading: number): void;
 }
 
 export interface GpsOnMinimap {
@@ -49,6 +53,9 @@ export function mountGps(deps: {
   marker: THREE.Object3D;
   showToast: (msg: string, duration?: number) => void;
   chime: () => void;
+  /** What the autopilot has to look out for. */
+  world: PilotWorld;
+  honk: () => void;
   /** Called before setting off, so that a race can end first. */
   onSetOff: () => void;
 }) {
@@ -61,6 +68,8 @@ export function mountGps(deps: {
   const thenArrow = el('gps-then-arrow');
   const startBtn = el('gps-start');
   const endBtn = el('gps-end');
+  const autoBtn = el('btn-autopilot');
+  const autoStartBtn = el('gps-start-auto');
 
   const line = new GpsLine(deps.scene);
   // Sorting out which street leads where takes a moment, so it waits until someone opens the map
@@ -77,6 +86,11 @@ export function mountGps(deps: {
   let picked: GpsPlace | null = null;
   let pickedRoute: [number, number][] | null = null;
   let shownTurn = '';
+  let pilot: Autopilot | null = null;
+  /** The wheel and brakes only take over once they have been let go of since the autopilot came on. */
+  let handsOff = false;
+  let said = '';
+  let saidFor = 0;
 
   const map = new GpsMap(
     el('gps-map') as HTMLCanvasElement,
@@ -114,6 +128,7 @@ export function mountGps(deps: {
       picked ? distance : going ? `${sayDistance(guide!.left)} to go` : 'Tap a place, or anywhere on the map'
     );
     startBtn.classList.toggle('hidden', !pickedRoute);
+    autoStartBtn.classList.toggle('hidden', !pickedRoute);
     endBtn.classList.toggle('hidden', !going || picked !== null);
   };
 
@@ -134,8 +149,35 @@ export function mountGps(deps: {
   };
   const isOpen = () => !panel.classList.contains('hidden');
 
+  /** Hands the car back to the player. */
+  const takeOver = (message = '') => {
+    if (!pilot) return;
+    pilot = null;
+    car.setPilot(null);
+    autoBtn.classList.remove('on');
+    setText(autoBtn, 'Autopilot');
+    if (message) showToast(message, 2.4);
+  };
+
+  const engage = () => {
+    if (!guide?.place) {
+      open();
+      showToast('Pick a place first, then press Autopilot', 2.4);
+      return;
+    }
+    pilot = new Autopilot(guide, REVERE_CITY.roads);
+    handsOff = false;
+    said = '';
+    autoBtn.classList.add('on');
+    showToast('Autopilot on. Steer or brake to take over, hold GAS to hurry.', 3.2);
+  };
+
+  const toggleAutopilot = () => (pilot ? takeOver('Autopilot off. You are driving.') : engage());
+
   const stop = () => {
     if (!guide?.place) return;
+    takeOver();
+    autoBtn.classList.add('hidden');
     guide.stop();
     marker.visible = false;
     car.setWantedTurn(null);
@@ -169,6 +211,12 @@ export function mountGps(deps: {
     close();
     if (place) setOff(place);
   });
+  autoStartBtn.addEventListener('click', () => {
+    const place = picked;
+    close();
+    if (place && setOff(place) && !pilot) engage();
+  });
+  autoBtn.addEventListener('click', toggleAutopilot);
   endBtn.addEventListener('click', () => {
     stop();
     close();
@@ -186,15 +234,47 @@ export function mountGps(deps: {
     if (e.code === 'KeyN') {
       if (isOpen()) close();
       else open();
-    } else if (e.code === 'Escape' && isOpen()) close();
+    } else if (e.code === 'KeyP') toggleAutopilot();
+    else if (e.code === 'Escape' && isOpen()) close();
   });
 
-  /** Call every frame. `driving` is false on foot and on the train, when there is nothing to tell a driver. */
-  const update = (dt: number, driving: boolean) => {
+  /** Lets the autopilot drive for a frame. True once it has parked at the place. */
+  const drive = (dt: number, inputs: DriveInputs): boolean => {
+    if (!pilot || !guide) return false;
+    pilot.drive(dt, car, deps.world, inputs.forward);
+    if (pilot.hopeless) {
+      const spot = guide.laneAhead(6);
+      if (spot) car.teleport(spot.x, spot.z, spot.heading);
+    }
+    if (pilot.wantsHorn) deps.honk();
+    car.setPilot(pilot.plan);
+    // Say what it is waiting for, without flickering
+    saidFor += dt;
+    const waiting = Math.abs(car.speed) < 1.5 && (pilot.doing === 'red light' || pilot.doing === 'traffic') ? pilot.doing : '';
+    if (waiting !== said && saidFor > 0.6) {
+      said = waiting;
+      saidFor = 0;
+    }
+    setText(autoBtn, said ? `Autopilot: ${said}` : 'Autopilot on');
+    return pilot.parked;
+  };
+
+  /**
+   * Call every frame. `driving` is false on foot and on the train, when there is nothing to tell a driver.
+   * `inputs` is what the player is holding.
+   */
+  const update = (dt: number, driving: boolean, inputs: DriveInputs) => {
     if (!guide?.place) return;
+    if (pilot) {
+      const hands = inputs.left || inputs.right || inputs.backward || inputs.handbrake;
+      if (!driving) takeOver();
+      else if (!hands) handsOff = true;
+      else if (handsOff) takeOver('You are driving. The GPS stays on.');
+    }
+    autoBtn.classList.toggle('hidden', !driving);
     if (driving) {
       const what = guide.update(dt, car.x, car.z, car.heading, Math.abs(car.speed));
-      if (what === 'arrived') {
+      if (pilot ? drive(dt, inputs) : what === 'arrived') {
         const { name } = guide.place;
         stop();
         deps.chime();
@@ -204,21 +284,21 @@ export function mountGps(deps: {
     }
     marker.visible = true;
     line.update(guide);
-    const said = driving ? guide.prompt() : null;
-    car.setWantedTurn(said?.turn.wanted ?? null);
-    banner.classList.toggle('hidden', !said);
-    document.body.classList.toggle('gps-on', said !== null);
-    if (!said) return;
-    setText(el('gps-distance'), said.distance < 8 ? 'Now' : sayDistance(said.distance));
-    setText(el('gps-text'), said.turn.text);
+    const next = driving ? guide.prompt() : null;
+    car.setWantedTurn(next?.turn.wanted ?? null);
+    banner.classList.toggle('hidden', !next);
+    document.body.classList.toggle('gps-on', next !== null);
+    if (!next) return;
+    setText(el('gps-distance'), next.distance < 8 ? 'Now' : sayDistance(next.distance));
+    setText(el('gps-text'), next.turn.text);
     setText(el('gps-left'), `${guide.place.name} · ${sayDistance(guide.left)}`);
-    banner.classList.toggle('near', said.distance < 90 && said.turn.kind !== 'arrive');
-    const shown = `${said.turn.kind} ${said.then?.kind ?? ''}`;
+    banner.classList.toggle('near', next.distance < 90 && next.turn.kind !== 'arrive');
+    const shown = `${next.turn.kind} ${next.then?.kind ?? ''}`;
     if (shown !== shownTurn) {
       shownTurn = shown;
-      arrow.setAttribute('d', ARROWS[said.turn.kind]);
-      thenBox.classList.toggle('hidden', !said.then);
-      if (said.then) thenArrow.setAttribute('d', ARROWS[said.then.kind]);
+      arrow.setAttribute('d', ARROWS[next.turn.kind]);
+      thenBox.classList.toggle('hidden', !next.then);
+      if (next.then) thenArrow.setAttribute('d', ARROWS[next.then.kind]);
     }
   };
 
@@ -233,9 +313,10 @@ export function mountGps(deps: {
   const state = () => ({
     place: guide?.place?.name ?? null,
     left: Math.round(guide?.left ?? 0),
+    autopilot: pilot?.doing ?? null,
     turns: guide?.turns.map((t) => t.text) ?? [],
     open: isOpen(),
   });
 
-  return { update, again, stop, goTo, open, close, onMinimap, state };
+  return { update, again, stop, goTo, open, close, toggleAutopilot, onMinimap, state };
 }

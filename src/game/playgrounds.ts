@@ -12,6 +12,7 @@ import { BUILD, Kit, linear, PALETTES, Piece, V3 } from './playgroundKit';
 import { keepCrisp } from './phoneMode';
 import { releaseGeometryCpuArraysOnUpload, SpatialChunkManager } from './spatialChunks';
 import { SpatialColliderGrid } from './spatialGrid';
+import { breathe } from './startup';
 
 type Pt = [number, number];
 /** A painted game: what, where, turned how far (degrees), and how long in meters. */
@@ -658,7 +659,7 @@ export interface PlaygroundsResult {
   surfaceY: (x: number, z: number) => number | null;
 }
 
-export function buildPlaygrounds(
+export async function buildPlaygrounds(
   parent: THREE.Object3D,
   chunkMgr: SpatialChunkManager,
   collider: SpatialColliderGrid,
@@ -666,7 +667,7 @@ export function buildPlaygrounds(
   drawnGround: Height,
   wetness: { value: number },
   time: { value: number }
-): PlaygroundsResult {
+): Promise<PlaygroundsResult> {
   const solidMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.06, envMapIntensity: 0.7, side: THREE.DoubleSide });
   const movingMat = solidMat.clone();
   moves(movingMat, time);
@@ -750,7 +751,8 @@ export function buildPlaygrounds(
     }
   };
 
-  PLAYGROUNDS.forEach((pg, at) => {
+  for (const [at, pg] of PLAYGROUNDS.entries()) {
+    await breathe();
     const ring = pg.outline;
     const { height: plane, flat: even } = bankedPlane(ring, (x, z) => Math.max(getTerrainHeight(x, z) + 0.07, drawnGround(x, z) + 0.03));
     surfaces.push({ area: PLAY_AREAS[at], hole: null, height: plane });
@@ -893,9 +895,10 @@ export function buildPlaygrounds(
     if (moving.indices.length) show(packed(moving), movingMat, origin, 170, 45).customDepthMaterial = movingDepth;
     showFlat(links, fenceMat, origin, 240, 2);
     showFlat(flat, paintMat, origin, 150, -1);
-  });
+  }
 
-  YARDS.forEach((yard, at) => {
+  for (const [at, yard] of YARDS.entries()) {
+    await breathe();
     const ring = yardRing(yard);
     const { box } = AREAS[PLAYGROUNDS.length + at];
     const [cx, cz] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
@@ -932,7 +935,7 @@ export function buildPlaygrounds(
     const games = newFlat();
     for (const mark of yard.marks ?? []) paintGame(games, origin, mark, top);
     showFlat(games, paintMat, origin, 230, -1);
-  });
+  }
 
   return {
     surfaceY: (x, z) => {

@@ -113,7 +113,7 @@ function panelTexture(base: string, joint: string): THREE.Texture {
 }
 
 /** Painted clapboard, a board every 13 cm (2.4 m tile). */
-function clapboardTexture(base: string): THREE.Texture {
+export function clapboardTexture(base: string): THREE.Texture {
   const [c, g] = makeCanvas(256, 256);
   const boards = 18;
   for (let i = 0; i < boards; i++) {
@@ -223,6 +223,7 @@ interface Mats {
   sashSmall: THREE.MeshStandardMaterial;
 }
 
+export type LandmarkMats = Mats;
 let cached: Mats | null = null;
 
 function mats(M: HeroMats): Mats {
@@ -284,8 +285,12 @@ function open(fr: Frame): { g: THREE.Group; deep: number } {
   return { g, deep: Math.max(1, fr.baseY - fr.minY + 1.5) };
 }
 
+/** The same materials and frame for buildings kept in other files. */
+export const landmarkMats = (M: HeroMats): Mats => mats(M);
+export const openFrame = (fr: Frame): { g: THREE.Group; deep: number } => open(fr);
+
 /** Box given by its edges. */
-function box(g: THREE.Object3D, m: THREE.Material, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, cast = true): THREE.Mesh {
+export function box(g: THREE.Object3D, m: THREE.Material, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, cast = true): THREE.Mesh {
   return put(g, tiledBox(x1 - x0, y1 - y0, z1 - z0), m, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, 0, cast);
 }
 
@@ -328,7 +333,7 @@ function hipRoof(w: number, d: number, rise: number): THREE.BufferGeometry {
   return out;
 }
 
-function roof(g: THREE.Object3D, m: THREE.Material, x0: number, x1: number, z0: number, z1: number, y: number, rise: number, over = 0.7): void {
+export function roof(g: THREE.Object3D, m: THREE.Material, x0: number, x1: number, z0: number, z1: number, y: number, rise: number, over = 0.7): void {
   put(g, hipRoof(x1 - x0 + over * 2, z1 - z0 + over * 2, rise), m, (x0 + x1) / 2, y, (z0 + z1) / 2, 0, true);
 }
 
@@ -345,18 +350,18 @@ function lowArch(w: number, h: number, rise: number, depth: number): THREE.Buffe
 }
 
 /** A wall to hang things on: `at` turns a distance along it and out from it into a position. */
-interface Wall {
+export interface Wall {
   g: THREE.Object3D;
   ry: number;
   at: (along: number, out: number) => Pt;
 }
-const front = (g: THREE.Object3D, z: number): Wall => ({ g, ry: 0, at: (a, o) => [a, z + o] });
-const back = (g: THREE.Object3D, z: number): Wall => ({ g, ry: Math.PI, at: (a, o) => [a, z - o] });
-const right = (g: THREE.Object3D, x: number): Wall => ({ g, ry: Math.PI / 2, at: (a, o) => [x + o, a] });
-const left = (g: THREE.Object3D, x: number): Wall => ({ g, ry: -Math.PI / 2, at: (a, o) => [x - o, a] });
+export const front = (g: THREE.Object3D, z: number): Wall => ({ g, ry: 0, at: (a, o) => [a, z + o] });
+export const back = (g: THREE.Object3D, z: number): Wall => ({ g, ry: Math.PI, at: (a, o) => [a, z - o] });
+export const right = (g: THREE.Object3D, x: number): Wall => ({ g, ry: Math.PI / 2, at: (a, o) => [x + o, a] });
+export const left = (g: THREE.Object3D, x: number): Wall => ({ g, ry: -Math.PI / 2, at: (a, o) => [x - o, a] });
 
 /** Rectangular window with a sill and lintel. */
-function win(w: Wall, glass: THREE.Material, trim: THREE.Material | null, along: number, y: number, wide: number, high: number): void {
+export function win(w: Wall, glass: THREE.Material, trim: THREE.Material | null, along: number, y: number, wide: number, high: number): void {
   const [x, z] = w.at(along, 0.06);
   put(w.g, new THREE.PlaneGeometry(wide, high), glass, x, y + high / 2, z, w.ry);
   if (!trim) return;
@@ -384,13 +389,13 @@ function quoins(g: THREE.Object3D, m: THREE.Material, x: number, z: number, y0: 
   }
 }
 
-function column(g: THREE.Object3D, m: THREE.Material, x: number, z: number, y0: number, y1: number, r: number): void {
+export function column(g: THREE.Object3D, m: THREE.Material, x: number, z: number, y0: number, y1: number, r: number): void {
   put(g, new THREE.CylinderGeometry(r * 0.84, r, y1 - y0, 14), m, x, (y0 + y1) / 2, z, 0, true);
   put(g, new THREE.BoxGeometry(r * 2.5, 0.2, r * 2.5), m, x, y1 - 0.1, z);
   put(g, new THREE.BoxGeometry(r * 2.6, 0.22, r * 2.6), m, x, y0 + 0.11, z);
 }
 
-function plaque(g: THREE.Object3D, text: string, x: number, y: number, z: number, w: number, h: number, bg: string, fg: string, ry = 0, font = 'Georgia, "Times New Roman", serif'): void {
+export function plaque(g: THREE.Object3D, text: string, x: number, y: number, z: number, w: number, h: number, bg: string, fg: string, ry = 0, font = 'Georgia, "Times New Roman", serif'): void {
   const map = signTexture(text, { w: 1024, h: Math.round((1024 * h) / w), bg, fg, font: `bold ${Math.round(((1024 * h) / w) * 0.62)}px ${font}` });
   put(g, new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map, roughness: 0.75 }), x, y, z, ry);
 }
@@ -404,12 +409,12 @@ function flagpole(g: THREE.Object3D, k: Mats, x: number, z: number, h: number, f
 }
 
 /** Clear ground in front of a frame at local (x, z)? */
-const clear = (fr: Frame, roads: RoadClearanceGrid, x: number, z: number, need: number): boolean => {
+export const clear = (fr: Frame, roads: RoadClearanceGrid, x: number, z: number, need: number): boolean => {
   const [wx, wz] = toWorld(fr.cx, fr.cz, fr.rotY, x, z);
   return roads.minCurbClearance(wx, wz) >= need;
 };
 
-const collide = (c: SpatialColliderGrid, fr: Frame, x0: number, x1: number, z0: number, z1: number, name: string): void => {
+export const collide = (c: SpatialColliderGrid, fr: Frame, x0: number, x1: number, z0: number, z1: number, name: string): void => {
   const [wx, wz] = toWorld(fr.cx, fr.cz, fr.rotY, (x0 + x1) / 2, (z0 + z1) / 2);
   addBoxCollider(c, wx, wz, fr.rotY, x1 - x0, z1 - z0, name);
 };

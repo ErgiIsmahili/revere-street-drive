@@ -13,7 +13,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | `wonderland` | Wonderland Plaza · Ocean Ave · Blue Line | `verified` | `wonderland-plaza` | 2 | State Police Troop A-5 & SpringHill Suites locked; skybridge, clock & Dryft plaza anchored. |
 | `revere-beach` | Revere Beach Blvd · Oak Island | `verified` | `revere-beach-blvd`, `kellys-oak-island` | 1 | Kelly's Roast Beef (`410 Revere Beach Blvd`) facing aligned east-southeast toward boulevard (`f=1.06`) & locked. |
 | `vfw-everett` | VFW Pkwy / Everett St / American Legion Hwy | `verified` | — | 2 | Rodeway Inn (309 American Legion Hwy, flipped 180° to 2-story red-brick motel facing highway) & Pizza Hut (5 Everett St) verified against Mapillary & locked. |
-| `beach-st` | Beach Street & Civic Core | `unverified` | — | 1 | Public Library locked; remaining residential triple-deckers & churches pending Street View pass. |
+| `beach-st` | Beach Street & Civic Core | `photo-matched` | — | 3 | Public Library, First Congregational Church and First Baptist Church locked; the stretch from Pleasant St to Eustis St matched to photos, see "Beach Street". The rest of the street uses city records without photos. |
 | `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | Broad Street Avenue School (`154 Bradstreet Ave`) facing fixed & locked; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
 | `central-revere` | Garfield Ave · Central Revere | `unverified` | — | 1 | Garfield Elementary / Middle School (`176 Garfield Ave`) facing fixed & locked; surrounding blocks pending audit. |
 | `point-of-pines` | Point of Pines · Lynnway | `unverified` | — | 0 | Pending Street View pass & golden anchor. |
@@ -190,11 +190,38 @@ not copied into the game. The city site gives no dates for them.
 | Store by the tracks on Winthrop Ave | 12 m brick block | One-story cream stucco with a green roof edge (matched by position, not by lot number) |
 | Brick apartments on Winthrop Ave | Homes and a triple-decker | Two three-story red-brick blocks, one long two-story block with a red tile edge |
 | Apartments on Bennington St | 17 m tower | Five-story red brick with stacked balconies (city record says seven, the photo shows five) |
+| Beachmont station (`src/game/beachmontStation.ts`) | Tracks and platforms at street level, trains crossing Winthrop Ave on the road | On a bridge over Winthrop Ave: stone and glass-block walls, blue columns, sloped metal roofs, red wire trusses, a hall under the tracks with stairs up to both platforms |
 | 26 homes on both streets | Fronts guessed from records | Colors, bays, porches, doors, roofs and fences from photos |
 
 Signs are plain lettering in `src/data/shopSigns.json`, drawn by `src/game/shopSigns.ts`. They are not copies of any
 logo. Side and back walls, and anything the photos do not show, are still typical guesses. Not found in the game: a
 house near the south end of Bennington St, two rows of townhouses and a yellow triple-decker.
+
+The station follows freely licensed photos on Wikimedia Commons (2012 to 2019, for reference only). Its clock tower is
+left out because it was gone by December 2019. Room sizes, stair positions, the height of the bridge, and the concrete
+walls along the ramps are typical, not measured. The tracks still cross Revere Beach Parkway at street level, which has
+not been checked.
+
+---
+
+## Beach Street
+
+The blocks around the library, matched to the street photos in the city assessor database and to freely licensed photos
+of the two National Register buildings on Wikimedia Commons (both for reference only). Drawn in `src/game/beachStreet.ts`.
+
+| Place | What was wrong | Now |
+| :--- | :--- | :--- |
+| First Congregational Church (Beach St at School St) | Plain brick block; its name and a steeple sat on a house next door | Dark red shingles, cream band, corner tower with four clocks |
+| First Baptist Church (Beach St at Library St) | Brick block; its name and a steeple sat on a house across the street | White clapboard, pointed windows, corner steeple |
+| Immaculate Conception Church | Red brick church with a tall tower | Gray boards over stone, timber porch, slim spire, old bell |
+| Old rectory, now the history museum | One-story house | Three stories, two rounded bays, columned porch |
+| 1710 meetinghouse (265 Beach St) | Three-story house | Gray shingles, arched windows, brackets, painted brick below |
+| Funeral home, 7-Eleven, Youth Center, telephone building | Generic shop, two houses and an apartment block | Drawn from photos, with signs |
+| 26 homes and 4 apartment buildings on Beach St and the side streets | Fronts guessed from records | Colors, porches, bays, roofs and doors from photos |
+
+The two church names moved with `movedFrom` in `src/data/verified-businesses.json`; `revere-city.json` is unchanged. Sides
+the photos do not show are plain or typical. The convent at 109 Beach St follows a written description only. The brick
+school across the street and a few homes had no photo.
 
 ---
 
@@ -219,7 +246,7 @@ Checked against photos on the City of Revere assessor's site and Wikimedia Commo
 | Beach pavilion (`heroLandmarks.ts`) | White columns, copper dome | Slim iron posts, curled brackets, low dark roof | `matched to photo` |
 | Revere Beach T entrance (`blueLine.ts`) | Dark red brick box | Brushed steel | `materials matched` |
 | Oceanfront condos (`heroLandmarks.ts`) | Balconies and roof line floating in the air | Attached to the real outline | `bug fixed` |
-| Immaculate Conception Church | No usable photo of the church found | Unchanged | `unverified` |
+| Immaculate Conception Church | Red brick with a tall tower | Low wide gable of gray boards over stone, timber porch, slim spire, old bell outside | `matched to photo` |
 | Beach clock, Della Russo Stadium, Northgate, Suffolk Downs | Not checked against photos in this pass | Unchanged | `unverified` |
 
 Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a building puts it in view.
@@ -245,7 +272,7 @@ Changed because the playgrounds were in the way:
 | Basketball court in Consiglia Della Russo Park | It was centered exactly on the playground's outline. The map has a playground there and no court. |
 | Small diamond in Louis Pasteur Park | Same: the map has the playground there. |
 
-State: `unverified` at street level. No street photos were checked for this pass.
+State: `unverified` at street level. No street photos were checked for this pass. Surfaces follow the real slope and end in a step of up to 0.6 m where the ground drops beside them.
 
 ---
 
@@ -269,7 +296,7 @@ State: `unverified` at street level. No street photos were checked for this pass
 
 ## Next `unverified` Queue
 
-- **Beachmont station (`beachmont`)**: The real station and tracks cross above Winthrop Ave; the game still has them at street level.
+- **Blue Line at Revere Beach Parkway**: The game has the tracks crossing the road at street level. Check against photos.
 - **North Broadway (`broadway`, 450–700 block)**: Audit remaining commercial heights & awnings north of CVS (`467 Broadway`).
 - **Point of Pines (`point-of-pines`)**: Audit coastal cottages & Lynnway commercial lots and add a golden anchor.
 

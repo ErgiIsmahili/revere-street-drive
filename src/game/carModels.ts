@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 
-export type CarModelId = 'ferrari458' | 'porsche911' | 'camry' | 'cruiser' | 'motorcycle' | 'bicycle';
+export type CarModelId =
+  | 'porsche911'
+  | 'amggt'
+  | 'mclarenp1'
+  | 'aventador'
+  | 'ferrari458'
+  | 'camry'
+  | 'cruiser'
+  | 'motorcycle'
+  | 'bicycle';
 
 export interface BodyDef {
   id: CarModelId;
@@ -53,22 +62,58 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
   },
   porsche911: {
     id: 'porsche911',
-    length: 4.52,
+    length: 4.56,
     width: 1.92,
-    wheelR: 0.355,
-    wheelFracs: [0.18, 0.80],
+    wheelR: 0.345,
+    wheelFracs: [0.22, 0.76],
     headY: 0.72,
     tailY: 0.82,
-    exhaustY: 0.36,
+    exhaustY: 0.47,
     sportCalipers: true,
-    centerExhaust: false, // 992 Carrera S twin outer-inner sport oval tips
+    centerExhaust: false, // 992 twin outer-inner sport oval tips
+  },
+  amggt: {
+    id: 'amggt',
+    length: 4.55,
+    width: 1.96,
+    wheelR: 0.348,
+    wheelFracs: [0.2, 0.77],
+    headY: 0.68,
+    tailY: 0.82,
+    exhaustY: 0.46,
+    sportCalipers: true,
+    centerExhaust: false,
+  },
+  mclarenp1: {
+    id: 'mclarenp1',
+    length: 4.65,
+    width: 1.98,
+    wheelR: 0.325,
+    wheelFracs: [0.23, 0.8],
+    headY: 0.62,
+    tailY: 0.76,
+    exhaustY: 0.74,
+    sportCalipers: true,
+    centerExhaust: true,
+  },
+  aventador: {
+    id: 'aventador',
+    length: 4.78,
+    width: 2.04,
+    wheelR: 0.345,
+    wheelFracs: [0.24, 0.8],
+    headY: 0.64,
+    tailY: 0.8,
+    exhaustY: 0.46,
+    sportCalipers: true,
+    centerExhaust: true,
   },
   camry: {
     id: 'camry',
-    length: 4.88,
+    length: 4.92,
     width: 1.84,
-    wheelR: 0.34,
-    wheelFracs: [0.185, 0.795],
+    wheelR: 0.337,
+    wheelFracs: [0.203, 0.777],
     headY: 0.68,
     tailY: 0.86,
     exhaustY: 0.34,
@@ -1232,7 +1277,7 @@ export function buildCarBody(
   if (def.id === 'bicycle') {
     return buildBicycleBody(parent, def, mats);
   }
-  if (def.id === 'porsche911' || def.id === 'ferrari458') {
+  if (def.sportCalipers) {
     return buildPorsche911(parent, def, mats, plate);
   }
   return buildToyotaCamry(parent, def, mats, plate);

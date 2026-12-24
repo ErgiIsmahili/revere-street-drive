@@ -70,6 +70,13 @@
 {"at":[303.1,2498.1],"kind":"shops","floors":2,"siding":false,"bays":false,"wall":"#c4ae88","cornice":"#8b7c62","sign":"#57463a","awning":"none"},
 {"at":[436.2,2561.1],"kind":"garden","floors":2,"wall":"#d9b98d","trim":"#9c4238","cap":"#a94a3a","balconies":false},
 {"at":[234.6,2400.1],"kind":"strip","floors":1,"ground":4.2,"stucco":true,"wall":"#e6dcc4","cornice":"#2f5a48","sign":"#2f5a48","awning":"none"},
-{"at":[169.2,2651.7],"kind":"garden","floors":5,"wall":"#94604e","trim":"#6b625a","balconies":true}
+{"at":[169.2,2651.7],"kind":"garden","floors":5,"wall":"#94604e","trim":"#6b625a","balconies":true},
+{"at":[-1252.9,1331.1],"kind":"strip","floors":1,"ground":4.4,"face":0.913,"wall":"#5e4136","cornice":"#e9e6dc","sign":"#ded9ca","awning":"none"},
+{"at":[-1240.7,1316.1],"kind":"strip","floors":1,"ground":4.0,"blank":true,"stucco":true,"wall":"#ecebe8","cornice":"#f1efea","sign":"#6a4a2c","awning":"none"},
+{"at":[-1206.9,1205.6],"face":0.913,"kind":"walkup","floors":2,"siding":false,"bays":false,"wall":"#9a5a45","trim":"#d8d4c8","cornice":"#5a5550"},
+{"at":[-1133.5,1184.3],"kind":"walkup","floors":3,"siding":true,"bays":true,"wall":"#ecebe6","wall2":"#aaa69c","trim":"#3a3b3e","cornice":"#3a3b3e"},
+{"at":[-1081.3,1207.5],"kind":"walkup","floors":2,"siding":false,"bays":false,"wall":"#8f5442","trim":"#cfc9bd","cornice":"#4d4640"},
+{"at":[-1253.0,1414.5],"kind":"garden","floors":3,"wall":"#9c5f4b","trim":"#e4e0d6","balconies":false},
+{"at":[-1092.5,1099.1],"kind":"walkup","floors":2,"siding":true,"bays":false,"wall":"#ecebe8","trim":"#dcdad4","cornice":"#e2e0da"}
 ]
 }
