@@ -1502,7 +1502,7 @@ export function buildRevereHeroLandmarks(
     M.stained.emissiveIntensity = time === 'night' ? 1.25 : time === 'golden' ? 0.45 : 0.12;
     M.warmWindow.emissiveIntensity = time === 'night' ? 1.35 : time === 'golden' ? 0.5 : 0.04;
     setLandmarkWindowGlow(time === 'night' ? 1.1 : time === 'golden' ? 0.35 : 0.03);
-    setSchoolWindowGlow(time === 'night' ? 1 : time === 'golden' ? 0.3 : 0.02);
+    setSchoolWindowGlow(time === 'night' ? 0.8 : time === 'golden' ? 0.25 : 0.02);
     M.glow.opacity = time === 'night' ? 0.85 : time === 'golden' ? 0.28 : 0.0;
   };
   setTimeOfDay('golden');

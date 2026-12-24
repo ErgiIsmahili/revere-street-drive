@@ -388,12 +388,21 @@ export class Shell {
       const w = row.win;
       if (!w || w.y0 < bottom + 0.1 || w.y1 > v.top || (inFront && w.y0 < cover + 0.1)) continue;
       const margin = w.margin ?? 0.8;
+      if (!w.n) {
+        // A ribbon runs along everything that is not kept free
+        let x = x0 + margin;
+        const stops = taken.filter(([p, q]) => q > x0 && p < x1).sort((p, q) => p[0] - q[0]);
+        for (const [p, q] of [...stops, [x1 - margin, x1] as [number, number]]) {
+          if (p - x > w.w * 0.8 || (p - x > 0.4 && stops.length === 0)) holes.push({ ...w, x0: x, x1: p, nx: Math.max(1, Math.round((p - x) / w.w)) });
+          x = Math.max(x, q);
+        }
+        continue;
+      }
       const room = x1 - x0 - margin * 2;
       const gap = w.gap ?? 1.2;
-      const per = w.n ?? Math.max(1, Math.round(room / w.w));
-      const wide = w.n ? w.n * w.w : room;
+      const wide = w.n * w.w;
       const bays = w.atPiers && style.piers ? Math.round((x1 - x0) / style.piers.every) : 0;
-      const count = bays ? bays - 1 : w.n ? Math.floor((room + gap) / (wide + gap)) : 1;
+      const count = bays ? bays - 1 : Math.floor((room + gap) / (wide + gap));
       if (count < 1 || wide < 0.4) continue;
       // Spread evenly, so the last window is as far from the corner as the first
       const pitch = bays ? (x1 - x0) / bays : wide + (count > 1 ? (room - count * wide) / count : 0);
@@ -406,7 +415,7 @@ export class Shell {
           const mid = (a + b) / 2;
           if (this.ground(f.a[0] + f.r[0] * mid, f.a[1] + f.r[1] * mid) > w.y0 - 0.1) continue;
         }
-        holes.push({ ...w, x0: a, x1: b, nx: per });
+        holes.push({ ...w, x0: a, x1: b, nx: w.n });
       }
     }
 

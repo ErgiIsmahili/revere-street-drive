@@ -130,10 +130,10 @@ const SANS = 'Arial, Helvetica, sans-serif';
 const SERIF = 'Georgia, "Times New Roman", serif';
 const ART: Record<string, ArtSpec> = {
   high: { w: 520, h: 42, lines: ['REVERE HIGH SCHOOL'], fg: '#16233f' },
-  rumney: { w: 500, h: 36, lines: ['RUMNEY MARSH ACADEMY'], fg: '#f1ece4' },
+  rumney: { w: 500, h: 36, lines: ['RUMNEY MARSH ACADEMY'], fg: '#4b4d52' },
   paul: { w: 500, h: 32, lines: ['PAUL REVERE INNOVATION SCHOOL'], fg: '#2b3140' },
   garfield: { w: 380, h: 36, lines: ['GARFIELD SCHOOL'], fg: '#8f2d2b', font: SERIF },
-  mckinley: { w: 340, h: 36, lines: ['McKINLEY SCHOOL'], fg: '#4c443a', font: SERIF },
+  mckinley: { w: 340, h: 36, lines: ['McKINLEY SCHOOL'], fg: '#e4dbc8', font: SERIF },
   whelan: { w: 470, h: 104, lines: ['A.C. WHELAN ELEMENTARY SCHOOL', 'SUSAN B. ANTHONY MIDDLE SCHOOL'], fg: '#262a30', bg: '#dcdad3', left: true },
   hill: { w: 300, h: 108, lines: ['STAFF SERGEANT', 'JAMES J. HILL', 'ELEMENTARY SCHOOL'], fg: '#eceff1', left: true },
   lincoln: { w: 160, h: 108, lines: ['ABRAHAM', 'LINCOLN', 'SCHOOL'], fg: '#ebe7dc' },
@@ -275,7 +275,7 @@ export function setSchoolWindowGlow(intensity: number): void {
 
 function materials(): Record<Slot, THREE.MeshStandardMaterial> {
   const [map, emissiveMap] = windowTextures();
-  glassMat = new THREE.MeshStandardMaterial({ map, emissiveMap, emissive: 0xffe2b0, emissiveIntensity: 0.02, roughness: 0.28, metalness: 0.1 });
+  glassMat = new THREE.MeshStandardMaterial({ map, emissiveMap, emissive: 0xffc68a, emissiveIntensity: 0.02, roughness: 0.28, metalness: 0.1 });
   const bricks = new THREE.MeshStandardMaterial({ map: brickPicture(), vertexColors: true, roughness: 0.9 });
   bricks.color.setScalar(1 / BRICK_GRAY);
   return {
@@ -295,8 +295,8 @@ const PALE_STONE = flat(0xd6cdbb);
 const WHITE_METAL = flat(0xe6e6e1);
 const STEEL = flat(0xa6acb0);
 const BLACK = flat(0x25282b);
-const PALE_ROOF = flat(0xcfd2d1);
-const GRAVEL_ROOF = flat(0x9d978b);
+const PALE_ROOF = flat(0xabafaf);
+const GRAVEL_ROOF = flat(0x7f796e);
 const RAIL = flat(0x9ea4a8);
 
 const rect = (u0: number, v0: number, u1: number, v1: number): Pt[] => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
@@ -407,17 +407,17 @@ function revereHigh(s: Shell): void {
   s.wall(f, panel(0xc6cdb2, 1), 21.4, 25.4, 3, 11.14, 0.06);
   s.block(f, blue, 20.3, 26.5, 2.72, 3, 0, 2.3);
   s.steps(f, CONCRETE, 20.6, 26.2, 2.4);
-  s.art(s.edge(hall, 2), 'high', 6.9, 3.6, 0.7);
+  s.art(s.edge(hall, 2), 'high', 7.6, 3.5, 0.95);
   for (const u of [-85.6, -84.2, -82.8]) s.post(STEEL, u, 62.6, 2.6, 5.4, 0.26, 8);
-  s.flagpole(-127, 14, 11, WHITE_METAL, 0.3);
+  s.flagpole(-124, 33.5, 11, WHITE_METAL, 0.3);
   // Granite name stone by the drive
-  if (s.free(-134, -14, 2)) {
-    const g = s.ground(-134, -14);
-    const stone = faceAt(-134, -14, -1, 0);
+  if (s.free(-139.9, -27, 1.4)) {
+    const g = s.ground(-139.9, -27);
+    const stone = faceAt(-139.9, -27, -1, 0);
     s.block(stone, flat(0xb9b7b1), -2.3, 2.3, g - 0.4, g + 1.5, -0.3, 0.3, true);
     s.block(stone, flat(0x8f8b84), -2.8, 2.8, g - 0.4, g + 0.35, 0.3, 1.2);
     s.art(stone, 'highStone', 0, g + 0.92, 1.05, 0.32);
-    s.solid(-134, -14, 5, 1.6, -Math.PI / 2);
+    s.solid(-139.9, -27, 5, 1.6, -Math.PI / 2);
   }
   for (const [u, v, w, d] of [[-60, -25, 3, 6], [-103, 2, 2.4, 5], [-30, 10, 4, 3]]) s.unit(u, v, w, d, top - 0.45, 1.5, STEEL);
   for (const [u, v] of [[52, -48], [60, -46], [110, -50], [15, 8], [2, -26]]) s.unit(u, v, 3.2, 2.4, u > 30 ? 6.3 : 4.8, 1.5, STEEL);
@@ -428,7 +428,7 @@ function revereHigh(s: Shell): void {
 // Abraham Lincoln School: low, dark brick with a deep white roof edge, blue panels under the windows
 // ---------------------------------------------------------------------------
 function lincoln(s: Shell): void {
-  const wall = brick(0x74443a);
+  const wall = brick(0x613d35);
   const white = flat(0xe9e8e2);
   const blue = flat(0x3d72b0);
   const base = flat(0xcbc6b8);
@@ -441,7 +441,7 @@ function lincoln(s: Shell): void {
     bands: [{ y0: 7.52, y1: 8.25, out: 0.4, paint: white }],
   };
   const east: Pt[] = [[17, -31.2], [45.4, -31.2], [45.4, 3.6], [32.5, 3.6], [32.5, 1], [15.3, 1], [15.3, -12.5], [17, -12.5]];
-  const roof = flat(0xa09a8c);
+  const roof = flat(0x827c70);
   const o = { roof, coping: white, par: 0.25 };
   s.add(
     { ring: rect(-23.7, -31.2, 17, -12.5), top: 4.6, style: low, ...o },
@@ -525,7 +525,7 @@ function beachmont(s: Shell): void {
   s.block(f, BLACK, 31.6, 39, 3.1, 3.75, 0, 3);
   s.steps(f, CONCRETE, 32, 38.6, 3);
   s.art(s.edge(hall, 5), 'beachmont', 21.6, 6.9, 1.75, 0.08);
-  s.flagpole(-14, -68, 10, WHITE_METAL, 0.4);
+  s.flagpole(3, -66, 10, WHITE_METAL, 0.4);
   // Solar panels in rows on the south wing, machines elsewhere
   const cells = flat(0x1f2c44);
   for (let v = 30; v < 58; v += 4.2) for (let u = v < 45 ? -7 : 4; u < 29; u += 6.2) s.slope(cells, [[u, 7.95, v + 2.6], [u + 5.6, 7.95, v + 2.6], [u + 5.6, 8.6, v], [u, 8.6, v]]);
@@ -536,7 +536,7 @@ function beachmont(s: Shell): void {
 // Rumney Marsh Academy: pink brick, curved glass entrance under a floating roof, metal corner box
 // ---------------------------------------------------------------------------
 function rumney(s: Shell): void {
-  const wall = brick(0xb98071);
+  const wall = brick(0xb28a7c);
   const metal = panel(0x9fb0b7, 1);
   const pale = panel(0xdcdeda, 1.5);
   const alu = flat(0xc2c8ca);
@@ -575,7 +575,7 @@ function rumney(s: Shell): void {
   );
   s.build();
 
-  s.art(s.edge(wing, 1), 'rumney', 49.5, 7.75, 0.62);
+  s.art(s.edge(wing, 1), 'rumney', 49.5, 7.75, 0.85);
   const out = (d: number): Pt[] => [[21, 11.5 - d * 0.35], ...bow.map(([u, v], i): Pt => [u + d * Math.max(0.35, Math.sin((i * Math.PI) / 8)), v + d * -0.35 * Math.cos((i * Math.PI) / 8)]), [21, 27.5 + d * 0.35]];
   s.plate(out(2.6), WHITE_METAL, 3.5, 0.22);
   s.plate(out(1.3), alu, 11.65, 0.4);
@@ -584,16 +584,15 @@ function rumney(s: Shell): void {
   s.block(s.edge(rect(-9.4, 27.5, 24.2, 31), 1), pale, -0.2, 3.4, -0.6, 14.2, -4, 0, true);
   s.box(brick(0xb5ada0, 4), 26.4, 10.4, 4.6, 1.1, -0.6, 12.9);
   for (const v of [15, 19.5, 24]) s.post(alu, 28.6 - Math.abs(v - 19.5) * 0.25, v, -0.5, 3.5, 0.11);
-  s.flagpole(33, 5, 12, WHITE_METAL, 1.2);
+  s.flagpole(48.5, 4, 12, WHITE_METAL, 1.2);
   for (const v of [-50, -30, -10, 38, 50]) s.unit(9, v, 3, 5, v > 0 ? 7.75 : 12.1, 1.6, STEEL);
-  for (const [u, v] of [[27, -40], [27, -20]]) if (s.free(u, v, 1.5)) s.post(BLACK, u, v, s.ground(u, v) - 0.2, s.ground(u, v) + 0.9, 0.09);
 }
 
 // ---------------------------------------------------------------------------
 // Paul Revere Innovation School: two floors of red brick, stone lintels, white canopy with a half-round window
 // ---------------------------------------------------------------------------
 function paulRevere(s: Shell): void {
-  const wall = brick(0x93584a);
+  const wall = brick(0x80544a);
   const stone = PALE_STONE;
   const white = WHITE_METAL;
   const pair = (y: number): Windows => ({ kind: SASH, w: 1.05, n: 2, gap: 2.1, y0: y, y1: y + 2.15, trim: white, sill: stone, head: stone });
@@ -632,7 +631,7 @@ function paulRevere(s: Shell): void {
   s.art(f, 'n395', 10.6, 3.45, 0.42, 3.04);
   for (const x of [3.6, 11.2]) s.post(white, ...onFace(f, x, 2.7), -0.8, 3.15, 0.12, 8);
   s.steps(f, CONCRETE, 5, 12, 3);
-  s.flagpole(-6, -21, 9, WHITE_METAL, 0.2);
+  s.flagpole(-6, -27.3, 9, WHITE_METAL, 0.2);
   for (const [u, v] of [[-18, -2], [-6, -2], [5, 6]]) s.unit(u, v, 5, 1.8, 8.85, 1.4, STEEL);
 }
 
@@ -642,7 +641,7 @@ const onFace = (f: Face, x: number, z: number): Pt => [f.a[0] + f.r[0] * x + f.n
 // Hill School: brick ground floor, tan panels with dark window ribbons, white frames and tilted roofs at the ends
 // ---------------------------------------------------------------------------
 function hill(s: Shell): void {
-  const wall = brick(0xa04f3a);
+  const wall = brick(0x955541);
   const tan = panel(0xd6c090, 1.5);
   const white = panel(0xe7e9ea, 1.6);
   const dark = flat(0x2c343a);
@@ -665,7 +664,6 @@ function hill(s: Shell): void {
       ring: east, top: 12.4, style: (i) => (i === 1 || i === 2 || i === 3 ? end : rooms), ...o,
       own: {
         1: [{ x0: 0.6, x1: 4.6, y0: 0.3, y1: 11.6, kind: DARK, nx: 3, ny: 8, trim: dark }, { x0: 7.5, x1: 16, y0: 9, y1: 11, kind: DARK, nx: 6, trim: dark }, { x0: 7.5, x1: 16, y0: 5, y1: 7, kind: DARK, nx: 6, trim: dark }],
-        3: [{ x0: 7, x1: 9, y0: 0, y1: 2.5, kind: DARK_DOOR, nx: 1, trim: dark }],
       },
       keep: { 4: [[0, 9.4], [61.4, 70]] },
     },
@@ -675,8 +673,17 @@ function hill(s: Shell): void {
     },
     { ring: west, top: 12, style: gym, ...o, keep: { 5: [[1.5, 12.5], [15, 23]] } },
     // Taller ends under the tilted roofs
-    { ring: rect(-16.4, 25, -7, 32.8), top: 13.1, style: { rows: plain([11.2, wall], [14, white]) }, ...o },
-    { ring: rect(46, 24, 53.5, 32.8), top: 13.1, style: { rows: plain([11.2, wall], [14, white]) }, ...o },
+    {
+      ring: rect(-16.46, 25, -7, 32.88), top: 13.1, style: { rows: plain([11.2, wall], [14, white]) }, ...o,
+      own: { 2: [{ x0: 2.6, x1: 6.8, y0: 0.4, y1: 3.1, kind: DARK, nx: 3, ny: 2, inset: 0.03, trim: dark }] },
+    },
+    {
+      ring: rect(46, 24, 53.56, 32.88), top: 13.1, style: { rows: plain([11.2, wall], [14, white]) }, ...o,
+      own: {
+        1: [{ x0: 5.8, x1: 7.8, y0: 0, y1: 2.5, kind: DARK_DOOR, nx: 1, inset: 0.03, trim: dark }],
+        2: [{ x0: 1.3, x1: 5.9, y0: 0.4, y1: 3.1, kind: DARK, nx: 3, ny: 2, inset: 0.03, trim: dark }],
+      },
+    },
     // White box over the way in from the parking lot
     { ring: rect(-12, -8.6, -4.2, 5.2), from: 4.3, top: 11.4, style: { rows: [{ y0: TO_GROUND, y1: 12, wall: white, win: { kind: DARK, w: 1.3, ny: 3, margin: 0.9, y0: 5.2, y1: 10.4, trim: white, inset: 0.5 } }] }, ...o },
   );
@@ -685,8 +692,6 @@ function hill(s: Shell): void {
   const front = s.edge(east, 4);
   framedGlass(s, front, 1.4, 8, 3.6, 11.4, 1.1, 0.9, white, 3, 4);
   framedGlass(s, front, 62.6, 69.4, 3.6, 11.4, 1.1, 0.9, white, 3, 4);
-  s.opening(front, { x0: 2.6, x1: 6.8, y0: 0.4, y1: 3.1, kind: DARK, nx: 3, ny: 2, inset: -0.03, open: true, trim: dark });
-  s.opening(front, { x0: 63.8, x1: 68.2, y0: 0.4, y1: 3.1, kind: DARK, nx: 3, ny: 2, inset: -0.03, open: true, trim: dark });
   s.plate(rect(-17.8, 23.6, -5.4, 34.6), white, ([, v]) => 13.2 + (v - 23.6) * 0.07, 0.3);
   s.plate(rect(44.4, 22.6, 55, 34.6), white, ([, v]) => 13.2 + (v - 22.6) * 0.07, 0.3);
   s.plate(rect(50, 4.4, 61.2, 17), white, ([u]) => 12.6 + (u - 50) * 0.08, 0.3);
@@ -717,8 +722,8 @@ function hill(s: Shell): void {
 // Susan B. Anthony / A.C. Whelan: three-floor wings of tan brick with a pale top, tall windows in the elbow
 // ---------------------------------------------------------------------------
 function whelan(s: Shell): void {
-  const wall = brick(0xa6714f);
-  const red = brick(0x8f3e30);
+  const wall = brick(0x956b50);
+  const red = brick(0x82463a);
   const pale = brick(0xcfc4ae, 5);
   const white = WHITE_METAL;
   const plum = panel(0x5f3140, 0.5);
@@ -763,8 +768,9 @@ function whelan(s: Shell): void {
   const side = s.edge(north, 2);
   awning(s, side, 6, 24, 3.3, 4.55, 1.9, plum);
   awning(s, side, 34, 52, 3.3, 4.55, 1.9, plum);
-  // Red bay with a rounded top and a clock at the end of the elementary wing, and the same on the north end
-  for (const f of [shift(s.edge(south, 1), 11.75), shift(s.edge(north, 1), 14.3)]) {
+  // Red bay with a rounded top and a clock at the playground end
+  {
+    const f = shift(s.edge(south, 1), 11.75);
     const [w, y, rise] = [3.6, 12.6, 1.7];
     s.block(f, red, -w, w, s.groundAt(f, 0, 1) - 0.7, y, 0, 0.9);
     const arc = Array.from({ length: 9 }, (_, i) => ({ x: -w + (w * i) / 4, y: y + rise * Math.sqrt(Math.max(0, 1 - Math.pow(-1 + i / 4, 2))) }));
@@ -777,7 +783,7 @@ function whelan(s: Shell): void {
     s.art(f, 'clock', 0, 11.6, 1.9, 0.94);
     for (const q of [1, 4.9, 8.4]) s.opening(shift(f, 0, 0.94), { x0: -1.4, x1: 1.4, y0: q, y1: q + 1.95, kind: SASH, nx: 2, inset: 0.01, open: true, trim: white, sill: PALE_STONE });
   }
-  s.flagpole(22, -4, 11, WHITE_METAL, -0.5);
+  s.flagpole(-2.6, -14, 11, WHITE_METAL, -0.5);
   // Name wall at the corner of the yard
   if (s.free(101, 53, 1.6)) {
     const g = s.ground(101, 53);
@@ -794,7 +800,7 @@ function whelan(s: Shell): void {
 // Garfield School: three curved floors of cream block with red lines, columned walk and gabled porch
 // ---------------------------------------------------------------------------
 function garfield(s: Shell): void {
-  const cream = brick(0xd8c6a4, 5);
+  const cream = brick(0xdfc89c, 5);
   const red = flat(0xb8323a);
   const frame = flat(0xe4e2da);
   const trim = flat(0xd9cbb0);
@@ -855,14 +861,14 @@ function garfield(s: Shell): void {
   s.wall(f, cream, 0, 7.1, 0, 4, -6.2);
   s.opening(shift(f, 0, -6.15), { x0: 1.2, x1: 5.9, y0: 0, y1: 2.9, kind: DOOR, nx: 3, inset: 0.02, open: true, trim: frame });
   s.steps(f, CONCRETE, 0, 7.1, 0.6);
-  s.flagpole(-13.5, 5.5, 11, WHITE_METAL, -0.9);
+  s.flagpole(-22, 8.6, 11, WHITE_METAL, -0.9);
   // Low name wall by the walk in from Garfield Avenue
-  const g = s.ground(-20, 13);
-  if (s.free(-20, 13, 1.6)) {
-    const n = faceAt(-20, 13, -0.816, 0.578);
+  const g = s.ground(-27, 12.5);
+  if (s.free(-27, 12.5, 1.6)) {
+    const n = faceAt(-27, 12.5, -0.816, 0.578);
     s.block(n, CONCRETE, -3, 3, g - 0.4, g + 1.15, -0.25, 0.25, true);
     s.art(n, 'garfield', 0, g + 0.72, 0.5, 0.28);
-    s.solid(-20, 13, 6, 0.6, Math.atan2(-0.816, 0.578));
+    s.solid(-27, 12.5, 6, 0.6, Math.atan2(-0.816, 0.578));
   }
   for (const [u, v, y] of [[24, -14, 11.95], [32, -2, 11.95], [26, 8, 11.95], [40, 40, 11.95], [-30, -20, 11.95], [-18, -42, 10.15], [-4, -34, 10.15]]) s.unit(u, v, 5, 3.4, y, 1.6, STEEL);
 }
@@ -871,8 +877,8 @@ function garfield(s: Shell): void {
 // McKinley School, about 1904: red brick over a stone line, slate hips, big street gable, tall chimneys
 // ---------------------------------------------------------------------------
 function mckinley(s: Shell): void {
-  const wall = brick(0x9a4032);
-  const slate = brick(0x7d8180, 3.4);
+  const wall = brick(0x85473a);
+  const slate = brick(0x4d5154, 3.4);
   const stone = PALE_STONE;
   const white = flat(0xe9e6dc);
   const sash = (y: number, h: number): Windows => ({ kind: SMALL_PANES, w: 1.15, n: 1, gap: 1.05, margin: 1.1, y0: y, y1: y + h, trim: white, sill: stone, head: stone });
@@ -933,7 +939,7 @@ function mckinley(s: Shell): void {
 // Immaculate Conception School: square red brick block, raised basement, tall windows in rows
 // ---------------------------------------------------------------------------
 function immaculate(s: Shell): void {
-  const wall = brick(0x97402f);
+  const wall = brick(0x83463a);
   const stone = PALE_STONE;
   const dark = flat(0x33363a);
   const row = (y: number): Windows => ({ kind: SASH, w: 1.25, n: 5, gap: 2.2, margin: 1.3, y0: y, y1: y + 2.7, trim: dark, sill: stone, inset: 0.24 });
@@ -966,7 +972,7 @@ function immaculate(s: Shell): void {
   const front = s.edge(ring, 0);
   s.block(front, BLACK, 0.7, 4.4, 2.45, 3.68, 0, 0.05);
   s.art(front, 'immaculate', 2.55, 3.06, 1.15, 0.07);
-  s.flagpole(19, 6, 10, WHITE_METAL, 1);
+  s.flagpole(17, 8, 10, WHITE_METAL, 1);
   s.unit(2, 2, 4, 3, 11.55, 1.5, STEEL);
 }
 
