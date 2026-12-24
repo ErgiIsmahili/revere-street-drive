@@ -17,26 +17,27 @@
     <div class="cinematic-vignette" aria-hidden="true"></div>
 
     <!-- Loading screen: run by public/loading/film.js, which starts before the game has downloaded -->
-    <div id="loading-overlay" class="loading-film" data-phase="map">
+    <div id="loading-overlay" class="loading-film">
       <div class="film-stage" aria-hidden="true">
         <img id="film-base" class="film-fill" alt="" />
-        <video id="film-map" class="film-fill film-clip" muted playsinline preload="auto" disablepictureinpicture></video>
+        <video id="film-clip" class="film-fill film-clip" muted playsinline preload="auto" disablepictureinpicture></video>
         <span class="film-label" style="left: 46.35%; top: 65.8%">Broadway</span>
         <span class="film-label" style="left: 63.4%; top: 61.9%">Revere Beach</span>
         <span class="film-label" style="left: 60.4%; top: 77.2%">Beachmont</span>
         <span class="film-label" style="left: 64.1%; top: 13.6%">Point of Pines</span>
         <span class="film-label" style="left: 43.9%; top: 25.8%">Northgate</span>
-        <video id="film-dive" class="film-fill film-clip" muted playsinline preload="auto" disablepictureinpicture></video>
-        <div class="film-fill film-build"><img id="film-street" class="film-fill" alt="" /></div>
+        <div id="film-build" class="film-fill film-build"><img id="film-street" class="film-fill" alt="" /></div>
       </div>
       <div class="film-shade" aria-hidden="true"></div>
       <div class="film-text">
         <div class="film-title">
           <h1>Street<br />Level</h1>
-          <p id="film-place">Revere, Massachusetts</p>
+          <p class="film-where"><span id="film-place">Revere, Massachusetts</span><span id="film-arrived">Shawmut Street</span></p>
         </div>
         <div class="film-progress">
-          <div id="film-percent" class="film-percent">0%</div>
+          <div class="film-percent" aria-hidden="true">
+            <span class="film-digits"><span id="film-tens" class="film-roll"><i>&nbsp;</i><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i><i>8</i><i>9</i><i>10</i></span></span><span class="film-digits"><span id="film-units" class="film-roll"><i>0</i><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i><i>8</i><i>9</i></span></span>%
+          </div>
           <p id="loading-status">Starting up…</p>
         </div>
       </div>
@@ -216,6 +217,8 @@
       <button id="gps-banner-end" class="close-btn" type="button" aria-label="End route">×</button>
     </div>
 
+    <button id="btn-autopilot" class="autopilot hidden" type="button" title="Autopilot (P)">Autopilot</button>
+
     <!-- GPS: map to pick a place on -->
     <section id="gps-panel" class="gps-panel hidden" aria-label="GPS map">
       <canvas id="gps-map" class="gps-map" aria-label="Map of Revere. Tap a place to go there."></canvas>
@@ -231,7 +234,8 @@
           <span id="gps-pick-sub" class="gps-pick-sub tabular"></span>
         </div>
         <button id="gps-end" class="gps-go gps-stop hidden" type="button">End route</button>
-        <button id="gps-start" class="gps-go hidden" type="button">Start</button>
+        <button id="gps-start" class="gps-go gps-stop hidden" type="button">Start</button>
+        <button id="gps-start-auto" class="gps-go hidden" type="button">Autopilot</button>
       </div>
     </section>
 
@@ -253,26 +257,31 @@
 
       <div class="setting-group">
         <div class="setting-label">3D Vehicle</div>
-        <div id="car-picker" class="chip-grid">
-          <button class="chip-btn active" data-car="ferrari458" type="button">Ferrari 458 Italia</button>
-          <button class="chip-btn" data-car="porsche911" type="button">Porsche 911 Carrera</button>
-          <button class="chip-btn" data-car="camry" type="button">Toyota Camry XSE</button>
-          <button class="chip-btn" data-car="cruiser" type="button">Revere PD Cruiser</button>
-          <button class="chip-btn" data-car="motorcycle" type="button">🏍️ Sport Motorcycle</button>
-          <button class="chip-btn" data-car="bicycle" type="button">🚲 Coastal Bicycle</button>
+        <div id="car-picker" class="car-grid">
+          <button class="car-card active" data-car="ferrari458" type="button"><img src="./models/garage/thumbs/ferrari458.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Ferrari 458 Italia</span></button>
+          <button class="car-card" data-car="porsche911" type="button"><img src="./models/garage/thumbs/porsche911.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Porsche 911 Turbo S GT</span></button>
+          <button class="car-card" data-car="amggt" type="button"><img src="./models/garage/thumbs/amggt.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Mercedes-AMG GT S</span></button>
+          <button class="car-card" data-car="mclarenp1" type="button"><img src="./models/garage/thumbs/mclarenp1.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">McLaren P1 GTR</span></button>
+          <button class="car-card" data-car="aventador" type="button"><img src="./models/garage/thumbs/aventador.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Lamborghini Aventador</span></button>
+          <button class="car-card" data-car="camry" type="button"><img src="./models/garage/thumbs/camry.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Toyota Camry</span></button>
+          <button class="car-card" data-car="cruiser" type="button"><img src="./models/garage/thumbs/cruiser.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Revere PD Cruiser</span></button>
+          <button class="car-card" data-car="motorcycle" type="button"><img src="./models/garage/thumbs/motorcycle.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Sport Motorcycle</span></button>
+          <button class="car-card" data-car="bicycle" type="button"><img src="./models/garage/thumbs/bicycle.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Coastal Bicycle</span></button>
         </div>
       </div>
 
       <div class="setting-group">
         <div class="setting-label">Custom Paint Respray</div>
         <div id="paint-picker" class="paint-swatches">
-          <button class="paint-swatch active" data-color="#c8102e" style="background:#c8102e" title="Rosso Corsa" type="button" aria-label="Rosso Corsa"></button>
+          <button class="paint-swatch factory active" data-color="factory" title="Its own color" type="button" aria-label="Its own color"></button>
+          <button class="paint-swatch" data-color="#c8102e" style="background:#c8102e" title="Rosso Corsa" type="button" aria-label="Rosso Corsa"></button>
           <button class="paint-swatch" data-color="#c5ccd6" style="background:#c5ccd6" title="GT Silver" type="button" aria-label="GT Silver"></button>
           <button class="paint-swatch" data-color="#1b3b6f" style="background:#1b3b6f" title="Deep Pearl Blue" type="button" aria-label="Deep Pearl Blue"></button>
           <button class="paint-swatch" data-color="#141820" style="background:#141820" title="Obsidian Black" type="button" aria-label="Obsidian Black"></button>
           <button class="paint-swatch" data-color="#f1f5f9" style="background:#f1f5f9" title="Pearl White" type="button" aria-label="Pearl White"></button>
           <button class="paint-swatch" data-color="#166534" style="background:#166534" title="Emerald Coast" type="button" aria-label="Emerald Coast"></button>
           <button class="paint-swatch" data-color="#eab308" style="background:#eab308" title="Sunset Gold" type="button" aria-label="Sunset Gold"></button>
+          <button class="paint-swatch" data-color="#ff6a00" style="background:#ff6a00" title="Papaya Orange" type="button" aria-label="Papaya Orange"></button>
         </div>
       </div>
 

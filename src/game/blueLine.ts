@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { REVERE_CITY } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { beachmontFloor, buildBeachmontStation, buildRaisedLine, buildWelcomeSign, HALF_LENGTH, setStationLamps } from './beachmontStation';
 import { gameStarted } from './startup';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import {
@@ -122,7 +123,7 @@ const STATION_SEEDS: {
   platformLen: number;
 }[] = [
   { id: 'suffolk-downs', name: 'Suffolk Downs', shortName: 'SUFFOLK DOWNS', x: -61.0, z: 3054.5, platformLen: 60 },
-  { id: 'beachmont', name: 'Beachmont', shortName: 'BEACHMONT', x: 226.6, z: 2462.3, platformLen: 64 },
+  { id: 'beachmont', name: 'Beachmont', shortName: 'BEACHMONT', x: 220.5, z: 2474.8, platformLen: HALF_LENGTH * 2 },
   { id: 'revere-beach', name: 'Revere Beach', shortName: 'REVERE BEACH', x: 223.0, z: 1301.0, platformLen: 64 },
   { id: 'wonderland', name: 'Wonderland', shortName: 'WONDERLAND', x: 293.9, z: 670.3, platformLen: 70 },
 ];
@@ -529,6 +530,12 @@ export class BlueLineSystem {
   private stationGlowMats: THREE.MeshBasicMaterial[] = [];
   private headlightHalos: THREE.MeshBasicMaterial[] = [];
 
+  /**
+   * The line climbs onto a bridge over Winthrop Avenue at Beachmont. Distances are measured along the middle of the
+   * tracks: level between `from` and `to`, then down at `grade` until the bed is back on the ground.
+   */
+  private bridge: { track: TrackPolyline; offset: number; from: number; to: number; top: number } | null = null;
+
   // Player ride state
   private ridingTrainIdx = -1;
   private rideStopRequested = false;
@@ -556,8 +563,10 @@ export class BlueLineSystem {
     );
 
     this.initStations();
+    this.initBridge();
     this.buildTrackInfrastructure(parent, chunkMgr);
     this.buildStations(parent, roadGrid, collider, chunkMgr, lampGlowMaterial);
+    this.buildBridge(parent, roadGrid, collider, chunkMgr);
     this.initFleet();
     void gameStarted.then(() => this.loadOnlineTransitModels(parent, chunkMgr));
 
@@ -594,6 +603,76 @@ export class BlueLineSystem {
         inboundDist: inD,
       });
     }
+  }
+
+  private initBridge(): void {
+    const st = this.stations.find((s) => s.id === 'beachmont');
+    if (!st) return;
+    const s = nearestOnTrack(this.centerlineTrack, st.x, st.z).s;
+    const cum = this.centerlineTrack.cum;
+    // Only this stretch is searched when something asks for the height of the tracks
+    const a = Math.max(0, cum.findIndex((d) => d > s - 330) - 1);
+    const b = cum.findIndex((d) => d > s + 330);
+    const pts = this.centerlineTrack.pts.slice(a, b);
+    const part = cum.slice(a, b).map((d) => d - cum[a]);
+    const over = sampleTrack(this.centerlineTrack, s + HALF_LENGTH + 12);
+    this.bridge = {
+      track: { pts, cum: part, total: part[part.length - 1] },
+      offset: cum[a],
+      from: s - HALF_LENGTH - 5,
+      to: s + HALF_LENGTH + 32,
+      // Room for trucks under the beams
+      top: getTerrainHeight(over.x, over.z) + 5.35,
+    };
+  }
+
+  /** Height of the raised track bed at a distance along the line, never below the ground there. */
+  private bedAt(s: number, ground: number): number {
+    const b = this.bridge!;
+    const u = s < b.from ? b.from - s : s > b.to ? s - b.to : 0;
+    const y = b.top - 0.038 * (Math.sqrt(u * u + 400) - 20);
+    const d = y - ground;
+    // Eases onto the ground instead of meeting it at a corner
+    return ground + (d + Math.sqrt(d * d + 0.09)) / 2;
+  }
+
+  /** Ground under the tracks: the terrain, or the raised bed on the way to and over the Beachmont bridge. */
+  private trackHeight(x: number, z: number): number {
+    const ground = getTerrainHeight(x, z);
+    const b = this.bridge;
+    if (!b || x < 40 || x > 340 || z < 2150 || z > 2800) return ground;
+    const near = nearestOnTrack(b.track, x, z);
+    if (near.dist > 12 || near.s < 1 || near.s > b.track.total - 1) return ground;
+    return this.bedAt(near.s + b.offset, ground);
+  }
+
+  private stationFrame(st: BlueLineStationInfo): { x: number; z: number; tx: number; tz: number; y: number } {
+    return { x: st.x, z: st.z, tx: st.tx, tz: st.tz, y: this.trackHeight(st.x, st.z) };
+  }
+
+  private buildBridge(parent: THREE.Group, roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, chunkMgr: SpatialChunkManager): void {
+    const b = this.bridge;
+    if (!b) return;
+    const g = new THREE.Group();
+    const at = (s: number): { x: number; z: number; tx: number; tz: number } => sampleTrack(b.track, s - b.offset);
+    buildRaisedLine(
+      g,
+      {
+        middle: (b.from + b.to - 27) / 2,
+        from: b.offset + 2,
+        to: b.offset + b.track.total - 2,
+        at,
+        bed: (s) => {
+          const p = at(s);
+          return this.bedAt(s, getTerrainHeight(p.x, p.z));
+        },
+        ground: getTerrainHeight,
+      },
+      roadGrid,
+      collider
+    );
+    buildWelcomeSign(g, 267.2, getTerrainHeight(267.2, 2464) + 0.13, 2464, 1.4, collider);
+    batchStaticGroupByMaterial(g, parent, chunkMgr, { chunkSize: 160, maxDist: 760, shadowDist: 120 });
   }
 
   /**
@@ -640,10 +719,10 @@ export class BlueLineSystem {
         const v1 = vAcc + (len * f1) / 3.2;
         const base = bPos.length / 3;
         bPos.push(
-          sx0 - nx, getTerrainHeight(sx0 - nx, sz0 - nz) + 0.055, sz0 - nz,
-          sx0 + nx, getTerrainHeight(sx0 + nx, sz0 + nz) + 0.055, sz0 + nz,
-          sx1 + nx, getTerrainHeight(sx1 + nx, sz1 + nz) + 0.055, sz1 + nz,
-          sx1 - nx, getTerrainHeight(sx1 - nx, sz1 - nz) + 0.055, sz1 - nz
+          sx0 - nx, this.trackHeight(sx0 - nx, sz0 - nz) + 0.055, sz0 - nz,
+          sx0 + nx, this.trackHeight(sx0 + nx, sz0 + nz) + 0.055, sz0 + nz,
+          sx1 + nx, this.trackHeight(sx1 + nx, sz1 + nz) + 0.055, sz1 + nz,
+          sx1 - nx, this.trackHeight(sx1 - nx, sz1 - nz) + 0.055, sz1 - nz
         );
         bNorm.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
         bUv.push(0, v0, 2.5, v0, 2.5, v1, 0, v1);
@@ -691,8 +770,8 @@ export class BlueLineSystem {
           const az = a[1] + dz * f0 + rz * latOff;
           const bx = a[0] + dx * f1 + rx * latOff;
           const bz = a[1] + dz * f1 + rz * latOff;
-          const yA = getTerrainHeight(ax, az) + RAIL_TOP_Y;
-          const yB = getTerrainHeight(bx, bz) + RAIL_TOP_Y;
+          const yA = this.trackHeight(ax, az) + RAIL_TOP_Y;
+          const yB = this.trackHeight(bx, bz) + RAIL_TOP_Y;
           const base = rPos.length / 3;
           rPos.push(
             ax - rx * railHalfW, yA, az - rz * railHalfW,
@@ -731,7 +810,7 @@ export class BlueLineSystem {
         const s = sampleTrack(tr, d);
         tieSpots.push({
           x: s.x,
-          y: getTerrainHeight(s.x, s.z) + 0.11,
+          y: this.trackHeight(s.x, s.z) + 0.11,
           z: s.z,
           ry: Math.atan2(s.tx, s.tz),
         });
@@ -768,7 +847,7 @@ export class BlueLineSystem {
       const rx = -s.tz;
       const rz = s.tx;
       const ry = Math.atan2(s.tx, s.tz);
-      const gy = getTerrainHeight(s.x, s.z);
+      const gy = this.trackHeight(s.x, s.z);
       mastSpots.push({ x: s.x - rx * mastHalfW, y: gy + 3.1, z: s.z - rz * mastHalfW, ry });
       mastSpots.push({ x: s.x + rx * mastHalfW, y: gy + 3.1, z: s.z + rz * mastHalfW, ry });
       boomSpots.push({ x: s.x, y: gy + 6.38, z: s.z, ry });
@@ -809,8 +888,8 @@ export class BlueLineSystem {
         const d1 = Math.min(tr.total, (i + 1) * step);
         const p0 = sampleTrack(tr, d0);
         const p1 = sampleTrack(tr, d1);
-        const g0 = getTerrainHeight(p0.x, p0.z);
-        const g1 = getTerrainHeight(p1.x, p1.z);
+        const g0 = this.trackHeight(p0.x, p0.z);
+        const g1 = this.trackHeight(p1.x, p1.z);
         // Contact wire at +5.45m above track grade
         pushSeg(p0.x, g0 + CATENARY_WIRE_Y, p0.z, p1.x, g1 + CATENARY_WIRE_Y, p1.z);
         // Parabolic sagging messenger wire between portal spans
@@ -865,7 +944,6 @@ export class BlueLineSystem {
     const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x2a3441, roughness: 0.45, metalness: 0.65 });
     const brickMat = new THREE.MeshStandardMaterial({ color: 0x8d3a2f, roughness: 0.84 });
     const stainlessMat = new THREE.MeshStandardMaterial({ color: 0xa4a9ad, roughness: 0.42, metalness: 0.6 });
-    const stonePanelMat = new THREE.MeshStandardMaterial({ color: 0xa3928c, roughness: 0.75 });
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0x9ad1ea,
       roughness: 0.1,
@@ -880,7 +958,21 @@ export class BlueLineSystem {
     const staticGroup = new THREE.Group();
 
     for (const st of this.stations) {
-      const stY = getTerrainHeight(st.x, st.z);
+      const stY = this.trackHeight(st.x, st.z);
+      if (st.id === 'beachmont') {
+        const sign = (map: THREE.Texture): THREE.MeshBasicMaterial => {
+          const m = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+          this.stationGlowMats.push(m);
+          return m;
+        };
+        buildBeachmontStation(staticGroup, this.stationFrame(st), getTerrainHeight, roadGrid, collider, {
+          name: sign(createMbtaStationBanner(st.name)),
+          outbound: sign(createPlatformDirSign('OUTBOUND → WONDERLAND', 'BLUE LINE · NEXT TRAIN LIVE')),
+          inbound: sign(createPlatformDirSign('INBOUND → BOWDOIN', 'BLUE LINE · NEXT TRAIN LIVE')),
+          light: lampGlowMaterial,
+        });
+        continue;
+      }
       const g = new THREE.Group();
       g.position.set(st.x, stY, st.z);
       // Local +Z aligns with Northbound tangent (st.tx, st.tz), local +X aligns with East normal (-st.tz, st.tx)
@@ -1027,9 +1119,9 @@ export class BlueLineSystem {
       const hhWorldX = st.x + hhLocalX * cosR;
       const hhWorldZ = st.z - hhLocalX * sinR;
       if (roadGrid.minCurbClearance(hhWorldX, hhWorldZ) > 5.0) {
-        // Revere Beach has a brushed steel entrance; Beachmont is clad in pale stone panels
+        // Revere Beach has a brushed steel entrance
         const steel = st.id === 'revere-beach';
-        const wallMat = steel ? stainlessMat : st.id === 'beachmont' ? stonePanelMat : brickMat;
+        const wallMat = steel ? stainlessMat : brickMat;
         const hh = new THREE.Mesh(new THREE.BoxGeometry(7.2, 5.2, 14.5), wallMat);
         hh.position.set(hhLocalX, 2.6, 0);
         hh.castShadow = true;
@@ -1411,7 +1503,7 @@ export class BlueLineSystem {
     const kioskSpots: InstancedPlacement[] = [];
     const turnstileSpots: InstancedPlacement[] = [];
     for (const st of this.stations) {
-      const stY = getTerrainHeight(st.x, st.z);
+      const stY = this.trackHeight(st.x, st.z);
       const rotY = Math.atan2(st.tx, st.tz);
       const cosR = Math.cos(rotY);
       const sinR = Math.sin(rotY);
@@ -1419,6 +1511,19 @@ export class BlueLineSystem {
         st.x + lx * cosR + lz * sinR,
         st.z - lx * sinR + lz * cosR,
       ];
+
+      if (st.id === 'beachmont') {
+        // Fare machines and gates are down in the hall under the tracks
+        for (const [lx, lz, face] of [[7.9, 21, -Math.PI * 0.5], [7.9, 18.6, -Math.PI * 0.5], [-7.9, 21, Math.PI * 0.5]]) {
+          const [wx, wz] = toW(lx, lz);
+          kioskSpots.push({ x: wx, y: getTerrainHeight(wx, wz) + 0.05, z: wz, ry: rotY + face });
+        }
+        for (const lx of [-3.3, -1.1, 1.1, 3.3]) {
+          const [wx, wz] = toW(lx, 16);
+          turnstileSpots.push({ x: wx, y: getTerrainHeight(wx, wz) + 0.05, z: wz, ry: rotY + Math.PI * 0.5 });
+        }
+        continue;
+      }
 
       // 2 CharlieCard kiosks on West (Inbound) platform & 1 on East (Outbound) platform (front screens facing passengers!)
       for (const [lx, lz, faceOff] of [
@@ -1444,14 +1549,14 @@ export class BlueLineSystem {
     const outEnd = sampleTrack(this.outboundTrack, this.outboundTrack.total - 3.5);
     bufferSpots.push({
       x: outEnd.x,
-      y: getTerrainHeight(outEnd.x, outEnd.z) + 0.08,
+      y: this.trackHeight(outEnd.x, outEnd.z) + 0.08,
       z: outEnd.z,
       ry: Math.atan2(-outEnd.tx, -outEnd.tz),
     });
     const inStart = sampleTrack(this.inboundTrack, 3.5);
     bufferSpots.push({
       x: inStart.x,
-      y: getTerrainHeight(inStart.x, inStart.z) + 0.08,
+      y: this.trackHeight(inStart.x, inStart.z) + 0.08,
       z: inStart.z,
       ry: Math.atan2(inStart.tx, inStart.tz),
     });
@@ -1462,8 +1567,20 @@ export class BlueLineSystem {
    * Returns walkable surface height if (x, z) is on any Blue Line station platform or ramp,
    * else null so cityBuilder falls back to standard sidewalk/ground height.
    */
-  public getWalkSurfaceY(x: number, z: number): number | null {
+  public getWalkSurfaceY(x: number, z: number, currentY?: number): number | null {
+    if (this.bridge && currentY !== undefined && x > 40 && x < 340 && z > 2150 && z < 2800) {
+      const st = this.stations.find((s) => s.id === 'beachmont')!;
+      const floor = beachmontFloor(this.stationFrame(st), getTerrainHeight, x, z, currentY);
+      if (floor !== null) return floor;
+      // Walking on the raised track bed itself
+      const near = nearestOnTrack(this.bridge.track, x, z);
+      if (near.dist < 4.9) {
+        const bed = this.trackHeight(x, z) + 0.06;
+        if (bed - getTerrainHeight(x, z) > 0.12 && currentY > bed - 1.1) return bed;
+      }
+    }
     for (const st of this.stations) {
+      if (st.id === 'beachmont') continue;
       const dx = x - st.x;
       const dz = z - st.z;
       const halfL = st.platformLen * 0.5;
@@ -1473,7 +1590,7 @@ export class BlueLineSystem {
       const lx = dx * st.tz - dz * st.tx;
       const absX = Math.abs(lx);
       if (absX < PLATFORM_INNER_X - 0.2 || absX > PLATFORM_OUTER_X + 0.35) continue;
-      const stY = getTerrainHeight(st.x, st.z);
+      const stY = this.trackHeight(st.x, st.z);
       if (Math.abs(lz) <= halfL) return stY + PLATFORM_Y;
       if (Math.abs(lz) <= halfL + RAMP_LEN) {
         const t = 1 - (Math.abs(lz) - halfL) / RAMP_LEN;
@@ -1507,6 +1624,7 @@ export class BlueLineSystem {
     for (const m of this.stationGlowMats) m.color.setScalar(signBright);
     const haloOp = time === 'night' ? 0.85 : time === 'golden' ? 0.45 : 0.14;
     for (const m of this.headlightHalos) m.opacity = haloOp;
+    setStationLamps(time === 'night' ? 1 : time === 'golden' ? 0.35 : 0.1);
   }
 
   /** Ordered station list for a given direction. */
@@ -1530,7 +1648,7 @@ export class BlueLineSystem {
   /**
    * Checks proximity to any Blue Line station and calculates live ETAs + boarding availability.
    */
-  public getStationProximity(x: number, z: number): BlueLineStationProximity | null {
+  public getStationProximity(x: number, z: number, y?: number): BlueLineStationProximity | null {
     let bestSt: BlueLineStationInfo | null = null;
     let bestD = Infinity;
     for (const st of this.stations) {
@@ -1542,7 +1660,7 @@ export class BlueLineSystem {
     }
     if (!bestSt || bestD > 56) return null;
 
-    const onPlatform = this.getWalkSurfaceY(x, z) !== null;
+    const onPlatform = this.getWalkSurfaceY(x, z, y) !== null;
     let boardingTrainIdx = -1;
     let boardingDirection: BlueLineDirection | null = null;
     let nextOutboundSec = 999;
@@ -1684,7 +1802,7 @@ export class BlueLineSystem {
     const pz = st.z + st.rz * sideSign * lat;
     // Face away from the tracks toward the station plaza
     const heading = Math.atan2(st.rx * sideSign, -(st.rz * sideSign));
-    return { x: px, y: getTerrainHeight(st.x, st.z) + PLATFORM_Y, z: pz, heading, stationName: st.name };
+    return { x: px, y: this.trackHeight(st.x, st.z) + PLATFORM_Y, z: pz, heading, stationName: st.name };
   }
 
   public getRideState(): BlueLineRideState | null {
@@ -1747,7 +1865,7 @@ export class BlueLineSystem {
         camY: lp.y + RAIL_TOP_Y + 2.65,
         camZ: lp.z + fz * (CAR_LEN * 0.56),
         lookX: lookAheadX,
-        lookY: getTerrainHeight(lookAheadX, lookAheadZ) + RAIL_TOP_Y + 2.1,
+        lookY: this.trackHeight(lookAheadX, lookAheadZ) + RAIL_TOP_Y + 2.1,
         lookZ: lookAheadZ,
         fov: 64,
       };
@@ -1929,7 +2047,7 @@ export class BlueLineSystem {
           tz = sp.tz;
         }
 
-        const cy = getTerrainHeight(cx, cz);
+        const cy = this.trackHeight(cx, cz);
         car.root.position.set(cx, cy, cz);
         // GLB +Z is front nose! Point car[0] toward North (Outbound) and car[3] toward South (Inbound)
         // so both ends of the married-pair consist have proper front cabs!
@@ -1941,8 +2059,8 @@ export class BlueLineSystem {
         car.root.rotation.y = rotY;
         const dirX = Math.sin(rotY);
         const dirZ = Math.cos(rotY);
-        const hAhead = getTerrainHeight(cx + dirX * 6.0, cz + dirZ * 6.0);
-        const hBehind = getTerrainHeight(cx - dirX * 6.0, cz - dirZ * 6.0);
+        const hAhead = this.trackHeight(cx + dirX * 6.0, cz + dirZ * 6.0);
+        const hBehind = this.trackHeight(cx - dirX * 6.0, cz - dirZ * 6.0);
         car.root.rotation.x = -Math.atan2(hAhead - hBehind, 12.0);
 
         // Swap headlights / red tail lights & LED destination sign based on travel direction

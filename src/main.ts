@@ -15,7 +15,8 @@ import {
   TimeOfDay,
 } from './game/cityBuilder';
 import { CarController, CarModelId, DriveInputs } from './game/carController';
-import { mountGarageMenu } from './game/garageMenu';
+import { CAR_BODIES } from './game/carModels';
+import { mountGarageMenu, savedCar } from './game/garageMenu';
 import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
 import { NpcSystem } from './game/npcs';
@@ -23,6 +24,7 @@ import { createSkyDome } from './game/textures';
 import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { mountGps } from './game/gps';
+import { bump } from './game/trafficStreets';
 import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
 import { TennisDifficulty, TennisEngine } from './game/tennisEngine';
 import { LivingWorldSystem } from './game/livingWorld';
@@ -40,7 +42,7 @@ import {
 import { assetManager } from './game/assetManager';
 import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
 import { readBest, saveChoice } from './game/savedChoice';
-import { markGameStarted } from './game/startup';
+import { breathe, markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
 
@@ -135,6 +137,7 @@ declare global {
     revereLoading?: {
       readonly timeOfDay: TimeOfDay;
       readonly hidesGame: boolean;
+      readonly clipReady: Promise<void>;
       progress(pct: number, message: string): void;
       say(message: string): void;
       finish(): Promise<void>;
@@ -175,6 +178,8 @@ async function bootstrap(): Promise<void> {
   const setProgress = (pct: number, msg: string) => loading?.progress(pct, msg);
 
   startPhoneMode();
+  // Building the city keeps the page too busy to download anything, so the film has to be here first
+  await loading?.clipReady;
   if (keepsCrashing()) {
     await new Promise<void>((resolve) => {
       loading?.say('Revere is a big city, and this phone ran out of memory. Close other tabs, then tap here to try again.');
@@ -368,9 +373,11 @@ async function bootstrap(): Promise<void> {
   });
   scene.add(world.group);
 
+  await breathe();
   packShapes(world.group);
+  await breathe();
 
-  const car = new CarController(scene);
+  const car = new CarController(scene, savedCar());
   car.teleport(startStop.x, startStop.z, startStop.heading);
   world.update(0, 0, startStop.x, startStop.z);
 
@@ -735,6 +742,11 @@ async function bootstrap(): Promise<void> {
     marker: world.checkpointMesh,
     showToast,
     chime: () => audio.playCheckpoint(),
+    world: { cars: traffic.cars, people: npcs.people, stopLines: world.queryStopLines },
+    honk: () => {
+      audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
+      npcs.reactToHorn(car.x, car.z);
+    },
     onSetOff: () => {
       if (gameMode === 'run') setGameMode('roam');
     },
@@ -1249,7 +1261,20 @@ async function bootstrap(): Promise<void> {
 
   let lastTime = performance.now();
   let elapsed = 0;
-  let streetPollTimer = 0;
+
+  /** Moves the player's car and the traffic around it. */
+  const driveCar = (dt: number, checkpoint: { x: number; z: number } | null) => {
+    car.update(dt, elapsed, inputs, world.collider, checkpoint);
+    const trafficHit = traffic.update(dt, car.x, car.z, world.queryTrafficControl);
+    if (trafficHit.hit) {
+      car.x += trafficHit.pushX * 0.65;
+      car.z += trafficHit.pushZ * 0.65;
+      car.vx *= 0.65;
+      car.vz *= 0.65;
+    }
+    return trafficHit.hit;
+  };
+  let streetPollTimer = 1; // the right street name from the first frame on
   let minimapTimer = 0.05;
   let prevOnCourt = false;
   let prevOnTennis = false;
@@ -1350,7 +1375,7 @@ async function bootstrap(): Promise<void> {
       districtEl.textContent = getDistrictName(pose.x, pose.z);
     },
     setHudVisible: (visible: boolean) => {
-      for (const id of ['hud-topbar', 'hud-bottom', 'touch-controls', 'toast-banner', 'gps-banner']) {
+      for (const id of ['hud-topbar', 'hud-bottom', 'touch-controls', 'toast-banner', 'gps-banner', 'btn-autopilot']) {
         const el = document.getElementById(id);
         if (el) {
           el.style.visibility = visible ? '' : 'hidden';
@@ -1368,7 +1393,7 @@ async function bootstrap(): Promise<void> {
     },
     getQuality: () => currentQuality,
     setCarModel: (id) => {
-      if (['ferrari458', 'porsche911', 'camry', 'cruiser', 'motorcycle', 'bicycle'].includes(id)) {
+      if (Object.hasOwn(CAR_BODIES, id)) {
         car.setCarModel(id as CarModelId);
         audio.silenceEngine();
       }
@@ -1435,6 +1460,37 @@ async function bootstrap(): Promise<void> {
     exitBlueLine: () => handleBlueLineExitPress(true),
     getBlueLineRideState: () => world.blueLine.getRideState(),
     gps: () => gps,
+    fastForward: (seconds) => {
+      const seen = { bumps: 0, walls: 0, parkedCars: 0, topMph: 0, driven: 0 };
+      let bumpedAt = -9;
+      let wallAt = -9;
+      let parkedAt = -9;
+      const dt = 1 / 30;
+      for (let t = 0; t < seconds; t += dt) {
+        elapsed += dt;
+        const [x, z] = [car.x, car.z];
+        const shake = car.impactShake;
+        if (driveCar(dt, null)) {
+          if (t - bumpedAt > 3) seen.bumps++;
+          bumpedAt = t;
+        }
+        gps.update(dt, true, inputs);
+        world.update(dt, elapsed, car.x, car.z);
+        if (car.impactShake > shake) {
+          if (t - wallAt > 3) seen.walls++;
+          wallAt = t;
+        }
+        if (world.parkedCars.some((p) => Math.abs(p.x - car.x) < 6 && bump({ x: p.x, z: p.z, heading: p.heading, radius: 1.7 }, car.x, car.z, 0.9))) {
+          if (t - parkedAt > 2) seen.parkedCars++;
+          parkedAt = t;
+        }
+        seen.topMph = Math.max(seen.topMph, car.getSpeedMph());
+        seen.driven += Math.hypot(car.x - x, car.z - z);
+        if (!gps.state().place) break;
+      }
+      cameraRig.snapTo(car.x, car.z, car.heading);
+      return seen;
+    },
   });
 
   let started = false;
@@ -1598,17 +1654,10 @@ async function bootstrap(): Promise<void> {
       prevOnCourt = false;
       prevOnTennis = false;
       tennisHud.classList.add('hidden');
-      car.update(dt, elapsed, inputs, world.collider, activeCheckpoint);
-      const trafficHit = traffic.update(dt, car.x, car.z, world.queryTrafficControl);
-      if (trafficHit.hit) {
-        car.x += trafficHit.pushX * 0.65;
-        car.z += trafficHit.pushZ * 0.65;
-        car.vx *= 0.65;
-        car.vz *= 0.65;
-      }
+      driveCar(dt, activeCheckpoint);
     }
 
-    gps.update(dt, !player.active && !world.blueLine.isRiding);
+    gps.update(dt, !player.active && !world.blueLine.isRiding, inputs);
 
     const preX = player.active ? player.x : car.x;
     const preZ = player.active ? player.z : car.z;
@@ -1922,7 +1971,7 @@ async function bootstrap(): Promise<void> {
         gps.onMinimap()
       );
     }
-    if (!started && !shaders.readyForFirstFrame()) return;
+    if (!started && !(shaders.readyForFirstFrame() && shaders.sentForFirstFrame())) return;
     if (postEnabled && postPipeline) {
       postPipeline.render(elapsed);
     } else {

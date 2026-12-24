@@ -626,6 +626,11 @@ export class NpcSystem {
     }
   }
 
+  /** Everyone on foot, for the autopilot to look out for. */
+  public get people(): readonly { renderX: number; renderZ: number }[] {
+    return this.agents;
+  }
+
   public reactToHorn(playerX: number, playerZ: number): void {
     for (const a of this.agents) {
       const dx = a.renderX - playerX;

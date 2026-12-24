@@ -187,8 +187,23 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     frames(page, 12)
     page.keyboard.up("ArrowUp")
     picture(page, f"{name}-street-car")
-    page.evaluate("() => document.querySelector('#car-picker [data-car=ferrari458]').click()")
+    # Garage cars download when picked. Until one arrives you keep the car you have.
+    active = "() => document.querySelector('#car-picker .active')?.dataset.car"
+    fetched = "() => performance.getEntriesByType('resource').map(e => e.name).filter(n => /garage\\/\\w+\\.glb|ferrari\\.glb/.test(n)).map(n => n.split('/').pop())"
+    check(page.evaluate(fetched) == ["ferrari.glb"], "only the starting car was downloaded", str(page.evaluate(fetched)))
+    for car in ("amggt", "mclarenp1", "aventador", "camry", "porsche911", "ferrari458"):
+        page.evaluate("id => document.querySelector(`#car-picker [data-car=${id}]`).click()", car)
+        page.wait_for_function("id => document.querySelector('#car-picker .active')?.dataset.car === id", arg=car)
+        frames(page, 2)
+        picture(page, f"{name}-car-{car}")
+    # Two quick picks: the last one counts, even if the first arrives later
+    page.evaluate("() => { for (const id of ['aventador', 'porsche911']) document.querySelector(`#car-picker [data-car=${id}]`).click(); }")
+    page.wait_for_function("() => document.querySelector('#car-picker .active')?.dataset.car === 'porsche911'")
+    page.wait_for_timeout(4_000)
     frames(page, 2)
+    now = page.evaluate(active)
+    check(now == "porsche911", "the last car picked is the one you get", str(now))
+    check(page.locator("#car-picker .loading").count() == 0, "nothing is left loading")
     # Starting a race on foot should put you in the car at the start line
     page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); }")
     frames(page, 2)

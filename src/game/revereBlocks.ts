@@ -28,6 +28,10 @@ interface BlockSpec {
   /** Sloped band of tiles or shingles around the top of the walls. */
   cap?: string;
   siding?: boolean;
+  /** Direction the front faces (the building's `f`), where the map has it wrong. */
+  face?: number;
+  /** Plain front with a door and a row of narrow windows instead of shop windows. */
+  blank?: boolean;
   /** Height of the ground floor in meters. */
   ground?: number;
   /** Smooth stucco instead of brick. */
@@ -55,6 +59,7 @@ interface Look {
   cap: Rgb | null;
   siding: boolean;
   stucco: boolean;
+  blank: boolean;
   bays: boolean;
   balconies: boolean;
   signed: boolean;
@@ -152,6 +157,7 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
     awning: photo?.awning === 'none' ? null : photo?.awning ? rgb(photo.awning) : R() < 0.42 ? rgb(pick(['#8c2f2f', '#1f4a3c', '#23406b', '#3a3d42', '#b5862f'], R())) : null,
     siding,
     stucco: photo?.stucco === true,
+    blank: photo?.blank === true,
     bays: photo?.bays ?? (kind === 'walkup' ? R() < 0.66 : kind === 'shops' && R() < 0.4),
     balconies: photo?.balconies ?? (kind === 'garden' ? R() < 0.45 : kind === 'modern' && R() < 0.6),
     signed, units,
@@ -261,7 +267,9 @@ export function blockFloor(b: BuildingData): number {
   return ground.avgY + (ground.maxY - ground.avgY) * 0.45;
 }
 
-export function drawBlock(h: HouseBuilder, b: BuildingData, site: HouseSite, seed: number): void {
+export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSite, seed: number): void {
+  const face = photoFor(building)?.face;
+  const b = face === undefined ? building : { ...building, f: face };
   const R = rand(seed);
   if (photoFor(b)?.kind === 'tank') return drawTank(h, b, R);
   const { walls, pts } = wallsOf(b, site);
@@ -379,6 +387,13 @@ export function drawBlock(h: HouseBuilder, b: BuildingData, site: HouseSite, see
 
   /** Shop windows between brick piers, with a sign board and sometimes an awning. */
   const shopfront = (L: number, tall: number, hole: [number, number] | null): void => {
+    if (k.blank) {
+      h.hung('f', 0, 0.05, 1.5, 2.6, 'shopDoor', rgb('#4b6074'), 0.05, 0);
+      for (let x = 1.6; x < L / 2 - 0.6; x += 1.15) h.hung('f', x, 2.0, 0.85, 0.7, 'winDark', trim, 0.05, 0);
+      h.box(-L / 2 + 0.1, tall - 0.95, 0, L / 2 - 0.1, tall - 0.16, 0.16, k.sign, 'k');
+      band(-L / 2, 0, L / 2, 0, tall - 0.14, tall + 0.2, 0.75, k.cornice);
+      return;
+    }
     const n = Math.max(1, Math.round(L / 5.2));
     const w = L / n;
     for (let i = 0; i < n; i++) {

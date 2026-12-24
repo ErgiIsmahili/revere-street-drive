@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { REVERE_CITY, RoadData, getRoadLaneSpec } from '../data/revereCity';
+import { REVERE_CITY, RoadData } from '../data/revereCity';
 import { getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
 import { assetManager } from './assetManager';
 import { TrafficControlState } from './trafficAndSigns';
@@ -11,6 +11,8 @@ import {
   loadNormalizedCarAsset,
 } from './npcVehicleFleet';
 import { createRadialGradientTexture } from './textures';
+import { TrafficStreets, bump, queueSpeed, stopsForPlayer, trafficLane } from './trafficStreets';
+import { wrapAngle } from './streetNetwork';
 
 export interface TrafficCar {
   mesh: THREE.Group;
@@ -44,7 +46,23 @@ export interface TrafficCar {
   stopSignCooldown: number;
   isBraking: boolean;
   blinkerTimer: number;
+  /** Seconds spent waiting for the player. */
+  waited: number;
+  /** Seconds spent waiting for cars that cross; below zero while it goes first. */
+  yielded: number;
+  /** Which of a street's lanes it likes. */
+  slot: number;
+  /** The street it comes back on after leaving the map. */
+  home: { road: RoadData; dir: 1 | -1 };
+  /** Left the map; comes back once the start of its street is out of the player's sight. */
+  away: boolean;
+  /** Still to be made up from where it was before it changed streets, so that it glides over. */
+  shiftX: number;
+  shiftZ: number;
 }
+
+/** A car that starts its street over does so at least this far from the player (m). */
+const START_OVER = 130;
 
 const TRAFFIC_COLORS = [
   0xdbe2ea, // silver
@@ -192,6 +210,7 @@ function buildVehicleTemplate(isBus: boolean, isSuv: boolean): SharedVehicleTemp
 export class TrafficSystem {
   public group = new THREE.Group();
   public cars: TrafficCar[] = [];
+  private streets = new TrafficStreets(REVERE_CITY.roads);
   private hitResult = { hit: false, pushX: 0, pushZ: 0 };
   private beamMat: THREE.MeshBasicMaterial;
   private tailMat: THREE.MeshBasicMaterial;
@@ -268,7 +287,7 @@ export class TrafficSystem {
     });
     const blinkerGeom = new THREE.BoxGeometry(0.18, 0.12, 0.08);
 
-    const goodRoads = REVERE_CITY.roads.filter((r) => {
+    const goodRoads = this.streets.roads.filter((r) => {
       if (r.t > 1 || r.p.length < 5) return false;
       let len = 0;
       for (let i = 0; i < r.p.length - 1; i++) {
@@ -348,41 +367,9 @@ export class TrafficSystem {
       group.add(bodyHolder, headlightBeam);
       this.group.add(group);
 
-      const laneSpec = getRoadLaneSpec(road);
-      const dir: 1 | -1 = laneSpec.oneWay ? 1 : i % 2 === 0 ? 1 : -1;
-      // Pick exact lateral lane center (positive = right of travel direction `dir`)
-      let laneOffset = 0;
-      const w = laneSpec.effW;
-      if (laneSpec.oneWay) {
-        if (laneSpec.lanes === 1) {
-          laneOffset = 0;
-        } else if (laneSpec.lanes === 2) {
-          laneOffset = (i % 2 === 0 ? -0.23 : 0.23) * w;
-        } else if (laneSpec.lanes === 3) {
-          const slots = [-0.31, 0, 0.31];
-          laneOffset = slots[i % 3] * w;
-        } else {
-          const slots = [-0.35, -0.12, 0.12, 0.35];
-          laneOffset = slots[i % 4] * w;
-        }
-      } else {
-        const myLanes = dir === 1 ? laneSpec.forwardLanes : laneSpec.backwardLanes;
-        if (laneSpec.hasCurbParking) {
-          // Stay cleanly inside the 2 center travel lanes (clear of curb-parked cars on Broadway & Revere Beach Blvd!)
-          laneOffset = w * 0.175;
-        } else if (laneSpec.lanes === 3) {
-          if (myLanes === 1) {
-            laneOffset = w * 0.32;
-          } else {
-            // 2-lane side spans from 0.15*w (centerline) to 0.5*w (curb) -> lanes at 0.01*w and 0.33*w
-            laneOffset = (i % 2 === 0 ? 0.02 : 0.33) * w;
-          }
-        } else if (myLanes >= 2) {
-          laneOffset = (i % 2 === 0 ? 0.13 : 0.35) * w;
-        } else {
-          laneOffset = Math.min(2.4, w * 0.23);
-        }
-      }
+      const dir: 1 | -1 = road.ow ? 1 : i % 2 === 0 ? 1 : -1;
+      // Exact lateral lane center (positive = right of travel direction `dir`)
+      const laneOffset = trafficLane(road, dir, i);
 
       const segIdx = Math.floor((i * 3) % Math.max(1, road.p.length - 1));
       this.cars.push({
@@ -416,6 +403,13 @@ export class TrafficSystem {
         stopSignCooldown: 0,
         isBraking: false,
         blinkerTimer: (i * 0.37) % 1.0,
+        waited: 0,
+        yielded: 0,
+        slot: i,
+        home: { road, dir },
+        away: false,
+        shiftX: 0,
+        shiftZ: 0,
       });
     }
 
@@ -522,6 +516,21 @@ export class TrafficSystem {
     }
   }
 
+  /** Puts a car at the beginning of a stretch of street, gliding over from where it is. */
+  private place(c: TrafficCar, road: RoadData, segIdx: number, dir: 1 | -1): void {
+    c.road = road;
+    c.segIdx = segIdx;
+    c.dir = dir;
+    c.t = dir === 1 ? 0 : 1;
+    c.laneOffset = trafficLane(road, dir, c.slot);
+    const [ax, az] = road.p[segIdx];
+    const [bx, bz] = road.p[segIdx + 1];
+    const l = Math.max(0.001, Math.hypot(bx - ax, bz - az));
+    const [px, pz] = dir === 1 ? [ax, az] : [bx, bz];
+    c.shiftX = c.x - (px - ((bz - az) / l) * dir * c.laneOffset);
+    c.shiftZ = c.z - (pz + ((bx - ax) / l) * dir * c.laneOffset);
+  }
+
   public update(
     dt: number,
     playerX: number,
@@ -534,7 +543,15 @@ export class TrafficSystem {
 
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
-      const pts = c.road.p;
+      if (c.away) {
+        const { road, dir } = c.home;
+        const [sx, sz] = road.p[dir === 1 ? 0 : road.p.length - 1];
+        if (Math.hypot(sx - playerX, sz - playerZ) < START_OVER) continue;
+        c.away = false;
+        this.place(c, road, dir === 1 ? 0 : road.p.length - 2, dir);
+        c.shiftX = c.shiftZ = 0;
+      }
+      let pts = c.road.p;
       const a = pts[c.segIdx];
       const b = pts[c.segIdx + 1];
       if (!a || !b) continue;
@@ -549,17 +566,13 @@ export class TrafficSystem {
 
       const ux = (dx / segLen) * c.dir;
       const uz = (dz / segLen) * c.dir;
-      const rx = -uz;
-      const rz = ux;
-
       const toPlayerX = playerX - c.x;
       const toPlayerZ = playerZ - c.z;
       const distSq = toPlayerX * toPlayerX + toPlayerZ * toPlayerZ;
       const distPlayer = Math.sqrt(distSq);
-      const aheadDot = (toPlayerX * ux + toPlayerZ * uz) / (distPlayer + 0.001);
 
       let targetSpeed = c.baseSpeed;
-      if (distPlayer < 15.5 && aheadDot > 0.55) {
+      if (stopsForPlayer(c, toPlayerX * ux + toPlayerZ * uz, -toPlayerX * uz + toPlayerZ * ux, dt)) {
         targetSpeed = 0;
       }
 
@@ -586,22 +599,7 @@ export class TrafficSystem {
       }
 
       // Queue cleanly behind slower/stopped traffic vehicles ahead in the same lane!
-      if (targetSpeed > 0) {
-        for (let j = 0; j < this.cars.length; j++) {
-          if (i === j) continue;
-          const o = this.cars[j];
-          const ox = o.x - c.x;
-          const oz = o.z - c.z;
-          const od2 = ox * ox + oz * oz;
-          if (od2 > 18 * 18 || od2 < 0.01) continue;
-          const ahead = ox * ux + oz * uz;
-          if (ahead < 1.0 || ahead > 15.0) continue;
-          const lat = Math.abs(-ox * uz + oz * ux);
-          if (lat < 2.2) {
-            targetSpeed = Math.min(targetSpeed, ahead < 8.5 ? 0 : o.currentSpeed * 0.9);
-          }
-        }
-      }
+      if (targetSpeed > 0) targetSpeed = Math.min(targetSpeed, queueSpeed(this.cars, c, ux, uz, dt));
 
       const prevSpeed = c.currentSpeed;
       const rate = targetSpeed < c.currentSpeed ? 6.2 : 3.6;
@@ -618,34 +616,45 @@ export class TrafficSystem {
       const deltaT = (c.currentSpeed * dt) / segLen;
       c.t += deltaT * c.dir;
 
-      if (c.t >= 1) {
+      if (c.t >= 1 && c.segIdx < pts.length - 2) {
+        c.segIdx++;
         c.t = 0;
-        if (c.segIdx < pts.length - 2) {
-          c.segIdx++;
-        } else if (c.road.ow) {
-          // One-way street / divided highway: never reverse into oncoming traffic — wrap cleanly to start!
-          c.segIdx = 0;
-          c.t = 0;
-        } else {
-          c.dir = -1;
-          c.t = 1;
-        }
-      } else if (c.t <= 0) {
+      } else if (c.t <= 0 && c.segIdx > 0) {
+        c.segIdx--;
         c.t = 1;
-        if (c.segIdx > 0) {
-          c.segIdx--;
+      } else if (c.t >= 1 || c.t <= 0) {
+        // The end of this street: carry on along the next one
+        const next = this.streets.onward(c.road, c.dir, Math.random());
+        if (next) {
+          this.place(c, next.road, next.segIdx, next.dir);
+          pts = c.road.p;
+        } else if (c.road.ow || distPlayer > START_OVER) {
+          // The edge of the map. It comes back on its own street, but never by appearing in front of the player
+          c.away = true;
+          c.mesh.visible = false;
+          c.x = c.z = 1e6;
+          c.currentSpeed = c.baseSpeed;
+          continue;
         } else {
-          c.dir = 1;
-          c.t = 0;
+          c.dir = c.dir === 1 ? -1 : 1;
+          c.t = c.dir === 1 ? 0 : 1;
         }
       }
 
       const na = pts[c.segIdx];
       const nb = pts[c.segIdx + 1];
-      c.x = na[0] + (nb[0] - na[0]) * c.t + rx * c.laneOffset;
-      c.z = na[1] + (nb[1] - na[1]) * c.t + rz * c.laneOffset;
+      const nl = Math.max(0.001, Math.hypot(nb[0] - na[0], nb[1] - na[1]));
+      const nux = ((nb[0] - na[0]) / nl) * c.dir;
+      const nuz = ((nb[1] - na[1]) / nl) * c.dir;
+      const settle = Math.exp(-dt * (0.6 + c.currentSpeed * 0.16));
+      c.shiftX *= settle;
+      c.shiftZ *= settle;
+      c.x = na[0] + (nb[0] - na[0]) * c.t - nuz * c.laneOffset + c.shiftX;
+      c.z = na[1] + (nb[1] - na[1]) * c.t + nux * c.laneOffset + c.shiftZ;
       c.prevHeading = c.heading;
-      c.heading = Math.atan2(ux, -uz);
+      // Swing round into a new street rather than snapping to it
+      const swing = wrapAngle(Math.atan2(nux, -nuz) - c.heading);
+      c.heading = wrapAngle(c.heading + swing * (1 - Math.exp(-dt * (1.5 + c.currentSpeed * 0.7))));
 
       // Subtle suspension nose-dive when braking, squat when accelerating, and body roll on curves
       let dHdg = c.heading - c.prevHeading;
@@ -692,12 +701,10 @@ export class TrafficSystem {
         }
       }
 
-      const minDist = c.radius + 1.45;
-      if (pdSq < minDist * minDist && pdSq > 0.001) {
-        const pd = Math.sqrt(pdSq);
-        const push = minDist - pd;
-        pushX += (pdx / pd) * push;
-        pushZ += (pdz / pd) * push;
+      const push = pdSq < 60 ? bump(c, playerX, playerZ) : null;
+      if (push) {
+        pushX += push.x;
+        pushZ += push.z;
         hit = true;
       }
     }
