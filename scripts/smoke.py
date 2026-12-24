@@ -4,13 +4,16 @@ Plays the built game for a few minutes in headless Chrome, as a desktop and as a
 
     npm run build && npm run verify:play
 
-Fails on any script or WebGL error, a black or blank picture, a car that will not drive, or phone mode
-looking different from the full version (which would mean its smaller pictures did not arrive).
+Fails on any script or WebGL error, a black or blank picture, a car that will not drive, a court where
+the game does not start, or phone mode looking different from the full version (which would mean its smaller pictures did not arrive).
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import math
+import os
 import sys
 import time
 from io import BytesIO
@@ -37,6 +40,69 @@ def picture(page: Page, name: str) -> Image.Image:
     SHOTS.mkdir(exist_ok=True)
     (SHOTS / f"{name}.png").write_bytes(data)
     return Image.open(BytesIO(data)).convert("RGB")
+
+
+def show(name: str, img: Image.Image) -> None:
+    """With PICTURES=1, also writes a small copy into the log, for places that can read logs but not download files."""
+    if os.environ.get("PICTURES") != "1":
+        return
+    img = img.copy()
+    img.thumbnail((720, 720))
+    out = BytesIO()
+    img.save(out, "JPEG", quality=72)
+    data = base64.b64encode(out.getvalue()).decode()
+    for i in range(0, len(data), 3000):
+        print(f"PICTURE {name} {i // 3000:03d} {data[i:i + 3000]}", flush=True)
+
+
+def play_courts(page: Page, name: str) -> None:
+    """Dribbles, crosses over and shoots at Hill Park, then serves on the tennis court next to it."""
+
+    def shoot(what: str, x: float, z: float) -> None:
+        here = position(page)
+        pose = {"x": here["x"] + x, "y": 1.6, "z": here["z"] + z, "yaw": math.atan2(-x, z), "pitch": -0.13, "fov": 40}
+        page.evaluate("p => __revereBench.setCameraPose(p)", pose)
+        frames(page, 1)
+        show(f"{name}-{what}", picture(page, f"{name}-{what}"))
+        page.evaluate("() => __revereBench.setCameraPose(null)")
+
+    page.evaluate("() => { __revereBench.setTimeOfDay('day'); __revereBench.enterOnFootAt(-1693.5, 826); }")
+    frames(page, 3)
+    page.wait_for_timeout(6_000)
+    frames(page, 3)
+    check(page.locator("#hoops-hud").is_visible(), "the basketball court starts a game")
+    page.evaluate("() => __revereBench.setHudVisible(false)")
+    shoot("dribble", 2.2, 2.4)
+    a = position(page)
+    page.keyboard.down("ArrowUp")
+    frames(page, 8)
+    shoot("dribble-run", 2.2, 2.4)
+    page.keyboard.down("q")
+    frames(page, 2)
+    page.keyboard.up("q")
+    shoot("crossover", 2.2, 2.4)
+    page.keyboard.up("ArrowUp")
+    b = position(page)
+    check(abs(a["x"] - b["x"]) + abs(a["z"] - b["z"]) > 0.5, "he runs with the ball")
+    page.keyboard.down("Space")
+    frames(page, 3)
+    page.keyboard.up("Space")
+    frames(page, 12)
+    page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.enterOnFootAt(-1674.3, 825); }")
+    frames(page, 3)
+    page.wait_for_timeout(4_000)
+    frames(page, 3)
+    check(page.locator("#tennis-hud").is_visible(), "the tennis court starts a match")
+    page.evaluate("() => __revereBench.setHudVisible(false)")
+    shoot("tennis-ready", 2.6, 1.8)
+    page.keyboard.down("Space")
+    frames(page, 5)
+    shoot("tennis-toss", 2.6, 1.8)
+    page.keyboard.up("Space")
+    frames(page, 3)
+    shoot("tennis-serve", 2.6, 1.8)
+    frames(page, 30)
+    page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); }")
 
 
 def position(page: Page) -> dict[str, Any]:
@@ -122,6 +188,8 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     beach = (abs(here["x"] - a["x"]) + abs(here["z"] - a["z"])) < 30
     check(not here["onFoot"] and beach, "a race started on foot begins in the car")
     page.evaluate("() => document.getElementById('btn-mode-roam').click()")
+
+    play_courts(page, name)
 
     for t_ in ("golden", "night", "day"):
         page.evaluate("t => __revereBench.setTimeOfDay(t)", t_)
