@@ -4565,7 +4565,7 @@ function buildAuditedFencesAndBarriers(
       const mx = (ax + bx) * 0.5;
       const mz = (az + bz) * 0.5;
 
-      // Keep all 13 playable Revere basketball courts & 8 tennis courts open for pedestrian walk-in access
+      // Keep all 12 playable Revere basketball courts & 8 tennis courts open for pedestrian walk-in access
       if (
         (kind === 0 || kind === 1) &&
         (isNearBasketballCourt(mx, mz, 7.5) || isNearTennisCourt(mx, mz, 5.5))
