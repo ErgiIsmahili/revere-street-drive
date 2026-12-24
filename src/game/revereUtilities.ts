@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { BuildingData, REVERE_CITY, RoadData, SIDEWALK_HEIGHT, getEffectiveRoadWidth, isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { wireCorners } from './revereHouses';
 import { buildChunkedInstancedMesh, getChunkCenter, getChunkKey, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import type { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 
@@ -75,9 +76,20 @@ function streets(use: (road: RoadData) => boolean): { name: string; w: number; m
   return list.filter((r) => !r.gone);
 }
 
-function placePoles(inside: (x: number, z: number) => boolean, roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, homes: Map<string, BuildingData[]>): Pole[] {
+function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, homes: Map<string, BuildingData[]>, ramps: [number, number][]): Pole[] {
   const poles: Pole[] = [];
   const near = new Map<string, Pole[]>();
+  const rampGrid = new Map<string, [number, number][]>();
+  for (const r of ramps) {
+    const k = `${Math.floor(r[0] / 20)},${Math.floor(r[1] / 20)}`;
+    const g = rampGrid.get(k);
+    if (g) g.push(r);
+    else rampGrid.set(k, [r]);
+  }
+  const onRamp = (x: number, z: number): boolean => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const r of rampGrid.get(cell(x + i * 20, z + j * 20)) ?? []) if (Math.hypot(r[0] - x, r[1] - z) < 2.4) return true;
+    return false;
+  };
   const cell = (x: number, z: number): string => `${Math.floor(x / 20)},${Math.floor(z / 20)}`;
   const crowded = (x: number, z: number, reach: number): boolean => {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of near.get(cell(x + i * 20, z + j * 20)) ?? []) if (Math.hypot(q.x - x, q.z - z) < reach) return true;
@@ -108,7 +120,7 @@ function placePoles(inside: (x: number, z: number) => boolean, roadGrid: RoadCle
         const [nx, nz] = [-uz * side, ux * side];
         const off = road.w / 2 + 0.5;
         const [x, z] = [road.p[i - 1][0] + ux * (d - at[i - 1]) + nx * off, road.p[i - 1][1] + uz * (d - at[i - 1]) + nz * off];
-        if (!inside(x, z) || isOceanCoordinate(x, z) || roadGrid.minCurbClearance(x, z) < 0.25 || collider.resolveCircle(x, z, 0.35).hit || crowded(x, z, 15)) continue;
+        if (isOceanCoordinate(x, z) || roadGrid.minCurbClearance(x, z) < 0.25 || collider.resolveCircle(x, z, 0.35).hit || onRamp(x, z) || crowded(x, z, 15)) continue;
         // Lot lines suit a pole better than front doors
         let gap = 7;
         for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of homes.get(`${Math.floor(x / 20) + a},${Math.floor(z / 20) + b}`) ?? []) {
@@ -208,11 +220,11 @@ export interface UtilityLights {
 
 export function buildUtilityPoles(
   parent: THREE.Group,
-  inside: (x: number, z: number) => boolean,
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager,
-  lampGlow: THREE.Material
+  lampGlow: THREE.Material,
+  ramps: [number, number][]
 ): UtilityLights {
   const homes = new Map<string, BuildingData[]>();
   for (const b of REVERE_CITY.buildings) {
@@ -222,7 +234,7 @@ export function buildUtilityPoles(
     if (g) g.push(b);
     else homes.set(k, [b]);
   }
-  const poles = placePoles(inside, roadGrid, collider, homes);
+  const poles = placePoles(roadGrid, collider, homes, ramps);
   if (!poles.length) return { lights: [] };
 
   const place = (p: Pole, i: number): InstancedPlacement => ({ x: p.x, y: p.y, z: p.z, ry: Math.atan2(p.ix, p.iz), rz: (((i * 37) % 13) / 13 - 0.5) * 0.022 });
@@ -308,6 +320,21 @@ export function buildUtilityPoles(
     }
   });
 
+  /** True when the straight path between two points crosses the outline of any building but its own. */
+  const throughHouse = (x0: number, z0: number, x1: number, z1: number, own: BuildingData): boolean => {
+    const [ci, cj] = [Math.floor((x0 + x1) / 40), Math.floor((z0 + z1) / 40)];
+    const steps = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 1.2);
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const q of homes.get(`${ci + i},${cj + j}`) ?? []) {
+      if (q === own) continue;
+      const [cx, cz, ax, az, hl, hw] = q.ob!;
+      for (let s = 1; s < steps; s++) {
+        const [dx, dz] = [x0 + ((x1 - x0) * s) / steps - cx, z0 + ((z1 - z0) * s) / steps - cz];
+        if (Math.abs(dx * ax + dz * az) < hl - 0.15 && Math.abs(dz * ax - dx * az) < hw - 0.15) return true;
+      }
+    }
+    return false;
+  };
+
   // One power line and one phone line down to each building near a pole
   for (const list of homes.values()) for (const b of list) {
     const [cx, cz, ax, az, hl, hw] = b.ob!;
@@ -318,15 +345,30 @@ export function buildUtilityPoles(
     const [deep, wide] = [hl * u + hw * v, hl * v + hw * u];
     if (wide > 22 || deep > 24) continue;
     const [x, z] = [cx + fx * (deep - 0.45), cz + fz * (deep - 0.45)];
-    if (!inside(x, z)) continue;
-    const p = closest(x, z, 31);
-    if (!p) continue;
-    const lateral = Math.max(-wide + 0.5, Math.min(wide - 0.5, (p.x - x) * fz - (p.z - z) * fx));
-    const [ex, ez] = [x + fz * lateral, z - fx * lateral];
-    const y = getTerrainHeight(cx, cz) + Math.max(3.4, Math.min(6.7, b.h * 0.64));
+    // Lines land on the corner nearest the pole, under the roof edge, as they do in the city's photos.
+    // A home uses the closest pole whose line does not have to pass through a neighbor
+    const ground = getTerrainHeight(cx, cz);
+    const spots = wireCorners.get(b) ?? b.p.map((q): V3 => [q[0], ground + b.h - 0.6, q[1]]);
+    const reach: [number, Pole][] = [];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of grid.get(`${Math.floor(x / 32) + i},${Math.floor(z / 32) + j}`) ?? []) {
+      const e = Math.hypot(q.x - x, q.z - z);
+      if (e < 31) reach.push([e, q]);
+    }
+    reach.sort((m, n) => m[0] - n[0]);
+    let hit: { p: Pole; at: V3 } | null = null;
+    for (const [, q] of reach.slice(0, 5)) {
+      const at = spots.reduce((m, n) => (Math.hypot(n[0] - q.x, n[2] - q.z) < Math.hypot(m[0] - q.x, m[2] - q.z) ? n : m));
+      if (!throughHouse(q.x, q.z, at[0], at[2], b)) {
+        hit = { p: q, at };
+        break;
+      }
+    }
+    if (!hit) continue;
+    const { p, at: [ex, ey, ez] } = hit;
+    const y = Math.max(ground + 2.6, Math.min(ground + 6.6, ey));
     const d = Math.hypot(p.x - ex, p.z - ez);
     line([p.x, p.y + NEUTRAL - 0.05, p.z], [ex, y, ez], d * 0.03, 5);
-    line([p.x, p.y + PHONE - 0.1, p.z], [ex + fz * 0.25, y - 0.35, ez - fx * 0.25], d * 0.035, 5);
+    line([p.x, p.y + PHONE - 0.1, p.z], [ex, y - 0.3, ez], d * 0.035, 5);
   }
 
   const black = new THREE.LineBasicMaterial({ color: 0x15181c, transparent: true, opacity: 0.78 });

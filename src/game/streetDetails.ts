@@ -11,8 +11,6 @@ import {
   buildChunkedInstancedMesh,
   InstancedPlacement,
   SpatialChunkManager,
-  getChunkKey,
-  getChunkCenter,
 } from './spatialChunks';
 import {
   createManholeCoverTexture,
@@ -24,7 +22,6 @@ import {
   getTerrainPitchRoll,
 } from '../data/elevation';
 import { isHeroLandmarkFootprint } from './heroLandmarks';
-import { hasStreetDetail } from './streetRegions';
 
 export interface StreetDetailsController {
   setTimeOfDay: (time: 'day' | 'golden' | 'night') => void;
@@ -249,141 +246,7 @@ export function buildRevereStreetDetails(
   }
 
   // ---------------------------------------------------------------------------
-  // 2. Sagging Catenary Overhead Power Lines Between Residential Wooden Utility Poles
-  // ---------------------------------------------------------------------------
-  const wireBuckets = new Map<string, number[]>();
-  const WIRE_CHUNK = 260;
-
-  const pushCatenarySpan = (
-    x0: number,
-    y0: number,
-    z0: number,
-    x1: number,
-    y1: number,
-    z1: number,
-    sag: number
-  ) => {
-    const mx = (x0 + x1) * 0.5;
-    const mz = (z0 + z1) * 0.5;
-    const key = getChunkKey(mx, mz, WIRE_CHUNK);
-    let verts = wireBuckets.get(key);
-    if (!verts) {
-      verts = [];
-      wireBuckets.set(key, verts);
-    }
-    const segs = 5;
-    for (let s = 0; s < segs; s++) {
-      const t0 = s / segs;
-      const t1 = (s + 1) / segs;
-      const sag0 = 4 * t0 * (1 - t0) * sag;
-      const sag1 = 4 * t1 * (1 - t1) * sag;
-      verts.push(
-        x0 + (x1 - x0) * t0,
-        y0 + (y1 - y0) * t0 - sag0,
-        z0 + (z1 - z0) * t0,
-        x0 + (x1 - x0) * t1,
-        y0 + (y1 - y0) * t1 - sag1,
-        z0 + (z1 - z0) * t1
-      );
-    }
-  };
-
-  let poleCount = 0;
-  for (const road of REVERE_CITY.roads) {
-    if (road.t !== 2 || poleCount >= 520) continue;
-    const pts = road.p;
-    const halfW = getEffectiveRoadWidth(road) * 0.5;
-    let accum = 0;
-    const spacing = 48;
-    const roadPoles: { x: number; z: number; rx: number; rz: number }[] = [];
-
-    for (let i = 0; i < pts.length - 1 && poleCount < 520; i++) {
-      const ax = pts[i][0];
-      const az = pts[i][1];
-      const bx = pts[i + 1][0];
-      const bz = pts[i + 1][1];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const len = Math.hypot(dx, dz);
-      if (len < 12) continue;
-      const nx = -dz / len;
-      const nz = dx / len;
-      const offset = halfW + 1.35;
-
-      let d = spacing - (accum % spacing);
-      while (d < len && poleCount < 520) {
-        const t = d / len;
-        const lx = ax + dx * t + nx * offset;
-        const lz = az + dz * t + nz * offset;
-        const isBeach = lx >= getCoastXAtZ(lz) - 115 && lz >= -1650 && lz <= 1650;
-        if (
-          !isBeach &&
-          !hasStreetDetail(lx, lz) &&
-          roadGrid.minCurbClearance(lx, lz) >= 0.65 &&
-          !collider.resolveCircle(lx, lz, 0.6).hit
-        ) {
-          // Crossarm runs perpendicular to inward road vector (= parallel to road tangent)
-          roadPoles.push({ x: lx, z: lz, rx: nx, rz: nz });
-          poleCount++;
-        }
-        d += spacing;
-      }
-      accum += len;
-    }
-
-    for (let p = 0; p < roadPoles.length - 1; p++) {
-      const p0 = roadPoles[p];
-      const p1 = roadPoles[p + 1];
-      const span = Math.hypot(p1.x - p0.x, p1.z - p0.z);
-      if (span < 12 || span > 62) continue;
-      const sag = Math.min(1.15, span * 0.022);
-      const base0 = getTerrainHeight(p0.x, p0.z) + SIDEWALK_HEIGHT - 0.14;
-      const base1 = getTerrainHeight(p1.x, p1.z) + SIDEWALK_HEIGHT - 0.14;
-      const topY0 = base0 + 8.15;
-      const topY1 = base1 + 8.15;
-      // Two upper primary phase wires on crossarm tips + one lower neutral/telecom cable
-      for (const armOff of [-0.62, 0.62]) {
-        pushCatenarySpan(
-          p0.x + p0.rx * armOff,
-          topY0,
-          p0.z + p0.rz * armOff,
-          p1.x + p1.rx * armOff,
-          topY1,
-          p1.z + p1.rz * armOff,
-          sag
-        );
-      }
-      pushCatenarySpan(
-        p0.x,
-        base0 + 6.4,
-        p0.z,
-        p1.x,
-        base1 + 6.4,
-        p1.z,
-        sag * 1.18
-      );
-    }
-  }
-
-  if (wireBuckets.size > 0) {
-    const wireMat = new THREE.LineBasicMaterial({
-      color: 0x161a20,
-      transparent: true,
-      opacity: 0.72,
-    });
-    for (const [key, verts] of wireBuckets.entries()) {
-      const geom = new THREE.BufferGeometry();
-      geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-      geom.computeBoundingSphere();
-      const lines = new THREE.LineSegments(geom, wireMat);
-      parent.add(lines);
-      const [cx, cz] = getChunkCenter(key, WIRE_CHUNK);
-      chunkMgr.register(lines, cx, cz, WIRE_CHUNK * 0.72, 220, 0);
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // 3. Revere Beach Mirror-Reflective Wet-Sand Shoreline Strip
+  // 2. Revere Beach Mirror-Reflective Wet-Sand Shoreline Strip
   // ---------------------------------------------------------------------------
   const wetPos: number[] = [];
   const wetNorm: number[] = [];

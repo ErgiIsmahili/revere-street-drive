@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import treesFile from '../data/revereTrees.json';
-import { getDistrictName, isOceanCoordinate } from '../data/revereCity';
+import { isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedInstancedMesh, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 
@@ -18,15 +18,15 @@ export interface TreeSpot {
   evergreen: boolean;
 }
 
-/** The trees on the canopy map whose neighborhood passes `inRegion`. */
-export function mappedTrees(inRegion: (district: string) => boolean): TreeSpot[] {
+/** Every tree on the canopy map that stands on land. */
+export function mappedTrees(): TreeSpot[] {
   const raw = atob((treesFile as { trees: string }).trees);
   const out: TreeSpot[] = [];
   for (let i = 0; i + 3 < raw.length; i += 4) {
     const v = (raw.charCodeAt(i) | (raw.charCodeAt(i + 1) << 8) | (raw.charCodeAt(i + 2) << 16) | (raw.charCodeAt(i + 3) << 24)) >>> 0;
     const x = (v & 8191) - 3080 + (((v * 7) % 11) / 11 - 0.5) * 0.7;
     const z = ((v >>> 13) & 8191) - 3230 + (((v * 13) % 17) / 17 - 0.5) * 0.7;
-    if (inRegion(getDistrictName(x, z))) out.push({ x, z, r: ((v >>> 26) & 31) * 0.2, evergreen: v >>> 31 === 1 });
+    if (!isOceanCoordinate(x, z)) out.push({ x, z, r: ((v >>> 26) & 31) * 0.2, evergreen: v >>> 31 === 1 });
   }
   return out;
 }

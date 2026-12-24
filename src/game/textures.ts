@@ -3037,46 +3037,6 @@ export function createSummerFlowerBushTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Deeply fissured 256x256 New England oak/maple tree bark with subtle lichen & tangent-space normalMap.
- */
-export function createTreeBarkTexture(): THREE.CanvasTexture {
-  const S = 256;
-  const c = document.createElement('canvas');
-  c.width = S;
-  c.height = S;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  const img = ctx.createImageData(S, S);
-  const d = img.data;
-  const rand = seededRand(2911);
-
-  for (let y = 0; y < S; y++) {
-    const v = y / S;
-    for (let x = 0; x < S; x++) {
-      const u = x / S;
-      // Stretched vertical bark ridge fBm
-      const ridge = tileableFbm(u * 2.5, v * 0.5, 6, 4, 2911);
-      const crack = Math.pow(Math.abs(Math.sin(u * Math.PI * 16 + ridge * 4.5)), 0.45);
-      const moss = Math.max(0, tileableFbm(u, v, 5, 3, 2999) - 0.68) * 2.2;
-      const grit = (rand() - 0.5) * 14;
-      const shade = 44 + crack * 56 + (ridge - 0.5) * 22 + grit;
-      const idx = (y * S + x) * 4;
-      d[idx] = Math.max(18, Math.min(185, Math.round(shade + 14 - moss * 18)));
-      d[idx + 1] = Math.max(16, Math.min(185, Math.round(shade + 4 + moss * 22)));
-      d[idx + 2] = Math.max(12, Math.min(175, Math.round(shade - 6 - moss * 10)));
-      d[idx + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-/**
  * Soft radial light/shadow glow sprite texture (used for warm streetlamp ground pools & car AO shadow)
  */
 export function createRadialGradientTexture(
