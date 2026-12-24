@@ -149,7 +149,7 @@ interface GeomBuffers {
   indices: number[];
 }
 
-function createBuffers(withColors = false): GeomBuffers {
+export function createBuffers(withColors = false): GeomBuffers {
   return {
     positions: [],
     normals: [],
@@ -408,7 +408,7 @@ const PLAZA_STUCCO_BRANDS = new Set([
   'advanceauto',
 ]);
 
-function pickFacadeStyle(b: BuildingData): number {
+export function pickFacadeStyle(b: BuildingData): number {
   const arch = b.a ?? 3;
   const col = b.c ?? 0;
   const br = b.br;
@@ -841,7 +841,7 @@ function appendGableDormer(
   appendGableHoodRoof(pitchedRoofBuf, trimBuf, backX, backZ, ux, uz, dnx, dnz, dormerW + 0.04, dormerD, eaveY, peakRise, roofRgb);
 }
 
-function appendBuildingArchitecture(
+export function appendBuildingArchitecture(
   b: BuildingData,
   styleIdx: number,
   wallBuf: GeomBuffers,
@@ -3772,8 +3772,8 @@ function buildLeafyBushGeometry(): THREE.BufferGeometry {
  * against RoadClearanceGrid so ZERO fences, bushes, or driveways intrude into roads!
  */
 /** Ordinary homes, drawn by revereHouses.ts together with their yards and fences. */
-const isPlainBlock = (b: BuildingData): boolean => (isPhotoBlock(b) || (isBlock(b) && !isHouse(b))) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
-const isPlainHouse = (b: BuildingData): boolean => isHouse(b) && !isPhotoBlock(b) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
+export const isPlainBlock = (b: BuildingData): boolean => (isPhotoBlock(b) || (isBlock(b) && !isHouse(b))) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
+export const isPlainHouse = (b: BuildingData): boolean => isHouse(b) && !isPhotoBlock(b) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
 
 function buildResidentialYards(
   parent: THREE.Group,
@@ -5631,6 +5631,7 @@ export async function buildRevereWorld(
     {
       curb: (x, z) => roadGrid.minCurbClearance(x, z) - extraWalk(x, z, roadGrid),
       blocked: (x, z, radius) => collider.touches(x, z, radius),
+      street: (x, z) => roadGrid.minCurbClearance(x, z),
     },
     { list: blocks, draw: drawBlock },
     nextPaint

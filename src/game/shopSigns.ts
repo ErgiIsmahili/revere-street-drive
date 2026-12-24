@@ -100,7 +100,10 @@ export function buildShopSigns(parent: THREE.Object3D, chunkMgr: SpatialChunkMan
   const edges = new THREE.MeshStandardMaterial({ color: 0x3a3b3e, roughness: 0.7 });
 
   signs.forEach((s, i) => {
-    const b = REVERE_CITY.buildings.find((o) => o.ob && Math.hypot(o.ob[0] - s.at[0], o.ob[1] - s.at[1]) < 2);
+    const b = REVERE_CITY.buildings.find((o) => {
+      const { ob } = o.was ?? o;
+      return ob && Math.hypot(ob[0] - s.at[0], ob[1] - s.at[1]) < 2;
+    });
     if (!b) return;
     const f = frontOf(b);
     // Left to right for someone standing in the street and looking at the shop

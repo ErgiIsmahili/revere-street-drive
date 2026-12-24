@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""
+Takes pictures of any spot in the built game and writes them into the log, for places that can only read logs.
+
+    python3 scripts/spot-pictures.py "lincoln-yard -1300 300 1.2" "from-above -1300 300 0 60 -1.2"
+
+Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [day|golden|night]. Yaw 0 looks
+north, 1.57 east. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
+[spots] in the message. Pictures come out of the log with scripts/read-pictures.py.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import sys
+from io import BytesIO
+
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+from play_common import ROOT, SAME_RANDOM, SHOTS, frames, launch, serve, wait_ready, watch_errors
+
+
+def spots() -> list[list[str]]:
+    lines = sys.argv[1:] or [s.strip()[5:] for s in os.environ.get("MESSAGE", "").splitlines() if s.strip().startswith("spot:")]
+    return [line.split() for line in lines]
+
+
+def main() -> None:
+    todo = spots()
+    if not todo:
+        sys.exit("No spots given")
+    SHOTS.mkdir(exist_ok=True)
+    with sync_playwright() as p:
+        browser = launch(p)
+        page = browser.new_context(viewport={"width": 960, "height": 600}, device_scale_factor=1).new_page()
+        page.set_default_timeout(240_000)
+        page.add_init_script(SAME_RANDOM)
+        errors = watch_errors(page)
+        page.goto(f"{serve(ROOT / 'dist')}?bench=1&quality=medium&phone=0")
+        wait_ready(page)
+        page.evaluate("() => { __revereBench.setHudVisible(false); __revereBench.setTimeOfDay('day'); }")
+        page.wait_for_timeout(5_000)
+        for name, x, z, yaw, *rest in todo:
+            when = next((r for r in rest if r in ("day", "golden", "night")), "day")
+            y, pitch, fov = ([float(r) for r in rest if r != when] + [2.4, -0.05, 60][len([r for r in rest if r != when]):])[:3]
+            page.evaluate("t => __revereBench.setTimeOfDay(t)", when)
+            pose = {"x": float(x), "y": y, "z": float(z), "yaw": float(yaw), "pitch": pitch, "fov": fov}
+            page.evaluate("p => __revereBench.setCameraPose(p)", pose)
+            frames(page, 6)
+            img = Image.open(BytesIO(page.screenshot(timeout=120_000))).convert("RGB")
+            img.save(SHOTS / f"{name}.png")
+            out = BytesIO()
+            img.save(out, "JPEG", quality=76)
+            data = base64.b64encode(out.getvalue()).decode()
+            for i in range(0, len(data), 3000):
+                print(f"PICTURE {name} {i // 3000:03d} {data[i:i + 3000]}", flush=True)
+        browser.close()
+    for e in errors:
+        print("ERROR", e, flush=True)
+    sys.exit(1 if errors else 0)
+
+
+if __name__ == "__main__":
+    main()
