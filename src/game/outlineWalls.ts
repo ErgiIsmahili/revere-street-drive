@@ -30,6 +30,14 @@ export function edge(a: V2, c: V2, out: number): EdgeWall {
   return { L, ry: Math.atan2(nx, nz), at: (t, off) => [a[0] + dx * t + nx * off, a[1] + dz * t + nz * off] };
 }
 
+/** Edge `i` of an outline, measured from left to right for someone standing outside and facing it. */
+export function facing(ring: V2[], i: number): EdgeWall {
+  const out = outward(ring);
+  const [a, c] = [ring[i], ring[(i + 1) % ring.length]];
+  // Outside is to the left of a -> c when `out` is -1, so the wall already runs left to right
+  return out > 0 ? edge(c, a, -out) : edge(a, c, out);
+}
+
 /** Group standing at (cx, cz), the outline measured from there, and how far walls must reach below y = 0. */
 export function outlineFrame(b: BuildingData, cx: number, cz: number): { g: THREE.Group; deep: number; P: V2[] } {
   const ground = getFootprintElevationRange(b.p);

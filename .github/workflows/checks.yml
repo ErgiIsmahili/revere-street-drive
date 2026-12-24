@@ -1,7 +1,7 @@
 name: Checks
 
 # Runs on every branch, so problems show up before they reach the live site.
-# Slower jobs run only when the commit message asks: [compare], [profile] or [visual].
+# Slower jobs run only when the commit message asks: [compare], [profile], [visual] or [spots].
 on:
   push:
   pull_request:
@@ -34,6 +34,8 @@ jobs:
         run: npm run verify:driving
       - name: Streets connect
         run: npm run verify:streets
+      - name: Houses stay out of the street
+        run: npm run verify:houses
       - name: GPS directions
         run: npm run verify:gps
       - name: Autopilot
@@ -75,6 +77,25 @@ jobs:
         env:
           PICTURES: ${{ contains(github.event.head_commit.message, '[pictures]') && '1' || '' }}
         run: python3 scripts/play-gps.py
+
+  spots:
+    # Pictures of chosen spots, written into the log. Ask for them with [spots] in the commit message
+    # and one "spot: name x z yaw" line for each (see scripts/spot-pictures.py).
+    name: Pictures of chosen spots
+    if: contains(github.event.head_commit.message, '[spots]')
+    needs: code
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: pip install --quiet playwright pillow
+      - env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: python3 scripts/spot-pictures.py
 
   safari:
     # The phone version in Safari's engine, which every browser on an iPhone uses.

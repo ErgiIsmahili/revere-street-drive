@@ -7,7 +7,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 
 | Corridor Slug | Area | Status | Golden Anchor(s) | Locked Overrides | Notes |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| `broadway` | Broadway Civic Center & Downtown | `verified` | `broadway-city-hall` | 8 | City Hall, Fire HQ, Volare (1-story cream stucco), Santander (330 Broadway red brick facing street), 334/333/325 Broadway retail strips, and Murray's Tavern (118-122 Broadway) verified against Mapillary & locked. |
+| `broadway` | Broadway Civic Center & Downtown | `verified` | `broadway-city-hall` | 8 | City Hall, Fire HQ, Volare (1-story cream stucco), Santander (330 Broadway red brick facing street), 334/333/325 Broadway retail strips, and Murray's Tavern (118-122 Broadway) verified against Mapillary & locked. North of CVS: see "Upper Broadway" below. |
 | `northgate` | Squire Rd / Northgate Shopping Center | `verified` | `northgate-squire-rd` | 8 | McDonald's, Taco Bell, Popeyes, Market Basket, IHOP, Wendy's, Sunoco (15 Squire Rd), and Speedway (630 Squire Rd) verified & locked (0 facing outliers). |
 | `shirley-ave` | Shirley Avenue Commercial Strip | `verified` | `shirley-ave` | 4 | Esquite (192-196), Elks Lodge (198, 2-story red brick), Ocean Liquor / Dry Cleaners (202-210, lowered from 11.8m to 4.8m), and south brick retail strip (195) verified against Mapillary & locked. |
 | `wonderland` | Wonderland Plaza · Ocean Ave · Blue Line | `verified` | `wonderland-plaza` | 2 | State Police Troop A-5 & SpringHill Suites locked; skybridge, clock & Dryft plaza anchored. |
@@ -107,6 +107,23 @@ The inventory is reported by cities and towns and can be years out of date. Stre
 | 3. Beachmont, Suffolk Downs | yes |
 | 4. Point of Pines, Oak Island | yes |
 | 5. West Revere, North Revere | yes |
+
+## Houses Beside the Street
+
+Homes are drawn from the box around their map outline, with porches, stairs and fences in front. On corner lots and
+angled streets that box, or what stands before it, reached into the pavement on 654 buildings. None do now
+(`npm run verify:houses`).
+
+- `src/data/streetRoom.json` holds the answer for every building that needed one, written by `npm run fit:houses`: 223
+  homes in a trimmed box, 25 larger outlines cut back along the curb, and about 1,000 fronts with a smaller entry, side
+  stairs or no fence. About 560 more only had their driveway or yard paving cut where the street crosses it. The map data
+  itself is unchanged, and photo-matched homes keep their look.
+- 17 short lanes were wider on the map than the gap between their houses, such as Pier View Avenue, Dashwood Street and
+  Adams Court. They are drawn 5.0 to 6.0 m wide (`NARROW_LANES` in `src/data/revereCity.ts`).
+- Still on their sidewalk: 60 shops, apartment houses and larger buildings whose real outline is there. The walk narrows
+  beside them.
+
+---
 
 ## Parking Lots and Commercial Ground
 
@@ -258,6 +275,20 @@ position; its lot number was not checked on a map.
 
 ---
 
+## Upper Broadway
+
+Broadway north of CVS, about 450 to 701, matched to the city assessor's street photos (viewed for reference, none copied; photo dates are not shown, so a sign may have changed since). Hand-built fronts are in `src/game/upperBroadway.ts`, homes in `houseSpecs.json`. Lettering is plain, with no copied logos.
+
+- **454**: three stories, cream over brick, with the clock tower at Fernwood Ave.
+- **485, 500 and 540**: three gas stations. Their canopies (487, 502, 522) were drawn as houses; they are now open canopies with pumps, with the garage or store behind.
+- **488, 510/516 and 531-535**: one story. The base map had them at 10.8 to 12.5 m. 488 keeps its map name because the photo shows a different one.
+- **509 and 589**: dark brick apartments with open walkways and with side balconies.
+- **549, 551, 557, 570, 575, 632**: barber shop, salon, spa, two shingled shops, bank, convenience store. The second shop at 570 has no sign because its side of the building was not confirmed.
+- **653, 657, 691, 701**: small shops and markets up to the corner.
+- **543, 584, 597, 603, 604, 610, 616, 619**: homes and house-like shops. The one-story stone shop beside 597 is not on the map outline and is left out.
+- **Not seen**: 471, 473, 505, 507, 585, 624, the west side above 632 and the east side above 701. These keep their typical fronts. Side and rear walls are plain.
+- A photo recipe now also overrules a property record that lists a house as a shop (597 Broadway, 49 Shirley Ave).
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.
@@ -286,6 +317,49 @@ Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a bui
 
 ---
 
+## Playgrounds
+
+Nineteen playgrounds: eight at schools or right beside them, and eleven in city, housing and neighborhood parks. Where they are and what stands in them is in `src/data/playgrounds.json`; `src/game/playgrounds.ts` builds them from the equipment in `src/game/playgroundKit.ts`.
+
+| Source | What |
+| :--- | :--- |
+| Map (OpenStreetMap) | The outline and place of every playground. The fences the map draws round them, now with gates. The outline of the painted yard at the Beachmont School. |
+| Aerial photos (USGS, public domain) | Lincoln: tan chips, red and blue structure, green and purple structure, swings and merry-go-round where they stand, open asphalt yard. Ciarlone Tot Lot: sand-colored pad, long brown structure, climbing dome, merry-go-round and swings in place, pale paved corner by the court. Beachmont: red and light blue painted yard round the court, gray play area by the building. Garfield: turning circle with a planted island. |
+| City of Revere | Lincoln has a green and purple play structure and a merry-go-round. Which playgrounds were community builds. |
+| Stand-in | Equipment, colors and surfacing everywhere else. At the four schools above: exact models, benches, tables, painted games, gate positions and the wording of the rules sign. Every fence's height and color. |
+
+Changed because the playgrounds were in the way:
+
+| What | Why |
+| :--- | :--- |
+| Parking on Ciarlone Tot Lot, Harmon Park, the Neponset St playground and the Garfield School circle | The land cover map only says "paved". Stalls, parked cars and lamp posts there are gone; so are those inside the Repucci, Paul Revere, Overlook Ridge and Lincoln yards. |
+| Basketball court in Consiglia Della Russo Park | It was centered exactly on the playground's outline. The map has a playground there and no court. |
+| Small diamond in Louis Pasteur Park | Same: the map has the playground there. |
+
+State: `unverified` at street level. No street photos were checked for this pass. Surfaces follow the real slope and end in a step of up to 0.6 m where the ground drops beside them.
+
+## Schools
+
+Nine schools have a model of their own in `src/game/schoolBuildings.ts`, and the Garfield School has one in `src/game/garfieldSchool.ts` (walls and windows come from `src/game/schoolShell.ts`). They no longer use the generic brick block, the Greek porch or the generic signs. `src/data/schoolSites.json` marks them and replaces the outline of three that were made up; `revere-city.json` and the locked records are unchanged.
+
+Sources: outlines from OpenStreetMap (the three new ones traced and squared up by hand), roof levels, courtyards and rooftop units from public-domain USGS aerials, fronts from photos on the web that were only looked at. Heights are estimated from the number of floors.
+
+| School | Outline | Matched to photos | Stand-in |
+| :--- | :--- | :--- | :--- |
+| Revere High | New, with courtyard (was a box) | White panel bands, window strips, blue sloped roof edge, brown block auditorium with lettering, entrance piers, granite name stone | Field house and link walls, back sides |
+| Abraham Lincoln | New, with courtyard (was a box) | Dark brick, white roof edge, blue panels, lettering, steps, exposed lower floor | South wing as two floors, back sides |
+| Beachmont / CityLab | New, with light well (was a box) | Concrete frame, yellow and blue panels, porch, gym wall and banner | South wing |
+| Rumney Marsh Academy | Unchanged | Curved glass entrance, tilted roof, metal corner box, lettering | Gym and back |
+| Hill | Unchanged | Tan panels over brick, dark window strips, white frames, both canopies, lettering | Gym wing |
+| Anthony / Whelan | Unchanged | Tan brick with pale top floor, tall windows in the elbow, plum metal roofs, clock bay, name wall | Newhall Street side, back |
+| Paul Revere | Unchanged | Two floors, stone lintels, white canopy, half-round window, purple side door | Name on the canopy, back |
+| McKinley | Unchanged | Street gable, arched doors, stone lines, chimneys (old postcard and one distant photo) | Window count, back |
+| Immaculate Conception | Unchanged | Red brick, rows of tall windows, name plate, blue awning | Which side has the awning |
+
+Left alone, they look like old map labels on other buildings: "Garfield Magnet School" (Ocean Ave), "Pasteur School" (102 Dolphin Ave) and the locked Bradstreet Avenue School.
+
+---
+
 ## Completed Street View Audit Fixes (`facingOutliers`: 9 → 0)
 
 | Address | Building / Brand | Corridor | Fix Applied (`verified-businesses.json`) | State |
@@ -307,7 +381,7 @@ Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a bui
 ## Next `unverified` Queue
 
 - **Blue Line at Revere Beach Parkway**: The game has the tracks crossing the road at street level. Check against photos.
-- **North Broadway (`broadway`, 450–700 block)**: Audit remaining commercial heights & awnings north of CVS (`467 Broadway`).
+- **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---
 

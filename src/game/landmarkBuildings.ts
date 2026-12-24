@@ -268,8 +268,16 @@ function mats(M: HeroMats): Mats {
   return cached;
 }
 
+/** Shop windows and signs kept in other files that light up along with the windows here. */
+const shopLights: THREE.MeshStandardMaterial[] = [];
+export const lightAtNight = <T extends THREE.MeshStandardMaterial>(m: T): T => {
+  shopLights.push(m);
+  return m;
+};
+
 /** Lights the drawn windows of these buildings at night. */
 export function setLandmarkWindowGlow(intensity: number): void {
+  for (const m of shopLights) m.emissiveIntensity = intensity;
   if (!cached) return;
   for (const m of [cached.sash, cached.sashPair, cached.sashRed, cached.sashSmall]) m.emissiveIntensity = intensity;
 }

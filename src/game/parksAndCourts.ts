@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight, registerLevelTerracePad } from '../data/elevation';
+import { isInsidePlayground } from './playgrounds';
 
 export interface BasketballHoop {
   /** World-space center of the 10-foot (3.05m) orange rim */
@@ -40,8 +41,9 @@ export interface BuiltBasketballCourt extends BasketballCourtDef {
 }
 
 /**
- * All 13 real public outdoor basketball courts in Revere, MA — verified directly against
- * OpenStreetMap leisure=pitch polygons and MassGIS 2023 aerial orthophotos.
+ * The 12 real public outdoor basketball courts in Revere, MA — verified directly against
+ * OpenStreetMap leisure=pitch polygons and MassGIS 2023 aerial orthophotos. A 13th, in Consiglia Della Russo
+ * Park, stood on the outline of that park's playground; the map has no court there, see playgrounds.json.
  */
 export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
   {
@@ -108,19 +110,6 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     surfaceColor: '#355c7d',
     keyColor: '#9b3c32',
     apronColor: '#4a525a',
-  },
-  {
-    id: 'c-della-russo-park',
-    name: 'C. Della Russo Park Court',
-    neighborhood: 'Central Revere · Friend St',
-    x: 2.2,
-    z: 281.1,
-    length: 26.0,
-    width: 15.2,
-    angle: (16.0 * Math.PI) / 180,
-    surfaceColor: '#37614c',
-    keyColor: '#963b30',
-    apronColor: '#4c5256',
   },
   {
     id: 'gibson-park',
@@ -272,7 +261,6 @@ const REVERE_BASEBALL_FIELDS: BaseballFieldDef[] = [
   { name: 'Costa Park Diamond', x: -977.6, z: 1569.1, radius: 32, angle: -Math.PI * 0.38 },
   { name: 'Erricola / Pomona Diamond', x: -805.1, z: 451.0, radius: 42, angle: Math.PI * 0.02 },
   { name: 'Whelan Park Diamond', x: -1975.0, z: -37.4, radius: 36, angle: Math.PI * 0.58 },
-  { name: 'Louis Pasteur Diamond', x: 682.0, z: 2348.0, radius: 18, angle: Math.PI * 0.12 },
 ];
 
 // Harry Della Russo Stadium at Hill Park (400m oval track + striped football/soccer field)
@@ -287,8 +275,8 @@ const DELLA_RUSSO_STADIUM = {
 let sportsTerracePadsRegistered = false;
 
 /**
- * Registers level graded terrain pads for all 13 basketball courts, 8 tennis courts,
- * 12 baseball diamonds, and Harry Della Russo Stadium so sports surfaces sit dead-level
+ * Registers level graded terrain pads for all 12 basketball courts, 8 tennis courts,
+ * 11 baseball diamonds, and Harry Della Russo Stadium so sports surfaces sit dead-level
  * at their real-world Revere elevation. Must be called before terrain mesh & world build.
  */
 export function registerSportsTerracePads(): void {
@@ -321,7 +309,7 @@ export function registerSportsTerracePads(): void {
 }
 
 /**
- * Returns true if (x, z) is on or immediately bordering any of Revere's 13 playable basketball courts
+ * Returns true if (x, z) is on or immediately bordering any of Revere's 12 playable basketball courts
  * (used to prevent legacy closed OSM fence cages from blocking pedestrian walk-on access!).
  */
 export function isNearBasketballCourt(x: number, z: number, pad = 5.5): boolean {
@@ -361,10 +349,11 @@ export function isNearTennisCourt(x: number, z: number, pad = 4.5): boolean {
 
 /**
  * Returns true if world (x, z) falls inside ANY real Revere basketball court, tennis court,
- * baseball field, or Harry Della Russo Stadium (with extra padding).
+ * baseball field, playground, or Harry Della Russo Stadium (with extra padding).
  * Used by the tree builder so trees NEVER grow inside courts or athletic fields!
  */
 export function isInsideAthleticArea(x: number, z: number, pad = 4.0): boolean {
+  if (isInsidePlayground(x, z, pad)) return true;
   if (isNearBasketballCourt(x, z, pad)) return true;
   if (isNearTennisCourt(x, z, pad)) return true;
   for (const b of REVERE_BASEBALL_FIELDS) {
@@ -901,8 +890,8 @@ export interface ParksAndCourtsResult {
 }
 
 /**
- * Recreates all 13 verified Revere outdoor basketball courts, 8 tennis courts,
- * 12 baseball/softball diamonds, and Harry Della Russo Stadium in detailed 3D!
+ * Recreates all 12 verified Revere outdoor basketball courts, 8 tennis courts,
+ * 11 baseball/softball diamonds, and Harry Della Russo Stadium in detailed 3D!
  */
 export function buildRevereParksAndCourts(
   parent: THREE.Group,
@@ -912,7 +901,7 @@ export function buildRevereParksAndCourts(
   const builtCourts: BuiltBasketballCourt[] = [];
   const builtTennisCourts: BuiltTennisCourt[] = [];
 
-  // Shared materials & geometries across all 13 courts (fast mobile WebGL!)
+  // Shared materials & geometries across all courts (fast mobile WebGL!)
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x262c33, roughness: 0.45, metalness: 0.72 });
   const padMat = new THREE.MeshStandardMaterial({ color: 0xb9b4a8, roughness: 0.9, metalness: 0.04 });
   const rimMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.35, metalness: 0.65 });
@@ -1272,7 +1261,7 @@ export function buildRevereParksAndCourts(
     });
   }
 
-  // 3. Recreate all 12 real Revere Baseball & Softball Diamonds (outfields, clay infields, bases, backstops!)
+  // 3. Recreate all 11 real Revere Baseball & Softball Diamonds (outfields, clay infields, bases, backstops!)
   const baseballTex = createBaseballFieldTexture();
   const baseballMat = new THREE.MeshStandardMaterial({
     map: baseballTex,

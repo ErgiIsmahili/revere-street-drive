@@ -38,6 +38,8 @@ interface BlockSpec {
   stucco?: boolean;
   bays?: boolean;
   balconies?: boolean;
+  /** Nothing standing out from the walls: no steps, porch roofs or deep cornice. For walls right beside a street. */
+  flat?: boolean;
 }
 const photoBlocks = (blocksFile as unknown as { blocks: BlockSpec[] }).blocks;
 
@@ -62,6 +64,7 @@ interface Look {
   blank: boolean;
   bays: boolean;
   balconies: boolean;
+  flat: boolean;
   signed: boolean;
   units: number;
 }
@@ -95,7 +98,10 @@ function facesShops(w: Wall): string | undefined {
   }))?.n;
 }
 
-const photoFor = (b: BuildingData): BlockSpec | undefined => b.ob && photoBlocks.find((s) => (s.at[0] - b.ob![0]) ** 2 + (s.at[1] - b.ob![1]) ** 2 < 4);
+const photoFor = (b: BuildingData): BlockSpec | undefined => {
+  const { ob } = b.was ?? b;
+  return ob && photoBlocks.find((s) => (s.at[0] - ob[0]) ** 2 + (s.at[1] - ob[1]) ** 2 < 4);
+};
 
 /** True for buildings matched to a photo, which skips every guess about what they are. */
 export const isPhotoBlock = (b: BuildingData): boolean => photoFor(b) !== undefined;
@@ -120,7 +126,7 @@ export function isBlock(b: BuildingData): boolean {
 }
 
 function lookOf(b: BuildingData, downtown: string | undefined, R: () => number): Look {
-  const photo = photoFor(b);
+  const photo = b.room ? { ...photoFor(b), ...(b.room as Partial<BlockSpec>) } : photoFor(b);
   const code = recordFor(b);
   const long = Math.max(b.ob![4], b.ob![5]) * 2;
   const short = Math.min(b.ob![4], b.ob![5]) * 2;
@@ -160,6 +166,7 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
     blank: photo?.blank === true,
     bays: photo?.bays ?? (kind === 'walkup' ? R() < 0.66 : kind === 'shops' && R() < 0.4),
     balconies: photo?.balconies ?? (kind === 'garden' ? R() < 0.45 : kind === 'modern' && R() < 0.6),
+    flat: photo?.flat === true,
     signed, units,
   };
 }
@@ -261,6 +268,12 @@ function drawTank(h: HouseBuilder, b: BuildingData, R: () => number): void {
   }
 }
 
+function within(p: [number, number][], x: number, z: number): boolean {
+  let odd = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > z !== p[j][1] > z && x < ((p[j][0] - p[i][0]) * (z - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) odd = !odd;
+  return odd;
+}
+
 /** Height of the ground floor of a block above sea level. */
 export function blockFloor(b: BuildingData): number {
   const ground = getFootprintElevationRange(b.p);
@@ -325,7 +338,8 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
     if (k.kind === 'garden' || k.kind === 'row') return band(ax, az, bx, bz, top - 0.05, top + 0.22, 0.3, trim);
     if (k.kind === 'modern' || k.kind === 'strip' || !rich) return band(ax, az, bx, bz, top - 0.12, top + 0.08, 0.1, rich ? k.cornice : stone);
     band(ax, az, bx, bz, top - 0.95, top - 0.72, 0.1, k.cornice);
-    band(ax, az, bx, bz, top - 0.3, top + 0.1, 0.5, k.cornice);
+    band(ax, az, bx, bz, top - 0.3, top + 0.1, k.flat ? 0.2 : 0.5, k.cornice);
+    if (k.flat) return;
     const L = Math.hypot(bx - ax, bz - az);
     const n = Math.max(1, Math.round(L / 0.85));
     const [ux, uz] = [(bx - ax) / L, (bz - az) / L];
@@ -379,7 +393,7 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
     h.hung('f', x, y, 1.7, 2.7, 'solid', dark, 0.03, 0);
     h.hung('f', x, y + 0.04, 1.02, 2.12, 'doorHalf', rgb(pick(['#5b2b26', '#26282b', '#3a4a3f', '#e8e6df'], R())), 0.05, 0);
     h.hung('f', x, y + 2.2, 1.5, 0.42, 'winSmall', trim, 0.05, 0);
-    if (y > low + 0.25) {
+    if (y > low + 0.25 && !k.flat) {
       const n = Math.max(1, Math.round(y / 0.18));
       for (let i = 0; i < n; i++) h.box(x - 1.15, Math.min(low, 0), 0, x + 1.15, y - (i * y) / n, 0.5 + (i + 1) * 0.3, rgb('#a9a69f'), 'kb', 'concrete');
     }
@@ -480,7 +494,7 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
       // Alternating strips of siding: every other one stands forward and rises a little higher
       const n = Math.max(1, 2 * Math.round(L / 12) + 1);
       const zone = L / n;
-      const deep = front || L > 12 ? 0.55 : 0;
+      const deep = (front || L > 12) && !k.flat ? 0.55 : 0;
       for (let i = 0; i < n; i++) {
         const [x0, x1] = [a + i * zone, a + (i + 1) * zone];
         const fwd = i % 2 === 0 && show && deep > 0 && zone > 2.4;
@@ -623,7 +637,10 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
   const count = Math.min(5, Math.floor((hl * hw) / 45));
   for (let i = 0; i < count; i++) {
     const [px, pz] = [(R() - 0.5) * hw * 1.1, (R() - 0.5) * hl * 1.3];
-    if (R() < 0.6) h.box(px - 0.6, flat, pz - 0.5, px + 0.6, flat + 0.9, pz + 0.5, rgb('#b9bcbd'), 'b', 'vent');
+    const vent = R() < 0.6;
+    // The box around an L-shaped building is partly open air
+    if (!within(pts, cx + uz * px + ux * pz, cz - ux * px + uz * pz)) continue;
+    if (vent) h.box(px - 0.6, flat, pz - 0.5, px + 0.6, flat + 0.9, pz + 0.5, rgb('#b9bcbd'), 'b', 'vent');
     else h.box(px - 0.1, flat, pz - 0.1, px + 0.1, flat + 0.7, pz + 0.1, rgb('#6f7175'), 'b');
   }
   h.stucco = false;
