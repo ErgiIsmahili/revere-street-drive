@@ -44,6 +44,7 @@ import {
   createTrackTexture,
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
+import { buildShopSigns } from './shopSigns';
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
 import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
@@ -3793,7 +3794,8 @@ function buildResidentialYards(
     const b = REVERE_CITY.buildings[i];
     const arch = b.a ?? 3;
     if (arch !== 2 && arch !== 3 && arch !== 4 && arch !== 7) continue;
-    if (!b.ob || isPlainHouse(b)) continue;
+    // Blocks matched to photos have no yard fence or driveway of their own
+    if (!b.ob || isPlainHouse(b) || isPhotoBlock(b)) continue;
     const [cx, cz, ux, uz, hl, hw] = b.ob;
     const vx = -uz;
     const vz = ux;
@@ -5635,7 +5637,7 @@ export async function buildRevereWorld(
     { list: blocks, draw: drawBlock },
     nextPaint
   );
-  buildingMaterials.push(houseMaterial);
+  buildingMaterials.push(houseMaterial, buildShopSigns(buildingsGroup, chunkMgr));
 
   // Driveways are known now, so the curbs can drop for them
   planRevereLots();

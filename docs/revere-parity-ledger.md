@@ -14,7 +14,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | `revere-beach` | Revere Beach Blvd · Oak Island | `verified` | `revere-beach-blvd`, `kellys-oak-island` | 1 | Kelly's Roast Beef (`410 Revere Beach Blvd`) facing aligned east-southeast toward boulevard (`f=1.06`) & locked. |
 | `vfw-everett` | VFW Pkwy / Everett St / American Legion Hwy | `verified` | — | 2 | Rodeway Inn (309 American Legion Hwy, flipped 180° to 2-story red-brick motel facing highway) & Pizza Hut (5 Everett St) verified against Mapillary & locked. |
 | `beach-st` | Beach Street & Civic Core | `unverified` | — | 1 | Public Library locked; remaining residential triple-deckers & churches pending Street View pass. |
-| `beachmont` | Beachmont · Short Beach · Bennington St | `unverified` | — | 1 | Broad Street Avenue School (`154 Bradstreet Ave`) facing fixed & locked; Beachmont Square shops pending Street View pass. |
+| `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | Broad Street Avenue School (`154 Bradstreet Ave`) facing fixed & locked; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
 | `central-revere` | Garfield Ave · Central Revere | `unverified` | — | 1 | Garfield Elementary / Middle School (`176 Garfield Ave`) facing fixed & locked; surrounding blocks pending audit. |
 | `point-of-pines` | Point of Pines · Lynnway | `unverified` | — | 0 | Pending Street View pass & golden anchor. |
 
@@ -179,6 +179,25 @@ Typical rather than surveyed: windows, wall and roof colors, roof shapes, where 
 | Southwest: Chelsea, East Boston and the Boston skyline | yes |
 | East: Winthrop and Nahant | yes |
 
+## Beachmont Square
+
+Matched one building at a time to the street photos in the city assessor database (public record). The photos are
+not copied into the game. The city site gives no dates for them.
+
+| Place | What was wrong | Now |
+| :--- | :--- | :--- |
+| Shops at Winthrop Ave and Bennington St | Drawn as homes: a cape, a ranch and a triple-decker | 7-Day Store and Black Horse Barber, Beachmont Laundromat, Beachmont Liquors, Samuel Barbershop, with lettered signs |
+| Store by the tracks on Winthrop Ave | 12 m brick block | One-story cream stucco with a green roof edge (matched by position, not by lot number) |
+| Brick apartments on Winthrop Ave | Homes and a triple-decker | Two three-story red-brick blocks, one long two-story block with a red tile edge |
+| Apartments on Bennington St | 17 m tower | Five-story red brick with stacked balconies (city record says seven, the photo shows five) |
+| 26 homes on both streets | Fronts guessed from records | Colors, bays, porches, doors, roofs and fences from photos |
+
+Signs are plain lettering in `src/data/shopSigns.json`, drawn by `src/game/shopSigns.ts`. They are not copies of any
+logo. Side and back walls, and anything the photos do not show, are still typical guesses. Not found in the game: a
+house near the south end of Bennington St, two rows of townhouses and a yellow triple-decker.
+
+---
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.
@@ -194,7 +213,7 @@ Checked against photos on the City of Revere assessor's site and Wikimedia Commo
 | Old post office | Facing away from Broadway | White columned porch, gable, cupola, facing Broadway | `matched to photo` |
 | Kelly's | White box, red sign | Angled brick stand, shingled skirt roof, white oval sign (lettering only, no logo) | `matched to photo` |
 | Bianchi's | Neon stand | Low brick building, whitewashed front, black windows | `matched to photo` |
-| Beachmont coffee shop | Generic white store | Brown shingled gables, orange awnings | `matched to photo` |
+| Beachmont coffee shop | Brown shingles, three equal gables | Pale gray clapboard, four gabled bays stepping back along the street, sunburst boards, half-round windows, orange awnings | `matched to photo` |
 | Wonderland footbridge (`heroLandmarks.ts`) | Glass tube under an arch | Two leaning white towers with cables, glass elevator tower | `matched to photo` |
 | Wonderland garage | Drawn as an apartment block | Open parking decks with pale bands | `matched to photo` |
 | Beach pavilion (`heroLandmarks.ts`) | White columns, copper dome | Slim iron posts, curled brackets, low dark roof | `matched to photo` |
@@ -227,7 +246,7 @@ Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a bui
 
 ## Next `unverified` Queue
 
-- **Beachmont Square (`beachmont`)**: Audit Bennington St / Winthrop Ave storefronts & heights against Mapillary.
+- **Beachmont station (`beachmont`)**: The real station and tracks cross above Winthrop Ave; the game still has them at street level.
 - **North Broadway (`broadway`, 450–700 block)**: Audit remaining commercial heights & awnings north of CVS (`467 Broadway`).
 - **Point of Pines (`point-of-pines`)**: Audit coastal cottages & Lynnway commercial lots and add a golden anchor.
 

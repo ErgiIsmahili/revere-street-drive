@@ -112,6 +112,41 @@ function panelTexture(base: string, joint: string): THREE.Texture {
   return finishTex(c, true);
 }
 
+/** Painted clapboard, a board every 13 cm (2.4 m tile). */
+function clapboardTexture(base: string): THREE.Texture {
+  const [c, g] = makeCanvas(256, 256);
+  const boards = 18;
+  for (let i = 0; i < boards; i++) {
+    const y = (i * 256) / boards;
+    g.fillStyle = shade(base, i % 3 ? 0 : -4);
+    g.fillRect(0, y, 256, 256 / boards);
+    g.fillStyle = 'rgba(40,46,56,0.42)';
+    g.fillRect(0, y + 256 / boards - 2, 256, 2);
+    g.fillStyle = 'rgba(255,255,255,0.25)';
+    g.fillRect(0, y, 256, 1.5);
+  }
+  return finishTex(c, true);
+}
+
+/** Boards fanning out from the bottom middle, for a gable (4 m square). */
+function sunburstTexture(base: string): THREE.Texture {
+  const [c, g] = makeCanvas(512, 512);
+  g.fillStyle = base;
+  g.fillRect(0, 0, 512, 512);
+  g.translate(256, 470);
+  const n = 44;
+  for (let i = 0; i <= n; i++) {
+    const a = Math.PI + (i * Math.PI) / n;
+    g.strokeStyle = 'rgba(40,46,56,0.5)';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(Math.cos(a) * 80, Math.sin(a) * 80);
+    g.lineTo(Math.cos(a) * 620, Math.sin(a) * 620);
+    g.stroke();
+  }
+  return finishTex(c, false);
+}
+
 /** Round church window: white stone petals over dark glass. */
 function roseTexture(): THREE.Texture {
   const [c, g] = makeCanvas(256, 256);
@@ -171,6 +206,8 @@ interface Mats {
   slate: THREE.Material;
   shingle: THREE.Material;
   brownShingle: THREE.Material;
+  grayClapboard: THREE.Material;
+  sunburst: THREE.Material;
   grayPanel: THREE.Material;
   precast: THREE.Material;
   black: THREE.Material;
@@ -211,6 +248,8 @@ function mats(M: HeroMats): Mats {
     slate: texturedMat(slateTexture('#43484d'), 0.85),
     shingle: texturedMat(slateTexture('#8b8173'), 0.92),
     brownShingle: texturedMat(slateTexture('#7b5d4c'), 0.92),
+    sunburst: texturedMat(sunburstTexture('#b9b8b5'), 0.82),
+    grayClapboard: texturedMat(clapboardTexture('#c0bfbc'), 0.82),
     grayPanel: texturedMat(panelTexture('#b0aca4', '#918d86'), 0.7),
     precast: texturedMat(panelTexture('#cdbfa9', '#b3a690'), 0.88),
     black: flat(0x24262a, 0.6),
@@ -1177,56 +1216,64 @@ export function buildBianchis(parent: THREE.Group, fr: Frame, M: HeroMats, roads
 }
 
 // ---------------------------------------------------------------------------
-// Beachmont coffee shop: brown shingles, a row of steep gables, orange awnings
+// Beachmont coffee shop: pale gray clapboard, a row of steep gables with white edges, orange awnings
 // ---------------------------------------------------------------------------
 export function buildBeachmontGables(parent: THREE.Group, fr: Frame, M: HeroMats): void {
   const k = mats(M);
   const { g, deep } = open(fr);
-  const [W, D, H] = [fr.width / 2, fr.depth / 2, 3.7];
-  box(g, k.brownShingle, -W, W, -deep, H, -D, D);
-  const n = 3;
-  const bay = (W * 2) / n;
-  const lunette = new THREE.CircleGeometry(1.05, 20, 0, Math.PI);
-  const gable = (x: number, z: number, wide: number, deepG: number, ry: number): void => {
-    const h = 4.3;
+  const [W, D, H] = [fr.width / 2, fr.depth / 2, 3.1];
+  // Four gabled bays, each set back from the one to its left
+  const steps = [0, 2.3, 4.0, 6.9];
+  const bay = (W * 2) / steps.length;
+  const rise = 3.05;
+  const slope = Math.atan2(rise, bay / 2);
+  const L = Math.hypot(rise, bay / 2) + 0.28;
+  const face = new THREE.Shape([new THREE.Vector2(-bay / 2, 0), new THREE.Vector2(bay / 2, 0), new THREE.Vector2(0, rise)]);
+  const gableFace = new THREE.ShapeGeometry(face);
+  const uv = gableFace.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + uv.getX(i) / 4, uv.getY(i) / 4);
+  const lunette = new THREE.CircleGeometry(0.8, 20, 0, Math.PI);
+  const arch = new THREE.CircleGeometry(0.92, 20, 0, Math.PI);
+
+  /** Shop windows in a white frame with an orange awning over them. */
+  const store = (x: number, z: number, ry: number, wide: number): void => {
     const s = new THREE.Group();
-    s.position.set(x, H, z);
+    s.position.set(x, 0, z);
     s.rotation.y = ry;
-    put(s, gablePrism(wide, h, deepG), k.brownShingle, 0, 0, -deepG / 2, 0, true);
-    const slope = Math.atan2(h, wide / 2);
-    const L = Math.hypot(h, wide / 2) + 0.5;
-    for (const q of [-1, 1]) {
-      const r = put(s, tiledBox(L, 0.12, deepG + 0.5), k.slate, (q * wide) / 4, h / 2 + 0.1, -deepG / 2 + 0.2, 0, true);
-      r.rotation.z = -q * slope;
-      const t = put(s, new THREE.BoxGeometry(L, 0.3, 0.1), k.stone, (q * wide) / 4, h / 2, 0.46);
-      t.rotation.z = -q * slope;
-    }
-    put(s, lunette, k.black, 0, 0.5, 0.05);
+    put(s, new THREE.BoxGeometry(wide + 0.24, 1.75, 0.08), k.trim, 0, 1.62, 0.02);
+    put(s, new THREE.BoxGeometry(wide, 1.5, 0.08), k.black, 0, 1.62, 0.05);
+    const panes = Math.max(2, Math.round(wide / 0.95));
+    for (let i = 0; i < panes; i++) put(s, new THREE.BoxGeometry(wide / panes - 0.09, 1.38, 0.06), M.warmWindow, -wide / 2 + (wide * (i + 0.5)) / panes, 1.62, 0.08);
+    const top = put(s, new THREE.BoxGeometry(wide + 0.34, 0.05, 0.95), k.orange, 0, 2.62, 0.42, 0, true);
+    top.rotation.x = 0.5;
+    put(s, new THREE.BoxGeometry(wide + 0.34, 0.12, 0.04), k.orange, 0, 2.34, 0.83);
     g.add(s);
   };
-  for (let i = 0; i < n; i++) gable(-W + bay * (i + 0.5), D, bay, D * 2, 0);
-  gable(W, 0, D * 1.5, 3, Math.PI / 2);
 
-  const store = (w: Wall, along: number, wide: number, text: string): void => {
-    const [x, z] = w.at(along, 0.05);
-    put(g, new THREE.BoxGeometry(wide, 2.05, 0.12), k.black, x, 1.55, z, w.ry);
-    const m = Math.max(2, Math.round(wide / 1.1));
-    for (let i = 0; i < m; i++) {
-      const [a, b] = w.at(along + (w.ry ? -1 : 1) * (-wide / 2 + (wide * (i + 0.5)) / m), 0.1);
-      put(g, new THREE.BoxGeometry(wide / m - 0.14, 1.85, 0.08), M.warmWindow, a, 1.55, b, w.ry);
+  steps.forEach((back, i) => {
+    const [x, z] = [-W + bay * (i + 0.5), D - back];
+    box(g, k.grayClapboard, x - bay / 2, x + bay / 2, -deep, H, -D, z);
+    put(g, gablePrism(bay, rise, z + D), k.grayClapboard, x, H, (z - D) / 2, 0, true);
+    for (const q of [-1, 1]) {
+      const r = put(g, tiledBox(L, 0.1, z + D + 0.3), k.shingle, x + (q * bay) / 4, H + rise / 2 + 0.07, (z - D) / 2 + 0.05, 0, true);
+      r.rotation.z = -q * slope;
+      const t = put(g, new THREE.BoxGeometry(L, 0.24, 0.08), k.trim, x + (q * bay) / 4, H + rise / 2 - 0.02, z + 0.22);
+      t.rotation.z = -q * slope;
+      put(g, new THREE.BoxGeometry(0.16, H, 0.06), k.trim, x + q * (bay / 2 - 0.08), H / 2, z + 0.03);
     }
-    const [ax, az] = w.at(along, 0.55);
-    const awning = new THREE.Group();
-    awning.position.set(ax, 2.98, az);
-    awning.rotation.y = w.ry;
-    const top = put(awning, new THREE.BoxGeometry(wide + 0.3, 0.07, 1.25), k.orange, 0, 0.12, 0, 0, true);
-    top.rotation.x = 0.55;
-    put(awning, new THREE.BoxGeometry(wide + 0.3, 0.42, 0.05), k.orange, 0, -0.36, 0.54);
-    if (text) plaque(awning, text, 0, -0.36, 0.575, 2.3, 0.38, '#e8641b', '#ffffff', 0, 'system-ui, sans-serif');
-    g.add(awning);
-  };
-  for (let i = 0; i < n; i++) store(front(g, D), -W + bay * (i + 0.5), bay - 1.1, i === 1 ? "DUNKIN'" : '');
-  store(right(g, W), 0, D * 1.2, '');
+    put(g, gableFace, k.sunburst, x, H, z + 0.03);
+    put(g, arch, k.trim, x, H + 0.28, z + 0.045);
+    put(g, lunette, k.black, x, H + 0.32, z + 0.06);
+    for (const q of [-0.32, 0, 0.32]) {
+      put(g, new THREE.BoxGeometry(0.04, 0.04, 0.3), k.black, x + q * bay, H - 0.02, z + 0.17);
+      put(g, new THREE.CylinderGeometry(0.04, 0.09, 0.12, 8), k.black, x + q * bay, H - 0.08, z + 0.34);
+    }
+    store(x, z + 0.02, 0, bay - 0.85);
+    put(g, new THREE.CylinderGeometry(0.1, 0.1, 1.05, 10), k.stone, x + bay / 2 - 0.25, 0.5, z + 1.0);
+  });
+  plaque(g, "DUNKIN'", -W + bay * 1.5, 1.72, D - steps[1] + 0.15, 0.62, 0.9, '#f7f5f0', '#e8641b', 0, 'system-ui, sans-serif');
+  store(-W - 0.02, D - 3.4, -Math.PI / 2, 3.6);
+  store(W + 0.02, D - steps[3] - 2.3, Math.PI / 2, 3.0);
   parent.add(g);
 }
 
