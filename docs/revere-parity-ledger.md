@@ -108,6 +108,26 @@ The inventory is reported by cities and towns and can be years out of date. Stre
 | 4. Point of Pines, Oak Island | yes |
 | 5. West Revere, North Revere | yes |
 
+## Parking Lots and Commercial Ground
+
+The wide plain gray areas around shops, apartments and work yards are now real parking lots and yards, one region at a time.
+
+| What | Where it comes from |
+| --- | --- |
+| Outline of every lot and yard | Paved areas in the 1-metre 2016 NOAA C-CAP land cover published by MassGIS, kept to parcels whose state land-use code has parking or work yards, plus lots mapped in OpenStreetMap |
+| Direction of the rows | Square to the building a lot serves. Where a USGS aerial photo was checked and the stripes were clear, the photo decided (71 of 762 groups of rows) |
+| How full each row is | Counted on the aerial photo where one was checked (about two thirds of rows), typical elsewhere |
+| Age of the paving | Brightness on the aerial photo where one was checked, varied elsewhere |
+| Planted islands | Where the state canopy map or the photo shows a tree or grass inside a lot |
+| Curbs | Where paving meets lawn on the land cover map |
+| Lawns, paving and bare ground around lots | The same land cover map, drawn at 3 metres a point (`public/assets/ground/cover-map.png`) |
+
+Typical rather than surveyed: stall size, paint wear, cracks and patches, accessible spaces, stop lines, light poles, wheel stops, cart returns, walks along storefronts, and where each entrance sits along the street. The land cover is from 2016, so places rebuilt since then can differ. No photo is copied into the game.
+
+| Region | Done |
+| --- | --- |
+| Beach, Shirley Ave and Wonderland | yes |
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.

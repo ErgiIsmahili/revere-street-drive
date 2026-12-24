@@ -42,6 +42,8 @@ export interface NormalizedCarPart {
 
 export interface NormalizedCarAsset {
   spec: NpcCarSpec;
+  /** A light version for cars far away, on the two shapes that need one. Its body is white, to be tinted. */
+  far?: THREE.BufferGeometry;
   parts: NormalizedCarPart[];
   width: number;
   height: number;
@@ -53,6 +55,85 @@ const isFileProtocol =
   typeof window !== 'undefined' && window.location.protocol === 'file:';
 
 const cache = new Map<string, Promise<NormalizedCarAsset | null>>();
+
+/** The sedan and SUV that stand in for every parked car beyond `NEAR_CARS` meters. */
+const FAR_SHAPES = ['sedan_silver', 'suv_white'];
+/** Their paint, as the full models look in daylight. */
+const FAR_COLORS: Record<string, number> = { sedan_silver: 0xc4c9ce, suv_white: 0xe4e6e6, sedan_black: 0x2b2e34, suv_gray: 0x585d63, sedan_red: 0x8f3338, suv_blue: 0x474d58, pickup_blue: 0x33507c, hatchback_beige: 0xd9cfc6, minivan: 0x3e6c6e };
+const NEAR_CARS = 46;
+const FAR_CARS = 230;
+const CAR_CHUNK = 60;
+
+/**
+ * Merges the points of a car model that share a small cube, and paints what is left with the picture's colors.
+ * About a tenth of the triangles remain, and no picture is needed to draw them.
+ */
+function farShape(geom: THREE.BufferGeometry, picture: THREE.Texture | null): THREE.BufferGeometry | undefined {
+  const pos = geom.getAttribute('position');
+  const uv = geom.getAttribute('uv');
+  const idx = geom.getIndex();
+  if (!idx || !pos) return undefined;
+  const S = 128;
+  let pixels: Uint8ClampedArray | null = null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = S;
+    const g = canvas.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(picture!.image as CanvasImageSource, 0, 0, S, S);
+    pixels = g.getImageData(0, 0, S, S).data;
+  } catch {
+    // Without its picture the car is drawn plain
+  }
+  const size = 0.2;
+  const cells = new Map<string, number>();
+  const sum: number[][] = [];
+  const cellOf: number[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    const key = `${Math.round(x / size)},${Math.round(y / size)},${Math.round(z / size)}`;
+    let at = cells.get(key);
+    if (at === undefined) {
+      cells.set(key, (at = sum.length));
+      sum.push([0, 0, 0, 0, 0]);
+    }
+    cellOf.push(at);
+    let light = 0.8;
+    if (pixels && uv) {
+      const wrap = (v: number) => Math.min(S - 1, Math.floor((v - Math.floor(v)) * S));
+      const p = (wrap(uv.getY(i)) * S + wrap(uv.getX(i))) * 4;
+      light = (pixels[p] * 0.3 + pixels[p + 1] * 0.59 + pixels[p + 2] * 0.11) / 255;
+    }
+    const c = sum[at];
+    c[0] += x;
+    c[1] += y;
+    c[2] += z;
+    c[3] += light;
+    c[4]++;
+  }
+  // Paint is the bright part of the picture; glass and tires stay dark
+  const lights = sum.map((c) => c[3] / c[4]).sort((a, b) => a - b);
+  const white = Math.max(0.25, lights[Math.floor(lights.length * 0.8)]);
+  const indices: number[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < idx.count; i += 3) {
+    const t = [cellOf[idx.getX(i)], cellOf[idx.getX(i + 1)], cellOf[idx.getX(i + 2)]];
+    if (t[0] === t[1] || t[1] === t[2] || t[0] === t[2]) continue;
+    const key = [...t].sort((a, b) => a - b).join();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    indices.push(...t);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(sum.flatMap((c) => [c[0] / c[4], c[1] / c[4], c[2] / c[4]]), 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(sum.flatMap((c) => {
+    const v = Math.min(1, Math.pow(c[3] / c[4] / white, 2.4));
+    return [v, v, v];
+  }), 3));
+  out.setIndex(indices);
+  out.computeVertexNormals();
+  out.computeBoundingSphere();
+  return out;
+}
 
 import { createRadialGradientTexture } from './textures';
 
@@ -126,6 +207,7 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
         const offsetZ = -center.z;
 
         const parts: NormalizedCarPart[] = [];
+        let far: THREE.BufferGeometry | undefined;
         const finalBox = new THREE.Box3();
         root.traverse((obj) => {
           if (!(obj as THREE.Mesh).isMesh) return;
@@ -163,6 +245,7 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
           } else {
             mat = rawMat.clone();
           }
+          if (FAR_SHAPES.includes(spec.id) && !far) far = farShape(g, (rawMat as THREE.MeshStandardMaterial).map ?? null);
           releaseGeometryCpuArraysOnUpload(g);
           parts.push({ geom: g, mat });
         });
@@ -175,6 +258,7 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
         finalBox.getSize(finalSize);
         resolve({
           spec,
+          far,
           parts,
           width: finalSize.x,
           height: finalSize.y,
@@ -248,7 +332,7 @@ export function mountChunkedParkedGlbFleet(
   }
   buildChunkedInstancedMesh(shadowGeom, shadowMat, shadowPlacements, parent, chunkMgr, {
     chunkSize: 140,
-    maxDist: 105,
+    maxDist: 160,
   });
 
   void Promise.all(
@@ -265,12 +349,29 @@ export function mountChunkedParkedGlbFleet(
       loadedAny = true;
       for (const part of asset.parts) {
         buildChunkedInstancedMesh(part.geom, part.mat, list, glbGroup, chunkMgr, {
-          chunkSize: 120,
-          maxDist: 90,
+          chunkSize: CAR_CHUNK,
+          maxDist: NEAR_CARS,
           castShadow: false,
           receiveShadow: true,
         });
       }
+    }
+    // Farther away every car is one of two light shapes in its own color
+    const farPaint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.25, envMapIntensity: 1.5 });
+    const shapes = results.filter((r) => r.asset?.far).map((r) => r.asset!);
+    for (const shape of shapes) {
+      const placed: InstancedPlacement[] = [];
+      for (const { asset, list } of results) {
+        if (!asset || asset.spec.isSuv !== shape.spec.isSuv) continue;
+        for (const p of list) if (p.sx) placed.push({ ...p, sy: asset.height / shape.height, sz: asset.length / shape.length, colorHex: FAR_COLORS[asset.spec.id] ?? asset.spec.colorHex });
+      }
+      buildChunkedInstancedMesh(shape.far!, farPaint, placed, glbGroup, chunkMgr, {
+        chunkSize: CAR_CHUNK,
+        minDist: NEAR_CARS,
+        maxDist: FAR_CARS,
+        useColors: true,
+        receiveShadow: true,
+      });
     }
     if (loadedAny) {
       parent.add(glbGroup);
