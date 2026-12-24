@@ -389,7 +389,7 @@ export function buildMappedTrees(
     const list = groups[name];
     if (!list.length) continue;
     const make = (far: boolean): THREE.BufferGeometry => (name === 'evergreen' ? evergreen(far) : broadleaf(KINDS[name], { maple: 5, oak: 17, street: 29 }[name], far));
-    for (const m of buildChunkedInstancedMesh(make(false), material, list, parent, chunkMgr, { chunkSize, maxDist: near, shadowDist: near, castShadow: true, useColors: true })) m.customDepthMaterial = depth;
+    buildChunkedInstancedMesh(make(false), material, list, parent, chunkMgr, { chunkSize, maxDist: near, shadowDist: near, castShadow: true, useColors: true, depthMaterial: depth });
     buildChunkedInstancedMesh(make(true), material, list, parent, chunkMgr, { chunkSize, maxDist: 620, minDist: near, useColors: true });
   }
 }

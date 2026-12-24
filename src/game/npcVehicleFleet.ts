@@ -375,7 +375,8 @@ export function mountChunkedParkedGlbFleet(
     }
     if (loadedAny) {
       parent.add(glbGroup);
-      fallbackGroup.visible = false;
+      chunkMgr.discardInstances(fallbackGroup);
+      fallbackGroup.removeFromParent();
     }
   });
 }

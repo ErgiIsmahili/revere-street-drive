@@ -33,10 +33,6 @@ export class DrivingAudio {
     return this.enabled;
   }
 
-  public getRadioStation(): RadioStation {
-    return this.radioStation;
-  }
-
   public setRadioStation(station: RadioStation): void {
     this.radioStation = station;
     if (station !== 'off' && !this.enabled) {

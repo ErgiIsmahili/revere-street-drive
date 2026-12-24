@@ -357,18 +357,19 @@ export function buildRevereStreetDetails(
     color: 0xffd28c,
     toneMapped: false,
   });
-  const porchMeshes: THREE.InstancedMesh[] = [];
+  // A group of their own, since each chunk's own visibility follows the distance to the player
+  const porchLights = new THREE.Group();
+  parent.add(porchLights);
   if (porchLightSpots.length > 0) {
     const sconceGeom = new THREE.SphereGeometry(0.14, 6, 5);
-    const built = buildChunkedInstancedMesh(
+    buildChunkedInstancedMesh(
       sconceGeom,
       porchLightMat,
       porchLightSpots,
-      parent,
+      porchLights,
       chunkMgr,
       { chunkSize: 260, maxDist: 210 }
     );
-    porchMeshes.push(...built);
   }
 
   const setTimeOfDay = (time: 'day' | 'golden' | 'night') => {
@@ -382,9 +383,7 @@ export function buildRevereStreetDetails(
       porchLightMat.color.setRGB(0.68, 0.66, 0.62);
       wetSandMat.color.setHex(0x75614a);
     }
-    for (let i = 0; i < porchMeshes.length; i++) {
-      porchMeshes[i].visible = time !== 'day';
-    }
+    porchLights.visible = time !== 'day';
   };
 
   setTimeOfDay('golden');

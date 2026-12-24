@@ -80,7 +80,6 @@ import {
   batchStaticGroupByMaterial,
   buildChunkedBufferMeshes,
   buildChunkedInstancedMesh,
-  hideInstancesAt,
   InstancedPlacement,
 } from './spatialChunks';
 import { upgradeInstancedGltfProp } from './externalModels';
@@ -3655,7 +3654,7 @@ function buildParkedCars(
       take: () => {
         placement.sx = placement.sy = placement.sz = 0; // in case its model is still loading
         parkedCars.splice(parkedCars.findIndex((c) => c.car === spec && c.x === sp.x && c.z === sp.z), 1);
-        hideInstancesAt(parkedGroup, sp.x, sp.z);
+        chunkMgr.removeInstancesAt(parkedGroup, sp.x, sp.z);
       },
     });
     glbPlacementsByFleet.set(fleetIdx, glbList);

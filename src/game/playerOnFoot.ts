@@ -727,24 +727,6 @@ export class PlayerOnFoot {
     this.root.visible = visible;
   }
 
-  public teleportToCourt(court: BuiltBasketballCourt): void {
-    this.active = true;
-    this.x = court.x;
-    this.z = court.z;
-    this.y = court.y + 0.11;
-    const hoop = court.hoops[0];
-    this.heading = Math.atan2(hoop.rimPos.x - this.x, -(hoop.rimPos.z - this.z));
-    this.speed = 0;
-    this.jumpY = 0;
-    this.jumpVel = 0;
-    this.charging = false;
-    this.shotMeter = 0;
-    this.dunkAnim = null;
-    this.root.visible = true;
-    this.activeCourt = court;
-    this.giveBall();
-  }
-
   public giveBall(): void {
     if (!this.activeCourt || this.suppressBasketball) return;
     this.ballState = 'held';
@@ -754,10 +736,6 @@ export class PlayerOnFoot {
     this.ballMesh.visible = true;
     this.ballShadow.visible = true;
     this.updateMoneyBallTint();
-  }
-
-  public getMode(): BasketballMode {
-    return this.mode;
   }
 
   public setMode(newMode: BasketballMode): void {
