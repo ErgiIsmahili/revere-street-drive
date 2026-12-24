@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hasShopSign } from './shopSigns';
 import { BuildingData, REVERE_CITY } from '../data/revereCity';
 import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation';
 import { heightCanvasToNormalMap, tileableFbm } from './textures';
@@ -4888,6 +4889,7 @@ export async function buildBrandedBuildings(parent: THREE.Group, roadGrid?: Road
     }
 
     // 5. Remaining Local Restaurants, Mixed-Use Storefronts, Hotels & Civic Landmarks
+    if (hasShopSign(b)) continue;
     const style = (br && BRAND_STYLES[br]) || (name ? getFallbackLocalStyle(name, b.bk) : null);
     if (!style) continue;
     const displayLabel =
