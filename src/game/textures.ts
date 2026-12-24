@@ -2978,8 +2978,10 @@ export function createRadialGradientTexture(
  * Next-Gen GTA-Style Animated GLSL Coastal Ocean Shader:
  * Rolling multi-octave waves, Fresnel sunset reflection, sun-glint sparkles & animated beach foam!
  */
-export function createOceanShaderMaterial(): {
+export function createOceanShaderMaterial(shore: THREE.Texture, world: THREE.Vector2): {
   material: THREE.ShaderMaterial;
+  /** The same water, dark and calm, for rivers and ponds. It follows the time of day by itself. */
+  river: THREE.ShaderMaterial;
   uniforms: {
     uTime: { value: number };
     uDeepColor: { value: THREE.Color };
@@ -2987,7 +2989,6 @@ export function createOceanShaderMaterial(): {
     uSkyColor: { value: THREE.Color };
     uSunColor: { value: THREE.Color };
     uSunDir: { value: THREE.Vector3 };
-    uShoreX: { value: number };
   };
 } {
   const uniforms = {
@@ -2997,18 +2998,25 @@ export function createOceanShaderMaterial(): {
     uSkyColor: { value: new THREE.Color(0xf4a57c) },
     uSunColor: { value: new THREE.Color(0xffe1a8) },
     uSunDir: { value: new THREE.Vector3(0.75, 0.25, -0.45).normalize() },
-    uShoreX: { value: 940.0 },
+    uShore: { value: shore },
+    uWorld: { value: world },
   };
 
-  const material = new THREE.ShaderMaterial({
-    uniforms,
-    transparent: true,
+  const fog = THREE.UniformsUtils.clone(THREE.UniformsLib.fog);
+  const make = (river: boolean): THREE.ShaderMaterial => new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, ...fog },
+    defines: river ? { RIVER: '' } : {},
+    transparent: !river,
+    fog: true,
     vertexShader: `
       varying vec3 vWorldPos;
+      #include <fog_pars_vertex>
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        vec4 mvPosition = viewMatrix * wp;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
       }
     `,
     fragmentShader: `
@@ -3018,8 +3026,11 @@ export function createOceanShaderMaterial(): {
       uniform vec3 uSkyColor;
       uniform vec3 uSunColor;
       uniform vec3 uSunDir;
-      uniform float uShoreX;
+      uniform sampler2D uShore;
+      uniform vec2 uWorld;
       varying vec3 vWorldPos;
+      #include <common>
+      #include <fog_pars_fragment>
 
       float wHash(vec2 p) {
         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -3038,6 +3049,9 @@ export function createOceanShaderMaterial(): {
 
       // Multi-octave rolling coastal swells + fine wind capillary ripples
       float waveHeight(vec2 p, float t) {
+        #ifdef RIVER
+          return (wNoise(p * 0.55 + vec2(-t * 0.30, t * 0.22)) - 0.5) * 0.16 + (wNoise(p * 1.9 + vec2(t * 0.55, -t * 0.4)) - 0.5) * 0.10 + (wNoise(p * 0.06 + t * 0.03) - 0.5) * 0.5;
+        #endif
         float w = sin(p.x * 0.13 + t * 1.25 + sin(p.y * 0.07) * 1.4) * 0.42;
         w += sin(p.y * 0.095 - t * 0.95 + p.x * 0.055) * 0.30;
         w += sin((p.x * 0.8 - p.y * 0.6) * 0.28 + t * 2.05) * 0.16;
@@ -3062,14 +3076,26 @@ export function createOceanShaderMaterial(): {
         float ndotv = max(dot(N, V), 0.0);
         float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
 
-        float shoreDist = max(0.0, vWorldPos.x - uShoreX);
+        // Meters to the closest shore, from the map of real water
+        vec2 shoreUv = p / uWorld + 0.5;
+        bool mapped = shoreUv == clamp(shoreUv, 0.0, 1.0);
+        float shoreDist = mapped ? texture2D(uShore, shoreUv).r * 127.5 : 127.5;
         // Physical Beer-Lambert depth absorption from translucent emerald-teal shallows to deep North Atlantic navy
         float shallowMix = exp(-shoreDist * 0.015);
-        vec3 waterCol = mix(uDeepColor, uShallowColor, shallowMix);
+        #ifdef RIVER
+          // Tidal water full of silt: dark green, brown where it is shallow
+          float light = 0.11 + 1.5 * dot(uSkyColor, vec3(0.333));
+          shallowMix = exp(-shoreDist * 0.07);
+          vec3 waterCol = mix(vec3(0.020, 0.036, 0.031), vec3(0.074, 0.074, 0.052), shallowMix) * light;
+        #else
+          vec3 waterCol = mix(uDeepColor, uShallowColor, shallowMix);
+        #endif
 
+        #ifndef RIVER
         // Subtle subsurface wave-crest turquoise scatter when backlit by the sun
         float sss = pow(max(dot(V, -L + N * 0.6), 0.0), 3.0) * (0.25 + 0.75 * shallowMix);
         waterCol += uShallowColor * uSunColor * sss * 0.35;
+        #endif
 
         vec3 col = mix(waterCol, uSkyColor, clamp(fresnel * 0.92, 0.04, 0.90));
 
@@ -3079,6 +3105,7 @@ export function createOceanShaderMaterial(): {
         float specMid = pow(max(dot(N, H), 0.0), 42.0) * 0.42;
         col += uSunColor * (specTight + specMid);
 
+        #ifndef RIVER
         // Organic lacy Atlantic surf foam & rolling shoreline swash
         float fNoise = wNoise(p * 0.36 + vec2(-uTime * 0.4, uTime * 0.18)) * 0.65
                      + wNoise(p * 1.15 - vec2(uTime * 0.25, -uTime * 0.35)) * 0.35;
@@ -3087,21 +3114,28 @@ export function createOceanShaderMaterial(): {
         float foamWave2 = sin((shoreDist + zJitter * 0.7) * 0.22 - uTime * 1.5 + 1.8) + (fNoise - 0.5) * 0.45;
         float swashEdge = smoothstep(9.5, 0.3, shoreDist) * (0.55 + 0.45 * sin(uTime * 1.9 + p.y * 0.055)) * smoothstep(0.28, 0.75, fNoise);
         float foam = max(
-          smoothstep(0.62, 0.96, foamWave1) * smoothstep(48.0, 3.0, shoreDist),
-          smoothstep(0.70, 0.98, foamWave2) * smoothstep(30.0, 2.0, shoreDist) * 0.75
+          smoothstep(0.72, 1.02, foamWave1) * smoothstep(40.0, 3.0, shoreDist),
+          smoothstep(0.80, 1.05, foamWave2) * smoothstep(26.0, 2.0, shoreDist) * 0.7
         );
         foam = max(foam, swashEdge * 0.9);
         vec3 foamCol = mix(vec3(0.84, 0.89, 0.93), vec3(0.98, 0.99, 1.0), clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0));
         col = mix(col, foamCol * (0.65 + 0.35 * uSunColor), clamp(foam * 0.88, 0.0, 0.92));
 
-        // Soft shoreline feathering into wet sand
-        float alpha = smoothstep(0.0, 6.8, shoreDist) * 0.96;
-        gl_FragColor = vec4(col, max(alpha, 0.58));
+        // Clear at the edge, so the sand shows through the first few meters
+        float alpha = mix(0.42, 0.97, smoothstep(0.0, 22.0, shoreDist));
+        alpha = max(alpha, foam * 0.9);
+        #else
+        float alpha = 1.0;
+        #endif
+        gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
       }
     `,
   });
 
-  return { material, uniforms };
+  return { material: make(false), river: make(true), uniforms };
 }
 
 /**
@@ -3356,6 +3390,47 @@ export function createSkyDome(): {
 
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(2400, 32, 20), mat);
   return { mesh, uniforms };
+}
+
+/** One stretch of railroad track seen from above: four ties in crushed stone, and two worn steel rails. */
+export function createTrackTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#6f6a63';
+  ctx.fillRect(0, 0, size, size);
+  let seed = 11;
+  const rand = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 5200; i++) {
+    const shade = 70 + rand() * 95;
+    ctx.fillStyle = `rgb(${shade + 5},${shade},${shade - 7})`;
+    const r = 1.2 + rand() * 2.2;
+    ctx.fillRect(rand() * size, rand() * size, r, r * (0.7 + rand() * 0.5));
+  }
+  for (let k = 0; k < 4; k++) {
+    const y = (k + 0.5) * (size / 4) - 12;
+    ctx.fillStyle = 'rgba(20,17,14,0.4)';
+    ctx.fillRect(20, y - 2, size - 40, 28);
+    ctx.fillStyle = ['#584d42', '#4d443b', '#5d5347', '#524840'][k];
+    ctx.fillRect(22, y, size - 44, 23);
+    ctx.fillStyle = 'rgba(25,20,16,0.35)';
+    for (let j = 0; j < 7; j++) ctx.fillRect(24 + rand() * 150, y + rand() * 21, 25 + rand() * 40, 1);
+  }
+  // Standard gauge on a strip 3.2 m wide
+  for (const x of [size / 2 - 60, size / 2 + 60]) {
+    ctx.fillStyle = 'rgba(16,13,10,0.5)';
+    ctx.fillRect(x - 7, 0, 16, size);
+    ctx.fillStyle = '#5b4335';
+    ctx.fillRect(x - 5, 0, 10, size);
+    ctx.fillStyle = '#c3c6c8';
+    ctx.fillRect(x - 2.5, 0, 5, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
 }
 
 /**

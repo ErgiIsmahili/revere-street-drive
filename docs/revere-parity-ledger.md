@@ -133,6 +133,25 @@ Typical rather than surveyed: stall size, paint wear, cracks and patches, access
 | Point of Pines and Oak Island | yes |
 | West and North Revere | yes |
 
+## Marsh, Creeks and Shoreline
+
+Rumney Marsh, the Pines River, the creeks and the ponds used to be plain lawn, and the beach stopped at a straight made-up line. They now follow the real outlines. Data is in `src/data/revereWater.json`, drawn by `src/game/revereWater.ts`.
+
+| What | Where it comes from |
+| --- | --- |
+| Outline of the sea, rivers, creeks and ponds | 1-metre 2016 NOAA C-CAP land cover published by MassGIS, with MassDEP wetlands filling in beyond it |
+| Mudflats and salt marsh | MassDEP wetlands (tidal flat, salt marsh, shallow marsh) |
+| Line of the beach wall | Where sand meets the boulevard on the land cover map |
+| Bridges | Where a mapped road or railroad crosses the water |
+| Docks | Narrow strips over the water on the land cover map |
+| Tall reeds | Edges of the marsh and shallow marsh from the same two maps |
+
+Typical rather than surveyed: the tide level (about mid tide), bank height and steepness, seabed, bridge railings, piers and beams, how high the Route 1A bridge rises (set to 7 m), boats at the docks, and how tall and thick the reeds are. Water levels do not move with the time of day. Land across the city line is not drawn in detail.
+
+| Region | Done |
+| --- | --- |
+| Beach, Shirley Ave and Wonderland | yes |
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.

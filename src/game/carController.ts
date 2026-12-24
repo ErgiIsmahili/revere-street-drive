@@ -1,3 +1,4 @@
+import { wadeDepth } from '../data/water';
 import * as THREE from 'three';
 import { REVERE_CITY, isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
@@ -1014,7 +1015,8 @@ export class CarController {
 
     this.x = nextX;
     this.z = nextZ;
-    this.y = getTerrainHeight(this.x, this.z);
+    const ground = getTerrainHeight(this.x, this.z);
+    this.y = ground - wadeDepth(this.x, this.z, ground);
     const slope = getTerrainPitchRoll(this.x, this.z, this.heading, this.isTwoWheeler() ? 1.15 : 2.2);
     const slLerp = expAlpha(13);
     this.slopePitch += (slope.pitch - this.slopePitch) * slLerp;
