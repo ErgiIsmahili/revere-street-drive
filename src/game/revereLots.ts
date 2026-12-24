@@ -7,7 +7,6 @@
  */
 import * as THREE from 'three';
 import lotsFile from '../data/revereLots.json';
-import { getDistrictName } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
@@ -58,10 +57,6 @@ interface Lot {
   box: [number, number, number, number];
 }
 
-/** Districts whose lots use the new system. */
-const LOT_DISTRICTS = new Set(['Shirley Avenue', 'Wonderland · North Beach', 'Revere Beach Promenade', 'Broadway · Civic Center', 'Central Revere', 'Bell Circle · Route 1A', 'Beachmont · Short Beach', 'Suffolk Downs', 'Point of Pines', 'Oak Island · North Beach']);
-export const lotsReady = (x: number, z: number): boolean => LOT_DISTRICTS.has(getDistrictName(x, z));
-
 const STALL = 2.7;
 const DEPTH = 5.2;
 /** Height of the paving above the ground, and of curbs and walks above that. */
@@ -102,7 +97,6 @@ function readLots(): Lot[] {
       box[2] = Math.max(box[2], x);
       box[3] = Math.max(box[3], z);
     }
-    if (!lotsReady((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)) continue;
     const seed = Math.round(hash(index) * 511) / 512;
     lots.push({
       parking: raw.k === 1,
@@ -419,7 +413,7 @@ const LOT_LOOK = /* glsl */ `
     float wear = vColor.r, kind = vColor.g, seed = floor(vColor.b * 512.0 + 0.5) / 512.0;
     float dist = length(vViewPosition);
     float near = 1.0 - smoothstep(16.0, 60.0, dist);
-    float mid = 1.0 - smoothstep(60.0, 180.0, dist);
+    float mid = 1.0 - smoothstep(50.0, 130.0, dist);
     float a = seed * 6.283;
     vec2 q = vec2(w.x * cos(a) + w.y * sin(a), w.y * cos(a) - w.x * sin(a));
     float big = lnoise(w * 0.045 + seed * 30.0), some = lnoise(w * 0.31), fine = lnoise(w * 2.3), grit = mix(0.5, lhash(floor(w * 44.0)), near);
@@ -461,9 +455,11 @@ const LOT_LOOK = /* glsl */ `
         c = mix(c, vec3(0.085, 0.105, 0.045), crack * smoothstep(0.70, 1.0, wear) * smoothstep(0.55, 0.7, lnoise(w * 1.3)) * near * 0.6);
       }
     }
-    float pool = lnoise(w * 0.055 + 9.0) * 0.65 + lnoise(w * 0.19) * 0.35;
-    lotPuddle = smoothstep(0.56, 0.78, pool) * uLotWet * (kind > 0.5 ? 0.5 : 1.0);
-    c *= mix(1.0, 0.76, clamp(uLotWet * 0.55, 0.0, 0.55)) * mix(1.0, 0.56, lotPuddle);
+    if (uLotWet > 0.01) {
+      float pool = lnoise(w * 0.055 + 9.0) * 0.65 + lnoise(w * 0.19) * 0.35;
+      lotPuddle = smoothstep(0.56, 0.78, pool) * uLotWet * (kind > 0.5 ? 0.5 : 1.0);
+      c *= mix(1.0, 0.76, clamp(uLotWet * 0.55, 0.0, 0.55)) * mix(1.0, 0.56, lotPuddle);
+    }
     diffuseColor.rgb = c;
   }
 `;

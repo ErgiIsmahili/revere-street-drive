@@ -110,7 +110,7 @@ The inventory is reported by cities and towns and can be years out of date. Stre
 
 ## Parking Lots and Commercial Ground
 
-The wide plain gray areas around shops, apartments and work yards are now real parking lots and yards, one region at a time.
+The wide plain gray areas around shops, apartments and work yards are now 534 real parking lots and 113 work yards. The 99 earlier lots, the made-up rectangles beside shops and the gray circles around buildings are gone.
 
 | What | Where it comes from |
 | --- | --- |
@@ -119,6 +119,7 @@ The wide plain gray areas around shops, apartments and work yards are now real p
 | How full each row is | Counted on the aerial photo where one was checked (about two thirds of rows), typical elsewhere |
 | Age of the paving | Brightness on the aerial photo where one was checked, varied elsewhere |
 | Planted islands | Where the state canopy map or the photo shows a tree or grass inside a lot |
+| Left out | 144 small paved spots beside homes, which keep the lawns and driveways they had |
 | Curbs | Where paving meets lawn on the land cover map |
 | Lawns, paving and bare ground around lots | The same land cover map, drawn at 3 metres a point (`public/assets/ground/cover-map.png`) |
 
@@ -130,6 +131,7 @@ Typical rather than surveyed: stall size, paint wear, cracks and patches, access
 | Broadway, Central Revere and Bell Circle | yes |
 | Beachmont and Suffolk Downs | yes |
 | Point of Pines and Oak Island | yes |
+| West and North Revere | yes |
 
 ## Landmark Photo Audit
 
