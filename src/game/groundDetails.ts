@@ -575,7 +575,7 @@ export function buildNaturalGroundDetails(
         if (distSq > beachRadSq) continue;
         const coastX = getCoastXAtZ(wz);
         if (wx < coastX - 40.5 || wx > coastX - 2.5) continue;
-        if (isOceanCoordinate(wx, wz)) continue;
+        if (isOceanCoordinate(wx, wz) || isGrassAt?.(wx, wz)) continue;
         const wy = getTerrainHeight(wx, wz);
         if (wy < 0.05) continue;
 
