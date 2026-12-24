@@ -133,9 +133,24 @@ export function isPlaygroundFence(points: [number, number][]): boolean {
   return PLAY_AREAS.some(({ ring, box }) => points.every(([x, z]) => x > box[0] - 5 && x < box[2] + 5 && z > box[1] - 5 && z < box[3] + 5 && nearestEdge(x, z, ring).d2 < 4.3 * 4.3));
 }
 
-/** Whether a stretch of some other fence would run through a playground. */
+/** Spots people step on to get to each gate, up to 3.5 m outside it. */
+let paths: Pt[] | null = null;
+function gatePaths(): Pt[] {
+  return (paths ??= PLAYGROUNDS.flatMap(({ outline: ring, gates }) => {
+    const out = grow(ring, 3.5);
+    return gates.flatMap(([x, z]) => {
+      const { edge, t } = nearestEdge(x, z, ring);
+      const on = (r: Pt[], k: 0 | 1): number => r[edge][k] + (r[(edge + 1) % r.length][k] - r[edge][k]) * t;
+      return [0.3, 0.55, 0.8, 1].map((f): Pt => [on(ring, 0) + (on(out, 0) - on(ring, 0)) * f, on(ring, 1) + (on(out, 1) - on(ring, 1)) * f]);
+    });
+  }));
+}
+
+/** Whether a stretch of some other fence would run through a playground or shut one of its gates. */
 export function cutsPlayground(ax: number, az: number, bx: number, bz: number): boolean {
-  return PLAY_AREAS.some(({ ring }) => [0.02, 0.25, 0.5, 0.75, 0.98].some((t) => inRing(ax + (bx - ax) * t, az + (bz - az) * t, ring)));
+  if (PLAY_AREAS.some(({ ring }) => [0.02, 0.25, 0.5, 0.75, 0.98].some((t) => inRing(ax + (bx - ax) * t, az + (bz - az) * t, ring)))) return true;
+  const fence: Pt[] = [[ax, az], [bx, bz]];
+  return gatePaths().some(([x, z]) => Math.abs(x - ax) < 16 && Math.abs(z - az) < 16 && nearestEdge(x, z, fence).d2 < 1.1 * 1.1);
 }
 
 /**
@@ -632,7 +647,7 @@ export async function buildPlaygrounds(
   wetness: { value: number },
   time: { value: number }
 ): Promise<PlaygroundsResult> {
-  const solidMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.06, side: THREE.DoubleSide });
+  const solidMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.06, envMapIntensity: 0.7, side: THREE.DoubleSide });
   const movingMat = solidMat.clone();
   moves(movingMat, time);
   const movingDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
