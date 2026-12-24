@@ -34,6 +34,8 @@ jobs:
         run: npm run verify:driving
       - name: Streets connect
         run: npm run verify:streets
+      - name: Houses stay out of the street
+        run: npm run verify:houses
       - name: GPS directions
         run: npm run verify:gps
       - name: Build
