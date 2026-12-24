@@ -81,6 +81,7 @@ State parkways, Revere Beach Boulevard, Ocean Avenue and Broadway keep metal lam
 | 1. Beach, Shirley Ave, Wonderland | 1,161 | yes |
 | 2. Broadway, Central Revere, Bell Circle | 10,150 | yes |
 | 3. Beachmont, Suffolk Downs | 2,148 | yes |
+| 4. Point of Pines, Oak Island | 1,549 | yes |
 
 ## Landmark Photo Audit
 
