@@ -18,7 +18,8 @@ A 100% free, zero-API-call 3D coastal driving game set in **Revere, Massachusett
 
 ## Checks
 GitHub runs these on every push (`.github/workflows/checks.yml`):
-- `npx tsc --noEmit`, `npm run verify:city`, `npm run verify:driving` and the build.
+- `npx tsc --noEmit`, `npm run verify:city`, `npm run verify:driving`, `npm run verify:streets` and the build.
+- `npm run verify:streets`: every street joins the ones it touches, and there is a way from anywhere to anywhere. Add `--list` to see the exceptions.
 - `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the race, the train, night) and fails on any script or shader error. A second job does the same in Safari's engine, which every browser on an iPhone uses.
 
 Slower ones run when the commit message asks:

@@ -10,6 +10,7 @@
     "start": "node server.js",
     "verify:city": "node scripts/verify-city.mjs",
     "verify:driving": "node scripts/verify-driving.mjs",
+    "verify:streets": "node scripts/verify-streets.mjs",
     "verify:play": "python3 scripts/smoke.py",
     "profile": "python3 scripts/profile-game.py",
     "verify:visual": "python3 scripts/golden-check.py",
