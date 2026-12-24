@@ -7,6 +7,7 @@ import {
   applyVerifiedBusinessOverrides,
   type VerifiedBusinessesFile,
 } from './verifiedOverrides';
+import { applySchoolSites } from './schoolSites';
 
 export interface CityMeta {
   name: string;
@@ -62,6 +63,7 @@ export interface BuildingData {
   was?: BuildingData;
   /** What had to change out front so nothing stands in the street, on top of the usual look. See streetRoom.json. */
   room?: Record<string, unknown>;
+  sc?: string; // school with its own model (key in schoolSites.json)
 }
 
 export interface PoiData {
@@ -167,9 +169,11 @@ function fitToStreets(city: RevereCityData, { buildings: fits }: StreetRoomFile)
   return { ...city, roads: narrowLanes(city.roads), buildings };
 }
 
-export const REVERE_CITY: RevereCityData = fitToStreets(
-  applyVerifiedBusinessOverrides(rawCity as unknown as RevereCityData, verifiedBusinesses as unknown as VerifiedBusinessesFile),
-  streetRoom as unknown as StreetRoomFile
+export const REVERE_CITY: RevereCityData = applySchoolSites(
+  fitToStreets(
+    applyVerifiedBusinessOverrides(rawCity as unknown as RevereCityData, verifiedBusinesses as unknown as VerifiedBusinessesFile),
+    streetRoom as unknown as StreetRoomFile
+  )
 );
 
 const EARTH_R = 6378137.0;
