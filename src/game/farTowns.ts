@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { getTerrainHeight } from '../data/elevation';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { SEA_LEVEL } from '../data/water';
+import { buildSkyline, buildTobinBridge } from './farSkyline';
 import { isPhoneMode } from './phoneMode';
 import type { SpatialChunkManager } from './spatialChunks';
 import type { SpatialColliderGrid } from './spatialGrid';
@@ -330,7 +331,7 @@ function buildingMaterial(night: { value: number }, haze: { value: THREE.Color }
         vec2 farPx = fwidth(vFarPlace.xy);
         if (vFarWall.a > 0.5) {
           float rows = 0.5 + 0.5 * sin(vFarPlace.x * 9.0 + sin(vFarPlace.x * 2.3) * 2.0);
-          diffuseColor.rgb *= 0.94 + 0.12 * rows * (1.0 - smoothstep(0.1, 0.5, farPx.x));
+          diffuseColor.rgb *= 0.94 + 0.12 * (vFarFixed.y < 1.5 ? rows : 0.5) * (1.0 - smoothstep(0.1, 0.5, farPx.x));
         } else {
           float kind = vFarFixed.y, span = vFarFixed.x;
           bool home = kind < 2.5;
@@ -419,11 +420,13 @@ function buildBuildings(list: FarBuilding[], parent: THREE.Object3D, chunkMgr: S
 }
 
 /** Round storage tanks, like the fuel farms along Chelsea Creek. */
-function buildTanks(list: FarBuilding[], parent: THREE.Object3D, chunkMgr: SpatialChunkManager): void {
+function buildTanks(list: FarBuilding[], parent: THREE.Object3D, haze: { value: THREE.Color }): void {
   if (!list.length) return;
   const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 20);
   g.translate(0, 0.5, 0);
-  const mesh = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0xd3d3cc, roughness: 0.7 }), list.length);
+  const material = new THREE.MeshStandardMaterial({ color: 0xd3d3cc, roughness: 0.7 });
+  material.onBeforeCompile = (shader) => hazy(shader, haze);
+  const mesh = new THREE.InstancedMesh(g, material, list.length);
   const m = new THREE.Matrix4();
   list.forEach((b, i) => mesh.setMatrixAt(i, m.makeScale(b.length, b.height + 2, b.length).setPosition(b.x, b.y - 2, b.z)));
   mesh.computeBoundingSphere();
@@ -642,7 +645,12 @@ export function buildFarTowns(
     collider.add({ minX: Math.min(...px), maxX: Math.max(...px), minZ: Math.min(...pz), maxZ: Math.max(...pz), pts });
   }
   buildBuildings(near, group, chunkMgr, buildingMaterial(night, haze, all), 700);
-  buildTanks(tanks, group, chunkMgr);
+  buildTanks(tanks, group, haze);
+
+  buildSkyline(group, haze, night);
+  buildTobinBridge(group, (m) => {
+    m.onBeforeCompile = (shader) => hazy(shader, haze);
+  });
 
   // Revere from afar. A little smaller than the real models, which hide these while both are drawn.
   const [houses, others]: FarBuilding[][] = [[], []];
