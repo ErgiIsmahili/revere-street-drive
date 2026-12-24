@@ -156,6 +156,24 @@ Typical rather than surveyed: the tide level (about mid tide), bank height and s
 | Point of Pines and Oak Island | yes |
 | West and North Revere | yes |
 
+## Towns Around Revere
+
+Lynn, Saugus, Malden, Everett, Chelsea, East Boston, Winthrop and Nahant used to be empty green fields. They are now a simple backdrop, meant to look right from a distance. The same simple shapes show Revere's own homes and trees once they are too far away to draw in full. Data is in `public/assets/far/`, drawn by `src/game/farTowns.ts`. The game still works if those files fail to load.
+
+| What | Where it comes from |
+| --- | --- |
+| Building outlines | MassGIS building structures, reduced to rectangles; big L and U shapes are split into several |
+| Building height | Number of floors on the state's property map where it is listed (state land-use code otherwise), at a typical height per floor |
+| Streets, lawns, woods, marsh, beach and water on the ground | MassGIS 2016 land cover and land use, at 6 metres a point |
+| Hills | USGS elevation, through the public Terrain Tiles, 80 metres apart |
+| City and town lines | MassGIS |
+
+Typical rather than surveyed: windows, wall and roof colors, roof shapes, where each tree stands within the woods. Sheds and very small buildings are left out, more of them farther away. Backdrop buildings inside the drivable map are solid. There are no street lights, traffic or road markings out there.
+
+| Side | Done |
+| --- | --- |
+| North: Lynn and Saugus | yes |
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.
