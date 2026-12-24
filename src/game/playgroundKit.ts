@@ -603,8 +603,8 @@ function bench(kit: Kit, pal: Palette): Solid[] {
   for (const y of [0.62, 0.78]) kit.beam([-0.875, y, -0.24 - (y - 0.62) * 0.2], [0.875, y, -0.24 - (y - 0.62) * 0.2], 0.03, 0.12);
   kit.paint(DARK);
   for (const x of [-0.65, 0.65]) {
-    kit.beam([x, 0, 0.16], [x, 0.44, 0.16], 0.05, 0.05);
-    kit.beam([x, 0, -0.16], [x, 0.86, -0.28], 0.05, 0.05);
+    kit.beam([x, -0.2, 0.16], [x, 0.44, 0.16], 0.05, 0.05);
+    kit.beam([x, -0.2, -0.13], [x, 0.86, -0.28], 0.05, 0.05);
     kit.beam([x, 0.42, -0.2], [x, 0.42, 0.22], 0.05, 0.04);
   }
   return [[0, 0, 0.88, 0.28]];
@@ -617,7 +617,7 @@ function table(kit: Kit): Solid[] {
   kit.paint('#5e646a');
   for (const x of [-0.62, 0.62]) {
     kit.beam([x, 0.42, -0.8], [x, 0.42, 0.8], 0.05, 0.05);
-    for (const s of [-1, 1]) kit.beam([x, 0, s * 0.62], [x, 0.74, s * 0.2], 0.05, 0.05);
+    for (const s of [-1, 1]) kit.beam([x, -0.12, s * 0.69], [x, 0.74, s * 0.2], 0.05, 0.05);
   }
   return [[0, 0, 0.94, 0.86]];
 }
@@ -680,7 +680,7 @@ export const BUILD: Record<string, Builder> = {
   bench: (kit, _m, pal) => bench(kit, pal),
   table: (kit) => table(kit),
   barrel: (kit) => {
-    kit.paint('#2f4a3a').turned(0, 0, [[0.27, 0], [0.29, 0.1], [0.29, 0.82], [0.31, 0.84], [0.31, 0.9]], 10);
+    kit.paint('#2f4a3a').turned(0, 0, [[0.27, -0.15], [0.29, 0.1], [0.29, 0.82], [0.31, 0.84], [0.31, 0.9]], 10);
     kit.paint(DARK).turned(0, 0, [[0.31, 0.9], [0.22, 1.02], [0.1, 1.04]], 10);
     return [[0, 0, 0.28, 0.28]];
   },

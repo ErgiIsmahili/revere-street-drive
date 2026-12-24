@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight, registerLevelTerracePad } from '../data/elevation';
-import { isInsidePlayground, levelDellaRussoPlayground, levelPasteurPlayground } from './playgrounds';
+import { isInsidePlayground } from './playgrounds';
 
 export interface BasketballHoop {
   /** World-space center of the 10-foot (3.05m) orange rim */
@@ -276,7 +276,7 @@ let sportsTerracePadsRegistered = false;
 
 /**
  * Registers level graded terrain pads for all 12 basketball courts, 8 tennis courts,
- * 11 baseball diamonds, two playgrounds and Harry Della Russo Stadium so sports surfaces sit dead-level
+ * 11 baseball diamonds, and Harry Della Russo Stadium so sports surfaces sit dead-level
  * at their real-world Revere elevation. Must be called before terrain mesh & world build.
  */
 export function registerSportsTerracePads(): void {
@@ -285,7 +285,6 @@ export function registerSportsTerracePads(): void {
   for (const c of REVERE_BASKETBALL_COURTS) {
     registerLevelTerracePad(c.x, c.z, c.length + 5.0, c.width + 5.0, c.angle, 12.0);
   }
-  levelDellaRussoPlayground();
   for (const t of REVERE_TENNIS_COURTS) {
     registerLevelTerracePad(
       t.x,
@@ -299,7 +298,6 @@ export function registerSportsTerracePads(): void {
   for (const b of REVERE_BASEBALL_FIELDS) {
     registerLevelTerracePad(b.x, b.z, b.radius * 1.9, b.radius * 1.9, b.angle, 14.0);
   }
-  levelPasteurPlayground();
   registerLevelTerracePad(
     DELLA_RUSSO_STADIUM.x,
     DELLA_RUSSO_STADIUM.z,
