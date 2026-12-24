@@ -1,3 +1,4 @@
+import { keepCrisp } from './phoneMode';
 import * as THREE from 'three';
 import { loadPhotogrammetryImage, upgradeTextureFromUrl } from './externalModels';
 
@@ -2119,6 +2120,7 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
   c.width = S;
   c.height = S;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  keepCrisp(c);
 
   const paintOnBase = (source: CanvasImageSource) => {
     ctx.drawImage(source, 0, 0, S, S);
