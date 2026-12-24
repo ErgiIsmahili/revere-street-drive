@@ -964,6 +964,39 @@
         "f": -2.07
       },
       "notes": "Two-story corner market with a shingled roof edge, from the city assessor's street photo. The base map had it as a house."
+    },
+    "ocean-ave-not-garfield-school": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "revere-beach",
+      "match": {
+        "name": "Garfield Magnet School",
+        "centroid": [277.9, 1003.0],
+        "maxDistM": 5
+      },
+      "override": {
+        "a": 0
+      },
+      "noName": true,
+      "notes": "Removed at the owner's request. An old map label for the Garfield School, which is at 176 Garfield Ave. This is a tower on Ocean Ave."
+    },
+    "102-dolphin-ave-not-a-school": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "beachmont",
+      "match": {
+        "name": "Pasteur School",
+        "centroid": [680.5, 2223.9],
+        "maxDistM": 5
+      },
+      "override": {
+        "a": 3,
+        "h": 8.0
+      },
+      "noName": true,
+      "notes": "Removed at the owner's request. An old map label on a house-sized building in a row of houses. Drawn as a two-family home like its neighbors."
     }
   }
 }

@@ -6,6 +6,6 @@
   "minNamedBuildings": 196,
   "minMultiTenantBuildings": 13,
   "minTenantBays": 47,
-  "minLockedOverrides": 50,
+  "minLockedOverrides": 52,
   "maxFacingMisalignedBranded": 0
 }
