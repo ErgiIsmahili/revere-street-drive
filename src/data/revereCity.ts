@@ -1,4 +1,5 @@
 import rawCity from './revere-city.json';
+import streetsFile from './revereStreets.json';
 import verifiedBusinesses from './verified-businesses.json';
 import {
   applyVerifiedBusinessOverrides,
@@ -231,6 +232,47 @@ const NO_SIDEWALK_HIGHWAY_KEYS = [
   'eliot circle',
 ];
 
+/** What the state's road inventory says about a street. Pairs are [left, right] looking along its points. */
+export interface StreetRecord {
+  surface: 'asphalt' | 'treated' | 'gravel' | 'earth' | 'unknown';
+  /** 1 good, 2 fair, 3 deficient, 4 intolerable, 0 not recorded. */
+  condition: number;
+  curb: [boolean, boolean];
+  /** Sidewalk width in meters, 0 for none, null where the record cannot be read. */
+  walk: [number | null, number | null];
+}
+
+/** Neighborhoods whose pavement, curbs and sidewalks follow the records so far. */
+const RECORDED_DISTRICTS = new Set([
+  'Shirley Avenue',
+  'Wonderland · North Beach',
+  'Revere Beach Promenade',
+]);
+const streetRecords = new Map<RoadData, StreetRecord | undefined>();
+let streetNumbers: Map<RoadData, number> | null = null;
+
+/** The road inventory's record for a street, or undefined where there is none. */
+export function getStreetRecord(road: RoadData): StreetRecord | undefined {
+  if (streetRecords.has(road)) return streetRecords.get(road);
+  const codes = (streetsFile as { streets: number[] }).streets;
+  streetNumbers ??= new Map(REVERE_CITY.roads.map((r, i) => [r, i]));
+  const code = codes.length === REVERE_CITY.roads.length ? codes[streetNumbers.get(road) ?? -1] : 0;
+  let record: StreetRecord | undefined;
+  const mid = road.p[road.p.length >> 1];
+  if (code && RECORDED_DISTRICTS.has(getDistrictName(mid[0], mid[1]))) {
+    const feet = (v: number): number | null => (v === 31 ? null : v * 0.3048);
+    const type = code & 15;
+    record = {
+      surface: type === 1 ? 'earth' : type === 2 ? 'gravel' : type === 5 ? 'treated' : type === 0 ? 'unknown' : 'asphalt',
+      condition: (code >> 4) & 7,
+      curb: [((code >> 7) & 1) === 1, ((code >> 8) & 1) === 1],
+      walk: [feet((code >> 9) & 31), feet((code >> 14) & 31)],
+    };
+  }
+  streetRecords.set(road, record);
+  return record;
+}
+
 /**
  * Audited real-world Revere sidewalk classification:
  * - Excludes limited-access expressways, Route 1/1A/60 highways, highway ramps, and rotaries.
@@ -266,6 +308,15 @@ export function getRoadSidewalkSpec(road: RoadData): RoadSidewalkSpec {
       (nl.includes('north shore') && road.t === 0))
   ) {
     return { hasSidewalk: true, leftW: 0, rightW: 1.95 };
+  }
+
+  // Streets on the state's road inventory: the recorded width on each side
+  const record = getStreetRecord(road);
+  if (record) {
+    const usual = road.t === 0 || (road.t === 1 && effW >= 10.0) ? 2.05 : effW < 7.0 ? 1.15 : 1.55;
+    const leftW = record.walk[0] ?? usual;
+    const rightW = record.walk[1] ?? usual;
+    return { hasSidewalk: leftW > 0 || rightW > 0, leftW, rightW };
   }
 
   // Major commercial corridors (Broadway, Shirley Ave, Beach St, Ocean Ave, Revere St, Winthrop Ave, etc.)

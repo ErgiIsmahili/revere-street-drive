@@ -373,6 +373,24 @@ export class RoadClearanceGrid {
     return minClear;
   }
 
+  /** The road whose edge is closest, how far off that edge is, which side of it the point is on, and the road's sideways direction. */
+  public nearestRoad(x: number, z: number): { road: number; clear: number; side: 1 | -1; nx: number } | null {
+    const cx = Math.floor(x / this.cellSize);
+    const cz = Math.floor(z / this.cellSize);
+    let best: { road: number; clear: number; side: 1 | -1; nx: number } | null = null;
+    // A point's own cell lists every road within CELL_PAD of it
+    for (const s of this.cells.get(packCellKey(cx, cz)) ?? []) {
+      const ex = s.bx - s.ax;
+      const ez = s.bz - s.az;
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * ex + (z - s.az) * ez) / (ex * ex + ez * ez)));
+      const vx = x - (s.ax + t * ex);
+      const vz = z - (s.az + t * ez);
+      const clear = Math.hypot(vx, vz) - s.halfW;
+      if (!best || clear < best.clear) best = { road: s.roadIdx, clear, side: vz * ex - vx * ez >= 0 ? 1 : -1, nx: -ez / Math.hypot(ex, ez) };
+    }
+    return best;
+  }
+
   public isNearOtherRoad(x: number, z: number, excludeRoadIdx: number, margin: number): boolean {
     return this.minOtherRoadClearance(x, z, excludeRoadIdx) < margin;
   }

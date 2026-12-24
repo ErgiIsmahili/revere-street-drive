@@ -84,6 +84,26 @@ State parkways, Revere Beach Boulevard, Ocean Avenue and Broadway keep metal lam
 | 4. Point of Pines, Oak Island | 1,549 | yes |
 | 5. West Revere, North Revere | 12,487 | yes |
 
+## Pavement, Curbs and Sidewalks
+
+`src/data/revereStreets.json` holds one number per street, read from the MassDOT road inventory (MassGIS copy) and matched to the game's streets by position. `getStreetRecord` in `src/data/revereCity.ts` decodes it, and `src/game/revereGround.ts` draws it.
+
+| What | Source | State |
+| :--- | :--- | :--- |
+| Surface (asphalt, old surface-treated, gravel, dirt) | Road inventory | `recorded` for 1,296 of 1,455 streets |
+| Pavement condition (good, fair, deficient) | Road inventory | `recorded`; how worn each street looks inside its grade is typical |
+| Curb on each side | Road inventory | `recorded` |
+| Sidewalk width on each side | Road inventory, whole feet | `recorded`; sides with shops keep a sidewalk even where the record says none |
+| Repairs, trenches, tar lines, cracked slabs | None | `typical` |
+| Driveway places and materials | Side yards wide enough for one; city photos show mostly asphalt | `typical` |
+| Concrete or asphalt sidewalks | None | `typical`: concrete with curbs, a mix without |
+
+The inventory is reported by cities and towns and can be years out of date. Streets without a record (mostly private ways) keep the earlier look.
+
+| Region | Done |
+| :--- | :--- |
+| 1. Beach, Shirley Ave, Wonderland | yes |
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.
