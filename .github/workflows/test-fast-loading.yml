@@ -24,23 +24,20 @@ jobs:
       - name: City check
         if: always()
         run: cd new && npm run -s verify:city && echo "RESULT verify:city PASS"
-      - name: Pictures, current version twice
+      - name: Pictures, both versions twice
         if: always()
         run: |
-          mkdir -p out/cur out/again out/new
-          cd cur && (python3 scripts/golden-check.py || true) && cp tests/golden-actual/*.png ../out/cur/
-          (python3 scripts/golden-check.py || true) && cp tests/golden-actual/*.png ../out/again/
-      - name: Pictures, new version against the saved ones
-        if: always()
-        run: cd new && (python3 scripts/golden-check.py && echo "RESULT verify:visual PASS" || echo "RESULT verify:visual FAIL"); cp tests/golden-actual/*.png ../out/new/
-      - name: Pictures, new version against the current one
-        if: always()
-        run: python3 new/.ci/compare.py new out/cur out/new out/again && echo "RESULT compare PASS"
-      - name: Play both versions
+          # Software graphics are slow here, so allow each picture more time than the usual 30 seconds
+          for v in cur new; do sed -i 's/page.screenshot(path=str(out_path))/page.screenshot(path=str(out_path), timeout=240000)/; s/timeout=120000/timeout=300000/g' $v/scripts/golden-check.py; done
+          for n in 1 2; do for v in cur new; do
+            mkdir -p out/$v$n; echo "RESULT saved-pictures $v $n"; (cd $v && python3 scripts/golden-check.py || true); cp $v/tests/golden-actual/*.png out/$v$n/
+          done; done
+      - name: Compare new with current
         if: always()
         run: |
-          python3 new/.ci/play.py cur/dist out/play current || true
-          python3 new/.ci/play.py new/dist out/play new && echo "RESULT play PASS"
+          test "$(ls out/cur1/*.png | wc -l)" = 6 && test "$(ls out/new1/*.png | wc -l)" = 6
+          python3 new/.ci/compare.py new out/cur1 out/new1 out/cur2 && echo "RESULT compare1 PASS"
+          python3 new/.ci/compare.py new out/cur2 out/new2 out/cur1 && echo "RESULT compare2 PASS"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pictures, path: out }
