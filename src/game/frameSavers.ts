@@ -65,6 +65,34 @@ function shaderTraits(mesh: THREE.Mesh): number {
   );
 }
 
+function isDrawn(object: THREE.Object3D): boolean {
+  return (object as THREE.Mesh).isMesh || (object as THREE.Points).isPoints || (object as THREE.Line).isLine || (object as THREE.Sprite).isSprite;
+}
+
+/** The scene with only a few of its things in it, but the same light, so they are drawn by the same shaders. */
+class SceneSlice extends THREE.Scene {
+  constructor(
+    private readonly whole: THREE.Scene,
+    private readonly lights: THREE.Object3D[]
+  ) {
+    super();
+    this.matrixWorldAutoUpdate = false;
+  }
+
+  public show(items: THREE.Object3D[], sky: boolean): void {
+    const { whole } = this;
+    this.background = sky ? whole.background : null;
+    this.backgroundIntensity = whole.backgroundIntensity;
+    this.environment = whole.environment;
+    this.environmentIntensity = whole.environmentIntensity;
+    this.fog = whole.fog;
+    // Listed here without being added, which would take them out of the real scene
+    this.children = [...this.lights, ...items];
+  }
+}
+
+/** Milliseconds each picture may spend sending things to the graphics chip before the game starts. */
+const SENDING = 14;
 /** Milliseconds a frame may spend preparing shaders ahead of time. Most turn out to be ready already. */
 const BUDGET = 2.5;
 /** Seconds after the start at which to look for materials that arrived since, such as models that load late. */
@@ -81,6 +109,11 @@ export class ShaderWarmUp {
   /** When play began, or when the graphics settings last changed. */
   private since = 0;
   private first: 'waiting' | 'ready' | null = null;
+  private toStart: THREE.Object3D[] | null = null;
+  private started: Promise<unknown>[] = [];
+  /** What the first frame will draw and has not been handed to the graphics chip yet. */
+  private unsent: THREE.Object3D[] | null = null;
+  private sendable: SceneSlice | null = null;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -91,24 +124,100 @@ export class ShaderWarmUp {
   ) {}
 
   /**
-   * Ask before drawing the first frame. Starts every shader in view at once and answers false until they
-   * are ready, so the graphics chip works on them side by side and the page stays responsive.
+   * Ask before drawing the first frame. Starts every shader in view, a few each time it is asked, and answers
+   * false until they are ready, so the graphics chip works on them side by side and the page stays responsive.
    */
   public readyForFirstFrame(): boolean {
     if (this.first === null) {
       this.first = 'waiting';
-      const ready = (): void => {
-        this.first = 'ready';
-      };
-      this.scene.updateMatrixWorld();
-      this.camera.updateMatrixWorld();
-      const view = new THREE.Frustum().setFromProjectionMatrix(
-        new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
-      );
-      this.asDrawn(this.find(view), (batch) => this.renderer.compileAsync(batch, this.camera, this.scene)).then(ready, ready);
-      setTimeout(ready, 5_000);
+      this.toStart = this.find(this.view());
+    }
+    if (this.toStart) {
+      const until = performance.now() + SENDING;
+      while (this.toStart.length > 0 && performance.now() < until) {
+        this.started.push(this.asDrawn(this.toStart.splice(0, 2), (batch) => this.renderer.compileAsync(batch, this.camera, this.scene)));
+      }
+      if (this.toStart.length === 0) {
+        this.toStart = null;
+        const ready = (): void => {
+          this.first = 'ready';
+        };
+        Promise.all(this.started).then(ready, ready);
+        setTimeout(ready, 5_000);
+      }
     }
     return this.first === 'ready';
+  }
+
+  /**
+   * Ask after readyForFirstFrame(). Hands the shapes and pictures of the first frame to the graphics chip a
+   * few at a time, and answers true once that is done. Sent all at once, they stop the screen for a moment,
+   * and the loading film with it.
+   */
+  public sentForFirstFrame(): boolean {
+    if (!this.unsent) {
+      const view = this.view();
+      const [lights, items]: THREE.Object3D[][] = [[], []];
+      this.scene.traverseVisible((object) => {
+        if ((object as THREE.Light).isLight) lights.push(object);
+        else if (isDrawn(object) && (!object.frustumCulled || view.intersectsObject(object))) items.push(object);
+      });
+      this.unsent = items;
+      this.sendable = new SceneSlice(this.scene, lights);
+      // The sky first, by itself: it may be a photo that still has to be wrapped around the world
+      this.send([], true);
+      return false;
+    }
+    const until = performance.now() + SENDING;
+    while (this.unsent.length > 0 && performance.now() < until) this.send(this.unsent.splice(0, 6), false);
+    if (this.unsent.length > 0) return false;
+    this.sendable = null;
+    return true;
+  }
+
+  /** Draws a few things where nobody sees them, into a single pixel, which is what makes them ready. */
+  private send(items: THREE.Object3D[], sky: boolean): void {
+    const { renderer } = this;
+    const slice = this.sendable!;
+    slice.show(items, sky);
+    const target = this.target();
+    const before = renderer.getRenderTarget();
+    const shadows = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(target);
+    const oldTest = target ? target.scissorTest : renderer.getScissorTest();
+    const oldBox = target ? target.scissor.clone() : renderer.getScissor(new THREE.Vector4());
+    if (target) {
+      target.scissor.set(0, 0, 1, 1);
+      target.scissorTest = true;
+      renderer.setRenderTarget(target);
+    } else {
+      renderer.setScissor(0, 0, 1, 1);
+      renderer.setScissorTest(true);
+    }
+    try {
+      renderer.render(slice, this.camera);
+    } catch {
+      // They are sent when first drawn instead, as usual
+    } finally {
+      if (target) {
+        target.scissor.copy(oldBox);
+        target.scissorTest = oldTest;
+      } else {
+        renderer.setScissor(oldBox);
+        renderer.setScissorTest(oldTest);
+      }
+      renderer.setRenderTarget(before);
+      renderer.shadowMap.autoUpdate = shadows;
+    }
+  }
+
+  private view(): THREE.Frustum {
+    this.scene.updateMatrixWorld();
+    this.camera.updateMatrixWorld();
+    return new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
+    );
   }
 
   /** Call after each frame. Works through what is left, a little at a time. */

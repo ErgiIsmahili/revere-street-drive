@@ -14,6 +14,7 @@
     "verify:gps": "node scripts/verify-gps.mjs",
     "verify:houses": "node scripts/verify-houses.mjs",
     "fit:houses": "node scripts/fit-houses.mjs",
+    "verify:autopilot": "node scripts/verify-autopilot.mjs",
     "verify:play": "python3 scripts/smoke.py",
     "profile": "python3 scripts/profile-game.py",
     "verify:visual": "python3 scripts/golden-check.py",

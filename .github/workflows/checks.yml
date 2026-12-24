@@ -38,6 +38,8 @@ jobs:
         run: npm run verify:houses
       - name: GPS directions
         run: npm run verify:gps
+      - name: Autopilot
+        run: npm run verify:autopilot
       - name: Build
         run: npm run build
       - uses: actions/upload-artifact@v4

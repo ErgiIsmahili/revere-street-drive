@@ -1,6 +1,7 @@
-import { RoadData, getRoadLaneSpec } from '../data/revereCity';
+import type { RoadData } from '../data/revereCity';
 import type { WantedTurn } from './easyDriving';
 import { StreetNetwork, StreetRoute, headingOf, wrapAngle } from './streetNetwork';
+import { guideLane } from './trafficStreets';
 
 /**
  * GPS guidance: the way to a place, how far along it the car is, what the next turn is, and when to look for
@@ -76,14 +77,6 @@ export function sayDistance(meters: number): string {
 
 const isCircle = (r: RoadData | undefined) => Boolean(r?.ow && /\bCircle$/.test(r.n));
 const nth = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
-
-/** How far right of the middle of the street the car drives, so the line on the road is in its lane. */
-function laneOffset(road: RoadData | undefined): number {
-  if (!road) return 0;
-  const s = getRoadLaneSpec(road);
-  if (s.oneWay) return 0;
-  return s.hasCurbParking ? s.effW * 0.175 : s.lanes >= 4 ? s.effW * 0.24 : Math.min(2.4, s.effW * 0.23);
-}
 
 export class GpsGuide {
   public place: GpsPlace | null = null;
@@ -221,6 +214,20 @@ export class GpsGuide {
       distance: Math.max(0, turn.at - this.along),
       then: next && next.kind !== 'arrive' && next.at - turn.at < THEN_WITHIN ? next : null,
     };
+  }
+
+  /** A spot in the car's lane a little way along the route, and the way the road runs there. */
+  public laneAhead(meters: number): { x: number; z: number; heading: number } | null {
+    const line = { x: new Float32Array(12), z: new Float32Array(12), s: new Float32Array(12) };
+    const n = this.lineAhead(line, 3, 3, meters + 12);
+    if (n < 3) return null;
+    const i = Math.min(n - 2, Math.round(meters / 3) + 1);
+    return { x: line.x[i], z: line.z[i], heading: headingOf(line.x[i + 1] - line.x[i], line.z[i + 1] - line.z[i]) };
+  }
+
+  /** The street this far along the route (m); -1 for a turnaround at the edge of the map. */
+  public roadAt(meters: number): number {
+    return this.route ? this.route.roads[this.spotAt(meters, this.step).i] : -1;
   }
 
   /** The spot this far along the route (m). */
@@ -367,6 +374,7 @@ export class GpsGuide {
     const n = Math.min(out.x.length, Math.floor((to - from) / spacing) + 1);
     if (n < 3) return 0;
     const off = new Float32Array(n);
+    const lane = (road: number) => (this.roads[road] ? guideLane(this.roads[road]) : 0);
     let hint = this.step;
     for (let i = 0; i < n; i++) {
       out.s[i] = from + i * spacing;
@@ -374,7 +382,7 @@ export class GpsGuide {
       hint = p.i;
       out.x[i] = p.x;
       out.z[i] = p.z;
-      off[i] = laneOffset(this.roads[this.route.roads[p.i]]);
+      off[i] = lane(this.route.roads[p.i]);
     }
     const smooth = (v: Float32Array, times: number) => {
       const was = new Float32Array(n);
