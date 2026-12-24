@@ -46,8 +46,15 @@ export class SpatialColliderGrid {
   private cellSize = 32;
   private cells = new Map<number, BuildingCollider[]>();
   private barrierCells = new Map<number, BarrierSegment[]>();
+  /** Says whether a circle touches ground where nothing else may be put, such as a playground. */
+  private keepOut: ((x: number, z: number, radius: number) => boolean) | null = null;
   private queryStamp = 0;
   private result: CircleCollisionResult = { x: 0, z: 0, hit: false, nx: 0, nz: 0 };
+
+  /** Keeps parked cars, trees, poles and the like off some ground. People and cars can still go there. */
+  public setKeepOut(test: (x: number, z: number, radius: number) => boolean): void {
+    this.keepOut = test;
+  }
 
   public add(col: BuildingCollider): void {
     col._stamp = 0;
@@ -119,10 +126,11 @@ export class SpatialColliderGrid {
   }
 
   /**
-   * Whether a circle touches any building or barrier. The quick form of `resolveCircle`, for placing things:
+   * Whether a circle touches any building, barrier or ground kept clear. The quick form of `resolveCircle`, for placing things:
    * it only looks at the map squares under the circle and stops at the first thing it finds.
    */
   public touches(x: number, z: number, radius: number): boolean {
+    if (this.keepOut?.(x, z, radius)) return true;
     const size = this.cellSize;
     const rSq = radius * radius;
     for (let cx = Math.floor((x - radius) / size); cx <= Math.floor((x + radius) / size); cx++) {

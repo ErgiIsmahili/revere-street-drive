@@ -60,6 +60,7 @@ import {
   isHeroLandmarkFootprint,
   isWalkablePlazaCanopyFootprint,
 } from './heroLandmarks';
+import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, SCHOOLYARD_TREES } from './playgrounds';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
@@ -4545,7 +4546,8 @@ function buildAuditedFencesAndBarriers(
 
   for (const f of fences) {
     const pts = f.p;
-    if (pts.length < 2) continue;
+    // Playgrounds draw their own fence, with gates
+    if (pts.length < 2 || isPlaygroundFence(pts)) continue;
     const kind = f.k;
     const h = Math.max(0.75, f.h || 2.0);
     const postSpacing = kind === 5 ? 2.8 : kind === 3 ? 3.2 : 3.8;
@@ -4570,6 +4572,8 @@ function buildAuditedFencesAndBarriers(
       ) {
         continue;
       }
+
+      if ((kind === 0 || kind === 1) && cutsPlayground(ax, az, bx, bz)) continue;
 
       // Keep MBTA Blue Line double tracks and all 4 station platforms clear of misaligned OSM corridor fences
       if (isInsideRailEnvelope && (isInsideRailEnvelope(mx, mz) || isInsideRailEnvelope(ax, az) || isInsideRailEnvelope(bx, bz))) {
@@ -5296,6 +5300,8 @@ export async function buildRevereWorld(
   const stoopStoneBuf = createBuffers(false);
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
+  // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
+  collider.setKeepOut(isInsidePlayground);
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 
@@ -5661,6 +5667,7 @@ export async function buildRevereWorld(
     maxDist: 560,
     shadowDist: 105,
   });
+  const playgrounds = buildPlaygrounds(group, chunkMgr, collider, drawnGround, roadWetnessUniform, windTimeUniform);
 
   await nextPaint();
   const blueLine = new BlueLineSystem(group, roadGrid, collider, chunkMgr, lampGlowMaterial);
@@ -5715,6 +5722,8 @@ export async function buildRevereWorld(
         return t.y + 0.095;
       }
     }
+    const playY = playgrounds.surfaceY(x, z);
+    if (playY !== null) return playY;
     const ground = getTerrainHeight(x, z);
     const wade = wadeDepth(x, z, ground);
     if (wade > 0) return ground - wade;
@@ -5743,7 +5752,7 @@ export async function buildRevereWorld(
     isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
-  const trees = mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1));
+  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1)), ...SCHOOLYARD_TREES];
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   const farFiles = await farLoading;
   const farTowns = farFiles && buildFarTowns(farFiles, group, chunkMgr, collider, oceanShader.material, { houses: new Set([...houses, ...blocks]), trees });
