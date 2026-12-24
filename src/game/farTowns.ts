@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { getTerrainHeight } from '../data/elevation';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { SEA_LEVEL } from '../data/water';
-import { buildSkyline, buildTobinBridge } from './farSkyline';
+import { buildHeadlands, buildSkyline, buildTobinBridge } from './farSkyline';
 import { isPhoneMode } from './phoneMode';
 import type { SpatialChunkManager } from './spatialChunks';
 import type { SpatialColliderGrid } from './spatialGrid';
@@ -647,7 +647,19 @@ export function buildFarTowns(
   buildBuildings(near, group, chunkMgr, buildingMaterial(night, haze, all), 700);
   buildTanks(tanks, group, haze);
 
-  buildSkyline(group, haze, night);
+  buildSkyline(group, { haze, night });
+  buildHeadlands(
+    group,
+    { haze, night },
+    (x, z) => {
+      const [i, j] = [Math.floor(((x - PICTURE.x) / PICTURE.w) * picture.w), Math.floor(((z - PICTURE.z) / PICTURE.d) * picture.h)];
+      const k = (Math.min(picture.h - 1, Math.max(0, j)) * picture.w + Math.min(picture.w - 1, Math.max(0, i))) * 4;
+      const { data } = picture;
+      if (isColor(data, k, WATER_RGB)) return null;
+      return { y: Math.max(1, height(x, z)) + (isColor(data, k, WOODS_RGB) ? 8 : 0), color: (data[k] << 16) | (data[k + 1] << 8) | data[k + 2] };
+    },
+    near.map((b) => ({ x: b.x, z: b.z, w: b.length, d: b.width, turn: b.angle, top: b.y + b.height + (b.kind < 2 ? 1.5 : 0), low: b.y - 3, color: HOUSE_WALLS[Math.floor(hash(b.x + b.z) * HOUSE_WALLS.length)] }))
+  );
   buildTobinBridge(group, (m) => {
     m.onBeforeCompile = (shader) => hazy(shader, haze);
   });

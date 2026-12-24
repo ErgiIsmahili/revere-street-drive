@@ -170,13 +170,14 @@ Lynn, Saugus, Malden, Everett, Chelsea, East Boston, Winthrop and Nahant used to
 | Boston skyline: where 37 towers stand and how tall they are | Wikipedia, "List of tallest buildings in Boston" |
 | Tobin Bridge: its line over the Mystic River | MassGIS land use |
 
-Typical rather than surveyed: windows, wall and roof colors, roof shapes, where each tree stands within the woods. Sheds and very small buildings are left out, more of them farther away. Backdrop buildings inside the drivable map are solid. The Boston towers' widths and colors, the lower blocks between them, and the Tobin Bridge's height and steelwork are typical too. There are no street lights, traffic or road markings out there.
+Typical rather than surveyed: windows, wall and roof colors, roof shapes, where each tree stands within the woods. Sheds and very small buildings are left out, more of them farther away. Backdrop buildings inside the drivable map are solid. The Boston towers' widths and colors, the lower blocks between them, and the Tobin Bridge's height and steelwork are typical too. Nahant, Winthrop, Lynn and Boston stay visible across the water past the usual drawing distance, in haze. There are no street lights, traffic or road markings out there.
 
 | Side | Done |
 | --- | --- |
 | North: Lynn and Saugus | yes |
 | West: Malden and Everett | yes |
 | Southwest: Chelsea, East Boston and the Boston skyline | yes |
+| East: Winthrop and Nahant | yes |
 
 ## Landmark Photo Audit
 
