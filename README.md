@@ -30,6 +30,7 @@ Slower ones run when the commit message asks:
 - `[compare]`: pictures of 16 spots (desktop on High, phone on Low) against the version of `main` the branch started from. Use it to show that a cleanup or speed-up did not change the look.
 - `[profile]`: where the time goes while loading and driving, by function (`npm run profile`).
 - `[visual]`: the saved reference pictures in `tests/golden` (`npm run verify:visual`).
+- `[spots]`: pictures of any place, one `spot: name x z yaw` line each, written into the log (`scripts/spot-pictures.py`, read back with `scripts/read-pictures.py`).
 
 ## Attribution
 - Aerial Imagery & Property Parcels: MassGIS 2023 (Public Domain)
