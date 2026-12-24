@@ -50,6 +50,8 @@ const SAMPLE_STEP = 4;
 const MAX_SAMPLES = 56;
 const CELL = 40;
 const CAR_HALF_WIDTH = 1.0;
+/** How far down a street to look to see which way it leads (m). */
+const LOOK_DOWN = 20;
 
 const cellKey = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
 const nodeKey = (p: [number, number]) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
@@ -99,6 +101,14 @@ interface PlannedTurn {
   inHeading: number;
 }
 
+/** The next turn the GPS wants: at which point, to which side, and which way the street there leads. */
+export interface WantedTurn {
+  x: number;
+  z: number;
+  side: 1 | -1;
+  heading: number;
+}
+
 /** Lane centers used by the game's own traffic (traffic.ts), so guided cars line up with it. */
 function laneCenters(road: RoadData): number[] {
   const s = getRoadLaneSpec(road);
@@ -138,6 +148,8 @@ export class RoadGuide {
   private ends = false;
   private endDist = Infinity;
   private turn: PlannedTurn | null = null;
+  /** With the GPS on, holding the wheel to the side it asked for takes the street it means, not one just before. */
+  public wanted: WantedTurn | null = null;
   /** The driver asked for this turn (as opposed to the end of a street), so take it briskly. */
   private quick = false;
 
@@ -272,6 +284,9 @@ export class RoadGuide {
     if (!links) return null;
     let best = 1.15; // about 65 degrees: anything sharper is a real turn, and that is the driver's call
     let found: RoadLink | null = null;
+    let against = 1.15;
+    let wrongWay: RoadLink | null = null;
+    let legal = false; // there is some street here that may be taken, however sharp the turn
     const name = this.roads[road].name;
     for (const l of links) {
       if (l.road === road && l.idx === atIdx && this.roads[road].pts.length > 1) {
@@ -285,16 +300,50 @@ export class RoadGuide {
         const a = r.pts[l.idx];
         const b = r.pts[n];
         const ang = Math.abs(wrap(headingOf(b[0] - a[0], b[1] - a[1]) - heading));
-        let cost = ang;
-        if (name && r.name === name) cost -= 0.3;
-        if (r.oneWay && dir === -1) cost += 0.6;
-        if (ang < 1.6 && cost < best) {
+        const cost = ang - (name && r.name === name ? 0.3 : 0);
+        const wrong = r.oneWay && dir === -1;
+        if (!wrong && l.road !== road && ang < 2.2) legal = true;
+        if (ang >= 1.6 || cost >= (wrong ? against : best)) continue;
+        if (wrong) {
+          against = cost;
+          wrongWay = { road: l.road, idx: l.idx, dir };
+        } else {
           best = cost;
           found = { road: l.road, idx: l.idx, dir };
         }
       }
     }
-    return found;
+    // The wrong way down a one-way street only where the map leaves nothing else
+    return found ?? (legal ? null : wrongWay);
+  }
+
+  /**
+   * Which way a street leads from a point, looking a little way down it. Exits often leave so gently that their
+   * first few meters run the same way as the street they leave.
+   */
+  private leads(road: number, idx: number, dir: 1 | -1): number {
+    const [x, z] = this.roads[road].pts[idx];
+    let to = this.roads[road].pts[idx + dir];
+    let left = LOOK_DOWN;
+    for (let guard = 0; guard < 24; guard++) {
+      const pts = this.roads[road].pts;
+      const a = pts[idx];
+      const b = pts[idx + dir];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len >= left) {
+        const t = left / len;
+        to = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        break;
+      }
+      left -= len;
+      to = b;
+      idx += dir;
+      if (idx + dir >= 0 && idx + dir < pts.length) continue;
+      const nx = this.nextRoad(road, idx, headingOf(b[0] - a[0], b[1] - a[1]));
+      if (!nx) break;
+      ({ road, idx, dir } = nx);
+    }
+    return headingOf(to[0] - x, to[1] - z);
   }
 
   /** The easiest legal way on from the end of a street: wide streets and gentle turns first. */
@@ -543,19 +592,15 @@ export class RoadGuide {
     // About two and a half seconds ahead at any speed, and less when creeping along looking for a driveway
     const reach = Math.max(0, speed * speed - T.cornerSpeed * T.cornerSpeed) / (2 * T.turnBrake) + speed * 2 + clamp(speed - 5, 0, 8);
     let inHeading = h;
+    const wanted = this.wanted && this.wanted.side === side && Math.hypot(this.wanted.x - x, this.wanted.z - z) < reach ? this.wanted : null;
     for (let guard = 0; guard < 60 && gone < reach; guard++) {
-      if (gone > -4.5) {
+      const isWanted = wanted !== null && Math.hypot(wanted.x - r.pts[i][0], wanted.z - r.pts[i][1]) < 0.5;
+      if (gone > -4.5 && (!wanted || isWanted)) {
         const links = this.nodes.get(nodeKey(r.pts[i]));
         if (links && links.length > 1) {
-          const on = i + dir >= 0 && i + dir < r.pts.length ? r.pts[i + dir] : null;
-          const cont = on
-            ? headingOf(on[0] - r.pts[i][0], on[1] - r.pts[i][1])
-            : (() => {
-                const nx = this.nextRoad(road, i, inHeading);
-                if (!nx) return inHeading;
-                const q = this.roads[nx.road];
-                return headingOf(q.pts[nx.idx + nx.dir][0] - q.pts[nx.idx][0], q.pts[nx.idx + nx.dir][1] - q.pts[nx.idx][1]);
-              })();
+          // Where the car would go if left alone
+          const stays = i + dir >= 0 && i + dir < r.pts.length ? { road, idx: i, dir } : this.nextRoad(road, i, inHeading);
+          const cont = stays ? this.leads(stays.road, stays.idx, stays.dir) : inHeading;
           let best = Infinity;
           let found: PlannedTurn | null = null;
           for (const l of links) {
@@ -564,9 +609,14 @@ export class RoadGuide {
               const n = l.idx + d;
               if (n < 0 || n >= q.pts.length || (q.oneWay && d === -1)) continue;
               if (l.road === road && d === dir && l.idx === i) continue;
+              if (stays && l.road === stays.road && l.idx === stays.idx && d === stays.dir) continue;
               const lh = headingOf(q.pts[n][0] - q.pts[l.idx][0], q.pts[n][1] - q.pts[l.idx][1]);
               const swing = wrap(lh - inHeading) * side;
-              if (wrap(lh - cont) * side < 0.2 || swing < 0.12 || swing > 2.2) continue;
+              // What counts is that it leaves the way the car would go by itself, toward the side being held. The
+              // exit of a rotary runs straight on while the circle bends away, so it need not turn that way itself.
+              if (isWanted) {
+                if (Math.abs(wrap(lh - wanted.heading)) > 0.05) continue;
+              } else if (wrap(this.leads(l.road, l.idx, d) - cont) * side < 0.15 || swing < -0.6 || swing > 2.2) continue;
               // Sharp turns have to be slowed for; gentle ramps do not
               const need = swing < 0.6 ? 0 : (speed * speed - T.cornerSpeed * T.cornerSpeed) / (2 * T.turnBrake);
               if (gone + 10 < need) continue;
