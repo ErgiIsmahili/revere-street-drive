@@ -111,6 +111,16 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     picture(page, f"{name}-street-car")
     page.evaluate("() => document.querySelector('#car-picker [data-car=ferrari458]').click()")
     frames(page, 2)
+    # Starting a race on foot should put you in the car at the start line
+    page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); }")
+    frames(page, 2)
+    page.evaluate("() => document.getElementById('btn-mode-run').click()")
+    frames(page, 2)
+    here = position(page)
+    beach = (abs(here["x"] - a["x"]) + abs(here["z"] - a["z"])) < 30
+    check(not here["onFoot"] and beach, "a race started on foot begins in the car")
+    page.evaluate("() => document.getElementById('btn-mode-roam').click()")
+
     for t_ in ("golden", "night", "day"):
         page.evaluate("t => __revereBench.setTimeOfDay(t)", t_)
         frames(page, 3)

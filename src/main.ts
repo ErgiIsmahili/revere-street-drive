@@ -28,7 +28,7 @@ import { LivingWorldSystem } from './game/livingWorld';
 import { WeatherMode, WeatherSystem } from './game/weather';
 import { BenchCameraPose, BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CameraTargetOverride, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
-import { InputManager } from './game/inputManager';
+import { InputManager, isShortcut } from './game/inputManager';
 import {
   QUALITY_PRESETS,
   QualityLevel,
@@ -696,20 +696,31 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  /** Moves the player to the driver's seat somewhere else, off the train or a court if need be. */
+  const jumpTo = (stop: { x: number; z: number; heading: number }) => {
+    if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
+    if (player.active) {
+      player.enterCar();
+      tennis.exitCourt();
+      hoopsHud.classList.add('hidden');
+      tennisHud.classList.add('hidden');
+      syncOnFootUi(false, false);
+    }
+    car.teleport(stop.x, stop.z, stop.heading);
+    cameraRig.snapTo(stop.x, stop.z, stop.heading);
+    npcs.initAround(stop.x, stop.z);
+    world.update(0, 0, stop.x, stop.z);
+  };
+
   const setGameMode = (mode: GameMode) => {
     gameMode = mode;
     btnRoam.classList.toggle('active', mode === 'roam');
     btnRun.classList.toggle('active', mode === 'run');
     if (mode === 'run') {
-      if (world.blueLine.isRiding) {
-        world.blueLine.forceExitSilent();
-        player.enterCar();
-        syncOnFootUi(false, false);
-      }
       cpIndex = 1;
       runTimer = 0;
       runScore = 0;
-      car.teleport(runCourse[0].x, runCourse[0].z, runCourse[0].heading);
+      jumpTo(runCourse[0]);
       world.checkpointMesh.position.set(
         runCourse[cpIndex].x,
         getTerrainHeight(runCourse[cpIndex].x, runCourse[cpIndex].z),
@@ -869,20 +880,7 @@ async function bootstrap(): Promise<void> {
     btn.className = 'travel-item';
     btn.innerHTML = `<span class="travel-item-title">${lm.name}</span><span class="travel-item-sub">${lm.blurb}</span>`;
     btn.addEventListener('click', () => {
-      if (world.blueLine.isRiding) {
-        world.blueLine.forceExitSilent();
-      }
-      if (player.active) {
-        player.enterCar();
-        tennis.exitCourt();
-        hoopsHud.classList.add('hidden');
-        tennisHud.classList.add('hidden');
-        syncOnFootUi(false, false);
-      }
-      car.teleport(lm.x, lm.z, lm.heading);
-      cameraRig.snapTo(lm.x, lm.z, lm.heading);
-      npcs.initAround(lm.x, lm.z);
-      world.update(0, 0, lm.x, lm.z);
+      jumpTo(lm);
       streetEl.textContent = lm.name;
       districtEl.textContent = lm.district;
       travelPanel.classList.add('hidden');
@@ -969,6 +967,8 @@ async function bootstrap(): Promise<void> {
     });
   });
 
+  document.addEventListener('visibilitychange', () => audio.setPageHidden(document.hidden));
+
   btnAudio.addEventListener('click', () => {
     const on = audio.toggle();
     btnAudio.textContent = on ? '🔊' : '🔇';
@@ -997,7 +997,7 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyF' && !e.repeat) {
+    if (e.code === 'KeyF' && !e.repeat && !isShortcut(e)) {
       const next = audio.cycleRadioStation();
       syncRadioUi(next);
       showToast(`📻 ${RADIO_LABELS[next]}`, 2.0);
@@ -1060,6 +1060,7 @@ async function bootstrap(): Promise<void> {
       } else {
         disposeComposer();
       }
+      shaders.startOver();
       syncReflections();
       showToast(bloomEnabled ? 'PS5 Post-FX & Bloom ON' : 'Bloom OFF', 1.6);
     }

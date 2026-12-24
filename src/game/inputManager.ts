@@ -14,6 +14,11 @@ export interface InputActions {
   onTouchReset: () => void;
 }
 
+/** Browser and system shortcuts such as Cmd+R, which are not meant for the game. */
+export function isShortcut(e: KeyboardEvent): boolean {
+  return e.ctrlKey || e.metaKey || e.altKey;
+}
+
 /**
  * Unified keyboard + multi-touch input manager for driving, walking, basketball, and tennis.
  */
@@ -42,6 +47,8 @@ export class InputManager {
     };
 
     window.addEventListener('keydown', (e) => {
+      // Letting go of a key while Cmd is down goes unreported on a Mac, so it would also stay stuck
+      if (isShortcut(e)) return;
       if (
         e.code === 'ArrowUp' ||
         e.code === 'ArrowDown' ||

@@ -51,12 +51,14 @@ export class DrivingAudio {
     return next;
   }
 
+  private pageHidden = false;
+
   private syncRadioTimer(): void {
     if (this.radioInterval !== null) {
       window.clearInterval(this.radioInterval);
       this.radioInterval = null;
     }
-    if (!this.enabled || this.radioStation === 'off') return;
+    if (!this.enabled || this.pageHidden || this.radioStation === 'off') return;
     const stepMs = this.radioStation === 'lofi' ? 290 : this.radioStation === 'beats' ? 215 : 235;
     this.radioInterval = window.setInterval(() => this.playRadioStep(), stepMs);
   }
@@ -150,6 +152,16 @@ export class DrivingAudio {
         s.stop(now + 0.13);
       }
     }
+  }
+
+  /** Goes quiet while the page is in the background, and picks up again after. */
+  public setPageHidden(hidden: boolean): void {
+    this.pageHidden = hidden;
+    this.syncRadioTimer();
+    if (!this.ctx || !this.enabled) return;
+    (hidden ? this.ctx.suspend() : this.ctx.resume()).catch(() => {
+      // Some phones only bring sound back after a tap on the sound button
+    });
   }
 
   public toggle(): boolean {
