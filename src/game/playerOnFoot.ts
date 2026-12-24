@@ -506,8 +506,11 @@ export class PlayerOnFoot {
       'athlete_male',
       1.88,
       { jerseyHex: '#1d4ed8', number: '13', accentHex: '#facc15', shortsHex: '#1e3a8a', hideGlasses: true },
-      this.body
+      this.body,
+      'hooper',
+      'hooper_street'
     );
+    this.humanActor.wearKit(false);
     this.root.add(this.humanActor.container);
     scene.add(this.root);
 
@@ -674,6 +677,7 @@ export class PlayerOnFoot {
 
   public setBasketballSuppressed(suppressed: boolean): void {
     this.suppressBasketball = suppressed;
+    if (suppressed) this.humanActor.wearKit(true); // on a tennis court
     if (suppressed && this.activeCourt) {
       this.ballMesh.visible = false;
       this.ballShadow.visible = false;
@@ -714,6 +718,7 @@ export class PlayerOnFoot {
     this.root.position.set(this.x, this.y, this.z);
     this.root.rotation.y = -this.heading;
     this.detectCourtAndBall(true);
+    this.dressForPlace();
   }
 
   public enterCar(): void {
@@ -732,6 +737,8 @@ export class PlayerOnFoot {
     this.activeShot = null;
     this.dunkAnim = null;
     this.activeCourt = null;
+    this.suppressBasketball = false;
+    this.humanActor.wearKit(false);
     this.hideShotVisuals();
   }
 
@@ -1029,6 +1036,11 @@ export class PlayerOnFoot {
       ? 54.5
       : 56.5;
     return this.courtCamOverride;
+  }
+
+  /** Jersey and shorts on a basketball or tennis court, a hoodie and jeans everywhere else. */
+  private dressForPlace(): void {
+    this.humanActor.wearKit(Boolean(this.activeCourt) || this.suppressBasketball);
   }
 
   private detectCourtAndBall(justEntered: boolean): void {
@@ -2316,6 +2328,7 @@ export class PlayerOnFoot {
 
     // Detect if player stepped onto or left any of Revere's 13 basketball courts
     this.detectCourtAndBall(false);
+    this.dressForPlace();
 
     // 2. Shoot / Fadeaway / Layup / Dunk / Block Swat / Jump logic
     const shootJustPressed = inputs.shoot && !this.prevShootInput;
