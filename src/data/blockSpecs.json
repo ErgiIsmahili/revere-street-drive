@@ -36,6 +36,10 @@
 {"at":[-976.4,2723.3],"kind":"tank"},
 {"at":[-785.4,2760.9],"kind":"tank"},
 {"at":[-866.6,2791.3],"kind":"tank"},
-{"at":[-988.1,2439.3],"kind":"tank"}
+{"at":[-988.1,2439.3],"kind":"tank"},
+{"at":[116.8,2479.8],"kind":"modern","floors":8,"wall":"#c9ccce","wall2":"#5b5f66","balconies":true},
+{"at":[50.7,2459.6],"kind":"modern","floors":6,"wall":"#b9a58c","wall2":"#6b7178"},
+{"at":[51.1,2608.0],"kind":"modern","floors":5,"wall":"#8d939a","wall2":"#d8d5cc","balconies":false},
+{"at":[1429.1,-1228.1],"kind":"modern","floors":7,"wall":"#d9dbdc","wall2":"#6b7178","balconies":true}
 ]
 }
