@@ -128,7 +128,7 @@ export function upgradeInstancedGltfProp(
   parent: THREE.Group,
   fallbackMeshes: THREE.Object3D[],
   chunkMgr?: SpatialChunkManager,
-  chunkOptions?: { chunkSize?: number; maxDist?: number }
+  chunkOptions?: { chunkSize?: number; maxDist?: number; /** Leaves out parts whose name matches, for files that hold several versions. */ skip?: RegExp }
 ): void {
   if (isFileProtocol || placements.length === 0) return;
 
@@ -136,6 +136,7 @@ export function upgradeInstancedGltfProp(
     url,
     (gltf) => {
       const root = gltf.scene;
+      if (chunkOptions?.skip) for (const child of [...root.children]) if (chunkOptions.skip.test(child.name)) root.remove(child);
       root.updateMatrixWorld(true);
 
       const box = new THREE.Box3().setFromObject(root);

@@ -12,6 +12,7 @@ import {
 import { upgradeTextureFromUrl } from './externalModels';
 import { createUrbanGroundTexture } from './textures';
 import { getTerrainHeight } from '../data/elevation';
+import { lotsReady } from './revereLots';
 
 export interface ParkingLotData {
   p: [number, number][];
@@ -350,7 +351,7 @@ export function buildRevereParkingLots(
   // 1. Add all 99 real OpenStreetMap surface parking polygons
   for (const raw of REVERE_PARKING_LOTS) {
     const lot = makeIndexedLot(raw.p, raw.n);
-    if (lot) lots.push(lot);
+    if (lot && !lotsReady((lot.minX + lot.maxX) / 2, (lot.minZ + lot.maxZ) / 2)) lots.push(lot);
   }
 
   // 2. Detect unmapped commercial/civic/retail empty spaces adjacent to major commercial buildings
@@ -371,7 +372,7 @@ export function buildRevereParkingLots(
     const arch = b.a ?? 3;
     const isCommercial =
       arch === 1 || arch === 8 || arch === 9 || Boolean(b.bk) || Boolean(b.tn && b.tn.length > 0);
-    if (!isCommercial || !b.ob) continue;
+    if (!isCommercial || !b.ob || lotsReady(b.ob[0], b.ob[1])) continue;
 
     const [bcx, bcz, ux, uz, halfLen, halfWid] = b.ob;
     if (Math.max(halfLen, halfWid) < 6.5) continue;
