@@ -7,6 +7,7 @@ import {
   getEffectiveRoadWidth,
   getRoadSidewalkSpec,
   getSegmentSidewalkWidths,
+  getStreetRecord,
 } from '../data/revereCity';
 import { RiggedHumanActor, HumanVariant } from './humanCharacter';
 import { pedestrianLook, useOldPeople } from './people';
@@ -130,7 +131,8 @@ export class NpcSystem {
     // Strictly filter to audited sidewalk-eligible roads (NEVER highways, Route 1/1A/60, ramps, or rotaries!)
     this.roadList = REVERE_CITY.roads.filter((r) => {
       if (r.p.length < 2) return false;
-      if (!getRoadSidewalkSpec(r).hasSidewalk) return false;
+      // Side streets the state lists without sidewalks still have people walking along the edge
+      if (!getRoadSidewalkSpec(r).hasSidewalk && !(r.t === 2 && getStreetRecord(r))) return false;
       let len = 0;
       for (let i = 0; i < r.p.length - 1; i++) {
         len += Math.hypot(r.p[i + 1][0] - r.p[i][0], r.p[i + 1][1] - r.p[i][1]);

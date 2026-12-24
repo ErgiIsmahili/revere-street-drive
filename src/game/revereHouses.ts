@@ -5,6 +5,7 @@ import { getDistrictName, type BuildingData } from '../data/revereCity';
 import specsFile from '../data/houseSpecs.json';
 import factsFile from '../data/homeFacts.json';
 import { GeomBuffersLike, releaseGeometryCpuArraysOnUpload, SpatialChunkManager } from './spatialChunks';
+import { addDriveway } from './revereGround';
 
 /**
  * Revere's houses, modeled on the city assessor's street photos: narrow homes with the gable or
@@ -1413,7 +1414,13 @@ export class HouseBuilder {
     if (drive && R() < 0.8) {
       const [x0, x1] = drive > 0 ? [W + 0.15, W + 2.95] : [-W - 2.95, -W - 0.15];
       const back = clear(drive * (W + 1.55), -D * 0.6, 1.25) ? -D * 0.8 : D * 0.05;
-      slabOn(x0, back, x1, line, asphalt, 'asphalt', 0.05);
+      // Most driveways are asphalt of some age, the rest concrete, pavers or gravel
+      const pick = Math.abs(Math.sin(f.cx * 12.9898 + f.cz * 78.233) * 43758.5453) % 1;
+      const [color, cell]: [string, Cell] =
+        pick < 0.3 ? ['#4b4d50', 'asphalt'] : pick < 0.52 ? ['#6d6f71', 'asphalt'] : pick < 0.66 ? ['#38393b', 'asphalt']
+          : pick < 0.86 ? ['#b3afa6', 'concrete'] : pick < 0.94 ? ['#a58a78', 'brick'] : ['#a39a8a', 'concrete'];
+      slabOn(x0, back, x1, line + 0.35, rgb(color), cell, 0.05);
+      if (this.planning) addDriveway(...world((x0 + x1) / 2, line), 1.4);
       const at = Math.min(D + 0.3, line - 2.7);
       const carX = drive * (W + 1.55);
       if (R() < 0.45 && at - back > 2.2 && clear(carX, at, 1.05) && clear(carX, at - 1.7, 1.0)) {
