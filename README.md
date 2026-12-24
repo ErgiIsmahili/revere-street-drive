@@ -22,7 +22,7 @@ GitHub runs these on every push (`.github/workflows/checks.yml`):
 - `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the race, the train, night) and fails on any script or shader error. A second job does the same in Safari's engine, which every browser on an iPhone uses.
 
 Slower ones run when the commit message asks:
-- `[compare]`: pictures of 16 spots against the version of `main` the branch started from. Use it to show that a cleanup or speed-up did not change the look.
+- `[compare]`: pictures of 16 spots (desktop on High, phone on Low) against the version of `main` the branch started from. Use it to show that a cleanup or speed-up did not change the look.
 - `[profile]`: where the time goes while loading and driving, by function (`npm run profile`).
 - `[visual]`: the saved reference pictures in `tests/golden` (`npm run verify:visual`).
 

@@ -28,6 +28,8 @@ LANDMARKS = (
     "revere-beach-blvd point-of-pines wonderland shirley-ave beachmont city-hall library west-revere "
     "north-revere bell-circle hill-park-courts kellys-roast-beef suffolk-downs"
 ).split()
+# As most people play it
+QUALITY = {"desktop": "high", "phone": "low"}
 STREETS = {"tinted-1": (-766, -137, 0.5), "tinted-2": (700, 2923, 0.5), "hill": (-1829, 223, 2.0)}
 
 
@@ -37,7 +39,7 @@ def open_game(browser: Any, folder: Path, device: str) -> tuple[Any, list[str]]:
     page.set_default_timeout(240_000)
     page.add_init_script(SAME_RANDOM)
     errors = watch_errors(page)
-    page.goto(f"{serve(folder)}?bench=1&quality=low{query}")
+    page.goto(f"{serve(folder)}?bench=1&quality={QUALITY[device]}{query}")
     wait_ready(page)
     page.evaluate("() => __revereBench.setHudVisible(false)")
     # Let the models that load after the start arrive first
@@ -109,7 +111,7 @@ def main() -> int:
                 before, _ = open_game(browser, args.before, device)
                 a.update({name: shoot(before, name, 5) for name in again})
                 before.context.close()
-            print(f"\n{device}  ({time.monotonic() - t:.0f} s)")
+            print(f"\n{device}, {QUALITY[device]} quality  ({time.monotonic() - t:.0f} s)")
             for k in ("startupMs", "avgFrameMs", "drawCalls", "triangles", "geometries", "textures", "programs", "jsHeapMb"):
                 print(f"  {k:12} before {sa[k]:>10}   after {sb[k]:>10}")
             print(f"  errors       before {len(ea):>10}   after {len(eb):>10}")
