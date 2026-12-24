@@ -577,6 +577,8 @@ export function houseFrame(b: BuildingData): Frame | null {
 export class HouseBuilder {
   private f!: Frame;
   private y0 = 0;
+  /** Corners of the last house built, just under its roof edge. */
+  public corners: [number, number, number][] = [];
 
   constructor(
     public readonly wall: Buf,
@@ -963,6 +965,7 @@ export class HouseBuilder {
     const gambrel = spec.type === 'gambrel' || spec.type === 'mansard';
     const wallFloors = gambrel ? Math.max(1, spec.floors - 1) : spec.floors;
     const eave = raise + wallFloors * FLOOR + 0.12;
+    this.corners = [[-W + 0.1, D], [W - 0.1, D], [W - 0.1, -D], [-W + 0.1, -D]].map(([x, z]) => this.at([x, eave - 0.38, z + Math.sign(z) * 0.03]));
 
     // A raised ranch hangs its main floor over the lower level, with the door on a landing between the two
     const foyer = spec.foyer && raise > 1.4 && W > 2.6 ? spec.foyer : undefined;
@@ -1879,6 +1882,9 @@ export function isPavedYard(x: number, z: number): boolean {
   return false;
 }
 
+/** Corners just under the roof edge (x, y, z) where power and phone lines can reach a building. */
+export const wireCorners = new Map<BuildingData, [number, number, number][]>();
+
 /** Cars parked in driveways: x, z and heading. */
 export const drivewayCars: [number, number, number][] = [];
 
@@ -1963,6 +1969,7 @@ export function buildRevereHouses(
       const seed = (Math.round(frame.cx * 7.3) * 73856093) ^ (Math.round(frame.cz * 7.3) * 19349663) ^ ((b.c ?? 0) * 83492791);
       const spec = matched ?? inventSpec(b, frame.halfW, frame.halfD, seed);
       builder.build(frame, spec, site, seed ^ 0x5bd1e995);
+      wireCorners.set(b, builder.corners);
     }
     const [tx, tz] = key.split(',').map(Number);
     const add = (buf: Buf, mat: THREE.Material, maxDist: number, shadowDist: number): void => {

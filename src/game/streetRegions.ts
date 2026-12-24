@@ -15,6 +15,8 @@ const DONE = new Set<string>([
   'Suffolk Downs',
   'Point of Pines',
   'Oak Island · North Beach',
+  'West Revere · Northgate',
+  'North Revere · Rumney Marsh',
 ]);
 
 export const isRebuiltDistrict = (district: string): boolean => DONE.has(district);

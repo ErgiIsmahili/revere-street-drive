@@ -2020,6 +2020,9 @@ function buildTerrainGeometry(worldW: number, worldD: number): THREE.PlaneGeomet
   return geom;
 }
 
+/** Middle of each yellow pad on a corner ramp, which street furniture has to leave clear. */
+const cornerRamps: [number, number][] = [];
+
 function buildRoadsAndSidewalks(
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
@@ -2156,6 +2159,7 @@ function buildRoadsAndSidewalks(
     curbFaceBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
 
+  cornerRamps.length = 0;
   const pushTactilePad = (
     a0x: number,
     a0z: number,
@@ -2169,6 +2173,7 @@ function buildRoadsAndSidewalks(
     yB: number,
     side: 1 | -1
   ) => {
+    cornerRamps.push([(a0x + b1x) / 2, (a0z + b1z) / 2]);
     const base = tactileBuf.positions.length / 3;
     const lift = 0.014;
     const ya0 = getTerrainHeight(a0x, a0z) + yA + lift;
@@ -4104,7 +4109,7 @@ function buildStreetlights(
     }
   }
 
-  const { lights: woodenPoleLights } = buildUtilityPoles(parent, hasStreetDetail, roadGrid, collider, chunkMgr, lampGlowMaterial);
+  const { lights: woodenPoleLights } = buildUtilityPoles(parent, hasStreetDetail, roadGrid, collider, chunkMgr, lampGlowMaterial, cornerRamps);
 
   const lampPoolMat = new THREE.MeshBasicMaterial({
     map: createRadialGradientTexture(

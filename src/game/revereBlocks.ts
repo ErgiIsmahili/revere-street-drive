@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { getFootprintElevationRange } from '../data/elevation';
-import { pick, rand, recordFor, rgb, type HouseBuilder, type HouseSite } from './revereHouses';
+import { pick, rand, recordFor, rgb, wireCorners, type HouseBuilder, type HouseSite } from './revereHouses';
 import blocksFile from '../data/blockSpecs.json';
 
 type Rgb = [number, number, number];
@@ -256,6 +256,7 @@ export function drawBlock(h: HouseBuilder, b: BuildingData, site: HouseSite, see
   const low = ground.minY - y0 - 0.4;
   const { base, top, stone, trim, wall, wall2 } = k;
   const body = k.siding ? h.wall : h.brick;
+  wireCorners.set(b, pts.map(([x, z]) => [x, y0 + top - 0.5, z]));
   const floorY = (i: number): number => (i === 0 ? base : base + k.ground + (i - 1) * k.floor);
 
   /** A band standing out from a stretch of wall: sill courses, cornices and signs. */
