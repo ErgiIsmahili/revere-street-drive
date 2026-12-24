@@ -76,7 +76,256 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* Loading & WebGL Fallback Overlay */
+/* Loading screen (public/loading/film.js) */
+@font-face {
+  font-family: "Overpass";
+  src: url("./assets/fonts/overpass-loading.woff") format("woff");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+.loading-film {
+  --film-back: #0b1119;
+  --film-accent: #ffb454;
+  --film-soft: #ffd9a6;
+  --film-shade: 7, 10, 16;
+  /* How far the finished picture still has to come in from the left */
+  --left: 100%;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: hidden;
+  background: var(--film-back);
+  color: #fff;
+  font-family: "Overpass", "Inter", "Segoe UI", sans-serif;
+  transition: opacity 0.7s ease;
+}
+
+.loading-film[data-look="sunset"] {
+  --film-back: #1b111d;
+  --film-accent: #ff9a5c;
+  --film-soft: #ffd3b0;
+  --film-shade: 20, 9, 18;
+}
+
+.loading-film[data-look="day"] {
+  --film-back: #1f5a9e;
+  --film-accent: #ffd23f;
+  --film-soft: #ffe48f;
+  --film-shade: 9, 30, 58;
+}
+
+/* Fills the window like the game's own camera: same height, more or less of the sides */
+.film-stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100vw, 213.34vh);
+  width: max(100dvw, 213.34dvh);
+  height: max(100vh, 46.875vw);
+  height: max(100dvh, 46.875dvw);
+  transform: translate(-50%, -50%);
+}
+
+.film-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.film-clip {
+  opacity: 0;
+}
+
+.film-clip.on {
+  opacity: 1;
+}
+
+.film-label {
+  position: absolute;
+  font-size: clamp(13px, 3.1vh, 30px);
+  line-height: 1;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #fff;
+  text-shadow: 0 0 8px rgb(var(--film-shade)), 0 0 8px rgb(var(--film-shade)), 0 0 3px rgb(var(--film-shade));
+  opacity: 0;
+  animation: film-label 0.6s ease 1.6s forwards;
+  transition: visibility 0s linear 0.3s;
+}
+
+.film-label:nth-of-type(n + 3) {
+  animation-delay: 2.3s;
+}
+
+@keyframes film-label {
+  to {
+    opacity: 1;
+  }
+}
+
+.loading-film:not([data-phase="map"]) .film-label {
+  animation: none;
+}
+
+/* The finished street slides in from the left while its picture stays put */
+.film-build {
+  overflow: hidden;
+  transform: translateX(calc(-1 * var(--left)));
+  transition: transform 0.9s cubic-bezier(0.3, 0, 0.3, 1);
+}
+
+.film-build .film-fill {
+  transform: translateX(var(--left));
+  transition: transform 0.9s cubic-bezier(0.3, 0, 0.3, 1);
+}
+
+.film-build::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 4px;
+  height: 80%;
+  background: linear-gradient(var(--film-accent) 72%, transparent);
+  box-shadow: 0 0 22px 3px var(--film-accent);
+}
+
+.loading-film:not([data-phase="build"]):not([data-phase="out"]) .film-build {
+  visibility: hidden;
+}
+
+.film-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 560px 540px at 0% 100%, rgba(var(--film-shade), 0.85), rgba(var(--film-shade), 0)),
+    radial-gradient(ellipse 640px 340px at 100% 100%, rgba(var(--film-shade), 0.78), rgba(var(--film-shade), 0)),
+    linear-gradient(rgba(var(--film-shade), 0) 60%, rgba(var(--film-shade), 0.8) 97%);
+  transition: opacity 0.4s ease;
+}
+
+.film-text {
+  position: absolute;
+  left: max(5vmin, env(safe-area-inset-left));
+  right: max(5vmin, env(safe-area-inset-right));
+  bottom: calc(max(6vmin, env(safe-area-inset-bottom)) + 12px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  transition: opacity 0.4s ease;
+}
+
+.film-title {
+  flex: none;
+}
+
+.film-title h1 {
+  margin: 0;
+  font-size: clamp(46px, 12.8vmin, 132px);
+  line-height: 0.86;
+  font-weight: 900;
+  letter-spacing: -0.035em;
+}
+
+.film-title p {
+  margin: 0.7em 0 0;
+  font-size: clamp(15px, 3.5vmin, 34px);
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--film-soft);
+  white-space: nowrap;
+}
+
+.film-progress {
+  max-width: 32ch;
+  text-align: right;
+}
+
+.film-percent {
+  font-size: clamp(38px, 10.4vmin, 108px);
+  line-height: 0.9;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.film-progress p {
+  margin: 0.6em 0 0;
+  min-height: 2.64em;
+  font-size: clamp(14px, 3.1vmin, 29px);
+  line-height: 1.32;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.film-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: max(8px, 1.6vmin);
+  background: rgba(255, 255, 255, 0.2);
+  transition: opacity 0.4s ease;
+}
+
+.film-bar > div {
+  height: 100%;
+  background: var(--film-accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.film-skip {
+  position: absolute;
+  top: max(20px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  min-width: 88px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: var(--radius-pill);
+  background: rgba(var(--film-shade), 0.6);
+  color: #fff;
+  font: 700 17px/1 "Overpass", "Inter", sans-serif;
+  cursor: pointer;
+  transition: opacity 0.3s ease;
+}
+
+.loading-film[data-phase="build"] .film-skip {
+  opacity: 0;
+}
+
+.loading-film[data-phase="out"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loading-film[data-phase="out"] :is(.film-text, .film-bar, .film-shade) {
+  opacity: 0;
+}
+
+@media (max-aspect-ratio: 1 / 1) {
+  .film-label {
+    display: none;
+  }
+
+  .film-progress {
+    max-width: 41vw;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .film-build,
+  .film-build .film-fill {
+    transition: none;
+  }
+}
+
+/* WebGL Fallback Overlay */
 .overlay-screen {
   position: fixed;
   inset: 0;
@@ -115,21 +364,6 @@ body,
   font-size: 14px;
   line-height: 1.5;
   color: var(--ink-muted);
-}
-
-.progress-track {
-  width: 100%;
-  height: 4px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.14);
-  overflow: hidden;
-}
-
-.progress-fill {
-  width: 12%;
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent), #f5c97a);
-  transition: width 0.25s ease;
 }
 
 /* Top Bar */

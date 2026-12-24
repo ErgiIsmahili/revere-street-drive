@@ -214,6 +214,23 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     return shots
 
 
+def loading_film(browser: Any, base: str, name: str) -> None:
+    """Opens the game the way a player does, and checks the loading screen hands over to it."""
+    print(f"\nloading screen, {name}")
+    device, query = DEVICES[name]
+    ctx = browser.new_context(**device)
+    page = ctx.new_page()
+    page.set_default_timeout(240_000)
+    errors = watch_errors(page)
+    page.goto(f"{base}?quality=low&time=night{query}")
+    check(page.evaluate("() => window.revereLoading?.timeOfDay") == "night", "the loading screen started")
+    page.wait_for_selector("#loading-overlay", state="hidden")
+    check(page.locator("#hud-topbar").is_visible(), "it gives way to the game")
+    check("Shawmut" in (page.locator("#street-name").text_content() or ""), "the car is on Shawmut Street")
+    check(not errors, "no script errors", " | ".join(errors[:4]))
+    ctx.close()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["desktop", "phone"])
@@ -227,6 +244,7 @@ def main() -> int:
         browser = launch(p, safari=args.safari)
         full = play(browser, base, "desktop") if args.only != "phone" else None
         phone = play(browser, base, "phone") if args.only != "desktop" else None
+        loading_film(browser, base, args.only or "desktop")
         browser.close()
     if full and phone:
         print("\nphone mode against the full version")

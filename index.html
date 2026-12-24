@@ -16,17 +16,34 @@
     <canvas id="revere-canvas" class="full-viewport" aria-label="3D driving view of Revere, Massachusetts"></canvas>
     <div class="cinematic-vignette" aria-hidden="true"></div>
 
-    <!-- Loading screen -->
-    <div id="loading-overlay" class="overlay-screen">
-      <div class="loading-card">
-        <p class="eyebrow">REVERE, MASSACHUSETTS · 42.41° N, 71.00° W</p>
-        <h1>Street Level · Revere</h1>
-        <p id="loading-status" class="loading-subtitle">Building Revere Beach, Point of Pines, Broadway &amp; Beachmont…</p>
-        <div class="progress-track">
-          <div id="loading-bar" class="progress-fill"></div>
+    <!-- Loading screen: run by public/loading/film.js, which starts before the game has downloaded -->
+    <div id="loading-overlay" class="loading-film" data-phase="map">
+      <div class="film-stage" aria-hidden="true">
+        <img id="film-base" class="film-fill" alt="" />
+        <video id="film-map" class="film-fill film-clip" muted playsinline preload="auto" disablepictureinpicture></video>
+        <span class="film-label" style="left: 46.35%; top: 65.8%">Broadway</span>
+        <span class="film-label" style="left: 63.4%; top: 61.9%">Revere Beach</span>
+        <span class="film-label" style="left: 60.4%; top: 77.2%">Beachmont</span>
+        <span class="film-label" style="left: 64.1%; top: 13.6%">Point of Pines</span>
+        <span class="film-label" style="left: 43.9%; top: 25.8%">Northgate</span>
+        <video id="film-dive" class="film-fill film-clip" muted playsinline preload="auto" disablepictureinpicture></video>
+        <div class="film-fill film-build"><img id="film-street" class="film-fill" alt="" /></div>
+      </div>
+      <div class="film-shade" aria-hidden="true"></div>
+      <div class="film-text">
+        <div class="film-title">
+          <h1>Street<br />Level</h1>
+          <p id="film-place">Revere, Massachusetts</p>
+        </div>
+        <div class="film-progress">
+          <div id="film-percent" class="film-percent">0%</div>
+          <p id="loading-status">Starting up…</p>
         </div>
       </div>
+      <div class="film-bar"><div id="loading-bar"></div></div>
+      <button id="film-skip" class="film-skip hidden" type="button">Skip</button>
     </div>
+    <script src="./loading/film.js"></script>
 
     <!-- WebGL fallback notice -->
     <div id="webgl-error" class="overlay-screen hidden" role="alert">
