@@ -7,6 +7,7 @@ import { BOARD_BOUNCE, BOARD_CONTACT_GAP, solveBankShot } from './bankShot';
 import { pickDribble, pickGuardStep, pickLocomotion } from './locomotion';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
 import { readBest, saveChoice } from './savedChoice';
+import { StrokeName, V3 } from './tennisStrokes';
 
 const _shotStartScratch = new THREE.Vector3();
 const _shotTargetScratch = new THREE.Vector3();
@@ -356,6 +357,9 @@ export class PlayerOnFoot {
     posePower?: number;
     poseSide?: 1 | -1;
     isFadeaway?: boolean;
+    stroke?: StrokeName;
+    strikePoint?: V3 | null;
+    stretch?: number;
   } | null = null;
 
   // Dynamic Court Camera state
@@ -644,6 +648,9 @@ export class PlayerOnFoot {
       posePower?: number;
       poseSide?: 1 | -1;
       isFadeaway?: boolean;
+      stroke?: StrokeName;
+      strikePoint?: V3 | null;
+      stretch?: number;
     } | null
   ): void {
     this.externalSportsPose = pose;
@@ -1810,7 +1817,7 @@ export class PlayerOnFoot {
         aiPose = 'defense_block';
       } else if (this.ballState === 'held') {
         aiPose = this.aiStunTimer > 0 ? 'none' : 'defense_clamp';
-        if (this.aiHumanActor.canDribble) {
+        if (this.aiHumanActor.canSidestep) {
           ({ anim: aiAnim, animSpeed: aiAnimSpeed } = pickGuardStep(steps, Math.abs(aiRightDot)));
         }
       } else if (this.ballState === 'ai_held') {
@@ -2460,6 +2467,9 @@ export class PlayerOnFoot {
           posePower: this.externalSportsPose.posePower ?? 0,
           poseSide: this.externalSportsPose.poseSide,
           isFadeaway: this.externalSportsPose.isFadeaway,
+          stroke: this.externalSportsPose.stroke,
+          strikePoint: this.externalSportsPose.strikePoint,
+          stretch: this.externalSportsPose.stretch,
         });
       } else {
         let anim: HumanAnimClipName = 'idle';
@@ -2501,7 +2511,7 @@ export class PlayerOnFoot {
           const pRightDot = this.velX * pRightX + this.velZ * pRightZ;
           const steps = pickLocomotion(pFwdDot, pRightDot, this.locoAnim);
           this.locoAnim = this.dribbleAnim = steps.anim;
-          ({ anim, animSpeed } = this.humanActor.canDribble ? pickGuardStep(steps, Math.abs(pRightDot)) : steps);
+          ({ anim, animSpeed } = this.humanActor.canSidestep ? pickGuardStep(steps, Math.abs(pRightDot)) : steps);
           sportsPose = this.stealAnimTimer > 0 ? 'defense_steal' : 'defense_clamp';
           posePhase = this.stealAnimTimer > 0 ? 1 - this.stealAnimTimer / 0.28 : this.dribblePhase;
         } else {
