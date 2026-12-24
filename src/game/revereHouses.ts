@@ -72,6 +72,8 @@ export interface HouseSpec {
   yard?: 'paved' | 'grass';
   /** Real width and depth, where the map outline is off. */
   size?: [number, number];
+  /** One-story shop built onto the right side: width, then wall color. */
+  wing?: [number, string];
   /** Direction the front faces, for corner houses the map turns toward the wrong street. */
   face?: number;
 }
@@ -665,9 +667,21 @@ export class HouseBuilder {
     q('b', [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]);
   }
 
+  /** Draws brick walls as smooth stucco instead. */
+  public stucco = false;
+
   /** Upright siding from one ground point to the next, left to right as seen from outside. */
   public side(buf: Buf, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, color: Rgb): void {
-    if (buf.off || y1 - y0 < 0.02) return;
+    if (y1 - y0 < 0.02) return;
+    if (this.stucco && buf === this.brick) {
+      const [n, m] = [Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 3)), Math.max(1, Math.round((y1 - y0) / 3))];
+      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+        const at = (u: number, v: number): V3 => [x0 + ((x1 - x0) * u) / n, y0 + ((y1 - y0) * v) / m, z0 + ((z1 - z0) * u) / n];
+        this.panel('concrete', at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1), color);
+      }
+      return;
+    }
+    if (buf.off) return;
     const t = buf === this.brick ? BRICK_TILE : CLAP_TILE;
     const L = Math.hypot(x1 - x0, z1 - z0) / t;
     this.quad(buf, [x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], [0, y0 / t, L, y0 / t, L, y1 / t, 0, y1 / t], color);
@@ -925,6 +939,21 @@ export class HouseBuilder {
     this.railing([x, top, z1], [xEnd, rise, z1], rail, railCell);
   }
 
+  /** Shop with a flat roof on the right side of a house, its front at z. */
+  private shopWing(x: number, z: number, w: number, low: number, wall: Rgb): void {
+    const [x1, back, top] = [x + w, z - 7, 3.5];
+    const metal = rgb('#8f9398');
+    const dark = rgb('#2a2c30');
+    this.side(this.wall, x, z, x1, z, low, top, wall);
+    this.side(this.wall, x1, z, x1, back, low, top, wall);
+    this.side(this.wall, x1, back, x, back, low, top, wall);
+    this.box(x - 0.02, top, back - 0.12, x1 + 0.14, top + 0.14, z + 0.14, rgb('#d8d8d5'), '', 'concrete');
+    const glass = w - 1.75;
+    this.hung('f', x + 0.3 + glass / 2, 0.55, glass, 1.95, 'shop', metal, 0.05, z);
+    this.hung('f', x1 - 0.8, 0.05, 1.02, 2.2, 'shopDoor', metal, 0.05, z);
+    this.box(x + 0.15, 2.6, z, x1 - 0.15, 3.3, z + 0.12, dark, 'k');
+  }
+
   public build(frame: Frame, spec: HouseSpec, site: HouseSite, seed: number): void {
     const R = rand(seed);
     const f = { ...frame };
@@ -934,6 +963,11 @@ export class HouseBuilder {
       f.cx += f.nx * (f.halfD - d);
       f.cz += f.nz * (f.halfD - d);
       [f.halfW, f.halfD] = [spec.size[0] / 2, d];
+    }
+    if (spec.wing) {
+      f.halfW -= spec.wing[0] / 2;
+      f.cx -= (f.rx * spec.wing[0]) / 2;
+      f.cz -= (f.rz * spec.wing[0]) / 2;
     }
     // Room between the front wall and the sidewalk
     const reach = (): number => {
@@ -985,6 +1019,8 @@ export class HouseBuilder {
     const jut = (foyer || spec.lower) && raise > 1.4 ? 0.32 : 0;
     const sill = foyer ? raise * 0.42 : raise;
     const stairRun = Math.round(sill / 0.19) * 0.265;
+
+    if (spec.wing) this.shopWing(W, D + Math.max(0, frame.halfD - f.halfD) * (spec.size ? 0 : 2), spec.wing[0], low, rgb(spec.wing[1]));
 
     // ---- base
     const base = spec.base ?? 'concrete';

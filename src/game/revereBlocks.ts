@@ -22,9 +22,16 @@ interface BlockSpec {
   wall2?: string;
   trim?: string;
   cornice?: string;
+  /** Color, or 'none'. */
   awning?: string;
   sign?: string;
+  /** Sloped band of tiles or shingles around the top of the walls. */
+  cap?: string;
   siding?: boolean;
+  /** Height of the ground floor in meters. */
+  ground?: number;
+  /** Smooth stucco instead of brick. */
+  stucco?: boolean;
   bays?: boolean;
   balconies?: boolean;
 }
@@ -45,7 +52,9 @@ interface Look {
   cornice: Rgb;
   sign: Rgb;
   awning: Rgb | null;
+  cap: Rgb | null;
   siding: boolean;
+  stucco: boolean;
   bays: boolean;
   balconies: boolean;
   signed: boolean;
@@ -129,7 +138,7 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
   const wall = photo?.wall ?? modern?.[0] ?? (siding ? pick(['#d9d4c7', '#e6e3da', '#b9bcc0', '#cdbf9f', '#9fa8a4', '#c2b7a4'], R()) : brick);
   const wall2 = photo?.wall2 ?? modern?.[1] ?? (siding ? brick : wall);
   const signed = !!(b.n || b.br);
-  const ground = kind === 'shops' ? (signed ? 4.45 : 3.7) : kind === 'strip' ? Math.max(3.6, Math.min(5, b.h - 0.9)) : kind === 'modern' ? 3.3 : 2.95;
+  const ground = photo?.ground ?? (kind === 'shops' ? (signed ? 4.45 : 3.7) : kind === 'strip' ? Math.max(3.6, Math.min(5, b.h - 0.9)) : kind === 'modern' ? 3.3 : 2.95);
   const floor = 2.95;
   const base = kind === 'walkup' ? 0.75 : kind === 'garden' || kind === 'row' ? 0.5 : 0;
   return {
@@ -139,8 +148,10 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
     stone: rgb(pick(['#cfc8b8', '#d8d3c6', '#c4bcab'], R())),
     cornice: rgb(photo?.cornice ?? (kind === 'walkup' ? pick(['#d9c48e', '#efece2', '#5d4a3a', '#e9e2cc', '#4f5a55'], R()) : pick(['#efece2', '#3b3f45', '#6b3a33', '#d8d1be'], R()))),
     sign: rgb(photo?.sign ?? pick(['#26313f', '#6e2a2a', '#1f4a3c', '#3a3d42', '#23406b', '#e6e2d8'], R())),
-    awning: photo?.awning ? rgb(photo.awning) : R() < 0.42 ? rgb(pick(['#8c2f2f', '#1f4a3c', '#23406b', '#3a3d42', '#b5862f'], R())) : null,
+    cap: photo?.cap ? rgb(photo.cap) : null,
+    awning: photo?.awning === 'none' ? null : photo?.awning ? rgb(photo.awning) : R() < 0.42 ? rgb(pick(['#8c2f2f', '#1f4a3c', '#23406b', '#3a3d42', '#b5862f'], R())) : null,
     siding,
+    stucco: photo?.stucco === true,
     bays: photo?.bays ?? (kind === 'walkup' ? R() < 0.66 : kind === 'shops' && R() < 0.4),
     balconies: photo?.balconies ?? (kind === 'garden' ? R() < 0.45 : kind === 'modern' && R() < 0.6),
     signed, units,
@@ -244,6 +255,12 @@ function drawTank(h: HouseBuilder, b: BuildingData, R: () => number): void {
   }
 }
 
+/** Height of the ground floor of a block above sea level. */
+export function blockFloor(b: BuildingData): number {
+  const ground = getFootprintElevationRange(b.p);
+  return ground.avgY + (ground.maxY - ground.avgY) * 0.45;
+}
+
 export function drawBlock(h: HouseBuilder, b: BuildingData, site: HouseSite, seed: number): void {
   const R = rand(seed);
   if (photoFor(b)?.kind === 'tank') return drawTank(h, b, R);
@@ -252,9 +269,10 @@ export function drawBlock(h: HouseBuilder, b: BuildingData, site: HouseSite, see
   const k = lookOf(b, shopWalls.length ? facesShops(shopWalls[0]) : undefined, R);
   if (k.kind === 'shops' || k.kind === 'strip') for (const w of shopWalls) w.front = true;
   const ground = getFootprintElevationRange(b.p);
-  const y0 = ground.avgY + (ground.maxY - ground.avgY) * 0.45;
+  const y0 = blockFloor(b);
   const low = ground.minY - y0 - 0.4;
   const { base, top, stone, trim, wall, wall2 } = k;
+  h.stucco = k.stucco;
   const body = k.siding ? h.wall : h.brick;
   wireCorners.set(b, pts.map(([x, z]) => [x, y0 + top - 0.5, z]));
   const floorY = (i: number): number => (i === 0 ? base : base + k.ground + (i - 1) * k.floor);
@@ -284,6 +302,18 @@ export function drawBlock(h: HouseBuilder, b: BuildingData, site: HouseSite, see
 
   /** Cornice along one stretch of wall, with brackets under it on the older buildings. */
   const cornice = (ax: number, az: number, bx: number, bz: number, rich: boolean): void => {
+    if (k.cap) {
+      const L = Math.hypot(bx - ax, bz - az);
+      const [ux, uz] = [(bx - ax) / L, (bz - az) / L];
+      const at = (t: number, y: number, out: number): [number, number, number] => [ax + ux * t - uz * out, y, az + uz * t + ux * out];
+      const [lo, hi] = [top - 0.75, top + 0.55];
+      const uv = [0, 0, L / 2.4, 0, L / 2.4, 0.55, 0, 0.55];
+      h.quad(h.roof, at(-0.5, lo, 0.55), at(L + 0.5, lo, 0.55), at(L + 0.05, hi, 0.05), at(-0.05, hi, 0.05), uv, k.cap);
+      band(ax - ux * 0.5, az - uz * 0.5, bx + ux * 0.5, bz + uz * 0.5, lo - 0.16, lo, 0.55, [k.cap[0] * 0.55, k.cap[1] * 0.55, k.cap[2] * 0.55]);
+      // Back of the band, seen from uphill
+      h.panel('solid', at(L + 0.05, top - 0.4, 0.04), at(-0.05, top - 0.4, 0.04), at(-0.05, hi, 0.04), at(L + 0.05, hi, 0.04), dark);
+      return;
+    }
     if (k.kind === 'garden' || k.kind === 'row') return band(ax, az, bx, bz, top - 0.05, top + 0.22, 0.3, trim);
     if (k.kind === 'modern' || k.kind === 'strip' || !rich) return band(ax, az, bx, bz, top - 0.12, top + 0.08, 0.1, rich ? k.cornice : stone);
     band(ax, az, bx, bz, top - 0.95, top - 0.72, 0.1, k.cornice);
@@ -581,4 +611,5 @@ export function drawBlock(h: HouseBuilder, b: BuildingData, site: HouseSite, see
     if (R() < 0.6) h.box(px - 0.6, flat, pz - 0.5, px + 0.6, flat + 0.9, pz + 0.5, rgb('#b9bcbd'), 'b', 'vent');
     else h.box(px - 0.1, flat, pz - 0.1, px + 0.1, flat + 0.7, pz + 0.1, rgb('#6f7175'), 'b');
   }
+  h.stucco = false;
 }

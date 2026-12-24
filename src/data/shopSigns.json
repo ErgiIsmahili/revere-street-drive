@@ -1,0 +1,11 @@
+{
+"note":"Shop signs lettered from street photos in the City of Revere assessor database (public record). Plain lettering, not copies of anyone's logo. at: middle of the building on the map. along: -1 to 1 across its front, left to right as you face it. y: height of the middle of the sign. See src/game/shopSigns.ts.",
+"signs":[
+{"at":[327.9,2481.3],"along":-0.62,"y":3.33,"w":3.6,"h":0.68,"text":"7-DAY STORE","sub":"CONVENIENT","bg":"#3a2f2a","ink":"#f1eee6"},
+{"at":[327.9,2481.3],"along":0.6,"y":3.33,"w":3.6,"h":0.76,"text":"Black Horse Barber","bg":"#17161c","ink":"#e8e4f2","edge":"#8b3fd1","script":true},
+{"at":[347.9,2497.7],"along":0,"y":3.62,"w":4.4,"h":1.05,"text":"BEACHMONT","sub":"LAUNDROMAT","bg":"#f6f6f2","ink":"#1b57a8","edge":"#1b57a8","even":true},
+{"at":[303.1,2498.1],"along":0.35,"y":3.18,"w":5.2,"h":0.6,"text":"WE DELIVER","bg":"#57463a","ink":"#f2e6b8"},
+{"at":[303.1,2498.1],"along":-0.25,"y":5.1,"w":1.9,"h":2.1,"text":"Beachmont","sub":"LIQUORS","bg":"#f2c52a","ink":"#c2261f","edge":"#26231f","even":true,"blade":true},
+{"at":[239.6,2499.4],"along":0.91,"y":2.95,"w":3.4,"h":0.6,"text":"SAMUEL BARBERSHOP","bg":"#1c2b52","ink":"#f3f3f0","edge":"#b3262b"}
+]
+}
