@@ -69,10 +69,11 @@ def write(path,m,col,nor,mask,extras,qc):
     n=len(m['V']); P=m['V'].astype(np.float32); Nq=np.zeros((n,4),np.int8); Nq[:,:3]=np.round(m['N']*127); W=np.floor(m['W']*255+.5).astype(int); W[:,0]+=255-W.sum(1); J=np.where(W>0,m['J'],0)
     def ac(d,ct,ty,target,stride=None,norm=False,**k): a=dict(bufferView=bv(d.tobytes(),target,stride),componentType=ct,count=len(d) if d.ndim>1 else d.size,type=ty,**k); a.update({'normalized':True} if norm else {}); acc.append(a); return len(acc)-1
     at=dict(POSITION=ac(P,5126,'VEC3',34962,min=P.min(0).tolist(),max=P.max(0).tolist()),NORMAL=ac(Nq,5120,'VEC3',34962,4,True),TEXCOORD_0=ac(np.round(np.clip(m['U'],0,1)*65535).astype(np.uint16),5123,'VEC2',34962,None,True),JOINTS_0=ac(J.astype(np.uint8),5121,'VEC4',34962),WEIGHTS_0=ac(W.astype(np.uint8),5121,'VEC4',34962,None,True))
-    ix=ac(m['I'].astype(np.uint16).reshape(-1),5123,'SCALAR',34963); ibm=np.array([np.linalg.inv(m['JW'][k]).T for k in NAMES],np.float32).reshape(-1,16); ib=ac(ibm,5126,'MAT4',None)
+    ix=ac(m['I'].astype(np.uint16).reshape(-1),5123,'SCALAR',34963); ibm=np.array([np.linalg.inv(m.get('BIND',m['JW'])[k]).T for k in NAMES],np.float32).reshape(-1,16); ib=ac(ibm,5126,'MAT4',None)
     imgs=[dict(bufferView=bv(webp(col,qc)),mimeType='image/webp',name='color'),dict(bufferView=bv(webp(nor,82)),mimeType='image/webp',name='normal')]
     mat=dict(name='Person',pbrMetallicRoughness=dict(baseColorTexture=dict(index=0),metallicFactor=0,roughnessFactor=.68),normalTexture=dict(index=1),extras=extras)
     if m['hair'] is not None: mat['doubleSided']=True
+    if m.get('cutout'): mat.update(alphaMode='MASK',alphaCutoff=.4,doubleSided=True)
     if mask is not None: imgs.append(dict(bufferView=bv(webp(mask,100,True)),mimeType='image/webp',name='kitmask')); mat['occlusionTexture']=dict(index=2)
     nodes=[]; 
     for k in NAMES:
@@ -81,7 +82,7 @@ def write(path,m,col,nor,mask,extras,qc):
         ch=[NAMES.index(c) for c in NAMES if RPARENT[c]==k]
         if ch: nodes[i]['children']=ch
     nodes+= [dict(name='Person',mesh=0,skin=0),dict(name='Armature',children=[0,len(NAMES)])]
-    j=dict(asset=dict(version='2.0',generator='revere-street-drive scripts/people',copyright='VALID avatars (c) 2022 Tiffany Do, MIT License'),extensionsUsed=['KHR_mesh_quantization','EXT_texture_webp'],extensionsRequired=['KHR_mesh_quantization','EXT_texture_webp'],scene=0,scenes=[dict(nodes=[len(nodes)-1])],nodes=nodes,meshes=[dict(name='Person',primitives=[dict(attributes=at,indices=ix,material=0)])],skins=[dict(joints=list(range(len(NAMES))),inverseBindMatrices=ib,skeleton=0)],materials=[mat],textures=[dict(sampler=0,extensions=dict(EXT_texture_webp=dict(source=i))) for i in range(len(imgs))],images=imgs,samplers=[dict(magFilter=9729,minFilter=9987,wrapS=33071,wrapT=33071)],accessors=acc,bufferViews=views,buffers=[dict(byteLength=0)])
+    j=dict(asset=dict(version='2.0',generator='revere-street-drive scripts/people',copyright=m.get('credit','VALID avatars (c) 2022 Tiffany Do, MIT License')),extensionsUsed=['KHR_mesh_quantization','EXT_texture_webp'],extensionsRequired=['KHR_mesh_quantization','EXT_texture_webp'],scene=0,scenes=[dict(nodes=[len(nodes)-1])],nodes=nodes,meshes=[dict(name='Person',primitives=[dict(attributes=at,indices=ix,material=0)])],skins=[dict(joints=list(range(len(NAMES))),inverseBindMatrices=ib,skeleton=0)],materials=[mat],textures=[dict(sampler=0,extensions=dict(EXT_texture_webp=dict(source=i))) for i in range(len(imgs))],images=imgs,samplers=[dict(magFilter=9729,minFilter=9987,wrapS=33071,wrapT=33071)],accessors=acc,bufferViews=views,buffers=[dict(byteLength=0)])
     while len(B)%4: B.append(0)
     j['buffers'][0]['byteLength']=len(B); t=json.dumps(j,separators=(',',':')).encode(); t+=b' '*(-len(t)%4)
     open(path,'wb').write(struct.pack('<III',0x46546C67,2,28+len(t)+len(B))+struct.pack('<II',len(t),0x4E4F534A)+t+struct.pack('<II',len(B),0x004E4942)+bytes(B)); return 28+len(t)+len(B)
