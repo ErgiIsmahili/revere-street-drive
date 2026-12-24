@@ -4,6 +4,7 @@ import { BuildingData, REVERE_CITY } from '../data/revereCity';
 import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation';
 import { heightCanvasToNormalMap, tileableFbm } from './textures';
 import { isHeroLandmarkFootprint } from './heroLandmarks';
+import { breathe } from './startup';
 
 function getBuildingBaseY(b: BuildingData): { baseY: number; minY: number } {
   const elev = getFootprintElevationRange(b.p);
@@ -4757,7 +4758,7 @@ function buildGasStationCanopy(parent: THREE.Group, b: BuildingData, style: Bran
  * Builds signature true-to-photo 3D bespoke company buildings, plaza anchor portals,
  * gas canopies, civic landmarks & flush brand signage across all of Revere!
  */
-export function buildBrandedBuildings(parent: THREE.Group, roadGrid?: RoadClearanceGrid): void {
+export async function buildBrandedBuildings(parent: THREE.Group, roadGrid?: RoadClearanceGrid): Promise<void> {
   const brandGroup = new THREE.Group();
 
   const whiteStoneMat = solidMat(0xf0ece0, 0.72, 0.04);
@@ -4766,6 +4767,7 @@ export function buildBrandedBuildings(parent: THREE.Group, roadGrid?: RoadCleara
   for (const b of REVERE_CITY.buildings) {
     // Footprints rebuilt by heroLandmarks.ts (Library, Fire HQ, churches, Bianchi's...)
     if (isHeroLandmarkFootprint(b)) continue;
+    await breathe();
     const br = b.br;
     const name = b.n;
     const tenants = b.tn;

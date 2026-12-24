@@ -12,6 +12,7 @@ import { standAt } from './revereGround';
 import { wireCorners } from './revereHouses';
 import { buildChunkedInstancedMesh, getChunkCenter, getChunkKey, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import type { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
+import { breathe } from './startup';
 
 /** Main roads with metal lamp posts and no wooden poles. */
 const METAL = /^(Revere Beach (Boulevard|Parkway)|Ocean Avenue|Tomasello Way|Winthrop Parkway|Lynnway|Patriot Parkway|Broadway|)$/;
@@ -77,7 +78,7 @@ function streets(use: (road: RoadData) => boolean): { name: string; w: number; m
   return list.filter((r) => !r.gone);
 }
 
-function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, homes: Map<string, BuildingData[]>, ramps: [number, number][]): Pole[] {
+async function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, homes: Map<string, BuildingData[]>, ramps: [number, number][]): Promise<Pole[]> {
   const poles: Pole[] = [];
   const near = new Map<string, Pole[]>();
   const rampGrid = new Map<string, [number, number][]>();
@@ -96,11 +97,12 @@ function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, 
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of near.get(cell(x + i * 20, z + j * 20)) ?? []) if (Math.hypot(q.x - x, q.z - z) < reach) return true;
     return false;
   };
-  streets(hasWoodenPoles).forEach((road, street) => {
+  for (const [street, road] of streets(hasWoodenPoles).entries()) {
+    await breathe();
     const at: number[] = [0];
     for (let i = 1; i < road.p.length; i++) at.push(at[i - 1] + Math.hypot(road.p[i][0] - road.p[i - 1][0], road.p[i][1] - road.p[i - 1][1]));
     const L = at[at.length - 1];
-    if (L < 22) return;
+    if (L < 22) continue;
     // One side for the whole street, picked by compass so it does not depend on how the map was drawn
     let h = 0;
     for (const ch of road.name || String(street)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -141,7 +143,7 @@ function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, 
       if (g) g.push(best);
       else near.set(c, [best]);
     }
-  });
+  }
   return poles;
 }
 
@@ -219,14 +221,14 @@ export interface UtilityLights {
   lights: [number, number, number][];
 }
 
-export function buildUtilityPoles(
+export async function buildUtilityPoles(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager,
   lampGlow: THREE.Material,
   ramps: [number, number][]
-): UtilityLights {
+): Promise<UtilityLights> {
   const homes = new Map<string, BuildingData[]>();
   for (const b of REVERE_CITY.buildings) {
     if (!b.ob || b.a === 6 || b.a === 9) continue;
@@ -235,7 +237,7 @@ export function buildUtilityPoles(
     if (g) g.push(b);
     else homes.set(k, [b]);
   }
-  const poles = placePoles(roadGrid, collider, homes, ramps);
+  const poles = await placePoles(roadGrid, collider, homes, ramps);
   if (!poles.length) return { lights: [] };
 
   const place = (p: Pole, i: number): InstancedPlacement => ({ x: p.x, y: p.y, z: p.z, ry: Math.atan2(p.ix, p.iz), rz: (((i * 37) % 13) / 13 - 0.5) * 0.022 });
@@ -338,6 +340,7 @@ export function buildUtilityPoles(
 
   // One power line and one phone line down to each building near a pole
   for (const list of homes.values()) for (const b of list) {
+    await breathe();
     const [cx, cz, ax, az, hl, hw] = b.ob!;
     const f = b.f ?? 0;
     const [fx, fz] = [Math.sin(f), Math.cos(f)];

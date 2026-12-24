@@ -11,6 +11,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { addDriveway } from './revereGround';
+import { breathe } from './startup';
 
 type Pt = [number, number];
 
@@ -628,14 +629,14 @@ export interface LotsResult {
 /** Most parked cars per 100 m square, so a full mall lot stays drawable. */
 const CARS_PER_BLOCK = 46;
 
-export function buildRevereLots(
+export async function buildRevereLots(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager,
   lampGlowMaterial: THREE.Material,
   wetness: { value: number }
-): LotsResult {
+): Promise<LotsResult> {
   const [ground, paint, curbs, beds] = [newBuf(), newBuf(), newBuf(), newBuf()];
   const stops: InstancedPlacement[] = [];
   const poles: InstancedPlacement[] = [];
@@ -645,6 +646,7 @@ export function buildRevereLots(
   const poleAt = new Map<string, Pt[]>();
 
   for (const lot of readLots()) {
+    await breathe();
     const color = [lot.wear, lot.dirt ? 1 : 0, lot.seed];
     pave(ground, lot.rings, lot.box, color);
     for (const d of lot.drives) {

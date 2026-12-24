@@ -58,6 +58,51 @@ def state(page: Page) -> dict[str, Any]:
     return page.evaluate("() => __revereBench.gps().state()")
 
 
+TRIPS = [("city-hall", "kellys-roast-beef"), ("kellys-roast-beef", "bell-circle"), ("bell-circle", "west-revere"), ("west-revere", "suffolk-downs")]
+
+
+def play_autopilot(page: Page, name: str) -> None:
+    """Lets it drive across the real city, running ahead without drawing."""
+    page.evaluate("() => { __revereBench.setTimeOfDay('day'); __revereBench.teleportToLandmark('city-hall'); }")
+    frames(page, 2)
+    page.evaluate("() => { __revereBench.gps().goTo('kellys-roast-beef'); }")
+    frames(page, 2)
+    page.click("#btn-autopilot")
+    frames(page, 20)
+    check(state(page)["autopilot"] is not None, "the autopilot comes on", page.inner_text("#btn-autopilot"))
+    picture(page, f"auto-{name}-on")
+    page.evaluate("() => __revereBench.fastForward(9)")
+    frames(page, 3)
+    picture(page, f"auto-{name}-driving")
+    page.keyboard.down("ArrowLeft")
+    frames(page, 3)
+    page.keyboard.up("ArrowLeft")
+    frames(page, 2)
+    check(state(page)["autopilot"] is None and state(page)["place"] is not None, "steering takes over, and the GPS stays on")
+
+    miles = 0.0
+    hits = {"bumps": 0, "walls": 0, "parkedCars": 0}
+    for start, end in TRIPS if name == "desktop" else TRIPS[:2]:
+        page.evaluate("id => __revereBench.teleportToLandmark(id)", start)
+        frames(page, 2)
+        page.evaluate("id => { const g = __revereBench.gps(); g.stop(); g.goTo(id); g.toggleAutopilot(); }", end)
+        whole = state(page)["left"]
+        seen = page.evaluate("s => __revereBench.fastForward(s)", 60 + whole / 4)
+        left = state(page)
+        miles += seen["driven"] / 1609
+        for k in hits:
+            hits[k] += seen[k]
+        where = position(page)
+        check(left["place"] is None, f"it drives from {start} to {end}", f"{whole} m, top {seen['topMph']} mph, {seen['bumps']} bumps, {seen['walls']} walls, {seen['parkedCars']} parked cars brushed" + ("" if left["place"] is None else f"; {left['left']} m to go at {where['x']}, {where['z']}, {left['autopilot']}"))
+    frames(page, 3)
+    picture(page, f"auto-{name}-arrived")
+    check(hits["walls"] <= 1 and hits["bumps"] <= 2 and hits["parkedCars"] <= 2, "it keeps clear of everything", f"{miles:.1f} miles: {hits}")
+
+
+def position(page: Page) -> dict[str, Any]:
+    return page.evaluate("() => __revereBench.getSnapshot().position")
+
+
 def play(browser: Any, base: str, name: str) -> None:
     print(f"\n{name}")
     device, query = DEVICES[name]
@@ -122,6 +167,10 @@ def play(browser: Any, base: str, name: str) -> None:
     page.evaluate("() => document.getElementById('btn-mode-run').click()")
     frames(page, 2)
     check(state(page)["place"] is None, "a race ends it")
+
+    page.evaluate("() => document.getElementById('btn-mode-roam').click()")
+
+    play_autopilot(page, name)
 
     snap = page.evaluate("() => __revereBench.getSnapshot()")
     check(snap["webglErrorCount"] == 0, "no graphics errors")
