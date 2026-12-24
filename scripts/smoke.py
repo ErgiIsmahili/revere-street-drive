@@ -190,7 +190,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     # Garage cars download when picked. Until one arrives you keep the car you have.
     active = "() => document.querySelector('#car-picker .active')?.dataset.car"
     fetched = "() => performance.getEntriesByType('resource').map(e => e.name).filter(n => /garage\\/\\w+\\.glb|ferrari\\.glb/.test(n)).map(n => n.split('/').pop())"
-    check(page.evaluate(fetched) == ["porsche.glb"], "only the starting car was downloaded", str(page.evaluate(fetched)))
+    check(page.evaluate(fetched) == ["ferrari.glb"], "only the starting car was downloaded", str(page.evaluate(fetched)))
     for car in ("amggt", "mclarenp1", "aventador", "camry", "porsche911", "ferrari458"):
         page.evaluate("id => document.querySelector(`#car-picker [data-car=${id}]`).click()", car)
         page.wait_for_function("id => document.querySelector('#car-picker .active')?.dataset.car === id", arg=car)
