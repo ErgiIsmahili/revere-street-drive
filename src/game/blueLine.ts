@@ -233,6 +233,27 @@ function nearestOnTrack(tr: TrackPolyline, sx: number, sz: number): { dist: numb
   return { dist: bestD, s: bestS, x: bestX, z: bestZ, tx: bestTx, tz: bestTz };
 }
 
+/** Whether a point is within `reach` meters of a track. The quick form of `nearestOnTrack`, for lawns and yards. */
+function isNearTrack(tr: TrackPolyline, x: number, z: number, reach: number): boolean {
+  const pts = tr.pts;
+  const reachSq = reach * reach;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i][0];
+    const az = pts[i][1];
+    const bx = pts[i + 1][0];
+    const bz = pts[i + 1][1];
+    if (x < Math.min(ax, bx) - reach || x > Math.max(ax, bx) + reach) continue;
+    if (z < Math.min(az, bz) - reach || z > Math.max(az, bz) + reach) continue;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-10)));
+    const ox = ax + dx * u - x;
+    const oz = az + dz * u - z;
+    if (ox * ox + oz * oz < reachSq) return true;
+  }
+  return false;
+}
+
 /**
  * Ensures clean parallel double-track separation (>= MIN_TRACK_SEP) everywhere along the corridor
  * by resampling the corridor centerline every 8m and generating crisp parallel East/West tracks.
@@ -1480,8 +1501,7 @@ export class BlueLineSystem {
     }
     // Quick bbox reject before centerline check
     if (x < -120 || x > 380 || z < 560 || z > 3130) return false;
-    const near = nearestOnTrack(this.centerlineTrack, x, z);
-    return near.dist < 4.55;
+    return isNearTrack(this.centerlineTrack, x, z, 4.55);
   }
 
   public setTimeOfDay(time: 'day' | 'golden' | 'night'): void {

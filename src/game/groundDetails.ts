@@ -367,6 +367,33 @@ export function buildNaturalGroundDetails(
     return true;
   };
 
+  // The ground never changes during play, so each spot is checked once. The carpet is laid again every few
+  // meters, and without this every spot under it was checked again too.
+  const lawnGround = new Map<number, number>();
+  const LAWN_KEPT = 24_000;
+
+  /** Ground height where grass can grow, NaN where it cannot. */
+  const lawnHeight = (gx: number, gz: number, x: number, z: number): number => {
+    const key = (gx + 32768) * 65536 + (gz + 32768);
+    let y = lawnGround.get(key);
+    if (y === undefined) {
+      y = isClearForLawn(x, z, getCoastXAtZ(z)) ? getTerrainHeight(x, z) : Number.NaN;
+      if (y < 0.25) y = Number.NaN;
+      lawnGround.set(key, y);
+    }
+    return y;
+  };
+
+  /** Forgets the spots visited longest ago. */
+  const trimLawnGround = (): void => {
+    if (lawnGround.size < LAWN_KEPT) return;
+    let extra = lawnGround.size - LAWN_KEPT / 2;
+    for (const key of lawnGround.keys()) {
+      if (extra-- <= 0) break;
+      lawnGround.delete(key);
+    }
+  };
+
   const update = (focusX: number, focusZ: number): void => {
     if (!Number.isNaN(lastUpdateX)) {
       const dx = focusX - lastUpdateX;
@@ -375,6 +402,7 @@ export function buildNaturalGroundDetails(
     }
     lastUpdateX = focusX;
     lastUpdateZ = focusZ;
+    trimLawnGround();
 
     // --- A. Rebuild Dense 3D Summer Grass Carpet & Understory Plants within 36m ---
     const lawnCell = 1.40;
@@ -400,10 +428,8 @@ export function buildNaturalGroundDetails(
         const distSq = dx * dx + dz * dz;
         if (distSq > lawnRadSq) continue;
 
-        const coastX = getCoastXAtZ(wz);
-        if (!isClearForLawn(wx, wz, coastX)) continue;
-        const wy = getTerrainHeight(wx, wz);
-        if (wy < 0.25) continue;
+        const wy = lawnHeight(gx, gz, wx, wz);
+        if (Number.isNaN(wy)) continue;
 
         const dist = Math.sqrt(distSq);
         const edgeFade = dist > 25.0 ? Math.max(0.05, 1.0 - (dist - 25.0) / 10.0) : 1.0;
@@ -468,6 +494,10 @@ export function buildNaturalGroundDetails(
       for (let gx = dxMin; gx <= dxMax && duneCount < MAX_DUNE; gx++) {
         const wx = (gx + 0.15 + cellHash(gx, gz, 131) * 0.70) * duneCell;
         const wz = (gz + 0.15 + cellHash(gx, gz, 149) * 0.70) * duneCell;
+        const ddx = wx - focusX;
+        const ddz = wz - focusZ;
+        const distSq = ddx * ddx + ddz * ddz;
+        if (distSq > duneRadSq) continue;
         const coastX = getCoastXAtZ(wz);
         const distFromSeawall = wx - (coastX - 41.5);
         if (distFromSeawall < 0.4 || distFromSeawall > 9.5) continue;
@@ -475,10 +505,6 @@ export function buildNaturalGroundDetails(
         const chance = distFromSeawall < 3.6 ? 0.56 : 0.24;
         if (cellHash(gx, gz, 163) > chance) continue;
 
-        const ddx = wx - focusX;
-        const ddz = wz - focusZ;
-        const distSq = ddx * ddx + ddz * ddz;
-        if (distSq > duneRadSq) continue;
         if (isOceanCoordinate(wx, wz)) continue;
         const wy = getTerrainHeight(wx, wz);
         if (wy < 0.75) continue;
@@ -518,12 +544,12 @@ export function buildNaturalGroundDetails(
       for (let gx = bxMin; gx <= bxMax; gx++) {
         const wx = (gx + 0.1 + cellHash(gx, gz, 251) * 0.8) * beachCell;
         const wz = (gz + 0.1 + cellHash(gx, gz, 263) * 0.8) * beachCell;
-        const coastX = getCoastXAtZ(wz);
-        if (wx < coastX - 40.5 || wx > coastX - 2.5) continue;
         const ddx = wx - focusX;
         const ddz = wz - focusZ;
         const distSq = ddx * ddx + ddz * ddz;
         if (distSq > beachRadSq) continue;
+        const coastX = getCoastXAtZ(wz);
+        if (wx < coastX - 40.5 || wx > coastX - 2.5) continue;
         if (isOceanCoordinate(wx, wz)) continue;
         const wy = getTerrainHeight(wx, wz);
         if (wy < 0.05) continue;

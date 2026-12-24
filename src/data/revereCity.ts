@@ -122,27 +122,30 @@ export function latLngToWorld(lat: number, lng: number): { x: number; z: number 
   };
 }
 
+// The shoreline as flat lists, north to south. Asked for thousands of times a frame, so no pairs are unpacked.
+const COAST_X = Float64Array.from(REVERE_CITY.meta.coast ?? [], (p) => p[0]);
+const COAST_Z = Float64Array.from(REVERE_CITY.meta.coast ?? [], (p) => p[1]);
+
 /**
  * Returns the approximate world X coordinate of the Atlantic shoreline at a given world Z.
  * Accurately follows Beachmont -> Revere Beach -> Oak Island -> Point of Pines!
  */
 export function getCoastXAtZ(z: number): number {
-  const coast = REVERE_CITY.meta.coast;
-  if (!coast || coast.length < 2) {
-    return REVERE_CITY.meta.worldW * 0.45;
+  const last = COAST_Z.length - 1;
+  if (last < 1) return REVERE_CITY.meta.worldW * 0.45;
+  if (z <= COAST_Z[0]) return COAST_X[0];
+  if (z >= COAST_Z[last]) return COAST_X[last];
+  // First point at or past z
+  let lo = 1;
+  let hi = last;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (COAST_Z[mid] >= z) hi = mid;
+    else lo = mid + 1;
   }
-  if (z <= coast[0][1]) return coast[0][0];
-  const last = coast[coast.length - 1];
-  if (z >= last[1]) return last[0];
-  for (let i = 0; i < coast.length - 1; i++) {
-    const [x0, z0] = coast[i];
-    const [x1, z1] = coast[i + 1];
-    if (z >= z0 && z <= z1) {
-      const t = (z - z0) / Math.max(0.001, z1 - z0);
-      return x0 + (x1 - x0) * t;
-    }
-  }
-  return last[0];
+  const z0 = COAST_Z[lo - 1];
+  const t = (z - z0) / Math.max(0.001, COAST_Z[lo] - z0);
+  return COAST_X[lo - 1] + (COAST_X[lo] - COAST_X[lo - 1]) * t;
 }
 
 export function isOceanCoordinate(x: number, z: number): boolean {
