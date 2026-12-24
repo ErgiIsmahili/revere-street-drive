@@ -5,8 +5,11 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { gameStarted } from './startup';
 
-/** The car the player starts in. Every other model waits until the game is on screen. */
-const NEEDED_AT_START = new Set(['ferrari']);
+export interface LoadOptions {
+  /** Start right away. Every other model waits until the game is on screen. */
+  now?: boolean;
+  onProgress?: (bytesLoaded: number) => void;
+}
 
 export interface LoadedGLB {
   key: string;
@@ -26,6 +29,8 @@ export class AssetManager {
   private draco: DRACOLoader;
   private cache = new Map<string, LoadedGLB | null>();
   private inFlight = new Map<string, Promise<LoadedGLB | null>>();
+  private listeners = new Map<string, Set<(bytesLoaded: number) => void>>();
+  private textures = new Map<string, Promise<THREE.Texture | null>>();
   private textureLoader = new THREE.TextureLoader();
 
   constructor() {
@@ -38,17 +43,21 @@ export class AssetManager {
     this.loader.setMeshoptDecoder(MeshoptDecoder);
   }
 
-  public async loadGLB(key: string, url: string): Promise<LoadedGLB | null> {
+  public async loadGLB(key: string, url: string, options: LoadOptions = {}): Promise<LoadedGLB | null> {
     if (this.cache.has(key)) {
       return this.cache.get(key) ?? null;
     }
+    // Several callers can wait for the same download, and each hears how far along it is
+    const listeners = this.listeners.get(key) ?? new Set();
+    this.listeners.set(key, listeners);
+    if (options.onProgress) listeners.add(options.onProgress);
     const existing = this.inFlight.get(key);
     if (existing) return existing;
 
     const promise = (async (): Promise<LoadedGLB | null> => {
       try {
-        if (!NEEDED_AT_START.has(key)) await gameStarted;
-        const gltf: GLTF = await this.loader.loadAsync(url);
+        if (!options.now) await gameStarted;
+        const gltf: GLTF = await this.loader.loadAsync(url, (e) => listeners.forEach((tell) => tell(e.loaded)));
         const root = gltf.scene;
         root.updateMatrixWorld(true);
         const bounds = new THREE.Box3().setFromObject(root);
@@ -83,11 +92,13 @@ export class AssetManager {
         this.cache.set(key, loaded);
         return loaded;
       } catch {
-        // Graceful fallback to procedural geometry in offline / build:single mode
-        this.cache.set(key, null);
+        // Graceful fallback to procedural geometry in offline / build:single mode.
+        // Something the player asked for is tried again next time instead.
+        if (!options.now) this.cache.set(key, null);
         return null;
       } finally {
         this.inFlight.delete(key);
+        this.listeners.delete(key);
       }
     })();
 
@@ -95,12 +106,33 @@ export class AssetManager {
     return promise;
   }
 
-  public async loadTexture(url: string): Promise<THREE.Texture | null> {
-    try {
-      return await this.textureLoader.loadAsync(url);
-    } catch {
-      return null;
+  public loadTexture(url: string): Promise<THREE.Texture | null> {
+    let texture = this.textures.get(url);
+    if (!texture) {
+      texture = this.textureLoader.loadAsync(url).catch(() => {
+        this.textures.delete(url);
+        return null;
+      });
+      this.textures.set(url, texture);
     }
+    return texture;
+  }
+
+  /** Lets go of a model and its pictures. Nothing made from it may still be on screen. */
+  public release(key: string): void {
+    const asset = this.cache.get(key);
+    this.cache.delete(key);
+    asset?.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        for (const value of Object.values(mat)) {
+          if (value instanceof THREE.Texture) value.dispose();
+        }
+        mat.dispose();
+      }
+    });
   }
 
   public getCached(key: string): LoadedGLB | null {
@@ -119,7 +151,6 @@ export class AssetManager {
 
   public preloadCoreModels(): Promise<(LoadedGLB | null)[]> {
     return Promise.all([
-      this.loadGLB('ferrari', './models/ferrari.glb'),
       this.loadGLB('delivery_truck', './models/delivery_truck.glb'),
       this.loadGLB('stork', './models/stork.glb'),
       this.loadGLB('pedestrian', './models/pedestrian.glb'),

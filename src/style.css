@@ -443,6 +443,73 @@ body,
   font-weight: 600;
 }
 
+/* Garage: a picture of each car, and a bar along the bottom while its model downloads */
+.car-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.car-card {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: hidden;
+  padding: 4px 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.car-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+.car-card:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+}
+
+.car-card.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: #fde3b4;
+  font-weight: 600;
+}
+
+.car-card::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--accent);
+  transform: scaleX(var(--loaded, 0));
+  transform-origin: left;
+  opacity: 0;
+  transition: transform 0.15s linear;
+}
+
+.car-card.loading {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.car-card.loading::after {
+  opacity: 1;
+}
+
 .toggle-row {
   display: flex;
   align-items: center;
@@ -999,6 +1066,10 @@ body,
   cursor: pointer;
   box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.35), 0 3px 8px rgba(0, 0, 0, 0.4);
   transition: transform 0.14s, border-color 0.14s;
+}
+
+.paint-swatch.factory {
+  background: conic-gradient(#c5ccd6, #1b3b6f, #ff6a00, #eab308, #c8102e, #9b1b22, #c5ccd6);
 }
 
 .paint-swatch:hover {

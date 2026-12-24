@@ -1,0 +1,167 @@
+import * as THREE from 'three';
+import { LoadedGLB, assetManager } from './assetManager';
+import type { CarModelId } from './carModels';
+import { isPhoneMode } from './phoneMode';
+
+/**
+ * The garage's detailed cars. Each is one file that is only downloaded when the player goes for that car,
+ * so adding a car costs players nothing until they pick it. The game keeps the last few in memory and
+ * lets go of the rest.
+ *
+ * Files in models/garage are all laid out the same way: real size in meters, nose toward -Z, tires on
+ * y = 0, a `body` node and `wheel_fl/fr/rl/rr` nodes, and the materials `paint`, `glass`, `lens`, `tail`
+ * and `head`. A new car that follows this needs no code of its own.
+ */
+interface GarageFile {
+  key: string;
+  url: string;
+  /** Size of the download, for the progress bar. */
+  bytes: number;
+  /** Laid out as described above. The others came first and are set up in carController.ts. */
+  standard?: boolean;
+  /** A picture the car also needs. */
+  picture?: string;
+}
+
+const FILES: Partial<Record<CarModelId, GarageFile>> = {
+  porsche911: { key: 'garage_porsche', url: './models/garage/porsche.glb', bytes: 1_290_000, standard: true },
+  amggt: { key: 'garage_amg', url: './models/garage/amg.glb', bytes: 1_820_000, standard: true },
+  mclarenp1: { key: 'garage_mclaren', url: './models/garage/mclaren.glb', bytes: 1_220_000, standard: true },
+  aventador: { key: 'garage_lambo', url: './models/garage/lambo.glb', bytes: 2_500_000, standard: true },
+  camry: { key: 'garage_camry', url: './models/garage/camry.glb', bytes: 1_330_000, standard: true },
+  ferrari458: { key: 'ferrari', url: './models/ferrari.glb', bytes: 1_680_000, picture: './models/ferrari_ao.png' },
+  motorcycle: { key: 'motorcycle', url: './models/motorcycle.glb', bytes: 2_350_000 },
+  bicycle: { key: 'bicycle', url: './models/bicycle.glb', bytes: 2_030_000 },
+};
+
+/** Cars held in memory, the most recently wanted last. */
+const recent: CarModelId[] = [];
+
+/** Downloads a car's model unless it is already here. Null when it cannot be had, for example offline. */
+export async function loadGarageCar(id: CarModelId, onProgress?: (part: number) => void): Promise<LoadedGLB | null> {
+  const file = FILES[id];
+  if (!file) return null;
+  const [asset] = await Promise.all([
+    assetManager.loadGLB(file.key, file.url, {
+      now: true,
+      onProgress: onProgress && ((bytes) => onProgress(Math.min(1, bytes / file.bytes))),
+    }),
+    file.picture ? assetManager.loadTexture(file.picture) : null,
+  ]);
+  if (asset) {
+    const at = recent.indexOf(id);
+    if (at >= 0) recent.splice(at, 1);
+    recent.push(id);
+  }
+  return asset;
+}
+
+/** True for cars that are a file of their own, rather than drawn by the game. */
+export function hasGarageFile(id: CarModelId): boolean {
+  return FILES[id] !== undefined;
+}
+
+/** A car in the standard layout that is ready to show, or null. */
+export function readyGarageCar(id: CarModelId): LoadedGLB | null {
+  const file = FILES[id];
+  return file?.standard ? assetManager.getCached(file.key) : null;
+}
+
+export function isStandardGarageCar(id: CarModelId): boolean {
+  return FILES[id]?.standard === true;
+}
+
+/** Frees the cars that have not been wanted for longest. The one being driven always stays. */
+export function forgetOldGarageCars(driving: CarModelId): void {
+  const keep = isPhoneMode() ? 1 : 3;
+  for (let i = 0; recent.length > keep && i < recent.length; ) {
+    const id = recent[i];
+    if (id === driving) {
+      i++;
+      continue;
+    }
+    recent.splice(i, 1);
+    assetManager.release(FILES[id]!.key);
+  }
+}
+
+export interface GarageCarBody {
+  root: THREE.Group;
+  frontPivots: THREE.Group[];
+  wheels: THREE.Object3D[];
+  tail: THREE.MeshStandardMaterial;
+  head: THREE.MeshStandardMaterial;
+}
+
+/** Puts a standard car together: the player's paint, working lights, and wheels that steer and roll. */
+export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMaterial): GarageCarBody {
+  const root = assetManager.cloneStatic(asset);
+  paint.side = THREE.DoubleSide; // body panels are single sheets
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: 0x060d15,
+    metalness: 0.18,
+    roughness: 0.03,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
+    transparent: true,
+    opacity: 0.72,
+    envMapIntensity: 2.5,
+    side: THREE.DoubleSide,
+  });
+  const lens = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    roughness: 0.04,
+    clearcoat: 1.0,
+    transparent: true,
+    opacity: 0.2,
+    depthWrite: false,
+    envMapIntensity: 2.2,
+    side: THREE.DoubleSide,
+  });
+  const tail = new THREE.MeshStandardMaterial({
+    color: 0x7a040c,
+    emissive: 0xd90410,
+    emissiveIntensity: 0.45,
+    roughness: 0.12,
+    metalness: 0.12,
+    side: THREE.DoubleSide,
+  });
+  const head = new THREE.MeshStandardMaterial({
+    color: 0xfff8e6,
+    emissive: 0xfff0cc,
+    emissiveIntensity: 0.9,
+    roughness: 0.1,
+    metalness: 0.1,
+    side: THREE.DoubleSide,
+  });
+  const ours: Record<string, THREE.Material> = { paint, glass, lens, tail, head };
+
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const from = mesh.material as THREE.MeshStandardMaterial;
+    const name = from.name;
+    mesh.receiveShadow = true;
+    // Seats, glass and lamps are inside or on the shell, which already throws the car's shadow
+    mesh.castShadow = !/_int$|^(glass|lens|tail|head)$/.test(name);
+    if (ours[name]) mesh.material = ours[name];
+    else if (from.isMeshStandardMaterial) from.envMapIntensity = 1.8;
+  });
+
+  const frontPivots: THREE.Group[] = [];
+  const wheels: THREE.Object3D[] = [];
+  for (const name of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
+    const wheel = root.getObjectByName(name);
+    if (!wheel?.parent) continue;
+    if (name.startsWith('wheel_f')) {
+      const pivot = new THREE.Group();
+      pivot.position.copy(wheel.position);
+      wheel.parent.add(pivot);
+      wheel.position.set(0, 0, 0);
+      pivot.add(wheel);
+      frontPivots.push(pivot);
+    }
+    wheels.push(wheel);
+  }
+  return { root, frontPivots, wheels, tail, head };
+}
