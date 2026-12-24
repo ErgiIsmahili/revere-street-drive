@@ -514,7 +514,6 @@ function buildWonderlandBridge(
   const deckStart = towerX[0] + towerHalf;
   const deckEnd = towerX[1] - towerHalf;
   const deckLen = deckEnd - deckStart;
-  const deckMid = (deckStart + deckEnd) / 2;
 
   const baseY = getTerrainHeight(midX, midZ);
   const g = new THREE.Group();

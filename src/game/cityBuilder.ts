@@ -11,7 +11,6 @@ import {
   getStreetRecord,
   isOceanCoordinate,
   latLngToWorld,
-  snapToNearestRoad,
 } from '../data/revereCity';
 import {
   ADDRESS_DIGIT_CHARS,
@@ -100,7 +99,6 @@ export interface ParkedCarSpot {
 }
 
 import {
-  BuildingCollider,
   SpatialColliderGrid,
   RoadClearanceGrid,
 } from './spatialGrid';
@@ -5761,7 +5759,6 @@ export async function buildRevereWorld(
         return t.y + 0.095;
       }
     }
-    const baseY = getTerrainHeight(x, z);
     return standAt(x, z, roadGrid);
   };
 

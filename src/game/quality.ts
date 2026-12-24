@@ -81,8 +81,6 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPresetConfig> = {
   },
 };
 
-export const QUALITY_ORDER: QualityLevel[] = ['low', 'medium', 'high', 'ultra'];
-
 const STORAGE_KEY = 'revere_quality_preset';
 
 export function isQualityLevel(v: string | null | undefined): v is QualityLevel {

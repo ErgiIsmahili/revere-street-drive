@@ -1966,7 +1966,6 @@ export function buildRevereTrafficAndSigns(
     const effW = getEffectiveRoadWidth(road);
     const halfW = effW * 0.5;
     const roadY = road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075;
-    const swSpec = getRoadSidewalkSpec(road);
 
     let accumDist = 0;
     let nextCorridorMark = 36 + (rIdx % 5) * 18;

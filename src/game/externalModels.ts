@@ -213,28 +213,4 @@ export function upgradeInstancedGltfProp(
   ));
 }
 
-/**
- * Shared loader helper for approved Sketchfab hero GLBs once added into `public/models/`:
- * - `porsche_911_gt3.glb` (C1)
- * - `toyota_camry.glb` (C5)
- * - `police_interceptor.glb` (T1)
- * - `traffic_pack.glb` (T3)
- * - `kamden_player.glb` (P1)
- * - `npc_male.glb` (P3)
- */
-export function tryLoadOptionalGltf(
-  url: string,
-  onLoaded: (gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }) => void
-): void {
-  if (isFileProtocol) return;
-  gltfLoader.load(
-    url,
-    (gltf) => onLoaded({ scene: gltf.scene, animations: gltf.animations ?? [] }),
-    undefined,
-    () => {
-      // Silently keep procedural model until user approves/uploads Sketchfab GLB
-    }
-  );
-}
-
 export { texLoader };

@@ -1349,7 +1349,6 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
     drawFoundation(0, size, false);
   } else if (spec.layout === 'industrial') {
     // 2-Half Warehouse / Auto Shop: left half = 1 wide roll-up service bay + clerestory; right half = blank corrugated steel!
-    const half = size / 2;
     ctx.fillStyle = '#686e75';
     ctx.fillRect(0, size - S(186), size, S(186));
     for (let c = 0; c < 3; c++) {
@@ -1824,113 +1823,6 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
   return { map, emissiveMap, roughnessMap, bumpMap: roughnessMap, normalMap };
 }
 
-export function createStorefrontSignTexture(
-  name: string,
-  kind: string
-): { map: THREE.CanvasTexture; awningColor: number } {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-
-  const lower = name.toLowerCase();
-  let bg = '#1b2d42';
-  let border = '#f0cb78';
-  let text = '#fffaf0';
-  let sub = 'REVERE, MA';
-  let awningColor = 0x1e3a5f;
-
-  if (kind === 'station' || lower.includes('mbta') || lower.includes('wonderland')) {
-    bg = '#003da5';
-    border = '#ffffff';
-    text = '#ffffff';
-    sub = 'MBTA · BLUE LINE';
-    awningColor = 0x003da5;
-  } else if (kind === 'townhall' || kind === 'library' || kind === 'fire_station' || kind === 'police') {
-    bg = '#24303c';
-    border = '#e2be6e';
-    text = '#faf4e6';
-    sub = 'CITY OF REVERE · EST. 1871';
-    awningColor = 0x2c3e50;
-  } else if (
-    lower.includes('pizza') ||
-    lower.includes('bar') ||
-    lower.includes('grill') ||
-    lower.includes('tapa') ||
-    lower.includes('taqueria')
-  ) {
-    bg = '#851c1c';
-    border = '#ffd88a';
-    text = '#fffaf0';
-    sub = 'REVERE BEACH · DINING';
-    awningColor = 0x991b1b;
-  } else if (
-    lower.includes('cafe') ||
-    lower.includes('starbucks') ||
-    lower.includes('dunkin') ||
-    kind === 'cafe'
-  ) {
-    bg = '#3b2419';
-    border = '#f5a642';
-    text = '#fff7ec';
-    sub = 'COFFEE & BAKERY';
-    awningColor = 0x9a4d1e;
-  } else if (
-    lower.includes('beach') ||
-    lower.includes('ocean') ||
-    lower.includes('dryft') ||
-    lower.includes('hook') ||
-    lower.includes('suites')
-  ) {
-    bg = '#103b52';
-    border = '#92def7';
-    text = '#f5fcff';
-    sub = 'REVERE BEACH BOULEVARD';
-    awningColor = 0x155e75;
-  } else if (kind === 'restaurant' || kind === 'fast_food') {
-    bg = '#1e4637';
-    border = '#f0d080';
-    text = '#f9f9f2';
-    sub = 'LOCAL EATS · REVERE';
-    awningColor = 0x1e5240;
-  }
-
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 128);
-
-  ctx.strokeStyle = border;
-  ctx.lineWidth = 4;
-  ctx.strokeRect(8, 8, 496, 112);
-
-  const sheen = ctx.createLinearGradient(0, 0, 0, 64);
-  sheen.addColorStop(0, 'rgba(255,255,255,0.16)');
-  sheen.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = sheen;
-  ctx.fillRect(10, 10, 492, 54);
-
-  const label = name.toUpperCase();
-  let fontSize = 42;
-  ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-  while (ctx.measureText(label).width > 456 && fontSize > 20) {
-    fontSize -= 2;
-    ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-  }
-
-  ctx.fillStyle = text;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, 256, 54);
-
-  ctx.fillStyle = border;
-  ctx.font = '600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(sub, 256, 98);
-
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
-  return { map, awningColor };
-}
-
 export function createStripedAwningTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -2256,15 +2148,6 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
     bumpMap: base.bumpMap,
     normalMap: base.normalMap,
   };
-}
-
-export function createRoadAsphaltTexture(): {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-} {
-  return createRoadMarkingTexture('major2');
 }
 
 export function createSidewalkTexture(): {
@@ -2777,19 +2660,6 @@ export function createUrbanGroundTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
-}
-
-/**
- * Realistic Revere residential side-street asphalt (weathered gray-charcoal aggregate, curb gutters,
- * tar cracks & granite curb lip — NO highway double-yellow lines down quiet side streets!).
- */
-export function createResidentialAsphaltTexture(): {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-} {
-  return createRoadMarkingTexture('local');
 }
 
 /**

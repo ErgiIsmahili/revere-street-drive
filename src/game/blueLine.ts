@@ -528,7 +528,6 @@ export class BlueLineSystem {
   private haloTex: THREE.CanvasTexture;
   private stationGlowMats: THREE.MeshBasicMaterial[] = [];
   private headlightHalos: THREE.MeshBasicMaterial[] = [];
-  private glbTemplate: THREE.Group | null = null;
 
   // Player ride state
   private ridingTrainIdx = -1;
@@ -1348,7 +1347,6 @@ export class BlueLineSystem {
           template.add(mesh);
         });
 
-        this.glbTemplate = template;
         for (const tr of this.trains) {
           for (const car of tr.cars) {
             car.glbSlot.clear();

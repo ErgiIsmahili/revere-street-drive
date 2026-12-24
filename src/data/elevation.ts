@@ -25,10 +25,15 @@ interface FlatPad {
   cosA: number;
   sinA: number;
   feather: number;
+  /** No farther than this from the middle does the pad change anything. */
+  reach: number;
   y: number;
 }
 
-const flatPads: FlatPad[] = [];
+/** Level pads by map square. Heights are asked for millions of times, and most squares have no pad. */
+const PAD_CELL = 64;
+const padCells = new Map<number, FlatPad[]>();
+const padKey = (cx: number, cz: number): number => (cx + 32768) * 65536 + (cz + 32768);
 
 /**
  * Raw bilinearly-interpolated USGS 3DEP terrain elevation (meters above sea level)
@@ -72,16 +77,17 @@ export function registerLevelTerracePad(
   feather = 12.0
 ): number {
   const y = Math.max(0.4, getRawTerrainHeight(x, z));
-  flatPads.push({
-    x,
-    z,
-    halfLen: length * 0.5 + 2.5,
-    halfWid: width * 0.5 + 2.5,
-    cosA: Math.cos(angleRad),
-    sinA: Math.sin(angleRad),
-    feather,
-    y,
-  });
+  const halfLen = length * 0.5 + 2.5;
+  const halfWid = width * 0.5 + 2.5;
+  const reach = Math.max(halfLen, halfWid) + feather;
+  const pad: FlatPad = { x, z, halfLen, halfWid, cosA: Math.cos(angleRad), sinA: Math.sin(angleRad), feather, reach, y };
+  for (let cx = Math.floor((x - reach) / PAD_CELL); cx <= Math.floor((x + reach) / PAD_CELL); cx++) {
+    for (let cz = Math.floor((z - reach) / PAD_CELL); cz <= Math.floor((z + reach) / PAD_CELL); cz++) {
+      const list = padCells.get(padKey(cx, cz));
+      if (list) list.push(pad);
+      else padCells.set(padKey(cx, cz), [pad]);
+    }
+  }
   return y;
 }
 
@@ -92,12 +98,13 @@ export function registerLevelTerracePad(
  */
 export function getTerrainHeight(x: number, z: number): number {
   let h = getRawTerrainHeight(x, z);
-  for (let i = 0; i < flatPads.length; i++) {
-    const p = flatPads[i];
+  const pads = padCells.get(padKey(Math.floor(x / PAD_CELL), Math.floor(z / PAD_CELL)));
+  if (!pads) return h;
+  for (let i = 0; i < pads.length; i++) {
+    const p = pads[i];
     const dx = x - p.x;
     const dz = z - p.z;
-    const reach = Math.max(p.halfLen, p.halfWid) + p.feather;
-    if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
+    if (Math.abs(dx) > p.reach || Math.abs(dz) > p.reach) continue;
     const lx = Math.abs(dx * p.cosA + dz * p.sinA);
     const lz = Math.abs(-dx * p.sinA + dz * p.cosA);
     const ox = lx - p.halfLen;
