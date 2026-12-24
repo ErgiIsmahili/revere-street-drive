@@ -127,6 +127,7 @@ Typical rather than surveyed: stall size, paint wear, cracks and patches, access
 | Region | Done |
 | --- | --- |
 | Beach, Shirley Ave and Wonderland | yes |
+| Broadway, Central Revere and Bell Circle | yes |
 
 ## Landmark Photo Audit
 
