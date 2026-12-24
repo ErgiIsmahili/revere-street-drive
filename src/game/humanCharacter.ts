@@ -1,10 +1,17 @@
 import * as THREE from 'three';
-import { matchStridePhase } from './locomotion';
+import {
+  dribbleHeight,
+  hitsFloor,
+  isBallClip,
+  isSameHandDribble,
+  matchDribblePhase,
+  matchStridePhase,
+} from './locomotion';
 import { assetManager, LoadedGLB } from './assetManager';
 import { loadPerson, personMaterial, PersonId, useOldPeople } from './people';
 
 export type HumanVariant = 'male' | 'female' | 'athlete_male' | 'athlete_female';
-export type HumanAnimClipName =
+type BodyClipName =
   | 'idle'
   | 'walk'
   | 'jog'
@@ -15,6 +22,19 @@ export type HumanAnimClipName =
   | 'def_left'
   | 'def_right'
   | 'jump';
+/** Whole-body dribbling clips that also move the ball, for the right hand. */
+export type BallClipName =
+  | 'ball_idle'
+  | 'ball_walk'
+  | 'ball_drive'
+  | 'ball_run'
+  | 'ball_side'
+  | 'ball_strafe_left'
+  | 'ball_strafe_right'
+  | 'ball_back'
+  | 'ball_run_back'
+  | 'ball_cross';
+export type HumanAnimClipName = BodyClipName | BallClipName | `${BallClipName}_lefty`;
 
 export type SportsPoseMode =
   | 'none'
@@ -53,7 +73,7 @@ export interface JerseyStyle {
   hideGlasses?: boolean;
 }
 
-const ANIM_URLS: Record<HumanAnimClipName, string> = {
+const ANIM_URLS: Record<BodyClipName, string> = {
   idle: './models/anims/idle.glb',
   walk: './models/anims/walk.glb',
   jog: './models/anims/jog.glb',
@@ -65,6 +85,21 @@ const ANIM_URLS: Record<HumanAnimClipName, string> = {
   def_right: './models/anims/def_right.glb',
   jump: './models/anims/jump.glb',
 };
+
+const BALL_CLIPS: readonly BallClipName[] = [
+  'ball_idle',
+  'ball_walk',
+  'ball_drive',
+  'ball_run',
+  'ball_side',
+  'ball_strafe_left',
+  'ball_strafe_right',
+  'ball_back',
+  'ball_run_back',
+  'ball_cross',
+];
+/** The dribbling clips were made for the exact arm and leg lengths of these two. */
+const BALL_HANDLERS: readonly PersonId[] = ['hooper', 'rival'];
 
 // Previous characters. Loaded only with ?people=old, or if one of the new people fails to load.
 const HUMAN_URLS = {
@@ -140,7 +175,7 @@ const FALLBACK_HUMAN: Record<HumanVariant, readonly [string, string]> = {
 const DEFAULT_LOOK: Record<HumanVariant, PersonId> = {
   male: 'ped_m3',
   female: 'ped_f1',
-  athlete_male: 'kit_guard',
+  athlete_male: 'hooper',
   athlete_female: 'kit_wing',
 };
 
@@ -151,7 +186,7 @@ const CLIP_HIP_RATIO = 1.02 / 1.84;
 export function preloadHumanAssets(): Promise<void> {
   if (sharedHumanPromise) return sharedHumanPromise;
   sharedHumanPromise = (async () => {
-    const animKeys = Object.keys(ANIM_URLS) as HumanAnimClipName[];
+    const animKeys = Object.keys(ANIM_URLS) as BodyClipName[];
     const animAssets = await Promise.all(
       animKeys.map((k) => assetManager.loadGLB(`human_anim_${k}`, ANIM_URLS[k]))
     );
@@ -166,6 +201,47 @@ export function preloadHumanAssets(): Promise<void> {
     }
   })();
   return sharedHumanPromise;
+}
+
+let ballClipPromise: Promise<Partial<Record<HumanAnimClipName, THREE.AnimationClip>>> | null = null;
+
+/** The same motion for the other hand. */
+function mirrorClip(clip: THREE.AnimationClip, name: string): THREE.AnimationClip {
+  const twin = clip.clone();
+  twin.name = name;
+  for (const track of twin.tracks) {
+    track.name = track.name.replace(/^(Left|Right)/, (s) => (s === 'Left' ? 'Right' : 'Left'));
+    const v = track.values;
+    if (track.name.endsWith('.quaternion')) {
+      for (let k = 0; k < v.length; k += 4) {
+        v[k + 1] = -v[k + 1];
+        v[k + 2] = -v[k + 2];
+      }
+    } else if (track.name.endsWith('.position')) {
+      for (let k = 0; k < v.length; k += 3) v[k] = -v[k];
+    }
+  }
+  return twin;
+}
+
+/** Loads the dribbling clips once, for both hands. Nothing waits for them while the game starts. */
+function loadBallClips(): Promise<Partial<Record<HumanAnimClipName, THREE.AnimationClip>>> {
+  ballClipPromise ??= (async () => {
+    const files = await Promise.all(
+      BALL_CLIPS.map((k) => assetManager.loadGLB(`human_anim_${k}`, `./models/anims/${k}.glb`))
+    );
+    const clips: Partial<Record<HumanAnimClipName, THREE.AnimationClip>> = {};
+    files.forEach((file, i) => {
+      const clip = file?.animations[0];
+      if (!clip) return;
+      const lefty = `${BALL_CLIPS[i]}_lefty` as const;
+      clip.name = BALL_CLIPS[i];
+      clips[BALL_CLIPS[i]] = clip;
+      clips[lefty] = mirrorClip(clip, lefty);
+    });
+    return clips;
+  })();
+  return ballClipPromise;
 }
 
 /**
@@ -427,6 +503,10 @@ export class RiggedHumanActor {
   public ready = false;
   public rightHandBone: THREE.Bone | null = null;
   public leftHandBone: THREE.Bone | null = null;
+  /** True once the dribbling clips are loaded and `anim` can be one of them. */
+  public canDribble = false;
+  /** True on the frame where a dribbled ball hits the floor. */
+  public ballBounced = false;
   /** How far a jump has lifted this person off the floor, in meters. The feet are only planted near 0. */
   public heightOffFloor = 0;
 
@@ -436,7 +516,10 @@ export class RiggedHumanActor {
   private mixer: THREE.AnimationMixer | null = null;
   private actions: Partial<Record<HumanAnimClipName, THREE.AnimationAction>> = {};
   private activeAnim: HumanAnimClipName = 'idle';
+  private clipAge = 0;
   private rightHandAttachment: THREE.Object3D | null = null;
+  // Moved by the dribbling clips, so the ball always fits the hand
+  private ballPoint: THREE.Object3D | null = null;
 
   // Cached full-body bones & zero-GC smooth additive pose-blend buffers
   private poseBones: (THREE.Bone | null)[] = new Array(PoseBoneIdx.Count).fill(null);
@@ -511,6 +594,45 @@ export class RiggedHumanActor {
     bone.updateWorldMatrix(true, false);
     bone.getWorldPosition(out);
     return true;
+  }
+
+  /** Where the dribble has the ball, in world space. False if this person isn't dribbling right now. */
+  public getBallWorldPosition(out: THREE.Vector3): boolean {
+    if (!this.ballPoint || !isBallClip(this.activeAnim)) return false;
+    this.ballPoint.updateWorldMatrix(true, false);
+    out.setFromMatrixPosition(this.ballPoint.matrixWorld);
+    return true;
+  }
+
+  /** Height of the dribbled ball, 0 on the floor to 1 in the hand. */
+  public getDribbleHeight(): number {
+    const act = this.actions[this.activeAnim];
+    return act && isBallClip(this.activeAnim) ? dribbleHeight(this.activeAnim, act.time / act.getClip().duration) : 1;
+  }
+
+  /** True when a crossover has played to its end. */
+  public get crossoverDone(): boolean {
+    const act = this.actions[this.activeAnim];
+    return Boolean(act) && this.activeAnim.startsWith('ball_cross') && act!.time >= act!.getClip().duration - 0.03;
+  }
+
+  private async learnToDribble(person: THREE.Object3D, mixer: THREE.AnimationMixer): Promise<void> {
+    const clips = await loadBallClips();
+    const names = Object.keys(clips) as HumanAnimClipName[];
+    if (names.length < BALL_CLIPS.length * 2) return;
+    this.ballPoint = new THREE.Object3D();
+    this.ballPoint.name = 'Ball';
+    this.ballPoint.position.set(0, 1, 0.4);
+    person.add(this.ballPoint);
+    for (const name of names) {
+      const act = mixer.clipAction(clips[name]!);
+      if (name.startsWith('ball_cross')) {
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = true;
+      }
+      this.actions[name] = act;
+    }
+    this.canDribble = true;
   }
 
   private async initAsync(): Promise<void> {
@@ -715,6 +837,7 @@ export class RiggedHumanActor {
     }
 
     this.ready = true;
+    if (personAsset && BALL_HANDLERS.includes(this.look)) void this.learnToDribble(clone, mixer);
     if (this.fallbackToHide) {
       this.fallbackToHide.visible = false;
     }
@@ -984,17 +1107,26 @@ export class RiggedHumanActor {
     if (!this.ready || !this.mixer) return;
 
     // 1. Cross-fade motion-capture locomotion state
-    const desired = this.actions[input.anim] ? input.anim : 'idle';
+    let desired = this.actions[input.anim] ? input.anim : 'idle';
+    this.clipAge += input.dt;
+    // Turning passes through other directions for a moment; don't start a new dribble for each one
+    if (this.clipAge < 0.14 && isBallClip(desired) && isSameHandDribble(desired, this.activeAnim)) {
+      desired = this.activeAnim;
+    }
     if (desired !== this.activeAnim) {
+      this.clipAge = 0;
       const prevAct = this.actions[this.activeAnim];
       const nextAct = this.actions[desired];
       if (nextAct) {
         // Enter the new clip on the same foot, so a walk turns into a jog without a hop
         const prevPhase = prevAct ? prevAct.time / Math.max(0.01, prevAct.getClip().duration) : 0;
         nextAct.reset().setEffectiveWeight(1).play();
-        nextAct.time = matchStridePhase(this.activeAnim, prevPhase, desired) * nextAct.getClip().duration;
+        const phase = isBallClip(desired)
+          ? matchDribblePhase(this.activeAnim, prevPhase, desired)
+          : matchStridePhase(this.activeAnim, prevPhase, desired);
+        nextAct.time = phase * nextAct.getClip().duration;
         if (prevAct) {
-          prevAct.crossFadeTo(nextAct, 0.18, false);
+          prevAct.crossFadeTo(nextAct, desired.startsWith('ball_cross') ? 0.1 : 0.18, false);
         }
         this.activeAnim = desired;
         this.blendTimer = 0.25;
@@ -1003,7 +1135,11 @@ export class RiggedHumanActor {
 
     const activeAction = this.actions[this.activeAnim];
     if (activeAction) {
-      activeAction.timeScale = (input.animSpeed ?? 1.0) * this.strideRate;
+      const dribbling = isBallClip(this.activeAnim);
+      activeAction.timeScale = (input.animSpeed ?? 1.0) * (dribbling ? 1 : this.strideRate);
+      const length = Math.max(0.01, activeAction.getClip().duration);
+      this.ballBounced =
+        dribbling && hitsFloor(this.activeAnim, activeAction.time / length, (activeAction.timeScale * input.dt) / length);
     }
 
     this.restoreClipPose();
@@ -1110,29 +1246,29 @@ export class RiggedHumanActor {
       ikBlendSpeed = 28;
       const u = THREE.MathUtils.clamp(ph, 0, 1);
       const snap = Math.sin(u * Math.PI);
-      this.tgtHipsY = -0.08 * snap - 0.03;
-      tx[PoseBoneIdx.LeftUpLeg] = 0.30 * snap + 0.10;
-      tx[PoseBoneIdx.RightUpLeg] = 0.26 * snap + 0.08;
-      tx[PoseBoneIdx.LeftLeg] = -0.48 * snap - 0.16;
-      tx[PoseBoneIdx.RightLeg] = -0.42 * snap - 0.14;
+      this.tgtHipsY = -0.04 * snap;
+      tx[PoseBoneIdx.LeftUpLeg] = 0.12 * snap;
+      tx[PoseBoneIdx.RightUpLeg] = 0.08 * snap;
+      tx[PoseBoneIdx.LeftLeg] = -0.18 * snap;
+      tx[PoseBoneIdx.RightLeg] = -0.12 * snap;
 
-      tx[PoseBoneIdx.Spine] = 0.06 - 0.12 * snap;
-      tx[PoseBoneIdx.Spine1] = -0.10 * snap;
-      ty[PoseBoneIdx.Spine2] = 0.14 * snap;
-      tx[PoseBoneIdx.Head] = -0.12 * snap;
+      tx[PoseBoneIdx.Spine] = 0.14 - 0.08 * snap;
+      tx[PoseBoneIdx.Spine1] = 0.06;
+      ty[PoseBoneIdx.Spine2] = 0.1 * snap;
+      tx[PoseBoneIdx.Head] = -0.16;
 
-      // Tuck ball tightly into two-hand shooting pocket off the step-back hop
+      // Both hands bring the ball to the right hip, ready to go up
       tgtRightIkW = 1;
       tgtLeftIkW = 1;
-      _ikTgtRPos.set(0.10, 1.28 + 0.12 * snap, -0.32);
-      _ikTgtRPole.set(0.24, 1.12, -0.12);
-      _ikTgtRAim.set(-0.1, 0.45, -0.88);
-      _ikTgtRPalm.set(-0.35, 0.88, -0.32);
+      _ikTgtRPos.set(0.17, 1.07 + 0.1 * u, -0.25);
+      _ikTgtRPole.set(0.42, 1.06, 0.2);
+      _ikTgtRAim.set(-0.08, 0.05, -1);
+      _ikTgtRPalm.set(-0.95, -0.25, -0.1);
 
-      _ikTgtLPos.set(-0.11, 1.30 + 0.12 * snap, -0.32);
-      _ikTgtLPole.set(-0.36, 1.18, -0.08);
-      _ikTgtLAim.set(0.15, 0.65, -0.74);
-      _ikTgtLPalm.set(0.92, 0.28, -0.25);
+      _ikTgtLPos.set(-0.07, 1.05 + 0.1 * u, -0.28);
+      _ikTgtLPole.set(-0.44, 1.06, 0.1);
+      _ikTgtLAim.set(0.18, 0.05, -0.98);
+      _ikTgtLPalm.set(0.95, 0.25, 0.1);
     } else if (pose === 'shoot_charge' || pose === 'pump_fake') {
       blendSpeed = 24;
       ikBlendSpeed = 28;
@@ -1250,8 +1386,8 @@ export class RiggedHumanActor {
       ty[PoseBoneIdx.Spine2] = 0.18 * reach;
       tx[PoseBoneIdx.Head] = -0.22 * reach;
 
-      tx[PoseBoneIdx.RightUpLeg] = 0.82 * reach + 0.14 * (1 - reach);
-      tx[PoseBoneIdx.RightLeg] = -1.10 * reach - 0.22 * (1 - reach);
+      tx[PoseBoneIdx.RightUpLeg] = 1.22 * reach + 0.14 * (1 - reach);
+      tx[PoseBoneIdx.RightLeg] = -1.38 * reach - 0.22 * (1 - reach);
       tx[PoseBoneIdx.LeftUpLeg] = -0.16 * reach;
       tx[PoseBoneIdx.LeftLeg] = -0.20 * reach;
 
@@ -1509,13 +1645,13 @@ export class RiggedHumanActor {
 
       tgtRightIkW = 1;
       tgtLeftIkW = 1;
-      _ikTgtRPos.set(0.50, 1.20 + sway, -0.34);
-      _ikTgtRPole.set(0.46, 1.20, 0.06);
+      _ikTgtRPos.set(0.5, 1.08 + sway, -0.36);
+      _ikTgtRPole.set(0.46, 1.08, 0.06);
       _ikTgtRAim.set(0.42, 0.24, -0.88);
       _ikTgtRPalm.set(-0.25, -0.15, -0.95);
 
-      _ikTgtLPos.set(-0.50, 1.20 - sway, -0.34);
-      _ikTgtLPole.set(-0.46, 1.20, 0.06);
+      _ikTgtLPos.set(-0.5, 1.08 - sway, -0.36);
+      _ikTgtLPole.set(-0.46, 1.08, 0.06);
       _ikTgtLAim.set(-0.42, 0.24, -0.88);
       _ikTgtLPalm.set(0.25, -0.15, -0.95);
     } else if (pose === 'defense_steal') {
@@ -1758,7 +1894,9 @@ export class RiggedHumanActor {
       cz[i] += (tz[i] - cz[i]) * alpha;
       const bone = this.poseBones[i];
       if (!bone) continue;
-      if (Math.abs(cx[i]) > 0.0005) bone.rotation.x += cx[i];
+      // Thighs hang down, so turning them the same way as the spine would lift them backward
+      const isThigh = i === PoseBoneIdx.LeftUpLeg || i === PoseBoneIdx.RightUpLeg;
+      if (Math.abs(cx[i]) > 0.0005) bone.rotation.x += isThigh ? -cx[i] : cx[i];
       if (Math.abs(cy[i]) > 0.0005) bone.rotation.y += cy[i];
       if (Math.abs(cz[i]) > 0.0005) bone.rotation.z += cz[i];
     }
