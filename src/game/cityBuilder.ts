@@ -4590,7 +4590,7 @@ function buildParkTrees(
   }
 
   // Rebuilt neighborhoods use the state's canopy map instead of evenly spaced trees
-  buildMappedTrees(parent, chunkMgr, windTimeUniform, mappedTrees(isRebuiltDistrict));
+  buildMappedTrees(parent, chunkMgr, windTimeUniform, mappedTrees(isRebuiltDistrict).filter((t) => !isInsideAthleticArea(t.x, t.z, 1)));
   for (const list of [spots, understoryBushes]) {
     let kept = 0;
     for (const s of list) if (!hasStreetDetail(s[0], s[1])) list[kept++] = s;
