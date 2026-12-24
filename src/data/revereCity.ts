@@ -247,6 +247,9 @@ const RECORDED_DISTRICTS = new Set([
   'Shirley Avenue',
   'Wonderland · North Beach',
   'Revere Beach Promenade',
+  'Broadway · Civic Center',
+  'Central Revere',
+  'Bell Circle · Route 1A',
 ]);
 const streetRecords = new Map<RoadData, StreetRecord | undefined>();
 let streetNumbers: Map<RoadData, number> | null = null;

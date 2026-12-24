@@ -2408,7 +2408,7 @@ function buildRoadsAndSidewalks(
 
       // Smooth asphalt joint disc at interior vertices (keeps road asphalt seamless on bends — NO sidewalk blobs!)
       if (i > 0) {
-        appendFlatDisc(roadBuf, ax, roadY - 0.002, az, halfW, 8, 0.15, 0.5);
+        appendFlatDisc(roadBuf, ax, roadY - 0.002, az, halfW, 8, 0.15, record ? -0.5 : 0.5);
       }
       paint(roadBuf, pavement);
 
@@ -2726,8 +2726,8 @@ function buildRoadsAndSidewalks(
     // Smooth asphalt end caps ONLY (no polygonal sidewalk discs!)
     const pFirst = pts[0];
     const pLast = pts[pts.length - 1];
-    appendFlatDisc(roadBuf, pFirst[0], roadY - 0.002, pFirst[1], halfW, 8, 0.25, 0.5);
-    appendFlatDisc(roadBuf, pLast[0], roadY - 0.002, pLast[1], halfW, 8, 0.25, 0.5);
+    appendFlatDisc(roadBuf, pFirst[0], roadY - 0.002, pFirst[1], halfW, 8, record ? 0.15 : 0.25, record ? -0.5 : 0.5);
+    appendFlatDisc(roadBuf, pLast[0], roadY - 0.002, pLast[1], halfW, 8, record ? 0.15 : 0.25, record ? -0.5 : 0.5);
     paint(roadBuf, pavement);
   }
 

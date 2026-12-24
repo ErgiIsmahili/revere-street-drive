@@ -355,6 +355,7 @@ export class CarController {
       map: createRadialGradientTexture('rgba(0,0,0,0.86)', 'rgba(0,0,0,0.48)', 'rgba(0,0,0,0)'),
       transparent: true,
       depthWrite: false,
+      toneMapped: false, // tone mapping grays the picture's white border into a visible rectangle
     });
     const contactShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.46, d.isTwoWheeler ? L * 1.05 : L * 1.22),

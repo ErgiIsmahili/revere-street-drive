@@ -158,7 +158,8 @@ export const ROAD_LOOK = /* glsl */ `
     float along = vMapUv.y * 14.0, across = vMapUv.x;
     float near = 1.0 - smoothstep(18.0, 70.0, length(vViewPosition));
     vec3 sharp = diffuseColor.rgb;
-    vec3 soft = diffuse * textureLod(map, vec2(0.15, vMapUv.y), 5.0).rgb; // clear of the lane lines
+    // Plain asphalt between the lines: the darker of two spots, since a lane line can cross either one
+    vec3 soft = diffuse * min(textureLod(map, vec2(0.15, vMapUv.y), 5.0).rgb, textureLod(map, vec2(0.37, vMapUv.y), 5.0).rgb);
     float light = dot(sharp, vec3(0.299, 0.587, 0.114)) - dot(soft, vec3(0.299, 0.587, 0.114));
     float paint = smoothstep(0.10, 0.22, light);
     // Fresh asphalt hides the photo's cracks; older asphalt shows them
@@ -187,6 +188,7 @@ export const ROAD_LOOK = /* glsl */ `
         float chips = mix(0.5, rgHash(floor(rvW * 34.0)), near);
         base = mix(base, soft * vec3(1.62, 1.54, 1.42) * (0.70 + 0.52 * chips), 0.72) * mix(1.0, 0.80, track);
       }
+      if (vMapUv.y > 0.0) { // the round pieces that join streets sit below zero and stay plain
       float px = fwidth(along) + 0.012;
       // Square repairs
       float cell = floor(along / 11.0 + rgSeed * 37.0);
@@ -219,6 +221,7 @@ export const ROAD_LOOK = /* glsl */ `
       tar = max(tar, (1.0 - smoothstep(0.025, 0.045 + px, seam)) * step(0.48, rvRoadNoise(vec2(along * 0.045, rgSeed * 90.0))));
       tar *= smoothstep(0.28, 0.42, rgWear) * step(0.3, rgSeed) * (1.0 - rgKind);
       base *= 1.0 - 0.58 * tar;
+      }
       // Broken-up patches on streets the state calls deficient
       float broken = smoothstep(0.66, 0.90, rgWear) * smoothstep(0.44, 0.62, rvRoadNoise(rvW * 0.21 + rgSeed * 13.0) + 0.12 * track);
       if (broken * near > 0.02) base *= 1.0 - 0.62 * broken * near * (1.0 - smoothstep(0.03, 0.11, rgWeb(rvW * 3.1)));
