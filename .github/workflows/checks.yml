@@ -32,6 +32,8 @@ jobs:
         run: npm run verify:city
       - name: Driving feel
         run: npm run verify:driving
+      - name: Streets connect
+        run: npm run verify:streets
       - name: Build
         run: npm run build
       - uses: actions/upload-artifact@v4

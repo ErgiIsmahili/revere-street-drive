@@ -8,6 +8,7 @@ import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { assetManager } from './assetManager';
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, createEasyState, stepEasyDriving } from './easyDriving';
+import { joinStreets } from './streetNetwork';
 
 export type { CarModelId } from './carModels';
 
@@ -152,7 +153,7 @@ export class CarController {
   /** 'easy' = momentum + road guide (easyDriving.ts), 'classic' = the original handling below. G switches. */
   public handling: HandlingMode = 'easy';
   private easy: EasyState = createEasyState();
-  private roadGuide = new RoadGuide(REVERE_CITY.roads);
+  private roadGuide = new RoadGuide(joinStreets(REVERE_CITY.roads));
 
   private modelId: CarModelId = 'ferrari458';
   private streetCar: NpcCarSpec | null = null;
