@@ -43,6 +43,7 @@ import {
 } from './landmarkBuildings';
 import { setSchoolWindowGlow } from './schoolBuildings';
 import { buildClockTowerChurch, buildCornerSteepleChurch, buildFuneralHome, buildImmaculateConception, buildOldMeetinghouse, buildOldRectory } from './beachStreet';
+import { buildGarfieldSchool } from './garfieldSchool';
 
 /**
  * Hero Revere landmarks (all procedural, low-poly, merged per spatial chunk):
@@ -84,7 +85,8 @@ type HeroKey =
   | 'steeple'
   | 'rectory'
   | 'meetinghouse'
-  | 'funeralhome';
+  | 'funeralhome'
+  | 'garfield';
 
 const HERO_FOOTPRINTS: { key: HeroKey; cx: number; cz: number }[] = [
   { key: 'immaculate', cx: -1190.8, cz: 1356.1 }, // 133 Beach Street
@@ -107,8 +109,11 @@ const HERO_FOOTPRINTS: { key: HeroKey; cx: number; cz: number }[] = [
   { key: 'funeralhome', cx: -995.7, cz: 1123.7 }, // Funeral home on Beach St
 ];
 
+/** Garfield School: too irregular an outline to have a box, so it is known by its southeast corner. */
+const GARFIELD_CORNER: [number, number] = [260.7, 1863.9];
+
 function getHeroKey(b: BuildingData): HeroKey | null {
-  if (!b.ob) return null;
+  if (!b.ob) return Math.abs(b.p[0][0] - GARFIELD_CORNER[0]) < 0.5 && Math.abs(b.p[0][1] - GARFIELD_CORNER[1]) < 0.5 ? 'garfield' : null;
   for (const h of HERO_FOOTPRINTS) {
     if (Math.abs(b.ob[0] - h.cx) < 1.2 && Math.abs(b.ob[1] - h.cz) < 1.2) return h.key;
   }
@@ -1244,6 +1249,9 @@ export function buildRevereHeroLandmarks(
     const b = heroBuildings.get(key);
     if (b) safe(key, () => build(frameFor(b, street)));
   }
+
+  const garfield = heroBuildings.get('garfield');
+  if (garfield) safe('garfield', () => buildGarfieldSchool(staticGroup, garfield, M));
 
   let bridgeSpec: WalkableBridgeSpec | null = null;
   const deckZones: WalkableDeckZone[] = [];

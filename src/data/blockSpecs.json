@@ -77,6 +77,7 @@
 {"at":[-1133.5,1184.3],"kind":"walkup","floors":3,"siding":true,"bays":true,"wall":"#ecebe6","wall2":"#aaa69c","trim":"#3a3b3e","cornice":"#3a3b3e"},
 {"at":[-1081.3,1207.5],"kind":"walkup","floors":2,"siding":false,"bays":false,"wall":"#8f5442","trim":"#cfc9bd","cornice":"#4d4640"},
 {"at":[-1253.0,1414.5],"kind":"garden","floors":3,"wall":"#9c5f4b","trim":"#e4e0d6","balconies":false},
-{"at":[-1092.5,1099.1],"kind":"walkup","floors":2,"siding":true,"bays":false,"wall":"#ecebe8","trim":"#dcdad4","cornice":"#e2e0da"}
+{"at":[-1092.5,1099.1],"kind":"walkup","floors":2,"siding":true,"bays":false,"wall":"#ecebe8","trim":"#dcdad4","cornice":"#e2e0da"},
+{"at":[218.7,1957.0],"kind":"garden","floors":2,"wall":"#8a4a38","trim":"#e9e8e4","cornice":"#eceae5","balconies":false}
 ]
 }
