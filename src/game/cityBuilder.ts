@@ -5391,7 +5391,7 @@ export async function buildRevereWorld(
       ? `#ifdef USE_COLOR
            float sidingMask = texture2D(roughnessMap, vRoughnessMapUv).r;
            // Clamp residential siding brightness so sunlit walls stay photographic & never clip flat white
-           vec3 balancedTint = clamp(vColor * ${(0.88 / PHOTO_TINT_BASE_LINEAR).toFixed(4)}, vec3(0.18), vec3(1.18));
+           vec3 balancedTint = clamp(vColor.rgb * ${(0.88 / PHOTO_TINT_BASE_LINEAR).toFixed(4)}, vec3(0.18), vec3(1.18));
            diffuseColor.rgb *= mix(vec3(1.0), balancedTint, sidingMask);
          #endif`
       : '';
