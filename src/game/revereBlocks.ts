@@ -91,7 +91,9 @@ export function isBlock(b: BuildingData): boolean {
   if (!b.ob || b.tn || b.p.length < 4) return false;
   if (photoFor(b)) return true;
   const code = recordFor(b);
-  const big = Math.max(b.ob[4], b.ob[5]) > 60;
+  // Very long buildings are drawn here only when they are known to be mid-rise apartments
+  const midrise = code ? code[0] === 'G' && parseInt(code.slice(1), 10) >= 4 : b.h >= 13.5;
+  const big = Math.max(b.ob[4], b.ob[5]) > (midrise ? 90 : 60);
   if (b.a === 5) return !b.br && !big && (!b.bk || (!!b.n && b.bk === 'rowhouse'));
   if (b.a === 1) {
     if (big) return false;
@@ -110,10 +112,12 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
   const short = Math.min(b.ob![4], b.ob![5]) * 2;
   const units = Math.max(1, (b.ad?.match(/^[\d;]+/)?.[0].split(';').length ?? 1));
   let floors = photo?.floors ?? (code ? parseInt(code.slice(1), 10) : 0);
+  if (!floors && b.a === 1 && b.h >= 13.5 && !b.n && !downtown) floors = Math.round((b.h - 1) / 3);
   if (!floors && downtown === 'Broadway') floors = R() < 0.6 ? 1 : 2; // downtown Broadway is mostly one-storey shop rows
   if (!floors) floors = b.a === 1 ? (b.h >= 12 ? 3 : b.h >= 8.5 ? 2 : 1) : Math.max(2, Math.min(4, Math.round((b.h - 0.9) / 3.15)));
   let kind: Kind;
   if (photo?.kind) kind = photo.kind;
+  else if (floors >= 4 && !downtown && (b.a === 1 || b.a === 5)) kind = 'modern';
   else if (b.a === 1 || code?.[0] === 'M' || code?.[0] === 'K') kind = floors === 1 ? 'strip' : 'shops';
   else if (!code && downtown) kind = floors === 1 ? 'strip' : 'shops';
   else if (floors >= 4) kind = 'modern';

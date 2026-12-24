@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from '../data/elevation';
-import type { BuildingData } from '../data/revereCity';
+import { getDistrictName, type BuildingData } from '../data/revereCity';
 import specsFile from '../data/houseSpecs.json';
 import factsFile from '../data/homeFacts.json';
 import { GeomBuffersLike, releaseGeometryCpuArraysOnUpload, SpatialChunkManager } from './spatialChunks';
@@ -35,7 +35,8 @@ export interface HouseSpec {
   roof?: string;
   pitch?: number;
   attic?: string;
-  dormer?: boolean;
+  /** 'full' runs the dormer across nearly the whole front of a cape. */
+  dormer?: boolean | 'full';
   /** Small gabled dormers in a row, for capes whose ridge runs along the street. */
   dormers?: number;
   shutters?: string;
@@ -1260,8 +1261,9 @@ export class HouseBuilder {
         this.hung('f', x, y0 + 0.2, 0.86, Math.max(0.5, y1 - y0 - 0.28), 'win', trim, 0.04, zf);
       }
       if (spec.dormer && !small) {
-        const dw = Math.min(W * 0.62, 2.6);
-        const [zf, zb] = [D * 0.78, D * 0.02];
+        const full = spec.dormer === 'full';
+        const dw = full ? W - 0.3 : Math.min(W * 0.62, 2.6);
+        const [zf, zb] = [D * (full ? 0.86 : 0.78), D * 0.02];
         const y0 = eave + (D - zf) * pitch - 0.05;
         const y1 = Math.min(y0 + 1.75, top - 0.12);
         this.side(body, -dw, zf, dw, zf, y0, y1, wall);
@@ -1273,7 +1275,7 @@ export class HouseBuilder {
           else this.quad(body, t, a, c, t, [1, 1, 0, 0, 0, 1, 1, 1], wall);
         }
         this.plane([-dw - 0.2, y1, zf + 0.25], [dw + 0.2, y1, zf + 0.25], [dw + 0.2, Math.min(top + 0.1, y1 + 0.45), zb], [-dw - 0.2, Math.min(top + 0.1, y1 + 0.45), zb], roof, trim, 0.14);
-        for (const x of dw > 1.6 ? [-dw * 0.45, dw * 0.45] : [0]) this.hung('f', x, y0 + 0.28, dw > 1.6 ? 1.5 : 1.3, Math.min(1.25, y1 - y0 - 0.4), 'winPair', trim, 0.05, zf);
+        for (const x of full && dw > 3 ? [-dw * 0.66, 0, dw * 0.66] : dw > 1.6 ? [-dw * 0.45, dw * 0.45] : [0]) this.hung('f', x, y0 + 0.28, dw > 1.6 ? 1.5 : 1.3, Math.min(1.25, y1 - y0 - 0.4), 'winPair', trim, 0.05, zf);
       }
       return top;
     }
@@ -1481,7 +1483,7 @@ export function recordFor(b: BuildingData): string | undefined {
  * Shapes a house from its record. The storeys and style are the real ones; the mix of roofs, bays and
  * porches within each style follows street photos of Revere homes.
  */
-function fromRecord(spec: HouseSpec, code: string, W: number, D: number, s: number, R: () => number): HouseSpec {
+function fromRecord(spec: HouseSpec, code: string, W: number, D: number, s: number, R: () => number, pines: boolean): HouseSpec {
   const style = code[0];
   const n = Math.max(1, Math.min(4, parseInt(code.slice(1), 10) || 1));
   const upper = /[AHT]$/.exec(code)?.[0];
@@ -1567,7 +1569,7 @@ function fromRecord(spec: HouseSpec, code: string, W: number, D: number, s: numb
     // Cape: ridge along the street, or its gable end on narrow lots
     if (wide || W > D) {
       const kind = R();
-      Object.assign(spec, { type: 'side', floors: 1, dormers: kind < 0.42 ? 2 : undefined, dormer: kind > 0.7, pitch: Math.min(0.88, 4 / D), entry: pick(['stoop', 'stoop', 'vestibule'] as const, R()), door: { ...spec.door!, at: 0 }, raise: 0.45 + R() * 0.45 });
+      Object.assign(spec, { type: 'side', floors: 1, dormers: kind < 0.38 ? 2 : undefined, dormer: kind > 0.84 ? 'full' : kind > 0.6, pitch: Math.min(0.88, 4 / D), entry: pick(['stoop', 'stoop', 'vestibule'] as const, R()), door: { ...spec.door!, at: 0 }, raise: 0.45 + R() * 0.45 });
       spec.front = ['2@-.58 2@.58'];
     } else {
       Object.assign(spec, { floors: 1, attic: '2', pitch: 0.95, dormer: R() < 0.5 });
@@ -1576,6 +1578,16 @@ function fromRecord(spec: HouseSpec, code: string, W: number, D: number, s: numb
     return spec;
   }
 
+  // Point of Pines counts the rooms under the roof as a storey, so most two-storey cottages there have one full floor
+  if (pines && style === 'O' && n === 2 && !upper && R() < 0.67) {
+    const across = R() < 0.6;
+    Object.assign(spec, {
+      type: across ? 'side' : 'gable', floors: 1, dormer: across && R() < 0.35 ? 'full' : true, attic: '2', raise: 0.9 + R() * 0.6,
+      pitch: across ? 0.75 : Math.min(0.95, 4 / W), entry: pick(['stoop', 'stoop', 'sunporch', 'sunporch', 'porch'] as const, R()), door: { ...spec.door!, at: s * 0.35 }, yard: 'grass',
+    });
+    spec.front = [`3@${o * 0.45}`];
+    return spec;
+  }
   if (n === 1 && upper) {
     Object.assign(spec, mix(
       [{ type: 'gable', floors: 1, attic: pick(['2', '2', '1'], R()), pitch: Math.min(1.05, 4 / W), dormer: R() < 0.55, raise: 0.7 + R() * 0.7 } as Partial<HouseSpec>, 74],
@@ -1638,7 +1650,7 @@ export function inventSpec(b: BuildingData, W: number, D: number, seed: number):
   const w = (kinds: string): string => pick(kinds.split(''), R());
   const o = -s;
   const record = recordFor(b);
-  if (record) return fromRecord(spec, record, W, D, s, R);
+  if (record) return fromRecord(spec, record, W, D, s, R, getDistrictName(b.ob![0], b.ob![1]) === 'Point of Pines');
 
   if (arch === 2 && width > 6 && roll < 0.62) {
     // Three-decker
