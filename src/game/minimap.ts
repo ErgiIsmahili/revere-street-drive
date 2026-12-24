@@ -1,3 +1,4 @@
+import { WATER } from '../data/water';
 import { REVERE_CITY, REVERE_LANDMARKS } from '../data/revereCity';
 import { REVERE_BASKETBALL_COURTS } from './parksAndCourts';
 
@@ -14,7 +15,7 @@ export class MinimapRenderer {
   }
 
   private buildStaticMapCache(): HTMLCanvasElement {
-    const { worldW, worldD, coast } = REVERE_CITY.meta;
+    const { worldW, worldD } = REVERE_CITY.meta;
     this.cacheScale = Math.min(this.cacheScale, 768 / Math.max(worldW, worldD));
     const cw = Math.ceil(worldW * this.cacheScale);
     const ch = Math.ceil(worldD * this.cacheScale);
@@ -29,31 +30,6 @@ export class MinimapRenderer {
     // Land base
     ctx.fillStyle = '#151c24';
     ctx.fillRect(0, 0, cw, ch);
-
-    // Atlantic Ocean east of Revere's actual curving coastline (Beachmont -> Revere Beach -> Point of Pines)
-    if (coast && coast.length >= 2) {
-      ctx.fillStyle = '#0f384d';
-      ctx.beginPath();
-      ctx.moveTo(toX(coast[0][0]), 0);
-      for (const [cx, cz] of coast) {
-        ctx.lineTo(toX(cx), toY(cz));
-      }
-      ctx.lineTo(toX(coast[coast.length - 1][0]), ch);
-      ctx.lineTo(cw, ch);
-      ctx.lineTo(cw, 0);
-      ctx.closePath();
-      ctx.fill();
-
-      // Sandy beach band
-      ctx.strokeStyle = '#c8b288';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(toX(coast[0][0]) - 2, toY(coast[0][1]));
-      for (let i = 1; i < coast.length; i++) {
-        ctx.lineTo(toX(coast[i][0]) - 2, toY(coast[i][1]));
-      }
-      ctx.stroke();
-    }
 
     // Real beach polygons
     ctx.fillStyle = 'rgba(210, 190, 145, 0.5)';
@@ -79,6 +55,17 @@ export class MinimapRenderer {
       }
       ctx.closePath();
       ctx.fill();
+    }
+
+    // The sea, the Pines River, creeks and ponds
+    ctx.fillStyle = '#0f384d';
+    for (const { shores } of WATER) {
+      ctx.beginPath();
+      for (const { points } of shores) {
+        points.forEach(([x, z], i) => (i === 0 ? ctx.moveTo(toX(x), toY(z)) : ctx.lineTo(toX(x), toY(z))));
+        ctx.closePath();
+      }
+      ctx.fill('evenodd');
     }
 
     // Roads sorted local -> major

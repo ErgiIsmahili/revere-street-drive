@@ -1,3 +1,4 @@
+import { isSea, isWater } from './water';
 import rawCity from './revere-city.json';
 import streetsFile from './revereStreets.json';
 import verifiedBusinesses from './verified-businesses.json';
@@ -127,8 +128,8 @@ const COAST_X = Float64Array.from(REVERE_CITY.meta.coast ?? [], (p) => p[0]);
 const COAST_Z = Float64Array.from(REVERE_CITY.meta.coast ?? [], (p) => p[1]);
 
 /**
- * Returns the approximate world X coordinate of the Atlantic shoreline at a given world Z.
- * Accurately follows Beachmont -> Revere Beach -> Oak Island -> Point of Pines!
+ * Where the beach wall stands at a given world Z, plus 42 m. The benches, lamps, umbrellas and walkers of the
+ * promenade are placed from it. The water's edge itself is in `water.ts`.
  */
 export function getCoastXAtZ(z: number): number {
   const last = COAST_Z.length - 1;
@@ -148,9 +149,8 @@ export function getCoastXAtZ(z: number): number {
   return COAST_X[lo - 1] + (COAST_X[lo] - COAST_X[lo - 1]) * t;
 }
 
-export function isOceanCoordinate(x: number, z: number): boolean {
-  return x > getCoastXAtZ(z) + 18;
-}
+/** Whether a spot is in the sea, a river or a pond, and not on a bridge. */
+export const isOceanCoordinate = isWater;
 
 /**
  * Real-world curb-to-curb road width (meters) for Revere, MA streets,
@@ -392,7 +392,7 @@ export function snapToNearestRoad(
 
 export function getDistrictName(x: number, z: number): string {
   const { lat, lng } = worldToLatLng(x, z);
-  if (isOceanCoordinate(x, z)) return 'Massachusetts Bay';
+  if (isSea(x, z)) return 'Massachusetts Bay';
   if (lat > 42.432 && lng > -70.978) return 'Point of Pines';
   if (lat > 42.421 && lat <= 42.433 && lng > -70.992) return 'Oak Island · North Beach';
   if (lng < -71.006 && lat >= 42.415 && lat <= 42.434) return 'West Revere · Northgate';
