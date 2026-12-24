@@ -15,6 +15,7 @@ import {
   TimeOfDay,
 } from './game/cityBuilder';
 import { CarController, CarModelId, DriveInputs } from './game/carController';
+import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
 import { NpcSystem } from './game/npcs';
 import { createSkyDome } from './game/textures';
@@ -938,6 +939,8 @@ async function bootstrap(): Promise<void> {
     btnAudio.textContent = on ? '🔊' : '🔇';
     showToast(on ? 'Audio enabled' : 'Audio muted', 1.5);
   });
+
+  mountHandlingToggle(car, showToast);
 
   document.querySelectorAll('#car-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {

@@ -9,6 +9,7 @@
     "build:single": "SINGLEFILE=1 vite build --outDir dist-single",
     "start": "node server.js",
     "verify:city": "node scripts/verify-city.mjs",
+    "verify:driving": "node scripts/verify-driving.mjs",
     "verify:visual": "python3 scripts/golden-check.py",
     "verify:visual:update": "python3 scripts/golden-check.py --update"
   },

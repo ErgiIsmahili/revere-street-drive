@@ -5,6 +5,7 @@ import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { assetManager } from './assetManager';
+import { EasyState, HandlingMode, RoadGuide, createEasyState, stepEasyDriving } from './easyDriving';
 
 export type { CarModelId } from './carModels';
 
@@ -144,6 +145,11 @@ export class CarController {
   private brakeSmoothed = 0;
   private driftBlend = 0;
   public impactShake = 0;
+
+  /** 'easy' = momentum + road guide (easyDriving.ts), 'classic' = the original handling below. G switches. */
+  public handling: HandlingMode = 'easy';
+  private easy: EasyState = createEasyState();
+  private roadGuide = new RoadGuide(REVERE_CITY.roads);
 
   private modelId: CarModelId = 'ferrari458';
   private modelLoadGen = 0;
@@ -714,7 +720,71 @@ export class CarController {
     this.driftBlend = 0;
     this.impactShake = 0;
     this.inWater = false;
+    this.resetEasyDriving();
     this.syncTransform();
+  }
+
+  public setHandling(mode: HandlingMode): void {
+    this.handling = mode;
+    this.steerSmoothed = 0;
+    this.yawVel = 0;
+    this.driftBlend = 0;
+    this.resetEasyDriving();
+  }
+
+  private resetEasyDriving(): void {
+    this.easy = createEasyState();
+    this.roadGuide.release();
+  }
+
+  /** Easy handling: easyDriving.ts works out heading and velocity, then the shared code below moves the car. */
+  private updateEasy(
+    dt: number,
+    elapsed: number,
+    inputs: DriveInputs,
+    collider: SpatialColliderGrid,
+    checkpoint: { x: number; z: number } | null
+  ): void {
+    const spec = CAR_SPECS[this.modelId];
+    const s = this.easy;
+    this.impactShake = Math.max(0, this.impactShake - dt * 0.85);
+    this.isBoosting = inputs.boost && inputs.forward && this.boostEnergy > 0.04;
+    this.boostEnergy = this.isBoosting
+      ? Math.max(0, this.boostEnergy - dt * 0.34)
+      : Math.min(1, this.boostEnergy + dt * (this.isDrifting ? 0.3 : 0.16));
+
+    s.x = this.x;
+    s.z = this.z;
+    s.heading = this.heading;
+    s.vx = this.vx;
+    s.vz = this.vz;
+    const moving = Math.hypot(s.vx, s.vz) > 0.35 || inputs.forward || inputs.backward;
+    stepEasyDriving(
+      s,
+      inputs,
+      { accel: spec.accel, maxSpeed: spec.maxSpeed, grip: spec.grip, isBicycle: this.isBicycle() },
+      this.isBoosting,
+      moving ? Math.sin(this.slopePitch) * 4.6 : 0,
+      this.roadGuide,
+      dt
+    );
+    this.heading = s.heading;
+    this.yawVel = s.yaw;
+    this.driftBlend = s.drift;
+
+    const fwdX = Math.sin(s.heading);
+    const fwdZ = -Math.cos(s.heading);
+    const vFwd = s.vx * fwdX + s.vz * fwdZ;
+    const vLat = s.vx * -fwdZ + s.vz * fwdX;
+    this.isDrifting = Math.abs(vFwd) > 6 && (Math.abs(vLat) > 2.6 || (s.drift > 0.35 && Math.abs(s.steer) > 0.2));
+
+    // Front wheels show the angle that matches the turn; the body leans with the cornering force
+    const absV = Math.max(2.5, Math.abs(vFwd));
+    const wheel = THREE.MathUtils.clamp(Math.atan2(s.yaw * 2.7, absV) / 0.52 + s.steer * 0.25 - vLat * 0.03 * s.drift, -1, 1);
+    this.steerSmoothed += (wheel - this.steerSmoothed) * (1 - Math.exp(-14 * dt));
+    this.steerAngle = this.steerSmoothed * 0.52;
+    const lean = THREE.MathUtils.clamp((s.yaw * vFwd) / 17, -1, 1);
+    this.moveAndAnimate(dt, elapsed, inputs, collider, checkpoint, vFwd, vLat, s.accelNow, lean);
   }
 
   public update(
@@ -724,6 +794,10 @@ export class CarController {
     collider: SpatialColliderGrid,
     checkpoint: { x: number; z: number } | null
   ): void {
+    if (this.handling === 'easy') {
+      this.updateEasy(dt, elapsed, inputs, collider, checkpoint);
+      return;
+    }
     const spec = CAR_SPECS[this.modelId];
     const expAlpha = (rate: number) => 1 - Math.exp(-rate * dt);
 
@@ -826,6 +900,22 @@ export class CarController {
       this.boostEnergy = Math.min(1, this.boostEnergy + dt * 0.14);
     }
 
+    this.moveAndAnimate(dt, elapsed, inputs, collider, checkpoint, vFwd, vLat, accel, this.steerSmoothed * speedFactor);
+  }
+
+  /** Shared by both handling modes: moves the car, resolves walls and water, and animates the body. */
+  private moveAndAnimate(
+    dt: number,
+    elapsed: number,
+    inputs: DriveInputs,
+    collider: SpatialColliderGrid,
+    checkpoint: { x: number; z: number } | null,
+    vFwd: number,
+    vLat: number,
+    accel: number,
+    lean: number
+  ): void {
+    const expAlpha = (rate: number) => 1 - Math.exp(-rate * dt);
     const nFwdX = Math.sin(this.heading);
     const nFwdZ = -Math.cos(this.heading);
     const nRightX = Math.cos(this.heading);
@@ -900,14 +990,14 @@ export class CarController {
     let roll = 0;
     let pitch = 0;
     if (this.isBicycle()) {
-      roll = THREE.MathUtils.clamp(this.steerSmoothed * speedFactor * 0.26, -0.28, 0.28);
+      roll = THREE.MathUtils.clamp(lean * 0.26, -0.28, 0.28);
       pitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.05);
     } else if (this.isTwoWheeler()) {
-      roll = THREE.MathUtils.clamp(this.steerSmoothed * speedFactor * 0.44 + vLat * 0.02, -0.46, 0.46);
+      roll = THREE.MathUtils.clamp(lean * 0.44 + vLat * 0.02, -0.46, 0.46);
       const wheelie = this.isBoosting && vFwd > 8 ? 0.16 : 0;
       pitch = THREE.MathUtils.clamp(-accel * 0.0032 + wheelie, -0.09, 0.22);
     } else {
-      roll = THREE.MathUtils.clamp(-vLat * 0.014 - this.steerSmoothed * speedFactor * 0.056, -0.125, 0.125);
+      roll = THREE.MathUtils.clamp(-vLat * 0.014 - lean * 0.056, -0.125, 0.125);
       pitch = THREE.MathUtils.clamp(-accel * 0.0030 - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
     }
     this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * expAlpha(10);
