@@ -621,6 +621,27 @@
         1258.8
       ],
       "notes": "White church with the corner steeple at Beach St and Library St, now Source of Light Church, from the city assessor's street photo. The base map had the name on the house at 172-176 Beach St."
+    },
+    "28-rice-ave-yacht-club": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "point-of-pines",
+      "match": {
+        "address": "28 Rice Avenue",
+        "centroid": [
+          2455.2,
+          -2476.2
+        ],
+        "maxDistM": 5
+      },
+      "override": {
+        "n": "Point of Pines Yacht Club",
+        "h": 6.8,
+        "a": 3,
+        "f": -0.06
+      },
+      "notes": "White clapboard clubhouse with a round navy awning, from the city assessor's street photo. The base map had it as an unnamed house."
     }
   }
 }
