@@ -1475,6 +1475,8 @@ export class HouseBuilder {
     }
     const asphalt = rgb('#4b4d50');
     const line = D + room + 0.35;
+    // Cut short by a side street, it would lead nowhere
+    if (drive && spec.edge && [W + 0.15, W + 2.95].some((x) => line - toCurb(drive * x, D * 0.05, line) > (W + 2.95) * 0.6)) drive = 0;
     if (drive && R() < 0.8) {
       const [x0, x1] = drive > 0 ? [W + 0.15, W + 2.95] : [-W - 2.95, -W - 0.15];
       const back = clear(drive * (W + 1.55), -D * 0.6, 1.25) && !(spec.edge && site.street(...world(drive * (W + 2.95), -D * 0.8)) <= 0) ? -D * 0.8 : D * 0.05;

@@ -108,6 +108,23 @@ The inventory is reported by cities and towns and can be years out of date. Stre
 | 4. Point of Pines, Oak Island | yes |
 | 5. West Revere, North Revere | yes |
 
+## Houses Beside the Street
+
+Homes are drawn from the box around their map outline, with porches, stairs and fences in front. On corner lots and
+angled streets that box, or what stands before it, reached into the pavement on 654 buildings. None do now
+(`npm run verify:houses`).
+
+- `src/data/streetRoom.json` holds the answer for every building that needed one, written by `npm run fit:houses`: 223
+  homes in a trimmed box, 25 larger outlines cut back along the curb, and about 1,000 fronts with a smaller entry, side
+  stairs or no fence. About 560 more only had their driveway or yard paving cut where the street crosses it. The map data
+  itself is unchanged, and photo-matched homes keep their look.
+- 17 short lanes were wider on the map than the gap between their houses, such as Pier View Avenue, Dashwood Street and
+  Adams Court. They are drawn 5.0 to 6.0 m wide (`NARROW_LANES` in `src/data/revereCity.ts`).
+- Still on their sidewalk: 60 shops, apartment houses and larger buildings whose real outline is there. The walk narrows
+  beside them.
+
+---
+
 ## Parking Lots and Commercial Ground
 
 The wide plain gray areas around shops, apartments and work yards are now 534 real parking lots and 113 work yards. The 99 earlier lots, the made-up rectangles beside shops and the gray circles around buildings are gone.
