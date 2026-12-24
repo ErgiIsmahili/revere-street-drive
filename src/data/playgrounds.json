@@ -1,0 +1,333 @@
+{
+  "about": "Revere's playgrounds and the schoolyards around them. Outlines are traced from OpenStreetMap; which equipment stands where is from USGS aerial photos at the Lincoln School and Ciarlone Tot Lot, and a stand-in elsewhere. x is meters east, z meters south, a degrees clockwise from east. See docs/revere-parity-ledger.md.",
+  "playgrounds": [
+    {
+      "id": "ciarlone-tot-lot", "name": "Ciarlone Tot Lot (DiSalvo Park), Whelan and Susan B. Anthony schools", "kind": "school",
+      "outline": [[-1957.9, 39.0], [-1971.5, 65.5], [-1957.0, 74.2], [-1951.7, 72.1], [-1938.9, 47.4]],
+      "surface": "chips", "colors": ["#b9925f"], "border": "concrete", "palette": "brown", "fence": "black", "gates": [[-1965.5, 53.8], [-1954, 73.0]],
+      "pieces": [
+        {"k": "long", "x": -1957.1, "z": 50.5, "a": 297},
+        {"k": "dome", "x": -1948.9, "z": 47.3, "a": 117},
+        {"k": "carousel", "x": -1952.4, "z": 58.0, "a": 117},
+        {"k": "pony", "x": -1962.8, "z": 56.0, "a": 147},
+        {"k": "swings4", "x": -1962.6, "z": 63.3, "a": 207},
+        {"k": "seesaw", "x": -1953.0, "z": 63.6, "a": 197},
+        {"k": "tot", "x": -1946.3, "z": 53.5, "a": 117, "m": true},
+        {"k": "fish", "x": -1957.6, "z": 59.4, "a": 97},
+        {"k": "sign", "x": -1965.9, "z": 55.8, "a": 117},
+        {"k": "table", "x": -1955.7, "z": 41.5, "a": 204},
+        {"k": "bench", "x": -1958.5, "z": 72.5, "a": 211},
+        {"k": "bench", "x": -1970.2, "z": 64.5, "a": 297},
+        {"k": "bench", "x": -1940.6, "z": 47.8, "a": 24},
+        {"k": "barrel", "x": -1956.9, "z": 73.3, "a": 0}
+      ]
+    },
+    {
+      "id": "lincoln-school", "name": "Abraham Lincoln School playground", "kind": "school",
+      "outline": [[-1289.7, 248.6], [-1296.3, 258.7], [-1277.8, 271.0], [-1271.2, 261.4]],
+      "surface": "chips", "colors": ["#b58a68"], "border": "timber", "palette": "redblue", "fence": "steel", "gates": [[-1272.6, 263.3], [-1276.2, 257.9]],
+      "pieces": [
+        {"k": "big", "x": -1285.4, "z": 262.0, "a": 35},
+        {"k": "mid", "x": -1277.8, "z": 264.9, "a": 125, "c": "greenpurple"},
+        {"k": "swings4", "x": -1287.0, "z": 253.6, "a": 35},
+        {"k": "carousel", "x": -1292.3, "z": 257.5, "a": 55, "c": "bluegreen"},
+        {"k": "pony", "x": -1280.3, "z": 257.2, "a": 45},
+        {"k": "fish", "x": -1282.1, "z": 255.9, "a": 20},
+        {"k": "sign", "x": -1271.9, "z": 261.4, "a": 305},
+        {"k": "bench", "x": -1273.5, "z": 260.9, "a": 35},
+        {"k": "bench", "x": -1291.4, "z": 252.5, "a": 303},
+        {"k": "barrel", "x": -1277.9, "z": 257.7, "a": 0}
+      ]
+    },
+    {
+      "id": "paul-revere-school", "name": "Paul Revere School playground", "kind": "school",
+      "outline": [[13.7, 171.7], [14.6, 185.8], [29.6, 185.4], [28.7, 176.5]],
+      "surface": "rubber", "colors": ["#9c4236", "#8b8d90"], "rounds": [[21.9, 179.2, 3.4]], "border": "concrete", "palette": "redyellow", "fence": "black", "gates": [[20.5, 173.9], [29.1, 181.5]],
+      "pieces": [
+        {"k": "sign", "x": 18.5, "z": 173.8, "a": 198},
+        {"k": "mid", "x": 21.9, "z": 179.2, "a": 18},
+        {"k": "carousel", "x": 16.6, "z": 175.5, "a": 113},
+        {"k": "pony", "x": 15.7, "z": 184.4, "a": 96},
+        {"k": "fish", "x": 28.1, "z": 184.3, "a": 264},
+        {"k": "bench", "x": 28.1, "z": 178.2, "a": 84},
+        {"k": "barrel", "x": 28.5, "z": 179.9, "a": 0}
+      ]
+    },
+    {
+      "id": "della-russo-park", "name": "Consiglia Della Russo Park playground, behind the Paul Revere School", "kind": "school",
+      "outline": [[-7.9, 271.8], [-9.2, 281.0], [3.6, 284.5], [4.0, 287.6], [1.4, 296.0], [9.3, 297.8], [15.5, 275.7], [8.5, 273.5], [4.9, 275.3]],
+      "surface": "chips", "colors": ["#8f6a45"], "border": "plastic", "palette": "tealorange", "fence": "black", "gates": [[6.7, 274.4], [5.4, 296.9]],
+      "pieces": [
+        {"k": "sign", "x": 5.2, "z": 275.8, "a": 153},
+        {"k": "mid", "x": 4.1, "z": 279.9, "a": 16},
+        {"k": "swings4", "x": 6.9, "z": 289.3, "a": 106},
+        {"k": "tot", "x": -5.1, "z": 280.2, "a": 196, "m": true},
+        {"k": "pony", "x": 13.9, "z": 276.9, "a": 85},
+        {"k": "bench", "x": -6.6, "z": 272.9, "a": 15},
+        {"k": "bench", "x": 12.0, "z": 284.1, "a": 106},
+        {"k": "table", "x": -0.7, "z": 275.9, "a": 19},
+        {"k": "barrel", "x": 4.0, "z": 295.7, "a": 0}
+      ]
+    },
+    {
+      "id": "curtis-park", "name": "Curtis Park playground beside the Garfield School", "kind": "school",
+      "outline": [[171.0, 1872.1], [160.8, 1873.0], [163.0, 1898.6], [173.2, 1897.7]],
+      "surface": "rubber", "colors": ["#bda98a", "#2f78a6"], "rounds": [[166.5, 1886.0, 3.4], [166.8, 1895.3, 2.7]], "border": "concrete", "palette": "bluegreen", "fence": "black", "gates": [[166, 1872.5], [161.9, 1886]],
+      "pieces": [
+        {"k": "sign", "x": 164.1, "z": 1873.2, "a": 175},
+        {"k": "mid", "x": 166.5, "z": 1886.0, "a": 85, "m": true},
+        {"k": "tower", "x": 165.7, "z": 1877.0, "a": 355, "m": true},
+        {"k": "swings2", "x": 166.8, "z": 1895.3, "a": 265},
+        {"k": "pony", "x": 171.4, "z": 1890.2, "a": 251},
+        {"k": "fish", "x": 170.7, "z": 1881.1, "a": 252},
+        {"k": "bench", "x": 162.6, "z": 1881.8, "a": 265},
+        {"k": "bench", "x": 169.7, "z": 1872.9, "a": 355},
+        {"k": "barrel", "x": 162.5, "z": 1887.6, "a": 0}
+      ]
+    },
+    {
+      "id": "repucci-park", "name": "Repucci Park playground beside the Beachmont School", "kind": "school",
+      "outline": [[299.9, 2706.4], [293.3, 2719.6], [305.2, 2725.3], [314.5, 2717.0], [314.9, 2714.3]],
+      "surface": "rubber", "colors": ["#85817a", "#2c5f9e"], "rounds": [[306.3, 2715.0, 3.4], [297.9, 2718.6, 2.7]], "border": "concrete", "palette": "blueyellow", "fence": "black", "gates": [[296.6, 2713], [309.8, 2721.2]],
+      "pieces": [
+        {"k": "sign", "x": 296.2, "z": 2715.0, "a": 117},
+        {"k": "mid", "x": 306.3, "z": 2715.0, "a": 208},
+        {"k": "tot", "x": 297.9, "z": 2718.6, "a": 298},
+        {"k": "carousel", "x": 301.1, "z": 2709.4, "a": 118},
+        {"k": "fish", "x": 304.9, "z": 2723.8, "a": 205},
+        {"k": "bench", "x": 313.8, "z": 2716.0, "a": 98},
+        {"k": "bench", "x": 310.0, "z": 2712.6, "a": 28},
+        {"k": "barrel", "x": 310.8, "z": 2719.1, "a": 0}
+      ]
+    },
+    {
+      "id": "hill-school", "name": "Hill School playground", "kind": "school",
+      "outline": [[-1586.5, 892.7], [-1581.6, 902.4], [-1579.9, 916.0], [-1578.5, 912.5], [-1560.5, 915.2], [-1542.4, 921.8], [-1539.3, 918.7], [-1577.7, 895.3]],
+      "surface": "chips", "colors": ["#8a6644"], "border": "timber", "palette": "redblue", "fence": "steel", "gates": [[-1562.5, 914.9], [-1580.8, 909]],
+      "pieces": [
+        {"k": "sign", "x": -1560.5, "z": 914.6, "a": 9},
+        {"k": "mid", "x": -1567.6, "z": 909.5, "a": 211, "m": true},
+        {"k": "tower", "x": -1575.6, "z": 905.2, "a": 31},
+        {"k": "swings2", "x": -1557.6, "z": 912.5, "a": 301},
+        {"k": "dome", "x": -1579.5, "z": 897.9, "a": 300},
+        {"k": "pony", "x": -1547.9, "z": 916.3, "a": 119},
+        {"k": "bench", "x": -1579.7, "z": 912.3, "a": 263},
+        {"k": "bench", "x": -1569.0, "z": 901.4, "a": 31},
+        {"k": "barrel", "x": -1580.5, "z": 906.1, "a": 0}
+      ]
+    },
+    {
+      "id": "hill-school-small", "name": "Hill School play area for the youngest", "kind": "school",
+      "outline": [[-1508.0, 909.4], [-1515.5, 928.4], [-1509.3, 931.0], [-1501.0, 913.0]],
+      "surface": "rubber", "colors": ["#2f7fa3", "#d2a13a"], "rounds": [[-1507.8, 920.6, 3.4]], "border": "concrete", "palette": "greenpurple", "fence": "steel", "gates": [[-1505, 922], [-1512.4, 929.7]],
+      "pieces": [
+        {"k": "sign", "x": -1504.7, "z": 920.0, "a": 295},
+        {"k": "tot", "x": -1507.8, "z": 920.6, "a": 112, "m": true},
+        {"k": "carousel", "x": -1506.6, "z": 912.7, "a": 213},
+        {"k": "pony", "x": -1513.9, "z": 927.6, "a": 184},
+        {"k": "fish", "x": -1508.5, "z": 926.2, "a": 93},
+        {"k": "bench", "x": -1503.8, "z": 917.2, "a": 115},
+        {"k": "bench", "x": -1510.0, "z": 916.3, "a": 292},
+        {"k": "barrel", "x": -1509.4, "z": 929.2, "a": 0}
+      ]
+    },
+    {
+      "id": "sonny-myers-big", "name": "Sonny Myers Park, larger play area", "kind": "park",
+      "outline": [[-1288.5, 1347.5], [-1299.6, 1359.8], [-1289.0, 1367.8], [-1279.3, 1355.0]],
+      "surface": "chips", "colors": ["#8a6644"], "border": "timber", "palette": "greentan", "fence": "black", "gates": [[-1284, 1351.2], [-1284, 1361.4]],
+      "pieces": [
+        {"k": "sign", "x": -1285.9, "z": 1350.4, "a": 219},
+        {"k": "mid", "x": -1290.4, "z": 1356.5, "a": 312},
+        {"k": "swings4", "x": -1288.9, "z": 1363.1, "a": 132},
+        {"k": "carousel", "x": -1282.7, "z": 1355.2, "a": 211},
+        {"k": "pony", "x": -1288.4, "z": 1349.2, "a": 135},
+        {"k": "bench", "x": -1297.7, "z": 1360.4, "a": 217},
+        {"k": "bench", "x": -1295.2, "z": 1356.4, "a": 312},
+        {"k": "barrel", "x": -1283.8, "z": 1359.5, "a": 0}
+      ]
+    },
+    {
+      "id": "sonny-myers-small", "name": "Sonny Myers Park, smaller play area", "kind": "park",
+      "outline": [[-1278.8, 1363.3], [-1282.8, 1374.4], [-1274.9, 1380.1], [-1269.6, 1373.0]],
+      "surface": "chips", "colors": ["#8a6644"], "border": "timber", "palette": "greentan", "fence": "black", "gates": [[-1281, 1369], [-1274, 1368]],
+      "pieces": [
+        {"k": "sign", "x": -1281.1, "z": 1371.0, "a": 110},
+        {"k": "tot", "x": -1275.6, "z": 1373.5, "a": 137, "m": true},
+        {"k": "pony", "x": -1278.3, "z": 1365.8, "a": 54},
+        {"k": "fish", "x": -1281.4, "z": 1374.2, "a": 219},
+        {"k": "bench", "x": -1275.6, "z": 1378.4, "a": 216},
+        {"k": "bench", "x": -1271.0, "z": 1372.5, "a": 47},
+        {"k": "barrel", "x": -1273.4, "z": 1370.2, "a": 0}
+      ]
+    },
+    {
+      "id": "oak-island-park", "name": "Oak Island Park playground", "kind": "park",
+      "outline": [[837.2, -628.9], [823.5, -609.5], [842.0, -597.6], [844.3, -601.6], [864.1, -590.6], [874.2, -609.1]],
+      "surface": "chips", "colors": ["#94704a"], "border": "plastic", "palette": "redblue", "fence": "black", "gates": [[830.5, -619.4], [869.2, -600], [853, -620.2]],
+      "pieces": [
+        {"k": "sign", "x": 829.8, "z": -617.5, "a": 125},
+        {"k": "big", "x": 847.7, "z": -604.9, "a": 208, "m": true},
+        {"k": "swings6", "x": 839.4, "z": -609.1, "a": 298},
+        {"k": "tot", "x": 850.2, "z": -614.6, "a": 28},
+        {"k": "dome", "x": 857.5, "z": -605.4, "a": 323},
+        {"k": "carousel", "x": 843.2, "z": -620.6, "a": 202},
+        {"k": "seesaw", "x": 863.2, "z": -612.9, "a": 28},
+        {"k": "pony", "x": 859.9, "z": -596.4, "a": 42},
+        {"k": "fish", "x": 833.9, "z": -618.9, "a": 20},
+        {"k": "table", "x": 829.0, "z": -611.2, "a": 20},
+        {"k": "table", "x": 869.7, "z": -604.8, "a": 197},
+        {"k": "bench", "x": 841.2, "z": -599.0, "a": 213},
+        {"k": "bench", "x": 837.9, "z": -627.3, "a": 28},
+        {"k": "bench", "x": 834.5, "z": -603.4, "a": 213},
+        {"k": "barrel", "x": 850.8, "z": -620.9, "a": 0}
+      ]
+    },
+    {
+      "id": "gibson-park", "name": "Gibson Park playground", "kind": "park",
+      "outline": [[2106.9, -2336.2], [2106.9, -2300.0], [2137.4, -2323.8], [2140.0, -2328.2], [2139.1, -2332.2]],
+      "surface": "rubber", "colors": ["#c2a878", "#2d7ea6"], "rounds": [[2126.4, -2321.0, 4.6], [2122.2, -2329.0, 2.7]], "border": "concrete", "palette": "tealorange", "fence": "black", "gates": [[2122.5, -2334.2], [2106.9, -2318]],
+      "pieces": [
+        {"k": "sign", "x": 2120.5, "z": -2333.9, "a": 187},
+        {"k": "big", "x": 2126.4, "z": -2321.0, "a": 142, "m": true},
+        {"k": "swings4", "x": 2122.2, "z": -2329.0, "a": 232},
+        {"k": "tot", "x": 2131.6, "z": -2328.8, "a": 52},
+        {"k": "carousel", "x": 2117.4, "z": -2317.0, "a": 310},
+        {"k": "pony", "x": 2112.3, "z": -2326.9, "a": 342},
+        {"k": "fish", "x": 2114.8, "z": -2307.9, "a": 314},
+        {"k": "table", "x": 2109.6, "z": -2314.8, "a": 30},
+        {"k": "bench", "x": 2108.5, "z": -2334.9, "a": 7},
+        {"k": "bench", "x": 2108.3, "z": -2302.0, "a": 142},
+        {"k": "barrel", "x": 2107.3, "z": -2315.1, "a": 0}
+      ]
+    },
+    {
+      "id": "louis-pasteur-park", "name": "Louis Pasteur Park playground", "kind": "park",
+      "outline": [[685.0, 2332.0], [700.0, 2338.2], [702.7, 2352.7], [693.8, 2362.0], [671.8, 2360.2], [666.5, 2354.9], [671.4, 2337.3]],
+      "surface": "rubber", "colors": ["#2e6da0", "#6aa545"], "rounds": [[682.6, 2356.5, 4.6], [684.7, 2346.3, 2.7]], "border": "concrete", "palette": "blueyellow", "fence": "black", "gates": [[692.5, 2335.1], [701.3, 2345.4], [668.3, 2348.5]],
+      "pieces": [
+        {"k": "sign", "x": 694.1, "z": 2336.4, "a": 202},
+        {"k": "big", "x": 682.6, "z": 2356.5, "a": 185},
+        {"k": "swings6", "x": 684.7, "z": 2346.3, "a": 275},
+        {"k": "tot", "x": 691.0, "z": 2353.2, "a": 95, "m": true},
+        {"k": "dome", "x": 675.8, "z": 2348.3, "a": 86},
+        {"k": "carousel", "x": 691.6, "z": 2340.2, "a": 116},
+        {"k": "seesaw", "x": 678.8, "z": 2339.4, "a": 95},
+        {"k": "pony", "x": 697.9, "z": 2346.8, "a": 191},
+        {"k": "fish", "x": 670.3, "z": 2356.2, "a": 23},
+        {"k": "table", "x": 685.4, "z": 2334.1, "a": 183},
+        {"k": "table", "x": 671.9, "z": 2341.7, "a": 117},
+        {"k": "bench", "x": 699.1, "z": 2355.3, "a": 134},
+        {"k": "bench", "x": 691.6, "z": 2361.1, "a": 185},
+        {"k": "bench", "x": 698.7, "z": 2338.9, "a": 22},
+        {"k": "barrel", "x": 668.0, "z": 2351.1, "a": 0}
+      ]
+    },
+    {
+      "id": "pearl-avenue-park", "name": "Pearl Avenue Park", "kind": "park",
+      "outline": [[528.4, 2777.3], [523.4, 2790.0], [531.5, 2797.0], [535.5, 2803.3], [546.0, 2800.0], [557.0, 2799.0], [558.8, 2793.6]],
+      "surface": "chips", "colors": ["#8a6644"], "border": "timber", "palette": "greentan", "fence": "steel", "gates": [[526, 2783.4], [540.8, 2801.6]],
+      "pieces": [
+        {"k": "sign", "x": 525.8, "z": 2785.4, "a": 111},
+        {"k": "mid", "x": 536.1, "z": 2795.6, "a": 208},
+        {"k": "swings4", "x": 545.0, "z": 2793.0, "a": 118},
+        {"k": "tot", "x": 538.3, "z": 2786.7, "a": 118, "m": true},
+        {"k": "carousel", "x": 528.9, "z": 2790.2, "a": 129},
+        {"k": "pony", "x": 555.4, "z": 2793.1, "a": 5},
+        {"k": "fish", "x": 529.6, "z": 2781.2, "a": 307},
+        {"k": "table", "x": 549.8, "z": 2797.8, "a": 107},
+        {"k": "bench", "x": 537.6, "z": 2801.9, "a": 163},
+        {"k": "bench", "x": 544.9, "z": 2787.1, "a": 28},
+        {"k": "barrel", "x": 543.4, "z": 2800.3, "a": 0}
+      ]
+    },
+    {
+      "id": "neponset-park", "name": "Playground at Neponset and Sagamore Streets", "kind": "park",
+      "outline": [[250.8, 356.4], [241.5, 360.4], [249.9, 379.8], [259.6, 375.4]],
+      "surface": "rubber", "colors": ["#3a7a52", "#c9a45c"], "rounds": [[251.3, 368.5, 3.4], [246.4, 360.8, 2.7]], "border": "concrete", "palette": "redyellow", "fence": "black", "gates": [[245.7, 370.1], [255.6, 377.2]],
+      "pieces": [
+        {"k": "sign", "x": 247.0, "z": 371.7, "a": 67},
+        {"k": "mid", "x": 251.3, "z": 368.5, "a": 247},
+        {"k": "swings2", "x": 246.4, "z": 360.8, "a": 157},
+        {"k": "pony", "x": 257.7, "z": 374.8, "a": 133},
+        {"k": "bench", "x": 249.6, "z": 377.4, "a": 247},
+        {"k": "bench", "x": 252.5, "z": 362.2, "a": 65},
+        {"k": "barrel", "x": 253.3, "z": 377.6, "a": 0}
+      ]
+    },
+    {
+      "id": "constitution-ave", "name": "Constitution Avenue playground (housing authority)", "kind": "park",
+      "outline": [[-1687.6, 418.3], [-1692.9, 431.1], [-1676.6, 439.1], [-1670.4, 427.2]],
+      "surface": "chips", "colors": ["#8f6a45"], "border": "plastic", "palette": "bluegreen", "fence": "steel", "gates": [[-1673.4, 433.2], [-1679, 422.7]],
+      "pieces": [
+        {"k": "sign", "x": -1673.0, "z": 431.2, "a": 298},
+        {"k": "mid", "x": -1682.6, "z": 431.0, "a": 297},
+        {"k": "swings4", "x": -1685.4, "z": 422.3, "a": 207},
+        {"k": "pony", "x": -1674.6, "z": 426.4, "a": 205},
+        {"k": "fish", "x": -1691.4, "z": 430.2, "a": 109},
+        {"k": "bench", "x": -1676.6, "z": 437.6, "a": 118},
+        {"k": "bench", "x": -1689.7, "z": 425.5, "a": 292},
+        {"k": "barrel", "x": -1677.4, "z": 424.4, "a": 0}
+      ]
+    },
+    {
+      "id": "overlook-ridge", "name": "Overlook Ridge playground", "kind": "park",
+      "outline": [[-2215.2, -2379.1], [-2221.8, -2377.8], [-2232.4, -2363.7], [-2231.0, -2356.6], [-2226.6, -2353.5], [-2205.0, -2354.4], [-2205.5, -2371.6]],
+      "surface": "rubber", "colors": ["#a88a5e", "#4e7f57"], "rounds": [[-2218.9, -2358.4, 4.6], [-2221.1, -2367.2, 2.7]], "border": "concrete", "palette": "greentan", "fence": "black", "gates": [[-2227, -2370.9], [-2205.3, -2363]],
+      "pieces": [
+        {"k": "sign", "x": -2227.7, "z": -2369.0, "a": 127},
+        {"k": "big", "x": -2218.9, "z": -2358.4, "a": 358, "m": true},
+        {"k": "swings4", "x": -2221.1, "z": -2367.2, "a": 178},
+        {"k": "tot", "x": -2211.1, "z": -2367.2, "a": 358, "m": true},
+        {"k": "carousel", "x": -2228.5, "z": -2361.5, "a": 73},
+        {"k": "pony", "x": -2216.0, "z": -2375.0, "a": 7},
+        {"k": "bench", "x": -2206.4, "z": -2358.7, "a": 88},
+        {"k": "bench", "x": -2225.6, "z": -2354.6, "a": 178},
+        {"k": "barrel", "x": -2206.2, "z": -2365.9, "a": 0}
+      ]
+    },
+    {
+      "id": "harmon-park", "name": "Harmon Park, Salem Street", "kind": "park",
+      "outline": [[-1612.5, -2407.2], [-1609.8, -2364.9], [-1641.6, -2354.3], [-1632.7, -2379.0]],
+      "surface": "chips", "colors": ["#94704a"], "border": "plastic", "palette": "greenpurple", "fence": "black", "gates": [[-1637.2, -2366.6], [-1610.8, -2380]],
+      "pieces": [
+        {"k": "sign", "x": -1636.0, "z": -2368.2, "a": 110},
+        {"k": "big", "x": -1615.1, "z": -2376.0, "a": 266},
+        {"k": "swings6", "x": -1624.6, "z": -2376.7, "a": 86},
+        {"k": "tot", "x": -1621.0, "z": -2368.1, "a": 86, "m": true},
+        {"k": "dome", "x": -1621.4, "z": -2385.9, "a": 13},
+        {"k": "carousel", "x": -1631.7, "z": -2369.7, "a": 264},
+        {"k": "pony", "x": -1632.5, "z": -2360.4, "a": 3},
+        {"k": "fish", "x": -1616.6, "z": -2393.6, "a": 102},
+        {"k": "table", "x": -1611.7, "z": -2366.9, "a": 337},
+        {"k": "bench", "x": -1612.2, "z": -2384.5, "a": 86},
+        {"k": "bench", "x": -1613.0, "z": -2403.0, "a": 86},
+        {"k": "barrel", "x": -1611.3, "z": -2377.7, "a": 0}
+      ]
+    },
+    {
+      "id": "griswold-park", "name": "Griswold Park playground, Washington Avenue", "kind": "park",
+      "outline": [[-2259.0, -986.9], [-2263.9, -991.3], [-2264.5, -993.6], [-2263.3, -995.9], [-2242.2, -1006.1], [-2239.1, -994.4], [-2254.2, -989.6]],
+      "surface": "chips", "colors": ["#8f6a45"], "border": "plastic", "palette": "redblue", "fence": "steel", "gates": [[-2248, -991.9]],
+      "pieces": [
+        {"k": "sign", "x": -2250.0, "z": -991.8, "a": 342},
+        {"k": "mid", "x": -2255.3, "z": -994.0, "a": 334},
+        {"k": "swings2", "x": -2247.2, "z": -999.1, "a": 154},
+        {"k": "tot", "x": -2261.7, "z": -993.1, "a": 244, "m": true},
+        {"k": "pony", "x": -2241.0, "z": -994.9, "a": 175},
+        {"k": "bench", "x": -2243.3, "z": -1004.5, "a": 334},
+        {"k": "barrel", "x": -2245.8, "z": -993.1, "a": 0}
+      ]
+    }
+  ],
+  "yards": [
+    {"id": "beachmont-pitch", "name": "Painted yard around the Beachmont School court", "outline": [[325.9, 2710.8], [301.2, 2737.7], [304.8, 2739.9], [312.3, 2748.3], [335.2, 2769.4], [359.9, 2742.5]], "surface": "paint", "colors": ["#c04a43", "#83aed2"], "rounds": [[309.5, 2741.5, 9.5], [321.5, 2755.5, 8.5]], "onLot": true},
+    {"id": "beachmont-yard", "name": "Beachmont School play yard", "outline": [[287, 2716], [294, 2702], [312, 2698.5], [325.5, 2710.5], [301, 2737.3], [290, 2730]], "onLot": true, "marks": [["foursquare", 318.6, 2710.6, 42, 3.6]]},
+    {"id": "lincoln-yard", "name": "Lincoln School yard", "outline": [[-1302, 232], [-1296, 212], [-1280, 206], [-1232, 238], [-1236, 262], [-1262, 262], [-1270, 259.5], [-1290, 247.4]], "onLot": true, "marks": [["snake", -1284, 230, 34, 9.5], ["foursquare", -1270.5, 241.5, 34, 4.8], ["foursquare", -1264.8, 245.4, 34, 4.8], ["circle", -1254.6, 238.5, 10, 5.2], ["hopscotch", -1256.5, 253, 18, 4.6], ["hopscotch", -1276.5, 250.6, 34.5, 4.6], ["circle", -1271, 222.5, 0, 6]]},
+    {"id": "paul-revere-yard", "name": "Paul Revere School yard", "outline": [[3, 163.5], [12.6, 163.5], [12.8, 191], [3, 191.5]], "onLot": true, "marks": [["foursquare", 8, 168.6, 0, 4.4], ["hopscotch", 8, 175, 90, 4.4], ["circle", 8, 184, 0, 4.8]]},
+    {"id": "garfield-circle", "name": "Turning circle in front of the Garfield School", "outline": [[148.6, 1831.6], [153, 1829.5], [152.5, 1786], [160, 1783.5], [190, 1783.5], [201, 1791], [210.5, 1795], [213.2, 1823], [206, 1826], [180, 1828], [161, 1829], [158, 1836.6], [149.4, 1837.6]], "hole": [184, 1803, 14, 11], "surface": "concrete", "colors": ["#a5a29b"], "curb": "concrete", "mouth": [146.3, 1834.9, 3.6]},
+    {"id": "garfield-island", "name": "Planted island in the turning circle", "ellipse": [184, 1803, 13.9, 10.9], "surface": "mulch", "colors": ["#4a3828"]},
+    {"id": "ciarlone-walk", "name": "Paved corner between the court and Ciarlone Tot Lot", "outline": [[-1970.6, 57.8], [-1981, 52.8], [-1979.5, 59], [-1974.2, 67.6], [-1971.9, 65.3]], "surface": "concrete", "colors": ["#aaa79e"]},
+    {"id": "hill-yard", "name": "Hill School yard", "outline": [[-1527, 934.5], [-1521, 931], [-1509, 933.2], [-1499.4, 912.6], [-1486, 917], [-1498, 948], [-1522, 943]], "surface": "asphalt", "colors": ["#66676a"], "marks": [["hopscotch", -1497, 923, -66, 4.6], ["foursquare", -1503.4, 938.3, 24, 4.6], ["snake", -1514.5, 939.3, 17, 8.4]]}
+  ],
+  "trees": [[176, 1799.5, 3.6], [184, 1795.8, 3.2], [192.3, 1800.4, 3.8], [189, 1808.6, 3.4], [178.6, 1808.2, 3.8], [184.2, 1803, 3.0]]
+}
