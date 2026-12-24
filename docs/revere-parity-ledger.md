@@ -151,6 +151,8 @@ Typical rather than surveyed: the tide level (about mid tide), bank height and s
 | Region | Done |
 | --- | --- |
 | Beach, Shirley Ave and Wonderland | yes |
+| Broadway, Central Revere and Bell Circle | yes |
+| Beachmont and Suffolk Downs | yes |
 
 ## Landmark Photo Audit
 

@@ -297,7 +297,7 @@ export function buildNaturalGroundDetails(
   marshMesh.receiveShadow = true;
   marshMesh.frustumCulled = false;
   parent.add(marshMesh);
-  const marshColors = [0xa39a5e, 0x868c4a, 0x978a54, 0x74803f, 0xb0a368].map((c) => new THREE.Color(c));
+  const marshColors = [0x929f58, 0x788b45, 0x86944e, 0x69803e, 0xa3a662].map((c) => new THREE.Color(c));
 
   // 3. Dynamic 3D Atlantic Beach Pebbles & Smooth Cobbles Mesh
   const MAX_PEBBLES = 700;
@@ -575,7 +575,7 @@ export function buildNaturalGroundDetails(
         if (distSq > beachRadSq) continue;
         const coastX = getCoastXAtZ(wz);
         if (wx < coastX - 40.5 || wx > coastX - 2.5) continue;
-        if (isOceanCoordinate(wx, wz)) continue;
+        if (isOceanCoordinate(wx, wz) || isGrassAt?.(wx, wz)) continue;
         const wy = getTerrainHeight(wx, wz);
         if (wy < 0.05) continue;
 

@@ -3248,7 +3248,8 @@ function buildStreetProps(
   const umbSpots: [number, number, number][] = [];
   for (let i = 0; i < 115; i++) {
     const z = -2550 + i * 44 + Math.sin(i * 3.7) * 12;
-    const x = getCoastXAtZ(z) - 18 - ((i * 19) % 18);
+    // The sand is only a narrow strip south of Revere Beach
+    const x = getCoastXAtZ(z) - 18 - (z > 1760 ? 0 : (i * 19) % 18);
     if (roadGrid.minCurbClearance(x, z) < 3.0 || collider.touches(x, z, 2.2)) continue;
     umbSpots.push([x, z, i]);
   }
@@ -5108,12 +5109,12 @@ export async function buildRevereWorld(
            wSand = smoothstep(0.42, 0.58, mask.r + edgeNoise);
            float marsh = smoothstep(0.10, 0.20, mask.r) * (1.0 - wSand) * smoothstep(0.45, 0.75, mask.g);
            if (marsh > 0.01) {
-             // Salt marsh: a mosaic of straw, olive and brown, crossed by the narrow ditches dug to drain it
+             // Salt marsh: a mosaic of olive, gold and brown, crossed by the narrow ditches dug to drain it
              vec2 bend = vec2(marshNoise(wp * 0.05), marshNoise(wp * 0.05 + 40.0)) * 9.0;
              float broad = marshNoise((wp + bend) * 0.021) * 0.6 + marshNoise((wp + bend) * 0.083) * 0.4;
              float tuft = marshNoise(wp * 0.55) * 0.55 + marshNoise(wp * 2.1) * 0.45;
-             vec3 straw = mix(vec3(0.090, 0.098, 0.034), vec3(0.205, 0.168, 0.074), smoothstep(0.30, 0.62, broad + (tuft - 0.5) * 0.35));
-             straw = mix(straw, vec3(0.105, 0.079, 0.046), 0.75 * smoothstep(0.56, 0.74, marshNoise((wp - bend) * 0.047 + 90.0) + (tuft - 0.5) * 0.3));
+             vec3 straw = mix(vec3(0.086, 0.122, 0.030), vec3(0.178, 0.182, 0.056), smoothstep(0.30, 0.66, broad + (tuft - 0.5) * 0.35));
+             straw = mix(straw, vec3(0.150, 0.118, 0.058), 0.6 * smoothstep(0.62, 0.80, marshNoise((wp - bend) * 0.047 + 90.0) + (tuft - 0.5) * 0.3));
              float blades = dot(mix(grassHi, grassLo, gBlend), vec3(0.333));
              straw *= (0.30 + 1.5 * blades) * (0.55 + 0.80 * tuft);
              float turn = floor(marshNoise(wp * 0.0016) * 3.0) * 0.6 + 0.35;
