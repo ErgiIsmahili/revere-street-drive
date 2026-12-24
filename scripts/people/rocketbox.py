@@ -143,10 +143,10 @@ def make_street(name,head_dir,body_dir,out):
     own=fit(*gather(head_dir,head_dir,('head',))); parts,pos=gather(body_dir,head_dir,('head',)); m=fit(close_collar(parts),pos,own['S']); dirs=dict(body=body_dir,head=head_dir); m['credit']='Microsoft Rocketbox (c) 2020 Microsoft, MIT License'
     g=G(os.path.join(REPO,'public/models/people/hooper.glb')); at,_=worlds(g.j); sk=g.j['skins'][0]; name_of=[g.j['nodes'][k]['name'] for k in sk['joints']]; assert name_of==NAMES
     m['JW']={n:at[k] for n,k in zip(NAMES,sk['joints'])}; m['BIND']={n:np.linalg.inv(b.T) for n,b in zip(NAMES,g.acc(sk['inverseBindMatrices']).reshape(-1,4,4).astype(float))}
-    # He was photographed in a dark brown hoodie and nearly black jeans, which the game's shadows swallow
+    # He was photographed in a dark brown hoodie and nearly black jeans. The hoodie becomes a soft black that still shows its folds, the jeans a lighter blue
     body=cv2.resize(picture(body_dir,'color','body')[...,:3].astype(np.float32),(1536,1536),interpolation=cv2.INTER_AREA); yy,xx=np.mgrid[0:1536,0:1536]/1536; sides=(xx<.31)|(xx>.69)
     jeans=sides&(yy<.468)&(body[...,0]<=body[...,2]+4); hoodie=(body[...,0]>body[...,2]+3)&(body.sum(2)<330)&~(sides&(yy>.699))
-    body=redye(redye(body,hoodie,(146,149,155),1.3),jeans,(72,84,104),1.6)
+    body=redye(redye(body,hoodie,(25,25,27),1.9),jeans,(72,84,104),1.6)
     col=sheet(dict(body=np.clip(body,0,255).astype(np.uint8),head=picture(head_dir,'color','head')[...,:3]),(0,0,0)); nor=sheet({k:picture(d,'normal',k)[...,:3] for k,d in dirs.items()},(128,128,255))
     size=write(os.path.join(out,name+'.glb'),m,Image.fromarray(col),Image.fromarray(nor).resize((1280,1280*H//W),Image.LANCZOS),None,{},80); print(f"{name}: {len(m['I'])//3} tris, {len(m['V'])} verts, {size//1024} KB"); return m
 def make_athlete(name,body_dir,head_dir,out):
