@@ -1,3 +1,5 @@
+import { readChoice, saveChoice } from './savedChoice';
+
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface QualityPresetConfig {
@@ -88,15 +90,10 @@ export function isQualityLevel(v: string | null | undefined): v is QualityLevel 
 }
 
 export function detectInitialQuality(isTouchDevice: boolean): QualityLevel {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const qp = params.get('quality')?.toLowerCase();
-    if (isQualityLevel(qp)) return qp;
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (isQualityLevel(saved)) return saved;
-  } catch {
-    // ignore storage/URL errors
-  }
+  const asked = new URLSearchParams(window.location.search).get('quality')?.toLowerCase();
+  if (isQualityLevel(asked)) return asked;
+  const saved = readChoice(STORAGE_KEY);
+  if (isQualityLevel(saved)) return saved;
 
   if (isTouchDevice) {
     QUALITY_PRESETS.medium.dprCap = 1.25;
@@ -112,9 +109,5 @@ export function detectInitialQuality(isTouchDevice: boolean): QualityLevel {
 }
 
 export function saveQualityPreference(level: QualityLevel): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, level);
-  } catch {
-    // ignore
-  }
+  saveChoice(STORAGE_KEY, level);
 }

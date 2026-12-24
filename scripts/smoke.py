@@ -90,6 +90,27 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     frames(page, 8)
     check(position(page)["onFoot"], "walking works")
     page.evaluate("() => __revereBench.exitOnFoot()")
+
+    # Get into a parked car: it should be that car, and its parking spot should then be empty
+    page.evaluate("() => __revereBench.teleportToLandmark('city-hall')")
+    frames(page, 2)
+    spot = page.evaluate("() => __revereBench.nearestParkedCar()")
+    page.evaluate("s => __revereBench.enterOnFootAt(s.x + 1.2, s.z)", spot)
+    frames(page, 2)
+    page.keyboard.press("e")
+    frames(page, 2)
+    said = page.locator("#toast-banner").text_content() or ""
+    here = position(page)
+    check(not here["onFoot"] and spot["name"] in said, "getting into a parked car", f"{said!r} for a {spot['name']}")
+    check(abs(here["x"] - spot["x"]) < 1 and abs(here["z"] - spot["z"]) < 1, "it is where it was parked")
+    left = page.evaluate("() => __revereBench.nearestParkedCar()")
+    check((left["x"], left["z"]) != (spot["x"], spot["z"]), "its parking spot is empty")
+    page.keyboard.down("ArrowUp")
+    frames(page, 12)
+    page.keyboard.up("ArrowUp")
+    picture(page, f"{name}-street-car")
+    page.evaluate("() => document.querySelector('#car-picker [data-car=ferrari458]').click()")
+    frames(page, 2)
     for t_ in ("golden", "night", "day"):
         page.evaluate("t => __revereBench.setTimeOfDay(t)", t_)
         frames(page, 3)

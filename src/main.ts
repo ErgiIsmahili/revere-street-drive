@@ -15,6 +15,7 @@ import {
   TimeOfDay,
 } from './game/cityBuilder';
 import { CarController, CarModelId, DriveInputs } from './game/carController';
+import { mountGarageMenu } from './game/garageMenu';
 import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
 import { NpcSystem } from './game/npcs';
@@ -37,6 +38,7 @@ import {
 } from './game/quality';
 import { assetManager } from './game/assetManager';
 import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
+import { readBest, saveChoice } from './game/savedChoice';
 import { markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
@@ -205,7 +207,7 @@ async function bootstrap(): Promise<void> {
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.02;
   // Asking for a shader's error report makes the game wait for the graphics chip, so only tests do
-  renderer.debug.checkShaderErrors = bench.enabled || import.meta.env.DEV;
+  renderer.debug.checkShaderErrors = bench.looksForErrors || import.meta.env.DEV;
 
   const scene = new THREE.Scene();
   scene.environmentIntensity = 0.5;
@@ -384,7 +386,7 @@ async function bootstrap(): Promise<void> {
   let cpIndex = 0;
   let runTimer = 0;
   let runScore = 0;
-  let bestRunTime: number | null = null;
+  let bestRunTime: number | null = readBest('revere_race_best') || null;
   const discoveredIds = new Set<string>([startStop.id]);
 
   // HUD Elements
@@ -774,6 +776,8 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  let garage: ReturnType<typeof mountGarageMenu> | null = null;
+
   const toggleOnFoot = (forceFromButton = false) => {
     if (world.blueLine.isRiding) {
       handleBlueLineExitPress(false);
@@ -805,17 +809,12 @@ async function bootstrap(): Promise<void> {
           }
         }
         if (bestSpot) {
-          const nextModel: CarModelId = bestSpot.isSuv ? 'camry' : 'porsche911';
-          car.setCarModel(nextModel, bestSpot.colorHex);
+          car.setCarModel('camry', bestSpot.car.colorHex, bestSpot.car);
           car.teleport(bestSpot.x, bestSpot.z, bestSpot.heading);
           cameraRig.snapTo(bestSpot.x, bestSpot.z, bestSpot.heading);
-          document
-            .querySelectorAll('#car-picker .chip-btn')
-            .forEach((b) => b.classList.toggle('active', b.getAttribute('data-car') === nextModel));
-          enteredParkedMsg =
-            nextModel === 'camry'
-              ? 'Entered parked Toyota Camry XSE!'
-              : 'Entered parked Porsche 911 Carrera!';
+          bestSpot.take();
+          garage?.refresh();
+          enteredParkedMsg = `You took the ${bestSpot.car.name}!`;
         }
       }
       player.enterCar();
@@ -978,37 +977,7 @@ async function bootstrap(): Promise<void> {
 
   mountHandlingToggle(car, showToast);
 
-  document.querySelectorAll('#car-picker .chip-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-car') as CarModelId;
-      car.setCarModel(id);
-      car.setHeadlightsIntensity(ATMOSPHERES[timeOfDay].headlightOpacity);
-      document
-        .querySelectorAll('#car-picker .chip-btn')
-        .forEach((b) => b.classList.toggle('active', b === btn));
-      showToast(
-        id === 'cruiser'
-          ? 'Switched to Revere PD Cruiser — Press H for Siren & Lightbar!'
-          : `Switched to ${btn.textContent}`,
-        2.2
-      );
-    });
-  });
-
-  document.querySelectorAll('#paint-picker .paint-swatch').forEach((sw) => {
-    sw.addEventListener('click', () => {
-      const hexStr = sw.getAttribute('data-color');
-      if (!hexStr) return;
-      const hexNum = parseInt(hexStr.replace('#', ''), 16);
-      if (Number.isFinite(hexNum)) {
-        car.setPaintColor(hexNum);
-        document
-          .querySelectorAll('#paint-picker .paint-swatch')
-          .forEach((b) => b.classList.toggle('active', b === sw));
-        showToast(`Resprayed: ${sw.getAttribute('title') || hexStr}`, 1.6);
-      }
-    });
-  });
+  garage = mountGarageMenu(car, showToast);
 
   const syncRadioUi = (st: RadioStation) => {
     document
@@ -1387,6 +1356,15 @@ async function bootstrap(): Promise<void> {
         hoopsHud.classList.add('hidden');
       }
       syncOnFootUi(false, false);
+    },
+    nearestParkedCar: () => {
+      let best: { x: number; z: number; name: string } | null = null;
+      let bestD = Infinity;
+      for (const spot of world.parkedCars) {
+        const d = Math.hypot(spot.x - car.x, spot.z - car.z);
+        if (d < bestD) [bestD, best] = [d, { x: spot.x, z: spot.z, name: spot.car.name }];
+      }
+      return best;
     },
     getPosition: () => {
       const rs = world.blueLine.getRideState();
@@ -1771,7 +1749,10 @@ async function bootstrap(): Promise<void> {
         runScore += 500;
         cpIndex++;
         if (cpIndex >= runCourse.length) {
-          if (bestRunTime === null || runTimer < bestRunTime) bestRunTime = runTimer;
+          if (bestRunTime === null || runTimer < bestRunTime) {
+            bestRunTime = runTimer;
+            saveChoice('revere_race_best', runTimer.toFixed(1));
+          }
           showToast(
             `Revere Tour Complete in ${formatTime(runTimer)} · Score ${runScore}! (Best ${formatTime(bestRunTime)})`,
             5.5

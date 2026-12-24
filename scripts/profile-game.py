@@ -88,7 +88,7 @@ def main() -> int:
         cdp.send("Profiler.enable")
         cdp.send("Profiler.setSamplingInterval", {"interval": 1000})
         cdp.send("Profiler.start")
-        page.goto(f"{serve(OUT)}?bench=1&quality={args.quality}{query}")
+        page.goto(f"{serve(OUT)}?bench=1&errors=0&quality={args.quality}{query}")
         wait_ready(page)
         show(f"{args.device}: loading", cdp.send("Profiler.stop")["profile"])
         page.wait_for_timeout(15_000)

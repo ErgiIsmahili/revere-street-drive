@@ -5,6 +5,7 @@ import { CameraTargetOverride } from './cameraRig';
 import { OnFootInputs, PlayerOnFoot } from './playerOnFoot';
 import { pickLocomotion } from './locomotion';
 import { HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
+import { readBest, saveChoice } from './savedChoice';
 
 export type TennisDifficulty = 'rally' | 'casual' | 'pro';
 type TennisPhase = 'idle' | 'serve_ready' | 'serve_toss' | 'rally' | 'point_over';
@@ -321,12 +322,7 @@ export class TennisEngine {
     this.playerRef = player;
     this.audio = audio;
 
-    try {
-      const saved = Number(localStorage.getItem('revere_tennis_best_rally') || '0');
-      if (Number.isFinite(saved) && saved > 0) this.bestRally = saved;
-    } catch {
-      // ignore
-    }
+    this.bestRally = readBest('revere_tennis_best_rally');
 
     // Attach 3D tennis racket to both fallback arm AND realistic downloaded RPM human RightHand bone!
     this.playerRacket = buildTennisRacket(0x2563eb);
@@ -677,11 +673,7 @@ export class TennisEngine {
     if (this.difficulty === 'rally') {
       if (this.rallyCount > this.bestRally) {
         this.bestRally = this.rallyCount;
-        try {
-          localStorage.setItem('revere_tennis_best_rally', String(this.bestRally));
-        } catch {
-          // ignore
-        }
+        saveChoice('revere_tennis_best_rally', String(this.bestRally));
       }
       this.setCallout(
         `${reason} · RALLY ${this.rallyCount} (BEST ${this.bestRally})`,

@@ -267,6 +267,21 @@ export function buildChunkedInstancedMesh(
   return created;
 }
 
+/** Shrinks to nothing every instance standing on one spot, in all the instanced meshes under a group. */
+export function hideInstancesAt(group: THREE.Object3D, x: number, z: number): void {
+  const gone = new THREE.Matrix4().makeScale(0, 0, 0);
+  group.traverse((obj) => {
+    const mesh = obj as THREE.InstancedMesh;
+    if (!mesh.isInstancedMesh) return;
+    const m = mesh.instanceMatrix.array;
+    for (let i = 0; i < mesh.count; i++) {
+      if (Math.abs(m[i * 16 + 12] - x) > 0.01 || Math.abs(m[i * 16 + 14] - z) > 0.01) continue;
+      mesh.setMatrixAt(i, gone);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  });
+}
+
 export interface GeomBuffersLike {
   positions: number[];
   normals: number[];

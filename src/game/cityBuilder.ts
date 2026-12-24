@@ -57,7 +57,7 @@ import {
 } from './heroLandmarks';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { buildRevereParkingLots, REVERE_PARKING_LOTS } from './parkingBuilder';
-import { NPC_CAR_FLEET, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
+import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
 import { buildNaturalGroundDetails } from './groundDetails';
 import {
@@ -81,6 +81,7 @@ import {
   batchStaticGroupByMaterial,
   buildChunkedBufferMeshes,
   buildChunkedInstancedMesh,
+  hideInstancesAt,
   InstancedPlacement,
 } from './spatialChunks';
 import { upgradeInstancedGltfProp } from './externalModels';
@@ -93,8 +94,9 @@ export interface ParkedCarSpot {
   x: number;
   z: number;
   heading: number;
-  colorHex: number;
-  isSuv: boolean;
+  car: NpcCarSpec;
+  /** Takes the car off the street, for when the player drives away in it. */
+  take: () => void;
 }
 
 import {
@@ -3623,6 +3625,8 @@ function buildParkedCars(
   if (allSpots.length === 0) return [];
 
   const parkedCars: ParkedCarSpot[] = [];
+  const parkedGroup = new THREE.Group();
+  parent.add(parkedGroup);
   const fallbackPlacements: InstancedPlacement[] = [];
   const glbPlacementsByFleet = new Map<number, InstancedPlacement[]>();
 
@@ -3632,16 +3636,8 @@ function buildParkedCars(
     const fleetIdx = (i * 7 + Math.abs(Math.round(sp.x + sp.z))) % NPC_CAR_FLEET.length;
     const spec = NPC_CAR_FLEET[fleetIdx];
     const slope = getTerrainPitchRoll(sp.x, sp.z, sp.ang, 1.9);
-    parkedCars.push({
-      x: sp.x,
-      z: sp.z,
-      heading: sp.ang,
-      colorHex: spec.colorHex,
-      isSuv: spec.isSuv,
-    });
-
     const glbList = glbPlacementsByFleet.get(fleetIdx) ?? [];
-    glbList.push({
+    const placement: InstancedPlacement = {
       x: sp.x,
       y: sp.y,
       z: sp.z,
@@ -3651,6 +3647,18 @@ function buildParkedCars(
       sx: 1,
       sy: 1,
       sz: 1,
+    };
+    glbList.push(placement);
+    parkedCars.push({
+      x: sp.x,
+      z: sp.z,
+      heading: sp.ang,
+      car: spec,
+      take: () => {
+        placement.sx = placement.sy = placement.sz = 0; // in case its model is still loading
+        parkedCars.splice(parkedCars.findIndex((c) => c.car === spec && c.x === sp.x && c.z === sp.z), 1);
+        hideInstancesAt(parkedGroup, sp.x, sp.z);
+      },
     });
     glbPlacementsByFleet.set(fleetIdx, glbList);
 
@@ -3672,7 +3680,7 @@ function buildParkedCars(
 
   // Instant frame-0 procedural fallback group (automatically hidden once real 3D GLB car fleet mounts!)
   const fallbackGroup = new THREE.Group();
-  parent.add(fallbackGroup);
+  parkedGroup.add(fallbackGroup);
   const { bodyGeom, cabinGeom, wheelsGeom } = createContouredCarGeometry();
   buildChunkedInstancedMesh(
     bodyGeom,
@@ -3710,7 +3718,7 @@ function buildParkedCars(
   );
 
   // Mount 100% downloaded realistic CC0 3D car GLBs across all street & parking-lot spots!
-  mountChunkedParkedGlbFleet(glbPlacementsByFleet, parent, fallbackGroup, chunkMgr);
+  mountChunkedParkedGlbFleet(glbPlacementsByFleet, parkedGroup, fallbackGroup, chunkMgr);
 
   return parkedCars;
 }
