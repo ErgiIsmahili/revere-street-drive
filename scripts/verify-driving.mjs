@@ -18,7 +18,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'revere-driving-'));
 const out = join(tmp, 'driving.mjs');
 buildSync({
   stdin: {
-    contents: `export * from './src/game/easyDriving'; export { REVERE_CITY } from './src/data/revereCity';`,
+    contents: `export * from './src/game/easyDriving'; export { joinStreets } from './src/game/streetNetwork'; export { REVERE_CITY } from './src/data/revereCity';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -28,7 +28,7 @@ buildSync({
   outfile: out,
   logLevel: 'error',
 });
-const { RoadGuide, REVERE_CITY, createEasyState, stepEasyDriving } = await import(pathToFileURL(out).href);
+const { RoadGuide, REVERE_CITY, joinStreets, createEasyState, stepEasyDriving } = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
 
 const DT = 1 / 60;
@@ -75,8 +75,9 @@ for (const v of [30, 60, 90]) {
 }
 
 // Hands off the wheel, foot flat, from every named street: does the car hold the road?
-const guide = new RoadGuide(REVERE_CITY.roads);
-const roads = REVERE_CITY.roads.filter((r) => r.n && r.p.length >= 2);
+const streets = joinStreets(REVERE_CITY.roads); // as the game does
+const guide = new RoadGuide(streets);
+const roads = streets.filter((r) => r.n && r.p.length >= 2);
 let held = 0;
 let total = 0;
 let offSeconds = 0;
