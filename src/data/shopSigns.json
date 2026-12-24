@@ -6,6 +6,9 @@
 {"at":[347.9,2497.7],"along":0,"y":3.62,"w":4.4,"h":1.05,"text":"BEACHMONT","sub":"LAUNDROMAT","bg":"#f6f6f2","ink":"#1b57a8","edge":"#1b57a8","even":true},
 {"at":[303.1,2498.1],"along":0.35,"y":3.18,"w":5.2,"h":0.6,"text":"WE DELIVER","bg":"#57463a","ink":"#f2e6b8"},
 {"at":[303.1,2498.1],"along":-0.25,"y":5.1,"w":1.9,"h":2.1,"text":"Beachmont","sub":"LIQUORS","bg":"#f2c52a","ink":"#c2261f","edge":"#26231f","even":true,"blade":true},
-{"at":[239.6,2499.4],"along":0.91,"y":2.95,"w":3.4,"h":0.6,"text":"SAMUEL BARBERSHOP","bg":"#1c2b52","ink":"#f3f3f0","edge":"#b3262b"}
+{"at":[239.6,2499.4],"along":0.91,"y":2.95,"w":3.4,"h":0.6,"text":"SAMUEL BARBERSHOP","bg":"#1c2b52","ink":"#f3f3f0","edge":"#b3262b"},
+{"at":[-1252.9,1331.1],"along":0,"y":4.1,"w":8.2,"h":1.0,"text":"7-ELEVEN","bg":"#f4f3ee","ink":"#c9302c","stripes":["#e8842c","#c9302c","#1f7a4d"],"face":0.913},
+{"at":[-1240.7,1316.1],"along":0,"y":3.42,"w":6.2,"h":0.5,"text":"REVERE YOUTH CENTER","bg":"#6a4a2c","ink":"#efece4"},
+{"at":[-1206.9,1205.6],"along":0.47,"y":4.05,"w":1.9,"h":1.0,"text":"verizon","bg":"#17181b","ink":"#f3f3f1","face":0.913}
 ]
 }
