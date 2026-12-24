@@ -29,7 +29,7 @@ interface CarSpec {
 }
 
 /** The car a new player starts in. */
-export const DEFAULT_CAR: CarModelId = 'porsche911';
+export const DEFAULT_CAR: CarModelId = 'ferrari458';
 
 const CAR_SPECS: Record<CarModelId, CarSpec> = {
   ferrari458: {

@@ -3,8 +3,8 @@ import { CAR_BODIES } from './carModels';
 import { isPhoneMode } from './phoneMode';
 import { readChoice, saveChoice } from './savedChoice';
 
-/** Named anew when the Porsche became the first car, so that everyone gets to see it once. */
-const CAR_KEY = 'revere_garage_car';
+/** Named anew when the garage and its first car changed, so that everyone starts in the Ferrari once. */
+const CAR_KEY = 'revere_garage_pick';
 const PAINT_KEY = 'revere_paint';
 /** How long the pointer rests on a car before its download starts, so sweeping past costs nothing. */
 const REST_MS = 140;
