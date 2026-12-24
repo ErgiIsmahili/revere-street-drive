@@ -579,7 +579,7 @@ function buildReeds(parent: THREE.Group, chunkMgr: SpatialChunkManager, wind: { 
   const mat = new THREE.MeshStandardMaterial({ map: reedTexture(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9 });
   attachWindSway(mat, wind, 0.16, 2.9);
   const placed: InstancedPlacement[] = [];
-  const tints = [0xd6d6c4, 0xc4cbaa, 0xb6c29c, 0xdcd2b6];
+  const tints = [0xc2c2ae, 0xacb592, 0x9caa82, 0xc6bb9e];
   for (const [x, z] of reedSpots()) {
     if (isInlandWater(x, z) || roadGrid.minCurbClearance(x, z) < 2.6 || collider.touches(x, z, 0.8)) continue;
     const roll = hash(x * 1.7 + z * 0.31);
