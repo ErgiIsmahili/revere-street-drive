@@ -103,14 +103,14 @@ export interface LandmarkStop {
 
 /**
  * Lanes lined with houses on both sides, which the map has wider than the gap between them:
- * name, where the piece starts, and the width that fits.
+ * name, an end of the piece that no other piece shares, and the width that fits.
  */
 const NARROW_LANES: [string, number, number, number][] = [
   ['Pier View Avenue', 818.7, 2011.0, 5.2],
   ['Dashwood Street', 796.4, -599.1, 5.4],
   ['Adams Court', -1756.3, 294.0, 5.2],
   ['Walnut Place', -150.7, 1351.6, 5.6],
-  ['Crest Avenue', 801.5, 2651.4, 5.4],
+  ['Crest Avenue', 904.7, 2720.7, 5.4],
   ['Aucella Court', -1419.0, 1082.4, 5.0],
   ['Alice Street', 692.5, -786.5, 6.0],
   ['Waitt Court', -1827.5, -2192.6, 5.0],
@@ -129,10 +129,10 @@ const NARROW_LANES: [string, number, number, number][] = [
 const WALL_END = { name: 'Parkside Place', at: [-2078.7, -2383.0], stop: [-2081.7, -2379.0] as [number, number] };
 
 function narrowLanes(roads: RoadData[]): RoadData[] {
-  const starts = (r: RoadData, name: string, x: number, z: number): boolean => r.n === name && Math.abs(r.p[0][0] - x) < 1 && Math.abs(r.p[0][1] - z) < 1;
+  const ends = (r: RoadData, name: string, x: number, z: number): boolean => r.n === name && [r.p[0], r.p[r.p.length - 1]].some((p) => Math.abs(p[0] - x) < 1 && Math.abs(p[1] - z) < 1);
   return roads.map((r) => {
-    if (starts(r, WALL_END.name, WALL_END.at[0], WALL_END.at[1])) return { ...r, p: [WALL_END.stop, ...r.p.slice(1)] };
-    const lane = NARROW_LANES.find(([n, x, z, w]) => r.w > w && starts(r, n, x, z));
+    if (ends(r, WALL_END.name, WALL_END.at[0], WALL_END.at[1])) return { ...r, p: [WALL_END.stop, ...r.p.slice(1)] };
+    const lane = NARROW_LANES.find(([n, x, z, w]) => r.w > w && ends(r, n, x, z));
     // Under 5.8 m there is one lane, shared by both directions, as on the map's other courts
     return lane ? { ...r, w: lane[3], ln: lane[3] < 5.8 ? 1 : r.ln } : r;
   });
