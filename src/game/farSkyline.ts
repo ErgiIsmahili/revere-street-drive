@@ -1,9 +1,12 @@
 /**
- * Boston on the horizon, southwest of Revere.
+ * What stands on the horizon: Boston to the southwest, and the headlands across the bay.
  *
- * Towers stand at their real positions and heights (Wikipedia, "List of tallest buildings in Boston"). They are
+ * Boston's towers stand at their real positions and heights (Wikipedia, "List of tallest buildings in Boston"). They are
  * five to eight miles off, past where the game stops drawing, so they are pushed back to just in front of the sky.
  * Their widths, colors and lit windows are typical, and the lower blocks between them are made up.
+ *
+ * Nahant, Winthrop and the Lynn shore are drawn the same way from their real hills and buildings, so they stay in
+ * view across the water from Revere Beach.
  */
 import * as THREE from 'three';
 import { REVERE_CITY } from '../data/revereCity';
@@ -59,8 +62,27 @@ const WALLS = [0x5d6b78, 0x6f7882, 0x8a857c, 0x9a9287, 0x4f5d6b, 0x7a736b];
 
 const random = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-export function buildSkyline(parent: THREE.Object3D, haze: { value: THREE.Color }, night: { value: number }): void {
-  interface Block { x: number; z: number; w: number; d: number; turn: number; top: number; low: number; color: number; point: number; lamp: boolean }
+export interface Block {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  turn: number;
+  top: number;
+  low: number;
+  color: number;
+  /** Height of a pointed top. */
+  point: number;
+  /** Red light on the roof at night. */
+  lamp: boolean;
+}
+
+interface Mood {
+  haze: { value: THREE.Color };
+  night: { value: number };
+}
+
+export function buildSkyline(parent: THREE.Object3D, mood: Mood): void {
   const R = random(41);
   const pick = (): number => WALLS[Math.floor(R() * WALLS.length)];
   const blocks: Block[] = [];
@@ -79,6 +101,10 @@ export function buildSkyline(parent: THREE.Object3D, haze: { value: THREE.Color 
       blocks.push({ x, z, w: 34 + R() * 40, d: 28 + R() * 30, turn: R() * 1.5, top: high * (0.45 + R() * 0.85), low: 0, color: pick(), point: 0, lamp: false });
     }
   }
+  drawBlocks(blocks, parent, mood);
+}
+
+function drawBlocks(blocks: Block[], parent: THREE.Object3D, mood: Mood): void {
   // Nearest last, since they are drawn in this order
   blocks.sort((a, b) => Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z));
 
@@ -113,8 +139,14 @@ export function buildSkyline(parent: THREE.Object3D, haze: { value: THREE.Color 
   geom.setAttribute('side', new THREE.Float32BufferAttribute(side, 3));
   geom.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
   geom.setIndex(index);
+  addPushedBack(geom, parent, mood, 2);
+}
+
+/** Draws shapes that lie past the end of the view, behind everything in the game and in front of the sky. */
+function addPushedBack(geom: THREE.BufferGeometry, parent: THREE.Object3D, { haze, night }: Mood, order: number): void {
   const material = new THREE.ShaderMaterial({
     fog: true,
+    side: THREE.DoubleSide,
     depthWrite: false,
     uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uFarHaze: haze, uFarNight: night },
     vertexShader: `
@@ -141,6 +173,8 @@ export function buildSkyline(parent: THREE.Object3D, haze: { value: THREE.Color 
         vec2 size = fwidth(vSide.xy) / vec2(6.0, 8.0);
         float lit = mix(step(0.62, farHash(cell)), 0.38, smoothstep(0.6, 2.0, max(size.x, size.y)));
         vec3 wall = vWall * mix(0.55, 0.012, uFarNight);
+        // Land has no windows, and is marked by a height below zero
+        if (vSide.y < -50.0) lit = 0.0;
         vec3 glow = vec3(1.0, 0.76, 0.46) * lit * uFarNight * 0.42;
         glow += vec3(1.0, 0.06, 0.03) * step(vSide.z - 5.0, vSide.y) * step(vSide.y, vSide.z + 1.0) * uFarNight * 0.9;
         gl_FragColor = vec4(wall + glow, 1.0);
@@ -150,9 +184,60 @@ export function buildSkyline(parent: THREE.Object3D, haze: { value: THREE.Color 
       }`,
   });
   const mesh = new THREE.Mesh(geom, material);
-  mesh.renderOrder = 1;
+  mesh.renderOrder = order;
   mesh.frustumCulled = false;
   parent.add(mesh);
+}
+
+/** The parts of the coast seen across the bay: west, north, east and south edges, and the smallest building worth drawing there. */
+const HEADLANDS: [number, number, number, number, number][] = [
+  [4300, -2600, 7700, 900, 110], // Nahant
+  [2500, -6100, 7500, -3300, 330], // Lynn
+  [900, 3300, 2500, 5600, 140], // Winthrop
+];
+
+/** `groundAt` gives the height and color of the land, or null over water. */
+export function buildHeadlands(parent: THREE.Object3D, mood: Mood, groundAt: (x: number, z: number) => { y: number; color: number } | null, buildings: Omit<Block, 'point' | 'lamp'>[]): void {
+  const step = 70;
+  const pos: number[] = [];
+  const color: number[] = [];
+  const index: number[] = [];
+  const c = new THREE.Color();
+  for (const [x0, z0, x1, z1] of HEADLANDS) {
+    const [n, m] = [Math.ceil((x1 - x0) / step), Math.ceil((z1 - z0) / step)];
+    const first = pos.length / 3;
+    const dry: boolean[] = [];
+    for (let j = 0; j <= m; j++) {
+      for (let i = 0; i <= n; i++) {
+        const [x, z] = [x0 + i * step, z0 + j * step];
+        const g = groundAt(x, z);
+        dry.push(g !== null);
+        pos.push(x, g ? g.y : -2, z);
+        c.setHex(g?.color ?? 0x8d8268);
+        color.push(c.r, c.g, c.b);
+      }
+    }
+    for (let j = 0; j < m; j++) {
+      for (let i = 0; i < n; i++) {
+        const a = j * (n + 1) + i;
+        if (![a, a + 1, a + n + 1, a + n + 2].some((k) => dry[k])) continue;
+        index.push(first + a, first + a + n + 1, first + a + 1, first + a + 1, first + a + n + 1, first + a + n + 2);
+      }
+    }
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geom.setAttribute('side', new THREE.Float32BufferAttribute(new Float32Array(pos.length).fill(-99), 3));
+  geom.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  geom.setIndex(index);
+  addPushedBack(geom, parent, mood, 1);
+  drawBlocks(
+    buildings
+      .filter((b) => HEADLANDS.some(([x0, z0, x1, z1, least]) => b.x > x0 && b.x < x1 && b.z > z0 && b.z < z1 && (b.w * b.d > least || b.top - b.low > 14)))
+      .map((b) => ({ ...b, point: 0, lamp: false })),
+    parent,
+    mood
+  );
 }
 
 /** The Tobin Bridge, whose green steel stands over Chelsea. Its line is mapped; its shape is simplified. */
