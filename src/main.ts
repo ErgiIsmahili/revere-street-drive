@@ -1268,7 +1268,7 @@ async function bootstrap(): Promise<void> {
     }
     return trafficHit.hit;
   };
-  let streetPollTimer = 0;
+  let streetPollTimer = 1; // the right street name from the first frame on
   let minimapTimer = 0.05;
   let prevOnCourt = false;
   let prevOnTennis = false;
