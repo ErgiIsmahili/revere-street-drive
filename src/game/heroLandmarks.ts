@@ -975,7 +975,7 @@ function buildNorthgate(
   let px = mx;
   let pz = mz;
   for (let k = 0; k < 30; k++) {
-    if (roadGrid.minCurbClearance(px, pz) >= 2.6 && !collider.resolveCircle(px, pz, 2.2).hit) break;
+    if (roadGrid.minCurbClearance(px, pz) >= 2.6 && !collider.touches(px, pz, 2.2)) break;
     px += nx;
     pz += nz;
   }

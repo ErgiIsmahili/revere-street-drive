@@ -6,7 +6,7 @@ import { SpatialChunkManager } from './spatialChunks';
 
 export interface GroundDetailsContext {
   roadGrid: { minCurbClearance: (x: number, z: number) => number };
-  collider: { resolveCircle: (x: number, z: number, r: number) => { hit: boolean } };
+  collider: { touches: (x: number, z: number, r: number) => boolean };
   chunkMgr: SpatialChunkManager;
   windTimeUniform: { value: number };
   isInsideParkingLot?: (x: number, z: number) => boolean;
@@ -363,7 +363,7 @@ export function buildNaturalGroundDetails(
     if (isInsideParkingLot && isInsideParkingLot(x, z)) return false;
     // Keep off roads & sidewalks (minCurbClearance < 3.4 is street + sidewalk strip)
     if (roadGrid.minCurbClearance(x, z) < 3.5) return false;
-    if (collider.resolveCircle(x, z, 1.35).hit) return false;
+    if (collider.touches(x, z, 1.35)) return false;
     return true;
   };
 

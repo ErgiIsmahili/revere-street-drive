@@ -362,9 +362,14 @@ export function buildChunkedBufferMeshes(
         indices[k * 3 + v] = newIndex[old];
       }
     }
-    const pick = (from: number[], size: number): Float32Array => {
+    const pick = (from: number[], size: 2 | 3): Float32Array => {
       const out = new Float32Array(n * size);
-      for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) out[i * size + k] = from[used[i] * size + k];
+      for (let i = 0, to = 0; i < n; i++) {
+        const o = used[i] * size;
+        out[to++] = from[o];
+        out[to++] = from[o + 1];
+        if (size === 3) out[to++] = from[o + 2];
+      }
       return out;
     };
     const part = { positions: pick(P, 3), normals: pick(N, 3), uvs: pick(U, 2), ...(hasColors ? { colors: pick(C, 3) } : {}), indices };

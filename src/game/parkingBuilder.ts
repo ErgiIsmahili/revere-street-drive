@@ -416,7 +416,7 @@ export function buildRevereParkingLots(
           clear = false;
           break;
         }
-        if (collider.resolveCircle(tx, tz, 2.2).hit) {
+        if (collider.touches(tx, tz, 2.2)) {
           clear = false;
           break;
         }
@@ -573,7 +573,7 @@ export function buildRevereParkingLots(
           if (
             pointInPoly(lx, lz, pts) &&
             roadGrid.minCurbClearance(lx, lz) > 3.5 &&
-            !collider.resolveCircle(lx, lz, 2.5).hit
+            !collider.touches(lx, lz, 2.5)
           ) {
             lightPolePlacements.push({
               x: lx,
@@ -622,7 +622,7 @@ export function buildRevereParkingLots(
             roadGrid.minCurbClearance(c1x, c1z) > 1.4 &&
             roadGrid.minCurbClearance(c2x, c2z) > 1.4 &&
             roadGrid.minCurbClearance(c3x, c3z) > 1.4 &&
-            !collider.resolveCircle(sx, sz, 2.55).hit;
+            !collider.touches(sx, sz, 2.55);
 
           if (!valid) {
             if (prevValid) {

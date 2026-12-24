@@ -2461,14 +2461,14 @@ function buildRoadsAndSidewalks(
           let wEff = baseW;
           const outerX = cx + sNx * (halfW + wEff);
           const outerZ = cz + sNz * (halfW + wEff);
-          if (baseW > 0.3 && collider.resolveCircle(outerX, outerZ, 0.12).hit) {
+          if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12)) {
             const shrunk = Math.max(0.85, baseW * 0.58);
             const sOutX = cx + sNx * (halfW + shrunk);
             const sOutZ = cz + sNz * (halfW + shrunk);
-            if (collider.resolveCircle(sOutX, sOutZ, 0.12).hit) {
+            if (collider.touches(sOutX, sOutZ, 0.12)) {
               const tightX = cx + sNx * (halfW + 0.45);
               const tightZ = cz + sNz * (halfW + 0.45);
-              if (collider.resolveCircle(tightX, tightZ, 0.14).hit) {
+              if (collider.touches(tightX, tightZ, 0.14)) {
                 cellState[k] = 2;
                 continue;
               }
@@ -3114,7 +3114,7 @@ function buildStreetProps(
         const hx = a[0] + dx * 0.3 + nx * off;
         const hz = a[1] + dz * 0.3 + nz * off;
         if (roadGrid.minCurbClearance(hx, hz) < 0.35) continue;
-        if (collider.resolveCircle(hx, hz, 0.5).hit) continue;
+        if (collider.touches(hx, hz, 0.5)) continue;
         hydrantSpots.push([hx, hz]);
       }
     } else if (road.t === 2) {
@@ -3129,7 +3129,7 @@ function buildStreetProps(
           const hx = ax + ux * until - uz * (halfW + 0.5) * side;
           const hz = az + uz * until + ux * (halfW + 0.5) * side;
           until += 6;
-          if (roadGrid.minCurbClearance(hx, hz) < 0.3 || collider.resolveCircle(hx, hz, 0.5).hit) continue;
+          if (roadGrid.minCurbClearance(hx, hz) < 0.3 || collider.touches(hx, hz, 0.5)) continue;
           sideStreetHydrants.push([hx, hz]);
           until += 110;
         }
@@ -3187,7 +3187,7 @@ function buildStreetProps(
       roadGrid.minCurbClearance(mx, mz) < 1.5 ||
       roadGrid.minCurbClearance(xa, za) < 1.2 ||
       roadGrid.minCurbClearance(xb, zb) < 1.2 ||
-      collider.resolveCircle(mx, mz, 1.2).hit
+      collider.touches(mx, mz, 1.2)
     ) {
       continue;
     }
@@ -3220,7 +3220,7 @@ function buildStreetProps(
   for (let i = 0; i < 60; i++) {
     const z = -2650 + i * 86;
     const x = getCoastXAtZ(z) - 46;
-    if (roadGrid.minCurbClearance(x, z) >= 1.2 && !collider.resolveCircle(x, z, 1.0).hit) {
+    if (roadGrid.minCurbClearance(x, z) >= 1.2 && !collider.touches(x, z, 1.0)) {
       benchSpots.push([x, z]);
     }
   }
@@ -3240,7 +3240,7 @@ function buildStreetProps(
   for (let i = 0; i < 115; i++) {
     const z = -2550 + i * 44 + Math.sin(i * 3.7) * 12;
     const x = getCoastXAtZ(z) - 18 - ((i * 19) % 18);
-    if (roadGrid.minCurbClearance(x, z) < 3.0 || collider.resolveCircle(x, z, 2.2).hit) continue;
+    if (roadGrid.minCurbClearance(x, z) < 3.0 || collider.touches(x, z, 2.2)) continue;
     umbSpots.push([x, z, i]);
   }
   if (umbSpots.length > 0) {
@@ -3559,7 +3559,7 @@ function buildParkedCars(
             !roadGrid.isNearOtherRoad(px, pz, rIdx, 11.5) &&
             !roadGrid.isNearOtherRoad(fx, fz, rIdx, 9.5) &&
             !roadGrid.isNearOtherRoad(rx, rz, rIdx, 9.5) &&
-            !collider.resolveCircle(px, pz, 1.55).hit
+            !collider.touches(px, pz, 1.55)
           ) {
             // Paint crisp parallel-parking bay tick marks strictly inside the major2p parking lane
             if (isPaintedCorridor) {
@@ -3803,7 +3803,7 @@ function buildResidentialYards(
         const bx = cx + fnx * (fHalf + 0.78) + ftx * (sHalf * side);
         const bz = cz + fnz * (fHalf + 0.78) + ftz * (sHalf * side);
         if (roadGrid.minCurbClearance(bx, bz) < 2.0) continue;
-        if (collider.resolveCircle(bx, bz, 0.25).hit) continue;
+        if (collider.touches(bx, bz, 0.25)) continue;
         bushSpots.push([bx, bz, 0.78 + ((i * 13 + (side > 0 ? 3 : 0)) % 7) * 0.09]);
       }
       // Side-yard privacy shrubs / hedges between neighboring Revere houses
@@ -3811,7 +3811,7 @@ function buildResidentialYards(
         const sSign = i % 4 === 0 ? 1 : -1;
         const sx = cx + ftx * (sHalf + 0.85) * sSign + fnx * (fHalf * 0.22);
         const sz = cz + ftz * (sHalf + 0.85) * sSign + fnz * (fHalf * 0.22);
-        if (roadGrid.minCurbClearance(sx, sz) >= 2.2 && !collider.resolveCircle(sx, sz, 0.28).hit) {
+        if (roadGrid.minCurbClearance(sx, sz) >= 2.2 && !collider.touches(sx, sz, 0.28)) {
           bushSpots.push([sx, sz, 0.92 + ((i * 17) % 6) * 0.11]);
         }
       }
@@ -3822,7 +3822,7 @@ function buildResidentialYards(
       const fSide = i % 4 === 1 ? -0.38 : 0.38;
       const flx = cx + fnx * (fHalf + 1.05) + ftx * (sHalf * fSide);
       const flz = cz + fnz * (fHalf + 1.05) + ftz * (sHalf * fSide);
-      if (roadGrid.minCurbClearance(flx, flz) >= 2.0 && !collider.resolveCircle(flx, flz, 0.22).hit) {
+      if (roadGrid.minCurbClearance(flx, flz) >= 2.0 && !collider.touches(flx, flz, 0.22)) {
         flowerSpots.push([flx, flz, 0.68 + ((i * 19) % 6) * 0.08]);
       }
     }
@@ -3838,7 +3838,7 @@ function buildResidentialYards(
       if (
         roadGrid.minCurbClearance(dx, dz) >= 2.0 &&
         roadGrid.minCurbClearance(tipX, tipZ) >= 1.55 &&
-        !collider.resolveCircle(dx, dz, 1.2).hit
+        !collider.touches(dx, dz, 1.2)
       ) {
         driveSpots.push([dx, dz, Math.atan2(fnx, fnz), 2.9, dLen]);
       }
@@ -3856,7 +3856,7 @@ function buildResidentialYards(
         roadGrid.minCurbClearance(fcx, fcz) >= 2.1 &&
         roadGrid.minCurbClearance(e0x, e0z) >= 2.0 &&
         roadGrid.minCurbClearance(e1x, e1z) >= 2.0 &&
-        !collider.resolveCircle(fcx, fcz, 0.35).hit
+        !collider.touches(fcx, fcz, 0.35)
       ) {
         fenceSpots.push([fcx, fcz, rotY, fLen, isWhite]);
       }
@@ -3990,7 +3990,7 @@ function buildResidentialYards(
   for (let z = -2200; z <= 2200 && flowerSpots.length < 1800; z += 36) {
     const px = getCoastXAtZ(z) - 44.2;
     if (roadGrid.minCurbClearance(px, z) < 1.6) continue;
-    if (collider.resolveCircle(px, z, 0.4).hit) continue;
+    if (collider.touches(px, z, 0.4)) continue;
     flowerSpots.push([px, z, 0.76]);
     flowerSpots.push([px, z + 1.4, 0.68]);
   }
@@ -4090,7 +4090,7 @@ function buildStreetlights(
           const side = totalPlaced % 2 === 0 ? 1 : -1;
           const lx = ax + dx * t + nx * offset * side;
           const lz = az + dz * t + nz * offset * side;
-          if (roadGrid.minCurbClearance(lx, lz) >= 0.7 && !collider.resolveCircle(lx, lz, 0.6).hit) {
+          if (roadGrid.minCurbClearance(lx, lz) >= 0.7 && !collider.touches(lx, lz, 0.6)) {
             const inX = -nx * side;
             const inZ = -nz * side;
             const armRotY = Math.atan2(inX, inZ);
@@ -4403,7 +4403,7 @@ function buildHeroStreetClutter(
 
       if (isOceanCoordinate(px, pz)) continue;
       if (roadGrid.minCurbClearance(px, pz) < 1.35) continue;
-      if (collider.resolveCircle(px, pz, 1.6).hit) continue;
+      if (collider.touches(px, pz, 1.6)) continue;
       if (tooClose(px, pz, 58)) continue;
 
       const yaw = Math.atan2(tx, tz) + (side > 0 ? 0 : Math.PI);
@@ -5713,7 +5713,7 @@ export async function buildRevereWorld(
     { map: shingleMap, normalMap: shingleNormal },
     {
       curb: (x, z) => roadGrid.minCurbClearance(x, z) - extraWalk(x, z, roadGrid),
-      blocked: (x, z, radius) => collider.resolveCircle(x, z, radius).hit,
+      blocked: (x, z, radius) => collider.touches(x, z, radius),
     },
     { list: blocks, draw: drawBlock },
     nextPaint
@@ -5839,7 +5839,7 @@ export async function buildRevereWorld(
     windTimeUniform,
     // Yards are mowed, so wild tufts stay away from buildings as well as pavement
     isInsideParkingLot: (x, z) =>
-      isInsideAnyLot(x, z) || isPavedYard(x, z) || collider.resolveCircle(x, z, 9).hit,
+      isInsideAnyLot(x, z) || isPavedYard(x, z) || collider.touches(x, z, 9),
     isGrassAt: isGrassTurf,
   });
   await stage(86, 'Adding the finishing touches…');

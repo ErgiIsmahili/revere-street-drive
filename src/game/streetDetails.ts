@@ -146,7 +146,7 @@ export function buildRevereStreetDetails(
           !isOceanCoordinate(tx, tz) &&
           !(isInsideParkingLot && isInsideParkingLot(tx, tz)) &&
           roadGrid.minCurbClearance(tx, tz) >= 0.4 &&
-          !collider.resolveCircle(tx, tz, 0.55).hit
+          !collider.touches(tx, tz, 0.55)
         ) {
           const isGreen = rand() < 0.58;
           trashBarrelSpots.push({

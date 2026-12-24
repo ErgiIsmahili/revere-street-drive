@@ -118,7 +118,7 @@ jobs:
 
   profile:
     # Where the time goes, by function. Ask for it with [profile] in the commit message.
-    name: Profile (${{ matrix.device }}, ${{ matrix.quality }})
+    name: Profile
     if: contains(github.event.head_commit.message, '[profile]')
     runs-on: ubuntu-latest
     timeout-minutes: 45

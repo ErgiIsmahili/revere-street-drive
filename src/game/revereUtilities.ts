@@ -121,7 +121,7 @@ function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, 
         const [nx, nz] = [-uz * side, ux * side];
         const off = road.w / 2 + 0.5;
         const [x, z] = [road.p[i - 1][0] + ux * (d - at[i - 1]) + nx * off, road.p[i - 1][1] + uz * (d - at[i - 1]) + nz * off];
-        if (isOceanCoordinate(x, z) || roadGrid.minCurbClearance(x, z) < 0.25 || collider.resolveCircle(x, z, 0.35).hit || onRamp(x, z) || crowded(x, z, 15)) continue;
+        if (isOceanCoordinate(x, z) || roadGrid.minCurbClearance(x, z) < 0.25 || collider.touches(x, z, 0.35) || onRamp(x, z) || crowded(x, z, 15)) continue;
         // Lot lines suit a pole better than front doors
         let gap = 7;
         for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of homes.get(`${Math.floor(x / 20) + a},${Math.floor(z / 20) + b}`) ?? []) {

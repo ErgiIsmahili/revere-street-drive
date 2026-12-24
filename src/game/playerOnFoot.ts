@@ -669,7 +669,7 @@ export class PlayerOnFoot {
     const leftZ = -Math.sin(carHeading);
     let sx = carX + leftX * 2.15;
     let sz = carZ + leftZ * 2.15;
-    if (collider.resolveCircle(sx, sz, 0.5).hit) {
+    if (collider.touches(sx, sz, 0.5)) {
       sx = carX - leftX * 2.15;
       sz = carZ - leftZ * 2.15;
     }
