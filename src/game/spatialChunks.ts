@@ -116,6 +116,11 @@ export class SpatialChunkManager {
     this.forceRefresh = true;
   }
 
+  /** The point everything was last shown or hidden around. */
+  public getFocus(): [number, number] {
+    return [this.lastFocusX, this.lastFocusZ];
+  }
+
   public getViewScale(): number {
     return this.viewScale;
   }

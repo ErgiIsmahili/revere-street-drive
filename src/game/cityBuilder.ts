@@ -51,6 +51,7 @@ import { nextPaint } from './startup';
 import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
 import { buildRevereLots, lotRise, planRevereLots } from './revereLots';
 import { CutGround, buildRevereWater, cutWaterFromGround, seaSurface, shoreTexture } from './revereWater';
+import { buildFarTowns, loadFarTowns } from './farTowns';
 import { SEA_LEVEL, isInlandWater, isSea, isWater, wadeDepth } from '../data/water';
 import { buildRevereHouses, drivewayCars, houseShrubs, isHouse, isPavedYard } from './revereHouses';
 import {
@@ -4955,6 +4956,8 @@ export async function buildRevereWorld(
     img.onerror = () => resolve(null);
     img.src = './assets/ground/cover-map.png';
   });
+  // So do the towns around it, which are only a backdrop
+  const farLoading = loadFarTowns();
   // The aerial photo downloads while the city is built, and is waited for at the end
   const aerialLoading = new Promise<THREE.Texture>((resolve) => {
     loader.load(
@@ -5738,7 +5741,11 @@ export async function buildRevereWorld(
     isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
-  buildMappedTrees(group, chunkMgr, windTimeUniform, mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1)));
+  const trees = mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1));
+  buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
+  const farFiles = await farLoading;
+  const farTowns = farFiles && buildFarTowns(farFiles, group, chunkMgr, collider, oceanShader.material, { houses: new Set([...houses, ...blocks]), trees });
+  if (farTowns) group.remove(westSkirt);
   await nextPaint();
   const groundDetails = buildNaturalGroundDetails(group, {
     roadGrid,
@@ -5822,6 +5829,7 @@ export async function buildRevereWorld(
   const setTimeAtmosphere = (time: TimeOfDay) => {
     activeTimeOfDay = time;
     leafGlow.value = time === 'night' ? 0.04 : time === 'golden' ? 0.7 : 1;
+    farTowns?.setTimeOfDay(time);
     streetDetails.setTimeOfDay(time);
     heroLandmarks.setTimeOfDay(time);
     blueLine.setTimeOfDay(time);
@@ -5870,6 +5878,7 @@ export async function buildRevereWorld(
     if (focusX !== undefined && focusZ !== undefined) {
       houseStream.update(focusX, focusZ);
       chunkMgr.update(focusX, focusZ);
+      farTowns?.update();
       groundDetails.update(focusX, focusZ);
       // Hide landmark beacons when close (<42m) or far (>950m) so they guide cleanly from afar without covering your car
       if (beaconsGroup.visible) {
