@@ -254,6 +254,8 @@ const RECORDED_DISTRICTS = new Set([
   'Suffolk Downs',
   'Point of Pines',
   'Oak Island · North Beach',
+  'West Revere · Northgate',
+  'North Revere · Rumney Marsh',
 ]);
 const streetRecords = new Map<RoadData, StreetRecord | undefined>();
 let streetNumbers: Map<RoadData, number> | null = null;

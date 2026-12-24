@@ -106,6 +106,7 @@ The inventory is reported by cities and towns and can be years out of date. Stre
 | 2. Broadway, Central Revere, Bell Circle | yes |
 | 3. Beachmont, Suffolk Downs | yes |
 | 4. Point of Pines, Oak Island | yes |
+| 5. West Revere, North Revere | yes |
 
 ## Landmark Photo Audit
 
