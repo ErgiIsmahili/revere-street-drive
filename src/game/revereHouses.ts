@@ -1887,7 +1887,9 @@ export function isHouse(b: BuildingData): boolean {
   // Small apartment and shop outlines are houses when the property record says so
   const code = arch === 1 || arch === 5 ? recordFor(b) : undefined;
   const listed = code !== undefined && 'OWTABCRSNG'.includes(code[0]) && parseInt(code.slice(1), 10) < 5;
-  if (arch !== 2 && arch !== 3 && arch !== 4 && arch !== 7 && !listed) return false;
+  // A few small homes are listed as sheds on the map; a photo settles it
+  const shed = arch === 6 && b.ob !== undefined && specFor(b) !== undefined;
+  if (arch !== 2 && arch !== 3 && arch !== 4 && arch !== 7 && !listed && !shed) return false;
   const home = code ?? recordFor(b);
   if (home && (home[0] === 'M' || home[0] === 'K' || (home[0] === 'G' && parseInt(home.slice(1), 10) >= 4))) return false;
   if (b.br || b.n || b.tn || b.bk || !b.ob) return false;

@@ -15,7 +15,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | `vfw-everett` | VFW Pkwy / Everett St / American Legion Hwy | `verified` | — | 2 | Rodeway Inn (309 American Legion Hwy, flipped 180° to 2-story red-brick motel facing highway) & Pizza Hut (5 Everett St) verified against Mapillary & locked. |
 | `beach-st` | Beach Street & Civic Core | `photo-matched` | — | 3 | Public Library, First Congregational Church and First Baptist Church locked; the stretch from Pleasant St to Eustis St matched to photos, see "Beach Street". The rest of the street uses city records without photos. |
 | `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | Broad Street Avenue School (`154 Bradstreet Ave`) facing fixed & locked; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
-| `central-revere` | Garfield Ave · Central Revere | `unverified` | — | 1 | Garfield Elementary / Middle School (`176 Garfield Ave`) facing fixed & locked; surrounding blocks pending audit. |
+| `central-revere` | Garfield Ave · Central Revere | `photo-matched` | — | 1 | Garfield School and 64 homes around it matched to photos, see "Around the Garfield School". The rest of the corridor uses city records without photos. |
 | `point-of-pines` | Point of Pines · Lynnway | `unverified` | — | 0 | Pending Street View pass & golden anchor. |
 
 ---
@@ -222,6 +222,21 @@ of the two National Register buildings on Wikimedia Commons (both for reference 
 The two church names moved with `movedFrom` in `src/data/verified-businesses.json`; `revere-city.json` is unchanged. Sides
 the photos do not show are plain or typical. The convent at 109 Beach St follows a written description only. The brick
 school across the street and a few homes had no photo.
+
+---
+
+## Around the Garfield School
+
+Matched to the street photos in the city assessor database (for reference only).
+
+| Place | What was wrong | Now |
+| :--- | :--- | :--- |
+| Garfield School (`src/game/garfieldSchool.ts`) | One brown brick block with a made-up sign facing the tracks | Tall brick gym with red doors and white steel screens on the roof; light three-story wings with red bands; columned entrance toward Garfield Ave |
+| 64 homes on Garfield Ave, North Shore Rd, Dix, Blake, Avalon and Cove Sts, and Wolcott Rd | Fronts guessed from records; two real homes drawn as sheds | Colors, porches, bays, roofs, stairs and doors from photos |
+| Apartments south of the ball field | Generic block | Two-story brick with white panels |
+
+No photo shows the side of the school by the tracks, so it repeats the classroom windows. The photos show a baseball field
+beside the school where the game has a basketball court; that is unchanged. A few homes in these blocks had no usable photo.
 
 ---
 
