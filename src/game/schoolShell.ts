@@ -360,9 +360,14 @@ export class Shell {
     this.volumes.length = 0;
   }
 
-  /** How much further a line one meter in front of the wall runs past a corner: 1 at a square outer corner, -1 at an inner one. */
-  private miter(ring: Pt[], corner: number): number {
+  /** How much further a line one meter in front of the wall runs past an end: 1 at a square outer corner, -1 at an inner one. */
+  private miter(v: Volume, edge: number, f: Face, end: 'left' | 'right'): number {
+    const ring = v.ring;
     const n = ring.length;
+    const corner = end === 'left' ? edge + 1 : edge;
+    // No corner at all where a volume of the same height carries the wall on
+    const x = end === 'left' ? -0.25 : f.len + 0.25;
+    if (this.coverAt(v, [f.a[0] + f.r[0] * x - f.n[0] * 0.25, f.a[1] + f.r[1] * x - f.n[1] * 0.25]) >= v.top - 0.05) return 0;
     const [a, b, c] = [ring[(corner + n - 1) % n], ring[corner % n], ring[(corner + 1) % n]];
     const [px, pz, qx, qz] = [b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]];
     return Math.max(-1, Math.min(1, Math.tan(Math.atan2(px * qz - pz * qx, px * qx + pz * qz) / 2)));
@@ -453,8 +458,8 @@ export class Shell {
     }
 
     // Edge of the roof
-    const leftOut = x0 < 0.01 ? this.miter(v.ring, edge + 1) : 0;
-    const rightOut = x1 > f.len - 0.01 ? this.miter(v.ring, edge) : 0;
+    const leftOut = x0 < 0.01 ? this.miter(v, edge, f, 'left') : 0;
+    const rightOut = x1 > f.len - 0.01 ? this.miter(v, edge, f, 'right') : 0;
     if (v.cap && !v.cap.skip?.includes(edge)) {
       const { rise, out, back, paint } = v.cap;
       const [y, t] = [v.top, v.top + rise];
@@ -480,8 +485,8 @@ export class Shell {
   /** Course standing out from a wall, meeting its neighbors at the corners. */
   private course(v: Volume, edge: number, f: Face, x0: number, x1: number, y0: number, y1: number, out: number, paint: Paint, cover: number): void {
     if (y0 < cover) return;
-    const a = x0 < 0.01 ? x0 - out * this.miter(v.ring, edge + 1) : x0;
-    const b = x1 > f.len - 0.01 ? x1 + out * this.miter(v.ring, edge) : x1;
+    const a = x0 < 0.01 ? x0 - out * this.miter(v, edge, f, 'left') : x0;
+    const b = x1 > f.len - 0.01 ? x1 + out * this.miter(v, edge, f, 'right') : x1;
     this.wall(f, paint, a, b, y0, y1, out);
     if (out > 0.2) {
       this.sheet(f, paint, [[x0, y0, 0], [a, y0, out], [a, y1, out], [x0, y1, 0]]);
