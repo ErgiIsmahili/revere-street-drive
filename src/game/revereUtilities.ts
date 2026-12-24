@@ -6,8 +6,9 @@
  * surveyed. State parkways and downtown Broadway keep their metal lamps.
  */
 import * as THREE from 'three';
-import { BuildingData, REVERE_CITY, RoadData, SIDEWALK_HEIGHT, getEffectiveRoadWidth, isOceanCoordinate } from '../data/revereCity';
+import { BuildingData, REVERE_CITY, RoadData, getEffectiveRoadWidth, isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { standAt } from './revereGround';
 import { wireCorners } from './revereHouses';
 import { buildChunkedInstancedMesh, getChunkCenter, getChunkKey, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import type { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
@@ -128,7 +129,7 @@ function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, 
           if (qx * nx + qz * nz > 0) gap = Math.min(gap, Math.abs(qx * ux + qz * uz));
         }
         const score = gap - Math.abs(shift) * 0.35;
-        if (!best || score > best.score) best = { x, z, y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.12, ux, uz, ix: -nx, iz: -nz, main: road.main, light: false, can: false, street, score };
+        if (!best || score > best.score) best = { x, z, y: standAt(x, z, roadGrid) - 0.12, ux, uz, ix: -nx, iz: -nz, main: road.main, light: false, can: false, street, score };
       }
       if (!best) continue;
       count++;
@@ -397,7 +398,7 @@ export function buildUtilityPoles(
 }
 
 /** Red hydrants like the ones in the city's photos, light enough to put on every side street. */
-export function buildSideStreetHydrants(parent: THREE.Group, chunkMgr: SpatialChunkManager, spots: [number, number][]): void {
+export function buildSideStreetHydrants(parent: THREE.Group, chunkMgr: SpatialChunkManager, spots: [number, number][], roadGrid: RoadClearanceGrid): void {
   if (!spots.length) return;
   const RED = 0xa8281f;
   const g = new Mesh()
@@ -410,5 +411,5 @@ export function buildSideStreetHydrants(parent: THREE.Group, chunkMgr: SpatialCh
     .add(new THREE.CylinderGeometry(0.07, 0.07, 0.17, 8).rotateX(Math.PI / 2).translate(0, 0.38, 0.13), 0xb9b7b0)
     .done();
   buildChunkedInstancedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }),
-    spots.map(([x, z], i) => ({ x, y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.02, z, ry: i * 1.618 })), parent, chunkMgr, { chunkSize: 240, maxDist: 110 });
+    spots.map(([x, z], i) => ({ x, y: standAt(x, z, roadGrid) - 0.02, z, ry: i * 1.618 })), parent, chunkMgr, { chunkSize: 240, maxDist: 110 });
 }

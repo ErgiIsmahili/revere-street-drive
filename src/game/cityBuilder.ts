@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import {
   REVERE_CITY,
   REVERE_LANDMARKS,
-  SIDEWALK_HEIGHT,
   BuildingData,
   getCoastXAtZ,
   getEffectiveRoadWidth,
@@ -49,7 +48,7 @@ import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
 import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
 import { nextPaint } from './startup';
-import { CURB_ONLY, drivewayGaps, extraWalk, groundRise, pavementCode, PLAIN, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
+import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
 import { buildRevereHouses, drivewayCars, houseShrubs, isHouse, isPavedYard } from './revereHouses';
 import {
   buildRevereHeroLandmarks,
@@ -2060,7 +2059,6 @@ function buildRoadsAndSidewalks(
   // Authentic real-world elevation hierarchy:
   // Ground = 0.00 < Local street = 0.075 < Arterial = 0.095 < Major Blvd = 0.115 < Crosswalks (+0.014) < Raised 3D Sidewalks = 0.24!
   // Car shadows (0.165) & underglow (0.17) sit cleanly above road & crosswalks, while sidewalks rise 12.5-16.5cm with vertical granite curbs!
-  const walkY = SIDEWALK_HEIGHT;
   const curbBotY = -0.45;
   const rampLowY = 0.095;
 
@@ -2244,7 +2242,7 @@ function buildRoadsAndSidewalks(
     const effW = laneSpec.effW;
     const halfW = effW * 0.5;
     let roadStyle: RoadMarkingStyle = 'local';
-    if (road.t <= 1 || laneSpec.lanes >= 3 || (laneSpec.oneWay && laneSpec.lanes >= 2)) {
+    if (road.t <= 1 || laneSpec.lanes >= 3) {
       if (laneSpec.oneWay) {
         roadStyle =
           laneSpec.lanes >= 4
@@ -2271,7 +2269,7 @@ function buildRoadsAndSidewalks(
     const swSpec = getRoadSidewalkSpec(road);
     const record = getStreetRecord(road);
     const pavement = pavementCode(road, rIdx);
-    const slide = pavement[1] < 0 ? 0 : pavement[2] * 97; // starts each street at a different spot of the asphalt photo
+    const slide = pavement[2] * 97; // starts each street at a different spot of the asphalt photo
 
     // Precompute segment geometry & mitered vertex offsets so curved sidewalks & granite curbs join smoothly
     const segCount = pts.length - 1;
@@ -2408,12 +2406,12 @@ function buildRoadsAndSidewalks(
 
       // Smooth asphalt joint disc at interior vertices (keeps road asphalt seamless on bends — NO sidewalk blobs!)
       if (i > 0) {
-        appendFlatDisc(roadBuf, ax, roadY - 0.002, az, halfW, 8, 0.15, record ? -0.5 : 0.5);
+        appendFlatDisc(roadBuf, ax, roadY - 0.002, az, halfW, 8, 0.15, -0.5);
       }
       paint(roadBuf, pavement);
 
       // 2. TRUE RAISED 3D SIDEWALKS + CHELMSFORD GRANITE CURBS + ADA CURB RAMPS (only on sidewalk-eligible roads!)
-      if (!swSpec.hasSidewalk && !record) continue;
+      if (!swSpec.hasSidewalk && !record.known) continue;
       const { leftW, rightW } = getSegmentSidewalkWidths(road, nx);
       const sides: readonly (1 | -1)[] = [-1, 1];
       const sampleStep = 1.35;
@@ -2423,8 +2421,8 @@ function buildRoadsAndSidewalks(
         let baseW = side === 1 ? rightW : leftW;
         const sNx = nx * side;
         const sNz = nz * side;
-        const curb = record?.curb[side === 1 ? 1 : 0] ?? true;
-        if (record && baseW <= 0.1) {
+        const curb = record.curb[side === 1 ? 1 : 0];
+        if (record.known && baseW <= 0.1) {
           if (curb && road.n) baseW = CURB_ONLY;
           else if (road.t === 2 || !curb) {
             // The pavement just stops: gravel and grass creep over its edge
@@ -2483,9 +2481,9 @@ function buildRoadsAndSidewalks(
 
         const looks = walkCode(road, rIdx, side);
         const bare = baseW === CURB_ONLY;
-        const top = record ? walkTop(road, side) : walkY;
-        /** Lays one stretch from the street's record: driveway cuts, corner ramps, curbstone, slabs and the yard edge. */
-        const layRecordedWalk = (
+        const top = walkTop(road, side);
+        /** Lays one stretch of sidewalk: driveway cuts, corner ramps, curbstone, slabs and the yard edge. */
+        const layWalk = (
           t0: number,
           t1: number,
           rampAtStart: boolean,
@@ -2496,7 +2494,6 @@ function buildRoadsAndSidewalks(
           miter1: boolean,
           ptAt: (t: number, d: number, m0: boolean, m1: boolean) => readonly [number, number]
         ): void => {
-          paint(walkTopBuf, PLAIN); // anything laid since the last street with a record
           // Heights of the street edge and the yard edge along the walk
           const low = roadY + 0.02;
           const keys: { s: number; inner: number; outer: number; pad?: 'start' | 'end' }[] = [];
@@ -2617,8 +2614,6 @@ function buildRoadsAndSidewalks(
           const off1z = (useMiter1 ? vertMz[i + 1] : nz) * side;
 
           const rampLen = runLen >= 2.2 ? Math.min(0.95, runLen * 0.25) : 0;
-          const tFlat0 = cutStart && rampLen > 0 ? t0 + rampLen / len : t0;
-          const tFlat1 = cutEnd && rampLen > 0 ? t1 - rampLen / len : t1;
 
           const ptAt = (t: number, distFromCenter: number, useStartMiter: boolean, useEndMiter: boolean) => {
             const ox = useStartMiter ? off0x : useEndMiter ? off1x : sNx;
@@ -2626,99 +2621,7 @@ function buildRoadsAndSidewalks(
             return [ax + dx * t + ox * distFromCenter, az + dz * t + oz * distFromCenter] as const;
           };
 
-          if (record) {
-            layRecordedWalk(t0, t1, cutStart && rampLen > 0, cutEnd && rampLen > 0, rampLen, minW, useMiter0, useMiter1, ptAt);
-            continue;
-          }
-
-          const emitSpan = (
-            st0: number,
-            st1: number,
-            y0: number,
-            y1: number,
-            miterA: boolean,
-            miterB: boolean,
-            addTactileAtStart: boolean,
-            addTactileAtEnd: boolean
-          ) => {
-            if (st1 - st0 < 1e-4) return;
-            const spanLen = (st1 - st0) * len;
-            const subN = Math.max(1, Math.ceil(spanLen / 9.5));
-            for (let sub = 0; sub < subN; sub++) {
-              const f0 = sub / subN;
-              const f1 = (sub + 1) / subN;
-              const u0 = st0 + (st1 - st0) * f0;
-              const u1 = st0 + (st1 - st0) * f1;
-              const sy0 = y0 + (y1 - y0) * f0;
-              const sy1 = y0 + (y1 - y0) * f1;
-              const useMA = sub === 0 && miterA;
-              const useMB = sub === subN - 1 && miterB;
-              const [a0x, a0z] = ptAt(u0, halfW, useMA, false);
-              const [a1x, a1z] = ptAt(u0, halfW + minW, useMA, false);
-              const [b0x, b0z] = ptAt(u1, halfW, false, useMB);
-              const [b1x, b1z] = ptAt(u1, halfW + minW, false, useMB);
-
-              const sv0 = (segDistStart + u0 * len) / 6.0; // 4 concrete slabs per 6m tile = crisp 1.5m slabs!
-              const sv1 = (segDistStart + u1 * len) / 6.0;
-              pushWalkTopQuad(a0x, a0z, a1x, a1z, b1x, b1z, b0x, b0z, sy0, sy1, sv0, sv1, side);
-
-              // Vertical street-facing Chelmsford granite curb face (faces into the road!)
-              pushVerticalCurb(
-                a0x, a0z, b0x, b0z,
-                curbBotY, sy0, sy1,
-                -sNx, -sNz,
-                sv0, sv1,
-                side === 1
-              );
-              // Vertical outer concrete edge skirt (grounds the raised 3D slab cleanly into sloped grass/yards)
-              pushVerticalCurb(
-                a1x, a1z, b1x, b1z,
-                curbBotY, sy0, sy1,
-                sNx, sNz,
-                sv0, sv1,
-                side === -1
-              );
-            }
-
-            // Authentic yellow Massachusetts ADA cast-iron tactile warning pad at bottom of curb ramps
-            if (addTactileAtStart) {
-              const padFrac = Math.min(0.55, 0.5 / Math.max(0.4, (st1 - st0) * len));
-              const pt1 = st0 + (st1 - st0) * padFrac;
-              const py1 = y0 + (y1 - y0) * padFrac;
-              const [p0x, p0z] = ptAt(st0 + 0.08 / len, halfW + 0.16, false, false);
-              const [p1x, p1z] = ptAt(st0 + 0.08 / len, halfW + Math.max(0.45, minW - 0.16), false, false);
-              const [q0x, q0z] = ptAt(pt1, halfW + 0.16, false, false);
-              const [q1x, q1z] = ptAt(pt1, halfW + Math.max(0.45, minW - 0.16), false, false);
-              pushTactilePad(p0x, p0z, p1x, p1z, q1x, q1z, q0x, q0z, y0, py1, side);
-            }
-            if (addTactileAtEnd) {
-              const padFrac = Math.min(0.55, 0.5 / Math.max(0.4, (st1 - st0) * len));
-              const pt0 = st1 - (st1 - st0) * padFrac;
-              const py0 = y1 - (y1 - y0) * padFrac;
-              const [p0x, p0z] = ptAt(pt0, halfW + 0.16, false, false);
-              const [p1x, p1z] = ptAt(pt0, halfW + Math.max(0.45, minW - 0.16), false, false);
-              const [q0x, q0z] = ptAt(st1 - 0.08 / len, halfW + 0.16, false, false);
-              const [q1x, q1z] = ptAt(st1 - 0.08 / len, halfW + Math.max(0.45, minW - 0.16), false, false);
-              pushTactilePad(p0x, p0z, p1x, p1z, q1x, q1z, q0x, q0z, py0, y1, side);
-            }
-          };
-
-          if (cutStart && rampLen > 0) {
-            emitSpan(t0, tFlat0, rampLowY, walkY, false, false, true, false);
-          }
-          emitSpan(
-            tFlat0,
-            tFlat1,
-            walkY,
-            walkY,
-            useMiter0 && !(cutStart && rampLen > 0),
-            useMiter1 && !(cutEnd && rampLen > 0),
-            false,
-            false
-          );
-          if (cutEnd && rampLen > 0) {
-            emitSpan(tFlat1, t1, walkY, rampLowY, false, false, false, true);
-          }
+          layWalk(t0, t1, cutStart && rampLen > 0, cutEnd && rampLen > 0, rampLen, minW, useMiter0, useMiter1, ptAt);
         }
       }
     }
@@ -2726,8 +2629,8 @@ function buildRoadsAndSidewalks(
     // Smooth asphalt end caps ONLY (no polygonal sidewalk discs!)
     const pFirst = pts[0];
     const pLast = pts[pts.length - 1];
-    appendFlatDisc(roadBuf, pFirst[0], roadY - 0.002, pFirst[1], halfW, 8, record ? 0.15 : 0.25, record ? -0.5 : 0.5);
-    appendFlatDisc(roadBuf, pLast[0], roadY - 0.002, pLast[1], halfW, 8, record ? 0.15 : 0.25, record ? -0.5 : 0.5);
+    appendFlatDisc(roadBuf, pFirst[0], roadY - 0.002, pFirst[1], halfW, 8, 0.15, -0.5);
+    appendFlatDisc(roadBuf, pLast[0], roadY - 0.002, pLast[1], halfW, 8, 0.15, -0.5);
     paint(roadBuf, pavement);
   }
 
@@ -2814,8 +2717,6 @@ function buildRoadsAndSidewalks(
     }
   }
 
-  paint(walkTopBuf, PLAIN);
-
   const roadsMesh = new THREE.Group();
   const roadStyleOrder: RoadMarkingStyle[] = [
     'local',
@@ -2891,16 +2792,7 @@ function buildRoadsAndSidewalks(
           float rvGrainHi = rvRoadNoise(rvW * 7.5);
           float rvGrainMid = rvRoadNoise(rvW * 1.9);
           float rvMacroWear = rvRoadNoise(rvW * 0.14);
-          if (vColor.g > -0.5) {
-            ${ROAD_LOOK}
-          } else {
-          diffuseColor.rgb *= (0.86 + 0.14 * rvGrainHi + 0.09 * rvGrainMid + 0.08 * rvMacroWear);
-
-          // Authentic New England tar crack-sealing ribbons across weathered asphalt
-          float rvCrackField = rvRoadNoise(rvW * 0.42 + vec2(rvMacroWear * 2.1, -rvGrainMid * 1.3));
-          float rvTarCrack = 1.0 - smoothstep(0.0, 0.022, abs(rvCrackField - 0.5));
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.42, rvTarCrack * 0.55);
-          }
+          ${ROAD_LOOK}
 
           // Grounded curb-gutter contact AO darkening along both street edges
           #ifdef USE_MAP
@@ -2934,7 +2826,7 @@ function buildRoadsAndSidewalks(
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
-          if (vColor.g > -0.5) normal = normalize(mix(nonPerturbedNormal, normal, vColor.g > 0.75 ? 1.0 : 0.25 + 0.75 * vColor.r));
+          normal = normalize(mix(nonPerturbedNormal, normal, vColor.g > 0.75 ? 1.0 : 0.25 + 0.75 * vColor.r));
           // Flatten asphalt grain inside standing puddles + add live concentric raindrop ripples during Rain!
           if (rvPuddle > 0.02) {
             normal = normalize(mix(normal, vec3(0.0, 0.0, 1.0), rvPuddle * 0.72));
@@ -3245,7 +3137,7 @@ function buildStreetProps(
     }
   }
 
-  buildSideStreetHydrants(parent, chunkMgr, sideStreetHydrants);
+  buildSideStreetHydrants(parent, chunkMgr, sideStreetHydrants, roadGrid);
 
   if (hydrantSpots.length > 0) {
     const hydrantFallback = new THREE.Group();
@@ -3253,7 +3145,7 @@ function buildStreetProps(
     buildChunkedInstancedMesh(
       new THREE.CylinderGeometry(0.16, 0.2, 0.78, 8),
       new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.28 }),
-      hydrantSpots.map(([x, z]) => ({ x, y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT + 0.38, z })),
+      hydrantSpots.map(([x, z]) => ({ x, y: standAt(x, z, roadGrid) + 0.38, z })),
       hydrantFallback,
       chunkMgr,
       { chunkSize: 160, maxDist: 120 }
@@ -3264,7 +3156,7 @@ function buildStreetProps(
       0.84,
       hydrantSpots.map(([x, z], i) => ({
         x,
-        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT,
+        y: standAt(x, z, roadGrid),
         z,
         rotY: (i * 1.618) % (Math.PI * 2),
       })),
@@ -4264,7 +4156,7 @@ function buildStreetlights(
       new THREE.MeshStandardMaterial({ color: 0x7c8691, roughness: 0.38, metalness: 0.72 }),
       arterialLampPositions.map(([x, z, ang]) => ({
         x,
-        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.14,
+        y: standAt(x, z, roadGrid) - 0.14,
         z,
         ry: ang,
       })),
@@ -4277,7 +4169,7 @@ function buildStreetlights(
       lampGlowMaterial,
       arterialLampPositions.map(([x, z, ang]) => ({
         x,
-        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.14,
+        y: standAt(x, z, roadGrid) - 0.14,
         z,
         ry: ang,
       })),
@@ -4298,7 +4190,7 @@ function buildStreetlights(
       new THREE.MeshStandardMaterial({ color: 0x252d36, roughness: 0.48, metalness: 0.7 }),
       beachLampPositions.map(([x, z, ang]) => ({
         x,
-        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.1,
+        y: standAt(x, z, roadGrid) - 0.1,
         z,
         ry: ang,
       })),
@@ -4314,7 +4206,7 @@ function buildStreetlights(
       lampGlowMaterial,
       beachLampPositions.map(([x, z, ang]) => ({
         x,
-        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.1,
+        y: standAt(x, z, roadGrid) - 0.1,
         z,
         ry: ang,
       })),
@@ -4328,7 +4220,7 @@ function buildStreetlights(
       7.2,
       beachLampPositions.map(([x, z, ang]) => ({
         x,
-        y: getTerrainHeight(x, z) + SIDEWALK_HEIGHT - 0.1,
+        y: standAt(x, z, roadGrid) - 0.1,
         z,
         rotY: ang,
       })),
@@ -5862,12 +5754,7 @@ export async function buildRevereWorld(
       }
     }
     const baseY = getTerrainHeight(x, z);
-    const rise = groundRise(x, z, roadGrid);
-    if (rise !== null) return baseY + rise;
-    const clear = roadGrid.minCurbClearance(x, z);
-    if (clear < 0.05) return baseY + 0.10;
-    if (clear < 4.2) return baseY + SIDEWALK_HEIGHT;
-    return baseY + 0.05;
+    return standAt(x, z, roadGrid);
   };
 
   await stage(72, 'Placing signs, parking lots & yards…');

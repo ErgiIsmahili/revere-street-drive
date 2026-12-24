@@ -18,13 +18,9 @@ const hash = (n: number): number => {
   return s - Math.floor(s);
 };
 
-/** Marks streets without a record: the shaders leave them as they were. */
-export const PLAIN: Code = [0.5, -1, 0];
-
 /** [wear, kind, seed]: wear 0 is fresh asphalt and 1 is broken up; kind 0 asphalt, 0.5 chip seal, 1 gravel. */
 export function pavementCode(road: RoadData, index: number): Code {
   const record = getStreetRecord(road);
-  if (!record) return PLAIN;
   const seed = Math.round(hash(index) * 511) / 512;
   const spread = (seed - 0.5) * 0.24;
   const wear = [0.55, 0.1, 0.5, 0.86, 1][record.condition] + spread;
@@ -35,7 +31,6 @@ export function pavementCode(road: RoadData, index: number): Code {
 /** [age, kind, seed]: kind 0 poured concrete, 1 asphalt. Streets without curbs often have asphalt walks. */
 export function walkCode(road: RoadData, index: number, side: 1 | -1): Code {
   const record = getStreetRecord(road);
-  if (!record) return PLAIN;
   const seed = Math.round(hash(index * 2 + (side === 1 ? 0.37 : 0.11)) * 511) / 512;
   const curb = record.curb[side === 1 ? 1 : 0];
   const age = [0.5, 0.18, 0.5, 0.8, 0.9][record.condition] + (seed - 0.5) * 0.4;
@@ -44,8 +39,7 @@ export function walkCode(road: RoadData, index: number, side: 1 | -1): Code {
 
 /** Height of the sidewalk above the ground: a granite curb, or nearly flush where there is none. */
 export function walkTop(road: RoadData, side: 1 | -1): number {
-  const record = getStreetRecord(road);
-  return !record || record.curb[side === 1 ? 1 : 0] ? SIDEWALK_HEIGHT : 0.135;
+  return getStreetRecord(road).curb[side === 1 ? 1 : 0] ? SIDEWALK_HEIGHT : 0.135;
 }
 
 /** Width of the bare curbstone on streets that have a curb but no sidewalk. */
@@ -102,27 +96,28 @@ export function extraWalk(x: number, z: number, roadGrid: RoadClearanceGrid): nu
   const near = roadGrid.nearestRoad(x, z);
   if (!near) return 0;
   const road = REVERE_CITY.roads[near.road];
-  if (!getStreetRecord(road)) return 0;
   const { leftW, rightW } = getSegmentSidewalkWidths(road, near.nx);
   return (near.side === 1 ? rightW : leftW) - 1.6;
 }
 
-/** Ground height for walking near a street with a record, or null elsewhere. */
+/** Ground height for walking on or beside a street, or null away from streets. */
 export function groundRise(x: number, z: number, roadGrid: RoadClearanceGrid): number | null {
   const near = roadGrid.nearestRoad(x, z);
   if (!near || near.clear > 5) return null;
   const road = REVERE_CITY.roads[near.road];
   const record = getStreetRecord(road);
-  if (!record) return null;
   if (near.clear < 0.05) return 0.1;
   const { leftW, rightW } = getSegmentSidewalkWidths(road, near.nx);
   const curb = record.curb[near.side === 1 ? 1 : 0];
-  const w = (near.side === 1 ? rightW : leftW) || (curb ? CURB_ONLY : 0);
+  const w = (near.side === 1 ? rightW : leftW) || (curb && record.known ? CURB_ONLY : 0);
   if (w === 0) return 0.06;
   const top = walkTop(road, near.side);
   if (near.clear <= w) return drivewaysNear(x, z, 1.6 + w).length ? 0.1 : top;
   return Math.max(0.05, top - ((near.clear - w) / VERGE) * (top - 0.05));
 }
+
+/** World height of the ground or sidewalk at a point, for anything that stands beside a street. */
+export const standAt = (x: number, z: number, roadGrid: RoadClearanceGrid): number => getTerrainHeight(x, z) + (groundRise(x, z, roadGrid) ?? 0.05);
 
 // ---------------------------------------------------------------- pavement and sidewalk looks
 
@@ -223,8 +218,8 @@ export const ROAD_LOOK = /* glsl */ `
       base *= 1.0 - 0.58 * tar;
       }
       // Broken-up patches on streets the state calls deficient
-      float broken = smoothstep(0.66, 0.90, rgWear) * smoothstep(0.44, 0.62, rvRoadNoise(rvW * 0.21 + rgSeed * 13.0) + 0.12 * track);
-      if (broken * near > 0.02) base *= 1.0 - 0.62 * broken * near * (1.0 - smoothstep(0.03, 0.11, rgWeb(rvW * 3.1)));
+      float broken = smoothstep(0.66, 0.90, rgWear) * smoothstep(0.52, 0.72, rvRoadNoise(rvW * 0.21 + rgSeed * 13.0) + 0.12 * track);
+      if (broken * near > 0.02) base *= 1.0 - 0.50 * broken * near * (1.0 - smoothstep(0.03, 0.11, rgWeb(rvW * 3.1)));
     }
     vec3 line = mix(sharp, base, clamp(rgWear * 0.75 - 0.15 + 0.35 * (rvGrainMid - 0.5), 0.0, 0.7));
     diffuseColor.rgb = mix(base, line, paint);
@@ -235,7 +230,7 @@ export const WALK_PARS = NOISE;
 
 /** Slabs of different ages, cracks, stains and weeds in the joints, or a plain asphalt walk. */
 export const WALK_LOOK = /* glsl */ `
-  if (vColor.g > -0.5) {
+  {
     float age = vColor.r, seed = floor(vColor.b * 512.0 + 0.5) / 512.0;
     float near = 1.0 - smoothstep(12.0, 45.0, length(vViewPosition));
     vec2 w = vRevereWalkPos.xz;
@@ -359,10 +354,3 @@ export class StreetEdges {
     for (const m of buildChunkedBufferMeshes(this.shoulders, mat, parent, chunkMgr, finish, { chunkSize: 300, fixWinding: true, maxDist: 210, receiveShadow: true })) m.renderOrder = 1;
   }
 }
-
-/** Roads the state lists as one lane of gravel or dirt carry no painted lines. */
-export const isUnpaved = (road: RoadData): boolean => {
-  const s = getStreetRecord(road)?.surface;
-  return s === 'gravel' || s === 'earth';
-};
-

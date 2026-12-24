@@ -234,6 +234,8 @@ const NO_SIDEWALK_HIGHWAY_KEYS = [
 
 /** What the state's road inventory says about a street. Pairs are [left, right] looking along its points. */
 export interface StreetRecord {
+  /** False for streets the inventory has nothing on, mostly private ways. */
+  known: boolean;
   surface: 'asphalt' | 'treated' | 'gravel' | 'earth' | 'unknown';
   /** 1 good, 2 fair, 3 deficient, 4 intolerable, 0 not recorded. */
   condition: number;
@@ -242,42 +244,28 @@ export interface StreetRecord {
   walk: [number | null, number | null];
 }
 
-/** Neighborhoods whose pavement, curbs and sidewalks follow the records so far. */
-const RECORDED_DISTRICTS = new Set([
-  'Shirley Avenue',
-  'Wonderland · North Beach',
-  'Revere Beach Promenade',
-  'Broadway · Civic Center',
-  'Central Revere',
-  'Bell Circle · Route 1A',
-  'Beachmont · Short Beach',
-  'Suffolk Downs',
-  'Point of Pines',
-  'Oak Island · North Beach',
-]);
-const streetRecords = new Map<RoadData, StreetRecord | undefined>();
-let streetNumbers: Map<RoadData, number> | null = null;
+const streetRecords = new Map<RoadData, StreetRecord>();
 
-/** The road inventory's record for a street, or undefined where there is none. */
-export function getStreetRecord(road: RoadData): StreetRecord | undefined {
-  if (streetRecords.has(road)) return streetRecords.get(road);
-  const codes = (streetsFile as { streets: number[] }).streets;
-  streetNumbers ??= new Map(REVERE_CITY.roads.map((r, i) => [r, i]));
-  const code = codes.length === REVERE_CITY.roads.length ? codes[streetNumbers.get(road) ?? -1] : 0;
-  let record: StreetRecord | undefined;
-  const mid = road.p[road.p.length >> 1];
-  if (code && RECORDED_DISTRICTS.has(getDistrictName(mid[0], mid[1]))) {
+/** The road inventory's record for a street. Streets without one get a fair, curbed street with `known` false. */
+export function getStreetRecord(road: RoadData): StreetRecord {
+  if (streetRecords.size === 0) {
+    const codes = (streetsFile as { streets: number[] }).streets;
     const feet = (v: number): number | null => (v === 31 ? null : v * 0.3048);
-    const type = code & 15;
-    record = {
-      surface: type === 1 ? 'earth' : type === 2 ? 'gravel' : type === 5 ? 'treated' : type === 0 ? 'unknown' : 'asphalt',
-      condition: (code >> 4) & 7,
-      curb: [((code >> 7) & 1) === 1, ((code >> 8) & 1) === 1],
-      walk: [feet((code >> 9) & 31), feet((code >> 14) & 31)],
-    };
+    REVERE_CITY.roads.forEach((r, i) => {
+      const code = codes.length === REVERE_CITY.roads.length ? codes[i] : 0;
+      const type = code & 15;
+      streetRecords.set(r, code
+        ? {
+            known: true,
+            surface: type === 1 ? 'earth' : type === 2 ? 'gravel' : type === 5 ? 'treated' : type === 0 ? 'unknown' : 'asphalt',
+            condition: (code >> 4) & 7,
+            curb: [((code >> 7) & 1) === 1, ((code >> 8) & 1) === 1],
+            walk: [feet((code >> 9) & 31), feet((code >> 14) & 31)],
+          }
+        : { known: false, surface: 'unknown', condition: 0, curb: [true, true], walk: [null, null] });
+    });
   }
-  streetRecords.set(road, record);
-  return record;
+  return streetRecords.get(road) ?? { known: false, surface: 'unknown', condition: 0, curb: [true, true], walk: [null, null] };
 }
 
 /**
@@ -317,27 +305,13 @@ export function getRoadSidewalkSpec(road: RoadData): RoadSidewalkSpec {
     return { hasSidewalk: true, leftW: 0, rightW: 1.95 };
   }
 
-  // Streets on the state's road inventory: the recorded width on each side
-  const record = getStreetRecord(road);
-  if (record) {
-    const usual = road.t === 0 || (road.t === 1 && effW >= 10.0) ? 2.05 : effW < 7.0 ? 1.15 : 1.55;
-    const leftW = record.walk[0] ?? usual;
-    const rightW = record.walk[1] ?? usual;
-    return { hasSidewalk: leftW > 0 || rightW > 0, leftW, rightW };
-  }
-
-  // Major commercial corridors (Broadway, Shirley Ave, Beach St, Ocean Ave, Revere St, Winthrop Ave, etc.)
-  if (road.t === 0 || (road.t === 1 && effW >= 10.0)) {
-    return { hasSidewalk: true, leftW: 2.05, rightW: 2.05 };
-  }
-
-  // Narrow courts & residential lanes
-  if (effW < 7.0) {
-    return { hasSidewalk: true, leftW: 1.15, rightW: 1.15 };
-  }
-
-  // Standard Revere residential 5-foot poured concrete sidewalk
-  return { hasSidewalk: true, leftW: 1.55, rightW: 1.55 };
+  // The recorded width on each side, or the usual one where the record is silent:
+  // main streets, narrow courts, then Revere's standard five-foot walk
+  const { walk } = getStreetRecord(road);
+  const usual = road.t === 0 || (road.t === 1 && effW >= 10.0) ? 2.05 : effW < 7.0 ? 1.15 : 1.55;
+  const leftW = walk[0] ?? usual;
+  const rightW = walk[1] ?? usual;
+  return { hasSidewalk: leftW > 0 || rightW > 0, leftW, rightW };
 }
 
 /**
