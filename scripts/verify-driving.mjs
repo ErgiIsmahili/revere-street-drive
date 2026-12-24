@@ -4,7 +4,7 @@
  *   npm run verify:driving
  *
  * Fails if the easy handling stops being easy: hands-off cars leaving the street, taps that throw the
- * car across the road, or steering that gets twitchy at speed.
+ * car across the road, steering that gets twitchy at speed, or turns that come late or not at all.
  */
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -120,6 +120,82 @@ report['median mph'] = Math.round(median(speeds));
 report['90th pct mph'] = Math.round(pct(speeds, 0.9));
 report['99th pct cornering g'] = +pct(pulls, 0.99).toFixed(2);
 report['99th pct jerk g/s'] = +pct(wiggles, 0.99).toFixed(1);
+
+// Turning: foot flat, press toward a side street this long before the corner. Does the car take it, and how soon?
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const headingOf = (a, b) => Math.atan2(b[0] - a[0], -(b[1] - a[1]));
+const lengthFrom = (r, i, dir) => {
+  let sum = 0;
+  for (; r.p[i + dir]; i += dir) sum += Math.hypot(r.p[i + dir][0] - r.p[i][0], r.p[i + dir][1] - r.p[i][1]);
+  return sum;
+};
+const meets = new Map();
+for (const r of roads) {
+  r.p.forEach((p, i) => {
+    const k = `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+    if (!meets.has(k)) meets.set(k, []);
+    meets.get(k).push([r, i]);
+  });
+}
+const corners = [];
+for (const here of meets.values()) {
+  for (const [r, i] of here) {
+    if (i === 0 || lengthFrom(r, i, -1) < 80) continue;
+    const before = headingOf(r.p[i - 1], r.p[i]);
+    for (const [q, j] of here) {
+      if (q === r || !q.p[j + 1] || lengthFrom(q, j, 1) < 80) continue;
+      const after = headingOf(q.p[j], q.p[j + 1]);
+      if (Math.abs(Math.abs(wrap(after - before)) - Math.PI / 2) < 0.3) corners.push({ at: r.p[i], before, after, side: Math.sign(wrap(after - before)), w: q.w });
+    }
+  }
+}
+const START = 45;
+const steer = (side) => keys({ forward: true, left: side < 0, right: side > 0 });
+const holdSpeed = (s, v) => { const k = v / MPH / Math.hypot(s.vx, s.vz); s.vx *= k; s.vz *= k; };
+for (const early of [0.3, 0.6, 1.2]) {
+  let taken = 0;
+  const took = [];
+  for (const c of corners) {
+    const fx = Math.sin(c.before);
+    const fz = -Math.cos(c.before);
+    const back = (START / MPH) * 2.6;
+    const s = start(c.at[0] - fx * back - fz * 1.8, c.at[1] - fz * back + fx * 1.8, c.before, START);
+    guide.release();
+    let pressed = 0; // seconds since the press
+    let done = false; // key released: the car is round
+    let onStreet = 0;
+    for (let t = 0; t < 8 && onStreet < 0.8; t += DT) {
+      const left = (c.at[0] - s.x) * fx + (c.at[1] - s.z) * fz;
+      if (pressed > 0 || left < (START / MPH) * early) pressed += DT;
+      else holdSpeed(s, START);
+      const off = Math.abs(wrap(c.after - s.heading));
+      if (pressed > 0 && off < 0.3) done = true;
+      step(s, pressed > 0 && !done ? steer(c.side) : keys({ forward: true }), CARS.ferrari, guide);
+      const aside = Math.abs((s.x - c.at[0]) * Math.cos(c.after) + (s.z - c.at[1]) * Math.sin(c.after));
+      if (done && off < 0.3 && aside < c.w / 2 + 1) onStreet += DT;
+      else onStreet = 0;
+      if (onStreet >= 0.8) { taken++; took.push(pressed - onStreet); }
+    }
+  }
+  report[`corner, pressed ${early} s before: taken %`] = Math.round((taken / corners.length) * 100);
+  report[`corner, pressed ${early} s before: round in s`] = +median(took).toFixed(2);
+}
+
+// No side street near: holding the wheel must still turn the car, and quickly
+const swings = [];
+for (const r of roads) {
+  if (r.ow) continue;
+  const i = r.p.findIndex((p, k) => r.p[k + 1] && Math.hypot(r.p[k + 1][0] - p[0], r.p[k + 1][1] - p[1]) > 130);
+  if (i < 0) continue;
+  const h = headingOf(r.p[i], r.p[i + 1]);
+  const s = start(r.p[i][0] + (r.p[i + 1][0] - r.p[i][0]) * 0.35, r.p[i][1] + (r.p[i + 1][1] - r.p[i][1]) * 0.35, h, START);
+  guide.release();
+  for (let k = 0; k < 15; k++) { step(s, keys({ forward: true }), CARS.ferrari, guide); holdSpeed(s, START); }
+  let t = 0;
+  while (t < 5 && Math.abs(wrap(s.heading - h)) < Math.PI / 4) { step(s, steer(-1), CARS.ferrari, guide); t += DT; }
+  swings.push(t);
+}
+report['mid-street, wheel held: 45 degrees in s'] = +median(swings).toFixed(2);
 console.table(report);
 
 const limits = [
@@ -129,6 +205,11 @@ const limits = [
   ['99th pct cornering g', (v) => v <= 1.9, 'at most 1.9'],
   ['99th pct jerk g/s', (v) => v <= 5, 'at most 5 (higher feels twitchy)'],
   ['tap at 90 mph moves m', (v) => v <= 1, 'at most 1 (a tap must stay a nudge at speed)'],
+  ['corner, pressed 0.3 s before: taken %', (v) => v >= 85, 'at least 85 (a late press must still work)'],
+  ['corner, pressed 0.6 s before: taken %', (v) => v >= 90, 'at least 90'],
+  ['corner, pressed 1.2 s before: taken %', (v) => v >= 90, 'at least 90'],
+  ['corner, pressed 0.6 s before: round in s', (v) => v <= 1, 'at most 1 (higher feels sluggish)'],
+  ['mid-street, wheel held: 45 degrees in s', (v) => v <= 1, 'at most 1 (higher feels stuck to the street)'],
 ];
 const failed = limits.filter(([k, ok]) => !ok(report[k]));
 for (const [k, , want] of failed) console.error(`FAILED  ${k}: ${report[k]}, wanted ${want}`);
