@@ -15,6 +15,7 @@ import { buildHeadlands, buildSkyline, buildTobinBridge } from './farSkyline';
 import { isPhoneMode } from './phoneMode';
 import type { SpatialChunkManager } from './spatialChunks';
 import type { SpatialColliderGrid } from './spatialGrid';
+import { breathe } from './startup';
 
 const HALF_W = REVERE_CITY.meta.worldW / 2;
 const HALF_D = REVERE_CITY.meta.worldD / 2;
@@ -594,20 +595,22 @@ export interface FarScene {
   update: () => void;
 }
 
-export function buildFarTowns(
+export async function buildFarTowns(
   files: FarFiles,
   parent: THREE.Group,
   chunkMgr: SpatialChunkManager,
   collider: SpatialColliderGrid,
   sea: THREE.Material,
   own: { houses: ReadonlySet<BuildingData>; trees: { x: number; z: number; r: number; evergreen?: boolean }[] }
-): FarScene {
+): Promise<FarScene> {
   const group = new THREE.Group();
   parent.add(group);
   const height = heightField(files);
   const picture = readPicture(files);
   const haze = { value: HAZE.day };
+  await breathe();
   group.add(buildGround(picture, height, files, haze));
+  await breathe();
 
   // The sea goes on under the land on every side, and shows where the picture has water
   const far = 9000;
@@ -628,6 +631,7 @@ export function buildFarTowns(
   const [near, tanks]: FarBuilding[][] = [[], []];
   const { count, at, shape } = files;
   for (let i = 0; i < count; i++) {
+    if (i % 500 === 0) await breathe();
     const [x, z] = [at[i] / 4, at[count + i] / 4];
     const b: FarBuilding = {
       x, z, y: height(x, z), length: shape[i] / 2, width: shape[count + i] / 2, angle: (shape[count * 2 + i] * Math.PI) / 256,
@@ -647,7 +651,9 @@ export function buildFarTowns(
   buildBuildings(near, group, chunkMgr, buildingMaterial(night, haze, all), 700);
   buildTanks(tanks, group, haze);
 
+  await breathe();
   buildSkyline(group, { haze, night });
+  await breathe();
   buildHeadlands(
     group,
     { haze, night },
@@ -678,12 +684,16 @@ export function buildFarTowns(
       ...(b.wc === undefined ? {} : { wall: b.wc }), ...(b.rc === undefined ? {} : { roof: b.rc }),
     });
   }
+  await breathe();
   buildBuildings(houses, group, chunkMgr, buildingMaterial(night, haze, hidden[0]), 900);
+  await breathe();
   buildBuildings(others, group, chunkMgr, buildingMaterial(night, haze, hidden[1]), 1300);
 
+  await breathe();
   const crowns = drawCrowns();
   const [spots, n] = woods(picture);
   buildTrees(spots, n, group, chunkMgr, treeMaterial(crowns, haze, all), height, 800, FAR * 0.9);
+  await breathe();
   const mapped = new Float32Array(own.trees.length * 4);
   own.trees.forEach((t, i) => mapped.set([t.x, t.z, t.r, t.evergreen ? 1 : 0], i * 4));
   buildTrees(mapped, own.trees.length, group, chunkMgr, treeMaterial(crowns, haze, hidden[2]), getTerrainHeight, 800, FAR * 0.8);
