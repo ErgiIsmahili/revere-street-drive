@@ -2092,7 +2092,7 @@ body.gps-on .blueline-hud {
   }
   /* Above the thumbs, clear of the steering and the pedals */
   .autopilot {
-    bottom: max(178px, calc(env(safe-area-inset-bottom) + 170px));
+    bottom: max(148px, calc(env(safe-area-inset-bottom) + 140px));
   }
   body.gps-on .toast-banner {
     top: max(272px, calc(env(safe-area-inset-top) + 262px));
