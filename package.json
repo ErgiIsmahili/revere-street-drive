@@ -10,6 +10,7 @@
     "start": "node server.js",
     "verify:city": "node scripts/verify-city.mjs",
     "verify:driving": "node scripts/verify-driving.mjs",
+    "verify:play": "python3 scripts/smoke.py",
     "verify:visual": "python3 scripts/golden-check.py",
     "verify:visual:update": "python3 scripts/golden-check.py --update"
   },
