@@ -287,7 +287,14 @@ interface IndexedRoadSeg {
   bx: number;
   bz: number;
   halfW: number;
+  /** Last query that measured this segment, since long ones sit in several cells. */
+  stamp: number;
 }
+
+/** A road closer than this to any point of a cell is always listed in that cell. */
+const CELL_PAD = 14;
+/** The point's own cell first, then the ones around it. */
+const NEAR_CELLS = [[0, 0], [-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]] as const;
 
 /**
  * Zero-GC spatial grid indexing every road segment with its effective curb half-width.
@@ -295,6 +302,7 @@ interface IndexedRoadSeg {
 export class RoadClearanceGrid {
   private cellSize = 44;
   private cells = new Map<number, IndexedRoadSeg[]>();
+  private stamp = 0;
 
   constructor() {
     for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
@@ -307,8 +315,8 @@ export class RoadClearanceGrid {
         const bx = pts[i + 1][0];
         const bz = pts[i + 1][1];
         if (Math.hypot(bx - ax, bz - az) < 0.2) continue;
-        const seg: IndexedRoadSeg = { roadIdx: rIdx, ax, az, bx, bz, halfW };
-        const pad = halfW + 14;
+        const seg: IndexedRoadSeg = { roadIdx: rIdx, ax, az, bx, bz, halfW, stamp: 0 };
+        const pad = halfW + CELL_PAD;
         const x0 = Math.floor((Math.min(ax, bx) - pad) / this.cellSize);
         const x1 = Math.floor((Math.max(ax, bx) + pad) / this.cellSize);
         const z0 = Math.floor((Math.min(az, bz) - pad) / this.cellSize);
@@ -329,53 +337,37 @@ export class RoadClearanceGrid {
   }
 
   public minCurbClearance(x: number, z: number): number {
-    const cx = Math.floor(x / this.cellSize);
-    const cz = Math.floor(z / this.cellSize);
-    let minClear = Infinity;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        const list = this.cells.get(packCellKey(cx + dx, cz + dz));
-        if (!list) continue;
-        for (let i = 0; i < list.length; i++) {
-          const s = list[i];
-          const ex = s.bx - s.ax;
-          const ez = s.bz - s.az;
-          const l2 = ex * ex + ez * ez;
-          let t = l2 > 1e-4 ? ((x - s.ax) * ex + (z - s.az) * ez) / l2 : 0;
-          if (t < 0) t = 0;
-          else if (t > 1) t = 1;
-          const px = s.ax + t * ex;
-          const pz = s.az + t * ez;
-          const clear = Math.hypot(x - px, z - pz) - s.halfW;
-          if (clear < minClear) minClear = clear;
-        }
-      }
-    }
-    return minClear;
+    return this.minOtherRoadClearance(x, z, -1);
   }
 
   public minOtherRoadClearance(x: number, z: number, excludeRoadIdx: number): number {
     const cx = Math.floor(x / this.cellSize);
     const cz = Math.floor(z / this.cellSize);
+    const stamp = ++this.stamp;
     let minClear = Infinity;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        const list = this.cells.get(packCellKey(cx + dx, cz + dz));
-        if (!list) continue;
-        for (let i = 0; i < list.length; i++) {
-          const s = list[i];
-          if (s.roadIdx === excludeRoadIdx) continue;
-          const ex = s.bx - s.ax;
-          const ez = s.bz - s.az;
-          const l2 = ex * ex + ez * ez;
-          let t = l2 > 1e-4 ? ((x - s.ax) * ex + (z - s.az) * ez) / l2 : 0;
-          if (t < 0) t = 0;
-          else if (t > 1) t = 1;
-          const px = s.ax + t * ex;
-          const pz = s.az + t * ez;
-          const clear = Math.hypot(x - px, z - pz) - s.halfW;
-          if (clear < minClear) minClear = clear;
-        }
+    for (let c = 0; c < 9; c++) {
+      // Roads missing from the point's own cell are farther off than this, so they cannot be nearest
+      if (minClear < CELL_PAD - 0.01) break;
+      const list = this.cells.get(packCellKey(cx + NEAR_CELLS[c][0], cz + NEAR_CELLS[c][1]));
+      if (!list) continue;
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        if (s.stamp === stamp) continue;
+        s.stamp = stamp;
+        if (s.roadIdx === excludeRoadIdx) continue;
+        const ex = s.bx - s.ax;
+        const ez = s.bz - s.az;
+        const l2 = ex * ex + ez * ez;
+        let t = l2 > 1e-4 ? ((x - s.ax) * ex + (z - s.az) * ez) / l2 : 0;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const vx = x - (s.ax + t * ex);
+        const vz = z - (s.az + t * ez);
+        // Clearly no closer than the best so far: skip the exact distance
+        const beat = minClear + s.halfW + 1e-6;
+        if (beat > 0 && vx * vx + vz * vz > beat * beat) continue;
+        const clear = Math.hypot(vx, vz) - s.halfW;
+        if (clear < minClear) minClear = clear;
       }
     }
     return minClear;

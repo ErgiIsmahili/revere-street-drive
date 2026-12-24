@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { TimeOfDay } from './cityBuilder';
+import { gameStarted } from './startup';
 
 const gltfLoader = new GLTFLoader();
 const rgbeLoader = new RGBELoader();
@@ -131,7 +132,7 @@ export function upgradeInstancedGltfProp(
 ): void {
   if (isFileProtocol || placements.length === 0) return;
 
-  gltfLoader.load(
+  void gameStarted.then(() => gltfLoader.load(
     url,
     (gltf) => {
       const root = gltf.scene;
@@ -219,7 +220,7 @@ export function upgradeInstancedGltfProp(
     () => {
       // Keep procedural fallback if offline / unavailable
     }
-  );
+  ));
 }
 
 /**

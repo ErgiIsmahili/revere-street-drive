@@ -35,6 +35,7 @@ import {
   saveQualityPreference,
 } from './game/quality';
 import { assetManager } from './game/assetManager';
+import { markGameStarted } from './game/startup';
 import { loadCoastalHdri } from './game/externalModels';
 
 type GameMode = 'roam' | 'run';
@@ -323,11 +324,16 @@ async function bootstrap(): Promise<void> {
   scene.add(sunLight.target);
 
   const compactTextures = isTouchDevice || currentQuality === 'low';
-  const world: CityWorld = await buildRevereWorld(renderer, setProgress, compactTextures);
+  const startStop = REVERE_LANDMARKS[0];
+  const world: CityWorld = await buildRevereWorld(renderer, setProgress, compactTextures, {
+    x: startStop.x,
+    z: startStop.z,
+    viewScale: initPreset.viewScale,
+    shadowScale: initPreset.shadowScale,
+  });
   scene.add(world.group);
 
   const car = new CarController(scene);
-  const startStop = REVERE_LANDMARKS[0];
   car.teleport(startStop.x, startStop.z, startStop.heading);
   world.update(0, 0, startStop.x, startStop.z);
 
@@ -1220,6 +1226,8 @@ async function bootstrap(): Promise<void> {
   const parkedCarPosScratch = { x: 0, z: 0 };
 
   if (bench.enabled) {
+    markGameStarted();
+    world.setInstantHouses(true);
     await Promise.race([
       car.getModelReadyPromise(),
       new Promise<void>((resolve) => window.setTimeout(resolve, 2000)),
@@ -1856,6 +1864,7 @@ async function bootstrap(): Promise<void> {
   };
 
   requestAnimationFrame(tick);
+  requestAnimationFrame(markGameStarted); // runs right after the first frame is drawn
 }
 
 bootstrap().catch((err) => {

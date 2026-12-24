@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gameStarted } from './startup';
 import {
   buildChunkedInstancedMesh,
   InstancedPlacement,
@@ -97,7 +98,8 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
   const existing = cache.get(spec.id);
   if (existing) return existing;
 
-  const p = new Promise<NormalizedCarAsset | null>((resolve) => {
+  // Simple stand-in cars are on the street until the game is up and these arrive
+  const p = gameStarted.then(() => new Promise<NormalizedCarAsset | null>((resolve) => {
     gltfLoader.load(
       spec.url,
       (gltf) => {
@@ -181,7 +183,7 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
       undefined,
       () => resolve(null)
     );
-  });
+  }));
 
   cache.set(spec.id, p);
   return p;

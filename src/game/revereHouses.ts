@@ -78,6 +78,8 @@ type V3 = [number, number, number];
 type Rgb = [number, number, number];
 interface Buf extends GeomBuffersLike {
   colors: number[];
+  /** Leaves this buffer empty, for a pass that draws only the others. */
+  off?: boolean;
 }
 
 const newBuf = (): Buf => ({ positions: [], normals: [], uvs: [], colors: [], indices: [] });
@@ -579,6 +581,8 @@ export class HouseBuilder {
   private y0 = 0;
   /** Corners of the last house built, just under its roof edge. */
   public corners: [number, number, number][] = [];
+  /** Set while planning: driveway cars, shrubs and paving are noted down then, and only then. */
+  public planning = false;
 
   constructor(
     public readonly wall: Buf,
@@ -600,6 +604,7 @@ export class HouseBuilder {
 
   /** Corners counterclockwise as seen from outside. */
   public quad(buf: Buf, a: V3, b: V3, c: V3, d: V3, uv: number[], color: Rgb): void {
+    if (buf.off) return;
     const [A, B, C, D] = [this.at(a), this.at(b), this.at(c), this.at(d)];
     const e1 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
     const e2 = [D[0] - B[0], D[1] - B[1], D[2] - B[2]];
@@ -630,6 +635,7 @@ export class HouseBuilder {
   }
 
   public panel(c: Cell, a: V3, b: V3, d: V3, e: V3, color: Rgb, flip = false): void {
+    if (this.detail.off) return;
     if (c.startsWith('win') && Math.max(...color) < 0.42) {
       // Dark trim: a painted frame around ordinary glass, so the color does not tint the panes
       this.quad(this.detail, a, b, d, e, this.cell('solid'), color);
@@ -645,6 +651,7 @@ export class HouseBuilder {
 
   /** Box from min to max corner. `skip` leaves out hidden faces: any of l r f k t b. */
   public box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: Rgb, skip = '', c: Cell = 'solid'): void {
+    if (this.detail.off) return;
     const q = (s: string, a: V3, b: V3, d: V3, e: V3): void => {
       if (!skip.includes(s)) this.panel(c, a, b, d, e, color);
     };
@@ -658,7 +665,7 @@ export class HouseBuilder {
 
   /** Upright siding from one ground point to the next, left to right as seen from outside. */
   public side(buf: Buf, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, color: Rgb): void {
-    if (y1 - y0 < 0.02) return;
+    if (buf.off || y1 - y0 < 0.02) return;
     const t = buf === this.brick ? BRICK_TILE : CLAP_TILE;
     const L = Math.hypot(x1 - x0, z1 - z0) / t;
     this.quad(buf, [x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], [0, y0 / t, L, y0 / t, L, y1 / t, 0, y1 / t], color);
@@ -674,6 +681,7 @@ export class HouseBuilder {
 
   /** A sloping roof plane with a visible edge. a-b is the lower edge, c-d the upper. */
   public plane(a: V3, b: V3, c: V3, d: V3, roof: Rgb, trim: Rgb, thick = 0.17): void {
+    if (this.roof.off && this.detail.off) return;
     const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const H = Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2]);
     this.quad(this.roof, a, b, c, d, [0, 0, L / 2.2, 0, L / 2.2, H / 2.2, 0, H / 2.2], roof);
@@ -685,6 +693,7 @@ export class HouseBuilder {
   }
 
   public hung(face: 'f' | 'k' | 'l' | 'r', u: number, y: number, w: number, h: number, c: Cell, color: Rgb, out = 0.045, z0?: number): void {
+    if (this.detail.off) return;
     const { halfW: W, halfD: D } = this.f;
     const p = (s: number, yy: number): V3 =>
       face === 'f' ? [u + s, yy, (z0 ?? D) + out]
@@ -860,6 +869,7 @@ export class HouseBuilder {
   }
 
   public railing(a: V3, b: V3, color: Rgb, cell: Cell, h = 0.92, posts = true): void {
+    if (this.detail.off) return;
     const L = Math.hypot(b[0] - a[0], b[2] - a[2]);
     if (L < 0.12) return;
     const n = Math.max(1, Math.round(L / 1.25));
@@ -874,6 +884,7 @@ export class HouseBuilder {
 
   /** Steps from the yard up to `top`, ending against depth z0 (front) or running along the wall. */
   private steps(x: number, z0: number, top: number, w: number, dir: 'front' | 'left' | 'right', tread: Rgb, rail: Rgb, railCell: Cell, skirt: Rgb, open: boolean): void {
+    if (this.detail.off) return;
     const n = Math.max(1, Math.round(top / 0.19));
     const rise = top / n;
     const run = 0.265;
@@ -1378,7 +1389,7 @@ export class HouseBuilder {
     const G = (x: number, z: number): number => ground(x, z) - this.y0;
     const world = (x: number, z: number): [number, number] => [f.cx + f.rx * x + f.nx * z, f.cz + f.rz * x + f.nz * z];
     const slabOn = (x0: number, z0: number, x1: number, z1: number, color: Rgb, cell: Cell, lift: number): void => {
-      recordPaved([world(x0 - 0.3, z0 - 0.3), world(x1 + 0.3, z0 - 0.3), world(x1 + 0.3, z1 + 0.3), world(x0 - 0.3, z1 + 0.3)]);
+      if (this.planning) recordPaved([world(x0 - 0.3, z0 - 0.3), world(x1 + 0.3, z0 - 0.3), world(x1 + 0.3, z1 + 0.3), world(x0 - 0.3, z1 + 0.3)]);
       const n = Math.max(1, Math.round((z1 - z0) / 2.5));
       for (let i = 0; i < n; i++) {
         const [a, b] = [z0 + ((z1 - z0) * i) / n, z0 + ((z1 - z0) * (i + 1)) / n];
@@ -1407,7 +1418,7 @@ export class HouseBuilder {
       if (R() < 0.45 && at - back > 2.2 && clear(carX, at, 1.05) && clear(carX, at - 1.7, 1.0)) {
         const [wx, wz] = world(carX, at);
         const out = R() < 0.3 ? 1 : -1; // most people pull in nose first
-        drivewayCars.push([wx, wz, Math.atan2(f.nx * out, -f.nz * out)]);
+        if (this.planning) drivewayCars.push([wx, wz, Math.atan2(f.nx * out, -f.nz * out)]);
       }
     } else drive = 0;
 
@@ -1422,7 +1433,8 @@ export class HouseBuilder {
       const z = D + 0.55 + R() * 0.2;
       if (z < openZ + 0.3 && Math.abs(x - doorX) < 2.4) continue;
       const [wx, wz] = world(x, z);
-      houseShrubs.push([wx, wz, 0.5 + R() * 0.42]);
+      const size = 0.5 + R() * 0.42;
+      if (this.planning) houseShrubs.push([wx, wz, size]);
     }
 
     // Fence along the sidewalk with an opening at the steps
@@ -1893,38 +1905,203 @@ export const houseShrubs: [number, number, number][] = [];
 
 const TILE = 240;
 
-/** Packs one tile's shapes. Colors and normals fit in bytes, which keeps ten thousand houses light. */
-function toGeometry(buf: Buf): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
+/**
+ * Packs one tile's shapes, a few thousand corners at a time so driving stays smooth. Colors and
+ * normals fit in bytes, which keeps ten thousand houses light.
+ */
+function* toGeometry(buf: Buf): Generator<void, THREE.BufferGeometry, void> {
   const n = buf.positions.length / 3;
+  const positions = new Float32Array(n * 3);
+  const uvs = new Float32Array(n * 2);
   const normals = new Int8Array(n * 4);
   const colors = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) {
     for (let k = 0; k < 3; k++) {
+      positions[i * 3 + k] = buf.positions[i * 3 + k];
       normals[i * 4 + k] = Math.round(buf.normals[i * 3 + k] * 127);
       colors[i * 4 + k] = Math.min(255, Math.round(buf.colors[i * 3 + k] * 255));
     }
+    uvs[i * 2] = buf.uvs[i * 2];
+    uvs[i * 2 + 1] = buf.uvs[i * 2 + 1];
     colors[i * 4 + 3] = 255;
+    if (i % 4000 === 3999) yield;
   }
-  g.setAttribute('position', new THREE.Float32BufferAttribute(buf.positions, 3));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(normals, 4, true));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(buf.uvs, 2));
+  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   g.setAttribute('color', new THREE.BufferAttribute(colors, 4, true));
   g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(buf.indices, 1) : new THREE.Uint16BufferAttribute(buf.indices, 1));
+  yield;
   g.computeBoundingSphere();
+  yield;
   releaseGeometryCpuArraysOnUpload(g);
   return g;
 }
 
-/** Builds every house and returns the material whose windows light up at night. */
-export function buildRevereHouses(
+type BlockPainter = (h: HouseBuilder, b: BuildingData, site: HouseSite, seed: number) => void;
+
+/** Shells are walls, brick and roofs, seen from far off. Details are windows, doors, trim and yards. */
+type Part = 'shell' | 'detail';
+const PARTS: readonly Part[] = ['shell', 'detail'];
+const PART_DIST: Record<Part, number> = { shell: 1050, detail: 520 };
+const TILE_RADIUS = TILE * 0.72;
+
+/** Tiles are ready this far before they come into view. */
+const AHEAD = 160;
+/** A bigger move than this between two updates is a jump across town, not driving. */
+const JUMP = 120;
+/** After a jump, tiles this close are drawn before the next frame. The rest follow within moments. */
+const JUMP_NEAR = 420;
+
+interface Tile {
+  cx: number;
+  cz: number;
+  list: BuildingData[];
+  /** What the site said while planning, in order. Later passes read it back, so a house comes out the same whenever it is drawn. */
+  answers: Float64Array;
+  todo: Set<Part>;
+}
+
+interface Job {
+  tile: Tile;
+  part: Part;
+  steps: Generator<void, void, void>;
+}
+
+/**
+ * Draws houses around the player instead of all ten thousand at once. Planning covers the whole
+ * city up front, because parked cars, shrubs, mowed grass and power lines depend on it.
+ */
+export class HouseStream {
+  /** Finishes everything in view on each update, for tests that take pictures. */
+  public instant = false;
+  private job: Job | null = null;
+  private x = Number.NaN;
+  private z = Number.NaN;
+  /** Where the last search for missing tiles came up empty, and the view distance then. */
+  private idle: [number, number, number] | null = null;
+
+  constructor(
+    private readonly tiles: Tile[],
+    private readonly inBlocks: Set<BuildingData>,
+    private readonly drawBlock: BlockPainter | undefined,
+    private readonly materials: Record<'wall' | 'brick' | 'roof' | 'detail', THREE.Material>,
+    private readonly parent: THREE.Object3D,
+    private readonly chunkMgr: SpatialChunkManager
+  ) {}
+
+  /** Call every frame with the point the city is drawn around. */
+  public update(x: number, z: number): void {
+    const jumped = !(Math.hypot(x - this.x, z - this.z) < JUMP);
+    [this.x, this.z] = [x, z];
+    if (this.instant) this.run(Infinity, Infinity);
+    else if (jumped) this.run(Infinity, JUMP_NEAR);
+    else if (!this.settled()) this.run(4, Infinity);
+  }
+
+  /** Draws everything in view of a point, pausing so the page stays responsive. */
+  public async fill(x: number, z: number, pause: () => Promise<void>): Promise<void> {
+    [this.x, this.z] = [x, z];
+    while (!this.run(120, Infinity)) await pause();
+  }
+
+  private settled(): boolean {
+    const i = this.idle;
+    return !this.job && i !== null && i[2] === this.chunkMgr.getViewScale() && Math.hypot(this.x - i[0], this.z - i[1]) < 20;
+  }
+
+  /** Works for up to `ms` on missing tiles within `reach`, nearest first. True when none are left. */
+  private run(ms: number, reach: number): boolean {
+    const end = performance.now() + ms;
+    for (;;) {
+      this.job ??= this.next(reach);
+      if (!this.job) return true;
+      while (!this.job.steps.next().done) if (performance.now() >= end) return false;
+      this.job = null;
+      if (performance.now() >= end) return false;
+    }
+  }
+
+  private next(reach: number): Job | null {
+    const scale = this.chunkMgr.getViewScale();
+    let best: [Tile, Part] | null = null;
+    let nearest = Infinity;
+    for (const tile of this.tiles) {
+      if (!tile.todo.size) continue;
+      const d = Math.hypot(tile.cx - this.x, tile.cz - this.z);
+      if (d >= nearest || d > reach + TILE_RADIUS) continue;
+      for (const part of PARTS) {
+        if (!tile.todo.has(part) || d > PART_DIST[part] * scale + TILE_RADIUS + AHEAD) continue;
+        [best, nearest] = [[tile, part], d];
+        break;
+      }
+    }
+    if (!best) {
+      if (reach === Infinity) this.idle = [this.x, this.z, scale];
+      return null;
+    }
+    const [tile, part] = best;
+    return { tile, part, steps: this.draw(tile, part) };
+  }
+
+  private *draw(tile: Tile, part: Part): Generator<void, void, void> {
+    tile.todo.delete(part);
+    const bufs = { wall: newBuf(), brick: newBuf(), roof: newBuf(), detail: newBuf() };
+    bufs.wall.off = bufs.brick.off = bufs.roof.off = part !== 'shell';
+    bufs.detail.off = part !== 'detail';
+    const builder = new HouseBuilder(bufs.wall, bufs.brick, bufs.roof, bufs.detail);
+    let k = 0;
+    const site: HouseSite = { curb: () => tile.answers[k++], blocked: () => tile.answers[k++] === 1 };
+    for (const b of tile.list) {
+      drawOne(builder, b, site, this.inBlocks, this.drawBlock);
+      yield;
+    }
+    for (const name of ['wall', 'brick', 'roof', 'detail'] as const) {
+      const buf = bufs[name];
+      if (!buf.indices.length) continue;
+      const mesh = new THREE.Mesh(yield* toGeometry(buf), this.materials[name]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.visible = false; // the chunk manager shows it on its next pass
+      this.parent.add(mesh);
+      this.chunkMgr.register(mesh, tile.cx, tile.cz, TILE_RADIUS, PART_DIST[part], part === 'shell' ? 150 : 60);
+      yield;
+    }
+    if (!tile.todo.size) {
+      tile.list = [];
+      tile.answers = new Float64Array(0);
+    }
+  }
+}
+
+function drawOne(builder: HouseBuilder, b: BuildingData, site: HouseSite, inBlocks: Set<BuildingData>, drawBlock?: BlockPainter): void {
+  if (drawBlock && inBlocks.has(b)) {
+    drawBlock(builder, b, site, (Math.round(b.ob![0] * 7.3) * 73856093) ^ (Math.round(b.ob![1] * 7.3) * 19349663));
+    return;
+  }
+  const matched = specFor(b);
+  const frame = houseFrame(matched?.face !== undefined ? { ...b, f: matched.face } : b);
+  if (!frame) return;
+  const seed = (Math.round(frame.cx * 7.3) * 73856093) ^ (Math.round(frame.cz * 7.3) * 19349663) ^ ((b.c ?? 0) * 83492791);
+  const spec = matched ?? inventSpec(b, frame.halfW, frame.halfD, seed);
+  builder.build(frame, spec, site, seed ^ 0x5bd1e995);
+  if (builder.planning) wireCorners.set(b, builder.corners);
+}
+
+/**
+ * Plans every house in the city. The stream then draws them near the player, and the material is
+ * the one whose windows light up at night.
+ */
+export async function buildRevereHouses(
   houses: BuildingData[],
   parent: THREE.Object3D,
   chunkMgr: SpatialChunkManager,
   shingles: { map: THREE.Texture; normalMap: THREE.Texture },
   site: HouseSite,
-  blocks?: { list: BuildingData[]; draw: (h: HouseBuilder, b: BuildingData, site: HouseSite, seed: number) => void }
-): THREE.MeshStandardMaterial {
+  blocks: { list: BuildingData[]; draw: BlockPainter } | undefined,
+  pause: () => Promise<void>
+): Promise<{ material: THREE.MeshStandardMaterial; stream: HouseStream }> {
   const clap = clapboard();
   const wallMat = new THREE.MeshStandardMaterial({
     vertexColors: true, map: clap.map, normalMap: clap.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.86, envMapIntensity: 0.8,
@@ -1955,35 +2132,33 @@ export function buildRevereHouses(
     if (list) list.push(b);
     else tiles.set(key, [b]);
   }
+  const off = (): Buf => ({ ...newBuf(), off: true });
+  const planner = new HouseBuilder(off(), off(), off(), off());
+  planner.planning = true;
+  const planned: Tile[] = [];
+  let since = performance.now();
   for (const [key, list] of tiles) {
-    const [wall, brick, roof, detail] = [newBuf(), newBuf(), newBuf(), newBuf()];
-    const builder = new HouseBuilder(wall, brick, roof, detail);
-    for (const b of list) {
-      if (blocks && inBlocks.has(b)) {
-        blocks.draw(builder, b, site, (Math.round(b.ob![0] * 7.3) * 73856093) ^ (Math.round(b.ob![1] * 7.3) * 19349663));
-        continue;
-      }
-      const matched = specFor(b);
-      const frame = houseFrame(matched?.face !== undefined ? { ...b, f: matched.face } : b);
-      if (!frame) continue;
-      const seed = (Math.round(frame.cx * 7.3) * 73856093) ^ (Math.round(frame.cz * 7.3) * 19349663) ^ ((b.c ?? 0) * 83492791);
-      const spec = matched ?? inventSpec(b, frame.halfW, frame.halfD, seed);
-      builder.build(frame, spec, site, seed ^ 0x5bd1e995);
-      wireCorners.set(b, builder.corners);
-    }
-    const [tx, tz] = key.split(',').map(Number);
-    const add = (buf: Buf, mat: THREE.Material, maxDist: number, shadowDist: number): void => {
-      if (!buf.indices.length) return;
-      const mesh = new THREE.Mesh(toGeometry(buf), mat);
-      mesh.castShadow = shadowDist > 0;
-      mesh.receiveShadow = true;
-      parent.add(mesh);
-      chunkMgr.register(mesh, (tx + 0.5) * TILE, (tz + 0.5) * TILE, TILE * 0.72, maxDist, shadowDist);
+    const heard: number[] = [];
+    const listen: HouseSite = {
+      curb: (x, z) => {
+        const d = site.curb(x, z);
+        heard.push(d);
+        return d;
+      },
+      blocked: (x, z, radius) => {
+        const hit = site.blocked(x, z, radius);
+        heard.push(hit ? 1 : 0);
+        return hit;
+      },
     };
-    add(wall, wallMat, 1050, 150);
-    add(brick, brickMat, 1050, 150);
-    add(roof, roofMat, 1050, 150);
-    add(detail, detailMat, 520, 60);
+    for (const b of list) drawOne(planner, b, listen, inBlocks, blocks?.draw);
+    const [tx, tz] = key.split(',').map(Number);
+    planned.push({ cx: (tx + 0.5) * TILE, cz: (tz + 0.5) * TILE, list, answers: Float64Array.from(heard), todo: new Set(PARTS) });
+    if (performance.now() - since > 120) {
+      await pause();
+      since = performance.now();
+    }
   }
-  return detailMat;
+  const stream = new HouseStream(planned, inBlocks, blocks?.draw, { wall: wallMat, brick: brickMat, roof: roofMat, detail: detailMat }, parent, chunkMgr);
+  return { material: detailMat, stream };
 }
