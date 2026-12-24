@@ -40,8 +40,25 @@ export function releaseGeometryCpuArraysOnUpload(geom: THREE.BufferGeometry): vo
   }
 }
 
+/** One map square of instances. Its mesh only exists while the square is near enough to be shown. */
+interface InstanceSquare {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  parent: THREE.Object3D;
+  /** 16 numbers for where each instance stands, and 3 for its color. */
+  matrices: Float32Array;
+  colors: Float32Array | null;
+  castShadow: boolean;
+  receiveShadow: boolean;
+  depthMaterial?: THREE.Material;
+  /** Kept even when far away, so there is always one to prepare shaders with. */
+  keep: boolean;
+}
+
 export interface ChunkEntry {
-  object: THREE.Object3D;
+  /** Missing for instances too far away to need a mesh. */
+  object: THREE.Object3D | null;
+  square?: InstanceSquare;
   cx: number;
   cz: number;
   radius: number;
@@ -66,6 +83,11 @@ export interface InstancedPlacement {
   colorHex?: number;
 }
 
+function isUnder(object: THREE.Object3D | null, group: THREE.Object3D): boolean {
+  for (let o = object; o; o = o.parent) if (o === group) return true;
+  return false;
+}
+
 const _tmpBox = new THREE.Box3();
 const _tmpCenter = new THREE.Vector3();
 const _tmpSize = new THREE.Vector3();
@@ -78,6 +100,9 @@ const _tmpColor = new THREE.Color();
  * Keeps zero per-frame allocations.
  */
 export class SpatialChunkManager {
+  /** Meters past where instances disappear before their mesh is let go, so driving back and forth is free. */
+  private static readonly KEEP_MESHES = 80;
+
   private entries: ChunkEntry[] = [];
   private viewScale = 1.0;
   private shadowScale = 1.0;
@@ -126,29 +151,63 @@ export class SpatialChunkManager {
     this.forceRefresh = true;
   }
 
+  /** Adds a map square of instances. The mesh itself is made when the player comes near. */
+  public registerInstances(square: InstanceSquare, cx: number, cz: number, radius: number, maxDist: number, shadowDist: number, minDist = -1): void {
+    const entry: ChunkEntry = { object: null, square, cx, cz, radius, maxDist, minDist, shadowDist, shadowMeshes: [], lastShadowOn: true };
+    this.entries.push(entry);
+    if (square.keep) this.makeMesh(entry, square);
+    this.forceRefresh = true;
+  }
+
+  private makeMesh(entry: ChunkEntry, square: InstanceSquare): void {
+    const mesh = new THREE.InstancedMesh(square.geometry, square.material, 0);
+    mesh.count = square.matrices.length / 16;
+    mesh.instanceMatrix = new THREE.InstancedBufferAttribute(square.matrices, 16);
+    if (square.colors) mesh.instanceColor = new THREE.InstancedBufferAttribute(square.colors, 3);
+    mesh.castShadow = square.castShadow;
+    mesh.receiveShadow = square.receiveShadow;
+    if (square.depthMaterial) mesh.customDepthMaterial = square.depthMaterial;
+    mesh.computeBoundingSphere();
+    square.parent.add(mesh);
+    entry.object = mesh;
+    entry.shadowMeshes = square.castShadow && entry.shadowDist > 0 ? [mesh] : [];
+    entry.lastShadowOn = true;
+  }
+
+  private dropMesh(entry: ChunkEntry): void {
+    entry.object?.removeFromParent();
+    (entry.object as THREE.InstancedMesh | null)?.dispose();
+    entry.object = null;
+    entry.shadowMeshes = [];
+  }
+
+  /** Takes away every instance standing on one spot, in all the instances under a group. */
+  public removeInstancesAt(group: THREE.Object3D, x: number, z: number): void {
+    for (const entry of this.entries) {
+      const { square } = entry;
+      if (!square || Math.abs(entry.cx - x) > entry.radius || Math.abs(entry.cz - z) > entry.radius || !isUnder(square.parent, group)) continue;
+      const m = square.matrices;
+      for (let i = 0; i < m.length; i += 16) {
+        if (Math.abs(m[i + 12] - x) > 0.01 || Math.abs(m[i + 14] - z) > 0.01) continue;
+        m.fill(0, i, i + 15); // no size at all
+        if (entry.object) (entry.object as THREE.InstancedMesh).instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+
+  /** Throws away all instances under a group, such as simple stand-ins once the real models have arrived. */
+  public discardInstances(group: THREE.Object3D): void {
+    this.entries = this.entries.filter((entry) => {
+      if (!entry.square || !isUnder(entry.square.parent, group)) return true;
+      this.dropMesh(entry);
+      return false;
+    });
+  }
+
   /** Stops managing an object that has been removed from the city. */
   public unregister(object: THREE.Object3D): void {
     const i = this.entries.findIndex((e) => e.object === object);
     if (i >= 0) this.entries.splice(i, 1);
-  }
-
-  /**
-   * Registers each direct child of a group using its world-space bounding box center/radius.
-   */
-  public registerChildrenByBounds(
-    group: THREE.Object3D,
-    maxDist: number,
-    shadowDist = 0
-  ): void {
-    group.updateMatrixWorld(true);
-    for (const child of group.children) {
-      _tmpBox.setFromObject(child);
-      if (_tmpBox.isEmpty()) continue;
-      _tmpBox.getCenter(_tmpCenter);
-      _tmpBox.getSize(_tmpSize);
-      const radius = Math.hypot(_tmpSize.x, _tmpSize.z) * 0.5;
-      this.register(child, _tmpCenter.x, _tmpCenter.z, radius, maxDist, shadowDist);
-    }
   }
 
   public update(focusX: number, focusZ: number): void {
@@ -172,6 +231,12 @@ export class SpatialChunkManager {
       const visR = e.maxDist * vScale + e.radius;
       const hideR = e.minDist >= 0 ? e.minDist * vScale + e.radius : 0;
       const visible = distSq <= visR * visR && (hideR === 0 || distSq > hideR * hideR);
+      if (e.square) {
+        const keepR = visR + SpatialChunkManager.KEEP_MESHES;
+        if (visible && !e.object) this.makeMesh(e, e.square);
+        else if (e.object && !e.square.keep && distSq > keepR * keepR) this.dropMesh(e);
+      }
+      if (!e.object) continue;
       e.object.visible = visible;
 
       if (visible && e.shadowMeshes.length > 0) {
@@ -207,64 +272,55 @@ export function buildChunkedInstancedMesh(
     castShadow?: boolean;
     receiveShadow?: boolean;
     useColors?: boolean;
+    /** Material for its shadow, when a plain one would have the wrong outline. */
+    depthMaterial?: THREE.Material;
   }
-): THREE.InstancedMesh[] {
-  if (placements.length === 0) return [];
+): void {
   const chunkSize = options.chunkSize ?? CITY_CHUNK_SIZE;
   const buckets = new Map<string, InstancedPlacement[]>();
-
-  for (let i = 0; i < placements.length; i++) {
-    const p = placements[i];
+  for (const p of placements) {
     const key = getChunkKey(p.x, p.z, chunkSize);
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      bucket = [];
-      buckets.set(key, bucket);
-    }
-    bucket.push(p);
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(p);
+    else buckets.set(key, [p]);
   }
 
-  const created: THREE.InstancedMesh[] = [];
-  const halfDiag = chunkSize * 0.72;
-
-  for (const [key, list] of buckets.entries()) {
-    const inst = new THREE.InstancedMesh(geometry, material, list.length);
-    inst.castShadow = Boolean(options.castShadow);
-    inst.receiveShadow = Boolean(options.receiveShadow);
-
-    _tmpDummy.rotation.order = 'YXZ';
+  _tmpDummy.rotation.order = 'YXZ';
+  let first = true;
+  for (const [key, list] of buckets) {
+    const matrices = new Float32Array(list.length * 16);
+    const colors = options.useColors && list.some((p) => p.colorHex !== undefined) ? new Float32Array(list.length * 3).fill(1) : null;
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
       _tmpDummy.position.set(p.x, p.y, p.z);
       _tmpDummy.rotation.set(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0);
       _tmpDummy.scale.set(p.sx ?? 1, p.sy ?? 1, p.sz ?? 1);
       _tmpDummy.updateMatrix();
-      inst.setMatrixAt(i, _tmpDummy.matrix);
-      if (options.useColors && p.colorHex !== undefined) {
-        _tmpColor.setHex(p.colorHex);
-        inst.setColorAt(i, _tmpColor);
-      }
+      _tmpDummy.matrix.toArray(matrices, i * 16);
+      if (colors && p.colorHex !== undefined) _tmpColor.setHex(p.colorHex).toArray(colors, i * 3);
     }
-
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    inst.computeBoundingSphere();
-
-    parent.add(inst);
     const [cx, cz] = getChunkCenter(key, chunkSize);
-    chunkMgr.register(
-      inst,
+    chunkMgr.registerInstances(
+      {
+        geometry,
+        material,
+        parent,
+        matrices,
+        colors,
+        castShadow: Boolean(options.castShadow),
+        receiveShadow: Boolean(options.receiveShadow),
+        depthMaterial: options.depthMaterial,
+        keep: first,
+      },
       cx,
       cz,
-      halfDiag,
+      chunkSize * 0.72,
       options.maxDist,
       options.castShadow ? (options.shadowDist ?? 125) : 0,
       options.minDist
     );
-    created.push(inst);
+    first = false;
   }
-
-  return created;
 }
 
 export interface GeomBuffersLike {
@@ -294,83 +350,73 @@ export function buildChunkedBufferMeshes(
     receiveShadow?: boolean;
   }
 ): THREE.Mesh[] {
-  if (buf.indices.length === 0) return [];
+  const { positions: P, normals: N, uvs: U, colors: C, indices: I } = buf;
+  if (I.length === 0) return [];
   const chunkSize = options.chunkSize ?? CITY_CHUNK_SIZE;
-  const hasColors = Boolean(buf.colors && buf.colors.length > 0);
-  const P = buf.positions;
-  const N = buf.normals;
-  const U = buf.uvs;
-  const C = buf.colors;
-  const I = buf.indices;
+  const hasColors = C !== undefined && C.length > 0;
+  const triCount = I.length / 3;
+  const vertCount = P.length / 3;
 
-  interface Bucket {
-    buf: GeomBuffersLike;
-    remap: Map<number, number>;
-  }
-  const buckets = new Map<string, Bucket>();
-
-  const copyVert = (bucket: Bucket, oldIdx: number): number => {
-    const existing = bucket.remap.get(oldIdx);
-    if (existing !== undefined) return existing;
-    const nextIdx = bucket.buf.positions.length / 3;
-    bucket.remap.set(oldIdx, nextIdx);
-    const p3 = oldIdx * 3;
-    const u2 = oldIdx * 2;
-    bucket.buf.positions.push(P[p3], P[p3 + 1], P[p3 + 2]);
-    bucket.buf.normals.push(N[p3], N[p3 + 1], N[p3 + 2]);
-    bucket.buf.uvs.push(U[u2], U[u2 + 1]);
-    if (hasColors && C && bucket.buf.colors) {
-      bucket.buf.colors.push(C[p3], C[p3 + 1], C[p3 + 2]);
-    }
-    return nextIdx;
-  };
-
-  for (let t = 0; t < I.length; t += 3) {
-    const i0 = I[t];
-    const i1 = I[t + 1];
-    const i2 = I[t + 2];
-    const cx = (P[i0 * 3] + P[i1 * 3] + P[i2 * 3]) / 3;
-    const cz = (P[i0 * 3 + 2] + P[i1 * 3 + 2] + P[i2 * 3 + 2]) / 3;
-    const key = getChunkKey(cx, cz, chunkSize);
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      bucket = {
-        buf: {
-          positions: [],
-          normals: [],
-          uvs: [],
-          ...(hasColors ? { colors: [] } : {}),
-          indices: [],
-        },
-        remap: new Map(),
-      };
-      buckets.set(key, bucket);
-    }
-    bucket.buf.indices.push(
-      copyVert(bucket, i0),
-      copyVert(bucket, i1),
-      copyVert(bucket, i2)
-    );
+  // Which chunk each triangle is in, and how many each chunk has. Sizes are known before anything is
+  // copied, because lists that grow leave a trail of outgrown copies that can fill a phone's memory.
+  const chunks = new Map<number, { id: number; key: string; tris: number }>();
+  const triChunk = new Int32Array(triCount);
+  for (let t = 0; t < triCount; t++) {
+    const i0 = I[t * 3] * 3;
+    const i1 = I[t * 3 + 1] * 3;
+    const i2 = I[t * 3 + 2] * 3;
+    const cx = Math.floor((P[i0] + P[i1] + P[i2]) / 3 / chunkSize);
+    const cz = Math.floor((P[i0 + 2] + P[i1 + 2] + P[i2 + 2]) / 3 / chunkSize);
+    const cell = (cx + 32768) * 65536 + (cz + 32768);
+    let chunk = chunks.get(cell);
+    if (!chunk) chunks.set(cell, (chunk = { id: chunks.size, key: `${cx},${cz}`, tris: 0 }));
+    chunk.tris++;
+    triChunk[t] = chunk.id;
   }
 
-  // Release raw city-wide source arrays immediately so closures never retain them
-  buf.positions.length = 0;
-  buf.normals.length = 0;
-  buf.uvs.length = 0;
-  buf.indices.length = 0;
-  if (buf.colors) buf.colors.length = 0;
+  // Triangles sorted by chunk, otherwise in their original order
+  const list = [...chunks.values()];
+  const next = new Int32Array(list.length);
+  for (let c = 1; c < list.length; c++) next[c] = next[c - 1] + list[c - 1].tris;
+  const byChunk = new Int32Array(triCount);
+  for (let t = 0; t < triCount; t++) byChunk[next[triChunk[t]]++] = t;
+
+  const owner = new Int32Array(vertCount).fill(-1);
+  const newIndex = new Int32Array(vertCount);
+  const used = new Int32Array(vertCount);
 
   const meshes: THREE.Mesh[] = [];
   const halfDiag = chunkSize * 0.72;
-  for (const [key, bucket] of buckets.entries()) {
-    const geom = finalizeFn(bucket.buf, options.fixWinding);
+  let at = 0;
+  for (const { id, key, tris } of list) {
+    const indices = new Array<number>(tris * 3);
+    let n = 0;
+    for (let k = 0; k < tris; k++, at++) {
+      const t = byChunk[at] * 3;
+      for (let v = 0; v < 3; v++) {
+        const old = I[t + v];
+        if (owner[old] !== id) {
+          owner[old] = id;
+          newIndex[old] = n;
+          used[n++] = old;
+        }
+        indices[k * 3 + v] = newIndex[old];
+      }
+    }
+    const pick = (from: number[], size: 2 | 3): Float32Array => {
+      const out = new Float32Array(n * size);
+      for (let i = 0, to = 0; i < n; i++) {
+        const o = used[i] * size;
+        out[to++] = from[o];
+        out[to++] = from[o + 1];
+        if (size === 3) out[to++] = from[o + 2];
+      }
+      return out;
+    };
+    const part = { positions: pick(P, 3), normals: pick(N, 3), uvs: pick(U, 2), ...(hasColors ? { colors: pick(C, 3) } : {}), indices };
+    // Finishers only read these lists, so exact-size arrays do in place of ordinary ones
+    const geom = finalizeFn(part as unknown as GeomBuffersLike, options.fixWinding);
     releaseGeometryCpuArraysOnUpload(geom);
-    bucket.remap.clear();
-    bucket.buf.positions.length = 0;
-    bucket.buf.normals.length = 0;
-    bucket.buf.uvs.length = 0;
-    bucket.buf.indices.length = 0;
-    if (bucket.buf.colors) bucket.buf.colors.length = 0;
     const mesh = new THREE.Mesh(geom, material);
     mesh.castShadow = Boolean(options.castShadow);
     mesh.receiveShadow = Boolean(options.receiveShadow);
@@ -386,7 +432,10 @@ export function buildChunkedBufferMeshes(
     );
     meshes.push(mesh);
   }
-  buckets.clear();
+
+  // Let go of the city-wide lists right away, since other code may still hold on to `buf`
+  P.length = N.length = U.length = I.length = 0;
+  if (C) C.length = 0;
   return meshes;
 }
 

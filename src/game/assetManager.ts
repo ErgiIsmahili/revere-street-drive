@@ -4,11 +4,6 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { gameStarted } from './startup';
-import {
-  InstancedPlacement,
-  SpatialChunkManager,
-  buildChunkedInstancedMesh,
-} from './spatialChunks';
 
 /** The car the player starts in. Every other model waits until the game is on screen. */
 const NEEDED_AT_START = new Set(['ferrari']);
@@ -19,18 +14,6 @@ export interface LoadedGLB {
   animations: THREE.AnimationClip[];
   bounds: THREE.Box3;
   size: THREE.Vector3;
-}
-
-export interface InstancedGLBOptions {
-  chunkSize?: number;
-  maxDist: number;
-  shadowDist?: number;
-  castShadow?: boolean;
-  receiveShadow?: boolean;
-  tintMeshNamePattern?: RegExp;
-  scale?: number;
-  offsetY?: number;
-  rotateY?: number;
 }
 
 /**
@@ -132,71 +115,6 @@ export class AssetManager {
   /** Clones a static or hierarchical non-skinned GLB (e.g., driveable vehicle with spinning wheel nodes). */
   public cloneStatic(asset: LoadedGLB): THREE.Group {
     return asset.scene.clone(true) as THREE.Group;
-  }
-
-  /**
-   * Renders a multi-mesh static GLB across hundreds of world placements in just 1-2 draw calls
-   * per spatial chunk using baked local matrices and optional per-instance tinting.
-   */
-  public createInstancedFromGLB(
-    asset: LoadedGLB,
-    placements: InstancedPlacement[],
-    parent: THREE.Object3D,
-    chunkMgr: SpatialChunkManager,
-    options: InstancedGLBOptions
-  ): THREE.InstancedMesh[] {
-    if (placements.length === 0) return [];
-    const created: THREE.InstancedMesh[] = [];
-    const baseScale = options.scale ?? 1;
-    const baseOffsetY = options.offsetY ?? 0;
-    const baseRotY = options.rotateY ?? 0;
-
-    asset.scene.updateMatrixWorld(true);
-    const invRoot = new THREE.Matrix4().copy(asset.scene.matrixWorld).invert();
-    const bakedMatrix = new THREE.Matrix4();
-    const rotMat = new THREE.Matrix4().makeRotationY(baseRotY);
-    const scaleMat = new THREE.Matrix4().makeScale(baseScale, baseScale, baseScale);
-    const offsetMat = new THREE.Matrix4().makeTranslation(0, baseOffsetY, 0);
-
-    asset.scene.traverse((obj) => {
-      if (!(obj as THREE.Mesh).isMesh) return;
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.geometry) return;
-
-      const geom = mesh.geometry.clone();
-      bakedMatrix.copy(invRoot).multiply(mesh.matrixWorld);
-      geom.applyMatrix4(bakedMatrix);
-      if (baseRotY !== 0) geom.applyMatrix4(rotMat);
-      if (baseScale !== 1) geom.applyMatrix4(scaleMat);
-      if (baseOffsetY !== 0) geom.applyMatrix4(offsetMat);
-      geom.computeBoundingSphere();
-
-      const rawMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-      const mat = rawMat.clone();
-      const shouldTint = Boolean(
-        options.tintMeshNamePattern && options.tintMeshNamePattern.test(mesh.name)
-      );
-
-      const insts = buildChunkedInstancedMesh(geom, mat, placements, parent, chunkMgr, {
-        chunkSize: options.chunkSize ?? 360,
-        maxDist: options.maxDist,
-        shadowDist: options.shadowDist,
-        castShadow: options.castShadow,
-        receiveShadow: options.receiveShadow,
-        useColors: shouldTint,
-      });
-      created.push(...insts);
-    });
-
-    return created;
-  }
-
-  public getLoadedKeys(): string[] {
-    const keys: string[] = [];
-    for (const [k, v] of this.cache.entries()) {
-      if (v !== null) keys.push(k);
-    }
-    return keys;
   }
 
   public preloadCoreModels(): Promise<(LoadedGLB | null)[]> {

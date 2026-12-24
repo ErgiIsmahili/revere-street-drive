@@ -311,15 +311,6 @@ export function glowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-export function stripedAwningTexture(a: string, b: string): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(256, 64);
-  for (let i = 0; i < 16; i++) {
-    g.fillStyle = i % 2 === 0 ? a : b;
-    g.fillRect(i * 16, 0, 16, 64);
-  }
-  return finishTex(c, true);
-}
-
 // ---------------------------------------------------------------------------
 // Geometry helpers
 // ---------------------------------------------------------------------------

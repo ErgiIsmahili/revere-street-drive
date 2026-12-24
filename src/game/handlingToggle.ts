@@ -1,4 +1,6 @@
 import type { HandlingMode } from './easyDriving';
+import { isShortcut } from './inputManager';
+import { readChoice, saveChoice } from './savedChoice';
 
 const STORAGE_KEY = 'revere_handling';
 const LABELS: Record<HandlingMode, string> = {
@@ -17,24 +19,14 @@ export function mountHandlingToggle(
     buttons.forEach((b) => b.classList.toggle('active', b.dataset.handling === mode));
     if (!announce) return;
     showToast(LABELS[mode], 2.6);
-    try {
-      localStorage.setItem(STORAGE_KEY, mode);
-    } catch {
-      // Private browsing: the switch still works, it just is not remembered
-    }
+    saveChoice(STORAGE_KEY, mode);
   };
 
-  let saved: string | null = null;
-  try {
-    saved = localStorage.getItem(STORAGE_KEY);
-  } catch {
-    // Ignore
-  }
-  apply(saved === 'classic' ? 'classic' : 'easy', false);
+  apply(readChoice(STORAGE_KEY) === 'classic' ? 'classic' : 'easy', false);
 
   buttons.forEach((b) => b.addEventListener('click', () => apply(b.dataset.handling === 'classic' ? 'classic' : 'easy', true)));
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'KeyG' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code !== 'KeyG' || e.repeat || isShortcut(e)) return;
     apply(car.handling === 'easy' ? 'classic' : 'easy', true);
   });
 }

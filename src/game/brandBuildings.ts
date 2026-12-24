@@ -1256,6 +1256,62 @@ function basicMat(hex: number): THREE.MeshBasicMaterial {
   return m;
 }
 
+/** The bumps of a wall are the same in every color, so each kind of wall is only worked out once. */
+const wallBumps = new Map<string, THREE.CanvasTexture>();
+
+function sharedBumps(kind: string, repeatX: number, repeatY: number, strength: number, height: HTMLCanvasElement): THREE.CanvasTexture {
+  const key = `${kind}|${repeatX}|${repeatY}`;
+  let bumps = wallBumps.get(key);
+  if (!bumps) {
+    bumps = heightCanvasToNormalMap(height, strength, THREE.RepeatWrapping, THREE.RepeatWrapping, true);
+    bumps.repeat.set(repeatX, repeatY);
+    wallBumps.set(key, bumps);
+  }
+  return bumps;
+}
+
+/** Stucco's speckles, which every color of it shares: lighter or darker by this much, pixel by pixel. */
+let stuccoPattern: { grit: Float64Array; bumps: THREE.CanvasTexture } | null = null;
+
+function getStuccoPattern(S: number): { grit: Float64Array; bumps: THREE.CanvasTexture } {
+  if (stuccoPattern) return stuccoPattern;
+  const hc = document.createElement('canvas');
+  hc.width = S;
+  hc.height = S;
+  const hctx = hc.getContext('2d', { willReadFrequently: true })!;
+  const hImg = hctx.createImageData(S, S);
+  const hd = hImg.data;
+  const grit = new Float64Array(S * S);
+  let seed = 4201;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const blotches = tileableFbm(6, 3, 4201);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const f = blotches(x / S, y / S);
+      grit[y * S + x] = (rand() - 0.5) * 14 + (f - 0.5) * 18;
+      const hv = Math.max(40, Math.min(220, Math.round(128 + (f - 0.5) * 64 + (rand() - 0.5) * 28)));
+      const idx = (y * S + x) * 4;
+      hd[idx] = hd[idx + 1] = hd[idx + 2] = hv;
+      hd[idx + 3] = 255;
+    }
+  }
+  hctx.putImageData(hImg, 0, 0);
+  // Recessed expansion joints, drawn on the color picture in the same places
+  hctx.strokeStyle = '#3c3c3c';
+  hctx.lineWidth = 2.5;
+  hctx.beginPath();
+  hctx.moveTo(0, 128);
+  hctx.lineTo(S, 128);
+  hctx.moveTo(128, 0);
+  hctx.lineTo(128, S);
+  hctx.stroke();
+  stuccoPattern = { grit, bumps: sharedBumps('stucco', 3, 2, 1.5, hc) };
+  return stuccoPattern;
+}
+
 function createBrickMaterial(
   baseHex: string,
   mortarHex: string,
@@ -1317,8 +1373,7 @@ function createBrickMaterial(
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = 8;
 
-  const normalMap = heightCanvasToNormalMap(hc, 2.3, THREE.RepeatWrapping, THREE.RepeatWrapping, true);
-  normalMap.repeat.set(repeatX, repeatY);
+  const normalMap = sharedBumps('brick', repeatX, repeatY, 2.3, hc);
 
   const mat = new THREE.MeshStandardMaterial({
     map: tex,
@@ -1345,56 +1400,28 @@ function createStuccoMaterial(baseHex: string, roughness = 0.78): THREE.MeshStan
   const img = ctx.createImageData(S, S);
   const d = img.data;
 
-  const hc = document.createElement('canvas');
-  hc.width = S;
-  hc.height = S;
-  const hctx = hc.getContext('2d', { willReadFrequently: true })!;
-  const hImg = hctx.createImageData(S, S);
-  const hd = hImg.data;
-
-  let seed = 4201;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
+  const { grit, bumps } = getStuccoPattern(S);
   const br = Math.round(base.r * 255);
   const bg = Math.round(base.g * 255);
   const bb = Math.round(base.b * 255);
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const f = tileableFbm(x / S, y / S, 6, 3, 4201);
-      const grit = (rand() - 0.5) * 14 + (f - 0.5) * 18;
-      const idx = (y * S + x) * 4;
-      d[idx] = Math.max(10, Math.min(250, Math.round(br + grit)));
-      d[idx + 1] = Math.max(10, Math.min(250, Math.round(bg + grit)));
-      d[idx + 2] = Math.max(10, Math.min(250, Math.round(bb + grit)));
-      d[idx + 3] = 255;
-
-      const hv = Math.max(40, Math.min(220, Math.round(128 + (f - 0.5) * 64 + (rand() - 0.5) * 28)));
-      hd[idx] = hd[idx + 1] = hd[idx + 2] = hv;
-      hd[idx + 3] = 255;
-    }
+  for (let i = 0; i < grit.length; i++) {
+    const idx = i * 4;
+    d[idx] = Math.max(10, Math.min(250, Math.round(br + grit[i])));
+    d[idx + 1] = Math.max(10, Math.min(250, Math.round(bg + grit[i])));
+    d[idx + 2] = Math.max(10, Math.min(250, Math.round(bb + grit[i])));
+    d[idx + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
-  hctx.putImageData(hImg, 0, 0);
 
   // Subtle recessed EIFS architectural expansion reveal joints
   ctx.strokeStyle = 'rgba(0,0,0,0.12)';
   ctx.lineWidth = 2;
-  hctx.strokeStyle = '#3c3c3c';
-  hctx.lineWidth = 2.5;
   ctx.beginPath();
-  hctx.beginPath();
   ctx.moveTo(0, 128);
   ctx.lineTo(S, 128);
   ctx.moveTo(128, 0);
   ctx.lineTo(128, S);
-  hctx.moveTo(0, 128);
-  hctx.lineTo(S, 128);
-  hctx.moveTo(128, 0);
-  hctx.lineTo(128, S);
   ctx.stroke();
-  hctx.stroke();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1403,12 +1430,9 @@ function createStuccoMaterial(baseHex: string, roughness = 0.78): THREE.MeshStan
   tex.repeat.set(3, 2);
   tex.anisotropy = 8;
 
-  const normalMap = heightCanvasToNormalMap(hc, 1.5, THREE.RepeatWrapping, THREE.RepeatWrapping, true);
-  normalMap.repeat.set(3, 2);
-
   const mat = new THREE.MeshStandardMaterial({
     map: tex,
-    normalMap,
+    normalMap: bumps,
     normalScale: new THREE.Vector2(0.7, 0.7),
     roughness,
     metalness: 0.05,
@@ -1466,8 +1490,7 @@ function createWoodSlatMaterial(baseHex = '#a66b3c', repeatX = 4): THREE.MeshSta
   tex.repeat.set(repeatX, 1);
   tex.anisotropy = 8;
 
-  const normalMap = heightCanvasToNormalMap(hc, 2.2, THREE.RepeatWrapping, THREE.RepeatWrapping, true);
-  normalMap.repeat.set(repeatX, 1);
+  const normalMap = sharedBumps('wood', repeatX, 1, 2.2, hc);
 
   const mat = new THREE.MeshStandardMaterial({
     map: tex,
@@ -1521,8 +1544,7 @@ function createRibbedPanelMaterial(
   tex.repeat.set(repeatX, 1);
   tex.anisotropy = 8;
 
-  const normalMap = heightCanvasToNormalMap(hc, 2.0, THREE.RepeatWrapping, THREE.RepeatWrapping, true);
-  normalMap.repeat.set(repeatX, 1);
+  const normalMap = sharedBumps('rib', repeatX, 1, 2.0, hc);
 
   const mat = new THREE.MeshStandardMaterial({
     map: tex,

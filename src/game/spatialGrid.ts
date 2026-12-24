@@ -35,6 +35,9 @@ function packCellKey(cx: number, cz: number): number {
   return (cx + 32768) * 65536 + (cz + 32768);
 }
 
+/** Fences and walls are lines on the map, given this much thickness. */
+const BARRIER_HALF_WIDTH = 0.18;
+
 /**
  * Zero-GC spatial collision grid for Revere building footprints & audited fences/barriers.
  * Uses integer-packed cell keys and monotonic query stamps instead of per-call Sets/strings.
@@ -115,6 +118,63 @@ export class SpatialColliderGrid {
     return bestAddr;
   }
 
+  /**
+   * Whether a circle touches any building or barrier. The quick form of `resolveCircle`, for placing things:
+   * it only looks at the map squares under the circle and stops at the first thing it finds.
+   */
+  public touches(x: number, z: number, radius: number): boolean {
+    const size = this.cellSize;
+    const rSq = radius * radius;
+    for (let cx = Math.floor((x - radius) / size); cx <= Math.floor((x + radius) / size); cx++) {
+      for (let cz = Math.floor((z - radius) / size); cz <= Math.floor((z + radius) / size); cz++) {
+        const list = this.cells.get(packCellKey(cx, cz));
+        if (!list) continue;
+        for (let li = 0; li < list.length; li++) {
+          const col = list[li];
+          if (x + radius < col.minX || x - radius > col.maxX || z + radius < col.minZ || z - radius > col.maxZ) continue;
+          const pts = col.pts;
+          let inside = false;
+          for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+            const xi = pts[i][0];
+            const zi = pts[i][1];
+            const zj = pts[j][1];
+            const ex = pts[j][0] - xi;
+            const ez = zj - zi;
+            if (zi > z !== zj > z && x < (ex * (z - zi)) / (ez + 1e-9) + xi) inside = !inside;
+            const lenSq = ex * ex + ez * ez;
+            const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((x - xi) * ex + (z - zi) * ez) / lenSq)) : 0;
+            const dx = x - (xi + t * ex);
+            const dz = z - (zi + t * ez);
+            if (dx * dx + dz * dz < rSq) return true;
+          }
+          if (inside) return true;
+        }
+      }
+    }
+    if (this.barrierCells.size === 0) return false;
+    const reach = radius + BARRIER_HALF_WIDTH;
+    const reachSq = reach * reach;
+    for (let cx = Math.floor((x - reach) / size); cx <= Math.floor((x + reach) / size); cx++) {
+      for (let cz = Math.floor((z - reach) / size); cz <= Math.floor((z + reach) / size); cz++) {
+        const list = this.barrierCells.get(packCellKey(cx, cz));
+        if (!list) continue;
+        for (let li = 0; li < list.length; li++) {
+          const seg = list[li];
+          if (x + reach < seg.minX || x - reach > seg.maxX || z + reach < seg.minZ || z - reach > seg.maxZ) continue;
+          const ex = seg.bx - seg.ax;
+          const ez = seg.bz - seg.az;
+          const lenSq = ex * ex + ez * ez;
+          const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((x - seg.ax) * ex + (z - seg.az) * ez) / lenSq)) : 0;
+          const dx = x - (seg.ax + t * ex);
+          const dz = z - (seg.az + t * ez);
+          if (dx * dx + dz * dz < reachSq) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Pushes a circle out of every building and barrier it overlaps. */
   public resolveCircle(x: number, z: number, radius: number): CircleCollisionResult {
     const stamp = ++this.queryStamp;
     const cx = Math.floor(x / this.cellSize);
@@ -210,7 +270,7 @@ export class SpatialColliderGrid {
 
     // Resolve collisions against real audited fences, walls, MBTA barriers & highway guardrails
     if (this.barrierCells.size > 0) {
-      const barrierRadius = radius + 0.18;
+      const barrierRadius = radius + BARRIER_HALF_WIDTH;
       const barrierRadiusSq = barrierRadius * barrierRadius;
       const bcx = Math.floor(rx / this.cellSize);
       const bcz = Math.floor(rz / this.cellSize);

@@ -70,42 +70,32 @@ export function loadPhotogrammetryImage(
   img.src = url;
 }
 
-/**
- * Loads an approved Poly Haven CC0 360° HDRI (.hdr) for Day, Golden Hour Sunset, or Night,
- * generating a prefiltered PMREM environment map for GTA V PS5-grade reflections on car
- * clearcoat paint, ocean water, glass storefronts, and asphalt!
- */
-const hdriEnvCache = new Map<TimeOfDay, { envRT: THREE.WebGLRenderTarget; bgTex: THREE.DataTexture }>();
-const hdriInFlight = new Set<TimeOfDay>();
+const photoSkies = new Map<TimeOfDay, THREE.DataTexture>();
+const photoSkiesLoading = new Set<TimeOfDay>();
 
-export function loadCoastalHdri(
-  time: TimeOfDay,
-  pmrem: THREE.PMREMGenerator,
-  onLoaded: (envRT: THREE.WebGLRenderTarget, bgTex: THREE.DataTexture) => void
-): void {
+/**
+ * Loads an approved Poly Haven CC0 360° photo sky (.hdr). Used as the background, and as the scene's
+ * environment it is reflected in car paint, ocean water and shop windows.
+ */
+export function loadCoastalHdri(time: TimeOfDay, onLoaded: (sky: THREE.DataTexture) => void): void {
   if (isFileProtocol) return;
-  const cached = hdriEnvCache.get(time);
+  const cached = photoSkies.get(time);
   if (cached) {
-    onLoaded(cached.envRT, cached.bgTex);
+    onLoaded(cached);
     return;
   }
-  if (hdriInFlight.has(time)) return;
-  hdriInFlight.add(time);
-
-  const url = `./assets/polyhaven/hdri/${time}.hdr`;
+  if (photoSkiesLoading.has(time)) return;
+  photoSkiesLoading.add(time);
   rgbeLoader.load(
-    url,
-    (hdrTex) => {
-      hdrTex.mapping = THREE.EquirectangularReflectionMapping;
-      const envRT = pmrem.fromEquirectangular(hdrTex);
-      hdriEnvCache.set(time, { envRT, bgTex: hdrTex });
-      hdriInFlight.delete(time);
-      onLoaded(envRT, hdrTex);
+    `./assets/polyhaven/hdri/${time}.hdr`,
+    (sky) => {
+      sky.mapping = THREE.EquirectangularReflectionMapping;
+      photoSkies.set(time, sky);
+      photoSkiesLoading.delete(time);
+      onLoaded(sky);
     },
     undefined,
-    () => {
-      hdriInFlight.delete(time);
-    }
+    () => photoSkiesLoading.delete(time)
   );
 }
 
@@ -222,30 +212,6 @@ export function upgradeInstancedGltfProp(
       // Keep procedural fallback if offline / unavailable
     }
   ));
-}
-
-/**
- * Shared loader helper for approved Sketchfab hero GLBs once added into `public/models/`:
- * - `porsche_911_gt3.glb` (C1)
- * - `toyota_camry.glb` (C5)
- * - `police_interceptor.glb` (T1)
- * - `traffic_pack.glb` (T3)
- * - `kamden_player.glb` (P1)
- * - `npc_male.glb` (P3)
- */
-export function tryLoadOptionalGltf(
-  url: string,
-  onLoaded: (gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }) => void
-): void {
-  if (isFileProtocol) return;
-  gltfLoader.load(
-    url,
-    (gltf) => onLoaded({ scene: gltf.scene, animations: gltf.animations ?? [] }),
-    undefined,
-    () => {
-      // Silently keep procedural model until user approves/uploads Sketchfab GLB
-    }
-  );
 }
 
 export { texLoader };

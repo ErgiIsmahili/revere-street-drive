@@ -591,40 +591,63 @@ function hash2Periodic(ix: number, iy: number, period: number, seed: number): nu
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
-/** Seamless tileable 2D value-noise fBm in [0, 1] for organic stone, asphalt, grass, stucco & concrete weathering. */
-export function tileableFbm(
-  u: number,
-  v: number,
-  basePeriod: number,
-  octaves = 4,
-  seed = 101
-): number {
-  let sum = 0;
-  let amp = 0.5;
-  let norm = 0;
-  let period = basePeriod;
-  for (let o = 0; o < octaves; o++) {
-    const fx = u * period;
-    const fy = v * period;
-    const ix = Math.floor(fx);
-    const iy = Math.floor(fy);
-    const tx = fx - ix;
-    const ty = fy - iy;
-    const sx = tx * tx * (3 - 2 * tx);
-    const sy = ty * ty * (3 - 2 * ty);
-    const s = seed + o * 7919;
-    const n00 = hash2Periodic(ix, iy, period, s);
-    const n10 = hash2Periodic(ix + 1, iy, period, s);
-    const n01 = hash2Periodic(ix, iy + 1, period, s);
-    const n11 = hash2Periodic(ix + 1, iy + 1, period, s);
-    const nx0 = n00 + (n10 - n00) * sx;
-    const nx1 = n01 + (n11 - n01) * sx;
-    sum += (nx0 + (nx1 - nx0) * sy) * amp;
-    norm += amp;
-    amp *= 0.5;
-    period *= 2;
+/** One octave's random values, one for each corner of its grid. */
+const lattices = new Map<string, Float64Array>();
+
+function lattice(period: number, seed: number): Float64Array {
+  const key = `${period}|${seed}`;
+  let values = lattices.get(key);
+  if (!values) {
+    values = new Float64Array(period * period);
+    for (let y = 0; y < period; y++) for (let x = 0; x < period; x++) values[y * period + x] = hash2Periodic(x, y, period, seed);
+    lattices.set(key, values);
   }
-  return sum / norm;
+  return values;
+}
+
+/**
+ * Seamless tileable 2D value-noise fBm in [0, 1] for organic stone, asphalt, grass, stucco & concrete weathering.
+ * Returns the function to call for each pixel, so the random values are only worked out once.
+ */
+export function tileableFbm(
+  basePeriod: number,
+  octaves: number,
+  seed: number
+): (u: number, v: number) => number {
+  const layers: Float64Array[] = [];
+  let norm = 0;
+  for (let o = 0; o < octaves; o++) {
+    layers.push(lattice(basePeriod * 2 ** o, seed + o * 7919));
+    norm += 0.5 ** (o + 1);
+  }
+  return (u, v) => {
+    let sum = 0;
+    let amp = 0.5;
+    let period = basePeriod;
+    for (let o = 0; o < octaves; o++) {
+      const values = layers[o];
+      const fx = u * period;
+      const fy = v * period;
+      const ix = Math.floor(fx);
+      const iy = Math.floor(fy);
+      const tx = fx - ix;
+      const ty = fy - iy;
+      const sx = tx * tx * (3 - 2 * tx);
+      const sy = ty * ty * (3 - 2 * ty);
+      const x0 = ((ix % period) + period) % period;
+      const y0 = (((iy % period) + period) % period) * period;
+      const x1 = x0 + 1 === period ? 0 : x0 + 1;
+      const y1 = y0 + period === period * period ? 0 : y0 + period;
+      const n00 = values[y0 + x0];
+      const n01 = values[y1 + x0];
+      const nx0 = n00 + (values[y0 + x1] - n00) * sx;
+      const nx1 = n01 + (values[y1 + x1] - n01) * sx;
+      sum += (nx0 + (nx1 - nx0) * sy) * amp;
+      amp *= 0.5;
+      period *= 2;
+    }
+    return sum / norm;
+  };
 }
 
 /**
@@ -1048,9 +1071,10 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
     // Organic troweled EIFS stucco plaster with soft fBm blotches & subtle fine grit
     const img = ctx.getImageData(0, 0, size, size);
     const d = img.data;
+    const blotches = tileableFbm(6, 3, styleIndex * 37 + 19);
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const f = tileableFbm(x / size, y / size, 6, 3, styleIndex * 37 + 19);
+        const f = blotches(x / size, y / size);
         const grit = (rand() - 0.5) * 14 + (f - 0.5) * 18;
         const i = (y * size + x) * 4;
         d[i] = Math.max(12, Math.min(248, d[i] + grit));
@@ -1325,7 +1349,6 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
     drawFoundation(0, size, false);
   } else if (spec.layout === 'industrial') {
     // 2-Half Warehouse / Auto Shop: left half = 1 wide roll-up service bay + clerestory; right half = blank corrugated steel!
-    const half = size / 2;
     ctx.fillStyle = '#686e75';
     ctx.fillRect(0, size - S(186), size, S(186));
     for (let c = 0; c < 3; c++) {
@@ -1734,9 +1757,10 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
   } else if (spec.siding === 'stucco') {
     const bImg = bctx.getImageData(0, 0, size, size);
     const bd = bImg.data;
+    const bumps = tileableFbm(12, 3, styleIndex * 29 + 7);
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const hv = Math.round(118 + tileableFbm(x / size, y / size, 12, 3, styleIndex * 29 + 7) * 32);
+        const hv = Math.round(118 + bumps(x / size, y / size) * 32);
         const i = (y * size + x) * 4;
         bd[i] = bd[i + 1] = bd[i + 2] = hv;
       }
@@ -1797,113 +1821,6 @@ export function createBuildingFacadeTextures(styleIndex: number, compact = false
   );
 
   return { map, emissiveMap, roughnessMap, bumpMap: roughnessMap, normalMap };
-}
-
-export function createStorefrontSignTexture(
-  name: string,
-  kind: string
-): { map: THREE.CanvasTexture; awningColor: number } {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-
-  const lower = name.toLowerCase();
-  let bg = '#1b2d42';
-  let border = '#f0cb78';
-  let text = '#fffaf0';
-  let sub = 'REVERE, MA';
-  let awningColor = 0x1e3a5f;
-
-  if (kind === 'station' || lower.includes('mbta') || lower.includes('wonderland')) {
-    bg = '#003da5';
-    border = '#ffffff';
-    text = '#ffffff';
-    sub = 'MBTA · BLUE LINE';
-    awningColor = 0x003da5;
-  } else if (kind === 'townhall' || kind === 'library' || kind === 'fire_station' || kind === 'police') {
-    bg = '#24303c';
-    border = '#e2be6e';
-    text = '#faf4e6';
-    sub = 'CITY OF REVERE · EST. 1871';
-    awningColor = 0x2c3e50;
-  } else if (
-    lower.includes('pizza') ||
-    lower.includes('bar') ||
-    lower.includes('grill') ||
-    lower.includes('tapa') ||
-    lower.includes('taqueria')
-  ) {
-    bg = '#851c1c';
-    border = '#ffd88a';
-    text = '#fffaf0';
-    sub = 'REVERE BEACH · DINING';
-    awningColor = 0x991b1b;
-  } else if (
-    lower.includes('cafe') ||
-    lower.includes('starbucks') ||
-    lower.includes('dunkin') ||
-    kind === 'cafe'
-  ) {
-    bg = '#3b2419';
-    border = '#f5a642';
-    text = '#fff7ec';
-    sub = 'COFFEE & BAKERY';
-    awningColor = 0x9a4d1e;
-  } else if (
-    lower.includes('beach') ||
-    lower.includes('ocean') ||
-    lower.includes('dryft') ||
-    lower.includes('hook') ||
-    lower.includes('suites')
-  ) {
-    bg = '#103b52';
-    border = '#92def7';
-    text = '#f5fcff';
-    sub = 'REVERE BEACH BOULEVARD';
-    awningColor = 0x155e75;
-  } else if (kind === 'restaurant' || kind === 'fast_food') {
-    bg = '#1e4637';
-    border = '#f0d080';
-    text = '#f9f9f2';
-    sub = 'LOCAL EATS · REVERE';
-    awningColor = 0x1e5240;
-  }
-
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 128);
-
-  ctx.strokeStyle = border;
-  ctx.lineWidth = 4;
-  ctx.strokeRect(8, 8, 496, 112);
-
-  const sheen = ctx.createLinearGradient(0, 0, 0, 64);
-  sheen.addColorStop(0, 'rgba(255,255,255,0.16)');
-  sheen.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = sheen;
-  ctx.fillRect(10, 10, 492, 54);
-
-  const label = name.toUpperCase();
-  let fontSize = 42;
-  ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-  while (ctx.measureText(label).width > 456 && fontSize > 20) {
-    fontSize -= 2;
-    ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-  }
-
-  ctx.fillStyle = text;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, 256, 54);
-
-  ctx.fillStyle = border;
-  ctx.font = '600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(sub, 256, 98);
-
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
-  return { map, awningColor };
 }
 
 export function createStripedAwningTexture(): THREE.CanvasTexture {
@@ -1977,12 +1894,14 @@ function getSharedAsphaltBase(): SharedAsphaltBase {
   const rand = seededRand(seed);
 
   // 1. Continuous multi-octave weathered asphalt aggregate + mineral stone flecks + wheel-track wear (computed ONCE!)
+  const mediumNoise = tileableFbm(24, 2, seed + 311);
+  const macroNoise = tileableFbm(6, 3, seed);
   for (let y = 0; y < S; y++) {
     const v = y / S;
     for (let x = 0; x < S; x++) {
       const u = x / S;
-      const macro = tileableFbm(u, v, 6, 3, seed);
-      const med = tileableFbm(u, v, 24, 2, seed + 311);
+      const macro = macroNoise(u, v);
+      const med = mediumNoise(u, v);
       const grain = (rand() - 0.5) * 26;
       const speck = rand();
 
@@ -2231,15 +2150,6 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
   };
 }
 
-export function createRoadAsphaltTexture(): {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-} {
-  return createRoadMarkingTexture('major2');
-}
-
 export function createSidewalkTexture(): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
@@ -2273,6 +2183,7 @@ export function createSidewalkTexture(): {
   const curbEndPx = 56; // u = 0..0.11 = street-side Chelmsford gray granite curb coping stone ONLY
 
   // Single-side sidewalk top: [0..56] = street-facing granite curb top, [56..512] = broom-finished concrete slabs
+  const cloudy = tileableFbm(8, 3, 8812);
   for (let y = 0; y < S; y++) {
     const v = y / S;
     const slabIdx = Math.floor(y / slabH);
@@ -2281,7 +2192,7 @@ export function createSidewalkTexture(): {
     for (let x = 0; x < S; x++) {
       const u = x / S;
       const isCurb = x < curbEndPx;
-      const fbm = tileableFbm(u, v, 8, 3, 8812);
+      const fbm = cloudy(u, v);
       const broom = Math.sin(y * 2.1 + fbm * 3.5) * 3.2; // Fine transverse concrete broom finish
       const grit = (rand() - 0.5) * 14;
       const idx = (y * S + x) * 4;
@@ -2407,6 +2318,7 @@ export function createGraniteCurbTexture(): {
 
   const rand = seededRand(9923);
   const stoneW = 64; // 4 granite curb blocks per 6m tile (~1.5m per cut granite stone!)
+  const cloudy = tileableFbm(6, 3, 9923);
   for (let y = 0; y < H; y++) {
     const vFromTop = y / H; // 0 = top curb chamfer, 1 = bottom asphalt gutter
     const gutterDark = vFromTop > 0.68 ? ((vFromTop - 0.68) / 0.32) * 32 : 0;
@@ -2416,7 +2328,7 @@ export function createGraniteCurbTexture(): {
       const stoneShade = ((stoneIdx * 17) % 9) - 4;
       const distSeam = Math.min(x % stoneW, stoneW - (x % stoneW));
       const seamDark = distSeam < 1.5 ? 24 : 0;
-      const fbm = tileableFbm(x / W, y / H, 6, 3, 9923);
+      const fbm = cloudy(x / W, y / H);
       const fineGrain = (rand() - 0.5) * 11;
       const val = 166 + stoneShade + (fbm - 0.5) * 14 + fineGrain + topHighlight - gutterDark - seamDark;
       const idx = (y * W + x) * 4;
@@ -2456,9 +2368,10 @@ export function createGroundDetailTexture(): THREE.CanvasTexture {
   const img = ctx.createImageData(S, S);
   const d = img.data;
   const rand = seededRand(9927);
+  const blotches = tileableFbm(8, 4, 9927);
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
-      const f = tileableFbm(x / S, y / S, 8, 4, 9927);
+      const f = blotches(x / S, y / S);
       const v = Math.max(55, Math.min(205, Math.round(92 + f * 72 + (rand() - 0.5) * 26)));
       const i = (y * S + x) * 4;
       d[i] = d[i + 1] = d[i + 2] = v;
@@ -2502,12 +2415,14 @@ export function createRealGrassTextures(): {
   const rand = seededRand(7183);
 
   // Seamless natural loam/turf underlayer with realistic desaturated New England lawn palette
+  const fineNoise = tileableFbm(24, 2, 7319);
+  const macroNoise = tileableFbm(5, 4, 7183);
   for (let y = 0; y < S; y++) {
     const v = y / S;
     for (let x = 0; x < S; x++) {
       const u = x / S;
-      const macro = tileableFbm(u, v, 5, 4, 7183);
-      const fine = tileableFbm(u, v, 24, 2, 7319);
+      const macro = macroNoise(u, v);
+      const fine = fineNoise(u, v);
       const dry = Math.max(0, macro - 0.64) * 2.2; // subtle sunlit dry-grass warmth
       const idx = (y * S + x) * 4;
       d[idx] = Math.round(52 + macro * 34 + fine * 14 + dry * 22);
@@ -2623,12 +2538,14 @@ export function createRealSandTextures(): {
 
   const rand = seededRand(5321);
 
+  const fineNoise = tileableFbm(18, 2, 5407);
+  const warpNoise = tileableFbm(4, 3, 5321);
   for (let y = 0; y < S; y++) {
     const v = y / S;
     for (let x = 0; x < S; x++) {
       const u = x / S;
-      const warp = tileableFbm(u, v, 4, 3, 5321);
-      const fine = tileableFbm(u, v, 18, 2, 5407);
+      const warp = warpNoise(u, v);
+      const fine = fineNoise(u, v);
       const ripple = Math.sin(v * Math.PI * 16 + warp * 5.2 + Math.sin(u * Math.PI * 4) * 1.1) * 0.5 + 0.5;
       const grain = (rand() - 0.5) * 18;
       const shell = rand();
@@ -2698,12 +2615,14 @@ export function createUrbanGroundTexture(): THREE.CanvasTexture {
   const d = img.data;
 
   const rand = seededRand(6194);
+  const mediumNoise = tileableFbm(24, 2, 6283);
+  const macroNoise = tileableFbm(6, 4, 6194);
   for (let y = 0; y < S; y++) {
     const v = y / S;
     for (let x = 0; x < S; x++) {
       const u = x / S;
-      const macro = tileableFbm(u, v, 6, 4, 6194);
-      const med = tileableFbm(u, v, 24, 2, 6283);
+      const macro = macroNoise(u, v);
+      const med = mediumNoise(u, v);
       const grain = (rand() - 0.5) * 20;
       const speck = rand();
       let shift = (macro - 0.5) * 26 + (med - 0.5) * 16 + grain;
@@ -2741,19 +2660,6 @@ export function createUrbanGroundTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
-}
-
-/**
- * Realistic Revere residential side-street asphalt (weathered gray-charcoal aggregate, curb gutters,
- * tar cracks & granite curb lip — NO highway double-yellow lines down quiet side streets!).
- */
-export function createResidentialAsphaltTexture(): {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-} {
-  return createRoadMarkingTexture('local');
 }
 
 /**
@@ -3041,11 +2947,17 @@ export function createSummerFlowerBushTexture(): THREE.CanvasTexture {
 /**
  * Soft radial light/shadow glow sprite texture (used for warm streetlamp ground pools & car AO shadow)
  */
+const radialGradients = new Map<string, THREE.CanvasTexture>();
+
+/** Soft round glow or shadow. The same colors share one texture, so switching cars does not pile them up. */
 export function createRadialGradientTexture(
   innerRgba: string,
   midRgba: string,
   outerRgba: string
 ): THREE.CanvasTexture {
+  const key = `${innerRgba}|${midRgba}|${outerRgba}`;
+  const known = radialGradients.get(key);
+  if (known) return known;
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
@@ -3058,6 +2970,7 @@ export function createRadialGradientTexture(
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  radialGradients.set(key, tex);
   return tex;
 }
 

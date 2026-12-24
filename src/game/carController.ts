@@ -5,6 +5,7 @@ import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { assetManager } from './assetManager';
+import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, createEasyState, stepEasyDriving } from './easyDriving';
 
 export type { CarModelId } from './carModels';
@@ -98,6 +99,7 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
 };
 
 function disposeObjectTree(root: THREE.Object3D): void {
+  if (root.userData.shared) return; // other cars in the city use the same shapes
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
@@ -152,6 +154,7 @@ export class CarController {
   private roadGuide = new RoadGuide(REVERE_CITY.roads);
 
   private modelId: CarModelId = 'ferrari458';
+  private streetCar: NpcCarSpec | null = null;
   private modelLoadGen = 0;
   private modelReadyPromise: Promise<void> = Promise.resolve();
   private paintMat: THREE.MeshPhysicalMaterial | null = null;
@@ -238,6 +241,20 @@ export class CarController {
     return this.modelReadyPromise;
   }
 
+  /** False for bikes and cars found on the street, whose colors are part of their model. */
+  public canPaint(): boolean {
+    return !this.isTwoWheeler() && !this.streetCar;
+  }
+
+  /** Whether this is a car taken off the street rather than one from the garage. */
+  public onLoan(): boolean {
+    return this.streetCar !== null;
+  }
+
+  public getPaintColor(): number {
+    return this.paintMat?.color.getHex() ?? 0;
+  }
+
   public setPaintColor(hex: number): void {
     if (this.paintMat) {
       this.paintMat.color.setHex(hex);
@@ -296,8 +313,10 @@ export class CarController {
     this.group.add(this.navArrow);
   }
 
-  public setCarModel(id: CarModelId, customPaintHex?: number): void {
+  /** Switches cars. A `streetCar` drives like the given model but looks like the car found on the street. */
+  public setCarModel(id: CarModelId, customPaintHex?: number, streetCar?: NpcCarSpec): void {
     this.modelId = id;
+    this.streetCar = streetCar ?? null;
     const loadGen = ++this.modelLoadGen;
     const spec = CAR_SPECS[id];
     const d = spec.body;
@@ -407,8 +426,24 @@ export class CarController {
       if (w.front) this.frontWheelPivots.push(w.pivot);
     }
 
+    const replaceStandIn = (body: THREE.Object3D): void => {
+      this.bodyPivot.remove(fallbackHolder);
+      fallbackHolder.traverse((obj) => (obj as THREE.Mesh).geometry?.dispose());
+      this.bodyPivot.add(body);
+    };
+
     // Upgrade Ferrari 458 Italia to real Draco-compressed 3D GLB model with clearcoat paint & spinning wheels
-    if (id === 'ferrari458') {
+    if (streetCar) {
+      this.modelReadyPromise = loadNormalizedCarAsset(streetCar).then((asset) => {
+        if (loadGen !== this.modelLoadGen || !asset) return;
+        const { group } = buildTrafficCarMeshFromAsset(asset, true);
+        group.position.y = 0.16;
+        group.userData.shared = true;
+        replaceStandIn(group);
+        this.frontWheelPivots = [];
+        this.wheelMeshes = [];
+      });
+    } else if (id === 'ferrari458') {
       this.modelReadyPromise = Promise.all([
         assetManager.loadGLB('ferrari', './models/ferrari.glb'),
         assetManager.loadTexture('./models/ferrari_ao.png'),
@@ -500,8 +535,7 @@ export class CarController {
           contactShadow.geometry = new THREE.PlaneGeometry(2.68, 5.25);
         }
 
-        this.bodyPivot.remove(fallbackHolder);
-        this.bodyPivot.add(glbRoot);
+        replaceStandIn(glbRoot);
         if (glbWheels.length > 0) {
           this.frontWheelPivots = glbFrontPivots;
           this.wheelMeshes = glbWheels;
@@ -564,8 +598,7 @@ export class CarController {
           }
         });
 
-        this.bodyPivot.remove(fallbackHolder);
-        this.bodyPivot.add(wrapper);
+        replaceStandIn(wrapper);
         // Clear procedural wheel/pedal references since the realistic GLB is a unified PBR mesh
         this.frontWheelPivots = [];
         this.wheelMeshes = [];
@@ -684,6 +717,7 @@ export class CarController {
     this.carHeadTarget.position.set(0, 0.0, built.frontZ - 26.0);
     // Keep tail PointLight well behind the rear diffuser so it casts road glow without glaring on chrome exhausts
     this.carTailLight.position.set(0, 0.44, built.rearZ + 1.35);
+    this.setHeadlightsIntensity(this.nightLevel);
   }
 
   public setHeadlightsIntensity(nightLevel: number): void {

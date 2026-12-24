@@ -514,7 +514,6 @@ function buildWonderlandBridge(
   const deckStart = towerX[0] + towerHalf;
   const deckEnd = towerX[1] - towerHalf;
   const deckLen = deckEnd - deckStart;
-  const deckMid = (deckStart + deckEnd) / 2;
 
   const baseY = getTerrainHeight(midX, midZ);
   const g = new THREE.Group();
@@ -976,7 +975,7 @@ function buildNorthgate(
   let px = mx;
   let pz = mz;
   for (let k = 0; k < 30; k++) {
-    if (roadGrid.minCurbClearance(px, pz) >= 2.6 && !collider.resolveCircle(px, pz, 2.2).hit) break;
+    if (roadGrid.minCurbClearance(px, pz) >= 2.6 && !collider.touches(px, pz, 2.2)) break;
     px += nx;
     pz += nz;
   }

@@ -89,11 +89,11 @@ type Picture = HTMLImageElement | ImageBitmap | HTMLCanvasElement;
 const kitTextures = new Map<string, THREE.Texture>();
 const kitMasks = new Map<PersonId, { shirt: HTMLCanvasElement; shorts: HTMLCanvasElement }>();
 
-function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+function makeCanvas(w: number, h: number, readBack = false): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  return [canvas, canvas.getContext('2d', { willReadFrequently: false })!];
+  return [canvas, canvas.getContext('2d', { willReadFrequently: readBack })!];
 }
 
 /** Splits the packed mask (green = shirt, blue = shorts) into two stencils. */
@@ -101,7 +101,8 @@ function stencils(id: PersonId, mask: Picture): { shirt: HTMLCanvasElement; shor
   let entry = kitMasks.get(id);
   if (entry) return entry;
   const [w, h] = [mask.width, mask.height];
-  const [, src] = makeCanvas(w, h);
+  // Kept off the graphics chip: reading a picture back from there waits for everything it still has to draw
+  const [, src] = makeCanvas(w, h, true);
   src.drawImage(mask, 0, 0);
   const packed = src.getImageData(0, 0, w, h).data;
   const stencil = (channel: number): HTMLCanvasElement => {

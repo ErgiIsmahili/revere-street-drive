@@ -5,6 +5,7 @@ import { CameraTargetOverride } from './cameraRig';
 import { OnFootInputs, PlayerOnFoot } from './playerOnFoot';
 import { pickLocomotion } from './locomotion';
 import { HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
+import { readBest, saveChoice } from './savedChoice';
 
 export type TennisDifficulty = 'rally' | 'casual' | 'pro';
 type TennisPhase = 'idle' | 'serve_ready' | 'serve_toss' | 'rally' | 'point_over';
@@ -226,7 +227,6 @@ export class TennisEngine {
   private ballSpin = 0; // +topspin, -backspin slice
   private lastHitter: 'player' | 'ai' = 'player';
   private bouncesSinceHit = 0;
-  private crossedNetSinceHit = false;
   private isServeBall = false;
   private serveSide: 1 | -1 = 1; // 1 = deuce (+lz), -1 = ad (-lz)
   private faultCount = 0;
@@ -321,12 +321,7 @@ export class TennisEngine {
     this.playerRef = player;
     this.audio = audio;
 
-    try {
-      const saved = Number(localStorage.getItem('revere_tennis_best_rally') || '0');
-      if (Number.isFinite(saved) && saved > 0) this.bestRally = saved;
-    } catch {
-      // ignore
-    }
+    this.bestRally = readBest('revere_tennis_best_rally');
 
     // Attach 3D tennis racket to both fallback arm AND realistic downloaded RPM human RightHand bone!
     this.playerRacket = buildTennisRacket(0x2563eb);
@@ -572,7 +567,6 @@ export class TennisEngine {
     this.avz = 0;
     this.swingBufferTimer = 0;
     this.bouncesSinceHit = 0;
-    this.crossedNetSinceHit = false;
     this.isServeBall = true;
     this.clearTrail();
 
@@ -659,7 +653,6 @@ export class TennisEngine {
     this.ballSpin = spin;
     this.lastHitter = hitter;
     this.bouncesSinceHit = 0;
-    this.crossedNetSinceHit = false;
     this.isServeBall = isServe;
     this.phase = 'rally';
     this.audio.playTennisHit(power);
@@ -677,11 +670,7 @@ export class TennisEngine {
     if (this.difficulty === 'rally') {
       if (this.rallyCount > this.bestRally) {
         this.bestRally = this.rallyCount;
-        try {
-          localStorage.setItem('revere_tennis_best_rally', String(this.bestRally));
-        } catch {
-          // ignore
-        }
+        saveChoice('revere_tennis_best_rally', String(this.bestRally));
       }
       this.setCallout(
         `${reason} · RALLY ${this.rallyCount} (BEST ${this.bestRally})`,
@@ -1385,14 +1374,11 @@ export class TennisEngine {
               this.audio.playTennisNet();
               this.bvx *= 0.76;
               this.bvy = Math.max(1.2, this.bvy + 0.8);
-              this.crossedNetSinceHit = true;
               if (this.isServeBall) {
                 this.serveClippedNet = true; // a let only if it still lands in; decided at the bounce
               } else {
                 this.setCallout('NET CORD!', '#fbbf24', 0.9);
               }
-            } else {
-              this.crossedNetSinceHit = true;
             }
           }
         }

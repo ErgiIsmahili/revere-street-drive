@@ -551,6 +551,11 @@ export class Ps5PostPipeline {
     }
   }
 
+  /** Where the scene itself is drawn, before any effects. */
+  public get sceneTarget(): THREE.WebGLRenderTarget {
+    return this.composer.readBuffer;
+  }
+
   public applyMood(mood: PostProcessMood, sunDir: THREE.Vector3): void {
     this.depthAtmosPass.setSunDirection(sunDir);
     this.depthAtmosPass.uniforms.uAoStrength.value = mood.aoStrength;

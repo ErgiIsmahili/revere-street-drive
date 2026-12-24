@@ -10,6 +10,7 @@ import {
 
 export interface NpcCarSpec {
   id: string;
+  name: string;
   url: string;
   targetLen: number;
   colorHex: number;
@@ -23,15 +24,15 @@ export interface NpcCarSpec {
  * to face -Z forward (matching TrafficSystem & ParkedCarSpot headings).
  */
 export const NPC_CAR_FLEET: NpcCarSpec[] = [
-  { id: 'sedan_silver', url: './models/cars/sedan_silver.glb', targetLen: 4.52, colorHex: 0xcbd5e1, isSuv: false },
-  { id: 'suv_white', url: './models/cars/suv_white.glb', targetLen: 4.72, colorHex: 0xf1f5f9, isSuv: true },
-  { id: 'sedan_black', url: './models/cars/sedan_black.glb', targetLen: 4.58, colorHex: 0x1e242c, isSuv: false },
-  { id: 'suv_gray', url: './models/cars/suv_gray.glb', targetLen: 4.64, colorHex: 0x64748b, isSuv: true },
-  { id: 'sedan_red', url: './models/cars/sedan_red.glb', targetLen: 4.48, colorHex: 0xb91c1c, isSuv: false },
-  { id: 'suv_blue', url: './models/cars/suv_blue.glb', targetLen: 4.62, colorHex: 0x244c80, isSuv: true },
-  { id: 'pickup_blue', url: './models/cars/pickup_blue.glb', targetLen: 5.18, colorHex: 0x1d4ed8, isSuv: true },
-  { id: 'hatchback_beige', url: './models/cars/hatchback_beige.glb', targetLen: 4.24, colorHex: 0xc2b29b, isSuv: false },
-  { id: 'minivan', url: './models/cars/minivan.glb', targetLen: 4.88, colorHex: 0x9ca3af, isSuv: true },
+  { id: 'sedan_silver', name: 'silver sedan', url: './models/cars/sedan_silver.glb', targetLen: 4.52, colorHex: 0xcbd5e1, isSuv: false },
+  { id: 'suv_white', name: 'white SUV', url: './models/cars/suv_white.glb', targetLen: 4.72, colorHex: 0xf1f5f9, isSuv: true },
+  { id: 'sedan_black', name: 'black sedan', url: './models/cars/sedan_black.glb', targetLen: 4.58, colorHex: 0x1e242c, isSuv: false },
+  { id: 'suv_gray', name: 'gray SUV', url: './models/cars/suv_gray.glb', targetLen: 4.64, colorHex: 0x64748b, isSuv: true },
+  { id: 'sedan_red', name: 'red sedan', url: './models/cars/sedan_red.glb', targetLen: 4.48, colorHex: 0xb91c1c, isSuv: false },
+  { id: 'suv_blue', name: 'blue SUV', url: './models/cars/suv_blue.glb', targetLen: 4.62, colorHex: 0x244c80, isSuv: true },
+  { id: 'pickup_blue', name: 'blue pickup', url: './models/cars/pickup_blue.glb', targetLen: 5.18, colorHex: 0x1d4ed8, isSuv: true },
+  { id: 'hatchback_beige', name: 'beige hatchback', url: './models/cars/hatchback_beige.glb', targetLen: 4.24, colorHex: 0xc2b29b, isSuv: false },
+  { id: 'minivan', name: 'minivan', url: './models/cars/minivan.glb', targetLen: 4.88, colorHex: 0x9ca3af, isSuv: true },
 ];
 
 export interface NormalizedCarPart {
@@ -362,7 +363,7 @@ export function mountChunkedParkedGlbFleet(
       const placed: InstancedPlacement[] = [];
       for (const { asset, list } of results) {
         if (!asset || asset.spec.isSuv !== shape.spec.isSuv) continue;
-        for (const p of list) placed.push({ ...p, sy: asset.height / shape.height, sz: asset.length / shape.length, colorHex: FAR_COLORS[asset.spec.id] ?? asset.spec.colorHex });
+        for (const p of list) if (p.sx) placed.push({ ...p, sy: asset.height / shape.height, sz: asset.length / shape.length, colorHex: FAR_COLORS[asset.spec.id] ?? asset.spec.colorHex });
       }
       buildChunkedInstancedMesh(shape.far!, farPaint, placed, glbGroup, chunkMgr, {
         chunkSize: CAR_CHUNK,
@@ -374,7 +375,8 @@ export function mountChunkedParkedGlbFleet(
     }
     if (loadedAny) {
       parent.add(glbGroup);
-      fallbackGroup.visible = false;
+      chunkMgr.discardInstances(fallbackGroup);
+      fallbackGroup.removeFromParent();
     }
   });
 }

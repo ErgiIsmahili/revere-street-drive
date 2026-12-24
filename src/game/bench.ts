@@ -41,6 +41,7 @@ export interface BenchHooks {
   enterOnFootAt: (x: number, z: number, heading?: number) => void;
   exitOnFoot: () => void;
   getPosition: () => { x: number; z: number; heading: number; onFoot: boolean };
+  nearestParkedCar?: () => { x: number; z: number; name: string } | null;
   boardBlueLine?: (trainIdx?: number) => boolean;
   cycleBlueLineCam?: () => string;
   exitBlueLine?: () => void;
@@ -63,6 +64,7 @@ export interface RevereBenchApi {
   setCarModel: (id: string) => void;
   enterOnFootAt: (x: number, z: number, heading?: number) => void;
   exitOnFoot: () => void;
+  nearestParkedCar: () => { x: number; z: number; name: string } | null;
   boardBlueLine: (trainIdx?: number) => boolean;
   cycleBlueLineCam: () => string;
   exitBlueLine: () => void;
@@ -86,6 +88,8 @@ export function isBenchMode(): boolean {
 
 export class BenchTelemetry {
   public readonly enabled: boolean;
+  /** Off with `?errors=0`, because asking the graphics chip about errors skews timings. */
+  public readonly looksForErrors: boolean;
   private readonly startPerfMs: number;
   private startupMs = 0;
   private firstFrameRecorded = false;
@@ -100,6 +104,7 @@ export class BenchTelemetry {
 
   constructor(startPerfMs: number) {
     this.enabled = isBenchMode();
+    this.looksForErrors = this.enabled && new URLSearchParams(window.location.search).get('errors') !== '0';
     this.startPerfMs = startPerfMs;
   }
 
@@ -129,6 +134,7 @@ export class BenchTelemetry {
       setCarModel: (id) => hooks.setCarModel?.(id),
       enterOnFootAt: (x, z, heading = 0) => hooks.enterOnFootAt(x, z, heading),
       exitOnFoot: () => hooks.exitOnFoot(),
+      nearestParkedCar: () => hooks.nearestParkedCar?.() ?? null,
       boardBlueLine: (trainIdx = 0) => hooks.boardBlueLine?.(trainIdx) ?? false,
       cycleBlueLineCam: () => hooks.cycleBlueLineCam?.() ?? 'chase',
       exitBlueLine: () => hooks.exitBlueLine?.(),
@@ -170,7 +176,7 @@ export class BenchTelemetry {
     this.lastTriangles = this.renderer.info.render.triangles;
 
     // Sample WebGL error periodically (every 30 frames) to avoid pipeline stalls
-    if (this.frameTimes.length % 30 === 1) {
+    if (this.looksForErrors && this.frameTimes.length % 30 === 1) {
       const gl = this.renderer.getContext();
       if (gl) {
         const err = gl.getError();

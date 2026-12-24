@@ -17,7 +17,7 @@ interface MassdotSignDataset {
 }
 const MASSDOT_REVERE = massdotSignsRaw as unknown as MassdotSignDataset;
 export interface BuildingColliderLookup {
-  resolveCircle(x: number, z: number, radius: number): { hit: boolean };
+  touches(x: number, z: number, radius: number): boolean;
 }
 
 export type TrafficControlState = 'go' | 'red' | 'stop_sign';
@@ -1203,7 +1203,7 @@ export function buildRevereTrafficAndSigns(
       const px = jx + alongX * sb + rightX * lat;
       const pz = jz + alongZ * sb + rightZ * lat;
       if (roadGrid.minCurbClearance(px, pz) < 0.26) continue;
-      if (collider.resolveCircle(px, pz, 0.32).hit) continue;
+      if (collider.touches(px, pz, 0.32)) continue;
       return [px, pz];
     }
     return null;
@@ -1932,7 +1932,7 @@ export function buildRevereTrafficAndSigns(
       for (const [ox, oz] of nudges) {
         if (
           roadGrid.minCurbClearance(mx + ox, mz + oz) >= 0.28 &&
-          !collider.resolveCircle(mx + ox, mz + oz, 0.34).hit
+          !collider.touches(mx + ox, mz + oz, 0.34)
         ) {
           px = mx + ox;
           pz = mz + oz;
@@ -1941,7 +1941,7 @@ export function buildRevereTrafficAndSigns(
         }
       }
       if (!found) continue;
-    } else if (collider.resolveCircle(px, pz, 0.34).hit) {
+    } else if (collider.touches(px, pz, 0.34)) {
       continue;
     }
 
@@ -1966,7 +1966,6 @@ export function buildRevereTrafficAndSigns(
     const effW = getEffectiveRoadWidth(road);
     const halfW = effW * 0.5;
     const roadY = road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075;
-    const swSpec = getRoadSidewalkSpec(road);
 
     let accumDist = 0;
     let nextCorridorMark = 36 + (rIdx % 5) * 18;
@@ -2041,7 +2040,7 @@ export function buildRevereTrafficAndSigns(
           const sz = mz + rz * sideSign * off;
           if (
             roadGrid.minCurbClearance(sx, sz) >= 0.28 &&
-            !collider.resolveCircle(sx, sz, 0.35).hit &&
+            !collider.touches(sx, sz, 0.35) &&
             isFarFrom(placedSignClusters, sx, sz, 10)
           ) {
             oneWaySignSpots.push([sx, sz]);
@@ -2069,7 +2068,7 @@ export function buildRevereTrafficAndSigns(
           const sz = mz + rz * off;
           if (
             roadGrid.minCurbClearance(sx, sz) >= 0.3 &&
-            !collider.resolveCircle(sx, sz, 0.35).hit &&
+            !collider.touches(sx, sz, 0.35) &&
             isFarFrom(placedSignClusters, sx, sz, 10)
           ) {
             corridorSignSpots.push([sx, sz]);

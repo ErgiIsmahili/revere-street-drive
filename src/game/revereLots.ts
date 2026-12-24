@@ -657,7 +657,7 @@ export function buildRevereLots(
       edgeRing(lot, i, curbs);
       if (i > 0) bedInside(lot, i, beds);
     }
-    for (const isle of lot.islands) if (!collider.resolveCircle(isle.x, isle.z, 0.8).hit) island(isle, lot, curbs, beds);
+    for (const isle of lot.islands) if (!collider.touches(isle.x, isle.z, 0.8)) island(isle, lot, curbs, beds);
 
     const total = lot.rows.reduce((n, r) => n + r.count, 0);
     // The middles of the storefront walks: people park, and accessible spaces are painted, near these
@@ -684,7 +684,7 @@ export function buildRevereLots(
       const kinds: number[] = [];
       for (let s = 0; s < row.count; s++) {
         const [x, z] = seat(s + 0.5, DEPTH / 2);
-        const blocked = collider.resolveCircle(x, z, 2.1).hit || roadGrid.minCurbClearance(x, z) < 2.2;
+        const blocked = collider.touches(x, z, 2.1) || roadGrid.minCurbClearance(x, z) < 2.2;
         const fromEnd = accessible?.row === row ? (accessible.first ? s : row.count - 1 - s) : 9;
         kinds.push(blocked ? -1 : fromEnd < 3 ? (fromEnd === 1 ? 2 : 1) : shop && rowAt % 5 === 2 && s === Math.floor(row.count / 2) ? 4 : 0);
       }
@@ -732,7 +732,7 @@ export function buildRevereLots(
           const [gx, gz] = [Math.floor(x / 34), Math.floor(z / 34)];
           let crowded = false;
           for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) crowded ||= (poleAt.get(`${gx + i},${gz + j}`) ?? []).some((p) => Math.hypot(p[0] - x, p[1] - z) < 34);
-          if (crowded || roadGrid.minCurbClearance(x, z) < 2.5 || collider.resolveCircle(x, z, 1.5).hit) continue;
+          if (crowded || roadGrid.minCurbClearance(x, z) < 2.5 || collider.touches(x, z, 1.5)) continue;
           poleAt.set(`${gx},${gz}`, [...(poleAt.get(`${gx},${gz}`) ?? []), [x, z]]);
           poles.push({ x, y: getTerrainHeight(x, z) + PAVE - 0.05, z, ry: Math.atan2(row.v[0], row.v[1]) });
         }

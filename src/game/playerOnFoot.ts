@@ -6,6 +6,7 @@ import { CameraTargetOverride } from './cameraRig';
 import { BOARD_BOUNCE, BOARD_CONTACT_GAP, solveBankShot } from './bankShot';
 import { pickLocomotion } from './locomotion';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
+import { readBest, saveChoice } from './savedChoice';
 
 const _shotStartScratch = new THREE.Vector3();
 const _shotTargetScratch = new THREE.Vector3();
@@ -471,12 +472,7 @@ export class PlayerOnFoot {
     this.audio = audio;
     this.constrainWalkPosition = constrainWalkPosition;
 
-    try {
-      const saved = Number(localStorage.getItem('revere_hoops_best') || '0');
-      if (Number.isFinite(saved) && saved > 0) this.bestScore = saved;
-    } catch {
-      // ignore storage errors
-    }
+    this.bestScore = readBest('revere_hoops_best');
 
     // Player rig (procedural fallback) upgraded automatically to realistic Ready Player Me #23 Athlete!
     this.rig = buildHooperRig(0x1d4ed8, 0xfacc15, 0xdfb088, 0x181f2b);
@@ -673,7 +669,7 @@ export class PlayerOnFoot {
     const leftZ = -Math.sin(carHeading);
     let sx = carX + leftX * 2.15;
     let sz = carZ + leftZ * 2.15;
-    if (collider.resolveCircle(sx, sz, 0.5).hit) {
+    if (collider.touches(sx, sz, 0.5)) {
       sx = carX - leftX * 2.15;
       sz = carZ - leftZ * 2.15;
     }
@@ -731,24 +727,6 @@ export class PlayerOnFoot {
     this.root.visible = visible;
   }
 
-  public teleportToCourt(court: BuiltBasketballCourt): void {
-    this.active = true;
-    this.x = court.x;
-    this.z = court.z;
-    this.y = court.y + 0.11;
-    const hoop = court.hoops[0];
-    this.heading = Math.atan2(hoop.rimPos.x - this.x, -(hoop.rimPos.z - this.z));
-    this.speed = 0;
-    this.jumpY = 0;
-    this.jumpVel = 0;
-    this.charging = false;
-    this.shotMeter = 0;
-    this.dunkAnim = null;
-    this.root.visible = true;
-    this.activeCourt = court;
-    this.giveBall();
-  }
-
   public giveBall(): void {
     if (!this.activeCourt || this.suppressBasketball) return;
     this.ballState = 'held';
@@ -758,10 +736,6 @@ export class PlayerOnFoot {
     this.ballMesh.visible = true;
     this.ballShadow.visible = true;
     this.updateMoneyBallTint();
-  }
-
-  public getMode(): BasketballMode {
-    return this.mode;
   }
 
   public setMode(newMode: BasketballMode): void {
@@ -1357,11 +1331,7 @@ export class PlayerOnFoot {
       this.addTakeover(meta.kind === 'dunk' ? 0.3 : meta.points >= 3 ? 0.28 : 0.22);
       if (this.mode === 'free' && this.score > this.bestScore) {
         this.bestScore = this.score;
-        try {
-          localStorage.setItem('revere_hoops_best', String(this.bestScore));
-        } catch {
-          // ignore
-        }
+        saveChoice('revere_hoops_best', String(this.bestScore));
       }
 
       let label = `SWISH! +${meta.points}`;
@@ -1937,11 +1907,7 @@ export class PlayerOnFoot {
         this.audio.playBuzzer();
         if (this.score > this.bestScore) {
           this.bestScore = this.score;
-          try {
-            localStorage.setItem('revere_hoops_best', String(this.bestScore));
-          } catch {
-            // ignore
-          }
+          saveChoice('revere_hoops_best', String(this.bestScore));
           this.setCallout(`🏆 NEW RECORD: ${this.score} PTS!`, '#fbbf24', 3.4);
         } else {
           this.setCallout(`FINAL: ${this.score} PTS (${this.makes}/${this.attempts})`, '#38bdf8', 3.2);

@@ -134,7 +134,7 @@ def capture_anchor(page: Any, anchor: dict[str, Any], defaults: dict[str, Any], 
             raise RuntimeError(f"Unknown landmark '{lm_id}' for anchor '{anchor['id']}'.")
 
     wait_frames(page, max(1, warmup))
-    page.screenshot(path=str(out_path))
+    page.screenshot(path=str(out_path), timeout=240_000)
 
 
 def parse_args() -> argparse.Namespace:
@@ -227,6 +227,7 @@ def main() -> int:
             browser = p.chromium.launch(**launch_kwargs)
             context = browser.new_context(viewport=viewport, device_scale_factor=1)
             page = context.new_page()
+            page.set_default_timeout(240_000)
             page.on("pageerror", lambda e: console_errors.append(str(e)))
             page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
 

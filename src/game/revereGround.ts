@@ -321,7 +321,7 @@ export class StreetEdges {
   /** Lawn sloping up to the outer edge of a sidewalk or curb between two points, at heights h0 and h1. */
   public yard(x0: number, z0: number, x1: number, z1: number, nx: number, nz: number, h0: number, h1: number, road: number): void {
     const [mx, mz] = [(x0 + x1) / 2 + nx * 0.35, (z0 + z1) / 2 + nz * 0.35];
-    if (Math.max(h0, h1) < 0.09 || isPavedYard(mx, mz) || this.collider.resolveCircle(mx, mz, 0.3).hit) return;
+    if (Math.max(h0, h1) < 0.09 || isPavedYard(mx, mz) || this.collider.touches(mx, mz, 0.3)) return;
     if (this.roadGrid.minOtherRoadClearance(mx + nx * 0.4, mz + nz * 0.4, road) < 0.25) return;
     const pts: [number, number, number][] = [
       [x0, getTerrainHeight(x0, z0) + h0 - 0.025, z0],
@@ -336,7 +336,7 @@ export class StreetEdges {
   /** Ragged gravel edge where the pavement just stops. `s` is the distance along the street. */
   public shoulder(x0: number, z0: number, x1: number, z1: number, nx: number, nz: number, roadY: number, s: number, road: number): void {
     const [mx, mz] = [(x0 + x1) / 2 + nx * 0.4, (z0 + z1) / 2 + nz * 0.4];
-    if (isOceanCoordinate(mx, mz) || this.roadGrid.minOtherRoadClearance(mx, mz, road) < 0.3 || this.collider.resolveCircle(mx, mz, 0.1).hit) return;
+    if (isOceanCoordinate(mx, mz) || this.roadGrid.minOtherRoadClearance(mx, mz, road) < 0.3 || this.collider.touches(mx, mz, 0.1)) return;
     const len = Math.hypot(x1 - x0, z1 - z0);
     const y = (x: number, z: number, h: number): [number, number, number] => [x, getTerrainHeight(x, z) + h, z];
     this.strip(
