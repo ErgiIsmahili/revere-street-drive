@@ -37,6 +37,7 @@ import {
 } from './game/quality';
 import { assetManager } from './game/assetManager';
 import { markGameStarted } from './game/startup';
+import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
 
 type GameMode = 'roam' | 'run';
@@ -155,6 +156,14 @@ async function bootstrap(): Promise<void> {
     loadingStatus.textContent = msg;
   };
 
+  startPhoneMode();
+  if (keepsCrashing()) {
+    await new Promise<void>((resolve) => {
+      setProgress(0, 'Revere is a big city, and this phone ran out of memory. Close other tabs, then tap here to try again.');
+      loadingOverlay.addEventListener('click', () => resolve(), { once: true });
+    });
+  }
+
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({
@@ -169,7 +178,7 @@ async function bootstrap(): Promise<void> {
   }
 
   let contextLost = false;
-  let currentQuality: QualityLevel = detectInitialQuality(isTouchDevice);
+  let currentQuality: QualityLevel = isLightMode() ? 'low' : detectInitialQuality(isTouchDevice);
 
   const getViewportSize = () => {
     const rect = canvas.getBoundingClientRect();
@@ -334,6 +343,8 @@ async function bootstrap(): Promise<void> {
   });
   scene.add(world.group);
 
+  packShapes(world.group);
+
   const car = new CarController(scene);
   car.teleport(startStop.x, startStop.z, startStop.heading);
   world.update(0, 0, startStop.x, startStop.z);
@@ -341,7 +352,7 @@ async function bootstrap(): Promise<void> {
   const traffic = new TrafficSystem(scene);
   const livingWorld = new LivingWorldSystem(scene);
   const weather = new WeatherSystem(scene);
-  const npcs = new NpcSystem(scene, isTouchDevice ? 58 : 80, world.getWalkSurfaceY);
+  const npcs = new NpcSystem(scene, isLightMode() ? 14 : isPhoneMode() ? 30 : isTouchDevice ? 58 : 80, world.getWalkSurfaceY);
   npcs.initAround(startStop.x, startStop.z);
   const minimap = new MinimapRenderer(
     document.getElementById('minimap-canvas') as HTMLCanvasElement
@@ -492,7 +503,7 @@ async function bootstrap(): Promise<void> {
     // Use real 360° Poly Haven Day HDRI for crisp daytime sky & IBL reflections;
     // Keep our cinematic physical Rayleigh/Mie volumetric Sky Dome + PMREM for Golden Hour & Night
     // (eliminates washed-out overcast golden.hdr and giant blurry Manhattan skyscraper night.hdr!)
-    if (p.useHdriBackground && !isRain) {
+    if (p.useHdriBackground && !isRain && !isLightMode()) {
       loadCoastalHdri(t, pmrem, (envRT, bgTex) => {
         if (timeOfDay !== t || currentWeather === 'rain') return;
         currentEnvRT = envRT;
@@ -1044,6 +1055,7 @@ async function bootstrap(): Promise<void> {
       const q = btn.getAttribute('data-quality');
       if (isQualityLevel(q)) {
         applyQuality(q);
+        forgetCrashes();
         showToast(`Graphics Quality: ${QUALITY_PRESETS[q].label}`, 1.6);
       }
     });
@@ -1068,6 +1080,7 @@ async function bootstrap(): Promise<void> {
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     contextLost = true;
+    noteGraphicsCrash();
     disposeComposer();
     showToast('Graphics context paused — recovering in Low mode…', 4.0);
     if (currentQuality !== 'low') {
@@ -1194,7 +1207,9 @@ async function bootstrap(): Promise<void> {
     topbar.classList.remove('hidden');
     bottomHud.classList.remove('hidden');
     showToast(
-      isTouchDevice
+      isLightMode()
+        ? 'Light mode: the last visit ran out of memory. Pick a Graphics Quality in Garage to go back.'
+        : isTouchDevice
         ? 'Revere Beach Blvd · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Point of Pines or Beach St!'
         : 'Welcome to Street Level · Revere! Try Jump ▾ to Point of Pines or Shift for Nitro',
       3.8
@@ -1868,6 +1883,7 @@ async function bootstrap(): Promise<void> {
 
   requestAnimationFrame(tick);
   requestAnimationFrame(markGameStarted); // runs right after the first frame is drawn
+  phoneModeReady();
 }
 
 bootstrap().catch((err) => {

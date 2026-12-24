@@ -126,6 +126,12 @@ export class SpatialChunkManager {
     this.forceRefresh = true;
   }
 
+  /** Stops managing an object that has been removed from the city. */
+  public unregister(object: THREE.Object3D): void {
+    const i = this.entries.findIndex((e) => e.object === object);
+    if (i >= 0) this.entries.splice(i, 1);
+  }
+
   /**
    * Registers each direct child of a group using its world-space bounding box center/radius.
    */

@@ -1,3 +1,4 @@
+import { isPhoneMode } from './phoneMode';
 import * as THREE from 'three';
 import { getTerrainHeight } from '../data/elevation';
 import { getDistrictName, type BuildingData } from '../data/revereCity';
@@ -1968,6 +1969,8 @@ interface Tile {
   /** What the site said while planning, in order. Later passes read it back, so a house comes out the same whenever it is drawn. */
   answers: Float64Array;
   todo: Set<Part>;
+  /** What has been drawn, kept on phones so far-off tiles can be forgotten again. */
+  meshes: Partial<Record<Part, THREE.Mesh[]>>;
 }
 
 interface Job {
@@ -2001,16 +2004,43 @@ export class HouseStream {
   /** Call every frame with the point the city is drawn around. */
   public update(x: number, z: number): void {
     const jumped = !(Math.hypot(x - this.x, z - this.z) < JUMP);
+    if (jumped) this.forgetFar(x, z);
     [this.x, this.z] = [x, z];
     if (this.instant) this.run(Infinity, Infinity);
     else if (jumped) this.run(Infinity, JUMP_NEAR);
     else if (!this.settled()) this.run(4, Infinity);
+    else if (Math.hypot(x - this.lastSweep[0], z - this.lastSweep[1]) > 240 || Number.isNaN(this.lastSweep[0])) this.forgetFar(x, z);
   }
 
   /** Draws everything in view of a point, pausing so the page stays responsive. */
   public async fill(x: number, z: number, pause: () => Promise<void>): Promise<void> {
     [this.x, this.z] = [x, z];
     while (!this.run(120, Infinity)) await pause();
+  }
+
+  private lastSweep = [Number.NaN, Number.NaN];
+
+  /** Phones cannot hold the whole city, so houses well out of view are dropped and drawn again on return. */
+  private forgetFar(x: number, z: number): void {
+    if (!isPhoneMode()) return;
+    this.lastSweep = [x, z];
+    const scale = this.chunkMgr.getViewScale();
+    for (const tile of this.tiles) {
+      if (this.job?.tile === tile) continue;
+      const d = Math.hypot(tile.cx - x, tile.cz - z);
+      for (const part of PARTS) {
+        const meshes = tile.meshes[part];
+        if (!meshes || d < PART_DIST[part] * scale + TILE_RADIUS + AHEAD + 240) continue;
+        for (const mesh of meshes) {
+          this.parent.remove(mesh);
+          this.chunkMgr.unregister(mesh);
+          mesh.geometry.dispose();
+        }
+        delete tile.meshes[part];
+        tile.todo.add(part);
+      }
+    }
+    this.idle = null;
   }
 
   private settled(): boolean {
@@ -2072,10 +2102,11 @@ export class HouseStream {
       mesh.receiveShadow = true;
       mesh.visible = false; // the chunk manager shows it on its next pass
       this.parent.add(mesh);
+      if (isPhoneMode()) (tile.meshes[part] ??= []).push(mesh);
       this.chunkMgr.register(mesh, tile.cx, tile.cz, TILE_RADIUS, PART_DIST[part], part === 'shell' ? 150 : 60);
       yield;
     }
-    if (!tile.todo.size) {
+    if (!tile.todo.size && !isPhoneMode()) {
       tile.list = [];
       tile.answers = new Float64Array(0);
     }
@@ -2160,7 +2191,7 @@ export async function buildRevereHouses(
     };
     for (const b of list) drawOne(planner, b, listen, inBlocks, blocks?.draw);
     const [tx, tz] = key.split(',').map(Number);
-    planned.push({ cx: (tx + 0.5) * TILE, cz: (tz + 0.5) * TILE, list, answers: Float64Array.from(heard), todo: new Set(PARTS) });
+    planned.push({ cx: (tx + 0.5) * TILE, cz: (tz + 0.5) * TILE, list, answers: Float64Array.from(heard), todo: new Set(PARTS), meshes: {} });
     if (performance.now() - since > 120) {
       await pause();
       since = performance.now();

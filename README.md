@@ -12,6 +12,7 @@ A 100% free, zero-API-call 3D coastal driving game set in **Revere, Massachusett
 
 ## Controls
 - **Phone / Touch:** Multi-touch thumb pedals (`◀` / `▶` steer, `GAS`, `REV`, `Drift`, `Boost`, `Horn`, `Reset`), `Cam`, `Jump ▾`, `Garage`, `Roam / Race`.
+- **Phones and tablets** run in phone mode (`src/game/phoneMode.ts`): smaller pictures, models loaded one at a time, far houses dropped. Add `?phone=1` to try it on a computer.
 - **Desktop:** `W A S D` / Arrow keys to drive, `Space` drift, `Shift` boost, `C` camera, `T` time of day, `M` map surface, `H` horn, `R` reset, `G` driving feel.
 - **Easy Cruise (default driving feel):** let go of the steering and the car follows the street, slowing for bends. Tap left / right to change lanes, hold to take the next street on that side, `Space` to drift. `G` or the Garage menu switches to the original handling. Tuning lives in `EASY_TUNING` in `src/game/easyDriving.ts`; run `npm run verify:driving` after changing it.
 
