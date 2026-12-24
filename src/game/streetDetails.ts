@@ -24,6 +24,7 @@ import {
   getTerrainPitchRoll,
 } from '../data/elevation';
 import { isHeroLandmarkFootprint } from './heroLandmarks';
+import { hasStreetDetail } from './streetRegions';
 
 export interface StreetDetailsController {
   setTimeOfDay: (time: 'day' | 'golden' | 'night') => void;
@@ -317,6 +318,7 @@ export function buildRevereStreetDetails(
         const isBeach = lx >= getCoastXAtZ(lz) - 115 && lz >= -1650 && lz <= 1650;
         if (
           !isBeach &&
+          !hasStreetDetail(lx, lz) &&
           roadGrid.minCurbClearance(lx, lz) >= 0.65 &&
           !collider.resolveCircle(lx, lz, 0.6).hit
         ) {

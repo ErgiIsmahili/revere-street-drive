@@ -1,3 +1,4 @@
+import { hasStreetDetail } from './streetRegions';
 import * as THREE from 'three';
 import {
   REVERE_CITY,
@@ -327,7 +328,7 @@ function createPavementMarkingAtlas(): THREE.CanvasTexture {
 // 2. MUTCD MASSACHUSETTS REGULATORY & ROUTE SIGN ATLAS (1024x1280, 4x5 = 20)
 // ---------------------------------------------------------------------------
 const SIGN_COLS = 4;
-const SIGN_ROWS = 5;
+const SIGN_ROWS = 6;
 
 const SIGN_STOP = 0;
 const SIGN_ALL_WAY = 1;
@@ -349,6 +350,7 @@ const SIGN_MA_107 = 16;
 const SIGN_MA_145 = 17;
 const SIGN_KEEP_RIGHT = 18;
 const SIGN_NO_PARKING = 19;
+const SIGN_DEAD_END = 20;
 
 function signUV(slot: number): [number, number, number, number] {
   const col = slot % SIGN_COLS;
@@ -385,9 +387,9 @@ function roundRectPath(
 function createMutcdSignAtlas(): THREE.CanvasTexture {
   const S = 256;
   const W = 1024;
-  const H = 1024;
+  const H = 1230;
   const cellW = W / SIGN_COLS; // 256
-  const cellH = H / SIGN_ROWS; // 204.8
+  const cellH = H / SIGN_ROWS; // 205
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -727,6 +729,27 @@ function createMutcdSignAtlas(): THREE.CanvasTexture {
     c.fillRect(74, 206, 108, 7);
   });
 
+  // 20: DEAD END (W14-1)
+  cell(SIGN_DEAD_END, (c) => {
+    c.save();
+    c.translate(128, 128);
+    c.rotate(Math.PI / 4);
+    roundRectPath(c, -84, -84, 168, 168, 14);
+    c.fillStyle = '#facc15';
+    c.fill();
+    roundRectPath(c, -76, -76, 152, 152, 9);
+    c.strokeStyle = '#111418';
+    c.lineWidth = 5;
+    c.stroke();
+    c.restore();
+    c.fillStyle = '#111418';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = '900 50px "Arial Narrow", Arial, sans-serif';
+    c.fillText('DEAD', 128, 104);
+    c.fillText('END', 128, 154);
+  });
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -734,78 +757,77 @@ function createMutcdSignAtlas(): THREE.CanvasTexture {
 }
 
 // ---------------------------------------------------------------------------
-// 3. REAL REVERE GREEN STREET-NAME BLADE ATLAS (2048x1024, 8 cols x 32 rows)
+// 3. STREET-NAME SIGNS: city blue with the round seal at the left, as in the city's photo of Charger St
 // ---------------------------------------------------------------------------
-const BLADE_COLS = 8;
-const BLADE_ROWS = 32;
-const MAX_STREET_BLADES = BLADE_COLS * BLADE_ROWS; // 256 real Revere street names!
+const BLADE_COLS = 10;
+const BLADE_ROWS = 60;
+const MAX_STREET_BLADES = BLADE_COLS * BLADE_ROWS; // room for all 583 street names
 
 function abbreviateStreetName(name: string): string {
   return name
     .trim()
-    .toUpperCase()
-    .replace(/\bBOULEVARD\b/g, 'BLVD')
-    .replace(/\bPARKWAY\b/g, 'PKWY')
-    .replace(/\bAVENUE\b/g, 'AVE')
-    .replace(/\bSTREET\b/g, 'ST')
-    .replace(/\bHIGHWAY\b/g, 'HWY')
-    .replace(/\bROAD\b/g, 'RD')
-    .replace(/\bDRIVE\b/g, 'DR')
-    .replace(/\bSQUARE\b/g, 'SQ')
-    .replace(/\bCIRCLE\b/g, 'CIR')
-    .replace(/\bPLACE\b/g, 'PL')
-    .replace(/\bTERRACE\b/g, 'TER')
-    .replace(/\bCOURT\b/g, 'CT')
-    .replace(/\bTURNPIKE\b/g, 'TPKE')
-    .replace(/\bEXPRESSWAY\b/g, 'EXPY');
+    .replace(/\bBoulevard\b/g, 'Blvd')
+    .replace(/\bParkway\b/g, 'Pkwy')
+    .replace(/\bAvenue\b/g, 'Ave')
+    .replace(/\bStreet\b/g, 'St')
+    .replace(/\bHighway\b/g, 'Hwy')
+    .replace(/\bRoad\b/g, 'Rd')
+    .replace(/\bDrive\b/g, 'Dr')
+    .replace(/\bSquare\b/g, 'Sq')
+    .replace(/\bCircle\b/g, 'Cir')
+    .replace(/\bPlace\b/g, 'Pl')
+    .replace(/\bLane\b/g, 'Ln')
+    .replace(/\bTerrace\b/g, 'Ter')
+    .replace(/\bCourt\b/g, 'Ct')
+    .replace(/\bTurnpike\b/g, 'Tpke')
+    .replace(/\bExpressway\b/g, 'Expy');
 }
 
 function createStreetBladeAtlas(names: string[]): {
   tex: THREE.CanvasTexture;
   slotByKey: Map<string, number>;
 } {
-  const W = 1024;
-  const H = 1024;
-  const cw = W / BLADE_COLS; // 128
-  const ch = H / BLADE_ROWS; // 32
+  const W = 2048;
+  const H = 2048;
+  const cw = W / BLADE_COLS;
+  const ch = H / BLADE_ROWS;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#006747';
+  ctx.fillStyle = '#2b62b4';
   ctx.fillRect(0, 0, W, H);
 
   const slotByKey = new Map<string, number>();
-  const unique = names.slice(0, MAX_STREET_BLADES);
-
-  unique.forEach((rawName, idx) => {
+  names.slice(0, MAX_STREET_BLADES).forEach((rawName, idx) => {
     slotByKey.set(rawName, idx);
-    const col = idx % BLADE_COLS;
-    const row = Math.floor(idx / BLADE_COLS);
-    const ox = col * cw;
-    const oy = row * ch;
+    const ox = (idx % BLADE_COLS) * cw;
+    const oy = Math.floor(idx / BLADE_COLS) * ch;
+    ctx.strokeStyle = '#eef3fa';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(ox + 2.5, oy + 2.5, cw - 5, ch - 5);
+    // Plain stand-in for the city seal
+    const [sx, sy, sr] = [ox + 18, oy + ch / 2, 10.5];
+    ctx.fillStyle = '#e9dfc6';
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#6b5236';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr * 0.66, 0, Math.PI * 2);
+    ctx.stroke();
 
-    // Classic Massachusetts MUTCD green background (#006747) + crisp white inner border
-    ctx.fillStyle = '#006747';
-    ctx.fillRect(ox + 1, oy + 1, cw - 2, ch - 2);
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(ox + 3, oy + 3, cw - 6, ch - 6);
-
-    const label = abbreviateStreetName(rawName);
-    let fontSize = 15;
-    if (label.length > 16) fontSize = 11;
-    else if (label.length > 12) fontSize = 13;
     ctx.fillStyle = '#ffffff';
-    ctx.font = `800 ${fontSize}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`;
+    ctx.font = '700 24px "Arial Narrow", "Helvetica Neue", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, ox + cw * 0.5, oy + ch * 0.54, cw - 12);
+    ctx.fillText(abbreviateStreetName(rawName), ox + 32 + (cw - 38) / 2, oy + ch * 0.54, cw - 42);
   });
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return { tex, slotByKey };
 }
 
@@ -1021,7 +1043,7 @@ export function buildRevereTrafficAndSigns(
     }
   }
 
-  // Sort top 256 Revere street names for the real street-name blade atlas
+  // Every street name gets a sign, busiest streets first
   const topStreetNames = [...nameCounts.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, MAX_STREET_BLADES)
@@ -1297,6 +1319,18 @@ export function buildRevereTrafficAndSigns(
           );
         }
       }
+    }
+  };
+
+  /** A plain post with two crossed street names. */
+  const addNamePost = (px: number, pz: number, dirX: number, dirZ: number, facing: string, along: string): void => {
+    const baseY = getTerrainHeight(px, pz) + SIDEWALK_HEIGHT - 0.1;
+    signPosts.push({ x: px, y: baseY + 1.5, z: pz, h: 3.0, r: 0.036 });
+    for (const [name, nx, nz, y] of [[facing, dirX, dirZ, 2.72], [along, -dirZ, dirX, 2.95]] as [string, number, number, number][]) {
+      const slot = bladeSlots.get(name);
+      if (slot === undefined) continue;
+      const [u0, v0, u1, v1] = bladeUV(slot);
+      pushVerticalSignQuad(bladeBuf, px, baseY + y, pz, nx, nz, 1.12, 0.21, u0, v0, u1, v1, true);
     }
   };
 
@@ -1784,7 +1818,8 @@ export function buildRevereTrafficAndSigns(
         const crossName = sortedNames.find((n) => n !== leg.roadName);
         const blades: [string, string?] | undefined =
           !placedCornerBlade && leg.roadName
-            ? [leg.roadName, crossName]
+            ? // A name sign runs along the street it names, so the one facing this approach names the cross street
+              crossName ? [crossName, leg.roadName] : [leg.roadName]
             : undefined;
         if (blades) placedCornerBlade = true;
 
@@ -1829,6 +1864,50 @@ export function buildRevereTrafficAndSigns(
             leg.hasSidewalk ? SIDEWALK_HEIGHT : 0.08
           );
         }
+      }
+    }
+
+    // Corners without a stop sign get a post with both street names
+    if (!placedCornerBlade && distinctNames.size >= 2 && hasStreetDetail(node.x, node.z)) {
+      for (const leg of legs) {
+        const crossName = sortedNames.find((n) => n !== leg.roadName);
+        if (!leg.roadName || !crossName) continue;
+        const spot = findSafeCurbSpot(node.x, node.z, leg.dirX, leg.dirZ, leg.dirZ, -leg.dirX, maxCrossHalfW + 1.3, leg.halfW + 0.65);
+        if (!spot || !isFarFrom(placedSignClusters, spot[0], spot[1], 4)) continue;
+        placedSignClusters.push(spot);
+        addNamePost(spot[0], spot[1], leg.dirX, leg.dirZ, crossName, leg.roadName);
+        break;
+      }
+    }
+  }
+
+  // 2A. Dead End signs at the open end of streets that stop
+  {
+    const touching = new Map<string, number>();
+    const at = (p: number[]): string => `${Math.round(p[0] / 3)},${Math.round(p[1] / 3)}`;
+    for (const r of REVERE_CITY.roads) for (const p of r.p) touching.set(at(p), (touching.get(at(p)) ?? 0) + 1);
+    const lone = (p: number[]): boolean => {
+      let n = 0;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += touching.get(`${Math.round(p[0] / 3) + i},${Math.round(p[1] / 3) + j}`) ?? 0;
+      return n <= 1;
+    };
+    const { worldW, worldD } = REVERE_CITY.meta;
+    for (const r of REVERE_CITY.roads) {
+      if (r.t !== 2 || !(r.n ?? '').trim() || r.p.length < 2) continue;
+      for (const p of [r.p, [...r.p].reverse()]) {
+        const end = p[p.length - 1];
+        if (!lone(end) || lone(p[0]) || Math.abs(end[0]) > worldW / 2 - 60 || Math.abs(end[1]) > worldD / 2 - 60) continue;
+        if (p.slice(1, -1).some((q) => (touching.get(at(q)) ?? 0) > 1)) continue;
+        const len = Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]);
+        const total = p.reduce((a, q, i) => (i ? a + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0);
+        if (total < 35 || len < 1) continue;
+        const [ux, uz] = [(p[1][0] - p[0][0]) / len, (p[1][1] - p[0][1]) / len];
+        if (!hasStreetDetail(p[0][0], p[0][1])) continue;
+        // On the right as you turn in, facing you
+        const spot = findSafeCurbSpot(p[0][0], p[0][1], ux, uz, -uz, ux, 15, getEffectiveRoadWidth(r) / 2 + 0.7);
+        if (!spot || !isFarFrom(placedSignClusters, spot[0], spot[1], 5)) continue;
+        placedSignClusters.push(spot);
+        addPostSign(spot[0], spot[1], -ux, -uz, SIGN_DEAD_END, 0.86, 0.86);
       }
     }
   }

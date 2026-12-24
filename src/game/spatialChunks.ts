@@ -46,6 +46,8 @@ export interface ChunkEntry {
   cz: number;
   radius: number;
   maxDist: number;
+  /** Hidden closer than this, for the distant version of something drawn in detail nearby. */
+  minDist: number;
   shadowDist: number;
   shadowMeshes: THREE.Mesh[];
   lastShadowOn: boolean;
@@ -95,7 +97,8 @@ export class SpatialChunkManager {
     cz: number,
     radius: number,
     maxDist: number,
-    shadowDist = 0
+    shadowDist = 0,
+    minDist = -1
   ): void {
     const shadowMeshes: THREE.Mesh[] = [];
     if (shadowDist > 0) {
@@ -111,6 +114,7 @@ export class SpatialChunkManager {
       cz,
       radius,
       maxDist,
+      minDist,
       shadowDist,
       shadowMeshes,
       lastShadowOn: true,
@@ -156,7 +160,8 @@ export class SpatialChunkManager {
       const dz = e.cz - focusZ;
       const distSq = dx * dx + dz * dz;
       const visR = e.maxDist * vScale + e.radius;
-      const visible = distSq <= visR * visR;
+      const hideR = e.minDist >= 0 ? e.minDist * vScale + e.radius : 0;
+      const visible = distSq <= visR * visR && (hideR === 0 || distSq > hideR * hideR);
       e.object.visible = visible;
 
       if (visible && e.shadowMeshes.length > 0) {
@@ -187,6 +192,7 @@ export function buildChunkedInstancedMesh(
   options: {
     chunkSize?: number;
     maxDist: number;
+    minDist?: number;
     shadowDist?: number;
     castShadow?: boolean;
     receiveShadow?: boolean;
@@ -242,7 +248,8 @@ export function buildChunkedInstancedMesh(
       cz,
       halfDiag,
       options.maxDist,
-      options.castShadow ? (options.shadowDist ?? 125) : 0
+      options.castShadow ? (options.shadowDist ?? 125) : 0,
+      options.minDist
     );
     created.push(inst);
   }

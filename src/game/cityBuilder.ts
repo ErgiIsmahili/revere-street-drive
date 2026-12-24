@@ -46,6 +46,9 @@ import {
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
+import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
+import { hasStreetDetail, isRebuiltDistrict } from './streetRegions';
+import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
 import { buildRevereHouses, drivewayCars, houseShrubs, isHouse, isPavedYard } from './revereHouses';
 import {
   buildRevereHeroLandmarks,
@@ -3050,6 +3053,7 @@ function buildStreetProps(
   chunkMgr: SpatialChunkManager
 ): void {
   const hydrantSpots: [number, number][] = [];
+  const sideStreetHydrants: [number, number][] = [];
 
   for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
     const road = REVERE_CITY.roads[rIdx];
@@ -3076,8 +3080,28 @@ function buildStreetProps(
         if (collider.resolveCircle(hx, hz, 0.5).hit) continue;
         hydrantSpots.push([hx, hz]);
       }
+    } else if (road.t === 2) {
+      // Side streets: about one per block
+      let until = 38;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, az, bx, bz] = [pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]];
+        const len = Math.hypot(bx - ax, bz - az);
+        while (until < len) {
+          const [ux, uz] = [(bx - ax) / len, (bz - az) / len];
+          const side = (rIdx + Math.round(until)) % 2 ? 1 : -1;
+          const hx = ax + ux * until - uz * (halfW + 0.5) * side;
+          const hz = az + uz * until + ux * (halfW + 0.5) * side;
+          until += 6;
+          if (!hasStreetDetail(hx, hz) || roadGrid.minCurbClearance(hx, hz) < 0.3 || collider.resolveCircle(hx, hz, 0.5).hit) continue;
+          sideStreetHydrants.push([hx, hz]);
+          until += 110;
+        }
+        until -= len;
+      }
     }
   }
+
+  buildSideStreetHydrants(parent, chunkMgr, sideStreetHydrants);
 
   if (hydrantSpots.length > 0) {
     const hydrantFallback = new THREE.Group();
@@ -4032,7 +4056,7 @@ function buildStreetlights(
               lx >= getCoastXAtZ(lz) - 115 && lz >= -1650 && lz <= 1650;
             if (isRevereBeachPromenade) {
               beachLampPositions.push([lx, lz, armRotY]);
-            } else {
+            } else if (!(hasWoodenPoles(road) && hasStreetDetail(lx, lz))) {
               arterialLampPositions.push([lx, lz, armRotY]);
             }
           }
@@ -4065,6 +4089,7 @@ function buildStreetlights(
           const isBeach = lx >= getCoastXAtZ(lz) - 115 && lz >= -1650 && lz <= 1650;
           if (
             !isBeach &&
+            !hasStreetDetail(lx, lz) &&
             roadGrid.minCurbClearance(lx, lz) >= 0.65 &&
             !collider.resolveCircle(lx, lz, 0.6).hit
           ) {
@@ -4078,6 +4103,8 @@ function buildStreetlights(
       }
     }
   }
+
+  const { lights: woodenPoleLights } = buildUtilityPoles(parent, hasStreetDetail, roadGrid, collider, chunkMgr, lampGlowMaterial);
 
   const lampPoolMat = new THREE.MeshBasicMaterial({
     map: createRadialGradientTexture(
@@ -4271,7 +4298,7 @@ function buildStreetlights(
   }
 
   // Soft warm night road-surface light pools under arterial & coastal streetlights
-  const poolTargets = [...arterialLampPositions, ...beachLampPositions];
+  const poolTargets = [...arterialLampPositions, ...beachLampPositions, ...woodenPoleLights];
   if (poolTargets.length > 0) {
     const poolGeom = new THREE.PlaneGeometry(14.5, 14.5);
     poolGeom.rotateX(-Math.PI / 2);
@@ -4281,10 +4308,14 @@ function buildStreetlights(
       poolTargets.map(([x, z, ang]) => {
         const px = x + Math.sin(ang) * 2.2;
         const pz = z + Math.cos(ang) * 2.2;
+        // Lie on the slope of the street, or half the glow ends up under the road
+        const { pitch, roll } = getTerrainPitchRoll(px, pz, 0, 4.5);
         return {
           x: px,
-          y: getTerrainHeight(px, pz) + 0.22,
+          y: getTerrainHeight(px, pz) + 0.24,
           z: pz,
+          rx: pitch,
+          rz: -roll,
         };
       }),
       parent,
@@ -4556,6 +4587,14 @@ function buildParkTrees(
         understoryBushes.push([bx, bz, 0.9 + rand() * 0.45]);
       }
     }
+  }
+
+  // Rebuilt neighborhoods use the state's canopy map instead of evenly spaced trees
+  buildMappedTrees(parent, chunkMgr, windTimeUniform, mappedTrees(isRebuiltDistrict));
+  for (const list of [spots, understoryBushes]) {
+    let kept = 0;
+    for (const s of list) if (!hasStreetDetail(s[0], s[1])) list[kept++] = s;
+    list.length = kept;
   }
 
   if (spots.length === 0) return;
@@ -6292,6 +6331,7 @@ export async function buildRevereWorld(
 
   const setTimeAtmosphere = (time: TimeOfDay) => {
     activeTimeOfDay = time;
+    leafGlow.value = time === 'night' ? 0.04 : time === 'golden' ? 0.7 : 1;
     streetDetails.setTimeOfDay(time);
     heroLandmarks.setTimeOfDay(time);
     blueLine.setTimeOfDay(time);
