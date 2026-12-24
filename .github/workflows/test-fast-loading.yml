@@ -1,0 +1,46 @@
+name: Test fast loading (temporary)
+on:
+  push:
+    branches: [test/fast-loading]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: new, fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with: { path: cur, ref: main, fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pip install playwright pillow && google-chrome --version
+      - name: Install and build both versions
+        run: |
+          for v in cur new; do (cd $v && npm install --no-audit --no-fund && npm run build | tail -4); done
+      - name: Type check
+        run: cd new && npx tsc --noEmit && echo "RESULT tsc PASS"
+      - name: City check
+        if: always()
+        run: cd new && npm run -s verify:city && echo "RESULT verify:city PASS"
+      - name: Pictures, current version twice
+        if: always()
+        run: |
+          mkdir -p out/cur out/again out/new
+          cd cur && (python3 scripts/golden-check.py || true) && cp tests/golden-actual/*.png ../out/cur/
+          (python3 scripts/golden-check.py || true) && cp tests/golden-actual/*.png ../out/again/
+      - name: Pictures, new version against the saved ones
+        if: always()
+        run: cd new && (python3 scripts/golden-check.py && echo "RESULT verify:visual PASS" || echo "RESULT verify:visual FAIL"); cp tests/golden-actual/*.png ../out/new/
+      - name: Pictures, new version against the current one
+        if: always()
+        run: python3 new/.ci/compare.py new out/cur out/new out/again && echo "RESULT compare PASS"
+      - name: Play both versions
+        if: always()
+        run: |
+          python3 new/.ci/play.py cur/dist out/play current || true
+          python3 new/.ci/play.py new/dist out/play new && echo "RESULT play PASS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: out }
