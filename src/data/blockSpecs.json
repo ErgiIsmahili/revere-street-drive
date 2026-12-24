@@ -11,6 +11,10 @@
 {"at":[-154.4,1242.6],"kind":"modern","floors":5,"wall":"#d3d6d8","wall2":"#6b7075"},
 {"at":[-103.4,1222.6],"kind":"garden","floors":12,"wall":"#a98a70","balconies":false},
 {"at":[-255.1,1117.8],"kind":"walkup","floors":4,"siding":true,"wall":"#a4555a","trim":"#efe2bf","cornice":"#efe2bf","bays":true},
-{"at":[-202.4,1237.8],"kind":"strip","wall":"#ece9e2","siding":true,"sign":"#2b2d31","awning":"#2b2d31"}
+{"at":[-202.4,1237.8],"kind":"strip","wall":"#ece9e2","siding":true,"sign":"#2b2d31","awning":"#2b2d31"},
+{"at":[-1445.1,1194.2],"kind":"strip","floors":1,"wall":"#8f6455","sign":"#2b2d31","cornice":"#9a9186"},
+{"at":[-1427.6,1154.4],"kind":"strip","floors":1,"wall":"#7f5a4c","sign":"#34464a","cornice":"#8b8378"},
+{"at":[-1448.6,1087.4],"kind":"strip","floors":1,"wall":"#a2a4a3","sign":"#2b2d31","cornice":"#ecebe6"},
+{"at":[-1473.4,1136.2],"kind":"strip","floors":1,"wall":"#a3aaa4","sign":"#8c2f2f","cornice":"#efeee9"}
 ]
 }

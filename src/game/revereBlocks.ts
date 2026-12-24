@@ -69,16 +69,16 @@ const dark = rgb('#2b2e32');
 const shoppingStreets = REVERE_CITY.roads.filter((r) => r.n === 'Shirley Avenue' || r.n === 'Broadway');
 
 /** True when a wall looks onto a shopping street from the sidewalk. */
-function facesShops(w: Wall): boolean {
+function facesShops(w: Wall): string | undefined {
   const [x, z] = [w.cx + w.nx * 4, w.cz + w.nz * 4];
-  return shoppingStreets.some((r) => r.p.some((b, i) => {
+  return shoppingStreets.find((r) => r.p.some((b, i) => {
     if (!i || (r.n === 'Broadway' && (b[1] < 850 || b[1] > 1700))) return false;
     const a = r.p[i - 1];
     const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
     const [ex, ez] = [a[0] + dx * t - x, a[1] + dz * t - z];
     return Math.hypot(ex, ez) < r.w / 2 + 3 && ex * w.nx + ez * w.nz > 0;
-  }));
+  }))?.n;
 }
 
 const photoFor = (b: BuildingData): BlockSpec | undefined => b.ob && photoBlocks.find((s) => (s.at[0] - b.ob![0]) ** 2 + (s.at[1] - b.ob![1]) ** 2 < 4);
@@ -100,21 +100,22 @@ export function isBlock(b: BuildingData): boolean {
   }
   // Homes the records list as shops with flats or as apartment buildings too tall for a house
   if (b.br || b.n || b.bk || !code) return false;
-  return (b.a === 2 || b.a === 3 || b.a === 4 || b.a === 7) && (code[0] === 'M' || (code[0] === 'G' && parseInt(code.slice(1), 10) >= 4));
+  return (b.a === 2 || b.a === 3 || b.a === 4 || b.a === 7) && ('MK'.includes(code[0]) || (code[0] === 'G' && parseInt(code.slice(1), 10) >= 4));
 }
 
-function lookOf(b: BuildingData, downtown: boolean, R: () => number): Look {
+function lookOf(b: BuildingData, downtown: string | undefined, R: () => number): Look {
   const photo = photoFor(b);
   const code = recordFor(b);
   const long = Math.max(b.ob![4], b.ob![5]) * 2;
   const short = Math.min(b.ob![4], b.ob![5]) * 2;
   const units = Math.max(1, (b.ad?.match(/^[\d;]+/)?.[0].split(';').length ?? 1));
   let floors = photo?.floors ?? (code ? parseInt(code.slice(1), 10) : 0);
+  if (!floors && downtown === 'Broadway') floors = R() < 0.6 ? 1 : 2; // downtown Broadway is mostly one-storey shop rows
   if (!floors) floors = b.a === 1 ? (b.h >= 12 ? 3 : b.h >= 8.5 ? 2 : 1) : Math.max(2, Math.min(4, Math.round((b.h - 0.9) / 3.15)));
   let kind: Kind;
   if (photo?.kind) kind = photo.kind;
-  else if (b.a === 1 || code?.[0] === 'M') kind = floors === 1 ? 'strip' : 'shops';
-  else if (!code && downtown) kind = 'shops';
+  else if (b.a === 1 || code?.[0] === 'M' || code?.[0] === 'K') kind = floors === 1 ? 'strip' : 'shops';
+  else if (!code && downtown) kind = floors === 1 ? 'strip' : 'shops';
   else if (floors >= 4) kind = 'modern';
   else if (units >= 4 && long / short > 1.9) kind = 'row';
   else kind = R() < (long > 34 ? 0.3 : 0.6) ? 'walkup' : 'garden';
@@ -184,7 +185,7 @@ export function drawBlock(h: HouseBuilder, b: BuildingData, site: HouseSite, see
   const R = rand(seed);
   const { walls, pts } = wallsOf(b, site);
   const shopWalls = walls.filter((w) => w.L > 3 && !w.party && facesShops(w));
-  const k = lookOf(b, shopWalls.length > 0, R);
+  const k = lookOf(b, shopWalls.length ? facesShops(shopWalls[0]) : undefined, R);
   if (k.kind === 'shops' || k.kind === 'strip') for (const w of shopWalls) w.front = true;
   const ground = getFootprintElevationRange(b.p);
   const y0 = ground.avgY + (ground.maxY - ground.avgY) * 0.45;
