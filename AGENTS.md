@@ -20,6 +20,7 @@ Before declaring work complete or committing, always run:
 npx tsc --noEmit && npm run verify:city
 ```
 - `npm run verify:city` runs in <1s and enforces lock immutability vs `HEAD`, brand/name monotonicity, `BRAND_STYLES` key validity, height/polygon/tenant invariants, and the storefront facing ratchet.
+- After changing streets, outlines, `houseSpecs.json`, `blockSpecs.json` or how houses are drawn, also run `npm run verify:houses` (20 s): nothing a building is made of may stand in the street. If it fails, run `npm run fit:houses` (about 80 s) and commit `src/data/streetRoom.json`.
 - Only use `--allow-unlock=<id>` or `--allow-brand-change` when the user explicitly asked to revise that exact address.
 
 ## 4. Scoped Visual Regression Gate (Visual / Corridor Changes)

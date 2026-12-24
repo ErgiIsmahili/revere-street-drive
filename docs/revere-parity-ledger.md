@@ -308,7 +308,7 @@ State: `unverified` at street level. No street photos were checked for this pass
 
 ## Schools
 
-Ten schools have a model of their own in `src/game/schoolBuildings.ts` (walls and windows come from `src/game/schoolShell.ts`). They no longer use the generic brick block, the Greek porch or the generic signs. `src/data/schoolSites.json` marks them and replaces the outline of three that were made up; `revere-city.json` and the locked records are unchanged.
+Nine schools have a model of their own in `src/game/schoolBuildings.ts`, and the Garfield School has one in `src/game/garfieldSchool.ts` (walls and windows come from `src/game/schoolShell.ts`). They no longer use the generic brick block, the Greek porch or the generic signs. `src/data/schoolSites.json` marks them and replaces the outline of three that were made up; `revere-city.json` and the locked records are unchanged.
 
 Sources: outlines from OpenStreetMap (the three new ones traced and squared up by hand), roof levels, courtyards and rooftop units from public-domain USGS aerials, fronts from photos on the web that were only looked at. Heights are estimated from the number of floors.
 
@@ -319,7 +319,6 @@ Sources: outlines from OpenStreetMap (the three new ones traced and squared up b
 | Beachmont / CityLab | New, with light well (was a box) | Concrete frame, yellow and blue panels, porch, gym wall and banner | South wing |
 | Rumney Marsh Academy | Unchanged | Curved glass entrance, tilted roof, metal corner box, lettering | Gym and back |
 | Hill | Unchanged | Tan panels over brick, dark window strips, white frames, both canopies, lettering | Gym wing |
-| Garfield | Unchanged (locked record kept, porch faces Garfield Ave side) | Curved front, red lines, columned walk, gabled porch (the real school has one) | North side, gym |
 | Anthony / Whelan | Unchanged | Tan brick with pale top floor, tall windows in the elbow, plum metal roofs, clock bay, name wall | Newhall Street side, back |
 | Paul Revere | Unchanged | Two floors, stone lintels, white canopy, half-round window, purple side door | Name on the canopy, back |
 | McKinley | Unchanged | Street gable, arched doors, stone lines, chimneys (old postcard and one distant photo) | Window count, back |

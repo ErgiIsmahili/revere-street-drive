@@ -26,7 +26,6 @@
     },
     "hill": { "name": "Staff Sergeant James J. Hill Elementary School", "at": [-1541, 972.9], "origin": [-1540.2, 966.5], "angle": 20.47, "h": 12.4 },
     "whelan": { "name": "Susan B. Anthony Middle School / A. C. Whelan Elementary School", "at": [-2087.5, -37.2], "origin": [-2068.8, -39.1], "angle": 26.6, "h": 12.8 },
-    "garfield": { "name": "Garfield Elementary / Middle School", "at": [206.8, 1771.9], "origin": [208.7, 1786.4], "angle": 4.37, "h": 12.4 },
     "rumney": { "name": "Rumney Marsh Academy", "at": [-754.8, 617.1], "origin": [-754.9, 617.1], "angle": 0, "h": 12.6 },
     "paulrevere": { "name": "Paul Revere Innovation School", "at": [-17.2, 140.6], "origin": [-16.9, 140.1], "angle": -2.38, "h": 9.3 },
     "mckinley": { "name": "William McKinley Elementary School", "at": [-1587.9, 1100], "origin": [-1591, 1099.6], "angle": -37.47, "h": 11 },

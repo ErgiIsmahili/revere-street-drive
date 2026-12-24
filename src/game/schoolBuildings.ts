@@ -4,6 +4,8 @@
  * Photos were only looked at: everything here is drawn in code. What is a stand-in is listed in
  * docs/revere-parity-ledger.md.
  *
+ * The Garfield School has a model of its own in garfieldSchool.ts.
+ *
  * Every school is drawn in its own (u, v) frame: +u is roughly east, +v roughly south, y = 0 is the ground floor.
  */
 import * as THREE from 'three';
@@ -21,7 +23,6 @@ import {
   flat,
   GLASS_ROWS,
   panel,
-  round,
   Shell,
   shift,
   SLOTS,
@@ -132,7 +133,6 @@ const ART: Record<string, ArtSpec> = {
   high: { w: 520, h: 42, lines: ['REVERE HIGH SCHOOL'], fg: '#16233f' },
   rumney: { w: 500, h: 36, lines: ['RUMNEY MARSH ACADEMY'], fg: '#4b4d52' },
   paul: { w: 500, h: 32, lines: ['PAUL REVERE INNOVATION SCHOOL'], fg: '#2b3140' },
-  garfield: { w: 380, h: 36, lines: ['GARFIELD SCHOOL'], fg: '#8f2d2b', font: SERIF },
   mckinley: { w: 340, h: 36, lines: ['McKINLEY SCHOOL'], fg: '#e4dbc8', font: SERIF },
   whelan: { w: 470, h: 104, lines: ['A.C. WHELAN ELEMENTARY SCHOOL', 'SUSAN B. ANTHONY MIDDLE SCHOOL'], fg: '#262a30', bg: '#dcdad3', left: true },
   hill: { w: 300, h: 108, lines: ['STAFF SERGEANT', 'JAMES J. HILL', 'ELEMENTARY SCHOOL'], fg: '#eceff1', left: true },
@@ -797,83 +797,6 @@ function whelan(s: Shell): void {
 }
 
 // ---------------------------------------------------------------------------
-// Garfield School: three curved floors of cream block with red lines, columned walk and gabled porch
-// ---------------------------------------------------------------------------
-function garfield(s: Shell): void {
-  const cream = brick(0xdfc89c, 5);
-  const red = flat(0xb8323a);
-  const frame = flat(0xe4e2da);
-  const trim = flat(0xd9cbb0);
-  const ribbon = (y: number): Windows => ({ kind: HOPPER, w: 1.25, margin: 0, y0: y, y1: y + 2, trim: frame, open: true, inset: 0.1 });
-  const floors: Style = {
-    rows: [{ y0: TO_GROUND, y1: 3.6, wall: cream, win: ribbon(0.95) }, { y0: 3.6, y1: 7.6, wall: cream, win: ribbon(4.9) }, { y0: 7.6, y1: 13, wall: cream, win: ribbon(8.7) }],
-    bands: [{ y0: 3.55, y1: 3.85, out: 0.1, paint: red }, { y0: 7.6, y1: 7.78, out: 0.07, paint: red }, { y0: 11.5, y1: 11.68, out: 0.07, paint: red }],
-  };
-  const squared: Style = { ...floors, rows: floors.rows.map((r) => ({ ...r, win: r.win && { ...r.win, margin: 1.2, open: false } })) };
-  const hall: Style = {
-    rows: [{ y0: TO_GROUND, y1: 3.6, wall: cream, win: { ...ribbon(0.95), n: 3, gap: 4, margin: 1.2, open: false } }, { y0: 3.6, y1: 12, wall: cream }],
-    bands: floors.bands!.slice(0, 2),
-  };
-  const bend = round([22.2, 33.2], [17.3, 7.7], [-7.4, -0.3], 10);
-  const tall: Pt[] = [[-53.5, -29.8], [6, -11.4], [12, -41.5], [38.8, -33.3], [47.7, 12.7], [46, 13], [57.8, 73.3], [27.2, 58.7], ...bend, [-50.4, -14.3]];
-  const o = { roof: PALE_ROOF, coping: red };
-  const behind: Pt[] = [[-14, -6], [16, 3], [20, 16], [23.9, 42.5], [21.5, 41], [9.9, 36.5], [6, 17.9], [5.2, 12], [3.4, 6.4], [-2.7, 0.4], [-9.5, -3.3], [-14, -4.6]];
-  s.add(
-    { ring: tall, top: 12.4, style: (i) => (i >= 8 && i < 18 ? floors : squared), ...o },
-    { ring: [[-44.2, -65.9], [-22.9, -59.3], [-21.9, -62.4], [-3.1, -56.6], [-4.3, -52.7], [8.8, -48.7], [9.8, -51.9], [14.7, -50.5], [12, -41.5], [6, -11.4], [-39, -25.3]], top: 10.6, style: hall, ...o },
-    { ring: [[-57.4, -68.6], [-51.5, -73.8], [-42.7, -71.1], [-44.2, -65.9], [-39, -25.3], [-49.9, -28.7], [-49.9, -30.6]], top: 5, style: { rows: plain([6, cream]) }, ...o },
-    { ring: behind, top: 3.8, style: { rows: [{ y0: TO_GROUND, y1: 4, wall: cream, win: { ...ribbon(0.7), y1: 3 } }] }, roof: PALE_ROOF },
-  );
-  s.build();
-
-  // Covered walk along the curve: flat roof with a red edge on round columns
-  const walk: Pt[] = [[-14, -2.6], [-10.1, -1.2], [-4.3, 2], [1.7, 7.5], [3.4, 12.9], [3.8, 17.9], [7.6, 37.7], [19.6, 42.5]];
-  const roof: Pt[] = [[-14, -6], [16, 3], [20, 16], [23.9, 42.5], ...[...walk].reverse()];
-  s.plate(roof, trim, 3.1, 0.55);
-  s.plate(roof, red, 3.65, 0.2);
-  s.slab(roof, PALE_ROOF, 3.87);
-  let ahead = 0.4;
-  for (let i = 0; i + 1 < walk.length; i++) {
-    const [p, q] = [walk[i], walk[i + 1]];
-    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    for (; ahead < len; ahead += 3.9) {
-      const t = ahead / len;
-      const [u, v] = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-      const [iu, iv] = [u + 0.45, v - 0.35];
-      if (Math.hypot(iu + 1.3, iv - 4.7) < 4) continue; // the porch stands here
-      s.post(trim, iu, iv, -0.7, 3.1, 0.24, 8);
-      s.box(trim, iu, iv, 0.75, 0.75, -0.7, 0.35, 0.5);
-    }
-    ahead -= len;
-  }
-
-  // Gabled porch in the middle of the curve
-  const f = faceAt(-8.5, 6.1, -0.816, 0.578, 7.1);
-  for (const x of [0.5, 1.9, 5.2, 6.6]) for (const z of [-0.5, -4]) {
-    const p = onFace(f, x, z);
-    s.post(trim, p[0], p[1], 0.6, 4, 0.36, 10);
-    s.box(trim, p[0], p[1], 1.05, 1.05, -0.7, 0.7, Math.atan2(f.n[0], f.n[1]));
-  }
-  s.block(f, trim, 0, 7.1, 4, 5.2, -9.5, 0);
-  s.block(f, red, -0.1, 7.2, 5.1, 5.25, -9.5, 0.1);
-  gable(s, f, 0, 7.1, 5.25, 2.15, -10, 0, trim, red);
-  s.art(f, 'garfield', 3.55, 4.6, 0.55, 0.05);
-  s.wall(f, cream, 0, 7.1, 0, 4, -6.2);
-  s.opening(shift(f, 0, -6.15), { x0: 1.2, x1: 5.9, y0: 0, y1: 2.9, kind: DOOR, nx: 3, inset: 0.02, open: true, trim: frame });
-  s.steps(f, CONCRETE, 0, 7.1, 0.6);
-  s.flagpole(-22, 8.6, 11, WHITE_METAL, -0.9);
-  // Low name wall by the walk in from Garfield Avenue
-  const g = s.ground(-27, 12.5);
-  if (s.free(-27, 12.5, 1.6)) {
-    const n = faceAt(-27, 12.5, -0.816, 0.578);
-    s.block(n, CONCRETE, -3, 3, g - 0.4, g + 1.15, -0.25, 0.25, true);
-    s.art(n, 'garfield', 0, g + 0.72, 0.5, 0.28);
-    s.solid(-27, 12.5, 6, 0.6, Math.atan2(-0.816, 0.578));
-  }
-  for (const [u, v, y] of [[24, -14, 11.95], [32, -2, 11.95], [26, 8, 11.95], [40, 40, 11.95], [-30, -20, 11.95], [-18, -42, 10.15], [-4, -34, 10.15]]) s.unit(u, v, 5, 3.4, y, 1.6, STEEL);
-}
-
-// ---------------------------------------------------------------------------
 // McKinley School, about 1904: red brick over a stone line, slate hips, big street gable, tall chimneys
 // ---------------------------------------------------------------------------
 function mckinley(s: Shell): void {
@@ -986,7 +909,6 @@ export const SCHOOLS: Record<string, { draw: (s: Shell) => void; door: Pt; rise:
   beachmont: { draw: beachmont, door: [-10, -61], rise: 0.2 },
   hill: { draw: hill, door: [-20, 30], rise: 0.15 },
   whelan: { draw: whelan, door: [6, 4], rise: 0.45 },
-  garfield: { draw: garfield, door: [-7, 8], rise: 0.25 },
   rumney: { draw: rumney, door: [28, 19], rise: 0.15 },
   paulrevere: { draw: paulRevere, door: [7, -13], rise: 0.2 },
   mckinley: { draw: mckinley, door: [-10, -17], rise: 0.2 },
