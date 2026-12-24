@@ -2,10 +2,12 @@ import { isSea, isWater } from './water';
 import rawCity from './revere-city.json';
 import streetsFile from './revereStreets.json';
 import verifiedBusinesses from './verified-businesses.json';
+import streetRoom from './streetRoom.json';
 import {
   applyVerifiedBusinessOverrides,
   type VerifiedBusinessesFile,
 } from './verifiedOverrides';
+import { applySchoolSites } from './schoolSites';
 
 export interface CityMeta {
   name: string;
@@ -57,6 +59,11 @@ export interface BuildingData {
   br?: string; // normalized real chain / brand ID (e.g. mcdonalds, tacobell, dunkin, kellys, marketbasket)
   bk?: string; // business / building category (fast_food, restaurant, supermarket, fuel, civic, church, school...)
   tn?: TenantData[]; // multi-tenant shopping center / plaza bays at exact GPS coords
+  /** The map's own record, for buildings trimmed to the room beside their street. Anything looked up by position goes by this one. */
+  was?: BuildingData;
+  /** What had to change out front so nothing stands in the street, on top of the usual look. See streetRoom.json. */
+  room?: Record<string, unknown>;
+  sc?: string; // school with its own model (key in schoolSites.json)
 }
 
 export interface PoiData {
@@ -96,9 +103,77 @@ export interface LandmarkStop {
   heading: number; // radians, 0 = North, +PI/2 = East
 }
 
-export const REVERE_CITY: RevereCityData = applyVerifiedBusinessOverrides(
-  rawCity as unknown as RevereCityData,
-  verifiedBusinesses as unknown as VerifiedBusinessesFile
+/**
+ * Lanes lined with houses on both sides, which the map has wider than the gap between them:
+ * name, an end of the piece that no other piece shares, and the width that fits.
+ */
+const NARROW_LANES: [string, number, number, number][] = [
+  ['Pier View Avenue', 818.7, 2011.0, 5.2],
+  ['Dashwood Street', 796.4, -599.1, 5.4],
+  ['Adams Court', -1756.3, 294.0, 5.2],
+  ['Walnut Place', -150.7, 1351.6, 5.6],
+  ['Crest Avenue', 904.7, 2720.7, 5.4],
+  ['Aucella Court', -1419.0, 1082.4, 5.0],
+  ['Alice Street', 692.5, -786.5, 6.0],
+  ['Waitt Court', -1827.5, -2192.6, 5.0],
+  ['Ocean View Avenue', 844.0, 2291.8, 5.6],
+  ['Emmet Terrace', -1178.0, 1054.5, 5.0],
+  ['Bowman Street', -1830.1, -1974.5, 5.8],
+  ['Beverly Street', 744.7, -545.8, 5.2],
+  ['Avon Street', 402.3, -16.8, 5.6],
+  ['Agneous Avenue', 846.2, 2209.4, 5.6],
+  ['Neponset Street', 72.1, 313.0, 5.6],
+  ['Lowe Street Place', -1181.6, 1491.8, 5.0],
+  ['', -669.8, 470.8, 5.4], // the lane between Stowers Street and the next one over
+];
+
+/** A driveway into the Overlook Ridge apartments is mapped right up to their wall. It stops half its width short. */
+const WALL_END = { name: 'Parkside Place', at: [-2078.7, -2383.0], stop: [-2081.7, -2379.0] as [number, number] };
+
+function narrowLanes(roads: RoadData[]): RoadData[] {
+  const ends = (r: RoadData, name: string, x: number, z: number): boolean => r.n === name && [r.p[0], r.p[r.p.length - 1]].some((p) => Math.abs(p[0] - x) < 1 && Math.abs(p[1] - z) < 1);
+  return roads.map((r) => {
+    if (ends(r, WALL_END.name, WALL_END.at[0], WALL_END.at[1])) return { ...r, p: [WALL_END.stop, ...r.p.slice(1)] };
+    const lane = NARROW_LANES.find(([n, x, z, w]) => r.w > w && ends(r, n, x, z));
+    // Under 5.8 m there is one lane, shared by both directions, as on the map's other courts
+    return lane ? { ...r, w: lane[3], ln: lane[3] < 5.8 ? 1 : r.ln } : r;
+  });
+}
+
+interface StreetRoomFile {
+  buildings: { i: number; at: [number, number]; ob?: number[]; p?: number[][]; look?: Record<string, unknown> }[];
+}
+
+/**
+ * Trims the few buildings whose map outline, or the box drawn around it, stands in the street or on its sidewalk.
+ * Worked out ahead of time by scripts/fit-houses.mjs, because it takes drawing each of them several ways.
+ */
+function fitToStreets(city: RevereCityData, { buildings: fits }: StreetRoomFile): RevereCityData {
+  const buildings = city.buildings.slice();
+  for (const { i, at, ob, p, look } of fits) {
+    const b = buildings[i];
+    const from = b?.ob ?? b?.p[0];
+    if (!from || Math.abs(from[0] - at[0]) > 0.1 || Math.abs(from[1] - at[1]) > 0.1) continue;
+    const fitted: BuildingData = { ...b };
+    if (look) fitted.room = look;
+    if (ob || p) fitted.was = b;
+    if (ob) {
+      const [cx, cz, ux, uz, hl, hw] = ob;
+      const corner = (s: number, t: number): [number, number] => [cx + ux * hl * s - uz * hw * t, cz + uz * hl * s + ux * hw * t];
+      fitted.ob = [cx, cz, ux, uz, hl, hw];
+      fitted.p = [corner(1, 1), corner(-1, 1), corner(-1, -1), corner(1, -1)];
+    }
+    if (p) fitted.p = p.map(([x, z]): [number, number] => [x, z]);
+    buildings[i] = fitted;
+  }
+  return { ...city, roads: narrowLanes(city.roads), buildings };
+}
+
+export const REVERE_CITY: RevereCityData = applySchoolSites(
+  fitToStreets(
+    applyVerifiedBusinessOverrides(rawCity as unknown as RevereCityData, verifiedBusinesses as unknown as VerifiedBusinessesFile),
+    streetRoom as unknown as StreetRoomFile
+  )
 );
 
 const EARTH_R = 6378137.0;

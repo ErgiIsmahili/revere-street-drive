@@ -11,6 +11,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { addDriveway } from './revereGround';
+import { SCHOOLYARD_MOUTHS } from './playgrounds';
 import { breathe } from './startup';
 
 type Pt = [number, number];
@@ -66,6 +67,14 @@ const CURB = 0.14;
 const WALK = 2.0;
 const GRID = 12;
 
+/**
+ * Paving the land cover map took for parking that is really a playground or schoolyard, by place in the file: the
+ * Garfield School's turning circle, the playground at Neponset St, Ciarlone Tot Lot with the Whelan court, and
+ * Harmon Park. Those are drawn by playgrounds.ts. They stay in the file so the look of every other lot, which goes
+ * by its place, does not change.
+ */
+const NOT_LOTS = new Set([89, 286, 352, 505]);
+
 const hash = (n: number): number => {
   const s = Math.sin(n * 91.7 + 3.1) * 43758.5453;
   return s - Math.floor(s);
@@ -90,6 +99,7 @@ function readLots(): Lot[] {
   if (lots) return lots;
   lots = [];
   for (const [index, raw] of (lotsFile as { lots: RawLot[] }).lots.entries()) {
+    if (NOT_LOTS.has(index)) continue;
     const rings = [outline(raw.p), ...(raw.h ?? []).map(outline)];
     const box: Lot['box'] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const [x, z] of rings[0]) {
@@ -124,6 +134,7 @@ function readLots(): Lot[] {
 /** Notes every lot entrance, so curbs drop there. Call before the streets are paved. */
 export function planRevereLots(): void {
   for (const lot of readLots()) for (const m of lot.mouths) addDriveway(m.x, m.z, m.half);
+  for (const [x, z, half] of SCHOOLYARD_MOUTHS) addDriveway(x, z, half);
 }
 
 function insideRings(x: number, z: number, rings: Pt[][]): boolean {

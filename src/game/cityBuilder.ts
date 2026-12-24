@@ -60,6 +60,8 @@ import {
   isHeroLandmarkFootprint,
   isWalkablePlazaCanopyFootprint,
 } from './heroLandmarks';
+import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, schoolyardCourtLimits, SCHOOLYARD_TREES } from './playgrounds';
+import { buildSchools, courtyardTrees } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
@@ -151,7 +153,7 @@ interface GeomBuffers {
   indices: number[];
 }
 
-function createBuffers(withColors = false): GeomBuffers {
+export function createBuffers(withColors = false): GeomBuffers {
   return {
     positions: [],
     normals: [],
@@ -410,7 +412,7 @@ const PLAZA_STUCCO_BRANDS = new Set([
   'advanceauto',
 ]);
 
-function pickFacadeStyle(b: BuildingData): number {
+export function pickFacadeStyle(b: BuildingData): number {
   const arch = b.a ?? 3;
   const col = b.c ?? 0;
   const br = b.br;
@@ -843,7 +845,7 @@ function appendGableDormer(
   appendGableHoodRoof(pitchedRoofBuf, trimBuf, backX, backZ, ux, uz, dnx, dnz, dormerW + 0.04, dormerD, eaveY, peakRise, roofRgb);
 }
 
-function appendBuildingArchitecture(
+export function appendBuildingArchitecture(
   b: BuildingData,
   styleIdx: number,
   wallBuf: GeomBuffers,
@@ -2024,6 +2026,8 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
       }
     }
   }
+
+  for (const [x, z, y] of schoolyardCourtLimits()) keepBelow(x, z, y);
 
   const geom = new THREE.PlaneGeometry(worldW, worldD, nx - 1, nz - 1);
   geom.rotateX(-Math.PI / 2);
@@ -3787,8 +3791,8 @@ function buildLeafyBushGeometry(): THREE.BufferGeometry {
  * against RoadClearanceGrid so ZERO fences, bushes, or driveways intrude into roads!
  */
 /** Ordinary homes, drawn by revereHouses.ts together with their yards and fences. */
-const isPlainBlock = (b: BuildingData): boolean => (isPhotoBlock(b) || (isBlock(b) && !isHouse(b))) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
-const isPlainHouse = (b: BuildingData): boolean => isHouse(b) && !isPhotoBlock(b) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
+export const isPlainBlock = (b: BuildingData): boolean => (isPhotoBlock(b) || (isBlock(b) && !isHouse(b))) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
+export const isPlainHouse = (b: BuildingData): boolean => isHouse(b) && !isPhotoBlock(b) && !isBespokeStandaloneBrand(b) && !isHeroLandmarkFootprint(b);
 
 function buildResidentialYards(
   parent: THREE.Group,
@@ -4562,7 +4566,8 @@ async function buildAuditedFencesAndBarriers(
   for (const f of fences) {
     await breathe();
     const pts = f.p;
-    if (pts.length < 2) continue;
+    // Playgrounds draw their own fence, with gates
+    if (pts.length < 2 || isPlaygroundFence(pts)) continue;
     const kind = f.k;
     // The map still has the fence from when the Point of Pines fire station was being built
     if (kind === 2 && Math.hypot(pts[0][0] - 2228, pts[0][1] + 2275) < 40) continue;
@@ -4582,13 +4587,15 @@ async function buildAuditedFencesAndBarriers(
       const mx = (ax + bx) * 0.5;
       const mz = (az + bz) * 0.5;
 
-      // Keep all 13 playable Revere basketball courts & 8 tennis courts open for pedestrian walk-in access
+      // Keep all 12 playable Revere basketball courts & 8 tennis courts open for pedestrian walk-in access
       if (
         (kind === 0 || kind === 1) &&
         (isNearBasketballCourt(mx, mz, 7.5) || isNearTennisCourt(mx, mz, 5.5))
       ) {
         continue;
       }
+
+      if ((kind === 0 || kind === 1) && cutsPlayground(ax, az, bx, bz)) continue;
 
       // Keep MBTA Blue Line double tracks and all 4 station platforms clear of misaligned OSM corridor fences
       if (isInsideRailEnvelope && (isInsideRailEnvelope(mx, mz) || isInsideRailEnvelope(ax, az) || isInsideRailEnvelope(bx, bz))) {
@@ -5315,6 +5322,8 @@ export async function buildRevereWorld(
   const stoopStoneBuf = createBuffers(false);
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
+  // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
+  collider.setKeepOut(isInsidePlayground);
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 
@@ -5651,6 +5660,7 @@ export async function buildRevereWorld(
     {
       curb: (x, z) => roadGrid.minCurbClearance(x, z) - extraWalk(x, z, roadGrid),
       blocked: (x, z, radius) => collider.touches(x, z, radius),
+      street: (x, z) => roadGrid.minCurbClearance(x, z),
     },
     { list: blocks, draw: drawBlock },
     nextPaint
@@ -5681,6 +5691,8 @@ export async function buildRevereWorld(
     maxDist: 560,
     shadowDist: 105,
   });
+  await breathe();
+  const playgrounds = await buildPlaygrounds(group, chunkMgr, collider, drawnGround, roadWetnessUniform, windTimeUniform);
 
   await nextPaint();
   const blueLine = new BlueLineSystem(group, roadGrid, collider, chunkMgr, lampGlowMaterial);
@@ -5713,6 +5725,7 @@ export async function buildRevereWorld(
     roadGrid,
     chunkMgr,
   });
+  await buildSchools(buildingsGroup, chunkMgr, roadGrid, collider);
 
   const getWalkSurfaceY = (x: number, z: number, currentY?: number): number => {
     const heroY = heroLandmarks.getWalkSurfaceY(x, z, currentY);
@@ -5737,6 +5750,8 @@ export async function buildRevereWorld(
         return t.y + 0.095;
       }
     }
+    const playY = playgrounds.surfaceY(x, z);
+    if (playY !== null) return playY;
     const ground = getTerrainHeight(x, z);
     const wade = wadeDepth(x, z, ground);
     if (wade > 0) return ground - wade;
@@ -5769,7 +5784,7 @@ export async function buildRevereWorld(
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
   await breathe();
-  const trees = mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1));
+  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1)), ...SCHOOLYARD_TREES, ...courtyardTrees()];
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;

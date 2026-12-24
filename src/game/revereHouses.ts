@@ -76,6 +76,12 @@ export interface HouseSpec {
   wing?: [number, string];
   /** Direction the front faces, for corner houses the map turns toward the wrong street. */
   face?: number;
+  /** Little room out front: a shallow step instead of a landing. */
+  tight?: boolean;
+  /** No side fence or bins, for yards that end at a street. */
+  bare?: boolean;
+  /** A street runs at an angle across the yard or around its corner, so paving and parked cars are measured against it. */
+  edge?: boolean;
 }
 
 type V3 = [number, number, number];
@@ -534,9 +540,11 @@ export interface HouseSite {
   /** Distance from the curb at a point; the sidewalk takes up the first 2 m or so. */
   curb: (x: number, z: number) => number;
   blocked: (x: number, z: number, radius: number) => boolean;
+  /** Distance from the pavement itself, whatever the sidewalk. */
+  street: (x: number, z: number) => number;
 }
 
-interface Frame {
+export interface Frame {
   cx: number;
   cz: number;
   /** Direction the front faces, then the direction to the right as seen from the street. */
@@ -982,7 +990,7 @@ export class HouseBuilder {
     };
     let entry: EntryType = spec.decks ? 'porch' : spec.entry ?? 'stoop';
     let wantStairs = spec.stairs ?? 'front';
-    const depth = { stoop: 1.05, vestibule: 1.45, sunporch: 1.9, porch: 1.9, ground: 0, none: 0 };
+    const depth = { stoop: spec.tight ? 0.62 : 1.05, vestibule: 1.45, sunporch: 1.9, porch: 1.9, ground: 0, none: 0 };
     let room = reach();
     // City outlines include the porch, so when the front is tight the wall behind it steps back
     const short = Math.min(depth[entry] * 0.95, depth[entry] + 0.5 - room);
@@ -1426,12 +1434,31 @@ export class HouseBuilder {
     const { halfW: W, halfD: D } = f;
     const G = (x: number, z: number): number => ground(x, z) - this.y0;
     const world = (x: number, z: number): [number, number] => [f.cx + f.rx * x + f.nx * z, f.cz + f.rz * x + f.nz * z];
+    /** Ends some paving at the curb, where a street runs at an angle to the house or around its corner. */
+    const toCurb = (x: number, z0: number, z1: number): number => {
+      const past = (z: number): number => -site.street(...world(x, z));
+      let z = z1;
+      // Steps as long as the distance to the pavement cannot jump over any of it
+      for (let t = z0 + 0.4; t < z; ) {
+        const over = past(t);
+        if (over > 0.3) z = t;
+        else t += Math.max(0.35, 0.3 - over);
+      }
+      for (let over = past(z); over > 0.3 && z > z0 + 0.4; over = past(z)) z = Math.max(z0 + 0.3, z - Math.max(0.2, over));
+      return z;
+    };
     const slabOn = (x0: number, z0: number, x1: number, z1: number, color: Rgb, cell: Cell, lift: number): void => {
       if (this.planning) recordPaved([world(x0 - 0.3, z0 - 0.3), world(x1 + 0.3, z0 - 0.3), world(x1 + 0.3, z1 + 0.3), world(x0 - 0.3, z1 + 0.3)]);
       const n = Math.max(1, Math.round((z1 - z0) / 2.5));
+      let [l0, l1] = [z1 - z0, z1 - z0];
+      if (spec.edge) {
+        // Never slanted more than a corner cut off at 45 degrees
+        const [e0, e1] = [toCurb(x0, z0, z1) - z0, toCurb(x1, z0, z1) - z0];
+        [l0, l1] = [Math.min(e0, e1 + x1 - x0), Math.min(e1, e0 + x1 - x0)];
+      }
       for (let i = 0; i < n; i++) {
-        const [a, b] = [z0 + ((z1 - z0) * i) / n, z0 + ((z1 - z0) * (i + 1)) / n];
-        this.panel(cell, [x0, G(x0, b) + lift, b], [x1, G(x1, b) + lift, b], [x1, G(x1, a) + lift, a], [x0, G(x0, a) + lift, a], color);
+        const [a, b, c, d] = [z0 + (l0 * i) / n, z0 + (l0 * (i + 1)) / n, z0 + (l1 * i) / n, z0 + (l1 * (i + 1)) / n];
+        this.panel(cell, [x0, G(x0, b) + lift, b], [x1, G(x1, d) + lift, d], [x1, G(x1, c) + lift, c], [x0, G(x0, a) + lift, a], color);
       }
     };
     const clear = (x: number, z: number, r: number): boolean => !site.blocked(...world(x, z), r);
@@ -1440,16 +1467,19 @@ export class HouseBuilder {
     let drive = 0;
     for (const s of R() < 0.5 ? [1, -1] : [-1, 1]) {
       const x = s * (W + 1.55);
-      if (clear(x, D * 0.2, 1.25) && clear(x, D + 0.5, 1.25) && room > 0.4) {
+      // On a corner lot one side of the house can be a street
+      if (clear(x, D * 0.2, 1.25) && clear(x, D + 0.5, 1.25) && room > 0.4 && !(spec.edge && site.street(...world(x + s * 1.4, D * 0.2)) <= 0)) {
         drive = s;
         break;
       }
     }
     const asphalt = rgb('#4b4d50');
     const line = D + room + 0.35;
+    // Cut short by a side street, it would lead nowhere
+    if (drive && spec.edge && [W + 0.15, W + 2.95].some((x) => line - toCurb(drive * x, D * 0.05, line) > (W + 2.95) * 0.6)) drive = 0;
     if (drive && R() < 0.8) {
       const [x0, x1] = drive > 0 ? [W + 0.15, W + 2.95] : [-W - 2.95, -W - 0.15];
-      const back = clear(drive * (W + 1.55), -D * 0.6, 1.25) ? -D * 0.8 : D * 0.05;
+      const back = clear(drive * (W + 1.55), -D * 0.6, 1.25) && !(spec.edge && site.street(...world(drive * (W + 2.95), -D * 0.8)) <= 0) ? -D * 0.8 : D * 0.05;
       // Most driveways are asphalt of some age, the rest concrete, pavers or gravel
       const pick = Math.abs(Math.sin(f.cx * 12.9898 + f.cz * 78.233) * 43758.5453) % 1;
       const [color, cell]: [string, Cell] =
@@ -1457,12 +1487,14 @@ export class HouseBuilder {
           : pick < 0.86 ? ['#b3afa6', 'concrete'] : pick < 0.94 ? ['#a58a78', 'brick'] : ['#a39a8a', 'concrete'];
       slabOn(x0, back, x1, line + 0.35, rgb(color), cell, 0.05);
       if (this.planning) addDriveway(...world((x0 + x1) / 2, line), 1.4);
-      const at = Math.min(D + 0.3, line - 2.7);
       const carX = drive * (W + 1.55);
+      const at = Math.min(D + 0.3, line - 2.7);
       if (R() < 0.45 && at - back > 2.2 && clear(carX, at, 1.05) && clear(carX, at - 1.7, 1.0)) {
         const [wx, wz] = world(carX, at);
         const out = R() < 0.3 ? 1 : -1; // most people pull in nose first
-        if (this.planning) drivewayCars.push([wx, wz, Math.atan2(f.nx * out, -f.nz * out)]);
+        // Left empty where the street cuts across the end of the driveway
+        const fits = !spec.edge || [-0.95, 0.95].every((e) => site.street(...world(carX + e, at + 2.25)) > 0.05);
+        if (this.planning && fits) drivewayCars.push([wx, wz, Math.atan2(f.nx * out, -f.nz * out)]);
       }
     } else drive = 0;
 
@@ -1510,7 +1542,7 @@ export class HouseBuilder {
       run(doorX + 0.85, W + (drive > 0 ? 0 : 0.6));
     }
     // Tall vinyl fence down the side away from the driveway
-    if (R() < 0.45) {
+    if (R() < 0.45 && !spec.bare) {
       const s = drive ? -drive : R() < 0.5 ? 1 : -1;
       const x = s * (W + 0.55);
       const n = Math.max(2, Math.round((D * 1.3) / 2.2));
@@ -1521,7 +1553,7 @@ export class HouseBuilder {
       }
     }
     // The city's blue recycling cart, and a brown or black one for trash
-    if (room > 0.9 && R() < 0.4) {
+    if (room > 0.9 && R() < 0.4 && !spec.bare) {
       const s = drive || (doorX > 0 ? -1 : 1);
       ['#1d3f8a', R() < 0.5 ? '#4a2a26' : '#26282b'].forEach((c, i) => {
         const x = s * (W - 0.4 - i * 0.68);
@@ -1574,7 +1606,8 @@ function pickWall(b: BuildingData, t: number): string {
 const records = (factsFile as { at: Record<string, string> }).at;
 
 export function recordFor(b: BuildingData): string | undefined {
-  return b.ob && records[`${Math.round(b.ob[0])},${Math.round(b.ob[1])}`];
+  const { ob } = b.was ?? b;
+  return ob && records[`${Math.round(ob[0])},${Math.round(ob[1])}`];
 }
 
 /**
@@ -1899,7 +1932,7 @@ export function isHouse(b: BuildingData): boolean {
 }
 
 function specFor(b: BuildingData): SpecEntry | undefined {
-  const [x, z] = b.ob!;
+  const [x, z] = (b.was ?? b).ob!;
   let best: SpecEntry | undefined;
   let d0 = 2.5 * 2.5;
   for (const s of photoSpecs) {
@@ -2128,7 +2161,7 @@ export class HouseStream {
     bufs.detail.off = part !== 'detail';
     const builder = new HouseBuilder(bufs.wall, bufs.brick, bufs.roof, bufs.detail);
     let k = 0;
-    const site: HouseSite = { curb: () => tile.answers[k++], blocked: () => tile.answers[k++] === 1 };
+    const site: HouseSite = { curb: () => tile.answers[k++], blocked: () => tile.answers[k++] === 1, street: () => tile.answers[k++] };
     for (const b of tile.list) {
       drawOne(builder, b, site, this.inBlocks, this.drawBlock);
       yield;
@@ -2152,17 +2185,31 @@ export class HouseStream {
   }
 }
 
-function drawOne(builder: HouseBuilder, b: BuildingData, site: HouseSite, inBlocks: Set<BuildingData>, drawBlock?: BlockPainter): void {
+/** Where a home stands and what it looks like. One trimmed to its street keeps the look its place on the map gives it. */
+export function planHome(b: BuildingData): { frame: Frame; spec: HouseSpec; seed: number } | null {
+  const matched = specFor(b);
+  const frameOf = (q: BuildingData): Frame | null => houseFrame(matched?.face !== undefined ? { ...q, f: matched.face } : q);
+  const frame = frameOf(b);
+  const from = b.was ? frameOf(b.was) : frame;
+  if (!frame || !from) return null;
+  const seed = (Math.round(from.cx * 7.3) * 73856093) ^ (Math.round(from.cz * 7.3) * 19349663) ^ ((b.c ?? 0) * 83492791);
+  let spec: HouseSpec = matched ?? inventSpec(b, frame.halfW, frame.halfD, seed);
+  // The trimmed box already has the real size of the house in it
+  if (b.was && spec.size) spec = { ...spec, size: undefined };
+  // null in the file means the house goes without
+  if (b.room) spec = { ...spec, ...(Object.fromEntries(Object.entries(b.room).map(([k, v]) => [k, v ?? undefined])) as Partial<HouseSpec>) };
+  return { frame, spec, seed };
+}
+
+export function drawOne(builder: HouseBuilder, b: BuildingData, site: HouseSite, inBlocks: Set<BuildingData>, drawBlock?: BlockPainter): void {
   if (drawBlock && inBlocks.has(b)) {
-    drawBlock(builder, b, site, (Math.round(b.ob![0] * 7.3) * 73856093) ^ (Math.round(b.ob![1] * 7.3) * 19349663));
+    const { ob } = b.was ?? b;
+    drawBlock(builder, b, site, (Math.round(ob![0] * 7.3) * 73856093) ^ (Math.round(ob![1] * 7.3) * 19349663));
     return;
   }
-  const matched = specFor(b);
-  const frame = houseFrame(matched?.face !== undefined ? { ...b, f: matched.face } : b);
-  if (!frame) return;
-  const seed = (Math.round(frame.cx * 7.3) * 73856093) ^ (Math.round(frame.cz * 7.3) * 19349663) ^ ((b.c ?? 0) * 83492791);
-  const spec = matched ?? inventSpec(b, frame.halfW, frame.halfD, seed);
-  builder.build(frame, spec, site, seed ^ 0x5bd1e995);
+  const home = planHome(b);
+  if (!home) return;
+  builder.build(home.frame, home.spec, site, home.seed ^ 0x5bd1e995);
   if (builder.planning) wireCorners.set(b, builder.corners);
 }
 
@@ -2226,6 +2273,11 @@ export async function buildRevereHouses(
         const hit = site.blocked(x, z, radius);
         heard.push(hit ? 1 : 0);
         return hit;
+      },
+      street: (x, z) => {
+        const d = site.street(x, z);
+        heard.push(d);
+        return d;
       },
     };
     for (const b of list) drawOne(planner, b, listen, inBlocks, blocks?.draw);

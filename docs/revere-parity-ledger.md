@@ -108,6 +108,23 @@ The inventory is reported by cities and towns and can be years out of date. Stre
 | 4. Point of Pines, Oak Island | yes |
 | 5. West Revere, North Revere | yes |
 
+## Houses Beside the Street
+
+Homes are drawn from the box around their map outline, with porches, stairs and fences in front. On corner lots and
+angled streets that box, or what stands before it, reached into the pavement on 654 buildings. None do now
+(`npm run verify:houses`).
+
+- `src/data/streetRoom.json` holds the answer for every building that needed one, written by `npm run fit:houses`: 223
+  homes in a trimmed box, 25 larger outlines cut back along the curb, and about 1,000 fronts with a smaller entry, side
+  stairs or no fence. About 560 more only had their driveway or yard paving cut where the street crosses it. The map data
+  itself is unchanged, and photo-matched homes keep their look.
+- 17 short lanes were wider on the map than the gap between their houses, such as Pier View Avenue, Dashwood Street and
+  Adams Court. They are drawn 5.0 to 6.0 m wide (`NARROW_LANES` in `src/data/revereCity.ts`).
+- Still on their sidewalk: 60 shops, apartment houses and larger buildings whose real outline is there. The walk narrows
+  beside them.
+
+---
+
 ## Parking Lots and Commercial Ground
 
 The wide plain gray areas around shops, apartments and work yards are now 534 real parking lots and 113 work yards. The 99 earlier lots, the made-up rectangles beside shops and the gray circles around buildings are gone.
@@ -297,6 +314,49 @@ Checked against photos on the City of Revere assessor's site and Wikimedia Commo
 | Beach clock, Della Russo Stadium, Northgate, Suffolk Downs | Not checked against photos in this pass | Unchanged | `unverified` |
 
 Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a building puts it in view.
+
+---
+
+## Playgrounds
+
+Nineteen playgrounds: eight at schools or right beside them, and eleven in city, housing and neighborhood parks. Where they are and what stands in them is in `src/data/playgrounds.json`; `src/game/playgrounds.ts` builds them from the equipment in `src/game/playgroundKit.ts`.
+
+| Source | What |
+| :--- | :--- |
+| Map (OpenStreetMap) | The outline and place of every playground. The fences the map draws round them, now with gates. The outline of the painted yard at the Beachmont School. |
+| Aerial photos (USGS, public domain) | Lincoln: tan chips, red and blue structure, green and purple structure, swings and merry-go-round where they stand, open asphalt yard. Ciarlone Tot Lot: sand-colored pad, long brown structure, climbing dome, merry-go-round and swings in place, pale paved corner by the court. Beachmont: red and light blue painted yard round the court, gray play area by the building. Garfield: turning circle with a planted island. |
+| City of Revere | Lincoln has a green and purple play structure and a merry-go-round. Which playgrounds were community builds. |
+| Stand-in | Equipment, colors and surfacing everywhere else. At the four schools above: exact models, benches, tables, painted games, gate positions and the wording of the rules sign. Every fence's height and color. |
+
+Changed because the playgrounds were in the way:
+
+| What | Why |
+| :--- | :--- |
+| Parking on Ciarlone Tot Lot, Harmon Park, the Neponset St playground and the Garfield School circle | The land cover map only says "paved". Stalls, parked cars and lamp posts there are gone; so are those inside the Repucci, Paul Revere, Overlook Ridge and Lincoln yards. |
+| Basketball court in Consiglia Della Russo Park | It was centered exactly on the playground's outline. The map has a playground there and no court. |
+| Small diamond in Louis Pasteur Park | Same: the map has the playground there. |
+
+State: `unverified` at street level. No street photos were checked for this pass. Surfaces follow the real slope and end in a step of up to 0.6 m where the ground drops beside them.
+
+## Schools
+
+Nine schools have a model of their own in `src/game/schoolBuildings.ts`, and the Garfield School has one in `src/game/garfieldSchool.ts` (walls and windows come from `src/game/schoolShell.ts`). They no longer use the generic brick block, the Greek porch or the generic signs. `src/data/schoolSites.json` marks them and replaces the outline of three that were made up; `revere-city.json` and the locked records are unchanged.
+
+Sources: outlines from OpenStreetMap (the three new ones traced and squared up by hand), roof levels, courtyards and rooftop units from public-domain USGS aerials, fronts from photos on the web that were only looked at. Heights are estimated from the number of floors.
+
+| School | Outline | Matched to photos | Stand-in |
+| :--- | :--- | :--- | :--- |
+| Revere High | New, with courtyard (was a box) | White panel bands, window strips, blue sloped roof edge, brown block auditorium with lettering, entrance piers, granite name stone | Field house and link walls, back sides |
+| Abraham Lincoln | New, with courtyard (was a box) | Dark brick, white roof edge, blue panels, lettering, steps, exposed lower floor | South wing as two floors, back sides |
+| Beachmont / CityLab | New, with light well (was a box) | Concrete frame, yellow and blue panels, porch, gym wall and banner | South wing |
+| Rumney Marsh Academy | Unchanged | Curved glass entrance, tilted roof, metal corner box, lettering | Gym and back |
+| Hill | Unchanged | Tan panels over brick, dark window strips, white frames, both canopies, lettering | Gym wing |
+| Anthony / Whelan | Unchanged | Tan brick with pale top floor, tall windows in the elbow, plum metal roofs, clock bay, name wall | Newhall Street side, back |
+| Paul Revere | Unchanged | Two floors, stone lintels, white canopy, half-round window, purple side door | Name on the canopy, back |
+| McKinley | Unchanged | Street gable, arched doors, stone lines, chimneys (old postcard and one distant photo) | Window count, back |
+| Immaculate Conception | Unchanged | Red brick, rows of tall windows, name plate, blue awning | Which side has the awning |
+
+Left alone, they look like old map labels on other buildings: "Garfield Magnet School" (Ocean Ave), "Pasteur School" (102 Dolphin Ave) and the locked Bradstreet Avenue School.
 
 ---
 

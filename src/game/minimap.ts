@@ -143,7 +143,7 @@ export class MinimapRenderer {
       ctx.stroke();
     }
 
-    // Highlight all 13 real Revere basketball courts in bright basketball orange!
+    // Highlight all 12 real Revere basketball courts in bright basketball orange!
     for (const court of REVERE_BASKETBALL_COURTS) {
       const cx = (court.x - focusX) * this.cacheScale;
       const cz = (court.z - focusZ) * this.cacheScale;
