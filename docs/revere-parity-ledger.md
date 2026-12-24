@@ -173,6 +173,7 @@ Typical rather than surveyed: windows, wall and roof colors, roof shapes, where 
 | Side | Done |
 | --- | --- |
 | North: Lynn and Saugus | yes |
+| West: Malden and Everett | yes |
 
 ## Landmark Photo Audit
 
