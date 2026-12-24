@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""
+Uses the GPS in the built game in headless Chrome, as a desktop and as a phone.
+
+    npm run build && python3 scripts/play-gps.py
+
+Checks that a place can be picked, that the line is on the road, that driving brings it closer, that the
+GPS says when it is reached, and that a race ends it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import os
+import sys
+from io import BytesIO
+from typing import Any
+
+from PIL import Image
+from playwright.sync_api import Page, sync_playwright
+
+from play_common import DEVICES, ROOT, SHOTS, frames, launch, serve, wait_ready, watch_errors
+
+failures: list[str] = []
+
+
+def check(ok: bool, what: str, detail: str = "") -> None:
+    print(f"  {'ok  ' if ok else 'FAIL'} {what}{'  ' + detail if detail else ''}", flush=True)
+    if not ok:
+        failures.append(f"{what} {detail}".strip())
+
+
+def picture(page: Page, name: str) -> Image.Image:
+    data = page.screenshot(type="png", timeout=120_000)
+    SHOTS.mkdir(exist_ok=True)
+    (SHOTS / f"{name}.png").write_bytes(data)
+    img = Image.open(BytesIO(data)).convert("RGB")
+    if os.environ.get("PICTURES") == "1":  # small copies in the log, for places that can only read logs
+        small = img.copy()
+        small.thumbnail((720, 720))
+        out = BytesIO()
+        small.save(out, "JPEG", quality=72)
+        text = base64.b64encode(out.getvalue()).decode()
+        for i in range(0, len(text), 3000):
+            print(f"PICTURE {name} {i // 3000:03d} {text[i:i + 3000]}", flush=True)
+    return img
+
+
+def blue(img: Image.Image) -> float:
+    """Share of the middle of the picture, below the banner, that is the blue of the line."""
+    w, h = img.size
+    px = list(img.crop((int(w * 0.2), int(h * 0.42), int(w * 0.8), int(h * 0.8))).getdata())
+    return sum(1 for r, g, b in px if b > 130 and b - r > 70 and b - g > 25) / len(px)
+
+
+def state(page: Page) -> dict[str, Any]:
+    return page.evaluate("() => __revereBench.gps().state()")
+
+
+def play(browser: Any, base: str, name: str) -> None:
+    print(f"\n{name}")
+    device, query = DEVICES[name]
+    ctx = browser.new_context(**device)
+    page = ctx.new_page()
+    page.set_default_timeout(240_000)
+    errors = watch_errors(page)
+    page.goto(f"{base}?bench=1&quality=low{query}")
+    wait_ready(page)
+    page.evaluate("() => __revereBench.teleportToLandmark('city-hall')")
+    frames(page, 4)
+    before = blue(picture(page, f"gps-{name}-before"))
+
+    check(page.evaluate("() => __revereBench.gps().goTo('kellys-roast-beef')"), "there is a way from City Hall to Kelly's")
+    frames(page, 4)
+    s = state(page)
+    check(page.locator("#gps-banner").is_visible(), "the next turn shows", f"{page.inner_text('#gps-text')!r} in {page.inner_text('#gps-distance')}")
+    print("       " + " > ".join(s["turns"]))
+    after = blue(picture(page, f"gps-{name}-line"))
+    check(after > before + 0.004, "the line is on the road", f"{before:.2%} blue before, {after:.2%} after")
+
+    page.keyboard.down("ArrowUp")
+    frames(page, 45)
+    page.keyboard.up("ArrowUp")
+    check(state(page)["left"] < s["left"] - 5, "driving brings it closer", f"{s['left']} m, then {state(page)['left']} m")
+    for t in ("golden", "night"):
+        page.evaluate("t => __revereBench.setTimeOfDay(t)", t)
+        frames(page, 3)
+        picture(page, f"gps-{name}-{t}")
+    page.evaluate("() => __revereBench.setTimeOfDay('day')")
+
+    # Somewhere else altogether: it should find a new way by itself, and notice when it is there
+    page.evaluate("() => __revereBench.teleportToLandmark('shirley-ave')")
+    frames(page, 45)
+    moved = state(page)
+    check(moved["place"] is not None and moved["turns"] != s["turns"], "it finds another way", f"{moved['left']} m to go")
+    page.evaluate("() => __revereBench.teleportToLandmark('kellys-roast-beef')")
+    frames(page, 45)
+    check(state(page)["place"] is None and page.locator("#gps-banner").is_hidden(), "it stops on arriving", page.text_content("#toast-banner") or "")
+
+    # Pick a place by hand
+    page.evaluate("() => __revereBench.teleportToLandmark('revere-beach-blvd')")
+    frames(page, 2)
+    page.click("#btn-gps")
+    frames(page, 2)
+    box = page.locator("#gps-map").bounding_box()
+    page.mouse.click(box["x"] + box["width"] * 0.3, box["y"] + box["height"] * 0.35)
+    frames(page, 2)
+    picture(page, f"gps-{name}-map")
+    check(page.locator("#gps-start").is_visible(), "a tap on the map picks a place", f"{page.inner_text('#gps-pick-name')!r}, {page.inner_text('#gps-pick-sub')}")
+    page.click("#gps-start")
+    frames(page, 2)
+    check(state(page)["place"] is not None and not state(page)["open"], "Start sets off")
+    page.click("#gps-banner-end")
+    frames(page, 2)
+    check(state(page)["place"] is None, "the cross ends it")
+
+    page.click("#btn-fast-travel")
+    page.locator(".travel-drive").nth(1).click()
+    frames(page, 2)
+    check(state(page)["place"] == "Point of Pines", "Drive in the Jump list sets off", str(state(page)["place"]))
+    page.evaluate("() => document.getElementById('btn-mode-run').click()")
+    frames(page, 2)
+    check(state(page)["place"] is None, "a race ends it")
+
+    snap = page.evaluate("() => __revereBench.getSnapshot()")
+    check(snap["webglErrorCount"] == 0, "no graphics errors")
+    check(not errors, "no script errors", " | ".join(errors[:4]))
+    ctx.close()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--only", choices=["desktop", "phone"])
+    ap.add_argument("--safari", action="store_true")
+    args = ap.parse_args()
+    if not (ROOT / "dist").exists():
+        print("dist/ not found. Run `npm run build` first.", file=sys.stderr)
+        return 1
+    base = serve(ROOT / "dist")
+    with sync_playwright() as p:
+        browser = launch(p, safari=args.safari)
+        for name in ("desktop", "phone"):
+            if args.only in (None, name):
+                play(browser, base, name)
+        browser.close()
+    print(f"\nplay-gps {'FAILED: ' + str(len(failures)) if failures else 'PASSED'}")
+    for f in failures:
+        print(f"  {f}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
