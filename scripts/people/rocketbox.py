@@ -1,12 +1,14 @@
-"""Builds the athletes in public/models/people from Microsoft Rocketbox characters (MIT License).
+"""Builds the player and his rival in public/models/people from Microsoft Rocketbox characters (MIT License).
 
-Needs these two folders from https://github.com/microsoft/Microsoft-Rocketbox, each with its .fbx
-and its textures in one place:
+Needs these folders from https://github.com/microsoft/Microsoft-Rocketbox, each with its .fbx and its
+textures in one place:
 
-    python3 scripts/people/rocketbox.py Sports_Male_04 Sports_Male_03 [output folder]
+    python3 scripts/people/rocketbox.py athletes Sports_Male_04 Sports_Male_03 [output folder]
+    python3 scripts/people/rocketbox.py street Sports_Male_04 Male_Adult_20 [output folder]
 
-Both characters share one skeleton, so the second man's head goes on the first one's jersey and
-shorts, with the arms and legs tinted to match his face.
+All of them share one skeleton, so heads and bodies can be swapped. `athletes` puts the second man's head
+on the first one's jersey and shorts, with the arms and legs tinted to match his face. `street` puts the
+first man's head on the second one's clothes: what the player wears off the court.
 """
 import sys,cv2
 from fit import *
@@ -61,12 +63,13 @@ def onto_skeleton(pos):
         # feet only turn on the spot, so the soles stay flat
         t=pos[s+'ToeBase']-pos[s+'Foot']; r=ref(s+'ToeBase')-ref(s+'Foot'); a=np.arctan2(r[0],r[2])-np.arctan2(t[0],t[2]); R=np.array([[np.cos(a),0,np.sin(a)],[0,1,0],[-np.sin(a),0,np.cos(a)]]); M=turn(s+'Foot',R,at); turn(s+'ToeBase',R,go(M,s+'ToeBase'))
     return A,new
-def fit(parts,pos):
+def fit(parts,pos,S=None):
+    """`S` moves and scales the man to the size of the game's skeleton. Worked out from his legs unless given."""
     A,new=onto_skeleton(pos); D=np.concatenate([p[4] for p in parts]); D[D<.02]=0; D/=D.sum(1,keepdims=True); V=np.concatenate([p[1] for p in parts]); N=np.concatenate([p[2] for p in parts]); U=np.concatenate([p[3] for p in parts])
     top=np.argsort(-D,1)[:,:4]; w=np.take_along_axis(D,top,1); w/=w.sum(1,keepdims=True)
     key=np.concatenate([np.round(V*2e4),np.round(N*64),np.round(U*8192),top,np.round(w*255)],1).astype(np.int64); _,first,I=np.unique(key,axis=0,return_index=True,return_inverse=True); V,N,U,top,w=V[first],N[first],U[first],top[first],w[first]
     AM=np.array([A[n] for n in NAMES]); T=np.einsum('vk,vkij,vj->vi',w,AM[top],np.c_[V,np.ones(len(V))])[:,:3]
-    floor=T[:,1].min(); k=RW[RID['LeftUpLeg']][1,3]/((new['LeftUpLeg'][1]+new['RightUpLeg'][1])/2-floor); S=np.diag([k,k,k,1.]); S[1,3]=-floor*k
+    if S is None: floor=T[:,1].min(); k=RW[RID['LeftUpLeg']][1,3]/((new['LeftUpLeg'][1]+new['RightUpLeg'][1])/2-floor); S=np.diag([k,k,k,1.]); S[1,3]=-floor*k
     f=lambda p:(S@np.r_[p,1])[:3]; new={n:f(p) for n,p in new.items()}; new['Hips']=np.array([0,RW[RID['Hips']][1,3],(new['LeftUpLeg'][2]+new['RightUpLeg'][2])/2+RW[RID['Hips']][2,3]-RW[RID['LeftUpLeg']][2,3]])
     JW={}
     for n in NAMES:
@@ -76,7 +79,7 @@ def fit(parts,pos):
     # Keep the skin in the pose it was sculpted in: each joint's bind matrix undoes the move to the T-pose
     BIND={n:S@np.linalg.inv(S@A[n])@JW[n] for n in NAMES}
     P=(S@np.c_[V,np.ones(len(V))].T).T[:,:3]
-    return dict(V=P,N=N,U=U,J=top,W=w,I=I.reshape(-1),JW=JW,BIND=BIND,hair=None,T=(S@np.c_[T,np.ones(len(T))].T).T[:,:3])
+    return dict(V=P,N=N,U=U,J=top,W=w,I=I.reshape(-1),JW=JW,BIND=BIND,hair=None,S=S,T=(S@np.c_[T,np.ones(len(T))].T).T[:,:3])
 # The body fills the left of the texture, the head the top right, and hair strands sit under the head
 W,H=2560,1536; SLOT={'body':(0,0,1536,1536),'head':(1536,0,1024,1024),'opacity':(1536,1024,1024,512)}
 def picture(folder,kind,part):
@@ -112,11 +115,42 @@ def match_skin(body,face,cloth):
 def frame(m,part_of,side):
     """Where the chest or back lies on the texture: middle, then change per meter to the right, then per meter up."""
     T,U=m['T'],m['U']; h=T[:,1].max(); z=m['TN'][:,2]*side; s=part_of&(z>.5)&(abs(T[:,0])<.14)&(T[:,1]>.60*h)&(T[:,1]<.77*h); A=np.c_[np.ones(s.sum()),T[s,0],T[s,1]-(.70 if side>0 else .705)*h]; c,_,_,_=np.linalg.lstsq(A,U[s],rcond=None); return [round(float(v),5) for v in np.r_[c[0],c[1]*side,c[2]]]
-def make_athlete(name,body_dir,head_dir,out):
-    fb=lambda d:os.path.join(d,[f for f in os.listdir(d) if f.lower().endswith('.fbx')][0]); parts,pos=read(fb(body_dir),('body',)); same=body_dir==head_dir; heads,_=read(fb(head_dir),('head',) if same else ('head','opacity')); parts+=heads
-    tag=np.concatenate([np.full(len(p[1]),list(SLOT).index(p[0])) for p in parts])
+def gather(body_dir,head_dir,head_parts):
+    """One man's body and another's head, with their texture positions moved to where the shared sheet has them."""
+    fb=lambda d:os.path.join(d,[f for f in os.listdir(d) if f.lower().endswith('.fbx')][0]); parts,pos=read(fb(body_dir),('body',)); parts+=read(fb(head_dir),head_parts)[0]
     for i,(k,P,N,U,D) in enumerate(parts):
         x,y,w,h=SLOT[k]; u=np.c_[U[:,0],1-U[:,1]]; pad=1/w; u=np.clip(u,pad,1-pad); parts[i]=(k,P,N,np.c_[(x+u[:,0]*w)/W,(y+u[:,1]*h)/H],D)
+    return parts,pos
+def redye(rgb,where,to,brightest):
+    """Give the cloth in `where` a new colour. Folds, seams and wear stay as light and dark as they were."""
+    L_=rgb@np.float32([.299,.587,.114]); shade=np.clip((L_+4)/(np.median(L_[where])+4),0,brightest)**.9; t=cv2.GaussianBlur(where.astype(np.float32),(0,0),1)[...,None]; return rgb*(1-t)+shade[...,None]*np.float32(to)*t
+def open_edge(P):
+    """The longest open edge of a mesh with one row per triangle corner: which row belongs to which point, and the points along the edge."""
+    _,first,at=np.unique(np.round(P*1e4).astype(int),axis=0,return_index=True,return_inverse=True); at=at.reshape(-1); t=at.reshape(-1,3); E={(int(q[i]),int(q[(i+1)%3])) for q in t for i in range(3)}; after={a:b for a,b in E if (b,a) not in E}; loops=[]
+    while after:
+        a,b=after.popitem(); loop=[a]
+        while b in after: loop.append(b); b=after.pop(b)
+        loops.append(loop)
+    return at,first,max(loops,key=len)
+def close_collar(parts):
+    """The hood was cut for another neck. Pull its inner edge in until it goes just under this man's skin, and let it move with his neck."""
+    (bk,P,N,U,D),head=parts; at,first,ring=open_edge(P); _,hf,neck=open_edge(head[1]); neck=hf[neck]; Q,QD=head[1][neck],head[4][neck]; mid=np.array([0,0,Q[:,2].mean()]); turn=lambda p:np.arctan2(p[:,0]-mid[0],p[:,2]-mid[2]); o=np.argsort(turn(Q)); a=turn(Q)[o]; P,D=P.copy(),D.copy()
+    for v in ring:
+        x=turn(P[first[v]][None])[0]; f=lambda c:np.interp(x,a,c[o],period=2*np.pi); to=np.array([f(Q[:,i]) for i in range(3)]); inward=(mid-to)*[1,0,1]; P[at==v]=to+inward/np.linalg.norm(inward)*.006+[0,.008,0]; D[at==v]=[f(QD[:,i]) for i in range(QD.shape[1])]
+    return [(bk,P,N,U,D),head]
+def make_street(name,head_dir,body_dir,out):
+    """Other clothes for the man in hooper.glb, on the very same joints, so the game can put them on him at any moment."""
+    own=fit(*gather(head_dir,head_dir,('head',))); parts,pos=gather(body_dir,head_dir,('head',)); m=fit(close_collar(parts),pos,own['S']); dirs=dict(body=body_dir,head=head_dir); m['credit']='Microsoft Rocketbox (c) 2020 Microsoft, MIT License'
+    g=G(os.path.join(REPO,'public/models/people/hooper.glb')); at,_=worlds(g.j); sk=g.j['skins'][0]; name_of=[g.j['nodes'][k]['name'] for k in sk['joints']]; assert name_of==NAMES
+    m['JW']={n:at[k] for n,k in zip(NAMES,sk['joints'])}; m['BIND']={n:np.linalg.inv(b.T) for n,b in zip(NAMES,g.acc(sk['inverseBindMatrices']).reshape(-1,4,4).astype(float))}
+    # He was photographed in a dark brown hoodie and nearly black jeans, which the game's shadows swallow
+    body=cv2.resize(picture(body_dir,'color','body')[...,:3].astype(np.float32),(1536,1536),interpolation=cv2.INTER_AREA); yy,xx=np.mgrid[0:1536,0:1536]/1536; sides=(xx<.31)|(xx>.69)
+    jeans=sides&(yy<.468)&(body[...,0]<=body[...,2]+4); hoodie=(body[...,0]>body[...,2]+3)&(body.sum(2)<330)&~(sides&(yy>.699))
+    body=redye(redye(body,hoodie,(146,149,155),1.3),jeans,(72,84,104),1.6)
+    col=sheet(dict(body=np.clip(body,0,255).astype(np.uint8),head=picture(head_dir,'color','head')[...,:3]),(0,0,0)); nor=sheet({k:picture(d,'normal',k)[...,:3] for k,d in dirs.items()},(128,128,255))
+    size=write(os.path.join(out,name+'.glb'),m,Image.fromarray(col),Image.fromarray(nor).resize((1280,1280*H//W),Image.LANCZOS),None,{},80); print(f"{name}: {len(m['I'])//3} tris, {len(m['V'])} verts, {size//1024} KB"); return m
+def make_athlete(name,body_dir,head_dir,out):
+    same=body_dir==head_dir; parts,pos=gather(body_dir,head_dir,('head',) if same else ('head','opacity'))
     m=fit(parts,pos); body=picture(body_dir,'color','body')[...,:3]; body=cv2.resize(body,(1536,1536),interpolation=cv2.INTER_AREA); sh,so=kit_masks(body); face=picture(head_dir,'color','head')[...,:3]
     if not same: body=match_skin(body,face,np.maximum(sh,so))
     body=white_cloth(body,sh,(.90,.70)); body=white_cloth(body,so,(.90,)); strands=None if same else picture(head_dir,'color','opacity')
@@ -125,5 +159,7 @@ def make_athlete(name,body_dir,head_dir,out):
     on=m['U'][:,0]<.6; ex=dict(shirt='#f1f5f9',shorts='#f1f5f9',torso=[.195,.04],numberFront=frame(m,on&(m['U'][:,1]>.5),1),numberBack=frame(m,on&(m['U'][:,1]<.45),-1)); m['credit']='Microsoft Rocketbox (c) 2020 Microsoft, MIT License'; img=Image.fromarray(col if not same else col[...,:3]); rs=lambda a,w,i=Image.LANCZOS:Image.fromarray(a).resize((w,w*H//W),i); m['cutout']=not same
     size=write(os.path.join(out,name+'.glb'),m,img,rs(nor,1280),rs(mask,1280,Image.BILINEAR),ex,86); print(f"{name}: {len(m['I'])//3} tris, {len(m['V'])} verts, {size//1024} KB",ex); return m
 if __name__=='__main__':
-    if len(sys.argv)<3: raise SystemExit(__doc__)
-    a,b=sys.argv[1:3]; out=sys.argv[3] if len(sys.argv)>3 else os.path.join(REPO,'public/models/people'); make_athlete('hooper',a,a,out); make_athlete('rival',a,b,out)
+    if len(sys.argv)<4 or sys.argv[1] not in('athletes','street'): raise SystemExit(__doc__)
+    what,a,b=sys.argv[1:4]; out=sys.argv[4] if len(sys.argv)>4 else os.path.join(REPO,'public/models/people')
+    if what=='street': make_street('hooper_street',a,b,out)
+    else: make_athlete('hooper',a,a,out); make_athlete('rival',a,b,out)

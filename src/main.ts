@@ -1384,6 +1384,7 @@ async function bootstrap(): Promise<void> {
       }
       syncOnFootUi(false, false);
     },
+    clothes: () => player.humanActor.clothes,
     nearestParkedCar: () => {
       let best: { x: number; z: number; name: string } | null = null;
       let bestD = Infinity;

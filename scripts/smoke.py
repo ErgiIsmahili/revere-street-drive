@@ -56,7 +56,7 @@ def show(name: str, img: Image.Image) -> None:
 
 
 def play_courts(page: Page, name: str) -> None:
-    """Dribbles, crosses over and shoots at Hill Park, then serves on the tennis court next to it."""
+    """Dribbles, crosses over and shoots at Hill Park, serves on the tennis court next to it, then walks off."""
 
     def shoot(what: str, x: float, z: float) -> None:
         here = position(page)
@@ -66,11 +66,16 @@ def play_courts(page: Page, name: str) -> None:
         show(f"{name}-{what}", picture(page, f"{name}-{what}"))
         page.evaluate("() => __revereBench.setCameraPose(null)")
 
+    def wears(what: str, where: str) -> None:
+        clothes = page.evaluate("() => __revereBench.clothes()")
+        check(clothes == what, f"he wears his {'kit' if what == 'kit' else 'street clothes'} {where}", f"{clothes}")
+
     page.evaluate("() => { __revereBench.setTimeOfDay('day'); __revereBench.enterOnFootAt(-1693.5, 826); }")
     frames(page, 3)
     page.wait_for_timeout(6_000)
     frames(page, 3)
     check(page.locator("#hoops-hud").is_visible(), "the basketball court starts a game")
+    wears("kit", "to play basketball")
     page.evaluate("() => __revereBench.setHudVisible(false)")
     shoot("dribble", 2.2, 2.4)
     a = position(page)
@@ -93,6 +98,7 @@ def play_courts(page: Page, name: str) -> None:
     page.wait_for_timeout(4_000)
     frames(page, 3)
     check(page.locator("#tennis-hud").is_visible(), "the tennis court starts a match")
+    wears("kit", "to play tennis")
     page.evaluate("() => __revereBench.setHudVisible(false)")
     shoot("tennis-ready", 2.6, 1.8)
     page.keyboard.down("Space")
@@ -102,6 +108,10 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     shoot("tennis-serve", 2.6, 1.8)
     frames(page, 30)
+    page.evaluate("() => __revereBench.enterOnFootAt(-1640, 866, Math.PI)")
+    frames(page, 4)
+    wears("street", "off the court")
+    shoot("street-clothes", 0.7, 3.3)
     page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); }")
 
 
