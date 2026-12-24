@@ -104,6 +104,7 @@ The inventory is reported by cities and towns and can be years out of date. Stre
 | :--- | :--- |
 | 1. Beach, Shirley Ave, Wonderland | yes |
 | 2. Broadway, Central Revere, Bell Circle | yes |
+| 3. Beachmont, Suffolk Downs | yes |
 
 ## Landmark Photo Audit
 
