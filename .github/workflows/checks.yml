@@ -85,18 +85,19 @@ jobs:
           if-no-files-found: ignore
 
   compare:
-    # Pictures from this branch against pictures from main. Ask for it with [compare] in the commit message.
+    # Pictures from this branch against pictures from the point on main it started from, or last merged.
+    # Ask for it with [compare] in the commit message.
     name: Same look as main
     if: contains(github.event.head_commit.message, '[compare]')
     needs: code
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
         with:
-          ref: main
-          path: main
+          fetch-depth: 0
+      - name: Get the version to compare with
+        run: git worktree add main $(git merge-base HEAD origin/main) && git -C main log -1 --oneline
       - uses: actions/setup-node@v4
         with:
           node-version: 22

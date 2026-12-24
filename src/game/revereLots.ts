@@ -7,7 +7,6 @@
  */
 import * as THREE from 'three';
 import lotsFile from '../data/revereLots.json';
-import { getDistrictName } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
@@ -58,10 +57,6 @@ interface Lot {
   box: [number, number, number, number];
 }
 
-/** Districts whose lots use the new system. */
-const LOT_DISTRICTS = new Set(['Shirley Avenue', 'Wonderland · North Beach', 'Revere Beach Promenade']);
-export const lotsReady = (x: number, z: number): boolean => LOT_DISTRICTS.has(getDistrictName(x, z));
-
 const STALL = 2.7;
 const DEPTH = 5.2;
 /** Height of the paving above the ground, and of curbs and walks above that. */
@@ -102,7 +97,6 @@ function readLots(): Lot[] {
       box[2] = Math.max(box[2], x);
       box[3] = Math.max(box[3], z);
     }
-    if (!lotsReady((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)) continue;
     const seed = Math.round(hash(index) * 511) / 512;
     lots.push({
       parking: raw.k === 1,
@@ -419,7 +413,7 @@ const LOT_LOOK = /* glsl */ `
     float wear = vColor.r, kind = vColor.g, seed = floor(vColor.b * 512.0 + 0.5) / 512.0;
     float dist = length(vViewPosition);
     float near = 1.0 - smoothstep(16.0, 60.0, dist);
-    float mid = 1.0 - smoothstep(60.0, 180.0, dist);
+    float mid = 1.0 - smoothstep(50.0, 130.0, dist);
     float a = seed * 6.283;
     vec2 q = vec2(w.x * cos(a) + w.y * sin(a), w.y * cos(a) - w.x * sin(a));
     float big = lnoise(w * 0.045 + seed * 30.0), some = lnoise(w * 0.31), fine = lnoise(w * 2.3), grit = mix(0.5, lhash(floor(w * 44.0)), near);
@@ -461,9 +455,11 @@ const LOT_LOOK = /* glsl */ `
         c = mix(c, vec3(0.085, 0.105, 0.045), crack * smoothstep(0.70, 1.0, wear) * smoothstep(0.55, 0.7, lnoise(w * 1.3)) * near * 0.6);
       }
     }
-    float pool = lnoise(w * 0.055 + 9.0) * 0.65 + lnoise(w * 0.19) * 0.35;
-    lotPuddle = smoothstep(0.56, 0.78, pool) * uLotWet * (kind > 0.5 ? 0.5 : 1.0);
-    c *= mix(1.0, 0.76, clamp(uLotWet * 0.55, 0.0, 0.55)) * mix(1.0, 0.56, lotPuddle);
+    if (uLotWet > 0.01) {
+      float pool = lnoise(w * 0.055 + 9.0) * 0.65 + lnoise(w * 0.19) * 0.35;
+      lotPuddle = smoothstep(0.56, 0.78, pool) * uLotWet * (kind > 0.5 ? 0.5 : 1.0);
+      c *= mix(1.0, 0.76, clamp(uLotWet * 0.55, 0.0, 0.55)) * mix(1.0, 0.56, lotPuddle);
+    }
     diffuseColor.rgb = c;
   }
 `;
@@ -542,9 +538,9 @@ const BED_LOOK = /* glsl */ `
     vec2 w = vLotPos.xz;
     float near = 1.0 - smoothstep(12.0, 50.0, length(vViewPosition));
     float chip = mix(0.5, lhash(floor(w * vec2(38.0, 26.0))), near);
-    vec3 mulch = mix(vec3(0.062, 0.038, 0.024), vec3(0.150, 0.092, 0.058), chip);
+    vec3 mulch = mix(vec3(0.034, 0.025, 0.019), vec3(0.092, 0.066, 0.049), chip);
     vec3 grass = mix(vec3(0.060, 0.090, 0.026), vec3(0.130, 0.165, 0.055), mix(0.5, lhash(floor(w * vec2(70.0, 44.0))), near));
-    diffuseColor.rgb = mix(mulch, grass, step(0.5, vColor.b) * smoothstep(0.35, 0.6, lnoise(w * 1.4) + 0.25));
+    diffuseColor.rgb = mix(mulch, grass, step(0.3, vColor.b) * smoothstep(0.35, 0.6, lnoise(w * 1.4) + 0.25));
   }
 `;
 
@@ -664,18 +660,19 @@ export function buildRevereLots(
     for (const isle of lot.islands) if (!collider.touches(isle.x, isle.z, 0.8)) island(isle, lot, curbs, beds);
 
     const total = lot.rows.reduce((n, r) => n + r.count, 0);
-    // Accessible spaces go at the row end closest to a storefront walk
+    // The middles of the storefront walks: people park, and accessible spaces are painted, near these
+    const doors: Pt[] = [];
+    lot.rings.forEach((ring, r) => ring.forEach((p, i) => lot.edges[r][i] === '2' && doors.push([(p[0] + ring[(i + 1) % ring.length][0]) / 2, (p[1] + ring[(i + 1) % ring.length][1]) / 2])));
+    const toDoor = (x: number, z: number): number => Math.min(...doors.map((p) => Math.hypot(p[0] - x, p[1] - z)), 1e5);
     let best = Infinity;
     let accessible: { row: Row; first: boolean } | null = null;
     if (total >= 20) {
-      const doors: Pt[] = [];
-      lot.rings.forEach((ring, r) => ring.forEach((p, i) => lot.edges[r][i] === '2' && doors.push([(p[0] + ring[(i + 1) % ring.length][0]) / 2, (p[1] + ring[(i + 1) % ring.length][1]) / 2])));
       for (const row of lot.rows) {
         if (row.count < 5) continue;
         for (const first of [true, false]) {
           const s = first ? 1 : row.count - 1;
           const [x, z] = [row.x + row.u[0] * s * STALL, row.z + row.u[1] * s * STALL];
-          const d = Math.min(...doors.map((p) => Math.hypot(p[0] - x, p[1] - z)), 1e5);
+          const d = toDoor(x, z);
           if (d < best || !accessible) [best, accessible] = [d, { row, first }];
         }
       }
@@ -719,7 +716,8 @@ export function buildRevereLots(
           const [sx, sz] = seat(s + 0.5, 0.75);
           stops.push({ x: sx, y: getTerrainHeight(sx, sz) + PAVE, z: sz, ry: Math.atan2(row.u[0], row.u[1]) + Math.PI / 2 + (roll - 0.5) * 0.05 });
         }
-        if (kinds[s] === 2 || roll > chance * (kinds[s] === 1 ? 0.5 : 1)) continue;
+        const near = doors.length && total > 60 ? Math.max(0.45, 1.7 - toDoor(x, z) / 50) : 1;
+        if (kinds[s] === 2 || roll > chance * (kinds[s] === 1 ? 0.5 : near)) continue;
         const block = `${Math.floor(x / 100)},${Math.floor(z / 100)}`;
         const here = crowd.get(block) ?? 0;
         if (here >= CARS_PER_BLOCK) continue;
@@ -755,7 +753,7 @@ export function buildRevereLots(
         const right: Pt = [n[1], -n[0]];
         const c = [lot.wear, 3 / 8, lot.seed];
         const at = (across: number, deep: number) => vertex(paint, m.x + right[0] * across + n[0] * deep, m.z + right[1] * across + n[1] * deep, PAVE + 0.012, UP, [across, deep], c);
-        if (insideRings(m.x + n[0] * 2.2, m.z + n[1] * 2.2, lot.rings)) flat(paint, at(0.15, 1.4), at(m.half - 0.3, 1.4), at(m.half - 0.3, 1.8), at(0.15, 1.8));
+        if ([2.2, 5, 8].every((d) => insideRings(m.x + n[0] * d, m.z + n[1] * d, lot.rings))) flat(paint, at(0.15, 1.4), at(m.half - 0.3, 1.4), at(m.half - 0.3, 1.8), at(0.15, 1.8));
       }
     }
   }

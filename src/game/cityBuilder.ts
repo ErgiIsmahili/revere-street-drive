@@ -48,7 +48,7 @@ import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
 import { nextPaint } from './startup';
 import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
-import { buildRevereLots, lotRise, lotsReady, planRevereLots } from './revereLots';
+import { buildRevereLots, lotRise, planRevereLots } from './revereLots';
 import { buildRevereHouses, drivewayCars, houseShrubs, isHouse, isPavedYard } from './revereHouses';
 import {
   buildRevereHeroLandmarks,
@@ -56,7 +56,6 @@ import {
   isWalkablePlazaCanopyFootprint,
 } from './heroLandmarks';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
-import { buildRevereParkingLots, REVERE_PARKING_LOTS } from './parkingBuilder';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
 import { buildNaturalGroundDetails } from './groundDetails';
@@ -4868,52 +4867,6 @@ function createLandUseMaskTexture(
   ctx.fillStyle = 'rgb(0, 235, 20)';
   ctx.fillRect(0, 0, S, S);
 
-  // Paved urban courtyards & aprons around commercial plazas, towers, supermarkets & brick complexes
-  ctx.fillStyle = 'rgba(0, 12, 245, 0.85)';
-  for (const b of REVERE_CITY.buildings) {
-    const arch = b.a ?? 3;
-    if (arch !== 0 && arch !== 1 && arch !== 5 && arch !== 8) continue;
-    let cx = 0;
-    let cz = 0;
-    let radiusM = 18;
-    if (b.ob) {
-      cx = b.ob[0];
-      cz = b.ob[1];
-      radiusM = Math.max(b.ob[4], b.ob[5]) + (arch === 1 ? 26 : 16);
-    } else if (b.p.length >= 3) {
-      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-      for (const pt of b.p) {
-        if (pt[0] < minX) minX = pt[0];
-        if (pt[0] > maxX) maxX = pt[0];
-        if (pt[1] < minZ) minZ = pt[1];
-        if (pt[1] > maxZ) maxZ = pt[1];
-      }
-      cx = (minX + maxX) * 0.5;
-      cz = (minZ + maxZ) * 0.5;
-      radiusM = Math.max(maxX - minX, maxZ - minZ) * 0.58 + 30;
-    } else {
-      continue;
-    }
-    const rad = Math.max(2.6, (radiusM / worldW) * S);
-    ctx.beginPath();
-    ctx.arc(toX(cx), toY(cz), rad, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Exact real OpenStreetMap Revere surface parking lots (crisp paved asphalt in distant LOD too!)
-  ctx.fillStyle = 'rgb(0, 0, 255)';
-  for (const lot of REVERE_PARKING_LOTS) {
-    const poly = lot.p;
-    if (poly.length < 3) continue;
-    ctx.beginPath();
-    ctx.moveTo(toX(poly[0][0]), toY(poly[0][1]));
-    for (let i = 1; i < poly.length; i++) {
-      ctx.lineTo(toX(poly[i][0]), toY(poly[i][1]));
-    }
-    ctx.closePath();
-    ctx.fill();
-  }
-
   // Lush vibrant park polygons (pure green grass!)
   ctx.fillStyle = 'rgb(0, 255, 0)';
   for (const poly of REVERE_CITY.parks) {
@@ -4928,17 +4881,7 @@ function createLandUseMaskTexture(
   }
 
   // Real paving, lawns and bare ground, from the state's one-metre land cover map
-  if (cover) {
-    const tiles = 64;
-    const size = S / tiles;
-    const from = cover.width / tiles;
-    for (let i = 0; i < tiles; i++) {
-      for (let j = 0; j < tiles; j++) {
-        if (!lotsReady(((i + 0.5) / tiles - 0.5) * worldW, ((j + 0.5) / tiles - 0.5) * worldD)) continue;
-        ctx.drawImage(cover, i * from, j * from, from, from, i * size, j * size, size, size);
-      }
-    }
-  }
+  if (cover) ctx.drawImage(cover, 0, 0, S, S);
 
   // Revere Beach, Short Beach & Point of Pines sandy shoreline strip + beach polygons
   ctx.fillStyle = 'rgb(255, 0, 0)';
@@ -5805,15 +5748,7 @@ export async function buildRevereWorld(
   await stage(72, 'Placing signs, parking lots & yards…');
   const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
   buildStreetProps(group, roadGrid, collider, chunkMgr);
-  const parkingLots = buildRevereParkingLots(
-    group,
-    roadGrid,
-    collider,
-    chunkMgr,
-    lampGlowMaterial
-  );
   const lots = buildRevereLots(group, roadGrid, collider, chunkMgr, lampGlowMaterial, roadWetnessUniform);
-  const isInsideAnyLot = (x: number, z: number): boolean => lots.isInsideLot(x, z) || parkingLots.isInsideParkingLot(x, z);
   await nextPaint();
   buildResidentialYards(group, roadGrid, collider, foliageTex, flowerBushTex, chunkMgr);
   const parkedCars = buildParkedCars(
@@ -5821,7 +5756,7 @@ export async function buildRevereWorld(
     roadGrid,
     collider,
     chunkMgr,
-    [...lots.carSpots, ...parkingLots.carSpots]
+    lots.carSpots
   );
 
   await stage(80, 'Wiring up streetlights & planting trees…');
@@ -5839,7 +5774,7 @@ export async function buildRevereWorld(
     windTimeUniform,
     // Yards are mowed, so wild tufts stay away from buildings as well as pavement
     isInsideParkingLot: (x, z) =>
-      isInsideAnyLot(x, z) || isPavedYard(x, z) || collider.touches(x, z, 9),
+      lots.isInsideLot(x, z) || isPavedYard(x, z) || collider.touches(x, z, 9),
     isGrassAt: isGrassTurf,
   });
   await stage(86, 'Adding the finishing touches…');
@@ -5849,7 +5784,7 @@ export async function buildRevereWorld(
     roadGrid,
     collider,
     chunkMgr,
-    isInsideAnyLot
+    lots.isInsideLot
   );
   buildAuditedFencesAndBarriers(group, collider, chunkMgr, (x, z) =>
     blueLine.isInsideStationOrTrackEnvelope(x, z)
