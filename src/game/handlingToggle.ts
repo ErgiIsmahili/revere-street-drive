@@ -4,7 +4,7 @@ import { readChoice, saveChoice } from './savedChoice';
 
 const STORAGE_KEY = 'revere_handling';
 const LABELS: Record<HandlingMode, string> = {
-  easy: 'Easy Cruise: tap to change lanes, hold to take the next street',
+  easy: 'Easy Cruise: tap to change lanes, hold to turn',
   classic: 'Original handling',
 };
 
