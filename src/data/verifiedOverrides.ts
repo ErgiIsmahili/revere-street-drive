@@ -46,6 +46,8 @@ export interface VerifiedBusinessRecord {
   override: VerifiedBusinessOverrideFields;
   /** The base map put this name on the building at this spot by mistake. That building goes back to having no name. */
   movedFrom?: [number, number];
+  /** The base map named this building by mistake. It goes back to having no name, and the name comes off the map and the GPS search. */
+  noName?: boolean;
   notes?: string;
 }
 
@@ -160,6 +162,7 @@ export function applyVerifiedBusinessOverrides(
   if (entries.length === 0) return baseCity;
 
   const buildings = baseCity.buildings.slice();
+  const wrongNames = new Set<string | undefined>();
   for (const [id, rec] of entries) {
     const idx = findMatchingBuildingIndex(buildings, rec.match);
     if (idx < 0) {
@@ -170,6 +173,11 @@ export function applyVerifiedBusinessOverrides(
     }
     const patch = normalizeOverrideToPatch(rec.override);
     buildings[idx] = { ...buildings[idx], ...patch };
+    if (rec.noName) {
+      const { n: name, br: _brand, bk: _kind, ...plain } = buildings[idx];
+      wrongNames.add(name);
+      buildings[idx] = plain;
+    }
     if (!rec.movedFrom) continue;
     const from = findMatchingBuildingIndex(buildings, { centroid: rec.movedFrom, maxDistM: 2 });
     if (from >= 0 && from !== idx) {
@@ -181,5 +189,6 @@ export function applyVerifiedBusinessOverrides(
   return {
     ...baseCity,
     buildings,
+    pois: baseCity.pois.filter((p) => !wrongNames.has(p.name)),
   };
 }

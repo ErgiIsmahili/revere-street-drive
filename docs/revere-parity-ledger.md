@@ -356,7 +356,7 @@ Sources: outlines from OpenStreetMap (the three new ones traced and squared up b
 | McKinley | Unchanged | Street gable, arched doors, stone lines, chimneys (old postcard and one distant photo) | Window count, back |
 | Immaculate Conception | Unchanged | Red brick, rows of tall windows, name plate, blue awning | Which side has the awning |
 
-Left alone, they look like old map labels on other buildings: "Garfield Magnet School" (Ocean Ave), "Pasteur School" (102 Dolphin Ave) and the locked Bradstreet Avenue School.
+Two old map labels came off at the owner's request, with `noName` in `src/data/verified-businesses.json`: "Garfield Magnet School" on a tower on Ocean Ave (the school is at 176 Garfield Ave) and "Pasteur School" on a house at 102 Dolphin Ave. The tower is now a plain tower and the house a two-family home, both stand-ins. The locked Bradstreet Avenue School is unchanged.
 
 ---
 
