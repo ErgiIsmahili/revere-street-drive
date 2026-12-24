@@ -309,83 +309,68 @@ export function buildChunkedBufferMeshes(
     receiveShadow?: boolean;
   }
 ): THREE.Mesh[] {
-  if (buf.indices.length === 0) return [];
+  const { positions: P, normals: N, uvs: U, colors: C, indices: I } = buf;
+  if (I.length === 0) return [];
   const chunkSize = options.chunkSize ?? CITY_CHUNK_SIZE;
-  const hasColors = Boolean(buf.colors && buf.colors.length > 0);
-  const P = buf.positions;
-  const N = buf.normals;
-  const U = buf.uvs;
-  const C = buf.colors;
-  const I = buf.indices;
+  const hasColors = C !== undefined && C.length > 0;
+  const triCount = I.length / 3;
+  const vertCount = P.length / 3;
 
-  interface Bucket {
-    buf: GeomBuffersLike;
-    remap: Map<number, number>;
-  }
-  const buckets = new Map<string, Bucket>();
-
-  const copyVert = (bucket: Bucket, oldIdx: number): number => {
-    const existing = bucket.remap.get(oldIdx);
-    if (existing !== undefined) return existing;
-    const nextIdx = bucket.buf.positions.length / 3;
-    bucket.remap.set(oldIdx, nextIdx);
-    const p3 = oldIdx * 3;
-    const u2 = oldIdx * 2;
-    bucket.buf.positions.push(P[p3], P[p3 + 1], P[p3 + 2]);
-    bucket.buf.normals.push(N[p3], N[p3 + 1], N[p3 + 2]);
-    bucket.buf.uvs.push(U[u2], U[u2 + 1]);
-    if (hasColors && C && bucket.buf.colors) {
-      bucket.buf.colors.push(C[p3], C[p3 + 1], C[p3 + 2]);
-    }
-    return nextIdx;
-  };
-
-  for (let t = 0; t < I.length; t += 3) {
-    const i0 = I[t];
-    const i1 = I[t + 1];
-    const i2 = I[t + 2];
-    const cx = (P[i0 * 3] + P[i1 * 3] + P[i2 * 3]) / 3;
-    const cz = (P[i0 * 3 + 2] + P[i1 * 3 + 2] + P[i2 * 3 + 2]) / 3;
-    const key = getChunkKey(cx, cz, chunkSize);
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      bucket = {
-        buf: {
-          positions: [],
-          normals: [],
-          uvs: [],
-          ...(hasColors ? { colors: [] } : {}),
-          indices: [],
-        },
-        remap: new Map(),
-      };
-      buckets.set(key, bucket);
-    }
-    bucket.buf.indices.push(
-      copyVert(bucket, i0),
-      copyVert(bucket, i1),
-      copyVert(bucket, i2)
-    );
+  // Which chunk each triangle is in, and how many each chunk has. Sizes are known before anything is
+  // copied, because lists that grow leave a trail of outgrown copies that can fill a phone's memory.
+  const chunks = new Map<number, { id: number; key: string; tris: number }>();
+  const triChunk = new Int32Array(triCount);
+  for (let t = 0; t < triCount; t++) {
+    const i0 = I[t * 3] * 3;
+    const i1 = I[t * 3 + 1] * 3;
+    const i2 = I[t * 3 + 2] * 3;
+    const cx = Math.floor((P[i0] + P[i1] + P[i2]) / 3 / chunkSize);
+    const cz = Math.floor((P[i0 + 2] + P[i1 + 2] + P[i2 + 2]) / 3 / chunkSize);
+    const cell = (cx + 32768) * 65536 + (cz + 32768);
+    let chunk = chunks.get(cell);
+    if (!chunk) chunks.set(cell, (chunk = { id: chunks.size, key: `${cx},${cz}`, tris: 0 }));
+    chunk.tris++;
+    triChunk[t] = chunk.id;
   }
 
-  // Release raw city-wide source arrays immediately so closures never retain them
-  buf.positions.length = 0;
-  buf.normals.length = 0;
-  buf.uvs.length = 0;
-  buf.indices.length = 0;
-  if (buf.colors) buf.colors.length = 0;
+  // Triangles sorted by chunk, otherwise in their original order
+  const list = [...chunks.values()];
+  const next = new Int32Array(list.length);
+  for (let c = 1; c < list.length; c++) next[c] = next[c - 1] + list[c - 1].tris;
+  const byChunk = new Int32Array(triCount);
+  for (let t = 0; t < triCount; t++) byChunk[next[triChunk[t]]++] = t;
+
+  const owner = new Int32Array(vertCount).fill(-1);
+  const newIndex = new Int32Array(vertCount);
+  const used = new Int32Array(vertCount);
 
   const meshes: THREE.Mesh[] = [];
   const halfDiag = chunkSize * 0.72;
-  for (const [key, bucket] of buckets.entries()) {
-    const geom = finalizeFn(bucket.buf, options.fixWinding);
+  let at = 0;
+  for (const { id, key, tris } of list) {
+    const indices = new Array<number>(tris * 3);
+    let n = 0;
+    for (let k = 0; k < tris; k++, at++) {
+      const t = byChunk[at] * 3;
+      for (let v = 0; v < 3; v++) {
+        const old = I[t + v];
+        if (owner[old] !== id) {
+          owner[old] = id;
+          newIndex[old] = n;
+          used[n++] = old;
+        }
+        indices[k * 3 + v] = newIndex[old];
+      }
+    }
+    const pick = (from: number[], size: number): Float32Array => {
+      const out = new Float32Array(n * size);
+      for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) out[i * size + k] = from[used[i] * size + k];
+      return out;
+    };
+    const part = { positions: pick(P, 3), normals: pick(N, 3), uvs: pick(U, 2), ...(hasColors ? { colors: pick(C, 3) } : {}), indices };
+    // Finishers only read these lists, so exact-size arrays do in place of ordinary ones
+    const geom = finalizeFn(part as unknown as GeomBuffersLike, options.fixWinding);
     releaseGeometryCpuArraysOnUpload(geom);
-    bucket.remap.clear();
-    bucket.buf.positions.length = 0;
-    bucket.buf.normals.length = 0;
-    bucket.buf.uvs.length = 0;
-    bucket.buf.indices.length = 0;
-    if (bucket.buf.colors) bucket.buf.colors.length = 0;
     const mesh = new THREE.Mesh(geom, material);
     mesh.castShadow = Boolean(options.castShadow);
     mesh.receiveShadow = Boolean(options.receiveShadow);
@@ -401,7 +386,10 @@ export function buildChunkedBufferMeshes(
     );
     meshes.push(mesh);
   }
-  buckets.clear();
+
+  // Let go of the city-wide lists right away, since other code may still hold on to `buf`
+  P.length = N.length = U.length = I.length = 0;
+  if (C) C.length = 0;
   return meshes;
 }
 
