@@ -22,6 +22,10 @@ interface ShopSign {
   script?: boolean;
   /** Both lines the same size. */
   even?: boolean;
+  /** Three colored stripes on each side of the text. */
+  stripes?: string[];
+  /** Direction the wall with the sign faces, if it is not the building's front. */
+  face?: number;
   /** Sticks out from the wall and is read from either side. */
   blade?: boolean;
 }
@@ -37,12 +41,16 @@ function letter(g: CanvasRenderingContext2D, s: ShopSign, x: number, y: number, 
     g.lineWidth = Math.max(3, h * 0.05);
     g.strokeRect(x + g.lineWidth, y + g.lineWidth, w - g.lineWidth * 2, h - g.lineWidth * 2);
   }
+  s.stripes?.forEach((color, i) => {
+    g.fillStyle = color;
+    for (const x0 of [x + w * 0.02, x + w * 0.66]) g.fillRect(x0, y + h * (0.2 + i * 0.22), w * 0.32, h * 0.15);
+  });
   g.fillStyle = s.ink;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   const line = (text: string, middle: number, size: number, script = false): void => {
     g.font = script ? `italic 600 ${size}px Georgia, 'Times New Roman', serif` : `800 ${size}px 'Arial Narrow', Arial, sans-serif`;
-    g.fillText(text, x + w / 2, y + h * middle, w * 0.88);
+    g.fillText(text, x + w / 2, y + h * middle, w * (s.stripes ? 0.29 : 0.88));
   };
   if (!s.sub) line(s.text, 0.53, h * 0.62, s.script);
   else if (s.even) {
@@ -54,9 +62,14 @@ function letter(g: CanvasRenderingContext2D, s: ShopSign, x: number, y: number, 
   }
 }
 
+const signs = (signsFile as { signs: ShopSign[] }).signs;
+
+/** True for buildings with their own lettering here, so they do not also get a made-up sign. */
+export const hasShopSign = (b: BuildingData): boolean => b.ob !== undefined && signs.some((s) => Math.hypot(b.ob![0] - s.at[0], b.ob![1] - s.at[1]) < 2);
+
 /** The longest wall facing the street: its middle, the way it faces and its length. */
-function frontOf(b: BuildingData): { x: number; z: number; nx: number; nz: number; length: number } {
-  const [fx, fz] = [Math.sin(b.f ?? 0), Math.cos(b.f ?? 0)];
+function frontOf(b: BuildingData, face = b.f ?? 0): { x: number; z: number; nx: number; nz: number; length: number } {
+  const [fx, fz] = [Math.sin(face), Math.cos(face)];
   const [cx, cz] = [b.ob![0], b.ob![1]];
   let best = -Infinity;
   let front = { x: cx, z: cz, nx: fx, nz: fz, length: 4 };
@@ -75,7 +88,6 @@ function frontOf(b: BuildingData): { x: number; z: number; nx: number; nz: numbe
 
 /** Returns the material, which glows at night with the rest of the shop windows. */
 export function buildShopSigns(parent: THREE.Object3D, chunkMgr: SpatialChunkManager): THREE.MeshStandardMaterial {
-  const signs = (signsFile as { signs: ShopSign[] }).signs;
   const sizes = signs.map((s): [number, number] => {
     const scale = Math.min(1, WIDE / (s.w * PER_METER));
     return [Math.round(s.w * PER_METER * scale), Math.round(s.h * PER_METER * scale)];
@@ -105,7 +117,7 @@ export function buildShopSigns(parent: THREE.Object3D, chunkMgr: SpatialChunkMan
       return ob && Math.hypot(ob[0] - s.at[0], ob[1] - s.at[1]) < 2;
     });
     if (!b) return;
-    const f = frontOf(b);
+    const f = frontOf(b, s.face);
     // Left to right for someone standing in the street and looking at the shop
     const [rx, rz] = [f.nz, -f.nx];
     const out = s.blade ? s.w / 2 + 0.25 : 0.24;

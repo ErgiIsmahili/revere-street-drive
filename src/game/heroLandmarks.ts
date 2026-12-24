@@ -10,13 +10,10 @@ import {
 } from './spatialChunks';
 import {
   addBoxCollider,
-  archOpening,
   createMats,
   finishTex,
   frameFor,
   frameGroup,
-  frontClearance,
-  gablePrism,
   makeCanvas,
   neonMat,
   northgatePylonTexture,
@@ -45,6 +42,7 @@ import {
   setLandmarkWindowGlow,
 } from './landmarkBuildings';
 import { setSchoolWindowGlow } from './schoolBuildings';
+import { buildClockTowerChurch, buildCornerSteepleChurch, buildFuneralHome, buildImmaculateConception, buildOldMeetinghouse, buildOldRectory } from './beachStreet';
 
 /**
  * Hero Revere landmarks (all procedural, low-poly, merged per spatial chunk):
@@ -81,7 +79,12 @@ type HeroKey =
   | 'postoffice'
   | 'cityhall'
   | 'beachmont'
-  | 'garage';
+  | 'garage'
+  | 'clocktower'
+  | 'steeple'
+  | 'rectory'
+  | 'meetinghouse'
+  | 'funeralhome';
 
 const HERO_FOOTPRINTS: { key: HeroKey; cx: number; cz: number }[] = [
   { key: 'immaculate', cx: -1190.8, cz: 1356.1 }, // 133 Beach Street
@@ -97,6 +100,11 @@ const HERO_FOOTPRINTS: { key: HeroKey; cx: number; cz: number }[] = [
   { key: 'cityhall', cx: -1477.2, cz: 1297.2 }, // 281 Broadway
   { key: 'beachmont', cx: 248.2, cz: 2454.1 }, // Gabled coffee shop beside Beachmont station
   { key: 'garage', cx: 232.0, cz: 729.4 }, // MBTA Wonderland garage
+  { key: 'clocktower', cx: -1094.2, cz: 1131.6 }, // First Congregational Church, Beach St at School St
+  { key: 'steeple', cx: -1120.0, cz: 1242.5 }, // First Baptist Church, Beach St at Library St
+  { key: 'rectory', cx: -1302.2, cz: 1400.2 }, // Old rectory, Beach St at Pleasant St
+  { key: 'meetinghouse', cx: -960.2, cz: 1171.2 }, // 1710 meetinghouse, Beach St at Eustis St
+  { key: 'funeralhome', cx: -995.7, cz: 1123.7 }, // Funeral home on Beach St
 ];
 
 function getHeroKey(b: BuildingData): HeroKey | null {
@@ -142,160 +150,6 @@ const STADIUM = { x: -1676.0, z: 896.0, angle: (20.2 * Math.PI) / 180 };
 // Wonderland footbridge (OSM way 564190629) endpoints
 const WONDERLAND_BRIDGE_A: [number, number] = [385.2, 673.7];
 const WONDERLAND_BRIDGE_B: [number, number] = [432.3, 686.8];
-
-// ---------------------------------------------------------------------------
-// Churches
-// ---------------------------------------------------------------------------
-interface ChurchOpts {
-  name: string;
-  wall: THREE.Material;
-  spire: THREE.Material;
-  roof: THREE.Material;
-  campanile: boolean;
-  towerSide: 1 | -1;
-}
-
-function buildChurch(
-  parent: THREE.Group,
-  fr: Frame,
-  o: ChurchOpts,
-  M: HeroMats,
-  roadGrid: RoadClearanceGrid,
-  collider: SpatialColliderGrid
-): void {
-  const g = frameGroup(fr);
-  const W = fr.width;
-  const D = fr.depth;
-  const naveW = Math.min(19, W * 0.5);
-  const naveD = D * 0.94;
-  const wallH = Math.max(11, Math.min(14.5, fr.h + 1.5));
-  const frontZ = D / 2 - 0.3;
-  const naveCz = frontZ - naveD / 2;
-
-  // Granite plinth + nave
-  put(g, tiledBox(naveW + 0.4, 0.9, naveD + 0.4), M.granite, 0, 0.45, naveCz, 0, true);
-  put(g, tiledBox(naveW, wallH, naveD), o.wall, 0, wallH / 2 + 0.6, naveCz, 0, true);
-  const ridgeH = naveW * 0.42;
-  put(g, gablePrism(naveW + 1.2, ridgeH, naveD + 0.6), o.roof, 0, wallH + 0.6, naveCz, 0, true);
-  // Front gable parapet (masonry) + stone coping band + cornice
-  put(g, gablePrism(naveW + 0.3, ridgeH + 0.8, 0.9), o.wall, 0, wallH + 0.6, frontZ - 0.15);
-  put(g, tiledBox(naveW + 0.7, 0.55, naveD + 0.7), M.limestone, 0, wallH + 0.55, naveCz);
-  put(g, tiledBox(naveW + 0.5, 0.45, naveD + 0.5), M.limestone, 0, 1.25, naveCz);
-
-  // Side aisles with lean-to slate roofs + stained-glass windows
-  const aisleW = Math.min(11, Math.max(0, ((W - naveW) / 2) * 0.86));
-  const aisleH = wallH * 0.52;
-  if (aisleW > 2.5) {
-    for (const side of [-1, 1]) {
-      const ax = side * (naveW / 2 + aisleW / 2);
-      put(g, tiledBox(aisleW, aisleH, naveD * 0.86), o.wall, ax, aisleH / 2 + 0.6, naveCz - naveD * 0.05, 0, true);
-      const lean = put(g, tiledBox(aisleW + 0.8, 0.35, naveD * 0.86 + 0.6), o.roof, ax, aisleH + 1.4, naveCz - naveD * 0.05);
-      lean.rotation.z = side * -0.24;
-      const winCount = Math.max(3, Math.floor((naveD * 0.8) / 5.2));
-      for (let i = 0; i < winCount; i++) {
-        const wz = naveCz - naveD * 0.42 + ((i + 0.5) * naveD * 0.8) / winCount;
-        archOpening(g, M.stained, side * (naveW / 2 + aisleW + 0.02), 2.0, wz, 1.3, aisleH - 2.2, 0.2, Math.PI / 2);
-        // Clerestory lancets above the aisle roof
-        archOpening(g, M.stained, side * (naveW / 2 + 0.02), aisleH + 2.4, wz, 1.0, wallH - aisleH - 2.8, 0.2, Math.PI / 2);
-      }
-    }
-  }
-
-  // Rose window + stone ring
-  const roseY = wallH * 0.74 + 0.6;
-  const rose = new THREE.CylinderGeometry(2.4, 2.4, 0.25, 20);
-  rose.rotateX(Math.PI / 2);
-  put(g, rose, M.stained, 0, roseY, frontZ + 0.08);
-  const ring = new THREE.TorusGeometry(2.55, 0.28, 6, 24);
-  put(g, ring, M.limestone, 0, roseY, frontZ + 0.12);
-
-  // Three arched portals with limestone surrounds
-  const portals: [number, number, number][] = [
-    [0, 2.8, 4.9],
-    [-naveW * 0.3, 1.9, 3.7],
-    [naveW * 0.3, 1.9, 3.7],
-  ];
-  for (const [px, pw, ph] of portals) {
-    archOpening(g, M.limestone, px, 0.9, frontZ + 0.06, pw + 0.8, ph + 0.5, 0.22);
-    archOpening(g, M.wood, px, 0.9, frontZ + 0.16, pw, ph, 0.2);
-  }
-  // Carved name plaque above the central portal
-  const plaqueTex = signTexture(o.name.toUpperCase(), {
-    w: 1024,
-    h: 112,
-    bg: '#ddd5c2',
-    fg: '#4a3f30',
-    font: 'bold 64px Georgia, "Times New Roman", serif',
-  });
-  put(g, new THREE.PlaneGeometry(Math.min(naveW * 0.82, 15), 1.05), new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.7 }), 0, 6.75, frontZ + 0.2);
-
-  // Granite front steps (fit inside free sidewalk depth)
-  const free = frontClearance(fr, roadGrid);
-  const stepCount = Math.min(3, Math.floor(free / 0.55));
-  for (let s = 0; s < stepCount; s++) {
-    const sh = 0.9 * (1 - s / (stepCount + 1));
-    put(g, tiledBox(naveW * 0.8, sh, 0.55), M.granite, 0, sh / 2, D / 2 + 0.28 + s * 0.55);
-  }
-
-  // Bell tower at the front corner
-  const tW = o.campanile ? 6.0 : 6.6;
-  const tH = wallH + (o.campanile ? 19 : 15);
-  const tx = o.towerSide * (naveW / 2 + tW / 2 - 0.4);
-  const tz = frontZ - tW / 2 + 1.0;
-  put(g, tiledBox(tW, tH, tW), o.wall, tx, tH / 2 + 0.6, tz, 0, true);
-  for (let y = 6; y < tH - 4; y += 6.5) {
-    put(g, tiledBox(tW + 0.35, 0.4, tW + 0.35), M.limestone, tx, y + 0.6, tz);
-  }
-  // Belfry openings on all four faces
-  const belfryY = tH - (o.campanile ? 6.2 : 5.4) + 0.6;
-  for (let f = 0; f < 4; f++) {
-    const ang = (f * Math.PI) / 2;
-    const n = o.campanile ? 3 : 2;
-    for (let k = 0; k < n; k++) {
-      const off = (k - (n - 1) / 2) * (tW / (n + 0.6));
-      const ox = Math.sin(ang) * (tW / 2 + 0.02) + Math.cos(ang) * off;
-      const oz = Math.cos(ang) * (tW / 2 + 0.02) - Math.sin(ang) * off;
-      archOpening(g, M.steelDark, tx + ox, belfryY, tz + oz, o.campanile ? 1.1 : 1.4, 3.6, 0.2, ang);
-    }
-  }
-  // Clock face on the front of the tower
-  const clock = new THREE.CylinderGeometry(1.25, 1.25, 0.18, 20);
-  clock.rotateX(Math.PI / 2);
-  put(g, clock, M.white, tx, belfryY - 2.6, tz + tW / 2 + 0.06);
-  put(g, tiledBox(tW + 0.6, 0.6, tW + 0.6), M.limestone, tx, tH + 0.9, tz);
-  if (o.campanile) {
-    const cap = new THREE.ConeGeometry(tW * 0.78, 3.4, 4);
-    cap.rotateY(Math.PI / 4);
-    put(g, cap, o.spire, tx, tH + 2.9, tz, 0, true);
-    put(g, new THREE.BoxGeometry(0.16, 2.0, 0.16), M.gold, tx, tH + 5.4, tz);
-    put(g, new THREE.BoxGeometry(0.9, 0.16, 0.16), M.gold, tx, tH + 5.7, tz);
-  } else {
-    // Octagonal drum + tall spire + corner pinnacles
-    put(g, new THREE.CylinderGeometry(tW * 0.42, tW * 0.46, 2.2, 8), M.limestone, tx, tH + 2.3, tz);
-    put(g, new THREE.ConeGeometry(tW * 0.44, 14, 8), o.spire, tx, tH + 10.4, tz, 0, true);
-    for (const [px, pz] of [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ]) {
-      put(g, new THREE.ConeGeometry(0.42, 2.6, 4), M.limestone, tx + px * (tW / 2 - 0.1), tH + 2.5, tz + pz * (tW / 2 - 0.1));
-    }
-    put(g, new THREE.BoxGeometry(0.18, 2.4, 0.18), M.gold, tx, tH + 18.4, tz);
-    put(g, new THREE.BoxGeometry(1.1, 0.18, 0.18), M.gold, tx, tH + 18.8, tz);
-  }
-  // Rear apse (half cylinder) behind the altar
-  const apseR = naveW * 0.36;
-  const apse = new THREE.CylinderGeometry(apseR, apseR, wallH * 0.85, 12, 1, false, Math.PI / 2, Math.PI);
-  put(g, apse, o.wall, 0, (wallH * 0.85) / 2 + 0.6, frontZ - naveD, 0, true);
-  const apseRoof = new THREE.SphereGeometry(apseR, 12, 6, Math.PI, Math.PI, 0, Math.PI / 2);
-  put(g, apseRoof, o.roof, 0, wallH * 0.85 + 0.6, frontZ - naveD);
-
-  parent.add(g);
-  // Tower already inside OSM footprint collider; add the apse if it pokes out
-  const [ax, az] = toWorld(fr.cx, fr.cz, fr.rotY, 0, frontZ - naveD - apseR * 0.5);
-  addBoxCollider(collider, ax, az, fr.rotY, apseR * 2, apseR, `${o.name} Church`);
-}
 
 // ---------------------------------------------------------------------------
 // Harry Della Russo Stadium hero upgrade
@@ -1366,19 +1220,6 @@ export function buildRevereHeroLandmarks(
     }
   };
 
-  const ic = heroBuildings.get('immaculate');
-  if (ic) {
-    safe('Immaculate Conception', () =>
-      buildChurch(
-        staticGroup,
-        frameFor(ic),
-        { name: 'Immaculate Conception', wall: M.brickRed, spire: M.slate, roof: M.slate, campanile: false, towerSide: -1 },
-        M,
-        roadGrid,
-        collider
-      )
-    );
-  }
   // Modelled after photos. The second value is the direction of the street each one faces.
   const fromPhotos: [HeroKey, [number, number], (fr: Frame) => void][] = [
     ['cityhall', [-0.92, -0.4], (fr) => buildCityHall(staticGroup, fr, M)],
@@ -1392,6 +1233,12 @@ export function buildRevereHeroLandmarks(
     ['bianchis', [0.89, 0.45], (fr) => buildBianchis(staticGroup, fr, M, roadGrid)],
     ['beachmont', [0.9, 0.43], (fr) => buildBeachmontGables(staticGroup, fr, M)],
     ['garage', [0.96, 0.29], (fr) => buildWonderlandGarage(staticGroup, fr, M)],
+    ['immaculate', [-0.22, -0.975], (fr) => buildImmaculateConception(staticGroup, fr, M, roadGrid, collider)],
+    ['clocktower', [-0.04, 0.999], (fr) => buildClockTowerChurch(staticGroup, fr, M)],
+    ['steeple', [-0.88, -0.47], (fr) => buildCornerSteepleChurch(staticGroup, fr, M, roadGrid)],
+    ['rectory', [0.79, 0.61], (fr) => buildOldRectory(staticGroup, fr, M)],
+    ['meetinghouse', [0, 1], (fr) => buildOldMeetinghouse(staticGroup, fr, M)],
+    ['funeralhome', [0, 1], (fr) => buildFuneralHome(staticGroup, fr, M, roadGrid)],
   ];
   for (const [key, street, build] of fromPhotos) {
     const b = heroBuildings.get(key);

@@ -567,6 +567,60 @@
         "f": 1.06
       },
       "notes": "Original 1951 Kelly's Roast Beef walk-up stand facing Revere Beach Blvd & ocean (fixed facing f=-1.19 -> 1.06)"
+    },
+    "230-beach-st-first-congregational": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "beach-st",
+      "match": {
+        "address": "230 Beach Street",
+        "centroid": [
+          -1094.2,
+          1131.6
+        ],
+        "maxDistM": 5
+      },
+      "override": {
+        "n": "First Congregational Church",
+        "br": "church",
+        "bk": "church",
+        "h": 12.8,
+        "a": 1,
+        "f": -0.04
+      },
+      "movedFrom": [
+        -1125.4,
+        1134.3
+      ],
+      "notes": "Clock-tower church at Beach St and School St, from the city assessor's street photo. The base map had the name on the house at 12 School St."
+    },
+    "6-library-st-first-baptist": {
+      "locked": true,
+      "verifiedAt": "2026-12-24",
+      "source": "osm-audit",
+      "corridor": "beach-st",
+      "match": {
+        "address": "209 Beach Street",
+        "centroid": [
+          -1120.0,
+          1242.5
+        ],
+        "maxDistM": 5
+      },
+      "override": {
+        "n": "First Baptist Church of Revere",
+        "br": "church",
+        "bk": "church",
+        "h": 9.8,
+        "a": 1,
+        "f": -2.06
+      },
+      "movedFrom": [
+        -1184.8,
+        1258.8
+      ],
+      "notes": "White church with the corner steeple at Beach St and Library St, now Source of Light Church, from the city assessor's street photo. The base map had the name on the house at 172-176 Beach St."
     }
   }
 }

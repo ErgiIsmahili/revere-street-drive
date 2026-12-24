@@ -13,7 +13,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | `wonderland` | Wonderland Plaza · Ocean Ave · Blue Line | `verified` | `wonderland-plaza` | 2 | State Police Troop A-5 & SpringHill Suites locked; skybridge, clock & Dryft plaza anchored. |
 | `revere-beach` | Revere Beach Blvd · Oak Island | `verified` | `revere-beach-blvd`, `kellys-oak-island` | 1 | Kelly's Roast Beef (`410 Revere Beach Blvd`) facing aligned east-southeast toward boulevard (`f=1.06`) & locked. |
 | `vfw-everett` | VFW Pkwy / Everett St / American Legion Hwy | `verified` | — | 2 | Rodeway Inn (309 American Legion Hwy, flipped 180° to 2-story red-brick motel facing highway) & Pizza Hut (5 Everett St) verified against Mapillary & locked. |
-| `beach-st` | Beach Street & Civic Core | `unverified` | — | 1 | Public Library locked; remaining residential triple-deckers & churches pending Street View pass. |
+| `beach-st` | Beach Street & Civic Core | `photo-matched` | — | 3 | Public Library, First Congregational Church and First Baptist Church locked; the stretch from Pleasant St to Eustis St matched to photos, see "Beach Street". The rest of the street uses city records without photos. |
 | `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | Broad Street Avenue School (`154 Bradstreet Ave`) facing fixed & locked; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
 | `central-revere` | Garfield Ave · Central Revere | `unverified` | — | 1 | Garfield Elementary / Middle School (`176 Garfield Ave`) facing fixed & locked; surrounding blocks pending audit. |
 | `point-of-pines` | Point of Pines · Lynnway | `unverified` | — | 0 | Pending Street View pass & golden anchor. |
@@ -221,6 +221,27 @@ not been checked.
 
 ---
 
+## Beach Street
+
+The blocks around the library, matched to the street photos in the city assessor database and to freely licensed photos
+of the two National Register buildings on Wikimedia Commons (both for reference only). Drawn in `src/game/beachStreet.ts`.
+
+| Place | What was wrong | Now |
+| :--- | :--- | :--- |
+| First Congregational Church (Beach St at School St) | Plain brick block; its name and a steeple sat on a house next door | Dark red shingles, cream band, corner tower with four clocks |
+| First Baptist Church (Beach St at Library St) | Brick block; its name and a steeple sat on a house across the street | White clapboard, pointed windows, corner steeple |
+| Immaculate Conception Church | Red brick church with a tall tower | Gray boards over stone, timber porch, slim spire, old bell |
+| Old rectory, now the history museum | One-story house | Three stories, two rounded bays, columned porch |
+| 1710 meetinghouse (265 Beach St) | Three-story house | Gray shingles, arched windows, brackets, painted brick below |
+| Funeral home, 7-Eleven, Youth Center, telephone building | Generic shop, two houses and an apartment block | Drawn from photos, with signs |
+| 26 homes and 4 apartment buildings on Beach St and the side streets | Fronts guessed from records | Colors, porches, bays, roofs and doors from photos |
+
+The two church names moved with `movedFrom` in `src/data/verified-businesses.json`; `revere-city.json` is unchanged. Sides
+the photos do not show are plain or typical. The convent at 109 Beach St follows a written description only. The brick
+school across the street and a few homes had no photo.
+
+---
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.
@@ -242,7 +263,7 @@ Checked against photos on the City of Revere assessor's site and Wikimedia Commo
 | Beach pavilion (`heroLandmarks.ts`) | White columns, copper dome | Slim iron posts, curled brackets, low dark roof | `matched to photo` |
 | Revere Beach T entrance (`blueLine.ts`) | Dark red brick box | Brushed steel | `materials matched` |
 | Oceanfront condos (`heroLandmarks.ts`) | Balconies and roof line floating in the air | Attached to the real outline | `bug fixed` |
-| Immaculate Conception Church | No usable photo of the church found | Unchanged | `unverified` |
+| Immaculate Conception Church | Red brick with a tall tower | Low wide gable of gray boards over stone, timber porch, slim spire, old bell outside | `matched to photo` |
 | Beach clock, Della Russo Stadium, Northgate, Suffolk Downs | Not checked against photos in this pass | Unchanged | `unverified` |
 
 Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a building puts it in view.
