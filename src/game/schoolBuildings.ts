@@ -377,7 +377,7 @@ function revereHigh(s: Shell): void {
     },
     { ring: rect(-55, -37.2, -9, -13.7), top, style: main, roof, coping: WHITE_METAL, cap: { ...cap, skip: [2] } },
     { ring: rect(-55, -0.7, -9, 21.3), top, style: main, roof, coping: WHITE_METAL, cap: { ...cap, skip: [0] } },
-    { ring: rect(-13.5, -13.7, -9, -0.7), top, style: main, roof, coping: WHITE_METAL },
+    { ring: rect(-13.5, -13.7, -9, -0.7), top, style: main, roof, coping: WHITE_METAL, cap: { ...cap, skip: [3] } },
     { ring: rect(-89.2, -10.4, -70.4, 9.9), top: 15.3, style: { rows: plain([16, ribbed]) }, roof, coping: WHITE_METAL },
     { ring: rect(-76, -34, -71, -28.5), top: 14, style: { rows: plain([15, block]) }, roof, coping: blue },
     // Low link, with a glazed corridor across it
@@ -527,7 +527,9 @@ function beachmont(s: Shell): void {
   s.flagpole(3, -66, 10, WHITE_METAL, 0.4);
   // Solar panels in rows on the south wing, machines elsewhere
   const cells = flat(0x1f2c44);
-  for (let v = 30; v < 58; v += 4.2) for (let u = v < 45 ? -7 : 4; u < 29; u += 6.2) s.slope(cells, [[u, 7.95, v + 2.6], [u + 5.6, 7.95, v + 2.6], [u + 5.6, 8.6, v], [u, 8.6, v]]);
+  for (let v = 30; v < 58; v += 4.2) {
+    for (let u = v < 45 ? -7 : 4; u < 29; u += 6.2) s.deck(faceAt(u, v, 0, 1), cells, 0, 5.6, 0, 2.6, (_, z) => 8.55 - z * 0.25, 0.06);
+  }
   for (const [u, v, y] of [[-30, -50, 7.15], [10, -52, 7.15], [8, 4, 7.15], [20, 8, 7.15], [-28, 0, 8.75]]) s.unit(u, v, 3.4, 2.4, y, 1.4, STEEL);
 }
 
@@ -995,7 +997,7 @@ export const SCHOOLS: Record<string, { draw: (s: Shell) => void; door: Pt; rise:
 /** Trees seen in the high school's courtyard on the aerial. The canopy map leaves out what stands between roofs. */
 export function courtyardTrees(): TreeSpot[] {
   const site = SCHOOL_SITES.high;
-  return [[-50, -8, 3], [-43.5, -9, 2.6], [-37.5, -5.5, 2.2], [-19.5, -8, 2.4]].map(([u, v, r]) => {
+  return [[-49.5, -7.4, 5], [-42, -8, 4.5], [-35.5, -6.4, 3.6], [-19.5, -7.4, 4.4]].map(([u, v, r]) => {
     const [x, z] = schoolToWorld(site, u, v);
     return { x, z, r, evergreen: false };
   });
