@@ -552,12 +552,20 @@ function reedTexture(): THREE.CanvasTexture {
       ctx.quadraticCurveTo(lx + way * long * 0.4, ly - 17, lx, ly - 3);
       ctx.fill();
     }
-    ctx.fillStyle = pick(['#7d6a50', '#8d7a5c', '#6c5a47', '#95866a']);
+    // Each top is a plume of fine threads that all hang to the same side
     const droop = lean >= 0 ? 1 : -1;
-    for (let k = 0; k < 14; k++) {
+    ctx.lineCap = 'round';
+    for (let k = 0; k < 34; k++) {
+      ctx.strokeStyle = pick(['#6b5943', '#7d6a50', '#8d7a5c', '#9a8a6c', '#5f4f3d']);
+      ctx.lineWidth = 0.9 + rand() * 0.9;
+      const down = rand();
+      const [px, py] = [x + lean - lean * 0.1 * down, top - 8 + down * 34];
+      const long = (5 + 15 * Math.sin(Math.PI * (0.12 + 0.8 * down))) * (0.6 + rand() * 0.6);
+      const way = rand() < 0.8 ? droop : -droop * 0.6;
       ctx.beginPath();
-      ctx.ellipse(x + lean + droop * (6 + rand() * 10) * (k / 14) + (rand() - 0.5) * 5, top + k * 2.9 - 6, 1.6 + rand() * 2.6, 5 + rand() * 4, droop * 0.5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(px, py);
+      ctx.quadraticCurveTo(px + way * long * 0.45, py - long * 0.35, px + way * long * 0.7, py + long * 0.55);
+      ctx.stroke();
     }
   }
   const tex = new THREE.CanvasTexture(c);
