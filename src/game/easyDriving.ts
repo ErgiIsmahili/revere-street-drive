@@ -494,9 +494,10 @@ export class RoadGuide {
   /**
    * Picks up the street after the driver lets go. `tap` (-1 / 1) is a quick flick of the wheel and moves
    * exactly one lane over. After a longer steer the car settles into the lane it is heading for, and
-   * after a real turn it takes the right-hand side of the new street.
+   * after a real turn it takes the right-hand side of the new street. So it does when it is only just setting
+   * off (`fresh`), or when it is about in the middle: the oncoming side is for a driver who clearly went there.
    */
-  public capture(x: number, z: number, heading: number, speed: number, turned: boolean, tap = 0): boolean {
+  public capture(x: number, z: number, heading: number, speed: number, turned: boolean, tap = 0, fresh = false): boolean {
     const was = this.lastRoad;
     this.roadIdx = -1;
     if (!this.locate(x, z, heading, turned ? 0.95 : 0.7)) return false;
@@ -507,7 +508,7 @@ export class RoadGuide {
     }
     const lean = wrap(heading - this.roadHeading());
     const drift = this.offset + Math.sin(lean) * speed * 0.45;
-    this.targetOff = this.nearestLane(drift, turned);
+    this.targetOff = this.nearestLane(drift, turned || fresh || drift > -1);
     return true;
   }
 
@@ -967,7 +968,7 @@ export function stepEasyDriving(
         guide.release();
         guide.capture(s.x, s.z, s.heading, vf, Math.abs(swung) > 0.7, s.steerHeld < T.tapTime ? s.lastSteer : 0);
       } else if (lost) {
-        guide.capture(s.x, s.z, s.heading, vf, false);
+        guide.capture(s.x, s.z, s.heading, vf, false, 0, true);
       }
     }
     s.steerHeld = 0;
