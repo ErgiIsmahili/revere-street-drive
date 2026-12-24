@@ -529,7 +529,7 @@ function beachmont(s: Shell): void {
   // Solar panels in rows on the south wing, machines elsewhere
   const cells = flat(0x1f2c44);
   for (let v = 30; v < 58; v += 4.2) {
-    for (let u = v < 45 ? -7 : 4; u < 29; u += 6.2) s.deck(faceAt(u, v, 0, 1), cells, 0, 5.6, 0, 2.6, (_, z) => 8.55 - z * 0.25, 0.06);
+    for (let u = v < 45 ? -7 : 4; u < 27; u += 6.2) s.deck(faceAt(u, v, 0, 1), cells, 0, 5.6, 0, 2.6, (_, z) => 8.55 - z * 0.25, 0.06);
   }
   for (const [u, v, y] of [[-30, -50, 7.15], [10, -52, 7.15], [8, 4, 7.15], [20, 8, 7.15], [-28, 0, 8.75]]) s.unit(u, v, 3.4, 2.4, y, 1.4, STEEL);
 }

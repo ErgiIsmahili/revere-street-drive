@@ -31,6 +31,8 @@ interface Playground {
   palette: string;
   fence: string;
   gates: Pt[];
+  /** It stands on a parking lot's paving, see revereLots.ts. */
+  onLot?: boolean;
   pieces: Piece[];
 }
 
@@ -49,6 +51,8 @@ interface Yard {
   onLot?: boolean;
   marks?: Mark[];
   mouth?: number[];
+  /** The ball court in the middle of it: x, z, length, width and turn in degrees, with its painted margin. */
+  court?: number[];
 }
 
 const PLAYGROUNDS = file.playgrounds as unknown as Playground[];
@@ -63,6 +67,24 @@ export const SCHOOLYARD_TREES = (file.trees as number[][]).map(([x, z, r]) => ({
 
 /** Where cars drive into a schoolyard: x, z and half the width, so the curb drops there. */
 export const SCHOOLYARD_MOUTHS = YARDS.flatMap((y) => (y.mouth ? [y.mouth as V3] : []));
+
+/** How far a point is outside a court's slab, 0 on it. */
+function offCourt(x: number, z: number, [cx, cz, length, width, turn]: number[]): number {
+  const a = (turn * Math.PI) / 180;
+  const [dx, dz] = [x - cx, z - cz];
+  return Math.hypot(Math.max(0, Math.abs(dx * Math.cos(a) + dz * Math.sin(a)) - length / 2), Math.max(0, Math.abs(dz * Math.cos(a) - dx * Math.sin(a)) - width / 2));
+}
+
+/** Spots along the edges of courts in schoolyards, with the height the ground has to stay under so it does not cover them. */
+export function schoolyardCourtLimits(): V3[] {
+  return YARDS.flatMap(({ court }) => {
+    if (!court) return [];
+    const [x, z, length, width, turn] = court;
+    const [c, s] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+    const y = getTerrainHeight(x, z) + 0.05;
+    return [-0.5, -0.25, 0, 0.25, 0.5].flatMap((u) => [-0.5, 0, 0.5].map((v): V3 => [x + u * length * c - v * width * s, z + u * length * s + v * width * c, y]));
+  });
+}
 
 // ---------------------------------------------------------------- what is inside a playground
 
@@ -754,7 +776,7 @@ export async function buildPlaygrounds(
   for (const [at, pg] of PLAYGROUNDS.entries()) {
     await breathe();
     const ring = pg.outline;
-    const { height: plane, flat: even } = bankedPlane(ring, (x, z) => Math.max(getTerrainHeight(x, z) + 0.07, drawnGround(x, z) + 0.03));
+    const { height: plane, flat: even } = bankedPlane(ring, (x, z) => Math.max(getTerrainHeight(x, z) + 0.07, drawnGround(x, z) + 0.03, pg.onLot ? lotGround(x, z) + LOT : -Infinity));
     surfaces.push({ area: PLAY_AREAS[at], hole: null, height: plane });
     const { box } = PLAY_AREAS[at];
     const [cx, cz] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
@@ -909,7 +931,12 @@ export async function buildPlaygrounds(
       return 0.1 + 0.32 * Math.max(0, 1 - ((x - ex) / a) ** 2 - ((z - ez) / b) ** 2);
     };
     const under: Height = (x, z) => Math.max(getTerrainHeight(x, z) + LOT, drawnGround(x, z) + 0.02, yard.onLot ? lotGround(x, z) + LOT : -Infinity);
-    const top: Height = (x, z) => under(x, z) + (yard.surface ? 0.02 : 0) + mound(x, z);
+    // Around a court the surface comes up level with its slab, never over it
+    const slab = yard.court ? getTerrainHeight(yard.court[0], yard.court[1]) + 0.11 : 0;
+    const top: Height = (x, z) => {
+      const y = under(x, z) + (yard.surface ? 0.02 : 0) + mound(x, z);
+      return yard.court ? Math.min(y, slab - 0.02 + 0.2 * offCourt(x, z, yard.court)) : y;
+    };
     const origin: V3 = [cx, top(cx, cz), cz];
     const hole = yard.hole ? oval(yard.hole) : null;
     if (yard.surface && yard.colors) {

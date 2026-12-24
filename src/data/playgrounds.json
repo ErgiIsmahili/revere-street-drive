@@ -42,7 +42,7 @@
     {
       "id": "paul-revere-school", "name": "Paul Revere School playground", "kind": "school",
       "outline": [[13.7, 171.7], [14.6, 185.8], [29.6, 185.4], [28.7, 176.5]],
-      "surface": "rubber", "colors": ["#9c4236", "#8b8d90"], "rounds": [[21.9, 179.2, 3.4]], "border": "concrete", "palette": "redyellow", "fence": "black", "gates": [[20.5, 173.9], [14.2, 179.5]],
+      "surface": "rubber", "colors": ["#9c4236", "#8b8d90"], "rounds": [[21.9, 179.2, 3.4]], "border": "concrete", "palette": "redyellow", "onLot": true, "fence": "black", "gates": [[20.5, 173.9], [14.2, 179.5]],
       "pieces": [
         {"k": "sign", "x": 18.5, "z": 173.8, "a": 198},
         {"k": "mid", "x": 21.9, "z": 179.2, "a": 18},
@@ -88,7 +88,7 @@
     {
       "id": "repucci-park", "name": "Repucci Park playground beside the Beachmont School", "kind": "school",
       "outline": [[299.9, 2706.4], [293.3, 2719.6], [305.2, 2725.3], [314.5, 2717.0], [314.9, 2714.3]],
-      "surface": "rubber", "colors": ["#85817a", "#2c5f9e"], "rounds": [[306.3, 2715.0, 3.4], [297.9, 2718.6, 2.7]], "border": "concrete", "palette": "blueyellow", "fence": "black", "gates": [[296.6, 2713], [309.8, 2721.2]],
+      "surface": "rubber", "colors": ["#85817a", "#2c5f9e"], "rounds": [[306.3, 2715.0, 3.4], [297.9, 2718.6, 2.7]], "border": "concrete", "palette": "blueyellow", "onLot": true, "fence": "black", "gates": [[296.6, 2713], [309.8, 2721.2]],
       "pieces": [
         {"k": "sign", "x": 296.2, "z": 2715.0, "a": 117},
         {"k": "mid", "x": 306.3, "z": 2715.0, "a": 208},
@@ -163,7 +163,7 @@
     {
       "id": "oak-island-park", "name": "Oak Island Park playground", "kind": "park",
       "outline": [[837.2, -628.9], [823.5, -609.5], [842.0, -597.6], [844.3, -601.6], [864.1, -590.6], [874.2, -609.1]],
-      "surface": "chips", "colors": ["#8b7254"], "border": "plastic", "palette": "redblue", "fence": "black", "gates": [[830.5, -619.4], [853, -620.2]],
+      "surface": "chips", "colors": ["#8b7254"], "border": "plastic", "palette": "redblue", "fence": "black", "gates": [[830.5, -619.4], [862.2, -615.5]],
       "pieces": [
         {"k": "sign", "x": 829.8, "z": -617.5, "a": 125},
         {"k": "big", "x": 847.7, "z": -604.9, "a": 208, "m": true},
@@ -179,7 +179,7 @@
         {"k": "bench", "x": 841.2, "z": -599.0, "a": 213},
         {"k": "bench", "x": 851.8, "z": -598.4, "a": 209},
         {"k": "bench", "x": 831.7, "z": -605.3, "a": 213},
-        {"k": "barrel", "x": 854.4, "z": -618.7, "a": 0}
+        {"k": "barrel", "x": 859.7, "z": -616.2, "a": 0}
       ]
     },
     {
@@ -272,7 +272,7 @@
     {
       "id": "overlook-ridge", "name": "Overlook Ridge playground", "kind": "park",
       "outline": [[-2215.2, -2379.1], [-2221.8, -2377.8], [-2232.4, -2363.7], [-2231.0, -2356.6], [-2226.6, -2353.5], [-2205.0, -2354.4], [-2205.5, -2371.6]],
-      "surface": "rubber", "colors": ["#a88a5e", "#4e7f57"], "rounds": [[-2218.9, -2358.4, 4.6], [-2221.1, -2367.2, 2.7]], "border": "concrete", "palette": "greentan", "fence": "black", "gates": [[-2227, -2370.9], [-2205.3, -2363]],
+      "surface": "rubber", "colors": ["#a88a5e", "#4e7f57"], "rounds": [[-2218.9, -2358.4, 4.6], [-2221.1, -2367.2, 2.7]], "border": "concrete", "palette": "greentan", "onLot": true, "fence": "black", "gates": [[-2227, -2370.9], [-2205.3, -2363]],
       "pieces": [
         {"k": "sign", "x": -2227.7, "z": -2369.0, "a": 127},
         {"k": "big", "x": -2218.9, "z": -2358.4, "a": 358, "m": true},
@@ -307,7 +307,7 @@
     {
       "id": "griswold-park", "name": "Griswold Park playground, Washington Avenue", "kind": "park",
       "outline": [[-2259.0, -986.9], [-2263.9, -991.3], [-2264.5, -993.6], [-2263.3, -995.9], [-2242.2, -1006.1], [-2239.1, -994.4], [-2254.2, -989.6]],
-      "surface": "chips", "colors": ["#866a4b"], "border": "plastic", "palette": "redblue", "fence": "steel", "gates": [[-2248, -991.9]],
+      "surface": "chips", "colors": ["#866a4b"], "border": "plastic", "palette": "redblue", "onLot": true, "fence": "steel", "gates": [[-2248, -991.9]],
       "pieces": [
         {"k": "sign", "x": -2250.0, "z": -991.8, "a": 342},
         {"k": "mid", "x": -2255.3, "z": -994.0, "a": 334},
@@ -320,7 +320,7 @@
     }
   ],
   "yards": [
-    {"id": "beachmont-pitch", "name": "Painted yard around the Beachmont School court", "outline": [[325.9, 2710.8], [301.2, 2737.7], [304.8, 2739.9], [312.3, 2748.3], [335.2, 2769.4], [359.9, 2742.5]], "surface": "paint", "colors": ["#c04a43", "#83aed2"], "rounds": [[309.5, 2741.5, 9.5], [321.5, 2755.5, 8.5]], "onLot": true},
+    {"id": "beachmont-pitch", "name": "Painted yard around the Beachmont School court", "outline": [[325.9, 2710.8], [301.2, 2737.7], [304.8, 2739.9], [312.3, 2748.3], [335.2, 2769.4], [359.9, 2742.5]], "surface": "paint", "colors": ["#c04a43", "#83aed2"], "rounds": [[309.5, 2741.5, 9.5], [321.5, 2755.5, 8.5]], "onLot": true, "court": [323.9, 2733.9, 32.9, 18.4, 132.8]},
     {"id": "beachmont-yard", "name": "Beachmont School play yard", "outline": [[287, 2716], [294, 2702], [312, 2698.5], [325.5, 2710.5], [301, 2737.3], [290, 2730]], "onLot": true, "marks": [["foursquare", 318.6, 2710.6, 42, 3.6]]},
     {"id": "lincoln-yard", "name": "Lincoln School yard", "outline": [[-1302, 232], [-1296, 212], [-1280, 206], [-1232, 238], [-1236, 262], [-1262, 262], [-1270, 259.5], [-1290, 247.4]], "onLot": true, "marks": [["snake", -1284, 230, 34, 9.5], ["foursquare", -1270.5, 241.5, 34, 4.8], ["foursquare", -1264.8, 245.4, 34, 4.8], ["circle", -1254.6, 238.5, 10, 5.2], ["hopscotch", -1256.5, 253, 18, 4.6], ["hopscotch", -1276.5, 250.6, 34.5, 4.6], ["circle", -1271, 222.5, 0, 6]]},
     {"id": "paul-revere-yard", "name": "Paul Revere School yard", "outline": [[3, 163.5], [12.6, 163.5], [12.8, 191], [3, 191.5]], "onLot": true, "marks": [["foursquare", 8, 168.6, 0, 4.4], ["hopscotch", 8, 175, 90, 4.4], ["circle", 8, 184, 0, 4.8]]},

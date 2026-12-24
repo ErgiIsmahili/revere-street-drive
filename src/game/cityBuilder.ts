@@ -60,7 +60,7 @@ import {
   isHeroLandmarkFootprint,
   isWalkablePlazaCanopyFootprint,
 } from './heroLandmarks';
-import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, SCHOOLYARD_TREES } from './playgrounds';
+import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, schoolyardCourtLimits, SCHOOLYARD_TREES } from './playgrounds';
 import { buildSchools, courtyardTrees } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
@@ -2026,6 +2026,8 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
       }
     }
   }
+
+  for (const [x, z, y] of schoolyardCourtLimits()) keepBelow(x, z, y);
 
   const geom = new THREE.PlaneGeometry(worldW, worldD, nx - 1, nz - 1);
   geom.rotateX(-Math.PI / 2);
