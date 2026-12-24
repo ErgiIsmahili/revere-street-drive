@@ -124,6 +124,8 @@ export interface CityWorld {
   blueLine: BlueLineSystem;
   parkedCars: ParkedCarSpot[];
   queryTrafficControl: (x: number, z: number, ux: number, uz: number) => TrafficControlState;
+  /** Meters to the closest red light and stop sign lines ahead, for the autopilot. */
+  queryStopLines: (x: number, z: number, ux: number, uz: number) => { red: number; sign: number };
   aerialGround: THREE.Mesh;
   vectorGround: THREE.Mesh;
   oceanMesh: THREE.Mesh;
@@ -5945,6 +5947,7 @@ export async function buildRevereWorld(
     blueLine,
     parkedCars,
     queryTrafficControl: trafficSignals.queryControl,
+    queryStopLines: trafficSignals.stopLines,
     aerialGround,
     vectorGround,
     oceanMesh,

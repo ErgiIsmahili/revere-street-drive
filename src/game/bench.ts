@@ -34,7 +34,17 @@ export interface GpsControls {
   stop: () => void;
   open: () => void;
   close: () => void;
-  state: () => { place: string | null; left: number; turns: string[]; open: boolean };
+  toggleAutopilot: () => void;
+  state: () => { place: string | null; left: number; autopilot: string | null; turns: string[]; open: boolean };
+}
+
+/** What happened while the game ran ahead without drawing. */
+export interface FastForward {
+  bumps: number;
+  walls: number;
+  parkedCars: number;
+  topMph: number;
+  driven: number;
 }
 
 export interface BenchHooks {
@@ -57,6 +67,7 @@ export interface BenchHooks {
   exitBlueLine?: () => void;
   getBlueLineRideState?: () => unknown;
   gps?: () => GpsControls;
+  fastForward?: (seconds: number) => FastForward;
 }
 
 export interface RevereBenchApi {
@@ -83,6 +94,7 @@ export interface RevereBenchApi {
   exitBlueLine: () => void;
   getBlueLineRideState: () => unknown;
   gps: () => GpsControls | null;
+  fastForward: (seconds: number) => FastForward | null;
 }
 
 declare global {
@@ -155,6 +167,7 @@ export class BenchTelemetry {
       exitBlueLine: () => hooks.exitBlueLine?.(),
       getBlueLineRideState: () => hooks.getBlueLineRideState?.() ?? null,
       gps: () => hooks.gps?.() ?? null,
+      fastForward: (seconds) => hooks.fastForward?.(seconds) ?? null,
     };
 
     window.__revereBench = api;

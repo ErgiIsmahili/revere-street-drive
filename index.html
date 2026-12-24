@@ -217,6 +217,8 @@
       <button id="gps-banner-end" class="close-btn" type="button" aria-label="End route">×</button>
     </div>
 
+    <button id="btn-autopilot" class="autopilot hidden" type="button" title="Autopilot (P)">Autopilot</button>
+
     <!-- GPS: map to pick a place on -->
     <section id="gps-panel" class="gps-panel hidden" aria-label="GPS map">
       <canvas id="gps-map" class="gps-map" aria-label="Map of Revere. Tap a place to go there."></canvas>
@@ -232,7 +234,8 @@
           <span id="gps-pick-sub" class="gps-pick-sub tabular"></span>
         </div>
         <button id="gps-end" class="gps-go gps-stop hidden" type="button">End route</button>
-        <button id="gps-start" class="gps-go hidden" type="button">Start</button>
+        <button id="gps-start" class="gps-go gps-stop hidden" type="button">Start</button>
+        <button id="gps-start-auto" class="gps-go hidden" type="button">Autopilot</button>
       </div>
     </section>
 

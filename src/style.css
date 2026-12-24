@@ -1891,6 +1891,31 @@ body.on-court .toast-banner {
   display: none;
 }
 
+.autopilot {
+  appearance: none;
+  position: fixed;
+  left: 50%;
+  bottom: 118px;
+  transform: translateX(-50%);
+  z-index: 25;
+  min-height: 44px;
+  padding: 0 22px;
+  border: 1.5px solid #2b87ff;
+  border-radius: var(--radius-pill);
+  background: var(--surface-strong);
+  color: #9cc7ff;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.autopilot.on {
+  background: #2b87ff;
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(43, 135, 255, 0.6);
+}
+
 body.gps-on .toast-banner {
   top: max(150px, calc(env(safe-area-inset-top) + 138px));
 }
@@ -2056,6 +2081,18 @@ body.gps-on .blueline-hud {
     width: 32px;
     height: 32px;
   }
+  .gps-pick {
+    gap: 8px;
+    padding: 10px 10px 10px 14px;
+  }
+  .gps-go {
+    padding: 0 15px;
+    font-size: 13.5px;
+  }
+  /* Above the thumbs, clear of the steering and the pedals */
+  .autopilot {
+    bottom: max(148px, calc(env(safe-area-inset-bottom) + 140px));
+  }
   body.gps-on .toast-banner {
     top: max(272px, calc(env(safe-area-inset-top) + 262px));
   }
@@ -2067,6 +2104,10 @@ body.gps-on .blueline-hud {
 @media (max-height: 520px) {
   .gps-banner {
     top: max(46px, calc(env(safe-area-inset-top) + 40px));
+  }
+  .autopilot {
+    bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
+    min-height: 38px;
   }
   body.gps-on .toast-banner {
     top: max(126px, calc(env(safe-area-inset-top) + 120px));
