@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import file from '../data/playgrounds.json';
-import { getTerrainHeight, registerLevelTerracePad } from '../data/elevation';
+import { getTerrainHeight } from '../data/elevation';
 import { BUILD, Kit, linear, PALETTES, Piece, V3 } from './playgroundKit';
 import { keepCrisp } from './phoneMode';
 import { releaseGeometryCpuArraysOnUpload, SpatialChunkManager } from './spatialChunks';
@@ -153,13 +153,6 @@ export function cutsPlayground(ax: number, az: number, bx: number, bz: number): 
   return gatePaths().some(([x, z]) => Math.abs(x - ax) < 16 && Math.abs(z - az) < 16 && nearestEdge(x, z, fence).d2 < 1.1 * 1.1);
 }
 
-/**
- * Two playgrounds where the ground was leveled for a court and a diamond that are not on the map. The ground stays
- * as it was, so the streets and courts beside them do not move. Same order as before: see registerSportsTerracePads().
- */
-export const levelDellaRussoPlayground = (): number => registerLevelTerracePad(2.2, 281.1, 31, 20.2, (16 * Math.PI) / 180, 12);
-export const levelPasteurPlayground = (): number => registerLevelTerracePad(682, 2348, 34.2, 34.2, Math.PI * 0.12, 14);
-
 // ---------------------------------------------------------------- heights
 
 /** Paving of a parking lot lies this far above the ground, in squares of 12 m. */
@@ -175,6 +168,11 @@ function lotGround(x: number, z: number): number {
 }
 
 type Height = (x: number, z: number) => number;
+
+/** Playgrounds slope no more than this, and are banked down to the ground over the last few meters. */
+const STEEPEST = 0.085;
+const BANK = 3.2;
+const STEP = 0.12;
 
 /** One slightly sloping plane that clears the ground everywhere inside an outline, as playgrounds are graded. */
 function levelPlane(ring: Pt[], ground: Height): Height {
@@ -200,11 +198,34 @@ function levelPlane(ring: Pt[], ground: Height): Height {
   }
   const det = xx * zz - xz * xz || 1;
   let [gx, gz] = [(xy * zz - zy * xz) / det, (xx * zy - xz * xy) / det];
-  const steep = Math.hypot(gx, gz) / 0.06;
+  const steep = Math.hypot(gx, gz) / STEEPEST;
   if (steep > 1) [gx, gz] = [gx / steep, gz / steep];
   let lift = -Infinity;
   for (const [x, z, y] of spots) lift = Math.max(lift, y - gx * x - gz * z);
   return (x, z) => lift + 0.02 + gx * (x - mx) + gz * (z - mz);
+}
+
+/** The plane, let down to a small step above the ground along the edges. `flat` tells whether that changes anything. */
+function bankedPlane(ring: Pt[], ground: Height): { height: Height; flat: boolean } {
+  const plane = levelPlane(ring, ground);
+  const low: Height = (x, z) => Math.min(plane(x, z), ground(x, z) + STEP);
+  let most = 0;
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    for (const t of [0, 0.2, 0.4, 0.6, 0.8]) {
+      const [x, z] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      most = Math.max(most, plane(x, z) - low(x, z));
+    }
+  });
+  if (most < 0.12) return { height: plane, flat: true };
+  return {
+    flat: false,
+    height: (x, z) => {
+      const t = inRing(x, z, ring) ? Math.min(1, Math.sqrt(nearestEdge(x, z, ring).d2) / BANK) : 0;
+      const [a, b] = [low(x, z), plane(x, z)];
+      return a + (b - a) * t * t * (3 - 2 * t);
+    },
+  };
 }
 
 // ---------------------------------------------------------------- ground shapes
@@ -733,7 +754,7 @@ export async function buildPlaygrounds(
   for (const [at, pg] of PLAYGROUNDS.entries()) {
     await breathe();
     const ring = pg.outline;
-    const plane = levelPlane(ring, (x, z) => Math.max(getTerrainHeight(x, z) + 0.07, drawnGround(x, z) + 0.03));
+    const { height: plane, flat: even } = bankedPlane(ring, (x, z) => Math.max(getTerrainHeight(x, z) + 0.07, drawnGround(x, z) + 0.03));
     surfaces.push({ area: PLAY_AREAS[at], hole: null, height: plane });
     const { box } = PLAY_AREAS[at];
     const [cx, cz] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
@@ -742,7 +763,7 @@ export async function buildPlaygrounds(
     const local = (x: number, y: number, z: number): V3 => [x - origin[0], y - origin[1], z - origin[2]];
 
     const ground = newGround();
-    lay(ground, origin, ring, null, plane, { surface: pg.surface, colors: pg.colors, rounds: pg.rounds, seed: (at * 0.37) % 1 }, 60);
+    lay(ground, origin, ring, null, plane, { surface: pg.surface, colors: pg.colors, rounds: pg.rounds, seed: (at * 0.37) % 1 }, even ? 60 : 2.6);
     showGround(ground, origin);
 
     const solid = new Kit();
@@ -783,7 +804,7 @@ export async function buildPlaygrounds(
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const at2 = (p: Pt, q: Pt, s: number): Pt => [p[0] + ((q[0] - p[0]) * s) / len, p[1] + ((q[1] - p[1]) * s) / len];
       const stretch = (from: number, to: number, top: number) => {
-        const n = Math.max(1, Math.ceil((to - from) / 6));
+        const n = Math.max(1, Math.ceil((to - from) / (even ? 6 : 1.5)));
         for (let k = 0; k < n; k++) {
           const [s, t] = [from + ((to - from) * k) / n, from + ((to - from) * (k + 1)) / n];
           const [p, q, P, Q] = [at2(a, b, s), at2(a, b, t), at2(outer[i], outer[j], s), at2(outer[i], outer[j], t)];
@@ -792,7 +813,7 @@ export async function buildPlaygrounds(
           solid.paint(edge.color, 0.92 + 0.1 * ((k + i) % 2));
           solid.quad(local(p[0], y(p), p[1]), local(q[0], y(q), q[1]), local(Q[0], y(Q), Q[1]), local(P[0], y(P), P[1]));
           solid.quad(local(P[0], y(P), P[1]), local(Q[0], y(Q), Q[1]), local(Q[0], low(Q), Q[1]), local(P[0], low(P), P[1]));
-          if (top > 0.05) solid.quad(local(p[0], y(p), p[1]), local(q[0], y(q), q[1]), local(q[0], plane(...q) - 0.05, q[1]), local(p[0], plane(...p) - 0.05, p[1]));
+          if (top > 0.05) solid.quad(local(p[0], y(p), p[1]), local(q[0], y(q), q[1]), local(q[0], plane(...q) - 0.15, q[1]), local(p[0], plane(...p) - 0.15, p[1]));
         }
       };
       const parts = betweenGates(a, b, pg.gates, GATE - 0.1);

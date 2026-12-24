@@ -304,7 +304,7 @@ Changed because the playgrounds were in the way:
 | Basketball court in Consiglia Della Russo Park | It was centered exactly on the playground's outline. The map has a playground there and no court. |
 | Small diamond in Louis Pasteur Park | Same: the map has the playground there. |
 
-State: `unverified` at street level. No street photos were checked for this pass.
+State: `unverified` at street level. No street photos were checked for this pass. Surfaces follow the real slope and end in a step of up to 0.6 m where the ground drops beside them.
 
 ## Schools
 
