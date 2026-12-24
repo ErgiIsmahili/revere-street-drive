@@ -91,6 +91,10 @@ export class SpatialChunkManager {
     this.forceRefresh = true;
   }
 
+  public getViewScale(): number {
+    return this.viewScale;
+  }
+
   public register(
     object: THREE.Object3D,
     cx: number,

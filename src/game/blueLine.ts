@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { REVERE_CITY } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { gameStarted } from './startup';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import {
   SpatialChunkManager,
@@ -538,7 +539,7 @@ export class BlueLineSystem {
     this.buildTrackInfrastructure(parent, chunkMgr);
     this.buildStations(parent, roadGrid, collider, chunkMgr, lampGlowMaterial);
     this.initFleet();
-    this.loadOnlineTransitModels(parent, chunkMgr);
+    void gameStarted.then(() => this.loadOnlineTransitModels(parent, chunkMgr));
 
     parent.add(this.group);
   }

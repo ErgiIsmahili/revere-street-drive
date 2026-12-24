@@ -3,11 +3,15 @@ import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { gameStarted } from './startup';
 import {
   InstancedPlacement,
   SpatialChunkManager,
   buildChunkedInstancedMesh,
 } from './spatialChunks';
+
+/** The car the player starts in. Every other model waits until the game is on screen. */
+const NEEDED_AT_START = new Set(['ferrari']);
 
 export interface LoadedGLB {
   key: string;
@@ -60,6 +64,7 @@ export class AssetManager {
 
     const promise = (async (): Promise<LoadedGLB | null> => {
       try {
+        if (!NEEDED_AT_START.has(key)) await gameStarted;
         const gltf: GLTF = await this.loader.loadAsync(url);
         const root = gltf.scene;
         root.updateMatrixWorld(true);

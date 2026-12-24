@@ -47,6 +47,7 @@ import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuilding
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
 import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
+import { nextPaint } from './startup';
 import { buildRevereHouses, drivewayCars, houseShrubs, isHouse, isPavedYard } from './revereHouses';
 import {
   buildRevereHeroLandmarks,
@@ -129,6 +130,8 @@ export interface CityWorld {
   setTimeAtmosphere: (time: TimeOfDay) => void;
   setWeather: (mode: WeatherMode) => void;
   setViewDistanceScale: (viewScale: number, shadowScale?: number) => void;
+  /** Finishes all houses in view on each update, so test pictures never catch the city half drawn. */
+  setInstantHouses: (on: boolean) => void;
   update: (dt: number, elapsed: number, focusX?: number, focusZ?: number) => void;
 }
 
@@ -4953,17 +4956,24 @@ function createLandUseMaskTexture(
 export async function buildRevereWorld(
   renderer: THREE.WebGLRenderer,
   onProgress?: (pct: number, label: string) => void,
-  compactTextures = false
+  compactTextures = false,
+  start: { x: number; z: number; viewScale: number; shadowScale: number } = { x: 0, z: 0, viewScale: 1, shadowScale: 1 }
 ): Promise<CityWorld> {
+  /** Moves the loading bar and gives the page a moment to show it. */
+  const stage = async (pct: number, label: string): Promise<void> => {
+    onProgress?.(pct, label);
+    await nextPaint();
+  };
   // Register level graded terrace pads for all sports courts & Della Russo Stadium BEFORE displacing terrain or placing buildings/roads!
   registerSportsTerracePads();
   const group = new THREE.Group();
   const { worldW, worldD } = REVERE_CITY.meta;
 
-  onProgress?.(16, 'Building lush New England grass, beach sand & Revere terrain…');
+  await stage(16, 'Building lush New England grass, beach sand & Revere terrain…');
 
   const loader = new THREE.TextureLoader();
-  const aerialTex = await new Promise<THREE.Texture>((resolve) => {
+  // The aerial photo downloads while the city is built, and is waited for at the end
+  const aerialLoading = new Promise<THREE.Texture>((resolve) => {
     loader.load(
       aerialMapUrl,
       (tex) => {
@@ -5006,7 +5016,6 @@ export async function buildRevereWorld(
   const proceduralGroundUniform = { value: 1.0 }; // 1 = crisp real grass/sand/urban PBR, 0 = raw MassGIS aerial
 
   const aerialGroundMat = new THREE.MeshStandardMaterial({
-    map: aerialTex,
     roughness: 0.94,
     metalness: 0.01,
     envMapIntensity: 0.54,
@@ -5274,12 +5283,13 @@ export async function buildRevereWorld(
   const oceanMesh = new THREE.Mesh(finalizeGeometry(oceanBuf, true), oceanShader.material);
   group.add(oceanMesh);
 
-  onProgress?.(
-    42,
+  await stage(
+    24,
     `Constructing ${REVERE_CITY.buildings.length.toLocaleString()} Revere & Point of Pines homes…`
   );
 
   const chunkMgr = new SpatialChunkManager();
+  chunkMgr.setScales(start.viewScale, start.shadowScale);
   const buildingsGroup = new THREE.Group();
   const wallBatches: GeomBuffers[] = Array.from({ length: FACADE_STYLE_COUNT }, (_, s) =>
     createBuffers(isPhotoTintStyle(s))
@@ -5343,6 +5353,7 @@ export async function buildRevereWorld(
   const buildingMaterials: THREE.MeshStandardMaterial[] = [];
   for (let s = 0; s < FACADE_STYLE_COUNT; s++) {
     if (wallBatches[s].indices.length === 0) continue;
+    if (s % 6 === 0) await stage(26 + Math.round((s / FACADE_STYLE_COUNT) * 12), 'Painting Revere storefronts & brick…');
     const { map, emissiveMap, roughnessMap, normalMap } = createBuildingFacadeTextures(
       s,
       compactTextures
@@ -5613,7 +5624,7 @@ export async function buildRevereWorld(
 
   group.add(buildingsGroup);
 
-  onProgress?.(72, 'Building Northgate chains, local restaurants, roads & leafy trees…');
+  await stage(38, 'Paving Revere roads & sidewalks…');
 
   const roadGrid = new RoadClearanceGrid();
   const foliageTex = createTreeFoliageTexture();
@@ -5632,12 +5643,22 @@ export async function buildRevereWorld(
   );
   group.add(sidewalksMesh, roadsMesh);
 
-  buildingMaterials.push(
-    buildRevereHouses(houses, buildingsGroup, chunkMgr, { map: shingleMap, normalMap: shingleNormal }, {
+  await stage(52, 'Laying out homes, driveways & yards…');
+  const { material: houseMaterial, stream: houseStream } = await buildRevereHouses(
+    houses,
+    buildingsGroup,
+    chunkMgr,
+    { map: shingleMap, normalMap: shingleNormal },
+    {
       curb: (x, z) => roadGrid.minCurbClearance(x, z),
       blocked: (x, z, radius) => collider.resolveCircle(x, z, radius).hit,
-    }, { list: blocks, draw: drawBlock })
+    },
+    { list: blocks, draw: drawBlock },
+    nextPaint
   );
+  buildingMaterials.push(houseMaterial);
+
+  await stage(60, 'Building Northgate chains, local restaurants & the Blue Line…');
 
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
   const parksTempGroup = new THREE.Group();
@@ -5648,6 +5669,7 @@ export async function buildRevereWorld(
     shadowDist: 105,
   });
 
+  await nextPaint();
   const blueLine = new BlueLineSystem(group, roadGrid, collider, chunkMgr, lampGlowMaterial);
 
   const brandGroup = new THREE.Group();
@@ -5658,6 +5680,7 @@ export async function buildRevereWorld(
     shadowDist: 75,
   });
 
+  await nextPaint();
   const pavilionsGroup = new THREE.Group();
   buildRevereBeachPavilions(pavilionsGroup, lampGlowMaterial);
   batchStaticGroupByMaterial(pavilionsGroup, group, chunkMgr, {
@@ -5665,6 +5688,8 @@ export async function buildRevereWorld(
     maxDist: 520,
     shadowDist: 95,
   });
+
+  await stage(68, 'Raising Revere landmarks…');
 
   // Hero Revere landmarks (Wonderland bridge, Dryft plaza, Revere Beach Clock, Della Russo Stadium, churches...)
   const heroLandmarks = buildRevereHeroLandmarks(buildingsGroup, {
@@ -5704,6 +5729,7 @@ export async function buildRevereWorld(
     return baseY + 0.05;
   };
 
+  await stage(72, 'Placing signs, parking lots & yards…');
   const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
   buildStreetProps(group, roadGrid, collider, chunkMgr);
   const parkingLots = buildRevereParkingLots(
@@ -5713,6 +5739,7 @@ export async function buildRevereWorld(
     chunkMgr,
     lampGlowMaterial
   );
+  await nextPaint();
   buildResidentialYards(group, roadGrid, collider, foliageTex, flowerBushTex, chunkMgr);
   const parkedCars = buildParkedCars(
     group,
@@ -5722,11 +5749,14 @@ export async function buildRevereWorld(
     parkingLots.carSpots
   );
 
+  await stage(80, 'Wiring up streetlights & planting trees…');
   const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr);
+  await nextPaint();
   const isGrassTurf = (x: number, z: number): boolean =>
     isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);
   // Every tree stands where the state's canopy map shows one
   buildMappedTrees(group, chunkMgr, windTimeUniform, mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1)));
+  await nextPaint();
   const groundDetails = buildNaturalGroundDetails(group, {
     roadGrid,
     collider,
@@ -5737,6 +5767,7 @@ export async function buildRevereWorld(
       parkingLots.isInsideParkingLot(x, z) || isPavedYard(x, z) || collider.resolveCircle(x, z, 9).hit,
     isGrassAt: isGrassTurf,
   });
+  await stage(86, 'Adding the finishing touches…');
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
   const streetDetails = buildRevereStreetDetails(
     group,
@@ -5755,7 +5786,10 @@ export async function buildRevereWorld(
   const checkpointMesh = buildCheckpointGate();
   group.add(checkpointMesh);
 
-  onProgress?.(94, 'Ready to drive Revere!');
+  await stage(90, 'Building the houses around you…');
+  await houseStream.fill(start.x, start.z, nextPaint);
+  aerialGroundMat.map = await aerialLoading;
+  await stage(94, 'Ready to drive Revere!');
 
   const setMapLayer = (mode: MapLayerMode) => {
     if (mode === 'hybrid') {
@@ -5850,6 +5884,7 @@ export async function buildRevereWorld(
 
   const update = (dt: number, elapsed: number, focusX?: number, focusZ?: number) => {
     if (focusX !== undefined && focusZ !== undefined) {
+      houseStream.update(focusX, focusZ);
       chunkMgr.update(focusX, focusZ);
       groundDetails.update(focusX, focusZ);
       // Hide landmark beacons when close (<42m) or far (>950m) so they guide cleanly from afar without covering your car
@@ -5903,6 +5938,9 @@ export async function buildRevereWorld(
     setTimeAtmosphere,
     setWeather,
     setViewDistanceScale,
+    setInstantHouses: (on) => {
+      houseStream.instant = on;
+    },
     update,
   };
 }
