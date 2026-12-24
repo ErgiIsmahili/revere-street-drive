@@ -41,7 +41,7 @@ import {
 import { assetManager } from './game/assetManager';
 import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
 import { readBest, saveChoice } from './game/savedChoice';
-import { markGameStarted } from './game/startup';
+import { breathe, markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
 
@@ -136,6 +136,7 @@ declare global {
     revereLoading?: {
       readonly timeOfDay: TimeOfDay;
       readonly hidesGame: boolean;
+      readonly clipReady: Promise<void>;
       progress(pct: number, message: string): void;
       say(message: string): void;
       finish(): Promise<void>;
@@ -176,6 +177,8 @@ async function bootstrap(): Promise<void> {
   const setProgress = (pct: number, msg: string) => loading?.progress(pct, msg);
 
   startPhoneMode();
+  // Building the city keeps the page too busy to download anything, so the film has to be here first
+  await loading?.clipReady;
   if (keepsCrashing()) {
     await new Promise<void>((resolve) => {
       loading?.say('Revere is a big city, and this phone ran out of memory. Close other tabs, then tap here to try again.');
@@ -369,7 +372,9 @@ async function bootstrap(): Promise<void> {
   });
   scene.add(world.group);
 
+  await breathe();
   packShapes(world.group);
+  await breathe();
 
   const car = new CarController(scene, savedCar());
   car.teleport(startStop.x, startStop.z, startStop.heading);
@@ -1923,7 +1928,7 @@ async function bootstrap(): Promise<void> {
         gps.onMinimap()
       );
     }
-    if (!started && !shaders.readyForFirstFrame()) return;
+    if (!started && !(shaders.readyForFirstFrame() && shaders.sentForFirstFrame())) return;
     if (postEnabled && postPipeline) {
       postPipeline.render(elapsed);
     } else {

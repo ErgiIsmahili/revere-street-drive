@@ -48,7 +48,7 @@ import { buildShopSigns } from './shopSigns';
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
 import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
-import { nextPaint } from './startup';
+import { breathe, nextPaint } from './startup';
 import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
 import { buildRevereLots, lotRise, planRevereLots } from './revereLots';
 import { CutGround, buildRevereWater, cutWaterFromGround, seaSurface, shoreTexture } from './revereWater';
@@ -1951,7 +1951,7 @@ const ROAD_STEP = 5;
  * The ground, drawn on grid lines that match the elevation data. Afterwards any corner that would
  * lift the ground through a road is lowered, so grass never shows on top of pavement.
  */
-function buildTerrainGeometry(worldW: number, worldD: number): CutGround {
+async function buildTerrainGeometry(worldW: number, worldD: number): Promise<CutGround> {
   const { xs, zs } = getTerrainGridLines(1, worldW / 2, worldD / 2);
   const nx = xs.length;
   const nz = zs.length;
@@ -1961,6 +1961,7 @@ function buildTerrainGeometry(worldW: number, worldD: number): CutGround {
   const isSeaBed = (x: number, z: number): boolean =>
     isSea(x, z) || (isInlandWater(x, z) && [-step, 0, step].some((dx) => [-step, 0, step].some((dz) => isSea(x + dx, z + dz))));
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      if (i === 0) await breathe();
       const [raw, y] = [getRawTerrainHeight(xs[i], zs[j]), getTerrainHeight(xs[i], zs[j])];
       h[j * nx + i] = y > raw && isSeaBed(xs[i], zs[j]) ? Math.min(raw, SEA_LEVEL - 0.9) : y;
     }
@@ -1991,6 +1992,7 @@ function buildTerrainGeometry(worldW: number, worldD: number): CutGround {
     for (const k of [corner, pu, pv]) h[k] -= y - limit;
   };
   for (const road of REVERE_CITY.roads) {
+    await breathe();
     const lift = (road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075) - 0.045;
     const half = getEffectiveRoadWidth(road) * 0.5;
     for (let k = 0; k + 1 < road.p.length; k++) {
@@ -2030,14 +2032,16 @@ function buildTerrainGeometry(worldW: number, worldD: number): CutGround {
     pos.setXYZ(k, xs[i], h[k], zs[j]);
     uv.setXY(k, xs[i] / worldW + 0.5, 0.5 - zs[j] / worldD);
   }
+  await breathe();
   geom.computeVertexNormals();
+  await breathe();
   return cutWaterFromGround(geom, xs, zs, h);
 }
 
 /** Middle of each yellow pad on a corner ramp, which street furniture has to leave clear. */
 const cornerRamps: [number, number][] = [];
 
-function buildRoadsAndSidewalks(
+async function buildRoadsAndSidewalks(
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager,
@@ -2045,7 +2049,7 @@ function buildRoadsAndSidewalks(
   timeUniform: { value: number },
   rainIntensityUniform: { value: number },
   groundMaterial: THREE.Material
-): { roadsMesh: THREE.Group; sidewalksMesh: THREE.Group } {
+): Promise<{ roadsMesh: THREE.Group; sidewalksMesh: THREE.Group }> {
   const roadBufByStyle: Record<RoadMarkingStyle, ReturnType<typeof createBuffers>> = {
     local: createBuffers(true),
     major2: createBuffers(true),
@@ -2247,6 +2251,7 @@ function buildRoadsAndSidewalks(
   };
 
   for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
+    await breathe();
     const road = REVERE_CITY.roads[rIdx];
     const pts = road.p;
     if (pts.length < 2) continue;
@@ -2648,6 +2653,7 @@ function buildRoadsAndSidewalks(
 
   // 3. Real Massachusetts Painted Ladder Crosswalks at audited pedestrian street intersections!
   for (const junc of junctionMap.values()) {
+    await breathe();
     const distinctNames = new Set<string>();
     let hasMajorOrArterial = false;
     let hasAnySidewalk = false;
@@ -2743,6 +2749,7 @@ function buildRoadsAndSidewalks(
     'oneway4',
   ];
   for (const style of roadStyleOrder) {
+    await breathe();
     const buf = roadBufByStyle[style];
     if (buf.indices.length === 0) continue;
     const isMajor = style !== 'local';
@@ -2866,7 +2873,9 @@ function buildRoadsAndSidewalks(
 
   // Assemble raised 3D sidewalk group: broom-finished concrete top + vertical Chelmsford granite curbs + ADA tactile pads + crosswalks
   const sidewalksMesh = new THREE.Group();
+  await breathe();
   edges.build(sidewalksMesh, chunkMgr, groundMaterial, finalizeGeometry);
+  await breathe();
   const { map: walkMap, normalMap: walkNormal, roughnessMap: walkRough } = createSidewalkTexture();
   const walkTopMat = new THREE.MeshStandardMaterial({
     map: walkMap,
@@ -2914,6 +2923,7 @@ function buildRoadsAndSidewalks(
       roughness: 0.88,
       metalness: 0.04,
     });
+    await breathe();
     buildChunkedBufferMeshes(curbFaceBuf, curbMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 360,
       fixWinding: true,
@@ -2929,6 +2939,7 @@ function buildRoadsAndSidewalks(
       roughness: 0.68,
       metalness: 0.14,
     });
+    await breathe();
     buildChunkedBufferMeshes(tactileBuf, tactileMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 360,
       fixWinding: true,
@@ -2945,6 +2956,7 @@ function buildRoadsAndSidewalks(
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
+    await breathe();
     buildChunkedBufferMeshes(crosswalkBuf, crosswalkMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 360,
       fixWinding: true,
@@ -4065,18 +4077,19 @@ function buildResidentialYards(
   }
 }
 
-function buildStreetlights(
+async function buildStreetlights(
   parent: THREE.Group,
   lampGlowMaterial: THREE.MeshBasicMaterial,
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager,
   lotLamps: { x: number; z: number }[]
-): THREE.MeshBasicMaterial {
+): Promise<THREE.MeshBasicMaterial> {
   const beachLampPositions: [number, number, number][] = [];
   const arterialLampPositions: [number, number, number][] = [];
 
   for (const road of REVERE_CITY.roads) {
+    await breathe();
     const pts = road.p;
     const halfW = getEffectiveRoadWidth(road) * 0.5;
     let accum = 0;
@@ -4123,7 +4136,7 @@ function buildStreetlights(
     }
   }
 
-  const { lights: woodenPoleLights } = buildUtilityPoles(parent, roadGrid, collider, chunkMgr, lampGlowMaterial, cornerRamps);
+  const { lights: woodenPoleLights } = await buildUtilityPoles(parent, roadGrid, collider, chunkMgr, lampGlowMaterial, cornerRamps);
 
   const lampPoolMat = new THREE.MeshBasicMaterial({
     map: createRadialGradientTexture(
@@ -4526,12 +4539,12 @@ function buildHeroStreetClutter(
  * cemeteries, Suffolk Downs construction zones, industrial yards, retaining walls & guardrails)
  * in 7 batched draw calls and registers every segment as a solid vehicle collider.
  */
-function buildAuditedFencesAndBarriers(
+async function buildAuditedFencesAndBarriers(
   parent: THREE.Group,
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager,
   isInsideRailEnvelope?: (x: number, z: number) => boolean
-): void {
+): Promise<void> {
   const fences = REVERE_CITY.fences;
   if (!fences || fences.length === 0) return;
 
@@ -4544,6 +4557,7 @@ function buildAuditedFencesAndBarriers(
   const ironPostBuf = createBuffers();
 
   for (const f of fences) {
+    await breathe();
     const pts = f.p;
     if (pts.length < 2) continue;
     const kind = f.k;
@@ -5202,7 +5216,7 @@ export async function buildRevereWorld(
       );
   };
   // 3D Real-World Revere Topography Mesh (USGS 3DEP DEM: sea-level Revere Beach -> 28m Beachmont Hill -> 56m West Revere / Overlook Ridge!)
-  const { geometry: terrainGeom, heightAt: drawnGround } = buildTerrainGeometry(worldW, worldD);
+  const { geometry: terrainGeom, heightAt: drawnGround } = await buildTerrainGeometry(worldW, worldD);
   const aerialGround = new THREE.Mesh(terrainGeom, aerialGroundMat);
   aerialGround.receiveShadow = true;
   group.add(aerialGround);
@@ -5345,6 +5359,7 @@ export async function buildRevereWorld(
   for (let s = 0; s < FACADE_STYLE_COUNT; s++) {
     if (wallBatches[s].indices.length === 0) continue;
     if (s % 6 === 0) await stage(26 + Math.round((s / FACADE_STYLE_COUNT) * 12), 'Painting Revere storefronts & brick…');
+    await breathe();
     const { map, emissiveMap, roughnessMap, normalMap } = createBuildingFacadeTextures(
       s,
       compactTextures
@@ -5640,7 +5655,7 @@ export async function buildRevereWorld(
   // Driveways are known now, so the curbs can drop for them
   planRevereLots();
   await stage(48, 'Paving Revere roads & sidewalks…');
-  const { roadsMesh, sidewalksMesh } = buildRoadsAndSidewalks(
+  const { roadsMesh, sidewalksMesh } = await buildRoadsAndSidewalks(
     roadGrid,
     collider,
     chunkMgr,
@@ -5666,7 +5681,9 @@ export async function buildRevereWorld(
   const blueLine = new BlueLineSystem(group, roadGrid, collider, chunkMgr, lampGlowMaterial);
 
   const brandGroup = new THREE.Group();
-  buildBrandedBuildings(brandGroup, roadGrid);
+  await breathe();
+  await buildBrandedBuildings(brandGroup, roadGrid);
+  await breathe();
   batchStaticGroupByMaterial(brandGroup, buildingsGroup, chunkMgr, {
     chunkSize: 280,
     maxDist: 380,
@@ -5724,10 +5741,13 @@ export async function buildRevereWorld(
 
   await stage(72, 'Placing signs, parking lots & yards…');
   const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
+  await breathe();
   buildStreetProps(group, roadGrid, collider, chunkMgr);
-  const lots = buildRevereLots(group, roadGrid, collider, chunkMgr, lampGlowMaterial, roadWetnessUniform);
+  await breathe();
+  const lots = await buildRevereLots(group, roadGrid, collider, chunkMgr, lampGlowMaterial, roadWetnessUniform);
   await nextPaint();
   buildResidentialYards(group, roadGrid, collider, foliageTex, flowerBushTex, chunkMgr);
+  await breathe();
   const parkedCars = buildParkedCars(
     group,
     roadGrid,
@@ -5737,16 +5757,18 @@ export async function buildRevereWorld(
   );
 
   await stage(80, 'Wiring up streetlights & planting trees…');
-  const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr, lots.lamps);
+  const lampPoolMat = await buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr, lots.lamps);
   await nextPaint();
   const isGrassTurf = (x: number, z: number): boolean =>
     isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
+  await breathe();
   const trees = mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1));
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
+  await breathe();
   const farFiles = await farLoading;
-  const farTowns = farFiles && buildFarTowns(farFiles, group, chunkMgr, collider, oceanShader.material, { houses: new Set([...houses, ...blocks]), trees });
+  const farTowns = farFiles && await buildFarTowns(farFiles, group, chunkMgr, collider, oceanShader.material, { houses: new Set([...houses, ...blocks]), trees });
   if (farTowns) group.remove(westSkirt);
   await nextPaint();
   const groundDetails = buildNaturalGroundDetails(group, {
@@ -5762,6 +5784,7 @@ export async function buildRevereWorld(
   });
   await stage(86, 'Adding the finishing touches…');
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
+  await breathe();
   const streetDetails = buildRevereStreetDetails(
     group,
     roadGrid,
@@ -5769,7 +5792,8 @@ export async function buildRevereWorld(
     chunkMgr,
     lots.isInsideLot
   );
-  buildAuditedFencesAndBarriers(group, collider, chunkMgr, (x, z) =>
+  await breathe();
+  await buildAuditedFencesAndBarriers(group, collider, chunkMgr, (x, z) =>
     blueLine.isInsideStationOrTrackEnvelope(x, z)
   );
 
