@@ -64,7 +64,7 @@ long low building just north of it, which has no record.
 
 ## Street Details
 
-Rebuilt one region at a time (`src/game/streetRegions.ts` lists the neighborhoods that are done).
+Rebuilt one region at a time; every neighborhood is done, and the earlier evenly spaced trees and poles are gone.
 
 | What | Source | State |
 | :--- | :--- | :--- |
@@ -82,6 +82,7 @@ State parkways, Revere Beach Boulevard, Ocean Avenue and Broadway keep metal lam
 | 2. Broadway, Central Revere, Bell Circle | 10,150 | yes |
 | 3. Beachmont, Suffolk Downs | 2,148 | yes |
 | 4. Point of Pines, Oak Island | 1,549 | yes |
+| 5. West Revere, North Revere | 12,487 | yes |
 
 ## Landmark Photo Audit
 

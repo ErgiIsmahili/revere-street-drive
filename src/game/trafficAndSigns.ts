@@ -1,4 +1,3 @@
-import { hasStreetDetail } from './streetRegions';
 import * as THREE from 'three';
 import {
   REVERE_CITY,
@@ -1868,7 +1867,7 @@ export function buildRevereTrafficAndSigns(
     }
 
     // Corners without a stop sign get a post with both street names
-    if (!placedCornerBlade && distinctNames.size >= 2 && hasStreetDetail(node.x, node.z)) {
+    if (!placedCornerBlade && distinctNames.size >= 2) {
       for (const leg of legs) {
         const crossName = sortedNames.find((n) => n !== leg.roadName);
         if (!leg.roadName || !crossName) continue;
@@ -1902,7 +1901,6 @@ export function buildRevereTrafficAndSigns(
         const total = p.reduce((a, q, i) => (i ? a + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0);
         if (total < 35 || len < 1) continue;
         const [ux, uz] = [(p[1][0] - p[0][0]) / len, (p[1][1] - p[0][1]) / len];
-        if (!hasStreetDetail(p[0][0], p[0][1])) continue;
         // On the right as you turn in, facing you
         const spot = findSafeCurbSpot(p[0][0], p[0][1], ux, uz, -uz, ux, 15, getEffectiveRoadWidth(r) / 2 + 0.7);
         if (!spot || !isFarFrom(placedSignClusters, spot[0], spot[1], 5)) continue;

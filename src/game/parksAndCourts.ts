@@ -362,7 +362,7 @@ export function isNearTennisCourt(x: number, z: number, pad = 4.5): boolean {
 /**
  * Returns true if world (x, z) falls inside ANY real Revere basketball court, tennis court,
  * baseball field, or Harry Della Russo Stadium (with extra padding).
- * Used by buildParkTrees() so trees NEVER grow inside courts or athletic fields!
+ * Used by the tree builder so trees NEVER grow inside courts or athletic fields!
  */
 export function isInsideAthleticArea(x: number, z: number, pad = 4.0): boolean {
   if (isNearBasketballCourt(x, z, pad)) return true;

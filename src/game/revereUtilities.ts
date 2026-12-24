@@ -76,7 +76,7 @@ function streets(use: (road: RoadData) => boolean): { name: string; w: number; m
   return list.filter((r) => !r.gone);
 }
 
-function placePoles(inside: (x: number, z: number) => boolean, roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, homes: Map<string, BuildingData[]>, ramps: [number, number][]): Pole[] {
+function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, homes: Map<string, BuildingData[]>, ramps: [number, number][]): Pole[] {
   const poles: Pole[] = [];
   const near = new Map<string, Pole[]>();
   const rampGrid = new Map<string, [number, number][]>();
@@ -120,7 +120,7 @@ function placePoles(inside: (x: number, z: number) => boolean, roadGrid: RoadCle
         const [nx, nz] = [-uz * side, ux * side];
         const off = road.w / 2 + 0.5;
         const [x, z] = [road.p[i - 1][0] + ux * (d - at[i - 1]) + nx * off, road.p[i - 1][1] + uz * (d - at[i - 1]) + nz * off];
-        if (!inside(x, z) || isOceanCoordinate(x, z) || roadGrid.minCurbClearance(x, z) < 0.25 || collider.resolveCircle(x, z, 0.35).hit || onRamp(x, z) || crowded(x, z, 15)) continue;
+        if (isOceanCoordinate(x, z) || roadGrid.minCurbClearance(x, z) < 0.25 || collider.resolveCircle(x, z, 0.35).hit || onRamp(x, z) || crowded(x, z, 15)) continue;
         // Lot lines suit a pole better than front doors
         let gap = 7;
         for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of homes.get(`${Math.floor(x / 20) + a},${Math.floor(z / 20) + b}`) ?? []) {
@@ -220,7 +220,6 @@ export interface UtilityLights {
 
 export function buildUtilityPoles(
   parent: THREE.Group,
-  inside: (x: number, z: number) => boolean,
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager,
@@ -235,7 +234,7 @@ export function buildUtilityPoles(
     if (g) g.push(b);
     else homes.set(k, [b]);
   }
-  const poles = placePoles(inside, roadGrid, collider, homes, ramps);
+  const poles = placePoles(roadGrid, collider, homes, ramps);
   if (!poles.length) return { lights: [] };
 
   const place = (p: Pole, i: number): InstancedPlacement => ({ x: p.x, y: p.y, z: p.z, ry: Math.atan2(p.ix, p.iz), rz: (((i * 37) % 13) / 13 - 0.5) * 0.022 });
@@ -346,7 +345,6 @@ export function buildUtilityPoles(
     const [deep, wide] = [hl * u + hw * v, hl * v + hw * u];
     if (wide > 22 || deep > 24) continue;
     const [x, z] = [cx + fx * (deep - 0.45), cz + fz * (deep - 0.45)];
-    if (!inside(x, z)) continue;
     // Lines land on the corner nearest the pole, under the roof edge, as they do in the city's photos.
     // A home uses the closest pole whose line does not have to pass through a neighbor
     const ground = getTerrainHeight(cx, cz);
