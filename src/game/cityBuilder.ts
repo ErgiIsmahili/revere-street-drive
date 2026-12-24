@@ -3164,7 +3164,7 @@ function buildStreetProps(
       parent,
       [hydrantFallback],
       chunkMgr,
-      { chunkSize: 120, maxDist: 55 }
+      { skip: /aged/, chunkSize: 120, maxDist: 55 }
     );
   }
 
@@ -4051,7 +4051,8 @@ function buildStreetlights(
   lampGlowMaterial: THREE.MeshBasicMaterial,
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
-  chunkMgr: SpatialChunkManager
+  chunkMgr: SpatialChunkManager,
+  lotLamps: { x: number; z: number }[]
 ): THREE.MeshBasicMaterial {
   const beachLampPositions: [number, number, number][] = [];
   const arterialLampPositions: [number, number, number][] = [];
@@ -4252,6 +4253,20 @@ function buildStreetlights(
           rx: pitch,
           rz: -roll,
         };
+      }),
+      parent,
+      chunkMgr,
+      { chunkSize: 340, maxDist: 360 }
+    );
+    // Parking lot lights stand taller and spread wider
+    const wide = new THREE.PlaneGeometry(30, 30, 4, 4);
+    wide.rotateX(-Math.PI / 2);
+    buildChunkedInstancedMesh(
+      wide,
+      lampPoolMat,
+      lotLamps.map(({ x, z }) => {
+        const { pitch, roll } = getTerrainPitchRoll(x, z, 0, 9);
+        return { x, y: getTerrainHeight(x, z) + 0.2, z, rx: pitch, rz: -roll };
       }),
       parent,
       chunkMgr,
@@ -5804,7 +5819,7 @@ export async function buildRevereWorld(
   );
 
   await stage(80, 'Wiring up streetlights & planting trees…');
-  const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr);
+  const lampPoolMat = buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr, lots.lamps);
   await nextPaint();
   const isGrassTurf = (x: number, z: number): boolean =>
     isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);

@@ -612,8 +612,8 @@ function lightPole(): [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferG
     [box(0.38, 0.13, 0.62), 0, 8.76, -0.72],
   ]);
   const lens = merged([
-    [box(0.28, 0.03, 0.48), 0, 8.68, 0.72],
-    [box(0.28, 0.03, 0.48), 0, 8.68, -0.72],
+    [box(0.30, 0.07, 0.52), 0, 8.67, 0.72],
+    [box(0.30, 0.07, 0.52), 0, 8.67, -0.72],
   ]);
   base.translate(0, 0.35, 0);
   return [base, pole, lens];
@@ -625,6 +625,8 @@ export interface LotsResult {
   /** Parked cars: [x, z, heading], heading 0 looking toward -Z. */
   carSpots: [number, number, number][];
   isInsideLot: (x: number, z: number) => boolean;
+  /** Where the light poles stand. */
+  lamps: { x: number; z: number }[];
 }
 
 /** Most parked cars per 100 m square, so a full mall lot stays drawable. */
@@ -644,7 +646,7 @@ export function buildRevereLots(
   const returns: InstancedPlacement[] = [];
   const carSpots: [number, number, number][] = [];
   const crowd = new Map<string, number>();
-  const poleAt = new Set<string>();
+  const poleAt = new Map<string, Pt[]>();
 
   for (const lot of readLots()) {
     const color = [lot.wear, lot.dirt ? 1 : 0, lot.seed];
@@ -727,13 +729,13 @@ export function buildRevereLots(
       }
       // Light poles stand at the noses of the stalls, well apart
       if (total >= 24) {
-        for (let s = Math.min(4, row.count / 2); s < row.count; s += 12) {
+        for (let s = Math.min(3, row.count / 2); s < row.count; s += 3) {
           const [x, z] = seat(Math.round(s), facesEdge ? -0.5 : 0);
-          const [gx, gz] = [Math.floor(x / 30), Math.floor(z / 30)];
+          const [gx, gz] = [Math.floor(x / 34), Math.floor(z / 34)];
           let crowded = false;
-          for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) crowded ||= poleAt.has(`${gx + i},${gz + j}`);
+          for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) crowded ||= (poleAt.get(`${gx + i},${gz + j}`) ?? []).some((p) => Math.hypot(p[0] - x, p[1] - z) < 34);
           if (crowded || roadGrid.minCurbClearance(x, z) < 2.5 || collider.resolveCircle(x, z, 1.5).hit) continue;
-          poleAt.add(`${gx},${gz}`);
+          poleAt.set(`${gx},${gz}`, [...(poleAt.get(`${gx},${gz}`) ?? []), [x, z]]);
           poles.push({ x, y: getTerrainHeight(x, z) + PAVE - 0.05, z, ry: Math.atan2(row.v[0], row.v[1]) });
         }
       }
@@ -776,5 +778,5 @@ export function buildRevereLots(
   buildChunkedInstancedMesh(lens, lampGlowMaterial, poles, parent, chunkMgr, { chunkSize: 320, maxDist: 380 });
   buildChunkedInstancedMesh(cartReturn(), new THREE.MeshStandardMaterial({ color: 0x9aa0a4, roughness: 0.42, metalness: 0.65 }), returns, parent, chunkMgr, { chunkSize: 240, maxDist: 170, castShadow: true, shadowDist: 60 });
 
-  return { carSpots, isInsideLot: (x, z) => lotAt(x, z) !== null };
+  return { carSpots, lamps: poles, isInsideLot: (x, z) => lotAt(x, z) !== null };
 }
