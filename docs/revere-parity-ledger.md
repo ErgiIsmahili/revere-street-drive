@@ -62,6 +62,24 @@ Not verified: the Four Points hotel on Squire Road (a seven-storey slab on a low
 lower block), Portico's height (under construction since December 2025), the colors of 548 Revere Beach Blvd, and the
 long low building just north of it, which has no record.
 
+## Street Details
+
+Rebuilt one region at a time (`src/game/streetRegions.ts` lists the neighborhoods that are done).
+
+| What | Source | State |
+| :--- | :--- | :--- |
+| Trees (`revereTrees.ts`, `src/data/revereTrees.json`) | Canopy in the 1-metre 2016 C-CAP land cover published by MassGIS: position to about a metre, crown width, evergreen or not | `mapped`; kind of tree and height are typical for the crown |
+| Wooden poles, wires, transformers, street lights (`revereUtilities.ts`) | City photos of Shirley Ave, Charger St, Bellingham Ave, Endicott Ave and Stevens St show the pattern | `typical`: one side of each street every 35 m or so; exact poles are not surveyed |
+| Street-name signs (`trafficAndSigns.ts`) | City photo of the Charger St sign: blue, white letters, round seal at the left | `matched to one photo`; all 583 names, seal drawn as a plain stand-in |
+| Dead End signs | Streets that end on the map | `from the map`; whether each has a sign is not checked |
+| Side-street hydrants | Red, as in the city photo on Ward St | `typical`: about one per block |
+
+State parkways, Revere Beach Boulevard, Ocean Avenue and Broadway keep metal lamp posts. Trees planted or cut since 2016 are not reflected.
+
+| Region | Trees | Done |
+| :--- | :--- | :--- |
+| 1. Beach, Shirley Ave, Wonderland | 1,161 | yes |
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.
