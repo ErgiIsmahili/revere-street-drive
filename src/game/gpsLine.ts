@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from '../data/elevation';
+import { getHeightNear } from '../data/elevation';
 import type { GpsGuide } from './gpsGuide';
 
 /** Meters between points of the line, how far ahead it shows, and how wide it is. */
@@ -93,7 +93,8 @@ export class GpsLine {
     scene.add(this.mesh);
   }
 
-  public update(guide: GpsGuide): void {
+  /** `y` is the height the car is at, so that the line stays on its level where streets cross on a bridge. */
+  public update(guide: GpsGuide, y: number): void {
     this.mesh.visible = guide.route !== null;
     if (!guide.route) return;
     const at = Math.floor(guide.along / SPACING);
@@ -109,6 +110,7 @@ export class GpsLine {
     const start = s[0] ?? 0;
     const end = n > 0 ? s[n - 1] : 0;
     const more = guide.route.length - end > SPACING;
+    let level = y;
     for (let i = 0; i < n; i++) {
       const a = Math.max(0, i - 1);
       const b = Math.min(n - 1, i + 1);
@@ -121,7 +123,9 @@ export class GpsLine {
         const px = x[i] + (side ? rx : -rx);
         const pz = z[i] + (side ? rz : -rz);
         pos[k * 3] = px;
-        pos[k * 3 + 1] = getTerrainHeight(px, pz) + LIFT;
+        const ground = getHeightNear(px, pz, level);
+        if (side) level = ground;
+        pos[k * 3 + 1] = ground + LIFT;
         pos[k * 3 + 2] = pz;
         uv[k * 2] = side;
         uv[k * 2 + 1] = s[i] / 8;

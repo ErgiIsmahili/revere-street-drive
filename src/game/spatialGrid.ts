@@ -1,4 +1,5 @@
 import { REVERE_CITY, getEffectiveRoadWidth } from '../data/revereCity';
+import { isUpperRoad, nearDeck } from '../data/parkwayBridge';
 
 export interface BuildingCollider {
   minX: number;
@@ -361,6 +362,8 @@ interface IndexedRoadSeg {
   bx: number;
   bz: number;
   halfW: number;
+  /** Goes over the parkway bridge. */
+  over: boolean;
   /** Last query that measured this segment, since long ones sit in several cells. */
   stamp: number;
 }
@@ -389,7 +392,7 @@ export class RoadClearanceGrid {
         const bx = pts[i + 1][0];
         const bz = pts[i + 1][1];
         if (Math.hypot(bx - ax, bz - az) < 0.2) continue;
-        const seg: IndexedRoadSeg = { roadIdx: rIdx, ax, az, bx, bz, halfW, stamp: 0 };
+        const seg: IndexedRoadSeg = { roadIdx: rIdx, ax, az, bx, bz, halfW, over: isUpperRoad(road), stamp: 0 };
         const pad = halfW + CELL_PAD;
         const x0 = Math.floor((Math.min(ax, bx) - pad) / this.cellSize);
         const x1 = Math.floor((Math.max(ax, bx) + pad) / this.cellSize);
@@ -418,6 +421,8 @@ export class RoadClearanceGrid {
     const cx = Math.floor(x / this.cellSize);
     const cz = Math.floor(z / this.cellSize);
     const stamp = ++this.stamp;
+    // Streets on the bridge and under it are not in each other's way
+    const level = excludeRoadIdx >= 0 && nearDeck(x, z) ? isUpperRoad(REVERE_CITY.roads[excludeRoadIdx]) : null;
     let minClear = Infinity;
     for (let c = 0; c < 9; c++) {
       // Roads missing from the point's own cell are farther off than this, so they cannot be nearest
@@ -428,7 +433,7 @@ export class RoadClearanceGrid {
         const s = list[i];
         if (s.stamp === stamp) continue;
         s.stamp = stamp;
-        if (s.roadIdx === excludeRoadIdx) continue;
+        if (s.roadIdx === excludeRoadIdx || (level !== null && s.over !== level)) continue;
         const ex = s.bx - s.ax;
         const ez = s.bz - s.az;
         const l2 = ex * ex + ez * ez;

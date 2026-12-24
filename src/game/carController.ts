@@ -1,7 +1,7 @@
 import { wadeDepth } from '../data/water';
 import * as THREE from 'three';
 import { REVERE_CITY, isOceanCoordinate } from '../data/revereCity';
-import { getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
+import { getHeightNear, getStartHeight, getTerrainPitchRoll } from '../data/elevation';
 import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
@@ -844,8 +844,8 @@ export class CarController {
     this.x = x;
     this.z = z;
     this.heading = heading;
-    this.y = getTerrainHeight(x, z);
-    const sl = getTerrainPitchRoll(x, z, heading, 2.2);
+    this.y = getStartHeight(x, z, heading);
+    const sl = getTerrainPitchRoll(x, z, heading, 2.2, this.y);
     this.slopePitch = sl.pitch;
     this.slopeRoll = sl.roll;
     this.vx = 0;
@@ -1112,7 +1112,7 @@ export class CarController {
       }
 
       const colRadius = this.isBicycle() ? 0.6 : this.isTwoWheeler() ? 0.78 : 1.45;
-      const col = collider.resolveCircle(nextX, nextZ, colRadius);
+      const col = collider.resolveCircle(nextX, nextZ, colRadius, this.y);
       if (col.hit) {
         nextX = col.x;
         nextZ = col.z;
@@ -1138,9 +1138,9 @@ export class CarController {
 
     this.x = nextX;
     this.z = nextZ;
-    const ground = getTerrainHeight(this.x, this.z);
+    const ground = getHeightNear(this.x, this.z, this.y);
     this.y = ground - wadeDepth(this.x, this.z, ground);
-    const slope = getTerrainPitchRoll(this.x, this.z, this.heading, this.isTwoWheeler() ? 1.15 : 2.2);
+    const slope = getTerrainPitchRoll(this.x, this.z, this.heading, this.isTwoWheeler() ? 1.15 : 2.2, this.y);
     const slLerp = expAlpha(13);
     this.slopePitch += (slope.pitch - this.slopePitch) * slLerp;
     this.slopeRoll += (slope.roll - this.slopeRoll) * slLerp;
@@ -1284,7 +1284,7 @@ export class CarController {
         const backDist = isMoto ? 0.72 : 1.65;
         const sx = this.x - fwdX * backDist + rightX * side;
         const sz = this.z - fwdZ * backDist + rightZ * side;
-        slot.mesh.position.set(sx, getTerrainHeight(sx, sz) + 0.32, sz);
+        slot.mesh.position.set(sx, getHeightNear(sx, sz, this.y) + 0.32, sz);
         slot.mesh.scale.setScalar(isMoto ? 0.45 : 0.65);
         slot.vx = (Math.random() - 0.5) * 1.3;
         slot.vy = 1.2 + Math.random() * 0.8;
@@ -1305,7 +1305,7 @@ export class CarController {
         const backDist = isMoto ? 0.68 : 1.45;
         const kx = this.x - fwdX * backDist + rightX * side;
         const kz = this.z - fwdZ * backDist + rightZ * side;
-        slot.mesh.position.set(kx, getTerrainHeight(kx, kz) + 0.165, kz);
+        slot.mesh.position.set(kx, getHeightNear(kx, kz, this.y) + 0.165, kz);
         slot.mesh.rotation.order = 'YXZ';
         slot.mesh.rotation.set(this.slopePitch, -this.heading, -this.slopeRoll);
         (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.66;

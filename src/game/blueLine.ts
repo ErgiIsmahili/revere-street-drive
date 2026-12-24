@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { REVERE_CITY } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { nearDeck } from '../data/parkwayBridge';
 import { beachmontFloor, buildBeachmontStation, buildRaisedLine, buildWelcomeSign, HALF_LENGTH, setStationLamps } from './beachmontStation';
 import { gameStarted } from './startup';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
@@ -443,6 +444,13 @@ function createMbtaRoundelTexture(): THREE.CanvasTexture {
 // ---------------------------------------------------------------------------
 // Scissor Pantograph + Fallback Procedural Car + Online GLB Upgrade
 // ---------------------------------------------------------------------------
+/** How much the overhead wire comes down (m) to pass under the parkway bridge. */
+function wireDip(x: number, z: number): number {
+  if (x < 280 || x > 345) return 0;
+  const u = Math.max(0, 1 - Math.max(0, 2152 - z, z - 2204) / 65);
+  return (CATENARY_WIRE_Y - 4.25) * u * u * (3 - 2 * u);
+}
+
 function buildPantograph(metalMat: THREE.Material, darkMat: THREE.Material): THREE.Group {
   const p = new THREE.Group();
   // Base insulator frame on car roof (y=0 here = car roof ~3.52m, contact wire at 5.45m -> height ~1.72m)
@@ -843,7 +851,7 @@ export class BlueLineSystem {
     };
     for (let d = 22; d < this.centerlineTrack.total - 16; d += portalSpan) {
       const s = sampleTrack(this.centerlineTrack, d);
-      if (isNearStation(s.x, s.z)) continue; // stations carry catenary under their canopies!
+      if (isNearStation(s.x, s.z) || nearDeck(s.x, s.z, 6)) continue; // stations carry catenary under their canopies!
       const rx = -s.tz;
       const rz = s.tx;
       const ry = Math.atan2(s.tx, s.tz);
@@ -891,20 +899,23 @@ export class BlueLineSystem {
         const g0 = this.trackHeight(p0.x, p0.z);
         const g1 = this.trackHeight(p1.x, p1.z);
         // Contact wire at +5.45m above track grade
-        pushSeg(p0.x, g0 + CATENARY_WIRE_Y, p0.z, p1.x, g1 + CATENARY_WIRE_Y, p1.z);
+        const [w0, w1] = [g0 + CATENARY_WIRE_Y - wireDip(p0.x, p0.z), g1 + CATENARY_WIRE_Y - wireDip(p1.x, p1.z)];
+        pushSeg(p0.x, w0, p0.z, p1.x, w1, p1.z);
         // Parabolic sagging messenger wire between portal spans
         const f0 = (d0 % portalSpan) / portalSpan;
         const f1 = (d1 % portalSpan) / portalSpan;
         const sag0 = Math.sin(f0 * Math.PI) * 0.48;
         const sag1 = Math.sin(f1 * Math.PI) * 0.48;
-        const mY0 = g0 + 6.26 - sag0;
-        const mY1 = g1 + 6.26 - sag1;
+        // Where the wire comes down, the one that carries it comes down on top of it
+        const carry = (y: number, wire: number, dip: number): number => y + (wire + 0.12 - y) * Math.min(1, dip / 1.1);
+        const mY0 = carry(g0 + 6.26 - sag0, w0, wireDip(p0.x, p0.z));
+        const mY1 = carry(g1 + 6.26 - sag1, w1, wireDip(p1.x, p1.z));
         if (f1 > f0) {
           pushSeg(p0.x, mY0, p0.z, p1.x, mY1, p1.z);
         }
         // Vertical dropper wire connecting messenger to contact wire
         if (i % 2 === 1) {
-          pushSeg(p0.x, g0 + CATENARY_WIRE_Y, p0.z, p0.x, mY0, p0.z);
+          pushSeg(p0.x, w0, p0.z, p0.x, mY0, p0.z);
         }
       }
     }
@@ -1278,6 +1289,7 @@ export class BlueLineSystem {
       const panto = buildPantograph(pantoMetal, darkMat);
       panto.position.set(0, RAIL_TOP_Y + CAR_HEIGHT - 0.06, 0);
       root.add(panto);
+      root.userData.panto = panto;
 
       // MBTA 'T' roundel decals on both flanks of every car
       for (const sx of [-1, 1]) {
@@ -2049,6 +2061,9 @@ export class BlueLineSystem {
 
         const cy = this.trackHeight(cx, cz);
         car.root.position.set(cx, cy, cz);
+        // Folds down with the wire under the parkway bridge
+        const roof = CATENARY_WIRE_Y - RAIL_TOP_Y - CAR_HEIGHT;
+        (car.root.userData.panto as THREE.Object3D | undefined)?.scale.setY((roof - wireDip(cx, cz)) / roof);
         // GLB +Z is front nose! Point car[0] toward North (Outbound) and car[3] toward South (Inbound)
         // so both ends of the married-pair consist have proper front cabs!
         let rotY = Math.atan2(tx, tz);

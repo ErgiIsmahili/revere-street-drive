@@ -687,7 +687,7 @@ async function bootstrap(): Promise<void> {
       car.vz = 0;
       car.speed = 0;
       audio.silenceEngine();
-      player.exitCar(car.x, car.z, car.heading, world.collider);
+      player.exitCar(car.x, car.z, car.heading, world.collider, car.y);
     }
     tennis.exitCourt();
     hoopsHud.classList.add('hidden');
@@ -885,7 +885,7 @@ async function bootstrap(): Promise<void> {
     car.vz = 0;
     car.speed = 0;
     audio.silenceEngine();
-    player.exitCar(car.x, car.z, car.heading, world.collider);
+    player.exitCar(car.x, car.z, car.heading, world.collider, car.y);
     // Check if there is a basketball court nearby and face toward it!
     let nearestCourtDist = Infinity;
     let nearestCourtName = '';
@@ -1265,7 +1265,7 @@ async function bootstrap(): Promise<void> {
   /** Moves the player's car and the traffic around it. */
   const driveCar = (dt: number, checkpoint: { x: number; z: number } | null) => {
     car.update(dt, elapsed, inputs, world.collider, checkpoint);
-    const trafficHit = traffic.update(dt, car.x, car.z, world.queryTrafficControl);
+    const trafficHit = traffic.update(dt, car.x, car.z, car.y, world.queryTrafficControl);
     if (trafficHit.hit) {
       car.x += trafficHit.pushX * 0.65;
       car.z += trafficHit.pushZ * 0.65;
@@ -1728,7 +1728,7 @@ async function bootstrap(): Promise<void> {
     }
 
     if (player.active) {
-      traffic.update(dt, focusX, focusZ, world.queryTrafficControl);
+      traffic.update(dt, focusX, focusZ, rideState ? rideState.y : player.y, world.queryTrafficControl);
     }
     npcs.update(dt, focusX, focusZ, view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)));
     const livingAudio = livingWorld.update(dt, elapsed, focusX, focusZ);

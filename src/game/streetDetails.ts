@@ -20,6 +20,7 @@ import {
   getFootprintElevationRange,
   getTerrainHeight,
   getTerrainPitchRoll,
+  measureFor,
 } from '../data/elevation';
 import { isHeroLandmarkFootprint } from './heroLandmarks';
 
@@ -58,6 +59,7 @@ export function buildRevereStreetDetails(
 
   for (let rIdx = 0; rIdx < REVERE_CITY.roads.length; rIdx++) {
     const road = REVERE_CITY.roads[rIdx];
+    measureFor(road);
     const effW = getEffectiveRoadWidth(road);
     const halfW = effW * 0.5;
     const pts = road.p;
@@ -162,6 +164,7 @@ export function buildRevereStreetDetails(
       accum += len;
     }
   }
+  measureFor(null);
 
   if (manholeSpots.length > 0) {
     const mhGeom = new THREE.PlaneGeometry(0.84, 0.84);

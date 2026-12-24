@@ -9,6 +9,7 @@ import {
   getSegmentSidewalkWidths,
   getStreetRecord,
 } from '../data/revereCity';
+import { isUpperRoad } from '../data/parkwayBridge';
 import { RiggedHumanActor, HumanVariant } from './humanCharacter';
 import { pedestrianLook, useOldPeople } from './people';
 import { createRadialGradientTexture } from './textures';
@@ -97,7 +98,7 @@ export class NpcSystem {
   private roadList: RoadData[] = [];
   private sidewalkSegments: SidewalkSegment[] = [];
   private recycleTimer = 0;
-  private getWalkSurfaceY: (x: number, z: number) => number;
+  private walkSurfaceY: (x: number, z: number, currentY?: number) => number;
   private maxVisibleDist = 125;
   private maxShadowDist = 45;
   private animFrameCount = 0;
@@ -121,12 +122,17 @@ export class NpcSystem {
   private glassesGeom = new THREE.BoxGeometry(0.16, 0.035, 0.03);
   private shadowGeom = new THREE.PlaneGeometry(0.92, 0.92);
 
+  /** Height of the sidewalk along a street. The parkway's is up on the bridge where it crosses the tracks. */
+  private surfaceFor(road: RoadData | null, x: number, z: number): number {
+    return this.walkSurfaceY(x, z, road && isUpperRoad(road) ? 99 : undefined);
+  }
+
   constructor(
     scene: THREE.Scene,
     count = 64,
-    getWalkSurfaceY?: (x: number, z: number) => number
+    getWalkSurfaceY?: (x: number, z: number, currentY?: number) => number
   ) {
-    this.getWalkSurfaceY = getWalkSurfaceY ?? (() => SIDEWALK_HEIGHT);
+    this.walkSurfaceY = getWalkSurfaceY ?? (() => SIDEWALK_HEIGHT);
     this.shadowGeom.rotateX(-Math.PI / 2);
     this.shoulderGeom.rotateZ(Math.PI / 2);
     this.pelvisGeom.rotateZ(Math.PI / 2);
@@ -432,7 +438,7 @@ export class NpcSystem {
         agent.z = targetZ;
         agent.renderX = bx;
         agent.renderZ = targetZ;
-        agent.renderY = this.getWalkSurfaceY(bx, targetZ);
+        agent.renderY = this.walkSurfaceY(bx, targetZ);
         agent.targetSurfaceY = agent.renderY;
         agent.offX = 0;
         agent.offZ = 0;
@@ -547,7 +553,7 @@ export class NpcSystem {
           agent.z = cz;
           agent.renderX = cx;
           agent.renderZ = cz;
-          agent.renderY = this.getWalkSurfaceY(cx, cz);
+          agent.renderY = this.surfaceFor(agent.road, cx, cz);
           agent.targetSurfaceY = agent.renderY;
           agent.dodgeX = 0;
           agent.dodgeZ = 0;
@@ -600,7 +606,7 @@ export class NpcSystem {
       agent.z = a[1] + dz * 0.5 + agent.offZ;
       agent.renderX = agent.x;
       agent.renderZ = agent.z;
-      agent.renderY = this.getWalkSurfaceY(agent.x, agent.z);
+      agent.renderY = this.surfaceFor(agent.road, agent.x, agent.z);
       agent.targetSurfaceY = agent.renderY;
       agent.dodgeX = 0;
       agent.dodgeZ = 0;
@@ -793,8 +799,10 @@ export class NpcSystem {
       a.dodgeZ += (a.targetDodgeZ - a.dodgeZ) * dodgeLerp;
 
       // Smooth final render coordinates (clamped step speed guarantees zero visual teleports)
-      const goalX = a.x + a.dodgeX;
-      const goalZ = a.z + a.dodgeZ;
+      // No stepping aside over the railing of the parkway bridge
+      const room = a.road && isUpperRoad(a.road) ? 0.35 : 1;
+      const goalX = a.x + a.dodgeX * room;
+      const goalZ = a.z + a.dodgeZ * room;
       const moveX = goalX - a.renderX;
       const moveZ = goalZ - a.renderZ;
       const moveD = Math.hypot(moveX, moveZ);
@@ -836,7 +844,7 @@ export class NpcSystem {
       a.surfacePollTimer -= dt;
       if (a.surfacePollTimer <= 0) {
         a.surfacePollTimer = 0.22;
-        a.targetSurfaceY = this.getWalkSurfaceY(a.renderX, a.renderZ);
+        a.targetSurfaceY = this.surfaceFor(a.road, a.renderX, a.renderZ);
       }
       a.renderY += (a.targetSurfaceY - a.renderY) * Math.min(1, dt * 9.0);
       a.root.position.set(a.renderX, a.renderY, a.renderZ);

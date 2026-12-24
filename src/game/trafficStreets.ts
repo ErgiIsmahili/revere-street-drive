@@ -89,6 +89,8 @@ export function stopsForPlayer(car: { waited: number }, ahead: number, side: num
 
 export interface QueueCar {
   x: number;
+  /** Height, where streets cross on a bridge. */
+  y?: number;
   z: number;
   heading: number;
   currentSpeed: number;
@@ -102,7 +104,7 @@ export function queueSpeed(cars: readonly QueueCar[], car: QueueCar, ux: number,
   let most = Infinity;
   let crossing = false;
   for (const o of cars) {
-    if (o === car) continue;
+    if (o === car || Math.abs((o.y ?? 0) - (car.y ?? 0)) > 3) continue;
     const ox = o.x - car.x;
     const oz = o.z - car.z;
     const ahead = ox * ux + oz * uz;

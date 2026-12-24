@@ -1,5 +1,6 @@
 import rawElevation from './revereElevation.json';
 import { BRIDGES, eachGroundChange } from './water';
+import { bankRise, inBridgeBox, inCut, isUpperRoad, onDeck } from './parkwayBridge';
 
 interface ElevationGridData {
   n: number;
@@ -134,6 +135,32 @@ for (const { a, b, half, rise } of BRIDGES) {
   });
 }
 
+/** While this is set, heights between the walls of the parkway bridge are those of its deck, not of the ground below. */
+let upperLevel = false;
+
+/** Measures heights the way a street that goes over the bridge has them. Everything else is measured on the ground. */
+export function measureFor(road: { n?: string; p: [number, number][] } | null): void {
+  upperLevel = road !== null && isUpperRoad(road);
+}
+
+/** Height of the deck of the parkway bridge at a spot, or null where there is none. */
+export function getDeckHeight(x: number, z: number): number | null {
+  return onDeck(x, z) ? getRawTerrainHeight(x, z) + bankRise(x, z) : null;
+}
+
+/** What something at height `y` stands on: the bridge deck when it is up there, the ground otherwise. */
+export function getHeightNear(x: number, z: number, y: number): number {
+  const ground = getTerrainHeight(x, z);
+  const deck = getDeckHeight(x, z);
+  return deck !== null && y > ground + (deck - ground) * 0.35 ? deck : ground;
+}
+
+/** Where something put down on the map starts out: on the bridge deck when it faces along the parkway, else on the ground. */
+export function getStartHeight(x: number, z: number, heading: number): number {
+  const deck = getDeckHeight(x, z);
+  return deck !== null && Math.abs(Math.sin(heading)) > 0.42 ? deck : getTerrainHeight(x, z);
+}
+
 /**
  * Ground elevation (meters) at world (x, z) including real USGS 3DEP hills
  * (Beachmont Hill ~28m, Overlook Ridge / West Revere ~56m, Revere Beach ~1-2m)
@@ -141,6 +168,7 @@ for (const { a, b, half, rise } of BRIDGES) {
  */
 export function getTerrainHeight(x: number, z: number): number {
   let h = getRawTerrainHeight(x, z);
+  if (inBridgeBox(x, z) && (upperLevel || !inCut(x, z))) h += bankRise(x, z);
   const pads = padCells.get(padKey(Math.floor(x / PAD_CELL), Math.floor(z / PAD_CELL)));
   if (!pads) return h;
   for (let i = 0; i < pads.length; i++) {
@@ -183,23 +211,25 @@ const slopeScratch = { pitch: 0, roll: 0 };
 /**
  * Computes terrain slope pitch (nose-up positive) and roll along a vehicle's heading
  * (where forward = (sin(heading), -cos(heading)), right = (cos(heading), sin(heading))).
- * Zero allocations (reuses module scratch object).
+ * With a height `y`, the slope is that of the level there: the parkway bridge or what is under it.
  */
 export function getTerrainPitchRoll(
   x: number,
   z: number,
   heading: number,
-  sampleDist = 2.2
+  sampleDist = 2.2,
+  y?: number
 ): { pitch: number; roll: number } {
   const fx = Math.sin(heading);
   const fz = -Math.cos(heading);
   const rx = Math.cos(heading);
   const rz = Math.sin(heading);
 
-  const hF = getTerrainHeight(x + fx * sampleDist, z + fz * sampleDist);
-  const hB = getTerrainHeight(x - fx * sampleDist, z - fz * sampleDist);
-  const hR = getTerrainHeight(x + rx * sampleDist, z + rz * sampleDist);
-  const hL = getTerrainHeight(x - rx * sampleDist, z - rz * sampleDist);
+  const at = y === undefined ? getTerrainHeight : (px: number, pz: number): number => getHeightNear(px, pz, y);
+  const hF = at(x + fx * sampleDist, z + fz * sampleDist);
+  const hB = at(x - fx * sampleDist, z - fz * sampleDist);
+  const hR = at(x + rx * sampleDist, z + rz * sampleDist);
+  const hL = at(x - rx * sampleDist, z - rz * sampleDist);
 
   slopeScratch.pitch = Math.atan2(hF - hB, sampleDist * 2);
   slopeScratch.roll = Math.atan2(hL - hR, sampleDist * 2);

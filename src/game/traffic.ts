@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { REVERE_CITY, RoadData } from '../data/revereCity';
-import { getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
+import { getDeckHeight, getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
+import { isUpperRoad } from '../data/parkwayBridge';
 import { assetManager } from './assetManager';
 import { TrafficControlState } from './trafficAndSigns';
 import {
@@ -30,6 +31,7 @@ export interface TrafficCar {
   currentSpeed: number;
   laneOffset: number;
   x: number;
+  y: number;
   z: number;
   heading: number;
   prevHeading: number;
@@ -387,6 +389,7 @@ export class TrafficSystem {
         currentSpeed: 12,
         laneOffset,
         x: road.p[segIdx][0],
+        y: getTerrainHeight(road.p[segIdx][0], road.p[segIdx][1]),
         z: road.p[segIdx][1],
         heading: 0,
         prevHeading: 0,
@@ -535,6 +538,7 @@ export class TrafficSystem {
     dt: number,
     playerX: number,
     playerZ: number,
+    playerY: number,
     queryControl?: (x: number, z: number, ux: number, uz: number) => TrafficControlState
   ): { hit: boolean; pushX: number; pushZ: number } {
     let hit = false;
@@ -572,7 +576,9 @@ export class TrafficSystem {
       const distPlayer = Math.sqrt(distSq);
 
       let targetSpeed = c.baseSpeed;
-      if (stopsForPlayer(c, toPlayerX * ux + toPlayerZ * uz, -toPlayerX * uz + toPlayerZ * ux, dt)) {
+      // Whatever is on the bridge does not get in the way of what is under it
+      const sameLevel = Math.abs(playerY - c.y) < 3;
+      if (sameLevel && stopsForPlayer(c, toPlayerX * ux + toPlayerZ * uz, -toPlayerX * uz + toPlayerZ * ux, dt)) {
         targetSpeed = 0;
       }
 
@@ -651,6 +657,7 @@ export class TrafficSystem {
       c.shiftZ *= settle;
       c.x = na[0] + (nb[0] - na[0]) * c.t - nuz * c.laneOffset + c.shiftX;
       c.z = na[1] + (nb[1] - na[1]) * c.t + nux * c.laneOffset + c.shiftZ;
+      c.y = (isUpperRoad(c.road) ? getDeckHeight(c.x, c.z) : null) ?? getTerrainHeight(c.x, c.z);
       c.prevHeading = c.heading;
       // Swing round into a new street rather than snapping to it
       const swing = wrapAngle(Math.atan2(nux, -nuz) - c.heading);
@@ -672,9 +679,8 @@ export class TrafficSystem {
       const visible = pdSq < this.maxVisibleDistSq;
       c.mesh.visible = visible;
       if (visible) {
-        const cy = getTerrainHeight(c.x, c.z);
-        const sl = getTerrainPitchRoll(c.x, c.z, c.heading, 2.0);
-        c.mesh.position.set(c.x, cy, c.z);
+        const sl = getTerrainPitchRoll(c.x, c.z, c.heading, 2.0, c.y);
+        c.mesh.position.set(c.x, c.y, c.z);
         c.mesh.rotation.order = 'YXZ';
         c.mesh.rotation.set(sl.pitch, -c.heading, -sl.roll);
         if (!c.isTruck) {
@@ -701,7 +707,7 @@ export class TrafficSystem {
         }
       }
 
-      const push = pdSq < 60 ? bump(c, playerX, playerZ) : null;
+      const push = pdSq < 60 && sameLevel ? bump(c, playerX, playerZ) : null;
       if (push) {
         pushX += push.x;
         pushZ += push.z;

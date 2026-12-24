@@ -90,7 +90,7 @@ function lettering(lines: [string, number, string][], bg: string, w: number, h: 
 }
 
 /** Collects flat faces by material, with the picture on them laid out in meters. */
-class Faces {
+export class Faces {
   private sets = new Map<THREE.Material, { pos: number[]; nor: number[]; uv: number[]; idx: number[] }>();
 
   /** Corners run counterclockwise as seen from the side that shows. */
