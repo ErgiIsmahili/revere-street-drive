@@ -250,6 +250,8 @@ const RECORDED_DISTRICTS = new Set([
   'Broadway · Civic Center',
   'Central Revere',
   'Bell Circle · Route 1A',
+  'Beachmont · Short Beach',
+  'Suffolk Downs',
 ]);
 const streetRecords = new Map<RoadData, StreetRecord | undefined>();
 let streetNumbers: Map<RoadData, number> | null = null;
