@@ -59,7 +59,7 @@ interface Lot {
 }
 
 /** Districts whose lots use the new system. */
-const LOT_DISTRICTS = new Set(['Shirley Avenue', 'Wonderland · North Beach', 'Revere Beach Promenade']);
+const LOT_DISTRICTS = new Set(['Shirley Avenue', 'Wonderland · North Beach', 'Revere Beach Promenade', 'Broadway · Civic Center', 'Central Revere', 'Bell Circle · Route 1A']);
 export const lotsReady = (x: number, z: number): boolean => LOT_DISTRICTS.has(getDistrictName(x, z));
 
 const STALL = 2.7;
@@ -755,7 +755,7 @@ export function buildRevereLots(
         const right: Pt = [n[1], -n[0]];
         const c = [lot.wear, 3 / 8, lot.seed];
         const at = (across: number, deep: number) => vertex(paint, m.x + right[0] * across + n[0] * deep, m.z + right[1] * across + n[1] * deep, PAVE + 0.012, UP, [across, deep], c);
-        if (insideRings(m.x + n[0] * 2.2, m.z + n[1] * 2.2, lot.rings)) flat(paint, at(0.15, 1.4), at(m.half - 0.3, 1.4), at(m.half - 0.3, 1.8), at(0.15, 1.8));
+        if ([2.2, 5, 8].every((d) => insideRings(m.x + n[0] * d, m.z + n[1] * d, lot.rings))) flat(paint, at(0.15, 1.4), at(m.half - 0.3, 1.4), at(m.half - 0.3, 1.8), at(0.15, 1.8));
       }
     }
   }
