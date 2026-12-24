@@ -42,6 +42,8 @@ buildings in `src/data/blockSpecs.json` are matched by hand to City of Revere as
 numbers or photos are stored. Storeys and roof shape both came out right on 28 newly photographed homes 70% of the
 time (20% before the records), on 15 homes off Broadway 42% (9% before), on 10
 homes in Beachmont 58% (26% before), on 8 held-out homes in Point of Pines 42% (10% before), and on the first 38 homes 30% of the time (20% before; 13 of those had no record yet).
+On 8 held-out homes on Liberty Avenue it is 43% (18% before). Across all 151 photo homes
+the records alone give 51% (21% before).
 
 | Region | Buildings with records | Matched to photos |
 | :--- | :--- | :--- |
@@ -49,8 +51,15 @@ homes in Beachmont 58% (26% before), on 8 held-out homes in Point of Pines 42% (
 | 2. Broadway, Central Revere, Bell Circle | 6,663 in total, including 72% of West Revere's homes | 15 homes, 4 shop rows on Broadway |
 | 3. Beachmont, Suffolk Downs | 7,678 in total | 10 homes; 21 fuel tanks by Lee Burbank Highway, which had been drawn as brick apartments |
 | 4. Point of Pines, Oak Island | 8,431 in total | 18 homes; Amaya (8 storeys), 100 Salt Street, Portico and 548 Revere Beach Blvd (7 storeys) as mid-rises |
+| 5. West and North Revere | 8,960 in total, 87% of the homes here | 32 homes; Exeter House and Carlyle House as brick apartments |
 
-Not verified: Portico's height (under construction since December 2025), the colors of 548 Revere Beach Blvd, and the
+A "one-storey" two-family in the records is a raised ranch: one floor over a lived-in lower level, with the door on a half
+landing or up long steps. It is the most common house in the city (about 1,400), so that rule applies everywhere. Apartment
+houses of three or more storeys take their height and age (brick before 1995, modern after) from the same records; their
+balconies and brick colors are typical, not checked one by one.
+
+Not verified: the Four Points hotel on Squire Road (a seven-storey slab on a low base in photos and the record, drawn here as one
+lower block), Portico's height (under construction since December 2025), the colors of 548 Revere Beach Blvd, and the
 long low building just north of it, which has no record.
 
 ## Landmark Photo Audit
