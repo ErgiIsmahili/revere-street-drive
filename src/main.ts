@@ -36,6 +36,7 @@ import {
   saveQualityPreference,
 } from './game/quality';
 import { assetManager } from './game/assetManager';
+import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
 import { markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
@@ -203,9 +204,12 @@ async function bootstrap(): Promise<void> {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.02;
+  // Asking for a shader's error report makes the game wait for the graphics chip, so only tests do
+  renderer.debug.checkShaderErrors = bench.enabled || import.meta.env.DEV;
 
   const scene = new THREE.Scene();
   scene.environmentIntensity = 0.5;
+  skipHiddenObjects(scene);
   const camera = new THREE.PerspectiveCamera(
     60,
     initView.w / initView.h,
@@ -262,6 +266,8 @@ async function bootstrap(): Promise<void> {
     ensureComposer();
   }
 
+  const shaders = new ShaderWarmUp(renderer, scene, camera, () => (postEnabled && postPipeline ? postPipeline.sceneTarget : null));
+
   let lastViewW = initView.w;
   let lastViewH = initView.h;
   let lastViewDpr = initView.dpr;
@@ -284,16 +290,19 @@ async function bootstrap(): Promise<void> {
   };
 
   // Live PMREMGenerator sky reflection cubemap (powers clearcoat cars, wet asphalt & glossy glass!)
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
+  let pmrem: THREE.PMREMGenerator | null = null;
   const envScene = new THREE.Scene();
   const envSky = createSkyDome();
   envSky.mesh.scale.setScalar(0.05);
   envScene.add(envSky.mesh);
-  let currentEnvRT: THREE.WebGLRenderTarget | null = null;
-  let procEnvRT: THREE.WebGLRenderTarget | null = null;
+  /** The painted sky's reflections. Unlike the photo skies, three.js cannot make these by itself. */
+  let paintedEnv: THREE.WebGLRenderTarget | null = null;
+  /** The photo sky in use, if any. Shown as the background and reflected in cars and windows. */
+  let photoSky: THREE.DataTexture | null = null;
 
-  const rebuildEnvMap = (p: AtmospherePreset, rainAmt = 0) => {
+  const wantReflections = () => bloomEnabled || QUALITY_PRESETS[currentQuality].envMap;
+
+  const paintReflections = (p: AtmospherePreset, rainAmt: number) => {
     envSky.uniforms.topColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x2c3747 : p.skyTop);
     envSky.uniforms.midColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x455264 : p.skyMid);
     envSky.uniforms.horizonColor.value.setHex(
@@ -304,11 +313,9 @@ async function bootstrap(): Promise<void> {
     envSky.uniforms.sunColor.value.setHex(p.sunColor);
     envSky.uniforms.uNightFactor.value = p.nightFactor;
     envSky.uniforms.uRainFactor.value = rainAmt;
-    const nextRT = pmrem.fromScene(envScene, 0.02);
-    if (procEnvRT) procEnvRT.dispose();
-    procEnvRT = nextRT;
-    currentEnvRT = nextRT;
-    if (QUALITY_PRESETS[currentQuality].envMap) scene.environment = nextRT.texture;
+    paintedEnv?.dispose();
+    pmrem ??= new THREE.PMREMGenerator(renderer);
+    paintedEnv = pmrem.fromScene(envScene, 0.02);
   };
 
   const skyDome = createSkyDome();
@@ -478,12 +485,23 @@ async function bootstrap(): Promise<void> {
   const getWeatherFogMult = (): number =>
     currentWeather === 'mist' ? 2.35 : currentWeather === 'rain' ? 1.88 : 1.0;
 
+  const getRainAmount = (): number => (currentWeather === 'rain' ? 1.0 : currentWeather === 'mist' ? 0.35 : 0.0);
+
+  /** Reflects the sky in use, when the graphics level calls for it. */
+  const syncReflections = () => {
+    const on = wantReflections();
+    if (on && !photoSky && !paintedEnv) paintReflections(ATMOSPHERES[timeOfDay], getRainAmount());
+    scene.environment = on ? (photoSky ?? paintedEnv?.texture ?? null) : null;
+    // Even a hint of blur makes three.js prepare the same blurred copies that reflections use
+    scene.backgroundBlurriness = currentWeather === 'mist' ? 0.05 : on ? 0.008 : 0;
+  };
+
   const applyAtmosphere = (t: TimeOfDay) => {
     timeOfDay = t;
     const p = ATMOSPHERES[t];
     const isRain = currentWeather === 'rain';
     const isMist = currentWeather === 'mist';
-    const rainAmt = isRain ? 1.0 : isMist ? 0.35 : 0.0;
+    const rainAmt = getRainAmount();
 
     skyDome.uniforms.topColor.value.setHex(isRain && t !== 'night' ? 0x2c3747 : p.skyTop);
     skyDome.uniforms.midColor.value.setHex(isRain && t !== 'night' ? 0x455264 : p.skyMid);
@@ -498,24 +516,24 @@ async function bootstrap(): Promise<void> {
 
     scene.background = null;
     skyDome.mesh.visible = true;
-    rebuildEnvMap(p, rainAmt);
+    photoSky = null;
+    paintedEnv?.dispose();
+    paintedEnv = null;
 
     // Use real 360° Poly Haven Day HDRI for crisp daytime sky & IBL reflections;
     // Keep our cinematic physical Rayleigh/Mie volumetric Sky Dome + PMREM for Golden Hour & Night
     // (eliminates washed-out overcast golden.hdr and giant blurry Manhattan skyscraper night.hdr!)
     if (p.useHdriBackground && !isRain && !isLightMode()) {
-      loadCoastalHdri(t, pmrem, (envRT, bgTex) => {
+      loadCoastalHdri(t, (sky) => {
         if (timeOfDay !== t || currentWeather === 'rain') return;
-        currentEnvRT = envRT;
-        if (QUALITY_PRESETS[currentQuality].envMap) {
-          scene.environment = envRT.texture;
-        }
-        scene.background = bgTex;
-        scene.backgroundBlurriness = isMist ? 0.05 : 0.008;
+        photoSky = sky;
+        syncReflections();
+        scene.background = sky;
         scene.backgroundIntensity = isMist ? 0.88 : 0.94;
         skyDome.mesh.visible = false;
       });
     }
+    syncReflections();
 
     const qCfg = QUALITY_PRESETS[currentQuality];
     const fogHex =
@@ -559,6 +577,7 @@ async function bootstrap(): Promise<void> {
 
   const applyQuality = (level: QualityLevel, persist = true) => {
     currentQuality = level;
+    shaders.startOver();
     if (persist) saveQualityPreference(level);
     const q = QUALITY_PRESETS[level];
 
@@ -587,7 +606,7 @@ async function bootstrap(): Promise<void> {
     } else {
       disposeComposer();
     }
-    scene.environment = q.envMap && currentEnvRT ? currentEnvRT.texture : null;
+    syncReflections();
 
     world.setViewDistanceScale(q.viewScale, q.shadowScale);
     traffic.setViewDistanceScale(q.viewScale);
@@ -1072,7 +1091,7 @@ async function bootstrap(): Promise<void> {
       } else {
         disposeComposer();
       }
-      scene.environment = (bloomEnabled || QUALITY_PRESETS[currentQuality].envMap) && currentEnvRT ? currentEnvRT.texture : null;
+      syncReflections();
       showToast(bloomEnabled ? 'PS5 Post-FX & Bloom ON' : 'Bloom OFF', 1.6);
     }
   );
@@ -1202,7 +1221,7 @@ async function bootstrap(): Promise<void> {
   applyQuality(currentQuality, false);
   void assetManager.preloadCoreModels();
   setProgress(100, 'Ready to drive Revere!');
-  setTimeout(() => {
+  const showGame = () => {
     loadingOverlay.classList.add('hidden');
     topbar.classList.remove('hidden');
     bottomHud.classList.remove('hidden');
@@ -1214,7 +1233,7 @@ async function bootstrap(): Promise<void> {
         : 'Welcome to Street Level · Revere! Try Jump ▾ to Point of Pines or Shift for Nitro',
       3.8
     );
-  }, 220);
+  };
 
   let lastTime = performance.now();
   let elapsed = 0;
@@ -1395,6 +1414,8 @@ async function bootstrap(): Promise<void> {
     getBlueLineRideState: () => world.blueLine.getRideState(),
   });
 
+  let started = false;
+
   const tick = (now: number) => {
     requestAnimationFrame(tick);
     if (document.hidden || contextLost) {
@@ -1451,20 +1472,20 @@ async function bootstrap(): Promise<void> {
       // Live Basketball Court HUD, 2K Turbo/Takeover/Contest Strip & On-Player Arc Meter
       hoopsHud.classList.toggle('hidden', !hoops.onCourt || tState.onCourt);
       if (hoops.onCourt && !tState.onCourt) {
-        hoopsCourtNameEl.textContent = `🏀 ${hoops.courtName}`;
-        hoopsScoreEl.textContent = String(hoops.score);
+        setText(hoopsCourtNameEl, `🏀 ${hoops.courtName}`);
+        setText(hoopsScoreEl, String(hoops.score));
         hoopsAiWrap.classList.toggle('hidden', hoops.mode !== '1v1');
         if (hoops.mode === '1v1') {
-          hoopsAiScoreEl.textContent = String(hoops.aiScore);
+          setText(hoopsAiScoreEl, String(hoops.aiScore));
         }
-        hoopsFgEl.textContent = `${hoops.makes}/${hoops.attempts}`;
-        hoopsStreakEl.textContent = hoops.streak >= 3 ? `🔥${hoops.streak}` : String(hoops.streak);
+        setText(hoopsFgEl, `${hoops.makes}/${hoops.attempts}`);
+        setText(hoopsStreakEl, hoops.streak >= 3 ? `🔥${hoops.streak}` : String(hoops.streak));
         hoopsTimerWrap.classList.toggle('hidden', !hoops.shootoutActive);
         if (hoops.shootoutActive) {
-          hoopsTimerEl.textContent = hoops.shootoutTime.toFixed(1);
+          setText(hoopsTimerEl, hoops.shootoutTime.toFixed(1));
         }
         btnShootout.classList.toggle('active', hoops.shootoutActive);
-        btnShootout.textContent = hoops.shootoutActive ? 'Stop' : '60s Game';
+        setText(btnShootout, hoops.shootoutActive ? 'Stop' : '60s Game');
 
         for (let i = 0; i < hoopsModeBtns.length; i++) {
           hoopsModeBtns[i].classList.toggle(
@@ -1474,13 +1495,13 @@ async function bootstrap(): Promise<void> {
         }
         hoopsSpotBadge.classList.toggle('hidden', !hoops.spotProgress);
         if (hoops.spotProgress) {
-          hoopsSpotBadge.textContent = hoops.spotProgress;
+          setText(hoopsSpotBadge, hoops.spotProgress);
         }
 
         hoopsStaminaFill.style.width = `${Math.round(hoops.stamina * 100)}%`;
         hoopsTakeoverFill.style.width = `${Math.round(hoops.takeover * 100)}%`;
         hoopsTakeoverFill.classList.toggle('active', hoops.takeoverActive);
-        hoopsContestBadge.textContent = hoops.takeoverActive ? '🔥 TAKEOVER' : hoops.contestLabel;
+        setText(hoopsContestBadge, hoops.takeoverActive ? '🔥 TAKEOVER' : hoops.contestLabel);
         hoopsContestBadge.classList.toggle('contested', !onDefenseNow && hoops.contested);
         hoopsContestBadge.classList.toggle('defense', onDefenseNow);
 
@@ -1502,7 +1523,7 @@ async function bootstrap(): Promise<void> {
         }
 
         if (hoops.callout) {
-          hoopsCalloutEl.textContent = hoops.callout;
+          setText(hoopsCalloutEl, hoops.callout);
           hoopsCalloutEl.style.color = hoops.calloutColor;
           hoopsCalloutEl.classList.remove('hidden');
         } else {
@@ -1513,13 +1534,12 @@ async function bootstrap(): Promise<void> {
       // Live Tennis Court HUD (all 8 Revere courts!)
       tennisHud.classList.toggle('hidden', !tState.onCourt);
       if (tState.onCourt) {
-        tennisCourtNameEl.textContent = `🎾 ${tState.courtName}`;
-        tennisPointsEl.textContent =
-          tState.difficulty === 'rally'
+        setText(tennisCourtNameEl, `🎾 ${tState.courtName}`);
+        setText(tennisPointsEl, tState.difficulty === 'rally'
             ? `BEST ${tState.bestRally}`
-            : `${tState.playerPointLabel} - ${tState.aiPointLabel}`;
-        tennisGamesEl.textContent = `${tState.playerGames} - ${tState.aiGames}`;
-        tennisRallyEl.textContent = String(tState.rallyCount);
+            : `${tState.playerPointLabel} - ${tState.aiPointLabel}`);
+        setText(tennisGamesEl, `${tState.playerGames} - ${tState.aiGames}`);
+        setText(tennisRallyEl, String(tState.rallyCount));
         for (let i = 0; i < tennisModeBtns.length; i++) {
           tennisModeBtns[i].classList.toggle(
             'active',
@@ -1541,7 +1561,7 @@ async function bootstrap(): Promise<void> {
           arcMeterFrame.feedbackLabel = tState.charging ? '' : tState.meterFeedbackLabel;
         }
         if (tState.callout) {
-          tennisCalloutEl.textContent = tState.callout;
+          setText(tennisCalloutEl, tState.callout);
           tennisCalloutEl.style.color = tState.calloutColor;
           tennisCalloutEl.classList.remove('hidden');
         } else {
@@ -1591,37 +1611,36 @@ async function bootstrap(): Promise<void> {
     if (rideState) {
       blueLineHud.classList.remove('hidden');
       const dirLabel = rideState.direction === 'outbound' ? 'OUTBOUND' : 'INBOUND';
-      blueLineTitleEl.textContent = `MBTA BLUE LINE · ${dirLabel} → ${rideState.destination}`;
-      blueLineSubEl.textContent = rideState.doorsOpen
+      setText(blueLineTitleEl, `MBTA BLUE LINE · ${dirLabel} → ${rideState.destination}`);
+      setText(blueLineSubEl, rideState.doorsOpen
         ? `DOORS OPEN · ${rideState.atStationName?.toUpperCase()} STATION`
-        : `NEXT STOP: ${rideState.nextStationName.toUpperCase()} · ${rideState.nextStationDistM}m`;
-      btnBlueLineAction.textContent = rideState.doorsOpen
+        : `NEXT STOP: ${rideState.nextStationName.toUpperCase()} · ${rideState.nextStationDistM}m`);
+      setText(btnBlueLineAction, rideState.doorsOpen
         ? '🚶 Exit Station (E)'
         : rideState.stopRequested
         ? '🔔 Stop Requested'
-        : '🔔 Request Stop (E)';
+        : '🔔 Request Stop (E)');
       btnBlueLineAction.classList.toggle('stop-req', rideState.stopRequested && !rideState.doorsOpen);
       btnBlueLineAlt.classList.remove('hidden');
-      btnBlueLineAlt.textContent =
-        rideState.camView === 'cab'
+      setText(btnBlueLineAlt, rideState.camView === 'cab'
           ? '🎥 Cab View (C)'
           : rideState.camView === 'window'
           ? '🎥 Window (C)'
-          : '🎥 Rail Cam (C)';
+          : '🎥 Rail Cam (C)');
     } else if (!player.activeCourt && !tennis.activeCourt) {
       const prox = world.blueLine.getStationProximity(focusX, focusZ);
       if (prox && (player.active || prox.distM < 34)) {
         blueLineHud.classList.remove('hidden');
-        blueLineTitleEl.textContent = `🚇 ${prox.station.shortName} · MBTA BLUE LINE`;
+        setText(blueLineTitleEl, `🚇 ${prox.station.shortName} · MBTA BLUE LINE`);
         const outEta = prox.nextOutboundSec === 0 ? 'BOARDING' : `${prox.nextOutboundSec}s`;
         const inEta = prox.nextInboundSec === 0 ? 'BOARDING' : `${prox.nextInboundSec}s`;
-        blueLineSubEl.textContent = `→ WONDERLAND: ${outEta}  ·  → BOWDOIN: ${inEta}`;
+        setText(blueLineSubEl, `→ WONDERLAND: ${outEta}  ·  → BOWDOIN: ${inEta}`);
         btnBlueLineAction.classList.remove('stop-req');
         if (prox.boardingTrainIdx >= 0) {
-          btnBlueLineAction.textContent = player.active ? '🚇 Board Train (E)' : '🚇 Board Train';
+          setText(btnBlueLineAction, player.active ? '🚇 Board Train (E)' : '🚇 Board Train');
           btnBlueLineAlt.classList.add('hidden');
         } else {
-          btnBlueLineAction.textContent = '⚡ Call Next Train';
+          setText(btnBlueLineAction, '⚡ Call Next Train');
           btnBlueLineAlt.classList.add('hidden');
         }
       } else {
@@ -1718,13 +1737,13 @@ async function bootstrap(): Promise<void> {
         playerArcMeter.classList.toggle('result-late', fb === 'late');
         playerArcMeter.classList.toggle('result-miss', fb === 'miss');
 
-        arcMeterTag.textContent = arcMeterFrame.tag;
+        setText(arcMeterTag, arcMeterFrame.tag);
         arcMeterTag.classList.toggle('three', !arcMeterFrame.isTennis && arcMeterFrame.isThree);
         arcMeterTag.classList.toggle('tennis', arcMeterFrame.isTennis);
         arcMeterTag.classList.toggle('contested', !arcMeterFrame.isTennis && arcMeterFrame.contested);
 
         if (arcMeterFrame.feedbackLabel) {
-          arcMeterResult.textContent = arcMeterFrame.feedbackLabel;
+          setText(arcMeterResult, arcMeterFrame.feedbackLabel);
           arcMeterResult.classList.remove('hidden');
           arcMeterResult.classList.toggle('green', fb === 'green');
           arcMeterResult.classList.toggle('warn', fb === 'early');
@@ -1743,8 +1762,8 @@ async function bootstrap(): Promise<void> {
     if (gameMode === 'run' && !player.active) {
       runTimer += dt;
       if (car.isDrifting) runScore += Math.round(dt * 120);
-      raceTimerEl.textContent = formatTime(runTimer);
-      raceScoreEl.textContent = String(runScore);
+      setText(raceTimerEl, formatTime(runTimer));
+      setText(raceScoreEl, String(runScore));
 
       const cp = runCourse[cpIndex];
       if (Math.hypot(car.x - cp.x, car.z - cp.z) < 16.5) {
@@ -1768,8 +1787,8 @@ async function bootstrap(): Promise<void> {
           getTerrainHeight(runCourse[cpIndex].x, runCourse[cpIndex].z),
           runCourse[cpIndex].z
         );
-        raceCpEl.textContent = `${cpIndex === 0 ? runCourse.length : cpIndex} / ${runCourse.length}`;
-        raceTargetEl.textContent = runCourse[cpIndex].name;
+        setText(raceCpEl, `${cpIndex === 0 ? runCourse.length : cpIndex} / ${runCourse.length}`);
+        setText(raceTargetEl, runCourse[cpIndex].name);
       }
     } else {
       for (const lm of REVERE_LANDMARKS) {
@@ -1783,23 +1802,22 @@ async function bootstrap(): Promise<void> {
 
     if (rideState) {
       const trainMph = Math.round(rideState.speedMps * 2.237);
-      speedEl.textContent = String(trainMph);
-      gearEl.textContent = 'BL';
+      setText(speedEl, String(trainMph));
+      setText(gearEl, 'BL');
       boostBar.style.width = `${Math.min(100, Math.round((trainMph / 45) * 100))}%`;
       driftPill.classList.add('hidden');
-      camBadge.textContent =
-        rideState.camView === 'cab' ? 'CAB' : rideState.camView === 'window' ? 'WINDOW' : 'RAIL';
+      setText(camBadge, rideState.camView === 'cab' ? 'CAB' : rideState.camView === 'window' ? 'WINDOW' : 'RAIL');
     } else if (player.active) {
       const walkMph = Math.round(Math.abs(player.speed) * 2.237);
-      speedEl.textContent = String(walkMph);
-      gearEl.textContent = player.activeCourt ? '🏀' : '🚶';
+      setText(speedEl, String(walkMph));
+      setText(gearEl, player.activeCourt ? '🏀' : '🚶');
       boostBar.style.width = player.activeCourt ? '100%' : '0%';
       driftPill.classList.add('hidden');
-      camBadge.textContent = player.activeCourt ? 'COURT' : 'WALK';
+      setText(camBadge, player.activeCourt ? 'COURT' : 'WALK');
     } else {
       const mph = car.getSpeedMph();
-      speedEl.textContent = String(mph);
-      gearEl.textContent = car.isBicycle()
+      setText(speedEl, String(mph));
+      setText(gearEl, car.isBicycle()
         ? '🚲'
         : car.speed < -0.6
         ? 'R'
@@ -1815,7 +1833,7 @@ async function bootstrap(): Promise<void> {
         ? '4'
         : mph < 162
         ? '5'
-        : '6';
+        : '6');
       boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
       driftPill.classList.toggle('hidden', !car.isDrifting);
       audio.update(
@@ -1825,31 +1843,30 @@ async function bootstrap(): Promise<void> {
         car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car'
       );
     }
-    compassEl.textContent = compassCardinal(focusHeading);
+    setText(compassEl, compassCardinal(focusHeading));
 
     streetPollTimer += dt;
     if (streetPollTimer > 0.25) {
       streetPollTimer = 0;
       if (rideState) {
-        streetEl.textContent = `MBTA Blue Line → ${rideState.destination}`;
-        districtEl.textContent = rideState.doorsOpen
+        setText(streetEl, `MBTA Blue Line → ${rideState.destination}`);
+        setText(districtEl, rideState.doorsOpen
           ? `${rideState.atStationName} Station`
-          : `Next: ${rideState.nextStationName}`;
+          : `Next: ${rideState.nextStationName}`);
       } else if (player.active && player.activeCourt) {
-        streetEl.textContent = player.activeCourt.name;
-        districtEl.textContent = player.activeCourt.neighborhood;
+        setText(streetEl, player.activeCourt.name);
+        setText(districtEl, player.activeCourt.neighborhood);
       } else {
         const nearest = snapToNearestRoad(focusX, focusZ, false);
         const nearAddr = world.collider.getNearestAddress(focusX, focusZ);
-        streetEl.textContent =
-          !player.active && car.inWater
+        setText(streetEl, !player.active && car.inWater
             ? 'Massachusetts Bay Surf'
             : nearAddr
             ? nearAddr
             : nearest.distSq < 900
             ? nearest.roadName
-            : 'Revere Park · Off-Road';
-        districtEl.textContent = getDistrictName(focusX, focusZ);
+            : 'Revere Park · Off-Road');
+        setText(districtEl, getDistrictName(focusX, focusZ));
       }
     }
 
@@ -1873,17 +1890,23 @@ async function bootstrap(): Promise<void> {
         player.active ? parkedCarPosScratch : null
       );
     }
+    if (!started && !shaders.readyForFirstFrame()) return;
     if (postEnabled && postPipeline) {
       postPipeline.render(elapsed);
     } else {
       renderer.render(scene, camera);
     }
+    if (!started) {
+      started = true;
+      markGameStarted();
+      phoneModeReady();
+      setTimeout(showGame, 60);
+    }
+    shaders.afterFrame(dt);
     bench.endFrame(performance.now());
   };
 
   requestAnimationFrame(tick);
-  requestAnimationFrame(markGameStarted); // runs right after the first frame is drawn
-  phoneModeReady();
 }
 
 bootstrap().catch((err) => {

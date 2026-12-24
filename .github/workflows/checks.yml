@@ -95,13 +95,16 @@ jobs:
 
   profile:
     # Where the time goes, by function. Ask for it with [profile] in the commit message.
-    name: Profile
+    name: Profile (${{ matrix.device }}, ${{ matrix.quality }})
     if: contains(github.event.head_commit.message, '[profile]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
+      fail-fast: false
       matrix:
-        device: [desktop, phone]
+        include:
+          - { device: desktop, quality: high }
+          - { device: phone, quality: low }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -109,7 +112,7 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: pip install --quiet playwright pillow
-      - run: npm run profile -- --device ${{ matrix.device }}
+      - run: npm run profile -- --device ${{ matrix.device }} --quality ${{ matrix.quality }}
 
   visual:
     # Pictures against the saved ones in tests/golden. Ask for it with [visual] in the commit message.

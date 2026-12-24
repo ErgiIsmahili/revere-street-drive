@@ -98,7 +98,7 @@ def main() -> int:
             frames(page, 12)
             page.keyboard.down("ArrowUp")
             frames(page, 5)
-            n = 60
+            n = 40
             before = {m["name"]: m["value"] for m in cdp.send("Performance.getMetrics")["metrics"]}
             cdp.send("Profiler.setSamplingInterval", {"interval": 200})
             cdp.send("Profiler.start")
@@ -125,7 +125,9 @@ def main() -> int:
             for k, v in sorted(made.items(), key=lambda t: -t[1])[:14]:
                 print(f"   {v / n / 1024:8.2f} kB  {k}")
         cdp.send("HeapProfiler.collectGarbage")
-        print("\nheap in use after cleanup:", page.evaluate("() => Math.round(performance.memory.usedJSHeapSize / 1e6)"), "MB")
+        snap = page.evaluate("() => __revereBench.getSnapshot()")
+        print("\n" + "  ".join(f"{k}={snap[k]}" for k in ("startupMs", "drawCalls", "triangles", "geometries", "textures", "programs")))
+        print("heap in use after cleanup:", page.evaluate("() => Math.round(performance.memory.usedJSHeapSize / 1e6)"), "MB")
         for e in errors[:3]:
             print("error:", e[:400])
         browser.close()
