@@ -129,6 +129,23 @@ const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
   },
 };
 
+declare global {
+  interface Window {
+    /** The loading screen, public/loading/film.js. Missing only if that file could not be loaded. */
+    revereLoading?: {
+      readonly timeOfDay: TimeOfDay;
+      readonly hidesGame: boolean;
+      progress(pct: number, message: string): void;
+      say(message: string): void;
+      finish(): Promise<void>;
+      close(): void;
+    };
+  }
+}
+
+/** Shawmut Street, facing the beach. */
+const START_SPOT = { x: 120, z: 398, heading: 1.95 };
+
 function compassCardinal(headingRad: number): string {
   const deg = (((headingRad * 180) / Math.PI) % 360 + 360) % 360;
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -145,8 +162,8 @@ async function bootstrap(): Promise<void> {
   const bench = new BenchTelemetry(performance.now());
   const canvas = document.getElementById('revere-canvas') as HTMLCanvasElement;
   const loadingOverlay = document.getElementById('loading-overlay')!;
-  const loadingBar = document.getElementById('loading-bar')!;
-  const loadingStatus = document.getElementById('loading-status')!;
+  const loading = window.revereLoading;
+  const hideLoading = () => (loading ? loading.close() : loadingOverlay.classList.add('hidden'));
   const webglError = document.getElementById('webgl-error')!;
 
   const isTouchDevice =
@@ -155,15 +172,12 @@ async function bootstrap(): Promise<void> {
     window.matchMedia('(pointer: coarse)').matches ||
     window.innerWidth <= 860;
 
-  const setProgress = (pct: number, msg: string) => {
-    loadingBar.style.width = `${pct}%`;
-    loadingStatus.textContent = msg;
-  };
+  const setProgress = (pct: number, msg: string) => loading?.progress(pct, msg);
 
   startPhoneMode();
   if (keepsCrashing()) {
     await new Promise<void>((resolve) => {
-      setProgress(0, 'Revere is a big city, and this phone ran out of memory. Close other tabs, then tap here to try again.');
+      loading?.say('Revere is a big city, and this phone ran out of memory. Close other tabs, then tap here to try again.');
       loadingOverlay.addEventListener('click', () => resolve(), { once: true });
     });
   }
@@ -176,7 +190,7 @@ async function bootstrap(): Promise<void> {
       powerPreference: 'high-performance',
     });
   } catch {
-    loadingOverlay.classList.add('hidden');
+    hideLoading();
     webglError.classList.remove('hidden');
     return;
   }
@@ -344,7 +358,8 @@ async function bootstrap(): Promise<void> {
   scene.add(sunLight.target);
 
   const compactTextures = isTouchDevice || currentQuality === 'low';
-  const startStop = REVERE_LANDMARKS[0];
+  // Where the loading film lands, so its last picture turns into the game. Both show the same view.
+  const startStop = START_SPOT;
   const world: CityWorld = await buildRevereWorld(renderer, setProgress, compactTextures, {
     x: startStop.x,
     z: startStop.z,
@@ -378,7 +393,7 @@ async function bootstrap(): Promise<void> {
   const tennis = new TennisEngine(scene, world.tennisCourts, player, audio);
 
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
-  let timeOfDay: TimeOfDay = 'day';
+  let timeOfDay: TimeOfDay = loading?.timeOfDay ?? 'day';
   let currentWeather: WeatherMode = 'clear';
   let mapLayer: MapLayerMode = 'hybrid';
   let gameMode: GameMode = 'roam';
@@ -388,7 +403,7 @@ async function bootstrap(): Promise<void> {
   let runTimer = 0;
   let runScore = 0;
   let bestRunTime: number | null = readBest('revere_race_best') || null;
-  const discoveredIds = new Set<string>([startStop.id]);
+  const discoveredIds = new Set<string>();
 
   // HUD Elements
   const topbar = document.getElementById('hud-topbar')!;
@@ -1213,19 +1228,20 @@ async function bootstrap(): Promise<void> {
     ro.observe(document.getElementById('app')!);
   }
 
-  applyAtmosphere('day');
+  applyAtmosphere(timeOfDay);
   applyQuality(currentQuality, false);
   void assetManager.preloadCoreModels();
   setProgress(100, 'Ready to drive Revere!');
-  const showGame = () => {
-    loadingOverlay.classList.add('hidden');
+  const showGame = async () => {
+    if (loading) await loading.finish();
+    else hideLoading();
     topbar.classList.remove('hidden');
     bottomHud.classList.remove('hidden');
     showToast(
       isLightMode()
         ? 'Light mode: the last visit ran out of memory. Pick a Graphics Quality in Garage to go back.'
         : isTouchDevice
-        ? 'Revere Beach Blvd · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Point of Pines or Beach St!'
+        ? 'Shawmut St · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Point of Pines or Beach St!'
         : 'Welcome to Street Level · Revere! Try Jump ▾ to Point of Pines or Shift for Nitro',
       3.8
     );
@@ -1426,7 +1442,8 @@ async function bootstrap(): Promise<void> {
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
-    if (document.hidden || contextLost) {
+    // The loading film plays on for a moment after the first picture is ready, so leave it the graphics chip
+    if (document.hidden || contextLost || (started && loading?.hidesGame)) {
       lastTime = now;
       return;
     }
@@ -1914,7 +1931,7 @@ async function bootstrap(): Promise<void> {
       started = true;
       markGameStarted();
       phoneModeReady();
-      setTimeout(showGame, 60);
+      setTimeout(() => void showGame(), 60);
     }
     shaders.afterFrame();
     bench.endFrame(performance.now());
@@ -1925,9 +1942,9 @@ async function bootstrap(): Promise<void> {
 
 bootstrap().catch((err) => {
   console.error('Street Level Revere failed to start:', err);
-  const loadingOverlay = document.getElementById('loading-overlay');
   const webglError = document.getElementById('webgl-error');
-  if (loadingOverlay) loadingOverlay.classList.add('hidden');
+  window.revereLoading?.close();
+  document.getElementById('loading-overlay')?.classList.add('hidden');
   if (webglError) {
     webglError.classList.remove('hidden');
     const msg = err instanceof Error ? err.message : String(err);
