@@ -44,6 +44,7 @@ import {
   buildWonderlandGarage,
   setLandmarkWindowGlow,
 } from './landmarkBuildings';
+import { buildSchools, setSchoolWindowGlow } from './schoolBuildings';
 
 /**
  * Hero Revere landmarks (all procedural, low-poly, merged per spatial chunk):
@@ -108,7 +109,7 @@ function getHeroKey(b: BuildingData): HeroKey | null {
 
 /** True when the generic OSM extrusion should be skipped (collision is still registered!). */
 export function isHeroLandmarkFootprint(b: BuildingData): boolean {
-  return getHeroKey(b) !== null;
+  return b.sc !== undefined || getHeroKey(b) !== null;
 }
 
 /**
@@ -1412,6 +1413,7 @@ export function buildRevereHeroLandmarks(
     deckZones.push(buildRevereBeachClock(staticGroup, M, lampGlowMaterial, neonList, roadGrid, collider));
   });
   safe('Condo towers', () => buildCondoTowers(staticGroup, parent, chunkMgr, M, neonList));
+  safe('Schools', () => buildSchools(parent, chunkMgr, roadGrid, collider));
   safe('Northgate', () => buildNorthgate(staticGroup, M, neonList, roadGrid, collider));
 
   batchStaticGroupByMaterial(staticGroup, parent, chunkMgr, {
@@ -1501,6 +1503,7 @@ export function buildRevereHeroLandmarks(
     M.stained.emissiveIntensity = time === 'night' ? 1.25 : time === 'golden' ? 0.45 : 0.12;
     M.warmWindow.emissiveIntensity = time === 'night' ? 1.35 : time === 'golden' ? 0.5 : 0.04;
     setLandmarkWindowGlow(time === 'night' ? 1.1 : time === 'golden' ? 0.35 : 0.03);
+    setSchoolWindowGlow(time === 'night' ? 1 : time === 'golden' ? 0.3 : 0.02);
     M.glow.opacity = time === 'night' ? 0.85 : time === 'golden' ? 0.28 : 0.0;
   };
   setTimeOfDay('golden');

@@ -6,6 +6,7 @@ import {
   applyVerifiedBusinessOverrides,
   type VerifiedBusinessesFile,
 } from './verifiedOverrides';
+import { applySchoolSites } from './schoolSites';
 
 export interface CityMeta {
   name: string;
@@ -57,6 +58,7 @@ export interface BuildingData {
   br?: string; // normalized real chain / brand ID (e.g. mcdonalds, tacobell, dunkin, kellys, marketbasket)
   bk?: string; // business / building category (fast_food, restaurant, supermarket, fuel, civic, church, school...)
   tn?: TenantData[]; // multi-tenant shopping center / plaza bays at exact GPS coords
+  sc?: string; // school with its own model (key in schoolSites.json)
 }
 
 export interface PoiData {
@@ -96,9 +98,11 @@ export interface LandmarkStop {
   heading: number; // radians, 0 = North, +PI/2 = East
 }
 
-export const REVERE_CITY: RevereCityData = applyVerifiedBusinessOverrides(
-  rawCity as unknown as RevereCityData,
-  verifiedBusinesses as unknown as VerifiedBusinessesFile
+export const REVERE_CITY: RevereCityData = applySchoolSites(
+  applyVerifiedBusinessOverrides(
+    rawCity as unknown as RevereCityData,
+    verifiedBusinesses as unknown as VerifiedBusinessesFile
+  )
 );
 
 const EARTH_R = 6378137.0;

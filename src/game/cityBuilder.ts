@@ -60,6 +60,7 @@ import {
   isHeroLandmarkFootprint,
   isWalkablePlazaCanopyFootprint,
 } from './heroLandmarks';
+import { courtyardTrees } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
@@ -5743,7 +5744,7 @@ export async function buildRevereWorld(
     isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
-  const trees = mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1));
+  const trees = mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1)).concat(courtyardTrees());
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   const farFiles = await farLoading;
   const farTowns = farFiles && buildFarTowns(farFiles, group, chunkMgr, collider, oceanShader.material, { houses: new Set([...houses, ...blocks]), trees });
