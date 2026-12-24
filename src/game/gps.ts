@@ -7,6 +7,7 @@ import { setText } from './frameSavers';
 import { GpsGuide, GpsPlace, TurnKind, sayDistance, shortStreetName } from './gpsGuide';
 import { GpsLine } from './gpsLine';
 import { GpsMap, stopName } from './gpsMap';
+import { mountSearchBox } from './gpsSearchBox';
 import { isShortcut } from './inputManager';
 import { StreetNetwork } from './streetNetwork';
 import type { WantedTurn } from './easyDriving';
@@ -101,7 +102,10 @@ export function mountGps(deps: {
       route: pickedRoute ?? guide?.route?.points ?? null,
       place: picked ?? guide?.place ?? null,
     }),
-    (stop, x, z) => pick(stop, x, z)
+    (stop, x, z) => {
+      searchBox.reset(false);
+      pick(stop, x, z);
+    }
   );
 
   const pick = (stop: GpsPlace | null, x: number, z: number) => {
@@ -119,13 +123,28 @@ export function mountGps(deps: {
     map.redraw();
   };
 
+  const searchBox = mountSearchBox({
+    from: () => car,
+    streetAt: (x, z) => {
+      ready();
+      const spot = network!.nearest(x, z);
+      return spot ? shortStreetName(REVERE_CITY.roads[spot.road].n) : '';
+    },
+    onPick: (place) => {
+      pick(place, place.x, place.z);
+      // Enter once more sets off
+      if (pickedRoute) autoStartBtn.focus({ preventScroll: true });
+    },
+    onEscape: () => close(),
+  });
+
   const syncPanel = (distance = '') => {
     const going = guide?.place ?? null;
     const place = picked ?? going;
     setText(el('gps-pick-name'), place ? place.name : 'Where to?');
     setText(
       el('gps-pick-sub'),
-      picked ? distance : going ? `${sayDistance(guide!.left)} to go` : 'Tap a place, or anywhere on the map'
+      picked ? distance : going ? `${sayDistance(guide!.left)} to go` : 'Search, or tap anywhere on the map'
     );
     startBtn.classList.toggle('hidden', !pickedRoute);
     autoStartBtn.classList.toggle('hidden', !pickedRoute);
@@ -141,9 +160,11 @@ export function mountGps(deps: {
     panel.classList.remove('hidden');
     syncPanel();
     map.open();
+    searchBox.reset();
   };
   const close = () => {
     panel.classList.add('hidden');
+    searchBox.reset(false);
     picked = null;
     pickedRoute = null;
   };
@@ -232,6 +253,7 @@ export function mountGps(deps: {
   window.addEventListener('keydown', (e) => {
     if (e.repeat || isShortcut(e)) return;
     if (e.code === 'KeyN') {
+      e.preventDefault(); // or the N would land in the search box
       if (isOpen()) close();
       else open();
     } else if (e.code === 'KeyP') toggleAutopilot();

@@ -222,6 +222,11 @@
     <!-- GPS: map to pick a place on -->
     <section id="gps-panel" class="gps-panel hidden" aria-label="GPS map">
       <canvas id="gps-map" class="gps-map" aria-label="Map of Revere. Tap a place to go there."></canvas>
+      <div class="gps-find" role="search">
+        <input id="gps-search" class="gps-search" type="text" placeholder="Search a place or street" aria-label="Search a place or street" aria-controls="gps-results" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
+        <button id="gps-search-clear" class="gps-search-clear hidden" type="button" aria-label="Clear search">×</button>
+        <div id="gps-results" class="gps-results hidden" role="listbox"></div>
+      </div>
       <button id="gps-close" class="gps-round gps-close" type="button" aria-label="Close map">×</button>
       <div class="gps-zoom">
         <button id="gps-zoom-in" class="gps-round" type="button" aria-label="Zoom in">+</button>

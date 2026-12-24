@@ -1980,6 +1980,110 @@ body.gps-on .blueline-hud {
   right: 12px;
 }
 
+.gps-find {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 66px;
+  max-width: 420px;
+}
+
+/* 16px, or an iPhone zooms the whole page in when it is tapped */
+.gps-search {
+  width: 100%;
+  height: 42px;
+  padding: 0 40px 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-strong);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: manipulation;
+}
+
+.gps-search:focus {
+  border-color: #2b87ff;
+}
+
+.gps-search::placeholder {
+  color: var(--ink-muted);
+}
+
+.gps-search-clear {
+  appearance: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 42px;
+  height: 42px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 21px;
+  cursor: pointer;
+}
+
+.gps-results {
+  margin-top: 6px;
+  max-height: min(380px, 46vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background: rgb(13, 19, 26);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+}
+
+.gps-result {
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.gps-result:last-child {
+  border-bottom: none;
+}
+
+.gps-result:hover,
+.gps-result.active {
+  background: rgba(43, 135, 255, 0.26);
+}
+
+.gps-result-name {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gps-result-sub {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.gps-none {
+  padding: 13px 16px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
 .gps-zoom {
   position: absolute;
   right: 12px;

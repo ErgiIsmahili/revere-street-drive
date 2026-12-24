@@ -90,11 +90,11 @@ export class GpsMap {
       z0 = Math.min(z0, z);
       z1 = Math.max(z1, z);
     }
-    // Clear of the bar at the bottom and the buttons on the right
-    const [right, bottom] = [64, 92];
-    this.scale = Math.max(this.leastZoom(), Math.min(1.2, (this.width - right - 70) / (x1 - x0 + 1), (this.height - bottom - 90) / (z1 - z0 + 1)));
+    // Clear of the search box at the top, the bar at the bottom and the buttons on the right
+    const [top, right, bottom] = [58, 64, 92];
+    this.scale = Math.max(this.leastZoom(), Math.min(1.2, (this.width - right - 70) / (x1 - x0 + 1), (this.height - top - bottom - 70) / (z1 - z0 + 1)));
     this.cx = (x0 + x1) / 2 + right / 2 / this.scale;
-    this.cz = (z0 + z1) / 2 + bottom / 2 / this.scale - 8 / this.scale;
+    this.cz = (z0 + z1) / 2 + (bottom - top) / 2 / this.scale - 12 / this.scale; // the pin stands above its spot
     this.redraw();
   }
 

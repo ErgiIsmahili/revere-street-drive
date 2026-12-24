@@ -47,7 +47,7 @@ const ONE_TURN = 24;
 const THEN_WITHIN = 90;
 
 /** What people here call a street, where the map has its official name. */
-const LOCAL_NAMES: Record<string, string> = { 'Mahoney Circle': 'Bell Circle', 'Robert M. Copeland Circle': 'Copeland Circle' };
+export const LOCAL_NAMES: Record<string, string> = { 'Mahoney Circle': 'Bell Circle', 'Robert M. Copeland Circle': 'Copeland Circle' };
 const SHORT: [RegExp, string][] = [
   [/^Veterans of Foreign Wars\b/, 'VFW'],
   [/\bStreet\b/, 'St'],

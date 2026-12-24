@@ -4,7 +4,7 @@ Uses the GPS in the built game in headless Chrome, as a desktop and as a phone.
 
     npm run build && python3 scripts/play-gps.py
 
-Checks that a place can be picked, that the line is on the road, that driving brings it closer, that the
+Checks that a place can be picked on the map or by typing, that the line is on the road, that driving brings it closer, that the
 GPS says when it is reached, and that a race ends it.
 """
 
@@ -159,6 +159,32 @@ def play(browser: Any, base: str, name: str) -> None:
     page.click("#gps-banner-end")
     frames(page, 2)
     check(state(page)["place"] is None, "the cross ends it")
+
+    # Or by typing its name
+    page.click("#btn-gps")
+    frames(page, 2)
+    page.click("#gps-search")
+    feel = "() => document.querySelector('#handling-picker .active')?.dataset.handling"
+    before_typing = page.evaluate(feel)
+    page.keyboard.type("dunkin g")
+    page.keyboard.press("Backspace")
+    page.keyboard.press("Backspace")
+    frames(page, 2)
+    picture(page, f"gps-{name}-search")
+    rows = page.locator(".gps-result-name").all_inner_texts()
+    check(len(rows) > 2 and all("Dunkin" in r for r in rows), "typing lists the matches", f"{len(rows)}: {page.locator('.gps-result-sub').first.inner_text()}")
+    page.fill("#gps-search", "kellys")
+    frames(page, 2)
+    page.locator(".gps-result").first.click()
+    frames(page, 2)
+    picture(page, f"gps-{name}-found")
+    check(page.inner_text("#gps-pick-name") == "Kelly's Roast Beef" and page.locator("#gps-start-auto").is_visible(), "one is picked from the list", page.inner_text("#gps-pick-sub"))
+    check(page.evaluate(feel) == before_typing, "typing does not press the game's keys")
+    page.click("#gps-start-auto")
+    frames(page, 12)
+    check(state(page)["place"] == "Kelly's Roast Beef" and state(page)["autopilot"] is not None, "Autopilot sets off for it")
+    page.click("#gps-banner-end")
+    frames(page, 2)
 
     page.click("#btn-fast-travel")
     page.locator(".travel-drive").nth(1).click()
