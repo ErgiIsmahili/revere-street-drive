@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import {
   REVERE_CITY,
-  SIDEWALK_HEIGHT,
   getCoastXAtZ,
   getEffectiveRoadWidth,
   isOceanCoordinate,
 } from '../data/revereCity';
+import { standAt } from './revereGround';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import {
   buildChunkedInstancedMesh,
@@ -151,7 +151,7 @@ export function buildRevereStreetDetails(
           const isGreen = rand() < 0.58;
           trashBarrelSpots.push({
             x: tx,
-            y: getTerrainHeight(tx, tz) + SIDEWALK_HEIGHT,
+            y: standAt(tx, tz, roadGrid),
             z: tz,
             ry: -roadHdg + (rand() - 0.5) * 0.35,
             colorHex: isGreen ? 0x1e5638 : 0x262c34,

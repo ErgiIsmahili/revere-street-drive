@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import {
   REVERE_CITY,
-  SIDEWALK_HEIGHT,
   getEffectiveRoadWidth,
   getRoadSidewalkSpec,
   getSegmentSidewalkWidths,
   latLngToWorld,
 } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { standAt } from './revereGround';
+import type { RoadClearanceGrid } from './spatialGrid';
 import massdotSignsRaw from '../data/massdotSigns.json';
 
 interface MassdotSignDataset {
@@ -15,11 +16,6 @@ interface MassdotSignDataset {
   signs: [number, number, number, number, number][];
 }
 const MASSDOT_REVERE = massdotSignsRaw as unknown as MassdotSignDataset;
-export interface RoadClearanceLookup {
-  minCurbClearance(x: number, z: number): number;
-  minOtherRoadClearance(x: number, z: number, excludeRoadIdx: number): number;
-}
-
 export interface BuildingColliderLookup {
   resolveCircle(x: number, z: number, radius: number): { hit: boolean };
 }
@@ -968,7 +964,7 @@ interface JunctionNode {
 
 export function buildRevereTrafficAndSigns(
   parent: THREE.Group,
-  roadGrid: RoadClearanceLookup,
+  roadGrid: RoadClearanceGrid,
   collider: BuildingColliderLookup
 ): TrafficSignalController {
   // 1. Build complete real intersection graph directly from REVERE_CITY.roads
@@ -1226,13 +1222,12 @@ export function buildRevereTrafficAndSigns(
     slot: number,
     w: number,
     h: number,
-    baseYOff = SIDEWALK_HEIGHT,
     subSlot?: number,
     subW = 0.62,
     subH = 0.26,
     bladeNames?: [string, string?]
   ) => {
-    const baseY = getTerrainHeight(px, pz) + baseYOff - 0.1;
+    const baseY = standAt(px, pz, roadGrid) - 0.1;
     const poleH = bladeNames ? 3.25 : 2.65;
     signPosts.push({ x: px, y: baseY + poleH * 0.5, z: pz, h: poleH, r: 0.042 });
     const [u0, v0, u1, v1] = signUV(slot);
@@ -1323,7 +1318,7 @@ export function buildRevereTrafficAndSigns(
 
   /** A plain post with two crossed street names. */
   const addNamePost = (px: number, pz: number, dirX: number, dirZ: number, facing: string, along: string): void => {
-    const baseY = getTerrainHeight(px, pz) + SIDEWALK_HEIGHT - 0.1;
+    const baseY = standAt(px, pz, roadGrid) - 0.1;
     signPosts.push({ x: px, y: baseY + 1.5, z: pz, h: 3.0, r: 0.036 });
     for (const [name, nx, nz, y] of [[facing, dirX, dirZ, 2.72], [along, -dirZ, dirX, 2.95]] as [string, number, number, number][]) {
       const slot = bladeSlots.get(name);
@@ -1422,7 +1417,7 @@ export function buildRevereTrafficAndSigns(
         );
         if (spot && isFarFrom(placedSignClusters, spot[0], spot[1], 9)) {
           placedSignClusters.push(spot);
-          addPostSign(spot[0], spot[1], leg.dirX, leg.dirZ, SIGN_YIELD, 0.92, 0.82, leg.hasSidewalk ? SIDEWALK_HEIGHT : 0.08);
+          addPostSign(spot[0], spot[1], leg.dirX, leg.dirZ, SIGN_YIELD, 0.92, 0.82);
         }
         // Yellow ROTARY AHEAD diamond warning sign upstream on longer rotary approaches
         if (leg.segLen >= 24) {
@@ -1445,8 +1440,7 @@ export function buildRevereTrafficAndSigns(
               leg.dirZ,
               SIGN_ROTARY_AHEAD,
               0.88,
-              0.88,
-              leg.hasSidewalk ? SIDEWALK_HEIGHT : 0.08
+              0.88
             );
           }
         }
@@ -1649,7 +1643,7 @@ export function buildRevereTrafficAndSigns(
           if (!poleSpot) continue;
 
           const [px, pz] = poleSpot;
-          const baseY = getTerrainHeight(px, pz) + (leg.hasSidewalk ? SIDEWALK_HEIGHT : 0.08) - 0.14;
+          const baseY = standAt(px, pz, roadGrid) - 0.14;
           const poleH = 6.70;
           mastPoles.push({ x: px, y: baseY + poleH * 0.5, z: pz, h: poleH, r: 0.16 });
 
@@ -1830,7 +1824,6 @@ export function buildRevereTrafficAndSigns(
           SIGN_STOP,
           0.78,
           0.78,
-          leg.hasSidewalk ? SIDEWALK_HEIGHT : 0.08,
           isAllWayStop ? SIGN_ALL_WAY : undefined,
           0.54,
           0.22,
@@ -1859,8 +1852,7 @@ export function buildRevereTrafficAndSigns(
             -leg.dirZ,
             SIGN_DO_NOT_ENTER,
             0.76,
-            0.76,
-            leg.hasSidewalk ? SIDEWALK_HEIGHT : 0.08
+            0.76
           );
         }
       }
@@ -1955,9 +1947,7 @@ export function buildRevereTrafficAndSigns(
 
     placedSignClusters.push([px, pz]);
     const [w, h] = signDimBySlot(slot);
-    const clear = roadGrid.minCurbClearance(px, pz);
-    const baseY = clear < 3.6 ? SIDEWALK_HEIGHT : 0.08;
-    addPostSign(px, pz, nx, nz, slot, w, h, baseY);
+    addPostSign(px, pz, nx, nz, slot, w, h);
   }
 
   // -------------------------------------------------------------------------
@@ -2063,8 +2053,7 @@ export function buildRevereTrafficAndSigns(
               -rz * sideSign,
               useLeft ? SIGN_ONE_WAY_R : SIGN_ONE_WAY_L,
               0.92,
-              0.46,
-              swSpec.hasSidewalk ? SIDEWALK_HEIGHT : 0.08
+              0.46
             );
           }
         }
@@ -2085,7 +2074,6 @@ export function buildRevereTrafficAndSigns(
           ) {
             corridorSignSpots.push([sx, sz]);
             placedSignClusters.push([sx, sz]);
-            const baseY = swSpec.hasSidewalk ? SIDEWALK_HEIGHT : 0.08;
             // Face approaching driver traveling along (tx, tz) -> sign normal is (-tx, -tz)!
             const faceNx = -tx;
             const faceNz = -tz;
@@ -2094,7 +2082,7 @@ export function buildRevereTrafficAndSigns(
             const cycleIdx = (rIdx + i) % 4;
 
             if (isRotaryName(name)) {
-              addPostSign(sx, sz, faceNx, faceNz, SIGN_KEEP_RIGHT, 0.62, 0.76, baseY);
+              addPostSign(sx, sz, faceNx, faceNz, SIGN_KEEP_RIGHT, 0.62, 0.76);
             } else if (
               cycleIdx === 0 &&
               (nl.includes('revere beach boulevard') ||
@@ -2103,13 +2091,13 @@ export function buildRevereTrafficAndSigns(
                 nl.includes('beach street') ||
                 nl.includes('ocean avenue'))
             ) {
-              addPostSign(sx, sz, faceNx, faceNz, SIGN_PED_XING, 0.82, 0.82, baseY);
+              addPostSign(sx, sz, faceNx, faceNz, SIGN_PED_XING, 0.82, 0.82);
             } else if (cycleIdx === 1 && shield !== null) {
-              addPostSign(sx, sz, faceNx, faceNz, shield, 0.72, 0.72, baseY);
+              addPostSign(sx, sz, faceNx, faceNz, shield, 0.72, 0.72);
             } else if (cycleIdx === 2 && (nl === 'broadway' || nl.includes('revere beach boulevard'))) {
-              addPostSign(sx, sz, faceNx, faceNz, SIGN_NO_PARKING, 0.48, 0.68, baseY);
+              addPostSign(sx, sz, faceNx, faceNz, SIGN_NO_PARKING, 0.48, 0.68);
             } else {
-              addPostSign(sx, sz, faceNx, faceNz, speedSlot, 0.66, 0.82, baseY);
+              addPostSign(sx, sz, faceNx, faceNz, speedSlot, 0.66, 0.82);
             }
           }
         }
