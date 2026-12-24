@@ -3,9 +3,9 @@
   "updatedAt": "2026-12-24",
   "minTotalBuildings": 11940,
   "minBrandedBuildings": 128,
-  "minNamedBuildings": 195,
+  "minNamedBuildings": 196,
   "minMultiTenantBuildings": 13,
   "minTenantBays": 47,
-  "minLockedOverrides": 30,
+  "minLockedOverrides": 31,
   "maxFacingMisalignedBranded": 0
 }

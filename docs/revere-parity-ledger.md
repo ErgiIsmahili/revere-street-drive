@@ -16,7 +16,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | `beach-st` | Beach Street & Civic Core | `photo-matched` | — | 3 | Public Library, First Congregational Church and First Baptist Church locked; the stretch from Pleasant St to Eustis St matched to photos, see "Beach Street". The rest of the street uses city records without photos. |
 | `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | Broad Street Avenue School (`154 Bradstreet Ave`) facing fixed & locked; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
 | `central-revere` | Garfield Ave · Central Revere | `photo-matched` | — | 1 | Garfield School and 64 homes around it matched to photos, see "Around the Garfield School". The rest of the corridor uses city records without photos. |
-| `point-of-pines` | Point of Pines · Lynnway | `unverified` | — | 0 | Pending Street View pass & golden anchor. |
+| `point-of-pines` | Point of Pines · Lynnway | `photo-matched` | `point-of-pines` | 1 | Fire station, yacht club, day center, church hall and 37 homes on Rice Ave and Witherbee Ave matched to photos, see "Point of Pines". The other avenues use city records without photos. |
 
 ---
 
@@ -257,6 +257,24 @@ beside the school where the game has a basketball court; that is unchanged. A fe
 
 ---
 
+## Point of Pines
+
+Matched to the street photos in the city assessor database and, for the new fire station, the builder's project photo
+(all for reference only). Hand-built landmarks are in `src/game/pointOfPines.ts`.
+
+| Place | What was wrong | Now |
+| :--- | :--- | :--- |
+| Alden A. Mills fire station (opened 2025) | Old-style block with red doors all around, behind a construction fence | Red brick, three bays of folding glass doors facing the driveway, raised wall with white letters, office corner, flag |
+| Point of Pines Yacht Club | Ordinary two-story house | White clapboard, gray hipped roof, shingled arch and round navy awning with the club's name |
+| Day center at 220 Lynnway | Four-story brick apartments over shops | One- and two-story hall: white-painted and red brick wing, cream siding, blue entrance canopy |
+| Church hall on the Lynnway | Low white house | Long white hall with a steep dark roof over a gray lower level |
+| 37 homes on Rice Ave and Witherbee Ave | Fronts guessed from records | Colors, roofs, dormers, decks, bays and doors from photos |
+
+The backs of these buildings are in no photo and are kept plain. The day center is matched to its outline by shape and
+position; its lot number was not checked on a map.
+
+---
+
 ## Landmark Photo Audit
 
 Checked against photos on the City of Revere assessor's site and Wikimedia Commons. Photos were viewed for reference only and none are stored here. Models are in `src/game/landmarkBuildings.ts` unless noted. The locked records in `verified-businesses.json` were not changed.
@@ -350,7 +368,6 @@ Left alone, they look like old map labels on other buildings: "Garfield Magnet S
 
 - **Blue Line at Revere Beach Parkway**: The game has the tracks crossing the road at street level. Check against photos.
 - **North Broadway (`broadway`, 450–700 block)**: Audit remaining commercial heights & awnings north of CVS (`467 Broadway`).
-- **Point of Pines (`point-of-pines`)**: Audit coastal cottages & Lynnway commercial lots and add a golden anchor.
 
 ---
 

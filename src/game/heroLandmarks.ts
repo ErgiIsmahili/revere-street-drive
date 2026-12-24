@@ -44,6 +44,7 @@ import {
 import { setSchoolWindowGlow } from './schoolBuildings';
 import { buildClockTowerChurch, buildCornerSteepleChurch, buildFuneralHome, buildImmaculateConception, buildOldMeetinghouse, buildOldRectory } from './beachStreet';
 import { buildGarfieldSchool } from './garfieldSchool';
+import { buildMillsFireStation, buildMirageHall, buildYachtClub } from './pointOfPines';
 
 /**
  * Hero Revere landmarks (all procedural, low-poly, merged per spatial chunk):
@@ -86,7 +87,10 @@ type HeroKey =
   | 'rectory'
   | 'meetinghouse'
   | 'funeralhome'
-  | 'garfield';
+  | 'garfield'
+  | 'millsfire'
+  | 'yachtclub'
+  | 'mirage';
 
 const HERO_FOOTPRINTS: { key: HeroKey; cx: number; cz: number }[] = [
   { key: 'immaculate', cx: -1190.8, cz: 1356.1 }, // 133 Beach Street
@@ -107,13 +111,18 @@ const HERO_FOOTPRINTS: { key: HeroKey; cx: number; cz: number }[] = [
   { key: 'rectory', cx: -1302.2, cz: 1400.2 }, // Old rectory, Beach St at Pleasant St
   { key: 'meetinghouse', cx: -960.2, cz: 1171.2 }, // 1710 meetinghouse, Beach St at Eustis St
   { key: 'funeralhome', cx: -995.7, cz: 1123.7 }, // Funeral home on Beach St
+  { key: 'yachtclub', cx: 2455.2, cz: -2476.2 }, // Point of Pines Yacht Club, Rice Ave
 ];
 
-/** Garfield School: too irregular an outline to have a box, so it is known by its southeast corner. */
-const GARFIELD_CORNER: [number, number] = [260.7, 1863.9];
+/** Outlines too irregular to have a box, known by their first corner. */
+const HERO_CORNERS: { key: HeroKey; x: number; z: number }[] = [
+  { key: 'garfield', x: 260.7, z: 1863.9 }, // Garfield School
+  { key: 'millsfire', x: 2208.2, z: -2269.9 }, // Alden A. Mills fire station, Point of Pines
+  { key: 'mirage', x: 2291.0, z: -2505.0 }, // Day center by the bridge, 220 Lynnway
+];
 
 function getHeroKey(b: BuildingData): HeroKey | null {
-  if (!b.ob) return Math.abs(b.p[0][0] - GARFIELD_CORNER[0]) < 0.5 && Math.abs(b.p[0][1] - GARFIELD_CORNER[1]) < 0.5 ? 'garfield' : null;
+  if (!b.ob) return HERO_CORNERS.find((h) => Math.abs(b.p[0][0] - h.x) < 0.5 && Math.abs(b.p[0][1] - h.z) < 0.5)?.key ?? null;
   for (const h of HERO_FOOTPRINTS) {
     if (Math.abs(b.ob[0] - h.cx) < 1.2 && Math.abs(b.ob[1] - h.cz) < 1.2) return h.key;
   }
@@ -1244,6 +1253,7 @@ export function buildRevereHeroLandmarks(
     ['rectory', [0.79, 0.61], (fr) => buildOldRectory(staticGroup, fr, M)],
     ['meetinghouse', [0, 1], (fr) => buildOldMeetinghouse(staticGroup, fr, M)],
     ['funeralhome', [0, 1], (fr) => buildFuneralHome(staticGroup, fr, M, roadGrid)],
+    ['yachtclub', [-0.06, 1], (fr) => buildYachtClub(staticGroup, fr, M, roadGrid)],
   ];
   for (const [key, street, build] of fromPhotos) {
     const b = heroBuildings.get(key);
@@ -1252,6 +1262,10 @@ export function buildRevereHeroLandmarks(
 
   const garfield = heroBuildings.get('garfield');
   if (garfield) safe('garfield', () => buildGarfieldSchool(staticGroup, garfield, M));
+  const mills = heroBuildings.get('millsfire');
+  if (mills) safe('millsfire', () => buildMillsFireStation(staticGroup, mills, M));
+  const mirage = heroBuildings.get('mirage');
+  if (mirage) safe('mirage', () => buildMirageHall(staticGroup, mirage, M));
 
   let bridgeSpec: WalkableBridgeSpec | null = null;
   const deckZones: WalkableDeckZone[] = [];
