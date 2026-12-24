@@ -203,8 +203,12 @@ function* fronts(spec) {
   for (const e of entries) for (const s of stairs) for (const b of bays) for (const f of fences) {
     if (e[1].entry === 'ground' && s[0]) continue;
     const look = { edge: true, ...e[1], ...s[1], ...b[1], ...f[1] };
-    // A bay that goes leaves a plain window
-    if (b[0] && spec.bay) look.front = (look.front ?? spec.front ?? []).map((row, k) => row || (k === 0 ? `2@${spec.bay[0].toFixed(2)}` : `1@${spec.bay[0].toFixed(2)}`));
+    // A bay that goes leaves plain windows
+    if (b[0]) {
+      const rows = look.front ?? spec.front ?? [];
+      look.front = Array.from({ length: spec.floors }, (_, k) =>
+        [rows[k], ...[spec.bay, spec.bay2].map((v) => v && k < v[1] && `${k ? '1' : '2'}@${v[0].toFixed(2)}`)].filter(Boolean).join(' '));
+    }
     all.push([e[0] + s[0] + b[0] + f[0], look]);
   }
   yield* all.sort((p, q) => p[0] - q[0]);
