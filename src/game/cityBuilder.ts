@@ -3643,7 +3643,8 @@ function buildParkedCars(
 
   const allSpots: { x: number; z: number; ang: number; y: number }[] = [
     ...streetSpots.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.14 })),
-    ...lotCarSpots.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.07 })),
+    // Nobody parks across the engine bays of the Point of Pines fire station
+    ...lotCarSpots.filter(([x, z]) => Math.hypot(x - 2221, z + 2260) > 11).map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.07 })),
     ...drivewayCars.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.05 })),
   ];
 
@@ -3806,8 +3807,8 @@ function buildResidentialYards(
     const b = REVERE_CITY.buildings[i];
     const arch = b.a ?? 3;
     if (arch !== 2 && arch !== 3 && arch !== 4 && arch !== 7) continue;
-    // Blocks matched to photos have no yard fence or driveway of their own
-    if (!b.ob || isPlainHouse(b) || isPhotoBlock(b)) continue;
+    // Blocks and landmarks matched to photos have no made-up shrubs, yard fence or driveway
+    if (!b.ob || isPlainHouse(b) || isPhotoBlock(b) || isHeroLandmarkFootprint(b)) continue;
     const [cx, cz, ux, uz, hl, hw] = b.ob;
     const vx = -uz;
     const vz = ux;
@@ -4563,6 +4564,8 @@ async function buildAuditedFencesAndBarriers(
     const pts = f.p;
     if (pts.length < 2) continue;
     const kind = f.k;
+    // The map still has the fence from when the Point of Pines fire station was being built
+    if (kind === 2 && Math.hypot(pts[0][0] - 2228, pts[0][1] + 2275) < 40) continue;
     const h = Math.max(0.75, f.h || 2.0);
     const postSpacing = kind === 5 ? 2.8 : kind === 3 ? 3.2 : 3.8;
 

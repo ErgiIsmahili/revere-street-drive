@@ -63,6 +63,15 @@
       "landmark": "kellys-roast-beef",
       "timeOfDay": "day",
       "assertion": "Kelly's Roast Beef brick stand with wide shingled skirt roof and menu boards, and Revere Beach Blvd frontage."
+    },
+    {
+      "id": "point-of-pines",
+      "corridor": "point-of-pines",
+      "label": "Point of Pines · Alden A. Mills Fire Station",
+      "mode": "pose",
+      "pose": { "x": 2248, "z": -2243, "y": 3.2, "yaw": -0.5, "pitch": 0.04 },
+      "timeOfDay": "day",
+      "assertion": "Red-brick Alden A. Mills fire station with folding glass engine-bay doors, white lettering and flagpole beside the Lynnway."
     }
   ]
 }
