@@ -34,6 +34,8 @@ rmSync(tmp, { recursive: true, force: true });
 const DT = 1 / 60;
 const MPH = 2.23694;
 const CARS = {
+  porsche: { accel: 34, maxSpeed: 91.6, grip: 9.8, isBicycle: false }, // the car everybody starts in
+  mclaren: { accel: 36, maxSpeed: 97.0, grip: 10.0, isBicycle: false }, // the fastest
   ferrari: { accel: 33, maxSpeed: 88.5, grip: 9.6, isBicycle: false },
   camry: { accel: 21, maxSpeed: 60.4, grip: 8.8, isBicycle: false },
 };
@@ -68,7 +70,7 @@ for (const [name, car] of Object.entries(CARS)) {
 for (const v of [30, 60, 90]) {
   const s = start(0, 0, 0, v);
   for (let i = 0; i < 60; i++) {
-    step(s, keys({ right: i * DT < 0.15, forward: false }), CARS.ferrari, null);
+    step(s, keys({ right: i * DT < 0.15, forward: false }), CARS.porsche, null);
     const k = v / MPH / Math.hypot(s.vx, s.vz); s.vx *= k; s.vz *= k;
   }
   report[`tap at ${v} mph moves m`] = +s.x.toFixed(1);
@@ -95,7 +97,7 @@ for (const r of roads) {
   let lastYaw = 0;
   let t = 0;
   for (; t < 40; t += DT) {
-    step(s, keys({ forward: true }), CARS.ferrari, guide);
+    step(s, keys({ forward: true }), CARS.porsche, guide);
     if (guide.roadIdx < 0) break;
     if (guide.pathEndsWithin(6)) break; // reached a dead end
     const d = guide.edgeDistance(s.x, s.z);
@@ -170,7 +172,7 @@ for (const early of [0.3, 0.6, 1.2]) {
       else holdSpeed(s, START);
       const off = Math.abs(wrap(c.after - s.heading));
       if (pressed > 0 && off < 0.3) done = true;
-      step(s, pressed > 0 && !done ? steer(c.side) : keys({ forward: true }), CARS.ferrari, guide);
+      step(s, pressed > 0 && !done ? steer(c.side) : keys({ forward: true }), CARS.porsche, guide);
       const aside = Math.abs((s.x - c.at[0]) * Math.cos(c.after) + (s.z - c.at[1]) * Math.sin(c.after));
       if (done && off < 0.3 && aside < c.w / 2 + 1) onStreet += DT;
       else onStreet = 0;
@@ -191,7 +193,7 @@ for (const r of roads) {
   const h = headingOf(r.p[i], r.p[i + 1]);
   const s = start(r.p[i][0], r.p[i][1], h, 0);
   guide.release();
-  for (let t = 0; t < 4; t += DT) step(s, keys({ forward: mph(s) < 30 }), CARS.ferrari, guide);
+  for (let t = 0; t < 4; t += DT) step(s, keys({ forward: mph(s) < 30 }), CARS.porsche, guide);
   settled++;
   if ((s.x - r.p[i][0]) * Math.cos(h) + (s.z - r.p[i][1]) * Math.sin(h) > 0.8) right++;
 }
@@ -206,9 +208,9 @@ for (const r of roads) {
   const h = headingOf(r.p[i], r.p[i + 1]);
   const s = start(r.p[i][0] + (r.p[i + 1][0] - r.p[i][0]) * 0.35, r.p[i][1] + (r.p[i + 1][1] - r.p[i][1]) * 0.35, h, START);
   guide.release();
-  for (let k = 0; k < 15; k++) { step(s, keys({ forward: true }), CARS.ferrari, guide); holdSpeed(s, START); }
+  for (let k = 0; k < 15; k++) { step(s, keys({ forward: true }), CARS.porsche, guide); holdSpeed(s, START); }
   let t = 0;
-  while (t < 5 && Math.abs(wrap(s.heading - h)) < Math.PI / 4) { step(s, steer(-1), CARS.ferrari, guide); t += DT; }
+  while (t < 5 && Math.abs(wrap(s.heading - h)) < Math.PI / 4) { step(s, steer(-1), CARS.porsche, guide); t += DT; }
   swings.push(t);
 }
 report['mid-street, wheel held: 45 degrees in s'] = +median(swings).toFixed(2);

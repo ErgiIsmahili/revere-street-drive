@@ -6,6 +6,7 @@ import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { assetManager } from './assetManager';
+import { buildGarageCar, forgetOldGarageCars, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
 import { joinStreets } from './streetNetwork';
@@ -23,7 +24,12 @@ interface CarSpec {
   paintRoughness: number;
   plate: string;
   body: BodyDef;
+  /** How far each exhaust tip is from the middle of the car, for the nitro flames. */
+  pipeX: number;
 }
+
+/** The car a new player starts in. */
+export const DEFAULT_CAR: CarModelId = 'porsche911';
 
 const CAR_SPECS: Record<CarModelId, CarSpec> = {
   ferrari458: {
@@ -37,22 +43,63 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     paintRoughness: 0.12,
     plate: '458 RVR',
     body: CAR_BODIES.ferrari458,
+    pipeX: 0.16,
   },
   porsche911: {
-    name: 'Porsche 911 Carrera',
+    name: 'Porsche 911 Turbo S GT',
     bodyColor: 0xc5ccd6, // GT Silver Metallic
     underglowColor: 0xff6b35,
-    maxSpeed: 82.7, // ~185 mph real top speed (~207 mph w/ nitro)
-    accel: 30,
-    grip: 9.4,
-    turnRate: 2.5,
+    maxSpeed: 91.6, // ~205 mph real top speed
+    accel: 34,
+    grip: 9.8,
+    turnRate: 2.55,
     paintRoughness: 0.14,
     plate: '911 RVR',
     body: CAR_BODIES.porsche911,
+    pipeX: 0.47,
+  },
+  amggt: {
+    name: 'Mercedes-AMG GT S',
+    bodyColor: 0x1b3b6f, // Brilliant Blue
+    underglowColor: 0x60a5fa,
+    maxSpeed: 86.3, // ~193 mph real top speed
+    accel: 31,
+    grip: 9.4,
+    turnRate: 2.48,
+    paintRoughness: 0.14,
+    plate: 'AMG RVR',
+    body: CAR_BODIES.amggt,
+    pipeX: 0.57,
+  },
+  mclarenp1: {
+    name: 'McLaren P1 GTR',
+    bodyColor: 0xff6a00, // Papaya Orange
+    underglowColor: 0xff8a1f,
+    maxSpeed: 97.0, // ~217 mph real top speed
+    accel: 36,
+    grip: 10.0,
+    turnRate: 2.58,
+    paintRoughness: 0.12,
+    plate: 'P1 RVR',
+    body: CAR_BODIES.mclarenp1,
+    pipeX: 0.07,
+  },
+  aventador: {
+    name: 'Lamborghini Aventador',
+    bodyColor: 0xeab308, // Giallo Orion
+    underglowColor: 0xfacc15,
+    maxSpeed: 97.0, // ~217 mph real top speed
+    accel: 35,
+    grip: 9.8,
+    turnRate: 2.5,
+    paintRoughness: 0.13,
+    plate: 'V12 RVR',
+    body: CAR_BODIES.aventador,
+    pipeX: 0.09,
   },
   camry: {
     name: 'Toyota Camry XSE',
-    bodyColor: 0x1b3b6f, // Deep Pearl Blue
+    bodyColor: 0x9b1b22, // Supersonic Red
     underglowColor: 0x60a5fa,
     maxSpeed: 60.4, // ~135 mph real top speed (~151 mph w/ nitro)
     accel: 21,
@@ -61,6 +108,7 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     paintRoughness: 0.18,
     plate: '4CM 871',
     body: CAR_BODIES.camry,
+    pipeX: 0.56,
   },
   cruiser: {
     name: 'Revere PD Cruiser',
@@ -73,6 +121,7 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     paintRoughness: 0.15,
     plate: 'RPD 911',
     body: CAR_BODIES.cruiser,
+    pipeX: 0.56,
   },
   motorcycle: {
     name: 'Ducati Streetfighter V4',
@@ -85,6 +134,7 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     paintRoughness: 0.12,
     plate: 'MOTO 1',
     body: CAR_BODIES.motorcycle,
+    pipeX: 0.21,
   },
   bicycle: {
     name: 'Revere Coastal Bike',
@@ -97,6 +147,7 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     paintRoughness: 0.24,
     plate: 'BIKE',
     body: CAR_BODIES.bicycle,
+    pipeX: 0,
   },
 };
 
@@ -155,9 +206,10 @@ export class CarController {
   private easy: EasyState = createEasyState();
   private roadGuide = new RoadGuide(joinStreets(REVERE_CITY.roads));
 
-  private modelId: CarModelId = 'ferrari458';
+  private modelId: CarModelId = DEFAULT_CAR;
   private streetCar: NpcCarSpec | null = null;
   private modelLoadGen = 0;
+  private pickTicket = 0;
   private modelReadyPromise: Promise<void> = Promise.resolve();
   private paintMat: THREE.MeshPhysicalMaterial | null = null;
   private frontWheelPivots: THREE.Group[] = [];
@@ -200,7 +252,7 @@ export class CarController {
     return Boolean(CAR_SPECS[this.modelId].body.isBicycle);
   }
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, startCar: CarModelId = DEFAULT_CAR) {
     this.group.add(this.bodyPivot);
 
     // Real forward automotive LED SpotLight casting crisp headlight beams onto Revere streets & buildings at Night!
@@ -223,7 +275,7 @@ export class CarController {
     this.initSmokePool();
     this.initSkidPool();
     this.initNavArrow();
-    this.setCarModel('ferrari458');
+    this.setCarModel(startCar);
   }
 
   public getModelId(): CarModelId {
@@ -256,6 +308,11 @@ export class CarController {
   /** Whether this is a car taken off the street rather than one from the garage. */
   public onLoan(): boolean {
     return this.streetCar !== null;
+  }
+
+  /** The color this car leaves the factory in. */
+  public getFactoryColor(): number {
+    return CAR_SPECS[this.modelId].bodyColor;
   }
 
   public getPaintColor(): number {
@@ -320,11 +377,38 @@ export class CarController {
     this.group.add(this.navArrow);
   }
 
+  /** Has a garage car's model ready before the player asks for it. Changes nothing on screen. */
+  public prepareCar(id: CarModelId): void {
+    void loadGarageCar(id).then(() => forgetOldGarageCars(this.modelId));
+  }
+
+  /**
+   * Switches to a garage car without a gap: the current car keeps driving while the new one downloads,
+   * then they trade places between two frames. Resolves to false if that did not happen, because the
+   * download failed or the player went for a different car in the meantime.
+   */
+  public async pickCar(id: CarModelId, paintHex?: number, onProgress?: (part: number) => void): Promise<'done' | 'failed' | 'replaced'> {
+    const ticket = ++this.pickTicket;
+    if (hasGarageFile(id)) {
+      const asset = await loadGarageCar(id, onProgress);
+      if (ticket !== this.pickTicket) {
+        setTimeout(() => forgetOldGarageCars(this.modelId), 0); // this one arrived too late to be wanted
+        return 'replaced';
+      }
+      if (!asset) return 'failed';
+    }
+    this.setCarModel(id, paintHex);
+    await this.modelReadyPromise;
+    forgetOldGarageCars(this.modelId);
+    return 'done';
+  }
+
   /** Switches cars. A `streetCar` drives like the given model but looks like the car found on the street. */
   public setCarModel(id: CarModelId, customPaintHex?: number, streetCar?: NpcCarSpec): void {
     this.modelId = id;
     this.streetCar = streetCar ?? null;
     const loadGen = ++this.modelLoadGen;
+    this.pickTicket++; // a car still on its way would replace this one
     const spec = CAR_SPECS[id];
     const d = spec.body;
     const L = d.length;
@@ -412,19 +496,23 @@ export class CarController {
     // Sculpted procedural hero body (instant frame-1 display & offline fallback)
     const fallbackHolder = new THREE.Group();
     this.bodyPivot.add(fallbackHolder);
-    const built = buildCarBody(
-      fallbackHolder,
-      d,
-      {
-        paint: paintMat,
-        glass: glassMat,
-        trim: trimMat,
-        chrome: chromeMat,
-        head: hlMat,
-        tail: this.brakeLightsMat,
-      },
-      spec.plate
-    );
+    // A garage car that is already here goes straight on, and needs no stand-in
+    const ready = streetCar ? null : readyGarageCar(id);
+    const built = ready
+      ? { wheels: [], roofY: 1.2, frontZ: -L * 0.5, rearZ: L * 0.5, exhaustY: d.exhaustY, headY: d.headY }
+      : buildCarBody(
+          fallbackHolder,
+          d,
+          {
+            paint: paintMat,
+            glass: glassMat,
+            trim: trimMat,
+            chrome: chromeMat,
+            head: hlMat,
+            tail: this.brakeLightsMat,
+          },
+          spec.plate
+        );
     this.pedalCrank = built.pedalCrank ?? null;
     this.riderLeftLeg = built.riderLeftLeg ?? null;
     this.riderRightLeg = built.riderRightLeg ?? null;
@@ -439,6 +527,17 @@ export class CarController {
       this.bodyPivot.add(body);
     };
 
+    const showGarageCar = (asset: NonNullable<typeof ready>): void => {
+      const car = buildGarageCar(asset, paintMat);
+      car.root.position.y = 0.16; // the road surface sits this far above the car's own zero
+      replaceStandIn(car.root);
+      this.frontWheelPivots = car.frontPivots;
+      this.wheelMeshes = car.wheels;
+      this.glbBrakeMat = car.tail;
+      this.glbHeadlightMat = car.head;
+      this.setHeadlightsIntensity(this.nightLevel);
+    };
+
     // Upgrade Ferrari 458 Italia to real Draco-compressed 3D GLB model with clearcoat paint & spinning wheels
     if (streetCar) {
       this.modelReadyPromise = loadNormalizedCarAsset(streetCar).then((asset) => {
@@ -450,9 +549,16 @@ export class CarController {
         this.frontWheelPivots = [];
         this.wheelMeshes = [];
       });
+    } else if (ready) {
+      showGarageCar(ready);
+      this.modelReadyPromise = Promise.resolve();
+    } else if (isStandardGarageCar(id)) {
+      this.modelReadyPromise = loadGarageCar(id).then((asset) => {
+        if (loadGen === this.modelLoadGen && asset) showGarageCar(asset);
+      });
     } else if (id === 'ferrari458') {
       this.modelReadyPromise = Promise.all([
-        assetManager.loadGLB('ferrari', './models/ferrari.glb'),
+        loadGarageCar(id),
         assetManager.loadTexture('./models/ferrari_ao.png'),
       ]).then(([asset, aoTex]) => {
         if (loadGen !== this.modelLoadGen || !asset) return;
@@ -549,13 +655,11 @@ export class CarController {
         }
       });
     } else if (id === 'motorcycle' || id === 'bicycle') {
-      const glbKey = id === 'motorcycle' ? 'motorcycle' : 'bicycle';
-      const glbUrl = id === 'motorcycle' ? './models/motorcycle.glb' : './models/bicycle.glb';
       const targetLen = id === 'motorcycle' ? 2.12 : 1.78;
       const clearcoatVal = id === 'motorcycle' ? 0.78 : 0.55;
       const clearcoatRough = id === 'motorcycle' ? 0.07 : 0.11;
 
-      this.modelReadyPromise = assetManager.loadGLB(glbKey, glbUrl).then((asset) => {
+      this.modelReadyPromise = loadGarageCar(id).then((asset) => {
         if (loadGen !== this.modelLoadGen || !asset) return;
         const glbRoot = assetManager.cloneStatic(asset);
 
@@ -671,15 +775,7 @@ export class CarController {
     if (!d.isBicycle) {
       const flameGeom = new THREE.ConeGeometry(d.isTwoWheeler ? 0.065 : 0.13, d.isTwoWheeler ? 0.62 : 1.05, 8);
       flameGeom.rotateX(Math.PI / 2);
-      const pipeX =
-        id === 'ferrari458'
-          ? 0.16
-          : id === 'porsche911'
-          ? 0.42
-          : id === 'motorcycle'
-          ? 0.21
-          : 0.56;
-      for (const sx of [-pipeX, pipeX]) {
+      for (const sx of [-spec.pipeX, spec.pipeX]) {
         const flame = new THREE.Mesh(
           flameGeom,
           new THREE.MeshBasicMaterial({
