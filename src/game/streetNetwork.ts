@@ -35,8 +35,16 @@ function closest(p: Point, a: Point, b: Point): { t: number; d: number } {
 /** Highways and unnamed ramps pass over and under other streets, so only their ends count as meeting one. */
 const mayBeOnBridge = (r: RoadData) => r.t === 0 || !r.n;
 
-/** Copies of the streets with a shared point wherever two of them touch. */
+const joined = new WeakMap<RoadData[], RoadData[]>();
+
+/** Copies of the streets with a shared point wherever two of them touch. Worked out once for each map. */
 export function joinStreets(roads: RoadData[]): RoadData[] {
+  let out = joined.get(roads);
+  if (!out) joined.set(roads, (out = addPoints(roads)));
+  return out;
+}
+
+function addPoints(roads: RoadData[]): RoadData[] {
   const at = new Map<number, Set<number>>();
   const cells = new Map<number, number[]>();
   roads.forEach((r, i) => {

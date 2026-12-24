@@ -9,6 +9,7 @@ import { assetManager } from './assetManager';
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
 import { joinStreets } from './streetNetwork';
+import { PilotPlan, stepAutopilot } from './autopilot';
 
 export type { CarModelId } from './carModels';
 
@@ -774,6 +775,16 @@ export class CarController {
     this.resetEasyDriving();
   }
 
+  /** What the autopilot wants, while it is driving; null when the player is. */
+  private pilot: PilotPlan | null = null;
+  private readonly pilotInputs: DriveInputs = { forward: false, backward: false, left: false, right: false, handbrake: false, boost: false };
+
+  public setPilot(plan: PilotPlan | null): void {
+    // Whoever takes over starts with the wheel straight
+    if ((plan === null) !== (this.pilot === null)) this.resetEasyDriving();
+    this.pilot = plan;
+  }
+
   private resetEasyDriving(): void {
     this.easy = createEasyState();
     this.roadGuide.release();
@@ -789,6 +800,8 @@ export class CarController {
   ): void {
     const spec = CAR_SPECS[this.modelId];
     const s = this.easy;
+    const pilot = this.pilot;
+    if (pilot) inputs = this.pilotInputs;
     this.impactShake = Math.max(0, this.impactShake - dt * 0.85);
     this.isBoosting = inputs.boost && inputs.forward && this.boostEnergy > 0.04;
     this.boostEnergy = this.isBoosting
@@ -800,16 +813,24 @@ export class CarController {
     s.heading = this.heading;
     s.vx = this.vx;
     s.vz = this.vz;
-    const moving = Math.hypot(s.vx, s.vz) > 0.35 || inputs.forward || inputs.backward;
-    stepEasyDriving(
-      s,
-      inputs,
-      { accel: spec.accel, maxSpeed: spec.maxSpeed, grip: spec.grip, isBicycle: this.isBicycle() },
-      this.isBoosting,
-      moving ? Math.sin(this.slopePitch) * 4.6 : 0,
-      this.roadGuide,
-      dt
-    );
+    if (pilot) {
+      if (this.isBicycle()) pilot.speed = Math.min(pilot.speed, 8);
+      stepAutopilot(s, pilot, dt);
+      // For the brake lights
+      inputs.forward = s.throttle > 0;
+      inputs.backward = s.brake > 0 || pilot.speed === 0;
+    } else {
+      const moving = Math.hypot(s.vx, s.vz) > 0.35 || inputs.forward || inputs.backward;
+      stepEasyDriving(
+        s,
+        inputs,
+        { accel: spec.accel, maxSpeed: spec.maxSpeed, grip: spec.grip, isBicycle: this.isBicycle() },
+        this.isBoosting,
+        moving ? Math.sin(this.slopePitch) * 4.6 : 0,
+        this.roadGuide,
+        dt
+      );
+    }
     this.heading = s.heading;
     this.yawVel = s.yaw;
     this.driftBlend = s.drift;
@@ -836,7 +857,7 @@ export class CarController {
     collider: SpatialColliderGrid,
     checkpoint: { x: number; z: number } | null
   ): void {
-    if (this.handling === 'easy') {
+    if (this.handling === 'easy' || this.pilot) {
       this.updateEasy(dt, elapsed, inputs, collider, checkpoint);
       return;
     }
