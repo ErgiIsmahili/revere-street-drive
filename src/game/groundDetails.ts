@@ -11,6 +11,7 @@ export interface GroundDetailsContext {
   windTimeUniform: { value: number };
   isInsideParkingLot?: (x: number, z: number) => boolean;
   isGrassAt?: (x: number, z: number) => boolean;
+  isMarshAt?: (x: number, z: number) => boolean;
 }
 
 export interface NaturalGroundDetailsSystem {
@@ -134,7 +135,7 @@ function createCrossedTuftGeometry(width: number, height: number): THREE.BufferG
   return geom;
 }
 
-function attachWindSway(
+export function attachWindSway(
   mat: THREE.MeshStandardMaterial,
   windTimeUniform: { value: number },
   swayAmp: number,
@@ -230,7 +231,7 @@ export function buildNaturalGroundDetails(
   parent: THREE.Group,
   ctx: GroundDetailsContext
 ): NaturalGroundDetailsSystem {
-  const { roadGrid, collider, windTimeUniform, isInsideParkingLot, isGrassAt } = ctx;
+  const { roadGrid, collider, windTimeUniform, isInsideParkingLot, isGrassAt, isMarshAt } = ctx;
 
   // 1. Dynamic Dense 3D Lawn/Park Grass Mesh
   const MAX_LAWN = 2600;
@@ -285,6 +286,18 @@ export function buildNaturalGroundDetails(
   duneMesh.receiveShadow = true;
   duneMesh.frustumCulled = false;
   parent.add(duneMesh);
+
+  // 2b. Salt marsh hay: knee-high, straw and olive, swept over by the wind
+  const MAX_MARSH = 2600;
+  const marshGeom = createCrossedTuftGeometry(1.75, 0.6);
+  const marshMat = new THREE.MeshStandardMaterial({ map: duneTex, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.92 });
+  attachWindSway(marshMat, windTimeUniform, 0.15, 0.62);
+  const marshMesh = new THREE.InstancedMesh(marshGeom, marshMat, MAX_MARSH);
+  marshMesh.count = 0;
+  marshMesh.receiveShadow = true;
+  marshMesh.frustumCulled = false;
+  parent.add(marshMesh);
+  const marshColors = [0xa39a5e, 0x868c4a, 0x978a54, 0x74803f, 0xb0a368].map((c) => new THREE.Color(c));
 
   // 3. Dynamic 3D Atlantic Beach Pebbles & Smooth Cobbles Mesh
   const MAX_PEBBLES = 700;
@@ -356,7 +369,7 @@ export function buildNaturalGroundDetails(
   let lastUpdateZ = Number.NaN;
 
   const isClearForLawn = (x: number, z: number, coastX: number): boolean => {
-    if (x > coastX - 43.2) return false;
+    if (x > coastX - 43.2 && !isMarshAt?.(x, z)) return false;
     if (isOceanCoordinate(x, z)) return false;
     if (isGrassAt && !isGrassAt(x, z)) return false;
     if (isInsideAthleticArea(x, z, 2.8)) return false;
@@ -415,6 +428,7 @@ export function buildNaturalGroundDetails(
 
     let lawnCount = 0;
     let plantCount = 0;
+    let marshCount = 0;
     for (let gz = gzMin; gz <= gzMax && lawnCount < MAX_LAWN; gz++) {
       for (let gx = gxMin; gx <= gxMax && lawnCount < MAX_LAWN; gx++) {
         // Lush peak-summer clumpy density (~78% occupancy)
@@ -440,6 +454,13 @@ export function buildNaturalGroundDetails(
         dummy.rotation.set(0, cellHash(gx, gz, 89) * Math.PI * 2, 0);
         dummy.scale.set(sc, sy, sc);
         dummy.updateMatrix();
+        if (isMarshAt?.(wx, wz)) {
+          if (marshCount < MAX_MARSH) {
+            marshMesh.setMatrixAt(marshCount, dummy.matrix);
+            marshMesh.setColorAt(marshCount++, marshColors[Math.floor(cellHash(gx >> 3, gz >> 3, 101) * 2.2 + cellHash(gx, gz, 103) * 2.7)]);
+          }
+          continue;
+        }
         lawnMesh.setMatrixAt(lawnCount, dummy.matrix);
         lawnMesh.setColorAt(
           lawnCount,
@@ -466,6 +487,10 @@ export function buildNaturalGroundDetails(
     lawnMesh.count = lawnCount;
     lawnMesh.instanceMatrix.needsUpdate = true;
     if (lawnMesh.instanceColor) lawnMesh.instanceColor.needsUpdate = true;
+
+    marshMesh.count = marshCount;
+    marshMesh.instanceMatrix.needsUpdate = true;
+    if (marshMesh.instanceColor) marshMesh.instanceColor.needsUpdate = true;
 
     plantMesh.count = plantCount;
     plantMesh.instanceMatrix.needsUpdate = true;
