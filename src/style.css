@@ -76,78 +76,6 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* Sleek Cockpit Steering Wheel & Road Reticle */
-.cockpit-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 12;
-  pointer-events: none;
-}
-
-.steering-wheel-wrap {
-  position: fixed;
-  left: 50%;
-  bottom: max(26px, calc(env(safe-area-inset-bottom) + 18px));
-  transform: translateX(-50%);
-  opacity: 0.88;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
-}
-
-.steering-wheel {
-  display: block;
-  transition: transform 0.06s linear;
-}
-
-.road-reticle {
-  position: fixed;
-  left: 50%;
-  top: 54%;
-  width: 22px;
-  height: 22px;
-  transform: translate(-50%, -50%);
-  border: 2px solid rgba(232, 155, 60, 0.85);
-  border-radius: 50%;
-  box-shadow: 0 0 12px rgba(0, 0, 0, 0.6);
-}
-
-.road-reticle::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: -7px;
-  transform: translateX(-50%);
-  border-left: 5px solid transparent;
-  border-right: 5px solid transparent;
-  border-bottom: 7px solid #e89b3c;
-}
-
-/* Maps Error Banner */
-.maps-error-banner {
-  position: fixed;
-  top: max(64px, calc(env(safe-area-inset-top) + 56px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 40;
-  width: min(560px, calc(100vw - 24px));
-  padding: 14px 16px;
-  background: rgba(48, 16, 18, 0.95);
-  border: 1px solid rgba(239, 68, 68, 0.65);
-  border-radius: var(--radius-md);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
-}
-
-.maps-error-text {
-  flex: 1 1 260px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: #fecaca;
-}
-
 /* Loading & WebGL Fallback Overlay */
 .overlay-screen {
   position: fixed;
@@ -577,30 +505,6 @@ body,
   color: var(--accent);
 }
 
-.google-compass-pill {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 13px;
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--border);
-  pointer-events: auto;
-}
-
-.compass-dir {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--accent);
-}
-
-.compass-deg {
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
 .center-hints {
   display: flex;
   flex-direction: column;
@@ -892,13 +796,6 @@ body,
   .speed-num {
     font-size: 22px;
   }
-  .steering-wheel-wrap {
-    bottom: max(40px, calc(env(safe-area-inset-bottom) + 32px));
-  }
-  .steering-wheel {
-    width: 72px;
-    height: 72px;
-  }
   .toast-banner {
     top: max(160px, calc(env(safe-area-inset-top) + 150px));
   }
@@ -927,10 +824,6 @@ body,
   }
   .touch-controls {
     bottom: max(12px, calc(env(safe-area-inset-bottom) + 8px));
-  }
-  .steering-wheel {
-    width: 56px;
-    height: 56px;
   }
   .touch-btn {
     width: 52px;
@@ -1089,10 +982,6 @@ body,
   background: linear-gradient(135deg, #84cc16, #16a34a);
   border-color: rgba(217, 249, 157, 0.78);
   color: #052e16;
-}
-
-.tennis-tag {
-  background: #16a34a;
 }
 
 .paint-swatches {
@@ -1285,8 +1174,7 @@ body,
 }
 
 /* Hide driving-only gauges while walking or playing basketball */
-body.on-foot .speedo-card,
-body.on-foot .steering-wheel-wrap {
+body.on-foot .speedo-card {
   display: none;
 }
 
@@ -1389,14 +1277,6 @@ body.on-court .toast-banner {
   .hoops-action-btn {
     padding: 3px 8px;
     font-size: 9.5px;
-  }
-  .shot-meter-wrap {
-    padding: 3px 8px;
-    gap: 6px;
-  }
-  .shot-meter-track {
-    width: 115px;
-    height: 11px;
   }
   .hoops-callout {
     padding: 2px 10px;
@@ -1596,5 +1476,11 @@ body.on-court .toast-banner {
 }
 
 
-
-
+/* Blurring the moving 3D picture behind some twenty buttons, on every frame, is a lot of work for a phone,
+   and it barely shows through panels this dark. */
+@media (hover: none) and (pointer: coarse) {
+  * {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
