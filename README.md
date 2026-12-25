@@ -32,7 +32,7 @@ GitHub runs these on every push (`.github/workflows/checks.yml`):
 - `npm run verify:autopilot`: lets the autopilot drive about 140 trips among traffic, lights and stop signs, a third of them in or out of a parking lot (`--all` for over 400, `--lots` for only those).
 - `npm run verify:money`: the Garage's list, every way to buy and paint, double taps, damaged saves, and that money and vehicles never come from nowhere.
 - `npm run verify:saves`: reads whole, old, damaged and made-up saves, sends them through the link that moves them to another device, and checks names, money and where a player starts.
-- `npm run verify:rooms`: friends in a room, on phones that lose their connection, change networks, sleep or reload, against the room server itself. It measures how smoothly friends move, and how many messages an hour of play takes. After changing `src/net/` or `server/`, run `npm run build:rooms` first.
+- `npm run verify:rooms`: friends in a room, on phones that lose their connection, change networks, sleep or reload, against the room server itself. It measures how smoothly friends move, and how many messages an hour of play takes. After changing `src/net/` or `server/`, run `npm run build:rooms` first. Add `-- --luck=1` (2, 3 ...) to try it with other lines, drives and people.
 - `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the Garage, the race, the train, night) and fails on any script or shader error. A second job does the same in Safari's engine, which every browser on an iPhone uses.
 
 Slower ones run when the commit message asks:
