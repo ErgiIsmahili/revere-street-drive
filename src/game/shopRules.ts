@@ -135,6 +135,7 @@ const FOR: Record<MoneyReason, string> = {
   car: '',
   paint: 'paint',
   refund: 'back',
+  test: 'test',
 };
 
 /** Several quick changes in one line: "+$370 ride and tip". Those the other way start a new one. */
