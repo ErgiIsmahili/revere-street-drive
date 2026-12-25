@@ -63,8 +63,6 @@ export interface HoopsShot extends Throw {
   kind: ShotKind;
   points: 1 | 2;
   timing: Timing;
-  /** What the shooter's device says. The other one works it out again. */
-  made: boolean;
   /** Seconds the ball stays in the hand first: a dunk takes it all the way up. */
   hold: number;
   style?: DunkStyle;
@@ -217,7 +215,7 @@ export class HoopsMatch {
     if (send) {
       this.silence += dt;
       this.sinceLost += dt;
-      for (const { event, age } of this.inbox.splice(0)) this.receive(event, age);
+      if (this.inbox.length) for (const { event, age } of this.inbox.splice(0)) this.receive(event, age);
       this.beatIn -= dt;
       if (this.beatIn <= 0) this.beat();
       if (this.waiting) return;
@@ -242,6 +240,8 @@ export class HoopsMatch {
         if (decides) this.followShot();
         return;
       case 'basket': {
+        // The ball still drops out of the net and bounces
+        this.flightT += dt;
         this.sinceBasket += dt;
         const { shooter } = this;
         if (this.agreed[shooter] >= target) {
@@ -253,6 +253,7 @@ export class HoopsMatch {
         return;
       }
       case 'over':
+        this.flightT += dt;
         this.sinceBasket += dt;
         if (this.sinceBasket < HOOPS.afterLast) return;
         this.ended = true;
@@ -487,7 +488,8 @@ export class HoopsMatch {
   }
 
   private ask(what: Try, at: number): void {
-    if (this.asked) return;
+    // Whoever went for the block may be after the rebound before the answer is there
+    if (this.asked?.what === what) return;
     this.asked = { what, left: 1.2 };
     this.ties.send!({ type: 'ask', n: this.turn, what, at });
   }
@@ -524,6 +526,7 @@ export class HoopsMatch {
     if (winner >= 0 && this.phase !== 'over') {
       // Both count enough for the same player, so it is over even if they lost step
       this.agree(score);
+      if (this.phase !== 'basket') this.sinceBasket = 0;
       this.phase = 'basket';
       this.shooter = winner as Side;
     } else if (n === this.n) this.agree(score);
@@ -550,6 +553,9 @@ export class HoopsMatch {
 
 // Reading what another device sent. Anything unexpected is dropped.
 
+/** With the feet behind the arc, the ball leaves the hands at least this far from the rim. */
+const DEEP_HANDS_M = 5.2;
+
 const isNumber = (v: unknown, least: number, most: number): v is number => typeof v === 'number' && v >= least && v <= most;
 const isOne = <T extends string>(v: unknown, of: readonly T[]): v is T => (of as readonly unknown[]).includes(v);
 const isSide = (v: unknown): v is Side => v === 0 || v === 1;
@@ -563,8 +569,10 @@ function readShot(raw: unknown): HoopsShot | null {
   const s = (raw ?? {}) as Partial<HoopsShot>;
   if (!isOne(s.kind, KINDS) || !isOne(s.timing, TIMINGS) || (s.points !== 1 && s.points !== 2)) return null;
   if (!isV3(s.from, 40) || !isV3(s.v, 40) || !isNumber(s.hold, 0, 1.5)) return null;
+  // Nobody gets two for a shot from under the basket
+  if (s.points === 2 && s.from[0] ** 2 + s.from[1] ** 2 < DEEP_HANDS_M ** 2) return null;
   const style = isOne(s.style, DUNKS) ? s.style : undefined;
-  return { kind: s.kind, points: s.points, timing: s.timing, from: s.from, v: s.v, made: s.made === true, hold: s.hold, style };
+  return { kind: s.kind, points: s.points, timing: s.timing, from: s.from, v: s.v, hold: s.hold, style };
 }
 
 export function readEvent(raw: unknown): HoopsEvent | null {

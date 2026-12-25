@@ -23,6 +23,7 @@ import { createSkyDome } from './game/textures';
 import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { mountGps } from './game/gps';
+import { sayDistance } from './game/gpsGuide';
 import { bump } from './game/trafficStreets';
 import { type HoopsHudState, PlayerOnFoot } from './game/playerOnFoot';
 import { HoopsHud } from './game/hoopsHud';
@@ -418,9 +419,9 @@ async function bootstrap(): Promise<void> {
     world.basketballCourts,
     world.getWalkSurfaceY,
     audio,
+    profile.me.look,
     world.constrainWalkPosition
   );
-  player.setLook(profile.me.look);
   player.record = () => profile.me.hoops;
   profile.on(({ profile: { look }, changed }) => changed.has('look') && player.setLook(look));
   const tennis = new TennisEngine(scene, world.tennisCourts, player, audio, () => profile.me.tennis, camera, isTouchDevice);
@@ -805,34 +806,17 @@ async function bootstrap(): Promise<void> {
     const aboard = ctx.others.along.aboard !== null;
     const onFoot = player.active && !aboard;
     const ridingT = world.blueLine.isRiding;
-    const inSport = onCourt || onTennis;
     document.body.classList.toggle('on-foot', onFoot);
-    document.body.classList.toggle('on-court', onFoot && inSport);
+    document.body.classList.toggle('on-court', onFoot && (onCourt || onTennis));
     btnExitCar.classList.toggle('on-foot', onFoot);
     btnExitCar.textContent = ridingT ? 'Exit T' : aboard ? 'Get out' : onFoot ? 'Enter Car' : 'Walk';
     touchGasBtn.textContent = onFoot ? 'MOVE' : 'GAS';
     touchBrakeBtn.textContent = onFoot ? 'BACK' : 'REV';
-    touchBoostBtn.textContent = onFoot
-      ? onTennis
-        ? 'Sprint'
-        : onDefense
-        ? '🛡️ Clamp D'
-        : onCourt
-        ? 'Turbo'
-        : 'Sprint'
-      : 'Boost';
+    // The courts have buttons of their own, see hoopsHud.ts and tennisHud.ts
+    touchBoostBtn.textContent = onFoot ? 'Sprint' : 'Boost';
     touchHornBtn.textContent = onFoot ? 'Car' : 'Horn';
-    touchResetBtn.textContent = onFoot ? (onCourt ? 'Ball' : 'Car') : 'Reset';
-    touchDriftBtn.textContent = onFoot
-      ? onTennis
-        ? '🎾 HIT'
-        : onDefense
-        ? '🚫 BLOCK'
-        : onCourt
-        ? '🏀 SHOOT'
-        : 'Jump'
-      : 'Drift';
-    touchDriftBtn.classList.toggle('touch-shoot-btn', onFoot && inSport);
+    touchResetBtn.textContent = onFoot ? 'Car' : 'Reset';
+    touchDriftBtn.textContent = onFoot ? 'Jump' : 'Drift';
     if (ridingT) {
       desktopHintsEl.innerHTML =
         '<span><kbd>C</kbd> Rail Cam (Chase / Cab / Window)</span><span><kbd>E</kbd> Request Stop / Exit at Station</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span>';
@@ -843,7 +827,7 @@ async function bootstrap(): Promise<void> {
       desktopHintsEl.innerHTML = onTennis
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Topspin</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob)</span><span><kbd>E</kbd> Dive</span><span><kbd>Shift</kbd> Sprint</span>'
         : onCourt && onDefense
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Lock-In D</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Guard</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
         : onCourt
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Cross (<kbd>S</kbd>+<kbd>Q</kbd> Step-Back)</span><span><kbd>E</kbd> Dunk / Jump</span><span><kbd>Shift</kbd> Turbo</span>'
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Car / Board T</span>';
@@ -937,9 +921,9 @@ async function bootstrap(): Promise<void> {
         3.2
       );
     } else if (player.activeCourt) {
-      showToast(`🏀 On ${player.activeCourt.name}! Hold SPACE or 🏀 SHOOT to shoot!`, 3.2);
+      showToast(player.activeCourt.name, 2.6);
     } else if (nearestCourtDist < 90) {
-      showToast(`On foot! Walk ${Math.round(nearestCourtDist)}m to ${nearestCourtName} to play basketball!`, 3.2);
+      showToast(`${nearestCourtName} is ${sayDistance(nearestCourtDist)} away`, 3.2);
     } else {
       showToast('On foot! Explore Revere or Jump ▾ to a 🏀 basketball court or 🚇 T station!', 2.8);
     }
@@ -1233,7 +1217,7 @@ async function bootstrap(): Promise<void> {
     isTouchDevice
   );
   const inputs = inputMgr.drive;
-  const hoopsScreen = new HoopsHud(hoopsHud, inputMgr, () => profile.me.name, () => player.giveBall());
+  const hoopsScreen = new HoopsHud(hoopsHud, inputMgr, () => profile.me.name, isTouchDevice, () => player.giveBall());
   const tennisScreen = new TennisHud(tennisHud, inputMgr, () => profile.me.name);
 
   const scheduleViewportSync = () => {
@@ -1861,6 +1845,7 @@ async function bootstrap(): Promise<void> {
     focus.on = rideState ? 'train' : aboard ? 'passenger' : player.active ? 'foot' : 'car';
     camera.updateMatrixWorld();
     for (const feature of features) feature.update(dt, elapsed);
+    player.placeBall(dt);
 
     // Project NBA 2K27 / Pro Tennis curved arc meter directly beside the shooter with zero camera lag
     if (arcMeterFrame.active && player.active) {

@@ -629,6 +629,12 @@ export class RiggedHumanActor {
     void this.initAsync();
   }
 
+  /** The player is looking at them, so they are loaded ahead of everybody else. */
+  public hurry(): void {
+    void loadPerson(this.look, true);
+    if (this.streetLook) void loadPerson(this.streetLook, true);
+  }
+
   /** Team kit or everyday clothes. People without everyday clothes always wear what they came in. */
   public wearKit(kit: boolean): void {
     this.inKit = kit;

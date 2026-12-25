@@ -56,7 +56,7 @@ def show(name: str, img: Image.Image) -> None:
 
 
 def play_courts(page: Page, name: str) -> None:
-    """Dribbles, crosses over and shoots at Hill Park, serves on the tennis court next to it, then walks off."""
+    """Dribbles, shoots and loses to the bot at Hill Park, serves on the tennis court next to it, then walks off."""
 
     def shoot(what: str, x: float, z: float) -> None:
         here = position(page)
@@ -74,7 +74,7 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     page.wait_for_timeout(6_000)
     frames(page, 3)
-    check(page.locator("#hoops-hud").is_visible(), "the basketball court starts a game")
+    check(page.locator("#hoops-hud").is_visible(), "walking onto a basketball court starts shooting around")
     wears("kit", "to play basketball")
     page.evaluate("() => __revereBench.setHudVisible(false)")
     shoot("dribble", 2.2, 2.4)
@@ -93,7 +93,22 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     page.keyboard.up("Space")
     frames(page, 12)
-    page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.enterOnFootAt(-1674.3, 825); }")
+    page.evaluate("""() => {
+      __revereBench.setHudVisible(true);
+      window.ended = null;
+      __revereBench.game().sports.basketball.startMatch(
+        { id: "smoke", sport: "basketball", court: 0, side: 1, target: 1, opponent: { id: null, name: "Sully", look: { person: "ped_m4" } } },
+        null, { score() {}, over: (won) => (window.ended = won) });
+    }""")
+    # Three seconds to count down, and then the bot has the ball
+    page.evaluate("() => __revereBench.step(4)")
+    said = page.locator("#hoops-hud").text_content() or ""
+    check("Sully" in said, "a game against the bot has a scoreboard", said)
+    check(page.evaluate("() => __revereBench.game().sports.basketball.match !== null"), "and is under way")
+    page.evaluate("() => { for (let s = 0; s < 120 && window.ended === null; s++) __revereBench.step(1); }")
+    check(page.evaluate("() => window.ended") is False, "whoever just stands there loses it")
+    check(page.evaluate("() => __revereBench.game().sports.basketball.match === null"), "and is free again afterwards")
+    page.evaluate("() => __revereBench.enterOnFootAt(-1674.3, 825)")
     frames(page, 3)
     page.wait_for_timeout(4_000)
     frames(page, 3)

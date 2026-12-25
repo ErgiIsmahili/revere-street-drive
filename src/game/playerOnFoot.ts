@@ -4,11 +4,11 @@ import { DrivingAudio } from './audio';
 import { BasketballView } from './basketballView';
 import { CameraTargetOverride } from './cameraRig';
 import { SpatialColliderGrid } from './cityBuilder';
-import { DunkRun, SLAMMED } from './dunkRun';
+import { DunkRun, SLAM, SLAMMED } from './dunkRun';
 import { GUARD_SPOT, HalfCourt, TOP_OF_KEY } from './halfCourt';
-import { CROSS_POSE_RATE, CROSS_POSE_S, HoopsBot, botSkill, type BotView } from './hoopsBot';
+import { CHEER_HOP, CROSS_POSE_RATE, CROSS_POSE_S, HoopsBot, botSkill, type BotView } from './hoopsBot';
 import { BALL_RADIUS, BallFlight, TOUCH, aimShot, apexOf, flightAt, timingOf, type Throw, type Timing, type V3 } from './hoopsFlight';
-import { HoopsMatch, otherSide, type HoopsNews, type HoopsShot, type ShotKind, type Side, type Try } from './hoopsMatch';
+import { HOOPS, HoopsMatch, otherSide, type HoopsNews, type HoopsShot, type ShotKind, type Side, type Try } from './hoopsMatch';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, RiggedHumanPoseInput, SportsPoseMode } from './humanCharacter';
 import { isBallClip, pickDribble, pickGuardStep, pickLocomotion } from './locomotion';
 import { characterOf, makeActor } from './looks';
@@ -28,6 +28,12 @@ export interface OnFootInputs {
   jumpBlock?: boolean; // E: Jump / Block / Rebound (Basketball) | Diving Lunge (Tennis)
 }
 
+/** How something that happened is colored on screen. */
+export type Tone = 'good' | 'bad' | 'great' | 'plain';
+/** What to do now, or how open the shot is. hoopsHud.ts has the words for it. */
+export type Advice =
+  | 'shoot' | 'guard' | 'front' | 'locked' | 'block' | 'steal' | 'rebound' | 'clear' | 'open' | 'contested' | 'covered';
+
 /** What the basketball part of the screen shows. The same object every frame, filled in again. */
 export interface HoopsHudState {
   onCourt: boolean;
@@ -46,11 +52,9 @@ export interface HoopsHudState {
     waiting: boolean;
   } | null;
   defending: boolean;
-  /** In a word or two: how open the shot is, or what to do now. */
-  status: string;
-  statusTone: 'good' | 'bad' | 'defense' | 'plain';
+  advice: Advice | null;
   /** What the buttons do right now, and which one to press, if any. */
-  buttons: { shoot: string; special: string; turbo: string; now: 'shoot' | 'special' | null };
+  buttons: { shoot: string; special: string; turbo: string; now: 'shoot' | 'special' | 'turbo' | null };
   charging: boolean;
   contested: boolean;
   isThreeRange: boolean;
@@ -61,8 +65,9 @@ export interface HoopsHudState {
   streak: number;
   makes: number;
   attempts: number;
+  /** What just happened, in a word or two. */
   callout: string;
-  calloutColor: string;
+  calloutTone: Tone;
   // The curved shot meter next to the player
   meterAnchorY: number;
   meterFeedback: '' | Timing;
@@ -86,6 +91,13 @@ interface Rival {
   readonly rising: boolean;
   /** Seconds left of having been sent the wrong way. */
   stunned: number;
+  /** Goes to where a friend is seen now. The bot moves by itself. */
+  follow?(): void;
+}
+
+/** Moves a point forward, as seen by somebody with this heading, and up. */
+function nudge(at: THREE.Vector3, heading: number, ahead: number, up: number): void {
+  at.set(at.x + Math.sin(heading) * ahead, at.y + up, at.z - Math.cos(heading) * ahead);
 }
 
 /** A pose from another sport, in place of the player's own. */
@@ -193,6 +205,10 @@ export class PlayerOnFoot implements SportEngine {
   private shakeProof = 0;
   /** The number of the flight the player last went up for, since there is only one try at each shot. */
   private triedToBlock = 0;
+  /** In one of their first games they are told which button to hold. */
+  private isNew = false;
+  /** Shooting around alone: how long to say how it is done. */
+  private hintTimer = 0;
 
   // Moves with the ball and on defense
   private dribbleHand: 1 | -1 = 1;
@@ -279,15 +295,14 @@ export class PlayerOnFoot implements SportEngine {
   private makes = 0;
   private attempts = 0;
   private callout = '';
-  private calloutColor = '#fbbf24';
+  private calloutTone: Tone = 'plain';
   private calloutTimer = 0;
 
   private readonly hud: HoopsHudState = {
     onCourt: false,
     match: null,
     defending: false,
-    status: '',
-    statusTone: 'plain',
+    advice: null,
     buttons: { shoot: '', special: '', turbo: '', now: null },
     charging: false,
     contested: false,
@@ -300,7 +315,7 @@ export class PlayerOnFoot implements SportEngine {
     makes: 0,
     attempts: 0,
     callout: '',
-    calloutColor: '',
+    calloutTone: 'plain',
     meterAnchorY: 0,
     meterFeedback: '',
     meterFeedbackLabel: '',
@@ -325,6 +340,7 @@ export class PlayerOnFoot implements SportEngine {
     courts: BuiltBasketballCourt[],
     getWalkSurfaceY: (x: number, z: number, currentY?: number) => number,
     audio: DrivingAudio,
+    look: LookChoice,
     constrainWalkPosition?: (x: number, z: number, y: number) => { x: number; z: number } | null
   ) {
     this.courts = courts;
@@ -335,7 +351,8 @@ export class PlayerOnFoot implements SportEngine {
     this.rig = buildStandIn(0x1d4ed8, 0xfacc15, 0xdfb088, 0x181f2b);
     this.root = this.rig.root;
     this.body = this.rig.body;
-    this.humanActor = makeActor({ person: 'hooper' }, this.body);
+    this.humanActor = makeActor(look, this.body);
+    this.size = characterOf(look).height / 1.88;
     this.root.add(this.humanActor.container);
     this.ball = new BasketballView(scene);
     scene.add(this.root, this.ring, this.rivalRing, this.splashRing);
@@ -352,6 +369,7 @@ export class PlayerOnFoot implements SportEngine {
   /** Turns the player into somebody else. */
   public setLook(look: LookChoice): void {
     this.root.remove(this.humanActor.container);
+    this.humanActor.container.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
     this.humanActor = makeActor(look, this.body);
     this.size = characterOf(look).height / 1.88;
     this.dressForPlace();
@@ -461,10 +479,10 @@ export class PlayerOnFoot implements SportEngine {
     this.chargeTime = 0;
   }
 
-  private setCallout(text: string, color: string, duration = 1.6): void {
-    this.callout = text;
-    this.calloutColor = color;
-    this.calloutTimer = duration;
+  private say(words: string, tone: Tone, seconds: number): void {
+    this.callout = words;
+    this.calloutTone = tone;
+    this.calloutTimer = seconds;
   }
 
   // The court
@@ -591,6 +609,13 @@ export class PlayerOnFoot implements SportEngine {
     if (this.activeCourt && !this.humanActor.canDribble) this.humanActor.learnToDribble();
   }
 
+  /** Steps onto a court. */
+  private enterCourt(court: BuiltBasketballCourt): void {
+    this.activeCourt = court;
+    this.humanActor.hurry();
+    this.points = this.streak = this.makes = this.attempts = 0;
+  }
+
   private detectCourtAndBall(justEntered: boolean): void {
     if (this.match) return;
     if (this.suppressBasketball) {
@@ -610,12 +635,12 @@ export class PlayerOnFoot implements SportEngine {
     }
 
     if (found && found !== this.activeCourt) {
-      this.activeCourt = found;
+      this.enterCourt(found);
       this.camSmoothInit = false;
       this.velX = 0;
       this.velZ = 0;
       this.snapCameraToHoop(this.getAttackHoop(found));
-      this.points = this.streak = this.makes = this.attempts = 0;
+      this.hintTimer = 5;
       this.giveBall();
     } else if (!found && this.activeCourt) {
       this.activeCourt = null;
@@ -641,10 +666,9 @@ export class PlayerOnFoot implements SportEngine {
     if (!court || !this.active) return;
     this.match = setup;
     this.tell = tell;
-    this.activeCourt = court;
+    this.enterCourt(court);
     this.suppressBasketball = false;
     this.y = this.floorY;
-    this.points = this.streak = this.makes = this.attempts = 0;
     this.stamina = 1;
     this.takeover = this.takeoverTimer = 0;
     const hoop = court.hoops[0];
@@ -660,7 +684,7 @@ export class PlayerOnFoot implements SportEngine {
     });
     if (link) {
       this.unlink = link.on((event, age) => this.game?.hear(event, age));
-      this.rival = this.friendRival(link);
+      this.rival = this.meetFriend(link);
     } else {
       this.rival = this.hireBot(opponent.look);
       this.view = {
@@ -685,7 +709,9 @@ export class PlayerOnFoot implements SportEngine {
     }
     this.takePlaces(0);
     this.dressForPlace();
-    this.setCallout(`First to ${target}`, '#fbbf24', 3);
+    const { won, lost } = this.record();
+    this.isNew = won + lost < 2;
+    this.say(`First to ${target}`, 'plain', this.isNew ? 1.2 : 2.8);
   }
 
   /** Stops without a winner. Does nothing when no game is on. */
@@ -708,16 +734,18 @@ export class PlayerOnFoot implements SportEngine {
       this.bot = new HoopsBot(this.scene, look);
       this.bot.onMove = () => this.getShaken();
     }
+    this.bot.actor.hurry();
     this.bot.hire(skill);
     this.bot.visible = true;
     return this.bot;
   }
 
-  private friendRival(link: MatchLink): Rival {
+  /** A friend as the other player: where they are seen, and their body. */
+  private meetFriend(link: MatchLink): Rival {
     const rises = () => this.rivalRises > 0;
-    const rival = {
-      x: this.x,
-      z: this.z,
+    return {
+      x: 0,
+      z: 0,
       heading: 0,
       jump: 0,
       stunned: 0,
@@ -738,10 +766,7 @@ export class PlayerOnFoot implements SportEngine {
         this.jump = seen.jump;
       },
     };
-    this.followFriend = () => rival.follow();
-    return rival;
   }
-  private followFriend: () => void = () => {};
 
   /** Everything the player was in the middle of is off: the ball changed hands, or there is a check. */
   private stopPlay(): void {
@@ -754,9 +779,9 @@ export class PlayerOnFoot implements SportEngine {
     this.failedReaches = 0;
   }
 
-  /** Both face to face at the top of the key, `ball` behind the arc. A friend's own device places the friend. */
+  /** Both face to face at the top of the key, `ball` behind the arc. A friend's own device does the same. */
   private takePlaces(ball: Side): void {
-    const { match, half, bot, activeCourt } = this;
+    const { match, half, rival, bot, activeCourt } = this;
     this.stopPlay();
     this.jumpY = this.jumpVel = this.velX = this.velZ = this.speed = 0;
     const mine = ball === match!.side;
@@ -765,17 +790,18 @@ export class PlayerOnFoot implements SportEngine {
     this.z = half!.z(own, 0);
     const [tx, tz] = [half!.x(theirs, 0), half!.z(theirs, 0)];
     this.heading = Math.atan2(tx - this.x, -(tz - this.z));
-    if (this.rival === bot) bot!.place(tx, tz, this.x, this.z);
+    rival!.x = tx;
+    rival!.z = tz;
+    if (rival === bot) bot!.place(tx, tz, this.x, this.z);
     this.snapCameraToHoop(activeCourt!.hoops[0]);
     this.camSmoothInit = false;
   }
 
   private hearNews(news: HoopsNews): void {
-    const { match, game, bot, rival, audio } = this;
+    const { match, game, audio } = this;
     if (!match || !game) return;
     const { name } = match.opponent;
     const me = match.side;
-    const withBot = rival === bot;
     switch (news.type) {
       case 'check': {
         this.takePlaces(game.ball!);
@@ -783,49 +809,36 @@ export class PlayerOnFoot implements SportEngine {
         const what = { basket: '', out: 'Out of bounds · ', dead: 'Loose ball · ', clock: 'Shot clock · ', again: 'Check ball · ' }[news.why];
         const mine = game.ball === me;
         const whose = mine ? 'your ball' : `${name}’s ball`;
-        this.setCallout(what ? what + whose : mine ? 'Your ball' : whose, mine ? '#93c5fd' : '#fca5a5', 1.3);
-        return;
+        return this.say(what ? what + whose : mine ? 'Your ball' : whose, 'plain', 1.3);
       }
       case 'play':
         if (news.why === 'start') audio.playWhistle();
         return;
       case 'shot':
         this.rivalRises = 0;
-        this.launch(game.flight!, game.shot!.hold, game.shot!.kind);
-        return;
+        return this.launch(game.flight!, game.shot!.hold, game.shot!.kind);
       case 'block':
         this.launch(game.flight!, 0, game.shot!.kind);
         audio.playRimClank();
-        if (news.by !== me) return this.setCallout(`${name} blocks it`, '#fca5a5', 1.5);
+        if (news.by !== me) return this.say(`${name} blocks it`, 'bad', 1.5);
         this.addTakeover(0.35);
-        return this.setCallout('Blocked', '#38bdf8', 1.7);
-      case 'take': {
-        const mine = news.by === me;
-        this.stopPlay();
-        this.rivalRises = 0;
-        if (withBot) bot!.newBall();
-        if (news.how === 'steal') {
-          audio.playDribble();
-          if (mine) this.addTakeover(0.32);
-          return this.setCallout(mine ? 'Steal' : `${name} took it`, mine ? '#38bdf8' : '#fca5a5', 1.5);
-        }
-        if (mine) this.addTakeover(0.15);
-        return this.setCallout(mine ? 'Your rebound' : `${name}’s rebound`, mine ? '#4ade80' : '#fca5a5', 1.3);
-      }
+        return this.say('Blocked', 'good', 1.7);
+      case 'take':
+        return this.hearTake(news.by === me, news.how);
       case 'cleared':
         return;
       case 'basket':
         if (news.by === me) return this.countBasket(news.points);
-        return this.setCallout(`${name} scores ${news.points === 2 ? 'two' : 'one'}`, '#f87171', 1.7);
+        return this.say(`${name} scores ${news.points === 2 ? 'two' : 'one'}`, 'bad', 1.7);
       case 'score':
         this.tell?.score(game.score[me], game.score[otherSide(me)]);
         return;
       case 'won': {
         const [mine, theirs] = [game.score[me], game.score[otherSide(me)]];
-        const won = news.by === me;
-        if (won) audio.playWin();
-        else audio.playBuzzer();
-        return this.setCallout(won ? `You win ${mine}–${theirs}` : `${name} wins ${theirs}–${mine}`, won ? '#fbbf24' : '#f87171', 5);
+        audio.playWhistle();
+        return news.by === me
+          ? this.say(`You win ${mine}–${theirs}`, 'great', HOOPS.afterLast)
+          : this.say(`${name} wins ${theirs}–${mine}`, 'bad', HOOPS.afterLast);
       }
       case 'over': {
         const { tell } = this;
@@ -840,6 +853,20 @@ export class PlayerOnFoot implements SportEngine {
         if (news.move === 'rise' || news.move === 'fake') this.rivalRises = news.move === 'rise' ? 1 : 0;
         else this.getShaken();
     }
+  }
+
+  /** Somebody has the ball now who did not have it before. */
+  private hearTake(mine: boolean, how: 'steal' | 'board'): void {
+    const { name } = this.match!.opponent;
+    this.stopPlay();
+    this.ballState = mine ? 'mine' : 'theirs';
+    this.rivalRises = 0;
+    if (this.rival === this.bot) this.bot!.newBall();
+    if (mine) this.addTakeover(how === 'steal' ? 0.32 : 0.15);
+    if (how === 'steal') {
+      this.audio.playDribble();
+      this.say(mine ? 'Steal' : `${name} took it`, mine ? 'good' : 'bad', 1.5);
+    } else this.say(mine ? 'Your rebound' : `${name}’s rebound`, mine ? 'good' : 'bad', 1.3);
   }
 
   /** The other player made a move with the ball. Up close it costs the player half a step. */
@@ -909,7 +936,7 @@ export class PlayerOnFoot implements SportEngine {
     this.stealCooldown = 1.2;
     this.reachPenaltyTimer = 0.45;
     if (inReach) this.failedReaches++;
-    this.setCallout(inReach ? 'Missed the ball' : 'Too far away', '#fca5a5', 0.8);
+    this.say(inReach ? 'Missed the ball' : 'Too far away', 'bad', 0.8);
   }
 
   // Shooting
@@ -920,7 +947,7 @@ export class PlayerOnFoot implements SportEngine {
     if (this.takeover >= 1) {
       this.takeoverTimer = TAKEOVER_S;
       this.audio.playCheckpoint();
-      this.setCallout('Takeover', '#fbbf24', 2.2);
+      this.say('Takeover', 'great', 2.2);
     }
   }
 
@@ -982,7 +1009,7 @@ export class PlayerOnFoot implements SportEngine {
       this.splashTimer = 0.56;
       this.splashRing.position.set(this.x, this.floorY + 0.025, this.z);
       this.splashRing.visible = true;
-      this.setCallout(isRhythmCombo ? 'Green step-back' : isFadeaway ? 'Green fadeaway' : 'Green', '#4ade80', 1.1);
+      this.say(isRhythmCombo ? 'Green step-back' : isFadeaway ? 'Green fadeaway' : 'Green', 'good', 1.1);
     }
 
     const fwdX = Math.sin(this.heading);
@@ -994,10 +1021,10 @@ export class PlayerOnFoot implements SportEngine {
     }
     const from: V3 = [half.out(_hand.x, _hand.z), half.side(_hand.x, _hand.z), _hand.y - hoop.rimPos.y];
     const drops = Math.random() < this.luckOf(timing, isLayup, deep);
-    const thrown = aimShot({ from, out, side, timing, late: err > 0, layup: isLayup, fadeaway: isFadeaway }, drops, half, Math.random);
+    const thrown = aimShot({ from, out, side, timing, late: err > 0, layup: isLayup, fadeaway: isFadeaway }, drops, Math.random);
     const kind = isLayup ? 'layup' : isFadeaway ? 'fadeaway' : 'jumper';
     this.letGoOfShot();
-    this.shoot({ ...thrown, kind, points: deep ? 2 : 1, timing, made: drops, hold: 0 });
+    this.shoot({ ...thrown, kind, points: deep ? 2 : 1, timing, hold: 0 });
   }
 
   /** The ball leaves the hand, in a game only if the rules say so. */
@@ -1041,7 +1068,7 @@ export class PlayerOnFoot implements SportEngine {
     const run = new DunkRun(hoop, this.x, this.y, this.z, style, this.size);
     this.heading = run.heading;
     this.lastShotWasGreen = false;
-    this.shoot({ ...SLAMMED, kind: 'dunk', points: 1, timing: 'green', made: true, hold: run.hold, style });
+    this.shoot({ ...SLAMMED, kind: 'dunk', points: 1, timing: 'green', hold: run.hold, style });
     if (this.ballState === 'air') this.dunk = run;
   }
 
@@ -1066,7 +1093,7 @@ export class PlayerOnFoot implements SportEngine {
         : this.streak >= 3
         ? `${this.streak} in a row`
         : 'Swish';
-    this.setCallout(`${how} +${points}`, points === 2 || this.streak >= 3 ? '#fbbf24' : '#4ade80', 1.85);
+    this.say(`${how} +${points}`, points === 2 || this.streak >= 3 ? 'great' : 'good', 1.85);
   }
 
   // Every frame
@@ -1083,7 +1110,7 @@ export class PlayerOnFoot implements SportEngine {
       this.ring.visible = this.rivalRing.visible = false;
       return this.fillHud();
     }
-    this.followFriend();
+    this.rival?.follow?.();
     this.game?.update(dt);
     const { game } = this;
     if (game && this.match) {
@@ -1098,15 +1125,19 @@ export class PlayerOnFoot implements SportEngine {
     else this.play(dt, inputs, still, collider, carX, carZ);
 
     if (this.activeCourt && !this.suppressBasketball) {
-      const hoop = this.getAttackHoop(this.activeCourt);
-      this.updateRival(dt, hoop);
-      this.root.updateMatrixWorld(true);
-      this.moveBall(dt, hoop);
+      this.updateRival(dt, this.getAttackHoop(this.activeCourt));
       this.showRings();
     } else {
       this.ring.visible = this.rivalRing.visible = false;
     }
     return this.fillHud();
+  }
+
+  /** Puts the ball where it is now. Call once friends have moved as well, since it may be in their hands. */
+  public placeBall(dt: number): void {
+    if (!this.active || !this.activeCourt || this.suppressBasketball) return;
+    this.root.updateMatrixWorld(true);
+    this.moveBall(this.game?.waiting ? 0 : dt, this.getAttackHoop(this.activeCourt));
   }
 
   private runTimers(dt: number): void {
@@ -1145,6 +1176,7 @@ export class PlayerOnFoot implements SportEngine {
     this.shotPoseTimer = less(this.shotPoseTimer);
     this.fakeTimer = less(this.fakeTimer);
     this.rivalRises = less(this.rivalRises);
+    this.hintTimer = less(this.hintTimer);
     if (this.takeoverTimer > 0) {
       this.takeoverTimer = less(this.takeoverTimer);
       this.takeover = this.takeoverTimer / TAKEOVER_S;
@@ -1211,6 +1243,11 @@ export class PlayerOnFoot implements SportEngine {
         this.jumpVel = 0;
       }
     }
+    if (this.game?.phase === 'over' && this.game.shooter === this.match!.side) {
+      // The winner throws up both arms and hops
+      this.blockPoseTimer = 0.1;
+      if (this.jumpY === 0) this.jumpVel = CHEER_HOP;
+    }
 
     // Detect if player stepped onto or left any of Revere's 12 basketball courts
     this.detectCourtAndBall(false);
@@ -1264,9 +1301,9 @@ export class PlayerOnFoot implements SportEngine {
     const away = rival ? Math.hypot(this.x - rival.x, this.z - rival.z) : 9;
     if (rival && rival === bot && bot.bites(away)) {
       this.addTakeover(0.18);
-      this.setCallout(stepBack ? 'Wide open' : 'Ankle breaker', '#fbbf24', 1.2);
+      this.say(stepBack ? 'Wide open' : 'Ankle breaker', 'great', 1.2);
     } else {
-      this.setCallout(stepBack ? 'Step-back' : 'Crossover', '#a78bfa', 0.8);
+      this.say(stepBack ? 'Step-back' : 'Crossover', 'plain', 0.8);
     }
   }
 
@@ -1475,7 +1512,7 @@ export class PlayerOnFoot implements SportEngine {
     if (flight.t < 0.45) return;
     if ((handsUp && near < REBOUND_REACH_M) || (flight.t > 0.55 && near < PICK_UP_M && ball.at.y < this.floorY + PICK_UP_HIGH_M)) {
       this.giveBall();
-      if (flight.touched) this.setCallout('Rebound', '#4ade80', 1.1);
+      if (flight.touched) this.say('Rebound', 'good', 1.1);
     }
   }
 
@@ -1501,7 +1538,7 @@ export class PlayerOnFoot implements SportEngine {
       if (game.mustClear && this.isDeep(hoop)) game.takeBack(match.side);
       if (!game.canShoot) {
         this.letGoOfShot();
-        if ((shootJustPressed || jumpBlockPressed) && game.mustClear) this.setCallout('Take it back first', '#fbbf24', 1.2);
+        if ((shootJustPressed || jumpBlockPressed) && game.mustClear) this.say('Take it back first', 'bad', 1.2);
         return;
       }
     }
@@ -1540,6 +1577,7 @@ export class PlayerOnFoot implements SportEngine {
         this.letGoOfShot();
         this.jumpVel = -0.01;
         this.fakeTimer = FAKE_S;
+        this.hintTimer = 3;
         game?.show('fake');
       } else if (shootJustReleased || this.shotMeter >= 1.0) {
         this.shotMeter = Math.min(1.0, this.shotMeter);
@@ -1575,7 +1613,6 @@ export class PlayerOnFoot implements SportEngine {
   private animateOwn(dt: number): void {
     const onCourt = Boolean(this.activeCourt) && !this.suppressBasketball;
     const holdsBall = this.ballState === 'mine' && onCourt;
-    const cheers = this.game?.phase === 'over' && this.game.score[this.match!.side] >= this.match!.target;
     const absSpeed = Math.abs(this.speed);
     const fwdX = Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
@@ -1629,7 +1666,7 @@ export class PlayerOnFoot implements SportEngine {
         else if (this.stealAnimTimer > 0) {
           sportsPose = 'defense_steal';
           posePhase = 1 - this.stealAnimTimer / REACH_S;
-        } else if (this.blockPoseTimer > 0 || cheers) sportsPose = 'defense_block';
+        } else if (this.blockPoseTimer > 0) sportsPose = 'defense_block';
         else if (holdsBall) {
           if (this.stepBackAnimTimer > 0) {
             sportsPose = 'dribble_stepback';
@@ -1760,22 +1797,12 @@ export class PlayerOnFoot implements SportEngine {
   // The ball
 
   private moveBall(dt: number, hoop: BasketballHoop): void {
-    const { ball, rival, floorY } = this;
-    const frozen = this.game?.waiting ?? false;
-    switch (this.ballState) {
-      case 'hidden':
-        return;
-      case 'mine':
-        this.carry(frozen ? 0 : dt, 'me', this.humanActor, this.x, this.y + this.jumpY, this.z, this.heading);
-        break;
-      case 'theirs':
-        this.carry(frozen ? 0 : dt, 'them', rival!.actor, rival!.x, floorY + rival!.jump, rival!.z, rival!.heading);
-        break;
-      case 'air':
-        this.fly(frozen ? 0 : dt, hoop);
-    }
-    if (this.ballState === 'air' && !this.inDunkersHands) return;
-    ball.show(floorY, frozen ? 0 : dt * 4.5);
+    const { ball, rival, ballState, floorY } = this;
+    if (ballState === 'hidden') return;
+    if (ballState === 'air' && !this.stillHeld(dt, hoop)) return this.fly(dt, hoop);
+    if (ballState === 'mine') this.carry(dt, 'me', this.humanActor, this.x, this.y + this.jumpY, this.z, this.heading);
+    else if (ballState === 'theirs') this.carry(dt, 'them', rival!.actor, rival!.x, floorY + rival!.jump, rival!.z, rival!.heading);
+    ball.show(floorY, dt * 4.5);
     ball.endTrail();
     if (this.charging) {
       const isLayup = this.isChargingLayup;
@@ -1787,11 +1814,6 @@ export class PlayerOnFoot implements SportEngine {
     } else {
       ball.hideAim();
     }
-  }
-
-  /** A dunk is on its way up, with the ball. */
-  private get inDunkersHands(): boolean {
-    return this.flightHold > 0 && this.flight !== null && this.flight.t === 0;
   }
 
   /** Puts the ball where somebody's hands have it, or into their dribble. Their last pose says how they hold it. */
@@ -1806,40 +1828,33 @@ export class PlayerOnFoot implements SportEngine {
   ): void {
     const { ball, floorY } = this;
     const { at } = ball;
-    const fwdX = Math.sin(heading);
-    const fwdZ = -Math.cos(heading);
     const pose = actor?.lastPose;
     const how = pose?.sportsPose ?? 'none';
     const hasR = actor?.getHandWorldPosition('right', _hand) ?? false;
-    const hasL = actor?.getHandWorldPosition('left', _otherHand) ?? false;
-    const between = (share: number, ahead: number, up: number) => {
-      at.lerpVectors(_hand, _otherHand, share);
-      at.set(at.x + fwdX * ahead, at.y + up, at.z + fwdZ * ahead);
-    };
-    const inRight = (ahead: number, up: number) => at.set(_hand.x + fwdX * ahead, _hand.y + up, _hand.z + fwdZ * ahead);
+    const hasBoth = hasR && (actor?.getHandWorldPosition('left', _otherHand) ?? false);
 
     if (how === 'shoot_charge' || how === 'pump_fake' || how === 'layup' || how === 'dunk') {
-      const twoHands = how === 'shoot_charge' || how === 'pump_fake' || pose?.dunkStyle === 'twohand';
-      if (hasR && hasL && twoHands) {
+      const dunks = how === 'dunk';
+      if (hasBoth && how !== 'layup' && (!dunks || pose?.dunkStyle === 'twohand')) {
         // Between the shooting palm and the guide hand, on the fingertips
-        if (how === 'dunk') between(0.5, 0.04, 0.06);
-        else between(0.42, 0.04, 0.085);
-      } else if (hasR) inRight(how === 'dunk' ? 0.07 : 0.06, how === 'dunk' ? 0.06 : 0.095);
-      else at.set(x + fwdX * 0.34, feetY + 1.5 + 0.54 * Math.min(1, pose?.posePhase ?? 0), z + fwdZ * 0.34);
-      return ball.glide(dt, `${who} gather`);
+        at.lerpVectors(_hand, _otherHand, dunks ? 0.5 : 0.42);
+        nudge(at, heading, 0.04, dunks ? 0.06 : 0.085);
+      } else if (hasR) nudge(at.copy(_hand), heading, dunks ? 0.07 : 0.06, dunks ? 0.06 : 0.095);
+      else nudge(at.set(x, feetY, z), heading, 0.34, 1.5 + 0.54 * Math.min(1, pose?.posePhase ?? 0));
+      return ball.glide(dt, who, 'gather');
     }
     if (actor && pose && isBallClip(pose.anim) && actor.getBallWorldPosition(at)) {
       if (actor.ballBounced && dt > 0) this.audio.playDribble();
-      ball.glide(dt, `${who} dribble`);
+      ball.glide(dt, who, 'dribble');
       at.y = Math.max(at.y, floorY + BALL_RADIUS);
       return;
     }
-    if (hasR && hasL && (how === 'dribble_stepback' || actor?.canDribble)) {
-      between(0.5, 0.06, 0.06);
-      return ball.glide(dt, `${who} hold`);
+    if (hasBoth && (how === 'dribble_stepback' || actor?.canDribble)) {
+      nudge(at.lerpVectors(_hand, _otherHand, 0.5), heading, 0.06, 0.06);
+      return ball.glide(dt, who, 'hold');
     }
     this.bounce(dt, actor, x, z, heading);
-    ball.glide(dt, `${who} bounce`);
+    ball.glide(dt, who, 'bounce');
   }
 
   /** The dribble of everybody who has no recorded one: the ball goes up and down with the hand. */
@@ -1884,14 +1899,13 @@ export class PlayerOnFoot implements SportEngine {
   private fly(dt: number, hoop: BasketballHoop): void {
     const { flight, game, ball, floorY } = this;
     if (!flight) return;
-    if (this.inDunkersHands && this.carryDunk(dt, hoop)) return;
-    // In step with the game's clock, and a little faster until it has caught up with a shot from another device
-    const step = game ? THREE.MathUtils.clamp(game.flightT - this.flightHold - flight.t, 0, dt * 1.9) : dt;
-    const touched = flight.advance(step);
+    // In step with the game's clock. A shot from another device starts late and catches up on its way
+    const late = game ? Math.max(0, game.flightT - this.flightHold - flight.t) : dt;
+    const touched = flight.advance(Math.min(late, dt * (1 + Math.min(1, late * 5))));
     const [out, side, up] = flight.shown(_shown);
     const half = this.halfOf(this.activeCourt!, hoop);
     ball.at.set(half.x(out, side), hoop.rimPos.y + up, half.z(out, side));
-    ball.glide(dt, `flight ${this.flights}`, 4.5);
+    ball.glide(dt, this.flights, 'flight', 4.5);
     ball.show(floorY, dt * -11.5, dt * 0.4);
     ball.hideAim();
     if (up > 0.25 - hoop.rimPos.y + floorY) {
@@ -1912,21 +1926,30 @@ export class PlayerOnFoot implements SportEngine {
     if (!game) this.watchPractice(dt, touched);
   }
 
-  /** The ball of a dunk stays with the hands up to the rim. Returns false at the slam. */
-  private carryDunk(dt: number, hoop: BasketballHoop): boolean {
-    const { game, rival, bot, dunk, floorY } = this;
-    const own = !game || game.shooter === this.match!.side;
-    const run = own ? dunk : rival === bot ? bot!.dunk : null;
-    const actor = own ? this.humanActor : rival!.actor;
-    // A friend is seen a moment late, so the ball waits for their hands to get there
-    const phase = run?.phase ?? (actor?.lastPose.sportsPose === 'dunk' ? (actor.lastPose.posePhase ?? 0) : 0);
-    const since = game?.flightT ?? 0;
-    if (run ? run.slammed : phase >= 0.7 || since > this.flightHold + 0.4) return false;
-    if (own) this.carry(dt, 'me', actor, this.x, this.y + this.jumpY, this.z, this.heading);
-    else this.carry(dt, 'them', actor, rival!.x, floorY + rival!.jump, rival!.z, rival!.heading);
+  /** A dunk is on its way up, with the ball. */
+  private get inDunkersHands(): boolean {
+    return this.flightHold > 0 && this.flight?.t === 0;
+  }
+
+  /** Keeps the ball of a shot in the hands until they let go of it. A dunk takes it all the way up to the rim. */
+  private stillHeld(dt: number, hoop: BasketballHoop): boolean {
+    const { flight, game, match, rival, bot, floorY } = this;
+    if (flight?.t !== 0 || game?.blocked) return false;
+    const own = !game || game.shooter === match!.side;
+    const run = own ? this.dunk : rival === bot ? bot!.dunk : null;
+    const friend = own || rival === bot ? null : rival!.actor;
+    if (run ? run.slammed : !friend || this.hasLetGo(friend.lastPose)) return false;
+
+    if (own) this.carry(dt, 'me', this.humanActor, this.x, this.y + this.jumpY, this.z, this.heading);
+    else this.carry(dt, 'them', rival!.actor, rival!.x, floorY + rival!.jump, rival!.z, rival!.heading);
     if (run) run.pullToRim(this.ball.at);
-    else if (phase > 0.58) this.ball.at.lerp(hoop.rimPos, Math.min(1, (phase - 0.58) / 0.12) ** 2);
     return true;
+  }
+
+  /** A friend is seen a moment late, so their shot waits until they are seen letting go of it. */
+  private hasLetGo({ sportsPose, posePhase = 0 }: RiggedHumanPoseInput): boolean {
+    if (this.game!.flightT > this.flightHold + 0.45) return true;
+    return sportsPose === 'shoot_release' || ((sportsPose === 'layup' || sportsPose === 'dunk') && posePhase >= SLAM);
   }
 
   /** Shooting around alone: counts baskets and brings the ball back. */
@@ -1939,7 +1962,7 @@ export class PlayerOnFoot implements SportEngine {
     } else if (touched & TOUCH.floor && !this.counted && this.returnIn <= 0) {
       this.streak = 0;
       this.returnIn = 2.6;
-      if (!(flight.touched & (TOUCH.rim | TOUCH.board))) this.setCallout('Air ball', '#f87171', 1.1);
+      if (!(flight.touched & (TOUCH.rim | TOUCH.board))) this.say('Air ball', 'bad', 1.1);
     }
     if (this.returnIn > 0 && (this.returnIn -= dt) <= 0) this.giveBall();
   }
@@ -1976,7 +1999,7 @@ export class PlayerOnFoot implements SportEngine {
     hud.makes = this.makes;
     hud.attempts = this.attempts;
     hud.callout = this.callout;
-    hud.calloutColor = this.calloutColor;
+    hud.calloutTone = this.calloutTone;
     hud.contested = this.contestPct > 0.25;
     hud.defending = hud.onCourt && this.defending;
     const hoop = hud.onCourt ? this.getAttackHoop(this.activeCourt!) : null;
@@ -2011,48 +2034,51 @@ export class PlayerOnFoot implements SportEngine {
     return hud;
   }
 
-  /** What to do now, in a word or two, and what the buttons do. */
+  /** What the buttons do now, and what the player should do. */
   private fillAdvice(hoop: BasketballHoop | null, distRim: number): void {
-    const { hud, game, match, rival } = this;
+    const { hud, game, match } = this;
     const { buttons } = hud;
-    const say = (status: string, tone: HoopsHudState['statusTone'] = 'plain') => {
-      hud.status = status;
-      hud.statusTone = tone;
-    };
     buttons.shoot = 'Shoot';
     buttons.special = 'Cross';
     buttons.turbo = 'Turbo';
     buttons.now = null;
-    say('');
+    hud.advice = null;
     if (!hoop) return;
-    if (game && match && (game.phase === 'basket' || game.phase === 'over' || game.phase === 'meet')) return;
+    if (game && match && this.isNew && game.countdown > 0) hud.advice = match.side === 0 ? 'shoot' : 'guard';
     if (hud.defending) {
       buttons.shoot = 'Block';
       buttons.special = 'Steal';
       buttons.turbo = 'Guard';
-      const theirs = this.ballState === 'theirs';
-      if (theirs && rival!.rising) {
-        buttons.now = 'shoot';
-        say('Block it', 'bad');
-      } else if (theirs && this.stealOpen) {
-        buttons.now = 'special';
-        say('Steal it', 'good');
-      } else if (theirs) say(this.defensiveClamp ? (this.coverPct > 0.6 ? 'Locked in' : 'Get in front') : 'Hold Guard', 'defense');
+      if (this.ballState === 'theirs' && !game!.still) this.adviseDefense();
       return;
     }
     if (this.ballState === 'air') {
       buttons.shoot = 'Jump';
-      if (game?.loose) say('Get the rebound', 'good');
+      if (game?.loose) hud.advice = 'rebound';
       return;
     }
-    if (game?.mustClear) return say('Take it back', 'bad');
     const dunks = distRim < 2.55 || (distRim < 3.95 && this.speed > 2);
     if (dunks && this.canDunk(hoop, distRim)) buttons.shoot = 'Dunk';
     else if (distRim < 3.65 && this.speed > 2.2) buttons.shoot = 'Layup';
-    if (!game) return;
-    const pct = this.contestPct;
-    if (pct >= 0.65) say('Covered', 'bad');
-    else if (pct >= 0.25) say('Contested', 'bad');
-    else say('Open', 'good');
+    if (!game && this.hintTimer > 0) hud.advice = 'shoot';
+    if (game?.phase !== 'live' || this.ballState !== 'mine') return;
+    if (game.mustClear) hud.advice = 'clear';
+    else hud.advice = this.contestPct >= 0.65 ? 'covered' : this.contestPct >= 0.25 ? 'contested' : 'open';
+  }
+
+  private adviseDefense(): void {
+    const { hud } = this;
+    const { buttons } = hud;
+    if (this.rival!.rising) {
+      hud.advice = 'block';
+      buttons.now = 'shoot';
+    } else if (this.stealOpen) {
+      hud.advice = 'steal';
+      buttons.now = 'special';
+    } else if (this.defensiveClamp) hud.advice = this.coverPct > 0.6 ? 'locked' : 'front';
+    else if (this.isNew) {
+      hud.advice = 'guard';
+      buttons.now = 'turbo';
+    }
   }
 }

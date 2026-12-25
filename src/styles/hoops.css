@@ -32,7 +32,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 0 12px 3px;
+  padding: 0 14px 3px;
 }
 .hoops-side b {
   margin-left: auto;
@@ -43,19 +43,6 @@
 .hoops-side.them b {
   margin: 0 auto 0 0;
 }
-.hoops-side i {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
-/* The colors of the rings under their feet */
-.hoops-me {
-  background: #3b82f6;
-}
-.hoops-them {
-  background: #f87171;
-}
 .hoops-name {
   overflow: hidden;
   color: var(--ink-muted);
@@ -64,6 +51,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A ball next to whoever has it */
 .hoops-side svg {
   flex: none;
   color: var(--accent);
@@ -136,22 +124,31 @@
   background: #fde047;
 }
 
+/* Stays below what others put under the score */
 .hoops-line {
+  order: 1;
   max-width: 100%;
-  padding: 5px 14px;
+  padding: 4px 18px 5px;
   border-radius: var(--radius-pill);
-  background: rgba(13, 19, 26, 0.86);
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 700;
+  background: var(--surface-strong);
+  font-size: 20px;
+  font-weight: 800;
+}
+.hoops-line.hint {
+  padding: 5px 14px;
+  font-size: 14px;
+  font-weight: 600;
 }
 .hoops-line[data-tone='good'] {
   color: #86efac;
 }
 .hoops-line[data-tone='bad'] {
-  color: #fdba74;
+  color: #fca5a5;
 }
-.hoops-line[data-tone='defense'] {
+.hoops-line[data-tone='great'] {
+  color: #fcd34d;
+}
+.hoops-line[data-tone='guard'] {
   color: #67e8f9;
 }
 
@@ -294,12 +291,19 @@ body.on-defense .touch-btn.hoops-turbo {
   .hoops-side b {
     font-size: 21px;
   }
-  .hoops-line {
-    font-size: 14px;
+  .hoops-side {
+    padding: 0 11px 3px;
+  }
+  .hoops-line:not(.hint) {
+    font-size: 17px;
   }
   .hoops-big {
     top: 24%;
     font-size: 84px;
+  }
+  .hoops-big.words {
+    top: 36%;
+    font-size: 20px;
   }
   .touch-btn.hoops-shoot {
     width: 62px;

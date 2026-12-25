@@ -54,6 +54,8 @@ jobs:
         run: npm run verify:park
       - name: Saves and moving them
         run: npm run verify:saves
+      - name: Basketball
+        run: npm run verify:hoops
       - name: Tennis
         run: npm run verify:tennis
       - name: Build
