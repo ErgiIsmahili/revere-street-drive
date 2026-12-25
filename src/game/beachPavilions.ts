@@ -134,7 +134,7 @@ export function onPromenade(x: number, z: number, r: number): boolean {
 }
 
 /** Concrete slabs a meter and a half wide, two by two of them. */
-function slabs(color: string): THREE.Texture {
+export function slabs(color: string): THREE.Texture {
   const [c, g] = makeCanvas(256, 256);
   const rnd = seeded(41);
   for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
