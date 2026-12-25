@@ -70,7 +70,7 @@ function litByDials(clothes: THREE.MeshStandardMaterial): THREE.MeshStandardMate
   let lit = inCarLight.get(clothes);
   if (!lit) {
     lit = clothes.clone();
-    cabinLight(lit);
+    cabinLight(lit, 1.6);
     inCarLight.set(clothes, lit);
   }
   return lit;

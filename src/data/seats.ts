@@ -16,6 +16,8 @@ export interface Cabin {
   front: number;
   dash: number;
   rear: number;
+  /** Where the dashboard meets the windshield, if that is further ahead than the feet. */
+  cowl?: number;
   /** Heights of the dashboard's edge and of the bottom of the side windows. */
   dashTop: number;
   sill: number;
@@ -25,6 +27,8 @@ export interface Cabin {
   rearWindow?: number;
   /** A cover behind the seats, under the rear window: from z to z, and its height at both. */
   shelf?: readonly [from: number, to: number, y: number, yRear: number];
+  /** Color of the seats, and with some black in it of the dashboard and the doors. Dark hair needs something light behind it. */
+  upholstery: number;
 }
 
 export interface CarSeats {
@@ -65,8 +69,9 @@ const CAMRY: CarSeats = {
   wheel: { at: [-0.37, 0.82, -0.43], lean: 23, radius: 0.18 },
   gas: [-0.27, 0.32, -0.95],
   cabin: {
-    floor: 0.215, front: -1.0, dash: -0.64, rear: 1.3, dashTop: 0.965, sill: 0.955, rearWindow: 1.87,
+    floor: 0.215, front: -1.0, cowl: -1.12, dash: -0.64, rear: 1.3, dashTop: 0.965, sill: 0.955, rearWindow: 1.87, upholstery: 0x9a9ea3,
     sides: [[-1.02, 0.72], [-0.5, 0.735], [0.2, 0.74], [0.9, 0.73], [1.3, 0.68]],
+    shelf: [1.29, 1.98, 0.9, 1.03],
   },
 };
 
@@ -80,9 +85,9 @@ export const CAR_SEATS: Partial<Record<CarModelId, CarSeats>> = {
     wheel: { at: [-0.37, 0.755, 0.005], lean: 21, radius: 0.175 },
     gas: [-0.28, 0.3, -0.52],
     cabin: {
-      floor: 0.2, front: -0.62, dash: -0.2, rear: 0.86, dashTop: 0.87, sill: 0.9, rearWindow: 1.74,
+      floor: 0.2, front: -0.62, dash: -0.2, rear: 0.86, dashTop: 0.87, sill: 0.9, rearWindow: 1.74, upholstery: 0x7d8187,
       sides: [[-0.6, 0.74], [0, 0.76], [0.6, 0.76], [0.95, 0.72]],
-      shelf: [0.84, 1.75, 0.8, 0.93],
+      shelf: [0.84, 1.66, 0.8, 0.89],
     },
   },
   mclarenp1: {
@@ -92,7 +97,7 @@ export const CAR_SEATS: Partial<Record<CarModelId, CarSeats>> = {
     wheel: { at: [-0.32, 0.625, -0.5], lean: 20, radius: 0.165 },
     gas: [-0.25, 0.22, -1.1],
     cabin: {
-      floor: 0.13, front: -1.2, dash: -0.72, rear: 0.46, dashTop: 0.72, sill: 0.725,
+      floor: 0.13, front: -1.2, dash: -0.72, rear: 0.46, dashTop: 0.72, sill: 0.725, upholstery: 0x7d8187,
       sides: [[-1.2, 0.62], [-0.6, 0.68], [0.1, 0.68], [0.5, 0.6]],
     },
   },

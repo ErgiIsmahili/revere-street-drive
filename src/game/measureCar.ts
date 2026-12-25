@@ -133,7 +133,7 @@ function measure(model: THREE.Object3D, people: number): CarSeats | null {
     wheel: { at: hub ? [hub.x, hub.y, hub.z] : [-x, y + 0.37, z - 0.39], lean: 23, radius: rim ? rim.x / 2 - 0.016 : 0.18 },
     gas: [0.1 - x, floor + 0.105, z - 0.9],
     cabin: furnished ? undefined : {
-      floor, front: z - 0.95, dash: z - 0.59, rear: last + 0.45, dashTop: Math.min(sill, y + 0.5), sill, rearWindow: both ? to : undefined, sides,
+      floor, front: z - 0.95, dash: z - 0.59, rear: last + 0.45, dashTop: Math.min(sill, y + 0.5), sill, rearWindow: both ? to : undefined, sides, upholstery: 0x8b8f94,
       shelf: rows === 0 && both ? [z + 0.44, to - 0.1, sill - 0.1, sill + 0.02] : undefined,
     },
   };

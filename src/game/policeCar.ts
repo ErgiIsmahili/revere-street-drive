@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Point } from '../data/seats';
-import { takeParts } from './carInterior';
+import { around, takeParts } from './carInterior';
 
 /**
  * The police cruiser: the Camry in uniform. White doors and roof, lettering, a light bar, a push bumper and a
@@ -105,8 +105,8 @@ export function putInUniform(car: THREE.Object3D): void {
   const white = new THREE.MeshPhysicalMaterial({
     name: 'paint_white', color: 0xf4f6f8, roughness: 0.2, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.04, side: THREE.DoubleSide,
   });
-  const doors = takeParts(car, 'paint', [[0.85, 0.61, -0.4], [0.83, 0.67, 0.73]]);
-  const roof = takeParts(car, 'paint', [[0, 1.375, 0.495]]);
+  const doors = takeParts(car, 'paint', around([0.85, 0.61, -0.4], [0.83, 0.67, 0.73]));
+  const roof = takeParts(car, 'paint', around([0, 1.375, 0.495]));
   for (const part of [...doors, ...roof]) part.material = white;
   car.updateMatrixWorld(true);
   const picture = lettering();

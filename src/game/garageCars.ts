@@ -7,7 +7,7 @@ import type { CarModelId } from './carModels';
 import { mirrorSky } from './mirrorSky';
 import { isPhoneMode } from './phoneMode';
 import { type Siren, putInUniform } from './policeCar';
-import { cabinLight, freeSteeringWheel, furnish, lineCabin, takeParts, windowGlass } from './carInterior';
+import { around, between, cabinLight, freeSteeringWheel, furnish, lineCabin, takeParts, windowGlass } from './carInterior';
 import { measureSeats, seatsOf } from './measureCar';
 
 /**
@@ -64,11 +64,17 @@ function fitOut(id: CarModelId, { scene }: LoadedGLB): void {
   if (scene.userData.car) return;
   scene.userData.car = id;
   const glass = new THREE.MeshStandardMaterial({ name: 'glass' });
-  for (const pane of takeParts(scene, 'gloss', PANES[id] ?? [])) pane.material = glass;
-  if (id === 'aventador') {
-    // Its ceiling has a second one 10 cm lower, too low for anyone's head
-    for (const ceiling of takeParts(scene, 'matte_int', [[0, 0.89, -0.23]])) ceiling.removeFromParent();
+  for (const pane of takeParts(scene, 'gloss', around(...(PANES[id] ?? [])))) pane.material = glass;
+  const without = (parts: THREE.Mesh[]): void => parts.forEach((part) => part.removeFromParent());
+  if (id === 'camry' || id === 'cruiser') {
+    // A dashboard with the dials on the right, and a shelf behind the seats that is as high as the heads
+    without(takeParts(scene, 'matte', between([0.89, -1.07], [1.05, -0.6])));
+    for (const material of ['matte', 'paint']) without(takeParts(scene, material, between([0.9, 1.25], [1.15, 1.99])));
+    // From behind, the edge of a painted roof hides the driver's face. The Camry can be ordered with this one
+    if (id === 'camry') for (const roof of takeParts(scene, 'paint', around([0, 1.38, 0.49]))) roof.material = glass;
   }
+  // It has a second ceiling 10 cm below the first, too low for anyone's head
+  if (id === 'aventador') without(takeParts(scene, 'matte_int', around([0, 0.89, -0.23])));
   if (id === 'cruiser') putInUniform(scene);
   measureSeats(id, scene, vehicleInfo(id)?.seats ?? 2);
   const car = seatsOf(id);
@@ -204,7 +210,7 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     // Seats, glass and lamps are inside or on the shell, which already throws the car's shadow
     mesh.castShadow = !/_int$|^(glass|lens|tail|head|decal)$/.test(name);
     if (name === 'cabin_int') return;
-    if (/_int$/.test(name) && from.isMeshStandardMaterial) cabinLight(from);
+    if (/_int$/.test(name) && from.isMeshStandardMaterial) cabinLight(from, 1);
     if (cabin && /^paint/.test(name)) lineCabin(name === 'paint' ? paint : (from as THREE.MeshPhysicalMaterial), mesh, root, cabin);
     if (/^siren_/.test(name)) {
       // Each car flashes by itself
