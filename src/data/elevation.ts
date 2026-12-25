@@ -49,7 +49,7 @@ interface FlatPad {
   reach: number;
   y: number;
   /** Set on bridges, which run from one height to another and may rise in the middle. */
-  deck?: { from: number; to: number; rise: number; ramp: number };
+  deck?: { from: number; to: number; rise: number; ramp: number; banked: boolean };
 }
 
 /** Level pads and bridges by map square. Heights are asked for millions of times, and most squares have no pad. */
@@ -122,10 +122,10 @@ function addPad(pad: FlatPad): void {
 }
 
 // Bridges keep their roads and tracks level from bank to bank, whatever the ground does under them
-for (const { a, b, half, rise } of BRIDGES) {
+for (const { a, b, half, rise, ends } of BRIDGES) {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const [ux, uz] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-  const ramp = Math.min(80, len * 0.3);
+  const ramp = ends ? 30 : Math.min(80, len * 0.3);
   addPad({
     x: (a[0] + b[0]) / 2,
     z: (a[1] + b[1]) / 2,
@@ -136,7 +136,13 @@ for (const { a, b, half, rise } of BRIDGES) {
     feather: rise > 3 ? 11 : 5,
     reach: len / 2 + half + ramp + 14,
     y: 0,
-    deck: { from: Math.max(1.2, getRawTerrainHeight(a[0] - ux * 12, a[1] - uz * 12)), to: Math.max(1.2, getRawTerrainHeight(b[0] + ux * 12, b[1] + uz * 12)), rise, ramp },
+    deck: {
+      from: ends?.[0] ?? Math.max(1.2, getRawTerrainHeight(a[0] - ux * 12, a[1] - uz * 12)),
+      to: ends?.[1] ?? Math.max(1.2, getRawTerrainHeight(b[0] + ux * 12, b[1] + uz * 12)),
+      rise,
+      ramp,
+      banked: ends !== null,
+    },
   });
 }
 
@@ -203,11 +209,11 @@ export function levelPads(x: number, z: number, h: number): number {
     const oz = lz - p.halfWid;
     let y = p.y;
     if (p.deck) {
-      const { from, to, rise, ramp } = p.deck;
+      const { from, to, rise, ramp, banked } = p.deck;
       const along = dx * p.cosA + dz * p.sinA;
       const half = p.halfLen - (rise > 0 ? ramp : 4);
       const u = Math.min(1, Math.max(0, along / (half * 2) + 0.5));
-      const t = Math.min(1, Math.max(0, (half - lx + ramp) / (ramp * 2)));
+      const t = Math.min(1, Math.max(0, banked ? (half - lx) / half : (half - lx + ramp) / (ramp * 2)));
       y = from + (to - from) * u + rise * t * t * (3 - 2 * t);
       // Past the ends the deck hands over to the land
       if (lx > half) y = h + (y - h) * Math.max(0, 1 - (lx - half) / (p.halfLen - half));
