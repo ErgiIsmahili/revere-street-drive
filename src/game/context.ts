@@ -4,6 +4,7 @@ import type { DrivingAudio } from './audio';
 import type { CarController } from './carController';
 import type { CityWorld, TimeOfDay } from './cityBuilder';
 import type { mountGps } from './gps';
+import type { Hud } from './hud';
 import type { InputManager } from './inputManager';
 import type { NpcSystem } from './npcs';
 import type { OtherPlayers } from './otherPlayers';
@@ -56,6 +57,7 @@ export interface GameContext {
   readonly room: RoomClient;
   readonly others: OtherPlayers;
   readonly phone: Phone;
+  readonly hud: Hud;
   readonly dots: MapDots;
   readonly sky: Sky;
   readonly touch: boolean;

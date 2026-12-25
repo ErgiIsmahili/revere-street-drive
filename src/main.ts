@@ -48,6 +48,7 @@ import { loadCoastalHdri } from './game/externalModels';
 import { type Feature, type Focus, type GameContext, MapDots } from './game/context';
 import { ProfileStore } from './game/profile';
 import { Phone } from './game/phone';
+import { Hud } from './game/hud';
 import { mountIntro } from './game/intro';
 import { mountOtherPlayers } from './game/otherPlayers';
 import { mountRiders } from './game/riders';
@@ -1284,6 +1285,7 @@ async function bootstrap(): Promise<void> {
 
   const focus: Focus = { x: startStop.x, y: car.y, z: startStop.z, heading: startStop.heading, on: 'car' };
   const phone = new Phone();
+  const hud = new Hud();
   /** What the parts of the game below share. Each gets it before the ones after it are there, and uses them later. */
   const ctx = {
     scene,
@@ -1300,6 +1302,7 @@ async function bootstrap(): Promise<void> {
     gps,
     profile,
     phone,
+    hud,
     dots,
     sky: {
       get time() {
@@ -1343,6 +1346,7 @@ async function bootstrap(): Promise<void> {
     topbar.classList.remove('hidden');
     bottomHud.classList.remove('hidden');
     phone.setButtonVisible(true);
+    hud.setVisible(true);
     showToast(
       isLightMode()
         ? 'Light mode: the last visit ran out of memory. Pick a Graphics Quality in Garage to go back.'
@@ -1468,7 +1472,7 @@ async function bootstrap(): Promise<void> {
       districtEl.textContent = getDistrictName(pose.x, pose.z);
     },
     setHudVisible: (visible: boolean) => {
-      for (const id of ['hud-topbar', 'hud-bottom', 'touch-controls', 'toast-banner', 'gps-banner', 'btn-autopilot']) {
+      for (const id of ['hud-topbar', 'hud-bottom', 'touch-controls', 'toast-banner', 'gps-banner', 'btn-autopilot', 'btn-phone', 'hud-side', 'hud-cards']) {
         const el = document.getElementById(id);
         if (el) {
           el.style.visibility = visible ? '' : 'hidden';

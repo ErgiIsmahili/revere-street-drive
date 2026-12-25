@@ -253,8 +253,10 @@
   }
 }
 @media (max-height: 520px) {
+  /* The Autopilot button is in the middle */
   .phone-button {
     bottom: max(12px, env(safe-area-inset-bottom));
+    left: calc(156px + env(safe-area-inset-left));
     width: 44px;
     height: 44px;
   }
