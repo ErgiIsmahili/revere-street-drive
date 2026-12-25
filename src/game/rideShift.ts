@@ -3,7 +3,7 @@ import { PASSING } from '../data/rideStories';
 import { getCoastXAtZ } from '../data/revereCity';
 import { vehicleInfo } from '../data/vehicles';
 import type { GpsPlace } from './gpsGuide';
-import { RideParty } from './rideParty';
+import { RideParty, type Seat } from './rideParty';
 import { fareFor, roomIn, type RideRequest, type RideRequests, type RideStop } from './rideRequests';
 import { RideTalk, type Outside, type RideMood } from './rideTalk';
 
@@ -25,8 +25,8 @@ export interface DriverNow extends Outside {
   vehicle: string;
   /** Meters between the player and the car. */
   off: number;
-  /** Seats taken by friends who ride along. */
-  friends: readonly number[];
+  /** How many friends ride along. */
+  friends: number;
   autopilot: boolean;
   /** Pedals or steering are in use. */
   hands: boolean;
@@ -46,6 +46,8 @@ export interface RideGame {
   stopGoing(place: GpsPlace): void;
   /** Whether nobody can stand at this spot. */
   blocked(x: number, z: number): boolean;
+  /** Keeps seats for so many passengers, in place of the ones kept before. Fewer when there are no more. */
+  seats(people: number): readonly Seat[];
   /** Whoever the player looks like, so that no passenger does. */
   player(): string;
   /** `gift` is what a written ride pays instead of a fare. */
@@ -213,9 +215,9 @@ export class RideShift {
     else if (!this.guided) this.rest();
   }
 
-  /** Puts a written ride on offer, for as long as it takes. False while there is another. */
+  /** Puts a written ride on offer, for as long as it takes. False while there is another, or no seat. */
   public guide(ride: RideRequest, guided: Guided): boolean {
-    if (this.busy || this.guided) return false;
+    if (this.busy || this.guided || this.room() < ride.party.length) return false;
     ride.rate = vehicleInfo(this.now.vehicle)?.fare ?? 1;
     ride.fare = fareFor(ride.length, ride.rate);
     this.guided = guided;
@@ -281,7 +283,6 @@ export class RideShift {
     if (this.stage === 'looking') this.looking(dt);
     else if (this.stage === 'offer') this.offered(dt);
     else if (this.busy && !this.lost(dt)) {
-      this.swapped();
       if (this.stage === 'pickup') this.pickup(dt);
       else this.riding(dt);
     }
@@ -307,7 +308,7 @@ export class RideShift {
 
   /** How many people the vehicle can take right now. */
   private room(): number {
-    return roomIn(vehicleInfo(this.now.vehicle), this.now.friends.length);
+    return roomIn(vehicleInfo(this.now.vehicle), this.now.friends);
   }
 
   private canDrive(): boolean {
@@ -352,14 +353,18 @@ export class RideShift {
 
   // ------------------------------------------------------------ under way
 
-  /** Another vehicle on the way: its seats, and its pay if that is less. */
-  private swapped(): void {
+  /** Seats in the vehicle, which may be another one than before, and its pay if that is less. False when they do not fit. */
+  private sit(): boolean {
     const { now, ride } = this;
-    if (now.vehicle === this.vehicle) return;
+    if (now.vehicle === this.vehicle) return true;
     this.vehicle = now.vehicle;
-    this.party!.sit(this.freeSeats());
-    const rate = vehicleInfo(now.vehicle)!.fare;
+    const { people } = this.party!;
+    const rate = vehicleInfo(now.vehicle)?.fare ?? 0;
+    const seats = rate > 0 ? this.game.seats(people.length) : [];
+    if (seats.length < people.length) return false;
+    this.party!.sit(seats);
     if (rate < ride!.rate) Object.assign(ride!, { rate, fare: fareFor(ride!.length, rate) });
+    return true;
   }
 
   private pickup(dt: number): void {
@@ -372,7 +377,7 @@ export class RideShift {
     const stopped = this.stopped(dt);
     const here = now.on === 'car' && stopped && party.away(now) < (this.still > WAITED ? FAR_REACH : REACH);
     if (here) {
-      if (party.board(dt, now, this.twoWheels()) > 0) this.game.sound('door');
+      if (party.board(dt, now) > 0) this.game.sound('door');
       if (party.allInside) this.setOut();
     } else {
       party.wait(dt, now);
@@ -391,15 +396,6 @@ export class RideShift {
     this.placed = true;
     this.facing = this.comingAlong(stop);
     return true;
-  }
-
-  private twoWheels(): boolean {
-    return vehicleInfo(this.now.vehicle)?.kind === 'motorcycle';
-  }
-
-  private freeSeats(): number[] {
-    const seats = vehicleInfo(this.now.vehicle)?.seats ?? 1;
-    return Array.from({ length: seats - 1 }, (_, i) => i + 1).filter((s) => !this.now.friends.includes(s));
   }
 
   /** Everybody is in. */
@@ -494,6 +490,7 @@ export class RideShift {
     this.party.leave(this.now, close?.curb ?? null, close?.goes);
     this.leaving = this.party;
     this.party = null;
+    this.game.seats(0);
   }
 
   private after(wait: number): void {
@@ -522,7 +519,7 @@ export class RideShift {
   private lost(dt: number): boolean {
     const { now, guided } = this;
     const { name, party } = this.ride!;
-    if (this.room() < party.length) {
+    if (!this.sit()) {
       this.end(party.length > 1 ? `Not enough seats for ${name} and friends.` : `No seat for ${name} in this one.`);
       return true;
     }

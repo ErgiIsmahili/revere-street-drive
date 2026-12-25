@@ -118,11 +118,11 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
   const teachDriving = () => {
     const { car } = ctx;
     const inCar = ctx.focus().on === 'car';
-    const seat = roomIn(vehicleInfo(car.getModelId())) > 0;
+    const seat = roomIn(vehicleInfo(car.getModelId()), ctx.others.along.passengers.size) > 0;
     const moved = Math.hypot(car.x - last.x, car.z - last.z);
     if (inCar && moved < 3) driven += moved;
     last = { x: car.x, z: car.z };
-    setText(text, !inCar ? say.car : seat ? say.gas : 'This one has no seat for her. Get your car.');
+    setText(text, !inCar ? say.car : seat ? say.gas : 'There is no seat for her in this one.');
     if (driven > FIRST_METERS && since > 1.5 && seat && inCar) ask();
   };
 

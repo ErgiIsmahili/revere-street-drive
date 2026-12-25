@@ -35,6 +35,13 @@ export interface CarSpot extends Spot {
   heading: number;
 }
 
+/** A seat in the vehicle, and where somebody stands to get into it: meters behind its middle, and out to the side. */
+export interface Seat {
+  seat: number;
+  back: number;
+  side: number;
+}
+
 /** Whether nobody can stand here, or walk from here into the street. */
 export type Blocked = (x: number, z: number) => boolean;
 
@@ -47,8 +54,6 @@ const HURRY_FROM = 3.5;
 const AHEAD = 8;
 /** People in a group stand this far apart (m). */
 const ELBOW_ROOM = 0.85;
-/** From the middle of the car to someone at its door (m). */
-const AT_DOOR = 1.3;
 /** One gets out after the other (s). */
 const ONE_BY_ONE = 0.45;
 /** They are out of sight this far down the sidewalk (m). */
@@ -57,11 +62,9 @@ const WALK_OFF = 45;
 const PAST_PARKED = 2.5;
 const SIDEWALK = -0.65;
 
-/** Which doors people use: front, then back (m behind the middle of the car). */
-const doorOf = (seat: number) => (seat === 1 ? -0.35 : 0.75 + ((seat >> 1) - 1) * 0.35);
-
 export class RideParty {
   public readonly people: RidePerson[];
+  private seats: readonly Seat[] = [];
   /** Where each waits, and where they step out between the parked cars. */
   private spots: CarSpot[] = [];
   private outs: Spot[] = [];
@@ -121,9 +124,10 @@ export class RideParty {
     return this.people.every((p) => p.state === 'gone');
   }
 
-  /** Gives everybody a seat, in the order they asked. */
-  public sit(seats: readonly number[]): void {
-    this.people.forEach((p, i) => (p.seat = seats[i] ?? 0));
+  /** Gives everybody a seat. */
+  public sit(seats: readonly Seat[]): void {
+    this.seats = seats;
+    this.people.forEach((p, i) => (p.seat = seats[i].seat));
   }
 
   /** At the curb, or back there if the car drove on. They look at the car once it is close. */
@@ -139,11 +143,11 @@ export class RideParty {
   }
 
   /** Everybody still outside walks to the car. Says how many got in just now. */
-  public board(dt: number, car: CarSpot, twoWheels: boolean): number {
+  public board(dt: number, car: CarSpot): number {
     let got = 0;
     this.people.forEach((p, i) => {
       if (p.state === 'inside') return;
-      const door = this.door(p, car, twoWheels);
+      const door = this.door(p, car, this.seats[i]);
       if (p.state !== 'coming') this.around[i] = !this.clear(p, door);
       p.state = 'coming';
       if (this.around[i]) this.around[i] = this.walk(p, this.outs[i], dt);
@@ -162,12 +166,11 @@ export class RideParty {
   }
 
   /** Beside the car, on the side the person is already on. */
-  private door(p: RidePerson, car: CarSpot, twoWheels: boolean): Spot {
+  private door(p: RidePerson, car: CarSpot, { back, side }: Seat): Spot {
     const [fx, fz] = [Math.sin(car.heading), -Math.cos(car.heading)];
     const right = (p.x - car.x) * -fz + (p.z - car.z) * fx;
-    const side = (twoWheels ? 0.6 : AT_DOOR) * (right < 0 ? -1 : 1);
-    const back = twoWheels ? 0.4 : doorOf(p.seat);
-    return { x: car.x - fz * side - fx * back, z: car.z + fx * side - fz * back };
+    const out = right < 0 ? -side : side;
+    return { x: car.x - fz * out - fx * back, z: car.z + fx * out - fz * back };
   }
 
   /**
@@ -185,7 +188,7 @@ export class RideParty {
       const side = (ahead: number, out = 0) => curbSide(curb, lane, past + ahead, out);
       let gap = 1;
       while (gap < 9 && this.blocked(side(gap).x, side(gap).z)) gap += 0.8;
-      const around = this.clear(from(0, AT_DOOR), side(gap)) ? [] : [side(gap, PAST_PARKED)];
+      const around = this.clear(from(0, this.seats[0]?.side ?? 1), side(gap)) ? [] : [side(gap, PAST_PARKED)];
       path = (extra) => [...around, side(gap), side(gap + 1.5, SIDEWALK), side(gap + extra + WALK_OFF, SIDEWALK)];
     }
     this.stays = way !== undefined;
@@ -195,7 +198,8 @@ export class RideParty {
       this.delays[i] = 0;
       if (p.state !== 'inside') p.state = 'leaving';
       else {
-        Object.assign(p, from(-doorOf(p.seat), AT_DOOR), { heading: car.heading + Math.PI / 2 });
+        const { back, side } = this.seats[i];
+        Object.assign(p, from(-back, side), { heading: car.heading + Math.PI / 2 });
         this.delays[i] = order++ * ONE_BY_ONE;
       }
     });
