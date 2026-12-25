@@ -1638,6 +1638,7 @@ async function bootstrap(): Promise<void> {
     arcMeterFrame.active = false;
     let hoopsShown: HoopsHudState | null = null;
     let tennisShown: TennisHudState | null = null;
+    car.occupied = !player.active && !aboard && !world.blueLine.isRiding;
     if (world.blueLine.isRiding || aboard) {
       car.update(dt, elapsed, idleDriveInputs, world.collider, null);
       tennisHud.classList.add('hidden');

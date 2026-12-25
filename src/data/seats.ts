@@ -121,5 +121,5 @@ export const CAR_SEATS: Partial<Record<CarModelId, CarSeats>> = {
 
 export const BIKE_SEATS: Partial<Record<CarModelId, BikeSeats>> = {
   motorcycle: { saddle: [0, 1.03, 0.27], pillion: [0, 1.17, 0.62], grip: [0.41, 1.195, -0.41], peg: [0.2, 0.42, 0.28], pillionPeg: [0.2, 0.62, 0.55] },
-  bicycle: { saddle: [0, 1.15, 0.36], grip: [0.21, 1.155, -0.405], peg: [0.13, 0.4, 0.06] },
+  bicycle: { saddle: [0, 0.9, 0.375], grip: [0.333, 1.027, -0.033], peg: [0.138, 0.313, 0.09] },
 };
