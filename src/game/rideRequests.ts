@@ -133,7 +133,7 @@ export class RideRequests {
     if (!to || to.name === from.name) return null;
     const lane = lanePast(from.curb, there.to);
     const way = streets.trip({ x: from.x, z: from.z, heading: lane }, to);
-    if (!way || way.length < trip.least || way.length > trip.most * Math.min(1.5, wider) || there.length + way.length > WHOLE * wider) return null;
+    if (!way || way.length < trip.least || way.length > trip.most * Math.min(1.2, wider) || there.length + way.length > WHOLE * Math.min(1.5, wider)) return null;
     // Not somewhere across a divided road that takes a tour of the city to reach
     if (way.length > apart(from, to) * 2.4 * wider) return null;
     if (Math.cos(way.from - lane) < 0 && random() < 0.9 / wider) return null;

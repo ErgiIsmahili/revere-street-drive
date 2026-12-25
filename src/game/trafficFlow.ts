@@ -68,6 +68,8 @@ export interface TrafficCar {
   aside: number;
   asideFor: number;
   asideDone: number;
+  /** It stands because a player is in its way. */
+  forPlayer: boolean;
   /** Seconds since it last moved, while nothing but another car or a player keeps it from going, and who that is. */
   stuck: number;
   blocker: Someone | TrafficCar | null;
@@ -116,7 +118,9 @@ const FADE = 24;
 const STEP = 1.5;
 const FAR = 40;
 /** Cars this close may be about to come together (m). */
-const BESIDE = 16;
+const BESIDE = 24;
+/** How many seconds ahead they look for a player who comes up from behind. */
+const SOON = 3;
 
 /** Whether the player could see a car at a place right now. */
 export type Sees = (x: number, y: number, z: number) => boolean;
@@ -232,7 +236,7 @@ export class TrafficFlow {
       if (!arrived && d < this.shown - FADE && this.sees(x, getTerrainHeight(x, z), z)) continue;
       if (this.isTaken(x, z, others)) continue;
       const c = this.spare.pop() ?? newCar();
-      Object.assign(c, isBus(round, group) ? BUS : CAR, { round, group, number, leg, s, v, late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, driven: 0, steer: 0, dip: 0, gas: 0, braking: v < 0.5, look: chance(round.id, group * 4 + number, 7) });
+      Object.assign(c, isBus(round, group) ? BUS : CAR, { round, group, number, leg, s, v, late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, forPlayer: false, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, driven: 0, steer: 0, dip: 0, gas: 0, braking: v < 0.5, look: chance(round.id, group * 4 + number, 7) });
       Object.assign(c.plan, this.spot);
       this.place(c, 0);
       if (arrived && !this.couldStop(c, others)) {
@@ -281,8 +285,9 @@ export class TrafficFlow {
   private drive(c: TrafficCar, dt: number): void {
     const { plan } = c;
     whereIs(c.round, c.group, c.number, this.clock, plan.leg, plan);
-    // At a few corners the plan has two groups at once, and whoever has to give way waits
-    if (!c.late && plan.leg.gives === 2 && c.leave !== plan.leg && plan.leg.hop.gate - plan.s < (plan.v * plan.v) / 5 + 1) {
+    // The plan knows nothing of players, and at a few corners it has two groups at once. Whoever has to give way waits
+    const { gives } = plan.leg;
+    if (!c.late && gives > 0 && c.leave !== plan.leg && plan.leg.hop.gate - plan.s < (plan.v * plan.v) / 5 + 1 && (gives === 2 || this.somebodyComes(c))) {
       if (this.isFree(c)) c.leave = plan.leg;
       else c.late = true;
     }
@@ -303,6 +308,12 @@ export class TrafficFlow {
       c.leave = c.s > c.leg.hop.gate ? c.leg : null;
     }
     this.improvise(c, dt);
+  }
+
+  /** Whether a player drives near a corner where this car gives way. */
+  private somebodyComes(c: TrafficCar): boolean {
+    for (const o of this.strangers) if (o.speed > 2 && isNear(o, c, 30 + o.speed * 3)) return true;
+    return false;
   }
 
   /** Whether anything the plan does not know of is close enough to matter. */
@@ -330,34 +341,47 @@ export class TrafficFlow {
     const cars = c.bold > 0 ? NOBODY : all ? this.cars : this.lateOnes;
     for (let i = 0; i < this.strangers.length; i++) this.inTheWay(c, this.strangers[i], this.strangers[i].speed, reach, true);
     for (let i = 0; i < cars.length; i++) if (cars[i] !== c) this.inTheWay(c, cars[i], cars[i].v, reach, false);
-    if (c.late) for (let i = 0; i < cars.length; i++) if (cars[i] !== c && isNear(cars[i], c, BESIDE)) this.fallIn(c, cars[i]);
+    for (let i = 0; i < this.strangers.length; i++) if (this.strangers[i].speed > 1.5 && isNear(this.strangers[i], c, BESIDE + this.strangers[i].speed * SOON)) this.fallIn(c, this.strangers[i], this.strangers[i].speed);
+    if (c.late) for (let i = 0; i < cars.length; i++) if (cars[i] !== c && isNear(cars[i], c, BESIDE)) this.fallIn(c, cars[i], cars[i].v);
   }
 
   /**
-   * Two cars side by side whose lanes come together or swap places further on: whoever has less far to go there is
-   * first, and the other falls in behind.
+   * Somebody who goes the same way, and whose lane comes together or changes places with this one further on:
+   * whoever gets there first goes first, and the other falls in behind.
    */
-  private fallIn(c: TrafficCar, o: TrafficCar): void {
-    if (this.what === o || o.fx * c.fx + o.fz * c.fz < 0.7 || Math.abs(o.y - c.y) > 3) return;
-    if (o.leg.way === c.leg.way && o.leg.inLane === c.leg.inLane) return;
+  private fallIn(c: TrafficCar, o: Someone | TrafficCar, speed: number): void {
+    const fx = Math.sin(o.heading);
+    const fz = -Math.cos(o.heading);
+    if (this.what === o || fx * c.fx + fz * c.fz < 0.7 || Math.abs(o.y - c.y) > 3) return;
+    const car = 'round' in o ? o : null;
+    if (car && car.leg.way === c.leg.way && car.leg.inLane === c.leg.inLane) return;
     const { px, pz, q } = this;
     const n = Math.min(this.points, Math.floor(BESIDE / STEP));
-    let [mine, theirs] = [n, n];
-    for (let k = 0; k < n && mine === n; k++) {
-      pointAt(o.leg, o.s + k * STEP, 0, q);
+    let mine = n;
+    let theirs = 0;
+    for (const far = Math.max(BESIDE, speed * SOON); theirs < far && mine === n; theirs += STEP) {
+      if (car) pointAt(car.leg, car.s + theirs, 0, q);
+      else {
+        q.x = o.x + fx * theirs;
+        q.z = o.z + fz * theirs;
+      }
       for (let i = 0; i < n; i++) {
         if (Math.abs(px[i] - q.x) + Math.abs(pz[i] - q.z) > 3 || Math.hypot(px[i] - q.x, pz[i] - q.z) > c.wide + o.wide) continue;
-        [mine, theirs] = [i, k];
+        mine = i;
+        theirs -= STEP;
         break;
       }
     }
     if (mine === n) return;
-    const ahead = NOSE + (mine - theirs) * STEP;
-    if (ahead < 0 || (ahead < 0.8 && c.round.id < o.round.id)) return;
-    const room = Math.max(0.05, ahead - NOSE - o.long);
+    const ahead = NOSE + mine * STEP - theirs;
+    if (ahead < 0) {
+      // They come from further back. Are they there sooner all the same?
+      if (car || theirs / speed > (NOSE + mine * STEP) / Math.max(4, c.v) + 0.7) return;
+    } else if (car && ahead < 0.8 && c.round.id < car.round.id) return;
+    const room = Math.max(0.05, ahead < 0 ? mine * STEP - 1 : ahead - NOSE - o.long);
     if (room >= this.room) return;
     this.room = room;
-    this.lead = o.v;
+    this.lead = ahead < 0 ? 0 : speed;
     this.what = o;
   }
 
@@ -433,6 +457,7 @@ export class TrafficFlow {
     // A little more room behind a player, to be able to drive around
     if (this.what && !('round' in this.what)) room -= 0.6;
     c.blocker = blocked ? this.what : null;
+    c.forPlayer = c.blocker !== null && !('round' in c.blocker);
     let toGate = c.leg.hop.gate - c.s;
     let waits = toGate > -0.5 && c.leave !== c.leg && this.hasToWait(c, c.leg, toGate, dt);
     if (!waits && toGate < 1) {
@@ -623,6 +648,10 @@ export class TrafficFlow {
         else pointAt(spot.leg, spot.s - o.back * 2, 0, q);
         if (Math.hypot(p.x - q.x, p.z - q.z) < 3.9) return false;
       }
+      for (const o of this.strangers) {
+        if (o.speed < 1.5 || t > 4 || Math.abs(o.y - c.y) > 3) continue;
+        if (Math.hypot(p.x - o.x - Math.sin(o.heading) * o.speed * t, p.z - o.z + Math.cos(o.heading) * o.speed * t) < 4.6) return false;
+      }
     }
     return true;
   }
@@ -692,6 +721,6 @@ function newCar(): TrafficCar {
   return {
     ...CAR, x: 0, y: 0, z: 0, heading: 0, currentSpeed: 0, pitch: 0, roll: 0, look: 0, gas: 0, driven: 0, steer: 0, dip: 0, braking: false, blinker: 0, shown: 0,
     round: null as unknown as Round, group: 0, number: 0, plan: { leg: null as unknown as Leg, s: 0, v: 0 }, leg: null as unknown as Leg, s: 0, v: 0,
-    late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, allowed: false, fx: 0, fz: 0,
+    late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, forPlayer: false, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, allowed: false, fx: 0, fz: 0,
   };
 }

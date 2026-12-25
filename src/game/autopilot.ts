@@ -38,8 +38,17 @@ export const AUTOPILOT = {
 
 /** Half the car's length (m), so that it is the bumper that stops at the line. */
 const NOSE = 2.4;
+/** And half its width, with a hand to spare. */
+const HALF_WIDTH = 1.1;
 const SPACING = 3;
 const BEHIND = 15;
+/** Seconds until it goes round a car that stands in front: one that waits for us, and one that has its own reasons. */
+const FACE_OFF = 2.2;
+const PATIENCE = 14;
+/** How far it goes to the left or right for that, and for how long it stays there (m). */
+const LEFT = -3.2;
+const RIGHT = 3;
+const ROUND = 19;
 const MAX_POINTS = 72;
 
 export interface PilotCar {
@@ -56,6 +65,8 @@ export interface OtherCar {
   heading: number;
   currentSpeed: number;
   radius: number;
+  /** It stands because a player is in its way. */
+  forPlayer: boolean;
 }
 
 export interface PilotWorld {
@@ -252,12 +263,27 @@ export class Autopilot {
     }
     this.holding = holding;
 
+    // Pulling out from the curb: let those who come from behind pass first
+    if (least > 1.6 && v < 4 && !inLot && this.aside === 0 && this.someoneBehind(world.cars, car, headingOf(x[at + 1] - x[at], z[at + 1] - z[at]), x[at], z[at])) {
+      limit = 0;
+      this.doing = 'traffic';
+    }
+
     // --- The car in front, and anyone in the way
-    let blocked = false;
+    let blocked: OtherCar | null = null;
     for (let j = 0; j < world.cars.length; j++) {
       const o = world.cars[j];
       if (Math.abs(o.x - car.x) > 90 || Math.abs(o.z - car.z) > 90) continue;
       const { long, wide } = carSize(o.radius);
+      // Right in front of the bumper, wherever the line goes
+      const near = this.inFront(o, long, wide, car);
+      if (near < (v * v) / (2 * A.hardBrake) + 1.2) {
+        limit = Math.min(limit, Math.sqrt(2 * A.hardBrake * Math.max(0, near - 0.8)));
+        plan.brake = A.hardBrake;
+        this.doing = 'traffic';
+        if (o.currentSpeed < 0.5) blocked = o;
+        continue;
+      }
       const spot = this.onLine(o.x, o.z, at, n);
       if (spot) {
         // A car standing across the lane takes up more of it than one going the same way
@@ -275,7 +301,7 @@ export class Autopilot {
             this.doing = 'traffic';
             if (gap < 9 || v - lead > 6) plan.brake = A.hardBrake;
           }
-          if (gap < 7 && o.currentSpeed < 0.5) blocked = true;
+          if (gap < 7 && o.currentSpeed < 0.5) blocked = o;
           continue;
         }
       }
@@ -316,10 +342,16 @@ export class Autopilot {
     }
     // Traffic stops for the player, so two cars can end up waiting for each other: go round it
     this.blockedFor = blocked && v < 0.6 && !redNear ? this.blockedFor + dt : Math.max(0, this.blockedFor - dt * 2);
-    if (this.blockedFor > 2.6) {
-      this.blockedFor = 0;
-      this.aside = this.aside < 0 ? 3 : -3.2;
-      this.asideUntil = this.driven + 19;
+    if (blocked && this.blockedFor > (blocked.forPlayer ? FACE_OFF : PATIENCE)) {
+      this.blockedFor -= 0.8; // and look again a little later
+      const side = [LEFT, RIGHT].find((s) => s !== this.aside && this.isClear(world.cars, car, s, here, at, n));
+      if (side !== undefined) {
+        this.blockedFor = 0;
+        this.aside = side;
+        this.asideUntil = this.driven + ROUND;
+        // Too close to swing out: back up a little first
+        if (!this.touchesBehind(world.cars, car)) this.backing = 1.5;
+      }
     }
     if (this.aside !== 0) limit = Math.min(limit, 5.5);
 
@@ -364,6 +396,58 @@ export class Autopilot {
     plan.speed = limit;
   }
 
+  /** Meters from the front bumper to a car, along the bend the car is in. Infinity if it is not in the way. */
+  private inFront(o: OtherCar, long: number, wide: number, car: PilotCar): number {
+    const [ux, uz] = [Math.sin(car.heading), -Math.cos(car.heading)];
+    const [dx, dz] = [o.x - car.x, o.z - car.z];
+    const ahead = dx * ux + dz * uz;
+    if (ahead < 1 || ahead > 24) return Infinity;
+    const [across, inline] = [Math.abs(Math.sin(o.heading - car.heading)), Math.abs(Math.cos(o.heading - car.heading))];
+    const bend = this.plan.yaw / Math.max(1.2, car.speed);
+    const right = dz * ux - dx * uz - Math.max(-ahead, Math.min(ahead, (bend * ahead * ahead) / 2));
+    if (Math.abs(right) > across * long + inline * wide + HALF_WIDTH) return Infinity;
+    return ahead - NOSE - inline * long - across * wide;
+  }
+
+  /** Whether a car comes from behind along the street, which starts at x, z here and goes that way. */
+  private someoneBehind(cars: ArrayLike<OtherCar>, car: PilotCar, heading: number, x: number, z: number): boolean {
+    const [ux, uz] = [Math.sin(heading), -Math.cos(heading)];
+    for (let j = 0; j < cars.length; j++) {
+      const o = cars[j];
+      const back = (car.x - o.x) * ux + (car.z - o.z) * uz;
+      if (o.currentSpeed < 2 || back < -3 || back > 8 + o.currentSpeed * 3) continue;
+      if (Math.cos(o.heading - heading) > 0.7 && Math.abs((o.z - z) * ux - (o.x - x) * uz) < 2.2) return true;
+    }
+    return false;
+  }
+
+  /** Whether there is room to go round something on that side, and nobody comes the other way. */
+  private isClear(cars: ArrayLike<OtherCar>, car: PilotCar, side: number, here: number, at: number, n: number): boolean {
+    for (let j = 0; j < cars.length; j++) {
+      const o = cars[j];
+      if (Math.abs(o.x - car.x) > 70 || Math.abs(o.z - car.z) > 70) continue;
+      const spot = this.onLine(o.x, o.z, at, n);
+      if (!spot) continue;
+      const { long, wide } = carSize(o.radius);
+      const facing = Math.cos(o.heading - spot.heading);
+      const room = Math.abs(Math.sin(o.heading - spot.heading)) * long + Math.abs(facing) * wide + 1.2;
+      const gap = spot.s - here;
+      if (Math.abs(spot.side - side) < room && gap > -6 && gap < ROUND + (facing < 0 ? o.currentSpeed * 5 : 0)) return false;
+    }
+    return true;
+  }
+
+  /** Whether there is a car right behind. */
+  private touchesBehind(cars: ArrayLike<OtherCar>, car: PilotCar): boolean {
+    const [ux, uz] = [Math.sin(car.heading), -Math.cos(car.heading)];
+    for (let j = 0; j < cars.length; j++) {
+      const [dx, dz] = [cars[j].x - car.x, cars[j].z - car.z];
+      const back = -(dx * ux + dz * uz);
+      if (back > 1 && back < 10 && Math.abs(dz * ux - dx * uz) < 2.6) return true;
+    }
+    return false;
+  }
+
   private readonly spot = { s: 0, side: 0, heading: 0 };
 
   /** Where something is along the line ahead, and how far right of it. Null if it is not near the line. */
@@ -376,7 +460,7 @@ export class Autopilot {
       const ez = z[i + 1] - z[i];
       const l = Math.max(1e-3, Math.hypot(ex, ez));
       const t = ((px - x[i]) * ex + (pz - z[i]) * ez) / (l * l);
-      if (t < -0.02 || t > 1.02) continue;
+      if (t < -0.02 || t > (i === n - 2 ? 4 : 1.02)) continue; // right past the end counts too
       const side = ((px - x[i]) * -ez + (pz - z[i]) * ex) / l;
       if (Math.abs(side) >= least) continue;
       least = Math.abs(side);

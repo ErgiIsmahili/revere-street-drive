@@ -64,6 +64,14 @@ export function bump(
   const inLong = long + playerRadius - Math.abs(along);
   const inWide = wide + playerRadius - Math.abs(side);
   if (inLong <= 0 || inWide <= 0) return null;
+  if (inLong < playerRadius && inWide < playerRadius) {
+    // Past both its end and its side: only its corner can be touched
+    const [ex, ez] = [playerRadius - inLong, playerRadius - inWide];
+    const d = Math.max(1e-6, Math.hypot(ex, ez));
+    if (d >= playerRadius) return null;
+    const [l, w] = [((playerRadius - d) * ex * Math.sign(along)) / d, ((playerRadius - d) * ez * Math.sign(side)) / d];
+    return { x: fx * l - fz * w, z: fz * l + fx * w };
+  }
   if (inLong < inWide) {
     const push = inLong * (along < 0 ? -1 : 1);
     return { x: fx * push, z: fz * push };
