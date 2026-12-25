@@ -50,6 +50,8 @@ jobs:
         run: npm run verify:money
       - name: Games at the courts
         run: npm run verify:park
+      - name: Tennis
+        run: npm run verify:tennis
       - name: Build
         run: npm run build
       - uses: actions/upload-artifact@v4

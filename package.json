@@ -20,6 +20,7 @@
     "verify:rides": "node scripts/verify-rides.mjs",
     "verify:money": "node scripts/verify-money.mjs",
     "verify:park": "node scripts/verify-park.mjs",
+    "verify:tennis": "node scripts/verify-tennis.mjs",
     "verify:play": "python3 scripts/smoke.py",
     "profile": "python3 scripts/profile-game.py",
     "verify:visual": "python3 scripts/golden-check.py",
