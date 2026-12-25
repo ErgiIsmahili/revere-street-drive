@@ -25,7 +25,8 @@ export const RIM_HEIGHT = 3.05;
 export const BOARD_TO_RIM = 0.36;
 export const BALL_GRAVITY = 11.4;
 const RIM_TUBE = 0.018;
-const RIM_BOUNCE = 0.56;
+/** A lively double rim, as in every park: a miss hangs long enough for two people to fight over it. */
+const RIM_BOUNCE = 0.72;
 const BOARD = { above: 0.37, halfWidth: 0.94, halfHeight: 0.58 };
 const FLOOR = BALL_RADIUS - RIM_HEIGHT;
 const STEP = 1 / 240;
@@ -256,10 +257,30 @@ export function aimShot(r: Release, drops: boolean, random: () => number): Throw
   }
   const [near, far] = drops ? [0.03, 0.2] : r.timing === 'miss' ? [0.24, 0.42] : [0.13, 0.21];
   const wide = r.timing === 'miss' ? 0.34 : 0.16;
+  // Most misses should be worth jumping for, but a bad one may also drop straight off the rim, or never get there
+  const asksToHang = !drops && !(r.timing === 'miss' && random() < 0.22);
+  let best: Throw | null = null;
+  let longest = 0;
   for (let i = 0; i < 30; i++) {
     const depth = near + (far - near) * random();
     const thrown = to([r.late ? -depth : depth, (random() - 0.5) * wide, 0.05]);
-    if (goesIn(thrown) === drops) return thrown;
+    if (goesIn(thrown) !== drops) continue;
+    if (!asksToHang) return thrown;
+    const hang = hangOf(thrown);
+    if (hang > HANGS_S) return thrown;
+    if (!best || hang > longest) [best, longest] = [thrown, hang];
   }
-  return to(drops ? [0, 0, 0.02] : [0.6, 0, 0]);
+  return best ?? to(drops ? [0, 0, 0.02] : [0.6, 0, 0]);
+}
+
+/** A miss that takes at least this long from the rim until it is back at the height of the rim is a good one (s). */
+const HANGS_S = 0.66;
+
+/** Seconds from the first touch of the rim or the board until a missed ball has come down past the rim. */
+function hangOf(thrown: Throw): number {
+  const ball = new BallFlight(thrown);
+  while (!ball.touched && ball.t < LONGEST) ball.step();
+  const from = ball.t;
+  while (!(ball.falling && ball.up < 0) && ball.t < LONGEST) ball.step();
+  return ball.t - from;
 }

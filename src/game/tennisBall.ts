@@ -29,8 +29,12 @@ const FENCE_HEIGHT = 3;
 const MOST_LEGS = 16;
 /** How fast somebody steps up to a ball that they take early (m/s). */
 const STEP_UP = 6;
+/** The hardest smash (m/s). */
+const FASTEST = 27;
+/** With this much backspin or more, a ball all but stops where it lands: a drop shot. */
+const DIES = -1.8;
 
-export type ShotStyle = 'topspin' | 'slice' | 'lob';
+export type ShotStyle = 'topspin' | 'slice' | 'lob' | 'drop' | 'smash';
 
 export interface Ball {
   x: number;
@@ -165,8 +169,9 @@ export class Flight {
       }
       // Topspin kicks forward, slice skids. Once the point is over the ball loses its pace and comes to rest
       const spent = next.bounces > 1 || ending === 'net';
-      next.vy = Math.abs(next.vy) * (next.spin < 0 ? 0.64 : 0.74);
-      next.vx *= spent ? 0.68 : next.spin > 0 ? 1.03 : 0.92;
+      const dies = next.spin <= DIES;
+      next.vy = Math.abs(next.vy) * (dies ? 0.56 : next.spin < 0 ? 0.64 : 0.74);
+      next.vx *= spent ? 0.68 : dies ? 0.42 : next.spin > 0 ? 1.03 : 0.92;
       next.vz *= spent ? 0.68 : 0.94;
       next.spin *= 0.55;
       next.g = fallOf(next.spin);
@@ -263,11 +268,12 @@ export function landing(ball: Ball): { x: number; z: number; t: number } {
 }
 
 /** The longer a rally lasts, the faster the balls get, or two good players would never finish. */
-export const hurryIn = (rally: number): number => 1 + Math.min(0.5, 0.04 * Math.max(0, rally - 4));
+export const hurryIn = (rally: number): number => 1 + Math.min(0.4, 0.035 * Math.max(0, rally - 5));
 
 /**
- * Hits a ball that is at (x, y, z) so that it comes down at (toX, toZ). `power` is 0 to 1, `hurry` makes the ball so
- * many times faster.
+ * Hits a ball that is at (x, y, z) so that it comes down at (toX, toZ). `power` is 0 to 1 or a bit above, and between
+ * the two a ball from baseline to baseline takes twice as long: time that the other player has to get there. `hurry`
+ * makes the ball so many times faster.
  */
 export function aimBall(
   from: { x: number; y: number; z: number },
@@ -280,17 +286,25 @@ export function aimBall(
   const { x, y, z } = from;
   const dist = Math.hypot(toX - x, toZ - z);
   // Some 30% slower than in real life, so that a rally can be read
-  let speed = (serve ? 12.2 + power * 5.8 : 9.6 + power * 5.2) * hurry;
-  let spin = 1.15 + power * 1.05; // dips onto the court
+  let speed = (serve ? 12.2 + power * 6.6 : 8.2 + power * 9) * hurry;
+  let spin = 1.15 + Math.min(1, power) * 1.05; // dips onto the court
   if (style === 'slice') {
     speed *= 0.8;
-    spin = -(0.95 + power * 0.55); // floats, and stays low after the bounce
+    spin = -(0.95 + Math.min(1, power) * 0.55); // floats, and stays low after the bounce
+  } else if (style === 'drop') {
+    speed = 9.5;
+    spin = -2;
+  } else if (style === 'smash') {
+    speed = 17 + power * 5;
+    spin = 0.8;
   } else if (style === 'lob') {
     speed = Math.max(7.2, dist * 0.56);
     spin = 0.3;
   }
+  // No faster than the other device believes, see BALL_LIMITS in tennisMatch.ts
+  speed = Math.min(FASTEST, speed);
   const g = fallOf(spin);
-  let time = Math.max(0.55, dist / Math.max(6.2, speed));
+  let time = Math.max(style === 'smash' ? 0.3 : 0.55, dist / Math.max(6.2, speed));
   const riseFor = (t: number): number => (GROUND - y + 0.5 * g * t * t) / t;
   let vy = riseFor(time);
   if (style === 'lob' && vy < 8.6) {
@@ -300,7 +314,7 @@ export function aimBall(
   }
 
   // A shot that would catch the net gets more air under it, and still lands where it was aimed
-  if (!serve && style !== 'lob' && power > 0.2) {
+  if (!serve && style !== 'lob') {
     const share = Math.abs(x) / Math.max(1, Math.abs(toX - x));
     const overNet = (): number => y + vy * share * time - 0.5 * g * (share * time) ** 2;
     while (overNet() < NET_HEIGHT + 0.26 && time < 2.2) {
