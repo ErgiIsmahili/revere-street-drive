@@ -148,7 +148,7 @@ class Room implements RoomClient {
     if (this.state !== 'online' && this.state !== 'lost') return null;
     const time = here();
     // The same for a whole frame, and even from one to the next, so that whatever goes by it moves smoothly
-    return time - this.frame.real < 0.05 ? this.frame.room : this.clock.at(time);
+    return time - this.frame.real < 0.25 ? this.frame.room : this.clock.at(time);
   }
 
   public update(_dt: number, elapsed: number): void {

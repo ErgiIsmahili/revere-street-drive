@@ -172,7 +172,8 @@ export class Room extends DurableObject<Env> {
     const { due } = this.hub;
     if (due === null) return;
     const at = Math.max(due, now() + SOONEST) * 1000;
-    if (this.alarmAt !== null && this.alarmAt <= at) return;
+    // One that is long overdue went missing
+    if (this.alarmAt !== null && this.alarmAt <= at && this.alarmAt > Date.now() - 60_000) return;
     this.alarmAt = at;
     void quietly(() => this.ctx.storage.setAlarm(at, { allowUnconfirmed: true }));
   }

@@ -130,6 +130,15 @@ check('who may not come in', async () => {
   }
 });
 
+check('the address in a browser', async () => {
+  const w = world();
+  const { status, headers, body } = await w.cloud.fetch('https://revere-rooms.somebody.workers.dev/', {});
+  same([status, headers.get('Content-Type')], [200, 'text/html; charset=utf-8'], 'the page');
+  ok(body.includes('>https://revere-rooms.somebody.workers.dev</code>'), 'it does not show its address');
+  ok(body.includes(`Version ${worker.slice(15, 27)}<`), 'it does not show its version');
+  same((await w.cloud.fetch('http://"><script>x</script>/', {}).catch(() => ({ body: '' }))).body.includes('<script>x'), false, 'an address with something in it');
+});
+
 check('the game and the server are of different versions', async () => {
   const w = world();
   const newer = new World(worker.replace(/var PROTOCOL = \d+;/, 'var PROTOCOL = 99;'));

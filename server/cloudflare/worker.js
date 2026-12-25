@@ -1,4 +1,4 @@
-// Room server 2c3137437111
+// Room server d5ed702cdcf1
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject } from "cloudflare:workers";
@@ -479,7 +479,7 @@ var skyKeeper = (room) => {
 var ROOM_PARTS = [matchReferee, skyKeeper, emoteRelay];
 
 // server/frontPage.ts
-var VERSION = "2c3137437111";
+var VERSION = "d5ed702cdcf1";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
@@ -662,7 +662,7 @@ var Room = class extends DurableObject {
     const { due } = this.hub;
     if (due === null) return;
     const at = Math.max(due, now() + SOONEST) * 1e3;
-    if (this.alarmAt !== null && this.alarmAt <= at) return;
+    if (this.alarmAt !== null && this.alarmAt <= at && this.alarmAt > Date.now() - 6e4) return;
     this.alarmAt = at;
     void quietly(() => this.ctx.storage.setAlarm(at, { allowUnconfirmed: true }));
   }
