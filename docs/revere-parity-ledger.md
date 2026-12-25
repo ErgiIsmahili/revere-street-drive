@@ -377,6 +377,19 @@ street is left at street level.
 
 ---
 
+## Harry Della Russo Stadium's Block
+
+The stadium stood on one level rectangle that reached into the streets around it. A corner of it was cut off straight across Park
+Avenue, which left a step of 2.2 m there and a steep dip on Allston Street. Now `stadiumGround.json` gives the block its real ground
+(USGS 1 m lidar height map, public domain): the field at 4.2 m in its hollow, the tennis and basketball courts beside it at 5.7 m, Park
+Avenue climbing from 4.7 m to 6.5 m and Allston Street falling from 7.6 m to 5.7 m past it. It is laid out with `makeStrip`, without bridges.
+
+- The banks between the streets and the track are evened out over about 5 m. The survey shows a sharper edge there, which may be a wall.
+- Under the apartment building at the corner the survey has no real ground; it stands at the height of the street.
+- The same cut-off corner left small steps at about ten other courts and fields. The level pads now fade out all the way round.
+
+---
+
 ## Oak Island Railroad Crossing
 
 Bridge Street and Oak Island Road meet at the commuter rail at street level: the height map shows street and tracks both at 3.4 m, and
@@ -519,7 +532,6 @@ The locked record of 154 Bradstreet Ave was opened at the owner's request on 202
 
 ## Next `unverified` Queue
 
-- **Park Avenue at Allston Street**: the level pad of Harry Della Russo Stadium reaches into the street and leaves a step of 2.2 m across it at (-1784, 922), and a steep dip on Allston Street beside it.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---

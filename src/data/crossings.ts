@@ -14,6 +14,7 @@ import parkBridge from './parkBridge.json';
 import route16Bridge from './route16Bridge.json';
 import salemBridge from './salemBridge.json';
 import gibsonBridge from './gibsonBridge.json';
+import stadiumGround from './stadiumGround.json';
 import copelandNorth from './copelandNorth.json';
 import copelandSouth from './copelandSouth.json';
 
@@ -248,6 +249,8 @@ export const CROSSINGS: Crossing[] = [
   makeStrip('copeland-south', copelandSouth, false),
   makeStrip('copeland-north', copelandNorth, false),
   makeStrip('gibson-park', gibsonBridge, false),
+  // Finer ground alone: the field of Harry Della Russo Stadium lies in a hollow between its streets
+  makeStrip('stadium', stadiumGround, false),
 ];
 CROSSINGS[0].piers = [() => 321];
 export const crossing = (id: string): Crossing => CROSSINGS.find((c) => c.id === id)!;
