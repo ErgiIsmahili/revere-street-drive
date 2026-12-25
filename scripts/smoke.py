@@ -421,7 +421,10 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     # The next time they come back from across the city
     page.add_init_script("""{ const save = JSON.parse(localStorage.getItem('revere_player') || 'null');
       if (save) localStorage.setItem('revere_player', JSON.stringify({ ...save, spot: { x: -204, z: 1253, heading: 2.2 } })); }""")
+    # Models that are still on their way when the page closes are not found any more, which Safari's engine says out loud
+    before = len(errors)
     page.reload()
+    errors[before:] = [e for e in errors[before:] if "Couldn't load texture blob:" not in e]
     page.wait_for_function("document.getElementById('loading-overlay').dataset.place !== undefined || !window.revereLoading.hidesGame")
     check(page.locator(".flight-plan").count() == 1, "the loading screen draws the street where they left off", page.locator("#film-arrived").text_content() or "")
     check(page.locator("#film-arrived").text_content() == "Shirley Avenue", "and knows its name", page.locator("#film-arrived").text_content() or "")
