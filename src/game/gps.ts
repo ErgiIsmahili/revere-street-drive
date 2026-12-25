@@ -367,6 +367,8 @@ export function mountGps(deps: {
   const state = () => ({
     place: guide?.place?.name ?? null,
     left: Math.round(guide?.left ?? 0),
+    /** Meters to the next turn. */
+    toTurn: guide?.prompt()?.distance ?? Infinity,
     autopilot: pilot?.doing ?? null,
     turns: guide?.turns.map((t) => t.text) ?? [],
     open: isOpen(),

@@ -125,14 +125,13 @@ export class Passengers {
       w.look = 0.12;
       w.floor = world.getWalkSurfaceY(p.x, p.z, w.floor);
     }
-    const y = w.floor + (p.top - w.floor) * p.climbed;
-    w.root.position.set(p.x, w.root.position.y + (y - w.root.position.y) * Math.min(1, dt * 10), p.z);
+    w.root.position.set(p.x, w.root.position.y + (w.floor - w.root.position.y) * Math.min(1, dt * 10), p.z);
     w.root.rotation.y = -p.heading;
     // Far away nobody sees every step
     const every = far < 45 ? 1 : far < 85 ? 2 : 3;
     if ((this.frame + i) % every !== 0) return;
     w.beat += dt * every * 1.5;
-    const waves = (p.state === 'waiting' || p.climbed === 1) && p.pace === 0 && i % 3 === 0 && far < WAVES;
+    const waves = p.state === 'waiting' && p.pace === 0 && i % 3 === 0 && far < WAVES;
     w.actor.update({
       dt: dt * every,
       anim: p.pace > 2.4 ? 'jog' : p.pace > 0 ? 'walk' : 'idle',

@@ -347,29 +347,3 @@ export const GOODBYE: Lines = {
   'to home': ["This is me. The one with the porch light."],
   night: ["Get home safe. Or keep going, it's early."],
 };
-
-/**
- * The first ride, which shows new players around (src/game/tutorial.ts). Ruby sings at the beach tonight, and she
- * is late. She is made up, and so is the band.
- */
-export const FIRST_RIDE = {
-  rider: { name: 'Ruby', person: 'ped_f3' },
-  /** North of the station, which saves new players the way around the divided road in front of it. */
-  from: { name: 'Wonderland', x: 314.5, z: 420.2 },
-  food: { name: "Kelly's", x: 915.8, z: -386.7, says: 'Roast beef, extra napkins. Now we hurry.' },
-  show: { name: 'The show', x: 303.1, z: 1360.3, says: 'You made it. They were on their third drum solo.' },
-  hello: "I'm Ruby. I go on in four minutes.",
-  /** Seconds until then. The clock only counts down to a joke. */
-  showIn: 240,
-  /** What else she says, so many seconds after getting in, and after the food. */
-  afterHello: [
-    [7, "Kelly's first. I don't sing hungry."],
-    [26, "I'm always late. They print it on the poster."],
-  ],
-  afterFood: [
-    [9, 'If you hear a drum solo, that one is about me.'],
-    [42, 'I know four songs. They clap for all four.'],
-  ],
-  /** After the food as well, with the button or the key the player has. */
-  boost: { at: 22, touch: "That button says Boost. I'm just reading it.", keys: 'Shift is for boost. I read the manual.' },
-} as const;

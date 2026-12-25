@@ -50,8 +50,7 @@ export interface RideGame {
   seats(people: number): readonly Seat[];
   /** Whoever the player looks like, so that no passenger does. */
   player(): string;
-  /** `gift` is what a written ride pays instead of a fare. */
-  earn(fare: number, tip: number, gift: boolean): void;
+  earn(fare: number, tip: number): void;
   sound(which: 'ping' | 'door' | 'cash'): void;
   /** A few words from the app. */
   note(text: string): void;
@@ -61,23 +60,9 @@ export interface Receipt {
   name: string;
   fare: number;
   tip: number;
-  /** It was not a fare. */
-  gift: boolean;
   /** What the passenger said last. */
   goodbye: string;
 }
-
-/** A ride that was written rather than found. Nobody loses patience in it. */
-interface Guided {
-  hello: string;
-  goodbye: string;
-  /** Null pays the usual fare. */
-  pays: number | null;
-  /** Hears each step, for whoever shows the player around. */
-  hear: (step: GuideStep) => void;
-}
-/** 'accepted', 'aboard', the number of the stop just made, 'paid', or 'over' when it was given up. */
-export type GuideStep = 'accepted' | 'aboard' | 'paid' | 'over' | number;
 
 /** Seconds to answer a request, and before "Keep accepting rides" takes it. */
 export const ANSWER = 15;
@@ -113,19 +98,14 @@ export class RideShift {
   public stage: RideStage = 'offline';
   /** On offer or under way. */
   public ride: RideRequest | null = null;
-  /** Which stop comes next. */
-  public leg = 0;
   /** The way the car will come along to it, which says on what side of the street it is. */
   public facing = 0;
-  /** Seconds left to answer. Infinity when there is no hurry. */
+  /** Seconds left to answer. */
   public answer = 0;
   /** Takes every request by itself. */
   public keepGoing = false;
   /** Goes offline when this ride is over. */
   public lastOne = false;
-  public guided: Guided | null = null;
-  /** Was online before the written ride. */
-  private before = false;
   public receipt: Receipt | null = null;
   /** What a passenger is saying right now. */
   public line = '';
@@ -139,7 +119,7 @@ export class RideShift {
   private tries = 0;
   private ignored = 0;
   private lineLeft = 0;
-  /** The autopilot drives on by itself after each stop, until the player takes over. */
+  /** The autopilot drives on by itself after the pickup, until the player takes over. */
   private pilot = false;
   private wasPilot = false;
   /** The GPS has brought the car to the current stop. */
@@ -152,7 +132,6 @@ export class RideShift {
   private close = 0;
   private away = 0;
   private since = 0;
-  private pause = 0;
   // How the trip is going
   private byHand = 0;
   private byPilot = 0;
@@ -185,7 +164,7 @@ export class RideShift {
 
   /** The stop the driver is on the way to. */
   public get next(): RideStop | null {
-    return !this.ride || !this.busy ? null : this.stage === 'pickup' ? this.ride.from : this.ride.to[this.leg];
+    return !this.ride || !this.busy ? null : this.stage === 'pickup' ? this.ride.from : this.ride.to;
   }
 
   /** The car is close to the next stop, and only has to pull over. */
@@ -200,7 +179,7 @@ export class RideShift {
 
   /** What the ride pays, tip aside. */
   public get fare(): number {
-    return this.guided?.pays ?? this.ride?.fare ?? 0;
+    return this.ride?.fare ?? 0;
   }
 
   public goOnline(): void {
@@ -213,18 +192,7 @@ export class RideShift {
   /** At once, or after the ride under way. */
   public goOffline(): void {
     if (this.busy) this.lastOne = true;
-    else if (!this.guided) this.rest();
-  }
-
-  /** Puts a written ride on offer, for as long as it takes. False while there is another, or no seat. */
-  public guide(ride: RideRequest, guided: Guided): boolean {
-    if (this.busy || this.guided || this.room() < ride.party.length) return false;
-    ride.rate = vehicleInfo(this.now.vehicle)?.fare ?? 1;
-    ride.fare = fareFor(ride.length, ride.rate);
-    this.guided = guided;
-    this.before = this.stage !== 'offline';
-    this.offer(ride, Infinity);
-    return true;
+    else this.rest();
   }
 
   public accept(): void {
@@ -242,11 +210,10 @@ export class RideShift {
     this.vehicle = '';
     this.facing = this.comingAlong(from);
     this.party = new RideParty(party, from.curb, this.facing, this.game.blocked);
-    this.guided?.hear('accepted');
   }
 
   public pass(): void {
-    if (this.stage !== 'offer' || this.guided) return;
+    if (this.stage !== 'offer') return;
     this.ignored = 0;
     this.look(1.5 + this.random() * 2);
   }
@@ -259,10 +226,8 @@ export class RideShift {
   /** The player was moved somewhere else all at once. */
   public jumped(): void {
     if (this.stage === 'looking') this.wait = Math.max(this.wait, 2);
-    else if (this.stage === 'offer' && !this.guided) this.look(2);
-    else if (this.aboard || (this.stage === 'pickup' && !this.guided)) this.lose();
-    // A written ride waits where it is, as long as nobody is aboard
-    else this.placed = this.arrived = false;
+    else if (this.stage === 'offer') this.look(2);
+    else if (this.busy) this.lose();
   }
 
   /** The GPS says the car is there. */
@@ -324,19 +289,14 @@ export class RideShift {
     this.wait -= dt;
     if (this.wait > 0) return;
     const ride = this.requests.find(this.now, vehicleInfo(this.now.vehicle)!, this.room(), this.tries++, this.game.player());
-    if (ride) this.offer(ride, ANSWER);
-  }
-
-  private offer(ride: RideRequest, seconds: number): void {
+    if (!ride) return;
     this.stage = 'offer';
     this.ride = ride;
-    this.leg = 0;
-    this.answer = seconds;
+    this.answer = ANSWER;
     this.game.sound('ping');
   }
 
   private offered(dt: number): void {
-    if (this.guided) return;
     if (!this.canDrive() || this.room() < this.ride!.party.length) {
       this.look(2);
       return;
@@ -402,12 +362,10 @@ export class RideShift {
   /** Everybody is in. */
   private setOut(): void {
     this.stage = 'riding';
-    this.leg = 0;
-    this.since = this.byHand = this.byPilot = this.hits = this.remarks = this.fast = this.slid = this.pause = 0;
+    this.since = this.byHand = this.byPilot = this.hits = this.remarks = this.fast = this.slid = 0;
     this.sinceHit = this.sinceRemark = 0;
-    this.say(this.guided?.hello ?? this.talk.hello(this.ride!, this.now.vehicle, this.now));
-    this.headFor(this.ride!.to[0]);
-    this.guided?.hear('aboard');
+    this.say(this.talk.hello(this.ride!, this.now.vehicle, this.now));
+    this.headFor(this.ride!.to);
   }
 
   private headFor(stop: RideStop): void {
@@ -422,26 +380,14 @@ export class RideShift {
     const stop = this.next!;
     this.since += dt;
     this.sinceRemark += dt;
-    if (this.pause > 0) {
-      if ((this.pause -= dt) <= 0) this.headFor(stop);
-      return;
-    }
     this.watch(dt);
     this.comesClose(stop);
     const d = apart(now, stop);
     this.close = d < CIRCLE ? this.close + dt : 0;
-    if (this.stopped(dt) && now.on === 'car' && d < (this.close > CIRCLED ? CIRCLE : DROP_REACH)) this.atStop(stop);
-    else this.keepGoingTo(stop, dt);
-  }
-
-  private atStop(stop: RideStop): void {
-    this.game.stopGoing(stop);
-    if (this.leg < this.ride!.to.length - 1) {
-      if (stop.says) this.say(stop.says);
-      this.guided?.hear(this.leg++);
-      this.still = 0;
-      this.pause = 2.5;
-    } else this.finish();
+    if (this.stopped(dt) && now.on === 'car' && d < (this.close > CIRCLED ? CIRCLE : DROP_REACH)) {
+      this.game.stopGoing(stop);
+      this.finish();
+    } else this.keepGoingTo(stop, dt);
   }
 
   /** Standing still for a moment, not just turning around. */
@@ -453,7 +399,7 @@ export class RideShift {
   /** Sets the GPS again when the car went past its stop. Not when the player ended the route. */
   private keepGoingTo(stop: RideStop, dt: number): void {
     const { now } = this;
-    if (now.gps || now.on !== 'car' || (!this.arrived && !this.pilot && !this.guided) || apart(now, stop) < 50) this.strayed = 0;
+    if (now.gps || now.on !== 'car' || (!this.arrived && !this.pilot) || apart(now, stop) < 50) this.strayed = 0;
     else if ((this.strayed += dt) > 1.5) {
       this.arrived = false;
       this.strayed = 0;
@@ -464,52 +410,46 @@ export class RideShift {
   // ------------------------------------------------------------ the end of a ride
 
   private finish(): void {
-    const { ride, guided } = this;
-    const { fare } = this;
+    const { ride, fare } = this;
     const total = this.byHand + this.byPilot;
     const byHand = total > 1 ? this.byHand / total : 0;
     // Half again the time it takes at an easy pace costs half the tip, twice as long all of it
     const late = Math.min(1, Math.max(0, this.since / (20 + ride!.length / 10) - 1));
     const manners = Math.max(0, 1 - this.hits * 0.3 - late);
-    const tip = guided ? 0 : Math.round(fare * MONEY.ride.tip * byHand * manners);
+    const tip = Math.round(fare * MONEY.ride.tip * byHand * manners);
     const mood: RideMood = byHand < 0.5 ? 'autopilot' : this.hits > 1 ? 'rough' : late > 0.4 ? 'late' : this.hits || late > 0.1 ? 'fine' : 'great';
-    const gift = guided?.pays != null;
-    this.receipt = { name: ride!.name, fare, tip, gift, goodbye: guided?.goodbye ?? this.talk.goodbye(ride!, mood, this.now) };
+    this.receipt = { name: ride!.name, fare, tip, goodbye: this.talk.goodbye(ride!, mood, this.now) };
     this.line = '';
-    this.game.earn(fare, tip, gift);
+    this.game.earn(fare, tip);
     this.game.sound('cash');
-    this.letOut(ride!.to[this.leg]);
+    this.letOut(ride!.to);
     this.close = 0;
-    this.after(guided ? 20 : 4 + this.random() * 2);
-    guided?.hear('paid');
+    this.after(4 + this.random() * 2);
   }
 
   /** Everybody goes their own way. */
   private letOut(at: RideStop | null): void {
     if (!this.party) return;
     const close = at && apart(this.now, at) < 40 ? at : null;
-    this.party.leave(this.now, close?.curb ?? null, close?.goes);
+    this.party.leave(this.now, close?.curb ?? null);
     this.leaving = this.party;
     this.party = null;
     this.game.seats(0);
   }
 
   private after(wait: number): void {
-    this.guided = null;
     if (this.lastOne) this.rest();
     else this.look(wait);
   }
 
   /** The ride is off, without pay. */
   private end(why: string): void {
-    const { guided, next } = this;
+    const { next } = this;
     if (next) this.game.stopGoing(next);
     this.letOut(next);
     this.line = '';
     if (why) this.game.note(why);
-    if (guided && !this.before) this.lastOne = true;
     this.after(3 + this.random() * 2);
-    guided?.hear('over');
   }
 
   private lose(): void {
@@ -518,13 +458,12 @@ export class RideShift {
 
   /** Whether the ride is over because of something the player did instead. */
   private lost(dt: number): boolean {
-    const { now, guided } = this;
+    const { now } = this;
     const { name, party } = this.ride!;
     if (!this.sit()) {
       this.end(party.length > 1 ? `Not enough seats for ${name} and friends.` : `No seat for ${name} in this one.`);
       return true;
     }
-    if (guided) return false;
     this.away = now.on === 'car' ? 0 : this.away + dt;
     if (this.aboard && now.on === 'foot' && this.away > 5 && this.away - dt <= 5) this.remark('walk');
     // People who wait at the curb look at the clock too
@@ -538,14 +477,12 @@ export class RideShift {
 
   // ------------------------------------------------------------ talk
 
-  /** Puts words in the passenger's mouth. */
-  public say(text: string): void {
+  private say(text: string): void {
     this.line = text;
     this.lineLeft = SPOKEN;
   }
 
   private remark(...topics: string[]): void {
-    if (this.guided) return;
     const line = this.talk.remark(...topics);
     if (!line) return;
     this.say(line);

@@ -1,6 +1,3 @@
-/** One note of a tune: its pitch (60 is middle C), the beat it starts on, how many beats it lasts, and how loud it is, 0 to 1. */
-export type BarNote = readonly [pitch: number, at: number, beats: number, loud: number];
-
 export type RadioStation = 'off' | 'synthwave' | 'lofi' | 'beats';
 
 export const RADIO_LABELS: Record<RadioStation, string> = {
@@ -654,31 +651,6 @@ export class DrivingAudio {
   /** Winning something. */
   public playWin(): void {
     this.notes('triangle', [523.3, 659.3, 784, 1046.5], 0.11, 0.42, 0.09);
-  }
-
-  /** A few bars of music, with `beat` seconds to a beat. */
-  public playBars(notes: readonly BarNote[], beat: number): void {
-    if (!this.enabled || !this.ctx) return;
-    const start = this.ctx.currentTime + 0.05;
-    const warm = this.ctx.createBiquadFilter();
-    warm.type = 'lowpass';
-    warm.frequency.value = 1900;
-    warm.connect(this.ctx.destination);
-    for (const [pitch, at, beats, loud] of notes) {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const from = start + at * beat;
-      const to = from + beats * beat * 0.92;
-      osc.type = pitch < 50 ? 'triangle' : 'sawtooth';
-      osc.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
-      gain.gain.setValueAtTime(0.0001, from);
-      gain.gain.linearRampToValueAtTime(loud * 0.09, from + 0.02);
-      gain.gain.exponentialRampToValueAtTime(loud * 0.045, Math.max(from + 0.03, to - 0.05));
-      gain.gain.exponentialRampToValueAtTime(0.0001, to + 0.06);
-      osc.connect(gain).connect(warm);
-      osc.start(from);
-      osc.stop(to + 0.08);
-    }
   }
 
   /** Notes one after the other, `gap` seconds apart, each ringing for `ring` seconds. */

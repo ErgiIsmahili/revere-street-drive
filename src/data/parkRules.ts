@@ -9,9 +9,9 @@ export const PARK_RULES: Readonly<Record<Sport, { target: number; by: number; wo
   tennis: { target: 7, by: 2, words: 'Tiebreak to 7' },
 };
 
-/** Who has won with these points, 0 or 1, or null while the game is still on. */
-export function winnerWith(sport: Sport, [a, b]: Points): 0 | 1 | null {
-  const { target, by } = PARK_RULES[sport];
+/** Who has won with these points, 0 or 1, or null while the game is still on. Short games have another `target`. */
+export function winnerWith(sport: Sport, [a, b]: Points, target = PARK_RULES[sport].target): 0 | 1 | null {
+  const { by } = PARK_RULES[sport];
   if (Math.max(a, b) < target || Math.abs(a - b) < by) return null;
   return a > b ? 0 : 1;
 }

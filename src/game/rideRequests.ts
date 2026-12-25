@@ -5,7 +5,6 @@ import type { VehicleInfo } from '../data/vehicles';
 import type { LookChoice } from '../net/protocol';
 import { Curbs, lanePast, type Curb } from './curbs';
 import { shortStreetName, type GpsPlace } from './gpsGuide';
-import type { Spot } from './rideParty';
 import type { StreetSpot } from './streetNetwork';
 
 /**
@@ -16,15 +15,6 @@ import type { StreetSpot } from './streetNetwork';
 export interface RideStop extends GpsPlace {
   kind: PlaceKind;
   curb: Curb;
-  /** Rides that were written also say what is said on reaching it, and where people go from there. */
-  says?: string;
-  goes?: readonly Spot[];
-}
-
-/** A stop as somebody writes it down. */
-export interface WrittenStop extends GpsPlace {
-  says?: string;
-  goes?: readonly Spot[];
 }
 
 export interface RideRequest {
@@ -33,8 +23,7 @@ export interface RideRequest {
   /** Everybody who comes along, the one who asked first. */
   party: LookChoice[];
   from: RideStop;
-  /** Stops on the way, then the last one. */
-  to: RideStop[];
+  to: RideStop;
   /** Meters by road to them, and from there to the end. */
   away: number;
   length: number;
@@ -143,27 +132,7 @@ export class RideRequests {
     this.recent.push(from.name, to.name);
     if (this.recent.length > REMEMBERED) this.recent.splice(0, 2);
     const { name, party } = this.people(partySize(room, random()), avoid);
-    return { name, party, from, to: [to], away: there.length, length: way.length, rate: vehicle.fare, fare: fareFor(way.length, vehicle.fare) };
-  }
-
-  /** A ride with the people and places somebody wrote down. Null if a car cannot get there or stop there. */
-  public written(car: { x: number; z: number; heading: number }, who: { name: string } & LookChoice, stops: readonly WrittenStop[]): RideRequest | null {
-    const [from, ...to] = stops.map(({ name, x, z, says, goes }) => {
-      const stop = this.stopAt({ name, at: [x, z], kind: 'corner' });
-      return stop && { ...stop, says, goes };
-    });
-    const there = from && this.streets.trip(car, from);
-    if (!there || to.length === 0) return null;
-    let length = 0;
-    let last = { x: from.x, z: from.z, heading: lanePast(from.curb, there.to) };
-    for (const stop of to) {
-      const way = stop && this.streets.trip(last, stop);
-      if (!way) return null;
-      length += way.length;
-      last = { x: stop.x, z: stop.z, heading: way.to };
-    }
-    const { name, ...look } = who;
-    return { name, party: [look], from, to: to as RideStop[], away: there.length, length, rate: 0, fare: 0 };
+    return { name, party, from, to, away: there.length, length: way.length, rate: vehicle.fare, fare: fareFor(way.length, vehicle.fare) };
   }
 
   /** The way a car faces when it gets to a stop. */

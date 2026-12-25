@@ -1,188 +1,239 @@
+import '../styles/tutorial.css';
+import { FIRST_GAME } from '../data/firstGame';
 import { MONEY } from '../data/money';
-import { FIRST_RIDE } from '../data/rideStories';
-import { VEHICLES, vehicleInfo } from '../data/vehicles';
-import { BandstandShow, WAY_UP } from './bandstandShow';
+import { VEHICLES } from '../data/vehicles';
 import type { Feature, GameContext } from './context';
-import { dollars, h } from './dom';
+import { dollars, h, icon } from './dom';
 import { setText } from './frameSavers';
-import type { MidnightRide } from './midnightRide';
+import type { GpsPlace } from './gpsGuide';
 import { loadPerson } from './people';
+import type { ParkFeature } from './park';
+import type { Challenger } from './parkWords';
 import { openGarage } from './rideApp';
-import { RECEIPT } from './rideCard';
-import { roomIn } from './rideRequests';
+import { LANTERN } from './rideMarks';
 
 /** Driving this far is all there is to learn at first (m). */
 const FIRST_METERS = 25;
 /** Somebody who comes back is welcomed first (s). */
 const WELCOME = 4;
-/** Before the first stop they hear about the brakes this early (m). */
-const BRAKE_FROM = 75;
+/** The courts are in sight from here (m). */
+const IN_SIGHT = 80;
+/** Coming up to the first turns they hear how to take one, this far before it (m). */
+const TURN = { from: 110, to: 12, times: 2 };
+/** On a straight street with this much room ahead (m), once they drive this fast (m/s), they hear about Boost. */
+const STRAIGHT = 260;
+const CRUISING = 9;
+/** A line that is not about something to do right now stays up for this long (s). */
+const LINE = 7;
+/** What there is to do next stays up for this long, or until they drive off this far (s, m). */
+const NEXT = { seconds: 60, meters: 60 };
 
-type Step = 'drive' | 'offer' | 'pickup' | 'aboard' | 'food' | 'over';
+/** Buttons that a line can be about, as classes of the page. */
+type Button = 'gas' | 'turn' | 'boost' | 'brake' | 'walk';
+interface Line {
+  text: string;
+  /** The button that is meant. */
+  button?: Button;
+  /** Dom says it. */
+  said?: boolean;
+  /** Something to tap besides Skip. */
+  offers?: string;
+}
 
-/** A first ride that shows new players around and earns them their first money. Can be skipped. */
-export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
-  const { profile, gps } = ctx;
+/**
+ * The first game: somebody at the Hill Park courts wants to play the player, who learns to drive on the way there and
+ * to shoot while playing him. He has to be beaten, and gets easier to beat. Can be skipped at any time, and played
+ * again from the Park app. Where the player is says what comes next, so that it goes on wherever they come back.
+ */
+export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
+  const { profile, gps, car, hud } = ctx;
+  const { stop, court: courtId } = FIRST_GAME;
+  const court = `basketball-${ctx.world.basketballCourts.findIndex((c) => c.id === courtId)}` as const;
+  const at = park.waitsAt(court);
   const say = ctx.touch
-    ? { gas: 'Hold GAS to drive. Steer with the arrows.', brake: 'Hold REV to brake.', car: 'Tap Drive to go on.' }
-    : { gas: 'Hold W to drive. Steer with A and D.', brake: 'Hold S to brake.', car: 'Press E at the car to go on.' };
-  const show = new BandstandShow(ctx);
-  /** What she says on the way, so many seconds into it. */
-  const talk: Partial<Record<Step, readonly (readonly [at: number, line: string])[]>> = {
-    aboard: FIRST_RIDE.afterHello,
-    food: [...FIRST_RIDE.afterFood, [FIRST_RIDE.boost.at, ctx.touch ? FIRST_RIDE.boost.touch : FIRST_RIDE.boost.keys]],
-  };
+    ? { gas: 'Hold GAS to drive. Steer with the arrows.', turn: 'Hold an arrow to turn at the corner.', boost: 'Straight street. That is what Boost is for.', brake: 'This is it. Hold REV to brake.', out: 'Tap Walk at the top to get out.', back: 'Tap Drive at the top to get back in.', walk: 'Hold MOVE to walk over. Steer with the arrows.' }
+    : { gas: 'Hold W to drive. Steer with A and D.', turn: 'Hold A or D to turn at the corner.', boost: 'Straight street. That is what Shift is for.', brake: 'This is it. Hold S to brake.', out: 'Press E to get out.', back: 'Press E at the car to get back in.', walk: 'Hold W to walk over. Steer with A and D.' };
 
   const text = h('span', { class: 'coach-text' });
-  const button = h('button', { class: 'ph-btn coach-btn' });
-  const card = h('section', { class: 'hud-card coach hidden', aria: { live: 'polite', label: 'First ride' } }, text, button);
-  ctx.hud.add('cards', 10, card);
-  /** Until she is on stage. */
-  const clock = h('div', { class: 'hud-pill hidden' });
-  ctx.hud.add('side', 20, clock);
+  const offer = h('button', { class: 'ph-btn main hidden', on: { click: () => showTheWay() } });
+  const card = h('section', { class: 'hud-card coach hidden', aria: { live: 'polite', label: 'First game' } }, text, offer, h('button', { class: 'ph-btn', on: { click: () => skip() } }, 'Skip'));
+  const out = h('button', { class: 'hud-pill coach-out hidden', on: { click: () => skip() } }, 'Skip');
+  hud.add('cards', 10, card);
+  hud.add('side', 30, out);
 
-  let step: Step | null = null;
-  /** Seconds in this step. */
-  let since = 0;
-  let sinceAdvice = 0;
-  let driven = 0;
-  let showIn: number = FIRST_RIDE.showIn;
-  let last = { x: 0, z: 0 };
+  /** The local, from the first line until he has been beaten. */
+  let dom: Challenger | null = null;
+  let lost = 0;
+  /** For the money and the news. Again is just for fun. */
+  let first = false;
   /** Seconds until it starts by itself. */
   let wait = profile.me.intro === 'done' ? WELCOME : 0;
-
-  const go = (to: Step | null) => {
-    step = to;
-    since = 0;
-    card.classList.toggle('hidden', to !== 'drive');
-    const { classList } = document.body;
-    classList.toggle('learn-gas', to === 'drive');
-    classList.toggle('learn-accept', to === 'offer');
-    classList.remove('learn-brake');
-    rides.coach.skip = to && to !== 'drive' && to !== 'over' ? skip : null;
-    rides.coach.advice = '';
-    clock.classList.toggle('hidden', to !== 'aboard' && to !== 'food');
-  };
+  let driven = 0;
+  let last = { x: car.x, z: car.z };
+  /** Where the GPS was sent. */
+  let going: GpsPlace | null = null;
+  let turned = 0;
+  let turning = false;
+  let boosted = false;
+  /** Lines that are only worth saying once, and how long the one on screen still stays (s). */
+  let news: Line[] = [];
+  let newsLeft = 0;
+  let texted = false;
+  let button: Button | undefined;
+  let nextUp: { el: HTMLElement; left: number; x: number; z: number } | null = null;
 
   const start = () => {
-    driven = 0;
-    rides.prepare();
-    // She is only a corner away
-    void loadPerson(FIRST_RIDE.rider.person);
-    show.leave();
-    button.textContent = 'Skip';
-    go('drive');
+    first = profile.me.tutorial === 'todo';
+    const local = FIRST_GAME.locals.find((l) => l.look.person !== profile.me.look.person)!;
+    void loadPerson(local.look.person);
+    driven = lost = turned = 0;
+    going = null;
+    boosted = texted = turning = false;
+    news = [{ text: 'There is a pickup game at Hill Park.' }];
+    newsLeft = LINE;
+    nextUp?.el.remove();
+    nextUp = null;
+    dom = {
+      ...local,
+      court,
+      says: FIRST_GAME.hello,
+      target: FIRST_GAME.target,
+      level: FIRST_GAME.level,
+      pays: first ? MONEY.tutorial : 0,
+      played: (won) => {
+        if (!won) {
+          dom!.says = FIRST_GAME.won[Math.min(lost++, FIRST_GAME.won.length - 1)];
+          dom!.level -= FIRST_GAME.easier;
+          return;
+        }
+        dom!.says = FIRST_GAME.lost;
+        if (first) profile.change({ tutorial: 'done' });
+      },
+      settled: () => {
+        end();
+        if (first) showNext();
+      },
+      skip: () => skip(),
+    };
+    park.challenge(dom);
   };
 
-  const ask = () => {
-    go('offer');
-    const first = profile.me.tutorial === 'todo';
-    void rides
-      .guide({
-        rider: FIRST_RIDE.rider,
-        from: FIRST_RIDE.from,
-        to: [FIRST_RIDE.food, { ...FIRST_RIDE.show, goes: WAY_UP }],
-        hello: FIRST_RIDE.hello,
-        pays: first ? MONEY.tutorial : undefined,
-        onStep: (done) => {
-          if (done === 'accepted') go('pickup');
-          else if (done === 'aboard') {
-            showIn = FIRST_RIDE.showIn;
-            go('aboard');
-          } else if (done === 0) go('food');
-        },
-      })
-      .then((paid) => {
-        if (paid) finish(first);
-        // Called off some other way than with Skip: she is still at Wonderland
-        else if (step && step !== 'over') go('drive');
-      });
-  };
-
-  const finish = (first: boolean) => {
-    if (first) profile.change({ tutorial: 'done' });
-    show.play();
-    go('over');
-    const next = VEHICLES.filter((v) => v.price > 0 && !profile.owns(v.id)).sort((a, b) => a.price - b.price)[0];
-    setText(text, next ? `The ${next.kind === 'motorcycle' ? 'motorcycle' : next.name} is ${dollars(next.price)}.` : '');
-    button.textContent = 'Garage';
+  const end = () => {
+    dom = null;
+    park.challenge(null);
+    if (going && gps.place() === going) gps.stop();
+    going = null;
+    out.classList.add('hidden');
+    show(null);
   };
 
   const skip = () => {
-    go(null);
-    show.leave();
-    rides.stopGuiding();
+    end();
     if (profile.me.tutorial !== 'todo') return;
     profile.change({ tutorial: 'skipped' });
     profile.earn(MONEY.tutorialSkipped, 'tutorial');
     ctx.toast(`${dollars(MONEY.tutorialSkipped)} to start with. Midnight Ride is on your phone.`, 4);
   };
 
-  button.addEventListener('click', () => {
-    if (step !== 'over') skip();
-    else {
-      card.classList.add('hidden');
-      openGarage();
+  const showTheWay = () => {
+    const place = { ...stop };
+    going = gps.goToPlace(place, false, true) ? place : null;
+  };
+
+  /** Something to want, and how to get there. */
+  const showNext = () => {
+    const dear = VEHICLES.filter((v) => v.price > 0 && !profile.owns(v.id)).sort((a, b) => a.price - b.price)[0];
+    const close = () => {
+      nextUp?.el.remove();
+      nextUp = null;
+      park.quiet = false;
+    };
+    const row = (picture: Node, title: string, sub: string, go: () => void) =>
+      h('button', { class: 'next-row', on: { click: () => (close(), go()) } }, picture, h('span', { class: 'grow' }, h('b', {}, title), h('span', {}, sub)));
+    const el = h(
+      'section',
+      { class: 'hud-card next-up', aria: { label: 'What to do next' } },
+      h('header', {}, 'What now?', h('button', { class: 'next-close', aria: { label: 'Close' }, on: { click: close } }, '×')),
+      dear && row(h('img', { src: `./models/garage/thumbs/${dear.id}.webp`, alt: '' }), `${dear.name}: ${dollars(dear.price)}`, 'In the Garage. Look at all of them.', openGarage),
+      row(h('span', { class: 'lamp' }, icon(LANTERN, 34)), 'Midnight Ride', 'Drive people around and get paid.', () => ctx.phone.open('rides'))
+    );
+    hud.add('cards', 10, el);
+    const { x, z } = ctx.focus();
+    nextUp = { el, left: NEXT.seconds, x, z };
+    park.quiet = true;
+  };
+
+  /** What there is to know right now, or null when there is nothing. */
+  const line = (dt: number): Line | null => {
+    const { on, x, z } = ctx.focus();
+    const far = Math.hypot(x - at.x, z - at.z);
+    if (on === 'foot') return far < IN_SIGHT ? { text: `${dom!.name} is waiting on the court. ${far > 25 ? say.walk : 'Walk over.'}` } : { text: say.back };
+    if (on !== 'car') return null;
+    if (driven < FIRST_METERS) return { text: say.gas, button: 'gas' };
+    if (far < IN_SIGHT) return Math.abs(car.speed) > 1.5 ? { text: say.brake, button: 'brake' } : { text: say.out, button: 'walk' };
+    if (!going) showTheWay();
+    if (!going || gps.place() !== going) return { text: `${dom!.name} is waiting at Hill Park.`, offers: 'GPS' };
+    return onTheWay(dt);
+  };
+
+  const onTheWay = (dt: number): Line => {
+    const { left, toTurn, autopilot } = gps.state();
+    const corner = !autopilot && toTurn < TURN.from && toTurn > TURN.to && turned < TURN.times;
+    if (turning && !corner) turned++;
+    turning = corner;
+    if (corner) return { text: say.turn, button: 'turn' };
+    if (!texted && left < FIRST_GAME.text.left) {
+      texted = true;
+      ctx.audio.playPing();
+      news.push({ text: `${dom!.name}: “${FIRST_GAME.text.says}”`, said: true });
     }
+    if (!boosted && !autopilot && toTurn > STRAIGHT && car.speed > CRUISING && turned > 0) {
+      boosted = true;
+      news.push({ text: say.boost, button: 'boost' });
+    }
+    if (news.length === 0) return { text: 'Follow the blue line to Hill Park.' };
+    if ((newsLeft -= dt) > 0) return news[0];
+    news.shift();
+    newsLeft = LINE;
+    return news[0] ?? { text: 'Follow the blue line to Hill Park.' };
+  };
+
+  const show = (now: Line | null) => {
+    card.classList.toggle('hidden', !now);
+    if (now) setText(text, now.text);
+    if (now) setText(offer, now.offers ?? '');
+    offer.classList.toggle('hidden', !now?.offers);
+    text.classList.toggle('said', Boolean(now?.said));
+    if (button === now?.button) return;
+    if (button) document.body.classList.remove(`learn-${button}`);
+    button = now?.button;
+    if (button) document.body.classList.add(`learn-${button}`);
+  };
+
+  park.onAgain(() => {
+    ctx.phone.close();
+    if (!dom) start();
   });
-  rides.onReplay(start);
-  // New players need it right away, so it belongs to loading
-  if (profile.me.tutorial === 'todo') rides.prepare();
-
-  /** Before the request: driving a few meters is all there is to learn. */
-  const teachDriving = () => {
-    const { car } = ctx;
-    const inCar = ctx.focus().on === 'car';
-    const seat = roomIn(vehicleInfo(car.getModelId()), ctx.others.along.passengers.size) > 0;
-    const moved = Math.hypot(car.x - last.x, car.z - last.z);
-    if (inCar && moved < 3) driven += moved;
-    last = { x: car.x, z: car.z };
-    setText(text, !inCar ? say.car : seat ? say.gas : 'There is no seat for her in this one.');
-    if (driven > FIRST_METERS && since > 1.5 && seat && inCar) ask();
-  };
-
-  /** During the ride: one line of advice when there is something to do, and the time. */
-  const advise = (dt: number) => {
-    if ((sinceAdvice += dt) < 0.2) return;
-    sinceAdvice = 0;
-    const { coach } = rides;
-    const inCar = ctx.focus().on === 'car';
-    const { left, autopilot } = gps.state();
-    const learns = step === 'pickup' && !autopilot;
-    const braking = learns && inCar && left < BRAKE_FROM;
-    // Right next to her the card itself says to stop
-    coach.advice = !inCar ? say.car : !learns || left === 0 ? '' : braking ? say.brake : 'Follow the blue line.';
-    document.body.classList.toggle('learn-brake', braking && ctx.car.speed > 2);
-    if (step === 'pickup') return;
-    const seconds = Math.max(0, Math.floor(showIn));
-    setText(clock, seconds > 0 ? `On stage in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'The band is stalling');
-  };
+  // New players meet him soon, so his face belongs to loading
+  if (profile.me.tutorial === 'todo') void loadPerson(FIRST_GAME.locals[0].look.person);
 
   const update = (dt: number) => {
     const { me } = profile;
-    if (!step) {
+    if (nextUp) {
+      const { x, z } = ctx.focus();
+      nextUp.left -= dt;
+      if (nextUp.left < 0 || Math.hypot(x - nextUp.x, z - nextUp.z) > NEXT.meters) nextUp.el.querySelector<HTMLButtonElement>('.next-close')!.click();
+    }
+    if (!dom) {
       if (me.intro === 'done' && me.tutorial === 'todo' && ctx.focus().on === 'car' && (wait -= dt) <= 0) start();
       return;
     }
-    const before = since;
-    since += dt;
-    show.update(dt);
-    const { x, z } = ctx.focus();
-    const toShow = Math.hypot(x - FIRST_RIDE.show.x, z - FIRST_RIDE.show.z);
-    if (step === 'drive') teachDriving();
-    else if (step === 'over') {
-      // Something to want, once she has said her goodbye
-      card.classList.toggle('hidden', !text.textContent || since < RECEIPT || since > RECEIPT + 12);
-      // They pack up when the player drives off
-      if (toShow > 130) go(null), show.leave();
-    } else if (step !== 'offer') {
-      advise(dt);
-      if (step === 'pickup') return;
-      showIn -= dt;
-      for (const [at, line] of talk[step] ?? []) if (since >= at && before < at) rides.say(line);
-      if (step === 'food' && toShow < 420) show.gather();
-      if (step === 'food' && toShow < 85) show.play();
-    }
+    const moved = Math.hypot(car.x - last.x, car.z - last.z);
+    if (ctx.focus().on === 'car' && moved < 3) driven += moved;
+    last = { x: car.x, z: car.z };
+    out.classList.toggle('hidden', park.stage !== 'game');
+    // At the court his own card says everything
+    show(park.stage !== 'away' || ctx.racing() ? null : line(dt));
   };
 
   return { update };

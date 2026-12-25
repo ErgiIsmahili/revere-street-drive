@@ -25,7 +25,10 @@ const PICK_UP_M = 1.5;
 const PICK_UP_HIGH_M = 2;
 const DUNKS: readonly DunkStyle[] = ['tomahawk', 'twohand', 'windmill'];
 
-/** Everything about the bot that depends on how good it is, from 0 (first game) to 1. */
+/** As far as it goes easy on somebody who keeps losing. */
+const EASY = -0.8;
+
+/** Everything about the bot that depends on how good it is, from 0 (first game) to 1, or down to EASY. */
 function traitsOf(skill: number) {
   const from = (weak: number, strong: number) => THREE.MathUtils.lerp(weak, strong, skill);
   return {
@@ -165,9 +168,9 @@ export class HoopsBot {
     scene.add(this.rig.root);
   }
 
-  /** `skill` is 0 for the weakest and 1 for the strongest opponent. */
+  /** `skill` is 0 for a first opponent and 1 for the strongest. Below 0 it goes easy on the player. */
   public hire(skill: number): void {
-    this.traits = traitsOf(THREE.MathUtils.clamp(skill, 0, 1));
+    this.traits = traitsOf(THREE.MathUtils.clamp(skill, EASY, 1));
   }
 
   public set visible(visible: boolean) {

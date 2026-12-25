@@ -124,12 +124,6 @@ for (const place of G.RIDE_PLACES) {
     if (Math.hypot(stop.x - place.at[0], stop.z - place.at[1]) > 90) wrong(`${place.name}: the curb is too far from it`);
   }
 }
-const { from, food, show } = G.FIRST_RIDE;
-for (const { name, x, z } of [from, food, show]) {
-  const stop = requests.stopAt({ name, at: [x, z], kind: 'corner' });
-  const bad = stop ? trouble(stop) : 'nowhere to pull over';
-  if (bad || Math.hypot(stop.x - x, stop.z - z) > 2) wrong(`first ride, ${name}: ${bad ?? 'not at the curb it was written for'}`);
-}
 report['places to pick people up'] = G.RIDE_PLACES.length;
 
 // Everywhere else in the city, since requests also come from ordinary addresses
@@ -149,9 +143,7 @@ report['curbs looked at'] = spots;
 
 const books = { HELLO: G.HELLO, ON_THE_WAY: G.ON_THE_WAY, GOODBYE: G.GOODBYE };
 const lines = Object.entries(books).flatMap(([book, topics]) => Object.entries(topics).flatMap(([topic, said]) => said.map((line) => ({ book, topic, line }))));
-const first = G.FIRST_RIDE;
-const written = [first.hello, food.says, show.says, first.boost.touch, first.boost.keys, ...[...first.afterHello, ...first.afterFood].map(([, line]) => line)];
-for (const line of [...lines.map((l) => l.line), ...written]) {
+for (const { line } of lines) {
   if (line.length >= 60) wrong(`too long (${line.length}): ${line}`);
   if (/!|\b(drunk|kids?|child|beer|wasted)\b/i.test(line)) wrong(`not for a passenger: ${line}`);
 }
@@ -202,7 +194,7 @@ for (const vehicle of tested) {
       break;
     }
     tries.push(n);
-    const [to] = ride.to;
+    const { to } = ride;
     const what = `${ride.from.name} to ${to.name}`;
     for (const stop of [ride.from, to]) {
       const bad = i % 5 === 0 && trouble(stop);
@@ -263,9 +255,9 @@ class Player {
           return Array.from({ length: this.kept }, (_, i) => ({ seat: i + 1, back: i ? 0.85 : -0.05, side: 1.3 }));
         },
         player: () => 'hooper',
-        earn: (fare, tip, gift) => {
+        earn: (fare, tip) => {
           this.cash += fare + tip;
-          this.paid.push({ fare, tip, gift, at: this.t });
+          this.paid.push({ fare, tip, at: this.t });
         },
         sound: () => {},
         note: (text) => this.notes.push(text),
@@ -464,7 +456,7 @@ const MOMENTS = {
   'some in, some out': (p) => accept(p) && p.run(400, () => p.shift.aboard),
   'just set off': (p) => accept(p) && p.run(400, () => p.shift.stage === 'riding'),
   'halfway there': (p) => accept(p) && p.run(400, () => p.shift.stage === 'riding' && p.guide.left < p.shift.ride.length / 2 && p.guide.left > 0),
-  'pulling over': (p) => accept(p) && p.run(600, () => p.shift.stage === 'riding' && apart(p.car, p.shift.ride.to[0]) < 30),
+  'pulling over': (p) => accept(p) && p.run(600, () => p.shift.stage === 'riding' && apart(p.car, p.shift.ride.to) < 30),
   'people getting out': (p) => accept(p) && p.run(600, () => p.paid.length > 0),
 };
 const accept = (p) => {
@@ -578,48 +570,6 @@ report['interruptions played'] = played;
   }
   report['tip, % of the fare'] = Object.entries(tips).map(([how, tip]) => `${tip} ${how}`).join(', ');
   if (tips.well !== 30 || tips['with a crash'] >= 30 || tips['with a crash'] < 10 || tips['with four crashes'] > 0 || tips.slowly > 0) wrong('tips do not go by how the car was driven');
-}
-
-// The first ride: no hurry, no way to lose it but giving it up
-{
-  const ride = (p) => p.requests.written({ ...p.car }, first.rider, [from, food, { ...show, goes: [{ x: 326.8, z: 1362.4 }, { x: 332, z: 1362.4, top: 3 }] }]);
-  const begin = (p, steps) => {
-    p.run(0.1);
-    return p.shift.guide(ride(p), { hello: first.hello, goodbye: show.says, pays: G.MONEY.tutorial, hear: (s) => steps.push(s) });
-  };
-  const p = new Glider();
-  const steps = [];
-  if (!begin(p, steps)) wrong('the first ride does not start');
-  p.run(120);
-  if (p.shift.stage !== 'offer') wrong('the first request does not wait for an answer');
-  p.shift.accept();
-  Object.assign(p.now, { on: 'train', off: 900 });
-  p.run(300);
-  Object.assign(p.now, { on: 'car', off: 0 });
-  elsewhere(p);
-  p.run(600, () => p.shift.stage === 'riding');
-  Object.assign(p.now, { on: 'foot', off: 200 });
-  p.run(200);
-  Object.assign(p.now, { on: 'car', off: 0 });
-  p.stop();
-  p.run(900, () => p.paid.length > 0);
-  if (steps.join() !== 'accepted,aboard,0,paid') wrong(`the first ride went ${steps.join()}`);
-  if (p.paid[0]?.fare !== G.MONEY.tutorial || p.paid[0]?.tip !== 0 || !p.paid[0]?.gift) wrong('the first ride pays something else');
-  if (!p.shift.online) wrong('offline after the first ride');
-  p.run(20);
-  const ruby = p.shift.leaving?.people[0];
-  if (!ruby || ruby.climbed < 1) wrong('the singer is not on the stage');
-
-  for (const [moment, until] of [['before the answer', () => true], ['on the way', () => p2.shift.stage === 'pickup'], ['aboard', () => p2.shift.stage === 'riding']]) {
-    var p2 = new Glider();
-    const heard = [];
-    begin(p2, heard);
-    if (moment !== 'before the answer') p2.shift.accept();
-    p2.run(600, until);
-    p2.shift.giveUp();
-    p2.run(5);
-    if (heard.at(-1) !== 'over' || p2.shift.stage !== 'offline' || p2.shift.aboard || p2.cash > 0) wrong(`skipping the first ride ${moment} leaves it ${p2.shift.stage}`);
-  }
 }
 
 // Left alone for hours

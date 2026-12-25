@@ -14,6 +14,8 @@ export interface ParkAppDeps {
   /** Who is at a court, in a few words, and whether that is somebody. */
   whoIsAt(court: ParkCourt): { text: string; busy: boolean };
   goTo(court: ParkCourt): void;
+  /** Plays the first game again, which shows how it is done. */
+  again(): void;
   /** The game that is on and what giving it up costs, or null. */
   game(): { text: string; costs: string } | null;
   giveUp(): void;
@@ -97,7 +99,8 @@ export function mountParkApp(ctx: GameContext, deps: ParkAppDeps): { app: PhoneA
         h('div', { class: 'ph-label' }, 'Courts near you'),
         h('div', {}, ...near.map(({ court, far }) => courtRow(court, far))),
         h('p', { class: 'ph-note' }, 'Step on the light next to a court to play.'),
-      ].filter((el) => el !== null)
+        !deps.game() && h('button', { class: 'ph-btn wide', on: { click: () => deps.again() } }, 'Play the first game again'),
+      ].filter((el) => el !== null && el !== false)
     );
     app.page.scrollTop = scrollTop;
   };

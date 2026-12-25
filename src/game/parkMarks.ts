@@ -274,8 +274,8 @@ export class ParkMarks {
     }
   }
 
-  /** An arrow on the ground at `from`, toward the spot. Null takes it away. */
-  public point(from: { x: number; y: number; z: number } | null, to?: ParkCourt): void {
+  /** An arrow on the ground at `from`, toward a place. Null takes it away. */
+  public point(from: { x: number; y: number; z: number } | null, to?: { x: number; z: number }): void {
     if (!from || !to) {
       if (this.arrow) this.arrow.visible = false;
       return;

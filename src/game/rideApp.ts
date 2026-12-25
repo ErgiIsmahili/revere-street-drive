@@ -26,15 +26,12 @@ export class RideApp {
   private readonly takes = h('span', { class: 'ph-note' });
   private readonly count = h('b');
   private readonly earned = h('b');
-  private readonly first = h('button', { class: 'ph-btn wide', on: { click: () => (this.ctx.phone.close(), this.replay()) } }, 'Play the first ride again');
   private age = 0;
   private asked = false;
 
   constructor(
     private readonly ctx: GameContext,
-    private readonly shift: RideShift,
-    /** Starts the first ride once more. */
-    private readonly replay: () => void
+    private readonly shift: RideShift
   ) {
     this.app = ctx.phone.add({
       id: 'rides',
@@ -70,8 +67,7 @@ export class RideApp {
         h('span', { class: 'grow ride-car' }, this.car, this.takes),
         h('button', { class: 'ph-btn', on: { click: openGarage } }, 'Garage')
       ),
-      h('section', { class: 'ride-totals' }, h('div', {}, this.count, h('span', {}, 'rides')), h('div', {}, this.earned, h('span', {}, 'earned'))),
-      this.first
+      h('section', { class: 'ride-totals' }, h('div', {}, this.count, h('span', {}, 'rides')), h('div', {}, this.earned, h('span', {}, 'earned')))
     );
   }
 
@@ -112,7 +108,6 @@ export class RideApp {
     const room = roomIn(vehicle, friends);
     const on = ctx.focus().on;
     const who = ride ? partyName(ride.name, ride.party.length) : '';
-    const last = ride?.to[ride.to.length - 1];
 
     this.hero.dataset.stage = busy ? 'busy' : stage;
     setText(
@@ -135,10 +130,10 @@ export class RideApp {
     this.main.classList.toggle('main', stage === 'offer' || !online);
     this.rideBox.classList.toggle('hidden', !ride || (!busy && stage !== 'offer'));
     this.rideBox.lastElementChild!.classList.toggle('hidden', !busy);
-    if (ride && last) {
+    if (ride) {
       setText(this.from, ride.from.name);
-      setText(this.to, last.name);
-      setText(this.pays, shift.guided || !vehicle ? dollars(shift.fare) : `${dollars(shift.fare)}, up to ${dollars(shift.fare * MONEY.ride.tip)} tip`);
+      setText(this.to, ride.to.name);
+      setText(this.pays, !vehicle ? dollars(shift.fare) : `${dollars(shift.fare)}, up to ${dollars(shift.fare * MONEY.ride.tip)} tip`);
     }
     this.keepGoing.checked = shift.keepGoing;
     setText(this.car, vehicle?.name ?? 'Your car');
@@ -146,7 +141,6 @@ export class RideApp {
     const { count, earned } = ctx.profile.me.rides;
     setText(this.count, String(count));
     setText(this.earned, dollars(earned));
-    this.first.classList.toggle('hidden', busy || stage === 'offer');
   }
 }
 

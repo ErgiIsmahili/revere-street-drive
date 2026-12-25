@@ -62,20 +62,6 @@
 .ride-card[data-show='receipt'] .ride-pay {
   color: #86e0a3;
 }
-.ride-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.ride-skip {
-  display: none;
-  margin-right: -5px;
-  padding: 0 12px;
-  color: var(--ink-muted);
-}
-.ride-card.coached .ride-skip {
-  display: block;
-}
 .ride-more {
   flex: none;
   display: grid;
@@ -111,8 +97,7 @@
   font-size: 12px;
 }
 .ride-card:not([data-show='offer']) :is(.ride-facts, .ride-timer, .ride-answers),
-.ride-card:not([data-show='ride']) .ride-more,
-.ride-card.coached .ride-more {
+.ride-card:not([data-show='ride']) .ride-more {
   display: none;
 }
 .ride-card[data-show='receipt'] .ride-name {
@@ -153,15 +138,8 @@
   font-size: 15px;
 }
 .ride-card.says .ride-name,
-.ride-card:is(.says, .coached) .ride-pay {
+.ride-card.says .ride-pay {
   display: none;
-}
-.ride-card.coached .ride-skip {
-  min-width: 58px;
-  margin-right: -10px;
-  border-width: 0 0 0 1px;
-  border-radius: 0 16px 16px 0;
-  background: none;
 }
 .ride-card.says .ride-where {
   color: #ffe6c2;
@@ -190,12 +168,8 @@
   .on-ride.gps-on .ride-card {
     margin-right: 112px;
   }
-  .ride-card[data-show='ride'] .ride-more,
-  .ride-card.coached .ride-badge {
+  .ride-card[data-show='ride'] .ride-more {
     display: none;
-  }
-  .ride-card[data-show='ride'].coached {
-    padding-left: 12px;
   }
 }
 /* Sideways: between the phone button and the pedals */
@@ -207,189 +181,5 @@
   }
   .on-ride .autopilot {
     right: calc(50vw - 20px - min(190px, 50vw - 165px));
-  }
-}
-
-/* The first ride (src/game/tutorial.ts): one line at a time, and a way out */
-.coach {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 54px;
-  padding: 4px 5px 4px 14px;
-}
-.coach-text {
-  flex: 1;
-  font-size: 14.5px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-.coach-btn {
-  color: var(--ink-muted);
-}
-.learn-gas #touch-gas,
-.learn-brake #touch-brake,
-.learn-accept .ride-answers .main {
-  animation: learn-this 1.3s ease-out infinite;
-}
-@keyframes learn-this {
-  0% {
-    box-shadow: 0 0 0 0 rgba(255, 224, 170, 0.85);
-  }
-  80%,
-  100% {
-    box-shadow: 0 0 0 20px rgba(255, 224, 170, 0);
-  }
-}
-
-/* The app's page */
-.ride-hero {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 10px;
-  padding: 16px 14px;
-  border-radius: 20px;
-  background: radial-gradient(circle at 42px 50%, rgba(255, 190, 92, 0.26), transparent 46%), linear-gradient(165deg, #2b467a, #111b33);
-}
-.ride-hero[data-stage='offline'] {
-  background: linear-gradient(165deg, #243349, #131b27);
-}
-.ride-lamp {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 54px;
-  height: 54px;
-  color: #ffc874;
-}
-.ride-hero[data-stage='offline'] .ride-lamp {
-  color: var(--ink-dim);
-}
-.ride-hero[data-stage='looking'] .ride-lamp {
-  animation: ride-lamp 1.8s ease-in-out infinite;
-}
-@keyframes ride-lamp {
-  50% {
-    opacity: 0.45;
-  }
-}
-.ride-status {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.ride-status b {
-  font-size: 17px;
-}
-.ride-status span {
-  color: var(--ink-muted);
-  font-size: 13px;
-}
-.ride-box {
-  margin-top: 10px;
-}
-.ride-line {
-  display: flex;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 3px 0;
-}
-.ride-line span {
-  color: var(--ink-muted);
-}
-.ride-line b {
-  font-weight: 600;
-  text-align: right;
-}
-.ride-box .ph-btn {
-  margin-top: 10px;
-}
-.ride-switch {
-  margin-top: 10px;
-  cursor: pointer;
-}
-.ride-switch b,
-.ride-car b {
-  display: block;
-  font-size: 14px;
-}
-.ride-switch input {
-  appearance: none;
-  flex: none;
-  position: relative;
-  width: 50px;
-  height: 30px;
-  margin: 0;
-  border-radius: 15px;
-  background: rgba(255, 255, 255, 0.2);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.ride-switch input::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform 0.15s;
-}
-.ride-switch input:checked {
-  background: var(--accent);
-}
-.ride-switch input:checked::after {
-  transform: translateX(20px);
-}
-.ride-switch input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.ride-totals {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  margin: 14px 0;
-  text-align: center;
-}
-.ride-totals b {
-  display: block;
-  font-size: 20px;
-  font-variant-numeric: tabular-nums;
-}
-.ride-totals span {
-  color: var(--ink-muted);
-  font-size: 12.5px;
-}
-
-/* A phone held sideways: the buttons go beside the last line, to leave more of the road */
-@media (max-height: 520px) {
-  .ride-card[data-show='offer'] {
-    position: relative;
-    padding: 10px 14px 8px;
-  }
-  .ride-card[data-show='offer'] .ride-badge {
-    display: none;
-  }
-  .ride-card[data-show='offer'] .ride-pay {
-    align-self: flex-start;
-  }
-  .ride-card[data-show='offer'] .ride-facts {
-    line-height: 46px;
-  }
-  .ride-card[data-show='offer'] .ride-timer {
-    position: absolute;
-    top: 3px;
-    left: 18px;
-    right: 18px;
-    margin: 0;
-  }
-  .ride-card[data-show='offer'] .ride-answers {
-    position: absolute;
-    right: 10px;
-    bottom: 9px;
-    width: 196px;
-    margin: 0;
   }
 }

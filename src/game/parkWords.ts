@@ -1,8 +1,8 @@
 import { MONEY } from '../data/money';
 import { HOT_STREAK, type Climb } from '../data/parkRanks';
 import { PARK_RULES, type Points } from '../data/parkRules';
-import type { CardNews, CourtNews, GameResult } from '../net/matches';
-import { PLAYER_COLORS, type PlayerId } from '../net/protocol';
+import type { CardNews, CourtKey, CourtNews, GameResult } from '../net/matches';
+import { PLAYER_COLORS, type LookChoice, type PlayerId } from '../net/protocol';
 import type { GameContext } from './context';
 import { dollars } from './dom';
 import type { CardView, InfoView, PlayerView, ResultView } from './parkCards';
@@ -39,6 +39,32 @@ export interface Playing {
   finishing: boolean;
   /** Rank before the game. */
   rank: number;
+  /** Who the player is up against, when it is neither a friend nor the bot of the court. */
+  challenger: Challenger | null;
+}
+
+/**
+ * Somebody who waits at a court to play this player, as at the start of the game (tutorial.ts). Made up, like the bot.
+ * What they say and how good they are may change from one game to the next.
+ */
+export interface Challenger {
+  court: CourtKey;
+  name: string;
+  look: LookChoice;
+  /** What they say to the player, before a game and about the last one. */
+  says: string;
+  /** Points to win. */
+  target: number;
+  /** How good they are, see MatchSetup. */
+  level: number;
+  /** What beating them pays. */
+  pays: number;
+  /** A game against them is over. Not when the player walked away from it. */
+  played(won: boolean): void;
+  /** They lost, and the player has seen the result. */
+  settled(): void;
+  /** The player does not want to play them. */
+  skip(): void;
 }
 
 /** A game that has just ended. */
@@ -57,6 +83,7 @@ export interface Ended {
   promoted: boolean;
   /** How it ended, when it was not by playing. */
   note: string;
+  challenger: Challenger | null;
 }
 
 /** Walking away from a game loses it after this long, and the room waits this long for somebody who is gone (s). */
@@ -115,6 +142,11 @@ export class ParkWords {
       return on ? { ...waiting, main: bot, second: 'Warm up' } : waiting;
     }
     return { ...about, ...this.whileWaiting(table!, place) };
+  }
+
+  /** Somebody at this court wants to play the player. */
+  public challenge({ name, says, target }: Challenger, at: ParkCourt): InfoView {
+    return { kind: 'info', sport: at.sport, court: courtName(at), title: `${name} wants to play you`, sub: `“${says}”`, main: `Play to ${target}`, second: 'Skip' };
   }
 
   private whileWaiting({ line, game, bot }: CourtNews, place: number): { title: string; sub: string } {
@@ -193,7 +225,8 @@ export class ParkWords {
   }
 
   /** What giving up a game costs: "Sam wins the $500". */
-  public costs({ opponent, stake }: Playing): string {
+  public costs({ opponent, stake, challenger }: Playing): string {
+    if (challenger) return `${opponent.name} waits for you here`;
     return stake ? `${opponent.name} wins the ${dollars(2 * stake)}` : 'it counts as a loss';
   }
 
@@ -201,8 +234,9 @@ export class ParkWords {
   public after(ended: Ended): ResultView {
     const { card, table } = this.seat;
     const { me } = this.ctx.room;
-    const { score, opponent, ...rest } = ended;
+    const { score, opponent, challenger, ...rest } = ended;
     const view = { ...rest, kind: 'result', score: upright(score), second: 'Leave' } as const;
+    if (challenger) return { ...view, note: `“${challenger.says}”`, main: ended.won ? 'Shake hands' : 'Run it back', second: ended.won ? '' : 'Skip' };
     if (card) {
       const other = this.otherInLine()!;
       const name = this.nameOf(other);
@@ -220,7 +254,7 @@ export class ParkWords {
   }
 
   /** The sign over a spot, seen from the street. */
-  public sign(court: ParkCourt, playing: Playing | null): SignText {
+  public sign(court: ParkCourt, playing: Playing | null, challenger: Challenger | null): SignText {
     const news = this.seat.courts.get(court.key);
     const { words } = PARK_RULES[court.sport];
     if (news?.game) {
@@ -228,7 +262,8 @@ export class ParkWords {
       return { title: players.map((id) => this.nameOf(id)).join('|'), score, sub: stake ? `Winner takes ${dollars(2 * stake)}` : words };
     }
     const own = playing?.court === court && playing.opponent.id === null ? playing : null;
-    if (own) return { title: 'You|Bot', score: own.score, sub: own.warmUp ? 'Warming up' : words };
+    if (challenger && !own) return { title: `${challenger.name} is waiting`, sub: `First to ${challenger.target}${challenger.pays ? `, win ${dollars(challenger.pays)}` : ''}` };
+    if (own) return { title: `You|${own.opponent.name}`, score: own.score, sub: own.warmUp ? 'Warming up' : own.challenger ? `First to ${own.challenger.target}` : words };
     const [first, second] = news?.line ?? [];
     if (news?.bot) return { title: `${this.nameOf(first.id)}|Bot`, score: [news.bot.mine, news.bot.theirs], sub: news.bot.warmUp ? 'Step up and play' : words };
     if (second) return { title: `${this.nameOf(first.id)} and ${this.nameOf(second.id)}`, sub: news!.card?.stake ? `${dollars(news!.card.stake)} each` : 'About to play' };
@@ -239,7 +274,7 @@ export class ParkWords {
   /** The same in a few words, for the app. */
   public whoIsAt(court: ParkCourt, playing: Playing | null): { text: string; busy: boolean } {
     if (!this.seat.courts.get(court.key)?.line.length && playing?.court !== court) return { text: 'Free', busy: false };
-    const { title, score } = this.sign(court, playing);
+    const { title, score } = this.sign(court, playing, null);
     const [left, right] = title.split('|');
     return { text: score ? `${left} ${upright(score)} ${right}` : title, busy: true };
   }

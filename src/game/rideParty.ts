@@ -18,16 +18,11 @@ export interface RidePerson {
   heading: number;
   /** How fast they walk right now (m/s). */
   pace: number;
-  /** Standing on something: how high it is above sea level, and how far up they are, 0 to 1. */
-  top: number;
-  climbed: number;
 }
 
 export interface Spot {
   x: number;
   z: number;
-  /** Up there, rather than on the ground. */
-  top?: number;
 }
 
 /** Where the car stands and points. */
@@ -73,8 +68,6 @@ export class RideParty {
   /** While leaving: what is still to walk, and seconds until each gets out. */
   private paths: Spot[][] = [];
   private delays: number[] = [];
-  /** They stay where their way ends, for as long as the car is near. */
-  private stays = false;
 
   constructor(
     looks: readonly LookChoice[],
@@ -82,7 +75,7 @@ export class RideParty {
     heading: number,
     private readonly blocked: Blocked
   ) {
-    this.people = looks.map((look) => ({ look, state: 'waiting', seat: 0, x: curb.x, z: curb.z, heading: 0, pace: 0, top: 0, climbed: 0 }));
+    this.people = looks.map((look) => ({ look, state: 'waiting', seat: 0, x: curb.x, z: curb.z, heading: 0, pace: 0 }));
     this.stand(curb, heading);
   }
 
@@ -174,10 +167,9 @@ export class RideParty {
   }
 
   /**
-   * Those inside get out on the right, one after the other, and everybody goes their way along the sidewalk, or
-   * the way that is written for them.
+   * Those inside get out on the right, one after the other, and everybody goes their way along the sidewalk.
    */
-  public leave(car: CarSpot, curb: Curb | null, way?: readonly Spot[]): void {
+  public leave(car: CarSpot, curb: Curb | null): void {
     const [fx, fz] = [Math.sin(car.heading), -Math.cos(car.heading)];
     /** A spot this far ahead of the car, and this far right of it. */
     const from = (ahead: number, right: number): Spot => ({ x: car.x + fx * ahead - fz * right, z: car.z + fz * ahead + fx * right });
@@ -191,10 +183,9 @@ export class RideParty {
       const around = this.clear(from(0, this.seats[0]?.side ?? 1), side(gap)) ? [] : [side(gap, PAST_PARKED)];
       path = (extra) => [...around, side(gap), side(gap + 1.5, SIDEWALK), side(gap + extra + WALK_OFF, SIDEWALK)];
     }
-    this.stays = way !== undefined;
     let order = 0;
     this.people.forEach((p, i) => {
-      this.paths[i] = way ? [...way] : path(i * 1.3);
+      this.paths[i] = path(i * 1.3);
       this.delays[i] = 0;
       if (p.state !== 'inside') p.state = 'leaving';
       else {
@@ -215,29 +206,22 @@ export class RideParty {
         out++;
       }
       const path = this.paths[i];
-      if (path.length > 0 && !this.walk(p, path[0], dt, this.stays && path.length > 1)) path.shift();
-      const arrived = path.length === 0;
-      if (arrived && this.stays) this.turn(p, headingOf(car.x - p.x, car.z - p.z), dt);
-      if ((arrived && !this.stays) || Math.hypot(p.x - car.x, p.z - car.z) > WALK_OFF + 15) p.state = 'gone';
+      if (path.length > 0 && !this.walk(p, path[0], dt)) path.shift();
+      if (path.length === 0 || Math.hypot(p.x - car.x, p.z - car.z) > WALK_OFF + 15) p.state = 'gone';
     });
     return out;
   }
 
-  /** Takes a step toward a spot. False once there. They slow down for the last bit, unless they are to `rush`. */
-  private walk(p: RidePerson, to: Spot, dt: number, rush = false): boolean {
+  /** Takes a step toward a spot. False once there. They slow down for the last bit. */
+  private walk(p: RidePerson, to: Spot, dt: number): boolean {
     const [dx, dz] = [to.x - p.x, to.z - p.z];
     const far = Math.hypot(dx, dz);
     if (far < 0.12) {
       p.pace = 0;
-      if (to.top !== undefined) p.climbed = 1;
       return false;
     }
-    p.pace = rush || (far > HURRY_FROM && (p.state !== 'leaving' || this.stays)) ? HURRY : WALK;
+    p.pace = far > HURRY_FROM && p.state !== 'leaving' ? HURRY : WALK;
     const step = Math.min(far, p.pace * dt);
-    if (to.top !== undefined) {
-      p.top = to.top;
-      p.climbed += ((1 - p.climbed) * step) / far;
-    }
     p.x += (dx / far) * step;
     p.z += (dz / far) * step;
     this.turn(p, headingOf(dx, dz), dt);

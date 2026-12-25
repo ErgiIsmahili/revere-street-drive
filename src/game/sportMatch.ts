@@ -21,6 +21,8 @@ export interface MatchSetup {
     id: PlayerId | null;
     name: string;
     look: LookChoice;
+    /** How good the bot is: 0 for a first game, 1 at the most, and below 0 it goes easy. Left out, the player's record says. */
+    level?: number;
   };
 }
 

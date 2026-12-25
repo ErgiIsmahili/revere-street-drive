@@ -26,14 +26,13 @@ export class RideTalk {
   constructor(private readonly random: () => number = Math.random) {}
 
   public hello(ride: RideRequest, vehicle: string, { time, weather }: Outside): string {
-    const last = ride.to[ride.to.length - 1];
     const v = vehicleInfo(vehicle);
     const topics: Topics = [
       ['any', 3],
       [`from ${ride.from.name}`, 5],
       [`from ${ride.from.kind}`, 4],
-      [`to ${last.name}`, 3],
-      [`to ${last.kind}`, 2],
+      [`to ${ride.to.name}`, 3],
+      [`to ${ride.to.kind}`, 2],
       [time, 2],
       [weather, 5],
       [v?.name ?? '', 4],
@@ -52,7 +51,7 @@ export class RideTalk {
     const good = mood === 'great' || mood === 'fine';
     const topics: Topics = [
       [mood, 6],
-      [good ? `to ${ride.to[ride.to.length - 1].kind}` : '', 2],
+      [good ? `to ${ride.to.kind}` : '', 2],
       [good && time === 'night' ? time : '', 1],
       [good && ride.party.length > 1 ? 'group' : '', 3],
     ];

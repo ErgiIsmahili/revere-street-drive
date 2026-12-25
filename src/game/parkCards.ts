@@ -59,6 +59,7 @@ export interface ResultView {
   promoted: boolean;
   note: string;
   main: string;
+  /** Empty when there is only one thing to do. */
   second: string;
 }
 
@@ -226,7 +227,7 @@ function matchCard(first: MatchView, act: Act): Card<MatchView> {
 function resultCard(view: ResultView, act: Act): Card<ResultView> {
   const { won, sport, money, streak } = view;
   const main = mainButton(act);
-  const second = button('', () => act('second'), view.second);
+  const second = view.second ? button('', () => act('second'), view.second) : null;
   const note = h('p', { class: 'park-sub' });
   return {
     el: frame(

@@ -40,7 +40,7 @@ export class ParkCamera {
       this.picture.instant = of === 'result';
       document.body.classList.add('park-pose');
     }
-    if (of === 'spot') this.watchCourt(dt, court);
+    if (of === 'spot') this.lookAt(dt, court.mid);
   }
 
   /** Where the camera should be, or null to follow the player as usual. */
@@ -75,9 +75,10 @@ export class ParkCamera {
     document.body.classList.remove('park-pose');
   }
 
-  private watchCourt(dt: number, { mid }: ParkCourt): void {
+  /** Turns the player to look at something. */
+  public lookAt(dt: number, { x, z }: { x: number; z: number }): void {
     const { player } = this.ctx;
-    const wanted = Math.atan2(mid.x - player.x, -(mid.z - player.z));
+    const wanted = Math.atan2(x - player.x, -(z - player.z));
     const off = Math.atan2(Math.sin(wanted - player.heading), Math.cos(wanted - player.heading));
     player.heading += off * (1 - Math.exp(-5 * dt));
   }

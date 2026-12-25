@@ -689,7 +689,7 @@ export class PlayerOnFoot implements SportEngine {
       this.unlink = link.on((event, age) => this.game?.hear(event, age));
       this.rival = this.meetFriend(link);
     } else {
-      this.rival = this.hireBot(opponent.look);
+      this.rival = this.hireBot(opponent.look, opponent.level ?? botSkill(this.record()));
       this.view = {
         game: this.game,
         side: otherSide(side),
@@ -730,8 +730,7 @@ export class PlayerOnFoot implements SportEngine {
   }
 
   /** A bot that looks like this. The one from the last game comes back if it does. */
-  private hireBot(look: LookChoice): HoopsBot {
-    const skill = botSkill(this.record());
+  private hireBot(look: LookChoice, skill: number): HoopsBot {
     if (this.bot?.look.person !== look.person || this.bot.look.shirt !== look.shirt) {
       this.bot?.dispose();
       this.bot = new HoopsBot(this.scene, look);

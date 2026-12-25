@@ -1271,7 +1271,7 @@ async function bootstrap(): Promise<void> {
   const rides = mountMidnightRide(ctx);
   const shop = mountShop(ctx);
   const park = mountPark(ctx);
-  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, mountTutorial(ctx, rides), mountFriends(ctx)];
+  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, mountTutorial(ctx, park), mountFriends(ctx)];
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
 

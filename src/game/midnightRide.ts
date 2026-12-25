@@ -9,42 +9,11 @@ import { seatsOf } from './measureCar';
 import { Passengers } from './passengers';
 import { curbSide } from './curbs';
 import { RideApp } from './rideApp';
-import { RideCard, midSentence, type Coach } from './rideCard';
+import { RideCard, midSentence } from './rideCard';
 import { RideMark } from './rideMarks';
 import type { Seat } from './rideParty';
-import { RideRequests, type RideStop, type WrittenStop } from './rideRequests';
-import { RideShift, type DriverNow, type GuideStep, type RideGame } from './rideShift';
-
-export interface MidnightRide extends Feature {
-  /** Works out where people can wait. Takes a moment, so call it when nothing is moving. */
-  prepare(): void;
-  /** Puts a particular ride on offer, for the tutorial. Resolves when it is paid, or false if it was given up. */
-  guide(ride: GuidedRide): Promise<boolean>;
-  /** A passenger is waiting or aboard. */
-  readonly busy: boolean;
-  /** Has the passenger of a written ride say something. */
-  say(line: string): void;
-  /** What a written ride shows on the card besides. Change it at any time. */
-  readonly coach: Coach;
-  /** Calls a written ride off. */
-  stopGuiding(): void;
-  /** Hears that the player wants to do the first ride again. */
-  onReplay(hear: () => void): void;
-}
-
-/** A ride that goes the way it was written, instead of one made up on the spot. */
-export interface GuidedRide {
-  rider: { name: string; person: string; shirt?: string };
-  from: WrittenStop;
-  /** Stops on the way, then the last one. */
-  to: WrittenStop[];
-  /** Said on getting in. */
-  hello: string;
-  /** Leave it out for the usual fare. */
-  pays?: number;
-  /** Hears how far it has come. */
-  onStep?: (step: GuideStep) => void;
-}
+import { RideRequests, type RideStop } from './rideRequests';
+import { RideShift, type DriverNow, type RideGame } from './rideShift';
 
 /** The dot on the map for whoever is waiting. */
 const DOT = '#ffb347';
@@ -52,7 +21,7 @@ const DOT = '#ffb347';
 const PARKED_ROOM = 0.95;
 
 /** Midnight Ride: pick people up, drive them where they are going, and get paid. */
-export function mountMidnightRide(ctx: GameContext): MidnightRide {
+export function mountMidnightRide(ctx: GameContext): Feature {
   const { gps, car, profile, world, audio } = ctx;
 
   /** Nobody can stand at a spot in a wall, or squeezed against a parked car. */
@@ -91,11 +60,11 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     blocked,
     seats,
     player: () => profile.me.look.person,
-    earn: (fare, tip, gift) => {
-      profile.earn(fare, gift ? 'tutorial' : 'ride');
+    earn: (fare, tip) => {
+      profile.earn(fare, 'ride');
       profile.earn(tip, 'tip');
       const { count, earned } = profile.me.rides;
-      if (!gift) profile.change({ rides: { count: count + 1, earned: earned + fare + tip } });
+      profile.change({ rides: { count: count + 1, earned: earned + fare + tip } });
     },
     sound: (which) => (which === 'ping' ? audio.playPing() : which === 'cash' ? audio.playCash() : car.isTwoWheeler() || audio.playDoor()),
     note: (text) => ctx.toast(text, 3.5),
@@ -105,8 +74,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
   const passengers = new Passengers(ctx);
   const mark = new RideMark(ctx.scene);
 
-  let replay = () => {};
-  const app = new RideApp(ctx, shift, () => replay());
+  const app = new RideApp(ctx, shift);
   const card = new RideCard(shift, () => app.open(), !ctx.touch);
   // The lowest of the cards, since on the way it goes beside the Autopilot button
   ctx.hud.add('cards', 95, card.el);
@@ -179,27 +147,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     ctx.blockJump(locked ? 'Drop off your passenger first' : null);
   };
 
-  return {
-    update,
-    prepare: () => void requests.prepare(),
-    get busy() {
-      return shift.busy;
-    },
-    coach: card.coach,
-    say: (line) => shift.guided && shift.say(line),
-    stopGuiding: () => shift.guided && shift.giveUp(),
-    onReplay: (hear) => (replay = hear),
-    guide: ({ rider, from, to, hello, pays = null, onStep }) =>
-      new Promise((resolve) => {
-        look();
-        const ride = requests.written(now, rider, [from, ...to]);
-        const hear = (step: GuideStep) => {
-          onStep?.(step);
-          if (step === 'paid' || step === 'over') resolve(step === 'paid');
-        };
-        if (!ride || !shift.guide(ride, { hello, goodbye: to[to.length - 1].says ?? '', pays, hear })) resolve(false);
-      }),
-  };
+  return { update };
 }
 
 /** Keeps a phone's screen on while the car earns by itself, since the game stops when it goes dark. */

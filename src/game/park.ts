@@ -14,11 +14,12 @@ import { mountParkApp } from './parkApp';
 import { ParkCamera } from './parkCamera';
 import { CARD_KEY, ParkCards, type CardAction, type CardView } from './parkCards';
 import { ParkHint } from './parkHint';
+import { ParkLocal } from './parkLocal';
 import { ParkMarks } from './parkMarks';
 import { ParkNews } from './parkNews';
 import { ParkSeat, isGone, type GameEnd } from './parkSeat';
 import { isAtCourt, isOnSpot, parkCourts, type ParkCourt } from './parkSpots';
-import { PATIENCE, ParkWords, howItEnded, type Ended, type Playing } from './parkWords';
+import { PATIENCE, ParkWords, howItEnded, type Challenger, type Ended, type Playing } from './parkWords';
 import { readChoice, saveChoice } from './savedChoice';
 import type { MatchCallbacks, Sport } from './sportMatch';
 
@@ -32,10 +33,24 @@ const LAST_POINT = 6;
 const WALKS_ON = 0.8;
 /** Spots further away than this do not matter (m). */
 const AROUND = 60;
+/** A challenger waits this far from the middle of the court, towards its spot and along it (m). */
+const WAITS = { across: 4.4, along: 1.5 };
+/** And is an orange dot on the map. */
+const DOT = '#ffa245';
 
 export interface ParkFeature extends Feature {
   /** Where the camera should be while a card is up, or null to follow the player as usual. */
   view(): CameraTargetOverride | null;
+  /** Has somebody wait at a court to play this player, in place of the court's bot. Null sends them home. */
+  challenge(who: Challenger | null): void;
+  /** Where a challenger waits at a court. */
+  waitsAt(court: CourtKey): { x: number; z: number };
+  /** What the player is doing with the challenger: 'away' from the court, 'facing' them there, in a 'game', or looking at a 'result'. */
+  readonly stage: 'away' | 'facing' | 'game' | 'result';
+  /** Something else explains things right now, so nothing is said about the spots. */
+  quiet: boolean;
+  /** Hears that the player wants to play the first game again. */
+  onAgain(hear: () => void): void;
   /** The player wants to get into the car. In the middle of a game this asks them whether they mean it, and says true. */
   holdsBack(): boolean;
 }
@@ -76,6 +91,12 @@ class Park implements ParkFeature {
   private sinceDraw = 9;
   private games = 0;
   private pot: HTMLElement | null = null;
+  private challenger: Challenger | null = null;
+  private local: ParkLocal | null = null;
+  /** The player is at the court where the challenger waits, on foot. */
+  private faced = false;
+  private again = () => {};
+  public quiet = false;
 
   constructor(private readonly ctx: GameContext) {
     const { world, profile, room, hud, scene, input, player, tennis } = ctx;
@@ -110,6 +131,7 @@ class Park implements ParkFeature {
       courts: this.courts,
       whoIsAt: (court) => this.words.whoIsAt(court, this.playing),
       goTo: (court) => this.goTo(court),
+      again: () => this.again(),
       game: () => this.gameInWords(),
       giveUp: () => {
         ctx.phone.close();
@@ -128,18 +150,19 @@ class Park implements ParkFeature {
     if (this.sinceLook > 0.25) {
       this.sinceLook = 0;
       this.near = this.closest(x, z);
-      this.marks.around(x, z, (court) => this.words.sign(court, this.playing));
+      this.marks.around(x, z, (court) => this.words.sign(court, this.playing, this.challenger?.court === court.key ? this.challenger : null));
     }
     seat.update();
     const { game } = seat;
     if (game && this.playing?.id !== game.id) this.meet(game);
     this.onSpot = onFoot && !this.playing && near && isOnSpot(near, x, z) ? this.onSpot + dt : 0;
+    this.watchChallenger(dt, onFoot, x, z);
     if (this.playing) this.watchGame(this.playing, dt, onFoot && isAtCourt(this.playing.court, x, z));
-    else this.watchSpot(dt, onFoot && this.at !== null && isAtCourt(this.at, x, z));
+    else if (!this.faced) this.watchSpot(dt, onFoot && this.at !== null && isAtCourt(this.at, x, z));
     if (this.ended) this.watchResult(dt);
-    this.hint.update(dt, onFoot && !this.at && !this.playing ? near : null);
+    this.hint.update(dt, onFoot && !this.at && !this.playing && !this.challenger && !this.quiet ? near : null);
     // Also while the two of them wait for the first ball
-    const stands = this.onSpot > 0 || this.playing?.leg === -1;
+    const stands = (this.onSpot > 0 && !this.faced) || this.playing?.leg === -1;
     this.camera.update(dt, this.ended ? 'result' : stands ? 'spot' : null, this.at);
     this.news.update(dt);
     if (this.sinceDraw > 0.2) this.draw();
@@ -148,6 +171,53 @@ class Park implements ParkFeature {
 
   public view(): CameraTargetOverride | null {
     return this.camera.view();
+  }
+
+  public get stage(): ParkFeature['stage'] {
+    return this.playing ? 'game' : this.ended ? 'result' : this.faced ? 'facing' : 'away';
+  }
+
+  public onAgain(hear: () => void): void {
+    this.again = hear;
+  }
+
+  public waitsAt(key: CourtKey): { x: number; z: number } {
+    const { x, z, mid } = this.byKey.get(key)!;
+    const [dx, dz] = [x - mid.x, z - mid.z];
+    const far = Math.hypot(dx, dz);
+    return { x: mid.x + (dx / far) * WAITS.across + mid.cos * WAITS.along, z: mid.z + (dz / far) * WAITS.across + mid.sin * WAITS.along };
+  }
+
+  public challenge(who: Challenger | null): void {
+    if (this.playing?.challenger) this.finish();
+    if (this.at?.key === (who ?? this.challenger)?.court && !this.playing) this.leave();
+    this.local?.dispose();
+    this.challenger = who;
+    const at = who && this.waitsAt(who.court);
+    this.local = at && new ParkLocal(this.ctx, who!.look, at.x, at.z);
+    this.ctx.dots.set('challenger', at && { ...at, color: DOT, label: who!.name });
+    this.sinceDraw = 9;
+  }
+
+  /** They wait on the court, and want to know as soon as the player is there. */
+  private watchChallenger(dt: number, onFoot: boolean, x: number, z: number): void {
+    const { challenger, local, playing, ended, marks, ctx } = this;
+    const court = challenger && this.byKey.get(challenger.court)!;
+    this.local?.update(dt, !playing?.challenger);
+    const before = this.faced;
+    this.faced = Boolean(court && onFoot && !playing && !ended && isAtCourt(court, x, z));
+    if (this.faced) this.at = court;
+    if (this.faced !== before) {
+      this.sinceDraw = 9;
+      if (this.faced) ctx.audio.playPing();
+      else if (!playing && !ended) this.leave();
+    }
+    if (!local) return;
+    const comes = onFoot && !this.at && !playing && Math.hypot(local.x - x, local.z - z) < AROUND;
+    marks.point(comes ? ctx.player : null, local);
+    const { forward, backward, left, right } = ctx.input.drive;
+    // Face to face, once they stand still
+    if (this.faced && !(forward || backward || left || right)) this.camera.lookAt(dt, local);
   }
 
   public holdsBack(): boolean {
@@ -197,12 +267,14 @@ class Park implements ParkFeature {
 
   private leave(): void {
     if (!this.at) return;
+    const beaten = this.ended?.won ? this.ended.challenger : null;
     this.at = null;
     this.ended = null;
     this.declined = true;
     this.outside = 0;
     this.seat.go();
     this.sinceDraw = 9;
+    beaten?.settled();
   }
 
   private get hasCompany(): boolean {
@@ -215,7 +287,7 @@ class Park implements ParkFeature {
    * where that is at the edge of the court next door.
    */
   private isTaken(key: CourtKey): boolean {
-    if (this.onSpot > 0) return true;
+    if (this.onSpot > 0 || (this.challenger?.court === key && !this.playing)) return true;
     const { game, bot, line } = this.seat.courts.get(key) ?? {};
     return Boolean(game || (bot && !bot.warmUp && line![0].id !== this.ctx.room.me));
   }
@@ -223,13 +295,21 @@ class Park implements ParkFeature {
   // Playing
 
   private playBot(court: ParkCourt, warmUp: boolean): void {
-    const { ctx } = this;
+    this.start(court, 'Bot', warmUp, null, { look: regularAt(court, this.ctx.profile.me.look) });
+  }
+
+  private playChallenger(who: Challenger): void {
+    this.start(this.byKey.get(who.court)!, who.name, false, who, who);
+  }
+
+  /** A game against somebody made up. */
+  private start(court: ParkCourt, name: string, warmUp: boolean, challenger: Challenger | null, { look, level }: { look: LookChoice; level?: number }): void {
     const { sport, index } = court;
-    const playing = this.begin({ id: `bot-${++this.games}`, court, opponent: { id: null, name: 'Bot' }, stake: 0, warmUp });
+    const playing = this.begin({ id: `bot-${++this.games}`, court, opponent: { id: null, name }, stake: 0, warmUp, challenger });
     playing.leg = 0;
     this.tellBotScore(playing);
-    const opponent = { ...playing.opponent, look: regularAt(court, ctx.profile.me.look) };
-    ctx.sports[sport].startMatch({ id: playing.id, sport, court: index, side: 0, target: PARK_RULES[sport].target, opponent }, null, this.listen(playing, 0));
+    const target = challenger?.target ?? PARK_RULES[sport].target;
+    this.ctx.sports[sport].startMatch({ id: playing.id, sport, court: index, side: 0, target, opponent: { id: null, name, look, level } }, null, this.listen(playing, 0));
   }
 
   /** The stakes are being put up, so a game against somebody is about to start. Or to go on, after the page was loaded again. */
@@ -237,11 +317,11 @@ class Park implements ParkFeature {
     const court = this.byKey.get(this.seat.gameCourt ?? '');
     if (!court) return;
     const other = players[players[0] === this.ctx.room.me ? 1 : 0];
-    this.begin({ id, court, opponent: { id: other, name: this.words.nameOf(other) }, stake, warmUp: false });
+    this.begin({ id, court, opponent: { id: other, name: this.words.nameOf(other) }, stake, warmUp: false, challenger: null });
     this.seat.come(court.key);
   }
 
-  private begin(what: Pick<Playing, 'id' | 'court' | 'opponent' | 'stake' | 'warmUp'>): Playing {
+  private begin(what: Pick<Playing, 'id' | 'court' | 'opponent' | 'stake' | 'warmUp' | 'challenger'>): Playing {
     this.finish();
     const { rank } = climbOf(this.ctx.profile.me);
     const playing: Playing = { ...what, rank, leg: -1, score: [0, 0], away: 0, lost: 0, alone: 0, over: null, end: null, shown: false, asks: false, finishing: false };
@@ -286,7 +366,7 @@ class Park implements ParkFeature {
         playing.score = [mine, theirs];
         if (playing.opponent.id === null) this.tellBotScore(playing);
         else this.seat.score(playing.id, leg, mine, theirs);
-        const winner = winnerWith(playing.court.sport, playing.score);
+        const winner = winnerWith(playing.court.sport, playing.score, playing.challenger?.target);
         if (winner !== null && playing.over === null) this.lastPoint(playing, winner === 0);
       },
       over: (won) => {
@@ -340,7 +420,7 @@ class Park implements ParkFeature {
 
   /** Walked away, or chose to leave. */
   private giveUp(playing: Playing): void {
-    if (playing.warmUp) return this.finish();
+    if (playing.warmUp || playing.challenger) return this.finish();
     playing.over = 0;
     playing.shown = true;
     playing.asks = false;
@@ -352,14 +432,16 @@ class Park implements ParkFeature {
 
   private endWithBot(playing: Playing, won: boolean): void {
     const { profile, audio } = this.ctx;
-    const { sport } = playing.court;
+    const { court: { sport }, challenger } = playing;
     const which = sport === 'tennis' ? 'tennis' : 'hoops';
-    const pays = won ? MONEY.bot[sport] : 0;
-    profile.change({ [which]: afterGame(profile.me[which], won, false) });
+    const pays = won ? (challenger?.pays ?? MONEY.bot[sport]) : 0;
+    // Learning how to play does not go on anybody's record
+    if (won || !challenger) profile.change({ [which]: afterGame(profile.me[which], won, false) });
     if (pays) {
-      profile.earn(pays, 'bot');
+      profile.earn(pays, challenger ? 'tutorial' : 'bot');
       audio.playCash();
     }
+    challenger?.played(won);
     playing.end = this.sumUp(playing, won, pays ? `+${dollars(pays)}` : '', playing.shown ? 'You left the court.' : '');
   }
 
@@ -382,12 +464,12 @@ class Park implements ParkFeature {
     if (won) ctx.audio.playWin();
   }
 
-  private sumUp({ id, court, opponent, score, rank }: Playing, won: boolean | null, money: string, note: string): Ended {
+  private sumUp({ id, court, opponent, score, rank, challenger }: Playing, won: boolean | null, money: string, note: string): Ended {
     const { me } = this.ctx.profile;
     const climb = climbOf(me);
-    const title = won === null ? 'No winner' : won ? 'You win' : `${opponent.id === null ? 'The bot' : opponent.name} wins`;
+    const title = won === null ? 'No winner' : won ? 'You win' : `${opponent.id === null && !challenger ? 'The bot' : opponent.name} wins`;
     const { streak } = court.sport === 'tennis' ? me.tennis : me.hoops;
-    return { id, sport: court.sport, opponent: opponent.id, won, title, score, money, streak, climb, promoted: climb.rank > rank, note };
+    return { id, sport: court.sport, opponent: opponent.id, won, title, score, money, streak, climb, promoted: climb.rank > rank, note, challenger };
   }
 
   private showResult({ id }: Playing, end: Ended): void {
@@ -404,7 +486,12 @@ class Park implements ParkFeature {
     const moves = forward || backward || left || right;
     this.handsOff ||= !moves;
     this.walking = moves && this.handsOff ? this.walking + dt : 0;
-    if (this.walking < WALKS_ON) return;
+    if (this.walking >= WALKS_ON) this.putAway();
+  }
+
+  private putAway(): void {
+    // With somebody who has been beaten there is nothing more to settle at this court
+    if (this.ended?.challenger && this.ended.won) return this.leave();
     this.ended = null;
     this.sinceDraw = 9;
   }
@@ -452,6 +539,10 @@ class Park implements ParkFeature {
       // Somebody waits for the end of a game against the bot
       if (main) this.finish();
       else playing.finishing = true;
+    } else if (ended?.challenger) {
+      if (!main) ended.challenger.skip();
+      else if (ended.won) this.putAway();
+      else this.playChallenger(ended.challenger);
     } else if (at && ended) {
       if (!main) return this.leave();
       const { card, table } = seat;
@@ -459,6 +550,9 @@ class Park implements ParkFeature {
       if (card && this.words.otherInLine() === ended.opponent) return seat.ready(true);
       this.ended = null;
       if ((table?.line.length ?? 0) < 2) this.playBot(at, false);
+    } else if (this.faced) {
+      if (main) this.playChallenger(this.challenger!);
+      else this.challenger!.skip();
     } else if (at && seat.card) seat.ready(!seat.card.ready.includes(this.ctx.room.me));
     else if (at) this.playBot(at, !main);
   }
@@ -474,19 +568,20 @@ class Park implements ParkFeature {
   }
 
   private card(): CardView | null {
-    const { at, playing, ended, words, hasCompany } = this;
+    const { at, playing, ended, words, hasCompany, challenger } = this;
     if (playing) return words.inGame(playing);
     if (ended) return words.after(ended);
+    if (this.faced) return words.challenge(challenger!, at!);
     const on = this.onSpot > 0;
     // Alone there is nothing to wait for, so the card is only up on the spot itself
     return at && (on || hasCompany) ? words.atSpot(at, on, hasCompany) : null;
   }
 
   /** What there is to win, under the scoreboard of the sport while the game is on. */
-  private showPot({ court, opponent, stake, warmUp }: Playing): void {
-    if (warmUp || (opponent.id !== null && !stake)) return;
+  private showPot({ court, opponent, stake, warmUp, challenger }: Playing): void {
+    if (warmUp || (opponent.id !== null && !stake) || challenger?.pays === 0) return;
     const { sport } = court;
-    this.pot = h('div', { class: 'park-pot tabular' }, opponent.id === null ? `Win ${dollars(MONEY.bot[sport])}` : `Winner takes ${dollars(2 * stake)}`);
+    this.pot = h('div', { class: 'park-pot tabular' }, opponent.id === null ? `Win ${dollars(challenger?.pays ?? MONEY.bot[sport])}` : `Winner takes ${dollars(2 * stake)}`);
     document.getElementById(sport === 'tennis' ? 'tennis-hud' : 'hoops-hud')?.append(this.pot);
   }
 
