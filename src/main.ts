@@ -809,7 +809,7 @@ async function bootstrap(): Promise<void> {
     document.body.classList.toggle('on-foot', onFoot);
     document.body.classList.toggle('on-court', onFoot && inSport);
     btnExitCar.classList.toggle('on-foot', onFoot);
-    btnExitCar.textContent = ridingT ? 'Exit T' : aboard ? 'Get out' : onFoot ? 'Enter Car' : 'Walk';
+    btnExitCar.textContent = ridingT ? 'Exit T' : aboard ? 'Get out' : onFoot ? 'Drive' : 'Walk';
     touchGasBtn.textContent = onFoot ? 'MOVE' : 'GAS';
     touchBrakeBtn.textContent = onFoot ? 'BACK' : 'REV';
     touchBoostBtn.textContent = onFoot
@@ -864,7 +864,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
     if (!forceFromButton && player.active && (player.activeCourt || tennis.activeCourt)) {
-      // On-court, E is dedicated to Jump / Block / Rebound / Lunge; use the "Enter Car" button to leave.
+      // On-court, E is dedicated to Jump / Block / Rebound / Lunge; use the "Drive" button to leave.
       return;
     }
     if (player.active) {
