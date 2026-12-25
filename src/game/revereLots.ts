@@ -12,6 +12,7 @@ import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, I
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { addDriveway } from './revereGround';
 import { SCHOOLYARD_MOUTHS } from './playgrounds';
+import { isDug } from '../data/suffolkDowns';
 import { DEPTH, Lot, Pt, Row, STALL, Strip, StripKind, WALK, cellKey, hash, insideRings, lotAt, put, readLots, stripAt } from './lotData';
 import { breathe } from './startup';
 
@@ -98,6 +99,7 @@ function pave(buf: Buf, rings: Pt[][], box: Lot['box'], color: number[]): void {
     const touching = edges.filter((e) => Math.max(e[1], e[3]) >= z0 && Math.min(e[1], e[3]) <= z1);
     for (let x0 = Math.floor(box[0] / cell) * cell; x0 < box[2]; x0 += cell) {
       const x1 = x0 + cell;
+      if (isDug((x0 + x1) / 2, (z0 + z1) / 2)) continue;
       const here = touching.filter((e) => Math.max(e[0], e[2]) > x0 && Math.min(e[0], e[2]) < x1);
       if (here.length === 0) {
         if (insideRings((x0 + x1) / 2, (z0 + z1) / 2, rings)) flat(buf, corner(x0, z0), corner(x1, z0), corner(x1, z1), corner(x0, z1));

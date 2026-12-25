@@ -83,6 +83,7 @@ import { buildOakIslandCrossing, onCommuterTracks } from './railCrossing';
 import { onStadium } from './stadiumField';
 import { onPromenade } from './beachPavilions';
 import { NORTHGATE_TREES, isNorthgateRow, northgateWalls, onNorthgate } from './northgate';
+import { SUFFOLK_TREES, clearedAtSuffolk, onSuffolkSite, suffolkLamps } from './suffolkDowns';
 import { buildHealthCenter } from './healthCenter';
 import {
   BuiltBasketballCourt,
@@ -4290,7 +4291,8 @@ async function buildStreetlights(
   // Arms reach out over the street; the lamps on the beach stand straight
   const over = ([x, z, ang]: [number, number, number]): Lamp => ({ x: x + Math.sin(ang) * 2.4, z: z + Math.cos(ang) * 2.4, y: standAt(x, z, roadGrid), top: 8.1, power: 1 });
   const beach = beachLampPositions.map(([x, z]): Lamp => ({ x, z, y: standAt(x, z, roadGrid), top: 6.7, power: 0.85 }));
-  layLampLight([...arterialLampPositions.map(over), ...woodenPoleLights.map(over), ...beach, ...others], parent);
+  const slim = suffolkLamps().map(([x, z]): Lamp => ({ x, z, y: getTerrainHeight(x, z), top: 7.6, power: 0.9 }));
+  layLampLight([...arterialLampPositions.map(over), ...woodenPoleLights.map(over), ...beach, ...slim, ...others], parent);
 }
 
 /**
@@ -4583,6 +4585,8 @@ async function buildAuditedFencesAndBarriers(
       if (onCommuterTracks(mx, mz) || onCommuterTracks(ax, az) || onCommuterTracks(bx, bz)) continue;
       // The outline of the football field is no fence
       if (onStadium(mx, mz)) continue;
+      // The building sites and the amphitheater at Suffolk Downs have their own
+      if (onSuffolkSite(mx, mz, 5)) continue;
 
       // Register solid physical barrier collision (verified >= +1.25m clear of all road curbs)
       const overWater = kind !== 4 && isWater(mx, mz);
@@ -5305,7 +5309,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
-  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r) || onNorthgate(x, z, r), isInsidePlayground);
+  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r) || onNorthgate(x, z, r) || onSuffolkSite(x, z, r), isInsidePlayground);
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 
@@ -5788,7 +5792,7 @@ export async function buildRevereWorld(
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
   await breathe();
-  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z)), ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES];
+  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z)), ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;

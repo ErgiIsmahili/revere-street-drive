@@ -18,7 +18,11 @@ import { breathe } from './startup';
 /** Main roads with metal lamp posts and no wooden poles. */
 const METAL = /^(Revere Beach (Boulevard|Parkway)|Ocean Avenue|Tomasello Way|Winthrop Parkway|Lynnway|Patriot Parkway|Broadway|)$/;
 
-export const hasWoodenPoles = (road: RoadData): boolean => road.t === 2 || (road.t === 1 && !METAL.test((road.n ?? '').trim()));
+/** The new streets at Suffolk Downs, one of them without a name, have lamp posts and all wires underground. */
+const NEW_STREETS = /^(Salt Street|Suffolk Downs Boulevard|Boudrot Road|Sales Creek Drive)$/;
+const isNew = ({ n, p: [[x, z]] }: RoadData): boolean => NEW_STREETS.test((n ?? '').trim()) || (!n && x > -130 && x < 95 && z > 2380 && z < 2670);
+
+export const hasWoodenPoles = (road: RoadData): boolean => (road.t === 2 && !isNew(road)) || (road.t === 1 && !METAL.test((road.n ?? '').trim()));
 
 interface Pole {
   x: number;
