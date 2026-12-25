@@ -11,6 +11,7 @@ import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
+import { pedalPace } from './posture';
 
 export type { CarModelId } from './carModels';
 
@@ -220,6 +221,8 @@ export class CarController {
   private riderLeftLeg: THREE.Group | null = null;
   private riderRightLeg: THREE.Group | null = null;
   private pedalPhase = 0;
+  private pedaling = 0;
+  private braking = false;
   private brakeLightsMat: THREE.MeshBasicMaterial | null = null;
   private glbBrakeMat: THREE.MeshStandardMaterial | null = null;
   private glbHeadlightMat: THREE.MeshStandardMaterial | null = null;
@@ -271,7 +274,7 @@ export class CarController {
   }
 
   public get isBraking(): boolean {
-    return this.brakeSmoothed > 0.25;
+    return this.braking;
   }
 
   /** A car found on the street, which looks like this one of the traffic. */
@@ -1190,15 +1193,17 @@ export class CarController {
     // Suspension roll (or realistic lean INTO turns on motorcycle & bicycle!), pitch & road heave
     let roll = 0;
     let pitch = 0;
+    // Standing still, a two-wheeler rests on the left: on the rider's foot, or on its stand
+    const resting = this.isTwoWheeler() && Math.abs(vFwd) < 0.3 ? 0.075 : 0;
     if (this.isBicycle()) {
-      roll = THREE.MathUtils.clamp(lean * 0.26, -0.28, 0.28);
+      roll = THREE.MathUtils.clamp(-lean * 0.26, -0.28, 0.28) + resting;
       pitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.05);
     } else if (this.isTwoWheeler()) {
-      roll = THREE.MathUtils.clamp(lean * 0.44 + vLat * 0.02, -0.46, 0.46);
+      roll = THREE.MathUtils.clamp(-lean * 0.44 + vLat * 0.02, -0.46, 0.46) + resting;
       const wheelie = this.isBoosting && vFwd > 8 ? 0.16 : 0;
       pitch = THREE.MathUtils.clamp(-accel * 0.0032 + wheelie, -0.09, 0.22);
     } else {
-      roll = THREE.MathUtils.clamp(-vLat * 0.014 - lean * 0.056, -0.125, 0.125);
+      roll = THREE.MathUtils.clamp(-vLat * 0.014 + lean * 0.056, -0.125, 0.125);
       pitch = THREE.MathUtils.clamp(-accel * 0.0030 - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
     }
     this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * expAlpha(10);
@@ -1222,9 +1227,10 @@ export class CarController {
       w.rotation.x -= wheelSpin;
     }
 
-    // Animate bicycle crankset & cyclist legs synced to wheel speed!
+    // The cranks turn at the pace of legs, and rest while the bicycle rolls by itself
     if (this.pedalCrank) {
-      this.pedalPhase += wheelSpin * 0.72;
+      this.pedaling += ((inputs.forward ? pedalPace(this.speed) : 0) - this.pedaling) * expAlpha(6);
+      this.pedalPhase += this.pedaling * dt;
       this.pedalCrank.rotation.x = -this.pedalPhase;
       for (const pedal of this.pedals) pedal.rotation.x = this.pedalPhase;
       if (this.riderLeftLeg && this.riderRightLeg) {
@@ -1235,6 +1241,7 @@ export class CarController {
 
     // Vivid LED brake lights + realistic night/braking road tail glow (zero daytime bumper hotspot!)
     const braking = (inputs.backward && vFwd > 0.4) || inputs.handbrake;
+    this.braking = braking;
     if (this.brakeLightsMat) {
       this.brakeLightsMat.color.setHex(braking ? 0xff3844 : 0xcc1d28);
     }

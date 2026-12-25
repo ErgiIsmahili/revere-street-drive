@@ -1,0 +1,130 @@
+import type { CarModelId } from '../game/carModels';
+
+/**
+ * Where people sit in each vehicle and what their hands and feet reach, measured from the models. In meters, in
+ * the vehicle's own space: x to the right, y up from the road, z back from the middle, so the nose is at -z.
+ *
+ * A model can say most of this itself with empty nodes (see the top of garageCars.ts), and those count for more
+ * than the numbers here. A car that is in neither is worked out from its size in riders.ts.
+ */
+export type Point = readonly [x: number, y: number, z: number];
+
+/** The inside of a car whose model is only a shell: seats, dashboard, doors and floor are built to fit it. */
+export interface Cabin {
+  floor: number;
+  /** Where the feet end, the edge of the dashboard toward the driver, and the wall behind the last seats. */
+  front: number;
+  dash: number;
+  rear: number;
+  /** Heights of the dashboard's edge and of the bottom of the side windows. */
+  dashTop: number;
+  sill: number;
+  /** Half the width between the doors at the windows, from front to back: [z, x]. */
+  sides: readonly (readonly [z: number, x: number])[];
+  /** Where the rear window ends, if there is one. */
+  rearWindow?: number;
+  /** A cover behind the seats, under the rear window: from z to z, and its height at both. */
+  shelf?: readonly [from: number, to: number, y: number, yRear: number];
+}
+
+export interface CarSeats {
+  /** Hip joints, about 10 cm above the cushion: the driver, whoever is next to them, then the back row from left to right. */
+  seats: readonly Point[];
+  /** How far the backrests lean back, in degrees: in front, and in the back row. */
+  lean: readonly [front: number, rear: number];
+  /**
+   * How high heads may go, from front to back: [z, y]. Mostly just the ceiling. In the sedans it is lower, because
+   * the chase camera only sees the front seats up to about 1.17 m through the rear window. Leave it out for an open car.
+   */
+  roof?: readonly (readonly [z: number, y: number])[];
+  /** The middle of the steering wheel, how many degrees its top leans away from the driver, and its size to the middle of the rim. */
+  wheel: { at: Point; lean: number; radius: number };
+  /** The gas, under the ball of the right foot, as far ahead as there is room. Shorter legs stop before it. */
+  gas: Point;
+  cabin?: Cabin;
+}
+
+/** For two-wheelers without named nodes. Left and right are the same, so only the right one is listed. */
+export interface BikeSeats {
+  /** Top of the saddle, where one sits, and behind that for a passenger. */
+  saddle: Point;
+  pillion?: Point;
+  grip: Point;
+  /** Under the ball of the foot. */
+  peg: Point;
+  pillionPeg?: Point;
+}
+
+export const CAR_SEATS: Partial<Record<CarModelId, CarSeats>> = {
+  camry: {
+    seats: [[-0.37, 0.455, -0.05], [0.37, 0.455, -0.05], [-0.37, 0.5, 0.85], [0, 0.51, 0.84], [0.37, 0.5, 0.85]],
+    lean: [22, 25],
+    roof: [[0.4, 1.275], [0.8, 1.345], [1.33, 1.32]],
+    wheel: { at: [-0.37, 0.82, -0.43], lean: 23, radius: 0.18 },
+    gas: [-0.27, 0.32, -0.95],
+    cabin: {
+      floor: 0.215, front: -1.0, dash: -0.64, rear: 1.3, dashTop: 0.965, sill: 0.955, rearWindow: 1.87,
+      sides: [[-1.02, 0.72], [-0.5, 0.735], [0.2, 0.74], [0.9, 0.73], [1.3, 0.68]],
+    },
+  },
+  cruiser: {
+    seats: [[-0.38, 0.455, -0.08], [0.38, 0.455, -0.08], [-0.38, 0.48, 0.74], [0, 0.49, 0.73], [0.38, 0.48, 0.74]],
+    lean: [22, 25],
+    roof: [[0.5, 1.275], [0.75, 1.31], [1.05, 1.24]],
+    wheel: { at: [-0.38, 0.82, -0.46], lean: 23, radius: 0.185 },
+    gas: [-0.28, 0.36, -0.97],
+    cabin: {
+      floor: 0.3, front: -1.02, dash: -0.66, rear: 1.22, dashTop: 0.95, sill: 0.9, rearWindow: 1.7,
+      sides: [[-1.05, 0.77], [0.2, 0.78], [1.25, 0.75]],
+      shelf: [1.2, 1.7, 0.95, 0.96],
+    },
+  },
+  amggt: {
+    seats: [[-0.37, 0.375, 0.4], [0.37, 0.375, 0.4]],
+    lean: [23, 23],
+    roof: [[-0.1, 1.13], [0.05, 1.195], [0.2, 1.235], [0.4, 1.262], [0.6, 1.268], [0.85, 1.24], [1.0, 1.215]],
+    wheel: { at: [-0.37, 0.755, 0.005], lean: 21, radius: 0.175 },
+    gas: [-0.28, 0.3, -0.52],
+    cabin: {
+      floor: 0.2, front: -0.62, dash: -0.2, rear: 0.86, dashTop: 0.87, sill: 0.9, rearWindow: 1.74,
+      sides: [[-0.6, 0.74], [0, 0.76], [0.6, 0.76], [0.95, 0.72]],
+      shelf: [0.84, 1.75, 0.8, 0.93],
+    },
+  },
+  mclarenp1: {
+    seats: [[-0.32, 0.265, -0.1], [0.32, 0.265, -0.1]],
+    lean: [27, 27],
+    roof: [[-0.6, 0.965], [-0.33, 1.045], [-0.05, 1.083], [0.25, 1.055], [0.6, 0.995]],
+    wheel: { at: [-0.32, 0.625, -0.5], lean: 20, radius: 0.165 },
+    gas: [-0.25, 0.22, -1.1],
+    cabin: {
+      floor: 0.13, front: -1.2, dash: -0.72, rear: 0.46, dashTop: 0.72, sill: 0.725,
+      sides: [[-1.2, 0.62], [-0.6, 0.68], [0.1, 0.68], [0.5, 0.6]],
+    },
+  },
+  porsche911: {
+    seats: [[-0.345, 0.375, 0.185], [0.345, 0.375, 0.185]],
+    lean: [19, 19],
+    roof: [[-0.2, 1.2], [0, 1.205], [0.1, 1.25], [0.25, 1.266], [0.4, 1.258], [0.55, 1.243], [0.9, 1.185]],
+    wheel: { at: [-0.342, 0.806, -0.252], lean: 15, radius: 0.166 },
+    gas: [-0.26, 0.33, -0.84],
+  },
+  aventador: {
+    seats: [[-0.465, 0.345, -0.03], [0.465, 0.345, -0.03]],
+    lean: [25, 25],
+    roof: [[-0.4, 1.09], [-0.2, 1.105], [0.1, 1.118], [0.4, 1.108], [0.7, 1.08]],
+    wheel: { at: [-0.4, 0.738, -0.6], lean: 6, radius: 0.208 },
+    gas: [-0.36, 0.28, -1.15],
+  },
+  ferrari458: {
+    seats: [[-0.36, 0.4, 0.075], [0.36, 0.4, 0.075]],
+    lean: [20, 20],
+    wheel: { at: [-0.36, 0.833, -0.305], lean: 19, radius: 0.167 },
+    gas: [-0.28, 0.33, -0.95],
+  },
+};
+
+export const BIKE_SEATS: Partial<Record<CarModelId, BikeSeats>> = {
+  motorcycle: { saddle: [0, 1.03, 0.27], pillion: [0, 1.17, 0.62], grip: [0.41, 1.195, -0.41], peg: [0.2, 0.42, 0.28], pillionPeg: [0.2, 0.62, 0.55] },
+  bicycle: { saddle: [0, 1.15, 0.36], grip: [0.21, 1.155, -0.405], peg: [0.13, 0.4, 0.06] },
+};

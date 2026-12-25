@@ -1,7 +1,8 @@
 import type * as THREE from 'three';
 import type { LookChoice } from '../net/protocol';
+import { assetManager } from './assetManager';
 import { RiggedHumanActor } from './humanCharacter';
-import { PEOPLE, type PersonId, type PersonLook } from './people';
+import { PEOPLE, type PersonId, type PersonLook, loadPerson, personMaterial } from './people';
 
 /** The people a player can be. */
 export interface Character {
@@ -75,4 +76,28 @@ export function makeActor(look: LookChoice, standIn?: THREE.Object3D): RiggedHum
     return actor;
   }
   return new RiggedHumanActor(who.female ? 'female' : 'male', who.height, { jerseyHex: look.shirt }, standIn, who.person);
+}
+
+/** Only the body of somebody who looks like that, in everyday clothes, standing with the arms out. */
+export interface Figure {
+  person: THREE.Object3D;
+  mesh: THREE.SkinnedMesh;
+  /** Meters. */
+  height: number;
+  /** The box around the model, in its own units. */
+  size: THREE.Box3;
+}
+
+/** For people who sit still and need none of what makes makeActor()'s walk and play. Null when it cannot be had. */
+export async function loadFigure(look: LookChoice): Promise<Figure | null> {
+  const { person: like, shirt } = cleanLook(look);
+  const who = characterOf({ person: like });
+  const id = who.person === 'hooper' ? 'hooper_street' : who.person;
+  const asset = await loadPerson(id, true);
+  if (!asset) return null;
+  const person = assetManager.cloneSkinned(asset);
+  const mesh = person.getObjectByProperty('isSkinnedMesh', true) as THREE.SkinnedMesh | undefined;
+  if (!mesh) return null;
+  mesh.material = personMaterial(id, mesh.material as THREE.MeshStandardMaterial, { shirt });
+  return { person, mesh, height: who.height, size: asset.bounds };
 }

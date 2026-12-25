@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { CAR_SEATS, type Point } from '../data/seats';
 import { LoadedGLB, assetManager } from './assetManager';
+import { freeSteeringWheel, furnish, lineCabin, takeParts, windowGlass } from './carInterior';
 import type { CarModelId } from './carModels';
 import { isPhoneMode } from './phoneMode';
 
@@ -40,6 +42,35 @@ const FILES: Partial<Record<CarModelId, GarageFile>> = {
   bicycle: { key: 'bicycle', url: './models/bicycle.glb', bytes: 2_030_000 },
 };
 
+/** Windows that came as black paint: the middle of each pane, found on the other side of the car as well. */
+const PANES: Partial<Record<CarModelId, readonly Point[]>> = {
+  camry: [[0, 1.15, -0.73], [0, 1.21, 1.65], [0.72, 1.12, -0.28], [0.71, 1.15, 0.64], [0.7, 1.13, 1.09]],
+  amggt: [[0, 1.04, -0.22], [0, 1.25, 0.51], [0, 1.13, 1.34], [0.7, 1.05, 0.34], [0.7, 1.05, 0.99]],
+  mclarenp1: [[0, 0.9, -0.83], [0.6, 0.87, -0.18]],
+};
+/** The Ferrari is shown a little larger than its file, and further back. See carController.ts. */
+export const FERRARI_SIZE = { scale: 1.04, back: 0.08 };
+
+/** Prepares a car that was just downloaded for people to sit in. Every copy of it is made from the result. */
+function fitOut(id: CarModelId, { scene }: LoadedGLB): void {
+  if (scene.userData.car) return;
+  scene.userData.car = id;
+  const car = CAR_SEATS[id];
+  if (!car) return;
+  const glass = new THREE.MeshStandardMaterial({ name: 'glass' });
+  for (const pane of takeParts(scene, 'gloss', PANES[id] ?? [])) pane.material = glass;
+  if (id === 'aventador') {
+    // Its ceiling has a second one 10 cm lower, too low for anyone's head
+    for (const ceiling of takeParts(scene, 'matte_int', [[0, 0.89, -0.23]])) ceiling.removeFromParent();
+  }
+  if (car.cabin) scene.add(furnish(car));
+  else if (id === 'ferrari458') {
+    const { scale, back } = FERRARI_SIZE;
+    const [x, y, z] = car.wheel.at;
+    freeSteeringWheel(scene, { ...car.wheel, at: [x / scale, y / scale, (z - back) / scale] });
+  } else freeSteeringWheel(scene, car.wheel);
+}
+
 /** Cars held in memory, the most recently wanted last. */
 const recent: CarModelId[] = [];
 
@@ -55,6 +86,7 @@ export async function loadGarageCar(id: CarModelId, onProgress?: (part: number) 
     file.picture ? assetManager.loadTexture(file.picture) : null,
   ]);
   if (asset) {
+    fitOut(id, asset);
     const at = recent.indexOf(id);
     if (at >= 0) recent.splice(at, 1);
     recent.push(id);
@@ -70,7 +102,9 @@ export function hasGarageFile(id: CarModelId): boolean {
 /** A car in the standard layout that is ready to show, or null. */
 export function readyGarageCar(id: CarModelId): LoadedGLB | null {
   const file = FILES[id];
-  return file?.standard ? assetManager.getCached(file.key) : null;
+  const asset = file?.standard ? assetManager.getCached(file.key) : null;
+  if (asset) fitOut(id, asset);
+  return asset;
 }
 
 export function isStandardGarageCar(id: CarModelId): boolean {
@@ -106,17 +140,8 @@ export interface GarageCarBody {
 export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMaterial): GarageCarBody {
   const root = assetManager.cloneStatic(asset);
   paint.side = THREE.DoubleSide; // body panels are single sheets
-  const glass = new THREE.MeshPhysicalMaterial({
-    color: 0x060d15,
-    metalness: 0.18,
-    roughness: 0.03,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
-    transparent: true,
-    opacity: 0.72,
-    envMapIntensity: 2.5,
-    side: THREE.DoubleSide,
-  });
+  const cabin = CAR_SEATS[root.userData.car as CarModelId]?.cabin;
+  const glass = windowGlass();
   const lens = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     roughness: 0.04,
@@ -153,8 +178,9 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     mesh.receiveShadow = true;
     // Seats, glass and lamps are inside or on the shell, which already throws the car's shadow
     mesh.castShadow = !/_int$|^(glass|lens|tail|head)$/.test(name);
+    if (name === 'paint' && cabin) lineCabin(paint, mesh, root, cabin);
     if (ours[name]) mesh.material = ours[name];
-    else if (from.isMeshStandardMaterial) from.envMapIntensity = 1.8;
+    else if (from.isMeshStandardMaterial) from.envMapIntensity = name === 'cabin_int' ? 0.5 : 1.8;
   });
 
   const frontPivots: THREE.Group[] = [];
