@@ -26,8 +26,9 @@ export function load(contents) {
 }
 
 let seed = 1;
-/** The same numbers every time, so that a failure can be looked at again. */
-export const startOver = () => (seed = 20261224);
+const luck = Number(process.argv.find((a) => a.startsWith('--luck='))?.slice(7) ?? 0);
+/** The same numbers every time, so that a failure can be looked at again. With --luck=1, 2, 3 ... they are others. */
+export const startOver = () => (seed = 20261224 + luck);
 export function random() {
   seed = (seed + 0x6d2b79f5) | 0;
   let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);

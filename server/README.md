@@ -1,7 +1,7 @@
 # The room server
 
-Friends who drive together meet in a room. The game itself is only files on GitHub, so the rooms need a small server
-of their own. It runs at Cloudflare and costs nothing. Until it is there, the Friends app in the game says that
+Friends who drive around together in 02151 meet in a room. The game itself is only files on GitHub, so the rooms need a
+small server of their own. It runs at Cloudflare and costs nothing. Until it is there, the Friends app in the game says that
 playing together is coming soon, and everything else works as always.
 
 ## Set it up
@@ -47,8 +47,8 @@ of driving together, each on their own, hanging around, and a few games at the c
 | Friends | Messages in an hour | Hours a day that fit | At the very least |
 |---|---|---|---|
 | 2 | 8,700 | 230 | 11.5 |
-| 4 | 17,800 | 110 | 5.6 |
-| 6 | 27,600 | 70 | 3.6 |
+| 4 | 17,700 | 110 | 5.6 |
+| 6 | 27,300 | 70 | 3.7 |
 
 The free plan has 100,000 requests a day. Cloudflare counts 20 of these messages as one request when it writes a bill, but
 does not say whether it does the same for the free plan. The last column is for the case that it does not. All

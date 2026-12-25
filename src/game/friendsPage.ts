@@ -181,7 +181,7 @@ function shareButton(ctx: GameContext, code: string): HTMLElement {
   const share = async (): Promise<void> => {
     const url = ctx.room.invite();
     try {
-      if (navigator.share) return await navigator.share({ title: 'Street Level Revere', text: `Come drive around Revere with me. The room is ${code}.`, url });
+      if (navigator.share) return await navigator.share({ title: '02151', text: `Come drive around Revere with me. The room is ${code}.`, url });
       await navigator.clipboard.writeText(url);
       label.textContent = 'Link copied';
       window.setTimeout(() => (label.textContent = 'Share the link'), 2200);

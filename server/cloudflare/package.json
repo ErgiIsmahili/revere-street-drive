@@ -2,7 +2,7 @@
   "name": "revere-rooms",
   "version": "1.0.0",
   "private": true,
-  "description": "The room server of Revere Street Drive, for Cloudflare's free plan",
+  "description": "The room server of 02151, the driving game set in Revere, Massachusetts",
   "type": "module",
   "scripts": {
     "deploy": "node newest.mjs && wrangler deploy"

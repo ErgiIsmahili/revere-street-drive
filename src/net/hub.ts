@@ -69,6 +69,8 @@ const SILENT = 20;
 /** Messages per second, and at once. */
 const PACE = 40;
 const BURST = 120;
+/** So many more end the connection. That is enough for all that a game may have to say again after it was cut off for a while. */
+const FLOOD = 200;
 /** What somebody may send before they are in. */
 const KNOCKS = 3;
 
@@ -159,7 +161,7 @@ export class Hub {
         if (!msg) return line.close(CLOSED.unreadable, 'not understood');
         const member = mine();
         if (member) {
-          if (!this.tooFast(member)) this.hear(member, msg);
+          if (this.keepsPace(member, msg)) this.hear(member, msg);
         } else if (msg.t === 'hi' && me === null) me = this.enter(line, msg, mayOpen);
         else if (++knocks > KNOCKS) line.close(CLOSED.tooMuch, 'too many messages');
       },
@@ -381,12 +383,19 @@ export class Hub {
     this.unsaved = true;
   }
 
-  private tooFast(member: Member): boolean {
+  /**
+   * Whether to listen to one more message. Of too many poses, some can go. Anything else is heard or ends the
+   * connection: the game says again what was not, and a letter that went missing without a word never would be.
+   */
+  private keepsPace(member: Member, { t }: ToRoom): boolean {
     const now = this.now();
     member.allowance = Math.min(BURST, member.allowance + (now - member.countedAt) * PACE) - 1;
     member.countedAt = now;
-    if (member.allowance < -200) member.line?.close(CLOSED.tooMuch, 'too many messages');
-    return member.allowance < 0;
+    if (member.allowance >= -FLOOD) return t !== 'p' || member.allowance >= 0;
+    const { line } = member;
+    this.lose(member, false);
+    line?.close(CLOSED.tooMuch, 'too many messages');
+    return false;
   }
 }
 

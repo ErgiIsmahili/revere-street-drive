@@ -1,4 +1,4 @@
-// Room server a48ca7c03dfc
+// Room server 47d925a512d4
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject } from "cloudflare:workers";
@@ -99,6 +99,7 @@ var DAY = 86400;
 var SILENT = 20;
 var PACE = 40;
 var BURST = 120;
+var FLOOD = 200;
 var KNOCKS = 3;
 var Hub = class {
   /** `now` is the clock everyone in the room follows, in seconds. `saved` is what save() gave before. */
@@ -175,7 +176,7 @@ var Hub = class {
         if (!msg) return line.close(CLOSED.unreadable, "not understood");
         const member = mine();
         if (member) {
-          if (!this.tooFast(member)) this.hear(member, msg);
+          if (this.keepsPace(member, msg)) this.hear(member, msg);
         } else if (msg.t === "hi" && me === null) me = this.enter(line, msg, mayOpen);
         else if (++knocks > KNOCKS) line.close(CLOSED.tooMuch, "too many messages");
       },
@@ -373,12 +374,19 @@ var Hub = class {
     member.line?.send(text2);
     this.unsaved = true;
   }
-  tooFast(member) {
+  /**
+   * Whether to listen to one more message. Of too many poses, some can go. Anything else is heard or ends the
+   * connection: the game says again what was not, and a letter that went missing without a word never would be.
+   */
+  keepsPace(member, { t }) {
     const now2 = this.now();
     member.allowance = Math.min(BURST, member.allowance + (now2 - member.countedAt) * PACE) - 1;
     member.countedAt = now2;
-    if (member.allowance < -200) member.line?.close(CLOSED.tooMuch, "too many messages");
-    return member.allowance < 0;
+    if (member.allowance >= -FLOOD) return t !== "p" || member.allowance >= 0;
+    const { line } = member;
+    this.lose(member, false);
+    line?.close(CLOSED.tooMuch, "too many messages");
+    return false;
   }
 };
 var waits = (part) => part.tick !== void 0 && (part.busy?.() ?? true);
@@ -479,7 +487,7 @@ var skyKeeper = (room) => {
 var ROOM_PARTS = [matchReferee, skyKeeper, emoteRelay];
 
 // server/frontPage.ts
-var VERSION = "a48ca7c03dfc";
+var VERSION = "47d925a512d4";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
@@ -488,17 +496,19 @@ function frontPage(host) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Revere rooms</title>
+<title>02151 \xB7 Rooms</title>
 <style>
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0d131a; color: #f4f6f8; font: 17px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 26rem; padding: 2rem 1.5rem; }
   h1 { margin: 0 0 .5rem; font-size: 1.5rem; }
   p { margin: 0 0 1.25rem; color: #c3ccd6; }
+  .game { margin: 0 0 .25rem; color: #e89b3c; font-size: .9rem; font-weight: 600; }
   code { display: block; padding: .9rem 1rem; border: 1px solid #ffffff47; border-radius: 12px; background: #0006; color: #fff; font-size: 1rem; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
   small { display: block; margin-top: 1.5rem; color: #8a96a3; }
   button { width: 100%; min-height: 48px; margin-top: .75rem; border: 0; border-radius: 12px; background: #e89b3c; color: #11161c; font: inherit; font-weight: 600; }
 </style>
 <main>
+  <p class="game">02151 \xB7 Revere, Massachusetts</p>
   <h1>The room server works</h1>
   <p>This is its address. Send it to whoever works on the game, and friends can play together.</p>
   <code id="address">${address}</code>
