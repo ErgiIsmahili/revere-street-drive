@@ -20,6 +20,7 @@ buildSync({
       export * from './src/game/hoopsFlight';
       export * from './src/game/hoopsMatch';
       export * from './src/game/rebound';
+      export { HeldButtons } from './src/game/heldButtons';
       export { botSkill } from './src/game/hoopsBot';
       export { PlayerOnFoot } from './src/game/playerOnFoot';
       export { Friend } from './src/net/friend';
@@ -102,7 +103,7 @@ export function playerOn(where) {
   return player;
 }
 
-const HANDS_OFF = { forward: false, backward: false, left: false, right: false, sprint: false, shoot: false, special: false, jumpBlock: false };
+const HANDS_OFF = { forward: false, backward: false, left: false, right: false, sprint: false, shoot: false, special: false, jumpBlock: false, lag: 0 };
 export function frame(player, keys, dt) {
   player.update(dt, { ...HANDS_OFF, ...keys }, empty, 9999, 9999);
   player.placeBall(dt);
@@ -166,14 +167,18 @@ export class Somebody {
   }
 
   /** Runs toward a point: which of the four directions that is depends on the camera. */
-  #go(x, z) {
+  head(keys, x, z) {
     const { player: p } = this;
     const [dx, dz] = [x - p.x, z - p.z];
     const far = Math.hypot(dx, dz);
     if (far < 0.25) return;
     const ahead = (dx * p.courtCamAnchorDirX + dz * p.courtCamAnchorDirZ) / far;
     const right = (dz * p.courtCamAnchorDirX - dx * p.courtCamAnchorDirZ) / far;
-    Object.assign(this.#keys, { forward: ahead > 0.38, backward: ahead < -0.38, right: right > 0.38, left: right < -0.38 });
+    Object.assign(keys, { forward: ahead > 0.38, backward: ahead < -0.38, right: right > 0.38, left: right < -0.38 });
+  }
+
+  #go(x, z) {
+    this.head(this.#keys, x, z);
   }
 
   #goTo(out, side) {
@@ -194,7 +199,10 @@ export class Somebody {
     const [t, keys, { game, half }] = [this.#t, this.#keys, p];
     this.#jumpAt = null;
     if (p.charging) {
-      keys.shoot = p.shotMeter < this.#letGoAt;
+      // Letting go happens at some moment within the frame, as on a real screen
+      const end = p.shotMeter + dt * p.meterRate;
+      keys.shoot = end < this.#letGoAt;
+      keys.lag = keys.shoot ? 0 : Math.min(dt, (end - this.#letGoAt) / p.meterRate);
       keys.forward = p.isChargingLayup;
       return;
     }
@@ -321,5 +329,137 @@ export class Somebody {
       const since = game.flightT - kind.sees;
       if (since > 0 && since < 0.12 && away < 2.4 && (this.#dunkTry ??= r()) < kind.blocks * 0.7) this.#keys.shoot = true;
     } else if (game.flightT < 0.25) this.#jump();
+  }
+}
+
+/** Somebody who presses anything, a small child for example. */
+export const ANYTHING = { anything: true };
+const OFTEN = { forward: 1.6, backward: 1.6, left: 1.6, right: 1.6, sprint: 1, shoot: 2.2, special: 1.6, jumpBlock: 1.6 };
+class Child {
+  #keys = { ...HANDS_OFF };
+
+  constructor(r) {
+    this.r = r;
+  }
+
+  keys(dt) {
+    const { r } = this;
+    const keys = this.#keys;
+    for (const key in OFTEN) if (r() < dt * OFTEN[key]) keys[key] = !keys[key];
+    // Toward the rim or the ball more often than away
+    if (r() < dt * 1.2) Object.assign(keys, { forward: r() < 0.75, backward: r() < 0.15 });
+    keys.lag = r() * dt;
+    return keys;
+  }
+}
+
+/** Whoever plays like this, at the controls of `player`. */
+export const somebody = (player, kind, r) => (kind.anything ? new Child(r) : kind.trick ? new OneTrick(player, kind, r) : new Somebody(player, kind, r));
+
+/**
+ * Somebody who found one thing that works, and does nothing else whenever they have the ball, or whenever the other one
+ * does. In everything else they are as good as somebody practiced.
+ */
+const TRICKS = {
+  // With the ball
+  'crossover, then a dunk': (p, say) => {
+    say.to(0.5, 0);
+    say.keys.special = say.rim > 3 && p.crossoverCooldown <= 0;
+    if (say.rim < 3.6) say.shoot();
+  },
+  'step-back, then a deep shot': (p, say) => {
+    if (p.stepBackWindowTimer > 0 && p.stepBackWindowTimer < 0.45) say.shoot();
+    else if (p.crossoverCooldown <= 0) Object.assign(say.keys, { special: true, backward: true });
+  },
+  'fadeaway from close': (p, say) => {
+    if (say.rim > 4.2) return say.to(3.4, 0);
+    say.shoot();
+    say.keys.backward = true;
+  },
+  // Without it
+  'jumping all the time': (p, say) => Object.assign(say.keys, { sprint: true, shoot: true }),
+  'reaching for the ball all the time': (p, say) => Object.assign(say.keys, { sprint: true, special: true }),
+};
+export const ATTACKS = Object.keys(TRICKS).slice(0, 3);
+export const DEFENSES = Object.keys(TRICKS).slice(3);
+
+class OneTrick extends Somebody {
+  #was = {};
+  #aim = 0;
+
+  keys(dt) {
+    const usual = super.keys(dt);
+    const { player: p, kind, r } = this;
+    const { game } = p;
+    const attacks = ATTACKS.includes(kind.trick);
+    let keys = usual;
+    if (game && !game.still && p.ballState === (attacks ? 'mine' : 'theirs') && !(attacks && (game.mustClear || !game.canShoot))) {
+      keys = { ...HANDS_OFF };
+      if (p.charging) {
+        const end = p.shotMeter + dt * p.meterRate;
+        keys.shoot = end < this.#aim;
+        keys.lag = keys.shoot ? 0 : Math.min(dt, (end - this.#aim) / p.meterRate);
+        keys.backward = p.isChargingFadeaway;
+      } else {
+        const say = {
+          keys,
+          rim: Math.hypot(p.half.out(p.x, p.z), p.half.side(p.x, p.z)),
+          to: (out, side) => {
+            this.head(keys, p.half.x(out, side), p.half.z(out, side));
+            keys.sprint = true;
+          },
+          shoot: () => {
+            keys.shoot = true;
+            this.#aim = 0.74 + Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r()) * kind.timing * p.meterRate;
+          },
+        };
+        TRICKS[kind.trick](p, say);
+        // A button has to come up before it can go down again
+        for (const key of ['shoot', 'special']) keys[key] &&= !this.#was[key];
+      }
+    }
+    this.#was = { shoot: keys.shoot, special: keys.special };
+    return keys;
+  }
+}
+
+/** Looks for what nobody should ever see, frame after frame. */
+export class Eye {
+  /** What was wrong, and in how many frames. */
+  seen = new Map();
+  #last = null;
+
+  constructor(player) {
+    this.player = player;
+  }
+
+  #note(what) {
+    this.seen.set(what, (this.seen.get(what) ?? 0) + 1);
+  }
+
+  look(dt) {
+    const { player: p } = this;
+    const { game, half, bot, hud } = p;
+    if (!game) return;
+    const now = { phase: game.phase, ball: game.ball, bodies: [p, bot].map(({ x, z }, i) => ({ x, z, jump: i ? bot.jump : p.jumpY })) };
+    const { at } = p.ball;
+    for (const [i, { x, z, jump }] of now.bodies.entries()) {
+      const who = i ? 'the bot' : 'the player';
+      if (!Number.isFinite(x + z + jump + at.x + at.y + at.z)) this.#note(`${who} is nowhere`);
+      const [out, side] = [half.out(x, z), half.side(x, z)];
+      if (Math.abs(side) > half.sideLine + 0.4 || out > half.halfLine + 0.4 || out < -1.95) this.#note(`${who} is outside the lines`);
+      if (jump < 0 || jump > 1.75) this.#note(`${who} is ${jump < 0 ? 'in the floor' : 'too high'}`);
+      const was = this.#last?.bodies[i];
+      if (!was || this.#last.phase !== now.phase || now.phase === 'check') continue;
+      if (Math.hypot(x - was.x, z - was.z) > 0.12 + 14 * dt) this.#note(`${who} jumps to another place`);
+      if (Math.abs(jump - was.jump) > 0.12 + 9 * dt) this.#note(`${who} pops up or down`);
+    }
+    if (p.stamina < 0 || p.stamina > 1.0001) this.#note('turbo out of range');
+    if (p.charging && !game.canShoot) this.#note('a shot that is not allowed');
+    if (hud.buttons.shoot === 'Putback' && !game.canShoot) this.#note('a putback on the button that is not allowed');
+    if (hud.buttons.shoot === 'Dunk' && hud.advice === 'clear') this.#note('Dunk on the button while the ball has to go back first');
+    if (hud.defending && p.ballState === 'mine') this.#note('on defense with the ball');
+    if (p.mark.spot.visible && game.phase !== 'air') this.#note('the ring of a rebound that is over');
+    this.#last = now;
   }
 }
