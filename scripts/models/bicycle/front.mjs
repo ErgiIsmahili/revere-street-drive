@@ -171,8 +171,8 @@ function lamp() {
   const middle = base.clone().addScaledVector(out, 0.0335);
   const ahead = v(0, -0.05, -1).normalize();
   const place = facing(middle.clone().addScaledVector(ahead, -0.062), ahead);
-  const shell = lathe([[0, 0], [0.0025, 0.0052], [0.009, 0.0112], [0.022, 0.0188], [0.042, 0.0258], [0.064, 0.0298], [0.0845, 0.0312], [0.0868, 0.0335], [0.0905, 0.0345], [0.0955, 0.0342], [0.0978, 0.0322], [0.0976, 0.0302]], { sides: 24, finish: 'chrome', crease: 40 });
-  const glass = lathe([[0.0968, 0.0306], [0.1012, 0.0245], [0.1042, 0.0145], [0.1052, 0]], { sides: 24, finish: 'head', crease: 60 });
+  const shell = lathe([[0, 0], [0.0025, 0.0052], [0.009, 0.0112], [0.022, 0.0188], [0.042, 0.0258], [0.064, 0.0298], [0.0845, 0.0312], [0.0868, 0.0335], [0.0905, 0.0345], [0.0955, 0.0342], [0.0978, 0.0322], [0.0974, 0.0304], [0.0868, 0.0215]], { sides: 24, finish: 'chrome', crease: 40 });
+  const glass = lathe([[0.0866, 0.0216], [0.0935, 0.0182], [0.0978, 0.0102], [0.0992, 0]], { sides: 24, finish: 'head', crease: 60 });
   const foot = sweep([base.clone().addScaledVector(out, -0.001), base.clone().addScaledVector(out, 0.004), base.clone().addScaledVector(out, 0.0135)], (s) => {
     const w = mix(0.0165, 0.0095, Math.min(1, s * 1.7));
     const l = mix(0.026, 0.0165, Math.min(1, s * 1.7));

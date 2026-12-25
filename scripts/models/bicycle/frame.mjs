@@ -7,6 +7,9 @@ import { fender, stay } from './fenders.mjs';
 const X = v(1, 0, 0);
 const mix = (a, b, t) => a + (b - a) * t;
 
+/** A cream panel between two thin lines on the seat tube, as distances from the bottom bracket. */
+const PANEL = [[0.1405, 0.1432], [0.1505, 0.2035], [0.2108, 0.2135]];
+
 /** Curved tubes brazed into one piece: a cantilever frame, whose two thin tubes run from the head to the rear axle. */
 function tubes() {
   const weld = new Weld(0.013);
@@ -16,7 +19,7 @@ function tubes() {
     cut: true,
   });
   const shell = weld.bar(dense([v(-0.034, BRACKET.y, BRACKET.z), v(0.034, BRACKET.y, BRACKET.z)], 0.004), { r: 0.0272, cut: true });
-  const seat = weld.bar(dense([BRACKET, onSeat(SEAT_TOP)], 0.004), { r: 0.0159, cut: true });
+  const seat = weld.bar([0, ...PANEL.flat(), SEAT_TOP].flatMap((t, i, all) => dense([onSeat(all[Math.max(0, i - 1)]), onSeat(t)], 0.004).slice(1)), { r: 0.0159, cut: true });
 
   const a = onAxis(0.52);
   const b = onSeat(0.392);
@@ -45,7 +48,12 @@ function tubes() {
   return join(
     weld.skin(head, { ...paint, sides: 18, tolerance: 0.0005 }),
     weld.skin(shell, { ...paint, sides: 18, tolerance: 0.0005 }),
-    weld.skin(seat, { ...paint, sides: 15, tolerance: 0.0005 }),
+    weld.skin(seat, {
+      sides: 15,
+      tolerance: 0.0005,
+      keep: PANEL.flat().map((t) => t / SEAT_TOP),
+      finish: (s) => (PANEL.some(([a, b]) => s * SEAT_TOP > a && s * SEAT_TOP < b) ? 'cream' : 'paint'),
+    }),
     weld.skin(top, { ...paint, sides: 15, tolerance: 0.0005 }),
     weld.skin(down, { ...paint, sides: 15, tolerance: 0.0005 }),
     sides.map((bar) => weld.skin(bar, { ...paint, sides: 10, tolerance: 0.0005 })),
@@ -115,7 +123,8 @@ function rack() {
   const band = lathe([[-0.006, 0.0162], [-0.006, 0.0178], [0.006, 0.0178], [0.006, 0.0162]], { sides: 18, finish: 'chrome' }).move(facing(onSeat(0.4005), onSeat(1).sub(onSeat(0))));
   const cross = [0.378, 0.53, 0.676].map((z) => tube([v(-0.059, y, z), v(0.059, y, z)], { r: 0.0042, sides: 7, finish: 'chrome', ends: 'open' }));
   const slats = [-0.0355, 0, 0.0355].map((x) => {
-    const wood = block(0.0275, 0.0085, 0.345, { finish: 'wood', round: 0.0022 }).shift(x, y + 0.0086, 0.529);
+    const shade = 1 - 0.1 * Math.abs(Math.sin(x * 90 + 0.7));
+    const wood = block(0.0275, 0.0085, 0.345, { finish: 'wood', round: 0.0022 }).shift(x, y + 0.0086, 0.529).tint(() => shade);
     const screws = [0.378, 0.53, 0.676].map((z) => rivet(v(x, y + 0.0126, z), v(0, 1, 0), { r: 0.0034, high: 0.001, finish: 'brass', sides: 6 }));
     return join(wood, ...screws);
   });

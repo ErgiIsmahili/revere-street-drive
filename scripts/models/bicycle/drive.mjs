@@ -233,10 +233,13 @@ export function guard() {
     const n = (x) => middle + (x - middle) * round;
     return [
       [n(-low + 0.0005), GUARD_X - 0.0024], [n(-low), GUARD_X - 0.0008], [n(-low + 0.0022), GUARD_X + 0.0002], [n(-0.0065), GUARD_X + 0.0012], [n(0.0065), GUARD_X + 0.0012],
-      [n(high - 0.0045), GUARD_X + 0.0002], [n(high - 0.0012), GUARD_X - 0.0022], [n(high), GUARD_X - 0.0062], [n(high - 0.0005), GUARD_X - 0.0135],
+      [n(0.0139), GUARD_X + 0.0006], [n(0.0151), GUARD_X + 0.0004], [n(high - 0.0045), GUARD_X + 0.0002], [n(high - 0.0012), GUARD_X - 0.0022], [n(high), GUARD_X - 0.0062], [n(high - 0.0005), GUARD_X - 0.0135],
     ].reverse();
   };
-  const cover = sweep(path, profile, { finish: 'paint', crease: 48, tolerance: 0.00035 });
+  const ends = [0.045 / long, 1 - 0.075 / long];
+  // A line along the upper edge
+  const line = (s, j) => (j === 5 && s > ends[0] && s < ends[1] ? 'cream' : 'paint');
+  const cover = sweep(path, profile, { finish: line, crease: 48, tolerance: 0.00035, keep: ends });
   // The name follows the upper run
   const size = 0.0088;
   const base = pointAt(path, 0.215 / long);
@@ -244,7 +247,7 @@ export function guard() {
   const ahead = next.clone().sub(base).normalize();
   const up = v(0, 0, 0).crossVectors(ahead, X).negate();
   const letters = NAME.map((line) =>
-    tube(curve(line.map(([x, y]) => base.clone().addScaledVector(ahead, x * size).addScaledVector(up, (y - 0.98) * size * 0.98).setX(GUARD_X + 0.0014)), false, line.length * 5), {
+    tube(curve(line.map(([x, y]) => base.clone().addScaledVector(ahead, x * size).addScaledVector(up, (y - 1.22) * size).setX(GUARD_X + 0.0014)), false, line.length * 5), {
       r: [0.0011, 0.00095], sides: 3, finish: 'cream', tolerance: 0.0002, up: X, fade: 0,
     })
   );
