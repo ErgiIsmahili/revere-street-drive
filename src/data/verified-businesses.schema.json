@@ -93,6 +93,7 @@
           },
           "movedFrom": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
           "noName": { "type": "boolean", "description": "The base map named this building by mistake: it goes back to having no name" },
+          "former": { "type": "boolean", "description": "The building is no longer what the base map says: it loses that kind and brand, and the old name comes off the map" },
           "notes": { "type": "string" }
         }
       }

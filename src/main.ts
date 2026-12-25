@@ -1353,7 +1353,7 @@ async function bootstrap(): Promise<void> {
         ? 'Light mode: the last visit ran out of memory. Pick a Graphics Quality in Garage to go back.'
         : isTouchDevice
         ? 'Shawmut St · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Point of Pines or Beach St!'
-        : 'Welcome to Street Level · Revere! Try Jump ▾ to Point of Pines or Shift for Nitro',
+        : 'Welcome to 02151 · Revere, Massachusetts! Try Jump ▾ to Point of Pines or Shift for Nitro',
       3.8
     );
   };
@@ -1559,7 +1559,7 @@ async function bootstrap(): Promise<void> {
     getBlueLineRideState: () => world.blueLine.getRideState(),
     gps: () => gps,
     fastForward: (seconds) => {
-      const seen = { bumps: 0, walls: 0, parkedCars: 0, topMph: 0, driven: 0 };
+      const seen = { bumps: 0, walls: 0, parkedCars: 0, brushedAt: [] as string[], topMph: 0, driven: 0 };
       let bumpedAt = -9;
       let wallAt = -9;
       let parkedAt = -9;
@@ -1579,7 +1579,10 @@ async function bootstrap(): Promise<void> {
           wallAt = t;
         }
         if (world.parkedCars.some((p) => Math.abs(p.x - car.x) < 6 && bump({ x: p.x, z: p.z, heading: p.heading, radius: 1.7 }, car.x, car.z, 0.9))) {
-          if (t - parkedAt > 2) seen.parkedCars++;
+          if (t - parkedAt > 2) {
+            seen.parkedCars++;
+            seen.brushedAt.push(`${Math.round(car.x)},${Math.round(car.z)}`);
+          }
           parkedAt = t;
         }
         seen.topMph = Math.max(seen.topMph, car.getSpeedMph());
@@ -2124,7 +2127,7 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
-  console.error('Street Level Revere failed to start:', err);
+  console.error('02151 failed to start:', err);
   const webglError = document.getElementById('webgl-error');
   window.revereLoading?.close();
   document.getElementById('loading-overlay')?.classList.add('hidden');
