@@ -78,7 +78,7 @@ export const RIDE_PLACES: readonly RidePlace[] = [
   { name: 'Broadway & Park Ave', at: [-1404, 1050], street: 'Broadway', kind: 'corner' },
   { name: 'Broadway & Beach St', at: [-1571, 1455], street: 'Beach Street', kind: 'corner' },
   { name: 'Beachmont Square', at: [249, 2434], street: 'Winthrop Avenue', kind: 'corner' },
-  { name: 'Crescent Ave', at: [1100, 2899], street: 'Winthrop Parkway', kind: 'corner' },
+  { name: 'Crescent Ave', at: [1070, 2907], street: 'Crescent Avenue', kind: 'corner' },
   { name: 'Washington Ave', at: [-2251, -865], street: 'Malden Street', kind: 'corner' },
   { name: "St. Anthony's", at: [-477, 161], street: 'Revere Street', kind: 'corner' },
   { name: 'The Elks', at: [157, 1309], street: 'Shirley Avenue', kind: 'corner' },

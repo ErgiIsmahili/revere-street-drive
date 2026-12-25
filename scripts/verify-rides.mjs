@@ -75,6 +75,27 @@ const inWall = (x, z) => {
   return false;
 };
 
+const halves = roads.map((r) => G.getEffectiveRoadWidth(r) / 2);
+const [west, east, north, south] = [[0, -20], [0, 20], [1, -20], [1, 20]].map(([i, more]) => roads.map(({ p }) => Math[more < 0 ? 'min' : 'max'](...p.map((q) => q[i])) + more));
+const toSegment = (x, z, [ax, az], [bx, bz]) => {
+  const [ex, ez] = [bx - ax, bz - az];
+  const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+  return Math.hypot(x - ax - ex * t, z - az - ez * t);
+};
+
+/** Whoever waits stands beside this street and no other, whether they meet, run side by side or cross on a bridge. */
+function tooClose(curb) {
+  for (const heading of curb.oneWay ? [curb.heading] : [curb.heading, curb.heading + Math.PI]) {
+    const { x, z } = G.curbSide(curb, heading);
+    for (const [i, r] of roads.entries()) {
+      if (i === curb.road || r.n === roads[curb.road].n || x < west[i] || x > east[i] || z < north[i] || z > south[i]) continue;
+      const gap = r.p.reduce((least, b, k) => (k ? Math.min(least, toSegment(x, z, r.p[k - 1], b)) : least), Infinity) - halves[i];
+      if (gap < 2.5) return `${gap.toFixed(1)} m from ${r.n || 'a ramp'}`;
+    }
+  }
+  return null;
+}
+
 /** What is wrong with a stop, if anything. */
 function trouble(stop) {
   const { curb } = stop;
@@ -90,13 +111,8 @@ function trouble(stop) {
     if ((side.x - curb.x) * Math.cos(heading) + (side.z - curb.z) * Math.sin(heading) < 2) return 'not on the right side of the street';
     if (!streets.trip({ x: stop.x, z: stop.z, heading }, hall)) return 'no way back to City Hall';
   }
-  // Room to stop: no other street comes in closer than this
-  for (const [i, r] of roads.entries()) {
-    if (r.n === road.n || i === curb.road) continue;
-    for (const p of r.p) if (Math.hypot(p[0] - stop.x, p[1] - stop.z) < 7) return `at the corner of ${r.n || 'a ramp'}`;
-  }
   if (!streets.trip(START, stop)) return 'no way there from Shawmut Street';
-  return null;
+  return tooClose(curb);
 }
 
 for (const place of G.RIDE_PLACES) {
@@ -115,6 +131,19 @@ for (const { name, x, z } of [from, food, show]) {
   if (bad || Math.hypot(stop.x - x, stop.z - z) > 2) wrong(`first ride, ${name}: ${bad ?? 'not at the curb it was written for'}`);
 }
 report['places to pick people up'] = G.RIDE_PLACES.length;
+
+// Everywhere else in the city, since requests also come from ordinary addresses
+let spots = 0;
+for (const [i, { p }] of roads.entries()) {
+  for (let k = i % 3; k < p.length; k += 3) {
+    const curb = requests.curbs.near(p[k][0], p[k][1]);
+    if (!curb) continue;
+    spots++;
+    const bad = tooClose(curb);
+    if (bad) wrong(`${roads[curb.road].n} at ${Math.round(curb.x)}, ${Math.round(curb.z)}: ${bad}`);
+  }
+}
+report['curbs looked at'] = spots;
 
 // ------------------------------------------------------------ lines
 
@@ -209,7 +238,7 @@ class Player {
     this.paid = [];
     this.said = [];
     this.notes = [];
-    this.now = { on: 'car', off: 0, vehicle, friends: [], autopilot: false, hands: false, engaged: false, drifting: false, wet: false, time: 'day', weather: 'clear' };
+    this.now = { on: 'car', off: 0, vehicle, friends: 0, autopilot: false, hands: false, engaged: false, drifting: false, wet: false, time: 'day', weather: 'clear' };
     this.requests = new G.RideRequests(streets, () => [], random);
     this.shift = new G.RideShift(
       {
@@ -221,6 +250,11 @@ class Player {
         },
         stopGoing: (place) => this.guide.place === place && this.stop(),
         blocked: () => false,
+        seats: (people) => {
+          const left = G.vehicleInfo(this.now.vehicle).seats - 1 - this.now.friends;
+          this.kept = Math.max(0, Math.min(people, left));
+          return Array.from({ length: this.kept }, (_, i) => ({ seat: i + 1, back: i ? 0.85 : -0.05, side: 1.3 }));
+        },
         player: () => 'hooper',
         earn: (fare, tip, gift) => {
           this.cash += fare + tip;
@@ -453,8 +487,9 @@ const EVENTS = {
   'is put back on the road': { do: (p) => (p.car.speed = 0), keeps: true },
   'ends the GPS route': { do: (p) => p.guide.place && p.stop(), after: (p) => p.shift.next && p.guide.start(p.shift.next, p.car.x, p.car.z, p.car.heading), keeps: true },
   'sets the GPS to somewhere else': { do: (p) => (p.guide.start({ name: 'Elsewhere', x: 394, z: 2477 }, p.car.x, p.car.z, p.car.heading), p.run(10)), after: (p) => p.shift.next && p.guide.start(p.shift.next, p.car.x, p.car.z, p.car.heading), keeps: true },
-  'takes a friend along': { do: (p) => (p.now.friends = [1]), after: (p) => (p.now.friends = []), keeps: true },
-  'fills up with friends': { do: (p) => (p.now.friends = [1, 2, 3, 4]), after: (p) => (p.now.friends = []) },
+  // Friends only get seats that passengers do not have
+  'takes a friend along': { do: (p) => (p.now.friends = 1), after: (p) => (p.now.friends = 0), keeps: true },
+  'fills up with friends': { do: (p) => (p.now.friends = 4 - (p.kept ?? 0)), after: (p) => (p.now.friends = 0), keeps: true },
   'lets the autopilot drive': { do: (p) => (p.auto = true), keeps: true },
 };
 
@@ -467,7 +502,7 @@ for (const [moment, getThere] of Object.entries(MOMENTS)) {
     // Always three people: groups have more that can go wrong
     p.requests.find = ((find) => (...a) => {
       const ride = find(...a);
-      if (ride && p.now.vehicle === 'camry' && p.now.friends.length === 0) ride.party = [{ person: 'ped_m3' }, { person: 'ped_m2' }, { person: 'ped_f8' }];
+      if (ride && p.now.vehicle === 'camry' && p.now.friends === 0) ride.party = [{ person: 'ped_m3' }, { person: 'ped_m2' }, { person: 'ped_f8' }];
       return ride;
     })(p.requests.find.bind(p.requests));
     REQUEST.online(p);

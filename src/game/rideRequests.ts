@@ -47,7 +47,7 @@ export interface RideRequest {
 export interface Streets {
   street(x: number, z: number): StreetSpot | null;
   /** `from` and `to` are the way the car faces as it sets off and as it arrives. */
-  trip(from: { x: number; z: number; heading?: number }, to: GpsPlace): { length: number; from: number; to: number } | null;
+  trip(from: { x: number; z: number; heading: number }, to: { x: number; z: number }): { length: number; from: number; to: number } | null;
 }
 
 /** Meters by road. A whole ride takes two to three minutes. */

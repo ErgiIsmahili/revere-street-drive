@@ -33,6 +33,11 @@ const CORNER = 9;
 const DEAD_END = 9;
 /** Narrower streets leave no way past a stopped car (m). */
 const NARROWEST = 6;
+/** Whoever waits has at least this much between them and any other street, whether it meets this one or not (m). */
+const OTHER_STREET = 3;
+/** A spot without that much moves up to this far along the street, a few meters at a time. */
+const SLIDE = 42;
+const SLIDE_STEP = 3;
 /** How far off the pavement people wait: at the very edge, where no pole or tree stands in front of them (m). */
 const STAND_BACK = 0.35;
 
@@ -52,6 +57,13 @@ interface Stretch {
 /** Streets meet where their points agree to 10 cm, as in streetNetwork.ts. */
 const keyOf = (p: [number, number]) => (Math.round(p[0] * 10) + 65536) * 131072 + Math.round(p[1] * 10) + 65536;
 
+/** How far a spot is from the straight line between two points (m). */
+function toLine(x: number, z: number, [ax, az]: [number, number], [bx, bz]: [number, number]): number {
+  const [ex, ez] = [bx - ax, bz - az];
+  const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+  return Math.hypot(x - ax - ex * t, z - az - ez * t);
+}
+
 /** Streets people wait on: the same ones the game's passers-by walk along. */
 function suits(road: RoadData): boolean {
   if (!road.n || (road.ow && /\bCircle$/.test(road.n)) || getEffectiveRoadWidth(road) < NARROWEST) return false;
@@ -60,11 +72,24 @@ function suits(road: RoadData): boolean {
 
 export class Curbs {
   private readonly streets: RoadData[];
+  /** How far from its middle line each street needs to itself (m), and the box around all of that. */
+  private readonly own: { room: number; west: number; east: number; north: number; south: number }[];
   private readonly far: number[][];
   private readonly stretches: Stretch[] = [];
 
   constructor(private readonly roads: RoadData[] = REVERE_CITY.roads) {
     this.streets = joinStreets(roads);
+    this.own = this.streets.map(({ p }, road) => {
+      const room = OTHER_STREET + getEffectiveRoadWidth(roads[road]) / 2;
+      const own = { room, west: Infinity, east: -Infinity, north: Infinity, south: -Infinity };
+      for (const [x, z] of p) {
+        own.west = Math.min(own.west, x - room);
+        own.east = Math.max(own.east, x + room);
+        own.north = Math.min(own.north, z - room);
+        own.south = Math.max(own.south, z + room);
+      }
+      return own;
+    });
     this.far = this.streets.map(({ p }) => {
       const far = [0];
       for (let i = 1; i < p.length; i++) far.push(far[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
@@ -119,7 +144,7 @@ export class Curbs {
    */
   public near(x: number, z: number, street?: string, reach = 90): Curb | null {
     let best = reach;
-    let found: { road: number; at: number } | null = null;
+    let found: { on: Stretch; at: number } | null = null;
     for (const s of this.stretches) {
       if (Math.abs(s.x - x) > s.reach + best || Math.abs(s.z - z) > s.reach + best) continue;
       const { road, from, to } = s;
@@ -135,12 +160,43 @@ export class Curbs {
         const at = Math.max(from, Math.min(to, far[i] + Math.max(0, Math.min(l, (x - ax) * ux + (z - az) * uz))));
         const t = Math.max(0, Math.min(l, at - far[i]));
         const d = Math.hypot(ax + ux * t - x, az + uz * t - z);
-        if (d < best) [best, found] = [d, { road, at: far[i] + t }];
+        if (d < best) [best, found] = [d, { on: s, at: far[i] + t }];
       }
     }
     if (!found) return null;
-    const curb = this.at(found.road, found.at);
-    return onBridge(curb.x, curb.z) || isWater(curb.x, curb.z) || nearDeck(curb.x, curb.z, 8) || inRailCut(curb.x, curb.z, 8) ? null : curb;
+    const { on, at } = found;
+    for (let slide = 0; slide <= SLIDE; slide += SLIDE_STEP) {
+      for (const to of slide === 0 ? [at] : [at - slide, at + slide]) {
+        if (to < on.from || to > on.to) continue;
+        const curb = this.at(on.road, to);
+        if (this.hasRoom(curb)) return curb;
+      }
+    }
+    return null;
+  }
+
+  /** Whether somebody can wait there: on dry land, on neither end of a bridge, and with no other street too close. */
+  private hasRoom(curb: Curb): boolean {
+    const { x, z, heading } = curb;
+    if (onBridge(x, z) || isWater(x, z) || nearDeck(x, z, 8) || inRailCut(x, z, 8)) return false;
+    // On both sides, unless it is a one-way street
+    const sides = [curbSide(curb, heading), curbSide(curb, heading + Math.PI)];
+    return !sides.some((side) => this.crowded(side.x, side.z, curb.road));
+  }
+
+  /**
+   * Another street comes too close to a spot beside this one. Corners alone do not tell: streets also run next to
+   * each other, meet at a narrow angle, or pass overhead.
+   */
+  private crowded(x: number, z: number, road: number): boolean {
+    const { streets, roads } = this;
+    return this.own.some(({ room, west, east, north, south }, i) => {
+      if (x < west || x > east || z < north || z > south) return false;
+      // The same street, or the other half of it
+      if (i === road || roads[i].n === roads[road].n) return false;
+      const { p } = streets[i];
+      return p.some((b, k) => k > 0 && toLine(x, z, p[k - 1], b) < room);
+    });
   }
 
   /** The place this far along a street (m). */
