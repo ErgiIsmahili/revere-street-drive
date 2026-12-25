@@ -361,6 +361,36 @@ function friends(seed, how) {
   return { now: now - 10, watch, phones, apart, problems: [...a.problems, ...b.problems], agree: agree && a.log.join() === b.log.join(), log: a.log };
 }
 
+/** Whether there is no ball, no camera of the court and nothing on screen, and the controls just walk. */
+function walksAround(player) {
+  const quiet = () => player.ballState === 'hidden' && !player.activeCourt && !player.getCameraOverride() && !player.hud.onCourt;
+  frame(player, {}, 1 / 60);
+  const before = quiet();
+  const { x, z, heading } = player;
+  for (let i = 0; i < 60; i++) frame(player, { forward: true, shoot: i % 20 < 10, special: i % 30 < 5 }, 1 / 60);
+  const ahead = (player.x - x) * Math.sin(heading) - (player.z - z) * Math.cos(heading);
+  return before && quiet() && ahead > 3 && Math.abs(player.heading - heading) < 1e-6;
+}
+
+console.log('On a court without a game');
+{
+  const where = court();
+  const player = playerOn(where);
+  const clothes = [];
+  player.humanActor.wearKit = (kit) => clothes.push(kit);
+  check(walksAround(player) && !clothes.includes(true), 'it is a place like any other: no ball, no jersey, and they just walk');
+  player.startMatch({ id: 'm1', sport: 'basketball', court: 0, side: 0, target: 5, opponent: { id: null, name: 'Bot', look: { person: 'ped_m4' } } }, null, { score() {}, over() {} });
+  frame(player, {}, 1 / 60);
+  check(player.hud.onCourt && player.ballState === 'mine' && clothes.at(-1), 'a game brings the ball and the jersey');
+  player.endMatch();
+  check(walksAround(player) && clothes.at(-1), 'after leaving it they walk around again, still in the jersey');
+  Object.assign(player, { x: where.x + 40, z: where.z });
+  frame(player, {}, 1 / 60);
+  Object.assign(player, { x: where.x, z: where.z });
+  frame(player, {}, 1 / 60);
+  check(!clothes.at(-1), 'until they have been off the court');
+}
+
 console.log('Against a friend, with somebody at the controls on both phones');
 {
   const usual = { delay: 0.09, jitter: 0.12, late: 1, most: 3000 };
@@ -413,7 +443,7 @@ console.log('Against a friend, with somebody at the controls on both phones');
   check(hud.match.waiting && player.x === x && player.z === z, 'when the other one goes quiet, everything stands still');
   player.endMatch();
   play(1, false);
-  check(player.match === null && phones[0].over === null && player.ballState === 'mine', 'whoever is left has a ball and can shoot around', player.ballState);
+  check(player.match === null && phones[0].over === null && walksAround(player), 'whoever is left walks around again', player.ballState);
 }
 
 // --------------------------------------------------------------------------------------------------- against the bot
@@ -431,7 +461,7 @@ function againstBot(seed, kind, record, target = TARGET, level = undefined) {
   const somebody = new Somebody(player, kind, r);
   let t = 0;
   for (; over === null && t < 1200; t += 1 / 60) frame(player, somebody.keys(1 / 60), 1 / 60);
-  return { won: over, t, told, log, free: player.match === null && player.ballState === 'mine' };
+  return { won: over, t, told, log, free: player.match === null && walksAround(player) };
 }
 
 console.log('Against the bot');

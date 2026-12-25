@@ -23,7 +23,7 @@ export interface ParkCourt {
 
 /** The spot is a circle of this radius (m). */
 export const SPOT_RADIUS = 1.3;
-/** Playing starts being about the ball this far outside the lines, so the spot keeps out of that. */
+/** The spot is this far outside the lines, so that nobody steps on it while they play (m). */
 const OUT = 4.7;
 /** Up to this far outside the lines, somebody is still at the court (m). */
 const AROUND = 6.5;

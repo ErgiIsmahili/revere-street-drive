@@ -193,7 +193,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     const far = Math.hypot(x - at.x, z - at.z);
     if ((taunted += dt) < TAUNT) return said(FIRST_GAME.taunt);
     if (on === 'foot' && far < IN_SIGHT && going) stopGuiding();
-    if (on === 'foot') return far < IN_SIGHT ? { text: far > 28 ? `${rival!.name} is on the court. ${say.walk}` : `${rival!.name} is right there. Walk onto the court.` } : { text: say.back };
+    if (on === 'foot') return far < IN_SIGHT ? { text: far > 28 ? `${rival!.name} is on the court. ${say.walk}` : `${rival!.name} is right there. Step on the light to play him.` } : { text: say.back };
     if (on !== 'car') return null;
     if (far < IN_SIGHT) return Math.abs(car.speed) > 1.5 ? { text: say.brake, button: 'brake' } : { text: say.out, button: 'walk' };
     if (driven < FIRST_METERS) return { text: say.gas, button: 'gas' };
@@ -263,7 +263,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     out.classList.toggle('hidden', park.stage !== 'game');
     // He keeps at it until the first game
     if (park.stage === 'facing' && lost === 0) rival.says = FIRST_GAME.hello[Math.min(Math.floor((faced += dt) / FACE_TO_FACE), FIRST_GAME.hello.length - 1)];
-    // At the court his own card says everything
+    // On the light his own card says everything
     show(park.stage !== 'away' || ctx.racing() ? null : line(dt));
   };
 

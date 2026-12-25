@@ -16,7 +16,7 @@ export interface ParkAppDeps {
   goTo(court: ParkCourt): void;
   /** Plays the first game again, which shows how it is done. */
   again(): void;
-  /** The game that is on and what giving it up costs, or null. */
+  /** The game that is on and what forfeiting it costs, or null. */
   game(): { text: string; costs: string } | null;
   giveUp(): void;
   /** Stakes that wait for the referee's word on a game that was cut off. */
@@ -63,7 +63,7 @@ export function mountParkApp(ctx: GameContext, deps: ParkAppDeps): { app: PhoneA
     const game = deps.game();
     if (!game) return null;
     let sure = !game.costs;
-    const quit = h('button', { class: 'ph-btn danger', on: { click: () => (sure ? deps.giveUp() : ask()) } }, sure ? 'Stop' : 'Give up');
+    const quit = h('button', { class: 'ph-btn danger', on: { click: () => (sure ? deps.giveUp() : ask()) } }, sure ? 'Stop' : 'Forfeit');
     const ask = () => {
       sure = true;
       quit.textContent = `Really? Then ${game.costs}`;

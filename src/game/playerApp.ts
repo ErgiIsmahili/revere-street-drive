@@ -15,7 +15,7 @@ const record = ({ won, lost }: CourtRecord): string => (won + lost > 0 ? `${won}
 
 /** Why they cannot change who they are right now, or null when they can. */
 function whyNot({ whyStay, focus, player, tennis, car }: GameContext): string | null {
-  if (player.activeCourt || tennis.activeCourt) return 'Step off the court first.';
+  if (player.activeCourt || tennis.activeCourt) return 'Finish your game first.';
   if (focus().on === 'passenger') return 'Get out of the car first.';
   return whyStay() ?? (!player.active && Math.abs(car.speed) > 0.7 ? 'Stop the car first.' : null);
 }
@@ -74,7 +74,7 @@ export function mountPlayerApp(ctx: GameContext, does: { changeCharacter(): void
   let age = 0;
   return {
     update: (dt) => {
-      // Stopping the car or stepping off a court makes the button work again
+      // Stopping the car or finishing a game makes the button work again
       age += dt;
       if (age < 0.4 || !app.showing) return;
       age = 0;
