@@ -72,6 +72,20 @@ jobs:
           path: bench-shots
           retention-days: 7
           if-no-files-found: ignore
+
+  gps:
+    # On its own, as it takes about as long as the smoke test
+    name: Use the GPS in the built game (desktop and phone)
+    needs: code
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: pip install --quiet playwright pillow
       - name: Use the GPS
         # [pictures] in the commit message also writes small pictures into the log
         env:

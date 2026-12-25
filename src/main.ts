@@ -1461,7 +1461,7 @@ async function bootstrap(): Promise<void> {
     getBlueLineRideState: () => world.blueLine.getRideState(),
     gps: () => gps,
     fastForward: (seconds) => {
-      const seen = { bumps: 0, walls: 0, parkedCars: 0, topMph: 0, driven: 0 };
+      const seen = { bumps: 0, walls: 0, parkedCars: 0, brushedAt: [] as string[], topMph: 0, driven: 0 };
       let bumpedAt = -9;
       let wallAt = -9;
       let parkedAt = -9;
@@ -1481,7 +1481,10 @@ async function bootstrap(): Promise<void> {
           wallAt = t;
         }
         if (world.parkedCars.some((p) => Math.abs(p.x - car.x) < 6 && bump({ x: p.x, z: p.z, heading: p.heading, radius: 1.7 }, car.x, car.z, 0.9))) {
-          if (t - parkedAt > 2) seen.parkedCars++;
+          if (t - parkedAt > 2) {
+            seen.parkedCars++;
+            seen.brushedAt.push(`${Math.round(car.x)},${Math.round(car.z)}`);
+          }
           parkedAt = t;
         }
         seen.topMph = Math.max(seen.topMph, car.getSpeedMph());

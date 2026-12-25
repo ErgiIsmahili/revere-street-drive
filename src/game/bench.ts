@@ -43,6 +43,8 @@ export interface FastForward {
   bumps: number;
   walls: number;
   parkedCars: number;
+  /** Where the parked cars were brushed. */
+  brushedAt: string[];
   topMph: number;
   driven: number;
 }

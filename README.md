@@ -24,8 +24,8 @@ GitHub runs these on every push (`.github/workflows/checks.yml`):
 - `npx tsc --noEmit`, `npm run verify:city`, `npm run verify:driving`, `npm run verify:streets` and the build.
 - `npm run verify:streets`: every street joins the ones it touches, and there is a way from anywhere to anywhere. Add `--list` to see the exceptions.
 - `npm run verify:houses`: draws all 11,800 or so buildings with the game's own code and fails if a wall, porch, stair, fence or roof edge of any of them is in the street. Add `--list` to see the ones closest to it. After changing a street or how houses are drawn, run `npm run fit:houses` first: it works out again how each building near a street fits (`src/data/streetRoom.json`).
-- `npm run verify:gps`: over 200 trips driven by a driver who only does what the GPS says. Every one has to arrive. It also types into the search (`src/game/gpsSearch.ts`) and checks what comes up first. `python3 scripts/play-gps.py` then uses it in the built game.
-- `npm run verify:autopilot`: lets the autopilot drive about 90 trips among traffic, lights and stop signs (`--all` for 200).
+- `npm run verify:gps`: over 200 trips driven by a driver who only does what the GPS says. Every one has to arrive. It also types into the search (`src/game/gpsSearch.ts`) and checks what comes up first, and that places set back from their street are reached at the door, across the parking lot (`src/game/lotPaths.ts`). `python3 scripts/play-gps.py` then uses it in the built game.
+- `npm run verify:autopilot`: lets the autopilot drive about 140 trips among traffic, lights and stop signs, a third of them in or out of a parking lot (`--all` for over 400, `--lots` for only those).
 - `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the race, the train, night) and fails on any script or shader error. A second job does the same in Safari's engine, which every browser on an iPhone uses.
 
 Slower ones run when the commit message asks:
