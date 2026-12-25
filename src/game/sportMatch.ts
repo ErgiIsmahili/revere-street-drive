@@ -10,6 +10,8 @@ export type Sport = 'basketball' | 'tennis';
  */
 export interface PlayStyle {
   defense?: number;
+  /** Getting a hand on shots, next to the rest of their defense. A real shot blocker is better at it than anybody else. */
+  blocks?: number;
   /** Getting to the rim and scoring there. */
   drives?: number;
   midrange?: number;
@@ -35,6 +37,12 @@ export interface MadeUp {
   height?: number;
 }
 
+/** Who plays with the player, and as many who play with the opponent. */
+export interface Sides<Person = MadeUp> {
+  mates: readonly Person[];
+  partners: readonly Person[];
+}
+
 /** One game at a court, as both engines get it. */
 export interface MatchSetup {
   /** The same on both devices. */
@@ -54,9 +62,18 @@ export interface MatchSetup {
     /** How the bot plays tennis, see src/data/tennisStyles.ts. Left out, it is somebody else every match. */
     tennis?: TennisStyleName;
   };
-  /** Basketball two on two, against the bot only: who plays with the player, and who with the opponent. */
-  team?: { mate: MadeUp; partner: MadeUp };
+  /** Basketball two on two or three on three, against the bot only: who plays with the player, and who with the opponent. */
+  team?: Sides;
 }
+
+/** "1v1", or "3v3" */
+export const sizeOf = (team?: Sides): string => `${(team?.mates.length ?? 0) + 1}v${(team?.partners.length ?? 0) + 1}`;
+
+/** "Cris, Mike and Will" */
+export const inWords = (names: readonly string[], and = 'and'): string => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} ${and} ${names[names.length - 1]}`);
+
+/** The names of everybody the player is up against. */
+export const theirsOf = ({ opponent, team }: MatchSetup): string[] => [opponent.name, ...(team?.partners ?? []).map(({ name }) => name)];
 
 /** Straight to the other player's engine. Arrives once and in order. */
 export interface MatchLink {

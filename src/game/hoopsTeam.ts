@@ -8,7 +8,7 @@ import type { BasketballHoop } from './parksAndCourts';
 import { seals, type Rebound } from './rebound';
 import type { MadeUp, MatchSetup } from './sportMatch';
 
-/** Somebody on the floor: the player, or one of the other three. */
+/** Somebody on the floor: the player, or one of the others. */
 export type Who = 'me' | HoopsBot;
 
 /** What the others go by when they guard somebody or are guarded by them. */
@@ -30,23 +30,26 @@ export interface Body {
   dribble: number;
 }
 
-/** What only somebody with a teammate has to know. */
+/** What only somebody with teammates has to know. */
 export interface TeamView {
+  /** The one of them who can do the most with a pass right now, or who asks for one. */
   mate: { x: number; z: number };
-  /** How open the teammate is for a pass, from 0 to 1. */
+  /** How open that one is, from 0 to 1. */
   free: number;
-  /** The teammate asks for the ball. */
+  /** That one asks for the ball. */
   calls: boolean;
   /** Whoever has the ball, on either side, or where a pass is going. */
   carrier: { x: number; z: number };
   /** It guards the one with the ball. */
   onBall: boolean;
-  /** The one with the ball has got past whoever guards them, and that is not this one. */
+  /** The one with the ball has got past whoever guards them, and this is the closest one who can still help. */
   beaten: boolean;
   /** A pass to it is on its way. */
   catching: boolean;
   /** How far the closest one of the other side is from a point (m). */
   room(x: number, z: number): number;
+  /** How far the closest teammate without the ball is from a point, or from where they are going (m). */
+  elbows(x: number, z: number): number;
   pass(): void;
 }
 
@@ -69,10 +72,17 @@ const LANE = 0.95;
 /** Bodies stay this far apart (m), and once they are closer they get apart again this fast (m/s). */
 export const BODY_M = 0.9;
 export const APART_MPS = 5;
-/** Who guards whom changes only when that is so much shorter for both together, and not more often than this (m, s). */
+/** Two of them trade who they guard only when that is so much shorter for both together, and not more often than this (m, s). */
 const SWITCH = { saves: 1.6, every: 1.1 };
 /** Asking for the ball lasts this long (s). */
 const CALL = 1.3;
+/** Whoever is as open as somebody else gets the ball sooner when they are the player. */
+const PLAYER_FIRST = 0.15;
+/** Behind the arc on both sides of the ball, for a check: how far out and to the side (m), with whoever guards them. */
+const WINGS = [
+  { out: 4.6, side: 4.4, guard: { out: 3, side: 3 } },
+  { out: 5.2, side: -4.6, guard: { out: 3.4, side: -3.1 } },
+];
 
 /**
  * How much somebody bothers the one with the ball, from 0 to 1: by being near, in front, low, and with their hands up.
@@ -116,13 +126,15 @@ export interface TeamTies {
 }
 
 /**
- * Two on two: the player and a teammate against two others, all three of them played by HoopsBot. The rules are those
- * of one on one (hoopsMatch.ts), which only know two sides. Who on a side has the ball, who guards whom and what
- * becomes of a pass is kept here.
+ * Two on two, three on three: the player and their teammates against as many others, all of them but the player played
+ * by HoopsBot. The rules are those of one on one (hoopsMatch.ts), which only know two sides. Who on a side has the
+ * ball, who guards whom and what becomes of a pass is kept here.
  */
 export class HoopsTeam {
-  public readonly mate: HoopsBot;
-  public readonly foes: readonly [HoopsBot, HoopsBot];
+  public readonly mates: readonly HoopsBot[];
+  public readonly foes: readonly HoopsBot[];
+  /** Everybody but the player. */
+  public readonly bots: readonly HoopsBot[];
   /** Who has the ball, or gets the pass that is on its way. Null while it is in the air or loose. */
   public holder: Who | null = null;
   /** Whoever took the last shot, and whoever passed to them just before. */
@@ -130,12 +142,16 @@ export class HoopsTeam {
   public helper: Who | null = null;
   /** Whose move it is, for news that does not say. */
   public acting: Who | null = null;
-  /** Who guards the player, and is guarded by them. */
-  public rival: HoopsBot;
+  /** The player and the teammates, and who of the others each of them guards and is guarded by. */
+  private readonly ours: readonly Who[];
+  private readonly matched: HoopsBot[];
   private readonly names: ReadonlyMap<Who, string>;
   private readonly views: ReadonlyMap<HoopsBot, BotView & { team: TeamView }>;
   private readonly bodies: ReadonlyMap<HoopsBot, Body>;
   private pass: Pass | null = null;
+  /** Who each of them would pass to, and who the player would. */
+  private readonly targets = new Map<HoopsBot, Who>();
+  public target: HoopsBot;
   /** Who of each side got to the rebound first. */
   private hand: [Who | null, Who | null] = [null, null];
   private readonly side: Side;
@@ -146,7 +162,7 @@ export class HoopsTeam {
 
   constructor(private readonly ties: TeamTies) {
     const { setup, scene, game, half, hoop, floorY, ball, me } = ties;
-    const { mate, partner } = setup.team!;
+    const { mates, partners } = setup.team!;
     this.side = setup.side;
     const hire = ({ look, height, level = 0.4, style }: MadeUp): HoopsBot => {
       const bot = new HoopsBot(scene, look, height);
@@ -156,15 +172,19 @@ export class HoopsTeam {
       bot.onMove = (move) => this.shakes(bot, move);
       return bot;
     };
-    this.mate = hire(mate);
-    this.foes = [hire(setup.opponent), hire(partner)];
-    this.rival = this.foes[0];
-    this.names = new Map<Who, string>([[this.mate, mate.name], [this.foes[0], setup.opponent.name], [this.foes[1], partner.name]]);
-    const bots = [this.mate, ...this.foes];
+    const people = [...mates, setup.opponent, ...partners];
+    const bots = people.map(hire);
+    this.bots = bots;
+    this.mates = bots.slice(0, mates.length);
+    this.foes = bots.slice(mates.length);
+    this.ours = ['me', ...this.mates];
+    this.matched = [...this.foes];
+    this.target = this.mates[0];
+    this.names = new Map<Who, string>(bots.map((bot, i) => [bot, people[i].name]));
     this.bodies = new Map(bots.map((bot) => [bot, { ...me }]));
     this.views = new Map(
       bots.map((bot) => {
-        const side = bot === this.mate ? this.side : otherSide(this.side);
+        const side = this.sideOf(bot);
         const team: TeamView = {
           mate: { x: 0, z: 0 },
           free: 0,
@@ -174,7 +194,8 @@ export class HoopsTeam {
           beaten: false,
           catching: false,
           room: (x, z) => this.room(x, z, side),
-          pass: () => this.passTo(this.mateOf(bot), bot),
+          elbows: (x, z) => this.elbows(x, z, bot),
+          pass: () => this.passTo(this.targets.get(bot) ?? this.matesOf(bot)[0], bot),
         };
         return [bot, { game, side, court: half, hoop, floorY, ball, x: 0, z: 0, velX: 0, velZ: 0, jump: 0, rising: 0, guarding: false, shaken: false, rebound: null, boxing: false, cover: 0, dribble: 1, phase: 0, has: false, team }];
       })
@@ -182,7 +203,7 @@ export class HoopsTeam {
   }
 
   public dispose(): void {
-    for (const bot of [this.mate, ...this.foes]) bot.dispose();
+    for (const bot of this.bots) bot.dispose();
   }
 
   /** The player is "You". */
@@ -195,14 +216,21 @@ export class HoopsTeam {
     return this.pass !== null;
   }
 
-  private sideOf(who: Who): Side {
-    return who === 'me' || who === this.mate ? this.side : otherSide(this.side);
+  /** Who guards the player, and is guarded by them. */
+  public get rival(): HoopsBot {
+    return this.matched[0];
   }
 
-  private mateOf(who: Who): Who {
-    if (who === 'me') return this.mate;
-    if (who === this.mate) return 'me';
-    return this.foes[who === this.foes[0] ? 1 : 0];
+  public isOurs(who: Who): boolean {
+    return who === 'me' || this.mates.includes(who);
+  }
+
+  private sideOf(who: Who): Side {
+    return this.isOurs(who) ? this.side : otherSide(this.side);
+  }
+
+  private matesOf(who: Who): Who[] {
+    return (this.isOurs(who) ? this.ours : this.foes).filter((other) => other !== who);
   }
 
   private body(who: Who): Body {
@@ -210,7 +238,7 @@ export class HoopsTeam {
   }
 
   private against(side: Side): Body[] {
-    return side === this.side ? this.foes.map((bot) => this.body(bot)) : [this.ties.me, this.body(this.mate)];
+    return (side === this.side ? this.foes : this.ours).map((who) => this.body(who));
   }
 
   /** How far the closest one who plays against this side is from a point. */
@@ -218,18 +246,30 @@ export class HoopsTeam {
     return Math.min(...this.against(side).map((b) => Math.hypot(b.x - x, b.z - z)));
   }
 
+  /** How much room somebody's teammates leave them at a point. Those who are on their way count where they are going. */
+  private elbows(x: number, z: number, bot: HoopsBot): number {
+    const others = this.matesOf(bot).filter((who) => who !== this.holder);
+    return Math.min(...others.map((who) => {
+      const at = who === 'me' ? this.ties.me : who.headsFor;
+      return Math.hypot(at.x - x, at.z - z);
+    }), 9);
+  }
+
   /** Everybody where they belong for a check, with the ball at the top of the key. */
   public place(ball: Side, mine: { x: number; z: number; heading: number }): void {
     const { half } = this.ties;
     this.forget();
-    const first = ball === this.side ? 'me' : this.foes[this.checks++ % 2];
+    const first = ball === this.side ? 'me' : this.foes[this.checks++ % this.foes.length];
     this.holder = first;
-    const wing = this.checks % 2 ? 1 : -1;
+    const way = this.checks % 2 ? 1 : -1;
+    // The player takes whoever has the ball
+    if (first !== 'me') this.trade(0, this.matched.indexOf(first));
     const spots: [Who, number, number, number, number][] = [];
-    const [guard, second] = first === 'me' ? [this.rival, this.mate as Who] : ['me' as Who, this.mateOf(first)];
-    spots.push([first, TOP_OF_KEY, 0, GUARD_SPOT, 0], [guard, GUARD_SPOT, 0, TOP_OF_KEY, 0]);
-    spots.push([second, 4.6, 4.4 * wing, 0, 0], [this.mateOf(guard), 3, 3 * wing, 4.6, 4.4 * wing]);
-    if (first !== 'me') this.rival = first as HoopsBot;
+    spots.push([first, TOP_OF_KEY, 0, GUARD_SPOT, 0], [this.manOf(first), GUARD_SPOT, 0, TOP_OF_KEY, 0]);
+    this.matesOf(first).forEach((who, i) => {
+      const { out, side, guard } = WINGS[i % WINGS.length];
+      spots.push([who, out, side * way, 0, 0], [this.manOf(who), guard.out, guard.side * way, out, side * way]);
+    });
     for (const [who, out, side, toOut, toSide] of spots) {
       const [x, z] = [half.x(out, side), half.z(out, side)];
       const [toX, toZ] = [half.x(toOut, toSide), half.z(toOut, toSide)];
@@ -260,7 +300,7 @@ export class HoopsTeam {
     const { kind, timing, hold } = game.shot!;
     const { x, z } = this.body(this.shooter);
     const [rimX, rimZ] = [hoop.rimPos.x - x, hoop.rimPos.z - z];
-    for (const bot of [this.mate, ...this.foes]) {
+    for (const bot of this.bots) {
       if (this.sideOf(bot) === this.sideOf(this.shooter)) continue;
       const [toX, toZ] = [bot.x - x, bot.z - z];
       bot.seesShot(kind, timing, hold, Math.hypot(toX, toZ), rimX * toX + rimZ * toZ > 0, trick ? bot.expects(trick) : 0);
@@ -272,7 +312,7 @@ export class HoopsTeam {
     const who = this.hand[by] ?? (this.acting && this.sideOf(this.acting) === by ? this.acting : by === this.side ? 'me' : this.foes[0]);
     this.forget();
     this.holder = who;
-    for (const bot of [this.mate, ...this.foes]) {
+    for (const bot of this.bots) {
       bot.newBall();
       if (by === this.side) bot.newPossession();
     }
@@ -296,9 +336,9 @@ export class HoopsTeam {
     this.calls = CALL;
   }
 
-  /** Can the one with the ball get it to their teammate? From 0 to 1. */
-  private openness(from: Who): number {
-    const [a, b] = [this.body(from), this.body(this.mateOf(from))];
+  /** Can the one with the ball get it to this teammate? From 0 to 1. */
+  private openness(from: Who, to: Who): number {
+    const [a, b] = [this.body(from), this.body(to)];
     const side = this.sideOf(from);
     const space = THREE.MathUtils.clamp((this.room(b.x, b.z, side) - 0.9) / 1.9, 0, 1);
     const blocked = this.against(side).some((d) => {
@@ -308,14 +348,47 @@ export class HoopsTeam {
     return space * (blocked ? 0.2 : 1);
   }
 
-  /** The player has the ball, and their teammate could do more with it. */
-  public get mateIsOpen(): boolean {
-    return this.holder === 'me' && !this.pass && this.openness('me') > 0.7;
+  /** Who somebody with the ball would give it to, and how open they are. */
+  private pickTarget(bot: HoopsBot): { to: Who; free: number } {
+    const { game, half } = this.ties;
+    const ours = this.isOurs(bot);
+    // Whoever asks for it is the one
+    if (ours && this.calls > 0) return { to: 'me', free: this.openness(bot, 'me') };
+    let best = { to: this.matesOf(bot)[0], free: 0, good: -1 };
+    for (const to of this.matesOf(bot)) {
+      const free = this.openness(bot, to);
+      const { x, z } = this.body(to);
+      const good = free + (to === 'me' ? PLAYER_FIRST : 0) + (game.mustClear && half.isDeep(x, z) ? 1 : 0);
+      if (good > best.good) best = { to, free, good };
+    }
+    return best;
   }
 
-  /** The player's pass to their teammate. */
+  /**
+   * Who gets the player's pass: the teammate they are heading for (`toX`, `toZ`, nothing while they stand), and
+   * otherwise the one who is the most open.
+   */
+  public aimPass(toX: number, toZ: number): HoopsBot {
+    const { me } = this.ties;
+    let best = this.mates[0];
+    let most = -Infinity;
+    for (const mate of this.mates) {
+      const [dx, dz] = [mate.x - me.x, mate.z - me.z];
+      // Not back and forth between two of them
+      const good = (1.4 * (dx * toX + dz * toZ)) / Math.max(0.1, Math.hypot(dx, dz)) + this.openness('me', mate) + (mate === this.target ? 0.2 : 0);
+      if (good > most) [best, most] = [mate, good];
+    }
+    return (this.target = best);
+  }
+
+  /** The player has the ball, and whoever would get their pass could do more with it. */
+  public get mateIsOpen(): boolean {
+    return this.holder === 'me' && !this.pass && this.openness('me', this.target) > 0.7;
+  }
+
+  /** The player's pass to the teammate they aim at. */
   public passFromMe(): void {
-    if (this.holder === 'me' && !this.pass) this.passTo(this.mate, 'me');
+    if (this.holder === 'me' && !this.pass) this.passTo(this.target, 'me');
   }
 
   private passTo(to: Who, from: Who): void {
@@ -325,7 +398,7 @@ export class HoopsTeam {
     const side = this.sideOf(from);
     let thief: HoopsBot | null = null;
     let until = 1;
-    for (const bot of [this.mate, ...this.foes]) {
+    for (const bot of this.bots) {
       if (this.sideOf(bot) === side || bot.stunned > 0) continue;
       const [far, along] = fromLine(bot.x, bot.z, a.x, a.z, b.x, b.z);
       // Right in front of whoever passes there is always somebody
@@ -378,22 +451,22 @@ export class HoopsTeam {
 
   /** Puts a move on whoever guards it. */
   private shakes(bot: HoopsBot, move: 'cross' | 'stepback'): void {
-    if (bot === this.rival) return this.ties.shakesMe(bot);
-    const guard = bot === this.mate ? this.other : this.mate;
-    guard.bites(Math.hypot(guard.x - bot.x, guard.z - bot.z), move);
-  }
-
-  /** The one of the other side that the teammate has. */
-  private get other(): HoopsBot {
-    return this.foes[this.rival === this.foes[0] ? 1 : 0];
+    const guard = this.manOf(bot);
+    if (guard === 'me') this.ties.shakesMe(bot);
+    else guard.bites(Math.hypot(guard.x - bot.x, guard.z - bot.z), move);
   }
 
   /** Whoever plays against somebody. */
-  private manOf(bot: HoopsBot): Who {
-    return bot === this.mate ? this.other : bot === this.rival ? 'me' : this.mate;
+  private manOf(who: Who): Who {
+    return this.isOurs(who) ? this.matched[this.ours.indexOf(who)] : this.ours[this.matched.indexOf(who as HoopsBot)];
   }
 
-  /** Notes where the other three are. */
+  /** Two of the player's side trade who they guard. */
+  private trade(a: number, b: number): void {
+    [this.matched[a], this.matched[b]] = [this.matched[b], this.matched[a]];
+  }
+
+  /** Notes where the others are. */
   private look(): void {
     for (const [bot, body] of this.bodies) {
       const man = this.body(this.manOf(bot));
@@ -414,11 +487,21 @@ export class HoopsTeam {
   private matchUp(dt: number): void {
     this.sinceSwitch += dt;
     if (this.sinceSwitch < SWITCH.every || this.holder === null || this.pass) return;
-    const { me } = this.ties;
-    const far = (a: Body, b: Body): number => Math.hypot(a.x - b.x, a.z - b.z);
-    const [mate, rival, other] = [this.mate, this.rival, this.other].map((bot) => this.body(bot));
-    if (far(me, rival) + far(mate, other) - far(me, other) - far(mate, rival) < SWITCH.saves) return;
-    this.rival = this.other;
+    const { ours, matched } = this;
+    const far = (a: number, b: number): number => {
+      const [p, q] = [this.body(ours[a]), this.body(matched[b])];
+      return Math.hypot(p.x - q.x, p.z - q.z);
+    };
+    let best: [number, number] | null = null;
+    let saves = SWITCH.saves;
+    for (let a = 0; a < ours.length; a++) {
+      for (let b = a + 1; b < ours.length; b++) {
+        const shorter = far(a, a) + far(b, b) - far(a, b) - far(b, a);
+        if (shorter > saves) [best, saves] = [[a, b], shorter];
+      }
+    }
+    if (!best) return;
+    this.trade(...best);
     this.sinceSwitch = 0;
   }
 
@@ -430,14 +513,15 @@ export class HoopsTeam {
 
   /** Who has their back in whom under the rim. Whether the player holds somebody off is up to the player's own engine. */
   private holdOff(goal: { x: number; z: number } | null): void {
-    for (const bot of [this.mate, this.other]) {
-      const man = this.manOf(bot) as HoopsBot;
+    for (const bot of this.bots) {
+      const man = this.manOf(bot);
+      if (man === 'me') continue;
       bot.sealed = goal !== null && bot.jump === 0 && man.boxing && man.jump === 0 && seals(man.x, man.z, bot.x, bot.z, goal.x, goal.z);
     }
   }
 
   /**
-   * Lets the three of them play on. `rebound`: where a miss comes down, once it is off the rim. `goal`: where everybody
+   * Lets the others play on. `rebound`: where a miss comes down, once it is off the rim. `goal`: where everybody
    * wants to be while a shot is in the air.
    */
   public update(dt: number, phase: number, rebound: Rebound | null, goal: { x: number; z: number } | null): void {
@@ -450,6 +534,7 @@ export class HoopsTeam {
     const carrier = this.body(this.holder ?? this.shooter);
     const [cx, cz] = [hoop.rimPos.x - carrier.x, hoop.rimPos.z - carrier.z];
     const beaten = this.holder !== null && Math.hypot(cx, cz) < 5 && this.coverOn(this.holder) < 0.15;
+    const helper = beaten ? this.closestHelp(this.holder!, carrier) : null;
     for (const [bot, view] of this.views) {
       const man = this.manOf(bot);
       Object.assign(view, this.body(man));
@@ -459,16 +544,18 @@ export class HoopsTeam {
       view.has = this.holder === bot && !this.pass;
       view.cover = this.holder === bot ? this.coverOn(bot) : 0;
       const { team } = view;
-      const mate = this.body(this.mateOf(bot));
+      const { to, free } = this.pickTarget(bot);
+      this.targets.set(bot, to);
+      const mate = this.body(to);
       team.mate.x = mate.x;
       team.mate.z = mate.z;
       team.carrier.x = carrier.x;
       team.carrier.z = carrier.z;
       team.onBall = this.holder === man && !this.pass;
-      team.beaten = beaten && !team.onBall;
+      team.beaten = helper === bot;
       team.catching = this.holder === bot && this.pass !== null;
-      team.free = view.has ? this.openness(bot) : 0;
-      team.calls = bot === this.mate && this.calls > 0;
+      team.free = view.has ? free : 0;
+      team.calls = this.calls > 0 && to === 'me';
       this.acting = bot;
       const before = game.reached(view.side);
       bot.update(game.waiting ? 0 : dt, view);
@@ -478,9 +565,21 @@ export class HoopsTeam {
     this.keepApart(dt);
   }
 
+  /** Of those who do not guard the one with the ball, whoever is closest: the others stay with their own. */
+  private closestHelp(holder: Who, at: Body): HoopsBot | null {
+    let best: HoopsBot | null = null;
+    let least = Infinity;
+    for (const bot of this.bots) {
+      if (this.sideOf(bot) === this.sideOf(holder) || this.manOf(bot) === holder || bot.stunned > 0) continue;
+      const far = Math.hypot(bot.x - at.x, bot.z - at.z);
+      if (far < least) [best, least] = [bot, far];
+    }
+    return best;
+  }
+
   /** Out of each other, step by step and not in one jump, and all of them inside the lines. */
   private keepApart(dt: number): void {
-    const bots = [this.mate, ...this.foes];
+    const { bots } = this;
     for (let i = 0; i < bots.length; i++) {
       for (let j = i + 1; j < bots.length; j++) {
         const [a, b] = [bots[i], bots[j]];

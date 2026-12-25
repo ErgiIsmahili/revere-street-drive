@@ -543,7 +543,7 @@ function againstBot(seed, kind, record, { king = null, lost = 0, watch, frames =
   let over = null;
   let told = [0, 0];
   const who = king ? madeUp(king, lost * king.easier) : { name: 'Bot', look: { person: 'ped_m4' } };
-  const team = king?.team && { mate: madeUp(king.team.mate), partner: madeUp(king.team.partner, lost * king.easier) };
+  const team = king?.team && { mates: king.team.mates.map((who) => madeUp(who)), partners: king.team.partners.map((who) => madeUp(who, lost * king.easier)) };
   const setup = { id: 'm1', sport: 'basketball', court: 0, side: king ? 0 : seed & 1, target, opponent: { id: null, ...who }, team };
   player.startMatch(setup, null, { score: (...score) => (told = score), over: (won) => (over = won) });
   watch?.(player);
@@ -561,9 +561,9 @@ function againstBot(seed, kind, record, { king = null, lost = 0, watch, frames =
   return { won: over, t, told, log, seen: eye.seen, did, free: player.match === null && walksAround(player) };
 }
 
-/** Where the bot shoots from, and how often it shakes the player off. */
+/** Where the bot shoots from, how often it shakes the player off, and what becomes of the shots of both. */
 function watchShots({ game, bot }) {
-  const seen = { deep: 0, mid: 0, rim: 0, moves: 0 };
+  const seen = { deep: 0, mid: 0, rim: 0, moves: 0, blocks: 0, faced: 0, rimIn: 0 };
   const { onMove } = bot;
   bot.onMove = (move) => {
     seen.moves++;
@@ -572,12 +572,15 @@ function watchShots({ game, bot }) {
   const enact = game.enact.bind(game);
   game.enact = (e, by, age) => {
     if (e.type === 'shot' && by === 1) seen[e.shot.points === 2 ? 'deep' : e.shot.kind === 'jumper' ? 'mid' : 'rim']++;
+    if (e.type === 'shot' && by === 0) seen.faced++;
+    if (e.type === 'block' && game.shooter === 0) seen.blocks++;
+    if (e.type === 'basket' && game.shooter === 1 && game.shot?.points === 1 && game.shot.kind !== 'jumper') seen.rimIn++;
     enact(e, by, age);
   };
   return seen;
 }
 
-/** Two on two: who does what, and what should never happen. */
+/** With teammates: who does what, and what should never happen. */
 function watchTeam(player) {
   const { game, team } = player;
   const seen = { times: {}, wrong: new Set() };
@@ -598,7 +601,7 @@ function watchTeam(player) {
     if (!player.game) return;
     if (game.phase !== 'live') return;
     if (!team.holder) seen.wrong.add('nobody has the ball');
-    else if ((team.holder === 'me' || team.holder === team.mate ? 0 : 1) !== game.ball) seen.wrong.add('the wrong side has the ball');
+    else if ((team.isOurs(team.holder) ? 0 : 1) !== game.ball) seen.wrong.add('the wrong side has the ball');
     else if (!team.passing) {
       const { x, z } = team.holder === 'me' ? player : team.holder;
       if (Math.hypot(player.ball.at.x - x, player.ball.at.z - z) > 4) seen.wrong.add('the ball is not with whoever has it');
@@ -707,7 +710,7 @@ console.log('Against the bot');
   check(odd === '', 'and nobody ever stands, jumps or gets offered what cannot be', odd);
 }
 
-console.log('The story: five of them one after the other, then two at once');
+console.log('The story: five of them one after the other, then three on three');
 {
   const none = { won: 0, lost: 0 };
   const shares = G.KINGS.map((king, k) => {
@@ -727,14 +730,15 @@ console.log('The story: five of them one after the other, then two at once');
     check(sooner < 0.15 && best.share > (king.team ? 0.4 : 0.6), `everybody beats ${name} sooner or later`, `somebody new, one try after the other: ${says}. Practiced: ${percent(best.share * 100, 100)}`);
     if (king.team) {
       const wrong = [...new Set(all.flatMap((g) => [...g.did.wrong]))];
-      check(wrong.length === 0, 'two on two, the ball is always where it belongs', wrong[0]);
+      check(wrong.length === 0, 'three on three, the ball is always where it belongs', wrong[0]);
       const did = (who, what) => all.reduce((sum, g) => sum + (g.did.times[`${who} ${what}`] ?? 0), 0) / all.length;
-      const names = ['You', king.team.mate.name, king.name, king.team.partner.name];
+      const names = ['You', ...king.team.mates.map((who) => who.name), king.name, ...king.team.partners.map((who) => who.name)];
       const says = names.map((who) => `${who} ${['shot', 'basket', 'pass', 'board'].map((what) => `${did(who, what).toFixed(0)} ${what}`).join(' ')}`).join(', ');
-      check(names.every((who) => ['shot', 'basket', 'pass', 'board'].every((what) => did(who, what) > 0.5)), 'and all four of them play', `a game: ${says}`);
+      check(names.every((who) => ['shot', 'basket', 'pass', 'board'].every((what) => did(who, what) > 0.5)), 'and all six of them play', `a game: ${says}`);
     } else {
       const shot = (what) => all.reduce((sum, g) => sum + g.did[what], 0) / all.reduce((sum, g) => sum + g.did.deep + g.did.mid + g.did.rim, 0);
-      king.shots = { deep: shot('deep'), mid: shot('mid'), rim: shot('rim'), moves: all.reduce((sum, g) => sum + g.did.moves, 0) / all.length };
+      const total = (what) => all.reduce((sum, g) => sum + g.did[what], 0);
+      king.shots = { blocks: total('blocks') / total('faced'), rimIn: total('rimIn') / Math.max(1, total('rim')), deep: shot('deep'), mid: shot('mid'), rim: shot('rim'), moves: all.reduce((sum, g) => sum + g.did.moves, 0) / all.length };
     }
     return tries[0].share;
   });
@@ -743,7 +747,10 @@ console.log('The story: five of them one after the other, then two at once');
   check(jason.deep > 0.3 && jason.mid > 0.3, 'Jason shoots from everywhere', says(jason));
   check(michael.deep === 0 && michael.mid > michael.rim && G.KINGS[1].height > 2, 'Michael is tall and shoots from midrange', says(michael));
   check(cris.deep > 0.3 && cris.deep > cris.rim, 'Cris likes it from deep', says(cris));
+  const others = [jason, michael, william, sock];
+  check(others.every((who) => cris.blocks > 1.8 * who.blocks) && cris.blocks < 0.4, 'and blocks far more shots than anybody else', `${percent(cris.blocks, 1)}, the others ${others.map((who) => percent(who.blocks, 1)).join(' ')}`);
   check(william.rim > 0.6 && G.KINGS[3].style.strong, 'William is strong and always at the rim', says(william));
+  check([jason, michael, cris].every((who) => william.rimIn > who.rimIn + 0.1), 'and finishes there better than the ones before him', `${percent(william.rimIn, 1)} go in, the others ${[jason, michael, cris].map((who) => percent(who.rimIn, 1)).join(' ')}`);
   check(Math.min(sock.deep, sock.mid, sock.rim) > 0.12 && G.KINGS[4].height < 1.75 && sock.moves > 1.5 * michael.moves, 'Sock is small and shifty, and does everything', `${says(sock)}, ${sock.moves.toFixed(1)} moves a game`);
   check(shares[0] > 0.7 && shares[0] > shares[4] && shares[4] < 0.6, 'and it gets harder on the way', shares.map((s) => percent(s, 1)).join(' '));
 }

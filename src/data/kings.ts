@@ -1,5 +1,5 @@
 import type { CarModelId } from '../game/carModels';
-import type { PlayStyle } from '../game/sportMatch';
+import { inWords, type PlayStyle, type Sides } from '../game/sportMatch';
 import type { LookChoice } from '../net/protocol';
 import { MONEY } from './money';
 
@@ -30,8 +30,8 @@ export interface King extends Hooper {
   /** What beating them for the first time pays, and what they hand over on top of it. */
   pays: number;
   gives?: CarModelId;
-  /** Two on two: who plays with the player, and who with them. */
-  team?: { mate: Hooper; partner: Hooper };
+  /** Three on three: who plays with the player, and who with them. */
+  team?: Sides<Hooper>;
   /** A message as soon as the one before is beaten, where that is not said already. */
   text?: string;
   /** Face to face, one after the other. */
@@ -43,7 +43,15 @@ export interface King extends Hooper {
 }
 
 /** Whoever is to be beaten in one of the games, in words. */
-export const kingName = ({ name, team }: King): string => (team ? `${name} and ${team.partner.name}` : name);
+export const kingName = ({ name, team }: King): string => inWords([name, ...(team?.partners ?? []).map((who) => who.name)]);
+
+const JASON: Hooper = {
+  name: 'Jason',
+  looks: [{ person: 'ped_m5' }, { person: 'ped_m5', shirt: '#2b4a78' }],
+  plays: 'Shoots from everywhere',
+  style: { threes: 0.35, midrange: 0.2, drives: -0.4, outside: 0.6, trigger: 0.75 },
+  level: -0.05,
+};
 
 const MICHAEL: Hooper = {
   name: 'Michael',
@@ -57,9 +65,18 @@ const MICHAEL: Hooper = {
 const CRIS: Hooper = {
   name: 'Cris',
   looks: [{ person: 'ped_m7' }, { person: 'ped_m7', shirt: '#5b3a2e' }],
-  plays: 'Plays defense, rains threes',
-  style: { defense: 0.35, threes: 0.35, drives: -0.3, outside: 0.85, trigger: 0.65 },
+  plays: 'Blocks everything, rains threes',
+  style: { defense: 0.35, blocks: 1, threes: 0.35, drives: -0.3, outside: 0.85, trigger: 0.65 },
   level: 0.03,
+};
+
+const WILLIAM: Hooper = {
+  name: 'William',
+  looks: [{ person: 'ped_m4', shirt: '#a8442f' }, { person: 'ped_m4', shirt: '#3c5a80' }],
+  height: 1.88,
+  plays: 'Strong, goes right through you',
+  style: { drives: 0.8, handles: 0.3, defense: -0.3, outside: 0, trigger: 0.05, strong: true },
+  level: 0.06,
 };
 
 const SOCK: Hooper = {
@@ -73,19 +90,15 @@ const SOCK: Hooper = {
 
 /**
  * King of the Courts: five players at five courts, each to be beaten one on one before the next one bothers to show
- * up, and then a game of two on two for everything. Jason is the first game of all, in which new players learn to
+ * up, and then a game of three on three for everything. Jason is the first game of all, in which new players learn to
  * drive and to shoot (src/game/tutorial.ts). The others wait for whoever has beaten him (src/game/kings.ts).
  */
 export const KINGS: readonly King[] = [
   {
-    name: 'Jason',
+    ...JASON,
     court: 'hill-park-east',
     stop: { name: 'Hill Park', x: -1685, z: 803 },
-    looks: [{ person: 'ped_m5' }, { person: 'ped_m5', shirt: '#2b4a78' }],
-    plays: 'Shoots from everywhere',
-    style: { threes: 0.35, midrange: 0.2, drives: -0.4, outside: 0.6, trigger: 0.75 },
     target: 5,
-    level: -0.05,
     easier: 0.25,
     pays: MONEY.tutorial,
     hello: ['You really came. Bold.', "One on one, right now. I'll try not to embarrass you."],
@@ -115,16 +128,11 @@ export const KINGS: readonly King[] = [
     lost: 'Fine, you run West Revere. William runs the other side.',
   },
   {
-    name: 'William',
+    ...WILLIAM,
     court: 'garfield-school',
     stop: { name: 'Garfield School', x: 162.5, z: 1855.4 },
-    looks: [{ person: 'ped_m4', shirt: '#a8442f' }, { person: 'ped_m4', shirt: '#3c5a80' }],
-    height: 1.88,
-    plays: 'Strong, goes right through you',
-    style: { drives: 0.45, handles: 0.15, outside: 0, trigger: 0.05, strong: true },
     target: 7,
-    level: 0.06,
-    easier: 0.15,
+    easier: 0.22,
     pays: 4000,
     hello: ["Never heard of you. That's not a good sign."],
     won: ['Long ride home, huh?'],
@@ -144,15 +152,18 @@ export const KINGS: readonly King[] = [
   {
     ...CRIS,
     level: 0.28,
-    team: { mate: { ...SOCK, level: 0.5 }, partner: { ...MICHAEL, name: 'Mike', level: 0.1 } },
+    team: {
+      mates: [{ ...JASON, level: 0.45 }, { ...SOCK, level: 0.5 }],
+      partners: [{ ...MICHAEL, name: 'Mike', level: 0.1 }, { ...WILLIAM, name: 'Will', level: 0.2 }],
+    },
     court: 'gibson-park',
     stop: { name: 'Gibson Park', x: 2107.4, z: -2433.7 },
     target: 11,
     easier: 0.15,
     pays: 10000,
-    text: 'Cris and Mike want another one. Two on two, you and me.',
-    hello: ['Mike says you got lucky. Twice.', 'Two on two. Sock is with you. Good luck with that.'],
-    won: ['Told you. Lucky.', "Pass him the ball next time. Actually, don't."],
-    lost: 'All right, all right. The courts are yours. Both of you.',
+    text: 'Cris, Mike and Will want another one. Three on three: you, me and Jason.',
+    hello: ['Mike says you got lucky. Three times.', 'Three on three. You get Jason and Sock. Good luck with that.'],
+    won: ['Told you. Lucky.', "Pass them the ball next time. Actually, don't."],
+    lost: 'All right, all right. The courts are yours. All three of you.',
   },
 ];
