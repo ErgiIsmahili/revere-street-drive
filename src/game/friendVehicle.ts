@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { getHeightNear } from '../data/elevation';
 import { wadeDepth } from '../data/water';
 import type { CarPose, LookChoice } from '../net/protocol';
+import { Legs, roadShade, turnCranks } from './bicycle';
 import { CAR_SPECS } from './carController';
-import { cadence, jumped, rolled, wheelTurn } from './carMath';
+import { jumped, rolled, wheelTurn } from './carMath';
 import type { GameContext } from './context';
 import type { Glimmer } from './glimmer';
+import { flashSiren } from './policeCar';
 import { Presence } from './presence';
 import type { RiderMotion } from './riders';
 import { Seating } from './seating';
@@ -49,8 +51,9 @@ export class FriendVehicle {
   private readonly body: VehicleBody;
   private readonly seating = new Seating();
   private readonly motion: Required<RiderMotion> = { speed: 0, steer: 0, braking: false, pedal: 0 };
+  private readonly legs = new Legs();
   private readonly two: boolean;
-  private readonly shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly shadow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly beams = new THREE.Mesh(flat, beamLight);
   private readonly flames: THREE.Mesh<THREE.ConeGeometry, THREE.MeshBasicMaterial>[] = [];
   /** What the police lights throw on the street. */
@@ -83,16 +86,18 @@ export class FriendVehicle {
     this.group.add(this.cabin);
     this.presence = new Presence(this.group, color, { wide: this.length * 1.35, high: 1.7 });
 
+    const [front, rear] = body.wheelFracs.map((at) => (at - 0.5) * body.length);
     this.shadow = new THREE.Mesh(
-      flat,
+      body.isBicycle ? roadShade(front, rear).rotateX(-Math.PI / 2) : flat,
       new THREE.MeshBasicMaterial({
         map: createRadialGradientTexture('rgba(0,0,0,0.86)', 'rgba(0,0,0,0.48)', 'rgba(0,0,0,0)'),
         transparent: true,
         depthWrite: false,
+        vertexColors: Boolean(body.isBicycle),
         toneMapped: false, // tone mapping grays the picture's white border into a visible rectangle
       })
     );
-    this.shadow.scale.set(this.width * (this.two ? 1.15 : 1.46), 1, this.length * (this.two ? 1.05 : 1.22));
+    if (!body.isBicycle) this.shadow.scale.set(this.width * (this.two ? 1.15 : 1.46), 1, this.length * (this.two ? 1.05 : 1.22));
     this.shadow.position.y = ROAD + 0.005;
     beamLight.map ??= createRadialGradientTexture('rgba(255,240,200,0.65)', 'rgba(255,232,175,0.22)', 'rgba(255,220,150,0)');
     this.beams.scale.set(this.two ? 3.6 : 6.2, 1, 20);
@@ -187,14 +192,15 @@ export class FriendVehicle {
     this.y = ground - wadeDepth(pose.x, pose.z, ground);
     group.position.set(this.x, this.y, this.z);
     group.rotation.set(pose.pitch, -pose.heading, pose.roll);
+    // They rest their legs while they slow down
+    this.legs.step(dt, pose.speed, !pose.braking && pose.speed > motion.speed - 0.5 * dt);
     motion.speed = pose.speed;
     motion.steer = pose.steer;
     motion.braking = pose.braking;
-    if (!pose.braking) motion.pedal += cadence(pose.speed) * dt;
+    motion.pedal = this.legs.turned;
     if (!parts) return;
     for (const wheel of parts.wheels) wheel.rotation.x += turn;
-    if (parts.crank) parts.crank.rotation.x = -motion.pedal;
-    for (const pedal of parts.pedals) pedal.rotation.x = motion.pedal;
+    if (parts.crank) turnCranks(parts, motion.pedal);
   }
 
   /** Once the model is ready, waits a moment for whoever sits in it. Then both build up from the ground. */
@@ -214,20 +220,22 @@ export class FriendVehicle {
 
   /** Lamps, siren and nitro. */
   private glow(dt: number, pose: CarPose, parts: Parts, night: number): void {
+    const { siren } = this;
+    const { head, tail, siren: bar } = this.body.lamps;
     const { isBicycle } = CAR_SPECS[this.vehicle.id].body;
     const red = (pose.braking ? 0.4 : 0) + night * 0.45;
     const small = isBicycle ? 0.4 : 1;
-    if (night > 0.05) for (const at of parts.headAt) this.lamp(at, 1.1 * small, WARM, night);
-    if (red > 0.05) for (const at of parts.tailAt) this.lamp(at, (0.6 + night * (pose.braking ? 0.7 : 0.25)) * small, RED, red);
+    if (night > 0.05) for (const at of head) this.lamp(at, 1.1 * small, WARM, night);
+    if (red > 0.05) for (const at of tail) this.lamp(at, (0.6 + night * (pose.braking ? 0.7 : 0.25)) * small, RED, red);
 
     const time = this.ctx.clock();
-    const { siren } = this;
-    if (siren) {
-      siren.visible = pose.siren;
-      if (pose.siren) {
-        const blue = Math.floor(time * 11) % 2 === 0;
+    if (siren && bar && parts.siren) {
+      const on = pose.siren || pose.boosting;
+      const blue = flashSiren(parts.siren, on, time);
+      siren.visible = on;
+      if (on) {
         const color = blue ? BLUE : RED;
-        this.lamp(spot.set(blue ? 0.32 : -0.32, this.height + 0.03, -0.1), 1.2, color, 1.2);
+        this.lamp(blue ? bar.blue : bar.red, 1.2, color, 1.2);
         siren.material.color.copy(color).multiplyScalar(0.05 + night * 0.4);
       }
     }
@@ -275,6 +283,7 @@ export class FriendVehicle {
     this.group.removeFromParent();
     this.seating.clear();
     this.shadow.material.dispose();
+    if (this.shadow.geometry !== flat) this.shadow.geometry.dispose();
     this.siren?.material.dispose();
     this.flames[0]?.geometry.dispose();
     for (const flame of this.flames) flame.material.dispose();

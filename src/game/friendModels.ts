@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CAR_SPECS } from './carController';
 import type { LoadedGLB } from './assetManager';
 import { type CarModelId, buildCarBody } from './carModels';
-import { forgetOldGarageCars, isStandardGarageCar, keepGarageCar, loadGarageCar } from './garageCars';
+import { FERRARI_SIZE, forgetOldGarageCars, isStandardGarageCar, keepGarageCar, loadGarageCar } from './garageCars';
 import { lightCopy } from './lightModel';
 
 /**
@@ -15,10 +15,8 @@ export interface Loan {
   giveBack(): void;
 }
 
-/** Models with fewer triangles than this are used as they are. */
-const LIGHT_ENOUGH = 45_000;
-/** How close points in a light copy have to be to become one, against the length of the vehicle. */
-const FINE = 1 / 90;
+/** Models with fewer triangles than this are used as they are. Bicycles and motorcycles are, and would lose their spokes. */
+const LIGHT_ENOUGH = 65_000;
 
 const lent = new Map<string, { users: number; model: Promise<LoadedGLB | null>; free: () => void }>();
 
@@ -93,27 +91,38 @@ export async function realModel(id: CarModelId): Promise<LoadedGLB | null> {
   return { ...real, scene };
 }
 
-/** The vehicle as the Garage has it, light enough to be drawn several times. `driving` is the player's own. */
+/** Settles when the copy that is being made is done. */
+let making: Promise<unknown> = Promise.resolve();
+
+/**
+ * The vehicle as the Garage has it, light enough to be drawn several times. `driving` is the player's own. They are
+ * made one after the other: friends often come in together, and a phone has no room for five whole cars at once.
+ */
 export function borrowVehicle(id: CarModelId, driving: () => CarModelId): Loan {
-  return lend(`real ${id}`, async (whenDone) => {
-    const real = await realModel(id);
-    if (!real) return null;
-    const letGo = keepGarageCar(id);
-    if (triangles(real.scene) < LIGHT_ENOUGH) {
-      whenDone(letGo);
-      return real.scene;
-    }
-    const copy = await lightCopy(real.scene, Math.max(real.size.x, real.size.z) * FINE);
-    letGo();
-    forgetOldGarageCars(driving());
-    if (id === 'ferrari458') {
-      // Its file is a little small, and off the middle (see carController.ts)
-      copy.scale.setScalar(1.04);
-      copy.position.z = 0.08;
-    }
-    whenDone(() => freeShapes(copy));
+  return lend(`real ${id}`, (whenDone) => {
+    const copy = making.then(() => makeCopy(id, driving, whenDone));
+    making = copy.catch(() => {});
     return copy;
   });
+}
+
+async function makeCopy(id: CarModelId, driving: () => CarModelId, whenDone: (free: () => void) => void): Promise<THREE.Group | null> {
+  const real = await realModel(id);
+  if (!real) return null;
+  const letGo = keepGarageCar(id);
+  if (triangles(real.scene) < LIGHT_ENOUGH) {
+    whenDone(letGo);
+    return real.scene;
+  }
+  const copy = await lightCopy(real.scene);
+  letGo();
+  forgetOldGarageCars(driving());
+  if (id === 'ferrari458') {
+    copy.scale.setScalar(FERRARI_SIZE.scale);
+    copy.position.z = FERRARI_SIZE.back;
+  }
+  whenDone(() => freeShapes(copy));
+  return copy;
 }
 
 /** The simple vehicle the game draws itself, for until the real one is here. */
@@ -132,7 +141,7 @@ export function borrowStandIn(id: CarModelId): Loan {
       } else tire.name = `wheel_${front ? 'f' : 'r'}${pivot.position.x < 0 ? 'l' : 'r'}`;
     }
     if (built.pedalCrank) built.pedalCrank.name = 'crank';
-    const copy = await lightCopy(drawn, 0);
+    const copy = await lightCopy(drawn);
     freeShapes(drawn);
     whenDone(() => freeShapes(copy));
     return copy;

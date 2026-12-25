@@ -46,6 +46,8 @@ jobs:
         run: npm run verify:traffic
       - name: Rooms
         run: npm run verify:rooms
+      - name: Friends on screen
+        run: npm run verify:friends
       - name: Midnight Rides
         run: npm run verify:rides
       - name: Money and the Garage

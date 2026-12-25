@@ -19,6 +19,7 @@
     "verify:autopilot": "node scripts/verify-autopilot.mjs",
     "verify:traffic": "node scripts/verify-traffic.mjs",
     "verify:rooms": "node scripts/verify-rooms.mjs",
+    "verify:friends": "node scripts/verify-friends.mjs",
     "verify:rides": "node scripts/verify-rides.mjs",
     "verify:money": "node scripts/verify-money.mjs",
     "verify:park": "node scripts/verify-park.mjs",

@@ -62,8 +62,6 @@ export class FriendOnFoot {
   public readonly actor: RiggedHumanActor;
   /** Up to the top of the head, from the ground (m). */
   public readonly height: number;
-  /** Whether to draw the ball in their hands. In a game against them there is only the one of playerOnFoot.ts. */
-  public withBall = true;
   private readonly shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly pose: RiggedHumanPoseInput = { dt: 0, anim: 'idle' };
   private racket: THREE.Group | null = null;
@@ -101,8 +99,11 @@ export class FriendOnFoot {
     ctx.scene.add(this.group);
   }
 
-  /** `far` is how far away they are (m), `want` how much of them should be seen, 0 to 1. */
-  public update(dt: number, pose: FootPose, far: number, want: number): void {
+  /**
+   * `far` is how far away they are (m), `want` how much of them should be seen, 0 to 1. `rival`: the player is in a
+   * game against them, in which the sports engine puts the one ball there is in their hands.
+   */
+  public update(dt: number, pose: FootPose, far: number, want: number, rival: boolean): void {
     const { actor, group, presence } = this;
     group.position.set(pose.x, pose.y, pose.z);
     group.rotation.y = -pose.heading;
@@ -130,7 +131,7 @@ export class FriendOnFoot {
       this.waited = 0;
       actor.update(this.pose);
     }
-    this.updateBall(dt, pose, far);
+    this.updateBall(dt, pose, !rival && far < 60 && hasBall(pose.body) && presence.shown > 0.6);
   }
 
   /** While they are in a car or on the train. */
@@ -150,8 +151,7 @@ export class FriendOnFoot {
   }
 
   /** The ball while it is in their hands. */
-  private updateBall(dt: number, pose: FootPose, far: number): void {
-    const held = this.withBall && far < 60 && hasBall(pose.body) && this.presence.shown > 0.6;
+  private updateBall(dt: number, pose: FootPose, held: boolean): void {
     if (this.ball) this.ball.visible = held;
     if (!held) return;
     const { actor, ballAt } = this;
@@ -166,6 +166,8 @@ export class FriendOnFoot {
         ballAt.set(pose.x - fz * side + fx * 0.3, floor, pose.z + fx * side + fz * 0.3);
         _left.set(hand.x + fx * 0.04, Math.max(floor + 0.1, hand.y - 0.08), hand.z + fz * 0.04);
         ballAt.lerp(_left, up);
+      } else if (sportsPose === 'layup' || (sportsPose === 'dunk' && pose.body.dunkStyle !== 'twohand')) {
+        ballAt.set(_right.x + fx * 0.06, _right.y + 0.08, _right.z + fz * 0.06);
       } else {
         ballAt.addVectors(_left, _right).multiplyScalar(0.5);
         ballAt.x += fx * 0.06;

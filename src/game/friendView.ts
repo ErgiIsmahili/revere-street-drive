@@ -199,9 +199,8 @@ export class FriendView {
       this.foot = new FriendOnFoot(stage.ctx, friend.card.look, this.color, this.fresh);
       this.wearing = this.looks;
     }
-    if (this.foot) this.foot.withBall = stage.ctx.sports.basketball.match?.opponent.id !== friend.id;
     // Kept while they drive, so that they are there at once when they get out
-    if (pose) this.foot?.update(dt, pose, far, want);
+    if (pose) this.foot?.update(dt, pose, far, want, stage.ctx.sports.basketball.match?.opponent.id === friend.id);
     else this.foot?.hide(dt);
   }
 
