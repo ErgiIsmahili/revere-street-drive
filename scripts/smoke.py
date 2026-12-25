@@ -189,6 +189,7 @@ def play_courts(page: Page, name: str) -> None:
     page.evaluate("() => { for (let s = 0; s < 120 && window.ended === null; s++) __revereBench.step(1); }")
     check(page.evaluate("() => window.ended") is False, "whoever just stands there loses it")
     check(page.evaluate("() => __revereBench.game().sports.basketball.match === null"), "and is free again afterwards")
+    play_rebound(page, name)
     page.evaluate("() => __revereBench.enterOnFootAt(-1674.3, 825)")
     frames(page, 3)
     page.wait_for_timeout(4_000)
@@ -216,6 +217,7 @@ def play_courts(page: Page, name: str) -> None:
     check("Sal" in said, "a match against the bot has a scoreboard", said)
     check(page.evaluate("() => __revereBench.game().tennis.play.stage") in ("serve", "rally", "between"), "and is under way")
     page.evaluate("() => __revereBench.game().tennis.endMatch()")
+    play_point(page, name)
     frames(page, 2)
     check(not page.locator("#tennis-hud").is_visible(), "after a match he can walk off")
     page.evaluate("() => __revereBench.enterOnFootAt(-1640, 866, Math.PI)")
@@ -223,6 +225,100 @@ def play_courts(page: Page, name: str) -> None:
     wears("street", "off the court")
     shoot("street-clothes", 0.7, 3.3)
     page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); }")
+
+
+def still(page: Page, name: str) -> None:
+    """One picture of the game as it is right now, while it stands still."""
+    page.evaluate("() => __revereBench.setDrawing(true)")
+    frames(page, 1)
+    page.evaluate("() => __revereBench.setDrawing(false)")
+    show(name, picture(page, name))
+
+
+def play_rebound(page: Page, name: str) -> None:
+    """Misses on purpose, goes to the ring, jumps when it closes, and puts the ball back in."""
+    page.evaluate("""() => {
+      const { sports, player } = __revereBench.game();
+      __revereBench.setDrawing(false);
+      window.key = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      window.until = (done, most) => { let t = 0; do __revereBench.step(1 / 60, 1 / 60); while ((t += 1 / 60) < most && !done()); return done(); };
+      sports.basketball.startMatch(
+        { id: "board", sport: "basketball", court: 0, side: 0, target: 11, opponent: { id: null, name: "Sully", look: { person: "ped_m4" }, level: -0.5 } },
+        null, { score() {}, over() {} });
+      until(() => player.game.phase === 'live', 5);
+      Object.assign(player, { luckOf: () => 0, getGreenHalfWidth: () => 0.08 });
+      const { half } = player;
+      Object.assign(player, { x: half.x(5, 1.5), z: half.z(5, 1.5) });
+      key('Space', true); __revereBench.step(0.58, 1 / 60); key('Space', false);
+      until(() => player.game.loose && player.rebound, 4);
+    }""")
+    off_rim = page.evaluate("() => { const { player } = __revereBench.game(); return player.game.loose && player.rebound !== null; }")
+    check(off_rim, "a shot that was let go too early comes off the rim")
+    # Next to where it comes down, with the other one a step behind
+    page.evaluate("""() => {
+      const { player } = __revereBench.game();
+      const { half, bot, rebound } = player;
+      Object.assign(player, { x: half.x(rebound.out + 0.9, rebound.side), z: half.z(rebound.out + 0.9, rebound.side) });
+      Object.assign(bot, { x: half.x(rebound.out + 2.3, rebound.side + 0.5), z: half.z(rebound.out + 2.3, rebound.side + 0.5), stunned: 1.2 });
+      until(() => player.game.flightT > rebound.high - 0.55, 2);
+    }""")
+    still(page, f"{name}-rebound-ring")
+    ring = page.evaluate("() => __revereBench.game().player.mark.spot.visible")
+    check(ring, "a ring shows where it comes down")
+    timing = page.evaluate("""() => {
+      const { player } = __revereBench.game();
+      until(() => player.game.flightT > player.rebound.high - 0.34, 2);
+      key('KeyE', true); __revereBench.step(1 / 60, 1 / 60); key('KeyE', false);
+      return player.boardTiming;
+    }""")
+    check(timing in ("perfect", "good"), "going up when it closes is the right moment", str(timing))
+    page.evaluate("() => { const { player } = __revereBench.game(); until(() => player.ballState === 'mine', 1.5); __revereBench.step(0.05, 1 / 60); }")
+    still(page, f"{name}-rebound-snatch")
+    here = page.evaluate("() => { const { player } = __revereBench.game(); return [player.ballState, player.jumpY, player.hud.buttons.shoot]; }")
+    check(here[0] == "mine" and here[1] > 0.3, "and he has it in the air", f"{here}")
+    page.evaluate("() => { key('Space', true); __revereBench.step(0.3, 1 / 60); }")
+    still(page, f"{name}-putback")
+    page.evaluate("() => { const { player } = __revereBench.game(); key('Space', false); until(() => player.game.score[0] > 0 || player.game.phase === 'check', 6); }")
+    check(page.evaluate("() => { const { player } = __revereBench.game(); return player.puttingBack || player.game.score[0] > 0; }"), "it goes right back up")
+    page.evaluate("() => { const { player } = __revereBench.game(); delete player.luckOf; delete player.getGreenHalfWidth; player.endMatch(); __revereBench.setDrawing(true); }")
+
+
+def play_point(page: Page, name: str) -> None:
+    """Hits one ball of a rally with the ring on the side where the bot is not."""
+    page.evaluate("""() => {
+      const { tennis } = __revereBench.game();
+      __revereBench.setDrawing(false);
+      tennis.startMatch(
+        { id: "point", sport: "tennis", court: 4, side: 1, target: 7, opponent: { id: null, name: "Sal", look: { person: "ped_m8" }, tennis: "steady" } },
+        null, { score() {}, over() {} });
+    }""")
+    said = page.evaluate("() => { __revereBench.step(0.5, 1 / 60); return document.querySelector('#tennis-hud').textContent; }")
+    still(page, f"{name}-tennis-start")
+    check("Hold" in said or "aim" in said, "a new player hears how to play", said)
+    charged = page.evaluate("""() => {
+      const { tennis } = __revereBench.game();
+      // A serve that is in, and time to press
+      const now = until(() => tennis.play.stage === 'rally' && tennis.shouldPress(tennis.play), 40);
+      key('Space', true);
+      key('KeyD', true);
+      until(() => tennis.power > 0.62 || !tennis.charging, 1);
+      // The bot as it stands after a wide ball, so that the other side is open
+      Object.assign(tennis.bot, { x: -12.4, z: 3.9 });
+      until(() => true, 1);
+      return now && tennis.charging;
+    }""")
+    still(page, f"{name}-tennis-aim")
+    check(charged, "he gets ready to hit the ball that comes")
+    page.evaluate("""() => {
+      const { tennis } = __revereBench.game();
+      until(() => tennis.power > 0.7 || !tennis.charging, 1);
+      for (const code of ['Space', 'KeyA', 'KeyD']) key(code, false);
+      window.hit = until(() => tennis.play.shown?.by === 'me' || tennis.play.stage !== 'rally', 2) && tennis.play.shown?.by === 'me';
+      until(() => tennis.play.t > 0.7, 1);
+    }""")
+    still(page, f"{name}-tennis-open")
+    check(page.evaluate("() => window.hit"), "and hits it back")
+    page.evaluate("() => { __revereBench.game().tennis.endMatch(); __revereBench.setDrawing(true); }")
 
 
 def play_first_game(page: Page, name: str) -> None:

@@ -38,6 +38,8 @@ export class InputManager {
   };
   public specialHeld = false; // Q: Basketball Cross / Step-Back / Steal | Tennis Slice / Lob
   public jumpBlockHeld = false; // E: On-court Jump / Block / Rebound | Tennis Diving Lunge
+  /** When a key for a stroke, a shot or a jump last went down or up (ms, as performance.now()). */
+  public changedAt = -Infinity;
   private readonly holds = new Set<string>();
 
   /** While anyone holds the controls, nothing the player presses moves the game: a full-screen page is open. */
@@ -64,7 +66,9 @@ export class InputManager {
   }
 
   constructor(actions: InputActions, isTouchDevice: boolean) {
-    const setKey = (code: string, down: boolean) => {
+    const setKey = ({ code, timeStamp }: KeyboardEvent, down: boolean) => {
+      const was = code === 'Space' ? this.drive.handbrake : code === 'KeyQ' ? this.specialHeld : code === 'KeyE' ? this.jumpBlockHeld : down;
+      if (was !== down) this.changedAt = timeStamp;
       if (code === 'KeyW' || code === 'ArrowUp') this.drive.forward = down;
       if (code === 'KeyS' || code === 'ArrowDown') this.drive.backward = down;
       if (code === 'KeyA' || code === 'ArrowLeft') this.drive.left = down;
@@ -87,7 +91,7 @@ export class InputManager {
       ) {
         e.preventDefault();
       }
-      setKey(e.code, true);
+      setKey(e, true);
       if (e.repeat) return;
 
       if (e.code === 'Escape') {
@@ -111,7 +115,7 @@ export class InputManager {
       }
     });
 
-    window.addEventListener('keyup', (e) => setKey(e.code, false));
+    window.addEventListener('keyup', (e) => setKey(e, false));
     window.addEventListener('blur', () => this.letGo());
 
     const touchControls = document.getElementById('touch-controls')!;

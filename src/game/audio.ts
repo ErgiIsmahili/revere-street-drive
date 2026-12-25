@@ -637,6 +637,12 @@ export class DrivingAudio {
     this.notes('sine', [880, 1174.7], 0.1, 0.32, 0.09);
   }
 
+  /** Two hands on a rebound: a slap, harder when it was snatched out of the air. */
+  public playBoard(hard: boolean): void {
+    this.hiss(0.06, hard ? 1500 : 1000, hard ? 0.3 : 0.18);
+    this.notes('sine', hard ? [170, 96] : [130], 0.03, 0.12, hard ? 0.26 : 0.16);
+  }
+
   /** A car door shutting. */
   public playDoor(): void {
     this.hiss(0.07, 420, 0.3);

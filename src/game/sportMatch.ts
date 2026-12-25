@@ -1,3 +1,4 @@
+import type { TennisStyleName } from '../data/tennisStyles';
 import type { LookChoice, PlayerId } from '../net/protocol';
 import type { RiggedHumanActor } from './humanCharacter';
 
@@ -23,6 +24,8 @@ export interface MatchSetup {
     look: LookChoice;
     /** How good the bot is: 0 for a first game, 1 at the most, and below 0 it goes easy. Left out, the player's record says. */
     level?: number;
+    /** How the bot plays tennis, see src/data/tennisStyles.ts. Left out, it is somebody else every match. */
+    tennis?: TennisStyleName;
   };
 }
 
