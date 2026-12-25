@@ -238,7 +238,7 @@ export class GaragePage {
       el.classList.toggle('on', id === shown.id);
       el.classList.toggle('mine', mine);
       el.classList.toggle('can', !mine && price <= me.cash);
-      el.lastElementChild!.textContent = !mine ? dollars(price) : id === me.vehicle.car && !borrowed ? 'Driving' : 'Yours';
+      el.lastElementChild!.textContent = !mine ? dollars(price) : id === this.profile.own && !borrowed ? 'Driving' : 'Yours';
     }
     this.prev.disabled = !this.beside(shown.id, -1);
     this.next.disabled = !this.beside(shown.id, 1);
@@ -252,7 +252,7 @@ export class GaragePage {
     this.price.classList.toggle('mine', mine);
     this.note.textContent = shown.note;
 
-    const now = vehicleInfo(this.profile.me.vehicle.car)!;
+    const now = vehicleInfo(this.profile.own)!;
     const { fare, speed, seats } = this.facts;
     fare.set(fareWords(shown), shown.fare, now.fare, MOST.fare);
     speed.set(`Goes up to ${mph(shown.id)} mph`, mph(shown.id), mph(now.id), MOST.mph);
@@ -271,6 +271,6 @@ export class GaragePage {
     this.go.textContent = { look: button, sure: 'Buy it', busy: 'Getting it ready', yours: 'Take it for a drive' }[step];
     this.go.disabled = step === 'busy' || (step === 'look' && saved < 1);
     this.waiting(saved);
-    this.say(step !== 'look' ? '' : line || (shown.id === me.vehicle.car && !borrowed ? "You're driving this one." : ''));
+    this.say(step !== 'look' ? '' : line || (shown.id === this.profile.own && !borrowed ? "You're driving this one." : ''));
   }
 }

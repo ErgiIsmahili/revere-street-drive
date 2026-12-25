@@ -119,6 +119,12 @@ export function newlyAffordable(me: Readonly<Profile>, before: number): VehicleI
   return tempting.reduce<VehicleInfo | null>((best, v) => (best && best.price >= v.price ? best : v), null);
 }
 
+/** What there is to save for, for players who have only what everybody starts with. Null for all others. */
+export function firstWish(me: Readonly<Profile>): VehicleInfo | null {
+  const forSale = VEHICLES.filter((v) => v.price > 0);
+  return forSale.some((v) => me.owned.includes(v.id)) ? null : forSale[0];
+}
+
 /** What the money was for, in a word or two after the amount. Buying a vehicle needs none: there it stands. */
 const FOR: Record<MoneyReason, string> = {
   tutorial: 'to start',

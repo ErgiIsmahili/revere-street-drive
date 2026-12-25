@@ -258,6 +258,22 @@ check('a save that is not even text starts over', () => {
   assert.equal(new ProfileStore().me.cash, 0);
 });
 
+check('a car off the street is only borrowed', () => {
+  saved.clear();
+  const store = new ProfileStore();
+  store.earn(last.price, 'ride');
+  pay(store, last.id, null);
+  store.change({ vehicle: { car: last.id, paint: null } });
+  store.change({ vehicle: { car: STARTERS[0], paint: null, street: 'crv' } });
+  assert.equal(store.card().vehicle.street, 'crv', 'friends see it');
+  assert.equal(store.own, last.id, 'the Garage knows what is theirs');
+  store.earn(1, 'tip');
+  const again = new ProfileStore();
+  assert.deepEqual(again.me.vehicle, { car: last.id, paint: null }, 'they are back in their own next time');
+  assert.deepEqual(again.me.owned, [...STARTERS, last.id]);
+  saved.clear();
+});
+
 // Before vehicles had to be bought
 check('an old choice gives nobody a vehicle', () => {
   saved.clear();
@@ -310,6 +326,13 @@ check('the Garage has news when there is enough for something new', () => {
   pay(store, first.id, null);
   store.earn(first.price, 'ride');
   assert.equal(G.newlyAffordable(store.me, 0), null, 'they have it');
+});
+
+check('the Garage opens on something to save for until there is a first purchase', () => {
+  const store = player(last.price);
+  assert.equal(G.firstWish(store.me), first);
+  pay(store, last.id, null);
+  assert.equal(G.firstWish(store.me), null);
 });
 
 // Every way through the shop, at random, against a ledger kept here
