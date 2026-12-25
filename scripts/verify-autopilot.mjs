@@ -3,32 +3,11 @@
  *
  *   npm run verify:autopilot           add -- --list for the trips with something wrong, --all for more trips, --lots for only those with a parking lot
  *
- * Traffic, lights and signs here are simple stand-ins that follow the same rules as the game's.
+ * Traffic, lights and signs are the game's own.
  */
-import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { lightsAndSigns, loadGame } from './traffic-map.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { buildSync } = createRequire(import.meta.url)('esbuild'); // comes with vite
-const tmp = mkdtempSync(join(tmpdir(), 'revere-autopilot-'));
-const out = join(tmp, 'autopilot.mjs');
-buildSync({
-  stdin: {
-    contents: `export * from './src/game/autopilot'; export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/trafficStreets'; export * from './src/game/lotPaths'; export * from './src/game/lotData'; export * from './src/game/gpsSearch'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity';`,
-    resolveDir: root,
-    loader: 'ts',
-  },
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
-  outfile: out,
-  logLevel: 'error',
-});
-const G = await import(pathToFileURL(out).href);
-rmSync(tmp, { recursive: true, force: true });
+const G = await loadGame(`export * from './src/game/autopilot'; export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/trafficStreets'; export * from './src/game/lotPaths'; export * from './src/game/lotData'; export * from './src/game/gpsSearch'; export * from './src/game/trafficPlan'; export * from './src/game/trafficFlow'; export { getHeightNear, getTerrainHeight } from './src/data/elevation';`);
 const { REVERE_CITY, REVERE_LANDMARKS } = G;
 const { roads, meta } = REVERE_CITY;
 const streets = G.joinStreets(roads);
@@ -39,42 +18,12 @@ const DT = 1 / 30;
 const MPH = 2.23694;
 let seed = 5;
 const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-const traffic = new G.TrafficStreets(roads);
-const laneOf = (r) => (r.ow ? 0 : G.guideLane(r));
-
-// Lights where bigger streets meet, stop signs where a side street comes out onto a bigger one
+const plan = new G.TrafficPlan(roads);
+const signals = lightsAndSigns(G);
 const CELL = 64;
 const lines = new Map();
 const cell = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
-const meets = new Map();
-streets.forEach((r, i) => r.p.forEach((p, k) => {
-  const key = `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
-  (meets.get(key) ?? meets.set(key, []).get(key)).push([i, k]);
-}));
-for (const here of meets.values()) {
-  const ids = new Set(here.map(([i]) => i));
-  if (ids.size < 2) continue;
-  const names = new Set([...ids].map((i) => streets[i].n));
-  const big = Math.min(...[...ids].map((i) => streets[i].t));
-  if (names.size < 2 || [...names].some((n) => !n || /Circle$/.test(n))) continue;
-  const second = [...ids].map((i) => streets[i].t).sort()[1];
-  for (const [i, k] of here) {
-    const r = streets[i];
-    for (const d of [1, -1]) {
-      const from = r.p[k - d];
-      if (!from || (r.ow && d < 0)) continue;
-      const [x, z] = r.p[k];
-      const l = Math.hypot(x - from[0], z - from[1]);
-      if (l < 14) continue;
-      const [ux, uz] = [(x - from[0]) / l, (z - from[1]) / l];
-      const kind = second <= 1 ? 'red' : r.t === 2 && big < 2 ? 'sign' : null;
-      if (!kind) continue;
-      const line = { x: x - ux * 11 - uz * laneOf(r), z: z - uz * 11 + ux * laneOf(r), ux, uz, kind, phase: Math.abs(ux) > Math.abs(uz) ? 0 : 1 };
-      const key = cell(line.x, line.z);
-      (lines.get(key) ?? lines.set(key, []).get(key)).push(line);
-    }
-  }
-}
+for (const line of signals.lines) (lines.get(cell(line.x, line.z)) ?? lines.set(cell(line.x, line.z), []).get(cell(line.x, line.z))).push(line);
 // Walls, fences and rows of parked cars, for the drives across parking lots
 const around = new Map();
 const spread = (what, pts) => {
@@ -114,86 +63,28 @@ const closestTo = (what, x, z) => {
   return least;
 };
 let clock = 0;
-/** Seconds this light has had to be stopped for; 0 = green. Same 16.4 s cycle as the game. */
-const redFor = (phase) => {
-  const t = (clock + (phase ? 8.2 : 0)) % 16.4;
-  return t < 6 ? 0 : t - 6;
-};
+/** Seconds this light has had to be stopped for; 0 = green. */
+const redFor = (phase) => Math.max(0, G.sinceGreen(clock, phase) - G.LIGHTS.green);
 const near = function* (x, z) {
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) yield* lines.get(`${Math.floor(x / CELL) + i},${Math.floor(z / CELL) + j}`) ?? [];
 };
-const found = { red: 0, sign: 0 };
-const stopLines = (x, z, ux, uz) => {
-  found.red = found.sign = Infinity;
-  for (const e of near(x, z)) {
-    const ahead = (e.x - x) * ux + (e.z - z) * uz;
-    if (ahead < 1.5 || ahead > 16 || Math.abs(-(e.x - x) * uz + (e.z - z) * ux) > 5.4 || e.ux * ux + e.uz * uz < 0.62) continue;
-    if (e.kind === 'red' ? redFor(e.phase) > 0 : true) found[e.kind] = Math.min(found[e.kind], ahead);
-  }
-  return found;
-};
-
-// Traffic, by the rules of traffic.ts, all within reach of the trip
-const busy = traffic.roads.filter((r) => r.t <= 1 && r.p.length > 1);
-const place = (c, road, k, dir, glide = true) => {
-  const lane = G.trafficLane(road, dir, c.slot);
-  const [a, b] = [road.p[k], road.p[k + 1]];
-  const l = Math.max(0.001, Math.hypot(b[0] - a[0], b[1] - a[1]));
-  const p = dir === 1 ? a : b;
-  Object.assign(c, { road, k, dir, lane, t: dir === 1 ? 0 : 1 });
-  c.shiftX = glide ? c.x - (p[0] - ((b[1] - a[1]) / l) * dir * lane) : 0;
-  c.shiftZ = glide ? c.z - (p[1] + ((b[0] - a[0]) / l) * dir * lane) : 0;
-};
-const newCar = (slot) => ({ slot, waited: 0, yielded: 0, base: 11 + random() * 7, currentSpeed: 10, x: 0, z: 0, heading: 0, radius: random() < 0.15 ? 2.5 : 1.7, shiftX: 0, shiftZ: 0 });
-const moveCar = (c, me, all) => {
-  if (c.away) return;
-  const [a, b] = [c.road.p[c.k], c.road.p[c.k + 1]];
-  const l = Math.max(0.2, Math.hypot(b[0] - a[0], b[1] - a[1]));
-  const [ux, uz] = [((b[0] - a[0]) / l) * c.dir, ((b[1] - a[1]) / l) * c.dir];
-  let want = c.base;
-  if (G.stopsForPlayer(c, (me.x - c.x) * ux + (me.z - c.z) * uz, -(me.x - c.x) * uz + (me.z - c.z) * ux, DT)) want = 0;
-  if (want > 0 && stopLines(c.x, c.z, ux, uz).red < Infinity) want = 0;
-  if (want > 0) want = Math.min(want, G.queueSpeed(all, c, ux, uz, DT));
-  c.currentSpeed += (want - c.currentSpeed) * Math.min(1, DT * (want < c.currentSpeed ? 6.2 : 3.6));
-  c.t += ((c.currentSpeed * DT) / l) * c.dir;
-  if (c.t >= 1 && c.k < c.road.p.length - 2) [c.k, c.t] = [c.k + 1, 0];
-  else if (c.t <= 0 && c.k > 0) [c.k, c.t] = [c.k - 1, 1];
-  else if (c.t >= 1 || c.t <= 0) {
-    const next = traffic.onward(c.road, c.dir, random());
-    if (!next) return void Object.assign(c, { away: true, x: 1e6, z: 1e6 });
-    place(c, next.road, next.segIdx, next.dir);
-  }
-  const [p, q] = [c.road.p[c.k], c.road.p[c.k + 1]];
-  const m = Math.max(0.001, Math.hypot(q[0] - p[0], q[1] - p[1]));
-  const [vx, vz] = [((q[0] - p[0]) / m) * c.dir, ((q[1] - p[1]) / m) * c.dir];
-  const settle = Math.exp(-DT * (0.6 + c.currentSpeed * 0.16));
-  c.shiftX *= settle;
-  c.shiftZ *= settle;
-  c.x = p[0] + (q[0] - p[0]) * c.t - vz * c.lane + c.shiftX;
-  c.z = p[1] + (q[1] - p[1]) * c.t + vx * c.lane + c.shiftZ;
-  c.heading += G.wrapAngle(G.headingOf(vx, vz) - c.heading) * (1 - Math.exp(-DT * (1.5 + c.currentSpeed * 0.7)));
-};
+/** Only cars this close to the player matter here (m). */
+const REACH = 170;
 
 function trip(from, to, trace = false) {
   // The same trip always meets the same lights and traffic
   seed = [...`${from.id}${to.id}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 2147483647, 7);
-  clock = random() * 16.4;
+  clock = Math.floor(random() * 3000);
   const s = G.createEasyState();
   Object.assign(s, { x: from.x, z: from.z, heading: from.heading });
   const gps = new G.GpsGuide(network, roads, lots);
   if (!gps.start({ name: to.name, x: to.x, z: to.z }, s.x, s.z, s.heading)) return { ok: false, why: 'no way there' };
   const pilot = new G.Autopilot(gps, roads);
-  const [cx, cz] = [(from.x + to.x) / 2, (from.z + to.z) / 2];
-  const area = Math.hypot(from.x - to.x, from.z - to.z) / 2 + 500;
-  const local = busy.filter((r) => r.p.some((p) => Math.hypot(p[0] - cx, p[1] - cz) < area));
-  const cars = Array.from({ length: 60 }, (_, i) => {
-    const r = local[Math.floor(random() * local.length)];
-    const c = newCar(i);
-    place(c, r, Math.floor(random() * (r.p.length - 1)), r.ow || random() < 0.5 ? 1 : -1, false);
-    moveCar(c, { x: 1e6, z: 1e6 }, []);
-    return c;
-  }).filter((c) => Math.hypot(c.x - s.x, c.z - s.z) > 25);
-  const world = { cars, people: [], stopLines };
+  const flow = new G.TrafficFlow(plan, 70);
+  flow.setReach(REACH);
+  const { cars } = flow;
+  const me = { x: s.x, y: G.getTerrainHeight(s.x, s.z), z: s.z, heading: s.heading, speed: 0, long: 2.3, wide: 0.95 };
+  const world = { cars, people: [], stopLines: signals.stopLines };
   const goal = gps.route.points[gps.route.points.length - 1];
   const usesLot = gps.route.roads.includes(G.LOT);
   const r = { ok: false, usesLot, walls: 0, amongCars: 0, planned: gps.route.length, crashes: 0, redRun: 0, signRun: 0, off: 0, helped: 0, hard: 0, pull: 0, rerouted: 0, where: [] };
@@ -205,6 +96,7 @@ function trip(from, to, trace = false) {
     clock += DT;
     r.time = t;
     const v = s.vx * Math.sin(s.heading) - s.vz * Math.cos(s.heading);
+    signals.update(clock);
     const what = gps.update(DT, s.x, s.z, s.heading, Math.abs(v));
     if (what === 'rerouted') r.rerouted++;
     pilot.drive(DT, { x: s.x, z: s.z, heading: s.heading, speed: v }, world, false);
@@ -244,24 +136,27 @@ function trip(from, to, trace = false) {
     // Did the nose go over a line?
     const [fx, fz] = [Math.sin(s.heading), -Math.cos(s.heading)];
     for (const e of near(s.x, s.z)) {
-      if (e.ux * fx + e.uz * fz < 0.8 || Math.abs(-(e.x - s.x) * e.uz + (e.z - s.z) * e.ux) > 2.5) continue;
-      const before = (e.x - ox) * e.ux + (e.z - oz) * e.uz - 2.4;
-      const after = (e.x - s.x) * e.ux + (e.z - s.z) * e.uz - 2.4;
+      if (e.dirX * fx + e.dirZ * fz < 0.8 || Math.abs(-(e.x - s.x) * e.dirZ + (e.z - s.z) * e.dirX) > 2.5) continue;
+      const before = (e.x - ox) * e.dirX + (e.z - oz) * e.dirZ - 2.4;
+      const after = (e.x - s.x) * e.dirX + (e.z - s.z) * e.dirZ - 2.4;
       if (!(before > 0 && after <= 0)) continue;
       // The second half of a divided street is part of the junction just waited at
-      const sameJunction = e.kind === 'red' && Math.hypot(e.x - (r.lightX ?? 1e6), e.z - (r.lightZ ?? 1e6)) < 32 && t - r.lightT < 8;
-      if (e.kind === 'red') Object.assign(r, { lightX: e.x, lightZ: e.z, lightT: t });
-      if (e.kind === 'red' && redFor(e.phase) > 1.6 && !sameJunction) {
+      const sameJunction = e.kind === 'signal' && Math.hypot(e.x - (r.lightX ?? 1e6), e.z - (r.lightZ ?? 1e6)) < 32 && t - r.lightT < 8;
+      if (e.kind === 'signal') Object.assign(r, { lightX: e.x, lightZ: e.z, lightT: t });
+      if (e.kind === 'signal' && redFor(e.phase) > 1.6 && !sameJunction) {
         r.redRun++;
         r.where.push(`red at ${Math.round(s.x)},${Math.round(s.z)}`);
       }
-      if (e.kind === 'sign' && (passed.get(e) ?? 0) < t - 5 && now > 3.5) r.signRun++;
+      if (e.kind === 'stop_sign' && (passed.get(e) ?? 0) < t - 5 && now > 3.5) r.signRun++;
       passed.set(e, t);
     }
+    Object.assign(me, { x: s.x, y: G.getHeightNear(s.x, s.z, me.y), z: s.z, heading: s.heading, speed: now });
+    flow.update(DT, clock, s.x, s.z, [me]);
     let touch = false;
     for (const c of cars) {
-      moveCar(c, s, cars);
-      if (G.bump(c, s.x, s.z)) touch = true;
+      if (!G.bump(c, s.x, s.z) || Math.abs(c.y - me.y) > 3) continue;
+      flow.hit(c);
+      touch = true;
     }
     if (touch && t > touching) {
       r.crashes++;
