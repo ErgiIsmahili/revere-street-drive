@@ -47,7 +47,7 @@ export interface BodyPose {
   isFadeaway?: boolean;
   dunkStyle?: string;
   stroke?: string;
-  strikePoint?: [number, number, number] | null;
+  strikePoint?: readonly [number, number, number] | null;
   stretch?: number;
 }
 

@@ -7,6 +7,7 @@ import { pickGuardStep, pickLocomotion } from './locomotion';
 import { HumanAnimClipName, RiggedHumanActor } from './humanCharacter';
 import { GRIP_ANGLE, READY_TO_HIT, StrokeName } from './tennisStrokes';
 import { readBest, saveChoice } from './savedChoice';
+import type { MatchCallbacks, MatchLink, MatchSetup, SportEngine } from './sportMatch';
 
 export type TennisDifficulty = 'rally' | 'casual' | 'pro';
 type TennisPhase = 'idle' | 'serve_ready' | 'serve_toss' | 'rally' | 'point_over';
@@ -246,8 +247,9 @@ function formatTennisPoints(p: number, opp: number): string {
   return ['0', '15', '30', '40'][Math.min(3, p)];
 }
 
-export class TennisEngine {
+export class TennisEngine implements SportEngine {
   public activeCourt: BuiltTennisCourt | null = null;
+  public match: MatchSetup | null = null;
   private courts: BuiltTennisCourt[];
   private audio: DrivingAudio;
   private playerRef: PlayerOnFoot;
@@ -542,6 +544,10 @@ export class TennisEngine {
       this.ballTrail[i].visible = false;
     }
   }
+
+  public startMatch(_setup: MatchSetup, _link: MatchLink | null, _tell: MatchCallbacks): void {}
+
+  public endMatch(): void {}
 
   public exitCourt(): void {
     this.activeCourt = null;

@@ -193,8 +193,9 @@ export class CarController {
   public inWater = false;
   public sirenActive = false;
 
-  private slopePitch = 0;
-  private slopeRoll = 0;
+  /** Tilt of the road under the car, in radians. The body tilts on top of that (bodyPivot). */
+  public slopePitch = 0;
+  public slopeRoll = 0;
   private steerSmoothed = 0;
   private yawVel = 0;
   private throttleSmoothed = 0;

@@ -1,6 +1,7 @@
 import type { PlayerId } from '../net/protocol';
 import type { Feature, GameContext } from './context';
 import type { RiggedHumanActor } from './humanCharacter';
+import { ownPose } from './ownPose';
 
 /** Draws everyone else in the room, and tells the room what the player is doing. */
 export interface OtherPlayers extends Feature {
@@ -12,6 +13,14 @@ export interface OtherPlayers extends Feature {
   readonly cars: readonly { x: number; y: number; z: number; heading: number; speed: number }[];
 }
 
-export function mountOtherPlayers(_ctx: GameContext): OtherPlayers {
-  return { cars: [], positionOf: () => null, actorOf: () => null, update: () => {} };
+export function mountOtherPlayers(ctx: GameContext): OtherPlayers {
+  return {
+    cars: [],
+    positionOf: (id) => {
+      const pose = ctx.room.others.get(id)?.pose;
+      return !pose || pose.kind === 'passenger' ? null : { x: pose.x, y: pose.y, z: pose.z, heading: pose.heading, on: pose.kind };
+    },
+    actorOf: () => null,
+    update: () => ctx.room.move(ownPose(ctx)),
+  };
 }

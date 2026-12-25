@@ -1295,6 +1295,7 @@ async function bootstrap(): Promise<void> {
     car,
     player,
     tennis,
+    sports: { basketball: player, tennis },
     traffic,
     npcs,
     audio,
@@ -1592,19 +1593,21 @@ async function bootstrap(): Promise<void> {
       for (let t = 0; t < seconds - 1e-6; t += dt) simulate(dt);
     },
     game: () => ctx,
-    setDrawing: (on) => (drawing = on),
+    setDrawing: (on, live = false) => ([drawing, liveAnyway] = [on, live]),
   });
 
   let started = false;
   /** Tests stop the pictures while they run ahead, which leaves the machine free. */
   let drawing = true;
+  /** The game goes on although nothing is drawn, for tests with two players. */
+  let liveAnyway = false;
   const view = new THREE.Frustum();
   const viewMatrix = new THREE.Matrix4();
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
     // The loading film plays on for a moment after the first picture is ready, so leave it the graphics chip
-    if (document.hidden || contextLost || (started && (loading?.hidesGame || !drawing))) {
+    if (document.hidden || contextLost || (started && (loading?.hidesGame || !(drawing || liveAnyway)))) {
       lastTime = now;
       return;
     }
@@ -1614,6 +1617,7 @@ async function bootstrap(): Promise<void> {
     lastTime = now;
     simulate(dt);
     if (!started && !(shaders.readyForFirstFrame() && shaders.sentForFirstFrame())) return;
+    if (started && !drawing) return;
     if (postEnabled && postPipeline) {
       postPipeline.render(elapsed);
     } else {

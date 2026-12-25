@@ -10,6 +10,7 @@ import { readBest, saveChoice } from './savedChoice';
 import { StrokeName, V3 } from './tennisStrokes';
 import { makeActor } from './looks';
 import type { LookChoice } from '../net/protocol';
+import type { MatchCallbacks, MatchLink, MatchSetup, SportEngine } from './sportMatch';
 
 const _shotStartScratch = new THREE.Vector3();
 const _shotTargetScratch = new THREE.Vector3();
@@ -276,7 +277,7 @@ function shortestAngleDiff(from: number, to: number): number {
   return d - Math.PI;
 }
 
-export class PlayerOnFoot {
+export class PlayerOnFoot implements SportEngine {
   public active = false;
   public x = 0;
   public y = 0.24;
@@ -284,6 +285,7 @@ export class PlayerOnFoot {
   public heading = 0;
   public speed = 0;
   public activeCourt: BuiltBasketballCourt | null = null;
+  public match: MatchSetup | null = null;
 
   // Player rig + optional tennis racket holder (attached by TennisEngine in Cycle 10)
   public rig: CharacterRig;
@@ -644,6 +646,11 @@ export class PlayerOnFoot {
     scene.add(this.greenSplashRing);
   }
 
+  /** How far a jump has lifted the feet off the ground (m). */
+  public get jump(): number {
+    return this.jumpY;
+  }
+
   /** Hears about each new body, to put things in its hands. */
   public onActor: ((actor: RiggedHumanActor) => void) | null = null;
 
@@ -656,6 +663,10 @@ export class PlayerOnFoot {
     this.root.add(this.humanActor.container);
     this.onActor?.(this.humanActor);
   }
+
+  public startMatch(_setup: MatchSetup, _link: MatchLink | null, _tell: MatchCallbacks): void {}
+
+  public endMatch(): void {}
 
   public setExternalSportsPose(
     pose: {

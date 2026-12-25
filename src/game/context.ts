@@ -11,6 +11,7 @@ import type { OtherPlayers } from './otherPlayers';
 import type { Phone } from './phone';
 import type { PlayerOnFoot } from './playerOnFoot';
 import type { ProfileStore } from './profile';
+import type { Sport, SportEngine } from './sportMatch';
 import type { TennisEngine } from './tennisEngine';
 import type { TrafficSystem } from './traffic';
 import type { WeatherMode } from './weather';
@@ -48,6 +49,8 @@ export interface GameContext {
   readonly car: CarController;
   readonly player: PlayerOnFoot;
   readonly tennis: TennisEngine;
+  /** For games at the courts. The same objects as `player` and `tennis`. */
+  readonly sports: Readonly<Record<Sport, SportEngine>>;
   readonly traffic: TrafficSystem;
   readonly npcs: NpcSystem;
   readonly audio: DrivingAudio;
