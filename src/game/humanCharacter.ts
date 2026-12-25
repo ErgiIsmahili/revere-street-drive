@@ -39,6 +39,7 @@ export type HumanAnimClipName = BodyClipName | BallClipName | `${BallClipName}_l
 
 export type SportsPoseMode =
   | 'none'
+  | 'wave'
   | 'dribble_right'
   | 'dribble_left'
   | 'dribble_crossover'
@@ -1305,7 +1306,19 @@ export class RiggedHumanActor {
     let tgtRightIkW = 0;
     let tgtLeftIkW = 0;
 
-    if (pose === 'dribble_right' || pose === 'dribble_left') {
+    if (pose === 'wave') {
+      // One arm up and the hand going from side to side, to be seen from down the street
+      const sway = Math.sin(ph * Math.PI * 2);
+      blendSpeed = 8;
+      ikBlendSpeed = 9;
+      ty[PoseBoneIdx.Spine2] = -0.08;
+      tx[PoseBoneIdx.Head] = -0.08;
+      tgtRightIkW = 1;
+      _ikTgtRPos.set(0.36 + sway * 0.13, 1.9 - Math.abs(sway) * 0.03, -0.12);
+      _ikTgtRPole.set(0.58, 1.5, 0.02);
+      _ikTgtRAim.set(sway * 0.45, 0.9, -0.08);
+      _ikTgtRPalm.set(0, 0.1, -1);
+    } else if (pose === 'dribble_right' || pose === 'dribble_left') {
       const bounce = Math.abs(Math.sin(ph));
       const pump = 1 - bounce; // 1 when pushing ball down, 0 at apex
       const isRight = pose === 'dribble_right';

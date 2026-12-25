@@ -4,7 +4,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { Autopilot, PilotPlan, PilotWorld } from './autopilot';
 import type { DriveInputs } from './carController';
 import { setText } from './frameSavers';
-import { GpsGuide, GpsPlace, TurnKind, sayDistance, shortStreetName } from './gpsGuide';
+import { GpsGuide, GpsPlace, GpsTrip, TurnKind, sayDistance, shortStreetName } from './gpsGuide';
 import { GpsLine } from './gpsLine';
 import { GpsMap, stopName } from './gpsMap';
 import { mountSearchBox } from './gpsSearchBox';
@@ -99,6 +99,8 @@ export function mountGps(deps: {
   let handsOff = false;
   let said = '';
   let saidFor = 0;
+  /** Whoever set this route shows the way there in their own words. */
+  let quiet = false;
 
   const map = new GpsMap(
     el('gps-map') as HTMLCanvasElement,
@@ -190,7 +192,7 @@ export function mountGps(deps: {
     if (message) showToast(message, 2.4);
   };
 
-  const engage = () => {
+  const engage = (hush = false) => {
     if (!guide?.place) {
       open();
       showToast('Pick a place first, then press Autopilot', 2.4);
@@ -200,7 +202,7 @@ export function mountGps(deps: {
     handsOff = false;
     said = '';
     autoBtn.classList.add('on');
-    showToast('Autopilot on. Steer or brake to take over, hold GAS to hurry.', 3.2);
+    if (!hush) showToast('Autopilot on. Steer or brake to take over, hold GAS to hurry.', 3.2);
   };
 
   const toggleAutopilot = () => (pilot ? takeOver('Autopilot off. You are driving.') : engage());
@@ -217,18 +219,19 @@ export function mountGps(deps: {
     line.update(guide, car.y);
   };
 
-  const setOff = (place: GpsPlace): boolean => {
+  const setOff = (place: GpsPlace, hush = false): boolean => {
     const g = ready();
+    quiet = hush;
     deps.onSetOff();
     if (!g.start(place, car.x, car.z, car.heading)) {
-      showToast(`No way to ${place.name} from here`, 2.2);
+      if (!quiet) showToast(`No way to ${place.name} from here`, 2.2);
       return false;
     }
     const end = g.route!.points[g.route!.points.length - 1];
     marker.position.set(end[0], getTerrainHeight(end[0], end[1]), end[1]);
-    marker.visible = true;
+    marker.visible = !quiet;
     shownTurn = '';
-    showToast(`${place.name}: ${sayDistance(g.route!.length)}. Follow the blue line.`, 2.6);
+    if (!quiet) showToast(`${place.name}: ${sayDistance(g.route!.length)}. Follow the blue line.`, 2.6);
     return true;
   };
 
@@ -319,12 +322,12 @@ export function mountGps(deps: {
         const place = guide.place;
         stop();
         deps.chime();
-        showToast(`You have arrived: ${place.name}`, 3);
+        if (!quiet) showToast(`You have arrived: ${place.name}`, 3);
         for (const hear of [...arrivals]) hear(place);
         return;
       }
     }
-    marker.visible = true;
+    marker.visible = !quiet;
     line.update(guide, car.y);
     const next = driving ? guide.prompt() : null;
     car.setWantedTurn(next?.turn.wanted ?? null);
@@ -365,10 +368,13 @@ export function mountGps(deps: {
     again,
     stop,
     goTo,
-    /** Sets off to any place. `autopilot` also lets the car drive there itself. */
-    goToPlace: (place: GpsPlace, autopilot = false): boolean => {
-      if (!setOff(place)) return false;
-      if (autopilot && !pilot) engage();
+    /**
+     * Sets off to any place. `autopilot` also lets the car drive there itself. `hush` leaves out the messages and
+     * the tall marker, for whoever shows the way in their own words.
+     */
+    goToPlace: (place: GpsPlace, autopilot = false, hush = false): boolean => {
+      if (!setOff(place, hush)) return false;
+      if (autopilot && !pilot) engage(hush);
       return true;
     },
     /** Where the GPS is going. */
@@ -380,11 +386,8 @@ export function mountGps(deps: {
       arrivals.add(hear);
       return () => arrivals.delete(hear);
     },
-    /** How far and how long it is from one place to another by road, or null without a way there. */
-    trip: (from: { x: number; z: number; heading?: number }, to: GpsPlace): { length: number } | null => {
-      const route = ready().preview(to, from.x, from.z, from.heading ?? 0);
-      return route && { length: route.length };
-    },
+    /** How far it is from one place to another by road, or null without a way there. */
+    trip: (from: { x: number; z: number; heading?: number }, to: GpsPlace): GpsTrip | null => ready().trip(from, to),
     /** The closest point on a street, and which way it runs. */
     street: (x: number, z: number) => {
       ready();

@@ -949,6 +949,8 @@ async function bootstrap(): Promise<void> {
     btn.innerHTML = `<span class="travel-item-title">${lm.name}</span><span class="travel-item-sub">${lm.blurb}</span>`;
     btn.addEventListener('click', () => {
       if (noJump) {
+        // The list would cover the message
+        travelPanel.classList.add('hidden');
         showToast(noJump, 2.6);
         return;
       }
@@ -1317,6 +1319,7 @@ async function bootstrap(): Promise<void> {
     blockJump: (why) => (noJump = why),
     whyStay: () => (world.blueLine.isRiding ? 'Get off the train first.' : gameMode === 'run' ? 'Finish the race first, or tap Roam to leave it.' : noJump),
     onJump: (hear) => jumpEars.push(hear),
+    racing: () => gameMode === 'run',
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
@@ -1336,6 +1339,8 @@ async function bootstrap(): Promise<void> {
     bottomHud.classList.remove('hidden');
     phone.setButtonVisible(true);
     hud.setVisible(true);
+    // The first ride shows new players around by itself
+    if (profile.me.intro === 'done' && profile.me.tutorial === 'todo' && !isLightMode()) return;
     showToast(
       isLightMode()
         ? 'Light mode: the last visit ran out of memory. Open the phone, then Settings, to pick better graphics again.'

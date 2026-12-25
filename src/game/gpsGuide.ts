@@ -16,6 +16,15 @@ export interface GpsPlace {
   z: number;
 }
 
+/** The way from one place to another. */
+export interface GpsTrip {
+  /** Meters by road. */
+  length: number;
+  /** The way the car faces as it sets off, and as it arrives. */
+  from: number;
+  to: number;
+}
+
 export type TurnKind = 'left' | 'right' | 'slight-left' | 'slight-right' | 'about' | 'circle' | 'straight' | 'arrive';
 
 export interface GpsTurn {
@@ -76,6 +85,13 @@ export function sayDistance(meters: number): string {
   if (feet < 1000) return `${Math.max(0, feet < 100 ? Math.round(feet / 10) * 10 : Math.round(feet / 50) * 50)} ft`;
   const miles = meters / 1609.344;
   return `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi`;
+}
+
+/** The way a line runs at its first point. */
+function firstHeading(points: [number, number][]): number {
+  const [x, z] = points[0];
+  const next = points.find((p) => Math.hypot(p[0] - x, p[1] - z) > 0.5) ?? points[points.length - 1];
+  return headingOf(next[0] - x, next[1] - z);
 }
 
 const isCircle = (r: RoadData | undefined) => Boolean(r?.ow && /\bCircle$/.test(r.n));
@@ -174,6 +190,14 @@ export class GpsGuide {
       nodes: [...before.map(() => -1), ...route.nodes, ...after.map(() => -1)],
       length,
     };
+  }
+
+  /** How far it is from one place to another, without setting off. */
+  public trip(from: { x: number; z: number; heading?: number }, to: GpsPlace): GpsTrip | null {
+    const route = this.preview(to, from.x, from.z, from.heading ?? 0);
+    if (!route) return null;
+    const back = route.points.slice().reverse();
+    return { length: route.length, from: firstHeading(route.points), to: firstHeading(back) + Math.PI };
   }
 
   public start(place: GpsPlace, x: number, z: number, heading: number): boolean {
