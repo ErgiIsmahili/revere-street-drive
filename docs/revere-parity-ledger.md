@@ -347,6 +347,9 @@ with the USGS 1 m lidar height map (public domain), fitted to the ground's own g
   banks.
 - Left out: narrow ditches and dikes, and the bumps the height map makes up under large buildings. Yard terraces and retaining walls
   come out as slopes, because the grid is 17 m wide.
+- Houses on slopes are dug into the hillside at the back, up to about the windowsills, instead of standing on top of their highest
+  corner. Where more than 2.35 m shows below the front door, that is a lower level with a garage or windows (typical, not surveyed).
+  Front stairs and driveways follow the yard. Run `npm run fit:houses` after changing heights.
 - A region eases into the old ground of the next over about 90 m. Hills across a border come along whole.
 
 ---
