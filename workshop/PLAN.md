@@ -1,13 +1,18 @@
 # Where the big update stands, and how to go on
 
-Written December 25, 2026, 04:25. **The update is finished on `feat/multiplayer` and waits for the owner's yes.** Everything in the
-old plan is done. Read `workshop/BRIEF.md` for the game, the rules and the tools. This branch (`mp/workshop`) only holds these notes and
-tools. It is never merged into the game.
+Written December 25, 2026, 07:50. **The update is live**: he said yes, `feat/multiplayer` was merged into `main` as 72f7b35, and the deploy and
+every GitHub check passed. Read `workshop/BRIEF.md` for the game, the rules and the tools. This branch (`mp/workshop`) only holds these notes
+and tools. It is never merged into the game. `before-big-update` is a local tag on the last version before it (a5b66dc).
+
+**Waiting for his yes: `mp/test-commands`** (faf375a, made from 72f7b35). He asked for slash commands to give money and reset things for
+testing. Settings on the phone, tap "Driving" five times, then the Test app, or `/` on a computer (`src/game/testCommands.ts`, `testPage.ts`).
+Also there: N, P, F and G typed in a text field no longer reach the game. The private page has it. To go live: read the checks of
+faf375a on GitHub, merge into `main`, push. `test-cmds.py phone|wide|landscape` tries them all.
 
 ## The owner
 
 He plays on an iPhone, writes short messages, and wants short, plain answers. **Never merge or push to `main`** (that is the live game)
-before he says so. Money in the game is play credit only.
+before he says so. His yes on December 25 was for the big update only. Money in the game is play credit only.
 
 ## What is on feat/multiplayer
 
@@ -26,9 +31,8 @@ again with `preview.py`, and publish only the files that changed (usually `asset
 
 ## Left
 
-1. **He says yes to going live.** Then: merge the newest `origin/main` into `feat/multiplayer`, run `npm run plan:traffic` if streets, lights or
-   stop signs changed, run the checks, and merge into `main`.
-2. **He sets up the free room server** (`server/README.md`, about five minutes, needs `main` to have it). Then its address goes into
+1. **The test commands go live** once he says yes (see above).
+2. **He sets up the free room server** (`server/README.md`, about five minutes, `main` has it now). Then its address goes into
    `src/net/server.ts`. Until then the Friends app says that playing together is coming.
 3. The slow picture comparison with the live version (`[compare]`) had not finished on GitHub after 55 minutes, and it stops at 60. Pictures taken here
    by day and at night look like the live version. Find out why it takes so long before asking for it again.
