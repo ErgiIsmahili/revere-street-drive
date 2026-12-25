@@ -108,7 +108,8 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
   let replay = () => {};
   const app = new RideApp(ctx, shift, () => replay());
   const card = new RideCard(shift, () => app.open(), !ctx.touch);
-  ctx.hud.add('cards', 20, card.el);
+  // The lowest of the cards, since on the way it goes beside the Autopilot button
+  ctx.hud.add('cards', 95, card.el);
 
   gps.onArrive((place) => shift.reached(place));
   ctx.onJump(() => shift.jumped());

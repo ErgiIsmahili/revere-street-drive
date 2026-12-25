@@ -6,12 +6,15 @@ import type { Feature, GameContext } from './context';
 import { dollars, h } from './dom';
 import { setText } from './frameSavers';
 import type { MidnightRide } from './midnightRide';
+import { loadPerson } from './people';
 import { openGarage } from './rideApp';
 import { RECEIPT } from './rideCard';
 import { roomIn } from './rideRequests';
 
 /** Driving this far is all there is to learn at first (m). */
 const FIRST_METERS = 25;
+/** Before the first stop they hear about the brakes this early (m). */
+const BRAKE_FROM = 75;
 
 type Step = 'drive' | 'offer' | 'pickup' | 'aboard' | 'food' | 'over';
 
@@ -32,6 +35,9 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
   const button = h('button', { class: 'ph-btn coach-btn' });
   const card = h('section', { class: 'hud-card coach hidden', aria: { live: 'polite', label: 'First ride' } }, text, button);
   ctx.hud.add('cards', 10, card);
+  /** Until she is on stage. */
+  const clock = h('div', { class: 'hud-pill hidden' });
+  ctx.hud.add('side', 20, clock);
 
   let step: Step | null = null;
   /** Seconds in this step. */
@@ -50,12 +56,14 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
     classList.toggle('learn-accept', to === 'offer');
     classList.remove('learn-brake');
     rides.coach.skip = to && to !== 'drive' && to !== 'over' ? skip : null;
-    rides.coach.clock = null;
     rides.coach.advice = '';
+    clock.classList.toggle('hidden', to !== 'aboard' && to !== 'food');
   };
 
   const start = () => {
     driven = 0;
+    // She is only a corner away
+    void loadPerson(FIRST_RIDE.rider.person);
     show.leave();
     button.textContent = 'Skip';
     go('drive');
@@ -132,14 +140,15 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
     sinceAdvice = 0;
     const { coach } = rides;
     const inCar = ctx.focus().on === 'car';
-    const { left } = gps.state();
-    const braking = step === 'pickup' && inCar && left < 110;
+    const { left, autopilot } = gps.state();
+    const learns = step === 'pickup' && !autopilot;
+    const braking = learns && inCar && left < BRAKE_FROM;
     // Right next to her the card itself says to stop
-    coach.advice = !inCar ? say.car : step !== 'pickup' || left === 0 ? '' : braking ? say.brake : 'Follow the blue line.';
+    coach.advice = !inCar ? say.car : !learns || left === 0 ? '' : braking ? say.brake : 'Follow the blue line.';
     document.body.classList.toggle('learn-brake', braking && ctx.car.speed > 2);
     if (step === 'pickup') return;
     const seconds = Math.max(0, Math.floor(showIn));
-    coach.clock = seconds > 0 ? ['On stage in', `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`] : ['The band is', 'stalling'];
+    setText(clock, seconds > 0 ? `On stage in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'The band is stalling');
   };
 
   const update = (dt: number) => {

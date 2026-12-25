@@ -342,12 +342,13 @@ export const GOODBYE: Lines = {
  */
 export const FIRST_RIDE = {
   rider: { name: 'Ruby', person: 'ped_f3' },
-  from: { name: 'Wonderland', x: 217.6, z: 643.9 },
+  /** North of the station, which saves new players the way around the divided road in front of it. */
+  from: { name: 'Wonderland', x: 314.5, z: 420.2 },
   food: { name: "Kelly's", x: 915.8, z: -386.7, says: 'Roast beef, extra napkins. Now we hurry.' },
   show: { name: 'The show', x: 303.1, z: 1360.3, says: 'You made it. They were on their third drum solo.' },
-  hello: "I'm Ruby. I go on in three and a half minutes.",
+  hello: "I'm Ruby. I go on in four minutes.",
   /** Seconds until then. The clock only counts down to a joke. */
-  showIn: 210,
+  showIn: 240,
   /** What else she says, so many seconds after getting in, and after the food. */
   afterHello: [
     [7, "Kelly's first. I don't sing hungry."],
