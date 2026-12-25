@@ -1,5 +1,6 @@
-/** The frame, and what is bolted to it: seat post, stays, kickstand, rear fender and rack. */
-import { BRACKET, FENDER, HEAD_FROM, HEAD_TO, REAR_AXLE, SEAT_TOP, STEER_FORWARD, STEER_UP, bothSides, onAxis, onSeat } from './plan.mjs';
+/** The frame, and what is bolted to it: seat post, stays, side stand, rear fender and rack. */
+import * as THREE from 'three';
+import { BRACKET, FENDER, HEAD_FROM, HEAD_TO, REAR_AXLE, SEAT_TOP, STAND, STEER_FORWARD, STEER_UP, bothSides, onAxis, onSeat } from './plan.mjs';
 import { bent, bezier, block, curve, dense, facing, flat, join, lathe, mix, nut, plate, rivet, rounded, sideways, tube, v, X } from './shapes.mjs';
 import { Weld } from './weld.mjs';
 import { fender, stay } from './fenders.mjs';
@@ -96,16 +97,29 @@ function badge() {
   return join(rim, face, ...wave, sun).move(place.multiply(facing(v(0, 0, 0), v(0, 1, 0), v(0, 0, 1)).scale(v(0.86, 1, 1.18))));
 }
 
-/** The side stand, folded up along the left chain stay. */
-function kickstand() {
-  const leg = bent([v(-0.03, 0.2665, 0.151), v(-0.0465, 0.2675, 0.176), v(-0.0565, 0.283, 0.27), v(-0.081, 0.3065, 0.43)], 0.045);
+/** What the side stand is bolted to, between the chain stays. */
+function standMount() {
   return join(
-    tube(leg, { r: (s) => mix(0.0072, 0.0058, s), sides: 8, finish: 'chrome', ends: 'round', tolerance: 0.0005 }),
-    tube([leg[leg.length - 4], leg[leg.length - 1]], { r: 0.0078, sides: 8, finish: 'rubber', ends: 'round' }),
     block(0.05, 0.008, 0.032, { finish: 'chrome' }).shift(0, 0.2715, 0.152),
-    lathe([[0, 0.012], [0.012, 0.012], [0.014, 0.0095]], { sides: 12, finish: 'chrome' }).move(facing(v(-0.018, 0.2665, 0.151), v(-1, 0, 0))),
+    lathe([[0, 0.012], [0.012, 0.012], [0.014, 0.0095]], { sides: 12, finish: 'chrome' }).move(facing(STAND.bolt.clone().setX(-0.018), v(-1, 0, 0))),
     nut(v(0, 0.2675, 0.152), v(0, -1, 0), { across: 0.013, high: 0.006, dome: 0.002 })
   );
+}
+
+/** The leg of the side stand, folded up. `hinge` has its X axis along the bolt, and `down` is how far the leg turns around that. */
+export function stand() {
+  const { bolt, up, down } = STAND;
+  const leg = bent([bolt, v(-0.0465, 0.2675, 0.176), v(-0.0565, 0.283, 0.27), up], 0.045);
+  const [from, to] = [up.clone().sub(bolt).normalize(), down.clone().sub(bolt).normalize()];
+  const across = v(0, 0, 0).crossVectors(from, to).normalize();
+  return {
+    shape: join(
+      tube(leg, { r: (s) => mix(0.0072, 0.0058, s), sides: 8, finish: 'chrome', ends: 'round', tolerance: 0.0005 }),
+      tube([leg[leg.length - 4], up], { r: 0.0078, sides: 8, finish: 'rubber', ends: 'round' })
+    ),
+    hinge: new THREE.Matrix4().makeBasis(across, v(0, 0, 0).crossVectors(from, across), from).setPosition(bolt),
+    down: from.angleTo(to),
+  };
 }
 
 /** A carrier over the rear wheel: chrome tube with three oak slats. */
@@ -156,5 +170,5 @@ function brakeArm() {
 export function frame() {
   const rearFender = fender({ middle: REAR_AXLE, from: -83, to: 92, flare: 0.012 });
   const stays = [[32, 0.0625], [79, 0.0665]].flatMap(([angle, x]) => stay(REAR_AXLE, angle, x, 0.02, 0.012));
-  return join(tubes(), ...dropouts(), rearFender, seatPost(), badge(), kickstand(), rack(), reflector(), brakeArm(), ...stays);
+  return join(tubes(), ...dropouts(), rearFender, seatPost(), badge(), standMount(), rack(), reflector(), brakeArm(), ...stays);
 }

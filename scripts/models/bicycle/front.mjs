@@ -70,7 +70,7 @@ const BAR_LONG = lengthOf(BAR);
 const fromEnd = (d) => pointAt(BAR, 1 - d / BAR_LONG);
 export const GRIP = fromEnd(0.066);
 /** Toward the rider, along the grip. */
-const BACK = fromEnd(0).sub(fromEnd(0.1)).normalize();
+export const BACK = fromEnd(0).sub(fromEnd(0.1)).normalize();
 /** Out and down from the grip, where the fingers reach for the lever. */
 const LEVER_WAY = v(0.52, -0.85, 0).addScaledVector(BACK, -v(0.52, -0.85, 0).dot(BACK)).normalize();
 
@@ -79,16 +79,12 @@ function bar() {
   return tube(whole, { r: 0.0111, sides: 11, finish: 'chrome', tolerance: 0.0006 });
 }
 
+/** Leather around the end of the bar, with a flange on both sides of the hand. */
 function grip() {
   const from = fromEnd(0.133);
   const way = fromEnd(-0.003).sub(from);
   const outline = [[0, 0.0135], [0, 0.0188], [0.0024, 0.0202], [0.005, 0.0186], [0.0058, 0.0162], [0.03, 0.016], [0.066, 0.0172], [0.102, 0.0161], [0.1225, 0.0162], [0.1238, 0.0182], [0.131, 0.0184], [0.1348, 0.0166], [0.1362, 0.0125], [0.1364, 0]];
-  const wrap = lathe(outline, { sides: 16, finish: (_, i) => (i < 4 || i > 7 ? 'edge' : 'leather'), crease: 42 }).move(facing(from, way, v(0, 1, 0)));
-  // The seam where the leather is sewn together, underneath
-  const seam = [0.02, 0.037, 0.054, 0.071, 0.088, 0.105].map((d) =>
-    plate(flat([[-0.0006, -0.0042], [0.0006, -0.0042], [0.0006, 0.0042], [-0.0006, 0.0042]]), { thick: 0.0014, finish: 'thread' }).move(facing(from.clone().addScaledVector(BACK, d).addScaledVector(LEVER_WAY, 0.0166), BACK, LEVER_WAY))
-  );
-  return join(wrap, ...seam);
+  return lathe(outline, { sides: 16, finish: (_, i) => (i < 4 || i > 7 ? 'edge' : 'leather'), crease: 42 }).move(facing(from, way, v(0, 1, 0)));
 }
 
 /** Brake lever: a clip around the bar, and a polished blade that follows the grip. */
@@ -112,8 +108,6 @@ function lever() {
 /** Where the cable leaves the right lever. */
 const cableStart = () => fromEnd(0.151).addScaledVector(LEVER_WAY, 0.0315).addScaledVector(BACK, -0.0355);
 const HOUSING = { r: 0.00245, sides: 5, finish: 'black', tolerance: 0.0009 };
-
-const mirror = (p) => v(-p.x, p.y, p.z);
 
 /** Both cables leave their levers forward, under the bar, and turn down in front of it. */
 const cableHead = () => [cableStart(), v(0.313, 1.0135, -0.258), v(0.275, 0.998, -0.354)];

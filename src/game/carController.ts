@@ -6,7 +6,7 @@ import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { assetManager } from './assetManager';
-import { type Drivetrain, Legs, roadShade, turnCranks } from './bicycle';
+import { type Drivetrain, Legs, roadShade, swingStand, turnCranks } from './bicycle';
 import { buildGarageCar, forgetOldGarageCars, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
@@ -30,6 +30,12 @@ interface CarSpec {
   /** How far each exhaust tip is from the middle of the car, for the nitro flames. */
   pipeX: number;
 }
+
+/** The road surface sits this far above a car's own zero (m). */
+const ROAD = 0.16;
+const LYING = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+/** How far two-wheelers lean to the left while they stand: on the rider's foot, or on their stand. */
+const RESTING = 0.075;
 
 /** The car a new player starts in. */
 export const DEFAULT_CAR: CarModelId = 'camry';
@@ -219,6 +225,8 @@ export class CarController {
   public sirenActive = false;
   /** The brake lights are on. */
   public isBraking = false;
+  /** False while the player walks, takes the T or rides along with a friend. */
+  public occupied = true;
 
   /** Tilt of the road under the car, in radians. The body tilts on top of that (bodyPivot). */
   public slopePitch = 0;
@@ -249,6 +257,8 @@ export class CarController {
   private wheelMeshes: THREE.Object3D[] = [];
   private drivetrain: Drivetrain | null = null;
   private readonly legs = new Legs();
+  /** Under the car. */
+  private shade: THREE.Mesh | null = null;
   private brakeLightsMat: THREE.MeshBasicMaterial | null = null;
   private glbBrakeMat: THREE.MeshStandardMaterial | null = null;
   private glbHeadlightMat: THREE.MeshStandardMaterial | null = null;
@@ -539,8 +549,12 @@ export class CarController {
         : new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.46, d.isTwoWheeler ? L * 1.05 : L * 1.22),
       contactShadowMat
     );
-    contactShadow.rotation.x = -Math.PI / 2;
     contactShadow.position.y = 0.165;
+    // A bicycle arrives leaning on its stand, which its rider then swings up. In the Garage it stays like that.
+    this.bodyPivot.rotation.z = d.isBicycle ? RESTING : 0;
+    this.bodyPivot.position.x = Math.sin(this.bodyPivot.rotation.z) * ROAD;
+    contactShadow.quaternion.copy(this.bodyPivot.quaternion).invert().multiply(LYING);
+    this.shade = contactShadow;
     this.bodyPivot.add(contactShadow);
 
     // Subtle night-only underglow (hidden during clear daytime!)
@@ -582,7 +596,7 @@ export class CarController {
           spec.plate
         );
     if (!ready) this.showBody(fallbackHolder);
-    if (built.pedalCrank) this.drivetrain = { crank: built.pedalCrank, pedals: [], cog: null, chain: null };
+    if (built.pedalCrank) this.drivetrain = { crank: built.pedalCrank, pedals: built.pedals ?? [], cog: null, chain: null };
     for (const w of built.wheels) {
       this.wheelMeshes.push(w.tire);
       if (w.front) this.frontWheelPivots.push(w.pivot);
@@ -602,6 +616,7 @@ export class CarController {
       this.frontWheelPivots = car.frontPivots;
       this.wheelMeshes = car.wheels;
       this.drivetrain = car.crank && car;
+      if (this.drivetrain) swingStand(this.drivetrain, true, Infinity);
       this.glbBrakeMat = car.tail;
       this.glbHeadlightMat = car.head;
       this.siren = car.siren;
@@ -842,7 +857,7 @@ export class CarController {
     this.carHeadLight.position.set(0, built.headY + 0.32, built.frontZ - 0.1);
     this.carHeadTarget.position.set(0, 0.0, built.frontZ - 26.0);
     // Keep tail PointLight well behind the rear diffuser so it casts road glow without glaring on chrome exhausts
-    this.carTailLight.position.set(0, 0.44, built.rearZ + (d.isBicycle ? 0.3 : 1.35));
+    this.carTailLight.position.set(0, d.isBicycle ? 0.7 : 0.44, built.rearZ + (d.isBicycle ? 0.5 : 1.35));
     this.setHeadlightsIntensity(this.nightLevel);
   }
 
@@ -1002,7 +1017,7 @@ export class CarController {
 
     const boostMult = wantsBoost ? 1.12 : 1.0;
     const maxFwd = spec.maxSpeed * boostMult;
-    const maxRev = -16.0;
+    const maxRev = this.isBicycle() ? -2.5 : -16.0;
 
     // Progressive throttle & brake pedal feel (smooth build instead of binary snap)
     this.throttleSmoothed += ((inputs.forward ? 1 : 0) - this.throttleSmoothed) * expAlpha(inputs.forward ? 7.5 : 10.0);
@@ -1171,10 +1186,9 @@ export class CarController {
     // Suspension roll (or realistic lean INTO turns on motorcycle & bicycle!), pitch & road heave
     let roll = 0;
     let pitch = 0;
-    // Standing still, a two-wheeler rests on the left: on the rider's foot, or on its stand
-    const resting = this.isTwoWheeler() && Math.abs(vFwd) < 0.3 ? 0.075 : 0;
+    const resting = this.isTwoWheeler() && Math.abs(vFwd) < 0.3 ? RESTING : 0;
     if (this.isBicycle()) {
-      roll = THREE.MathUtils.clamp(-lean * 0.26, -0.28, 0.28) + resting;
+      roll = THREE.MathUtils.clamp(-lean * 1.2, -0.4, 0.4) + resting;
       pitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.05);
     } else if (this.isTwoWheeler()) {
       roll = THREE.MathUtils.clamp(-lean * 0.44 + vLat * 0.02, -0.46, 0.46) + resting;
@@ -1194,10 +1208,15 @@ export class CarController {
     const squatY = this.isBicycle()
       ? speedBump * 0.6
       : THREE.MathUtils.clamp(-Math.abs(accel) * 0.00065, -0.032, 0) + speedBump;
-    this.bodyPivot.position.y += (squatY - this.bodyPivot.position.y) * expAlpha(14);
+    // Two-wheelers lean around where their tires touch the road
+    const tilt = this.isTwoWheeler() ? this.bodyPivot.rotation.z : 0;
+    this.bodyPivot.position.x = Math.sin(tilt) * ROAD;
+    this.bodyPivot.position.y += (squatY + (1 - Math.cos(tilt)) * ROAD - this.bodyPivot.position.y) * expAlpha(14);
+    // The shade stays flat on the road
+    this.shade?.quaternion.copy(this.bodyPivot.quaternion).invert().multiply(LYING);
 
     for (const pivot of this.frontWheelPivots) {
-      pivot.rotation.y = -this.steerAngle * (this.isTwoWheeler() ? 1.15 : 1.0);
+      pivot.rotation.y = -this.steerAngle * (CAR_BODIES[this.modelId].barTurn ?? 1);
     }
     const wheelR = CAR_SPECS[this.modelId].body.wheelR;
     const wheelSpin = (this.speed / wheelR) * dt;
@@ -1210,6 +1229,7 @@ export class CarController {
       const pilot = this.pilot;
       this.legs.step(dt, this.speed, pilot ? pilot.speed > 1 && this.speed < pilot.speed + 0.4 : inputs.forward && !inputs.handbrake);
       turnCranks(this.drivetrain, this.legs.turned);
+      swingStand(this.drivetrain, !this.occupied, dt);
     }
 
     // Vivid LED brake lights + realistic night/braking road tail glow (zero daytime bumper hotspot!)
@@ -1227,7 +1247,7 @@ export class CarController {
     }
     const nightTail = this.nightLevel > 0.3 ? this.nightLevel * 2.4 : 0;
     this.carTailLight.intensity = this.isBicycle()
-      ? nightTail * 0.05
+      ? nightTail * 0.07
       : braking
       ? 5.8
       : nightTail;

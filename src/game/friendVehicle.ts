@@ -156,11 +156,12 @@ export class FriendVehicle {
     if (!parts || !this.group.visible) return;
 
     const night = this.ctx.car.headlights;
-    const steer = -motion.steer * (this.two ? 1.15 : 1);
+    const steer = -motion.steer * (CAR_SPECS[this.vehicle.id].body.barTurn ?? 1);
     for (const pivot of parts.frontPivots) pivot.rotation.y = steer;
     if (parts.tail) parts.tail.emissiveIntensity = motion.braking ? 2.2 : driven && night > 0.35 ? 1.05 : 0.42;
     if (parts.head) parts.head.emissiveIntensity = driven ? 0.7 + night * 3.4 : 0.5;
     this.shadow.material.opacity = presence.shown;
+    if (this.two) this.shadow.rotation.z = -pose.roll; // stays flat on the road
     this.beams.visible = driven && night > 0.05 && presence.shown > 0.6;
     beamLight.opacity = night * 0.45;
     for (const flame of this.flames) flame.visible = pose.boosting;

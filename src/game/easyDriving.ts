@@ -1068,7 +1068,7 @@ export function stepEasyDriving(
   vf += (accel - slopeAccel) * dt;
   if (accel < 0 && before > 0 && vf < 0 && !inp.backward) vf = 0;
   if (!inp.forward && !inp.backward && Math.abs(vf) < 0.25) vf = 0;
-  vf = Math.max(vf, -9);
+  vf = Math.max(vf, spec.isBicycle ? -2.5 : -9);
   const hold = grip * (1 - s.drift * 0.52) * dt;
   vl -= clamp(vl * ease(T.slideRecovery * (1 - s.drift * 0.6)), -hold, hold);
 

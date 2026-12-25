@@ -70,8 +70,9 @@ function pick(shape, wanted) {
 }
 
 /**
- * `parts`: [{ name, parent, matrix, shape, slide }]. The matrix places the part in the world, and its shape is given
- * in world coordinates too. `slide(i, p)` says how far point i goes in one step of a moving part, such as a chain.
+ * `parts`: [{ name, parent, matrix, shape, slide, extras }]. The matrix places the part in the world, and its shape is given
+ * in world coordinates too. `slide(i, p)` says how far point i goes in one step of a moving part, such as a chain, and
+ * `extras` are notes for the game.
  * `empties` are named places without a shape.
  *
  * `finishes`: name -> { color, metal, rough } or { material }. All of the first kind share one material, whose two
@@ -154,16 +155,17 @@ export function writeGlb(file, { parts, empties, finishes, materials, about }) {
   const nodes = [{ name: 'bicycle', children: [] }];
   const meshes = [];
   const placed = new Map([['', { at: 0, matrix: null }]]);
-  const place = (name, parent, matrix) => {
+  const place = (name, parent, matrix, extras) => {
     const above = placed.get(parent);
     const local = above.matrix ? above.matrix.clone().invert().multiply(matrix) : matrix;
-    const at = nodes.push({ name, matrix: local.toArray().map((x) => Number(x.toFixed(7)) + 0) }) - 1;
+    const at = nodes.push({ name, matrix: local.toArray().map((x) => Number(x.toFixed(7)) + 0), extras }) - 1;
     (nodes[above.at].children ??= []).push(at);
     placed.set(name, { at, matrix });
     return at;
   };
-  for (const { name, parent = '', matrix, shape, slide } of parts) {
-    const at = place(name, parent, matrix);
+  for (const { name, parent = '', matrix, shape, slide, extras } of parts) {
+    const at = place(name, parent, matrix, extras);
+    if (!shape) continue;
     for (const material of [null, ...materials]) {
       const made = primitive(shape, matrix.clone().invert(), slide, material);
       if (!made) continue;

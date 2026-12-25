@@ -7,13 +7,15 @@ const RING_TEETH = 44;
 const COG_TEETH = 18;
 const WHEEL_RADIUS = 0.335;
 
-/** The parts that move with the pedals. */
+/** The parts of a bicycle that move besides its wheels and bars. */
 export interface Drivetrain {
   crank: THREE.Object3D | null;
   pedals: THREE.Object3D[];
   cog: THREE.Object3D | null;
   /** Its shape key moves every link to the place of the next one. */
   chain: THREE.Mesh | null;
+  /** The side stand. Its model says how far it swings down. */
+  stand?: THREE.Object3D | null;
 }
 
 /** Shows a drivetrain after the cranks have turned this far, in radians. The pedals stay level. */
@@ -25,9 +27,14 @@ export function turnCranks(d: Drivetrain, turned: number): void {
   if (d.chain?.morphTargetInfluences) d.chain.morphTargetInfluences[0] = links - Math.floor(links);
 }
 
+/** Swings the side stand down for a bicycle that is left alone, and up again for its rider. */
+export function swingStand({ stand }: Drivetrain, down: boolean, dt: number): void {
+  if (stand) stand.rotation.x += ((down ? Number(stand.userData.down) : 0) - stand.rotation.x) * (1 - Math.exp(-9 * dt));
+}
+
 /**
  * How fast people turn the cranks at a speed in m/s, in radians a second. The hub changes gear on the way up:
- * 40 turns a minute at a walking pace, about 90 at full tilt.
+ * some 35 turns a minute at 7 mph, 50 at 11 mph, and close to 90 at full tilt.
  */
 export function cadence(speed: number): number {
   const v = Math.max(0, speed);
@@ -42,7 +49,7 @@ export function cadence(speed: number): number {
  */
 export function roadShade(frontZ: number, rearZ: number): THREE.BufferGeometry {
   const spots: [z: number, width: number, length: number, dark: number][] = [
-    [(frontZ + rearZ) / 2, 0.62, 2.0, 0.42],
+    [(frontZ + rearZ) / 2, 0.62, 2.0, 0.55],
     [frontZ, 0.15, 0.44, 1],
     [rearZ, 0.15, 0.44, 1],
   ];
@@ -79,7 +86,10 @@ export function boldShadow(): THREE.MeshDepthMaterial {
   return bold;
 }
 
-/** A rider's legs: they push while asked to, and rest with the pedals level while the bicycle rolls. */
+/**
+ * A rider's legs: they push while asked to, and rest with the pedals level while the bicycle rolls. Rolling
+ * backward, the hub takes the pedals along.
+ */
 export class Legs {
   /** How far the cranks have turned, in radians. Level at every half turn. */
   public turned = 0;
@@ -89,8 +99,8 @@ export class Legs {
 
   public step(dt: number, speed: number, pushing: boolean): void {
     this.sincePush = pushing && speed > 0.2 ? 0 : this.sincePush + dt;
-    if (this.sincePush < 0.3) {
-      this.rate += (cadence(speed) - this.rate) * (1 - Math.exp(-6 * dt));
+    if (this.sincePush < 0.3 || speed < -0.2) {
+      this.rate += (Math.sign(speed) * cadence(Math.abs(speed)) - this.rate) * (1 - Math.exp(-6 * dt));
       this.restAt = Math.ceil((this.turned + this.rate * 0.4) / Math.PI) * Math.PI;
     } else {
       // Finish the stroke, then stop

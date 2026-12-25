@@ -27,9 +27,10 @@ import { measureSeats, seatsOf } from './measureCar';
  *
  * Two-wheelers have `wheel_f` and `wheel_r`, with the front one inside a `steer` node together with the fork
  * and the bars. The `steer` node sits on the steering axis, which is its own Y. Bicycles add `crank`, with
- * `pedal_l` and `pedal_r` inside, and `cog`, all turning around X, and a `chain` whose shape key moves it on by
- * one link. Empty nodes say where a rider touches the vehicle: `seat_0`, `seat_1` for a passenger, `grip_l`,
- * `grip_r` (inside `steer`), and `foot_l`, `foot_r`, which on a bicycle are inside the pedals.
+ * `pedal_l` and `pedal_r` inside, and `cog`, all turning around X, a `chain` whose shape key moves it on by one
+ * link, and a `stand` that turns around X by the angle in its notes. Empty nodes say where a rider touches the
+ * vehicle: `seat_0`, `seat_1` for a passenger, `grip_l`, `grip_r` (inside `steer`, X along the bar), and `foot_l`,
+ * `foot_r`, which on a bicycle are inside the pedals.
  */
 interface GarageFile {
   key: string;
@@ -51,7 +52,7 @@ const FILES: Partial<Record<CarModelId, GarageFile>> = {
   cruiser: { key: 'garage_cruiser', url: './models/garage/camry.glb', bytes: 1_330_000, standard: true },
   ferrari458: { key: 'ferrari', url: './models/ferrari.glb', bytes: 1_680_000, picture: './models/ferrari_ao.png' },
   motorcycle: { key: 'motorcycle', url: './models/motorcycle.glb', bytes: 2_350_000 },
-  bicycle: { key: 'garage_bicycle', url: './models/garage/bicycle.glb', bytes: 417_000, standard: true },
+  bicycle: { key: 'garage_bicycle', url: './models/garage/bicycle.glb', bytes: 411_000, standard: true },
 };
 
 const CAMRY_PANES: readonly Point[] = [[0, 1.15, -0.73], [0, 1.21, 1.65], [0.72, 1.12, -0.28], [0.71, 1.15, 0.64], [0.7, 1.13, 1.09]];
@@ -160,7 +161,7 @@ export function forgetOldGarageCars(...inUse: CarModelId[]): void {
   }
 }
 
-/** The drivetrain parts are for bicycles; see turnCranks(). */
+/** The drivetrain is that of bicycles; see bicycle.ts. */
 export interface GarageCarBody extends Drivetrain {
   root: THREE.Group;
   frontPivots: THREE.Group[];
@@ -270,6 +271,7 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     pedals: [...part('pedal_l'), ...part('pedal_r')],
     cog: root.getObjectByName('cog') ?? null,
     chain: (root.getObjectByName('chain')?.getObjectByProperty('isMesh', true) as THREE.Mesh | undefined) ?? null,
+    stand: root.getObjectByName('stand') ?? null,
     tail,
     head,
     siren,
