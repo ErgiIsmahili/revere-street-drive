@@ -139,6 +139,9 @@ export const HELLO: Lines = {
     "There's a lawn chair holding my parking space.",
     'I found a spot last week. I am never moving that car.',
     'Windows up, windows down, your call.',
+    'You passed me twice. I was waving the whole time.',
+    'I put on real shoes for this.',
+    'If my sister calls, we are almost there.',
   ],
   'from station': [
     'The train got me this far. The rest is you.',
@@ -199,7 +202,12 @@ export const HELLO: Lines = {
   'to The Registry': ['I packed a lunch. And a dinner.'],
   'to sport': ["I'm not late. I'm the sixth man.", "I haven't stretched since the winter."],
   'to home': ['I left the gravy on low. Low, but still.', "Home, please. My couch thinks I'm dead."],
-  day: ['Sun like this, the boulevard is full by noon.', 'Too nice out to be on time.'],
+  day: [
+    'Sun like this, the boulevard is full by noon.',
+    'Too nice out to be on time.',
+    'I brought a jacket. It is Massachusetts, you never know.',
+    'Somebody on my street is already grilling.',
+  ],
   golden: ['This light makes even Squire Road look good.', 'Every phone on the beach is pointed at that sky.'],
   night: [
     "Quiet tonight. I give it five minutes.",
@@ -233,7 +241,8 @@ export const HELLO: Lines = {
     'Is there a way to sit in this that looks good?',
   ],
   limo: ['A limo. For this. All right.', 'I feel like I should wave at people.', 'My grandmother said this day would come.'],
-  van: ['Plenty of room. Nobody tell my uncle.', 'I call the back row. I have thoughts to think.'],
+  van: ['Plenty of room. Nobody tell my uncle.', 'I call the back row. I have thoughts to think.', 'I moved apartments twice in a van like this.'],
+  suv: ['Look at us, up here over everybody.', 'We could take the whole Sunday dinner in this.', 'Does the third row have its own zip code?'],
   'Police cruiser': ['My neighbors are going to talk about this.', 'I swear I only asked for a ride.'],
 };
 
@@ -254,6 +263,9 @@ export const ON_THE_WAY: Lines = {
     'It is awfully quiet. I do not trust it.',
     'I know a shortcut. It takes longer, but I know it.',
     'I went to school with whoever parked like that.',
+    'Everybody waves at my cousin. He does not even live here.',
+    'That house was blue for forty years. Now look at it.',
+    'They plowed us in every winter. We plowed them back.',
   ],
   bump: [
     'That was my coffee.',
