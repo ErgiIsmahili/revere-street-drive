@@ -12,6 +12,8 @@ import { roomIn } from './rideRequests';
 
 /** Driving this far is all there is to learn at first (m). */
 const FIRST_METERS = 25;
+/** Somebody who comes back is welcomed first (s). */
+const WELCOME = 4;
 
 type Step = 'drive' | 'offer' | 'pickup' | 'aboard' | 'food' | 'over';
 
@@ -40,6 +42,8 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
   let driven = 0;
   let showIn: number = FIRST_RIDE.showIn;
   let last = { x: 0, z: 0 };
+  /** Seconds until it starts by itself. */
+  let wait = profile.me.intro === 'done' ? WELCOME : 0;
 
   const go = (to: Step | null) => {
     step = to;
@@ -145,7 +149,7 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
   const update = (dt: number) => {
     const { me } = profile;
     if (!step) {
-      if (me.intro === 'done' && me.tutorial === 'todo' && ctx.focus().on === 'car') start();
+      if (me.intro === 'done' && me.tutorial === 'todo' && ctx.focus().on === 'car' && (wait -= dt) <= 0) start();
       return;
     }
     const before = since;

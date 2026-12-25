@@ -1316,8 +1316,6 @@ async function bootstrap(): Promise<void> {
     bottomHud.classList.remove('hidden');
     phone.setButtonVisible(true);
     hud.setVisible(true);
-    // The first ride shows new players around by itself
-    if (profile.me.intro === 'done' && profile.me.tutorial === 'todo' && !isLightMode()) return;
     if (isLightMode()) showToast('Light mode: the last visit ran out of memory. Open the phone, then Settings, to pick better graphics again.', 3.8);
     else if (line) showToast(line, 3.8);
   };

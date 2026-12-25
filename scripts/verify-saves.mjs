@@ -77,7 +77,8 @@ function unsound(p) {
   if (!Array.isArray(p.owned) || new Set(p.owned).size !== p.owned.length || !p.owned.every((id) => G.VEHICLES.some((v) => v.id === id))) return 'owned';
   if (!G.STARTERS.every((id) => p.owned.includes(id))) return 'the starting vehicles are missing';
   if (!p.owned.includes(p.vehicle.car)) return `drives a ${p.vehicle.car}`;
-  if (p.vehicle.paint !== null && !(Number.isInteger(p.vehicle.paint) && p.vehicle.paint >= 0 && p.vehicle.paint <= 0xffffff)) return `paint ${p.vehicle.paint}`;
+  for (const [car, paint] of Object.entries(p.paints)) if (!p.owned.includes(car) || !(Number.isInteger(paint) && paint >= 0 && paint <= 0xffffff)) return `${car} in ${paint}`;
+  if (p.vehicle.paint !== (p.paints[p.vehicle.car] ?? null)) return `drives in ${p.vehicle.paint}, which is not paid for`;
   if (p.spot !== null && ![p.spot.x, p.spot.z, p.spot.heading].every(Number.isFinite)) return 'spot';
   if (!['new', 'made', 'done'].includes(p.intro) || !['todo', 'done', 'skipped'].includes(p.tutorial)) return 'intro or tutorial';
   if (![p.rides.count, p.rides.earned].every(wholeUpTo)) return 'rides';
@@ -93,8 +94,8 @@ const DEE = {
   look: { person: 'ped_f4', shirt: '#2e7d78' },
   cash: 4210,
   owned: ['camry', 'bicycle', 'motorcycle'],
-  vehicle: { car: 'motorcycle', paint: null },
-  paints: {},
+  vehicle: { car: 'motorcycle', paint: 0x1b3b6f },
+  paints: { camry: 0xffffff, motorcycle: 0x1b3b6f },
   spot: { x: 120, z: 398, heading: 1.95 },
   intro: 'done',
   tutorial: 'done',
@@ -233,9 +234,10 @@ await check('a save survives the trip through a link', async (fail) => {
   for (let i = 0; i < 60; i++) {
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
     const who = pick(G.CHARACTERS);
+    const paints = Object.fromEntries(G.VEHICLES.filter(() => Math.random() < 0.5).map((v) => [v.id, Math.floor(Math.random() * 0x1000000)]));
     const save = G.readProfile({
       ...DEE, id: undefined, key: undefined, name: pick(['Dee', 'Nguyễn Thị', '李小龙', "Nor'easter", 'សុខា']), cash: Math.floor(Math.random() * MOST),
-      look: { person: who.person, shirt: pick(who.shirts) }, owned: G.VEHICLES.filter(() => Math.random() < 0.5).map((v) => v.id),
+      look: { person: who.person, shirt: pick(who.shirts) }, owned: G.VEHICLES.filter(() => Math.random() < 0.5).map((v) => v.id), paints,
       spot: { x: Math.random() * 6000 - 3000, z: Math.random() * 6000 - 3000, heading: Math.random() * 9 },
     });
     const back = await G.saveIn(await G.linkTo(save, `${PAGE}#something`));
