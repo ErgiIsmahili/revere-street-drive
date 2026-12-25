@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from '../data/elevation';
+import { createRadialGradientTexture } from './textures';
 
 /**
  * The light street lamps throw on what is around them: road, sidewalk, houses, trees, people and cars.
@@ -13,6 +14,8 @@ export interface Lamp {
   z: number;
   /** What it stands on. On a bridge that is not the ground. */
   y: number;
+  /** How high above that its light hangs. */
+  top: number;
   /** Against an ordinary street lamp. */
   power: number;
 }
@@ -20,22 +23,29 @@ export interface Lamp {
 /** Meters of city in one dot of the picture. */
 const DOT = 5;
 /** How far a lamp reaches, how far from it the light is down to 40%, and how high up it hangs. */
-const REACH = 36;
-const SPREAD = 11;
+const REACH = 42;
+const SPREAD = 13;
 const HANGS = 8;
 /** The most light a dot can hold, against right under one lamp. */
 const MOST = 1.8;
 /** Height of the ground that the picture can hold, in meters. */
 const HILLS = 80;
-/** Light on a white sheet of paper right under a lamp. The noon sun would be about 1.3. */
-const BRIGHT = 0.62;
+/** Light on a white sheet of paper right under a lamp. The noon sun would be about 1.3, but at night the eye opens up. */
+const BRIGHT = 1.9;
 const COLOR = [1, 0.8, 0.54];
 
 /** Shared by every shader: three.js hands on plain objects as they are, so changing it here changes it everywhere. */
 const strength = { x: 0, y: 0, z: 0 };
 
+/** The glow around each lamp itself. */
+let halos: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null = null;
+
 /** 0 is off, 1 is a dark night. */
 export function setLampLight(on: number): void {
+  if (halos) {
+    halos.visible = on > 0.02;
+    halos.material.opacity = on * 0.85;
+  }
   [strength.x, strength.y, strength.z] = COLOR.map((c) => c * on * BRIGHT * Math.PI);
 }
 
@@ -59,8 +69,8 @@ export function drawLampPicture(lamps: Lamp[]): { data: Uint8Array; w: number; h
         const d = Math.hypot(dx, dz);
         if (d >= REACH) continue;
         const light = (l.power * (1 - (d / REACH) ** 2) ** 2) / (1 + (d / SPREAD) ** 2) ** 1.3;
-        // Walls catch more of it than the ground the lower it comes in
-        const wall = (light * Math.min(1.3, d / HANGS)) / Math.max(d, 0.1);
+        // Walls catch it once it comes in low enough
+        const wall = (light * Math.min(0.55, (0.5 * d) / HANGS)) / Math.max(d, 0.1);
         const k = (j * w + i) * 4;
         sums[k] += wall * dx;
         sums[k + 1] += wall * dz;
@@ -84,7 +94,7 @@ export function drawLampPicture(lamps: Lamp[]): { data: Uint8Array; w: number; h
 }
 
 /** Call once, before anything is drawn: shaders made earlier do not know about the lamps. */
-export function layLampLight(lamps: Lamp[]): void {
+export function layLampLight(lamps: Lamp[], parent: THREE.Object3D): void {
   if (lamps.length === 0) return;
   const { data, w, h, x0, z0 } = drawLampPicture(lamps);
   const picture = new THREE.DataTexture(data, w, h);
@@ -96,6 +106,23 @@ export function layLampLight(lamps: Lamp[]): void {
   for (const name of ['lambert', 'phong', 'toon', 'standard', 'physical']) {
     Object.assign(THREE.ShaderLib[name].uniforms, { uLampPicture: { value: picture }, uLampLight: { value: strength } });
   }
+  const spots = new THREE.BufferGeometry();
+  spots.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap((l) => [l.x, l.y + l.top - 0.12, l.z]), 3));
+  halos = new THREE.Points(
+    spots,
+    new THREE.PointsMaterial({
+      map: createRadialGradientTexture('rgba(255, 236, 200, 1)', 'rgba(255, 190, 112, 0.3)', 'rgba(255, 160, 70, 0)'),
+      size: 3.4,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    })
+  );
+  halos.frustumCulled = false;
+  halos.visible = false;
+  parent.add(halos);
+
   const n = (v: number): string => v.toFixed(6);
   THREE.ShaderChunk.lights_pars_begin += /* glsl */ `
     uniform sampler2D uLampPicture;
@@ -107,7 +134,7 @@ export function layLampLight(lamps: Lamp[]): void {
       float down = dot4.z * dot4.z;
       // Lamps shine down, so nothing much above them is lit
       float under = 1.0 - smoothstep(4.0, 9.5, at.y - dot4.w * ${n(HILLS)});
-      float caught = max(0.0, facing.y * down + dot(facing.xz, from)) + 0.1 * down;
+      float caught = max(0.0, facing.y * down + dot(facing.xz, from)) + 0.06 * down;
       return uLampLight * (caught * under * ${n(MOST)});
     }
   `;

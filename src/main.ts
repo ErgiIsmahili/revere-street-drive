@@ -254,6 +254,12 @@ async function bootstrap(): Promise<void> {
     envSky.uniforms.horizonColor.value.setHex(
       rainAmt > 0.5 ? (p.nightFactor > 0.5 ? 0x0b1220 : 0x708094) : p.skyHorizon
     );
+    envSky.uniforms.farMid.value.setHex(p.farMid ?? p.skyMid);
+    envSky.uniforms.farHorizon.value.setHex(p.farHorizon ?? p.skyHorizon);
+    if (rainAmt > 0.5) {
+      envSky.uniforms.farMid.value.copy(envSky.uniforms.midColor.value);
+      envSky.uniforms.farHorizon.value.copy(envSky.uniforms.horizonColor.value);
+    }
     envSky.uniforms.cloudColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x6f7c8c : p.cloudColor);
     envSky.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     envSky.uniforms.sunColor.value.setHex(p.sunColor);
@@ -469,10 +475,21 @@ async function bootstrap(): Promise<void> {
     skyDome.uniforms.horizonColor.value.setHex(
       isRain ? (t === 'night' ? 0x0a1322 : 0x708094) : isMist && t === 'day' ? 0xc2d8ec : p.skyHorizon
     );
+    // In rain and mist the sky is the same all around
+    const { midColor, horizonColor, farMid, farHorizon } = skyDome.uniforms;
+    if (p.farMid === undefined || p.farHorizon === undefined || isRain || isMist) {
+      farMid.value.copy(midColor.value);
+      farHorizon.value.copy(horizonColor.value);
+    } else {
+      farMid.value.setHex(p.farMid);
+      farHorizon.value.setHex(p.farHorizon);
+    }
     skyDome.uniforms.cloudColor.value.setHex(isRain && t !== 'night' ? 0x768394 : p.cloudColor);
     skyDome.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
     skyDome.uniforms.uNightFactor.value = p.nightFactor;
+    // The looks made by hand were made without it, and the night ends up in one of them
+    skyDome.uniforms.uFinish.value = hour === null ? 0 : 1 - p.nightFactor;
     skyDome.uniforms.uRainFactor.value = rainAmt;
 
     const showsPhoto = () => sky.look.useHdriBackground && currentWeather !== 'rain' && !isLightMode();

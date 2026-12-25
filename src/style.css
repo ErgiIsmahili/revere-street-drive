@@ -548,11 +548,11 @@ body,
   color: var(--ink-muted);
 }
 
-.time-chips {
+.chip-grid.time-chips {
   grid-template-columns: repeat(4, 1fr);
 }
 
-.time-chips .chip-btn {
+.chip-grid.time-chips .chip-btn {
   padding: 9px 4px;
 }
 

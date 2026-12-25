@@ -6,6 +6,9 @@ export interface AtmospherePreset {
   skyTop: number;
   skyMid: number;
   skyHorizon: number;
+  /** The middle and the horizon of the sky away from the sun, where they differ. */
+  farMid?: number;
+  farHorizon?: number;
   cloudColor: number;
   fogColor: number;
   fogDensity: number;
@@ -44,7 +47,7 @@ export const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
     hemiIntensity: 0.48,
     envIntensity: 0.58,
     headlightOpacity: 0.36,
-    lamps: 0.3,
+    lamps: 0.15,
     nightFactor: 0.0,
     exposure: 1.02,
     useHdriBackground: false,
@@ -110,28 +113,49 @@ function mixLooks(a: Look, b: Look, t: number): Look {
   const out = { ...(t < 0.5 ? a : b) };
   for (const k of COLORS) out[k] = mixColor(a[k], b[k], t);
   for (const k of AMOUNTS) out[k] = a[k] + (b[k] - a[k]) * t;
+  out.farMid = mixColor(a.farMid ?? a.skyMid, b.farMid ?? b.skyMid, t);
+  out.farHorizon = mixColor(a.farHorizon ?? a.skyHorizon, b.farHorizon ?? b.skyHorizon, t);
   return out;
 }
 
 const { day, golden, night } = ATMOSPHERES;
-/** The sun just gone: the sky still glows where it went, and the first lamps are on. */
+/** An hour or two before sunset: the sky is still blue, the light already warm. */
+const late: Look = {
+  ...day,
+  skyTop: 0x1b4f97, skyMid: 0x6ba0d4, skyHorizon: 0xf7dcb4, farMid: 0x5a93cf, farHorizon: 0xd3dfec, cloudColor: 0xfff0da, fogColor: 0xb3c0ca,
+  sunColor: 0xffdca6, sunIntensity: 4.3, hemiSky: 0x9fbfe0, hemiGround: 0x39393c, hemiIntensity: 0.46,
+};
+/** The sun low over the roofs. */
+const low: Look = {
+  ...golden,
+  skyTop: 0x23497f, skyMid: 0xc98a78, skyHorizon: 0xffb765, farMid: 0x7284ad, farHorizon: 0xd9b0ad, cloudColor: 0xffd0a0, fogColor: 0xc79a80,
+  hemiSky: 0xb89a9c, hemiIntensity: 0.5, lamps: 0.15, headlightOpacity: 0.25,
+};
+/** The sun touching the horizon. */
+const setting: Look = {
+  ...golden,
+  skyTop: 0x1d3a6b, skyMid: 0xb5686a, skyHorizon: 0xff9a4e, farMid: 0x5f6a9a, farHorizon: 0xb98f9f, cloudColor: 0xf7a985, fogColor: 0xa67772,
+  sunColor: 0xff8f4a, sunIntensity: 2.4, hemiSky: 0x9a8aa6, hemiIntensity: 0.56, lamps: 0.5, headlightOpacity: 0.45,
+};
+/** The sun just gone: the sky still glows where it went, and the street lamps are on. */
 const dusk: Look = {
   ...golden,
-  skyTop: 0x0a1633, skyMid: 0x43406f, skyHorizon: 0xc9714f, cloudColor: 0x80607c, fogColor: 0x4b4560, fogDensity: 0.0007,
-  sunColor: 0xb3603c, sunIntensity: 0.5, hemiSky: 0x5b608f, hemiGround: 0x141a2a, hemiIntensity: 0.4, envIntensity: 0.32,
-  headlightOpacity: 0.7, lamps: 0.85, nightFactor: 0.25,
+  skyTop: 0x16294f, skyMid: 0x5f5a86, skyHorizon: 0xe08a5c, farMid: 0x3c4a78, farHorizon: 0x6f6a8e, cloudColor: 0x8d7190, fogColor: 0x5c5670, fogDensity: 0.00062,
+  sunColor: 0xc06a44, sunIntensity: 0.6, hemiSky: 0x6f7bb0, hemiGround: 0x1d2334, hemiIntensity: 0.62, envIntensity: 0.4,
+  headlightOpacity: 0.65, lamps: 0.85, nightFactor: 0.08,
 };
 /** Neither sun nor moon in the sky, so that one can take over from the other unseen. */
-const BETWEEN = -7;
-const between: Look = { ...mixLooks(dusk, night, 0.65), sunColor: 0x000000 };
+const BETWEEN = -8.5;
+const between: Look = { ...mixLooks(dusk, night, 0.6), sunColor: 0x000000, nightFactor: 0.35 };
 
 /** What the light is like by how many degrees the sun is above the horizon. */
 const BY_HEIGHT: [number, Look][] = [
-  [-10, night],
+  [-12, night],
   [BETWEEN, between],
   [-4, dusk],
-  [0, { ...golden, sunColor: 0xff8a45, sunIntensity: 2.6 }],
-  [5, golden],
+  [0, setting],
+  [4.5, low],
+  [9.5, late],
   [16, day],
 ];
 
@@ -177,8 +201,8 @@ export function skyAt(hour: number, on = new Date()): Sky {
     look.sunPos = night.sunPos;
   }
   // The photo of a midday sky fits only once the light is that of midday
-  look.useHdriBackground = height >= 16;
-  const time: TimeOfDay = height >= 9 ? 'day' : height > -5 ? 'golden' : 'night';
-  if (height >= 5) return { time, look, from: 'golden', to: 'day', mix: clamp01((height - 5) / 11) };
-  return { time, look, from: 'golden', to: 'night', mix: clamp01(-height / 10) };
+  look.useHdriBackground = height >= 12;
+  const time: TimeOfDay = height >= 8 ? 'day' : height > -4.5 ? 'golden' : 'night';
+  if (height >= 3) return { time, look, from: 'golden', to: 'day', mix: clamp01((height - 3) / 7) };
+  return { time, look, from: 'golden', to: 'night', mix: clamp01(-height / 11) };
 }

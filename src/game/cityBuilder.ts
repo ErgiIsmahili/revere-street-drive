@@ -4287,9 +4287,9 @@ async function buildStreetlights(
   }
 
   // Arms reach out over the street; the lamps on the beach stand straight
-  const over = ([x, z, ang]: [number, number, number]): Lamp => ({ x: x + Math.sin(ang) * 2.4, z: z + Math.cos(ang) * 2.4, y: standAt(x, z, roadGrid), power: 1 });
-  const beach = beachLampPositions.map(([x, z]): Lamp => ({ x, z, y: standAt(x, z, roadGrid), power: 0.85 }));
-  layLampLight([...arterialLampPositions.map(over), ...woodenPoleLights.map(over), ...beach, ...others]);
+  const over = ([x, z, ang]: [number, number, number]): Lamp => ({ x: x + Math.sin(ang) * 2.4, z: z + Math.cos(ang) * 2.4, y: standAt(x, z, roadGrid), top: 8.1, power: 1 });
+  const beach = beachLampPositions.map(([x, z]): Lamp => ({ x, z, y: standAt(x, z, roadGrid), top: 6.7, power: 0.85 }));
+  layLampLight([...arterialLampPositions.map(over), ...woodenPoleLights.map(over), ...beach, ...others], parent);
 }
 
 /**
@@ -5667,14 +5667,13 @@ export async function buildRevereWorld(
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
   const parksTempGroup = new THREE.Group();
   const parksAndCourts = buildRevereParksAndCourts(parksTempGroup, lampGlowMaterial);
-  // Floodlights over the ball courts, pointed at the middle of them
+  // Floodlights over the ball courts
   const courtLamps: Lamp[] = [];
   parksAndCourts.group.updateMatrixWorld(true);
   parksAndCourts.group.traverse((o) => {
     if ((o as THREE.Mesh).material !== lampGlowMaterial) return;
     const [at, court] = [o.getWorldPosition(new THREE.Vector3()), o.parent!.getWorldPosition(new THREE.Vector3())];
-    at.lerp(court, 0.35);
-    courtLamps.push({ x: at.x, z: at.z, y: court.y, power: 1.1 });
+    courtLamps.push({ x: at.x, z: at.z, y: court.y, top: at.y - court.y, power: 1.1 });
   });
   batchStaticGroupByMaterial(parksAndCourts.group, group, chunkMgr, {
     chunkSize: 320,
@@ -5775,7 +5774,7 @@ export async function buildRevereWorld(
 
   await stage(80, 'Wiring up streetlights & planting trees…');
   await buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr, [
-    ...lots.lamps.map(({ x, z }) => ({ x, z, y: getTerrainHeight(x, z), power: 1.25 })),
+    ...lots.lamps.map(({ x, z }) => ({ x, z, y: getTerrainHeight(x, z), top: 8.65, power: 1.25 })),
     ...courtLamps,
   ]);
   await nextPaint();
