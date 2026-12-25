@@ -139,26 +139,6 @@ jobs:
           PICTURES: ${{ contains(github.event.head_commit.message, '[pictures]') && '1' || '' }}
         run: python3 scripts/play-gps.py --only ${{ matrix.device }}
 
-  street:
-    name: Loading screen picture
-    if: contains(github.event.head_commit.message, '[street]')
-    needs: code
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist
-      - run: pip install --quiet playwright pillow
-      - run: |
-          python3 scripts/street-pictures.py sunset
-          python3 -c "
-          import base64
-          d = base64.b64encode(open('public/loading/sunset-street.webp', 'rb').read()).decode()
-          for i in range(0, len(d), 3000): print(f'PICTURE sunset-street {i // 3000:03d} {d[i:i + 3000]}')"
-
   spots:
     # Pictures of chosen spots, written into the log. Ask for them with [spots] in the commit message
     # and one "spot: name x z yaw" line for each (see scripts/spot-pictures.py).
