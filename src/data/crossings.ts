@@ -249,7 +249,7 @@ export const CROSSINGS: Crossing[] = [
   makeStrip('copeland-south', copelandSouth, false),
   makeStrip('copeland-north', copelandNorth, false),
   makeStrip('gibson-park', gibsonBridge, false),
-  // Finer ground alone: the field of Harry Della Russo Stadium lies in a hollow between its streets
+  // No bridge: the field of Harry Della Russo Stadium lies in a hollow, with walls along the street and the courts
   makeStrip('stadium', stadiumGround, false),
 ];
 CROSSINGS[0].piers = [() => 321];
