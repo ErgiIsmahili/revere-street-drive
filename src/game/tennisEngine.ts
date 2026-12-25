@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TENNIS_STYLES, styleFor } from '../data/tennisStyles';
 import type { DrivingAudio } from './audio';
 import type { CameraTargetOverride } from './cameraRig';
 import type { RiggedHumanActor } from './humanCharacter';
@@ -23,6 +24,7 @@ import { TennisBot, botLevel } from './tennisBot';
 import { courtX, courtZ, fromOtherEnd, headingOf, worldX, worldZ, type CourtView } from './tennisCourt';
 import { BallOnCourt, buildTennisRacket, gripRacket } from './tennisGear';
 import { TennisMatch, standX, standZ, type TennisNews, type Who } from './tennisMatch';
+import { PERSON, SHOT_NAMES, balanceOf, beats, canSmash, depthOf, isCut, powerOf, strayOf } from './tennisShots';
 import { READY_TO_HIT } from './tennisStrokes';
 import {
   HIGHEST_HIT,
@@ -64,6 +66,9 @@ export interface TennisHudState {
   /** This is the moment to press the button. */
   pressNow: boolean;
   charging: boolean;
+  /** What the two buttons to hit with do right now. */
+  hitName: string;
+  sliceName: string;
   meterAnchorY: number;
   meterFeedback: '' | 'green' | 'early' | 'late' | 'miss';
   meterFeedbackLabel: string;
@@ -71,6 +76,8 @@ export interface TennisHudState {
   meterDisplayValue: number;
   meterDisplayGreenMin: number;
   meterDisplayGreenMax: number;
+  /** From here to the end of the green it hits harder. */
+  meterDisplayFullMin: number;
   meterDisplayLabel: string;
 }
 
@@ -78,6 +85,12 @@ export interface TennisHudState {
 const GREEN_FROM = 0.62;
 const GREEN_TO = 0.86;
 const isGreen = (power: number): boolean => power >= GREEN_FROM && power <= GREEN_TO;
+/** How fast the meter fills for a serve and for any other shot. */
+const SERVE_RATE = 1.12;
+const HIT_RATE = 1.04;
+/** Letting go in the last part of the green hits harder, but only just before it is too late. */
+const FULL_FROM = 0.78;
+const isFull = (power: number): boolean => power >= FULL_FROM && power <= GREEN_TO;
 
 /** The aiming ring starts this far behind the net for every ball: deep, but not risky. */
 const DEEP = 8.4;
@@ -90,8 +103,23 @@ const NEAR_END = BASELINE + 4.4;
 const NEAR_SIDE = DOUBLES_LINE + 2.8;
 /** From this far away, the one to play against there gets ready (m). */
 const NEARBY = 45;
-/** With buttons on the screen and with a keyboard. The big button says Hit or Serve. */
-const HOW_TO = { touch: 'Hold to hit, let go in the green', keys: 'Hold Space, let go in the green' };
+/** What somebody hears before their first matches, one each: with buttons on the screen, and with a keyboard. */
+const HOW_TO = {
+  touch: ['Hold to hit, let go in the green', 'Hold and steer to aim. A gold ring gets past them', 'Slice with MOVE is a lob, with BACK a drop shot'],
+  keys: ['Hold Space, let go in the green', 'Hold and steer to aim. A gold ring gets past them', 'W with Q is a lob, S with Q a drop shot'],
+};
+/** For this many matches they also hear what to do about a chance. */
+const LEARNS = 6;
+/** A ball that comes down this close to the net is there to be attacked, and somebody this close can be lobbed or passed (m). */
+const SHORT = 7.2;
+const NETTED = 5.2;
+/** Closer to the net than this, a short punch at the ball is enough (m, on the player's side). */
+const VOLLEYS = -6;
+/** With feet this well set the shot is as good as it gets, and below the other one it is a stretch. */
+const SET = 0.8;
+const STRETCHED = 0.35;
+/** This close to the best place to hit from is close enough (m). */
+const IN_PLACE = 0.75;
 /** After this long without a serve, the game serves: with nothing pressed, or in all. */
 const SERVE_BY_ITSELF_S = 12;
 const LONGEST_SERVE_S = 25;
@@ -110,6 +138,8 @@ const _hand = new THREE.Vector3();
 const _contact = newBall();
 const _steps = { right: 0, ahead: 0 };
 const _spot = { dx: 0, dz: 0, away: 0, left: 0 };
+const _from = newBall();
+const _foe = { x: 0, z: 0 };
 
 const isOn = (c: BuiltTennisCourt, x: number, z: number): boolean =>
   Math.abs(courtX(c, x, z)) < NEAR_END && Math.abs(courtZ(c, x, z)) < NEAR_SIDE;
@@ -169,15 +199,24 @@ export class TennisEngine implements SportEngine {
   private power = 0;
   private style: ShotStyle = 'topspin';
   private chargeStyle: ShotStyle = 'topspin';
+  /** What the slice button does right now. */
+  private finesse: ShotStyle = 'slice';
   /** A button let go a little too early still counts when the ball gets there. */
   private early: { left: number; power: number; style: ShotStyle } = { left: 0, power: 0, style: 'topspin' };
   private aimX = 0;
   private aimZ = 0;
+  /** How well the player will stand for the ball that is coming, 1 to 0, and whether a shot at the ring gets past the other one. */
+  private footing = 1;
+  /** For how long the player has been in the right place for it (s). */
+  private there = 0;
+  private open = false;
+  /** What can be made of the ball that is coming, in a word or two, and which ball that is. */
+  private readonly chance = { of: 0, words: '', left: 0 };
 
   private meter = { feedback: '' as TennisHudState['meterFeedback'], label: '', left: 0, value: 0, shot: '' };
   private readonly callout = { text: '', tone: 'plain' as Tone, left: 0 };
   private readonly hud: TennisHudState;
-  private readonly howTo: string;
+  private readonly howTo: readonly string[];
 
   private camReady = false;
   private readonly cam: CameraTargetOverride = { camX: 0, camY: 0, camZ: 0, lookX: 0, lookY: 0, lookZ: 0, fov: 56 };
@@ -205,9 +244,9 @@ export class TennisEngine implements SportEngine {
     this.marks = new BallOnCourt(scene);
     this.hud = {
       onCourt: false, against: '', mine: 0, theirs: 0, serves: 'me',
-      callout: '', calloutTone: 'plain', big: '', serving: false, pressNow: false, charging: false,
+      callout: '', calloutTone: 'plain', big: '', serving: false, pressNow: false, charging: false, hitName: 'Hit', sliceName: 'Slice',
       meterAnchorY: 0, meterFeedback: '', meterFeedbackLabel: '', meterFeedbackTimer: 0,
-      meterDisplayValue: 0, meterDisplayGreenMin: GREEN_FROM, meterDisplayGreenMax: GREEN_TO, meterDisplayLabel: '',
+      meterDisplayValue: 0, meterDisplayGreenMin: GREEN_FROM, meterDisplayGreenMax: GREEN_TO, meterDisplayFullMin: FULL_FROM, meterDisplayLabel: '',
     };
   }
 
@@ -231,9 +270,13 @@ export class TennisEngine implements SportEngine {
     this.x = standX(server === 'me');
     this.z = standZ(server === 'me', from);
     const { won, lost } = this.record();
-    if (won + lost === 0) this.say(this.howTo, 'hint', 4);
+    const played = won + lost;
+    const style = TENNIS_STYLES[setup.opponent.tennis ?? styleFor(played)];
+    if (played < this.howTo.length) this.say(this.howTo[played], 'hint', 4.5);
+    else if (!link) this.say(`${setup.opponent.name} ${style.says}. ${style.beat}`, 'hint', 4.5);
     if (link) return;
     const { bot } = this;
+    bot.style = style;
     bot.dress(setup.opponent.look);
     bot.level = botLevel(this.record());
     bot.place(server === 'them', from);
@@ -291,7 +334,8 @@ export class TennisEngine implements SportEngine {
     this.stage = play.stage;
     this.stageFor = 0;
     this.idleFor = 0;
-    this.callout.left = 0;
+    this.callout.left = this.chance.left = 0;
+    this.footing = 1;
     this.hits = 0;
     Object.assign(this.drift, { x: 0, y: 0, z: 0 });
     restSwing(this.swing);
@@ -316,6 +360,7 @@ export class TennisEngine implements SportEngine {
     this.callout.left = Math.max(0, this.callout.left - dt);
     this.meter.left = Math.max(0, this.meter.left - dt);
     this.early.left = Math.max(0, this.early.left - dt);
+    this.chance.left = Math.max(0, this.chance.left - dt);
     this.lookForCourt();
     const { play, view } = this;
     if (!play || !view) {
@@ -334,6 +379,7 @@ export class TennisEngine implements SportEngine {
     // Match point was played, and the match has been put away
     if (this.play !== play) return this.readHud();
     this.readBall(dt, play, view);
+    this.readPoint(dt, play, view);
     if (!this.link) this.bot.update(dt, play, this.farView!, this.x, this.z);
     this.moveRacket(dt, play);
     this.draw(dt, play, view);
@@ -373,8 +419,11 @@ export class TennisEngine implements SportEngine {
     },
     call: (words, point) => {
       this.letGo();
+      this.chance.left = this.chance.of = 0;
       if (point) this.audio.playTennisPoint(point === 'me');
-      this.say(words, point === 'me' ? 'good' : point ? 'bad' : 'plain', 1.4);
+      // They missed because they were made to run
+      const forced = point === 'me' && !this.link && (words === 'Out' || words === 'Net') && this.bot.balance < 0.6;
+      this.say(forced ? 'Forced error' : words, point === 'me' ? 'good' : point ? 'bad' : 'plain', 1.4);
     },
     score: (mine, theirs) => this.tell?.score(mine, theirs),
     over: (won) => {
@@ -452,13 +501,13 @@ export class TennisEngine implements SportEngine {
 
   private run(dt: number, play: TennisMatch, fwd: number, side: number, sprint: boolean): void {
     const pushing = Math.hypot(fwd, side);
-    const speed = pushing > 0 ? ((sprint ? 8.6 : 6.4) * (this.charging ? 0.68 : 1)) / pushing : 0;
+    const speed = pushing > 0 ? ((sprint ? 8.2 : 5.9) * (this.charging ? 0.68 : 1)) / pushing : 0;
     let vx = fwd * speed;
     let vz = side * speed;
-    const spot = play.stage === 'rally' && this.charging ? this.bestSpot(play) : null;
+    const spot = play.stage === 'rally' && (this.charging || this.early.left > 0) ? this.bestSpot(play) : null;
     if (spot && spot.away < REACH) {
       // Holding the button takes the feet to the ball by themselves, and the controls mostly aim
-      const pull = Math.min(6.4, spot.away / Math.max(0.1, spot.left)) / Math.max(0.01, spot.away);
+      const pull = Math.min(6, spot.away / Math.max(0.1, spot.left)) / Math.max(0.01, spot.away);
       vx = vx * 0.35 + spot.dx * pull;
       vz = vz * 0.35 + spot.dz * pull;
     }
@@ -477,6 +526,61 @@ export class TennisEngine implements SportEngine {
     _spot.away = Math.hypot(_spot.dx, _spot.dz);
     _spot.left = at - play.t;
     return _spot;
+  }
+
+  // ------------------------------------------------------------------------------------------------------ the point
+
+  /** Where the other one is, as the player sees it. */
+  private foe(view: CourtView): { x: number; z: number } {
+    const there = this.link?.opponent();
+    if (this.link) {
+      _foe.x = there ? courtX(view, there.x, there.z) : BASELINE;
+      _foe.z = there ? courtZ(view, there.x, there.z) : 0;
+    } else {
+      _foe.x = -this.bot.x;
+      _foe.z = -this.bot.z;
+    }
+    return _foe;
+  }
+
+  /** What the player goes by: how well they will stand for this ball, what it is good for, and where the court is open. */
+  private readPoint(dt: number, play: TennisMatch, view: CourtView): void {
+    const { shown } = play;
+    this.open = false;
+    if (play.stage !== 'rally' || shown?.by !== 'them' || !shown.flight.closedAt || this.swing.toHit > 0) {
+      this.footing += (1 - this.footing) * Math.min(1, dt * 6);
+      this.there = 0;
+      return;
+    }
+    const spot = this.bestSpot(play);
+    this.there = spot && spot.away < IN_PLACE ? this.there + dt : 0;
+    // How long they will have been there when the ball comes, if they go now
+    const early = spot ? (this.there > 0 ? this.there + spot.left : spot.left - spot.away / 6) : 0;
+    const balance = !spot || early < 0 ? 0 : balanceOf(0, 0, early > 0.3 ? 0 : Math.hypot(this.vx, this.vz), early);
+    this.footing += (balance - this.footing) * Math.min(1, dt * 14);
+    const foe = this.foe(view);
+    if (spot) {
+      const from = shown.flight.at(play.t + spot.left, _from);
+      from.x = -from.x;
+      from.z = -from.z;
+      const style = this.styleFrom(this.style, from);
+      const power = powerOf(style, 1, this.footing, from);
+      this.open = beats(from, depthOf(style, this.aimX, power), this.aimZ, style, power, this.link ? PERSON : this.bot.runner, foe.x, foe.z);
+    }
+    if (this.chance.of === shown.n) return;
+    const down = shown.flight.touches[0];
+    if (!down || play.t < 0.15) return;
+    this.chance.of = shown.n;
+    const short = shown.n > 1 && down.what === 'bounce' && down.in && down.x < SHORT;
+    if (foe.x >= NETTED && !short) return;
+    const { won, lost } = this.record();
+    const [what, how] = foe.x < NETTED ? ['They are at the net', 'Lob or pass'] : ['Short ball', 'Step in and attack'];
+    Object.assign(this.chance, { words: won + lost < LEARNS ? `${what}. ${how}` : what, left: 1.4 });
+  }
+
+  /** A lob that comes down in front of the baseline is smashed instead of driven. */
+  private styleFrom(style: ShotStyle, from: Readonly<BallNow>): ShotStyle {
+    return style === 'topspin' && canSmash(from, this.size) ? 'smash' : style;
   }
 
   /** A dive at the ball, or the way the player is going. */
@@ -531,11 +635,11 @@ export class TennisEngine implements SportEngine {
   // ------------------------------------------------------------------------------------------------------- strokes
 
   /**
-   * Space hits with topspin and serves, Q slices, or lobs while running forward. Holding fills the meter, letting go
-   * swings: in the green the ball goes exactly where the ring is.
+   * Space hits with topspin and serves, Q slices, or lobs with "forward" held and drops it short with "back". Holding
+   * fills the meter, letting go swings: in the green, with the feet set, the ball goes exactly where the ring is.
    */
   private useRacket(dt: number, play: TennisMatch, inputs: OnFootInputs): void {
-    const { shoot } = inputs;
+    const { shoot, lag = 0 } = inputs;
     const special = Boolean(inputs.special);
     const pressedSpecial = special && !this.prevSpecial;
     const pressed = (shoot && !this.prevShoot) || pressedSpecial;
@@ -544,15 +648,16 @@ export class TennisEngine implements SportEngine {
       (this.chargeStyle === 'topspin' ? !shoot && this.prevShoot : !special && this.prevSpecial) || (!shoot && !special && letGo);
     this.prevShoot = shoot;
     this.prevSpecial = special;
-    const finesse: ShotStyle = inputs.forward ? 'lob' : 'slice';
+    const finesse: ShotStyle = inputs.forward ? 'lob' : inputs.backward ? 'drop' : 'slice';
+    this.finesse = finesse;
     if (pressed) this.chargeStyle = pressedSpecial ? finesse : 'topspin';
     this.style = (this.charging ? this.chargeStyle !== 'topspin' : special) ? finesse : 'topspin';
 
     const fwd = (inputs.forward ? 1 : 0) - (inputs.backward ? 1 : 0);
     const side = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
     if (play.waiting) this.letGo();
-    else if (play.stage === 'serve' && play.server === 'me') this.useRacketToServe(dt, play, fwd, side, pressed, released);
-    else if (play.stage === 'rally') this.useRacketInRally(dt, play, fwd, side, pressed, released, inputs.sprint);
+    else if (play.stage === 'serve' && play.server === 'me') this.useRacketToServe(dt, play, fwd, side, pressed, released, lag);
+    else if (play.stage === 'rally') this.useRacketInRally(dt, play, fwd, side, pressed, released, inputs.sprint, lag);
   }
 
   /** Starts with the ring inside the box across the net. */
@@ -561,7 +666,7 @@ export class TennisEngine implements SportEngine {
     this.aimZ = -play.court * SINGLES_LINE * 0.52;
   }
 
-  private useRacketToServe(dt: number, play: TennisMatch, fwd: number, side: number, pressed: boolean, released: boolean): void {
+  private useRacketToServe(dt: number, play: TennisMatch, fwd: number, side: number, pressed: boolean, released: boolean, lag: number): void {
     if (this.swing.toHit > 0) return;
     this.aimX = clamp(this.aimX + fwd * 5 * dt, 2.4, SERVICE_LINE - 0.35);
     this.aimZ = -play.court * clamp(-play.court * this.aimZ - play.court * side * 7.5 * dt, 0.32, SINGLES_LINE - 0.32);
@@ -571,16 +676,17 @@ export class TennisEngine implements SportEngine {
     if (!this.charging) {
       if (!(pressed || this.servedByGame) || !this.canServeHere(play.court)) return;
       this.charging = true;
-      this.power = 0;
+      this.power = this.servedByGame ? 0 : (lag - dt) * SERVE_RATE;
       this.meter.left = 0;
       if (this.servedByGame) this.chargeStyle = 'topspin';
       play.throwUp('me', this.z);
     }
-    this.power = Math.min(1, this.power + dt * 1.12);
+    this.power = Math.min(1, this.power + dt * SERVE_RATE);
+    if (released) this.power = Math.max(0, this.power - lag * SERVE_RATE);
     if (this.servedByGame ? this.power < 0.7 : !released && this.power < 1) return;
 
     const { power } = this;
-    const sweet = isGreen(power) ? 1 : Math.max(0, 1 - Math.abs(power - 0.74) * 2.1);
+    const sweet = isFull(power) ? 1.2 : isGreen(power) ? 1 : Math.max(0, 1 - Math.abs(power - 0.74) * 2.1);
     const spread = isGreen(power) ? 0 : (1 - sweet) * 0.55 * (Math.random() - 0.5);
     this.showTiming(power, 'Serve');
     // The racket still has to come up to the ball, and a tapped serve needs its toss first
@@ -589,18 +695,19 @@ export class TennisEngine implements SportEngine {
     const from = serveContact(this.x, this.z, clock + wait, this.size);
     const style = this.chargeStyle === 'topspin' ? 'topspin' : 'slice';
     const toX = this.aimX + (power > 0.96 ? 1.1 : 0);
-    play.serve('me', aimBall(from, toX, this.aimZ + spread, style, clamp(0.46 + sweet * 0.54, 0.34, 1), { serve: true }), wait);
+    play.serve('me', aimBall(from, toX, this.aimZ + spread, style, clamp(0.42 + sweet * 0.5, 0.34, 1.05), { serve: true }), wait);
     startServeSwing(this.swing, wait, from.y - FLOOR_Y, clock, this.size);
     this.aimX = DEEP;
     this.letGo();
   }
 
-  private useRacketInRally(dt: number, play: TennisMatch, fwd: number, side: number, pressed: boolean, released: boolean, sprint: boolean): void {
+  private useRacketInRally(dt: number, play: TennisMatch, fwd: number, side: number, pressed: boolean, released: boolean, sprint: boolean, lag: number): void {
     const { ball } = this;
     const coming = play.shown?.by === 'them' && ball.vx < -0.5;
     if (pressed) {
       this.charging = true;
-      this.power = 0.18;
+      // There is no time for a full swing at the net
+      this.power = (this.x > VOLLEYS ? 0.4 : 0.18) + (lag - dt) * HIT_RATE;
       this.early.left = 0;
       this.meter.left = 0;
     }
@@ -610,8 +717,9 @@ export class TennisEngine implements SportEngine {
     }
     if (this.charging) {
       // Only now, since running back for a deep ball must not pull the ring short
-      this.aimX = clamp(this.aimX + fwd * 9.5 * dt, this.style === 'slice' ? 2.1 : 3.4, BASELINE - 0.55);
-      this.power = Math.min(1, this.power + dt * 1.04);
+      if (this.chargeStyle === 'topspin') this.aimX = clamp(this.aimX + fwd * 9.5 * dt, 3.4, BASELINE - 0.55);
+      this.power = Math.min(1, this.power + dt * HIT_RATE);
+      if (released) this.power = Math.max(0, this.power - lag * HIT_RATE);
     }
 
     const away = Math.hypot(ball.x - this.x, ball.z - this.z);
@@ -634,7 +742,7 @@ export class TennisEngine implements SportEngine {
       if (!coming || ball.x < this.x - 1.2) return;
       // How long until it is 3 m away
       if (away - 3 < EARLY_S * Math.hypot(ball.vx, ball.vz)) Object.assign(this.early, { left: EARLY_S, power, style });
-      else this.showTiming(power, style, 'Too early');
+      else this.showTiming(power, SHOT_NAMES[style], 'Too early');
     }
   }
 
@@ -653,28 +761,30 @@ export class TennisEngine implements SportEngine {
     from.x = -from.x;
     from.z = -from.z;
     const green = isGreen(power);
-    // Far off the green the ball strays, which near the lines can be too far
-    const spread = green ? 0 : Math.max(0, Math.abs(power - 0.74) - 0.16) * 1.6 * (Math.random() - 0.5);
-    const toZ = this.aimZ + spread;
-    const toX = this.depthOf(style) + (style === 'topspin' && power > 0.95 ? 0.9 : 0);
-    const force = saved ? 0.58 : green ? clamp(0.76 + (0.86 - Math.abs(power - 0.74)) * 0.22, 0.74, 0.98) : clamp(power, 0.36, 0.94);
     const wait = at - play.t;
     const aside = from.z - this.z;
-    const slice = style === 'slice';
-    const off = Math.hypot(from.x - HIT_AHEAD_M - this.x, aside - comfortable(strokeOnSide(aside, slice), this.size));
+    const kind = this.styleFrom(style, from);
+    const cuts = isCut(kind);
+    const off = Math.hypot(from.x - HIT_AHEAD_M - this.x, aside - comfortable(strokeOnSide(aside, cuts), this.size));
     const missed = off > LUNGE * wait + ARM;
-    if (missed) this.showTiming(power, style, 'Too late');
+    const balance = saved ? 0 : balanceOf(off, wait, Math.hypot(this.vx, this.vz), this.there);
+    // Off the green it loses pace and strays, which near the lines can be too far
+    const timing = isFull(power) ? 1.14 : green ? 1 : power < GREEN_FROM ? clamp(power / GREEN_FROM, 0.5, 0.95) : 0.9;
+    const force = powerOf(kind, timing, balance, from);
+    const stray = strayOf(kind, balance) + (green ? 0 : Math.max(0, Math.abs(power - 0.74) - 0.14) * 2.4);
+    const toZ = this.aimZ + stray * (Math.random() * 2 - 1);
+    const toX = depthOf(kind, this.aimX, force) + (kind === 'topspin' && power > 0.95 ? 1.3 : 0);
+    if (missed) this.showTiming(power, SHOT_NAMES[kind], 'Too late');
     else if (saved) this.showTiming(power, 'Dive', 'Saved');
-    else this.showTiming(power, style);
-    startSwing(this.swing, wait, aside, from.y - FLOOR_Y, from.x - this.x, slice, this.size);
+    else this.showTiming(power, this.nameOf(kind, from), green && balance < SET ? (balance < STRETCHED ? 'Stretched' : 'On the run') : undefined);
+    startSwing(this.swing, wait, aside, from.y - FLOOR_Y, from.x - this.x, cuts, this.size);
     // Too far away, or out before it got here: then it is only a swing
-    if (!missed && play.canHit('me', at)) play.strike('me', aimBall(from, toX, toZ, style, force, { hurry: hurryIn(play.rally) }), at);
+    if (!missed && play.canHit('me', at)) play.strike('me', aimBall(from, toX, toZ, kind, force, { hurry: hurryIn(play.rally) }), at);
     return true;
   }
 
-  /** Where a shot comes down: at the ring, but a slice drops short and a lob goes over everybody. */
-  private depthOf(style: ShotStyle): number {
-    return style === 'lob' ? BASELINE - 1.15 : style === 'slice' ? Math.min(this.aimX, 4.4) : this.aimX;
+  private nameOf(style: ShotStyle, from: Readonly<BallNow>): string {
+    return style === 'topspin' && from.bounces === 0 ? 'Volley' : SHOT_NAMES[style];
   }
 
   /** Leaves the shot meter on screen for a moment, with a word on the timing. */
@@ -686,7 +796,7 @@ export class TennisEngine implements SportEngine {
     const timing = isGreen(power) ? 'green' : power < GREEN_FROM ? 'early' : 'late';
     meter.feedback = words === 'Too early' ? 'early' : words === 'Too late' ? 'late' : words ? 'green' : timing;
     const close = power >= 0.48 && power <= 0.93;
-    meter.label = words ?? (timing === 'green' ? 'Perfect' : `${close ? 'A bit ' : ''}${timing}`);
+    meter.label = words ?? (timing === 'green' ? (isFull(power) ? 'Full power' : 'Perfect') : `${close ? 'A bit ' : ''}${timing}`);
   }
 
   /** The player's body: steps, and the racket on its way through a stroke. */
@@ -792,7 +902,9 @@ export class TennisEngine implements SportEngine {
     marks.showLanding(down && down.x < 0 ? view : null, down?.x ?? 0, down?.z ?? 0);
     const serving = play.stage === 'serve' && play.server === 'me' && this.swing.toHit === 0;
     const aiming = serving || (play.stage === 'rally' && this.swing.toHit === 0 && (this.charging || coming));
-    marks.showAim(aiming ? view : null, serving ? this.aimX : this.depthOf(this.style), this.aimZ, this.style, this.charging && isGreen(this.power));
+    const depth = serving ? this.aimX : depthOf(this.style, this.aimX, this.footing);
+    const stray = serving ? 0 : strayOf(this.style, this.footing);
+    marks.showAim(aiming ? view : null, depth, this.aimZ, this.style, this.charging && isGreen(this.power), !serving && this.open, stray);
   }
 
   public getCameraOverride(): CameraTargetOverride | null {
@@ -835,8 +947,11 @@ export class TennisEngine implements SportEngine {
     if (play.stage === 'over' && this.stageFor > 0.9) this.say(play.won ? 'You win' : `${name} wins`, play.won ? 'good' : 'bad', 0.1);
     hud.serving = play.stage === 'serve' && play.server === 'me';
     hud.pressNow = this.shouldPress(play);
-    hud.callout = callout.left > 0 ? callout.text : '';
-    hud.calloutTone = callout.tone;
+    const seen = callout.left <= 0 && this.chance.left > 0;
+    hud.callout = callout.left > 0 ? callout.text : seen ? this.chance.words : '';
+    hud.calloutTone = seen ? 'hint' : callout.tone;
+    hud.hitName = hud.serving ? 'Serve' : 'Hit';
+    hud.sliceName = hud.serving ? 'Slice' : SHOT_NAMES[this.charging && this.chargeStyle !== 'topspin' ? this.style : this.finesse];
     const showing = !this.charging && meter.left > 0;
     hud.charging = this.charging;
     hud.meterAnchorY = (this.view?.y ?? 0) + FLOOR_Y + 1.82;
@@ -844,7 +959,7 @@ export class TennisEngine implements SportEngine {
     hud.meterFeedbackLabel = meter.left > 0 ? meter.label : '';
     hud.meterFeedbackTimer = meter.left;
     hud.meterDisplayValue = showing ? meter.value : this.power;
-    hud.meterDisplayLabel = showing ? meter.shot : play.stage === 'serve' ? 'Serve' : this.style;
+    hud.meterDisplayLabel = showing ? meter.shot : play.stage === 'serve' ? 'Serve' : SHOT_NAMES[this.style];
     return hud;
   }
 

@@ -5,9 +5,9 @@
  *
  *   npm run verify:hoops              add -- --more=5 to play five times as many games, --seed=5 for other ones
  */
-import { G, Line, NEW, PRACTICED, Somebody, court, dice, frame, playerOn } from './hoops-players.mjs';
+import { ANYTHING, ATTACKS, DEFENSES, Eye, G, Line, NEW, PRACTICED, court, dice, frame, playerOn, somebody } from './hoops-players.mjs';
 
-const { BallFlight, HalfCourt, HoopsMatch, TOUCH, aimShot, botSkill, flightAt, foresee, readEvent } = G;
+const { BallFlight, HalfCourt, HoopsMatch, TOUCH, aimShot, botSkill, canTake, edgeOf, flightAt, foresee, readEvent, readRebound, takeOffAt, timingOfJump } = G;
 const asked = (name, usual) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? usual);
 const MORE = asked('more', 1);
 const SEED = asked('seed', 1);
@@ -70,6 +70,50 @@ const half = new HalfCourt({ x: 3, z: 5 }, 0.6, 0.8, 27.4, 15.3);
     ['in the right corner', half.isDeep(half.x(1, 6.72), half.z(1, 6.72)), half.isDeep(half.x(1, 6.5), half.z(1, 6.5))],
   ];
   for (const [where, two, one] of lines) check(two && !one, `behind the line counts two, inside one: ${where}`);
+}
+
+// ---------------------------------------------------------------------------------------------------------- rebounds
+console.log('Rebounds');
+{
+  const r = dice(23);
+  const hang = [];
+  let right = 0;
+  const misses = 400;
+  for (let i = 0; i < misses; i++) {
+    const [far, way] = [between(r, 2.5, 8), between(r, -1.4, 1.4)];
+    const at = (m) => [m * Math.cos(way), m * Math.sin(way)];
+    const [out, side] = at(far);
+    const thrown = aimShot({ from: [...at(far - 0.3), -0.5], out, side, timing: ['early', 'late', 'miss'][i % 3], late: i % 2 === 0, layup: false, fadeaway: false }, false, r);
+    const { looseAt } = foresee(thrown, half);
+    const { out: toOut, side: toSide, high, low } = readRebound(thrown, looseAt, half);
+    hang.push(high - looseAt);
+    const [a, b] = [flightAt(thrown, high).from, flightAt(thrown, low).from];
+    const near = (p) => Math.hypot(half.holdOut(p[0]) - toOut, half.holdSide(p[1]) - toSide) < 1.3;
+    if (near(a) && near(b) && a[2] < 0.06 && low >= high) right++;
+  }
+  hang.sort((a, b) => a - b);
+  check(right === misses, 'the ring is where the ball comes down', `${right} of ${misses}`);
+  const [short, usual, long] = [0.2, 0.5, 0.95].map((part) => hang[Math.floor(part * misses)]);
+  check(short > 0.5 && usual > 0.65 && long < 1.3, 'a miss hangs long enough to get there and go up for it', `${short.toFixed(2)} s, ${usual.toFixed(2)} s, ${long.toFixed(2)} s`);
+
+  const board = { out: 2, side: 0, high: 2, low: 2.3 };
+  const jumps = [-0.5, -0.17, 0, 0.17, 0.5].map((off) => timingOfJump(board, takeOffAt(board) + off));
+  check(jumps.join() === 'early,good,perfect,good,late', 'the moment to jump is when the rings meet', jumps.join(', '));
+  check(canTake(1.6, 3.1, 1.2, 'perfect') && !canTake(1.6, 3.1, 1.2, 'late') && !canTake(0.5, 3.1, 0, null) && canTake(0.5, 1.9, 0, null), 'a well-timed jump reaches further, and nobody gets a high ball without one');
+  /** Both of them get a hand on a miss in the same moment. */
+  const contest = (mine, theirs) => {
+    const match = new HoopsMatch({ court: half, me: 0, target: 11, send: null, tell() {}, inReach: () => true, random: r });
+    while (match.phase !== 'live') match.update(1 / 60);
+    match.shoot(0, { kind: 'jumper', points: 2, timing: 'miss', hold: 0, ...aimShot({ from: [7.3, 0, -0.5], out: 7.6, side: 0, timing: 'early', late: false, layup: false, fadeaway: false }, false, r) });
+    while (!match.loose) match.update(1 / 60);
+    match.update(0.3);
+    match.grab(0, mine);
+    match.grab(1, theirs);
+    while (match.phase === 'air') match.update(1 / 60);
+    return match.ball;
+  };
+  const [close, wide] = [edgeOf(0.3, 'perfect', false), edgeOf(1.2, 'late', false)];
+  check(contest(close, wide) === 0 && contest(wide, close) === 1 && contest(close, close) === 1, 'with both hands on it, position and timing decide, and otherwise the defense gets it');
 }
 
 // ------------------------------------------------------------------------------------------------ what the other sends
@@ -258,7 +302,7 @@ class Phone {
     Object.assign(this, { me, line, r });
     this.player = playerOn(where);
     this.player.x += me * 2;
-    this.somebody = new Somebody(this.player, kind, r);
+    this.somebody = somebody(this.player, kind, r);
     const card = { id: 'friend', name: me ? 'Ann' : 'Dee', look: { person: 'hooper' }, vehicle: { car: 'camry', paint: null } };
     this.friend = new G.Friend(card, 1 - me, false, now);
     // Their body is not drawn here, but it says what they do
@@ -391,6 +435,30 @@ console.log('On a court without a game');
   check(!clothes.at(-1), 'until they have been off the court');
 }
 
+console.log('The buttons on the screen');
+{
+  const button = Object.assign(new EventTarget(), { classList: { toggle() {}, remove() {} }, setPointerCapture() {} });
+  const held = new G.HeldButtons({ shoot: button });
+  const press = (type) => button.dispatchEvent(new Event(type, { cancelable: true }));
+  const frames = [];
+  const look = () => {
+    frames.push(held.has('shoot') ? 1 : 0);
+    held.looked();
+  };
+  const before = performance.now();
+  press('pointerdown');
+  look();
+  look();
+  press('pointerup');
+  look();
+  press('pointerdown');
+  press('pointerup');
+  look();
+  look();
+  check(frames.join('') === '11010', 'one is on for as long as it is held, and a tap between two frames counts', frames.join(''));
+  check(held.changedAt >= before && held.changedAt <= performance.now(), 'and it knows when that was');
+}
+
 console.log('Against a friend, with somebody at the controls on both phones');
 {
   const usual = { delay: 0.09, jitter: 0.12, late: 1, most: 3000 };
@@ -400,6 +468,7 @@ console.log('Against a friend, with somebody at the controls on both phones');
     'on a very bad line': { ...usual, games: 6, delay: 0.2, jitter: 0.5 },
     'with phone calls and tunnels': { ...usual, games: 8, pauses: 12 },
     'new to it, at 25 frames a second': { ...usual, games: 4, frames: 25, kind: NEW },
+    'pressing anything': { ...usual, games: 6, kind: ANYTHING },
   };
   const all = [];
   for (const [name, how] of Object.entries(cases)) {
@@ -448,7 +517,7 @@ console.log('Against a friend, with somebody at the controls on both phones');
 
 // --------------------------------------------------------------------------------------------------- against the bot
 /** A whole game against a bot as good as this record calls for. */
-function againstBot(seed, kind, record, target = TARGET, level = undefined) {
+function againstBot(seed, kind, record, { target = TARGET, level, watch, frames = 60 } = {}) {
   const r = dice(seed);
   Math.random = r;
   const player = playerOn(court());
@@ -457,11 +526,17 @@ function againstBot(seed, kind, record, target = TARGET, level = undefined) {
   let told = [0, 0];
   const setup = { id: 'm1', sport: 'basketball', court: 0, side: seed & 1, target, opponent: { id: null, name: 'Bot', look: { person: 'ped_m4' }, level } };
   player.startMatch(setup, null, { score: (...score) => (told = score), over: (won) => (over = won) });
+  watch?.(player);
   const log = keepLog(player.game);
-  const somebody = new Somebody(player, kind, r);
+  const hands = somebody(player, kind, r);
+  const eye = new Eye(player);
+  const dt = 1 / frames;
   let t = 0;
-  for (; over === null && t < 1200; t += 1 / 60) frame(player, somebody.keys(1 / 60), 1 / 60);
-  return { won: over, t, told, log, free: player.match === null && walksAround(player) };
+  for (; over === null && t < 1200; t += dt) {
+    frame(player, hands.keys(dt), dt);
+    eye.look(dt);
+  }
+  return { won: over, t, told, log, seen: eye.seen, free: player.match === null && walksAround(player) };
 }
 
 console.log('Against the bot');
@@ -472,18 +547,18 @@ console.log('Against the bot');
     const minutes = played.reduce((sum, g) => sum + g.t, 0) / played.length / 60;
     return { played, share: won / played.length, says: `${percent(won, played.length)} of ${played.length}, ${minutes.toFixed(1)} min each` };
   };
-  const first = play(NEW, 0, 60);
-  const best = play(PRACTICED, 60, 60);
+  const first = play(NEW, 0, 150);
+  const best = play(PRACTICED, 60, 150);
   const played = [...first.played, ...best.played];
   check(played.every((g) => g.won !== null && g.free), 'every game ends, and then the player is free again', `${played.length} games`);
   check(played.every((g) => g.won === g.told[0] >= TARGET && g.won !== g.told[1] >= TARGET), 'whoever gets to 11 first has won');
-  // Over many games it is 54% and 46%
+  // Over many games it is 57% and 50%
   check(first.share > 0.3 && first.share < 0.8, 'somebody new wins about every other of their first games', first.says);
-  check(best.share > 0.22 && best.share < 0.7, 'and somebody practiced about every other against the best bot', best.says);
+  check(best.share > 0.3 && best.share < 0.7, 'and somebody practiced about every other against the best bot', best.says);
   // The first game of all, against somebody who has to be beaten, and goes easier on them each time
   const { target, level, easier } = G.FIRST_GAME;
   const tries = [0, 1, 2, 3].map((lost) => {
-    const games = Array.from({ length: 50 * MORE }, (_, i) => againstBot(SEED * 1e4 + 7000 + i, NEW, { won: 0, lost: 0 }, target, level - lost * easier));
+    const games = Array.from({ length: 50 * MORE }, (_, i) => againstBot(SEED * 1e4 + 7000 + i, NEW, { won: 0, lost: 0 }, { target, level: level - lost * easier }));
     return { share: games.filter((g) => g.won).length / games.length, minutes: games.reduce((sum, g) => sum + g.t, 0) / games.length / 60 };
   });
   const says = tries.map((g) => `${percent(g.share * 100, 100)} in ${g.minutes.toFixed(1)} min`).join(', ');
@@ -491,6 +566,35 @@ console.log('Against the bot');
 
   const skills = [-9, -3, 0, 5, 20, 90].map((ahead) => botSkill(ahead < 0 ? { won: 0, lost: -ahead } : { won: ahead, lost: 0 }));
   check(skills.every((s, i) => s >= 0 && s <= 1 && (i === 0 || s >= skills[i - 1])), 'it gets better with every game the player wins, and easier again when they lose', skills.map((s) => s.toFixed(2)).join(' '));
+
+  // Rebounds are won with the feet and the timing, not by luck
+  const boards = (kind, record, games) => {
+    const sum = { own: [0, 0], theirs: [0, 0], air: 0, all: 0 };
+    const watch = (player) => {
+      const { game } = player;
+      const me = player.match.side;
+      const enact = game.enact.bind(game);
+      game.enact = (e, by, age) => {
+        if (e.type === 'take' && e.how === 'board') {
+          const mine = e.ball === me;
+          (game.shooter === me ? sum.own : sum.theirs)[mine ? 0 : 1]++;
+          sum.all++;
+          if ((mine ? player.jumpY : player.bot.jump) > 0.2) sum.air++;
+        }
+        enact(e, by, age);
+      };
+    };
+    for (let i = 0; i < games * MORE; i++) againstBot(SEED * 1e4 + 300 + i, kind, record, { watch });
+    const share = ([won, lost]) => won / Math.max(1, won + lost);
+    return { own: share(sum.own), theirs: share(sum.theirs), air: sum.air / sum.all, all: (sum.own[0] + sum.theirs[0]) / sum.all };
+  };
+  const even = { won: 10, lost: 0 };
+  const [able, lazy, blind] = [boards(PRACTICED, even, 100), boards({ ...PRACTICED, boxes: 0 }, even, 100), boards({ ...PRACTICED, boards: 0.45 }, even, 100)];
+  const all = (part) => percent(part, 1);
+  check(able.own > 0.15 && able.own < 0.5 && able.theirs > 0.55, 'most rebounds go to the defense, and a good share back to whoever missed', `${all(able.own)} of their own misses, ${all(able.theirs)} of the bot's`);
+  check(able.air > 0.7, 'nearly all are taken in the air', all(able.air));
+  check(able.theirs > lazy.theirs + 0.04, 'boxing out wins rebounds', `${all(able.theirs)} instead of ${all(lazy.theirs)}`);
+  check(able.all > blind.all + 0.06, 'and so does jumping at the right moment', `${all(able.all)} instead of ${all(blind.all)}`);
 
   // What has to happen between a steal and a basket, in all of these games
   let early = 0;
@@ -508,6 +612,29 @@ console.log('Against the bot');
     }
   }
   check(early === 0, 'nobody shoots before taking it back behind the arc');
+
+  // A phone may draw 25 frames a second and a new computer 144, and the green has to be as wide on both
+  const strong = { won: 16, lost: 0 };
+  const share = (games) => games.filter((g) => g.won).length / games.length;
+  const many = (kind, record, games, how) => Array.from({ length: games * MORE }, (_, i) => againstBot(SEED * 1e4 + 100 + i, kind, record, how));
+  const speeds = [25, 60, 144].map((frames) => ({ frames, share: share(many(PRACTICED, strong, 100, { frames })) }));
+  const gap = Math.max(...speeds.map((s) => s.share)) - Math.min(...speeds.map((s) => s.share));
+  check(gap < 0.32, 'a slow phone is no handicap', speeds.map((s) => `${all(s.share)} at ${s.frames} frames a second`).join(', '));
+
+  // The best bot gets used to a move, and doing one thing over and over is no way to beat it
+  const only = (trick) => share(many({ ...PRACTICED, trick }, { won: 90, lost: 0 }, 150));
+  const [attacks, defenses] = [ATTACKS, DEFENSES].map((list) => list.map((trick) => [trick, only(trick)]));
+  const tell = (list) => list.map(([trick, won]) => `${trick} ${all(won)}`).join(', ');
+  check(attacks.every(([, won]) => won < 0.88), 'no single move always beats the best bot, even with good timing', tell(attacks));
+  check(defenses.every(([, won]) => won < 0.65), 'and neither does pressing one button on defense', tell(defenses));
+
+  // Whatever is pressed, at any speed
+  const wild = [22, 30, 60, 120].flatMap((frames) => many(ANYTHING, { won: 3, lost: 0 }, 20, { frames }));
+  const looked = [...wild, ...played];
+  const odd = new Map();
+  for (const g of looked) for (const [what, times] of g.seen) odd.set(what, (odd.get(what) ?? 0) + times);
+  check(wild.every((g) => g.won !== null && g.free), 'pressing anything at all still ends in a result', `${wild.length} games, ${wild.filter((g) => g.won).length} won`);
+  check(odd.size === 0, 'and nobody ever stands, jumps or gets offered what cannot be', [...odd].map(([what, times]) => `${what} (${times} frames)`).join(', '));
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll good');

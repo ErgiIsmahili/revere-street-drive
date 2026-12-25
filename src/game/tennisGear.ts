@@ -67,7 +67,9 @@ export class BallOnCourt {
   private readonly ball: THREE.Mesh;
   private readonly shadow: THREE.Mesh;
   private readonly landing = ring(0.24, 0.38, 0xfef08a, 0.82);
-  private readonly aim = ring(0.32, 0.52, 0x38bdf8, 0.85);
+  private readonly aim = ring(0.44, 0.66, 0x38bdf8, 0.85);
+  /** Around it when a shot there gets past the other player. */
+  private readonly gap = ring(0.84, 0.98, 0xfde047, 0.9);
   private readonly flash = ring(0.18, 0.42, 0x4ade80, 0.9);
   private flashLeft = 0;
   private readonly trail: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[] = [];
@@ -91,14 +93,14 @@ export class BallOnCourt {
       m.scale.setScalar(Math.max(0.28, fade * 0.92));
       this.trail.push(m);
     }
-    scene.add(this.ball, this.shadow, this.landing, this.aim, this.flash, ...this.trail);
+    scene.add(this.ball, this.shadow, this.landing, this.aim, this.gap, this.flash, ...this.trail);
     this.hide();
   }
 
   public hide(): void {
     this.hideBall();
     this.showLanding(null, 0, 0);
-    this.showAim(null, 0, 0, 'topspin', false);
+    this.showAim(null, 0, 0, 'topspin', false, false, 0);
     this.flash.visible = false;
     this.flashLeft = 0;
   }
@@ -155,16 +157,24 @@ export class BallOnCourt {
     if (c) this.landing.position.set(worldX(c, x, z), c.y + FLOOR_Y + 0.02, worldZ(c, x, z));
   }
 
-  /** Where the player aims. Green and pulsing while the shot meter is in the green. */
-  public showAim(c: CourtView | null, x: number, z: number, style: ShotStyle, green: boolean): void {
-    const { aim } = this;
+  /**
+   * Where the player aims, as big as the shot may stray (m). Green while the shot meter is in the green, and gold with a
+   * second ring while a shot there gets past the other player.
+   */
+  public showAim(c: CourtView | null, x: number, z: number, style: ShotStyle, green: boolean, open: boolean, stray: number): void {
+    const { aim, gap } = this;
     aim.visible = c !== null;
+    gap.visible = c !== null && open;
     if (!c) return;
     aim.position.set(worldX(c, x, z), c.y + FLOOR_Y + 0.025, worldZ(c, x, z));
-    aim.material.color.setHex(green ? 0x22c55e : style === 'slice' ? 0x38bdf8 : style === 'lob' ? 0xfbbf24 : 0xbef264);
+    const { color } = aim.material;
+    color.setHex(green ? 0x22c55e : open ? 0xfde047 : style === 'topspin' ? 0xbef264 : style === 'lob' ? 0xf0abfc : 0x38bdf8);
     aim.material.opacity = green ? 0.95 : 0.85;
-    const size = green ? 1.12 + Math.sin(performance.now() * 0.018) * 0.08 : 1;
+    const pulse = green || open ? 1.08 + Math.sin(performance.now() * 0.018) * 0.08 : 1;
+    const size = pulse * (1 + stray * 1.5);
     aim.scale.set(size, 1, size);
+    gap.position.copy(aim.position);
+    gap.scale.copy(aim.scale);
   }
 
   /** Marks where the ball landed: green for in, red for out. */

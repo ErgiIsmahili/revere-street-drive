@@ -116,6 +116,7 @@
   background: var(--surface-strong);
   font-size: 20px;
   font-weight: 800;
+  text-align: center;
 }
 .hoops-line.hint {
   padding: 5px 14px;
