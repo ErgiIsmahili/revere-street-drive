@@ -139,7 +139,7 @@ for (const { a, b, half, rise } of BRIDGES) {
 let upperLevel = false;
 
 /** Measures heights the way a street that goes over the bridge has them. Everything else is measured on the ground. */
-export function measureFor(road: { n?: string; p: [number, number][] } | null): void {
+export function measureFor(road: { n?: string; t?: number; p: [number, number][] } | null): void {
   upperLevel = road !== null && isUpperRoad(road);
 }
 
