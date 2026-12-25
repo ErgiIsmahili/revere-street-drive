@@ -43,8 +43,6 @@ export interface BuiltCar {
   exhaustY: number;
   headY: number;
   pedalCrank?: THREE.Group;
-  riderLeftLeg?: THREE.Group;
-  riderRightLeg?: THREE.Group;
 }
 
 export const CAR_BODIES: Record<CarModelId, BodyDef> = {
@@ -147,12 +145,12 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
   },
   bicycle: {
     id: 'bicycle',
-    length: 1.78,
-    width: 0.58,
-    wheelR: 0.34,
-    wheelFracs: [0.18, 0.82],
-    headY: 0.92,
-    tailY: 0.82,
+    length: 1.77,
+    width: 0.7,
+    wheelR: 0.335,
+    wheelFracs: [0.189, 0.811],
+    headY: 0.73,
+    tailY: 0.45,
     exhaustY: 0.35,
     sportCalipers: false,
     centerExhaust: false,
@@ -1158,105 +1156,119 @@ function buildMotorcycleBody(
   };
 }
 
+type Point = [number, number, number];
+
+/** Stands in for models/garage/bicycle.glb while that downloads: the same bicycle in a few plain tubes. */
 function buildBicycleBody(
   parent: THREE.Group,
   def: BodyDef,
   mats: CarMats
 ): BuiltCar {
   const L = def.length;
-  const frontZ = (def.wheelFracs[0] - 0.5) * L; // -0.57
-  const rearZ = (def.wheelFracs[1] - 0.5) * L;  // +0.57
+  const frontZ = (def.wheelFracs[0] - 0.5) * L; // -0.55
+  const rearZ = (def.wheelFracs[1] - 0.5) * L;  // +0.55
   const r = def.wheelR;
+  const leather = new THREE.MeshStandardMaterial({ color: 0x844a26, roughness: 0.5 });
+  const paleRubber = new THREE.MeshStandardMaterial({ color: 0xe6dcc3, roughness: 0.75 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0xb07d45, roughness: 0.5 });
+  const pipe = (to: THREE.Object3D, mat: THREE.Material, radius: number, ...points: Point[]): void => {
+    for (let i = 1; i < points.length; i++) addTubeBetween(to, points[i - 1], points[i], radius, mat);
+  };
+  const onBothSides = (to: THREE.Object3D, mat: THREE.Material, radius: number, ...points: Point[]): void => {
+    for (const s of [-1, 1]) pipe(to, mat, radius, ...points.map(([x, y, z]): Point => [x * s, y, z]));
+  };
+  const wheel = (): THREE.Group => {
+    const made = buildSpokedBikeWheel(r, 0.026, mats.chrome, mats.chrome, 12, false);
+    const wall = new THREE.Mesh(new THREE.TorusGeometry(r - 0.03, 0.0265, 8, 28), paleRubber);
+    wall.rotation.y = Math.PI / 2;
+    made.add(wall);
+    return made;
+  };
+  /** Angles in degrees, from straight ahead over the top to the back. */
+  const fender = (to: THREE.Object3D, z: number, from: number, arc: number): void => {
+    const shape = new THREE.TorusGeometry(r + 0.005, 0.03, 6, 20, THREE.MathUtils.degToRad(arc));
+    const mesh = new THREE.Mesh(shape.rotateZ(THREE.MathUtils.degToRad(from)).rotateY(Math.PI / 2), mats.paint);
+    mesh.position.set(0, r, z);
+    to.add(mesh);
+  };
 
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.78 });
-  const saddleMat = new THREE.MeshStandardMaterial({ color: 0x1f1d1b, roughness: 0.84 });
+  // Frame
+  const bracket: Point = [0, 0.3, 0.0913];
+  pipe(parent, mats.paint, 0.0185, [0, 0.694, -0.357], [0, 0.825, -0.305]);
+  pipe(parent, mats.paint, 0.016, [0, 0.8, -0.315], [0, 0.765, -0.04], [0, 0.666, 0.231]);
+  pipe(parent, mats.paint, 0.017, [0, 0.719, -0.347], [0, 0.52, -0.21], [0, 0.36, -0.045], bracket);
+  pipe(parent, mats.paint, 0.016, bracket, [0, 0.7, 0.245]);
+  onBothSides(parent, mats.paint, 0.0075, [0.013, 0.738, -0.34], [0.022, 0.679, -0.02], [0.024, 0.578, 0.194], [0.0485, 0.47, 0.364], [0.06, 0.35, 0.54]);
+  onBothSides(parent, mats.paint, 0.009, [0.02, 0.3, 0.1], [0.048, 0.3125, 0.25], [0.06, 0.333, 0.53]);
+  fender(parent, rearZ, 7, 175);
 
-  const rearPivot = new THREE.Group();
-  rearPivot.position.set(0, r, rearZ);
-  const rearWheel = buildSpokedBikeWheel(r, 0.026, mats.chrome, mats.chrome, 12, false);
-  rearPivot.add(rearWheel);
-  parent.add(rearPivot);
+  // Saddle, carrier and reflector
+  pipe(parent, mats.chrome, 0.0128, [0, 0.7, 0.245], [0, 0.85, 0.302]);
+  const saddle = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), leather);
+  saddle.scale.set(0.11, 0.032, 0.075);
+  saddle.position.set(0, 0.872, 0.385);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), leather);
+  nose.scale.set(0.036, 0.03, 0.13);
+  nose.position.set(0, 0.868, 0.3);
+  const carrier = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.012, 0.36), wood);
+  carrier.position.set(0, 0.728, 0.53);
+  onBothSides(parent, mats.chrome, 0.004, [0.067, 0.357, 0.56], [0.06, 0.72, 0.6]);
+  const reflector = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.02), mats.tail);
+  reflector.position.set(0, 0.452, 0.904);
+  parent.add(saddle, nose, carrier, reflector);
 
-  // Classic tubular diamond alloy bicycle frame
-  const bb: [number, number, number] = [0, 0.31, 0.06];       // bottom bracket
-  const seatCluster: [number, number, number] = [0, 0.78, 0.24];
-  const headTop: [number, number, number] = [0, 0.82, -0.40];
-  const headBot: [number, number, number] = [0, 0.68, -0.44];
-
-  addTubeBetween(parent, bb, seatCluster, 0.019, mats.paint);
-  addTubeBetween(parent, bb, headBot, 0.021, mats.paint);
-  addTubeBetween(parent, seatCluster, headTop, 0.018, mats.paint);
-  addTubeBetween(parent, headBot, headTop, 0.022, mats.paint);
-  for (const s of [-0.055, 0.055]) {
-    addTubeBetween(parent, [0, bb[1], bb[2]], [s, r, rearZ], 0.012, mats.paint);
-    addTubeBetween(parent, [0, seatCluster[1] - 0.03, seatCluster[2]], [s, r, rearZ], 0.011, mats.paint);
-  }
-
-  // Seatpost & slim racing saddle
-  addTubeBetween(parent, seatCluster, [0, 0.94, 0.28], 0.014, metalMat);
-  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.045, 0.26), saddleMat);
-  saddle.position.set(0, 0.955, 0.29);
-  parent.add(saddle);
-
-  // Rear red safety reflector/LED
-  const rearLight = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.04, 0.03), mats.tail);
-  rearLight.position.set(0, 0.88, 0.30);
-  parent.add(rearLight);
-
-  // Rotating pedal crankset + chainring
+  // Cranks, level
   const pedalCrank = new THREE.Group();
-  pedalCrank.position.set(0, bb[1], bb[2]);
-  parent.add(pedalCrank);
-  const chainring = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.095, 0.095, 0.01, 16),
-    metalMat
-  );
+  pedalCrank.position.set(...bracket);
+  const chainring = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.006, 24), mats.chrome);
   chainring.rotation.z = Math.PI / 2;
-  chainring.position.x = 0.055;
+  chainring.position.x = 0.047;
   pedalCrank.add(chainring);
   for (const s of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.17, 0.028), metalMat);
-    arm.position.set(s * 0.075, s * 0.08, 0);
-    pedalCrank.add(arm);
-    const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.02, 0.065), saddleMat);
-    pedal.position.set(s * 0.12, s * 0.165, 0);
+    pipe(pedalCrank, mats.chrome, 0.009, [s * 0.03, 0, 0], [s * 0.063, 0, 0], [s * 0.0775, 0, -s * 0.17]);
+    const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.022, 0.07), mats.trim);
+    pedal.position.set(s * 0.138, 0, -s * 0.17);
     pedalCrank.add(pedal);
   }
 
-  // Steerable front fork + handlebars + LED lamp + front wheel
+  const rearPivot = new THREE.Group();
+  rearPivot.position.set(0, r, rearZ);
+  const rearWheel = wheel();
+  rearPivot.add(rearWheel);
+  parent.add(rearPivot, pedalCrank);
+
+  // What turns with the bars, around the tilted steering axis. `front` undoes the tilt for the parts in it.
+  const axis = new THREE.Group();
+  axis.position.set(0, 0.317, -0.505);
+  axis.rotation.x = 0.375;
+  axis.updateMatrix();
   const frontPivot = new THREE.Group();
-  frontPivot.position.set(0, 0, frontZ);
-  parent.add(frontPivot);
-
-  const frontWheel = buildSpokedBikeWheel(r, 0.026, mats.chrome, mats.chrome, 12, false);
-  frontWheel.position.set(0, r, 0);
-  frontPivot.add(frontWheel);
-
-  for (const s of [-0.05, 0.05]) {
-    addTubeBetween(frontPivot, [s, r, 0], [0, 0.72, 0.13], 0.013, mats.paint);
-  }
-  addTubeBetween(frontPivot, [0, 0.72, 0.13], [0, 0.96, 0.21], 0.015, metalMat);
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.56, 8), metalMat);
-  bar.rotation.z = Math.PI / 2;
-  bar.position.set(0, 0.96, 0.20);
-  frontPivot.add(bar);
-  for (const s of [-0.27, 0.27]) {
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.11, 8), saddleMat);
-    grip.rotation.z = Math.PI / 2;
-    grip.position.set(s, 0.96, 0.21);
-    frontPivot.add(grip);
-  }
-  const frontLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.06, 8), mats.head);
-  frontLamp.rotation.x = Math.PI / 2;
-  frontLamp.position.set(0, 0.93, 0.14);
-  frontPivot.add(frontLamp);
+  const front = new THREE.Group();
+  front.applyMatrix4(axis.matrix.clone().invert());
+  frontPivot.add(front);
+  axis.add(frontPivot);
+  parent.add(axis);
+  onBothSides(front, mats.paint, 0.011, [0, 0.69, -0.359], [0.047, 0.66, -0.37], [0.05, 0.5, -0.434], [0.0525, r, frontZ]);
+  fender(front, frontZ, 46, 156);
+  pipe(front, mats.chrome, 0.012, [0, 0.82, -0.307], [0, 0.93, -0.264], [0, 0.941, -0.306]);
+  onBothSides(front, mats.chrome, 0.011, [0, 0.941, -0.306], [0.056, 0.941, -0.308], [0.158, 1.024, -0.328], [0.289, 1.047, -0.31], [0.3435, 1.0225, 0.032]);
+  onBothSides(front, leather, 0.0172, [0.3225, 1.032, -0.1], [0.344, 1.022, 0.035]);
+  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.01, 0.1, 14), mats.chrome);
+  lamp.rotation.x = -Math.PI / 2;
+  lamp.position.set(0, 0.712, -0.645);
+  const light = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.006, 14), mats.head);
+  light.rotation.x = Math.PI / 2;
+  light.position.set(0, 0.712, -0.695);
+  const frontWheel = wheel();
+  frontWheel.position.set(0, r, frontZ);
+  front.add(lamp, light, frontWheel);
 
   return {
     wheels: [
       { pivot: frontPivot, tire: frontWheel, front: true },
       { pivot: rearPivot, tire: rearWheel, front: false },
     ],
-    roofY: 1.24,
+    roofY: 1.1,
     frontZ: -L * 0.5,
     rearZ: L * 0.5,
     exhaustY: def.exhaustY,

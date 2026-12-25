@@ -184,7 +184,7 @@ export function packShapes(root: THREE.Object3D): void {
 }
 
 /** Cars from the garage. Their pictures are small, and the player is waiting for them. */
-const PICKED_CAR = /models\/(garage\/|ferrari|motorcycle|bicycle)/;
+const PICKED_CAR = /models\/(garage\/|ferrari|motorcycle)/;
 
 /** Models download and unpack one after another, so their full-size pictures are never all in memory together. */
 function loadModelsOneByOne(): void {
