@@ -91,26 +91,38 @@ export async function realModel(id: CarModelId): Promise<LoadedGLB | null> {
   return { ...real, scene };
 }
 
-/** The vehicle as the Garage has it, light enough to be drawn several times. `driving` is the player's own. */
+/** Settles when the copy that is being made is done. */
+let making: Promise<unknown> = Promise.resolve();
+
+/**
+ * The vehicle as the Garage has it, light enough to be drawn several times. `driving` is the player's own. They are
+ * made one after the other: friends often come in together, and a phone has no room for five whole cars at once.
+ */
 export function borrowVehicle(id: CarModelId, driving: () => CarModelId): Loan {
-  return lend(`real ${id}`, async (whenDone) => {
-    const real = await realModel(id);
-    if (!real) return null;
-    const letGo = keepGarageCar(id);
-    if (triangles(real.scene) < LIGHT_ENOUGH) {
-      whenDone(letGo);
-      return real.scene;
-    }
-    const copy = await lightCopy(real.scene);
-    letGo();
-    forgetOldGarageCars(driving());
-    if (id === 'ferrari458') {
-      copy.scale.setScalar(FERRARI_SIZE.scale);
-      copy.position.z = FERRARI_SIZE.back;
-    }
-    whenDone(() => freeShapes(copy));
+  return lend(`real ${id}`, (whenDone) => {
+    const copy = making.then(() => makeCopy(id, driving, whenDone));
+    making = copy.catch(() => {});
     return copy;
   });
+}
+
+async function makeCopy(id: CarModelId, driving: () => CarModelId, whenDone: (free: () => void) => void): Promise<THREE.Group | null> {
+  const real = await realModel(id);
+  if (!real) return null;
+  const letGo = keepGarageCar(id);
+  if (triangles(real.scene) < LIGHT_ENOUGH) {
+    whenDone(letGo);
+    return real.scene;
+  }
+  const copy = await lightCopy(real.scene);
+  letGo();
+  forgetOldGarageCars(driving());
+  if (id === 'ferrari458') {
+    copy.scale.setScalar(FERRARI_SIZE.scale);
+    copy.position.z = FERRARI_SIZE.back;
+  }
+  whenDone(() => freeShapes(copy));
+  return copy;
 }
 
 /** The simple vehicle the game draws itself, for until the real one is here. */

@@ -89,10 +89,7 @@ export class RideAlong {
     });
     ctx.room.onChange((change) => {
       if (change.type === 'joined') this.saidFree = -1;
-      if (change.type !== 'left') return;
-      this.free.delete(change.player.id);
-      this.seats.leave(change.player.id);
-      this.guests.delete(change.player.id);
+      if (change.type === 'left') this.forget(change.player.id);
     });
     ctx.onJump(() => this.leave());
   }
@@ -112,6 +109,17 @@ export class RideAlong {
   /** Friends in the player's own vehicle, and their seats. */
   public get passengers(): ReadonlyMap<PlayerId, number> {
     return this.guests;
+  }
+
+  /** They have left the room. */
+  private forget(id: PlayerId): void {
+    this.free.delete(id);
+    this.seats.leave(id);
+    this.guests.delete(id);
+    this.known.delete(id);
+    if (this.asked?.id === id) this.asked = null;
+    if (this.offer?.id === id) this.offer = null;
+    this.showOffer();
   }
 
   private nameOf(id: PlayerId): string {
@@ -291,7 +299,6 @@ export class RideAlong {
     for (const id of known) {
       if (guests.has(id)) continue;
       known.delete(id);
-      if (!room.others.has(id)) continue;
       ctx.audio.playDoor();
       ctx.toast(`${this.nameOf(id)} got out.`, 2);
     }

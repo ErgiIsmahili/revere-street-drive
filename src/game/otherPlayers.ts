@@ -120,7 +120,7 @@ class Others implements OtherPlayers {
   public update(dt: number): void {
     const { ctx, stage, views, leaving, cars } = this;
     ctx.room.move(ownPose(ctx));
-    if (!stage || (views.size === 0 && leaving.size === 0 && this.saying <= 0 && !stage.glimmer.busy)) return;
+    if (!stage || (views.size === 0 && leaving.size === 0 && this.guests.size === 0 && this.saying <= 0 && !stage.glimmer.busy)) return;
 
     const { car, camera } = ctx;
     const { length, width } = CAR_SPECS[car.getModelId()].body;

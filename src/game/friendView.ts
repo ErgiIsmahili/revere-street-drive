@@ -200,7 +200,7 @@ export class FriendView {
       this.wearing = this.looks;
     }
     // Kept while they drive, so that they are there at once when they get out
-    if (pose) this.foot?.update(dt, pose, far, want);
+    if (pose) this.foot?.update(dt, pose, far, want, stage.ctx.sports.basketball.match?.opponent.id === friend.id);
     else this.foot?.hide(dt);
   }
 

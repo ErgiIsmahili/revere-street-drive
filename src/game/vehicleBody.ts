@@ -149,7 +149,11 @@ export class VehicleBody {
       await Promise.resolve(); // lets one that was here already say so
       if (near && !here) void this.showStandIn(() => here);
       const model = await this.loan.model;
-      if (model) return this.show(model, () => false);
+      if (model) {
+        await this.show(model, () => false);
+        this.dropStandIn();
+        return;
+      }
     }
     await this.showStandIn(() => false);
   }
@@ -158,6 +162,11 @@ export class VehicleBody {
     this.standIn ??= borrowStandIn(this.vehicle.id);
     const model = await this.standIn.model;
     if (model && !late()) await this.show(model, late);
+  }
+
+  private dropStandIn(): void {
+    this.standIn?.giveBack();
+    this.standIn = null;
   }
 
   private async show(model: LoadedGLB, late: () => boolean): Promise<void> {
@@ -273,6 +282,6 @@ export class VehicleBody {
     this.dropDetail();
     await this.busy;
     this.loan?.giveBack();
-    this.standIn?.giveBack();
+    this.dropStandIn();
   }
 }
