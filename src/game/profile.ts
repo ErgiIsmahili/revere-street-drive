@@ -76,7 +76,7 @@ export function readProfile(from: unknown): Profile {
   if (Array.isArray(p.owned)) for (const car of p.owned) if (vehicleInfo(car)) known.add(car);
   const owned = VEHICLES.map((v) => v.id).filter((car) => known.has(car));
   const car = p.vehicle && owned.includes(p.vehicle.car) ? p.vehicle.car : STARTERS[0];
-  const paint = typeof p.vehicle?.paint === 'number' && p.vehicle.paint >= 0 && p.vehicle.paint <= 0xffffff ? p.vehicle.paint : null;
+  const paint = Number.isInteger(p.vehicle?.paint) && p.vehicle!.paint! >= 0 && p.vehicle!.paint! <= 0xffffff ? p.vehicle!.paint : null;
   const s = p.spot;
   const spot = s && [s.x, s.z, s.heading].every((n) => Number.isFinite(n)) ? { x: s.x, z: s.z, heading: s.heading } : null;
   return {
@@ -140,8 +140,9 @@ export class ProfileStore {
     if (sum > 0) this.set({ ...this.profile, cash: whole(this.profile.cash + sum) }, ['cash'], { amount: sum, why });
   }
 
-  /** Takes the money and says true, or changes nothing and says false when there is not enough. */
+  /** Takes the money and says true, or changes nothing and says false when there is not enough, or when it is no amount at all. */
   public spend(amount: number, why: MoneyReason): boolean {
+    if (!Number.isFinite(amount) || amount < 0) return false;
     const sum = whole(amount);
     if (sum > this.profile.cash) return false;
     if (sum > 0) this.set({ ...this.profile, cash: this.profile.cash - sum }, ['cash'], { amount: -sum, why });
