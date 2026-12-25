@@ -12,7 +12,7 @@ import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, I
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { addDriveway } from './revereGround';
 import { SCHOOLYARD_MOUTHS } from './playgrounds';
-import { DEPTH, Lot, Pt, Row, STALL, WALK, cellKey, hash, insideRings, lotAt, put, readLots } from './lotData';
+import { DEPTH, Lot, Pt, Row, STALL, Strip, StripKind, WALK, cellKey, hash, insideRings, lotAt, put, readLots, stripAt } from './lotData';
 import { breathe } from './startup';
 
 /** Height of the paving above the ground, and of curbs and walks above that. */
@@ -41,7 +41,8 @@ export function lotRise(x: number, z: number): number | null {
     const deep = dx * w.n[0] + dz * w.n[1];
     if (along >= 0 && along <= len && deep >= -0.3 && deep <= WALK) return PAVE + CURB;
   }
-  return lotAt(x, z) ? PAVE : null;
+  const lot = lotAt(x, z);
+  return lot ? PAVE + (stripAt(lot, x, z, 0, true) ? CURB : 0) : null;
 }
 
 // ---------------------------------------------------------------- shapes
@@ -240,6 +241,44 @@ function island(isle: Lot['islands'][number], lot: Lot, curbs: Buf, beds: Buf): 
   }
 }
 
+/** A long bed between two rows with curbs all round, a footpath between two such beds, or lines painted across or along. */
+function strip({ a, b, half, kind }: Strip, lot: Lot, curbs: Buf, beds: Buf, paint: Buf): void {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [u, v]: Pt[] = [[(b[0] - a[0]) / len, (b[1] - a[1]) / len], [-(b[1] - a[1]) / len, (b[0] - a[0]) / len]];
+  const at = (s: number, off: number): Pt => [a[0] + u[0] * s + v[0] * off, a[1] + u[1] * s + v[1] * off];
+  const parts = Math.max(1, Math.ceil(len / 4));
+  const lay = (buf: Buf, s0: number, s1: number, o0: number, o1: number, rise: number, color: number[]) => {
+    const corner = (s: number, off: number) => vertex(buf, ...at(s, off), rise, UP, [off - o0, s], color);
+    flat(buf, corner(s0, o0), corner(s1, o0), corner(s1, o1), corner(s0, o1));
+  };
+  if (kind === StripKind.Drive) {
+    for (let i = 0; i < parts; i++) for (const off of [-0.17, 0.07]) lay(paint, (len * i) / parts, (len * (i + 1)) / parts, off, off + 0.1, PAVE + 0.012, [lot.wear, 5 / 8, lot.seed]);
+    return;
+  }
+  if (kind === StripKind.Crossing) {
+    for (let off = -half; off < half - 0.3; off += 1.1) lay(paint, 0, len, off, off + 0.5, PAVE + 0.012, [lot.wear, 3 / 8, lot.seed]);
+    return;
+  }
+  const path = kind === StripKind.Path;
+  const rim = path ? 0 : 0.16;
+  for (let i = 0; i < parts; i++) {
+    const [s, t] = [rim + ((len - 2 * rim) * i) / parts, rim + ((len - 2 * rim) * (i + 1)) / parts];
+    if (path) lay(curbs, s, t, -half, half, PAVE + CURB, [lot.wear * 0.4, 1, lot.seed]);
+    // Heaped up a little along the middle
+    else for (const side of [-1, 1]) {
+      const c = [lot.wear, 0, kind === StripKind.Grass ? 0.9 : 0];
+      const corner = (d: number, off: number, rise: number) => vertex(beds, ...at(d, off * side), PAVE + CURB + rise, UP, [0, 0], c);
+      flat(beds, corner(s, 0, 0.07), corner(t, 0, 0.07), corner(t, half - rim, -0.02), corner(s, half - rim, -0.02));
+    }
+  }
+  if (path) return;
+  const inner = [at(rim, rim - half), at(len - rim, rim - half), at(len - rim, half - rim), at(rim, half - rim)];
+  const outer = [at(0, -half), at(len, -half), at(len, half), at(0, half)];
+  const away = (i: number): Pt => [(outer[i][0] - inner[i][0]) / rim, (outer[i][1] - inner[i][1]) / rim];
+  const sides: Pt[] = [[-v[0], -v[1]], u, v, [-u[0], -u[1]]];
+  sides.forEach((n, i) => raised(curbs, inner[i], inner[(i + 1) % 4], away(i), away((i + 1) % 4), n, rim, [lot.wear, 0, lot.seed], 0));
+}
+
 /** Fills a small gap in the paving, where the map shows something growing, with a planting bed. */
 function bedInside(lot: Lot, ringAt: number, beds: Buf): void {
   const ring = lot.rings[ringAt];
@@ -349,7 +388,7 @@ const PAINT_LOOK = /* glsl */ `
     float paint = 0.0;
     vec3 tint = vec3(0.70, 0.71, 0.70);
     float line = BAR(abs(x - floor(x + 0.5)) * ${STALL.toFixed(2)}, 0.052, pxx) * step(0.0, y) * step(y, ${DEPTH.toFixed(2)});
-    if (what < 0.5 || what > 3.5) {
+    if (what < 0.5 || (what > 3.5 && what < 4.5)) {
       paint = line;
       if (seed > 0.45) paint = max(paint, BAR(abs(y - 0.05), 0.05, py));
       if (seed < 0.16) tint = vec3(0.72, 0.55, 0.13);
@@ -372,6 +411,7 @@ const PAINT_LOOK = /* glsl */ `
       tint = vec3(0.12, 0.30, 0.64);
     } else {
       paint = 1.0;
+      if (what > 4.5) tint = vec3(0.72, 0.55, 0.13);
     }
     // Paint wears through where tires cross it
     float worn = lnoise(w * 5.5) * 0.55 + lnoise(w * 21.0) * 0.45;
@@ -530,6 +570,7 @@ export async function buildRevereLots(
       if (i > 0) bedInside(lot, i, beds);
     }
     for (const isle of lot.islands) if (!collider.touches(isle.x, isle.z, 0.8)) island(isle, lot, curbs, beds);
+    for (const s of lot.strips) strip(s, lot, curbs, beds, paint);
 
     const total = lot.rows.reduce((n, r) => n + r.count, 0);
     // The middles of the storefront walks: people park, and accessible spaces are painted, near these
@@ -556,7 +597,7 @@ export async function buildRevereLots(
       const kinds: number[] = [];
       for (let s = 0; s < row.count; s++) {
         const [x, z] = seat(s + 0.5, DEPTH / 2);
-        const blocked = collider.touches(x, z, 2.1) || roadGrid.minCurbClearance(x, z) < 2.2;
+        const blocked = collider.touches(x, z, 2.1) || roadGrid.minCurbClearance(x, z) < 2.2 || stripAt(lot, x, z, 2) !== undefined;
         const fromEnd = accessible?.row === row ? (accessible.first ? s : row.count - 1 - s) : 9;
         kinds.push(blocked ? -1 : fromEnd < 3 ? (fromEnd === 1 ? 2 : 1) : shop && rowAt % 5 === 2 && s === Math.floor(row.count / 2) ? 4 : 0);
       }
@@ -604,7 +645,7 @@ export async function buildRevereLots(
           const [gx, gz] = [Math.floor(x / 34), Math.floor(z / 34)];
           let crowded = false;
           for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) crowded ||= (poleAt.get(`${gx + i},${gz + j}`) ?? []).some((p) => Math.hypot(p[0] - x, p[1] - z) < 34);
-          if (crowded || roadGrid.minCurbClearance(x, z) < 2.5 || collider.touches(x, z, 1.5)) continue;
+          if (crowded || roadGrid.minCurbClearance(x, z) < 2.5 || collider.touches(x, z, 1.5) || stripAt(lot, x, z, 0.6)) continue;
           poleAt.set(`${gx},${gz}`, [...(poleAt.get(`${gx},${gz}`) ?? []), [x, z]]);
           poles.push({ x, y: getTerrainHeight(x, z) + PAVE - 0.05, z, ry: Math.atan2(row.v[0], row.v[1]) });
         }

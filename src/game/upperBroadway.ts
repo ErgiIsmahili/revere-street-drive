@@ -10,7 +10,7 @@ import { brickTexture, finishTex, makeCanvas, put, signTexture, slateTexture, st
 import { edge, face, facing, lid, outlineFrame, outward, pane, type EdgeWall, type V2 } from './outlineWalls';
 
 /** Glass front of a lit shop: shelves and shapes behind dark glass. */
-function shopTexture(glow: boolean): THREE.Texture {
+export function shopTexture(glow: boolean): THREE.Texture {
   const [c, g] = makeCanvas(256, 160);
   g.fillStyle = glow ? '#3a3024' : '#262e36';
   g.fillRect(0, 0, 256, 160);

@@ -82,6 +82,7 @@ import { buildCrossings } from './crossings';
 import { buildOakIslandCrossing, onCommuterTracks } from './railCrossing';
 import { onStadium } from './stadiumField';
 import { onPromenade } from './beachPavilions';
+import { NORTHGATE_TREES, isNorthgateRow, northgateWalls, onNorthgate } from './northgate';
 import { buildHealthCenter } from './healthCenter';
 import {
   BuiltBasketballCourt,
@@ -5304,7 +5305,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
-  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r), isInsidePlayground);
+  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r) || onNorthgate(x, z, r), isInsidePlayground);
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 
@@ -5336,17 +5337,19 @@ export async function buildRevereWorld(
       );
     }
 
+    // The covered walk along the shops of Northgate is open, only the walls behind it are solid
+    const pts = isNorthgateRow(b) ? northgateWalls(b) : b.p;
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
     let maxZ = -Infinity;
-    for (const p of b.p) {
+    for (const p of pts) {
       if (p[0] < minX) minX = p[0];
       if (p[0] > maxX) maxX = p[0];
       if (p[1] < minZ) minZ = p[1];
       if (p[1] > maxZ) maxZ = p[1];
     }
-    collider.add({ minX, maxX, minZ, maxZ, pts: b.p, addr: b.n || b.ad });
+    collider.add({ minX, maxX, minZ, maxZ, pts, addr: b.n || b.ad });
   }
 
   const interiorGlowUniform = { value: 0.55 };
@@ -5785,7 +5788,7 @@ export async function buildRevereWorld(
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
   await breathe();
-  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z)), ...SCHOOLYARD_TREES, ...courtyardTrees()];
+  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z)), ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES];
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;

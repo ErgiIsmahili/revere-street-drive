@@ -1677,70 +1677,6 @@ function createStorefrontGlassMaterial(
   return mat;
 }
 
-function createNorthgatePylonTexture(): THREE.CanvasTexture {
-  const key = 'northgate_pylon_v1';
-  const cached = signTexCache.get(key);
-  if (cached) return cached;
-
-  const W = 384;
-  const H = 512;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-
-  ctx.fillStyle = '#f3f5f8';
-  ctx.fillRect(0, 0, W, H);
-
-  // Iconic green Northgate scalloped top crown (from actual 339 Squire Rd photo!)
-  ctx.fillStyle = '#2e7d54';
-  ctx.fillRect(0, 0, W, 118);
-  ctx.fillStyle = '#1b5e3c';
-  ctx.fillRect(0, 108, W, 12);
-
-  // Classic bold red NORTHGATE header band
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(14, 24, W - 28, 76);
-  ctx.strokeStyle = '#c8102e';
-  ctx.lineWidth = 5;
-  ctx.strokeRect(14, 24, W - 28, 76);
-  ctx.fillStyle = '#c8102e';
-  ctx.font = '900 46px Impact, "Arial Black", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('NORTHGATE', W * 0.5, 64);
-
-  // White tenant directory board underneath
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(16, 134, W - 32, 356);
-
-  const tenants: [string, string][] = [
-    ['Burlington', '#b91c1c'],
-    ['CVS pharmacy', '#cc0000'],
-    ['petco', '#0056a4'],
-    ['Bank of America', '#012169'],
-    ['MARKET BASKET', '#d91f26'],
-    ['TACO BELL · McDONALD’S', '#4b1e73'],
-  ];
-  tenants.forEach(([name, col], idx) => {
-    const y = 172 + idx * 54;
-    ctx.fillStyle = col;
-    ctx.font = idx === 0 ? '900 34px Georgia, serif' : '900 24px sans-serif';
-    ctx.fillText(name, W * 0.5, y);
-    if (idx < tenants.length - 1) {
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillRect(36, y + 26, W - 72, 2);
-    }
-  });
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  signTexCache.set(key, tex);
-  return tex;
-}
-
 function createBrandSignTexture(label: string, style: BrandStyle): THREE.CanvasTexture {
   const key = `${label}|${style.bg}|${style.accent}|${style.logo ?? ''}`;
   const cached = signTexCache.get(key);
@@ -2894,29 +2830,6 @@ function buildBespokeCompanyBuilding(
     addLocalSign(g, 0, wallH + 0.5, -D * 0.5 - 0.42, Math.PI, W + 0.35, 0.88, 'Bank of America', style);
     addLocalSign(g, W * 0.5 + 0.42, wallH + 0.5, 0, Math.PI / 2, D + 0.25, 0.84, 'Bank of America', style);
     addLocalSign(g, -W * 0.5 - 0.42, wallH + 0.5, 0, -Math.PI / 2, D + 0.25, 0.84, 'Bank of America', style);
-
-    // Iconic NORTHGATE Shopping Center Pylon Sign right next to the Northgate BofA ATM booth!
-    if (b.ob[0] < -1400 && b.ob[1] < -780) {
-      const pylonG = new THREE.Group();
-      pylonG.position.set(-W * 0.5 - 4.4, 0, -D * 0.5 - 2.2);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 9.5, 10), trimWhiteMat);
-      pole.position.y = 4.75;
-      pole.castShadow = true;
-      const signTex = createNorthgatePylonTexture();
-      const board = new THREE.Mesh(
-        new THREE.BoxGeometry(4.4, 5.8, 0.55),
-        new THREE.MeshStandardMaterial({ color: 0x2e7d54, roughness: 0.5 })
-      );
-      board.position.y = 7.4;
-      board.castShadow = true;
-      const faceA = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 5.6), new THREE.MeshBasicMaterial({ map: signTex }));
-      faceA.position.set(0, 7.4, 0.29);
-      const faceB = faceA.clone();
-      faceB.position.z = -0.29;
-      faceB.rotation.y = Math.PI;
-      pylonG.add(pole, board, faceA, faceB);
-      g.add(pylonG);
-    }
 
     parent.add(g);
     return;
