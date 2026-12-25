@@ -9,6 +9,7 @@ A 100% free, zero-API-call 3D coastal driving game set in **Revere, Massachusett
 - **3,931 real Revere buildings** enriched from MassGIS assessor records (`STORIES`, `STYLE`, `SITE_ADDR`) and 2023 aerial orthophotos (real sampled roof colors & exact oriented gable roof axes).
 - Authentic New England architecture: 3-tier Revere Triple-Decker porches & bay windows, Colonial & Cape Cod gable roofs with dormers and brick chimneys, Broadway/Shirley Ave brick storefronts with awnings & 43 real backlit business signs, beachfront balcony towers, Revere Beach arched pavilions, MBTA Blue Line stations, traffic lights, and 26 living AI traffic vehicles.
 - **A loading screen that is Revere:** the map lights up, the camera drops onto Shawmut Street, and the street builds itself into the running game. It comes in day, sunset and night, matched to where the sun is over Revere right now, and the game starts at that time of day. It keeps moving however busy the page is, and paces itself to how long loading took last time (`public/loading/film.js`; try `?time=day`, `?time=sunset` or `?time=night`).
+- **You are somebody:** a new player picks one of 17 people and a name on Shawmut Street, next to the car, in the game itself (`src/game/characterScreen.ts`, `characterStage.ts`). Everyone else carries on where they left off, in the vehicle they were in. The save stays on the device; "Me" on the phone changes the character, moves the save to another device with a link, or starts over.
 - **Zero external APIs, zero billing, works offline.**
 
 ## Controls
@@ -26,6 +27,7 @@ GitHub runs these on every push (`.github/workflows/checks.yml`):
 - `npm run verify:houses`: draws all 11,800 or so buildings with the game's own code and fails if a wall, porch, stair, fence or roof edge of any of them is in the street. Add `--list` to see the ones closest to it. After changing a street or how houses are drawn, run `npm run fit:houses` first: it works out again how each building near a street fits (`src/data/streetRoom.json`).
 - `npm run verify:gps`: over 200 trips driven by a driver who only does what the GPS says. Every one has to arrive. It also types into the search (`src/game/gpsSearch.ts`) and checks what comes up first. `python3 scripts/play-gps.py` then uses it in the built game.
 - `npm run verify:autopilot`: lets the autopilot drive about 90 trips among traffic, lights and stop signs (`--all` for 200).
+- `npm run verify:saves`: reads whole, old, damaged and made-up saves, sends them through the link that moves them to another device, and checks names, money and where a player starts.
 - `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the race, the train, night) and fails on any script or shader error. A second job does the same in Safari's engine, which every browser on an iPhone uses.
 
 Slower ones run when the commit message asks:

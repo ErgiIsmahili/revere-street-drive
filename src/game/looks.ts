@@ -1,7 +1,8 @@
 import type * as THREE from 'three';
 import type { LookChoice } from '../net/protocol';
+import { assetManager } from './assetManager';
 import { RiggedHumanActor } from './humanCharacter';
-import { PEOPLE, type PersonId, type PersonLook } from './people';
+import { PEOPLE, loadPerson, personMaterial, type PersonId, type PersonLook } from './people';
 
 /** The people a player can be. */
 export interface Character {
@@ -75,4 +76,32 @@ export function makeActor(look: LookChoice, standIn?: THREE.Object3D): RiggedHum
     return actor;
   }
   return new RiggedHumanActor(who.female ? 'female' : 'male', who.height, { jerseyHex: look.shirt }, standIn, who.person);
+}
+
+/** Who to load for somebody in everyday clothes. */
+function streetClothes(look: LookChoice): PersonId {
+  const { person } = characterOf(look);
+  return person === 'hooper' ? 'hooper_street' : person;
+}
+
+/** The same person as makeActor(), in everyday clothes only and loaded ahead of everything else, to be looked at up close. */
+export function closeUpActor(look: LookChoice): RiggedHumanActor {
+  const who = characterOf(look);
+  const person = streetClothes(look);
+  void loadPerson(person, true);
+  return new RiggedHumanActor(who.female ? 'female' : 'male', who.height, { jerseyHex: look.shirt }, undefined, person);
+}
+
+/** What closeUpActor() wears, to change only the color of a shirt. Null while that person is not loaded. */
+export function clothesOf(look: LookChoice): THREE.MeshStandardMaterial | null {
+  const person = streetClothes(look);
+  const mesh = assetManager.getCached(`person_${person}`)?.scene.getObjectByProperty('isSkinnedMesh', true) as THREE.SkinnedMesh | undefined;
+  return mesh ? personMaterial(person, mesh.material as THREE.MeshStandardMaterial, { shirt: look.shirt }) : null;
+}
+
+/** A small picture of somebody from the chest up, 240 x 300 with nothing behind them. Made by scripts/people/portraits.py. */
+export function portraitOf(look: LookChoice): string {
+  const { person, shirts } = characterOf(look);
+  const dyed = look.shirt && shirts.indexOf(look.shirt) > 0 ? `-${look.shirt.slice(1)}` : '';
+  return `./models/people/portraits/${person}${dyed}.webp`;
 }

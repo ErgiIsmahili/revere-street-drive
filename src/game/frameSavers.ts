@@ -239,6 +239,16 @@ export class ShaderWarmUp {
     }
   }
 
+  /** Gets one thing ready that is about to come into view, without holding up the game. */
+  public async prepare(thing: THREE.Object3D): Promise<void> {
+    const parts: THREE.Mesh[] = [];
+    thing.traverse((object) => (object as THREE.Mesh).isMesh && parts.push(object as THREE.Mesh));
+    await this.asDrawn(parts, (batch) => this.renderer.compileAsync(batch, this.camera, this.scene));
+    for (const { material } of parts) {
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) this.renderer.initTexture(value);
+    }
+  }
+
   private nearestFirst(): void {
     const here = this.camera.position;
     const spot = new THREE.Vector3();
