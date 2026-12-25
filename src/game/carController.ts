@@ -462,8 +462,6 @@ export class CarController {
     this.body = new THREE.Group();
     this.frontWheelPivots = [];
     this.wheelMeshes = [];
-    this.pedalCrank = null;
-    this.pedals = [];
   }
 
   /** Switches cars. A `streetCar` drives like the given model but looks like the car found on the street. */

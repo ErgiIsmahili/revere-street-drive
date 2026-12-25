@@ -1,10 +1,10 @@
 import { snapToNearestRoad } from '../data/revereCity';
-import { STARTERS, vehicleInfo } from '../data/vehicles';
+import { STARTERS, vehicleInfo, type VehicleInfo } from '../data/vehicles';
 import { CAR_SPECS, type CarModelId } from './carController';
 import type { GameContext } from './context';
 import { h } from './dom';
 import { hasGarageFile, loadGarageCar } from './garageCars';
-import { GaragePage, type Step } from './garagePage';
+import { GaragePage, type Step, calm } from './garagePage';
 import { isShortcut } from './inputManager';
 import type { PhoneApp } from './phone';
 import { isLightMode } from './phoneMode';
@@ -25,6 +25,8 @@ const SETTLE_MS = 450;
 const JOY_MS = 1700;
 /** On foot, the vehicle is brought to the player when it stands further away than this (m). */
 const NEAR = 30;
+/** Seconds after a payment before saying what it is enough for. The payment itself comes first. */
+const NEWS_AFTER = 4.5;
 
 /** Players who asked their browser to save data only download what they drive. */
 function savesData(): boolean {
@@ -45,11 +47,10 @@ export interface Garage {
 export function mountGarage(
   ctx: GameContext,
   settings: PhoneApp,
-  /** Told when something comes within reach of the player's money, and when they have seen it. */
+  /** Told when the player has enough money for something new, and when they have seen it. */
   onNews: (news: boolean) => void
 ): Garage {
   const { car, profile } = ctx;
-  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   let opened = false;
   let shown = vehicleInfo(profile.me.vehicle.car)!;
   let paint: number | null = null;
@@ -62,7 +63,10 @@ export function mountGarage(
   let settled = 0;
   /** Cash at the last visit. What costs more than that and can be paid now is news. */
   let seen = profile.me.cash;
-  let before = oldPick(readChoice(OLD_CAR));
+  let news: VehicleInfo | null = null;
+  let newsIn = 0;
+  /** What they drove when everything was free, until they have been told. */
+  let formerCar = oldPick(readChoice(OLD_CAR));
 
   const render = (): void => {
     page.render({ shown, paint, step, borrowed: car.onLoan() });
@@ -107,7 +111,7 @@ export function mountGarage(
     shown = vehicleInfo(id)!;
     paint = profile.paintOf(id);
     room?.clear(id);
-    page.turnTo(id, paint, calm.matches ? 0 : from);
+    page.turnTo(id, paint, from);
     place();
     to('look');
     window.clearTimeout(rest);
@@ -139,7 +143,7 @@ export function mountGarage(
       to('busy');
       const here = await fetched(id);
       if (gone(id)) return;
-      if (!here) return sorry('Could not load it. Check your connection.');
+      if (!here) return sorry("Couldn't load it. Check your connection.");
       const late = ctx.whyStay();
       if (late) return sorry(late);
       await car.pickCar(id, profile.paintOf(id) ?? undefined);
@@ -157,7 +161,7 @@ export function mountGarage(
       to('busy');
       const here = await fetched(id);
       if (gone(id)) return;
-      if (!here) return sorry('Could not load it, so you have not paid. Try again.');
+      if (!here) return sorry("Couldn't load it, so you haven't paid. Try again.");
     }
     if (!pay(profile, id, paint)) return to('look');
     ctx.audio.playWin();
@@ -234,8 +238,8 @@ export function mountGarage(
 
     // The page first, so that the tap is answered at once. The room takes a moment
     const flat = isLightMode() || savesData();
-    page.open(before ? `Everyone starts with the ${vehicleInfo(STARTERS[0])!.name} now. Your ${before.name} is waiting right here.` : '', flat);
-    shown = before ?? newlyAffordable(profile.me, seen) ?? vehicleInfo(profile.me.vehicle.car)!;
+    page.open(formerCar ? `Everyone starts with the ${vehicleInfo(STARTERS[0])!.name} now. Your ${formerCar.name} is waiting right here.` : '', flat);
+    shown = formerCar ?? news ?? vehicleInfo(profile.me.vehicle.car)!;
     does = '';
     look(shown.id);
     visited();
@@ -290,19 +294,22 @@ export function mountGarage(
   });
   document.getElementById('btn-settings')!.addEventListener('click', open);
 
-  const tell = (news: boolean): void => {
+  const tell = (what: VehicleInfo | null): void => {
+    if (what === news) return;
+    news = what;
+    newsIn = news ? NEWS_AFTER : 0;
     app.badge(news ? '!' : null);
-    onNews(news);
+    onNews(news !== null);
   };
   const visited = (): void => {
     seen = profile.me.cash;
-    tell(false);
+    tell(null);
   };
   const forgetOldPick = (): void => {
-    before = null;
+    formerCar = null;
     for (const key of [OLD_CAR, OLD_PAINT]) if (readChoice(key)) saveChoice(key, '');
   };
-  if (!before) forgetOldPick();
+  if (!formerCar) forgetOldPick();
 
   /** Keeps the car on the street in the color it was given, and in step with a save from another device. */
   const follow = (): void => {
@@ -315,7 +322,7 @@ export function mountGarage(
   profile.on(({ changed }) => {
     if (changed.has('vehicle')) follow();
     if (!changed.has('cash') && !changed.has('owned') && !changed.has('paints')) return;
-    if (!opened) tell(newlyAffordable(profile.me, seen) !== null);
+    if (!opened) tell(newlyAffordable(profile.me, seen));
     else if (step === 'look') render();
   });
 
@@ -323,6 +330,8 @@ export function mountGarage(
     open,
     update: (dt) => {
       page.purse.update(dt);
+      // Not in the middle of a game at a court
+      if (newsIn > 0 && !document.body.classList.contains('on-court') && (newsIn -= dt) <= 0) ctx.toast(`You have enough for the ${news!.name} now.`, 4);
       if (!opened) return;
       room?.update(dt, calm.matches);
       swipe.update(dt);

@@ -280,7 +280,7 @@ check('the shelf shows what is theirs first, and everything once', () => {
 });
 check('how many rides that is', () => {
   const me = player().me;
-  const usual = MONEY.ride.start + MONEY.ride.perKm * 1.5;
+  const usual = MONEY.ride.start + MONEY.ride.perKm * G.USUAL_TRIP;
   assert.equal(G.ridesFor(me, 1), 1);
   assert.equal(G.ridesFor(me, usual * 4), 4);
   assert.equal(G.ridesFor({ ...me, rides: { count: 10, earned: 5000 } }, 1500), 3, 'their own average, once there is one');

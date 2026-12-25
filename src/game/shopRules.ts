@@ -26,7 +26,7 @@ export function fareWords({ fare }: VehicleInfo): string {
 export const seatWords = ({ seats }: VehicleInfo): string => (seats === 1 ? '1 seat' : `${seats} seats`);
 
 /** A usual trip, for telling how many rides something costs (km). */
-const USUAL_TRIP = 1.5;
+export const USUAL_TRIP = 1.7;
 
 /** About how many rides away an amount is: going by the player's own, once there are a few, and by a usual trip until then. */
 export function ridesFor(me: Readonly<Profile>, amount: number): number {
@@ -94,7 +94,7 @@ export function askWords(me: Readonly<Profile>, car: VehicleInfo, paint: number 
   const price = car.price + (paint === null ? 0 : MONEY.paint);
   return {
     question: `Buy the ${car.name} for ${dollars(price)}?`,
-    after: `${paint === null ? '' : `In ${paintName(paint)}. `}You will have ${dollars(me.cash - price)} left.`,
+    after: `${paint === null ? '' : `In ${paintName(paint)}. `}You'll have ${dollars(me.cash - price)} left.`,
   };
 }
 

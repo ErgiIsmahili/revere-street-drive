@@ -115,6 +115,68 @@ def play_courts(page: Page, name: str) -> None:
     page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); }")
 
 
+def visit_garage(page: Page, name: str) -> None:
+    """Looks at every vehicle in the Garage, paints one, buys one and drives it. Starts in a car off the street."""
+
+    def tap(selector: str) -> None:
+        page.evaluate("s => document.querySelector(s).click()", selector)
+
+    def look_at(car: str) -> None:
+        tap(f"#car-picker [data-car={car}]")
+        page.wait_for_function("id => document.querySelector('#garage.real #car-picker .on')?.dataset.car === id", arg=car)
+
+    def button() -> str:
+        page.wait_for_timeout(600)  # it does nothing for a moment after it has changed, so that double taps are safe
+        return page.locator("#garage-go").text_content() or ""
+
+    def player() -> dict[str, Any]:
+        return page.evaluate("() => { const { profile, car } = __revereBench.game(); return { ...profile.me, drives: car.getModelId(), borrowed: car.onLoan() }; }")
+
+    # Models download when they are looked at, and only then
+    fetched = "() => performance.getEntriesByType('resource').map(e => e.name).filter(n => /garage\\/\\w+\\.glb|ferrari\\.glb/.test(n)).map(n => n.split('/').pop())"
+    check(page.evaluate(fetched) == ["camry.glb"], "only the starting car was downloaded", str(page.evaluate(fetched)))
+    before = player()
+    tap("#btn-settings")
+    check(button() == "Drive" and before["borrowed"], "a car off the street is not in the Garage, their own is")
+    cars = page.evaluate("() => [...document.querySelectorAll('#car-picker [data-car]')].map(el => el.dataset.car)")
+    check(cars[: len(before["owned"])] == before["owned"], "their own come first", str(cars[:3]))
+    box = page.locator(".garage-stage").bounding_box()
+    for car in cars:
+        look_at(car)
+        frames(page, 5)
+        img = picture(page, f"{name}-garage-{car}")
+        mean = ImageStat.Stat(img.crop((box["x"], box["y"], box["x"] + box["width"], box["y"] + box["height"])).convert("L"))
+        check(mean.stddev[0] > 12, f"{car} stands in the Garage", f"brightness {mean.mean[0]:.0f}, contrast {mean.stddev[0]:.0f}")
+    dear = cars[-1]
+    check("to go" in button() and page.locator("#garage-go").is_disabled(), "nothing is sold to those without the money", button())
+
+    # Two quick picks: the last one counts, even if the first arrives later
+    page.evaluate("ids => { for (const id of ids) document.querySelector(`#car-picker [data-car=${id}]`).click(); }", [cars[-2], cars[0]])
+    page.wait_for_function("id => document.querySelector('#garage.real #car-picker .on')?.dataset.car === id", arg=cars[0])
+    page.wait_for_timeout(3_000)
+    check(page.evaluate("() => document.querySelector('#car-picker .on').dataset.car") == cars[0], "the last one picked is the one on show")
+    check(page.locator("#car-picker .loading").count() == 0, "nothing is left loading")
+
+    page.evaluate("() => __revereBench.game().profile.earn(5_000_000, 'ride')")
+    tap("#paint-picker [data-color='#141820']")
+    check(player()["cash"] == 5_000_000 and "Paint it" in button(), "trying a color is free", button())
+    tap("#garage-go")
+    painted = player()
+    check(painted["paints"].get(cars[0]) == 0x141820 and painted["cash"] < 5_000_000, "keeping it is paid", str(painted["cash"]))
+
+    look_at(dear)
+    check(button().startswith("Buy for $"), "with the money it can be bought", button())
+    tap("#garage-go")
+    check(button() == "Buy it", "it asks once more", button())
+    tap("#garage-go")
+    page.wait_for_selector("#garage", state="hidden")
+    frames(page, 3)
+    after = player()
+    check(after["drives"] == dear and dear in after["owned"] and not after["borrowed"], "and they drive it away", str(after["drives"]))
+    check(not page.evaluate("() => __revereBench.game().input.held"), "with working pedals")
+    picture(page, f"{name}-bought")
+
+
 def position(page: Page) -> dict[str, Any]:
     return page.evaluate("() => __revereBench.getSnapshot().position")
 
@@ -187,23 +249,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     frames(page, 12)
     page.keyboard.up("ArrowUp")
     picture(page, f"{name}-street-car")
-    # Garage cars download when picked. Until one arrives you keep the car you have.
-    active = "() => document.querySelector('#car-picker .active')?.dataset.car"
-    fetched = "() => performance.getEntriesByType('resource').map(e => e.name).filter(n => /garage\\/\\w+\\.glb|ferrari\\.glb/.test(n)).map(n => n.split('/').pop())"
-    check(page.evaluate(fetched) == ["camry.glb"], "only the starting car was downloaded", str(page.evaluate(fetched)))
-    for car in ("amggt", "mclarenp1", "aventador", "camry", "porsche911", "ferrari458"):
-        page.evaluate("id => document.querySelector(`#car-picker [data-car=${id}]`).click()", car)
-        page.wait_for_function("id => document.querySelector('#car-picker .active')?.dataset.car === id", arg=car)
-        frames(page, 2)
-        picture(page, f"{name}-car-{car}")
-    # Two quick picks: the last one counts, even if the first arrives later
-    page.evaluate("() => { for (const id of ['aventador', 'porsche911']) document.querySelector(`#car-picker [data-car=${id}]`).click(); }")
-    page.wait_for_function("() => document.querySelector('#car-picker .active')?.dataset.car === 'porsche911'")
-    page.wait_for_timeout(4_000)
-    frames(page, 2)
-    now = page.evaluate(active)
-    check(now == "porsche911", "the last car picked is the one you get", str(now))
-    check(page.locator("#car-picker .loading").count() == 0, "nothing is left loading")
+    visit_garage(page, name)
     # Starting a race on foot should put you in the car at the start line
     page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); }")
     frames(page, 2)

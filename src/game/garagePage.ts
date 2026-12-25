@@ -23,6 +23,9 @@ const MOST = {
   seats: Math.max(...VEHICLES.map((v) => v.seats)),
 };
 
+/** Set for players who asked their device for less motion. */
+export const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+
 const hash = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
 
 const thumb = (id: CarModelId): HTMLImageElement =>
@@ -180,12 +183,12 @@ export class GaragePage {
     if (from) this.hello.classList.add('hidden');
     this.root.classList.remove('real');
     const big = thumb(car);
-    if (from) big.animate([{ transform: `translateX(${from * 45}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
+    if (from && !calm.matches) big.animate([{ transform: `translateX(${from * 45}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
     // Pictures frame a car by its length, and a bike a little closer
     const { length, isTwoWheeler } = CAR_SPECS[car].body;
     this.picture.style.setProperty('--meters', (length * (isTwoWheeler ? 1.3 : 1.5)).toFixed(2));
     this.picture.replaceChildren(big);
-    center(this.strip, this.cards.get(car)!, from ? 'smooth' : 'instant');
+    center(this.strip, this.cards.get(car)!, from && !calm.matches ? 'smooth' : 'instant');
     center(this.colors, this.swatches.get(paint) ?? this.swatches.get(null)!, 'instant');
   }
 
@@ -264,11 +267,11 @@ export class GaragePage {
   private renderButton({ shown, paint, step, borrowed }: GarageState): void {
     const { me } = this.profile;
     const { button, line, saved }: Words = offerWords(me, shown, paint);
-    const { question, after } = step === 'sure' ? askWords(me, shown, paint) : { question: 'It is yours', after: `The ${shown.name} is in your Garage for good.` };
+    const { question, after } = step === 'sure' ? askWords(me, shown, paint) : { question: "It's yours", after: `The ${shown.name} is in your Garage for good.` };
     this.question.replaceChildren(...(step === 'sure' || step === 'yours' ? [h('strong', {}, question), h('span', {}, after)] : []));
     this.go.textContent = { look: button, sure: 'Buy it', busy: 'Getting it ready', yours: 'Take it for a drive' }[step];
     this.go.disabled = step === 'busy' || (step === 'look' && saved < 1);
     this.waiting(saved);
-    this.say(step !== 'look' ? '' : line || (shown.id === me.vehicle.car && !borrowed ? 'You are driving this one.' : ''));
+    this.say(step !== 'look' ? '' : line || (shown.id === me.vehicle.car && !borrowed ? "You're driving this one." : ''));
   }
 }
