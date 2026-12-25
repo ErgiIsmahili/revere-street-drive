@@ -47,12 +47,14 @@ export interface RideRequest {
 export interface Streets {
   street(x: number, z: number): StreetSpot | null;
   /** `from` and `to` are the way the car faces as it sets off and as it arrives. */
-  trip(from: { x: number; z: number; heading?: number }, to: GpsPlace): { length: number; from: number; to: number } | null;
+  trip(from: { x: number; z: number; heading: number }, to: { x: number; z: number }): { length: number; from: number; to: number } | null;
 }
 
 /** Meters by road. A whole ride takes two to three minutes. */
 const PICKUP = { least: 90, most: 620 };
 const TRIP = { least: 1000, most: 2350 };
+/** The way there and the trip together. Longer ones drag on when every light is red. */
+const WHOLE = 2700;
 /** Nobody goes far on the back of a motorcycle. */
 const SHORT_TRIP = { least: 600, most: 1500 };
 /** Homes further than this are a long way to go for a pickup (m). */
@@ -76,17 +78,25 @@ export function partySize(room: number, roll: number): number {
 const apart = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class RideRequests {
-  public readonly curbs = new Curbs();
-  private readonly places: RideStop[];
+  private places: RideStop[] | null = null;
   private readonly recent: string[] = [];
 
   constructor(
     private readonly streets: Streets,
     /** Shirt colors a person can wear. */
     private readonly shirts: (person: string) => readonly string[] = () => [],
-    private readonly random: () => number = Math.random
-  ) {
-    this.places = RIDE_PLACES.map((p) => this.stopAt(p)).filter((p) => p !== null);
+    private readonly random: () => number = Math.random,
+    private pullOver: Curbs | null = null
+  ) {}
+
+  /** Where cars can pull over. */
+  public get curbs(): Curbs {
+    return (this.pullOver ??= new Curbs());
+  }
+
+  /** Works out the streets and the places on them. That takes a moment, so better not on the road. */
+  public prepare(): RideStop[] {
+    return (this.places ??= RIDE_PLACES.map((p) => this.stopAt(p)).filter((p) => p !== null));
   }
 
   /** A stop at a known place, or null if no car can pull over there. */
@@ -123,8 +133,9 @@ export class RideRequests {
     if (!to || to.name === from.name) return null;
     const lane = lanePast(from.curb, there.to);
     const way = streets.trip({ x: from.x, z: from.z, heading: lane }, to);
+    if (!way || way.length < trip.least || way.length > trip.most * Math.min(1.5, wider) || there.length + way.length > WHOLE * wider) return null;
     // Not somewhere across a divided road that takes a tour of the city to reach
-    if (!way || way.length < trip.least || way.length > trip.most * Math.min(1.6, wider) || way.length > apart(from, to) * 2.4 * wider) return null;
+    if (way.length > apart(from, to) * 2.4 * wider) return null;
     if (Math.cos(way.from - lane) < 0 && random() < 0.9 / wider) return null;
 
     this.recent.push(from.name, to.name);
@@ -165,7 +176,7 @@ export class RideRequests {
 
   /** One of the places everybody knows. */
   private known(near: { x: number; z: number }, least: number, most: number, tries: number): RideStop | null {
-    const fits = this.places.filter((p) => {
+    const fits = this.prepare().filter((p) => {
       const d = apart(p, near);
       return d > least && d < most && !this.stale(p.name, tries);
     });

@@ -108,7 +108,8 @@ export class RideApp {
     const { shift, ctx } = this;
     const { stage, ride, busy, online } = shift;
     const vehicle = vehicleInfo(ctx.car.getModelId());
-    const room = roomIn(vehicle);
+    const friends = ctx.others.along.passengers.size;
+    const room = roomIn(vehicle, friends);
     const on = ctx.focus().on;
     const who = ride ? partyName(ride.name, ride.party.length) : '';
     const last = ride?.to[ride.to.length - 1];
@@ -125,7 +126,9 @@ export class RideApp {
         : busy
           ? online ? 'Follow the blue line.' : 'You go offline after this ride.'
           : stage === 'looking'
-            ? room === 0 ? `Nobody fits on a ${vehicle?.name.toLowerCase() ?? 'thing like that'}. Take a car.` : on === 'car' ? 'The next request is on its way.' : 'Requests come once you are in the car.'
+            ? room === 0
+              ? friends > 0 ? 'Your friends have all the seats.' : 'Nobody fits on this one. Take a car.'
+              : on === 'car' ? 'The next request is on its way.' : 'Requests come once you are in the car.'
             : 'Go online to get requests.'
     );
     setText(this.main, stage === 'offer' ? `Accept for ${dollars(shift.fare)}` : online ? (busy ? 'Go offline after this ride' : 'Go offline') : busy ? 'Stay online' : 'Go online');

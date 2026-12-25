@@ -520,6 +520,8 @@ export class LotPaths {
   }
 
   private ways(lot: Lot, x: number, z: number, within: number, never?: Never): LotWay[] {
+    // On the street, or right beside it: laying the grid for nothing would hold up the game
+    if (within <= 0) return [];
     const f = this.field(lot);
     const goal = this.standAt(f, x, z, within);
     if (goal < 0) return [];

@@ -400,7 +400,7 @@ export function mountGps(deps: {
       return () => arrivals.delete(hear);
     },
     /** How far it is from one place to another by road, or null without a way there. */
-    trip: (from: { x: number; z: number; heading?: number }, to: GpsPlace): GpsTrip | null => ready().trip(from, to),
+    trip: (from: { x: number; z: number; heading: number }, to: { x: number; z: number }): GpsTrip | null => ready().trip(from, to),
     /** The closest point on a street, and which way it runs. */
     street: (x: number, z: number) => {
       ready();

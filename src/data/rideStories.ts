@@ -78,7 +78,7 @@ export const RIDE_PLACES: readonly RidePlace[] = [
   { name: 'Broadway & Park Ave', at: [-1404, 1050], street: 'Broadway', kind: 'corner' },
   { name: 'Broadway & Beach St', at: [-1571, 1455], street: 'Beach Street', kind: 'corner' },
   { name: 'Beachmont Square', at: [249, 2434], street: 'Winthrop Avenue', kind: 'corner' },
-  { name: 'Crescent Ave', at: [1100, 2899], street: 'Winthrop Parkway', kind: 'corner' },
+  { name: 'Crescent Ave', at: [1070, 2907], street: 'Crescent Avenue', kind: 'corner' },
   { name: 'Washington Ave', at: [-2251, -865], street: 'Malden Street', kind: 'corner' },
   { name: "St. Anthony's", at: [-477, 161], street: 'Revere Street', kind: 'corner' },
   { name: 'The Elks', at: [157, 1309], street: 'Shirley Avenue', kind: 'corner' },
@@ -342,12 +342,13 @@ export const GOODBYE: Lines = {
  */
 export const FIRST_RIDE = {
   rider: { name: 'Ruby', person: 'ped_f3' },
-  from: { name: 'Wonderland', x: 217.6, z: 643.9 },
+  /** North of the station, which saves new players the way around the divided road in front of it. */
+  from: { name: 'Wonderland', x: 314.5, z: 420.2 },
   food: { name: "Kelly's", x: 915.8, z: -386.7, says: 'Roast beef, extra napkins. Now we hurry.' },
   show: { name: 'The show', x: 303.1, z: 1360.3, says: 'You made it. They were on their third drum solo.' },
-  hello: "I'm Ruby. I go on in three and a half minutes.",
+  hello: "I'm Ruby. I go on in four minutes.",
   /** Seconds until then. The clock only counts down to a joke. */
-  showIn: 210,
+  showIn: 240,
   /** What else she says, so many seconds after getting in, and after the food. */
   afterHello: [
     [7, "Kelly's first. I don't sing hungry."],

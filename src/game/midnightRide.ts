@@ -1,17 +1,23 @@
 import '../styles/rides.css';
+import { vehicleInfo } from '../data/vehicles';
+import { CAR_BODIES } from './carModels';
 import type { Feature, GameContext } from './context';
 import type { GpsPlace } from './gpsGuide';
 import { isShortcut, isTyping } from './inputManager';
 import { characterOf } from './looks';
+import { seatsOf } from './measureCar';
 import { Passengers } from './passengers';
 import { curbSide } from './curbs';
 import { RideApp } from './rideApp';
 import { RideCard, midSentence, type Coach } from './rideCard';
 import { RideMark } from './rideMarks';
+import type { Seat } from './rideParty';
 import { RideRequests, type RideStop, type WrittenStop } from './rideRequests';
 import { RideShift, type DriverNow, type GuideStep, type RideGame } from './rideShift';
 
 export interface MidnightRide extends Feature {
+  /** Works out where people can wait. Takes a moment, so call it when nothing is moving. */
+  prepare(): void;
   /** Puts a particular ride on offer, for the tutorial. Resolves when it is paid, or false if it was given up. */
   guide(ride: GuidedRide): Promise<boolean>;
   /** A passenger is waiting or aboard. */
@@ -61,6 +67,19 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     });
   };
 
+  /** Kept for passengers, in the car or on the way to it. Friends sit elsewhere. */
+  let kept: number[] = [];
+  ctx.others.along.otherSeats = () => kept;
+  /** Seats for so many passengers, the front one first, and where one gets into each. */
+  const seats = (people: number): Seat[] => {
+    const id = car.getModelId();
+    const friends = [...ctx.others.along.seats.taken];
+    kept = [];
+    for (let seat = 1; seat < (vehicleInfo(id)?.seats ?? 1) && kept.length < people; seat++) if (!friends.includes(seat)) kept.push(seat);
+    // Everybody in the back gets in by the same door
+    return kept.map((seat) => ({ seat, back: seatsOf(id)?.seats[Math.min(seat, 2)]?.[2] ?? 0.4, side: CAR_BODIES[id].width / 2 + 0.4 }));
+  };
+
   /** Where the GPS was sent last. */
   let going: { place: GpsPlace; stop: GpsPlace } | null = null;
   const game: RideGame = {
@@ -70,6 +89,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     },
     stopGoing: (stop) => going?.stop === stop && gps.place() === going.place && gps.stop(),
     blocked,
+    seats,
     player: () => profile.me.look.person,
     earn: (fare, tip, gift) => {
       profile.earn(fare, gift ? 'tutorial' : 'ride');
@@ -85,11 +105,11 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
   const passengers = new Passengers(ctx);
   const mark = new RideMark(ctx.scene);
 
-  (window as any).__rides = { shift, passengers, mark, requests }; // DEBUG
   let replay = () => {};
   const app = new RideApp(ctx, shift, () => replay());
   const card = new RideCard(shift, () => app.open(), !ctx.touch);
-  ctx.hud.add('cards', 20, card.el);
+  // The lowest of the cards, since on the way it goes beside the Autopilot button
+  ctx.hud.add('cards', 95, card.el);
 
   gps.onArrive((place) => shift.reached(place));
   ctx.onJump(() => shift.jumped());
@@ -99,8 +119,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     else if (e.code === 'KeyX') shift.pass();
   });
 
-  const friends: number[] = [];
-  const now: DriverNow = { on: 'car', x: 0, z: 0, heading: 0, speed: 0, vehicle: '', off: 0, friends, autopilot: false, hands: false, gps: null, engaged: false, drifting: false, wet: false, time: 'day', weather: 'clear' };
+  const now: DriverNow = { on: 'car', x: 0, z: 0, heading: 0, speed: 0, vehicle: '', off: 0, friends: 0, autopilot: false, hands: false, gps: null, engaged: false, drifting: false, wet: false, time: 'day', weather: 'clear' };
   const look = () => {
     const at = ctx.focus();
     const { drive } = ctx.input;
@@ -119,8 +138,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     now.wet = car.inWater;
     now.time = ctx.sky.time;
     now.weather = ctx.sky.weather;
-    friends.length = 0;
-    for (const seat of ctx.others.along.seats.taken) friends.push(seat);
+    now.friends = ctx.others.along.passengers.size;
   };
 
   let marked: RideStop | null = null;
@@ -145,9 +163,6 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     mark.update(elapsed, ctx.camera);
   };
 
-  const seats = () => shift.party?.people.map((p) => p.seat).filter((s) => s > 0) ?? [];
-  ctx.others.along.otherSeats = seats;
-
   const screen = new ScreenOn();
   let locked = false;
 
@@ -166,6 +181,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
 
   return {
     update,
+    prepare: () => void requests.prepare(),
     get busy() {
       return shift.busy;
     },

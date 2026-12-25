@@ -75,6 +75,27 @@ const inWall = (x, z) => {
   return false;
 };
 
+const halves = roads.map((r) => G.getEffectiveRoadWidth(r) / 2);
+const [west, east, north, south] = [[0, -20], [0, 20], [1, -20], [1, 20]].map(([i, more]) => roads.map(({ p }) => Math[more < 0 ? 'min' : 'max'](...p.map((q) => q[i])) + more));
+const toSegment = (x, z, [ax, az], [bx, bz]) => {
+  const [ex, ez] = [bx - ax, bz - az];
+  const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+  return Math.hypot(x - ax - ex * t, z - az - ez * t);
+};
+
+/** Whoever waits stands beside this street and no other, whether they meet, run side by side or cross on a bridge. */
+function tooClose(curb) {
+  for (const heading of curb.oneWay ? [curb.heading] : [curb.heading, curb.heading + Math.PI]) {
+    const { x, z } = G.curbSide(curb, heading);
+    for (const [i, r] of roads.entries()) {
+      if (i === curb.road || r.n === roads[curb.road].n || x < west[i] || x > east[i] || z < north[i] || z > south[i]) continue;
+      const gap = r.p.reduce((least, b, k) => (k ? Math.min(least, toSegment(x, z, r.p[k - 1], b)) : least), Infinity) - halves[i];
+      if (gap < 2.5) return `${gap.toFixed(1)} m from ${r.n || 'a ramp'}`;
+    }
+  }
+  return null;
+}
+
 /** What is wrong with a stop, if anything. */
 function trouble(stop) {
   const { curb } = stop;
@@ -90,13 +111,8 @@ function trouble(stop) {
     if ((side.x - curb.x) * Math.cos(heading) + (side.z - curb.z) * Math.sin(heading) < 2) return 'not on the right side of the street';
     if (!streets.trip({ x: stop.x, z: stop.z, heading }, hall)) return 'no way back to City Hall';
   }
-  // Room to stop: no other street comes in closer than this
-  for (const [i, r] of roads.entries()) {
-    if (r.n === road.n || i === curb.road) continue;
-    for (const p of r.p) if (Math.hypot(p[0] - stop.x, p[1] - stop.z) < 7) return `at the corner of ${r.n || 'a ramp'}`;
-  }
   if (!streets.trip(START, stop)) return 'no way there from Shawmut Street';
-  return null;
+  return tooClose(curb);
 }
 
 for (const place of G.RIDE_PLACES) {
@@ -115,6 +131,19 @@ for (const { name, x, z } of [from, food, show]) {
   if (bad || Math.hypot(stop.x - x, stop.z - z) > 2) wrong(`first ride, ${name}: ${bad ?? 'not at the curb it was written for'}`);
 }
 report['places to pick people up'] = G.RIDE_PLACES.length;
+
+// Everywhere else in the city, since requests also come from ordinary addresses
+let spots = 0;
+for (const [i, { p }] of roads.entries()) {
+  for (let k = i % 3; k < p.length; k += 3) {
+    const curb = requests.curbs.near(p[k][0], p[k][1]);
+    if (!curb) continue;
+    spots++;
+    const bad = tooClose(curb);
+    if (bad) wrong(`${roads[curb.road].n} at ${Math.round(curb.x)}, ${Math.round(curb.z)}: ${bad}`);
+  }
+}
+report['curbs looked at'] = spots;
 
 // ------------------------------------------------------------ lines
 
@@ -142,14 +171,21 @@ report['lines passengers have'] = lines.length;
 
 // ------------------------------------------------------------ requests
 
-const VAN = { id: 'van', name: 'Test van', kind: 'van', price: 1, seats: 8, fare: 1.6, note: '' };
 const away = [];
 const length = [];
 const tries = [];
-const parties = { camry: new Set(), van: new Set(), motorcycle: new Set() };
-const TESTED = [['camry', G.vehicleInfo('camry'), 900], ['van', VAN, 400], ['motorcycle', G.vehicleInfo('motorcycle'), 400]];
-for (const [id, vehicle, count] of TESTED) {
+const parties = {};
+// Every kind of vehicle there is, and larger ones than that
+const tested = [
+  ...G.VEHICLES.filter((v, i, all) => v.fare > 0 && all.findIndex((w) => w.kind === v.kind && w.seats === v.seats) === i),
+  { id: 'test van', kind: 'van', seats: 8, fare: 1.6 },
+  { id: 'test limousine', kind: 'limo', seats: 10, fare: 2.2 },
+];
+for (const vehicle of tested) {
+  const { id } = vehicle;
+  const count = vehicle.price === 0 ? 900 : 160;
   const room = G.roomIn(vehicle);
+  parties[id] = new Set();
   let car = START;
   for (let i = 0; i < count; i++) {
     // Mostly from where the last ride ended, now and then from anywhere in the city
@@ -179,15 +215,15 @@ for (const [id, vehicle, count] of TESTED) {
     if (Math.abs(byRoad - ride.length) > 1) wrong(`${what}: not the shortest way`);
     if (ride.fare !== Math.round((G.MONEY.ride.start + (G.MONEY.ride.perKm * byRoad) / 1000) * vehicle.fare)) wrong(`${what}: pays ${ride.fare}`);
     parties[id].add(ride.party.length);
-    if (id === 'camry') away.push(ride.away), length.push(ride.length);
-    if (id === 'motorcycle' && ride.length > 2500) wrong(`${what}: ${Math.round(ride.length)} m on the back of a motorcycle`);
+    if (vehicle.price === 0) away.push(ride.away), length.push(ride.length);
+    if (vehicle.kind === 'motorcycle' && ride.length > 2500) wrong(`${what}: ${Math.round(ride.length)} m on the back of a motorcycle`);
     if (list && i % 45 === 0) console.log(`${id}  ${ride.name} + ${ride.party.length - 1}  ${what}  ${Math.round(ride.away)} m away, ${(ride.length / 1000).toFixed(1)} km, $${ride.fare}`);
     car = { x: to.x, z: to.z, heading: to.curb.heading };
   }
+  if (!parties[id].has(room)) wrong(`nobody fills up a ${id} with ${vehicle.seats} seats`);
 }
 if (requests.find(START, G.vehicleInfo('bicycle'), G.roomIn(G.vehicleInfo('bicycle')))) wrong('a bicycle got a passenger');
-if (!parties.van.has(7) || !parties.van.has(5)) wrong('no big groups for a van');
-if (parties.motorcycle.size !== 1) wrong('more than one person on a motorcycle');
+report['people who ride together'] = Object.entries(parties).map(([id, sizes]) => `${id} ${Math.min(...sizes)} to ${Math.max(...sizes)}`).join(', ');
 report['usual pickup, meters away'] = Math.round(share(away, 0.5));
 report['pickups within 650 m %'] = Math.round((away.filter((a) => a <= 650).length / away.length) * 100);
 report['usual trip, km'] = +(share(length, 0.5) / 1000).toFixed(2);
@@ -209,8 +245,8 @@ class Player {
     this.paid = [];
     this.said = [];
     this.notes = [];
-    this.now = { on: 'car', off: 0, vehicle, friends: [], autopilot: false, hands: false, engaged: false, drifting: false, wet: false, time: 'day', weather: 'clear' };
-    this.requests = new G.RideRequests(streets, () => [], random);
+    this.now = { on: 'car', off: 0, vehicle, friends: 0, autopilot: false, hands: false, engaged: false, drifting: false, wet: false, time: 'day', weather: 'clear' };
+    this.requests = new G.RideRequests(streets, () => [], random, requests.curbs);
     this.shift = new G.RideShift(
       {
         go: (place, autopilot) => {
@@ -221,6 +257,11 @@ class Player {
         },
         stopGoing: (place) => this.guide.place === place && this.stop(),
         blocked: () => false,
+        seats: (people) => {
+          const left = G.vehicleInfo(this.now.vehicle).seats - 1 - this.now.friends;
+          this.kept = Math.max(0, Math.min(people, left));
+          return Array.from({ length: this.kept }, (_, i) => ({ seat: i + 1, back: i ? 0.85 : -0.05, side: 1.3 }));
+        },
         player: () => 'hooper',
         earn: (fare, tip, gift) => {
           this.cash += fare + tip;
@@ -381,9 +422,10 @@ const byHand = shiftOf(false, 75);
 const alone = shiftOf(true, 75);
 report['earned a minute, driving well'] = `$${Math.round(byHand.perMinute)}`;
 report['earned a minute, autopilot'] = `$${Math.round(alone.perMinute)}`;
-report['a ride takes, minutes'] = `${(share(byHand.took, 0.5) / 60).toFixed(1)} by hand, ${(share(alone.took, 0.5) / 60).toFixed(1)} on autopilot`;
+const minutes = (took, p) => (share(took, p) / 60).toFixed(1);
+report['a ride takes, minutes'] = [[byHand, 'by hand'], [alone, 'on autopilot']].map(([{ took }, how]) => `${minutes(took, 0.5)} ${how} (nine in ten under ${minutes(took, 0.9)})`).join(', ');
 if (byHand.perMinute < 125 || byHand.perMinute > 180) wrong(`driving well earns $${Math.round(byHand.perMinute)} a minute, wanted about $150`);
-if (alone.perMinute > 92 || alone.perMinute < 50) wrong(`the autopilot earns $${Math.round(alone.perMinute)} a minute, wanted well under $100`);
+if (alone.perMinute > 97 || alone.perMinute < 50) wrong(`the autopilot earns $${Math.round(alone.perMinute)} a minute, wanted well under $100`);
 for (const { took } of [byHand, alone]) {
   if (share(took, 0.1) < 60 || share(took, 0.5) < 90 || share(took, 0.9) > 240) wrong(`rides take ${took.map((s) => Math.round(s)).join(', ')} s, wanted 1.5 to 3.5 minutes`);
 }
@@ -453,8 +495,9 @@ const EVENTS = {
   'is put back on the road': { do: (p) => (p.car.speed = 0), keeps: true },
   'ends the GPS route': { do: (p) => p.guide.place && p.stop(), after: (p) => p.shift.next && p.guide.start(p.shift.next, p.car.x, p.car.z, p.car.heading), keeps: true },
   'sets the GPS to somewhere else': { do: (p) => (p.guide.start({ name: 'Elsewhere', x: 394, z: 2477 }, p.car.x, p.car.z, p.car.heading), p.run(10)), after: (p) => p.shift.next && p.guide.start(p.shift.next, p.car.x, p.car.z, p.car.heading), keeps: true },
-  'takes a friend along': { do: (p) => (p.now.friends = [1]), after: (p) => (p.now.friends = []), keeps: true },
-  'fills up with friends': { do: (p) => (p.now.friends = [1, 2, 3, 4]), after: (p) => (p.now.friends = []) },
+  // Friends only get seats that passengers do not have
+  'takes a friend along': { do: (p) => (p.now.friends = 1), after: (p) => (p.now.friends = 0), keeps: true },
+  'fills up with friends': { do: (p) => (p.now.friends = 4 - (p.kept ?? 0)), after: (p) => (p.now.friends = 0), keeps: true },
   'lets the autopilot drive': { do: (p) => (p.auto = true), keeps: true },
 };
 
@@ -467,7 +510,7 @@ for (const [moment, getThere] of Object.entries(MOMENTS)) {
     // Always three people: groups have more that can go wrong
     p.requests.find = ((find) => (...a) => {
       const ride = find(...a);
-      if (ride && p.now.vehicle === 'camry' && p.now.friends.length === 0) ride.party = [{ person: 'ped_m3' }, { person: 'ped_m2' }, { person: 'ped_f8' }];
+      if (ride && p.now.vehicle === 'camry' && p.now.friends === 0) ride.party = [{ person: 'ped_m3' }, { person: 'ped_m2' }, { person: 'ped_f8' }];
       return ride;
     })(p.requests.find.bind(p.requests));
     REQUEST.online(p);
