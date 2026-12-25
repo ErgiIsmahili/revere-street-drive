@@ -32,6 +32,8 @@ jobs:
         run: npm run verify:city
       - name: Driving feel
         run: npm run verify:driving
+      - name: People fit in their vehicles
+        run: npm run verify:riders
       - name: Streets connect
         run: npm run verify:streets
       - name: Houses stay out of the street

@@ -10,6 +10,7 @@
     "start": "node server.js",
     "verify:city": "node scripts/verify-city.mjs",
     "verify:driving": "node scripts/verify-driving.mjs",
+    "verify:riders": "node scripts/verify-riders.mjs",
     "verify:streets": "node scripts/verify-streets.mjs",
     "verify:gps": "node scripts/verify-gps.mjs",
     "verify:houses": "node scripts/verify-houses.mjs",

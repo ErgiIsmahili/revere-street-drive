@@ -12,6 +12,7 @@ import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
+import { type Siren, flashSiren } from './policeCar';
 
 export type { CarModelId } from './carModels';
 
@@ -193,6 +194,8 @@ export class CarController {
   public isBoosting = false;
   public inWater = false;
   public sirenActive = false;
+  /** The brake lights are on. */
+  public isBraking = false;
 
   /** Tilt of the road under the car, in radians. The body tilts on top of that (bodyPivot). */
   public slopePitch = 0;
@@ -222,8 +225,7 @@ export class CarController {
   private brakeLightsMat: THREE.MeshBasicMaterial | null = null;
   private glbBrakeMat: THREE.MeshStandardMaterial | null = null;
   private glbHeadlightMat: THREE.MeshStandardMaterial | null = null;
-  private lightbarBlueMat: THREE.MeshBasicMaterial | null = null;
-  private lightbarRedMat: THREE.MeshBasicMaterial | null = null;
+  private siren: Siren | null = null;
   private sirenLight: THREE.PointLight | null = null;
   private headlightBeams: THREE.Mesh[] = [];
   private underglowMesh: THREE.Mesh | null = null;
@@ -267,10 +269,6 @@ export class CarController {
   /** How far a bicycle's cranks have turned, in radians. */
   public get pedal(): number {
     return this.legs.turned;
-  }
-
-  public get isBraking(): boolean {
-    return this.brakeSmoothed > 0.25;
   }
 
   /** A car found on the street, which looks like this one of the traffic. */
@@ -463,8 +461,7 @@ export class CarController {
     this.underglowMesh = null;
     this.glbBrakeMat = null;
     this.glbHeadlightMat = null;
-    this.lightbarBlueMat = null;
-    this.lightbarRedMat = null;
+    this.siren = null;
     this.sirenLight = null;
     if (id !== 'cruiser') this.sirenActive = false;
 
@@ -573,6 +570,7 @@ export class CarController {
       this.drivetrain = car.crank && car;
       this.glbBrakeMat = car.tail;
       this.glbHeadlightMat = car.head;
+      this.siren = car.siren;
       this.setHeadlightsIntensity(this.nightLevel);
     };
 
@@ -757,53 +755,9 @@ export class CarController {
     }
 
     if (id === 'cruiser') {
-      // Authentic Revere PD black-and-white cruiser livery doors + steel push bumper + roof LED lightbar!
-      const whiteDoorMat = new THREE.MeshPhysicalMaterial({
-        color: 0xf8fafc,
-        roughness: 0.16,
-        metalness: 0.25,
-        clearcoat: 1.0,
-      });
-      const doorPanels = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.56, L * 0.44), whiteDoorMat);
-      doorPanels.position.set(0, 0.72, 0.06);
-      const roofCap = new THREE.Mesh(new THREE.BoxGeometry(W * 0.68, 0.06, L * 0.36), whiteDoorMat);
-      roofCap.position.set(0, built.roofY + 0.01, 0.16);
-
-      // Front steel pursuit push-bumper
-      const bumperBar = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.1, 0.14), trimMat);
-      bumperBar.position.set(0, 0.58, built.frontZ - 0.14);
-      const bLeft = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.18), trimMat);
-      bLeft.position.set(-0.46, 0.54, built.frontZ - 0.1);
-      const bRight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.18), trimMat);
-      bRight.position.set(0.46, 0.54, built.frontZ - 0.1);
-
-      // Roof LED Emergency Lightbar
-      const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.08, 0.28), trimMat);
-      barBase.position.set(0, built.roofY + 0.09, 0.08);
-      this.lightbarBlueMat = new THREE.MeshBasicMaterial({ color: 0x2563eb, toneMapped: false });
-      this.lightbarRedMat = new THREE.MeshBasicMaterial({ color: 0xdc2626, toneMapped: false });
-      const blueLens = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.11, 0.24), this.lightbarBlueMat);
-      blueLens.position.set(-0.32, built.roofY + 0.15, 0.08);
-      const redLens = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.11, 0.24), this.lightbarRedMat);
-      redLens.position.set(0.32, built.roofY + 0.15, 0.08);
-      const centerPod = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.26), chromeMat);
-      centerPod.position.set(0, built.roofY + 0.15, 0.08);
-
       this.sirenLight = new THREE.PointLight(0x3b82f6, 0, 22, 1.8);
-      this.sirenLight.position.set(0, built.roofY + 0.55, 0.08);
-
-      this.bodyPivot.add(
-        doorPanels,
-        roofCap,
-        bumperBar,
-        bLeft,
-        bRight,
-        barBase,
-        blueLens,
-        redLens,
-        centerPod,
-        this.sirenLight
-      );
+      this.sirenLight.position.set(0, 2.2, 0.3);
+      this.bodyPivot.add(this.sirenLight);
     }
 
     // Twin nitro exhaust flames aligned to each model's sculpted chrome sport exhaust tips (skipped on bicycle!)
@@ -1183,15 +1137,17 @@ export class CarController {
     // Suspension roll (or realistic lean INTO turns on motorcycle & bicycle!), pitch & road heave
     let roll = 0;
     let pitch = 0;
+    // Standing still, a two-wheeler rests on the left: on the rider's foot, or on its stand
+    const resting = this.isTwoWheeler() && Math.abs(vFwd) < 0.3 ? 0.075 : 0;
     if (this.isBicycle()) {
-      roll = THREE.MathUtils.clamp(lean * 0.26, -0.28, 0.28);
+      roll = THREE.MathUtils.clamp(-lean * 0.26, -0.28, 0.28) + resting;
       pitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.05);
     } else if (this.isTwoWheeler()) {
-      roll = THREE.MathUtils.clamp(lean * 0.44 + vLat * 0.02, -0.46, 0.46);
+      roll = THREE.MathUtils.clamp(-lean * 0.44 + vLat * 0.02, -0.46, 0.46) + resting;
       const wheelie = this.isBoosting && vFwd > 8 ? 0.16 : 0;
       pitch = THREE.MathUtils.clamp(-accel * 0.0032 + wheelie, -0.09, 0.22);
     } else {
-      roll = THREE.MathUtils.clamp(-vLat * 0.014 - lean * 0.056, -0.125, 0.125);
+      roll = THREE.MathUtils.clamp(-vLat * 0.014 + lean * 0.056, -0.125, 0.125);
       pitch = THREE.MathUtils.clamp(-accel * 0.0030 - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
     }
     this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * expAlpha(10);
@@ -1224,6 +1180,7 @@ export class CarController {
 
     // Vivid LED brake lights + realistic night/braking road tail glow (zero daytime bumper hotspot!)
     const braking = (inputs.backward && vFwd > 0.4) || inputs.handbrake;
+    this.isBraking = braking;
     if (this.brakeLightsMat) {
       this.brakeLightsMat.color.setHex(braking ? 0xff3844 : 0xcc1d28);
     }
@@ -1253,20 +1210,11 @@ export class CarController {
       }
     }
 
-    // Flashing Revere PD Cruiser LED emergency lightbar!
-    if (this.lightbarBlueMat && this.lightbarRedMat && this.sirenLight) {
-      const flashActive = this.sirenActive || this.isBoosting;
-      if (flashActive) {
-        const phase = Math.floor(elapsed * 11) % 2 === 0;
-        this.lightbarBlueMat.color.setRGB(phase ? 0.35 : 0.08, phase ? 1.15 : 0.14, phase ? 3.2 : 0.45);
-        this.lightbarRedMat.color.setRGB(!phase ? 3.2 : 0.45, !phase ? 0.22 : 0.05, !phase ? 0.25 : 0.06);
-        this.sirenLight.color.setHex(phase ? 0x3b82f6 : 0xef4444);
-        this.sirenLight.intensity = 22;
-      } else {
-        this.lightbarBlueMat.color.setHex(0x1d4ed8);
-        this.lightbarRedMat.color.setHex(0x991b1b);
-        this.sirenLight.intensity = 0;
-      }
+    if (this.siren && this.sirenLight) {
+      const on = this.sirenActive || this.isBoosting;
+      const blue = flashSiren(this.siren, on, elapsed);
+      this.sirenLight.color.setHex(blue ? 0x3b82f6 : 0xef4444);
+      this.sirenLight.intensity = on ? 22 : 0;
     }
 
     this.updateSmokeAndSkids(dt, nFwdX, nFwdZ, nRightX, nRightZ);
