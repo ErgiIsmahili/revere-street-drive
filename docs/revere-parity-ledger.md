@@ -339,7 +339,7 @@ with the USGS 1 m lidar height map (public domain), fitted to the ground's own g
 | 1. Beach, Shirley Ave, Wonderland | yes | 0.63 m, 0.05 m |
 | 2. Broadway, Central Revere, Bell Circle | yes | 1.31 m, 0.07 m |
 | 3. Beachmont, Suffolk Downs | yes | 1.77 m, 0.09 m |
-| 4. Point of Pines, Oak Island | no | |
+| 4. Point of Pines, Oak Island | yes | 0.68 m, 0.06 m |
 | 5. West and North Revere | no | |
 
 - The finer ground at bridges and cuts was made again on top of it, so it meets the real ground at its edges.
@@ -354,6 +354,8 @@ with the USGS 1 m lidar height map (public domain), fitted to the ground's own g
   than it is (the end of John Mooney Road, by about 6 m).
 - Kept as it was: the new streets and buildings at Suffolk Downs, which are younger than the height map (it still shows the racetrack
   and piles of dirt), and a band under the raised Revere Beach Parkway by the Blue Line, whose bank has finer real ground of its own.
+- The General Edwards Bridge starts from its real banks, which climb to about 5.7 m, and only the bridge itself rises from there (to
+  about 10.7 m; that height is a stand-in, because the height map leaves bridges out).
 - A region eases into the old ground of the next over about 90 m. Hills across a border come along whole.
 
 ---

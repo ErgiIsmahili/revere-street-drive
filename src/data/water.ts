@@ -69,8 +69,10 @@ export interface Bridge {
   half: number;
   /** How much higher the middle is than the land at its ends. */
   rise: number;
+  /** Height of the deck at `a` and `b` where its banks are real ground that climbs to it. Then only the bridge itself rises. */
+  ends: [number, number] | null;
 }
-export const BRIDGES: Bridge[] = file.bridges.map(([rail, ax, az, bx, bz, half, rise]) => ({ rail: rail === 1, a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10, rise: (rise ?? 0) / 10 }));
+export const BRIDGES: Bridge[] = (file.bridges as number[][]).map(([rail, ax, az, bx, bz, half, rise, ya, yb]) => ({ rail: rail === 1, a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10, rise: (rise ?? 0) / 10, ends: ya === undefined ? null : [ya / 100, yb / 100] }));
 
 export const DOCKS: { a: Pt; b: Pt; width: number }[] = file.docks.map(([ax, az, bx, bz, w]) => ({ a: [ax / 10, az / 10], b: [bx / 10, bz / 10], width: w / 10 }));
 
