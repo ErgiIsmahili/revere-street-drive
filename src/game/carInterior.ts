@@ -11,13 +11,22 @@ import type { Cabin, CarSeats, Point } from '../data/seats';
 /** Name of the node that turns with the steering. Its own Z axis points at the driver. */
 export const STEERING_WHEEL = 'steering_wheel';
 
-const SEAT = 0x46494e;
-const SEAT_MIDDLE = 0x5d6066;
-const PLASTIC = 0x1d1f22;
-const PLASTIC_LIGHT = 0x292b2f;
 const CARPET = 0x131416;
 const METAL = 0x565a60;
 const LEATHER = 0x17181a;
+
+/** The colors of one interior. */
+interface Trim {
+  seat: number;
+  seatMiddle: number;
+  plastic: number;
+  plasticLight: number;
+}
+
+function trimOf({ upholstery }: Cabin): Trim {
+  const mix = (black: number): number => new THREE.Color(upholstery).lerp(new THREE.Color(LEATHER), black).getHex();
+  return { seat: mix(0.25), seatMiddle: upholstery, plastic: mix(0.72), plasticLight: mix(0.45) };
+}
 
 type V = THREE.Vector3;
 const v = (x: number, y: number, z: number): V => new THREE.Vector3(x, y, z);
@@ -107,8 +116,11 @@ function pad(shapes: Shapes, x: number, slices: Slice[], front: (i: number) => V
   shapes.skin(rows, (px) => (Math.abs(px - x) < wide * 0.6 ? middle : hex), true);
 }
 
-/** A seat for one, or a bench with `wide` as half its width. */
-function seat(shapes: Shapes, hips: Point, lean: number, floor: number, wide: number, bench: readonly number[] | null): void {
+/**
+ * A seat for one, or a bench with `wide` as half its width. The backrests end below the shoulders and the headrests
+ * at the neck, so that people are seen from behind the car.
+ */
+function seat(shapes: Shapes, hips: Point, lean: number, floor: number, wide: number, bench: readonly number[] | null, trim: Trim): void {
   const [x, y, z] = hips;
   const up = v(0, Math.cos(lean), Math.sin(lean));
   const ahead = v(0, Math.sin(lean), -Math.cos(lean));
@@ -118,29 +130,30 @@ function seat(shapes: Shapes, hips: Point, lean: number, floor: number, wide: nu
     z: z + up.z * along - ahead.z * behind,
   });
   const sides = bench ? 0.012 : 0.04;
-  const top = bench ? 0.48 : 0.52;
+  const top = bench ? 0.44 : 0.47;
   const tall = (part: number, w: number, thick: number, s = sides): Slice => ({ ...back(top * part, 0.115 + thick), wide: wide * w, thick, sides: s });
   pad(
     shapes, x,
-    [tall(-0.12, 0.86, 0.045), tall(-0.06, 0.95, 0.07), tall(0.1, 1, 0.075), tall(0.4, 1, 0.07), tall(0.7, 0.98, 0.06), tall(0.88, bench ? 0.97 : 0.86, 0.05, sides * 0.4), tall(0.97, bench ? 0.95 : 0.7, 0.04, 0), tall(1, bench ? 0.92 : 0.6, 0.025, 0)],
-    () => ahead, SEAT, SEAT_MIDDLE
+    [tall(-0.12, 0.86, 0.045), tall(-0.06, 0.95, 0.07), tall(0.1, 1, 0.075), tall(0.4, 1, 0.07), tall(0.68, bench ? 0.98 : 0.94, 0.06), tall(0.87, bench ? 0.97 : 0.78, 0.05, sides * 0.4), tall(0.97, bench ? 0.95 : 0.6, 0.038, 0), tall(1, bench ? 0.92 : 0.5, 0.024, 0)],
+    () => ahead, trim.seat, trim.seatMiddle
   );
   const base = y - 0.165;
   const flat = (from: number, high: number, w: number, thick: number, s = sides): Slice => ({ y: base + high, z: z + from, wide: wide * w, thick, sides: s });
   pad(
     shapes, x,
     [flat(0.13, 0, 0.9, 0.045), flat(0.08, 0, 0.98, 0.065), flat(-0.1, 0.005, 1, 0.07), flat(-0.26, 0.02, 1, 0.07), flat(-0.38, 0.035, 0.98, 0.06, sides * 0.5), flat(-0.43, 0.035, 0.94, 0.04, 0)],
-    () => v(0, 1, 0), SEAT, SEAT_MIDDLE
+    () => v(0, 1, 0), trim.seat, trim.seatMiddle
   );
-  shapes.box([wide * 1.6, Math.max(0.04, base - 0.05 - floor), 0.42], [x, (floor + base - 0.05) / 2, z - 0.13], PLASTIC);
+  shapes.box([wide * 1.6, Math.max(0.04, base - 0.05 - floor), 0.42], [x, (floor + base - 0.05) / 2, z - 0.13], trim.plastic);
   for (const at of bench ?? [x]) {
-    const w = bench ? 0.115 : 0.125;
-    const high = top + (bench ? 0.07 : 0.08);
+    // Pushed down in the back, and on two posts in front
+    const high = top + (bench ? 0.045 : 0.1);
+    const w = 0.115;
     const rest = (along: number, size: number, thick: number): Slice => ({ ...back(high + along, 0.135), wide: w * size, thick });
-    pad(shapes, at, [rest(-0.062, 0.75, 0.018), rest(-0.05, 0.95, 0.034), rest(0, 1, 0.042), rest(0.048, 0.92, 0.034), rest(0.064, 0.7, 0.016)], () => ahead, SEAT);
-    for (const s of [-0.05, 0.05]) {
-      const post = back(top + 0.01, 0.14);
-      shapes.box([0.012, 0.05, 0.012], [at + s, post.y, post.z], METAL, lean);
+    pad(shapes, at, [rest(-0.036, 0.8, 0.014), rest(-0.026, 0.96, 0.026), rest(0, 1, 0.032), rest(0.026, 0.92, 0.026), rest(0.036, 0.76, 0.013)], () => ahead, trim.seat);
+    for (const s of [-0.062, 0.062]) {
+      const post = back(top + 0.035, 0.14);
+      shapes.box([0.012, 0.09, 0.012], [at + s, post.y, post.z], METAL, lean);
     }
   }
 }
@@ -156,72 +169,75 @@ function sideAt({ sides }: Cabin, z: number): number {
   return sides[sides.length - 1][1];
 }
 
-function dashboard(shapes: Shapes, cabin: Cabin, wheelX: number): void {
-  const { front, dash, dashTop: top, floor } = cabin;
+function dashboard(shapes: Shapes, cabin: Cabin, wheelX: number, trim: Trim): void {
+  const { front, cowl = front, dash, dashTop: top, floor } = cabin;
   const high = top - floor;
-  // From under the windshield over the edge and down to where the feet go
-  const profile: [z: number, y: number][] = [
-    [front, top - 0.03], [dash - 0.2, top + 0.004], [dash - 0.05, top], [dash - 0.012, top - 0.012], [dash, top - 0.04],
+  // From under the windshield over the edge and down to where the feet go. It is bowed like the windshield above it,
+  // most of all where they meet
+  const profile: [z: number, y: number, bow?: number][] = [
+    [cowl, top - 0.02, 0.24], [Math.max(front, cowl + 0.1), top, 0.14], [dash - 0.2, top + 0.004], [dash - 0.05, top], [dash - 0.012, top - 0.012], [dash, top - 0.04],
     [dash - 0.004, top - 0.1], [dash - 0.03, top - high * 0.24], [dash - 0.09, top - high * 0.36], [dash - 0.2, top - high * 0.47],
     [Math.min(front + 0.08, dash - 0.24), top - high * 0.52], [front, floor + 0.06], [front, floor],
   ];
   const rows: V[][] = [];
   for (let i = 0; i <= 12; i++) {
     const across = i / 6 - 1;
-    // Bowed, like the windshield above it
-    rows.push(profile.map(([z, y]) => v(across * sideAt(cabin, z), y, z + across ** 4 * 0.05)));
+    rows.push(profile.map(([z, y, bow = 0.05]) => v(across * (sideAt(cabin, z) - bow * 0.3), y, z + across ** 4 * bow)));
   }
-  shapes.skin(rows, (_x, y) => (y > top - 0.05 ? PLASTIC : y > top - high * 0.3 ? PLASTIC_LIGHT : CARPET));
+  shapes.skin(rows, (_x, y) => (y > top - high * 0.3 ? trim.plasticLight : CARPET));
   // The hood over the dials
   pad(
     shapes, wheelX,
     [-0.17, -0.12, -0.04, 0.005, 0.02].map((dz, i) => ({ y: top - 0.006, z: dash + dz, wide: [0.13, 0.16, 0.175, 0.17, 0.15][i], thick: [0.02, 0.05, 0.062, 0.058, 0.045][i] })),
-    () => v(0, 1, 0), PLASTIC
+    () => v(0, 1, 0), trim.plastic
   );
   shapes.box([0.29, 0.17, 0.018], [0, top - 0.01, dash + 0.014], LEATHER, -12 * RAD);
 }
 
-function doorsAndFloor(shapes: Shapes, cabin: Cabin, elbow: number): void {
-  const { front, rear, floor, sill } = cabin;
+/** How much closer together the walls are at the floor. Wheels and air ducts are behind them there. */
+const NARROWER = 0.1;
+
+function doorsAndFloor(shapes: Shapes, cabin: Cabin, elbow: number, trim: Trim): void {
+  const { front, dash, rear, floor, sill } = cabin;
   const steps = 9;
   for (const side of [-1, 1]) {
     const rows: V[][] = [];
     for (let i = 0; i <= steps; i++) {
-      const z = THREE.MathUtils.lerp(front, rear, i / steps);
+      const z = THREE.MathUtils.lerp(front + 0.12, rear, i / steps);
       const x = sideAt(cabin, z);
       // An armrest under the window, but not in the footwells
       const rest = 0.055 * Math.sin((i / steps) * Math.PI) ** 0.6;
       const row: [number, number][] = [
-        [x + 0.06, sill + 0.005], [x + 0.012, sill], [x, sill - 0.03], [x - 0.012, (sill + elbow) / 2 + 0.03], [x - 0.02, elbow + 0.035],
-        [x - 0.015 - rest, elbow + 0.012], [x - 0.018 - rest, elbow - 0.02], [x - 0.02, elbow - 0.055], [x - 0.02, (elbow + floor) / 2], [x, floor],
+        [x + 0.04, sill], [x + 0.012, sill - 0.004], [x, sill - 0.03], [x - 0.012, (sill + elbow) / 2 + 0.03], [x - 0.02, elbow + 0.035],
+        [x - 0.015 - rest, elbow + 0.012], [x - 0.018 - rest, elbow - 0.02], [x - 0.03, elbow - 0.055], [x - NARROWER * 0.8, (elbow + floor) / 2], [x - NARROWER, floor],
       ];
       rows.push(row.map(([px, y]) => v(px * side, y, z)));
     }
     if (side < 0) rows.reverse();
-    shapes.skin(rows, (_x, y) => (y > sill - 0.05 ? PLASTIC : Math.abs(y - elbow) < 0.045 ? PLASTIC_LIGHT : LEATHER));
+    shapes.skin(rows, (_x, y, z) => (y > sill - 0.05 ? trim.plasticLight : z < dash || y < elbow - 0.045 ? CARPET : y < elbow + 0.045 ? trim.seat : trim.plastic));
   }
   const rows: V[][] = [];
   for (const z of [rear, (front + rear) / 2, front]) {
-    const x = sideAt(cabin, z);
-    const row: [number, number][] = [[-x - 0.03, 0], [-0.17, 0], [-0.12, 0.13], [0.12, 0.13], [0.17, 0], [x + 0.03, 0]];
+    const x = sideAt(cabin, z) - NARROWER;
+    const row: [number, number][] = [[-x, 0], [-0.17, 0], [-0.12, 0.13], [0.12, 0.13], [0.17, 0], [x, 0]];
     rows.push(row.map(([px, y]) => v(px, floor + y, z)));
   }
   shapes.skin(rows, CARPET);
 }
 
-function shelfAndWall(shapes: Shapes, cabin: Cabin): void {
+function shelfAndWall(shapes: Shapes, cabin: Cabin, trim: Trim): void {
   const { rear, floor, shelf } = cabin;
   const x = sideAt(cabin, rear) + 0.02;
   const top = shelf ? shelf[2] : cabin.sill + 0.12;
   // Narrower toward the top, as every car is
-  const wall = [[x, floor], [x, cabin.sill], [x - Math.max(0, top - cabin.sill) * 1.3, top]] as const;
+  const wall = [[x - NARROWER, floor], [x - NARROWER, cabin.sill - 0.25], [x, cabin.sill], [x - Math.max(0, top - cabin.sill) * 1.3, top]] as const;
   shapes.skin(wall.map(([w, y]) => [v(-w, y, rear), v(w, y, rear)]), CARPET);
   if (!shelf) return;
   const [from, to, y0, y1] = shelf;
-  shapes.skin([[v(-x, y0, from), v(x, y0, from)], [v(-x * 0.92, y1, to), v(x * 0.92, y1, to)]], CARPET);
+  shapes.skin([[v(-x, y0, from), v(x, y0, from)], [v(-x * 0.92, y1, to), v(x * 0.92, y1, to)]], trim.plasticLight);
 }
 
-function consoleBetween(shapes: Shapes, cabin: Cabin, hips: Point): void {
+function consoleBetween(shapes: Shapes, cabin: Cabin, hips: Point, trim: Trim): void {
   const y = hips[1] - 0.06;
   const from = cabin.dash - 0.06;
   const to = hips[2] + 0.22;
@@ -231,19 +247,19 @@ function consoleBetween(shapes: Shapes, cabin: Cabin, hips: Point): void {
   const middle = hips[2] - 0.16;
   shapes.skin(
     [row(to + 0.01, cabin.floor + 0.05, 0.085), row(to, y + 0.05, 0.085), row(middle + 0.02, y + 0.06, 0.09), row(middle, y - 0.02, 0.1), row(from + 0.16, y + 0.02, 0.11), row(from, cabin.dashTop - 0.2, 0.13)],
-    (_x, high) => (high > y + 0.035 ? LEATHER : PLASTIC)
+    (_x, high) => (high > y + 0.035 ? trim.seat : trim.plastic)
   );
   // Gear lever
   shapes.box([0.045, 0.07, 0.05], [0, y + 0.03, middle - 0.1], METAL, 0.2);
 }
 
-function steeringWheel({ wheel }: CarSeats, material: THREE.Material): THREE.Object3D {
+function steeringWheel({ wheel }: CarSeats, material: THREE.Material, trim: Trim): THREE.Object3D {
   const shapes = new Shapes();
   const r = wheel.radius;
   shapes.add(new THREE.TorusGeometry(r, 0.0155, 10, 40), LEATHER);
   for (const angle of [8, 172, 270]) {
     const spoke = new THREE.BoxGeometry(r * 0.78, angle === 270 ? 0.05 : 0.034, 0.012).translate(r * 0.58, 0, -0.012);
-    shapes.add(spoke.rotateZ(angle * RAD), angle === 270 ? METAL : PLASTIC_LIGHT);
+    shapes.add(spoke.rotateZ(angle * RAD), angle === 270 ? METAL : trim.plastic);
   }
   shapes.add(new THREE.SphereGeometry(0.066, 16, 10).scale(1, 0.82, 0.36).translate(0, 0, -0.012), LEATHER);
   const node = new THREE.Group();
@@ -322,20 +338,21 @@ export function furnish(car: CarSeats): THREE.Group {
   const { cabin, seats, wheel } = car;
   if (!cabin) return inside;
   const shapes = new Shapes();
+  const trim = trimOf(cabin);
   const [front, rear] = car.lean;
-  for (const at of seats.slice(0, 2)) seat(shapes, at, front * RAD, cabin.floor, 0.255, null);
+  for (const at of seats.slice(0, 2)) seat(shapes, at, front * RAD, cabin.floor, 0.255, null, trim);
   const benches = new Map<number, number[]>();
   for (const [x, , z] of seats.slice(2)) benches.set(z, [...(benches.get(z) ?? []), x]);
-  for (const [z, row] of benches) seat(shapes, [0, seats[2][1], z], rear * RAD, cabin.floor, Math.max(...row) + 0.27, row);
-  dashboard(shapes, cabin, wheel.at[0]);
-  doorsAndFloor(shapes, cabin, seats[0][1] + 0.13);
-  shelfAndWall(shapes, cabin);
-  consoleBetween(shapes, cabin, seats[0]);
+  for (const [z, row] of benches) seat(shapes, [0, seats[2][1], z], rear * RAD, cabin.floor, Math.max(...row) + 0.27, row, trim);
+  dashboard(shapes, cabin, wheel.at[0], trim);
+  doorsAndFloor(shapes, cabin, seats[0][1] + 0.13, trim);
+  shelfAndWall(shapes, cabin, trim);
+  consoleBetween(shapes, cabin, seats[0], trim);
   const material = new THREE.MeshStandardMaterial({ name: 'cabin_int', vertexColors: true, roughness: 0.86, metalness: 0, envMapIntensity: 0.5, side: THREE.DoubleSide });
-  cabinLight(material);
+  cabinLight(material, 1, 1);
   const mesh = new THREE.Mesh(shapes.build(), material);
   mesh.name = 'furniture';
-  inside.add(mesh, steeringWheel(car, material), screens(cabin, wheel.at[0]));
+  inside.add(mesh, steeringWheel(car, material, trim), screens(cabin, wheel.at[0]));
   return inside;
 }
 
@@ -402,11 +419,39 @@ function takeTriangles(mesh: THREE.Mesh, mine: (a: number, b: number, c: number)
   return out;
 }
 
-/**
- * Finds loose parts of a car by the middle of the box around them, on both sides of the car, and takes them out of
- * the mesh they are in.
- */
-export function takeParts(root: THREE.Object3D, material: string, middles: readonly Point[]): THREE.Mesh[] {
+/** A piece of a mesh that hangs together, and the box around it in the car's space. */
+interface LoosePart {
+  box: THREE.Box3;
+  points: number;
+}
+type Choice = (parts: LoosePart[]) => LoosePart[];
+
+/** The part whose box has its middle here, on both sides of the car. The largest, if several share a middle. */
+export function around(...middles: readonly Point[]): Choice {
+  const p = new THREE.Vector3();
+  return (parts) =>
+    middles.flatMap(([x, y, z]) =>
+      (x === 0 ? [1] : [1, -1]).flatMap((side) => {
+        let best: LoosePart[] = [];
+        let [near, most] = [0.045, 0];
+        for (const part of parts) {
+          part.box.getCenter(p);
+          const off = Math.hypot(p.x - x * side, p.y - y, p.z - z);
+          if (off < near - 0.008 || (off < near + 0.008 && part.points > most)) [best, near, most] = [[part], off, part.points];
+        }
+        return best;
+      })
+    );
+}
+
+/** Every part that is completely inside a box as wide as the cabin, from one corner to the other. */
+export function between([y0, z0]: readonly [number, number], [y1, z1]: readonly [number, number]): Choice {
+  const room = new THREE.Box3(v(-0.73, y0, z0), v(0.73, y1, z1));
+  return (parts) => parts.filter((part) => room.containsBox(part.box));
+}
+
+/** Takes loose parts of a car out of the mesh they are in. */
+export function takeParts(root: THREE.Object3D, material: string, choose: Choice): THREE.Mesh[] {
   root.updateMatrixWorld(true);
   const intoCar = root.matrixWorld.clone().invert();
   const found: THREE.Mesh[] = [];
@@ -428,38 +473,25 @@ export function takeParts(root: THREE.Object3D, material: string, middles: reado
       part[first(index[i])] = first(index[i + 1]);
       part[first(index[i + 1])] = first(index[i + 2]);
     }
-    const boxes = new Map<number, { box: THREE.Box3; points: number }>();
+    const parts = new Map<number, LoosePart>();
     const place = intoCar.clone().multiply(mesh.matrixWorld);
     const p = new THREE.Vector3();
     for (let i = 0; i < at.count; i++) {
-      const root_ = first(i);
-      let entry = boxes.get(root_);
-      if (!entry) boxes.set(root_, (entry = { box: new THREE.Box3(), points: 0 }));
+      const id = first(i);
+      let entry = parts.get(id);
+      if (!entry) parts.set(id, (entry = { box: new THREE.Box3(), points: 0 }));
       entry.box.expandByPoint(p.fromBufferAttribute(at, i).applyMatrix4(place));
       entry.points++;
     }
-    const wanted = new Set<number>();
-    for (const [x, y, z] of middles) {
-      for (const side of x === 0 ? [1] : [1, -1]) {
-        // The nearest one, and the largest of those that share a middle
-        let best: number | null = null;
-        let [near, most] = [0.045, 0];
-        for (const [id, { box, points }] of boxes) {
-          box.getCenter(p);
-          const off = Math.hypot(p.x - x * side, p.y - y, p.z - z);
-          if (off < near - 0.008 || (off < near + 0.008 && points > most)) [best, near, most] = [id, off, points];
-        }
-        if (best !== null) wanted.add(best);
-      }
-    }
-    const mine = takeTriangles(mesh, (a) => wanted.has(first(a)));
+    const picked = new Set(choose([...parts.values()]));
+    const mine = takeTriangles(mesh, (a) => picked.has(parts.get(first(a))!));
     if (!mine) continue;
-    const pane = new THREE.Mesh(mine, mesh.material);
-    pane.position.copy(mesh.position);
-    pane.quaternion.copy(mesh.quaternion);
-    pane.scale.copy(mesh.scale);
-    mesh.parent!.add(pane);
-    found.push(pane);
+    const taken = new THREE.Mesh(mine, mesh.material);
+    taken.position.copy(mesh.position);
+    taken.quaternion.copy(mesh.quaternion);
+    taken.scale.copy(mesh.scale);
+    mesh.parent!.add(taken);
+    found.push(taken);
   }
   return found;
 }
@@ -475,7 +507,7 @@ export function windowGlass(): THREE.MeshStandardMaterial {
     roughness: 0.045,
     metalness: 0,
     transparent: true,
-    opacity: 0.4,
+    opacity: 0.3,
     depthWrite: false,
     envMapIntensity: 1.6,
     side: THREE.DoubleSide,
@@ -489,6 +521,12 @@ export function windowGlass(): THREE.MeshStandardMaterial {
       float slant = 1.0 - abs( dot( normal, toEye ) );
       float mirror = 0.05 + 0.95 * slant * slant * slant * slant * slant;
       vec3 shine = totalSpecular;
+      #if NUM_HEMI_LIGHTS > 0
+        // A roof mirrors less than it should, or nobody could be seen through it from behind the car
+        float lid = smoothstep( 0.94, 0.98, abs( dot( normal, hemisphereLights[ 0 ].direction ) ) );
+        mirror *= 1.0 - 0.65 * lid;
+        shine *= 1.0 - 0.65 * lid;
+      #endif
       #if ! defined( USE_ENVMAP ) && NUM_HEMI_LIGHTS > 0
         vec3 bounce = reflect( - toEye, normal );
         float high = dot( bounce, hemisphereLights[ 0 ].direction );
@@ -510,18 +548,21 @@ export function windowGlass(): THREE.MeshStandardMaterial {
 }
 
 /**
- * The faint light of dials and screens on whatever is inside a car, people included. By day it is not there, and
- * at night it is what the driver can be seen by from behind the car.
+ * Some light of its own for whatever is inside a car: from dials and screens at night, and by day what comes in
+ * through the windows. `night` and `day` say how much. People get more of it than the seats, because they are what
+ * one looks for in there.
  */
-export function cabinLight(material: THREE.MeshStandardMaterial): void {
+export function cabinLight(material: THREE.MeshStandardMaterial, night: number, day: number): void {
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
+    shader.uniforms.ownLight = { value: new THREE.Vector2(night, day) };
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 ownLight;').replace(
       '#include <lights_fragment_end>',
       /* glsl */ `#include <lights_fragment_end>
       #if NUM_HEMI_LIGHTS > 0
-        float outdoors = dot( hemisphereLights[ 0 ].skyColor, vec3( 1.0 ) );
+        float daylight = smoothstep( 0.06, 0.2, dot( hemisphereLights[ 0 ].skyColor, vec3( 1.0 ) ) );
         float fromAbove = 0.65 + 0.35 * dot( geometryNormal, hemisphereLights[ 0 ].direction );
-        reflectedLight.indirectDiffuse += ( 1.0 - smoothstep( 0.06, 0.2, outdoors ) ) * fromAbove * vec3( 1.0, 0.86, 0.7 ) * 1.2 * BRDF_Lambert( material.diffuseColor );
+        vec3 own = mix( ownLight.x * vec3( 1.2, 1.03, 0.84 ), ownLight.y * vec3( 1.7, 1.75, 1.8 ), daylight );
+        reflectedLight.indirectDiffuse += fromAbove * own * BRDF_Lambert( material.diffuseColor );
       #endif`
     );
   };

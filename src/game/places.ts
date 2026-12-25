@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BIKE_SEATS, type BikeSeats, type CarSeats, type Point } from '../data/seats';
 import { STEERING_WHEEL } from './carInterior';
-import { seatsOf } from './measureCar';
+import { ABOVE_CUSHION, seatsOf } from './measureCar';
 import type { Spot } from './posture';
 import type { Ride } from './riders';
 
@@ -17,9 +17,8 @@ export interface Place {
   steer(turn: number, out: number): void;
 }
 
-/** How high the hip joints are above what somebody sits on. */
+/** How high the hip joints are above a saddle. */
 const ABOVE_SADDLE = 0.085;
-const ABOVE_CUSHION = 0.1;
 
 const { degToRad, lerp, clamp } = THREE.MathUtils;
 const _p = new THREE.Vector3();
@@ -83,8 +82,12 @@ function inCar(ride: Ride, seat: number, car: CarSeats): Place | null {
     return { spot, follow: _still, steer: _still };
   }
   feet[1].set(gx, gy, gz);
-  spot.brake.set(gx - 0.12, gy + 0.03, gz + 0.02);
   feet[0].set(2 * hips.x - gx - 0.03, gy - 0.02, gz + 0.02);
+  for (const [side, name] of ['foot_l', 'foot_r'].entries()) {
+    const pedal = body.getObjectByName(name);
+    if (pedal) inCabin(ride, pedal, feet[side].set(0, 0, 0));
+  }
+  spot.brake.copy(feet[1]).add(_p.set(-0.12, 0.03, 0.02));
   spot.other.set(...(car.seats[1] ?? [-hips.x, hips.y, hips.z]));
 
   const lean = degToRad(car.wheel.lean);
