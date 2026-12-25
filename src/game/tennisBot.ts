@@ -44,9 +44,12 @@ const SERVE_S = 0.85;
 
 const { clamp, lerp } = THREE.MathUtils;
 
-/** How good the bot is against somebody with these games behind them, from 0 to 1. Every win makes it a little better. */
+/**
+ * How good the bot is against somebody with these games behind them, from 0 to 1. It gets a little better with every
+ * game they win and worse with every one they lose, so that in the end they win about half of them.
+ */
 export function botLevel({ won, lost }: { won: number; lost: number }): number {
-  return 0.15 + 0.6 * (1 - Math.exp(-Math.max(0, won - lost / 3) / 7));
+  return 0.15 + 0.65 * (1 - Math.exp(-Math.max(0, won - lost) / 8));
 }
 
 /** Stands in until the real person has loaded. */

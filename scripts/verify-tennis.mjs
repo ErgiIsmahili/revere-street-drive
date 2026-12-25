@@ -1,6 +1,7 @@
 /**
  * Plays tennis without a browser: how the ball flies and what counts as in (src/game/tennisBall.ts), who serves and
- * who wins, and hundreds of tiebreaks between two devices over a bad line (src/game/tennisMatch.ts).
+ * who wins, hundreds of tiebreaks between two devices over a bad line (src/game/tennisMatch.ts), and then the whole
+ * game with somebody at the controls (src/game/tennisEngine.ts), who should beat the bot about half the time.
  *
  *   npm run verify:tennis              add -- --matches=2000 for a longer run, --seed=5 to repeat one
  */
@@ -15,14 +16,21 @@ const { buildSync } = createRequire(import.meta.url)('esbuild'); // comes with v
 const tmp = mkdtempSync(join(tmpdir(), 'revere-tennis-'));
 const out = join(tmp, 'tennis.mjs');
 buildSync({
-  stdin: { contents: `export * from './src/game/tennisBall'; export * from './src/game/tennisMatch';`, resolveDir: root, loader: 'ts' },
+  stdin: {
+    contents: `export * from './src/game/tennisBall'; export * from './src/game/tennisMatch'; export * from './src/game/tennisBot'; export * from './src/game/tennisEngine'; export { Group } from 'three';`,
+    resolveDir: root,
+    loader: 'ts',
+  },
   bundle: true,
   format: 'esm',
   platform: 'node',
   outfile: out,
   logLevel: 'error',
 });
-const { Flight, TennisMatch, aimBall, spoilBall, newBall, serverAt, courtAt, winnerOf, BASELINE, SINGLES_LINE, SERVICE_LINE, BALL_RADIUS } =
+// People and their clothes look at the address of the page
+globalThis.window ??= Object.assign(new EventTarget(), { location: { search: '' } });
+globalThis.self ??= globalThis;
+const { Flight, Group, TennisEngine, TennisMatch, aimBall, botLevel, spoilBall, newBall, serverAt, courtAt, winnerOf, BASELINE, SINGLES_LINE, SERVICE_LINE, BALL_RADIUS } =
   await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
 
@@ -383,6 +391,126 @@ for (const [name, trouble] of LINES) {
   const numbers = `${games} tiebreaks, ${balls} balls, ${again} points played again, ${(seconds / games / 60).toFixed(1)} minutes each`;
   check(!wrong.length, `${name}: both agree on every bounce, point and winner`, wrong.length ? `${wrong.length} of ${games}\n       ${wrong.slice(0, 4).join('\n       ')}` : numbers);
   if (trouble.cuts || trouble.sleeps) check(waited > 0, `.and play waits`, waited);
+}
+
+// ------------------------------------------------------------------------------------------------------ the whole game
+/** Somebody at the controls: sees the ball a little late, runs, holds the button, and lets go about when they should. */
+class Thumbs {
+  constructor({ late, off, aims }, r) {
+    Object.assign(this, { late, off, aims, r, shot: null, serve: null });
+  }
+
+  /** A wrong moment, in seconds. Mostly a small one. */
+  miss() {
+    return (this.r() + this.r() + this.r() - 1.5) * 2 * this.off;
+  }
+
+  press(dt, { play, ball, x, z, aimZ, bot }) {
+    const keys = { forward: false, backward: false, left: false, right: false, sprint: false, shoot: false, special: false, jumpBlock: false };
+    if (!play) return keys;
+    if (play.stage === 'serve' && play.server === 'me') {
+      this.serve ??= { from: 0.9, hold: 0.66 + this.miss() };
+      this.serve.from -= dt;
+      keys.shoot = this.serve.from < 0 && this.serve.from > -this.serve.hold;
+      return keys;
+    }
+    this.serve = null;
+    const { shown } = play;
+    if (play.stage !== 'rally' || shown.by !== 'them') return this.run(keys, -10.6 - x, -z, 0.5);
+    if (this.shot?.of !== shown) this.shot = { of: shown, off: this.miss(), aims: this.r() < this.aims, pressed: -1, wait: this.late };
+    const { shot } = this;
+    shot.wait -= dt;
+    if (shot.wait > 0) return keys;
+    const at = shown.flight.meet(Math.max(play.t, shown.flight.openAt), 12, 4, 2.6) ?? play.t;
+    const there = shown.flight.at(at, newBall());
+    if (shot.pressed < 0 && at - play.t < 0.77 + shot.off) shot.pressed = 0;
+    if (shot.pressed < 0) return this.run(keys, -there.x - 0.5 - x, -there.z - Math.sign(-there.z - z || 1) * 0.85 - z, 0.25);
+    shot.pressed += dt;
+    keys.shoot = shot.pressed < 0.54 + shot.off;
+    const open = bot.z > 0 ? 3 : -3;
+    if (shot.aims && Math.abs(open - aimZ) > 0.5) keys[open > aimZ ? 'right' : 'left'] = true;
+    return keys;
+  }
+
+  run(keys, dx, dz, near) {
+    if (Math.abs(dx) > near) keys[dx > 0 ? 'forward' : 'backward'] = true;
+    if (Math.abs(dz) > near) keys[dz > 0 ? 'right' : 'left'] = true;
+    keys.sprint = Math.hypot(dx, dz) > 2.2;
+    return keys;
+  }
+}
+
+/** The engine with stand-ins for what needs a browser. */
+function table(record, angle = 0) {
+  const court = { x: 40, y: 3, z: -20, length: 23.77, width: 10.97, cosA: Math.cos(angle), sinA: Math.sin(angle) };
+  const player = {
+    active: true, x: 0, y: 0, z: 0, heading: 0, speed: 0, height: 1.7,
+    rig: { root: new Group(), rightArmPivot: new Group() },
+    humanActor: { ready: false, canSidestep: false, height: 1.7, attachToRightHand() {}, getHandWorldPosition: () => false },
+    setBasketballSuppressed() {}, setExternalSportsPose() {},
+  };
+  const silent = new Proxy({}, { get: () => () => {} });
+  return { player, court, engine: new TennisEngine(new Group(), [court], player, silent, () => record, { aspect: 0.56 }) };
+}
+
+function gameAgainstBot(skill, record, seed) {
+  const r = dice(seed);
+  Math.random = r;
+  const { engine, player } = table(record);
+  const hands = new Thumbs(skill, r);
+  let won = null;
+  let last = [0, 0];
+  const opponent = { id: null, name: 'Sal', look: { person: 'nobody' } };
+  engine.startMatch({ id: 'x', sport: 'tennis', court: 0, side: seed % 2, target: 7, opponent }, null, { score: (...now) => (last = now), over: (how) => (won = how) });
+  let seconds = 0;
+  for (; won === null && seconds < 1200; seconds += 1 / 40) engine.update(1 / 40, player, hands.press(1 / 40, engine));
+  if (won === null || engine.match) throw new Error(`the match got stuck at ${last}`);
+  return { won, seconds };
+}
+
+console.log('With somebody at the controls');
+const FIRST_TIMER = { late: 0.42, off: 0.2, aims: 0.15 };
+const PRACTICED = { late: 0.26, off: 0.09, aims: 0.7 };
+{
+  const share = (skill, record, games) => {
+    const all = Array.from({ length: games }, (_, i) => gameAgainstBot(skill, record, SEED * 77 + i));
+    const wins = all.filter((g) => g.won).length / games;
+    return [wins, `${Math.round(wins * 100)}% of ${games}, ${(all.reduce((sum, g) => sum + g.seconds, 0) / games / 60).toFixed(1)} minutes each`];
+  };
+  const [first, saidFirst] = share(FIRST_TIMER, { won: 0, lost: 0 }, 14);
+  check(first >= 0.3 && first <= 0.95, 'somebody new wins some of their first matches against the bot', saidFirst);
+  const [later, saidLater] = share(PRACTICED, { won: 26, lost: 10 }, 14);
+  check(later >= 0.2 && later <= 0.8, 'a practiced player wins about half', saidLater);
+  check([0, 3, 10, 40].map((won) => botLevel({ won, lost: 0 })).every((level, i, all) => level <= 1 && (!i || level > all[i - 1])), 'the bot gets better with every win');
+}
+{
+  let wrong = 0;
+  let seconds = 0;
+  for (let game = 0; game < 4; game++) {
+    const r = dice(SEED * 31 + game);
+    Math.random = r;
+    const world = { time: 0, cutUntil: 0, asleep: [0, 0] };
+    const wire = line(r, world, { jitter: 0.2 });
+    const real = performance.now;
+    performance.now = () => world.time * 1000;
+    const sides = [0, 1].map((side) => {
+      const at = { ...table({ won: 0, lost: 0 }, 1.1), hands: new Thumbs(PRACTICED, r), scores: [], won: null };
+      const opponent = { id: 'them', name: 'Dee', look: { person: 'hooper' } };
+      at.engine.startMatch({ id: 'x', sport: 'tennis', court: 0, side, target: 7, opponent }, wire.links[side], { score: (mine, theirs) => at.scores.push(side ? [theirs, mine] : [mine, theirs]), over: (won) => (at.won = won) });
+      return at;
+    });
+    // Both see themselves near and the other one across the net
+    const [a, b] = sides.map(({ player, court }) => (player.x - court.x) * court.cosA + (player.z - court.z) * court.sinA);
+    while (world.time < 1500 && sides.some((s) => s.won === null)) {
+      world.time += 1 / 40;
+      wire.deliver();
+      for (const { engine, player, hands, won } of sides) if (won === null) engine.update(1 / 40, player, hands.press(1 / 40, engine));
+    }
+    performance.now = real;
+    seconds += world.time;
+    if (sides[0].won === null || sides[0].won === sides[1].won || JSON.stringify(sides[0].scores) !== JSON.stringify(sides[1].scores) || !(a <= 0 && b >= 0)) wrong++;
+  }
+  check(wrong === 0, 'two whole games against each other end the same on both', `4 matches, ${(seconds / 4 / 60).toFixed(1)} minutes each`);
 }
 
 console.log(`\nverify:tennis ${failures ? `FAILED: ${failures}` : 'PASSED'}`);

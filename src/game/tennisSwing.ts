@@ -22,7 +22,7 @@ const OVERHEAD_Y = 1.95;
 /** How far up the strings come with both feet on the ground. */
 const REACH_UP = 2.48;
 /** The highest ball anybody can hit, above the base of the court. The same for all, so that nobody wins by being tall. */
-export const HIGHEST_HIT = 2.72;
+export const HIGHEST_HIT = 2.85;
 
 /** One player's stroke. */
 export interface Swing {

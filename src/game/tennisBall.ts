@@ -27,6 +27,8 @@ const SPIN_PULL = 2.15;
 const FENCE = 15.3;
 const FENCE_HEIGHT = 3;
 const MOST_LEGS = 16;
+/** How fast somebody steps up to a ball that they take early (m/s). */
+const STEP_UP = 6;
 
 export type ShotStyle = 'topspin' | 'slice' | 'lob';
 
@@ -78,6 +80,7 @@ export class Flight {
   /** The other player can hit it from `openAt` until `closedAt`, which is 0 for a ball nobody may hit. */
   public readonly openAt: number;
   public readonly closedAt: number;
+  private readonly secondBounceAt: number;
   private readonly legs: Leg[] = [];
 
   /** `serveTo` is 1 for a serve from the right side of the baseline and -1 from the left. 0 for any other shot. */
@@ -174,6 +177,7 @@ export class Flight {
       }
     }
 
+    this.secondBounceAt = this.touches.find((touch) => touch.bounce === 2)?.at ?? Infinity;
     this.ending = ending ?? 'in';
     this.endsAt = endsAt;
     const playable = this.ending === 'in' || (this.ending === 'out' && serveTo === 0);
@@ -207,16 +211,28 @@ export class Flight {
     return out;
   }
 
+  /** When the ball gets to `x` on the other side of the net. */
+  private passes(x: number): number {
+    const { legs } = this;
+    for (let i = 0; i < legs.length; i++) {
+      const { from, x: start, vx } = legs[i];
+      const t = vx > 0 ? from + Math.max(0, x - start) / vx : Infinity;
+      if (i === legs.length - 1 || t < legs[i + 1].from) return t;
+    }
+    return Infinity;
+  }
+
   /**
    * When a player whose strings come through at `x` meets the ball, in seconds after it was hit, or null if they cannot.
    * Looks at most `most` seconds ahead of `from`, and stops just before the ball gets away. A ball that would pass
-   * higher than `reach` is taken while it is still rising, or once it comes down again.
+   * higher than `reach` is taken a few steps earlier, while it is still rising, or once it comes down again.
    */
   public meet(from: number, x: number, most: number, reach: number): number | null {
     const step = 1 / 120;
     const gone = this.ending === 'in' ? this.closedAt : Infinity;
     const until = Math.min(from + most, gone - step);
-    let t = from;
+    // Nothing to look for before the ball gets there, or comes down for the second time
+    let t = from + step * Math.max(0, Math.floor((Math.min(until, this.passes(x), this.secondBounceAt - 0.15) - from) / step));
     for (; t < until; t += step) {
       const now = this.at(t, _meet);
       // A ball that has just bounced may come a little closer, so it can rise off the ankles first
@@ -228,7 +244,9 @@ export class Flight {
     const soonest = Math.min(from + 0.05, Math.max(from, gone - 0.004));
     t = Math.max(t, soonest);
     if (this.at(t, _meet).y <= reach) return t;
-    for (let early = t; early >= soonest; early -= step) if (this.at(early, _meet).y <= reach) return early;
+    for (let early = t; early >= soonest; early -= step) {
+      if (this.at(early, _meet).y <= reach) return x - _meet.x < STEP_UP * (early - from) + 0.3 ? early : null;
+    }
     for (let late = t; late < until && this.at(late, _meet).x < x + 1.2; late += step) if (_meet.y <= reach) return late;
     return null;
   }
