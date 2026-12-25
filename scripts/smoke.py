@@ -413,7 +413,7 @@ def play_story(page: Page, name: str) -> None:
     after = page.evaluate(me)
     check(after["cash"] == before["cash"] + 5000 and "supra" in after["owned"] and "Take the keys" in card(page), "and loses both", card(page))
     tap(page, "Shake hands")
-    check("Toyota Supra: yours" in card(page) and "Cris and Mike want it back" in card(page), "but there is one more game", card(page))
+    check("Toyota Supra: yours" in card(page) and "Cris and Mike want another one" in card(page), "but there is one more game", card(page))
     show(f"{name}-supra-won", picture(page, f"{name}-supra-won"))
     tap(page, "Toyota Supra")
     page.wait_for_function("() => document.querySelector('#garage.real #car-picker .on')?.dataset.car === 'supra'")
