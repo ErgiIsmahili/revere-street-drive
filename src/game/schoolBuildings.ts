@@ -997,9 +997,13 @@ function roundHead(s: Shell, f: Face, o: Opening, wall: Paint, ring: Paint, wide
   s.patch(f, PALE_STONE, [[m - key * 0.17, o.y1 - 0.04], [m + key * 0.17, o.y1 - 0.04], [m + key * 0.27, o.y1 + key], [m - key * 0.27, o.y1 + key]], 0.07);
 }
 
+/** Beds behind the front fence: from and to along the street, then how far they reach. */
+const BEDS: Pt[] = [[-14.2, -2.3], [2.3, 14]];
+const [BED_FROM, BED_TO] = [22.5, 25.65];
+
 function ronan(s: Shell): void {
-  const wall = brick(0x97513b);
-  const ringBrick = brick(0x87432f, 1.2);
+  const wall = brick(0xb26a4a);
+  const ringBrick = brick(0x9c5236, 1.2);
   const slate = brick(0x565a5d, 3.4);
   const stone = PALE_STONE;
   const cream = flat(0xe4ddc6);
@@ -1199,8 +1203,9 @@ function ronan(s: Shell): void {
     s.quad('glass', [[u - 0.56, h(a) + 0.02, a], [u + 0.56, h(a) + 0.02, a], [u + 0.56, h(b) + 0.02, b], [u - 0.56, h(b) + 0.02, b]], [0.25, row, 0.5, row, 0.5, row + 1 / GLASS_ROWS, 0.25, row + 1 / GLASS_ROWS], [1, 1, 1]);
   }
 
-  // ---- walk to the street, with a lamp on each side
-  const land = (p: Pt): number => s.ground(p[0], p[1]) + 0.05;
+  // ---- walk to the street, with a lamp and a planted bed on each side, on top of the paved yard
+  const land = (p: Pt): number => s.ground(p[0], p[1]) + 0.1;
+  for (const [u0, u1] of BEDS) for (let v = BED_FROM; v < BED_TO - 0.1; v += 1.05) s.plate(rect(u0, v, u1, v + 1.05), flat(0x4a3a2c), (p) => land(p) - 0.2, 0.22);
   for (let v = 17.6; v < 26.1; v += 1.06) s.slab([[-1.6, v], [1.6, v], [1.6, v + 1.06], [-1.6, v + 1.06]], CONCRETE, land);
   for (const u of [-2.4, 2.4]) {
     const g = s.ground(u, 19.9);
@@ -1239,6 +1244,17 @@ export function courtyardTrees(): TreeSpot[] {
     trees.map(([u, v, r]) => {
       const [x, z] = schoolToWorld(SCHOOL_SITES[key], u, v);
       return { x, z, r, evergreen: false };
+    })
+  );
+}
+
+/** Shrubs in the beds in front of the Ronan School: x, z and size. */
+export function schoolShrubs(): [number, number, number][] {
+  return BEDS.flatMap(([u0, u1], k) =>
+    Array.from({ length: 14 }, (_, i): [number, number, number] => {
+      const v = i % 2 ? BED_FROM + 0.75 : BED_TO - 0.7;
+      const [x, z] = schoolToWorld(SCHOOL_SITES.ronan, u0 + 0.7 + ((u1 - u0 - 1.4) * i) / 13, v);
+      return [x, z, 0.46 + (((i + k) * 5) % 7) * 0.035];
     })
   );
 }
