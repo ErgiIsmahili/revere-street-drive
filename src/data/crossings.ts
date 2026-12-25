@@ -9,6 +9,8 @@ import burbankParkway from './burbankParkway.json';
 import maldenBridge from './maldenBridge.json';
 import sargentBridge from './sargentBridge.json';
 import hySilBridge from './hySilBridge.json';
+import mountainBridge from './mountainBridge.json';
+import parkBridge from './parkBridge.json';
 
 /**
  * Places where a street crosses over tracks or over another street on a bridge. These are the few places where one spot
@@ -234,6 +236,8 @@ export const CROSSINGS: Crossing[] = [
   makeStrip('malden', maldenBridge, false),
   makeStrip('sargent', sargentBridge, false),
   makeStrip('hy-sil', hySilBridge, false),
+  makeStrip('mountain-avenue', mountainBridge, false),
+  makeStrip('park-avenue', parkBridge, false),
 ];
 CROSSINGS[0].piers = [() => 321];
 export const crossing = (id: string): Crossing => CROSSINGS.find((c) => c.id === id)!;
