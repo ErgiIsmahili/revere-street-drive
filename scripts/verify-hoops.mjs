@@ -516,18 +516,25 @@ console.log('Against a friend, with somebody at the controls on both phones');
 }
 
 // --------------------------------------------------------------------------------------------------- against the bot
-/** A whole game against a bot as good as this record calls for. */
-function againstBot(seed, kind, record, { target = TARGET, level, watch, frames = 60 } = {}) {
+/** Somebody of the story (src/data/kings.ts) as the engine needs them, after they have won this many games. */
+const madeUp = ({ name, looks, height, style, level }, easier = 0) => ({ name, look: looks[0], height, style, level: level - easier });
+
+/** A whole game against a bot as good as this record calls for, or against somebody of the story after `lost` games against them. */
+function againstBot(seed, kind, record, { king = null, lost = 0, watch, frames = 60 } = {}) {
+  const target = king?.target ?? TARGET;
   const r = dice(seed);
   Math.random = r;
   const player = playerOn(court());
   player.record = () => record;
   let over = null;
   let told = [0, 0];
-  const setup = { id: 'm1', sport: 'basketball', court: 0, side: seed & 1, target, opponent: { id: null, name: 'Bot', look: { person: 'ped_m4' }, level } };
+  const who = king ? madeUp(king, lost * king.easier) : { name: 'Bot', look: { person: 'ped_m4' } };
+  const team = king?.team && { mate: madeUp(king.team.mate), partner: madeUp(king.team.partner, lost * king.easier) };
+  const setup = { id: 'm1', sport: 'basketball', court: 0, side: king ? 0 : seed & 1, target, opponent: { id: null, ...who }, team };
   player.startMatch(setup, null, { score: (...score) => (told = score), over: (won) => (over = won) });
   watch?.(player);
   const log = keepLog(player.game);
+  const did = team ? watchTeam(player) : watchShots(player);
   const hands = somebody(player, kind, r);
   const eye = new Eye(player);
   const dt = 1 / frames;
@@ -535,9 +542,63 @@ function againstBot(seed, kind, record, { target = TARGET, level, watch, frames 
   for (; over === null && t < 1200; t += dt) {
     frame(player, hands.keys(dt), dt);
     eye.look(dt);
+    did.look?.();
   }
-  return { won: over, t, told, log, seen: eye.seen, free: player.match === null && walksAround(player) };
+  return { won: over, t, told, log, seen: eye.seen, did, free: player.match === null && walksAround(player) };
 }
+
+/** Where the bot shoots from, and how often it shakes the player off. */
+function watchShots({ game, bot }) {
+  const seen = { deep: 0, mid: 0, rim: 0, moves: 0 };
+  const { onMove } = bot;
+  bot.onMove = (move) => {
+    seen.moves++;
+    onMove(move);
+  };
+  const enact = game.enact.bind(game);
+  game.enact = (e, by, age) => {
+    if (e.type === 'shot' && by === 1) seen[e.shot.points === 2 ? 'deep' : e.shot.kind === 'jumper' ? 'mid' : 'rim']++;
+    enact(e, by, age);
+  };
+  return seen;
+}
+
+/** Two on two: who does what, and what should never happen. */
+function watchTeam(player) {
+  const { game, team } = player;
+  const seen = { times: {}, wrong: new Set() };
+  const count = (who, what) => (seen.times[`${team.nameOf(who)} ${what}`] = (seen.times[`${team.nameOf(who)} ${what}`] ?? 0) + 1);
+  const enact = game.enact.bind(game);
+  game.enact = (e, by, age) => {
+    enact(e, by, age);
+    if (e.type === 'shot' || e.type === 'basket') count(team.shooter, e.type);
+    if (e.type === 'take') count(team.holder, e.how);
+  };
+  const passTo = team.passTo.bind(team);
+  team.passTo = (to, from) => {
+    const before = team.pass;
+    passTo(to, from);
+    if (team.pass && team.pass !== before) count(from, 'pass');
+  };
+  seen.look = () => {
+    if (!player.game) return;
+    if (game.phase !== 'live') return;
+    if (!team.holder) seen.wrong.add('nobody has the ball');
+    else if ((team.holder === 'me' || team.holder === team.mate ? 0 : 1) !== game.ball) seen.wrong.add('the wrong side has the ball');
+    else if (!team.passing) {
+      const { x, z } = team.holder === 'me' ? player : team.holder;
+      if (Math.hypot(player.ball.at.x - x, player.ball.at.z - z) > 4) seen.wrong.add('the ball is not with whoever has it');
+    }
+  };
+  return seen;
+}
+
+/** What was odd in these games, in words. */
+const oddIn = (games) => {
+  const odd = new Map();
+  for (const g of games) for (const [what, times] of g.seen) odd.set(what, (odd.get(what) ?? 0) + times);
+  return [...odd].map(([what, times]) => `${what} (${times} frames)`).join(', ');
+};
 
 console.log('Against the bot');
 {
@@ -555,14 +616,6 @@ console.log('Against the bot');
   // Over many games it is 57% and 50%
   check(first.share > 0.3 && first.share < 0.8, 'somebody new wins about every other of their first games', first.says);
   check(best.share > 0.3 && best.share < 0.7, 'and somebody practiced about every other against the best bot', best.says);
-  // The first game of all, against somebody who has to be beaten, and goes easier on them each time
-  const { target, level, easier } = G.FIRST_GAME;
-  const tries = [0, 1, 2, 3].map((lost) => {
-    const games = Array.from({ length: 50 * MORE }, (_, i) => againstBot(SEED * 1e4 + 7000 + i, NEW, { won: 0, lost: 0 }, { target, level: level - lost * easier }));
-    return { share: games.filter((g) => g.won).length / games.length, minutes: games.reduce((sum, g) => sum + g.t, 0) / games.length / 60 };
-  });
-  const says = tries.map((g) => `${percent(g.share * 100, 100)} in ${g.minutes.toFixed(1)} min`).join(', ');
-  check(tries[0].share > 0.55 && tries.reduce((none, g) => none * (1 - g.share), 1) < 0.02, 'nearly everybody beats Jason sooner or later', `one try after the other: ${says}`);
 
   const skills = [-9, -3, 0, 5, 20, 90].map((ahead) => botSkill(ahead < 0 ? { won: 0, lost: -ahead } : { won: ahead, lost: 0 }));
   check(skills.every((s, i) => s >= 0 && s <= 1 && (i === 0 || s >= skills[i - 1])), 'it gets better with every game the player wins, and easier again when they lose', skills.map((s) => s.toFixed(2)).join(' '));
@@ -630,11 +683,50 @@ console.log('Against the bot');
 
   // Whatever is pressed, at any speed
   const wild = [22, 30, 60, 120].flatMap((frames) => many(ANYTHING, { won: 3, lost: 0 }, 20, { frames }));
-  const looked = [...wild, ...played];
-  const odd = new Map();
-  for (const g of looked) for (const [what, times] of g.seen) odd.set(what, (odd.get(what) ?? 0) + times);
+  const odd = oddIn([...wild, ...played]);
   check(wild.every((g) => g.won !== null && g.free), 'pressing anything at all still ends in a result', `${wild.length} games, ${wild.filter((g) => g.won).length} won`);
-  check(odd.size === 0, 'and nobody ever stands, jumps or gets offered what cannot be', [...odd].map(([what, times]) => `${what} (${times} frames)`).join(', '));
+  check(odd === '', 'and nobody ever stands, jumps or gets offered what cannot be', odd);
+}
+
+console.log('The story: five of them one after the other, then two at once');
+{
+  const none = { won: 0, lost: 0 };
+  const shares = G.KINGS.map((king, k) => {
+    const play = (kind, lost, games) => {
+      const played = Array.from({ length: games * MORE }, (_, i) => againstBot(SEED * 1e4 + 7000 + k * 500 + i, kind, none, { king, lost }));
+      return { played, share: played.filter((g) => g.won).length / played.length, minutes: played.reduce((sum, g) => sum + g.t, 0) / played.length / 60 };
+    };
+    const name = G.kingName(king);
+    // They have to be beaten, and go easier on whoever loses
+    const tries = [0, 1, 2, 3].map((lost) => play(NEW, lost, king.team ? 10 : 30));
+    const best = play(PRACTICED, 0, king.team ? 10 : 24);
+    const says = tries.map((g) => `${percent(g.share * 100, 100)} in ${g.minutes.toFixed(1)} min`).join(', ');
+    const sooner = tries.reduce((none, g) => none * (1 - g.share), 1);
+    const all = [...tries, best].flatMap((g) => g.played);
+    check(all.every((g) => g.won !== null && g.free), `every game against ${name} ends`);
+    check(oddIn(all) === '', 'and nothing odd happens in them', oddIn(all));
+    check(sooner < 0.15 && best.share > (king.team ? 0.4 : 0.6), `everybody beats ${name} sooner or later`, `somebody new, one try after the other: ${says}. Practiced: ${percent(best.share * 100, 100)}`);
+    if (king.team) {
+      const wrong = [...new Set(all.flatMap((g) => [...g.did.wrong]))];
+      check(wrong.length === 0, 'two on two, the ball is always where it belongs', wrong[0]);
+      const did = (who, what) => all.reduce((sum, g) => sum + (g.did.times[`${who} ${what}`] ?? 0), 0) / all.length;
+      const names = ['You', king.team.mate.name, king.name, king.team.partner.name];
+      const says = names.map((who) => `${who} ${['shot', 'basket', 'pass', 'board'].map((what) => `${did(who, what).toFixed(0)} ${what}`).join(' ')}`).join(', ');
+      check(names.every((who) => ['shot', 'basket', 'pass', 'board'].every((what) => did(who, what) > 0.5)), 'and all four of them play', `a game: ${says}`);
+    } else {
+      const shot = (what) => all.reduce((sum, g) => sum + g.did[what], 0) / all.reduce((sum, g) => sum + g.did.deep + g.did.mid + g.did.rim, 0);
+      king.shots = { deep: shot('deep'), mid: shot('mid'), rim: shot('rim'), moves: all.reduce((sum, g) => sum + g.did.moves, 0) / all.length };
+    }
+    return tries[0].share;
+  });
+  const [jason, michael, cris, william, sock] = G.KINGS.map((k) => k.shots);
+  const says = (s) => `${percent(s.deep, 1)} deep, ${percent(s.mid, 1)} midrange, ${percent(s.rim, 1)} at the rim`;
+  check(jason.deep > 0.3 && jason.mid > 0.3, 'Jason shoots from everywhere', says(jason));
+  check(michael.deep === 0 && michael.mid > michael.rim && G.KINGS[1].height > 2, 'Michael is tall and shoots from midrange', says(michael));
+  check(cris.deep > 0.3 && cris.deep > cris.rim, 'Cris likes it from deep', says(cris));
+  check(william.rim > 0.6 && G.KINGS[3].style.strong, 'William is strong and always at the rim', says(william));
+  check(Math.min(sock.deep, sock.mid, sock.rim) > 0.12 && G.KINGS[4].height < 1.75 && sock.moves > 1.5 * michael.moves, 'Sock is small and shifty, and does everything', `${says(sock)}, ${sock.moves.toFixed(1)} moves a game`);
+  check(shares[0] > 0.7 && shares[0] > shares[4] && shares[4] < 0.6, 'and it gets harder on the way', shares.map((s) => percent(s, 1)).join(' '));
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll good');

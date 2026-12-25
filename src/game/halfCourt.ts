@@ -72,6 +72,15 @@ export class HalfCourt {
     return Math.min(this.sideLine - 0.1, Math.max(0.1 - this.sideLine, side));
   }
 
+  /** Puts somebody who got over a line back on it. */
+  public keepIn(who: { x: number; z: number }): void {
+    const [out, side] = [this.out(who.x, who.z), this.side(who.x, who.z)];
+    const [inOut, inSide] = [this.holdOut(out), this.holdSide(side)];
+    if (inOut === out && inSide === side) return;
+    who.x = this.x(inOut, inSide);
+    who.z = this.z(inOut, inSide);
+  }
+
   /** The ball has left the half court. */
   public isOut(out: number, side: number): boolean {
     return (

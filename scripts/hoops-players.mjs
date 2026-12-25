@@ -15,7 +15,7 @@ const out = join(tmp, 'hoops.mjs');
 buildSync({
   stdin: {
     contents: `
-      export * from './src/data/firstGame';
+      export * from './src/data/kings';
       export * from './src/game/halfCourt';
       export * from './src/game/hoopsFlight';
       export * from './src/game/hoopsMatch';
@@ -103,7 +103,7 @@ export function playerOn(where) {
   return player;
 }
 
-const HANDS_OFF = { forward: false, backward: false, left: false, right: false, sprint: false, shoot: false, special: false, jumpBlock: false, lag: 0 };
+const HANDS_OFF = { forward: false, backward: false, left: false, right: false, sprint: false, shoot: false, special: false, jumpBlock: false, pass: false, lag: 0 };
 export function frame(player, keys, dt) {
   player.update(dt, { ...HANDS_OFF, ...keys }, empty, 9999, 9999);
   player.placeBall(dt);
@@ -131,6 +131,8 @@ export class Somebody {
   #reachAt = null;
   #reached = -9;
   #sawOpening = false;
+  /** Two on two: where they wait for the ball, and until when. */
+  #waits = { out: 6.2, side: 5.2, until: 0 };
   /** What they mean to do about the shot that is in the air. */
   #board = null;
 
@@ -160,8 +162,11 @@ export class Somebody {
     while (this.#seen.length > 1 && this.#seen[1].t <= this.#t - kind.sees) this.#seen.shift();
     if (p.ballState !== 'mine') this.#plan = null;
     if (game.phase !== 'air') this.#board = null;
-    if (p.ballState === 'mine') this.#attack(dt, here);
-    else if (p.ballState === 'theirs') this.#defend(dt);
+    if (p.ballState === 'mine') {
+      this.#attack(dt, here);
+      this.#lookForMate(dt, here);
+    } else if (p.ballState === 'mates') this.#getOpen(dt);
+    else if (p.ballState === 'theirs' || p.ballState === 'passed') this.#defend(dt);
     else if (game.phase === 'air') this.#chase(here);
     return this.#keys;
   }
@@ -192,6 +197,22 @@ export class Somebody {
     const off = Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
     this.#keys.shoot = true;
     this.#letGoAt = 0.74 + off * kind.timing * (running ? 1.36 : 1.08);
+  }
+
+  /** Gives it up now and then, more often when they are covered. */
+  #lookForMate(dt, { away }) {
+    const { player: p, kind, r } = this;
+    if (!p.team || p.charging || r() > dt * (away < 1.8 ? 0.9 : 0.25) * (kind.patient ? 1.4 : 1)) return;
+    this.#keys.pass = true;
+  }
+
+  /** The teammate has it: go somewhere else, and ask for it. */
+  #getOpen(dt) {
+    const { r } = this;
+    const waits = this.#waits;
+    if (this.#t > waits.until) this.#waits = { out: 1 + r() * 6.5, side: (r() < 0.5 ? -1 : 1) * (3 + r() * 3), until: this.#t + 1.5 + r() * 2 };
+    this.#goTo(waits.out, waits.side);
+    this.#keys.pass = r() < dt * 0.8;
   }
 
   #attack(dt, { out, side, rim, away }) {
@@ -439,12 +460,13 @@ export class Eye {
 
   look(dt) {
     const { player: p } = this;
-    const { game, half, bot, hud } = p;
+    const { game, half, bot, hud, team } = p;
     if (!game) return;
-    const now = { phase: game.phase, ball: game.ball, bodies: [p, bot].map(({ x, z }, i) => ({ x, z, jump: i ? bot.jump : p.jumpY })) };
+    const others = team ? [team.mate, ...team.foes] : [bot];
+    const now = { phase: game.phase, ball: game.ball, bodies: [p, ...others].map(({ x, z, jump = p.jumpY }) => ({ x, z, jump })) };
     const { at } = p.ball;
     for (const [i, { x, z, jump }] of now.bodies.entries()) {
-      const who = i ? 'the bot' : 'the player';
+      const who = !i ? 'the player' : team ? team.nameOf(others[i - 1]) : 'the bot';
       if (!Number.isFinite(x + z + jump + at.x + at.y + at.z)) this.#note(`${who} is nowhere`);
       const [out, side] = [half.out(x, z), half.side(x, z)];
       if (Math.abs(side) > half.sideLine + 0.4 || out > half.halfLine + 0.4 || out < -1.95) this.#note(`${who} is outside the lines`);
@@ -458,7 +480,8 @@ export class Eye {
     if (p.charging && !game.canShoot) this.#note('a shot that is not allowed');
     if (hud.buttons.shoot === 'Putback' && !game.canShoot) this.#note('a putback on the button that is not allowed');
     if (hud.buttons.shoot === 'Dunk' && hud.advice === 'clear') this.#note('Dunk on the button while the ball has to go back first');
-    if (hud.defending && p.ballState === 'mine') this.#note('on defense with the ball');
+    // A steal shows a frame later
+    if (hud.defending && p.ballState === 'mine' && this.#last?.ball === now.ball) this.#note('on defense with the ball');
     if (p.mark.spot.visible && game.phase !== 'air') this.#note('the ring of a rebound that is over');
     this.#last = now;
   }

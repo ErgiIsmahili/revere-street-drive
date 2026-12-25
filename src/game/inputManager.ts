@@ -36,6 +36,7 @@ export class InputManager {
     handbrake: false,
     boost: false,
   };
+  public passHeld = false; // Z: Pass, or ask for the ball (two on two)
   public specialHeld = false; // Q: Basketball Cross / Step-Back / Steal | Tennis Slice / Lob
   public jumpBlockHeld = false; // E: On-court Jump / Block / Rebound | Tennis Diving Lunge
   /** When a key for a stroke, a shot or a jump last went down or up (ms, as performance.now()). */
@@ -61,7 +62,7 @@ export class InputManager {
     this.drive.right = false;
     this.drive.handbrake = false;
     this.drive.boost = false;
-    this.specialHeld = false;
+    this.specialHeld = this.passHeld = false;
     this.jumpBlockHeld = false;
   }
 
@@ -76,6 +77,7 @@ export class InputManager {
       if (code === 'Space') this.drive.handbrake = down;
       if (code === 'ShiftLeft' || code === 'ShiftRight') this.drive.boost = down;
       if (code === 'KeyQ') this.specialHeld = down;
+      if (code === 'KeyZ') this.passHeld = down;
       if (code === 'KeyE') this.jumpBlockHeld = down;
     };
 

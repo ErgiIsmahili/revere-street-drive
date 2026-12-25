@@ -8,8 +8,8 @@ import type { Advice, HoopsHudState, OnFootInputs } from './playerOnFoot';
 
 const BALL = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3v18M5.8 5.8c3.4 3.6 3.4 8.8 0 12.4M18.2 5.8c-3.4 3.6-3.4 8.8 0 12.4';
 
-type Key = 'shoot' | 'special' | 'turbo';
-const KEYS = ['shoot', 'special', 'turbo'] as const;
+type Key = 'shoot' | 'special' | 'turbo' | 'pass';
+const KEYS = ['shoot', 'special', 'turbo', 'pass'] as const;
 
 interface Hint {
   words: string;
@@ -34,6 +34,9 @@ const HINTS: Record<Advice, Hint> = {
   open: { words: 'Open', tone: 'good' },
   contested: { words: 'Contested', tone: 'bad' },
   covered: { words: 'Covered', tone: 'bad' },
+  'get-open': { words: 'Get open and call for it', keys: 'Get open and call for it with Z', tone: 'plain' },
+  pass: { words: 'He is open, pass it', keys: 'He is open, pass it with Z', tone: 'good' },
+  stay: { words: 'Stay with your man', tone: 'guard' },
 };
 
 /** Sets a class or a style only when it changes, since this runs every frame. */
@@ -78,6 +81,7 @@ export class HoopsHud {
     shoot: h('button', { class: 'touch-btn hoops-shoot' }),
     special: h('button', { class: 'touch-btn hoops-special' }),
     turbo: h('button', { class: 'touch-btn hoops-turbo' }),
+    pass: h('button', { class: 'touch-btn hoops-pass hidden' }),
   };
   private readonly held = new HeldButtons(this.keys);
   /** The turbo button is for running right now. */
@@ -91,7 +95,7 @@ export class HoopsHud {
     private readonly touch: boolean
   ) {
     root.append(h('div', { class: 'hoops-top' }, this.game, this.meters), this.line, this.big);
-    document.querySelector('.touch-left-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.special));
+    document.querySelector('.touch-left-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.special, this.keys.pass));
     document.querySelector('.touch-right-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.turbo, this.keys.shoot));
   }
 
@@ -103,11 +107,12 @@ export class HoopsHud {
   /** Adds what is pressed on the buttons here to the other controls. */
   public addPresses(inputs: OnFootInputs): void {
     const { held } = this;
-    const [shoot, special, turbo] = [held.has('shoot'), held.has('special'), held.has('turbo')];
+    const [shoot, special, turbo, pass] = [held.has('shoot'), held.has('special'), held.has('turbo'), held.has('pass')];
     held.looked();
-    if (this.input.held || !(shoot || special || turbo)) return;
+    if (this.input.held || !(shoot || special || turbo || pass)) return;
     inputs.shoot ||= shoot;
     inputs.special ||= special;
+    inputs.pass ||= pass;
     inputs.sprint ||= turbo;
     // One thumb is enough to run at the basket. The same button also guards and boxes out, which goes its own way
     if (turbo && this.runs && !inputs.backward) inputs.forward = true;
@@ -145,7 +150,9 @@ export class HoopsHud {
     });
     const name = this.me();
     // Nobody has given themselves a name yet
-    setText(this.myName, name === cleanName('') ? 'You' : name);
+    const mine = name === cleanName('') ? 'You' : name;
+    changes.set('team', match.mate !== '', (on) => this.game.classList.toggle('team', on));
+    setText(this.myName, match.mate ? `${mine} & ${match.mate}` : mine);
     setText(this.theirName, match.name);
     setText(this.myScore, String(match.mine));
     setText(this.theirScore, String(match.theirs));
@@ -172,6 +179,7 @@ export class HoopsHud {
     const { changes, keys } = this;
     this.runs = buttons.turbo === 'Turbo';
     for (const key of KEYS) setText(keys[key], buttons[key]);
+    changes.set('passes', buttons.pass !== '', (on) => keys.pass.classList.toggle('hidden', !on));
     changes.set('now', buttons.now, (now) => {
       for (const key of KEYS) keys[key].classList.toggle('now', key === now);
     });

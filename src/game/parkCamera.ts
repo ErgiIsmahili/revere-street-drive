@@ -7,8 +7,19 @@ const FAR = 6.4;
 const FOV = 50;
 /** Seconds without a hand on the controls until the camera moves. After a game it cuts right to the player. */
 const STILL = { spot: 0.4, result: 0.05, face: 0.05 };
-/** A face is seen from closer (m). */
+/** A face is seen from closer, and three of them from a little further away (m). */
 const CLOSE = 3.6;
+const TOGETHER = 5.4;
+
+/** Somebody who waits on a court. */
+interface Other {
+  x: number;
+  z: number;
+  /** How tall they are (m). */
+  height: number;
+  /** They are not alone. */
+  together: boolean;
+}
 
 /** A picture of somebody standing still, with room for the card: the player, or for 'face' whoever wants to play them. */
 interface Pose {
@@ -27,13 +38,13 @@ interface Pose {
 export class ParkCamera {
   private pose: Pose | null = null;
   private still = 0;
-  private other: { x: number; z: number } | null = null;
+  private other: Other | null = null;
   private readonly picture: CameraTargetOverride = { camX: 0, camY: 0, camZ: 0, lookX: 0, lookY: 0, lookZ: 0, fov: FOV, instant: false };
 
   constructor(private readonly ctx: GameContext) {}
 
   /** Call every frame. `of` is what the card is about, or null when there is none, and `other` where the challenger is. */
-  public update(dt: number, of: Pose['of'] | null, court: ParkCourt | null, other: { x: number; z: number } | null): void {
+  public update(dt: number, of: Pose['of'] | null, court: ParkCourt | null, other: Other | null): void {
     const { forward, backward, left, right, handbrake } = this.ctx.input.drive;
     this.still = of && !(forward || backward || left || right || handbrake) ? this.still + dt : 0;
     if (!of || !court || this.still < STILL[of]) return this.letGo();
@@ -53,16 +64,18 @@ export class ParkCamera {
     if (!pose) return null;
     const { x, z } = this.other ?? ctx.player;
     const y = this.other ? ctx.world.getWalkSurfaceY(x, z) : ctx.player.y;
-    const far = pose.of === 'face' ? CLOSE : FAR;
+    const far = pose.of !== 'face' ? FAR : this.other?.together ? TOGETHER : CLOSE;
+    // Heads are at about the same height in the picture, however tall somebody is
+    const taller = pose.of === 'face' && this.other ? this.other.height - 1.8 : 0;
     const { aspect } = ctx.camera;
     const upright = aspect < 1;
     picture.camX = x - pose.dx * far;
     picture.camZ = z - pose.dz * far;
-    picture.camY = Math.max(y + (pose.of === 'face' ? 1.65 : upright ? 2.4 : 1.7), ctx.world.getWalkSurfaceY(picture.camX, picture.camZ) + 1.2);
+    picture.camY = Math.max(y + (pose.of === 'face' ? 1.65 + taller : upright ? 2.4 : 1.7), ctx.world.getWalkSurfaceY(picture.camX, picture.camZ) + 1.2);
     if (upright) {
       // Looking down a little puts the player between the card and what is at the top of the screen
       picture.lookX = x - pose.dx * 1.5;
-      picture.lookY = y + (pose.of === 'face' ? 0.95 : 0.28);
+      picture.lookY = y + (pose.of === 'face' ? 0.95 + taller : 0.28);
       picture.lookZ = z - pose.dz * 1.5;
       return picture;
     }
@@ -71,7 +84,7 @@ export class ParkCamera {
     const turn = pose.side * Math.atan(aside * aspect * Math.tan((FOV * Math.PI) / 360));
     picture.lookX = picture.camX + (pose.dx * Math.cos(turn) - pose.dz * Math.sin(turn)) * far;
     picture.lookZ = picture.camZ + (pose.dz * Math.cos(turn) + pose.dx * Math.sin(turn)) * far;
-    picture.lookY = y + (pose.of === 'face' ? 1.35 : 1);
+    picture.lookY = y + (pose.of === 'face' ? 1.35 + taller : 1);
     return picture;
   }
 

@@ -1,3 +1,4 @@
+import { KINGS, kingName } from '../data/kings';
 import { MONEY } from '../data/money';
 import { STARTERS, VEHICLES } from '../data/vehicles';
 import { dollars } from './dom';
@@ -17,7 +18,8 @@ export const COMMANDS: readonly Command[] = [
   { example: '/unlock all', does: 'Puts every vehicle in your Garage, or just one: /unlock ferrari' },
   { example: `/rides ${MONEY.ridesBeforeBets}`, does: `Sets your finished rides. Betting opens at ${MONEY.ridesBeforeBets}.` },
   { example: '/go hill park', does: 'Takes you to any place, street or corner.' },
-  { example: '/reset tutorial', does: 'Plays the first game again, with its prize.' },
+  { example: `/story ${KINGS.length}`, does: `Skips ahead in the story: ${KINGS.map((k, i) => `${i + 1} ${kingName(k)}`).join(', ')}.` },
+  { example: '/reset tutorial', does: 'Starts the story over, with its prizes.' },
   { example: '/reset money', does: 'Back to $0.' },
   { example: '/reset vehicles', does: 'Leaves you the Camry and the bicycle.' },
   { example: '/reset records', does: 'Rides, basketball and tennis start from zero.' },
@@ -94,6 +96,15 @@ export function runCommand(typed: string, game: Game): Answer {
       const place = game.go(what);
       return place ? done(`You are at ${place}.`) : sorry(`Could not find “${what}”.`);
     }
+    case 'story': {
+      const n = amount(what) ?? KINGS.findIndex((k) => plain(kingName(k)).includes(plain(what || '-'))) + 1;
+      if (!what || !Number.isInteger(n) || n < 1 || n > KINGS.length) return sorry(`Who is next? A number from 1 to ${KINGS.length}, for example: /story 2`);
+      if (notNow) return notNow;
+      game.keep();
+      profile.change({ tutorial: n > 1 ? 'done' : 'skipped', kings: n - 1 });
+      const king = KINGS[n - 1];
+      return done(`${kingName(king)} ${king.team ? 'are' : 'is'} waiting at ${king.stop.name}. Try /go ${king.stop.name.toLowerCase()}`);
+    }
     case 'reset':
       return reset(what, game, notNow);
     case 'restore': {
@@ -114,10 +125,11 @@ function reset(what: string, game: Game, notNow: Answer | null): Answer {
   const fresh = readProfile(null);
   switch (what) {
     case 'tutorial':
+    case 'story':
       if (notNow) return notNow;
       game.keep();
-      profile.change({ tutorial: 'todo' });
-      return done('The first game starts again, as soon as you are in your car.');
+      profile.change({ tutorial: 'todo', kings: 0 });
+      return done('The story starts over, as soon as you are in your car.');
     case 'money':
       game.keep();
       profile.spend(profile.me.cash, 'test');

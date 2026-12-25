@@ -1,3 +1,4 @@
+import { KINGS } from '../data/kings';
 import { STARTERS, VEHICLES, vehicleInfo } from '../data/vehicles';
 import { cleanName, type LookChoice, type PlayerCard, type PlayerId, type VehicleChoice } from '../net/protocol';
 import type { CarModelId } from './carModels';
@@ -36,6 +37,8 @@ export interface Profile {
   /** 'new' until they have made a character. */
   intro: 'new' | 'made' | 'done';
   tutorial: 'todo' | 'done' | 'skipped';
+  /** How many of those in kings.ts they have beaten, one after the other. */
+  kings: number;
   rides: { count: number; earned: number };
   hoops: CourtRecord;
   tennis: CourtRecord;
@@ -43,7 +46,7 @@ export interface Profile {
 
 /** What may be changed directly. Money, vehicles and their colors go through earn(), spend(), unlock() and paint(). */
 export type ProfileChange = Partial<
-  Pick<Profile, 'name' | 'look' | 'vehicle' | 'spot' | 'intro' | 'tutorial' | 'rides' | 'hoops' | 'tennis'>
+  Pick<Profile, 'name' | 'look' | 'vehicle' | 'spot' | 'intro' | 'tutorial' | 'kings' | 'rides' | 'hoops' | 'tennis'>
 >;
 
 export interface ProfileNews {
@@ -80,8 +83,12 @@ export function readProfile(from: unknown): Profile {
   const p = (from && typeof from === 'object' ? from : {}) as Partial<Profile>;
   const id = typeof p.id === 'string' && /^[a-z2-9]{8,24}$/.test(p.id) ? p.id : randomId(10);
   const key = typeof p.key === 'string' && /^[a-z2-9]{16,64}$/.test(p.key) ? p.key : randomId(32);
+  const tutorial = p.tutorial === 'done' || p.tutorial === 'skipped' ? p.tutorial : 'todo';
+  // Whoever finished the tutorial before there was more to it has beaten the first one
+  const kings = tutorial === 'todo' ? 0 : Math.max(tutorial === 'done' ? 1 : 0, whole(p.kings, KINGS.length));
   const known = new Set<CarModelId>(STARTERS);
   if (Array.isArray(p.owned)) for (const car of p.owned) if (vehicleInfo(car)) known.add(car);
+  for (const { gives } of KINGS.slice(0, kings)) if (gives) known.add(gives); // what has been won stays
   const owned = VEHICLES.map((v) => v.id).filter((car) => known.has(car));
   const car = p.vehicle && owned.includes(p.vehicle.car) ? p.vehicle.car : STARTERS[0];
   const paints: Profile['paints'] = {};
@@ -102,7 +109,8 @@ export function readProfile(from: unknown): Profile {
     paints,
     spot,
     intro: p.intro === 'made' || p.intro === 'done' ? p.intro : 'new',
-    tutorial: p.tutorial === 'done' || p.tutorial === 'skipped' ? p.tutorial : 'todo',
+    tutorial,
+    kings,
     rides: { count: whole(p.rides?.count), earned: whole(p.rides?.earned) },
     hoops: record(p.hoops),
     tennis: record(p.tennis),

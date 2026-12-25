@@ -21,7 +21,7 @@ const out = join(tmp, 'money.mjs');
 buildSync({
   stdin: {
     contents: `
-      export * from './src/data/vehicles'; export { MONEY } from './src/data/money'; export { PAINTS } from './src/data/paints';
+      export * from './src/data/vehicles'; export { KINGS, kingName } from './src/data/kings'; export { MONEY } from './src/data/money'; export { PAINTS } from './src/data/paints';
       export * from './src/game/profile'; export * from './src/game/shopRules'; export { CAR_BODIES } from './src/game/carModels';
       export { CAR_SPECS, DEFAULT_CAR, takesPaint } from './src/game/carController'; export { GARAGE_FILES } from './src/game/garageCars';
       export { COMMANDS, runCommand } from './src/game/testCommands';`,
@@ -42,7 +42,7 @@ globalThis.window = { addEventListener() {}, setTimeout, clearTimeout, location:
 globalThis.document = { addEventListener() {}, hidden: false };
 const G = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { VEHICLES, STARTERS, MONEY, PAINTS, ProfileStore, readProfile, offerFor, pay, vehicleInfo } = G;
+const { KINGS, kingName, VEHICLES, STARTERS, MONEY, PAINTS, ProfileStore, readProfile, offerFor, pay, vehicleInfo } = G;
 
 const problems = [];
 let done = 0;
@@ -79,8 +79,19 @@ check('prices are whole dollars and rise', () => {
     assert.ok(i === 0 || v.price >= VEHICLES[i - 1].price, `${v.id} is cheaper than the one before it`);
   });
 });
+check('what is not for sale can be won, and only once', () => {
+  for (const v of VEHICLES.filter((v) => v.from)) {
+    assert.equal(v.price, 0);
+    assert.deepEqual(KINGS.filter((k) => k.gives === v.id).map((k) => k.name), [v.from]);
+  }
+  for (const k of KINGS.filter((k) => k.gives)) assert.ok(vehicleInfo(k.gives).from, `${k.gives} can be bought`);
+});
+check('the story pays more each time, and nobody has to do it twice', () => {
+  assert.deepEqual(KINGS.map((k) => k.pays), [1000, 2000, 3000, 4000, 5000, 10000]);
+  assert.equal(new Set(KINGS.map(kingName)).size, KINGS.length);
+});
 check('everybody starts with a car and a bicycle', () => {
-  assert.deepEqual(STARTERS, VEHICLES.filter((v) => v.price === 0).map((v) => v.id));
+  assert.deepEqual(STARTERS, VEHICLES.filter((v) => v.price === 0 && !v.from).map((v) => v.id));
   assert.equal(STARTERS[0], G.DEFAULT_CAR);
   assert.equal(vehicleInfo(STARTERS[0]).fare, 1, 'fares are told against the first car');
   assert.ok(STARTERS.some((id) => vehicleInfo(id).kind === 'bicycle'));
@@ -358,7 +369,7 @@ check('money and vehicles never come from nowhere', () => {
       } else if (what < 0.85) {
         const mine = owned.has(v.id);
         const cost = (mine ? 0 : v.price) + (paint === null || (mine && paint === (paints[v.id] ?? null)) ? 0 : MONEY.paint);
-        const worth = !mine || paint !== (paints[v.id] ?? null);
+        const worth = mine ? paint !== (paints[v.id] ?? null) : !v.from;
         const paid = pay(store, v.id, paint);
         assert.equal(paid, worth && cost <= cash, `${v.id} for ${cost} with ${cash}`);
         if (paid) {
@@ -367,6 +378,9 @@ check('money and vehicles never come from nowhere', () => {
           if (paint === null) delete paints[v.id];
           else paints[v.id] = paint;
         }
+      } else if (what < 0.86) {
+        // Won, in the story
+        if (v.from) store.unlock(v.id), owned.add(v.id);
       } else store.change({ vehicle: { car: v.id, paint } });
       assert.equal(store.me.cash, cash);
       assert.deepEqual(new Set(store.me.owned), owned);
@@ -408,7 +422,13 @@ check('test commands: vehicles, rides and resets', () => {
   assert.ok(t.type('/rides 2').ok && t.profile.me.rides.count === 2 && t.profile.me.rides.earned === 2000);
   assert.ok(t.type('/reset vehicles').ok);
   assert.deepEqual([t.profile.me.owned, t.profile.me.vehicle, t.profile.me.paints, t.profile.me.cash], [[...STARTERS], { car: 'camry', paint: null }, {}, 800]);
-  assert.ok(t.type('/reset tutorial').ok && t.profile.me.tutorial === 'todo');
+  assert.ok(t.type('/reset tutorial').ok && t.profile.me.tutorial === 'todo' && t.profile.me.kings === 0);
+  for (const [typed, kings, tutorial, where] of [['/story 1', 0, 'skipped', 'Hill Park'], ['/story 3', 2, 'done', 'Lincoln School'], ['/story sock', 4, 'done', 'Gibson Park'], ['/story mike', 5, 'done', 'Cris and Mike are'], [`/story ${KINGS.length}`, KINGS.length - 1, 'done', 'Gibson Park']]) {
+    const { text, ok } = t.type(typed);
+    assert.ok(ok && text.includes(where), `${typed}: ${text}`);
+    assert.deepEqual([t.profile.me.kings, t.profile.me.tutorial], [kings, tutorial], typed);
+  }
+  for (const typed of ['/story', '/story 0', '/story 99', '/story 1.5', '/story batman']) assert.equal(t.type(typed).ok, false, typed);
   assert.ok(t.type('/reset records').ok && t.profile.me.hoops.won + t.profile.me.tennis.won + t.profile.me.rides.count === 0);
   assert.ok(t.type('/reset money').ok && t.profile.me.cash === 0);
   assert.equal(t.profile.me.id, t.kept().id, 'still the same player');

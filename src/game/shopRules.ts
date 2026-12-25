@@ -1,3 +1,4 @@
+import { KINGS } from '../data/kings';
 import { MONEY } from '../data/money';
 import { PAINTS } from '../data/paints';
 import { STARTERS, VEHICLES, vehicleInfo, type VehicleInfo } from '../data/vehicles';
@@ -48,11 +49,14 @@ export type Offer =
   | { do: 'paint'; price: number }
   | { do: 'buy'; price: number }
   /** Not enough money yet. */
-  | { do: 'save'; price: number; missing: number };
+  | { do: 'save'; price: number; missing: number }
+  /** Not for sale at all. */
+  | { do: 'win'; from: string };
 
 export function offerFor(me: Readonly<Profile>, car: VehicleInfo, paint: number | null): Offer {
   const mine = me.owned.includes(car.id);
   if (mine && paint === (me.paints[car.id] ?? null)) return { do: 'drive' };
+  if (!mine && car.from) return { do: 'win', from: car.from };
   const price = (mine ? 0 : car.price) + (paint === null ? 0 : MONEY.paint);
   if (price > me.cash) return { do: 'save', price, missing: price - me.cash };
   return { do: mine ? 'paint' : 'buy', price };
@@ -85,6 +89,12 @@ export function offerWords(me: Readonly<Profile>, car: VehicleInfo, paint: numbe
     case 'save': {
       const rides = ridesWords(ridesFor(me, offer.missing));
       return { button: `${dollars(offer.missing)} to go`, line: paint === null ? rides : `${rides}, with the paint`, saved: me.cash / offer.price };
+    }
+    case 'win': {
+      const at = KINGS.findIndex((k) => k.gives === car.id);
+      const { stop } = KINGS[at];
+      const line = me.kings === at ? `He is waiting at ${stop.name}.` : `Not for sale. ${at - me.kings === 1 ? 'One more' : `${at - me.kings} more`} to beat before he plays you.`;
+      return { button: `Win it from ${offer.from}`, line, saved: me.kings / (at + 1) };
     }
   }
 }

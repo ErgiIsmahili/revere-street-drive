@@ -282,6 +282,11 @@ export class HoopsMatch {
     this.decide({ type: 'shot', n: this.n + 1, shot }, by);
   }
 
+  /** Somebody on this side has a hand on the rebound already. */
+  public reached(by: Side): boolean {
+    return this.hands[by] !== null;
+  }
+
   /** They have gone back behind the arc with the ball. */
   public takeBack(by: Side): void {
     if (this.phase === 'live' && this.ball === by && this.mustClear) this.decide({ type: 'cleared', n: this.n + 1 }, by);

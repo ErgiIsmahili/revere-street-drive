@@ -60,8 +60,9 @@ export function cleanLook(look: unknown): LookChoice {
  * Somebody who looks like that: the player, a friend, or whoever is in the passenger seat. Loads by itself
  * and shows `standIn` until then. Move `container`, and call `update()` every frame.
  */
-export function makeActor(look: LookChoice, standIn?: THREE.Object3D): RiggedHumanActor {
-  const who = characterOf(look);
+export function makeActor(look: LookChoice, standIn?: THREE.Object3D, height?: number): RiggedHumanActor {
+  const known = characterOf(look);
+  const who = height ? { ...known, height } : known;
   if (who.person === 'hooper') {
     // The only one with a team kit as well as street clothes
     const actor = new RiggedHumanActor(

@@ -4,6 +4,37 @@ import type { RiggedHumanActor } from './humanCharacter';
 
 export type Sport = 'basketball' | 'tennis';
 
+/**
+ * How somebody made up plays basketball, next to how good they are. The numbers for one side of their game say how much
+ * better or worse than the rest it is, on the scale of `level`.
+ */
+export interface PlayStyle {
+  defense?: number;
+  /** Getting to the rim and scoring there. */
+  drives?: number;
+  midrange?: number;
+  threes?: number;
+  /** Crossovers, step-backs and fakes. */
+  handles?: number;
+  /** The share of their spots that are behind the arc. Left out, they go anywhere. */
+  outside?: number;
+  /** How often they shoot from a spot as soon as they are there, unless somebody is all over them. */
+  trigger?: number;
+  /** A defender in the way does not stop them. */
+  strong?: boolean;
+}
+
+/** Somebody the bot plays. */
+export interface MadeUp {
+  name: string;
+  look: LookChoice;
+  /** How good they are: 0 for a first game, 1 at the most, and below 0 they go easy. Left out, the player's record says. */
+  level?: number;
+  style?: PlayStyle;
+  /** Meters, for those who are not as tall as people who look like them. */
+  height?: number;
+}
+
 /** One game at a court, as both engines get it. */
 export interface MatchSetup {
   /** The same on both devices. */
@@ -17,16 +48,14 @@ export interface MatchSetup {
   target: number;
   /** Points side 0 and side 1 already have, when a game goes on after somebody had to load the page again. */
   score?: readonly [number, number];
-  opponent: {
+  opponent: MadeUp & {
     /** Null for the bot. */
     id: PlayerId | null;
-    name: string;
-    look: LookChoice;
-    /** How good the bot is: 0 for a first game, 1 at the most, and below 0 it goes easy. Left out, the player's record says. */
-    level?: number;
     /** How the bot plays tennis, see src/data/tennisStyles.ts. Left out, it is somebody else every match. */
     tennis?: TennisStyleName;
   };
+  /** Basketball two on two, against the bot only: who plays with the player, and who with the opponent. */
+  team?: { mate: MadeUp; partner: MadeUp };
 }
 
 /** Straight to the other player's engine. Arrives once and in order. */

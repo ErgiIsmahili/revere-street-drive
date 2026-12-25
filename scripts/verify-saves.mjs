@@ -36,7 +36,7 @@ buildSync({
   stdin: {
     contents: `export { readProfile, ProfileStore } from './src/game/profile'; export { linkTo, saveIn } from './src/game/saveLink';
       export { dryLand, clearOfThings } from './src/game/startSpot'; export { cleanName, NAME_LENGTH } from './src/net/protocol';
-      export { CHARACTERS } from './src/game/looks'; export { VEHICLES, STARTERS } from './src/data/vehicles';
+      export { CHARACTERS } from './src/game/looks'; export { VEHICLES, STARTERS } from './src/data/vehicles'; export { KINGS } from './src/data/kings';
       export { SpatialColliderGrid } from './src/game/spatialGrid'; export { REVERE_CITY, isOceanCoordinate, snapToNearestRoad } from './src/data/revereCity';`,
     resolveDir: root,
     loader: 'ts',
@@ -81,6 +81,7 @@ function unsound(p) {
   if (p.vehicle.paint !== (p.paints[p.vehicle.car] ?? null)) return `drives in ${p.vehicle.paint}, which is not paid for`;
   if (p.spot !== null && ![p.spot.x, p.spot.z, p.spot.heading].every(Number.isFinite)) return 'spot';
   if (!['new', 'made', 'done'].includes(p.intro) || !['todo', 'done', 'skipped'].includes(p.tutorial)) return 'intro or tutorial';
+  if (!Number.isInteger(p.kings) || p.kings < (p.tutorial === 'done' ? 1 : 0) || p.kings > (p.tutorial === 'todo' ? 0 : G.KINGS.length)) return `${p.kings} beaten`;
   if (![p.rides.count, p.rides.earned].every(wholeUpTo)) return 'rides';
   for (const r of [p.hoops, p.tennis]) if (![r.won, r.lost, r.streak, r.bestStreak, r.friends].every(wholeUpTo)) return 'records';
   if (JSON.stringify(p).length > 4000) return 'much too large';
@@ -99,6 +100,7 @@ const DEE = {
   spot: { x: 120, z: 398, heading: 1.95 },
   intro: 'done',
   tutorial: 'done',
+  kings: 3,
   rides: { count: 12, earned: 2310 },
   hoops: { won: 5, lost: 3, streak: 2, bestStreak: 4, friends: 2 },
   tennis: { won: 1, lost: 0, streak: 1, bestStreak: 1, friends: 0 },

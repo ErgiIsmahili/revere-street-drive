@@ -8,6 +8,7 @@ import { DunkRun, SLAM, SLAMMED } from './dunkRun';
 import { GUARD_SPOT, HalfCourt, TOP_OF_KEY } from './halfCourt';
 import { CHEER_HOP, CROSS_POSE_RATE, CROSS_POSE_S, HoopsBot, botSkill, type BotView, type Trick } from './hoopsBot';
 import { BALL_RADIUS, BallFlight, TOUCH, aimShot, apexOf, flightAt, foresee, timingOf, type Throw, type Timing, type V3 } from './hoopsFlight';
+import { APART_MPS, BODY_M, HoopsTeam, coverOf, type Body } from './hoopsTeam';
 import { HOOPS, HoopsMatch, otherSide, type HoopsNews, type HoopsShot, type ShotKind, type Side, type Try } from './hoopsMatch';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, RiggedHumanPoseInput, SportsPoseMode } from './humanCharacter';
 import { isBallClip, pickDribble, pickGuardStep, pickLocomotion } from './locomotion';
@@ -27,6 +28,7 @@ export interface OnFootInputs {
   shoot: boolean;
   special?: boolean;   // Q: Cross / S+Q Step-Back (Offense) | Steal (Defense) | Slice / W+Q Lob (Tennis)
   jumpBlock?: boolean; // E: Jump / Block / Rebound (Basketball) | Diving Lunge (Tennis)
+  pass?: boolean;      // Z: Pass, or ask for the ball (two on two)
   /** If shoot, special or jumpBlock changed in this frame: how many seconds before its end. */
   lag?: number;
 }
@@ -35,7 +37,8 @@ export interface OnFootInputs {
 export type Tone = 'good' | 'bad' | 'great' | 'plain';
 /** What to do now, or how open the shot is. hoopsHud.ts has the words for it. */
 export type Advice =
-  | 'shoot' | 'guard' | 'front' | 'locked' | 'block' | 'steal' | 'box' | 'sealed' | 'spin' | 'rebound' | 'jump' | 'putback' | 'clear' | 'open' | 'contested' | 'covered';
+  | 'shoot' | 'guard' | 'front' | 'locked' | 'block' | 'steal' | 'box' | 'sealed' | 'spin' | 'rebound' | 'jump' | 'putback' | 'clear' | 'open' | 'contested' | 'covered'
+  | 'get-open' | 'stay' | 'pass';
 
 /** What the basketball part of the screen shows. The same object every frame, filled in again. */
 export interface HoopsHudState {
@@ -44,6 +47,8 @@ export interface HoopsHudState {
   /** Null while there is none. */
   match: {
     name: string;
+    /** Who plays with the player, if anybody does. */
+    mate: string;
     mine: number;
     theirs: number;
     /** Whole seconds left to shoot. */
@@ -58,7 +63,7 @@ export interface HoopsHudState {
   defending: boolean;
   advice: Advice | null;
   /** What the buttons do right now, and which one to press, if any. */
-  buttons: { shoot: string; special: string; turbo: string; now: 'shoot' | 'special' | 'turbo' | null };
+  buttons: { shoot: string; special: string; turbo: string; /** Empty one on one. */ pass: string; now: 'shoot' | 'special' | 'turbo' | 'pass' | null };
   charging: boolean;
   contested: boolean;
   isThreeRange: boolean;
@@ -126,10 +131,6 @@ const HELD_HIGH_S = 0.26;
 /** This soon after an own rebound, and this close to the rim, it can go right back up (s, m). */
 const PUTBACK_S = 1.4;
 const PUTBACK_M = 2.9;
-/** Two players keep their bodies this far apart. */
-const BODY_M = 0.9;
-/** Once they are closer, they get apart again this fast (m/s). */
-const APART_MPS = 5;
 const RELEASE_S = 0.54;
 const REACH_S = 0.28;
 const STEPBACK_S = 0.34;
@@ -195,13 +196,16 @@ export class PlayerOnFoot implements SportEngine {
   private size = 1;
   private ring = ringMesh(0.46, 0.62, 0x38bdf8, 0.85);
   private rivalRing = ringMesh(0.46, 0.62, 0xf87171, 0.78);
+  /** Two on two: under the teammate, and under the one they guard. */
+  private readonly teamRings = [ringMesh(0.46, 0.62, 0x60a5fa, 0.8), ringMesh(0.46, 0.62, 0xf87171, 0.5)];
   /** Spreads out under a perfect release. */
   private splashRing = ringMesh(0.42, 0.72, 0x22c55e, 0.92);
   private splashTimer = 0;
 
   // The ball
   private ball: BasketballView;
-  private ballState: 'hidden' | 'mine' | 'theirs' | 'air' = 'hidden';
+  /** 'mates': somebody on the player's side has it. 'passed': it is on its way from one to another. */
+  private ballState: 'hidden' | 'mine' | 'mates' | 'theirs' | 'passed' | 'air' = 'hidden';
   private flight: BallFlight | null = null;
   /** Counts flights, so that each starts with the ball gliding out of the hand. */
   private flights = 0;
@@ -214,6 +218,9 @@ export class PlayerOnFoot implements SportEngine {
   private game: HoopsMatch | null = null;
   private rival: Rival | null = null;
   private bot: HoopsBot | null = null;
+  /** The other three, in a game of two on two. `rival` is then the one of them that the player guards. */
+  private team: HoopsTeam | null = null;
+  private readonly self: Body = { x: 0, z: 0, velX: 0, velZ: 0, jump: 0, rising: 0, guarding: false, shaken: false, handsUp: false, dribble: 1 };
   private tell: MatchCallbacks | null = null;
   private unlink: (() => void) | null = null;
   private half: HalfCourt | null = null;
@@ -278,6 +285,8 @@ export class PlayerOnFoot implements SportEngine {
   private dunkStyleCounter = 0;
   /** The last shot left the hands just before the shot clock ran out. */
   private beatsClock = false;
+  /** What was special about the shot that just leaves the player's hands. */
+  private trick: Trick | null = null;
   /** The last shot went right back up after an own rebound. */
   private puttingBack = false;
   private dunkCameraKick = 0;
@@ -308,6 +317,7 @@ export class PlayerOnFoot implements SportEngine {
   private prevShootInput = false;
   private prevSpecialInput = false;
   private prevJumpBlockInput = false;
+  private prevPassInput = false;
   private jumpY = 0;
   private jumpVel = 0;
   private velX = 0;
@@ -353,7 +363,7 @@ export class PlayerOnFoot implements SportEngine {
     match: null,
     defending: false,
     advice: null,
-    buttons: { shoot: '', special: '', turbo: '', now: null },
+    buttons: { shoot: '', special: '', turbo: '', pass: '', now: null },
     charging: false,
     contested: false,
     isThreeRange: false,
@@ -373,6 +383,7 @@ export class PlayerOnFoot implements SportEngine {
   };
   private readonly matchHud: NonNullable<HoopsHudState['match']> = {
     name: '',
+    mate: '',
     mine: 0,
     theirs: 0,
     clock: 0,
@@ -402,7 +413,7 @@ export class PlayerOnFoot implements SportEngine {
     this.root.add(this.humanActor.container);
     this.ball = new BasketballView(scene);
     this.mark = new ReboundMark(scene);
-    scene.add(this.root, this.ring, this.rivalRing, this.splashRing);
+    scene.add(this.root, this.ring, this.rivalRing, this.splashRing, ...this.teamRings);
   }
 
   /** How far a jump has lifted the feet off the ground (m). */
@@ -430,11 +441,15 @@ export class PlayerOnFoot implements SportEngine {
 
   private hideShotVisuals(): void {
     this.ball.hide();
-    this.mark.hide();
-    this.ring.visible = this.rivalRing.visible = this.splashRing.visible = false;
+    this.hideRings();
+    this.splashRing.visible = false;
     this.splashTimer = 0;
     this.meterFeedbackTimer = 0;
     this.camSmoothInit = false;
+  }
+
+  private hideRings(): void {
+    for (const ring of [this.ring, this.rivalRing, ...this.teamRings]) ring.visible = false;
   }
 
   /** While a tennis match is on, which moves the player itself. */
@@ -582,26 +597,32 @@ export class PlayerOnFoot implements SportEngine {
     const camDirX = this.courtCamAnchorDirX * cosS - this.courtCamAnchorDirZ * sinS;
     const camDirZ = this.courtCamAnchorDirX * sinS + this.courtCamAnchorDirZ * cosS;
 
+    // With a teammate there is more to see at the sides, most of all on a phone held upright
+    const wide = !this.team ? 0 : window.innerWidth < window.innerHeight ? 1 : 0.4;
     // Off the rim, the eyes go to where the ball comes down
     const spot = !isDunking && this.game?.loose ? this.reboundAt() : null;
     // Spacious half-court broadcast pullback & elevation with tighter telephoto FOV
     const backDist = isDunking
       ? 4.75
-      : Math.min(8.4, 6.0 + dist * 0.16) - (this.charging ? 0.32 : 0) + (spot ? 0.7 : 0);
+      : Math.min(8.4, 6.0 + dist * 0.16) - (this.charging ? 0.32 : 0) + (spot ? 0.7 : 0) + wide * 1.7;
     const camHeight = isDunking
       ? 2.28
-      : Math.min(4.65, 3.35 + dist * 0.085);
-    const desiredCamX = this.x - camDirX * backDist;
+      : Math.min(4.65, 3.35 + dist * 0.085) + wide * 0.8;
+    // A little over to the side the teammate is on
+    const mate = this.team?.mate;
+    const over = mate && !isDunking ? THREE.MathUtils.clamp((mate.z - this.z) * camDirX - (mate.x - this.x) * camDirZ, -6, 6) * 0.2 * wide : 0;
+    const [overX, overZ] = [-camDirZ * over, camDirX * over];
+    const desiredCamX = this.x - camDirX * backDist + overX;
     const desiredCamY = this.y + camHeight;
-    const desiredCamZ = this.z - camDirZ * backDist;
+    const desiredCamZ = this.z - camDirZ * backDist + overZ;
 
     const blendToRim = isDunking ? 0.44 : this.ballState === 'air' ? 0.56 : this.charging ? 0.48 : 0.42;
     const aside = spot ? 0.3 : 0;
-    const desiredLookX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim), spot?.x ?? 0, aside);
+    const desiredLookX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim) + overX, spot?.x ?? 0, aside);
     const desiredLookY = isDunking
       ? THREE.MathUtils.lerp(this.y + this.jumpY + 1.45, hoop.rimPos.y + 0.05, 0.48)
       : THREE.MathUtils.lerp(this.y + 1.42, hoop.rimPos.y - 0.16, blendToRim);
-    const desiredLookZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim), spot?.z ?? 0, aside);
+    const desiredLookZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim) + overZ, spot?.z ?? 0, aside);
 
     if (!this.camSmoothInit) {
       this.camSmoothInit = true;
@@ -635,8 +656,8 @@ export class PlayerOnFoot implements SportEngine {
       : this.boardKick > 0
       ? 56.5 - 5 * (this.boardKick / 0.24)
       : this.charging
-      ? 54.5
-      : 56.5;
+      ? 54.5 + wide * 7
+      : 56.5 + wide * 7;
     return this.courtCamOverride;
   }
 
@@ -696,8 +717,29 @@ export class PlayerOnFoot implements SportEngine {
     if (link) {
       this.unlink = link.on((event, age) => this.game?.hear(event, age));
       this.rival = this.meetFriend(link);
+    } else if (setup.team) {
+      this.team = new HoopsTeam({
+        scene: this.scene,
+        setup,
+        half,
+        hoop,
+        floorY: this.floorY,
+        ball: this.ball.at,
+        game: this.game,
+        me: this.self,
+        dribbleOf: (bot) => this.dribbleHeight(bot.actor),
+        shakesMe: () => this.getShaken(),
+        passed: (by) => {
+          // Right away, so that nobody starts a shot without the ball
+          this.ballState = 'passed';
+          this.audio.playDribble();
+          if (by === 'me') this.stealAnimTimer = REACH_S;
+        },
+        caught: () => this.audio.playDribble(),
+      });
+      this.rival = this.team.rival;
     } else {
-      this.rival = this.hireBot(opponent.look, opponent.level ?? botSkill(this.record()));
+      this.rival = this.hireBot(opponent);
       this.view = {
         game: this.game,
         side: otherSide(side),
@@ -718,6 +760,7 @@ export class PlayerOnFoot implements SportEngine {
         dribble: 1,
         phase: 0,
         ball: this.ball.at,
+        has: false,
       };
     }
     this.takePlaces(0);
@@ -732,6 +775,8 @@ export class PlayerOnFoot implements SportEngine {
     if (!this.match) return;
     this.unlink?.();
     this.unlink = this.tell = this.game = this.rival = this.view = this.match = null;
+    this.team?.dispose();
+    this.team = null;
     if (this.bot) this.bot.visible = false;
     this.rivalRises = 0;
     this.stopPlay();
@@ -741,17 +786,44 @@ export class PlayerOnFoot implements SportEngine {
     this.hideShotVisuals();
   }
 
-  /** A bot that looks like this. The one from the last game comes back if it does. */
-  private hireBot(look: LookChoice, skill: number): HoopsBot {
-    if (this.bot?.look.person !== look.person || this.bot.look.shirt !== look.shirt) {
+  /** The other three of a two on two, for the names over their heads. */
+  public others(): { name: string; ours: boolean; x: number; y: number; z: number }[] {
+    const { team, floorY } = this;
+    if (!team) return [];
+    return [team.mate, ...team.foes].map((bot) => ({ name: team.nameOf(bot), ours: bot === team.mate, x: bot.x, y: floorY + bot.jump + bot.actor.height + 0.2, z: bot.z }));
+  }
+
+  /** A bot that looks and plays like this. The one from the last game comes back if it looks the same. */
+  private hireBot({ look, height, level, style }: MatchSetup['opponent']): HoopsBot {
+    if (this.bot?.look.person !== look.person || this.bot.look.shirt !== look.shirt || this.bot.height !== height) {
       this.bot?.dispose();
-      this.bot = new HoopsBot(this.scene, look);
+      this.bot = new HoopsBot(this.scene, look, height);
       this.bot.onMove = () => this.getShaken();
     }
     this.bot.actor.hurry();
-    this.bot.hire(skill);
+    this.bot.hire(level ?? botSkill(this.record()), style);
     this.bot.visible = true;
     return this.bot;
+  }
+
+  /** The rival, unless it is a friend. */
+  private get rivalBot(): HoopsBot | null {
+    return this.rival instanceof HoopsBot ? this.rival : null;
+  }
+
+  /** What the others of a two on two see of the player. */
+  private noteSelf(): void {
+    const { self } = this;
+    self.x = this.x;
+    self.z = this.z;
+    self.velX = this.velX;
+    self.velZ = this.velZ;
+    self.jump = this.jumpY;
+    self.rising = this.charging ? this.chargeTime : 0;
+    self.guarding = this.defensiveClamp;
+    self.shaken = this.shakenTimer > 0;
+    self.handsUp = this.blockPoseTimer > 0 || this.jumpY > 0.15;
+    self.dribble = this.ballState === 'mine' ? this.dribbleHeight(this.humanActor) : 1;
   }
 
   /** A friend as the other player: where they are seen, and their body. */
@@ -801,9 +873,16 @@ export class PlayerOnFoot implements SportEngine {
 
   /** Both face to face at the top of the key, `ball` behind the arc. A friend's own device does the same. */
   private takePlaces(ball: Side): void {
-    const { match, half, rival, bot, activeCourt } = this;
+    const { match, half, rival, rivalBot, activeCourt, team } = this;
     this.stopPlay();
     this.jumpY = this.jumpVel = this.velX = this.velZ = this.speed = 0;
+    if (team) {
+      team.place(ball, this);
+      this.rival = team.rival;
+      this.snapCameraToHoop(activeCourt!.hoops[0]);
+      this.camSmoothInit = false;
+      return;
+    }
     const mine = ball === match!.side;
     const [own, theirs] = mine ? [TOP_OF_KEY, GUARD_SPOT] : [GUARD_SPOT, TOP_OF_KEY];
     this.x = half!.x(own, 0);
@@ -812,8 +891,8 @@ export class PlayerOnFoot implements SportEngine {
     this.heading = Math.atan2(tx - this.x, -(tz - this.z));
     rival!.x = tx;
     rival!.z = tz;
-    if (rival === bot) bot!.place(tx, tz, this.x, this.z);
-    if (rival === bot && mine) bot!.newPossession();
+    rivalBot?.place(tx, tz, this.x, this.z);
+    if (mine) rivalBot?.newPossession();
     this.snapCameraToHoop(activeCourt!.hoops[0]);
     this.camSmoothInit = false;
   }
@@ -821,7 +900,8 @@ export class PlayerOnFoot implements SportEngine {
   private hearNews(news: HoopsNews): void {
     const { match, game, audio } = this;
     if (!match || !game) return;
-    const { name } = match.opponent;
+    const { team } = this;
+    const name = team ? `${match.opponent.name} and ${match.team!.partner.name}` : match.opponent.name;
     const me = match.side;
     switch (news.type) {
       case 'check': {
@@ -829,7 +909,7 @@ export class PlayerOnFoot implements SportEngine {
         if (news.why === 'start') return;
         const what = { basket: '', out: 'Out of bounds · ', dead: 'Loose ball · ', clock: 'Shot clock · ', again: 'Check ball · ' }[news.why];
         const mine = game.ball === me;
-        const whose = mine ? 'your ball' : `${name}’s ball`;
+        const whose = mine ? 'your ball' : `${team ? team.nameOf(team.holder!) : name}’s ball`;
         return this.say(what ? what + whose : mine ? 'Your ball' : whose, 'plain', 1.3);
       }
       case 'play':
@@ -837,10 +917,12 @@ export class PlayerOnFoot implements SportEngine {
         return;
       case 'shot':
         this.rivalRises = 0;
+        team?.shot(this.trick);
         return this.launch(game.flight!, game.shot!.hold, game.shot!.kind);
       case 'block':
         this.launch(game.flight!, 0, game.shot!.kind);
         audio.playRimClank();
+        if (team && team.acting !== 'me') return this.say(`${team.nameOf(team.acting ?? team.rival)} blocks it`, news.by === me ? 'good' : 'bad', 1.5);
         if (news.by !== me) return this.say(`${name} blocks it`, 'bad', 1.5);
         this.addTakeover(0.35);
         return this.say('Blocked', 'good', 1.7);
@@ -849,6 +931,12 @@ export class PlayerOnFoot implements SportEngine {
       case 'cleared':
         return;
       case 'basket':
+        if (team && team.shooter !== 'me') {
+          const [who, mine, points] = [team.nameOf(team.shooter), news.by === me, news.points === 2 ? 'two' : 'one'];
+          const assist = mine && team.helper === 'me';
+          if (assist) this.addTakeover(0.2);
+          return this.say(assist ? `${who} scores ${points}. Nice pass` : `${who} scores ${points}`, mine ? 'good' : 'bad', 1.7);
+        }
         if (news.by === me) return this.countBasket(news.points);
         return this.say(`${name} scores ${news.points === 2 ? 'two' : 'one'}`, 'bad', 1.7);
       case 'score':
@@ -859,7 +947,7 @@ export class PlayerOnFoot implements SportEngine {
         audio.playWhistle();
         return news.by === me
           ? this.say(`You win ${mine}–${theirs}`, 'great', HOOPS.afterLast)
-          : this.say(`${name} wins ${theirs}–${mine}`, 'bad', HOOPS.afterLast);
+          : this.say(`${name} ${team ? 'win' : 'wins'} ${theirs}–${mine}`, 'bad', HOOPS.afterLast);
       }
       case 'over': {
         const { tell } = this;
@@ -878,24 +966,36 @@ export class PlayerOnFoot implements SportEngine {
 
   /** Somebody has the ball now who did not have it before. */
   private hearTake(mine: boolean, how: 'steal' | 'board'): void {
-    const { name } = this.match!.opponent;
-    const { boardTiming } = this;
+    const { team, match, rivalBot, boardTiming } = this;
+    const who = team?.taken(mine ? match!.side : otherSide(match!.side)) ?? null;
+    const name = team ? team.nameOf(who!) : match!.opponent.name;
+    const own = !this.game!.mustClear;
     this.stopPlay();
-    this.ballState = mine ? 'mine' : 'theirs';
+    this.ballState = !mine ? 'theirs' : who && who !== 'me' ? 'mates' : 'mine';
     this.rivalRises = 0;
-    if (this.rival === this.bot) this.bot!.newBall();
-    if (this.rival === this.bot && mine) this.bot!.newPossession();
+    if (!team) {
+      rivalBot?.newBall();
+      if (mine) rivalBot?.newPossession();
+    }
+    if (how === 'board') {
+      const taker = team ? who : mine ? 'me' : rivalBot;
+      if (taker && taker !== 'me') taker.tookBoard(own);
+    }
+    if (this.ballState === 'mates') {
+      if (how === 'steal') this.audio.playDribble();
+      else this.audio.playBoard(false);
+      return this.say(how === 'steal' ? `${name} steals it` : `${name}’s rebound`, 'good', 1.3);
+    }
     if (how === 'steal') {
       if (mine) this.addTakeover(0.32);
       this.audio.playDribble();
       return this.say(mine ? 'Steal' : `${name} took it`, mine ? 'good' : 'bad', 1.5);
     }
     if (!mine) {
-      if (this.rival === this.bot) this.bot!.tookBoard(!this.game!.mustClear);
       this.audio.playBoard(false);
       return this.say(`${name}’s rebound`, 'bad', 1.3);
     }
-    this.takeBoard(boardTiming === 'perfect', !this.game!.mustClear);
+    this.takeBoard(boardTiming === 'perfect', own);
   }
 
   /** The rebound is the player's: up high in both hands first, and after an own miss right back at the rim. */
@@ -941,7 +1041,7 @@ export class PlayerOnFoot implements SportEngine {
 
   /** Who has their back in whom, as long as the ball is up there. */
   private fightForBoard(dt: number, wantsToBox: boolean): void {
-    const { rival, bot, boards } = this;
+    const { rival, rivalBot: bot, boards } = this;
     this.boxing = this.sealing = this.boxedOut = false;
     if (bot) bot.sealed = false;
     if (!boards || !rival || this.jumpY > 0.05) return;
@@ -949,7 +1049,7 @@ export class PlayerOnFoot implements SportEngine {
     const away = Math.hypot(rival.x - this.x, rival.z - this.z);
     this.boxing = wantsToBox && away < BOX_OUT_M && this.spunTimer <= 0;
     this.sealing = this.boxing && seals(this.x, this.z, rival.x, rival.z, goal.x, goal.z);
-    if (this.sealing && rival === bot && bot && bot.jump === 0) {
+    if (this.sealing && bot?.jump === 0) {
       bot.sealed = true;
       const push = (SEAL_PUSH * dt) / Math.max(0.1, away);
       bot.x += (bot.x - this.x) * push;
@@ -1036,7 +1136,7 @@ export class PlayerOnFoot implements SportEngine {
    */
   private get stealOpen(): boolean {
     const { rival } = this;
-    if (this.ballState !== 'theirs' || !rival || rival.rising) return false;
+    if (this.ballState !== 'theirs' || !rival || rival.rising || (this.team && this.team.holder !== rival)) return false;
     const toMeX = this.x - rival.x;
     const toMeZ = this.z - rival.z;
     const dist = Math.hypot(toMeX, toMeZ);
@@ -1090,12 +1190,12 @@ export class PlayerOnFoot implements SportEngine {
     // Every step behind the line makes it harder
     half *= 1 - Math.min(0.5, 0.14 * Math.max(0, Math.hypot(this.x - hoop.rimPos.x, this.z - hoop.rimPos.z) - FROM_DEEP_M));
     // Leaning away is harder, but keeps some of it out of the reach of a defender who does not see it coming
-    const read = isFadeaway && this.rival === this.bot ? this.bot!.expects('fadeaway') : 0.4;
+    const read = isFadeaway ? this.rivalBot?.expects('fadeaway') ?? 0.4 : 0.4;
     if (isFadeaway) half *= 0.85;
     const cover = isFadeaway ? this.contestPct * (0.66 + 0.34 * read) : this.contestPct;
     if (cover > 0.12) half *= 1 - cover * 0.86;
     // Shooting right out of a step-back is easier, as long as it comes as a surprise
-    if (this.stepBackWindowTimer > 0 && !isLayup) half *= 1.18 - 0.36 * (this.rival === this.bot ? this.bot!.expects('stepback') : 0.3);
+    if (this.stepBackWindowTimer > 0 && !isLayup) half *= 1.18 - 0.36 * (this.rivalBot?.expects('stepback') ?? 0.3);
     if (this.takeoverTimer > 0) half *= 1.35;
     return half;
   }
@@ -1132,7 +1232,7 @@ export class PlayerOnFoot implements SportEngine {
 
     this.lastReleaseWasLayup = isLayup;
     this.lastReleaseWasFadeaway = isFadeaway;
-    if (isFadeaway && this.rival === this.bot) this.bot!.learns('fadeaway');
+    if (isFadeaway) this.rivalBot?.learns('fadeaway');
     this.lastShotWasGreen = timing === 'green';
     // Smooth follow-through apex continuation from the jump-shot gather rise!
     this.jumpVel = isLayup ? 3.2 : isFadeaway ? 2.65 : 2.35;
@@ -1168,10 +1268,13 @@ export class PlayerOnFoot implements SportEngine {
 
   /** The ball leaves the hand, if the rules say so. */
   private shoot(shot: HoopsShot, trick: Trick | null = null): void {
-    const { game, match, rival, bot } = this;
+    const { game, match, rivalBot: bot, team } = this;
     if (!game || !match) return;
+    this.trick = trick;
     game.shoot(match.side, shot);
-    if (rival !== bot || !bot || game.phase !== 'air') return;
+    this.trick = null;
+    // A team has seen it already
+    if (!bot || team || game.phase !== 'air') return;
     const hoop = this.activeCourt!.hoops[0];
     const [rimX, rimZ] = [hoop.rimPos.x - this.x, hoop.rimPos.z - this.z];
     const [toX, toZ] = [bot.x - this.x, bot.z - this.z];
@@ -1253,7 +1356,7 @@ export class PlayerOnFoot implements SportEngine {
     this.runTimers(dt);
     this.frameS = dt;
     if (!this.active) {
-      this.ring.visible = this.rivalRing.visible = false;
+      this.hideRings();
       return this.fillHud();
     }
     this.rival?.follow?.();
@@ -1261,7 +1364,9 @@ export class PlayerOnFoot implements SportEngine {
     const { game } = this;
     if (game && this.match) {
       const { seenBall } = game;
-      this.ballState = seenBall === null ? 'air' : seenBall === this.match.side ? 'mine' : 'theirs';
+      const { team } = this;
+      this.ballState = seenBall === null || team?.holder === null ? 'air' : team?.passing ? 'passed' : seenBall !== this.match.side ? 'theirs' : team && team.holder !== 'me' ? 'mates' : 'mine';
+      if (team) this.rival = team.rival;
     }
     // Nobody moves during a check, or while the other player is not there
     const still = game?.still ?? false;
@@ -1275,9 +1380,7 @@ export class PlayerOnFoot implements SportEngine {
       this.updateRival(dt, this.getAttackHoop(this.activeCourt));
       this.showRings();
       this.showRebound();
-    } else {
-      this.ring.visible = this.rivalRing.visible = false;
-    }
+    } else this.hideRings();
     return this.fillHud();
   }
 
@@ -1368,7 +1471,9 @@ export class PlayerOnFoot implements SportEngine {
     const jumpBlockPressed = Boolean(inputs.jumpBlock) && !this.prevJumpBlockInput;
     this.prevSpecialInput = Boolean(inputs.special);
     this.prevJumpBlockInput = Boolean(inputs.jumpBlock);
-    const { defending } = this;
+    const passPressed = Boolean(inputs.pass) && !this.prevPassInput;
+    this.prevPassInput = Boolean(inputs.pass);
+    const { defending, team } = this;
 
     if (this.activeCourt && !this.suppressBasketball) {
       const hoop = this.getAttackHoop(this.activeCourt);
@@ -1378,6 +1483,17 @@ export class PlayerOnFoot implements SportEngine {
       if (specialPressed && boards) this.spinPast(hoop, (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0));
       else if (specialPressed && defending) this.reachIn();
       else if (specialPressed && this.ballState === 'mine' && !this.charging) this.shakeDefender(hoop, inputs.backward);
+      if (passPressed && team) {
+        // Also out of a jump shot, as long as the ball has not left the hands
+        if (this.ballState === 'mine' && !this.dunk) {
+          this.letGoOfShot();
+          this.noteSelf();
+          team.passFromMe();
+        } else if (this.ballState === 'mates') {
+          team.call();
+          this.say('Over here!', 'plain', 0.7);
+        }
+      }
       this.moveOnCourt(dt, inputs, still, hoop, defending && !boards);
     } else {
       this.defensiveClamp = false;
@@ -1423,12 +1539,24 @@ export class PlayerOnFoot implements SportEngine {
 
   /** Q on defense: a swipe at the ball. */
   private reachIn(): void {
-    if (this.stealCooldown > 0 || this.ballState !== 'theirs') return;
+    if (this.stealCooldown > 0 || (this.ballState !== 'theirs' && this.ballState !== 'passed')) return;
     this.stealAnimTimer = REACH_S;
+    if (this.ballState === 'passed') {
+      // Hands into the passing lane
+      this.blockPoseTimer = Math.max(this.blockPoseTimer, REACH_S);
+      this.stealCooldown = 0.7;
+      return;
+    }
     this.stealCooldown = 0.85;
     this.stamina = Math.max(0, this.stamina - 0.14);
-    if (this.stealOpen) this.game!.steal(this.match!.side);
+    if (this.stealOpen) this.asMe(() => this.game!.steal(this.match!.side));
     else this.missReach();
+  }
+
+  /** So that a team knows who it was. */
+  private asMe(what: () => void): void {
+    if (this.team) this.team.try(what);
+    else what();
   }
 
   /** Q with the ball: a crossover, or a step-back with "back" held. Either can send the defender the wrong way. */
@@ -1457,16 +1585,16 @@ export class PlayerOnFoot implements SportEngine {
       this.crossoverBurstZ = this.courtCamAnchorDirX * this.dribbleHand * 9.0;
     }
     this.audio.playDribble();
-    const { rival, bot } = this;
+    const { rival, rivalBot } = this;
     this.game?.show(stepBack ? 'stepback' : 'cross');
     const away = rival ? Math.hypot(this.x - rival.x, this.z - rival.z) : 9;
     const trick = stepBack ? 'stepback' : 'cross';
-    const known = rival && rival === bot && away < 2.7 ? bot.expects(trick) : 0;
-    if (rival && rival === bot && bot.bites(away, trick)) {
+    const known = rivalBot && away < 2.7 ? rivalBot.expects(trick) : 0;
+    if (rivalBot?.bites(away, trick)) {
       this.addTakeover(0.18);
       this.say(stepBack ? 'Wide open' : 'Ankle breaker', 'great', 1.2);
     } else if (known > 0.55) {
-      this.say(`${this.match!.opponent.name} knows that one`, 'bad', 1);
+      this.say(`${this.team?.nameOf(rivalBot!) ?? this.match!.opponent.name} knows that one`, 'bad', 1);
     } else {
       this.say(stepBack ? 'Step-back' : 'Crossover', 'plain', 0.8);
     }
@@ -1525,7 +1653,7 @@ export class PlayerOnFoot implements SportEngine {
     // Lock-in defense: holding Shift shades & locks you onto the ball-handler's hip between them and the hoop
     // Nobody can slide along in the air, so whoever jumps too early is out of the way
     const airborne = this.jumpY > 0.12 && !this.charging && !this.glide && this.crossoverTimer <= 0;
-    if (this.defensiveClamp && !airborne && this.shakenTimer <= 0 && rival && this.ballState === 'theirs') {
+    if (this.defensiveClamp && !airborne && this.shakenTimer <= 0 && rival && (this.ballState === 'theirs' || this.ballState === 'passed')) {
       const toRimX = hoop.rimPos.x - rival.x;
       const toRimZ = hoop.rimPos.z - rival.z;
       const dRim = Math.hypot(toRimX, toRimZ) || 1;
@@ -1647,37 +1775,44 @@ export class PlayerOnFoot implements SportEngine {
       this.z += (dCarZ / dCar) * push;
     }
 
-    const { rival, bot, half } = this;
+    const { rival, half, team } = this;
     // Nor does a friend whose device has gone quiet push anybody away
     if (!rival || !half || this.game?.waiting) return;
-    const [nx, nz] = [rival.x - this.x, rival.z - this.z];
-    const apart = Math.hypot(nx, nz);
-    if (apart > 0.001 && apart < BODY_M) {
-      // A friend stands where their own device says. The bot gives way too, more so when the player stands firm
-      const standsFirm = this.bumpsInto(rival, nx, nz) || (this.boxedOut && this.spunTimer <= 0);
-      const share = rival !== bot || standsFirm ? 1 : this.sealing || (this.defensiveClamp && this.ballState === 'theirs') ? 0.15 : bot.boxing ? 0.85 : 0.5;
-      // Shoulder past shoulder in a spin
-      // Never deeper into each other, but out of it step by step instead of in one jump
-      const most = (Math.hypot(this.velX, this.velZ) + APART_MPS) * this.frameS;
-      const push = Math.min(most, BODY_M * (this.spunTimer > SPUN_S - SPIN_S ? 0.7 : 1) - apart) / apart;
-      if (push <= 0) return this.stayInside(half);
-      this.x -= nx * push * share;
-      this.z -= nz * push * share;
-      if (rival === bot) {
-        bot.x += nx * push * (1 - share);
-        bot.z += nz * push * (1 - share);
-      }
-    }
-    this.stayInside(half);
+    // Never deeper into each other, but out of it step by step instead of in one jump
+    let most = (Math.hypot(this.velX, this.velZ) + APART_MPS) * this.frameS;
+    for (const other of team ? [team.mate, ...team.foes] : [rival]) most -= this.keepOff(other, most);
+    half.keepIn(this);
   }
 
-  private stayInside(half: HalfCourt): void {
-    const [out, side] = [half.out(this.x, this.z), half.side(this.x, this.z)];
-    const [inOut, inSide] = [half.holdOut(out), half.holdSide(side)];
-    if (inOut !== out || inSide !== side) {
-      this.x = half.x(inOut, inSide);
-      this.z = half.z(inOut, inSide);
+  /** Two bodies never share a place. Moves the player at most this far, and returns how far it was. */
+  private keepOff(rival: Rival, most: number): number {
+    const bot = rival instanceof HoopsBot ? rival : null;
+    const [nx, nz] = [rival.x - this.x, rival.z - this.z];
+    const apart = Math.hypot(nx, nz);
+    if (apart < 0.001 || apart > BODY_M) return 0;
+    // Shoulder past shoulder in a spin
+    const push = Math.min(most, BODY_M * (this.spunTimer > SPUN_S - SPIN_S ? 0.7 : 1) - apart) / apart;
+    if (push <= 0) return 0;
+    const share = this.givesWay(rival, bot, nx, nz);
+    this.x -= nx * push * share;
+    this.z -= nz * push * share;
+    if (bot) {
+      bot.x += nx * push * (1 - share);
+      bot.z += nz * push * (1 - share);
     }
+    return push * share * apart;
+  }
+
+  /**
+   * How much of the way out of each other is the player's. A friend stands where their own device says. The bot gives
+   * way too, more so when the player stands firm.
+   */
+  private givesWay(rival: Rival, bot: HoopsBot | null, nx: number, nz: number): number {
+    const faces = rival === this.rival;
+    if (!bot || this.bumpsInto(rival, nx, nz) || (faces && this.boxedOut && this.spunTimer <= 0)) return 1;
+    if (bot.strong) return 0.75;
+    if ((faces && this.sealing) || (this.defensiveClamp && this.ballState === 'theirs')) return 0.15;
+    return bot.boxing ? 0.85 : 0.5;
   }
 
   private shootAndJump(dt: number, inputs: OnFootInputs, jumpBlockPressed: boolean): void {
@@ -1711,16 +1846,19 @@ export class PlayerOnFoot implements SportEngine {
     const handsUp = (this.blockPoseTimer > 0 || this.jumpY > 0.25) && low;
     const { side } = match;
     if (game.loose) {
-      if (canTake(near, ball.at.y - this.floorY, this.jumpY, this.boardTiming)) game.grab(side, edgeOf(near, this.boardTiming, this.inFront));
+      if (canTake(near, ball.at.y - this.floorY, this.jumpY, this.boardTiming)) {
+        this.asMe(() => game.grab(side, edgeOf(near, this.boardTiming, this.inFront)));
+      }
     } else if (handsUp && game.shooter !== side && near < BLOCK_REACH_M && flight.t < 0.95 && this.triedToBlock !== this.flights) {
       this.triedToBlock = this.flights;
-      if (Math.random() < this.blockChance()) game.block(side, this.inDunkersHands ? game.flightT : this.flightHold + flight.t);
+      if (Math.random() < this.blockChance()) this.asMe(() => game.block(side, this.inDunkersHands ? game.flightT : this.flightHold + flight.t));
     }
   }
 
   /** Being close helps, and so does being near the top of the jump. */
   private blockChance(): number {
-    const rival = this.rival!;
+    // In a team it may be somebody else's shot
+    const rival = this.team && this.team.shooter !== 'me' ? this.team.shooter : this.rival!;
     const close = THREE.MathUtils.clamp(1 - (Math.hypot(rival.x - this.x, rival.z - this.z) - 0.8) / 0.9, 0, 1);
     const timed = THREE.MathUtils.clamp(1.2 - Math.abs(this.jumpVel) / 5, 0.3, 1);
     return (this.shotKind === 'dunk' ? 0.8 : this.shotKind === 'layup' ? 0.55 : 0.42) * close * timed;
@@ -1809,7 +1947,11 @@ export class PlayerOnFoot implements SportEngine {
 
   /** Nobody dunks through somebody who stands in the way, or in a crowd without a run-up. */
   private canDunk(hoop: BasketballHoop, distRim: number): boolean {
-    const { rival } = this;
+    const { rival, team } = this;
+    return (team?.foes ?? [rival]).every((other) => this.dunksPast(other, hoop, distRim));
+  }
+
+  private dunksPast(rival: Rival | null, hoop: BasketballHoop, distRim: number): boolean {
     if (!rival || rival.stunned > 0) return true;
     const [toX, toZ] = [rival.x - this.x, rival.z - this.z];
     const away = Math.hypot(toX, toZ);
@@ -1972,40 +2114,36 @@ export class PlayerOnFoot implements SportEngine {
   // The other player
 
   private updateRival(dt: number, hoop: BasketballHoop): void {
-    const { rival, bot, game, match } = this;
+    const { rival, rivalBot, game, match, team } = this;
     if (!rival || !game || !match) {
       this.contestPct = this.coverPct = 0;
       return;
     }
-    const away = Math.hypot(this.x - rival.x, this.z - rival.z);
     // How well the player covers the one with the ball
-    const rimX = hoop.rimPos.x - rival.x;
-    const rimZ = hoop.rimPos.z - rival.z;
-    const between =
-      (rimX * (this.x - rival.x) + rimZ * (this.z - rival.z)) / (Math.max(0.05, Math.hypot(rimX, rimZ)) * Math.max(0.05, away));
-    const inFront = THREE.MathUtils.clamp((between + 0.35) / 1.15, 0.25, 1.0);
-    const near = THREE.MathUtils.clamp((2.85 - away) / 1.6, 0, 1);
-    const stance = this.defensiveClamp && away < 2.5 ? 0.1 : 0;
-    const hands = (this.blockPoseTimer > 0 || this.jumpY > 0.15) && away < 2.7 ? 0.4 : 0;
-    this.coverPct = this.ballState === 'theirs' ? THREE.MathUtils.clamp((near * 0.5 + stance + hands) * inFront, 0, 1) : 0;
+    this.noteSelf();
+    this.coverPct = this.ballState === 'theirs' && (!team || team.holder === rival) ? coverOf(this.self, rival.x, rival.z, hoop) : 0;
 
-    if (rival === bot) this.runBot(dt, bot);
+    if (team) team.update(dt, this.dribblePhase, game.loose ? this.rebound : null, this.boards ? this.boardGoal(hoop) : null);
+    else if (rivalBot) this.runBot(dt, rivalBot);
     else rival.stunned = 0;
 
     // And how well they cover the player
-    this.contestPct = this.ballState === 'mine' && rival.stunned <= 0 ? this.contestBy(rival, hoop) : 0;
+    const covers = (team?.foes ?? [rival]).filter((other) => other.stunned <= 0).map((other) => this.contestBy(other, hoop));
+    this.contestPct = this.ballState === 'mine' ? Math.max(0, ...covers) : 0;
   }
 
   private contestBy(rival: Rival, hoop: BasketballHoop): number {
     const [toX, toZ] = [rival.x - this.x, rival.z - this.z];
     const away = Math.hypot(toX, toZ);
-    if (away >= 2.45) return 0;
+    // Long arms reach further
+    const reach = 2.45 + (rival instanceof HoopsBot ? 0.3 * rival.tall : 0);
+    if (away >= reach) return 0;
     const [rimX, rimZ] = [hoop.rimPos.x - this.x, hoop.rimPos.z - this.z];
     const ahead = (rimX * toX + rimZ * toZ) / Math.max(0.05, Math.hypot(rimX, rimZ) * away);
     // From behind they only bother a little
     const inFront = THREE.MathUtils.clamp((ahead + 0.7) / 1.1, 0.3, 1);
     const hands = rival.jump > 0.15 ? 0.15 : 0;
-    return THREE.MathUtils.clamp(((2.45 - away) / 1.45) * inFront + hands, 0, 1);
+    return THREE.MathUtils.clamp(((reach - away) / 1.45) * inFront + hands, 0, 1);
   }
 
   private runBot(dt: number, bot: HoopsBot): void {
@@ -2023,14 +2161,10 @@ export class PlayerOnFoot implements SportEngine {
     view.boxing = this.sealing;
     view.dribble = this.ballState === 'mine' ? this.dribbleHeight(this.humanActor) : 1;
     view.phase = this.dribblePhase;
+    view.has = this.game!.ball === view.side;
     bot.update(this.game!.waiting ? 0 : dt, view);
     // Pushed around or not, it stays on the court
-    const half = this.half!;
-    const [out, side] = [half.out(bot.x, bot.z), half.side(bot.x, bot.z)];
-    const [inOut, inSide] = [half.holdOut(out), half.holdSide(side)];
-    if (inOut === out && inSide === side) return;
-    bot.x = half.x(inOut, inSide);
-    bot.z = half.z(inOut, inSide);
+    this.half!.keepIn(bot);
   }
 
   // The ball
@@ -2039,8 +2173,15 @@ export class PlayerOnFoot implements SportEngine {
     const { ball, rival, ballState, floorY } = this;
     if (ballState === 'hidden') return;
     if (ballState === 'air' && !this.stillHeld(dt, hoop)) return this.fly(dt, hoop);
+    const { team } = this;
+    if (team?.fly(dt) || (team && ballState === 'passed')) {
+      ball.glide(dt, 'pass', 'pass', 0);
+      ball.show(floorY, dt * -9);
+      ball.endTrail();
+      return ball.hideAim();
+    }
     if (ballState === 'mine') this.carry(dt, 'me', this.humanActor, this.x, this.y + this.jumpY, this.z, this.heading);
-    else if (ballState === 'theirs') this.carry(dt, 'them', rival!.actor, rival!.x, floorY + rival!.jump, rival!.z, rival!.heading);
+    else if (ballState === 'theirs' || ballState === 'mates') this.carryBy(dt, team ? (team.holder as HoopsBot) : rival!);
     ball.show(floorY, dt * 4.5);
     ball.endTrail();
     if (this.charging) {
@@ -2055,10 +2196,14 @@ export class PlayerOnFoot implements SportEngine {
     }
   }
 
+  private carryBy(dt: number, who: Rival): void {
+    this.carry(dt, this.team ? this.team.nameOf(who as HoopsBot) : 'them', who.actor, who.x, this.floorY + who.jump, who.z, who.heading);
+  }
+
   /** Puts the ball where somebody's hands have it, or into their dribble. Their last pose says how they hold it. */
   private carry(
     dt: number,
-    who: 'me' | 'them',
+    who: string,
     actor: RiggedHumanActor | null,
     x: number,
     feetY: number,
@@ -2153,7 +2298,7 @@ export class PlayerOnFoot implements SportEngine {
     ball.show(floorY, dt * -11.5, dt * 0.4);
     ball.hideAim();
     if (up > 0.25 - hoop.rimPos.y + floorY) {
-      const mine = !game || game.shooter === this.match?.side;
+      const mine = !game || (this.team ? this.team.shooter === 'me' : game.shooter === this.match?.side);
       ball.follow(dt, mine && (this.streak >= 3 || this.takeoverTimer > 0) ? 'fire' : mine && this.lastShotWasGreen ? 'green' : 'plain');
     } else ball.endTrail();
 
@@ -2176,15 +2321,17 @@ export class PlayerOnFoot implements SportEngine {
 
   /** Keeps the ball of a shot in the hands until they let go of it. A dunk takes it all the way up to the rim. */
   private stillHeld(dt: number, hoop: BasketballHoop): boolean {
-    const { flight, game, match, rival, bot, floorY } = this;
+    const { flight, game, match, rival, team } = this;
     if (flight?.t !== 0 || game?.blocked) return false;
-    const own = !game || game.shooter === match!.side;
-    const run = own ? this.dunk : rival === bot ? bot!.dunk : null;
-    const friend = own || rival === bot ? null : rival!.actor;
+    const own = !game || (team ? team.shooter === 'me' : game.shooter === match!.side);
+    const other = team && team.shooter !== 'me' ? team.shooter : rival;
+    const bot = other instanceof HoopsBot ? other : null;
+    const run = own ? this.dunk : bot ? bot.dunk : null;
+    const friend = own || bot ? null : rival!.actor;
     if (run ? run.slammed : !friend || this.hasLetGo(friend.lastPose)) return false;
 
     if (own) this.carry(dt, 'me', this.humanActor, this.x, this.y + this.jumpY, this.z, this.heading);
-    else this.carry(dt, 'them', rival!.actor, rival!.x, floorY + rival!.jump, rival!.z, rival!.heading);
+    else this.carryBy(dt, other!);
     if (run) run.pullToRim(this.ball.at);
     return true;
   }
@@ -2205,7 +2352,14 @@ export class PlayerOnFoot implements SportEngine {
   }
 
   private showRings(): void {
-    const { rival, floorY } = this;
+    const { rival, floorY, team } = this;
+    if (team) {
+      const others = [team.mate, team.foes[rival === team.foes[0] ? 1 : 0]];
+      this.teamRings.forEach((ring, i) => {
+        ring.visible = true;
+        ring.position.set(others[i].x, floorY + 0.015, others[i].z);
+      });
+    }
     this.ring.visible = true;
     this.ring.position.set(this.x, floorY + 0.015, this.z);
     this.ring.material.color.setHex(this.takeoverTimer > 0 ? 0xfbbf24 : this.defensiveClamp ? 0x22d3ee : 0x3b82f6);
@@ -2214,7 +2368,7 @@ export class PlayerOnFoot implements SportEngine {
     this.rivalRing.position.set(rival.x, floorY + 0.015, rival.z);
     // Gold when they go up for a shot, green while the ball can be poked away, cyan while they are covered
     const covered = this.defensiveClamp && this.ballState === 'theirs' && Math.hypot(this.x - rival.x, this.z - rival.z) < 2.25;
-    const up = this.ballState === 'theirs' && rival.rising;
+    const up = this.ballState === 'theirs' && rival.rising && (!team || team.holder === rival);
     this.rivalRing.material.color.setHex(up ? 0xfacc15 : this.stealOpen ? 0x4ade80 : covered ? 0x22d3ee : 0xf87171);
   }
 
@@ -2256,7 +2410,8 @@ export class PlayerOnFoot implements SportEngine {
     hud.match = game && match ? this.matchHud : null;
     if (game && match) {
       const { seenBall } = game;
-      this.matchHud.name = match.opponent.name;
+      this.matchHud.name = match.team ? `${match.opponent.name} & ${match.team.partner.name}` : match.opponent.name;
+      this.matchHud.mate = match.team?.mate.name ?? '';
       this.matchHud.mine = game.score[match.side];
       this.matchHud.theirs = game.score[otherSide(match.side)];
       this.matchHud.clock = Math.ceil(game.clock);
@@ -2274,6 +2429,7 @@ export class PlayerOnFoot implements SportEngine {
     buttons.shoot = 'Shoot';
     buttons.special = 'Cross';
     buttons.turbo = 'Turbo';
+    buttons.pass = this.team ? 'Pass' : '';
     buttons.now = null;
     hud.advice = null;
     if (!hoop) return;
@@ -2286,9 +2442,19 @@ export class PlayerOnFoot implements SportEngine {
       if (this.ballState === 'theirs' && !game!.still) this.adviseDefense();
       return;
     }
+    if (this.ballState === 'mates') {
+      buttons.shoot = 'Jump';
+      buttons.pass = 'Call';
+      if (!game!.still) hud.advice = 'get-open';
+      return;
+    }
     if (this.ballState === 'air') return this.adviseRebound();
-    if (game?.phase === 'live' && this.ballState === 'mine' && game.mustClear) {
-      hud.advice = 'clear';
+    const live = game?.phase === 'live' && this.ballState === 'mine';
+    // Somebody is all over the player, and their teammate is free
+    const better = live && this.contestPct >= 0.25 && this.team?.mateIsOpen;
+    if (better) buttons.now = 'pass';
+    if (live && game.mustClear) {
+      hud.advice = better ? 'pass' : 'clear';
       return;
     }
     const dunks = distRim < 2.55 || (distRim < 3.95 && this.speed > 2);
@@ -2301,7 +2467,7 @@ export class PlayerOnFoot implements SportEngine {
     if (dunks && this.canDunk(hoop, distRim)) buttons.shoot = 'Dunk';
     else if (distRim < 3.65 && this.speed > 2.2) buttons.shoot = 'Layup';
     if (game?.phase !== 'live' || this.ballState !== 'mine') return;
-    hud.advice = this.contestPct >= 0.65 ? 'covered' : this.contestPct >= 0.25 ? 'contested' : 'open';
+    hud.advice = better ? 'pass' : this.contestPct >= 0.65 ? 'covered' : this.contestPct >= 0.25 ? 'contested' : 'open';
   }
 
   /** Get in front of the other one, get to where it comes down, and go up at the right moment. */
@@ -2334,8 +2500,13 @@ export class PlayerOnFoot implements SportEngine {
   }
 
   private adviseDefense(): void {
-    const { hud } = this;
+    const { hud, team } = this;
     const { buttons } = hud;
+    if (team && team.holder !== this.rival) {
+      // Somebody else has the one with the ball
+      hud.advice = 'stay';
+      return;
+    }
     if (this.rival!.rising) {
       hud.advice = 'block';
       buttons.now = 'shoot';

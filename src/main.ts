@@ -61,6 +61,7 @@ import { mountRiders } from './game/riders';
 import { mountShop } from './game/shop';
 import { mountMidnightRide } from './game/midnightRide';
 import { mountPark } from './game/park';
+import { mountKings } from './game/kings';
 import { mountTutorial } from './game/tutorial';
 import { mountRoom } from './net/room';
 import type { RoomSky } from './net/sky';
@@ -1283,7 +1284,8 @@ async function bootstrap(): Promise<void> {
   const rides = mountMidnightRide(ctx);
   const shop = mountShop(ctx);
   const park = mountPark(ctx);
-  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, mountTutorial(ctx, park), mountFriends(ctx)];
+  const tutorial = mountTutorial(ctx, park);
+  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial), mountFriends(ctx)];
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
 
@@ -1335,6 +1337,7 @@ async function bootstrap(): Promise<void> {
     shoot: false,
     special: false,
     jumpBlock: false,
+    pass: false,
     lag: 0,
   };
   let prevOnDefense = false;
@@ -1619,6 +1622,7 @@ async function bootstrap(): Promise<void> {
       onFootInputScratch.shoot = inputs.handbrake;
       onFootInputScratch.special = inputMgr.specialHeld;
       onFootInputScratch.jumpBlock = inputMgr.jumpBlockHeld;
+      onFootInputScratch.pass = inputMgr.passHeld;
       hoopsScreen.addPresses(onFootInputScratch);
       tennisScreen.addPresses(onFootInputScratch);
       // How long ago that was, for shots to be timed by the clock and not by the frame

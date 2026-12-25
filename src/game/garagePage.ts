@@ -233,12 +233,12 @@ export class GaragePage {
   private renderCards({ shown, seated }: GarageState): void {
     const { me } = this.profile;
     for (const [id, el] of this.cards) {
-      const { price } = vehicleInfo(id)!;
+      const { price, from } = vehicleInfo(id)!;
       const mine = this.profile.owns(id);
       el.classList.toggle('on', id === shown.id);
       el.classList.toggle('mine', mine);
-      el.classList.toggle('can', !mine && price <= me.cash);
-      el.lastElementChild!.textContent = !mine ? dollars(price) : id === this.profile.own && seated ? 'Driving' : 'Yours';
+      el.classList.toggle('can', !mine && !from && price <= me.cash);
+      el.lastElementChild!.textContent = !mine ? (from ? 'Win it' : dollars(price)) : id === this.profile.own && seated ? 'Driving' : 'Yours';
     }
     this.prev.disabled = !this.beside(shown.id, -1);
     this.next.disabled = !this.beside(shown.id, 1);
@@ -248,7 +248,7 @@ export class GaragePage {
     const mine = this.profile.owns(shown.id);
     this.name.textContent = shown.name;
     this.name.style.setProperty('--letters', String(shown.name.length));
-    this.price.textContent = mine ? 'Yours' : dollars(shown.price);
+    this.price.textContent = mine ? 'Yours' : shown.from ? 'Not for sale' : dollars(shown.price);
     this.price.classList.toggle('mine', mine);
     this.note.textContent = shown.note;
 
