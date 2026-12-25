@@ -14,8 +14,9 @@ const HOLD = 2;
 const record = ({ won, lost }: CourtRecord): string => (won + lost > 0 ? `${won} won, ${lost} lost` : 'No games yet');
 
 /** Why they cannot change who they are right now, or null when they can. */
-function whyNot({ whyStay, player, tennis, car }: GameContext): string | null {
+function whyNot({ whyStay, focus, player, tennis, car }: GameContext): string | null {
   if (player.activeCourt || tennis.activeCourt) return 'Step off the court first.';
+  if (focus().on === 'passenger') return 'Get out of the car first.';
   return whyStay() ?? (!player.active && Math.abs(car.speed) > 0.7 ? 'Stop the car first.' : null);
 }
 

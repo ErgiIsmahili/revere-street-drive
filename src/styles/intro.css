@@ -220,11 +220,11 @@ body.close-up #app > :not(canvas, .cinematic-vignette, .loading-film, .who, .sav
   outline-offset: 2px;
 }
 
-/* With the keyboard up there is only room for the name */
+/* With the keyboard up there is only room for the name and the button */
 .who.typing .who-panel {
   padding-bottom: calc(var(--keyboard, 0px) + 12px);
 }
-.who.typing :is(.who-arrow, .who-shirts, .who-faces, .who-go) {
+.who.typing :is(.who-arrow, .who-shirts, .who-faces) {
   display: none;
 }
 
@@ -271,6 +271,9 @@ body.close-up #app > :not(canvas, .cinematic-vignette, .loading-film, .who, .sav
 @media (max-height: 520px) and (min-aspect-ratio: 1 / 1) {
   .who-panel {
     gap: 8px;
+  }
+  .who.typing .who-words {
+    display: none;
   }
   .who-words p {
     margin-top: 4px;
@@ -484,4 +487,14 @@ body.close-up #app > :not(canvas, .cinematic-vignette, .loading-film, .who, .sav
 .save-who span {
   color: var(--ink-muted);
   font-size: 13.5px;
+}
+/* Sideways there is no room to put everything under each other */
+@media (max-height: 520px) and (min-aspect-ratio: 1 / 1) {
+  .save-card > div {
+    grid-template-columns: 1fr 1fr;
+    width: min(600px, 100%);
+  }
+  .save-card :is(h2, p, .save-who:only-of-type, button:only-of-type) {
+    grid-column: 1 / -1;
+  }
 }

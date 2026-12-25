@@ -36,7 +36,7 @@ export function mountIntro(ctx: GameContext, studio: Studio): Intro {
   const { profile, input, car, phone } = ctx;
   const stage = new CharacterStage(ctx, studio);
   const isNew = profile.me.intro === 'new';
-  const room = readCode(new URLSearchParams(window.location.search).get('room') ?? '');
+  const room = ctx.room.available ? readCode(new URLSearchParams(window.location.search).get('room') ?? '') : null;
   // Friends who come in together should not all look the same, even if nobody touches anything
   const first: LookChoice = room ? { person: CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)].person } : DEFAULT_LOOK;
 
