@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import lotsFile from '../data/revereLots.json';
+import { CROSSINGS } from '../data/crossings';
 import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
@@ -66,14 +67,19 @@ const PAVE = 0.068;
 const CURB = 0.14;
 const WALK = 2.0;
 const GRID = 12;
+/** Where a street crosses on a bridge the ground beside it has finer shapes to follow. */
+const FINE_GRID = 3;
 
 /**
  * Paving the land cover map took for parking that is really a playground or schoolyard, by place in the file: the
  * Garfield School's turning circle, the playground at Neponset St, Ciarlone Tot Lot with the Whelan court, and
  * Harmon Park. Those are drawn by playgrounds.ts. They stay in the file so the look of every other lot, which goes
- * by its place, does not change.
+ * by its place, does not change. The last four are at Revere Beach station: the ground the health center stands on and
+ * the path along the top of the station's wall.
  */
-const NOT_LOTS = new Set([89, 286, 352, 505]);
+const NOT_LOTS = new Set([89, 286, 352, 505, 153, 163, 579, 580]);
+/** The service road between the station and the health center, where nobody parks in rows. */
+const NO_ROWS = new Set([167]);
 
 const hash = (n: number): number => {
   const s = Math.sin(n * 91.7 + 3.1) * 43758.5453;
@@ -117,7 +123,7 @@ function readLots(): Lot[] {
       seed,
       rings,
       edges: [raw.f, ...(raw.hf ?? [])],
-      rows: groups(raw.r, 6).map(([x, z, deg, side, count, full]) => {
+      rows: groups(NO_ROWS.has(index) ? [] : raw.r, 6).map(([x, z, deg, side, count, full]) => {
         const a = (deg * Math.PI) / 180;
         const u: Pt = [Math.cos(a), Math.sin(a)];
         return { x: x / 10, z: z / 10, u, v: [-u[1] * side, u[0] * side], count, full };
@@ -232,12 +238,13 @@ function pave(buf: Buf, rings: Pt[][], box: Lot['box'], color: number[]): void {
     if (at === undefined) corners.set(key, (at = vertex(buf, x, z, PAVE, UP, [x, z], color)));
     return at;
   };
-  for (let z0 = Math.floor(box[1] / GRID) * GRID; z0 < box[3]; z0 += GRID) {
-    const z1 = z0 + GRID;
+  const cell = CROSSINGS.some((c) => box[2] > c.x0 && box[0] < c.x1 && box[3] > c.z0 && box[1] < c.z1) ? FINE_GRID : GRID;
+  for (let z0 = Math.floor(box[1] / cell) * cell; z0 < box[3]; z0 += cell) {
+    const z1 = z0 + cell;
     const row = edges.filter((e) => Math.max(e[1], e[3]) > z0 && Math.min(e[1], e[3]) < z1 && e[1] !== e[3]);
     const touching = edges.filter((e) => Math.max(e[1], e[3]) >= z0 && Math.min(e[1], e[3]) <= z1);
-    for (let x0 = Math.floor(box[0] / GRID) * GRID; x0 < box[2]; x0 += GRID) {
-      const x1 = x0 + GRID;
+    for (let x0 = Math.floor(box[0] / cell) * cell; x0 < box[2]; x0 += cell) {
+      const x1 = x0 + cell;
       const here = touching.filter((e) => Math.max(e[0], e[2]) > x0 && Math.min(e[0], e[2]) < x1);
       if (here.length === 0) {
         if (insideRings((x0 + x1) / 2, (z0 + z1) / 2, rings)) flat(buf, corner(x0, z0), corner(x1, z0), corner(x1, z1), corner(x0, z1));

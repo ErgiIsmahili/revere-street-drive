@@ -43,7 +43,7 @@ export interface StationFrame {
 
 type V3 = [number, number, number];
 
-function grid(size: number, cols: number, rows: number, base: [number, number, number], joint: string, spread: number, line = 2): THREE.CanvasTexture {
+export function grid(size: number, cols: number, rows: number, base: [number, number, number], joint: string, spread: number, line = 2): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d')!;
@@ -64,7 +64,7 @@ function grid(size: number, cols: number, rows: number, base: [number, number, n
   return t;
 }
 
-function lettering(lines: [string, number, string][], bg: string, w: number, h: number, edge?: string): THREE.CanvasTexture {
+export function lettering(lines: [string, number, string][], bg: string, w: number, h: number, edge?: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -142,17 +142,17 @@ export class Faces {
   }
 }
 
-function tiled(map: THREE.Texture, tile: number, roughness: number, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
+export function tiled(map: THREE.Texture, tile: number, roughness: number, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map, roughness, ...extra });
   m.userData.tile = tile;
   return m;
 }
 
-const plain = (color: number, roughness: number, metalness = 0): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+export const plain = (color: number, roughness: number, metalness = 0): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
 /** Surfaces lit by the station's own lamps. */
 const lit: [THREE.MeshStandardMaterial, number][] = [];
-function indoors(m: THREE.MeshStandardMaterial, share = 1): THREE.MeshStandardMaterial {
+export function indoors(m: THREE.MeshStandardMaterial, share = 1): THREE.MeshStandardMaterial {
   if (m.map) m.emissiveMap = m.map;
   m.emissive.copy(m.map ? new THREE.Color(0xfff0d8) : m.color);
   m.emissiveIntensity = 0;
@@ -196,7 +196,7 @@ function materials() {
 type Look = ReturnType<typeof materials>;
 let look: Look | null = null;
 
-function tube(g: THREE.Object3D, m: THREE.Material, a: V3, b: V3, r: number, sides = 8): void {
+export function tube(g: THREE.Object3D, m: THREE.Material, a: V3, b: V3, r: number, sides = 8): void {
   const [p, q] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, p.distanceTo(q), sides), m);
   mesh.position.copy(p).add(q).multiplyScalar(0.5);
