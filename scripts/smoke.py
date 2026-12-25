@@ -400,6 +400,8 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     page.add_init_script("localStorage.setItem('revere_time', JSON.stringify({ time: 'night', at: Date.now(), hour: 22.5 }))")
     page.goto(f"{base}?quality=low{query}")
     check(page.evaluate("() => window.revereLoading?.timeOfDay") == "night", "the loading screen started, at the time set last")
+    page.wait_for_function("document.getElementById('loading-overlay').dataset.place !== undefined || !window.revereLoading.hidesGame")
+    check(page.locator(".film-photo").count() == 1, "on a tall screen it ends with a photo that the game lines up with")
     page.wait_for_selector("#loading-overlay", state="hidden")
     page.wait_for_selector("#who.on")
     check(not page.locator("#hud-topbar").is_visible(), "a new player makes a character first")

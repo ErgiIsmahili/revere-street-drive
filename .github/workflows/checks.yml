@@ -179,25 +179,6 @@ jobs:
           PICTURES: '1'
         run: python3 scripts/film-pictures.py
 
-  street:
-    # TEMPORARY
-    name: Tall street photos
-    if: contains(github.event.head_commit.message, '[street]')
-    needs: code
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist
-      - run: pip install --quiet playwright pillow
-      - run: |
-          sed -i "/^SHAPES = /s/'street': (1920, 900, None), //" scripts/street-pictures.py
-          python3 scripts/street-pictures.py
-          for t in day sunset night; do base64 -w 3000 public/loading/$t-street-tall.webp | awk -v n=$t-street-tall '{ printf "PICTURE %s %03d %s\n", n, NR, $0 }'; done
-
   safari:
     # The phone version in Safari's engine, which every browser on an iPhone uses.
     name: Play it as an iPhone (Safari's engine)
