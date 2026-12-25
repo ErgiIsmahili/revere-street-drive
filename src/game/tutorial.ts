@@ -174,8 +174,8 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     if (on === 'foot' && far < IN_SIGHT && going) stopGuiding();
     if (on === 'foot') return far < IN_SIGHT ? { text: far > 28 ? `${dom!.name} is on the court. ${say.walk}` : `${dom!.name} is right there. Walk onto the court.` } : { text: say.back };
     if (on !== 'car') return null;
-    if (driven < FIRST_METERS) return { text: say.gas, button: 'gas' };
     if (far < IN_SIGHT) return Math.abs(car.speed) > 1.5 ? { text: say.brake, button: 'brake' } : { text: say.out, button: 'walk' };
+    if (driven < FIRST_METERS) return { text: say.gas, button: 'gas' };
     if (!going) showTheWay();
     if (!going || gps.place() !== going) return { text: `${dom!.name} is waiting at Hill Park.`, offers: 'GPS' };
     return onTheWay(dt);

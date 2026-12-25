@@ -261,6 +261,7 @@ class Park implements ParkFeature {
     this.ended = null;
     this.outside = 0;
     this.hint.learned();
+    this.news.clear();
     this.ctx.audio.playPing();
     this.sinceDraw = 9;
   }
