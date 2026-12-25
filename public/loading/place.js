@@ -305,7 +305,8 @@
 
   /** A car as corners [ahead, up, right] and colors. The proportions are of its kind, stretched to its size. */
   function carFaces({ kind, length, width }, paint, parked = false) {
-    const [L, W] = [length / 2, (width / 2) * 0.98];
+    // Widths are with the mirrors, which are not drawn
+    const [L, W] = [(length / 2) * 0.97, (width / 2) * ({ suv: 0.87, van: 0.92 }[kind] ?? 0.94)];
     const tall = { suv: 1.74, van: 2.1, supercar: 1.2 }[kind] ?? 1.45;
     const belt = { suv: 1.12, van: 1.16, supercar: 0.88 }[kind] ?? 0.98;
     const nose = { suv: 1.0, van: 1.05, supercar: 0.66 }[kind] ?? 0.78;
@@ -315,7 +316,7 @@
     const add = (color, soft, ...p) => out.push([p, color, soft]);
     const [glass, black, red, plate, dark] = [[30, 36, 44], [24, 24, 26], parked ? [120, 22, 24] : TAIL, [214, 216, 218], paint.map((v) => v * 0.72)];
     /** The back of the car: `u` from left to right, `v` from the bumper up to the trunk. */
-    const back = (u, v, far = 0) => [-L * (0.985 - 0.09 * u ** 4) + 0.16 * Math.max(0, v - 0.55) + 0.1 * Math.max(0, 0.3 - v) - far, 0.3 + (belt - 0.32) * v, u * W * (0.93 + 0.03 * v)];
+    const back = (u, v, far = 0) => [-L * (0.985 - 0.09 * u ** 4) + 0.16 * Math.max(0, v - 0.55) + 0.1 * Math.max(0, 0.3 - v) - far, 0.38 + (belt - 0.4) * v, u * W * (0.93 + 0.03 * v)];
     const patch = (color, soft, u0, u1, v0, v1, far, steps = 1) => {
       for (let k = 0; k < steps; k++) {
         const [a, b] = [u0 + ((u1 - u0) * k) / steps, u0 + ((u1 - u0) * (k + 1)) / steps];
@@ -339,7 +340,7 @@
       for (let i = 0; i + 1 < line.length; i++) {
         const [a, b] = [line[i], line[i + 1]];
         q(paint, 0.12, [a[0], 0.62, a[2]], [b[0], 0.62, b[2]], [b[0], b[1], b[2] * 0.985], [a[0], a[1], a[2] * 0.985]);
-        q(paint, 0.12, [a[0], 0.27, a[2] * 0.96], [b[0], 0.27, b[2] * 0.96], [b[0], 0.62, b[2]], [a[0], 0.62, a[2]]);
+        q(paint, 0.12, [a[0], 0.4, a[2] * 0.96], [b[0], 0.4, b[2] * 0.96], [b[0], 0.62, b[2]], [a[0], 0.62, a[2]]);
       }
       q(glass, 0.7, [t0 * L, belt, W * 0.93], [w0 * L, belt, W * 0.93], [r0 * L, tall - 0.06, W * 0.74], [r1 * L, tall - 0.06, W * 0.74]);
       q(paint, 0.3, [r1 * L, tall - 0.06, W * 0.74], [r0 * L, tall - 0.06, W * 0.74], [r0 * L, tall, W * 0.52], [r1 * L, tall, W * 0.52]);
@@ -383,7 +384,7 @@
       const at = (i) => [x + Math.cos((i / 8) * Math.PI) * r, r + Math.sin((i / 8) * Math.PI) * r];
       for (let i = 0; i < 16; i++) limb([...at(i), 0], [...at(i + 1), 0], w, tire);
     };
-    const [saddle, grip, peg] = motor ? [[-0.25, 0.86], [0.37, 0.96, 0.28], [-0.25, 0.36, 0.24]] : [[-0.36, 0.92], [0.05, 1.03, 0.31], [-0.08, 0.32, 0.13]];
+    const [saddle, grip, peg] = motor ? [[-0.25, 0.86], [0.37, 0.96, 0.28], [-0.25, 0.36, 0.24]] : [[-0.36, 0.97], [0.05, 1.03, 0.29], [-0.08, 0.32, 0.13]];
     wheel(motor ? 0.72 : 0.55, motor ? 0.31 : 0.335, motor ? 0.06 : 0.02);
     wheel(motor ? -0.72 : -0.55, motor ? 0.31 : 0.335, motor ? 0.08 : 0.02);
     if (motor) {
@@ -399,13 +400,14 @@
     limb([0.3, grip[1], 0], [grip[0], grip[1], grip[2]], 0.014, steel);
     limb([0.3, grip[1], 0], [grip[0], grip[1], -grip[2]], 0.014, steel);
     const [sx, sy] = saddle;
-    const chest = motor ? [sx + 0.32, sy + 0.46, 0] : [sx + 0.14, sy + 0.5, 0];
+    const chest = motor ? [sx + 0.32, sy + 0.48, 0] : [sx + 0.16, sy + 0.56, 0];
     limb([sx, sy + 0.02, 0], [chest[0], chest[1] - 0.2, 0], 0.15, shirt, 0.17);
     limb([chest[0] - 0.06, chest[1] - 0.24, 0], chest, 0.17, shirt, 0.15);
     limb([chest[0], chest[1], 0], [chest[0] + 0.02, chest[1] + 0.12, 0], 0.05, skin);
-    limb([chest[0] + 0.03, chest[1] + 0.1, 0], [chest[0] + 0.04, chest[1] + 0.33, 0], 0.085, hair, 0.075);
+    limb([chest[0] + 0.03, chest[1] + 0.09, 0], [chest[0] + 0.04, chest[1] + 0.2, 0], 0.058, hair, 0.086);
+    limb([chest[0] + 0.04, chest[1] + 0.2, 0], [chest[0] + 0.05, chest[1] + 0.33, 0], 0.086, hair, 0.05);
     for (const s of [-1, 1]) {
-      const [shoulder, elbow] = [[chest[0], chest[1] - 0.05, s * 0.2], [(chest[0] + grip[0]) / 2 - 0.04, (chest[1] + grip[1]) / 2 - 0.1, s * (grip[2] + 0.04)]];
+      const [shoulder, elbow] = [[chest[0], chest[1] - 0.05, s * 0.18], [(chest[0] + grip[0]) / 2 - 0.02, (chest[1] + grip[1]) / 2 - 0.06, s * (grip[2] - 0.01)]];
       limb(shoulder, elbow, 0.05, shirt);
       limb(elbow, [grip[0], grip[1], s * grip[2]], 0.04, motor ? shirt : skin);
       const knee = [sx + (motor ? 0.42 : 0.4), sy - (s > 0 && !motor ? 0.22 : 0.08), s * 0.16];

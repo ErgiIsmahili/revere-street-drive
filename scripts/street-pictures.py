@@ -22,11 +22,11 @@ ANGLE = """fov => { const { camera } = __revereBench.game(); const own = Object.
   camera.updateProjectionMatrix = function () { const was = this.fov; this.fov = fov; own.call(this); this.fov = was; };
   camera.updateProjectionMatrix(); }"""
 
-# The best graphics, which take less memory when they are picked after loading. Nobody at the wheel, since a new
-# player still stands next to the car, and nobody walking through the picture
-PREPARE = """() => { const { car, npcs } = __revereBench.game(); car.cabin.visible = false;
-  npcs.keepClear = { x: car.x, z: car.z, radius: 14 }; __revereBench.setHudVisible(false);
-  document.querySelector('#quality-picker [data-quality=high]').click(); }"""
+# Nobody at the wheel, since a new player still stands next to the car, and nobody walking or driving through the picture
+PREPARE = """() => { const { car, npcs, traffic } = __revereBench.game(); car.cabin.visible = false;
+  npcs.keepClear = { x: car.x, z: car.z, radius: 14 }; traffic.setViewDistanceScale(0); __revereBench.setHudVisible(false); }"""
+# The best graphics for a computer, which take less memory when they are picked after loading. Phones start with the lowest
+BEST = "() => document.querySelector('#quality-picker [data-quality=high]').click()"
 
 # The picture has to come from the frame it was drawn in
 GRAB = """frames => new Promise(done => { const next = () => frames-- > 0 ? requestAnimationFrame(next)
@@ -41,11 +41,10 @@ def main(only):
             page = browser.new_page(viewport={'width': width, 'height': height})
             page.set_default_timeout(600_000)
             errors = watch_errors(page)
-            page.goto(base + '?bench=1&quality=low&phone=0')
+            page.goto(f'{base}?bench=1&quality=low&phone={int(angle is not None)}')
             wait_ready(page)
-            page.evaluate(PREPARE)
-            if angle:
-                page.evaluate(ANGLE, angle)
+            page.evaluate(ANGLE, angle) if angle else page.evaluate(BEST)
+            page.evaluate(PREPARE)  # last, since other graphics bring back the traffic
             for name in only or TIMES:
                 page.evaluate('time => __revereBench.setTimeOfDay(time)', TIMES[name])
                 page.wait_for_timeout(8_000)  # for the models that are still on their way
