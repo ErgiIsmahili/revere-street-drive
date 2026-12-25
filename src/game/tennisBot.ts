@@ -3,6 +3,7 @@ import type { LookChoice } from '../net/protocol';
 import { RiggedHumanActor, type HumanAnimClipName } from './humanCharacter';
 import { pickGuardStep, pickLocomotion } from './locomotion';
 import { CHARACTERS, makeActor } from './looks';
+import { buildStandIn } from './standInBody';
 import {
   BASELINE,
   DOUBLES_LINE,
@@ -45,108 +46,13 @@ const SERVE_S = 0.85;
 const { clamp, lerp } = THREE.MathUtils;
 
 /**
- * How good the bot is against somebody with these games behind them, from 0 to 1. It gets a little better with every
- * game they win and worse with every one they lose, so that in the end they win about half of them.
+ * How good the bot is against somebody with these games behind them, from 0 to 1. It starts out as a fair opponent for
+ * somebody new, gets better with every game they win and worse with every one they lose, so that in the end everybody
+ * wins about half of them.
  */
 export function botLevel({ won, lost }: { won: number; lost: number }): number {
-  return 0.15 + 0.65 * (1 - Math.exp(-Math.max(0, won - lost) / 8));
-}
-
-/** Stands in until the real person has loaded. */
-function buildStandIn(): {
-  root: THREE.Group;
-  body: THREE.Group;
-  leftLeg: THREE.Group;
-  rightLeg: THREE.Group;
-  leftArm: THREE.Group;
-  rightArm: THREE.Group;
-} {
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe2b18d, roughness: 0.72 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 }); // Wimbledon White polo
-  const accentMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.55 }); // Championship Green trim
-  const shortsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.76 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x2c1e16, roughness: 0.85 });
-
-  const shadowGeom = new THREE.CircleGeometry(0.42, 14);
-  shadowGeom.rotateX(-Math.PI / 2);
-  const shadow = new THREE.Mesh(
-    shadowGeom,
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false })
-  );
-  shadow.position.y = 0.02;
-  root.add(shadow);
-
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.14, 0.48, 12), shirtMat);
-  torso.position.y = 1.15;
-  torso.scale.set(1.1, 1, 0.72);
-  torso.castShadow = true;
-  body.add(torso);
-
-  const collar = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.06, 0.24), accentMat);
-  collar.position.y = 1.33;
-  body.add(collar);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), skinMat);
-  head.position.y = 1.58;
-  head.castShadow = true;
-  body.add(head);
-
-  const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.116, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    hairMat
-  );
-  hair.position.y = 1.6;
-  body.add(hair);
-
-  const visor = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.015, 6, 14), accentMat);
-  visor.rotation.x = Math.PI / 2;
-  visor.position.y = 1.615;
-  body.add(visor);
-
-  const makeLeg = (side: -1 | 1): THREE.Group => {
-    const p = new THREE.Group();
-    p.position.set(side * 0.1, 0.88, 0);
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.064, 0.24, 4, 8), shortsMat);
-    thigh.position.y = -0.2;
-    thigh.castShadow = true;
-    const calf = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.28, 4, 8), skinMat);
-    calf.position.y = -0.54;
-    const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.12, 4, 8), shoeMat);
-    shoe.rotation.x = Math.PI / 2;
-    shoe.position.set(0, -0.82, -0.04);
-    p.add(thigh, calf, shoe);
-    return p;
-  };
-  const leftLeg = makeLeg(-1);
-  const rightLeg = makeLeg(1);
-  body.add(leftLeg, rightLeg);
-
-  const makeArm = (side: -1 | 1): THREE.Group => {
-    const p = new THREE.Group();
-    p.position.set(side * 0.22, 1.35, 0);
-    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.19, 4, 8), skinMat);
-    upper.position.y = -0.15;
-    const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.19, 4, 8), skinMat);
-    fore.position.set(0, -0.37, -0.04);
-    fore.rotation.x = 0.22;
-    p.add(upper, fore);
-    return p;
-  };
-  const leftArm = makeArm(-1);
-  const rightArm = makeArm(1);
-  const aiRacket = buildTennisRacket(0x16a34a);
-  aiRacket.position.set(0, -0.49, -0.07);
-  aiRacket.rotation.x = -Math.PI * 0.42;
-  rightArm.add(aiRacket);
-  body.add(leftArm, rightArm);
-
-  root.add(body);
-  root.visible = false;
-  return { root, body, leftLeg, rightLeg, leftArm, rightArm };
+  const ahead = won - lost;
+  return ahead < 0 ? Math.max(0, 0.15 + 0.03 * ahead) : 1 - 0.85 * Math.exp(-ahead / 8);
 }
 
 /**
@@ -160,7 +66,7 @@ export class TennisBot {
   public level: number | null = null;
   public readonly root: THREE.Group;
   public actor: RiggedHumanActor;
-  private readonly standIn = buildStandIn();
+  private readonly standIn = buildStandIn(0xf8fafc, 0x15803d, 0xe2b18d, 0x0f172a);
   private readonly racket = buildTennisRacket(0x16a34a);
   private look: LookChoice | null = null;
   private size = 1;
@@ -176,6 +82,10 @@ export class TennisBot {
 
   constructor(scene: THREE.Scene) {
     this.root = this.standIn.root;
+    const spare = buildTennisRacket(0x16a34a);
+    spare.position.set(0, -0.49, -0.07);
+    spare.rotation.x = -Math.PI * 0.42;
+    this.standIn.rightArmPivot.add(spare);
     gripRacket(this.racket);
     this.actor = this.makeBody(null);
     this.root.visible = false;
@@ -247,7 +157,7 @@ export class TennisBot {
   }
 
   private get speed(): number {
-    return this.level === null ? 6.4 : lerp(5.6, 7.4, this.level);
+    return this.level === null ? 6.4 : lerp(5.4, 7.4, this.level);
   }
 
   private get reach(): number {
@@ -288,21 +198,18 @@ export class TennisBot {
     if (at === null || !match.canHit('them', at)) return;
 
     // How much trouble the shot is: reaching, running, pace, and a low slice
-    const strain = clamp(
+    const strain =
       0.4 * (away / this.reach) ** 2 +
-        0.35 * Math.min(1, Math.hypot(this.vx, this.vz) / this.speed) +
-        0.25 * clamp((Math.abs(ball.vx) - 7) / 7, 0, 1) +
-        (ball.spin < 0 ? 0.12 : 0),
-      0,
-      1
-    );
+      0.35 * Math.min(1, Math.hypot(this.vx, this.vz) / this.speed) +
+      0.25 * Math.max(0, (Math.abs(ball.vx) - 7) / 7) +
+      (ball.spin < 0 ? 0.12 : 0);
     const [toX, toZ, style, power] = this.pickShot(foeX, foeZ);
     const from = flight.at(at, _contact);
     from.x = -from.x;
     from.z = -from.z;
-    let shot = aimBall(from, toX, toZ, style, power, { hurry: this.level === null ? 1 : hurryIn(match.rally) });
+    let shot = aimBall(from, toX, toZ, style, power, { hurry: this.level === null ? 1 : hurryIn(match.rally) * lerp(0.9, 1.12, this.level) });
     if (this.level !== null) {
-      const miss = lerp(0.05, 0.01, this.level) + lerp(0.5, 0.2, this.level) * strain * strain + 0.003 * match.rally;
+      const miss = lerp(0.115, 0.01, this.level) + lerp(0.6, 0.16, this.level) * strain * strain;
       if (Math.random() < miss) shot = spoilBall(shot, Math.random(), Math.random());
     }
     const { t } = match;
@@ -403,14 +310,14 @@ export class TennisBot {
   }
 
   private moveStandIn(dt: number): void {
-    const { leftLeg, rightLeg, leftArm, rightArm } = this.standIn;
+    const { leftLegPivot, rightLegPivot, leftArmPivot, rightArmPivot } = this.standIn;
     const speed = Math.hypot(this.vx, this.vz);
     this.stride += speed > 0.3 ? dt * (speed * 2.1 + 2.2) : 0;
     const swing = speed > 0.3 ? Math.sin(this.stride) * 0.55 : 0;
-    leftLeg.rotation.x = swing;
-    rightLeg.rotation.x = -swing;
-    leftArm.rotation.x = -swing * 0.65;
-    rightArm.rotation.x = -Math.sin(Math.max(0, this.swing.t) * Math.PI) * 1.95;
+    leftLegPivot.rotation.x = swing;
+    rightLegPivot.rotation.x = -swing;
+    leftArmPivot.rotation.x = -swing * 0.65;
+    rightArmPivot.rotation.x = -Math.sin(Math.max(0, this.swing.t) * Math.PI) * 1.95;
   }
 }
 

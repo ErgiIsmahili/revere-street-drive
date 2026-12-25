@@ -29,6 +29,8 @@ export interface MatchLink {
   on(hear: (event: MatchEvent, age: number) => void): () => void;
   /** Where the opponent is drawn, a moment behind where they are. */
   opponent(): { x: number; y: number; z: number; heading: number; jump: number; speed: number } | null;
+  /** How big that moment is, in seconds. What they do with the ball is shown that much later, so that it fits their body. */
+  behind(): number;
   /** Their body, whose hands hold the ball. */
   opponentActor(): RiggedHumanActor | null;
 }

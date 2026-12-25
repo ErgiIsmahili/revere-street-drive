@@ -46,8 +46,8 @@ export class Friend implements OtherPlayer {
   private heardAt: number;
   /** How late the last few messages were. */
   private readonly delays: number[] = [];
-  /** How far behind them they are drawn, and how far would be right. */
-  private behind = 0;
+  public behind = 0;
+  /** How far behind would be right. */
   private wanted = 0;
   private updatedAt = 0;
   /** The moment of theirs that is drawn right now. */

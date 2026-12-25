@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Pose } from '../net/protocol';
 import type { DrivingAudio } from './audio';
 import type { CameraTargetOverride } from './cameraRig';
 import type { HumanAnimClipName, RiggedHumanActor } from './humanCharacter';
@@ -81,6 +82,8 @@ const GREEN_FROM = 0.62;
 const GREEN_TO = 0.86;
 const isGreen = (power: number): boolean => power >= GREEN_FROM && power <= GREEN_TO;
 
+/** The aiming ring starts this far behind the net for every ball: deep, but not risky. */
+const DEEP = 8.4;
 /** How close to the net the player may come, and how far they can run after a ball in a match. */
 const AT_NET = -0.65;
 const FURTHEST_BACK = -(BASELINE + 3.4);
@@ -88,9 +91,14 @@ const FURTHEST_ASIDE = DOUBLES_LINE + 2.5;
 /** Knocking about starts this close to the lines, and ends further away than that. */
 const NEAR_END = BASELINE + 4.4;
 const NEAR_SIDE = DOUBLES_LINE + 2.8;
+/** From this far away, whoever knocks about there gets ready (m). */
+const NEARBY = 45;
+const HOW_TO = 'Hold to hit, let go in the green';
 /** After this long without a serve, the game serves: with nothing pressed, or in all. */
 const SERVE_BY_ITSELF_S = 12;
 const LONGEST_SERVE_S = 25;
+/** Letting go this much before the ball is in reach still counts. */
+const EARLY_S = 0.42;
 /** Between two points, the player can move this long before they go to their next place. */
 const FREE_S = 0.6;
 
@@ -112,18 +120,18 @@ export class TennisEngine implements SportEngine {
   /** The court the player is on, with a racket in hand. */
   public activeCourt: BuiltTennisCourt | null = null;
   public match: MatchSetup | null = null;
-  /** Says which courts, by their place in world.tennisCourts, nobody can knock about on right now. For the park. */
-  public closed: (court: number) => boolean = () => false;
+  /** Everybody else in the room, to leave a court to those who are playing on it. */
+  public friends: () => Iterable<{ readonly pose: Pose | null }> = () => [];
 
   private view: CourtView | null = null;
   private farView: CourtView | null = null;
   private play: TennisMatch | null = null;
   private link: MatchLink | null = null;
   private tell: MatchCallbacks | null = null;
-  /** The match here is over. Knocking about starts again once the player has walked off. */
+  /** The match here is over, or two friends play here. The player keeps the racket, but only knocks about after having walked off. */
   private doneWith: BuiltTennisCourt | null = null;
 
-  private readonly bot: TennisBot;
+  private hired: TennisBot | null = null;
   private readonly marks: BallOnCourt;
   private readonly standInRacket = buildTennisRacket(0x2563eb);
   private readonly racket = buildTennisRacket(0x2563eb);
@@ -171,7 +179,7 @@ export class TennisEngine implements SportEngine {
   private readonly cam: CameraTargetOverride = { camX: 0, camY: 0, camZ: 0, lookX: 0, lookY: 0, lookZ: 0, fov: 56 };
 
   constructor(
-    scene: THREE.Scene,
+    private readonly scene: THREE.Scene,
     private readonly courts: BuiltTennisCourt[],
     private readonly player: PlayerOnFoot,
     private readonly audio: DrivingAudio,
@@ -188,7 +196,6 @@ export class TennisEngine implements SportEngine {
     player.humanActor.attachToRightHand(this.racket);
     player.onActor = (actor) => actor.attachToRightHand(this.racket);
     this.standInRacket.visible = this.racket.visible = false;
-    this.bot = new TennisBot(scene);
     this.marks = new BallOnCourt(scene);
     this.hud = {
       onCourt: false, against: null, mine: 0, theirs: 0, serves: 'me', rally: 0, best: 0,
@@ -198,14 +205,18 @@ export class TennisEngine implements SportEngine {
     };
   }
 
+  /** Its body has to be downloaded, so it is only made once the player comes near a court. */
+  private get bot(): TennisBot {
+    return (this.hired ??= new TennisBot(this.scene));
+  }
+
   public startMatch(setup: MatchSetup, link: MatchLink | null, tell: MatchCallbacks): void {
     const court = this.courts[setup.court];
-    if (!court) return;
+    if (!court || !this.player.active) return;
     this.exitCourt();
     this.match = setup;
     this.link = link;
     this.tell = tell;
-    this.doneWith = null;
     const play = this.enter(court, setup.side === 1 ? fromOtherEnd(court) : court, new TennisMatch(
       { side: setup.side, target: Math.max(1, setup.target), link, now: () => performance.now() / 1000 },
       this.news
@@ -213,33 +224,47 @@ export class TennisEngine implements SportEngine {
     const { server, court: from } = play.upNext;
     this.x = standX(server === 'me');
     this.z = standZ(server === 'me', from);
+    const { won, lost } = this.record();
+    if (won + lost === 0) this.say(HOW_TO, 'hint', 4);
     if (link) return;
-    this.bot.dress(setup.opponent.look);
-    this.bot.level = botLevel(this.record());
-    this.bot.place(server === 'them', from);
-    this.bot.root.visible = true;
+    const { bot } = this;
+    bot.dress(setup.opponent.look);
+    bot.level = botLevel(this.record());
+    bot.place(server === 'them', from);
+    bot.root.visible = true;
   }
 
   public endMatch(): void {
     if (!this.match) return;
-    this.doneWith = this.activeCourt;
     this.match = null;
     this.link = null;
     this.tell = null;
-    this.exitCourt();
+    this.stop();
   }
 
   /** Off the court: on foot, into the car or onto a train. A match stays set until the park ends it. */
   public exitCourt(): void {
+    this.stop();
+    this.doneWith = null;
+    this.standInRacket.visible = this.racket.visible = false;
+    this.player.setBasketballSuppressed(false);
+  }
+
+  /** The player has a racket in hand, for friends to see. */
+  public get holdsRacket(): boolean {
+    return this.racket.visible;
+  }
+
+  /** No more play here, but the player keeps the racket until they walk off. */
+  private stop(): void {
     this.play?.dispose();
     this.play = null;
     this.view = null;
     this.farView = null;
+    this.doneWith = this.activeCourt;
     this.activeCourt = null;
-    this.standInRacket.visible = this.racket.visible = false;
     this.player.setExternalSportsPose(null);
-    this.player.setBasketballSuppressed(false);
-    this.bot.root.visible = false;
+    if (this.hired) this.hired.root.visible = false;
     this.marks.hide();
   }
 
@@ -275,7 +300,7 @@ export class TennisEngine implements SportEngine {
     bot.level = null;
     bot.place(false, play.court);
     bot.root.visible = true;
-    this.say('Hold to hit, let go in the green', 'hint', 5);
+    this.say(HOW_TO, 'hint', 5);
   }
 
   /** The player may have walked onto a court, off it, or got into the car. */
@@ -286,15 +311,25 @@ export class TennisEngine implements SportEngine {
       return;
     }
     if (this.match) return;
-    if (activeCourt) {
-      if (isOn(activeCourt, player.x, player.z) && !this.closed(courts.indexOf(activeCourt))) return;
-      this.exitCourt();
+    const here = activeCourt ?? this.doneWith;
+    if (here && isOn(here, player.x, player.z)) {
+      // Two of them with a racket: they are playing each other
+      if (activeCourt && this.friendsOn(activeCourt) > 1) this.stop();
+      return;
     }
-    if (this.doneWith && isOn(this.doneWith, player.x, player.z)) return;
-    this.doneWith = null;
-    for (let i = 0; i < courts.length; i++) {
-      if (isOn(courts[i], player.x, player.z) && !this.closed(i)) return this.knockAbout(courts[i]);
+    if (here) this.exitCourt();
+    for (const court of courts) {
+      if (Math.hypot(court.x - player.x, court.z - player.z) > NEARBY) continue;
+      if (isOn(court, player.x, player.z) && !this.friendsOn(court)) return this.knockAbout(court);
+      this.hired ??= new TennisBot(this.scene);
     }
+  }
+
+  /** How many friends are on a court with a racket in hand. */
+  private friendsOn(court: BuiltTennisCourt): number {
+    let count = 0;
+    for (const { pose } of this.friends()) if (pose?.kind === 'foot' && pose.racket && isOn(court, pose.x, pose.z)) count++;
+    return count;
   }
 
   public update(dt: number, player: PlayerOnFoot, inputs: OnFootInputs): TennisHudState {
@@ -303,10 +338,7 @@ export class TennisEngine implements SportEngine {
     this.early.left = Math.max(0, this.early.left - dt);
     this.lookForCourt();
     const { play, view } = this;
-    if (!play || !view) {
-      player.setBasketballSuppressed(false);
-      return this.readHud();
-    }
+    if (!play || !view) return this.readHud();
     this.standInRacket.visible = !player.humanActor.ready;
     this.watchStage(play, dt);
     this.move(dt, play, inputs);
@@ -499,14 +531,19 @@ export class TennisEngine implements SportEngine {
     this.z = play.court * clamp(this.z * play.court, 0.25, SINGLES_LINE - 0.15);
   }
 
+  /** How far the player is off the ground, reaching for a high ball (m). */
+  public get hop(): number {
+    return this.activeCourt ? hopNow(this.swing) : 0;
+  }
+
   private standThere(view: CourtView): void {
     const { player } = this;
     player.x = worldX(view, this.x, this.z);
     player.z = worldZ(view, this.x, this.z);
-    player.y = view.y + FLOOR_Y + hopNow(this.swing);
+    player.y = view.y + FLOOR_Y;
     player.speed = this.lungeLeft > 0 ? 9.5 : Math.hypot(this.vx, this.vz);
     player.heading = headingOf(view);
-    player.rig.root.position.set(player.x, player.y, player.z);
+    player.rig.root.position.set(player.x, player.y + this.hop, player.z);
     player.rig.root.rotation.y = -player.heading;
   }
 
@@ -539,7 +576,7 @@ export class TennisEngine implements SportEngine {
 
   /** Starts with the ring inside the box across the net. */
   private aimServe(play: TennisMatch): void {
-    this.aimX = SERVICE_LINE * 0.78;
+    this.aimX = play.server === 'me' ? SERVICE_LINE * 0.78 : DEEP;
     this.aimZ = -play.court * SINGLES_LINE * 0.52;
   }
 
@@ -573,6 +610,7 @@ export class TennisEngine implements SportEngine {
     const toX = this.aimX + (power > 0.96 ? 1.1 : 0);
     play.serve('me', aimBall(from, toX, this.aimZ + spread, style, clamp(0.46 + sweet * 0.54, 0.34, 1), { serve: true }), wait);
     startServeSwing(this.swing, wait, from.y - FLOOR_Y, clock, this.size);
+    this.aimX = DEEP;
     this.letGo();
   }
 
@@ -588,9 +626,12 @@ export class TennisEngine implements SportEngine {
     if (this.charging || coming) {
       const wide = SINGLES_LINE - 0.32;
       this.aimZ = clamp(this.aimZ + side * (this.charging ? 12.5 : 5.5) * dt, -wide, wide);
-      this.aimX = clamp(this.aimX + fwd * (this.charging ? 9.5 : 4) * dt, this.style === 'slice' ? 2.1 : 3.4, BASELINE - 0.55);
     }
-    if (this.charging) this.power = Math.min(1, this.power + dt * 1.04);
+    if (this.charging) {
+      // Only now, since running back for a deep ball must not pull the ring short
+      this.aimX = clamp(this.aimX + fwd * 9.5 * dt, this.style === 'slice' ? 2.1 : 3.4, BASELINE - 0.55);
+      this.power = Math.min(1, this.power + dt * 1.04);
+    }
 
     const away = Math.hypot(ball.x - this.x, ball.z - this.z);
     // Running flat out at a wide ball ends in a dive
@@ -607,9 +648,12 @@ export class TennisEngine implements SportEngine {
     if (swings && saved && this.hit(play, 'lob', 0.74, true)) return;
     if (swings && !saved && (waited ? this.hit(play, this.early.style, this.early.power, false) : this.hit(play, this.style, this.power, false))) return;
     if (released) {
-      if (coming && away < 6.8 && ball.x > this.x - 1.2) Object.assign(this.early, { left: 0.28, power: this.power, style: this.style });
-      this.charging = false;
-      this.power = 0;
+      const { power, style } = this;
+      this.letGo();
+      if (!coming || ball.x < this.x - 1.2) return;
+      // How long until it is 3 m away
+      if (away - 3 < EARLY_S * Math.hypot(ball.vx, ball.vz)) Object.assign(this.early, { left: EARLY_S, power, style });
+      else this.showTiming(power, style, 'Too early');
     }
   }
 
@@ -628,15 +672,10 @@ export class TennisEngine implements SportEngine {
     from.x = -from.x;
     from.z = -from.z;
     const green = isGreen(power);
-    const spread = green ? 0 : Math.max(0, Math.abs(power - 0.74) - 0.16) * 0.9 * (Math.random() - 0.5);
-    const wide = SINGLES_LINE - 0.18;
-    const toZ = clamp(this.aimZ + spread, -wide, wide);
-    const toX =
-      style === 'lob'
-        ? BASELINE - 1.15
-        : style === 'slice'
-          ? Math.min(this.aimX, 4.4) // a drop shot
-          : clamp(this.aimX + (power > 0.95 ? 0.9 : 0), 3, BASELINE + 0.35);
+    // Far off the green the ball strays, which near the lines can be too far
+    const spread = green ? 0 : Math.max(0, Math.abs(power - 0.74) - 0.16) * 1.6 * (Math.random() - 0.5);
+    const toZ = this.aimZ + spread;
+    const toX = this.depthOf(style) + (style === 'topspin' && power > 0.95 ? 0.9 : 0);
     const force = saved ? 0.58 : green ? clamp(0.76 + (0.86 - Math.abs(power - 0.74)) * 0.22, 0.74, 0.98) : clamp(power, 0.36, 0.94);
     if (saved) this.showTiming(power, 'Dive', 'Saved');
     else this.showTiming(power, style);
@@ -647,13 +686,18 @@ export class TennisEngine implements SportEngine {
     return true;
   }
 
+  /** Where a shot comes down: at the ring, but a slice drops short and a lob goes over everybody. */
+  private depthOf(style: ShotStyle): number {
+    return style === 'lob' ? BASELINE - 1.15 : style === 'slice' ? Math.min(this.aimX, 4.4) : this.aimX;
+  }
+
   /** Leaves the shot meter on screen for a moment, with a word on the timing. */
   private showTiming(power: number, shot: string, words?: string): void {
     const { meter } = this;
     meter.value = clamp(power, 0, 1);
     meter.shot = shot;
     meter.left = 0.72;
-    meter.feedback = words || isGreen(power) ? 'green' : power < GREEN_FROM ? 'early' : 'late';
+    meter.feedback = words === 'Too early' ? 'early' : words || isGreen(power) ? 'green' : power < GREEN_FROM ? 'early' : 'late';
     const close = power >= 0.48 && power <= 0.93;
     meter.label = words ?? (isGreen(power) ? 'Perfect' : `${close ? 'A bit ' : ''}${meter.feedback}`);
   }
@@ -669,7 +713,7 @@ export class TennisEngine implements SportEngine {
     } else if (stage === 'serve' && play.server === 'me' && play.toss !== null) {
       w.name = 'serve';
       w.t = tossStroke(play.toss);
-    } else if (stage === 'rally' && this.charging) {
+    } else if (stage === 'rally' && (this.charging || this.early.left > 0)) {
       // Take the racket back on the side the ball is coming to
       const at = play.shown?.by === 'them' && ball.vx < -0.5 ? play.shown.flight.meet(play.t, -this.x - HIT_AHEAD_M, 1.6, HIGHEST_HIT) : null;
       const right = at === null ? 1 : -play.shown!.flight.at(at, _contact).z - this.z;
@@ -763,7 +807,7 @@ export class TennisEngine implements SportEngine {
     marks.showLanding(down && down.x < 0 ? view : null, down?.x ?? 0, down?.z ?? 0);
     const serving = play.stage === 'serve' && play.server === 'me' && this.swing.toHit === 0;
     const aiming = serving || (play.stage === 'rally' && this.swing.toHit === 0 && (this.charging || coming));
-    marks.showAim(aiming ? view : null, this.aimX, this.aimZ, this.style, this.charging && isGreen(this.power));
+    marks.showAim(aiming ? view : null, serving ? this.aimX : this.depthOf(this.style), this.aimZ, this.style, this.charging && isGreen(this.power));
   }
 
   public getCameraOverride(): CameraTargetOverride | null {

@@ -18,7 +18,7 @@ const CLIPS = new Set<string>([
   ...RIGHT_HANDED,
   ...RIGHT_HANDED.map((clip) => `${clip}_lefty`),
 ]);
-const STROKES = new Set<string>(['forehand', 'backhand', 'slice', 'chop', 'serve'] satisfies StrokeName[]);
+const STROKES = new Set<string>(['forehand', 'backhand', 'slice', 'chop', 'serve', 'cheer'] satisfies StrokeName[]);
 
 /**
  * What a friend's body does, for RiggedHumanActor.update(). Names it does not know are left out: they come

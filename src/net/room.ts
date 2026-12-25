@@ -22,6 +22,8 @@ export interface OtherPlayer {
   readonly slot: number;
   /** Where to draw them now. Smoothed, so a moment behind the sender. Null until the first message. */
   readonly pose: Pose | null;
+  /** How far behind them that is, in seconds. Changes slowly, with the connection. */
+  readonly behind: number;
   /**
    * How long they have been quiet beyond what is normal, in seconds. Somebody standing still has little to say,
    * so this stays 0 until something is wrong. By about 2 they have rolled to a stop, and can fade.

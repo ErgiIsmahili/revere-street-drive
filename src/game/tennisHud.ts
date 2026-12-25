@@ -1,33 +1,44 @@
+import { cleanName } from '../net/protocol';
+import '../styles/hoops.css';
 import '../styles/tennis.css';
-import { h } from './dom';
+import { h, icon } from './dom';
 import { setText } from './frameSavers';
 import type { InputManager } from './inputManager';
 import type { OnFootInputs } from './playerOnFoot';
 import type { TennisHudState } from './tennisEngine';
 
+const BALL = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M5.7 5.6c3.3 3.5 3.3 9.3 0 12.8M18.3 5.6c-3.3 3.5-3.3 9.3 0 12.8';
+
 type Key = 'hit' | 'slice' | 'dive' | 'sprint';
 
 /**
  * The tennis part of the screen: the score of a match or the rally while practicing, the calls, and on phones the
- * buttons to hit, slice, dive and run.
+ * buttons to hit, slice, dive and run. Made of the same pieces as the basketball part (hoopsHud.ts), so that all
+ * courts feel like one place.
  */
 export class TennisHud {
-  private readonly myName = h('span', { class: 'tennis-name' });
+  // The score of a match, with a ball next to whoever serves
+  private readonly myName = h('span', { class: 'hoops-name' });
   private readonly myPoints = h('b', { class: 'tabular' }, '0');
-  private readonly theirName = h('span', { class: 'tennis-name' });
+  private readonly theirName = h('span', { class: 'hoops-name' });
   private readonly theirPoints = h('b', { class: 'tabular' }, '0');
-  private readonly mySide = h('div', { class: 'tennis-side' }, this.myName, h('i'), this.myPoints);
-  private readonly theirSide = h('div', { class: 'tennis-side them' }, this.theirPoints, h('i'), this.theirName);
-  private readonly score = h('div', { class: 'tennis-score' }, this.mySide, this.theirSide);
-  private readonly rally = h('div', { class: 'tennis-rally tabular' });
-  private readonly call = h('div', { class: 'tennis-call hidden', aria: { live: 'polite' } });
-  private readonly big = h('div', { class: 'tennis-big hidden' });
+  private readonly mySide = h('div', { class: 'hoops-side' }, this.myName, icon(BALL, 17), this.myPoints);
+  private readonly theirSide = h('div', { class: 'hoops-side them' }, this.theirPoints, icon(BALL, 17), this.theirName);
+  private readonly score = h('div', { class: 'hoops-score tennis-score' }, this.mySide, this.theirSide);
+
+  // Knocking about
+  private readonly rally = h('b', { class: 'tabular' });
+  private readonly best = h('b', { class: 'tabular' });
+  private readonly practice = h('div', { class: 'hoops-score alone' }, h('span', {}, 'Rally ', this.rally), h('span', {}, 'Best ', this.best));
+
+  private readonly call = h('div', { class: 'hoops-line tennis-call hidden', aria: { live: 'polite' } });
+  private readonly big = h('div', { class: 'hoops-big hidden' });
 
   private readonly keys: Record<Key, HTMLButtonElement> = {
-    hit: h('button', { class: 'touch-btn tennis-hit' }),
-    slice: h('button', { class: 'touch-btn tennis-small' }, 'Slice'),
-    dive: h('button', { class: 'touch-btn tennis-small' }, 'Dive'),
-    sprint: h('button', { class: 'touch-btn tennis-sprint' }, 'Sprint'),
+    hit: h('button', { class: 'touch-btn hoops-shoot tennis-hit' }),
+    slice: h('button', { class: 'touch-btn hoops-special' }, 'Slice'),
+    dive: h('button', { class: 'touch-btn hoops-special' }, 'Dive'),
+    sprint: h('button', { class: 'touch-btn hoops-turbo tennis-sprint' }, 'Sprint'),
   };
   private readonly pressed: Record<Key, boolean> = { hit: false, slice: false, dive: false, sprint: false };
   private readonly was = new Map<string, unknown>();
@@ -37,7 +48,7 @@ export class TennisHud {
     private readonly input: InputManager,
     private readonly me: () => string
   ) {
-    root.append(this.score, this.rally, this.call, this.big);
+    root.append(h('div', { class: 'hoops-top' }, this.score, this.practice), this.call, this.big);
     for (const key of Object.keys(this.keys) as Key[]) this.holdable(key);
     const { hit, slice, dive, sprint } = this.keys;
     document.querySelector('.touch-left-col')!.prepend(h('div', { class: 'tennis-keys' }, slice, dive));
@@ -65,19 +76,24 @@ export class TennisHud {
     this.set('playing', against !== null, (on) => {
       document.body.classList.toggle('in-match', on);
       this.score.classList.toggle('hidden', !on);
-      this.rally.classList.toggle('hidden', on);
+      this.practice.classList.toggle('hidden', on);
     });
     if (!state) return;
     if (against !== null) {
-      setText(this.myName, this.me());
+      const name = this.me();
+      // Nobody has given themselves a name yet
+      setText(this.myName, name === cleanName('') ? 'You' : name);
       setText(this.theirName, against);
       setText(this.myPoints, String(state.mine));
       setText(this.theirPoints, String(state.theirs));
       this.set('serves', state.serves, (who) => {
-        this.mySide.classList.toggle('serves', who === 'me');
-        this.theirSide.classList.toggle('serves', who === 'them');
+        this.mySide.classList.toggle('has-ball', who === 'me');
+        this.theirSide.classList.toggle('has-ball', who === 'them');
       });
-    } else setText(this.rally, state.best > 0 ? `Rally ${state.rally} · Best ${state.best}` : `Rally ${state.rally}`);
+    } else {
+      setText(this.rally, String(state.rally));
+      setText(this.best, String(state.best));
+    }
 
     this.set('call', state.callout, (words) => {
       this.call.classList.toggle('hidden', !words);

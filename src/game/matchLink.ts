@@ -20,6 +20,7 @@ export function linkMatch(ctx: GameContext, id: string, opponent: PlayerId): Mat
       const { x, y, z, heading, jump, speed } = pose;
       return Object.assign(where, { x, y, z, heading, jump, speed });
     },
+    behind: () => ctx.room.others.get(opponent)?.behind ?? 0,
     opponentActor: () => ctx.others.actorOf(opponent),
   };
 }

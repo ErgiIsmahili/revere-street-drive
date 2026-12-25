@@ -230,6 +230,7 @@ export class Flight {
   public meet(from: number, x: number, most: number, reach: number): number | null {
     const step = 1 / 120;
     const gone = this.ending === 'in' ? this.closedAt : Infinity;
+    if (!(from < gone)) return null;
     const until = Math.min(from + most, gone - step);
     // Nothing to look for before the ball gets there, or comes down for the second time
     let t = from + step * Math.max(0, Math.floor((Math.min(until, this.passes(x), this.secondBounceAt - 0.15) - from) / step));
@@ -262,7 +263,7 @@ export function landing(ball: Ball): { x: number; z: number; t: number } {
 }
 
 /** The longer a rally lasts, the faster the balls get, or two good players would never finish. */
-export const hurryIn = (rally: number): number => 1 + Math.min(0.5, 0.03 * Math.max(0, rally - 4));
+export const hurryIn = (rally: number): number => 1 + Math.min(0.5, 0.04 * Math.max(0, rally - 4));
 
 /**
  * Hits a ball that is at (x, y, z) so that it comes down at (toX, toZ). `power` is 0 to 1, `hurry` makes the ball so

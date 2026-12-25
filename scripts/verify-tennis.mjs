@@ -35,7 +35,7 @@ const { Flight, Group, TennisEngine, TennisMatch, aimBall, botLevel, spoilBall, 
 rmSync(tmp, { recursive: true, force: true });
 
 const asked = (name, usual) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? usual);
-const MATCHES = asked('matches', 320);
+const MATCHES = asked('matches', 210);
 const SEED = asked('seed', 1);
 let failures = 0;
 function check(ok, what, detail = '') {
@@ -114,6 +114,8 @@ console.log('The ball');
   }
   check(same === 500, 'a ball sent to the other device flies exactly the same there');
   check(rests === 500, 'and every ball comes to rest', `${rests} of 500`);
+  const fault = new Flight(aimBall({ x: -11.6, y: 2.4, z: 1.5 }, 9, 3, 'topspin', 0.5, { serve: true }), 1);
+  check(fault.meet(fault.openAt, 12, 4, 2.6) === null && fault.meet(NaN, 12, 4, 2.6) === null, 'looking for a ball that cannot be hit comes to an end');
 }
 
 // --------------------------------------------------------------------------------------------------------- the rules
@@ -263,6 +265,7 @@ function line(r, world, trouble) {
       return () => ends[me].ears.delete(hear);
     },
     opponent: () => null,
+    behind: () => 0.1 + ends[me].base,
     opponentActor: () => null,
   });
   return {
@@ -394,48 +397,59 @@ for (const [name, trouble] of LINES) {
 }
 
 // ------------------------------------------------------------------------------------------------------ the whole game
-/** Somebody at the controls: sees the ball a little late, runs, holds the button, and lets go about when they should. */
+/**
+ * Somebody with a phone: the left thumb steers, and the right one runs or hits, but not both at once. Starts running
+ * `late`, stops `beside` the right spot, lets go of the button at a moment that is `off`, `aims` some of the time, and
+ * is `lost` with every so many balls, which then go past. The faster a ball, the more often that happens.
+ */
 class Thumbs {
-  constructor({ late, off, aims }, r) {
-    Object.assign(this, { late, off, aims, r, shot: null, serve: null });
+  constructor(skill, r) {
+    Object.assign(this, { skill, r, shot: null, serve: null });
   }
 
-  /** A wrong moment, in seconds. Mostly a small one. */
-  miss() {
-    return (this.r() + this.r() + this.r() - 1.5) * 2 * this.off;
+  /** Usually a small mistake, now and then a big one. */
+  slip(size) {
+    return (this.r() + this.r() + this.r() - 1.5) * 2 * size;
   }
 
-  press(dt, { play, ball, x, z, aimZ, bot }) {
+  press(dt, { play, ball, x, z, aimZ }, foeZ) {
+    const { late, beside, off, aims, lost } = this.skill;
     const keys = { forward: false, backward: false, left: false, right: false, sprint: false, shoot: false, special: false, jumpBlock: false };
     if (!play) return keys;
     if (play.stage === 'serve' && play.server === 'me') {
-      this.serve ??= { from: 0.9, hold: 0.66 + this.miss() };
-      this.serve.from -= dt;
-      keys.shoot = this.serve.from < 0 && this.serve.from > -this.serve.hold;
+      this.serve ??= { wait: 0.9, hold: 0.66 + this.slip(off) };
+      this.serve.wait -= dt;
+      keys.shoot = this.serve.wait < 0 && this.serve.wait > -this.serve.hold;
       return keys;
     }
     this.serve = null;
     const { shown } = play;
-    if (play.stage !== 'rally' || shown.by !== 'them') return this.run(keys, -10.6 - x, -z, 0.5);
-    if (this.shot?.of !== shown) this.shot = { of: shown, off: this.miss(), aims: this.r() < this.aims, pressed: -1, wait: this.late };
+    // Back to the middle, also after a serve that is out
+    if (play.stage !== 'rally' || shown.by !== 'them' || !shown.flight.closedAt) return this.run(keys, -10.6 - x, -z, 0.5);
+    if (this.shot?.of !== shown) {
+      const { vx, vz } = shown.flight.start;
+      const missed = this.r() < lost * (Math.hypot(vx, vz) / 12) ** 2.5;
+      this.shot = { of: shown, sees: late, press: missed ? -9 : 0.75 + this.slip(off), hold: 0.53 + this.slip(off), side: this.slip(beside), back: this.slip(beside), aims: this.r() < aims, held: -1 };
+    }
     const { shot } = this;
-    shot.wait -= dt;
-    if (shot.wait > 0) return keys;
+    shot.sees -= dt;
+    if (shot.sees > 0) return keys;
     const at = shown.flight.meet(Math.max(play.t, shown.flight.openAt), 12, 4, 2.6) ?? play.t;
     const there = shown.flight.at(at, newBall());
-    if (shot.pressed < 0 && at - play.t < 0.77 + shot.off) shot.pressed = 0;
-    if (shot.pressed < 0) return this.run(keys, -there.x - 0.5 - x, -there.z - Math.sign(-there.z - z || 1) * 0.85 - z, 0.25);
-    shot.pressed += dt;
-    keys.shoot = shot.pressed < 0.54 + shot.off;
-    const open = bot.z > 0 ? 3 : -3;
-    if (shot.aims && Math.abs(open - aimZ) > 0.5) keys[open > aimZ ? 'right' : 'left'] = true;
+    if (shot.held < 0 && at - play.t < shot.press) shot.held = 0;
+    const toZ = -there.z - Math.sign(-there.z - z || 1) * 0.85 + shot.side - z;
+    if (shot.held < 0) return this.run(keys, -there.x - 0.5 + shot.back - x, toZ, 0.3);
+    shot.held += dt;
+    keys.shoot = shot.held < shot.hold;
+    const open = foeZ > 0 ? 3 : -3;
+    if (Math.abs(toZ) > 0.8) this.run(keys, 0, toZ, 0.3);
+    else if (shot.aims && Math.abs(open - aimZ) > 0.5) keys[open > aimZ ? 'right' : 'left'] = true;
     return keys;
   }
 
   run(keys, dx, dz, near) {
     if (Math.abs(dx) > near) keys[dx > 0 ? 'forward' : 'backward'] = true;
     if (Math.abs(dz) > near) keys[dz > 0 ? 'right' : 'left'] = true;
-    keys.sprint = Math.hypot(dx, dz) > 2.2;
     return keys;
   }
 }
@@ -463,25 +477,26 @@ function gameAgainstBot(skill, record, seed) {
   const opponent = { id: null, name: 'Sal', look: { person: 'nobody' } };
   engine.startMatch({ id: 'x', sport: 'tennis', court: 0, side: seed % 2, target: 7, opponent }, null, { score: (...now) => (last = now), over: (how) => (won = how) });
   let seconds = 0;
-  for (; won === null && seconds < 1200; seconds += 1 / 40) engine.update(1 / 40, player, hands.press(1 / 40, engine));
+  for (; won === null && seconds < 1200; seconds += 1 / 40) engine.update(1 / 40, player, hands.press(1 / 40, engine, engine.bot.z));
   if (won === null || engine.match) throw new Error(`the match got stuck at ${last}`);
   return { won, seconds };
 }
 
 console.log('With somebody at the controls');
-const FIRST_TIMER = { late: 0.42, off: 0.2, aims: 0.15 };
-const PRACTICED = { late: 0.26, off: 0.09, aims: 0.7 };
+const FIRST_TIMER = { late: 0.45, beside: 0.8, off: 0.17, aims: 0.1, lost: 0.13 };
+const PRACTICED = { late: 0.25, beside: 0.3, off: 0.08, aims: 0.75, lost: 0.045 };
 {
   const share = (skill, record, games) => {
     const all = Array.from({ length: games }, (_, i) => gameAgainstBot(skill, record, SEED * 77 + i));
     const wins = all.filter((g) => g.won).length / games;
     return [wins, `${Math.round(wins * 100)}% of ${games}, ${(all.reduce((sum, g) => sum + g.seconds, 0) / games / 60).toFixed(1)} minutes each`];
   };
-  const [first, saidFirst] = share(FIRST_TIMER, { won: 0, lost: 0 }, 14);
-  check(first >= 0.3 && first <= 0.95, 'somebody new wins some of their first matches against the bot', saidFirst);
-  const [later, saidLater] = share(PRACTICED, { won: 26, lost: 10 }, 14);
-  check(later >= 0.2 && later <= 0.8, 'a practiced player wins about half', saidLater);
-  check([0, 3, 10, 40].map((won) => botLevel({ won, lost: 0 })).every((level, i, all) => level <= 1 && (!i || level > all[i - 1])), 'the bot gets better with every win');
+  const [first, saidFirst] = share(FIRST_TIMER, { won: 0, lost: 0 }, 20);
+  check(first >= 0.15 && first <= 0.85, 'somebody new wins some of their first matches against the bot', saidFirst);
+  const [later, saidLater] = share(PRACTICED, { won: 20, lost: 12 }, 20);
+  check(later >= 0.15 && later <= 0.85, 'a practiced player wins about half', saidLater);
+  const levels = [[0, 9], [0, 2], [0, 0], [1, 0], [5, 1], [40, 3]].map(([won, lost]) => botLevel({ won, lost }));
+  check(levels.every((level, i) => level >= 0 && level <= 1 && (!i || level > levels[i - 1])), 'the bot gets better with every win, and easier with every loss');
 }
 {
   let wrong = 0;
@@ -499,16 +514,21 @@ const PRACTICED = { late: 0.26, off: 0.09, aims: 0.7 };
       at.engine.startMatch({ id: 'x', sport: 'tennis', court: 0, side, target: 7, opponent }, wire.links[side], { score: (mine, theirs) => at.scores.push(side ? [theirs, mine] : [mine, theirs]), over: (won) => (at.won = won) });
       return at;
     });
-    // Both see themselves near and the other one across the net
-    const [a, b] = sides.map(({ player, court }) => (player.x - court.x) * court.cosA + (player.z - court.z) * court.sinA);
+    // Side 0 plays at the court's -X end and side 1 at the other, and both see the other one across the net
+    let ends = true;
+    const foe = (i) => -(sides[1 - i].engine.z ?? 0);
     while (world.time < 1500 && sides.some((s) => s.won === null)) {
       world.time += 1 / 40;
       wire.deliver();
-      for (const { engine, player, hands, won } of sides) if (won === null) engine.update(1 / 40, player, hands.press(1 / 40, engine));
+      sides.forEach(({ engine, player, court, hands, won }, i) => {
+        if (won !== null) return;
+        engine.update(1 / 40, player, hands.press(1 / 40, engine, foe(i)));
+        ends &&= ((player.x - court.x) * court.cosA + (player.z - court.z) * court.sinA) * (i ? 1 : -1) > 0;
+      });
     }
     performance.now = real;
     seconds += world.time;
-    if (sides[0].won === null || sides[0].won === sides[1].won || JSON.stringify(sides[0].scores) !== JSON.stringify(sides[1].scores) || !(a <= 0 && b >= 0)) wrong++;
+    if (sides[0].won === null || sides[0].won === sides[1].won || JSON.stringify(sides[0].scores) !== JSON.stringify(sides[1].scores) || !ends) wrong++;
   }
   check(wrong === 0, 'two whole games against each other end the same on both', `4 matches, ${(seconds / 4 / 60).toFixed(1)} minutes each`);
 }

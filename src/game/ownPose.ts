@@ -44,10 +44,10 @@ export function ownPose(ctx: GameContext): Pose {
   if (on === 'train') return Object.assign(train, { x, y, z, heading });
   if (on === 'foot') {
     const { player } = ctx;
-    foot.jump = player.jump;
+    foot.jump = player.jump + ctx.tennis.hop;
     foot.speed = player.speed;
     foot.kit = player.humanActor.clothes === 'kit';
-    foot.racket = ctx.tennis.activeCourt !== null;
+    foot.racket = ctx.tennis.holdsRacket;
     foot.body = player.humanActor.lastPose;
     return Object.assign(foot, { x, y, z, heading });
   }

@@ -22,8 +22,6 @@ const COUNTDOWN = 3;
 const REST = 1.65;
 const SHORT_REST = 1.1;
 const CHEER = 2.8;
-/** Friends are drawn about this much late (src/net/friend.ts), so their end of the court is shown that late too. */
-const BEHIND = 0.22;
 /** How much faster than life a ball that started late may fly, to make up for some of it. */
 const HURRY = 0.08;
 const SIGN_OF_LIFE = 0.5;
@@ -139,7 +137,7 @@ export class TennisMatch {
   /** The ball in the air, and for how long it has been flying. */
   public shown: Shot | null = null;
   public t = 0;
-  /** How far behind life their ball is shown, in seconds. */
+  /** How far behind life their ball is shown, in seconds. It starts as late as their body is drawn. */
   private late = 0;
   private coming: Coming | null = null;
 
@@ -272,7 +270,7 @@ export class TennisMatch {
       this.tellTouches(shown, from, Math.min(this.t, coming?.at ?? Infinity));
     }
     if (!coming) return;
-    const past = coming.at !== null ? this.t - coming.at : coming.since - (this.remote(coming.shot) ? BEHIND : 0);
+    const past = coming.at !== null ? this.t - coming.at : coming.since - (this.remote(coming.shot) ? this.behind : 0);
     if (past >= 0) this.launch(Math.min(past, dt));
   }
 
@@ -298,23 +296,28 @@ export class TennisMatch {
     return this.rules.link !== null && shot.by === 'them';
   }
 
+  /** How late the other end of the court is shown. */
+  private get behind(): number {
+    return this.rules.link?.behind() ?? 0;
+  }
+
   /**
    * How fast to show the ball. Against a friend, their end of the court is seen a moment late, so my ball takes a
    * little longer to get there, and arrives just when they are seen hitting it.
    */
   private pace(dt: number): number {
-    const { shown, coming, t } = this;
+    const { shown, coming, t, behind } = this;
     if (!this.rules.link || !shown) return 1;
     if (shown.by === 'them') {
       // Not while I swing: then the ball and my strings have to keep the same time
-      if (coming || this.late <= BEHIND / 2) return 1;
+      if (coming || this.late <= behind / 2) return 1;
       this.late -= dt * HURRY;
       return 1 + HURRY;
     }
-    if (coming?.at) return Math.min(1.6, Math.max(0.5, (coming.at - t) / Math.max(dt, BEHIND - coming.since)));
+    if (coming?.at) return Math.min(1.6, Math.max(0.5, (coming.at - t) / Math.max(dt, behind - coming.since)));
     // About when they could be hitting it
     const there = (shown.flight.touches[0]?.at ?? 0) + 0.2;
-    return shown.flight.closedAt > 0 && t < there ? there / (there + 1.5 * BEHIND) : 1;
+    return shown.flight.closedAt > 0 && t < there ? there / (there + 1.5 * behind) : 1;
   }
 
   /** Once nobody can get to the ball any more, the one who should have says how it ended. */
@@ -462,7 +465,7 @@ export class TennisMatch {
     }
     if (event.type === 'toss' && this.server === 'them' && !this.last && this.toss === null && inRange(event.z, -DOUBLES_LINE, DOUBLES_LINE)) {
       this.throwUp('them', event.z);
-      this.toss = age - BEHIND;
+      this.toss = age - this.behind;
       this.movedAt = this.rules.now();
     } else if (event.type === 'hit') this.hearHit(event, age);
     else if (event.type === 'call') this.hearCall(event);

@@ -1314,6 +1314,7 @@ async function bootstrap(): Promise<void> {
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
+  tennis.friends = () => ctx.room.others.values();
   const rides = mountMidnightRide(ctx);
   const shop = mountShop(ctx);
   const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, mountPark(ctx), mountTutorial(ctx, rides), mountFriends(ctx)];
