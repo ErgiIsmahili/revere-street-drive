@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { getHeightNear } from '../data/elevation';
+import { getHeightNear, getTerrainPitchRoll } from '../data/elevation';
 import { wadeDepth } from '../data/water';
 import type { CarPose, LookChoice } from '../net/protocol';
 import { Legs, roadShade, turnCranks } from './bicycle';
-import { CAR_SPECS } from './carController';
+import { CAR_SPECS, exhausts, flameShape } from './carController';
 import { jumped, rolled, wheelTurn } from './carMath';
 import type { GameContext } from './context';
 import type { Glimmer } from './glimmer';
@@ -55,7 +55,7 @@ export class FriendVehicle {
   private readonly two: boolean;
   private readonly shadow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly beams = new THREE.Mesh(flat, beamLight);
-  private readonly flames: THREE.Mesh<THREE.ConeGeometry, THREE.MeshBasicMaterial>[] = [];
+  private readonly flames: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   /** What the police lights throw on the street. */
   private readonly siren: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
   private placed = false;
@@ -77,7 +77,7 @@ export class FriendVehicle {
     /** It is new here, so it builds up from the ground. Otherwise it only fades in. */
     private readonly fresh: boolean
   ) {
-    const { body, pipeX } = CAR_SPECS[vehicle.id];
+    const { body } = CAR_SPECS[vehicle.id];
     this.length = vehicle.street?.targetLen ?? body.length;
     this.width = body.width;
     this.two = Boolean(body.isTwoWheeler);
@@ -88,25 +88,26 @@ export class FriendVehicle {
 
     const [front, rear] = body.wheelFracs.map((at) => (at - 0.5) * body.length);
     this.shadow = new THREE.Mesh(
-      body.isBicycle ? roadShade(front, rear).rotateX(-Math.PI / 2) : flat,
+      this.two ? roadShade(front, rear, !body.isBicycle).rotateX(-Math.PI / 2) : flat,
       new THREE.MeshBasicMaterial({
         map: createRadialGradientTexture('rgba(0,0,0,0.86)', 'rgba(0,0,0,0.48)', 'rgba(0,0,0,0)'),
         transparent: true,
         depthWrite: false,
-        vertexColors: Boolean(body.isBicycle),
+        vertexColors: this.two,
         toneMapped: false, // tone mapping grays the picture's white border into a visible rectangle
       })
     );
-    if (!body.isBicycle) this.shadow.scale.set(this.width * (this.two ? 1.15 : 1.46), 1, this.length * (this.two ? 1.05 : 1.22));
+    if (!this.two) this.shadow.scale.set(this.width * 1.46, 1, this.length * 1.22);
     this.shadow.position.y = ROAD + 0.005;
     beamLight.map ??= createRadialGradientTexture('rgba(255,240,200,0.65)', 'rgba(255,232,175,0.22)', 'rgba(255,220,150,0)');
     this.beams.scale.set(this.two ? 3.6 : 6.2, 1, 20);
     this.beams.position.set(0, ROAD + 0.05, -this.length / 2 - 9.8);
     if (!body.isBicycle) {
-      const cone = new THREE.ConeGeometry(this.two ? 0.065 : 0.13, this.two ? 0.62 : 1.05, 8).rotateX(Math.PI / 2);
-      for (const x of [-pipeX, pipeX]) {
+      const cone = flameShape(body);
+      for (const { x, y, z, up } of exhausts(CAR_SPECS[vehicle.id], this.length)) {
         const flame = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false }));
-        flame.position.set(x, body.exhaustY + (this.two ? 0.12 : 0), this.length / 2 + (this.two ? 0.18 : 0.58));
+        flame.position.set(x, y + ROAD, z);
+        flame.rotation.x = -up;
         flame.visible = false;
         this.flames.push(flame);
       }
@@ -161,7 +162,7 @@ export class FriendVehicle {
     if (parts.tail) parts.tail.emissiveIntensity = motion.braking ? 2.2 : driven && night > 0.35 ? 1.05 : 0.42;
     if (parts.head) parts.head.emissiveIntensity = driven ? 0.7 + night * 3.4 : 0.5;
     this.shadow.material.opacity = presence.shown;
-    if (this.two) this.shadow.rotation.z = -pose.roll; // stays flat on the road
+    if (this.two) this.balance(pose);
     this.beams.visible = driven && night > 0.05 && presence.shown > 0.6;
     beamLight.opacity = night * 0.45;
     for (const flame of this.flames) flame.visible = pose.boosting;
@@ -202,6 +203,22 @@ export class FriendVehicle {
     if (!parts) return;
     for (const wheel of parts.wheels) wheel.rotation.x += turn;
     if (parts.crank) turnCranks(parts, motion.pedal);
+  }
+
+  /** Two-wheelers lean around where their tires touch the road, and stand on the rear wheel with their nose in the air. */
+  private balance({ x, z, heading, pitch, roll }: CarPose): void {
+    const { group, shadow, beams } = this;
+    const { length, wheelFracs } = CAR_SPECS[this.vehicle.id].body;
+    const road = getTerrainPitchRoll(x, z, heading, 1.15, this.y);
+    const nose = pitch - road.pitch;
+    const lift = (wheelFracs[1] - 0.5) * length * Math.max(0, Math.sin(nose) - 0.03); // a little is only the suspension
+    group.position.sub(spot.set(0, ROAD, 0).applyEuler(group.rotation)); // the group turns around a point below the road
+    group.position.y += ROAD + lift;
+    // Shade and light stay flat on the road
+    shadow.rotation.set(-nose, 0, -roll - road.roll, 'ZXY');
+    shadow.position.y = ROAD + 0.005 - lift;
+    beams.rotation.copy(shadow.rotation);
+    beams.position.y = ROAD + 0.05 - lift + Math.tan(nose) * beams.position.z;
   }
 
   /** Once the model is ready, waits a moment for whoever sits in it. Then both build up from the ground. */

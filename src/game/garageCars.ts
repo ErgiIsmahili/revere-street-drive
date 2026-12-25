@@ -30,7 +30,8 @@ import { measureSeats, seatsOf } from './measureCar';
  * `pedal_l` and `pedal_r` inside, and `cog`, all turning around X, a `chain` whose shape key moves it on by one
  * link, and a `stand` that turns around X by the angle in its notes. Empty nodes say where a rider touches the
  * vehicle: `seat_0`, `seat_1` for a passenger, `grip_l`, `grip_r` (inside `steer`, X along the bar), and `foot_l`,
- * `foot_r`, which on a bicycle are inside the pedals.
+ * `foot_r`, which on a bicycle are inside the pedals. Motorcycles have a `stand` as well, and `foot_l1` and
+ * `foot_r1` for a passenger.
  */
 interface GarageFile {
   key: string;
@@ -51,7 +52,7 @@ const FILES: Partial<Record<CarModelId, GarageFile>> = {
   camry: { key: 'garage_camry', url: './models/garage/camry.glb', bytes: 1_330_000, standard: true },
   cruiser: { key: 'garage_cruiser', url: './models/garage/camry.glb', bytes: 1_330_000, standard: true },
   ferrari458: { key: 'ferrari', url: './models/ferrari.glb', bytes: 1_680_000, picture: './models/ferrari_ao.png' },
-  motorcycle: { key: 'motorcycle', url: './models/motorcycle.glb', bytes: 2_350_000 },
+  motorcycle: { key: 'garage_motorcycle', url: './models/garage/motorcycle.glb', bytes: 1_010_000, standard: true },
   bicycle: { key: 'garage_bicycle', url: './models/garage/bicycle.glb', bytes: 411_000, standard: true },
 };
 
@@ -207,6 +208,7 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
   });
   const ours: Record<string, THREE.Material> = { paint, glass, lens, tail, head };
   const crank = root.getObjectByName('crank') ?? null;
+  const steer = root.getObjectByName('steer');
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -230,10 +232,8 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
       paint.vertexColors = true; // shade that is part of the model
       paint.needsUpdate = true;
     }
-    if (crank) {
-      mirrorSky(mesh.material as THREE.MeshStandardMaterial); // a bicycle is half chrome
-      mesh.customDepthMaterial = boldShadow();
-    }
+    if (steer && name !== 'glass') mirrorSky(mesh.material as THREE.MeshStandardMaterial); // two-wheelers are half metal
+    if (crank) mesh.customDepthMaterial = boldShadow();
   });
 
   const frontPivots: THREE.Group[] = [];
@@ -251,7 +251,6 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     }
     wheels.push(wheel);
   }
-  const steer = root.getObjectByName('steer');
   if (steer) {
     const turn = new THREE.Group();
     turn.add(...steer.children);
