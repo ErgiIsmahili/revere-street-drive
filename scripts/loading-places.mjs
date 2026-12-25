@@ -31,6 +31,8 @@ const city = await openCity(root);
 const { G, buildings, curb } = city;
 const { roads: streets, fences = [], railways, beaches, parks } = G.REVERE_CITY;
 const land = G.getTerrainHeight;
+// The ground under the courts is level in the game, and has to be before anything is measured
+G.registerSportsTerracePads();
 
 const squares = new Map();
 const square = (size, x, z) => {
@@ -152,7 +154,7 @@ for (const b of standing) {
 
 // ---------------------------------------------------------------- streets
 
-const [CURB, WALK, MIDDLE, POWER, CABLE, FENCE, RAIL] = [1, 2, 3, 4, 5, 6, 7];
+const [CURB, WALK, MIDDLE, POWER, CABLE, FENCE, RAIL, PAINT, STEEL] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const line = (a, b, kind) => square(FAR, (a[0] + b[0]) / 2, (a[2] + b[2]) / 2).lines.push([...a, ...b, kind]);
 
 /** Points at most `most` meters apart along a line. */
@@ -207,13 +209,81 @@ for (const p of railways) for (const off of [-0.72, 0.72]) {
     line([q[i - 1][0] + nx, land(...q[i - 1]) + 0.2, q[i - 1][1] + nz], [q[i][0] + nx, land(...q[i]) + 0.2, q[i][1] + nz], RAIL);
   }
 }
-for (const { h, p } of fences) {
+for (const { k: kind, h, p } of fences) {
+  // The same fences that the game leaves out (buildAuditedFencesAndBarriers in cityBuilder.ts)
+  if (p.length < 2 || G.isPlaygroundFence(p)) continue;
+  const open = ([ax, az], [bx, bz]) => {
+    const [mx, mz] = [(ax + bx) / 2, (az + bz) / 2];
+    return G.onStadium(mx, mz) || (kind < 2 && (G.isNearBasketballCourt(mx, mz, 7.5) || G.isNearTennisCourt(mx, mz, 5.5) || G.cutsPlayground(ax, az, bx, bz)));
+  };
+  if (p.length === 2 ? open(p[0], p[1]) : p.slice(1).every((b, i) => open(p[i], b))) continue;
   const q = fine(p, 5);
   q.forEach(([x, z], i) => {
     const y = land(x, z);
+    if (i && open(q[i - 1], [x, z])) return;
     line([x, y, z], [x, y + h, z], FENCE);
     if (i) line([q[i - 1][0], land(...q[i - 1]) + h, q[i - 1][1]], [x, y + h, z], FENCE);
   });
+}
+
+// ---------------------------------------------------------------- courts
+
+const hex = (c) => [1, 3, 5].map((i) => (parseInt(c.slice(i, i + 2), 16) / 255) ** 2.2);
+/** Draws on a court: x runs along it from its middle, z across, y up from the ground. */
+function onCourt({ x: cx, z: cz, angle }) {
+  const [cos, sin, y0] = [Math.cos(angle), Math.sin(angle), land(cx, cz)];
+  const at = ([x, y, z]) => [cx + x * cos - z * sin, y0 + y, cz + x * sin + z * cos];
+  return {
+    floor: (x0, x1, z0, z1, y, color) => face([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]].map(at), color, false, false),
+    both: (corners, color) => {
+      face(corners.map(at), color, false, false);
+      face([...corners].reverse().map(at), color, false, false);
+    },
+    path: (kind, ...p) => p.slice(1).forEach((b, i) => line(at(p[i]), at(b), kind)),
+  };
+}
+const box = (x0, x1, z0, z1, y) => [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [x0, y, z0]];
+const ring = (x, r, y, from = 0, to = 2) => Array.from({ length: 13 }, (_, i) => [x + Math.cos((from + ((to - from) * i) / 12) * Math.PI) * r, y, Math.sin((from + ((to - from) * i) / 12) * Math.PI) * r]);
+for (const c of G.REVERE_BASKETBALL_COURTS) {
+  const [L, W, k] = [c.length / 2, c.width / 2, onCourt(c)];
+  k.floor(-L - 2.2, L + 2.2, -W - 1.3, W + 1.3, 0.1, hex(c.apronColor));
+  k.floor(-L, L, -W, W, 0.12, hex(c.surfaceColor));
+  k.path(PAINT, ...box(-L, L, -W, W, 0.13));
+  k.path(PAINT, [0, 0.13, -W], [0, 0.13, W]);
+  k.path(PAINT, ...ring(0, 1.8, 0.13));
+  for (const s of [-1, 1]) {
+    k.floor(Math.min(s * L, s * (L - 5.8)), Math.max(s * L, s * (L - 5.8)), -2.45, 2.45, 0.125, hex(c.keyColor));
+    k.path(PAINT, [s * L, 0.13, -2.45], [s * (L - 5.8), 0.13, -2.45], [s * (L - 5.8), 0.13, 2.45], [s * L, 0.13, 2.45]);
+    const [pole, board] = [s * (L + 0.78), s * (L - 1.22)];
+    k.path(STEEL, [pole, 0.1, 0], [pole, 3.6, 0]);
+    k.path(STEEL, [pole, 3.53, 0], [board, 3.53, 0]);
+    k.path(STEEL, [pole, 2.7, 0], [s * (L - 0.4), 3.45, 0]);
+    k.both([[board, 2.99, -0.92], [board, 2.99, 0.92], [board, 4.07, 0.92], [board, 4.07, -0.92]], [0.8, 0.8, 0.8]);
+    k.path(STEEL, ...ring(s * (L - 1.58), 0.23, 3.16));
+    // The fence behind the basket
+    const [x, w] = [s * (L + 2.55), (W + 1.3) * 0.88];
+    k.path(STEEL, [x, 3.48, -w], [x, 3.48, w]);
+    for (let i = 0; i <= 8; i++) k.path(i % 2 ? FENCE : STEEL, [x, 0.05, -w + (w * i) / 4], [x, 3.48, -w + (w * i) / 4]);
+  }
+}
+for (const c of G.REVERE_TENNIS_COURTS) {
+  const [L, W, k] = [c.length / 2, c.width / 2, onCourt(c)];
+  const [sl, sw] = [(c.slabLength ?? 31.6) / 2, (c.slabWidth ?? 15.8) / 2];
+  k.floor(-sl, sl, -sw, sw, 0.08, hex('#3f6b4c'));
+  k.floor(-L, L, -W, W, 0.1, hex('#3d6a94'));
+  k.path(PAINT, ...box(-L, L, -W, W, 0.11));
+  k.path(PAINT, ...box(-6.4, 6.4, -W + 1.37, W - 1.37, 0.11));
+  k.path(PAINT, [-6.4, 0.11, 0], [6.4, 0.11, 0]);
+  k.path(PAINT, [0, 1.07, -W - 0.3], [0, 1.07, W + 0.3]);
+  for (const s of [-1, 1]) k.path(STEEL, [0, 0, s * (W + 0.3)], [0, 1.1, s * (W + 0.3)]);
+  if (!c.id.startsWith('hill-park')) continue;
+  const side = c.id === 'hill-park-tennis-1' ? -(sw - 0.35) : sw - 0.35;
+  for (const x of [-sl * 0.72, 0, sl * 0.72]) k.path(STEEL, [x, 0, side], [x, 8.9, side], [x, 8.9, side - Math.sign(side) * 0.6]);
+  for (const s of [-1, 1]) {
+    const [x, w] = [s * (sl - 0.15), sw - 0.2];
+    k.path(STEEL, [x, 3.09, -w], [x, 3.09, w]);
+    for (let i = 0; i <= 8; i++) k.path(i % 2 ? FENCE : STEEL, [x, 0.05, -w + (w * i) / 4], [x, 3.09, -w + (w * i) / 4]);
+  }
 }
 
 // ---------------------------------------------------------------- poles, wires and trees
@@ -241,6 +311,22 @@ poles.forEach((p, i) => {
   wire(6.75, 0.2, 0.018, CABLE);
   wire(6.43, 0.18, 0.021, CABLE);
 });
+// The lines from the nearest pole down to each house, to the corner that is closest
+for (const list of homes.values()) for (const b of list) {
+  const [cx, cz] = b.ob;
+  const pole = poles.reduce((best, p) => (Math.abs(p.x - cx) < 34 && Math.abs(p.z - cz) < 34 && Math.hypot(p.x - cx, p.z - cz) < (best ? Math.hypot(best.x - cx, best.z - cz) : 34) ? p : best), null);
+  if (!pole) continue;
+  const foot = land(cx, cz);
+  const corners = G.wireCorners.get(b) ?? b.p.map(([x, z]) => [x, foot + b.h - 0.6, z]);
+  const [ex, ey, ez] = corners.reduce((m, n) => (Math.hypot(n[0] - pole.x, n[2] - pole.z) < Math.hypot(m[0] - pole.x, m[2] - pole.z) ? n : m));
+  const d = Math.hypot(pole.x - ex, pole.z - ez);
+  if (d > 31) continue;
+  const top = Math.max(foot + 2.6, Math.min(foot + 6.6, ey));
+  for (const [from, to, sag] of [[8.7, top, 0.03], [6.65, top - 0.3, 0.035]]) {
+    const at = (t) => [pole.x + (ex - pole.x) * t, pole.y + from + (to - pole.y - from) * t - 4 * t * (1 - t) * sag * d, pole.z + (ez - pole.z) * t];
+    for (let k = 0; k < 3; k++) line(at(k / 3), at((k + 1) / 3), POWER);
+  }
+}
 for (const t of G.mappedTrees()) if (curb(t.x, t.z) > 0) square(FAR, t.x, t.z).trees.push([t.x, land(t.x, t.z), t.z, t.r * 100, t.evergreen ? 1 : 0]);
 
 // ---------------------------------------------------------------- the land itself

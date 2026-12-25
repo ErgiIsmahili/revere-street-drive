@@ -160,6 +160,25 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
         run: python3 scripts/spot-pictures.py
 
+  film:
+    # The loading screen's last picture next to the game's first one, written into the log.
+    # Ask for it with [film] in the commit message (see scripts/film-pictures.py).
+    name: The loading screen lines up
+    if: contains(github.event.head_commit.message, '[film]')
+    needs: code
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: pip install --quiet playwright pillow
+      - env:
+          PICTURES: '1'
+        run: python3 scripts/film-pictures.py
+
   safari:
     # The phone version in Safari's engine, which every browser on an iPhone uses.
     name: Play it as an iPhone (Safari's engine)

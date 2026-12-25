@@ -63,6 +63,7 @@ export function mountIntro(ctx: GameContext, studio: Studio): Intro {
   const startOver = (): void => {
     profile.replace(null);
     for (const key of [TIME_KEY, ...BESTS]) forgetChoice(key);
+    profile.close();
     window.location.reload();
   };
   const app = mountPlayerApp(ctx, {

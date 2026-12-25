@@ -488,6 +488,8 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     page.add_init_script("localStorage.setItem('revere_time', JSON.stringify({ time: 'night', at: Date.now(), hour: 22.5 }))")
     page.goto(f"{base}?quality=low{query}")
     check(page.evaluate("() => window.revereLoading?.timeOfDay") == "night", "the loading screen started, at the time set last")
+    page.wait_for_function("document.getElementById('loading-overlay').dataset.place !== undefined || !window.revereLoading.hidesGame")
+    check(page.locator(".film-photo").count() == 1, "on a tall screen it ends with a photo that the game lines up with")
     page.wait_for_selector("#loading-overlay", state="hidden")
     page.wait_for_selector("#who.on")
     check(not page.locator("#hud-topbar").is_visible(), "a new player makes a character first")
@@ -503,7 +505,10 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     # The next time they come back from across the city
     page.add_init_script("""{ const save = JSON.parse(localStorage.getItem('revere_player') || 'null');
       if (save) localStorage.setItem('revere_player', JSON.stringify({ ...save, spot: { x: -204, z: 1253, heading: 2.2 } })); }""")
+    # Models that are still on their way when the page closes are not found any more, which Safari's engine says out loud
+    before = len(errors)
     page.reload()
+    errors[before:] = [e for e in errors[before:] if "Couldn't load texture blob:" not in e]
     page.wait_for_function("document.getElementById('loading-overlay').dataset.place !== undefined || !window.revereLoading.hidesGame")
     check(page.locator(".flight-plan").count() == 1, "the loading screen draws the street where they left off", page.locator("#film-arrived").text_content() or "")
     check(page.locator("#film-arrived").text_content() == "Shirley Avenue", "and knows its name", page.locator("#film-arrived").text_content() or "")

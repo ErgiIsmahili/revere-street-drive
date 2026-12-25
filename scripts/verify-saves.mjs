@@ -228,6 +228,17 @@ await check('kept on this device', (fail) => {
 const PAGE = 'https://example.com/revere/?quality=low';
 const link = await G.linkTo(G.readProfile(DEE), PAGE);
 
+await check('a save that the page loads again with stays as it is', (fail) => {
+  // The game goes on until the page is gone, and notes down where the car is
+  const store = new G.ProfileStore();
+  store.replace(null);
+  store.close();
+  store.change({ spot: DEE.spot, name: 'Dee' });
+  store.earn(500, 'test');
+  const { me } = new G.ProfileStore();
+  if (me.spot !== null || me.cash !== 0 || me.name === 'Dee') fail(JSON.stringify(me));
+});
+
 await check('a save survives the trip through a link', async (fail) => {
   if (!/^https:\/\/example\.com\/revere\/\?quality=low#save=[\w-]+$/.test(link)) fail(link);
   if (link.length > 700) fail(`the link has ${link.length} letters`);
