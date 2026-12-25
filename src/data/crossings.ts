@@ -3,6 +3,7 @@ import broadway from './broadwayBridge.json';
 import blueLineCut from './blueLineCut.json';
 import revereStreet from './revereStreetBridge.json';
 import parkwayRail from './parkwayRail.json';
+import burbankRail from './burbankRail.json';
 
 /**
  * Places where a street crosses over tracks or over another street on a bridge. These are the few places where one spot
@@ -204,6 +205,7 @@ export const CROSSINGS: Crossing[] = [
   makeCrossing('blue-line-cut', blueLineCut, true, blueLineCut.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as Pt, [0, 1]))),
   makeCrossing('revere-street', revereStreet, true, revereStreet.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as Pt, revereStreet.under as Pt))),
   makeStrip('parkway-rail', parkwayRail, true),
+  makeStrip('burbank-rail', burbankRail, false),
 ];
 CROSSINGS[0].piers = [() => 321];
 export const crossing = (id: string): Crossing => CROSSINGS.find((c) => c.id === id)!;
