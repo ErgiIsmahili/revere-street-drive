@@ -36,11 +36,13 @@ export interface GameNews {
   /** The first has the ball first. */
   players: [PlayerId, PlayerId];
   stake: number;
-  /** When it starts. Null until both have put up their stake. */
+  /** When it starts, or goes on. Null until both have put up their stake. */
   at: number | null;
   score: [number, number];
-  /** Somebody who has gone quiet, and when that counts as giving up. */
-  away: { id: PlayerId; until: number } | null;
+  /** Goes up each time the game goes on after it was held up. Both games then start over from the score so far. */
+  leg: number;
+  /** The game is held up: somebody was gone or is loading the page again, and has until then. */
+  pause: { id: PlayerId; until: number } | null;
 }
 
 /** What everyone in the room knows about a court where somebody is. */
@@ -62,27 +64,36 @@ export interface GameResult {
   stake: number;
   /** Null when there is no winner, and both get their stake back. */
   winner: PlayerId | null;
-  /** 'left': gave up, walked away or lost the connection. 'off': it never started. 'unclear': nobody can say who won. */
+  /** 'left': gave up, walked away or did not come back. 'off': it never started. 'unclear': nobody can say who won. */
   why: 'played' | 'left' | 'off' | 'unclear';
   score: [number, number];
+  /** Only the referee can have said this. Shown to a referee who has forgotten that the game is over. */
+  proof: string;
+  /** The server cannot forget it any more, so now it is paid out. Comes a few seconds after the news of the result. */
+  sure: boolean;
 }
 
 /** What the players' games tell the referee. */
 export type ToReferee =
-  /** Just joined, or back after losing the connection: what is going on? */
-  | { type: 'sync' }
-  /** At this court, and in line. Again every few seconds, which is also how the referee knows they are still there. */
-  | { type: 'here'; court: CourtKey; cash: number; rides: number; rank: number; bot: BotScore | null; game: string | null }
+  /**
+   * Just connected: what is going on? `game` is the one this page is playing. `ended` are games it has settled, with
+   * the proof, in case the server lost its last few seconds.
+   */
+  | { type: 'sync'; game: string | null; ended: [match: string, proof: string][] }
+  /** At this court, and in line. Again whenever something in it changes. */
+  | { type: 'here'; court: CourtKey; cash: number; rides: number; rank: number; bot: BotScore | null }
   | { type: 'gone' }
   | { type: 'bet'; card: string; stake: number }
   | { type: 'ready'; card: string; stake: number; on: boolean }
   /** Has put up the stake, or cannot. */
   | { type: 'locked'; match: string; ok: boolean }
-  | { type: 'score'; match: string; mine: number; theirs: number }
-  | { type: 'over'; match: string; won: boolean; mine: number; theirs: number }
+  | { type: 'score'; match: string; leg: number; mine: number; theirs: number }
+  | { type: 'over'; match: string; leg: number; won: boolean; mine: number; theirs: number }
+  /** The answer to `still`: here, and ready to go on. */
+  | { type: 'there'; match: string }
   /** Gives up, or is not playing it any more. The answer says how it ended. */
   | { type: 'quit'; match: string }
-  /** Has paid out what the result says. */
+  /** Has paid out what the result says, once that is sure. */
   | { type: 'settled'; match: string };
 
 /** What the referee tells the players' games. */
@@ -90,34 +101,42 @@ export type FromReferee =
   | { type: 'courts'; courts: CourtNews[] }
   /** Put up your stake. */
   | { type: 'lock'; match: string; card: string; court: CourtKey; stake: number; opponent: PlayerId }
+  /**
+   * Are you still playing this? With `leg`, it was held up for this player, and goes on with the leg after that one
+   * once they answer. Without, the other one has gone.
+   */
+  | { type: 'still'; match: string; leg: number | null }
   /** Who won, once more? */
   | { type: 'again'; match: string }
   | ({ type: 'result' } & GameResult)
   /** No such game. */
   | { type: 'unknown'; match: string };
 
+/**
+ * The server writes down what it knows every 3 seconds. What was decided before that it may forget, and decide in
+ * another way (s).
+ */
+const WRITTEN = 5;
 /** Seconds from the moment both have put up their stake until the first ball. */
 const COUNTDOWN = 4;
 /** Seconds to put up a stake. A game takes a moment for it, so longer means that something is wrong. */
 const LOCK_TIME = 10;
-/** Seconds without a sign of life that count as giving up. The room itself lets go of a player after GRACE. */
-const AWAY = GRACE + 5;
-/** Games send one every 4 seconds. Heard from this recently, somebody is surely there; not for this long, the others are told. */
-const FRESH = 10;
-/** Seconds to wait for the second word on who won, then to insist on it. */
+/** Seconds until the room lets go of somebody who is gone, and a little more, so that it has done so by then. */
+const SURELY = GRACE + 5;
+/** Seconds to wait for the second word on who won before asking for it. */
 const SECOND_WORD = 5;
-const LAST_WORD = 20;
 /** Seconds to get ready while others are waiting for the court. */
 const TURN = 45;
 /** No game takes this long (s). */
 const LONGEST = 45 * 60;
-/** How long a result is kept while a stake waits for its player to come back, and once everybody has settled (s). */
-const KEEP = 7 * 24 * 3600;
+/** A game is held up this often at most, for somebody who loads the page again. */
+const MOST_PAUSES = 3;
+/** How long a result is kept while a stake waits for its player to come back, like the room itself, and afterwards (s). */
+const KEEP = 24 * 3600;
 const KEEP_SETTLED = 600;
-const RESEND = 5;
 /** So many results at most, and stakes waiting to be settled, for one player and for the room. Keeps floods small. */
-const MOST_RESULTS = 100;
-const MOST_OPEN = 60;
+const MOST_RESULTS = 60;
+const MOST_OPEN = 40;
 const MOST_OPEN_EACH = 3;
 const MOST_POINTS = 99;
 
@@ -130,7 +149,6 @@ interface Waiting {
   cash: number;
   rides: number;
   bot: BotScore | null;
-  seen: number;
 }
 
 interface Card {
@@ -142,23 +160,22 @@ interface Card {
   until: number | null;
 }
 
-interface Game {
-  id: string;
+interface Game extends GameNews {
   card: string;
-  players: [PlayerId, PlayerId];
-  stake: number;
-  /** When they were asked for their stakes. */
+  /** When they were asked for their stakes, and who has put them up. */
   asked: number;
   locked: PlayerId[];
-  at: number | null;
-  score: [number, number];
-  /** Whether each says they won. */
+  /** Whether each says they won, and since when the first word is there. */
   said: [boolean | null, boolean | null];
   saidAt: number;
   /** They have contradicted each other once. */
   again: boolean;
-  seen: [number, number];
-  out: [boolean, boolean];
+  /** Who is out of it: 'quit' on purpose, 'left' as far as the room can tell. */
+  out: ['quit' | 'left' | null, 'quit' | 'left' | null];
+  /** How often it was held up. */
+  pauses: number;
+  /** What proves that the first or the second has won, or that nobody has. */
+  proofs: [string, string, string];
 }
 
 interface Court {
@@ -169,13 +186,13 @@ interface Court {
 
 interface Kept extends GameResult {
   at: number;
-  sent: number;
   /** Who has not settled it yet. */
   owed: PlayerId[];
 }
 
 const whole = (v: unknown, most: number): number => (typeof v === 'number' && v >= 0 ? Math.min(most, Math.floor(v)) : 0);
 const word = (v: unknown): string => (typeof v === 'string' && v.length <= 40 ? v : '');
+const random = (): string => Math.floor(Math.random() * 36 ** 8).toString(36);
 
 function botScore(v: unknown): BotScore | null {
   const b = v as Partial<BotScore> | null;
@@ -186,7 +203,7 @@ function botScore(v: unknown): BotScore | null {
 /**
  * The referee for games between players: who is in line at each court, what the next two play for, the running
  * score, and who won. It holds no money. The players' games put up their stakes and pay out on its word
- * (src/game/parkSeat.ts), and tell it again and again where they stand, so that a lost message does no harm.
+ * (src/game/parkSeat.ts), which is why it never says two different things about one game.
  */
 class MatchReferee implements RoomPart {
   public readonly part = 'match';
@@ -196,6 +213,11 @@ class MatchReferee implements RoomPart {
   private told = '';
 
   constructor(private readonly room: RoomServices) {}
+
+  /** Something here has a deadline. Somebody waiting alone has none. */
+  public busy(): boolean {
+    return this.results.some((r) => !r.sure) || Object.values(this.courts).some(({ game, card }) => game !== null || Boolean(card?.until));
+  }
 
   public save(): unknown {
     const { courts, results } = this;
@@ -209,25 +231,40 @@ class MatchReferee implements RoomPart {
     this.results = saved.results;
   }
 
+  /** Gone for long, or loading the page again. In that case joined() follows at once, before anybody can answer. */
   public left(id: PlayerId): void {
     this.decide();
-    this.takeOut(id);
+    this.takeOut(id, 'left');
+    this.tellAll();
+  }
+
+  /** Back in the room, maybe with a page that knows nothing of the game it was in. */
+  public joined(id: PlayerId): void {
+    this.decide();
+    const { game } = this.gameWith(id) ?? {};
+    const i = game?.players.indexOf(id) ?? -1;
+    if (game?.out[i] === 'left' && game.pauses < MOST_PAUSES) {
+      game.out[i] = null;
+      game.pauses++;
+      game.pause = { id, until: this.room.now() + SURELY };
+      this.send(id, { type: 'still', match: game.id, leg: game.leg });
+    }
     this.tellAll();
   }
 
   public hear(from: PlayerId, msg: PartMessage): void {
     // First whatever is overdue, in case the server slept
     this.decide();
-    this.markSeen(from);
+    const match = word(msg.match);
     switch (msg.type) {
       case 'sync':
-        this.catchUp(from);
+        this.sync(from, msg);
         break;
       case 'here':
         this.here(from, msg);
         break;
       case 'gone':
-        this.takeOut(from);
+        this.takeOut(from, 'quit');
         break;
       case 'bet':
         this.bet(from, msg);
@@ -236,59 +273,59 @@ class MatchReferee implements RoomPart {
         this.ready(from, msg);
         break;
       case 'locked':
-        this.locked(from, msg);
+        this.locked(from, match, msg.ok === true);
         break;
       case 'score':
-        this.score(from, msg);
+        this.score(from, match, msg);
         break;
       case 'over':
-        this.over(from, msg);
+        this.over(from, match, msg);
+        break;
+      case 'there':
+        this.there(from, match);
         break;
       case 'quit':
-        this.quit(from, word(msg.match));
+        this.quit(from, match);
         break;
       case 'settled':
-        this.settled(from, word(msg.match));
+        this.settled(from, match);
         break;
     }
+    this.callOff(from);
     this.tellAll();
   }
 
   public tick(): void {
     this.decide();
-    this.remind();
     this.tellAll();
   }
 
   // What players say
 
+  private sync(from: PlayerId, msg: PartMessage): void {
+    for (const pair of Array.isArray(msg.ended) ? msg.ended.slice(0, 5) : []) {
+      if (Array.isArray(pair)) this.remember(word(pair[0]), word(pair[1]));
+    }
+    this.send(from, { type: 'courts', courts: this.news() });
+    const playing = this.gameWith(from)?.game;
+    const claimed = word(msg.game);
+    if (claimed && claimed !== playing?.id) this.tellEnd(from, claimed);
+    if (playing?.at === null && !playing.locked.includes(from)) this.askForStake(from, playing);
+    for (const result of this.results) if (result.owed.includes(from) && result.match !== claimed) this.sendResult(from, result);
+  }
+
   private here(from: PlayerId, msg: PartMessage): void {
     const key = word(msg.court);
     if (!COURT.test(key)) return;
-    const claimed = word(msg.game);
-    const playing = this.gameWith(from);
-    if (claimed && claimed !== playing?.game.id) this.tellEnd(from, claimed);
-    if (playing) {
-      const { game } = playing;
-      const gone = game.at !== null && this.room.now() > game.at + FRESH && claimed !== game.id;
-      if (gone) this.giveUp(playing.key, from);
-      if (gone || playing.key !== key) return;
-    }
     let mine = this.courts[key]?.line.find((w) => w.id === from);
     if (!mine) {
-      // Their last game is not decided yet, so they wait a moment
-      if (playing) return;
-      this.takeOut(from);
-      mine = { id: from, rank: 0, cash: 0, rides: 0, bot: null, seen: 0 };
+      // One court at a time, and not before their last game is decided
+      if (this.gameWith(from)) return;
+      this.takeOut(from, 'quit');
+      mine = { id: from, rank: 0, cash: 0, rides: 0, bot: null };
       (this.courts[key] ??= { line: [], card: null, game: null }).line.push(mine);
     }
-    Object.assign(mine, {
-      rank: whole(msg.rank, 20),
-      cash: whole(msg.cash, 1e9),
-      rides: whole(msg.rides, 1e9),
-      bot: botScore(msg.bot),
-      seen: this.room.now(),
-    });
+    Object.assign(mine, { rank: whole(msg.rank, 20), cash: whole(msg.cash, 1e9), rides: whole(msg.rides, 1e9), bot: botScore(msg.bot) });
     this.arrange(key);
   }
 
@@ -307,16 +344,15 @@ class MatchReferee implements RoomPart {
     if (!court || !card || msg.stake !== card.stake) return;
     card.ready = card.ready.filter((id) => id !== from);
     if (msg.on === true) card.ready.push(from);
-    if (card.ready.length === 2) this.begin(court, card);
+    this.begin(court, card);
   }
 
-  private locked(from: PlayerId, msg: PartMessage): void {
-    const match = word(msg.match);
+  private locked(from: PlayerId, match: string, ok: boolean): void {
     const found = this.gameById(match);
     if (!found) return this.tellEnd(from, match);
     const { key, court, game } = found;
     if (!game.players.includes(from) || game.at !== null) return;
-    if (msg.ok !== true) return this.finish(key, null, 'off');
+    if (!ok) return this.finish(key, null, 'off');
     if (game.locked.includes(from)) return;
     game.locked.push(from);
     const mine = court.line.find((w) => w.id === from);
@@ -324,22 +360,21 @@ class MatchReferee implements RoomPart {
     if (game.locked.length === 2) game.at = this.room.now() + COUNTDOWN;
   }
 
-  private score(from: PlayerId, msg: PartMessage): void {
-    const { game } = this.gameById(word(msg.match)) ?? {};
+  private score(from: PlayerId, match: string, msg: PartMessage): void {
+    const { game } = this.gameById(match) ?? {};
     const i = game?.players.indexOf(from) ?? -1;
-    if (!game || i < 0 || game.at === null) return;
+    if (!game || i < 0 || game.at === null || msg.leg !== game.leg) return;
     game.score[i] = whole(msg.mine, MOST_POINTS);
     game.score[1 - i] = whole(msg.theirs, MOST_POINTS);
   }
 
-  private over(from: PlayerId, msg: PartMessage): void {
-    const match = word(msg.match);
+  private over(from: PlayerId, match: string, msg: PartMessage): void {
     const found = this.gameById(match);
     if (!found) return this.tellEnd(from, match);
     const { key, game } = found;
     const i = game.players.indexOf(from);
-    if (i < 0 || game.at === null || typeof msg.won !== 'boolean') return;
-    this.score(from, msg);
+    if (i < 0 || game.at === null || msg.leg !== game.leg || typeof msg.won !== 'boolean') return;
+    this.score(from, match, msg);
     if (game.said[1 - i] === null) game.saidAt = this.room.now();
     game.said[i] = msg.won;
     const [a, b] = game.said;
@@ -347,29 +382,47 @@ class MatchReferee implements RoomPart {
     if (a !== b) return this.finish(key, a ? 0 : 1, 'played');
     if (game.again) return this.finish(key, null, 'unclear');
     // Both think they won, or both that they lost: ask once more
-    Object.assign(game, { again: true, said: [null, null], saidAt: this.room.now() });
-    for (const id of game.players) this.send(id, { type: 'again', match });
+    this.askWhoWon(game);
+  }
+
+  /** Whoever the game was held up for is ready to go on. */
+  private there(from: PlayerId, match: string): void {
+    const { key, game } = this.gameById(match) ?? {};
+    if (!key || !game?.players.includes(from)) return this.tellEnd(from, match);
+    if (game.pause?.id !== from) return;
+    const i = game.players.indexOf(from) as 0 | 1;
+    const other = game.said[1 - i];
+    // It was over already, and only one of the two still knows how
+    if (other !== null) return this.finish(key, other ? ((1 - i) as 0 | 1) : i, 'played');
+    Object.assign(game, { pause: null, leg: game.leg + 1, at: this.room.now() + COUNTDOWN, said: [null, null], again: false });
   }
 
   private quit(from: PlayerId, match: string): void {
     const found = this.gameById(match);
-    if (found?.game.players.includes(from)) this.giveUp(found.key, from);
+    if (found?.game.players.includes(from)) this.giveUp(found.key, from, 'quit');
     else this.tellEnd(from, match);
   }
 
   private settled(from: PlayerId, match: string): void {
     const result = this.results.find((r) => r.match === match);
-    if (!result?.owed.includes(from)) return;
+    if (!result?.sure || !result.owed.includes(from)) return;
     result.owed = result.owed.filter((id) => id !== from);
     result.at = this.room.now();
+  }
+
+  /** The server has lost its last few seconds, but a player still knows what it said then. */
+  private remember(match: string, proof: string): void {
+    const found = this.gameById(match);
+    const what = found?.game.proofs.indexOf(proof) ?? -1;
+    if (found && what >= 0) this.finish(found.key, what === 2 ? null : (what as 0 | 1), 'played');
   }
 
   // The line and the card
 
   /** Off every court, and out of a game if there is one. */
-  private takeOut(id: PlayerId): void {
+  private takeOut(id: PlayerId, how: 'quit' | 'left'): void {
     for (const [key, court] of Object.entries(this.courts)) {
-      if (court.game?.players.includes(id)) this.giveUp(key, id);
+      if (court.game?.players.includes(id)) this.giveUp(key, id, how);
       court.line = court.line.filter((w) => w.id !== id);
       this.arrange(key);
     }
@@ -409,81 +462,83 @@ class MatchReferee implements RoomPart {
 
   // A game
 
-  private begin(court: Court, card: Card): void {
-    const now = this.room.now();
+  /** Starts the game if both are ready, and paid for their last one. */
+  private begin(court: Court, { id: card, who, stake, ready }: Card): void {
+    if (ready.length < 2 || this.results.some((r) => !r.sure && r.owed.some((id) => who.includes(id)))) return;
     // The one who stayed on lets the newcomer have the ball
-    const players: Game['players'] = [card.who[1], card.who[0]];
-    const { id: cardId, stake } = card;
+    const players: Game['players'] = [who[1], who[0]];
     court.card = null;
     court.game = {
       id: this.newId(),
-      card: cardId,
+      card,
       players,
       stake,
-      asked: now,
+      asked: this.room.now(),
       locked: [],
       at: null,
       score: [0, 0],
+      leg: 0,
+      pause: null,
       said: [null, null],
       saidAt: 0,
       again: false,
-      seen: [now, now],
-      out: [false, false],
+      out: [null, null],
+      pauses: 0,
+      proofs: [random(), random(), random()],
     };
     for (const id of players) this.askForStake(id, court.game);
   }
 
-  private askForStake(id: PlayerId, game: Game): void {
-    const { key } = this.gameById(game.id)!;
-    const opponent = game.players[game.players[0] === id ? 1 : 0];
-    this.send(id, { type: 'lock', match: game.id, card: game.card, court: key, stake: game.stake, opponent });
+  private askForStake(id: PlayerId, { id: match, card, stake, players }: Game): void {
+    const { key: court } = this.gameById(match)!;
+    this.send(id, { type: 'lock', match, card, court, stake, opponent: players[players[0] === id ? 1 : 0] });
   }
 
-  private giveUp(key: CourtKey, id: PlayerId): void {
+  private askWhoWon(game: Game): void {
+    Object.assign(game, { again: true, said: [null, null], saidAt: this.room.now() });
+    for (const id of game.players) this.send(id, { type: 'again', match: game.id });
+  }
+
+  private giveUp(key: CourtKey, id: PlayerId, how: 'quit' | 'left'): void {
     const court = this.courts[key];
     const { game } = court;
     if (!game) return;
-    if (game.at === null) return this.finish(key, null, 'off');
-    game.out[game.players.indexOf(id)] = true;
+    // Before the first ball nobody has lost anything yet
+    if (game.at === null || (game.leg === 0 && this.room.now() < game.at)) return this.finish(key, null, 'off');
+    const i = game.players.indexOf(id);
+    if (game.out[i] !== 'quit') game.out[i] = how;
+    if (game.pause?.id === id) game.pause = null;
     // Still at the court, they get back in line at the end
     court.line = court.line.filter((w) => w.id !== id);
-    this.checkPlayers(key, game);
+    if (game.out[1 - i]) this.finish(key, admitted(game), 'left');
+    // The other one has won, if they are there to say so
+    else this.send(game.players[1 - i], { type: 'still', match: game.id, leg: null });
   }
 
-  /** Ends the game once somebody is out, as soon as it is clear whether the other one is still there. */
-  private checkPlayers(key: CourtKey, game: Game): void {
-    const quiet = game.seen.map((seen) => this.room.now() - seen);
-    const gone = quiet.map((seconds, i) => game.out[i] || seconds > AWAY);
-    if (gone[0] && gone[1]) return this.finish(key, null, 'left');
-    for (const i of [0, 1] as const) if (gone[1 - i] && quiet[i] <= FRESH) return this.finish(key, i, 'left');
-  }
-
-  /** Only one of the two has said who won. */
-  private checkLastWord(key: CourtKey, game: Game): void {
-    const quiet = game.said[0] === null ? 0 : 1;
-    const { now } = this.room;
-    if (now() - game.saidAt < LAST_WORD || now() - game.seen[quiet] > FRESH) return;
-    // Nobody claims a loss that was none
-    if (game.said[1 - quiet] === false) this.finish(key, quiet, 'played');
-    else this.finish(key, null, 'unclear');
+  /** Somebody has said something, so if the other one is out of their game, they have won it. */
+  private callOff(there: PlayerId): void {
+    const { key, game } = this.gameWith(there) ?? {};
+    if (!key || !game) return;
+    const i = game.players.indexOf(there) as 0 | 1;
+    if (game.out[1 - i] && !game.out[i]) this.finish(key, admitted(game) ?? i, 'left');
   }
 
   private finish(key: CourtKey, winner: 0 | 1 | null, why: GameResult['why']): void {
     const court = this.courts[key];
     const game = court.game!;
-    const { players, stake, score, locked } = game;
-    const now = this.room.now();
+    const { id: match, players, stake, score, locked, proofs } = game;
     court.game = null;
     const result: Kept = {
-      match: game.id,
+      match,
       court: key,
       players,
       stake,
       winner: winner === null ? null : players[winner],
       why,
       score,
-      at: now,
-      sent: now,
+      proof: proofs[winner ?? 2],
+      sure: stake === 0,
+      at: this.room.now(),
       owed: [...players],
     };
     this.keep(result);
@@ -494,14 +549,13 @@ class MatchReferee implements RoomPart {
     }
     if (winner !== null) {
       // Winner stays on, loser to the end of the line
-      const loser = players[1 - winner];
-      const place = (w: Waiting) => (w.id === result.winner ? -1 : w.id === loser ? 1 : 0);
+      const place = (w: Waiting) => (w.id === result.winner ? -1 : players.includes(w.id) ? 1 : 0);
       court.line.sort((a, b) => place(a) - place(b));
     }
     this.arrange(key, winner === null ? undefined : game);
     // Everyone hears who won. The two who played also settle it
     if (winner === null) for (const id of players) this.sendResult(id, result);
-    else this.room.sendAll({ part: this.part, type: 'result', ...news(result) });
+    else this.room.sendAll({ part: this.part, type: 'result', ...resultNews(result) });
   }
 
   private keep(result: Kept): void {
@@ -516,68 +570,48 @@ class MatchReferee implements RoomPart {
   /** Everything that is overdue. */
   private decide(): void {
     const now = this.room.now();
-    for (const key of Object.keys(this.courts)) {
-      const court = this.courts[key];
-      const { game, card } = court;
-      if (game) {
-        if (game.at === null) {
-          if (now - game.asked > LOCK_TIME) this.finish(key, null, 'off');
-        } else if (now - game.at > LONGEST) this.finish(key, null, 'unclear');
-        else {
-          this.checkPlayers(key, game);
-          if (court.game && (game.said[0] === null) !== (game.said[1] === null)) this.checkLastWord(key, game);
-        }
-      } else if (card?.until && now > card.until) {
+    for (const result of this.results) {
+      if (result.sure || now - result.at < WRITTEN) continue;
+      result.sure = true;
+      for (const id of result.owed) this.sendResult(id, result);
+    }
+    for (const [key, court] of Object.entries(this.courts)) {
+      if (court.game) this.checkGame(key, court.game, now);
+      else if (court.card?.ready.length === 2) this.begin(court, court.card);
+      else if (court.card?.until && now > court.card.until) {
         // Whoever holds up the others, the newer one first
-        const slow = card.ready.includes(card.who[1]) ? card.who[0] : card.who[1];
+        const { ready, who } = court.card;
+        const slow = ready.includes(who[1]) ? who[0] : who[1];
         court.line.push(...court.line.splice(court.line.findIndex((w) => w.id === slow), 1));
+        this.arrange(key);
       }
-      const players: readonly PlayerId[] = court.game?.players ?? [];
-      court.line = court.line.filter((w) => now - w.seen <= AWAY || players.includes(w.id));
-      this.arrange(key);
     }
     this.results = this.results.filter((r) => now - r.at < (r.stake && r.owed.length ? KEEP : KEEP_SETTLED));
   }
 
-  /** Asks again for what has not been answered, since a message can get lost with a connection. */
-  private remind(): void {
-    const now = this.room.now();
-    for (const { game } of Object.values(this.courts)) {
-      if (!game) continue;
-      for (const [i, id] of game.players.entries()) {
-        if (game.at === null) {
-          if (!game.locked.includes(id)) this.askForStake(id, game);
-        } else if (game.said[i] === null && game.said[1 - i] !== null && now - game.saidAt > SECOND_WORD) {
-          this.send(id, { type: 'again', match: game.id });
-        }
-      }
+  private checkGame(key: CourtKey, game: Game, now: number): void {
+    if (game.at === null) {
+      if (now - game.asked > LOCK_TIME) this.finish(key, null, 'off');
+      return;
     }
-    const there = this.room.players();
-    for (const result of this.results) {
-      if (now - result.sent < RESEND) continue;
-      const owed = result.owed.filter((id) => there.has(id));
-      if (owed.length) result.sent = now;
-      for (const id of owed) this.sendResult(id, result);
-    }
-  }
-
-  private markSeen(id: PlayerId): void {
-    const now = this.room.now();
-    for (const { line, game } of Object.values(this.courts)) {
-      for (const w of line) if (w.id === id) w.seen = now;
-      const i = game?.players.indexOf(id) ?? -1;
-      if (game && i >= 0) game.seen[i] = now;
+    if (now - game.at > LONGEST) return this.finish(key, null, 'unclear');
+    if (game.pause && now > game.pause.until) return this.giveUp(key, game.pause.id, 'left');
+    const [a, b] = game.said;
+    if ((a === null) === (b === null)) return;
+    // Only one of them has said who won
+    const quiet = a === null ? 0 : 1;
+    const waited = now - game.saidAt;
+    if (waited > SURELY) {
+      // The other one is there and says nothing
+      const winner = admitted(game);
+      this.finish(key, winner, winner === null ? 'unclear' : 'played');
+    } else if (waited > SECOND_WORD && !game.again) {
+      game.again = true;
+      this.send(game.players[quiet], { type: 'again', match: game.id });
     }
   }
 
   // Telling
-
-  private catchUp(id: PlayerId): void {
-    this.send(id, { type: 'courts', courts: this.news() });
-    const playing = this.gameWith(id);
-    if (playing && playing.game.at === null && !playing.game.locked.includes(id)) this.askForStake(id, playing.game);
-    for (const result of this.results) if (result.owed.includes(id)) this.sendResult(id, result);
-  }
 
   /** How a game ended, for somebody who still thinks it is on. */
   private tellEnd(to: PlayerId, match: string): void {
@@ -587,7 +621,7 @@ class MatchReferee implements RoomPart {
   }
 
   private sendResult(to: PlayerId, result: Kept): void {
-    this.send(to, { type: 'result', ...news(result) });
+    this.send(to, { type: 'result', ...resultNews(result) });
   }
 
   private send(to: PlayerId, msg: FromReferee): void {
@@ -616,13 +650,8 @@ class MatchReferee implements RoomPart {
         rides: line.slice(0, 2).map((w) => Math.max(0, MONEY.ridesBeforeBets - w.rides)),
         until: card.until,
       },
-      game: game && { id: game.id, players: game.players, stake: game.stake, at: game.at, score: game.score, away: this.whoIsAway(game) },
+      game: game && { id: game.id, players: game.players, stake: game.stake, at: game.at, score: game.score, leg: game.leg, pause: game.pause },
     }));
-  }
-
-  private whoIsAway({ at, players, seen }: Game): GameNews['away'] {
-    const i = at === null ? -1 : seen.findIndex((time) => this.room.now() - time > FRESH);
-    return i < 0 ? null : { id: players[i], until: seen[i] + AWAY };
   }
 
   // Finding
@@ -644,11 +673,16 @@ class MatchReferee implements RoomPart {
 
   /** Never the same again, also after the server has started over. */
   private newId(): string {
-    const random = Math.floor(Math.random() * 36 ** 6).toString(36);
-    return `${Math.floor(this.room.now() * 1000).toString(36)}-${random}`;
+    return `${Math.floor(this.room.now() * 1000).toString(36)}-${random()}`;
   }
 }
 
-const news = ({ match, court, players, stake, winner, why, score }: Kept): GameResult => ({ match, court, players, stake, winner, why, score });
+/** The winner, if one of them says they lost and the other does not. Nobody claims a loss that was none. */
+function admitted({ said: [a, b] }: Game): 0 | 1 | null {
+  if (a === false && b !== false) return 1;
+  return b === false && a !== false ? 0 : null;
+}
+
+const resultNews = ({ match, court, players, stake, winner, why, score, proof, sure }: Kept): GameResult => ({ match, court, players, stake, winner, why, score, proof, sure });
 
 export const matchReferee: RoomPartMaker = (room) => new MatchReferee(room);

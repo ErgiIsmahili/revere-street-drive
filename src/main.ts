@@ -1334,7 +1334,8 @@ async function bootstrap(): Promise<void> {
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
   const rides = mountMidnightRide(ctx);
-  const features: Feature[] = [ctx.room, ctx.others, mountRiders(ctx), mountShop(ctx), rides, mountPark(ctx), mountTutorial(ctx, rides)];
+  const park = mountPark(ctx);
+  const features: Feature[] = [ctx.room, ctx.others, mountRiders(ctx), mountShop(ctx), rides, park, mountTutorial(ctx, rides)];
   const intro = mountIntro(ctx);
 
   setProgress(100, 'Ready to drive Revere!');
@@ -1906,6 +1907,7 @@ async function bootstrap(): Promise<void> {
       override:
         benchCameraOverride ??
         world.blueLine.getRideCameraOverride() ??
+        park.view() ??
         tennis.getCameraOverride() ??
         player.getCameraOverride(),
     });

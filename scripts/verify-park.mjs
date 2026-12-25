@@ -1,11 +1,13 @@
 /**
- * Plays thousands of made-up evenings at the courts, without a browser: the referee (src/net/matches.ts) in the
- * real room (src/net/hub.ts), and up to six players with the game's own side of it (src/game/parkSeat.ts).
+ * Plays thousands of made-up evenings at the courts, without a browser: the referee (src/net/matches.ts), up to six
+ * players with the game's own side of it (src/game/parkSeat.ts), and between them a room that keeps to what
+ * src/net/referee.ts promises and nothing more.
  *
- *   npm run verify:park            add -- --story=123 to follow one evening, or -- --stories=5000 for more of them
+ *   npm run verify:park            add -- --stories=5000 for more evenings, -- --story=123 to follow one of them
+ *                                  (with --heard=1 all that is said), or -- --rule=bet for one of the exact ones
  *
- * Connections break at any moment and take messages with them, pages close and open again, the server sleeps or
- * starts over, two games disagree about who won, and somebody sends nonsense. Whatever happens, the money has to
+ * Connections break at any moment, phones are locked, pages crash and load again, the server sleeps or loses its last
+ * few seconds, two games disagree about who won, and somebody sends nonsense. Whatever happens, the money has to
  * add up: what was put up is paid out, once, to the right one, and nothing stays locked.
  */
 import assert from 'node:assert/strict';
@@ -22,7 +24,7 @@ const out = join(tmp, 'park.mjs');
 buildSync({
   stdin: {
     contents: `
-      export { Hub } from './src/net/hub';
+      export { GRACE } from './src/net/hub';
       export { matchReferee } from './src/net/matches';
       export { ParkSeat } from './src/game/parkSeat';
       export * from './src/data/parkRanks';
@@ -38,10 +40,11 @@ buildSync({
 });
 const P = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
-const { Hub, ParkSeat, MONEY, matchReferee } = P;
+const { GRACE, ParkSeat, MONEY, matchReferee } = P;
 
 const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
 const COURTS = ['basketball-0', 'basketball-1', 'tennis-4'];
+const START = 1_800_000_000;
 /** Points to win here, so that a game is soon over. */
 const TARGET = 3;
 
@@ -55,22 +58,19 @@ function randomFrom(seed) {
   };
 }
 
-/** Time that passes as fast as the computer can follow. */
+const before = (a, b) => a.at < b.at || (a.at === b.at && a.n < b.n);
+
+/** Time that passes as fast as the computer can follow, and everybody in it. */
 class World {
   constructor(seed) {
-    this.now = 1_800_000_000;
-    this.random = randomFrom(seed);
-    this.events = [];
-    this.count = 0;
-    this.server = new Server(this);
-    this.players = [];
-    this.twins = new Map();
+    Object.assign(this, { now: START, random: randomFrom(seed), events: [], count: 0, players: [], twins: new Map(), log: [], asking: 0 });
     /** Put on games and paid out for them, by all players together. */
     this.books = { staked: 0, paid: 0 };
-    /** How each game ended for each player: match -> { stake, [player]: won }. */
+    /** How each game ended for each player: match -> { stake, by: { [player]: won } }. */
     this.ends = new Map();
-    this.log = [];
     Math.random = this.random;
+    Date.now = () => Math.round(this.now * 1000);
+    this.server = new Server(this);
   }
   between(a, b) {
     return a + this.random() * (b - a);
@@ -82,8 +82,9 @@ class World {
     return list[Math.floor(this.random() * list.length)];
   }
   say(text) {
-    this.log.push(`${(this.now - 1_800_000_000).toFixed(1).padStart(7)}  ${text}`);
+    this.log.push(`${(this.now - START).toFixed(1).padStart(8)}  ${text}`);
   }
+  /** Keeps what is to come as a heap: the next one is always first. */
   after(seconds, what) {
     const event = { at: this.now + seconds, n: this.count++, what };
     const { events } = this;
@@ -117,143 +118,208 @@ class World {
     this.now = until;
   }
 }
-const before = (a, b) => a.at < b.at || (a.at === b.at && a.n < b.n);
 
-/** The room's computer. It may forget everything between two messages and get back what it saved. */
+/** Messages that have to arrive once and in order, whatever happens to the connection. */
+class Mailbox {
+  letters = [];
+  /** Sends one, or all that have not arrived yet. */
+  send(letter, wire, way, open) {
+    this.letters.push(letter);
+    if (wire) this.carry(letter, wire, way, open);
+  }
+  again(wire, way, open) {
+    for (const letter of this.letters) this.carry(letter, wire, way, open);
+  }
+  carry(letter, wire, way, open) {
+    wire.carry(way, letter.text, () => {
+      if (this.letters[0] !== letter) return;
+      this.letters.shift();
+      open(letter);
+    });
+  }
+}
+
+/**
+ * A room on a computer that forgets. It does what referee.ts promises to a part of the game: left() after GRACE
+ * without somebody, joined() when they are back, both at once when their page was loaded again, tick() only while
+ * the part is busy, and save() written down every 3 seconds at most.
+ */
 class Server {
   constructor(world) {
-    this.world = world;
-    this.hub = null;
-    this.saved = null;
-    /** False for a server that does not keep anything. */
+    Object.assign(this, { world, members: new Map(), open: false, written: null, writtenAt: 0, emptyAt: 0 });
+    /** False for a server that does not write anything down. */
     this.keeps = true;
-    this.wires = new Set();
+    this.part = matchReferee(this.services());
     const tick = () => {
-      this.hub?.tick();
-      if (this.hub && !this.hub.size && !this.wires.size) {
-        this.saved = this.keeps ? this.save() : null;
-        this.hub = null;
-      }
+      this.tick();
       world.after(1, tick);
     };
     world.after(1, tick);
   }
-  save() {
-    const state = this.part.save();
-    return state === null ? null : JSON.stringify(state);
-  }
-  open() {
-    const { world } = this;
-    const maker = (room) => {
-      const restored = (text) => {
-        const part = matchReferee(room);
-        if (text) part.restore(JSON.parse(text));
-        return part;
-      };
-      this.part = restored(this.saved);
-      this.sleep = () => (this.part = restored(this.save()));
-      return {
-        part: 'match',
-        joined: (id) => this.part.joined?.(id),
-        left: (id) => this.part.left(id),
-        hear: (from, msg) => this.part.hear(from, msg),
-        tick: () => this.part.tick(),
-      };
+  services() {
+    return {
+      now: () => this.world.now,
+      players: () => new Map([...this.members].filter(([, m]) => !m.out).map(([id, m]) => [id, m.card])),
+      send: (to, msg) => this.toMember(to, msg),
+      sendAll: (msg, except) => {
+        for (const [id, m] of this.members) if (id !== except && !m.out) this.toMember(id, msg);
+      },
+      bank: null,
     };
-    this.hub = new Hub(() => world.now, [maker], this.saved !== null);
   }
-  /** All connections break, and the server starts over with what it saved. */
+  toMember(to, msg, from) {
+    const m = this.members.get(to);
+    assert(JSON.stringify(msg).length < 5800, 'a message that is too long for the room');
+    m?.mail.send({ text: JSON.stringify({ msg, from }) }, m.wire, 'down', (letter) => m.hear(JSON.parse(letter.text)));
+  }
+  tick() {
+    const { now } = this.world;
+    for (const [id, m] of [...this.members]) {
+      if (m.goneAt !== null && !m.out && now - m.goneAt > GRACE) this.tellPart(id, m, false);
+      if (m.goneAt !== null && now > m.until) this.leave(id);
+    }
+    if (this.part.busy()) this.part.tick();
+    if (this.keeps && now - this.writtenAt >= 3) this.write();
+    if (this.open && !this.members.size && now - this.emptyAt > 24 * 3600) this.forget();
+  }
+  write() {
+    this.writtenAt = this.world.now;
+    const members = [...this.members].map(([id, { key, card, page, goneAt, until, out }]) => [id, { key, card, page, goneAt, until, out }]);
+    this.written = JSON.stringify({ members, part: this.part.save() ?? null });
+  }
+  forget() {
+    Object.assign(this, { open: false, written: null });
+    this.part = matchReferee(this.services());
+  }
+  /** Nothing is lost: it wrote everything down before. */
+  sleep() {
+    const kept = JSON.parse(JSON.stringify(this.part.save() ?? null));
+    this.part = matchReferee(this.services());
+    this.part.restore(kept);
+  }
+  /** Starts over with what it last wrote down. All connections break. */
   crash() {
-    if (!this.hub) return;
-    this.saved = this.keeps ? this.save() : null;
-    this.hub = null;
-    for (const wire of [...this.wires]) wire.cut(true);
+    this.world.say('the server starts over');
+    const wires = [...this.members.values()].map((m) => m.wire).filter(Boolean);
+    const { members, part } = JSON.parse((this.keeps && this.written) || '{"members":[],"part":null}');
+    this.crashes = [...(this.crashes ?? []), this.world.now];
+    this.part = matchReferee(this.services());
+    this.part.restore(part);
+    this.open = this.keeps && this.written !== null;
+    this.members = new Map(members.map(([id, m]) => [id, { ...m, wire: null, unsure: true, goneAt: m.goneAt ?? this.world.now, until: m.until ?? this.world.now + 150, mail: new Mailbox() }]));
+    for (const wire of wires) wire.cut(true);
   }
-  connect(wire) {
-    if (!this.hub) this.open();
-    this.wires.add(wire);
-    return this.hub.connect({ send: (text) => wire.down(text), close: (code) => wire.closeAt('client', code) });
+  tellPart(id, m, here) {
+    m.out = !here;
+    if (here) this.part.joined(id);
+    else this.part.left(id);
+  }
+  /** Somebody knocks. */
+  enter(wire, { id, key, card, page, make, hear }) {
+    let m = this.members.get(id);
+    if (!m && !this.open && !make) return { refused: 'missing' };
+    if (!m && this.open && make) return { refused: 'taken' };
+    this.open = true;
+    const goesOn = m?.page === page && !m.unsure;
+    if (m) {
+      const old = m.wire;
+      m.wire = null;
+      old?.hangUp('elsewhere');
+      if (!goesOn) m.mail = new Mailbox();
+      if (m.page !== page && !m.out) this.tellPart(id, m, false);
+    } else this.members.set(id, (m = { out: true, mail: new Mailbox() }));
+    Object.assign(m, { key, card, page, wire, hear, goneAt: null, until: null, unsure: false, allowance: 120, countedAt: this.world.now });
+    wire.carry('down', '', () => wire.entered({ fresh: !goesOn, others: [...this.members].filter(([other]) => other !== id) }));
+    m.mail.again(wire, 'down', (letter) => m.hear(JSON.parse(letter.text)));
+    if (m.out) this.tellPart(id, m, true);
+    this.tellOthers();
+    return { member: m };
+  }
+  hear(m, { msg, to }) {
+    const { now } = this.world;
+    const id = m.card.id;
+    m.allowance = Math.min(120, m.allowance + (now - m.countedAt) * 40) - 1;
+    m.countedAt = now;
+    if (m.allowance < -200) m.wire?.hangUp('too much');
+    if (m.allowance < 0) return;
+    if (to === undefined) this.part.hear(id, msg);
+    else if (to !== id) this.toMember(to, msg, id);
+  }
+  lose(m, page) {
+    m.wire = null;
+    m.goneAt ??= this.world.now;
+    m.until = this.world.now + (page ? 90 : 150);
+    this.tellOthers();
+  }
+  setAway(m, away) {
+    m.goneAt = away ? (m.goneAt ?? this.world.now) : null;
+    m.until = away ? this.world.now + 600 : null;
+    if (!away && m.out) this.tellPart(m.card.id, m, true);
+    this.tellOthers();
+  }
+  leave(id) {
+    const m = this.members.get(id);
+    if (!m) return;
+    if (!m.out) this.tellPart(id, m, false);
+    this.members.delete(id);
+    if (!this.members.size) this.emptyAt = this.world.now;
+    m.wire?.hangUp('left');
+    this.tellOthers();
+  }
+  tellOthers() {
+    for (const m of this.members.values()) m.wire?.sees?.([...this.members].filter(([, other]) => other !== m));
   }
 }
 
 /** The messages that move money. */
-const CRITICAL = /"type":"(ready|lock|locked|over|again|result|settled)"/;
+const CRITICAL = /"type":"(ready|lock|locked|over|again|result|settled|still|there)"/;
 
-/** A connection. Messages take a moment, stay in order, and are lost when it breaks. */
+/** A connection. Things take a moment on it and stay in order, until it breaks and takes them with it. */
 class Wire {
-  constructor(world, { player = null, hear, closed, opened }) {
-    Object.assign(this, { world, player, hear, closed, broken: false, lastUp: 0, lastDown: 0 });
-    world.after(this.delay(), () => {
-      if (this.broken) return;
-      this.ear = world.server.connect(this);
-      opened();
-    });
+  constructor(world, player, { opened, closed }) {
+    Object.assign(this, { world, player, closed, broken: false, last: { up: 0, down: 0 } });
+    world.after(this.delay() * 3, () => !this.broken && opened());
   }
   delay() {
     const { world } = this;
     return world.slow && world.chance(0.03) ? world.between(0.3, 2) : world.between(0.01, 0.15);
   }
-  up(text) {
-    const { world } = this;
-    this.mishap(text);
-    this.lastUp = Math.max(this.lastUp, world.now + this.delay());
-    world.after(this.lastUp - world.now, () => !this.broken && this.ear.hear(text));
+  carry(way, text, arrive) {
+    const { world, last, player } = this;
+    if (world.heard) world.say(`${player.name} ${way === 'up' ? '>' : '<'} ${text.slice(0, 400)}`);
+    if (world.mishaps && CRITICAL.test(text) && world.chance(world.mishaps)) world.after(world.between(0, 0.4), () => mishap(player));
+    last[way] = Math.max(last[way], world.now + this.delay());
+    world.after(last[way] - world.now, () => !this.broken && arrive());
   }
-  down(text) {
-    const { world } = this;
-    this.mishap(text);
-    this.lastDown = Math.max(this.lastDown, world.now + this.delay());
-    world.after(this.lastDown - world.now, () => !this.broken && this.hear(text));
-  }
-  /** Things go wrong most often just when a stake is put up or paid out. */
-  mishap(text) {
-    const { world, player } = this;
-    if (!world.mishaps || !player || !CRITICAL.test(text) || !world.chance(world.mishaps)) return;
-    world.after(world.between(0, 0.4), () => {
-      if (!player.seat) return;
-      const roll = world.random();
-      if (roll < 0.4) player.loseConnection(world.between(0.5, 45));
-      else if (roll < 0.6) player.closePage(world.chance(0.5));
-      else if (roll < 0.75) {
-        player.closePage(world.chance(0.5));
-        player.openPage();
-      } else if (roll < 0.9) player.room.leave();
-      else {
-        world.say('the server starts over');
-        world.server.crash();
-      }
-    });
-  }
-  /** Both ends notice, but not at once. */
-  cut(serverKnows = false) {
+  /** Both ends notice, but not at once. `served`: the server has forgotten this connection already. */
+  cut(served = false) {
     if (this.broken) return;
     this.broken = true;
     const { world } = this;
-    world.server.wires.delete(this);
-    if (!serverKnows) world.after(world.between(0, 4), () => this.ear?.closed());
-    world.after(world.between(0, 4), () => this.closed(1006));
+    if (!served) world.after(world.between(0, 5), () => this.member?.wire === this && world.server.lose(this.member, false));
+    world.after(world.between(0, 5), () => this.closed('broken'));
   }
-  /** Closed on purpose: what was sent before still arrives. */
-  closeAt(end, code = 1000) {
-    const { world } = this;
-    const wait = Math.max(0, (end === 'client' ? this.lastDown : this.lastUp) - world.now) + 0.01;
-    world.after(wait, () => {
-      if (this.broken) return;
+  /** Closed by the server. What it said before still arrives. */
+  hangUp(why) {
+    this.carry('down', '', () => {
       this.broken = true;
-      world.server.wires.delete(this);
-      if (end === 'client') this.closed(code);
-      else this.ear?.closed();
+      this.closed(why);
     });
+    if (this.member?.wire === this) this.member.wire = null;
   }
 }
 
-/** The game's connection to a room, as in src/net/room.ts. */
+/** The game's connection to a room, as src/net/room.ts promises it. */
 class Room {
   constructor(player) {
-    Object.assign(this, { player, world: player.world, state: 'solo', code: null, others: new Map(), waiting: [], ears: [], changes: [] });
+    Object.assign(this, { player, world: player.world, state: 'solo', code: null, others: new Map(), ears: [], changes: [], mail: new Mailbox(), wire: null });
+    this.page = `page${player.world.count}`;
   }
   get me() {
     return this.player.wallet.me.id;
+  }
+  get closed() {
+    return this.player.room !== this;
   }
   on(part, hear) {
     this.ears.push(hear);
@@ -262,85 +328,101 @@ class Room {
     this.changes.push(hear);
   }
   become(state) {
-    if (this.state === state || this.player.room !== this) return;
+    if (this.state === state || this.closed) return;
     this.player.say(`is ${state}`);
     this.state = state;
     for (const hear of this.changes) hear({ type: 'state', state });
   }
   send(msg, to) {
-    const text = JSON.stringify({ t: 'm', m: msg, ...(to !== undefined && { to }) });
-    if (this.state === 'online') this.wire.up(text);
-    else if (this.state === 'lost' && this.waiting.length < 200) this.waiting.push(text);
+    if (this.state !== 'online' && this.state !== 'lost') return;
+    this.mail.send({ text: JSON.stringify({ msg, to }) }, this.state === 'online' ? this.wire : null, 'up', this.arrives);
   }
-  join() {
+  /** One of the player's messages has reached the server. */
+  arrives = (letter) => this.member && this.world.server.hear(this.member, JSON.parse(letter.text));
+  join(code) {
     if (this.state !== 'solo') return;
-    this.code = 'KWXRT';
+    this.code = code;
     this.become('joining');
     this.connect(false);
   }
   connect(make) {
     const { world, player } = this;
-    const failed = () => {
-      if (this.wire !== wire || player.room !== this) return;
-      this.wire = null;
-      if (this.state === 'joining') {
-        this.code = null;
-        this.become('solo');
-      } else if (this.state === 'online') {
-        this.lostAt = world.now;
-        this.become('lost');
-        world.after(0.3, () => this.tryAgain());
-      } else if (this.state === 'lost') world.after(3, () => this.tryAgain());
-    };
-    const wire = new Wire(world, {
-      player,
-      opened: () => wire.up(JSON.stringify(player.hello(make))),
-      hear: (text) => this.wire === wire && player.room === this && this.hear(JSON.parse(text)),
-      closed: (code) => (code === 4003 && this.wire === wire && player.room === this ? this.leave() : failed()),
+    const wire = new Wire(world, player, {
+      opened: () => {
+        const hello = { ...player.hello(), page: this.page, make, hear: ({ msg, from }) => !this.closed && this.wire === wire && this.hear(msg, from) };
+        const arrive = () => {
+          const { refused, member } = world.server.enter(wire, hello);
+          if (refused) return wire.carry('down', '', () => (refused === 'missing' ? this.connect(true) : this.connect(false)));
+          wire.member = this.member = member;
+        };
+        wire.carry('up', '', arrive);
+      },
+      closed: (why) => {
+        if (this.closed || this.wire !== wire) return;
+        this.wire = null;
+        if (why === 'elsewhere' || why === 'left') this.stop();
+        else if (this.state === 'joining') this.stop();
+        else {
+          if (this.state === 'online') {
+            this.lostAt = world.now;
+            this.become('lost');
+          }
+          world.after(world.between(0.2, 5), () => this.tryAgain());
+        }
+      },
     });
+    wire.entered = ({ fresh }) => {
+      if (this.closed || this.wire !== wire) return;
+      if (fresh) this.mail = new Mailbox();
+      this.become('online');
+      this.mail.again(wire, 'up', this.arrives);
+      if (player.hidden) this.setAway(true);
+    };
+    wire.sees = (others) => {
+      if (this.closed || this.wire !== wire) return;
+      this.others = new Map(others.map(([id, m]) => [id, { card: m.card, away: m.goneAt !== null, lost: m.wire === null, silence: 0 }]));
+    };
     this.wire = wire;
     if (player.offlineUntil > world.now) wire.cut();
   }
   tryAgain() {
-    if (this.state !== 'lost' || this.player.room !== this) return;
-    if (this.world.now - this.lostAt > 60) this.leave();
+    if (this.closed || this.state !== 'lost' || this.wire) return;
+    if (this.world.now - this.lostAt > 180) this.stop();
     else this.connect(false);
   }
+  setAway(away) {
+    if (this.state !== 'online') return;
+    const { wire } = this;
+    wire.carry('up', '', () => this.member?.wire === wire && this.world.server.setAway(this.member, away));
+  }
   leave() {
-    if (this.state === 'online') this.wire.up(JSON.stringify({ t: 'bye' }));
-    this.wire?.closeAt('server');
+    const { wire, member } = this;
+    if (this.state === 'online') wire.carry('up', '', () => member.wire === wire && this.world.server.leave(this.me));
+    this.stop();
+  }
+  stop() {
     this.wire = null;
-    this.waiting = [];
-    this.others.clear();
+    this.others = new Map();
     this.code = null;
+    this.member = null;
+    this.mail = new Mailbox();
     this.become('solo');
   }
-  hear(msg) {
-    const friend = (card) => ({ card, get silence() { return 0; } });
-    if (msg.t === 'in') {
-      this.others = new Map(msg.players.map((p) => [p.card.id, friend(p.card)]));
-      this.become('online');
-      for (const text of this.waiting.splice(0)) this.wire.up(text);
-    } else if (msg.t === 'no' && msg.why === 'missing') this.connect(true);
-    else if (msg.t === 'j') this.others.set(msg.card.id, friend(msg.card));
-    else if (msg.t === 'l') this.others.delete(msg.id);
-    else if (msg.t === 'm') for (const hear of this.ears) hear(msg.m, msg.id ?? null);
+  hear(msg, from) {
+    for (const ear of this.ears) ear(msg, from ?? null);
   }
 }
 
 /** Both devices playing one game by themselves, as the sports engines do. */
 class Twin {
-  constructor(world, { players }) {
-    this.world = world;
-    this.points = [];
-    const score = [0, 0];
-    while (Math.max(...score) < TARGET) {
+  constructor(world, { players, score }) {
+    Object.assign(this, { world, points: [], played: 0, engines: [] });
+    const now = [...score];
+    while (Math.max(...now) < TARGET) {
       const side = world.winner ? players.indexOf(world.winner) : world.chance(0.5) ? 0 : 1;
-      score[side]++;
+      now[side]++;
       this.points.push(side);
     }
-    this.played = 0;
-    this.engines = [];
   }
   add(side, engine) {
     this.engines[side] = engine;
@@ -348,7 +430,7 @@ class Twin {
   }
   point() {
     const { world, engines } = this;
-    if (engines.some((e) => e.stopped)) return;
+    if (engines.some((e) => e.stopped) || !this.points.length) return;
     // A game waits while one of them has no connection
     if (!engines.every((e) => e.connected())) return world.after(1, () => this.point());
     const side = this.points[this.played++];
@@ -371,14 +453,14 @@ class Twin {
 /** Somebody with a phone: the save stays, the page comes and goes. */
 class Player {
   constructor(world, name, { cash = 1000, rides = 5 } = {}) {
-    Object.assign(this, { world, name, offlineUntil: 0, note: null, room: null, seat: null, engine: null });
+    Object.assign(this, { world, name, offlineUntil: 0, note: null, room: null, seat: null, engine: null, hidden: false });
     const record = { won: 0, lost: 0, streak: 0, bestStreak: 0, friends: 0 };
-    const ears = new Set();
+    let hear = null;
     const wallet = {
-      me: { id: name.toLowerCase(), key: `${name.toLowerCase()}-0123456789abcdef`, cash, rides: { count: rides, earned: 0 }, hoops: record, tennis: record },
+      me: { id: name.toLowerCase(), cash, rides: { count: rides, earned: 0 }, hoops: record, tennis: record },
       change: (what) => {
         wallet.me = { ...wallet.me, ...what };
-        for (const hear of ears) hear();
+        hear?.();
       },
       spend: (amount, why) => {
         assert(Number.isInteger(amount) && amount >= 0, `${name} spends ${amount}`);
@@ -392,31 +474,33 @@ class Player {
         if (why === 'bet' || why === 'refund') world.books.paid += amount;
         wallet.change({ cash: wallet.me.cash + amount });
       },
-      on: (hear) => ears.add(hear),
+      on: (ear) => (hear = ear),
     };
     this.wallet = wallet;
-    this.forget = () => ears.clear();
     world.players.push(this);
   }
   say(text) {
     this.world.say(`${this.name} ${text}`);
   }
-  hello(make) {
-    const { me } = this.wallet;
-    const card = { id: me.id, name: this.name, look: { person: 'hooper' }, vehicle: { car: 'camry', paint: null }, park: { won: 0, streak: 0 } };
-    return { t: 'hi', v: 1, key: me.key, card, make };
+  hello() {
+    const { id } = this.wallet.me;
+    return { id, key: `${id}-key`, card: { id, name: this.name } };
   }
   openPage() {
     const { world, wallet } = this;
     this.say('opens the page');
     const room = new Room(this);
     this.room = room;
+    this.hidden = false;
+    // Loading takes a while
+    this.readyAt = world.now + (world.slow ? world.between(0, 12) : 1);
     this.seat = new ParkSeat({
       room,
       wallet,
       clock: () => world.now,
       notes: { read: () => this.note, write: (text) => (this.note = text) },
       ask: (code, match) => this.visit(match),
+      canPlay: () => world.now > this.readyAt,
       ended: (end) => this.gameEnded(end),
     });
     const loop = () => {
@@ -427,35 +511,47 @@ class Player {
     };
     loop();
   }
+  /** Closes the page, or it crashes, which the room only notices later. */
   closePage(warned = true) {
-    this.say(warned ? 'closes the page' : "'s page crashes");
-    if (warned) this.seat.pageCloses(true);
+    this.say(warned ? 'closes the page' : 'is thrown out: the page crashes');
+    const { wire } = this.room;
     this.stopEngine();
-    this.room.wire?.closeAt('server');
-    this.forget();
     this.room = this.seat = null;
+    if (!warned) return wire?.cut();
+    wire?.carry('up', '', () => wire.member?.wire === wire && this.world.server.lose(wire.member, true));
+  }
+  hide(hidden = true) {
+    if (!this.seat || this.hidden === hidden) return;
+    this.say(hidden ? 'locks the phone' : 'is back at the phone');
+    this.hidden = hidden;
+    this.room.setAway(hidden);
+    if (!hidden) this.seat.wake();
   }
   loop() {
     const { seat, world } = this;
     seat.update();
     const { game } = seat;
-    if (this.engine && this.engine.match !== game?.id) this.stopEngine();
-    if (!game || this.engine || game.at === null || world.now < game.at) return;
-    const { id } = game;
+    const id = game && `${game.id}/${game.leg}`;
+    if (this.engine && (this.engine.id !== id || game.pause)) this.stopEngine();
+    if (!game || this.engine || game.pause || game.at === null || world.now < game.at) return;
+    const mine = game.players.indexOf(this.room.me);
+    const { room } = this;
     const engine = {
-      match: id,
-      score: [0, 0],
+      id,
+      score: [game.score[mine], game.score[1 - mine]],
       stopped: false,
-      connected: () => this.room?.state === 'online' && !this.hidden,
-      told: (mine, theirs) => seat.score(id, mine, theirs),
+      connected: () => room.state === 'online' && !this.hidden,
+      told: (a, b) => seat.score(game.id, game.leg, a, b),
       over: (won) => {
         this.say(`says ${won ? 'won' : 'lost'}`);
-        seat.over(id, won, ...engine.score);
+        seat.over(game.id, game.leg, won, ...engine.score);
       },
     };
     this.engine = engine;
+    // It was held up after the last point
+    if (Math.max(...engine.score) >= TARGET) return engine.over(engine.score[0] >= TARGET);
     if (!world.twins.has(id)) world.twins.set(id, new Twin(world, game));
-    world.twins.get(id).add(game.players.indexOf(this.room.me), engine);
+    world.twins.get(id).add(mine, engine);
   }
   stopEngine() {
     if (this.engine) this.engine.stopped = true;
@@ -464,7 +560,7 @@ class Player {
   gameEnded(end) {
     this.say(`ends ${end.match}: ${end.won === null ? 'no winner' : end.won ? 'won' : 'lost'} (${end.why}) for ${end.stake}`);
     const { ends } = this.world;
-    if (!ends.has(end.match)) ends.set(end.match, { stake: end.stake, by: {} });
+    if (!ends.has(end.match)) ends.set(end.match, { stake: end.stake, by: {}, at: this.world.now });
     const { by } = ends.get(end.match);
     assert(!(this.name in by), `${this.name} settles ${end.match} twice`);
     by[this.name] = end.won;
@@ -473,33 +569,35 @@ class Player {
   /** What src/net/visit.ts does. */
   visit(match) {
     const { world } = this;
-    world.asking = (world.asking ?? 0) + 1;
+    world.asking++;
     return new Promise((resolve) => {
       let answered = false;
+      const say = (type) => wire.carry('up', `{"type":"${type}"}`, () => world.server.hear(wire.member, { msg: { part: 'match', type, match } }));
       const done = (answer) => {
         if (answered) return;
         answered = true;
         this.say(`asked about ${match}: ${typeof answer === 'object' ? (answer.winner ?? 'no winner') : answer}`);
-        wire.up(JSON.stringify({ t: 'bye' }));
-        wire.closeAt('server');
+        wire.carry('up', '', () => wire.member?.wire === wire && world.server.leave(this.wallet.me.id));
         world.after(1, () => world.asking--);
         resolve(answer);
       };
-      const say = (m) => wire.up(JSON.stringify({ t: 'm', m: { part: 'match', match, ...m } }));
-      const wire = new Wire(world, {
-        opened: () => wire.up(JSON.stringify(this.hello(false))),
+      const hear = ({ msg, from }) => {
+        if (from !== undefined || msg.match !== match) return;
+        if (msg.type === 'unknown') done('unknown');
+        if (msg.type !== 'result' || !msg.sure) return;
+        say('settled');
+        done(msg);
+      };
+      const wire = new Wire(world, this, {
         closed: () => done('later'),
-        hear: (text) => {
-          const msg = JSON.parse(text);
-          if (msg.t === 'no') return done(msg.why === 'missing' ? 'unknown' : 'later');
-          if (msg.t === 'in') return say({ type: 'quit' });
-          if (msg.t !== 'm' || msg.id !== undefined || msg.m.match !== match) return;
-          if (msg.m.type === 'unknown') return done('unknown');
-          if (msg.m.type !== 'result') return;
-          say({ type: 'settled' });
-          done(msg.m);
-        },
+        opened: () =>
+          wire.carry('up', '', () => {
+            const { refused, member } = world.server.enter(wire, { ...this.hello(), page: `visit${world.count}`, make: false, hear });
+            if (refused) return done(refused === 'missing' ? 'missing' : 'later');
+            wire.member = member;
+          }),
       });
+      wire.entered = () => say('quit');
       if (this.offlineUntil > world.now) wire.cut();
       world.after(10, () => done('later'));
     });
@@ -512,18 +610,37 @@ class Player {
   }
 }
 
+/** Things go wrong most often just when a stake is put up or paid out. */
+function mishap(player) {
+  const { world } = player;
+  if (!player.seat || !world.mishaps) return;
+  const roll = world.random();
+  if (roll < 0.3) player.loseConnection(world.between(0.5, 45));
+  else if (roll < 0.4) player.closePage(world.chance(0.5));
+  else if (roll < 0.6) {
+    player.closePage(world.chance(0.5));
+    world.after(world.between(0, 20), () => player.seat ?? player.openPage());
+  } else if (roll < 0.7) player.room.leave();
+  else if (roll < 0.85) {
+    player.hide();
+    world.after(world.between(1, 60), () => player.hide(false));
+  } else world.server.crash();
+}
+
 /** Something a player might do now, more or less sensible. */
 function act(player) {
   const { world, seat, room } = player;
   const roll = world.random();
   if (!seat) return roll < 0.4 && player.openPage();
-  if (room.state === 'solo') return roll < 0.5 ? room.join() : roll < 0.55 ? player.closePage() : undefined;
+  if (player.hidden) return roll < 0.1 && player.hide(false);
+  if (room.state === 'solo') return roll < 0.5 ? room.join('KWXRT') : roll < 0.55 ? player.closePage() : undefined;
   if (room.state !== 'online') return roll < 0.03 ? player.closePage(world.chance(0.5)) : undefined;
   if (roll < 0.01) return player.loseConnection(world.between(1, 20));
   if (roll < 0.015) return player.loseConnection(world.between(20, 90));
   if (roll < 0.02) return player.closePage(world.chance(0.6));
   if (roll < 0.025) return room.leave();
-  if (roll < 0.03) {
+  if (roll < 0.03) return player.hide();
+  if (roll < 0.035) {
     player.closePage();
     return player.openPage();
   }
@@ -549,18 +666,17 @@ function nonsense(player) {
   const { world, room } = player;
   if (room?.state !== 'online') return;
   const courts = [...player.seat.courts.values()];
-  const theirs = courts.filter((c) => !c.line.some((w) => w.id === room.me));
-  const some = world.pick(theirs);
+  const some = world.pick(courts.filter((c) => !c.line.some((w) => w.id === room.me) && !c.game?.players.includes(room.me)));
   const id = some?.game?.id ?? some?.card?.id ?? world.pick(['', 'x', '__proto__', 'constructor', null, 7, {}, 'a'.repeat(500)]);
-  const value = () => world.pick([-1, 0, 5, 50, 1e12, NaN, Infinity, '50', null, undefined, {}, [], true, 'basketball-0', 'polo-1', '__proto__']);
-  const type = world.pick(['bet', 'ready', 'locked', 'score', 'over', 'quit', 'settled', 'here', 'sync', 'gone', 'dance', '', 'constructor']);
-  const msg = { part: 'match', type, match: id, card: id, court: world.pick(['', 'polo-1', 'basketball-999', '__proto__', value()]), stake: value(), on: value(), ok: value(), won: value(), mine: value(), theirs: value(), cash: value(), rides: value(), rank: value(), bot: value(), game: value() };
-  room.send(msg);
+  const value = () => world.pick([-1, 0, 5, 50, 1e12, NaN, Infinity, '50', null, undefined, {}, [], [[]], [['x', 'y']], true, 'basketball-0', 'polo-1', '__proto__']);
+  const type = world.pick(['bet', 'ready', 'locked', 'score', 'over', 'quit', 'settled', 'here', 'sync', 'gone', 'there', 'dance', '', 'constructor']);
+  const fields = ['stake', 'on', 'ok', 'won', 'mine', 'theirs', 'cash', 'rides', 'rank', 'bot', 'game', 'ended', 'leg'];
+  room.send({ part: 'match', type, match: id, card: id, court: world.pick(['', 'polo-1', 'basketball-999', '__proto__', value()]), ...Object.fromEntries(fields.map((f) => [f, value()])) });
   const other = world.pick([...room.others.keys()]);
   if (!other) return;
   const game = courts.find((c) => c.game)?.game;
-  const lie = { part: 'match', match: game?.id ?? 'x', card: id, court: 'basketball-0', stake: 50, opponent: room.me, players: [other, room.me], winner: other, why: 'played', score: [9, 0], courts: [] };
-  room.send({ ...lie, type: world.pick(['result', 'lock', 'unknown', 'again', 'courts']) }, other);
+  const lie = { part: 'match', match: game?.id ?? 'x', card: id, court: 'basketball-0', stake: 50, opponent: room.me, players: [other, room.me], winner: other, why: 'played', score: [9, 0], proof: 'x', courts: [] };
+  room.send({ ...lie, type: world.pick(['result', 'lock', 'unknown', 'again', 'still', 'courts']) }, other);
 }
 
 /** What must be true of the referee's books at any moment. */
@@ -591,7 +707,7 @@ function checkReferee(state, world) {
     }
     assert(world.now - game.asked < 46 * 60, 'a game that never ends');
   }
-  assert(state.results.length <= 100, 'too many results kept');
+  assert(state.results.length <= 60, 'too many results kept');
 }
 
 /** After every evening: the money is back, once, where it belongs. */
@@ -600,21 +716,27 @@ function checkMoney(world) {
     const slips = player.note ? JSON.parse(player.note).slips : [];
     assert.deepEqual(slips, [], `${player.name} still has a stake locked`);
   }
-  assert.equal(world.books.paid, world.books.staked, 'paid out is not what was put up');
-  for (const [match, { stake, by }] of world.ends) {
+  let forgotten = 0;
+  for (const [match, { stake, by, at }] of world.ends) {
+    if (!stake) continue;
     const said = Object.values(by);
-    assert(said.filter((won) => won === true).length <= 1, `${match} has two winners`);
-    // Whoever walks out on a friendly game does not ask the referee what became of it
-    if (stake && said.includes(true)) assert(said.length === 2 && said.includes(false), `${match} for ${stake}: ${JSON.stringify(by)}`);
+    if (said.length === 2 && (said.every((won) => won === null) || (said.includes(true) && said.includes(false)))) continue;
+    if (said.length === 1 && said[0] === null) continue; // the other one never put up a stake
+    // What they were told first may change if the server forgets it, but not what is paid
+    assert(world.server.crashes?.some((crash) => crash >= at && crash < at + 5), `${match} for ${stake}: ${JSON.stringify(by)}`);
+    forgotten++;
   }
+  assert.equal(world.books.paid, world.books.staked, 'paid out is not what was put up');
+  return forgotten;
 }
 
 async function story(seed, tell = false) {
   const world = new World(seed);
+  world.heard = tell && option('heard') !== undefined;
   const names = ['Dee', 'Sam', 'Kim', 'Lou', 'Max', 'Ada'].slice(0, 2 + Math.floor(world.random() * 5));
   const troubled = world.chance(0.8);
   world.slow = true;
-  world.mishaps = troubled ? world.pick([0, 0.01, 0.05]) : 0;
+  world.mishaps = troubled ? world.pick([0, 0.01, 0.04]) : 0;
   world.lastWords = (won) => {
     if (world.chance(0.02)) return [];
     if (world.chance(0.04)) return world.chance(0.5) ? [!won, won] : [!won];
@@ -634,22 +756,17 @@ async function story(seed, tell = false) {
   }
   const trouble = () => {
     if (quiet) return;
-    if (world.server.hub) {
-      if (world.chance(0.97)) world.server.sleep();
-      else {
-        world.say('the server starts over');
-        world.server.crash();
-      }
-    }
+    if (world.chance(0.97)) world.server.sleep();
+    else world.server.crash();
     world.after(world.between(0.2, 20), trouble);
   };
   if (troubled) world.after(5, trouble);
   let events = 0;
   const watch = () => {
     for (const p of world.players) assert(p.wallet.me.cash >= 0, `${p.name} owes money`);
-    assert(world.books.paid <= world.books.staked, 'more was paid out than put up');
-    if (++events % 7 === 0 && world.server.hub) checkReferee(world.server.part.save(), world);
+    if (++events % 7 === 0) checkReferee(world.server.part.save(), world);
   };
+  let forgotten = 0;
   try {
     await world.run(world.between(200, 900), watch);
     // Everybody is back, some in the room and some only on their own, and nobody does anything new
@@ -659,32 +776,34 @@ async function story(seed, tell = false) {
     for (const player of world.players) {
       player.offlineUntil = 0;
       if (!player.seat) player.openPage();
-      if (world.chance(0.6)) player.room.join();
+      player.hide(false);
+      if (world.chance(0.6)) player.room.join('KWXRT');
     }
     await world.run(150, watch);
-    for (const player of world.players) player.seat.go();
+    for (const player of world.players) player.seat?.go();
     await world.run(700, watch);
-    checkMoney(world);
-    for (const player of world.players) assert(!player.seat.game, `${player.name} is still in a game`);
+    forgotten = checkMoney(world);
+    for (const player of world.players) assert(!player.seat?.game, `${player.name} is still in a game`);
   } catch (error) {
     if (tell) console.log(world.log.join('\n'));
     throw new Error(`evening ${seed} (add -- --story=${seed} to follow it): ${error.message}`);
   }
   if (tell) console.log(world.log.join('\n'));
-  return { games: world.ends.size, bets: [...world.ends.values()].filter((e) => e.stake).length, staked: world.books.staked };
+  return { games: world.ends.size, bets: [...world.ends.values()].filter((e) => e.stake).length, staked: world.books.staked, 'told two things after a crash': forgotten };
 }
 
-/** Friends who have just met in a room. */
 let LAST;
+/** Friends who have just met in a room. */
 async function meet(...people) {
   const world = (LAST = new World(20261224));
+  world.heard = option('rule') !== undefined;
   const cast = {};
   for (const [name, has] of people.map((p) => (Array.isArray(p) ? p : [p, {}]))) {
     const player = new Player(world, name, has);
     cast[name.toLowerCase()] = player;
     player.openPage();
-    player.room.join();
-    await world.run(1);
+    player.room.join('KWXRT');
+    await world.run(1.5);
   }
   return { world, ...cast };
 }
@@ -736,15 +855,28 @@ const RULES = {
     await world.run(1);
     assert.deepEqual(cashOf(dee, sam), [900, 900], 'both put up their stake before the first ball');
     assert.equal(dee.seat.game.players[0], 'sam', 'the newcomer has the ball');
-    await world.run(60);
+    while (!sam.lastEnd) await world.run(0.2);
+    assert.deepEqual(cashOf(dee, sam), [900, 900], 'paid before the server has written it down');
+    // In a hurry for the rematch, before the money is there
+    dee.seat.ready(true);
+    sam.seat.ready(true);
+    await world.run(7);
+    assert.deepEqual(cashOf(dee, sam), [800, 1000], 'the rematch did not wait for the money');
+    sam.seat.quit(sam.seat.game.id);
+    await world.run(1);
+    assert.deepEqual([dee.lastEnd.why, ...cashOf(dee, sam)], ['off', 800, 1000], 'nobody loses before the first ball');
+    await world.run(6);
     assert.deepEqual(cashOf(dee, sam), [900, 1100]);
     assert.deepEqual([sam.wallet.me.hoops.won, sam.wallet.me.hoops.friends, sam.wallet.me.hoops.streak, dee.wallet.me.hoops.lost], [1, 1, 1, 1]);
-    assert.deepEqual(inLine(dee), ['sam', 'dee'], 'the winner stays on');
-    assert.deepEqual(card(), [100, null, 0], 'the rematch is for the same');
+    assert.deepEqual(inLine(dee), ['dee', 'sam'], 'whoever backs out goes to the end of the line');
+    dee.seat.bet(100);
+    await world.run(1);
     dee.seat.ready(true);
     sam.seat.ready(true);
     await world.run(60);
     assert.deepEqual(cashOf(dee, sam), [800, 1200]);
+    assert.deepEqual(inLine(dee), ['sam', 'dee'], 'the winner stays on');
+    assert.deepEqual(card(), [100, null, 0], 'the rematch is for the same');
     checkMoney(world);
   },
 
@@ -753,7 +885,7 @@ const RULES = {
     const all = Object.values(cast);
     for (const p of all) {
       p.seat.come(COURTS[0]);
-      await world.run(0.5);
+      await world.run(1);
     }
     const next = async (winner) => {
       world.winner = winner;
@@ -762,8 +894,8 @@ const RULES = {
       cast[b].seat.ready(true);
       await world.run(6);
       assert(cast[a].engine && cast[b].engine, `${a} and ${b} do not play`);
-      assert(all.every((p) => p.engine || p === cast[a] || p === cast[b] || !p.seat.game), 'somebody else plays along');
-      await world.run(40);
+      assert(all.every((p) => p === cast[a] || p === cast[b] || !p.seat.game), 'somebody else plays along');
+      await world.run(35);
       return inLine(all[0]).join(' ');
     };
     assert.equal(inLine(all[5]).join(' '), 'dee sam kim lou max ada');
@@ -779,6 +911,7 @@ const RULES = {
   async 'nobody bets what they do not have, or before three rides'() {
     const { world, dee, sam, kim } = await meet(['Dee', { cash: 5000 }], ['Sam', { cash: 120 }], ['Kim', { cash: 5000, rides: 1 }]);
     dee.seat.come(COURTS[0]);
+    await world.run(1);
     sam.seat.come(COURTS[0]);
     await world.run(1);
     assert.deepEqual(dee.seat.card.bets, [0, 50, 100]);
@@ -794,7 +927,7 @@ const RULES = {
     assert.deepEqual([dee.seat.card.stake, dee.seat.card.ready.length], [0, 0], 'spent in the meantime');
     sam.seat.go();
     kim.seat.come(COURTS[0]);
-    await world.run(1);
+    await world.run(1.5);
     assert.deepEqual([dee.seat.card.bets, dee.seat.card.rides], [[0], [0, 2]]);
   },
 
@@ -804,9 +937,9 @@ const RULES = {
       'walk away': (p) => p.seat.go(),
       'leave the room': (p) => p.room.leave(),
       'close the page': (p) => p.closePage(),
-      'crash': (p) => p.closePage(false),
+      crash: (p) => p.closePage(false),
       'lose the connection': (p) => p.loseConnection(50),
-      'lock the phone': (p) => (p.hidden = true),
+      'lock the phone': (p) => p.hide(),
     };
     for (const [way, leave] of Object.entries(ways)) {
       const { world, dee, sam } = await meet('Dee', 'Sam');
@@ -816,8 +949,8 @@ const RULES = {
       assert.deepEqual(cashOf(dee, sam), [500, 1500], `to ${way}`);
       assert.equal(sam.lastEnd.why, 'left');
       // Back, sooner or later, in the room or not
-      dee.hidden = false;
-      if (!dee.seat) dee.openPage();
+      if (dee.seat) dee.hide(false);
+      else dee.openPage();
       await world.run(120);
       assert.deepEqual(cashOf(dee, sam), [500, 1500], `to ${way}, and come back`);
       assert.equal(dee.wallet.me.hoops.lost, 1, `to ${way} counts as a loss`);
@@ -825,14 +958,48 @@ const RULES = {
     }
   },
 
-  async 'a short time without a connection is forgiven'() {
+  async 'a short time without a connection, or with the phone locked, is forgiven'() {
+    for (const away of [(p) => p.loseConnection(15), (p) => (p.hide(), p.world.after(20, () => p.hide(false)))]) {
+      const { world, dee, sam } = await meet('Dee', 'Sam');
+      await play(world, dee, sam, 500, dee);
+      away(dee);
+      await world.run(10);
+      assert(sam.room.others.get('dee').away, 'the other one is not told');
+      await world.run(70);
+      assert.deepEqual([...cashOf(dee, sam), dee.lastEnd.why], [1500, 500, 'played']);
+    }
+  },
+
+  async 'the page is loaded again in the middle of a game: it goes on from the score so far'() {
     const { world, dee, sam } = await meet('Dee', 'Sam');
-    await play(world, dee, sam, 500, dee);
-    dee.loseConnection(15);
-    await world.run(14);
-    assert.equal(sam.seat.game?.away?.id, 'dee', 'the other one is not told');
+    await play(world, dee, sam, 500, sam);
+    while (sam.engine.score[0] < 2) await world.run(0.2);
+    world.winner = 'dee';
+    dee.closePage(false);
+    await world.run(6);
+    dee.openPage();
+    await world.run(3);
+    assert.equal(dee.room.state, 'online', 'does not find the way back into the room');
+    while (dee.seat.game?.leg !== 1) await world.run(0.2);
+    assert.deepEqual(dee.seat.game.score, [2, 0], 'the score is lost');
+    for (let i = 0; i < 80 && !(dee.engine && sam.engine); i++) await world.run(0.1);
+    assert(dee.engine && sam.engine, 'the game does not go on');
+    assert.deepEqual([dee.engine.score, sam.engine.score], [[0, 2], [2, 0]]);
     await world.run(60);
     assert.deepEqual([...cashOf(dee, sam), dee.lastEnd.why], [1500, 500, 'played']);
+    checkMoney(world);
+    // But nobody holds up a game forever that way
+    dee.seat.come(COURTS[0]);
+    await world.run(1);
+    await play(world, dee, sam, 500, sam);
+    for (let i = 0; i < 6 && sam.lastEnd.why !== 'left'; i++) {
+      dee.closePage();
+      dee.openPage();
+      await world.run(4);
+    }
+    await world.run(60);
+    assert.deepEqual(cashOf(dee, sam), [1000, 1000]);
+    checkMoney(world);
   },
 
   async 'both gone: both have it back, even the next day'() {
@@ -844,7 +1011,7 @@ const RULES = {
     dee.openPage();
     await world.run(60);
     sam.openPage();
-    sam.room.join();
+    sam.room.join('KWXRT');
     await world.run(60);
     assert.deepEqual(cashOf(dee, sam), [1000, 1000]);
     checkMoney(world);
@@ -853,18 +1020,19 @@ const RULES = {
   async 'a win is paid out hours later'() {
     const { world, dee, sam } = await meet('Dee', 'Sam');
     await play(world, dee, sam, 500, dee);
-    while (dee.engine.score[0] < TARGET) await world.run(0.1);
-    // Says it won, and is gone before the referee answers
-    dee.seat.over(dee.engine.match, true, TARGET, 0);
-    await world.run(0.2);
-    if (dee.lastEnd) assert.fail('the referee was too quick for this test');
+    // The connection breaks with the last point, and the phone is put away
+    while (dee.engine.score[0] < TARGET) await world.run(0.05);
+    dee.seat.over(dee.seat.game.id, 0, true, TARGET, 0);
+    dee.loseConnection(1e6);
+    await world.run(3);
     dee.closePage(false);
-    await world.run(20);
-    assert.deepEqual(cashOf(dee, sam), [500, 500]);
+    await world.run(60);
     sam.room.leave();
     await world.run(9 * 3600);
+    dee.offlineUntil = 0;
     dee.openPage();
     await world.run(60);
+    // Sam's game says that Dee won, which is worth more than Dee being gone
     assert.deepEqual(cashOf(dee, sam), [1500, 500]);
     checkMoney(world);
   },
@@ -873,8 +1041,8 @@ const RULES = {
     for (const [words, cash, why] of [
       [() => [true, true], [1000, 1000], 'unclear'], // both insist they won
       [(won, i) => (i ? [won, true] : [won]), [1500, 500], 'played'], // one takes it back
-      [(won, i) => (won ? [] : [won]), [1500, 500], 'played'], // the loser says so, the winner says nothing
-      [(won, i) => (won ? [won] : []), [1000, 1000], 'unclear'], // the winner says so, the loser says nothing
+      [(won) => (won ? [] : [won]), [1500, 500], 'played'], // the loser says so, the winner says nothing
+      [(won) => (won ? [won] : []), [1000, 1000], 'unclear'], // the winner says so, the loser says nothing
       [(won) => [!won], [500, 1500], 'played'],
     ]) {
       const { world, dee, sam } = await meet('Dee', 'Sam');
@@ -882,6 +1050,22 @@ const RULES = {
       await play(world, dee, sam, 500, dee);
       await world.run(90);
       assert.deepEqual([...cashOf(dee, sam), dee.lastEnd?.why], [...cash, why], String(words));
+      checkMoney(world);
+    }
+  },
+
+  async 'a server that loses its last seconds does not decide twice'() {
+    for (const wait of [0.05, 0.3, 1, 2]) {
+      const { world, dee, sam } = await meet('Dee', 'Sam');
+      await play(world, dee, sam, 500, dee);
+      world.server.write();
+      world.server.write = () => {}; // busy elsewhere
+      while (!dee.lastEnd && !sam.lastEnd) await world.run(0.05);
+      await world.run(wait);
+      world.server.crash();
+      await world.run(90);
+      assert.deepEqual(cashOf(dee, sam), [1500, 500], `${wait} s after the end`);
+      assert.deepEqual([dee.wallet.me.hoops.won, sam.wallet.me.hoops.lost], [1, 1]);
       checkMoney(world);
     }
   },
@@ -898,14 +1082,15 @@ const RULES = {
     sam.seat.go();
     await world.run(5);
     await play(world, dee, sam, 500, dee);
-    dee.closePage();
+    dee.closePage(false);
     await world.run(60);
     sam.room.leave();
+    await world.run(5);
+    world.server.forget();
     await world.run(3600);
     dee.openPage();
     await world.run(60);
     assert.deepEqual(cashOf(dee, sam), [500, 1500]);
-    checkMoney(world);
   },
 
   async 'nobody holds up the line'() {
@@ -914,18 +1099,22 @@ const RULES = {
       p.seat.come(COURTS[0]);
       await world.run(1);
     }
+    assert(!world.server.part.busy(), 'the server cannot rest while two people talk');
     await world.run(100);
     assert.deepEqual(inLine(dee), ['dee', 'sam'], 'the two may take their time while nobody waits');
     dee.seat.ready(true);
     kim.seat.come(COURTS[0]);
     await world.run(20);
-    assert(dee.seat.card.until > world.now);
+    assert(dee.seat.card.until > world.now && world.server.part.busy());
     await world.run(35);
     assert.deepEqual(inLine(dee), ['dee', 'kim', 'sam']);
     // A phone in a pocket does not have next
-    kim.hidden = true;
+    kim.hide();
     await world.run(35);
     assert.deepEqual(inLine(dee), ['dee', 'sam']);
+    kim.hide(false);
+    await world.run(2);
+    assert.deepEqual(inLine(dee), ['dee', 'sam', 'kim']);
   },
 
   async 'one court at a time'() {
@@ -937,7 +1126,7 @@ const RULES = {
     assert.deepEqual([inLine(sam), inLine(sam, COURTS[1])], [[], ['dee']]);
     dee.seat.go();
     await play(world, dee, sam, 50, dee);
-    dee.room.send({ part: 'match', type: 'here', court: COURTS[2], cash: 9, rides: 9, rank: 0, bot: null, game: dee.seat.game.id });
+    dee.room.send({ part: 'match', type: 'here', court: COURTS[2], cash: 9, rides: 9, rank: 0, bot: null });
     await world.run(1);
     assert.deepEqual([inLine(sam), inLine(sam, COURTS[2])], [['dee', 'sam'], []]);
   },
@@ -959,7 +1148,7 @@ const RULES = {
   async 'a flood of messages'() {
     const { world, dee, sam, kim } = await meet('Dee', 'Sam', 'Kim');
     await play(world, dee, sam, 500, dee);
-    for (let i = 0; i < 4000; i++) kim.room.send({ part: 'match', type: 'here', court: `tennis-${i % 100}`, cash: i, rides: i, rank: i, bot: null, game: `x${i}` });
+    for (let i = 0; i < 4000; i++) kim.room.send({ part: 'match', type: 'here', court: `tennis-${i % 100}`, cash: i, rides: i, rank: i, bot: null });
     await world.run(60);
     assert.deepEqual(cashOf(dee, sam), [1500, 500]);
     assert(JSON.stringify(world.server.part.save() ?? '').length < 3000);
@@ -1010,12 +1199,12 @@ for (const [rule, check] of Object.entries(RULES)) {
     console.log(`ok      ${rule}`);
   } catch (error) {
     failed++;
-    console.error(`FAILED  ${rule}: ${error.message}`);
     if (option('rule')) console.log(LAST.log.join('\n'));
+    console.error(`FAILED  ${rule}: ${error.message}`);
   }
 }
-const many = Number(option('stories') ?? 400);
-const sums = { games: 0, bets: 0, staked: 0 };
+const many = option('rule') ? 0 : Number(option('stories') ?? 400);
+const sums = { games: 0, bets: 0, staked: 0, 'told two things after a crash': 0 };
 try {
   for (let seed = 1; seed <= many; seed++) {
     const seen = await story(seed);

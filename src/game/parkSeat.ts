@@ -2,6 +2,7 @@ import { afterGame, parkPoints, rankOf } from '../data/parkRanks';
 import type { BotScore, CardNews, CourtKey, CourtNews, FromReferee, GameNews, GameResult, ToReferee } from '../net/matches';
 import type { PlayerId } from '../net/protocol';
 import type { RoomClient, RoomState } from '../net/room';
+import type { Answer } from '../net/visit';
 import type { ProfileStore } from './profile';
 
 /** A game this player has put a stake on, kept on the device until it is settled, even when the page closes. */
@@ -14,9 +15,11 @@ export interface Slip {
   opponent: { id: PlayerId; name: string };
   /** Both have put up their stake, so leaving now loses the game. */
   started: boolean;
-  /** The player walked out on it: closed the page or left the room with the other one still there. */
+  /** The other one was there when this was written down. Whoever goes away then has walked out on them. */
   left: boolean;
-  /** Milliseconds since 1970. */
+  /** What the player gets, once the game is over and the referee has said how. */
+  due: number | null;
+  /** When this was written down last, in milliseconds since 1970. */
   at: number;
 }
 
@@ -37,24 +40,29 @@ export interface GameEnd {
 
 /** What the seat needs from the rest of the game. */
 export interface SeatDeps {
-  room: Pick<RoomClient, 'state' | 'code' | 'me' | 'others' | 'send' | 'on' | 'onChange'>;
+  room: Pick<RoomClient, 'state' | 'code' | 'me' | 'others' | 'send' | 'join' | 'on' | 'onChange'>;
   wallet: Pick<ProfileStore, 'me' | 'spend' | 'earn' | 'change' | 'on'>;
   /** Seconds, on this device. */
   clock(): number;
   /** Something written down on the device. Null when there is nothing. */
   notes: { read(): string | null; write(text: string): void };
-  /** Asks a room the player is not in how a game ended. 'later' when it cannot be reached now. */
-  ask(room: string, match: string): Promise<GameResult | 'unknown' | 'later'>;
+  /** Asks a room the player is not in how a game ended. */
+  ask(room: string, match: string): Promise<Answer>;
+  /** Nothing covers the game, so that it can go on after the page was loaded again. */
+  canPlay(): boolean;
   ended(end: GameEnd): void;
 }
 
-/** Seconds between two signs of life. The referee gives up on somebody after 30 without one. */
-const BEAT = 4;
+/** How often a slip is written down again while its game is on (s). */
+const WRITE_EVERY = 5;
+/** Coming back this soon after the page went away, the game may still be on (ms). */
+const JUST_NOW = 60_000;
 /** Seconds to wait before asking about a game that was cut off, the first time and after that. */
-const ASK_AFTER = [8, 20, 60, 300];
-/** After this long nobody will know any more how a game ended (ms). */
-const FORGOTTEN = 7 * 24 * 3600 * 1000;
-const MOST_CLOSED = 30;
+const ASK_AFTER = [6, 20, 60, 300];
+/** After this long the room has forgotten how a game ended (ms). */
+const FORGOTTEN = 24 * 3600 * 1000;
+/** So many settled games are remembered. */
+const MOST_CLOSED = 20;
 
 /**
  * The player's side of the talks with the referee (src/net/matches.ts): where they are in line, what they agreed
@@ -70,16 +78,25 @@ export class ParkSeat {
   private slips: Slip[];
   /** The games being played on this page. The others were cut off. */
   private readonly live = new Set<string>();
-  /** Games already settled, so that nothing is paid twice. */
+  /** Games settled on this page, so that nothing is paid twice. */
   private readonly closed: string[] = [];
+  /** What the referee said about the last few games, and how that can be proved to it. */
+  private readonly proofs = new Map<string, string>();
   /** What the player said Ready to. */
   private agreed: { card: string; stake: number } | null = null;
-  private lastWord: { match: string; won: boolean; mine: number; theirs: number } | null = null;
+  private lastWord: { match: string; leg: number; won: boolean; mine: number; theirs: number } | null = null;
+  /** Given up here. The referee may not have heard it yet. */
+  private gaveUp: string | null = null;
+  /** The referee wants to know whether this game is still being played. */
+  private question: { match: string; leg: number | null } | null = null;
+  /** A game that was held up goes on only after this leg. */
+  private heldUp: { match: string; leg: number } | null = null;
   /** Something the referee should know has changed. */
   private changed = true;
-  private toldAt = -Infinity;
   private asked = 0;
   private askAt: number;
+  private writeAt = 0;
+  private rejoined = false;
   private was: RoomState;
 
   constructor(private readonly deps: SeatDeps) {
@@ -106,21 +123,32 @@ export class ParkSeat {
 
   /** The game they are in, from the moment they have put up their stake. */
   public get game(): GameNews | null {
-    const game = this.table?.game;
-    return game && this.live.has(game.id) ? game : null;
+    const slip = this.slips.find((s) => this.live.has(s.match));
+    const game = slip && this.courts.get(slip.court)?.game;
+    if (!game || game.id !== slip.match) return null;
+    return this.heldUp?.match === game.id && game.leg <= this.heldUp.leg ? null : game;
   }
 
-  /** Stakes on games that were cut off, until it is known how those ended. */
+  /** Whether a game is still going on here. Not once it is settled, or cut off because the player left the room. */
+  public plays(match: string): boolean {
+    return this.live.has(match);
+  }
+
+  /** Games that were cut off, until it is known how they ended. */
   public get pending(): readonly Slip[] {
-    return this.slips.filter((s) => s.stake > 0 && !this.live.has(s.match));
+    return this.slips.filter((s) => s.due === null && !this.live.has(s.match));
   }
 
-  /** Call every frame. */
+  /** Call every frame. While the page is in the background nothing calls it, and nothing is answered. */
   public update(): void {
     const { room, clock } = this.deps;
+    if (this.court && this.changed && room.state === 'online') this.sayHere();
+    if (this.question) this.answer(this.question);
+    if (!this.slips.length) return;
     const now = clock();
-    if (this.court && room.state === 'online' && (this.changed || now - this.toldAt > BEAT)) this.sayHere(now);
-    if (this.slips.length && now > this.askAt) void this.askAbout(now);
+    if (now > this.writeAt) this.writeDown(now);
+    if (room.state === 'solo' && !this.rejoined) this.rejoin();
+    if (now > this.askAt) void this.askAbout(now);
   }
 
   /** Gets in line at a court. */
@@ -158,46 +186,44 @@ export class ParkSeat {
     this.send({ type: 'ready', card: card.id, stake: card.stake, on });
   }
 
-  public score(match: string, mine: number, theirs: number): void {
-    if (this.live.has(match)) this.send({ type: 'score', match, mine, theirs });
+  public score(match: string, leg: number, mine: number, theirs: number): void {
+    if (this.live.has(match)) this.send({ type: 'score', match, leg, mine, theirs });
   }
 
   /** The game on this device is over. The referee compares it with what the other one says. */
-  public over(match: string, won: boolean, mine: number, theirs: number): void {
+  public over(match: string, leg: number, won: boolean, mine: number, theirs: number): void {
     if (!this.live.has(match)) return;
-    this.lastWord = { match, won, mine, theirs };
+    this.lastWord = { match, leg, won, mine, theirs };
     this.send({ type: 'over', ...this.lastWord });
   }
 
   /** Gives up the game that is on. */
   public quit(match: string): void {
-    if (this.live.has(match)) this.send({ type: 'quit', match });
+    if (!this.live.has(match)) return;
+    this.gaveUp = match;
+    this.send({ type: 'quit', match });
   }
 
-  /** The page is closing, or was brought back after all. */
-  public pageCloses(closing: boolean): void {
-    const { room } = this.deps;
-    for (const slip of this.slips) {
-      if (!this.live.has(slip.match)) continue;
-      const opponent = room.others.get(slip.opponent.id);
-      slip.left = closing && slip.started && room.state === 'online' && opponent !== undefined && opponent.silence < BEAT;
-    }
-    if (this.live.size) this.keep();
+  /** The page was in the background, long enough maybe for the room to take the player out of the line. */
+  public wake(): void {
+    if (this.deps.room.state === 'online') this.sync();
   }
 
-  private sayHere(now: number): void {
+  private sayHere(): void {
     const { me } = this.deps.wallet;
     this.changed = false;
-    this.toldAt = now;
-    this.send({
-      type: 'here',
-      court: this.court!,
-      cash: me.cash,
-      rides: me.rides.count,
-      rank: rankOf(parkPoints(me)),
-      bot: this.bot,
-      game: this.slips.find((s) => this.live.has(s.match))?.match ?? null,
-    });
+    // The money for the last game is on its way
+    const cash = this.slips.reduce((sum, s) => sum + (s.due ?? 0), me.cash);
+    this.send({ type: 'here', court: this.court!, cash, rides: me.rides.count, rank: rankOf(parkPoints(me)), bot: this.bot });
+  }
+
+  /** Asks what is going on, and says what the server may have forgotten. */
+  private sync(): void {
+    const live = this.slips.find((s) => this.live.has(s.match))?.match ?? null;
+    this.send({ type: 'sync', game: live, ended: [...this.proofs].slice(-3) });
+    if (live && live === this.gaveUp) this.send({ type: 'quit', match: live });
+    else if (live && live === this.lastWord?.match) this.send({ type: 'over', ...this.lastWord });
+    this.changed = true;
   }
 
   private hear(msg: FromReferee): void {
@@ -208,21 +234,23 @@ export class ParkSeat {
           const game = this.courts.get(slip.court)?.game;
           if (slip.started || game?.id !== slip.match || game.at === null) continue;
           slip.started = true;
-          this.keep();
+          this.writeAt = 0;
         }
         return;
       case 'lock':
         return this.lock(msg);
+      case 'still':
+        this.question = msg;
+        return;
       case 'again':
         if (this.lastWord?.match === msg.match) this.send({ type: 'over', ...this.lastWord });
         return;
       case 'result':
-        if (!msg.players.includes(this.deps.room.me)) return;
-        this.settle(msg);
-        return this.send({ type: 'settled', match: msg.match });
+        if (msg.players.includes(this.deps.room.me)) this.settle(msg);
+        return;
       case 'unknown': {
         const slip = this.slips.find((s) => s.match === msg.match);
-        if (slip) this.nobodyKnows(slip);
+        if (slip) this.callOff(slip);
       }
     }
   }
@@ -230,74 +258,115 @@ export class ParkSeat {
   /** Both are ready: the stake leaves the player's money. Asked again for the same game, it is not taken twice. */
   private lock({ match, card, court, stake, opponent }: FromReferee & { type: 'lock' }): void {
     const { room, wallet } = this.deps;
-    if (!this.slips.some((s) => s.match === match) && !this.closed.includes(match) && room.code) {
-      const agreed = this.court === court && this.agreed?.card === card && this.agreed.stake === stake;
-      if (agreed && wallet.spend(stake, 'bet')) {
-        const name = room.others.get(opponent)?.card.name ?? 'your friend';
-        this.slips.push({ match, room: room.code, court, stake, opponent: { id: opponent, name }, started: false, left: false, at: Date.now() });
-        this.live.add(match);
-        this.agreed = null;
-        this.keep();
-        this.changed = true;
-      }
+    const known = this.slips.some((s) => s.match === match) || this.closed.includes(match);
+    const agreed = this.court === court && this.agreed?.card === card && this.agreed.stake === stake;
+    if (!known && agreed && room.code && wallet.spend(stake, 'bet')) {
+      const name = room.others.get(opponent)?.card.name ?? 'your friend';
+      this.slips.push({ match, room: room.code, court, stake, opponent: { id: opponent, name }, started: false, left: false, due: null, at: Date.now() });
+      this.live.add(match);
+      this.agreed = null;
+      this.lastWord = null;
+      this.keep();
     }
     this.send({ type: 'locked', match, ok: this.live.has(match) });
   }
 
-  private settle({ match, players, winner, why, score }: GameResult): void {
+  /** Still playing it, also after the page was loaded again, once nothing covers the game. */
+  private answer({ match, leg }: { match: string; leg: number | null }): void {
+    if (!this.slips.some((s) => s.match === match)) this.send({ type: 'quit', match });
+    else if (!this.deps.canPlay()) return;
+    else {
+      this.live.add(match);
+      if (leg !== null) this.heldUp = { match, leg };
+      this.send({ type: 'there', match });
+    }
+    this.question = null;
+  }
+
+  /** The referee says how a game ended: first the news, and once the server cannot forget it any more, the money. */
+  private settle({ match, players, winner, why, score, proof, sure }: GameResult): void {
     const slip = this.slips.find((s) => s.match === match);
-    if (!slip) return;
-    const { me } = this.deps.room;
-    this.close(slip, winner === null ? null : winner === me, why, players[0] === me ? score : [score[1], score[0]]);
+    if (slip) {
+      const { me } = this.deps.room;
+      this.proofs.set(match, proof);
+      this.end(slip, winner === null ? null : winner === me, why, players[0] === me ? score : [score[1], score[0]]);
+      if (sure) this.payOut(slip);
+    }
+    if (sure) this.send({ type: 'settled', match });
   }
 
-  /** The room has forgotten the game, so nobody can say who won. */
+  /** The referee never heard of the game, or lost it when the server started over. The other one is told the same. */
+  private callOff(slip: Slip): void {
+    this.end(slip, null, 'unclear', null);
+    this.payOut(slip);
+  }
+
+  /** The room itself is gone, and with it whoever knew. Walking out on a game is not worth the stake even then. */
   private nobodyKnows(slip: Slip): void {
-    // Whoever walked out on a game does not get the stake back for it
-    this.close(slip, slip.left ? false : null, 'unclear', null);
+    this.end(slip, slip.left ? false : null, 'unclear', null);
+    this.payOut(slip);
   }
 
-  private close(slip: Slip, won: boolean | null, why: GameResult['why'], score: [number, number] | null): void {
+  private end(slip: Slip, won: boolean | null, why: GameResult['why'], score: [number, number] | null): void {
     const { wallet, ended } = this.deps;
     const { match, court, stake, opponent } = slip;
+    const known = slip.due !== null;
+    slip.due = won === null ? stake : won ? 2 * stake : 0;
     const late = !this.live.delete(match);
-    this.slips = this.slips.filter((s) => s !== slip);
-    this.closed.push(match);
-    if (this.closed.length > MOST_CLOSED) this.closed.shift();
     this.keep();
-    if (won === null) wallet.earn(stake, 'refund');
-    else {
-      if (won) wallet.earn(2 * stake, 'bet');
-      const which = court.startsWith('tennis') ? 'tennis' : 'hoops';
-      wallet.change({ [which]: afterGame(wallet.me[which], won, true) });
-    }
     this.changed = true;
+    if (known) return;
+    const which = court.startsWith('tennis') ? 'tennis' : 'hoops';
+    if (won !== null) wallet.change({ [which]: afterGame(wallet.me[which], won, true) });
     ended({ match, court, opponent, won, why, stake, score, late });
   }
 
+  private payOut(slip: Slip): void {
+    const { stake, due, match } = slip;
+    this.slips = this.slips.filter((s) => s !== slip);
+    this.closed.push(match);
+    if (this.closed.length > MOST_CLOSED) this.proofs.delete(this.closed.shift()!);
+    this.keep();
+    this.deps.wallet.earn(due!, due === stake ? 'refund' : 'bet');
+  }
+
   private roomChanged(state: RoomState): void {
-    const { room } = this.deps;
     const before = this.was;
     this.was = state;
-    if (state === 'online') {
-      this.send({ type: 'sync' });
-      for (const slip of this.slips) {
-        // Played on a page that was closed since
-        if (slip.room === room.code && !this.live.has(slip.match)) this.send({ type: 'quit', match: slip.match });
-      }
-      // It may have got lost with the connection
-      if (this.lastWord && this.live.has(this.lastWord.match)) this.send({ type: 'over', ...this.lastWord });
-      this.changed = true;
-    } else if (state === 'solo') {
-      this.courts = new Map();
-      this.agreed = null;
-      for (const slip of this.slips) {
-        // Leaving on purpose gives up the game. Only the referee knows whether the other one had left before
-        if (this.live.delete(slip.match)) slip.left = before === 'online' && slip.started;
-      }
-      this.keep();
-      this.askAt = Math.max(this.askAt, this.deps.clock() + ASK_AFTER[0]);
+    if (state === 'online') this.sync();
+    if (state !== 'solo') return;
+    this.courts = new Map();
+    this.agreed = null;
+    this.question = null;
+    this.rejoined = true;
+    for (const slip of this.slips) {
+      // Leaving on purpose gives up the game. Only the referee knows whether the other one had left before
+      if (this.live.delete(slip.match)) slip.left = before === 'online' && slip.started;
     }
+    if (this.slips.length) this.keep();
+    this.askAt = Math.max(this.askAt, this.deps.clock() + ASK_AFTER[0]);
+  }
+
+  /** Writes down that the game is still on, in case the page goes away without a word. */
+  private writeDown(now: number): void {
+    this.writeAt = now + WRITE_EVERY;
+    const { room } = this.deps;
+    let live = false;
+    for (const slip of this.slips) {
+      if (!this.live.has(slip.match)) continue;
+      const other = room.others.get(slip.opponent.id);
+      slip.left = slip.started && room.state === 'online' && other !== undefined && !isGone(other);
+      slip.at = Date.now();
+      live = true;
+    }
+    if (live) this.keep();
+  }
+
+  /** The page was loaded again in the middle of a game: back into its room, where the other one is waiting. */
+  private rejoin(): void {
+    this.rejoined = true;
+    const slip = this.slips.find((s) => s.started && Date.now() - s.at < JUST_NOW);
+    if (slip) void this.deps.room.join(slip.room);
   }
 
   /** Finds out how a game ended that was cut off. */
@@ -306,16 +375,20 @@ export class ParkSeat {
     this.askAt = now + ASK_AFTER[Math.min(++this.asked, ASK_AFTER.length - 1)];
     if (!slip) return;
     const { room, ask } = this.deps;
-    // Nothing at stake: whoever closes the page gives up
-    if (!slip.stake) return this.close(slip, slip.started ? false : null, 'left', null);
+    // Nothing at stake: whoever goes away gives up
+    if (!slip.stake) {
+      this.end(slip, slip.started ? false : null, 'left', null);
+      return this.payOut(slip);
+    }
     if (room.code === slip.room) {
-      if (room.state === 'online') this.send({ type: 'quit', match: slip.match });
+      if (room.state === 'online' && this.question?.match !== slip.match) this.send({ type: 'quit', match: slip.match });
       return;
     }
     const answer = await ask(slip.room, slip.match);
-    if (!this.slips.includes(slip)) return;
+    if (!this.slips.includes(slip) || this.live.has(slip.match)) return;
     if (typeof answer === 'object') this.settle(answer);
-    else if (answer === 'unknown' || Date.now() - slip.at > FORGOTTEN) this.nobodyKnows(slip);
+    else if (answer === 'unknown') this.callOff(slip);
+    else if (answer === 'missing' || Date.now() - slip.at > FORGOTTEN) this.nobodyKnows(slip);
   }
 
   private keep(): void {
@@ -326,6 +399,9 @@ export class ParkSeat {
     this.deps.room.send({ part: 'match', ...msg });
   }
 }
+
+/** Whether somebody's game is in the background, or their connection is gone. */
+export const isGone = (other: { away: boolean; lost?: boolean }): boolean => other.away || other.lost === true;
 
 /** Reads the slips written down before, if they are this player's. */
 function readSlips(text: string | null, me: PlayerId): Slip[] {
