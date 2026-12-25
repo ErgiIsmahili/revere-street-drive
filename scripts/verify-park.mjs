@@ -66,6 +66,8 @@ class World {
     Object.assign(this, { now: START, random: randomFrom(seed), events: [], count: 0, players: [], twins: new Map(), log: [], asking: 0 });
     /** Put on games and paid out for them, by all players together. */
     this.books = { staked: 0, paid: 0 };
+    /** Seconds without a connection after which a game puts away the match it was playing. */
+    this.patience = GRACE;
     /** How each game ended for each player: match -> { stake, by: { [player]: won } }. */
     this.ends = new Map();
     Math.random = this.random;
@@ -528,19 +530,20 @@ class Player {
     if (!hidden) this.seat.wake();
   }
   loop() {
-    const { seat, world } = this;
+    const { seat, world, room } = this;
     seat.update();
+    // Playing on alone makes no sense after a while
+    if (seat.game && room.state === 'lost' && world.now - room.lostAt > world.patience) seat.putAway(seat.game.id);
     const { game } = seat;
     const id = game && `${game.id}/${game.leg}`;
     if (this.engine && (this.engine.id !== id || game.pause)) this.stopEngine();
     if (!game || this.engine || game.pause || game.at === null || world.now < game.at) return;
     const mine = game.players.indexOf(this.room.me);
-    const { room } = this;
     const engine = {
       id,
       score: [game.score[mine], game.score[1 - mine]],
       stopped: false,
-      connected: () => room.state === 'online' && !this.hidden,
+      connected: () => room.state === 'online' && !this.hidden && this.offlineUntil <= world.now,
       told: (a, b) => seat.score(game.id, game.leg, a, b),
       over: (won) => {
         this.say(`says ${won ? 'won' : 'lost'}`);
@@ -697,7 +700,8 @@ function checkReferee(state, world) {
       assert(MONEY.bets.includes(card.stake), `a stake of ${card.stake}`);
       assert(card.stake <= Math.min(line[0].cash, line[1].cash), 'a stake somebody cannot pay');
       assert(!card.stake || line.slice(0, 2).every((w) => w.rides >= MONEY.ridesBeforeBets), 'a bet before enough rides');
-      assert(card.ready.length < 2, 'both ready and no game');
+      const paid = state.results.every((r) => r.sure || !r.owed.some((id) => card.who.includes(id)));
+      assert(card.ready.length < 2 || !paid, 'both ready and no game');
     }
     if (!game) continue;
     assert(game.players[0] !== game.players[1], 'somebody plays against themselves');
@@ -737,6 +741,7 @@ async function story(seed, tell = false) {
   const troubled = world.chance(0.8);
   world.slow = true;
   world.mishaps = troubled ? world.pick([0, 0.01, 0.04]) : 0;
+  world.patience = world.pick([GRACE, 3]);
   world.lastWords = (won) => {
     if (world.chance(0.02)) return [];
     if (world.chance(0.04)) return world.chance(0.5) ? [!won, won] : [!won];
@@ -868,7 +873,7 @@ const RULES = {
     await world.run(6);
     assert.deepEqual(cashOf(dee, sam), [900, 1100]);
     assert.deepEqual([sam.wallet.me.hoops.won, sam.wallet.me.hoops.friends, sam.wallet.me.hoops.streak, dee.wallet.me.hoops.lost], [1, 1, 1, 1]);
-    assert.deepEqual(inLine(dee), ['dee', 'sam'], 'whoever backs out goes to the end of the line');
+    assert.deepEqual(inLine(dee), ['sam', 'dee']);
     dee.seat.bet(100);
     await world.run(1);
     dee.seat.ready(true);
@@ -945,7 +950,8 @@ const RULES = {
       const { world, dee, sam } = await meet('Dee', 'Sam');
       await play(world, dee, sam, 500, dee);
       leave(dee);
-      await world.run(35);
+      // The room notices after 5 s at most, waits for 25, and has the money ready 5 s later
+      await world.run(42);
       assert.deepEqual(cashOf(dee, sam), [500, 1500], `to ${way}`);
       assert.equal(sam.lastEnd.why, 'left');
       // Back, sooner or later, in the room or not
@@ -973,7 +979,7 @@ const RULES = {
   async 'the page is loaded again in the middle of a game: it goes on from the score so far'() {
     const { world, dee, sam } = await meet('Dee', 'Sam');
     await play(world, dee, sam, 500, sam);
-    while (sam.engine.score[0] < 2) await world.run(0.2);
+    while (sam.seat.game.score[0] < 2) await world.run(0.2);
     world.winner = 'dee';
     dee.closePage(false);
     await world.run(6);
@@ -999,6 +1005,48 @@ const RULES = {
     }
     await world.run(60);
     assert.deepEqual(cashOf(dee, sam), [1000, 1000]);
+    checkMoney(world);
+  },
+
+  async 'the same when a game was put away before the room let go of the player'() {
+    const { world, dee, sam } = await meet('Dee', 'Sam');
+    world.patience = 5;
+    await play(world, dee, sam, 500, sam);
+    while (sam.seat.game.score[0] < 2) await world.run(0.2);
+    world.winner = 'dee';
+    dee.loseConnection(12);
+    await world.run(11);
+    assert.deepEqual([dee.seat.game, dee.engine], [null, null], 'plays on alone');
+    while (dee.seat.game?.leg !== 1) await world.run(0.2);
+    await world.run(60);
+    assert.deepEqual([...cashOf(dee, sam), dee.lastEnd.why], [1500, 500, 'played']);
+    checkMoney(world);
+  },
+
+  async 'whoever loads the page again keeps their place in line'() {
+    const { world, dee, sam, kim } = await meet('Dee', 'Sam', 'Kim');
+    await play(world, dee, sam, 0, dee);
+    kim.seat.come(COURTS[0]);
+    await world.run(3);
+    dee.closePage(false);
+    dee.openPage();
+    await world.run(1);
+    dee.room.join('KWXRT');
+    for (let i = 0; i < 80 && !sam.lastEnd; i++) await world.run(1);
+    assert.equal(sam.lastEnd?.why, 'played');
+    assert.deepEqual(inLine(sam), ['dee', 'kim', 'sam']);
+  },
+
+  async 'a score that only one of them has seen counts for nothing'() {
+    const { world, dee, sam } = await meet('Dee', 'Sam');
+    await play(world, dee, sam, 500, sam);
+    // Dee says to have won, and then the other page is loaded again
+    dee.seat.over(dee.seat.game.id, 0, true, TARGET, 0);
+    await world.run(0.5);
+    sam.closePage();
+    sam.openPage();
+    await world.run(60);
+    assert.deepEqual([...cashOf(dee, sam), sam.lastEnd.why], [500, 1500, 'played']);
     checkMoney(world);
   },
 

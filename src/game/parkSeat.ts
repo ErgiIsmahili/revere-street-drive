@@ -1,7 +1,8 @@
 import { afterGame, parkPoints, rankOf } from '../data/parkRanks';
+import type { Points } from '../data/parkRules';
 import type { BotScore, CardNews, CourtKey, CourtNews, FromReferee, GameNews, GameResult, ToReferee } from '../net/matches';
 import type { PlayerId } from '../net/protocol';
-import type { RoomClient, RoomState } from '../net/room';
+import type { OtherPlayer, RoomClient, RoomState } from '../net/room';
 import type { Answer } from '../net/visit';
 import type { ProfileStore } from './profile';
 
@@ -33,7 +34,7 @@ export interface GameEnd {
   why: GameResult['why'];
   stake: number;
   /** The player's own points first. Null when nobody knows them. */
-  score: [number, number] | null;
+  score: Points | null;
   /** It was cut off before, on this visit or an earlier one, and has only now been settled. */
   late: boolean;
 }
@@ -121,12 +122,22 @@ export class ParkSeat {
     return table?.line.slice(0, 2).some((w) => w.id === this.deps.room.me) ? table.card : null;
   }
 
+  /** The court of the game they are in. */
+  public get gameCourt(): CourtKey | null {
+    return this.slips.length ? (this.slips.find((s) => this.live.has(s.match))?.court ?? null) : null;
+  }
+
   /** The game they are in, from the moment they have put up their stake. */
   public get game(): GameNews | null {
-    const slip = this.slips.find((s) => this.live.has(s.match));
-    const game = slip && this.courts.get(slip.court)?.game;
-    if (!game || game.id !== slip.match) return null;
+    const court = this.gameCourt;
+    const game = court && this.courts.get(court)?.game;
+    if (!game || !this.live.has(game.id)) return null;
     return this.heldUp?.match === game.id && game.leg <= this.heldUp.leg ? null : game;
+  }
+
+  /** A game from before the page was loaded again is waiting for them. */
+  public get wanted(): boolean {
+    return this.question !== null && !this.live.has(this.question.match);
   }
 
   /** Whether a game is still going on here. Not once it is settled, or cut off because the player left the room. */
@@ -204,6 +215,14 @@ export class ParkSeat {
     this.send({ type: 'quit', match });
   }
 
+  /**
+   * The connection has been gone for so long that the game is over here. If the room still has it on once the player
+   * is back, it asks, and the game goes on from the score so far.
+   */
+  public putAway(match: string): void {
+    this.live.delete(match);
+  }
+
   /** The page was in the background, long enough maybe for the room to take the player out of the line. */
   public wake(): void {
     if (this.deps.room.state === 'online') this.sync();
@@ -273,7 +292,7 @@ export class ParkSeat {
 
   /** Still playing it, also after the page was loaded again, once nothing covers the game. */
   private answer({ match, leg }: { match: string; leg: number | null }): void {
-    if (!this.slips.some((s) => s.match === match)) this.send({ type: 'quit', match });
+    if (match === this.gaveUp || !this.slips.some((s) => s.match === match)) this.send({ type: 'quit', match });
     else if (!this.deps.canPlay()) return;
     else {
       this.live.add(match);
@@ -307,7 +326,7 @@ export class ParkSeat {
     this.payOut(slip);
   }
 
-  private end(slip: Slip, won: boolean | null, why: GameResult['why'], score: [number, number] | null): void {
+  private end(slip: Slip, won: boolean | null, why: GameResult['why'], score: Points | null): void {
     const { wallet, ended } = this.deps;
     const { match, court, stake, opponent } = slip;
     const known = slip.due !== null;
@@ -333,6 +352,9 @@ export class ParkSeat {
   private roomChanged(state: RoomState): void {
     const before = this.was;
     this.was = state;
+    if (state === 'lost') return;
+    // First the referee has its say
+    this.askAt = Math.max(this.askAt, this.deps.clock() + ASK_AFTER[0]);
     if (state === 'online') this.sync();
     if (state !== 'solo') return;
     this.courts = new Map();
@@ -344,7 +366,6 @@ export class ParkSeat {
       if (this.live.delete(slip.match)) slip.left = before === 'online' && slip.started;
     }
     if (this.slips.length) this.keep();
-    this.askAt = Math.max(this.askAt, this.deps.clock() + ASK_AFTER[0]);
   }
 
   /** Writes down that the game is still on, in case the page goes away without a word. */
@@ -401,7 +422,7 @@ export class ParkSeat {
 }
 
 /** Whether somebody's game is in the background, or their connection is gone. */
-export const isGone = (other: { away: boolean; lost?: boolean }): boolean => other.away || other.lost === true;
+export const isGone = ({ away, lost }: Pick<OtherPlayer, 'away' | 'lost'>): boolean => away || lost;
 
 /** Reads the slips written down before, if they are this player's. */
 function readSlips(text: string | null, me: PlayerId): Slip[] {

@@ -111,6 +111,8 @@ export interface HoopsTies {
   /** Which of the two plays on this device. */
   me: Side;
   target: number;
+  /** Points they start with, if any. */
+  score?: Score;
   /** Tells the other device. Null against the bot. */
   send: ((event: HoopsEvent) => void) | null;
   tell(news: HoopsNews): void;
@@ -173,6 +175,7 @@ export class HoopsMatch {
   constructor(private readonly ties: HoopsTies) {
     this.them = otherSide(ties.me);
     this.random = ties.random ?? Math.random;
+    if (ties.score) this.score = this.agreed = ties.score;
   }
 
   /** The other device has gone quiet, so everything stands still until it is back. */

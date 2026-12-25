@@ -14,7 +14,7 @@ export interface ParkAppDeps {
   /** Who is at a court, in a few words, and whether that is somebody. */
   whoIsAt(court: ParkCourt): { text: string; busy: boolean };
   goTo(court: ParkCourt): void;
-  /** The game that is on, or null. */
+  /** The game that is on and what giving it up costs, or null. */
   game(): { text: string; costs: string } | null;
   giveUp(): void;
   /** Stakes that wait for the referee's word on a game that was cut off. */
@@ -50,7 +50,7 @@ export function mountParkApp(ctx: GameContext, deps: ParkAppDeps): { app: PhoneA
     const { text, busy } = deps.whoIsAt(court);
     return h(
       'div',
-      { class: `park-court ${court.sport}${busy ? ' busy' : ''}` },
+      { class: `park-court for-${court.sport}${busy ? ' busy' : ''}` },
       icon(BALLS[court.sport], 20),
       h('div', {}, h('strong', {}, courtName(court)), h('span', {}, `${sayDistance(far)} · ${text}`)),
       h('button', { class: 'ph-btn', aria: { label: `Set the GPS to ${courtName(court)}` }, on: { click: () => deps.goTo(court) } }, 'GPS')
@@ -60,11 +60,11 @@ export function mountParkApp(ctx: GameContext, deps: ParkAppDeps): { app: PhoneA
   const gameCard = (): HTMLElement | null => {
     const game = deps.game();
     if (!game) return null;
-    let sure = false;
-    const quit = h('button', { class: 'ph-btn danger', on: { click: () => (sure ? deps.giveUp() : ask()) } }, 'Give up');
+    let sure = !game.costs;
+    const quit = h('button', { class: 'ph-btn danger', on: { click: () => (sure ? deps.giveUp() : ask()) } }, sure ? 'Stop' : 'Give up');
     const ask = () => {
       sure = true;
-      quit.textContent = `Really? ${game.costs}`;
+      quit.textContent = `Really? Then ${game.costs}`;
     };
     return h('div', { class: 'ph-card' }, h('p', {}, h('strong', {}, game.text)), quit);
   };

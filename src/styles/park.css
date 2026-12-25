@@ -4,8 +4,8 @@
   --sport: #ffa245;
   --sport-soft: rgba(255, 162, 69, 0.42);
 }
-.park-card.tennis,
-.park-court.tennis {
+.park-card.for-tennis,
+.park-court.for-tennis {
   --sport: #d4f04c;
   --sport-soft: rgba(212, 240, 76, 0.36);
 }
@@ -246,10 +246,10 @@
   font-size: 19px;
   font-weight: 800;
 }
-.park-money.more {
+.result.won .park-money {
   color: #4ade80;
 }
-.park-money.less {
+.result.lost .park-money {
   color: #fca5a5;
 }
 .park-new {
@@ -285,12 +285,12 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: var(--size);
-  height: calc(var(--size) * 1.12);
+  width: 38px;
+  height: 43px;
   clip-path: polygon(50% 0, 100% 24%, 100% 76%, 50% 100%, 0 76%, 0 24%);
   background: linear-gradient(160deg, #fff -40%, var(--rank) 55%);
   color: #11161c;
-  font-size: calc(var(--size) * 0.5);
+  font-size: 19px;
   font-weight: 900;
 }
 
@@ -319,11 +319,15 @@
 }
 
 /* Nothing is being played while the camera looks at the player with a card */
-body.park-pose .hoops-hud {
+body.park-pose .hoops,
+body.park-pose .tennis {
   visibility: hidden;
 }
 
-/* The stake, under the scoreboard */
+/* What there is to win, between the score and what the sport has to say */
+.hoops-line {
+  order: 1;
+}
 .park-pot {
   padding: 3px 13px 4px;
   border: 1px solid rgba(74, 222, 128, 0.5);
@@ -387,8 +391,8 @@ body.park-pose .hoops-hud {
 @media (max-height: 520px) {
   .park-cards.match,
   .park-cards.result {
-    width: 456px;
-    margin-left: -42px;
+    align-self: center;
+    width: min(440px, calc(100vw - 320px));
   }
   .park-card {
     padding: 9px 12px 11px;
@@ -430,6 +434,7 @@ body.park-pose .hoops-hud {
   .result .park-climb {
     grid-area: 1 / 2 / 3;
   }
+  .result .park-sub,
   .result .park-buttons {
     grid-column: 1 / -1;
   }

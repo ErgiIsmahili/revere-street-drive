@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Points } from '../data/parkRules';
 import { FLAME } from './parkIcons';
 import { keepCrisp } from './phoneMode';
 import { SPOT_RADIUS, type ParkCourt } from './parkSpots';
@@ -9,7 +10,7 @@ export interface SignText {
   title: string;
   sub: string;
   /** Points of the two whose names are in `title`, as "Dee|Sam". */
-  score?: [number, number];
+  score?: Points;
   /** A flame next to the first line, for a winning streak. */
   hot?: boolean;
 }

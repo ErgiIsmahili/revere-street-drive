@@ -1,4 +1,6 @@
 import { MONEY } from '../data/money';
+import { winnerWith, type Points } from '../data/parkRules';
+import type { Sport } from '../game/sportMatch';
 import { GRACE } from './hub';
 import type { PartMessage, PlayerId } from './protocol';
 import type { RoomPart, RoomPartMaker, RoomServices } from './referee';
@@ -38,8 +40,9 @@ export interface GameNews {
   stake: number;
   /** When it starts, or goes on. Null until both have put up their stake. */
   at: number | null;
-  score: [number, number];
-  /** Goes up each time the game goes on after it was held up. Both games then start over from the score so far. */
+  /** What both of them agree on. */
+  score: Points;
+  /** Goes up each time the game goes on after it was held up. Both devices then start over from the score so far. */
   leg: number;
   /** The game is held up: somebody was gone or is loading the page again, and has until then. */
   pause: { id: PlayerId; until: number } | null;
@@ -66,7 +69,7 @@ export interface GameResult {
   winner: PlayerId | null;
   /** 'left': gave up, walked away or did not come back. 'off': it never started. 'unclear': nobody can say who won. */
   why: 'played' | 'left' | 'off' | 'unclear';
-  score: [number, number];
+  score: Points;
   /** Only the referee can have said this. Shown to a referee who has forgotten that the game is over. */
   proof: string;
   /** The server cannot forget it any more, so now it is paid out. Comes a few seconds after the news of the result. */
@@ -102,7 +105,7 @@ export type FromReferee =
   /** Put up your stake. */
   | { type: 'lock'; match: string; card: string; court: CourtKey; stake: number; opponent: PlayerId }
   /**
-   * Are you still playing this? With `leg`, it was held up for this player, and goes on with the leg after that one
+   * Are you still playing this? With `leg`, it is held up for this player, and goes on with the leg after that one
    * once they answer. Without, the other one has gone.
    */
   | { type: 'still'; match: string; leg: number | null }
@@ -117,8 +120,8 @@ export type FromReferee =
  * another way (s).
  */
 const WRITTEN = 5;
-/** Seconds from the moment both have put up their stake until the first ball. */
-const COUNTDOWN = 4;
+/** Seconds from the moment both have put up their stake until the game starts, so that both devices know in time. */
+const SOON = 2.5;
 /** Seconds to put up a stake. A game takes a moment for it, so longer means that something is wrong. */
 const LOCK_TIME = 10;
 /** Seconds until the room lets go of somebody who is gone, and a little more, so that it has done so by then. */
@@ -170,6 +173,8 @@ interface Game extends GameNews {
   saidAt: number;
   /** They have contradicted each other once. */
   again: boolean;
+  /** What each of them says the score is. */
+  told: [Points, Points];
   /** Who is out of it: 'quit' on purpose, 'left' as far as the room can tell. */
   out: ['quit' | 'left' | null, 'quit' | 'left' | null];
   /** How often it was held up. */
@@ -190,6 +195,7 @@ interface Kept extends GameResult {
   owed: PlayerId[];
 }
 
+const sportOf = (court: CourtKey): Sport => (court.startsWith('tennis') ? 'tennis' : 'basketball');
 const whole = (v: unknown, most: number): number => (typeof v === 'number' && v >= 0 ? Math.min(most, Math.floor(v)) : 0);
 const word = (v: unknown): string => (typeof v === 'string' && v.length <= 40 ? v : '');
 const random = (): string => Math.floor(Math.random() * 36 ** 8).toString(36);
@@ -245,9 +251,7 @@ class MatchReferee implements RoomPart {
     const i = game?.players.indexOf(id) ?? -1;
     if (game?.out[i] === 'left' && game.pauses < MOST_PAUSES) {
       game.out[i] = null;
-      game.pauses++;
-      game.pause = { id, until: this.room.now() + SURELY };
-      this.send(id, { type: 'still', match: game.id, leg: game.leg });
+      this.holdUp(game, id);
     }
     this.tellAll();
   }
@@ -307,10 +311,16 @@ class MatchReferee implements RoomPart {
       if (Array.isArray(pair)) this.remember(word(pair[0]), word(pair[1]));
     }
     this.send(from, { type: 'courts', courts: this.news() });
-    const playing = this.gameWith(from)?.game;
+    const { key, game: playing } = this.gameWith(from) ?? {};
     const claimed = word(msg.game);
     if (claimed && claimed !== playing?.id) this.tellEnd(from, claimed);
-    if (playing?.at === null && !playing.locked.includes(from)) this.askForStake(from, playing);
+    if (key && playing?.at === null) {
+      if (!playing.locked.includes(from)) this.askForStake(from, playing);
+    } else if (key && playing && claimed !== playing.id && !playing.pause && !playing.out[playing.players.indexOf(from)]) {
+      // Their game has been put away, because the connection was gone for so long
+      if (playing.pauses < MOST_PAUSES) this.holdUp(playing, from);
+      else this.giveUp(key, from, 'quit');
+    }
     for (const result of this.results) if (result.owed.includes(from) && result.match !== claimed) this.sendResult(from, result);
   }
 
@@ -357,15 +367,18 @@ class MatchReferee implements RoomPart {
     game.locked.push(from);
     const mine = court.line.find((w) => w.id === from);
     if (mine) mine.cash = Math.max(0, mine.cash - game.stake);
-    if (game.locked.length === 2) game.at = this.room.now() + COUNTDOWN;
+    if (game.locked.length === 2) game.at = this.room.now() + SOON;
   }
 
   private score(from: PlayerId, match: string, msg: PartMessage): void {
     const { game } = this.gameById(match) ?? {};
     const i = game?.players.indexOf(from) ?? -1;
     if (!game || i < 0 || game.at === null || msg.leg !== game.leg) return;
-    game.score[i] = whole(msg.mine, MOST_POINTS);
-    game.score[1 - i] = whole(msg.theirs, MOST_POINTS);
+    const points = [whole(msg.mine, MOST_POINTS), whole(msg.theirs, MOST_POINTS)] as const;
+    game.told[i] = i === 0 ? points : [points[1], points[0]];
+    // A point counts once both have it
+    const [a, b] = game.told;
+    game.score = [Math.min(a[0], b[0]), Math.min(a[1], b[1])];
   }
 
   private over(from: PlayerId, match: string, msg: PartMessage): void {
@@ -390,11 +403,11 @@ class MatchReferee implements RoomPart {
     const { key, game } = this.gameById(match) ?? {};
     if (!key || !game?.players.includes(from)) return this.tellEnd(from, match);
     if (game.pause?.id !== from) return;
-    const i = game.players.indexOf(from) as 0 | 1;
-    const other = game.said[1 - i];
-    // It was over already, and only one of the two still knows how
-    if (other !== null) return this.finish(key, other ? ((1 - i) as 0 | 1) : i, 'played');
-    Object.assign(game, { pause: null, leg: game.leg + 1, at: this.room.now() + COUNTDOWN, said: [null, null], again: false });
+    // It may have been over already
+    const winner = winnerWith(sportOf(key), game.score) ?? admitted(game);
+    if (winner !== null) return this.finish(key, winner, 'played');
+    const { score, leg } = game;
+    Object.assign(game, { pause: null, leg: leg + 1, at: this.room.now() + SOON, told: [score, score], said: [null, null], again: false });
   }
 
   private quit(from: PlayerId, match: string): void {
@@ -414,7 +427,9 @@ class MatchReferee implements RoomPart {
   private remember(match: string, proof: string): void {
     const found = this.gameById(match);
     const what = found?.game.proofs.indexOf(proof) ?? -1;
-    if (found && what >= 0) this.finish(found.key, what === 2 ? null : (what as 0 | 1), 'played');
+    if (!found || what < 0) return;
+    if (what === 2) this.finish(found.key, null, 'unclear');
+    else this.finish(found.key, what as 0 | 1, 'played');
   }
 
   // The line and the card
@@ -423,7 +438,8 @@ class MatchReferee implements RoomPart {
   private takeOut(id: PlayerId, how: 'quit' | 'left'): void {
     for (const [key, court] of Object.entries(this.courts)) {
       if (court.game?.players.includes(id)) this.giveUp(key, id, how);
-      court.line = court.line.filter((w) => w.id !== id);
+      // Until their game is decided they may come back to it, and to their place
+      if (!court.game?.players.includes(id)) court.line = court.line.filter((w) => w.id !== id);
       this.arrange(key);
     }
   }
@@ -462,7 +478,7 @@ class MatchReferee implements RoomPart {
 
   // A game
 
-  /** Starts the game if both are ready, and paid for their last one. */
+  /** Starts the game once both are ready and have the money from their last one. */
   private begin(court: Court, { id: card, who, stake, ready }: Card): void {
     if (ready.length < 2 || this.results.some((r) => !r.sure && r.owed.some((id) => who.includes(id)))) return;
     // The one who stayed on lets the newcomer have the ball
@@ -482,6 +498,7 @@ class MatchReferee implements RoomPart {
       said: [null, null],
       saidAt: 0,
       again: false,
+      told: [[0, 0], [0, 0]],
       out: [null, null],
       pauses: 0,
       proofs: [random(), random(), random()],
@@ -494,22 +511,26 @@ class MatchReferee implements RoomPart {
     this.send(id, { type: 'lock', match, card, court, stake, opponent: players[players[0] === id ? 1 : 0] });
   }
 
+  /** The game waits for somebody whose page has to start it over from the score so far. */
+  private holdUp(game: Game, id: PlayerId): void {
+    game.pauses++;
+    game.pause = { id, until: this.room.now() + SURELY };
+    this.send(id, { type: 'still', match: game.id, leg: game.leg });
+  }
+
   private askWhoWon(game: Game): void {
     Object.assign(game, { again: true, said: [null, null], saidAt: this.room.now() });
     for (const id of game.players) this.send(id, { type: 'again', match: game.id });
   }
 
   private giveUp(key: CourtKey, id: PlayerId, how: 'quit' | 'left'): void {
-    const court = this.courts[key];
-    const { game } = court;
+    const { game } = this.courts[key];
     if (!game) return;
     // Before the first ball nobody has lost anything yet
     if (game.at === null || (game.leg === 0 && this.room.now() < game.at)) return this.finish(key, null, 'off');
     const i = game.players.indexOf(id);
     if (game.out[i] !== 'quit') game.out[i] = how;
     if (game.pause?.id === id) game.pause = null;
-    // Still at the court, they get back in line at the end
-    court.line = court.line.filter((w) => w.id !== id);
     if (game.out[1 - i]) this.finish(key, admitted(game), 'left');
     // The other one has won, if they are there to say so
     else this.send(game.players[1 - i], { type: 'still', match: game.id, leg: null });
@@ -526,8 +547,10 @@ class MatchReferee implements RoomPart {
   private finish(key: CourtKey, winner: 0 | 1 | null, why: GameResult['why']): void {
     const court = this.courts[key];
     const game = court.game!;
-    const { id: match, players, stake, score, locked, proofs } = game;
+    const { id: match, players, stake, score, locked, proofs, out } = game;
     court.game = null;
+    // Whoever gave up is not in line any more. Still at the court, they get back into it at the end
+    court.line = court.line.filter((w) => !out[players.indexOf(w.id)]);
     const result: Kept = {
       match,
       court: key,

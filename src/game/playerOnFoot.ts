@@ -148,6 +148,8 @@ export class PlayerOnFoot implements SportEngine {
   public speed = 0;
   public activeCourt: BuiltBasketballCourt | null = null;
   public match: MatchSetup | null = null;
+  /** Says at which courts, by their place in world.basketballCourts, nobody can shoot around right now. For the park. */
+  public closed: (court: number) => boolean = () => false;
   /** The player's games so far, which say how good the bot should be. */
   public record: () => { won: number; lost: number } = () => ({ won: 0, lost: 0 });
 
@@ -603,7 +605,7 @@ export class PlayerOnFoot implements SportEngine {
       const dz = this.z - c.z;
       const lx = dx * c.cosA + dz * c.sinA;
       const lz = -dx * c.sinA + dz * c.cosA;
-      if (Math.abs(lx) < c.length * 0.5 + 3.4 && Math.abs(lz) < c.width * 0.5 + 3.2) {
+      if (Math.abs(lx) < c.length * 0.5 + 3.4 && Math.abs(lz) < c.width * 0.5 + 3.2 && !this.closed(this.courts.indexOf(c))) {
         found = c;
         break;
       }
@@ -649,11 +651,12 @@ export class PlayerOnFoot implements SportEngine {
     this.takeover = this.takeoverTimer = 0;
     const hoop = court.hoops[0];
     const half = this.halfOf(court, hoop);
-    const { side, target, opponent } = setup;
+    const { side, target, score, opponent } = setup;
     this.game = new HoopsMatch({
       court: half,
       me: side,
       target,
+      score,
       send: link && ((event) => link.send(event)),
       tell: (news) => this.hearNews(news),
       inReach: (what, at) => this.couldReach(what, at),

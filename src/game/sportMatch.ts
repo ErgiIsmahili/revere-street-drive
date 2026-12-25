@@ -14,6 +14,8 @@ export interface MatchSetup {
   side: 0 | 1;
   /** Points to win: 11 for basketball, a tiebreak to 7 (by 2) for tennis. */
   target: number;
+  /** Points side 0 and side 1 already have, when a game goes on after somebody had to load the page again. */
+  score?: readonly [number, number];
   opponent: {
     /** Null for the bot. */
     id: PlayerId | null;

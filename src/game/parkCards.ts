@@ -46,12 +46,13 @@ export interface MatchView {
 /** After a game. */
 export interface ResultView {
   kind: 'result';
+  id: string;
   sport: Sport;
   won: boolean | null;
   title: string;
   score: string;
-  /** What the player has more or less than before. 0 for nothing. */
-  money: number;
+  /** What they got or lost, in words. Empty when nothing was at stake. */
+  money: string;
   streak: number;
   climb: Climb;
   /** They have just moved up. */
@@ -66,35 +67,32 @@ export type CardView = InfoView | MatchView | ResultView;
 /** What the player tapped. */
 export type CardAction = 'main' | 'second' | { bet: number };
 
-/** "4 in a row" next to a flame, from three wins on. */
+/** Presses the main button, on devices with a keyboard. Next to the keys for walking, and free. */
+export const CARD_KEY = 'KeyV';
+
+/** A flame and how many wins in a row, from three on. */
 export function streakMark(streak: number): HTMLElement | null {
   if (streak < HOT_STREAK) return null;
   return h('span', { class: 'park-streak', aria: { label: `${streak} wins in a row` } }, icon(FLAME, 14), String(streak));
 }
 
 /** The badge of a rank: its step on the ladder, in its color. */
-export function rankBadge(rank: number, size = 22): HTMLElement {
-  const { color } = PARK_RANKS[rank];
-  return h('span', { class: 'park-badge', style: `--rank: ${color}; --size: ${size}px`, aria: { hidden: 'true' } }, String(rank + 1));
+function rankBadge(rank: number): HTMLElement {
+  return h('span', { class: 'park-badge', aria: { hidden: 'true' } }, String(rank + 1));
 }
 
 /** How far it is to the next rank, as a bar and in words. */
 export function climbBar({ rank, part, wins, botWins }: Climb): HTMLElement {
+  const { name, color } = PARK_RANKS[rank];
   const next = PARK_RANKS[rank + 1];
   const toGo = `${wins} ${wins === 1 ? 'win' : 'wins'} to ${next?.name}`;
   // Wins against the bot are worth less, so it takes more of them
   const way = !next ? 'Nobody is above you' : botWins === wins ? toGo : `${toGo}${botWins === null ? ', against players' : `, or ${botWins} against the bot`}`;
   return h(
     'div',
-    { class: 'park-climb', style: `--rank: ${PARK_RANKS[rank].color}` },
-    rankBadge(rank, 30),
-    h(
-      'div',
-      { class: 'grow' },
-      h('strong', {}, PARK_RANKS[rank].name),
-      h('div', { class: 'park-bar' }, h('i', { style: `width: ${Math.round(part * 100)}%` })),
-      h('span', { class: 'park-small' }, way)
-    )
+    { class: 'park-climb', style: `--rank: ${color}` },
+    rankBadge(rank),
+    h('div', {}, h('strong', {}, name), h('div', { class: 'park-bar' }, h('i', { style: `width: ${Math.round(part * 100)}%` })), h('span', { class: 'park-small' }, way))
   );
 }
 
@@ -107,17 +105,27 @@ type Act = (action: CardAction) => void;
 
 /** A button that lets go of the keyboard again, so that the space bar shoots instead of pressing it once more. */
 function button(cls: string, act: () => void, ...inside: (Node | string)[]): HTMLButtonElement {
-  const el = h('button', { class: `ph-btn ${cls}`, on: { click: () => { el.blur(); act(); } } }, ...inside);
+  const el = h('button', { class: `ph-btn ${cls}` }, ...inside);
+  el.addEventListener('click', () => {
+    el.blur();
+    act();
+  });
   return el;
 }
 
-function head(sport: Sport, court: string, right = ''): { el: HTMLElement; right: HTMLElement } {
-  const note = h('span', { class: 'park-rules' }, right);
-  return { el: h('header', { class: 'park-head' }, icon(BALLS[sport], 15), h('span', { class: 'grow' }, court), note), right: note };
+function mainButton(act: Act): { el: HTMLButtonElement; text: HTMLElement } {
+  const text = h('span', {});
+  const keys = !window.matchMedia('(pointer: coarse)').matches;
+  return { el: button('main park-main', () => act('main'), text, ...(keys ? [h('kbd', {}, CARD_KEY.slice(3))] : [])), text };
+}
+
+function head(sport: Sport, court: string): { el: HTMLElement; right: HTMLElement } {
+  const right = h('span', { class: 'park-rules' });
+  return { el: h('header', { class: 'park-head' }, icon(BALLS[sport], 15), h('span', { class: 'grow' }, court), right), right };
 }
 
 const frame = (kind: string, sport: Sport, ...inside: (Node | null)[]): HTMLElement =>
-  h('section', { class: `hud-card park-card ${kind} ${sport}`, aria: { live: 'polite' } }, ...inside);
+  h('section', { class: `hud-card park-card ${kind} for-${sport}`, aria: { live: 'polite' } }, ...inside);
 
 /** Shows an element only while it has something to say. */
 function fill(el: HTMLElement, text: string | undefined): void {
@@ -125,25 +133,15 @@ function fill(el: HTMLElement, text: string | undefined): void {
   el.classList.toggle('hidden', !text);
 }
 
-/** Keeps the key that does the same on the button, on devices with a keyboard. */
-const KEY = window.matchMedia('(pointer: coarse)').matches ? '' : 'X';
-
-function mainButton(act: () => void): { el: HTMLButtonElement; text: HTMLElement } {
-  const text = h('span', {});
-  const el = button('main park-main', act, text, ...(KEY ? [h('kbd', {}, KEY)] : []));
-  return { el, text };
-}
-
 function infoCard(first: InfoView, act: Act): Card<InfoView> {
-  const top = head(first.sport, first.court);
   const title = h('strong', { class: 'park-title' });
   const sub = h('p', { class: 'park-sub' });
   const seconds = h('span', { class: 'park-seconds tabular' });
-  const main = mainButton(() => act('main'));
+  const main = mainButton(act);
   const second = button('', () => act('second'));
   const row = h('div', { class: 'park-buttons' }, main.el, second);
   return {
-    el: frame('info', first.sport, top.el, h('div', { class: 'ph-row' }, h('div', { class: 'grow' }, title, sub), seconds), row),
+    el: frame('info', first.sport, head(first.sport, first.court).el, h('div', { class: 'ph-row' }, h('div', { class: 'grow' }, title, sub), seconds), row),
     update: (view) => {
       setText(title, view.title);
       fill(sub, view.sub);
@@ -156,18 +154,23 @@ function infoCard(first: InfoView, act: Act): Card<InfoView> {
   };
 }
 
-function playerSide(view: PlayerView): { el: HTMLElement; update(view: PlayerView): void } {
+function playerSide(first: PlayerView): { el: HTMLElement; update(view: PlayerView): void } {
   const name = h('strong', { class: 'park-name' });
   const streak = h('span', {});
   const rank = h('span', { class: 'park-rank' });
-  const tick = h('span', { class: 'park-tick' }, icon(CHECK, 14));
-  const el = h('div', { class: 'park-player', style: `--player: ${view.color}` }, h('div', { class: 'park-who' }, name, streak), rank, tick);
+  const el = h(
+    'div',
+    { class: 'park-player', style: `--player: ${first.color}` },
+    h('div', { class: 'park-who' }, name, streak),
+    rank,
+    h('span', { class: 'park-tick' }, icon(CHECK, 14))
+  );
   let shown = -1;
   return {
     el,
     update: (now) => {
       setText(name, now.name);
-      setText(rank, PARK_RANKS[now.rank].name);
+      setText(rank, PARK_RANKS[Math.min(now.rank, PARK_RANKS.length - 1)].name);
       if (now.streak !== shown) streak.replaceChildren(...[streakMark(now.streak)].filter((mark) => mark !== null));
       shown = now.streak;
       el.classList.toggle('ready', now.ready);
@@ -175,17 +178,19 @@ function playerSide(view: PlayerView): { el: HTMLElement; update(view: PlayerVie
   };
 }
 
+/** After the amount has changed, Ready does nothing for this long: a finger may already have been on its way (ms). */
+const LOOK_AGAIN = 700;
+
 function matchCard(first: MatchView, act: Act): Card<MatchView> {
-  const top = head(first.sport, first.court, first.rules);
+  const top = head(first.sport, first.court);
   const sides = first.players.map(playerSide);
   const stake = h('strong', { class: 'grow' });
   const note = h('span', { class: 'park-small' });
   const bets = h('div', { class: 'park-bets' });
-  const ready = mainButton(() => act('main'));
+  const ready = mainButton(act);
   let offered = '';
-  /** A new amount must not slip under a finger that is on its way to Ready. */
-  let stakeSince = 0;
-  let shown = -1;
+  let shown = first.stake;
+  let since = -Infinity;
   return {
     el: frame(
       'match',
@@ -208,39 +213,37 @@ function matchCard(first: MatchView, act: Act): Card<MatchView> {
         bets.classList.toggle('hidden', view.bets.length < 2);
       }
       view.bets.forEach((bet, i) => bets.children[i].classList.toggle('on', bet === view.stake));
-      if (view.stake !== shown) {
-        if (shown >= 0) stakeSince = performance.now();
-        shown = view.stake;
-      }
-      ready.el.disabled = !me.ready && performance.now() - stakeSince < 700;
+      if (view.stake !== shown) since = performance.now();
+      shown = view.stake;
+      ready.el.disabled = !me.ready && performance.now() - since < LOOK_AGAIN;
       ready.el.classList.toggle('done', me.ready);
-      setText(ready.text, me.ready ? `Ready. Waiting for ${them.name}` : view.stake ? `Ready for ${dollars(view.stake)}` : 'Ready');
+      const waits = them.ready ? 'Here we go' : `Ready. Waiting for ${them.name}`;
+      setText(ready.text, me.ready ? waits : view.stake ? `Ready for ${dollars(view.stake)}` : 'Ready');
     },
   };
 }
 
 function resultCard(view: ResultView, act: Act): Card<ResultView> {
   const { won, sport, money, streak } = view;
-  const main = mainButton(() => act('main'));
+  const main = mainButton(act);
   const second = button('', () => act('second'), view.second);
   const note = h('p', { class: 'park-sub' });
-  const el = frame(
-    `result ${won === null ? 'even' : won ? 'won' : 'lost'}`,
-    sport,
-    h('div', { class: 'park-final' }, h('strong', { class: 'park-title grow' }, view.title), h('span', { class: 'park-score tabular' }, view.score)),
-    h(
-      'div',
-      { class: 'park-gains' },
-      money ? h('span', { class: `park-money ${money > 0 ? 'more' : 'less'} tabular` }, `${money > 0 ? '+' : '−'}${dollars(Math.abs(money))}`) : null,
-      streak >= HOT_STREAK ? h('span', { class: 'park-hot' }, icon(FLAME, 17), `${streak} in a row`) : null,
-      view.promoted ? h('span', { class: 'park-new' }, 'New rank') : null
-    ),
-    climbBar(view.climb),
-    note,
-    h('div', { class: 'park-buttons' }, main.el, second)
-  );
   return {
-    el,
+    el: frame(
+      `result ${won === null ? 'even' : won ? 'won' : 'lost'}`,
+      sport,
+      h('div', { class: 'park-final' }, h('strong', { class: 'park-title grow' }, view.title), h('span', { class: 'park-score tabular' }, view.score)),
+      h(
+        'div',
+        { class: 'park-gains' },
+        money ? h('span', { class: 'park-money tabular' }, money) : null,
+        streak >= HOT_STREAK ? h('span', { class: 'park-hot' }, icon(FLAME, 17), `${streak} in a row`) : null,
+        view.promoted ? h('span', { class: 'park-new' }, 'New rank') : null
+      ),
+      climbBar(view.climb),
+      note,
+      h('div', { class: 'park-buttons' }, main.el, second)
+    ),
     update: (now) => {
       setText(main.text, now.main);
       fill(note, now.note);
@@ -248,60 +251,61 @@ function resultCard(view: ResultView, act: Act): Card<ResultView> {
   };
 }
 
+/** What tells one card from the next. As long as this stays the same, it changes in place. */
+const cardId = (view: CardView): string => `${view.kind} ${view.kind === 'result' ? view.id : view.court}`;
+
 /**
  * The one card the park shows at a time, above the driving controls. It changes in place, so that a button never
  * goes away under a finger, and slides in when something new comes up.
  */
 export class ParkCards {
   public readonly el = h('div', { class: 'park-cards hidden' });
-  private card: { kind: string; update(view: CardView): void } | null = null;
+  private card: { id: string; update(view: CardView): void } | null = null;
 
   constructor(private readonly act: Act) {}
 
-  /** `id` tells cards of the same kind apart, such as two results. Null takes the card away. */
-  public show(view: CardView | null, id = ''): void {
+  /** Null takes the card away. */
+  public show(view: CardView | null): void {
     if (!view) {
       if (!this.card) return;
       this.card = null;
-      this.el.classList.add('hidden');
+      this.el.className = 'park-cards hidden';
       this.el.replaceChildren();
       return;
     }
-    const kind = `${view.kind} ${view.kind === 'result' ? '' : view.court} ${id}`;
-    if (this.card?.kind !== kind) {
+    const id = cardId(view);
+    if (this.card?.id !== id) {
       const card = view.kind === 'info' ? infoCard(view, this.act) : view.kind === 'match' ? matchCard(view, this.act) : resultCard(view, this.act);
-      this.card = { kind, update: card.update as (view: CardView) => void };
+      this.card = { id, update: card.update as (view: CardView) => void };
       this.el.className = `park-cards ${view.kind}`;
       this.el.replaceChildren(card.el);
     }
     this.card.update(view);
   }
 
-  /** Presses the main button, for the X key. False when there is none to press. */
-  public press(): boolean {
-    const main = this.el.querySelector<HTMLButtonElement>('.park-main:not(.hidden):not(:disabled)');
-    main?.click();
-    return main !== null;
+  /** Presses the main button, if there is one. */
+  public press(): void {
+    this.el.querySelector<HTMLButtonElement>('.park-main:not(.hidden):not(:disabled)')?.click();
   }
 }
 
 /** A short line with one thing to do about it, such as somebody calling next on the other side of town. */
-export function lineCard(sport: Sport, text: string, button: { text: string; act: () => void } | null): HTMLElement {
+export function lineCard(sport: Sport, text: string, press: { text: string; act: () => void } | null): HTMLElement {
   return h(
     'section',
-    { class: `hud-card park-card line ${sport}`, aria: { live: 'polite' } },
+    { class: `hud-card park-card line for-${sport}`, aria: { live: 'polite' } },
     h('span', { class: 'park-dot' }, icon(BALLS[sport], 18)),
     h('span', { class: 'grow' }, text),
-    button && h('button', { class: 'ph-btn', on: { click: button.act } }, button.text)
+    press && h('button', { class: 'ph-btn', on: { click: press.act } }, press.text)
   );
 }
 
 /** The first time somebody walks onto a court: where to go. The arrow turns with the camera. */
 export function hintCard(sport: Sport, text: string): { el: HTMLElement; turn(angle: number): void } {
   const arrow = h('span', { class: 'park-arrow' }, icon(ARROW, 24));
-  let shown = 999;
+  let shown: number | null = null;
   return {
-    el: h('section', { class: `hud-card park-card line hint ${sport}`, aria: { live: 'polite' } }, arrow, h('span', { class: 'grow' }, text)),
+    el: h('section', { class: `hud-card park-card line hint for-${sport}`, aria: { live: 'polite' } }, arrow, h('span', { class: 'grow' }, text)),
     turn: (angle) => {
       const degrees = Math.round((angle * 180) / Math.PI / 5) * 5;
       if (degrees === shown) return;

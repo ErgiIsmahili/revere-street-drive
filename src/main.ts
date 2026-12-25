@@ -868,6 +868,8 @@ async function bootstrap(): Promise<void> {
       return;
     }
     if (player.active) {
+      // In the middle of a game at a court, it asks first
+      if (park.holdsBack()) return;
       // If standing at a Blue Line station with a boarding train (and not right beside your car), board the T!
       const distOwnCar = Math.hypot(player.x - car.x, player.z - car.z);
       if (!forceFromButton && along.getIn(distOwnCar)) return;

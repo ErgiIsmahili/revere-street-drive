@@ -207,7 +207,7 @@ export class TennisEngine implements SportEngine {
     this.tell = tell;
     this.doneWith = null;
     const play = this.enter(court, setup.side === 1 ? fromOtherEnd(court) : court, new TennisMatch(
-      { side: setup.side, target: Math.max(1, setup.target), link, now: () => performance.now() / 1000 },
+      { side: setup.side, target: Math.max(1, setup.target), score: setup.score, link, now: () => performance.now() / 1000 },
       this.news
     ));
     const { server, court: from } = play.upNext;
@@ -304,7 +304,8 @@ export class TennisEngine implements SportEngine {
     this.lookForCourt();
     const { play, view } = this;
     if (!play || !view) {
-      player.setBasketballSuppressed(false);
+      // Still dressed for it after a match, until they walk off
+      player.setBasketballSuppressed(this.doneWith !== null);
       return this.readHud();
     }
     this.standInRacket.visible = !player.humanActor.ready;

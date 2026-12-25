@@ -17,6 +17,9 @@ export class Hud {
     cards: h('div', { id: 'hud-cards', class: 'hud-cards' }),
   };
 
+  /** The game is on screen, and nothing covers it like the loading film does. */
+  public visible = false;
+
   constructor() {
     this.setVisible(false);
     document.getElementById('app')!.append(this.stacks.side, this.stacks.cards);
@@ -30,6 +33,7 @@ export class Hud {
 
   /** Hidden until the game is on screen. */
   public setVisible(visible: boolean): void {
+    this.visible = visible;
     for (const stack of Object.values(this.stacks)) stack.classList.toggle('hidden', !visible);
   }
 }
