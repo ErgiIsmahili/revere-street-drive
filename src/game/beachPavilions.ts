@@ -456,9 +456,15 @@ export function buildBeachPavilions(parent: THREE.Group, M: HeroMats, neonList: 
     // Read off the aerial photo: around the curve from the north to the south, then back along the street
     const curve: P2[] = [[452.0, 657.2], [446.3, 660.0], [440.7, 664.5], [436.2, 670.1], [433.4, 675.7], [431.7, 680.7], [431.2, 684.1], [428.9, 688.6], [429.5, 693.1], [431.7, 697.0], [435.7, 700.4], [440.7, 702.6], [444.1, 703.7]];
     const street: P2[] = [[450.8, 700.4], [454.4, 690.8], [455.3, 683.0], [457.5, 671.8], [460.0, 660.0]];
-    const ring = [...curve, ...street];
+    // A spot every meter and a half or so, to follow the slope of the ground
+    const corners = [...curve, ...street];
+    const ring = corners.flatMap((a, k): P2[] => {
+      const b = corners[(k + 1) % corners.length];
+      const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.6);
+      return Array.from({ length: n }, (_, i): P2 => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]);
+    });
     const middle: P2 = [445.0, 682.0];
-    sheet(4, ring.length, (i, j) => {
+    sheet(14, ring.length, (i, j) => {
       const [x1, z1] = ring[Math.round(i * ring.length) % ring.length];
       const [x, z] = [middle[0] + (x1 - middle[0]) * j, middle[1] + (z1 - middle[1]) * j];
       return { p: [x, getTerrainHeight(x, z) + 0.12, z], s: x, t: z };

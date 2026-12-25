@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { getTerrainHeight } from '../data/elevation';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { SEA_LEVEL } from '../data/water';
+import { WAITING, keepAsking, loadPicture } from './downloads';
 import { buildHeadlands, buildSkyline, buildTobinBridge } from './farSkyline';
 import { isPhoneMode } from './phoneMode';
 import type { SpatialChunkManager } from './spatialChunks';
@@ -48,11 +49,16 @@ export interface FarFiles {
 /** Fetches the backdrop. Gives null when it cannot be had, and the game goes on without it. */
 export async function loadFarTowns(): Promise<FarFiles | null> {
   try {
-    const picture = new Image();
-    picture.src = './assets/far/far-ground.png';
-    const [reply] = await Promise.all([fetch('./assets/far/far-towns.bin'), picture.decode()]);
-    if (!reply.ok) return null;
-    const bytes = await reply.arrayBuffer();
+    const [bytes, picture] = await Promise.all([
+      keepAsking(async () => {
+        const response = await fetch('./assets/far/far-towns.bin');
+        if (!response.ok) throw Object.assign(new Error('No towns around'), { response });
+        return response.arrayBuffer();
+      }, WAITING),
+      loadPicture('./assets/far/far-ground.png', WAITING),
+    ]);
+    if (!picture) return null;
+    await picture.decode();
     const [cols, rows, count] = new Int32Array(bytes, 0, 3);
     const start = 16 + cols * rows;
     return {

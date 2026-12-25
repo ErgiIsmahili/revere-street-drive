@@ -14,13 +14,16 @@ import argparse
 import base64
 import math
 import os
+import re
 import sys
 import time
+from collections import Counter
 from io import BytesIO
 from typing import Any
+from urllib.parse import urlparse
 
 from PIL import Image, ImageChops, ImageStat
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Page, Route, sync_playwright
 
 from play_common import DEVICES, LOADING_STEPS, ROOT, SHOTS, frames, launch, serve, show_loading_steps, wait_ready, watch_errors
 
@@ -525,6 +528,48 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     ctx.close()
 
 
+def bad_signal(browser: Any, base: str, name: str) -> None:
+    """Loses the first download of every model and picture, as a phone does that has no signal for a moment, and sees whether they come after all."""
+    print(f"\na bad signal, {name}")
+    device, query = DEVICES[name]
+    ctx = browser.new_context(**device)
+    page = ctx.new_page()
+    page.set_default_timeout(240_000)
+    crashes: list[str] = []
+    page.on("pageerror", lambda e: crashes.append(str(e)))
+    asked: Counter[str] = Counter()
+    here: set[str] = set()
+
+    def signal(route: Route) -> None:
+        file = urlparse(route.request.url).path
+        asked[file] += 1
+        # The player's own car is asked for three times in a row, and after that every now and then
+        if asked[file] <= (4 if "/garage/" in file else 1):
+            route.abort("internetdisconnected")
+        else:
+            route.continue_()
+
+    page.route(re.compile(r"\.(glb|jpg|png|hdr|bin)(\?|$)"), signal)
+    page.on("response", lambda r: here.add(urlparse(r.url).path) if r.ok else None)
+    page.goto(f"{base}?bench=1&quality=low{query}")
+    wait_ready(page)
+    began = time.time()
+    # A phone loads them one by one, so there is more to come as long as somebody still has a simple car
+    while time.time() - began < 240:
+        page.wait_for_timeout(1_000)
+        missing = set(asked) - here
+        real = page.evaluate("() => { const { car, traffic } = __revereBench.game(); return [car.glbBrakeMat !== null, traffic.fleet.near.filter(Boolean).length, traffic.fleet.specs.length]; }")
+        if not missing and real[0] and real[1] == real[2]:
+            break
+    check(len(asked) > 30 and not missing, "everything that got lost is asked for again, and comes", f"{len(asked)} files in {time.time() - began:.0f} s" + (f", all but {', '.join(sorted(missing)[:6])}" if missing else ""))
+    frames(page, 5)
+    check(real[0], "the player drives the real car, not the simple one")
+    check(real[1] == real[2], "so does everybody else", f"{real[1]} of {real[2]} kinds")
+    picture(page, f"{name}-bad-signal")
+    check(not crashes, "no script errors", " | ".join(crashes[:4]))
+    ctx.close()
+
+
 def same_look(full: dict[str, Image.Image], phone: dict[str, Image.Image]) -> None:
     print("\nphone mode against the full version")
     for spot in SPOTS:
@@ -558,6 +603,8 @@ def main() -> int:
         full = play(browser, base, "desktop") if args.only != "phone" else None
         phone = play(browser, base, "phone") if args.only != "desktop" else None
         loading_film(browser, base, args.only or "desktop")
+        if args.only != "desktop":
+            bad_signal(browser, base, "phone")
         browser.close()
     if full and phone:
         same_look(full, phone)

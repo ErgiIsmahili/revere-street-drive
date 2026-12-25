@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadModel } from './downloads';
 import { gameStarted } from './startup';
 import {
   buildChunkedInstancedMesh,
@@ -215,8 +216,7 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
 
   // Simple stand-in cars are on the street until the game is up and these arrive
   const p = gameStarted.then(() => new Promise<NormalizedCarAsset | null>((resolve) => {
-    gltfLoader.load(
-      spec.url,
+    loadModel(gltfLoader, spec.url).then(
       (gltf) => {
         const root = gltf.scene;
         root.updateMatrixWorld(true);
@@ -300,10 +300,8 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
           height: finalSize.y,
           length: finalSize.z,
         });
-      },
-      undefined,
-      () => resolve(null)
-    );
+      }
+    ).catch(() => resolve(null));
   }));
 
   cache.set(spec.id, p);
@@ -377,7 +375,10 @@ export function mountChunkedParkedGlbFleet(
       const asset = await loadNormalizedCarAsset(spec);
       return { asset, list };
     })
-  ).then((results) => {
+  ).then((found) => {
+    // A model that could not be had at all is parked as one of the others, rather than as a shadow on the ground
+    const other = found.find((r) => r.asset)?.asset ?? null;
+    const results = found.map(({ asset, list }) => ({ asset: asset ?? other, list }));
     let loadedAny = false;
     const glbGroup = new THREE.Group();
     for (const { asset, list } of results) {

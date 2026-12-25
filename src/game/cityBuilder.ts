@@ -44,6 +44,7 @@ import {
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
 import { buildShopSigns } from './shopSigns';
+import { WAITING, loadPicture } from './downloads';
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
 import { type Lamp, layLampLight } from './lampLight';
 import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
@@ -1946,24 +1947,43 @@ function appendFlatDisc(
   v: number
 ): void {
   const centerIdx = buf.positions.length / 3;
-  buf.positions.push(cx, getTerrainHeight(cx, cz) + yOffset, cz);
+  const middle = getTerrainHeight(cx, cz);
+  // On curved ground it takes rings to follow the streets it joins, and lies a little deeper so it never covers them
+  let bend = 0;
+  for (let k = 0; k < 4; k++) {
+    const [ox, oz] = [Math.cos((k * Math.PI) / 4) * radius, Math.sin((k * Math.PI) / 4) * radius];
+    bend = Math.max(bend, Math.abs((getTerrainHeight(cx + ox, cz + oz) + getTerrainHeight(cx - ox, cz - oz)) / 2 - middle));
+  }
+  const rings = bend < ROAD_BEND ? 1 : bend < ROAD_BEND * 4 ? 2 : 3;
+  if (rings > 2) segs *= 2;
+  yOffset -= Math.min(0.033, bend * 3);
+  buf.positions.push(cx, middle + yOffset, cz);
   buf.normals.push(0, 1, 0);
   buf.uvs.push(u, v);
-  for (let s = 0; s <= segs; s++) {
-    const a = (s / segs) * Math.PI * 2;
-    const vx = cx + Math.cos(a) * radius;
-    const vz = cz + Math.sin(a) * radius;
-    buf.positions.push(vx, getTerrainHeight(vx, vz) + yOffset, vz);
-    buf.normals.push(0, 1, 0);
-    buf.uvs.push(u, v);
+  for (let r = 1; r <= rings; r++) {
+    for (let s = 0; s <= segs; s++) {
+      const a = (s / segs) * Math.PI * 2;
+      const vx = cx + (Math.cos(a) * radius * r) / rings;
+      const vz = cz + (Math.sin(a) * radius * r) / rings;
+      buf.positions.push(vx, getTerrainHeight(vx, vz) + yOffset, vz);
+      buf.normals.push(0, 1, 0);
+      buf.uvs.push(u, v);
+    }
   }
   for (let s = 0; s < segs; s++) {
     buf.indices.push(centerIdx, centerIdx + 1 + s + 1, centerIdx + 1 + s);
+    for (let r = 1; r < rings; r++) {
+      const inner = centerIdx + 1 + (r - 1) * (segs + 1) + s;
+      const outer = inner + segs + 1;
+      buf.indices.push(inner, inner + 1, outer, inner + 1, outer + 1, outer);
+    }
   }
 }
 
 /** Distance between road cross-sections, in meters. */
 const ROAD_STEP = 5;
+/** Where the ground bends more than this (m) under a street, its pavement is drawn in smaller pieces. */
+const ROAD_BEND = 0.012;
 
 /**
  * The ground, drawn on grid lines that match the elevation data. Afterwards any corner that would
@@ -2022,11 +2042,11 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
       const n = Math.max(1, Math.ceil(len / ROAD_STEP));
       for (const side of [-1, 0, 1]) {
         const [ox, oz] = [-tz * half * side, tx * half * side];
-        // The middle of the road is drawn flat between its two edges
+        // The middle of the road is drawn flat between its two edges, or follows the ground where that bends
         const surface = (f: number): number => {
           const [x, z] = [ax + (bx - ax) * f, az + (bz - az) * f];
           if (side !== 0) return getTerrainHeight(x + ox, z + oz);
-          return (getTerrainHeight(x - tz * half, z + tx * half) + getTerrainHeight(x + tz * half, z - tx * half)) / 2;
+          return Math.min(getTerrainHeight(x, z), (getTerrainHeight(x - tz * half, z + tx * half) + getTerrainHeight(x + tz * half, z - tx * half)) / 2);
         };
         let y0 = surface(0);
         for (let q = 0; q < n; q++) {
@@ -2416,7 +2436,18 @@ async function buildRoadsAndSidewalks(
       const pz = nz * halfW;
       const segDistStart = distAcc;
       distAcc += len;
-      const subN = Math.max(1, Math.ceil(len / ROAD_STEP));
+      const pieces = Math.max(1, Math.ceil(len / ROAD_STEP));
+      let bendAcross = 0;
+      let bendAlong = 0;
+      for (let q = 0; q < pieces; q++) {
+        const [f, h] = [(q + 0.5) / pieces, 0.5 / pieces];
+        const [mx, mz] = [ax + dx * f, az + dz * f];
+        const middle = getTerrainHeight(mx, mz);
+        bendAcross = Math.max(bendAcross, Math.abs((getTerrainHeight(mx - px, mz - pz) + getTerrainHeight(mx + px, mz + pz)) / 2 - middle));
+        bendAlong = Math.max(bendAlong, Math.abs((getTerrainHeight(mx - dx * h, mz - dz * h) + getTerrainHeight(mx + dx * h, mz + dz * h)) / 2 - middle));
+      }
+      const across = Math.min(6, Math.max(1, Math.ceil(bendAcross / ROAD_BEND)));
+      const subN = pieces * Math.min(4, Math.max(1, Math.ceil(bendAlong / ROAD_BEND)));
       for (let sub = 0; sub < subN; sub++) {
         const f0 = sub / subN;
         const f1 = (sub + 1) / subN;
@@ -2444,6 +2475,21 @@ async function buildRoadsAndSidewalks(
         rny /= rnl;
         rnz /= rnl;
 
+        if (across > 1) {
+          for (const [x, z, v] of [[sx0, sz0, v0], [sx1, sz1, v1]]) {
+            for (let c = 0; c <= across; c++) {
+              const o = (c / across) * 2 - 1;
+              roadBuf.positions.push(x + px * o, getTerrainHeight(x + px * o, z + pz * o) + roadY, z + pz * o);
+              roadBuf.normals.push(rnx, rny, rnz);
+              roadBuf.uvs.push(c / across, v);
+            }
+          }
+          for (let c = 0; c < across; c++) {
+            const [a, b] = [base + c, base + c + across + 1];
+            roadBuf.indices.push(a, a + 1, b + 1, a, b + 1, b);
+          }
+          continue;
+        }
         roadBuf.positions.push(
           sx0 - px, y0L, sz0 - pz,
           sx0 + px, y0R, sz0 + pz,
@@ -4962,39 +5008,21 @@ export async function buildRevereWorld(
 
   await stage(16, 'Building lush New England grass, beach sand & Revere terrain…');
 
-  const loader = new THREE.TextureLoader();
   // Without the ground cover map the city still loads, with lawns where it would show paving
-  const coverLoading = new Promise<HTMLImageElement | null>((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = './assets/ground/cover-map.png';
-  });
+  const coverLoading = loadPicture('./assets/ground/cover-map.png', WAITING);
   // So do the towns around it, which are only a backdrop
   const farLoading = loadFarTowns();
   // The aerial photo downloads while the city is built, and is waited for at the end
-  const aerialLoading = new Promise<THREE.Texture>((resolve) => {
-    loader.load(
-      aerialMapUrl,
-      (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        resolve(tex);
-      },
-      undefined,
-      () => {
-        const c = document.createElement('canvas');
-        c.width = 4;
-        c.height = 4;
-        const ctx = c.getContext('2d')!;
-        ctx.fillStyle = '#3d6330';
-        ctx.fillRect(0, 0, 4, 4);
-        resolve(new THREE.CanvasTexture(c));
-      }
-    );
-  });
+  const aerialTexture = (img: HTMLImageElement): THREE.Texture => {
+    const tex = new THREE.Texture(img);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  const aerialLoading = loadPicture(aerialMapUrl, WAITING);
 
   const groundDetailTex = createGroundDetailTexture();
   const {
@@ -5833,7 +5861,19 @@ export async function buildRevereWorld(
 
   await stage(90, 'Building the houses around you…');
   await houseStream.fill(start.x, start.z, nextPaint);
-  aerialGroundMat.map = await aerialLoading;
+  const aerial = await aerialLoading;
+  if (aerial) aerialGroundMat.map = aerialTexture(aerial);
+  else {
+    // Plain green, until the photo is here after all
+    const c = document.createElement('canvas');
+    c.width = 4;
+    c.height = 4;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#3d6330';
+    ctx.fillRect(0, 0, 4, 4);
+    aerialGroundMat.map = new THREE.CanvasTexture(c);
+    void loadPicture(aerialMapUrl).then((img) => img && (aerialGroundMat.map = aerialTexture(img)));
+  }
   await stage(94, 'Ready to drive Revere!');
 
   const setMapLayer = (mode: MapLayerMode) => {
