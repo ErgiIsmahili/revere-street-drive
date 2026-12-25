@@ -207,6 +207,12 @@ body,
   letter-spacing: -0.035em;
 }
 
+@media (min-aspect-ratio: 1 / 1) {
+  .film-title h1 {
+    font-size: clamp(60px, 19vmin, 196px);
+  }
+}
+
 .film-where {
   margin: 0.7em 0 0;
   font-size: clamp(15px, 3.5vmin, 34px);
