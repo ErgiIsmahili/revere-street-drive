@@ -1,1 +1,820 @@
-console.log('verify:rooms has nothing to check yet');
+/**
+ * Tries playing together without a browser: the game's own side of a room on phones with bad connections, against the
+ * real room server (server/cloudflare/worker.js) in a stand-in for Cloudflare. Hours go by in seconds.
+ *
+ *   npm run verify:rooms            add -- --only=sky for the checks with "sky" in their name
+ */
+import { readFileSync } from 'node:fs';
+import { buildWorker, WORKER } from '../server/build.mjs';
+import { along, DT, footWork, streetDrive, wildDrive, wrapAngle } from './rooms-drives.mjs';
+import { LINES, load, random, startOver, Stranger, World } from './rooms-world.mjs';
+
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
+const failed = [];
+let name = '';
+/** Notes a failure and goes on, so that one run shows everything that is wrong. */
+const ok = (good, what) => good || failed.push(`${name}: ${what}`);
+const same = (is, should, what) => ok(JSON.stringify(is) === JSON.stringify(should), `${what}: ${JSON.stringify(is)}, wanted ${JSON.stringify(should)}`);
+
+const worker = readFileSync(WORKER, 'utf8');
+const N = load(`export * from './src/net/hub'; export * from './src/net/wire'; export * from './src/net/protocol';`);
+
+const worlds = [];
+const world = () => {
+  const w = new World(worker);
+  worlds.push(w);
+  return w;
+};
+const checks = [];
+const check = (title, run) => checks.push([title, run]);
+const standing = (x = 0, z = 0) => ({ kind: 'foot', x, y: 3, z, heading: 0, speed: 0, jump: 0, kit: false, racket: false, body: { anim: 'idle' } });
+const changesOf = (phone) => {
+  const all = [];
+  phone.room.onChange((c) => all.push(c.type === 'state' ? `${c.state}${c.why ? ` (${c.why})` : ''}` : `${c.player.card.name} ${c.type === 'away' ? (c.player.lost ? 'lost' : c.player.away ? 'away' : 'back') : c.type}${c.already ? ' already' : ''}`));
+  return all;
+};
+
+check('the built server is up to date', () => {
+  const { version } = buildWorker();
+  ok(worker.startsWith(`// Room server ${version}\n`), 'src/net or server/ changed since. Run npm run build:rooms and commit server/cloudflare/worker.js');
+});
+
+check('codes and names', () => {
+  same(N.readCode('kwxrt'), 'KWXRT', 'typed small');
+  same(N.readCode(' KW-XRT '), 'KWXRT', 'with a dash');
+  same(N.readCode('https://ergiismahili.github.io/revere-street-drive/?room=kwxrt'), 'KWXRT', 'a pasted link');
+  same(N.readCode('Join me: https://x.y/?a=1&room=KWXRT#top ok'), 'KWXRT', 'a link in a message');
+  for (const bad of ['', 'KWXR', 'KWXRTT', 'KWXR1', 'KWXLO', 'https://x.y/?room=']) same(N.readCode(bad), null, `"${bad}"`);
+  same(N.cleanName('  <b>Dee</b>\u0000\u202e  de la Cruz '), 'bDeeb de la Cr', 'a name with marks');
+  same(N.cleanName({}), 'object Object', 'not a name');
+  same(N.cleanName('\u200b\u200b'), 'Player', 'an invisible name');
+});
+
+check('poses survive the trip, and wrong ones are turned away', () => {
+  const how = { vx: 1.234, vz: -5, push: 0.5, turn: 0.1234, climb: 0, tempo: 2 };
+  const drive = streetDrive(2, 4).at(-1);
+  const shot = footWork(20, true).find((p) => p.body.sportsPose === 'shoot_release');
+  for (const pose of [drive, shot, { kind: 'train', x: 1, y: 2, z: 3, heading: 4 }]) {
+    const back = N.unpackPose(JSON.parse(JSON.stringify(N.packPose({ pose, how, quiet: 1.5, leaps: 7 }))));
+    ok(back && Math.abs(back.pose.x - pose.x) < 0.006 && Math.abs(back.pose.heading - pose.heading) < 0.001 && back.leaps === 7 && back.how.vx === 1.23, `${pose.kind} came back as ${JSON.stringify(back)}`);
+    if (pose.kind === 'foot') ok(back.pose.body.sportsPose === 'shoot_release' && back.pose.body.anim === pose.body.anim, 'the body came back differently');
+  }
+  same(N.unpackPose(N.packPose({ pose: { kind: 'passenger', driver: 'dee', seat: 1 }, how, quiet: 8, leaps: 0 })).pose, { kind: 'passenger', driver: 'dee', seat: 1 }, 'a passenger');
+  const good = N.packPose({ pose: drive, how, quiet: 1, leaps: 0 });
+  for (let i = 0; i < good.length; i++) {
+    for (const wrong of [null, 'x', NaN, 1e9, -1e9, {}, [], [[]], true, '<img src=x>']) {
+      const bad = good.map((v, k) => (k === i ? wrong : v));
+      same(N.unpackPose(bad), null, `field ${i} as ${JSON.stringify(wrong)}`);
+    }
+  }
+  for (const bad of [null, 5, 'c', {}, [], ['x'], ['r'], ['r', '../x', 1], ['r', 'a', 99]]) same(N.unpackPose(bad), null, JSON.stringify(bad));
+});
+
+check('joining and leaving', async () => {
+  const w = world();
+  const [ann, bob, cat] = ['ann', 'bob', 'cat'].map((id) => w.phone(id, { line: LINES.phone }));
+  const seen = changesOf(ann);
+  same([ann.room.state, ann.room.available, ann.room.now(), ann.room.others.size], ['solo', true, null, 0], 'before');
+  const code = await w.together(ann, bob);
+  ok(N.readCode(code) === code, `the code is ${code}`);
+  same(ann.room.invite(), `https://ergiismahili.github.io/revere-street-drive/?room=${code}`, 'the link');
+  const late = changesOf(cat);
+  same(await w.until(cat.room.join(code)), 'joined', 'the third');
+  await w.run(1);
+  same([ann, bob, cat].map((p) => p.names()), [['bob', 'cat'], ['ann', 'cat'], ['ann', 'bob']], 'who sees whom');
+  same([ann.room.slot, bob.room.slot, cat.room.slot, bob.friend(ann).slot], [0, 1, 2, 0], 'places');
+  bob.change({ name: 'Bobby', won: 3 });
+  await w.run(1);
+  same([ann.friend(bob).card.name, ann.friend(bob).card.park.won], ['Bobby', 3], 'a new name');
+  bob.room.leave();
+  await w.run(1);
+  same([ann.names(), bob.room.state, bob.room.others.size, bob.room.code], [['cat'], 'solo', 0, null], 'after leaving');
+  same(seen, ['joining', 'online', 'bob joined', 'cat joined', 'Bobby card', 'Bobby left'], 'what Ann was told');
+  same(late, ['joining', 'online', 'ann joined already', 'bob joined already', 'Bobby card', 'Bobby left'], 'what Cat was told');
+  const dee = w.phone('dee');
+  await w.until(dee.room.join(code));
+  same(dee.room.slot, 1, 'the free place');
+});
+
+check('who may not come in', async () => {
+  const w = world();
+  const phones = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => w.phone(id));
+  for (const p of phones) p.pose = standing();
+  const code = await w.together(...phones);
+  const late = w.phone('late');
+  same(await w.until(late.room.join(code)), 'full', 'a seventh');
+  same([late.room.state, late.room.code], ['solo', null], 'the seventh is alone again');
+  same(await w.until(late.room.join('ZZZZZ')), 'missing', 'a code nobody has');
+  same(await w.until(w.phone('far', { server: 'ws://127.0.0.1:1', page: 'https://evil.example' }).room.join(code)), 'unreachable', 'another page');
+  // Somebody who has been gone for a while makes room, although their place would still be kept
+  phones[3].die();
+  await w.run(50);
+  same(await w.until(late.room.join(code)), 'joined', 'when somebody is gone');
+  await w.run(1);
+  same([late.room.slot, phones[0].names()], [3, ['b', 'c', 'e', 'f', 'late']], 'takes the free place');
+
+  const older = new Stranger(w, 'older');
+  await older.connect(code);
+  older.hi({ v: 0 });
+  await w.run(1);
+  same([older.last('no'), older.closed], [{ t: 'no', why: 'outdated', v: N.PROTOCOL }, N.CLOSED.refused], 'another version');
+  const thief = new Stranger(w, 'a');
+  await thief.connect(code);
+  thief.hi({ key: 'not the key of player a' });
+  await w.run(1);
+  same([thief.last('no')?.why, phones[0].room.state], ['taken', 'online'], "somebody else's name without the key");
+  for (const path of ['/room/kwxrt', '/room/KWXL1', '/room/KWXRTT', '/rooms/KWXRT', '/room/']) same((await w.cloud.fetch(`http://rooms${path}`, { upgrade: 'websocket', origin: 'http://localhost:5173' })).status, 404, path);
+  same((await w.cloud.fetch('http://rooms/room/KWXRT', { origin: 'http://localhost:5173' })).status, 426, 'without a WebSocket');
+  for (const [origin, status] of [['http://localhost:5173', 101], ['http://127.0.0.1:80', 101], ['http://localhost.evil.example', 403], ['https://ergiismahili.github.io.evil.example', 403], ['http://ergiismahili.github.io', 403], ['', 403]]) {
+    same((await w.cloud.fetch('http://rooms/room/KWXRT', { upgrade: 'websocket', origin })).status, status, `from "${origin}"`);
+  }
+});
+
+check('the address in a browser', async () => {
+  const w = world();
+  const { status, headers, body } = await w.cloud.fetch('https://revere-rooms.somebody.workers.dev/', {});
+  same([status, headers.get('Content-Type')], [200, 'text/html; charset=utf-8'], 'the page');
+  ok(body.includes('>https://revere-rooms.somebody.workers.dev</code>'), 'it does not show its address');
+  ok(body.includes(`Version ${worker.slice(15, 27)}<`), 'it does not show its version');
+  same((await w.cloud.fetch('http://"><script>x</script>/', {}).catch(() => ({ body: '' }))).body.includes('<script>x'), false, 'an address with something in it');
+});
+
+check('the game and the server are of different versions', async () => {
+  const w = world();
+  const newer = new World(worker.replace(/var PROTOCOL = \d+;/, 'var PROTOCOL = 99;'));
+  const older = new World(worker.replace(/var PROTOCOL = \d+;/, 'var PROTOCOL = 0;'));
+  worlds.push(newer, older);
+  same(await newer.until(newer.phone('ann').room.join('KWXRT')), 'outdated', 'an old game');
+  same(await older.until(older.phone('ann').room.join('KWXRT')), 'updating', 'an old server');
+  const why = await newer.until(newer.phone('bob').room.create().then(() => 'made', (e) => e.why));
+  same(why, 'outdated', 'opening a room with an old game');
+  void w;
+});
+
+check('letters arrive once and in order, whatever happens to the connection', async () => {
+  for (const [what, trouble] of Object.entries({
+    'another network': (p) => p.switchNetwork(),
+    'another network without a word': (p) => p.switchNetwork(false),
+    'a tunnel': (p) => p.tunnel(9),
+    'a dead spot': (p) => {
+      p.network++;
+      p.tunnel(12);
+    },
+    'the server starts over': (p, w) => w.cloud.room(p.room.code).crash(),
+  })) {
+    const w = world();
+    const [ann, bob] = [w.phone('ann', { line: LINES.phone }), w.phone('bob', { line: LINES.phone })];
+    ann.pose = along(streetDrive(1, 30));
+    bob.pose = along(streetDrive(1, 30), 6);
+    const seen = changesOf(ann);
+    await w.together(ann, bob);
+    const got = { ann: [], bob: [] };
+    for (const p of [ann, bob]) p.room.on('test', (m, from) => got[p.id].push([m.n, from]));
+    let n = 0;
+    const talk = () => {
+      if (n >= 200) return;
+      n++;
+      ann.room.send({ part: 'test', type: 'x', n }, 'bob');
+      bob.room.send({ part: 'test', type: 'x', n }, 'ann');
+      w.time.setTimeout(talk, 100);
+    };
+    talk();
+    await w.run(5);
+    trouble(bob, w);
+    await w.run(3);
+    trouble(ann, w);
+    await w.run(60);
+    for (const [p, other] of [[ann, bob], [bob, ann]]) {
+      const numbers = got[p.id].map(([k]) => k);
+      const inOrder = numbers.every((k, i) => i === 0 || k > numbers[i - 1]) && got[p.id].every(([, from]) => from === other.id);
+      ok(inOrder, `${what}: ${p.id} got them twice or out of order`);
+      // When the server itself starts over, whatever was on its way at that moment may be lost, but nothing comes twice
+      ok(what === 'the server starts over' ? numbers.length > 150 : numbers.length === 200, `${what}: ${p.id} got ${numbers.length} of 200`);
+      same([p.room.state, p.names()], ['online', [other.id]], `${what}: ${p.id} at the end`);
+    }
+    ok(!seen.some((s) => /left/.test(s)), `${what}: Ann was told ${seen.join(', ')}`);
+  }
+});
+
+check('a phone in a pocket', async () => {
+  const w = world();
+  const [ann, bob] = [w.phone('ann'), w.phone('bob')];
+  ann.pose = along(streetDrive(1, 60));
+  bob.pose = along(streetDrive(1, 60), 8);
+  await w.together(ann, bob);
+  const seen = changesOf(ann);
+  const before = { ...ann.friend(bob).pose };
+  bob.hide();
+  await w.run(2);
+  same([ann.friend(bob).away, ann.friend(bob).lost], [true, false], 'Ann sees Bob');
+  const parked = { ...ann.friend(bob).pose };
+  ok(Math.hypot(parked.x - before.x, parked.z - before.z) < 6 && parked.speed === 0, `Bob's car went on for ${Math.hypot(parked.x - before.x, parked.z - before.z).toFixed(1)} m`);
+  // The system closes the connection after a while, and says nothing to anyone
+  await w.run(40);
+  bob.network++;
+  bob.skew -= 200; // and its clock stood still for a while
+  await w.run(5 * 60 - 42);
+  same(ann.names(), ['bob'], 'after five minutes');
+  bob.hide(false);
+  await w.run(4);
+  same([bob.room.state, bob.names(), bob.room.slot, ann.friend(bob).away, ann.friend(bob).lost], ['online', ['ann'], 1, false, false], 'back again');
+  ok(Math.abs(bob.room.now() - ann.room.now()) < 0.05, `their clocks are ${(bob.room.now() - ann.room.now()).toFixed(3)} s apart`);
+  same(seen, ['bob away', 'bob lost', 'bob back'].filter((s) => s !== 'bob lost' || seen.includes(s)), 'what Ann was told');
+
+  // Left in the pocket for good: the place is given up in the end
+  bob.hide();
+  await w.run(11 * 60);
+  same(ann.names(), [], 'after eleven minutes');
+  bob.hide(false);
+  await w.run(5);
+  same([bob.room.state, ann.names()], ['online', ['bob']], 'and still Bob gets back in by himself');
+});
+
+check('loading the page again', async () => {
+  const w = world();
+  const [ann, bob, cat] = [w.phone('ann'), w.phone('bob'), w.phone('cat')];
+  for (const p of [ann, bob, cat]) p.pose = standing();
+  const code = await w.together(ann, bob, cat);
+  const seen = changesOf(ann);
+  bob.close();
+  await w.run(25);
+  bob.load();
+  same(await w.until(bob.room.join(code)), 'joined', 'Bob again');
+  bob.play();
+  await w.run(1);
+  same([bob.room.slot, bob.names(), ann.names()], [1, ['ann', 'cat'], ['bob', 'cat']], 'in the same place');
+  same(seen.filter((s) => s !== 'bob away'), ['bob lost', 'bob back'], 'what Ann was told');
+  // The back button, and never again
+  cat.close();
+  await w.run(100);
+  same([ann.names(), seen.at(-1)], [['bob'], 'cat left'], 'Cat went back to another page');
+});
+
+check('the same player twice', async () => {
+  const w = world();
+  const ann = w.phone('ann');
+  const code = await w.together(ann, w.phone('bob'));
+  const seen = changesOf(ann);
+  const tablet = w.phone('ann');
+  same(await w.until(tablet.room.join(code)), 'joined', 'on the tablet');
+  tablet.play();
+  await w.run(20);
+  same([ann.room.state, seen.at(-1), tablet.room.state, tablet.room.slot], ['solo', 'solo (elsewhere)', 'online', 0], 'the newest one stays');
+});
+
+check('nobody at home', async () => {
+  const w = world();
+  const ann = w.phone('ann');
+  const code = await w.together(ann, w.phone('bob'));
+  const seen = changesOf(ann);
+  // The server cannot be reached for a while, and then for good
+  const ask = w.cloud.fetch;
+  w.cloud.fetch = async () => ({ status: 503 });
+  w.cloud.room(code).crash();
+  await w.run(60);
+  same([ann.room.state, ann.room.code, ann.room.others.size], ['lost', code, 1], 'still trying after a minute');
+  w.cloud.fetch = ask;
+  await w.run(12);
+  same([ann.room.state, ann.names()], ['online', ['bob']], 'and back when it is');
+  w.cloud.fetch = async () => ({ status: 503 });
+  w.cloud.room(code).crash();
+  await w.run(240);
+  same([ann.room.state, seen.at(-1)], ['solo', 'solo (unreachable)'], 'given up in the end');
+  same(await w.until(ann.room.create().then(() => 'made', (e) => e.why)), 'unreachable', 'a new room');
+  same(await w.until(ann.room.join(code)), 'unreachable', 'the old room');
+});
+
+check('the clock', async () => {
+  const w = world();
+  const phones = [
+    ['exact', {}],
+    ['a day slow', { skew: -86_400 }],
+    ['a year fast, and running fast', { skew: 31_536_000, drift: 0.0002 }],
+    ['running slow on a bad line', { drift: -0.0002, line: LINES.bad }],
+  ].map(([id, options]) => w.phone(id.replace(/\W/g, ''), { line: LINES.phone, ...options }));
+  for (const p of phones) p.pose = standing();
+  await w.together(...phones);
+  let worst = 0;
+  let steps = 0;
+  const last = new Map();
+  for (const p of phones) {
+    p.stop();
+    p.play(20);
+    p.onFrame = () => {
+      const now = p.room.now();
+      if (last.has(p) && now <= last.get(p)) steps++;
+      last.set(p, now);
+    };
+  }
+  for (let i = 0; i < 30; i++) {
+    await w.run(15);
+    for (const p of phones) worst = Math.max(worst, Math.abs(p.room.now() - w.time.now() / 1000));
+  }
+  ok(worst < 0.12, `off by up to ${(worst * 1000).toFixed(0)} ms`);
+  same(steps, 0, 'times it stood still or ran backward');
+});
+
+check('the sky is the same for everyone', async () => {
+  const w = world();
+  const [ann, bob, cat] = ['ann', 'bob', 'cat'].map((id) => w.phone(id));
+  const code = await w.together(ann, bob);
+  const heard = { ann: [], bob: [], cat: [] };
+  const listen = (p) => p.room.on('sky', (m, from) => from === null && heard[p.id].push([m.type, m.by, m.time, m.weather].filter(Boolean).join(' ')));
+  for (const p of [ann, bob, cat]) listen(p);
+  ann.room.send({ part: 'sky', type: 'hello', time: 'day', weather: 'clear' });
+  await w.run(1);
+  bob.room.send({ part: 'sky', type: 'hello', time: 'golden', weather: 'mist' });
+  await w.run(1);
+  same(heard, { ann: [], bob: ['now day clear'], cat: [] }, 'Bob gets what Ann has');
+  bob.room.send({ part: 'sky', type: 'pick', time: 'night', weather: 'rain' });
+  for (const wrong of [{ time: 'noon', weather: 'rain' }, { time: 'night' }, {}, { time: ['night'], weather: { a: 1 } }]) bob.room.send({ part: 'sky', type: 'pick', ...wrong });
+  await w.run(1);
+  same(heard, { ann: ['pick bob night rain'], bob: ['now day clear'], cat: [] }, 'Ann gets what Bob picked');
+  for (const p of [ann, bob]) {
+    p.room.leave();
+    p.stop();
+  }
+  await w.run(3 * 3600);
+  await w.until(cat.room.join(code));
+  cat.room.send({ part: 'sky', type: 'hello', time: 'day', weather: 'clear' });
+  await w.run(1);
+  same(heard.cat, ['now night rain'], 'Cat gets it three hours after they left');
+});
+
+check('emotes', async () => {
+  const w = world();
+  const [ann, bob, cat] = ['ann', 'bob', 'cat'].map((id) => w.phone(id));
+  await w.together(ann, bob, cat);
+  const heard = [];
+  for (const p of [bob, cat]) p.room.on('emote', (m, from) => heard.push(`${p.id}: ${m.by} ${m.id}${from ?? ''}`));
+  ann.room.send({ part: 'emote', type: 'say', id: 'hey' });
+  for (const id of ['nope', '', null, { a: 1 }, 'constructor']) ann.room.send({ part: 'emote', type: 'say', id });
+  await w.run(1);
+  same(heard.splice(0).sort(), ['bob: ann hey', 'cat: ann hey'], 'everybody else hears it');
+  for (let i = 0; i < 50; i++) ann.room.send({ part: 'emote', type: 'say', id: 'haha' });
+  await w.run(1);
+  ok(heard.length <= 6, `${heard.length / 2} emotes in a second`);
+  await w.run(10);
+  heard.length = 0;
+  ann.room.send({ part: 'emote', type: 'say', id: 'gg' });
+  await w.run(1);
+  same(heard.length, 2, 'and again after a while');
+});
+
+/** Anything somebody might send who means no good. */
+const nonsense = [null, undefined, true, 0, -1, 1e308, NaN, '', 'x', '\u0000', '<img src=x onerror=alert(1)>', 'x'.repeat(500), [], [[]], {}, { a: { b: [] } }, { toString: 1 }, { __proto__: null }, ['c'], ['f', 1, 2, 3], { length: 5 }];
+const pick = (list) => list[Math.floor(random() * list.length)];
+
+check('hostile messages of every kind', async () => {
+  const w = world();
+  const [ann, bob] = [w.phone('ann'), w.phone('bob')];
+  ann.pose = standing();
+  bob.pose = standing(5);
+  const code = await w.together(ann, bob);
+  let heard = 0;
+  for (const p of [ann, bob]) for (const part of ['sky', 'emote', 'match', 'ride', 'test']) p.room.on(part, () => heard++);
+  const parts = ['sky', 'emote', 'match', 'ride', 'test', '__proto__', 'constructor', ''];
+  const forms = [
+    () => pick(nonsense),
+    () => ({ t: pick(['p', 'c', 'm', 'k', 'z', 'hi', 'bye2', 'got', 'in', 'l', '', 'constructor']), ...Object.fromEntries(['at', 'p', 'card', 'n', 'm', 'to', 'got', 'z', 'id', 'now'].map((k) => [k, pick(nonsense)])) }),
+    () => ({ t: 'p', at: pick([1, w.time.now() / 1000, w.time.now(), -5]), p: [pick(['c', 'f', 't', 'r', 'x']), ...Array.from({ length: Math.floor(random() * 23) }, () => pick(nonsense))], got: pick(nonsense) }),
+    () => ({ t: 'c', card: { id: pick(['mallory', 'ann', 5]), name: pick(nonsense), look: pick([{ person: pick(nonsense), shirt: pick(nonsense) }, null]), vehicle: { car: pick(nonsense), paint: pick(nonsense), street: pick(nonsense) }, park: pick(nonsense) } }),
+    () => ({ t: 'm', n: pick([undefined, 1, 2, 1e15, ...nonsense]), to: pick([undefined, 'ann', 'bob', 'mallory', 'nobody', '__proto__', 5]), m: { part: pick(parts), type: pick(['say', 'pick', 'hello', 'play', '', 5]), id: pick(['hey', ...nonsense]), time: pick(['day', ...nonsense]), event: pick(nonsense) } }),
+    () => ({ t: 'z', z: pick([true, false, ...nonsense]) }),
+    () => ({ t: 'k', at: pick(nonsense), got: pick([1e9, ...nonsense]) }),
+  ];
+  let closed = 0;
+  for (let round = 0; round < 40; round++) {
+    const mallory = new Stranger(w, `mallory${round % 3}`);
+    await mallory.connect(code);
+    if (round % 4) mallory.hi({ page: pick(nonsense), got: pick(nonsense) });
+    for (let i = 0; i < 60; i++) {
+      // Whatever cannot be read at all ends the connection, so half of them stay clear of that
+      const msg = pick(round % 2 ? forms : forms.slice(1))();
+      mallory.say(round % 2 && random() < 0.05 ? '{"t":' : (JSON.stringify(msg) ?? 'undefined'));
+      if (i % 20 === 0) await w.run(1);
+    }
+    await w.run(1);
+    if (mallory.closed !== null) closed++;
+  }
+  ok(closed > 10, `only ${closed} of 40 were shown out`);
+  ok(heard > 0, 'nothing got through at all, so this shows nothing');
+  same([...ann.errors, ...bob.errors], [], 'errors in the games of the others');
+  same([ann.room.state, bob.room.state], ['online', 'online'], 'the others');
+  ok(ann.friend(bob).pose.x === 5 && !ann.friend(bob).away, `Ann sees Bob at ${JSON.stringify(ann.friend(bob).pose)}`);
+  // Longer than anything the game says
+  const big = await new Stranger(w, 'big').connect(code);
+  big.say('x'.repeat(100_000));
+  await w.run(1);
+  same(big.closed, N.CLOSED.unreadable, 'a message of 100 kB');
+});
+
+check('floods', async () => {
+  const w = world();
+  const [ann, bob] = [w.phone('ann'), w.phone('bob')];
+  for (const p of [ann, bob]) p.pose = standing();
+  const code = await w.together(ann, bob);
+  let got = 0;
+  ann.room.on('test', () => got++);
+  const loud = await new Stranger(w, 'loud').connect(code);
+  loud.hi();
+  await w.run(1);
+  for (let i = 0; i < 2000; i++) loud.say({ t: 'm', n: i + 1, m: { part: 'test', type: 'x' }, to: 'ann' });
+  await w.run(1);
+  ok(got <= 200, `${got} of 2000 got through`);
+  same(loud.closed, N.CLOSED.tooMuch, 'the flood was cut off');
+  // Many who say nothing do not keep friends out
+  const silent = [];
+  for (let i = 0; i < 30; i++) silent.push(await new Stranger(w, `s${i}`).connect(code));
+  same(await w.until(w.phone('cat').room.join(code)), 'joined', 'a friend while others knock');
+  ok(w.cloud.room(code).sockets.size < 12, `${w.cloud.room(code).sockets.size} connections`);
+  const rude = await new Stranger(w, 'rude').connect(code);
+  for (let i = 0; i < 10; i++) rude.say({ t: 'p', at: 1, p: [] });
+  await w.run(1);
+  same(rude.closed, N.CLOSED.tooMuch, 'talking before saying who they are');
+  // One visitor cannot use up the day by opening rooms
+  let opened = 0;
+  for (let i = 0; i < 100; i++) opened += (await new Stranger(w, 'greedy').connect(`ABC${'DEFGHJKMNPQ'[i % 11]}${'RSTUVWXYZ'[i % 9]}`, true)).status === 101;
+  ok(opened <= 20, `one visitor opened ${opened} rooms at once`);
+  const sly = await new Stranger(w, 'sly').connect('QQQQQ');
+  sly.hi({ make: true });
+  await w.run(1);
+  same(sly.last('no')?.why, 'missing', 'opening one without asking for it');
+  same([ann.room.state, ann.errors], ['online', []], 'Ann');
+});
+
+check('the room sleeps when nothing happens', async () => {
+  const w = world();
+  const [ann, bob] = [w.phone('ann'), w.phone('bob')];
+  ann.pose = along(streetDrive(1, 30));
+  bob.pose = along(streetDrive(1, 30), 6);
+  const code = await w.together(ann, bob);
+  const room = w.cloud.room(code);
+  await w.run(30);
+  const { busy, timers } = w.cloud.used;
+  await w.run(120);
+  same([w.cloud.used.busy - busy, w.cloud.used.timers - timers], [0, 0], 'driving around needs no timer');
+  // Alone in the room, somebody says nothing at all for a while, and the connection lives on through the sleep
+  bob.room.leave();
+  await w.run(5);
+  const sent = w.sent.get('ann');
+  const woken = room.woken;
+  await w.run(600);
+  ok(w.sent.get('ann') - sent <= 15, `Ann alone sent ${w.sent.get('ann') - sent} messages in ten minutes`);
+  ok(room.woken > woken, 'the room never slept');
+  same(await w.until(bob.room.join(code)), 'joined', 'Bob comes back');
+  await w.run(1);
+  same([ann.names(), bob.names(), bob.friend(ann).slot], [['bob'], ['ann'], 0], 'they see each other');
+  ok(bob.friend(ann).pose !== null, 'Bob does not see where Ann is');
+
+  // Everyone locks their phone, and nothing runs all night
+  for (const p of [ann, bob]) p.hide();
+  await w.run(15 * 60);
+  const before = { ...w.cloud.used };
+  await w.run(9 * 3600);
+  const { requests, messages, rowsWritten } = w.cloud.used;
+  same([w.cloud.used.busy - before.busy, messages - before.messages, requests - before.requests, rowsWritten - before.rowsWritten], [0, 0, 0, 0], 'over night');
+  for (const p of [ann, bob]) p.hide(false);
+  await w.run(5);
+  same([ann.room.state, ann.names(), bob.names()], ['online', ['bob'], ['ann']], 'in the morning');
+});
+
+check('what the room knows survives a sleep', async () => {
+  const w = world();
+  const [ann, bob] = [w.phone('ann'), w.phone('bob')];
+  for (const p of [ann, bob]) p.pose = standing();
+  const code = await w.together(ann, bob);
+  const room = w.cloud.room(code);
+  const heard = [];
+  bob.room.on('test', (m) => heard.push(m.n));
+  bob.room.on('sky', (m) => heard.push(m.time));
+  ann.room.send({ part: 'sky', type: 'hello', time: 'night', weather: 'clear' });
+  ann.change({ name: 'Annie' });
+  await w.run(5);
+  // Bob's phone is locked and his connection open. Ann is there, but says nothing for long
+  bob.hide();
+  ann.stop();
+  await w.run(20);
+  const woken = room.woken;
+  await w.run(40);
+  for (let n = 1; n <= 3; n++) {
+    ann.room.send({ part: 'test', type: 'x', n }, 'bob');
+    await w.run(15);
+  }
+  ok(room.woken >= woken + 3, `the room slept ${room.woken - woken} times`);
+  same(heard, [1, 2, 3], 'letters after a sleep');
+  bob.network++; // gone while the room sleeps
+  ann.room.send({ part: 'test', type: 'x', n: 4 }, 'bob');
+  await w.run(30);
+  bob.hide(false);
+  ann.play();
+  await w.run(5);
+  bob.room.send({ part: 'sky', type: 'hello', time: 'day', weather: 'mist' });
+  await w.run(1);
+  same(heard, [1, 2, 3, 4, 'night'], 'a letter that waited, and the sky');
+  same([bob.friend(ann).card.name, bob.room.slot, bob.friend(ann).slot], ['Annie', 1, 0], 'names and places');
+  // A save from another version must not make the room unusable for ever
+  room.storage.set('room', '{"members":[{"card":null}],"parts":{},"emptyAt":0}');
+  room.crash();
+  await w.run(10);
+  same([ann.room.state, ann.names(), ann.room.code], ['online', ['bob'], code], 'after a save nobody can read');
+});
+
+check('a room stays good for a day', async () => {
+  const w = world();
+  const [ann, cat, bob] = [w.phone('ann'), w.phone('cat'), w.phone('bob')];
+  const code = await w.together(ann, cat);
+  const room = w.cloud.room(code);
+  ann.room.leave();
+  ann.stop();
+  await w.run(5);
+  // The other phone runs out of battery, and the connection only breaks hours later
+  cat.die();
+  await w.run(3600);
+  for (const socket of room.sockets) socket.visitor.close(1006);
+  await w.run(22 * 3600);
+  same(await w.until(bob.room.join(code)), 'joined', 'after 23 hours');
+  same(bob.names(), [], 'nobody is left in it');
+  bob.room.leave();
+  await w.run(23.5 * 3600);
+  same(await w.until(bob.room.join(code)), 'joined', 'the day starts again with every visit');
+  bob.room.leave();
+  await w.run(24.5 * 3600);
+  same([room.storage.size, room.alarmAt], [0, null], 'what is left of it after a day');
+  same(await w.until(bob.room.join(code)), 'missing', 'after more than a day');
+});
+
+check('the referee of a game', () => {
+  let time = 1000;
+  const log = [];
+  let score = 0;
+  let deadline = false;
+  const part = (services) => ({
+    part: 'match',
+    joined: (id) => log.push(`${id} joined`),
+    left: (id) => log.push(`${id} left, ${[...services.players().keys()].join('+') || 'nobody'} there`),
+    hear: (from, m) => {
+      score += m.points ?? 0;
+      services.sendAll({ part: 'match', type: 'score', score });
+    },
+    tick: () => log.push('tick'),
+    busy: () => deadline,
+    save: () => ({ score }),
+    restore: (saved) => (score = saved.score),
+  });
+  const visitor = (hub, id, page = 'p1', got = 0, whose) => {
+    const v = { got: [], closed: null };
+    v.ear = hub.connect({ send: (t) => v.got.push(JSON.parse(t)), close: (c) => (v.closed = c) }, whose);
+    v.say = (m) => v.ear.hear(JSON.stringify(m));
+    if (!whose) v.say({ t: 'hi', v: N.PROTOCOL, key: `${id}${'k'.repeat(20)}`, card: { id, name: id, look: { person: 'hooper' }, vehicle: { car: 'camry' } }, make: id === 'ann', page, got });
+    return v;
+  };
+  let hub = new N.Hub(() => time, [part]);
+  const ann = visitor(hub, 'ann');
+  let bob = visitor(hub, 'bob');
+  same(log.splice(0), ['ann joined', 'bob joined'], 'both come');
+  hub.tick();
+  same([log.splice(0), hub.busy], [[], false], 'nothing to wait for');
+  deadline = true;
+  hub.tick();
+  same([log.splice(0), hub.busy], [['tick'], true], 'a deadline');
+  deadline = false;
+  bob.say({ t: 'm', n: 1, m: { part: 'match', type: 'point', points: 2 } });
+  bob.say({ t: 'm', n: 1, m: { part: 'match', type: 'point', points: 2 } });
+  same([score, ann.got.at(-1).m.score], [2, 2], 'a point that comes twice counts once');
+  // Bob loses the connection: his game waits 25 seconds, and his place longer
+  bob.ear.closed(1006);
+  time += 20;
+  hub.tick();
+  ann.say({ t: 'k', at: 1 });
+  same(log.splice(0), [], 'after 20 seconds');
+  bob = visitor(hub, 'bob', 'p1', bob.got.filter((m) => m.t === 'm').at(-1).n);
+  same([log.splice(0), bob.got[0].fresh, bob.got[0].got, bob.got.length], [[], false, 1, 1], 'Bob goes on where he was');
+  bob.ear.closed(1006);
+  time += 26;
+  ann.say({ t: 'k', at: 1 });
+  hub.tick();
+  same([log.splice(0), hub.size], [['bob left, ann there'], 2], 'after 26 seconds');
+  bob = visitor(hub, 'bob');
+  same([log.splice(0), bob.got[0].fresh, bob.got[0].slot], [['bob joined'], false, 1], 'Bob is late for the game, but still himself');
+  bob = visitor(hub, 'bob', 'p2');
+  same([log.splice(0), bob.got[0].fresh, bob.got[0].got], [['bob left, ann there', 'bob joined'], true, 0], 'Bob loaded the page again');
+  // The server forgets the room and gets it back
+  const saved = JSON.parse(JSON.stringify(hub.save()));
+  same(saved.parts, { match: { score: 2 } }, 'what is written down');
+  score = 0;
+  hub = new N.Hub(() => time, [part], saved);
+  same([score, log.splice(0)], [2, []], 'the referee knows the score again');
+  const annAgain = visitor(hub, 'ann', 'p1', 0, 'ann');
+  hub.tick();
+  time += 26;
+  annAgain.say({ t: 'k', at: 1 });
+  hub.tick();
+  same(log.splice(0), ['bob left, ann there'], 'whose connection did not last through it');
+  same(hub.due, time - 26 + 150, 'when his place is given up');
+  // Loud and wrong things in the referee's own ear are its own business, but they must not reach the server
+  same(typeof hub.save(), 'object', 'still there');
+});
+
+/** Compares what one phone draws of another with what really happened. */
+async function lookAt(poses, line, seconds) {
+  const w = world();
+  const [ann, bob] = [w.phone('ann', { line }), w.phone('bob', { line, skew: 400 })];
+  ann.pose = along(poses);
+  const first = poses[0];
+  bob.pose = (t) => ({ ...standing(), x: (ann.at ?? first).x + 12, z: (ann.at ?? first).z, t });
+  const track = [];
+  ann.onFrame = (t) => {
+    ann.at = ann.pose(t);
+    track.push({ at: ann.room.now(), pose: ann.at });
+  };
+  await w.together(ann, bob);
+  for (const p of [ann, bob]) {
+    p.stop();
+    p.play(60);
+  }
+  await w.run(4);
+  const r = { off: [], turned: [], behind: [], backward: 0, stuck: 0 };
+  let last = null;
+  let k = 0;
+  const friend = bob.friend(ann);
+  bob.onFrame = () => {
+    const at = friend.shownAt;
+    while (k < track.length - 2 && track[k + 1].at <= at) k++;
+    const [a, b] = [track[k], track[k + 1]];
+    if (!b || a.at > at || b.at < at || Math.hypot(b.pose.x - a.pose.x, b.pose.z - a.pose.z) > 3) return (last = null);
+    const u = (at - a.at) / (b.at - a.at);
+    const real = { x: a.pose.x + (b.pose.x - a.pose.x) * u, z: a.pose.z + (b.pose.z - a.pose.z) * u };
+    const drawn = friend.pose;
+    r.off.push(Math.hypot(drawn.x - real.x, drawn.z - real.z));
+    r.turned.push(Math.abs(wrapAngle(drawn.heading - a.pose.heading)));
+    r.behind.push(bob.room.now() - at);
+    if (last) {
+      const [rx, rz] = [real.x - last.real.x, real.z - last.real.z];
+      const step = Math.hypot(rx, rz);
+      const drawnStep = step > 0.01 ? ((drawn.x - last.x) * rx + (drawn.z - last.z) * rz) / step : 0;
+      if (step > 0.02 && drawnStep < -0.006) r.backward++;
+      if (step > 0.06 && drawnStep < step * 0.25) r.stuck++;
+    }
+    last = { x: drawn.x, z: drawn.z, real };
+  };
+  const before = w.sent.get('ann');
+  await w.run(seconds);
+  const at = (list, part) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * part))];
+  const mean = (list) => list.reduce((n, x) => n + x, 0) / list.length;
+  return {
+    'messages/s': +((w.sent.get('ann') - before) / seconds).toFixed(2),
+    'behind ms': Math.round(mean(r.behind) * 1000),
+    'off by cm': +(mean(r.off) * 100).toFixed(1),
+    '99% within cm': Math.round(at(r.off, 0.99) * 100),
+    '99% turned within °': +(at(r.turned, 0.99) * 57.3).toFixed(1),
+    'backward frames': r.backward,
+    'stuck frames': r.stuck,
+    frames: r.off.length,
+  };
+}
+
+check('friends move smoothly', async () => {
+  const table = {};
+  const street = streetDrive(1, 90);
+  const looks = [
+    ['a street, good line', street, LINES.good, { off: 8, most: 30, frames: 0 }],
+    ['a street, on cellular', street, LINES.phone, { off: 9, most: 60, frames: 0 }],
+    ['a street, bad line', street, LINES.bad, { off: 18, most: 150, frames: 0.002 }],
+    ['fooling around, on cellular', wildDrive(60), LINES.phone, { off: 14, most: 200, frames: 0.003 }],
+    ['walking, on cellular', footWork(60, false), LINES.phone, { off: 6, most: 90, frames: 0.01 }],
+    ['at the hoop, good line', footWork(60, true), LINES.good, { off: 7, most: 40, frames: 0.02 }],
+    ['at the hoop, on cellular', footWork(60, true), LINES.phone, { off: 12, most: 220, frames: 0.03 }],
+  ];
+  for (const [what, poses, line, limit] of looks) {
+    const r = await lookAt(poses, line, poses.length * DT - 10);
+    table[what] = r;
+    ok(r.frames > 1000, `${what}: only ${r.frames} frames to look at`);
+    ok(r['off by cm'] <= limit.off, `${what}: off by ${r['off by cm']} cm, at most ${limit.off}`);
+    ok(r['99% within cm'] <= limit.most, `${what}: 99% within ${r['99% within cm']} cm, at most ${limit.most}`);
+    ok(r['backward frames'] + r['stuck frames'] <= limit.frames * r.frames, `${what}: ${r['backward frames']} frames backward and ${r['stuck frames']} stuck`);
+  }
+  console.table(table);
+});
+
+check('when messages stop', async () => {
+  const w = world();
+  const [ann, bob] = [w.phone('ann'), w.phone('bob')];
+  let t0 = null;
+  ann.pose = (t) => ({ ...standing(), kind: 'car', x: (t0 ??= t, t - t0) * 14, heading: Math.PI / 2, speed: 14, steer: 0, pitch: 0, roll: 0, braking: false, drifting: false, boosting: false, siren: false });
+  bob.pose = standing();
+  await w.together(ann, bob);
+  await w.run(5);
+  const friend = bob.friend(ann);
+  const from = friend.pose.x;
+  same(friend.silence, 0, 'silence while all is well');
+  ann.network++;
+  ann.stop();
+  let last = friend.pose.x;
+  let backward = false;
+  bob.onFrame = () => {
+    backward ||= friend.pose.x < last - 1e-6;
+    last = friend.pose.x;
+  };
+  await w.run(6);
+  ok(!backward && friend.pose.speed < 0.1 && last - from < 14 * 4, `rolled ${Math.round(last - from)} m and still does ${friend.pose.speed.toFixed(1)} m/s`);
+  ok(friend.silence > 2 && friend.silence < 6, `silence is ${friend.silence.toFixed(1)}`);
+  await w.run(25);
+  same([friend.lost, bob.names()], [true, ['ann']], 'the room noticed');
+  // Somebody who was in the middle of a jump comes down
+  const cat = w.phone('cat');
+  cat.pose = { ...standing(4), jump: 0.8 };
+  await w.until(cat.room.join(bob.room.code));
+  cat.play();
+  await w.run(1);
+  ok(bob.friend(cat).pose.jump > 0.7, 'Cat is in the air');
+  cat.network++;
+  cat.stop();
+  await w.run(3);
+  ok(bob.friend(cat).pose.jump < 0.05, `Cat hangs in the air at ${bob.friend(cat).pose.jump}`);
+});
+
+check('moved somewhere else', async () => {
+  const w = world();
+  const [ann, bob] = [w.phone('ann'), w.phone('bob')];
+  ann.pose = (t) => ({ ...standing(t > 6 ? 400 : 0), kind: 'car', steer: 0, pitch: 0, roll: 0, braking: false, drifting: false, boosting: false, siren: false });
+  bob.pose = standing(3);
+  await w.together(ann, bob);
+  const seen = new Set();
+  bob.onFrame = () => seen.add(Math.round(bob.friend(ann).pose.x / 10) * 10);
+  await w.run(10);
+  same([...seen], [0, 400], 'where Ann was drawn');
+});
+
+check('riding along', async () => {
+  const w = world();
+  const [ann, bob] = [w.phone('ann'), w.phone('bob')];
+  ann.pose = along(streetDrive(3, 60));
+  bob.pose = { kind: 'passenger', driver: 'ann', seat: 1 };
+  await w.together(ann, bob);
+  const before = w.sent.get('bob');
+  await w.run(60);
+  same(ann.friend(bob).pose, { kind: 'passenger', driver: 'ann', seat: 1 }, 'Ann sees Bob');
+  ok(w.sent.get('bob') - before <= 12, `a passenger sent ${w.sent.get('bob') - before} messages in a minute`);
+});
+
+/** Messages an hour, for friends who do the same thing all the time. */
+async function anHour(friends, doing) {
+  const w = world();
+  const phones = Array.from({ length: friends }, (_, i) => w.phone(`p${i}`, { line: LINES.phone }));
+  phones.forEach((p, i) => (p.pose = doing(i)));
+  await w.together(...phones);
+  const before = { ...w.cloud.used };
+  const seconds = 60;
+  await w.run(seconds);
+  const used = w.cloud.used;
+  return { messages: ((used.messages - before.messages) * 3600) / seconds, rows: ((used.rowsWritten - before.rowsWritten) * 3600) / seconds, busy: ((used.busy - before.busy) * 3600) / seconds };
+}
+
+check('what an hour costs', async () => {
+  const together = streetDrive(1, 120);
+  const apart = Array.from({ length: 6 }, (_, i) => streetDrive(i + 2, 120));
+  const hoops = Array.from({ length: 6 }, () => footWork(120, true));
+  const ways = {
+    'driving in a row': [0.35, (i) => (t) => along(together, i * 3)(Math.max(0, t + 5 - i * 1.5))],
+    'each their own way': [0.35, (i) => along(apart[i])],
+    'at the courts': [0.15, (i) => along(hoops[i], i * 5)],
+    'standing around': [0.15, (i) => standing(i * 2)],
+  };
+  const table = {};
+  for (const friends of [2, 4, 6]) {
+    let sum = 0;
+    const row = {};
+    for (const [what, [share, doing]] of Object.entries(ways)) {
+      const { messages, rows, busy } = await anHour(friends, doing);
+      row[what] = Math.round(messages / 100) * 100;
+      sum += messages * share;
+      ok(rows < 400, `${what}: ${rows} rows written an hour`);
+      ok(busy < 200, `${what}: kept in memory for ${busy} s an hour`);
+    }
+    row['a mixed hour'] = Math.round(sum / 100) * 100;
+    row['hours a day, 20 messages as 1 request'] = Math.round((100_000 * 20) / sum);
+    row['hours a day, if each counted'] = +(100_000 / sum).toFixed(1);
+    table[`${friends} friends`] = row;
+    ok(sum < friends * 6000, `${friends} friends send ${Math.round(sum)} messages an hour`);
+  }
+  console.table(table);
+});
+
+for (const [title, run] of checks) {
+  if (only && !title.includes(only)) continue;
+  name = title;
+  startOver();
+  const start = performance.now();
+  const before = failed.length;
+  try {
+    await run();
+  } catch (error) {
+    failed.push(`${name}: ${error.stack}`);
+  }
+  for (const w of worlds.splice(0)) for (const error of w.cloud.errors) failed.push(`${name}: the server threw ${error?.stack ?? error}`);
+  console.log(`${failed.length > before ? 'FAILED' : 'ok    '}  ${title}  (${((performance.now() - start) / 1000).toFixed(1)} s)`);
+}
+for (const f of failed) console.error(`FAILED  ${f}`);
+console.log(failed.length ? 'verify:rooms FAILED' : 'verify:rooms PASSED');
+if (failed.length) process.exitCode = 1;

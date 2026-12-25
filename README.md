@@ -21,6 +21,8 @@ A 100% free, zero-API-call 3D coastal driving game set in **Revere, Massachusett
 - **Garage:** vehicles are bought with money from rides, and nothing else unlocks them. The button at the top, the money on screen or the phone opens it. Swipe, tap or use the arrow keys to look at every vehicle, try any color for free, and buy or drive the one on show. What there is to buy, for how much, is one list: `src/data/vehicles.ts` (prices, seats, fares) with `src/data/paints.ts` for the colors. Graphics, camera, radio, weather and the rest are under Settings on the phone.
 - **GPS:** tap the small map (or press `N`), search for a place, a street or a corner such as "Broadway and Revere" (or tap the map), and press Start, or use Drive in the Jump list. A blue line shows the way on the road and the small map, the banner shows the next turn, and a wrong turn finds a new way. **Autopilot** (the button at the bottom, or `P`) drives there itself: it keeps to its lane, waits at red lights, stops at stop signs, keeps its distance and parks at the end. Steer or brake to take over, hold the gas to hurry. With the GPS on, holding the wheel toward the turn it asks for takes exactly that street. Directions are in `src/game/gpsGuide.ts`.
 
+- **Friends:** open the phone (the button at the bottom, or `Tab`), then **Friends**. Start a room and share the link, or type a friend's code. Up to six drive around the same Revere, each on their own. The speech bubble (or `Y`) says something quick. Rooms need a small free server: [`server/README.md`](server/README.md) has the button that sets it up, and how it all works.
+
 ## Checks
 GitHub runs these on every push (`.github/workflows/checks.yml`):
 - `npx tsc --noEmit`, `npm run verify:city`, `npm run verify:driving`, `npm run verify:streets` and the build.
@@ -30,6 +32,7 @@ GitHub runs these on every push (`.github/workflows/checks.yml`):
 - `npm run verify:autopilot`: lets the autopilot drive about 140 trips among traffic, lights and stop signs, a third of them in or out of a parking lot (`--all` for over 400, `--lots` for only those).
 - `npm run verify:money`: the Garage's list, every way to buy and paint, double taps, damaged saves, and that money and vehicles never come from nowhere.
 - `npm run verify:saves`: reads whole, old, damaged and made-up saves, sends them through the link that moves them to another device, and checks names, money and where a player starts.
+- `npm run verify:rooms`: friends in a room, on phones that lose their connection, change networks, sleep or reload, against the room server itself. It measures how smoothly friends move, and how many messages an hour of play takes. After changing `src/net/` or `server/`, run `npm run build:rooms` first.
 - `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the Garage, the race, the train, night) and fails on any script or shader error. A second job does the same in Safari's engine, which every browser on an iPhone uses.
 
 Slower ones run when the commit message asks:

@@ -219,6 +219,11 @@ export function mountGps(deps: {
     line.update(guide, car.y);
   };
 
+  const putMarker = (g: GpsGuide) => {
+    const end = g.route!.points[g.route!.points.length - 1];
+    marker.position.set(end[0], getTerrainHeight(end[0], end[1]), end[1]);
+  };
+
   const setOff = (place: GpsPlace, hush = false): boolean => {
     const g = ready();
     quiet = hush;
@@ -227,8 +232,7 @@ export function mountGps(deps: {
       if (!quiet) showToast(`No way to ${place.name} from here`, 2.2);
       return false;
     }
-    const end = g.route!.points[g.route!.points.length - 1];
-    marker.position.set(end[0], getTerrainHeight(end[0], end[1]), end[1]);
+    putMarker(g);
     marker.visible = !quiet;
     shownTurn = '';
     if (!quiet) showToast(`${place.name}: ${sayDistance(g.route!.length)}. Follow the blue line.`, 2.6);
@@ -379,6 +383,10 @@ export function mountGps(deps: {
     },
     /** Where the GPS is going. */
     place: (): GpsPlace | null => guide?.place ?? null,
+    /** The place it is going to is somewhere else now, such as a friend who drives on. */
+    placeMoved: (x: number, z: number): void => {
+      if (guide?.place && guide.start({ ...guide.place, x, z }, car.x, car.z, car.heading)) putMarker(guide);
+    },
     /** The autopilot is driving. */
     onAutopilot: (): boolean => pilot !== null,
     /** Hears each arrival. Returns a function that stops it. */

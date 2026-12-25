@@ -137,9 +137,9 @@ export type EmoteId = (typeof EMOTES)[number]['id'];
 export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 export const CODE_LENGTH = 5;
 
-/** A room code as typed or pasted, tidied up. Null when it cannot be one. */
+/** A room code as typed, or from a pasted link, tidied up. Null when it cannot be one. */
 export function readCode(text: string): string | null {
-  const code = text.toUpperCase().replace(/[^A-Z]/g, '');
+  const code = (/[?&]room=([^&#\s]*)/i.exec(text)?.[1] ?? text).toUpperCase().replace(/[^A-Z]/g, '');
   return code.length === CODE_LENGTH && [...code].every((c) => CODE_LETTERS.includes(c)) ? code : null;
 }
 
