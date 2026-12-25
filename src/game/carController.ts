@@ -286,7 +286,7 @@ export class CarController {
 
   // Drift smoke & fading rubber skid mark pools
   private smokeGroup = new THREE.Group();
-  private smokePool: { mesh: THREE.Mesh; life: number; vx: number; vy: number; vz: number }[] = [];
+  private smokePool: { mesh: THREE.Sprite; size: number; life: number; vx: number; vy: number; vz: number }[] = [];
   private smokeTimer = 0;
 
   private skidGroup = new THREE.Group();
@@ -418,18 +418,12 @@ export class CarController {
   }
 
   private initSmokePool(): void {
-    const geom = new THREE.SphereGeometry(0.45, 7, 7);
+    const map = createRadialGradientTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0.5)', 'rgba(255,255,255,0)');
     for (let i = 0; i < 40; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xe2e8f0,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(geom, mat);
+      const mesh = new THREE.Sprite(new THREE.SpriteMaterial({ map, opacity: 0, depthWrite: false }));
       mesh.visible = false;
       this.smokeGroup.add(mesh);
-      this.smokePool.push({ mesh, life: 0, vx: 0, vy: 0, vz: 0 });
+      this.smokePool.push({ mesh, size: 1, life: 0, vx: 0, vy: 0, vz: 0 });
     }
   }
 
@@ -1270,12 +1264,11 @@ export class CarController {
         const sx = this.x - fwdX * backDist + rightX * side;
         const sz = this.z - fwdZ * backDist + rightZ * side;
         slot.mesh.position.set(sx, getHeightNear(sx, sz, this.y) + 0.32, sz);
-        slot.mesh.scale.setScalar(isMoto ? 0.45 : 0.65);
+        slot.size = isMoto ? 0.6 : 1.2;
         slot.vx = (Math.random() - 0.5) * 1.3;
         slot.vy = 1.2 + Math.random() * 0.8;
         slot.vz = (Math.random() - 0.5) * 1.3;
-        const mat = slot.mesh.material as THREE.MeshBasicMaterial;
-        mat.color.setHex(this.isBoosting ? 0xfdba74 : 0xe2e8f0);
+        slot.mesh.material.color.setHex(this.isBoosting ? 0xfdba74 : 0xe2e8f0);
       }
     }
 
@@ -1293,6 +1286,7 @@ export class CarController {
         slot.mesh.position.set(kx, getHeightNear(kx, kz, this.y) + 0.165, kz);
         slot.mesh.rotation.order = 'YXZ';
         slot.mesh.rotation.set(this.slopePitch, -this.heading, -this.slopeRoll);
+        slot.mesh.scale.x = isMoto ? 0.5 : 1; // as wide as the tire
         (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.66;
       }
     }
@@ -1308,8 +1302,8 @@ export class CarController {
       p.mesh.position.y += p.vy * dt;
       p.mesh.position.z += p.vz * dt;
       const s = 1 + (0.58 - p.life) * 2.5;
-      p.mesh.scale.setScalar(s);
-      (p.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(0.42, p.life * 0.82);
+      p.mesh.scale.setScalar(s * p.size);
+      p.mesh.material.opacity = Math.min(0.42, p.life * 0.82);
     }
 
     for (const sk of this.skidPool) {

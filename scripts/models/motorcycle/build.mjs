@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { compact, piecesOf, png, readDraco, writeGLB } from './glb.mjs';
-import { brakeDiscs, fenderScrews, numberPlate, passengerSeat, rimSeals } from './newParts.mjs';
+import { brakeDiscs, fenderScrews, headlamps, numberPlate, passengerSeat, rimSeals } from './newParts.mjs';
 import { FRONT, HEAD, RAKE, REAR, SURFACES, groupOf, intoPlace, lookOf, report, seeThrough } from './pieces.mjs';
 import { directions, makeRayTester } from './rays.mjs';
 import { cornersOf, count, crisp, each3, facing } from './shapes.mjs';
@@ -139,7 +139,7 @@ function moveOnSheet(piece) {
 pieces = pieces.map((p) => (p.look === 'decal' ? lift(moveOnSheet(p), 0.0007) : p.look === 'amber' ? lift(p, 0.0004) : p));
 
 const tailAt = (x, z) => 1.2 - surface(x, 1.2, z, 0, -1, 0, 0.4, false);
-pieces.push(passengerSeat(tailAt), ...numberPlate(sheet.plate), ...rimSeals(), ...fenderScrews(), ...brakeDiscs());
+pieces.push(passengerSeat(tailAt), ...numberPlate(sheet.plate), ...rimSeals(), ...headlamps(), ...fenderScrews(), ...brakeDiscs());
 report('with new parts', pieces);
 
 // ---- Soft shadows in the corners, kept as a shade per point ----

@@ -1,4 +1,4 @@
-/** What the source model does not have: a seat for a passenger, a number plate, and brake discs with clean holes. */
+/** What the source model does not have: a passenger's seat, a number plate, round lamps, and discs with clean holes. */
 import { ShapeUtils, Vector2 } from 'three';
 import { FRONT, REAR } from './pieces.mjs';
 import { crisp, gridOf } from './shapes.mjs';
@@ -50,6 +50,17 @@ export function rimSeals() {
       return [x, y + Math.cos(angle) * r, z + Math.sin(angle) * r];
     }, { id: `seal ${group} ${x}`, group, look: 'matte', closed: true });
   return [-1, 1].flatMap((side) => [ring('wheel_f', FRONT, side * 0.0475, 0.219, 0.241), ring('wheel_r', REAR, side * 0.0795, 0.222, 0.247)]);
+}
+
+/** A round lamp in each half of the headlight, like a lens with the light behind it. */
+export function headlamps() {
+  return [-1, 1].map((side) =>
+    gridOf(16, 5, (i, j) => {
+      const angle = (i / 16) * TURN;
+      const [out, r] = [[0, 0.019], [0.004, 0.0184], [0.008, 0.0155], [0.0105, 0.009], [0.0115, 0]][j];
+      return [side * 0.121 - Math.cos(angle) * r, 0.7445 + Math.sin(angle) * r, -0.725 - out];
+    }, { id: `lamp ${side}`, group: 'body', look: 'head', closed: true })
+  );
 }
 
 /** Screws for the recesses in the front fender. */

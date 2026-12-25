@@ -110,17 +110,17 @@ const EXCEPT = new Map(
   Object.entries({
     glass: list('glass_clear', 23), // the windscreen
     amber: list('glass_clear', 15, 16),
-    head: [...list('chrome', 699), ...list('glass_clear', 21, 22)], // the light guide and the bulbs
+    head: list('chrome', 699), // the light guide
     reflector: list('chrome', 697, 698, 701, 703, 704),
     mirror: list('chrome', 678, 687),
   }).flatMap(([look, ids]) => ids.map((id) => [id, look]))
 );
 /**
- * Left out: a European fuel sticker, brake discs with torn holes, what is behind the amber glass of the indicators,
- * and raised letters on the exhaust that nobody can read.
+ * Left out: a European fuel sticker, brake discs with torn holes, bulbs too small to be seen from the road, what is
+ * behind the amber glass of the indicators, and raised letters on the exhaust that nobody can read.
  */
 const LEFT_OUT = new Set([
-  'decals:9', ...list('brakes', 0, 1, 2), ...list('glass_clear', 13, 14), ...list('glass_orange', 2, 3),
+  'decals:9', ...list('brakes', 0, 1, 2), ...list('glass_clear', 13, 14, 21, 22), ...list('glass_orange', 2, 3),
   ...list('chrome', 501, 502, 595, 596, 597, 598, 713, 714, 715, 716),
 ]);
 
