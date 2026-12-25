@@ -81,6 +81,7 @@ import { crossingAt, deckStep, inRailCut, isUpperRoad, nearDeck } from '../data/
 import { buildCrossings } from './crossings';
 import { buildOakIslandCrossing, onCommuterTracks } from './railCrossing';
 import { onStadium } from './stadiumField';
+import { onPromenade } from './beachPavilions';
 import { buildHealthCenter } from './healthCenter';
 import {
   BuiltBasketballCourt,
@@ -3009,12 +3010,8 @@ function buildRevereBeachPavilions(
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xc9bfa8, roughness: 0.75 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.72 });
 
-  // Historic Revere Beach pavilions + Point of Pines waterfront pavilion (exact real lat/lng)
+  // The gazebo at Point of Pines. The eight pavilions of Revere Beach are in beachPavilions.ts.
   const pavilionGeo: [number, number, number][] = [
-    [42.4046, -70.9906, 0.14], // South Revere Beach Pavilion
-    [42.4084, -70.9904, 0.04], // Shirley Ave / Central Pavilion
-    [42.4126, -70.9896, -0.14], // Wonderland / Bandstand Pavilion
-    [42.4182, -70.9866, -0.26], // Oak Island Pavilion
     [42.4416, -70.9646, -0.35], // Point of Pines Waterfront Gazebo
   ];
 
@@ -3078,6 +3075,7 @@ function buildRevereBeachPavilions(
   for (let z = -1480; z <= 1480; z += 26) {
     const wx = getCoastXAtZ(z) - 43.2;
     if (isOceanCoordinate(wx, z)) continue;
+    if (onPromenade(wx, z, 0.5) || onPromenade(getCoastXAtZ(z + 13) - 43.2, z + 13, 0.5)) continue;
     const wy = getTerrainHeight(wx, z);
     const post = new THREE.Mesh(postGeom, ironMat);
     post.position.set(wx, wy + 1.98, z);
@@ -5306,7 +5304,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
-  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r), isInsidePlayground);
+  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r), isInsidePlayground);
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 

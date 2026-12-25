@@ -1,3 +1,4 @@
+import { onPromenade } from './beachPavilions';
 import * as THREE from 'three';
 import { getCoastXAtZ, isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
@@ -530,7 +531,7 @@ export function buildNaturalGroundDetails(
         const chance = distFromSeawall < 3.6 ? 0.56 : 0.24;
         if (cellHash(gx, gz, 163) > chance) continue;
 
-        if (isOceanCoordinate(wx, wz)) continue;
+        if (isOceanCoordinate(wx, wz) || onPromenade(wx, wz, 0.2)) continue;
         const wy = getTerrainHeight(wx, wz);
         if (wy < 0.75) continue;
 

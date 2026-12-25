@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import type { RiggedHumanActor, RiggedHumanPoseInput } from './humanCharacter';
 
 /** Small things people do while they stand around. */
-export type Gesture = 'wave' | 'nod' | 'thumbs-up' | 'glance';
+export type Gesture = 'wave' | 'nod' | 'thumbs-up' | 'glance' | 'bring-it';
 
 /** Seconds each one takes. */
-const LASTS: Record<Gesture, number> = { wave: 1.7, nod: 0.75, 'thumbs-up': 1.5, glance: 2.2 };
+const LASTS: Record<Gesture, number> = { wave: 1.7, nod: 0.75, 'thumbs-up': 1.5, glance: 2.2, 'bring-it': 2.1 };
 
 type Side = 'Left' | 'Right';
 type Dir = readonly [number, number, number];
@@ -21,6 +21,8 @@ interface ArmPose {
 const ARMS: Partial<Record<Gesture, ArmPose>> = {
   wave: { upper: [0.42, -0.62, -0.62], fore: [0.12, 1, -0.2], fingers: [0.04, 1, -0.04], palm: [-0.1, 0.05, -1] },
   'thumbs-up': { upper: [0.36, -0.86, -0.36], fore: [-0.16, 0.5, -0.85], fingers: [-0.4, 0.22, -0.9], palm: [-0.9, 0, 0.42] },
+  // An open hand, palm up, that waves the other one closer
+  'bring-it': { upper: [0.5, -0.8, -0.34], fore: [0.22, 0.16, -1], fingers: [0.12, 0.2, -1], palm: [-0.1, 1, 0.2] },
 };
 
 const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'] as const;
@@ -198,6 +200,8 @@ export class Gestures {
       this.point('RightHandThumb1', [0.05, 1, -0.25], null, share);
       this.point('RightHandThumb2', [0, 1, -0.05], null, share);
       this.point('RightHandThumb3', [0, 1, 0.05], null, share);
+    } else if (this.now === 'bring-it') {
+      this.curl('Right', [0.95, 1.15, 0.7], share * (0.5 - 0.5 * Math.cos((t - 0.3) * 11)) * smooth(0.3, 0.45, t));
     } else {
       this.curl('Right', [0.06, 0.1, 0.06], share);
     }

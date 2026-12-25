@@ -487,7 +487,7 @@ console.log('Against the bot');
     return { share: games.filter((g) => g.won).length / games.length, minutes: games.reduce((sum, g) => sum + g.t, 0) / games.length / 60 };
   });
   const says = tries.map((g) => `${percent(g.share * 100, 100)} in ${g.minutes.toFixed(1)} min`).join(', ');
-  check(tries[0].share > 0.55 && tries.reduce((none, g) => none * (1 - g.share), 1) < 0.02, 'nearly everybody beats Dom sooner or later', `one try after the other: ${says}`);
+  check(tries[0].share > 0.55 && tries.reduce((none, g) => none * (1 - g.share), 1) < 0.02, 'nearly everybody beats Jason sooner or later', `one try after the other: ${says}`);
 
   const skills = [-9, -3, 0, 5, 20, 90].map((ahead) => botSkill(ahead < 0 ? { won: 0, lost: -ahead } : { won: ahead, lost: 0 }));
   check(skills.every((s, i) => s >= 0 && s <= 1 && (i === 0 || s >= skills[i - 1])), 'it gets better with every game the player wins, and easier again when they lose', skills.map((s) => s.toFixed(2)).join(' '));

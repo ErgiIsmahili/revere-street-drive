@@ -223,14 +223,16 @@ def play_courts(page: Page, name: str) -> None:
 
 
 def play_first_game(page: Page, name: str) -> None:
-    """What a new player goes through: the drive to Hill Park, Dom, a lost game, one that is won, and the money."""
+    """What a new player goes through: Jason's message, the drive to Hill Park, a lost game, one that is won, and the money."""
 
     def game_over(mine: int, theirs: int) -> None:
         page.evaluate("([a, b]) => { const { player } = __revereBench.game(); const { tell } = player; tell.score(a, b); tell.over(a > b); }", [mine, theirs])
         page.evaluate("() => __revereBench.step(1)")
 
     page.evaluate("() => { __revereBench.teleportTo(108, 393, 1.95); const { profile, hud } = __revereBench.game(); profile.change({ intro: 'done' }); hud.setVisible(true); __revereBench.step(5); }")
-    check("to drive" in card(page), "new players learn to drive first", card(page))
+    check("Jason: “Nice ride." in card(page), "Jason taunts new players", card(page))
+    page.evaluate("() => __revereBench.step(6)")
+    check("to drive" in card(page), "who learn to drive first", card(page))
     a = position(page)
     seconds = 0
     page.keyboard.down("ArrowUp")
@@ -245,18 +247,20 @@ def play_first_game(page: Page, name: str) -> None:
     said = " ".join((page.locator("#gps-banner").text_content() or "").split())
     check("Hill Park" in said and "to drive" not in card(page), "then the GPS leads to Hill Park", f"{said} / {card(page)}")
     page.evaluate("() => { __revereBench.enterOnFootAt(-1688, 829); __revereBench.step(2); }")
-    check("Step on the light" in card(page) and "wants to play you" not in card(page), "where somebody waits until they step on the light", card(page))
-    show(f"{name}-dom-waits", picture(page, f"{name}-dom-waits"))
+    check("Step on the light" in card(page) and "calling you out" not in card(page), "where Jason waits until they step on the light", card(page))
+    show(f"{name}-jason-waits", picture(page, f"{name}-jason-waits"))
     step_on_light(page, "basketball-0")
-    check("Dom wants to play you" in card(page), "and then wants to play them", card(page))
+    check("Jason is calling you out" in card(page) and "Bold" in card(page), "and then goes on", card(page))
+    page.evaluate("() => __revereBench.step(3)")
+    check("One on one" in card(page), "until it comes to a game", card(page))
     page.wait_for_timeout(4_000)
     frames(page, 4)
-    show(f"{name}-dom", picture(page, f"{name}-dom"))
+    show(f"{name}-jason", picture(page, f"{name}-jason"))
     before = page.evaluate("() => __revereBench.game().profile.me.cash")
-    tap(page, "Play to 5")
-    check(page.evaluate("() => __revereBench.game().player.match?.opponent.name") == "Dom", "the game is on")
+    tap(page, "1v1 to 5")
+    check(page.evaluate("() => __revereBench.game().player.match?.opponent.name") == "Jason", "the game is on")
     game_over(3, 5)
-    check("Dom wins" in card(page) and "Run it back" in card(page), "whoever loses can run it back", card(page))
+    check("Jason wins" in card(page) and "Run it back" in card(page), "whoever loses can run it back", card(page))
     tap(page, "Run it back")
     game_over(5, 4)
     check("You win" in card(page), "and win", card(page))
@@ -496,11 +500,21 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     check(page.inner_text("#clock-now") == "10:30 PM", "the clock is where it was left", page.inner_text("#clock-now"))
     show(f"{name}-start", picture(page, f"{name}-start"))
     page.wait_for_timeout(1_500)  # the save is written a moment later
+    # The next time they come back from across the city
+    page.add_init_script("""{ const save = JSON.parse(localStorage.getItem('revere_player') || 'null');
+      if (save) localStorage.setItem('revere_player', JSON.stringify({ ...save, spot: { x: -204, z: 1253, heading: 2.2 } })); }""")
     page.reload()
+    page.wait_for_function("document.getElementById('loading-overlay').dataset.place !== undefined || !window.revereLoading.hidesGame")
+    check(page.locator(".flight-plan").count() == 1, "the loading screen draws the street where they left off", page.locator("#film-arrived").text_content() or "")
+    check(page.locator("#film-arrived").text_content() == "Shirley Avenue", "and knows its name", page.locator("#film-arrived").text_content() or "")
+    if os.environ.get("PICTURES") == "1":
+        page.wait_for_function("new DOMMatrix(getComputedStyle(document.querySelector('.film-flight .film-build')).transform).m41 > -innerWidth * 0.45")
+        show(f"{name}-film", picture(page, f"{name}-film"))
     page.wait_for_selector("#loading-overlay", state="hidden")
     page.wait_for_selector("#hud-topbar", state="visible")
     said = page.locator("#toast-banner").text_content() or ""
-    check("Welcome back, Dee. Shawmut Street." in said, "somebody who comes back carries on where they were", repr(said))
+    check("Welcome back, Dee. Shirley Avenue." in said, "somebody who comes back carries on where they were", repr(said))
+    show(f"{name}-back", picture(page, f"{name}-back"))
     check(page.locator("#who").count() == 0, "without making a character again")
     check(not errors, "no script errors", " | ".join(errors[:4]))
     ctx.close()

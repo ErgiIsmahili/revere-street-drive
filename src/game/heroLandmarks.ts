@@ -11,17 +11,14 @@ import {
 import {
   addBoxCollider,
   createMats,
-  finishTex,
   frameFor,
   frameGroup,
-  makeCanvas,
   neonMat,
   northgatePylonTexture,
   put,
   pyramidRoof,
   scoreboardTexture,
   signTexture,
-  texCache,
   tiledBox,
   toWorld,
   type Frame,
@@ -29,6 +26,7 @@ import {
 } from './landmarkKit';
 import { MIDFIELD, STADIUM, stadiumSpot } from './stadiumField';
 import { buildStadiumStands, isStandsOutline, standSurface } from './stadiumStands';
+import { BANDSTAND, buildBeachPavilions, isBeachPavilion, promenadeSurface } from './beachPavilions';
 import {
   buildBeachmontGables,
   buildBianchis,
@@ -136,15 +134,15 @@ function getHeroKey(b: BuildingData): HeroKey | null {
 
 /** True when the generic OSM extrusion should be skipped (collision is still registered!). */
 export function isHeroLandmarkFootprint(b: BuildingData): boolean {
-  return b.sc !== undefined || getHeroKey(b) !== null || isUpperBroadway(b) || isStandsOutline(b);
+  return b.sc !== undefined || getHeroKey(b) !== null || isUpperBroadway(b) || isStandsOutline(b) || isBeachPavilion(b);
 }
 
 /**
  * True for open-air pedestrian plaza canopies (e.g. the Dryft / Wonderland Plaza canopy at
- * [356.4, 672.0]) and for the stands of the stadium, whose OSM footprint should NOT be extruded as a solid wall or collider.
+ * [356.4, 672.0]), the pavilions of the beach and the stands of the stadium, whose OSM footprint should NOT be extruded as a solid wall or collider.
  */
 export function isWalkablePlazaCanopyFootprint(b: BuildingData): boolean {
-  if (isStandsOutline(b)) return true;
+  if (isStandsOutline(b) || isBeachPavilion(b)) return true;
   if (!b.ob) return false;
   return b.h <= 4.5 && Math.abs(b.ob[0] - 356.4) < 3.0 && Math.abs(b.ob[1] - 672.0) < 3.0;
 }
@@ -794,32 +792,24 @@ function buildRevereBandstand(
   M: HeroMats,
   lampGlow: THREE.MeshBasicMaterial,
   neonList: THREE.MeshBasicMaterial[],
-  roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid
 ): void {
-  // Directly across from Shirley Ave on the east seawall promenade (clear of RBB carriageway!)
-  let bx = 336.0;
-  const bz = 1362.4;
-  for (let k = 0; k < 28; k++) {
-    if (roadGrid.minCurbClearance(bx, bz) >= 8.2) break;
-    bx += 1.0;
-  }
+  // Between the two pavilions north of Shirley Ave, where the city's map has it
+  const [bx, bz] = BANDSTAND;
   const baseY = getTerrainHeight(bx, bz);
   const g = new THREE.Group();
   g.position.set(bx, baseY, bz);
 
-  const R = 6.2;
+  const R = 4.0;
   const deckH = 1.15;
   // Deep granite foundation skirt so promenade edge never floats
   put(g, new THREE.CylinderGeometry(R + 0.35, R + 0.65, deckH + 1.8, 8), M.granite, 0, (deckH - 1.8) * 0.5, 0, Math.PI / 8, true);
   put(g, new THREE.CylinderGeometry(R + 0.48, R + 0.48, 0.22, 8), M.limestone, 0, deckH + 0.05, 0, Math.PI / 8);
 
-  // West (blvd) & East (ocean) broad granite entry steps
-  for (const sDir of [-1, 1]) {
-    for (let s = 0; s < 3; s++) {
-      const sh = deckH * (1 - (s + 1) / 4);
-      put(g, tiledBox(1.1, sh, 3.6), M.granite, sDir * (R + 0.35 + s * 0.55), sh * 0.5, 0);
-    }
+  // Broad granite steps toward the boulevard
+  for (let s = 0; s < 3; s++) {
+    const sh = deckH * (1 - (s + 1) / 4);
+    put(g, tiledBox(1.1, sh, 2.6), M.granite, -(R + 0.35 + s * 0.55), sh * 0.5, 0);
   }
 
   // 8 slim iron posts with curled brackets, and an iron railing, as in photos of the beach pavilion
@@ -843,8 +833,8 @@ function buildRevereBandstand(
       for (const [o, y, q] of [[0.42, 0.42, 0.22], [0.8, 0.24, 0.13], [0.24, 0.85, 0.13]]) put(g, new THREE.TorusGeometry(q, 0.035, 5, 12), iron, cx + dx * o, deckH + colH - y, cz + dz * o, turn);
     }
 
-    // Railings on all sides except West (i=3->4) & East (i=7->0) stair openings
-    if (i !== 3 && i !== 7) {
+    // Railings on all sides except the west (i=3->4), where the steps are
+    if (i !== 3) {
       const aNext = ((i + 1) * Math.PI) / 4 + Math.PI / 8;
       const nx = Math.cos(aNext) * colR;
       const nz = Math.sin(aNext) * colR;
@@ -886,8 +876,8 @@ function buildRevereBandstand(
     borderW: 8,
   });
   const bandMat = neonMat(bandTex, neonList);
-  put(g, new THREE.PlaneGeometry(4.2, 0.52), bandMat, -(R - 0.2), deckH + colH - 0.16, 0, -Math.PI / 2);
-  put(g, new THREE.PlaneGeometry(4.2, 0.52), bandMat, R - 0.2, deckH + colH - 0.16, 0, Math.PI / 2);
+  put(g, new THREE.PlaneGeometry(2.7, 0.34), bandMat, -(R - 0.2), deckH + colH - 0.16, 0, -Math.PI / 2);
+  put(g, new THREE.PlaneGeometry(2.7, 0.34), bandMat, R - 0.2, deckH + colH - 0.16, 0, Math.PI / 2);
 
   // Warm interior stage light fixture + soft night glow halo
   put(g, new THREE.SphereGeometry(0.32, 10, 8), lampGlow, 0, deckH + colH - 0.25, 0);
@@ -895,230 +885,6 @@ function buildRevereBandstand(
 
   parent.add(g);
   addBoxCollider(collider, bx, bz, 0, R * 1.65, R * 1.65, 'William G. Reinstein Bandstand');
-}
-
-// ---------------------------------------------------------------------------
-// Iconic Revere Beach Clock at Peter McCauley Plaza (ocean side of RBB,
-// directly aligned with the Wonderland Pedestrian Bridge east landing!)
-// ---------------------------------------------------------------------------
-function revereClockFaceTexture(): THREE.CanvasTexture {
-  const hit = texCache.get('revere-beach-clock-face');
-  if (hit) return hit;
-  const [c, ctx] = makeCanvas(512, 512);
-  const cx = 256;
-  const cy = 256;
-
-  // Dark bronze/forest outer bezel ring
-  ctx.fillStyle = '#1b3a2d';
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Warm illuminated vintage ivory clock dial
-  const grad = ctx.createRadialGradient(cx, cy, 24, cx, cy, 236);
-  grad.addColorStop(0, '#fffdf5');
-  grad.addColorStop(0.82, '#f9f1dc');
-  grad.addColorStop(1, '#e4d4b0');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 236, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Inner brass bezel & minute rail track
-  ctx.strokeStyle = '#9a7b3c';
-  ctx.lineWidth = 10;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 230, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 212, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cy, 198, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // 60 minute tick marks
-  for (let i = 0; i < 60; i++) {
-    const a = (i / 60) * Math.PI * 2 - Math.PI / 2;
-    const major = i % 5 === 0;
-    ctx.strokeStyle = '#111827';
-    ctx.lineWidth = major ? 5 : 2;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * (major ? 194 : 200), cy + Math.sin(a) * (major ? 194 : 200));
-    ctx.lineTo(cx + Math.cos(a) * 212, cy + Math.sin(a) * 212);
-    ctx.stroke();
-  }
-
-  // Classic Roman numerals
-  const numerals = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 34px Georgia, "Times New Roman", serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
-    const rx = cx + Math.cos(a) * 165;
-    const ry = cy + Math.sin(a) * 165;
-    ctx.fillText(numerals[i], rx, ry);
-  }
-
-  // Historic Revere Beach dial lettering
-  ctx.fillStyle = '#1b4332';
-  ctx.font = 'bold 24px Georgia, "Times New Roman", serif';
-  ctx.fillText('REVERE BEACH', cx, cy - 68);
-  ctx.fillStyle = '#7c5c26';
-  ctx.font = 'bold 17px Georgia, "Times New Roman", serif';
-  ctx.fillText('EST. 1896', cx, cy + 78);
-
-  // Ornate spade hour hand (10:10) & minute hand
-  const drawHand = (angleRad: number, length: number, width: number) => {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(angleRad);
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.moveTo(-width * 0.65, 22);
-    ctx.lineTo(width * 0.65, 22);
-    ctx.lineTo(width * 0.35, -length);
-    ctx.lineTo(0, -length - 18);
-    ctx.lineTo(-width * 0.35, -length);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  };
-  drawHand((-55 * Math.PI) / 180, 102, 13);
-  drawHand((60 * Math.PI) / 180, 148, 9);
-
-  // Brass center hub
-  ctx.fillStyle = '#c8a24a';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#111827';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  const tex = finishTex(c, false);
-  texCache.set('revere-beach-clock-face', tex);
-  return tex;
-}
-
-function buildRevereBeachClock(
-  parent: THREE.Group,
-  M: HeroMats,
-  lampGlow: THREE.MeshBasicMaterial,
-  neonList: THREE.MeshBasicMaterial[],
-  roadGrid: RoadClearanceGrid,
-  collider: SpatialColliderGrid
-): WalkableDeckZone {
-  // Peter McCauley Plaza on the ocean side of Revere Beach Blvd, aligned with Wonderland Bridge
-  let cx = 473.5;
-  const cz = 696.0;
-  for (let k = 0; k < 14; k++) {
-    if (roadGrid.minCurbClearance(cx, cz) >= 5.2) break;
-    cx += 0.8;
-  }
-  const baseY = getTerrainHeight(cx, cz);
-  const g = new THREE.Group();
-  g.position.set(cx, baseY, cz);
-  const rotY = -0.27;
-  g.rotation.y = rotY;
-
-  const castIronMat = new THREE.MeshStandardMaterial({
-    color: 0x16382b,
-    roughness: 0.42,
-    metalness: 0.68,
-  });
-
-  // 1. Walkable circular stepped granite & brick plaza apron (radius 4.6m)
-  const plazaR = 4.6;
-  put(g, new THREE.CylinderGeometry(plazaR + 0.35, plazaR + 0.55, 0.55, 20), M.granite, 0, -0.18, 0);
-  put(g, new THREE.CylinderGeometry(plazaR, plazaR + 0.12, 0.16, 20), M.limestone, 0, 0.14, 0, 0, true);
-  put(g, new THREE.CylinderGeometry(2.15, 2.25, 0.05, 16), M.brickRed, 0, 0.24, 0);
-
-  // 2. Iconic dark-green Victorian cast-iron clock pedestal & fluted post (~6.4m tall)
-  const py = 0.26;
-  put(g, new THREE.CylinderGeometry(0.68, 0.82, 0.32, 8), M.granite, 0, py + 0.16, 0, Math.PI / 8, true);
-  put(g, new THREE.CylinderGeometry(0.46, 0.62, 1.45, 8), castIronMat, 0, py + 1.02, 0, Math.PI / 8, true);
-  put(g, new THREE.CylinderGeometry(0.56, 0.5, 0.18, 8), M.gold, 0, py + 1.78, 0, Math.PI / 8);
-
-  // Tapered fluted shaft
-  put(g, new THREE.CylinderGeometry(0.22, 0.34, 2.35, 12), castIronMat, 0, py + 3.0, 0, 0, true);
-  put(g, new THREE.CylinderGeometry(0.32, 0.26, 0.14, 12), M.gold, 0, py + 2.55, 0);
-  put(g, new THREE.CylinderGeometry(0.34, 0.24, 0.18, 12), M.gold, 0, py + 4.18, 0);
-
-  // Ornate decorative scroll brackets under the clock head
-  for (const s of [-1, 1]) {
-    put(g, new THREE.BoxGeometry(0.14, 0.55, 0.72), castIronMat, 0, py + 4.02, s * 0.42);
-    put(g, new THREE.SphereGeometry(0.09, 8, 6), M.gold, 0, py + 3.74, s * 0.72);
-  }
-
-  // 3. Double-sided illuminated classic clock drum (faces West to RBB & East to the Atlantic!)
-  const headY = py + 5.05;
-  const drum = new THREE.CylinderGeometry(0.96, 0.96, 0.52, 24);
-  drum.rotateZ(Math.PI / 2);
-  put(g, drum, castIronMat, 0, headY, 0, 0, true);
-
-  // Gold bezel trim rings on both West (-X) and East (+X) faces
-  for (const side of [-1, 1]) {
-    const bezel = new THREE.TorusGeometry(0.9, 0.065, 8, 24);
-    bezel.rotateY(Math.PI / 2);
-    put(g, bezel, M.gold, side * 0.27, headY, 0);
-  }
-
-  // Crisp illuminated Roman-numeral clock faces (glow warmly at golden hour & night!)
-  const clockTex = revereClockFaceTexture();
-  const clockMat = neonMat(clockTex, neonList);
-  const faceGeom = new THREE.CircleGeometry(0.87, 24);
-  put(g, faceGeom, clockMat, -0.275, headY, 0, -Math.PI / 2);
-  put(g, faceGeom, clockMat, 0.275, headY, 0, Math.PI / 2);
-
-  // Ornamental Victorian crown crest + tall gold finial spire on top
-  put(g, new THREE.CylinderGeometry(0.28, 0.48, 0.32, 8), castIronMat, 0, headY + 1.04, 0, Math.PI / 8);
-  put(g, new THREE.SphereGeometry(0.18, 10, 8), M.gold, 0, headY + 1.32, 0);
-  put(g, new THREE.ConeGeometry(0.11, 0.62, 8), M.gold, 0, headY + 1.72, 0);
-
-  // Commemorative "REVERE BEACH" bronze plaques on West & East pedestal faces
-  const plaqueTex = signTexture('REVERE BEACH', {
-    w: 512,
-    h: 128,
-    bg: '#16382b',
-    fg: '#fef3c7',
-    font: 'bold 46px Georgia, "Times New Roman", serif',
-    sub: "AMERICA'S FIRST PUBLIC BEACH  ·  1896",
-    subFont: 'bold 20px Georgia, "Times New Roman", serif',
-    border: '#d4af37',
-    borderW: 8,
-  });
-  const plaqueMat = neonMat(plaqueTex, neonList);
-  put(g, new THREE.PlaneGeometry(0.84, 0.24), plaqueMat, -0.56, py + 1.15, 0, -Math.PI / 2);
-  put(g, new THREE.PlaneGeometry(0.84, 0.24), plaqueMat, 0.56, py + 1.15, 0, Math.PI / 2);
-
-  // 4. Flanking Victorian promenade globe lamps + granite memorial benches on the plaza edge
-  for (const s of [-1, 1]) {
-    put(g, new THREE.CylinderGeometry(0.06, 0.1, 3.2, 8), castIronMat, -1.25, py + 1.6, s * 3.55, 0, true);
-    put(g, new THREE.SphereGeometry(0.24, 10, 8), lampGlow, -1.25, py + 3.3, s * 3.55);
-    put(g, new THREE.BoxGeometry(1.75, 0.14, 0.56), M.granite, 0.65, py + 0.46, s * 3.45, 0, true);
-    put(g, new THREE.BoxGeometry(0.22, 0.42, 0.48), M.granite, 0.0, py + 0.21, s * 3.45);
-    put(g, new THREE.BoxGeometry(0.22, 0.42, 0.48), M.granite, 1.3, py + 0.21, s * 3.45);
-  }
-
-  parent.add(g);
-
-  // Only collide with the slim central pedestal so players can walk freely all around the clock plaza!
-  addBoxCollider(collider, cx, cz, rotY, 1.3, 1.3, 'Revere Beach Clock · Peter McCauley Plaza');
-
-  return {
-    cx,
-    cz,
-    ux: 1,
-    uz: 0,
-    halfL: plazaR,
-    halfW: plazaR,
-    surfaceY: baseY + 0.22,
-    radius: plazaR,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1191,7 +957,7 @@ export function buildRevereHeroLandmarks(
   let bridgeSpec: WalkableBridgeSpec | null = null;
   const deckZones: WalkableDeckZone[] = [];
 
-  safe('Reinstein Bandstand', () => buildRevereBandstand(staticGroup, M, lampGlowMaterial, neonList, roadGrid, collider));
+  safe('Reinstein Bandstand', () => buildRevereBandstand(staticGroup, M, lampGlowMaterial, neonList, collider));
   safe('Della Russo Stadium', () => buildDellaRussoStadium(staticGroup, M, lampGlowMaterial, neonList, collider, heroBuildings));
   safe('Wonderland bridge', () => {
     bridgeSpec = buildWonderlandBridge(staticGroup, M, lampGlowMaterial, neonList, roadGrid, collider);
@@ -1199,9 +965,7 @@ export function buildRevereHeroLandmarks(
   safe('Dryft plaza', () => {
     deckZones.push(...buildDryftPlaza(staticGroup, M, lampGlowMaterial));
   });
-  safe('Revere Beach Clock', () => {
-    deckZones.push(buildRevereBeachClock(staticGroup, M, lampGlowMaterial, neonList, roadGrid, collider));
-  });
+  safe('Revere Beach Clock and pavilions', () => buildBeachPavilions(staticGroup, M, neonList, collider));
   safe('Condo towers', () => buildCondoTowers(staticGroup, parent, chunkMgr, M, neonList));
   safe('Northgate', () => buildNorthgate(staticGroup, M, neonList, roadGrid, collider));
 
@@ -1214,6 +978,8 @@ export function buildRevereHeroLandmarks(
   const getWalkSurfaceY = (x: number, z: number, currentY?: number): number | null => {
     const stand = standSurface(x, z, currentY);
     if (stand !== null) return stand;
+    const promenade = promenadeSurface(x, z);
+    if (promenade !== null) return promenade;
     // 1. Walkable Wonderland Pedestrian Bridge (ramps + elevated skybridge over Ocean Ave)
     if (bridgeSpec && currentY !== undefined) {
       const b = bridgeSpec;
@@ -1226,12 +992,12 @@ export function buildRevereHeroLandmarks(
           if (lx >= b.westFootX - 0.6 && lx <= b.westTopX) {
             const t = Math.max(0, Math.min(1, (lx - b.westFootX) / (b.westTopX - b.westFootX)));
             const rampY = b.westGroundY + t * (b.deckTopY - b.westGroundY);
-            if (Math.abs(currentY - rampY) <= 2.6 || t <= 0.28) return rampY;
+            if (Math.abs(currentY - rampY) <= 1.1 || t <= 0.04) return rampY;
           }
           if (lx >= b.eastTopX && lx <= b.eastFootX + 0.6) {
             const t = Math.max(0, Math.min(1, (b.eastFootX - lx) / (b.eastFootX - b.eastTopX)));
             const rampY = b.eastGroundY + t * (b.deckTopY - b.eastGroundY);
-            if (Math.abs(currentY - rampY) <= 2.6 || t <= 0.28) return rampY;
+            if (Math.abs(currentY - rampY) <= 1.1 || t <= 0.04) return rampY;
           }
           if (lx > b.westTopX && lx < b.eastTopX && currentY >= b.baseY + 3.2) {
             return b.deckTopY;
@@ -1240,7 +1006,7 @@ export function buildRevereHeroLandmarks(
       }
     }
 
-    // 2. Walkable Dryft teak patio, Wonderland promenade & Revere Beach Clock plaza apron
+    // 2. Walkable Dryft teak patio & Wonderland promenade
     let bestDeckY: number | null = null;
     for (const d of deckZones) {
       const dx = x - d.cx;

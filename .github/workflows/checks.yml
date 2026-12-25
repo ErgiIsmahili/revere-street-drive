@@ -65,6 +65,8 @@ jobs:
         run: npm run verify:sky
       - name: Build
         run: npm run build
+      - name: Every street can be drawn while loading
+        run: npm run verify:places
       - uses: actions/upload-artifact@v4
         with:
           name: dist
