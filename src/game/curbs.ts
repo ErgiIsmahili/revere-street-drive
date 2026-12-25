@@ -1,5 +1,5 @@
 import { REVERE_CITY, getEffectiveRoadWidth, getRoadSidewalkSpec, getStreetRecord, type RoadData } from '../data/revereCity';
-import { inBridgeBox } from '../data/parkwayBridge';
+import { inBridgeBox } from '../data/crossings';
 import { isWater, onBridge } from '../data/water';
 import { headingOf, joinStreets } from './streetNetwork';
 
