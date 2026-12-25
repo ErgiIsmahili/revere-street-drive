@@ -336,9 +336,9 @@ with the USGS 1 m lidar height map (public domain), fitted to the ground's own g
 
 | Region | Done | Streets off by, on average (before, now) |
 | :--- | :--- | :--- |
-| 1. Beach, Shirley Ave, Wonderland | yes | 0.86 m, 0.06 m |
-| 2. Broadway, Central Revere, Bell Circle | yes | 1.16 m, 0.07 m |
-| 3. Beachmont, Suffolk Downs | no | |
+| 1. Beach, Shirley Ave, Wonderland | yes | 0.63 m, 0.05 m |
+| 2. Broadway, Central Revere, Bell Circle | yes | 1.31 m, 0.07 m |
+| 3. Beachmont, Suffolk Downs | yes | 1.77 m, 0.09 m |
 | 4. Point of Pines, Oak Island | no | |
 | 5. West and North Revere | no | |
 
@@ -352,6 +352,8 @@ with the USGS 1 m lidar height map (public domain), fitted to the ground's own g
   Front stairs and driveways follow the yard. Run `npm run fit:houses` after changing heights.
 - Where a side street stands on a cliff right above a main road, the main road keeps its real height and the side street comes out lower
   than it is (the end of John Mooney Road, by about 6 m).
+- Kept as it was: the new streets and buildings at Suffolk Downs, which are younger than the height map (it still shows the racetrack
+  and piles of dirt), and a band under the raised Revere Beach Parkway by the Blue Line, whose bank has finer real ground of its own.
 - A region eases into the old ground of the next over about 90 m. Hills across a border come along whole.
 
 ---
