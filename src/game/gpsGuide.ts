@@ -1,6 +1,7 @@
 import type { RoadData } from '../data/revereCity';
 import type { WantedTurn } from './easyDriving';
-import { StreetNetwork, StreetRoute, headingOf, wrapAngle } from './streetNetwork';
+import type { LotPaths, LotWay } from './lotPaths';
+import { LOT, StreetNetwork, StreetRoute, StreetSpot, headingOf, wrapAngle } from './streetNetwork';
 import { guideLane } from './trafficStreets';
 
 /**
@@ -13,6 +14,15 @@ export interface GpsPlace {
   name: string;
   x: number;
   z: number;
+}
+
+/** The way from one place to another. */
+export interface GpsTrip {
+  /** Meters by road. */
+  length: number;
+  /** The way the car faces as it sets off, and as it arrives. */
+  from: number;
+  to: number;
 }
 
 export type TurnKind = 'left' | 'right' | 'slight-left' | 'slight-right' | 'about' | 'circle' | 'straight' | 'arrive';
@@ -45,6 +55,8 @@ const ARRIVE_WITHIN = 20;
 /** Turns closer together than this (m) are one turn, as when crossing a divided road. */
 const ONE_TURN = 24;
 const THEN_WITHIN = 90;
+/** What a meter across a parking lot counts for next to one on the street, as it is slower going. */
+const LOT_COST = 1.6;
 
 /** What people here call a street, where the map has its official name. */
 export const LOCAL_NAMES: Record<string, string> = { 'Mahoney Circle': 'Bell Circle', 'Robert M. Copeland Circle': 'Copeland Circle' };
@@ -75,6 +87,13 @@ export function sayDistance(meters: number): string {
   return `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi`;
 }
 
+/** The way a line runs at its first point. */
+function firstHeading(points: [number, number][]): number {
+  const [x, z] = points[0];
+  const next = points.find((p) => Math.hypot(p[0] - x, p[1] - z) > 0.5) ?? points[points.length - 1];
+  return headingOf(next[0] - x, next[1] - z);
+}
+
 const isCircle = (r: RoadData | undefined) => Boolean(r?.ow && /\bCircle$/.test(r.n));
 const nth = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 
@@ -86,6 +105,8 @@ export class GpsGuide {
   public along = 0;
   /** Goes up whenever there is a new line to draw. */
   public version = 0;
+  /** Where the route comes out of a parking lot onto the middle of a street, in meters along it. -1 = it does not. */
+  public outOfLot = -1;
 
   private far: number[] = []; // meters from the start at each point of the route
   private step = 0;
@@ -95,7 +116,9 @@ export class GpsGuide {
 
   constructor(
     private readonly network: StreetNetwork,
-    private readonly roads: RoadData[]
+    private readonly roads: RoadData[],
+    /** The ways in and out of parking lots. Without it every trip starts and ends on a street. */
+    private readonly lots?: LotPaths
   ) {}
 
   public get left(): number {
@@ -107,11 +130,74 @@ export class GpsGuide {
     return this.step + 1;
   }
 
+  /** Room to turn at a spot in a parking lot (m). */
+  public roomAt(x: number, z: number): number {
+    return this.lots?.roomAt(x, z) ?? 0;
+  }
+
   /** The way to a place without setting off, for showing how far it is. */
   public preview(place: GpsPlace, x: number, z: number, heading: number): StreetRoute | null {
-    const from = this.network.nearest(x, z, heading);
-    const to = this.network.nearest(place.x, place.z);
-    return from && to ? this.network.route(from, to, heading) : null;
+    type End = { spot: StreetSpot; way: LotWay | null };
+    const { network, lots } = this;
+    const atGates = (ways: LotWay[]): End[] =>
+      ways.flatMap((way) => {
+        const spot = network.nearest(way.gate[0], way.gate[1]);
+        return spot ? [{ spot, way }] : [];
+      });
+    const onStreet = (spot: StreetSpot | null): End[] => (spot ? [{ spot, way: null }] : []);
+    let starts = atGates(lots?.toCar(x, z, heading) ?? []);
+    const inLot = starts.length > 0;
+    if (!inLot) starts = onStreet(network.nearest(x, z, heading));
+    let ends = atGates(lots?.toDoor(place.x, place.z) ?? []);
+    if (ends.length === 0) ends = onStreet(network.nearest(place.x, place.z));
+
+    let best: { route: StreetRoute; from: LotWay | null; to: LotWay | null } | null = null;
+    let least = Infinity;
+    for (const from of starts) {
+      for (const to of ends) {
+        const lotCost = ((from.way?.length ?? 0) + (to.way?.length ?? 0)) * LOT_COST;
+        if (lotCost >= least) continue;
+        const route = network.route(from.spot, to.spot, from.way ? undefined : heading);
+        if (!route || route.length + lotCost >= least) continue;
+        least = route.length + lotCost;
+        best = { route, from: from.way, to: to.way };
+      }
+    }
+    // From one shop to another in the same lot there is no need to go out on the street
+    const across = inLot ? lots!.across(x, z, heading, place.x, place.z) : null;
+    if (across && across.length * LOT_COST < least) {
+      const n = across.points.length;
+      return { points: across.points, roads: new Array(n - 1).fill(LOT), nodes: new Array(n).fill(-1), length: across.length };
+    }
+    if (!best) return null;
+    const { from, to } = best;
+    if (!from && !to) return best.route;
+    let route: { points: [number, number][]; roads: number[]; nodes: number[] } = best.route;
+    let before = from ? [...from.points].reverse() : [];
+    let after = to?.points ?? [];
+    if (from && to && Math.hypot(from.gate[0] - to.gate[0], from.gate[1] - to.gate[1]) < 3) {
+      // Out and straight back in by the same entrance: stay in the lot
+      route = { points: [from.gate], roads: [], nodes: [-1] };
+      before = before.slice(0, -1);
+      after = after.slice(1);
+    }
+    const points = [...before, ...route.points, ...after];
+    let length = 0;
+    for (let i = 1; i < points.length; i++) length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    return {
+      points,
+      roads: [...before.map(() => LOT), ...route.roads, ...after.map(() => LOT)],
+      nodes: [...before.map(() => -1), ...route.nodes, ...after.map(() => -1)],
+      length,
+    };
+  }
+
+  /** How far it is from one place to another, without setting off. */
+  public trip(from: { x: number; z: number; heading?: number }, to: GpsPlace): GpsTrip | null {
+    const route = this.preview(to, from.x, from.z, from.heading ?? 0);
+    if (!route) return null;
+    const back = route.points.slice().reverse();
+    return { length: route.length, from: firstHeading(route.points), to: firstHeading(back) + Math.PI };
   }
 
   public start(place: GpsPlace, x: number, z: number, heading: number): boolean {
@@ -225,7 +311,7 @@ export class GpsGuide {
     return { x: line.x[i], z: line.z[i], heading: headingOf(line.x[i + 1] - line.x[i], line.z[i + 1] - line.z[i]) };
   }
 
-  /** The street this far along the route (m); -1 for a turnaround at the edge of the map. */
+  /** The street this far along the route (m); -1 for a turnaround at the edge of the map, LOT in a parking lot. */
   public roadAt(meters: number): number {
     return this.route ? this.route.roads[this.spotAt(meters, this.step).i] : -1;
   }
@@ -262,12 +348,13 @@ export class GpsGuide {
 
   private findTurns(heading: number): GpsTurn[] {
     const { points, roads, nodes, length } = this.route!;
+    this.outOfLot = -1;
     const found: { point: number; into: number; swing: number; side: number; first: number }[] = [];
 
     for (let i = 1; i < points.length - 1; i++) {
       const from = roads[i - 1];
       const to = roads[i];
-      if (from < 0 && to < 0) continue;
+      if ((from < 0 && to < 0) || from === LOT || to === LOT) continue;
       if (to < 0) {
         found.push({ point: i, into: i, swing: Math.PI, side: 1, first: this.headingNear(i, -1) });
         continue;
@@ -312,7 +399,7 @@ export class GpsGuide {
 
     const turns: GpsTurn[] = [];
     const first = headingOf(points[1][0] - points[0][0], points[1][1] - points[0][1]);
-    if (Math.cos(first - heading) < -0.3) turns.push({ at: 0, kind: 'about', text: 'Make a U-turn' });
+    if (Math.cos(first - heading) < -0.3) turns.push({ at: 0, kind: 'about', text: roads[0] === LOT ? 'Turn around' : 'Make a U-turn' });
 
     for (const f of found) {
       const into = this.roads[roads[f.into]];
@@ -346,6 +433,18 @@ export class GpsGuide {
         turn.wanted = { x: p[0], z: p[1], side: turn.kind.includes('left') ? -1 : 1, heading: headingOf(q[0] - p[0], q[1] - p[1]) };
       }
     });
+    // In and out of parking lots
+    for (let i = 1; i < points.length - 1; i++) {
+      const enters = roads[i] === LOT;
+      if (enters === (roads[i - 1] === LOT)) continue;
+      const swing = wrapAngle(this.headingNear(i, 1) - this.headingNear(i, -1));
+      const kind = Math.abs(swing) < 0.5 ? 'straight' : swing > 0 ? 'right' : 'left';
+      const way = kind === 'straight' ? (enters ? 'Go ahead' : 'Continue') : `Turn ${kind}`;
+      const name = enters ? '' : this.nameFrom(i);
+      turns.push({ at: this.far[i], kind, text: enters ? `${way} into the parking lot` : `${way}${name ? ` onto ${name}` : ' out of the parking lot'}` });
+      if (!enters) this.outOfLot = this.far[i];
+    }
+    turns.sort((a, b) => a.at - b.at);
     turns.push({ at: length, kind: 'arrive', text: `Arrive at ${this.place!.name}` });
     return turns;
   }
@@ -374,6 +473,7 @@ export class GpsGuide {
     const n = Math.min(out.x.length, Math.floor((to - from) / spacing) + 1);
     if (n < 3) return 0;
     const off = new Float32Array(n);
+    const inLot = new Uint8Array(n);
     const lane = (road: number) => (this.roads[road] ? guideLane(this.roads[road]) : 0);
     let hint = this.step;
     for (let i = 0; i < n; i++) {
@@ -383,12 +483,14 @@ export class GpsGuide {
       out.x[i] = p.x;
       out.z[i] = p.z;
       off[i] = lane(this.route.roads[p.i]);
+      inLot[i] = this.route.roads[p.i] === LOT ? 1 : 0;
     }
     const smooth = (v: Float32Array, times: number) => {
       const was = new Float32Array(n);
       for (let k = 0; k < times; k++) {
         was.set(v.subarray(0, n));
-        for (let i = 1; i < n - 1; i++) v[i] = (was[i - 1] + 2 * was[i] + was[i + 1]) / 4;
+        // Tight corners between parked cars are rounded only a little
+        for (let i = 1; i < n - 1; i++) if (k === 0 || !inLot[i]) v[i] = (was[i - 1] + 2 * was[i] + was[i + 1]) / 4;
       }
     };
     smooth(out.x, 3);

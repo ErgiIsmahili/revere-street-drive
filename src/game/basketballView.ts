@@ -1,0 +1,166 @@
+import * as THREE from 'three';
+import { BALL_GRAVITY, BALL_RADIUS } from './hoopsFlight';
+
+const TRAIL = 10;
+const DOTS = 8;
+
+export function createBasketballTexture(): THREE.CanvasTexture {
+  const W = 256;
+  const H = 128;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#d85b18';
+  ctx.fillRect(0, 0, W, H);
+  let s = 4421;
+  const rnd = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = 0; i < 2400; i++) {
+    ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,180,100,0.12)' : 'rgba(90,26,4,0.15)';
+    ctx.fillRect(rnd() * W, rnd() * H, 2, 2);
+  }
+  ctx.strokeStyle = '#181412';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.5);
+  ctx.lineTo(W, H * 0.5);
+  ctx.moveTo(W * 0.25, 0);
+  ctx.lineTo(W * 0.25, H);
+  ctx.moveTo(W * 0.75, 0);
+  ctx.lineTo(W * 0.75, H);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.ellipse(W * 0.5, H * 0.5, W * 0.22, H * 0.36, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** The basketball on screen, with its shadow, the trail behind a shot, and the dots that show where one would go. */
+export class BasketballView {
+  /** Where the ball is. Set it, then call show(). */
+  public readonly at = new THREE.Vector3();
+  private readonly ball: THREE.Mesh;
+  private readonly shadow: THREE.Mesh;
+  private readonly dots: THREE.Mesh[] = [];
+  private readonly dotMat: THREE.MeshBasicMaterial;
+  private readonly trail: THREE.Mesh[] = [];
+  /** Where the ball was, newest first. */
+  private readonly path: THREE.Vector3[] = [];
+  private pathLength = 0;
+  private sampleIn = 0;
+  // Lets the ball glide into the hands when the way it is held changes, see glide()
+  private grip = '';
+  private readonly last = new THREE.Vector3();
+  private readonly offset = new THREE.Vector3();
+
+  constructor(scene: THREE.Scene) {
+    this.ball = new THREE.Mesh(
+      new THREE.SphereGeometry(BALL_RADIUS, 16, 14),
+      new THREE.MeshStandardMaterial({ map: createBasketballTexture(), roughness: 0.72, metalness: 0.05 })
+    );
+    this.ball.castShadow = true;
+    const flat = new THREE.CircleGeometry(0.16, 12).rotateX(-Math.PI / 2);
+    this.shadow = new THREE.Mesh(
+      flat,
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false })
+    );
+    this.dotMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.72, depthWrite: false });
+    const dot = new THREE.SphereGeometry(0.055, 8, 6);
+    for (let i = 0; i < DOTS; i++) this.dots.push(new THREE.Mesh(dot, this.dotMat));
+    const puff = new THREE.SphereGeometry(BALL_RADIUS * 0.86, 8, 6);
+    for (let i = 0; i < TRAIL; i++) {
+      const fade = 1 - i / TRAIL;
+      const mat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: fade * 0.42, depthWrite: false });
+      const mesh = new THREE.Mesh(puff, mat);
+      mesh.scale.setScalar(Math.max(0.28, fade * 0.92));
+      this.trail.push(mesh);
+      this.path.push(new THREE.Vector3());
+    }
+    this.hide();
+    scene.add(this.ball, this.shadow, ...this.dots, ...this.trail);
+  }
+
+  public hide(): void {
+    this.ball.visible = this.shadow.visible = false;
+    this.hideAim();
+    this.endTrail();
+  }
+
+  /**
+   * Call after setting `at`. When the ball is held in a new way (picked up, gathered, dribbled again) it moves there
+   * within about a tenth of a second instead of jumping, unless it is further away than `most` meters.
+   */
+  public glide(dt: number, grip: string, most = 1.5): void {
+    if (grip !== this.grip) {
+      this.grip = grip;
+      this.offset.subVectors(this.last, this.at);
+      if (this.offset.length() > most) this.offset.set(0, 0, 0);
+    }
+    this.offset.multiplyScalar(Math.exp(-dt * 20));
+    this.at.add(this.offset);
+    this.last.copy(this.at);
+  }
+
+  public show(floorY: number, turnX: number, turnZ = 0): void {
+    this.ball.visible = this.shadow.visible = true;
+    this.ball.position.copy(this.at);
+    this.ball.rotation.x += turnX;
+    this.ball.rotation.z += turnZ;
+    const size = Math.max(0.35, 1 - Math.max(0, this.at.y - floorY) * 0.14);
+    this.shadow.position.set(this.at.x, floorY + 0.015, this.at.z);
+    this.shadow.scale.set(size, 1, size);
+  }
+
+  /** Dots along the way a shot from here would take, in the color of its timing. */
+  public aim(rim: THREE.Vector3, apexY: number, timing: 'green' | 'early' | 'late'): void {
+    this.dotMat.color.setHex(timing === 'green' ? 0x4ade80 : timing === 'late' ? 0xf87171 : 0xfbbf24);
+    this.dotMat.opacity = timing === 'green' ? 0.92 : 0.65;
+    const { x, y, z } = this.at;
+    const rise = Math.sqrt(2 * BALL_GRAVITY * Math.max(0.28, apexY - y));
+    const time = rise / BALL_GRAVITY + Math.sqrt((2 * Math.max(0.22, apexY - rim.y)) / BALL_GRAVITY);
+    for (let i = 0; i < DOTS; i++) {
+      const u = (i + 1) / (DOTS + 1);
+      const t = u * time;
+      const dot = this.dots[i];
+      dot.visible = true;
+      dot.position.set(x + (rim.x - x) * u, y + rise * t - 0.5 * BALL_GRAVITY * t * t, z + (rim.z - z) * u);
+      dot.scale.setScalar((timing === 'green' ? 1.15 : 0.85) * (1 - Math.abs(u - 0.5) * 0.35));
+    }
+  }
+
+  public hideAim(): void {
+    if (this.dots[0].visible) for (const dot of this.dots) dot.visible = false;
+  }
+
+  /** Draws the trail one frame further: on fire during a streak, green behind a perfect release. */
+  public follow(dt: number, look: 'fire' | 'green' | 'plain'): void {
+    this.sampleIn -= dt;
+    if (this.sampleIn <= 0) {
+      this.sampleIn = 0.02;
+      this.path.unshift(this.path.pop()!.copy(this.at));
+      this.pathLength = Math.min(TRAIL, this.pathLength + 1);
+    }
+    for (let i = 1; i < TRAIL; i++) {
+      const puff = this.trail[i];
+      puff.visible = i < this.pathLength;
+      if (!puff.visible) continue;
+      puff.position.copy(this.path[i]);
+      const near = i < 4;
+      const hex = look === 'fire' ? (near ? 0xfef08a : 0xf97316) : look === 'green' ? (near ? 0x86efac : 0x22c55e) : 0xfb923c;
+      (puff.material as THREE.MeshBasicMaterial).color.setHex(hex);
+    }
+  }
+
+  public endTrail(): void {
+    if (!this.pathLength && !this.trail[0].visible) return;
+    this.pathLength = 0;
+    for (const puff of this.trail) puff.visible = false;
+  }
+}

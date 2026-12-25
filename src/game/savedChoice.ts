@@ -15,6 +15,14 @@ export function saveChoice(key: string, value: string): void {
   }
 }
 
+export function forgetChoice(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // There was nothing to forget
+  }
+}
+
 /** A best score, or 0 when there is none yet. */
 export function readBest(key: string): number {
   const best = Number(readChoice(key));

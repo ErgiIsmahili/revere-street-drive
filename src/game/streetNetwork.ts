@@ -137,6 +137,9 @@ const TURN_COST = 45;
 /** What setting off against the way the car is facing counts for (m). */
 const FACE_ABOUT_COST = 160;
 
+/** In a route: a step across a parking lot (see lotPaths.ts). */
+export const LOT = -2;
+
 /** A spot on the network: on which stretch of street, and how far along it (0..1). */
 export interface StreetSpot {
   x: number;
@@ -150,7 +153,7 @@ export interface StreetSpot {
 
 export interface StreetRoute {
   points: Point[];
-  /** The street each step is on, one fewer than `points`. -1 = a turnaround at the edge of the map. */
+  /** The street each step is on, one fewer than `points`. -1 = a turnaround at the edge of the map, LOT = across a parking lot. */
   roads: number[];
   /** The network's own number for each point, for `waysOn`. -1 at both ends. */
   nodes: number[];

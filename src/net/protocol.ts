@@ -7,6 +7,9 @@
 export const PROTOCOL = 1;
 export const MAX_PLAYERS = 6;
 
+/** Everyone's color on the map and next to their name, by their place in the room. Readable on dark and on sky. */
+export const PLAYER_COLORS = ['#38bdf8', '#fb7185', '#4ade80', '#c084fc', '#facc15', '#fb923c'] as const;
+
 /** Anyone in the room may see it. The same person keeps it between visits. */
 export type PlayerId = string;
 
@@ -47,7 +50,7 @@ export interface BodyPose {
   isFadeaway?: boolean;
   dunkStyle?: string;
   stroke?: string;
-  strikePoint?: [number, number, number] | null;
+  strikePoint?: readonly [number, number, number] | null;
   stretch?: number;
 }
 
@@ -134,20 +137,24 @@ export type EmoteId = (typeof EMOTES)[number]['id'];
 export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 export const CODE_LENGTH = 5;
 
-/** A room code as typed or pasted, tidied up. Null when it cannot be one. */
+/** A room code as typed, or from a pasted link, tidied up. Null when it cannot be one. */
 export function readCode(text: string): string | null {
-  const code = text.toUpperCase().replace(/[^A-Z]/g, '');
+  const code = (/[?&]room=([^&#\s]*)/i.exec(text)?.[1] ?? text).toUpperCase().replace(/[^A-Z]/g, '');
   return code.length === CODE_LENGTH && [...code].every((c) => CODE_LETTERS.includes(c)) ? code : null;
 }
 
 export const NAME_LENGTH = 14;
 
-/** A player's name as others see it: letters, numbers and simple marks, never empty. */
+/** A player's name as others see it: letters of any script, numbers and simple marks, never empty. */
 export function cleanName(text: unknown): string {
-  const name = String(text ?? '')
+  const name = (typeof text === 'string' ? text.slice(0, 200) : '')
     .normalize('NFKC')
-    .replace(/[^\p{L}\p{N} ._'-]/gu, '')
     .replace(/\s+/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'") // what a phone types for '
+    .replace(/[^\p{L}\p{M}\p{N} ._'-]/gu, '')
+    .replace(/(^|[^\p{L}\p{M}])\p{M}+/gu, '$1') // accents and vowel signs only belong on a letter,
+    .replace(/(\p{M}{2})\p{M}+/gu, '$1') // and not in towers that reach over the line above
+    .replace(/ +/g, ' ')
     .trim();
   return [...name].slice(0, NAME_LENGTH).join('').trim() || 'Player';
 }

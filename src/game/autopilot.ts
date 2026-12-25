@@ -1,7 +1,7 @@
-import type { RoadData } from '../data/revereCity';
+import { RoadData, getRoadLaneSpec } from '../data/revereCity';
 import type { EasyState } from './easyDriving';
 import type { GpsGuide } from './gpsGuide';
-import { headingOf, wrapAngle } from './streetNetwork';
+import { LOT, headingOf, wrapAngle } from './streetNetwork';
 import { carSize } from './trafficStreets';
 
 /**
@@ -21,6 +21,8 @@ export const AUTOPILOT = {
   side: 13.5,
   ramp: 15,
   circle: 10,
+  /** In a parking lot, where people walk between the cars. */
+  lot: 5.6,
   /** Holding the gas makes it hurry by this much. */
   hurry: 1.45,
   accel: 4.6,
@@ -90,6 +92,10 @@ export class Autopilot {
   private stuckFor = 0;
   private backing = 0;
   private tries = 0;
+  /** The least that was left to go on this route, and how long it has been driving without getting closer (s). */
+  private closest = Infinity;
+  private lostFor = 0;
+  private version = -1;
   private triedAt = 0;
   private blockedFor = 0;
   /** Stopping for a red light. */
@@ -105,12 +111,17 @@ export class Autopilot {
   ) {}
 
   private pace(road: number): number {
+    if (road === LOT) return AUTOPILOT.lot;
     const r = this.roads[road];
     if (!r) return AUTOPILOT.side;
     if (r.ow && /\bCircle$/.test(r.n)) return AUTOPILOT.circle;
     if (!r.n) return AUTOPILOT.ramp;
     if (r.t === 0) return r.ow ? AUTOPILOT.highway : AUTOPILOT.main;
     return r.t === 1 ? AUTOPILOT.through : AUTOPILOT.side;
+  }
+
+  private halfStreet(road: number): number {
+    return this.roads[road] ? getRoadLaneSpec(this.roads[road]).effW / 2 : 4;
   }
 
   /** Call every frame, after the guide knows where the car is. Fills `plan`. */
@@ -150,7 +161,8 @@ export class Autopilot {
     if (this.aside !== 0 && this.driven > this.asideUntil) this.aside = 0;
 
     // --- Steering: aim for a point on the line ahead, nearer when slow
-    const reach = Math.max(5, Math.min(24, v * 0.62 + 1.5));
+    const inLot = guide.roadAt(here) === LOT;
+    const reach = inLot ? 3.4 : Math.max(5, Math.min(24, v * 0.62 + 1.5));
     const aimAt = at + part + reach / SPACING;
     const k = Math.min(n - 2, Math.floor(aimAt));
     const f = aimAt - k; // past the end of the line it simply runs on
@@ -164,7 +176,12 @@ export class Autopilot {
     this.doing = 'driving';
     if (Math.abs(error) > (this.aboutSide ? 0.7 : 1.3)) {
       // Facing the wrong way: turn around, to the left if in doubt, as that is where the rest of the street is
-      if (!this.aboutSide) this.aboutSide = Math.abs(error) > 2.4 ? -1 : Math.sign(error);
+      if (!this.aboutSide) {
+        this.aboutSide = Math.abs(error) > 2.4 ? -1 : Math.sign(error);
+        // In a parking lot: to the side with more room
+        const room = (side: number) => guide.roomAt(car.x + Math.cos(car.heading) * side * 5.5, car.z + Math.sin(car.heading) * side * 5.5);
+        if (inLot && room(-this.aboutSide) > room(this.aboutSide) + 0.8) this.aboutSide = -this.aboutSide;
+      }
       plan.yaw = (this.aboutSide * Math.max(1.2, v)) / A.turnRadius;
       limit = Math.min(limit, A.slowest);
     } else {
@@ -196,6 +213,21 @@ export class Autopilot {
         this.doing = 'stop sign';
       }
     }
+    /** Comes to a stop `d` meters on, waits a moment and goes. */
+    const stopAt = (d: number) => {
+      if (this.signWait > 0 || d <= -1.5 || this.driven + d <= this.signsFrom) return;
+      if (d < 1.6 && v < 1.1) this.signWait = 0.7;
+      const most = Math.max(d > 0.8 ? 0.9 : 0, within(0, d - v * 0.22));
+      if (most < limit) {
+        limit = most;
+        this.doing = 'stop sign';
+      }
+    };
+    // Leaving a parking lot: stop before the street
+    if (guide.outOfLot >= 0) {
+      const edge = guide.outOfLot - this.halfStreet(guide.roadAt(guide.outOfLot + 1));
+      if (edge - here < 60) stopAt(edge - here - NOSE - 0.5);
+    }
     for (let i = at; i < n - 1; i += 3) {
       const l = Math.max(1e-6, Math.hypot(x[i + 1] - x[i], z[i + 1] - z[i]));
       const { red, sign } = world.stopLines(x[i], z[i], (x[i + 1] - x[i]) / l, (z[i + 1] - z[i]) / l);
@@ -215,17 +247,7 @@ export class Autopilot {
           }
         }
       }
-      if (sign < Infinity && this.signWait <= 0) {
-        const d = past + sign - NOSE - 0.6;
-        if (d > -1.5 && this.driven + d > this.signsFrom) {
-          if (d < 1.6 && v < 1.1) this.signWait = 0.7;
-          const most = Math.max(d > 0.8 ? 0.9 : 0, within(0, d - v * 0.22));
-          if (most < limit) {
-            limit = most;
-            this.doing = 'stop sign';
-          }
-        }
-      }
+      if (sign < Infinity) stopAt(past + sign - NOSE - 0.6);
       if (red < Infinity) break;
     }
     this.holding = holding;
@@ -310,6 +332,17 @@ export class Autopilot {
     }
     this.parked = left < 5 && v < 0.6;
     if (this.parked) limit = 0;
+
+    // --- Going round and round
+    if (guide.version !== this.version || guide.left < this.closest - 4) {
+      this.version = guide.version;
+      this.closest = guide.left;
+      this.lostFor = 0;
+    } else if (v > 1.5) this.lostFor += dt;
+    if (this.lostFor > 14) {
+      this.lostFor = 0;
+      this.hopeless = true;
+    }
 
     // --- Wedged against something: back up a little and try again
     if (this.tries > 0 && this.driven - this.triedAt > 40) this.tries = 0;

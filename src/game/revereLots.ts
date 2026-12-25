@@ -6,130 +6,21 @@
  * and stop lines are typical for a lot of that size, not surveyed.
  */
 import * as THREE from 'three';
-import lotsFile from '../data/revereLots.json';
+import { CROSSINGS } from '../data/crossings';
 import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { addDriveway } from './revereGround';
 import { SCHOOLYARD_MOUTHS } from './playgrounds';
+import { DEPTH, Lot, Pt, Row, STALL, WALK, cellKey, hash, insideRings, lotAt, put, readLots } from './lotData';
 import { breathe } from './startup';
 
-type Pt = [number, number];
-
-interface RawLot {
-  k: number;
-  u: number;
-  w: number;
-  g: number;
-  p: number[];
-  f: string;
-  h?: number[][];
-  hf?: string[];
-  r?: number[];
-  i?: number[];
-  e?: number[];
-  d?: number[];
-}
-
-interface Row {
-  x: number;
-  z: number;
-  /** Along the row, and from the nose of the stalls toward the aisle. */
-  u: Pt;
-  v: Pt;
-  count: number;
-  /** Eighths of the row that were full in the photo, or 9 where no photo was checked. */
-  full: number;
-}
-
-interface Lot {
-  parking: boolean;
-  use: number;
-  /** 0 is new black asphalt, 1 is old and gray. */
-  wear: number;
-  dirt: boolean;
-  seed: number;
-  rings: Pt[][];
-  /** One letter per edge: 0 plain, 1 curb, 2 walk along a storefront. */
-  edges: string[];
-  rows: Row[];
-  islands: { x: number; z: number; angle: number; a: number; b: number }[];
-  mouths: { x: number; z: number; half: number }[];
-  drives: { a: Pt; b: Pt; half: number }[];
-  box: [number, number, number, number];
-}
-
-const STALL = 2.7;
-const DEPTH = 5.2;
 /** Height of the paving above the ground, and of curbs and walks above that. */
 const PAVE = 0.068;
 const CURB = 0.14;
-const WALK = 2.0;
 const GRID = 12;
-
-/**
- * Paving the land cover map took for parking that is really a playground or schoolyard, by place in the file: the
- * Garfield School's turning circle, the playground at Neponset St, Ciarlone Tot Lot with the Whelan court, and
- * Harmon Park. Those are drawn by playgrounds.ts. They stay in the file so the look of every other lot, which goes
- * by its place, does not change.
- */
-const NOT_LOTS = new Set([89, 286, 352, 505]);
-
-const hash = (n: number): number => {
-  const s = Math.sin(n * 91.7 + 3.1) * 43758.5453;
-  return s - Math.floor(s);
-};
-
-function outline(steps: number[]): Pt[] {
-  const out: Pt[] = [];
-  let [x, z] = [0, 0];
-  for (let i = 0; i < steps.length; i += 2) out.push([(x += steps[i]) / 10, (z += steps[i + 1]) / 10]);
-  return out;
-}
-
-function groups(list: number[] | undefined, size: number): number[][] {
-  const out: number[][] = [];
-  for (let i = 0; list && i < list.length; i += size) out.push(list.slice(i, i + size));
-  return out;
-}
-
-let lots: Lot[] | null = null;
-
-function readLots(): Lot[] {
-  if (lots) return lots;
-  lots = [];
-  for (const [index, raw] of (lotsFile as { lots: RawLot[] }).lots.entries()) {
-    if (NOT_LOTS.has(index)) continue;
-    const rings = [outline(raw.p), ...(raw.h ?? []).map(outline)];
-    const box: Lot['box'] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const [x, z] of rings[0]) {
-      box[0] = Math.min(box[0], x);
-      box[1] = Math.min(box[1], z);
-      box[2] = Math.max(box[2], x);
-      box[3] = Math.max(box[3], z);
-    }
-    const seed = Math.round(hash(index) * 511) / 512;
-    lots.push({
-      parking: raw.k === 1,
-      use: raw.u,
-      wear: raw.w < 0 ? 0.4 + seed * 0.4 : raw.w / 9,
-      dirt: raw.k === 2 && raw.g >= 5,
-      seed,
-      rings,
-      edges: [raw.f, ...(raw.hf ?? [])],
-      rows: groups(raw.r, 6).map(([x, z, deg, side, count, full]) => {
-        const a = (deg * Math.PI) / 180;
-        const u: Pt = [Math.cos(a), Math.sin(a)];
-        return { x: x / 10, z: z / 10, u, v: [-u[1] * side, u[0] * side], count, full };
-      }),
-      islands: groups(raw.i, 5).map(([x, z, deg, a, b]) => ({ x: x / 10, z: z / 10, angle: deg < 0 ? -1 : (deg * Math.PI) / 180, a: a / 10, b: b / 10 })),
-      mouths: groups(raw.e, 3).map(([x, z, half]) => ({ x: x / 10, z: z / 10, half: half / 10 })),
-      drives: groups(raw.d, 5).map(([ax, az, bx, bz, half]) => ({ a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10 })),
-      box,
-    });
-  }
-  return lots;
-}
+/** Where a street crosses on a bridge the ground beside it has finer shapes to follow. */
+const FINE_GRID = 3;
 
 /** Notes every lot entrance, so curbs drop there. Call before the streets are paved. */
 export function planRevereLots(): void {
@@ -137,42 +28,9 @@ export function planRevereLots(): void {
   for (const [x, z, half] of SCHOOLYARD_MOUTHS) addDriveway(x, z, half);
 }
 
-function insideRings(x: number, z: number, rings: Pt[][]): boolean {
-  let inside = false;
-  for (const ring of rings) {
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [ax, az] = ring[i];
-      const [bx, bz] = ring[j];
-      if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
-    }
-  }
-  return inside;
-}
-
 // ---------------------------------------------------------------- finding lots by position
 
-const CELL = 60;
-const index = new Map<string, Lot[]>();
 const walks = new Map<string, { a: Pt; b: Pt; n: Pt }[]>();
-const cellKey = (x: number, z: number): string => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
-
-function put<T>(map: Map<string, T[]>, x0: number, z0: number, x1: number, z1: number, item: T): void {
-  for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) {
-    for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
-      const list = map.get(`${i},${j}`);
-      if (list) list.push(item);
-      else map.set(`${i},${j}`, [item]);
-    }
-  }
-}
-
-function lotAt(x: number, z: number): Lot | null {
-  if (index.size === 0) for (const lot of readLots()) put(index, ...lot.box, lot);
-  for (const lot of index.get(cellKey(x, z)) ?? []) {
-    if (x >= lot.box[0] && x <= lot.box[2] && z >= lot.box[1] && z <= lot.box[3] && insideRings(x, z, lot.rings)) return lot;
-  }
-  return null;
-}
 
 /** Height above the ground to stand at inside a lot or on its storefront walk, or null elsewhere. */
 export function lotRise(x: number, z: number): number | null {
@@ -232,12 +90,13 @@ function pave(buf: Buf, rings: Pt[][], box: Lot['box'], color: number[]): void {
     if (at === undefined) corners.set(key, (at = vertex(buf, x, z, PAVE, UP, [x, z], color)));
     return at;
   };
-  for (let z0 = Math.floor(box[1] / GRID) * GRID; z0 < box[3]; z0 += GRID) {
-    const z1 = z0 + GRID;
+  const cell = CROSSINGS.some((c) => box[2] > c.x0 && box[0] < c.x1 && box[3] > c.z0 && box[1] < c.z1) ? FINE_GRID : GRID;
+  for (let z0 = Math.floor(box[1] / cell) * cell; z0 < box[3]; z0 += cell) {
+    const z1 = z0 + cell;
     const row = edges.filter((e) => Math.max(e[1], e[3]) > z0 && Math.min(e[1], e[3]) < z1 && e[1] !== e[3]);
     const touching = edges.filter((e) => Math.max(e[1], e[3]) >= z0 && Math.min(e[1], e[3]) <= z1);
-    for (let x0 = Math.floor(box[0] / GRID) * GRID; x0 < box[2]; x0 += GRID) {
-      const x1 = x0 + GRID;
+    for (let x0 = Math.floor(box[0] / cell) * cell; x0 < box[2]; x0 += cell) {
+      const x1 = x0 + cell;
       const here = touching.filter((e) => Math.max(e[0], e[2]) > x0 && Math.min(e[0], e[2]) < x1);
       if (here.length === 0) {
         if (insideRings((x0 + x1) / 2, (z0 + z1) / 2, rings)) flat(buf, corner(x0, z0), corner(x1, z0), corner(x1, z1), corner(x0, z1));

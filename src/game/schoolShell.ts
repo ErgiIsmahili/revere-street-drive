@@ -132,7 +132,7 @@ class Buf {
 }
 
 const WHITE: V3 = [1, 1, 1];
-export const GLASS_ROWS = 8;
+export const GLASS_ROWS = 9;
 const GLASS_KINDS = 4;
 const DEEP = -99;
 
@@ -212,6 +212,30 @@ export class Shell {
       [x0 / t, y0 / t, x1 / t, y0 / t, x1 / t, y1 / t, x0 / t, y1 / t],
       paint.rgb
     );
+  }
+
+  /** Flat piece of wall with any convex outline, its (x, y) corners counterclockwise. Courses run on from the wall around it. */
+  patch(f: Face, paint: Paint, pts: Pt[], z = 0): void {
+    const t = paint.tile;
+    for (let i = 1; i + 1 < pts.length; i++) {
+      const [a, b, c] = [pts[0], pts[i], pts[i + 1]];
+      const q = [a, b, c, c].map(([x, y]) => this.at(f, x, y, z)) as [V3, V3, V3, V3];
+      this.quad(paint.slot, q, [a, b, c, c].flatMap(([x, y]) => [x / t, y / t]), paint.rgb);
+    }
+  }
+
+  /** One side of a roof: any flat convex outline of local (u, y, v) corners, counterclockwise from outside, the first two along the eaves. */
+  pitch(paint: Paint, pts: V3[]): void {
+    const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const e = sub(pts[1], pts[0]);
+    const long = Math.hypot(e[0], e[1], e[2]);
+    const uv = pts.map((p): Pt => {
+      const d = sub(p, pts[0]);
+      const x = dot(d, e) / long;
+      return [x / paint.tile, Math.sqrt(Math.max(0, dot(d, d) - x * x)) / paint.tile];
+    });
+    for (let i = 1; i + 1 < pts.length; i++) this.quad(paint.slot, [pts[0], pts[i], pts[i + 1], pts[i + 1]], [uv[0], uv[i], uv[i + 1], uv[i + 1]].flat(), paint.rgb);
   }
 
   /** Box in front of a wall, from z0 to z1 out. The back is left open. */

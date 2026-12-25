@@ -14,7 +14,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | `revere-beach` | Revere Beach Blvd · Oak Island | `verified` | `revere-beach-blvd`, `kellys-oak-island` | 1 | Kelly's Roast Beef (`410 Revere Beach Blvd`) facing aligned east-southeast toward boulevard (`f=1.06`) & locked. |
 | `vfw-everett` | VFW Pkwy / Everett St / American Legion Hwy | `verified` | — | 2 | Rodeway Inn (309 American Legion Hwy, flipped 180° to 2-story red-brick motel facing highway) & Pizza Hut (5 Everett St) verified against Mapillary & locked. |
 | `beach-st` | Beach Street & Civic Core | `photo-matched` | — | 3 | Public Library, First Congregational Church and First Baptist Church locked; the stretch from Pleasant St to Eustis St matched to photos, see "Beach Street". The rest of the street uses city records without photos. |
-| `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | Broad Street Avenue School (`154 Bradstreet Ave`) facing fixed & locked; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
+| `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | The former Mary T. Ronan School (`154 Bradstreet Ave`, senior housing) facing fixed & locked, with a model of its own, see "Schools"; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
 | `central-revere` | Garfield Ave · Central Revere | `photo-matched` | — | 1 | Garfield School and 64 homes around it matched to photos, see "Around the Garfield School". The rest of the corridor uses city records without photos. |
 | `point-of-pines` | Point of Pines · Lynnway | `photo-matched` | `point-of-pines` | 1 | Fire station, yacht club, day center, church hall and 37 homes on Rice Ave and Witherbee Ave matched to photos, see "Point of Pines". The other avenues use city records without photos. |
 
@@ -138,6 +138,8 @@ The wide plain gray areas around shops, apartments and work yards are now 534 re
 | Planted islands | Where the state canopy map or the photo shows a tree or grass inside a lot |
 | Left out | 144 small paved spots beside homes, which keep the lawns and driveways they had |
 | Curbs | Where paving meets lawn on the land cover map |
+| Entrance to Northgate from the Squire Rd ramps | The two ramps on the map end 11 m short of the paving. The strip between them is paved by hand to join the two (`d` in `revereLots.json`), not surveyed |
+| Row by the Charger St entrance to Market Basket | The last two of 36 spaces stuck out into the only lane, so they were left out by hand |
 | Lawns, paving and bare ground around lots | The same land cover map, drawn at 3 metres a point (`public/assets/ground/cover-map.png`) |
 
 Typical rather than surveyed: stall size, paint wear, cracks and patches, accessible spaces, stop lines, light poles, wheel stops, cart returns, walks along storefronts, and where each entrance sits along the street. The land cover is from 2016, so places rebuilt since then can differ. No photo is copied into the game.
@@ -276,8 +278,76 @@ Bridge R-05-016 carries the parkway over the Blue Line and State Road. The game 
 - One spot on the map can now have two heights there. Cars, people, traffic, cameras and the GPS line keep to the level they are on
   (`getHeightNear` in `src/data/elevation.ts`); streets are drawn at theirs (`measureFor`).
 - The overhead wire and the arms on the train roofs come down to pass under the beams. Power lines along State Road stop at the bridge.
-- Not changed: the tracks still cross Shirley Avenue, Beach Street and Revere Street at street level, and the parkway still
-  crosses Broadway at street level. See the queue below.
+- The bridges at Broadway, Shirley Avenue, Beach Street and Revere Street have sections of their own.
+
+---
+
+## Blue Line Cut and Revere Beach Station
+
+Beach Street and Shirley Avenue cross over the Blue Line, which runs in a cut 5.5 m below them with the station in between. The
+game had the tracks at street level, a made-up station in a parking lot, and no health center.
+
+| What | Source |
+| :--- | :--- |
+| Height of the streets, the banks and the track bed (1.8 m at the rails, 7.2 to 7.4 m on the bridges), and the real ground of the blocks around them, which was up to 3 m too low | USGS 1 m lidar height map, public domain (`src/data/blueLineCut.json`) |
+| Place and size of both bridges, the walls, platforms, canopies, lobby, the path along the top of the wall and the health center | USGS lidar and aerial photos, public domain |
+| Steel lobby over the tracks, quarter-round window, green columns, orange ribs, wood ceiling, tile band, name strips, old stone at the Shirley Avenue end, stairs from the outbound platform to both streets | Photos on a transit fan site, seen for reference only; none copied (`src/game/revereBeachStation.ts`) |
+| Health center: rounded ends, roof stepping up to the middle | USGS aerial photos; white panels and blue-green window bands from photos seen for reference only (`src/game/healthCenter.ts`) |
+| Stand-in | Inside of the lobby, stairs and elevators in it, doors, railings, lamps, benches, beams under the bridges, floor heights and entrance of the health center |
+
+- The map's outline of the health center runs on over the tracks along the lobby, so the game used to leave the building out. It is
+  drawn from its own plan now. No sign: none could be read.
+- People can walk from the path through the lobby down to both platforms, and up from the outbound platform to both streets. The real
+  stairs at the ends are exits only.
+- Crossings are now a list (`CROSSINGS` in `src/data/crossings.ts`), each with its ground, walls and decks; `src/game/crossings.ts`
+  draws them all.
+- The land around these blocks still has its old heights, which are up to 2 m too low along Revere Beach Boulevard. The new ground
+  eases into it at its edges.
+
+---
+
+## Revere Street over the Commuter Rail
+
+The tracks under Revere Street are the Newburyport/Rockport line, not the Blue Line. The game had them at street level.
+
+| What | Source |
+| :--- | :--- |
+| Track bed (3.3 m) in an earth cut, the street about 5.7 m above it, and the real ground of the blocks around it, which was up to 3 m too low | USGS 1 m lidar height map, public domain (`src/data/revereStreetBridge.json`) |
+| Place and width of the bridge | USGS aerial photos, public domain, and the street's mapped width |
+| Stand-in | The bridge itself: the height map leaves it out and no usable street photo was found. Walls, beams, railing and fence are typical ones |
+
+- No trains run on this line in the game.
+
+---
+
+## Revere Beach Parkway over Broadway
+
+Bridge R-05-015. The game had the parkway and Broadway crossing at street level without a junction between them.
+
+| What | Source |
+| :--- | :--- |
+| The long bank the parkway climbs on both sides, up to 9.6 m, with Broadway at about 4.3 m under it | USGS 1 m lidar height map, public domain (`src/data/broadwayBridge.json`) |
+| Place, skew and width of the bridge | USGS lidar and aerial photos, public domain, and the mapped widths of the roadways |
+| Stand-in | Beams, stone walls, railing and thickness of the deck. No usable street photo was found |
+
+- The corner by the creek southwest of the bridge is left out of the finer ground (`notch`), so the shoreline stays as it was.
+- At the east end the bank eases down to the game's older, lower ground sooner than the real one does.
+- Sidewalks now run over and under all of the bridges.
+
+---
+
+## Bridges over the Commuter Rail by Bell Circle
+
+The game's ground came from a coarse height map here: the tracks climbed over hills up to 5 m high, and the streets crossed them at
+street level. The strip along the tracks now has its real shape, in parts that join on to each other (`makeStrip` in
+`src/data/crossings.ts`).
+
+| Part | What | Source |
+| :--- | :--- | :--- |
+| `parkwayRail.json` | Revere Beach Parkway, 10.6 m up, with the tracks at 4 m, the banks of the ramps to Bell Circle, and Winthrop Avenue's end | USGS 1 m lidar height map, public domain |
+| `burbankRail.json` | Lee Burbank Highway, climbing from 11.5 m to 14.5 m, over the tracks at 4.9 m and the ramp to Bell Circle beside them; the forked banks of the ramps | The same height map |
+| | Place, skew, length and width of the bridges | The same map and USGS aerial photos, and the mapped widths of the roadways |
+| | Stand-ins | Beams, piers, stone walls, railings and wire fence. No street photo was used |
 
 ---
 
@@ -364,7 +434,7 @@ State: `unverified` at street level. No street photos were checked for this pass
 
 ## Schools
 
-Nine schools have a model of their own in `src/game/schoolBuildings.ts`, and the Garfield School has one in `src/game/garfieldSchool.ts` (walls and windows come from `src/game/schoolShell.ts`). They no longer use the generic brick block, the Greek porch or the generic signs. `src/data/schoolSites.json` marks them and replaces the outline of three that were made up; `revere-city.json` and the locked records are unchanged.
+Nine schools and one former school have a model of their own in `src/game/schoolBuildings.ts`, and the Garfield School has one in `src/game/garfieldSchool.ts` (walls and windows come from `src/game/schoolShell.ts`). They no longer use the generic brick block, the Greek porch or the generic signs. `src/data/schoolSites.json` marks them and replaces the outline of three that were made up; `revere-city.json` is unchanged.
 
 Sources: outlines from OpenStreetMap (the three new ones traced and squared up by hand), roof levels, courtyards and rooftop units from public-domain USGS aerials, fronts from photos on the web that were only looked at. Heights are estimated from the number of floors.
 
@@ -379,8 +449,11 @@ Sources: outlines from OpenStreetMap (the three new ones traced and squared up b
 | Paul Revere | Unchanged | Two floors, stone lintels, white canopy, half-round window, purple side door | Name on the canopy, back |
 | McKinley | Unchanged | Street gable, arched doors, stone lines, chimneys (old postcard and one distant photo) | Window count, back |
 | Immaculate Conception | Unchanged | Red brick, rows of tall windows, name plate, blue awning | Which side has the awning |
+| Mary T. Ronan (former) | Unchanged | Whole front from one photo: pediment on brick piers, arched door with the name board, iron balcony, oval windows, carved 1896 name stone, skylights, iron fence. Roof, side gables, chimneys and the two front trees from the aerial | Windows on the sides, back and side gables, the back door, the plants in the front beds |
 
-Two old map labels came off at the owner's request, with `noName` in `src/data/verified-businesses.json`: "Garfield Magnet School" on a tower on Ocean Ave (the school is at 176 Garfield Ave) and "Pasteur School" on a house at 102 Dolphin Ave. The tower is now a plain tower and the house a two-family home, both stand-ins. The locked Bradstreet Avenue School is unchanged.
+Two old map labels came off at the owner's request, with `noName` in `src/data/verified-businesses.json`: "Garfield Magnet School" on a tower on Ocean Ave (the school is at 176 Garfield Ave) and "Pasteur School" on a house at 102 Dolphin Ave. The tower is now a plain tower and the house a two-family home, both stand-ins.
+
+The locked record of 154 Bradstreet Ave was opened at the owner's request on 2026-12-24. The map called it "Broad Street Avenue School"; it was built in 1896 as the Bradstreet Avenue School, was later named for its principal Mary T. Ronan, and has been senior housing since 1981 (National Register #82000485). `former` in the record takes its school kind and brand away, so the GPS search calls it a historic building, and drops the old point on the map. Two fences the map drew right on its walls are left out.
 
 ---
 
@@ -398,14 +471,13 @@ Two old map labels came off at the owner's request, with `noName` in `src/data/v
 | `15 Squire Road` | Sunoco (`sunoco`) | `northgate` | Oriented convenience store south toward Squire Rd (`f=2.63 → 0.06`, `h=4.6m`, `wc=0xd6cfc2`). | `verified` |
 | `630 Squire Road` | Speedway (`speedway`) | `northgate` | Oriented store toward Squire Rd (`f=-0.91 → 2.75`, `h=4.8m`, `wc=0xd8d3ca`). | `verified` |
 | `5 Everett Street` | Pizza Hut (`pizzahut`) | `vfw-everett` | Oriented strip toward Everett St (`f=0.51 → -1.82`, `h=5.0m`, `wc=0xc8bfb4`). | `verified` |
-| `154 Bradstreet Ave` & `176 Garfield Ave` | Broad St School & Garfield School | `beachmont`, `central-revere` | Fixed inverted school facing vectors (`f=2.56 → -0.51` and `f=2.79 → -1.52`). | `verified` |
+| `154 Bradstreet Ave` & `176 Garfield Ave` | Former Ronan School & Garfield School | `beachmont`, `central-revere` | Fixed inverted school facing vectors (`f=2.56 → -0.51` and `f=2.79 → -1.52`). | `verified` |
 
 ---
 
 ## Next `unverified` Queue
 
-- **Blue Line at Shirley Avenue, Beach Street and Revere Street**: The game has the tracks crossing these streets at street level. Check against lidar and photos.
-- **Revere Beach Parkway at Broadway**: A bridge in reality (R-05-015), a street-level crossing in the game.
+- **Other commuter rail crossings**: VFW Parkway goes over the tracks on a bridge, but crosses them at street level in the game. Bridge Street in Oak Island really does cross at street level, and needs its gates and lights.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---

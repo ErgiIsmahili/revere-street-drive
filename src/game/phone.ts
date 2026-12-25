@@ -123,7 +123,7 @@ export class Phone {
       info.instead();
       return;
     }
-    for (const id of ['travel-panel', 'settings-panel', 'gps-panel']) document.getElementById(id)?.classList.add('hidden');
+    for (const id of ['travel-panel', 'gps-panel']) document.getElementById(id)?.classList.add('hidden');
     this.clock.textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     this.shell.classList.remove('hidden');
     this.button.classList.add('active');

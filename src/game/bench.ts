@@ -44,6 +44,8 @@ export interface FastForward {
   bumps: number;
   walls: number;
   parkedCars: number;
+  /** Where the parked cars were brushed. */
+  brushedAt: string[];
   topMph: number;
   driven: number;
 }
@@ -71,7 +73,7 @@ export interface BenchHooks {
   fastForward?: (seconds: number) => FastForward;
   step?: (seconds: number, dt?: number) => void;
   game?: () => GameContext;
-  setDrawing?: (on: boolean) => void;
+  setDrawing?: (on: boolean, live?: boolean) => void;
 }
 
 export interface RevereBenchApi {
@@ -103,8 +105,8 @@ export interface RevereBenchApi {
   step: (seconds: number, dt?: number) => void;
   /** Everything the parts of the game share, to look at or change. */
   game: () => GameContext;
-  /** Stops the game and its pictures, or starts them again. step() works either way. */
-  setDrawing: (on: boolean) => void;
+  /** Stops the game and its pictures, or starts them again. With `live` only the pictures stop. step() works either way. */
+  setDrawing: (on: boolean, live?: boolean) => void;
 }
 
 declare global {
@@ -180,7 +182,7 @@ export class BenchTelemetry {
       fastForward: (seconds) => hooks.fastForward?.(seconds) ?? null,
       step: (seconds, dt) => hooks.step?.(seconds, dt),
       game: () => hooks.game!(),
-      setDrawing: (on) => hooks.setDrawing?.(on),
+      setDrawing: (on, live) => hooks.setDrawing?.(on, live),
     };
 
     window.__revereBench = api;

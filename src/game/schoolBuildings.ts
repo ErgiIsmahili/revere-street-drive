@@ -1,5 +1,5 @@
 /**
- * Revere's schools, one model each. Outlines are the real ones (see src/data/schoolSites.json), heights and roofs
+ * Revere's schools, and one that is apartments now, one model each. Outlines are the real ones (see src/data/schoolSites.json), heights and roofs
  * were read off USGS aerial photos, and the walls, windows, doors and lettering follow photos of the buildings.
  * Photos were only looked at: everything here is drawn in code. What is a stand-in is listed in
  * docs/revere-parity-ledger.md.
@@ -39,7 +39,7 @@ import {
 } from './schoolShell';
 
 // ---------------------------------------------------------------------------
-// Windows and doors: 8 kinds, 4 of each (lit, dark, blinds half down, blinds down)
+// Windows and doors: 9 kinds, 4 of each (lit, dark, blinds half down, blinds down)
 // ---------------------------------------------------------------------------
 const SASH = 0;
 const RIBBON = 1;
@@ -49,6 +49,7 @@ const HOPPER = 4;
 const SMALL_PANES = 5;
 const DOOR = 6;
 const DARK_DOOR = 7;
+const TALL_PANES = 8;
 
 function windowTextures(): [THREE.Texture, THREE.Texture] {
   const S = 128;
@@ -57,7 +58,7 @@ function windowTextures(): [THREE.Texture, THREE.Texture] {
   e.scale(0.5, 0.5);
   e.fillStyle = '#000';
   e.fillRect(0, 0, S * 4, S * GLASS_ROWS);
-  const frames = ['#ece9e0', '#3b3a38', '#b9c0c4', '#23272b', '#e6e6e2', '#e9e4d8', '#d7dadb', '#2b2f33'];
+  const frames = ['#ece9e0', '#3b3a38', '#b9c0c4', '#23272b', '#e6e6e2', '#e9e4d8', '#d7dadb', '#2b2f33', '#e8e1ca'];
   for (let kind = 0; kind < GLASS_ROWS; kind++) {
     for (let k = 0; k < 4; k++) {
       const [ox, oy] = [k * S, kind * S];
@@ -96,6 +97,13 @@ function windowTextures(): [THREE.Texture, THREE.Texture] {
         pane(4, 4, 120, 120, 0);
       } else if (kind === DARK) {
         pane(4, 4, 120, 120, k === 3 ? 0.3 : 0);
+      } else if (kind === TALL_PANES) {
+        // Light frame around dark bars, two panes across and three up
+        pane(11, 7, 106, 113, blind * 0.8);
+        for (const p of [g, e]) {
+          p.fillStyle = p === g ? '#2c2d2c' : '#000';
+          for (const [x, y, w, h] of [[11, 7, 106, 2.5], [11, 117.5, 106, 2.5], [11, 7, 4, 113], [113, 7, 4, 113], [62, 7, 4, 113], [11, 43, 106, 2.5], [11, 81, 106, 2.5]]) p.fillRect(ox + x, oy + y, w, h);
+        }
       } else {
         // Pair of glass doors, transom above
         pane(6, 5, 116, 20, 0);
@@ -131,6 +139,7 @@ const SANS = 'Arial, Helvetica, sans-serif';
 const SERIF = 'Georgia, "Times New Roman", serif';
 const ART: Record<string, ArtSpec> = {
   high: { w: 520, h: 42, lines: ['REVERE HIGH SCHOOL'], fg: '#16233f' },
+  ronanStone: { w: 420, h: 34, lines: ['18-BRADSTREET AVE. SCHOOL-96'], fg: '#a89c82' },
   rumney: { w: 500, h: 36, lines: ['RUMNEY MARSH ACADEMY'], fg: '#4b4d52' },
   paul: { w: 500, h: 32, lines: ['PAUL REVERE INNOVATION SCHOOL'], fg: '#2b3140' },
   mckinley: { w: 340, h: 36, lines: ['McKINLEY SCHOOL'], fg: '#e4dbc8', font: SERIF },
@@ -145,6 +154,12 @@ const ART: Record<string, ArtSpec> = {
   fan: { w: 200, h: 100 },
   park: { w: 220, h: 28, lines: ['51 Park Avenue'], fg: '#f2f2ef' },
   n395: { w: 64, h: 30, lines: ['395'], fg: '#14161a', bg: '#aeb2b4' },
+  ronanDoor: { w: 210, h: 22, lines: ['MARY T. RONAN'], fg: '#d9b765', font: SERIF },
+  ronanStreet: { w: 100, h: 34, lines: ['BRADSTREET', 'AVENUE'], fg: '#d9b765', font: SERIF },
+  n154: { w: 60, h: 34, lines: ['154'], fg: '#d9b765', font: SERIF },
+  oval: { w: 59, h: 98 },
+  lunette: { w: 98, h: 98 },
+  scroll: { w: 104, h: 96 },
 };
 const ART_W = 1024;
 const ART_H = 512;
@@ -226,6 +241,68 @@ function artTexture(): THREE.Texture {
     g.stroke();
   }
   half(24, '#f2f1ec');
+
+  // Oval window in a ring of brick, with four stones
+  g.save();
+  g.translate(...artSpots.oval);
+  g.scale(98 / 150, 98 / 150);
+  const egg = (rx: number, ry: number, color: string): void => {
+    g.fillStyle = color;
+    g.beginPath();
+    g.ellipse(45, 75, rx, ry, 0, 0, Math.PI * 2);
+    g.fill();
+  };
+  egg(35, 66, '#7d4231');
+  g.fillStyle = '#d6cdbb';
+  for (const [x, y, w, h] of [[39, 1, 12, 26], [39, 123, 12, 26], [1, 70, 25, 10], [64, 70, 25, 10]]) g.fillRect(x, y, w, h);
+  egg(24, 53, '#e4ddc6');
+  egg(20, 49, '#55697a');
+  g.strokeStyle = '#26303a';
+  g.lineWidth = 2;
+  for (const [rx, ry] of [[10, 49], [20, 24]]) {
+    g.beginPath();
+    g.ellipse(45, 75, rx, ry, 0, 0, Math.PI * 2);
+    g.stroke();
+  }
+
+  // Half-round attic window with a tall stone on top
+  g.restore();
+  g.save();
+  g.translate(...artSpots.lunette);
+  g.scale(98 / 120, 98 / 120);
+  const dome = (r: number, color: string): void => {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(60, 104, r, Math.PI, 0);
+    g.fill();
+  };
+  dome(58, '#7d4231');
+  dome(44, '#e4ddc6');
+  dome(38, '#2f3b46');
+  g.fillStyle = '#e4ddc6';
+  g.fillRect(58, 66, 4, 38);
+  g.fillRect(14, 102, 92, 8);
+  g.fillRect(55, 4, 10, 56);
+
+  g.restore();
+
+  // One bay of the iron balcony
+  const [rx, ry] = artSpots.scroll;
+  g.fillStyle = g.strokeStyle = '#1d1f22';
+  g.fillRect(rx, ry, 104, 6);
+  g.fillRect(rx, ry + 88, 104, 6);
+  for (const x of [0, 50, 100]) g.fillRect(rx + x, ry, 5, 94);
+  g.lineWidth = 5;
+  for (const [x, turn] of [[27, 1], [78, -1]]) {
+    for (const [y, from] of [[31, 0.5], [62, -0.5]]) {
+      g.beginPath();
+      g.arc(rx + x, ry + y, 15, from * Math.PI * turn, (from + 1.5) * Math.PI * turn, turn < 0);
+      g.stroke();
+      g.beginPath();
+      g.arc(rx + x, ry + y, 5, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
   return finishTex(c, false);
 }
 
@@ -902,6 +979,244 @@ function immaculate(s: Shell): void {
 }
 
 // ---------------------------------------------------------------------------
+// The former Mary T. Ronan School, 1896: red brick over a stone line, slate hip roof, a tall center with a pediment,
+// a round-arched door under an iron balcony. Senior housing since 1981.
+// ---------------------------------------------------------------------------
+/** Fills an opening's top corners so that it ends in a half circle, with a ring of brick around it and a stone on top. */
+function roundHead(s: Shell, f: Face, o: Opening, wall: Paint, ring: Paint, wide: number, key: number): void {
+  const r = (o.x1 - o.x0) / 2;
+  const [m, y, d, n] = [(o.x0 + o.x1) / 2, o.y1 - r, o.inset ?? 0.18, 12];
+  const arc = (k: number, q: number): Pt => [m - Math.cos((Math.PI * k) / n) * q, y + Math.sin((Math.PI * k) / n) * q];
+  for (let k = 0; k < n; k++) {
+    const [a, b] = [arc(k, r), arc(k + 1, r)];
+    s.patch(f, wall, [a, b, [b[0], o.y1], [a[0], o.y1]]);
+    s.sheet(f, o.trim, [[a[0], a[1], -d], [b[0], b[1], -d], [b[0], b[1], 0], [a[0], a[1], 0]]);
+    s.patch(f, o.trim, [arc(k, r * 0.9), arc(k + 1, r * 0.9), b, a], 0.06 - d);
+    s.patch(f, ring, [a, b, arc(k + 1, r + wide), arc(k, r + wide)], 0.02);
+  }
+  s.patch(f, PALE_STONE, [[m - key * 0.17, o.y1 - 0.04], [m + key * 0.17, o.y1 - 0.04], [m + key * 0.27, o.y1 + key], [m - key * 0.27, o.y1 + key]], 0.07);
+}
+
+/** Beds behind the front fence: from and to along the street, then how far they reach. */
+const BEDS: Pt[] = [[-14.2, -2.3], [2.3, 14]];
+const [BED_FROM, BED_TO] = [22.5, 25.65];
+
+function ronan(s: Shell): void {
+  const wall = brick(0xb26a4a);
+  const ringBrick = brick(0x9c5236, 1.2);
+  const slate = brick(0x565a5d, 3.4);
+  const stone = PALE_STONE;
+  const cream = flat(0xe4ddc6);
+  const gutter = flat(0x55423a);
+  const frame = flat(0xeae6d8);
+  const room = (y0: number, y1: number): Windows => ({ kind: TALL_PANES, w: 1.35, n: 1, gap: 0.75, margin: 1.3, y0, y1, trim: frame, sill: stone, inset: 0.16 });
+  const cornice = [
+    { y0: 10.1, y1: 10.62, out: 0.14, paint: cream },
+    { y0: 10.62, y1: 10.84, out: 0.72, paint: cream },
+    { y0: 10.84, y1: 11, out: 0.8, paint: gutter },
+  ];
+  const floors: Style = {
+    rows: [
+      { y0: TO_GROUND, y1: 1.5, wall, win: { ...room(0, 0.6), kind: DARK, sill: undefined } },
+      { y0: 1.5, y1: 6, wall, win: room(1.75, 4.2) },
+      { y0: 6, y1: 11, wall, win: room(6.55, 8.8) },
+    ],
+    bands: [{ y0: 1.5, y1: 1.75, out: 0.1, paint: stone }, ...cornice],
+  };
+  const main = rect(-13.35, -4.2, 13.35, 16.2);
+  const middle = rect(-5.1, 10, 5.1, 16.7);
+  const neck = rect(-6.3, -8.3, 6.9, -4.2);
+  const rear = rect(-10.5, -16.3, 10.2, -8.3);
+  const o = { roof: slate, par: 0.02 };
+  /** The middle of the tall front. */
+  const c = 5.1;
+  const door: Opening = { x0: c - 1.61, x1: c + 1.61, y0: 0, y1: 5.05, kind: CURTAIN, nx: 2, inset: 0.5, trim: frame };
+  const slit = (x: number): Opening => ({ x0: x - 0.36, x1: x + 0.36, y0: 1.85, y1: 3.95, kind: DARK, nx: 1, inset: 0.2, trim: frame, sill: stone });
+  const pair = (x0: number, x1: number, y0: number, y1: number): Opening => ({ x0: c + x0, x1: c + x1, y0, y1, kind: TALL_PANES, nx: 1, inset: 0.2, trim: frame });
+  const slits = [slit(c - 3.2), slit(c + 3.2)];
+  s.add(
+    { ring: main, top: 11, style: floors, ...o },
+    {
+      ring: middle, top: 12.2, ...o,
+      style: { rows: plain([12.2, wall]) },
+      own: { 2: [door, ...slits, pair(-1.5, -0.38, 6.5, 8.95), pair(0.38, 1.5, 6.5, 8.95), pair(-1.65, -0.95, 10.9, 12.15), pair(-0.65, 0.65, 10.9, 12.15), pair(0.95, 1.65, 10.9, 12.15)] },
+    },
+    { ring: neck, top: 11, style: floors, ...o, own: { 3: [{ x0: 1.3, x1: 2.9, y0: 1, y1: 3.3, kind: DARK_DOOR, nx: 1, inset: 0.3, trim: frame }] }, keep: { 3: [[0, 4.1]] } },
+    { ring: rear, top: 11, style: floors, ...o },
+  );
+  s.build();
+
+  // ---- the roofs, all at the same slant
+  const [y, k] = [11, 0.58];
+  const hip = (u0: number, v0: number, u1: number, v1: number, front: boolean): void => {
+    const [half, m] = [(v1 - v0) / 2, (v0 + v1) / 2];
+    const [a, b, t] = [u0 + half, u1 - half, y + half * k];
+    if (front) s.pitch(slate, [[u0, y, v1], [u1, y, v1], [b, t, m], [a, t, m]]);
+    s.pitch(slate, [[u1, y, v0], [u0, y, v0], [a, t, m], [b, t, m]]);
+    s.pitch(slate, [[u0, y, v0], [u0, y, v1], [a, t, m]]);
+    s.pitch(slate, [[u1, y, v1], [u1, y, v0], [b, t, m]]);
+  };
+  hip(-14.15, -5, 14.15, 17, false);
+  hip(-11.3, -17.1, 11, -7.5, true);
+  // The front slope leaves out the tall middle, which stands in front of it
+  const up = (v: number): number => y + (17 - v) * k;
+  s.pitch(slate, [[-14.15, y, 17], [-c, y, 17], [-c, up(7.95), 7.95]]);
+  s.pitch(slate, [[c, y, 17], [14.15, y, 17], [c, up(7.95), 7.95]]);
+  s.pitch(slate, [[-c, up(15), 15], [c, up(15), 15], [c, up(7.95), 7.95], [3.15, up(6), 6], [-3.15, up(6), 6], [-c, up(7.95), 7.95]]);
+  // Over the part between the two
+  s.pitch(slate, [[-7.1, y, -12.6], [-7.1, y, 3], [0.3, 15.3, 3], [0.3, 15.3, -9.5], [-2.8, 13.5, -12.6]]);
+  s.pitch(slate, [[7.7, y, 3], [7.7, y, -12.6], [3.4, 13.5, -12.6], [0.3, 15.3, -9.5], [0.3, 15.3, 3]]);
+  s.pitch(slate, [[3.4, 13.5, -12.6], [-2.8, 13.5, -12.6], [0.3, 15.3, -9.5]]);
+
+  const f = s.edge(middle, 2);
+  const front = s.edge(main, 2);
+  /** Two slopes behind a gable whose top is at (m, top), and the light trim along its edge. */
+  const pediment = (g: Face, m: number, top: number, slant: number, half: number, foot: number, back: number, out: number, thick: number): void => {
+    const low = top - slant * half;
+    for (const q of [-1, 1]) {
+      const at = (x: number, h: number, z: number): [number, number, number] => [m + q * x, h, z];
+      const turn = <T,>(p: T[]): T[] => (q < 0 ? p : p.reverse());
+      const four = (p: [number, number, number][]): void => s.sheet(g, cream, turn(p) as [[number, number, number], [number, number, number], [number, number, number], [number, number, number]]);
+      s.sheet(g, slate, turn([at(half, low + 0.04, back), at(half, low + 0.04, out + 0.06), at(0, top + 0.04, out + 0.06), at(0, top + 0.04, back)]) as [[number, number, number], [number, number, number], [number, number, number], [number, number, number]]);
+      // The trim is cut off level at its foot
+      const inner = (top - thick - foot) / slant;
+      const outer = Math.min(half, (top - foot) / slant);
+      s.patch(g, cream, turn<Pt>([[m + q * outer, foot], [m + q * inner, foot], [m, top - thick], [m, top], [m + q * outer, top - slant * outer]]), out);
+      four([at(inner, foot, 0), at(0, top - thick, 0), at(0, top - thick, out), at(inner, foot, out)]);
+      four([at(outer, foot, 0), at(inner, foot, 0), at(inner, foot, out), at(outer, foot, out)]);
+    }
+  };
+
+  // ---- the tall middle: pediment on two brick piers
+  s.patch(f, wall, [[0, 12.2], [2 * c, 12.2], [c, 15.75]]);
+  pediment(f, c, 16.25, 0.73, 5.54, 12.2, -9.4, 0.62, 0.62);
+  for (const q of [-1, 1]) {
+    for (let x = 0.2; x < 4.6; x += 0.34) {
+      const h = 16.25 - 0.62 - 0.73 * x;
+      s.block(f, cream, c + q * x - 0.08, c + q * x + 0.08, h - 0.26, h + 0.02, 0.02, 0.34);
+    }
+    s.patch(f, cream, q < 0 ? [[c - 4.42, 12.02], [c, 15.25], [c, 15.66], [c - 4.42, 12.43]] : [[c, 15.25], [c + 4.42, 12.02], [c + 4.42, 12.43], [c, 15.66]], 0.05);
+    const e = c + q * 4.6;
+    s.block(f, wall, e - 0.5, e + 0.5, s.groundAt(f, e, 0.2) - 0.6, 10.75, 0, 0.16);
+    s.block(f, stone, e - 0.54, e + 0.54, 10.75, 11.55, 0, 0.22);
+    s.block(f, stone, e - 0.6, e + 0.6, 10.75, 10.9, 0, 0.28);
+    s.block(f, cream, e - 0.62, e + 0.62, 11.55, 11.8, 0, 0.34);
+    s.block(f, cream, e - 0.85, e + 0.85, 11.8, 12.2, 0, 0.6);
+    s.post(gutter, q * 5.24, 16.32, s.ground(q * 5.24, 16.32) - 0.2, 10.62, 0.06, 5);
+  }
+  s.art(f, 'lunette', c, 13.62, 1.5, 0.05);
+  s.block(f, stone, c - 1.8, c + 1.8, 12.2, 12.66, 0, 0.12);
+  s.block(f, stone, c - 1.88, c + 1.88, 12.66, 12.8, 0, 0.2);
+  s.block(f, stone, c - 1.8, c + 1.8, 10.72, 10.9, 0, 0.1);
+
+  // Second floor: two windows under a stone with the first name of the school, between two oval ones
+  s.block(f, stone, c - 2.05, c + 2.05, 9, 9.5, 0, 0.1);
+  s.block(f, stone, c - 2.2, c + 2.2, 9.5, 9.7, 0, 0.24);
+  s.art(f, 'ronanStone', c, 9.25, 0.3, 0.11);
+  for (const q of [-1, 1]) {
+    s.block(f, stone, c + q * 1.86 - 0.17, c + q * 1.86 + 0.17, 8.5, 9, 0, 0.14);
+    s.art(f, 'oval', c + q * 3.05, 8.15, 2.15, 0.04);
+  }
+  s.block(f, BLACK, c - 2.65, c + 2.65, 6.24, 6.38, 0, 0.95);
+  for (let i = 0; i < 5; i++) s.art(f, 'scroll', c + (i - 2) * 1.04, 6.86, 0.96, 0.92, 1.04);
+  for (const q of [-1, 1]) {
+    s.art(faceAt(q * 2.6, 17.17, q, 0), 'scroll', 0, 6.86, 0.96, 0, 0.92);
+    s.block(f, BLACK, c + q * 2.6 - 0.035, c + q * 2.6 + 0.035, 6.38, 7.42, 0.88, 0.95);
+  }
+  s.block(f, BLACK, c - 2.65, c + 2.65, 7.32, 7.37, 0.89, 0.95);
+  for (const x of [-2.5, -1.3, 1.3, 2.5]) {
+    s.block(f, BLACK, c + x - 0.06, c + x + 0.06, 5.95, 6.24, 0, 0.85);
+    s.block(f, BLACK, c + x - 0.06, c + x + 0.06, 5.6, 5.95, 0, 0.42);
+    s.block(f, BLACK, c + x - 0.06, c + x + 0.06, 5.3, 5.6, 0, 0.18);
+  }
+
+  // Door: glass from side to side, a dark board with the name, more glass in the arch
+  roundHead(s, f, door, wall, ringBrick, 0.5, 0.95);
+  for (const w of slits) roundHead(s, f, w, wall, ringBrick, 0.24, 0.01);
+  const bar = (x0: number, x1: number, y0: number, y1: number, paint = frame, z = -0.38): void => s.block(f, paint, c + x0, c + x1, y0, y1, -0.5, z);
+  for (const q of [-1, 1]) {
+    bar(q < 0 ? -1.6 : 1.46, q < 0 ? -1.46 : 1.6, 0, 3.45);
+    bar(q * 0.97 - 0.05, q * 0.97 + 0.05, 0, 3.2);
+    bar(q * 0.7 - 0.05, q * 0.7 + 0.05, 3.45, 4.8);
+    for (const x of [0.23, 1.1]) bar(q * x - 0.015, q * x + 0.015, 3.45, x < 1 ? 4.95 : 4.55, frame, -0.44);
+  }
+  bar(-0.05, 0.05, 0, 3.2);
+  bar(-1.5, 1.5, 2.15, 2.28);
+  bar(-1.5, 1.5, 0, 0.16);
+  for (const h of [3.95, 4.4]) bar(-1.4, 1.4, h - 0.015, h + 0.015, frame, -0.44);
+  bar(-1.6, 1.6, 3.2, 3.44, BLACK, -0.34);
+  bar(-1.6, 1.6, 3.44, 3.56);
+  s.art(f, 'ronanDoor', c, 3.32, 0.17, -0.33);
+  s.art(f, 'n154', c - 0.5, 2.74, 0.3, -0.47);
+  s.art(f, 'ronanStreet', c + 0.5, 2.74, 0.28, -0.47);
+  s.steps(f, CONCRETE, c - 2, c + 2, 1);
+
+  // ---- brackets under the eaves, a stone over each ground floor window, one long sill upstairs
+  const eaves = (g: Face, x0: number, x1: number): void => {
+    const n = Math.round((x1 - x0) / 0.32);
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n;
+      s.block(g, cream, x - 0.06, x + 0.06, 10.42, 10.62, 0.13, 0.62);
+    }
+  };
+  eaves(front, 0, 8.1);
+  eaves(front, 18.6, 26.7);
+  for (const x of [1.3, 19.75]) {
+    s.block(front, stone, x - 0.12, x + 5.77, 6.39, 6.56, 0, 0.09);
+    for (let i = 0; i < 3; i++) s.patch(front, stone, [[x + 0.55 + i * 2.15, 4.18], [x + 0.8 + i * 2.15, 4.18], [x + 0.86 + i * 2.15, 4.8], [x + 0.49 + i * 2.15, 4.8]], 0.05);
+  }
+
+  // ---- two gables and a chimney on each side
+  for (const i of [1, 3]) {
+    const g = s.edge(main, i);
+    eaves(g, 0, g.len);
+    for (const v of [2.9, 10.4]) {
+      const m = i === 1 ? 16.2 - v : v + 4.2;
+      s.block(g, wall, m - 2.55, m + 2.55, 10.9, 12.9, -4.2, 0);
+      s.patch(g, wall, [[m - 2.55, 12.9], [m + 2.55, 12.9], [m, 14.3]]);
+      pediment(g, m, 14.4, k, 2.95, 12.6, -6.6, 0.4, 0.36);
+      s.block(g, cream, m - 2.7, m + 2.7, 12.5, 12.64, 0, 0.3);
+      for (const x of [-1.35, 0, 1.35]) s.opening(shift(g, 0, 0.03), { x0: m + x - 0.5, x1: m + x + 0.5, y0: 11.25, y1: 12.4, kind: TALL_PANES, nx: 1, inset: 0.01, open: true, trim: frame, sill: stone });
+    }
+  }
+  const chimney = (u: number, v: number, w: number, d: number, top: number): void => {
+    s.box(wall, u, v, w, d, 11, top);
+    s.box(ringBrick, u, v, w + 0.12, d + 0.12, top - 0.75, top - 0.6);
+    s.box(BLACK, u, v, w + 0.14, d + 0.14, top, top + 0.1);
+  };
+  chimney(-10.6, 6.65, 1.7, 1.5, 18.2);
+  chimney(-12.4, 6.65, 1.9, 1.5, 18.8);
+  chimney(9.9, 6.65, 2.4, 1.5, 18);
+  chimney(-0.5, -7.9, 4.6, 1.4, 17.4);
+
+  // ---- skylights in the front slope
+  for (const [u, v] of [[-9.6, 15.2], [-6.3, 13.8], [6.3, 13.8], [9.6, 15.2]]) {
+    const h = (w: number): number => y + (17 - w) * k + 0.14;
+    const [a, b] = [v + 0.5, v - 0.5];
+    s.slope(BLACK, [[u - 0.68, h(a), a + 0.1], [u + 0.68, h(a), a + 0.1], [u + 0.68, h(b), b - 0.1], [u - 0.68, h(b), b - 0.1]]);
+    for (const q of [-1, 1]) {
+      const side: [number, number, number][] = [[u + q * 0.68, h(a) - 0.2, a + 0.1], [u + q * 0.68, h(b) - 0.2, b - 0.1], [u + q * 0.68, h(b), b - 0.1], [u + q * 0.68, h(a), a + 0.1]];
+      s.pitch(BLACK, q > 0 ? side : side.reverse());
+    }
+    s.pitch(BLACK, [[u - 0.68, h(a) - 0.2, a + 0.1], [u + 0.68, h(a) - 0.2, a + 0.1], [u + 0.68, h(a), a + 0.1], [u - 0.68, h(a), a + 0.1]]);
+    const row = 1 - (CURTAIN + 1) / GLASS_ROWS;
+    s.quad('glass', [[u - 0.56, h(a) + 0.02, a], [u + 0.56, h(a) + 0.02, a], [u + 0.56, h(b) + 0.02, b], [u - 0.56, h(b) + 0.02, b]], [0.25, row, 0.5, row, 0.5, row + 1 / GLASS_ROWS, 0.25, row + 1 / GLASS_ROWS], [1, 1, 1]);
+  }
+
+  // ---- walk to the street, with a lamp and a planted bed on each side, on top of the paved yard
+  const land = (p: Pt): number => s.ground(p[0], p[1]) + 0.1;
+  for (const [u0, u1] of BEDS) for (let v = BED_FROM; v < BED_TO - 0.1; v += 1.05) s.plate(rect(u0, v, u1, v + 1.05), flat(0x4a3a2c), (p) => land(p) - 0.2, 0.22);
+  for (let v = 17.6; v < 26.1; v += 1.06) s.slab([[-1.6, v], [1.6, v], [1.6, v + 1.06], [-1.6, v + 1.06]], CONCRETE, land);
+  for (const u of [-2.4, 2.4]) {
+    const g = s.ground(u, 19.9);
+    s.post(BLACK, u, 19.9, g - 0.2, g + 2.7, 0.05, 6);
+    s.post(BLACK, u, 19.9, g - 0.2, g + 0.5, 0.1, 6, 0.06);
+    s.post(flat(0xf1ead2), u, 19.9, g + 2.7, g + 2.95, 0.12, 8, 0.2);
+    s.post(flat(0xf1ead2), u, 19.9, g + 2.95, g + 3.2, 0.2, 8, 0.07);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Placing them
 // ---------------------------------------------------------------------------
 /** The model of each school, and where its ground floor meets the land: the floor is `rise` above the land at `door`. */
@@ -915,15 +1230,33 @@ export const SCHOOLS: Record<string, { draw: (s: Shell) => void; door: Pt; rise:
   paulrevere: { draw: paulRevere, door: [7, -13], rise: 0.2 },
   mckinley: { draw: mckinley, door: [-10, -17], rise: 0.2 },
   immaculate: { draw: immaculate, door: [15, 0], rise: 0.3 },
+  ronan: { draw: ronan, door: [0, 17.5], rise: 0.4 },
 };
 
-/** Trees seen in the high school's courtyard on the aerial. The canopy map leaves out what stands between roofs. */
+/** Trees seen on the aerials that the canopy map leaves out: in the high school's courtyard, and by the walk to the Ronan School. */
+const MISSED_TREES: Record<string, number[][]> = {
+  high: [[-49.5, -7.4, 5], [-42, -8, 4.5], [-35.5, -6.4, 3.6], [-19.5, -7.4, 4.4]],
+  ronan: [[-5, 24.2, 2.6], [4.6, 23.8, 2.4]],
+};
+
 export function courtyardTrees(): TreeSpot[] {
-  const site = SCHOOL_SITES.high;
-  return [[-49.5, -7.4, 5], [-42, -8, 4.5], [-35.5, -6.4, 3.6], [-19.5, -7.4, 4.4]].map(([u, v, r]) => {
-    const [x, z] = schoolToWorld(site, u, v);
-    return { x, z, r, evergreen: false };
-  });
+  return Object.entries(MISSED_TREES).flatMap(([key, trees]) =>
+    trees.map(([u, v, r]) => {
+      const [x, z] = schoolToWorld(SCHOOL_SITES[key], u, v);
+      return { x, z, r, evergreen: false };
+    })
+  );
+}
+
+/** Shrubs in the beds in front of the Ronan School: x, z and size. */
+export function schoolShrubs(): [number, number, number][] {
+  return BEDS.flatMap(([u0, u1], k) =>
+    Array.from({ length: 14 }, (_, i): [number, number, number] => {
+      const v = i % 2 ? BED_FROM + 0.75 : BED_TO - 0.7;
+      const [x, z] = schoolToWorld(SCHOOL_SITES.ronan, u0 + 0.7 + ((u1 - u0 - 1.4) * i) / 13, v);
+      return [x, z, 0.46 + (((i + k) * 5) % 7) * 0.035];
+    })
+  );
 }
 
 /** One school as triangles, with the height of its ground floor. */

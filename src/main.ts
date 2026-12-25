@@ -7,7 +7,7 @@ import {
   getDistrictName,
   snapToNearestRoad,
 } from './data/revereCity';
-import { getTerrainHeight } from './data/elevation';
+import { getStartHeight, getTerrainHeight } from './data/elevation';
 import {
   buildRevereWorld,
   CityWorld,
@@ -16,7 +16,6 @@ import {
 } from './game/cityBuilder';
 import { CarController, CarModelId, DriveInputs } from './game/carController';
 import { CAR_BODIES } from './game/carModels';
-import { mountGarageMenu } from './game/garageMenu';
 import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
 import { NpcSystem } from './game/npcs';
@@ -25,8 +24,10 @@ import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { mountGps } from './game/gps';
 import { bump } from './game/trafficStreets';
-import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
-import { TennisDifficulty, TennisEngine } from './game/tennisEngine';
+import { type HoopsHudState, PlayerOnFoot } from './game/playerOnFoot';
+import { HoopsHud } from './game/hoopsHud';
+import { TennisEngine, type TennisHudState } from './game/tennisEngine';
+import { TennisHud } from './game/tennisHud';
 import { LivingWorldSystem } from './game/livingWorld';
 import { WeatherMode, WeatherSystem } from './game/weather';
 import { BenchCameraPose, BenchTelemetry } from './game/bench';
@@ -47,9 +48,12 @@ import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCra
 import { loadCoastalHdri } from './game/externalModels';
 import { type Feature, type Focus, type GameContext, MapDots } from './game/context';
 import { ProfileStore } from './game/profile';
+import { mountFriends } from './game/friends';
 import { Phone } from './game/phone';
 import { Hud } from './game/hud';
 import { mountIntro } from './game/intro';
+import { useSaveFromLink } from './game/moveSave';
+import { clearOfThings, dryLand } from './game/startSpot';
 import { mountOtherPlayers } from './game/otherPlayers';
 import { mountRiders } from './game/riders';
 import { mountShop } from './game/shop';
@@ -152,6 +156,7 @@ declare global {
       readonly clipReady: Promise<void>;
       progress(pct: number, message: string): void;
       say(message: string): void;
+      hold(on: boolean): void;
       finish(): Promise<void>;
       close(): void;
     };
@@ -214,6 +219,8 @@ async function bootstrap(): Promise<void> {
 
   let contextLost = false;
   let currentQuality: QualityLevel = isLightMode() ? 'low' : detectInitialQuality(isTouchDevice);
+  /** Set while the picture hardly moves, which leaves time to draw it finer than usual. */
+  let sharp = false;
 
   const getViewportSize = () => {
     const rect = canvas.getBoundingClientRect();
@@ -226,7 +233,7 @@ async function bootstrap(): Promise<void> {
       Math.round(rect.height || window.visualViewport?.height || window.innerHeight || 1)
     );
     const presetDpr = QUALITY_PRESETS[currentQuality].dprCap;
-    const dpr = Math.min(window.devicePixelRatio || 1, presetDpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, sharp ? Math.max(presetDpr, isLightMode() ? 1.5 : 2) : presetDpr);
     return { w, h, dpr };
   };
 
@@ -377,8 +384,9 @@ async function bootstrap(): Promise<void> {
   const compactTextures = isTouchDevice || currentQuality === 'low';
   // Tests start from scratch with the starting car, unless they ask for the player's save with &save=1
   const profile = new ProfileStore(bench.enabled && !new URLSearchParams(window.location.search).has('save'));
+  await useSaveFromLink(profile, (on) => loading?.hold(on));
   // New players start where the loading film lands, so its last picture turns into the game. Others carry on where they were.
-  const startStop = profile.me.spot ?? START_SPOT;
+  let startStop = profile.me.spot ? dryLand(profile.me.spot) : START_SPOT;
   const world: CityWorld = await buildRevereWorld(renderer, setProgress, compactTextures, {
     x: startStop.x,
     z: startStop.z,
@@ -386,6 +394,7 @@ async function bootstrap(): Promise<void> {
     shadowScale: initPreset.shadowScale,
   });
   scene.add(world.group);
+  startStop = clearOfThings(startStop, world, getStartHeight(startStop.x, startStop.z, startStop.heading));
 
   await breathe();
   packShapes(world.group);
@@ -412,8 +421,9 @@ async function bootstrap(): Promise<void> {
     world.constrainWalkPosition
   );
   player.setLook(profile.me.look);
+  player.record = () => profile.me.hoops;
   profile.on(({ profile: { look }, changed }) => changed.has('look') && player.setLook(look));
-  const tennis = new TennisEngine(scene, world.tennisCourts, player, audio);
+  const tennis = new TennisEngine(scene, world.tennisCourts, player, audio, () => profile.me.tennis, camera);
 
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
   let timeOfDay: TimeOfDay = loading?.timeOfDay ?? 'day';
@@ -447,7 +457,6 @@ async function bootstrap(): Promise<void> {
   const raceScoreEl = document.getElementById('race-score')!;
   const toastEl = document.getElementById('toast-banner')!;
   const travelPanel = document.getElementById('travel-panel')!;
-  const settingsPanel = document.getElementById('settings-panel')!;
   const travelList = document.getElementById('travel-list')!;
   const btnRoam = document.getElementById('btn-mode-roam')!;
   const btnRun = document.getElementById('btn-mode-run')!;
@@ -463,29 +472,8 @@ async function bootstrap(): Promise<void> {
 
   // Basketball Court HUD Elements
   const hoopsHud = document.getElementById('hoops-hud')!;
-  const hoopsCourtNameEl = document.getElementById('hoops-court-name')!;
-  const hoopsScoreEl = document.getElementById('hoops-score')!;
-  const hoopsAiWrap = document.getElementById('hoops-ai-wrap')!;
-  const hoopsAiScoreEl = document.getElementById('hoops-ai-score')!;
-  const hoopsFgEl = document.getElementById('hoops-fg')!;
-  const hoopsStreakEl = document.getElementById('hoops-streak')!;
-  const hoopsTimerWrap = document.getElementById('hoops-timer-wrap')!;
-  const hoopsTimerEl = document.getElementById('hoops-timer')!;
-  const btnShootout = document.getElementById('btn-shootout')!;
-  const hoopsSpotBadge = document.getElementById('hoops-spot-badge')!;
-  const hoopsStaminaFill = document.getElementById('hoops-stamina-fill')!;
-  const hoopsTakeoverFill = document.getElementById('hoops-takeover-fill')!;
-  const hoopsContestBadge = document.getElementById('hoops-contest-badge')!;
-  const hoopsModeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#hoops-modes .hoops-mode-btn'));
-  const hoopsCalloutEl = document.getElementById('hoops-callout')!;
 
   const tennisHud = document.getElementById('tennis-hud')!;
-  const tennisCourtNameEl = document.getElementById('tennis-court-name')!;
-  const tennisPointsEl = document.getElementById('tennis-points')!;
-  const tennisGamesEl = document.getElementById('tennis-games')!;
-  const tennisRallyEl = document.getElementById('tennis-rally')!;
-  const tennisModeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#tennis-modes .tennis-mode-btn'));
-  const tennisCalloutEl = document.getElementById('tennis-callout')!;
 
   // NBA 2K27 / Pro Tennis curved arc meter anchored right alongside the shooter/player
   const playerArcMeter = document.getElementById('player-arc-meter')!;
@@ -782,6 +770,7 @@ async function bootstrap(): Promise<void> {
       if (gameMode === 'run') setGameMode('roam');
     },
     dots: () => dots.list(),
+    where: () => (focus.on === 'passenger' ? focus : car),
   });
 
   const setGameMode = (mode: GameMode) => {
@@ -813,13 +802,14 @@ async function bootstrap(): Promise<void> {
   };
 
   const syncOnFootUi = (onCourt = false, onTennis = false, onDefense = false) => {
-    const onFoot = player.active;
+    const aboard = ctx.others.along.aboard !== null;
+    const onFoot = player.active && !aboard;
     const ridingT = world.blueLine.isRiding;
     const inSport = onCourt || onTennis;
     document.body.classList.toggle('on-foot', onFoot);
     document.body.classList.toggle('on-court', onFoot && inSport);
     btnExitCar.classList.toggle('on-foot', onFoot);
-    btnExitCar.textContent = ridingT ? 'Exit T' : onFoot ? 'Enter Car' : 'Walk';
+    btnExitCar.textContent = ridingT ? 'Exit T' : aboard ? 'Get out' : onFoot ? 'Enter Car' : 'Walk';
     touchGasBtn.textContent = onFoot ? 'MOVE' : 'GAS';
     touchBrakeBtn.textContent = onFoot ? 'BACK' : 'REV';
     touchBoostBtn.textContent = onFoot
@@ -846,9 +836,12 @@ async function bootstrap(): Promise<void> {
     if (ridingT) {
       desktopHintsEl.innerHTML =
         '<span><kbd>C</kbd> Rail Cam (Chase / Cab / Window)</span><span><kbd>E</kbd> Request Stop / Exit at Station</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span>';
+    } else if (aboard) {
+      desktopHintsEl.innerHTML =
+        '<span><kbd>E</kbd> Get out</span><span><kbd>C</kbd> Camera</span><span><kbd>N</kbd> GPS</span><span><kbd>Tab</kbd> Phone</span><span><kbd>F</kbd> Radio</span>';
     } else if (onFoot) {
       desktopHintsEl.innerHTML = onTennis
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Topspin</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob)</span><span><kbd>E</kbd> Lunge</span><span><kbd>Shift</kbd> Sprint</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Topspin</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob)</span><span><kbd>E</kbd> Dive</span><span><kbd>Shift</kbd> Sprint</span>'
         : onCourt && onDefense
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Lock-In D</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
         : onCourt
@@ -860,11 +853,14 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  let garage: ReturnType<typeof mountGarageMenu> | null = null;
-
   const toggleOnFoot = (forceFromButton = false) => {
     if (world.blueLine.isRiding) {
       handleBlueLineExitPress(false);
+      return;
+    }
+    const { along } = ctx.others;
+    if (along.aboard) {
+      along.getOut();
       return;
     }
     if (!forceFromButton && player.active && (player.activeCourt || tennis.activeCourt)) {
@@ -874,6 +870,7 @@ async function bootstrap(): Promise<void> {
     if (player.active) {
       // If standing at a Blue Line station with a boarding train (and not right beside your car), board the T!
       const distOwnCar = Math.hypot(player.x - car.x, player.z - car.z);
+      if (!forceFromButton && along.getIn(distOwnCar)) return;
       const prox = world.blueLine.getStationProximity(player.x, player.z);
       if (prox && prox.boardingTrainIdx >= 0 && distOwnCar > 4.5) {
         boardBlueLineTrain(prox.boardingTrainIdx);
@@ -897,7 +894,8 @@ async function bootstrap(): Promise<void> {
           car.teleport(bestSpot.x, bestSpot.z, bestSpot.heading);
           cameraRig.snapTo(bestSpot.x, bestSpot.z, bestSpot.heading);
           bestSpot.take();
-          garage?.refresh();
+          // Friends see it too
+          profile.change({ vehicle: { car: 'camry', paint: null, street: bestSpot.car.id } });
           enteredParkedMsg = `You took the ${bestSpot.car.name}!`;
         }
       }
@@ -954,6 +952,8 @@ async function bootstrap(): Promise<void> {
     btn.innerHTML = `<span class="travel-item-title">${lm.name}</span><span class="travel-item-sub">${lm.blurb}</span>`;
     btn.addEventListener('click', () => {
       if (noJump) {
+        // The list would cover the message
+        travelPanel.classList.add('hidden');
         showToast(noJump, 2.6);
         return;
       }
@@ -1021,32 +1021,9 @@ async function bootstrap(): Promise<void> {
   btnRun.addEventListener('click', () => (noJump ? showToast(noJump, 2.6) : setGameMode('run')));
   btnExitCar.addEventListener('click', () => toggleOnFoot(true));
   btnCamCycle.addEventListener('click', cycleCamera);
-  btnShootout.addEventListener('click', () => {
-    const active = player.toggleShootout();
-    btnShootout.classList.toggle('active', active);
-    btnShootout.textContent = active ? 'Stop Game' : '60s Game';
-  });
-  for (const btn of hoopsModeBtns) {
-    btn.addEventListener('click', () => {
-      const m = btn.getAttribute('data-bmode') as BasketballMode | null;
-      if (m) player.setMode(m);
-    });
-  }
-  for (const btn of tennisModeBtns) {
-    btn.addEventListener('click', () => {
-      const d = btn.getAttribute('data-tdiff') as TennisDifficulty | null;
-      if (d) tennis.setDifficulty(d);
-    });
-  }
 
   document.getElementById('btn-fast-travel')!.addEventListener('click', () => {
-    settingsPanel.classList.add('hidden');
     travelPanel.classList.toggle('hidden');
-  });
-
-  document.getElementById('btn-settings')!.addEventListener('click', () => {
-    travelPanel.classList.add('hidden');
-    settingsPanel.classList.toggle('hidden');
   });
 
   document.querySelectorAll('[data-close]').forEach((btn) => {
@@ -1065,8 +1042,6 @@ async function bootstrap(): Promise<void> {
   });
 
   mountHandlingToggle(car, showToast);
-
-  garage = mountGarageMenu(car, profile, showToast);
 
   const syncRadioUi = (st: RadioStation) => {
     document
@@ -1167,7 +1142,10 @@ async function bootstrap(): Promise<void> {
   });
 
   canvas.addEventListener('webglcontextrestored', () => {
-    window.location.replace('?quality=low');
+    // The rest of the address stays, such as the room the player is in
+    const address = new URLSearchParams(window.location.search);
+    address.set('quality', 'low');
+    window.location.replace(`?${address}`);
   });
 
   (document.getElementById('toggle-buildings') as HTMLInputElement).addEventListener(
@@ -1184,12 +1162,21 @@ async function bootstrap(): Promise<void> {
     }
   );
 
+  /** The horn, or the siren of a police car. */
+  const honk = () => {
+    if (car.hasSiren()) {
+      const on = car.toggleSiren();
+      if (on) audio.playSirenChirp();
+      showToast(on ? '🚨 Revere PD Siren & Lightbar ON' : 'Siren OFF', 1.5);
+    } else {
+      audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
+    }
+    npcs.reactToHorn(car.x, car.z);
+  };
+
   const inputMgr = new InputManager(
     {
-      onEscape: () => {
-        travelPanel.classList.add('hidden');
-        settingsPanel.classList.add('hidden');
-      },
+      onEscape: () => travelPanel.classList.add('hidden'),
       onToggleOnFoot: toggleOnFoot,
       onCycleCamera: cycleCamera,
       onCycleTime: () => {
@@ -1201,16 +1188,7 @@ async function bootstrap(): Promise<void> {
         applyMapLayer(order[(order.indexOf(mapLayer) + 1) % order.length]);
       },
       onHorn: () => {
-        if (!player.active) {
-          if (car.getModelId() === 'cruiser') {
-            const on = car.toggleSiren();
-            if (on) audio.playSirenChirp();
-            showToast(on ? '🚨 Revere PD Siren & Lightbar ON' : 'Siren OFF', 1.5);
-          } else {
-            audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
-          }
-          npcs.reactToHorn(car.x, car.z);
-        }
+        if (!player.active) honk();
       },
       onToggleAudio: () => {
         const on = audio.toggle();
@@ -1219,7 +1197,6 @@ async function bootstrap(): Promise<void> {
       onResetOrBall: () => {
         if (player.active && player.activeCourt) {
           player.giveBall();
-          showToast('Fresh basketball!', 1.2);
         } else if (!player.active) {
           const snapped = snapToNearestRoad(car.x, car.z, false);
           car.teleport(snapped.x, snapped.z, snapped.heading);
@@ -1236,14 +1213,12 @@ async function bootstrap(): Promise<void> {
           audio.toggle();
           btnAudio.textContent = '🔊';
         }
-        audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
-        npcs.reactToHorn(car.x, car.z);
+        honk();
       },
       onTouchReset: () => {
         if (player.active) {
           if (player.activeCourt) {
             player.giveBall();
-            showToast('Fresh basketball!', 1.2);
           } else {
             toggleOnFoot();
           }
@@ -1258,6 +1233,8 @@ async function bootstrap(): Promise<void> {
     isTouchDevice
   );
   const inputs = inputMgr.drive;
+  const hoopsScreen = new HoopsHud(hoopsHud, inputMgr, () => profile.me.name, () => player.giveBall());
+  const tennisScreen = new TennisHud(tennisHud, inputMgr, () => profile.me.name);
 
   const scheduleViewportSync = () => {
     syncViewportSize();
@@ -1295,6 +1272,7 @@ async function bootstrap(): Promise<void> {
     car,
     player,
     tennis,
+    sports: { basketball: player, tennis },
     traffic,
     npcs,
     audio,
@@ -1325,16 +1303,22 @@ async function bootstrap(): Promise<void> {
     toast: showToast,
     jumpTo: (place) => jumpTo(place),
     setOnFoot: (onFoot) => {
+      ctx.others.along.getOut();
       if (onFoot !== player.active) toggleOnFoot(true);
     },
     blockJump: (why) => (noJump = why),
+    whyStay: () => (world.blueLine.isRiding ? 'Get off the train first.' : gameMode === 'run' ? 'Finish the race first, or tap Roam to leave it.' : noJump),
     onJump: (hear) => jumpEars.push(hear),
+    racing: () => gameMode === 'run',
+    prepare: (root) => shaders.prepare(root),
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
   const rides = mountMidnightRide(ctx);
-  const features: Feature[] = [ctx.room, ctx.others, mountRiders(ctx), mountShop(ctx), rides, mountPark(ctx), mountTutorial(ctx, rides)];
-  const intro = mountIntro(ctx);
+  const shop = mountShop(ctx);
+  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, mountPark(ctx), mountTutorial(ctx, rides), mountFriends(ctx)];
+  const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
+  features.push(intro);
 
   setProgress(100, 'Ready to drive Revere!');
   const showGame = async () => {
@@ -1342,19 +1326,15 @@ async function bootstrap(): Promise<void> {
     const welcomed = bench.enabled && !new URLSearchParams(window.location.search).has('intro') ? undefined : intro.welcome();
     if (loading) await loading.finish();
     else hideLoading();
-    await welcomed;
+    const line = await welcomed;
     topbar.classList.remove('hidden');
     bottomHud.classList.remove('hidden');
     phone.setButtonVisible(true);
     hud.setVisible(true);
-    showToast(
-      isLightMode()
-        ? 'Light mode: the last visit ran out of memory. Pick a Graphics Quality in Garage to go back.'
-        : isTouchDevice
-        ? 'Shawmut St · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Point of Pines or Beach St!'
-        : 'Welcome to Street Level · Revere! Try Jump ▾ to Point of Pines or Shift for Nitro',
-      3.8
-    );
+    // The first ride shows new players around by itself
+    if (profile.me.intro === 'done' && profile.me.tutorial === 'todo' && !isLightMode()) return;
+    if (isLightMode()) showToast('Light mode: the last visit ran out of memory. Open the phone, then Settings, to pick better graphics again.', 3.8);
+    else if (line) showToast(line, 3.8);
   };
 
   /** Moves the player's car and the traffic around it. */
@@ -1558,7 +1538,7 @@ async function bootstrap(): Promise<void> {
     getBlueLineRideState: () => world.blueLine.getRideState(),
     gps: () => gps,
     fastForward: (seconds) => {
-      const seen = { bumps: 0, walls: 0, parkedCars: 0, topMph: 0, driven: 0 };
+      const seen = { bumps: 0, walls: 0, parkedCars: 0, brushedAt: [] as string[], topMph: 0, driven: 0 };
       let bumpedAt = -9;
       let wallAt = -9;
       let parkedAt = -9;
@@ -1578,7 +1558,10 @@ async function bootstrap(): Promise<void> {
           wallAt = t;
         }
         if (world.parkedCars.some((p) => Math.abs(p.x - car.x) < 6 && bump({ x: p.x, z: p.z, heading: p.heading, radius: 1.7 }, car.x, car.z, 0.9))) {
-          if (t - parkedAt > 2) seen.parkedCars++;
+          if (t - parkedAt > 2) {
+            seen.parkedCars++;
+            seen.brushedAt.push(`${Math.round(car.x)},${Math.round(car.z)}`);
+          }
           parkedAt = t;
         }
         seen.topMph = Math.max(seen.topMph, car.getSpeedMph());
@@ -1592,19 +1575,21 @@ async function bootstrap(): Promise<void> {
       for (let t = 0; t < seconds - 1e-6; t += dt) simulate(dt);
     },
     game: () => ctx,
-    setDrawing: (on) => (drawing = on),
+    setDrawing: (on, live = false) => ([drawing, liveAnyway] = [on, live]),
   });
 
   let started = false;
   /** Tests stop the pictures while they run ahead, which leaves the machine free. */
   let drawing = true;
+  /** The game goes on although nothing is drawn, for tests with two players. */
+  let liveAnyway = false;
   const view = new THREE.Frustum();
   const viewMatrix = new THREE.Matrix4();
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
     // The loading film plays on for a moment after the first picture is ready, so leave it the graphics chip
-    if (document.hidden || contextLost || (started && (loading?.hidesGame || !drawing))) {
+    if (document.hidden || contextLost || (started && (loading?.hidesGame || !(drawing || liveAnyway)))) {
       lastTime = now;
       return;
     }
@@ -1614,10 +1599,12 @@ async function bootstrap(): Promise<void> {
     lastTime = now;
     simulate(dt);
     if (!started && !(shaders.readyForFirstFrame() && shaders.sentForFirstFrame())) return;
-    if (postEnabled && postPipeline) {
-      postPipeline.render(elapsed);
-    } else {
-      renderer.render(scene, camera);
+    if (started && !drawing) return;
+    // While the Garage is open it has the screen to itself
+    if (!shop.draw()) {
+      shaders.beforeFrame();
+      if (postEnabled && postPipeline) postPipeline.render(elapsed);
+      else renderer.render(scene, camera);
     }
     if (!started) {
       started = true;
@@ -1630,9 +1617,18 @@ async function bootstrap(): Promise<void> {
   };
 
   let spotAge = 0;
+  let wasAboard = false;
   /** Moves everything along by `dt` seconds. Drawing it is up to tick(), so that tests can run ahead. */
   const simulate = (dt: number) => {
     elapsed += dt;
+    // Where friends are now, before anything looks at them
+    ctx.room.update(dt, elapsed);
+    ctx.others.along.follow();
+    const { aboard } = ctx.others.along;
+    if ((aboard !== null) !== wasAboard) {
+      wasAboard = aboard !== null;
+      syncOnFootUi(false, false);
+    }
 
     const activeCheckpoint =
       gameMode === 'run' && !player.active
@@ -1640,9 +1636,10 @@ async function bootstrap(): Promise<void> {
         : null;
 
     arcMeterFrame.active = false;
-    if (world.blueLine.isRiding) {
+    let hoopsShown: HoopsHudState | null = null;
+    let tennisShown: TennisHudState | null = null;
+    if (world.blueLine.isRiding || aboard) {
       car.update(dt, elapsed, idleDriveInputs, world.collider, null);
-      hoopsHud.classList.add('hidden');
       tennisHud.classList.add('hidden');
     } else if (player.active) {
       car.update(dt, elapsed, idleDriveInputs, world.collider, null);
@@ -1654,6 +1651,8 @@ async function bootstrap(): Promise<void> {
       onFootInputScratch.shoot = inputs.handbrake;
       onFootInputScratch.special = inputMgr.specialHeld;
       onFootInputScratch.jumpBlock = inputMgr.jumpBlockHeld;
+      hoopsScreen.addPresses(onFootInputScratch);
+      tennisScreen.addPresses(onFootInputScratch);
       const hoops = player.update(
         dt,
         onFootInputScratch,
@@ -1662,7 +1661,7 @@ async function bootstrap(): Promise<void> {
         car.z
       );
       const tState = tennis.update(dt, player, onFootInputScratch);
-      const onDefenseNow = hoops.onCourt && !tState.onCourt && hoops.mode === '1v1' && hoops.possession === 'ai';
+      const onDefenseNow = hoops.defending && !tState.onCourt;
 
       if (
         hoops.onCourt !== prevOnCourt ||
@@ -1675,42 +1674,8 @@ async function bootstrap(): Promise<void> {
         syncOnFootUi(hoops.onCourt, tState.onCourt, onDefenseNow);
       }
 
-      // Live Basketball Court HUD, 2K Turbo/Takeover/Contest Strip & On-Player Arc Meter
-      hoopsHud.classList.toggle('hidden', !hoops.onCourt || tState.onCourt);
       if (hoops.onCourt && !tState.onCourt) {
-        setText(hoopsCourtNameEl, `🏀 ${hoops.courtName}`);
-        setText(hoopsScoreEl, String(hoops.score));
-        hoopsAiWrap.classList.toggle('hidden', hoops.mode !== '1v1');
-        if (hoops.mode === '1v1') {
-          setText(hoopsAiScoreEl, String(hoops.aiScore));
-        }
-        setText(hoopsFgEl, `${hoops.makes}/${hoops.attempts}`);
-        setText(hoopsStreakEl, hoops.streak >= 3 ? `🔥${hoops.streak}` : String(hoops.streak));
-        hoopsTimerWrap.classList.toggle('hidden', !hoops.shootoutActive);
-        if (hoops.shootoutActive) {
-          setText(hoopsTimerEl, hoops.shootoutTime.toFixed(1));
-        }
-        btnShootout.classList.toggle('active', hoops.shootoutActive);
-        setText(btnShootout, hoops.shootoutActive ? 'Stop' : '60s Game');
-
-        for (let i = 0; i < hoopsModeBtns.length; i++) {
-          hoopsModeBtns[i].classList.toggle(
-            'active',
-            hoopsModeBtns[i].getAttribute('data-bmode') === hoops.mode
-          );
-        }
-        hoopsSpotBadge.classList.toggle('hidden', !hoops.spotProgress);
-        if (hoops.spotProgress) {
-          setText(hoopsSpotBadge, hoops.spotProgress);
-        }
-
-        hoopsStaminaFill.style.width = `${Math.round(hoops.stamina * 100)}%`;
-        hoopsTakeoverFill.style.width = `${Math.round(hoops.takeover * 100)}%`;
-        hoopsTakeoverFill.classList.toggle('active', hoops.takeoverActive);
-        setText(hoopsContestBadge, hoops.takeoverActive ? '🔥 TAKEOVER' : hoops.contestLabel);
-        hoopsContestBadge.classList.toggle('contested', !onDefenseNow && hoops.contested);
-        hoopsContestBadge.classList.toggle('defense', onDefenseNow);
-
+        hoopsShown = hoops;
         if (hoops.charging || hoops.meterFeedbackTimer > 0) {
           arcMeterFrame.active = true;
           arcMeterFrame.isTennis = false;
@@ -1727,31 +1692,10 @@ async function bootstrap(): Promise<void> {
           arcMeterFrame.feedback = hoops.charging ? '' : hoops.meterFeedback;
           arcMeterFrame.feedbackLabel = hoops.charging ? '' : hoops.meterFeedbackLabel;
         }
-
-        if (hoops.callout) {
-          setText(hoopsCalloutEl, hoops.callout);
-          hoopsCalloutEl.style.color = hoops.calloutColor;
-          hoopsCalloutEl.classList.remove('hidden');
-        } else {
-          hoopsCalloutEl.classList.add('hidden');
-        }
       }
 
-      // Live Tennis Court HUD (all 8 Revere courts!)
-      tennisHud.classList.toggle('hidden', !tState.onCourt);
       if (tState.onCourt) {
-        setText(tennisCourtNameEl, `🎾 ${tState.courtName}`);
-        setText(tennisPointsEl, tState.difficulty === 'rally'
-            ? `BEST ${tState.bestRally}`
-            : `${tState.playerPointLabel} - ${tState.aiPointLabel}`);
-        setText(tennisGamesEl, `${tState.playerGames} - ${tState.aiGames}`);
-        setText(tennisRallyEl, String(tState.rallyCount));
-        for (let i = 0; i < tennisModeBtns.length; i++) {
-          tennisModeBtns[i].classList.toggle(
-            'active',
-            tennisModeBtns[i].getAttribute('data-tdiff') === tState.difficulty
-          );
-        }
+        tennisShown = tState;
         if (tState.charging || tState.meterFeedbackTimer > 0) {
           arcMeterFrame.active = true;
           arcMeterFrame.isTennis = true;
@@ -1766,13 +1710,6 @@ async function bootstrap(): Promise<void> {
           arcMeterFrame.feedback = tState.charging ? '' : tState.meterFeedback;
           arcMeterFrame.feedbackLabel = tState.charging ? '' : tState.meterFeedbackLabel;
         }
-        if (tState.callout) {
-          setText(tennisCalloutEl, tState.callout);
-          tennisCalloutEl.style.color = tState.calloutColor;
-          tennisCalloutEl.classList.remove('hidden');
-        } else {
-          tennisCalloutEl.classList.add('hidden');
-        }
       }
     } else {
       prevOnCourt = false;
@@ -1780,6 +1717,8 @@ async function bootstrap(): Promise<void> {
       tennisHud.classList.add('hidden');
       driveCar(dt, activeCheckpoint);
     }
+    hoopsScreen.show(hoopsShown);
+    tennisScreen.show(tennisShown);
 
     gps.update(dt, !player.active && !world.blueLine.isRiding, inputs);
 
@@ -1805,6 +1744,13 @@ async function bootstrap(): Promise<void> {
       player.heading = rideState.heading;
     }
 
+    if (aboard) {
+      player.x = aboard.x;
+      player.y = aboard.y;
+      player.z = aboard.z;
+      player.heading = aboard.heading;
+    }
+
     const focusX = rideState ? rideState.x : player.active ? player.x : car.x;
     const focusZ = rideState ? rideState.z : player.active ? player.z : car.z;
     const focusHeading = rideState ? rideState.heading : player.active ? player.heading : car.heading;
@@ -1828,7 +1774,7 @@ async function bootstrap(): Promise<void> {
           : rideState.camView === 'window'
           ? '🎥 Window (C)'
           : '🎥 Rail Cam (C)');
-    } else if (!player.activeCourt && !tennis.activeCourt) {
+    } else if (!aboard && !player.activeCourt && !tennis.activeCourt) {
       const prox = world.blueLine.getStationProximity(focusX, focusZ);
       if (prox && (player.active || prox.distM < 34)) {
         blueLineHud.classList.remove('hidden');
@@ -1884,20 +1830,21 @@ async function bootstrap(): Promise<void> {
     cameraRig.update({
       dt,
       elapsed,
-      onFoot: player.active,
+      onFoot: player.active && !aboard,
       onCourt: Boolean(player.activeCourt || tennis.activeCourt),
       x: focusX,
       y: focusY,
       z: focusZ,
       heading: focusHeading,
-      speed: rideState ? rideState.speedMps : player.active ? player.speed : car.speed,
+      speed: rideState ? rideState.speedMps : aboard ? aboard.speed : player.active ? player.speed : car.speed,
       vx: player.active || rideState ? 0 : car.vx,
       vz: player.active || rideState ? 0 : car.vz,
-      steerAngle: car.steerAngle,
-      isDrifting: car.isDrifting,
-      isBoosting: car.isBoosting,
-      isTwoWheeler: !player.active && !rideState && car.isTwoWheeler(),
-      isBicycle: !player.active && !rideState && car.isBicycle(),
+      steerAngle: aboard ? aboard.steer : car.steerAngle,
+      isDrifting: aboard ? aboard.drifting : car.isDrifting,
+      isBoosting: aboard ? aboard.boosting : car.isBoosting,
+      isTwoWheeler: aboard ? Boolean(CAR_BODIES[aboard.car].isTwoWheeler) : !player.active && !rideState && car.isTwoWheeler(),
+      isBicycle: aboard ? Boolean(CAR_BODIES[aboard.car].isBicycle) : !player.active && !rideState && car.isBicycle(),
+      eyeRight: aboard && (aboard.seat % 2 === 1 ? 0.34 : aboard.seat === 4 ? 0 : undefined),
       impactShake: player.active || rideState ? 0 : car.impactShake,
       override:
         benchCameraOverride ??
@@ -1910,7 +1857,7 @@ async function bootstrap(): Promise<void> {
     focus.y = focusY;
     focus.z = focusZ;
     focus.heading = focusHeading;
-    focus.on = rideState ? 'train' : player.active ? 'foot' : 'car';
+    focus.on = rideState ? 'train' : aboard ? 'passenger' : player.active ? 'foot' : 'car';
     camera.updateMatrixWorld();
     for (const feature of features) feature.update(dt, elapsed);
 
@@ -2019,6 +1966,15 @@ async function bootstrap(): Promise<void> {
       boostBar.style.width = `${Math.min(100, Math.round((trainMph / 45) * 100))}%`;
       driftPill.classList.add('hidden');
       setText(camBadge, rideState.camView === 'cab' ? 'CAB' : rideState.camView === 'window' ? 'WINDOW' : 'RAIL');
+    } else if (aboard) {
+      const mph = Math.round(Math.abs(aboard.speed) * 2.237);
+      const { isBicycle, isTwoWheeler } = CAR_BODIES[aboard.car];
+      setText(speedEl, String(mph));
+      setText(gearEl, aboard.speed < -0.6 ? 'R' : mph < 2 ? 'N' : 'D');
+      boostBar.style.width = '0%';
+      driftPill.classList.toggle('hidden', !aboard.drifting);
+      setText(camBadge, CAMERA_META[cameraRig.mode].badge);
+      audio.update(mph, aboard.drifting, aboard.boosting, isBicycle ? 'bicycle' : isTwoWheeler ? 'motorcycle' : 'car');
     } else if (player.active) {
       const walkMph = Math.round(Math.abs(player.speed) * 2.237);
       setText(speedEl, String(walkMph));
@@ -2120,7 +2076,7 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
-  console.error('Street Level Revere failed to start:', err);
+  console.error('02151 failed to start:', err);
   const webglError = document.getElementById('webgl-error');
   window.revereLoading?.close();
   document.getElementById('loading-overlay')?.classList.add('hidden');

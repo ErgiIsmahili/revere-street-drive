@@ -482,12 +482,11 @@
         "maxDistM": 22
       },
       "override": {
-        "n": "Broad Street Avenue School",
-        "br": "school",
-        "bk": "school",
+        "n": "Mary T. Ronan School (former)",
         "f": -0.51
       },
-      "notes": "Fixed 180° inverted school frontage (f=2.56 -> -0.51 toward Bradstreet Ave)"
+      "former": true,
+      "notes": "Fixed 180° inverted school frontage (f=2.56 -> -0.51 toward Bradstreet Ave). Unlocked and renamed at the owner's request on 2026-12-24: built 1896 as the Bradstreet Avenue School, later the Mary T. Ronan School, senior housing since 1981 and on the National Register since 1982 (#82000485). Model: 'ronan' in src/game/schoolBuildings.ts"
     },
     "176-garfield-ave-school": {
       "locked": true,
