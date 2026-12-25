@@ -1,0 +1,2 @@
+#!/bin/bash
+for n in traffic riders bicycle motorcycle cars intro rides shop rooms others hoops tennis park; do d=/home/claude/wt/$n; echo "$n: $(git -C $d log --oneline feat/multiplayer..HEAD 2>/dev/null | wc -l) commits, $(git -C $d status --short | wc -l) changed, $(find $d -mmin -10 -type f -not -path '*/dist/*' -not -path '*/.git/*' 2>/dev/null | wc -l) files written lately, last: $(git -C $d log -1 --format='%ar %s' | cut -c1-70)"; done; uptime | sed 's/.*load/load/'; date

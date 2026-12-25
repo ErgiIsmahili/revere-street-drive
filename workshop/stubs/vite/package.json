@@ -1,0 +1,1 @@
+{ "name": "vite", "version": "0.0.0-local-types", "types": "client.d.ts", "exports": { "./client": { "types": "./client.d.ts" } } }
