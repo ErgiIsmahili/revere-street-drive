@@ -1386,7 +1386,8 @@ export class PlayerOnFoot implements SportEngine {
     }
 
     const { rival, bot, half } = this;
-    if (!rival || !half) return;
+    // Nor does a friend whose device has gone quiet push anybody away
+    if (!rival || !half || this.game?.waiting) return;
     const [nx, nz] = [rival.x - this.x, rival.z - this.z];
     const apart = Math.hypot(nx, nz);
     if (apart > 0.001 && apart < BODY_M) {
