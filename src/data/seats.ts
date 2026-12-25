@@ -117,6 +117,14 @@ export const CAR_SEATS: Partial<Record<CarModelId, CarSeats>> = {
     wheel: { at: [-0.36, 0.833, -0.305], lean: 19, radius: 0.167 },
     gas: [-0.28, 0.33, -0.95],
   },
+  bmwx5: {
+    // The third row is low and short, for children and good friends
+    seats: [[-0.4, 0.76, 0.02], [0.4, 0.76, 0.02], [-0.41, 0.77, 0.85], [0, 0.79, 0.85], [0.41, 0.77, 0.85], [-0.3, 0.73, 1.68], [0.3, 0.73, 1.68]],
+    lean: [17, 20],
+    roof: [[-0.3, 1.53], [0, 1.575], [0.3, 1.6], [0.9, 1.6], [1.2, 1.57], [1.5, 1.535], [1.8, 1.515], [2.0, 1.49]],
+    wheel: { at: [-0.398, 1.111, -0.383], lean: 25, radius: 0.175 },
+    gas: [-0.3, 0.46, -0.84],
+  },
 };
 
 export const BIKE_SEATS: Partial<Record<CarModelId, BikeSeats>> = {

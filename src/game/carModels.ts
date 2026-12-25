@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CarView } from './cameraRig';
 
 export type CarModelId =
   | 'porsche911'
@@ -8,6 +9,7 @@ export type CarModelId =
   | 'ferrari458'
   | 'camry'
   | 'cruiser'
+  | 'bmwx5'
   | 'motorcycle'
   | 'bicycle';
 
@@ -24,6 +26,8 @@ export interface BodyDef {
   centerExhaust: boolean;
   isTwoWheeler?: boolean;
   isBicycle?: boolean;
+  /** For those the usual camera places do not suit. */
+  view?: CarView;
 }
 
 export interface CarMats {
@@ -129,6 +133,19 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
     exhaustY: 0.34,
     sportCalipers: false,
     centerExhaust: false,
+  },
+  bmwx5: {
+    id: 'bmwx5',
+    length: 4.95,
+    width: 2.0,
+    wheelR: 0.375,
+    wheelFracs: [0.181, 0.786],
+    headY: 0.86,
+    tailY: 1.08,
+    exhaustY: 0.33,
+    sportCalipers: false,
+    centerExhaust: false,
+    view: { back: 0.2, up: 0.2, nose: 2.42, hood: [1.2, 1.34], eyes: 1.9 },
   },
   motorcycle: {
     id: 'motorcycle',

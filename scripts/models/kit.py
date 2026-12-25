@@ -6,6 +6,8 @@ Needs gcc and the Python packages numpy, scipy and pillow.
 import ctypes as C, io, json, os, struct, subprocess, tempfile
 import numpy as np
 from PIL import Image
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -21,7 +23,7 @@ def compiled(name, *sources):
 
 FAST = compiled('models-mesh', os.path.join(HERE, 'mesh.c'))
 CODEC = compiled('models-codec', os.path.join(REPO, 'scripts/people/codec.c'))
-FAST.simplify.argtypes = [C.c_void_p] * 3 + [C.c_int, C.c_void_p, C.c_int, C.c_void_p, C.c_int, C.c_int, C.c_double]
+FAST.simplify.argtypes = [C.c_void_p] * 3 + [C.c_int, C.c_double, C.c_int, C.c_void_p, C.c_int, C.c_int, C.c_double]
 ptr = lambda a: a.ctypes.data_as(C.c_void_p)
 
 
@@ -90,36 +92,37 @@ class Mesh:
         return self.corners().mean(1)
 
     def shade(self, crease=40):
-        """Works the normals out again: smooth, but for edges sharper than `crease` degrees."""
-        spot = same_place(self.V)
+        """Works the normals out again: smooth, but for edges sharper than `crease` degrees. Large triangles count for
+        more, so that a flat panel stays flat up to its rounded edge."""
+        self.I = self.I[np.linalg.norm(self.flat(), axis=1) > 1e-14]
+        n = len(self.I)
+        spot = same_place(self.V)[self.I]
         flat = self.flat()
-        size = np.linalg.norm(flat, axis=1, keepdims=True)
-        dirs = flat / np.maximum(size, 1e-20)
+        dirs = unit(flat)
         p = self.corners()
-        angle = np.empty((len(self.I), 3))
-        for k in range(3):
-            a, b = unit(p[:, (k + 1) % 3] - p[:, k]), unit(p[:, (k + 2) % 3] - p[:, k])
-            angle[:, k] = np.arccos(np.clip((a * b).sum(1), -1, 1))
-        where = spot[self.I].reshape(-1)
-        tri = np.repeat(np.arange(len(self.I)), 3)
-        order = np.argsort(where, kind='stable')
-        starts = np.r_[np.flatnonzero(np.r_[True, np.diff(where[order]) > 0]), len(order)]
-        N = np.empty((len(where), 3))
-        cos = np.cos(np.radians(crease))
-        w = (dirs[tri] * angle.reshape(-1, 1))
-        for s, e in zip(starts[:-1], starts[1:]):
-            c = order[s:e]
-            d = dirs[tri[c]]
-            N[c] = ((d @ d.T) > cos).astype(float) @ w[c]
+        angle = np.stack([np.arccos(np.clip((unit(p[:, (k + 1) % 3] - p[:, k]) * unit(p[:, (k + 2) % 3] - p[:, k])).sum(1), -1, 1)) for k in range(3)], 1)
+        # Corners count as one where the triangles on both sides of an edge are nearly level
+        first = np.concatenate([np.arange(n) * 3 + k for k in range(3)])
+        second = np.concatenate([np.arange(n) * 3 + (k + 1) % 3 for k in range(3)])
+        a, b = spot.reshape(-1)[first], spot.reshape(-1)[second]
+        swap = a > b
+        first, second = np.where(swap, second, first), np.where(swap, first, second)
+        order = np.lexsort((np.maximum(a, b), np.minimum(a, b)))
+        first, second, low, high = first[order], second[order], np.minimum(a, b)[order], np.maximum(a, b)[order]
+        level = (low[1:] == low[:-1]) & (high[1:] == high[:-1]) & ((dirs[first[1:] // 3] * dirs[first[:-1] // 3]).sum(1) > np.cos(np.radians(crease)))
+        u, v = np.r_[first[1:][level], second[1:][level]], np.r_[first[:-1][level], second[:-1][level]]
+        group = connected_components(coo_matrix((np.ones(len(u)), (u, v)), (n * 3, n * 3)), directed=False)[1]
+        total = np.zeros((group.max() + 1 if n else 0, 3))
+        np.add.at(total, group, np.repeat(flat, 3, 0) * angle.reshape(-1, 1))
         keep = self.I.reshape(-1)
-        self.V, self.N = self.V[keep], unit(N)
+        self.V, self.N = self.V[keep], unit(total[group])
         self.C = None if self.C is None else self.C[keep]
         self.T = None if self.T is None else self.T[keep]
         self.I = np.arange(len(keep)).reshape(-1, 3)
         return self.welded()
 
     def welded(self, eps=1e-5):
-        """Corners that are the same in every way become one. Triangles that lose their area go."""
+        """Corners that are the same in every way become one. Triangles that lose their area or lie on another go."""
         rows = [np.round(self.V / eps), np.round(self.N * 200)]
         if self.C is not None: rows.append(np.round(self.C * 512))
         if self.T is not None: rows.append(np.round(self.T * 8192))
@@ -128,35 +131,55 @@ class Mesh:
         self.V, self.N = self.V[first], self.N[first]
         self.C = None if self.C is None else self.C[first]
         self.T = None if self.T is None else self.T[first]
-        spot = same_place(self.V)[self.I]
-        ok = (spot[:, 0] != spot[:, 1]) & (spot[:, 1] != spot[:, 2]) & (spot[:, 0] != spot[:, 2])
-        self.I = self.I[ok]
+        spot = np.sort(same_place(self.V)[self.I], 1)
+        once = np.zeros(len(spot), bool)
+        if len(spot): once[np.unique(spot, axis=0, return_index=True)[1]] = True
+        self.I = self.I[once & (spot[:, 0] != spot[:, 1]) & (spot[:, 1] != spot[:, 2])]
         return self
+
+    def snapped(self, size=0.0007):
+        """Without details smaller than `size`: corners that close become one. Normals have to be worked out again after this."""
+        m = self.copy()
+        for shift in (0, 0.5):
+            to = np.unique(np.floor(m.V / size + shift).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1)
+            sums = np.zeros((to.max() + 1, 3))
+            np.add.at(sums, to, m.V)
+            m.V = (sums / np.bincount(to)[:, None])[to]
+        return m.welded()
 
     def pieces(self):
         """Which connected piece each triangle belongs to."""
-        from scipy.sparse import coo_matrix
-        from scipy.sparse.csgraph import connected_components
         s = same_place(self.V)[self.I]
         n = s.max() + 1 if len(s) else 0
         g = coo_matrix((np.ones(len(s) * 2), (np.r_[s[:, 0], s[:, 1]], np.r_[s[:, 1], s[:, 2]])), (n, n))
         return connected_components(g, directed=False)[1][s[:, 0]]
 
-    def simpler(self, target, limit=0.004, shade=0.012, keep=None):
+    def simpler(self, target, limit=0.004, shade=0.012):
         """At most `target` triangles, if that can be had without moving the surface by more than `limit` meters.
         `shade` says how many meters a normal that points one whole unit elsewhere is as bad as."""
         if len(self.I) <= target:
             return self
         m = self.copy().welded()
-        attr = [m.N * shade]
-        if m.C is not None: attr.append(m.C * shade)
-        if m.T is not None: attr.append(m.T * shade * 4)
-        attr = np.ascontiguousarray(np.hstack(attr), np.float32)
-        V, I, spot = np.ascontiguousarray(m.V, np.float32), np.ascontiguousarray(m.I, np.uint32).copy(), same_place(m.V).astype(np.int32)
-        worth = np.ones(len(V), np.float32) if keep is None else np.ascontiguousarray(keep(m), np.float32)
-        n = FAST.simplify(ptr(V), ptr(spot), ptr(attr), attr.shape[1], ptr(worth), len(V), ptr(I), len(I), int(target), limit)
-        m.I = I[:n].astype(np.int64)
-        return m.only(np.ones(n, bool))
+        attr = [m.N * shade] + [a * shade * k for a, k in ((m.C, 1), (m.T, 4)) if a is not None]
+        return m._simpler(np.hstack(attr), target, limit, shade)
+
+    def plainer(self, target, limit=0.004, crease=45):
+        """Like `simpler`, but only the shape counts, and normals are worked out from the result. For parts in one color
+        whose own normals are poor or cut into pieces."""
+        if len(self.I) <= target:
+            return self
+        m = Mesh(self.V, self.I, np.tile([0, 0, 1.0], (len(self.V), 1)), name=self.name).welded()
+        m = m._simpler(np.zeros((len(m.V), 0)), target, limit).shade(crease)
+        if self.C is not None: m.C = np.tile(self.C[0], (len(m.V), 1))
+        return m
+
+    def _simpler(self, attr, target, limit, shade=0):
+        V, attr = np.ascontiguousarray(self.V, np.float32), np.ascontiguousarray(attr, np.float32)
+        I, spot = np.ascontiguousarray(self.I, np.uint32).copy(), same_place(self.V).astype(np.int32)
+        n = FAST.simplify(ptr(V), ptr(spot), ptr(attr), attr.shape[1], shade * 2, len(V), ptr(I), len(I), int(target), limit)
+        self.I = I[:n].astype(np.int64)
+        self.welded()
+        return self.only(np.ones(len(self.I), bool))
 
     def cut(self, normal, offset, keep_cut=False):
         """What lies on the side of a plane its normal points to. Triangles across it are cut in two."""
@@ -306,6 +329,14 @@ def block(size, center=(0, 0, 0), round=0.0, steps=2, color=None):
             else: N[..., k] = s
             parts.append(grid(P, N, color=color).right_side_out())
     return join(parts).welded().at(*center)
+
+
+def underbody(y, axles, wheel, narrow, wide, front, rear, color='#0c0d0e'):
+    """What closes a car from below, or the sun would shine through it onto the road: `wide` between the wheels, and
+    `narrow` where they are. Half widths, in meters."""
+    lines = [front, axles[0] - wheel, axles[0] - wheel, axles[0] + wheel, axles[0] + wheel, axles[1] - wheel, axles[1] - wheel, axles[1] + wheel, axles[1] + wheel, rear]
+    halves = [wide, wide, narrow, narrow, wide, wide, narrow, narrow, wide, wide]
+    return grid([[(-h, y, z), (h, y, z)] for z, h in zip(lines, halves)], color=linear(color))
 
 
 # ---------------------------------------------------------------- reading
@@ -475,7 +506,7 @@ def seen(meshes, clear, views=160, size=900, low=-0.35, least=1):
     return [count[a:b] >= least for a, b in zip(cuts, cuts[1:])]
 
 
-def spread(mesh, keep, reach=0.02, rounds=3):
+def spread(mesh, keep, reach=0.02, rounds=2):
     """Adds the triangles next to those kept, a few rounds over and no bigger than `reach`, so that no edge is left bare."""
     keep = np.asarray(keep).copy()
     s = same_place(mesh.V)[mesh.I]
@@ -488,17 +519,18 @@ def spread(mesh, keep, reach=0.02, rounds=3):
     return keep
 
 
-def slim(meshes, weights, target, least=0.0002, most=0.03):
-    """Simplifies all meshes alike until together they have `target` triangles. One with weight 2 may be twice as rough."""
+def slim(meshes, weights, target, smooth=(), least=0.0002, most=0.02):
+    """Simplifies all meshes alike until together they have `target` triangles. One with weight 2 may be twice as rough.
+    `smooth` lists those whose own normals are kept: they matter most in paint, which reflects the sky."""
     todo = [m.welded() for m in meshes]
     if sum(len(m) for m in todo) <= target: return todo
     done, lo, hi = todo, np.log(least), np.log(most)
     for _ in range(7):
         mid = (lo + hi) / 2
-        got = [m.simpler(0, np.exp(mid) * w) for m, w in zip(todo, weights)]
+        got = [(m.simpler if i in smooth else m.plainer)(0, np.exp(mid) * w) for i, (m, w) in enumerate(zip(todo, weights))]
         if sum(len(m) for m in got) > target: lo = mid
         else: hi, done = mid, got
-    print(f'  off by at most {np.exp(hi) * 1000:.1f} mm, {sum(len(m) for m in done)} triangles')
+    print(f'  off by about {np.exp(hi) * 1000:.1f} mm, {sum(len(m) for m in done)} triangles')
     return done
 
 
@@ -525,6 +557,25 @@ def shadows(targets, blockers, clear, views=120, size=512, low=-0.9, ground=True
     return [part[a:b] for a, b in zip(cuts, cuts[1:])]
 
 
+def finish(parts, target, smooth=('paint', 'glass'), depth=0.7):
+    """From all that a model has to what the game needs. `parts` are (look, mesh, how rough it may get). Leaves out what
+    nobody can see from outside, simplifies the rest until `target` triangles are left, and darkens corners that light
+    hardly reaches, by up to `depth`."""
+    clear = lambda look: look in ('glass', 'lens')
+    kept = seen([m for _, m, _ in parts], [clear(look) for look, _, _ in parts], views=220, size=1500, low=-0.3)
+    parts = [(look, m.only(spread(m, k)), rough) for (look, m, rough), k in zip(parts, kept)]
+    parts = [p for p in parts if len(p[1])]
+    print(f'  {sum(len(m) for _, m, _ in parts)} triangles can be seen')
+    looks = [look for look, _, _ in parts]
+    meshes = slim([m for _, m, _ in parts], [rough for _, _, rough in parts], target, [i for i, look in enumerate(looks) if look in smooth])
+    dark = [i for i, look in enumerate(looks) if look not in LIT]
+    for i, light in zip(dark, shadows([meshes[i] for i in dark], meshes, [clear(look) for look in looks])):
+        m = meshes[i]
+        d = depth * 0.7 if looks[i].endswith('_int') else depth
+        m.C = (np.ones((len(m.V), 3)) if m.C is None else m.C) * (1 - d + d * np.clip(light * 1.3, 0, 1))[:, None]
+    return list(zip(looks, meshes))
+
+
 # ---------------------------------------------------------------- writing
 
 def pbr(color='#ffffff', metal=0.0, rough=0.5, alpha=None):
@@ -534,8 +585,9 @@ def pbr(color='#ffffff', metal=0.0, rough=0.5, alpha=None):
     return r
 
 
-# The game puts its own paint, glass, lens, tail and head in place of these. The others keep what the file says,
-# with the color of each corner.
+# These are the game's own: it puts them in place of what the file says. The others are as in the file, in the color
+# of each corner.
+LIT = 'paint', 'glass', 'lens', 'tail', 'head'
 LOOKS = {
     'paint': pbr('#9aa0a8', 0.5, 0.25), 'glass': pbr('#0a0f14', 0.1, 0.1, 0.6), 'lens': pbr('#ffffff', 0.1, 0.1, 0.22),
     'tail': pbr('#a0110f', 0.1, 0.1), 'head': pbr('#fff6e2', 0.1, 0.1),
@@ -571,14 +623,24 @@ class Car:
         return self
 
     def look(self, name, **how):
-        """A look with pictures: base, normal, orm (as glTF packs them), quality, size, metal, rough, alpha."""
+        """A look with pictures: base, normal, orm (as glTF packs them), quality, size, metal, rough, alpha, and how
+        often they repeat."""
         self.textures[name] = how
+
+    def wheel(self, name, at, **parts):
+        """A wheel, given for the left side with its middle at the origin. All of a car's wheels are the same shape."""
+        like = next((n for n in self.nodes if n.startswith('wheel_')), None)
+        self.node(name, at)
+        if like: self.nodes[name]['like'] = like
+        else:
+            for look, mesh in parts.items(): self.add(look, mesh.at(*at), node=name)
 
     def point(self, name, x, y, z):
         self.points[name] = (x, y, z)
 
     def triangles(self):
-        return sum(len(m.I) for n in self.nodes.values() for p in n['parts'].values() for m in p)
+        whole = lambda n: self.nodes[n['like']] if 'like' in n else n
+        return sum(len(m) for n in self.nodes.values() for parts in whole(n)['parts'].values() for m in parts)
 
     def write(self, path, credit):
         out, views, accessors, meshes, nodes = bytearray(), [], [], [], []
@@ -591,7 +653,7 @@ class Car:
             return len(views) - 1
 
         def pack(a, triangles=False, how='NONE'):
-            """Into the packed buffer, with a note on where it would be without packing."""
+            """Into the file, packed, with a note on where it would be if it were not."""
             nonlocal plain
             a = np.ascontiguousarray(a)
             count, size = (a.size, a.dtype.itemsize) if triangles else (len(a), a.dtype.itemsize * a.shape[1])
@@ -613,10 +675,10 @@ class Car:
 
         looks, used, images, textures = [], {}, [], []
 
-        def picture(im, quality, size):
+        def picture(im, quality, size, repeat=None):
             images.append(dict(bufferView=store(webp(im, quality, size)), mimeType='image/webp'))
             textures.append(dict(sampler=0, extensions=dict(EXT_texture_webp=dict(source=len(images) - 1))))
-            return dict(index=len(textures) - 1)
+            return dict(index=len(textures) - 1, **(dict(extensions=dict(KHR_texture_transform=dict(scale=list(repeat)))) if repeat else {}))
 
         def material(look):
             if look not in used:
@@ -627,12 +689,12 @@ class Car:
                     if base.get('baseColorFactor', [1] * 4)[3] < 1: m['alphaMode'] = 'BLEND'
                 else:
                     r = dict(metallicFactor=h.get('metal', 0), roughnessFactor=h.get('rough', 0.6))
-                    q, s = h.get('quality', 82), h.get('size', 1024)
-                    if 'base' in h: r['baseColorTexture'] = picture(h['base'], q, s)
-                    if 'orm' in h: r['metallicRoughnessTexture'] = picture(h['orm'], q, h.get('orm_size', s // 2))
+                    q, s, again = h.get('quality', 82), h.get('size', 1024), h.get('repeat')
+                    if 'base' in h: r['baseColorTexture'] = picture(h['base'], q, s, again)
+                    if 'orm' in h: r['metallicRoughnessTexture'] = picture(h['orm'], q, h.get('orm_size', s // 2), again)
                     if 'alpha' in h: r['baseColorFactor'] = [1, 1, 1, h['alpha']]
                     m = dict(name=look, pbrMetallicRoughness=r, doubleSided=True)
-                    if 'normal' in h: m['normalTexture'] = dict(picture(h['normal'], q, s), scale=h.get('bump', 1))
+                    if 'normal' in h: m['normalTexture'] = dict(picture(h['normal'], q, s, again), scale=h.get('bump', 1))
                     if h.get('blend'): m['alphaMode'] = 'BLEND'
                     if h.get('cutout'): m.update(alphaMode='MASK', alphaCutoff=0.5)
                 looks.append(m)
@@ -642,9 +704,15 @@ class Car:
         every = np.vstack([m.V for n in self.nodes.values() for p in n['parts'].values() for m in p])
         reach = [np.vstack([m.V for p in n['parts'].values() for m in p]) for n in self.nodes.values() if n['parts']]
         step = max(float(np.ptp(v, axis=0).max()) for v in reach) / 65535
-        tops = []
+        tops, made = [], {}
         for name, n in self.nodes.items():
             kids = []
+            if 'like' in n:
+                # The same wheel again. On the other side of the car it is turned around, so that its face looks out
+                other = (n['at'][0] > 0) != (self.nodes[n['like']]['at'][0] > 0)
+                for look, mesh, (x, y, z) in made[n['like']]:
+                    nodes.append(dict(name=f'{name}__{look}', mesh=mesh, translation=[-x, y, -z] if other else [x, y, z], scale=[step] * 3, **(dict(rotation=[0, 1, 0, 0]) if other else {})))
+                    kids.append(len(nodes) - 1)
             for look, parts in n['parts'].items():
                 m = join(parts).welded(2e-5)
                 m.V = m.V - n['at']
@@ -664,7 +732,7 @@ class Car:
                 O = np.c_[np.round(fold * 1023), np.full(len(o), 1023), np.zeros(len(o))].astype(np.int16)
                 at['NORMAL'] = access(O, pack(O, how='OCTAHEDRAL'), 'VEC3', 5122, normalized=True)
                 h = self.textures.get(look, {})
-                if m.C is not None and look not in ('paint', 'glass', 'lens', 'tail', 'head') and (np.abs(m.C - 1) > 0.004).any():
+                if m.C is not None and look not in LIT[1:] and (np.abs(m.C - 1) > 0.004).any():
                     K = np.c_[np.round(np.clip(m.C[order], 0, 1) * 255), np.full(len(order), 255)].astype(np.uint8)
                     at['COLOR_0'] = access(K, pack(K), 'VEC4', 5121, normalized=True)
                 if any(k in h for k in ('base', 'normal', 'orm')):
@@ -677,13 +745,14 @@ class Car:
                 meshes.append(dict(primitives=[dict(attributes=at, indices=access(ix, pack(ix, True), 'SCALAR', 5123 if small else 5125), material=material(look))]))
                 nodes.append(dict(name=f'{name}__{look}', mesh=len(meshes) - 1, translation=[float(x) for x in lo], scale=[step] * 3))
                 kids.append(len(nodes) - 1)
+                made.setdefault(name, []).append((look, len(meshes) - 1, [float(x) for x in lo]))
             nodes.append(dict(name=name, children=kids, **({} if not n['at'].any() else dict(translation=[float(x) for x in n['at']]))))
             tops.append(len(nodes) - 1)
         for name, p in self.points.items():
             nodes.append(dict(name=name, translation=[round(float(x), 4) for x in p]))
             tops.append(len(nodes) - 1)
         nodes.append(dict(name=self.name, children=tops))
-        extensions = ['EXT_meshopt_compression', 'KHR_mesh_quantization'] + (['EXT_texture_webp'] if images else [])
+        extensions = ['EXT_meshopt_compression', 'KHR_mesh_quantization'] + (['EXT_texture_webp'] if images else []) + (['KHR_texture_transform'] if any('repeat' in h for h in self.textures.values()) else [])
         j = dict(asset=dict(version='2.0', generator='revere-street-drive scripts/models', extras=credit), extensionsUsed=extensions, extensionsRequired=extensions, scene=0, scenes=[dict(nodes=[len(nodes) - 1])],
                  nodes=nodes, meshes=meshes, materials=looks, accessors=accessors, bufferViews=views)
         if images: j.update(images=images, textures=textures, samplers=[dict(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)])
@@ -694,4 +763,4 @@ class Car:
         whole = struct.pack('<III', 0x46546C67, 2, 28 + len(t) + len(out)) + struct.pack('<II', len(t), 0x4E4F534A) + t + struct.pack('<II', len(out), 0x004E4942) + bytes(out)
         open(path, 'wb').write(whole)
         lo, hi = every.min(0), every.max(0)
-        print(f'{os.path.basename(path)}: {self.triangles()} triangles, {len(whole) / 1e6:.2f} MB, {len(meshes)} draws, {hi[0] - lo[0]:.2f} x {hi[1] - lo[1]:.2f} x {hi[2] - lo[2]:.2f} m')
+        print(f'{os.path.basename(path)}: {self.triangles()} triangles, {len(whole) / 1e6:.2f} MB, {sum('mesh' in n for n in nodes)} draws, {hi[0] - lo[0]:.2f} x {hi[1] - lo[1]:.2f} x {hi[2] - lo[2]:.2f} m')

@@ -181,16 +181,31 @@ static double at_point(const Quad* q, const float* p) {
   return x * (m[0] * x + 2 * (m[1] * y + m[2] * z + m[3])) + y * (m[4] * y + 2 * (m[5] * z + m[6])) + z * (m[7] * z + 2 * m[8]) + m[9];
 }
 
+/** A triangle's area times how much shading and texture change across it. `reach` grows to its longest side. */
+static double blur(const float** p, const float** f, int nA, double* reach) {
+  double u[3], v[3], most = 0;
+  for (int k = 0; k < 3; k++) u[k] = p[1][k] - p[0][k], v[k] = p[2][k] - p[0][k];
+  for (int k = 0; k < 3; k++) {
+    double d = 0, l = 0;
+    for (int j = 0; j < nA; j++) { double x = f[k][j] - f[(k + 1) % 3][j]; d += x * x; }
+    for (int j = 0; j < 3; j++) { double x = p[k][j] - p[(k + 1) % 3][j]; l += x * x; }
+    if (d > most) most = d;
+    if (l > *reach * *reach) *reach = sqrt(l);
+  }
+  double x = u[1] * v[2] - u[2] * v[1], y = u[2] * v[0] - u[0] * v[2], z = u[0] * v[1] - u[1] * v[0];
+  return sqrt((x * x + y * y + z * z) * most) / 2;
+}
+
 typedef struct { float cost; int a, b; } Move;
 static int by_cost(const void* x, const void* y) { float d = ((Move*)x)->cost - ((Move*)y)->cost; return d < 0 ? -1 : d > 0; }
 
 /**
  * spot: vertices with the same number are at the same place (a crease or a texture seam runs through them).
  * attr: nA numbers per vertex that should stay right too, already weighted (meters per unit).
- * keep: how much more than others a vertex is worth; above 1e6 it never moves.
+ * smooth: how many limits wide a change in those numbers may be drawn out, in the same weighted units.
  * Stops at `target` triangles or when every move left costs more than `limit` meters. Returns the triangles left.
  */
-int simplify(const float* pos, const int* spot, const float* attr, int nA, const float* keep, int nv, u32* idx, int nt, int target, double limit) {
+int simplify(const float* pos, const int* spot, const float* attr, int nA, double smooth, int nv, u32* idx, int nt, int target, double limit) {
   int ns = 0;
   for (int i = 0; i < nv; i++) if (spot[i] >= ns) ns = spot[i] + 1;
   float* at = malloc(ns * 12);
@@ -255,7 +270,7 @@ int simplify(const float* pos, const int* spot, const float* attr, int nA, const
     int nm = 0;
     for (int t = 0; t < nt; t++) for (int k = 0; k < 6; k++) {
       int va = idx[t * 3 + k % 3], vb = idx[t * 3 + (k < 3 ? (k + 1) % 3 : (k + 2) % 3)], a = spot[va], b = spot[vb];
-      if (a == b || keep[va] > 1e6f || (edge[a] && !edge[b])) continue;
+      if (a == b || (edge[a] && !edge[b])) continue;
       Quad s = q[a];
       double w = s.w + q[b].w, e = (fabs(at_point(&s, at + b * 3)) + fabs(at_point(q + b, at + b * 3))) / (w > 1e-12 ? w : 1e-12), shade = 0;
       const float* p = at + b * 3;
@@ -266,7 +281,6 @@ int simplify(const float* pos, const int* spot, const float* attr, int nA, const
         shade += f * (f * qa[va].w - 2 * (g[0] * p[0] + g[1] * p[1] + g[2] * p[2] + g[3]));
       }
       e += fabs(shade) / (qa[va].w > 1e-12 ? qa[va].w : 1e-12);
-      e *= keep[va];
       if (e < lim) mv[nm++] = (Move){(float)e, va, vb};
     }
     if (!nm) break;
@@ -288,6 +302,22 @@ int simplify(const float* pos, const int* spot, const float* attr, int nA, const
       }
       for (int k = 0; k < nw; k++) if (wb[k] < 0) ok = 0;
       if (!ok || !drop || (edge[a] && drop != 1)) continue;
+      // Shading that changes within a few millimeters, as along a crease, may not be drawn out over a whole panel
+      double smear = 0, reach = 0;
+      for (int j = st[a]; j < st[a + 1] && ok && nA; j++) {
+        const float *p[3], *m[3], *f[3], *g[3];
+        int has = 0;
+        for (int k = 0; k < 3; k++) {
+          int v = idx[adj[j] * 3 + k], s = spot[v];
+          has |= s == b;
+          p[k] = m[k] = at + s * 3;
+          f[k] = g[k] = attr + (size_t)v * nA;
+          if (s == a) { m[k] = at + b * 3; for (int z = 0; z < nw; z++) if (wa[z] == v) g[k] = attr + (size_t)wb[z] * nA; }
+        }
+        smear -= blur(p, f, nA, &reach);
+        if (!has) smear += blur(m, g, nA, &reach);
+      }
+      if (smear > smooth * limit * reach) continue;
       // No triangle may flip or collapse to a needle
       for (int j = st[a]; j < st[a + 1] && ok; j++) {
         const float *p[3], *m[3];
@@ -302,19 +332,11 @@ int simplify(const float* pos, const int* spot, const float* attr, int nA, const
           n[0] = u[1] * v[2] - u[2] * v[1]; n[1] = u[2] * v[0] - u[0] * v[2]; n[2] = u[0] * v[1] - u[1] * v[0];
         }
         double l0 = sqrt(n0[0] * n0[0] + n0[1] * n0[1] + n0[2] * n0[2]), l1 = sqrt(n1[0] * n1[0] + n1[1] * n1[1] + n1[2] * n1[2]);
+        // Those narrower than the limit are only the rounding of an edge, and may turn as they like
+        double side = 0;
+        for (int k = 0; k < 3; k++) { double l = 0; for (int z = 0; z < 3; z++) { double d = p[k][z] - p[(k + 1) % 3][z]; l += d * d; } if (l > side) side = l; }
+        if (l0 < limit * sqrt(side)) continue;
         if (n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] < 0.5 * l0 * l1 || l1 < 1e-12) ok = 0;
-      }
-      // The two spots may only share the corners opposite their edge, or the surface would pinch
-      if (ok) {
-        int shared = 0, seen[96], n = 0;
-        for (int j = st[a]; j < st[a + 1]; j++) for (int k = 0; k < 3; k++) {
-          int s = SPOT(adj[j], k), old = 0;
-          if (s == a || s == b) continue;
-          for (int z = 0; z < n; z++) if (seen[z] == s) old = 1;
-          if (!old && n < 96) seen[n++] = s;
-        }
-        for (int z = 0; z < n; z++) { int f = 0; for (int j = st[b]; j < st[b + 1] && !f; j++) for (int k = 0; k < 3; k++) if (SPOT(adj[j], k) == seen[z]) f = 1; shared += f; }
-        if (shared > drop) ok = 0;
       }
       if (!ok) continue;
       for (int k = 0; k < nw; k++) {

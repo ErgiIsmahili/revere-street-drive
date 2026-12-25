@@ -126,6 +126,19 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     body: CAR_BODIES.cruiser,
     pipeX: 0.56,
   },
+  bmwx5: {
+    name: 'BMW X5',
+    bodyColor: 0x1c4a78, // Phytonic Blue
+    underglowColor: 0x60a5fa,
+    maxSpeed: 61.7, // ~138 mph
+    accel: 22.5,
+    grip: 8.3,
+    turnRate: 2.12,
+    paintRoughness: 0.15,
+    plate: '7RV 151',
+    body: CAR_BODIES.bmwx5,
+    pipeX: 0.57,
+  },
   motorcycle: {
     name: 'Ducati Streetfighter V4',
     bodyColor: 0xdc2626, // Rosso Corsa
