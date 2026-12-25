@@ -25,7 +25,8 @@ import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
 import { mountGps } from './game/gps';
 import { bump } from './game/trafficStreets';
-import { BasketballMode, PlayerOnFoot } from './game/playerOnFoot';
+import { type HoopsHudState, PlayerOnFoot } from './game/playerOnFoot';
+import { HoopsHud } from './game/hoopsHud';
 import { TennisDifficulty, TennisEngine } from './game/tennisEngine';
 import { LivingWorldSystem } from './game/livingWorld';
 import { WeatherMode, WeatherSystem } from './game/weather';
@@ -412,6 +413,7 @@ async function bootstrap(): Promise<void> {
     world.constrainWalkPosition
   );
   player.setLook(profile.me.look);
+  player.record = () => profile.me.hoops;
   profile.on(({ profile: { look }, changed }) => changed.has('look') && player.setLook(look));
   const tennis = new TennisEngine(scene, world.tennisCourts, player, audio);
 
@@ -463,21 +465,6 @@ async function bootstrap(): Promise<void> {
 
   // Basketball Court HUD Elements
   const hoopsHud = document.getElementById('hoops-hud')!;
-  const hoopsCourtNameEl = document.getElementById('hoops-court-name')!;
-  const hoopsScoreEl = document.getElementById('hoops-score')!;
-  const hoopsAiWrap = document.getElementById('hoops-ai-wrap')!;
-  const hoopsAiScoreEl = document.getElementById('hoops-ai-score')!;
-  const hoopsFgEl = document.getElementById('hoops-fg')!;
-  const hoopsStreakEl = document.getElementById('hoops-streak')!;
-  const hoopsTimerWrap = document.getElementById('hoops-timer-wrap')!;
-  const hoopsTimerEl = document.getElementById('hoops-timer')!;
-  const btnShootout = document.getElementById('btn-shootout')!;
-  const hoopsSpotBadge = document.getElementById('hoops-spot-badge')!;
-  const hoopsStaminaFill = document.getElementById('hoops-stamina-fill')!;
-  const hoopsTakeoverFill = document.getElementById('hoops-takeover-fill')!;
-  const hoopsContestBadge = document.getElementById('hoops-contest-badge')!;
-  const hoopsModeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#hoops-modes .hoops-mode-btn'));
-  const hoopsCalloutEl = document.getElementById('hoops-callout')!;
 
   const tennisHud = document.getElementById('tennis-hud')!;
   const tennisCourtNameEl = document.getElementById('tennis-court-name')!;
@@ -1021,17 +1008,6 @@ async function bootstrap(): Promise<void> {
   btnRun.addEventListener('click', () => (noJump ? showToast(noJump, 2.6) : setGameMode('run')));
   btnExitCar.addEventListener('click', () => toggleOnFoot(true));
   btnCamCycle.addEventListener('click', cycleCamera);
-  btnShootout.addEventListener('click', () => {
-    const active = player.toggleShootout();
-    btnShootout.classList.toggle('active', active);
-    btnShootout.textContent = active ? 'Stop Game' : '60s Game';
-  });
-  for (const btn of hoopsModeBtns) {
-    btn.addEventListener('click', () => {
-      const m = btn.getAttribute('data-bmode') as BasketballMode | null;
-      if (m) player.setMode(m);
-    });
-  }
   for (const btn of tennisModeBtns) {
     btn.addEventListener('click', () => {
       const d = btn.getAttribute('data-tdiff') as TennisDifficulty | null;
@@ -1219,7 +1195,6 @@ async function bootstrap(): Promise<void> {
       onResetOrBall: () => {
         if (player.active && player.activeCourt) {
           player.giveBall();
-          showToast('Fresh basketball!', 1.2);
         } else if (!player.active) {
           const snapped = snapToNearestRoad(car.x, car.z, false);
           car.teleport(snapped.x, snapped.z, snapped.heading);
@@ -1243,7 +1218,6 @@ async function bootstrap(): Promise<void> {
         if (player.active) {
           if (player.activeCourt) {
             player.giveBall();
-            showToast('Fresh basketball!', 1.2);
           } else {
             toggleOnFoot();
           }
@@ -1258,6 +1232,7 @@ async function bootstrap(): Promise<void> {
     isTouchDevice
   );
   const inputs = inputMgr.drive;
+  const hoopsScreen = new HoopsHud(hoopsHud, inputMgr, () => profile.me.name, () => player.giveBall());
 
   const scheduleViewportSync = () => {
     syncViewportSize();
@@ -1644,9 +1619,9 @@ async function bootstrap(): Promise<void> {
         : null;
 
     arcMeterFrame.active = false;
+    let hoopsShown: HoopsHudState | null = null;
     if (world.blueLine.isRiding) {
       car.update(dt, elapsed, idleDriveInputs, world.collider, null);
-      hoopsHud.classList.add('hidden');
       tennisHud.classList.add('hidden');
     } else if (player.active) {
       car.update(dt, elapsed, idleDriveInputs, world.collider, null);
@@ -1658,6 +1633,7 @@ async function bootstrap(): Promise<void> {
       onFootInputScratch.shoot = inputs.handbrake;
       onFootInputScratch.special = inputMgr.specialHeld;
       onFootInputScratch.jumpBlock = inputMgr.jumpBlockHeld;
+      hoopsScreen.addPresses(onFootInputScratch);
       const hoops = player.update(
         dt,
         onFootInputScratch,
@@ -1666,7 +1642,7 @@ async function bootstrap(): Promise<void> {
         car.z
       );
       const tState = tennis.update(dt, player, onFootInputScratch);
-      const onDefenseNow = hoops.onCourt && !tState.onCourt && hoops.mode === '1v1' && hoops.possession === 'ai';
+      const onDefenseNow = hoops.defending && !tState.onCourt;
 
       if (
         hoops.onCourt !== prevOnCourt ||
@@ -1679,42 +1655,8 @@ async function bootstrap(): Promise<void> {
         syncOnFootUi(hoops.onCourt, tState.onCourt, onDefenseNow);
       }
 
-      // Live Basketball Court HUD, 2K Turbo/Takeover/Contest Strip & On-Player Arc Meter
-      hoopsHud.classList.toggle('hidden', !hoops.onCourt || tState.onCourt);
       if (hoops.onCourt && !tState.onCourt) {
-        setText(hoopsCourtNameEl, `🏀 ${hoops.courtName}`);
-        setText(hoopsScoreEl, String(hoops.score));
-        hoopsAiWrap.classList.toggle('hidden', hoops.mode !== '1v1');
-        if (hoops.mode === '1v1') {
-          setText(hoopsAiScoreEl, String(hoops.aiScore));
-        }
-        setText(hoopsFgEl, `${hoops.makes}/${hoops.attempts}`);
-        setText(hoopsStreakEl, hoops.streak >= 3 ? `🔥${hoops.streak}` : String(hoops.streak));
-        hoopsTimerWrap.classList.toggle('hidden', !hoops.shootoutActive);
-        if (hoops.shootoutActive) {
-          setText(hoopsTimerEl, hoops.shootoutTime.toFixed(1));
-        }
-        btnShootout.classList.toggle('active', hoops.shootoutActive);
-        setText(btnShootout, hoops.shootoutActive ? 'Stop' : '60s Game');
-
-        for (let i = 0; i < hoopsModeBtns.length; i++) {
-          hoopsModeBtns[i].classList.toggle(
-            'active',
-            hoopsModeBtns[i].getAttribute('data-bmode') === hoops.mode
-          );
-        }
-        hoopsSpotBadge.classList.toggle('hidden', !hoops.spotProgress);
-        if (hoops.spotProgress) {
-          setText(hoopsSpotBadge, hoops.spotProgress);
-        }
-
-        hoopsStaminaFill.style.width = `${Math.round(hoops.stamina * 100)}%`;
-        hoopsTakeoverFill.style.width = `${Math.round(hoops.takeover * 100)}%`;
-        hoopsTakeoverFill.classList.toggle('active', hoops.takeoverActive);
-        setText(hoopsContestBadge, hoops.takeoverActive ? '🔥 TAKEOVER' : hoops.contestLabel);
-        hoopsContestBadge.classList.toggle('contested', !onDefenseNow && hoops.contested);
-        hoopsContestBadge.classList.toggle('defense', onDefenseNow);
-
+        hoopsShown = hoops;
         if (hoops.charging || hoops.meterFeedbackTimer > 0) {
           arcMeterFrame.active = true;
           arcMeterFrame.isTennis = false;
@@ -1730,14 +1672,6 @@ async function bootstrap(): Promise<void> {
             : hoops.meterDisplayLabel;
           arcMeterFrame.feedback = hoops.charging ? '' : hoops.meterFeedback;
           arcMeterFrame.feedbackLabel = hoops.charging ? '' : hoops.meterFeedbackLabel;
-        }
-
-        if (hoops.callout) {
-          setText(hoopsCalloutEl, hoops.callout);
-          hoopsCalloutEl.style.color = hoops.calloutColor;
-          hoopsCalloutEl.classList.remove('hidden');
-        } else {
-          hoopsCalloutEl.classList.add('hidden');
         }
       }
 
@@ -1784,6 +1718,7 @@ async function bootstrap(): Promise<void> {
       tennisHud.classList.add('hidden');
       driveCar(dt, activeCheckpoint);
     }
+    hoopsScreen.show(hoopsShown);
 
     gps.update(dt, !player.active && !world.blueLine.isRiding, inputs);
 
