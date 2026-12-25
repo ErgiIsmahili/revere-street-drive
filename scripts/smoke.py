@@ -97,7 +97,8 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     page.wait_for_timeout(4_000)
     frames(page, 3)
-    check(page.locator("#tennis-hud").is_visible(), "the tennis court starts a match")
+    check(page.locator("#tennis-hud").is_visible(), "walking onto a tennis court starts knocking about")
+    check("Rally" in (page.locator("#tennis-hud").text_content() or ""), "without a score")
     wears("kit", "to play tennis")
     page.evaluate("() => __revereBench.setHudVisible(false)")
     shoot("tennis-ready", 2.6, 1.8)
@@ -108,6 +109,17 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     shoot("tennis-serve", 2.6, 1.8)
     frames(page, 30)
+    page.evaluate("""() => __revereBench.game().tennis.startMatch(
+        { id: "smoke", sport: "tennis", court: 4, side: 1, target: 7, opponent: { id: null, name: "Sal", look: { person: "ped_m8" } } },
+        null, { score() {}, over() {} })""")
+    # Three seconds to count down, and then the bot serves
+    page.evaluate("() => __revereBench.step(5)")
+    said = page.locator("#tennis-hud").text_content() or ""
+    check("Sal" in said, "a match against the bot has a scoreboard", said)
+    check(page.evaluate("() => __revereBench.game().tennis.play.stage") in ("serve", "rally", "between"), "and is under way")
+    page.evaluate("() => __revereBench.game().tennis.endMatch()")
+    frames(page, 2)
+    check(not page.locator("#tennis-hud").is_visible(), "after a match he can walk off")
     page.evaluate("() => __revereBench.enterOnFootAt(-1640, 866, Math.PI)")
     frames(page, 4)
     wears("street", "off the court")
