@@ -1,6 +1,6 @@
 import rawElevation from './revereElevation.json';
 import { BRIDGES, eachGroundChange } from './water';
-import { crossingAt, deckAt, inCut, onDeck, upperAt, type Crossing } from './crossings';
+import { crossingAt, deckAt, goesOver, inCut, onDeck } from './crossings';
 
 interface ElevationGridData {
   n: number;
@@ -135,12 +135,13 @@ for (const { a, b, half, rise } of BRIDGES) {
   });
 }
 
-/** Between the walls of these crossings, heights are those of the deck, not of the ground below. */
-let upperLevel: ReadonlySet<Crossing> | null = null;
+type Street = { n?: string; t?: number; p: [number, number][] };
+/** Between the walls of the crossings that this street goes over, heights are those of the deck, not of the ground below. */
+let measured: Street | null = null;
 
 /** Measures heights the way a street that goes over the bridge has them. Everything else is measured on the ground. */
-export function measureFor(road: { n?: string; t?: number; p: [number, number][] } | null): void {
-  upperLevel = road && upperAt(road);
+export function measureFor(road: Street | null): void {
+  measured = road;
 }
 
 /** Height of the ground at a crossing: the bank and the deck carried on from it, or the bottom of the cut when `low`. */
@@ -179,7 +180,7 @@ export function getStartHeight(x: number, z: number, heading: number): number {
  */
 export function getTerrainHeight(x: number, z: number): number {
   const c = crossingAt(x, z);
-  let h = c ? getCrossingHeight(x, z, !upperLevel?.has(c) && inCut(c, x, z)) : getRawTerrainHeight(x, z);
+  let h = c ? getCrossingHeight(x, z, !(measured && goesOver(measured, c, x, z)) && inCut(c, x, z)) : getRawTerrainHeight(x, z);
   const pads = padCells.get(padKey(Math.floor(x / PAD_CELL), Math.floor(z / PAD_CELL)));
   if (!pads) return h;
   for (let i = 0; i < pads.length; i++) {
