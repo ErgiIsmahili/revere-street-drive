@@ -53,8 +53,8 @@ export class ReboundMark {
         new THREE.RingGeometry(inner, outer, 40).rotateX(-Math.PI / 2),
         new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, side: THREE.DoubleSide, depthWrite: false })
       );
-    this.spot = ring(0.5, 0.6);
-    this.clock = ring(0.61, 0.68);
+    this.spot = ring(0.5, 0.63);
+    this.clock = ring(0.64, 0.74);
     this.hide();
     scene.add(this.spot, this.clock);
   }
@@ -72,8 +72,10 @@ export class ReboundMark {
     clock.position.copy(spot.position);
     const size = 1 + Math.min(1, Math.max(0, left) / 0.7) * 2.1;
     clock.scale.set(size, 1, size);
-    const hex = now ? 0x4ade80 : left > 0 ? 0xffffff : 0xfca5a5;
+    // Not white, like the lines of the court
+    const hex = now ? 0x4ade80 : left > 0 ? 0xfde047 : 0xfca5a5;
     spot.material.color.setHex(hex);
+    clock.material.color.setHex(hex);
     spot.material.opacity = now ? 1 : 0.8;
     clock.material.opacity = 0.55 + 0.4 * (1 - Math.min(1, Math.max(0, left) / 0.7));
     const big = now ? 1.18 : 1;

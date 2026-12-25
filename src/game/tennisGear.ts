@@ -67,9 +67,9 @@ export class BallOnCourt {
   private readonly ball: THREE.Mesh;
   private readonly shadow: THREE.Mesh;
   private readonly landing = ring(0.24, 0.38, 0xfef08a, 0.82);
-  private readonly aim = ring(0.34, 0.5, 0x38bdf8, 0.85);
+  private readonly aim = ring(0.44, 0.66, 0x38bdf8, 0.85);
   /** Around it when a shot there gets past the other player. */
-  private readonly gap = ring(0.62, 0.72, 0xfde047, 0.9);
+  private readonly gap = ring(0.84, 0.98, 0xfde047, 0.9);
   private readonly flash = ring(0.18, 0.42, 0x4ade80, 0.9);
   private flashLeft = 0;
   private readonly trail: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[] = [];

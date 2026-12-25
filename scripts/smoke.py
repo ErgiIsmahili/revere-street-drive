@@ -241,7 +241,7 @@ def play_rebound(page: Page, name: str) -> None:
       const { sports, player } = __revereBench.game();
       __revereBench.setDrawing(false);
       window.key = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-      window.until = (done, most) => { for (let t = 0; t < most && !done(); t += 1 / 60) __revereBench.step(1 / 60, 1 / 60); return done(); };
+      window.until = (done, most) => { let t = 0; do __revereBench.step(1 / 60, 1 / 60); while ((t += 1 / 60) < most && !done()); return done(); };
       sports.basketball.startMatch(
         { id: "board", sport: "basketball", court: 0, side: 0, target: 11, opponent: { id: null, name: "Sully", look: { person: "ped_m4" }, level: -0.5 } },
         null, { score() {}, over() {} });
@@ -300,8 +300,11 @@ def play_point(page: Page, name: str) -> None:
       // A serve that is in, and time to press
       const now = until(() => tennis.play.stage === 'rally' && tennis.shouldPress(tennis.play), 40);
       key('Space', true);
-      key(tennis.bot.z < 0 ? 'KeyD' : 'KeyA', true);
-      until(() => tennis.power > 0.6 || !tennis.charging, 1);
+      key('KeyD', true);
+      until(() => tennis.power > 0.62 || !tennis.charging, 1);
+      // The bot as it stands after a wide ball, so that the other side is open
+      Object.assign(tennis.bot, { x: -12.4, z: 3.9 });
+      until(() => true, 1);
       return now && tennis.charging;
     }""")
     still(page, f"{name}-tennis-aim")
