@@ -187,6 +187,7 @@ interface Style {
 
 const STYLES: Record<string, Style> = {
   parkway: { depth: 1.0, beams: 12, girders: 'steel', pierX: 321, edge: 'wall', carryOn: true, median: true, walls: [2092, 2246], west: 'stone', east: 'concrete' },
+  'revere-street': { depth: 1.1, beams: 9, girders: 'steel', edge: 'wall', carryOn: false, median: false, walls: [-50, 208], west: 'concrete', east: 'concrete' },
   'blue-line-cut': { depth: 1.05, beams: 8, girders: 'concrete', edge: 'pickets', carryOn: false, median: false, walls: [1030, 1550], west: 'concrete', east: 'concrete' },
 };
 
@@ -275,7 +276,7 @@ function buildCrossing(
       if (back < 0) f.quad(face, q[1], q[0], q[3], q[2]);
       else f.quad(face, q[0], q[1], q[2], q[3]);
       if (edging) continue;
-      const atStation = site.rails && mid[1] > STATION_WALL[0] && mid[1] < STATION_WALL[1];
+      const atStation = site.id === 'blue-line-cut' && mid[1] > STATION_WALL[0] && mid[1] < STATION_WALL[1];
       if (!decked) {
         beam(k.cap, [a[0] + back, ha, a[1]], [b[0] + back, hb, b[1]], 0.5, 0.12, 0.34);
         // The station has railings of its own along its walls
