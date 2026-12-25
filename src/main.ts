@@ -404,7 +404,7 @@ async function bootstrap(): Promise<void> {
   car.teleport(startStop.x, startStop.z, startStop.heading);
   world.update(0, 0, startStop.x, startStop.z);
 
-  const traffic = new TrafficSystem(scene);
+  const traffic = new TrafficSystem(scene, camera);
   const livingWorld = new LivingWorldSystem(scene);
   const weather = new WeatherSystem(scene);
   const npcs = new NpcSystem(scene, isLightMode() ? 14 : isPhoneMode() ? 30 : isTouchDevice ? 58 : 80, world.getWalkSurfaceY);
@@ -1340,7 +1340,7 @@ async function bootstrap(): Promise<void> {
   /** Moves the player's car and the traffic around it. */
   const driveCar = (dt: number, checkpoint: { x: number; z: number } | null) => {
     car.update(dt, elapsed, inputs, world.collider, checkpoint);
-    const trafficHit = traffic.update(dt, car.x, car.z, car.y, world.queryTrafficControl, ctx.clock(), ctx.others.cars);
+    const trafficHit = traffic.update(dt, ctx.clock(), car, null, ctx.others.cars);
     if (trafficHit.hit) {
       car.x += trafficHit.pushX * 0.65;
       car.z += trafficHit.pushZ * 0.65;
@@ -1798,7 +1798,7 @@ async function bootstrap(): Promise<void> {
     }
 
     if (player.active) {
-      traffic.update(dt, focusX, focusZ, rideState ? rideState.y : player.y, world.queryTrafficControl, ctx.clock(), ctx.others.cars);
+      traffic.update(dt, ctx.clock(), car, { x: focusX, y: rideState ? rideState.y : player.y, z: focusZ, on: rideState || aboard ? 'other' : 'foot' }, ctx.others.cars);
     }
     npcs.update(dt, focusX, focusZ, view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)));
     const livingAudio = livingWorld.update(dt, elapsed, focusX, focusZ);

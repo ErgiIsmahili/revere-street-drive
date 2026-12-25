@@ -1,5 +1,5 @@
 import { type RoadData, getRoadLaneSpec } from '../data/revereCity';
-import { isUpperRoad } from '../data/parkwayBridge';
+import { isUpperRoad } from '../data/crossings';
 import { trafficLane } from './trafficStreets';
 
 /**
@@ -60,7 +60,7 @@ export interface Track {
   /** The most cars do on it where it is straight, and the radius of its sharpest bend. */
   speed: number;
   radius: number;
-  /** Goes over the parkway bridge. */
+  /** Goes over a bridge rather than under it. */
   upper: boolean;
   /** The way it follows, or for a corner the one it leads to. */
   way: Way;

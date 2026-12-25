@@ -31,7 +31,7 @@ export async function loadGame(more = '') {
       contents: `
         export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity';
         export { joinStreets } from './src/game/streetNetwork';
-        export { isUpperRoad } from './src/data/parkwayBridge';
+        export { isUpperRoad, onDeck } from './src/data/crossings';
         export { RoadClearanceGrid, SpatialColliderGrid } from './src/game/spatialGrid';
         export { buildRevereTrafficAndSigns } from './src/game/trafficAndSigns';
         export * from './src/game/trafficTracks';
@@ -124,11 +124,12 @@ export class StreetMap {
     const side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
     const cuts = new Map();
     for (const list of cells.values()) for (const s of list) for (const o of list) {
-      if (s.road >= o.road || s.upper !== o.upper) continue;
+      if (s.road >= o.road) continue;
       const [d1, d2, d3, d4] = [side(s.a, s.b, o.a), side(s.a, s.b, o.b), side(o.a, o.b, s.a), side(o.a, o.b, s.b)];
       if (d1 * d2 >= 0 || d3 * d4 >= 0 || [s.a, s.b].some((p) => [o.a, o.b].some((q) => pointKey(p) === pointKey(q)))) continue;
       const t = d3 / (d3 - d4);
       const p = [s.a[0] + (s.b[0] - s.a[0]) * t, s.a[1] + (s.b[1] - s.a[1]) * t].map((v) => Math.round(v * 10) / 10);
+      if (s.upper !== o.upper && this.G.onDeck(...p)) continue;
       const [paceS, paceO] = [s, o].map((e) => this.G.layWay(0, roads[e.road], e.road, 0, 1).speed);
       const [slow, fast] = paceS < paceO || (paceS === paceO && roads[s.road].t > roads[o.road].t) ? [s, o] : [o, s];
       cuts.set(`${slow.road}:${pointKey(p)}`, { road: slow.road, after: slow.i, p, over: roads[fast.road] });
@@ -230,6 +231,9 @@ export class StreetMap {
         way.end = Math.min(way.end, Math.max(way.len * 0.5, way.stop !== 'none' ? way.len - 3 : 0));
         way.start = Math.max(0.5, Math.min(way.start, way.len - way.end - 1));
       }
+      // Written down like this for the game
+      way.start = Math.round(way.start * 10) / 10;
+      way.end = Math.round(way.end * 10) / 10;
     }
   }
 
@@ -353,7 +357,7 @@ export class StreetMap {
       const [cx, cz] = [Math.floor(track.pts[((a + b) >> 1) * 2] / 9), Math.floor(track.pts[((a + b) >> 1) * 2 + 1] / 9)];
       for (let x = cx - 1; x <= cx + 1; x++) for (let z = cz - 1; z <= cz + 1; z++) {
         for (const o of this.cells.get(x * 65536 + z) ?? []) {
-          if (o.upper !== track.upper || !near(pts, o.pts)) continue;
+          if (!near(pts, o.pts) || (o.upper !== track.upper && this.G.onDeck(pts[0], pts[1]))) continue;
           found.push(o.id);
           this.clashes[o.id].push(id);
         }

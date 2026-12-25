@@ -120,7 +120,7 @@ export class Drive {
       let next = Math.min(limit[i] * (i <= stand ? pace : 1), Math.sqrt(vv + 2 * GAS * (1 - v / 45) * ds));
       const hard = vv - 2 * BRAKE * 1.3 * ds;
       if (hard > 0 && next * next < hard) next = Math.sqrt(hard);
-      if (i <= stand && t < open) next = Math.min(next, Math.sqrt(2 * BRAKE * (gate - at[i])));
+      if (i <= stand && t < open) next = Math.min(next, Math.sqrt(2 * BRAKE * Math.max(0, gate - at[i])));
       t += (2 * ds) / Math.max(0.05, v + next);
       this.at[n] = at[i];
       this.v[n] = v = next;
