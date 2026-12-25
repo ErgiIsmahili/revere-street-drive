@@ -21,6 +21,7 @@ buildSync({
       export * from './src/game/hoopsMatch';
       export * from './src/game/rebound';
       export { HeldButtons } from './src/game/heldButtons';
+      export { drivesWith, pressesOf } from './src/game/joystick';
       export { botSkill } from './src/game/hoopsBot';
       export { PlayerOnFoot } from './src/game/playerOnFoot';
       export { Friend } from './src/net/friend';
@@ -103,7 +104,7 @@ export function playerOn(where) {
   return player;
 }
 
-const HANDS_OFF = { forward: false, backward: false, left: false, right: false, sprint: false, shoot: false, special: false, jumpBlock: false, pass: false, lag: 0 };
+const HANDS_OFF = { forward: false, backward: false, left: false, right: false, sprint: false, shoot: false, special: false, jumpBlock: false, pass: false, stick: null, lag: 0 };
 export function frame(player, keys, dt) {
   player.update(dt, { ...HANDS_OFF, ...keys }, empty, 9999, 9999);
   player.placeBall(dt);
@@ -179,6 +180,10 @@ export class Somebody {
     if (far < 0.25) return;
     const ahead = (dx * p.courtCamAnchorDirX + dz * p.courtCamAnchorDirZ) / far;
     const right = (dz * p.courtCamAnchorDirX - dx * p.courtCamAnchorDirZ) / far;
+    if (this.kind.stick) {
+      keys.stick = { x: right, y: ahead };
+      return void Object.assign(keys, G.pressesOf(keys.stick));
+    }
     Object.assign(keys, { forward: ahead > 0.38, backward: ahead < -0.38, right: right > 0.38, left: right < -0.38 });
   }
 

@@ -208,7 +208,7 @@ export function mountGps(deps: {
     handsOff = false;
     said = '';
     autoBtn.classList.add('on');
-    if (!hush) showToast('Autopilot on. Hold GAS to go faster and pass, steer or brake to take over.', 3.6);
+    if (!hush) showToast('Autopilot on. Hold forward to go faster and pass, steer or brake to take over.', 3.6);
   };
 
   const toggleAutopilot = () => (pilot ? takeOver('Autopilot off. You are driving.') : engage());

@@ -18,7 +18,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'revere-driving-'));
 const out = join(tmp, 'driving.mjs');
 buildSync({
   stdin: {
-    contents: `export * from './src/game/easyDriving'; export { joinStreets } from './src/game/streetNetwork'; export { REVERE_CITY } from './src/data/revereCity';`,
+    contents: `export * from './src/game/easyDriving'; export { joinStreets } from './src/game/streetNetwork'; export { REVERE_CITY } from './src/data/revereCity'; export { drivesWith } from './src/game/joystick';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -28,7 +28,7 @@ buildSync({
   outfile: out,
   logLevel: 'error',
 });
-const { RoadGuide, REVERE_CITY, joinStreets, createEasyState, stepEasyDriving } = await import(pathToFileURL(out).href);
+const { RoadGuide, REVERE_CITY, drivesWith, joinStreets, createEasyState, stepEasyDriving } = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
 
 const DT = 1 / 60;
@@ -214,6 +214,90 @@ for (const r of roads) {
   swings.push(t);
 }
 report['mid-street, wheel held: 45 degrees in s'] = +median(swings).toFixed(2);
+
+// A thumb on the joystick (src/game/joystick.ts): never quite straight, and it takes a moment to get to where it is meant
+const thumb = (seed) => {
+  let [angle, t, was] = [0, seed * 1.7, keys()];
+  return (meant) => {
+    t += DT;
+    angle += (meant - angle) * (1 - Math.exp(-DT / 0.05));
+    const at = angle + (6 * Math.sin(t * 2.3) + 5 * Math.sin(t * 5.1 + seed)) * (Math.PI / 180);
+    was = { ...drivesWith({ x: Math.sin(at), y: Math.cos(at) }, was.left || was.right), handbrake: false };
+    return was;
+  };
+};
+{
+  let steers = 0;
+  let straight = 0;
+  let stays = 0;
+  let driven = 0;
+  roads.forEach((r, n) => {
+    if (n % 3) return;
+    const [a, b] = r.p;
+    const s = start(a[0] + (b[0] - a[0]) * 0.3, a[1] + (b[1] - a[1]) * 0.3, headingOf(a, b), 30);
+    const hand = thumb(n);
+    guide.release();
+    let off = false;
+    let t = 0;
+    for (; t < 20 && !off; t += DT) {
+      const k = hand(0);
+      straight++;
+      if (k.left || k.right) steers++;
+      step(s, k, CARS.ferrari, guide);
+      if (guide.roadIdx < 0 || guide.pathEndsWithin(6)) break;
+      off = guide.edgeDistance(s.x, s.z) > 0.4;
+    }
+    if (t < 1) return;
+    driven++;
+    if (!off) stays++;
+  });
+  report['joystick up: stays on the road %'] = +((stays / driven) * 100).toFixed(1);
+  report['joystick up: steers by accident %'] = +((steers / straight) * 100).toFixed(2);
+
+  let taken = 0;
+  const took = [];
+  corners.forEach((c, n) => {
+    const [fx, fz] = [Math.sin(c.before), -Math.cos(c.before)];
+    const back = (START / MPH) * 2.6;
+    const s = start(c.at[0] - fx * back - fz * 1.8, c.at[1] - fz * back + fx * 1.8, c.before, START);
+    const hand = thumb(n);
+    guide.release();
+    let [pushed, done, onStreet] = [0, false, 0];
+    for (let t = 0; t < 8 && onStreet < 0.8; t += DT) {
+      const left = (c.at[0] - s.x) * fx + (c.at[1] - s.z) * fz;
+      if (pushed > 0 || left < (START / MPH) * 0.7) pushed += DT;
+      else holdSpeed(s, START);
+      const off = Math.abs(wrap(c.after - s.heading));
+      if (pushed > 0 && off < 0.3) done = true;
+      // To the upper corner of the stick, as a thumb does without looking
+      step(s, hand(pushed > 0 && !done ? c.side * 0.95 : 0), CARS.ferrari, guide);
+      const aside = Math.abs((s.x - c.at[0]) * Math.cos(c.after) + (s.z - c.at[1]) * Math.sin(c.after));
+      onStreet = done && off < 0.3 && aside < c.w / 2 + 1 ? onStreet + DT : 0;
+      if (onStreet >= 0.8) { taken++; took.push(pushed - onStreet); }
+    }
+  });
+  report['joystick, corner 0.7 s before: taken %'] = Math.round((taken / corners.length) * 100);
+  report['joystick, corner 0.7 s before: round in s'] = +median(took).toFixed(2);
+
+  // Without a street around: a little to the side is a wide bend at speed, all the way is a tight one
+  const bend = (x, y) => {
+    const s = start(0, 0, 0, START);
+    for (let i = 0; i < 90; i++) step(s, { ...drivesWith({ x, y }), handbrake: false }, CARS.ferrari, null);
+    return { turned: Math.abs(s.heading), mph: mph(s) };
+  };
+  const [little, much] = [bend(0.38, 0.92), bend(1, 0)];
+  report['joystick, a little to the side: degrees in 1.5 s'] = Math.round((little.turned * 180) / Math.PI);
+  report['joystick, all the way: degrees in 1.5 s'] = Math.round((much.turned * 180) / Math.PI);
+  report['joystick, a little to the side: mph after'] = Math.round(little.mph);
+  // Down brakes and then backs up, and from a stand to a side the car gets going
+  const s = start(0, 0, 0, START);
+  let t = 0;
+  while (mph(s) > 1 && t < 9) { step(s, { ...drivesWith({ x: 0.2, y: -0.9 }), handbrake: false }, CARS.ferrari, null); t += DT; }
+  report['joystick down: stops in s'] = +t.toFixed(1);
+  const from = start(0, 0, 0, 0);
+  for (let i = 0; i < 60; i++) step(from, { ...drivesWith({ x: 1, y: -0.1 }), handbrake: false }, CARS.ferrari, null);
+  report['joystick to a side from a stand: mph after 1 s'] = Math.round(mph(from));
+}
 console.table(report);
 
 const limits = [
@@ -229,6 +313,14 @@ const limits = [
   ['corner, pressed 0.6 s before: round in s', (v) => v <= 1, 'at most 1 (higher feels sluggish)'],
   ['set off from the middle: on the right %', (v) => v >= 97, 'at least 97 (the other side is for oncoming cars)'],
   ['mid-street, wheel held: 45 degrees in s', (v) => v <= 1, 'at most 1 (higher feels stuck to the street)'],
+  ['joystick up: stays on the road %', (v) => v >= 98.5, 'at least 98.5'],
+  ['joystick up: steers by accident %', (v) => v <= 0.5, 'at most 0.5 (a thumb is never quite straight)'],
+  ['joystick, corner 0.7 s before: taken %', (v) => v >= 88, 'at least 88'],
+  ['joystick, corner 0.7 s before: round in s', (v) => v <= 1.3, 'at most 1.3'],
+  ['joystick, all the way: degrees in 1.5 s', (v) => v >= 2 * report['joystick, a little to the side: degrees in 1.5 s'], 'at least twice as many as a little to the side'],
+  ['joystick, a little to the side: mph after', (v) => v >= START * 0.9, 'hardly slower than before'],
+  ['joystick down: stops in s', (v) => v <= 2.5, 'at most 2.5'],
+  ['joystick to a side from a stand: mph after 1 s', (v) => v >= 8, 'at least 8 (it must not feel broken)'],
 ];
 const failed = limits.filter(([k, ok]) => !ok(report[k]));
 for (const [k, , want] of failed) console.error(`FAILED  ${k}: ${report[k]}, wanted ${want}`);

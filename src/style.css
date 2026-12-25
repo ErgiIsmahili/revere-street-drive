@@ -1018,25 +1018,83 @@ body,
   pointer-events: none;
 }
 
-.touch-left-col,
 .touch-right-col {
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 9px;
   pointer-events: none;
 }
 
-.touch-right-col {
-  align-items: flex-end;
-}
-
 .touch-mini-row,
-.touch-steer-row,
-.touch-pedal-row {
+.touch-drive-row {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 9px;
   pointer-events: auto;
+}
+
+/* The joystick (src/game/joystick.ts). The thumb may land anywhere in the area around it */
+.stick {
+  --stick: 120px;
+  position: relative;
+  flex: none;
+  width: calc(var(--stick) + 26px);
+  height: calc(var(--stick) + 30px);
+  margin-left: -8px;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.stick-base {
+  position: absolute;
+  bottom: 2px;
+  left: 8px;
+  width: var(--stick);
+  height: var(--stick);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(15, 21, 28, 0.35) 30%, rgba(15, 21, 28, 0.72));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+.stick-knob {
+  position: absolute;
+  inset: 27%;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 30%, rgba(255, 255, 255, 0.42), rgba(196, 208, 222, 0.2) 70%);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.stick.pressed .stick-base {
+  border-color: rgba(255, 255, 255, 0.5);
+}
+.stick.pressed .stick-knob {
+  background: radial-gradient(circle at 38% 30%, rgba(255, 255, 255, 0.72), rgba(210, 221, 233, 0.42) 70%);
+}
+/* A small arrow at each side */
+.stick-base i {
+  position: absolute;
+  top: calc(50% - 4.5px);
+  left: calc(50% - 4.5px);
+  width: 9px;
+  height: 9px;
+  border: solid rgba(255, 255, 255, 0.5);
+  border-width: 2px 0 0 2px;
+  border-radius: 2px 0 0;
+  transform: rotate(var(--way)) translate(calc(var(--stick) * -0.29), calc(var(--stick) * -0.29));
+}
+.stick-base .up {
+  --way: 45deg;
+}
+.stick-base .right {
+  --way: 135deg;
+}
+.stick-base .down {
+  --way: 225deg;
+}
+.stick-base .left {
+  --way: 315deg;
 }
 
 .touch-pill {
@@ -1057,16 +1115,6 @@ body,
 .touch-pill.pressed {
   background: rgba(255, 255, 255, 0.24);
   transform: scale(0.95);
-}
-
-.boost-pill {
-  border-color: rgba(232, 155, 60, 0.65);
-  color: #fde3b4;
-}
-
-.boost-pill.pressed {
-  background: var(--accent);
-  color: #11161c;
 }
 
 .touch-btn {
@@ -1092,30 +1140,23 @@ body,
   background: rgba(255, 255, 255, 0.25);
 }
 
-.gas-btn {
-  width: 70px;
-  height: 70px;
+.touch-btn.drift-btn {
+  width: 60px;
+  height: 60px;
+  font-size: 13.5px;
+}
+
+.touch-btn.boost-btn {
+  width: 74px;
+  height: 74px;
   background: rgba(232, 155, 60, 0.9);
   border-color: rgba(255, 232, 190, 0.72);
   color: #11161c;
-  font-size: 14.5px;
-  letter-spacing: 0.04em;
+  font-size: 15px;
 }
 
-.gas-btn.pressed {
+.touch-btn.boost-btn.pressed {
   background: #f5b942;
-}
-
-.brake-btn {
-  width: 54px;
-  height: 54px;
-  background: rgba(220, 62, 62, 0.82);
-  border-color: rgba(255, 200, 200, 0.45);
-  font-size: 12.5px;
-}
-
-.brake-btn.pressed {
-  background: #ef4444;
 }
 
 /* Mobile Layout */
@@ -1225,14 +1266,6 @@ body,
   .touch-btn {
     width: 52px;
     height: 52px;
-  }
-  .gas-btn {
-    width: 60px;
-    height: 60px;
-  }
-  .brake-btn {
-    width: 46px;
-    height: 46px;
   }
   .toast-banner {
     top: max(54px, calc(env(safe-area-inset-top) + 48px));
@@ -1475,9 +1508,12 @@ body.on-court .toast-banner {
   .touch-controls {
     bottom: max(10px, calc(env(safe-area-inset-bottom) + 6px));
   }
-  .touch-left-col,
   .touch-right-col {
     gap: 6px;
+  }
+  .stick {
+    --stick: 112px;
+    height: calc(var(--stick) + 40px);
   }
   .touch-pill {
     padding: 5px 10px;
@@ -1488,15 +1524,15 @@ body.on-court .toast-banner {
     height: 48px;
     font-size: 14px;
   }
-  .gas-btn {
-    width: 56px;
-    height: 56px;
+  .touch-btn.drift-btn {
+    width: 52px;
+    height: 52px;
     font-size: 12.5px;
   }
-  .brake-btn {
-    width: 44px;
-    height: 44px;
-    font-size: 11px;
+  .touch-btn.boost-btn {
+    width: 62px;
+    height: 62px;
+    font-size: 13.5px;
   }
   body.on-court .toast-banner {
     top: calc(41px + env(safe-area-inset-top));
@@ -2020,9 +2056,9 @@ body.gps-on .blueline-hud {
     padding: 0 15px;
     font-size: 13.5px;
   }
-  /* Above the thumbs, clear of the steering and the pedals */
+  /* Above the thumbs, clear of the joystick and the buttons */
   .autopilot {
-    bottom: max(148px, calc(env(safe-area-inset-bottom) + 140px));
+    bottom: max(166px, calc(env(safe-area-inset-bottom) + 158px));
   }
   body.gps-on .toast-banner {
     top: max(272px, calc(env(safe-area-inset-top) + 262px));

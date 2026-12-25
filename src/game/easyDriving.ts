@@ -833,6 +833,9 @@ export interface EasyInputs {
   left: boolean;
   right: boolean;
   handbrake: boolean;
+  /** With a joystick: how far the wheel is held over and how far the gas is down, 0 to 1. */
+  wheel?: number;
+  gas?: number;
 }
 
 /** The car's motion state. carController copies its own fields in and out of this. */
@@ -901,6 +904,7 @@ export function stepEasyDriving(
   const T = EASY_TUNING;
   const ease = (rate: number) => 1 - Math.exp(-rate * dt);
   const input = (inp.left ? -1 : 0) + (inp.right ? 1 : 0);
+  const wheel = inp.wheel ?? 1;
 
   let fx = Math.sin(s.heading);
   let fz = -Math.cos(s.heading);
@@ -917,9 +921,12 @@ export function stepEasyDriving(
   if (input === 0) {
     const back = dt / T.steerReturnTime;
     s.steer = Math.abs(s.steer) <= back ? 0 : s.steer - Math.sign(s.steer) * back;
+  } else if (s.steer * input > wheel) {
+    // A thumb that comes back part of the way
+    s.steer = input * Math.max(wheel, s.steer * input - dt / T.steerReturnTime);
   } else {
     const against = s.steer !== 0 && Math.sign(s.steer) !== input;
-    s.steer = clamp(s.steer + input * dt * (against ? 1 / T.steerReturnTime : 1 / lockTime), -1, 1);
+    s.steer = clamp(s.steer + input * dt * (against ? 1 / T.steerReturnTime : 1 / lockTime), input < 0 ? -wheel : -1, input > 0 ? wheel : 1);
   }
 
   // --- Road guide: on when your hands are off the wheel, off the moment you steer
@@ -1001,7 +1008,7 @@ export function stepEasyDriving(
   }
 
   // --- Gas and brakes
-  s.throttle += ((inp.forward ? 1 : 0) - s.throttle) * ease(inp.forward ? 4.5 : 9);
+  s.throttle += ((inp.forward ? inp.gas ?? 1 : 0) - s.throttle) * ease(inp.forward ? 4.5 : 9);
   s.brake += ((inp.backward ? 1 : 0) - s.brake) * ease(8);
   const top = settledTop(spec) * (boost ? 1.19 : 1);
   const punch = spec.accel * T.accelScale * (boost ? 1.5 : 1);
@@ -1015,7 +1022,7 @@ export function stepEasyDriving(
 
   // Holding the wheel over slows the car, because a slower car turns tighter
   if (input !== 0 && !s.auto && vf > easeTo && !wantsDrift) {
-    accel -= ((guide?.onHighway ? 5.5 : T.turnEase) + punch * 1.1 * s.throttle) * clamp((s.steerHeld - T.tapTime * 0.8) / 0.16, 0, 1) * clamp((vf - easeTo) / 3, 0, 1);
+    accel -= ((guide?.onHighway ? 5.5 : T.turnEase) + punch * 1.1 * s.throttle) * clamp((s.steerHeld - T.tapTime * 0.8) / 0.16, 0, 1) * clamp((vf - easeTo) / 3, 0, 1) * wheel * wheel;
   }
   // The guide slows for bends it can see coming, more gently than the brake pedal
   if (safeSpeed < Infinity && vf > safeSpeed) {

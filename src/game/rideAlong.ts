@@ -67,7 +67,7 @@ export class RideAlong {
 
   private readonly button = h('button', { class: 'ride-offer hidden', on: { click: () => this.getIn() } });
   private readonly withWhom = h('div', { class: 'hud-pill hidden' });
-  /** On phones, where the steering and the pedals are otherwise. */
+  /** On phones, where the joystick and the buttons are otherwise. */
   private readonly bar = h(
     'div',
     { class: 'ride-bar hidden' },

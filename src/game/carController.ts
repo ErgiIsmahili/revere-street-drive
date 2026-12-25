@@ -242,6 +242,9 @@ export interface DriveInputs {
   right: boolean;
   handbrake: boolean;
   boost: boolean;
+  /** With a joystick: how far the wheel is held over and how far the gas is down, 0 to 1. Keys are all or nothing. */
+  wheel?: number;
+  gas?: number;
 }
 
 export class CarController {
@@ -994,7 +997,7 @@ export class CarController {
     const maxRev = this.isBicycle() ? -2.5 : -16.0;
 
     // Progressive throttle & brake pedal feel (smooth build instead of binary snap)
-    this.throttleSmoothed += ((inputs.forward ? 1 : 0) - this.throttleSmoothed) * expAlpha(inputs.forward ? 7.5 : 10.0);
+    this.throttleSmoothed += ((inputs.forward ? inputs.gas ?? 1 : 0) - this.throttleSmoothed) * expAlpha(inputs.forward ? 7.5 : 10.0);
     this.brakeSmoothed += ((inputs.backward ? 1 : 0) - this.brakeSmoothed) * expAlpha(9.0);
 
     let accel = 0;
@@ -1019,7 +1022,7 @@ export class CarController {
       vFwd -= Math.sin(this.slopePitch) * 4.6 * dt;
     }
 
-    const steerInput = (inputs.left ? -1 : 0) + (inputs.right ? 1 : 0);
+    const steerInput = ((inputs.left ? -1 : 0) + (inputs.right ? 1 : 0)) * (inputs.wheel ?? 1);
     if (inputs.handbrake) {
       // Preserve drift momentum while steering & sliding; firm stop when braking straight!
       const hbDrag = steerInput !== 0 && Math.abs(vFwd) > 6 ? 0.72 : 3.4;

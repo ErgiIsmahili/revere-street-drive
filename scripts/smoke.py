@@ -524,7 +524,7 @@ def visit_garage(page: Page, name: str) -> None:
     frames(page, 3)
     after = player()
     check(after["drives"] == dear and dear in after["owned"] and not after["borrowed"], "and they drive it away", str(after["drives"]))
-    check(not page.evaluate("() => __revereBench.game().input.held"), "with working pedals")
+    check(not page.evaluate("() => __revereBench.game().input.held"), "with working controls")
     picture(page, f"{name}-bought")
 
 
@@ -562,6 +562,45 @@ def play_clock(page: Page, name: str) -> None:
 
 def position(page: Page) -> dict[str, Any]:
     return page.evaluate("() => __revereBench.getSnapshot().position")
+
+
+def play_stick(page: Page, name: str) -> None:
+    """Drives and walks with the joystick on the screen, which is all there is to steer with on a phone."""
+    box = page.locator(".stick-base").bounding_box()
+    assert box
+    middle = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+    def push(right: float, up: float, seconds: float) -> dict[str, Any]:
+        page.mouse.move(middle[0] + right * 40, middle[1] - up * 40, steps=4)
+        page.wait_for_timeout(100)
+        page.evaluate("s => __revereBench.step(s)", seconds)
+        return {**position(page), **page.evaluate("() => { const { car, player } = __revereBench.game(); return { speed: car.speed, car: car.heading, walker: player.heading }; }")}
+
+    def held() -> bool:
+        return page.evaluate("() => { const { input } = __revereBench.game(); const { forward, backward, left, right } = input.drive; return input.stick !== null || forward || backward || left || right; }")
+
+    page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.teleportToLandmark('revere-beach-blvd'); __revereBench.step(0.5); }")
+    a = push(0, 0, 0.1)
+    page.mouse.down()
+    b = push(0, 1, 2)
+    check(b["speed"] > 5 and math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > 5, "the joystick up drives", f"{b['speed']:.0f} m/s")
+    c = push(0.8, 0.6, 0.5)
+    show(f"{name}-stick", picture(page, f"{name}-stick"))
+    check(abs(c["car"] - b["car"]) > 0.08, "to a side it steers", f"{abs(c['car'] - b['car']):.2f} rad")
+    d = push(0, -1, 1)
+    check(d["speed"] < c["speed"] - 3, "and down it brakes", f"{c['speed']:.0f} to {d['speed']:.0f} m/s")
+    page.mouse.up()
+    check(not held(), "let go, nothing stays pressed")
+
+    page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); __revereBench.step(0.3); }")
+    a = push(0, 0, 0.1)
+    page.mouse.down()
+    b = push(0, 1, 1)
+    c = push(1, 0.2, 0.6)
+    page.mouse.up()
+    check(math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > 1.5 and abs(b["walker"] - a["walker"]) < 0.01, "on foot it walks ahead")
+    check(abs(c["walker"] - b["walker"]) > 0.6, "and around a corner", f"{abs(c['walker'] - b['walker']):.2f} rad")
+    page.evaluate("() => __revereBench.exitOnFoot()")
 
 
 def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
@@ -613,6 +652,8 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     frames(page, 8)
     check(position(page)["onFoot"], "walking works")
     page.evaluate("() => __revereBench.exitOnFoot()")
+    if name == "phone":
+        play_stick(page, name)
 
     # Get into a parked car: it should be that car, and its parking spot should then be empty
     page.evaluate("() => __revereBench.teleportToLandmark('city-hall')")

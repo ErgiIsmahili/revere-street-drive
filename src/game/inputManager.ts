@@ -1,4 +1,5 @@
 import { DriveInputs } from './carController';
+import { Joystick, drivesWith, type Stick } from './joystick';
 
 export interface InputActions {
   onEscape: () => void;
@@ -42,6 +43,9 @@ export class InputManager {
   /** When a key for a stroke, a shot or a jump last went down or up (ms, as performance.now()). */
   public changedAt = -Infinity;
   private readonly holds = new Set<string>();
+  private joystick: Joystick | null = null;
+  /** Boost or Sprint is held on the screen. */
+  private boostTouched = false;
 
   /** While anyone holds the controls, nothing the player presses moves the game: a full-screen page is open. */
   public hold(by: string, on: boolean): void {
@@ -55,7 +59,21 @@ export class InputManager {
     return this.holds.size > 0;
   }
 
+  /** Where the joystick on the screen is pushed, or null when it is not. */
+  public get stick(): Stick | null {
+    return this.joystick?.at ?? null;
+  }
+
+  private useStick(): void {
+    const { drive, stick } = this;
+    Object.assign(drive, drivesWith(this.held ? null : stick, drive.left || drive.right));
+    // One thumb is enough to go fast straight ahead
+    if (this.boostTouched && !stick) drive.forward = true;
+  }
+
   private letGo(): void {
+    this.joystick?.letGo();
+    this.boostTouched = false;
     this.drive.forward = false;
     this.drive.backward = false;
     this.drive.left = false;
@@ -135,12 +153,19 @@ export class InputManager {
     document.addEventListener('gesturechange', blockZoomGesture, { passive: false });
     document.addEventListener('gestureend', blockZoomGesture, { passive: false });
 
-    const bindHoldButton = (id: string, key: keyof DriveInputs) => {
+    const area = document.getElementById('stick')!;
+    this.joystick = new Joystick(area, area.querySelector('.stick-base')!, area.querySelector('.stick-knob')!, () => this.useStick());
+
+    const bindHoldButton = (id: string, key: 'handbrake' | 'boost') => {
       const el = document.getElementById(id)!;
       const activePointers = new Set<number>();
       const sync = () => {
         const held = activePointers.size > 0 && !this.held;
         this.drive[key] = held;
+        if (key === 'boost') {
+          this.boostTouched = held;
+          this.useStick();
+        }
         el.classList.toggle('pressed', held);
       };
       const on = (e: PointerEvent) => {
@@ -164,10 +189,6 @@ export class InputManager {
       el.addEventListener('lostpointercapture', off);
     };
 
-    bindHoldButton('touch-left', 'left');
-    bindHoldButton('touch-right', 'right');
-    bindHoldButton('touch-gas', 'forward');
-    bindHoldButton('touch-brake', 'backward');
     bindHoldButton('touch-drift', 'handbrake');
     bindHoldButton('touch-boost', 'boost');
 
