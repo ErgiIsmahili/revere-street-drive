@@ -313,6 +313,9 @@ const STYLES: Record<string, Style> = {
   'burbank-rail': { depth: 1.3, beams: 11, girders: 'steel', edge: 'wall', fence: true, carryOn: true, median: false, walls: [1346, 1476], west: 'stone', east: 'stone', columns: 5 },
   'vfw-rail': { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: true, carryOn: true, median: false, walls: [1048, 1158], west: 'stone', east: 'stone' },
   'burbank-parkway': { depth: 1.3, beams: 10, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-664, -572], west: 'stone', east: 'stone', columns: 5 },
+  malden: { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-845, -745], west: 'concrete', east: 'concrete' },
+  sargent: { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2735, -2650], west: 'concrete', east: 'concrete' },
+  'hy-sil': { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2900, -2805], west: 'concrete', east: 'concrete' },
 };
 
 type Look = ReturnType<typeof materials>;

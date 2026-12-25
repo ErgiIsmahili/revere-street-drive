@@ -353,6 +353,19 @@ street level. The strip along the tracks now has its real shape, in parts that j
 
 - Around the edges the ground eases over about 30 m to the coarse height map that the rest of the city uses.
 
+## Bridges of Route 1
+
+The Northeast Expressway crossed the city's streets at street level in the game. These parts give the highway its bank and its
+bridges, with the same `makeStrip` as the bridges by Bell Circle.
+
+| Part | What | Source |
+| :--- | :--- | :--- |
+| `maldenBridge.json` | Route 1, 11.3 m up, over Malden Street at 6.1 m | USGS 1 m lidar height map, public domain |
+| `sargentBridge.json` | Route 1, climbing from 12.3 m to 13 m, over Sargent Street at 7.1 m, with the bank of the ramp beside it | The same height map |
+| `hySilBridge.json` | Route 1, coming down the hill from 14.4 m to 13 m, over Hy-Sil Avenue at 7.2 m | The same height map |
+| | Place, skew, length and width of the bridges | The same map, and the mapped widths of the roadways |
+| | Stand-ins | Beams, concrete walls and railings. No street photo was used |
+
 ---
 
 ## Oak Island Railroad Crossing
@@ -497,7 +510,7 @@ The locked record of 154 Bradstreet Ave was opened at the owner's request on 202
 
 ## Next `unverified` Queue
 
-- **Streets over streets**: every spot where two streets cross on the map without a junction was checked against the height map. Real bridges that the game still has at street level: Route 1 over Malden Street, Sargent Street, Hy-Sil Avenue, Revere Beach Parkway, Salem Street and Copeland Circle; Mountain Avenue and Park Avenue over Route 1; North Shore Road over Gibson Park Drive.
+- **Streets over streets**: every spot where two streets cross on the map without a junction was checked against the height map. Real bridges that the game still has at street level: Route 1 over Revere Beach Parkway, Salem Street and Copeland Circle; Mountain Avenue and Park Avenue over Route 1; North Shore Road over Gibson Park Drive.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---
