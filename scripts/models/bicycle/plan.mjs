@@ -47,7 +47,7 @@ export const SADDLE = v(0, 0.9, 0.375);
 
 /**
  * The side stand turns on a bolt behind the bottom bracket. Folded up, its foot is beside the left chain stay; down, it
- * is on the road, for a bicycle that leans on it by 0.075 to the left (`resting` in src/game/carController.ts).
+ * is on the road, for a bicycle that leans on it by 0.075 to the left (`RESTING` in src/game/carController.ts).
  */
 export const STAND = { bolt: v(-0.03, 0.2665, 0.151), up: v(-0.081, 0.3065, 0.43), down: v(-0.1651, 0.0202, 0.095) };
 

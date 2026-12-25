@@ -34,6 +34,8 @@ interface CarSpec {
 /** The road surface sits this far above a car's own zero (m). */
 const ROAD = 0.16;
 const LYING = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+/** How far two-wheelers lean to the left while they stand: on the rider's foot, or on their stand. */
+const RESTING = 0.075;
 
 /** The car a new player starts in. */
 export const DEFAULT_CAR: CarModelId = 'camry';
@@ -547,8 +549,11 @@ export class CarController {
         : new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.46, d.isTwoWheeler ? L * 1.05 : L * 1.22),
       contactShadowMat
     );
-    contactShadow.rotation.x = -Math.PI / 2;
     contactShadow.position.y = 0.165;
+    // A bicycle arrives leaning on its stand, which its rider then swings up. In the Garage it stays like that.
+    this.bodyPivot.rotation.z = d.isBicycle ? RESTING : 0;
+    this.bodyPivot.position.x = Math.sin(this.bodyPivot.rotation.z) * ROAD;
+    contactShadow.quaternion.copy(this.bodyPivot.quaternion).invert().multiply(LYING);
     this.shade = contactShadow;
     this.bodyPivot.add(contactShadow);
 
@@ -611,6 +616,7 @@ export class CarController {
       this.frontWheelPivots = car.frontPivots;
       this.wheelMeshes = car.wheels;
       this.drivetrain = car.crank && car;
+      if (this.drivetrain) swingStand(this.drivetrain, true, Infinity);
       this.glbBrakeMat = car.tail;
       this.glbHeadlightMat = car.head;
       this.siren = car.siren;
@@ -1180,8 +1186,7 @@ export class CarController {
     // Suspension roll (or realistic lean INTO turns on motorcycle & bicycle!), pitch & road heave
     let roll = 0;
     let pitch = 0;
-    // Standing still, a two-wheeler rests on the left: on the rider's foot, or on its stand
-    const resting = this.isTwoWheeler() && Math.abs(vFwd) < 0.3 ? 0.075 : 0;
+    const resting = this.isTwoWheeler() && Math.abs(vFwd) < 0.3 ? RESTING : 0;
     if (this.isBicycle()) {
       roll = THREE.MathUtils.clamp(-lean * 1.2, -0.4, 0.4) + resting;
       pitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.05);
