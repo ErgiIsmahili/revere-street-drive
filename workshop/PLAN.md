@@ -4,22 +4,24 @@ Written December 25, 2026, 07:50. **The update is live**: he said yes, `feat/mul
 every GitHub check passed. Read `workshop/BRIEF.md` for the game, the rules and the tools. This branch (`mp/workshop`) only holds these notes
 and tools. It is never merged into the game. `before-big-update` is a local tag on the last version before it (a5b66dc).
 
-**Waiting for his yes: `mp/test-commands`** (faf375a, made from 72f7b35). He asked for slash commands to give money and reset things for
-testing. Settings on the phone, tap "Driving" five times, then the Test app, or `/` on a computer (`src/game/testCommands.ts`, `testPage.ts`).
-Also there: N, P, F and G typed in a text field no longer reach the game. The private page has it. To go live: read the checks of
-faf375a on GitHub, merge into `main`, push. `test-cmds.py phone|wide|landscape` tries them all.
+**The test commands are live too** (27655ae, his yes): Settings on the phone, tap "Driving" five times, then the Test app, or `/` on a computer
+(`src/game/testCommands.ts`, `testPage.ts`). `test-cmds.py phone|wide|landscape` tries them all.
+
+**Waiting for his yes: `mp/jason`.** He asked for Jason in Dom's place, Asian, whose taunts lead to the 1v1. His words are in
+`src/data/firstGame.ts`. `main` with the stadium stands (8f5b255, from another session) is merged in. To go live: read the branch's checks on GitHub,
+merge into `main`, push.
 
 ## The owner
 
 He plays on an iPhone, writes short messages, and wants short, plain answers. **Never merge or push to `main`** (that is the live game)
-before he says so. His yes on December 25 was for the big update only. Money in the game is play credit only.
+before he says so. His yeses on December 25 were for the big update and the test commands only. Money in the game is play credit only.
 
 ## What is on feat/multiplayer
 
 All `mp/*` branches, the live version as of December 25, 00:57 (`main` at 47b7438), and:
 
 - Traffic: a timetable for the newest streets and bridges, cars that give way to players, a more careful autopilot.
-- The tutorial he asked for: a pickup game against Dom at Hill Park (`src/game/tutorial.ts`, `src/data/firstGame.ts`, `Challenger` in
+- The tutorial he asked for: a pickup game against Jason (Dom until `mp/jason` is live) at Hill Park (`src/game/tutorial.ts`, `src/data/firstGame.ts`, `Challenger` in
   `src/game/parkWords.ts`). The singer and everything only she needed are gone.
 - The clock at the top (from `main`) is shared by everyone in a room.
 
@@ -31,7 +33,7 @@ again with `preview.py`, and publish only the files that changed (usually `asset
 
 ## Left
 
-1. **The test commands go live** once he says yes (see above).
+1. **Jason goes live** once he says yes (see above).
 2. **He sets up the free room server** (`server/README.md`, about five minutes, `main` has it now). Then its address goes into
    `src/net/server.ts`. Until then the Friends app says that playing together is coming.
 3. The slow picture comparison with the live version (`[compare]`) had not finished on GitHub after 55 minutes, and it stops at 60. Pictures taken here
