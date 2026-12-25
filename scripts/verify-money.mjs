@@ -4,7 +4,8 @@
  *
  *   npm run verify:money
  *
- * Uses the game's own code: src/data/vehicles.ts, src/game/profile.ts and src/game/shopRules.ts.
+ * Uses the game's own code: src/data/vehicles.ts, src/game/profile.ts, src/game/shopRules.ts and
+ * src/game/testCommands.ts.
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -22,7 +23,8 @@ buildSync({
     contents: `
       export * from './src/data/vehicles'; export { MONEY } from './src/data/money'; export { PAINTS } from './src/data/paints';
       export * from './src/game/profile'; export * from './src/game/shopRules'; export { CAR_BODIES } from './src/game/carModels';
-      export { CAR_SPECS, DEFAULT_CAR, takesPaint } from './src/game/carController'; export { GARAGE_FILES } from './src/game/garageCars';`,
+      export { CAR_SPECS, DEFAULT_CAR, takesPaint } from './src/game/carController'; export { GARAGE_FILES } from './src/game/garageCars';
+      export { COMMANDS, runCommand } from './src/game/testCommands';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -373,6 +375,69 @@ check('money and vehicles never come from nowhere', () => {
       assert.equal(store.me.vehicle.paint, paints[store.me.vehicle.car] ?? null);
     }
   }
+});
+
+/** The test commands on a player with this save, and what the game was told to do. */
+const tester = (save = {}) => {
+  const profile = new ProfileStore(true);
+  profile.replace(save);
+  const log = [];
+  let kept = null;
+  const game = { profile, whyStay: () => game.stay ?? null, stay: null, go: (to) => (log.push(`go ${to}`), to === 'nowhere' ? null : 'Hill Park'), startOver: () => log.push('over'), before: () => kept, keep: () => (kept ??= profile.me), restore: () => profile.replace(kept), off: () => log.push('off') };
+  return { profile, log, game, kept: () => kept, type: (text) => G.runCommand(text, game) };
+};
+const RICH = { cash: 800, owned: ['camry', 'bicycle', 'ferrari458'], vehicle: { car: 'ferrari458', paint: 0xff0000 }, paints: { ferrari458: 0xff0000 }, intro: 'done', tutorial: 'done', rides: { count: 9, earned: 2000 }, hoops: { won: 4, lost: 1, streak: 2, bestStreak: 3, friends: 1 }, tennis: { won: 1, lost: 0, streak: 1, bestStreak: 1, friends: 0 } };
+
+check('test commands: money', () => {
+  const t = tester(RICH);
+  for (const [typed, cash] of [['/money 5000', 5800], ['money $1,200', 7000], [' / money 3k ', 10000], ['/MONEY -1000', 9000], ['/money –500', 8500], ['/money -99999', 0]]) {
+    assert.ok(t.type(typed).ok, typed);
+    assert.equal(t.profile.me.cash, cash, typed);
+  }
+  for (const typed of ['/money', '/money lots', '/money 0', '/money 1e9', '', '/', '/fly', '/reset', '/reset city', '/unlock', '/unlock boat', '/rides -2', '/go', '/go nowhere']) {
+    const was = JSON.stringify(t.profile.me);
+    assert.equal(t.type(typed).ok, false, typed);
+    assert.equal(JSON.stringify(t.profile.me), was, typed);
+  }
+});
+
+check('test commands: vehicles, rides and resets', () => {
+  const t = tester(RICH);
+  assert.ok(t.type('/unlock lambo').ok && t.profile.owns('aventador') && t.profile.me.owned.length === 4);
+  assert.ok(t.type('/unlock all').ok && t.profile.me.owned.length === VEHICLES.length);
+  assert.ok(t.type('/rides 2').ok && t.profile.me.rides.count === 2 && t.profile.me.rides.earned === 2000);
+  assert.ok(t.type('/reset vehicles').ok);
+  assert.deepEqual([t.profile.me.owned, t.profile.me.vehicle, t.profile.me.paints, t.profile.me.cash], [[...STARTERS], { car: 'camry', paint: null }, {}, 800]);
+  assert.ok(t.type('/reset tutorial').ok && t.profile.me.tutorial === 'todo');
+  assert.ok(t.type('/reset records').ok && t.profile.me.hoops.won + t.profile.me.tennis.won + t.profile.me.rides.count === 0);
+  assert.ok(t.type('/reset money').ok && t.profile.me.cash === 0);
+  assert.equal(t.profile.me.id, t.kept().id, 'still the same player');
+  assert.ok(t.type('/restore').ok);
+  assert.deepEqual([t.profile.me.cash, t.profile.me.owned.length, t.profile.me.hoops.won, t.profile.me.tutorial], [800, 3, 4, 'done'], 'as before the first command');
+  assert.equal(tester(RICH).type('/restore').ok, false, 'nothing to bring back');
+});
+
+check('test commands: with a passenger in the back', () => {
+  const t = tester(RICH);
+  t.game.stay = 'Drop off your passenger first';
+  for (const typed of ['/go hill park', '/reset vehicles', '/reset tutorial']) assert.deepEqual(t.type(typed), { text: 'Drop off your passenger first.', ok: false }, typed);
+  assert.ok(t.type('/money 5').ok);
+});
+
+check('test commands: every example works', () => {
+  for (const { example } of G.COMMANDS) {
+    const t = tester(RICH);
+    t.game.keep();
+    assert.ok(t.type(example).ok, example);
+  }
+});
+
+check('a save put in place of another tells only what changed', () => {
+  const store = player(100);
+  let heard = null;
+  store.on(({ changed }) => (heard = [...changed]));
+  store.replace({ ...store.me, name: 'Somebody Else' });
+  assert.deepEqual(heard, ['name']);
 });
 
 const hours = (price) => (price / 150 / 60).toFixed(1);

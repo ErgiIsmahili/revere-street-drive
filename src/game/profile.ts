@@ -5,7 +5,7 @@ import { DEFAULT_LOOK, cleanLook } from './looks';
 import { readChoice, saveChoice } from './savedChoice';
 
 /** Where money comes from and goes to. */
-export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'bot' | 'bet' | 'car' | 'paint' | 'refund';
+export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'bot' | 'bet' | 'car' | 'paint' | 'refund' | 'test';
 
 export interface CourtRecord {
   won: number;
@@ -202,7 +202,9 @@ export class ProfileStore {
 
   /** Puts a save from another device, or from the server, in place of this one. */
   public replace(save: unknown): void {
-    this.set(readProfile(save), Object.keys(this.profile) as (keyof Profile)[]);
+    const next = readProfile(save);
+    const same = (key: keyof Profile): boolean => JSON.stringify(next[key]) === JSON.stringify(this.profile[key]);
+    this.set(next, (Object.keys(next) as (keyof Profile)[]).filter((key) => !same(key)));
   }
 
   /** Calls `hear` after every change. Returns a function that stops it. */
