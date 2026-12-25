@@ -9,6 +9,7 @@ import { GpsLine } from './gpsLine';
 import { GpsMap, stopName } from './gpsMap';
 import { mountSearchBox } from './gpsSearchBox';
 import { isShortcut } from './inputManager';
+import { LotPaths } from './lotPaths';
 import { StreetNetwork } from './streetNetwork';
 import type { WantedTurn } from './easyDriving';
 
@@ -77,11 +78,13 @@ export function mountGps(deps: {
   // Sorting out which street leads where takes a moment, so it waits until someone opens the map
   let guide: GpsGuide | null = null;
   let network: StreetNetwork | null = null;
+  let lots: LotPaths | null = null;
   const ready = (): GpsGuide => {
     if (guide && network) return guide;
     const { worldW, worldD } = REVERE_CITY.meta;
     network = new StreetNetwork(REVERE_CITY.roads, worldW / 2 - EDGE, worldD / 2 - EDGE);
-    guide = new GpsGuide(network, REVERE_CITY.roads);
+    lots = new LotPaths(REVERE_CITY, network);
+    guide = new GpsGuide(network, REVERE_CITY.roads, lots);
     return guide;
   };
 
@@ -116,7 +119,10 @@ export function mountGps(deps: {
       showToast('No street there. Try closer to a road.', 1.8);
       return;
     }
-    picked = stop ?? { name: shortStreetName(REVERE_CITY.roads[spot.road].n) || 'Dropped pin', x: spot.x, z: spot.z };
+    const street = shortStreetName(REVERE_CITY.roads[spot.road].n);
+    picked = stop ?? { name: street || 'Dropped pin', x: spot.x, z: spot.z };
+    // A tap in a parking lot means that spot, not the street next to it
+    if (!stop && lots!.toDoor(x, z).length > 0) picked = { name: street ? `Parking off ${street}` : 'Parking lot', x, z };
     const route = g.preview(picked, car.x, car.z, car.heading);
     pickedRoute = route?.points ?? null;
     if (pickedRoute) map.fit(pickedRoute);
