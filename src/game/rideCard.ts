@@ -2,7 +2,7 @@ import { dollars, h, icon } from './dom';
 import { setText } from './frameSavers';
 import { sayDistance } from './gpsGuide';
 import { LANTERN } from './rideMarks';
-import type { RideShift } from './rideShift';
+import { ANSWER, type RideShift } from './rideShift';
 
 const CHEVRON = 'M9 5l7 7-7 7';
 /** Seconds the receipt stays up, unless the next request comes first. */
@@ -38,6 +38,7 @@ export class RideCard {
   private readonly pass: HTMLButtonElement;
   private shown = '';
   private receiptLeft = 0;
+  private age = 0;
 
   constructor(
     private readonly shift: RideShift,
@@ -76,8 +77,12 @@ export class RideCard {
       shift.receipt = null;
     }
     const show = stage === 'offer' ? 'offer' : shift.busy ? 'ride' : receipt ? 'receipt' : '';
+    // Ten times a second is plenty for words
+    this.age += dt;
     if (show !== this.shown) this.change(show);
-    if (show === 'offer') this.timer.style.transform = `scaleX(${Math.max(0, Math.min(1, shift.answer / 15)).toFixed(3)})`;
+    else if (this.age < 0.1) return;
+    this.age = 0;
+    if (show === 'offer') this.timer.style.transform = `scaleX(${Math.max(0, Math.min(1, shift.answer / ANSWER)).toFixed(3)})`;
     if (show !== 'ride') return;
     const { ride, line } = shift;
     const stop = shift.next!;

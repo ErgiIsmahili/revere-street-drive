@@ -87,6 +87,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
   const passengers = new Passengers(ctx);
   const mark = new RideMark(ctx.scene);
 
+  (window as any).__rides = { shift, passengers, mark, requests }; // DEBUG
   let replay = () => {};
   const app = new RideApp(ctx, shift, () => replay());
   const card = new RideCard(shift, () => app.open(), !ctx.touch);

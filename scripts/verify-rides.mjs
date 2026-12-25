@@ -191,7 +191,7 @@ if (parties.motorcycle.size !== 1) wrong('more than one person on a motorcycle')
 report['usual pickup, meters away'] = Math.round(share(away, 0.5));
 report['pickups within 650 m %'] = Math.round((away.filter((a) => a <= 650).length / away.length) * 100);
 report['usual trip, km'] = +(share(length, 0.5) / 1000).toFixed(2);
-report['longest search, frames'] = Math.ceil(Math.max(...tries) / 3);
+report['usual and longest search, frames'] = `${share(tries, 0.5)}, ${Math.max(...tries)}`;
 
 // ------------------------------------------------------------ a player
 

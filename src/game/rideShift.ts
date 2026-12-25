@@ -78,7 +78,7 @@ interface Guided {
 export type GuideStep = 'accepted' | 'aboard' | 'paid' | 'over' | number;
 
 /** Seconds to answer a request, and before "Keep accepting rides" takes it. */
-const ANSWER = 15;
+export const ANSWER = 15;
 const TAKES_IT = 1.4;
 /** After this many requests without an answer the player is taken offline. */
 const IGNORED = 4;
@@ -160,6 +160,8 @@ export class RideShift {
   private slid = 0;
   private remarks = 0;
   private sinceRemark = 0;
+  /** Until they look out of the window again (s). */
+  private glance = 0;
   private last = { x: 0, z: 0, speed: 0 };
 
   constructor(
@@ -283,7 +285,9 @@ export class RideShift {
       if (this.stage === 'pickup') this.pickup(dt);
       else this.riding(dt);
     }
-    Object.assign(this.last, { x: now.x, z: now.z, speed: Math.abs(now.speed) });
+    this.last.x = now.x;
+    this.last.z = now.z;
+    this.last.speed = Math.abs(now.speed);
   }
 
   // ------------------------------------------------------------ requests
@@ -316,13 +320,9 @@ export class RideShift {
       return;
     }
     this.wait -= dt;
-    for (let i = 0; i < 3 && this.wait <= 0; i++) {
-      const ride = this.requests.find(this.now, vehicleInfo(this.now.vehicle)!, this.room(), this.tries++, this.game.player());
-      if (ride) {
-        this.offer(ride, ANSWER);
-        return;
-      }
-    }
+    if (this.wait > 0) return;
+    const ride = this.requests.find(this.now, vehicleInfo(this.now.vehicle)!, this.room(), this.tries++, this.game.player());
+    if (ride) this.offer(ride, ANSWER);
   }
 
   private offer(ride: RideRequest, seconds: number): void {
@@ -370,7 +370,7 @@ export class RideShift {
     if (this.comesClose(from)) party.stand(from.curb, this.facing);
     // They come over from further off when the driver keeps standing there
     const stopped = this.stopped(dt);
-    const here = now.on === 'car' && stopped && apart(now, party.center) < (this.still > WAITED ? FAR_REACH : REACH);
+    const here = now.on === 'car' && stopped && party.away(now) < (this.still > WAITED ? FAR_REACH : REACH);
     if (here) {
       if (party.board(dt, now, this.twoWheels()) > 0) this.game.sound('door');
       if (party.allInside) this.setOut();
@@ -581,13 +581,14 @@ export class RideShift {
     else if (this.slid > 0.7) this.remark('drift');
     else if (this.fast > 1.5) this.remark('fast');
     else if (this.still > 13) this.remark('slow');
-    else if (this.remarks === 0 && this.since > 14 && speed > 4) this.pointOut();
+    else if (this.remarks === 0 && this.since > 14 && speed > 4 && (this.glance -= dt) <= 0) this.pointOut();
   }
 
   /** Nothing much has happened yet, so they talk about what is outside. */
   private pointOut(): void {
     const { now } = this;
-    const passing = PASSING.find((p) => apart({ x: p.at[0], z: p.at[1] }, now) < 90);
+    this.glance = 0.5;
+    const passing = PASSING.find((p) => Math.hypot(p.at[0] - now.x, p.at[1] - now.z) < 90);
     if (passing && this.ride!.from.name !== passing.name && this.next!.name !== passing.name) this.remark(`past ${passing.name}`);
     else if (getCoastXAtZ(now.z) - now.x < 110) this.remark('beach');
     else if (this.since > 28) this.remark(now.weather, now.time, 'talk', now.autopilot ? 'autopilot' : '');

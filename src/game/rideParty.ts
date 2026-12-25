@@ -97,11 +97,16 @@ export class RideParty {
     this.people.forEach((p, i) => p.state === 'waiting' && Object.assign(p, { x: this.spots[i].x, z: this.spots[i].z, heading: this.spots[i].heading }));
   }
 
-  /** The middle of those still outside. */
-  public get center(): Spot {
-    const out = this.people.filter((p) => p.state !== 'inside');
-    const at = out.length ? out : this.people;
-    return { x: at.reduce((n, p) => n + p.x, 0) / at.length, z: at.reduce((n, p) => n + p.z, 0) / at.length };
+  /** How far a spot is from the middle of those still outside (m). */
+  public away(from: Spot): number {
+    let [x, z, n] = [0, 0, 0];
+    for (const p of this.people) {
+      if (p.state === 'inside') continue;
+      x += p.x;
+      z += p.z;
+      n++;
+    }
+    return n > 0 ? Math.hypot(x / n - from.x, z / n - from.z) : 0;
   }
 
   public get allInside(): boolean {

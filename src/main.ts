@@ -954,6 +954,8 @@ async function bootstrap(): Promise<void> {
     btn.innerHTML = `<span class="travel-item-title">${lm.name}</span><span class="travel-item-sub">${lm.blurb}</span>`;
     btn.addEventListener('click', () => {
       if (noJump) {
+        // The list would cover the message
+        travelPanel.classList.add('hidden');
         showToast(noJump, 2.6);
         return;
       }

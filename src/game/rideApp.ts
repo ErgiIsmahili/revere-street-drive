@@ -28,6 +28,7 @@ export class RideApp {
   private readonly earned = h('b');
   private readonly first = h('button', { class: 'ph-btn wide', on: { click: () => (this.ctx.phone.close(), this.replay()) } }, 'Play the first ride again');
   private age = 0;
+  private asked = false;
 
   constructor(
     private readonly ctx: GameContext,
@@ -76,7 +77,9 @@ export class RideApp {
 
   /** Call every frame. */
   public update(dt: number): void {
-    this.app.badge(this.shift.stage === 'offer' ? '1' : null);
+    const asked = this.shift.stage === 'offer';
+    if (asked !== this.asked) this.app.badge(asked ? '1' : null);
+    this.asked = asked;
     if (!this.app.showing) return;
     this.age += dt;
     if (this.age > 0.25) this.refresh();
@@ -123,7 +126,7 @@ export class RideApp {
           ? online ? 'Follow the blue line.' : 'You go offline after this ride.'
           : stage === 'looking'
             ? room === 0 ? `Nobody fits on a ${vehicle?.name.toLowerCase() ?? 'thing like that'}. Take a car.` : on === 'car' ? 'The next request is on its way.' : 'Requests come once you are in the car.'
-            : 'Go online and requests come to you.'
+            : 'Go online to get requests.'
     );
     setText(this.main, stage === 'offer' ? `Accept for ${dollars(shift.fare)}` : online ? (busy ? 'Go offline after this ride' : 'Go offline') : busy ? 'Stay online' : 'Go online');
     this.main.classList.toggle('main', stage === 'offer' || !online);

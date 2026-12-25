@@ -36,6 +36,7 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
   let step: Step | null = null;
   /** Seconds in this step. */
   let since = 0;
+  let sinceAdvice = 0;
   let driven = 0;
   let showIn: number = FIRST_RIDE.showIn;
   let last = { x: 0, z: 0 };
@@ -126,7 +127,9 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
   };
 
   /** During the ride: one line of advice when there is something to do, and the time. */
-  const advise = () => {
+  const advise = (dt: number) => {
+    if ((sinceAdvice += dt) < 0.2) return;
+    sinceAdvice = 0;
     const { coach } = rides;
     const inCar = ctx.focus().on === 'car';
     const { left } = gps.state();
@@ -157,7 +160,7 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
       // They pack up when the player drives off
       if (toShow > 130) go(null), show.leave();
     } else if (step !== 'offer') {
-      advise();
+      advise(dt);
       if (step === 'pickup') return;
       showIn -= dt;
       for (const [at, line] of talk[step] ?? []) if (since >= at && before < at) rides.say(line);
