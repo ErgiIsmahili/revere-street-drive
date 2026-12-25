@@ -32,7 +32,7 @@ interface CarSpec {
 /** The car a new player starts in. */
 export const DEFAULT_CAR: CarModelId = 'camry';
 
-const CAR_SPECS: Record<CarModelId, CarSpec> = {
+export const CAR_SPECS: Record<CarModelId, CarSpec> = {
   ferrari458: {
     name: 'Ferrari 458 Italia',
     bodyColor: 0xc8102e, // Rosso Corsa Metallic
@@ -151,6 +151,11 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
     pipeX: 0,
   },
 };
+
+/** Whether the Garage can paint it. Police cars keep their livery, and some bikes' colors are part of their model. */
+export function takesPaint(id: CarModelId): boolean {
+  return id !== 'cruiser' && (!CAR_BODIES[id].isTwoWheeler || isStandardGarageCar(id));
+}
 
 function disposeObjectTree(root: THREE.Object3D): void {
   if (root.userData.shared) return; // other cars in the city use the same shapes
@@ -337,9 +342,9 @@ export class CarController {
     return this.modelReadyPromise;
   }
 
-  /** False for cars found on the street, and bikes whose colors are part of their model. */
+  /** False for cars found on the street too. */
   public canPaint(): boolean {
-    return !this.streetCar && (!this.isTwoWheeler() || isStandardGarageCar(this.modelId));
+    return !this.streetCar && takesPaint(this.modelId);
   }
 
   /** Whether this is a car taken off the street rather than one from the garage. */

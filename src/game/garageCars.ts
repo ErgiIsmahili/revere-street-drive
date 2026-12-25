@@ -194,3 +194,5 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     head,
   };
 }
+
+export { FILES as GARAGE_FILES };
