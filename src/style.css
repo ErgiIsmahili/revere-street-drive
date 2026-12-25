@@ -1288,6 +1288,13 @@ body,
   stroke-linecap: butt;
 }
 
+/* The last part of the green in tennis: more power, and only just in time */
+.arc-full-zone {
+  stroke: #fde047;
+  stroke-width: 8.5;
+  stroke-linecap: butt;
+}
+
 .arc-fill {
   stroke: #38bdf8;
   stroke-width: 6.5;

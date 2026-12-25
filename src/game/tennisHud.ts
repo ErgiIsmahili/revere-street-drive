@@ -91,7 +91,8 @@ export class TennisHud {
       // A new element, so that each number plays the animation again
       this.big.replaceChildren(h('span', {}, words));
     });
-    setText(this.keys.hit, state.serving ? 'Serve' : 'Hit');
+    setText(this.keys.hit, state.hitName);
+    setText(this.keys.slice, state.sliceName);
     this.set('now', state.pressNow, (on) => this.keys.hit.classList.toggle('now', on));
   }
 

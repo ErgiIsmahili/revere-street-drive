@@ -410,6 +410,7 @@ async function bootstrap(): Promise<void> {
   // NBA 2K27 / Pro Tennis curved arc meter anchored right alongside the shooter/player
   const playerArcMeter = document.getElementById('player-arc-meter')!;
   const arcMeterGreen = document.getElementById('arc-meter-green') as unknown as SVGPathElement;
+  const arcMeterFull = document.getElementById('arc-meter-full') as unknown as SVGPathElement;
   const arcMeterFill = document.getElementById('arc-meter-fill') as unknown as SVGPathElement;
   const arcMeterTick = document.getElementById('arc-meter-tick') as unknown as SVGPathElement;
   const arcMeterTag = document.getElementById('arc-meter-tag')!;
@@ -425,6 +426,7 @@ async function bootstrap(): Promise<void> {
     value: 0,
     greenMin: 0.62,
     greenMax: 0.86,
+    fullMin: 1,
     tag: '',
     feedback: '' as '' | 'green' | 'early' | 'late' | 'miss',
     feedbackLabel: '',
@@ -802,9 +804,9 @@ async function bootstrap(): Promise<void> {
         '<span><kbd>E</kbd> Get out</span><span><kbd>C</kbd> Camera</span><span><kbd>N</kbd> GPS</span><span><kbd>Tab</kbd> Phone</span><span><kbd>F</kbd> Radio</span>';
     } else if (onFoot) {
       desktopHintsEl.innerHTML = onTennis
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Topspin</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob)</span><span><kbd>E</kbd> Dive</span><span><kbd>Shift</kbd> Sprint</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Drive</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob, <kbd>S</kbd>+<kbd>Q</kbd> Drop)</span><span><kbd>E</kbd> Dive</span><span><kbd>Shift</kbd> Sprint</span>'
         : onCourt && onDefense
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Guard</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Guard / Box out</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
         : onCourt
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Cross (<kbd>S</kbd>+<kbd>Q</kbd> Step-Back)</span><span><kbd>E</kbd> Dunk / Jump</span><span><kbd>Shift</kbd> Turbo</span>'
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Car / Board T</span>';
@@ -1650,7 +1652,7 @@ async function bootstrap(): Promise<void> {
           arcMeterFrame.anchorY = hoops.meterAnchorY;
           arcMeterFrame.value = hoops.meterDisplayValue;
           arcMeterFrame.greenMin = hoops.meterDisplayGreenMin;
-          arcMeterFrame.greenMax = hoops.meterDisplayGreenMax;
+          arcMeterFrame.greenMax = arcMeterFrame.fullMin = hoops.meterDisplayGreenMax;
           arcMeterFrame.tag = hoops.contested
             ? `${hoops.meterDisplayLabel} !`
             : hoops.meterDisplayLabel;
@@ -1671,6 +1673,7 @@ async function bootstrap(): Promise<void> {
           arcMeterFrame.value = tState.meterDisplayValue;
           arcMeterFrame.greenMin = tState.meterDisplayGreenMin;
           arcMeterFrame.greenMax = tState.meterDisplayGreenMax;
+          arcMeterFrame.fullMin = tState.meterDisplayFullMin;
           arcMeterFrame.tag = tState.meterDisplayLabel;
           arcMeterFrame.feedback = tState.charging ? '' : tState.meterFeedback;
           arcMeterFrame.feedbackLabel = tState.charging ? '' : tState.meterFeedbackLabel;
@@ -1846,6 +1849,10 @@ async function bootstrap(): Promise<void> {
 
         arcMeterGreen.setAttribute('stroke-dasharray', `${(gMax - gMin).toFixed(1)} 100`);
         arcMeterGreen.setAttribute('stroke-dashoffset', `${(-gMin).toFixed(1)}`);
+        const full = THREE.MathUtils.clamp(gMax - arcMeterFrame.fullMin * 100, 0, 100);
+        arcMeterFull.setAttribute('stroke-dasharray', `${full.toFixed(1)} 100`);
+        arcMeterFull.setAttribute('stroke-dashoffset', `${(full - gMax).toFixed(1)}`);
+        arcMeterFull.style.opacity = full > 0.5 ? '1' : '0';
         arcMeterFill.setAttribute('stroke-dasharray', `${val.toFixed(1)} 100`);
         arcMeterFill.style.opacity = val > 0.5 ? '1' : '0';
         arcMeterTick.setAttribute('stroke-dasharray', '2.5 100');
