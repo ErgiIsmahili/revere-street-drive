@@ -5,9 +5,9 @@ import { getHeightNear, getStartHeight, getTerrainPitchRoll } from '../data/elev
 import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
-import { assetManager } from './assetManager';
+import { type LoadedGLB, assetManager } from './assetManager';
 import { type Drivetrain, Legs, roadShade, swingStand, turnCranks } from './bicycle';
-import { buildGarageCar, forgetOldGarageCars, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
+import { buildGarageCar, forgetOldGarageCars, garageCarLater, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
 import { joinStreets } from './streetNetwork';
@@ -665,14 +665,16 @@ export class CarController {
       showGarageCar(ready);
       this.modelReadyPromise = Promise.resolve();
     } else if (isStandardGarageCar(id)) {
-      this.modelReadyPromise = loadGarageCar(id).then((asset) => {
+      const show = (asset: LoadedGLB | null): void => {
         if (loadGen === this.modelLoadGen && asset) showGarageCar(asset);
+      };
+      this.modelReadyPromise = loadGarageCar(id).then((asset) => {
+        show(asset);
+        // The simple one drives until the real one can be had after all
+        if (!asset) void garageCarLater(id).then(show);
       });
     } else if (id === 'ferrari458') {
-      this.modelReadyPromise = Promise.all([
-        loadGarageCar(id),
-        assetManager.loadTexture('./models/ferrari_ao.png'),
-      ]).then(([asset, aoTex]) => {
+      const show = (asset: LoadedGLB | null, aoTex: THREE.Texture | null): void => {
         if (loadGen !== this.modelLoadGen || !asset) return;
         const glbRoot = assetManager.cloneStatic(asset);
         glbRoot.scale.setScalar(1.04);
@@ -765,6 +767,11 @@ export class CarController {
           this.frontWheelPivots = glbFrontPivots;
           this.wheelMeshes = glbWheels;
         }
+      };
+      const shade = (): Promise<THREE.Texture | null> => assetManager.loadTexture('./models/ferrari_ao.png');
+      this.modelReadyPromise = Promise.all([loadGarageCar(id), shade()]).then(([asset, aoTex]) => {
+        show(asset, aoTex);
+        if (!asset) void garageCarLater(id).then(async (late) => show(late, await shade()));
       });
     } else {
       this.modelReadyPromise = Promise.resolve();

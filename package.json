@@ -26,6 +26,7 @@
     "verify:money": "node scripts/verify-money.mjs",
     "verify:park": "node scripts/verify-park.mjs",
     "verify:saves": "node scripts/verify-saves.mjs",
+    "verify:downloads": "node scripts/verify-downloads.mjs",
     "verify:hoops": "node scripts/verify-hoops.mjs",
     "verify:tennis": "node scripts/verify-tennis.mjs",
     "verify:sky": "node scripts/verify-sky.mjs",

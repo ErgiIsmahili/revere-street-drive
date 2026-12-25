@@ -120,6 +120,12 @@ export async function loadGarageCar(id: CarModelId, onProgress?: (part: number) 
   return asset;
 }
 
+/** For a car that is on the street already and could not be had: keeps trying in the background, for minutes if need be. */
+export async function garageCarLater(id: CarModelId): Promise<LoadedGLB | null> {
+  const file = FILES[id];
+  return file && (await assetManager.loadGLB(file.key, file.url)) ? loadGarageCar(id) : null;
+}
+
 /** True for cars that are a file of their own, rather than drawn by the game. */
 export function hasGarageFile(id: CarModelId): boolean {
   return FILES[id] !== undefined;

@@ -3,11 +3,17 @@ import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { BACKGROUND, WAITING, keepAsking, loadModel } from './downloads';
 import { gameStarted } from './startup';
+
+/** The only file that is packed with Draco. */
+const PACKED = './models/ferrari.glb';
 
 export interface LoadOptions {
   /** Start right away, even if someone else asked for it before. Every other model waits until the game is on screen. */
   now?: boolean;
+  /** Keeps trying for minutes when the connection is bad. Goes without saying for models that are not needed `now`. */
+  patient?: boolean;
   onProgress?: (bytesLoaded: number) => void;
 }
 
@@ -29,20 +35,26 @@ export class AssetManager {
   private draco: DRACOLoader;
   private cache = new Map<string, LoadedGLB | null>();
   private inFlight = new Map<string, Promise<LoadedGLB | null>>();
-  /** Starts a model that is still waiting for the game to be on screen. */
+  /** Starts a model that is still waiting for the game to be on screen, or for its next try. */
   private hurry = new Map<string, () => void>();
   private listeners = new Map<string, Set<(bytesLoaded: number) => void>>();
   private textures = new Map<string, Promise<THREE.Texture | null>>();
   private textureLoader = new THREE.TextureLoader();
 
   constructor() {
+    this.loader = new GLTFLoader();
+    this.draco = this.renewDraco();
+    this.loader.setMeshoptDecoder(MeshoptDecoder);
+  }
+
+  /** One that did not get its own files never asks for them again, so it takes a new one for another try. */
+  private renewDraco(): DRACOLoader {
+    this.draco?.dispose();
     this.draco = new DRACOLoader();
     this.draco.setDecoderPath('./draco/');
     this.draco.setDecoderConfig({ type: 'wasm' });
-
-    this.loader = new GLTFLoader();
     this.loader.setDRACOLoader(this.draco);
-    this.loader.setMeshoptDecoder(MeshoptDecoder);
+    return this.draco;
   }
 
   public async loadGLB(key: string, url: string, options: LoadOptions = {}): Promise<LoadedGLB | null> {
@@ -62,7 +74,11 @@ export class AssetManager {
     const promise = (async (): Promise<LoadedGLB | null> => {
       try {
         if (!options.now) await Promise.race([gameStarted, new Promise<void>((go) => this.hurry.set(key, go))]);
-        const gltf: GLTF = await this.loader.loadAsync(url, (e) => listeners.forEach((tell) => tell(e.loaded)));
+        const gltf: GLTF = await loadModel(this.loader, url, options.now && !options.patient ? WAITING : BACKGROUND, {
+          onProgress: (e) => listeners.forEach((tell) => tell(e.loaded)),
+          // Somebody who needs it now does not have to wait for the next try
+          onNap: (go) => this.hurry.set(key, go),
+        });
         const root = gltf.scene;
         root.updateMatrixWorld(true);
         const bounds = new THREE.Box3().setFromObject(root);
@@ -100,6 +116,7 @@ export class AssetManager {
         // Graceful fallback to procedural geometry in offline / build:single mode.
         // Something the player asked for is tried again next time instead.
         if (!options.now) this.cache.set(key, null);
+        if (url === PACKED) this.renewDraco();
         return null;
       } finally {
         this.inFlight.delete(key);
@@ -115,7 +132,7 @@ export class AssetManager {
   public loadTexture(url: string): Promise<THREE.Texture | null> {
     let texture = this.textures.get(url);
     if (!texture) {
-      texture = this.textureLoader.loadAsync(url).catch(() => {
+      texture = keepAsking(() => this.textureLoader.loadAsync(url), WAITING).catch(() => {
         this.textures.delete(url);
         return null;
       });

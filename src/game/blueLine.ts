@@ -5,6 +5,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { inRailCut, nearDeck, wireShare } from '../data/crossings';
 import { beachmontFloor, buildBeachmontStation, buildRaisedLine, buildWelcomeSign, HALF_LENGTH, setStationLamps } from './beachmontStation';
 import { buildRevereBeachStation, REVERE_BEACH, REVERE_BEACH_LENGTH, revereBeachFloor, revereBeachMachines } from './revereBeachStation';
+import { loadModel } from './downloads';
 import { gameStarted } from './startup';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import {
@@ -1388,8 +1389,7 @@ export class BlueLineSystem {
     if (isFileProtocol) return;
 
     // 1. Hero online 3D MBTA Blue Line Railcar GLB
-    gltfLoader.load(
-      './models/transit/blue_line_car.glb',
+    void loadModel(gltfLoader, './models/transit/blue_line_car.glb').then(
       (gltf) => {
         const raw = gltf.scene;
         raw.updateMatrixWorld(true);
@@ -1441,7 +1441,6 @@ export class BlueLineSystem {
           }
         }
       },
-      undefined,
       () => {
         // Keep procedural fallback silently if offline
       }
@@ -1455,8 +1454,7 @@ export class BlueLineSystem {
       maxDist: number
     ) => {
       if (placements.length === 0) return;
-      gltfLoader.load(
-        url,
+      void loadModel(gltfLoader, url).then(
         (gltf) => {
           const raw = gltf.scene;
           raw.updateMatrixWorld(true);
@@ -1488,7 +1486,6 @@ export class BlueLineSystem {
             });
           });
         },
-        undefined,
         () => {}
       );
     };
