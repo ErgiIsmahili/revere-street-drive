@@ -139,6 +139,7 @@ The wide plain gray areas around shops, apartments and work yards are now 534 re
 | Left out | 144 small paved spots beside homes, which keep the lawns and driveways they had |
 | Curbs | Where paving meets lawn on the land cover map |
 | Entrance to Northgate from the Squire Rd ramps | The two ramps on the map end 11 m short of the paving. The strip between them is paved by hand to join the two (`d` in `revereLots.json`), not surveyed |
+| Row by the Charger St entrance to Market Basket | The last two of 36 spaces stuck out into the only lane, so they were left out by hand |
 | Lawns, paving and bare ground around lots | The same land cover map, drawn at 3 metres a point (`public/assets/ground/cover-map.png`) |
 
 Typical rather than surveyed: stall size, paint wear, cracks and patches, accessible spaces, stop lines, light poles, wheel stops, cart returns, walks along storefronts, and where each entrance sits along the street. The land cover is from 2016, so places rebuilt since then can differ. No photo is copied into the game.
