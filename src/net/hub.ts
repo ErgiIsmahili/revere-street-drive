@@ -1,6 +1,7 @@
+import { Letters, type SavedLetters } from './letters';
 import { MAX_PLAYERS, PROTOCOL, cleanName, type PartMessage, type PlayerCard, type PlayerId } from './protocol';
 import type { RoomPart, RoomPartMaker, RoomServices } from './referee';
-import { MOST_BYTES, type FromRoom, type PackedPose, type Refusal, type ToRoom } from './wire';
+import { CLOSED, MOST_BYTES, type FromRoom, type PackedPose, type Refusal, type ToRoom } from './wire';
 
 /** One player's connection, whatever carries it. */
 export interface HubLine {
@@ -10,61 +11,108 @@ export interface HubLine {
 
 /** What the server calls for a connection. */
 export interface HubEar {
+  /** Whose it is, once they are in. */
+  id(): PlayerId | null;
   hear(text: string): void;
-  closed(): void;
+  /** `code` is the reason the other end gave, if any. */
+  closed(code?: number): void;
 }
 
 interface Member {
   key: string;
   card: PlayerCard;
   slot: number;
+  /** Which opening of the game's page they are playing in. */
+  page: string;
+  letters: Letters;
   /** Null while they have lost the connection. */
   line: HubLine | null;
-  /** When they lost it, in seconds. */
-  lostAt: number;
+  /** Their game is in the background, or their phone is locked. */
   away: boolean;
+  /** Since when they cannot be playing, because they are away or lost. Null while they can. */
+  goneAt: number | null;
+  /** When their place is given up. Null while they are playing. */
+  until: number | null;
+  /** The parts of the game have been told that they left. */
+  out: boolean;
+  /** The room forgot what happened last between them, so their letters have to start over. */
+  unsure: boolean;
+  heardAt: number;
   pose: { at: number; p: PackedPose } | null;
-  /** Kept for them until they are back. */
-  waiting: string[];
   /** Messages they may still send right now. Fills up again with time. */
   allowance: number;
   countedAt: number;
 }
 
-/** Somebody who lost the connection keeps their place, and any game at a court, for this long. */
+type SavedMember = Pick<Member, 'key' | 'card' | 'slot' | 'page' | 'away' | 'goneAt' | 'until' | 'out' | 'pose'> & { letters: SavedLetters };
+
+/** Everything the room needs to go on after it was forgotten. */
+export interface SavedRoom {
+  members: SavedMember[];
+  parts: Record<string, unknown>;
+  emptyAt: number;
+}
+
+/** Any game at a court waits this long for somebody who is away or has lost the connection (s). */
 export const GRACE = 25;
-const MOST_WAITING = 300;
-/** Per second, and at once. A game sends about 12 poses a second. */
+/** Their place and color are kept for longer, so that they can come back to them (s). */
+const SEAT = {
+  /** Long enough to load the page again. */
+  page: 90,
+  lost: 150,
+  away: 600,
+};
+/** Friends can come back to an empty room for a day (s). */
+const DAY = 86_400;
+/** Somebody who is playing with others is heard from more often than this, even when standing still (s). */
+const SILENT = 20;
+/** Messages per second, and at once. */
 const PACE = 40;
 const BURST = 120;
+/** What somebody may send before they are in. */
+const KNOCKS = 3;
 
 /**
  * One room: who is in it, and passing on what they tell each other. It knows nothing about the server around
  * it, so the same code runs on Cloudflare (server/), on a computer at home, and in tests.
  */
 export class Hub {
+  /** Something changed that save() has to be asked for again. */
+  public unsaved = false;
   private readonly members = new Map<PlayerId, Member>();
   private readonly parts = new Map<string, RoomPart>();
+  /** The room was made, so it can be joined although nobody is in it. */
+  private open: boolean;
+  private emptyAt = 0;
+  /** When somebody last came who may notice that another has gone silent. */
+  private watchedSince: number;
 
+  /** `now` is the clock everyone in the room follows, in seconds. `saved` is what save() gave before. */
   constructor(
-    /** Seconds. The clock everyone in the room follows. */
     private readonly now: () => number,
     parts: readonly RoomPartMaker[],
-    /** The room was made before, so it can be joined although nobody is in it. */
-    private open = false
+    saved: SavedRoom | null = null
   ) {
+    this.open = saved !== null;
+    this.watchedSince = now();
     const services: RoomServices = {
       now,
-      players: () => new Map([...this.members].map(([id, m]) => [id, m.card])),
-      send: (to, msg) => this.toMember(to, { t: 'm', m: msg }),
+      players: () => new Map([...this.members].filter(([, m]) => !m.out).map(([id, m]) => [id, m.card])),
+      send: (to, msg) => this.toMember(to, msg),
       sendAll: (msg, except) => {
-        for (const id of this.members.keys()) if (id !== except) this.toMember(id, { t: 'm', m: msg });
+        for (const [id, m] of this.members) if (id !== except && !m.out) this.toMember(id, msg);
       },
       bank: null,
     };
+    if (saved) {
+      this.emptyAt = saved.emptyAt;
+      for (const m of saved.members) this.members.set(m.card.id, { ...m, letters: new Letters(m.letters), line: null, unsure: false, ...this.attention() });
+    }
     for (const make of parts) {
       const part = make(services);
       this.parts.set(part.part, part);
+      const kept = saved?.parts[part.part];
+      if (kept !== undefined) part.restore?.(kept);
     }
   }
 
@@ -72,83 +120,146 @@ export class Hub {
     return this.members.size;
   }
 
-  public connect(line: HubLine): HubEar {
-    let me: PlayerId | null = null;
+  /** Nobody has been here for a day, so the room can be forgotten. */
+  public get over(): boolean {
+    return !this.open || (this.members.size === 0 && this.now() - this.emptyAt >= DAY);
+  }
+
+  /** Somebody is playing, and something is going on that needs tick() every second. */
+  public get busy(): boolean {
+    return [...this.members.values()].some((m) => m.goneAt === null) && [...this.parts.values()].some(waits);
+  }
+
+  /** When tick() is needed even if nobody says anything, in seconds. Null when the room is not open. */
+  public get due(): number | null {
+    if (!this.open) return null;
+    if (!this.members.size) return this.emptyAt + DAY;
+    let due = Infinity;
+    for (const m of this.members.values()) {
+      if (m.goneAt !== null && !m.out) due = Math.min(due, m.goneAt + GRACE);
+      if (m.until !== null) due = Math.min(due, m.until);
+    }
+    return due === Infinity ? null : due;
+  }
+
+  /** A new connection. `whose` is given for one that stayed open while the room was forgotten. Without `mayOpen` it can only join. */
+  public connect(line: HubLine, whose: PlayerId | null = null, mayOpen = true): HubEar {
+    let me = whose;
+    let knocks = 0;
+    const known = me === null ? undefined : this.members.get(me);
+    if (known && !known.line) known.line = line;
     const mine = (): Member | null => {
       const member = me === null ? undefined : this.members.get(me);
       return member?.line === line ? member : null;
     };
     return {
+      id: () => (mine() ? me : null),
       hear: (text) => {
         const msg = text.length <= MOST_BYTES ? read(text) : null;
-        if (!msg) return line.close(4002, 'not understood');
+        if (!msg) return line.close(CLOSED.unreadable, 'not understood');
         const member = mine();
-        if (!member) {
-          if (msg.t === 'hi' && me === null) me = this.enter(line, msg);
-          return;
-        }
-        if (this.tooFast(member)) return;
-        this.hear(member, msg);
+        if (member) {
+          if (!this.tooFast(member)) this.hear(member, msg);
+        } else if (msg.t === 'hi' && me === null) me = this.enter(line, msg, mayOpen);
+        else if (++knocks > KNOCKS) line.close(CLOSED.tooMuch, 'too many messages');
       },
-      closed: () => {
+      closed: (code) => {
         const member = mine();
-        if (!member) return;
-        member.line = null;
-        member.lostAt = this.now();
+        if (member) this.lose(member, code === CLOSED.page || code === 1001);
       },
     };
   }
 
-  /** Call about once a second. */
+  /** Call about once a second while something happens in the room, and when `due` has come. */
   public tick(): void {
-    for (const [id, m] of this.members) if (!m.line && this.now() - m.lostAt > GRACE) this.leave(id);
-    for (const part of this.parts.values()) part.tick?.();
+    const now = this.now();
+    for (const [id, m] of [...this.members]) {
+      if (!m.line && m.goneAt === null) {
+        // Their connection went while the room was forgotten, and what it kept may be old by then
+        m.unsure = true;
+        this.lose(m, false);
+      } else if (this.fellSilent(m, now)) {
+        const { line } = m;
+        this.lose(m, false);
+        line?.close(CLOSED.silent, 'nothing heard');
+      }
+      if (m.goneAt !== null && !m.out && now - m.goneAt > GRACE) this.tellParts(id, m, false);
+      if (m.until !== null && now > m.until) this.leave(id);
+    }
+    for (const part of this.parts.values()) {
+      if (!waits(part)) continue;
+      part.tick!();
+      this.unsaved = true;
+    }
   }
 
-  private enter(line: HubLine, hi: ToRoom & { t: 'hi' }): PlayerId | null {
+  public save(): SavedRoom {
+    const parts: Record<string, unknown> = {};
+    for (const [name, part] of this.parts) if (part.save) parts[name] = part.save();
+    return {
+      members: [...this.members.values()].map(({ key, card, slot, page, away, goneAt, until, out, pose, letters }) => ({
+        ...{ key, card, slot, page, away, goneAt, until, out },
+        // Those who are playing say again where they are as soon as somebody comes
+        pose: goneAt === null ? null : pose,
+        letters: letters.save(),
+      })),
+      parts,
+      emptyAt: this.emptyAt,
+    };
+  }
+
+  private enter(line: HubLine, hi: ToRoom & { t: 'hi' }, mayOpen: boolean): PlayerId | null {
     const card = readCard(hi.card);
     const refuse = (why: Refusal) => {
-      line.send(JSON.stringify({ t: 'no', why } satisfies FromRoom));
-      line.close(4001, why);
+      line.send(JSON.stringify({ t: 'no', why, v: PROTOCOL } satisfies FromRoom));
+      line.close(CLOSED.refused, why);
       return null;
     };
-    if (hi.v !== PROTOCOL || !card || typeof hi.key !== 'string' || hi.key.length < 16) return refuse('outdated');
+    if (hi.v !== PROTOCOL || !card || typeof hi.key !== 'string' || hi.key.length < 16 || hi.key.length > 64) return refuse('outdated');
     const { id } = card;
-    const known = this.members.get(id);
-    if (known && known.key !== hi.key) return refuse('taken');
-    if (!known) {
-      if (!this.open && !hi.make) return refuse('missing');
+    const page = text(hi.page, 32) ?? '';
+    let member = this.members.get(id);
+    if (member && member.key !== hi.key) return refuse('taken');
+    if (!member) {
+      if (!this.open && !(hi.make && mayOpen)) return refuse('missing');
       // Two people picked the same code for a new room
-      if (hi.make && this.members.size > 0) return refuse('taken');
-      if (this.members.size >= MAX_PLAYERS) return refuse('full');
+      if (this.open && hi.make) return refuse('taken');
+      if (this.members.size >= MAX_PLAYERS && !this.freeSeat()) return refuse('full');
     }
     this.open = true;
-    const waiting = known?.waiting ?? [];
-    const member: Member = known ?? {
-      key: hi.key,
-      card,
-      slot: this.freeSlot(),
-      line,
-      lostAt: 0,
-      away: false,
-      pose: null,
-      waiting: [],
-      allowance: BURST,
-      countedAt: this.now(),
-    };
-    // The same player from another tab or device: the newest one stays
-    if (known?.line) known.line.close(4003, 'joined from somewhere else');
-    Object.assign(member, { line, card, away: false, waiting: [] });
-    this.members.set(id, member);
-    const players = [...this.members]
-      .filter(([other]) => other !== id)
-      .map(([, m]) => ({ card: m.card, slot: m.slot, z: m.away || !m.line, at: m.pose?.at, p: m.pose?.p }));
-    this.toMember(id, { t: 'in', now: this.now(), slot: member.slot, players });
-    for (const text of waiting) line.send(text);
-    this.tellOthers(id, known ? { t: 'c', card } : { t: 'j', card, slot: member.slot });
-    if (known) this.tellOthers(id, { t: 'z', id, z: false });
-    else for (const part of this.parts.values()) part.joined?.(id);
+    this.unsaved = true;
+    this.watchedSince = this.now();
+    const goesOn = member?.page === page && !member.unsure;
+    const old = member?.line;
+    if (member) {
+      // The same player from another tab or device, or on a new connection: the newest one stays
+      member.line = null;
+      old?.close(CLOSED.elsewhere, 'joined from somewhere else');
+      if (goesOn) member.letters.arrived(hi.got);
+      else member.letters = new Letters();
+      // A game that was loaded again has forgotten what it was playing
+      if (member.page !== page && !member.out) this.tellParts(id, member, false);
+      if (JSON.stringify(card) !== JSON.stringify(member.card)) this.tellOthers(id, { t: 'c', card });
+      Object.assign(member, { line, card, page, away: false, goneAt: null, until: null, unsure: false }, this.attention());
+      this.tellOthers(id, { t: 'z', id, z: false, lost: false });
+    } else {
+      const slot = this.freeSlot();
+      member = { key: hi.key, card, slot, page, letters: new Letters(), line, away: false, goneAt: null, until: null, out: true, unsure: false, pose: null, ...this.attention() };
+      this.members.set(id, member);
+      this.tellOthers(id, { t: 'j', card, slot });
+    }
+    const players = [...this.members.values()]
+      .filter((m) => m !== member)
+      .map((m) => ({ card: m.card, slot: m.slot, z: m.away, lost: !m.line, at: m.pose?.at, p: m.pose?.p }));
+    line.send(JSON.stringify({ t: 'in', now: this.now(), slot: member.slot, players, got: member.letters.got, fresh: !goesOn } satisfies FromRoom));
+    for (const letter of member.letters.open()) line.send(letter);
+    if (member.out) this.tellParts(id, member, true);
     return id;
+  }
+
+  /** Everything about somebody that starts over when the room hears from them again. */
+  private attention(): Pick<Member, 'heardAt' | 'allowance' | 'countedAt'> {
+    return { heardAt: this.now(), allowance: BURST, countedAt: this.now() };
   }
 
   private freeSlot(): number {
@@ -158,8 +269,17 @@ export class Hub {
     return slot;
   }
 
+  /** Somebody wants to come in and the room is full: whoever has been gone the longest makes room. */
+  private freeSeat(): boolean {
+    const [longest] = [...this.members].filter(([, m]) => m.out).sort(([, a], [, b]) => a.goneAt! - b.goneAt!);
+    if (longest) this.leave(longest[0]);
+    return longest !== undefined;
+  }
+
   private hear(member: Member, msg: ToRoom): void {
     const { id } = member.card;
+    member.heardAt = this.now();
+    if ('got' in msg) member.letters.arrived(msg.got);
     switch (msg.t) {
       case 'p':
         if (typeof msg.at !== 'number' || !Array.isArray(msg.p) || msg.p.length > 24) return;
@@ -169,56 +289,108 @@ export class Hub {
         const card = readCard(msg.card);
         if (!card || card.id !== id) return;
         member.card = card;
+        this.unsaved = true;
         return this.tellOthers(id, { t: 'c', card });
       }
-      case 'm': {
-        const m = msg.m as PartMessage | undefined;
-        if (typeof m?.part !== 'string' || typeof m.type !== 'string') return;
-        if (msg.to === undefined) this.parts.get(m.part)?.hear(id, m);
-        else if (msg.to !== id) this.toMember(msg.to, { t: 'm', m, id });
-        return;
-      }
+      case 'm':
+        this.unsaved = true;
+        return this.passOn(member, msg);
       case 'k':
-        return this.toMember(id, { t: 'k', at: msg.at, now: this.now() });
+        if (typeof msg.at !== 'number') return;
+        return member.line?.send(JSON.stringify({ t: 'k', at: msg.at, now: this.now(), got: member.letters.got } satisfies FromRoom));
       case 'z':
-        member.away = msg.z === true;
-        return this.tellOthers(id, { t: 'z', id, z: member.away });
-      case 'bye': {
-        const { line } = member;
-        this.leave(id);
-        return line?.close(1000, 'left');
-      }
+        return msg.z === true ? this.goAway(member) : this.comeBack(member);
+      case 'bye':
+        return this.leave(id, CLOSED.left);
     }
   }
 
-  private leave(id: PlayerId): void {
-    if (!this.members.delete(id)) return;
-    this.tellOthers(id, { t: 'l', id });
-    for (const part of this.parts.values()) part.left?.(id);
+  /** A letter for the referee or for another player. */
+  private passOn(member: Member, { n, m, to }: ToRoom & { t: 'm' }): void {
+    const { id } = member.card;
+    if (n !== undefined && !member.letters.take(n)) return; // came a second time
+    if (member.letters.got % 8 === 0) member.line?.send(JSON.stringify({ t: 'got', got: member.letters.got } satisfies FromRoom));
+    if (typeof m?.part !== 'string' || typeof m.type !== 'string') return;
+    if (to === undefined) this.parts.get(m.part)?.hear(id, m);
+    else if (to !== id) this.toMember(to, m, id);
   }
 
+  private goAway(m: Member): void {
+    m.away = true;
+    m.goneAt ??= this.now();
+    m.until = this.now() + SEAT.away;
+    this.tellGone(m);
+  }
+
+  private comeBack(m: Member): void {
+    Object.assign(m, { away: false, goneAt: null, until: null });
+    this.watchedSince = this.now();
+    this.tellGone(m);
+    if (m.out) this.tellParts(m.card.id, m, true);
+  }
+
+  private lose(m: Member, page: boolean): void {
+    m.line = null;
+    m.goneAt ??= this.now();
+    if (page) m.until = this.now() + SEAT.page;
+    else m.until ??= this.now() + SEAT.lost;
+    this.tellGone(m);
+  }
+
+  private tellGone(m: Member): void {
+    const { id } = m.card;
+    this.unsaved = true;
+    this.tellOthers(id, { t: 'z', id, z: m.away, lost: !m.line });
+  }
+
+  private leave(id: PlayerId, why: number = CLOSED.silent): void {
+    const m = this.members.get(id);
+    if (!m) return;
+    if (!m.out) this.tellParts(id, m, false);
+    this.members.delete(id);
+    this.tellOthers(id, { t: 'l', id });
+    m.line?.close(why, 'left');
+    if (!this.members.size) this.emptyAt = this.now();
+    this.unsaved = true;
+  }
+
+  private tellParts(id: PlayerId, m: Member, here: boolean): void {
+    m.out = !here;
+    for (const part of this.parts.values()) (here ? part.joined : part.left)?.call(part, id);
+  }
+
+  /** A phone that lost its battery or drove into a tunnel does not say goodbye. Others only notice if they are there. */
+  private fellSilent(m: Member, now: number): boolean {
+    if (!m.line || m.away || now - Math.max(m.heardAt, this.watchedSince) < SILENT) return false;
+    return [...this.members.values()].some((other) => other !== m && other.goneAt === null && now - other.heardAt < SILENT / 2);
+  }
+
+  /** Whoever is away or gone gets everything about the others again when they are back. */
   private tellOthers(id: PlayerId, msg: FromRoom): void {
     const text = JSON.stringify(msg);
-    for (const [other, m] of this.members) if (other !== id) m.line?.send(text);
+    for (const [other, m] of this.members) if (other !== id && !(msg.t === 'p' && m.away)) m.line?.send(text);
   }
 
-  /** Messages for a part of the game wait for somebody who has lost the connection. Everything else is sent again anyway. */
-  private toMember(id: PlayerId, msg: FromRoom): void {
-    const member = this.members.get(id);
+  /** Letters wait for somebody who has lost the connection. */
+  private toMember(to: PlayerId, m: PartMessage, id?: PlayerId): void {
+    const member = this.members.get(to);
     if (!member) return;
-    const text = JSON.stringify(msg);
-    if (member.line) member.line.send(text);
-    else if (msg.t === 'm' && member.waiting.length < MOST_WAITING) member.waiting.push(text);
+    const text = member.letters.put((n) => JSON.stringify({ t: 'm', n, m, id } satisfies FromRoom));
+    member.line?.send(text);
+    this.unsaved = true;
   }
 
   private tooFast(member: Member): boolean {
     const now = this.now();
     member.allowance = Math.min(BURST, member.allowance + (now - member.countedAt) * PACE) - 1;
     member.countedAt = now;
-    if (member.allowance < -200) member.line?.close(4004, 'too many messages');
+    if (member.allowance < -200) member.line?.close(CLOSED.tooMuch, 'too many messages');
     return member.allowance < 0;
   }
 }
+
+/** Whether a part of the game has a deadline to look after. */
+const waits = (part: RoomPart): boolean => part.tick !== undefined && (part.busy?.() ?? true);
 
 function read(text: string): ToRoom | null {
   try {

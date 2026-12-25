@@ -3,65 +3,43 @@
  *
  *   node server/local.mjs [--port 8787]
  *
- * Then open the game with ?rooms=ws://127.0.0.1:8787. It runs the same room code as the real server on
- * Cloudflare (src/net/hub.ts), and forgets everything when it stops.
+ * Then open the game with ?rooms=ws://127.0.0.1:8787. It runs the same code as the real server on Cloudflare
+ * (worker.ts), and forgets everything when it stops.
  */
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { buildWorker } from './build.mjs';
+import { Cloudflare } from './stand-in.mjs';
 
-const require = createRequire(import.meta.url);
-const { WebSocketServer } = require('ws');
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-async function load() {
-  const { buildSync } = require('esbuild'); // comes with vite
-  const tmp = mkdtempSync(join(tmpdir(), 'revere-rooms-'));
-  const out = join(tmp, 'hub.mjs');
-  buildSync({
-    stdin: { contents: `export * from './src/net/hub'; export * from './src/net/parts';`, resolveDir: root, loader: 'ts' },
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    outfile: out,
-    logLevel: 'error',
-  });
-  const code = await import(pathToFileURL(out).href);
-  rmSync(tmp, { recursive: true, force: true });
-  return code;
-}
+const { WebSocketServer } = createRequire(import.meta.url)('ws');
+const headersOf = ({ headers }) => Object.entries(headers).filter(([, value]) => typeof value === 'string');
 
 /** Starts the server and returns its port and a way to stop it. */
 export async function startRooms(port = 0) {
-  const { Hub, ROOM_PARTS } = await load();
-  const rooms = new Map();
-  const now = () => Date.now() / 1000;
-  const http = createServer((_, res) => res.writeHead(404).end());
-  const sockets = new WebSocketServer({ server: http, maxPayload: 16_384 });
-  sockets.on('connection', (socket, request) => {
-    const code = /^\/room\/([A-Z]{5})$/.exec(request.url ?? '')?.[1];
-    if (!code) return socket.close(4000, 'no such page');
-    if (!rooms.has(code)) rooms.set(code, new Hub(now, ROOM_PARTS));
-    const ear = rooms.get(code).connect({ send: (text) => socket.send(text), close: (why, text) => socket.close(why, text) });
-    socket.on('message', (data) => ear.hear(String(data)));
-    socket.on('close', () => ear.closed());
-    socket.on('error', () => socket.terminate());
+  const cloud = new Cloudflare(buildWorker().code);
+  const ask = (request) => cloud.fetch(`http://${request.headers.host}${request.url}`, headersOf(request));
+  const http = createServer(async (request, response) => {
+    const { status, headers, body } = await ask(request);
+    response.writeHead(status, Object.fromEntries(headers)).end(body);
   });
-  const clock = setInterval(() => {
-    for (const [code, room] of rooms) {
-      room.tick();
-      if (!room.size) rooms.delete(code);
-    }
-  }, 1000);
+  const sockets = new WebSocketServer({ noServer: true });
+  http.on('upgrade', async (request, line, head) => {
+    const { status, socket } = await ask(request);
+    if (!socket) return line.end(`HTTP/1.1 ${status} No\r\n\r\n`);
+    sockets.handleUpgrade(request, line, head, (visitor) => {
+      socket.onmessage = (text) => visitor.send(text);
+      socket.onclose = (code) => visitor.close(code === 1005 || code === 1006 ? undefined : code);
+      visitor.on('message', (data) => socket.send(String(data)));
+      visitor.on('close', (code) => socket.close(code === 1005 ? 1000 : code));
+      visitor.on('error', () => visitor.terminate());
+    });
+  });
   await new Promise((resolve) => http.listen(port, '127.0.0.1', resolve));
   return {
     port: http.address().port,
-    rooms,
+    cloud,
     stop: () => {
-      clearInterval(clock);
       for (const socket of sockets.clients) socket.terminate();
       http.close();
     },
@@ -69,6 +47,7 @@ export async function startRooms(port = 0) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const { port } = await startRooms(Number(process.argv[process.argv.indexOf('--port') + 1]) || 0);
+  const { port, cloud } = await startRooms(Number(process.argv[process.argv.indexOf('--port') + 1]) || 0);
   console.log(`rooms on ws://127.0.0.1:${port}`);
+  setInterval(() => cloud.errors.splice(0).forEach((error) => console.error(error)), 1000);
 }
