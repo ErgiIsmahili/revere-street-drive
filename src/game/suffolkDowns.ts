@@ -53,7 +53,7 @@ export function suffolkLamps(): V2[] {
 /** Whether a circle touches the amphitheater, the pit or the building site, where no cars park and nothing of the street stands. */
 export function onSuffolkSite(x: number, z: number, r: number): boolean {
   if (x < -75 - r || x > 125 + r || z < 2380 - r || z > 2675 + r) return false;
-  for (const [ring, more] of [[AT.AMP_EDGE, 0], [AT.PIT, 3.5], [AT.PORTICO, 4.5]] as [V2[], number][]) if (AT.insideRing(ring, x, z) || AT.away(ring, x, z) < r + more) return true;
+  for (const [ring, more] of [[AT.AMP_EDGE, 0], [AT.PIT, 3.5], [AT.PORTICO, 2.5]] as [V2[], number][]) if (AT.insideRing(ring, x, z) || AT.away(ring, x, z) < r + more) return true;
   return false;
 }
 /** Trees of the old canopy map that stood where these are now. */
@@ -504,7 +504,7 @@ function buildPortico(parent: THREE.Group, o: Site, collider: SpatialColliderGri
   ];
   for (const [s, t, w, h, d, m] of boxes) {
     const p = at(s, t);
-    if (!AT.insideRing(wider(AT.PORTICO, 3.4), p[0], p[1])) continue;
+    if (!AT.insideRing(wider(AT.PORTICO, 1.2), p[0], p[1])) continue;
     put(g, new THREE.BoxGeometry(w, h, d), m, p[0], y0 + h / 2 + 0.1, p[1], Math.atan2(ux, uz), true);
   }
 
@@ -545,7 +545,7 @@ function buildPortico(parent: THREE.Group, o: Site, collider: SpatialColliderGri
   bar(0.05, 26, 0.05, 31, H - 11.4, 0, 0, o.rust);
   bar(0.5, 0.9, 0.5, 31, H - 24.8, 0, 0, o.orange);
   g.add(crane);
-  siteFence(g, o, wider(AT.PORTICO, 3.6), collider);
+  siteFence(g, o, wider(AT.PORTICO, 1.7), collider);
   parent.add(g);
 }
 
