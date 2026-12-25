@@ -161,7 +161,6 @@ export function mountGps(deps: {
     picked = null;
     pickedRoute = null;
     el('travel-panel').classList.add('hidden');
-    el('settings-panel').classList.add('hidden');
     panel.classList.remove('hidden');
     syncPanel();
     map.open();

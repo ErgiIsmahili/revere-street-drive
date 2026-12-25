@@ -72,8 +72,10 @@ export interface GameContext {
   jumpTo(place: { x: number; z: number; heading: number }): void;
   /** Gets out of the car, or back into it. Does nothing if that is already so. */
   setOnFoot(onFoot: boolean): void;
-  /** While `why` is set, the Jump list and the race only say why not. Null allows them again. */
+  /** While `why` is set, the Jump list, the race and the Garage only say why not. Null allows them again. */
   blockJump(why: string | null): void;
+  /** Why the player cannot be moved or change vehicles right now, in words for them: the train, a race, or blockJump(). Null when they can. */
+  whyStay(): string | null;
   /** Hears when the player is moved somewhere else all at once: Jump, a race, or jumpTo(). */
   onJump(hear: () => void): void;
 }

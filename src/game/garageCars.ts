@@ -77,12 +77,12 @@ export function isStandardGarageCar(id: CarModelId): boolean {
   return FILES[id]?.standard === true;
 }
 
-/** Frees the cars that have not been wanted for longest. The one being driven always stays. */
-export function forgetOldGarageCars(driving: CarModelId): void {
+/** Frees the cars that have not been wanted for longest. Those in use always stay: the one being driven, and the one on show in the Garage. */
+export function forgetOldGarageCars(...inUse: CarModelId[]): void {
   const keep = isPhoneMode() ? 1 : 3;
   for (let i = 0; recent.length > keep && i < recent.length; ) {
     const id = recent[i];
-    if (id === driving) {
+    if (inUse.includes(id)) {
       i++;
       continue;
     }

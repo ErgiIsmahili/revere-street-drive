@@ -1,87 +1,341 @@
-import { type CarController, type CarModelId } from './carController';
-import { isPhoneMode } from './phoneMode';
-import type { ProfileStore } from './profile';
+import { snapToNearestRoad } from '../data/revereCity';
+import { STARTERS, vehicleInfo } from '../data/vehicles';
+import { CAR_SPECS, type CarModelId } from './carController';
+import type { GameContext } from './context';
+import { h } from './dom';
+import { hasGarageFile, loadGarageCar } from './garageCars';
+import { GaragePage, type Step } from './garagePage';
+import { isShortcut } from './inputManager';
+import type { PhoneApp } from './phone';
+import { isLightMode } from './phoneMode';
+import { readChoice, saveChoice } from './savedChoice';
+import { newlyAffordable, offerFor, oldPick, pay } from './shopRules';
+import { Showroom } from './showroom';
+import { onSwipe } from './swipe';
 
-/** How long the pointer rests on a car before its download starts, so sweeping past costs nothing. */
-const REST_MS = 140;
+/** What was picked in the Garage of old, when everything in it was free. Nothing writes these any more. */
+const OLD_CAR = 'revere_garage_pick';
+const OLD_PAINT = 'revere_paint';
 
-/** Players who asked their browser to save data only download what they pick. */
+/** How long the player rests on a vehicle before its model is downloaded, so that swiping past costs nothing. */
+const REST_MS = 320;
+/** How long a button does nothing after it has changed what it does, so that a double tap cannot buy or drive off. */
+const SETTLE_MS = 450;
+/** How long a bought vehicle is celebrated before the player drives it. */
+const JOY_MS = 1700;
+/** On foot, the vehicle is brought to the player when it stands further away than this (m). */
+const NEAR = 30;
+
+/** Players who asked their browser to save data only download what they drive. */
 function savesData(): boolean {
   return (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
 }
 
-/** Garage menu buttons for the car and its paint. Both choices go into the player's save. */
-export function mountGarageMenu(
-  car: CarController,
-  profile: ProfileStore,
-  showToast: (msg: string, duration?: number) => void
-): { refresh: () => void } {
-  const cars = document.querySelectorAll<HTMLButtonElement>('#car-picker .car-card');
-  const swatches = document.querySelectorAll<HTMLButtonElement>('#paint-picker .paint-swatch');
-  /** A swatch's color, or null for the one that puts each car back in its own color. */
-  const hex = (sw: HTMLButtonElement): number | null =>
-    sw.dataset.color === 'factory' ? null : parseInt((sw.dataset.color ?? '').replace('#', ''), 16);
+export interface Garage {
+  open(): void;
+  update(dt: number): void;
+  /** Draws it in place of the city. False while it is closed. */
+  draw(): boolean;
+}
 
-  /** Paint the player picked, which goes with them from car to car. Null for each car's own color. */
-  let paint: number | null = profile.me.vehicle.paint;
+/**
+ * The Garage: one vehicle at a time on a turntable, what is good about it, and one button to drive or buy it.
+ * Everything in it comes from src/data/vehicles.ts, in that order.
+ */
+export function mountGarage(
+  ctx: GameContext,
+  settings: PhoneApp,
+  /** Told when something comes within reach of the player's money, and when they have seen it. */
+  onNews: (news: boolean) => void
+): Garage {
+  const { car, profile } = ctx;
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let opened = false;
+  let shown = vehicleInfo(profile.me.vehicle.car)!;
+  let paint: number | null = null;
+  let step: Step = 'look';
+  let room: Showroom | null = null;
+  let rest = 0;
+  let joy = 0;
+  /** What the button does, and since when. */
+  let does = '';
+  let settled = 0;
+  /** Cash at the last visit. What costs more than that and can be paid now is news. */
+  let seen = profile.me.cash;
+  let before = oldPick(readChoice(OLD_CAR));
 
-  const refresh = (): void => {
-    const id = car.onLoan() ? null : car.getModelId();
-    cars.forEach((b) => b.classList.toggle('active', b.dataset.car === id));
-    swatches.forEach((sw) => sw.classList.toggle('active', car.canPaint() && hex(sw) === paint));
+  const render = (): void => {
+    page.render({ shown, paint, step, borrowed: car.onLoan() });
+    if (does === page.go.textContent) return;
+    does = page.go.textContent!;
+    settled = performance.now() + SETTLE_MS;
   };
-  /** Police cars keep their livery. */
-  const paintFor = (id: CarModelId): number | undefined => (id === 'cruiser' || paint === null ? undefined : paint);
+  const to = (next: Step): void => {
+    step = next;
+    render();
+  };
+  /** Says why something did not happen, where the player is looking. */
+  const sorry = (why: string): void => {
+    to('look');
+    page.say(why, true);
+  };
 
-  if (paint !== null && car.getModelId() !== 'cruiser') car.setPaintColor(paint);
-  refresh();
+  /** Puts the model of the vehicle being looked at on the turntable. Its small picture is there until then. */
+  const bring = async (): Promise<void> => {
+    if (!room) return;
+    const { id } = shown;
+    page.loading(id, 0);
+    const there = await room.show(id, paint, (part) => page.loading(id, part));
+    page.loading(id, null);
+    if (!there || shown.id !== id || !room) return;
+    room.setPaint(paint);
+    page.showReal();
+  };
 
-  let picks = 0;
-  const pick = async (btn: HTMLButtonElement): Promise<void> => {
-    const turn = ++picks;
-    const id = btn.dataset.car as CarModelId;
-    const name = btn.querySelector('.car-name')?.textContent ?? 'your new car';
-    cars.forEach((b) => b.classList.remove('loading'));
-    btn.style.setProperty('--loaded', '0');
-    btn.classList.add('loading');
-    const how = await car.pickCar(id, paintFor(id), (part) => btn.style.setProperty('--loaded', part.toFixed(3)));
-    if (turn === picks) btn.classList.remove('loading');
-    if (how === 'replaced') return;
-    refresh();
-    if (how === 'failed') {
-      showToast(`Could not load the ${name}. Check your connection and try again.`, 2.8);
-      return;
+  /** Tells the room which part of the screen is its own. */
+  const place = (): void => {
+    const { left, top, width, height } = page.stage.getBoundingClientRect();
+    if (!width) return;
+    room?.setStage({ left, top, width, height });
+    page.setScale(Showroom.scale(CAR_SPECS[shown.id].body, { width, height }));
+  };
+
+  /** Turns to a vehicle, which comes in from the side it is on. */
+  const look = (id: CarModelId): void => {
+    if (step === 'yours') return;
+    const from = page.sideOf(id, shown.id);
+    shown = vehicleInfo(id)!;
+    paint = profile.paintOf(id);
+    room?.clear(id);
+    page.turnTo(id, paint, calm.matches ? 0 : from);
+    place();
+    to('look');
+    window.clearTimeout(rest);
+    rest = window.setTimeout(() => void bring(), from ? REST_MS : 0);
+  };
+
+  /** Fetches a model before anything is paid or taken away for it. False when it cannot be had. */
+  const fetched = async (id: CarModelId): Promise<boolean> => {
+    if (!hasGarageFile(id)) return true;
+    page.waiting(0);
+    return (await loadGarageCar(id, (part) => page.waiting(part))) !== null;
+  };
+  /** They closed the Garage while something was on its way, or went on looking. */
+  const gone = (id: CarModelId): boolean => !opened || shown.id !== id || step !== 'busy';
+
+  /** Where they get in: by the vehicle if it stands close, or else on the nearest street. */
+  const besideThem = (): { x: number; z: number; heading: number } => {
+    const { x, z } = ctx.focus();
+    return Math.hypot(car.x - x, car.z - z) < NEAR ? { x: car.x, z: car.z, heading: car.heading } : snapToNearestRoad(x, z);
+  };
+
+  const drive = async (): Promise<void> => {
+    const { id } = shown;
+    const other = id !== car.getModelId() || car.onLoan();
+    if (!other && ctx.focus().on === 'car') return close();
+    const why = ctx.whyStay();
+    if (why) return sorry(why);
+    if (other) {
+      to('busy');
+      const here = await fetched(id);
+      if (gone(id)) return;
+      if (!here) return sorry('Could not load it. Check your connection.');
+      const late = ctx.whyStay();
+      if (late) return sorry(late);
+      await car.pickCar(id, profile.paintOf(id) ?? undefined);
     }
-    profile.change({ vehicle: { car: id, paint } });
-    showToast(id === 'cruiser' ? 'Switched to Revere PD Cruiser — Press H for Siren & Lightbar!' : `Switched to ${name}`, 2.2);
+    profile.change({ vehicle: { car: id, paint: null } });
+    if (ctx.focus().on === 'foot') ctx.jumpTo(besideThem());
+    close();
+    if (car.hasSiren()) ctx.toast(`${ctx.touch ? 'Horn' : 'H'} turns the siren on.`, 3);
   };
 
-  cars.forEach((btn) => {
-    btn.addEventListener('click', () => void pick(btn));
-    // Resting on a car is a good sign it will be picked, so its download gets a head start
-    if (isPhoneMode() || savesData()) return;
-    let rest = 0;
-    btn.addEventListener('pointerenter', (e) => {
-      if (e.pointerType === 'mouse') rest = window.setTimeout(() => car.prepareCar(btn.dataset.car as CarModelId), REST_MS);
-    });
-    btn.addEventListener('pointerleave', () => window.clearTimeout(rest));
+  const buy = async (): Promise<void> => {
+    const { id } = shown;
+    // Bought all the same when it cannot be driven right now, for example with somebody in the back seat
+    if (!ctx.whyStay()) {
+      to('busy');
+      const here = await fetched(id);
+      if (gone(id)) return;
+      if (!here) return sorry('Could not load it, so you have not paid. Try again.');
+    }
+    if (!pay(profile, id, paint)) return to('look');
+    ctx.audio.playWin();
+    to('yours');
+    room?.greet();
+    joy = window.setTimeout(enjoy, JOY_MS);
+  };
+
+  /** Off they go, in a moment by itself or with the button. */
+  const enjoy = (): void => {
+    window.clearTimeout(joy);
+    if (!opened || step !== 'yours') return;
+    to('look');
+    void drive();
+  };
+
+  const act = (): void => {
+    if (performance.now() < settled) return;
+    if (step === 'sure') return void buy();
+    if (step === 'yours') return enjoy();
+    const offer = offerFor(profile.me, shown, paint);
+    if (offer.do === 'drive') void drive();
+    else if (offer.do === 'buy') to('sure');
+    else if (offer.do === 'paint' && pay(profile, shown.id, paint)) {
+      ctx.audio.playCash();
+      to('look');
+      if (offer.price) page.say('Looks good. It stays that way.');
+    }
+  };
+
+  const go = (by: number): void => {
+    const id = page.beside(shown.id, by);
+    if (id) look(id);
+  };
+
+  const page = new GaragePage(profile, {
+    look,
+    go,
+    act,
+    tryOn: (hex) => {
+      if (step === 'busy' || step === 'yours') return;
+      paint = hex;
+      room?.setPaint(hex);
+      to('look');
+    },
+    notNow: () => to('look'),
+    settings: () => {
+      close();
+      settings.open();
+    },
+    close: () => close(),
+  });
+  /** Covers the change between the city and the Garage. */
+  const curtain = h('div', { class: 'garage-curtain' });
+  document.getElementById('app')!.append(curtain);
+  const lift = (): void => void curtain.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, easing: 'ease-out' });
+  new ResizeObserver(place).observe(page.stage);
+  const swipe = onSwipe(page.stage, {
+    slide: (pixels) => {
+      page.slide(pixels);
+      room?.slide(pixels);
+    },
+    go,
+    has: (by) => page.beside(shown.id, by) !== null,
   });
 
-  swatches.forEach((sw) =>
-    sw.addEventListener('click', () => {
-      const color = hex(sw);
-      if (Number.isNaN(color)) return;
-      if (!car.canPaint()) {
-        showToast('This one keeps its own colors. Pick a car in the Garage to paint it.', 2.6);
-        return;
-      }
-      paint = color;
-      profile.change({ vehicle: { ...profile.me.vehicle, paint } });
-      car.setPaintColor(color ?? car.getFactoryColor());
-      refresh();
-      showToast(color === null ? 'Back to its own color' : `Resprayed: ${sw.title || sw.dataset.color}`, 1.6);
-    })
+  const open = (): void => {
+    if (opened) return;
+    opened = true;
+    ctx.phone.close();
+    ctx.gps.close();
+    document.getElementById('travel-panel')!.classList.add('hidden');
+    ctx.input.hold('garage', true);
+
+    // The page first, so that the tap is answered at once. The room takes a moment
+    const flat = isLightMode() || savesData();
+    page.open(before ? `Everyone starts with the ${vehicleInfo(STARTERS[0])!.name} now. Your ${before.name} is waiting right here.` : '', flat);
+    shown = before ?? newlyAffordable(profile.me, seen) ?? vehicleInfo(profile.me.vehicle.car)!;
+    does = '';
+    look(shown.id);
+    visited();
+    forgetOldPick();
+    curtain.classList.add('down');
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        curtain.classList.remove('down');
+        if (!opened || room) return;
+        if (!flat) room = new Showroom(ctx.renderer, shown.id, () => car.getModelId());
+        place();
+        void bring();
+        lift();
+      })
+    );
+  };
+
+  const close = (): void => {
+    if (!opened) return;
+    opened = false;
+    window.clearTimeout(rest);
+    room?.dispose();
+    room = null;
+    page.close();
+    ctx.input.hold('garage', false);
+    visited();
+    lift();
+  };
+
+  // While it is open the keys are the Garage's, before anything else hears them
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!opened || isShortcut(e)) return;
+      e.stopImmediatePropagation();
+      if (e.code === 'ArrowLeft') go(-1);
+      else if (e.code === 'ArrowRight') go(1);
+      else if (e.repeat) return;
+      else if (e.code === 'Escape') step === 'sure' ? to('look') : close();
+      else if (e.code === 'Enter' && !(e.target instanceof HTMLButtonElement)) page.go.click();
+    },
+    true
   );
 
-  return { refresh };
+  const app = ctx.phone.add({
+    id: 'garage',
+    name: 'Garage',
+    icon: 'M3 21V9.5L12 4l9 5.5V21M7 21v-8h10v8M7 17h10',
+    color: 'linear-gradient(160deg, #f0b155, #c8741c)',
+    order: 40,
+    instead: open,
+  });
+  document.getElementById('btn-settings')!.addEventListener('click', open);
+
+  const tell = (news: boolean): void => {
+    app.badge(news ? '!' : null);
+    onNews(news);
+  };
+  const visited = (): void => {
+    seen = profile.me.cash;
+    tell(false);
+  };
+  const forgetOldPick = (): void => {
+    before = null;
+    for (const key of [OLD_CAR, OLD_PAINT]) if (readChoice(key)) saveChoice(key, '');
+  };
+  if (!before) forgetOldPick();
+
+  /** Keeps the car on the street in the color it was given, and in step with a save from another device. */
+  const follow = (): void => {
+    if (car.onLoan()) return;
+    const { car: id, paint: color } = profile.me.vehicle;
+    if (id !== car.getModelId()) void car.pickCar(id, color ?? undefined);
+    else if (car.canPaint()) car.setPaintColor(color ?? car.getFactoryColor());
+  };
+  follow();
+  profile.on(({ changed }) => {
+    if (changed.has('vehicle')) follow();
+    if (!changed.has('cash') && !changed.has('owned') && !changed.has('paints')) return;
+    if (!opened) tell(newlyAffordable(profile.me, seen) !== null);
+    else if (step === 'look') render();
+  });
+
+  return {
+    open,
+    update: (dt) => {
+      page.purse.update(dt);
+      if (!opened) return;
+      room?.update(dt, calm.matches);
+      swipe.update(dt);
+      // Outside, the car rolls to a stop, unless the autopilot has the wheel
+      if (ctx.focus().on === 'car' && !ctx.gps.onAutopilot()) {
+        const slower = Math.exp(-2.5 * dt);
+        car.vx *= slower;
+        car.vz *= slower;
+      }
+    },
+    draw: () => {
+      if (opened) room?.draw();
+      return opened;
+    },
+  };
 }

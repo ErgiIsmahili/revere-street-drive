@@ -16,7 +16,6 @@ import {
 } from './game/cityBuilder';
 import { CarController, CarModelId, DriveInputs } from './game/carController';
 import { CAR_BODIES } from './game/carModels';
-import { mountGarageMenu } from './game/garageMenu';
 import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
 import { NpcSystem } from './game/npcs';
@@ -447,7 +446,6 @@ async function bootstrap(): Promise<void> {
   const raceScoreEl = document.getElementById('race-score')!;
   const toastEl = document.getElementById('toast-banner')!;
   const travelPanel = document.getElementById('travel-panel')!;
-  const settingsPanel = document.getElementById('settings-panel')!;
   const travelList = document.getElementById('travel-list')!;
   const btnRoam = document.getElementById('btn-mode-roam')!;
   const btnRun = document.getElementById('btn-mode-run')!;
@@ -860,8 +858,6 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  let garage: ReturnType<typeof mountGarageMenu> | null = null;
-
   const toggleOnFoot = (forceFromButton = false) => {
     if (world.blueLine.isRiding) {
       handleBlueLineExitPress(false);
@@ -897,7 +893,6 @@ async function bootstrap(): Promise<void> {
           car.teleport(bestSpot.x, bestSpot.z, bestSpot.heading);
           cameraRig.snapTo(bestSpot.x, bestSpot.z, bestSpot.heading);
           bestSpot.take();
-          garage?.refresh();
           enteredParkedMsg = `You took the ${bestSpot.car.name}!`;
         }
       }
@@ -1040,13 +1035,7 @@ async function bootstrap(): Promise<void> {
   }
 
   document.getElementById('btn-fast-travel')!.addEventListener('click', () => {
-    settingsPanel.classList.add('hidden');
     travelPanel.classList.toggle('hidden');
-  });
-
-  document.getElementById('btn-settings')!.addEventListener('click', () => {
-    travelPanel.classList.add('hidden');
-    settingsPanel.classList.toggle('hidden');
   });
 
   document.querySelectorAll('[data-close]').forEach((btn) => {
@@ -1065,8 +1054,6 @@ async function bootstrap(): Promise<void> {
   });
 
   mountHandlingToggle(car, showToast);
-
-  garage = mountGarageMenu(car, profile, showToast);
 
   const syncRadioUi = (st: RadioStation) => {
     document
@@ -1184,12 +1171,21 @@ async function bootstrap(): Promise<void> {
     }
   );
 
+  /** The horn, or the siren of a police car. */
+  const honk = () => {
+    if (car.hasSiren()) {
+      const on = car.toggleSiren();
+      if (on) audio.playSirenChirp();
+      showToast(on ? '🚨 Revere PD Siren & Lightbar ON' : 'Siren OFF', 1.5);
+    } else {
+      audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
+    }
+    npcs.reactToHorn(car.x, car.z);
+  };
+
   const inputMgr = new InputManager(
     {
-      onEscape: () => {
-        travelPanel.classList.add('hidden');
-        settingsPanel.classList.add('hidden');
-      },
+      onEscape: () => travelPanel.classList.add('hidden'),
       onToggleOnFoot: toggleOnFoot,
       onCycleCamera: cycleCamera,
       onCycleTime: () => {
@@ -1201,16 +1197,7 @@ async function bootstrap(): Promise<void> {
         applyMapLayer(order[(order.indexOf(mapLayer) + 1) % order.length]);
       },
       onHorn: () => {
-        if (!player.active) {
-          if (car.getModelId() === 'cruiser') {
-            const on = car.toggleSiren();
-            if (on) audio.playSirenChirp();
-            showToast(on ? '🚨 Revere PD Siren & Lightbar ON' : 'Siren OFF', 1.5);
-          } else {
-            audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
-          }
-          npcs.reactToHorn(car.x, car.z);
-        }
+        if (!player.active) honk();
       },
       onToggleAudio: () => {
         const on = audio.toggle();
@@ -1236,8 +1223,7 @@ async function bootstrap(): Promise<void> {
           audio.toggle();
           btnAudio.textContent = '🔊';
         }
-        audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
-        npcs.reactToHorn(car.x, car.z);
+        honk();
       },
       onTouchReset: () => {
         if (player.active) {
@@ -1328,12 +1314,14 @@ async function bootstrap(): Promise<void> {
       if (onFoot !== player.active) toggleOnFoot(true);
     },
     blockJump: (why) => (noJump = why),
+    whyStay: () => (world.blueLine.isRiding ? 'Get off the train first.' : gameMode === 'run' ? 'Finish the race first, or tap Roam to leave it.' : noJump),
     onJump: (hear) => jumpEars.push(hear),
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
   const rides = mountMidnightRide(ctx);
-  const features: Feature[] = [ctx.room, ctx.others, mountRiders(ctx), mountShop(ctx), rides, mountPark(ctx), mountTutorial(ctx, rides)];
+  const shop = mountShop(ctx);
+  const features: Feature[] = [ctx.room, ctx.others, mountRiders(ctx), shop, rides, mountPark(ctx), mountTutorial(ctx, rides)];
   const intro = mountIntro(ctx);
 
   setProgress(100, 'Ready to drive Revere!');
@@ -1349,7 +1337,7 @@ async function bootstrap(): Promise<void> {
     hud.setVisible(true);
     showToast(
       isLightMode()
-        ? 'Light mode: the last visit ran out of memory. Pick a Graphics Quality in Garage to go back.'
+        ? 'Light mode: the last visit ran out of memory. Open the phone, then Settings, to pick better graphics again.'
         : isTouchDevice
         ? 'Shawmut St · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Point of Pines or Beach St!'
         : 'Welcome to Street Level · Revere! Try Jump ▾ to Point of Pines or Shift for Nitro',
@@ -1614,10 +1602,10 @@ async function bootstrap(): Promise<void> {
     lastTime = now;
     simulate(dt);
     if (!started && !(shaders.readyForFirstFrame() && shaders.sentForFirstFrame())) return;
-    if (postEnabled && postPipeline) {
-      postPipeline.render(elapsed);
-    } else {
-      renderer.render(scene, camera);
+    // While the Garage is open it has the screen to itself
+    if (!shop.draw()) {
+      if (postEnabled && postPipeline) postPipeline.render(elapsed);
+      else renderer.render(scene, camera);
     }
     if (!started) {
       started = true;
