@@ -1,4 +1,4 @@
-// Room server d5ed702cdcf1
+// Room server a48ca7c03dfc
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject } from "cloudflare:workers";
@@ -68,7 +68,7 @@ var CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ";
 var CODE_LENGTH = 5;
 var NAME_LENGTH = 14;
 function cleanName(text2) {
-  const name = String(text2 ?? "").normalize("NFKC").replace(/[^\p{L}\p{N} ._'-]/gu, "").replace(/\s+/g, " ").trim();
+  const name = (typeof text2 === "string" ? text2.slice(0, 200) : "").normalize("NFKC").replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{M}\p{N} ._'-]/gu, "").replace(/(^|[^\p{L}\p{M}])\p{M}+/gu, "$1").replace(/(\p{M}{2})\p{M}+/gu, "$1").replace(/ +/g, " ").trim();
   return [...name].slice(0, NAME_LENGTH).join("").trim() || "Player";
 }
 
@@ -479,7 +479,7 @@ var skyKeeper = (room) => {
 var ROOM_PARTS = [matchReferee, skyKeeper, emoteRelay];
 
 // server/frontPage.ts
-var VERSION = "d5ed702cdcf1";
+var VERSION = "a48ca7c03dfc";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(

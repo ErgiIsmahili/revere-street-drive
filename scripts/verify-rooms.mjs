@@ -46,7 +46,7 @@ check('codes and names', () => {
   same(N.readCode('Join me: https://x.y/?a=1&room=KWXRT#top ok'), 'KWXRT', 'a link in a message');
   for (const bad of ['', 'KWXR', 'KWXRTT', 'KWXR1', 'KWXLO', 'https://x.y/?room=']) same(N.readCode(bad), null, `"${bad}"`);
   same(N.cleanName('  <b>Dee</b>\u0000\u202e  de la Cruz '), 'bDeeb de la Cr', 'a name with marks');
-  same(N.cleanName({}), 'object Object', 'not a name');
+  same(N.cleanName({}), 'Player', 'not a name');
   same(N.cleanName('\u200b\u200b'), 'Player', 'an invisible name');
 });
 

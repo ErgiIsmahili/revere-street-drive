@@ -94,6 +94,7 @@ const DEE = {
   cash: 4210,
   owned: ['camry', 'bicycle', 'motorcycle'],
   vehicle: { car: 'motorcycle', paint: null },
+  paints: {},
   spot: { x: 120, z: 398, heading: 1.95 },
   intro: 'done',
   tutorial: 'done',
