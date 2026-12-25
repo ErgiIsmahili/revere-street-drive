@@ -30,8 +30,10 @@ again with `preview.py`, and publish only the files that changed (usually `asset
    stop signs changed, run the checks, and merge into `main`.
 2. **He sets up the free room server** (`server/README.md`, about five minutes, needs `main` to have it). Then its address goes into
    `src/net/server.ts`. Until then the Friends app says that playing together is coming.
-3. Not tried: a real iPhone, two real phones in one room, and what five friends at once cost a phone.
-4. Ideas, only if he wants them: the drive to Hill Park takes about three minutes (1.7 miles); a pickup, a cheap small car or a limousine.
+3. The slow picture comparison with the live version (`[compare]`) had not finished on GitHub after 55 minutes, and it stops at 60. Pictures taken here
+   by day and at night look like the live version. Find out why it takes so long before asking for it again.
+4. Not tried: a real iPhone, two real phones in one room, and what five friends at once cost a phone.
+5. Ideas, only if he wants them: the drive to Hill Park takes about three minutes (1.7 miles); a pickup, a cheap small car or a limousine.
 
 ## Tools that are new
 
