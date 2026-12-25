@@ -120,6 +120,8 @@ export class RideRequests {
     if (room < 1) return null;
     const { random, streets } = this;
     const wider = 1 + Math.min(8, Math.max(0, tries - 15) / 25);
+    /** Far out, a long ride is better than none. */
+    const longest = tries < 90 ? 1.2 : 1.5;
     const near = PICKUP.most * wider;
     const from = random() < 0.7 ? this.known(car, PICKUP.least * 0.8, near * 0.8, tries) : this.home(car, PICKUP.least * 0.8, HOME_NEAR * wider, tries);
     if (!from) return null;
@@ -133,7 +135,7 @@ export class RideRequests {
     if (!to || to.name === from.name) return null;
     const lane = lanePast(from.curb, there.to);
     const way = streets.trip({ x: from.x, z: from.z, heading: lane }, to);
-    if (!way || way.length < trip.least || way.length > trip.most * Math.min(1.2, wider) || there.length + way.length > WHOLE * Math.min(1.5, wider)) return null;
+    if (!way || way.length < trip.least || way.length > trip.most * Math.min(longest, wider) || there.length + way.length > WHOLE * wider) return null;
     // Not somewhere across a divided road that takes a tour of the city to reach
     if (way.length > apart(from, to) * 2.4 * wider) return null;
     if (Math.cos(way.from - lane) < 0 && random() < 0.9 / wider) return null;
