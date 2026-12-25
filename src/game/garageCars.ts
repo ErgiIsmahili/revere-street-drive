@@ -21,9 +21,10 @@ import { measureSeats, seatsOf } from './measureCar';
  *
  * Two-wheelers have `wheel_f` and `wheel_r`, with the front one inside a `steer` node together with the fork
  * and the bars. The `steer` node sits on the steering axis, which is its own Y. Bicycles add `crank`, with
- * `pedal_l` and `pedal_r` inside, and `cog`, all turning around X, and a `chain` whose shape key moves it on by
- * one link. Empty nodes say where a rider touches the vehicle: `seat_0`, `seat_1` for a passenger, `grip_l`,
- * `grip_r` (inside `steer`), and `foot_l`, `foot_r`, which on a bicycle are inside the pedals.
+ * `pedal_l` and `pedal_r` inside, and `cog`, all turning around X, a `chain` whose shape key moves it on by one
+ * link, and a `stand` that turns around X by the angle in its notes. Empty nodes say where a rider touches the
+ * vehicle: `seat_0`, `seat_1` for a passenger, `grip_l`, `grip_r` (inside `steer`, X along the bar), and `foot_l`,
+ * `foot_r`, which on a bicycle are inside the pedals.
  */
 interface GarageFile {
   key: string;
@@ -148,7 +149,7 @@ export function forgetOldGarageCars(...inUse: CarModelId[]): void {
   }
 }
 
-/** The drivetrain parts are for bicycles; see turnCranks(). */
+/** The drivetrain is that of bicycles; see bicycle.ts. */
 export interface GarageCarBody extends Drivetrain {
   root: THREE.Group;
   frontPivots: THREE.Group[];
@@ -258,6 +259,7 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     pedals: [...part('pedal_l'), ...part('pedal_r')],
     cog: root.getObjectByName('cog') ?? null,
     chain: (root.getObjectByName('chain')?.getObjectByProperty('isMesh', true) as THREE.Mesh | undefined) ?? null,
+    stand: root.getObjectByName('stand') ?? null,
     tail,
     head,
     siren,

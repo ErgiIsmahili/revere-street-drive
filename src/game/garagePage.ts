@@ -184,9 +184,9 @@ export class GaragePage {
     this.root.classList.remove('real');
     const big = thumb(car);
     if (from && !calm.matches) big.animate([{ transform: `translateX(${from * 45}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
-    // Pictures frame a car by its length, and a bike a little closer
+    // Pictures frame a car by its length. Those of bikes are all this many meters across
     const { length, isTwoWheeler } = CAR_SPECS[car].body;
-    this.picture.style.setProperty('--meters', (length * (isTwoWheeler ? 1.3 : 1.5)).toFixed(2));
+    this.picture.style.setProperty('--meters', (isTwoWheeler ? 3 : length * 1.5).toFixed(2));
     this.picture.replaceChildren(big);
     center(this.strip, this.cards.get(car)!, from && !calm.matches ? 'smooth' : 'instant');
     center(this.colors, this.swatches.get(paint) ?? this.swatches.get(null)!, 'instant');

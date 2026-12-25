@@ -7,13 +7,15 @@ const RING_TEETH = 44;
 const COG_TEETH = 18;
 const WHEEL_RADIUS = 0.335;
 
-/** The parts that move with the pedals. */
+/** The parts of a bicycle that move besides its wheels and bars. */
 export interface Drivetrain {
   crank: THREE.Object3D | null;
   pedals: THREE.Object3D[];
   cog: THREE.Object3D | null;
   /** Its shape key moves every link to the place of the next one. */
   chain: THREE.Mesh | null;
+  /** The side stand. Its model says how far it swings down. */
+  stand?: THREE.Object3D | null;
 }
 
 /** Shows a drivetrain after the cranks have turned this far, in radians. The pedals stay level. */
@@ -23,6 +25,11 @@ export function turnCranks(d: Drivetrain, turned: number): void {
   if (d.cog) d.cog.rotation.x = (-turned * RING_TEETH) / COG_TEETH;
   const links = (turned * RING_TEETH) / (2 * Math.PI);
   if (d.chain?.morphTargetInfluences) d.chain.morphTargetInfluences[0] = links - Math.floor(links);
+}
+
+/** Swings the side stand down for a bicycle that is left alone, and up again for its rider. */
+export function swingStand({ stand }: Drivetrain, down: boolean, dt: number): void {
+  if (stand) stand.rotation.x += ((down ? Number(stand.userData.down) : 0) - stand.rotation.x) * (1 - Math.exp(-9 * dt));
 }
 
 /**

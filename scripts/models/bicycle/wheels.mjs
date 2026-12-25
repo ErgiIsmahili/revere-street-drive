@@ -21,7 +21,7 @@ function tire() {
   const profile = both(half);
   const wall = 5;
   return turned(profile, {
-    sides: 58,
+    sides: 52,
     crease: 38,
     finish: (_, i) => (i < wall || i >= profile.length - 1 - wall ? 'wall' : 'rubber'),
   }).tint((p) => {

@@ -4,16 +4,17 @@
  *   node scripts/models/bicycle.mjs [--draft]
  *
  * A classic beach cruiser, made from its measurements in bicycle/plan.mjs. The layout is the one described at
- * the top of src/game/garageCars.ts. On top of that `cog` turns with the cranks, 44 : 18 as fast, and the
- * shape key of `chain` moves every link to the place of the next one. --draft leaves out the slow shading.
+ * the top of src/game/garageCars.ts. On top of that `cog` turns with the cranks, 44 : 18 as fast, the shape key of
+ * `chain` moves every link to the place of the next one, and `stand` turns around its X axis by `down` to be on the
+ * road. --draft leaves out the slow shading.
  */
 import * as THREE from 'three';
 import { fileURLToPath } from 'node:url';
 import { ARM_X, BRACKET, CRANK, FRONT_AXLE, PEDAL_X, REAR_AXLE, SADDLE, STEER_FORWARD, STEER_UP, onAxis } from './bicycle/plan.mjs';
 import { join, v } from './bicycle/shapes.mjs';
 import { bracket, chain, cog, crank, guard, pedal } from './bicycle/drive.mjs';
-import { frame } from './bicycle/frame.mjs';
-import { front, GRIP } from './bicycle/front.mjs';
+import { frame, stand } from './bicycle/frame.mjs';
+import { BACK, front, GRIP } from './bicycle/front.mjs';
 import { saddle } from './bicycle/saddle.mjs';
 import { frontWheel, nuts, rearWheel } from './bicycle/wheels.mjs';
 import { shade } from './bicycle/shade.mjs';
@@ -58,6 +59,7 @@ const cranks = crank();
 const pedalAt = (side) => v(side * ARM_X, BRACKET.y, BRACKET.z - side * CRANK);
 const pedals = [1, -1].map((side) => pedal(side));
 const sprocket = cog();
+const { shape: leg, hinge, down } = stand();
 
 if (!draft) {
   // Metal mostly shows what it mirrors, so it takes less shade
@@ -66,7 +68,7 @@ if (!draft) {
   const still = [body, steering];
   shade([body], [...still, inPlace(solidF, FRONT_AXLE), inPlace(solidR, REAR_AXLE)], depth);
   shade([steering], still, depth);
-  shade([links.shape], [links.shape, body], depth);
+  for (const part of [links.shape, leg]) shade([part], [part, body], depth);
   for (const part of [solidF, solidR, cranks, sprocket, ...pedals]) shade([part], [part], depth);
 }
 const wheelF = join(solidF, spokesF);
@@ -82,13 +84,19 @@ const parts = [
   { name: 'pedal_r', parent: 'crank', matrix: at(pedalAt(1)), shape: pedals[0].shift(...pedalAt(1).toArray()) },
   { name: 'cog', matrix: at(REAR_AXLE), shape: sprocket.shift(0, REAR_AXLE.y, REAR_AXLE.z) },
   { name: 'chain', matrix: at(BRACKET), shape: links.shape, slide: links.slide },
+  { name: 'stand_hinge', matrix: hinge },
+  { name: 'stand', parent: 'stand_hinge', matrix: hinge, shape: leg, extras: { down } },
 ];
 const foot = (side) => pedalAt(side).setX(side * PEDAL_X).add(v(0, 0.013, 0));
-const upright = (p) => new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromRotationMatrix(steer)).setPosition(p);
+/** Hands hold on along X, thumbs forward. */
+const held = (p, back) => {
+  const side = v(0, 0, 0).crossVectors(back, v(0, 1, 0)).normalize();
+  return new THREE.Matrix4().makeBasis(back.clone().negate(), v(0, 0, 0).crossVectors(side, back), side.negate()).setPosition(p);
+};
 const empties = [
   { name: 'seat_0', parent: 'body', matrix: at(SADDLE.clone().add(v(0, 0.09, 0))) },
-  { name: 'grip_l', parent: 'steer', matrix: upright(v(-GRIP.x, GRIP.y, GRIP.z)) },
-  { name: 'grip_r', parent: 'steer', matrix: upright(GRIP) },
+  { name: 'grip_l', parent: 'steer', matrix: held(v(-GRIP.x, GRIP.y, GRIP.z), v(-BACK.x, BACK.y, BACK.z)) },
+  { name: 'grip_r', parent: 'steer', matrix: held(GRIP, BACK) },
   { name: 'foot_l', parent: 'pedal_l', matrix: at(foot(-1)) },
   { name: 'foot_r', parent: 'pedal_r', matrix: at(foot(1)) },
 ];
@@ -104,5 +112,5 @@ const bytes = writeGlb(FILE, {
   ],
   about: { title: 'Beach cruiser', author: 'Made for Revere Street Drive', license: 'Same as the game' },
 });
-const triangles = parts.reduce((n, p) => n + p.shape.faces.length, 0);
+const triangles = parts.reduce((n, p) => n + (p.shape?.faces.length ?? 0), 0);
 console.log(`${FILE}: ${(bytes / 1024).toFixed(0)} kB, ${triangles} triangles`);

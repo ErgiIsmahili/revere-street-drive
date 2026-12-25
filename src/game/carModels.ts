@@ -24,6 +24,8 @@ export interface BodyDef {
   centerExhaust: boolean;
   isTwoWheeler?: boolean;
   isBicycle?: boolean;
+  /** How far the bars turn for each radian of CarController.steerAngle, which is worked out for the length of a car. */
+  barTurn?: number;
 }
 
 export interface CarMats {
@@ -43,6 +45,7 @@ export interface BuiltCar {
   exhaustY: number;
   headY: number;
   pedalCrank?: THREE.Group;
+  pedals?: THREE.Object3D[];
 }
 
 export const CAR_BODIES: Record<CarModelId, BodyDef> = {
@@ -142,6 +145,7 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
     sportCalipers: true,
     centerExhaust: false,
     isTwoWheeler: true,
+    barTurn: 1.15,
   },
   bicycle: {
     id: 'bicycle',
@@ -156,6 +160,7 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
     centerExhaust: false,
     isTwoWheeler: true,
     isBicycle: true,
+    barTurn: 0.55,
   },
 };
 
@@ -1158,7 +1163,10 @@ function buildMotorcycleBody(
 
 type Point = [number, number, number];
 
-/** Stands in for models/garage/bicycle.glb while that downloads: the same bicycle in a few plain tubes. */
+/**
+ * Stands in for models/garage/bicycle.glb while that downloads: the same bicycle in a few plain tubes, with the same
+ * names for what riders touch and turn.
+ */
 function buildBicycleBody(
   parent: THREE.Group,
   def: BodyDef,
@@ -1202,6 +1210,15 @@ function buildBicycleBody(
   onBothSides(parent, mats.paint, 0.009, [0.02, 0.3, 0.1], [0.048, 0.3125, 0.25], [0.06, 0.333, 0.53]);
   fender(parent, rearZ, 7, 175);
 
+  /** Marks where a rider touches it. */
+  const mark = (to: THREE.Object3D, name: string, ...at: Point): THREE.Object3D => {
+    const spot = new THREE.Object3D();
+    spot.name = name;
+    spot.position.set(...at);
+    to.add(spot);
+    return spot;
+  };
+
   // Saddle, carrier and reflector
   pipe(parent, mats.chrome, 0.0128, [0, 0.7, 0.245], [0, 0.85, 0.302]);
   const saddle = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), leather);
@@ -1216,20 +1233,25 @@ function buildBicycleBody(
   const reflector = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.02), mats.tail);
   reflector.position.set(0, 0.452, 0.904);
   parent.add(saddle, nose, carrier, reflector);
+  mark(parent, 'seat_0', 0, 0.99, 0.375);
 
   // Cranks, level
   const pedalCrank = new THREE.Group();
+  pedalCrank.name = 'crank';
   pedalCrank.position.set(...bracket);
   const chainring = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.006, 24), mats.chrome);
   chainring.rotation.z = Math.PI / 2;
   chainring.position.x = 0.047;
   pedalCrank.add(chainring);
-  for (const s of [-1, 1]) {
+  const pedals = [-1, 1].map((s) => {
     pipe(pedalCrank, mats.chrome, 0.009, [s * 0.03, 0, 0], [s * 0.063, 0, 0], [s * 0.0775, 0, -s * 0.17]);
-    const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.022, 0.07), mats.trim);
-    pedal.position.set(s * 0.138, 0, -s * 0.17);
-    pedalCrank.add(pedal);
-  }
+    const pedal = mark(pedalCrank, s < 0 ? 'pedal_l' : 'pedal_r', s * 0.0775, 0, -s * 0.17);
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.022, 0.07), mats.trim);
+    block.position.x = s * 0.0605;
+    pedal.add(block);
+    mark(pedal, s < 0 ? 'foot_l' : 'foot_r', s * 0.0605, 0.013, 0);
+    return pedal;
+  });
 
   const rearPivot = new THREE.Group();
   rearPivot.position.set(0, r, rearZ);
@@ -1253,6 +1275,7 @@ function buildBicycleBody(
   pipe(front, mats.chrome, 0.012, [0, 0.82, -0.307], [0, 0.93, -0.264], [0, 0.941, -0.306]);
   onBothSides(front, mats.chrome, 0.011, [0, 0.941, -0.306], [0.056, 0.941, -0.308], [0.158, 1.024, -0.328], [0.289, 1.047, -0.31], [0.3435, 1.0225, 0.032]);
   onBothSides(front, leather, 0.0172, [0.3225, 1.032, -0.1], [0.344, 1.022, 0.035]);
+  for (const s of [-1, 1]) mark(front, s < 0 ? 'grip_l' : 'grip_r', s * 0.3334, 1.027, -0.033).rotation.y = Math.PI / 2 + s * 0.15;
   const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.01, 0.1, 14), mats.chrome);
   lamp.rotation.x = -Math.PI / 2;
   lamp.position.set(0, 0.712, -0.645);
@@ -1274,6 +1297,7 @@ function buildBicycleBody(
     exhaustY: def.exhaustY,
     headY: def.headY,
     pedalCrank,
+    pedals,
   };
 }
 
