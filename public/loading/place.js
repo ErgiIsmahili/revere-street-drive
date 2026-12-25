@@ -19,17 +19,17 @@
   const LOOKS = {
     day: {
       paper: [rgb(0x2a71b3), rgb(0x2f6aac), rgb(0x1b497d)], ink: rgb(0xeaf6ff), street: rgb(0x2c68a6), accent: rgb(0xffd23f),
-      sky: [rgb(0x3f7fc4), rgb(0x86b6e2), rgb(0xd8eaf7)], haze: rgb(0xbcd4e6), far: 0.0011,
-      sun: [0.682, 0.562, 0.468], sunlight: [1.02, 0.97, 0.88], shade: [0.5, 0.56, 0.64], glass: 0, lamps: 0,
+      sky: [rgb(0x4d72a3), rgb(0x86a3c6), rgb(0xc3ced9)], cloud: [rgb(0xe2e4e6), 0.85], haze: rgb(0xb4bfca), far: 0.0011,
+      sun: [0.682, 0.562, 0.468], sunlight: [1.02, 0.97, 0.88], shade: [0.52, 0.53, 0.55], glass: 0, lamps: 0,
     },
     sunset: {
       paper: [rgb(0x451c3a), rgb(0x3a1831), rgb(0x200f21)], ink: rgb(0xffe9dc), street: rgb(0x4a1d2e), accent: rgb(0xff7a52),
-      sky: [rgb(0x4a6aa0), rgb(0x8a90b8), rgb(0xddb9b4)], haze: rgb(0xb9a5a6), far: 0.0014,
+      sky: [rgb(0x4a6aa0), rgb(0x8a90b8), rgb(0xddb9b4)], cloud: [rgb(0xe9bfa9), 0.6], haze: rgb(0xb9a5a6), far: 0.0014,
       sun: [-0.952, 0.172, 0.254], sunlight: [0.98, 0.7, 0.5], shade: [0.47, 0.47, 0.55], glass: 0.55, lamps: 0.12,
     },
     night: {
       paper: [rgb(0x0f1f2c), rgb(0x0d1d2a), rgb(0x0e1621)], ink: rgb(0xbfe4ff), street: rgb(0x15212c), accent: rgb(0xffa63d),
-      sky: [rgb(0x05080f), rgb(0x0b1425), rgb(0x17233a)], haze: rgb(0x0c1320), far: 0.003,
+      sky: [rgb(0x05080f), rgb(0x0b1425), rgb(0x17233a)], cloud: [rgb(0x1c2a44), 0.4], haze: rgb(0x0c1320), far: 0.003,
       sun: [-0.624, 0.595, -0.51], sunlight: [0.05, 0.07, 0.11], shade: [0.1, 0.115, 0.15], glass: 1, lamps: 1,
     },
   };
@@ -38,10 +38,10 @@
   /** Marks the player's own street on the drawing from above. */
   const OWN = 0xff0000ff;
   /** Tail lights, which are on when it is dark. */
-  const TAIL = [190, 24, 26];
+  const TAIL = [176, 26, 28];
   /** The light of a street lamp, against white. */
   const LAMP = [1, 0.92, 0.78];
-  const [ASPHALT, CONCRETE, PANE] = [[78, 79, 82], [158, 156, 150], [66, 82, 100]];
+  const [ASPHALT, CONCRETE, PANE] = [[92, 85, 78], [160, 155, 146], [66, 82, 100]];
 
   // ---- Reading the squares of the map around the player ----
 
@@ -315,7 +315,7 @@
     const add = (color, soft, ...p) => out.push([p, color, soft]);
     const [glass, black, red, plate, dark] = [[30, 36, 44], [24, 24, 26], parked ? [120, 22, 24] : TAIL, [214, 216, 218], paint.map((v) => v * 0.72)];
     /** The back of the car: `u` from left to right, `v` from the bumper up to the trunk. */
-    const back = (u, v, far = 0) => [-L * (1 - 0.075 * u ** 4) + 0.16 * Math.max(0, v - 0.55) + 0.1 * Math.max(0, 0.3 - v) - far, 0.27 + (belt - 0.29) * v, u * W * (0.94 + 0.04 * v)];
+    const back = (u, v, far = 0) => [-L * (0.985 - 0.09 * u ** 4) + 0.16 * Math.max(0, v - 0.55) + 0.1 * Math.max(0, 0.3 - v) - far, 0.3 + (belt - 0.32) * v, u * W * (0.93 + 0.03 * v)];
     const patch = (color, soft, u0, u1, v0, v1, far, steps = 1) => {
       for (let k = 0; k < steps; k++) {
         const [a, b] = [u0 + ((u1 - u0) * k) / steps, u0 + ((u1 - u0) * (k + 1)) / steps];
@@ -358,6 +358,61 @@
     wide(paint, 0.3, w0 * L, L * 0.88, belt - 0.02, nose, W * 0.97, W * 0.92);
     wide(paint, 0.3, L * 0.88, L, nose, nose - 0.14, W * 0.92, W * 0.8);
     wide(dark, 0.5, L, L, nose - 0.14, 0.27, W * 0.8, W * 0.8);
+    return out;
+  }
+
+  /** Somebody on a bicycle or a motorcycle, in the same way as a car. */
+  function riderFaces({ kind }, paint) {
+    const motor = kind === 'motorcycle';
+    const out = [];
+    /** A square beam from one point to another. */
+    const limb = (a, b, r, color, end = r) => {
+      const d = unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+      const p = unit(cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
+      const q = cross(d, p);
+      const ring = (c, size) => [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([i, j]) => [0, 1, 2].map((k) => c[k] + (p[k] * i + q[k] * j) * size));
+      const [near, far] = [ring(a, r), ring(b, end)];
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        out.push([[near[i], near[j], far[j], far[i]], color, 0.35], [[far[i], far[j], near[j], near[i]], color, 0.35]);
+      }
+      out.push([near, color, 0.35], [[...near].reverse(), color, 0.35], [far, color, 0.35], [[...far].reverse(), color, 0.35]);
+    };
+    const [skin, hair, shirt, jeans, tire, steel] = [[168, 124, 96], [48, 38, 32], [52, 56, 66], [54, 66, 96], [28, 28, 30], [120, 124, 128]];
+    const wheel = (x, r, w) => {
+      const at = (i) => [x + Math.cos((i / 8) * Math.PI) * r, r + Math.sin((i / 8) * Math.PI) * r];
+      for (let i = 0; i < 16; i++) limb([...at(i), 0], [...at(i + 1), 0], w, tire);
+    };
+    const [saddle, grip, peg] = motor ? [[-0.25, 0.86], [0.37, 0.96, 0.28], [-0.25, 0.36, 0.24]] : [[-0.36, 0.92], [0.05, 1.03, 0.31], [-0.08, 0.32, 0.13]];
+    wheel(motor ? 0.72 : 0.55, motor ? 0.31 : 0.335, motor ? 0.06 : 0.02);
+    wheel(motor ? -0.72 : -0.55, motor ? 0.31 : 0.335, motor ? 0.08 : 0.02);
+    if (motor) {
+      limb([-0.75, 0.86, 0], [-0.1, 0.76, 0], 0.09, paint, 0.15);
+      limb([-0.1, 0.74, 0], [0.45, 0.82, 0], 0.17, paint, 0.14);
+      limb([0.45, 0.5, 0], [0.72, 0.95, 0], 0.16, paint, 0.1);
+      limb([-0.3, 0.45, 0], [0.35, 0.45, 0], 0.15, steel);
+      limb([-0.86, 0.82, 0], [-0.8, 0.86, 0], 0.06, TAIL);
+    } else {
+      for (const [a, b] of [[[-0.36, 0.86, 0], [-0.1, 0.3, 0]], [[-0.1, 0.3, 0], [0.42, 0.8, 0]], [[-0.33, 0.76, 0], [0.4, 0.88, 0]], [[-0.55, 0.335, 0], [-0.1, 0.3, 0]], [[0.38, 0.96, 0], [0.55, 0.335, 0]]]) limb(a, b, 0.018, paint);
+      limb([-0.44, 0.9, 0], [-0.24, 0.92, 0], 0.07, tire);
+    }
+    limb([0.3, grip[1], 0], [grip[0], grip[1], grip[2]], 0.014, steel);
+    limb([0.3, grip[1], 0], [grip[0], grip[1], -grip[2]], 0.014, steel);
+    const [sx, sy] = saddle;
+    const chest = motor ? [sx + 0.32, sy + 0.46, 0] : [sx + 0.14, sy + 0.5, 0];
+    limb([sx, sy + 0.02, 0], [chest[0], chest[1] - 0.2, 0], 0.15, shirt, 0.17);
+    limb([chest[0] - 0.06, chest[1] - 0.24, 0], chest, 0.17, shirt, 0.15);
+    limb([chest[0], chest[1], 0], [chest[0] + 0.02, chest[1] + 0.12, 0], 0.05, skin);
+    limb([chest[0] + 0.03, chest[1] + 0.1, 0], [chest[0] + 0.04, chest[1] + 0.33, 0], 0.085, hair, 0.075);
+    for (const s of [-1, 1]) {
+      const [shoulder, elbow] = [[chest[0], chest[1] - 0.05, s * 0.2], [(chest[0] + grip[0]) / 2 - 0.04, (chest[1] + grip[1]) / 2 - 0.1, s * (grip[2] + 0.04)]];
+      limb(shoulder, elbow, 0.05, shirt);
+      limb(elbow, [grip[0], grip[1], s * grip[2]], 0.04, motor ? shirt : skin);
+      const knee = [sx + (motor ? 0.42 : 0.4), sy - (s > 0 && !motor ? 0.22 : 0.08), s * 0.16];
+      limb([sx, sy + 0.04, s * 0.09], knee, 0.08, jeans, 0.065);
+      limb(knee, [peg[0], peg[1] + (s > 0 || motor ? 0 : 0.22), s * peg[2]], 0.06, jeans, 0.045);
+      limb([peg[0] - 0.08, peg[1] + (s > 0 || motor ? -0.03 : 0.19), s * peg[2]], [peg[0] + 0.14, peg[1] + (s > 0 || motor ? -0.03 : 0.19), s * peg[2]], 0.045, [40, 40, 44]);
+    }
     return out;
   }
 
@@ -427,7 +482,7 @@
         if (d2 > 1600) continue;
         warm += (Math.max(0.2, (dx * nx + dy * ny + dz * nz) / Math.sqrt(d2)) * 200) / (120 + d2);
       }
-      warm = color === TAIL ? 1.1 : Math.min(1, warm) * L.lamps;
+      warm = color === TAIL && L.lamps ? 1.1 : Math.min(1, warm) * L.lamps;
       const d = Math.hypot(x - eye[0], y - eye[1], z - eye[2]);
       const far = 1 - Math.exp(-d * L.far * 1.6);
       let out = 0xff000000;
@@ -610,14 +665,14 @@
       const q = [0, 1, 2, 3, 4, 5].map((k) => get(sq.lines, i, k) / 100 + (k % 3 === 0 ? sq.x : k % 3 === 2 ? sq.z : 0));
       const kind = get(sq.lines, i, 6);
       const wire = kind === 4 || kind === 5;
-      if (!near2(q[0], q[2], wire ? 170 : reach) || (flat && kind !== 1 && kind !== 7)) continue;
-      const s = strength(q[0], q[1], q[2]) * [0, 0.95, 0.5, 0.75, 0.8, 1, 0.6, 0.6][kind];
+      if (!near2(q[0], q[2], wire ? 170 : reach) || (flat && kind !== 1 && kind < 7)) continue;
+      const s = strength(q[0], q[1], q[2]) * [0, 0.95, 0.5, 0.75, 0.8, 1, 0.6, 0.6, 0.7, 0.95][kind];
       picture.line(ink, ...q, s, thick * (kind === 5 ? 1.5 : 1), wire ? 0 : 0.05);
-      if (wire || kind === 6 || kind === 3) {
+      if (wire || kind === 6 || kind === 3 || kind > 7) {
         // These are thin in the picture as well
         const [nx, ny, nz] = [0, 1, 0];
         later[0] = null;
-        (picture.thin ??= []).push([q, kind, lit(kind === 3 ? [206, 172, 70] : kind === 6 ? [150, 152, 152] : [34, 36, 40], nx, ny, nz, q[0], q[1], q[2])]);
+        (picture.thin ??= []).push([q, kind, lit(kind === 3 ? [206, 172, 70] : kind === 8 ? [226, 228, 228] : kind === 6 ? [104, 108, 110] : [34, 36, 40], nx, ny, nz, q[0], q[1], q[2])]);
       }
     }
     return ink;
@@ -629,9 +684,9 @@
     for (const [q, kind, color] of picture.thin ?? []) {
       mask.fill(0, 0, 0);
       const d = Math.min(...[0, 3].map((k) => Math.hypot(q[k] - picture.eye[0], q[k + 1] - picture.eye[1], q[k + 2] - picture.eye[2])));
-      const wide = Math.max(0.8, Math.min(6, ((kind === 3 ? 0.12 : kind === 5 ? 0.07 : 0.04) * picture.focal) / Math.max(4, d)));
+      const wide = Math.max(0.8, Math.min(9, ([0, 0, 0, 0.12, 0.04, 0.07, 0.05, 0, 0.06, 0.1][kind] * picture.focal) / Math.max(4, d)));
       const own = { ink: mask, touched: [] };
-      picture.line(new Proxy(mask, { get: (t, k) => t[k], set: (t, k, v) => (own.touched.push(+k, v), true) }), ...q, kind === 3 ? 0.8 : 0.75, wide * Math.min(1, thick), kind === 3 ? 0.05 : 0);
+      picture.line(new Proxy(mask, { get: (t, k) => t[k], set: (t, k, v) => (own.touched.push(+k, v), true) }), ...q, kind === 6 ? 0.55 : 0.8, wide * Math.min(1, thick), kind === 3 || kind === 8 ? 0.05 : 0);
       for (let i = 0; i < own.touched.length; i += 2) mix(picture.color, own.touched[i], color, own.touched[i + 1] / 255);
     }
   }
@@ -670,9 +725,44 @@
     return out;
   }
 
+  /** How cloudy the sky is in each direction of a picture, from 0 to 1, in steps of `step` points. */
+  function clouds({ w, h, ahead, right, up, focal }, step) {
+    const [cols, rows] = [Math.ceil(w / step) + 2, Math.ceil(h / step) + 2];
+    const out = new Float32Array(cols * rows);
+    const spot = (i, j) => {
+      let n = Math.imul(i, 374761393) + Math.imul(j, 668265263);
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    };
+    const soft = (x, y) => {
+      const [i, j] = [Math.floor(x), Math.floor(y)];
+      const [u, v] = [(x - i) ** 2 * (3 - 2 * (x - i)), (y - j) ** 2 * (3 - 2 * (y - j))];
+      const [a, b] = [spot(i, j) + (spot(i + 1, j) - spot(i, j)) * u, spot(i, j + 1) + (spot(i + 1, j + 1) - spot(i, j + 1)) * u];
+      return a + (b - a) * v;
+    };
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const [a, b] = [(i * step - w / 2) / focal, (h / 2 - j * step) / focal];
+      const d = [0, 1, 2].map((k) => ahead[k] + right[k] * a + up[k] * b);
+      const l = Math.hypot(...d);
+      if (d[1] / l < 0.015) continue;
+      const far = d[1] / l + 0.16;
+      const [x, z] = [(d[0] / l / far) * 1.5 + 40, (d[2] / l / far) * 1.5 + 40];
+      const n = soft(x, z) * 0.52 + soft(x * 2.1, z * 2.1) * 0.27 + soft(x * 4.3, z * 4.3) * 0.14 + soft(x * 8.7, z * 8.7) * 0.07;
+      const t = Math.max(0, Math.min(1, (n - 0.42) / 0.26));
+      out[j * cols + i] = t * t * (3 - 2 * t);
+    }
+    return (x, y) => {
+      const [i, j] = [(x / step) | 0, (y / step) | 0];
+      const [u, v, at] = [x / step - i, y / step - j, j * cols + i];
+      const [a, b] = [out[at] + (out[at + 1] - out[at]) * u, out[at + cols] + (out[at + cols + 1] - out[at + cols]) * u];
+      return a + (b - a) * v;
+    };
+  }
+
   /** The sky behind everything, and softer edges. */
   function finish(picture, look, sea) {
-    const { sky, haze, shade, sunlight, sun } = LOOKS[look];
+    const { sky, cloud, haze, shade, sunlight, sun } = LOOKS[look];
+    const cloudy = clouds(picture, Math.max(4, Math.round(picture.w / 160)));
     const { w, h, near, color, ahead, up, focal } = picture;
     for (let y = 0; y < h; y++) {
       const v = (h / 2 - y) / focal;
@@ -692,7 +782,14 @@
         }
       }
       c >>>= 0;
-      for (let at = y * w; at < (y + 1) * w; at++) if (!near[at]) color[at] = c;
+      const white = ((cloud[0][2] << 16) | (cloud[0][1] << 8) | cloud[0][0]) >>> 0;
+      for (let at = y * w, x = 0; x < w; at++, x++) {
+        if (near[at]) continue;
+        color[at] = c;
+        if (down < 0) continue;
+        const t = cloudy(x, y) * cloud[1];
+        if (t > 0.01) mix(color, at, white, t);
+      }
     }
     const soft = new Uint32Array(color);
     for (let y = 1; y < h - 1; y++) for (let at = y * w + 1; at < (y + 1) * w - 1; at++) {
@@ -727,7 +824,7 @@
     const { eye, target, fov, y, street } = cameraBehind(scene, spot, own, width / height);
     const view = new Picture(width, height, eye, target, fov);
     const two = own.kind === 'bicycle' || own.kind === 'motorcycle';
-    const car = two ? null : standing(carFaces(own, rgb(paint ?? own.paint)), spot.x, y + 0.06, spot.z, spot.heading);
+    const car = standing((two ? riderFaces : carFaces)(own, rgb(paint ?? own.paint)), spot.x, y + 0.06, spot.z, spot.heading);
     const ink = draw(view, scene, look, { reach: 230, car });
     const line = drawing(view, ink, look, false);
     const sea = squares.some((q) => q.kinds && q.kinds.d.reduce((n, k) => n + (k === 2 ? 1 : 0), 0) > q.kinds.n / 12);

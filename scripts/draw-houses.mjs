@@ -64,12 +64,15 @@ async function loadGame(root) {
         export { CAR_BODIES } from './src/game/carModels';
         export { nearDeck } from './src/data/crossings';
         export { shapeSchool, SCHOOLS } from './src/game/schoolBuildings';
+        export { REVERE_BASKETBALL_COURTS, REVERE_TENNIS_COURTS, registerSportsTerracePads, isNearBasketballCourt, isNearTennisCourt } from './src/game/parksAndCourts';
+        export { cutsPlayground, isPlaygroundFence } from './src/game/playgrounds';
+        export { onStadium } from './src/game/stadiumField';
         export { mappedTrees } from './src/game/revereTrees';
         export { placePoles } from './src/game/revereUtilities';
         export { lotAt } from './src/game/lotData';
         export { RoadClearanceGrid, SpatialColliderGrid } from './src/game/spatialGrid';
         export { extraWalk } from './src/game/revereGround';
-        export { CELLS, COLS, ROWS, HouseBuilder, drawOne, planHome, drivewayCars, houseShrubs, isPavedYard } from './src/game/revereHouses';
+        export { CELLS, COLS, ROWS, HouseBuilder, drawOne, planHome, drivewayCars, houseShrubs, isPavedYard, wireCorners } from './src/game/revereHouses';
         export { drawBlock } from './src/game/revereBlocks';
         export { appendBuildingArchitecture, createBuffers, isPlainBlock, isPlainHouse, pickFacadeStyle } from './src/game/cityBuilder';
         export { isBespokeStandaloneBrand } from './src/game/brandBuildings';

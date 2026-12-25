@@ -66,6 +66,7 @@ function testApp(ctx: GameContext, startOver: () => void): PhoneApp {
     restore: () => {
       profile.replace(before()!.save);
       forgetChoice(BEFORE);
+      profile.close();
       window.location.reload();
     },
     off: () => {

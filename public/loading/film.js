@@ -7,6 +7,10 @@
  * There is no clip of every street in the city: place.js draws theirs, with their car, before the film starts.
  * Try any spot with ?place=x,z,heading.
  *
+ * The clips are as wide as a computer screen. On a phone held upright the game looks further up and down, so there
+ * place.js draws Shawmut Street as well, and only the last picture is a photo from the game (*-street-tall.webp).
+ * Either way the last picture has to line up with the first one of the game: scripts/film-pictures.py shows both.
+ *
  * Building the city keeps the page too busy to animate anything, so nothing that moves here depends on
  * it. The film is one clip, and the percent, the bar and the sweep are handed to the browser as finished
  * animations, which it plays by itself. Whenever the page has a moment, their speed is adjusted so that
@@ -426,15 +430,20 @@
   const smooth = (x) => clamp(x, 0, 1) ** 2 * (3 - 2 * clamp(x, 0, 1));
   const between = (a, b, t) => a + (b - a) * t;
 
-  /** Where the game will put the player, unless the clips land there anyway. See Profile in src/game/profile.ts. */
+  /** The photos of Shawmut Street for tall screens: degrees from bottom to top. See scripts/street-pictures.py. */
+  const PHOTO = { angle: 76 };
+
+  /** Where the game will put the player and in what, unless a clip shows just that. See Profile in src/game/profile.ts. */
   function elsewhere() {
     const [x, z, heading] = (params.get('place') || '').split(',').map(Number);
     if ([x, z, heading].every(Number.isFinite)) return { spot: { x, z, heading }, vehicle: 'camry' };
-    const save = read('revere_player');
-    const spot = save && save.spot;
-    if (!spot || ![spot.x, spot.z, spot.heading].every(Number.isFinite)) return null;
-    if (Math.hypot(spot.x - START.x, spot.z - START.z) < 12 && Math.cos(spot.heading - START.heading) > 0.95) return null;
-    return { spot, vehicle: save.vehicle && save.vehicle.car, paint: save.vehicle && save.vehicle.paint };
+    const save = read('revere_player') || {};
+    const { car: vehicle = 'camry', paint = null } = save.vehicle || {};
+    const saved = save.spot && [save.spot.x, save.spot.z, save.spot.heading].every(Number.isFinite);
+    const spot = saved ? save.spot : START;
+    const filmed = Math.hypot(spot.x - START.x, spot.z - START.z) < 0.5 && Math.cos(spot.heading - START.heading) > 0.9995 && vehicle === 'camry' && paint === null;
+    if (filmed && innerWidth >= innerHeight) return null;
+    return { spot, vehicle, paint, filmed };
   }
 
   /** Has the place drawn, away from the page, which stays free to answer. */
@@ -460,7 +469,7 @@
   }
 
   /** The pictures and the way the camera takes past them. */
-  function setPlace(job, drawn, map) {
+  function setPlace(job, drawn, map, photo) {
     const [w, h] = [innerWidth, innerHeight];
     const { eye, target, fov, y } = drawn;
     const flight = document.createElement('div');
@@ -501,7 +510,13 @@
     const pin = put(document.createElement('div'), 'film-pin');
     const line = flight.appendChild(paint(drawn.line, job.width, job.height, 'film-fill flight-line'));
     build = put(document.createElement('div'), 'film-fill film-build');
-    finished = build.appendChild(paint(drawn.color, job.width, job.height, 'film-fill'));
+    if (photo) {
+      finished = put(document.createElement('div'), 'film-fill');
+      build.append(finished);
+      photo.className = 'film-photo';
+      photo.style.height = `${((h * Math.tan((PHOTO.angle * Math.PI) / 360)) / Math.tan((fov * Math.PI) / 360)).toFixed(1)}px`;
+      finished.append(photo);
+    } else finished = build.appendChild(paint(drawn.color, job.width, job.height, 'film-fill'));
 
     // One camera all the way: straight above the map at first, behind the car at last
     const focal = h / 2 / Math.tan((fov * Math.PI) / 360);
@@ -582,11 +597,17 @@
     map.src = file('city.webp');
     drawing = true;
     setTimeout(clipIn, 2500); // On a slow connection the game matters more than the film
-    const [drawn] = await Promise.all([drawPlace(job), map.decode()]).finally(() => (drawing = false));
+    let photo = null;
+    if (job.filmed) {
+      photo = new Image();
+      photo.src = file('street-tall.webp');
+    }
+    const seen = photo && photo.decode().then(() => photo, () => null);
+    const [drawn, , last] = await Promise.all([drawPlace(job), map.decode(), seen]).finally(() => (drawing = false));
     if (closed || gone) return;
     stills = true;
     film.hidden = true;
-    setPlace(job, drawn, map);
+    setPlace(job, drawn, map, last);
     begin();
     // The film has to be under way before the city keeps the page busy
     requestAnimationFrame(() => requestAnimationFrame(clipIn));

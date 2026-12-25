@@ -116,6 +116,7 @@ export class ProfileStore {
   private ownCar: CarModelId;
   private readonly ears = new Set<(news: ProfileNews) => void>();
   private saving = 0;
+  private closed = false;
 
   /** `temporary` starts from scratch and saves nothing, for tests. */
   constructor(private readonly temporary = false) {
@@ -207,6 +208,15 @@ export class ProfileStore {
     this.set(next, (Object.keys(next) as (keyof Profile)[]).filter((key) => !same(key)));
   }
 
+  /**
+   * Writes the save, and takes no more changes: the page is about to load again with it. Until it does the game goes on,
+   * and would note down where the car is now.
+   */
+  public close(): void {
+    this.write();
+    this.closed = true;
+  }
+
   /** Calls `hear` after every change. Returns a function that stops it. */
   public on(hear: (news: ProfileNews) => void): () => void {
     this.ears.add(hear);
@@ -214,6 +224,7 @@ export class ProfileStore {
   }
 
   private set(next: Profile, changed: (keyof Profile)[], money?: ProfileNews['money']): void {
+    if (this.closed) return;
     this.profile = next;
     if (!next.vehicle.street) this.ownCar = next.vehicle.car;
     // Money and what it bought is written at once. The rest can wait a moment, since it may change many times a second
@@ -226,7 +237,7 @@ export class ProfileStore {
   private write(): void {
     window.clearTimeout(this.saving);
     this.saving = 0;
-    if (this.temporary) return;
+    if (this.temporary || this.closed) return;
     const vehicle = { car: this.ownCar, paint: this.paintOf(this.ownCar) };
     saveChoice(SAVE_KEY, JSON.stringify({ ...this.profile, vehicle }));
   }

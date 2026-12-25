@@ -60,7 +60,11 @@ export async function useSaveFromLink(profile: ProfileStore, hold: (on: boolean)
   if (await readLink(profile, hold)) return;
   // A link opened in the page that is playing already only changes the part after the #
   window.addEventListener('hashchange', () => {
-    void readLink(profile, () => {}).then((replaced) => replaced && window.location.reload());
+    void readLink(profile, () => {}).then((replaced) => {
+      if (!replaced) return;
+      profile.close();
+      window.location.reload();
+    });
   });
 }
 

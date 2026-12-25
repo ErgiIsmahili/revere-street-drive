@@ -222,6 +222,15 @@ body,
   box-shadow: 0 0 26px 2px var(--film-accent), inset 0 0 26px 2px var(--film-accent);
 }
 
+/* A photo from the game with the same camera, only that it shows more on every side */
+.film-photo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  transform: translate(-50%, -50%);
+}
+
 /* The finished street slides in from the left while its picture stays put. film.js moves both. */
 .film-build {
   overflow: hidden;
