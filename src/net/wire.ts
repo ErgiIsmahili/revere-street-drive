@@ -22,9 +22,9 @@ export type Refusal = 'full' | 'missing' | 'outdated' | 'taken';
 
 /** From the room to a player's game. */
 export type FromRoom =
-  | { t: 'in'; now: number; players: { card: PlayerCard; z: boolean; at?: number; p?: PackedPose }[] }
+  | { t: 'in'; now: number; slot: number; players: { card: PlayerCard; slot: number; z: boolean; at?: number; p?: PackedPose }[] }
   | { t: 'no'; why: Refusal }
-  | { t: 'j'; card: PlayerCard }
+  | { t: 'j'; card: PlayerCard; slot: number }
   | { t: 'l'; id: PlayerId }
   | { t: 'c'; card: PlayerCard }
   | { t: 'z'; id: PlayerId; z: boolean }

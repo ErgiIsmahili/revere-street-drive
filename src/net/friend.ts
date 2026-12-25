@@ -29,6 +29,7 @@ export class Friend implements OtherPlayer {
 
   constructor(
     public card: PlayerCard,
+    public slot: number,
     public away: boolean,
     now: number
   ) {

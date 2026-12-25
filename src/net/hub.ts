@@ -17,6 +17,7 @@ export interface HubEar {
 interface Member {
   key: string;
   card: PlayerCard;
+  slot: number;
   /** Null while they have lost the connection. */
   line: HubLine | null;
   /** When they lost it, in seconds. */
@@ -126,6 +127,7 @@ export class Hub {
     const member: Member = known ?? {
       key: hi.key,
       card,
+      slot: this.freeSlot(),
       line,
       lostAt: 0,
       away: false,
@@ -140,13 +142,20 @@ export class Hub {
     this.members.set(id, member);
     const players = [...this.members]
       .filter(([other]) => other !== id)
-      .map(([, m]) => ({ card: m.card, z: m.away || !m.line, at: m.pose?.at, p: m.pose?.p }));
-    this.toMember(id, { t: 'in', now: this.now(), players });
+      .map(([, m]) => ({ card: m.card, slot: m.slot, z: m.away || !m.line, at: m.pose?.at, p: m.pose?.p }));
+    this.toMember(id, { t: 'in', now: this.now(), slot: member.slot, players });
     for (const text of waiting) line.send(text);
-    this.tellOthers(id, known ? { t: 'c', card } : { t: 'j', card });
+    this.tellOthers(id, known ? { t: 'c', card } : { t: 'j', card, slot: member.slot });
     if (known) this.tellOthers(id, { t: 'z', id, z: false });
     else for (const part of this.parts.values()) part.joined?.(id);
     return id;
+  }
+
+  private freeSlot(): number {
+    const taken = new Set([...this.members.values()].map((m) => m.slot));
+    let slot = 0;
+    while (taken.has(slot)) slot++;
+    return slot;
   }
 
   private hear(member: Member, msg: ToRoom): void {

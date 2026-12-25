@@ -11,6 +11,8 @@ export type JoinResult = 'joined' | 'full' | 'missing' | 'outdated' | 'unreachab
 export interface OtherPlayer {
   readonly id: PlayerId;
   readonly card: PlayerCard;
+  /** Their place in the room, 0 to 5, the same on every device. PLAYER_COLORS goes by it. */
+  readonly slot: number;
   /** Where to draw them now. Smoothed, so a moment behind the sender. Null until the first message. */
   readonly pose: Pose | null;
   /** Seconds since they were last heard from. */
@@ -30,6 +32,8 @@ export interface RoomClient extends Feature {
   readonly state: RoomState;
   readonly code: string | null;
   readonly me: PlayerId;
+  /** The player's own place in the room. */
+  readonly slot: number;
   readonly others: ReadonlyMap<PlayerId, OtherPlayer>;
   /** False when this build has no room server, so there is nothing to join. */
   readonly available: boolean;
@@ -68,6 +72,7 @@ const here = (): number => performance.now() / 1000;
 class Room implements RoomClient {
   public state: RoomState = 'solo';
   public code: string | null = null;
+  public slot = 0;
   public readonly others = new Map<PlayerId, Friend>();
   private socket: WebSocket | null = null;
   private readonly clock = new RoomClock();
@@ -257,12 +262,12 @@ class Room implements RoomClient {
       case 'no':
         return this.answer?.(msg.why);
       case 'j':
-        return this.meet(msg.card, false);
+        return this.meet(msg.card, msg.slot, false);
       case 'l':
         return this.drop(msg.id);
       case 'c': {
         const friend = this.others.get(msg.card.id);
-        if (!friend) return this.meet(msg.card, false);
+        if (!friend) return;
         friend.card = msg.card;
         return this.tell({ type: 'card', player: friend });
       }
@@ -288,14 +293,15 @@ class Room implements RoomClient {
     if (this.state !== 'lost') this.clock.forget();
     // A first guess, without the way back. The answers to setClock() make it exact.
     this.clock.hear(here(), here(), msg.now);
+    this.slot = msg.slot;
     const there = new Set(msg.players.map((p) => p.card.id));
     for (const id of [...this.others.keys()]) if (!there.has(id)) this.drop(id);
     this.become('online');
     this.answer?.('in');
     for (const p of msg.players) {
       const friend = this.others.get(p.card.id);
-      if (friend) Object.assign(friend, { card: p.card, away: p.z });
-      else this.meet(p.card, p.z);
+      if (friend) Object.assign(friend, { card: p.card, slot: p.slot, away: p.z });
+      else this.meet(p.card, p.slot, p.z);
       const pose = p.p && unpackPose(p.p);
       if (pose && p.at !== undefined) this.others.get(p.card.id)!.hear(p.at, pose, msg.now);
     }
@@ -304,8 +310,8 @@ class Room implements RoomClient {
     for (const wait of [0, 250, 600, 1200]) window.setTimeout(() => this.setClock(), wait);
   }
 
-  private meet(card: PlayerCard, away: boolean): void {
-    const friend = new Friend(card, away, this.clock.at(here()));
+  private meet(card: PlayerCard, slot: number, away: boolean): void {
+    const friend = new Friend(card, slot, away, this.clock.at(here()));
     this.others.set(card.id, friend);
     this.sentPose = ''; // so that they see where the player is at once
     this.tell({ type: 'joined', player: friend });

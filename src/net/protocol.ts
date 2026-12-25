@@ -7,6 +7,9 @@
 export const PROTOCOL = 1;
 export const MAX_PLAYERS = 6;
 
+/** Everyone's color on the map and next to their name, by their place in the room. Readable on dark and on sky. */
+export const PLAYER_COLORS = ['#38bdf8', '#fb7185', '#4ade80', '#c084fc', '#facc15', '#fb923c'] as const;
+
 /** Anyone in the room may see it. The same person keeps it between visits. */
 export type PlayerId = string;
 
