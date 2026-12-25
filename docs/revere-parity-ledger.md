@@ -354,6 +354,22 @@ street level. The strip along the tracks now has its real shape, in parts that j
 
 ---
 
+## Oak Island Railroad Crossing
+
+Bridge Street and Oak Island Road meet at the commuter rail at street level: the height map shows street and tracks both at 3.4 m, and
+the federal inventory lists it as at grade. `src/game/railCrossing.ts`.
+
+| What | Source |
+| :--- | :--- |
+| Two gates, two masts with red lights to the front and back and one pair to the side, crossbucks, "2 TRACKS", bells, stop lines, pavement markings, lane dividers, "Stop here when flashing", the warnings ahead and on the side streets with "No train horn", and a surface of asphalt and timber, 25 by 30 feet | Federal crossing inventory, crossing 053862F, public domain |
+| Stand-ins | Where each of them stands along the street, which follows the national rules for signs; the cabinet for the controls; an opening in the dividers at Hansen Terrace. No photo was used |
+
+- The inventory also confirms the three bridges by Bell Circle (053858R, 053859X, 053860S): the railroad passes under all of them.
+- Gates and lights are at rest: no trains run on this line in the game.
+- Fences that the map draws right on the commuter rail's tracks are left out all over the city.
+
+---
+
 ## Point of Pines
 
 Matched to the street photos in the city assessor database and, for the new fire station, the builder's project photo
@@ -480,7 +496,7 @@ The locked record of 154 Bradstreet Ave was opened at the owner's request on 202
 
 ## Next `unverified` Queue
 
-- **Other commuter rail crossings**: Bridge Street in Oak Island really does cross at street level, and needs its gates and lights.
+- **Streets over streets**: Lee Burbank Highway crosses Revere Beach Parkway (x -625) at street level in the game, but the height map shows a bridge. The rest of the city has not been searched for such places yet.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---
