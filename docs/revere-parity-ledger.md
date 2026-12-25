@@ -276,8 +276,7 @@ Bridge R-05-016 carries the parkway over the Blue Line and State Road. The game 
 - One spot on the map can now have two heights there. Cars, people, traffic, cameras and the GPS line keep to the level they are on
   (`getHeightNear` in `src/data/elevation.ts`); streets are drawn at theirs (`measureFor`).
 - The overhead wire and the arms on the train roofs come down to pass under the beams. Power lines along State Road stop at the bridge.
-- Not changed: the parkway still crosses Broadway at street level. See the queue below. The bridges at Shirley Avenue, Beach Street
-  and Revere Street have sections of their own.
+- The bridges at Broadway, Shirley Avenue, Beach Street and Revere Street have sections of their own.
 
 ---
 
@@ -316,6 +315,22 @@ The tracks under Revere Street are the Newburyport/Rockport line, not the Blue L
 | Stand-in | The bridge itself: the height map leaves it out and no usable street photo was found. Walls, beams, railing and fence are typical ones |
 
 - No trains run on this line in the game.
+
+---
+
+## Revere Beach Parkway over Broadway
+
+Bridge R-05-015. The game had the parkway and Broadway crossing at street level without a junction between them.
+
+| What | Source |
+| :--- | :--- |
+| The long bank the parkway climbs on both sides, up to 9.6 m, with Broadway at about 4.3 m under it | USGS 1 m lidar height map, public domain (`src/data/broadwayBridge.json`) |
+| Place, skew and width of the bridge | USGS lidar and aerial photos, public domain, and the mapped widths of the roadways |
+| Stand-in | Beams, stone walls, railing and thickness of the deck. No usable street photo was found |
+
+- The corner by the creek southwest of the bridge is left out of the finer ground (`notch`), so the shoreline stays as it was.
+- At the east end the bank eases down to the game's older, lower ground sooner than the real one does.
+- Sidewalks now run over and under all of the bridges.
 
 ---
 
@@ -442,7 +457,7 @@ Two old map labels came off at the owner's request, with `noName` in `src/data/v
 
 ## Next `unverified` Queue
 
-- **Revere Beach Parkway at Broadway**: A bridge in reality (R-05-015), a street-level crossing in the game.
+- **Other commuter rail crossings**: VFW Parkway, Lee Burbank Highway, Revere Beach Parkway (x -750) and Bridge Street cross the tracks at street level in the game. Not checked yet.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---
