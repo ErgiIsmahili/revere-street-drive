@@ -6,6 +6,7 @@ import { dollars, h, icon } from './dom';
 import type { ProfileStore } from './profile';
 import { Purse } from './purse';
 import { type Words, askWords, fareWords, offerWords, seatWords, sentence, shelf } from './shopRules';
+import { pictureWidth } from './showroom';
 
 const ICONS = {
   close: 'M6 6l12 12M18 6L6 18',
@@ -151,7 +152,7 @@ export class GaragePage {
   public open(hello: string, flat: boolean): void {
     this.cards.clear();
     for (const { id, name } of shelf(this.profile.me)) {
-      this.cards.set(id, h('button', { class: 'garage-card', data: { car: id }, aria: { label: name }, on: { click: () => this.actions.look(id) } }, thumb(id), h('span', { class: 'garage-tag' })));
+      this.cards.set(id, h('button', { class: `garage-card${CAR_SPECS[id].body.isTwoWheeler ? ' bike' : ''}`, data: { car: id }, aria: { label: name }, on: { click: () => this.actions.look(id) } }, thumb(id), h('span', { class: 'garage-tag' })));
     }
     this.strip.replaceChildren(...this.cards.values());
     this.hello.textContent = hello;
@@ -184,9 +185,7 @@ export class GaragePage {
     this.root.classList.remove('real');
     const big = thumb(car);
     if (from && !calm.matches) big.animate([{ transform: `translateX(${from * 45}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
-    // Pictures frame a car by its length, and a bike a little closer
-    const { length, isTwoWheeler } = CAR_SPECS[car].body;
-    this.picture.style.setProperty('--meters', (length * (isTwoWheeler ? 1.3 : 1.5)).toFixed(2));
+    this.picture.style.setProperty('--meters', pictureWidth(CAR_SPECS[car].body).toFixed(2));
     this.picture.replaceChildren(big);
     center(this.strip, this.cards.get(car)!, from && !calm.matches ? 'smooth' : 'instant');
     center(this.colors, this.swatches.get(paint) ?? this.swatches.get(null)!, 'instant');
@@ -248,7 +247,7 @@ export class GaragePage {
   private renderVehicle({ shown, paint }: GarageState): void {
     const mine = this.profile.owns(shown.id);
     this.name.textContent = shown.name;
-    this.name.classList.toggle('long', shown.name.length > 15);
+    this.name.style.setProperty('--letters', String(shown.name.length));
     this.price.textContent = mine ? 'Yours' : dollars(shown.price);
     this.price.classList.toggle('mine', mine);
     this.note.textContent = shown.note;

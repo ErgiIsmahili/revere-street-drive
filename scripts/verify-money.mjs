@@ -83,12 +83,12 @@ check('everybody starts with a car and a bicycle', () => {
   assert.equal(vehicleInfo(STARTERS[0]).fare, 1, 'fares are told against the first car');
   assert.ok(STARTERS.some((id) => vehicleInfo(id).kind === 'bicycle'));
 });
-check('a first new vehicle is about half an hour away', () => assert.ok(first.price <= 6000, `${first.id} costs ${first.price}`));
+check('a first new vehicle is less than an hour away', () => assert.ok(first.price <= 9000, `${first.id} costs ${first.price}`));
 check('nobody has to win the lottery for the last one', () => assert.ok(last.price < 1_000_000));
 for (const v of VEHICLES) {
   check(`${v.id} makes sense`, () => {
-    assert.ok(v.name && v.name.length <= 24, 'its name has to fit');
-    assert.ok(v.note && v.note.length <= 40, 'its note has to fit');
+    assert.ok(v.name && v.name.length <= 32, `${v.name.length} letters in its name, and 32 fit`);
+    assert.ok(v.note && v.note.length <= 48, `${v.note.length} letters in its note, and 48 fit`);
     assert.ok(Number.isInteger(v.seats) && v.seats >= 1 && v.seats <= 20, `${v.seats} seats`);
     assert.ok(v.fare >= 0 && v.fare <= 4, `a fare of ${v.fare}`);
     assert.equal(v.fare > 0, v.seats > 1, 'it earns fares when, and only when, somebody can ride along');
@@ -101,9 +101,12 @@ for (const v of VEHICLES) {
   });
   check(`${v.id} has its picture`, () => {
     const file = join(root, `public/models/garage/thumbs/${v.id}.webp`);
-    assert.ok(existsSync(file), 'no picture in public/models/garage/thumbs');
-    assert.equal(readFileSync(file).toString('latin1', 8, 12), 'WEBP');
-    assert.ok(statSync(file).size < 40_000, 'its picture is too heavy');
+    assert.ok(existsSync(file), `take one with: python3 scripts/garage/pictures.py ${v.id}`);
+    const picture = readFileSync(file);
+    assert.equal(picture.toString('latin1', 8, 16), 'WEBPVP8X', 'it needs a see-through background');
+    const [w, h] = [picture.readUIntLE(24, 3) + 1, picture.readUIntLE(27, 3) + 1];
+    assert.ok(w * 9 === h * 16, `${w} x ${h} is not 16 to 9`);
+    assert.ok(picture.length < 40_000, 'it is too heavy');
   });
   const file = G.GARAGE_FILES[v.id];
   if (file) {

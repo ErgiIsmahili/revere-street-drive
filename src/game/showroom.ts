@@ -17,7 +17,7 @@ const MIDDLE = 0.56;
 const SHARPEST = 2;
 const MOST_PIXELS = 2_600_000;
 /** Vehicles come in turned like this, which is how their small pictures show them. */
-const AS_PICTURED = Math.PI + 0.7;
+export const AS_PICTURED = Math.PI + 0.7;
 /** Radians a second. */
 const TURNING = 0.22;
 /** Seconds the turn for a new owner takes. */
@@ -29,6 +29,37 @@ export interface Stage {
   top: number;
   width: number;
   height: number;
+}
+
+/**
+ * Meters across the small picture of a vehicle (scripts/garage/pictures.py), which is shown until the model is
+ * there and has to match it. Wide enough for the height of a bicycle, too.
+ */
+export const pictureWidth = ({ length }: { length: number }): number => Math.max(3.2, length * 1.5);
+
+/** Stands the camera where the Garage looks from, with so many pixels for each meter where the vehicle stands. */
+export function lookFrom(camera: THREE.PerspectiveCamera, w: number, h: number, pixels: number): void {
+  camera.aspect = w / h;
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(h / 2 / (pixels * DISTANCE)));
+  camera.position.set(0, EYE + Math.sin(TILT) * DISTANCE, Math.cos(TILT) * DISTANCE);
+  camera.lookAt(0, EYE, 0);
+  camera.updateProjectionMatrix();
+}
+
+/** Switches the lights on, and the ones that glide over the paint, which are returned to be disposed of. */
+export function lightUp(renderer: THREE.WebGLRenderer, scene: THREE.Scene): THREE.WebGLRenderTarget {
+  const sun = new THREE.DirectionalLight(0xfff1df, 2.1);
+  sun.position.set(-3, 6, 5);
+  const back = new THREE.DirectionalLight(0xc4dbff, 1.5);
+  back.position.set(4, 4, -5);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const lamps = lampRoom();
+  const shine = pmrem.fromScene(lamps, 0.02);
+  pmrem.dispose();
+  free(lamps);
+  scene.environment = shine.texture;
+  scene.add(new THREE.HemisphereLight(0xdfe9f5, 0x20262e, 0.8), sun, back);
+  return shine;
 }
 
 /**
@@ -75,19 +106,9 @@ export class Showroom {
     this.car.group.add(this.shadow);
     this.plate = flat(new THREE.CircleGeometry(1, 96), platePicture(), 0.004);
 
-    const sun = new THREE.DirectionalLight(0xfff1df, 2.1);
-    sun.position.set(-3, 6, 5);
-    const back = new THREE.DirectionalLight(0xc4dbff, 1.5);
-    back.position.set(4, 4, -5);
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const lamps = lampRoom();
-    this.light = pmrem.fromScene(lamps, 0.02);
-    pmrem.dispose();
-    free(lamps);
-
+    this.light = lightUp(renderer, this.scene);
     this.scene.background = new THREE.Color(DARK);
-    this.scene.environment = this.light.texture;
-    this.scene.add(new THREE.HemisphereLight(0xdfe9f5, 0x20262e, 0.8), sun, back, wall(), flat(new THREE.CircleGeometry(13, 64), floorPicture(), 0), this.plate, this.car.group);
+    this.scene.add(wall(), flat(new THREE.CircleGeometry(13, 64), floorPicture(), 0), this.plate, this.car.group);
     this.clear(first);
   }
 
@@ -173,10 +194,7 @@ export class Showroom {
     if (renderer.getPixelRatio() !== this.sharpness) this.citySharpness = renderer.getPixelRatio();
     this.sharpness = Math.max(this.citySharpness, Math.min(window.devicePixelRatio || 1, SHARPEST, Math.sqrt(MOST_PIXELS / (w * h))));
     if (renderer.getPixelRatio() !== this.sharpness) renderer.setPixelRatio(this.sharpness);
-    camera.aspect = w / h;
-    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(h / 2 / (this.zoom * DISTANCE)));
-    camera.position.set(0, EYE + Math.sin(TILT) * DISTANCE, Math.cos(TILT) * DISTANCE);
-    camera.lookAt(0, EYE, 0);
+    lookFrom(camera, w, h, this.zoom);
     camera.setViewOffset(w, h, w / 2 - (stage.left + stage.width / 2), h / 2 - (stage.top + stage.height * MIDDLE), w, h);
     this.car.group.rotation.y = this.angle;
     this.plate.rotation.z = this.angle; // lies on its back
