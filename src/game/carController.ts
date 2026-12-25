@@ -131,17 +131,17 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     pipeX: 0.56,
   },
   motorcycle: {
-    name: 'Ducati Streetfighter V4',
-    bodyColor: 0xdc2626, // Rosso Corsa
+    name: 'Ducati SuperSport S',
+    bodyColor: 0xd6131b, // Ducati red
     underglowColor: 0xef4444,
-    maxSpeed: 76.5, // ~171 mph sportbike
+    maxSpeed: 76.5, // ~171 mph, a little more than the real one
     accel: 38,
     grip: 10.6,
     turnRate: 2.95,
     paintRoughness: 0.12,
-    plate: 'MOTO 1',
+    plate: 'MC 1871',
     body: CAR_BODIES.motorcycle,
-    pipeX: 0.21,
+    pipeX: 0.166,
   },
   bicycle: {
     name: 'Revere Coastal Bike',
@@ -177,6 +177,18 @@ export function carPaint(id: CarModelId, color?: number): THREE.MeshPhysicalMate
   });
 }
 
+/** Where the nitro flames of a vehicle come out, from the road under its middle (m), and how far up they point. */
+export function exhausts({ body, pipeX }: CarSpec, length = body.length): { x: number; y: number; z: number; up: number }[] {
+  if (body.pipes) return body.pipes.map(([y, z, up]) => ({ x: pipeX, y, z, up }));
+  return [-pipeX, pipeX].map((x) => ({ x, y: body.exhaustY - ROAD, z: length / 2, up: 0 }));
+}
+
+/** A nitro flame, which starts at the end of the pipe and points back. */
+export function flameShape({ isTwoWheeler }: BodyDef): THREE.BufferGeometry {
+  const [radius, length] = isTwoWheeler ? [0.045, 0.5] : [0.13, 1.05];
+  return new THREE.ConeGeometry(radius, length, 8).rotateX(Math.PI / 2).translate(0, 0, length / 2 + (isTwoWheeler ? 0 : 0.055));
+}
+
 function disposeObjectTree(root: THREE.Object3D): void {
   if (root.userData.shared) return; // other cars in the city use the same shapes
   root.traverse((obj) => {
@@ -207,6 +219,8 @@ export interface DriveInputs {
 export class CarController {
   public group = new THREE.Group();
   public bodyPivot = new THREE.Group();
+  /** The light on the road around a two-wheeler, which stays there while it leans or lifts its nose. */
+  private readonly onRoad = new THREE.Group();
 
   public x = 0;
   public y = 0;
@@ -325,7 +339,7 @@ export class CarController {
   }
 
   constructor(scene: THREE.Scene, startCar: CarModelId = DEFAULT_CAR) {
-    this.group.add(this.bodyPivot);
+    this.group.add(this.bodyPivot, this.onRoad);
     this.cabin.position.y = 0.16; // the road surface sits this far above the car's own zero
     this.bodyPivot.add(this.cabin);
 
@@ -478,10 +492,10 @@ export class CarController {
 
   /** Takes the model off, so that its file can be let go of. For the one on show in the Garage: the player's car always has one. */
   public takeOff(): void {
-    for (const part of [...this.bodyPivot.children]) {
+    for (const part of [...this.bodyPivot.children, ...this.onRoad.children]) {
       if (part === this.cabin) continue;
       disposeObjectTree(part);
-      this.bodyPivot.remove(part);
+      part.removeFromParent();
     }
     this.body = new THREE.Group();
     this.frontWheelPivots = [];
@@ -499,13 +513,7 @@ export class CarController {
     const L = d.length;
     const W = d.width;
 
-    for (const old of [...this.bodyPivot.children]) {
-      if (old === this.cabin) continue;
-      disposeObjectTree(old);
-      this.bodyPivot.remove(old);
-    }
-    this.frontWheelPivots = [];
-    this.wheelMeshes = [];
+    this.takeOff();
     this.drivetrain = null;
     this.headlightBeams = [];
     this.exhaustFlames = [];
@@ -538,13 +546,11 @@ export class CarController {
       map: createRadialGradientTexture('rgba(0,0,0,0.86)', 'rgba(0,0,0,0.48)', 'rgba(0,0,0,0)'),
       transparent: true,
       depthWrite: false,
-      vertexColors: Boolean(d.isBicycle),
+      vertexColors: Boolean(d.isTwoWheeler),
       toneMapped: false, // tone mapping grays the picture's white border into a visible rectangle
     });
     const contactShadow = new THREE.Mesh(
-      d.isBicycle
-        ? roadShade((d.wheelFracs[0] - 0.5) * L, (d.wheelFracs[1] - 0.5) * L)
-        : new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.46, d.isTwoWheeler ? L * 1.05 : L * 1.22),
+      d.isTwoWheeler ? roadShade((d.wheelFracs[0] - 0.5) * L, (d.wheelFracs[1] - 0.5) * L, !d.isBicycle) : new THREE.PlaneGeometry(W * 1.46, L * 1.22),
       contactShadowMat
     );
     contactShadow.rotation.x = -Math.PI / 2;
@@ -552,6 +558,7 @@ export class CarController {
     this.shade = contactShadow;
     this.bodyPivot.add(contactShadow);
 
+    const road = d.isTwoWheeler ? this.onRoad : this.bodyPivot;
     // Subtle night-only underglow (hidden during clear daytime!)
     if (!d.isBicycle) {
       this.underglowMesh = new THREE.Mesh(
@@ -567,7 +574,7 @@ export class CarController {
       );
       this.underglowMesh.rotation.x = -Math.PI / 2;
       this.underglowMesh.position.y = 0.17;
-      this.bodyPivot.add(this.underglowMesh);
+      road.add(this.underglowMesh);
     }
 
     // Sculpted procedural hero body (instant frame-1 display & offline fallback)
@@ -610,7 +617,7 @@ export class CarController {
       replaceStandIn(car.root);
       this.frontWheelPivots = car.frontPivots;
       this.wheelMeshes = car.wheels;
-      this.drivetrain = car.crank && car;
+      this.drivetrain = car.crank || car.stand ? car : null;
       this.glbBrakeMat = car.tail;
       this.glbHeadlightMat = car.head;
       this.siren = car.siren;
@@ -733,66 +740,6 @@ export class CarController {
           this.wheelMeshes = glbWheels;
         }
       });
-    } else if (id === 'motorcycle') {
-      const targetLen = 2.12;
-      const clearcoatVal = 0.78;
-      const clearcoatRough = 0.07;
-
-      this.modelReadyPromise = loadGarageCar(id).then((asset) => {
-        if (loadGen !== this.modelLoadGen || !asset) return;
-        const glbRoot = assetManager.cloneStatic(asset);
-
-        // Normalize dimensions, center X/Z, face -Z forward, and sit tires flush on road (y = 0.16)
-        const box = asset.bounds;
-        const size = asset.size;
-        const center = new THREE.Vector3();
-        box.getCenter(center);
-        const rawLen = Math.max(size.x, size.z);
-        const scale = rawLen > 0.001 ? targetLen / rawLen : 1.0;
-
-        // Mint.gg two-wheelers have their long axis along Z (+Z nose) -> rotate PI to face -Z forward
-        const wrapper = new THREE.Group();
-        const rotY = size.x > size.z ? Math.PI * 0.5 : Math.PI;
-        glbRoot.scale.setScalar(scale);
-        glbRoot.rotation.y = rotY;
-        glbRoot.position.set(
-          -center.x * scale * Math.cos(rotY) - center.z * scale * Math.sin(rotY),
-          -box.min.y * scale + 0.16,
-          center.x * scale * Math.sin(rotY) - center.z * scale * Math.cos(rotY)
-        );
-        wrapper.add(glbRoot);
-
-        // Upgrade embedded PBR material to gleaming clearcoat MeshPhysicalMaterial
-        glbRoot.traverse((obj) => {
-          if (!(obj as THREE.Mesh).isMesh) return;
-          const mesh = obj as THREE.Mesh;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          const raw = mesh.material as THREE.MeshStandardMaterial | undefined;
-          if (raw && raw.isMeshStandardMaterial) {
-            mesh.material = new THREE.MeshPhysicalMaterial({
-              map: raw.map ?? null,
-              normalMap: raw.normalMap ?? null,
-              normalScale: raw.normalScale ? raw.normalScale.clone() : new THREE.Vector2(1, 1),
-              roughnessMap: raw.roughnessMap ?? null,
-              metalnessMap: raw.metalnessMap ?? null,
-              aoMap: raw.aoMap ?? null,
-              aoMapIntensity: raw.aoMapIntensity ?? 1.0,
-              color: 0xffffff,
-              roughness: raw.roughness ?? 0.5,
-              metalness: raw.metalness ?? 0.4,
-              clearcoat: clearcoatVal,
-              clearcoatRoughness: clearcoatRough,
-              envMapIntensity: 1.55,
-            });
-          }
-        });
-
-        replaceStandIn(wrapper);
-        // Clear procedural wheel references since the realistic GLB is a unified PBR mesh
-        this.frontWheelPivots = [];
-        this.wheelMeshes = [];
-      });
     } else {
       this.modelReadyPromise = Promise.resolve();
     }
@@ -803,11 +750,10 @@ export class CarController {
       this.bodyPivot.add(this.sirenLight);
     }
 
-    // Twin nitro exhaust flames aligned to each model's sculpted chrome sport exhaust tips (skipped on bicycle!)
+    // Nitro flames, one out of each exhaust pipe (skipped on bicycle!)
     if (!d.isBicycle) {
-      const flameGeom = new THREE.ConeGeometry(d.isTwoWheeler ? 0.065 : 0.13, d.isTwoWheeler ? 0.62 : 1.05, 8);
-      flameGeom.rotateX(Math.PI / 2);
-      for (const sx of [-spec.pipeX, spec.pipeX]) {
+      const flameGeom = flameShape(d);
+      for (const { x, y, z, up } of exhausts(spec)) {
         const flame = new THREE.Mesh(
           flameGeom,
           new THREE.MeshBasicMaterial({
@@ -818,7 +764,8 @@ export class CarController {
             depthWrite: false,
           })
         );
-        flame.position.set(sx, built.exhaustY + (d.isTwoWheeler ? 0.12 : 0), built.rearZ + (d.isTwoWheeler ? 0.18 : 0.58));
+        flame.position.set(x, y + ROAD, z);
+        flame.rotation.x = -up;
         flame.visible = false;
         this.bodyPivot.add(flame);
         this.exhaustFlames.push(flame);
@@ -831,7 +778,7 @@ export class CarController {
       'rgba(255,232,175,0.22)',
       'rgba(255,220,150,0)'
     );
-    for (const side of d.isBicycle ? [0] : [-1, 1]) {
+    for (const side of d.isTwoWheeler ? [0] : [-1, 1]) {
       const beam = new THREE.Mesh(
         new THREE.PlaneGeometry(4.6, 20),
         new THREE.MeshBasicMaterial({
@@ -845,7 +792,7 @@ export class CarController {
       );
       beam.rotation.x = -Math.PI / 2;
       beam.position.set(side * 0.75, 0.21, built.frontZ - 9.8);
-      this.bodyPivot.add(beam);
+      road.add(beam);
       this.headlightBeams.push(beam);
     }
     this.carHeadLight.position.set(0, built.headY + 0.32, built.frontZ - 0.1);

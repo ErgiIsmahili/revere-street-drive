@@ -44,14 +44,16 @@ export function cadence(speed: number): number {
 }
 
 /**
- * The soft shade on the road under a bicycle: dark where each tire stands, and faint under the rest. Lies flat,
- * for a material with a round picture that fades out, and `vertexColors`.
+ * The soft shade on the road under a two-wheeler: dark where each tire stands, and faint under the rest. `heavy` is
+ * for motorcycles, which let less light through. Lies flat, for a material with a round picture that fades out, and
+ * `vertexColors`.
  */
-export function roadShade(frontZ: number, rearZ: number): THREE.BufferGeometry {
+export function roadShade(frontZ: number, rearZ: number, heavy = false): THREE.BufferGeometry {
+  const [width, dark, tire] = heavy ? [0.8, 0.8, 0.26] : [0.62, 0.42, 0.15];
   const spots: [z: number, width: number, length: number, dark: number][] = [
-    [(frontZ + rearZ) / 2, 0.62, 2.0, 0.42],
-    [frontZ, 0.15, 0.44, 1],
-    [rearZ, 0.15, 0.44, 1],
+    [(frontZ + rearZ) / 2, width, 2.0, dark],
+    [frontZ, tire, 0.44, 1],
+    [rearZ, tire, 0.44, 1],
   ];
   const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
   const geometry = new THREE.BufferGeometry();

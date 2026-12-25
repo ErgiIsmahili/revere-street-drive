@@ -109,7 +109,7 @@ export function compact({ index, ...lists }) {
 const FLOATS = { FLOAT: 5126, USHORT: 5123, SHORT: 5122, UBYTE: 5121 };
 
 /**
- * Writes a GLB with meshopt compression. `nodes` is a tree of { name, position, rotation, children, meshes }, a
+ * Writes a GLB with meshopt compression. `nodes` is a tree of { name, position, rotation, extras, children, meshes }, a
  * mesh is { material, index, position, normal, uv, shade } with `shade` from 0 to 1 per point, and `materials`
  * and `images` ({ bytes, type }) are as in glTF.
  */
@@ -206,8 +206,8 @@ export function writeGLB(file, { nodes, materials, textures, images, samplers, c
     json.nodes.push({ mesh: json.meshes.length - 1, translation: base.map((v) => v * step), scale: [step, step, step] });
     return json.nodes.length - 1;
   };
-  const addNode = ({ name, position, rotation, children = [], meshes = [] }) => {
-    const node = { name };
+  const addNode = ({ name, position, rotation, extras, children = [], meshes = [] }) => {
+    const node = { name, extras };
     if (position) node.translation = position;
     if (rotation) node.rotation = rotation;
     const below = [...meshes.map(addMesh), ...children.map(addNode)];

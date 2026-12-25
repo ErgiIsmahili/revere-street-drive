@@ -184,7 +184,7 @@ export function packShapes(root: THREE.Object3D): void {
 }
 
 /** Cars from the garage, whose pictures are small and which the player is waiting for, and movements, which have none. */
-const LIGHTWEIGHT = /models\/(garage\/|ferrari|motorcycle|anims\/)/;
+const LIGHTWEIGHT = /models\/(garage\/|ferrari|anims\/)/;
 
 /** Models the player is waiting for. They go ahead of all others on a phone, and load in light mode too. */
 const wanted = new Set<string>();
