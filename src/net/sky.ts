@@ -7,13 +7,16 @@ export const WEATHERS = ['clear', 'mist', 'rain'] as const;
 
 export interface RoomSky {
   time: (typeof TIMES)[number];
+  /** The hour on the clock, 0 to 24, or null for the usual look of that time of day. */
+  hour: number | null;
   weather: (typeof WEATHERS)[number];
 }
 
 /** The sky in a message or a save, or null when it is not one. */
 export function readSky(from: unknown): RoomSky | null {
-  const { time, weather } = (from ?? {}) as Partial<RoomSky>;
-  return TIMES.includes(time!) && WEATHERS.includes(weather!) ? { time: time!, weather: weather! } : null;
+  const { time, hour, weather } = (from ?? {}) as Partial<RoomSky>;
+  if (!TIMES.includes(time!) || !WEATHERS.includes(weather!)) return null;
+  return { time: time!, hour: typeof hour === 'number' && hour >= 0 && hour < 24 ? hour : null, weather: weather! };
 }
 
 /**

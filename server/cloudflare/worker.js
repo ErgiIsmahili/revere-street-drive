@@ -1,4 +1,4 @@
-// Room server 47d925a512d4
+// Room server bbe7e03e8991
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject } from "cloudflare:workers";
@@ -460,8 +460,9 @@ var matchReferee = () => ({ part: "match", hear: () => {
 var TIMES = ["day", "golden", "night"];
 var WEATHERS = ["clear", "mist", "rain"];
 function readSky(from) {
-  const { time, weather } = from ?? {};
-  return TIMES.includes(time) && WEATHERS.includes(weather) ? { time, weather } : null;
+  const { time, hour, weather } = from ?? {};
+  if (!TIMES.includes(time) || !WEATHERS.includes(weather)) return null;
+  return { time, hour: typeof hour === "number" && hour >= 0 && hour < 24 ? hour : null, weather };
 }
 var skyKeeper = (room) => {
   let sky = null;
@@ -487,7 +488,7 @@ var skyKeeper = (room) => {
 var ROOM_PARTS = [matchReferee, skyKeeper, emoteRelay];
 
 // server/frontPage.ts
-var VERSION = "47d925a512d4";
+var VERSION = "bbe7e03e8991";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(

@@ -1,7 +1,7 @@
 /*
  * The loading screen: the map of Revere lights up, the camera drops onto Shawmut Street, and the
  * street builds itself while the real loading finishes. There is a day, a sunset and a night version,
- * picked by where the sun is over Revere right now. The game then starts at that time of day.
+ * picked by where the sun is over Revere right now, or by what the player set the clock to. The game then starts at that time of day.
  *
  * Building the city keeps the page too busy to animate anything, so nothing that moves here depends on
  * it. The film is one clip, and the percent, the bar and the sweep are handed to the browser as finished
@@ -61,7 +61,7 @@
   const testing = ['1', 'true'].includes(params.get('bench'));
   const times = { __proto__: null, day: 'day', sunset: 'golden', sunrise: 'golden', golden: 'golden', night: 'night' };
   const asked = times[params.get('time') || ''];
-  /** What the player last chose themselves (see src/game/intro.ts), for as long as it feels like the same day. */
+  /** What the player last chose themselves (see src/game/timeControl.ts), for as long as it feels like the same day. */
   const chosen = read('revere_time');
   const kept = chosen && Date.now() - chosen.at < 12 * 36e5 && times[chosen.time];
   const timeOfDay = asked || (testing ? 'day' : kept || sunOverRevere(new Date()));

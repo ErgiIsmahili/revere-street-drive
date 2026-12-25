@@ -116,7 +116,7 @@ export class StreetMap {
    */
   cutCrossings(roads) {
     const cells = new Map();
-    const segments = roads.flatMap((r, road) => r.p.slice(1).map((b, i) => ({ road, i, a: r.p[i], b, upper: this.G.isUpperRoad(r) })));
+    const segments = roads.flatMap((r, road) => r.p.slice(1).map((b, i) => ({ road, i, a: r.p[i], b })));
     segments.forEach((s) => {
       for (let x = Math.floor(Math.min(s.a[0], s.b[0]) / 50); x <= Math.floor(Math.max(s.a[0], s.b[0]) / 50); x++)
         for (let z = Math.floor(Math.min(s.a[1], s.b[1]) / 50); z <= Math.floor(Math.max(s.a[1], s.b[1]) / 50); z++) (cells.get(`${x},${z}`) ?? cells.set(`${x},${z}`, []).get(`${x},${z}`)).push(s);
@@ -129,7 +129,7 @@ export class StreetMap {
       if (d1 * d2 >= 0 || d3 * d4 >= 0 || [s.a, s.b].some((p) => [o.a, o.b].some((q) => pointKey(p) === pointKey(q)))) continue;
       const t = d3 / (d3 - d4);
       const p = [s.a[0] + (s.b[0] - s.a[0]) * t, s.a[1] + (s.b[1] - s.a[1]) * t].map((v) => Math.round(v * 10) / 10);
-      if (s.upper !== o.upper && this.G.onDeck(...p)) continue;
+      if (this.G.onDeck(...p) && this.G.isUpperRoad(roads[s.road], ...p) !== this.G.isUpperRoad(roads[o.road], ...p)) continue;
       const [paceS, paceO] = [s, o].map((e) => this.G.layWay(0, roads[e.road], e.road, 0, 1).speed);
       const [slow, fast] = paceS < paceO || (paceS === paceO && roads[s.road].t > roads[o.road].t) ? [s, o] : [o, s];
       cuts.set(`${slow.road}:${pointKey(p)}`, { road: slow.road, after: slow.i, p, over: roads[fast.road] });
@@ -358,7 +358,7 @@ export class StreetMap {
       const [cx, cz] = [Math.floor(track.pts[((a + b) >> 1) * 2] / 9), Math.floor(track.pts[((a + b) >> 1) * 2 + 1] / 9)];
       for (let x = cx - 1; x <= cx + 1; x++) for (let z = cz - 1; z <= cz + 1; z++) {
         for (const o of this.cells.get(x * 65536 + z) ?? []) {
-          if (!near(pts, o.pts) || (o.upper !== track.upper && this.G.onDeck(pts[0], pts[1]))) continue;
+          if (!near(pts, o.pts) || (this.G.onDeck(pts[0], pts[1]) && this.G.isUpper(o.track, pts[0], pts[1]) !== this.G.isUpper(track, pts[0], pts[1]))) continue;
           found.push(o.id);
           this.clashes[o.id].push(id);
         }
@@ -366,7 +366,7 @@ export class StreetMap {
       this.clashes.push(found);
       const key = cx * 65536 + cz;
       if (!this.cells.has(key)) this.cells.set(key, []);
-      this.cells.get(key).push({ id, pts, upper: track.upper });
+      this.cells.get(key).push({ id, pts, track });
     }
   }
 }

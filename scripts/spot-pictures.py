@@ -4,8 +4,8 @@ Takes pictures of any spot in the built game and writes them into the log, for p
 
     python3 scripts/spot-pictures.py "lincoln-yard -1300 300 1.2" "from-above -1300 300 0 60 -1.2"
 
-Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [day|golden|night]. Yaw 0 looks
-north, 1.57 east. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
+Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [day|golden|night|16:30] [low|high]. Yaw 0 looks
+north, 1.57 east. A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
 [spots] in the message. Pictures come out of the log with scripts/read-pictures.py.
 """
 
@@ -42,10 +42,19 @@ def main() -> None:
         wait_ready(page)
         page.evaluate("() => { __revereBench.setHudVisible(false); __revereBench.setTimeOfDay('day'); }")
         page.wait_for_timeout(5_000)
+        shown = "medium"
         for name, x, z, yaw, *rest in todo:
-            when = next((r for r in rest if r in ("day", "golden", "night")), "day")
-            y, pitch, fov = ([float(r) for r in rest if r != when] + [2.4, -0.05, 60][len([r for r in rest if r != when]):])[:3]
-            page.evaluate("t => __revereBench.setTimeOfDay(t)", when)
+            when = next((r for r in rest if r in ("day", "golden", "night") or ":" in r), "day")
+            graphics = next((r for r in rest if r in ("low", "high")), "medium")
+            numbers = [float(r) for r in rest if r not in (when, graphics)]
+            y, pitch, fov = (numbers + [2.4, -0.05, 60][len(numbers):])[:3]
+            if graphics != shown:
+                page.evaluate("q => __revereBench.setQuality(q)", graphics)
+                shown = graphics
+            if ":" in when:
+                page.evaluate("h => __revereBench.setClock(h)", int(when.split(":")[0]) + int(when.split(":")[1]) / 60)
+            else:
+                page.evaluate("t => __revereBench.setTimeOfDay(t)", when)
             pose = {"x": float(x), "y": y, "z": float(z), "yaw": float(yaw), "pitch": pitch, "fov": fov}
             page.evaluate("p => __revereBench.setCameraPose(p)", pose)
             frames(page, 6)

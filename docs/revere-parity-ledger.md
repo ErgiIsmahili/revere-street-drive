@@ -346,8 +346,63 @@ street level. The strip along the tracks now has its real shape, in parts that j
 | :--- | :--- | :--- |
 | `parkwayRail.json` | Revere Beach Parkway, 10.6 m up, with the tracks at 4 m, the banks of the ramps to Bell Circle, and Winthrop Avenue's end | USGS 1 m lidar height map, public domain |
 | `burbankRail.json` | Lee Burbank Highway, climbing from 11.5 m to 14.5 m, over the tracks at 4.9 m and the ramp to Bell Circle beside them; the forked banks of the ramps | The same height map |
+| `vfwRail.json` | VFW Parkway, 11.9 m up, with the tracks at 5.1 m in a cut that runs on to the north; Bell Circle, and the end of Shirley Avenue | The same height map |
+| `burbankParkway.json` | Lee Burbank Highway over Revere Beach Parkway, coming down from 15 m on the hill to 11 m, with the parkway at 6 m under it, and the ramp that loops under it | The same height map |
 | | Place, skew, length and width of the bridges | The same map and USGS aerial photos, and the mapped widths of the roadways |
 | | Stand-ins | Beams, piers, stone walls, railings and wire fence. No street photo was used |
+
+- Around the edges the ground eases over about 30 m to the coarse height map that the rest of the city uses.
+
+## Bridges of Route 1
+
+The Northeast Expressway crossed the city's streets at street level in the game. These parts give the highway its bank and its
+bridges, with the same `makeStrip` as the bridges by Bell Circle. North Shore Road at Gibson Park is built the same way.
+
+Every spot where two streets cross on the map without a junction was checked against the height map. No street bridge over another
+street is left at street level.
+
+| Part | What | Source |
+| :--- | :--- | :--- |
+| `maldenBridge.json` | Route 1, 11.3 m up, over Malden Street at 6.1 m | USGS 1 m lidar height map, public domain |
+| `sargentBridge.json` | Route 1, climbing from 12.3 m to 13 m, over Sargent Street at 7.1 m, with the bank of the ramp beside it | The same height map |
+| `hySilBridge.json` | Route 1, coming down the hill from 14.4 m to 13 m, over Hy-Sil Avenue at 7.2 m | The same height map |
+| `mountainBridge.json` | Mountain Avenue, climbing from 26 m to 29 m, over Route 1 at 20.5 m in its cut | The same height map |
+| `parkBridge.json` | Park Avenue, climbing from 30 m to 33 m, over Route 1 at 24.3 m, and the cut between the two streets | The same height map |
+| `route16Bridge.json` | Route 1, 10.2 to 10.5 m up, over Revere Beach Parkway at 4 m, and the two ramps that loop up to it around their hollows | The same height map |
+| `salemBridge.json` | Route 1, 8.2 to 8.6 m up, over Salem Street at 2.8 m, with the banks of its ramps | The same height map |
+| `copelandSouth.json`, `copelandNorth.json` | Route 1, 9 to 10.7 m up, twice over Copeland Circle at 3.7 to 4.5 m; the long bridge in the north also spans the hollow and the bank of a ramp that no street uses | The same height map |
+| `gibsonBridge.json` | North Shore Road, 8.8 to 9.6 m up, over Gibson Park Drive at 2.7 m, and the ramp that loops up to it | The same height map |
+| | Place, skew, length and width of the bridges | The same map, and the mapped widths of the roadways |
+| | Stand-ins | Beams, piers, concrete walls, railings, and the wire fences on Mountain Avenue and Park Avenue. No street photo was used |
+
+---
+
+## Harry Della Russo Stadium's Block
+
+The stadium stood on one level rectangle that reached into the streets around it. A corner of it was cut off straight across Park
+Avenue, which left a step of 2.2 m there and a steep dip on Allston Street. Now `stadiumGround.json` gives the block its real ground
+(USGS 1 m lidar height map, public domain): the field at 4.2 m in its hollow, the tennis and basketball courts beside it at 5.7 m, Park
+Avenue climbing from 4.7 m to 6.5 m and Allston Street falling from 7.6 m to 5.7 m past it. It is laid out with `makeStrip`, without bridges.
+
+- The banks between the streets and the track are evened out over about 5 m. The survey shows a sharper edge there, which may be a wall.
+- Under the apartment building at the corner the survey has no real ground; it stands at the height of the street.
+- The same cut-off corner left small steps at about ten other courts and fields. The level pads now fade out all the way round.
+
+---
+
+## Oak Island Railroad Crossing
+
+Bridge Street and Oak Island Road meet at the commuter rail at street level: the height map shows street and tracks both at 3.4 m, and
+the federal inventory lists it as at grade. `src/game/railCrossing.ts`.
+
+| What | Source |
+| :--- | :--- |
+| Two gates, two masts with red lights to the front and back and one pair to the side, crossbucks, "2 TRACKS", bells, stop lines, pavement markings, lane dividers, "Stop here when flashing", the warnings ahead and on the side streets with "No train horn", and a surface of asphalt and timber, 25 by 30 feet | Federal crossing inventory, crossing 053862F, public domain |
+| Stand-ins | Where each of them stands along the street, which follows the national rules for signs; the cabinet for the controls; an opening in the dividers at Hansen Terrace. No photo was used |
+
+- The inventory also confirms the three bridges by Bell Circle (053858R, 053859X, 053860S): the railroad passes under all of them.
+- Gates and lights are at rest: no trains run on this line in the game.
+- Fences that the map draws right on the commuter rail's tracks are left out all over the city.
 
 ---
 
@@ -477,7 +532,6 @@ The locked record of 154 Bradstreet Ave was opened at the owner's request on 202
 
 ## Next `unverified` Queue
 
-- **Other commuter rail crossings**: VFW Parkway goes over the tracks on a bridge, but crosses them at street level in the game. Bridge Street in Oak Island really does cross at street level, and needs its gates and lights.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---

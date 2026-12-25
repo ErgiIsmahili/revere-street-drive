@@ -70,6 +70,7 @@
           <span class="dot">•</span>
           <span id="district-name">Revere Beach Promenade</span>
         </div>
+        <button id="btn-clock" class="clock-pill" type="button" title="Set the time of day (T)" aria-label="Set the time of day" aria-controls="time-panel"><span id="clock-icon" aria-hidden="true">☀️</span><span id="clock-now" class="tabular">12:00 PM</span></button>
       </div>
 
       <div class="mode-controls">
@@ -208,6 +209,23 @@
       <div id="travel-list" class="travel-list"></div>
     </aside>
 
+    <!-- Time of Day Popover, behind the clock at the top -->
+    <aside id="time-panel" class="popover-panel time-panel hidden" aria-label="Time of day">
+      <div class="popover-header">
+        <span>Time of Day</span>
+        <button class="close-btn" data-close="time-panel" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="time-read"><strong id="time-now" class="tabular">12:00 PM</strong><span id="time-note">Real time in Revere</span></div>
+      <input id="time-slider" class="time-slider" type="range" min="0" max="1435" step="5" aria-label="Time of day" />
+      <div class="time-sun"><span id="time-rise"></span><span id="time-set"></span></div>
+      <div id="time-picker" class="chip-grid time-chips">
+        <button class="chip-btn" data-time="auto" type="button">Auto</button>
+        <button class="chip-btn" data-time="day" type="button">Day</button>
+        <button class="chip-btn" data-time="golden" type="button">Sunset</button>
+        <button class="chip-btn" data-time="night" type="button">Night</button>
+      </div>
+    </aside>
+
     <!-- Settings: an app on the phone, where src/game/settingsPage.ts puts these. The Garage is in src/game/garageMenu.ts -->
     <div id="settings" class="settings hidden">
       <h3>Driving</h3>
@@ -246,20 +264,13 @@
 
       <h3>Sky</h3>
       <div class="set">
-        <span class="set-name">Time of day <kbd>T</kbd></span>
-        <div id="time-picker" class="set-choice three">
-          <button class="chip-btn active" data-time="day" type="button">Day</button>
-          <button class="chip-btn" data-time="golden" type="button">Sunset</button>
-          <button class="chip-btn" data-time="night" type="button">Night</button>
-        </div>
-      </div>
-      <div class="set">
         <span class="set-name">Weather</span>
         <div id="weather-picker" class="set-choice three">
           <button class="chip-btn active" data-weather="clear" type="button">Clear</button>
           <button class="chip-btn" data-weather="mist" type="button">Mist</button>
           <button class="chip-btn" data-weather="rain" type="button">Rain</button>
         </div>
+        <p>The clock at the top sets the time of day.</p>
       </div>
 
       <h3>Graphics</h3>

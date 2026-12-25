@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildGarfieldField, onGarfieldField } from './garfieldField';
-import { getTerrainHeight, registerLevelTerracePad } from '../data/elevation';
+import { getTerrainHeight, onLevelGround, registerLevelTerracePad } from '../data/elevation';
 import { isInsidePlayground } from './playgrounds';
 
 export interface BasketballHoop {
@@ -1184,7 +1184,7 @@ export function buildRevereParksAndCourts(
     const halfL = slabL * 0.5 + 3.0;
     const halfW = slabW * 0.5 + 3.0;
     let tennisY = getTerrainHeight(tc.x, tc.z);
-    for (const sl of [-1, 0, 1]) {
+    for (const sl of onLevelGround(tc.x, tc.z) ? [] : [-1, 0, 1]) {
       for (const sw of [-1, 0, 1]) {
         const lx = sl * halfL;
         const lz = sw * halfW;

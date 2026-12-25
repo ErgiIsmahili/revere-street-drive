@@ -22,9 +22,10 @@ A 100% free, zero-API-call 3D coastal driving game set in **Revere, Massachusett
 - **GPS:** tap the small map (or press `N`), search for a place, a street or a corner such as "Broadway and Revere" (or tap the map), and press Start, or use Drive in the Jump list. A blue line shows the way on the road and the small map, the banner shows the next turn, and a wrong turn finds a new way. **Autopilot** (the button at the bottom, or `P`) drives there itself: it keeps to its lane, waits at red lights, stops at stop signs, keeps its distance and parks at the end. Steer or brake to take over, hold the gas to hurry. With the GPS on, holding the wheel toward the turn it asks for takes exactly that street. Directions are in `src/game/gpsGuide.ts`.
 
 - **Friends:** open the phone (the button at the bottom, or `Tab`), then **Friends**. Start a room and share the link, or type a friend's code. Up to six drive around the same Revere, each on their own. The speech bubble (or `B`) says something quick. Rooms need a small free server: [`server/README.md`](server/README.md) has the button that sets it up, and how it all works.
+- **Time of day:** the clock at the top shows it. Auto follows the real sun over Revere. Drag the slider to any time, or pick Day, Sunset or Night (`T` goes through them). A choice lasts 12 hours on that device. The sky is in `src/game/atmosphere.ts`, the light of the street lamps in `src/game/lampLight.ts`.
 
 ## Checks
-GitHub runs these on every push (`.github/workflows/checks.yml`):
+GitHub runs these on every push (`.github/workflows/checks.yml`). The desktop and the phone are played at the same time, each in a job of its own:
 - `npx tsc --noEmit`, `npm run verify:city`, `npm run verify:driving`, `npm run verify:streets` and the build.
 - `npm run verify:streets`: every street joins the ones it touches, and there is a way from anywhere to anywhere. Add `--list` to see the exceptions.
 - `npm run verify:houses`: draws all 11,800 or so buildings with the game's own code and fails if a wall, porch, stair, fence or roof edge of any of them is in the street. Add `--list` to see the ones closest to it. After changing a street or how houses are drawn, run `npm run fit:houses` first: it works out again how each building near a street fits (`src/data/streetRoom.json`).
@@ -35,7 +36,8 @@ GitHub runs these on every push (`.github/workflows/checks.yml`):
 - `npm run verify:rooms`: friends in a room, on phones that lose their connection, change networks, sleep or reload, against the room server itself. It measures how smoothly friends move, and how many messages an hour of play takes. After changing `src/net/` or `server/`, run `npm run build:rooms` first. Add `-- --luck=1` (2, 3 ...) to try it with other lines, drives and people.
 - `npm run verify:hoops`: hundreds of games of basketball between two phones, on good lines, bad ones and through tunnels. Both have to agree on the ball, the score and the winner every time. Then somebody at the controls plays whole games against a friend and against the bot, who should lose about half of them.
 - `npm run verify:friends`: who gets which seat when friends ride along, the light copies of cars that friends are drawn with (`src/game/simplify.ts`), name tags, and nonsense from other devices.
-- `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the Garage, the race, the train, night) and fails on any script or shader error. A second job does the same in Safari's engine, which every browser on an iPhone uses.
+- `npm run verify:sky`: the sky at every minute of the clock. The sun has to rise and set when it does in Revere, and the light may not jump while the clock is dragged.
+- `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the Garage, the race, the train, night) and fails on any script or shader error. Another job does the same in Safari's engine, which every browser on an iPhone uses.
 
 Slower ones run when the commit message asks:
 - `[compare]`: pictures of 16 spots (desktop on High, phone on Low) against the version of `main` the branch started from. Use it to show that a cleanup or speed-up did not change the look.

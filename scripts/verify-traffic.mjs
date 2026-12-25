@@ -43,7 +43,9 @@ const signals = lightsAndSigns(G);
     // The line that cars wait at has to be where the game paints it, and of the same kind
     G.pointAt(leg, leg.hop.gate + NOSE, 0, p);
     G.pointAt(leg, leg.hop.gate + NOSE - 1, 0, q);
-    const line = signals.lines.find((l) => Math.hypot(l.x - p.x, l.z - p.z) < 9 && l.dirX * (p.x - q.x) + l.dirZ * (p.z - q.z) > 0.6 && (l.kind === 'signal' ? `light${l.phase}` : 'sign') === stop);
+    const facing = (l) => l.dirX * (p.x - q.x) + l.dirZ * (p.z - q.z);
+    const close = signals.lines.filter((l) => Math.hypot(l.x - p.x, l.z - p.z) < 9 && facing(l) > 0.6 && (l.kind === 'signal' ? `light${l.phase}` : 'sign') === stop);
+    const line = close.sort((a, b) => facing(b) - facing(a))[0];
     const away = line ? (line.x - p.x) * line.dirX + (line.z - p.z) * line.dirZ : 9;
     if (away < 0.2 || away > 2) lines.push(`${leg.way.road.n} ${at(p)}`);
     if (stop === 'sign') continue;

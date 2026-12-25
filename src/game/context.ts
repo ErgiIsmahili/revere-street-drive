@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { RoomClient } from '../net/room';
+import type { RoomSky } from '../net/sky';
 import type { DrivingAudio } from './audio';
 import type { CarController } from './carController';
 import type { CityWorld, TimeOfDay } from './cityBuilder';
@@ -35,10 +36,12 @@ export interface Focus {
 /** The time of day and the weather. Everyone in a room has the same. */
 export interface Sky {
   readonly time: TimeOfDay;
+  /** The hour on the clock when somebody set it, or null for one of the three looks made by hand. */
+  readonly hour: number | null;
   readonly weather: WeatherMode;
-  set(sky: { time?: TimeOfDay; weather?: WeatherMode }): void;
+  set(sky: RoomSky): void;
   /** Hears about changes the player made, not those made with set(). */
-  onPick(hear: (sky: { time: TimeOfDay; weather: WeatherMode }) => void): void;
+  onPick(hear: (sky: RoomSky) => void): void;
 }
 
 /** What the parts of the game share. main.ts puts it together. */

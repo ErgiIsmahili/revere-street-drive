@@ -2,6 +2,7 @@ import { getDeckHeight, getTerrainHeight } from '../data/elevation';
 import { type Leg, type Round, type Spot, type TrafficPlan, chance, pointAt, whereIs } from './trafficPlan';
 import { LIGHTS, sinceGreen } from './lightCycle';
 import { NOSE } from './trafficTimes';
+import { type Track, isUpper } from './trafficTracks';
 
 /**
  * The cars around the player. As long as nothing is in its way, a car is exactly where the plan (trafficPlan.ts) has
@@ -114,6 +115,8 @@ const FADE = 24;
 
 const STEP = 1.5;
 const FAR = 40;
+/** Cars this close may be about to come together (m). */
+const BESIDE = 16;
 
 /** Whether the player could see a car at a place right now. */
 export type Sees = (x: number, y: number, z: number) => boolean;
@@ -327,6 +330,35 @@ export class TrafficFlow {
     const cars = c.bold > 0 ? NOBODY : all ? this.cars : this.lateOnes;
     for (let i = 0; i < this.strangers.length; i++) this.inTheWay(c, this.strangers[i], this.strangers[i].speed, reach, true);
     for (let i = 0; i < cars.length; i++) if (cars[i] !== c) this.inTheWay(c, cars[i], cars[i].v, reach, false);
+    if (c.late) for (let i = 0; i < cars.length; i++) if (cars[i] !== c && isNear(cars[i], c, BESIDE)) this.fallIn(c, cars[i]);
+  }
+
+  /**
+   * Two cars side by side whose lanes come together or swap places further on: whoever has less far to go there is
+   * first, and the other falls in behind.
+   */
+  private fallIn(c: TrafficCar, o: TrafficCar): void {
+    if (this.what === o || o.fx * c.fx + o.fz * c.fz < 0.7 || Math.abs(o.y - c.y) > 3) return;
+    if (o.leg.way === c.leg.way && o.leg.inLane === c.leg.inLane) return;
+    const { px, pz, q } = this;
+    const n = Math.min(this.points, Math.floor(BESIDE / STEP));
+    let [mine, theirs] = [n, n];
+    for (let k = 0; k < n && mine === n; k++) {
+      pointAt(o.leg, o.s + k * STEP, 0, q);
+      for (let i = 0; i < n; i++) {
+        if (Math.abs(px[i] - q.x) + Math.abs(pz[i] - q.z) > 3 || Math.hypot(px[i] - q.x, pz[i] - q.z) > c.wide + o.wide) continue;
+        [mine, theirs] = [i, k];
+        break;
+      }
+    }
+    if (mine === n) return;
+    const ahead = NOSE + (mine - theirs) * STEP;
+    if (ahead < 0 || (ahead < 0.8 && c.round.id < o.round.id)) return;
+    const room = Math.max(0.05, ahead - NOSE - o.long);
+    if (room >= this.room) return;
+    this.room = room;
+    this.lead = o.v;
+    this.what = o;
   }
 
   private inTheWay(c: TrafficCar, o: Someone | TrafficCar, speed: number, reach: number, stranger: boolean): void {
@@ -401,10 +433,19 @@ export class TrafficFlow {
     // A little more room behind a player, to be able to drive around
     if (this.what && !('round' in this.what)) room -= 0.6;
     c.blocker = blocked ? this.what : null;
-    const toGate = c.leg.hop.gate - c.s;
-    let waits = false;
-    if (toGate > -0.5 && c.leave !== c.leg && this.hasToWait(c, toGate, dt)) {
-      waits = true;
+    let toGate = c.leg.hop.gate - c.s;
+    let waits = toGate > -0.5 && c.leave !== c.leg && this.hasToWait(c, c.leg, toGate, dt);
+    if (!waits && toGate < 1) {
+      // Some corners are so close together that the next one has to be watched already
+      const { next } = c.leg;
+      next.lay();
+      const further = c.leg.len - c.s + next.hop.gate;
+      if (further < 12 + c.v && next.way.stop !== 'none' && this.hasToWait(c, next, further, dt)) {
+        waits = true;
+        toGate = further;
+      }
+    }
+    if (waits) {
       if (toGate + GAP < room) {
         room = Math.max(0.05, toGate + GAP);
         lead = 0;
@@ -519,9 +560,8 @@ export class TrafficFlow {
     c.shaken = 1.2;
   }
 
-  /** Whether a late car has to stop at the corner ahead, `toGate` meters away. */
-  private hasToWait(c: TrafficCar, toGate: number, dt: number): boolean {
-    const { leg } = c;
+  /** Whether a late car has to stop at the end of a street, `toGate` meters ahead. */
+  private hasToWait(c: TrafficCar, leg: Leg, toGate: number, dt: number): boolean {
     const { stop } = leg.way;
     // Too close to stop for something that changed just now
     const stops = (c.v * c.v) / (2 * 4.5) < toGate + 0.6;
@@ -535,6 +575,7 @@ export class TrafficFlow {
       }
       if (c.stoodAt !== leg || c.stood < LOOK) return true;
     } else if (!leg.hop.corner) return false;
+    if (leg !== c.leg) return false; // who comes there is for later
     if (toGate > 14 && toGate > (c.v * c.v) / 5 + 3) return false; // not there yet
     c.asked -= dt;
     if (c.asked <= 0) {
@@ -607,11 +648,11 @@ export class TrafficFlow {
     c.driven += c.v * dt;
     c.dip += (Math.max(-0.014, Math.min(0.022, c.gas * -0.0055)) - c.dip) * Math.min(1, dt * 5);
     c.currentSpeed = c.v;
-    const upper = c.s < c.leg.lane.len ? c.leg.lane.upper : c.leg.corner.upper;
-    const rear = heightAt(p.x, p.z, upper);
-    const front = heightAt(q.x, q.z, upper);
-    const right = heightAt(c.x - c.fz * 0.8, c.z + c.fx * 0.8, upper);
-    const left = heightAt(c.x + c.fz * 0.8, c.z - c.fx * 0.8, upper);
+    const track = c.s < c.leg.lane.len ? c.leg.lane : c.leg.corner;
+    const rear = heightAt(p.x, p.z, track);
+    const front = heightAt(q.x, q.z, track);
+    const right = heightAt(c.x - c.fz * 0.8, c.z + c.fx * 0.8, track);
+    const left = heightAt(c.x + c.fz * 0.8, c.z - c.fx * 0.8, track);
     c.y = (rear + front) / 2 + ROAD;
     c.pitch = Math.atan2(front - rear, axle * 2);
     c.roll = Math.atan2(right - left, 1.6);
@@ -643,8 +684,8 @@ function sideOf(c: TrafficCar, ahead: number): number {
   return c.aside * f * f * (3 - 2 * f);
 }
 
-function heightAt(x: number, z: number, upper: boolean): number {
-  return (upper ? getDeckHeight(x, z) : null) ?? getTerrainHeight(x, z);
+function heightAt(x: number, z: number, track: Track): number {
+  return (isUpper(track, x, z) ? getDeckHeight(x, z) : null) ?? getTerrainHeight(x, z);
 }
 
 function newCar(): TrafficCar {

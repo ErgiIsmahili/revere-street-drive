@@ -6,7 +6,7 @@ import type { Feature, GameContext } from './context';
 import { hurryHumanAssets } from './humanCharacter';
 import { CHARACTERS, DEFAULT_LOOK } from './looks';
 import { mountPlayerApp } from './playerApp';
-import { forgetChoice, saveChoice } from './savedChoice';
+import { forgetChoice } from './savedChoice';
 import type { Spot } from './stagePlace';
 
 export interface Intro extends Feature {
@@ -45,7 +45,6 @@ export function mountIntro(ctx: GameContext, studio: Studio): Intro {
     void hurryHumanAssets();
     stage.expect([first]);
   }
-  ctx.sky.onPick(({ time }) => saveChoice(TIME_KEY, JSON.stringify({ time, at: Date.now() })));
 
   /** Shows the character screen where the player is, and puts them back exactly there. */
   const choose = async (from: Parameters<typeof chooseCharacter>[1], pause = 0, spot?: Spot): Promise<void> => {

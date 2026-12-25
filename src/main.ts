@@ -1,6 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
-import { Ps5PostPipeline, getMoodForAtmosphere } from './game/postProcessing';
+import { Ps5PostPipeline, getMoodForAtmosphere, mixMoods } from './game/postProcessing';
 import {
   REVERE_LANDMARKS,
   getCoastXAtZ,
@@ -62,91 +62,12 @@ import { mountMidnightRide } from './game/midnightRide';
 import { mountPark } from './game/park';
 import { mountTutorial } from './game/tutorial';
 import { mountRoom } from './net/room';
+import type { RoomSky } from './net/sky';
+import { ATMOSPHERES, type AtmospherePreset, madeSky, skyAt } from './game/atmosphere';
+import { setLampLight } from './game/lampLight';
+import { mountTimeControl } from './game/timeControl';
 
 type GameMode = 'roam' | 'run';
-
-interface AtmospherePreset {
-  skyTop: number;
-  skyMid: number;
-  skyHorizon: number;
-  cloudColor: number;
-  fogColor: number;
-  fogDensity: number;
-  sunColor: number;
-  sunIntensity: number;
-  sunPos: [number, number, number];
-  hemiSky: number;
-  hemiGround: number;
-  hemiIntensity: number;
-  envIntensity: number;
-  headlightOpacity: number;
-  nightFactor: number;
-  exposure: number;
-  useHdriBackground: boolean;
-}
-
-const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
-  golden: {
-    // Cinematic PS5 Golden Hour over Revere Beach & Massachusetts Bay
-    skyTop: 0x0f1f42,
-    skyMid: 0xb85358,
-    skyHorizon: 0xff9b48,
-    cloudColor: 0xffc88a,
-    fogColor: 0xc97b58,
-    fogDensity: 0.00056,
-    sunColor: 0xffa652,
-    sunIntensity: 4.55,
-    sunPos: [480, 96, -240],
-    hemiSky: 0xd99272,
-    hemiGround: 0x262e44,
-    hemiIntensity: 0.48,
-    envIntensity: 0.58,
-    headlightOpacity: 0.36,
-    nightFactor: 0.0,
-    exposure: 1.02,
-    useHdriBackground: false,
-  },
-  day: {
-    // Crisp Forza Horizon / GTA VI New England coastal sunlight with rich shadow contrast
-    skyTop: 0x134a94,
-    skyMid: 0x4b93d6,
-    skyHorizon: 0xcbe4f7,
-    cloudColor: 0xf8fbff,
-    fogColor: 0x9ec0de,
-    fogDensity: 0.00042,
-    sunColor: 0xfff2da,
-    sunIntensity: 4.15,
-    sunPos: [255, 210, 175],
-    hemiSky: 0x94c2ed,
-    hemiGround: 0x2a333c,
-    hemiIntensity: 0.42,
-    envIntensity: 0.50,
-    headlightOpacity: 0.0,
-    nightFactor: 0.0,
-    exposure: 1.0,
-    useHdriBackground: true,
-  },
-  night: {
-    // Moody true PS5 midnight drive: deep navy skies, glowing streetlamps & neon reflections
-    skyTop: 0x02050c,
-    skyMid: 0x071124,
-    skyHorizon: 0x13203a,
-    cloudColor: 0x1c2c4a,
-    fogColor: 0x060b17,
-    fogDensity: 0.00086,
-    sunColor: 0x628ed4,
-    sunIntensity: 0.56,
-    sunPos: [-220, 210, -180],
-    hemiSky: 0x1b3054,
-    hemiGround: 0x05080f,
-    hemiIntensity: 0.24,
-    envIntensity: 0.13,
-    headlightOpacity: 0.82,
-    nightFactor: 1.0,
-    exposure: 1.0,
-    useHdriBackground: false,
-  },
-};
 
 declare global {
   interface Window {
@@ -262,6 +183,11 @@ async function bootstrap(): Promise<void> {
   // Next-Gen PS5 HDR Post-Processing Pipeline (Depth SSAO, Sun Shafts, Aerial Haze, Calibrated Bloom, AgX Grade, SMAA)
   let postPipeline: Ps5PostPipeline | null = null;
   let bloomEnabled = initPreset.bloom;
+  let timeOfDay: TimeOfDay = loading?.timeOfDay ?? 'day';
+  /** The hour the player set on the clock, or null for one of the three looks made by hand. */
+  let setHour: number | null = null;
+  let sky = madeSky(timeOfDay);
+
   let postEnabled = initPreset.bloom || initPreset.ssao || initPreset.smaa;
   const _sunDirScratch = new THREE.Vector3(0.5, 0.5, 0.3).normalize();
 
@@ -274,10 +200,9 @@ async function bootstrap(): Promise<void> {
 
   const syncPostMood = () => {
     if (!postPipeline) return;
-    const p = ATMOSPHERES[timeOfDay];
-    _sunDirScratch.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
-    const mood = getMoodForAtmosphere(timeOfDay, currentWeather);
-    postPipeline.applyMood(mood, _sunDirScratch);
+    _sunDirScratch.set(...(sky.look.seenSun ?? sky.look.sunPos)).normalize();
+    const [from, to] = [getMoodForAtmosphere(sky.from, currentWeather), getMoodForAtmosphere(sky.to, currentWeather)];
+    postPipeline.applyMood(sky.mix > 0 ? mixMoods(from, to, sky.mix) : from, _sunDirScratch);
     postPipeline.setBloomEnabled(bloomEnabled);
     postPipeline.setAoEnabled(QUALITY_PRESETS[currentQuality].ssao);
   };
@@ -350,8 +275,14 @@ async function bootstrap(): Promise<void> {
     envSky.uniforms.horizonColor.value.setHex(
       rainAmt > 0.5 ? (p.nightFactor > 0.5 ? 0x0b1220 : 0x708094) : p.skyHorizon
     );
+    envSky.uniforms.farMid.value.setHex(p.farMid ?? p.skyMid);
+    envSky.uniforms.farHorizon.value.setHex(p.farHorizon ?? p.skyHorizon);
+    if (rainAmt > 0.5) {
+      envSky.uniforms.farMid.value.copy(envSky.uniforms.midColor.value);
+      envSky.uniforms.farHorizon.value.copy(envSky.uniforms.horizonColor.value);
+    }
     envSky.uniforms.cloudColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x6f7c8c : p.cloudColor);
-    envSky.uniforms.sunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
+    envSky.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     envSky.uniforms.sunColor.value.setHex(p.sunColor);
     envSky.uniforms.uNightFactor.value = p.nightFactor;
     envSky.uniforms.uRainFactor.value = rainAmt;
@@ -427,7 +358,6 @@ async function bootstrap(): Promise<void> {
   const tennis = new TennisEngine(scene, world.tennisCourts, player, audio, () => profile.me.tennis, camera, isTouchDevice);
 
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
-  let timeOfDay: TimeOfDay = loading?.timeOfDay ?? 'day';
   let currentWeather: WeatherMode = 'clear';
   let mapLayer: MapLayerMode = 'hybrid';
   let gameMode: GameMode = 'roam';
@@ -520,15 +450,28 @@ async function bootstrap(): Promise<void> {
   /** Reflects the sky in use, when the graphics level calls for it. */
   const syncReflections = () => {
     const on = wantReflections();
-    if (on && !photoSky && !paintedEnv) paintReflections(ATMOSPHERES[timeOfDay], getRainAmount());
+    if (on && !photoSky && !paintedEnv) paintReflections(sky.look, getRainAmount());
     scene.environment = on ? (photoSky ?? paintedEnv?.texture ?? null) : null;
     // Even a hint of blur makes three.js prepare the same blurred copies that reflections use
     scene.backgroundBlurriness = currentWeather === 'mist' ? 0.05 : on ? 0.008 : 0;
   };
 
-  const applyAtmosphere = (t: TimeOfDay) => {
-    timeOfDay = t;
-    const p = ATMOSPHERES[t];
+  /** The photo sky goes round with the sun that is set, or its sun and the shadows would disagree. */
+  const turnPhotoSky = () => {
+    const bearing = ([x, , z]: [number, number, number]) => Math.atan2(x, -z);
+    const turn = photoSky && setHour !== null ? bearing(ATMOSPHERES.day.sunPos) - bearing(sky.look.sunPos) : 0;
+    scene.backgroundRotation.y = scene.environmentRotation.y = turn;
+  };
+
+  /**
+   * One of the three looks, or the sky at an hour of the clock in Revere. While the player is still dragging
+   * the clock it is not `settled`, and what takes long to draw waits.
+   */
+  const applyAtmosphere = (t: TimeOfDay, hour: number | null = null, settled = true) => {
+    setHour = hour;
+    sky = hour === null ? madeSky(t) : skyAt(hour);
+    timeOfDay = t = sky.time;
+    const p = sky.look;
     const isRain = currentWeather === 'rain';
     const isMist = currentWeather === 'mist';
     const rainAmt = getRainAmount();
@@ -538,32 +481,50 @@ async function bootstrap(): Promise<void> {
     skyDome.uniforms.horizonColor.value.setHex(
       isRain ? (t === 'night' ? 0x0a1322 : 0x708094) : isMist && t === 'day' ? 0xc2d8ec : p.skyHorizon
     );
+    // In rain and mist the sky is the same all around
+    const { midColor, horizonColor, farMid, farHorizon } = skyDome.uniforms;
+    if (p.farMid === undefined || p.farHorizon === undefined || isRain || isMist) {
+      farMid.value.copy(midColor.value);
+      farHorizon.value.copy(horizonColor.value);
+    } else {
+      farMid.value.setHex(p.farMid);
+      farHorizon.value.setHex(p.farHorizon);
+    }
     skyDome.uniforms.cloudColor.value.setHex(isRain && t !== 'night' ? 0x768394 : p.cloudColor);
-    skyDome.uniforms.sunDir.value.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]).normalize();
+    skyDome.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
     skyDome.uniforms.uNightFactor.value = p.nightFactor;
+    // The looks made by hand were made without it, and the night ends up in one of them
+    skyDome.uniforms.uFinish.value = hour === null ? 0 : 1 - p.nightFactor;
     skyDome.uniforms.uRainFactor.value = rainAmt;
 
-    scene.background = null;
-    skyDome.mesh.visible = true;
-    photoSky = null;
-    paintedEnv?.dispose();
-    paintedEnv = null;
+    const showsPhoto = () => sky.look.useHdriBackground && currentWeather !== 'rain' && !isLightMode();
+    if (settled || !showsPhoto()) {
+      scene.background = null;
+      skyDome.mesh.visible = true;
+    }
+    if (settled) {
+      photoSky = null;
+      paintedEnv?.dispose();
+      paintedEnv = null;
+    }
 
     // Use real 360° Poly Haven Day HDRI for crisp daytime sky & IBL reflections;
     // Keep our cinematic physical Rayleigh/Mie volumetric Sky Dome + PMREM for Golden Hour & Night
     // (eliminates washed-out overcast golden.hdr and giant blurry Manhattan skyscraper night.hdr!)
-    if (p.useHdriBackground && !isRain && !isLightMode()) {
-      loadCoastalHdri(t, (sky) => {
-        if (timeOfDay !== t || currentWeather === 'rain') return;
-        photoSky = sky;
+    if (settled && showsPhoto()) {
+      loadCoastalHdri('day', (photo) => {
+        if (!showsPhoto()) return;
+        photoSky = photo;
+        turnPhotoSky();
         syncReflections();
-        scene.background = sky;
+        scene.background = photo;
         scene.backgroundIntensity = isMist ? 0.88 : 0.94;
         skyDome.mesh.visible = false;
       });
     }
-    syncReflections();
+    turnPhotoSky();
+    if (settled) syncReflections();
 
     const qCfg = QUALITY_PRESETS[currentQuality];
     const fogHex =
@@ -583,33 +544,30 @@ async function bootstrap(): Promise<void> {
     renderer.toneMappingExposure = p.exposure * (isRain ? 0.94 : 1.0);
     syncPostMood();
 
-    world.setTimeAtmosphere(t);
+    world.setTimeAtmosphere(t, p.seenSun);
+    setLampLight(p.lamps);
     weather.setTone(t);
     const hlOpacity = isRain ? Math.max(0.62, p.headlightOpacity) : p.headlightOpacity;
     car.setHeadlightsIntensity(hlOpacity);
     traffic.setNightOpacity(hlOpacity * 0.85);
-    document
-      .querySelectorAll('#time-picker .chip-btn')
-      .forEach((b) => b.classList.toggle('active', b.getAttribute('data-time') === t));
   };
 
   const applyWeather = (mode: WeatherMode) => {
     currentWeather = mode;
     weather.setMode(mode);
     world.setWeather(mode);
-    applyAtmosphere(timeOfDay);
+    applyAtmosphere(timeOfDay, setHour);
     document
       .querySelectorAll('#weather-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-weather') === mode));
   };
 
-  const skyEars: ((sky: { time: TimeOfDay; weather: WeatherMode }) => void)[] = [];
+  const skyEars: ((sky: RoomSky) => void)[] = [];
   /** The player chose another time of day or weather, which everyone in the room gets too. */
-  const pickSky = ({ time, weather: w }: { time?: TimeOfDay; weather?: WeatherMode }) => {
-    if (time) timeOfDay = time;
+  const pickSky = ({ time, hour = null, weather: w }: Partial<RoomSky>) => {
+    if (time) applyAtmosphere(time, hour);
     if (w) applyWeather(w);
-    else applyAtmosphere(timeOfDay);
-    for (const hear of skyEars) hear({ time: timeOfDay, weather: currentWeather });
+    for (const hear of skyEars) hear({ time: timeOfDay, hour: setHour, weather: currentWeather });
   };
 
   const bloomToggleEl = document.getElementById('toggle-bloom') as HTMLInputElement;
@@ -651,7 +609,7 @@ async function bootstrap(): Promise<void> {
     traffic.setViewDistanceScale(q.viewScale);
     npcs.setViewDistanceScale(q.viewScale);
 
-    const p = ATMOSPHERES[timeOfDay];
+    const p = sky.look;
     const fogHex =
       currentWeather === 'rain' && timeOfDay !== 'night'
         ? 0x627285
@@ -1007,6 +965,7 @@ async function bootstrap(): Promise<void> {
   btnCamCycle.addEventListener('click', cycleCamera);
 
   document.getElementById('btn-fast-travel')!.addEventListener('click', () => {
+    timeControl.close();
     travelPanel.classList.toggle('hidden');
   });
 
@@ -1058,10 +1017,13 @@ async function bootstrap(): Promise<void> {
     });
   });
 
-  document.querySelectorAll('#time-picker .chip-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      pickSky({ time: btn.getAttribute('data-time') as TimeOfDay });
-    });
+  const timeControl = mountTimeControl({
+    start: timeOfDay,
+    apply: (time, hour = null, settled = true) => (settled ? pickSky({ time, hour }) : applyAtmosphere(time, hour, false)),
+    showToast,
+    // Tests and pictures always start by day, and an address with ?time= in it says when
+    remembers: !bench.enabled && !new URLSearchParams(location.search).has('time'),
+    closeOthers: () => travelPanel.classList.add('hidden'),
   });
 
   document.querySelectorAll('#weather-picker .chip-btn').forEach((btn) => {
@@ -1160,13 +1122,13 @@ async function bootstrap(): Promise<void> {
 
   const inputMgr = new InputManager(
     {
-      onEscape: () => travelPanel.classList.add('hidden'),
+      onEscape: () => {
+        timeControl.close();
+        travelPanel.classList.add('hidden');
+      },
       onToggleOnFoot: toggleOnFoot,
       onCycleCamera: cycleCamera,
-      onCycleTime: () => {
-        const order: TimeOfDay[] = ['golden', 'day', 'night'];
-        pickSky({ time: order[(order.indexOf(timeOfDay) + 1) % order.length] });
-      },
+      onCycleTime: () => timeControl.next(),
       onCycleMapLayer: () => {
         const order: MapLayerMode[] = ['hybrid', 'satellite', 'street'];
         applyMapLayer(order[(order.indexOf(mapLayer) + 1) % order.length]);
@@ -1237,7 +1199,7 @@ async function bootstrap(): Promise<void> {
     ro.observe(document.getElementById('app')!);
   }
 
-  applyAtmosphere(timeOfDay);
+  applyAtmosphere(timeOfDay, timeControl.hour());
   applyQuality(currentQuality, false);
   void assetManager.preloadCoreModels();
 
@@ -1270,13 +1232,18 @@ async function bootstrap(): Promise<void> {
       get time() {
         return timeOfDay;
       },
+      get hour() {
+        return setHour;
+      },
       get weather() {
         return currentWeather;
       },
-      set: ({ time = timeOfDay, weather: w = currentWeather }) => {
-        if (time === timeOfDay && w === currentWeather) return;
-        timeOfDay = time;
-        applyWeather(w);
+      set: ({ time, hour, weather: w }) => {
+        if (time !== timeOfDay || hour !== setHour) {
+          applyAtmosphere(time, hour);
+          timeControl.follow(time, hour);
+        }
+        if (w !== currentWeather) applyWeather(w);
       },
       onPick: (hear) => skyEars.push(hear),
     },
@@ -1443,6 +1410,7 @@ async function bootstrap(): Promise<void> {
       }
     },
     setTimeOfDay: (t) => applyAtmosphere(t),
+    setClock: (hour) => applyAtmosphere(timeOfDay, hour),
     setCameraMode: (c) => {
       if (CAMERA_ORDER.includes(c as CameraMode)) {
         applyCameraMode(c as CameraMode);
@@ -1802,7 +1770,7 @@ async function bootstrap(): Promise<void> {
 
     skyDome.uniforms.uTime.value = elapsed;
     skyDome.mesh.position.set(focusX, 0, focusZ);
-    const sunOff = ATMOSPHERES[timeOfDay].sunPos;
+    const sunOff = sky.look.sunPos;
     const qShadow = QUALITY_PRESETS[currentQuality];
     const texelWorld = (qShadow.shadowFrustum * 2) / qShadow.shadowMapSize;
     const snapX = Math.round(focusX / texelWorld) * texelWorld;

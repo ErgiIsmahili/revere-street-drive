@@ -2,6 +2,7 @@ name: Checks
 
 # Runs on every branch, so problems show up before they reach the live site.
 # Slower jobs run only when the commit message asks: [compare], [profile], [visual] or [spots].
+# No `paths-ignore` here: with one, an empty commit that asks for [pictures] or [spots] starts nothing.
 on:
   push:
   pull_request:
@@ -60,6 +61,8 @@ jobs:
         run: npm run verify:hoops
       - name: Tennis
         run: npm run verify:tennis
+      - name: Sky at any hour
+        run: npm run verify:sky
       - name: Build
         run: npm run build
       - uses: actions/upload-artifact@v4
@@ -69,10 +72,14 @@ jobs:
           retention-days: 3
 
   play:
-    name: Play the built game (desktop and phone)
+    name: Play the built game (${{ matrix.device }})
     needs: code
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [desktop, phone]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -84,21 +91,41 @@ jobs:
         # [pictures] in the commit message also writes small pictures of the courts into the log
         env:
           PICTURES: ${{ contains(github.event.head_commit.message, '[pictures]') && '1' || '' }}
-        run: python3 scripts/smoke.py
+        run: python3 scripts/smoke.py --only ${{ matrix.device }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: smoke-shots
+          name: smoke-shots-${{ matrix.device }}
           path: bench-shots
           retention-days: 7
           if-no-files-found: ignore
 
+  same:
+    # The pictures the two play jobs took of the same places
+    name: Phone looks like desktop
+    needs: play
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: smoke-shots-*
+          path: bench-shots
+          merge-multiple: true
+      - run: pip install --quiet playwright pillow
+      - run: python3 scripts/smoke.py --compare
+
   gps:
     # On its own, as it takes about as long as the smoke test
-    name: Use the GPS in the built game (desktop and phone)
+    name: Use the GPS in the built game (${{ matrix.device }})
     needs: code
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [desktop, phone]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -110,7 +137,7 @@ jobs:
         # [pictures] in the commit message also writes small pictures into the log
         env:
           PICTURES: ${{ contains(github.event.head_commit.message, '[pictures]') && '1' || '' }}
-        run: python3 scripts/play-gps.py
+        run: python3 scripts/play-gps.py --only ${{ matrix.device }}
 
   spots:
     # Pictures of chosen spots, written into the log. Ask for them with [spots] in the commit message

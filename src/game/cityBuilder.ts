@@ -26,7 +26,6 @@ import {
   createGraniteCurbTexture,
   createGroundDetailTexture,
   createOceanShaderMaterial,
-  createRadialGradientTexture,
   createRealGrassTextures,
   createRealSandTextures,
   createRoadMarkingTexture,
@@ -46,6 +45,7 @@ import {
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
 import { buildShopSigns } from './shopSigns';
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
+import { type Lamp, layLampLight } from './lampLight';
 import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
 import { breathe, nextPaint } from './startup';
@@ -79,6 +79,7 @@ import {
 } from '../data/elevation';
 import { crossingAt, deckStep, inRailCut, isUpperRoad, nearDeck } from '../data/crossings';
 import { buildCrossings } from './crossings';
+import { buildOakIslandCrossing, onCommuterTracks } from './railCrossing';
 import { buildHealthCenter } from './healthCenter';
 import {
   BuiltBasketballCourt,
@@ -144,7 +145,8 @@ export interface CityWorld {
   collider: SpatialColliderGrid;
   checkpointMesh: THREE.Group;
   setMapLayer: (mode: MapLayerMode) => void;
-  setTimeAtmosphere: (time: TimeOfDay) => void;
+  /** `sun` is where the sun or moon is seen, when it is not where it usually is at that time of day. */
+  setTimeAtmosphere: (time: TimeOfDay, sun?: [number, number, number]) => void;
   setWeather: (mode: WeatherMode) => void;
   setViewDistanceScale: (viewScale: number, shadowScale?: number) => void;
   /** Finishes all houses in view on each update, so test pictures never catch the city half drawn. */
@@ -2461,7 +2463,6 @@ async function buildRoadsAndSidewalks(
       const sides: readonly (1 | -1)[] = [-1, 1];
       const sampleStep = 1.35;
       const steps = Math.max(1, Math.ceil(len / sampleStep));
-      const level = isUpperRoad(road) ? 'over' : 'under';
 
       for (const side of sides) {
         let baseW = side === 1 ? rightW : leftW;
@@ -2506,14 +2507,14 @@ async function buildRoadsAndSidewalks(
           let wEff = baseW;
           const outerX = cx + sNx * (halfW + wEff);
           const outerZ = cz + sNz * (halfW + wEff);
-          if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12, level)) {
+          if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12, isUpperRoad(road, outerX, outerZ) ? 'over' : 'under')) {
             const shrunk = Math.max(0.85, baseW * 0.58);
             const sOutX = cx + sNx * (halfW + shrunk);
             const sOutZ = cz + sNz * (halfW + shrunk);
-            if (collider.touches(sOutX, sOutZ, 0.12, level)) {
+            if (collider.touches(sOutX, sOutZ, 0.12, isUpperRoad(road, sOutX, sOutZ) ? 'over' : 'under')) {
               const tightX = cx + sNx * (halfW + 0.45);
               const tightZ = cz + sNz * (halfW + 0.45);
-              if (collider.touches(tightX, tightZ, 0.14, level)) {
+              if (collider.touches(tightX, tightZ, 0.14, isUpperRoad(road, tightX, tightZ) ? 'over' : 'under')) {
                 cellState[k] = 2;
                 continue;
               }
@@ -4115,8 +4116,9 @@ async function buildStreetlights(
   roadGrid: RoadClearanceGrid,
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager,
-  lotLamps: { x: number; z: number }[]
-): Promise<THREE.MeshBasicMaterial> {
+  /** Lamps built elsewhere, in parking lots and over ball courts. */
+  others: Lamp[]
+): Promise<void> {
   const beachLampPositions: [number, number, number][] = [];
   const arterialLampPositions: [number, number, number][] = [];
 
@@ -4169,18 +4171,6 @@ async function buildStreetlights(
   }
 
   const { lights: woodenPoleLights } = await buildUtilityPoles(parent, roadGrid, collider, chunkMgr, lampGlowMaterial, cornerRamps);
-
-  const lampPoolMat = new THREE.MeshBasicMaterial({
-    map: createRadialGradientTexture(
-      'rgba(255, 214, 140, 0.92)',
-      'rgba(255, 168, 76, 0.34)',
-      'rgba(255, 128, 36, 0)'
-    ),
-    transparent: true,
-    opacity: 0.24,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
 
   // 1. Inland Arterials & Broadway: Authentic Massachusetts galvanized steel cantilevered cobra-head street poles
   if (arterialLampPositions.length > 0) {
@@ -4297,48 +4287,10 @@ async function buildStreetlights(
     );
   }
 
-  // Soft warm night road-surface light pools under arterial & coastal streetlights
-  const poolTargets = [...arterialLampPositions, ...beachLampPositions, ...woodenPoleLights];
-  if (poolTargets.length > 0) {
-    const poolGeom = new THREE.PlaneGeometry(14.5, 14.5);
-    poolGeom.rotateX(-Math.PI / 2);
-    buildChunkedInstancedMesh(
-      poolGeom,
-      lampPoolMat,
-      poolTargets.map(([x, z, ang]) => {
-        const px = x + Math.sin(ang) * 2.2;
-        const pz = z + Math.cos(ang) * 2.2;
-        // Lie on the slope of the street, or half the glow ends up under the road
-        const { pitch, roll } = getTerrainPitchRoll(px, pz, 0, 4.5);
-        return {
-          x: px,
-          y: getTerrainHeight(px, pz) + 0.24,
-          z: pz,
-          rx: pitch,
-          rz: -roll,
-        };
-      }),
-      parent,
-      chunkMgr,
-      { chunkSize: 340, maxDist: 360 }
-    );
-    // Parking lot lights stand taller and spread wider
-    const wide = new THREE.PlaneGeometry(30, 30, 4, 4);
-    wide.rotateX(-Math.PI / 2);
-    buildChunkedInstancedMesh(
-      wide,
-      lampPoolMat,
-      lotLamps.map(({ x, z }) => {
-        const { pitch, roll } = getTerrainPitchRoll(x, z, 0, 9);
-        return { x, y: getTerrainHeight(x, z) + 0.2, z, rx: pitch, rz: -roll };
-      }),
-      parent,
-      chunkMgr,
-      { chunkSize: 340, maxDist: 360 }
-    );
-  }
-
-  return lampPoolMat;
+  // Arms reach out over the street; the lamps on the beach stand straight
+  const over = ([x, z, ang]: [number, number, number]): Lamp => ({ x: x + Math.sin(ang) * 2.4, z: z + Math.cos(ang) * 2.4, y: standAt(x, z, roadGrid), top: 8.1, power: 1 });
+  const beach = beachLampPositions.map(([x, z]): Lamp => ({ x, z, y: standAt(x, z, roadGrid), top: 6.7, power: 0.85 }));
+  layLampLight([...arterialLampPositions.map(over), ...woodenPoleLights.map(over), ...beach, ...others], parent);
 }
 
 /**
@@ -4626,6 +4578,9 @@ async function buildAuditedFencesAndBarriers(
       if (isInsideRailEnvelope && (isInsideRailEnvelope(mx, mz) || isInsideRailEnvelope(ax, az) || isInsideRailEnvelope(bx, bz))) {
         continue;
       }
+
+      // The map also draws a few fences right on the commuter rail's tracks
+      if (onCommuterTracks(mx, mz) || onCommuterTracks(ax, az) || onCommuterTracks(bx, bz)) continue;
 
       // Register solid physical barrier collision (verified >= +1.25m clear of all road curbs)
       const overWater = kind !== 4 && isWater(mx, mz);
@@ -5671,6 +5626,7 @@ export async function buildRevereWorld(
 
   const roadGrid = new RoadClearanceGrid();
   buildCrossings(group, roadGrid, collider, aerialGroundMat, besideBank);
+  buildOakIslandCrossing(group, collider, chunkMgr);
   const foliageTex = createTreeFoliageTexture();
   const flowerBushTex = createSummerFlowerBushTexture();
 
@@ -5712,6 +5668,14 @@ export async function buildRevereWorld(
   const lampGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffd58a, toneMapped: false });
   const parksTempGroup = new THREE.Group();
   const parksAndCourts = buildRevereParksAndCourts(parksTempGroup, lampGlowMaterial);
+  // Floodlights over the ball courts
+  const courtLamps: Lamp[] = [];
+  parksAndCourts.group.updateMatrixWorld(true);
+  parksAndCourts.group.traverse((o) => {
+    if ((o as THREE.Mesh).material !== lampGlowMaterial) return;
+    const [at, court] = [o.getWorldPosition(new THREE.Vector3()), o.parent!.getWorldPosition(new THREE.Vector3())];
+    courtLamps.push({ x: at.x, z: at.z, y: court.y, top: at.y - court.y, power: 1.1 });
+  });
   batchStaticGroupByMaterial(parksAndCourts.group, group, chunkMgr, {
     chunkSize: 320,
     maxDist: 560,
@@ -5810,7 +5774,10 @@ export async function buildRevereWorld(
   );
 
   await stage(80, 'Wiring up streetlights & planting trees…');
-  const lampPoolMat = await buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr, lots.lamps);
+  await buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr, [
+    ...lots.lamps.map(({ x, z }) => ({ x, z, y: getTerrainHeight(x, z), top: 8.65, power: 1.25 })),
+    ...courtLamps,
+  ]);
   await nextPaint();
   const isGrassTurf = (x: number, z: number): boolean =>
     isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);
@@ -5905,7 +5872,7 @@ export async function buildRevereWorld(
     syncRoadWetness();
   };
 
-  const setTimeAtmosphere = (time: TimeOfDay) => {
+  const setTimeAtmosphere = (time: TimeOfDay, sun?: [number, number, number]) => {
     activeTimeOfDay = time;
     leafGlow.value = time === 'night' ? 0.04 : time === 'golden' ? 0.7 : 1;
     farTowns?.setTimeOfDay(time);
@@ -5920,7 +5887,6 @@ export async function buildRevereWorld(
     syncRoadWetness();
     if (time === 'night') {
       lampGlowMaterial.color.setRGB(2.65, 1.95, 1.05);
-      lampPoolMat.opacity = 0.62;
       oceanShader.uniforms.uDeepColor.value.setHex(0x020914);
       oceanShader.uniforms.uShallowColor.value.setHex(0x061b2c);
       oceanShader.uniforms.uSkyColor.value.setHex(0x11223d);
@@ -5928,7 +5894,6 @@ export async function buildRevereWorld(
       oceanShader.uniforms.uSunDir.value.set(-220, 210, -180).normalize();
     } else if (time === 'golden') {
       lampGlowMaterial.color.setRGB(1.85, 1.28, 0.68);
-      lampPoolMat.opacity = 0.28;
       oceanShader.uniforms.uDeepColor.value.setHex(0x072438);
       oceanShader.uniforms.uShallowColor.value.setHex(0x165e6b);
       oceanShader.uniforms.uSkyColor.value.setHex(0xe88656);
@@ -5936,13 +5901,13 @@ export async function buildRevereWorld(
       oceanShader.uniforms.uSunDir.value.set(480, 96, -240).normalize();
     } else {
       lampGlowMaterial.color.setHex(0x7c8690);
-      lampPoolMat.opacity = 0.0;
       oceanShader.uniforms.uDeepColor.value.setHex(0x0f3b47);
       oceanShader.uniforms.uShallowColor.value.setHex(0x3a6b68);
       oceanShader.uniforms.uSkyColor.value.setHex(0x9ecae8);
       oceanShader.uniforms.uSunColor.value.setHex(0xfff2da);
       oceanShader.uniforms.uSunDir.value.set(255, 210, 175).normalize();
     }
+    if (sun) oceanShader.uniforms.uSunDir.value.set(...sun).normalize();
     const aerialMat = aerialGround.material as THREE.MeshStandardMaterial;
     aerialMat.color.setHex(
       time === 'night' ? 0x62738c : time === 'golden' ? 0xffe4c8 : 0xffffff

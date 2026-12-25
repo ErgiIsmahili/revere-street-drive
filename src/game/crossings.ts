@@ -5,8 +5,8 @@
  * from a photo. Other railings, the pier, stone and paint are typical ones: no usable street photo was found.
  */
 import * as THREE from 'three';
-import { getCrossingHeight } from '../data/elevation';
-import { crossing, crossingAt, onDeck, type Crossing, type Deck } from '../data/crossings';
+import { getCrossingHeight, levelPads } from '../data/elevation';
+import { CROSSINGS, crossingAt, onDeck, type Crossing, type Deck } from '../data/crossings';
 import { REVERE_CITY } from '../data/revereCity';
 import { Faces } from './beachmontStation';
 import { stoneTexture, texturedMat } from './landmarkKit';
@@ -43,7 +43,7 @@ function span(c: Crossing, edge: P2[]): Span {
     let [a, b] = [0, all];
     for (let k = 0; k < 30; k++) {
       const [x, z] = along((a + b) / 2);
-      if (x < line(z)) a = (a + b) / 2;
+      if (c.swap ? z < line(x) : x < line(z)) a = (a + b) / 2;
       else b = (a + b) / 2;
     }
     return a;
@@ -170,27 +170,33 @@ function finerGround(c: Crossing, roads: RoadClearanceGrid, edge: (x: number, z:
 }
 
 /**
- * The same for a strip that follows the tracks. Its points lie at even distances from the walls, so the rows of its steps
- * share theirs. Shading comes from the shape of the ground itself, so no seams show between the parts.
+ * The same for a strip that follows what runs below. Its points lie at even distances from the walls, so the rows of its
+ * steps share theirs. Shading comes from the shape of the ground itself, so no seams show between the parts. `u` runs
+ * across the strip and `v` along it.
  */
-function finerStrip(c: Crossing, roads: RoadClearanceGrid, edge: (x: number, z: number) => number): { ground: THREE.BufferGeometry; gravel: THREE.BufferGeometry } {
+function finerStrip(c: Crossing, roads: RoadClearanceGrid, edge: (x: number, z: number) => number): { ground: THREE.BufferGeometry; gravel: THREE.BufferGeometry | null } {
   const { worldW, worldD } = REVERE_CITY.meta;
   const rows = c.rows!;
-  const deep = (c.z1 - c.z0) / rows.length;
-  const bed = c.bed!;
+  const { swap, bed } = c;
+  const [v0, v1] = swap ? [c.x0, c.x1] : [c.z0, c.z1];
+  const deep = (v1 - v0) / rows.length;
   const WIDE = 2.4;
-  const height = (x: number, z: number, cut: boolean): number => (cut ? c.low : c.high)(x, z, 0);
-  type Band = { z0: number; z1: number; from: number; to: number };
+  const place = (u: number, v: number): P2 => (swap ? [v, u] : [u, v]);
+  const height = (u: number, v: number, cut: boolean): number => {
+    const [x, z] = place(u, v);
+    return levelPads(x, z, (cut ? c.low : c.high)(x, z, 0));
+  };
+  type Band = { v0: number; v1: number; from: number; to: number };
   const bands: Band[] = [];
   rows.forEach(([from, to], j) => {
     const last = bands[bands.length - 1];
-    if (last && last.from === from && last.to === to) last.z1 = c.z0 + (j + 1) * deep;
-    else bands.push({ z0: c.z0 + j * deep, z1: c.z0 + (j + 1) * deep, from, to });
+    if (last && last.from === from && last.to === to) last.v1 = v0 + (j + 1) * deep;
+    else bands.push({ v0: v0 + j * deep, v1: v0 + (j + 1) * deep, from, to });
   });
   // Where no other ground of this kind lies next to it, a spot on the outline meets the coarse ground
-  const open = (x: number, z: number, step: number): boolean => crossingAt(x, z + step) === null;
+  const open = (u: number, v: number): boolean => crossingAt(...place(u, v)) === null;
   interface Part {
-    x: (z: number, i: number) => number;
+    u: (v: number, i: number) => number;
     n: number;
     cut: boolean;
     rail?: boolean;
@@ -198,24 +204,31 @@ function finerStrip(c: Crossing, roads: RoadClearanceGrid, edge: (x: number, z: 
   const sheet = (parts: (b: Band) => Part[], tile = 0): THREE.BufferGeometry => {
     const [pos, uv, normal, idx]: number[][] = [[], [], [], []];
     for (const b of bands) {
-      const n = Math.max(2, Math.round((b.z1 - b.z0) / 2.506));
-      const lines = [b.z0 - 0.4, ...Array.from({ length: n + 1 }, (_, j) => mix(b.z0, b.z1, j / n)), b.z1 + 0.4];
+      const n = Math.max(2, Math.round((b.v1 - b.v0) / (deep / 7)));
+      const lines = [b.v0 - 0.4, ...Array.from({ length: n + 1 }, (_, j) => mix(b.v0, b.v1, j / n)), b.v1 + 0.4];
       for (const part of parts(b)) {
         const base = pos.length / 3;
-        for (const z of lines) {
-          const zi = Math.min(b.z1, Math.max(b.z0, z));
+        for (const v of lines) {
+          const vi = Math.min(b.v1, Math.max(b.v0, v));
           for (let i = 0; i <= part.n; i++) {
-            const x = part.x(zi, i);
-            const xi = Math.min(b.to, Math.max(b.from, x));
-            const rim = xi - b.from < 0.01 || b.to - xi < 0.01 || (zi - b.z0 < 0.01 && open(xi, zi, -0.05)) || (b.z1 - zi < 0.01 && open(xi, zi, 0.05));
-            let y = rim ? edge(xi, zi) : height(xi, zi, part.cut);
+            const u = part.u(vi, i);
+            const ui = Math.min(b.to, Math.max(b.from, u));
+            const rim =
+              (ui - b.from < 0.01 && open(ui - 0.05, vi)) ||
+              (b.to - ui < 0.01 && open(ui + 0.05, vi)) ||
+              (vi - b.v0 < 0.01 && open(ui, vi - 0.05)) ||
+              (b.v1 - vi < 0.01 && open(ui, vi + 0.05));
+            const [xi, zi] = place(ui, vi);
+            let y = rim ? edge(xi, zi) : height(ui, vi, part.cut);
             // Grass stays under the pavement
             if (!rim && !part.rail && roads.minCurbClearance(xi, zi) < 0.3) y -= 0.14;
-            if (z !== zi || x !== xi) y -= 0.3;
+            if (v !== vi || u !== ui) y -= 0.3;
+            const [x, z] = place(u, v);
             pos.push(x, y, z);
-            const g = [height(xi - 1, zi, part.cut) - height(xi + 1, zi, part.cut), height(xi, zi - 1, part.cut) - height(xi, zi + 1, part.cut)];
-            const l = Math.hypot(g[0], 2, g[1]);
-            normal.push(g[0] / l, 2 / l, g[1] / l);
+            const [gu, gv] = [height(ui - 1, vi, part.cut) - height(ui + 1, vi, part.cut), height(ui, vi - 1, part.cut) - height(ui, vi + 1, part.cut)];
+            const l = Math.hypot(gu, 2, gv);
+            const [gx, gz] = place(gu / l, gv / l);
+            normal.push(gx, 2 / l, gz);
             if (tile) uv.push(x / tile, z / tile);
             else uv.push(x / worldW + 0.5, 0.5 - z / worldD);
           }
@@ -223,7 +236,8 @@ function finerStrip(c: Crossing, roads: RoadClearanceGrid, edge: (x: number, z: 
         const w = part.n + 1;
         for (let j = 0; j < lines.length - 1; j++) for (let i = 0; i < part.n; i++) {
           const a = base + j * w + i;
-          idx.push(a, a + w, a + 1, a + 1, a + w, a + w + 1);
+          if (swap) idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w);
+          else idx.push(a, a + w, a + 1, a + 1, a + w, a + w + 1);
         }
       }
     }
@@ -234,21 +248,20 @@ function finerStrip(c: Crossing, roads: RoadClearanceGrid, edge: (x: number, z: 
     g.setIndex(idx);
     return g;
   };
-  const most = (b: Band, w: (z: number) => number): number => Math.max(...Array.from({ length: 9 }, (_, i) => w(mix(b.z0, b.z1, i / 8))));
+  const most = (b: Band, w: (v: number) => number): number => Math.max(...Array.from({ length: 9 }, (_, i) => w(mix(b.v0, b.v1, i / 8))));
   /** From one line to another, in even parts. */
-  const fill = (from: (z: number) => number, to: (z: number) => number, n: number, cut: boolean, rail = false): Part => ({ x: (z, i) => mix(from(z), to(z), i / n), n, cut, rail });
-  const gap = Math.max(...rows.map((_, j) => c.east(c.z0 + j * deep) - c.west(c.z0 + j * deep)));
-  const inner = Math.max(2, Math.ceil(gap / 2 / WIDE));
-  const sides = (b: Band): Part[] => {
-    const [nw, ne] = [Math.ceil(most(b, (z) => c.west(z) - b.from) / WIDE), Math.ceil(most(b, (z) => b.to - c.east(z)) / WIDE)];
+  const fill = (from: (v: number) => number, to: (v: number) => number, n: number, cut: boolean, rail = false): Part => ({ u: (v, i) => mix(from(v), to(v), i / n), n, cut, rail });
+  const gap = Math.max(...rows.map((_, j) => c.east(v0 + j * deep) - c.west(v0 + j * deep)));
+  const inner = Math.max(2, Math.ceil(gap / (bed ? 2 : 1) / WIDE));
+  const parts = (b: Band): Part[] => {
+    const [nw, ne] = [Math.ceil(most(b, (v) => c.west(v) - b.from) / WIDE), Math.ceil(most(b, (v) => b.to - c.east(v)) / WIDE)];
     return [
-      { x: (z, i) => (i ? Math.max(b.from, c.west(z) - (nw - i) * WIDE) : b.from - 0.4), n: nw, cut: false },
-      { x: (z, i) => (i < ne ? Math.min(b.to, c.east(z) + i * WIDE) : b.to + 0.4), n: ne, cut: false },
-      fill(c.west, bed.west, inner, true),
-      fill(bed.east, c.east, inner, true),
+      { u: (v, i) => (i ? Math.max(b.from, c.west(v) - (nw - i) * WIDE) : b.from - 0.4), n: nw, cut: false },
+      { u: (v, i) => (i < ne ? Math.min(b.to, c.east(v) + i * WIDE) : b.to + 0.4), n: ne, cut: false },
+      ...(bed ? [fill(c.west, bed.west, inner, true), fill(bed.east, c.east, inner, true)] : [fill(c.west, c.east, inner, true)]),
     ];
   };
-  return { ground: sheet(sides), gravel: sheet(() => [fill(bed.west, bed.east, 6, true, true)], 3.2) };
+  return { ground: sheet(parts), gravel: bed ? sheet(() => [fill(bed.west, bed.east, 6, true, true)], 3.2) : null };
 }
 
 function gravelTexture(): THREE.Texture {
@@ -286,7 +299,7 @@ interface Style {
   carryOn: boolean;
   /** Raised strip down the middle, where the streets do not bring one of their own. */
   median: boolean;
-  /** Which part of the walls is drawn, from north to south. */
+  /** Which part of the walls is drawn, along what runs below. */
   walls: [number, number];
   /** Columns in each pier. */
   columns?: number;
@@ -301,6 +314,18 @@ const STYLES: Record<string, Style> = {
   'blue-line-cut': { depth: 1.05, beams: 8, girders: 'concrete', edge: 'pickets', fence: false, carryOn: false, median: false, walls: [1030, 1550], west: 'concrete', east: 'concrete' },
   'parkway-rail': { depth: 1.25, beams: 13, girders: 'steel', edge: 'wall', fence: true, carryOn: true, median: false, walls: [1588, 1656], west: 'stone', east: 'stone', columns: 7 },
   'burbank-rail': { depth: 1.3, beams: 11, girders: 'steel', edge: 'wall', fence: true, carryOn: true, median: false, walls: [1346, 1476], west: 'stone', east: 'stone', columns: 5 },
+  'vfw-rail': { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: true, carryOn: true, median: false, walls: [1048, 1158], west: 'stone', east: 'stone' },
+  'burbank-parkway': { depth: 1.3, beams: 10, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-664, -572], west: 'stone', east: 'stone', columns: 5 },
+  malden: { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-845, -745], west: 'concrete', east: 'concrete' },
+  sargent: { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2735, -2650], west: 'concrete', east: 'concrete' },
+  'hy-sil': { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2900, -2805], west: 'concrete', east: 'concrete' },
+  'mountain-avenue': { depth: 1.1, beams: 8, girders: 'steel', edge: 'wall', fence: true, carryOn: false, median: false, walls: [225, 285], west: 'concrete', east: 'concrete' },
+  'park-avenue': { depth: 1.1, beams: 8, girders: 'steel', edge: 'wall', fence: true, carryOn: false, median: false, walls: [450, 514], west: 'concrete', east: 'concrete' },
+  'route-16': { depth: 1.2, beams: 14, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2594.5, -2490], west: 'concrete', east: 'concrete', columns: 6 },
+  'salem-street': { depth: 1.15, beams: 10, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-1935, -1862], west: 'concrete', east: 'concrete' },
+  'copeland-south': { depth: 1.1, beams: 10, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-1975, -1870], west: 'concrete', east: 'concrete' },
+  'copeland-north': { depth: 1.3, beams: 9, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-1867, -1795], west: 'concrete', east: 'concrete', columns: 4 },
+  'gibson-park': { depth: 1.1, beams: 9, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2329, -2253], west: 'concrete', east: 'concrete' },
 };
 
 type Look = ReturnType<typeof materials>;
@@ -328,19 +353,14 @@ function materials() {
 
 export function buildCrossings(parent: THREE.Group, roads: RoadClearanceGrid, collider: SpatialColliderGrid, ground: THREE.Material, edge: (x: number, z: number) => number): void {
   const look = materials();
-  for (const id of Object.keys(STYLES)) buildCrossing(crossing(id), STYLES[id], look, parent, roads, collider, ground, edge);
+  for (const site of CROSSINGS) {
+    addGround(site, look, parent, roads, ground, edge);
+    if (STYLES[site.id]) buildCrossing(site, STYLES[site.id], look, parent, collider);
+  }
 }
 
-function buildCrossing(
-  site: Crossing,
-  style: Style,
-  k: Look,
-  parent: THREE.Group,
-  roads: RoadClearanceGrid,
-  collider: SpatialColliderGrid,
-  aerial: THREE.Material,
-  edge: (x: number, z: number) => number
-): void {
+/** The finer ground of a crossing, and the gravel under its tracks. */
+function addGround(site: Crossing, k: Look, parent: THREE.Group, roads: RoadClearanceGrid, aerial: THREE.Material, edge: (x: number, z: number) => number): void {
   const own = site.rows ? finerStrip(site, roads, edge) : finerGround(site, roads, edge);
   for (const [geometry, material] of [[own.ground, aerial], [own.gravel, k.gravel]] as [THREE.BufferGeometry | null, THREE.Material][]) {
     if (!geometry) continue;
@@ -349,7 +369,9 @@ function buildCrossing(
     m.receiveShadow = true;
     parent.add(m);
   }
+}
 
+function buildCrossing(site: Crossing, style: Style, k: Look, parent: THREE.Group, collider: SpatialColliderGrid): void {
   const f = new Faces();
   /** A beam of rectangular section from a to b; `wide` is measured level and square to it, `lo` and `hi` from its own height. */
   const beam = (m: THREE.Material, a: V3, b: V3, wide: number, lo: number, hi: number): void => {
@@ -375,16 +397,19 @@ function buildCrossing(
   for (const [wall, m, back] of [[site.west, k[style.west], -0.12], [site.east, k[style.east], 0.12]] as [(z: number) => number, THREE.Material, number][]) {
     for (let z = style.walls[0]; z < style.walls[1]; z += 2) {
       if (site.notch && back < 0 && z + 2 > site.notch[1]) break;
-      const [a, b] = [[wall(z), z], [wall(z + 2), z + 2]] as P2[];
-      const [ha, hb] = [high(a[0] + back, z), high(b[0] + back, z + 2)];
+      const across: P2 = site.swap ? [0, 1] : [1, 0];
+      const [a, b] = (site.swap ? [[z, wall(z)], [z + 2, wall(z + 2)]] : [[wall(z), z], [wall(z + 2), z + 2]]) as P2[];
+      const aside = (p: P2, d: number): P2 => [p[0] + across[0] * d, p[1] + across[1] * d];
+      const [ha, hb] = [high(...aside(a, back)), high(...aside(b, back))];
       const [la, lb] = [low(...a), low(...b)];
       if (Math.abs(ha - la) < 0.2 && Math.abs(hb - lb) < 0.2 && (site.rows || !site.rails)) continue;
-      const mid: P2 = [(a[0] + b[0]) / 2, z + 1];
-      const decked = onDeck(mid[0] - Math.sign(back) * 0.3, mid[1]);
+      const mid: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const inward = -Math.sign(back) * 0.3;
+      const decked = onDeck(...aside(mid, inward));
       // Where the ground only dips a little beside the tracks there is no wall, just the edge of the gravel
       const edging = site.rails && !site.rows && Math.max(ha - la, hb - lb) < 0.45;
       // Nothing on top of the wall where the sidewalk of the bridge runs over it
-      const clear = !decked && !onDeck(a[0] - Math.sign(back) * 0.3, a[1]) && !onDeck(b[0] - Math.sign(back) * 0.3, b[1]);
+      const clear = !decked && !onDeck(...aside(a, inward)) && !onDeck(...aside(b, inward));
       const up = decked ? -0.3 : edging || !clear ? 0 : 0.25;
       const q: V3[] = [[a[0], Math.min(ha, la) - 0.8, a[1]], [b[0], Math.min(hb, lb) - 0.8, b[1]], [b[0], hb + up, b[1]], [a[0], ha + up, a[1]]];
       const face = edging ? k.gravel : m;
@@ -393,12 +418,13 @@ function buildCrossing(
       if (edging) continue;
       const atStation = site.id === 'blue-line-cut' && mid[1] > STATION_WALL[0] && mid[1] < STATION_WALL[1];
       if (clear) {
-        beam(k.cap, [a[0] + back, ha, a[1]], [b[0] + back, hb, b[1]], 0.5, 0.12, 0.34);
+        const [ta, tb]: V3[] = ([[a, ha], [b, hb]] as [P2, number][]).map(([p, h]) => [aside(p, back)[0], h, aside(p, back)[1]]);
+        beam(k.cap, ta, tb, 0.5, 0.12, 0.34);
         // The station has railings of its own along its walls
         if (!atStation && Math.max(ha - la, hb - lb) > 1) {
-          for (const y of [0.75, 1.2]) beam(k.rail, [a[0] + back, ha, a[1]], [b[0] + back, hb, b[1]], 0.05, y, y + 0.05);
-          post(k.rail, [a[0] + back, ha, a[1]], 0.3, 1.25);
-          collider.addBarrierSegment(a[0] + back, a[1], b[0] + back, b[1], mix(la, ha, 0.4));
+          for (const y of [0.75, 1.2]) beam(k.rail, ta, tb, 0.05, y, y + 0.05);
+          post(k.rail, ta, 0.3, 1.25);
+          collider.addBarrierSegment(ta[0], ta[2], tb[0], tb[2], mix(la, ha, 0.4));
         }
       }
       if (Math.min(ha - la, hb - lb) > 0.6) collider.addBarrierSegment(a[0], a[1], b[0], b[1], undefined, mix(la, ha, 0.4));
@@ -464,7 +490,7 @@ function buildCrossing(
         beam(k.concrete, [a[0] - 0.4, a[1], a[2]], [a[0] + 0.4, a[1], a[2]], 0.8, -0.5, b[1] - a[1] - style.depth - 0.7);
       }
       const [f0, f1] = [foot(0), foot(1)];
-      collider.addBarrierSegment(f0[0], f0[2], f1[0], f1[2], undefined, f0[1] + 2);
+      collider.addBarrierSegment(f0[0], f0[2], f1[0], f1[2], undefined, Math.min(f0[1] + 2, seat(0)[1] - 1.5, seat(1)[1] - 1.5));
     }
 
     // ---- railings along both edges

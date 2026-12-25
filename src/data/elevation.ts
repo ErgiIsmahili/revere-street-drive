@@ -1,6 +1,6 @@
 import rawElevation from './revereElevation.json';
 import { BRIDGES, eachGroundChange } from './water';
-import { crossingAt, deckAt, inCut, isUpperRoad, onDeck } from './crossings';
+import { crossingAt, deckAt, goesOver, inCut, onDeck } from './crossings';
 
 interface ElevationGridData {
   n: number;
@@ -86,6 +86,11 @@ export function getRawTerrainHeight(x: number, z: number): number {
   return h0 + (h1 - h0) * fz;
 }
 
+/** Whether a spot has finer ground of its own, with no bridges, on which courts and fields are level already. */
+export function onLevelGround(x: number, z: number): boolean {
+  return crossingAt(x, z)?.decks.length === 0;
+}
+
 /**
  * Registers a level graded terrace pad (e.g., basketball court, tennis court, stadium field)
  * so athletic surfaces sit dead-level at their real-world elevation with a smooth hillside blend.
@@ -98,10 +103,11 @@ export function registerLevelTerracePad(
   angleRad: number,
   feather = 12.0
 ): number {
+  if (onLevelGround(x, z)) return getCrossingHeight(x, z, false);
   const y = Math.max(0.4, getRawTerrainHeight(x, z));
   const halfLen = length * 0.5 + 2.5;
   const halfWid = width * 0.5 + 2.5;
-  addPad({ x, z, halfLen, halfWid, cosA: Math.cos(angleRad), sinA: Math.sin(angleRad), feather, reach: Math.max(halfLen, halfWid) + feather, y });
+  addPad({ x, z, halfLen, halfWid, cosA: Math.cos(angleRad), sinA: Math.sin(angleRad), feather, reach: Math.hypot(halfLen, halfWid) + feather, y });
   return y;
 }
 
@@ -135,12 +141,13 @@ for (const { a, b, half, rise } of BRIDGES) {
   });
 }
 
-/** While this is set, heights between the walls of a crossing are those of the deck, not of the ground below. */
-let upperLevel = false;
+type Street = { n?: string; t?: number; p: [number, number][] };
+/** Between the walls of the crossings that this street goes over, heights are those of the deck, not of the ground below. */
+let measured: Street | null = null;
 
 /** Measures heights the way a street that goes over the bridge has them. Everything else is measured on the ground. */
-export function measureFor(road: { n?: string; t?: number; p: [number, number][] } | null): void {
-  upperLevel = road !== null && isUpperRoad(road);
+export function measureFor(road: Street | null): void {
+  measured = road;
 }
 
 /** Height of the ground at a crossing: the bank and the deck carried on from it, or the bottom of the cut when `low`. */
@@ -179,7 +186,11 @@ export function getStartHeight(x: number, z: number, heading: number): number {
  */
 export function getTerrainHeight(x: number, z: number): number {
   const c = crossingAt(x, z);
-  let h = c ? getCrossingHeight(x, z, !upperLevel && inCut(c, x, z)) : getRawTerrainHeight(x, z);
+  return levelPads(x, z, c ? getCrossingHeight(x, z, !(measured && goesOver(measured, c, x, z)) && inCut(c, x, z)) : getRawTerrainHeight(x, z));
+}
+
+/** Height `h` of the ground at a spot, with the level courts and fields and the bridges over water worked in. */
+export function levelPads(x: number, z: number, h: number): number {
   const pads = padCells.get(padKey(Math.floor(x / PAD_CELL), Math.floor(z / PAD_CELL)));
   if (!pads) return h;
   for (let i = 0; i < pads.length; i++) {

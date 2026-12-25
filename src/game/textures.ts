@@ -3234,11 +3234,16 @@ export function createSkyDome(): {
     topColor: { value: THREE.Color };
     midColor: { value: THREE.Color };
     horizonColor: { value: THREE.Color };
+    /** The same two on the side away from the sun, which stays cool while the sun is low. */
+    farMid: { value: THREE.Color };
+    farHorizon: { value: THREE.Color };
     cloudColor: { value: THREE.Color };
     sunDir: { value: THREE.Vector3 };
     sunColor: { value: THREE.Color };
     uNightFactor: { value: number };
     uRainFactor: { value: number };
+    /** 1 gives the sky the same finish as everything else where there is no post-processing, such as on phones. */
+    uFinish: { value: number };
   };
 } {
   const uniforms = {
@@ -3246,11 +3251,14 @@ export function createSkyDome(): {
     topColor: { value: new THREE.Color(0x134a94) },
     midColor: { value: new THREE.Color(0x4b93d6) },
     horizonColor: { value: new THREE.Color(0xcbe4f7) },
+    farMid: { value: new THREE.Color(0x4b93d6) },
+    farHorizon: { value: new THREE.Color(0xcbe4f7) },
     cloudColor: { value: new THREE.Color(0xf8fbff) },
     sunDir: { value: new THREE.Vector3(0.65, 0.52, 0.45).normalize() },
     sunColor: { value: new THREE.Color(0xfff2da) },
     uNightFactor: { value: 0.0 },
     uRainFactor: { value: 0.0 },
+    uFinish: { value: 0.0 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -3269,11 +3277,14 @@ export function createSkyDome(): {
       uniform vec3 topColor;
       uniform vec3 midColor;
       uniform vec3 horizonColor;
+      uniform vec3 farMid;
+      uniform vec3 farHorizon;
       uniform vec3 cloudColor;
       uniform vec3 sunDir;
       uniform vec3 sunColor;
       uniform float uNightFactor;
       uniform float uRainFactor;
+      uniform float uFinish;
       varying vec3 vWorldDir;
 
       float hash(vec2 p) {
@@ -3307,15 +3318,18 @@ export function createSkyDome(): {
         vec3 dir = normalize(vWorldDir);
         float h = clamp(dir.y, 0.0, 1.0);
         vec3 sDir = normalize(sunDir);
+        float away = smoothstep(0.75, -0.6, dot(normalize(dir.xz + vec2(1e-5)), normalize(sDir.xz + vec2(1e-5)))) * smoothstep(1.0, 0.7, h);
+        vec3 midHere = mix(midColor, farMid, away);
+        vec3 horizonHere = mix(horizonColor, farHorizon, away);
 
         // Physical Rayleigh vertical gradient + warm coastal sunset / night urban horizon
         float rayleigh = pow(1.0 - h, 2.25);
-        vec3 col = mix(topColor, midColor, smoothstep(0.05, 0.68, rayleigh));
-        col = mix(col, horizonColor, smoothstep(0.52, 1.0, rayleigh));
+        vec3 col = mix(topColor, midHere, smoothstep(0.05, 0.68, rayleigh));
+        col = mix(col, horizonHere, smoothstep(0.52, 1.0, rayleigh));
 
         // Coastal sea-haze scatter band concentrated near horizon
         float horizonBand = exp(-abs(dir.y) * 10.5);
-        col = mix(col, horizonColor * (1.04 - uNightFactor * 0.25), horizonBand * 0.45);
+        col = mix(col, horizonHere * (1.04 - uNightFactor * 0.25), horizonBand * 0.45);
 
         // Subtle warm Boston skyline light-pollution horizon glow to the southwest at Night!
         if (uNightFactor > 0.1) {
@@ -3353,7 +3367,7 @@ export function createSkyDome(): {
           float litEdge = clamp(1.0 - (cSun - c1) * 2.8, 0.15, 1.15);
           float silverLining = pow(sunAmt, 6.0) * smoothstep(0.78, 0.42, density) * 0.95 * clearFactor;
 
-          vec3 cloudShadow = mix(midColor * 0.42, cloudColor * 0.46, 0.45);
+          vec3 cloudShadow = mix(midHere * 0.42, cloudColor * 0.46, 0.45);
           if (uRainFactor > 0.1) {
             cloudShadow = mix(cloudShadow, vec3(0.14, 0.17, 0.22) * (1.0 - uNightFactor * 0.78), uRainFactor * 0.8);
           }
@@ -3366,8 +3380,8 @@ export function createSkyDome(): {
         // Ground hemisphere bounce for realistic PMREM clearcoat car reflections
         if (dir.y < 0.0) {
           float g = clamp(-dir.y, 0.0, 1.0);
-          vec3 groundDark = mix(horizonColor * 0.26, vec3(0.04, 0.05, 0.07), smoothstep(0.0, 0.32, g));
-          col = mix(horizonColor * 0.68, groundDark, smoothstep(0.0, 0.16, g));
+          vec3 groundDark = mix(horizonHere * 0.26, vec3(0.04, 0.05, 0.07), smoothstep(0.0, 0.32, g));
+          col = mix(horizonHere * 0.68, groundDark, smoothstep(0.0, 0.16, g));
         }
 
         // Crisp multi-magnitude twinkling starfield on clear Night drives
@@ -3384,6 +3398,9 @@ export function createSkyDome(): {
         }
 
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        gl_FragColor = vec4(mix(col, gl_FragColor.rgb, uFinish), 1.0);
       }
     `,
   });

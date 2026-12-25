@@ -27,6 +27,7 @@
     "verify:saves": "node scripts/verify-saves.mjs",
     "verify:hoops": "node scripts/verify-hoops.mjs",
     "verify:tennis": "node scripts/verify-tennis.mjs",
+    "verify:sky": "node scripts/verify-sky.mjs",
     "verify:play": "python3 scripts/smoke.py",
     "profile": "python3 scripts/profile-game.py",
     "verify:visual": "python3 scripts/golden-check.py",

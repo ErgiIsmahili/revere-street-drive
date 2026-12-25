@@ -60,8 +60,6 @@ export interface Track {
   /** The most cars do on it where it is straight, and the radius of its sharpest bend. */
   speed: number;
   radius: number;
-  /** Goes over a bridge rather than under it. */
-  upper: boolean;
   /** The way it follows, or for a corner the one it leads to. */
   way: Way;
   /** Only for corners. */
@@ -128,7 +126,12 @@ function track(line: Pt[], speed: number, way: Way, turn: Turn | null): Track | 
   const { pts, step, len } = evenly(line, STEP);
   const radius = tightest(pts, step);
   if (radius < TIGHT) return null;
-  return { pts: Float32Array.from(pts), step, len, speed, radius, upper: isUpperRoad(way.road) || (turn !== null && isUpperRoad(turn.from.road)), way, turn };
+  return { pts: Float32Array.from(pts), step, len, speed, radius, way, turn };
+}
+
+/** Whether a track goes over a bridge at a spot, rather than under it. */
+export function isUpper({ way, turn }: Track, x: number, z: number): boolean {
+  return isUpperRoad(way.road, x, z) || (turn !== null && isUpperRoad(turn.from.road, x, z));
 }
 
 // --- Shapes
