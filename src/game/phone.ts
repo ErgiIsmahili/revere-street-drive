@@ -74,7 +74,7 @@ export class Phone {
     );
     document.getElementById('app')!.append(this.button, this.shell);
     window.addEventListener('keydown', (e) => {
-      if (e.repeat || isShortcut(e) || this.button.classList.contains('hidden')) return;
+      if (e.repeat || isShortcut(e) || !this.ready) return;
       if (e.code === 'Tab' && !isTyping(e)) {
         e.preventDefault();
         this.toggle();
@@ -138,6 +138,11 @@ export class Phone {
   public toggle(): void {
     if (this.isOpen) this.close();
     else this.open();
+  }
+
+  /** It can be taken out: the game is on screen, and nothing covers it. */
+  public get ready(): boolean {
+    return !this.button.classList.contains('hidden');
   }
 
   /** The button appears once the game is on screen. */

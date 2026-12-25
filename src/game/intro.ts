@@ -8,6 +8,7 @@ import { CHARACTERS, DEFAULT_LOOK } from './looks';
 import { mountPlayerApp } from './playerApp';
 import { forgetChoice } from './savedChoice';
 import type { Spot } from './stagePlace';
+import { mountTestPage } from './testPage';
 
 export interface Intro extends Feature {
   /**
@@ -59,17 +60,19 @@ export function mountIntro(ctx: GameContext, studio: Studio): Intro {
     requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('close-up')));
   };
 
+  const startOver = (): void => {
+    profile.replace(null);
+    for (const key of [TIME_KEY, ...BESTS]) forgetChoice(key);
+    window.location.reload();
+  };
   const app = mountPlayerApp(ctx, {
     changeCharacter: () => {
       phone.close();
       void choose({ look: profile.me.look, name: profile.me.name });
     },
-    startOver: () => {
-      profile.replace(null);
-      for (const key of [TIME_KEY, ...BESTS]) forgetChoice(key);
-      window.location.reload();
-    },
+    startOver,
   });
+  mountTestPage(ctx, startOver);
 
   return {
     update: (dt, elapsed) => {
