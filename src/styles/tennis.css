@@ -37,7 +37,8 @@
 body.on-tennis .tennis-keys {
   display: flex;
 }
-body.on-tennis .touch-mini-row {
+body.on-tennis .touch-mini-row,
+body.on-tennis .touch-walk-row {
   display: none;
 }
 .tennis-keys .touch-btn {

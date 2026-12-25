@@ -197,7 +197,8 @@ body.in-match .minimap-shell {
 body.on-hoops .hoops-keys {
   display: flex;
 }
-body.on-hoops .touch-mini-row {
+body.on-hoops .touch-mini-row,
+body.on-hoops .touch-walk-row {
   display: none;
 }
 .hoops-keys .touch-btn {

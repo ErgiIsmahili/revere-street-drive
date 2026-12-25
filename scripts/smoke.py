@@ -564,6 +564,52 @@ def position(page: Page) -> dict[str, Any]:
     return page.evaluate("() => __revereBench.getSnapshot().position")
 
 
+def play_stick(page: Page, name: str) -> None:
+    """Drives with the buttons on the screen, then walks with the joystick that takes their place on foot."""
+
+    def go(seconds: float) -> dict[str, Any]:
+        page.wait_for_timeout(100)
+        page.evaluate("s => __revereBench.step(s)", seconds)
+        return {**position(page), **page.evaluate("() => { const { car, player } = __revereBench.game(); return { speed: car.speed, walker: player.heading, x_car: car.x, z_car: car.z }; }")}
+
+    def press(selector: str) -> None:
+        box = page.locator(selector).bounding_box()
+        assert box, selector
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+
+    def held() -> bool:
+        return page.evaluate("() => { const { input } = __revereBench.game(); const { forward, backward, left, right } = input.drive; return input.stick !== null || forward || backward || left || right; }")
+
+    page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.teleportToLandmark('revere-beach-blvd'); __revereBench.step(0.5); }")
+    check(page.locator("#touch-gas").is_visible() and page.locator("#touch-left").is_visible() and not page.locator("#stick").is_visible(), "a car has its pedals and arrows, and no joystick")
+    a = go(0.1)
+    press("#touch-gas")
+    b = go(1.5)
+    page.mouse.up()
+    check(b["speed"] > 5 and math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > 4 and not held(), "GAS drives", f"{b['speed']:.0f} m/s")
+
+    page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); __revereBench.step(0.3); }")
+    check(page.locator("#stick").is_visible() and not page.locator("#touch-gas").is_visible() and not page.locator("#touch-left").is_visible(), "on foot there is a joystick instead")
+    box = page.locator(".stick-base").bounding_box()
+    assert box
+    middle = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    a = go(0.1)
+    press(".stick-base")
+    page.mouse.move(middle[0], middle[1] - 40, steps=4)
+    b = go(1)
+    page.mouse.move(middle[0] + 38, middle[1] - 8, steps=4)
+    c = go(0.6)
+    show(f"{name}-stick", picture(page, f"{name}-stick"))
+    check(math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > 1.5 and abs(b["walker"] - a["walker"]) < 0.01, "up walks ahead")
+    check(abs(c["walker"] - b["walker"]) > 0.6, "to a side goes around a corner", f"{abs(c['walker'] - b['walker']):.2f} rad")
+    # Back in the car with the thumb still on it
+    page.evaluate("() => __revereBench.exitOnFoot()")
+    d = go(1)
+    check(not held() and abs(d["speed"]) < 1, "a thumb that is still down does not send the car off", f"{d['speed']:.1f} m/s")
+    page.mouse.up()
+
+
 def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     print(f"\n{name}")
     device, query = DEVICES[name]
@@ -613,6 +659,8 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     frames(page, 8)
     check(position(page)["onFoot"], "walking works")
     page.evaluate("() => __revereBench.exitOnFoot()")
+    if name == "phone":
+        play_stick(page, name)
 
     # Get into a parked car: it should be that car, and its parking spot should then be empty
     page.evaluate("() => __revereBench.teleportToLandmark('city-hall')")

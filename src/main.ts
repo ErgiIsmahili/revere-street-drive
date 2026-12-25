@@ -35,6 +35,7 @@ import { WeatherMode, WeatherSystem } from './game/weather';
 import { BenchCameraPose, BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CameraTargetOverride, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager, isShortcut, isTyping } from './game/inputManager';
+import type { Stick } from './game/joystick';
 import {
   QUALITY_PRESETS,
   QualityLevel,
@@ -396,12 +397,6 @@ async function bootstrap(): Promise<void> {
   const btnExitCar = document.getElementById('btn-exit-car')!;
   const btnCamCycle = document.getElementById('btn-cam-cycle')!;
   const btnAudio = document.getElementById('btn-audio')!;
-  const touchGasBtn = document.getElementById('touch-gas')!;
-  const touchBrakeBtn = document.getElementById('touch-brake')!;
-  const touchDriftBtn = document.getElementById('touch-drift')!;
-  const touchBoostBtn = document.getElementById('touch-boost')!;
-  const touchHornBtn = document.getElementById('touch-horn')!;
-  const touchResetBtn = document.getElementById('touch-reset')!;
 
   // Basketball Court HUD Elements
   const hoopsHud = document.getElementById('hoops-hud')!;
@@ -786,17 +781,12 @@ async function bootstrap(): Promise<void> {
     const aboard = ctx.others.along.aboard !== null;
     const onFoot = player.active && !aboard;
     const ridingT = world.blueLine.isRiding;
+    // A joystick on foot, pedals in a car (src/style.css)
+    if (document.body.classList.contains('on-foot') !== onFoot) inputMgr.switchControls();
     document.body.classList.toggle('on-foot', onFoot);
     document.body.classList.toggle('on-court', onFoot && (onCourt || onTennis));
     btnExitCar.classList.toggle('on-foot', onFoot);
     btnExitCar.textContent = ridingT ? 'Exit T' : aboard ? 'Get out' : onFoot ? 'Drive' : 'Walk';
-    touchGasBtn.textContent = onFoot ? 'MOVE' : 'GAS';
-    touchBrakeBtn.textContent = onFoot ? 'BACK' : 'REV';
-    // The courts have buttons of their own, see hoopsHud.ts and tennisHud.ts
-    touchBoostBtn.textContent = onFoot ? 'Sprint' : 'Boost';
-    touchHornBtn.classList.toggle('hidden', onFoot);
-    touchResetBtn.textContent = onFoot ? 'Car' : 'Reset';
-    touchDriftBtn.textContent = onFoot ? 'Jump' : 'Drift';
     if (ridingT) {
       desktopHintsEl.innerHTML =
         '<span><kbd>C</kbd> Rail Cam (Chase / Cab / Window)</span><span><kbd>E</kbd> Request Stop / Exit at Station</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span>';
@@ -1338,6 +1328,7 @@ async function bootstrap(): Promise<void> {
     special: false,
     jumpBlock: false,
     pass: false,
+    stick: null as Stick | null,
     lag: 0,
   };
   let prevOnDefense = false;
@@ -1618,6 +1609,7 @@ async function bootstrap(): Promise<void> {
       onFootInputScratch.backward = inputs.backward;
       onFootInputScratch.left = inputs.left;
       onFootInputScratch.right = inputs.right;
+      onFootInputScratch.stick = inputMgr.stick;
       onFootInputScratch.sprint = inputs.boost;
       onFootInputScratch.shoot = inputs.handbrake;
       onFootInputScratch.special = inputMgr.specialHeld;

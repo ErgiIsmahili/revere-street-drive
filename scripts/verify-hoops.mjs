@@ -435,8 +435,22 @@ console.log('On a court without a game');
   check(!clothes.at(-1), 'until they have been off the court');
 }
 
-console.log('The buttons on the screen');
+console.log('The buttons and the joystick on the screen');
 {
+  // On foot in the city, seen from behind: where they are after a second, ahead and to the right of where they started
+  const walked = (x, y, keys = null) => {
+    const player = playerOn(court());
+    Object.assign(player, { x: 400, z: 400, heading: 0 });
+    for (let i = 0; i < 60; i++) frame(player, keys ?? { stick: { x, y }, ...G.pressesOf({ x, y }) }, 1 / 60);
+    return [400 - player.z, player.x - 400, player.heading];
+  };
+  const [up, half, side, back, slant] = [walked(0, 1), walked(0, 0.4), walked(1, 0), walked(0, -1), walked(-0.6, 0.6)];
+  const keys = walked(0, 0, { forward: true });
+  check(Math.abs(up[0] - keys[0]) < 0.01 && Math.abs(up[1]) < 0.01, 'the joystick straight up walks straight ahead, as fast as a key', `${up[0].toFixed(1)} m in a second`);
+  check(half[0] > 1 && half[0] < up[0] * 0.65, 'half way up is a stroll', `${half[0].toFixed(1)} m`);
+  check(side[1] > 1 && side[2] > 1.5 && slant[1] < -0.5 && slant[0] > 1.5, 'to a side they turn and walk that way');
+  check(back[0] < -2 && Math.abs(back[2]) < 0.01, 'and pulled down they step back');
+
   const button = Object.assign(new EventTarget(), { classList: { toggle() {}, remove() {} }, setPointerCapture() {} });
   const held = new G.HeldButtons({ shoot: button });
   const press = (type) => button.dispatchEvent(new Event(type, { cancelable: true }));
@@ -673,6 +687,11 @@ console.log('Against the bot');
   const speeds = [25, 60, 144].map((frames) => ({ frames, share: share(many(PRACTICED, strong, 100, { frames })) }));
   const gap = Math.max(...speeds.map((s) => s.share)) - Math.min(...speeds.map((s) => s.share));
   check(gap < 0.32, 'a slow phone is no handicap', speeds.map((s) => `${all(s.share)} at ${s.frames} frames a second`).join(', '));
+
+  // Exactly toward the ball instead of in one of eight directions
+  const thumb = many({ ...PRACTICED, stick: true }, strong, 100);
+  const other = speeds.find((s) => s.frames === 60).share;
+  check(thumb.every((g) => g.seen.size === 0) && Math.abs(share(thumb) - other) < 0.22, 'and with the joystick on a phone they do as well as with keys', `${all(share(thumb))} and ${all(other)}`);
 
   // The best bot gets used to a move, and doing one thing over and over is no way to beat it
   const only = (trick) => share(many({ ...PRACTICED, trick }, { won: 90, lost: 0 }, 150));

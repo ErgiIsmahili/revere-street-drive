@@ -11,6 +11,7 @@ import { BALL_RADIUS, BallFlight, TOUCH, aimShot, apexOf, flightAt, foresee, tim
 import { APART_MPS, BODY_M, HoopsTeam, coverOf, type Body } from './hoopsTeam';
 import { HOOPS, HoopsMatch, otherSide, type HoopsNews, type HoopsShot, type ShotKind, type Side, type Try } from './hoopsMatch';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, RiggedHumanPoseInput, SportsPoseMode } from './humanCharacter';
+import { FULL_PUSH, headingFor, type Stick } from './joystick';
 import { isBallClip, pickDribble, pickGuardStep, pickLocomotion } from './locomotion';
 import { characterOf, makeActor } from './looks';
 import { BuiltBasketballCourt, BasketballHoop } from './parksAndCourts';
@@ -29,6 +30,8 @@ export interface OnFootInputs {
   special?: boolean;   // Q: Cross / S+Q Step-Back (Offense) | Steal (Defense) | Slice / W+Q Lob (Tennis)
   jumpBlock?: boolean; // E: Jump / Block / Rebound (Basketball) | Diving Lunge (Tennis)
   pass?: boolean;      // Z: Pass, or ask for the ball (two on two)
+  /** A joystick is pushed: exactly which way, and how far. The directions above say the same in eight steps. */
+  stick?: Stick | null;
   /** If shoot, special or jumpBlock changed in this frame: how many seconds before its end. */
   lag?: number;
 }
@@ -1602,13 +1605,13 @@ export class PlayerOnFoot implements SportEngine {
 
   private moveOnCourt(dt: number, inputs: OnFootInputs, still: boolean, hoop: BasketballHoop, defending: boolean): void {
     const { rival } = this;
-    const inFwd = (inputs.forward ? 1 : 0) - (inputs.backward ? 1 : 0);
-    const inRight = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
+    const { ahead: inFwd, right: inRight } = headingFor(inputs);
     const camFwdX = this.courtCamAnchorDirX;
     const camFwdZ = this.courtCamAnchorDirZ;
     let moveX = camFwdX * inFwd - camFwdZ * inRight;
     let moveZ = camFwdZ * inFwd + camFwdX * inRight;
     const mLen = Math.hypot(moveX, moveZ);
+    const pace = Math.min(1, mLen / FULL_PUSH);
     if (mLen > 0.01) {
       moveX /= mLen;
       moveZ /= mLen;
@@ -1640,6 +1643,7 @@ export class PlayerOnFoot implements SportEngine {
     if (this.landingTimer > 0) maxSpeed *= 0.45;
     if (this.shakenTimer > 0) maxSpeed *= 0.55;
 
+    maxSpeed *= pace;
     this.wantedSpeed = mLen > 0.05 ? maxSpeed : 0;
 
     let targetVx = moveX * maxSpeed + (this.crossoverTimer > 0 ? this.crossoverBurstX : 0);
@@ -1731,12 +1735,17 @@ export class PlayerOnFoot implements SportEngine {
   /** Standard third-person neighborhood walking, everywhere but in a game. */
   private walk(dt: number, inputs: OnFootInputs): void {
     const turnRate = 2.7;
-    if (inputs.left) this.heading -= turnRate * dt;
-    if (inputs.right) this.heading += turnRate * dt;
-
-    let moveDir = 0;
-    if (inputs.forward) moveDir += 1;
-    if (inputs.backward) moveDir -= 0.72;
+    const { stick } = inputs;
+    let turn = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
+    let moveDir = (inputs.forward ? 1 : 0) - (inputs.backward ? 0.72 : 0);
+    if (stick) {
+      // Off to where the thumb points, around the corner on the way. Only straight back is walking backward
+      const push = Math.hypot(stick.x, stick.y);
+      const back = stick.y < -0.72 * push;
+      moveDir = Math.min(1, push / FULL_PUSH) * (back ? -0.72 : 0.7 + 0.3 * Math.max(0, stick.y / push));
+      turn = THREE.MathUtils.clamp(stick.x * 1.25, -1, 1);
+    }
+    this.heading += turn * turnRate * dt;
 
     const maxSpeed = inputs.sprint ? 7.8 : 4.9;
     const targetSpeed = moveDir * maxSpeed;
