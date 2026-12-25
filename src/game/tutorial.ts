@@ -62,6 +62,7 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
 
   const start = () => {
     driven = 0;
+    rides.prepare();
     // She is only a corner away
     void loadPerson(FIRST_RIDE.rider.person);
     show.leave();
@@ -121,6 +122,8 @@ export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
     }
   });
   rides.onReplay(start);
+  // New players need it right away, so it belongs to loading
+  if (profile.me.tutorial === 'todo') rides.prepare();
 
   /** Before the request: driving a few meters is all there is to learn. */
   const teachDriving = () => {

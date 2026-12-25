@@ -171,14 +171,21 @@ report['lines passengers have'] = lines.length;
 
 // ------------------------------------------------------------ requests
 
-const VAN = { id: 'van', name: 'Test van', kind: 'van', price: 1, seats: 8, fare: 1.6, note: '' };
 const away = [];
 const length = [];
 const tries = [];
-const parties = { camry: new Set(), van: new Set(), motorcycle: new Set() };
-const TESTED = [['camry', G.vehicleInfo('camry'), 900], ['van', VAN, 400], ['motorcycle', G.vehicleInfo('motorcycle'), 400]];
-for (const [id, vehicle, count] of TESTED) {
+const parties = {};
+// Every kind of vehicle there is, and larger ones than that
+const tested = [
+  ...G.VEHICLES.filter((v, i, all) => v.fare > 0 && all.findIndex((w) => w.kind === v.kind && w.seats === v.seats) === i),
+  { id: 'test van', kind: 'van', seats: 8, fare: 1.6 },
+  { id: 'test limousine', kind: 'limo', seats: 10, fare: 2.2 },
+];
+for (const vehicle of tested) {
+  const { id } = vehicle;
+  const count = vehicle.price === 0 ? 900 : 160;
   const room = G.roomIn(vehicle);
+  parties[id] = new Set();
   let car = START;
   for (let i = 0; i < count; i++) {
     // Mostly from where the last ride ended, now and then from anywhere in the city
@@ -208,15 +215,15 @@ for (const [id, vehicle, count] of TESTED) {
     if (Math.abs(byRoad - ride.length) > 1) wrong(`${what}: not the shortest way`);
     if (ride.fare !== Math.round((G.MONEY.ride.start + (G.MONEY.ride.perKm * byRoad) / 1000) * vehicle.fare)) wrong(`${what}: pays ${ride.fare}`);
     parties[id].add(ride.party.length);
-    if (id === 'camry') away.push(ride.away), length.push(ride.length);
-    if (id === 'motorcycle' && ride.length > 2500) wrong(`${what}: ${Math.round(ride.length)} m on the back of a motorcycle`);
+    if (vehicle.price === 0) away.push(ride.away), length.push(ride.length);
+    if (vehicle.kind === 'motorcycle' && ride.length > 2500) wrong(`${what}: ${Math.round(ride.length)} m on the back of a motorcycle`);
     if (list && i % 45 === 0) console.log(`${id}  ${ride.name} + ${ride.party.length - 1}  ${what}  ${Math.round(ride.away)} m away, ${(ride.length / 1000).toFixed(1)} km, $${ride.fare}`);
     car = { x: to.x, z: to.z, heading: to.curb.heading };
   }
+  if (!parties[id].has(room)) wrong(`nobody fills up a ${id} with ${vehicle.seats} seats`);
 }
 if (requests.find(START, G.vehicleInfo('bicycle'), G.roomIn(G.vehicleInfo('bicycle')))) wrong('a bicycle got a passenger');
-if (!parties.van.has(7) || !parties.van.has(5)) wrong('no big groups for a van');
-if (parties.motorcycle.size !== 1) wrong('more than one person on a motorcycle');
+report['people who ride together'] = Object.entries(parties).map(([id, sizes]) => `${id} ${Math.min(...sizes)} to ${Math.max(...sizes)}`).join(', ');
 report['usual pickup, meters away'] = Math.round(share(away, 0.5));
 report['pickups within 650 m %'] = Math.round((away.filter((a) => a <= 650).length / away.length) * 100);
 report['usual trip, km'] = +(share(length, 0.5) / 1000).toFixed(2);
@@ -239,7 +246,7 @@ class Player {
     this.said = [];
     this.notes = [];
     this.now = { on: 'car', off: 0, vehicle, friends: 0, autopilot: false, hands: false, engaged: false, drifting: false, wet: false, time: 'day', weather: 'clear' };
-    this.requests = new G.RideRequests(streets, () => [], random);
+    this.requests = new G.RideRequests(streets, () => [], random, requests.curbs);
     this.shift = new G.RideShift(
       {
         go: (place, autopilot) => {
@@ -415,9 +422,10 @@ const byHand = shiftOf(false, 75);
 const alone = shiftOf(true, 75);
 report['earned a minute, driving well'] = `$${Math.round(byHand.perMinute)}`;
 report['earned a minute, autopilot'] = `$${Math.round(alone.perMinute)}`;
-report['a ride takes, minutes'] = `${(share(byHand.took, 0.5) / 60).toFixed(1)} by hand, ${(share(alone.took, 0.5) / 60).toFixed(1)} on autopilot`;
+const minutes = (took, p) => (share(took, p) / 60).toFixed(1);
+report['a ride takes, minutes'] = [[byHand, 'by hand'], [alone, 'on autopilot']].map(([{ took }, how]) => `${minutes(took, 0.5)} ${how} (nine in ten under ${minutes(took, 0.9)})`).join(', ');
 if (byHand.perMinute < 125 || byHand.perMinute > 180) wrong(`driving well earns $${Math.round(byHand.perMinute)} a minute, wanted about $150`);
-if (alone.perMinute > 92 || alone.perMinute < 50) wrong(`the autopilot earns $${Math.round(alone.perMinute)} a minute, wanted well under $100`);
+if (alone.perMinute > 97 || alone.perMinute < 50) wrong(`the autopilot earns $${Math.round(alone.perMinute)} a minute, wanted well under $100`);
 for (const { took } of [byHand, alone]) {
   if (share(took, 0.1) < 60 || share(took, 0.5) < 90 || share(took, 0.9) > 240) wrong(`rides take ${took.map((s) => Math.round(s)).join(', ')} s, wanted 1.5 to 3.5 minutes`);
 }

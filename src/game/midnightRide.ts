@@ -16,6 +16,8 @@ import { RideRequests, type RideStop, type WrittenStop } from './rideRequests';
 import { RideShift, type DriverNow, type GuideStep, type RideGame } from './rideShift';
 
 export interface MidnightRide extends Feature {
+  /** Works out where people can wait. Takes a moment, so call it when nothing is moving. */
+  prepare(): void;
   /** Puts a particular ride on offer, for the tutorial. Resolves when it is paid, or false if it was given up. */
   guide(ride: GuidedRide): Promise<boolean>;
   /** A passenger is waiting or aboard. */
@@ -75,7 +77,8 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     for (; kept < people; kept++) {
       const seat = book.seat(`passenger ${kept}`, vehicleInfo(id)?.seats ?? 1);
       if (seat === null) break;
-      got.push({ seat, back: seatsOf(id)?.seats[seat]?.[2] ?? 0.4, side: CAR_BODIES[id].width / 2 + 0.4 });
+      // Everybody in the back gets in by the same door
+      got.push({ seat, back: seatsOf(id)?.seats[Math.min(seat, 2)]?.[2] ?? 0.4, side: CAR_BODIES[id].width / 2 + 0.4 });
     }
     return got;
   };
@@ -181,6 +184,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
 
   return {
     update,
+    prepare: () => void requests.prepare(),
     get busy() {
       return shift.busy;
     },

@@ -204,6 +204,7 @@ export class RideShift {
   }
 
   public goOnline(): void {
+    this.requests.prepare();
     this.lastOne = false;
     this.ignored = 0;
     if (this.stage === 'offline') this.look(2 + this.random() * 2);
