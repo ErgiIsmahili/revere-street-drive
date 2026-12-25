@@ -124,7 +124,7 @@ export class NpcSystem {
 
   /** Height of the sidewalk along a street. The parkway's is up on the bridge where it crosses the tracks. */
   private surfaceFor(road: RoadData | null, x: number, z: number): number {
-    return this.walkSurfaceY(x, z, road && isUpperRoad(road) ? 99 : undefined);
+    return this.walkSurfaceY(x, z, road && isUpperRoad(road, x, z) ? 99 : undefined);
   }
 
   constructor(
@@ -800,7 +800,7 @@ export class NpcSystem {
 
       // Smooth final render coordinates (clamped step speed guarantees zero visual teleports)
       // No stepping aside over the railing of the parkway bridge
-      const room = a.road && isUpperRoad(a.road) ? 0.35 : 1;
+      const room = a.road && isUpperRoad(a.road, a.x, a.z) ? 0.35 : 1;
       const goalX = a.x + a.dodgeX * room;
       const goalZ = a.z + a.dodgeZ * room;
       const moveX = goalX - a.renderX;

@@ -5,6 +5,7 @@ import revereStreet from './revereStreetBridge.json';
 import parkwayRail from './parkwayRail.json';
 import burbankRail from './burbankRail.json';
 import vfwRail from './vfwRail.json';
+import burbankParkway from './burbankParkway.json';
 
 /**
  * Places where a street crosses over tracks or over another street on a bridge. These are the few places where one spot
@@ -16,6 +17,8 @@ type Pt = [number, number];
 export interface Deck {
   /** The street that runs over it. Every other street goes under, and so do its ramps when `mainOnly` is set. */
   street: string;
+  /** Spots on nameless ramps that go over it as well. */
+  also: Pt[];
   mainOnly: boolean;
   /** Edges, from west to east. */
   north: Pt[];
@@ -43,6 +46,8 @@ export interface Crossing {
   notch: Pt | null;
   /** Where that part is not a rectangle: how far it reaches west and east in each row of the ground's own grid. */
   rows: Pt[] | null;
+  /** The cut runs from west to east instead of from north to south. Then everything below trades x for z: `west` is the north wall, at a distance east. */
+  swap: boolean;
   /** Where the walls on both sides of the cut stand, at a distance north or south. */
   west: (z: number) => number;
   east: (z: number) => number;
@@ -87,13 +92,13 @@ const along = (line: number[][], z: number, k = 1): number => {
   return line[line.length - 1][k];
 };
 
-function makeDeck(street: string, n: number[][], s: number[][], walk: [number, number], under: Pt, mainOnly = false): Deck {
+function makeDeck(street: string, n: number[][], s: number[][], walk: [number, number], under: Pt, mainOnly = false, also: Pt[] = []): Deck {
   const [north, south] = [n, s] as Pt[][];
   const outline = [...north, ...south.slice().reverse()];
   const [xs, zs] = [outline.map((p) => p[0]), outline.map((p) => p[1])];
   const [a, b] = [north[0], north[north.length - 1]];
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  return { street, mainOnly, north, south, walk, outline, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), along: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], under };
+  return { street, mainOnly, also, north, south, walk, outline, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), along: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], under };
 }
 
 function makeCrossing(id: string, raw: Raw, rails: boolean, decks: Deck[]): Crossing {
@@ -109,6 +114,7 @@ function makeCrossing(id: string, raw: Raw, rails: boolean, decks: Deck[]): Cros
     z1,
     notch: (raw.notch as Pt | undefined) ?? null,
     rows: null,
+    swap: false,
     west,
     east,
     high: (x, z, ground) => {
@@ -137,22 +143,33 @@ const PARTS = 7;
 interface Strip {
   x0: number;
   z0: number;
+  swap?: boolean;
   /** First and last square of each row. */
   rows: number[][];
   west: number[][];
   east: number[][];
-  bed: number[][][];
+  bed?: number[][][];
   under: number[];
   piers: number[][][];
-  deck: { street: string; walk: number[]; north: number[][]; south: number[][] };
+  decks: StripDeck[];
   /** Heights in 5 mm units, row by row. Each but the first of a row is the difference from the one before. */
   top: number[];
   low: { i: number; j: number; nx: number; h: number[] };
 }
 
-/** A stretch of railroad with its banks and one bridge, following the tracks. Strips join on to each other. */
+interface StripDeck {
+  street: string;
+  also?: number[][];
+  walk: number[];
+  north: number[][];
+  south: number[][];
+}
+
+/** A stretch of railroad or street with its banks and the bridges over it, following it. Strips join on to each other. */
 function makeStrip(id: string, raw: Strip, rails: boolean): Crossing {
-  const { x0, z0, rows, low } = raw;
+  const { rows, low, swap = false } = raw;
+  // Along the rows, and from row to row
+  const [u0, v0, cellU, cellV] = swap ? [raw.z0, raw.x0, CELL_Z, CELL_X] : [raw.x0, raw.z0, CELL_X, CELL_Z];
   const nx = Math.max(...rows.map((r) => r[1])) * PARTS + 1;
   const nz = rows.length * PARTS + 1;
   const top = new Float32Array(nx * nz);
@@ -167,8 +184,8 @@ function makeStrip(id: string, raw: Strip, rails: boolean): Crossing {
     under[(low.j + Math.floor(k / low.nx)) * nx + low.i + (k % low.nx)] = h / 200;
   }
   const read = (grid: Float32Array) => (x: number, z: number): number => {
-    const u = Math.min(nx - 1.001, Math.max(0, ((x - x0) / CELL_X) * PARTS));
-    const v = Math.min(nz - 1.001, Math.max(0, ((z - z0) / CELL_Z) * PARTS));
+    const u = Math.min(nx - 1.001, Math.max(0, (((swap ? z : x) - u0) / cellU) * PARTS));
+    const v = Math.min(nz - 1.001, Math.max(0, (((swap ? x : z) - v0) / cellV) * PARTS));
     const [i, j] = [u | 0, v | 0];
     const [f, g] = [u - i, v - j];
     const k = j * nx + i;
@@ -177,22 +194,24 @@ function makeStrip(id: string, raw: Strip, rails: boolean): Crossing {
     return a + (b - a) * g;
   };
   const line = (l: number[][]) => (z: number): number => along(l, z);
+  const [uMin, uMax, vMax] = [u0 + Math.min(...rows.map((r) => r[0])) * cellU, u0 + ((nx - 1) / PARTS) * cellU, v0 + rows.length * cellV];
   return {
     id,
-    x0: x0 + Math.min(...rows.map((r) => r[0])) * CELL_X,
-    x1: x0 + ((nx - 1) / PARTS) * CELL_X,
-    z0,
-    z1: z0 + rows.length * CELL_Z,
+    x0: swap ? v0 : uMin,
+    x1: swap ? vMax : uMax,
+    z0: swap ? uMin : v0,
+    z1: swap ? uMax : vMax,
     notch: null,
-    rows: rows.map((r) => [x0 + r[0] * CELL_X, x0 + r[1] * CELL_X]),
+    rows: rows.map((r) => [u0 + r[0] * cellU, u0 + r[1] * cellU]),
+    swap,
     west: line(raw.west),
     east: line(raw.east),
     high: read(top),
     low: read(under),
-    decks: [makeDeck(raw.deck.street, raw.deck.north, raw.deck.south, raw.deck.walk as Pt, raw.under as Pt)],
+    decks: raw.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as Pt, raw.under as Pt, false, d.also as Pt[] | undefined)),
     piers: raw.piers.map(line),
     rails,
-    bed: { west: line(raw.bed[0]), east: line(raw.bed[1]) },
+    bed: raw.bed ? { west: line(raw.bed[0]), east: line(raw.bed[1]) } : null,
   };
 }
 
@@ -208,6 +227,7 @@ export const CROSSINGS: Crossing[] = [
   makeStrip('parkway-rail', parkwayRail, true),
   makeStrip('burbank-rail', burbankRail, false),
   makeStrip('vfw-rail', vfwRail, true),
+  makeStrip('burbank-parkway', burbankParkway, false),
 ];
 CROSSINGS[0].piers = [() => 321];
 export const crossing = (id: string): Crossing => CROSSINGS.find((c) => c.id === id)!;
@@ -216,15 +236,16 @@ export const crossing = (id: string): Crossing => CROSSINGS.find((c) => c.id ===
 export function crossingAt(x: number, z: number): Crossing | null {
   for (let i = 0; i < CROSSINGS.length; i++) {
     const c = CROSSINGS[i];
-    if (x <= c.x0 || x >= c.x1 || z < c.z0 || z >= c.z1 || (c.notch && x <= c.notch[0] && z >= c.notch[1])) continue;
+    if (x < c.x0 || x >= c.x1 || z < c.z0 || z >= c.z1 || (c.notch && x <= c.notch[0] && z >= c.notch[1])) continue;
     if (!c.rows) return c;
-    const [from, to] = c.rows[Math.min(c.rows.length - 1, Math.floor((z - c.z0) / CELL_Z))];
-    if (x > from && x < to) return c;
+    const [u, row] = c.swap ? [z, (x - c.x0) / CELL_X] : [x, (z - c.z0) / CELL_Z];
+    const [from, to] = c.rows[Math.min(c.rows.length - 1, Math.floor(row))];
+    if (u >= from && u < to) return c;
   }
   return null;
 }
 /** Between the two walls, where the tracks or the lower street run. */
-export const inCut = (c: Crossing, x: number, z: number): boolean => x > c.west(z) && x < c.east(z);
+export const inCut = (c: Crossing, x: number, z: number): boolean => (c.swap ? z > c.west(x) && z < c.east(x) : x > c.west(z) && x < c.east(z));
 
 /** The bridge deck at a spot, over the tracks or the lower street, or null. */
 export function deckAt(x: number, z: number): Deck | null {
@@ -278,13 +299,14 @@ interface Road {
   t?: number;
   p: Pt[];
 }
-const upper = new WeakMap<Road, boolean>();
-/** Whether a street goes over one of the bridges. Everything else goes under them. */
-export function isUpperRoad(road: Road): boolean {
-  let is = upper.get(road);
-  if (is === undefined) {
-    is = CROSSINGS.some((c) =>
+const upper = new WeakMap<Road, ReadonlySet<Crossing>>();
+/** The crossings at which a street goes over the bridge. At all others it goes under. */
+export function upperAt(road: Road): ReadonlySet<Crossing> {
+  let at = upper.get(road);
+  if (at === undefined) {
+    at = new Set(CROSSINGS.filter((c) =>
       c.decks.some((d) => {
+        if (!road.n && d.also.some(([x, z]) => nearLine(road.p, x, z) < 1.5)) return true;
         if (road.n !== d.street || (d.mainOnly && road.t !== 0)) return false;
         const by = (x: number, z: number): boolean => x > d.x0 - 10 && x < d.x1 + 10 && z > d.z0 - 10 && z < d.z1 + 10;
         return road.p.some(([x, z], i) => {
@@ -296,10 +318,17 @@ export function isUpperRoad(road: Road): boolean {
           return false;
         });
       })
-    );
-    upper.set(road, is);
+    ));
+    upper.set(road, at);
   }
-  return is;
+  return at;
+}
+/** Whether a street goes over the bridge at a spot, where there is one. */
+export function isUpperRoad(road: Road, x: number, z: number): boolean {
+  const at = upperAt(road);
+  if (at.size === 0) return false;
+  const c = crossingAt(x, z);
+  return c !== null && at.has(c);
 }
 
 /** How far down the wire over the tracks comes (share of the way) to pass under a street. */
