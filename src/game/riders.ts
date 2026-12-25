@@ -72,7 +72,7 @@ function inTheLight(clothes: THREE.MeshStandardMaterial, outside: boolean): THRE
     both = { inside: clothes.clone(), outside: clothes.clone() };
     cabinLight(both.inside, 1.6, 1.6);
     // Out in the open that is only for the dark, where somebody in black on a black road would be gone
-    cabinLight(both.outside, 0.8, 0);
+    cabinLight(both.outside, 0.6, 0);
     lit.set(clothes, both);
   }
   return outside ? both.outside : both.inside;

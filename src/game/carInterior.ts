@@ -424,10 +424,10 @@ interface LoosePart {
   box: THREE.Box3;
   points: number;
 }
-type Pick = (parts: LoosePart[]) => LoosePart[];
+type Choice = (parts: LoosePart[]) => LoosePart[];
 
 /** The part whose box has its middle here, on both sides of the car. The largest, if several share a middle. */
-export function around(...middles: readonly Point[]): Pick {
+export function around(...middles: readonly Point[]): Choice {
   const p = new THREE.Vector3();
   return (parts) =>
     middles.flatMap(([x, y, z]) =>
@@ -445,13 +445,13 @@ export function around(...middles: readonly Point[]): Pick {
 }
 
 /** Every part that is completely inside a box as wide as the cabin, from one corner to the other. */
-export function between([y0, z0]: readonly [number, number], [y1, z1]: readonly [number, number]): Pick {
+export function between([y0, z0]: readonly [number, number], [y1, z1]: readonly [number, number]): Choice {
   const room = new THREE.Box3(v(-0.73, y0, z0), v(0.73, y1, z1));
   return (parts) => parts.filter((part) => room.containsBox(part.box));
 }
 
 /** Takes loose parts of a car out of the mesh they are in. */
-export function takeParts(root: THREE.Object3D, material: string, pick: Pick): THREE.Mesh[] {
+export function takeParts(root: THREE.Object3D, material: string, choose: Choice): THREE.Mesh[] {
   root.updateMatrixWorld(true);
   const intoCar = root.matrixWorld.clone().invert();
   const found: THREE.Mesh[] = [];
@@ -483,7 +483,7 @@ export function takeParts(root: THREE.Object3D, material: string, pick: Pick): T
       entry.box.expandByPoint(p.fromBufferAttribute(at, i).applyMatrix4(place));
       entry.points++;
     }
-    const picked = new Set(pick([...parts.values()]));
+    const picked = new Set(choose([...parts.values()]));
     const mine = takeTriangles(mesh, (a) => picked.has(parts.get(first(a))!));
     if (!mine) continue;
     const taken = new THREE.Mesh(mine, mesh.material);
