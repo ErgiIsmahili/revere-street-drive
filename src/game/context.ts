@@ -28,7 +28,8 @@ export interface Focus {
   y: number;
   z: number;
   heading: number;
-  on: 'car' | 'foot' | 'train';
+  /** 'passenger' is riding along in a friend's car. */
+  on: 'car' | 'foot' | 'train' | 'passenger';
 }
 
 /** The time of day and the weather. Everyone in a room has the same. */
@@ -83,6 +84,8 @@ export interface GameContext {
   onJump(hear: () => void): void;
   /** The timed race around the city is on. */
   racing(): boolean;
+  /** Gets something ready to be drawn, a little at a time, so that adding it to the scene causes no pause. */
+  prepare(root: THREE.Object3D): Promise<void>;
 }
 
 /** Something to show on the small map and the GPS map. */

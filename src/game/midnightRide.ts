@@ -106,7 +106,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
   const look = () => {
     const at = ctx.focus();
     const { drive } = ctx.input;
-    now.on = at.on;
+    now.on = at.on === 'passenger' ? 'train' : at.on; // taken along by a friend: not driving either way
     now.x = car.x;
     now.z = car.z;
     now.heading = car.heading;

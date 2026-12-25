@@ -788,6 +788,7 @@ async function bootstrap(): Promise<void> {
       if (gameMode === 'run') setGameMode('roam');
     },
     dots: () => dots.list(),
+    where: () => (focus.on === 'passenger' ? focus : car),
   });
 
   const setGameMode = (mode: GameMode) => {
@@ -819,13 +820,14 @@ async function bootstrap(): Promise<void> {
   };
 
   const syncOnFootUi = (onCourt = false, onTennis = false, onDefense = false) => {
-    const onFoot = player.active;
+    const aboard = ctx.others.along.aboard !== null;
+    const onFoot = player.active && !aboard;
     const ridingT = world.blueLine.isRiding;
     const inSport = onCourt || onTennis;
     document.body.classList.toggle('on-foot', onFoot);
     document.body.classList.toggle('on-court', onFoot && inSport);
     btnExitCar.classList.toggle('on-foot', onFoot);
-    btnExitCar.textContent = ridingT ? 'Exit T' : onFoot ? 'Enter Car' : 'Walk';
+    btnExitCar.textContent = ridingT ? 'Exit T' : aboard ? 'Get out' : onFoot ? 'Enter Car' : 'Walk';
     touchGasBtn.textContent = onFoot ? 'MOVE' : 'GAS';
     touchBrakeBtn.textContent = onFoot ? 'BACK' : 'REV';
     touchBoostBtn.textContent = onFoot
@@ -852,6 +854,9 @@ async function bootstrap(): Promise<void> {
     if (ridingT) {
       desktopHintsEl.innerHTML =
         '<span><kbd>C</kbd> Rail Cam (Chase / Cab / Window)</span><span><kbd>E</kbd> Request Stop / Exit at Station</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span>';
+    } else if (aboard) {
+      desktopHintsEl.innerHTML =
+        '<span><kbd>E</kbd> Get out</span><span><kbd>C</kbd> Camera</span><span><kbd>N</kbd> GPS</span><span><kbd>Tab</kbd> Phone</span><span><kbd>F</kbd> Radio</span>';
     } else if (onFoot) {
       desktopHintsEl.innerHTML = onTennis
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Topspin</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob)</span><span><kbd>E</kbd> Lunge</span><span><kbd>Shift</kbd> Sprint</span>'
@@ -871,6 +876,11 @@ async function bootstrap(): Promise<void> {
       handleBlueLineExitPress(false);
       return;
     }
+    const { along } = ctx.others;
+    if (along.aboard) {
+      along.getOut();
+      return;
+    }
     if (!forceFromButton && player.active && (player.activeCourt || tennis.activeCourt)) {
       // On-court, E is dedicated to Jump / Block / Rebound / Lunge; use the "Enter Car" button to leave.
       return;
@@ -878,6 +888,7 @@ async function bootstrap(): Promise<void> {
     if (player.active) {
       // If standing at a Blue Line station with a boarding train (and not right beside your car), board the T!
       const distOwnCar = Math.hypot(player.x - car.x, player.z - car.z);
+      if (!forceFromButton && along.getIn(distOwnCar)) return;
       const prox = world.blueLine.getStationProximity(player.x, player.z);
       if (prox && prox.boardingTrainIdx >= 0 && distOwnCar > 4.5) {
         boardBlueLineTrain(prox.boardingTrainIdx);
@@ -901,6 +912,8 @@ async function bootstrap(): Promise<void> {
           car.teleport(bestSpot.x, bestSpot.z, bestSpot.heading);
           cameraRig.snapTo(bestSpot.x, bestSpot.z, bestSpot.heading);
           bestSpot.take();
+          // Friends see it too
+          profile.change({ vehicle: { car: 'camry', paint: null, street: bestSpot.car.id } });
           enteredParkedMsg = `You took the ${bestSpot.car.name}!`;
         }
       }
@@ -1325,18 +1338,20 @@ async function bootstrap(): Promise<void> {
     toast: showToast,
     jumpTo: (place) => jumpTo(place),
     setOnFoot: (onFoot) => {
+      ctx.others.along.getOut();
       if (onFoot !== player.active) toggleOnFoot(true);
     },
     blockJump: (why) => (noJump = why),
     whyStay: () => (world.blueLine.isRiding ? 'Get off the train first.' : gameMode === 'run' ? 'Finish the race first, or tap Roam to leave it.' : noJump),
     onJump: (hear) => jumpEars.push(hear),
     racing: () => gameMode === 'run',
+    prepare: (root) => shaders.prepare(root),
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
   const rides = mountMidnightRide(ctx);
   const shop = mountShop(ctx);
-  const features: Feature[] = [ctx.room, ctx.others, mountRiders(ctx), shop, rides, mountPark(ctx), mountTutorial(ctx, rides), mountFriends(ctx)];
+  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, mountPark(ctx), mountTutorial(ctx, rides), mountFriends(ctx)];
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
 
@@ -1622,6 +1637,7 @@ async function bootstrap(): Promise<void> {
     if (started && !drawing) return;
     // While the Garage is open it has the screen to itself
     if (!shop.draw()) {
+      shaders.beforeFrame();
       if (postEnabled && postPipeline) postPipeline.render(elapsed);
       else renderer.render(scene, camera);
     }
@@ -1636,9 +1652,18 @@ async function bootstrap(): Promise<void> {
   };
 
   let spotAge = 0;
+  let wasAboard = false;
   /** Moves everything along by `dt` seconds. Drawing it is up to tick(), so that tests can run ahead. */
   const simulate = (dt: number) => {
     elapsed += dt;
+    // Where friends are now, before anything looks at them
+    ctx.room.update(dt, elapsed);
+    ctx.others.along.follow();
+    const { aboard } = ctx.others.along;
+    if ((aboard !== null) !== wasAboard) {
+      wasAboard = aboard !== null;
+      syncOnFootUi(false, false);
+    }
 
     const activeCheckpoint =
       gameMode === 'run' && !player.active
@@ -1646,7 +1671,7 @@ async function bootstrap(): Promise<void> {
         : null;
 
     arcMeterFrame.active = false;
-    if (world.blueLine.isRiding) {
+    if (world.blueLine.isRiding || aboard) {
       car.update(dt, elapsed, idleDriveInputs, world.collider, null);
       hoopsHud.classList.add('hidden');
       tennisHud.classList.add('hidden');
@@ -1811,6 +1836,13 @@ async function bootstrap(): Promise<void> {
       player.heading = rideState.heading;
     }
 
+    if (aboard) {
+      player.x = aboard.x;
+      player.y = aboard.y;
+      player.z = aboard.z;
+      player.heading = aboard.heading;
+    }
+
     const focusX = rideState ? rideState.x : player.active ? player.x : car.x;
     const focusZ = rideState ? rideState.z : player.active ? player.z : car.z;
     const focusHeading = rideState ? rideState.heading : player.active ? player.heading : car.heading;
@@ -1834,7 +1866,7 @@ async function bootstrap(): Promise<void> {
           : rideState.camView === 'window'
           ? '🎥 Window (C)'
           : '🎥 Rail Cam (C)');
-    } else if (!player.activeCourt && !tennis.activeCourt) {
+    } else if (!aboard && !player.activeCourt && !tennis.activeCourt) {
       const prox = world.blueLine.getStationProximity(focusX, focusZ);
       if (prox && (player.active || prox.distM < 34)) {
         blueLineHud.classList.remove('hidden');
@@ -1890,20 +1922,21 @@ async function bootstrap(): Promise<void> {
     cameraRig.update({
       dt,
       elapsed,
-      onFoot: player.active,
+      onFoot: player.active && !aboard,
       onCourt: Boolean(player.activeCourt || tennis.activeCourt),
       x: focusX,
       y: focusY,
       z: focusZ,
       heading: focusHeading,
-      speed: rideState ? rideState.speedMps : player.active ? player.speed : car.speed,
+      speed: rideState ? rideState.speedMps : aboard ? aboard.speed : player.active ? player.speed : car.speed,
       vx: player.active || rideState ? 0 : car.vx,
       vz: player.active || rideState ? 0 : car.vz,
-      steerAngle: car.steerAngle,
-      isDrifting: car.isDrifting,
-      isBoosting: car.isBoosting,
-      isTwoWheeler: !player.active && !rideState && car.isTwoWheeler(),
-      isBicycle: !player.active && !rideState && car.isBicycle(),
+      steerAngle: aboard ? aboard.steer : car.steerAngle,
+      isDrifting: aboard ? aboard.drifting : car.isDrifting,
+      isBoosting: aboard ? aboard.boosting : car.isBoosting,
+      isTwoWheeler: aboard ? Boolean(CAR_BODIES[aboard.car].isTwoWheeler) : !player.active && !rideState && car.isTwoWheeler(),
+      isBicycle: aboard ? Boolean(CAR_BODIES[aboard.car].isBicycle) : !player.active && !rideState && car.isBicycle(),
+      eyeRight: aboard && (aboard.seat % 2 === 1 ? 0.34 : aboard.seat === 4 ? 0 : undefined),
       impactShake: player.active || rideState ? 0 : car.impactShake,
       override:
         benchCameraOverride ??
@@ -1916,7 +1949,7 @@ async function bootstrap(): Promise<void> {
     focus.y = focusY;
     focus.z = focusZ;
     focus.heading = focusHeading;
-    focus.on = rideState ? 'train' : player.active ? 'foot' : 'car';
+    focus.on = rideState ? 'train' : aboard ? 'passenger' : player.active ? 'foot' : 'car';
     camera.updateMatrixWorld();
     for (const feature of features) feature.update(dt, elapsed);
 
@@ -2025,6 +2058,15 @@ async function bootstrap(): Promise<void> {
       boostBar.style.width = `${Math.min(100, Math.round((trainMph / 45) * 100))}%`;
       driftPill.classList.add('hidden');
       setText(camBadge, rideState.camView === 'cab' ? 'CAB' : rideState.camView === 'window' ? 'WINDOW' : 'RAIL');
+    } else if (aboard) {
+      const mph = Math.round(Math.abs(aboard.speed) * 2.237);
+      const { isBicycle, isTwoWheeler } = CAR_BODIES[aboard.car];
+      setText(speedEl, String(mph));
+      setText(gearEl, aboard.speed < -0.6 ? 'R' : mph < 2 ? 'N' : 'D');
+      boostBar.style.width = '0%';
+      driftPill.classList.toggle('hidden', !aboard.drifting);
+      setText(camBadge, CAMERA_META[cameraRig.mode].badge);
+      audio.update(mph, aboard.drifting, aboard.boosting, isBicycle ? 'bicycle' : isTwoWheeler ? 'motorcycle' : 'car');
     } else if (player.active) {
       const walkMph = Math.round(Math.abs(player.speed) * 2.237);
       setText(speedEl, String(walkMph));

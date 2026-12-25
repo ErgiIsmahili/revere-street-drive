@@ -159,6 +159,20 @@ export function takesPaint(id: CarModelId): boolean {
   return id !== 'cruiser' && (!CAR_BODIES[id].isTwoWheeler || isStandardGarageCar(id));
 }
 
+/** Metallic paint under clear lacquer that reflects the sky. Without a color, the one this vehicle is sold in. */
+export function carPaint(id: CarModelId, color?: number): THREE.MeshPhysicalMaterial {
+  const spec = CAR_SPECS[id];
+  return new THREE.MeshPhysicalMaterial({
+    color: color ?? spec.bodyColor,
+    roughness: Math.max(0.15, spec.paintRoughness + 0.03),
+    metalness: id === 'ferrari458' ? 0.56 : id === 'bicycle' ? 0.2 : 0.54,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    ior: 1.52,
+    envMapIntensity: 2.35,
+  });
+}
+
 function disposeObjectTree(root: THREE.Object3D): void {
   if (root.userData.shared) return; // other cars in the city use the same shapes
   root.traverse((obj) => {
@@ -282,6 +296,11 @@ export class CarController {
   /** How far a bicycle's cranks have turned, in radians. */
   public get pedal(): number {
     return this.legs.turned;
+  }
+
+  /** How bright the headlights are, 0 by day. All cars follow it. */
+  public get headlights(): number {
+    return this.nightLevel;
   }
 
   /** A car found on the street, which looks like this one of the traffic. */
@@ -489,16 +508,7 @@ export class CarController {
     this.sirenLight = null;
     if (id !== 'cruiser') this.sirenActive = false;
 
-    // Showroom Gran Turismo / Forza metallic clearcoat paint reflecting the live sky environment map
-    const paintMat = new THREE.MeshPhysicalMaterial({
-      color: customPaintHex ?? spec.bodyColor,
-      roughness: Math.max(0.15, spec.paintRoughness + 0.03),
-      metalness: id === 'ferrari458' ? 0.56 : id === 'bicycle' ? 0.2 : 0.54,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      ior: 1.52,
-      envMapIntensity: 2.35,
-    });
+    const paintMat = carPaint(id, customPaintHex);
     this.paintMat = paintMat;
 
     const glassMat = new THREE.MeshPhysicalMaterial({

@@ -121,12 +121,25 @@ export function isStandardGarageCar(id: CarModelId): boolean {
   return FILES[id]?.standard === true;
 }
 
+/** How many friends' cars are drawn from each model. */
+const kept = new Map<CarModelId, number>();
+
+/** Keeps a car in memory while a friend's is drawn from it. Call what it returns when it is not any more. */
+export function keepGarageCar(id: CarModelId): () => void {
+  kept.set(id, (kept.get(id) ?? 0) + 1);
+  return () => {
+    const left = kept.get(id)! - 1;
+    if (left > 0) kept.set(id, left);
+    else kept.delete(id);
+  };
+}
+
 /** Frees the cars that have not been wanted for longest. Those in use always stay: the one being driven, and the one on show in the Garage. */
 export function forgetOldGarageCars(...inUse: CarModelId[]): void {
   const keep = isPhoneMode() ? 1 : 3;
   for (let i = 0; recent.length > keep && i < recent.length; ) {
     const id = recent[i];
-    if (inUse.includes(id)) {
+    if (inUse.includes(id) || kept.has(id)) {
       i++;
       continue;
     }
