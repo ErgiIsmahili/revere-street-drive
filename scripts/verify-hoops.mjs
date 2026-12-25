@@ -418,14 +418,14 @@ console.log('Against a friend, with somebody at the controls on both phones');
 
 // --------------------------------------------------------------------------------------------------- against the bot
 /** A whole game against a bot as good as this record calls for. */
-function againstBot(seed, kind, record) {
+function againstBot(seed, kind, record, target = TARGET, level = undefined) {
   const r = dice(seed);
   Math.random = r;
   const player = playerOn(court());
   player.record = () => record;
   let over = null;
   let told = [0, 0];
-  const setup = { id: 'm1', sport: 'basketball', court: 0, side: seed & 1, target: TARGET, opponent: { id: null, name: 'Bot', look: { person: 'ped_m4' } } };
+  const setup = { id: 'm1', sport: 'basketball', court: 0, side: seed & 1, target, opponent: { id: null, name: 'Bot', look: { person: 'ped_m4' }, level } };
   player.startMatch(setup, null, { score: (...score) => (told = score), over: (won) => (over = won) });
   const log = keepLog(player.game);
   const somebody = new Somebody(player, kind, r);
@@ -450,6 +450,15 @@ console.log('Against the bot');
   // Over many games it is 54% and 46%
   check(first.share > 0.3 && first.share < 0.8, 'somebody new wins about every other of their first games', first.says);
   check(best.share > 0.22 && best.share < 0.7, 'and somebody practiced about every other against the best bot', best.says);
+  // The first game of all, against somebody who has to be beaten, and goes easier on them each time
+  const { target, level, easier } = G.FIRST_GAME;
+  const tries = [0, 1, 2, 3].map((lost) => {
+    const games = Array.from({ length: 50 * MORE }, (_, i) => againstBot(SEED * 1e4 + 7000 + i, NEW, { won: 0, lost: 0 }, target, level - lost * easier));
+    return { share: games.filter((g) => g.won).length / games.length, minutes: games.reduce((sum, g) => sum + g.t, 0) / games.length / 60 };
+  });
+  const says = tries.map((g) => `${percent(g.share * 100, 100)} in ${g.minutes.toFixed(1)} min`).join(', ');
+  check(tries[0].share > 0.55 && tries.reduce((none, g) => none * (1 - g.share), 1) < 0.02, 'nearly everybody beats Dom sooner or later', `one try after the other: ${says}`);
+
   const skills = [-9, -3, 0, 5, 20, 90].map((ahead) => botSkill(ahead < 0 ? { won: 0, lost: -ahead } : { won: ahead, lost: 0 }));
   check(skills.every((s, i) => s >= 0 && s <= 1 && (i === 0 || s >= skills[i - 1])), 'it gets better with every game the player wins, and easier again when they lose', skills.map((s) => s.toFixed(2)).join(' '));
 

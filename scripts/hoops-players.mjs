@@ -15,6 +15,7 @@ const out = join(tmp, 'hoops.mjs');
 buildSync({
   stdin: {
     contents: `
+      export * from './src/data/firstGame';
       export * from './src/game/halfCourt';
       export * from './src/game/hoopsFlight';
       export * from './src/game/hoopsMatch';

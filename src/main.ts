@@ -772,7 +772,7 @@ async function bootstrap(): Promise<void> {
     touchBrakeBtn.textContent = onFoot ? 'BACK' : 'REV';
     // The courts have buttons of their own, see hoopsHud.ts and tennisHud.ts
     touchBoostBtn.textContent = onFoot ? 'Sprint' : 'Boost';
-    touchHornBtn.textContent = onFoot ? 'Car' : 'Horn';
+    touchHornBtn.classList.toggle('hidden', onFoot);
     touchResetBtn.textContent = onFoot ? 'Car' : 'Reset';
     touchDriftBtn.textContent = onFoot ? 'Jump' : 'Drift';
     if (ridingT) {

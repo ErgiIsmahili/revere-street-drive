@@ -14,7 +14,7 @@ export const FIRST_GAME = {
   /** Points to win. */
   target: 5,
   /** How good he is at first, and how much easier it gets with every game he wins. */
-  level: -0.2,
+  level: -0.1,
   easier: 0.25,
   hello: 'You play, or do you just park?',
   /** What he says after he has won, one after the other. */

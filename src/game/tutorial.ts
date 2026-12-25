@@ -51,8 +51,8 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
   const court = `basketball-${ctx.world.basketballCourts.findIndex((c) => c.id === courtId)}` as const;
   const at = park.waitsAt(court);
   const say = ctx.touch
-    ? { gas: 'Hold GAS to drive. Steer with the arrows.', turn: 'Hold an arrow to turn at the corner.', boost: 'Straight street. That is what Boost is for.', brake: 'This is it. Hold REV to brake.', out: 'Tap Walk at the top to get out.', back: 'Tap Drive at the top to get back in.', walk: 'Hold MOVE to walk over. Steer with the arrows.' }
-    : { gas: 'Hold W to drive. Steer with A and D.', turn: 'Hold A or D to turn at the corner.', boost: 'Straight street. That is what Shift is for.', brake: 'This is it. Hold S to brake.', out: 'Press E to get out.', back: 'Press E at the car to get back in.', walk: 'Hold W to walk over. Steer with A and D.' };
+    ? { gas: 'Hold GAS to drive. Steer with the arrows.', turn: 'Hold an arrow to turn at the corner.', boost: 'Straight street. That is what Boost is for.', brake: 'This is it. Hold REV to brake.', out: 'Tap Walk at the top to get out.', back: 'Tap Drive at the top to get back in.', walk: 'Hold MOVE to walk over.' }
+    : { gas: 'Hold W to drive. Steer with A and D.', turn: 'Hold A or D to turn at the corner.', boost: 'Straight street. That is what Shift is for.', brake: 'This is it. Hold S to brake.', out: 'Press E to get out.', back: 'Press E at the car to get back in.', walk: 'Hold W to walk over.' };
 
   const text = h('span', { class: 'coach-text' });
   const offer = h('button', { class: 'ph-btn main hidden', on: { click: () => showTheWay() } });
@@ -121,10 +121,14 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
   const end = () => {
     dom = null;
     park.challenge(null);
-    if (going && gps.place() === going) gps.stop();
-    going = null;
+    stopGuiding();
     out.classList.add('hidden');
     show(null);
+  };
+
+  const stopGuiding = () => {
+    if (going && gps.place() === going) gps.stop();
+    going = null;
   };
 
   const skip = () => {
@@ -167,7 +171,8 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
   const line = (dt: number): Line | null => {
     const { on, x, z } = ctx.focus();
     const far = Math.hypot(x - at.x, z - at.z);
-    if (on === 'foot') return far < IN_SIGHT ? { text: `${dom!.name} is waiting on the court. ${far > 25 ? say.walk : 'Walk over.'}` } : { text: say.back };
+    if (on === 'foot' && far < IN_SIGHT && going) stopGuiding();
+    if (on === 'foot') return far < IN_SIGHT ? { text: far > 28 ? `${dom!.name} is on the court. ${say.walk}` : `${dom!.name} is right there. Walk onto the court.` } : { text: say.back };
     if (on !== 'car') return null;
     if (driven < FIRST_METERS) return { text: say.gas, button: 'gas' };
     if (far < IN_SIGHT) return Math.abs(car.speed) > 1.5 ? { text: say.brake, button: 'brake' } : { text: say.out, button: 'walk' };

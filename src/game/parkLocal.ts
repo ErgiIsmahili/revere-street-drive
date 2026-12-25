@@ -33,7 +33,7 @@ export class ParkLocal {
   }
 
   /** Every frame. `there` is false while they are in a game, where the sports engine draws them. */
-  public update(dt: number, there: boolean): void {
+  public update(dt: number, there: boolean, inPicture: boolean): void {
     const { root, actor, ctx, x, z } = this;
     const { camera, world, scene } = ctx;
     const far = Math.hypot(camera.position.x - x, camera.position.z - z);
@@ -46,7 +46,9 @@ export class ParkLocal {
     if (!shown) return;
     root.visible = actor.ready;
     const to = ctx.focus();
-    const turn = Math.atan2(to.x - x, -(to.z - z)) + root.rotation.y;
+    // Close up they look the player in the eye
+    const eyes = inPicture ? camera.position : to;
+    const turn = Math.atan2(eyes.x - x, -(eyes.z - z)) + root.rotation.y;
     root.rotation.y -= Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-4 * dt));
     this.beat += dt * 1.5;
     const near = Math.hypot(to.x - x, to.z - z);

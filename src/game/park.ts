@@ -163,7 +163,7 @@ class Park implements ParkFeature {
     this.hint.update(dt, onFoot && !this.at && !this.playing && !this.challenger && !this.quiet ? near : null);
     // Also while the two of them wait for the first ball
     const stands = (this.onSpot > 0 && !this.faced) || this.playing?.leg === -1;
-    this.camera.update(dt, this.ended ? 'result' : stands ? 'spot' : null, this.at);
+    this.camera.update(dt, this.ended ? 'result' : this.faced ? 'face' : stands ? 'spot' : null, this.at, this.local);
     this.news.update(dt);
     if (this.sinceDraw > 0.2) this.draw();
     this.marks.update(dt, ctx.camera, this.at?.key ?? null);
@@ -203,7 +203,7 @@ class Park implements ParkFeature {
   private watchChallenger(dt: number, onFoot: boolean, x: number, z: number): void {
     const { challenger, local, playing, ended, marks, ctx } = this;
     const court = challenger && this.byKey.get(challenger.court)!;
-    this.local?.update(dt, !playing?.challenger);
+    this.local?.update(dt, !playing?.challenger, this.faced);
     const before = this.faced;
     this.faced = Boolean(court && onFoot && !playing && !ended && isAtCourt(court, x, z));
     if (this.faced) this.at = court;
@@ -287,7 +287,7 @@ class Park implements ParkFeature {
    * where that is at the edge of the court next door.
    */
   private isTaken(key: CourtKey): boolean {
-    if (this.onSpot > 0 || (this.challenger?.court === key && !this.playing)) return true;
+    if (this.onSpot > 0 || this.faced || (this.challenger?.court === key && !this.playing)) return true;
     const { game, bot, line } = this.seat.courts.get(key) ?? {};
     return Boolean(game || (bot && !bot.warmUp && line![0].id !== this.ctx.room.me));
   }
