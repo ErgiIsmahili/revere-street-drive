@@ -1,9 +1,13 @@
 import * as THREE from 'three';
-import { BIKE_SEATS, CAR_SEATS } from '../data/seats';
+import { BIKE_SEATS } from '../data/seats';
 import type { LookChoice } from '../net/protocol';
+import { assetManager } from './assetManager';
+import { cabinLight } from './carInterior';
 import type { CarModelId } from './carModels';
 import type { Feature, GameContext } from './context';
-import { type Figure, loadFigure } from './looks';
+import { characterOf, cleanLook } from './looks';
+import { seatsOf } from './measureCar';
+import { loadPerson, personMaterial } from './people';
 import { type Place, findPlace } from './places';
 import { type Habit, takeSeat } from './posture';
 import { Joint, Sitter } from './sitting';
@@ -15,7 +19,7 @@ export interface RiderMotion {
   /** Front wheels, like CarController.steerAngle. */
   steer: number;
   braking: boolean;
-  /** Bicycles: how far the cranks have turned, in radians. Goes round by itself with pedalPace() in posture.ts. */
+  /** Bicycles: how far the cranks have turned, in radians. Whoever sits on one turns its cranks and pedals to it. */
   pedal?: number;
 }
 
@@ -49,13 +53,51 @@ let view: { camera: THREE.Camera; frustum: THREE.Frustum } | null = null;
 
 /** True when this model has windows to look through, or no roof. */
 function showsPeople({ car, body }: Ride): boolean {
-  if (BIKE_SEATS[car] || (CAR_SEATS[car] && !CAR_SEATS[car].roof)) return true;
+  const seats = seatsOf(car);
+  if (BIKE_SEATS[car] || (seats && !seats.roof)) return true;
   let clear = false;
   body.traverse((obj) => {
     const mat = (obj as THREE.Mesh).material as THREE.Material | undefined;
     if (mat?.name === 'glass' && mat.transparent) clear = true;
   });
   return clear;
+}
+
+/** What people wear, with the light there is inside a car at night. Two dressed alike share it. */
+const inCarLight = new WeakMap<THREE.Material, THREE.MeshStandardMaterial>();
+
+function litByDials(clothes: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  let lit = inCarLight.get(clothes);
+  if (!lit) {
+    lit = clothes.clone();
+    cabinLight(lit);
+    inCarLight.set(clothes, lit);
+  }
+  return lit;
+}
+
+interface Figure {
+  person: THREE.Object3D;
+  mesh: THREE.SkinnedMesh;
+  clothes: THREE.MeshStandardMaterial;
+  /** Meters. */
+  height: number;
+  /** The box around the model, in its own units. */
+  size: THREE.Box3;
+}
+
+/** The body of somebody who looks like that, in everyday clothes. Null when it cannot be had. */
+async function loadFigure(look: LookChoice): Promise<Figure | null> {
+  const { person: like, shirt } = cleanLook(look);
+  const who = characterOf({ person: like });
+  const id = who.person === 'hooper' ? 'hooper_street' : who.person;
+  const asset = await loadPerson(id, true);
+  if (!asset) return null;
+  const person = assetManager.cloneSkinned(asset);
+  const mesh = person.getObjectByProperty('isSkinnedMesh', true) as THREE.SkinnedMesh | undefined;
+  if (!mesh) return null;
+  const clothes = personMaterial(id, mesh.material as THREE.MeshStandardMaterial, { shirt });
+  return { person, mesh, clothes, height: who.height, size: asset.bounds };
 }
 
 class SeatedPerson implements Rider {
@@ -106,6 +148,7 @@ class SeatedPerson implements Rider {
     if (!this.place) return;
     this.outside = this.place.spot.roof(0) === Infinity;
     this.habit = takeSeat(sitter, this.place.spot, this.seed);
+    figure.mesh.material = this.outside ? figure.clothes : litByDials(figure.clothes);
     // A closed car throws its own shadow
     figure.mesh.castShadow = this.outside;
     figure.mesh.receiveShadow = true;

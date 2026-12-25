@@ -44,11 +44,6 @@ const ease = (from: number, to: number, rate: number, dt: number): number => fro
 /** Goes from 0 to 1 or back in this many seconds. Soft at both ends once smoothstep() is done with it. */
 const ramp = (from: number, on: boolean, seconds: number, dt: number): number => clamp(from + (on ? dt : -dt) / seconds, 0, 1);
 
-/** How fast a cyclist turns the cranks at this speed, in radians per second: about 35 to 90 turns a minute, as if changing gears. */
-export function pedalPace(speed: number): number {
-  return speed < 0.2 ? 0 : 2.6 + 6.8 * (1 - Math.exp(-speed / 4));
-}
-
 /** How far the steering wheel turns for each radian of the front wheels. */
 const WHEEL_TURN = 3.2;
 /** Hands at a quarter to three, a little above the middle. */
@@ -575,7 +570,7 @@ class Pillion implements Habit {
     const brake = clamp(-feel.push / 10, -0.7, 1);
     p.hips.copy(spot.hips);
     p.hips.x += roll * 0.08;
-    p.chest = 0.22 + tuck * 0.3 + brake * 0.08 + life.breath * 0.007;
+    p.chest = 0.24 + tuck * 0.5 + brake * 0.08 + life.breath * 0.007;
     p.pelvis = p.chest * 0.55;
     p.turn = roll * 0.1;
     p.tilt = roll * 0.15;

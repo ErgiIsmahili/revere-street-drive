@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { BIKE_SEATS, CAR_SEATS, type BikeSeats, type CarSeats, type Point } from '../data/seats';
+import { BIKE_SEATS, type BikeSeats, type CarSeats, type Point } from '../data/seats';
 import { STEERING_WHEEL } from './carInterior';
+import { seatsOf } from './measureCar';
 import type { Spot } from './posture';
 import type { Ride } from './riders';
 
@@ -149,7 +150,7 @@ function onBike(ride: Ride, seat: number, bike: BikeSeats): Place | null {
     });
   const { x, y, z } = spot.hips;
   const grips = pair('grip_*', bike.grip, spot.grips);
-  const feet = seat === 0 ? pair('foot_*', bike.peg, spot.feet) : pair('foot_*_1', bike.pillionPeg ?? [x + 0.2, y - 0.46, z - 0.12], spot.feet);
+  const feet = seat === 0 ? pair('foot_*', bike.peg, spot.feet) : pair('foot_*1', bike.pillionPeg ?? [x + 0.2, y - 0.46, z - 0.12], spot.feet);
   const crank = seat === 0 ? body.getObjectByName('crank') : undefined;
   const pedals = [body.getObjectByName('pedal_l'), body.getObjectByName('pedal_r')];
   const place: Place = {
@@ -181,6 +182,6 @@ function onBike(ride: Ride, seat: number, bike: BikeSeats): Place | null {
 export function findPlace(ride: Ride, seat: number): Place | null {
   const bike = BIKE_SEATS[ride.car];
   if (bike) return onBike(ride, seat, bike);
-  const car = CAR_SEATS[ride.car];
+  const car = seatsOf(ride.car);
   return car ? inCar(ride, seat, car) : null;
 }

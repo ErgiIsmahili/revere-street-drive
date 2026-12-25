@@ -5,7 +5,7 @@ import type { CarModelId } from '../game/carModels';
  * the vehicle's own space: x to the right, y up from the road, z back from the middle, so the nose is at -z.
  *
  * A model can say most of this itself with empty nodes (see the top of garageCars.ts), and those count for more
- * than the numbers here. A car that is in neither is worked out from its size in riders.ts.
+ * than the numbers here. A car that is not listed is worked out from its windows, see measureCar.ts.
  */
 export type Point = readonly [x: number, y: number, z: number];
 
@@ -59,7 +59,7 @@ export interface BikeSeats {
 }
 
 const CAMRY: CarSeats = {
-  seats: [[-0.37, 0.455, -0.05], [0.37, 0.455, -0.05], [-0.37, 0.5, 0.85], [0, 0.51, 0.84], [0.37, 0.5, 0.85]],
+  seats: [[-0.37, 0.455, -0.05], [0.37, 0.455, -0.05], [-0.37, 0.5, 0.85], [0, 0.51, 0.85], [0.37, 0.5, 0.85]],
   lean: [22, 25],
   roof: [[0.4, 1.275], [0.8, 1.345], [1.33, 1.32]],
   wheel: { at: [-0.37, 0.82, -0.43], lean: 23, radius: 0.18 },

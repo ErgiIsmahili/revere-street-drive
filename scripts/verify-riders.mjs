@@ -97,7 +97,7 @@ function bareBike(kind) {
   } else {
     for (const [name, side] of [['foot_l', -1], ['foot_r', 1]]) {
       node(name, body, side * 0.21, 0.37, 0.24);
-      node(`${name}_1`, body, side * 0.2, 0.51, 0.55);
+      node(`${name}1`, body, side * 0.2, 0.51, 0.55);
     }
   }
   return { body, turn };
@@ -126,7 +126,7 @@ for (const { id: car, seats } of G.VEHICLES) {
   const plan = G.CAR_SEATS[car];
   const bike = G.BIKE_SEATS[car];
   if (!plan && !bike) {
-    failures.push(`${car}: nobody knows where to sit in it. Add it to src/data/seats.ts`);
+    console.log(`  ${car} is not in src/data/seats.ts: its seats are worked out from the model in the game, and not checked here`);
     continue;
   }
   const { body, turn } = bike ? bareBike(car) : { body: new THREE.Group() };
@@ -156,7 +156,7 @@ for (const { id: car, seats } of G.VEHICLES) {
       const top = car === 'bicycle' ? 9 : 24;
       for (let t = 0; t < 18; t += DT) {
         const motion = motionAt(t, top);
-        pedal += G.pedalPace(motion.speed) * DT;
+        pedal += Math.max(0, Math.min(9, motion.speed * 1.5)) * DT;
         motion.pedal = pedal;
         if (turn) turn.rotation.y = -motion.steer * 1.15;
         place.follow(motion.pedal);

@@ -32,6 +32,8 @@ jobs:
         run: npm run verify:city
       - name: Driving feel
         run: npm run verify:driving
+      - name: People fit in their vehicles
+        run: npm run verify:riders
       - name: Streets connect
         run: npm run verify:streets
       - name: Houses stay out of the street
@@ -50,8 +52,6 @@ jobs:
         run: npm run verify:money
       - name: Games at the courts
         run: npm run verify:park
-      - name: People fit in their vehicles
-        run: npm run verify:riders
       - name: Build
         run: npm run build
       - uses: actions/upload-artifact@v4

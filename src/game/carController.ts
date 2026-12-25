@@ -12,7 +12,6 @@ import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEa
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
 import { type Siren, flashSiren } from './policeCar';
-import { pedalPace } from './posture';
 
 export type { CarModelId } from './carModels';
 
@@ -194,6 +193,8 @@ export class CarController {
   public isBoosting = false;
   public inWater = false;
   public sirenActive = false;
+  /** The brake lights are on. */
+  public isBraking = false;
 
   private slopePitch = 0;
   private slopeRoll = 0;
@@ -222,8 +223,6 @@ export class CarController {
   private riderLeftLeg: THREE.Group | null = null;
   private riderRightLeg: THREE.Group | null = null;
   private pedalPhase = 0;
-  private pedaling = 0;
-  private braking = false;
   private brakeLightsMat: THREE.MeshBasicMaterial | null = null;
   private glbBrakeMat: THREE.MeshStandardMaterial | null = null;
   private glbHeadlightMat: THREE.MeshStandardMaterial | null = null;
@@ -271,10 +270,6 @@ export class CarController {
   /** How far a bicycle's cranks have turned, in radians. */
   public get pedal(): number {
     return this.pedalPhase;
-  }
-
-  public get isBraking(): boolean {
-    return this.braking;
   }
 
   /** A car found on the street, which looks like this one of the traffic. */
@@ -1183,10 +1178,9 @@ export class CarController {
       w.rotation.x -= wheelSpin;
     }
 
-    // The cranks turn at the pace of legs, and rest while the bicycle rolls by itself
+    // Animate bicycle crankset & cyclist legs synced to wheel speed!
     if (this.pedalCrank) {
-      this.pedaling += ((inputs.forward ? pedalPace(this.speed) : 0) - this.pedaling) * expAlpha(6);
-      this.pedalPhase += this.pedaling * dt;
+      this.pedalPhase += wheelSpin * 0.72;
       this.pedalCrank.rotation.x = -this.pedalPhase;
       for (const pedal of this.pedals) pedal.rotation.x = this.pedalPhase;
       if (this.riderLeftLeg && this.riderRightLeg) {
@@ -1197,7 +1191,7 @@ export class CarController {
 
     // Vivid LED brake lights + realistic night/braking road tail glow (zero daytime bumper hotspot!)
     const braking = (inputs.backward && vFwd > 0.4) || inputs.handbrake;
-    this.braking = braking;
+    this.isBraking = braking;
     if (this.brakeLightsMat) {
       this.brakeLightsMat.color.setHex(braking ? 0xff3844 : 0xcc1d28);
     }

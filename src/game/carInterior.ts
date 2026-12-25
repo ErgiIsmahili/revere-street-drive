@@ -324,16 +324,15 @@ export function furnish(car: CarSeats): THREE.Group {
   const shapes = new Shapes();
   const [front, rear] = car.lean;
   for (const at of seats.slice(0, 2)) seat(shapes, at, front * RAD, cabin.floor, 0.255, null);
-  if (seats.length > 2) {
-    const row = seats.slice(2);
-    const x = Math.max(...row.map((p) => p[0]));
-    seat(shapes, [0, row[0][1], row[0][2]], rear * RAD, cabin.floor, x + 0.27, row.map((p) => p[0]));
-  }
+  const benches = new Map<number, number[]>();
+  for (const [x, , z] of seats.slice(2)) benches.set(z, [...(benches.get(z) ?? []), x]);
+  for (const [z, row] of benches) seat(shapes, [0, seats[2][1], z], rear * RAD, cabin.floor, Math.max(...row) + 0.27, row);
   dashboard(shapes, cabin, wheel.at[0]);
   doorsAndFloor(shapes, cabin, seats[0][1] + 0.13);
   shelfAndWall(shapes, cabin);
   consoleBetween(shapes, cabin, seats[0]);
-  const material = new THREE.MeshStandardMaterial({ name: 'cabin_int', vertexColors: true, roughness: 0.86, metalness: 0, side: THREE.DoubleSide });
+  const material = new THREE.MeshStandardMaterial({ name: 'cabin_int', vertexColors: true, roughness: 0.86, metalness: 0, envMapIntensity: 0.5, side: THREE.DoubleSide });
+  cabinLight(material);
   const mesh = new THREE.Mesh(shapes.build(), material);
   mesh.name = 'furniture';
   inside.add(mesh, steeringWheel(car, material), screens(cabin, wheel.at[0]));
@@ -511,6 +510,24 @@ export function windowGlass(): THREE.MeshStandardMaterial {
 }
 
 /**
+ * The faint light of dials and screens on whatever is inside a car, people included. By day it is not there, and
+ * at night it is what the driver can be seen by from behind the car.
+ */
+export function cabinLight(material: THREE.MeshStandardMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <lights_fragment_end>',
+      /* glsl */ `#include <lights_fragment_end>
+      #if NUM_HEMI_LIGHTS > 0
+        float outdoors = dot( hemisphereLights[ 0 ].skyColor, vec3( 1.0 ) );
+        float fromAbove = 0.65 + 0.35 * dot( geometryNormal, hemisphereLights[ 0 ].direction );
+        reflectedLight.indirectDiffuse += ( 1.0 - smoothstep( 0.06, 0.2, outdoors ) ) * fromAbove * vec3( 1.0, 0.86, 0.7 ) * 1.2 * BRDF_Lambert( material.diffuseColor );
+      #endif`
+    );
+  };
+}
+
+/**
  * Paint is only on the outside: what faces into the cabin is dark trim. Paint that faces up only counts between
  * the dashboard and the last seats, since the hood and the trunk lid face up too, right next to the glass.
  */
@@ -518,8 +535,9 @@ export function lineCabin(paint: THREE.MeshPhysicalMaterial, painted: THREE.Obje
   root.updateMatrixWorld(true);
   const toCar = { value: root.matrixWorld.clone().invert().multiply(painted.matrixWorld) };
   const wide = Math.max(...cabin.sides.map(([, x]) => x)) + 0.07;
-  const inside = { value: new THREE.Vector4(cabin.front, cabin.rearWindow ?? cabin.rear, wide, cabin.sill + 0.28) };
+  const inside = { value: new THREE.Vector4(cabin.dash - 0.25, cabin.rearWindow ?? cabin.rear, wide, cabin.sill + 0.28) };
   const seats = { value: new THREE.Vector2(cabin.dash, cabin.rear + 0.1) };
+  paint.needsUpdate = true; // it was on the simple car that is shown while the model loads
   paint.onBeforeCompile = (shader) => {
     shader.uniforms.toCar = toCar;
     shader.uniforms.inside = inside;
