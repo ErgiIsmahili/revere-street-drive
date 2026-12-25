@@ -7,7 +7,7 @@ import type { CarModelId } from './carModels';
 import { mirrorSky } from './mirrorSky';
 import { isPhoneMode } from './phoneMode';
 import { type Siren, putInUniform } from './policeCar';
-import { around, between, cabinLight, freeSteeringWheel, furnish, lineCabin, takeParts, windowGlass } from './carInterior';
+import { STEERING_WHEEL, around, between, cabinLight, freeSteeringWheel, furnish, lineCabin, takeParts, windowGlass } from './carInterior';
 import { measureSeats, seatsOf } from './measureCar';
 
 /**
@@ -79,7 +79,7 @@ function fitOut(id: CarModelId, { scene }: LoadedGLB): void {
   measureSeats(id, scene, vehicleInfo(id)?.seats ?? 2);
   const car = seatsOf(id);
   if (car?.cabin) scene.add(furnish(car));
-  else if (!car || !CAR_SEATS[id]) return; // a new car's own wheel turns as it is
+  else if (!car || !(CAR_SEATS[id] || scene.getObjectByName(STEERING_WHEEL))) return;
   else if (id === 'ferrari458') {
     const { scale, back } = FERRARI_SIZE;
     const [x, y, z] = car.wheel.at;
