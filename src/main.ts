@@ -423,7 +423,7 @@ async function bootstrap(): Promise<void> {
   player.setLook(profile.me.look);
   player.record = () => profile.me.hoops;
   profile.on(({ profile: { look }, changed }) => changed.has('look') && player.setLook(look));
-  const tennis = new TennisEngine(scene, world.tennisCourts, player, audio, () => profile.me.tennis, camera);
+  const tennis = new TennisEngine(scene, world.tennisCourts, player, audio, () => profile.me.tennis, camera, isTouchDevice);
 
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
   let timeOfDay: TimeOfDay = loading?.timeOfDay ?? 'day';

@@ -1,3 +1,5 @@
+import type { HumanAnimClipName, RiggedHumanActor } from './humanCharacter';
+import { pickGuardStep, pickLocomotion, type Locomotion } from './locomotion';
 import { FLOOR_Y } from './tennisBall';
 import { READY_TO_HIT, StrokeName } from './tennisStrokes';
 
@@ -78,7 +80,8 @@ export function startSwing(w: Swing, t: number, right: number, up: number, ahead
   w.ball[1] = up - w.hop;
   w.ball[2] = -ahead;
   w.hasBall = true;
-  w.stretch = Math.max(0, Math.min(1, (Math.abs(right) - 1.25) / 1.1));
+  // A wide ball takes a long, low step, but not when it is up high
+  w.stretch = Math.max(0, Math.min(1, (Math.abs(right) - 1.25) / 1.1)) * Math.max(0, Math.min(1, 2.2 - up / size));
 }
 
 /** The same for a serve, which is already under way. */
@@ -127,6 +130,33 @@ export function lastSteps(w: Swing, dt: number, size: number, out: { right: numb
   const most = Math.min(1, (LUNGE * dt) / Math.max(1e-6, Math.hypot(right, ahead)));
   out.right = right * most;
   out.ahead = ahead * most;
+}
+
+/** Slower than this, somebody who hits the ball does it standing (m/s), and nobody runs this fast. */
+const PLANTED = 2.6;
+const MOVED = 30;
+
+/** The legs of somebody who plays. They go by how fast the feet really move, the last steps to the ball included. */
+export class Legs {
+  private x = 0;
+  private z = 0;
+  private clip: HumanAnimClipName = 'idle';
+
+  /** What the legs do now that the feet have got to (x, z), as the player sees the court. */
+  public follow(dt: number, x: number, z: number, hitting: boolean, actor: Pick<RiggedHumanActor, 'canSidestep' | 'learnToDribble'>): Locomotion {
+    const ahead = (x - this.x) / Math.max(dt, 0.001);
+    const right = (z - this.z) / Math.max(dt, 0.001);
+    this.x = x;
+    this.z = z;
+    const speed = Math.hypot(ahead, right);
+    const stands = speed > MOVED || (hitting && speed < PLANTED);
+    const steps = stands ? pickLocomotion(0, 0, this.clip) : pickLocomotion(ahead, right, this.clip);
+    this.clip = steps.anim;
+    if (actor.canSidestep) return pickGuardStep(steps, Math.abs(right));
+    // Whoever can dribble also knows better steps to the side
+    actor.learnToDribble();
+    return steps;
+  }
 }
 
 /** How far the feet are off the ground right now. Highest at the hit. */

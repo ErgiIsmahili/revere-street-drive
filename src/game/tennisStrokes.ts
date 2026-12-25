@@ -227,9 +227,13 @@ export function strokeAt(name: StrokeName, t: number, out: StrokePose, ball?: V3
     out.hand[a] += shift;
     out.elbow[a] += shift * 0.6;
   }
+  // Down to a low ball, and up on straight legs to a high one
   if (lift < 0) {
     out.sink -= lift * 0.3 * w;
     out.lean -= lift * 0.45 * w;
+  } else {
+    out.sink *= 1 - Math.min(1, lift * 1.4) * w;
+    out.lean *= 1 - Math.min(0.7, lift) * w;
   }
 }
 

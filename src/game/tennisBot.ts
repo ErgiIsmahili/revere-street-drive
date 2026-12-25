@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { LookChoice } from '../net/protocol';
-import { RiggedHumanActor, type HumanAnimClipName } from './humanCharacter';
-import { pickGuardStep, pickLocomotion } from './locomotion';
+import { RiggedHumanActor } from './humanCharacter';
 import { CHARACTERS, makeActor } from './looks';
 import { buildStandIn } from './standInBody';
 import {
@@ -26,6 +25,7 @@ import {
   HIGHEST_HIT,
   HIT_AHEAD_M,
   HIT_ASIDE_M,
+  Legs,
   SERVE_SWING_S,
   advanceSwing,
   hopNow,
@@ -75,7 +75,7 @@ export class TennisBot {
   private readonly swing = newSwing();
   private readonly steps = { right: 0, ahead: 0 };
   private readonly ball = newBall();
-  private locoAnim: HumanAnimClipName = 'idle';
+  private readonly legs = new Legs();
   private stride = 0;
   private servesIn = SERVE_PAUSE_S;
   private served = false;
@@ -293,9 +293,7 @@ export class TennisBot {
     this.root.rotation.y = -headingOf(court);
     const { actor, swing: w } = this;
     if (!actor.ready) return this.moveStandIn(dt);
-    let steps = pickLocomotion(this.vx, this.vz, this.locoAnim);
-    this.locoAnim = steps.anim;
-    if (actor.canSidestep) steps = pickGuardStep(steps, Math.abs(this.vz));
+    const steps = this.legs.follow(dt, this.x, this.z, w.hasBall, actor);
     const beaten = match.stage === 'over' && match.won;
     actor.update({
       dt,

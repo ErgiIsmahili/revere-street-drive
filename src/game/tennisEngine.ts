@@ -2,8 +2,7 @@ import * as THREE from 'three';
 import type { Pose } from '../net/protocol';
 import type { DrivingAudio } from './audio';
 import type { CameraTargetOverride } from './cameraRig';
-import type { HumanAnimClipName, RiggedHumanActor } from './humanCharacter';
-import { pickGuardStep, pickLocomotion } from './locomotion';
+import type { RiggedHumanActor } from './humanCharacter';
 import type { BuiltTennisCourt } from './parksAndCourts';
 import type { OnFootInputs, PlayerOnFoot } from './playerOnFoot';
 import type { CourtRecord } from './profile';
@@ -31,6 +30,7 @@ import {
   HIGHEST_HIT,
   HIT_AHEAD_M,
   LUNGE,
+  Legs,
   SERVE_SWING_S,
   TOSS_RELEASE_S,
   advanceSwing,
@@ -94,7 +94,8 @@ const NEAR_END = BASELINE + 4.4;
 const NEAR_SIDE = DOUBLES_LINE + 2.8;
 /** From this far away, whoever knocks about there gets ready (m). */
 const NEARBY = 45;
-const HOW_TO = 'Hold to hit, let go in the green';
+/** With buttons on the screen and with a keyboard. The big button says Hit or Serve. */
+const HOW_TO = { touch: 'Hold to hit, let go in the green', keys: 'Hold Space, let go in the green' };
 /** After this long without a serve, the game serves: with nothing pressed, or in all. */
 const SERVE_BY_ITSELF_S = 12;
 const LONGEST_SERVE_S = 25;
@@ -155,7 +156,7 @@ export class TennisEngine implements SportEngine {
   private z = 0;
   private vx = 0;
   private vz = 0;
-  private locoAnim: HumanAnimClipName = 'idle';
+  private readonly legs = new Legs();
   private lungeLeft = 0;
   private lungeCooldown = 0;
   private lungeVx = 0;
@@ -185,6 +186,7 @@ export class TennisEngine implements SportEngine {
   private best = readBest('revere_tennis_best_rally');
   private readonly callout = { text: '', tone: 'plain' as Tone, left: 0 };
   private readonly hud: TennisHudState;
+  private readonly howTo: string;
 
   private camReady = false;
   private readonly cam: CameraTargetOverride = { camX: 0, camY: 0, camZ: 0, lookX: 0, lookY: 0, lookZ: 0, fov: 56 };
@@ -197,8 +199,10 @@ export class TennisEngine implements SportEngine {
     /** The player's games so far. The bot gets a little better with every win. */
     private readonly record: () => Readonly<CourtRecord>,
     /** To know the shape of the screen. */
-    private readonly camera: { readonly aspect: number }
+    private readonly camera: { readonly aspect: number },
+    touch: boolean
   ) {
+    this.howTo = touch ? HOW_TO.touch : HOW_TO.keys;
     // One for the figure that stands in while the real person loads
     this.standInRacket.position.set(0, -0.49, -0.07);
     this.standInRacket.rotation.x = -Math.PI * 0.42;
@@ -236,7 +240,7 @@ export class TennisEngine implements SportEngine {
     this.x = standX(server === 'me');
     this.z = standZ(server === 'me', from);
     const { won, lost } = this.record();
-    if (won + lost === 0) this.say(HOW_TO, 'hint', 4);
+    if (won + lost === 0) this.say(this.howTo, 'hint', 4);
     if (link) return;
     const { bot } = this;
     bot.dress(setup.opponent.look);
@@ -315,7 +319,7 @@ export class TennisEngine implements SportEngine {
     bot.level = null;
     bot.place(false, play.court);
     bot.root.visible = true;
-    this.say(HOW_TO, 'hint', 5);
+    this.say(this.howTo, 'hint', 5);
   }
 
   /** The player may have walked onto a court, off it, or got into the car. */
@@ -750,9 +754,7 @@ export class TennisEngine implements SportEngine {
       w.t = Math.min(READY_TO_HIT.back, w.t + dt * 1.5);
     } else w.t = Math.max(0, w.t - dt * 2);
 
-    let steps = pickLocomotion(this.vx, this.vz, this.locoAnim);
-    this.locoAnim = steps.anim;
-    if (player.humanActor.canSidestep) steps = pickGuardStep(steps, Math.abs(this.vz));
+    const steps = this.legs.follow(dt, this.x, this.z, w.hasBall, player.humanActor);
     const diving = this.lungeLeft > 0;
     const beaten = stage === 'over' && !play.won;
     player.setExternalSportsPose({

@@ -468,11 +468,11 @@ function table(record, angle = 0) {
   const player = {
     active: true, x: 0, y: 0, z: 0, heading: 0, speed: 0, height: 1.7,
     rig: { root: new Group(), rightArmPivot: new Group() },
-    humanActor: { ready: false, canSidestep: false, height: 1.7, attachToRightHand() {}, getHandWorldPosition: () => false },
+    humanActor: { ready: false, canSidestep: true, height: 1.7, attachToRightHand() {}, getHandWorldPosition: () => false },
     setBasketballSuppressed() {}, setExternalSportsPose() {},
   };
   const silent = new Proxy({}, { get: () => () => {} });
-  return { player, court, engine: new TennisEngine(new Group(), [court], player, silent, () => record, { aspect: 0.56 }) };
+  return { player, court, engine: new TennisEngine(new Group(), [court], player, silent, () => record, { aspect: 0.56 }, true) };
 }
 
 function gameAgainstBot(skill, record, seed) {
