@@ -81,6 +81,8 @@ export interface TennisRules {
   side: 0 | 1;
   /** Points to win, by two. Null for knocking about: nobody counts, and I always serve. */
   target: number | null;
+  /** Points they start with, if any. */
+  score?: Score;
   /** Null when both players are played on this device: me and the bot. */
   link: MatchLink | null;
   /** Seconds on this device's clock, which goes on while the game does not. */
@@ -169,6 +171,11 @@ export class TennisMatch {
     private readonly news: TennisNews
   ) {
     this.movedAt = this.askedAt = rules.now();
+    const { score } = rules;
+    if (score) {
+      this.agreed.score = score;
+      Object.assign(this.points, { me: score[rules.side], them: score[1 - rules.side] });
+    }
     this.server = this.serverFor(this.agreed.score);
     if (rules.target === null) this.begin(this.agreed);
     if (!rules.link) return;

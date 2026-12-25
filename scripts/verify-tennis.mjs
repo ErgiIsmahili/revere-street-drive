@@ -203,11 +203,12 @@ function witness() {
 }
 
 /** Plays the bot's side and mine on one device. */
-function alone(seed, target = 7) {
+function alone(seed, score) {
   const r = dice(seed);
   const seen = witness();
   let time = 0;
-  const match = (seen.match = new TennisMatch({ side: r() < 0.5 ? 0 : 1, target, link: null, now: () => time }, seen.news));
+  const side = r() < 0.5 ? 0 : 1;
+  const match = (seen.match = new TennisMatch({ side, target: 7, score, link: null, now: () => time }, seen.news));
   const players = [new Player('me', match, r), new Player('them', match, r)];
   while (seen.won === null && time < 1500) {
     const dt = between(r, 1 / 144, 1 / 22);
@@ -215,7 +216,7 @@ function alone(seed, target = 7) {
     for (const p of players) p.frame(dt);
     match.update(dt);
   }
-  return { ...seen, time };
+  return { ...seen, side, time };
 }
 
 console.log('Against the bot');
@@ -233,6 +234,13 @@ console.log('Against the bot');
   }
   check(done === 60, 'every match ends', `${(seconds / 60 / 60).toFixed(1)} minutes on average`);
   check(fair === 60, 'each point counts once, up to seven and by two', `${fair} of 60`);
+  // As after somebody had to load the page again
+  const later = [1, 2, 3, 4].map((i) => alone(SEED * 2000 + i, [5, 3]));
+  const goesOn = ({ side, servers, scores }) => {
+    const [first] = scores.map(([mine, theirs]) => (side ? [theirs, mine] : [mine, theirs]));
+    return servers.get(1) === (serverAt(8) === side ? 'me' : 'them') && first[0] >= 5 && first[1] >= 3 && scores.every(([a, b], n) => a + b === n + 9);
+  };
+  check(later.every(goesOn) && new Set(later.map((m) => m.side)).size === 2, 'a match can go on from 5 to 3');
   const knock = witness();
   let time = 0;
   const r = dice(5);
@@ -456,7 +464,7 @@ class Thumbs {
 
 /** The engine with stand-ins for what needs a browser. */
 function table(record, angle = 0) {
-  const court = { x: 40, y: 3, z: -20, length: 23.77, width: 10.97, cosA: Math.cos(angle), sinA: Math.sin(angle) };
+  const court = { x: 40, y: 3, z: -20, length: 23.77, width: 10.97, cosA: Math.cos(angle), sinA: Math.sin(angle), fences: [] };
   const player = {
     active: true, x: 0, y: 0, z: 0, heading: 0, speed: 0, height: 1.7,
     rig: { root: new Group(), rightArmPivot: new Group() },
@@ -480,6 +488,34 @@ function gameAgainstBot(skill, record, seed) {
   for (; won === null && seconds < 1200; seconds += 1 / 40) engine.update(1 / 40, player, hands.press(1 / 40, engine, engine.bot.z));
   if (won === null || engine.match) throw new Error(`the match got stuck at ${last}`);
   return { won, seconds };
+}
+
+console.log('Walking onto a court');
+{
+  const { engine, player, court } = table({ won: 0, lost: 0 });
+  const still = new Thumbs({}, Math.random).press(0, { play: null });
+  /** Whether somebody who is this far from the net is knocking about, and holds a racket. */
+  const at = (x) => {
+    Object.assign(player, { x: court.x + x, z: court.z });
+    return [engine.update(1 / 40, player, still).onCourt, engine.holdsRacket].map(Number).join('');
+  };
+  const friend = { pose: { kind: 'foot', racket: true, x: court.x + 11, z: court.z } };
+  const seen = [at(-30), at(-12)];
+  engine.closed = (index) => index === 0;
+  seen.push(at(-12));
+  engine.closed = () => false;
+  seen.push(at(-12));
+  engine.friends = () => [friend, friend];
+  seen.push(at(-12));
+  engine.friends = () => [friend];
+  seen.push(at(-12));
+  engine.friends = () => [];
+  check(seen.join(' ') === '00 11 00 11 00 00', 'starts knocking about, but not where the park says no or friends are playing', seen.join(' '));
+  engine.startMatch({ id: 'x', sport: 'tennis', court: 0, side: 0, target: 7, opponent: { id: null, name: 'Sal', look: { person: 'nobody' } } }, null, { score() {}, over() {} });
+  const later = [at(-12)];
+  engine.endMatch();
+  later.push(at(-12), at(-30), at(-12));
+  check(later.join(' ') === '11 01 00 11', 'after a match the racket stays until the player walks off, and only then it starts again', later.join(' '));
 }
 
 console.log('With somebody at the controls');

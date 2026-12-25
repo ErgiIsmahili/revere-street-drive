@@ -137,7 +137,7 @@ export function hopNow(w: Swing): number {
 }
 
 /** How high a tossed ball is `clock` seconds into the serve. */
-export function tossHeight(clock: number, size: number): number {
+function tossHeight(clock: number, size: number): number {
   const t = Math.max(0, clock - TOSS_RELEASE_S);
   return size * (1.74 + 4.1 * t - 0.5 * 9.81 * t * t);
 }

@@ -127,15 +127,19 @@ export class TennisEngine implements SportEngine {
   /** The court the player is on, with a racket in hand. */
   public activeCourt: BuiltTennisCourt | null = null;
   public match: MatchSetup | null = null;
+  /** Says at which courts, by their place in world.tennisCourts, nobody can knock about right now. For the park. */
+  public closed: (court: number) => boolean = () => false;
   /** Everybody else in the room, to leave a court to those who are playing on it. */
   public friends: () => Iterable<{ readonly pose: Pose | null }> = () => [];
 
   private view: CourtView | null = null;
   private farView: CourtView | null = null;
+  /** The fence behind the player, which would be in the picture. */
+  private fence: BuiltTennisCourt['fences'][number] = [];
   private play: TennisMatch | null = null;
   private link: MatchLink | null = null;
   private tell: MatchCallbacks | null = null;
-  /** The match here is over, or two friends play here. The player keeps the racket, but only knocks about after having walked off. */
+  /** The match here is over. The player keeps the racket, but only knocks about after having walked off. */
   private doneWith: BuiltTennisCourt | null = null;
 
   private hired: TennisBot | null = null;
@@ -225,7 +229,7 @@ export class TennisEngine implements SportEngine {
     this.link = link;
     this.tell = tell;
     const play = this.enter(court, setup.side === 1 ? fromOtherEnd(court) : court, new TennisMatch(
-      { side: setup.side, target: Math.max(1, setup.target), link, now: () => performance.now() / 1000 },
+      { side: setup.side, target: Math.max(1, setup.target), score: setup.score, link, now: () => performance.now() / 1000 },
       this.news
     ));
     const { server, court: from } = play.upNext;
@@ -268,6 +272,8 @@ export class TennisEngine implements SportEngine {
     this.play = null;
     this.view = null;
     this.farView = null;
+    for (const part of this.fence) part.visible = true;
+    this.fence = [];
     this.doneWith = this.activeCourt;
     this.activeCourt = null;
     this.player.setExternalSportsPose(null);
@@ -279,6 +285,8 @@ export class TennisEngine implements SportEngine {
     this.activeCourt = court;
     this.view = view;
     this.farView = fromOtherEnd(view);
+    this.fence = court.fences[view === court ? 0 : 1] ?? [];
+    for (const part of this.fence) part.visible = false;
     this.play = play;
     this.player.setBasketballSuppressed(true);
     this.racket.visible = true;
@@ -321,13 +329,13 @@ export class TennisEngine implements SportEngine {
     const here = activeCourt ?? this.doneWith;
     if (here && isOn(here, player.x, player.z)) {
       // Two of them with a racket: they are playing each other
-      if (activeCourt && this.friendsOn(activeCourt) > 1) this.stop();
+      if (activeCourt && (this.friendsOn(activeCourt) > 1 || this.closed(courts.indexOf(activeCourt)))) this.exitCourt();
       return;
     }
     if (here) this.exitCourt();
     for (const court of courts) {
       if (Math.hypot(court.x - player.x, court.z - player.z) > NEARBY) continue;
-      if (isOn(court, player.x, player.z) && !this.friendsOn(court)) return this.knockAbout(court);
+      if (isOn(court, player.x, player.z) && !this.friendsOn(court) && !this.closed(courts.indexOf(court))) return this.knockAbout(court);
       this.hired ??= new TennisBot(this.scene);
     }
   }

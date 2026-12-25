@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildGarfieldField, onGarfieldField } from './garfieldField';
 import { getTerrainHeight, registerLevelTerracePad } from '../data/elevation';
 import { isInsidePlayground } from './playgrounds';
@@ -224,6 +225,8 @@ export interface BuiltTennisCourt extends TennisCourtDef {
   y: number;
   cosA: number;
   sinA: number;
+  /** What the fences behind the baselines at -x and +x are made of, where there are any. Whoever plays looks past theirs. */
+  fences: readonly (readonly THREE.Material[])[];
 }
 
 // Exact ITF regulation doubles tennis court dimensions: 23.77m × 10.97m
@@ -1220,6 +1223,7 @@ export function buildRevereParksAndCourts(
     }
     tg.add(netPanel, tape);
 
+    const fences: THREE.Material[][] = [];
     // Tall dark-green perimeter court floodlight poles & endchain fencing on Hill Park's lighted tennis courts
     if (tc.id.startsWith('hill-park-tennis')) {
       const isNorth = tc.id === 'hill-park-tennis-1';
@@ -1238,19 +1242,17 @@ export function buildRevereParksAndCourts(
       for (const endSign of [-1, 1]) {
         const fx = endSign * (slabL * 0.5 - 0.15);
         const fenceH = 3.0;
-        const fencePanel = new THREE.Mesh(new THREE.PlaneGeometry(slabW - 0.4, fenceH), fenceMat);
+        const fencePanel = new THREE.Mesh(new THREE.PlaneGeometry(slabW - 0.4, fenceH), fenceMat.clone());
         fencePanel.rotation.y = Math.PI * 0.5;
         fencePanel.position.set(fx, fenceH * 0.5 + 0.09, 0);
-        tg.add(fencePanel);
-        const topRail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, slabW - 0.4, 6), tennisPoleMat);
-        topRail.rotation.x = Math.PI * 0.5;
-        topRail.position.set(fx, fenceH + 0.09, 0);
-        tg.add(topRail);
-        for (const pz of [-slabW * 0.48, 0, slabW * 0.48]) {
-          const fPost = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, fenceH + 0.1, 6), tennisPoleMat);
-          fPost.position.set(fx, fenceH * 0.5 + 0.09, pz);
-          tg.add(fPost);
-        }
+        const topRail = new THREE.CylinderGeometry(0.03, 0.03, slabW - 0.4, 6).rotateX(Math.PI * 0.5).translate(fx, fenceH + 0.09, 0);
+        const posts = [-slabW * 0.48, 0, slabW * 0.48].map((pz) =>
+          new THREE.CylinderGeometry(0.036, 0.04, fenceH + 0.1, 6).translate(fx, fenceH * 0.5 + 0.09, pz)
+        );
+        const frame = new THREE.Mesh(mergeGeometries([topRail, ...posts]), tennisPoleMat.clone());
+        frame.userData.dynamic = true; // not joined with the other poles
+        tg.add(fencePanel, frame);
+        fences.push([fencePanel.material, frame.material]);
       }
     }
 
@@ -1260,6 +1262,7 @@ export function buildRevereParksAndCourts(
       y: tennisY,
       cosA,
       sinA,
+      fences,
     });
   }
 

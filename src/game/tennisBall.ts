@@ -64,7 +64,7 @@ export interface Touch {
 }
 
 /** How a ball ends when nobody gets to it. A let is a serve that touched the net and still landed in. */
-export type Ending = 'in' | 'out' | 'net' | 'let';
+type Ending = 'in' | 'out' | 'net' | 'let';
 
 interface Leg extends BallNow {
   from: number;
