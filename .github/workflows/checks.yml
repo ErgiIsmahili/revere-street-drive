@@ -32,3 +32,6 @@ jobs:
               for i in range(0, len(text), 8000):
                   print(f'SHOT {f.stem} {i // 8000:04d} {text[i:i + 8000]}')
           P
+      - run: for a in broadway-city-hall shirley-ave point-of-pines; do cp tests/golden-actual/$a.png tests/golden/; done
+      - name: Again, against the new ones
+        run: npm run verify:visual

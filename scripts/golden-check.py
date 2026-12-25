@@ -6,6 +6,8 @@ Captures fixed corridor/Street View camera anchors from tests/streetview-anchors
 against dist/ using headless Chromium + window.__revereBench, then compares each frame
 against tests/golden/<id>.png using fast local PIL pixel diffs.
 
+Moving traffic is left out, since it is never in the same place twice.
+
 Only anchors exceeding their diff threshold fail or generate diff PNGs, keeping
 both wall time (via --corridor / --anchor filtering) and agent vision token usage minimal.
 
@@ -234,6 +236,8 @@ def main() -> int:
             page.goto(f"{base_url}/?bench=1", wait_until="domcontentloaded", timeout=120000)
             page.wait_for_function("() => Boolean(window.__revereBench && window.__revereBench.ready)", timeout=120000)
             page.wait_for_timeout(300)
+            # Whoever drives by is somewhere else every time, and would hide what the pictures are about
+            page.evaluate("() => { window.__revereBench.game().scene.getObjectByName('traffic').visible = false; }")
 
             for a in anchors:
                 aid = a["id"]
