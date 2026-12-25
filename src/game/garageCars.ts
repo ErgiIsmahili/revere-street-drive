@@ -155,6 +155,8 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     mesh.castShadow = !/_int$|^(glass|lens|tail|head)$/.test(name);
     if (ours[name]) mesh.material = ours[name];
     else if (from.isMeshStandardMaterial) from.envMapIntensity = 1.8;
+    // Some models bring soft shadows for their corners, as a shade per point
+    if (name === 'paint' && from.vertexColors) paint.vertexColors = true;
   });
 
   const frontPivots: THREE.Group[] = [];
