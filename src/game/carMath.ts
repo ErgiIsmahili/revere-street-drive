@@ -15,9 +15,6 @@ export interface Box extends Spot {
   width: number;
 }
 
-/** How fast legs turn the cranks of a bicycle at a speed, in radians a second: 35 to 90 turns a minute, as if changing gears. */
-export const cadence = (speed: number): number => (speed < 0.2 ? 0 : 2.6 + 6.8 * (1 - Math.exp(-speed / 4)));
-
 /** Whether something was moved from one place to another rather than going there itself. `top` is as fast as it goes (m/s). */
 export function jumped(from: { x: number; z: number }, to: { x: number; z: number }, dt: number, top: number): boolean {
   return Math.hypot(to.x - from.x, to.z - from.z) > 6 + top * dt;

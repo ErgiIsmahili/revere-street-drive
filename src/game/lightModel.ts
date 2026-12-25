@@ -1,18 +1,24 @@
 import * as THREE from 'three';
+import { type Light, type Loss, type Surface, simplify } from './simplify';
 import { nextPaint } from './startup';
 
 /**
  * Light copies of the detailed vehicles, for when friends drive them. The real ones have up to 350,000
  * triangles in fifty meshes, which a phone draws once without trouble, but not six times. A copy has about a
- * tenth of that in nine meshes, and a few meters away it takes a close look to tell them apart.
+ * tenth of that in ten meshes, and from a few steps away nobody can tell them apart.
  */
 
 /** Parts that move by themselves, by their names in the model (see garageCars.ts). */
-const MOVING = /^(wheel_(fl|fr|rl|rr|f|r)|steer|steering_wheel|crank|pedal_[lr])$/;
+const MOVING = /^(wheel_(fl|fr|rl|rr|f|r)|steer|steering_wheel|crank|pedal_[lr]|cog)$/;
 /** Empty nodes that say where people touch the vehicle. */
 const TOUCHED = /^(seat|grip|foot)_/;
 /** A sticker with more triangles than this is something else (it is left out). */
 const STICKER = 1000;
+
+/** What may be lost of the shell, where the sky mirrors every dent, of everything else outside, and behind glass (m). */
+const SHELL: Loss = { off: 0.0015, least: 0.02 };
+const OUTSIDE: Loss = { off: 0.0035, least: 0.02 };
+const INSIDE: Loss = { off: 0.009, least: 0.04 };
 
 /** Materials that every car has of its own, see buildGarageCar(). */
 const OWN = /^(paint|glass|tail|head)$/;
@@ -21,8 +27,6 @@ const SAMPLE = 128;
 /** Milliseconds of work between two frames, and as a share of the frame where frames take long anyway. */
 const SLICE = 4;
 const SHARE = 0.15;
-/** Numbers kept for each point: position, normal, color, metalness, roughness, how many were joined. */
-const STRIDE = 12;
 
 /** Everything without a material of the car's own. Colors, metalness and roughness are in its points. */
 export const LIGHT_REST = new THREE.MeshStandardMaterial({ name: 'rest', vertexColors: true, side: THREE.DoubleSide });
@@ -56,128 +60,89 @@ class Pace {
   private since = performance.now();
   private slice = SLICE;
 
-  public async rest(): Promise<void> {
+  public rest(): void | Promise<void> {
     const now = performance.now();
     if (now - this.since < this.slice) return;
-    await nextPaint();
-    this.since = performance.now();
-    this.slice = Math.max(SLICE, (this.since - now) * SHARE);
+    return nextPaint().then(() => {
+      this.since = performance.now();
+      this.slice = Math.max(SLICE, (this.since - now) * SHARE);
+    });
   }
 }
 
-/** Collects the triangles that end up in one mesh, joining points that are close together. */
-class Piece {
-  private readonly cells = new Map<number, number>();
-  private readonly seen = new Set<number>();
-  private readonly sums: number[] = [];
-  private readonly corners: number[] = [];
-  private points = 0;
+/** A mesh as plain numbers, where it is in the part it moves with. */
+function surfaceOf({ geometry }: THREE.Mesh, toPart: THREE.Matrix4): Surface | null {
+  const { position: at, normal: facing } = geometry.attributes;
+  if (!at || !facing) return null;
+  const turn = new THREE.Matrix3().getNormalMatrix(toPart);
+  const v = new THREE.Vector3();
+  const position = new Float32Array(at.count * 3);
+  const normal = new Float32Array(at.count * 3);
+  for (let i = 0; i < at.count; i++) {
+    v.fromBufferAttribute(at, i).applyMatrix4(toPart).toArray(position, i * 3);
+    v.fromBufferAttribute(facing, i).applyMatrix3(turn).normalize().toArray(normal, i * 3);
+  }
+  const index = geometry.index ? Uint32Array.from(geometry.index.array) : Uint32Array.from({ length: at.count }, (_, i) => i);
+  return { position, normal, index };
+}
 
-  /**
-   * `cell` is how close points have to be to become one (m), or 0 to leave them all. With `sides`, only points
-   * that face the same way are joined, which keeps the edges of the bodywork crisp.
-   */
-  public async add(mesh: THREE.Mesh, toPart: THREE.Matrix4, cell: number, sides: boolean, pixels: Pixels | null, pace: Pace): Promise<void> {
-    const { attributes, index } = mesh.geometry;
-    const { position, normal, uv, color } = attributes as Record<string, THREE.BufferAttribute | undefined>;
-    if (!position || !normal) return;
+/** Collects what ends up in one mesh. */
+class Piece {
+  private readonly position: number[] = [];
+  private readonly normal: number[] = [];
+  private readonly color: number[] = [];
+  private readonly shine: number[] = [];
+  private readonly corners: number[] = [];
+
+  /** `pixels` is the picture on it, for its colors. */
+  public add({ position }: Surface, { index, facing }: Light, mesh: THREE.Mesh, pixels: Pixels | null): void {
     const mat = mesh.material as THREE.MeshStandardMaterial;
-    const turn = new THREE.Matrix3().getNormalMatrix(toPart);
-    const p = new THREE.Vector3();
-    const n = new THREE.Vector3();
+    const { uv, color } = mesh.geometry.attributes as Record<string, THREE.BufferAttribute | undefined>;
+    const byte = (v: number): number => Math.round(Math.min(1, v) * 255);
+    const shine = [byte(mat.metalness ?? 0), byte(mat.roughness ?? 1), 0, 0];
     const t = new THREE.Vector2();
-    const joined = new Uint32Array(position.count);
-    const { sums, cells } = this;
-    for (let i = 0; i < position.count; i++) {
-      if ((i & 1023) === 1023) await pace.rest();
-      p.fromBufferAttribute(position, i).applyMatrix4(toPart);
-      n.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize();
-      let at: number | undefined;
-      if (cell > 0) {
-        const facing = sides ? (n.x > 0 ? 1 : 0) | (n.y > 0 ? 2 : 0) | (n.z > 0 ? 4 : 0) : 0;
-        const [x, y, z] = [Math.round(p.x / cell) + 128, Math.round(p.y / cell) + 64, Math.round(p.z / cell) + 128];
-        const key = (x & 255) | ((y & 255) << 8) | ((z & 255) << 16) | (facing << 24);
-        at = cells.get(key);
-        if (at === undefined) cells.set(key, this.points);
-      }
+    /** Points by their number and the way they face, since corners in one place can face several ways. */
+    const known = new Map<number, number>();
+    for (let c = 0; c < index.length; c++) {
+      const i = index[c];
+      const [nx, ny, nz] = [facing[c * 3], facing[c * 3 + 1], facing[c * 3 + 2]].map((n) => Math.round(n * 127));
+      const key = ((i * 256 + nx + 128) * 256 + ny + 128) * 256 + nz + 128;
+      let at = known.get(key);
       if (at === undefined) {
-        at = this.points++;
-        for (let k = 0; k < STRIDE; k++) sums.push(0);
+        known.set(key, (at = this.position.length / 3));
+        for (let k = 0; k < 3; k++) this.position.push(position[i * 3 + k]);
+        this.normal.push(nx, ny, nz, 0);
+        let { r, g, b } = mat.color;
+        if (color && mat.vertexColors) {
+          r *= color.getX(i);
+          g *= color.getY(i);
+          b *= color.getZ(i);
+        }
+        if (pixels && uv) {
+          t.fromBufferAttribute(uv, i).applyMatrix3(pixels.place);
+          const px = (pixel(t.y) * SAMPLE + pixel(t.x)) * 4;
+          r *= linear[pixels.data[px]];
+          g *= linear[pixels.data[px + 1]];
+          b *= linear[pixels.data[px + 2]];
+        }
+        this.color.push(byte(r), byte(g), byte(b), 255);
+        this.shine.push(...shine);
       }
-      joined[i] = at;
-      let { r, g, b } = mat.color;
-      if (color && mat.vertexColors) {
-        r *= color.getX(i);
-        g *= color.getY(i);
-        b *= color.getZ(i);
-      }
-      if (pixels && uv) {
-        t.fromBufferAttribute(uv, i).applyMatrix3(pixels.place);
-        const px = (pixel(t.y) * SAMPLE + pixel(t.x)) * 4;
-        r *= linear[pixels.data[px]];
-        g *= linear[pixels.data[px + 1]];
-        b *= linear[pixels.data[px + 2]];
-      }
-      const o = at * STRIDE;
-      sums[o] += p.x;
-      sums[o + 1] += p.y;
-      sums[o + 2] += p.z;
-      sums[o + 3] += n.x;
-      sums[o + 4] += n.y;
-      sums[o + 5] += n.z;
-      sums[o + 6] += r;
-      sums[o + 7] += g;
-      sums[o + 8] += b;
-      sums[o + 9] += mat.metalness ?? 0;
-      sums[o + 10] += mat.roughness ?? 1;
-      sums[o + 11]++;
-    }
-    const corner = (i: number): number => joined[index ? index.getX(i) : i];
-    for (let i = 0; i < corners(mesh.geometry); i += 3) {
-      if ((i & 3071) === 3069) await pace.rest();
-      const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)];
-      if (a === b || b === c || a === c) continue;
-      if (cell > 0) {
-        // Layers of cloth and sheet metal become the same triangle many times over
-        const [least, most] = [Math.min(a, b, c), Math.max(a, b, c)];
-        const key = (least * 131072 + (a + b + c - least - most)) * 131072 + most;
-        if (this.seen.has(key)) continue;
-        this.seen.add(key);
-      }
-      this.corners.push(a, b, c);
+      this.corners.push(at);
     }
   }
 
   /** With `colors`, for LIGHT_REST. */
   public shape(colors: boolean): THREE.BufferGeometry {
-    const { sums, points } = this;
-    const position = new Float32Array(points * 3);
-    const normal = new Int8Array(points * 4);
-    const color = new Uint8Array(colors ? points * 4 : 0);
-    const shine = new Uint8Array(colors ? points * 4 : 0);
-    const byte = (v: number): number => Math.round(Math.min(1, v) * 255);
-    for (let i = 0; i < points; i++) {
-      const o = i * STRIDE;
-      const share = 1 / sums[o + 11];
-      const length = Math.hypot(sums[o + 3], sums[o + 4], sums[o + 5]) || 1;
-      for (let k = 0; k < 3; k++) {
-        position[i * 3 + k] = sums[o + k] * share;
-        normal[i * 4 + k] = Math.round((sums[o + 3 + k] / length) * 127);
-        if (colors) color[i * 4 + k] = byte(sums[o + 6 + k] * share);
-      }
-      if (!colors) continue;
-      color[i * 4 + 3] = 255;
-      shine[i * 4] = byte(sums[o + 9] * share);
-      shine[i * 4 + 1] = byte(sums[o + 10] * share);
-    }
     const shape = new THREE.BufferGeometry();
-    shape.setAttribute('position', new THREE.BufferAttribute(position, 3));
-    shape.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
+    shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.position), 3));
+    shape.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(this.normal), 4, true));
     if (colors) {
-      shape.setAttribute('color', new THREE.BufferAttribute(color, 4, true));
-      shape.setAttribute('shine', new THREE.BufferAttribute(shine, 4, true));
+      shape.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(this.color), 4, true));
+      shape.setAttribute('shine', new THREE.BufferAttribute(new Uint8Array(this.shine), 4, true));
     }
-    shape.setIndex(new THREE.BufferAttribute(points > 65535 ? new Uint32Array(this.corners) : new Uint16Array(this.corners), 1));
+    const { corners } = this;
+    shape.setIndex(new THREE.BufferAttribute(this.position.length / 3 > 65535 ? new Uint32Array(corners) : new Uint16Array(corners), 1));
     shape.computeBoundingSphere();
     return shape;
   }
@@ -218,7 +183,7 @@ export function partOf(node: THREE.Object3D, model: THREE.Object3D): THREE.Objec
  * Makes the light copy, a few milliseconds at a time between frames. It has the same parts by the same names
  * and the same names for the materials, so buildGarageCar() puts it together just like the real one.
  */
-export async function lightCopy(model: THREE.Object3D, cell: number): Promise<THREE.Group> {
+export async function lightCopy(model: THREE.Object3D): Promise<THREE.Group> {
   model.updateMatrixWorld(true);
   const parts = new Map<THREE.Object3D, THREE.Object3D>();
   const copy = bones(model, parts) as THREE.Group;
@@ -229,6 +194,7 @@ export async function lightCopy(model: THREE.Object3D, cell: number): Promise<TH
   const pictures = new Map<THREE.Texture, Pixels | null>();
   const toPart = new THREE.Matrix4();
   const pace = new Pace();
+  const rest = (): void | Promise<void> => pace.rest();
   for (const mesh of meshes) {
     const mat = mesh.material as THREE.MeshStandardMaterial;
     if (mat.name === 'lens') continue; // clear covers over the lamps
@@ -243,6 +209,10 @@ export async function lightCopy(model: THREE.Object3D, cell: number): Promise<TH
       parts.get(part)!.add(sticker);
       continue;
     }
+    const surface = surfaceOf(mesh, toPart);
+    if (!surface) continue;
+    await rest();
+    const left = await simplify(surface, /^(paint|glass)/.test(mat.name) ? SHELL : mat.name.endsWith('_int') ? INSIDE : OUTSIDE, rest);
     // The light bar of the police car flashes, so it stays by itself too
     const own = look ?? (mat.name.startsWith('siren_') ? mat.name : null);
     const key = `${part.id} ${own}`;
@@ -253,12 +223,10 @@ export async function lightCopy(model: THREE.Object3D, cell: number): Promise<TH
     }
     const { map } = mat;
     if (map && !own && !pictures.has(map)) pictures.set(map, pixelsOf(map));
-    // Seats and dashboards are behind glass
-    const size = mat.name.endsWith('_int') ? cell * 1.7 : cell;
-    await entry.piece.add(mesh, toPart, size, own !== null, (map && !own && pictures.get(map)) || null, pace);
+    entry.piece.add(surface, left, mesh, (map && !own && pictures.get(map)) || null);
   }
   for (const { bone, material, piece } of pieces.values()) {
-    await pace.rest();
+    await rest();
     bone.add(new THREE.Mesh(piece.shape(material === LIGHT_REST), material));
   }
   return copy;
