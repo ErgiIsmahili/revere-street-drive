@@ -349,7 +349,7 @@ export function furnish(car: CarSeats): THREE.Group {
   shelfAndWall(shapes, cabin, trim);
   consoleBetween(shapes, cabin, seats[0], trim);
   const material = new THREE.MeshStandardMaterial({ name: 'cabin_int', vertexColors: true, roughness: 0.86, metalness: 0, envMapIntensity: 0.5, side: THREE.DoubleSide });
-  cabinLight(material, 1);
+  cabinLight(material, 1, 1);
   const mesh = new THREE.Mesh(shapes.build(), material);
   mesh.name = 'furniture';
   inside.add(mesh, steeringWheel(car, material, trim), screens(cabin, wheel.at[0]));
@@ -548,19 +548,21 @@ export function windowGlass(): THREE.MeshStandardMaterial {
 }
 
 /**
- * The light inside a car: from dials and screens at night, and by day what comes in through the windows. People get
- * more of it than the seats, because they are what one looks for in there. `share` is how much.
+ * Some light of its own for whatever is inside a car: from dials and screens at night, and by day what comes in
+ * through the windows. `night` and `day` say how much. People get more of it than the seats, because they are what
+ * one looks for in there.
  */
-export function cabinLight(material: THREE.MeshStandardMaterial, share: number): void {
+export function cabinLight(material: THREE.MeshStandardMaterial, night: number, day: number): void {
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.cabinShare = { value: share };
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float cabinShare;').replace(
+    shader.uniforms.ownLight = { value: new THREE.Vector2(night, day) };
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 ownLight;').replace(
       '#include <lights_fragment_end>',
       /* glsl */ `#include <lights_fragment_end>
       #if NUM_HEMI_LIGHTS > 0
-        float day = smoothstep( 0.06, 0.2, dot( hemisphereLights[ 0 ].skyColor, vec3( 1.0 ) ) );
+        float daylight = smoothstep( 0.06, 0.2, dot( hemisphereLights[ 0 ].skyColor, vec3( 1.0 ) ) );
         float fromAbove = 0.65 + 0.35 * dot( geometryNormal, hemisphereLights[ 0 ].direction );
-        reflectedLight.indirectDiffuse += cabinShare * fromAbove * mix( vec3( 1.2, 1.03, 0.84 ), vec3( 1.7, 1.75, 1.8 ), day ) * BRDF_Lambert( material.diffuseColor );
+        vec3 own = mix( ownLight.x * vec3( 1.2, 1.03, 0.84 ), ownLight.y * vec3( 1.7, 1.75, 1.8 ), daylight );
+        reflectedLight.indirectDiffuse += fromAbove * own * BRDF_Lambert( material.diffuseColor );
       #endif`
     );
   };

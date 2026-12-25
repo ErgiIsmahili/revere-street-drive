@@ -25,6 +25,8 @@ All `.glb` assets in `public/models/` are permissively licensed and paired with 
 | `transit/*.glb` (4 realistic transit models) | [Mint.gg Free 3D Subway & Train Models](https://mint.gg/free-3d-subway-models) (`commuter-electric-train`, `ticket-vending-machine`, `subway-turnstile`, `railroad-buffer-stop`) | CC0 1.0 Universal | Working rideable MBTA Blue Line 4-car electric trains, CharlieCard fare kiosks, station turnstiles, and Wonderland terminal buffer stops |
 | `../assets/polyhaven/tex/grass_*.jpg`, `sand_*.jpg` | [ambientCG](https://ambientcg.com/) (`Grass004`, `Ground054`, `Ground097`) | CC0 1.0 Universal | 1K PBR diffuse, tangent-space normal, and roughness maps for lush New England grass and granular wind-rippled Atlantic beach sand |
 
+The game itself adds the insides of the AMG GT, the McLaren and the Camry, the Camry's glass roof, and the light bar, lettering and bumper that turn the Camry into the police cruiser (`src/game/carInterior.ts`, `src/game/policeCar.ts`).
+
 ## Adding a car to the garage
 
 A car costs players nothing until they pick it, so there is room for many. Each one is a single file in `garage/`: real size in meters, nose toward -Z, tires on y = 0, a `body` node and `wheel_fl` / `wheel_fr` / `wheel_rl` / `wheel_rr` nodes centered on their axles, and materials named `paint`, `glass`, `lens`, `tail` and `head`. Then add it to `FILES` in `src/game/garageCars.ts`, `CAR_BODIES`, `CAR_SPECS` and the Garage's list in `src/data/vehicles.ts`, with a 256 x 144 picture in `garage/thumbs/`. `npm run verify:money` says if something is missing.

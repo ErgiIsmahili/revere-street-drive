@@ -63,17 +63,19 @@ function showsPeople({ car, body }: Ride): boolean {
   return clear;
 }
 
-/** What people wear, with the light there is inside a car at night. Two dressed alike share it. */
-const inCarLight = new WeakMap<THREE.Material, THREE.MeshStandardMaterial>();
+/** What people wear, in the light they have in a car and out on a bicycle. Two dressed alike share it. */
+const lit = new WeakMap<THREE.Material, { inside: THREE.MeshStandardMaterial; outside: THREE.MeshStandardMaterial }>();
 
-function litByDials(clothes: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
-  let lit = inCarLight.get(clothes);
-  if (!lit) {
-    lit = clothes.clone();
-    cabinLight(lit, 1.6);
-    inCarLight.set(clothes, lit);
+function inTheLight(clothes: THREE.MeshStandardMaterial, outside: boolean): THREE.MeshStandardMaterial {
+  let both = lit.get(clothes);
+  if (!both) {
+    both = { inside: clothes.clone(), outside: clothes.clone() };
+    cabinLight(both.inside, 1.6, 1.6);
+    // Out in the open that is only for the dark, where somebody in black on a black road would be gone
+    cabinLight(both.outside, 0.8, 0);
+    lit.set(clothes, both);
   }
-  return lit;
+  return outside ? both.outside : both.inside;
 }
 
 interface Figure {
@@ -148,7 +150,7 @@ class SeatedPerson implements Rider {
     if (!this.place) return;
     this.outside = this.place.spot.roof(0) === Infinity;
     this.habit = takeSeat(sitter, this.place.spot, this.seed);
-    figure.mesh.material = this.outside ? figure.clothes : litByDials(figure.clothes);
+    figure.mesh.material = inTheLight(figure.clothes, this.outside);
     // A closed car throws its own shadow
     figure.mesh.castShadow = this.outside;
     figure.mesh.receiveShadow = true;

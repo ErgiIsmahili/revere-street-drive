@@ -19,6 +19,12 @@ import { measureSeats, seatsOf } from './measureCar';
  * y = 0, a `body` node and `wheel_fl/fr/rl/rr` nodes, and the materials `paint`, `glass`, `lens`, `tail`
  * and `head`. A new car that follows this needs no code of its own.
  *
+ * People are seen through `glass`. Where they sit is listed in src/data/seats.ts, or marked in the model by empty
+ * nodes in the middle of each cushion: `seat_0` for the driver, `seat_1` next to them, then the rows behind from
+ * left to right. Without either it is worked out from the windows. The rim of the steering wheel is in a node
+ * `steering_wheel`, and everything inside the car is made of materials that end in `_int`. A car without any of
+ * those is given seats, a dashboard and doors by carInterior.ts.
+ *
  * Two-wheelers have `wheel_f` and `wheel_r`, with the front one inside a `steer` node together with the fork
  * and the bars. The `steer` node sits on the steering axis, which is its own Y. Bicycles add `crank`, with
  * `pedal_l` and `pedal_r` inside, and `cog`, all turning around X, and a `chain` whose shape key moves it on by
@@ -210,7 +216,7 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     // Seats, glass and lamps are inside or on the shell, which already throws the car's shadow
     mesh.castShadow = !/_int$|^(glass|lens|tail|head|decal)$/.test(name);
     if (name === 'cabin_int') return;
-    if (/_int$/.test(name) && from.isMeshStandardMaterial) cabinLight(from, 1);
+    if (/_int$/.test(name) && from.isMeshStandardMaterial) cabinLight(from, 1, 1);
     if (cabin && /^paint/.test(name)) lineCabin(name === 'paint' ? paint : (from as THREE.MeshPhysicalMaterial), mesh, root, cabin);
     if (/^siren_/.test(name)) {
       // Each car flashes by itself
