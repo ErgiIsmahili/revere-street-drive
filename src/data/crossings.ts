@@ -1,4 +1,5 @@
 import parkway from './parkwayBridge.json';
+import broadway from './broadwayBridge.json';
 import blueLineCut from './blueLineCut.json';
 import revereStreet from './revereStreetBridge.json';
 
@@ -10,8 +11,9 @@ import revereStreet from './revereStreetBridge.json';
 type Pt = [number, number];
 
 export interface Deck {
-  /** The street that runs over it. Every other street goes under. */
+  /** The street that runs over it. Every other street goes under, and so do its ramps when `mainOnly` is set. */
   street: string;
+  mainOnly: boolean;
   /** Edges, from west to east. */
   north: Pt[];
   south: Pt[];
@@ -34,6 +36,8 @@ export interface Crossing {
   x1: number;
   z0: number;
   z1: number;
+  /** Corner [x, z] of that part that is left out: everything west of x and south of z. */
+  notch: Pt | null;
   /** Where the walls on both sides of the cut stand, at a distance north or south. */
   west: (z: number) => number;
   east: (z: number) => number;
@@ -51,6 +55,7 @@ interface Raw {
   x1: number;
   z0: number;
   z1: number;
+  notch?: number[];
   step: number;
   nx: number;
   west: number[][];
@@ -73,13 +78,13 @@ const along = (line: number[][], z: number, k = 1): number => {
   return line[line.length - 1][k];
 };
 
-function makeDeck(street: string, n: number[][], s: number[][], walk: [number, number], under: Pt): Deck {
+function makeDeck(street: string, n: number[][], s: number[][], walk: [number, number], under: Pt, mainOnly = false): Deck {
   const [north, south] = [n, s].map((e) => (e as Pt[]).slice().sort((a, b) => a[0] - b[0]));
   const outline = [...north, ...south.slice().reverse()];
   const [xs, zs] = [outline.map((p) => p[0]), outline.map((p) => p[1])];
   const [a, b] = [north[0], north[north.length - 1]];
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  return { street, north, south, walk, outline, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), along: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], under };
+  return { street, mainOnly, north, south, walk, outline, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), along: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], under };
 }
 
 function makeCrossing(id: string, raw: Raw, rails: boolean, decks: Deck[]): Crossing {
@@ -92,6 +97,7 @@ function makeCrossing(id: string, raw: Raw, rails: boolean, decks: Deck[]): Cros
     x1,
     z0,
     z1,
+    notch: (raw.notch as Pt | undefined) ?? null,
     west: (z) => along(raw.west, z),
     east: (z) => along(raw.east, z),
     high: (x, z, ground) => {
@@ -115,6 +121,7 @@ const PARKWAY_WALK = 2.15;
 
 export const CROSSINGS: Crossing[] = [
   makeCrossing('parkway', parkway, false, [makeDeck('Revere Beach Parkway', parkway.north, parkway.south, [PARKWAY_WALK, PARKWAY_WALK], [0, 1])]),
+  makeCrossing('broadway', broadway, false, broadway.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as Pt, broadway.under as Pt, true))),
   makeCrossing('blue-line-cut', blueLineCut, true, blueLineCut.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as Pt, [0, 1]))),
   makeCrossing('revere-street', revereStreet, true, revereStreet.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as Pt, revereStreet.under as Pt))),
 ];
@@ -124,7 +131,7 @@ export const crossing = (id: string): Crossing => CROSSINGS.find((c) => c.id ===
 export function crossingAt(x: number, z: number): Crossing | null {
   for (let i = 0; i < CROSSINGS.length; i++) {
     const c = CROSSINGS[i];
-    if (x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return c;
+    if (x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1 && !(c.notch && x <= c.notch[0] && z >= c.notch[1])) return c;
   }
   return null;
 }
@@ -179,6 +186,8 @@ export function inRailCut(x: number, z: number, r = 0): boolean {
 
 interface Road {
   n?: string;
+  /** 0 for main roads. */
+  t?: number;
   p: Pt[];
 }
 const upper = new WeakMap<Road, boolean>();
@@ -188,7 +197,7 @@ export function isUpperRoad(road: Road): boolean {
   if (is === undefined) {
     is = CROSSINGS.some((c) =>
       c.decks.some((d) => {
-        if (road.n !== d.street) return false;
+        if (road.n !== d.street || (d.mainOnly && road.t !== 0)) return false;
         const by = (x: number, z: number): boolean => x > d.x0 - 10 && x < d.x1 + 10 && z > d.z0 - 10 && z < d.z1 + 10;
         return road.p.some(([x, z], i) => {
           if (by(x, z)) return true;

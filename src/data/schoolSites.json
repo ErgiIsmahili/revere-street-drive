@@ -29,6 +29,13 @@
     "rumney": { "name": "Rumney Marsh Academy", "at": [-754.8, 617.1], "origin": [-754.9, 617.1], "angle": 0, "h": 12.6 },
     "paulrevere": { "name": "Paul Revere Innovation School", "at": [-17.2, 140.6], "origin": [-16.9, 140.1], "angle": -2.38, "h": 9.3 },
     "mckinley": { "name": "William McKinley Elementary School", "at": [-1587.9, 1100], "origin": [-1591, 1099.6], "angle": -37.47, "h": 11 },
-    "immaculate": { "name": "Immaculate Conception School", "at": [-1182.8, 1433], "origin": [-1182.8, 1433.1], "angle": 30.14, "h": 12 }
+    "immaculate": { "name": "Immaculate Conception School", "at": [-1182.8, 1433], "origin": [-1182.8, 1433.1], "angle": 30.14, "h": 12 },
+    "ronan": {
+      "name": "Mary T. Ronan School (former)", "at": [690.3, 2607.5], "origin": [690.3, 2607.5], "angle": 30.1, "h": 11.4,
+      "fences": [
+        { "k": 3, "h": 1.1, "p": [[-14.6, 25.9], [-1.9, 25.9], [-1.9, 19.4]] },
+        { "k": 3, "h": 1.1, "p": [[1.9, 19.4], [1.9, 25.9], [14.4, 25.9]] }
+      ]
+    }
   }
 }

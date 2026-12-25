@@ -62,7 +62,7 @@ import {
 } from './heroLandmarks';
 import { isInfieldEdge } from './garfieldField';
 import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, schoolyardCourtLimits, SCHOOLYARD_TREES } from './playgrounds';
-import { buildSchools, courtyardTrees } from './schoolBuildings';
+import { buildSchools, courtyardTrees, schoolShrubs } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
@@ -77,7 +77,7 @@ import {
   getHeightNear,
   measureFor,
 } from '../data/elevation';
-import { CROSSINGS, crossingAt, deckStep, inRailCut, nearDeck } from '../data/crossings';
+import { CROSSINGS, crossingAt, deckStep, inRailCut, isUpperRoad, nearDeck } from '../data/crossings';
 import { buildCrossings } from './crossings';
 import { buildHealthCenter } from './healthCenter';
 import {
@@ -2045,7 +2045,7 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
     return u + v <= 1 ? rim[a] + (rim[a + 1] - rim[a]) * u + (rim[a + nx] - rim[a]) * v : rim[a + nx + 1] + (rim[a + nx] - rim[a + nx + 1]) * (1 - u) + (rim[a + 1] - rim[a + nx + 1]) * (1 - v);
   };
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-    if (CROSSINGS.some((c) => xs[i] > c.x0 + 1 && xs[i] < c.x1 - 1 && zs[j] > c.z0 + 1 && zs[j] < c.z1 - 1)) h[j * nx + i] -= 6;
+    if (CROSSINGS.some((c) => xs[i] > c.x0 + 1 && xs[i] < c.x1 - 1 && zs[j] > c.z0 + 1 && zs[j] < c.z1 - 1 && !(c.notch && xs[i] < c.notch[0] + 1 && zs[j] > c.notch[1] - 1))) h[j * nx + i] -= 6;
   }
 
   const geom = new THREE.PlaneGeometry(worldW, worldD, nx - 1, nz - 1);
@@ -2460,6 +2460,7 @@ async function buildRoadsAndSidewalks(
       const sides: readonly (1 | -1)[] = [-1, 1];
       const sampleStep = 1.35;
       const steps = Math.max(1, Math.ceil(len / sampleStep));
+      const level = isUpperRoad(road) ? 'over' : 'under';
 
       for (const side of sides) {
         let baseW = side === 1 ? rightW : leftW;
@@ -2504,14 +2505,14 @@ async function buildRoadsAndSidewalks(
           let wEff = baseW;
           const outerX = cx + sNx * (halfW + wEff);
           const outerZ = cz + sNz * (halfW + wEff);
-          if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12)) {
+          if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12, level)) {
             const shrunk = Math.max(0.85, baseW * 0.58);
             const sOutX = cx + sNx * (halfW + shrunk);
             const sOutZ = cz + sNz * (halfW + shrunk);
-            if (collider.touches(sOutX, sOutZ, 0.12)) {
+            if (collider.touches(sOutX, sOutZ, 0.12, level)) {
               const tightX = cx + sNx * (halfW + 0.45);
               const tightZ = cz + sNz * (halfW + 0.45);
-              if (collider.touches(tightX, tightZ, 0.14)) {
+              if (collider.touches(tightX, tightZ, 0.14, level)) {
                 cellState[k] = 2;
                 continue;
               }
@@ -3918,7 +3919,7 @@ function buildResidentialYards(
     }
   }
 
-  bushSpots.push(...houseShrubs);
+  bushSpots.push(...houseShrubs, ...schoolShrubs());
 
   if (driveSpots.length > 0) {
     const driveBuf = createBuffers();
@@ -5346,7 +5347,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
-  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r));
+  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r), isInsidePlayground);
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 

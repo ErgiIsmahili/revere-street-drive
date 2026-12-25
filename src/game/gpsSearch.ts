@@ -53,6 +53,7 @@ const KINDS: Record<string, [string, string]> = {
 };
 /** Words in a name that say more about a place than its kind does. */
 const ALSO: [RegExp, string, string][] = [
+  [/\(former\)/i, 'Historic building', 'historic landmark'],
   [/pizza|pizzeria/i, 'Pizza', 'pizza food'],
   [/dunkin/i, 'Coffee', 'coffee donuts dunkin'],
   [/starbucks/i, 'Coffee', 'coffee'],
