@@ -7,21 +7,21 @@ and tools. It is never merged into the game. `before-big-update` is a local tag 
 **The test commands are live too** (27655ae, his yes): Settings on the phone, tap "Driving" five times, then the Test app, or `/` on a computer
 (`src/game/testCommands.ts`, `testPage.ts`). `test-cmds.py phone|wide|landscape` tries them all.
 
-**Waiting for his yes: `mp/jason`.** He asked for Jason in Dom's place, Asian, whose taunts lead to the 1v1. His words are in
-`src/data/firstGame.ts`. `main` with the stadium stands (8f5b255, from another session) is merged in. To go live: read the branch's checks on GitHub,
-merge into `main`, push.
+**Jason is live** (0e601ce, his yes): he took Dom's place, and his taunts lead to the 1v1. His words are in `src/data/firstGame.ts`, and
+`jason.py phone|wide|landscape [twin]` plays the scene. Nothing is waiting for a yes now. Other sessions push to `main` as well (stadium, beach),
+so always fetch and merge it first.
 
 ## The owner
 
 He plays on an iPhone, writes short messages, and wants short, plain answers. **Never merge or push to `main`** (that is the live game)
-before he says so. His yeses on December 25 were for the big update and the test commands only. Money in the game is play credit only.
+before he says so. His yeses on December 25 were for the big update, the test commands and Jason only. Money in the game is play credit only.
 
 ## What is on feat/multiplayer
 
 All `mp/*` branches, the live version as of December 25, 00:57 (`main` at 47b7438), and:
 
 - Traffic: a timetable for the newest streets and bridges, cars that give way to players, a more careful autopilot.
-- The tutorial he asked for: a pickup game against Jason (Dom until `mp/jason` is live) at Hill Park (`src/game/tutorial.ts`, `src/data/firstGame.ts`, `Challenger` in
+- The tutorial he asked for: a pickup game against Jason at Hill Park (`src/game/tutorial.ts`, `src/data/firstGame.ts`, `Challenger` in
   `src/game/parkWords.ts`). The singer and everything only she needed are gone.
 - The clock at the top (from `main`) is shared by everyone in a room.
 
@@ -33,13 +33,12 @@ again with `preview.py`, and publish only the files that changed (usually `asset
 
 ## Left
 
-1. **Jason goes live** once he says yes (see above).
-2. **He sets up the free room server** (`server/README.md`, about five minutes, `main` has it now). Then its address goes into
+1. **He sets up the free room server** (`server/README.md`, about five minutes, `main` has it now). Then its address goes into
    `src/net/server.ts`. Until then the Friends app says that playing together is coming.
-3. The slow picture comparison with the live version (`[compare]`) had not finished on GitHub after 55 minutes, and it stops at 60. Pictures taken here
+2. The slow picture comparison with the live version (`[compare]`) had not finished on GitHub after 55 minutes, and it stops at 60. Pictures taken here
    by day and at night look like the live version. Find out why it takes so long before asking for it again.
-4. Not tried: a real iPhone, two real phones in one room, and what five friends at once cost a phone.
-5. Ideas, only if he wants them: the drive to Hill Park takes about three minutes (1.7 miles); a pickup, a cheap small car or a limousine.
+3. Not tried: a real iPhone, two real phones in one room, and what five friends at once cost a phone.
+4. Ideas, only if he wants them: the drive to Hill Park takes about three minutes (1.7 miles); a pickup, a cheap small car or a limousine.
 
 ## Tools that are new
 
