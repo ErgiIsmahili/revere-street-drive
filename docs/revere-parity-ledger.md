@@ -379,7 +379,7 @@ Sources: outlines from OpenStreetMap (the three new ones traced and squared up b
 | Paul Revere | Unchanged | Two floors, stone lintels, white canopy, half-round window, purple side door | Name on the canopy, back |
 | McKinley | Unchanged | Street gable, arched doors, stone lines, chimneys (old postcard and one distant photo) | Window count, back |
 | Immaculate Conception | Unchanged | Red brick, rows of tall windows, name plate, blue awning | Which side has the awning |
-| Mary T. Ronan (former) | Unchanged | Whole front from one photo: pediment on brick piers, arched door with the name board, iron balcony, oval windows, carved 1896 name stone, skylights, iron fence. Roof, side gables, chimneys and the two front trees from the aerial | Windows on the sides, back and side gables, the back door, the two lamps' exact spots |
+| Mary T. Ronan (former) | Unchanged | Whole front from one photo: pediment on brick piers, arched door with the name board, iron balcony, oval windows, carved 1896 name stone, skylights, iron fence. Roof, side gables, chimneys and the two front trees from the aerial | Windows on the sides, back and side gables, the back door, the plants in the front beds |
 
 Two old map labels came off at the owner's request, with `noName` in `src/data/verified-businesses.json`: "Garfield Magnet School" on a tower on Ocean Ave (the school is at 176 Garfield Ave) and "Pasteur School" on a house at 102 Dolphin Ave. The tower is now a plain tower and the house a two-family home, both stand-ins.
 
