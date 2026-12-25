@@ -12,11 +12,11 @@
  * dearer and everything is chosen anew. Quiet side streets get rounds of their own at last, with a car now and then.
  */
 import { writeFileSync } from 'node:fs';
-import { loadGame, stopLines, StreetMap } from './traffic-map.mjs';
+import { lightsAndSigns, loadGame, StreetMap } from './traffic-map.mjs';
 
 const G = await loadGame(`export * from './src/game/trafficTimes';`);
 const { NOSE, FOLLOW, REACT, LIGHTS, BRAKE } = G;
-const map = new StreetMap(G, stopLines(G));
+const map = new StreetMap(G, lightsAndSigns(G).lines);
 const CYCLE = LIGHTS.cycle;
 
 /** What is kept free around a group: meters before and after it, and seconds. */
@@ -250,8 +250,9 @@ for (const way of open) way.lanes.forEach((_, i) => {
  * bigger one for a while if it finds a gap there. `worth` is what a meter of a street without traffic costs, `toll`
  * what driving there costs, both in meters.
  */
+const FIRST = /^(Broadway|Revere Beach Parkway|North Shore Road|Squire Road|Beach Street|Revere Beach Boulevard)$/; // where people drive most
 const PARTS = [
-  { name: 'bigger streets', cars: 2, every: CYCLE, worth: (w) => (isSide(w) ? 0 : 1), toll: (w) => (isSide(w) ? 0.5 : 0), tries: 60 },
+  { name: 'bigger streets', cars: 2, every: CYCLE, worth: (w) => (isSide(w) ? 0 : FIRST.test(w.road.n) ? 1.6 : 1), toll: (w) => (isSide(w) ? 0.5 : 0), tries: 60 },
   { name: 'side streets', cars: 1, every: CYCLE * 4, worth: (w) => (isSide(w) ? 1 : 0), toll: (w) => (isSide(w) ? 0 : 0.5), tries: 40 },
 ];
 

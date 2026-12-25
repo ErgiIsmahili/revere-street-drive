@@ -157,7 +157,6 @@ export class AssetManager {
 
   public preloadCoreModels(): Promise<(LoadedGLB | null)[]> {
     return Promise.all([
-      this.loadGLB('delivery_truck', './models/delivery_truck.glb'),
       this.loadGLB('stork', './models/stork.glb'),
       this.loadGLB('pedestrian', './models/pedestrian.glb'),
       this.loadGLB('human_anim_idle', './models/anims/idle.glb'),

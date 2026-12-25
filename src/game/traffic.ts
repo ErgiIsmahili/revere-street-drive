@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { REVERE_CITY } from '../data/revereCity';
 import { isLightMode, isPhoneMode } from './phoneMode';
 import { TrafficFleet } from './trafficFleet';
@@ -32,10 +32,17 @@ export class TrafficSystem {
   private readonly fleet: TrafficFleet;
   private readonly strangers: Someone[] = [];
   private readonly result = { hit: false, pushX: 0, pushZ: 0 };
+  /** What the camera looked at last. */
+  private readonly view = new THREE.Frustum();
+  private readonly toScreen = new THREE.Matrix4();
+  private readonly ball = new THREE.Sphere(new THREE.Vector3(), 9);
 
   constructor(scene: THREE.Scene, private readonly camera: THREE.Camera) {
     const most = isLightMode() ? MOST.light : isPhoneMode() ? MOST.phone : MOST.desktop;
-    this.flow = new TrafficFlow(new TrafficPlan(REVERE_CITY.roads), most);
+    this.flow = new TrafficFlow(new TrafficPlan(REVERE_CITY.roads), most, (x, y, z) => {
+      this.ball.center.set(x, y, z);
+      return this.view.intersectsSphere(this.ball);
+    });
     this.fleet = new TrafficFleet(scene, most + 12);
     this.cars = this.flow.cars;
   }
@@ -45,8 +52,10 @@ export class TrafficSystem {
     this.fleet.setScale(scale);
   }
 
+  /** From 0 by day to about 0.7 at night, and in between at sunset and in the rain. */
   public setNightOpacity(opacity: number): void {
     this.fleet.setNight(opacity);
+    this.flow.setQuiet(opacity > 0.6 ? 1 : 0);
   }
 
   /**
@@ -70,8 +79,10 @@ export class TrafficSystem {
     }
     if (walker?.on === 'foot') this.add({ x: walker.x, y: walker.y, z: walker.z, heading: 0, speed: 0 }, 0.3, 0.3);
     const { x, z } = walker ?? me;
+    const { camera, view, toScreen } = this;
+    view.setFromProjectionMatrix(toScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.flow.update(dt, clock, x, z, strangers);
-    this.fleet.draw(cars, this.camera, clock);
+    this.fleet.draw(cars, camera.position, view, clock);
 
     result.hit = false;
     result.pushX = result.pushZ = 0;

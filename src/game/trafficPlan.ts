@@ -40,6 +40,8 @@ export class Leg {
   public hop!: Hop;
   public next!: Leg;
   public before!: Leg;
+  /** For near(): the last time it came up. */
+  public asked = 0;
   private times: Float32Array | null = null;
   private readonly turn: Turn;
 
@@ -61,10 +63,6 @@ export class Leg {
     public readonly gives: number
   ) {
     this.turn = turn;
-  }
-
-  public get ready(): boolean {
-    return this.times !== null;
   }
 
   /** Works out the tracks and the timetable. Only streets near the player ever need them. */
@@ -93,14 +91,19 @@ export class Leg {
   /** Where the first car of a group is, so many seconds after it came in, and how fast. */
   public at(t: number, out: Spot): void {
     const times = this.times!;
-    let [lo, hi] = [0, times.length / 3 - 1];
+    let lo = 0;
+    let hi = times.length / 3 - 1;
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
       if (times[mid * 3] <= t) lo = mid;
       else hi = mid;
     }
-    const [t0, s0, v0, t1, s1, v1] = [times[lo * 3], times[lo * 3 + 1], times[lo * 3 + 2], times[hi * 3], times[hi * 3 + 1], times[hi * 3 + 2]];
-    const f = Math.min(1, Math.max(0, (t - t0) / Math.max(1e-6, t1 - t0)));
+    const t0 = times[lo * 3];
+    const s0 = times[lo * 3 + 1];
+    const v0 = times[lo * 3 + 2];
+    const s1 = times[hi * 3 + 1];
+    const v1 = times[hi * 3 + 2];
+    const f = Math.min(1, Math.max(0, (t - t0) / Math.max(1e-6, times[hi * 3] - t0)));
     out.leg = this;
     // Speed changes evenly in between, and the end is reached exactly
     out.v = v0 + (v1 - v0) * f;
@@ -110,7 +113,8 @@ export class Leg {
   /** The most one can do here (m/s). */
   public limit(s: number): number {
     const { at, limit } = this.hop;
-    let [lo, hi] = [0, at.length - 1];
+    let lo = 0;
+    let hi = at.length - 1;
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
       if (at[mid] <= s) lo = mid;
@@ -148,7 +152,6 @@ export class TrafficPlan {
   public readonly rounds: Round[] = [];
   /** Which legs run through each square of the map. */
   private readonly cells = new Map<number, Leg[]>();
-  private readonly seen = new WeakMap<Leg, number>();
   private asked = 0;
 
   constructor(roads: RoadData[]) {
@@ -206,11 +209,13 @@ export class TrafficPlan {
     for (let i = Math.floor((x - reach) / CELL); i <= Math.floor((x + reach) / CELL); i++) {
       for (let j = Math.floor((z - reach) / CELL); j <= Math.floor((z + reach) / CELL); j++) {
         // The corner of the square that is closest
-        const [dx, dz] = [Math.max(0, i * CELL - x, x - (i + 1) * CELL), Math.max(0, j * CELL - z, z - (j + 1) * CELL)];
-        if (dx * dx + dz * dz > reach * reach) continue;
-        for (const leg of this.cells.get(cellKey(i, j)) ?? []) {
-          if (this.seen.get(leg) === this.asked) continue;
-          this.seen.set(leg, this.asked);
+        const dx = Math.max(0, i * CELL - x, x - (i + 1) * CELL);
+        const dz = Math.max(0, j * CELL - z, z - (j + 1) * CELL);
+        const legs = dx * dx + dz * dz > reach * reach ? undefined : this.cells.get(cellKey(i, j));
+        if (!legs) continue;
+        for (const leg of legs) {
+          if (leg.asked === this.asked) continue;
+          leg.asked = this.asked;
           visit(leg);
         }
       }
@@ -250,7 +255,8 @@ export function whereIs(round: Round, group: number, number: number, clock: numb
 }
 
 function findLeg(round: Round, t: number): Leg {
-  let [lo, hi] = [0, round.legs.length - 1];
+  let lo = 0;
+  let hi = round.legs.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
     if (round.legs[mid].from <= t) lo = mid;
@@ -266,7 +272,10 @@ export function pointOn(track: Track, s: number, side: number, out: { x: number;
   const at = Math.min(last - 1e-6, Math.max(0, s / step));
   const i = Math.floor(at);
   const f = at - i;
-  const [ax, az, bx, bz] = [pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3]];
+  const ax = pts[i * 2];
+  const az = pts[i * 2 + 1];
+  const bx = pts[i * 2 + 2];
+  const bz = pts[i * 2 + 3];
   out.x = ax + (bx - ax) * f;
   out.z = az + (bz - az) * f;
   if (side === 0) return;

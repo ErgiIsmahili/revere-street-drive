@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FAR_COLORS, NPC_CAR_FLEET, type NormalizedCarAsset, getVehicleContactShadowAssets, loadNormalizedCarAsset } from './npcVehicleFleet';
+import { BUS, buildBus } from './trafficBus';
 import { Lamps } from './trafficLamps';
 import type { TrafficCar } from './trafficFlow';
 
@@ -92,9 +93,12 @@ export class TrafficFleet {
   /** How the wheels of each detailed car stand: rolled, steered, and how far the nose dips. Shared by its parts. */
   private readonly moves: (THREE.InstancedBufferAttribute | null)[] = KINDS.map(() => null);
   private readonly specs = KINDS.map((k) => NPC_CAR_FLEET.find((s) => s.id === k.id)!);
+  private readonly buses: Crowd;
+  private readonly busMoves: THREE.InstancedBufferAttribute;
   private readonly lamps: Lamps;
   private readonly beams: Crowd;
   private readonly beamPaint: THREE.MeshBasicMaterial;
+  private readonly busPaint: THREE.MeshStandardMaterial;
   private readonly sizes = KINDS.map((k) => ({ width: k.suv ? 2.2 : 2, height: k.suv ? 1.86 : 1.46, length: k.suv ? 4.72 : 4.52 }));
   private readonly shapes = [{ height: 1.45, length: 4.52 }, { height: 1.86, length: 4.72 }];
   private readonly shadows: Crowd;
@@ -107,6 +111,13 @@ export class TrafficFleet {
     this.light = [standIn(false), standIn(true)].map((geometry) => this.crowd(geometry, paint, true));
     const { geom, mat } = getVehicleContactShadowAssets();
     this.shadows = this.crowd(geom, mat, false);
+    const bus = buildBus();
+    bringToLife(bus.material, BUS.wheels, BUS.wheelX, false);
+    this.busMoves = new THREE.InstancedBufferAttribute(new Float32Array(this.most * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    bus.geometry.setAttribute('moves', this.busMoves);
+    this.buses = this.crowd(bus.geometry, bus.material, false);
+    this.buses.mesh.castShadow = this.buses.mesh.receiveShadow = true;
+    this.busPaint = bus.material;
     this.beamPaint = new THREE.MeshBasicMaterial({ map: beamTexture(), color: 0xffe9b5, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
     this.beams = this.crowd(new THREE.PlaneGeometry(6, 15).rotateX(-Math.PI / 2).translate(0, 0.08, -9.4), this.beamPaint, false);
     this.lamps = new Lamps(most * 6);
@@ -128,7 +139,7 @@ export class TrafficFleet {
     this.moves[i] = moves;
     this.near[i] = asset.parts.map(({ geom, mat }) => {
       const material = mat.clone();
-      bringToLife(material, asset, KINDS[i].tints.length > 0);
+      bringToLife(material, asset.spec.wheels, asset.wheelX, KINDS[i].tints.length > 0);
       // The same shape as the parked cars', which is on the graphics chip only once
       const own = new THREE.BufferGeometry().setIndex(geom.index);
       for (const name in geom.attributes) own.setAttribute(name, geom.attributes[name]);
@@ -149,6 +160,7 @@ export class TrafficFleet {
   public setNight(night: number): void {
     this.night = night;
     this.beamPaint.opacity = night * 0.55;
+    this.busPaint.emissiveIntensity = night * 0.9;
     this.lamps.setHalo(0.16 + night * 0.75);
   }
 
@@ -156,7 +168,6 @@ export class TrafficFleet {
     this.scale = Math.max(0.6, Math.min(1.3, scale));
   }
 
-  private readonly frustum = new THREE.Frustum();
   private readonly m = new THREE.Matrix4();
   private readonly at = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
@@ -165,13 +176,12 @@ export class TrafficFleet {
   private readonly ball = new THREE.Sphere(new THREE.Vector3(), 7);
   private readonly color = new THREE.Color();
 
-  /** Puts all cars that can be seen into the picture. `clock` makes the blinkers blink. */
-  public draw(cars: readonly TrafficCar[], camera: THREE.Camera, clock: number): void {
-    const { m, at, turn, euler, size, ball, frustum, color, light, near, moves, shadows, beams, lamps, tint } = this;
-    frustum.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    const { x: ex, y: ey, z: ez } = camera.position;
+  /** Puts all cars in view into the picture, as seen from `eye`. `clock` makes the blinkers blink. */
+  public draw(cars: readonly TrafficCar[], eye: THREE.Vector3, view: THREE.Frustum, clock: number): void {
+    const { m, at, turn, euler, size, ball, color, light, near, moves, buses, shadows, beams, lamps, tint } = this;
     for (const c of light) c.begin();
     for (const list of near) if (list) for (const c of list) c.begin();
+    buses.begin();
     shadows.begin();
     beams.begin();
     lamps.begin();
@@ -179,52 +189,66 @@ export class TrafficFleet {
       const c = cars[i];
       if (c.shown <= 0) continue;
       ball.center.set(c.x, c.y, c.z);
-      if (!frustum.intersectsSphere(ball)) continue;
+      if (!view.intersectsSphere(ball)) continue;
       const kind = kindOf(c.look);
-      const { tints } = KINDS[kind];
-      const d = Math.hypot(c.x - ex, c.y - ey, c.z - ez);
+      const spec = c.bus ? BUS : this.specs[kind];
+      const d = Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z);
       euler.set(c.pitch, -c.heading, -c.roll);
       turn.setFromEuler(euler);
       at.set(c.x, c.y, c.z);
+      m.compose(at, turn, size.set(1, 1, 1));
+      const { tints, suv } = KINDS[kind];
       tint.setHex(tints.length > 0 ? tints[Math.floor(((c.look * 997) % 1) * tints.length)] : 0xffffff);
       const models = d < NEAR * this.scale ? near[kind] : null;
-      if (models) {
-        const move = moves[kind]!.array;
-        const n = models[0].count * 3;
-        move[n] = -((c.driven / this.specs[kind].wheels[2]) % (Math.PI * 2));
-        move[n + 1] = c.steer;
-        move[n + 2] = c.dip;
-        m.compose(at, turn, size.set(1, 1, 1));
+      if (c.bus) {
+        this.move(this.busMoves, buses.count, c, BUS.wheels[2]);
+        buses.add(m);
+      } else if (models) {
+        this.move(moves[kind]!, models[0].count, c, this.specs[kind].wheels[2]);
         for (const model of models) model.add(m, tint);
       } else {
-        const shape = KINDS[kind].suv ? 1 : 0;
+        const shape = suv ? 1 : 0;
         const own = this.sizes[kind];
         m.compose(at, turn, size.set(1, own.height / this.shapes[shape].height, own.length / this.shapes[shape].length));
         light[shape].add(m, color.setHex(FAR_COLORS[KINDS[kind].id]).multiply(tint));
       }
-      if (d < LAMPS) this.shine(c, kind, d, camera.position, clock);
-      if (this.night > 0.05 && d < BEAMS) beams.add(m.compose(at, turn, size.set(1, 1, 1)));
+      if (d < LAMPS) this.shine(c, spec.head, spec.tail, d, eye, clock);
+      if (this.night > 0.05 && d < BEAMS) {
+        if (c.bus) at.addScaledVector(this.ahead.set(c.fx, 0, c.fz), 2.9);
+        beams.add(m.compose(at, turn, size.set(1, 1, 1)));
+        at.set(c.x, c.y, c.z);
+      }
       if (d < SHADOWS) {
         at.y += 0.02;
-        shadows.add(m.compose(at, turn, size.set(KINDS[kind].suv ? 1.06 : 0.96, 1, this.sizes[kind].length / 4.6)));
+        shadows.add(m.compose(at, turn, c.bus ? size.set(1.3, 1, 2.2) : size.set(suv ? 1.06 : 0.96, 1, this.sizes[kind].length / 4.6)));
       }
     }
     for (const c of light) c.end();
-    near.forEach((list, kind) => {
-      if (!list) return;
+    for (let kind = 0; kind < near.length; kind++) {
+      const list = near[kind];
+      if (!list) continue;
       for (const c of list) c.end();
       if (list[0].count > 0) send(moves[kind]!, list[0].count);
-    });
+    }
+    buses.end();
+    if (buses.count > 0) send(this.busMoves, buses.count);
     shadows.end();
     beams.end();
     lamps.end();
   }
+  private readonly ahead = new THREE.Vector3();
+
+  /** Notes how the wheels of a car stand and how far its nose dips. */
+  private move({ array }: THREE.InstancedBufferAttribute, i: number, c: TrafficCar, radius: number): void {
+    array[i * 3] = -((c.driven / radius) % (Math.PI * 2));
+    array[i * 3 + 1] = c.steer;
+    array[i * 3 + 2] = c.dip;
+  }
   private readonly tint = new THREE.Color();
 
   /** The lamps of a car that are lit and can be seen from where the viewer is. */
-  private shine(c: TrafficCar, kind: number, d: number, eye: THREE.Vector3, clock: number): void {
+  private shine(c: TrafficCar, head: readonly number[], tail: readonly number[], d: number, eye: THREE.Vector3, clock: number): void {
     const { night } = this;
-    const { head, tail } = this.specs[kind];
     // Which end is towards the viewer: 1 in front of it, -1 behind it
     const facing = ((eye.x - c.x) * c.fx + (eye.z - c.z) * c.fz) / Math.max(0.1, d);
     const climb = Math.tan(c.pitch);
@@ -267,8 +291,8 @@ export function kindOf(look: number): number {
  * Makes the wheels of a detailed car roll and steer and its body dip, all on the graphics chip, and lets the color of
  * an instance change only its paint: the light and colorless parts of the picture.
  */
-function bringToLife(material: THREE.Material, { spec, wheelX }: NormalizedCarAsset, tinted: boolean): void {
-  const wheels = { value: new THREE.Vector4(...spec.wheels, wheelX) };
+function bringToLife(material: THREE.Material, [front, rear, radius]: readonly number[], wheelX: number, tinted: boolean): void {
+  const wheels = { value: new THREE.Vector4(front, rear, radius, wheelX) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.wheels = wheels;
     shader.vertexShader = shader.vertexShader

@@ -60,14 +60,14 @@ export async function loadGame(more = '') {
   return game;
 }
 
-/** Every line the game paints for a light or a stop sign. */
-export function stopLines(G) {
+/** The game's lights and stop signs: `lines` has every line painted for one, and update(clock) switches the lights. */
+export function lightsAndSigns(G) {
   const collider = new G.SpatialColliderGrid();
   for (const b of G.REVERE_CITY.buildings) {
     const [xs, zs] = [b.p.map((p) => p[0]), b.p.map((p) => p[1])];
     collider.add({ minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), pts: b.p });
   }
-  return G.buildRevereTrafficAndSigns({ add() {} }, new G.RoadClearanceGrid(), collider).lines;
+  return G.buildRevereTrafficAndSigns({ add() {} }, new G.RoadClearanceGrid(), collider);
 }
 
 /** Pieces of street shorter than this (m), such as the gap between the two sides of a divided road, are part of the corner. */
@@ -229,7 +229,8 @@ export class StreetMap {
       way.start = fast ? FAST_CORNER : CORNER;
       if (way.start + way.end > way.len - 2) {
         way.end = Math.min(way.end, Math.max(way.len * 0.5, way.stop !== 'none' ? way.len - 3 : 0));
-        way.start = Math.max(0.5, Math.min(way.start, way.len - way.end - 1));
+        // Where cars wait there has to be room for half of one before the line
+        way.start = Math.max(0.5, Math.min(way.start, way.len - way.end - (way.stop !== 'none' ? 3.4 : 1)));
       }
       // Written down like this for the game
       way.start = Math.round(way.start * 10) / 10;
