@@ -18,7 +18,7 @@ export function mountEmotes(ctx: GameContext): { changed(): void; update(dt: num
   const count = h('span', { class: 'tabular' });
   const button = h(
     'button',
-    { class: 'hud-pill friends-pill hidden', title: 'Say something (Y)', on: { click: () => toggle() } },
+    { class: 'hud-pill friends-pill hidden', title: 'Say something (B)', on: { click: () => toggle() } },
     icon(BUBBLE, 16),
     count,
     h('span', { class: 'friends-light' })
@@ -56,7 +56,7 @@ export function mountEmotes(ctx: GameContext): { changed(): void; update(dt: num
   window.addEventListener('keydown', (e) => {
     if (e.repeat || isShortcut(e) || isTyping(e) || button.classList.contains('hidden') || ctx.input.held) return;
     const digit = /^Digit(\d)$/.exec(e.code)?.[1];
-    if (e.code === 'KeyY') toggle();
+    if (e.code === 'KeyB') toggle();
     else if (e.code === 'Escape' && isOpen()) toggle(false);
     else if (digit && isOpen()) say(EMOTES[(Number(digit) + 9) % 10].id);
   });
