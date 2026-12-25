@@ -15,6 +15,8 @@ const LAST_ROOM = 'revere_last_room';
 const DAY = 86_400;
 /** Losing the connection for less than this is not worth a word (ms). */
 const HICCUP = 4000;
+/** Nor is looking in for less than this, as the game does to ask how one at a court ended (ms). */
+const LOOKING_IN = 1200;
 /** Meeting somebody ends up this far behind them, and a little to the right, as on the street (m). */
 const BEHIND = 11;
 const ASIDE = 1.5;
@@ -125,6 +127,24 @@ export function mountFriends(ctx: GameContext): Feature {
     } else if (!player.away && missed.delete(player.id)) ctx.toast(`${player.card.name} is back`, 2.2);
   };
 
+  /** Those who have just come in, until that is said. */
+  const newcomers = new Map<PlayerId, number>();
+  const welcome = ({ id, card }: OtherPlayer): void => {
+    const tell = () => {
+      newcomers.delete(id);
+      ctx.toast(`${card.name} joined`, 2.4);
+    };
+    newcomers.set(id, window.setTimeout(tell, LOOKING_IN));
+  };
+  const farewell = ({ id, card }: OtherPlayer): void => {
+    window.clearTimeout(quiet.get(id));
+    window.clearTimeout(newcomers.get(id));
+    quiet.delete(id);
+    missed.delete(id);
+    // Leaving a room is not everybody else leaving
+    if (!newcomers.delete(id) && room.state === 'online') ctx.toast(`${card.name} left`, 2.4);
+  };
+
   let was = room.state;
   let lost = 0;
   let saidLost = false;
@@ -166,14 +186,9 @@ export function mountFriends(ctx: GameContext): Feature {
 
   room.onChange((change) => {
     if (change.type === 'state') stateChanged(change.why);
-    else if (change.type === 'joined' && !change.already) ctx.toast(`${change.player.card.name} joined`, 2.4);
-    else if (change.type === 'left') {
-      window.clearTimeout(quiet.get(change.player.id));
-      quiet.delete(change.player.id);
-      missed.delete(change.player.id);
-      // Leaving a room is not everybody else leaving
-      if (room.state === 'online') ctx.toast(`${change.player.card.name} left`, 2.4);
-    } else if (change.type === 'away') watch(change.player);
+    else if (change.type === 'joined' && !change.already) welcome(change.player);
+    else if (change.type === 'left') farewell(change.player);
+    else if (change.type === 'away') watch(change.player);
     showSignal();
     emotes.changed();
     page?.draw();
