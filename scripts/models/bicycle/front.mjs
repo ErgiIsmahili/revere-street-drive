@@ -109,8 +109,6 @@ function lever() {
 const cableStart = () => fromEnd(0.151).addScaledVector(LEVER_WAY, 0.0315).addScaledVector(BACK, -0.0355);
 const HOUSING = { r: 0.00245, sides: 5, finish: 'black', tolerance: 0.0009 };
 
-const mirror = (p) => v(-p.x, p.y, p.z);
-
 /** Both cables leave their levers forward, under the bar, and turn down in front of it. */
 const cableHead = () => [cableStart(), v(0.313, 1.0135, -0.258), v(0.275, 0.998, -0.354)];
 

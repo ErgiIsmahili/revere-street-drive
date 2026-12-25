@@ -40,7 +40,6 @@ const finishes = {
   black: { color: '#1b1c1e', metal: 0, rough: 0.46 },
   leather: { color: '#844a26', metal: 0, rough: 0.46 },
   edge: { color: '#5f3219', metal: 0, rough: 0.6 },
-  thread: { color: '#e2cfa4', metal: 0, rough: 0.8 },
   wood: { color: '#b07d45', metal: 0, rough: 0.42 },
   amber: { color: '#ff8c14', metal: 0, rough: 0.16 },
 };
