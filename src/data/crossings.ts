@@ -36,8 +36,8 @@ export interface Crossing {
   /** Where the walls on both sides of the cut stand, at a distance north or south. */
   west: (z: number) => number;
   east: (z: number) => number;
-  /** How far the bank, or the deck carried on from it, stands above the ground of the height map. */
-  rise: (x: number, z: number) => number;
+  /** Height of the bank, or of the deck carried on from it, where `raw` is the ground of the height map. */
+  high: (x: number, z: number, raw: number) => number;
   /** Height of the bottom of the cut, and how much of it counts (0 is the ground of the height map). Null where the cut is at that ground. */
   floor: ((z: number) => [number, number]) | null;
   decks: Deck[];
@@ -55,7 +55,9 @@ interface Raw {
   west: number[][];
   east: number[][];
   floor?: number[][];
-  rise: number[];
+  /** Row by row, `step` apart: either cm above the ground of the height map, or height above sea level in 5 mm units. */
+  rise?: number[];
+  top?: number[];
 }
 
 /** Value at `z` on a list of [z, value, ...], in column `k`. */
@@ -81,7 +83,8 @@ function makeDeck(street: string, n: number[][], s: number[][], walk: [number, n
 
 function makeCrossing(id: string, raw: Raw, rails: boolean, decks: Deck[]): Crossing {
   const { x0, x1, z0, z1, step, nx, floor } = raw;
-  const rise = Float32Array.from(raw.rise, (v) => v / 100);
+  const above = raw.top === undefined;
+  const grid = Float32Array.from(raw.top ?? raw.rise!, (v) => v / (above ? 100 : 200));
   return {
     id,
     x0,
@@ -90,15 +93,15 @@ function makeCrossing(id: string, raw: Raw, rails: boolean, decks: Deck[]): Cros
     z1,
     west: (z) => along(raw.west, z),
     east: (z) => along(raw.east, z),
-    rise: (x, z) => {
+    high: (x, z, ground) => {
       const u = Math.min(nx - 1.001, Math.max(0, (x - x0) / step));
-      const v = Math.min(rise.length / nx - 1.001, Math.max(0, (z - z0) / step));
+      const v = Math.min(grid.length / nx - 1.001, Math.max(0, (z - z0) / step));
       const [i, j] = [u | 0, v | 0];
       const [f, g] = [u - i, v - j];
       const k = j * nx + i;
-      const a = rise[k] + (rise[k + 1] - rise[k]) * f;
-      const b = rise[k + nx] + (rise[k + nx + 1] - rise[k + nx]) * f;
-      return a + (b - a) * g;
+      const a = grid[k] + (grid[k + 1] - grid[k]) * f;
+      const b = grid[k + nx] + (grid[k + nx + 1] - grid[k + nx]) * f;
+      return a + (b - a) * g + (above ? ground : 0);
     },
     floor: floor ? (z) => [along(floor, z), along(floor, z, 2)] : null,
     decks,

@@ -148,7 +148,7 @@ export function getCrossingHeight(x: number, z: number, low: boolean): number {
   const raw = getRawTerrainHeight(x, z);
   const c = crossingAt(x, z);
   if (!c) return raw;
-  if (!low) return raw + c.rise(x, z);
+  if (!low) return c.high(x, z, raw);
   if (!c.floor) return raw;
   const [y, share] = c.floor(z);
   return raw + (y - raw) * share;

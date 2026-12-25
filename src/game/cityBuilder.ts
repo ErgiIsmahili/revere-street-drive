@@ -77,7 +77,7 @@ import {
   getHeightNear,
   measureFor,
 } from '../data/elevation';
-import { CROSSINGS, deckStep, inRailCut, nearDeck } from '../data/crossings';
+import { CROSSINGS, crossingAt, deckStep, inRailCut, nearDeck } from '../data/crossings';
 import { buildCrossings } from './crossings';
 import { buildHealthCenter } from './healthCenter';
 import {
@@ -2673,8 +2673,8 @@ async function buildRoadsAndSidewalks(
     // Smooth asphalt end caps ONLY (no polygonal sidewalk discs!)
     const pFirst = pts[0];
     const pLast = pts[pts.length - 1];
-    appendFlatDisc(roadBuf, pFirst[0], roadY - 0.002, pFirst[1], halfW, 8, 0.15, -0.5);
-    appendFlatDisc(roadBuf, pLast[0], roadY - 0.002, pLast[1], halfW, 8, 0.15, -0.5);
+    // Finer ground bends a little within a street's width, so there the discs that fill the corners lie deeper
+    for (const [x, z] of [pFirst, pLast]) appendFlatDisc(roadBuf, x, roadY - (crossingAt(x, z) ? 0.035 : 0.002), z, halfW, 8, 0.15, -0.5);
     paint(roadBuf, pavement);
   }
   measureFor(null);
