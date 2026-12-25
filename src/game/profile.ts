@@ -12,6 +12,8 @@ export interface CourtRecord {
   lost: number;
   streak: number;
   bestStreak: number;
+  /** Of the games won, those against other players. The rest were against the bot. */
+  friends: number;
 }
 
 /** A player's save. All money is in-game credit: it is never sold for real money or paid out as it. */
@@ -64,7 +66,8 @@ const whole = (n: unknown, most = MOST_CASH): number =>
 
 function record(from: unknown): CourtRecord {
   const r = (from ?? {}) as Partial<CourtRecord>;
-  return { won: whole(r.won), lost: whole(r.lost), streak: whole(r.streak), bestStreak: whole(r.bestStreak) };
+  const won = whole(r.won);
+  return { won, lost: whole(r.lost), streak: whole(r.streak), bestStreak: whole(r.bestStreak), friends: whole(r.friends, won) };
 }
 
 /** Reads a save from any version of the game, or from another device, and repairs what is missing or wrong. */

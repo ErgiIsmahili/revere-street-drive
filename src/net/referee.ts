@@ -13,6 +13,13 @@ export interface RoomPart {
   hear(from: PlayerId, msg: PartMessage): void;
   /** About once a second, for deadlines. */
   tick?(): void;
+  /**
+   * All it has to remember, as plain JSON, or null when that is nothing. A server that may forget between two
+   * messages keeps it after each one, and keeps the room for as long as there is something, also when nobody is in it.
+   */
+  save?(): unknown;
+  /** Called with what save() returned, before anything else, when the server starts over. */
+  restore?(state: unknown): void;
 }
 
 /** What a part can use. */
