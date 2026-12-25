@@ -4,7 +4,7 @@ import type { DunkStyle } from './humanCharacter';
 import type { Throw } from './hoopsFlight';
 
 /** How far through the dunk the ball goes through the rim. */
-const SLAM = 0.7;
+export const SLAM = 0.7;
 /** The ball as it leaves the hands at the rim: straight down, and a little away from the board. */
 export const SLAMMED: Throw = { from: [0, 0, 0.06], v: [0.9, 0, -5.2] };
 

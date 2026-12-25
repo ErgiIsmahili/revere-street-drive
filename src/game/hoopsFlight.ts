@@ -113,13 +113,14 @@ export class BallFlight {
     const across = Math.sqrt(this.out * this.out + this.side * this.side);
     if (across >= RIM_RADIUS + BALL_RADIUS + 0.08) return 0;
     // The nearest point of the ring, and from there to the ball
-    const [toOut, toSide] = across > 0.001 ? [this.out / across, this.side / across] : [1, 0];
-    const nOut = this.out - toOut * RIM_RADIUS;
-    const nSide = this.side - toSide * RIM_RADIUS;
+    const nOut = this.out - (across > 0.001 ? this.out / across : 1) * RIM_RADIUS;
+    const nSide = this.side - (across > 0.001 ? this.side / across : 0) * RIM_RADIUS;
     const apart = Math.sqrt(nOut * nOut + nSide * nSide + this.up * this.up);
     const contact = BALL_RADIUS + RIM_TUBE;
     if (apart >= contact || apart <= 0.0001) return 0;
-    const [uOut, uSide, uUp] = [nOut / apart, nSide / apart, this.up / apart];
+    const uOut = nOut / apart;
+    const uSide = nSide / apart;
+    const uUp = this.up / apart;
     this.out += uOut * (contact - apart);
     this.side += uSide * (contact - apart);
     this.up += uUp * (contact - apart);
@@ -180,6 +181,16 @@ export function foresee(thrown: Throw, court: HalfCourt): Fate {
   return { inAt: null, looseAt: looseAt ?? LONGEST, outAt: null };
 }
 
+/** Whether a throw goes in. That is settled once the ball is under the rim, long before it stops bouncing. */
+export function goesIn(thrown: Throw): boolean {
+  const ball = new BallFlight(thrown);
+  while (ball.t < LONGEST && !(ball.falling && ball.up < -0.3)) {
+    ball.step();
+    if (ball.scored) return true;
+  }
+  return false;
+}
+
 /** The ball `t` seconds into a throw. */
 export function flightAt(thrown: Throw, t: number): Throw {
   const ball = new BallFlight(thrown);
@@ -221,7 +232,7 @@ export function apexOf(dist: number, layup: boolean, fadeaway = false): number {
 }
 
 /** Looks for a throw that does what was decided: a green one drops clean, the others by way of the rim or not at all. */
-export function aimShot(r: Release, drops: boolean, court: HalfCourt, random: () => number): Throw {
+export function aimShot(r: Release, drops: boolean, random: () => number): Throw {
   const { from, layup } = r;
   const dist = Math.sqrt(r.out * r.out + r.side * r.side);
   const apex = apexOf(dist, layup, r.fadeaway);
@@ -248,7 +259,7 @@ export function aimShot(r: Release, drops: boolean, court: HalfCourt, random: ()
   for (let i = 0; i < 30; i++) {
     const depth = near + (far - near) * random();
     const thrown = to([r.late ? -depth : depth, (random() - 0.5) * wide, 0.05]);
-    if ((foresee(thrown, court).inAt !== null) === drops) return thrown;
+    if (goesIn(thrown) === drops) return thrown;
   }
   return to(drops ? [0, 0, 0.02] : [0.6, 0, 0]);
 }

@@ -60,6 +60,8 @@ export class FriendOnFoot {
   public readonly actor: RiggedHumanActor;
   /** Up to the top of the head, from the ground (m). */
   public readonly height: number;
+  /** Whether to draw the ball in their hands. In a game against them there is only the one of playerOnFoot.ts. */
+  public withBall = true;
   private readonly shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly pose: RiggedHumanPoseInput = { dt: 0, anim: 'idle' };
   private racket: THREE.Group | null = null;
@@ -145,9 +147,9 @@ export class FriendOnFoot {
     if (this.fresh) this.presence.arrive();
   }
 
-  /** The ball while it is in their hands. In a game against them, the sports engine has its own. */
+  /** The ball while it is in their hands. */
   private updateBall(dt: number, pose: FootPose, far: number): void {
-    const held = far < 60 && hasBall(pose.body) && this.presence.shown > 0.6;
+    const held = this.withBall && far < 60 && hasBall(pose.body) && this.presence.shown > 0.6;
     if (this.ball) this.ball.visible = held;
     if (!held) return;
     const { actor, ballAt } = this;

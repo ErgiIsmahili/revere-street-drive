@@ -28,9 +28,9 @@ function traitsOf(skill: number) {
   const from = (weak: number, strong: number) => THREE.MathUtils.lerp(weak, strong, skill);
   return {
     /** Chance to score without a hand in its face. */
-    layup: from(0.66, 0.92),
-    inside: from(0.5, 0.82),
-    deep: from(0.26, 0.6),
+    layup: from(0.52, 0.92),
+    inside: from(0.36, 0.82),
+    deep: from(0.2, 0.6),
     /** How often it goes for an open lane, and for a dunk instead of a layup at the end of it. */
     drives: from(0.5, 0.86),
     dunks: from(0.1, 1),
@@ -43,11 +43,11 @@ function traitsOf(skill: number) {
     /** Meters a second with a good defender in front. */
     crowded: from(1.8, 3.2),
     /** Meters a second while guarding, while closing out on a shot, and after a loose ball. */
-    guardSpeed: from(4.8, 6.7),
-    closeSpeed: from(5, 6.8),
-    chaseSpeed: from(5.2, 7),
+    guardSpeed: from(4.6, 6.7),
+    closeSpeed: from(4.7, 6.8),
+    chaseSpeed: from(4.4, 7),
     /** How far it stays off the player, and how many seconds behind it sees them. */
-    gap: from(1.95, 1.35),
+    gap: from(2.05, 1.35),
     lag: from(0.24, 0.09),
     /** Chance that a good move sends it the wrong way, and for how long. */
     bites: from(0.8, 0.35),
@@ -60,7 +60,7 @@ function traitsOf(skill: number) {
     meets: from(0.08, 0.5),
     /** Seconds it takes to jump after the player goes up, and to see where a rebound goes. */
     reacts: from(0.46, 0.3),
-    reads: from(0.5, 0.08),
+    reads: from(0.85, 0.08),
   };
 }
 
@@ -152,21 +152,12 @@ export class HoopsBot {
 
   constructor(
     private readonly scene: THREE.Scene,
-    /** Who it looks like. `rival` is the one in the red kit, who was recorded dribbling. */
+    /** Who it looks like. */
     public readonly look: LookChoice,
     private readonly random: () => number = Math.random
   ) {
     this.rig = buildStandIn(0xb91c1c, 0xf8fafc, 0xa8744f, 0x111827);
-    this.actor =
-      look.person === 'rival'
-        ? new RiggedHumanActor(
-            'athlete_male',
-            1.9,
-            { jerseyHex: '#b91c1c', number: '11', accentHex: '#f8fafc', shortsHex: '#111827', shoesHex: '#f8fafc', hideGlasses: true },
-            this.rig.body,
-            'rival'
-          )
-        : makeActor(look, this.rig.body);
+    this.actor = makeActor(look, this.rig.body);
     this.actor.wearKit(true);
     this.rig.root.add(this.actor.container);
     scene.add(this.rig.root);
@@ -182,28 +173,21 @@ export class HoopsBot {
   }
 
   public dispose(): void {
-    this.scene.remove(this.rig.root);
-    this.rig.root.traverse((o) => {
-      const mesh = o as THREE.SkinnedMesh;
-      // Models are shared and stay; the bones and the stand-in are its own
-      if (mesh.isSkinnedMesh) mesh.skeleton.dispose();
+    const { root } = this.rig;
+    this.scene.remove(root);
+    // Models are shared and stay. The bones and the stand-in are its own
+    this.actor.container.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
+    root.remove(this.actor.container);
+    root.traverse((o) => {
+      const { geometry, material } = o as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+      geometry?.dispose();
+      material?.dispose();
     });
-    this.rig.body.traverse((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.dispose());
   }
 
   /** Going up for a shot, or so it looks: the moment to jump. */
   public get rising(): boolean {
     return this.gather > 0 || this.fake > 0;
-  }
-
-  /** Which hand has the ball. */
-  public get ballHand(): 1 | -1 {
-    return this.hand;
-  }
-
-  /** Both hands on the ball, on its way to a step-back shot. */
-  public get gathered(): boolean {
-    return this.move === 'stepback';
   }
 
   /** Puts it somewhere at the start of a possession, facing a point. */
@@ -446,17 +430,17 @@ export class HoopsBot {
     if (!this.actor.ready) _hand.set(this.x, 0, this.z);
     const from: V3 = [court.out(_hand.x, _hand.z), court.side(_hand.x, _hand.z), hand - hoop.rimPos.y];
     const spot = { out: court.out(this.x, this.z), side: court.side(this.x, this.z) };
-    const thrown = aimShot({ from, ...spot, timing, late, layup: isLayup, fadeaway: false }, drops, court, this.random);
+    const thrown = aimShot({ from, ...spot, timing, late, layup: isLayup, fadeaway: false }, drops, this.random);
     this.jumpVel = 2.6;
     this.releasePose = RELEASE_S;
-    game.shoot(side, { ...thrown, kind: this.kind, points: far ? 2 : 1, timing, made: drops, hold: 0 });
+    game.shoot(side, { ...thrown, kind: this.kind, points: far ? 2 : 1, timing, hold: 0 });
   }
 
   private takeOff(see: BotView): void {
     const style = DUNKS[this.dunks++ % DUNKS.length];
     this.dunk = new DunkRun(see.hoop, this.x, see.floorY, this.z, style);
     const { hold } = this.dunk;
-    see.game.shoot(see.side, { ...SLAMMED, kind: 'dunk', points: 1, timing: 'green', made: true, hold, style });
+    see.game.shoot(see.side, { ...SLAMMED, kind: 'dunk', points: 1, timing: 'green', hold, style });
   }
 
   private flyToRim(dt: number): void {

@@ -56,7 +56,8 @@ export class BasketballView {
   private pathLength = 0;
   private sampleIn = 0;
   // Lets the ball glide into the hands when the way it is held changes, see glide()
-  private grip = '';
+  private who: string | number = '';
+  private how = '';
   private readonly last = new THREE.Vector3();
   private readonly offset = new THREE.Vector3();
 
@@ -94,12 +95,13 @@ export class BasketballView {
   }
 
   /**
-   * Call after setting `at`. When the ball is held in a new way (picked up, gathered, dribbled again) it moves there
-   * within about a tenth of a second instead of jumping, unless it is further away than `most` meters.
+   * Call after setting `at`. When somebody else has the ball or holds it in a new way (picked up, gathered, dribbled
+   * again), it moves there within about a tenth of a second instead of jumping, unless that is more than `most` meters.
    */
-  public glide(dt: number, grip: string, most = 1.5): void {
-    if (grip !== this.grip) {
-      this.grip = grip;
+  public glide(dt: number, who: string | number, how: string, most = 3.5): void {
+    if (who !== this.who || how !== this.how) {
+      this.who = who;
+      this.how = how;
       this.offset.subVectors(this.last, this.at);
       if (this.offset.length() > most) this.offset.set(0, 0, 0);
     }
