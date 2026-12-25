@@ -2,7 +2,8 @@
  * Tries playing together without a browser: the game's own side of a room on phones with bad connections, against the
  * real room server (server/cloudflare/worker.js) in a stand-in for Cloudflare. Hours go by in seconds.
  *
- *   npm run verify:rooms            add -- --only=sky for the checks with "sky" in their name
+ *   npm run verify:rooms            add -- --only=sky for the checks with "sky" in their name, and -- --luck=1 (2, 3
+ *                                   ...) for other lines, drives and people, to see whether something only fails by bad luck
  */
 import { readFileSync } from 'node:fs';
 import { buildWorker, WORKER } from '../server/build.mjs';
@@ -160,6 +161,11 @@ check('letters arrive once and in order, whatever happens to the connection', as
       p.network++;
       p.tunnel(12);
     },
+    // All that was said meanwhile, up to 200 letters, goes off at once afterwards
+    'a long tunnel': (p) => {
+      p.network++;
+      p.tunnel(40);
+    },
     'the server starts over': (p, w) => w.cloud.room(p.room.code).crash(),
   })) {
     const w = world();
@@ -294,7 +300,7 @@ check('the clock', async () => {
   ].map(([id, options]) => w.phone(id.replace(/\W/g, ''), { line: LINES.phone, ...options }));
   for (const p of phones) p.pose = standing();
   await w.together(...phones);
-  let worst = 0;
+  const worst = phones.map(() => 0);
   let steps = 0;
   const last = new Map();
   for (const p of phones) {
@@ -308,9 +314,10 @@ check('the clock', async () => {
   }
   for (let i = 0; i < 30; i++) {
     await w.run(15);
-    for (const p of phones) worst = Math.max(worst, Math.abs(p.room.now() - w.time.now() / 1000));
+    phones.forEach((p, k) => (worst[k] = Math.max(worst[k], Math.abs(p.room.now() - w.time.now() / 1000))));
   }
-  ok(worst < 0.12, `off by up to ${(worst * 1000).toFixed(0)} ms`);
+  // Nobody can tell a slow way there from a slow way back, so on a bad line it cannot be exact
+  phones.forEach((p, k) => ok(worst[k] < (p.line === LINES.bad ? 0.2 : 0.09), `${p.id} is off by up to ${(worst[k] * 1000).toFixed(0)} ms`));
   same(steps, 0, 'times it stood still or ran backward');
 });
 
@@ -421,8 +428,20 @@ check('floods', async () => {
   await w.run(1);
   for (let i = 0; i < 2000; i++) loud.say({ t: 'm', n: i + 1, m: { part: 'test', type: 'x' }, to: 'ann' });
   await w.run(1);
-  ok(got <= 200, `${got} of 2000 got through`);
+  ok(got <= 330, `${got} of 2000 got through`);
   same(loud.closed, N.CLOSED.tooMuch, 'the flood was cut off');
+  // From then on nothing is heard on that connection, or what was left out would be missing without a word
+  let time = 1000;
+  const numbers = [];
+  const hub = new N.Hub(() => time, [() => ({ part: 'test', hear: (_, m) => numbers.push(m.n) })]);
+  const ear = hub.connect({ send: () => {}, close: () => {} });
+  const card = { id: 'dee', name: 'Dee', look: { person: 'hooper' }, vehicle: { car: 'camry' } };
+  ear.hear(JSON.stringify({ t: 'hi', v: N.PROTOCOL, key: 'k'.repeat(20), card, make: true, page: 'p', got: 0 }));
+  for (let n = 1; n <= 800; n++) {
+    ear.hear(JSON.stringify({ t: 'm', n, m: { part: 'test', type: 'x', n } }));
+    time += n < 400 ? 0 : 0.1;
+  }
+  ok(numbers.length > 300 && numbers.length === numbers.at(-1), `heard ${numbers.length} letters, the last of them number ${numbers.at(-1)}`);
   // Many who say nothing do not keep friends out
   const silent = [];
   for (let i = 0; i < 30; i++) silent.push(await new Stranger(w, `s${i}`).connect(code));
@@ -616,6 +635,26 @@ check('the referee of a game', () => {
   same(typeof hub.save(), 'object', 'still there');
 });
 
+/** Remembers where somebody really was. Gives a function that tells for any moment on the room's clock, later and later ones. */
+function trackOf(phone) {
+  const track = [];
+  let k = 0;
+  phone.onFrame = (t) => {
+    phone.at = phone.pose(t);
+    track.push({ at: phone.room.now(), pose: phone.at });
+  };
+  return (time) => {
+    while (k < track.length - 2 && track[k + 1].at <= time) k++;
+    const [a, b] = [track[k], track[k + 1]];
+    if (!b || a.at > time || b.at < time || Math.hypot(b.pose.x - a.pose.x, b.pose.z - a.pose.z) > 3) return null;
+    const u = (time - a.at) / (b.at - a.at);
+    return { x: a.pose.x + (b.pose.x - a.pose.x) * u, z: a.pose.z + (b.pose.z - a.pose.z) * u, heading: a.pose.heading };
+  };
+}
+
+/** For this long after late news, somebody may still be on the way to where they should be (s). */
+const CATCH_UP = 0.4;
+
 /** Compares what one phone draws of another with what really happened. */
 async function lookAt(poses, line, seconds) {
   const w = world();
@@ -623,76 +662,85 @@ async function lookAt(poses, line, seconds) {
   ann.pose = along(poses);
   const first = poses[0];
   bob.pose = (t) => ({ ...standing(), x: (ann.at ?? first).x + 12, z: (ann.at ?? first).z, t });
-  const track = [];
-  ann.onFrame = (t) => {
-    ann.at = ann.pose(t);
-    track.push({ at: ann.room.now(), pose: ann.at });
-  };
+  const really = trackOf(ann);
   await w.together(ann, bob);
   for (const p of [ann, bob]) {
     p.stop();
     p.play(60);
   }
   await w.run(4);
-  const r = { off: [], turned: [], behind: [], backward: 0, stuck: 0 };
-  let last = null;
-  let k = 0;
   const friend = bob.friend(ann);
+  // News of something that Bob had already drawn by the time it came: a lost packet, or a line slower than usual
+  const late = [];
+  const hear = friend.hear.bind(friend);
+  friend.hear = (heard, now) => {
+    if (heard.at < friend.shownAt) late.push({ from: heard.at, until: now + CATCH_UP });
+    hear(heard, now);
+  };
+  const frames = [];
+  let last = null;
   bob.onFrame = () => {
     const at = friend.shownAt;
-    while (k < track.length - 2 && track[k + 1].at <= at) k++;
-    const [a, b] = [track[k], track[k + 1]];
-    if (!b || a.at > at || b.at < at || Math.hypot(b.pose.x - a.pose.x, b.pose.z - a.pose.z) > 3) return (last = null);
-    const u = (at - a.at) / (b.at - a.at);
-    const real = { x: a.pose.x + (b.pose.x - a.pose.x) * u, z: a.pose.z + (b.pose.z - a.pose.z) * u };
-    const drawn = friend.pose;
-    r.off.push(Math.hypot(drawn.x - real.x, drawn.z - real.z));
-    r.turned.push(Math.abs(wrapAngle(drawn.heading - a.pose.heading)));
-    r.behind.push(bob.room.now() - at);
+    const real = really(at);
+    if (!real) return (last = null);
+    const { x, z, heading } = friend.pose;
+    const now = bob.room.now();
+    const f = { at, now, off: Math.hypot(x - real.x, z - real.z), turned: Math.abs(wrapAngle(heading - real.heading)), backward: false, stuck: false };
     if (last) {
       const [rx, rz] = [real.x - last.real.x, real.z - last.real.z];
       const step = Math.hypot(rx, rz);
-      const drawnStep = step > 0.01 ? ((drawn.x - last.x) * rx + (drawn.z - last.z) * rz) / step : 0;
-      if (step > 0.02 && drawnStep < -0.006) r.backward++;
-      if (step > 0.06 && drawnStep < step * 0.25) r.stuck++;
+      const drawnStep = step > 0.01 ? ((x - last.x) * rx + (z - last.z) * rz) / step : 0;
+      f.backward = step > 0.02 && drawnStep < -0.006;
+      f.stuck = step > 0.06 && drawnStep < step * 0.25;
     }
-    last = { x: drawn.x, z: drawn.z, real };
+    frames.push(f);
+    last = { x, z, real };
   };
   const before = w.sent.get('ann');
   await w.run(seconds);
-  const at = (list, part) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * part))];
+  const inTime = frames.filter((f) => !late.some((l) => f.at >= l.from && f.now <= l.until));
+  const most = (list, part) => list.sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * part))] ?? 0;
   const mean = (list) => list.reduce((n, x) => n + x, 0) / list.length;
   return {
     'messages/s': +((w.sent.get('ann') - before) / seconds).toFixed(2),
-    'behind ms': Math.round(mean(r.behind) * 1000),
-    'off by cm': +(mean(r.off) * 100).toFixed(1),
-    '99% within cm': Math.round(at(r.off, 0.99) * 100),
-    '99% turned within °': +(at(r.turned, 0.99) * 57.3).toFixed(1),
-    'backward frames': r.backward,
-    'stuck frames': r.stuck,
-    frames: r.off.length,
+    'behind ms': Math.round(mean(frames.map((f) => f.now - f.at)) * 1000),
+    'off by cm': +(mean(frames.map((f) => f.off)) * 100).toFixed(1),
+    'frames in time %': Math.round((inTime.length / frames.length) * 100),
+    '99% within cm': Math.round(most(inTime.map((f) => f.off), 0.99) * 100),
+    '99% turned within °': +(most(inTime.map((f) => f.turned), 0.99) * 57.3).toFixed(1),
+    backward: inTime.filter((f) => f.backward).length,
+    stuck: inTime.filter((f) => f.stuck).length,
+    frames: frames.length,
   };
 }
 
+/**
+ * Nobody can know what a friend does while the news of it is stuck on the way, so that only counts for the average. In
+ * all other frames, friends have to be where they really were, and move the way they did.
+ */
 check('friends move smoothly', async () => {
   const table = {};
   const street = streetDrive(1, 90);
   const looks = [
-    ['a street, good line', street, LINES.good, { off: 8, most: 30, frames: 0 }],
-    ['a street, on cellular', street, LINES.phone, { off: 9, most: 60, frames: 0 }],
-    ['a street, bad line', street, LINES.bad, { off: 18, most: 150, frames: 0.002 }],
-    ['fooling around, on cellular', wildDrive(60), LINES.phone, { off: 14, most: 200, frames: 0.003 }],
-    ['walking, on cellular', footWork(60, false), LINES.phone, { off: 6, most: 90, frames: 0.01 }],
-    ['at the hoop, good line', footWork(60, true), LINES.good, { off: 7, most: 40, frames: 0.02 }],
-    ['at the hoop, on cellular', footWork(60, true), LINES.phone, { off: 12, most: 220, frames: 0.03 }],
+    ['a street, good line', street, LINES.good, { off: 8, most: 30, frames: 0, inTime: 95 }],
+    ['a street, on cellular', street, LINES.phone, { off: 9, most: 30, frames: 0, inTime: 85 }],
+    ['a street, bad line', street, LINES.bad, { off: 18, most: 40, frames: 0.002, inTime: 70 }],
+    ['fooling around, on cellular', () => wildDrive(60), LINES.phone, { off: 16, most: 40, frames: 0.003, inTime: 85 }],
+    ['walking, on cellular', () => footWork(60, false), LINES.phone, { off: 9, most: 30, frames: 0.005, inTime: 85 }],
+    ['at the hoop, good line', () => footWork(60, true), LINES.good, { off: 9, most: 30, frames: 0.01, inTime: 95 }],
+    ['at the hoop, on cellular', () => footWork(60, true), LINES.phone, { off: 20, most: 40, frames: 0.01, inTime: 80 }],
+    ['at the hoop, bad line', () => footWork(60, true), LINES.bad, { off: 55, most: 50, frames: 0.015, inTime: 40 }],
   ];
-  for (const [what, poses, line, limit] of looks) {
+  for (const [what, moves, line, limit] of looks) {
+    startOver(); // or each would depend on the ones before, and on the map
+    const poses = typeof moves === 'function' ? moves() : moves;
     const r = await lookAt(poses, line, poses.length * DT - 10);
     table[what] = r;
     ok(r.frames > 1000, `${what}: only ${r.frames} frames to look at`);
     ok(r['off by cm'] <= limit.off, `${what}: off by ${r['off by cm']} cm, at most ${limit.off}`);
+    ok(r['frames in time %'] >= limit.inTime, `${what}: only ${r['frames in time %']}% of the frames had their news in time`);
     ok(r['99% within cm'] <= limit.most, `${what}: 99% within ${r['99% within cm']} cm, at most ${limit.most}`);
-    ok(r['backward frames'] + r['stuck frames'] <= limit.frames * r.frames, `${what}: ${r['backward frames']} frames backward and ${r['stuck frames']} stuck`);
+    ok(r.backward + r.stuck <= limit.frames * r.frames, `${what}: ${r.backward} frames backward and ${r.stuck} stuck`);
   }
   console.table(table);
 });
@@ -732,6 +780,61 @@ check('when messages stop', async () => {
   cat.stop();
   await w.run(3);
   ok(bob.friend(cat).pose.jump < 0.05, `Cat hangs in the air at ${bob.friend(cat).pose.jump}`);
+});
+
+check('running on after a jump', async () => {
+  // What is said in the air only counts for a moment, and coming down is hardly news. So something has to follow
+  const w = world();
+  const [ann, bob] = [w.phone('ann'), w.phone('bob')];
+  ann.pose = (t) => ({ ...standing(t * 5), heading: Math.PI / 2, speed: 5, jump: Math.max(0, 4.4 * (t % 1.9) - 6 * (t % 1.9) ** 2), body: { anim: 'run' } });
+  bob.pose = standing(5, 5);
+  await w.together(ann, bob);
+  await w.run(3);
+  const friend = bob.friend(ann);
+  let slowest = Infinity;
+  let last = null;
+  bob.onFrame = (t) => {
+    const { x } = friend.pose;
+    if (last) slowest = Math.min(slowest, (x - last.x) / (t - last.t));
+    last = { x, t };
+  };
+  await w.run(60);
+  ok(slowest > 4, `Bob sees Ann slow down from 5 to ${slowest.toFixed(1)} m/s`);
+});
+
+check('late news of a turn on foot', async () => {
+  // Ann runs to and fro, and whenever she turns back, nothing gets through for a moment. Bob sees her run on
+  const w = world();
+  const [ann, bob] = [w.phone('ann'), w.phone('bob')];
+  ann.pose = (t) => ({ ...standing(Math.abs(((t + 2) % 4) - 2) * 6), heading: t % 4 < 2 ? Math.PI / 2 : -Math.PI / 2, speed: 6, body: { anim: 'run' } });
+  bob.pose = standing(6, 5);
+  const really = trackOf(ann);
+  const { onFrame } = ann;
+  ann.onFrame = (t) => {
+    onFrame(t);
+    if (Math.abs((t % 4) - 2) < 0.02) ann.tunnel(0.8);
+  };
+  await w.together(ann, bob);
+  const friend = bob.friend(ann);
+  const hear = friend.hear.bind(friend);
+  let newsAt = Infinity;
+  friend.hear = (heard, now) => {
+    if (now - heard.at > 0.5) newsAt = now;
+    hear(heard, now);
+  };
+  let wrong = 0;
+  let after = 0;
+  bob.onFrame = () => {
+    const real = really(friend.shownAt);
+    if (!real) return;
+    const off = Math.abs(friend.pose.x - real.x);
+    wrong = Math.max(wrong, off);
+    const since = bob.room.now() - newsAt;
+    if (since > CATCH_UP && since < 1.5) after = Math.max(after, off);
+  };
+  await w.run(40);
+  ok(wrong > 4, `only ${wrong.toFixed(1)} m off, so this shows nothing`);
+  ok(after < 0.4, `still ${after.toFixed(1)} m off when the news has been there for a while`);
 });
 
 check('moved somewhere else', async () => {

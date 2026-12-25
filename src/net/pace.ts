@@ -31,8 +31,8 @@ interface Pace {
  * the free room server is short of.
  */
 export class PosePace {
-  /** What the others know, or null when they know nothing. */
-  private known: { pose: Placed; how: Motion; at: number } | null = null;
+  /** What the others know, and by when they expect to hear more. Null when they know nothing. */
+  private known: { pose: Placed; how: Motion; at: number; quiet: number } | null = null;
   private readonly guess: Place = { x: 0, y: 0, z: 0, heading: 0 };
   private readonly pace: Pace = { least: 0, most: 0, off: 0 };
 
@@ -44,28 +44,29 @@ export class PosePace {
     const since = now - known.at;
     if (since < pace.least) return false;
     if (known.pose.kind !== pose.kind) return true;
-    if (since >= this.quiet(pose, how, away)) return true;
+    if (since >= Math.min(known.quiet, this.quiet(pose, how, away))) return true;
     carryOn(known.pose, known.how, since, guess);
     if (Math.hypot(guess.x - pose.x, guess.z - pose.z) > pace.off || Math.abs(guess.y - pose.y) > pace.off * 1.5) return true;
     if (Math.abs(turnBetween(guess.heading, pose.heading)) > TURNED[pose.kind] * (1 + away / 40)) return true;
     return away < DETAILS && looksDifferent(known.pose, pose, known.how.tempo * since);
   }
 
-  /** How long the others may hear nothing after a message like this, in seconds, although all is well. */
-  public quiet(pose: Placed, how: Motion, away: number): number {
-    if (pose.kind === 'foot' && pose.jump > 0.05) return IN_THE_AIR;
-    return Math.hypot(how.vx, how.vz) > 0.3 || Math.abs(how.turn) > 0.3 ? this.set(away).most : SIGN_OF_LIFE;
-  }
-
-  /** The others were told. */
-  public told(pose: Placed, how: Motion, now: number): void {
+  /** The others are being told now. Gives how long they may hear nothing after that although all is well, in seconds. */
+  public told(pose: Placed, how: Motion, now: number, away: number): number {
     const copy = pose.kind === 'foot' ? { ...pose, body: { ...pose.body } } : { ...pose };
-    this.known = { pose: copy, how: { ...how }, at: now };
+    const quiet = this.quiet(pose, how, away);
+    this.known = { pose: copy, how: { ...how }, at: now, quiet };
+    return quiet;
   }
 
   /** Somebody new is there, who knows nothing yet. */
   public forget(): void {
     this.known = null;
+  }
+
+  private quiet(pose: Placed, how: Motion, away: number): number {
+    if (pose.kind === 'foot' && pose.jump > 0.05) return IN_THE_AIR;
+    return Math.hypot(how.vx, how.vz) > 0.3 || Math.abs(how.turn) > 0.3 ? this.set(away).most : SIGN_OF_LIFE;
   }
 
   private set(away: number): Pace {

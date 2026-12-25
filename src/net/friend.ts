@@ -14,10 +14,13 @@ export interface Heard {
   leaps: number;
 }
 
-/** How far behind them to draw, in seconds: a little more than most messages take to get here. */
+/**
+ * How far behind them to draw, in seconds: a little more than most messages take to get here. On a bad line that is
+ * long, but guessing instead looks worse: people on foot turn before the news of it is here, and slide back.
+ */
 const MARGIN = 0.035;
 const LEAST_BEHIND = 0.09;
-const MOST_BEHIND = 0.45;
+const MOST_BEHIND = 0.7;
 const COUNTED = 24;
 /** While that is being adjusted, they are drawn this much faster or slower. Too little to notice. */
 const ADJUST = 0.08;
@@ -27,9 +30,12 @@ const ROLL_OUT = 0.6;
 /** How fast a wrong guess is put right (1/s), and never by moving them backward at more than a creep (m/s). */
 const SETTLE = { car: 12, foot: 30, train: 6 };
 const CREEP = 0.15;
+/** On foot that only goes for a step or so, since being meters off at a court looks worse than a quick slide (m/s for each m² they are off). */
+const SLIDE = 4;
 /** Being off by more than this looks better as a jump (m). */
 const SNAP = 14;
-const KEEP = 12;
+/** Messages kept: what the fastest player says in the time they are drawn behind, and after a lost packet all at once. */
+const KEEP = 32;
 
 const nowhere = (): Place => ({ x: 0, y: 0, z: 0, heading: 0 });
 const STILL = nowhere();
@@ -120,7 +126,7 @@ export class Friend implements OtherPlayer {
     const shown = this.pose as Placed;
     this.find(before, this.was);
     this.find(this.shownAt, this.is);
-    this.settle(dt, SETTLE[shown.kind]);
+    this.settle(dt, shown.kind);
     shown.x = this.is.x + this.off.x;
     shown.y = this.is.y + this.off.y;
     shown.z = this.is.z + this.off.z;
@@ -166,9 +172,11 @@ export class Friend implements OtherPlayer {
    * Works off the difference between what was drawn and what is known now, softly at both ends. Along the way
    * they are going, slowly enough that nobody stops or slides backward because of it.
    */
-  private settle(dt: number, speed: number): void {
+  private settle(dt: number, kind: Placed['kind']): void {
     const { off, is, was } = this;
     const { x, z } = off;
+    const slide = kind === 'foot' ? SLIDE * (x * x + z * z) * dt : 0;
+    const speed = SETTLE[kind];
     this.ease('x', dt, speed);
     this.ease('y', dt, speed);
     this.ease('z', dt, speed);
@@ -178,7 +186,7 @@ export class Friend implements OtherPlayer {
     const wx = (is.x - was.x) / step;
     const wz = (is.z - was.z) / step;
     const along = (off.x - x) * wx + (off.z - z) * wz;
-    const over = along - within(along, -(step * 0.6 + CREEP * dt), step * 0.6 + (2 + Math.hypot(off.x, off.z) * 2) * dt);
+    const over = along - within(along, -(step * 0.6 + CREEP * dt + slide), step * 0.6 + (2 + Math.hypot(off.x, off.z) * 2) * dt + slide);
     off.x -= over * wx;
     off.z -= over * wz;
   }

@@ -185,8 +185,7 @@ class Room implements RoomClient {
     meter.measure(pose, frame.even, how);
     // Rather a late word than a queue of old ones
     if (line.jammed || !pace.due(pose, how, frame.even, away)) return;
-    pace.told(pose, how, frame.even);
-    this.say({ pose, how, quiet: pace.quiet(pose, how, away), leaps: meter.leaps });
+    this.say({ pose, how, quiet: pace.told(pose, how, frame.even, away), leaps: meter.leaps });
   }
 
   public send(msg: PartMessage, to?: PlayerId): void {
