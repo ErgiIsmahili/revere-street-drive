@@ -50,7 +50,7 @@ the records alone give 51% (21% before).
 | 1. Beach, Shirley Ave, Wonderland | 1,430 | 38 homes, 11 larger buildings |
 | 2. Broadway, Central Revere, Bell Circle | 6,663 in total, including 72% of West Revere's homes | 15 homes, 4 shop rows on Broadway |
 | 3. Beachmont, Suffolk Downs | 7,678 in total | 10 homes; 21 fuel tanks by Lee Burbank Highway, which had been drawn as brick apartments |
-| 4. Point of Pines, Oak Island | 8,431 in total | 18 homes; Amaya (8 storeys), 100 Salt Street, Portico and 548 Revere Beach Blvd (7 storeys) as mid-rises |
+| 4. Point of Pines, Oak Island | 8,431 in total | 18 homes; Amaya (8 storeys) and 548 Revere Beach Blvd (7 storeys) as mid-rises |
 | 5. West and North Revere | 8,960 in total, 87% of the homes here | 32 homes; Exeter House and Carlyle House as brick apartments |
 
 A "one-storey" two-family in the records is a raised ranch: one floor over a lived-in lower level, with the door on a half
@@ -59,7 +59,7 @@ houses of three or more storeys take their height and age (brick before 1995, mo
 balconies and brick colors are typical, not checked one by one.
 
 Not verified: the Four Points hotel on Squire Road (a seven-storey slab on a low base in photos and the record, drawn here as one
-lower block), Portico's height (under construction since December 2025), the colors of 548 Revere Beach Blvd, and the
+lower block), the colors of 548 Revere Beach Blvd, and the
 long low building just north of it, which has no record.
 
 ## Street Details
@@ -478,7 +478,10 @@ Checked against photos on the City of Revere assessor's site and Wikimedia Commo
 | Revere Beach T entrance (`blueLine.ts`) | Dark red brick box | Brushed steel | `materials matched` |
 | Oceanfront condos (`heroLandmarks.ts`) | Balconies and roof line floating in the air | Attached to the real outline | `bug fixed` |
 | Immaculate Conception Church | Red brick with a tall tower | Low wide gable of gray boards over stone, timber porch, slim spire, old bell outside | `matched to photo` |
-| Suffolk Downs | Not checked against photos in this pass | Unchanged | `unverified` |
+| Amaya, 50 Salt Street (`suffolkDowns.ts`) | Gray block without courtyards | Eight storeys in teal, pale gray and rust, three wings, two raised courtyards, lower blocks toward Washburn Avenue | `matched to photo` |
+| Portico (`suffolkDowns.ts`) | Drawn as finished | Steel frame with two decks, tower crane and site fence, as in the summer of 2026 | `matched to photo` |
+| 100 Salt Street (`suffolkDowns.ts`) | Drawn as finished | Flooded pit between rusty sheet piles; work stopped in 2023 | `matched to photo` |
+| The Amp (`suffolkDowns.ts`, `suffolkGround.json`) | Empty lot | Hollow with six seat walls, wooden stage, pond, walk and young trees, measured from the published plan | `matched to photo` |
 | Northgate sign (`northgate.ts`) | Two different made-up signs, neither at the real spot | One cream sign on four piers with a dark cap, two boxes of shop panels, by the drive off Squire Road | `matched to photo` |
 | Northgate shop row (`northgate.ts`, tenants in `verified-businesses.json`) | Eleven shops in the wrong order, colored boxes on a gray wall, a made-up colonnade on two other buildings | Twenty shops in the order and with the widths of the leasing plan, a covered walk one can use, green canopy, taller fronts for Rainbow to Petco and for CVS | `layout from plan and aerial` |
 | Northgate parking lot (`s` in `revereLots.json`) | Bare paving | Main drive between two beds with trees, footpath between hedge strips from Squire Road to Market Basket | `placed from aerial` |
@@ -496,6 +499,10 @@ still up to 2 m lower than in reality, so the stairs have fewer steps.
 At Northgate no free photo of the shop fronts was found: the colors, glass, doors and lettering of the row, the porches of Burlington
 and the heights of the roofs are typical ones. The panels of the tall sign are as on a photo that is a few years old, so some of the
 shops on it are no longer in the row.
+
+At Suffolk Downs the boulevard front of Amaya, the backs of its courtyards, which shop is where along Salt Street, the arm of the
+crane and the lamps along the streets are typical ones. Portico has grown since the photo of summer 2026. The rest of the old racetrack
+is still plain land, and the grandstand lies past the city line.
 
 Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a building puts it in view.
 
