@@ -29,6 +29,6 @@ The game itself adds the insides of the AMG GT, the McLaren and the Camry, the C
 
 ## Adding a car to the garage
 
-A car costs players nothing until they pick it, so there is room for many. Each one is a single file in `garage/`: real size in meters, nose toward -Z, tires on y = 0, a `body` node and `wheel_fl` / `wheel_fr` / `wheel_rl` / `wheel_rr` nodes centered on their axles, and materials named `paint`, `glass`, `lens`, `tail` and `head`. Then add it to `FILES` in `src/game/garageCars.ts`, `CAR_BODIES`, `CAR_SPECS` and the Garage's list in `src/data/vehicles.ts`, with a 256 x 144 picture in `garage/thumbs/`. `npm run verify:money` says if something is missing.
+A car costs players nothing until they pick it, so there is room for many. Each one is a single file in `garage/`: real size in meters, nose toward -Z, tires on y = 0, a `body` node and `wheel_fl` / `wheel_fr` / `wheel_rl` / `wheel_rr` nodes centered on their axles, and materials named `paint`, `glass`, `lens`, `tail` and `head`. Then add it to `FILES` in `src/game/garageCars.ts`, `CAR_BODIES`, `CAR_SPECS` and the Garage's list in `src/data/vehicles.ts`, and take its small picture with `python3 scripts/garage/pictures.py <id>`. `npm run verify:money` says if something is missing.
 
 "Free" car models are often taken out of other games or paid mods, whatever the page says. Part names give it away (`TwiXeR_992`, `Kit0_Paint_Geo_lodA`, `EXT_`/`INT_` sets). Leave those out.

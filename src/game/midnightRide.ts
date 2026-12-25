@@ -114,7 +114,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     now.autopilot = gps.onAutopilot();
     now.hands = drive.forward || drive.backward || drive.left || drive.right || drive.handbrake;
     now.gps = gps.place();
-    now.engaged = ctx.racing();
+    now.engaged = ctx.racing() || ctx.input.held; // held while they are in the Garage, where they would not see a request
     now.drifting = car.isDrifting;
     now.wet = car.inWater;
     now.time = ctx.sky.time;

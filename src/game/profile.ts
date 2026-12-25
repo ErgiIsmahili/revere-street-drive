@@ -109,6 +109,8 @@ export function readProfile(from: unknown): Profile {
 /** The player's save: who they are, what they own, and where they left off. Kept on this device. */
 export class ProfileStore {
   private profile: Profile;
+  /** What they drive of their own, also while they are in a car taken off the street. */
+  private ownCar: CarModelId;
   private readonly ears = new Set<(news: ProfileNews) => void>();
   private saving = 0;
 
@@ -123,6 +125,7 @@ export class ProfileStore {
       }
     }
     this.profile = readProfile(saved);
+    this.ownCar = this.profile.vehicle.car;
     // A phone may close the page without a word, but it hides it first
     window.addEventListener('pagehide', () => this.write());
     document.addEventListener('visibilitychange', () => document.hidden && this.write());
@@ -130,6 +133,11 @@ export class ProfileStore {
 
   public get me(): Readonly<Profile> {
     return this.profile;
+  }
+
+  /** The vehicle of theirs they drove last. A car taken off the street is only borrowed, so the next visit starts in this one. */
+  public get own(): CarModelId {
+    return this.ownCar;
   }
 
   /** What other players see. */
@@ -202,6 +210,7 @@ export class ProfileStore {
 
   private set(next: Profile, changed: (keyof Profile)[], money?: ProfileNews['money']): void {
     this.profile = next;
+    if (!next.vehicle.street) this.ownCar = next.vehicle.car;
     // Money and what it bought is written at once. The rest can wait a moment, since it may change many times a second
     if (money || changed.includes('owned') || changed.includes('paints')) this.write();
     else this.saving ||= window.setTimeout(() => this.write(), 800);
@@ -212,6 +221,8 @@ export class ProfileStore {
   private write(): void {
     window.clearTimeout(this.saving);
     this.saving = 0;
-    if (!this.temporary) saveChoice(SAVE_KEY, JSON.stringify(this.profile));
+    if (this.temporary) return;
+    const vehicle = { car: this.ownCar, paint: this.paintOf(this.ownCar) };
+    saveChoice(SAVE_KEY, JSON.stringify({ ...this.profile, vehicle }));
   }
 }

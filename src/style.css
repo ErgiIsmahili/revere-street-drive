@@ -979,6 +979,21 @@ body,
   }
 }
 
+/* Upright, the buttons at the top share one line, whatever is written on them */
+@media (max-width: 480px) and (max-aspect-ratio: 1 / 1) {
+  .mode-controls {
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .mode-controls .hud-btn {
+    flex: 1 1 auto;
+    padding-inline: 3px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
 @media (max-height: 520px) and (pointer: coarse) {
   .hud-topbar {
     padding: 6px max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
@@ -1208,6 +1223,22 @@ body.on-court .toast-banner {
   .hud-topbar {
     padding: 5px max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left));
     gap: 4px;
+  }
+  /* Everything at the top is in one line, and a long street name gives way to the buttons */
+  .hud-topbar,
+  .brand-cluster {
+    flex-wrap: nowrap;
+  }
+  .brand-cluster,
+  #district-name {
+    min-width: 0;
+  }
+  #district-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mode-controls {
+    flex: none;
   }
   .hud-btn {
     padding: 4px 8px;

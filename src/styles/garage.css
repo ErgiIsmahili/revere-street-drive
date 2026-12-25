@@ -9,8 +9,8 @@
   grid-template: 'top' auto 'stage' minmax(0, 1fr) 'strip' auto 'sheet' auto / minmax(0, 1fr);
   overflow: hidden;
 }
-/* Nothing else is in the way meanwhile */
-body.in-garage :is(.hud-topbar, .hud-bottom, .hud-side, .hud-cards, .touch-controls, .phone-button, .autopilot, .gps-banner, .race-hud, .hoops-hud, .tennis-hud, .blueline-hud, .player-arc-meter, .cinematic-vignette) {
+/* Nothing else is in the way meanwhile, except what the player has to hear about */
+body.in-garage #app > :not(canvas, .garage, .garage-curtain, .toast-banner, .overlay-screen, .save-card) {
   visibility: hidden !important;
 }
 body.in-garage .toast-banner {
@@ -28,6 +28,7 @@ body.in-garage .toast-banner {
   z-index: 38;
   background: #0d131a;
   opacity: 0;
+  transition: none;
   pointer-events: none;
 }
 .garage-curtain.down {
@@ -180,7 +181,8 @@ body.in-garage .toast-banner {
   overflow: hidden;
   border: 1.5px solid rgba(255, 255, 255, 0.14);
   border-radius: 14px;
-  background: rgba(13, 19, 26, 0.72);
+  /* A light behind the vehicle, or a black one would not be seen */
+  background: radial-gradient(ellipse 62% 46% at 50% 40%, rgba(176, 196, 216, 0.34), rgba(176, 196, 216, 0)) rgba(13, 19, 26, 0.72);
   color: var(--ink-muted);
   font: inherit;
   cursor: pointer;
@@ -191,7 +193,12 @@ body.in-garage .toast-banner {
   height: auto;
   aspect-ratio: 16 / 9;
 }
+/* Cars are low, and leave room to come closer */
+.garage-card:not(.bike) img {
+  transform: scale(1.25);
+}
 .garage-tag {
+  position: relative;
   display: block;
   font-size: 12px;
   font-weight: 600;
@@ -209,7 +216,7 @@ body.in-garage .toast-banner {
 }
 .garage-card.on {
   border-color: var(--accent);
-  background: rgba(58, 42, 22, 0.86);
+  background-color: rgba(58, 42, 22, 0.86);
 }
 /* How far along its download is */
 .garage-card::after {
@@ -237,25 +244,23 @@ body.in-garage .toast-banner {
   background: #131b24;
 }
 .garage-title {
+  container-type: inline-size;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-height: 1.2em;
   font-size: 23px;
 }
+/* A long name is set as large as fits beside the price (96px), and only takes a second line when it would get too small */
 .garage-name {
   margin: 0;
-  overflow: hidden;
   font-size: 1em;
+  font-size: clamp(15px, calc((100cqw - 96px) / var(--letters) * 1.85), 1em);
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.garage-name.long {
-  font-size: 0.82em;
+  text-wrap: balance;
 }
 .garage-price {
   flex: none;

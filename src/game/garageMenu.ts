@@ -9,7 +9,7 @@ import { isShortcut } from './inputManager';
 import type { PhoneApp } from './phone';
 import { isLightMode } from './phoneMode';
 import { readChoice, saveChoice } from './savedChoice';
-import { newlyAffordable, offerFor, oldPick, pay } from './shopRules';
+import { firstWish, newlyAffordable, offerFor, oldPick, pay } from './shopRules';
 import { Showroom } from './showroom';
 import { onSwipe } from './swipe';
 
@@ -52,7 +52,7 @@ export function mountGarage(
 ): Garage {
   const { car, profile } = ctx;
   let opened = false;
-  let shown = vehicleInfo(profile.me.vehicle.car)!;
+  let shown = vehicleInfo(profile.own)!;
   let paint: number | null = null;
   let step: Step = 'look';
   let room: Showroom | null = null;
@@ -68,8 +68,10 @@ export function mountGarage(
   /** What they drove when everything was free, until they have been told. */
   let formerCar = oldPick(readChoice(OLD_CAR));
 
+  /** In a vehicle of their own: not on foot, not riding along, and not in a car taken off the street. */
+  const seated = (): boolean => ctx.focus().on === 'car' && !car.onLoan();
   const render = (): void => {
-    page.render({ shown, paint, step, borrowed: car.onLoan() });
+    page.render({ shown, paint, step, seated: seated() });
     if (does === page.go.textContent) return;
     does = page.go.textContent!;
     settled = performance.now() + SETTLE_MS;
@@ -126,6 +128,21 @@ export function mountGarage(
   };
   /** They closed the Garage while something was on its way, or went on looking. */
   const gone = (id: CarModelId): boolean => !opened || shown.id !== id || step !== 'busy';
+  /** Says why they cannot change vehicles right now, if so: somebody is in the back seat, for example. */
+  const stuck = (): boolean => {
+    const why = ctx.whyStay();
+    if (why) sorry(why);
+    return why !== null;
+  };
+  /** Whether they can have the vehicle right away. If not, says why, or `failed` when it could not be downloaded. */
+  const ready = async (id: CarModelId, failed: string): Promise<boolean> => {
+    if (stuck()) return false;
+    to('busy');
+    const here = await fetched(id);
+    if (gone(id)) return false;
+    if (!here) sorry(failed);
+    return here && !stuck();
+  };
 
   /** Where they get in: by the vehicle if it stands close, or else on the nearest street. */
   const besideThem = (): { x: number; z: number; heading: number } => {
@@ -137,32 +154,18 @@ export function mountGarage(
     const { id } = shown;
     const other = id !== car.getModelId() || car.onLoan();
     if (!other && ctx.focus().on === 'car') return close();
-    const why = ctx.whyStay();
-    if (why) return sorry(why);
-    if (other) {
-      to('busy');
-      const here = await fetched(id);
-      if (gone(id)) return;
-      if (!here) return sorry("Couldn't load it. Check your connection.");
-      const late = ctx.whyStay();
-      if (late) return sorry(late);
-      await car.pickCar(id, profile.paintOf(id) ?? undefined);
-    }
+    if (!(other ? await ready(id, "Couldn't load it. Check your connection.") : !stuck())) return;
+    if (other) await car.pickCar(id, profile.paintOf(id) ?? undefined);
     profile.change({ vehicle: { car: id, paint: null } });
-    if (ctx.focus().on === 'foot') ctx.jumpTo(besideThem());
+    // On foot, or in a friend's car
+    if (ctx.focus().on !== 'car') ctx.jumpTo(besideThem());
     close();
     if (car.hasSiren()) ctx.toast(`${ctx.touch ? 'Horn' : 'H'} turns the siren on.`, 3);
   };
 
   const buy = async (): Promise<void> => {
     const { id } = shown;
-    // Bought all the same when it cannot be driven right now, for example with somebody in the back seat
-    if (!ctx.whyStay()) {
-      to('busy');
-      const here = await fetched(id);
-      if (gone(id)) return;
-      if (!here) return sorry("Couldn't load it, so you haven't paid. Try again.");
-    }
+    if (!(await ready(id, "Couldn't load it, so you haven't paid. Try again."))) return;
     if (!pay(profile, id, paint)) return to('look');
     ctx.audio.playWin();
     to('yours');
@@ -184,7 +187,8 @@ export function mountGarage(
     if (step === 'yours') return enjoy();
     const offer = offerFor(profile.me, shown, paint);
     if (offer.do === 'drive') void drive();
-    else if (offer.do === 'buy') to('sure');
+    // Whoever buys a vehicle drives off in it, so there is no sale while they cannot
+    else if (offer.do === 'buy') stuck() || to('sure');
     else if (offer.do === 'paint' && pay(profile, shown.id, paint)) {
       ctx.audio.playCash();
       to('look');
@@ -239,8 +243,10 @@ export function mountGarage(
     // The page first, so that the tap is answered at once. The room takes a moment
     const flat = isLightMode() || savesData();
     page.open(formerCar ? `Everyone starts with the ${vehicleInfo(STARTERS[0])!.name} now. Your ${formerCar.name} is waiting right here.` : '', flat);
-    shown = formerCar ?? news ?? vehicleInfo(profile.me.vehicle.car)!;
+    // Whoever is not in their own vehicle has most likely come to get it back
+    shown = formerCar ?? news ?? (seated() ? firstWish(profile.me) : null) ?? vehicleInfo(profile.own)!;
     does = '';
+    step = 'look';
     look(shown.id);
     visited();
     forgetOldPick();
@@ -261,6 +267,7 @@ export function mountGarage(
     if (!opened) return;
     opened = false;
     window.clearTimeout(rest);
+    window.clearTimeout(joy);
     room?.dispose();
     room = null;
     page.close();

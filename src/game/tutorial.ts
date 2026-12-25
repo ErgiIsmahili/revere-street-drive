@@ -19,7 +19,7 @@ type Step = 'drive' | 'offer' | 'pickup' | 'aboard' | 'food' | 'over';
 export function mountTutorial(ctx: GameContext, rides: MidnightRide): Feature {
   const { profile, gps } = ctx;
   const say = ctx.touch
-    ? { gas: 'Hold GAS to drive. Steer with the arrows.', brake: 'Hold REV to brake.', car: 'Tap Enter Car to go on.' }
+    ? { gas: 'Hold GAS to drive. Steer with the arrows.', brake: 'Hold REV to brake.', car: 'Tap Drive to go on.' }
     : { gas: 'Hold W to drive. Steer with A and D.', brake: 'Hold S to brake.', car: 'Press E at the car to go on.' };
   const show = new BandstandShow(ctx);
   /** What she says on the way, so many seconds into it. */
