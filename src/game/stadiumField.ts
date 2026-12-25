@@ -14,6 +14,11 @@ export const STADIUM = { x: -1676.0, z: 896.0, angle: (20.2 * Math.PI) / 180 };
 const [COS, SIN] = [Math.cos(STADIUM.angle), Math.sin(STADIUM.angle)];
 export const stadiumSpot = (s: number, t: number): P2 => [STADIUM.x + s * COS - t * SIN, STADIUM.z + s * SIN + t * COS];
 
+export const stadiumAxes = (x: number, z: number): P2 => {
+  const [dx, dz] = [x - STADIUM.x, z - STADIUM.z];
+  return [dx * COS + dz * SIN, dz * COS - dx * SIN];
+};
+
 /** Middle of the track and of the field. */
 export const MIDFIELD: P2 = [10.2, -1.15];
 /** Half of a straight, and the outer edge of the track around the middle of each curve. */
@@ -32,8 +37,7 @@ const WIDE = 24.38;
 
 /** Whether a spot is on the track, the field or the jump lanes, or within `pad` of them. */
 export function onStadium(x: number, z: number, pad = 0): boolean {
-  const [dx, dz] = [x - STADIUM.x, z - STADIUM.z];
-  const [s, t] = [dx * COS + dz * SIN, dz * COS - dx * SIN];
+  const [s, t] = stadiumAxes(x, z);
   if (Math.hypot(Math.max(0, Math.abs(s - MIDFIELD[0]) - HALF), t - MIDFIELD[1]) < OUTER + pad) return true;
   if (s > CHUTE.west - pad && s < 0 && t > MIDFIELD[1] - OUTER - pad && t < CHUTE.south + pad) return true;
   return s > -80 - pad && s < -71 + pad && t > -75 - pad && t < -22 + pad;

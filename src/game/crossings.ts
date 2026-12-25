@@ -301,6 +301,8 @@ interface Style {
   median: boolean;
   /** Which part of the walls is drawn, along what runs below. */
   walls: [number, number];
+  /** From here on something else puts a fence on the wall, which has gaps for its gates. */
+  fenced?: number;
   /** Columns in each pier. */
   columns?: number;
   west: 'stone' | 'concrete';
@@ -318,7 +320,7 @@ const STYLES: Record<string, Style> = {
   'burbank-parkway': { depth: 1.3, beams: 10, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-664, -572], west: 'stone', east: 'stone', columns: 5 },
   malden: { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-845, -745], west: 'concrete', east: 'concrete' },
   sargent: { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2735, -2650], west: 'concrete', east: 'concrete' },
-  stadium: { depth: 1, beams: 0, girders: 'steel', edge: 'wall', fence: false, carryOn: false, median: false, walls: [833, 893.5], west: 'concrete', east: 'concrete' },
+  stadium: { depth: 1, beams: 0, girders: 'steel', edge: 'wall', fence: false, carryOn: false, median: false, walls: [833, 964], fenced: 896, west: 'concrete', east: 'concrete' },
   'hy-sil': { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2900, -2805], west: 'concrete', east: 'concrete' },
   'mountain-avenue': { depth: 1.1, beams: 8, girders: 'steel', edge: 'wall', fence: true, carryOn: false, median: false, walls: [225, 285], west: 'concrete', east: 'concrete' },
   'park-avenue': { depth: 1.1, beams: 8, girders: 'steel', edge: 'wall', fence: true, carryOn: false, median: false, walls: [450, 514], west: 'concrete', east: 'concrete' },
@@ -396,10 +398,12 @@ function buildCrossing(site: Crossing, style: Style, k: Look, parent: THREE.Grou
 
   // ---- walls on both sides of what runs below, as far as the bank stands above it
   for (const [wall, m, back] of [[site.west, k[style.west], -0.12], [site.east, k[style.east], 0.12]] as [(z: number) => number, THREE.Material, number][]) {
-    for (let z = style.walls[0]; z < style.walls[1]; z += 2) {
-      if (site.notch && back < 0 && z + 2 > site.notch[1]) break;
+    for (let z = style.walls[0], step = 2; z < style.walls[1]; z += step) {
+      const own = style.fenced !== undefined && z >= style.fenced;
+      if (own) step = 0.6;
+      if (site.notch && back < 0 && z + step > site.notch[1]) break;
       const across: P2 = site.swap ? [0, 1] : [1, 0];
-      const [a, b] = (site.swap ? [[z, wall(z)], [z + 2, wall(z + 2)]] : [[wall(z), z], [wall(z + 2), z + 2]]) as P2[];
+      const [a, b] = (site.swap ? [[z, wall(z)], [z + step, wall(z + step)]] : [[wall(z), z], [wall(z + step), z + step]]) as P2[];
       const aside = (p: P2, d: number): P2 => [p[0] + across[0] * d, p[1] + across[1] * d];
       const [ha, hb] = [high(...aside(a, back)), high(...aside(b, back))];
       const [la, lb] = [low(...a), low(...b)];
@@ -420,9 +424,9 @@ function buildCrossing(site: Crossing, style: Style, k: Look, parent: THREE.Grou
       const atStation = site.id === 'blue-line-cut' && mid[1] > STATION_WALL[0] && mid[1] < STATION_WALL[1];
       if (clear) {
         const [ta, tb]: V3[] = ([[a, ha], [b, hb]] as [P2, number][]).map(([p, h]) => [aside(p, back)[0], h, aside(p, back)[1]]);
-        beam(k.cap, ta, tb, 0.5, 0.12, 0.34);
+        beam(k.cap, ta, tb, 0.5, own ? -0.3 : 0.12, 0.34);
         // The station has railings of its own along its walls
-        if (!atStation && Math.max(ha - la, hb - lb) > 1) {
+        if (!atStation && !own && Math.max(ha - la, hb - lb) > 1) {
           for (const y of [0.75, 1.2]) beam(k.rail, ta, tb, 0.05, y, y + 0.05);
           post(k.rail, ta, 0.3, 1.25);
           collider.addBarrierSegment(ta[0], ta[2], tb[0], tb[2], mix(la, ha, 0.4));
