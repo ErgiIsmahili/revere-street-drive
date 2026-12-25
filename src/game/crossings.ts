@@ -301,6 +301,7 @@ const STYLES: Record<string, Style> = {
   'blue-line-cut': { depth: 1.05, beams: 8, girders: 'concrete', edge: 'pickets', fence: false, carryOn: false, median: false, walls: [1030, 1550], west: 'concrete', east: 'concrete' },
   'parkway-rail': { depth: 1.25, beams: 13, girders: 'steel', edge: 'wall', fence: true, carryOn: true, median: false, walls: [1588, 1656], west: 'stone', east: 'stone', columns: 7 },
   'burbank-rail': { depth: 1.3, beams: 11, girders: 'steel', edge: 'wall', fence: true, carryOn: true, median: false, walls: [1346, 1476], west: 'stone', east: 'stone', columns: 5 },
+  'vfw-rail': { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: true, carryOn: true, median: false, walls: [1048, 1158], west: 'stone', east: 'stone' },
 };
 
 type Look = ReturnType<typeof materials>;
