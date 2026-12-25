@@ -7,7 +7,7 @@
  */
 import { G, Line, NEW, PRACTICED, Somebody, court, dice, frame, playerOn } from './hoops-players.mjs';
 
-const { BallFlight, HalfCourt, HoopsMatch, TOUCH, aimShot, botSkill, flightAt, foresee, readEvent } = G;
+const { BallFlight, HalfCourt, HoopsMatch, TOUCH, aimShot, botSkill, canTake, edgeOf, flightAt, foresee, readEvent, readRebound, takeOffAt, timingOfJump } = G;
 const asked = (name, usual) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? usual);
 const MORE = asked('more', 1);
 const SEED = asked('seed', 1);
@@ -70,6 +70,50 @@ const half = new HalfCourt({ x: 3, z: 5 }, 0.6, 0.8, 27.4, 15.3);
     ['in the right corner', half.isDeep(half.x(1, 6.72), half.z(1, 6.72)), half.isDeep(half.x(1, 6.5), half.z(1, 6.5))],
   ];
   for (const [where, two, one] of lines) check(two && !one, `behind the line counts two, inside one: ${where}`);
+}
+
+// ---------------------------------------------------------------------------------------------------------- rebounds
+console.log('Rebounds');
+{
+  const r = dice(23);
+  const hang = [];
+  let right = 0;
+  const misses = 400;
+  for (let i = 0; i < misses; i++) {
+    const [far, way] = [between(r, 2.5, 8), between(r, -1.4, 1.4)];
+    const at = (m) => [m * Math.cos(way), m * Math.sin(way)];
+    const [out, side] = at(far);
+    const thrown = aimShot({ from: [...at(far - 0.3), -0.5], out, side, timing: ['early', 'late', 'miss'][i % 3], late: i % 2 === 0, layup: false, fadeaway: false }, false, r);
+    const { looseAt } = foresee(thrown, half);
+    const { out: toOut, side: toSide, high, low } = readRebound(thrown, looseAt, half);
+    hang.push(high - looseAt);
+    const [a, b] = [flightAt(thrown, high).from, flightAt(thrown, low).from];
+    const near = (p) => Math.hypot(half.holdOut(p[0]) - toOut, half.holdSide(p[1]) - toSide) < 1.3;
+    if (near(a) && near(b) && a[2] < 0.06 && low >= high) right++;
+  }
+  hang.sort((a, b) => a - b);
+  check(right === misses, 'the ring is where the ball comes down', `${right} of ${misses}`);
+  const [short, usual, long] = [0.2, 0.5, 0.95].map((part) => hang[Math.floor(part * misses)]);
+  check(short > 0.5 && usual > 0.65 && long < 1.3, 'a miss hangs long enough to get there and go up for it', `${short.toFixed(2)} s, ${usual.toFixed(2)} s, ${long.toFixed(2)} s`);
+
+  const board = { out: 2, side: 0, high: 2, low: 2.3 };
+  const jumps = [-0.5, -0.17, 0, 0.17, 0.5].map((off) => timingOfJump(board, takeOffAt(board) + off));
+  check(jumps.join() === 'early,good,perfect,good,late', 'the moment to jump is when the rings meet', jumps.join(', '));
+  check(canTake(1.6, 3.1, 1.2, 'perfect') && !canTake(1.6, 3.1, 1.2, 'late') && !canTake(0.5, 3.1, 0, null) && canTake(0.5, 1.9, 0, null), 'a well-timed jump reaches further, and nobody gets a high ball without one');
+  /** Both of them get a hand on a miss in the same moment. */
+  const contest = (mine, theirs) => {
+    const match = new HoopsMatch({ court: half, me: 0, target: 11, send: null, tell() {}, inReach: () => true, random: r });
+    while (match.phase !== 'live') match.update(1 / 60);
+    match.shoot(0, { kind: 'jumper', points: 2, timing: 'miss', hold: 0, ...aimShot({ from: [7.3, 0, -0.5], out: 7.6, side: 0, timing: 'early', late: false, layup: false, fadeaway: false }, false, r) });
+    while (!match.loose) match.update(1 / 60);
+    match.update(0.3);
+    match.grab(0, mine);
+    match.grab(1, theirs);
+    while (match.phase === 'air') match.update(1 / 60);
+    return match.ball;
+  };
+  const [close, wide] = [edgeOf(0.3, 'perfect', false), edgeOf(1.2, 'late', false)];
+  check(contest(close, wide) === 0 && contest(wide, close) === 1 && contest(close, close) === 1, 'with both hands on it, position and timing decide, and otherwise the defense gets it');
 }
 
 // ------------------------------------------------------------------------------------------------ what the other sends
@@ -448,7 +492,7 @@ console.log('Against a friend, with somebody at the controls on both phones');
 
 // --------------------------------------------------------------------------------------------------- against the bot
 /** A whole game against a bot as good as this record calls for. */
-function againstBot(seed, kind, record, target = TARGET, level = undefined) {
+function againstBot(seed, kind, record, target = TARGET, level = undefined, watch = undefined) {
   const r = dice(seed);
   Math.random = r;
   const player = playerOn(court());
@@ -457,6 +501,7 @@ function againstBot(seed, kind, record, target = TARGET, level = undefined) {
   let told = [0, 0];
   const setup = { id: 'm1', sport: 'basketball', court: 0, side: seed & 1, target, opponent: { id: null, name: 'Bot', look: { person: 'ped_m4' }, level } };
   player.startMatch(setup, null, { score: (...score) => (told = score), over: (won) => (over = won) });
+  watch?.(player);
   const log = keepLog(player.game);
   const somebody = new Somebody(player, kind, r);
   let t = 0;
@@ -491,6 +536,35 @@ console.log('Against the bot');
 
   const skills = [-9, -3, 0, 5, 20, 90].map((ahead) => botSkill(ahead < 0 ? { won: 0, lost: -ahead } : { won: ahead, lost: 0 }));
   check(skills.every((s, i) => s >= 0 && s <= 1 && (i === 0 || s >= skills[i - 1])), 'it gets better with every game the player wins, and easier again when they lose', skills.map((s) => s.toFixed(2)).join(' '));
+
+  // Rebounds are won with the feet and the timing, not by luck
+  const boards = (kind, record, games) => {
+    const sum = { own: [0, 0], theirs: [0, 0], air: 0, all: 0 };
+    const watch = (player) => {
+      const { game } = player;
+      const me = player.match.side;
+      const enact = game.enact.bind(game);
+      game.enact = (e, by, age) => {
+        if (e.type === 'take' && e.how === 'board') {
+          const mine = e.ball === me;
+          (game.shooter === me ? sum.own : sum.theirs)[mine ? 0 : 1]++;
+          sum.all++;
+          if ((mine ? player.jumpY : player.bot.jump) > 0.2) sum.air++;
+        }
+        enact(e, by, age);
+      };
+    };
+    for (let i = 0; i < games * MORE; i++) againstBot(SEED * 1e4 + 300 + i, kind, record, TARGET, undefined, watch);
+    const share = ([won, lost]) => won / Math.max(1, won + lost);
+    return { own: share(sum.own), theirs: share(sum.theirs), air: sum.air / sum.all, all: (sum.own[0] + sum.theirs[0]) / sum.all };
+  };
+  const even = { won: 10, lost: 0 };
+  const [able, lazy, blind] = [boards(PRACTICED, even, 24), boards({ ...PRACTICED, boxes: 0 }, even, 24), boards({ ...PRACTICED, boards: 0.45 }, even, 24)];
+  const all = (part) => percent(part, 1);
+  check(able.own > 0.15 && able.own < 0.5 && able.theirs > 0.55, 'most rebounds go to the defense, and a good share back to whoever missed', `${all(able.own)} of their own misses, ${all(able.theirs)} of the bot's`);
+  check(able.air > 0.7, 'nearly all are taken in the air', all(able.air));
+  check(able.theirs > lazy.theirs + 0.04, 'boxing out wins rebounds', `${all(able.theirs)} instead of ${all(lazy.theirs)}`);
+  check(able.all > blind.all + 0.06, 'and so does jumping at the right moment', `${all(able.all)} instead of ${all(blind.all)}`);
 
   // What has to happen between a steal and a basket, in all of these games
   let early = 0;

@@ -19,6 +19,7 @@ buildSync({
       export * from './src/game/halfCourt';
       export * from './src/game/hoopsFlight';
       export * from './src/game/hoopsMatch';
+      export * from './src/game/rebound';
       export { botSkill } from './src/game/hoopsBot';
       export { PlayerOnFoot } from './src/game/playerOnFoot';
       export { Friend } from './src/net/friend';
@@ -107,9 +108,12 @@ export function frame(player, keys, dt) {
   player.placeBall(dt);
 }
 
-/** `timing`: how far off the middle of the green they usually let go. `sees`: seconds until they notice something. The rest: how often. */
-export const PRACTICED = { timing: 0.036, sees: 0.22, guards: 0.96, blocks: 0.75, steals: 0.3, moves: 0.85, patient: true };
-export const NEW = { timing: 0.085, sees: 0.36, guards: 0.45, blocks: 0.35, steals: 0.12, moves: 0.25, patient: false };
+/**
+ * `timing`: how far off the middle of the green they usually let go. `sees`: seconds until they notice something.
+ * `boards`: how far off they usually are when they go up for a rebound (s). The rest: how often.
+ */
+export const PRACTICED = { timing: 0.036, sees: 0.22, guards: 0.96, blocks: 0.75, steals: 0.3, moves: 0.85, boxes: 0.85, boards: 0.09, patient: true };
+export const NEW = { timing: 0.085, sees: 0.36, guards: 0.45, blocks: 0.35, steals: 0.12, moves: 0.25, boxes: 0.25, boards: 0.2, patient: false };
 
 /** Somebody with a phone in their hands. They go by what is on the screen, and press the buttons there are. */
 export class Somebody {
@@ -126,6 +130,8 @@ export class Somebody {
   #reachAt = null;
   #reached = -9;
   #sawOpening = false;
+  /** What they mean to do about the shot that is in the air. */
+  #board = null;
 
   constructor(player, kind, r) {
     Object.assign(this, { player, kind, r });
@@ -152,6 +158,7 @@ export class Somebody {
     });
     while (this.#seen.length > 1 && this.#seen[1].t <= this.#t - kind.sees) this.#seen.shift();
     if (p.ballState !== 'mine') this.#plan = null;
+    if (game.phase !== 'air') this.#board = null;
     if (p.ballState === 'mine') this.#attack(dt, here);
     else if (p.ballState === 'theirs') this.#defend(dt);
     else if (game.phase === 'air') this.#chase(here);
@@ -208,6 +215,12 @@ export class Somebody {
     const plan = this.#plan;
     const saw = this.#seen[0];
     const passed = t - plan.since;
+    if (p.putbackTimer > 0 && rim < 2.9) {
+      // Right back up with it, once they have seen what they have
+      if (p.putbackTimer < 1.4 - kind.sees && r() < 0.2) keys.shoot = true;
+      if (keys.shoot && !p.canPutBack()) this.#letGoAt = 0.74;
+      return;
+    }
     if (rim < 2.5 || (rim < 4.1 && p.speed > 5)) {
       if (saw.dunk || rim < 2.2 || r() < 2 * dt) {
         keys.sprint = p.speed > 5;
@@ -281,13 +294,29 @@ export class Somebody {
 
   #chase({ away }) {
     const { player: p, kind, r } = this;
-    const { game, ball, match } = p;
-    const { at } = ball;
-    if (game.loose || game.shooter === match.side) {
-      this.#go(at.x, at.z);
+    const { game, match } = p;
+    if (p.boards) {
+      this.#board ??= { of: p.flight, boxes: r() < kind.boxes, off: (r() + r() - 1) * 2 * kind.boards, seen: null, jumped: false };
+      const board = this.#board;
+      if (game.loose) board.seen ??= this.#t;
+      const spot = game.loose && this.#t - board.seen > kind.sees * 0.6 ? p.reboundAt() : null;
+      const { rimPos, inwardX, inwardZ } = p.activeCourt.hoops[0];
+      const late = p.rebound && game.loose && game.flightT > p.rebound.low;
+      const [x, z] = late ? [p.ball.at.x, p.ball.at.z] : spot ? [spot.x, spot.z] : [rimPos.x + inwardX * 1.3, rimPos.z + inwardZ * 1.3];
+      const far = Math.hypot(x - p.x, z - p.z);
+      this.#go(x, z);
+      this.#keys.sprint = away < 2.3 ? board.boxes : true;
+      if (p.boxedOut && r() < kind.moves * 0.06) this.#keys.special = true;
+      const due = spot && game.flightT - G.takeOffAt(p.rebound) - board.off;
+      if (spot && !board.jumped && due >= 0 && far < 3) {
+        board.jumped = true;
+        this.#keys.jumpBlock = true;
+      }
+      return;
+    }
+    if (game.shooter === match.side) {
+      this.#go(p.ball.at.x, p.ball.at.z);
       this.#keys.sprint = true;
-      const over = Math.hypot(at.x - p.x, at.z - p.z) < 1.7 && at.y < p.y + 3 && at.y > p.y + 2;
-      this.#keys.jumpBlock = game.loose && over && r() < 0.3;
     } else if (game.shot.kind === 'dunk') {
       const since = game.flightT - kind.sees;
       if (since > 0 && since < 0.12 && away < 2.4 && (this.#dunkTry ??= r()) < kind.blocks * 0.7) this.#keys.shoot = true;
