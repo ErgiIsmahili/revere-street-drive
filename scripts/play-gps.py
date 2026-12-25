@@ -120,11 +120,13 @@ def play_parking_lot(page: Page, name: str) -> None:
     check(any("into the parking lot" in t for t in turns), "the way goes into the parking lot", " > ".join(turns[-3:]))
     # Stop a little short of the door for a picture of the line across the lot
     seen = {"bumps": 0, "walls": 0, "parkedCars": 0}
+    brushed: list[str] = []
     pictured = False
     for _ in range(120):
         ran = page.evaluate("() => __revereBench.fastForward(3)")
         for k in seen:
             seen[k] += ran[k]
+        brushed += ran["brushedAt"]
         now = state(page)
         if now["place"] is None:
             break
@@ -142,8 +144,9 @@ def play_parking_lot(page: Page, name: str) -> None:
     ran = page.evaluate("s => __revereBench.fastForward(s)", 60 + whole / 4)
     for k in seen:
         seen[k] += ran[k]
+    brushed += ran["brushedAt"]
     check(state(page)["place"] is None, "and finds its way out again", f"{whole} m")
-    check(seen["walls"] <= 1 and seen["parkedCars"] <= 2, "without driving into anything in the lot", str(seen))
+    check(seen["walls"] <= 1 and seen["parkedCars"] <= 1, "without driving into anything on the way", f"{seen} {' '.join(brushed)}")
 
 
 def position(page: Page) -> dict[str, Any]:
