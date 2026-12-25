@@ -214,9 +214,9 @@ export class RideParty {
         p.state = 'leaving';
         out++;
       }
-      const [next, ...more] = this.paths[i];
-      if (next && !this.walk(p, next, dt, this.stays && more.length > 0)) this.paths[i].shift();
-      const arrived = this.paths[i].length === 0;
+      const path = this.paths[i];
+      if (path.length > 0 && !this.walk(p, path[0], dt, this.stays && path.length > 1)) path.shift();
+      const arrived = path.length === 0;
       if (arrived && this.stays) this.turn(p, headingOf(car.x - p.x, car.z - p.z), dt);
       if ((arrived && !this.stays) || Math.hypot(p.x - car.x, p.z - car.z) > WALK_OFF + 15) p.state = 'gone';
     });
