@@ -1254,7 +1254,7 @@ async function bootstrap(): Promise<void> {
         ? 'Light mode: the last visit ran out of memory. Pick a Graphics Quality in Garage to go back.'
         : isTouchDevice
         ? 'Shawmut St · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Point of Pines or Beach St!'
-        : 'Welcome to Street Level · Revere! Try Jump ▾ to Point of Pines or Shift for Nitro',
+        : 'Welcome to 02151 · Revere, Massachusetts! Try Jump ▾ to Point of Pines or Shift for Nitro',
       3.8
     );
   };
@@ -1994,7 +1994,7 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
-  console.error('Street Level Revere failed to start:', err);
+  console.error('02151 failed to start:', err);
   const webglError = document.getElementById('webgl-error');
   window.revereLoading?.close();
   document.getElementById('loading-overlay')?.classList.add('hidden');
