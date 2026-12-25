@@ -89,6 +89,13 @@ def play_courts(page: Page, name: str) -> None:
         show(f"{name}-{what}", picture(page, f"{name}-{what}"))
         page.evaluate("() => __revereBench.setCameraPose(null)")
 
+    def show_card(what: str) -> None:
+        """A picture with the card on it, once that has slid in."""
+        if os.environ.get("PICTURES") == "1":
+            page.wait_for_timeout(700)
+            frames(page, 2)
+            show(f"{name}-{what}", picture(page, f"{name}-{what}"))
+
     def wears(what: str, where: str) -> None:
         clothes = page.evaluate("() => __revereBench.clothes()")
         check(clothes == what, f"he wears his {'kit' if what == 'kit' else 'street clothes'} {where}", f"{clothes}")
@@ -110,7 +117,7 @@ def play_courts(page: Page, name: str) -> None:
     def play_bot(sport: str, court: str) -> None:
         step_on_light(page, court)
         check("Play the bot" in card(page), f"stepping on the light next to it offers a game of {sport}", card(page))
-        show(f"{name}-{sport}-light", picture(page, f"{name}-{sport}-light"))
+        show_card(f"{sport}-light")
         tap(page, "Play the bot")
         check(page.evaluate("s => __revereBench.game().sports[s].match?.opponent.name", sport) == "Bot", "and that starts it")
         wears("kit", f"to play {sport}")
@@ -120,11 +127,11 @@ def play_courts(page: Page, name: str) -> None:
         way_out = page.locator(".park-exit")
         page.evaluate("() => __revereBench.step(1)")
         check(way_out.is_visible() and "Forfeit" in way_out.inner_text(), "the way out of a game is on screen", way_out.inner_text())
-        show(f"{name}-{sport}-forfeit", picture(page, f"{name}-{sport}-forfeit"))
+        show_card(f"{sport}-forfeit")
         way_out.click()
         page.evaluate("() => __revereBench.step(0.3)")
         check("Forfeit the game?" in card(page) and not way_out.is_visible(), "it asks first", card(page))
-        show(f"{name}-{sport}-sure", picture(page, f"{name}-{sport}-sure"))
+        show_card(f"{sport}-sure")
         tap(page, "Keep playing")
         check(page.evaluate("s => __revereBench.game().sports[s].match !== null", sport), "the game goes on for whoever stays")
         page.keyboard.press("x")
@@ -224,10 +231,18 @@ def play_first_game(page: Page, name: str) -> None:
 
     page.evaluate("() => { __revereBench.teleportTo(108, 393, 1.95); const { profile, hud } = __revereBench.game(); profile.change({ intro: 'done' }); hud.setVisible(true); __revereBench.step(5); }")
     check("to drive" in card(page), "new players learn to drive first", card(page))
+    a = position(page)
+    seconds = 0
     page.keyboard.down("ArrowUp")
-    page.evaluate("() => __revereBench.step(5)")
+    # Longer when somebody drives in front of them
+    while "to drive" in card(page) and seconds < 25:
+        page.evaluate("() => __revereBench.step(5)")
+        seconds += 5
     page.keyboard.up("ArrowUp")
-    said = page.locator("#gps-banner").text_content() or ""
+    b = position(page)
+    ahead = page.evaluate("() => { const { car, traffic } = __revereBench.game(); return Math.min(...traffic.cars.map((c) => Math.hypot(c.x - car.x, c.z - car.z))); }")
+    print(f"       drove {math.hypot(a['x'] - b['x'], a['z'] - b['z']):.0f} m in {seconds} s, the next car is {ahead:.0f} m away")
+    said = " ".join((page.locator("#gps-banner").text_content() or "").split())
     check("Hill Park" in said and "to drive" not in card(page), "then the GPS leads to Hill Park", f"{said} / {card(page)}")
     page.evaluate("() => { __revereBench.enterOnFootAt(-1688, 829); __revereBench.step(2); }")
     check("Step on the light" in card(page) and "wants to play you" not in card(page), "where somebody waits until they step on the light", card(page))
