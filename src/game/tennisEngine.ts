@@ -85,6 +85,9 @@ export interface TennisHudState {
 const GREEN_FROM = 0.62;
 const GREEN_TO = 0.86;
 const isGreen = (power: number): boolean => power >= GREEN_FROM && power <= GREEN_TO;
+/** How fast the meter fills for a serve and for any other shot. */
+const SERVE_RATE = 1.12;
+const HIT_RATE = 1.04;
 /** Letting go in the last part of the green hits harder, but only just before it is too late. */
 const FULL_FROM = 0.78;
 const isFull = (power: number): boolean => power >= FULL_FROM && power <= GREEN_TO;
@@ -636,7 +639,7 @@ export class TennisEngine implements SportEngine {
    * fills the meter, letting go swings: in the green, with the feet set, the ball goes exactly where the ring is.
    */
   private useRacket(dt: number, play: TennisMatch, inputs: OnFootInputs): void {
-    const { shoot } = inputs;
+    const { shoot, lag = 0 } = inputs;
     const special = Boolean(inputs.special);
     const pressedSpecial = special && !this.prevSpecial;
     const pressed = (shoot && !this.prevShoot) || pressedSpecial;
@@ -653,8 +656,8 @@ export class TennisEngine implements SportEngine {
     const fwd = (inputs.forward ? 1 : 0) - (inputs.backward ? 1 : 0);
     const side = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
     if (play.waiting) this.letGo();
-    else if (play.stage === 'serve' && play.server === 'me') this.useRacketToServe(dt, play, fwd, side, pressed, released);
-    else if (play.stage === 'rally') this.useRacketInRally(dt, play, fwd, side, pressed, released, inputs.sprint);
+    else if (play.stage === 'serve' && play.server === 'me') this.useRacketToServe(dt, play, fwd, side, pressed, released, lag);
+    else if (play.stage === 'rally') this.useRacketInRally(dt, play, fwd, side, pressed, released, inputs.sprint, lag);
   }
 
   /** Starts with the ring inside the box across the net. */
@@ -663,7 +666,7 @@ export class TennisEngine implements SportEngine {
     this.aimZ = -play.court * SINGLES_LINE * 0.52;
   }
 
-  private useRacketToServe(dt: number, play: TennisMatch, fwd: number, side: number, pressed: boolean, released: boolean): void {
+  private useRacketToServe(dt: number, play: TennisMatch, fwd: number, side: number, pressed: boolean, released: boolean, lag: number): void {
     if (this.swing.toHit > 0) return;
     this.aimX = clamp(this.aimX + fwd * 5 * dt, 2.4, SERVICE_LINE - 0.35);
     this.aimZ = -play.court * clamp(-play.court * this.aimZ - play.court * side * 7.5 * dt, 0.32, SINGLES_LINE - 0.32);
@@ -673,12 +676,13 @@ export class TennisEngine implements SportEngine {
     if (!this.charging) {
       if (!(pressed || this.servedByGame) || !this.canServeHere(play.court)) return;
       this.charging = true;
-      this.power = 0;
+      this.power = this.servedByGame ? 0 : (lag - dt) * SERVE_RATE;
       this.meter.left = 0;
       if (this.servedByGame) this.chargeStyle = 'topspin';
       play.throwUp('me', this.z);
     }
-    this.power = Math.min(1, this.power + dt * 1.12);
+    this.power = Math.min(1, this.power + dt * SERVE_RATE);
+    if (released) this.power = Math.max(0, this.power - lag * SERVE_RATE);
     if (this.servedByGame ? this.power < 0.7 : !released && this.power < 1) return;
 
     const { power } = this;
@@ -697,13 +701,13 @@ export class TennisEngine implements SportEngine {
     this.letGo();
   }
 
-  private useRacketInRally(dt: number, play: TennisMatch, fwd: number, side: number, pressed: boolean, released: boolean, sprint: boolean): void {
+  private useRacketInRally(dt: number, play: TennisMatch, fwd: number, side: number, pressed: boolean, released: boolean, sprint: boolean, lag: number): void {
     const { ball } = this;
     const coming = play.shown?.by === 'them' && ball.vx < -0.5;
     if (pressed) {
       this.charging = true;
       // There is no time for a full swing at the net
-      this.power = this.x > VOLLEYS ? 0.4 : 0.18;
+      this.power = (this.x > VOLLEYS ? 0.4 : 0.18) + (lag - dt) * HIT_RATE;
       this.early.left = 0;
       this.meter.left = 0;
     }
@@ -714,7 +718,8 @@ export class TennisEngine implements SportEngine {
     if (this.charging) {
       // Only now, since running back for a deep ball must not pull the ring short
       if (this.chargeStyle === 'topspin') this.aimX = clamp(this.aimX + fwd * 9.5 * dt, 3.4, BASELINE - 0.55);
-      this.power = Math.min(1, this.power + dt * 1.04);
+      this.power = Math.min(1, this.power + dt * HIT_RATE);
+      if (released) this.power = Math.max(0, this.power - lag * HIT_RATE);
     }
 
     const away = Math.hypot(ball.x - this.x, ball.z - this.z);

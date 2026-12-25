@@ -3,6 +3,7 @@ import '../styles/hoops.css';
 import '../styles/tennis.css';
 import { h, icon } from './dom';
 import { setText } from './frameSavers';
+import { HeldButtons } from './heldButtons';
 import type { InputManager } from './inputManager';
 import type { OnFootInputs } from './playerOnFoot';
 import type { TennisHudState } from './tennisEngine';
@@ -35,7 +36,7 @@ export class TennisHud {
     dive: h('button', { class: 'touch-btn hoops-special' }, 'Dive'),
     sprint: h('button', { class: 'touch-btn hoops-turbo tennis-sprint' }, 'Sprint'),
   };
-  private readonly pressed: Record<Key, boolean> = { hit: false, slice: false, dive: false, sprint: false };
+  private readonly held = new HeldButtons(this.keys);
   private readonly was = new Map<string, unknown>();
 
   constructor(
@@ -44,16 +45,22 @@ export class TennisHud {
     private readonly me: () => string
   ) {
     root.append(h('div', { class: 'hoops-top' }, this.score), this.call, this.big);
-    for (const key of Object.keys(this.keys) as Key[]) this.holdable(key);
     const { hit, slice, dive, sprint } = this.keys;
     document.querySelector('.touch-left-col')!.prepend(h('div', { class: 'tennis-keys' }, slice, dive));
     document.querySelector('.touch-right-col')!.prepend(h('div', { class: 'tennis-keys' }, sprint, hit));
   }
 
+  /** When a button here last went down or up (ms, as performance.now()). */
+  public get changedAt(): number {
+    return this.held.changedAt;
+  }
+
   /** Adds what is pressed on the buttons here to the other controls. */
   public addPresses(inputs: OnFootInputs): void {
+    const { held } = this;
+    const [hit, slice, dive, sprint] = [held.has('hit'), held.has('slice'), held.has('dive'), held.has('sprint')];
+    held.looked();
     if (this.input.held) return;
-    const { hit, slice, dive, sprint } = this.pressed;
     inputs.shoot ||= hit;
     inputs.special ||= slice;
     inputs.jumpBlock ||= dive;
@@ -66,7 +73,7 @@ export class TennisHud {
       this.root.classList.toggle('hidden', !on);
       document.body.classList.toggle('on-tennis', on);
       document.body.classList.toggle('in-match', on);
-      if (!on) this.letGo();
+      if (!on) this.held.letGo();
     });
     if (!state) return;
     const name = this.me();
@@ -101,29 +108,5 @@ export class TennisHud {
     if (this.was.get(what) === value) return;
     this.was.set(what, value);
     apply(value);
-  }
-
-  private holdable(key: Key): void {
-    const el = this.keys[key];
-    const set = (e: PointerEvent, on: boolean): void => {
-      e.preventDefault();
-      this.pressed[key] = on;
-      el.classList.toggle('pressed', on);
-    };
-    el.addEventListener('pointerdown', (e) => {
-      set(e, true);
-      // Not every browser can keep a touch that slides off the button
-      try {
-        el.setPointerCapture(e.pointerId);
-      } catch {}
-    });
-    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el.addEventListener(end, (e) => set(e, false));
-  }
-
-  private letGo(): void {
-    for (const key of Object.keys(this.keys) as Key[]) {
-      this.pressed[key] = false;
-      this.keys[key].classList.remove('pressed');
-    }
   }
 }

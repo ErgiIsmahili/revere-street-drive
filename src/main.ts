@@ -1335,6 +1335,7 @@ async function bootstrap(): Promise<void> {
     shoot: false,
     special: false,
     jumpBlock: false,
+    lag: 0,
   };
   let prevOnDefense = false;
   const parkedCarPosScratch = { x: 0, z: 0 };
@@ -1620,6 +1621,9 @@ async function bootstrap(): Promise<void> {
       onFootInputScratch.jumpBlock = inputMgr.jumpBlockHeld;
       hoopsScreen.addPresses(onFootInputScratch);
       tennisScreen.addPresses(onFootInputScratch);
+      // How long ago that was, for shots to be timed by the clock and not by the frame
+      const changedAt = Math.max(inputMgr.changedAt, hoopsScreen.changedAt, tennisScreen.changedAt);
+      onFootInputScratch.lag = THREE.MathUtils.clamp((lastTime - changedAt) / 1000, 0, dt);
       const hoops = player.update(
         dt,
         onFootInputScratch,

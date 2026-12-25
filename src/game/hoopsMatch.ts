@@ -194,9 +194,17 @@ export class HoopsMatch {
     return this.phase === 'check' && this.why === 'start' ? Math.min(3, Math.ceil(this.wait)) : 0;
   }
 
-  /** Who has the ball as far as this player can see, before the other device has agreed. */
+  /**
+   * Who has the ball as far as this player can see, before the other device has agreed. Against the bot that is settled
+   * within a moment, so nobody is shown with a ball that then turns out to be the other one's.
+   */
   public get seenBall(): Side | null {
-    return this.ball ?? (this.hands[this.ties.me] !== null ? this.ties.me : null);
+    return this.ball ?? (this.ties.send && this.hands[this.ties.me] !== null ? this.ties.me : null);
+  }
+
+  /** Somebody has a hand on the rebound, and it is not settled yet whose it is. */
+  public get touched(): boolean {
+    return this.phase === 'air' && this.firstHand !== Infinity;
   }
 
   /** The player on this device has the ball for certain and may shoot it. */

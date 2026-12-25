@@ -62,6 +62,8 @@ function traitsOf(skill: number) {
     /** Chance that a good move sends it the wrong way, and for how long. */
     bites: from(0.8, 0.35),
     stun: from(0.95, 0.55),
+    /** How quickly it gets used to a move that comes again and again. */
+    learns: from(0.14, 0.45),
     /** Seconds between two tries to poke the ball away, and how often one works. */
     reachEvery: from(6, 2.6),
     steals: from(0.1, 0.34),
@@ -112,6 +114,10 @@ export interface BotView {
 }
 
 type AttackMove = 'probe' | 'drive' | 'stepback';
+/** Moves of the player that the bot gets used to. */
+export type Trick = 'cross' | 'stepback' | 'fadeaway';
+/** How much of that is left one possession later. */
+const FORGETS = 0.75;
 
 /** The other player when no friend is around: plays both ends, and wears whatever it is told to. */
 export class HoopsBot {
@@ -155,6 +161,10 @@ export class HoopsBot {
   private seenX = 0;
   private seenZ = 0;
   private fooled = 0;
+  /** How much it expects each move, from 0 to 1. */
+  private readonly habits: Record<Trick, number> = { cross: 0, stepback: 0, fadeaway: 0 };
+  /** Seconds left of going along with a move that it saw coming. */
+  private closesOut = 0;
   private reachIn = 2;
   private reachPose = 0;
   private offBalance = 0;
@@ -200,6 +210,7 @@ export class HoopsBot {
   /** `skill` is 0 for a first opponent and 1 for the strongest. Below 0 it goes easy on the player. */
   public hire(skill: number): void {
     this.traits = traitsOf(THREE.MathUtils.clamp(skill, EASY, 1));
+    this.habits.cross = this.habits.stepback = this.habits.fadeaway = 0;
   }
 
   public set visible(visible: boolean) {
@@ -246,6 +257,7 @@ export class HoopsBot {
     this.jumpIn = -1;
     this.sawRise = false;
     this.swatIn = -1;
+    this.closesOut = 0;
     this.forgetBoard();
     this.reachIn = this.traits.reachEvery * (0.4 + this.random() * 0.8);
     this.hand = this.random() < 0.7 ? 1 : -1;
@@ -265,25 +277,47 @@ export class HoopsBot {
     if (own && this.random() < this.traits.putbacks) this.putback = PUTBACK_S;
   }
 
+  /** The player has the ball again, and what they did before is a little further back in its mind. */
+  public newPossession(): void {
+    this.habits.cross *= FORGETS;
+    this.habits.stepback *= FORGETS;
+    this.habits.fadeaway *= FORGETS;
+  }
+
+  /** How much it expects a move by now, from 0 to 1. */
+  public expects(trick: Trick): number {
+    return this.habits[trick];
+  }
+
+  public learns(trick: Trick): void {
+    this.habits[trick] = Math.min(1, this.habits[trick] + this.traits.learns);
+  }
+
   /** The player made a move on it from this far away. Returns whether it fell for it. */
-  public bites(distance: number): boolean {
+  public bites(distance: number, trick: 'cross' | 'stepback'): boolean {
     if (distance > 2.7 || this.stunned > 0) return false;
+    const known = this.expects(trick);
+    this.learns(trick);
     // The same trick again and again works less and less
-    const falls = this.random() < this.traits.bites * Math.pow(0.62, this.fooled++);
+    const falls = this.random() < this.traits.bites * Math.pow(0.62, this.fooled++) * (1 - 0.8 * known);
     if (falls) this.stunned = this.traits.stun;
+    else this.closesOut = (trick === 'stepback' ? 1.1 : 0.8) * known;
     return falls;
   }
 
-  /** The player let go of a shot, or took off for a dunk that reaches the rim in `hold` seconds. */
-  public seesShot(kind: ShotKind, timing: Timing, hold: number, away: number, inFront: boolean): void {
+  /**
+   * The player let go of a shot, or took off for a dunk that reaches the rim in `hold` seconds. `known`: how much it
+   * expected just that.
+   */
+  public seesShot(kind: ShotKind, timing: Timing, hold: number, away: number, inFront: boolean, known: number): void {
     if (this.stunned > 0 || !inFront) return;
     const { blocks, meets } = this.traits;
     if (kind === 'dunk') {
       if (away > 1.9 || this.random() > meets) return;
-      this.jumpVel = 5.2;
+      if (this.jump < 0.1) this.jumpVel = 5.2;
       this.swatIn = hold * 0.82;
     } else {
-      const chance = blocks * (kind === 'layup' ? 1.6 : 1) * (timing === 'green' ? 0.45 : 1);
+      const chance = blocks * (kind === 'layup' ? 1.6 : 1) * (timing === 'green' ? 0.45 : 1) * (1 + 1.6 * known);
       if (away > 1.45 || this.random() > chance) return;
       if (this.jump < 0.1) this.jumpVel = 4.6;
       this.swatIn = 0.07;
@@ -299,6 +333,7 @@ export class HoopsBot {
     this.snatch = Math.max(0, this.snatch - dt);
     this.putback = Math.max(0, this.putback - dt);
     this.spun = Math.max(0, this.spun - dt);
+    this.closesOut = Math.max(0, this.closesOut - dt);
     if (this.gather <= 0 && (this.jump > 0 || this.jumpVel !== 0)) {
       this.jump += this.jumpVel * dt;
       this.jumpVel -= 14.5 * dt;
@@ -344,6 +379,8 @@ export class HoopsBot {
       }
       return;
     }
+    // Down on its feet first
+    if (this.gather <= 0 && this.jump > 0 && this.putback <= 0) return;
     if (this.gather > 0) {
       this.gather = Math.max(0, this.gather - dt);
       const done = 1 - this.gather / this.gatherTotal;
@@ -389,6 +426,12 @@ export class HoopsBot {
     if (game.clock < 1.6) return this.goUp(rimDist < 1.9 ? 'layup' : 'jumper');
 
     const { crowded } = this.traits;
+    // Past somebody who jumps at nothing
+    if (this.move === 'probe' && see.jump > 0.25 && away < 2.6 && rimDist > 2 && this.random() < this.traits.drives * 7 * dt) {
+      this.move = 'drive';
+      this.moveLeft = 1.8;
+      this.dunksNext = this.random() < this.traits.dunks;
+    }
     if (this.move === 'drive') {
       const beating = see.shaken || see.jump > 0.15;
       if (beating) {
@@ -496,7 +539,7 @@ export class HoopsBot {
 
   private takeOff(see: BotView): void {
     const style = DUNKS[this.dunks++ % DUNKS.length];
-    this.dunk = new DunkRun(see.hoop, this.x, see.floorY, this.z, style);
+    this.dunk = new DunkRun(see.hoop, this.x, see.floorY, this.z, style, 1, this.jump);
     const { hold } = this.dunk;
     see.game.shoot(see.side, { ...SLAMMED, kind: 'dunk', points: 1, timing: 'green', hold, style });
   }
@@ -519,16 +562,16 @@ export class HoopsBot {
     const { rimPos } = see.hoop;
     // A moment behind the player, but it reads where they are heading
     const ahead = 0.12;
-    const follow = Math.min(1, dt / t.lag);
+    const follow = Math.min(1, dt / (this.closesOut > 0 ? 0.05 : t.lag));
     this.seenX += (see.x + see.velX * ahead - this.seenX) * follow;
     this.seenZ += (see.z + see.velZ * ahead - this.seenZ) * follow;
     const rimX = rimPos.x - this.seenX;
     const rimZ = rimPos.z - this.seenZ;
     const rimDist = Math.hypot(rimX, rimZ) || 1;
     // It holds its ground near the rim instead of backing up under it
-    const gap = Math.min(see.rising > 0 ? 1.05 : t.gap, rimDist * 0.36);
+    const gap = Math.min(this.closesOut > 0 ? 0.85 : see.rising > 0 ? 1.05 : t.gap, rimDist * 0.36);
     const slowed = this.stunned > 0 || this.jump > 0.1 ? 1.1 : this.offBalance > 0 ? 2.4 : 0;
-    this.goal(this.seenX + (rimX / rimDist) * gap, this.seenZ + (rimZ / rimDist) * gap, slowed || (see.rising > 0 ? t.closeSpeed : t.guardSpeed));
+    this.goal(this.seenX + (rimX / rimDist) * gap, this.seenZ + (rimZ / rimDist) * gap, slowed || (this.closesOut > 0 ? t.closeSpeed * 1.3 : see.rising > 0 ? t.closeSpeed : t.guardSpeed));
 
     const away = Math.hypot(see.x - this.x, see.z - this.z);
     if (see.rising > 0 && !this.sawRise && away < 2.2) this.jumpIn = t.reacts;
@@ -655,7 +698,9 @@ export class HoopsBot {
   private draw(dt: number, see: BotView): void {
     const { actor, rig, heading } = this;
     rig.root.position.set(this.x, see.floorY + this.jump, this.z);
-    rig.root.rotation.y = -heading;
+    // Once around while it spins past the player
+    const turned = Math.min(1, (SPUN_S - this.spun) / 0.32);
+    rig.root.rotation.y = -heading - (this.spun > 0 ? this.spunSide * Math.PI * 2 * turned * turned * (3 - 2 * turned) : 0);
     actor.heightOffFloor = this.jump;
     if (!actor.canDribble) actor.learnToDribble();
     if (!actor.ready) return this.drawStandIn(dt, see);

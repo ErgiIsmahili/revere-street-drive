@@ -2,6 +2,7 @@ import { cleanName } from '../net/protocol';
 import '../styles/hoops.css';
 import { h, icon } from './dom';
 import { setText } from './frameSavers';
+import { HeldButtons } from './heldButtons';
 import type { InputManager } from './inputManager';
 import type { Advice, HoopsHudState, OnFootInputs } from './playerOnFoot';
 
@@ -78,8 +79,9 @@ export class HoopsHud {
     special: h('button', { class: 'touch-btn hoops-special' }),
     turbo: h('button', { class: 'touch-btn hoops-turbo' }),
   };
-  private readonly pressed: Record<Key, boolean> = { shoot: false, special: false, turbo: false };
-  private defending = false;
+  private readonly held = new HeldButtons(this.keys);
+  /** The turbo button is for running right now. */
+  private runs = true;
 
   constructor(
     private readonly root: HTMLElement,
@@ -89,20 +91,26 @@ export class HoopsHud {
     private readonly touch: boolean
   ) {
     root.append(h('div', { class: 'hoops-top' }, this.game, this.meters), this.line, this.big);
-    for (const key of KEYS) this.holdable(key);
     document.querySelector('.touch-left-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.special));
     document.querySelector('.touch-right-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.turbo, this.keys.shoot));
   }
 
+  /** When a button here last went down or up (ms, as performance.now()). */
+  public get changedAt(): number {
+    return this.held.changedAt;
+  }
+
   /** Adds what is pressed on the buttons here to the other controls. */
   public addPresses(inputs: OnFootInputs): void {
-    const { shoot, special, turbo } = this.pressed;
+    const { held } = this;
+    const [shoot, special, turbo] = [held.has('shoot'), held.has('special'), held.has('turbo')];
+    held.looked();
     if (this.input.held || !(shoot || special || turbo)) return;
     inputs.shoot ||= shoot;
     inputs.special ||= special;
     inputs.sprint ||= turbo;
-    // One thumb is enough to run at the basket
-    if (turbo && !this.defending && !inputs.backward) inputs.forward = true;
+    // One thumb is enough to run at the basket. The same button also guards and boxes out, which goes its own way
+    if (turbo && this.runs && !inputs.backward) inputs.forward = true;
   }
 
   /** Call every frame. Null while no game is on. */
@@ -112,7 +120,7 @@ export class HoopsHud {
       this.root.classList.toggle('hidden', !on);
       document.body.classList.toggle('on-hoops', on);
       document.body.classList.toggle('in-match', on);
-      if (!on) this.letGo();
+      if (!on) this.held.letGo();
     });
     if (!state?.match) return;
     this.showScore(state.match);
@@ -162,35 +170,11 @@ export class HoopsHud {
 
   private showKeys({ buttons, defending }: HoopsHudState): void {
     const { changes, keys } = this;
-    this.defending = defending;
+    this.runs = buttons.turbo === 'Turbo';
     for (const key of KEYS) setText(keys[key], buttons[key]);
     changes.set('now', buttons.now, (now) => {
       for (const key of KEYS) keys[key].classList.toggle('now', key === now);
     });
     changes.set('defends', defending, (on) => document.body.classList.toggle('on-defense', on));
-  }
-
-  private holdable(key: Key): void {
-    const el = this.keys[key];
-    const set = (e: PointerEvent, on: boolean) => {
-      e.preventDefault();
-      this.pressed[key] = on;
-      el.classList.toggle('pressed', on);
-    };
-    el.addEventListener('pointerdown', (e) => {
-      set(e, true);
-      // Not every browser can keep a touch that slides off the button
-      try {
-        el.setPointerCapture(e.pointerId);
-      } catch {}
-    });
-    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el.addEventListener(end, (e) => set(e, false));
-  }
-
-  private letGo(): void {
-    for (const key of KEYS) {
-      this.pressed[key] = false;
-      this.keys[key].classList.remove('pressed');
-    }
   }
 }
