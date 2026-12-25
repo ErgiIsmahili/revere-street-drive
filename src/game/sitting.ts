@@ -15,14 +15,16 @@ export interface Hand {
   at: THREE.Vector3;
   /** Which way the thumb points: along the bar, or sideways off a flat hand. */
   thumb: THREE.Vector3;
-  /** Out of the palm of a flat hand. A hand on a bar turns around it by itself to suit the arm. */
-  palm: THREE.Vector3;
-  /** How far the elbow sticks out this way. Only the direction counts. */
-  elbow: THREE.Vector3;
-  /** How thick the bar is, from its middle. 0 for a flat hand. */
+  /** 1 around a bar, 0 flat, and anything between while letting go. */
+  hold: number;
+  /** How thick the bar is, from its middle. The hand turns around it by itself to suit the arm. */
   bar: number;
   /** Bends the wrist up while holding a bar. */
   wrist: number;
+  /** Out of the palm of a flat hand. */
+  palm: THREE.Vector3;
+  /** Which way the elbow points. */
+  elbow: THREE.Vector3;
 }
 
 export interface Foot {
@@ -58,10 +60,11 @@ export function newPosture(): Posture {
   const hand = (side: number): Hand => ({
     at: new THREE.Vector3(side * 0.2, 0.7, -0.3),
     thumb: new THREE.Vector3(-side, 0, 0),
+    hold: 0,
+    bar: 0.016,
+    wrist: 0,
     palm: new THREE.Vector3(0, -1, 0),
     elbow: new THREE.Vector3(side * 0.5, -1, 0.2),
-    bar: 0,
-    wrist: 0,
   });
   const foot = (side: number): Foot => ({
     at: new THREE.Vector3(side * 0.12, 0, -0.8),
@@ -83,38 +86,33 @@ export function newPosture(): Posture {
   };
 }
 
-const enum J {
+/** The joints that are posed, named as in the models. Fingers are extra. */
+export enum Joint {
   Hips,
   Spine,
   Spine1,
   Spine2,
   Neck,
   Head,
-  LShoulder,
-  LArm,
-  LForeArm,
-  LHand,
-  RShoulder,
-  RArm,
-  RForeArm,
-  RHand,
-  LUpLeg,
-  LLeg,
-  LFoot,
-  LToe,
-  RUpLeg,
-  RLeg,
-  RFoot,
-  RToe,
-  Count,
+  LeftShoulder,
+  LeftArm,
+  LeftForeArm,
+  LeftHand,
+  RightShoulder,
+  RightArm,
+  RightForeArm,
+  RightHand,
+  LeftUpLeg,
+  LeftLeg,
+  LeftFoot,
+  LeftToeBase,
+  RightUpLeg,
+  RightLeg,
+  RightFoot,
+  RightToeBase,
 }
-const NAMES = [
-  'Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
-  'LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand',
-  'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand',
-  'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase',
-  'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase',
-] as const;
+const NAMES = Object.values(Joint).filter((name) => typeof name === 'string');
+/** Which joint each of them hangs on. */
 const PARENT = [-1, 0, 1, 2, 3, 4, 3, 6, 7, 8, 3, 10, 11, 12, 0, 14, 15, 16, 0, 18, 19, 20];
 
 /** How far each finger joint closes around a bar as thick as a handlebar grip. */
@@ -175,6 +173,8 @@ export class Sitter {
   public leg: number;
   /** Shoulder joint to the middle of a closed hand with a straight arm. */
   public arm: number;
+  /** Joint between the shoulder blades to the outside of the clothes. */
+  public back: number;
 
   private readonly bones: THREE.Object3D[];
   private scale: number;
@@ -242,14 +242,15 @@ export class Sitter {
       };
       return { upper, long: [a.distanceTo(b), b.distanceTo(c)], undo: [undo([a, b]), undo([b, c])] };
     };
-    this.arms = [limb(J.LArm, 'back'), limb(J.RArm, 'back')];
-    this.legs = [limb(J.LUpLeg, 'front'), limb(J.RUpLeg, 'front')];
+    this.arms = [limb(Joint.LeftArm, 'back'), limb(Joint.RightArm, 'back')];
+    this.legs = [limb(Joint.LeftUpLeg, 'front'), limb(Joint.RightUpLeg, 'front')];
     const floor = size.min.y * this.scale;
-    const ankle = this.pos[J.LFoot];
-    this.ball = new THREE.Vector3(0, floor - ankle.y, this.pos[J.LToe].z - ankle.z);
-    this.headTop = new THREE.Vector3(0, floor + height - this.pos[J.Head].y, 0.01);
+    const ankle = this.pos[Joint.LeftFoot];
+    this.ball = new THREE.Vector3(0, floor - ankle.y, this.pos[Joint.LeftToeBase].z - ankle.z);
+    this.headTop = new THREE.Vector3(0, floor + height - this.pos[Joint.Head].y, 0.01);
     this.leg = this.legs[0].long[0] + this.legs[0].long[1] - this.ball.y;
     this.arm = this.arms[0].long[0] + this.arms[0].long[1] + PALM_ALONG * this.scale;
+    this.back = this.measureBack();
 
     person.traverse((bone) => {
       const found = /^(Left|Right)Hand(Thumb|Index|Middle|Ring|Pinky)([123])$/.exec(bone.name);
@@ -264,6 +265,18 @@ export class Sitter {
     });
   }
 
+  /** The two kinds of skeleton have their spine in different places, so the clothes have to say where the back is. */
+  private measureBack(): number {
+    const mesh = this.person.getObjectByProperty('isSkinnedMesh', true) as THREE.SkinnedMesh | undefined;
+    const chest = _a.copy(this.pos[Joint.Spine2]).divideScalar(this.scale);
+    let back = chest.z - 0.05;
+    const at = mesh?.geometry.getAttribute('position');
+    for (let i = 0; at && i < at.count; i++) {
+      if (Math.abs(at.getY(i) - chest.y) < 0.07 && Math.abs(at.getX(i)) < 0.11) back = Math.min(back, at.getZ(i));
+    }
+    return (chest.z - back) * this.scale;
+  }
+
   /** Back to their own size. */
   public realSize(): void {
     this.resize(this.ownScale / this.scale);
@@ -274,6 +287,7 @@ export class Sitter {
     this.scale *= by;
     this.leg *= by;
     this.arm *= by;
+    this.back *= by;
     for (const v of [...this.offset, this.ball, this.headTop]) v.multiplyScalar(by);
     for (const { long } of [...this.arms, ...this.legs]) {
       long[0] *= by;
@@ -284,49 +298,23 @@ export class Sitter {
 
   /** Where the top of the head ended up, in the vehicle's space. */
   public topOfHead(out: THREE.Vector3): THREE.Vector3 {
-    return flip(out.copy(this.headTop).applyQuaternion(this.headTurn()).add(this.pos[J.Head]));
+    return flip(out.copy(this.headTop).applyQuaternion(this.headTurn()).add(this.pos[Joint.Head]));
   }
 
-  /** Where a shoulder joint ended up. 0 is the left one. */
-  public shoulder(side: number, out: THREE.Vector3): THREE.Vector3 {
-    return flip(out.copy(this.pos[side === 0 ? J.LArm : J.RArm]));
-  }
-
-  public elbow(side: number, out: THREE.Vector3): THREE.Vector3 {
-    return flip(out.copy(this.pos[side === 0 ? J.LForeArm : J.RForeArm]));
-  }
-
-  public wrist(side: number, out: THREE.Vector3): THREE.Vector3 {
-    return flip(out.copy(this.pos[side === 0 ? J.LHand : J.RHand]));
-  }
-
-  public knee(side: number, out: THREE.Vector3): THREE.Vector3 {
-    return flip(out.copy(this.pos[side === 0 ? J.LLeg : J.RLeg]));
-  }
-
-  public ankle(side: number, out: THREE.Vector3): THREE.Vector3 {
-    return flip(out.copy(this.pos[side === 0 ? J.LFoot : J.RFoot]));
+  /** Where a joint ended up, in the vehicle's space. */
+  public joint(i: Joint, out: THREE.Vector3): THREE.Vector3 {
+    return flip(out.copy(this.pos[i]));
   }
 
   /** All of them, in the model's own units, for telling whether they are in view. */
   public around(out: THREE.Sphere): THREE.Sphere {
-    out.center.copy(this.pos[J.Spine]).addScaledVector(this.pos[J.LLeg], 0.5).addScaledVector(this.pos[J.RLeg], 0.5).divideScalar(2 * this.scale);
+    out.center.copy(this.pos[Joint.Spine]).addScaledVector(this.pos[Joint.LeftLeg], 0.5).addScaledVector(this.pos[Joint.RightLeg], 0.5).divideScalar(2 * this.scale);
     out.radius = 1.05 / this.scale;
     return out;
   }
 
-  /** The joint between the shoulder blades. */
-  public upperBack(out: THREE.Vector3): THREE.Vector3 {
-    return flip(out.copy(this.pos[J.Spine2]));
-  }
-
-  /** The head joint, at the top of the neck. */
-  public head(out: THREE.Vector3): THREE.Vector3 {
-    return flip(out.copy(this.pos[J.Head]));
-  }
-
   public get headBone(): THREE.Object3D {
-    return this.bones[J.Head];
+    return this.bones[Joint.Head];
   }
 
   /** Takes up a position. */
@@ -341,27 +329,27 @@ export class Sitter {
   /** Hips, back, shoulders and head. */
   public sit(p: Posture): void {
     const { pos, bones } = this;
-    flip(pos[J.Hips].copy(p.hips));
+    flip(pos[Joint.Hips].copy(p.hips));
     this.lean(p.pelvis, p.turn * 0.3, p.tilt * 0.4, _pelvis);
     this.lean(p.chest, p.turn, p.tilt, _chest);
     this.lean(p.nod, p.look, p.headTilt, _head);
     // The hips are held by the point between the hip joints, not by the Hips joint itself
-    this.turnTo(J.Hips, _pelvis);
-    _a.copy(this.offset[J.LUpLeg]).add(this.offset[J.RUpLeg]).multiplyScalar(0.5).applyQuaternion(this.rot[J.Hips]);
-    pos[J.Hips].sub(_a);
-    bones[J.Hips].position.copy(pos[J.Hips]).divideScalar(this.scale);
+    this.turnTo(Joint.Hips, _pelvis);
+    _a.copy(this.offset[Joint.LeftUpLeg]).add(this.offset[Joint.RightUpLeg]).multiplyScalar(0.5).applyQuaternion(this.rot[Joint.Hips]);
+    pos[Joint.Hips].sub(_a);
+    bones[Joint.Hips].position.copy(pos[Joint.Hips]).divideScalar(this.scale);
 
-    this.follow(J.Spine, _step.slerpQuaternions(_pelvis, _chest, 0.35));
-    this.follow(J.Spine1, _step.slerpQuaternions(_pelvis, _chest, 0.7));
-    this.follow(J.Spine2, _chest);
-    this.follow(J.Neck, _step.slerpQuaternions(_chest, _head, 0.45));
-    this.follow(J.Head, _head);
-    this.follow(J.LShoulder, _chest);
-    this.follow(J.RShoulder, _chest);
-    this.locate(J.LArm);
-    this.locate(J.RArm);
-    this.locate(J.LUpLeg);
-    this.locate(J.RUpLeg);
+    this.follow(Joint.Spine, _step.slerpQuaternions(_pelvis, _chest, 0.35));
+    this.follow(Joint.Spine1, _step.slerpQuaternions(_pelvis, _chest, 0.7));
+    this.follow(Joint.Spine2, _chest);
+    this.follow(Joint.Neck, _step.slerpQuaternions(_chest, _head, 0.45));
+    this.follow(Joint.Head, _head);
+    this.follow(Joint.LeftShoulder, _chest);
+    this.follow(Joint.RightShoulder, _chest);
+    this.locate(Joint.LeftArm);
+    this.locate(Joint.RightArm);
+    this.locate(Joint.LeftUpLeg);
+    this.locate(Joint.RightUpLeg);
   }
 
   /** Brings a hand to where it should be, elbow and wrist with it. */
@@ -386,23 +374,24 @@ export class Sitter {
 
     // Twice, because the hand turns to suit the arm, and the arm ends where the hand begins
     for (let round = 0; round < 2; round++) {
-      if (round === 0) _fingers.subVectors(_target, pos[upper]).normalize();
-      else _fingers.copy(_lower);
-      if (hand.bar > 0) {
-        _fingers.addScaledVector(_thumb, -_fingers.dot(_thumb)).normalize();
-        if (hand.wrist !== 0) _fingers.applyAxisAngle(_thumb, left * hand.wrist);
-        _palm.crossVectors(_fingers, _thumb).multiplyScalar(left);
-      } else {
+      if (hand.hold < 1) {
         flip(_palm.copy(hand.palm)).normalize();
-        _fingers.crossVectors(_thumb, _palm).multiplyScalar(left).normalize();
+        this.aimHand(_fingers.crossVectors(_thumb, _palm).multiplyScalar(left).normalize(), _palm, _hand);
       }
-      // Fingers are the hand's own Y, and the palm its Z
-      _a.crossVectors(_fingers, _palm);
-      _hand.setFromRotationMatrix(_m.makeBasis(_a, _fingers, _palm));
+      if (hand.hold > 0) {
+        // The fingers go on where the forearm points. Some of the way from the shoulder is mixed in, because a
+        // forearm along the bar says nothing about which side of it the fingers are on
+        _fingers.subVectors(_target, pos[upper]).normalize();
+        if (round > 0) _fingers.multiplyScalar(0.5).add(_lower);
+        _fingers.addScaledVector(_thumb, -_fingers.dot(_thumb)).normalize().applyAxisAngle(_thumb, left * hand.wrist);
+        this.aimHand(_fingers, _palm.crossVectors(_fingers, _thumb).multiplyScalar(left), _q);
+        if (hand.hold < 1) _hand.slerp(_q, hand.hold);
+        else _hand.copy(_q);
+      }
       _end
         .copy(_target)
-        .addScaledVector(_fingers, -PALM_ALONG * scale)
-        .addScaledVector(_palm, -(PALM_OUT * scale + hand.bar));
+        .addScaledVector(_fingers.copy(Y).applyQuaternion(_hand), -PALM_ALONG * scale)
+        .addScaledVector(_palm.copy(Z).applyQuaternion(_hand), -(PALM_OUT * scale + hand.bar * hand.hold));
       this.bend(limb, _end, _pole);
     }
 
@@ -418,7 +407,14 @@ export class Sitter {
     this.locate(end);
     rot[end].copy(_hand);
     this.write(end);
-    this.close(side, hand.bar > 0 ? 1 : 0.18);
+    this.close(side, 0.18 + 0.82 * hand.hold);
+  }
+
+  /** The turn of a hand whose fingers and palm point these ways, which are square to each other. */
+  private aimHand(fingers: THREE.Vector3, palm: THREE.Vector3, out: THREE.Quaternion): void {
+    // Fingers are the hand's own Y, and the palm its Z
+    _a.crossVectors(fingers, palm);
+    out.setFromRotationMatrix(_m.makeBasis(_a, fingers, palm));
   }
 
   /** Puts a foot on what it stands on, knee and ankle with it. */
@@ -450,7 +446,11 @@ export class Sitter {
     const { upper, long, undo } = limb;
     const from = this.pos[upper];
     _to.subVectors(end, from);
-    const far = THREE.MathUtils.clamp(_to.length(), Math.abs(long[0] - long[1]) + 0.02, (long[0] + long[1]) * 0.997);
+    let far = Math.max(_to.length(), Math.abs(long[0] - long[1]) + 0.02);
+    // Slower and slower toward straight, because an elbow that gets there at full speed snaps
+    const most = (long[0] + long[1]) * 0.997;
+    const easy = most * 0.97;
+    if (far > easy) far = most - (most - easy) * Math.exp((easy - far) / (most - easy));
     _to.normalize();
     _hinge.crossVectors(_to, pole);
     if (_hinge.lengthSq() < 1e-6) _hinge.crossVectors(_to, X);
@@ -491,7 +491,7 @@ export class Sitter {
   }
 
   private headTurn(): THREE.Quaternion {
-    return _q.copy(this.rest[J.Head]).invert().premultiply(this.rot[J.Head]);
+    return _q.copy(this.rest[Joint.Head]).invert().premultiply(this.rot[Joint.Head]);
   }
 
   /** Hands a joint's turn to the model, where it counts from the joint before it. */
@@ -504,7 +504,7 @@ export class Sitter {
 
   /** Closes a hand: 0 is flat, 1 is around a bar. */
   private close(side: number, how: number): void {
-    if (this.closed[side] === how) return;
+    if (Math.abs(this.closed[side] - how) < 0.004) return;
     this.closed[side] = how;
     const left = side === 0 ? 1 : -1;
     for (const f of this.fingers) {

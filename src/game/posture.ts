@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { RiderMotion } from './riders';
-import { type Posture, type Sitter, newPosture } from './sitting';
+import { Joint, type Posture, type Sitter, newPosture } from './sitting';
 
 /**
  * How people drive, ride along, cycle and ride a motorcycle: where the hips, back, head, hands and feet go from
@@ -41,6 +41,8 @@ export interface Habit {
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const ease = (from: number, to: number, rate: number, dt: number): number => from + (to - from) * (1 - Math.exp(-rate * dt));
+/** Goes from 0 to 1 or back in this many seconds. Soft at both ends once smoothstep() is done with it. */
+const ramp = (from: number, on: boolean, seconds: number, dt: number): number => clamp(from + (on ? dt : -dt) / seconds, 0, 1);
 
 /** How fast a cyclist turns the cranks at this speed, in radians per second: about 35 to 90 turns a minute, as if changing gears. */
 export function pedalPace(speed: number): number {
@@ -126,8 +128,7 @@ interface Fit {
 
 /** Room between the hair and the ceiling. */
 const HEADROOM = 0.03;
-/** From the spine to the outside of the clothes, and from the hip joints to the backrest. */
-const BACK_THICK = 0.12;
+/** From the hip joints straight back to the backrest. */
 const SEAT_BEHIND = 0.115;
 
 /**
@@ -145,11 +146,13 @@ function fitUnderRoof(body: Sitter, spot: Spot, p: Posture): Fit {
       fit.forward = 0;
       settle(p, spot, fit);
       body.sit(p);
-      // Leaning back further than the seat does means sliding forward on it
-      body.upperBack(_v);
+      // The shoulders touch the backrest: by leaning back a little more, or by sliding forward on the seat
+      body.joint(Joint.Spine2, _v);
       const rest = spot.hips.z + Math.tan(spot.back) * (_v.y - spot.hips.y) + SEAT_BEHIND / Math.cos(spot.back);
-      fit.forward = Math.max(0, _v.z + BACK_THICK - rest);
-      p.hips.z -= fit.forward;
+      const gap = rest - (_v.z + body.back);
+      if (gap > 0) fit.back += Math.min(0.2, gap / (_v.y - p.hips.y));
+      else fit.forward = -gap;
+      settle(p, spot, fit);
       body.sit(p);
       body.topOfHead(_v);
       if (_v.y < spot.roof(_v.z) - HEADROOM) return fit;
@@ -160,7 +163,7 @@ function fitUnderRoof(body: Sitter, spot: Spot, p: Posture): Fit {
 }
 
 /** How far ahead of the hips feet rest comfortably, with the knees bent. */
-const footroom = (body: Sitter): number => body.leg * 0.85;
+const footroom = (body: Sitter): number => body.leg * 0.9;
 
 /** The part of the position that comes from the seat. */
 function settle(p: Posture, spot: Spot, fit: Fit): void {
@@ -201,9 +204,9 @@ class Driver implements Habit {
     // Straight up along the face of the wheel
     this.up.set(0, wheel.facing.z, -wheel.facing.y);
     // The wheel comes toward the driver until the elbows can stay bent, as real ones do
-    body.shoulder(1, _w);
-    const reach = body.arm * 0.91;
-    while (this.wheelOut < 0.16 && this.onRim(HAND_UP, _v).distanceTo(_w) > reach) this.wheelOut += 0.01;
+    body.joint(Joint.RightArm, _w);
+    const reach = body.arm * 0.9;
+    while (this.wheelOut < 0.24 && this.onRim(HAND_UP, _v).distanceTo(_w) > reach) this.wheelOut += 0.01;
   }
 
   /** A spot on the rim, counted from three o'clock and up over the top. */
@@ -219,14 +222,15 @@ class Driver implements Habit {
     feel.update(dt, m);
     life.update(dt, Math.abs(m.speed) > 1 ? 14 : 6, 0);
     this.backing = m.speed < -0.5 ? this.backing + dt : m.speed > -0.2 ? 0 : this.backing;
-    this.back = ease(this.back, this.backing > 0.25 ? 1 : 0, 5, dt);
-    const back = smoothstep(this.back, 0, 1);
+    this.back = ramp(this.back, this.backing > 0.25, 1.1, dt);
+    const back = smoothstep(this.back, 0.1, 1);
 
     const brake = clamp(-feel.push / 9, -0.6, 1);
     const throw_ = clamp(feel.side / 9, -1, 1);
     settle(p, spot, fit);
     p.hips.x -= throw_ * 0.012;
-    p.chest += life.breath * 0.006 + brake * 0.05 + back * 0.06;
+    // Forward to help the arms when the wheel is turned far
+    p.chest += life.breath * 0.006 + brake * 0.05 + back * 0.06 + Math.abs(feel.steer) * 0.12;
     p.turn = feel.steer * 0.12 + back * 0.55;
     p.tilt = -throw_ * 0.07 + life.sway(0.31, 1) * 0.008 + back * 0.05;
     // The eyes go where the car will be, and back over the shoulder in reverse
@@ -235,48 +239,56 @@ class Driver implements Habit {
     p.headTilt = p.tilt * -0.5 + feel.steer * 0.08;
 
     this.wheelTurn = feel.steer * WHEEL_TURN;
-    if (spot.wheel) this.steer(back);
+    if (spot.wheel) this.steer();
     const foot = p.feet[1];
     this.gas = ease(this.gas, m.braking || brake > 0.3 ? 1 : 0, 12, dt);
     foot.at.lerpVectors(spot.feet[1], spot.brake, this.gas);
     foot.at.z = Math.max(foot.at.z, this.feet);
     foot.pitch = -0.75 + this.gas * 0.12;
     foot.out = 0.12;
-    foot.knee.set(0.12, 1, -0.55);
+    // Knees apart, on either side of the steering wheel
+    foot.knee.set(0.25, 1, -0.55);
     p.feet[0].at.copy(spot.feet[0]);
     p.feet[0].at.z = Math.max(spot.feet[0].z, this.feet);
     p.feet[0].pitch = -0.6;
     p.feet[0].out = 0.15;
-    p.feet[0].knee.set(-0.22, 1, -0.5);
+    p.feet[0].knee.set(-0.35, 1, -0.5);
     return p;
   }
 
-  /** Both hands hold the rim and go round with it. In reverse the right one lets go, for the next seat's back. */
-  private steer(back: number): void {
+  /**
+   * Both hands hold the rim and go round with it. In reverse the right one slips back to three o'clock, lets go,
+   * and lands on the next seat.
+   */
+  private steer(): void {
     const { p, up, spot } = this;
+    const slip = smoothstep(this.back, 0, 0.3);
+    const away = smoothstep(this.back, 0.25, 1);
     for (const side of [0, 1]) {
       const hand = p.hands[side];
       const s = side === 0 ? -1 : 1;
-      const from = side === 0 ? Math.PI - HAND_UP : HAND_UP;
-      const angle = (side === 0 ? lerp(from, Math.PI * 0.62, back) : from) - this.wheelTurn;
+      const angle = side === 0 ? lerp(Math.PI - HAND_UP, Math.PI * 0.62, away) - this.wheelTurn : HAND_UP - this.wheelTurn * (1 - slip);
       this.onRim(angle, hand.at);
       // Along the rim, upward at a quarter to three
       hand.thumb.copy(up).multiplyScalar(Math.cos(angle) * s);
       hand.thumb.x -= Math.sin(angle) * s;
       const high = Math.max(0, Math.sin(angle));
-      hand.elbow.set(s * (0.55 + high * 0.5), -1 + high * 0.35, 0.12);
+      hand.elbow.set(s * (0.32 + high * 0.36), -1 + high * 0.35, 0.12);
+      hand.hold = 1;
       hand.bar = RIM;
       hand.wrist = 0.12;
     }
-    if (back < 0.01) return;
+    if (away === 0) return;
     const hand = p.hands[1];
-    const k = smoothstep(back, 0.1, 0.9);
-    hand.at.lerp(_v.set(spot.other.x - 0.1, spot.other.y + 0.5, spot.hips.z + Math.tan(spot.back) * 0.5 + 0.13), k);
-    hand.at.y += Math.sin(k * Math.PI) * 0.08;
-    hand.thumb.lerp(_v.set(-0.35, 0.3, -1), k);
-    hand.palm.set(0.1, -1, -0.15);
-    hand.elbow.lerp(_v.set(0.1, -1, 0.35), k);
-    if (k > 0.5) hand.bar = 0;
+    hand.at.lerp(_v.set(spot.other.x - 0.1, spot.other.y + 0.5, spot.hips.z + Math.tan(spot.back) * 0.5 + 0.13), away);
+    // In front of the chest, not through it
+    hand.at.y += Math.sin(away * Math.PI) * 0.12;
+    hand.at.z -= Math.sin(away * Math.PI) * 0.16;
+    hand.thumb.lerp(_v.set(-0.35, 0.3, -1), away);
+    // The palm turns from the hub of the wheel to the top of the seat
+    hand.palm.set(-1, 0.1, -0.2).lerp(_v.set(0.1, -1, -0.15), away);
+    hand.elbow.lerp(_v.set(0.1, -1, 0.35), away);
+    hand.hold = 1 - away;
   }
 }
 
@@ -337,7 +349,7 @@ class Passenger implements Habit {
       const s = side === 0 ? -1 : 1;
       const hand = p.hands[side];
       // On top of the thigh, most of the way to the knee, or folded in the lap
-      body.knee(side, _w);
+      body.joint(side === 0 ? Joint.LeftLeg : Joint.RightLeg, _w);
       _v.copy(p.hips);
       _v.x += s * 0.09;
       const lap = this.folded ? 0.42 : 0.66;
@@ -349,7 +361,6 @@ class Passenger implements Habit {
       hand.palm.set(0, -1, 0).addScaledVector(_up, _up.y).normalize();
       hand.thumb.set(-s, 0, this.folded ? -0.75 : 0.25);
       hand.elbow.set(s * 0.8, -1, 0.5);
-      hand.bar = 0;
     }
     return p;
   }
@@ -363,9 +374,9 @@ function leanToReach(body: Sitter, spot: Spot, p: Posture, reach: number): numbe
     p.chest = lean;
     p.pelvis = lean * 0.6;
     body.sit(p);
-    body.shoulder(0, _v);
+    body.joint(Joint.LeftArm, _v);
     const left = _v.distanceTo(spot.grips[0]);
-    body.shoulder(1, _w);
+    body.joint(Joint.RightArm, _w);
     if ((left + _w.distanceTo(spot.grips[1])) / 2 > body.arm * reach) upright = lean;
     else flat = lean;
   }
@@ -380,6 +391,7 @@ function hold(p: Posture, spot: Spot, out: number, wrist: number): void {
     hand.at.copy(spot.grips[side]);
     hand.thumb.copy(spot.thumbs[side]);
     hand.elbow.set(s * out, -1, 0.35);
+    hand.hold = 1;
     hand.bar = GRIP;
     hand.wrist = wrist;
   }
@@ -438,7 +450,7 @@ class Cyclist implements Habit {
     feel.update(dt, m);
     life.update(dt, 9, 0);
     this.still = Math.abs(m.speed) < 0.3 ? this.still + dt : 0;
-    this.wait = ease(this.wait, this.still > 0.12 ? 1 : 0, this.still > 0 ? 6 : 9, dt);
+    this.wait = ramp(this.wait, this.still > 0.08, 0.45, dt);
     // Up on the pedals to get going
     const effort = clamp((feel.push - 1.1) / 2, 0, 1) * (1 - smoothstep(m.speed, 5.5, 8.5));
     this.stand = ease(this.stand, effort, effort > this.stand ? 5 : 2.6, dt);
@@ -498,7 +510,7 @@ class Biker implements Habit {
     this.life = new Life(seed);
     this.p.nod = 0.05;
     this.p.hips.copy(spot.hips);
-    const sit = leanToReach(body, spot, this.p, 0.86);
+    const sit = leanToReach(body, spot, this.p, 0.84);
     this.lean = { sit, tuck: Math.min(1.1, sit + 0.42) };
   }
 
@@ -507,7 +519,7 @@ class Biker implements Habit {
     feel.update(dt, m);
     life.update(dt, 9, 0);
     this.still = Math.abs(m.speed) < 0.4 ? this.still + dt : 0;
-    this.wait = ease(this.wait, this.still > 0.1 ? 1 : 0, this.still > 0 ? 6 : 8, dt);
+    this.wait = ramp(this.wait, this.still > 0.05, 0.5, dt);
     const wait = smoothstep(this.wait, 0, 1);
     this.tuck = ease(this.tuck, smoothstep(m.speed, 14, 42), 2.5, dt);
     const brake = clamp(-feel.push / 10, -0.7, 1);
@@ -578,7 +590,6 @@ class Pillion implements Habit {
       hand.palm.set(-s, 0.05, 0.1);
       hand.thumb.set(0, 1, 0.35);
       hand.elbow.set(s * 0.8, -1, 0.3);
-      hand.bar = 0;
       const foot = p.feet[side];
       foot.at.copy(spot.feet[side]);
       foot.pitch = 0.1;

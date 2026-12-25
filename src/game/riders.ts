@@ -6,7 +6,7 @@ import type { Feature, GameContext } from './context';
 import { type Figure, loadFigure } from './looks';
 import { type Place, findPlace } from './places';
 import { type Habit, takeSeat } from './posture';
-import { Sitter } from './sitting';
+import { Joint, Sitter } from './sitting';
 
 /** What the vehicle is doing, for the body of whoever sits on it. */
 export interface RiderMotion {
@@ -131,7 +131,7 @@ class SeatedPerson implements Rider {
       _around.center.set(world[12], world[13] + 0.8, world[14]);
       // Small on screen, a few times a second is enough
       if (this.waited < (far < 18 ? 0 : far < 40 ? 0.032 : 0.09) || !view.frustum.intersectsSphere(_around)) return;
-      this.showHead(sitter.head(_head).applyMatrix4(ride.cabin.matrixWorld).distanceTo(view.camera.position) > IN_THE_WAY);
+      this.showHead(sitter.joint(Joint.Head, _head).applyMatrix4(ride.cabin.matrixWorld).distanceTo(view.camera.position) > IN_THE_WAY);
     } else person.visible = !this.away;
 
     place.follow(motion.pedal);
