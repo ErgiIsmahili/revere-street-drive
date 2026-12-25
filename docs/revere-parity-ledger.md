@@ -340,7 +340,7 @@ with the USGS 1 m lidar height map (public domain), fitted to the ground's own g
 | 2. Broadway, Central Revere, Bell Circle | yes | 1.31 m, 0.07 m |
 | 3. Beachmont, Suffolk Downs | yes | 1.77 m, 0.09 m |
 | 4. Point of Pines, Oak Island | yes | 0.68 m, 0.06 m |
-| 5. West and North Revere | no | |
+| 5. West and North Revere | yes | 1.11 m, 0.07 m |
 
 - The finer ground at bridges and cuts was made again on top of it, so it meets the real ground at its edges.
 - Ponds, and streams above the tide, moved with their banks; tidal water kept its level. Under rivers the ground carries on from the
@@ -356,7 +356,11 @@ with the USGS 1 m lidar height map (public domain), fitted to the ground's own g
   and piles of dirt), and a band under the raised Revere Beach Parkway by the Blue Line, whose bank has finer real ground of its own.
 - The General Edwards Bridge starts from its real banks, which climb to about 5.7 m, and only the bridge itself rises from there (to
   about 10.7 m; that height is a stand-in, because the height map leaves bridges out).
-- A region eases into the old ground of the next over about 90 m. Hills across a border come along whole.
+- Filled in: about 135 small false pits in the pieced-together map, and loose bumps with no street on them.
+- Stand-in: Samuel R. Cutler Highway crosses an old rail bed by Jordan Street on a bridge that the height map leaves out. The game has no
+  path below it, so its bank goes straight on instead.
+- The two Salem Turnpike bridges are almost level now, because their banks turned out to be as high as the road on them.
+- Measured without bridge decks and the ends of streets past the map's edge.
 
 ---
 
