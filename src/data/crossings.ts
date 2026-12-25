@@ -1,5 +1,6 @@
 import parkway from './parkwayBridge.json';
 import blueLineCut from './blueLineCut.json';
+import revereStreet from './revereStreetBridge.json';
 
 /**
  * Places where a street crosses over tracks or over another street on a bridge. These are the few places where one spot
@@ -114,7 +115,8 @@ const PARKWAY_WALK = 2.15;
 
 export const CROSSINGS: Crossing[] = [
   makeCrossing('parkway', parkway, false, [makeDeck('Revere Beach Parkway', parkway.north, parkway.south, [PARKWAY_WALK, PARKWAY_WALK], [0, 1])]),
-  makeCrossing('blue-line-cut', blueLineCut, true, blueLineCut.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as [number, number], [0, 1]))),
+  makeCrossing('blue-line-cut', blueLineCut, true, blueLineCut.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as Pt, [0, 1]))),
+  makeCrossing('revere-street', revereStreet, true, revereStreet.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as Pt, revereStreet.under as Pt))),
 ];
 export const crossing = (id: string): Crossing => CROSSINGS.find((c) => c.id === id)!;
 
