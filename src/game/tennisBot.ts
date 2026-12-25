@@ -21,7 +21,7 @@ import {
 import { headingOf, worldX, worldZ, type CourtView } from './tennisCourt';
 import { buildTennisRacket, gripRacket } from './tennisGear';
 import { standX, standZ, type TennisMatch } from './tennisMatch';
-import { PERSON, balanceOf, beats, depthOf, isCut, powerOf, strayOf, type Runner } from './tennisShots';
+import { PERSON, balanceOf, beats, canSmash, depthOf, isCut, powerOf, strayOf, type Runner } from './tennisShots';
 import { READY_TO_HIT } from './tennisStrokes';
 import {
   HIGHEST_HIT,
@@ -48,8 +48,6 @@ const SERVE_S = 0.85;
 /** Where it waits for the ball: a step behind the baseline, or close to the net (m from the net). */
 const AT_BASE = BASELINE + 0.4;
 const AT_NET = 2.9;
-/** Balls that high over its head are smashed (m). */
-const OVERHEAD = 1.95;
 /** How finely it looks for the best place to meet a ball (s). */
 const LOOK = 0.04;
 
@@ -241,7 +239,8 @@ export class TennisBot {
     // Leaning to the side the player likes to hit to
     let toX = -(this.atNet ? AT_NET : AT_BASE);
     let toZ = this.habit * lerp(0.35, 1.15, this.level);
-    let most = this.jog;
+    // On the way forward there is no time to lose
+    let most = this.atNet && this.x < -AT_NET - 0.6 ? this.speed * 1.1 : this.jog;
     if (this.plan) {
       toX = this.plan.x;
       toZ = this.plan.z;
@@ -335,7 +334,7 @@ export class TennisBot {
     const stray = strayOf(style, balance) * (Math.random() - 0.5);
     let shot = aimBall(from, depthOf(style, toX, power), clamp(toZ + stray, -SINGLES_LINE + 0.2, SINGLES_LINE - 0.2), style, power, { hurry: hurryIn(match.rally) });
     // Hardly ever by itself, and much more often when it was made to run
-    const miss = (lerp(0.1, 0.01, level) + (weak ? 0.025 : 0) + (ball.spin < 0 ? 0.03 : 0)) * likes.misses + lerp(0.5, 0.3, level) * (1 - balance) ** 1.6;
+    const miss = (lerp(0.1, 0.01, level) + (weak ? 0.025 : 0) + (ball.spin < 0 ? 0.03 : 0) + (from.bounces === 0 ? 0.05 : 0)) * likes.misses + lerp(0.5, 0.3, level) * (1 - balance) ** 1.6;
     if (Math.random() < miss) shot = spoilBall(shot, Math.random(), Math.random());
     match.strike('them', shot, at);
     startSwing(this.swing, wait, aside, from.y - FLOOR_Y, from.x - this.x, isCut(style), this.size);
@@ -352,7 +351,7 @@ export class TennisBot {
     const chance = Math.random;
     const timing = lerp(0.45, 1.25, level) + (chance() - 0.5) * 0.12;
     const away = foeZ > 0 ? -1 : 1;
-    if (from.y - FLOOR_Y > OVERHEAD * this.size && from.x > -9) return { toX: 7.5 + chance() * 2, toZ: away * (1.6 + chance() * 1.8), style: 'smash', timing };
+    if (canSmash(from, this.size)) return { toX: 7.5 + chance() * 2, toZ: away * (1.6 + chance() * 1.8), style: 'smash', timing };
     const netted = foeX < 5.5;
     if (balance < 0.35) {
       // Only to get it back, and to win some time

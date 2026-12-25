@@ -24,7 +24,7 @@ import { TennisBot, botLevel } from './tennisBot';
 import { courtX, courtZ, fromOtherEnd, headingOf, worldX, worldZ, type CourtView } from './tennisCourt';
 import { BallOnCourt, buildTennisRacket, gripRacket } from './tennisGear';
 import { TennisMatch, standX, standZ, type TennisNews, type Who } from './tennisMatch';
-import { PERSON, SHOT_NAMES, balanceOf, beats, depthOf, isCut, powerOf, strayOf } from './tennisShots';
+import { PERSON, SHOT_NAMES, balanceOf, beats, canSmash, depthOf, isCut, powerOf, strayOf } from './tennisShots';
 import { READY_TO_HIT } from './tennisStrokes';
 import {
   HIGHEST_HIT,
@@ -117,8 +117,6 @@ const SET = 0.8;
 const STRETCHED = 0.35;
 /** This close to the best place to hit from is close enough (m). */
 const IN_PLACE = 0.75;
-/** Balls that high over the feet, in front of the baseline, are smashed (m, for somebody 1.88 m tall). */
-const OVERHEAD = 1.95;
 /** After this long without a serve, the game serves: with nothing pressed, or in all. */
 const SERVE_BY_ITSELF_S = 12;
 const LONGEST_SERVE_S = 25;
@@ -577,9 +575,9 @@ export class TennisEngine implements SportEngine {
     Object.assign(this.chance, { words: won + lost < LEARNS ? `${what}. ${how}` : what, left: 1.4 });
   }
 
-  /** A high ball in front of the baseline is smashed instead of driven. */
+  /** A lob that comes down in front of the baseline is smashed instead of driven. */
   private styleFrom(style: ShotStyle, from: Readonly<BallNow>): ShotStyle {
-    return style === 'topspin' && from.x > -9 && from.y - FLOOR_Y > OVERHEAD * this.size ? 'smash' : style;
+    return style === 'topspin' && canSmash(from, this.size) ? 'smash' : style;
   }
 
   /** A dive at the ball, or the way the player is going. */
@@ -739,7 +737,7 @@ export class TennisEngine implements SportEngine {
       if (!coming || ball.x < this.x - 1.2) return;
       // How long until it is 3 m away
       if (away - 3 < EARLY_S * Math.hypot(ball.vx, ball.vz)) Object.assign(this.early, { left: EARLY_S, power, style });
-      else this.showTiming(power, style, 'Too early');
+      else this.showTiming(power, SHOT_NAMES[style], 'Too early');
     }
   }
 

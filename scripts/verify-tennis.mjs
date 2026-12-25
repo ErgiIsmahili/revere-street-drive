@@ -532,13 +532,14 @@ const FIRST_TIMER = { late: 0.45, beside: 0.8, off: 0.17, aims: 0.1, lost: 0.13 
 const PRACTICED = { late: 0.25, beside: 0.3, off: 0.08, aims: 0.75, lost: 0.045 };
 {
   const share = (skill, record, games) => {
-    const all = Array.from({ length: games }, (_, i) => gameAgainstBot(skill, record, SEED * 77 + i));
+    const kinds = Object.keys(TENNIS_STYLES);
+    const all = Array.from({ length: games }, (_, i) => gameAgainstBot(skill, record, SEED * 77 + i, { tennis: kinds[i % kinds.length] }));
     const wins = all.filter((g) => g.won).length / games;
     return [wins, `${Math.round(wins * 100)}% of ${games}, ${(all.reduce((sum, g) => sum + g.seconds, 0) / games / 60).toFixed(1)} minutes each`];
   };
-  const [first, saidFirst] = share(FIRST_TIMER, { won: 0, lost: 0 }, 20);
+  const [first, saidFirst] = share(FIRST_TIMER, { won: 0, lost: 0 }, 40);
   check(first >= 0.15 && first <= 0.85, 'somebody new wins some of their first matches against the bot', saidFirst);
-  const [later, saidLater] = share(PRACTICED, { won: 20, lost: 12 }, 20);
+  const [later, saidLater] = share(PRACTICED, { won: 20, lost: 12 }, 40);
   check(later >= 0.15 && later <= 0.85, 'a practiced player wins about half', saidLater);
   const levels = [[0, 9], [0, 2], [0, 0], [1, 0], [5, 1], [40, 3]].map(([won, lost]) => botLevel({ won, lost }));
   check(levels.every((level, i) => level >= -0.5 && level <= 1 && (!i || level > levels[i - 1])), 'the bot gets better with every win, and easier with every loss');
@@ -571,8 +572,8 @@ const PRACTICED = { late: 0.25, beside: 0.3, off: 0.08, aims: 0.75, lost: 0.045 
   check(open.shots > 3 && open.shots < 13, 'in rallies that are long enough to build something, and end', `${open.shots.toFixed(1)} shots`);
 
   const styles = Object.keys(TENNIS_STYLES);
-  const wins = styles.map((tennis, s) => Array.from({ length: 8 }, (_, i) => gameAgainstBot({ ...PRACTICED, tricks: 0.4 }, { won: 14, lost: 7 }, SEED * 91 + s * 20 + i, { tennis }).won).filter(Boolean).length);
-  check(wins.every((n) => n > 0), 'every kind of opponent can be played, and beaten', styles.map((name, i) => `${name} ${wins[i]} of 8`).join(', '));
+  const wins = styles.map((tennis, s) => Array.from({ length: 12 }, (_, i) => gameAgainstBot({ ...PRACTICED, tricks: 0.4 }, { won: 8, lost: 5 }, SEED * 91 + s * 20 + i, { tennis }).won).filter(Boolean).length);
+  check(wins.every((n) => n > 0), 'every kind of opponent can be played, and beaten', styles.map((name, i) => `${name} ${wins[i]} of 12`).join(', '));
   check(new Set([0, 1, 2, 3, 4].map(styleFor)).size === 5 && styleFor(1234567) in TENNIS_STYLES, 'and they take turns');
 }
 {

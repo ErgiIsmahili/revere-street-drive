@@ -34,7 +34,7 @@ export const TENNIS_STYLES = {
   wall: {
     says: 'gets everything back',
     beat: 'Drop it short, or finish at the net',
-    runs: 1.1, hits: 0.88, misses: 0.6, attacks: 0.3, nets: 0, slices: 0.2, drops: 0.02, weak: 'backhand',
+    runs: 1.06, hits: 0.88, misses: 0.7, attacks: 0.3, nets: 0, slices: 0.2, drops: 0.02, weak: 'backhand',
   },
   rusher: {
     says: 'loves the net',

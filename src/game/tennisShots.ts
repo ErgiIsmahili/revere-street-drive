@@ -36,13 +36,24 @@ const SLICE_KEEPS = 0.6;
 export const isCut = (style: ShotStyle): boolean => style === 'slice' || style === 'drop';
 const footing = (style: ShotStyle, balance: number): number => (isCut(style) ? Math.max(SLICE_KEEPS, balance) : balance);
 
+/** A ball that is this high over the feet of somebody 1.88 m tall, in front of the baseline and not too fast, asks for a smash (m, m/s). */
+const SMASHED = { up: 1.95, slower: 10.5, inside: 9 };
+
+/** Whether a ball can be smashed that gets to somebody like this. `size` is how tall they are, 1 for 1.88 m. */
+export const canSmash = (from: Readonly<Ball>, size: number): boolean =>
+  from.x > -SMASHED.inside && from.y - FLOOR_Y > SMASHED.up * size && Math.abs(from.vx) < SMASHED.slower;
+
+/** Before the bounce there is only time for a punch at the ball. */
+const VOLLEY = 0.78;
+
 /** How hard the ball leaves the strings. `timing` is 1 for a well-timed shot. */
-export function powerOf(style: ShotStyle, timing: number, balance: number, from: Readonly<Ball>): number {
+export function powerOf(style: ShotStyle, timing: number, balance: number, from: Readonly<Ball> & { bounces?: number }): number {
   const up = from.y - FLOOR_Y;
   // From the ankles it has to go up first. A high ball in front of the baseline asks to be hit
   const low = clamp((0.6 - up) / 0.4, 0, 1);
   const high = clamp((up - 0.9) / 0.5, 0, 1) * clamp((from.x + 10) / 3, 0, 1);
-  return Math.max(0.08, timing * (0.2 + 0.8 * footing(style, balance)) * (1 - 0.2 * low + 0.12 * high));
+  const punch = from.bounces === 0 && style === 'topspin' ? VOLLEY : 1;
+  return Math.max(0.08, timing * punch * (0.2 + 0.8 * footing(style, balance)) * (1 - 0.2 * low + 0.12 * high));
 }
 
 /** How far a ball can come down from where it was aimed (m). With the feet set it goes exactly there. */
