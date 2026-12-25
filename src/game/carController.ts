@@ -119,6 +119,19 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     body: CAR_BODIES.camry,
     pipeX: 0.56,
   },
+  supra: {
+    name: 'Toyota Supra',
+    bodyColor: 0xeef0f1, // Super White
+    underglowColor: 0xf97316,
+    maxSpeed: 69.3, // ~155 mph, what the real one was held to
+    accel: 25,
+    grip: 9.2,
+    turnRate: 2.4,
+    paintRoughness: 0.14,
+    plate: 'KING 5',
+    body: CAR_BODIES.supra,
+    pipeX: 0.55,
+  },
   cruiser: {
     name: 'Revere PD Cruiser',
     bodyColor: 0x111827, // Glossy Cruiser Black w/ White Doors

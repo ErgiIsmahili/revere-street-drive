@@ -8,6 +8,7 @@ export type CarModelId =
   | 'aventador'
   | 'ferrari458'
   | 'camry'
+  | 'supra'
   | 'cruiser'
   | 'chevyvan'
   | 'bmwx5'
@@ -126,6 +127,18 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
     tailY: 0.86,
     exhaustY: 0.34,
     sportCalipers: false,
+    centerExhaust: false,
+  },
+  supra: {
+    id: 'supra',
+    length: 4.52,
+    width: 1.81,
+    wheelR: 0.32,
+    wheelFracs: [0.2, 0.765],
+    headY: 0.62,
+    tailY: 0.8,
+    exhaustY: 0.36,
+    sportCalipers: true,
     centerExhaust: false,
   },
   cruiser: {
