@@ -114,6 +114,8 @@ export class ShaderWarmUp {
   /** What the first frame will draw and has not been handed to the graphics chip yet. */
   private unsent: THREE.Object3D[] | null = null;
   private sendable: SceneSlice | null = null;
+  /** What prepare() still has to hand over, and whom to tell when that is done. */
+  private readonly pending: { items: THREE.Object3D[]; done: () => void }[] = [];
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -175,10 +177,46 @@ export class ShaderWarmUp {
     return true;
   }
 
+  /**
+   * Gets something new ready to be drawn, a little on each frame, so that it can come into view without a pause:
+   * a friend's car, say. Put it in the scene once this settles.
+   */
+  public async prepare(root: THREE.Object3D): Promise<void> {
+    root.updateMatrixWorld(true);
+    const items: THREE.Object3D[] = [];
+    root.traverse((object) => isDrawn(object) && items.push(object));
+    if (items.length === 0) return;
+    try {
+      await this.asDrawn(items, (batch) => this.renderer.compileAsync(batch, this.camera, this.scene));
+    } catch {
+      return; // compiled when first drawn instead, as usual
+    }
+    await new Promise<void>((done) => this.pending.push({ items, done }));
+  }
+
+  /** Call right before drawing each frame, which covers up what this draws. Hands over a little of what prepare() was asked for. */
+  public beforeFrame(): void {
+    const next = this.pending[0];
+    if (!next) return;
+    const lights: THREE.Object3D[] = [];
+    this.scene.traverseVisible((object) => (object as THREE.Light).isLight && lights.push(object));
+    const slice = new SceneSlice(this.scene, lights);
+    const until = performance.now() + BUDGET;
+    do {
+      const some = next.items.splice(0, 2);
+      const culled = some.map((object) => object.frustumCulled);
+      some.forEach((object) => (object.frustumCulled = false)); // not in view, but wanted all the same
+      this.send(some, false, slice);
+      some.forEach((object, i) => (object.frustumCulled = culled[i]));
+    } while (next.items.length > 0 && performance.now() < until);
+    if (next.items.length > 0) return;
+    this.pending.shift();
+    next.done();
+  }
+
   /** Draws a few things where nobody sees them, into a single pixel, which is what makes them ready. */
-  private send(items: THREE.Object3D[], sky: boolean): void {
+  private send(items: THREE.Object3D[], sky: boolean, slice = this.sendable!): void {
     const { renderer } = this;
-    const slice = this.sendable!;
     slice.show(items, sky);
     const target = this.target();
     const before = renderer.getRenderTarget();

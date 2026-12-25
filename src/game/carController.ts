@@ -6,11 +6,13 @@ import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { assetManager } from './assetManager';
+import { type Drivetrain, Legs, roadShade, turnCranks } from './bicycle';
 import { buildGarageCar, forgetOldGarageCars, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
+import { type Siren, flashSiren } from './policeCar';
 
 export type { CarModelId } from './carModels';
 
@@ -32,7 +34,7 @@ interface CarSpec {
 /** The car a new player starts in. */
 export const DEFAULT_CAR: CarModelId = 'camry';
 
-const CAR_SPECS: Record<CarModelId, CarSpec> = {
+export const CAR_SPECS: Record<CarModelId, CarSpec> = {
   ferrari458: {
     name: 'Ferrari 458 Italia',
     bodyColor: 0xc8102e, // Rosso Corsa Metallic
@@ -139,7 +141,7 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
   },
   bicycle: {
     name: 'Revere Coastal Bike',
-    bodyColor: 0x0ea5e9, // Ocean Teal
+    bodyColor: 0x18a39b, // Ocean Teal
     underglowColor: 0x38bdf8,
     maxSpeed: 10.2, // ~23 mph coastal sprint
     accel: 12,
@@ -152,6 +154,25 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
   },
 };
 
+/** Whether the Garage can paint it. Police cars keep their livery, and some bikes' colors are part of their model. */
+export function takesPaint(id: CarModelId): boolean {
+  return id !== 'cruiser' && (!CAR_BODIES[id].isTwoWheeler || isStandardGarageCar(id));
+}
+
+/** Metallic paint under clear lacquer that reflects the sky. Without a color, the one this vehicle is sold in. */
+export function carPaint(id: CarModelId, color?: number): THREE.MeshPhysicalMaterial {
+  const spec = CAR_SPECS[id];
+  return new THREE.MeshPhysicalMaterial({
+    color: color ?? spec.bodyColor,
+    roughness: Math.max(0.15, spec.paintRoughness + 0.03),
+    metalness: id === 'ferrari458' ? 0.56 : id === 'bicycle' ? 0.2 : 0.54,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    ior: 1.52,
+    envMapIntensity: 2.35,
+  });
+}
+
 function disposeObjectTree(root: THREE.Object3D): void {
   if (root.userData.shared) return; // other cars in the city use the same shapes
   root.traverse((obj) => {
@@ -160,7 +181,11 @@ function disposeObjectTree(root: THREE.Object3D): void {
       mesh.geometry?.dispose();
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
-        if (m) m.dispose();
+        if (!m) continue;
+        // Plates and badges are drawn for this car alone
+        const { map } = m as THREE.MeshBasicMaterial;
+        if (map instanceof THREE.CanvasTexture) map.dispose();
+        m.dispose();
       }
     }
   });
@@ -192,6 +217,8 @@ export class CarController {
   public isBoosting = false;
   public inWater = false;
   public sirenActive = false;
+  /** The brake lights are on. */
+  public isBraking = false;
 
   /** Tilt of the road under the car, in radians. The body tilts on top of that (bodyPivot). */
   public slopePitch = 0;
@@ -206,7 +233,11 @@ export class CarController {
   /** 'easy' = momentum + road guide (easyDriving.ts), 'classic' = the original handling below. G switches. */
   public handling: HandlingMode = 'easy';
   private easy: EasyState = createEasyState();
-  private roadGuide = new RoadGuide(joinStreets(REVERE_CITY.roads));
+  private streets: RoadGuide | null = null;
+  /** Sorting out the streets takes a moment, which the car on show in the Garage does without: it never drives. */
+  private get roadGuide(): RoadGuide {
+    return (this.streets ??= new RoadGuide(joinStreets(REVERE_CITY.roads)));
+  }
 
   private modelId: CarModelId = DEFAULT_CAR;
   private streetCar: NpcCarSpec | null = null;
@@ -216,16 +247,12 @@ export class CarController {
   private paintMat: THREE.MeshPhysicalMaterial | null = null;
   private frontWheelPivots: THREE.Group[] = [];
   private wheelMeshes: THREE.Object3D[] = [];
-  private pedalCrank: THREE.Object3D | null = null;
-  private pedals: THREE.Object3D[] = [];
-  private riderLeftLeg: THREE.Group | null = null;
-  private riderRightLeg: THREE.Group | null = null;
-  private pedalPhase = 0;
+  private drivetrain: Drivetrain | null = null;
+  private readonly legs = new Legs();
   private brakeLightsMat: THREE.MeshBasicMaterial | null = null;
   private glbBrakeMat: THREE.MeshStandardMaterial | null = null;
   private glbHeadlightMat: THREE.MeshStandardMaterial | null = null;
-  private lightbarBlueMat: THREE.MeshBasicMaterial | null = null;
-  private lightbarRedMat: THREE.MeshBasicMaterial | null = null;
+  private siren: Siren | null = null;
   private sirenLight: THREE.PointLight | null = null;
   private headlightBeams: THREE.Mesh[] = [];
   private underglowMesh: THREE.Mesh | null = null;
@@ -268,11 +295,12 @@ export class CarController {
 
   /** How far a bicycle's cranks have turned, in radians. */
   public get pedal(): number {
-    return this.pedalPhase;
+    return this.legs.turned;
   }
 
-  public get isBraking(): boolean {
-    return this.brakeSmoothed > 0.25;
+  /** How bright the headlights are, 0 by day. All cars follow it. */
+  public get headlights(): number {
+    return this.nightLevel;
   }
 
   /** A car found on the street, which looks like this one of the traffic. */
@@ -325,8 +353,12 @@ export class CarController {
     this.roadGuide.wanted = turn;
   }
 
+  public hasSiren(): boolean {
+    return this.modelId === 'cruiser';
+  }
+
   public toggleSiren(): boolean {
-    if (this.modelId !== 'cruiser') {
+    if (!this.hasSiren()) {
       this.sirenActive = false;
       return false;
     }
@@ -338,9 +370,9 @@ export class CarController {
     return this.modelReadyPromise;
   }
 
-  /** False for cars found on the street, and bikes whose colors are part of their model. */
+  /** False for cars found on the street too. */
   public canPaint(): boolean {
-    return !this.streetCar && (!this.isTwoWheeler() || isStandardGarageCar(this.modelId));
+    return !this.streetCar && takesPaint(this.modelId);
   }
 
   /** Whether this is a car taken off the street rather than one from the garage. */
@@ -415,11 +447,6 @@ export class CarController {
     this.group.add(this.navArrow);
   }
 
-  /** Has a garage car's model ready before the player asks for it. Changes nothing on screen. */
-  public prepareCar(id: CarModelId): void {
-    void loadGarageCar(id).then(() => forgetOldGarageCars(this.modelId));
-  }
-
   /**
    * Switches to a garage car without a gap: the current car keeps driving while the new one downloads,
    * then they trade places between two frames. Resolves to false if that did not happen, because the
@@ -441,6 +468,18 @@ export class CarController {
     return 'done';
   }
 
+  /** Takes the model off, so that its file can be let go of. For the one on show in the Garage: the player's car always has one. */
+  public takeOff(): void {
+    for (const part of [...this.bodyPivot.children]) {
+      if (part === this.cabin) continue;
+      disposeObjectTree(part);
+      this.bodyPivot.remove(part);
+    }
+    this.body = new THREE.Group();
+    this.frontWheelPivots = [];
+    this.wheelMeshes = [];
+  }
+
   /** Switches cars. A `streetCar` drives like the given model but looks like the car found on the street. */
   public setCarModel(id: CarModelId, customPaintHex?: number, streetCar?: NpcCarSpec): void {
     this.modelId = id;
@@ -459,30 +498,17 @@ export class CarController {
     }
     this.frontWheelPivots = [];
     this.wheelMeshes = [];
-    this.pedalCrank = null;
-    this.pedals = [];
-    this.riderLeftLeg = null;
-    this.riderRightLeg = null;
+    this.drivetrain = null;
     this.headlightBeams = [];
     this.exhaustFlames = [];
     this.underglowMesh = null;
     this.glbBrakeMat = null;
     this.glbHeadlightMat = null;
-    this.lightbarBlueMat = null;
-    this.lightbarRedMat = null;
+    this.siren = null;
     this.sirenLight = null;
     if (id !== 'cruiser') this.sirenActive = false;
 
-    // Showroom Gran Turismo / Forza metallic clearcoat paint reflecting the live sky environment map
-    const paintMat = new THREE.MeshPhysicalMaterial({
-      color: customPaintHex ?? spec.bodyColor,
-      roughness: Math.max(0.15, spec.paintRoughness + 0.03),
-      metalness: id === 'ferrari458' ? 0.56 : id === 'bicycle' ? 0.42 : 0.54,
-      clearcoat: id === 'bicycle' ? 0.65 : 1.0,
-      clearcoatRoughness: id === 'bicycle' ? 0.1 : 0.03,
-      ior: 1.52,
-      envMapIntensity: 2.35,
-    });
+    const paintMat = carPaint(id, customPaintHex);
     this.paintMat = paintMat;
 
     const glassMat = new THREE.MeshPhysicalMaterial({
@@ -504,10 +530,13 @@ export class CarController {
       map: createRadialGradientTexture('rgba(0,0,0,0.86)', 'rgba(0,0,0,0.48)', 'rgba(0,0,0,0)'),
       transparent: true,
       depthWrite: false,
+      vertexColors: Boolean(d.isBicycle),
       toneMapped: false, // tone mapping grays the picture's white border into a visible rectangle
     });
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.46, d.isTwoWheeler ? L * 1.05 : L * 1.22),
+      d.isBicycle
+        ? roadShade((d.wheelFracs[0] - 0.5) * L, (d.wheelFracs[1] - 0.5) * L)
+        : new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.46, d.isTwoWheeler ? L * 1.05 : L * 1.22),
       contactShadowMat
     );
     contactShadow.rotation.x = -Math.PI / 2;
@@ -553,9 +582,7 @@ export class CarController {
           spec.plate
         );
     if (!ready) this.showBody(fallbackHolder);
-    this.pedalCrank = built.pedalCrank ?? null;
-    this.riderLeftLeg = built.riderLeftLeg ?? null;
-    this.riderRightLeg = built.riderRightLeg ?? null;
+    if (built.pedalCrank) this.drivetrain = { crank: built.pedalCrank, pedals: [], cog: null, chain: null };
     for (const w of built.wheels) {
       this.wheelMeshes.push(w.tire);
       if (w.front) this.frontWheelPivots.push(w.pivot);
@@ -574,10 +601,10 @@ export class CarController {
       replaceStandIn(car.root);
       this.frontWheelPivots = car.frontPivots;
       this.wheelMeshes = car.wheels;
-      this.pedalCrank = car.crank;
-      this.pedals = car.pedals;
+      this.drivetrain = car.crank && car;
       this.glbBrakeMat = car.tail;
       this.glbHeadlightMat = car.head;
+      this.siren = car.siren;
       this.setHeadlightsIntensity(this.nightLevel);
     };
 
@@ -697,10 +724,10 @@ export class CarController {
           this.wheelMeshes = glbWheels;
         }
       });
-    } else if (id === 'motorcycle' || id === 'bicycle') {
-      const targetLen = id === 'motorcycle' ? 2.12 : 1.78;
-      const clearcoatVal = id === 'motorcycle' ? 0.78 : 0.55;
-      const clearcoatRough = id === 'motorcycle' ? 0.07 : 0.11;
+    } else if (id === 'motorcycle') {
+      const targetLen = 2.12;
+      const clearcoatVal = 0.78;
+      const clearcoatRough = 0.07;
 
       this.modelReadyPromise = loadGarageCar(id).then((asset) => {
         if (loadGen !== this.modelLoadGen || !asset) return;
@@ -753,65 +780,18 @@ export class CarController {
         });
 
         replaceStandIn(wrapper);
-        // Clear procedural wheel/pedal references since the realistic GLB is a unified PBR mesh
+        // Clear procedural wheel references since the realistic GLB is a unified PBR mesh
         this.frontWheelPivots = [];
         this.wheelMeshes = [];
-        this.pedalCrank = null;
-        this.riderLeftLeg = null;
-        this.riderRightLeg = null;
       });
     } else {
       this.modelReadyPromise = Promise.resolve();
     }
 
     if (id === 'cruiser') {
-      // Authentic Revere PD black-and-white cruiser livery doors + steel push bumper + roof LED lightbar!
-      const whiteDoorMat = new THREE.MeshPhysicalMaterial({
-        color: 0xf8fafc,
-        roughness: 0.16,
-        metalness: 0.25,
-        clearcoat: 1.0,
-      });
-      const doorPanels = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.56, L * 0.44), whiteDoorMat);
-      doorPanels.position.set(0, 0.72, 0.06);
-      const roofCap = new THREE.Mesh(new THREE.BoxGeometry(W * 0.68, 0.06, L * 0.36), whiteDoorMat);
-      roofCap.position.set(0, built.roofY + 0.01, 0.16);
-
-      // Front steel pursuit push-bumper
-      const bumperBar = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.1, 0.14), trimMat);
-      bumperBar.position.set(0, 0.58, built.frontZ - 0.14);
-      const bLeft = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.18), trimMat);
-      bLeft.position.set(-0.46, 0.54, built.frontZ - 0.1);
-      const bRight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.18), trimMat);
-      bRight.position.set(0.46, 0.54, built.frontZ - 0.1);
-
-      // Roof LED Emergency Lightbar
-      const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.08, 0.28), trimMat);
-      barBase.position.set(0, built.roofY + 0.09, 0.08);
-      this.lightbarBlueMat = new THREE.MeshBasicMaterial({ color: 0x2563eb, toneMapped: false });
-      this.lightbarRedMat = new THREE.MeshBasicMaterial({ color: 0xdc2626, toneMapped: false });
-      const blueLens = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.11, 0.24), this.lightbarBlueMat);
-      blueLens.position.set(-0.32, built.roofY + 0.15, 0.08);
-      const redLens = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.11, 0.24), this.lightbarRedMat);
-      redLens.position.set(0.32, built.roofY + 0.15, 0.08);
-      const centerPod = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.26), chromeMat);
-      centerPod.position.set(0, built.roofY + 0.15, 0.08);
-
       this.sirenLight = new THREE.PointLight(0x3b82f6, 0, 22, 1.8);
-      this.sirenLight.position.set(0, built.roofY + 0.55, 0.08);
-
-      this.bodyPivot.add(
-        doorPanels,
-        roofCap,
-        bumperBar,
-        bLeft,
-        bRight,
-        barBase,
-        blueLens,
-        redLens,
-        centerPod,
-        this.sirenLight
-      );
+      this.sirenLight.position.set(0, 2.2, 0.3);
+      this.bodyPivot.add(this.sirenLight);
     }
 
     // Twin nitro exhaust flames aligned to each model's sculpted chrome sport exhaust tips (skipped on bicycle!)
@@ -842,7 +822,7 @@ export class CarController {
       'rgba(255,232,175,0.22)',
       'rgba(255,220,150,0)'
     );
-    for (const side of [-1, 1]) {
+    for (const side of d.isBicycle ? [0] : [-1, 1]) {
       const beam = new THREE.Mesh(
         new THREE.PlaneGeometry(4.6, 20),
         new THREE.MeshBasicMaterial({
@@ -862,7 +842,7 @@ export class CarController {
     this.carHeadLight.position.set(0, built.headY + 0.32, built.frontZ - 0.1);
     this.carHeadTarget.position.set(0, 0.0, built.frontZ - 26.0);
     // Keep tail PointLight well behind the rear diffuser so it casts road glow without glaring on chrome exhausts
-    this.carTailLight.position.set(0, 0.44, built.rearZ + 1.35);
+    this.carTailLight.position.set(0, 0.44, built.rearZ + (d.isBicycle ? 0.3 : 1.35));
     this.setHeadlightsIntensity(this.nightLevel);
   }
 
@@ -1191,15 +1171,17 @@ export class CarController {
     // Suspension roll (or realistic lean INTO turns on motorcycle & bicycle!), pitch & road heave
     let roll = 0;
     let pitch = 0;
+    // Standing still, a two-wheeler rests on the left: on the rider's foot, or on its stand
+    const resting = this.isTwoWheeler() && Math.abs(vFwd) < 0.3 ? 0.075 : 0;
     if (this.isBicycle()) {
-      roll = THREE.MathUtils.clamp(lean * 0.26, -0.28, 0.28);
+      roll = THREE.MathUtils.clamp(-lean * 0.26, -0.28, 0.28) + resting;
       pitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.05);
     } else if (this.isTwoWheeler()) {
-      roll = THREE.MathUtils.clamp(lean * 0.44 + vLat * 0.02, -0.46, 0.46);
+      roll = THREE.MathUtils.clamp(-lean * 0.44 + vLat * 0.02, -0.46, 0.46) + resting;
       const wheelie = this.isBoosting && vFwd > 8 ? 0.16 : 0;
       pitch = THREE.MathUtils.clamp(-accel * 0.0032 + wheelie, -0.09, 0.22);
     } else {
-      roll = THREE.MathUtils.clamp(-vLat * 0.014 - lean * 0.056, -0.125, 0.125);
+      roll = THREE.MathUtils.clamp(-vLat * 0.014 + lean * 0.056, -0.125, 0.125);
       pitch = THREE.MathUtils.clamp(-accel * 0.0030 - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
     }
     this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * expAlpha(10);
@@ -1223,19 +1205,16 @@ export class CarController {
       w.rotation.x -= wheelSpin;
     }
 
-    // Animate bicycle crankset & cyclist legs synced to wheel speed!
-    if (this.pedalCrank) {
-      this.pedalPhase += wheelSpin * 0.72;
-      this.pedalCrank.rotation.x = -this.pedalPhase;
-      for (const pedal of this.pedals) pedal.rotation.x = this.pedalPhase;
-      if (this.riderLeftLeg && this.riderRightLeg) {
-        this.riderLeftLeg.rotation.x = Math.sin(this.pedalPhase) * 0.34;
-        this.riderRightLeg.rotation.x = -Math.sin(this.pedalPhase) * 0.34;
-      }
+    if (this.drivetrain) {
+      // The autopilot rests its throttle while it holds a speed, but legs have to keep going for that
+      const pilot = this.pilot;
+      this.legs.step(dt, this.speed, pilot ? pilot.speed > 1 && this.speed < pilot.speed + 0.4 : inputs.forward && !inputs.handbrake);
+      turnCranks(this.drivetrain, this.legs.turned);
     }
 
     // Vivid LED brake lights + realistic night/braking road tail glow (zero daytime bumper hotspot!)
     const braking = (inputs.backward && vFwd > 0.4) || inputs.handbrake;
+    this.isBraking = braking;
     if (this.brakeLightsMat) {
       this.brakeLightsMat.color.setHex(braking ? 0xff3844 : 0xcc1d28);
     }
@@ -1248,9 +1227,7 @@ export class CarController {
     }
     const nightTail = this.nightLevel > 0.3 ? this.nightLevel * 2.4 : 0;
     this.carTailLight.intensity = this.isBicycle()
-      ? braking
-        ? 1.4
-        : nightTail * 0.4
+      ? nightTail * 0.05
       : braking
       ? 5.8
       : nightTail;
@@ -1267,20 +1244,11 @@ export class CarController {
       }
     }
 
-    // Flashing Revere PD Cruiser LED emergency lightbar!
-    if (this.lightbarBlueMat && this.lightbarRedMat && this.sirenLight) {
-      const flashActive = this.sirenActive || this.isBoosting;
-      if (flashActive) {
-        const phase = Math.floor(elapsed * 11) % 2 === 0;
-        this.lightbarBlueMat.color.setRGB(phase ? 0.35 : 0.08, phase ? 1.15 : 0.14, phase ? 3.2 : 0.45);
-        this.lightbarRedMat.color.setRGB(!phase ? 3.2 : 0.45, !phase ? 0.22 : 0.05, !phase ? 0.25 : 0.06);
-        this.sirenLight.color.setHex(phase ? 0x3b82f6 : 0xef4444);
-        this.sirenLight.intensity = 22;
-      } else {
-        this.lightbarBlueMat.color.setHex(0x1d4ed8);
-        this.lightbarRedMat.color.setHex(0x991b1b);
-        this.sirenLight.intensity = 0;
-      }
+    if (this.siren && this.sirenLight) {
+      const on = this.sirenActive || this.isBoosting;
+      const blue = flashSiren(this.siren, on, elapsed);
+      this.sirenLight.color.setHex(blue ? 0x3b82f6 : 0xef4444);
+      this.sirenLight.intensity = on ? 22 : 0;
     }
 
     this.updateSmokeAndSkids(dt, nFwdX, nFwdZ, nRightX, nRightZ);

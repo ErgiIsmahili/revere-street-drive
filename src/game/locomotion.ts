@@ -186,7 +186,7 @@ export function pickGuardStep(steps: Locomotion, sideSpeed: number): Locomotion 
 }
 
 /** Where the ball is in its dribble: 0 on the floor, 1 meets the hand, 2 leaves it, 3 on the floor again. */
-function beatAt(clip: BallClipName, phase: number): number {
+export function beatAt(clip: BallClipName, phase: number): number {
   const { floor, caught, pushed } = DRIBBLE_BEATS[clip];
   const t = wrap01(phase - floor);
   const catchAt = wrap01(caught - floor);

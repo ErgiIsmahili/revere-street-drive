@@ -1,0 +1,91 @@
+/* The player's money: the pill on the road and the top of the Garage (src/game/purse.ts) */
+.purse {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.purse-amount {
+  display: grid;
+  justify-items: end;
+}
+.purse-amount > * {
+  grid-area: 1 / 1;
+}
+.purse-widest {
+  visibility: hidden;
+}
+.purse-news {
+  overflow: hidden;
+  color: #8ee6ad;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.purse.out .purse-news {
+  color: #ffc4a3;
+}
+
+/* A game at a court needs the space */
+body.on-court #cash {
+  display: none;
+}
+
+/* On the road */
+.hud-side .purse {
+  align-items: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+/* A thumb needs more room than the pill takes */
+.hud-side .purse::after {
+  content: '';
+  position: absolute;
+  inset: -8px -12px;
+}
+.hud-side .purse-amount {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: rgba(13, 19, 26, 0.86);
+  box-sizing: content-box;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 28px;
+}
+.hud-side .purse:hover .purse-amount,
+.hud-side .purse:focus-visible .purse-amount {
+  border-color: var(--accent);
+}
+.hud-side .purse-room {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.22s ease,
+    opacity 0.22s ease;
+}
+.hud-side .purse.saying .purse-room {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.hud-side .purse-news {
+  margin-top: 4px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(13, 19, 26, 0.86);
+  font-size: 12.5px;
+  line-height: 21px;
+}
+/* There is something in the Garage they can pay for now */
+.hud-side .purse.news .purse-amount {
+  border-color: var(--accent);
+}

@@ -1,5 +1,6 @@
+import { getTerrainHeight } from '../data/elevation';
 import { REVERE_CITY, getEffectiveRoadWidth } from '../data/revereCity';
-import { isUpperRoad, nearDeck } from '../data/parkwayBridge';
+import { isUpperRoad, nearDeck } from '../data/crossings';
 
 export interface BuildingCollider {
   minX: number;
@@ -39,6 +40,9 @@ function packCellKey(cx: number, cz: number): number {
   return (cx + 32768) * 65536 + (cz + 32768);
 }
 
+/** About how far a house rises above the ground (m). Lines of sight higher than that pass over it. */
+const ROOF = 7;
+
 /** Fences and walls are lines on the map, given this much thickness. */
 const BARRIER_HALF_WIDTH = 0.18;
 
@@ -52,12 +56,15 @@ export class SpatialColliderGrid {
   private barrierCells = new Map<number, BarrierSegment[]>();
   /** Says whether a circle touches ground where nothing else may be put, such as a playground. */
   private keepOut: ((x: number, z: number, radius: number) => boolean) | null = null;
+  private keepStreetOut: ((x: number, z: number, radius: number) => boolean) | null = null;
   private queryStamp = 0;
   private result: CircleCollisionResult = { x: 0, z: 0, hit: false, nx: 0, nz: 0 };
 
   /** Keeps parked cars, trees, poles and the like off some ground. People and cars can still go there. */
-  public setKeepOut(test: (x: number, z: number, radius: number) => boolean): void {
+  /** `forStreets` is the part of it that also holds for the sidewalks of a street. */
+  public setKeepOut(test: (x: number, z: number, radius: number) => boolean, forStreets: (x: number, z: number, radius: number) => boolean): void {
     this.keepOut = test;
+    this.keepStreetOut = forStreets;
   }
 
   public add(col: BuildingCollider): void {
@@ -129,12 +136,42 @@ export class SpatialColliderGrid {
     return bestAddr;
   }
 
+  /** Whether a building stands between two points. */
+  public between(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    const [dx, dz] = [bx - ax, bz - az];
+    const steps = Math.max(1, Math.ceil((Math.hypot(dx, dz) / this.cellSize) * 2));
+    const stamp = ++this.queryStamp;
+    for (let i = 0; i <= steps; i++) {
+      const list = this.cells.get(packCellKey(Math.floor((ax + (dx * i) / steps) / this.cellSize), Math.floor((az + (dz * i) / steps) / this.cellSize)));
+      if (!list) continue;
+      for (const col of list) {
+        if (col._stamp === stamp) continue;
+        col._stamp = stamp;
+        if (Math.min(ax, bx) > col.maxX || Math.max(ax, bx) < col.minX || Math.min(az, bz) > col.maxZ || Math.max(az, bz) < col.minZ) continue;
+        const { pts } = col;
+        for (let j = 0, k = pts.length - 1; j < pts.length; k = j++) {
+          const [ex, ez] = [pts[j][0] - pts[k][0], pts[j][1] - pts[k][1]];
+          const cross = dx * ez - dz * ex;
+          if (Math.abs(cross) < 1e-9) continue;
+          const [ox, oz] = [pts[k][0] - ax, pts[k][1] - az];
+          const t = (ox * ez - oz * ex) / cross;
+          const u = (ox * dz - oz * dx) / cross;
+          if (t <= 0 || t >= 1 || u < 0 || u > 1) continue;
+          const [x, z] = [ax + dx * t, az + dz * t];
+          if (ay + (by - ay) * t < getTerrainHeight(x, z) + ROOF) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /**
    * Whether a circle touches any building, barrier or ground kept clear. The quick form of `resolveCircle`, for placing things:
-   * it only looks at the map squares under the circle and stops at the first thing it finds.
+   * it only looks at the map squares under the circle and stops at the first thing it finds. `street` asks for the sidewalks of
+   * a street that goes over a bridge, or of any other.
    */
-  public touches(x: number, z: number, radius: number): boolean {
-    if (this.keepOut?.(x, z, radius)) return true;
+  public touches(x: number, z: number, radius: number, street?: 'over' | 'under'): boolean {
+    if ((street ? this.keepStreetOut : this.keepOut)?.(x, z, radius)) return true;
     const size = this.cellSize;
     const rSq = radius * radius;
     for (let cx = Math.floor((x - radius) / size); cx <= Math.floor((x + radius) / size); cx++) {
@@ -172,7 +209,8 @@ export class SpatialColliderGrid {
         if (!list) continue;
         for (let li = 0; li < list.length; li++) {
           const seg = list[li];
-          if (seg.lo !== undefined) continue;
+          // Walls below a bridge are not in the way of the street on it
+          if (seg.lo !== undefined || (street === 'over' && seg.hi !== undefined)) continue;
           if (x + reach < seg.minX || x - reach > seg.maxX || z + reach < seg.minZ || z - reach > seg.maxZ) continue;
           const ex = seg.bx - seg.ax;
           const ez = seg.bz - seg.az;

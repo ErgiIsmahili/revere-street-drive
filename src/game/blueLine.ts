@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { REVERE_CITY } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
-import { nearDeck } from '../data/parkwayBridge';
+import { inRailCut, nearDeck, wireShare } from '../data/crossings';
 import { beachmontFloor, buildBeachmontStation, buildRaisedLine, buildWelcomeSign, HALF_LENGTH, setStationLamps } from './beachmontStation';
+import { buildRevereBeachStation, REVERE_BEACH, REVERE_BEACH_LENGTH, revereBeachFloor, revereBeachMachines } from './revereBeachStation';
 import { gameStarted } from './startup';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import {
@@ -91,7 +92,7 @@ export const BLUE_LINE_RAILWAY_INDICES = new Set<number>([
 const OBSTRUCTING_TRACK_CENTERS: [number, number][] = [
   [223.2, 2483.2], // Beachmont station overpass
   [216.5, 2470.5], // Beachmont station building
-  [233.2, 1285.0], // Revere Beach station overpass
+  [233.2, 1285.0], // Revere Beach station lobby and the health center joined to it, drawn by healthCenter.ts
   [265.7, 2354.2], // Trackside shed clipping track envelope
 ];
 
@@ -125,7 +126,7 @@ const STATION_SEEDS: {
 }[] = [
   { id: 'suffolk-downs', name: 'Suffolk Downs', shortName: 'SUFFOLK DOWNS', x: -61.0, z: 3054.5, platformLen: 60 },
   { id: 'beachmont', name: 'Beachmont', shortName: 'BEACHMONT', x: 220.5, z: 2474.8, platformLen: HALF_LENGTH * 2 },
-  { id: 'revere-beach', name: 'Revere Beach', shortName: 'REVERE BEACH', x: 223.0, z: 1301.0, platformLen: 64 },
+  { id: 'revere-beach', name: 'Revere Beach', shortName: 'REVERE BEACH', x: REVERE_BEACH.x, z: REVERE_BEACH.z, platformLen: REVERE_BEACH_LENGTH },
   { id: 'wonderland', name: 'Wonderland', shortName: 'WONDERLAND', x: 293.9, z: 670.3, platformLen: 70 },
 ];
 
@@ -444,12 +445,8 @@ function createMbtaRoundelTexture(): THREE.CanvasTexture {
 // ---------------------------------------------------------------------------
 // Scissor Pantograph + Fallback Procedural Car + Online GLB Upgrade
 // ---------------------------------------------------------------------------
-/** How much the overhead wire comes down (m) to pass under the parkway bridge. */
-function wireDip(x: number, z: number): number {
-  if (x < 280 || x > 345) return 0;
-  const u = Math.max(0, 1 - Math.max(0, 2152 - z, z - 2204) / 65);
-  return (CATENARY_WIRE_Y - 4.25) * u * u * (3 - 2 * u);
-}
+/** How much the overhead wire comes down (m) to pass under the streets that cross the line on bridges. */
+const wireDip = (x: number, z: number): number => (CATENARY_WIRE_Y - 4.25) * wireShare(x, z);
 
 function buildPantograph(metalMat: THREE.Material, darkMat: THREE.Material): THREE.Group {
   const p = new THREE.Group();
@@ -588,8 +585,7 @@ export class BlueLineSystem {
       const mx = (no.x + ni.x) * 0.5;
       const mz = (no.z + ni.z) * 0.5;
       // Tangent pointing North (Outbound)
-      const tx = no.tx;
-      const tz = no.tz;
+      const { tx, tz } = s.id === 'revere-beach' ? REVERE_BEACH : no;
       const rx = -tz;
       const rz = tx;
       // Center the 4-car consist (half-span = 1.5 * CAR_SPACING ≈ 21.2m) squarely inside the station platform
@@ -954,7 +950,6 @@ export class BlueLineSystem {
     const whiteSteelMat = new THREE.MeshStandardMaterial({ color: 0xe6ecf2, roughness: 0.4, metalness: 0.55 });
     const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x2a3441, roughness: 0.45, metalness: 0.65 });
     const brickMat = new THREE.MeshStandardMaterial({ color: 0x8d3a2f, roughness: 0.84 });
-    const stainlessMat = new THREE.MeshStandardMaterial({ color: 0xa4a9ad, roughness: 0.42, metalness: 0.6 });
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0x9ad1ea,
       roughness: 0.1,
@@ -980,6 +975,21 @@ export class BlueLineSystem {
           name: sign(createMbtaStationBanner(st.name)),
           outbound: sign(createPlatformDirSign('OUTBOUND → WONDERLAND', 'BLUE LINE · NEXT TRAIN LIVE')),
           inbound: sign(createPlatformDirSign('INBOUND → BOWDOIN', 'BLUE LINE · NEXT TRAIN LIVE')),
+          light: lampGlowMaterial,
+        });
+        continue;
+      }
+      if (st.id === 'revere-beach') {
+        const sign = (map: THREE.Texture): THREE.MeshBasicMaterial => {
+          const m = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+          this.stationGlowMats.push(m);
+          return m;
+        };
+        buildRevereBeachStation(staticGroup, roadGrid, collider, {
+          name: sign(createMbtaStationBanner(st.name)),
+          outbound: sign(createPlatformDirSign('OUTBOUND → WONDERLAND', 'BLUE LINE · NEXT TRAIN LIVE')),
+          inbound: sign(createPlatformDirSign('INBOUND → BOWDOIN', 'BLUE LINE · NEXT TRAIN LIVE')),
+          roundel: this.roundelTex,
           light: lampGlowMaterial,
         });
         continue;
@@ -1130,48 +1140,20 @@ export class BlueLineSystem {
       const hhWorldX = st.x + hhLocalX * cosR;
       const hhWorldZ = st.z - hhLocalX * sinR;
       if (roadGrid.minCurbClearance(hhWorldX, hhWorldZ) > 5.0) {
-        // Revere Beach has a brushed steel entrance
-        const steel = st.id === 'revere-beach';
-        const wallMat = steel ? stainlessMat : brickMat;
-        const hh = new THREE.Mesh(new THREE.BoxGeometry(7.2, 5.2, 14.5), wallMat);
+        const hh = new THREE.Mesh(new THREE.BoxGeometry(7.2, 5.2, 14.5), brickMat);
         hh.position.set(hhLocalX, 2.6, 0);
         hh.castShadow = true;
         hh.receiveShadow = true;
         const hhGlass = new THREE.Mesh(new THREE.BoxGeometry(7.36, 3.0, 9.5), glassMat);
         hhGlass.position.set(hhLocalX, 2.4, 0);
-        const hhRoof = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.42, 15.6), steel ? stainlessMat : whiteSteelMat);
+        const hhRoof = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.42, 15.6), whiteSteelMat);
         hhRoof.position.set(hhLocalX, 5.4, 0);
-        const hhBand = new THREE.Mesh(new THREE.BoxGeometry(8.3, 0.56, 15.7), steel ? stainlessMat : mbtaBlueMat);
+        const hhBand = new THREE.Mesh(new THREE.BoxGeometry(8.3, 0.56, 15.7), mbtaBlueMat);
         hhBand.position.set(hhLocalX, 5.05, 0);
         const hhSign = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 1.85), bannerMat);
         hhSign.position.set(hhLocalX + 3.68, 4.15, 0);
         hhSign.rotation.y = Math.PI * 0.5;
         g.add(hh, hhGlass, hhRoof, hhBand, hhSign);
-        if (steel) {
-          // Rounded corner drums, panel joints and an open frame over the doors
-          for (const ez of [-7.25, 7.25]) {
-            const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 5.6, 20), stainlessMat);
-            drum.position.set(hhLocalX + 2.6, 2.8, ez);
-            drum.castShadow = true;
-            g.add(drum);
-          }
-          for (const jy of [1.3, 2.6, 3.9]) {
-            const joint = new THREE.Mesh(new THREE.BoxGeometry(7.28, 0.04, 14.58), darkSteelMat);
-            joint.position.set(hhLocalX, jy, 0);
-            g.add(joint);
-          }
-          const beam = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 10.5), stainlessMat);
-          beam.position.set(hhLocalX + 5.4, 5.05, 0);
-          g.add(beam);
-          for (const ez of [-4.9, 4.9]) {
-            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 5, 16), stainlessMat);
-            post.position.set(hhLocalX + 5.4, 2.5, ez);
-            const arm = new THREE.Mesh(new THREE.BoxGeometry(2, 0.7, 0.7), stainlessMat);
-            arm.position.set(hhLocalX + 4.5, 5.05, ez);
-            post.castShadow = true;
-            g.add(post, arm);
-          }
-        }
 
         // Register solid collider ONLY on the headhouse (platforms remain walkable!)
         const hw = 3.8;
@@ -1536,6 +1518,19 @@ export class BlueLineSystem {
         }
         continue;
       }
+      if (st.id === 'revere-beach') {
+        // Up in the lobby over the tracks
+        const { machines, gates, y } = revereBeachMachines();
+        for (const [lx, lz, face] of machines) {
+          const [wx, wz] = toW(lx, lz);
+          kioskSpots.push({ x: wx, y, z: wz, ry: rotY + face });
+        }
+        for (const [lx, lz, face] of gates) {
+          const [wx, wz] = toW(lx, lz);
+          turnstileSpots.push({ x: wx, y, z: wz, ry: rotY + face });
+        }
+        continue;
+      }
 
       // 2 CharlieCard kiosks on West (Inbound) platform & 1 on East (Outbound) platform (front screens facing passengers!)
       for (const [lx, lz, faceOff] of [
@@ -1591,8 +1586,10 @@ export class BlueLineSystem {
         if (bed - getTerrainHeight(x, z) > 0.12 && currentY > bed - 1.1) return bed;
       }
     }
+    const beach = revereBeachFloor(x, z, currentY);
+    if (beach !== null) return beach;
     for (const st of this.stations) {
-      if (st.id === 'beachmont') continue;
+      if (st.id === 'beachmont' || st.id === 'revere-beach') continue;
       const dx = x - st.x;
       const dz = z - st.z;
       const halfL = st.platformLen * 0.5;
@@ -1626,6 +1623,7 @@ export class BlueLineSystem {
       const lx = dx * st.tz - dz * st.tx;
       if (Math.abs(lz) <= halfL && Math.abs(lx) <= PLATFORM_OUTER_X + 2.2) return true;
     }
+    if (inRailCut(x, z, 0.3)) return true;
     // Quick bbox reject before centerline check
     if (x < -120 || x > 380 || z < 560 || z > 3130) return false;
     return isNearTrack(this.centerlineTrack, x, z, 4.55);
