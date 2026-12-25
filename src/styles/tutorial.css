@@ -16,6 +16,15 @@
   color: #ffe6c2;
   font-weight: 500;
 }
+/* Whoever says it */
+.coach-face {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: #52606e 53% 23% / 215% no-repeat;
+}
 .coach .ph-btn:not(.main) {
   color: var(--ink-muted);
 }

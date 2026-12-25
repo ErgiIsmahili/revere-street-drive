@@ -143,7 +143,7 @@ def play_courts(page: Page, name: str) -> None:
 
 
 def play_first_game(page: Page, name: str) -> None:
-    """What a new player goes through: the drive to Hill Park, Dom, a lost game, one that is won, and the money."""
+    """What a new player goes through: Jason's message, the drive to Hill Park, a lost game, one that is won, and the money."""
 
     def card() -> str:
         return " ".join((page.locator("#hud-cards").inner_text()).split())
@@ -157,22 +157,26 @@ def play_first_game(page: Page, name: str) -> None:
         page.evaluate("() => __revereBench.step(1)")
 
     page.evaluate("() => { __revereBench.teleportTo(108, 393, 1.95); const { profile, hud } = __revereBench.game(); profile.change({ intro: 'done' }); hud.setVisible(true); __revereBench.step(5); }")
-    check("to drive" in card(), "new players learn to drive first", card())
+    check("Jason: “Nice ride." in card(), "Jason taunts new players", card())
+    page.evaluate("() => __revereBench.step(6)")
+    check("to drive" in card(), "who learn to drive first", card())
     page.keyboard.down("ArrowUp")
     page.evaluate("() => __revereBench.step(5)")
     page.keyboard.up("ArrowUp")
     said = page.locator("#gps-banner").text_content() or ""
     check("Hill Park" in said and "to drive" not in card(), "then the GPS leads to Hill Park", f"{said} / {card()}")
     page.evaluate("() => { __revereBench.enterOnFootAt(-1688, 829); __revereBench.step(2); }")
-    check("Dom wants to play you" in card(), "where somebody wants to play them", card())
+    check("Jason is calling you out" in card() and "Bold" in card(), "where Jason goes on", card())
+    page.evaluate("() => __revereBench.step(3)")
+    check("One on one" in card(), "until it comes to a game", card())
     page.wait_for_timeout(4_000)
     frames(page, 4)
-    show(f"{name}-dom", picture(page, f"{name}-dom"))
+    show(f"{name}-jason", picture(page, f"{name}-jason"))
     before = page.evaluate("() => __revereBench.game().profile.me.cash")
-    tap("Play to 5")
-    check(page.evaluate("() => __revereBench.game().player.match?.opponent.name") == "Dom", "the game is on")
+    tap("1v1 to 5")
+    check(page.evaluate("() => __revereBench.game().player.match?.opponent.name") == "Jason", "the game is on")
     game_over(3, 5)
-    check("Dom wins" in card() and "Run it back" in card(), "whoever loses can run it back", card())
+    check("Jason wins" in card() and "Run it back" in card(), "whoever loses can run it back", card())
     tap("Run it back")
     game_over(5, 4)
     check("You win" in card(), "and win", card())

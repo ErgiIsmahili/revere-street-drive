@@ -44,7 +44,7 @@ const RESTLESS = 6.5;
 const HELLOS: readonly Gesture[] = ['wave', 'nod', 'thumbs-up', 'nod'];
 
 /** Light for the person, like that of a photographer next to the camera, and a street lamp for the car and the street around them. */
-const LIGHT: Record<TimeOfDay, { key: number; keyColor: number; rim: number; rimColor: number; lamp: number }> = {
+export const LIGHT: Record<TimeOfDay, { key: number; keyColor: number; rim: number; rimColor: number; lamp: number }> = {
   day: { key: 0.42, keyColor: 0xfff4e6, rim: 0.3, rimColor: 0xe6f1ff, lamp: 0 },
   golden: { key: 0.5, keyColor: 0xffe3c4, rim: 0.7, rimColor: 0xffa565, lamp: 26 },
   night: { key: 0.3, keyColor: 0xffead0, rim: 0.75, rimColor: 0x8fb4ff, lamp: 60 },
