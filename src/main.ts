@@ -33,7 +33,7 @@ import { LivingWorldSystem } from './game/livingWorld';
 import { WeatherMode, WeatherSystem } from './game/weather';
 import { BenchCameraPose, BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CameraTargetOverride, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
-import { InputManager, isShortcut } from './game/inputManager';
+import { InputManager, isShortcut, isTyping } from './game/inputManager';
 import {
   QUALITY_PRESETS,
   QualityLevel,
@@ -1006,7 +1006,7 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyF' && !e.repeat && !isShortcut(e)) {
+    if (e.code === 'KeyF' && !e.repeat && !isShortcut(e) && !isTyping(e)) {
       const next = audio.cycleRadioStation();
       syncRadioUi(next);
       showToast(`📻 ${RADIO_LABELS[next]}`, 2.0);

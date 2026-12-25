@@ -8,7 +8,7 @@ import { GpsGuide, GpsPlace, GpsTrip, TurnKind, sayDistance, shortStreetName } f
 import { GpsLine } from './gpsLine';
 import { GpsMap, stopName } from './gpsMap';
 import { mountSearchBox } from './gpsSearchBox';
-import { isShortcut } from './inputManager';
+import { isShortcut, isTyping } from './inputManager';
 import { LotPaths } from './lotPaths';
 import { StreetNetwork } from './streetNetwork';
 import type { WantedTurn } from './easyDriving';
@@ -273,7 +273,7 @@ export function mountGps(deps: {
   for (const id of ['btn-fast-travel', 'btn-settings']) el(id).addEventListener('click', close);
   window.addEventListener('resize', () => isOpen() && map.redraw());
   window.addEventListener('keydown', (e) => {
-    if (e.repeat || isShortcut(e)) return;
+    if (e.repeat || isShortcut(e) || isTyping(e)) return;
     if (e.code === 'KeyN') {
       e.preventDefault(); // or the N would land in the search box
       if (isOpen()) close();
