@@ -28,6 +28,7 @@ import {
   type HeroMats,
 } from './landmarkKit';
 import { MIDFIELD, STADIUM, stadiumSpot } from './stadiumField';
+import { buildStadiumStands, isStandsOutline, standSurface } from './stadiumStands';
 import {
   buildBeachmontGables,
   buildBianchis,
@@ -51,7 +52,7 @@ import { buildMillsFireStation, buildMirageHall, buildYachtClub } from './pointO
 /**
  * Hero Revere landmarks (all procedural, low-poly, merged per spatial chunk):
  * - Wonderland cable-stayed footbridge (Markey bridge) over Ocean Ave (exact OSM footbridge way 564190629)
- * - Harry Della Russo Stadium grandstand, press box, scoreboard, visitor bleachers & floodlight towers
+ * - Harry Della Russo Stadium's scoreboard & floodlight towers (its stands and field house are in stadiumStands.ts)
  * - Immaculate Conception Church (133 Beach St)
  * - Revere Beach Blvd waterfront condo towers (balconies, glass rails, crowns) + DRYFT sign
  * - Northgate Shopping Center colonnade facades + Squire Rd tenant pylon
@@ -74,7 +75,8 @@ type HeroKey =
   | 'immaculate'
   | 'stanthony'
   | 'bianchis'
-  | 'dellarusso'
+  | 'fieldhouse'
+  | 'stadiumhall'
   | 'library'
   | 'firehq'
   | 'statepolice'
@@ -98,7 +100,7 @@ const HERO_FOOTPRINTS: { key: HeroKey; cx: number; cz: number }[] = [
   { key: 'immaculate', cx: -1190.8, cz: 1356.1 }, // 133 Beach Street
   { key: 'stanthony', cx: -493.3, cz: 150.0 }, // 250 Revere Street
   { key: 'bianchis', cx: 860.7, cz: -326.1 }, // 381 Revere Beach Blvd
-  { key: 'dellarusso', cx: -1686.9, cz: 941.8 }, // Della Russo home grandstand
+  { key: 'stadiumhall', cx: -1631.3, cz: 964.8 }, // Small building east of the stands of Della Russo Stadium
   { key: 'library', cx: -1143.8, cz: 1280.5 }, // 179 Beach St
   { key: 'firehq', cx: -1416.3, cz: 1005.7 }, // 400 Broadway
   { key: 'statepolice', cx: 472.5, cz: 580.7 }, // Mass. State Police Troop A-5 Revere
@@ -121,6 +123,7 @@ const HERO_CORNERS: { key: HeroKey; x: number; z: number }[] = [
   { key: 'garfield', x: 260.7, z: 1863.9 }, // Garfield School
   { key: 'millsfire', x: 2208.2, z: -2269.9 }, // Alden A. Mills fire station, Point of Pines
   { key: 'mirage', x: 2291.0, z: -2505.0 }, // Day center by the bridge, 220 Lynnway
+  { key: 'fieldhouse', x: -1734.7, z: 930.5 }, // Field house of Della Russo Stadium, Park Ave at Allston St
 ];
 
 function getHeroKey(b: BuildingData): HeroKey | null {
@@ -133,14 +136,15 @@ function getHeroKey(b: BuildingData): HeroKey | null {
 
 /** True when the generic OSM extrusion should be skipped (collision is still registered!). */
 export function isHeroLandmarkFootprint(b: BuildingData): boolean {
-  return b.sc !== undefined || getHeroKey(b) !== null || isUpperBroadway(b);
+  return b.sc !== undefined || getHeroKey(b) !== null || isUpperBroadway(b) || isStandsOutline(b);
 }
 
 /**
  * True for open-air pedestrian plaza canopies (e.g. the Dryft / Wonderland Plaza canopy at
- * [356.4, 672.0]) whose OSM footprint should NOT be extruded as a solid wall or collider.
+ * [356.4, 672.0]) and for the stands of the stadium, whose OSM footprint should NOT be extruded as a solid wall or collider.
  */
 export function isWalkablePlazaCanopyFootprint(b: BuildingData): boolean {
+  if (isStandsOutline(b)) return true;
   if (!b.ob) return false;
   return b.h <= 4.5 && Math.abs(b.ob[0] - 356.4) < 3.0 && Math.abs(b.ob[1] - 672.0) < 3.0;
 }
@@ -172,71 +176,15 @@ function buildDellaRussoStadium(
   M: HeroMats,
   lampGlow: THREE.MeshBasicMaterial,
   neonList: THREE.MeshBasicMaterial[],
-  collider: SpatialColliderGrid
+  collider: SpatialColliderGrid,
+  buildings: Map<HeroKey, BuildingData>
 ): void {
   const rotY = -STADIUM.angle; // local +X = field long axis (east), local +Z = south (home side)
   const g = new THREE.Group();
   g.position.set(STADIUM.x, getTerrainHeight(STADIUM.x, STADIUM.z), STADIUM.z);
   g.rotation.y = rotY;
 
-  // Home grandstand occupying the OSM grandstand footprint (local center x 5.6, z 46.7)
-  const gsX = 5.6;
-  const gsLen = 92;
-  const frontZ = 40.6;
-  const rows = 11;
-  put(g, tiledBox(gsLen, 1.2, 0.35), M.concrete, gsX, 0.6, frontZ);
-  const seatMats = [M.red, M.navy];
-  const sections = 6;
-  const aisle = 1.3;
-  const secLen = (gsLen - aisle * (sections - 1)) / sections;
-  for (let r = 0; r < rows; r++) {
-    const top = 1.15 + r * 0.5;
-    const z = frontZ + 0.7 + r * 1.0;
-    put(g, tiledBox(gsLen, top, 1.0), M.concrete, gsX, top / 2, z, 0, r % 3 === 0);
-    for (let s = 0; s < sections; s++) {
-      const sx = gsX - gsLen / 2 + secLen / 2 + s * (secLen + aisle);
-      put(g, new THREE.BoxGeometry(secLen, 0.4, 0.42), seatMats[(s + (r > 6 ? 1 : 0)) % 2], sx, top + 0.2, z + 0.22);
-    }
-  }
-  const backZ = frontZ + 0.7 + rows * 1.0 + 0.1;
-  const backH = 1.15 + rows * 0.5 + 1.6;
-  put(g, tiledBox(gsLen + 0.4, backH, 0.5), M.concrete, gsX, backH / 2, backZ, 0, true);
-  // Aluminum guard rail along the front
-  put(g, new THREE.BoxGeometry(gsLen, 0.06, 0.06), M.aluminum, gsX, 2.15, frontZ - 0.05);
-  for (let x = -gsLen / 2; x <= gsLen / 2; x += 4) {
-    put(g, new THREE.BoxGeometry(0.06, 1.0, 0.06), M.aluminum, gsX + x, 1.65, frontZ - 0.05);
-  }
-  // Press box perched over the top rows
-  const pbY = backH;
-  const pbZ = backZ - 2.1;
-  for (const px of [-11, -4, 4, 11]) {
-    put(g, new THREE.BoxGeometry(0.3, 1.2, 0.3), M.steelDark, gsX + px, pbY - 0.6, pbZ - 1.8);
-  }
-  put(g, tiledBox(26, 3.6, 4.4), M.white, gsX, pbY + 1.8, pbZ, 0, true);
-  put(g, new THREE.BoxGeometry(25, 1.9, 0.1), M.darkGlass, gsX, pbY + 2.0, pbZ - 2.22);
-  put(g, new THREE.BoxGeometry(28, 0.35, 5.4), M.steelDark, gsX, pbY + 3.78, pbZ);
-  const pbTex = signTexture('HARRY DELLA RUSSO STADIUM', {
-    w: 1024,
-    h: 96,
-    bg: '#1e3a8a',
-    fg: '#ffffff',
-    font: 'bold 60px Arial Black, Arial, sans-serif',
-    border: '#b91c1c',
-    borderW: 10,
-  });
-  put(g, new THREE.BoxGeometry(28, 1.3, 0.3), M.navy, gsX, pbY + 4.6, pbZ - 2.6);
-  put(g, new THREE.PlaneGeometry(26.5, 1.15), neonMat(pbTex, neonList), gsX, pbY + 4.6, pbZ - 2.77, Math.PI);
-  // "REVERE PATRIOTS" banner on the outside of the back wall (faces Park Ave)
-  const patTex = signTexture('REVERE PATRIOTS', {
-    w: 1024,
-    h: 128,
-    bg: '#b91c1c',
-    fg: '#ffffff',
-    font: 'bold 84px Arial Black, Arial, sans-serif',
-    border: '#1e3a8a',
-    borderW: 12,
-  });
-  put(g, new THREE.PlaneGeometry(24, 2.6), new THREE.MeshStandardMaterial({ map: patTex, roughness: 0.6 }), gsX, backH - 2.2, backZ + 0.27);
+  buildStadiumStands(parent, M, collider, buildings.get('fieldhouse'), buildings.get('stadiumhall'));
 
   // Scoreboard outside the northwest curve, turned toward the stands, where the aerial photo shows it
   {
@@ -260,8 +208,8 @@ function buildDellaRussoStadium(
 
   // Four floodlight towers aimed at midfield, on the spots in the aerial photo
   const towers: [number, number][] = [
-    [-21.5, 53.6],
-    [43.5, 53.6],
+    [-21.5, 52.5],
+    [43.5, 52.5],
     [-29.9, -47.2],
     [41.8, -45.8],
   ];
@@ -285,30 +233,6 @@ function buildDellaRussoStadium(
     g.add(head);
     const [wx, wz] = toWorld(STADIUM.x, STADIUM.z, rotY, lx, lz);
     addBoxCollider(collider, wx, wz, rotY, 1.6, 1.6, 'Harry Della Russo Stadium');
-  }
-
-  // Entry gate arch on Park Ave side (west of grandstand)
-  const gateTex = signTexture('HARRY DELLA RUSSO STADIUM', {
-    w: 1024,
-    h: 128,
-    bg: '#1e3a8a',
-    fg: '#ffffff',
-    font: 'bold 70px Arial Black, Arial, sans-serif',
-    sub: 'HOME OF THE REVERE PATRIOTS',
-    subFont: 'bold 34px Arial, sans-serif',
-    subColor: '#fca5a5',
-  });
-  const gx = gsX - gsLen / 2 - 6;
-  const gz = 47;
-  for (const off of [-3.6, 3.6]) {
-    put(g, tiledBox(1.1, 5.4, 1.1), M.brickRed, gx + off, 2.7, gz, 0, true);
-  }
-  put(g, new THREE.BoxGeometry(8.6, 1.4, 0.5), M.navy, gx, 5.6, gz);
-  put(g, new THREE.PlaneGeometry(8.2, 1.2), neonMat(gateTex, neonList), gx, 5.6, gz + 0.27);
-  put(g, new THREE.PlaneGeometry(8.2, 1.2), neonMat(gateTex, neonList), gx, 5.6, gz - 0.27, Math.PI);
-  for (const off of [-3.6, 3.6]) {
-    const [wx, wz] = toWorld(STADIUM.x, STADIUM.z, rotY, gx + off, gz);
-    addBoxCollider(collider, wx, wz, rotY, 1.2, 1.2, 'Harry Della Russo Stadium');
   }
 
   parent.add(g);
@@ -1268,7 +1192,7 @@ export function buildRevereHeroLandmarks(
   const deckZones: WalkableDeckZone[] = [];
 
   safe('Reinstein Bandstand', () => buildRevereBandstand(staticGroup, M, lampGlowMaterial, neonList, roadGrid, collider));
-  safe('Della Russo Stadium', () => buildDellaRussoStadium(staticGroup, M, lampGlowMaterial, neonList, collider));
+  safe('Della Russo Stadium', () => buildDellaRussoStadium(staticGroup, M, lampGlowMaterial, neonList, collider, heroBuildings));
   safe('Wonderland bridge', () => {
     bridgeSpec = buildWonderlandBridge(staticGroup, M, lampGlowMaterial, neonList, roadGrid, collider);
   });
@@ -1288,6 +1212,8 @@ export function buildRevereHeroLandmarks(
   });
 
   const getWalkSurfaceY = (x: number, z: number, currentY?: number): number | null => {
+    const stand = standSurface(x, z, currentY);
+    if (stand !== null) return stand;
     // 1. Walkable Wonderland Pedestrian Bridge (ramps + elevated skybridge over Ocean Ave)
     if (bridgeSpec && currentY !== undefined) {
       const b = bridgeSpec;

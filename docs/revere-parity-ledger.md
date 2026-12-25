@@ -381,7 +381,8 @@ street is left at street level.
 
 `stadiumGround.json` gives the block its real ground (USGS 1 m lidar height map, public domain): the field at 4.2 m in its hollow, the
 tennis and basketball courts and the jump lanes above it at 5.7 m, Park Avenue climbing from 4.7 m to 6.5 m and Allston Street falling
-from 7.6 m to 5.7 m past it. It is laid out with `makeStrip`, without bridges. `stadiumField.ts` holds the track and the field.
+from 7.6 m to 5.7 m past it. It is laid out with `makeStrip`, without bridges. `stadiumField.ts` holds the track and the field,
+`stadiumStands.ts` the stands, the fence along Park Avenue and the two flat-roofed buildings.
 
 | What | Source |
 | :--- | :--- |
@@ -389,13 +390,20 @@ from 7.6 m to 5.7 m past it. It is laid out with `makeStrip`, without bridges. `
 | Field: goal lines, yard lines, numbers, hash marks, team areas, the lines of the soccer field; goalposts 7.1 m wide | The same photo |
 | Red apron inside the east curve with a landing mat, two jump lanes with sand along Allston Street, two benches | The same photo |
 | Four floodlights and the scoreboard outside the northwest curve | Their spots, from the poles and shadows in the same photo. The scoreboard is seen edge-on, so what it is and its size are a judgment |
-| Retaining walls along Allston Street, around the northwest curve and below the courts | The sharp edges in the height map |
+| Retaining walls along Allston Street, along Park Avenue, around the northwest curve and below the courts; slopes at the gates | The sharp edges in the height map |
+| Stands: thirteen rows of metal benches, 77 m long, stairs, ramps at both ends, open below | Plan from the aerial photo and the city's outline; heights measured on a photo of the entrance from April 2022 (Chris Rycroft on Flickr, CC BY 2.0). The rows and the length agree with the 2,250 seats that Boston City FC gave in 2019 |
+| Press box with its sign, two air conditioners, chain-link roof rail, loudspeaker; landings beside it; steel frame; brick room with a blue door; tan screen behind the eastern half | Measured on the same entrance photo |
+| Brick piers, black fence, three gates | Piers and gates from the aerial photo, their look from the entrance photo |
+| Two shipping containers below the western half | White roofs in the aerial photo, their tops in the entrance photo |
+| Field house at the corner of Allston Street (was a four-storey apartment block) and the small building east of the stands (was a house) | Outlines from the city; one storey, dark flat roofs, light walls from the aerial photo |
 
-- Stand-ins: a plain letter for the emblem at midfield; concrete walls with pipe railings; the height of the mat and of the lights.
+- Stand-ins: a plain letter for the emblem at midfield, on the press box and at the gate; concrete walls with pipe railings; the height of the mat and of the lights.
 - Not shown: lettering on the home straight that the photo is too coarse to read, and stored hurdles.
 - Taken out: bleachers on the north side and a fence around the field, which the photo does not show.
-- Not matched yet: the grandstand (long metal bleachers with a small press box in the photo) and the field house east of it.
-- Under the apartment building at the corner the survey has no real ground; it stands at the height of the street.
+- No photo from the ground was found of the two flat-roofed buildings or of the stands from the field. Their doors and windows, the
+  windows of the press box, the ramps' railings and what the small building is for are typical ones.
+- The stands can be climbed by the ramps, and people can walk below them from the gate on Park Avenue.
+- The field house stands at the height of the field, as the survey shows, so only its upper half rises above the sidewalks.
 - Level pads at other courts and fields fade out all the way round; turned ones used to be cut off at their corners.
 
 ---
@@ -470,7 +478,8 @@ Checked against photos on the City of Revere assessor's site and Wikimedia Commo
 | Revere Beach T entrance (`blueLine.ts`) | Dark red brick box | Brushed steel | `materials matched` |
 | Oceanfront condos (`heroLandmarks.ts`) | Balconies and roof line floating in the air | Attached to the real outline | `bug fixed` |
 | Immaculate Conception Church | Red brick with a tall tower | Low wide gable of gray boards over stone, timber porch, slim spire, old bell outside | `matched to photo` |
-| Beach clock, Della Russo Stadium, Northgate, Suffolk Downs | Not checked against photos in this pass | Unchanged | `unverified` |
+| Beach clock, Northgate, Suffolk Downs | Not checked against photos in this pass | Unchanged | `unverified` |
+| Della Russo Stadium, Park Avenue side | Concrete stand with red and navy seats and a banner | Metal stands, blue press box, brick piers and fence | `matched to photo` |
 
 Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a building puts it in view.
 

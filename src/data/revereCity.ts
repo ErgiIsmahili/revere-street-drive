@@ -670,10 +670,11 @@ const RAW_LANDMARKS: {
     id: 'della-russo-stadium',
     name: '🏟️ Harry Della Russo Stadium',
     district: 'Hill Park · Park Ave',
-    blurb: 'Home of the Revere Patriots: grandstand, press box, scoreboard & floodlights',
+    blurb: 'Home of the Revere Patriots: walk in through the gate on Park Avenue and climb the stands',
     lat: 42.4109,
     lng: -71.01581,
     preferMajor: false,
+    facing: { x: -1685, z: 946, road: 'Park Avenue' },
   },
   {
     id: 'immaculate-conception',
