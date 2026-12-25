@@ -7,6 +7,7 @@ import { askHowItEnded } from '../net/visit';
 import type { CameraTargetOverride } from './cameraRig';
 import type { Feature, GameContext } from './context';
 import { dollars, h } from './dom';
+import { setText } from './frameSavers';
 import { isShortcut, isTyping } from './inputManager';
 import { CHARACTERS } from './looks';
 import { linkMatch } from './matchLink';
@@ -21,7 +22,7 @@ import { ParkSeat, isGone, type GameEnd } from './parkSeat';
 import { isAtCourt, isOnSpot, parkCourts, type ParkCourt } from './parkSpots';
 import { PATIENCE, ParkWords, howItEnded, type Challenger, type Ended, type Playing } from './parkWords';
 import { readChoice, saveChoice } from './savedChoice';
-import type { MatchCallbacks, Sport } from './sportMatch';
+import type { MatchCallbacks } from './sportMatch';
 
 /** Seconds on the spot before it counts, so that nobody calls next by walking over it. */
 const STEP_ON = 0.35;
@@ -33,6 +34,10 @@ const LAST_POINT = 6;
 const WALKS_ON = 0.8;
 /** Spots further away than this do not matter (m). */
 const AROUND = 60;
+/** Asks whether the player wants out of the game, on devices with a keyboard. */
+const EXIT_KEY = 'KeyX';
+/** A result does not let anybody get into the car this soon: they were still pressing the button to jump (s). */
+const LETS_GO = 1;
 /** A challenger waits this far from the middle of the court, towards its spot and along it (m). */
 const WAITS = { across: 4.4, along: 1.5 };
 /** And is an orange dot on the map. */
@@ -45,13 +50,13 @@ export interface ParkFeature extends Feature {
   challenge(who: Challenger | null): void;
   /** Where a challenger waits at a court. */
   waitsAt(court: CourtKey): { x: number; z: number };
-  /** What the player is doing with the challenger: 'away' from the court, 'facing' them there, in a 'game', or looking at a 'result'. */
+  /** What the player is doing with the challenger: 'away' from the spot, 'facing' them on it, in a 'game', or looking at a 'result'. */
   readonly stage: 'away' | 'facing' | 'game' | 'result';
   /** Something else explains things right now, so nothing is said about the spots. */
   quiet: boolean;
   /** Hears that the player wants to play the first game again. */
   onAgain(hear: () => void): void;
-  /** The player wants to get into the car. In the middle of a game this asks them whether they mean it, and says true. */
+  /** The player wants to get into the car. In the middle of a game this asks them whether they want to forfeit, and says true. */
   holdsBack(): boolean;
 }
 
@@ -73,6 +78,9 @@ class Park implements ParkFeature {
   private readonly camera: ParkCamera;
   private readonly cards = new ParkCards((action) => this.act(action));
   private readonly app: ReturnType<typeof mountParkApp>;
+  /** The way out of a game, on screen for as long as it lasts. */
+  private readonly exitWord = h('span', {});
+  private readonly exit = h('button', { class: 'hud-pill park-exit hidden', on: { click: () => this.askToLeave() } }, this.exitWord);
   /** The court whose spot the player has stepped on, until they leave it. */
   private at: ParkCourt | null = null;
   /** The spot closest to them, if any is close at all. */
@@ -85,6 +93,7 @@ class Park implements ParkFeature {
   private onSpot = 0;
   private outside = 0;
   private walking = 0;
+  private sinceEnd = 0;
   /** They have let go of the controls since the game ended. */
   private handsOff = false;
   private sinceLook = 9;
@@ -93,13 +102,13 @@ class Park implements ParkFeature {
   private pot: HTMLElement | null = null;
   private challenger: Challenger | null = null;
   private local: ParkLocal | null = null;
-  /** The player is at the court where the challenger waits, on foot. */
+  /** The player is on the spot of the court where the challenger waits. */
   private faced = false;
   private again = () => {};
   public quiet = false;
 
   constructor(private readonly ctx: GameContext) {
-    const { world, profile, room, hud, scene, input, player, tennis } = ctx;
+    const { world, profile, room, hud, scene, input } = ctx;
     this.courts = parkCourts(world.basketballCourts, world.tennisCourts);
     this.byKey = new Map(this.courts.map((c) => [c.key, c]));
     this.marks = new ParkMarks(scene, this.courts, (x, z) => world.getWalkSurfaceY(x, z));
@@ -116,17 +125,18 @@ class Park implements ParkFeature {
     this.news = new ParkNews(ctx, this.seat, this.words, this.byKey, (court) => this.goTo(court));
     this.hint = new ParkHint(ctx, this.marks);
     this.camera = new ParkCamera(ctx);
-    const closed = (sport: Sport) => (index: number) => this.isTaken(`${sport}-${index}`);
-    player.closed = closed('basketball');
-    tennis.closed = closed('tennis');
     room.onChange((change) => change.type !== 'card' && (this.sinceDraw = 9));
     profile.on(({ money }) => money?.why === 'bet' && money.amount > 0 && ctx.audio.playCash());
     ctx.onJump(() => !this.playing && this.leave());
     document.addEventListener('visibilitychange', () => document.hidden || this.seat.wake());
     window.addEventListener('keydown', (e) => {
-      if (e.code === CARD_KEY && !e.repeat && !isShortcut(e) && !isTyping(e) && !input.held) this.cards.press();
+      if (e.repeat || isShortcut(e) || isTyping(e) || input.held) return;
+      if (e.code === CARD_KEY) this.cards.press();
+      else if (e.code === EXIT_KEY) this.askToLeave();
     });
     hud.add('cards', 40, this.cards.el);
+    if (!ctx.touch) this.exit.append(h('kbd', {}, EXIT_KEY.slice(3)));
+    hud.add('side', 30, this.exit);
     this.app = mountParkApp(ctx, {
       courts: this.courts,
       whoIsAt: (court) => this.words.whoIsAt(court, this.playing),
@@ -199,29 +209,34 @@ class Park implements ParkFeature {
     this.sinceDraw = 9;
   }
 
-  /** They wait on the court, and want to know as soon as the player is there. */
+  /** They wait on the court, and speak up as soon as the player has stepped on its spot. */
   private watchChallenger(dt: number, onFoot: boolean, x: number, z: number): void {
-    const { challenger, local, playing, ended, marks, ctx } = this;
+    const { challenger, local, playing, ended, marks, ctx, near } = this;
     const court = challenger && this.byKey.get(challenger.court)!;
     this.local?.update(dt, !playing?.challenger, this.faced);
     const before = this.faced;
-    this.faced = Boolean(court && onFoot && !playing && !ended && isAtCourt(court, x, z));
-    if (this.faced) this.at = court;
+    this.faced = Boolean(court && near === court && !ended && this.onSpot > STEP_ON);
     if (this.faced !== before) {
-      this.sinceDraw = 9;
-      if (this.faced) ctx.audio.playPing();
+      if (this.faced) this.stepOn(court!);
       else if (!playing && !ended) this.leave();
     }
-    if (!local) return;
-    const comes = onFoot && !this.at && !playing && Math.hypot(local.x - x, local.z - z) < AROUND;
-    marks.point(comes ? ctx.player : null, local);
+    if (!court || !local) return;
+    const comes = onFoot && !this.at && !playing && Math.hypot(court.x - x, court.z - z) < AROUND;
+    marks.point(comes ? ctx.player : null, court);
     const { forward, backward, left, right } = ctx.input.drive;
     // Face to face, once they stand still
     if (this.faced && !(forward || backward || left || right)) this.camera.lookAt(dt, local);
   }
 
   public holdsBack(): boolean {
+    if (this.ended && this.sinceEnd < LETS_GO) return true;
+    return this.askToLeave();
+  }
+
+  /** Asks whether they want to forfeit. Warming up costs nothing, so that just stops. Says whether there is something to decide. */
+  private askToLeave(): boolean {
     const { playing } = this;
+    this.exit.blur();
     if (playing?.warmUp) this.finish();
     if (!playing || playing.warmUp || playing.over !== null || playing.leg < 0) return false;
     playing.asks = true;
@@ -281,16 +296,6 @@ class Park implements ParkFeature {
   private get hasCompany(): boolean {
     const { room } = this.ctx;
     return room.state === 'online' && room.others.size > 0;
-  }
-
-  /**
-   * Nobody can shoot around on a court where a game is on. And whoever stands on a spot wants to read the card, even
-   * where that is at the edge of the court next door.
-   */
-  private isTaken(key: CourtKey): boolean {
-    if (this.onSpot > 0 || this.faced || (this.challenger?.court === key && !this.playing)) return true;
-    const { game, bot, line } = this.seat.courts.get(key) ?? {};
-    return Boolean(game || (bot && !bot.warmUp && line![0].id !== this.ctx.room.me));
   }
 
   // Playing
@@ -419,9 +424,14 @@ class Park implements ParkFeature {
     if (playing.away > PATIENCE.walkedAway) this.giveUp(playing);
   }
 
-  /** Walked away, or chose to leave. */
+  /** Walked away, or chose to forfeit. */
   private giveUp(playing: Playing): void {
-    if (playing.warmUp || playing.challenger) return this.finish();
+    if (playing.warmUp) return this.finish();
+    if (playing.challenger) {
+      // They go on waiting there
+      this.finish();
+      return this.leave();
+    }
     playing.over = 0;
     playing.shown = true;
     playing.asks = false;
@@ -443,7 +453,7 @@ class Park implements ParkFeature {
       audio.playCash();
     }
     challenger?.played(won);
-    playing.end = this.sumUp(playing, won, pays ? `+${dollars(pays)}` : '', playing.shown ? 'You left the court.' : '');
+    playing.end = this.sumUp(playing, won, pays ? `+${dollars(pays)}` : '', playing.shown ? 'You left the game.' : '');
   }
 
   /** The referee has said how a game between two players ended. */
@@ -477,12 +487,13 @@ class Park implements ParkFeature {
     this.finish();
     this.ended = end;
     this.handsOff = false;
-    this.walking = 0;
+    this.walking = this.sinceEnd = 0;
     if (end.promoted) this.ctx.audio.playCheckpoint();
   }
 
   /** A result goes away when the player walks on. */
   private watchResult(dt: number): void {
+    this.sinceEnd += dt;
     const { forward, backward, left, right } = this.ctx.input.drive;
     const moves = forward || backward || left || right;
     this.handsOff ||= !moves;
@@ -491,13 +502,13 @@ class Park implements ParkFeature {
   }
 
   private putAway(): void {
-    // With somebody who has been beaten there is nothing more to settle at this court
-    if (this.ended?.challenger && this.ended.won) return this.leave();
+    // A challenger has either been beaten, or waits for the player to step on the spot again
+    if (this.ended?.challenger) return this.leave();
     this.ended = null;
     this.sinceDraw = 9;
   }
 
-  /** The game is over, one way or another, and the engine goes back to shooting around. */
+  /** The game is over, one way or another, and the player walks around again. */
   private finish(): void {
     const { playing } = this;
     if (!playing) return;
@@ -565,7 +576,16 @@ class Park implements ParkFeature {
     this.news.look(this.playing !== null, this.at);
     // Standing on the spot, the card says the same as the sign
     for (const court of this.courts) this.marks.setSign(court.key, court !== this.at || this.onSpot === 0);
+    this.showExit();
     this.app.refresh();
+  }
+
+  /** In the first game, "Skip" is the way out (tutorial.ts). */
+  private showExit(): void {
+    const { playing } = this;
+    const open = playing !== null && !playing.challenger && playing.leg >= 0 && playing.over === null && !playing.asks;
+    this.exit.classList.toggle('hidden', !open);
+    if (open) setText(this.exitWord, playing.warmUp ? 'Stop' : 'Forfeit');
   }
 
   private card(): CardView | null {
@@ -586,7 +606,7 @@ class Park implements ParkFeature {
     document.getElementById(sport === 'tennis' ? 'tennis-hud' : 'hoops-hud')?.append(this.pot);
   }
 
-  /** For the app, where a game can be given up too. */
+  /** For the app, where a game can be forfeited too. */
   private gameInWords(): { text: string; costs: string } | null {
     const { playing } = this;
     if (!playing || playing.leg < 0 || playing.over !== null) return null;

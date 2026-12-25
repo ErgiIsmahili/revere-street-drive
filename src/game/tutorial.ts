@@ -172,7 +172,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     const { on, x, z } = ctx.focus();
     const far = Math.hypot(x - at.x, z - at.z);
     if (on === 'foot' && far < IN_SIGHT && going) stopGuiding();
-    if (on === 'foot') return far < IN_SIGHT ? { text: far > 28 ? `${dom!.name} is on the court. ${say.walk}` : `${dom!.name} is right there. Walk onto the court.` } : { text: say.back };
+    if (on === 'foot') return far < IN_SIGHT ? { text: far > 28 ? `${dom!.name} is on the court. ${say.walk}` : `${dom!.name} is right there. Step on the light to play him.` } : { text: say.back };
     if (on !== 'car') return null;
     if (far < IN_SIGHT) return Math.abs(car.speed) > 1.5 ? { text: say.brake, button: 'brake' } : { text: say.out, button: 'walk' };
     if (driven < FIRST_METERS) return { text: say.gas, button: 'gas' };
@@ -239,7 +239,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     if (ctx.focus().on === 'car' && moved < 8) driven += moved;
     last = { x: car.x, z: car.z };
     out.classList.toggle('hidden', park.stage !== 'game');
-    // At the court his own card says everything
+    // On the light his own card says everything
     show(park.stage !== 'away' || ctx.racing() ? null : line(dt));
   };
 

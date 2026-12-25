@@ -12,8 +12,8 @@ const BALL = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M5.7 5.6c3.3 3.5 3.3 9.3 0 12.8
 type Key = 'hit' | 'slice' | 'dive' | 'sprint';
 
 /**
- * The tennis part of the screen: the score of a match or the rally while practicing, the calls, and on phones the
- * buttons to hit, slice, dive and run. Made of the same pieces as the basketball part (hoopsHud.ts), so that all
+ * The tennis part of the screen while a match is on: the score, the calls, and on phones the buttons to hit, slice,
+ * dive and run. Made of the same pieces as the basketball part (hoopsHud.ts), so that all
  * courts feel like one place.
  */
 export class TennisHud {
@@ -25,11 +25,6 @@ export class TennisHud {
   private readonly mySide = h('div', { class: 'hoops-side' }, this.myName, icon(BALL, 17), this.myPoints);
   private readonly theirSide = h('div', { class: 'hoops-side them' }, this.theirPoints, icon(BALL, 17), this.theirName);
   private readonly score = h('div', { class: 'hoops-score tennis-score' }, this.mySide, this.theirSide);
-
-  // Knocking about
-  private readonly rally = h('b', { class: 'tabular' });
-  private readonly best = h('b', { class: 'tabular' });
-  private readonly practice = h('div', { class: 'hoops-score alone' }, h('span', {}, 'Rally ', this.rally), h('span', {}, 'Best ', this.best));
 
   private readonly call = h('div', { class: 'hoops-line tennis-call hidden', aria: { live: 'polite' } });
   private readonly big = h('div', { class: 'hoops-big hidden' });
@@ -48,7 +43,7 @@ export class TennisHud {
     private readonly input: InputManager,
     private readonly me: () => string
   ) {
-    root.append(h('div', { class: 'hoops-top' }, this.score, this.practice), this.call, this.big);
+    root.append(h('div', { class: 'hoops-top' }, this.score), this.call, this.big);
     for (const key of Object.keys(this.keys) as Key[]) this.holdable(key);
     const { hit, slice, dive, sprint } = this.keys;
     document.querySelector('.touch-left-col')!.prepend(h('div', { class: 'tennis-keys' }, slice, dive));
@@ -65,35 +60,25 @@ export class TennisHud {
     inputs.sprint ||= sprint;
   }
 
-  /** Call every frame. Null while the player is not on a tennis court. */
+  /** Call every frame. Null while no match is on. */
   public show(state: TennisHudState | null): void {
     this.set('shown', state !== null, (on) => {
       this.root.classList.toggle('hidden', !on);
       document.body.classList.toggle('on-tennis', on);
+      document.body.classList.toggle('in-match', on);
       if (!on) this.letGo();
     });
-    const { against = null } = state ?? {};
-    this.set('playing', against !== null, (on) => {
-      document.body.classList.toggle('in-match', on);
-      this.score.classList.toggle('hidden', !on);
-      this.practice.classList.toggle('hidden', on);
-    });
     if (!state) return;
-    if (against !== null) {
-      const name = this.me();
-      // Nobody has given themselves a name yet
-      setText(this.myName, name === cleanName('') ? 'You' : name);
-      setText(this.theirName, against);
-      setText(this.myPoints, String(state.mine));
-      setText(this.theirPoints, String(state.theirs));
-      this.set('serves', state.serves, (who) => {
-        this.mySide.classList.toggle('has-ball', who === 'me');
-        this.theirSide.classList.toggle('has-ball', who === 'them');
-      });
-    } else {
-      setText(this.rally, String(state.rally));
-      setText(this.best, String(state.best));
-    }
+    const name = this.me();
+    // Nobody has given themselves a name yet
+    setText(this.myName, name === cleanName('') ? 'You' : name);
+    setText(this.theirName, state.against);
+    setText(this.myPoints, String(state.mine));
+    setText(this.theirPoints, String(state.theirs));
+    this.set('serves', state.serves, (who) => {
+      this.mySide.classList.toggle('has-ball', who === 'me');
+      this.theirSide.classList.toggle('has-ball', who === 'them');
+    });
 
     this.set('call', state.callout, (words) => {
       this.call.classList.toggle('hidden', !words);

@@ -11,7 +11,7 @@ const KEPT = 175;
 /** From this far to this close they wave at the player (m). */
 const WAVES = [45, 9] as const;
 
-/** Somebody who waits on a court for the player: looks their way, and waves when they come. */
+/** Somebody who waits on a court until the player steps on its spot: looks their way, and waves when they come. */
 export class ParkLocal {
   private readonly root = new THREE.Group();
   private readonly actor: RiggedHumanActor;

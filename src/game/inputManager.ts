@@ -8,7 +8,7 @@ export interface InputActions {
   onCycleMapLayer: () => void;
   onHorn: () => void;
   onToggleAudio: () => void;
-  onResetOrBall: () => void;
+  onReset: () => void;
   onSpecialAction?: () => void;
   onTouchHorn: () => void;
   onTouchReset: () => void;
@@ -105,7 +105,7 @@ export class InputManager {
       } else if (e.code === 'KeyU') {
         actions.onToggleAudio();
       } else if (e.code === 'KeyR') {
-        actions.onResetOrBall();
+        actions.onReset();
       } else if (e.code === 'KeyQ') {
         actions.onSpecialAction?.();
       }

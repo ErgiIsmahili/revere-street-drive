@@ -79,8 +79,8 @@ export interface TennisNews {
 export interface TennisRules {
   /** Side 0 serves first. */
   side: 0 | 1;
-  /** Points to win, by two. Null for knocking about: nobody counts, and I always serve. */
-  target: number | null;
+  /** Points to win, by two. */
+  target: number;
   /** Points they start with, if any. */
   score?: Score;
   /** Null when both players are played on this device: me and the bot. */
@@ -177,7 +177,6 @@ export class TennisMatch {
       Object.assign(this.points, { me: score[rules.side], them: score[1 - rules.side] });
     }
     this.server = this.serverFor(this.agreed.score);
-    if (rules.target === null) this.begin(this.agreed);
     if (!rules.link) return;
     this.stage = 'meeting';
     this.stopHearing = rules.link.on((event, age) => {
@@ -391,7 +390,6 @@ export class TennisMatch {
     const { side, target } = this.rules;
     const { score } = this.agreed;
     const [mine, theirs] = [score[side], score[1 - side]];
-    if (target === null) return;
     if (mine !== this.points.me || theirs !== this.points.them) {
       Object.assign(this.points, { me: mine, them: theirs });
       this.news.score(mine, theirs);
@@ -421,13 +419,11 @@ export class TennisMatch {
   }
 
   private serverFor([a, b]: Score): Who {
-    if (this.rules.target === null) return 'me';
     return serverAt(a + b) === this.rules.side ? 'me' : 'them';
   }
 
   private get isWon(): boolean {
-    const { target } = this.rules;
-    return target !== null && winnerOf(this.agreed.score, target) !== null;
+    return winnerOf(this.agreed.score, this.rules.target) !== null;
   }
 
   private say(type: string, what: Record<string, unknown> = {}): void {

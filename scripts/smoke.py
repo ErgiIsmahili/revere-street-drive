@@ -55,8 +55,31 @@ def show(name: str, img: Image.Image) -> None:
         print(f"PICTURE {name} {i // 3000:03d} {data[i:i + 3000]}", flush=True)
 
 
+def card(page: Page) -> str:
+    """What the cards above the controls say."""
+    return " ".join((page.locator("#hud-cards").inner_text()).split())
+
+
+def tap(page: Page, text: str) -> None:
+    """Presses the button on a card that starts with this."""
+    page.evaluate("t => [...document.querySelectorAll('#hud-cards button')].find(b => b.offsetParent && b.textContent.startsWith(t)).click()", text)
+    page.evaluate("() => __revereBench.step(1)")
+
+
+def step_on_light(page: Page, court: str) -> None:
+    """Puts the player on the light next to a court, such as "tennis-4"."""
+    page.evaluate("""court => {
+      const { x, z } = __revereBench.game().scene.getObjectByName(`ParkSpot ${court}`).position;
+      __revereBench.enterOnFootAt(x, z);
+      __revereBench.step(1);
+    }""", court)
+
+
 def play_courts(page: Page, name: str) -> None:
-    """Dribbles, shoots and loses to the bot at Hill Park, serves on the tennis court next to it, then walks off."""
+    """
+    Walks around on the courts at Hill Park, where nothing may start by itself. Plays the bot at basketball and at
+    tennis from the light next to the court, forfeits, loses a game, then walks off.
+    """
 
     def shoot(what: str, x: float, z: float) -> None:
         here = position(page)
@@ -70,12 +93,59 @@ def play_courts(page: Page, name: str) -> None:
         clothes = page.evaluate("() => __revereBench.clothes()")
         check(clothes == what, f"he wears his {'kit' if what == 'kit' else 'street clothes'} {where}", f"{clothes}")
 
-    page.evaluate("() => { __revereBench.setTimeOfDay('day'); __revereBench.enterOnFootAt(-1693.5, 826); }")
+    def just_walks(sport: str) -> None:
+        hud = page.locator("#hoops-hud" if sport == "basketball" else "#tennis-hud")
+        on = page.evaluate("() => { const { player, tennis } = __revereBench.game(); return [player, tennis].some((e) => e.activeCourt || e.match || e.getCameraOverride()); }")
+        check(not on and not hud.is_visible() and "Play" not in card(page), f"walking onto a {sport} court starts nothing", card(page))
+        wears("street", "there")
+        a = position(page)
+        page.keyboard.down("ArrowUp")
+        page.keyboard.down("Space")
+        page.evaluate("() => __revereBench.step(1)")
+        page.keyboard.up("Space")
+        page.keyboard.up("ArrowUp")
+        b = position(page)
+        check(abs(a["x"] - b["x"]) + abs(a["z"] - b["z"]) > 2 and not hud.is_visible(), "he walks across it like anywhere else")
+
+    def play_bot(sport: str, court: str) -> None:
+        step_on_light(page, court)
+        check("Play the bot" in card(page), f"stepping on the light next to it offers a game of {sport}", card(page))
+        show(f"{name}-{sport}-light", picture(page, f"{name}-{sport}-light"))
+        tap(page, "Play the bot")
+        check(page.evaluate("s => __revereBench.game().sports[s].match?.opponent.name", sport) == "Bot", "and that starts it")
+        wears("kit", f"to play {sport}")
+
+    def forfeit(sport: str) -> None:
+        """Changes their mind once, and then leaves."""
+        way_out = page.locator(".park-exit")
+        page.evaluate("() => __revereBench.step(1)")
+        check(way_out.is_visible() and "Forfeit" in way_out.inner_text(), "the way out of a game is on screen", way_out.inner_text())
+        show(f"{name}-{sport}-forfeit", picture(page, f"{name}-{sport}-forfeit"))
+        way_out.click()
+        page.evaluate("() => __revereBench.step(0.3)")
+        check("Forfeit the game?" in card(page) and not way_out.is_visible(), "it asks first", card(page))
+        show(f"{name}-{sport}-sure", picture(page, f"{name}-{sport}-sure"))
+        tap(page, "Keep playing")
+        check(page.evaluate("s => __revereBench.game().sports[s].match !== null", sport), "the game goes on for whoever stays")
+        page.keyboard.press("x")
+        page.evaluate("() => __revereBench.step(0.3)")
+        lost = "s => __revereBench.game().profile.me[s === 'tennis' ? 'tennis' : 'hoops'].lost"
+        before = page.evaluate(lost, sport)
+        tap(page, "Forfeit")
+        said = card(page)
+        check("The bot wins" in said and "You left the game" in said and page.evaluate(lost, sport) == before + 1, "forfeiting ends it and counts as a loss", said)
+        tap(page, "Leave")
+        check(page.evaluate("s => __revereBench.game().sports[s].match === null", sport) and card(page) == "" and not way_out.is_visible(), "and then he walks around again", card(page))
+
+    page.evaluate("() => { __revereBench.setTimeOfDay('day'); __revereBench.game().hud.setVisible(true); __revereBench.enterOnFootAt(-1693.5, 826); }")
     frames(page, 3)
     page.wait_for_timeout(6_000)
     frames(page, 3)
-    check(page.locator("#hoops-hud").is_visible(), "walking onto a basketball court starts shooting around")
-    wears("kit", "to play basketball")
+    show(f"{name}-court", picture(page, f"{name}-court"))
+    just_walks("basketball")
+    play_bot("basketball", "basketball-0")
+    # Three seconds to count down, and then he has the ball
+    page.evaluate("() => __revereBench.step(3)")
     page.evaluate("() => __revereBench.setHudVisible(false)")
     shoot("dribble", 2.2, 2.4)
     a = position(page)
@@ -93,8 +163,9 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     page.keyboard.up("Space")
     frames(page, 12)
+    page.evaluate("() => __revereBench.setHudVisible(true)")
+    forfeit("basketball")
     page.evaluate("""() => {
-      __revereBench.setHudVisible(true);
       window.ended = null;
       __revereBench.game().sports.basketball.startMatch(
         { id: "smoke", sport: "basketball", court: 0, side: 1, target: 1, opponent: { id: null, name: "Sully", look: { person: "ped_m4" } } },
@@ -112,9 +183,10 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     page.wait_for_timeout(4_000)
     frames(page, 3)
-    check(page.locator("#tennis-hud").is_visible(), "walking onto a tennis court starts knocking about")
-    check("Rally" in (page.locator("#tennis-hud").text_content() or ""), "without a score")
-    wears("kit", "to play tennis")
+    just_walks("tennis")
+    play_bot("tennis", "tennis-4")
+    # Three seconds to count down, and then he serves
+    page.evaluate("() => __revereBench.step(4)")
     page.evaluate("() => __revereBench.setHudVisible(false)")
     shoot("tennis-ready", 2.6, 1.8)
     page.keyboard.down("Space")
@@ -123,7 +195,8 @@ def play_courts(page: Page, name: str) -> None:
     page.keyboard.up("Space")
     frames(page, 3)
     shoot("tennis-serve", 2.6, 1.8)
-    frames(page, 30)
+    page.evaluate("() => __revereBench.setHudVisible(true)")
+    forfeit("tennis")
     page.evaluate("""() => __revereBench.game().tennis.startMatch(
         { id: "smoke", sport: "tennis", court: 4, side: 1, target: 7, opponent: { id: null, name: "Sal", look: { person: "ped_m8" } } },
         null, { score() {}, over() {} })""")
@@ -145,41 +218,37 @@ def play_courts(page: Page, name: str) -> None:
 def play_first_game(page: Page, name: str) -> None:
     """What a new player goes through: the drive to Hill Park, Dom, a lost game, one that is won, and the money."""
 
-    def card() -> str:
-        return " ".join((page.locator("#hud-cards").inner_text()).split())
-
-    def tap(text: str) -> None:
-        page.evaluate("t => [...document.querySelectorAll('#hud-cards button')].find(b => b.offsetParent && b.textContent.startsWith(t)).click()", text)
-        page.evaluate("() => __revereBench.step(1)")
-
     def game_over(mine: int, theirs: int) -> None:
         page.evaluate("([a, b]) => { const { player } = __revereBench.game(); const { tell } = player; tell.score(a, b); tell.over(a > b); }", [mine, theirs])
         page.evaluate("() => __revereBench.step(1)")
 
     page.evaluate("() => { __revereBench.teleportTo(108, 393, 1.95); const { profile, hud } = __revereBench.game(); profile.change({ intro: 'done' }); hud.setVisible(true); __revereBench.step(5); }")
-    check("to drive" in card(), "new players learn to drive first", card())
+    check("to drive" in card(page), "new players learn to drive first", card(page))
     page.keyboard.down("ArrowUp")
     page.evaluate("() => __revereBench.step(5)")
     page.keyboard.up("ArrowUp")
     said = page.locator("#gps-banner").text_content() or ""
-    check("Hill Park" in said and "to drive" not in card(), "then the GPS leads to Hill Park", f"{said} / {card()}")
+    check("Hill Park" in said and "to drive" not in card(page), "then the GPS leads to Hill Park", f"{said} / {card(page)}")
     page.evaluate("() => { __revereBench.enterOnFootAt(-1688, 829); __revereBench.step(2); }")
-    check("Dom wants to play you" in card(), "where somebody wants to play them", card())
+    check("Step on the light" in card(page) and "wants to play you" not in card(page), "where somebody waits until they step on the light", card(page))
+    show(f"{name}-dom-waits", picture(page, f"{name}-dom-waits"))
+    step_on_light(page, "basketball-0")
+    check("Dom wants to play you" in card(page), "and then wants to play them", card(page))
     page.wait_for_timeout(4_000)
     frames(page, 4)
     show(f"{name}-dom", picture(page, f"{name}-dom"))
     before = page.evaluate("() => __revereBench.game().profile.me.cash")
-    tap("Play to 5")
+    tap(page, "Play to 5")
     check(page.evaluate("() => __revereBench.game().player.match?.opponent.name") == "Dom", "the game is on")
     game_over(3, 5)
-    check("Dom wins" in card() and "Run it back" in card(), "whoever loses can run it back", card())
-    tap("Run it back")
+    check("Dom wins" in card(page) and "Run it back" in card(page), "whoever loses can run it back", card(page))
+    tap(page, "Run it back")
     game_over(5, 4)
-    check("You win" in card(), "and win", card())
+    check("You win" in card(page), "and win", card(page))
     me = page.evaluate("() => { const { me } = __revereBench.game().profile; return [me.tutorial, me.cash]; }")
     check(me == ["done", before + 1000], "for $1,000", str(me))
-    tap("Shake hands")
-    check("Midnight Ride" in card(), "and hear what to do next", card())
+    tap(page, "Shake hands")
+    check("Midnight Ride" in card(page), "and hear what to do next", card(page))
     picture(page, f"{name}-what-now")
     page.evaluate("() => { document.querySelector('.next-close').click(); __revereBench.exitOnFoot(); }")
 

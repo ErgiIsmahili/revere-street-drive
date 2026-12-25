@@ -33,7 +33,7 @@ export interface Playing {
   /** How it ended, as soon as that is known. Comes up on screen once the engine has shown the last point. */
   end: Ended | null;
   shown: boolean;
-  /** They have to decide whether they really want to give up. */
+  /** They have to decide whether they really want to forfeit. */
   asks: boolean;
   /** Somebody else has come to play, and they want to finish the game against the bot first. */
   finishing: boolean;
@@ -122,7 +122,7 @@ export class ParkWords {
     return line[0].id === this.ctx.room.me ? line[1].id : line[0].id;
   }
 
-  /** On the spot, or in line. `on` is false when they have stepped off it to shoot around while they wait. */
+  /** On the spot, or in line. `on` is false when they have stepped off it while they wait. */
   public atSpot(at: ParkCourt, on: boolean, company: boolean): CardView | null {
     const { ctx, seat } = this;
     const about = { kind: 'info', sport: at.sport, court: courtName(at) } as const;
@@ -189,7 +189,7 @@ export class ParkWords {
   public inGame(playing: Playing): InfoView | null {
     const { court, opponent, away, warmUp } = playing;
     const about = { kind: 'info', sport: court.sport, court: courtName(court) } as const;
-    if (playing.asks) return { ...about, title: 'Leave the game?', sub: `${capital(this.costs(playing))}.`, main: 'Keep playing', second: 'Leave' };
+    if (playing.asks) return { ...about, title: 'Forfeit the game?', sub: `${capital(this.costs(playing))}.`, main: 'Keep playing', second: 'Forfeit' };
     if (away > 1 && playing.over === null) {
       const sub = warmUp ? '' : `Or ${this.costs(playing)}.`;
       return { ...about, title: 'Back to the court', sub, countdown: secondsLeft(PATIENCE.walkedAway - away) };
@@ -224,7 +224,7 @@ export class ParkWords {
     return { ...about, title: gone, sub: wins, countdown: secondsLeft(PATIENCE.gone - alone) };
   }
 
-  /** What giving up a game costs: "Sam wins the $500". */
+  /** What forfeiting a game costs: "Sam wins the $500". */
   public costs({ opponent, stake, challenger }: Playing): string {
     if (challenger) return `${opponent.name} waits for you here`;
     return stake ? `${opponent.name} wins the ${dollars(2 * stake)}` : 'it counts as a loss';

@@ -29,8 +29,8 @@ export class ParkHint {
   /** Call every frame with the closest spot, or null while the player has other things to do. */
   public update(dt: number, near: ParkCourt | null): void {
     if (this.knows) return;
-    const { player, tennis, camera } = this.ctx;
-    const court = near && (player.activeCourt || tennis.activeCourt || Math.hypot(near.x - player.x, near.z - player.z) < NEAR) ? near : null;
+    const { player, camera } = this.ctx;
+    const court = near && Math.hypot(near.x - player.x, near.z - player.z) < NEAR ? near : null;
     if (this.card?.of !== court) this.show(court);
     if (!court) return;
     camera.getWorldDirection(looks);

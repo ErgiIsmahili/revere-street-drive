@@ -338,6 +338,27 @@ body.park-pose .tennis {
   font-weight: 700;
 }
 
+/* The way out, for as long as a game lasts */
+.park-exit {
+  min-height: 34px;
+  padding: 0 16px;
+  border-color: rgba(252, 165, 165, 0.5);
+  color: #fecaca;
+  font-family: inherit;
+  cursor: pointer;
+}
+.park-exit kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  font: inherit;
+  font-size: 11.5px;
+}
+.park-exit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* The app on the phone */
 .park-record {
   display: grid;

@@ -806,7 +806,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
     if (!forceFromButton && player.active && (player.activeCourt || tennis.activeCourt)) {
-      // On-court, E is dedicated to Jump / Block / Rebound / Lunge; use the "Drive" button to leave.
+      // In a game, E is dedicated to Jump / Block / Rebound / Lunge; use "Forfeit" or the "Drive" button to leave.
       return;
     }
     if (player.active) {
@@ -874,14 +874,12 @@ async function bootstrap(): Promise<void> {
       }
     }
     const blProx = world.blueLine.getStationProximity(player.x, player.z);
-    syncOnFootUi(Boolean(player.activeCourt));
+    syncOnFootUi();
     if (blProx) {
       showToast(
         `🚇 Near ${blProx.station.name} MBTA Blue Line Station! Walk onto the platform to ride the T!`,
         3.2
       );
-    } else if (player.activeCourt) {
-      showToast(player.activeCourt.name, 2.6);
     } else if (nearestCourtDist < 90) {
       showToast(`${nearestCourtName} is ${sayDistance(nearestCourtDist)} away`, 3.2);
     } else {
@@ -906,9 +904,9 @@ async function bootstrap(): Promise<void> {
       districtEl.textContent = lm.district;
       travelPanel.classList.add('hidden');
       if (lm.name.includes('🏀')) {
-        showToast(`${lm.name} — Tap "Walk" (or press E) to step out & hoop!`, 3.4);
+        showToast(`${lm.name} — Tap "Walk" (or press E), then step on the light to play!`, 3.4);
       } else if (lm.name.includes('🎾')) {
-        showToast(`${lm.name} — Tap "Walk" (or press E) and step onto the court to serve!`, 3.4);
+        showToast(`${lm.name} — Tap "Walk" (or press E), then step on the light to play!`, 3.4);
       } else if (lm.name.includes('🚇')) {
         showToast(`${lm.name} — Tap "Walk" (or press E) to walk onto the platform & ride the Blue Line!`, 3.6);
       } else {
@@ -1142,10 +1140,8 @@ async function bootstrap(): Promise<void> {
         const on = audio.toggle();
         btnAudio.textContent = on ? '🔊' : '🔇';
       },
-      onResetOrBall: () => {
-        if (player.active && player.activeCourt) {
-          player.giveBall();
-        } else if (!player.active) {
+      onReset: () => {
+        if (!player.active) {
           const snapped = snapToNearestRoad(car.x, car.z, false);
           car.teleport(snapped.x, snapped.z, snapped.heading);
           cameraRig.snapTo(snapped.x, snapped.z, snapped.heading);
@@ -1165,11 +1161,7 @@ async function bootstrap(): Promise<void> {
       },
       onTouchReset: () => {
         if (player.active) {
-          if (player.activeCourt) {
-            player.giveBall();
-          } else {
-            toggleOnFoot();
-          }
+          toggleOnFoot();
           return;
         }
         const snapped = snapToNearestRoad(car.x, car.z, false);
@@ -1181,7 +1173,7 @@ async function bootstrap(): Promise<void> {
     isTouchDevice
   );
   const inputs = inputMgr.drive;
-  const hoopsScreen = new HoopsHud(hoopsHud, inputMgr, () => profile.me.name, isTouchDevice, () => player.giveBall());
+  const hoopsScreen = new HoopsHud(hoopsHud, inputMgr, () => profile.me.name, isTouchDevice);
   const tennisScreen = new TennisHud(tennisHud, inputMgr, () => profile.me.name);
 
   const scheduleViewportSync = () => {
@@ -1267,7 +1259,6 @@ async function bootstrap(): Promise<void> {
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
-  tennis.friends = () => ctx.room.others.values();
   const rides = mountMidnightRide(ctx);
   const shop = mountShop(ctx);
   const park = mountPark(ctx);
@@ -1444,7 +1435,7 @@ async function bootstrap(): Promise<void> {
       player.z = z;
       player.y = world.getWalkSurfaceY(x, z);
       player.heading = heading;
-      syncOnFootUi(Boolean(player.activeCourt), false);
+      syncOnFootUi();
     },
     exitOnFoot: () => {
       if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
