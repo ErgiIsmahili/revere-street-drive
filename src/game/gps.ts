@@ -39,6 +39,7 @@ export interface GpsCar {
   speed: number;
   setWantedTurn(turn: WantedTurn | null): void;
   setPilot(plan: PilotPlan | null): void;
+  isBicycle(): boolean;
   teleport(x: number, z: number, heading: number): void;
 }
 
@@ -207,7 +208,7 @@ export function mountGps(deps: {
     handsOff = false;
     said = '';
     autoBtn.classList.add('on');
-    if (!hush) showToast('Autopilot on. Steer or brake to take over, hold GAS to hurry.', 3.2);
+    if (!hush) showToast('Autopilot on. Hold GAS to go faster and pass, steer or brake to take over.', 3.6);
   };
 
   const toggleAutopilot = () => (pilot ? takeOver('Autopilot off. You are driving.') : engage());
@@ -285,7 +286,8 @@ export function mountGps(deps: {
   /** Lets the autopilot drive for a frame. True once it has parked at the place. */
   const drive = (dt: number, inputs: DriveInputs): boolean => {
     if (!pilot || !guide) return false;
-    pilot.drive(dt, car, deps.world, inputs.forward);
+    // Nobody gets past anybody on a bicycle
+    pilot.drive(dt, car, deps.world, inputs.forward && !car.isBicycle());
     if (pilot.hopeless) {
       const spot = guide.laneAhead(6);
       if (spot) car.teleport(spot.x, spot.z, spot.heading);
@@ -294,9 +296,13 @@ export function mountGps(deps: {
     car.setPilot(pilot.plan);
     // Say what it is waiting for, without flickering
     saidFor += dt;
-    const waiting = Math.abs(car.speed) < 1.5 && (pilot.doing === 'red light' || pilot.doing === 'traffic') ? pilot.doing : '';
-    if (waiting !== said && saidFor > 0.6) {
-      said = waiting;
+    const { doing, haste } = pilot;
+    let now = '';
+    if (Math.abs(car.speed) < 1.5 && (doing === 'red light' || doing === 'traffic')) now = doing;
+    else if (doing === 'passing') now = doing;
+    else if (haste > 0.5) now = 'in a hurry';
+    if (now !== said && saidFor > 0.6) {
+      said = now;
       saidFor = 0;
     }
     setText(autoBtn, said ? `Autopilot: ${said}` : 'Autopilot on');

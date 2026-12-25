@@ -996,6 +996,75 @@
       },
       "noName": true,
       "notes": "Removed at the owner's request. An old map label on a house-sized building in a row of houses. Drawn as a two-family home like its neighbors."
+    },
+    "339-squire-rd-northgate-row": {
+      "locked": true,
+      "verifiedAt": "2026-12-25",
+      "source": "aerial",
+      "corridor": "northgate",
+      "match": {
+        "address": "339 Squire Road",
+        "name": "Northgate Shopping Center",
+        "centroid": [-1428.7, -1020.5],
+        "maxDistM": 5
+      },
+      "override": {
+        "tn": [
+          {"n": "Bank of America", "br": "boa", "x": -1530.4, "z": -993.4},
+          {"n": "T-Mobile", "br": "tmobile", "x": -1523.4, "z": -999.8},
+          {"n": "Burlington", "br": "burlington", "x": -1481.1, "z": -1037.1},
+          {"n": "Dr. Dental", "x": -1467.4, "z": -1041.4},
+          {"n": "Brazilian Soccer House", "x": -1460.6, "z": -1034.1},
+          {"n": "SNIPES", "br": "snipes", "x": -1451.4, "z": -1024.1},
+          {"n": "GNC", "br": "gnc", "x": -1442.8, "z": -1014.6},
+          {"n": "Sabanty Laundry", "x": -1437.6, "z": -1009.0},
+          {"n": "American Family Care", "x": -1428.7, "z": -999.3},
+          {"n": "Subway", "br": "subway", "x": -1420.9, "z": -990.9},
+          {"n": "Lena Hair Salon", "x": -1417.3, "z": -987.0},
+          {"n": "Hot Spot Tanning", "x": -1412.6, "z": -981.8},
+          {"n": "Yutaka Buffet", "br": "buffet", "x": -1406.4, "z": -975.0},
+          {"n": "Rainbow", "br": "rainbow", "x": -1397.0, "z": -964.9},
+          {"n": "D's Nails & Spa", "x": -1388.8, "z": -955.9},
+          {"n": "Petco", "br": "petco", "x": -1380.5, "z": -946.9},
+          {"n": "Skechers", "br": "skechers", "x": -1367.6, "z": -932.8},
+          {"n": "Sally Beauty", "br": "sallybeauty", "x": -1358.8, "z": -923.3},
+          {"n": "Edible Arrangements", "x": -1354.1, "z": -918.2},
+          {"n": "CVS Pharmacy", "br": "cvs", "x": -1343.3, "z": -906.4}
+        ]
+      },
+      "notes": "Shops in the order and with the widths of the leasing plan of July 2025 (Conviser Property Group), which add up to the 662 feet of the row on the map. T-Mobile is in the unit the plan still calls Sprint."
+    },
+    "270-charger-st-planet-fitness": {
+      "locked": true,
+      "verifiedAt": "2026-12-25",
+      "source": "aerial",
+      "corridor": "northgate",
+      "match": {
+        "centroid": [-1169.4, -836.4],
+        "maxDistM": 3
+      },
+      "override": {
+        "n": "Planet Fitness",
+        "br": "planetfitness",
+        "bk": "retail",
+        "a": 1
+      },
+      "notes": "Space 28 of the leasing plan, 120 by 160 feet, at the corner of the center by Charger Street."
+    },
+    "245-squire-rd-firestone": {
+      "locked": true,
+      "verifiedAt": "2026-12-25",
+      "source": "aerial",
+      "corridor": "northgate",
+      "match": {
+        "centroid": [-1307.2, -679.4],
+        "maxDistM": 3
+      },
+      "override": {
+        "n": "Firestone",
+        "bk": "retail"
+      },
+      "notes": "Space 31 of the leasing plan, the T-shaped building at Squire Road and Charger Street."
     }
   }
 }

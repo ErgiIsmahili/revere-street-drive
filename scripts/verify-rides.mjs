@@ -357,9 +357,10 @@ const noLines = () => {
 };
 
 /**
- * Drives the way the game moves the car. A good driver is taken to be the autopilot in a hurry: about 55 mph on
+ * Drives the way the game moves the car. A good driver is taken to be the autopilot, only quicker: about 55 mph on
  * main streets, slowing for bends, and not one to wait for a light.
  */
+const GOOD_DRIVER = { highway: 39.2, main: 26.1, through: 24.7, side: 19.6, ramp: 21.8, circle: 14.5, lot: 8.1, accel: 4.6, brake: 4.6, cornering: 5.4, slowest: 4.2 };
 class RealPlayer extends Player {
   constructor(options) {
     super(options);
@@ -367,7 +368,7 @@ class RealPlayer extends Player {
   }
 
   setOff() {
-    this.pilot ??= new G.Autopilot(this.guide, roads);
+    this.pilot ??= new G.Autopilot(this.guide, roads, GOOD_DRIVER);
     this.pilot.parked = false;
   }
 

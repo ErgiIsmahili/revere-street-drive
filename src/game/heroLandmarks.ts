@@ -14,7 +14,6 @@ import {
   frameFor,
   frameGroup,
   neonMat,
-  northgatePylonTexture,
   put,
   pyramidRoof,
   scoreboardTexture,
@@ -27,6 +26,7 @@ import {
 import { MIDFIELD, STADIUM, stadiumSpot } from './stadiumField';
 import { buildStadiumStands, isStandsOutline, standSurface } from './stadiumStands';
 import { BANDSTAND, buildBeachPavilions, isBeachPavilion, promenadeSurface } from './beachPavilions';
+import { buildNorthgate, isNorthgateRow, northgateFloor } from './northgate';
 import {
   buildBeachmontGables,
   buildBianchis,
@@ -53,7 +53,7 @@ import { buildMillsFireStation, buildMirageHall, buildYachtClub } from './pointO
  * - Harry Della Russo Stadium's scoreboard & floodlight towers (its stands and field house are in stadiumStands.ts)
  * - Immaculate Conception Church (133 Beach St)
  * - Revere Beach Blvd waterfront condo towers (balconies, glass rails, crowns) + DRYFT sign
- * - Northgate Shopping Center colonnade facades + Squire Rd tenant pylon
+ * - Northgate Shopping Center: the row of shops and the tall sign (northgate.ts)
  * - William G. Reinstein Bandstand (Revere Beach seawall promenade at Shirley Ave)
  * Buildings modelled after real photos (City Hall, library, fire station, Kelly's...) are in landmarkBuildings.ts.
  */
@@ -134,7 +134,7 @@ function getHeroKey(b: BuildingData): HeroKey | null {
 
 /** True when the generic OSM extrusion should be skipped (collision is still registered!). */
 export function isHeroLandmarkFootprint(b: BuildingData): boolean {
-  return b.sc !== undefined || getHeroKey(b) !== null || isUpperBroadway(b) || isStandsOutline(b) || isBeachPavilion(b);
+  return b.sc !== undefined || getHeroKey(b) !== null || isUpperBroadway(b) || isStandsOutline(b) || isBeachPavilion(b) || isNorthgateRow(b);
 }
 
 /**
@@ -156,12 +156,6 @@ const CONDO_TOWER_CENTERS: [number, number][] = [
   [523.6, 230.4], // The Eliot on Ocean
   [369.8, 607.0], // Dryft tower
 ];
-const NORTHGATE_PLAZA_CENTERS: [number, number][] = [
-  [-1142.8, -904.4],
-  [-1169.4, -836.4],
-];
-const NORTHGATE_LOT_TARGET: [number, number] = [-1206, -801];
-
 // Wonderland footbridge (OSM way 564190629) endpoints
 const WONDERLAND_BRIDGE_A: [number, number] = [385.2, 673.7];
 const WONDERLAND_BRIDGE_B: [number, number] = [432.3, 686.8];
@@ -692,99 +686,6 @@ function buildCondoTowers(
 }
 
 // ---------------------------------------------------------------------------
-// Northgate Shopping Center colonnades + Squire Rd tenant pylon
-// ---------------------------------------------------------------------------
-function buildNorthgate(
-  parent: THREE.Group,
-  M: HeroMats,
-  neonList: THREE.MeshBasicMaterial[],
-  roadGrid: RoadClearanceGrid,
-  collider: SpatialColliderGrid
-): void {
-  const fasciaMat = new THREE.MeshStandardMaterial({ color: 0xece4d2, roughness: 0.7 });
-  const ngTex = signTexture('NORTHGATE SHOPPING CENTER', {
-    w: 1024,
-    h: 112,
-    bg: '#166534',
-    fg: '#ffffff',
-    font: 'bold 64px Georgia, serif',
-    border: '#d4af37',
-    borderW: 8,
-  });
-  const ngMat = neonMat(ngTex, neonList);
-  for (const [pcx, pcz] of NORTHGATE_PLAZA_CENTERS) {
-    const b = findBuildingAt(pcx, pcz);
-    if (!b || !b.ob) continue;
-    const [cx, cz, ux, uz, hl, hw] = b.ob;
-    const elev = getFootprintElevationRange(b.p);
-    const baseY = elev.avgY + (elev.maxY - elev.avgY) * 0.45;
-    let nx = -uz;
-    let nz = ux;
-    const toX = NORTHGATE_LOT_TARGET[0] - cx;
-    const toZ = NORTHGATE_LOT_TARGET[1] - cz;
-    if (nx * toX + nz * toZ < 0) {
-      nx = -nx;
-      nz = -nz;
-    }
-    const g = new THREE.Group();
-    g.position.set(cx, baseY, cz);
-    g.rotation.y = Math.atan2(nx, nz); // local +Z = storefront normal, local X = along façade
-    const len = hl * 2 - 1.0;
-    const fz = hw;
-    put(g, new THREE.BoxGeometry(len, 0.4, 3.3), fasciaMat, 0, 4.45, fz + 1.65, 0, true);
-    put(g, new THREE.BoxGeometry(len, 1.5, 0.4), fasciaMat, 0, 5.2, fz + 3.15);
-    put(g, new THREE.BoxGeometry(len + 0.1, 0.18, 0.45), M.green, 0, 5.98, fz + 3.15);
-    for (let x = -len / 2 + 0.4; x <= len / 2 - 0.4 + 0.01; x += 6.5) {
-      put(g, tiledBox(0.55, 5.1, 0.55), M.brickRed, x, 1.75, fz + 3.0);
-    }
-    put(g, new THREE.PlaneGeometry(Math.min(len * 0.6, 24), 1.15), ngMat, 0, 5.2, fz + 3.37);
-    // Storefront glazing band under the colonnade
-    put(g, new THREE.BoxGeometry(len - 2, 2.6, 0.1), M.warmWindow, 0, 1.7, fz + 0.06);
-    parent.add(g);
-  }
-
-  // Tall double-sided tenant pylon at the Squire Rd entrance
-  const sA: [number, number] = [-1459.3, -779.7];
-  const sB: [number, number] = [-1421.0, -717.2];
-  const tx = sB[0] - sA[0];
-  const tz = sB[1] - sA[1];
-  const tl = Math.hypot(tx, tz);
-  const tdx = tx / tl;
-  const tdz = tz / tl;
-  let nx = tdz;
-  let nz = -tdx;
-  const mx = (sA[0] + sB[0]) / 2;
-  const mz = (sA[1] + sB[1]) / 2;
-  if (nx * (-1396 - mx) + nz * (-838 - mz) < 0) {
-    nx = -nx;
-    nz = -nz;
-  }
-  let px = mx;
-  let pz = mz;
-  for (let k = 0; k < 30; k++) {
-    if (roadGrid.minCurbClearance(px, pz) >= 2.6 && !collider.touches(px, pz, 2.2)) break;
-    px += nx;
-    pz += nz;
-  }
-  const pg = new THREE.Group();
-  pg.position.set(px, getTerrainHeight(px, pz) - 0.15, pz);
-  pg.rotation.y = Math.atan2(tdx, tdz); // faces along Squire Rd so both directions see it
-  for (const lx of [-2.1, 2.1]) {
-    put(pg, tiledBox(0.9, 11.5, 0.9), M.brickRed, lx, 5.75, 0, 0, true);
-  }
-  put(pg, new THREE.BoxGeometry(3.6, 8.6, 0.7), M.white, 0, 6.9, 0, 0, true);
-  const pylon = neonMat(northgatePylonTexture(), neonList);
-  put(pg, new THREE.PlaneGeometry(3.4, 8.4), pylon, 0, 6.9, 0.36);
-  put(pg, new THREE.PlaneGeometry(3.4, 8.4), pylon, 0, 6.9, -0.36, Math.PI);
-  const crown = new THREE.CylinderGeometry(2.6, 2.6, 0.8, 16, 1, false, -Math.PI / 2, Math.PI);
-  crown.rotateX(-Math.PI / 2);
-  put(pg, crown, M.green, 0, 11.4, 0);
-  put(pg, tiledBox(5.4, 0.6, 1.4), M.granite, 0, 0.3, 0);
-  parent.add(pg);
-  addBoxCollider(collider, px, pz, pg.rotation.y, 5.4, 1.4, 'Northgate Shopping Center');
-}
-
-// ---------------------------------------------------------------------------
 // William G. Reinstein Bandstand (Revere Beach seawall promenade at Shirley Ave)
 // ---------------------------------------------------------------------------
 function buildRevereBandstand(
@@ -967,7 +868,7 @@ export function buildRevereHeroLandmarks(
   });
   safe('Revere Beach Clock and pavilions', () => buildBeachPavilions(staticGroup, M, neonList, collider));
   safe('Condo towers', () => buildCondoTowers(staticGroup, parent, chunkMgr, M, neonList));
-  safe('Northgate', () => buildNorthgate(staticGroup, M, neonList, roadGrid, collider));
+  safe('Northgate', () => buildNorthgate(staticGroup, M, collider, REVERE_CITY.buildings.find(isNorthgateRow)));
 
   batchStaticGroupByMaterial(staticGroup, parent, chunkMgr, {
     chunkSize: 320,
@@ -980,6 +881,8 @@ export function buildRevereHeroLandmarks(
     if (stand !== null) return stand;
     const promenade = promenadeSurface(x, z);
     if (promenade !== null) return promenade;
+    const shops = northgateFloor(x, z);
+    if (shops !== null) return shops;
     // 1. Walkable Wonderland Pedestrian Bridge (ramps + elevated skybridge over Ocean Ave)
     if (bridgeSpec && currentY !== undefined) {
       const b = bridgeSpec;
