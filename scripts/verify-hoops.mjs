@@ -1,0 +1,474 @@
+/**
+ * Plays basketball without a browser: where a shot goes (src/game/hoopsFlight.ts), whose ball it is and what counts, in
+ * hundreds of games between two phones over bad lines (src/game/hoopsMatch.ts), and then the whole game with somebody
+ * at the controls (src/game/playerOnFoot.ts), against a friend and against the bot.
+ *
+ *   npm run verify:hoops              add -- --more=5 to play five times as many games, --seed=5 for other ones
+ */
+import { G, Line, NEW, PRACTICED, Somebody, court, dice, frame, playerOn } from './hoops-players.mjs';
+
+const { BallFlight, HalfCourt, HoopsMatch, TOUCH, aimShot, botSkill, flightAt, foresee, readEvent } = G;
+const asked = (name, usual) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? usual);
+const MORE = asked('more', 1);
+const SEED = asked('seed', 1);
+const TARGET = 11;
+let failures = 0;
+function check(ok, what, detail = '') {
+  if (!ok) failures++;
+  console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${what}${detail !== '' ? `  ${detail}` : ''}`);
+}
+const between = (r, a, b) => a + (b - a) * r();
+const percent = (part, all) => `${Math.round((100 * part) / all)}%`;
+
+// ---------------------------------------------------------------------------------------------------------- the ball
+console.log('The ball');
+const half = new HalfCourt({ x: 3, z: 5 }, 0.6, 0.8, 27.4, 15.3);
+{
+  const r = dice(11);
+  /** Lets go of the ball `far` from the rim, in a random direction. */
+  const letGo = (far, timing, late, layup, drops) => {
+    const way = between(r, -1.45, 1.45);
+    const at = (m) => [m * Math.cos(way), m * Math.sin(way)];
+    const [[out, side], hands] = [at(far), at(far - 0.3)];
+    return aimShot({ from: [...hands, layup ? -0.2 : -0.5], out, side, timing, late, layup, fadeaway: false }, drops, r);
+  };
+  let right = 0;
+  let shots = 0;
+  let clean = 0;
+  let greens = 0;
+  for (const [far, layup] of [[1.2, true], [3.4, true], [2.6, false], [4.5, false], [7.5, false], [10.5, false]]) {
+    for (const [timing, drops] of [['green', true], ['early', true], ['early', false], ['late', true], ['late', false], ['miss', false]]) {
+      for (let i = 0; i < 60; i++, shots++) {
+        const thrown = letGo(far, timing, timing === 'late', layup, drops);
+        if ((foresee(thrown, half).inAt !== null) === drops) right++;
+        if (timing !== 'green' || layup || far < 6) continue;
+        const ball = new BallFlight(thrown);
+        while (!ball.scored && ball.t < 4) ball.step();
+        greens++;
+        if (!(ball.touched & (TOUCH.rim | TOUCH.board))) clean++;
+      }
+    }
+  }
+  check(right === shots, 'a shot does what was decided when it left the hand', `${right} of ${shots}`);
+  check(clean === greens, 'one from the green outside drops clean', `${clean} of ${greens}`);
+
+  let same = 0;
+  for (let i = 0; i < 300; i++) {
+    const thrown = letGo(between(r, 1, 11), ['early', 'late', 'miss'][i % 3], i % 2 === 0, false, i % 5 === 0);
+    // The other phone gets it as text, and draws more or fewer frames
+    const [here, there] = [new BallFlight(thrown), new BallFlight(JSON.parse(JSON.stringify(thrown)))];
+    while (here.t < 3) here.advance(1 / 60);
+    while (there.t < here.t - 1e-9) there.advance(Math.min(between(r, 0.004, 0.07), here.t - there.t));
+    if (there.touched === here.touched && Math.abs(there.out - here.out) + Math.abs(there.side - here.side) + Math.abs(there.up - here.up) < 1e-9) same++;
+  }
+  check(same === 300, 'and flies exactly the same on another phone', `${same} of 300`);
+
+  const lines = [
+    ['at the top', half.isDeep(half.x(7.25, 0), half.z(7.25, 0)), half.isDeep(half.x(7.1, 0), half.z(7.1, 0))],
+    ['on the wing', half.isDeep(half.x(5.2, 5.2), half.z(5.2, 5.2)), half.isDeep(half.x(5, 5), half.z(5, 5))],
+    ['in the left corner', half.isDeep(half.x(0, -6.72), half.z(0, -6.72)), half.isDeep(half.x(0, -6.5), half.z(0, -6.5))],
+    ['in the right corner', half.isDeep(half.x(1, 6.72), half.z(1, 6.72)), half.isDeep(half.x(1, 6.5), half.z(1, 6.5))],
+  ];
+  for (const [where, two, one] of lines) check(two && !one, `behind the line counts two, inside one: ${where}`);
+}
+
+// ------------------------------------------------------------------------------------------------ what the other sends
+console.log('What the other phone sends');
+{
+  const shot = { kind: 'jumper', points: 2, timing: 'green', from: [7.1, 0, -0.5], v: [-5, 0, 7], hold: 0 };
+  const good = [
+    { type: 'check', n: 1, ball: 0, wait: 3.2, why: 'start', score: [0, 0] },
+    { type: 'shot', n: 2, shot },
+    { type: 'block', n: 3, at: 0.2, from: [5, 0, 0.4], v: [3, 0, 2.6] },
+    { type: 'take', n: 4, ball: 1, how: 'board' },
+    { type: 'cleared', n: 5 },
+    { type: 'basket', n: 6, score: [2, 0] },
+    { type: 'ask', n: 6, what: 'steal', at: 0 },
+    { type: 'no', n: 6, what: 'steal' },
+    { type: 'beat', n: 6, score: [2, 0] },
+    { type: 'lost', n: 6 },
+    { type: 'move', n: 6, move: 'cross' },
+  ];
+  check(good.every((e) => readEvent(JSON.parse(JSON.stringify(e)))?.type === e.type), 'everything there is to say is understood');
+  const bad = [
+    null, undefined, 7, 'shot', [], {}, { type: 'shot' }, { type: 'nothing', n: 1 }, { type: 'beat', n: 1.5, score: [0, 0] }, { type: 'beat', n: -1, score: [0, 0] },
+    { type: 'beat', n: 2, score: [0] }, { type: 'beat', n: 2, score: ['1', 2] }, { type: 'beat', n: 2, score: [0, 1e9] }, { type: 'check', n: 1, ball: 2, wait: 1, why: 'start', score: [0, 0] },
+    { type: 'check', n: 1, ball: 0, wait: 1e9, why: 'start', score: [0, 0] }, { type: 'check', n: 1, ball: 0, wait: 1, why: '__proto__', score: [0, 0] }, { type: 'take', n: 1, ball: 0, how: 'magic' },
+    { type: 'shot', n: 1, shot: { ...shot, from: [1, 2] } }, { type: 'shot', n: 1, shot: { ...shot, v: [NaN, 0, 0] } }, { type: 'shot', n: 1, shot: { ...shot, v: [1e9, 0, 0] } },
+    { type: 'shot', n: 1, shot: { ...shot, points: 11 } }, { type: 'shot', n: 1, shot: { ...shot, hold: 60 } }, { type: 'ask', n: 1, what: 'block', at: -1 }, { type: 'move', n: 1, move: 'fly' },
+  ];
+  const through = bad.filter((e) => readEvent(e) !== null);
+  check(through.length === 0, 'and everything else is dropped', JSON.stringify(through[0]) ?? '');
+  check(readEvent({ type: 'shot', n: 1, shot: { ...shot, from: [3, 1, -0.5] } }) === null, 'nobody gets two for a shot from close by');
+}
+
+// --------------------------------------------------------------------------------------------------------- the rules
+/** Something in a message comes out wrong. */
+function garble(message, r) {
+  const roll = r();
+  if (roll < 0.35) return { ...message, n: (message.n ?? 0) + Math.floor(r() * 7) - 3 };
+  if (roll < 0.6) return { ...message, type: ['check', 'shot', 'block', 'take', 'cleared', 'basket', 'ask', 'no', 'beat', 'lost', 'move'][Math.floor(r() * 11)] };
+  if (roll < 0.75) return { ...message, score: [99, 99] };
+  if (roll < 0.9) return { ...message, ball: 7, at: -1, wait: 1e9, shot: { from: [1, 2] } };
+  return null;
+}
+
+/** Calls (phone calls, that is) and tunnels: now and then one of the two sleeps, or nothing gets through for a while. */
+class Trouble {
+  #next;
+  #until = 0;
+  #who = null;
+  constructor(most, r) {
+    Object.assign(this, { most, r });
+    this.#next = most ? between(r, 4, 34) : Infinity;
+  }
+  at(now) {
+    if (now > this.#next && now > this.#until) {
+      this.#until = now + this.r() * this.most;
+      this.#next = this.#until + between(this.r, 5, 45);
+      this.#who = [null, null, 0, 1][Math.floor(this.r() * 4)];
+    }
+    const on = now < this.#until;
+    return { on, down: on && this.#who === null, asleep: on ? this.#who : null };
+  }
+}
+
+/** Follows both sides of a game and notes what should never happen. */
+class Watch {
+  bothHaveIt = 0;
+  longest = 0;
+  waited = 0;
+  #quiet = 0;
+  #n = 0;
+  see([a, b], dt, paused) {
+    if (a.ball === 0 && b.ball === 1) this.bothHaveIt++;
+    if (a.waiting || b.waiting) this.waited += dt;
+    const n = a.n + b.n;
+    this.#quiet = n !== this.#n || paused ? 0 : this.#quiet + dt;
+    this.#n = n;
+    this.longest = Math.max(this.longest, this.#quiet);
+  }
+}
+
+/** Notes every decision a device goes by, whether it was its own or came from the other one. */
+function keepLog(match) {
+  const log = [];
+  const enact = match.enact.bind(match);
+  match.enact = (e, by, age) => {
+    log.push(`${e.n} ${e.type} ${e.ball ?? ''} ${e.how ?? e.why ?? ''} by ${by}`);
+    enact(e, by, age);
+  };
+  return log;
+}
+
+/** Two devices with nobody drawn: whoever has the ball does something at random, and so does the other one. */
+function rulesOnly(seed, how) {
+  const r = dice(seed);
+  const DT = 1 / 30;
+  const lines = [new Line(how, r), new Line(how, r)];
+  const trouble = new Trouble(how.pauses, r);
+  const watch = new Watch();
+  let now = 0;
+  const sides = [0, 1].map((me) => {
+    const side = { me, over: null, told: [0, 0], from: r() * how.late };
+    side.match = new HoopsMatch({
+      court: half,
+      me,
+      target: TARGET,
+      send: (event) => lines[me].send(event, now),
+      random: r,
+      inReach: () => r() < 0.85,
+      tell: (news) => {
+        if (news.type === 'over') side.over = news.by;
+        if (news.type === 'score') side.told = [...side.match.score];
+      },
+    });
+    side.log = keepLog(side.match);
+    return side;
+  });
+  const act = ({ match, me }) => {
+    const now_and_then = (perSecond) => r() < perSecond * DT;
+    if (match.still) return;
+    if (match.phase === 'air') {
+      if (match.shooter !== me && now_and_then(0.35)) match.block(me, match.flightT);
+      if (match.loose && now_and_then(2)) match.grab(me);
+    } else if (match.ball === me && match.mustClear) {
+      if (now_and_then(1.2)) match.takeBack(me);
+    } else if (match.ball === me && now_and_then(how.lazy ? 0.05 : 0.6)) {
+      const [out, side, drops] = [r() * 9, between(r, -6, 6), r() < 0.45];
+      const deep = Math.hypot(out, side) > 7.2;
+      const shot = { kind: 'jumper', points: deep ? 2 : 1, timing: drops ? 'green' : 'early', hold: 0 };
+      match.shoot(me, { ...shot, ...aimShot({ from: [out, side, -0.5], out, side, timing: shot.timing, late: false, layup: false, fadeaway: false }, drops, r) });
+    } else if (match.ball === me && now_and_then(0.5)) match.show('cross');
+    else if (match.ball !== me && now_and_then(0.35)) match.steal(me);
+  };
+  while (now < how.most && sides.some((s) => s.over === null)) {
+    now += DT;
+    const { on, down, asleep } = trouble.at(now);
+    for (const side of sides) {
+      const heard = lines[1 - side.me].take(now, down);
+      if (now < side.from) continue; // still putting the court on the screen
+      for (const { message, age } of heard) side.match.hear(r() < (how.garble ?? 0) ? garble(message, r) : message, age);
+      if (asleep === side.me) continue;
+      side.match.update(DT);
+      if (side.over === null) act(side);
+    }
+    watch.see(sides.map((s) => s.match), DT, on);
+  }
+  const [a, b] = sides;
+  const agree = a.over !== null && a.over === b.over && a.told[a.over] >= TARGET && a.told[1 - a.over] < TARGET;
+  return { now, watch, sides, agree, sameScore: a.told.join() === b.told.join(), sameLog: a.log.join() === b.log.join() };
+}
+
+console.log('The rules, between two phones');
+{
+  const usual = { delay: 0.09, jitter: 0.15, late: 1, most: 3000 };
+  const cases = {
+    'over a good line': { ...usual, games: 60, delay: 0.05, jitter: 0.03 },
+    'over a bad line': { ...usual, games: 60, delay: 0.18, jitter: 0.5, late: 3 },
+    'with phone calls and tunnels': { ...usual, games: 60, pauses: 12 },
+    'with lost messages': { ...usual, games: 60, lose: 0.02 },
+    'with garbled messages': { ...usual, games: 120, garble: 0.03, pauses: 4 },
+    'with nobody doing much': { ...usual, games: 10, lazy: true, most: 9000 },
+  };
+  for (const [name, how] of Object.entries(cases)) {
+    const games = Array.from({ length: how.games * MORE }, (_, i) => rulesOnly(SEED * 1e4 + i, how));
+    // What went missing or came out wrong can cost a basket, but never the agreement on who won
+    const unsound = how.lose || how.garble;
+    const agree = games.filter((g) => g.agree && (how.garble || g.sameScore) && (unsound || g.sameLog)).length;
+    const both = games.reduce((sum, g) => sum + g.watch.bothHaveIt, 0);
+    const longest = Math.max(...games.map((g) => g.watch.longest));
+    const ok = agree === games.length && (how.garble || both === 0) && longest < (how.garble ? 45 : 22);
+    check(ok, `${name}: both agree, and it goes on`, `${agree} of ${games.length} games, at most ${longest.toFixed(0)} s without a decision${both ? `, ${both} frames with two balls` : ''}`);
+  }
+}
+
+// --------------------------------------------------------------------------------------------------- against a friend
+/** One phone: the player, the friend as they are seen here, and what goes over the line. */
+class Phone {
+  over = null;
+  told = [0, 0];
+  problems = [];
+  #ears = new Set();
+  #meter = new G.MotionMeter();
+  #how = G.still();
+  #pace = new G.PosePace();
+
+  constructor(me, where, line, kind, r, now) {
+    Object.assign(this, { me, line, r });
+    this.player = playerOn(where);
+    this.player.x += me * 2;
+    this.somebody = new Somebody(this.player, kind, r);
+    const card = { id: 'friend', name: me ? 'Ann' : 'Dee', look: { person: 'hooper' }, vehicle: { car: 'camry', paint: null } };
+    this.friend = new G.Friend(card, 1 - me, false, now);
+    // Their body is not drawn here, but it says what they do
+    this.body = { ready: true, canDribble: false, lastPose: { dt: 0, anim: 'idle' }, getHandWorldPosition: () => false, getBallWorldPosition: () => false };
+  }
+
+  start(target, clock) {
+    const seen = () => (this.friend.pose?.kind === 'foot' ? this.friend.pose : null);
+    const link = {
+      send: (event) => this.line.send({ event }, clock()),
+      on: (hear) => {
+        this.#ears.add(hear);
+        return () => this.#ears.delete(hear);
+      },
+      opponent: seen,
+      opponentActor: () => seen() && Object.assign(this.body, { lastPose: seen().body }),
+    };
+    const setup = { id: 'm1', sport: 'basketball', court: 0, side: this.me, target, opponent: { id: 'friend', name: this.friend.card.name, look: this.friend.card.look } };
+    this.player.startMatch(setup, link, {
+      score: (mine, theirs) => {
+        if (mine < this.told[0] || theirs < this.told[1]) this.problems.push('the score went down');
+        this.told = [mine, theirs];
+      },
+      over: (won) => {
+        if (this.over !== null) this.problems.push('it ended twice');
+        if (this.player.match) this.problems.push('still in the game when it is over');
+        this.over = won;
+      },
+    });
+    this.match = this.player.game;
+    this.log = keepLog(this.match);
+    // Kept, since the player lets go of the game when it is over
+    this.half = this.player.half;
+  }
+
+  hear({ message, sent, age }, now) {
+    if (message.event) return this.#ears.forEach((hear) => hear(message.event, age));
+    const heard = G.unpackPose(message.pose);
+    if (heard) this.friend.hear({ at: sent, ...heard }, now);
+    else this.problems.push('a pose got lost');
+  }
+
+  frame(now, dt) {
+    const { player, match } = this;
+    this.friend.update(now);
+    frame(player, match && this.over === null ? this.somebody.keys(dt) : {}, dt);
+    this.#say(now);
+    const { at } = player.ball;
+    if (!Number.isFinite(player.x + player.z + at.x + at.y + at.z)) this.problems.push('nowhere');
+    if (!player.match) return;
+    const [out, side] = [this.half.out(player.x, player.z), this.half.side(player.x, player.z)];
+    if (Math.abs(side) > this.half.sideLine + 0.3 || out > this.half.halfLine + 0.3 || out < -1.9) this.problems.push(`out of bounds at ${out.toFixed(1)}, ${side.toFixed(1)}`);
+    const holder = match.phase === 'live' && match.ball === this.me ? player : null;
+    if (holder && Math.hypot(at.x - player.x, at.z - player.z) > 4) this.problems.push('the ball is not with whoever has it');
+  }
+
+  /** Tells the other phone where the player is, as src/net/room.ts does. */
+  #say(now) {
+    const { x, y, z, heading, speed, jump, humanActor } = this.player;
+    const pose = { kind: 'foot', x, y, z, heading, speed, jump, kit: true, racket: false, body: humanActor.lastPose };
+    this.#meter.measure(pose, now, this.#how);
+    if (!this.#pace.due(pose, this.#how, now, 4)) return;
+    this.#pace.told(pose, this.#how, now);
+    this.line.send({ pose: G.packPose({ pose, how: this.#how, quiet: this.#pace.quiet(pose, this.#how, 4), leaps: this.#meter.leaps }) }, now);
+  }
+}
+
+/** A whole game between two phones, each with somebody at the controls. */
+function friends(seed, how) {
+  const r = dice(seed);
+  Math.random = r;
+  const dt = 1 / (how.frames ?? 60);
+  const where = court();
+  const lines = [new Line(how, r), new Line(how, r)];
+  const trouble = new Trouble(how.pauses, r);
+  const watch = new Watch();
+  let now = 10;
+  const phones = [0, 1].map((me) => new Phone(me, where, lines[me], how.kind ?? PRACTICED, r, now));
+  const from = [now + 0.3 + r() * how.late, now + 0.3 + r() * how.late];
+  let apart = 0;
+  while (now < how.most && phones.some((p) => p.over === null)) {
+    now += dt;
+    const { on, down, asleep } = trouble.at(now);
+    for (const phone of phones) {
+      for (const heard of lines[1 - phone.me].take(now, down)) phone.hear(heard, now);
+      if (asleep === phone.me) continue;
+      if (!phone.match && now > from[phone.me]) phone.start(TARGET, () => now);
+      phone.frame(now, dt);
+    }
+    const [a, b] = phones.map((p) => p.match);
+    if (!a || !b) continue;
+    watch.see([a, b], dt, on);
+    // On a usual line, both see the ball in the same place once a shot is well on its way
+    if (how.close && a.n === b.n && a.phase === 'air' && b.phase === 'air' && Math.min(a.flightT - a.shot.hold, b.flightT - b.shot.hold) > 0.75 && !a.blocked && !a.loose) {
+      apart = Math.max(apart, phones[0].player.ball.at.distanceTo(phones[1].player.ball.at));
+    }
+  }
+  const [a, b] = phones;
+  const agree = a.over !== null && b.over === !a.over && a.told.join() === [...b.told].reverse().join() && Math.max(...a.told) >= TARGET && Math.min(...a.told) < TARGET;
+  return { now: now - 10, watch, phones, apart, problems: [...a.problems, ...b.problems], agree: agree && a.log.join() === b.log.join(), log: a.log };
+}
+
+console.log('Against a friend, with somebody at the controls on both phones');
+{
+  const usual = { delay: 0.09, jitter: 0.12, late: 1, most: 3000 };
+  const cases = {
+    'at home': { ...usual, games: 8, delay: 0.05, jitter: 0.03, close: true },
+    'on cellular': { ...usual, games: 8, late: 3, close: true },
+    'on a very bad line': { ...usual, games: 6, delay: 0.2, jitter: 0.5 },
+    'with phone calls and tunnels': { ...usual, games: 8, pauses: 12 },
+    'new to it, at 25 frames a second': { ...usual, games: 4, frames: 25, kind: NEW },
+  };
+  const all = [];
+  for (const [name, how] of Object.entries(cases)) {
+    const games = Array.from({ length: how.games * MORE }, (_, i) => friends(SEED * 1e4 + 500 + i, how));
+    all.push(...games);
+    const agree = games.filter((g) => g.agree).length;
+    const problems = games.flatMap((g) => g.problems);
+    const both = games.reduce((sum, g) => sum + g.watch.bothHaveIt, 0);
+    const longest = Math.max(...games.map((g) => g.watch.longest));
+    const apart = Math.max(...games.map((g) => g.apart));
+    const minutes = games.reduce((sum, g) => sum + g.now, 0) / games.length / 60;
+    check(
+      agree === games.length && problems.length === 0 && both === 0 && longest < 24 && apart < 0.8,
+      `${name}: same ball, same score, same winner`,
+      `${agree} of ${games.length} games of ${minutes.toFixed(1)} min${how.close ? `, a shot is seen at most ${(apart * 100).toFixed(0)} cm apart` : ''}${problems.length ? `, ${problems[0]}` : ''}`
+    );
+  }
+  const count = (what) => all.reduce((sum, g) => sum + g.log.filter((line) => line.includes(what)).length, 0) / all.length;
+  const usually = ['steal', 'block', 'board', 'cleared', 'out', 'clock'].map((what) => `${count(what).toFixed(1)} ${what}`);
+  check(count('steal') > 0.3 && count('block') > 0.3 && count('board') > 3, 'they steal, block and rebound', `a game: ${usually.join(', ')}`);
+
+  // Somebody leaves in the middle
+  const r = dice(3);
+  const phones = [0, 1].map((me) => new Phone(me, court(), new Line({ delay: 0.05, jitter: 0 }, r), PRACTICED, r, 0));
+  let now = 0;
+  const play = (seconds, on) => {
+    for (const until = now + seconds; now < until; now += 1 / 60) {
+      for (const phone of phones) {
+        for (const heard of phones[1 - phone.me].line.take(now, !on)) phone.hear(heard, now);
+        if (on || phone.me === 0) phone.frame(now, 1 / 60);
+      }
+    }
+  };
+  play(0.5, true);
+  for (const phone of phones) phone.start(TARGET, () => now);
+  play(6, true);
+  const { player } = phones[0];
+  play(3, false);
+  const [x, z, hud] = [player.x, player.z, player.update(0, {}, { resolveCircle: () => ({}) }, 999, 999)];
+  play(2, false);
+  check(hud.match.waiting && player.x === x && player.z === z, 'when the other one goes quiet, everything stands still');
+  player.endMatch();
+  play(1, false);
+  check(player.match === null && phones[0].over === null && player.ballState === 'mine', 'whoever is left has a ball and can shoot around', player.ballState);
+}
+
+// --------------------------------------------------------------------------------------------------- against the bot
+/** A whole game against a bot as good as this record calls for. */
+function againstBot(seed, kind, record) {
+  const r = dice(seed);
+  Math.random = r;
+  const player = playerOn(court());
+  player.record = () => record;
+  let over = null;
+  let told = [0, 0];
+  const setup = { id: 'm1', sport: 'basketball', court: 0, side: seed & 1, target: TARGET, opponent: { id: null, name: 'Bot', look: { person: 'ped_m4' } } };
+  player.startMatch(setup, null, { score: (...score) => (told = score), over: (won) => (over = won) });
+  const log = keepLog(player.game);
+  const somebody = new Somebody(player, kind, r);
+  let t = 0;
+  for (; over === null && t < 1200; t += 1 / 60) frame(player, somebody.keys(1 / 60), 1 / 60);
+  return { won: over, t, told, log, free: player.match === null && player.ballState === 'mine' };
+}
+
+console.log('Against the bot');
+{
+  const play = (kind, ahead, games) => {
+    const played = Array.from({ length: games * MORE }, (_, i) => againstBot(SEED * 1e4 + 900 + i, kind, { won: ahead, lost: 0 }));
+    const won = played.filter((g) => g.won).length;
+    const minutes = played.reduce((sum, g) => sum + g.t, 0) / played.length / 60;
+    return { played, share: won / played.length, says: `${percent(won, played.length)} of ${played.length}, ${minutes.toFixed(1)} min each` };
+  };
+  const first = play(NEW, 0, 40);
+  const best = play(PRACTICED, 60, 40);
+  const played = [...first.played, ...best.played];
+  check(played.every((g) => g.won !== null && g.free), 'every game ends, and then the player is free again', `${played.length} games`);
+  check(played.every((g) => g.won === g.told[0] >= TARGET && g.won !== g.told[1] >= TARGET), 'whoever gets to 11 first has won');
+  check(first.share > 0.25 && first.share < 0.75, 'somebody new wins about every other of their first games', first.says);
+  check(best.share > 0.25 && best.share < 0.75, 'and somebody practiced about every other against the best bot', best.says);
+  const skills = [-9, -3, 0, 5, 20, 90].map((ahead) => botSkill(ahead < 0 ? { won: 0, lost: -ahead } : { won: ahead, lost: 0 }));
+  check(skills.every((s, i) => s >= 0 && s <= 1 && (i === 0 || s >= skills[i - 1])), 'it gets better with every game the player wins, and easier again when they lose', skills.map((s) => s.toFixed(2)).join(' '));
+
+  // What has to happen between a steal and a basket, in all of these games
+  let early = 0;
+  for (const { log } of played) {
+    let owes = false;
+    let holder = 0;
+    for (const line of log) {
+      const [, type, ball, why] = line.split(' ');
+      if (type === 'take') {
+        owes = why === 'steal' || Number(ball) !== holder;
+        holder = Number(ball);
+      } else if (type === 'check') [owes, holder] = [false, Number(ball)];
+      else if (type === 'cleared') owes = false;
+      else if (type === 'shot' && owes) early++;
+    }
+  }
+  check(early === 0, 'nobody shoots before taking it back behind the arc');
+}
+
+console.log(failures ? `\n${failures} failed` : '\nAll good');
+process.exit(failures ? 1 : 0);
