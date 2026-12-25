@@ -3,6 +3,9 @@
  *
  *   npm run verify:autopilot           add -- --list for the trips with something wrong, --all for more trips, --lots for only those with a parking lot
  *
+ * A third of the trips are driven again with the gas held, when it is in a hurry and passes people: --hurried for all of
+ * them, --calm for none. --trip=from:to shows one trip step by step, with --hurry for that one in a hurry.
+ *
  * Traffic, lights and signs are the game's own.
  */
 import { lightsAndSigns, loadGame } from './traffic-map.mjs';
@@ -70,8 +73,10 @@ const near = function* (x, z) {
 };
 /** Only cars this close to the player matter here (m). */
 const REACH = 170;
+/** In a hurry it looks further ahead. */
+const FAR = 290;
 
-function trip(from, to, trace = false) {
+function trip(from, to, trace = false, hurry = false) {
   // The same trip always meets the same lights and traffic
   seed = [...`${from.id}${to.id}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 2147483647, 7);
   clock = Math.floor(random() * 3000);
@@ -81,13 +86,14 @@ function trip(from, to, trace = false) {
   if (!gps.start({ name: to.name, x: to.x, z: to.z }, s.x, s.z, s.heading)) return { ok: false, why: 'no way there' };
   const pilot = new G.Autopilot(gps, roads);
   const flow = new G.TrafficFlow(plan, 70);
-  flow.setReach(REACH);
+  flow.setReach(hurry ? FAR : REACH);
   const { cars } = flow;
   const me = { x: s.x, y: G.getTerrainHeight(s.x, s.z), z: s.z, heading: s.heading, speed: 0, long: 2.3, wide: 0.95 };
-  const world = { cars, people: [], stopLines: signals.stopLines };
+  const world = { cars, people: [], stopLines: signals.stopLines, get sight() { return flow.sight; } };
   const goal = gps.route.points[gps.route.points.length - 1];
   const usesLot = gps.route.roads.includes(G.LOT);
-  const r = { ok: false, usesLot, walls: 0, amongCars: 0, planned: gps.route.length, crashes: 0, redRun: 0, signRun: 0, off: 0, helped: 0, hard: 0, pull: 0, rerouted: 0, where: [] };
+  const r = { ok: false, usesLot, walls: 0, amongCars: 0, planned: gps.route.length, crashes: 0, redRun: 0, signRun: 0, off: 0, helped: 0, hard: 0, pull: 0, rerouted: 0, passed: 0, wrongSide: 0, top: 0, where: [] };
+  const ahead = new Map();
   let touching = -1;
   let lastV = 0;
   let said = '';
@@ -99,8 +105,10 @@ function trip(from, to, trace = false) {
     signals.update(clock);
     const what = gps.update(DT, s.x, s.z, s.heading, Math.abs(v));
     if (what === 'rerouted') r.rerouted++;
-    pilot.drive(DT, { x: s.x, z: s.z, heading: s.heading, speed: v }, world, false);
-    if (trace && pilot.doing !== said) console.log(`${t.toFixed(1).padStart(6)} s  ${Math.round(s.x)},${Math.round(s.z)}  ${(v * MPH).toFixed(0)} mph  ${(said = pilot.doing)}`);
+    pilot.drive(DT, { x: s.x, z: s.z, heading: s.heading, speed: v }, world, hurry);
+    r.top = Math.max(r.top, v);
+    if (pilot.passing.over) r.wrongSide += DT;
+    if (trace && pilot.doing !== said) console.log(`${t.toFixed(1).padStart(6)} s  ${Math.round(s.x)},${Math.round(s.z)}  ${(v * MPH).toFixed(0)} mph  ${(said = pilot.doing)}${pilot.passing.over ? ' (oncoming lane)' : ''}  lane ${pilot.passing.target.toFixed(1)}`);
     if (pilot.parked) {
       r.ok = Math.hypot(s.x - goal[0], s.z - goal[1]) < 8;
       r.end = { x: s.x, z: s.z, heading: s.heading };
@@ -152,10 +160,24 @@ function trip(from, to, trace = false) {
     }
     Object.assign(me, { x: s.x, y: G.getHeightNear(s.x, s.z, me.y), z: s.z, heading: s.heading, speed: now });
     flow.update(DT, clock, s.x, s.z, [me]);
+    // Cars going our way that were in front and are now behind us
+    for (const c of cars) {
+      const [dx, dz] = [c.x - s.x, c.z - s.z];
+      const [along, across] = [dx * fx + dz * fz, Math.abs(dz * fx - dx * fz)];
+      if (Math.sin(c.heading) * fx - Math.cos(c.heading) * fz < 0.8 || across > 9 || Math.abs(along) > 40 || c.currentSpeed < 1) ahead.delete(c);
+      else if (along > 5) ahead.set(c, true);
+      else if (along < -5 && ahead.delete(c)) r.passed++;
+    }
     let touch = false;
     for (const c of cars) {
-      if (!G.bump(c, s.x, s.z) || Math.abs(c.y - me.y) > 3) continue;
+      const push = Math.abs(c.y - me.y) > 3 ? null : G.bump(c, s.x, s.z);
+      if (!push) continue;
       flow.hit(c);
+      // As in main.ts
+      s.x += push.x * 0.65;
+      s.z += push.z * 0.65;
+      s.vx *= 0.65;
+      s.vz *= 0.65;
       touch = true;
     }
     if (touch && t > touching) {
@@ -178,7 +200,7 @@ const only = process.argv.find((a) => a.startsWith('--trip='))?.slice(7);
 if (only) {
   const [a, b] = only.split(':').map((id) => stops.find((l) => l.id === id) ?? inLots.find((l) => l.id.startsWith(id)));
   if (a.heading === undefined) Object.assign(a, trip(stops.find((l) => l.id === 'city-hall'), a).end);
-  console.log(trip(a, b, true));
+  console.log(trip(a, b, true, process.argv.includes('--hurry')));
   process.exit();
 }
 const results = [];
@@ -199,7 +221,11 @@ for (let i = 0; i < inLots.length; i += every) {
   const to = i % 3 === 0 && inLots[i + 1] ? inLots[i + 1] : others[(i + 1) % 4];
   results.push({ a: from, b: to, ...trip(from, to) });
 }
-const sum = (f) => results.reduce((n, r) => n + (f(r) || 0), 0);
+// The same with the gas held: in a hurry. A third of them unless --hurried or --all asks for more
+const third = process.argv.includes('--all') || process.argv.includes('--hurried') ? 1 : 3;
+const hurried = process.argv.includes('--calm') ? [] : results.filter((r, i) => r.ok && i % third === 0).map((r) => ({ a: r.a, b: r.b, calm: r.time, ...trip(r.a, r.b, false, true) }));
+const sumOf = (list, f) => list.reduce((n, r) => n + (f(r) || 0), 0);
+const sum = (f) => sumOf(results, f);
 const miles = sum((r) => r.planned) / 1609.344;
 const mid = (f) => results.map(f).sort((a, b) => a - b)[results.length >> 1];
 const report = {
@@ -219,8 +245,29 @@ const report = {
   'usual hardest cornering g': +(mid((r) => r.pull) / 9.81).toFixed(2),
 };
 console.table(report);
+const fast = {};
+if (hurried.length) {
+  const far = sumOf(hurried, (r) => r.planned) / 1609.344;
+  const per = (f) => +((sumOf(hurried, f) / far) * 100).toFixed(1);
+  Object.assign(fast, {
+    'arrived %': +((hurried.filter((r) => r.ok).length / hurried.length) * 100).toFixed(1),
+    'time saved %': +((1 - sumOf(hurried, (r) => r.time) / sumOf(hurried, (r) => r.calm)) * 100).toFixed(1),
+    'average mph with stops': Math.round((far / sumOf(hurried, (r) => r.time)) * 3600),
+    'usual top mph': Math.round(hurried.map((r) => r.top).sort((a, b) => a - b)[hurried.length >> 1] * MPH),
+    'cars passed, per 100 miles': per((r) => r.passed),
+    'cars passed without a hurry, per 100 miles': +((sum((r) => r.passed) / miles) * 100).toFixed(1),
+    'seconds in the oncoming lane, per 100 miles': per((r) => r.wrongSide),
+    'touched another car, per 100 miles': per((r) => r.crashes),
+    'red lights run, per 100 miles': per((r) => r.redRun),
+    'had to be put back on the road': sumOf(hurried, (r) => r.helped),
+    'time off the pavement %': +((sumOf(hurried, (r) => r.off) / sumOf(hurried, (r) => r.time)) * 100).toFixed(2),
+    'walls and fences touched by lots': sumOf(hurried, (r) => r.walls),
+  });
+  console.log('With the gas held:');
+  console.table(fast);
+}
 if (process.argv.includes('--list')) {
-  for (const r of results) if (!r.ok || r.where?.length || r.rerouted) console.log(`${r.a.id}:${r.b.id}  ${r.ok ? 'arrived' : r.why}  new ways ${r.rerouted}  ${r.where?.slice(0, 4).join(' | ')}`);
+  for (const [r, how] of [...results.map((r) => [r, '']), ...hurried.map((r) => [r, 'hurry  '])]) if (!r.ok || r.where?.length || r.rerouted) console.log(`${how}${r.a.id}:${r.b.id}  ${r.ok ? 'arrived' : r.why}  new ways ${r.rerouted}  ${r.where?.slice(0, 4).join(' | ')}`);
 }
 const limits = [
   ['arrived %', (v) => v >= 99.5, 'at least 99.5'],
@@ -233,5 +280,18 @@ const limits = [
 ];
 const failed = limits.filter(([k, ok]) => !ok(report[k]));
 for (const [k, , want] of failed) console.error(`FAILED  ${k}: ${report[k]}, wanted ${want}`);
+const inAHurry = [
+  ['arrived %', (v) => v >= 97, 'at least 97'],
+  ['time saved %', (v) => v >= 10, 'at least 10'],
+  ['cars passed, per 100 miles', (v) => v >= 1.6 * fast['cars passed without a hurry, per 100 miles'], 'well more than without a hurry'],
+  ['touched another car, per 100 miles', (v) => v <= 13, 'at most 13'],
+  ['red lights run, per 100 miles', (v) => v <= 4, 'at most 4'],
+  ['time off the pavement %', (v) => v <= 1, 'at most 1'],
+];
+for (const [k, ok, want] of hurried.length ? inAHurry : []) {
+  if (ok(fast[k])) continue;
+  failed.push(k);
+  console.error(`FAILED  in a hurry, ${k}: ${fast[k]}, wanted ${want}`);
+}
 console.log(failed.length ? 'verify:autopilot FAILED' : 'verify:autopilot PASSED');
 if (failed.length) process.exitCode = 1;

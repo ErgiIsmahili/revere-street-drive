@@ -22,6 +22,7 @@ import { NpcSystem } from './game/npcs';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
+import type { OtherCar } from './game/autopilot';
 import { mountGps } from './game/gps';
 import { sayDistance } from './game/gpsGuide';
 import { bump } from './game/trafficStreets';
@@ -714,13 +715,31 @@ async function bootstrap(): Promise<void> {
   };
 
   const dots = new MapDots();
+  /** Traffic and the cars of friends, for the autopilot. */
+  const everyCar: OtherCar[] = [];
+  const carsAround = (): ArrayLike<OtherCar> => {
+    const friends = ctx.others.cars;
+    if (friends.length === 0) return traffic.cars;
+    everyCar.length = 0;
+    everyCar.push(...traffic.cars, ...friends);
+    return everyCar;
+  };
   const gps = mountGps({
     scene,
     car,
     marker: world.checkpointMesh,
     showToast,
     chime: () => audio.playCheckpoint(),
-    world: { cars: traffic.cars, people: npcs.people, stopLines: world.queryStopLines },
+    world: {
+      get cars() {
+        return carsAround();
+      },
+      get sight() {
+        return traffic.sight;
+      },
+      people: npcs.people,
+      stopLines: world.queryStopLines,
+    },
     honk: () => {
       audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
       npcs.reactToHorn(car.x, car.z);

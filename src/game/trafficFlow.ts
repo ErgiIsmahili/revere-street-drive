@@ -148,6 +148,11 @@ export class TrafficFlow {
     private readonly sees: Sees = () => true
   ) {}
 
+  /** How far away there are cars right now (m). */
+  public get sight(): number {
+    return this.shown;
+  }
+
   public setReach(reach: number): void {
     this.reach = reach;
     this.sinceScan = Infinity;
@@ -354,8 +359,25 @@ export class TrafficFlow {
     const fz = -Math.cos(o.heading);
     if (this.what === o || fx * c.fx + fz * c.fz < 0.7 || Math.abs(o.y - c.y) > 3) return;
     const car = 'round' in o ? o : null;
+    const { q } = this;
     if (car && car.leg.way === c.leg.way && car.leg.inLane === c.leg.inLane) return;
-    const { px, pz, q } = this;
+    if (!car) {
+      // Where they are, seen from its lane as that runs beside them, which on a bend is another way than where it is now
+      const along = (o.x - c.x) * c.fx + (o.z - c.z) * c.fz;
+      const { p } = this;
+      pointAt(c.leg, c.s + along - 1, 0, p);
+      pointAt(c.leg, c.s + along + 1, 0, q);
+      const l = Math.max(0.1, Math.hypot(q.x - p.x, q.z - p.z));
+      const [ux, uz] = [(q.x - p.x) / l, (q.z - p.z) / l];
+      const side = (o.z - p.z) * ux - (o.x - p.x) * uz;
+      const apart = Math.abs(side) - c.wide - o.wide;
+      // A player right behind it in its own lane has to brake themselves. If it braked for them they would run into it
+      if (apart < 0 && along < 0) return;
+      // One who stays in the lane beside it only drives past
+      const closing = -Math.sign(side) * (fz * ux - fx * uz) * speed;
+      if (apart > 0 && closing * 2 < apart) return;
+    }
+    const { px, pz } = this;
     const n = Math.min(this.points, Math.floor(BESIDE / STEP));
     let mine = n;
     let theirs = 0;
@@ -435,6 +457,7 @@ export class TrafficFlow {
     for (let k = 0; k < 4; k++) {
       if (leg === plan.leg) return there;
       leg = leg.before;
+      leg.lay();
       there -= leg.len;
     }
     return 400;
@@ -650,7 +673,11 @@ export class TrafficFlow {
       }
       for (const o of this.strangers) {
         if (o.speed < 1.5 || t > 4 || Math.abs(o.y - c.y) > 3) continue;
-        if (Math.hypot(p.x - o.x - Math.sin(o.heading) * o.speed * t, p.z - o.z + Math.cos(o.heading) * o.speed * t) < 4.6) return false;
+        // A fast one covers a lot of street between two looks, and is not to be made to brake hard
+        const [fx, fz] = [Math.sin(o.heading), -Math.cos(o.heading)];
+        const [dx, dz] = [p.x - o.x - fx * o.speed * t, p.z - o.z - fz * o.speed * t];
+        const [ahead, beside] = [dx * fx + dz * fz, Math.abs(dz * fx - dx * fz)];
+        if (Math.hypot(dx, dz) < 4.6 || (beside < 4.2 && ahead > -4.6 - o.speed * 0.4 && ahead < 4.6 + o.speed * 0.5)) return false;
       }
     }
     return true;

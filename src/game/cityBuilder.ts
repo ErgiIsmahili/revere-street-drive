@@ -138,7 +138,7 @@ export interface CityWorld {
   parkedCars: ParkedCarSpot[];
   queryTrafficControl: (x: number, z: number, ux: number, uz: number) => TrafficControlState;
   /** Meters to the closest red light and stop sign lines ahead, for the autopilot. */
-  queryStopLines: (x: number, z: number, ux: number, uz: number) => { red: number; sign: number };
+  queryStopLines: (x: number, z: number, ux: number, uz: number) => { red: number; sign: number; light: number };
   aerialGround: THREE.Mesh;
   vectorGround: THREE.Mesh;
   oceanMesh: THREE.Mesh;

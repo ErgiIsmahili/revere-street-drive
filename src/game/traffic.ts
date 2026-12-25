@@ -47,6 +47,11 @@ export class TrafficSystem {
     this.cars = this.flow.cars;
   }
 
+  /** How far away there are cars right now (m). */
+  public get sight(): number {
+    return this.flow.sight;
+  }
+
   public setViewDistanceScale(scale: number): void {
     this.flow.setReach(REACH * Math.max(0.7, Math.min(1.1, scale + 0.15)));
     this.fleet.setScale(scale);
