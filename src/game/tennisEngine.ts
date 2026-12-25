@@ -30,10 +30,11 @@ import { READY_TO_HIT } from './tennisStrokes';
 import {
   HIGHEST_HIT,
   HIT_AHEAD_M,
-  HIT_ASIDE_M,
+  LUNGE,
   SERVE_SWING_S,
   TOSS_RELEASE_S,
   advanceSwing,
+  comfortable,
   hopNow,
   lastSteps,
   newSwing,
@@ -97,6 +98,11 @@ const HOW_TO = 'Hold to hit, let go in the green';
 /** After this long without a serve, the game serves: with nothing pressed, or in all. */
 const SERVE_BY_ITSELF_S = 12;
 const LONGEST_SERVE_S = 25;
+/** From this far away the player gets to a ball, and with a dive from further (m). */
+const REACH = 3.25;
+const DIVE_REACH = 4.2;
+/** An arm stretched out as far as it goes gets to a ball this far from the comfortable spot (m). */
+const ARM = 0.8;
 /** Letting go this much before the ball is in reach still counts. */
 const EARLY_S = 0.42;
 /** Between two points, the player can move this long before they go to their next place. */
@@ -106,6 +112,7 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const _hand = new THREE.Vector3();
 const _contact = newBall();
 const _steps = { right: 0, ahead: 0 };
+const _spot = { dx: 0, dz: 0, away: 0, left: 0 };
 
 const isOn = (c: BuiltTennisCourt, x: number, z: number): boolean =>
   Math.abs(courtX(c, x, z)) < NEAR_END && Math.abs(courtZ(c, x, z)) < NEAR_SIDE;
@@ -477,23 +484,28 @@ export class TennisEngine implements SportEngine {
     const speed = pushing > 0 ? ((sprint ? 8.6 : 6.4) * (this.charging ? 0.68 : 1)) / pushing : 0;
     let vx = fwd * speed;
     let vz = side * speed;
-    // Holding the button near a ball pulls the feet to it a little
-    const { ball } = this;
-    if (play.stage === 'rally' && this.charging && ball.vx < -0.5 && ball.x < 3.5) {
-      const down = landing(ball);
-      const near = down.x < -0.7;
-      const dx = (near ? clamp(down.x - 0.55, -(BASELINE + 0.6), -0.85) : ball.x - 0.45) - this.x;
-      // Line up beside the ball, not behind it
-      const ballZ = near ? down.z : ball.z;
-      const dz = ballZ - (ballZ >= this.z ? HIT_ASIDE_M : -HIT_ASIDE_M) - this.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 0.22 && d < 2.75) {
-        const pull = Math.min(3.8, d * 2.4) / d;
-        vx += dx * pull;
-        vz += dz * pull;
-      }
+    const spot = play.stage === 'rally' && this.charging ? this.bestSpot(play) : null;
+    if (spot && spot.away < REACH) {
+      // Holding the button takes the feet to the ball by themselves, and the controls mostly aim
+      const pull = Math.min(6.4, spot.away / Math.max(0.1, spot.left)) / Math.max(0.01, spot.away);
+      vx = vx * 0.35 + spot.dx * pull;
+      vz = vz * 0.35 + spot.dz * pull;
     }
     this.steer(vx, vz, pushing > 0 ? 22 : 15, dt);
+  }
+
+  /** How far to go from here to meet the ball that is coming at a comfortable distance, and how long that may take. */
+  private bestSpot(play: TennisMatch): { dx: number; dz: number; away: number; left: number } | null {
+    if (play.shown?.by !== 'them') return null;
+    const at = play.shown.flight.meet(play.t, -this.x - HIT_AHEAD_M, 2, HIGHEST_HIT);
+    if (at === null) return null;
+    const there = play.shown.flight.at(at, _contact);
+    const right = -there.z - this.z;
+    _spot.dx = -there.x - HIT_AHEAD_M - this.x;
+    _spot.dz = right - comfortable(strokeOnSide(right, false), this.size);
+    _spot.away = Math.hypot(_spot.dx, _spot.dz);
+    _spot.left = at - play.t;
+    return _spot;
   }
 
   /** A dive at the ball, or the way the player is going. */
@@ -639,7 +651,7 @@ export class TennisEngine implements SportEngine {
       this.lungeTo((ball.x - this.x) / away, (ball.z - this.z) / away, 10.2);
     }
     const inReach =
-      coming && this.swing.toHit === 0 && ball.x < 0.25 && away < (this.lungeLeft > 0 ? 4.2 : 3.25) && ball.y < 2.9 && ball.bounces <= 1;
+      coming && this.swing.toHit === 0 && ball.x < 0.25 && away < (this.lungeLeft > 0 ? DIVE_REACH : REACH) && ball.y < 2.9 && ball.bounces <= 1;
     const saved = this.lungeLeft > 0;
     const waited = this.early.left > 0 && !released;
     // Swings by itself only when the ball is about to get past
@@ -677,12 +689,18 @@ export class TennisEngine implements SportEngine {
     const toZ = this.aimZ + spread;
     const toX = this.depthOf(style) + (style === 'topspin' && power > 0.95 ? 0.9 : 0);
     const force = saved ? 0.58 : green ? clamp(0.76 + (0.86 - Math.abs(power - 0.74)) * 0.22, 0.74, 0.98) : clamp(power, 0.36, 0.94);
-    if (saved) this.showTiming(power, 'Dive', 'Saved');
+    const wait = at - play.t;
+    const aside = from.z - this.z;
+    const slice = style === 'slice';
+    const off = Math.hypot(from.x - HIT_AHEAD_M - this.x, aside - comfortable(strokeOnSide(aside, slice), this.size));
+    const missed = off > LUNGE * wait + ARM;
+    if (missed) this.showTiming(power, style, 'Too late');
+    else if (saved) this.showTiming(power, 'Dive', 'Saved');
     else this.showTiming(power, style);
-    startSwing(this.swing, at - play.t, from.z - this.z, from.y - FLOOR_Y, from.x - this.x, style === 'slice', this.size);
-    // Too late, or out before it got here: then it is only a swing
+    startSwing(this.swing, wait, aside, from.y - FLOOR_Y, from.x - this.x, slice, this.size);
+    // Too far away, or out before it got here: then it is only a swing
     const hurry = this.match ? hurryIn(play.rally) : 1;
-    if (play.canHit('me', at)) play.strike('me', aimBall(from, toX, toZ, style, force, { hurry }), at);
+    if (!missed && play.canHit('me', at)) play.strike('me', aimBall(from, toX, toZ, style, force, { hurry }), at);
     return true;
   }
 
@@ -697,9 +715,10 @@ export class TennisEngine implements SportEngine {
     meter.value = clamp(power, 0, 1);
     meter.shot = shot;
     meter.left = 0.72;
-    meter.feedback = words === 'Too early' ? 'early' : words || isGreen(power) ? 'green' : power < GREEN_FROM ? 'early' : 'late';
+    const timing = isGreen(power) ? 'green' : power < GREEN_FROM ? 'early' : 'late';
+    meter.feedback = words === 'Too early' ? 'early' : words === 'Too late' ? 'late' : words ? 'green' : timing;
     const close = power >= 0.48 && power <= 0.93;
-    meter.label = words ?? (isGreen(power) ? 'Perfect' : `${close ? 'A bit ' : ''}${meter.feedback}`);
+    meter.label = words ?? (timing === 'green' ? 'Perfect' : `${close ? 'A bit ' : ''}${timing}`);
   }
 
   /** The player's body: steps, and the racket on its way through a stroke. */

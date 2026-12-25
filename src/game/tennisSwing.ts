@@ -109,8 +109,12 @@ export function advanceSwing(w: Swing, dt: number): boolean {
   return false;
 }
 
+/** How fast somebody can throw themselves at a wide ball at most (m/s). */
+export const LUNGE = 10.4;
 /** How far to the right of the feet each stroke meets the ball best, for somebody 1.88 m tall. */
 const COMFORTABLE = { forehand: 0.85, chop: 0.85, backhand: -0.66, slice: -0.66, serve: 0.25, cheer: 0 } satisfies Record<StrokeName, number>;
+
+export const comfortable = (stroke: StrokeName, size: number): number => COMFORTABLE[stroke] * size;
 
 /**
  * The last steps to the ball: how far to move this frame, to the right and forward, to have it at a comfortable
@@ -118,9 +122,9 @@ const COMFORTABLE = { forehand: 0.85, chop: 0.85, backhand: -0.66, slice: -0.66,
  */
 export function lastSteps(w: Swing, dt: number, size: number, out: { right: number; ahead: number }): void {
   const share = dt / Math.max(dt, w.toHit);
-  const right = (w.ball[0] - COMFORTABLE[w.name] * size) * share;
+  const right = (w.ball[0] - comfortable(w.name, size)) * share;
   const ahead = (-w.ball[2] - HIT_AHEAD_M) * share;
-  const most = Math.min(1, (6.5 * dt) / Math.max(1e-6, Math.hypot(right, ahead)));
+  const most = Math.min(1, (LUNGE * dt) / Math.max(1e-6, Math.hypot(right, ahead)));
   out.right = right * most;
   out.ahead = ahead * most;
 }

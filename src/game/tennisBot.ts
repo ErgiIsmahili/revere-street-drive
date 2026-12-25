@@ -209,7 +209,7 @@ export class TennisBot {
     from.z = -from.z;
     let shot = aimBall(from, toX, toZ, style, power, { hurry: this.level === null ? 1 : hurryIn(match.rally) * lerp(0.9, 1.12, this.level) });
     if (this.level !== null) {
-      const miss = lerp(0.115, 0.01, this.level) + lerp(0.6, 0.16, this.level) * strain * strain;
+      const miss = lerp(0.16, 0.01, this.level) + lerp(0.65, 0.16, this.level) * strain * strain;
       if (Math.random() < miss) shot = spoilBall(shot, Math.random(), Math.random());
     }
     const { t } = match;
