@@ -205,10 +205,11 @@ function doorsAndFloor(shapes: Shapes, cabin: Cabin, elbow: number, trim: Trim):
     for (let i = 0; i <= steps; i++) {
       const z = THREE.MathUtils.lerp(front + 0.12, rear, i / steps);
       const x = sideAt(cabin, z);
+      const edge = z < dash ? Math.min(sill, cabin.hood ?? sill) : sill;
       // An armrest under the window, but not in the footwells
       const rest = 0.055 * Math.sin((i / steps) * Math.PI) ** 0.6;
       const row: [number, number][] = [
-        [x + 0.04, sill], [x + 0.012, sill - 0.004], [x, sill - 0.03], [x - 0.012, (sill + elbow) / 2 + 0.03], [x - 0.02, elbow + 0.035],
+        [x + 0.04, edge], [x + 0.012, edge - 0.004], [x, edge - 0.03], [x - 0.012, (edge + elbow) / 2 + 0.03], [x - 0.02, elbow + 0.035],
         [x - 0.015 - rest, elbow + 0.012], [x - 0.018 - rest, elbow - 0.02], [x - 0.03, elbow - 0.055], [x - NARROWER * 0.8, (elbow + floor) / 2], [x - NARROWER, floor],
       ];
       rows.push(row.map(([px, y]) => v(px * side, y, z)));
