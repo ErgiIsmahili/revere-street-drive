@@ -1,24 +1,215 @@
+import '../styles/rides.css';
 import type { Feature, GameContext } from './context';
+import type { GpsPlace } from './gpsGuide';
+import { isShortcut, isTyping } from './inputManager';
+import { characterOf } from './looks';
+import { Passengers } from './passengers';
+import { curbSide } from './curbs';
+import { RideApp } from './rideApp';
+import { RideCard, midSentence, type Coach } from './rideCard';
+import { RideMark } from './rideMarks';
+import { RideRequests, type RideStop, type WrittenStop } from './rideRequests';
+import { RideShift, type DriverNow, type GuideStep, type RideGame } from './rideShift';
 
 export interface MidnightRide extends Feature {
-  /** Puts a particular ride on offer and accepts it, for the tutorial. Resolves when it is paid, or false if it was given up. */
+  /** Puts a particular ride on offer, for the tutorial. Resolves when it is paid, or false if it was given up. */
   guide(ride: GuidedRide): Promise<boolean>;
   /** A passenger is waiting or aboard. */
   readonly busy: boolean;
+  /** The seats passengers sit in or are about to, so that friends take others. */
+  readonly seats: readonly number[];
+  /** Has the passenger of a written ride say something. */
+  say(line: string): void;
+  /** What a written ride shows on the card besides. Change it at any time. */
+  readonly coach: Coach;
+  /** Calls a written ride off. */
+  stopGuiding(): void;
+  /** Hears that the player wants to do the first ride again. */
+  onReplay(hear: () => void): void;
 }
 
 /** A ride that goes the way it was written, instead of one made up on the spot. */
 export interface GuidedRide {
   rider: { name: string; person: string; shirt?: string };
-  from: { name: string; x: number; z: number };
+  from: WrittenStop;
   /** Stops on the way, then the last one. */
-  to: { name: string; x: number; z: number; /** Said on reaching it. */ says?: string }[];
+  to: WrittenStop[];
   /** Said on getting in. */
   hello: string;
-  pays: number;
+  /** Leave it out for the usual fare. */
+  pays?: number;
+  /** Hears how far it has come. */
+  onStep?: (step: GuideStep) => void;
 }
 
+/** The dot on the map for whoever is waiting. */
+const DOT = '#ffb347';
+/** Parked cars this close are in the way of someone at the curb (m). */
+const PARKED_ROOM = 0.95;
+
 /** Midnight Ride: pick people up, drive them where they are going, and get paid. */
-export function mountMidnightRide(_ctx: GameContext): MidnightRide {
-  return { busy: false, guide: () => Promise.resolve(false), update: () => {} };
+export function mountMidnightRide(ctx: GameContext): MidnightRide {
+  const { gps, car, profile, world, audio } = ctx;
+
+  /** Nobody can stand at a spot in a wall, or squeezed against a parked car. */
+  const blocked = (x: number, z: number): boolean => {
+    if (world.collider.touches(x, z, 0.35)) return true;
+    return world.parkedCars.some((p) => {
+      const [dx, dz] = [p.x - x, p.z - z];
+      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) return false;
+      const along = Math.abs(dx * Math.sin(p.heading) - dz * Math.cos(p.heading));
+      const side = Math.abs(dx * Math.cos(p.heading) + dz * Math.sin(p.heading));
+      return Math.hypot(Math.max(0, along - 2.3), Math.max(0, side - 0.95)) < PARKED_ROOM;
+    });
+  };
+
+  /** Where the GPS was sent last. */
+  let going: { place: GpsPlace; stop: GpsPlace } | null = null;
+  const game: RideGame = {
+    go: (stop, autopilot) => {
+      going = { place: { name: midSentence(stop.name), x: stop.x, z: stop.z }, stop };
+      return gps.goToPlace(going.place, autopilot, true);
+    },
+    stopGoing: (stop) => going?.stop === stop && gps.place() === going.place && gps.stop(),
+    blocked,
+    player: () => profile.me.look.person,
+    earn: (fare, tip, gift) => {
+      profile.earn(fare, gift ? 'tutorial' : 'ride');
+      profile.earn(tip, 'tip');
+      const { count, earned } = profile.me.rides;
+      if (!gift) profile.change({ rides: { count: count + 1, earned: earned + fare + tip } });
+    },
+    sound: (which) => (which === 'ping' ? audio.playPing() : which === 'cash' ? audio.playCash() : car.isTwoWheeler() || audio.playDoor()),
+    note: (text) => ctx.toast(text, 3.5),
+  };
+  const requests = new RideRequests(gps, (person) => characterOf({ person }).shirts);
+  const shift = new RideShift(game, requests);
+  const passengers = new Passengers(ctx);
+  const mark = new RideMark(ctx.scene);
+
+  (window as any).__rides = { shift, passengers, mark, requests }; // DEBUG
+  let replay = () => {};
+  const app = new RideApp(ctx, shift, () => replay());
+  const card = new RideCard(shift, () => app.open(), !ctx.touch);
+  ctx.hud.add('cards', 20, card.el);
+
+  gps.onArrive((place) => shift.reached(place));
+  ctx.onJump(() => shift.jumped());
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || isShortcut(e) || isTyping(e) || ctx.input.held || shift.stage !== 'offer') return;
+    if (e.code === 'KeyY') shift.accept();
+    else if (e.code === 'KeyX') shift.pass();
+  });
+
+  const friends: number[] = [];
+  const now: DriverNow = { on: 'car', x: 0, z: 0, heading: 0, speed: 0, vehicle: '', off: 0, friends, autopilot: false, hands: false, gps: null, engaged: false, drifting: false, wet: false, time: 'day', weather: 'clear' };
+  const look = () => {
+    const at = ctx.focus();
+    const { drive } = ctx.input;
+    now.on = at.on === 'passenger' ? 'train' : at.on; // taken along by a friend: not driving either way
+    now.x = car.x;
+    now.z = car.z;
+    now.heading = car.heading;
+    now.speed = car.speed;
+    now.vehicle = car.getModelId();
+    now.off = Math.hypot(at.x - car.x, at.z - car.z);
+    now.autopilot = gps.onAutopilot();
+    now.hands = drive.forward || drive.backward || drive.left || drive.right || drive.handbrake;
+    now.gps = gps.place();
+    now.engaged = ctx.racing();
+    now.drifting = car.isDrifting;
+    now.wet = car.inWater;
+    now.time = ctx.sky.time;
+    now.weather = ctx.sky.weather;
+    friends.length = 0;
+    for (const { pose } of ctx.room.others.values()) if (pose?.kind === 'passenger' && pose.driver === ctx.room.me) friends.push(pose.seat);
+  };
+
+  let marked: RideStop | null = null;
+  let facing = 0;
+  /** Shows where to go next, on the road and on the map. */
+  const markNext = (elapsed: number) => {
+    const stop = shift.next;
+    const waiting = shift.stage === 'pickup' ? shift.party!.people.find((p) => p.state === 'waiting') : undefined;
+    if (stop !== marked || shift.facing !== facing) {
+      marked = stop;
+      facing = shift.facing;
+      ctx.dots.set('ride', stop && { x: stop.x, z: stop.z, color: DOT, label: stop.name, rim: true });
+      if (stop) {
+        mark.show(stop.curb, facing);
+        const { x, z } = curbSide(stop.curb, facing, 4);
+        mark.over(x, world.getWalkSurfaceY(x, z) + 2.2, z);
+      } else mark.hide();
+    }
+    if (waiting) mark.over(waiting.x, passengers.headOf(waiting), waiting.z);
+    // Everybody is on the way to the car
+    else if (shift.stage === 'pickup') mark.hide();
+    mark.update(elapsed, ctx.camera);
+  };
+
+  const screen = new ScreenOn();
+  let locked = false;
+
+  const update = (dt: number, elapsed: number) => {
+    look();
+    shift.update(dt, now);
+    passengers.update(dt, shift.party, shift.leaving);
+    markNext(elapsed);
+    card.update(dt);
+    app.update(dt);
+    screen.keep(shift.keepGoing && shift.stage !== 'offline');
+    if (shift.aboard === locked) return;
+    locked = shift.aboard;
+    ctx.blockJump(locked ? 'Drop off your passenger first' : null);
+  };
+
+  return {
+    update,
+    get busy() {
+      return shift.busy;
+    },
+    get seats() {
+      return shift.party?.people.map((p) => p.seat).filter((s) => s > 0) ?? [];
+    },
+    coach: card.coach,
+    say: (line) => shift.guided && shift.say(line),
+    stopGuiding: () => shift.guided && shift.giveUp(),
+    onReplay: (hear) => (replay = hear),
+    guide: ({ rider, from, to, hello, pays = null, onStep }) =>
+      new Promise((resolve) => {
+        look();
+        const ride = requests.written(now, rider, [from, ...to]);
+        const hear = (step: GuideStep) => {
+          onStep?.(step);
+          if (step === 'paid' || step === 'over') resolve(step === 'paid');
+        };
+        if (!ride || !shift.guide(ride, { hello, goodbye: to[to.length - 1].says ?? '', pays, hear })) resolve(false);
+      }),
+  };
+}
+
+/** Keeps a phone's screen on while the car earns by itself, since the game stops when it goes dark. */
+class ScreenOn {
+  private wanted = false;
+  private lock: WakeLockSentinel | null = null;
+
+  constructor() {
+    // The browser lets go of it whenever the page is hidden
+    document.addEventListener('visibilitychange', () => void this.ask());
+  }
+
+  public keep(on: boolean): void {
+    if (on === this.wanted) return;
+    this.wanted = on;
+    void this.ask();
+  }
+
+  private async ask(): Promise<void> {
+    try {
+      if (this.wanted && !document.hidden && (!this.lock || this.lock.released)) this.lock = await navigator.wakeLock.request('screen');
+      if (!this.wanted) await this.lock?.release();
+    } catch {
+      // Not every browser can, and a low battery may refuse. The screen then goes dark as usual
+    }
+  }
 }

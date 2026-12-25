@@ -58,6 +58,8 @@ export interface CameraRigUpdateInput {
   isBoosting: boolean;
   isTwoWheeler?: boolean;
   isBicycle?: boolean;
+  /** How far right of the middle the eyes are in 'cockpit' (m). The driver sits on the left. */
+  eyeRight?: number | null;
   impactShake?: number;
   override?: CameraTargetOverride | null;
 }
@@ -82,8 +84,12 @@ export class CameraRig {
   private camRoll = 0;
   private chaseHeading = 0;
   private chaseHeadingInit = false;
+  private fov: number;
+  /** Has the last word on each picture, after the rig has put the camera where the game wants it. */
+  public director: ((camera: THREE.PerspectiveCamera) => void) | null = null;
 
   constructor(private camera: THREE.PerspectiveCamera, initX: number, initZ: number, initHeading: number) {
+    this.fov = camera.fov;
     this.snapTo(initX, initZ, initHeading);
   }
 
@@ -132,10 +138,15 @@ export class CameraRig {
       isBoosting,
       isTwoWheeler = false,
       isBicycle = false,
+      eyeRight,
       impactShake = 0,
       override,
     } = s;
     const camera = this.camera;
+    if (camera.fov !== this.fov) {
+      camera.fov = this.fov; // the director had it
+      camera.updateProjectionMatrix();
+    }
     const fwdX = Math.sin(heading);
     const fwdZ = -Math.cos(heading);
     const rightX = Math.cos(heading);
@@ -305,9 +316,10 @@ export class CameraRig {
         camera.updateProjectionMatrix();
       }
     } else if (this.mode === 'cockpit') {
-      const lookX = x + fwdX * 34 - rightX * 0.18 + rightX * steerAngle * 2.2;
-      const lookZ = z + fwdZ * 34 - rightZ * 0.18 + rightZ * steerAngle * 2.2;
-      this.desiredCamPos.set(x + fwdX * 0.36 - rightX * 0.34, y + 1.58, z + fwdZ * 0.36 - rightZ * 0.34);
+      const side = eyeRight ?? -0.34;
+      const lookX = x + fwdX * 34 + rightX * (side * 0.53 + steerAngle * 2.2);
+      const lookZ = z + fwdZ * 34 + rightZ * (side * 0.53 + steerAngle * 2.2);
+      this.desiredCamPos.set(x + fwdX * 0.36 + rightX * side, y + 1.58, z + fwdZ * 0.36 + rightZ * side);
       this.desiredLook.set(
         lookX,
         y * 0.45 + getHeightNear(lookX, lookZ, y) * 0.55 + 1.22,
@@ -372,5 +384,7 @@ export class CameraRig {
     if (Math.abs(this.camRoll) > 0.0005) {
       camera.rotateZ(this.camRoll);
     }
+    this.fov = camera.fov;
+    this.director?.(camera);
   }
 }

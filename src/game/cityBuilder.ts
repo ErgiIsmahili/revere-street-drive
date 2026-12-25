@@ -62,7 +62,7 @@ import {
 } from './heroLandmarks';
 import { isInfieldEdge } from './garfieldField';
 import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, schoolyardCourtLimits, SCHOOLYARD_TREES } from './playgrounds';
-import { buildSchools, courtyardTrees } from './schoolBuildings';
+import { buildSchools, courtyardTrees, schoolShrubs } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
@@ -77,8 +77,9 @@ import {
   getHeightNear,
   measureFor,
 } from '../data/elevation';
-import { BRIDGE_BOX, deckStep, nearDeck } from '../data/parkwayBridge';
-import { buildParkwayBridge } from './parkwayBridge';
+import { crossingAt, deckStep, inRailCut, isUpperRoad, nearDeck } from '../data/crossings';
+import { buildCrossings } from './crossings';
+import { buildHealthCenter } from './healthCenter';
 import {
   BuiltBasketballCourt,
   BuiltTennisCourt,
@@ -2036,7 +2037,7 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
 
   for (const [x, z, y] of schoolyardCourtLimits()) keepBelow(x, z, y);
 
-  // The bank of the parkway bridge has ground of its own. This one meets it along its rim and stays out of sight under it.
+  // Bridge crossings have finer ground of their own. This one meets it along its rim and stays out of sight under it.
   const rim = h.slice();
   const besideBank = (x: number, z: number): number => {
     const [i, j] = [cell(xs, x), cell(zs, z)];
@@ -2045,7 +2046,7 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
     return u + v <= 1 ? rim[a] + (rim[a + 1] - rim[a]) * u + (rim[a + nx] - rim[a]) * v : rim[a + nx + 1] + (rim[a + nx] - rim[a + nx + 1]) * (1 - u) + (rim[a + 1] - rim[a + nx + 1]) * (1 - v);
   };
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-    if (xs[i] > BRIDGE_BOX.x0 + 1 && xs[i] < BRIDGE_BOX.x1 - 1 && zs[j] > BRIDGE_BOX.z0 + 1 && zs[j] < BRIDGE_BOX.z1 - 1) h[j * nx + i] -= 6;
+    if ([-1, 1].every((dx) => [-1, 1].every((dz) => crossingAt(xs[i] + dx, zs[j] + dz)))) h[j * nx + i] -= 6;
   }
 
   const geom = new THREE.PlaneGeometry(worldW, worldD, nx - 1, nz - 1);
@@ -2450,7 +2451,7 @@ async function buildRoadsAndSidewalks(
 
       // Smooth asphalt joint disc at interior vertices (keeps road asphalt seamless on bends — NO sidewalk blobs!)
       if (i > 0) {
-        appendFlatDisc(roadBuf, ax, roadY - 0.002, az, halfW, 8, 0.15, -0.5);
+        appendFlatDisc(roadBuf, ax, roadY - (crossingAt(ax, az) ? 0.035 : 0.002), az, halfW, 8, 0.15, -0.5);
       }
       paint(roadBuf, pavement);
 
@@ -2460,6 +2461,7 @@ async function buildRoadsAndSidewalks(
       const sides: readonly (1 | -1)[] = [-1, 1];
       const sampleStep = 1.35;
       const steps = Math.max(1, Math.ceil(len / sampleStep));
+      const level = isUpperRoad(road) ? 'over' : 'under';
 
       for (const side of sides) {
         let baseW = side === 1 ? rightW : leftW;
@@ -2504,14 +2506,14 @@ async function buildRoadsAndSidewalks(
           let wEff = baseW;
           const outerX = cx + sNx * (halfW + wEff);
           const outerZ = cz + sNz * (halfW + wEff);
-          if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12)) {
+          if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12, level)) {
             const shrunk = Math.max(0.85, baseW * 0.58);
             const sOutX = cx + sNx * (halfW + shrunk);
             const sOutZ = cz + sNz * (halfW + shrunk);
-            if (collider.touches(sOutX, sOutZ, 0.12)) {
+            if (collider.touches(sOutX, sOutZ, 0.12, level)) {
               const tightX = cx + sNx * (halfW + 0.45);
               const tightZ = cz + sNz * (halfW + 0.45);
-              if (collider.touches(tightX, tightZ, 0.14)) {
+              if (collider.touches(tightX, tightZ, 0.14, level)) {
                 cellState[k] = 2;
                 continue;
               }
@@ -2673,8 +2675,8 @@ async function buildRoadsAndSidewalks(
     // Smooth asphalt end caps ONLY (no polygonal sidewalk discs!)
     const pFirst = pts[0];
     const pLast = pts[pts.length - 1];
-    appendFlatDisc(roadBuf, pFirst[0], roadY - 0.002, pFirst[1], halfW, 8, 0.15, -0.5);
-    appendFlatDisc(roadBuf, pLast[0], roadY - 0.002, pLast[1], halfW, 8, 0.15, -0.5);
+    // Finer ground bends a little within a street's width, so there the discs that fill corners and bends lie deeper
+    for (const [x, z] of [pFirst, pLast]) appendFlatDisc(roadBuf, x, roadY - (crossingAt(x, z) ? 0.035 : 0.002), z, halfW, 8, 0.15, -0.5);
     paint(roadBuf, pavement);
   }
   measureFor(null);
@@ -3671,7 +3673,8 @@ function buildParkedCars(
     ...streetSpots.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.14 })),
     // Nobody parks across the engine bays of the Point of Pines fire station
     ...lotCarSpots.filter(([x, z]) => Math.hypot(x - 2221, z + 2260) > 11).map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.07 })),
-    ...drivewayCars.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.05 })),
+    // Nobody parks on the bank of a cut
+    ...drivewayCars.filter(([x, z, ang]) => !crossingAt(x, z) || Math.abs(getTerrainPitchRoll(x, z, ang, 1.9).pitch) + Math.abs(getTerrainPitchRoll(x, z, ang, 1.9).roll) < 0.24).map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.05 })),
   ];
 
   if (allSpots.length === 0) return [];
@@ -3917,7 +3920,7 @@ function buildResidentialYards(
     }
   }
 
-  bushSpots.push(...houseShrubs);
+  bushSpots.push(...houseShrubs, ...schoolShrubs());
 
   if (driveSpots.length > 0) {
     const driveBuf = createBuffers();
@@ -5345,7 +5348,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
-  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r));
+  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r), isInsidePlayground);
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 
@@ -5667,7 +5670,7 @@ export async function buildRevereWorld(
   group.add(buildingsGroup);
 
   const roadGrid = new RoadClearanceGrid();
-  buildParkwayBridge(group, roadGrid, collider, aerialGroundMat, besideBank);
+  buildCrossings(group, roadGrid, collider, aerialGroundMat, besideBank);
   const foliageTex = createTreeFoliageTexture();
   const flowerBushTex = createSummerFlowerBushTexture();
 
@@ -5719,6 +5722,7 @@ export async function buildRevereWorld(
 
   await nextPaint();
   const blueLine = new BlueLineSystem(group, roadGrid, collider, chunkMgr, lampGlowMaterial);
+  buildHealthCenter(buildingsGroup, chunkMgr, collider);
 
   const brandGroup = new THREE.Group();
   await breathe();
@@ -5753,9 +5757,11 @@ export async function buildRevereWorld(
   const getWalkSurfaceY = (x: number, z: number, currentY?: number): number => {
     const heroY = heroLandmarks.getWalkSurfaceY(x, z, currentY);
     if (heroY !== null) return heroY;
-    if (currentY !== undefined) {
+    // Over tracks people are on the bridge unless they are known to be below it
+    const level = currentY ?? (inRailCut(x, z) ? 99 : null);
+    if (level !== null) {
       const deck = getDeckHeight(x, z);
-      if (deck !== null && getHeightNear(x, z, currentY) === deck) return deck + deckStep(x, z);
+      if (deck !== null && getHeightNear(x, z, level) === deck) return deck + deckStep(x, z);
     }
     const blY = blueLine.getWalkSurfaceY(x, z, currentY);
     if (blY !== null) return blY;
@@ -5811,7 +5817,7 @@ export async function buildRevereWorld(
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
   await breathe();
-  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1)), ...SCHOOLYARD_TREES, ...courtyardTrees()];
+  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z)), ...SCHOOLYARD_TREES, ...courtyardTrees()];
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;

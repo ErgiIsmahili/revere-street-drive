@@ -9,7 +9,7 @@ import {
   getSegmentSidewalkWidths,
   getStreetRecord,
 } from '../data/revereCity';
-import { isUpperRoad } from '../data/parkwayBridge';
+import { isUpperRoad } from '../data/crossings';
 import { RiggedHumanActor, HumanVariant } from './humanCharacter';
 import { pedestrianLook, useOldPeople } from './people';
 import { createRadialGradientTexture } from './textures';
@@ -102,6 +102,8 @@ export class NpcSystem {
   private maxVisibleDist = 125;
   private maxShadowDist = 45;
   private animFrameCount = 0;
+  /** People walk around this spot, because somebody has the camera on them there. */
+  public keepClear: { x: number; z: number; radius: number } | null = null;
 
   // Shared smooth organic human geometries (realistic ~1.73m adult proportions, zero blocky boxes!)
   private headGeom = new THREE.SphereGeometry(0.108, 12, 10);
@@ -793,6 +795,13 @@ export class NpcSystem {
           a.targetDodgeX = Math.max(-0.85, Math.min(0.85, a.targetDodgeX + (sdx / sd) * push));
           a.targetDodgeZ = Math.max(-0.85, Math.min(0.85, a.targetDodgeZ + (sdz / sd) * push));
         }
+      }
+      const spot = this.keepClear;
+      const fromSpot = spot ? Math.hypot(a.x - spot.x, a.z - spot.z) : Infinity;
+      if (spot && fromSpot < spot.radius) {
+        const out = (spot.radius - fromSpot) / Math.max(0.1, fromSpot);
+        a.targetDodgeX = (a.x - spot.x) * out;
+        a.targetDodgeZ = (a.z - spot.z) * out;
       }
       const dodgeLerp = Math.min(1, dt * 3.8);
       a.dodgeX += (a.targetDodgeX - a.dodgeX) * dodgeLerp;

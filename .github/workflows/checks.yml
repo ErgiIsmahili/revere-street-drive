@@ -32,6 +32,8 @@ jobs:
         run: npm run verify:city
       - name: Driving feel
         run: npm run verify:driving
+      - name: People fit in their vehicles
+        run: npm run verify:riders
       - name: Streets connect
         run: npm run verify:streets
       - name: Houses stay out of the street
@@ -50,6 +52,10 @@ jobs:
         run: npm run verify:money
       - name: Games at the courts
         run: npm run verify:park
+      - name: Saves and moving them
+        run: npm run verify:saves
+      - name: Tennis
+        run: npm run verify:tennis
       - name: Build
         run: npm run build
       - uses: actions/upload-artifact@v4
@@ -82,6 +88,20 @@ jobs:
           path: bench-shots
           retention-days: 7
           if-no-files-found: ignore
+
+  gps:
+    # On its own, as it takes about as long as the smoke test
+    name: Use the GPS in the built game (desktop and phone)
+    needs: code
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: pip install --quiet playwright pillow
       - name: Use the GPS
         # [pictures] in the commit message also writes small pictures into the log
         env:

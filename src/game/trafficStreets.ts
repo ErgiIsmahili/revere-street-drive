@@ -25,9 +25,19 @@ export function trafficLane(road: RoadData, dir: 1 | -1, slot: number): number {
   return Math.min(2.4, w * 0.23);
 }
 
+/** From the curb to the middle of a car parked at it, and half the width of a car (m). See buildParkedCars. */
+const PARKED = 0.95;
+const HALF_CAR = 0.95;
+/** Side streets at least this wide have cars parked along them (m). */
+const PARKING_FROM = 7.8;
+
 /** The lane the GPS line is drawn in, and the autopilot keeps to. */
 export function guideLane(road: RoadData): number {
   const spec = getRoadLaneSpec(road);
+  // On side streets cars park at the curb with no lane of their own, so keep nearer to the middle to clear them
+  if (road.t === 2 && spec.effW >= PARKING_FROM && !spec.oneWay && !spec.hasCurbParking && spec.lanes < 3) {
+    return Math.min(trafficLane(road, 1, 1), Math.max(0.7, spec.effW / 2 - PARKED - HALF_CAR * 2 - 0.2));
+  }
   // The right lane of two, the middle of three; on a big two-way road the lane next to the middle line
   return trafficLane(road, 1, spec.oneWay ? (spec.lanes >= 4 ? 2 : 1) : spec.lanes >= 4 ? 0 : 1);
 }

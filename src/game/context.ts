@@ -11,6 +11,7 @@ import type { OtherPlayers } from './otherPlayers';
 import type { Phone } from './phone';
 import type { PlayerOnFoot } from './playerOnFoot';
 import type { ProfileStore } from './profile';
+import type { Sport, SportEngine } from './sportMatch';
 import type { TennisEngine } from './tennisEngine';
 import type { TrafficSystem } from './traffic';
 import type { WeatherMode } from './weather';
@@ -27,7 +28,8 @@ export interface Focus {
   y: number;
   z: number;
   heading: number;
-  on: 'car' | 'foot' | 'train';
+  /** 'passenger' is riding along in a friend's car. */
+  on: 'car' | 'foot' | 'train' | 'passenger';
 }
 
 /** The time of day and the weather. Everyone in a room has the same. */
@@ -48,6 +50,8 @@ export interface GameContext {
   readonly car: CarController;
   readonly player: PlayerOnFoot;
   readonly tennis: TennisEngine;
+  /** For games at the courts. The same objects as `player` and `tennis`. */
+  readonly sports: Readonly<Record<Sport, SportEngine>>;
   readonly traffic: TrafficSystem;
   readonly npcs: NpcSystem;
   readonly audio: DrivingAudio;
@@ -72,10 +76,16 @@ export interface GameContext {
   jumpTo(place: { x: number; z: number; heading: number }): void;
   /** Gets out of the car, or back into it. Does nothing if that is already so. */
   setOnFoot(onFoot: boolean): void;
-  /** While `why` is set, the Jump list and the race only say why not. Null allows them again. */
+  /** While `why` is set, the Jump list, the race and the Garage only say why not. Null allows them again. */
   blockJump(why: string | null): void;
+  /** Why the player cannot be moved or change vehicles right now, in words for them: the train, a race, or blockJump(). Null when they can. */
+  whyStay(): string | null;
   /** Hears when the player is moved somewhere else all at once: Jump, a race, or jumpTo(). */
   onJump(hear: () => void): void;
+  /** The timed race around the city is on. */
+  racing(): boolean;
+  /** Gets something ready to be drawn, a little at a time, so that adding it to the scene causes no pause. */
+  prepare(root: THREE.Object3D): Promise<void>;
 }
 
 /** Something to show on the small map and the GPS map. */
