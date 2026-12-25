@@ -66,7 +66,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Tutorial {
   const court = courtOf(JASON, ctx.world.basketballCourts);
   const at = park.waitsAt(court);
   const say = ctx.touch
-    ? { gas: 'Hold GAS to drive. Steer with the arrows.', turn: 'Hold an arrow to turn at the corner.', boost: 'Straight street. That is what Boost is for.', brake: 'This is it. Hold REV to brake.', out: 'Tap Walk at the top to get out.', back: 'Tap Drive at the top to get back in.', walk: 'Hold MOVE to walk over.' }
+    ? { gas: 'Hold GAS to drive. Steer with the arrows.', turn: 'Hold an arrow to turn at the corner.', boost: 'Straight street. That is what Boost is for.', brake: 'This is it. Hold REV to brake.', out: 'Tap Walk at the top to get out.', back: 'Tap Drive at the top to get back in.', walk: 'Push the stick up to walk over.' }
     : { gas: 'Hold W to drive. Steer with A and D.', turn: 'Hold A or D to turn at the corner.', boost: 'Straight street. That is what Shift is for.', brake: 'This is it. Hold S to brake.', out: 'Press E to get out.', back: 'Press E at the car to get back in.', walk: 'Hold W to walk over.' };
 
   const face = h('span', { class: 'coach-face hidden' });

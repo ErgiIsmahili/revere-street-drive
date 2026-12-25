@@ -4,6 +4,7 @@ import type { DrivingAudio } from './audio';
 import type { CameraTargetOverride } from './cameraRig';
 import type { RiggedHumanActor } from './humanCharacter';
 import type { BuiltTennisCourt } from './parksAndCourts';
+import { FULL_PUSH, headingFor } from './joystick';
 import type { OnFootInputs, PlayerOnFoot } from './playerOnFoot';
 import type { CourtRecord } from './profile';
 import type { MatchCallbacks, MatchLink, MatchSetup, SportEngine } from './sportMatch';
@@ -105,7 +106,7 @@ const NEAR_SIDE = DOUBLES_LINE + 2.8;
 const NEARBY = 45;
 /** What somebody hears before their first matches, one each: with buttons on the screen, and with a keyboard. */
 const HOW_TO = {
-  touch: ['Hold to hit, let go in the green', 'Hold and steer to aim. A gold ring gets past them', 'Slice with MOVE is a lob, with BACK a drop shot'],
+  touch: ['Hold to hit, let go in the green', 'Hold and steer to aim. A gold ring gets past them', 'Slice with the stick up is a lob, pulled down a drop shot'],
   keys: ['Hold Space, let go in the green', 'Hold and steer to aim. A gold ring gets past them', 'W with Q is a lob, S with Q a drop shot'],
 };
 /** For this many matches they also hear what to do about a chance. */
@@ -447,8 +448,7 @@ export class TennisEngine implements SportEngine {
   // ------------------------------------------------------------------------------------------------------ footwork
 
   private move(dt: number, play: TennisMatch, inputs: OnFootInputs): void {
-    const fwd = (inputs.forward ? 1 : 0) - (inputs.backward ? 1 : 0);
-    const side = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
+    const { ahead: fwd, right: side } = headingFor(inputs);
     this.lungeCooldown = Math.max(0, this.lungeCooldown - dt);
     const lunge = Boolean(inputs.jumpBlock) && !this.prevLunge;
     this.prevLunge = Boolean(inputs.jumpBlock);
@@ -501,7 +501,7 @@ export class TennisEngine implements SportEngine {
 
   private run(dt: number, play: TennisMatch, fwd: number, side: number, sprint: boolean): void {
     const pushing = Math.hypot(fwd, side);
-    const speed = pushing > 0 ? ((sprint ? 8.2 : 5.9) * (this.charging ? 0.68 : 1)) / pushing : 0;
+    const speed = ((sprint ? 8.2 : 5.9) * (this.charging ? 0.68 : 1)) / Math.max(FULL_PUSH, pushing);
     let vx = fwd * speed;
     let vz = side * speed;
     const spot = play.stage === 'rally' && (this.charging || this.early.left > 0) ? this.bestSpot(play) : null;
@@ -653,8 +653,7 @@ export class TennisEngine implements SportEngine {
     if (pressed) this.chargeStyle = pressedSpecial ? finesse : 'topspin';
     this.style = (this.charging ? this.chargeStyle !== 'topspin' : special) ? finesse : 'topspin';
 
-    const fwd = (inputs.forward ? 1 : 0) - (inputs.backward ? 1 : 0);
-    const side = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
+    const { ahead: fwd, right: side } = headingFor(inputs);
     if (play.waiting) this.letGo();
     else if (play.stage === 'serve' && play.server === 'me') this.useRacketToServe(dt, play, fwd, side, pressed, released, lag);
     else if (play.stage === 'rally') this.useRacketInRally(dt, play, fwd, side, pressed, released, inputs.sprint, lag);

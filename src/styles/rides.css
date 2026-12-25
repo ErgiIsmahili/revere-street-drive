@@ -152,6 +152,10 @@
   .on-ride .hud-cards {
     bottom: max(148px, calc(env(safe-area-inset-bottom) + 140px));
   }
+  /* Above the joystick */
+  .on-ride.on-foot .hud-cards {
+    bottom: max(166px, calc(env(safe-area-inset-bottom) + 158px));
+  }
   .on-ride .autopilot {
     left: auto;
     right: max(14px, calc(50vw - 190px));
@@ -174,7 +178,8 @@
 }
 /* Sideways: between the phone button and the pedals */
 @media (max-height: 520px) and (min-width: 640px) {
-  .on-ride .hud-cards {
+  .on-ride .hud-cards,
+  .on-ride.on-foot .hud-cards {
     bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
     left: calc(50% + 20px);
     width: min(380px, calc(100vw - 330px));

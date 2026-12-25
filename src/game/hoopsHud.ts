@@ -49,6 +49,9 @@ class Changes {
   }
 }
 
+/** How long a thumb takes from the turbo button to the one to shoot with (ms). */
+const ROLL_MS = 350;
+
 /**
  * The basketball part of the screen while a game is on: the score, a line that says what happened or what to do, and
  * on phones the buttons to shoot, make a move and run.
@@ -86,6 +89,8 @@ export class HoopsHud {
   private readonly held = new HeldButtons(this.keys);
   /** The turbo button is for running right now. */
   private runs = true;
+  /** When turbo was last held (ms, as performance.now()). */
+  private turboAt = -Infinity;
 
   constructor(
     private readonly root: HTMLElement,
@@ -95,8 +100,8 @@ export class HoopsHud {
     private readonly touch: boolean
   ) {
     root.append(h('div', { class: 'hoops-top' }, this.game, this.meters), this.line, this.big);
-    document.querySelector('.touch-left-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.special, this.keys.pass));
-    document.querySelector('.touch-right-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.turbo, this.keys.shoot));
+    const { special, turbo, shoot, pass } = this.keys;
+    document.querySelector('.touch-walking .touch-right-col')!.prepend(h('div', { class: 'hoops-keys' }, pass, special), h('div', { class: 'hoops-keys' }, turbo, shoot));
   }
 
   /** When a button here last went down or up (ms, as performance.now()). */
@@ -113,9 +118,12 @@ export class HoopsHud {
     inputs.shoot ||= shoot;
     inputs.special ||= special;
     inputs.pass ||= pass;
-    inputs.sprint ||= turbo;
+    // The thumb that runs also shoots, so a run lasts while it rolls from one button onto the other
+    const now = performance.now();
+    if (turbo) this.turboAt = now;
+    inputs.sprint ||= turbo || (shoot && now - this.turboAt < ROLL_MS);
     // One thumb is enough to run at the basket. The same button also guards and boxes out, which goes its own way
-    if (turbo && this.runs && !inputs.backward) inputs.forward = true;
+    if (turbo && this.runs && !inputs.stick && !inputs.backward) inputs.forward = true;
   }
 
   /** Call every frame. Null while no game is on. */
