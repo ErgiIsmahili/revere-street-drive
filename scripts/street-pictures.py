@@ -24,7 +24,8 @@ ANGLE = """fov => { const { camera } = __revereBench.game(); const own = Object.
 
 # Nobody at the wheel, since a new player still stands next to the car, and nobody walking or driving through the picture
 PREPARE = """() => { const { car, npcs, traffic } = __revereBench.game(); car.cabin.visible = false;
-  npcs.keepClear = { x: car.x, z: car.z, radius: 14 }; traffic.setViewDistanceScale(0); __revereBench.setHudVisible(false); }"""
+  npcs.keepClear = { x: car.x, z: car.z, radius: 14 }; __revereBench.setHudVisible(false);
+  const { fleet } = traffic, { draw } = fleet; fleet.draw = (cars, ...rest) => draw.call(fleet, [], ...rest); }"""
 # The best graphics for a computer, which take less memory when they are picked after loading. Phones start with the lowest
 BEST = "() => document.querySelector('#quality-picker [data-quality=high]').click()"
 
@@ -44,7 +45,7 @@ def main(only):
             page.goto(f'{base}?bench=1&quality=low&phone={int(angle is not None)}')
             wait_ready(page)
             page.evaluate(ANGLE, angle) if angle else page.evaluate(BEST)
-            page.evaluate(PREPARE)  # last, since other graphics bring back the traffic
+            page.evaluate(PREPARE)
             for name in only or TIMES:
                 page.evaluate('time => __revereBench.setTimeOfDay(time)', TIMES[name])
                 page.wait_for_timeout(8_000)  # for the models that are still on their way
