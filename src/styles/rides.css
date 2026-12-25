@@ -1,0 +1,337 @@
+/* Midnight Ride: the card above the driving controls (src/game/rideCard.ts) and the app's page (src/game/rideApp.ts) */
+.ride-card {
+  --lamp: #ffc874;
+  padding: 7px 12px 7px 8px;
+}
+.ride-top {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ride-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: linear-gradient(165deg, #2f4a7d, #111b33);
+  color: var(--lamp);
+}
+.ride-words {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+.ride-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ride-where,
+.ride-facts {
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ride-card[data-show='offer'] .ride-where {
+  white-space: normal;
+}
+.ride-pay {
+  flex: none;
+  color: var(--lamp);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.ride-card[data-show='receipt'] .ride-pay {
+  color: #86e0a3;
+}
+.ride-more {
+  flex: none;
+  display: grid;
+  margin: 0 -4px 0 -4px;
+  color: var(--ink-dim);
+}
+.ride-timer {
+  height: 3px;
+  margin: 9px 0 0 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.ride-timer i {
+  display: block;
+  height: 100%;
+  background: var(--lamp);
+  transform-origin: left;
+  transition: transform 0.1s linear;
+}
+.ride-answers {
+  display: grid;
+  grid-template-columns: 1fr 1.7fr;
+  gap: 8px;
+  margin: 9px 0 2px 4px;
+}
+.ride-answers kbd {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.18);
+  font: inherit;
+  font-size: 12px;
+}
+.ride-card:not([data-show='offer']) :is(.ride-facts, .ride-timer, .ride-answers),
+.ride-card:not([data-show='ride']) .ride-more {
+  display: none;
+}
+.ride-card[data-show='receipt'] .ride-name {
+  font-weight: 500;
+  white-space: normal;
+}
+.ride-top:focus-visible,
+.ride-answers button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* On the way: as slim as a button. What the passenger says takes the place of everything else for a moment */
+.ride-card[data-show='ride'] {
+  padding: 0 10px 0 6px;
+  border-radius: 16px;
+}
+.ride-card[data-show='ride'] .ride-top {
+  gap: 8px;
+  min-height: 44px;
+}
+.ride-card[data-show='ride'] .ride-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
+}
+.ride-card[data-show='ride'] .ride-words {
+  gap: 0;
+  padding: 3px 0;
+}
+.ride-card[data-show='ride'] .ride-name {
+  font-size: 14px;
+}
+.ride-card[data-show='ride'] .ride-where {
+  font-size: 12.5px;
+}
+.ride-card[data-show='ride'] .ride-pay {
+  font-size: 15px;
+}
+.ride-card.says .ride-name,
+.ride-card.says .ride-pay {
+  display: none;
+}
+.ride-card.says .ride-where {
+  color: #ffe6c2;
+  line-height: 1.28;
+  white-space: normal;
+  text-wrap: balance;
+}
+/* On phones it shares a row with the Autopilot button (src/style.css), which leaves the car and the road in view */
+@media (max-width: 860px) and (min-height: 521px), (pointer: coarse) and (min-height: 521px), (max-height: 520px) and (min-width: 640px) {
+  .on-ride .hud-cards {
+    bottom: max(148px, calc(env(safe-area-inset-bottom) + 140px));
+  }
+  .on-ride .autopilot {
+    left: auto;
+    right: max(14px, calc(50vw - 190px));
+    width: 104px;
+    min-height: 46px;
+    padding: 0 6px;
+    border-radius: 16px;
+    font-size: 13.5px;
+    line-height: 1.15;
+    text-wrap: balance;
+    transform: none;
+    white-space: normal;
+  }
+  .on-ride.gps-on .ride-card {
+    margin-right: 112px;
+  }
+  .ride-card[data-show='ride'] .ride-more {
+    display: none;
+  }
+}
+/* Sideways: between the phone button and the pedals */
+@media (max-height: 520px) and (min-width: 640px) {
+  .on-ride .hud-cards {
+    bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
+    left: calc(50% + 20px);
+    width: min(380px, calc(100vw - 330px));
+  }
+  .on-ride .autopilot {
+    right: calc(50vw - 20px - min(190px, 50vw - 165px));
+  }
+}
+
+/* The app's page */
+.ride-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 10px;
+  padding: 16px 14px;
+  border-radius: 20px;
+  background: radial-gradient(circle at 42px 50%, rgba(255, 190, 92, 0.26), transparent 46%), linear-gradient(165deg, #2b467a, #111b33);
+}
+.ride-hero[data-stage='offline'] {
+  background: linear-gradient(165deg, #243349, #131b27);
+}
+.ride-lamp {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  color: #ffc874;
+}
+.ride-hero[data-stage='offline'] .ride-lamp {
+  color: var(--ink-dim);
+}
+.ride-hero[data-stage='looking'] .ride-lamp {
+  animation: ride-lamp 1.8s ease-in-out infinite;
+}
+@keyframes ride-lamp {
+  50% {
+    opacity: 0.45;
+  }
+}
+.ride-status {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ride-status b {
+  font-size: 17px;
+}
+.ride-status span {
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+.ride-box {
+  margin-top: 10px;
+}
+.ride-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 3px 0;
+}
+.ride-line span {
+  color: var(--ink-muted);
+}
+.ride-line b {
+  font-weight: 600;
+  text-align: right;
+}
+.ride-box .ph-btn {
+  margin-top: 10px;
+}
+.ride-switch {
+  margin-top: 10px;
+  cursor: pointer;
+}
+.ride-switch b,
+.ride-car b {
+  display: block;
+  font-size: 14px;
+}
+.ride-switch input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 50px;
+  height: 30px;
+  margin: 0;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.ride-switch input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.ride-switch input:checked {
+  background: var(--accent);
+}
+.ride-switch input:checked::after {
+  transform: translateX(20px);
+}
+.ride-switch input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ride-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 14px 0;
+  text-align: center;
+}
+.ride-totals b {
+  display: block;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.ride-totals span {
+  color: var(--ink-muted);
+  font-size: 12.5px;
+}
+
+/* A phone held sideways: the buttons go beside the last line, to leave more of the road */
+@media (max-height: 520px) {
+  .ride-card[data-show='offer'] {
+    position: relative;
+    padding: 10px 14px 8px;
+  }
+  .ride-card[data-show='offer'] .ride-badge {
+    display: none;
+  }
+  .ride-card[data-show='offer'] .ride-pay {
+    align-self: flex-start;
+  }
+  .ride-card[data-show='offer'] .ride-facts {
+    line-height: 46px;
+  }
+  .ride-card[data-show='offer'] .ride-timer {
+    position: absolute;
+    top: 3px;
+    left: 18px;
+    right: 18px;
+    margin: 0;
+  }
+  .ride-card[data-show='offer'] .ride-answers {
+    position: absolute;
+    right: 10px;
+    bottom: 9px;
+    width: 196px;
+    margin: 0;
+  }
+}

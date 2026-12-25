@@ -1,0 +1,121 @@
+/* The first game (src/game/tutorial.ts): one line at a time and a way out, then what there is to do next */
+.coach {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  padding: 4px 5px 4px 14px;
+}
+.coach-text {
+  flex: 1;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.coach-text.said {
+  color: #ffe6c2;
+  font-weight: 500;
+}
+.coach .ph-btn:not(.main) {
+  color: var(--ink-muted);
+}
+/* During the game it is only the way out */
+.coach-out {
+  min-height: 34px;
+  padding: 0 16px;
+  color: var(--ink-muted);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.next-up {
+  padding: 8px 8px 9px;
+}
+.next-up header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 7px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.next-up .next-close {
+  width: 44px;
+  height: 40px;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.next-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 60px;
+  padding: 6px 10px 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.next-row + .next-row {
+  margin-top: 7px;
+}
+.next-row:hover {
+  border-color: var(--border-strong);
+}
+.next-row:focus-visible,
+.next-close:focus-visible,
+.coach-out:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.next-row > :first-child {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 74px;
+  height: 46px;
+  object-fit: cover;
+}
+.next-row .lamp {
+  color: #ffd27d;
+}
+.next-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+.next-row b {
+  display: block;
+  font-size: 14.5px;
+}
+.next-row span span {
+  color: var(--ink-muted);
+  font-size: 12.5px;
+}
+
+/* The button that is meant */
+.learn-gas #touch-gas,
+.learn-turn .steer-btn,
+.learn-boost #touch-boost,
+.learn-brake #touch-brake,
+.learn-walk #btn-exit-car {
+  animation: learn-this 1.3s ease-out infinite;
+}
+@keyframes learn-this {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 224, 170, 0.85);
+  }
+  80%,
+  100% {
+    box-shadow: 0 0 0 20px rgba(255, 224, 170, 0);
+  }
+}

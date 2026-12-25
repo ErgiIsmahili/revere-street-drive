@@ -1,6 +1,7 @@
 import { WATER } from '../data/water';
 import { REVERE_CITY, REVERE_LANDMARKS } from '../data/revereCity';
 import { REVERE_BASKETBALL_COURTS } from './parksAndCourts';
+import type { MapDot } from './context';
 import type { GpsOnMinimap } from './gps';
 
 export class MinimapRenderer {
@@ -97,7 +98,8 @@ export class MinimapRenderer {
     focusHeading: number,
     checkpoint: { x: number; z: number } | null,
     parkedCar?: { x: number; z: number } | null,
-    gps?: GpsOnMinimap | null
+    gps?: GpsOnMinimap | null,
+    dots?: Iterable<MapDot>
   ): void {
     const ctx = this.ctx;
     const size = this.canvas.width;
@@ -176,6 +178,33 @@ export class MinimapRenderer {
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+
+    // Friends, people waiting for a ride, and whatever else is going on
+    for (const dot of dots ?? []) {
+      let dx = (dot.x - focusX) * this.cacheScale;
+      let dz = (dot.z - focusZ) * this.cacheScale;
+      const rim = (half - 8) / zoom;
+      const d = Math.hypot(dx, dz);
+      if (d > rim) {
+        if (!dot.rim) continue;
+        [dx, dz] = [(dx / d) * rim, (dz / d) * rim];
+      }
+      ctx.fillStyle = dot.color;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      if (dot.heading === undefined || d > rim) ctx.arc(dx, dz, 5, 0, Math.PI * 2);
+      else {
+        const [s, c] = [Math.sin(dot.heading), -Math.cos(dot.heading)];
+        ctx.moveTo(dx + s * 8, dz + c * 8);
+        ctx.lineTo(dx - s * 6 - c * 5.5, dz - c * 6 + s * 5.5);
+        ctx.lineTo(dx - s * 3, dz - c * 3);
+        ctx.lineTo(dx - s * 6 + c * 5.5, dz - c * 6 - s * 5.5);
+        ctx.closePath();
+      }
+      ctx.fill();
       ctx.stroke();
     }
 

@@ -1,0 +1,25 @@
+/**
+ * What things pay and cost, in in-game dollars. One place, so that they stay in proportion: a Midnight Ride in
+ * the Camry comes to about $150 a minute, a first new vehicle takes about half an hour, and a supercar a few
+ * hours. Vehicle prices are in vehicles.ts.
+ */
+export const MONEY = {
+  /** For finishing the tutorial, and for skipping it. */
+  tutorial: 1000,
+  tutorialSkipped: 250,
+  ride: {
+    /** For getting in, then for each kilometer of the shortest way there. Times the vehicle's `fare`. */
+    start: 40,
+    perKm: 120,
+    /** The most a happy passenger adds, as a share of the fare. Only for players who drive themselves. */
+    tip: 0.3,
+  },
+  /** For beating the bot. Less than rides pay in the same time, so that nobody has to farm it. */
+  bot: { basketball: 150, tennis: 150 },
+  /** What players can put on a game against each other. The winner takes both. */
+  bets: [0, 50, 100, 250, 500, 1000, 2500, 5000, 10000],
+  /** Rides to finish before betting opens, so that nobody replays the tutorial for cash to lose to a friend. */
+  ridesBeforeBets: 3,
+  /** A new color. The vehicle's own color is free. */
+  paint: 250,
+} as const;

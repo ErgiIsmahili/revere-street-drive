@@ -56,7 +56,7 @@ def show(name: str, img: Image.Image) -> None:
 
 
 def play_courts(page: Page, name: str) -> None:
-    """Dribbles, crosses over and shoots at Hill Park, serves on the tennis court next to it, then walks off."""
+    """Dribbles, shoots and loses to the bot at Hill Park, serves on the tennis court next to it, then walks off."""
 
     def shoot(what: str, x: float, z: float) -> None:
         here = position(page)
@@ -74,7 +74,7 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     page.wait_for_timeout(6_000)
     frames(page, 3)
-    check(page.locator("#hoops-hud").is_visible(), "the basketball court starts a game")
+    check(page.locator("#hoops-hud").is_visible(), "walking onto a basketball court starts shooting around")
     wears("kit", "to play basketball")
     page.evaluate("() => __revereBench.setHudVisible(false)")
     shoot("dribble", 2.2, 2.4)
@@ -93,11 +93,27 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     page.keyboard.up("Space")
     frames(page, 12)
-    page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.enterOnFootAt(-1674.3, 825); }")
+    page.evaluate("""() => {
+      __revereBench.setHudVisible(true);
+      window.ended = null;
+      __revereBench.game().sports.basketball.startMatch(
+        { id: "smoke", sport: "basketball", court: 0, side: 1, target: 1, opponent: { id: null, name: "Sully", look: { person: "ped_m4" } } },
+        null, { score() {}, over: (won) => (window.ended = won) });
+    }""")
+    # Three seconds to count down, and then the bot has the ball
+    page.evaluate("() => __revereBench.step(4)")
+    said = page.locator("#hoops-hud").text_content() or ""
+    check("Sully" in said, "a game against the bot has a scoreboard", said)
+    check(page.evaluate("() => __revereBench.game().sports.basketball.match !== null"), "and is under way")
+    page.evaluate("() => { for (let s = 0; s < 120 && window.ended === null; s++) __revereBench.step(1); }")
+    check(page.evaluate("() => window.ended") is False, "whoever just stands there loses it")
+    check(page.evaluate("() => __revereBench.game().sports.basketball.match === null"), "and is free again afterwards")
+    page.evaluate("() => __revereBench.enterOnFootAt(-1674.3, 825)")
     frames(page, 3)
     page.wait_for_timeout(4_000)
     frames(page, 3)
-    check(page.locator("#tennis-hud").is_visible(), "the tennis court starts a match")
+    check(page.locator("#tennis-hud").is_visible(), "walking onto a tennis court starts knocking about")
+    check("Rally" in (page.locator("#tennis-hud").text_content() or ""), "without a score")
     wears("kit", "to play tennis")
     page.evaluate("() => __revereBench.setHudVisible(false)")
     shoot("tennis-ready", 2.6, 1.8)
@@ -108,11 +124,126 @@ def play_courts(page: Page, name: str) -> None:
     frames(page, 3)
     shoot("tennis-serve", 2.6, 1.8)
     frames(page, 30)
+    page.evaluate("""() => __revereBench.game().tennis.startMatch(
+        { id: "smoke", sport: "tennis", court: 4, side: 1, target: 7, opponent: { id: null, name: "Sal", look: { person: "ped_m8" } } },
+        null, { score() {}, over() {} })""")
+    # Three seconds to count down, and then the bot serves
+    page.evaluate("() => __revereBench.step(5)")
+    said = page.locator("#tennis-hud").text_content() or ""
+    check("Sal" in said, "a match against the bot has a scoreboard", said)
+    check(page.evaluate("() => __revereBench.game().tennis.play.stage") in ("serve", "rally", "between"), "and is under way")
+    page.evaluate("() => __revereBench.game().tennis.endMatch()")
+    frames(page, 2)
+    check(not page.locator("#tennis-hud").is_visible(), "after a match he can walk off")
     page.evaluate("() => __revereBench.enterOnFootAt(-1640, 866, Math.PI)")
     frames(page, 4)
     wears("street", "off the court")
     shoot("street-clothes", 0.7, 3.3)
     page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); }")
+
+
+def play_first_game(page: Page, name: str) -> None:
+    """What a new player goes through: the drive to Hill Park, Dom, a lost game, one that is won, and the money."""
+
+    def card() -> str:
+        return " ".join((page.locator("#hud-cards").inner_text()).split())
+
+    def tap(text: str) -> None:
+        page.evaluate("t => [...document.querySelectorAll('#hud-cards button')].find(b => b.offsetParent && b.textContent.startsWith(t)).click()", text)
+        page.evaluate("() => __revereBench.step(1)")
+
+    def game_over(mine: int, theirs: int) -> None:
+        page.evaluate("([a, b]) => { const { player } = __revereBench.game(); const { tell } = player; tell.score(a, b); tell.over(a > b); }", [mine, theirs])
+        page.evaluate("() => __revereBench.step(1)")
+
+    page.evaluate("() => { __revereBench.teleportTo(108, 393, 1.95); const { profile, hud } = __revereBench.game(); profile.change({ intro: 'done' }); hud.setVisible(true); __revereBench.step(5); }")
+    check("to drive" in card(), "new players learn to drive first", card())
+    page.keyboard.down("ArrowUp")
+    page.evaluate("() => __revereBench.step(5)")
+    page.keyboard.up("ArrowUp")
+    said = page.locator("#gps-banner").text_content() or ""
+    check("Hill Park" in said and "to drive" not in card(), "then the GPS leads to Hill Park", f"{said} / {card()}")
+    page.evaluate("() => { __revereBench.enterOnFootAt(-1688, 829); __revereBench.step(2); }")
+    check("Dom wants to play you" in card(), "where somebody wants to play them", card())
+    page.wait_for_timeout(4_000)
+    frames(page, 4)
+    show(f"{name}-dom", picture(page, f"{name}-dom"))
+    before = page.evaluate("() => __revereBench.game().profile.me.cash")
+    tap("Play to 5")
+    check(page.evaluate("() => __revereBench.game().player.match?.opponent.name") == "Dom", "the game is on")
+    game_over(3, 5)
+    check("Dom wins" in card() and "Run it back" in card(), "whoever loses can run it back", card())
+    tap("Run it back")
+    game_over(5, 4)
+    check("You win" in card(), "and win", card())
+    me = page.evaluate("() => { const { me } = __revereBench.game().profile; return [me.tutorial, me.cash]; }")
+    check(me == ["done", before + 1000], "for $1,000", str(me))
+    tap("Shake hands")
+    check("Midnight Ride" in card(), "and hear what to do next", card())
+    picture(page, f"{name}-what-now")
+    page.evaluate("() => { document.querySelector('.next-close').click(); __revereBench.exitOnFoot(); }")
+
+
+def visit_garage(page: Page, name: str) -> None:
+    """Looks at every vehicle in the Garage, paints one, buys one and drives it. Starts in a car off the street."""
+
+    def tap(selector: str) -> None:
+        page.evaluate("s => document.querySelector(s).click()", selector)
+
+    def look_at(car: str) -> None:
+        tap(f"#car-picker [data-car={car}]")
+        page.wait_for_function("id => document.querySelector('#garage.real #car-picker .on')?.dataset.car === id", arg=car)
+
+    def button() -> str:
+        page.wait_for_timeout(600)  # it does nothing for a moment after it has changed, so that double taps are safe
+        return page.locator("#garage-go").text_content() or ""
+
+    def player() -> dict[str, Any]:
+        return page.evaluate("() => { const { profile, car } = __revereBench.game(); return { ...profile.me, drives: car.getModelId(), borrowed: car.onLoan() }; }")
+
+    # Models download when they are looked at, and only then
+    fetched = "() => performance.getEntriesByType('resource').map(e => e.name).filter(n => /garage\\/\\w+\\.glb|ferrari\\.glb/.test(n)).map(n => n.split('/').pop())"
+    check(page.evaluate(fetched) == ["camry.glb"], "only the starting car was downloaded", str(page.evaluate(fetched)))
+    before = player()
+    tap("#btn-settings")
+    check(button() == "Drive" and before["borrowed"], "a car off the street is not in the Garage, their own is")
+    cars = page.evaluate("() => [...document.querySelectorAll('#car-picker [data-car]')].map(el => el.dataset.car)")
+    check(cars[: len(before["owned"])] == before["owned"], "their own come first", str(cars[:3]))
+    box = page.locator(".garage-stage").bounding_box()
+    for car in cars:
+        look_at(car)
+        frames(page, 5)
+        img = picture(page, f"{name}-garage-{car}")
+        mean = ImageStat.Stat(img.crop((box["x"], box["y"], box["x"] + box["width"], box["y"] + box["height"])).convert("L"))
+        check(mean.stddev[0] > 12, f"{car} stands in the Garage", f"brightness {mean.mean[0]:.0f}, contrast {mean.stddev[0]:.0f}")
+    dear = cars[-1]
+    check("to go" in button() and page.locator("#garage-go").is_disabled(), "nothing is sold to those without the money", button())
+
+    # Two quick picks: the last one counts, even if the first arrives later
+    page.evaluate("ids => { for (const id of ids) document.querySelector(`#car-picker [data-car=${id}]`).click(); }", [cars[-2], cars[0]])
+    page.wait_for_function("id => document.querySelector('#garage.real #car-picker .on')?.dataset.car === id", arg=cars[0])
+    page.wait_for_timeout(3_000)
+    check(page.evaluate("() => document.querySelector('#car-picker .on').dataset.car") == cars[0], "the last one picked is the one on show")
+    check(page.locator("#car-picker .loading").count() == 0, "nothing is left loading")
+
+    page.evaluate("() => __revereBench.game().profile.earn(5_000_000, 'ride')")
+    tap("#paint-picker [data-color='#141820']")
+    check(player()["cash"] == 5_000_000 and "Paint it" in button(), "trying a color is free", button())
+    tap("#garage-go")
+    painted = player()
+    check(painted["paints"].get(cars[0]) == 0x141820 and painted["cash"] < 5_000_000, "keeping it is paid", str(painted["cash"]))
+
+    look_at(dear)
+    check(button().startswith("Buy for $"), "with the money it can be bought", button())
+    tap("#garage-go")
+    check(button() == "Buy it", "it asks once more", button())
+    tap("#garage-go")
+    page.wait_for_selector("#garage", state="hidden")
+    frames(page, 3)
+    after = player()
+    check(after["drives"] == dear and dear in after["owned"] and not after["borrowed"], "and they drive it away", str(after["drives"]))
+    check(not page.evaluate("() => __revereBench.game().input.held"), "with working pedals")
+    picture(page, f"{name}-bought")
 
 
 def play_clock(page: Page, name: str) -> None:
@@ -130,8 +261,11 @@ def play_clock(page: Page, name: str) -> None:
         frames(page, 6)
         img = picture(page, f"{name}-clock-{what}")
         show(f"{name}-clock-{what}", img)
-        w, h = img.size
-        light[what] = ImageStat.Stat(img.crop((0, int(h * 0.55), w, h)).convert("L")).mean[0]
+        # Street lamps and other cars light the street, so the sky says how dark it is
+        page.evaluate("() => { __revereBench.setHudVisible(false); document.getElementById('time-panel').style.visibility = 'hidden'; }")
+        w, h = (sky := picture(page, f"{name}-clock-{what}-sky")).size
+        light[what] = ImageStat.Stat(sky.crop((0, 0, w, int(h * 0.35))).convert("L")).mean[0]
+        page.evaluate("() => { __revereBench.setHudVisible(true); document.getElementById('time-panel').style.visibility = ''; }")
     check(page.inner_text("#clock-now") == "10:00 PM", "the slider sets the time", page.inner_text("#clock-now"))
     check(light["noon"] > light["evening"] + 25, "it gets dark", f"brightness {light['noon']:.0f} at noon, {light['evening']:.0f} at 10 PM")
     page.click('[data-time="golden"]')
@@ -216,23 +350,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     frames(page, 12)
     page.keyboard.up("ArrowUp")
     picture(page, f"{name}-street-car")
-    # Garage cars download when picked. Until one arrives you keep the car you have.
-    active = "() => document.querySelector('#car-picker .active')?.dataset.car"
-    fetched = "() => performance.getEntriesByType('resource').map(e => e.name).filter(n => /garage\\/\\w+\\.glb|ferrari\\.glb/.test(n)).map(n => n.split('/').pop())"
-    check(page.evaluate(fetched) == ["ferrari.glb"], "only the starting car was downloaded", str(page.evaluate(fetched)))
-    for car in ("amggt", "mclarenp1", "aventador", "camry", "porsche911", "ferrari458"):
-        page.evaluate("id => document.querySelector(`#car-picker [data-car=${id}]`).click()", car)
-        page.wait_for_function("id => document.querySelector('#car-picker .active')?.dataset.car === id", arg=car)
-        frames(page, 2)
-        picture(page, f"{name}-car-{car}")
-    # Two quick picks: the last one counts, even if the first arrives later
-    page.evaluate("() => { for (const id of ['aventador', 'porsche911']) document.querySelector(`#car-picker [data-car=${id}]`).click(); }")
-    page.wait_for_function("() => document.querySelector('#car-picker .active')?.dataset.car === 'porsche911'")
-    page.wait_for_timeout(4_000)
-    frames(page, 2)
-    now = page.evaluate(active)
-    check(now == "porsche911", "the last car picked is the one you get", str(now))
-    check(page.locator("#car-picker .loading").count() == 0, "nothing is left loading")
+    visit_garage(page, name)
     # Starting a race on foot should put you in the car at the start line
     page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); }")
     frames(page, 2)
@@ -244,6 +362,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     page.evaluate("() => document.getElementById('btn-mode-roam').click()")
 
     play_courts(page, name)
+    play_first_game(page, name)
 
     for t_ in ("golden", "night", "day"):
         page.evaluate("t => __revereBench.setTimeOfDay(t)", t_)
@@ -270,7 +389,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
 
 
 def loading_film(browser: Any, base: str, name: str) -> None:
-    """Opens the game the way a player does, and checks the loading screen hands over to it."""
+    """Opens the game the way a new player does: the loading screen, making a character, then driving. And once more, coming back."""
     print(f"\nloading screen, {name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
@@ -282,10 +401,23 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     page.goto(f"{base}?quality=low{query}")
     check(page.evaluate("() => window.revereLoading?.timeOfDay") == "night", "the loading screen started, at the time set last")
     page.wait_for_selector("#loading-overlay", state="hidden")
-    check(page.locator("#hud-topbar").is_visible(), "it gives way to the game")
+    page.wait_for_selector("#who.on")
+    check(not page.locator("#hud-topbar").is_visible(), "a new player makes a character first")
+    page.locator(".who-arrow").last.click()
+    page.locator("#who-name").fill("Dee")
+    picture(page, f"{name}-character")
+    page.locator(".who-start").click()
+    page.wait_for_selector("#hud-topbar", state="visible")
     check("Shawmut" in (page.locator("#street-name").text_content() or ""), "the car is on Shawmut Street")
     check(page.inner_text("#clock-now") == "10:30 PM", "the clock is where it was left", page.inner_text("#clock-now"))
     show(f"{name}-start", picture(page, f"{name}-start"))
+    page.wait_for_timeout(1_500)  # the save is written a moment later
+    page.reload()
+    page.wait_for_selector("#loading-overlay", state="hidden")
+    page.wait_for_selector("#hud-topbar", state="visible")
+    said = page.locator("#toast-banner").text_content() or ""
+    check("Welcome back, Dee. Shawmut Street." in said, "somebody who comes back carries on where they were", repr(said))
+    check(page.locator("#who").count() == 0, "without making a character again")
     check(not errors, "no script errors", " | ".join(errors[:4]))
     ctx.close()
 

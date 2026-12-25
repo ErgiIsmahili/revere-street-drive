@@ -41,6 +41,21 @@ export interface CameraTargetOverride {
   instant?: boolean;
 }
 
+/** Where the cameras go for a car that is longer or taller than most. In meters, from its middle on the road. */
+export interface CarView {
+  /** How much further back and higher up the ones behind it are. */
+  back: number;
+  up: number;
+  /** How far ahead the bumper is. */
+  nose: number;
+  /** How far ahead and how high: over the hood, in front of the windshield. */
+  hood: readonly [ahead: number, up: number];
+  /** How high the driver's view is: over the front edge of the roof, so that nothing of the car is in the way. */
+  eyes: number;
+}
+
+const USUAL: CarView = { back: 0, up: 0, nose: 2.38, hood: [1.12, 1.22], eyes: 1.58 };
+
 export interface CameraRigUpdateInput {
   dt: number;
   elapsed: number;
@@ -58,6 +73,9 @@ export interface CameraRigUpdateInput {
   isBoosting: boolean;
   isTwoWheeler?: boolean;
   isBicycle?: boolean;
+  view?: CarView;
+  /** How far right of the middle the eyes are in 'cockpit' (m). The driver sits on the left. */
+  eyeRight?: number | null;
   impactShake?: number;
   override?: CameraTargetOverride | null;
 }
@@ -82,8 +100,12 @@ export class CameraRig {
   private camRoll = 0;
   private chaseHeading = 0;
   private chaseHeadingInit = false;
+  private fov: number;
+  /** Has the last word on each picture, after the rig has put the camera where the game wants it. */
+  public director: ((camera: THREE.PerspectiveCamera) => void) | null = null;
 
   constructor(private camera: THREE.PerspectiveCamera, initX: number, initZ: number, initHeading: number) {
+    this.fov = camera.fov;
     this.snapTo(initX, initZ, initHeading);
   }
 
@@ -132,10 +154,16 @@ export class CameraRig {
       isBoosting,
       isTwoWheeler = false,
       isBicycle = false,
+      view = USUAL,
+      eyeRight,
       impactShake = 0,
       override,
     } = s;
     const camera = this.camera;
+    if (camera.fov !== this.fov) {
+      camera.fov = this.fov; // the director had it
+      camera.updateProjectionMatrix();
+    }
     const fwdX = Math.sin(heading);
     const fwdZ = -Math.cos(heading);
     const rightX = Math.cos(heading);
@@ -216,12 +244,12 @@ export class CameraRig {
         ? 3.85
         : isTwoWheeler
         ? 4.45 + Math.min(1.3, absSpeed * 0.018)
-        : 6.15 + Math.min(2.15, absSpeed * 0.026);
+        : 6.15 + view.back + Math.min(2.15, absSpeed * 0.026);
       const height = isBicycle
         ? 1.62
         : isTwoWheeler
         ? 1.72 + Math.min(0.3, absSpeed * 0.004)
-        : 2.18 + Math.min(0.45, absSpeed * 0.006);
+        : 2.18 + view.up + Math.min(0.45, absSpeed * 0.006);
       const lookAhead = (isBicycle ? 10.5 : isTwoWheeler ? 12.5 : 13.5) + Math.min(9.0, absSpeed * 0.11);
       const apexShift = steerAngle * Math.min(3.2, absSpeed * 0.12);
       const camX = x - chaseFx * dist;
@@ -250,8 +278,8 @@ export class CameraRig {
         0.068
       );
     } else if (this.mode === 'chase_far') {
-      const dist = isBicycle ? 5.6 : isTwoWheeler ? 6.8 + Math.min(1.8, absSpeed * 0.022) : 9.4 + Math.min(2.8, absSpeed * 0.032);
-      const height = isBicycle ? 2.45 : isTwoWheeler ? 2.75 : 3.7 + Math.min(0.7, absSpeed * 0.008);
+      const dist = isBicycle ? 5.6 : isTwoWheeler ? 6.8 + Math.min(1.8, absSpeed * 0.022) : 9.4 + view.back + Math.min(2.8, absSpeed * 0.032);
+      const height = isBicycle ? 2.45 : isTwoWheeler ? 2.75 : 3.7 + view.up + Math.min(0.7, absSpeed * 0.008);
       const lookAhead = 15.0 + Math.min(10.0, absSpeed * 0.12);
       const apexShift = steerAngle * Math.min(2.8, absSpeed * 0.1);
       const camX = x - chaseFx * dist;
@@ -282,7 +310,7 @@ export class CameraRig {
     } else if (this.mode === 'bumper') {
       const lookX = x + fwdX * 42;
       const lookZ = z + fwdZ * 42;
-      this.desiredCamPos.set(x + fwdX * 2.38, y + 0.68, z + fwdZ * 2.38);
+      this.desiredCamPos.set(x + fwdX * view.nose, y + 0.68, z + fwdZ * view.nose);
       this.desiredLook.set(lookX, y * 0.45 + getHeightNear(lookX, lookZ, y) * 0.55 + 0.72, lookZ);
       this.camPos.copy(this.desiredCamPos);
       this.camTarget.lerp(this.desiredLook, expAlpha(22));
@@ -295,7 +323,8 @@ export class CameraRig {
     } else if (this.mode === 'hood') {
       const lookX = x + fwdX * 38;
       const lookZ = z + fwdZ * 38;
-      this.desiredCamPos.set(x + fwdX * 1.12, y + 1.22, z + fwdZ * 1.12);
+      const [ahead, up] = view.hood;
+      this.desiredCamPos.set(x + fwdX * ahead, y + up, z + fwdZ * ahead);
       this.desiredLook.set(lookX, y * 0.45 + getHeightNear(lookX, lookZ, y) * 0.55 + 1.08, lookZ);
       this.camPos.copy(this.desiredCamPos);
       this.camTarget.lerp(this.desiredLook, expAlpha(18));
@@ -305,9 +334,10 @@ export class CameraRig {
         camera.updateProjectionMatrix();
       }
     } else if (this.mode === 'cockpit') {
-      const lookX = x + fwdX * 34 - rightX * 0.18 + rightX * steerAngle * 2.2;
-      const lookZ = z + fwdZ * 34 - rightZ * 0.18 + rightZ * steerAngle * 2.2;
-      this.desiredCamPos.set(x + fwdX * 0.36 - rightX * 0.34, y + 1.58, z + fwdZ * 0.36 - rightZ * 0.34);
+      const side = eyeRight ?? -0.34;
+      const lookX = x + fwdX * 34 + rightX * (side * 0.53 + steerAngle * 2.2);
+      const lookZ = z + fwdZ * 34 + rightZ * (side * 0.53 + steerAngle * 2.2);
+      this.desiredCamPos.set(x + fwdX * 0.36 + rightX * side, y + view.eyes, z + fwdZ * 0.36 + rightZ * side);
       this.desiredLook.set(
         lookX,
         y * 0.45 + getHeightNear(lookX, lookZ, y) * 0.55 + 1.22,
@@ -323,7 +353,7 @@ export class CameraRig {
       targetRoll = THREE.MathUtils.clamp(-steerAngle * Math.min(1, absSpeed / 28) * 0.025, -0.035, 0.035);
     } else if (this.mode === 'orbit') {
       const orbitAng = heading + Math.PI * 0.78 + elapsed * 0.36;
-      const radius = 7.4 + Math.min(2.0, absSpeed * 0.025);
+      const radius = 7.4 + view.back + Math.min(2.0, absSpeed * 0.025);
       const camX = x + Math.sin(orbitAng) * radius;
       const camZ = z - Math.cos(orbitAng) * radius;
       this.desiredCamPos.set(
@@ -372,5 +402,7 @@ export class CameraRig {
     if (Math.abs(this.camRoll) > 0.0005) {
       camera.rotateZ(this.camRoll);
     }
+    this.fov = camera.fov;
+    this.director?.(camera);
   }
 }

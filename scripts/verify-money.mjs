@@ -1,0 +1,383 @@
+/**
+ * Checks the Garage and the player's money, without a browser: the catalog, buying, painting, damaged saves,
+ * and that money and vehicles only ever change hands the way they should.
+ *
+ *   npm run verify:money
+ *
+ * Uses the game's own code: src/data/vehicles.ts, src/game/profile.ts and src/game/shopRules.ts.
+ */
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const { buildSync } = createRequire(import.meta.url)('esbuild'); // comes with vite
+const tmp = mkdtempSync(join(tmpdir(), 'revere-money-'));
+const out = join(tmp, 'money.mjs');
+buildSync({
+  stdin: {
+    contents: `
+      export * from './src/data/vehicles'; export { MONEY } from './src/data/money'; export { PAINTS } from './src/data/paints';
+      export * from './src/game/profile'; export * from './src/game/shopRules'; export { CAR_BODIES } from './src/game/carModels';
+      export { CAR_SPECS, DEFAULT_CAR, takesPaint } from './src/game/carController'; export { GARAGE_FILES } from './src/game/garageCars';`,
+    resolveDir: root,
+    loader: 'ts',
+  },
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  outfile: out,
+  define: { 'import.meta.env': '{}' },
+  logLevel: 'error',
+});
+// As much of a browser as a save needs
+const saved = new Map();
+globalThis.localStorage = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => void saved.set(k, String(v)) };
+globalThis.window = { addEventListener() {}, setTimeout, clearTimeout, location: { protocol: 'https:', search: '' } };
+globalThis.document = { addEventListener() {}, hidden: false };
+const G = await import(pathToFileURL(out).href);
+rmSync(tmp, { recursive: true, force: true });
+const { VEHICLES, STARTERS, MONEY, PAINTS, ProfileStore, readProfile, offerFor, pay, vehicleInfo } = G;
+
+const problems = [];
+let done = 0;
+function check(what, test) {
+  try {
+    test();
+    done++;
+  } catch (e) {
+    problems.push(`${what}: ${e.message.split('\n').slice(0, 6).join(' ')}`);
+  }
+}
+/** A new player with this much money. */
+const player = (cash = 0) => {
+  const store = new ProfileStore(true);
+  store.earn(cash, 'ride');
+  return store;
+};
+const RED = PAINTS[0].color;
+const BLACK = PAINTS[PAINTS.length - 1].color;
+const forSale = VEHICLES.filter((v) => v.price > 0);
+const first = forSale[0];
+const last = forSale[forSale.length - 1];
+
+// The catalog
+check('every vehicle is listed once', () => assert.equal(new Set(VEHICLES.map((v) => v.id)).size, VEHICLES.length));
+check('everything that can be driven is in the Garage, and the other way round', () => {
+  const ids = VEHICLES.map((v) => v.id).sort();
+  assert.deepEqual(ids, Object.keys(G.CAR_BODIES).sort());
+  assert.deepEqual(ids, Object.keys(G.CAR_SPECS).sort());
+});
+check('prices are whole dollars and rise', () => {
+  VEHICLES.forEach((v, i) => {
+    assert.ok(Number.isInteger(v.price) && v.price >= 0, `${v.id} costs ${v.price}`);
+    assert.ok(i === 0 || v.price >= VEHICLES[i - 1].price, `${v.id} is cheaper than the one before it`);
+  });
+});
+check('everybody starts with a car and a bicycle', () => {
+  assert.deepEqual(STARTERS, VEHICLES.filter((v) => v.price === 0).map((v) => v.id));
+  assert.equal(STARTERS[0], G.DEFAULT_CAR);
+  assert.equal(vehicleInfo(STARTERS[0]).fare, 1, 'fares are told against the first car');
+  assert.ok(STARTERS.some((id) => vehicleInfo(id).kind === 'bicycle'));
+});
+check('a first new vehicle is less than an hour away', () => assert.ok(first.price <= 9000, `${first.id} costs ${first.price}`));
+check('nobody has to win the lottery for the last one', () => assert.ok(last.price < 1_000_000));
+for (const v of VEHICLES) {
+  check(`${v.id} makes sense`, () => {
+    assert.ok(v.name && v.name.length <= 32, `${v.name.length} letters in its name, and 32 fit`);
+    assert.ok(v.note && v.note.length <= 48, `${v.note.length} letters in its note, and 48 fit`);
+    assert.ok(Number.isInteger(v.seats) && v.seats >= 1 && v.seats <= 20, `${v.seats} seats`);
+    assert.ok(v.fare >= 0 && v.fare <= 4, `a fare of ${v.fare}`);
+    assert.equal(v.fare > 0, v.seats > 1, 'it earns fares when, and only when, somebody can ride along');
+    const spec = G.CAR_SPECS[v.id];
+    assert.ok(spec.maxSpeed > 5 && spec.maxSpeed < 130, `${spec.maxSpeed} m/s`);
+    assert.ok(Number.isInteger(spec.bodyColor));
+  });
+  check(`${v.id} is told in plain words`, () => {
+    for (const words of [G.fareWords(v), G.seatWords(v)]) assert.ok(/^[A-Z0-9][\w ,%]+$/.test(words) && words.length < 32, words);
+  });
+  check(`${v.id} has its picture`, () => {
+    const file = join(root, `public/models/garage/thumbs/${v.id}.webp`);
+    assert.ok(existsSync(file), `take one with: python3 scripts/garage/pictures.py ${v.id}`);
+    const picture = readFileSync(file);
+    assert.equal(picture.toString('latin1', 8, 16), 'WEBPVP8X', 'it needs a see-through background');
+    const [w, h] = [picture.readUIntLE(24, 3) + 1, picture.readUIntLE(27, 3) + 1];
+    assert.ok(w * 9 === h * 16, `${w} x ${h} is not 16 to 9`);
+    assert.ok(picture.length < 40_000, 'it is too heavy');
+  });
+  const file = G.GARAGE_FILES[v.id];
+  if (file) {
+    check(`${v.id} has its model`, () => {
+      const path = join(root, 'public', file.url);
+      assert.ok(existsSync(path), `${file.url} is missing`);
+      const { size } = statSync(path);
+      assert.ok(size < 2_700_000, `${(size / 1e6).toFixed(1)} MB is a lot to download on a phone`);
+      assert.ok(Math.abs(size - file.bytes) < size * 0.05, `garageCars.ts says ${file.bytes} bytes, but it has ${size}`);
+    });
+  }
+}
+check('what the first car earns is the measure', () => {
+  assert.equal(G.fareWords(vehicleInfo(STARTERS[0])), 'Earns regular fares');
+  assert.equal(G.fareWords({ fare: 1.45 }), 'Earns 45% more per ride');
+  assert.equal(G.fareWords({ fare: 0.9 }), 'Earns 10% less per ride');
+  assert.equal(G.fareWords({ fare: 0 }), 'No rides, just you');
+});
+check('paints are colors, each once', () => {
+  assert.equal(new Set(PAINTS.map((p) => p.color)).size, PAINTS.length);
+  for (const { color, name } of PAINTS) assert.ok(Number.isInteger(color) && color >= 0 && color <= 0xffffff && name.length <= 16, name);
+});
+
+// Buying
+for (const v of forSale) {
+  check(`buying the ${v.name}`, () => {
+    const poor = player(v.price - 1);
+    assert.deepEqual(offerFor(poor.me, v, null), { do: 'save', price: v.price, missing: 1 });
+    assert.equal(pay(poor, v.id, null), false);
+    assert.equal(poor.me.cash, v.price - 1);
+    assert.ok(!poor.owns(v.id));
+
+    const store = player(v.price);
+    assert.deepEqual(offerFor(store.me, v, null), { do: 'buy', price: v.price });
+    const heard = [];
+    store.on(({ money }) => money && heard.push(money));
+    assert.equal(pay(store, v.id, null), true);
+    assert.equal(store.me.cash, 0);
+    assert.ok(store.owns(v.id));
+    assert.deepEqual(heard, [{ amount: -v.price, why: 'car' }]);
+    assert.deepEqual(offerFor(store.me, v, null), { do: 'drive' });
+    assert.equal(store.me.vehicle.car, STARTERS[0], 'buying does not change what they sit in');
+    store.change({ vehicle: { car: v.id, paint: null } });
+    assert.equal(store.me.vehicle.car, v.id);
+  });
+}
+check('a double tap pays once', () => {
+  const store = player(first.price * 3);
+  assert.deepEqual([pay(store, first.id, null), pay(store, first.id, null)], [true, false]);
+  assert.equal(store.me.cash, first.price * 2);
+});
+check('what everybody has is not for sale', () => {
+  const store = player(1000);
+  for (const id of STARTERS) assert.equal(pay(store, id, null), false);
+  assert.equal(store.me.cash, 1000);
+});
+check('nothing can be bought that is not there', () => {
+  const store = player(1e6);
+  for (const id of ['batmobile', '', '__proto__', 'constructor', undefined, null]) assert.equal(pay(store, id, null), false);
+  assert.equal(store.me.cash, 1e6);
+  assert.deepEqual(store.me.owned, STARTERS);
+});
+
+// Paint
+check('a paint job is paid once and stays', () => {
+  const store = player(MONEY.paint * 2 + 10);
+  const [car] = STARTERS;
+  const info = vehicleInfo(car);
+  assert.deepEqual(offerFor(store.me, info, RED), { do: 'paint', price: MONEY.paint });
+  assert.deepEqual([pay(store, car, RED), pay(store, car, RED)], [true, false]);
+  assert.equal(store.me.cash, MONEY.paint + 10);
+  assert.equal(store.me.vehicle.paint, RED, 'the car they sit in has it too');
+  assert.equal(store.card().vehicle.paint, RED, 'and others see it');
+  store.change({ vehicle: { car: STARTERS[1], paint: RED } });
+  assert.equal(store.me.vehicle.paint, null, 'paint does not come along to another vehicle');
+  store.change({ vehicle: { car, paint: null } });
+  assert.equal(store.me.vehicle.paint, RED, 'it is still there on the way back');
+});
+check("a vehicle's own color is free", () => {
+  const store = player(MONEY.paint);
+  const [car] = STARTERS;
+  assert.equal(pay(store, car, BLACK), true);
+  assert.equal(store.me.cash, 0);
+  assert.deepEqual(offerFor(store.me, vehicleInfo(car), null), { do: 'paint', price: 0 });
+  assert.equal(pay(store, car, null), true);
+  assert.equal(store.me.vehicle.paint, null);
+  assert.equal(store.me.cash, 0);
+  assert.equal(offerFor(store.me, vehicleInfo(car), BLACK).do, 'save');
+});
+check('no paint without the money', () => {
+  const store = player(MONEY.paint - 1);
+  assert.deepEqual(offerFor(store.me, vehicleInfo(STARTERS[0]), RED), { do: 'save', price: MONEY.paint, missing: 1 });
+  assert.equal(pay(store, STARTERS[0], RED), false);
+  assert.deepEqual(store.me.paints, {});
+});
+check('buying one in another color', () => {
+  const total = first.price + MONEY.paint;
+  const almost = player(total - 1);
+  assert.deepEqual(offerFor(almost.me, first, RED), { do: 'save', price: total, missing: 1 });
+  assert.equal(pay(almost, first.id, RED), false);
+  assert.equal(almost.me.cash, total - 1);
+  assert.ok(!almost.owns(first.id));
+  const store = player(total);
+  assert.equal(pay(store, first.id, RED), true);
+  assert.equal(store.me.cash, 0);
+  assert.equal(store.paintOf(first.id), RED);
+});
+check('only colors from the list are sold', () => {
+  const store = player(10_000);
+  for (const color of [0x123456, -1, 0x1000000, 1.5, NaN, Infinity, '#ff0000', {}, undefined]) assert.equal(pay(store, STARTERS[0], color), false, String(color));
+  assert.equal(store.me.cash, 10_000);
+});
+
+// Saves
+const BROKEN = [
+  null, undefined, 0, 'x', [], {}, { cash: -50 }, { cash: '9999' }, { cash: Infinity }, { cash: 1e300 }, { cash: NaN }, { cash: { valueOf: () => 5 } },
+  { owned: 'all' }, { owned: { length: 3 } }, { owned: ['batmobile', null, 7, '__proto__', 'constructor', first.id, first.id] },
+  { vehicle: null }, { vehicle: 'x' }, { vehicle: { car: last.id, paint: RED } }, { vehicle: { car: '__proto__' } }, { vehicle: { car: STARTERS[1], paint: 'red' } },
+  { paints: 'red' }, { paints: null }, { paints: [1, 2] }, { paints: { [STARTERS[0]]: -1, [STARTERS[1]]: 0x1000000, [last.id]: RED } }, { owned: [first.id], paints: { [first.id]: RED }, vehicle: { car: first.id } },
+  { rides: 'x', hoops: 4, tennis: null, spot: { x: 'a' }, look: 5, name: {}, id: 5, key: null },
+];
+check('a damaged save never breaks anything or gives anything away', () => {
+  for (const save of BROKEN) {
+    const me = readProfile(save);
+    const says = JSON.stringify(save);
+    assert.ok(Number.isInteger(me.cash) && me.cash >= 0 && me.cash < 1e8, `${says}: ${me.cash}`);
+    assert.deepEqual(me.owned, VEHICLES.map((v) => v.id).filter((id) => STARTERS.includes(id) || (Array.isArray(save?.owned) && save.owned.includes(id))), says);
+    assert.ok(me.owned.includes(me.vehicle.car), says);
+    assert.equal(me.vehicle.paint, me.paints[me.vehicle.car] ?? null, says);
+    for (const [id, color] of Object.entries(me.paints)) assert.ok(me.owned.includes(id) && Number.isInteger(color) && color >= 0 && color <= 0xffffff, says);
+    assert.deepEqual(readProfile(JSON.parse(JSON.stringify(me))), me, 'reading it again changes nothing');
+  }
+});
+check('what was bought is still there next time', () => {
+  saved.clear();
+  const store = new ProfileStore();
+  store.earn(first.price + MONEY.paint + 5, 'ride');
+  assert.ok(pay(store, first.id, BLACK));
+  // As if the page had crashed right then
+  const again = new ProfileStore();
+  assert.ok(again.owns(first.id));
+  assert.equal(again.paintOf(first.id), BLACK);
+  assert.equal(again.me.cash, 5);
+  assert.equal(again.me.id, store.me.id);
+});
+check('a save that is not even text starts over', () => {
+  saved.clear();
+  saved.set('revere_player', '{"cash": 5000');
+  assert.equal(new ProfileStore().me.cash, 0);
+});
+
+check('a car off the street is only borrowed', () => {
+  saved.clear();
+  const store = new ProfileStore();
+  store.earn(last.price, 'ride');
+  pay(store, last.id, null);
+  store.change({ vehicle: { car: last.id, paint: null } });
+  store.change({ vehicle: { car: STARTERS[0], paint: null, street: 'crv' } });
+  assert.equal(store.card().vehicle.street, 'crv', 'friends see it');
+  assert.equal(store.own, last.id, 'the Garage knows what is theirs');
+  store.earn(1, 'tip');
+  const again = new ProfileStore();
+  assert.deepEqual(again.me.vehicle, { car: last.id, paint: null }, 'they are back in their own next time');
+  assert.deepEqual(again.me.owned, [...STARTERS, last.id]);
+  saved.clear();
+});
+
+// Before vehicles had to be bought
+check('an old choice gives nobody a vehicle', () => {
+  saved.clear();
+  saved.set('revere_garage_pick', last.id);
+  saved.set('revere_paint', String(RED));
+  const { me } = new ProfileStore();
+  assert.deepEqual(me.owned, STARTERS);
+  assert.deepEqual(me.vehicle, { car: STARTERS[0], paint: null });
+  saved.clear();
+});
+check('the friendly line is only for those who drove something else', () => {
+  assert.equal(G.oldPick(last.id), last);
+  for (const pick of [null, '', 'batmobile', '__proto__', ...STARTERS]) assert.equal(G.oldPick(pick), null, pick);
+});
+
+// Words
+check('the shelf shows what is theirs first, and everything once', () => {
+  const store = player(1e6);
+  pay(store, last.id, null);
+  const shelf = G.shelf(store.me).map((v) => v.id);
+  assert.deepEqual([...shelf].sort(), VEHICLES.map((v) => v.id).sort());
+  assert.deepEqual(shelf.slice(0, STARTERS.length + 1), [...STARTERS, last.id]);
+});
+check('how many rides that is', () => {
+  const me = player().me;
+  const usual = MONEY.ride.start + MONEY.ride.perKm * G.USUAL_TRIP;
+  assert.equal(G.ridesFor(me, 1), 1);
+  assert.equal(G.ridesFor(me, usual * 4), 4);
+  assert.equal(G.ridesFor({ ...me, rides: { count: 10, earned: 5000 } }, 1500), 3, 'their own average, once there is one');
+  assert.equal(G.ridesFor({ ...me, rides: { count: 10, earned: 0 } }, 50), 50, 'free rides do not break it');
+  assert.equal(G.ridesWords(1), 'About 1 more ride');
+  assert.equal(G.ridesWords(12), 'About 12 more rides');
+  assert.equal(G.ridesWords(1234), 'About 1,230 more rides');
+});
+check('several quick changes make one line', () => {
+  const line = new G.MoneyLine();
+  assert.equal(line.add(310, 'ride'), '+$310 ride');
+  assert.equal(line.add(60, 'tip'), '+$370 ride and tip');
+  assert.equal(line.add(1000, 'bet'), '+$1,370');
+  assert.equal(line.add(-4500, 'car'), '-$4,500', 'money going out is another matter');
+  assert.equal(line.add(-250, 'paint'), '-$4,750');
+  line.end();
+  assert.equal(line.add(60, 'tip'), '+$60 tip');
+  assert.equal(line.add(-250, 'paint'), '-$250 paint');
+});
+check('the Garage has news when there is enough for something new', () => {
+  const store = player(first.price);
+  assert.equal(G.newlyAffordable(store.me, first.price - 1), first);
+  assert.equal(G.newlyAffordable(store.me, first.price), null, 'they have seen it');
+  pay(store, first.id, null);
+  store.earn(first.price, 'ride');
+  assert.equal(G.newlyAffordable(store.me, 0), null, 'they have it');
+});
+
+check('the Garage opens on something to save for until there is a first purchase', () => {
+  const store = player(last.price);
+  assert.equal(G.firstWish(store.me), first);
+  pay(store, last.id, null);
+  assert.equal(G.firstWish(store.me), null);
+});
+
+// Every way through the shop, at random, against a ledger kept here
+check('money and vehicles never come from nowhere', () => {
+  let seed = 20261224;
+  const random = () => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff);
+  const one = (list) => list[Math.floor(random() * list.length)];
+  for (let game = 0; game < 60; game++) {
+    const store = player();
+    let cash = 0;
+    const owned = new Set(STARTERS);
+    const paints = {};
+    for (let i = 0; i < 400; i++) {
+      const v = one(VEHICLES);
+      const paint = random() < 0.5 ? null : one(PAINTS).color;
+      const what = random();
+      if (what < 0.3) {
+        const sum = Math.floor(random() * 9000);
+        store.earn(sum, 'ride');
+        cash += sum;
+      } else if (what < 0.85) {
+        const mine = owned.has(v.id);
+        const cost = (mine ? 0 : v.price) + (paint === null || (mine && paint === (paints[v.id] ?? null)) ? 0 : MONEY.paint);
+        const worth = !mine || paint !== (paints[v.id] ?? null);
+        const paid = pay(store, v.id, paint);
+        assert.equal(paid, worth && cost <= cash, `${v.id} for ${cost} with ${cash}`);
+        if (paid) {
+          cash -= cost;
+          owned.add(v.id);
+          if (paint === null) delete paints[v.id];
+          else paints[v.id] = paint;
+        }
+      } else store.change({ vehicle: { car: v.id, paint } });
+      assert.equal(store.me.cash, cash);
+      assert.deepEqual(new Set(store.me.owned), owned);
+      assert.deepEqual(store.me.paints, paints);
+      assert.ok(owned.has(store.me.vehicle.car));
+      assert.equal(store.me.vehicle.paint, paints[store.me.vehicle.car] ?? null);
+    }
+  }
+});
+
+const hours = (price) => (price / 150 / 60).toFixed(1);
+console.log(`${VEHICLES.length} vehicles, from ${G.ridesWords(G.ridesFor(player().me, first.price)).toLowerCase()} for the ${first.name} to ${hours(last.price)} hours in the first car for the ${last.name}`);
+for (const p of problems) console.log(`  ${p}`);
+console.log(problems.length ? `verify:money FAILED: ${problems.length} of ${done + problems.length}` : `verify:money PASSED: ${done} checks`);
+// The game's loading helpers keep a message channel open, which would keep node waiting
+process.exit(problems.length ? 1 : 0);

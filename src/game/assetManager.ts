@@ -6,7 +6,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { gameStarted } from './startup';
 
 export interface LoadOptions {
-  /** Start right away. Every other model waits until the game is on screen. */
+  /** Start right away, even if someone else asked for it before. Every other model waits until the game is on screen. */
   now?: boolean;
   onProgress?: (bytesLoaded: number) => void;
 }
@@ -29,6 +29,8 @@ export class AssetManager {
   private draco: DRACOLoader;
   private cache = new Map<string, LoadedGLB | null>();
   private inFlight = new Map<string, Promise<LoadedGLB | null>>();
+  /** Starts a model that is still waiting for the game to be on screen. */
+  private hurry = new Map<string, () => void>();
   private listeners = new Map<string, Set<(bytesLoaded: number) => void>>();
   private textures = new Map<string, Promise<THREE.Texture | null>>();
   private textureLoader = new THREE.TextureLoader();
@@ -44,19 +46,22 @@ export class AssetManager {
   }
 
   public async loadGLB(key: string, url: string, options: LoadOptions = {}): Promise<LoadedGLB | null> {
-    if (this.cache.has(key)) {
-      return this.cache.get(key) ?? null;
-    }
+    const known = this.cache.get(key);
+    // Something the player asked for is tried again if it could not be had before
+    if (known || (this.cache.has(key) && !options.now)) return known ?? null;
     // Several callers can wait for the same download, and each hears how far along it is
     const listeners = this.listeners.get(key) ?? new Set();
     this.listeners.set(key, listeners);
     if (options.onProgress) listeners.add(options.onProgress);
     const existing = this.inFlight.get(key);
-    if (existing) return existing;
+    if (existing) {
+      if (options.now) this.hurry.get(key)?.();
+      return existing;
+    }
 
     const promise = (async (): Promise<LoadedGLB | null> => {
       try {
-        if (!options.now) await gameStarted;
+        if (!options.now) await Promise.race([gameStarted, new Promise<void>((go) => this.hurry.set(key, go))]);
         const gltf: GLTF = await this.loader.loadAsync(url, (e) => listeners.forEach((tell) => tell(e.loaded)));
         const root = gltf.scene;
         root.updateMatrixWorld(true);
@@ -98,6 +103,7 @@ export class AssetManager {
         return null;
       } finally {
         this.inFlight.delete(key);
+        this.hurry.delete(key);
         this.listeners.delete(key);
       }
     })();
@@ -151,7 +157,6 @@ export class AssetManager {
 
   public preloadCoreModels(): Promise<(LoadedGLB | null)[]> {
     return Promise.all([
-      this.loadGLB('delivery_truck', './models/delivery_truck.glb'),
       this.loadGLB('stork', './models/stork.glb'),
       this.loadGLB('pedestrian', './models/pedestrian.glb'),
       this.loadGLB('human_anim_idle', './models/anims/idle.glb'),

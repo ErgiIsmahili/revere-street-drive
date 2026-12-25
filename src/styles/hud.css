@@ -1,0 +1,79 @@
+/* Where the parts of the game put things on screen (src/game/hud.ts) */
+.hud-side,
+.hud-cards {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.hud-side > *,
+.hud-cards > * {
+  pointer-events: auto;
+}
+.hud-side {
+  top: calc(52px + env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  z-index: 17;
+  align-items: flex-end;
+}
+.hud-cards {
+  bottom: 172px;
+  left: 50%;
+  z-index: 26;
+  width: min(380px, calc(100vw - 28px));
+  transform: translateX(-50%);
+}
+
+.hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hud-card {
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  background: var(--surface-strong);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+/* On phones: between the map and the speed, and above the Autopilot button */
+@media (max-width: 860px), (pointer: coarse) {
+  .hud-side {
+    top: calc(92px + env(safe-area-inset-top));
+    right: auto;
+    left: 50%;
+    align-items: center;
+    transform: translateX(-50%);
+  }
+  .hud-cards {
+    bottom: calc(200px + env(safe-area-inset-bottom));
+  }
+}
+/* Sideways: below the speed */
+@media (max-height: 520px) {
+  .hud-side {
+    top: 140px;
+    right: max(14px, env(safe-area-inset-right));
+    left: auto;
+    align-items: flex-end;
+    transform: none;
+  }
+  .hud-cards {
+    bottom: calc(62px + env(safe-area-inset-bottom));
+  }
+}

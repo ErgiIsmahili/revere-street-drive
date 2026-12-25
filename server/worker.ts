@@ -1,0 +1,197 @@
+import { DurableObject } from 'cloudflare:workers';
+import { Hub, type HubEar, type SavedRoom } from '../src/net/hub';
+import { ROOM_PARTS } from '../src/net/parts';
+import { CODE_LENGTH, CODE_LETTERS, MAX_PLAYERS } from '../src/net/protocol';
+import { CLOSED } from '../src/net/wire';
+import { frontPage } from './frontPage';
+import { welcome } from './visits';
+
+/**
+ * The room server on Cloudflare's free plan. Each room is an object of its own that runs the same room as
+ * everywhere else (src/net/hub.ts).
+ *
+ * The plan counts messages, and the time an object has to stay in memory. While nothing but messages wakes it, an
+ * object only counts for the moment it takes to pass each one on, and is forgotten after ten seconds of
+ * silence while its connections stay open. So there is no timer here unless something is really going on, and what
+ * the room has to remember is written down soon after it changes.
+ */
+
+interface Env {
+  ROOMS: DurableObjectNamespace;
+}
+
+/** Only the game's own pages may use this server, and those of somebody working on the game. */
+const PAGES = [/^https:\/\/ergiismahili\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
+const ROOM = new RegExp(`^/room/([${CODE_LETTERS}]{${CODE_LENGTH}})$`);
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const { pathname, host } = new URL(request.url);
+    if (pathname === '/') return frontPage(host);
+    const code = ROOM.exec(pathname)?.[1];
+    if (!code) return new Response('There is nothing here.', { status: 404 });
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Only for the game.', { status: 426 });
+    const page = request.headers.get('Origin') ?? '';
+    if (!PAGES.some((known) => known.test(page))) return new Response('Only for the game.', { status: 403 });
+    if (!welcome(request.headers.get('CF-Connecting-IP') ?? '', makes(request), now())) return new Response('Too often. Wait a few minutes.', { status: 429 });
+    return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
+  },
+};
+
+const now = (): number => Date.now() / 1000;
+/** Whether they want to open a new room, which is counted. */
+const makes = (request: Request): boolean => new URL(request.url).search === '?make';
+/** While things keep changing, they are written down this often (s). A crash loses no more than that. */
+const WRITE_EVERY = 3;
+/** Nothing is ever due sooner than this, so that a mistake cannot use up the day's free requests (s). */
+const SOONEST = 5;
+/** Connections that have not said who they are yet. */
+const MOST_STRANGERS = MAX_PLAYERS;
+
+export class Room extends DurableObject<Env> {
+  private hub = new Hub(now, ROOM_PARTS);
+  private readonly ears = new Map<RoomSocket, HubEar>();
+  /** What the storage holds, when it was put there, and when the alarm goes off (ms, null for never). */
+  private written = '';
+  private writtenAt = 0;
+  private alarmAt: number | null = null;
+  private tickedAt = 0;
+  private beat: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    void ctx.blockConcurrencyWhile(() => this.remember());
+  }
+
+  /** A visitor. The Worker above has checked where they come from. */
+  public async fetch(request: Request): Promise<Response> {
+    const strangers = [...this.ears].filter(([, ear]) => ear.id() === null);
+    if (strangers.length >= MOST_STRANGERS) {
+      this.ears.delete(strangers[0][0]);
+      hangUp(strangers[0][0], CLOSED.tooMuch);
+    }
+    const { 0: theirs, 1: ours } = new WebSocketPair();
+    this.ctx.acceptWebSocket(ours);
+    this.listen(ours, null, makes(request));
+    return new Response(null, { status: 101, webSocket: theirs });
+  }
+
+  public webSocketMessage(socket: RoomSocket, message: string | ArrayBuffer): void {
+    const ear = this.ears.get(socket);
+    if (!ear) return hangUp(socket, CLOSED.silent);
+    const stranger = ear.id() === null;
+    ear.hear(typeof message === 'string' ? message : '');
+    if (stranger && ear.id() !== null) socket.serializeAttachment(ear.id());
+    this.after();
+  }
+
+  public webSocketClose(socket: RoomSocket, code: number): void {
+    this.ears.get(socket)?.closed(code);
+    this.ears.delete(socket);
+    hangUp(socket);
+    this.after();
+  }
+
+  public webSocketError(socket: RoomSocket): void {
+    this.webSocketClose(socket, 1006);
+  }
+
+  /** Something is due although nobody says anything. */
+  public async alarm(): Promise<void> {
+    this.alarmAt = null;
+    this.tick();
+    if (this.hub.over) {
+      this.hub = new Hub(now, ROOM_PARTS);
+      this.written = '';
+      for (const socket of [...this.ears.keys()]) this.listen(socket, null, false);
+      return this.ctx.storage.deleteAll();
+    }
+    this.write();
+    this.plan();
+  }
+
+  /** The object may have been forgotten in the middle of a game: who was in the room, and who is still connected. */
+  private async remember(): Promise<void> {
+    try {
+      this.written = (await this.ctx.storage.get<string>('room')) ?? '';
+      this.alarmAt = await this.ctx.storage.getAlarm();
+      if (this.written) this.hub = new Hub(now, ROOM_PARTS, JSON.parse(this.written) as SavedRoom);
+    } catch {
+      // Written by another version of the server. The game opens the room again under the same code
+      this.written = '';
+    }
+    for (const socket of this.ctx.getWebSockets()) this.listen(socket, socket.deserializeAttachment() as string | null, false);
+    this.tick();
+  }
+
+  private listen(socket: RoomSocket, whose: string | null, mayOpen: boolean): void {
+    const line = {
+      send: (text: string) => {
+        try {
+          socket.send(text);
+        } catch {
+          // Closed a moment ago, which the room hears about next
+        }
+      },
+      close: (code: number) => hangUp(socket, code),
+    };
+    this.ears.set(socket, this.hub.connect(line, whose, mayOpen));
+  }
+
+  /** Whatever was said may have to be written down, or start something that needs the clock. */
+  private after(): void {
+    if (now() - this.tickedAt >= 1) this.tick();
+    if (!this.beat && (this.hub.unsaved || this.hub.busy)) this.beat = setTimeout(() => this.next(), 1000);
+  }
+
+  private next(): void {
+    this.beat = null;
+    this.tick();
+    if (now() - this.writtenAt >= WRITE_EVERY) this.write();
+    this.plan();
+    this.after();
+  }
+
+  private tick(): void {
+    this.tickedAt = now();
+    this.hub.tick();
+  }
+
+  private write(): void {
+    if (!this.hub.unsaved) return;
+    const text = JSON.stringify(this.hub.save());
+    this.hub.unsaved = false;
+    this.writtenAt = now();
+    if (text === this.written) return;
+    this.written = text;
+    void quietly(() => this.ctx.storage.put('room', text, { allowUnconfirmed: true }));
+  }
+
+  /** Sets the alarm for whatever is due next. One that goes off too early does no harm. */
+  private plan(): void {
+    const { due } = this.hub;
+    if (due === null) return;
+    const at = Math.max(due, now() + SOONEST) * 1000;
+    // One that is long overdue went missing
+    if (this.alarmAt !== null && this.alarmAt <= at && this.alarmAt > Date.now() - 60_000) return;
+    this.alarmAt = at;
+    void quietly(() => this.ctx.storage.setAlarm(at, { allowUnconfirmed: true }));
+  }
+}
+
+/** Nobody has to wait for a write, and when the day's free ones are used up, play goes on without. */
+async function quietly(write: () => Promise<void>): Promise<void> {
+  try {
+    await write();
+  } catch {
+    // Only matters if the object is forgotten before the next write
+  }
+}
+
+function hangUp(socket: RoomSocket, code: number = CLOSED.left): void {
+  try {
+    socket.close(code);
+  } catch {
+    // Gone already
+  }
+}

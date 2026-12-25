@@ -4,7 +4,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { Autopilot, PilotPlan, PilotWorld } from './autopilot';
 import type { DriveInputs } from './carController';
 import { setText } from './frameSavers';
-import { GpsGuide, GpsPlace, TurnKind, sayDistance, shortStreetName } from './gpsGuide';
+import { GpsGuide, GpsPlace, GpsTrip, TurnKind, sayDistance, shortStreetName } from './gpsGuide';
 import { GpsLine } from './gpsLine';
 import { GpsMap, stopName } from './gpsMap';
 import { mountSearchBox } from './gpsSearchBox';
@@ -12,6 +12,7 @@ import { isShortcut } from './inputManager';
 import { LotPaths } from './lotPaths';
 import { StreetNetwork } from './streetNetwork';
 import type { WantedTurn } from './easyDriving';
+import type { MapDot } from './context';
 
 /** 16 m in from the edge of the map is where the car is stopped (carController.ts). */
 const EDGE = 16;
@@ -61,6 +62,10 @@ export function mountGps(deps: {
   honk: () => void;
   /** Called before setting off, so that a race can end first. */
   onSetOff: () => void;
+  /** Shown on the map. */
+  dots: () => Iterable<MapDot>;
+  /** Where the player is on the map: in their car, or in that of a friend. */
+  where: () => { x: number; z: number; heading: number };
 }) {
   const { car, marker, showToast } = deps;
   const el = (id: string) => document.getElementById(id)!;
@@ -96,16 +101,22 @@ export function mountGps(deps: {
   let handsOff = false;
   let said = '';
   let saidFor = 0;
+  /** Whoever set this route shows the way there in their own words. */
+  let quiet = false;
 
   const map = new GpsMap(
     el('gps-map') as HTMLCanvasElement,
-    () => ({
-      x: car.x,
-      z: car.z,
-      heading: car.heading,
-      route: pickedRoute ?? guide?.route?.points ?? null,
-      place: picked ?? guide?.place ?? null,
-    }),
+    () => {
+      const { x, z, heading } = deps.where();
+      return {
+        x,
+        z,
+        heading,
+        route: pickedRoute ?? guide?.route?.points ?? null,
+        place: picked ?? guide?.place ?? null,
+        dots: deps.dots(),
+      };
+    },
     (stop, x, z) => {
       searchBox.reset(false);
       pick(stop, x, z);
@@ -163,7 +174,6 @@ export function mountGps(deps: {
     picked = null;
     pickedRoute = null;
     el('travel-panel').classList.add('hidden');
-    el('settings-panel').classList.add('hidden');
     panel.classList.remove('hidden');
     syncPanel();
     map.open();
@@ -187,7 +197,7 @@ export function mountGps(deps: {
     if (message) showToast(message, 2.4);
   };
 
-  const engage = () => {
+  const engage = (hush = false) => {
     if (!guide?.place) {
       open();
       showToast('Pick a place first, then press Autopilot', 2.4);
@@ -197,7 +207,7 @@ export function mountGps(deps: {
     handsOff = false;
     said = '';
     autoBtn.classList.add('on');
-    showToast('Autopilot on. Steer or brake to take over, hold GAS to hurry.', 3.2);
+    if (!hush) showToast('Autopilot on. Steer or brake to take over, hold GAS to hurry.', 3.2);
   };
 
   const toggleAutopilot = () => (pilot ? takeOver('Autopilot off. You are driving.') : engage());
@@ -214,18 +224,23 @@ export function mountGps(deps: {
     line.update(guide, car.y);
   };
 
-  const setOff = (place: GpsPlace): boolean => {
-    const g = ready();
-    deps.onSetOff();
-    if (!g.start(place, car.x, car.z, car.heading)) {
-      showToast(`No way to ${place.name} from here`, 2.2);
-      return false;
-    }
+  const putMarker = (g: GpsGuide) => {
     const end = g.route!.points[g.route!.points.length - 1];
     marker.position.set(end[0], getTerrainHeight(end[0], end[1]), end[1]);
-    marker.visible = true;
+  };
+
+  const setOff = (place: GpsPlace, hush = false): boolean => {
+    const g = ready();
+    quiet = hush;
+    deps.onSetOff();
+    if (!g.start(place, car.x, car.z, car.heading)) {
+      if (!quiet) showToast(`No way to ${place.name} from here`, 2.2);
+      return false;
+    }
+    putMarker(g);
+    marker.visible = !quiet;
     shownTurn = '';
-    showToast(`${place.name}: ${sayDistance(g.route!.length)}. Follow the blue line.`, 2.6);
+    if (!quiet) showToast(`${place.name}: ${sayDistance(g.route!.length)}. Follow the blue line.`, 2.6);
     return true;
   };
 
@@ -288,11 +303,20 @@ export function mountGps(deps: {
     return pilot.parked;
   };
 
+  const arrivals = new Set<(place: GpsPlace) => void>();
+  let mapAge = 0;
+
   /**
    * Call every frame. `driving` is false on foot and on the train, when there is nothing to tell a driver.
    * `inputs` is what the player is holding.
    */
   const update = (dt: number, driving: boolean, inputs: DriveInputs) => {
+    // The open map keeps up with everyone who moves on it
+    mapAge += dt;
+    if (mapAge > 0.25 && isOpen()) {
+      mapAge = 0;
+      map.redraw();
+    }
     if (!guide?.place) return;
     if (pilot) {
       const hands = inputs.left || inputs.right || inputs.backward || inputs.handbrake;
@@ -304,14 +328,15 @@ export function mountGps(deps: {
     if (driving) {
       const what = guide.update(dt, car.x, car.z, car.heading, Math.abs(car.speed));
       if (pilot ? drive(dt, inputs) : what === 'arrived') {
-        const { name } = guide.place;
+        const place = guide.place;
         stop();
         deps.chime();
-        showToast(`You have arrived: ${name}`, 3);
+        if (!quiet) showToast(`You have arrived: ${place.name}`, 3);
+        for (const hear of [...arrivals]) hear(place);
         return;
       }
     }
-    marker.visible = true;
+    marker.visible = !quiet;
     line.update(guide, car.y);
     const next = driving ? guide.prompt() : null;
     car.setWantedTurn(next?.turn.wanted ?? null);
@@ -342,10 +367,51 @@ export function mountGps(deps: {
   const state = () => ({
     place: guide?.place?.name ?? null,
     left: Math.round(guide?.left ?? 0),
+    /** Meters to the next turn. */
+    toTurn: guide?.prompt()?.distance ?? Infinity,
     autopilot: pilot?.doing ?? null,
     turns: guide?.turns.map((t) => t.text) ?? [],
     open: isOpen(),
   });
 
-  return { update, again, stop, goTo, open, close, toggleAutopilot, onMinimap, state };
+  return {
+    update,
+    again,
+    stop,
+    goTo,
+    /**
+     * Sets off to any place. `autopilot` also lets the car drive there itself. `hush` leaves out the messages and
+     * the tall marker, for whoever shows the way in their own words.
+     */
+    goToPlace: (place: GpsPlace, autopilot = false, hush = false): boolean => {
+      if (!setOff(place, hush)) return false;
+      if (autopilot && !pilot) engage(hush);
+      return true;
+    },
+    /** Where the GPS is going. */
+    place: (): GpsPlace | null => guide?.place ?? null,
+    /** The place it is going to is somewhere else now, such as a friend who drives on. */
+    placeMoved: (x: number, z: number): void => {
+      if (guide?.place && guide.start({ ...guide.place, x, z }, car.x, car.z, car.heading)) putMarker(guide);
+    },
+    /** The autopilot is driving. */
+    onAutopilot: (): boolean => pilot !== null,
+    /** Hears each arrival. Returns a function that stops it. */
+    onArrive: (hear: (place: GpsPlace) => void): (() => void) => {
+      arrivals.add(hear);
+      return () => arrivals.delete(hear);
+    },
+    /** How far it is from one place to another by road, or null without a way there. */
+    trip: (from: { x: number; z: number; heading: number }, to: { x: number; z: number }): GpsTrip | null => ready().trip(from, to),
+    /** The closest point on a street, and which way it runs. */
+    street: (x: number, z: number) => {
+      ready();
+      return network!.nearest(x, z);
+    },
+    open,
+    close,
+    toggleAutopilot,
+    onMinimap,
+    state,
+  };
 }

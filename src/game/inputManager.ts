@@ -19,6 +19,11 @@ export function isShortcut(e: KeyboardEvent): boolean {
   return e.ctrlKey || e.metaKey || e.altKey;
 }
 
+/** Keys pressed in a text field are for that field. */
+export function isTyping(e: KeyboardEvent): boolean {
+  return e.target instanceof HTMLElement && e.target.matches('input:not([type=checkbox]), textarea, select');
+}
+
 /**
  * Unified keyboard + multi-touch input manager for driving, walking, basketball, and tennis.
  */
@@ -33,6 +38,30 @@ export class InputManager {
   };
   public specialHeld = false; // Q: Basketball Cross / Step-Back / Steal | Tennis Slice / Lob
   public jumpBlockHeld = false; // E: On-court Jump / Block / Rebound | Tennis Diving Lunge
+  private readonly holds = new Set<string>();
+
+  /** While anyone holds the controls, nothing the player presses moves the game: a full-screen page is open. */
+  public hold(by: string, on: boolean): void {
+    if (on) {
+      this.holds.add(by);
+      this.letGo();
+    } else this.holds.delete(by);
+  }
+
+  public get held(): boolean {
+    return this.holds.size > 0;
+  }
+
+  private letGo(): void {
+    this.drive.forward = false;
+    this.drive.backward = false;
+    this.drive.left = false;
+    this.drive.right = false;
+    this.drive.handbrake = false;
+    this.drive.boost = false;
+    this.specialHeld = false;
+    this.jumpBlockHeld = false;
+  }
 
   constructor(actions: InputActions, isTouchDevice: boolean) {
     const setKey = (code: string, down: boolean) => {
@@ -48,7 +77,7 @@ export class InputManager {
 
     window.addEventListener('keydown', (e) => {
       // Letting go of a key while Cmd is down goes unreported on a Mac, so it would also stay stuck
-      if (isShortcut(e)) return;
+      if (isShortcut(e) || this.held || isTyping(e)) return;
       if (
         e.code === 'ArrowUp' ||
         e.code === 'ArrowDown' ||
@@ -83,16 +112,7 @@ export class InputManager {
     });
 
     window.addEventListener('keyup', (e) => setKey(e.code, false));
-    window.addEventListener('blur', () => {
-      this.drive.forward = false;
-      this.drive.backward = false;
-      this.drive.left = false;
-      this.drive.right = false;
-      this.drive.handbrake = false;
-      this.drive.boost = false;
-      this.specialHeld = false;
-      this.jumpBlockHeld = false;
-    });
+    window.addEventListener('blur', () => this.letGo());
 
     const touchControls = document.getElementById('touch-controls')!;
     const toggleTouchInput = document.getElementById('toggle-touch') as HTMLInputElement;
@@ -113,7 +133,7 @@ export class InputManager {
       const el = document.getElementById(id)!;
       const activePointers = new Set<number>();
       const sync = () => {
-        const held = activePointers.size > 0;
+        const held = activePointers.size > 0 && !this.held;
         this.drive[key] = held;
         el.classList.toggle('pressed', held);
       };
@@ -147,12 +167,12 @@ export class InputManager {
 
     document.getElementById('touch-horn')!.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      actions.onTouchHorn();
+      if (!this.held) actions.onTouchHorn();
     });
 
     document.getElementById('touch-reset')!.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      actions.onTouchReset();
+      if (!this.held) actions.onTouchReset();
     });
   }
 }

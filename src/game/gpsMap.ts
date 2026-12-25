@@ -1,5 +1,6 @@
 import { REVERE_CITY, REVERE_LANDMARKS } from '../data/revereCity';
 import { WATER } from '../data/water';
+import type { MapDot } from './context';
 import type { GpsPlace } from './gpsGuide';
 
 /** Stops whose name is not simply what comes before the dot. */
@@ -17,6 +18,8 @@ export interface MapView {
   heading: number;
   route: [number, number][] | null;
   place: GpsPlace | null;
+  /** Friends, people waiting for a ride, and whatever else is going on. */
+  dots: Iterable<MapDot>;
 }
 
 interface StreetLabel {
@@ -315,6 +318,26 @@ export class GpsMap {
       }
     });
     for (const [dx, dy] of dots) taken.push([dx - 6, dy - 6, dx + 6, dy + 6]);
+    for (const dot of this.view().dots) {
+      const [px, py] = at(dot.x, dot.z);
+      if (px < -20 || py < -20 || px > w + 20 || py > h + 20) continue;
+      ctx.beginPath();
+      ctx.arc(px, py, 7, 0, Math.PI * 2);
+      ctx.fillStyle = dot.color;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+      taken.push([px - 9, py - 9, px + 9, py + 9]);
+      if (!dot.label) continue;
+      const tw = ctx.measureText(dot.label).width;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(13, 19, 26, 0.9)';
+      ctx.strokeText(dot.label, px + 12, py);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(dot.label, px + 12, py);
+      taken.push([px + 9, py - 8, px + 15 + tw, py + 8]);
+    }
     ctx.textAlign = 'center';
     ctx.font = `500 10.5px ${FONT}`;
     for (const s of this.labels) {

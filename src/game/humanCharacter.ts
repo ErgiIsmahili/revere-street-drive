@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import {
+  beatAt,
   dribbleHeight,
   hitsFloor,
   isBallClip,
   isSameHandDribble,
   matchDribblePhase,
   matchStridePhase,
+  rightHandClip,
 } from './locomotion';
 import { fingersFor, leftWristOnRacket, newStrokePose, strokeAt, StrokeName, V3 } from './tennisStrokes';
 import { assetManager, LoadedGLB } from './assetManager';
@@ -39,6 +41,7 @@ export type HumanAnimClipName = BodyClipName | BallClipName | `${BallClipName}_l
 
 export type SportsPoseMode =
   | 'none'
+  | 'wave'
   | 'dribble_right'
   | 'dribble_left'
   | 'dribble_crossover'
@@ -94,7 +97,10 @@ const BALL_CLIPS: readonly BallClipName[] = [
   'ball_run_back',
   'ball_cross',
 ];
-/** The dribbling clips were made for the exact arm and leg lengths of these two, who have the same body. */
+/**
+ * The dribbling clips were made for the exact arm and leg lengths of these two, who have the same body, and they
+ * always know them. Everybody else can learn them, see learnToDribble().
+ */
 const BALL_HANDLERS: readonly PersonId[] = ['hooper', 'rival'];
 const BALL_HANDLER_HIPS_Y = 1.019;
 /** Others who borrow only the sideways steps, resized to their legs. */
@@ -200,6 +206,12 @@ export function preloadHumanAssets(): Promise<void> {
     }
   })();
   return sharedHumanPromise;
+}
+
+/** Has the clips ready before the game is on screen, for somebody who is seen first thing. */
+export function hurryHumanAssets(): Promise<void> {
+  for (const k of Object.keys(ANIM_URLS) as BodyClipName[]) void assetManager.loadGLB(`human_anim_${k}`, ANIM_URLS[k], { now: true });
+  return preloadHumanAssets();
 }
 
 let ballClipPromise: Promise<Partial<Record<HumanAnimClipName, THREE.AnimationClip>>> | null = null;
@@ -474,6 +486,7 @@ const _ikTgtLPos = new THREE.Vector3();
 const _ikTgtLPole = new THREE.Vector3();
 const _ikTgtLAim = new THREE.Vector3();
 const _ikTgtLPalm = new THREE.Vector3();
+const _palm = new THREE.Vector3();
 // Zero-GC scratch objects for planting the feet
 const _legAnkleL = new THREE.Vector3();
 const _legAnkleR = new THREE.Vector3();
@@ -530,6 +543,8 @@ export class RiggedHumanActor {
   public ballBounced = false;
   /** How far a jump has lifted this person off the floor, in meters. The feet are only planted near 0. */
   public heightOffFloor = 0;
+  /** What update() was last told, so that other players can be shown the same. */
+  public lastPose: RiggedHumanPoseInput = { dt: 0, anim: 'idle' };
 
   private variant: HumanVariant;
   private targetHeight: number;
@@ -552,6 +567,10 @@ export class RiggedHumanActor {
   private fingersBent = false;
   // Moved by the dribbling clips, so the ball always fits the hand
   private ballPoint: THREE.Object3D | null = null;
+  /** For people with other arms than in the clips: how far their hand is from where the clip has the ball. */
+  private ballShift: THREE.Vector3 | null = null;
+  private learning = false;
+  private hipsY = BALL_HANDLER_HIPS_Y;
 
   // Cached full-body bones & zero-GC smooth additive pose-blend buffers
   private poseBones: (THREE.Bone | null)[] = new Array(PoseBoneIdx.Count).fill(null);
@@ -610,12 +629,23 @@ export class RiggedHumanActor {
     void this.initAsync();
   }
 
+  /** The player is looking at them, so they are loaded ahead of everybody else. */
+  public hurry(): void {
+    void loadPerson(this.look, true);
+    if (this.streetLook) void loadPerson(this.streetLook, true);
+  }
+
   /** Team kit or everyday clothes. People without everyday clothes always wear what they came in. */
   public wearKit(kit: boolean): void {
     this.inKit = kit;
     if (!this.kitMesh || !this.streetMesh) return;
     this.kitMesh.visible = kit;
     this.streetMesh.visible = !kit;
+  }
+
+  /** Meters. */
+  public get height(): number {
+    return this.targetHeight;
   }
 
   /** What this person has on, or null while still loading. */
@@ -669,7 +699,34 @@ export class RiggedHumanActor {
     if (!this.ballPoint || !isBallClip(this.activeAnim)) return false;
     this.ballPoint.updateWorldMatrix(true, false);
     out.setFromMatrixPosition(this.ballPoint.matrixWorld);
+    if (this.ballShift) this.fitToHand(out, this.ballShift);
     return true;
+  }
+
+  /** Moves the ball of a recorded dribble into this person's own hand, and onto the way to and from it. */
+  private fitToHand(ball: THREE.Vector3, shift: THREE.Vector3): void {
+    const act = this.actions[this.activeAnim];
+    if (!act || !this.person) return;
+    const clip = rightHandClip(this.activeAnim);
+    const phase = act.time / Math.max(0.01, act.getClip().duration);
+    const beat = beatAt(clip, phase);
+    // A crossover starts in one hand and ends in the other
+    const crossed = clip === 'ball_cross' && (beat < 1 || phase > 0.5);
+    const right = this.activeAnim.endsWith('_lefty') === crossed;
+    const hand = right ? this.rightHandBone : this.leftHandBone;
+    const inHand = beat >= 1 && beat <= 2;
+    if (hand && beat <= 2) {
+      // From the wrist: along the fingers and out of the palm, rolling back and forth as in the clips
+      const u = inHand ? beat - 1 : 0;
+      _palm.set(right ? 0.02 : -0.02, 0.11 - 0.23 * u + 0.26 * u * u, 0.145 + 0.135 * u - 0.17 * u * u);
+      hand.updateWorldMatrix(true, false);
+      _palm.divideScalar(this.person.scale.x).applyMatrix4(hand.matrixWorld).sub(ball);
+      if (inHand) shift.copy(_palm);
+      else shift.lerp(_palm, smoothstep01(0.3, 1, beat));
+    }
+    // On the floor it is as high as in the clip
+    const up = inHand ? 1 : smoothstep01(0, 1, beat < 1 ? beat : 3 - beat);
+    ball.set(ball.x + shift.x, ball.y + shift.y * up, ball.z + shift.z);
   }
 
   /** Height of the dribbled ball, 0 on the floor to 1 in the hand. */
@@ -684,12 +741,19 @@ export class RiggedHumanActor {
     return Boolean(act) && this.activeAnim.startsWith('ball_cross') && act!.time >= act!.getClip().duration - 0.03;
   }
 
-  private async learnBallClips(person: THREE.Object3D, mixer: THREE.AnimationMixer, hipsY: number): Promise<void> {
+  /** Loads the recorded dribbles for this person. `canDribble` says when they know them. */
+  public learnToDribble(): void {
+    if (this.person && this.mixer && this.kitMesh) void this.learnBallClips(this.person, this.mixer, this.hipsY, true);
+  }
+
+  private async learnBallClips(person: THREE.Object3D, mixer: THREE.AnimationMixer, hipsY: number, dribbles: boolean): Promise<void> {
+    if (this.learning) return;
+    this.learning = true;
     const clips = await loadBallClips();
     const names = Object.keys(clips) as HumanAnimClipName[];
     if (names.length < BALL_CLIPS.length * 2) return;
-    const dribbles = BALL_HANDLERS.includes(this.look);
     if (dribbles) {
+      if (!BALL_HANDLERS.includes(this.look)) this.ballShift = new THREE.Vector3();
       this.ballPoint = new THREE.Object3D();
       this.ballPoint.name = 'Ball';
       this.ballPoint.position.set(0, 1, 0.4);
@@ -933,8 +997,9 @@ export class RiggedHumanActor {
     }
 
     this.ready = true;
+    this.hipsY = hipsY;
     if (personAsset && (BALL_HANDLERS.includes(this.look) || SIDESTEPPERS.includes(this.look))) {
-      void this.learnBallClips(clone, mixer, hipsY);
+      void this.learnBallClips(clone, mixer, hipsY, BALL_HANDLERS.includes(this.look));
     }
     if (this.fallbackToHide) {
       this.fallbackToHide.visible = false;
@@ -1231,9 +1296,11 @@ export class RiggedHumanActor {
   }
 
   public update(input: RiggedHumanPoseInput): void {
+    this.lastPose = input;
     if (!this.ready || !this.mixer) return;
 
     // 1. Cross-fade motion-capture locomotion state
+    if (!this.learning && isBallClip(input.anim)) this.learnToDribble();
     let desired = this.actions[input.anim] ? input.anim : 'idle';
     this.clipAge += input.dt;
     // Turning passes through other directions for a moment; don't start a new dribble for each one
@@ -1302,7 +1369,19 @@ export class RiggedHumanActor {
     let tgtRightIkW = 0;
     let tgtLeftIkW = 0;
 
-    if (pose === 'dribble_right' || pose === 'dribble_left') {
+    if (pose === 'wave') {
+      // One arm up and the hand going from side to side, to be seen from down the street
+      const sway = Math.sin(ph * Math.PI * 2);
+      blendSpeed = 8;
+      ikBlendSpeed = 9;
+      ty[PoseBoneIdx.Spine2] = -0.08;
+      tx[PoseBoneIdx.Head] = -0.08;
+      tgtRightIkW = 1;
+      _ikTgtRPos.set(0.36 + sway * 0.13, 1.9 - Math.abs(sway) * 0.03, -0.12);
+      _ikTgtRPole.set(0.58, 1.5, 0.02);
+      _ikTgtRAim.set(sway * 0.45, 0.9, -0.08);
+      _ikTgtRPalm.set(0, 0.1, -1);
+    } else if (pose === 'dribble_right' || pose === 'dribble_left') {
       const bounce = Math.abs(Math.sin(ph));
       const pump = 1 - bounce; // 1 when pushing ball down, 0 at apex
       const isRight = pose === 'dribble_right';
@@ -1624,7 +1703,7 @@ export class RiggedHumanActor {
           const wProg = smoothstep01(0.0, 0.70, u);
           const openChest = Math.sin(wProg * Math.PI);
           // Circular 270° right-arm sweep: front-low -> down past hip -> wide back -> high overhead -> rim slam!
-          const angle = THREE.MathUtils.lerp(-0.32 * Math.PI, -2.28 * Math.PI, wProg);
+          const angle = THREE.MathUtils.lerp(-0.32 * Math.PI, -1.97 * Math.PI, wProg);
           const rad = 0.49;
           const handX = THREE.MathUtils.lerp(0.24, 0.06, smoothstep01(0.50, 0.70, u)) + Math.sin(wProg * Math.PI) * 0.10;
           const handY = 1.54 + Math.sin(angle) * rad + smoothstep01(0.55, 0.70, u) * 0.14;

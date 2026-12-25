@@ -18,6 +18,8 @@ export interface TimeControl {
   hour(): number | null;
   /** On to the next of the three looks. */
   next(): void;
+  /** A friend in the same room set the time, so the clock shows that. Not remembered for the next visit. */
+  follow(time: TimeOfDay, hour: number | null): void;
   close(): void;
 }
 
@@ -134,6 +136,11 @@ export function mountTimeControl(options: {
       const time = ORDER[(ORDER.indexOf(look) + 1) % ORDER.length];
       choose({ by: 'look', time });
       options.showToast(`Time of day: ${NAMES[time]}`, 1.6);
+    },
+    follow: (time, hour) => {
+      choice = hour === null ? { by: 'look', time } : { by: 'clock', hour };
+      look = time;
+      show();
     },
     close: () => open(false),
   };

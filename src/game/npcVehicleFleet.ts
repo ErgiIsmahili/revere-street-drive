@@ -15,6 +15,11 @@ export interface NpcCarSpec {
   targetLen: number;
   colorHex: number;
   isSuv: boolean;
+  /** Where the front and the rear wheels are along the car (nose at -z), and their radius. */
+  wheels: [front: number, rear: number, radius: number];
+  /** The right headlight and the right tail light. */
+  head: [x: number, y: number, z: number];
+  tail: [x: number, y: number, z: number];
 }
 
 /**
@@ -24,15 +29,15 @@ export interface NpcCarSpec {
  * to face -Z forward (matching TrafficSystem & ParkedCarSpot headings).
  */
 export const NPC_CAR_FLEET: NpcCarSpec[] = [
-  { id: 'sedan_silver', name: 'silver sedan', url: './models/cars/sedan_silver.glb', targetLen: 4.52, colorHex: 0xcbd5e1, isSuv: false },
-  { id: 'suv_white', name: 'white SUV', url: './models/cars/suv_white.glb', targetLen: 4.72, colorHex: 0xf1f5f9, isSuv: true },
-  { id: 'sedan_black', name: 'black sedan', url: './models/cars/sedan_black.glb', targetLen: 4.58, colorHex: 0x1e242c, isSuv: false },
-  { id: 'suv_gray', name: 'gray SUV', url: './models/cars/suv_gray.glb', targetLen: 4.64, colorHex: 0x64748b, isSuv: true },
-  { id: 'sedan_red', name: 'red sedan', url: './models/cars/sedan_red.glb', targetLen: 4.48, colorHex: 0xb91c1c, isSuv: false },
-  { id: 'suv_blue', name: 'blue SUV', url: './models/cars/suv_blue.glb', targetLen: 4.62, colorHex: 0x244c80, isSuv: true },
-  { id: 'pickup_blue', name: 'blue pickup', url: './models/cars/pickup_blue.glb', targetLen: 5.18, colorHex: 0x1d4ed8, isSuv: true },
-  { id: 'hatchback_beige', name: 'beige hatchback', url: './models/cars/hatchback_beige.glb', targetLen: 4.24, colorHex: 0xc2b29b, isSuv: false },
-  { id: 'minivan', name: 'minivan', url: './models/cars/minivan.glb', targetLen: 4.88, colorHex: 0x9ca3af, isSuv: true },
+  { id: 'sedan_silver', name: 'silver sedan', url: './models/cars/sedan_silver.glb', targetLen: 4.52, colorHex: 0xcbd5e1, isSuv: false, wheels: [-1.44, 1.3, 0.345], head: [0.62, 0.66, -2.14], tail: [0.72, 0.88, 2.12] },
+  { id: 'suv_white', name: 'white SUV', url: './models/cars/suv_white.glb', targetLen: 4.72, colorHex: 0xf1f5f9, isSuv: true, wheels: [-1.46, 1.37, 0.43], head: [0.72, 1.1, -2.3], tail: [0.82, 1.2, 2.12] },
+  { id: 'sedan_black', name: 'black sedan', url: './models/cars/sedan_black.glb', targetLen: 4.58, colorHex: 0x1e242c, isSuv: false, wheels: [-1.39, 1.3, 0.345], head: [0.66, 0.74, -2.12], tail: [0.75, 0.92, 2.06] },
+  { id: 'suv_gray', name: 'gray SUV', url: './models/cars/suv_gray.glb', targetLen: 4.64, colorHex: 0x64748b, isSuv: true, wheels: [-1.36, 1.47, 0.405], head: [0.72, 0.97, -2.12], tail: [0.85, 1.18, 2.1] },
+  { id: 'sedan_red', name: 'red sedan', url: './models/cars/sedan_red.glb', targetLen: 4.48, colorHex: 0xb91c1c, isSuv: false, wheels: [-1.39, 1.3, 0.345], head: [0.65, 0.73, -2.12], tail: [0.7, 0.94, 2.1] },
+  { id: 'suv_blue', name: 'blue SUV', url: './models/cars/suv_blue.glb', targetLen: 4.62, colorHex: 0x244c80, isSuv: true, wheels: [-1.37, 1.46, 0.41], head: [0.68, 0.98, -2.08], tail: [0.82, 1.17, 2.12] },
+  { id: 'pickup_blue', name: 'blue pickup', url: './models/cars/pickup_blue.glb', targetLen: 5.18, colorHex: 0x1d4ed8, isSuv: true, wheels: [-1.73, 1.5, 0.47], head: [0.82, 1.17, -2.44], tail: [0.84, 1.18, 2.44] },
+  { id: 'hatchback_beige', name: 'beige hatchback', url: './models/cars/hatchback_beige.glb', targetLen: 4.24, colorHex: 0xc2b29b, isSuv: false, wheels: [-1.27, 1.4, 0.345], head: [0.68, 0.72, -2.02], tail: [0.68, 0.95, 2.02] },
+  { id: 'minivan', name: 'minivan', url: './models/cars/minivan.glb', targetLen: 4.88, colorHex: 0x9ca3af, isSuv: true, wheels: [-1.4, 1.47, 0.36], head: [0.78, 0.76, -2.24], tail: [0.84, 0.96, 2.32] },
 ];
 
 export interface NormalizedCarPart {
@@ -45,6 +50,8 @@ export interface NormalizedCarAsset {
   /** A light version for cars far away, on the two shapes that need one. Its body is white, to be tinted. */
   far?: THREE.BufferGeometry;
   parts: NormalizedCarPart[];
+  /** From the middle of the car to the middle of a wheel, to the side. Its points have `wheel` 1 (front) or 2 (rear). */
+  wheelX: number;
   width: number;
   height: number;
   length: number;
@@ -59,7 +66,7 @@ const cache = new Map<string, Promise<NormalizedCarAsset | null>>();
 /** The sedan and SUV that stand in for every parked car beyond `NEAR_CARS` meters. */
 const FAR_SHAPES = ['sedan_silver', 'suv_white'];
 /** Their paint, as the full models look in daylight. */
-const FAR_COLORS: Record<string, number> = { sedan_silver: 0xc4c9ce, suv_white: 0xe4e6e6, sedan_black: 0x2b2e34, suv_gray: 0x585d63, sedan_red: 0x8f3338, suv_blue: 0x474d58, pickup_blue: 0x33507c, hatchback_beige: 0xd9cfc6, minivan: 0x3e6c6e };
+export const FAR_COLORS: Record<string, number> = { sedan_silver: 0xc4c9ce, suv_white: 0xe4e6e6, sedan_black: 0x2b2e34, suv_gray: 0x585d63, sedan_red: 0x8f3338, suv_blue: 0x474d58, pickup_blue: 0x33507c, hatchback_beige: 0xd9cfc6, minivan: 0x3e6c6e };
 const NEAR_CARS = 46;
 const FAR_CARS = 230;
 const CAR_CHUNK = 60;
@@ -135,6 +142,32 @@ function farShape(geom: THREE.BufferGeometry, picture: THREE.Texture | null): TH
   return out;
 }
 
+/**
+ * Marks the points of a car model that belong to its wheels, so that they can turn (see trafficFleet.ts). The models
+ * come in one piece, but around each axle nothing else is that close. Returns how far out the wheels are.
+ */
+function markWheels(geom: THREE.BufferGeometry, [front, rear, radius]: NpcCarSpec['wheels']): number {
+  const pos = geom.getAttribute('position');
+  const idx = geom.getIndex();
+  const wheel = new Float32Array(pos.count);
+  geom.setAttribute('wheel', new THREE.BufferAttribute(wheel, 1));
+  if (!idx) return 0;
+  const reach = radius + 0.015;
+  const near = (i: number, z: number): boolean => Math.abs(pos.getX(i)) > 0.5 && Math.hypot(pos.getY(i) - radius, pos.getZ(i) - z) < reach;
+  let [sum, count] = [0, 0];
+  for (let t = 0; t < idx.count; t += 3) {
+    const corners = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)];
+    const axle = [front, rear].findIndex((z) => corners.every((i) => near(i, z)));
+    if (axle < 0) continue;
+    for (const i of corners) {
+      wheel[i] = axle + 1;
+      sum += Math.abs(pos.getX(i));
+      count++;
+    }
+  }
+  return count > 0 ? sum / count : 0;
+}
+
 import { createRadialGradientTexture } from './textures';
 
 let sharedCarShadowMat: THREE.MeshBasicMaterial | null = null;
@@ -208,6 +241,7 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
 
         const parts: NormalizedCarPart[] = [];
         let far: THREE.BufferGeometry | undefined;
+        let wheelX = 0;
         const finalBox = new THREE.Box3();
         root.traverse((obj) => {
           if (!(obj as THREE.Mesh).isMesh) return;
@@ -246,6 +280,7 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
             mat = rawMat.clone();
           }
           if (FAR_SHAPES.includes(spec.id) && !far) far = farShape(g, (rawMat as THREE.MeshStandardMaterial).map ?? null);
+          wheelX = Math.max(wheelX, markWheels(g, spec.wheels));
           releaseGeometryCpuArraysOnUpload(g);
           parts.push({ geom: g, mat });
         });
@@ -260,6 +295,7 @@ export function loadNormalizedCarAsset(spec: NpcCarSpec): Promise<NormalizedCarA
           spec,
           far,
           parts,
+          wheelX,
           width: finalSize.x,
           height: finalSize.y,
           length: finalSize.z,

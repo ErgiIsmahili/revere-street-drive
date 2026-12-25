@@ -6,7 +6,9 @@
  * `READY_TO_HIT.hit` and has finished at 1.
  */
 
-export type StrokeName = 'forehand' | 'backhand' | 'slice' | 'chop' | 'serve';
+type HitName = 'forehand' | 'backhand' | 'slice' | 'chop' | 'serve';
+/** 'cheer' is what the winner does with the racket after match point. */
+export type StrokeName = HitName | 'cheer';
 export type V3 = readonly [number, number, number];
 
 /** Racket fully back, and racket on the ball. The same for every stroke. */
@@ -110,16 +112,34 @@ const STROKES: Record<StrokeName, readonly Key[]> = {
     { t: 0.85, hand: [-0.26, 1.02, -0.4], racket: [-0.45, -0.75, -0.2], palm: [0.5, -0.35, 0.75], elbow: [0.2, 1.2, -0.5], left: [-0.3, 1.16, -0.2], grab: 0, body: 0.2, turn: 0.45, lean: 0.34, sink: 0.08 },
     { t: 1, hand: [-0.3, 1, -0.32], racket: [-0.5, -0.45, 0.5], palm: [0.4, -0.5, 0.6], elbow: [0.18, 1.14, -0.46], left: [-0.32, 1.18, -0.22], grab: 0.2, grabAt: 0.14, body: 0.2, turn: 0.4, lean: 0.26, sink: 0.08 },
   ],
+  // Gather, both arms up, and once more
+  cheer: [
+    READY,
+    { t: 0.12, hand: [0.32, 1.02, -0.3], racket: [0.1, 0.9, -0.35], palm: [-0.9, -0.1, -0.3], elbow: [0.55, 1.05, 0.12], left: [-0.32, 1.05, -0.3], grab: 0, body: 0, turn: 0, lean: 0.3, sink: 0.14 },
+    { t: 0.24, hand: [0.4, 1.98, -0.08], racket: [0.2, 0.97, 0.05], palm: [-0.25, 0, -0.95], elbow: [0.52, 1.66, 0.02], left: [-0.42, 1.98, -0.08], grab: 0, body: 0, turn: 0, lean: -0.12, sink: -0.02 },
+    { t: 0.42, hand: [0.44, 1.74, -0.2], racket: [0.15, 0.95, -0.25], palm: [-0.35, 0, -0.9], elbow: [0.58, 1.4, 0], left: [-0.46, 1.72, -0.2], grab: 0, body: 0.12, turn: 0.12, lean: 0.02, sink: 0.08 },
+    { t: 0.56, hand: [0.42, 2, -0.06], racket: [0.25, 0.95, 0.08], palm: [-0.25, 0, -0.95], elbow: [0.54, 1.68, 0.04], left: [-0.44, 2, -0.06], grab: 0, body: -0.1, turn: -0.12, lean: -0.14, sink: -0.02 },
+    { t: 0.78, hand: [0.42, 1.94, -0.08], racket: [0.22, 0.96, 0.02], palm: [-0.25, 0, -0.95], elbow: [0.54, 1.62, 0.04], left: [-0.44, 1.92, -0.08], grab: 0, body: 0, turn: 0, lean: -0.1, sink: 0 },
+    { t: 1, hand: [0.36, 1.2, -0.26], racket: [0.3, 0.6, -0.7], palm: [-0.8, -0.2, -0.3], elbow: [0.56, 1.1, 0.1], left: [-0.34, 1.16, -0.26], grab: 0, body: 0, turn: 0, lean: 0.06, sink: 0.02 },
+  ],
 };
 
 /** Middle of the strings when each stroke meets the ball, if nobody says where the ball is. */
-export const HIT_POINT: Record<StrokeName, V3> = {
+export const HIT_POINT: Record<HitName, V3> = {
   forehand: [0.95, 0.98, -0.45],
   backhand: [-0.74, 0.95, -0.5],
   slice: [-0.66, 1.1, -0.62],
   chop: [0.95, 1.1, -0.48],
   serve: [0.25, 2.56, -0.4],
 };
+
+/** Each stroke at the moment of the hit. */
+const AT_HIT = Object.fromEntries(
+  Object.entries(STROKES).map(([name, keys]) => [name, keys.find((k) => k.t === READY_TO_HIT.hit)!])
+) as Record<HitName, Key>;
+const _racket: [number, number, number] = [0, 0, 0];
+const _palm: [number, number, number] = [0, 0, 0];
+const _fingers: [number, number, number] = [0, 0, 0];
 
 /** A pose along a stroke. Reused between calls, so nothing is allocated while playing. */
 export interface StrokePose {
@@ -159,6 +179,8 @@ function curve(a: number, b: number, c: number, d: number, ta: number, tb: numbe
  * hit, and the swing bends to put the strings there as far as the arm reaches.
  */
 export function strokeAt(name: StrokeName, t: number, out: StrokePose, ball?: V3 | null): void {
+  // Names come from other players too
+  if (!Object.hasOwn(STROKES, name)) name = 'forehand';
   const keys = STROKES[name];
   const at = clamp(t, 0, 1);
   let i = 0;
@@ -183,21 +205,43 @@ export function strokeAt(name: StrokeName, t: number, out: StrokePose, ball?: V3
   out.sink = mix((k) => k.sink);
   squareUp(out.racket, out.palm);
 
-  if (!ball) return;
-  // Shift the swing around the hit, fading out toward the take-back and the finish
+  if (!ball || name === 'cheer') return;
+  // Bend the swing around the hit, fading out toward the take-back and the finish
   const d = at < READY_TO_HIT.hit ? (READY_TO_HIT.hit - at) / 0.2 : (at - READY_TO_HIT.hit) / 0.3;
   const w = d < 1 ? (1 - d * d) * (1 - d * d) : 0;
   if (w <= 0) return;
-  const usual = HIT_POINT[name];
-  const low = clamp(usual[1] - ball[1], -0.5, 0.6);
-  out.hand[0] += clamp(ball[0] - usual[0], -0.4, 0.22) * w;
-  out.hand[1] += clamp(ball[1] - usual[1], -0.42, 0.5) * w;
-  out.hand[2] += clamp(ball[2] - usual[2], -0.2, 0.3) * w;
-  out.elbow[1] -= low * 0.6 * w;
-  if (low > 0) {
-    out.sink += low * 0.22 * w;
-    out.lean += low * 0.35 * w;
+  const hit = AT_HIT[name];
+  const lift = ball[1] - HIT_POINT[name][1];
+  // The racket head goes up or down with the ball, and the arm does the rest
+  const tilt = name === 'serve' ? 0 : clamp(lift * 0.9, -0.8, 1.1);
+  for (let a = 0; a < 3; a++) {
+    _racket[a] = hit.racket[a];
+    _palm[a] = hit.palm[a];
   }
+  tiltRacket(_racket, _palm, tilt);
+  tiltRacket(out.racket, out.palm, tilt * w);
+  fingersFor(_racket, _palm, 1, _fingers);
+  for (let a = 0; a < 3; a++) {
+    const strings = hit.hand[a] + _fingers[a] * WRIST_TO_PALM + _palm[a] * PALM_TO_HANDLE + _racket[a] * HAND_TO_STRINGS;
+    const shift = clamp(ball[a] - strings, -0.75, 0.75) * w;
+    out.hand[a] += shift;
+    out.elbow[a] += shift * 0.6;
+  }
+  // Down to a low ball, and up on straight legs to a high one
+  if (lift < 0) {
+    out.sink -= lift * 0.3 * w;
+    out.lean -= lift * 0.45 * w;
+  } else {
+    out.sink *= 1 - Math.min(1, lift * 1.4) * w;
+    out.lean *= 1 - Math.min(0.7, lift) * w;
+  }
+}
+
+/** Raises the head of the racket, or lowers it, and turns the palm with it. */
+function tiltRacket(racket: [number, number, number], palm: [number, number, number], tilt: number): void {
+  squareUp(racket, palm);
+  racket[1] += tilt;
+  squareUp(racket, palm);
 }
 
 /** Makes both unit length, and the palm face at a right angle to the racket. */

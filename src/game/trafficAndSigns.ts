@@ -22,7 +22,21 @@ export interface BuildingColliderLookup {
 
 export type TrafficControlState = 'go' | 'red' | 'stop_sign';
 
+/** A line on the road where cars stop, for a light or a stop sign. */
+export interface StopLine {
+  x: number;
+  z: number;
+  /** The way cars drive up to it. */
+  dirX: number;
+  dirZ: number;
+  kind: 'signal' | 'stop_sign';
+  /** Which half of the cycle its light is green in. */
+  phase: 0 | 1;
+}
+
 export interface TrafficSignalController {
+  /** All of them, for traffic to plan its trips around. */
+  lines: readonly StopLine[];
   update(elapsedSec: number): void;
   queryControl(x: number, z: number, ux: number, uz: number): TrafficControlState;
   /** Meters to the closest red light and stop sign lines up to 16 m ahead, looking one way. Infinity = none. */
@@ -1085,24 +1099,17 @@ export function buildRevereTrafficAndSigns(
     phase: 0 | 1;
   }
 
-  interface StopControlEntry {
-    x: number;
-    z: number;
-    dirX: number; // approach travel direction INTO intersection
-    dirZ: number;
-    kind: 'signal' | 'stop_sign';
-    phase: 0 | 1;
-  }
-
   const signPosts: PoleInst[] = [];
   const mastPoles: PoleInst[] = [];
   const mastArms: MastArmInst[] = [];
   const signalHeads: SignalHeadInst[] = [];
   const pedHeads: PedHeadInst[] = [];
-  const stopControlCells = new Map<number, StopControlEntry[]>();
+  const allStopLines: StopLine[] = [];
+  const stopControlCells = new Map<number, StopLine[]>();
   const STOP_CELL = 64;
   const packStopCell = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
-  const registerStopControl = (entry: StopControlEntry) => {
+  const registerStopControl = (entry: StopLine) => {
+    allStopLines.push(entry);
     const cx = Math.floor(entry.x / STOP_CELL);
     const cz = Math.floor(entry.z / STOP_CELL);
     const key = packStopCell(cx, cz);
@@ -2533,6 +2540,7 @@ export function buildRevereTrafficAndSigns(
     update,
     queryControl,
     stopLines,
+    lines: allStopLines,
     signalCount,
     signCount,
     markingCount,
