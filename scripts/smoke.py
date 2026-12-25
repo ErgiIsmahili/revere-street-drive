@@ -416,11 +416,21 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     check(page.inner_text("#clock-now") == "10:30 PM", "the clock is where it was left", page.inner_text("#clock-now"))
     show(f"{name}-start", picture(page, f"{name}-start"))
     page.wait_for_timeout(1_500)  # the save is written a moment later
+    # The next time they come back from across the city
+    page.add_init_script("""{ const save = JSON.parse(localStorage.getItem('revere_player') || 'null');
+      if (save) localStorage.setItem('revere_player', JSON.stringify({ ...save, spot: { x: -204, z: 1253, heading: 2.2 } })); }""")
     page.reload()
+    page.wait_for_function("document.getElementById('loading-overlay').dataset.place !== undefined || !window.revereLoading.hidesGame")
+    check(page.locator(".flight-plan").count() == 1, "the loading screen draws the street where they left off", page.locator("#film-arrived").text_content() or "")
+    check(page.locator("#film-arrived").text_content() == "Shirley Avenue", "and knows its name", page.locator("#film-arrived").text_content() or "")
+    if os.environ.get("PICTURES") == "1":
+        page.wait_for_function("new DOMMatrix(getComputedStyle(document.querySelector('.film-flight .film-build')).transform).m41 > -innerWidth * 0.45")
+        show(f"{name}-film", picture(page, f"{name}-film"))
     page.wait_for_selector("#loading-overlay", state="hidden")
     page.wait_for_selector("#hud-topbar", state="visible")
     said = page.locator("#toast-banner").text_content() or ""
-    check("Welcome back, Dee. Shawmut Street." in said, "somebody who comes back carries on where they were", repr(said))
+    check("Welcome back, Dee. Shirley Avenue." in said, "somebody who comes back carries on where they were", repr(said))
+    show(f"{name}-back", picture(page, f"{name}-back"))
     check(page.locator("#who").count() == 0, "without making a character again")
     check(not errors, "no script errors", " | ".join(errors[:4]))
     ctx.close()

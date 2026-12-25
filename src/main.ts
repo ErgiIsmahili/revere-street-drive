@@ -494,8 +494,8 @@ async function bootstrap(): Promise<void> {
     skyDome.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
     skyDome.uniforms.uNightFactor.value = p.nightFactor;
-    // The looks made by hand were made without it, and the night ends up in one of them
-    skyDome.uniforms.uFinish.value = hour === null ? 0 : 1 - p.nightFactor;
+    // The night goes without, so that it ends up the same as the look made by hand
+    skyDome.uniforms.uFinish.value = p.finish ? 1 - p.nightFactor : 0;
     skyDome.uniforms.uRainFactor.value = rainAmt;
 
     const showsPhoto = () => sky.look.useHdriBackground && currentWeather !== 'rain' && !isLightMode();

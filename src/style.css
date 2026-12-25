@@ -152,6 +152,76 @@ body,
   opacity: 0;
 }
 
+/* Where the player is on the map */
+.film-pin {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.film-pin::after {
+  content: "";
+  position: absolute;
+  left: -10px;
+  top: -10px;
+  width: 14px;
+  height: 14px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #e5332a;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+}
+
+/* The way to any other street: the map and a drawing from above lie on the ground under one camera */
+.loading-film[data-place] .film-stage {
+  display: none;
+}
+
+.film-flight {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.flight-map,
+.flight-plan {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform, opacity;
+}
+
+.flight-map {
+  opacity: 0.28;
+  -webkit-mask-image: linear-gradient(transparent, #000 5%, #000 95%, transparent);
+  mask-image: linear-gradient(transparent, #000 5%, #000 95%, transparent);
+}
+
+.flight-plan,
+.flight-line {
+  opacity: 0;
+}
+
+.flight-ring {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+}
+
+.flight-ring::after {
+  content: "";
+  position: absolute;
+  left: -400px;
+  top: -400px;
+  width: 800px;
+  height: 800px;
+  box-sizing: border-box;
+  border: 3px solid var(--film-soft);
+  border-radius: 50%;
+  box-shadow: 0 0 26px 2px var(--film-accent), inset 0 0 26px 2px var(--film-accent);
+}
+
 /* The finished street slides in from the left while its picture stays put. film.js moves both. */
 .film-build {
   overflow: hidden;

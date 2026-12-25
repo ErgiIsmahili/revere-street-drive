@@ -478,8 +478,16 @@ Checked against photos on the City of Revere assessor's site and Wikimedia Commo
 | Revere Beach T entrance (`blueLine.ts`) | Dark red brick box | Brushed steel | `materials matched` |
 | Oceanfront condos (`heroLandmarks.ts`) | Balconies and roof line floating in the air | Attached to the real outline | `bug fixed` |
 | Immaculate Conception Church | Red brick with a tall tower | Low wide gable of gray boards over stone, timber porch, slim spire, old bell outside | `matched to photo` |
-| Beach clock, Northgate, Suffolk Downs | Not checked against photos in this pass | Unchanged | `unverified` |
+| Northgate, Suffolk Downs | Not checked against photos in this pass | Unchanged | `unverified` |
+| Beach clock (`beachPavilions.ts`) | Dark green and gold, on a round stone step with lamps | Slim black street clock, two white dials, "REVERE BEACH" on its crest, at its spot on the aerial photo | `matched to photo` |
+| Plaza at the clock and the footbridge's landing | Bare pavement, a rail toward the sand | Concrete slabs, stairs to the sand between low walls, ball-topped handrails; a half-round plaza at the bridge | `matched to photo` |
+| The eight pavilions of the beach | Closed gray sheds, and four made-up ones with stone columns | Open, iron posts with curled brackets, low hipped slate roof with a gable over the bay | `matched to photo` |
+| Reinstein Bandstand | 63 m too far south, half as big again | Between its two pavilions, at the size on the map | `moved` |
 | Della Russo Stadium, Park Avenue side | Concrete stand with red and navy seats and a banner | Metal stands, blue press box, brick piers and fence | `matched to photo` |
+
+At the beach the plaza by the clock follows photos; the other two plazas with stairs were only seen from above and use the same
+model. The benches, how far apart the pavilions' posts stand and the text of the notices are typical ones. The land along the beach is
+still up to 2 m lower than in reality, so the stairs have fewer steps.
 
 Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a building puts it in view.
 

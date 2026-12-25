@@ -1,6 +1,6 @@
 /**
  * Draws the city's buildings with the game's own code, without a browser, and measures how close they come to
- * the street. Used by verify-houses.mjs and fit-houses.mjs.
+ * the street. Used by verify-houses.mjs, fit-houses.mjs and loading-places.mjs.
  */
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -57,11 +57,19 @@ async function loadGame(root) {
   await build({
     stdin: {
       contents: `
-        export { REVERE_CITY, getSegmentSidewalkWidths } from './src/data/revereCity';
-        export { getTerrainHeight } from './src/data/elevation';
+        export { REVERE_CITY, getEffectiveRoadWidth, getRoadLaneSpec, getSegmentSidewalkWidths, isOceanCoordinate } from './src/data/revereCity';
+        export { getFootprintElevationRange, getTerrainHeight, measureFor } from './src/data/elevation';
+        export { SCHOOL_SITES, schoolToWorld } from './src/data/schoolSites';
+        export { VEHICLES } from './src/data/vehicles';
+        export { CAR_BODIES } from './src/game/carModels';
+        export { nearDeck } from './src/data/crossings';
+        export { shapeSchool, SCHOOLS } from './src/game/schoolBuildings';
+        export { mappedTrees } from './src/game/revereTrees';
+        export { placePoles } from './src/game/revereUtilities';
+        export { lotAt } from './src/game/lotData';
         export { RoadClearanceGrid, SpatialColliderGrid } from './src/game/spatialGrid';
         export { extraWalk } from './src/game/revereGround';
-        export { HouseBuilder, drawOne, planHome, drivewayCars, houseShrubs } from './src/game/revereHouses';
+        export { CELLS, COLS, ROWS, HouseBuilder, drawOne, planHome, drivewayCars, houseShrubs, isPavedYard } from './src/game/revereHouses';
         export { drawBlock } from './src/game/revereBlocks';
         export { appendBuildingArchitecture, createBuffers, isPlainBlock, isPlainHouse, pickFacadeStyle } from './src/game/cityBuilder';
         export { isBespokeStandaloneBrand } from './src/game/brandBuildings';
@@ -200,5 +208,5 @@ export async function openCity(root = join(dirname(fileURLToPath(import.meta.url
   };
 
   const nameAt = (x, z) => streets[roads.nearestRoad(x, z)?.road]?.n || 'a ramp';
-  return { G, buildings, roads: streets, curb, walkAt, stands, kindOf, siteOf, draw, measure, around, nameAt };
+  return { G, buildings, roads: streets, grid: roads, curb, walkAt, stands, kindOf, siteOf, draw, measure, around, nameAt };
 }
