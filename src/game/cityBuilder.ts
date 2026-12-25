@@ -62,7 +62,7 @@ import {
 } from './heroLandmarks';
 import { isInfieldEdge } from './garfieldField';
 import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, schoolyardCourtLimits, SCHOOLYARD_TREES } from './playgrounds';
-import { buildSchools, courtyardTrees } from './schoolBuildings';
+import { buildSchools, courtyardTrees, schoolShrubs } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
@@ -3919,7 +3919,7 @@ function buildResidentialYards(
     }
   }
 
-  bushSpots.push(...houseShrubs);
+  bushSpots.push(...houseShrubs, ...schoolShrubs());
 
   if (driveSpots.length > 0) {
     const driveBuf = createBuffers();

@@ -14,7 +14,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | `revere-beach` | Revere Beach Blvd · Oak Island | `verified` | `revere-beach-blvd`, `kellys-oak-island` | 1 | Kelly's Roast Beef (`410 Revere Beach Blvd`) facing aligned east-southeast toward boulevard (`f=1.06`) & locked. |
 | `vfw-everett` | VFW Pkwy / Everett St / American Legion Hwy | `verified` | — | 2 | Rodeway Inn (309 American Legion Hwy, flipped 180° to 2-story red-brick motel facing highway) & Pizza Hut (5 Everett St) verified against Mapillary & locked. |
 | `beach-st` | Beach Street & Civic Core | `photo-matched` | — | 3 | Public Library, First Congregational Church and First Baptist Church locked; the stretch from Pleasant St to Eustis St matched to photos, see "Beach Street". The rest of the street uses city records without photos. |
-| `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | Broad Street Avenue School (`154 Bradstreet Ave`) facing fixed & locked; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
+| `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | The former Mary T. Ronan School (`154 Bradstreet Ave`, senior housing) facing fixed & locked, with a model of its own, see "Schools"; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
 | `central-revere` | Garfield Ave · Central Revere | `photo-matched` | — | 1 | Garfield School and 64 homes around it matched to photos, see "Around the Garfield School". The rest of the corridor uses city records without photos. |
 | `point-of-pines` | Point of Pines · Lynnway | `photo-matched` | `point-of-pines` | 1 | Fire station, yacht club, day center, church hall and 37 homes on Rice Ave and Witherbee Ave matched to photos, see "Point of Pines". The other avenues use city records without photos. |
 
@@ -417,7 +417,7 @@ State: `unverified` at street level. No street photos were checked for this pass
 
 ## Schools
 
-Nine schools have a model of their own in `src/game/schoolBuildings.ts`, and the Garfield School has one in `src/game/garfieldSchool.ts` (walls and windows come from `src/game/schoolShell.ts`). They no longer use the generic brick block, the Greek porch or the generic signs. `src/data/schoolSites.json` marks them and replaces the outline of three that were made up; `revere-city.json` and the locked records are unchanged.
+Nine schools and one former school have a model of their own in `src/game/schoolBuildings.ts`, and the Garfield School has one in `src/game/garfieldSchool.ts` (walls and windows come from `src/game/schoolShell.ts`). They no longer use the generic brick block, the Greek porch or the generic signs. `src/data/schoolSites.json` marks them and replaces the outline of three that were made up; `revere-city.json` is unchanged.
 
 Sources: outlines from OpenStreetMap (the three new ones traced and squared up by hand), roof levels, courtyards and rooftop units from public-domain USGS aerials, fronts from photos on the web that were only looked at. Heights are estimated from the number of floors.
 
@@ -432,8 +432,11 @@ Sources: outlines from OpenStreetMap (the three new ones traced and squared up b
 | Paul Revere | Unchanged | Two floors, stone lintels, white canopy, half-round window, purple side door | Name on the canopy, back |
 | McKinley | Unchanged | Street gable, arched doors, stone lines, chimneys (old postcard and one distant photo) | Window count, back |
 | Immaculate Conception | Unchanged | Red brick, rows of tall windows, name plate, blue awning | Which side has the awning |
+| Mary T. Ronan (former) | Unchanged | Whole front from one photo: pediment on brick piers, arched door with the name board, iron balcony, oval windows, carved 1896 name stone, skylights, iron fence. Roof, side gables, chimneys and the two front trees from the aerial | Windows on the sides, back and side gables, the back door, the plants in the front beds |
 
-Two old map labels came off at the owner's request, with `noName` in `src/data/verified-businesses.json`: "Garfield Magnet School" on a tower on Ocean Ave (the school is at 176 Garfield Ave) and "Pasteur School" on a house at 102 Dolphin Ave. The tower is now a plain tower and the house a two-family home, both stand-ins. The locked Bradstreet Avenue School is unchanged.
+Two old map labels came off at the owner's request, with `noName` in `src/data/verified-businesses.json`: "Garfield Magnet School" on a tower on Ocean Ave (the school is at 176 Garfield Ave) and "Pasteur School" on a house at 102 Dolphin Ave. The tower is now a plain tower and the house a two-family home, both stand-ins.
+
+The locked record of 154 Bradstreet Ave was opened at the owner's request on 2026-12-24. The map called it "Broad Street Avenue School"; it was built in 1896 as the Bradstreet Avenue School, was later named for its principal Mary T. Ronan, and has been senior housing since 1981 (National Register #82000485). `former` in the record takes its school kind and brand away, so the GPS search calls it a historic building, and drops the old point on the map. Two fences the map drew right on its walls are left out.
 
 ---
 
@@ -451,7 +454,7 @@ Two old map labels came off at the owner's request, with `noName` in `src/data/v
 | `15 Squire Road` | Sunoco (`sunoco`) | `northgate` | Oriented convenience store south toward Squire Rd (`f=2.63 → 0.06`, `h=4.6m`, `wc=0xd6cfc2`). | `verified` |
 | `630 Squire Road` | Speedway (`speedway`) | `northgate` | Oriented store toward Squire Rd (`f=-0.91 → 2.75`, `h=4.8m`, `wc=0xd8d3ca`). | `verified` |
 | `5 Everett Street` | Pizza Hut (`pizzahut`) | `vfw-everett` | Oriented strip toward Everett St (`f=0.51 → -1.82`, `h=5.0m`, `wc=0xc8bfb4`). | `verified` |
-| `154 Bradstreet Ave` & `176 Garfield Ave` | Broad St School & Garfield School | `beachmont`, `central-revere` | Fixed inverted school facing vectors (`f=2.56 → -0.51` and `f=2.79 → -1.52`). | `verified` |
+| `154 Bradstreet Ave` & `176 Garfield Ave` | Former Ronan School & Garfield School | `beachmont`, `central-revere` | Fixed inverted school facing vectors (`f=2.56 → -0.51` and `f=2.79 → -1.52`). | `verified` |
 
 ---
 
