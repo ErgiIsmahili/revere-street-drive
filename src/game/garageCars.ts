@@ -43,6 +43,7 @@ const FILES: Partial<Record<CarModelId, GarageFile>> = {
   aventador: { key: 'garage_lambo', url: './models/garage/lambo.glb', bytes: 2_500_000, standard: true },
   camry: { key: 'garage_camry', url: './models/garage/camry.glb', bytes: 1_330_000, standard: true },
   cruiser: { key: 'garage_cruiser', url: './models/garage/camry.glb', bytes: 1_330_000, standard: true },
+  chevyvan: { key: 'garage_van', url: './models/garage/van.glb', bytes: 330_000, standard: true },
   bmwx5: { key: 'garage_x5', url: './models/garage/x5.glb', bytes: 740_000, standard: true },
   ferrari458: { key: 'ferrari', url: './models/ferrari.glb', bytes: 1_680_000, picture: './models/ferrari_ao.png' },
   motorcycle: { key: 'motorcycle', url: './models/motorcycle.glb', bytes: 2_350_000 },

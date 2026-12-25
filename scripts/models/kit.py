@@ -181,37 +181,66 @@ class Mesh:
         self.welded()
         return self.only(np.ones(len(self.I), bool))
 
-    def cut(self, normal, offset, keep_cut=False):
-        """What lies on the side of a plane its normal points to. Triangles across it are cut in two."""
-        normal = np.asarray(normal, float)
-        d = self.V @ normal - offset
+    def split(self, normal, offset):
+        """The same surface, with the triangles across a plane divided along it."""
+        d = self.V @ np.asarray(normal, float) - offset
         d[np.abs(d) < 1e-6] = 0
         s = d[self.I]
-        inside = (s >= 0).all(1)
-        out = (s <= 0).all(1) & ~inside
-        across = ~inside & ~out
-        parts = [self.only(inside)] if inside.any() else []
-        if across.any():
-            V, N, Cc, T, I = [], [], [], [], []
-            n = 0
-            for tri, dist in zip(self.I[across], s[across]):
-                poly = []
-                for k in range(3):
-                    a, b, da, db = tri[k], tri[(k + 1) % 3], dist[k], dist[(k + 1) % 3]
-                    if da >= 0: poly.append((a, a, 0.0))
-                    if (da > 0 > db) or (da < 0 < db): poly.append((a, b, da / (da - db)))
-                if len(poly) < 3: continue
-                for a, b, t in poly:
-                    V.append(self.V[a] * (1 - t) + self.V[b] * t)
-                    N.append(self.N[a] * (1 - t) + self.N[b] * t)
-                    if self.C is not None: Cc.append(self.C[a] * (1 - t) + self.C[b] * t)
-                    if self.T is not None: T.append(self.T[a] * (1 - t) + self.T[b] * t)
+        across = (s > 0).any(1) & (s < 0).any(1)
+        if not across.any(): return self
+        rows, I = [], []      # each new corner lies between two old ones
+        for tri, dist in zip(self.I[across], s[across]):
+            above, below = [], []
+            for k in range(3):
+                a, b, da, db = tri[k], tri[(k + 1) % 3], dist[k], dist[(k + 1) % 3]
+                if da >= 0: above.append((a, a, 0.0))
+                if da <= 0: below.append((a, a, 0.0))
+                if da * db < 0:
+                    # Worked out the same way from both sides of an edge
+                    c = (a, b, da / (da - db)) if a < b else (b, a, db / (db - da))
+                    above.append(c)
+                    below.append(c)
+            for poly in (above, below):
+                n = len(rows)
+                rows += poly
                 I += [(n, n + k, n + k + 1) for k in range(1, len(poly) - 1)]
-                n += len(poly)
-            if I: parts.append(Mesh(V, I, unit(np.array(N)), None if self.C is None else np.array(Cc), None if self.T is None else np.array(T), self.name))
-        if not parts:
-            return Mesh(np.zeros((0, 3)), np.zeros((0, 3), int), np.zeros((0, 3)), None if self.C is None else np.zeros((0, 3)), None if self.T is None else np.zeros((0, 2)), self.name)
-        return join(parts).welded(1e-6)
+        a, b, t = np.array([r[0] for r in rows]), np.array([r[1] for r in rows]), np.array([r[2] for r in rows])[:, None]
+        mix = lambda v: None if v is None else v[a] * (1 - t) + v[b] * t
+        return join([self.only(~across), Mesh(mix(self.V), I, unit(mix(self.N)), mix(self.C), mix(self.T), self.name)]).welded(1e-6)
+
+    def cut(self, normal, offset):
+        """What lies on the side of a plane its normal points to."""
+        m = self.split(normal, offset)
+        return m.only(m.middles() @ np.asarray(normal, float) > offset)
+
+    def cut_out(self, outline, axes):
+        """Cuts a hole through it: what is left, and what was in the hole. `outline` is convex, in the two `axes`, seen
+        along the third."""
+        P = np.asarray(outline, float)
+        turn = np.roll(P, -1, 0) - P
+        if (P[:, 0] * np.roll(P[:, 1], -1) - P[:, 1] * np.roll(P[:, 0], -1)).sum() < 0: turn = -turn
+        # Only what is near needs dividing
+        c = self.corners()[..., list(axes)]
+        near = ((c.max(1) > P.min(0)) & (c.min(1) < P.max(0))).all(1)
+        m, rest = self.only(near), self.only(~near)
+        inside = np.ones(len(m.I), bool)
+        planes = []
+        for p, t in zip(P, turn):
+            n = np.zeros(3)
+            n[axes[0]], n[axes[1]] = -t[1], t[0]
+            n = unit(n)
+            planes.append((n, n[axes[0]] * p[0] + n[axes[1]] * p[1]))
+            m = m.split(*planes[-1])
+        mid = m.middles()
+        inside = np.all([mid @ n > d for n, d in planes], 0) if len(m.I) else np.zeros(0, bool)
+        return join([rest, m.only(~inside)]).welded(1e-6), m.only(inside)
+
+    def colors_in(self, picture):
+        """The average color of each triangle in a picture (rows x columns x channels)."""
+        h, w = picture.shape[:2]
+        spots = np.array([[1, 1, 1], [4, 1, 1], [1, 4, 1], [1, 1, 4]]) / np.array([[3], [6], [6], [6]])
+        uv = np.einsum('sk,tkc->tsc', spots, self.T[self.I])
+        return picture[np.clip((uv[..., 1] % 1 * h).astype(int), 0, h - 1), np.clip((uv[..., 0] % 1 * w).astype(int), 0, w - 1)].mean(1)
 
 
 def unit(v):
@@ -261,6 +290,19 @@ def linear(color):
 
 
 # ---------------------------------------------------------------- shapes
+
+def rounded(corners, radius, steps=5):
+    """The outline of a convex shape with its corners rounded off."""
+    P, out = np.asarray(corners, float), []
+    for before, p, after in zip(np.roll(P, 1, 0), P, np.roll(P, -1, 0)):
+        a, b = unit(before - p), unit(after - p)
+        half = np.arccos(np.clip(a @ b, -1, 1)) / 2
+        middle = p + unit(a + b) * radius / np.sin(half)
+        from_, to = p + a * radius / np.tan(half) - middle, p + b * radius / np.tan(half) - middle
+        for t in np.linspace(0, 1, steps + 1):
+            out.append(middle + unit(from_ * (1 - t) + to * t) * radius)
+    return np.array(out)
+
 
 def grid(points, normals=None, closed=False, color=None):
     """A surface over rows and columns of points."""
@@ -592,7 +634,7 @@ LOOKS = {
     'paint': pbr('#9aa0a8', 0.5, 0.25), 'glass': pbr('#0a0f14', 0.1, 0.1, 0.6), 'lens': pbr('#ffffff', 0.1, 0.1, 0.22),
     'tail': pbr('#a0110f', 0.1, 0.1), 'head': pbr('#fff6e2', 0.1, 0.1),
     'matte': pbr(rough=0.78), 'satin': pbr(metal=0.12, rough=0.42), 'gloss': pbr(metal=0.1, rough=0.12),
-    'metal': pbr(metal=0.9, rough=0.42), 'chrome': pbr(metal=1.0, rough=0.1),
+    'metal': pbr(metal=0.9, rough=0.42), 'alloy': pbr(metal=0.95, rough=0.24), 'chrome': pbr(metal=1.0, rough=0.1),
 }
 
 

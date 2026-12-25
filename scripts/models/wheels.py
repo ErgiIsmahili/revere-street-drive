@@ -97,6 +97,27 @@ def barrel(rim, front, back, color='#3a3c40', lip='#c8cbd0', segments=56):
     return [lathe(edge, segments, linear(lip), 40), lathe(well, segments, linear(color), 40)]
 
 
+def rally(rim, front, slots=5, color='#aeb3b9', chrome='#d9dde1'):
+    """The steel wheel of old vans and trucks: a bright ring and cap around a silver dish with slots."""
+    dish = [(front + .020, rim - .026), (front + .036, rim - .034), (front + .028, rim - .080), (front + .016, .078), (front + .024, .058)]
+    ring_ = [(front + .030, rim + .004), (front + .006, rim + .008), (front, rim + .003), (front + .003, rim - .010), (front + .020, rim - .026)]
+    cap = [(front - .022, .001), (front - .021, .016), (front - .014, .030), (front - .010, .038), (front + .010, .044), (front + .024, .050)]
+    middle, a = rim - .057, np.linspace(0, 2 * np.pi, 16, endpoint=False)
+    lay = lambda r: np.interp(r, [p[1] for p in dish[::-1]], [p[0] for p in dish[::-1]]) - .002
+    holes = []
+    for wide, tall, tone in ((.034, .0165, '#d0d4d8'), (.029, .0125, '#060708')):
+        # Their rim, pressed out a little, and the dark behind it
+        r, t = middle + tall * np.sin(a), wide * np.cos(a) / middle
+        rows = np.stack([lay(r) - (.001 if tone == '#060708' else 0), r * np.cos(t), r * np.sin(t)], 1)
+        holes.append(around(Mesh(np.vstack([rows.mean(0), rows]), [(0, k + 1, (k + 1) % 16 + 1) for k in range(16)], color_of(tone, 17)[0], color_of(tone, 17)[1]), slots))
+    return join([lathe(ring_, 48, linear(chrome), 50), lathe(dish, 40, linear(color), 50), lathe(cap, 24, linear(chrome), 40), bolts(slots, .064, front + .008, .009, '#c9cdd2'), *holes])
+
+
+def color_of(tone, count):
+    """Normals toward the outside and one color, for a flat patch."""
+    return np.tile([-1.0, 0, 0], (count, 1)), linear(tone)
+
+
 def brake(radius, x, hat=0.09, color='#85878b', segments=40):
     """A disc with its hat."""
     return lathe([(x + 0.02, radius), (x, radius), (x, hat + 0.012), (x - 0.03, hat), (x - 0.03, 0.02)], segments, linear(color), 30)

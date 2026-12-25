@@ -26,6 +26,7 @@ export const VEHICLES: readonly VehicleInfo[] = [
   { id: 'camry', name: 'Toyota Camry', kind: 'car', price: 0, seats: 5, fare: 1, note: 'Your first car' },
   { id: 'bicycle', name: 'Bicycle', kind: 'bicycle', price: 0, seats: 1, fare: 0, note: 'For the beach path' },
   { id: 'motorcycle', name: 'Motorcycle', kind: 'motorcycle', price: 4500, seats: 2, fare: 0.9, note: 'Quick, room for one' },
+  { id: 'chevyvan', name: 'Chevy van', kind: 'van', price: 15000, seats: 8, fare: 1.3, note: 'Room for the whole team' },
   { id: 'cruiser', name: 'Police cruiser', kind: 'car', price: 16000, seats: 5, fare: 1.1, note: 'Siren included' },
   { id: 'bmwx5', name: 'BMW X5', kind: 'suv', price: 25000, seats: 7, fare: 1.45, note: 'Seven seats, third row in back' },
   { id: 'porsche911', name: 'Porsche 911', kind: 'supercar', price: 35000, seats: 2, fare: 1.5, note: 'Turbo S GT' },

@@ -9,6 +9,7 @@ export type CarModelId =
   | 'ferrari458'
   | 'camry'
   | 'cruiser'
+  | 'chevyvan'
   | 'bmwx5'
   | 'motorcycle'
   | 'bicycle';
@@ -133,6 +134,19 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
     exhaustY: 0.34,
     sportCalipers: false,
     centerExhaust: false,
+  },
+  chevyvan: {
+    id: 'chevyvan',
+    length: 5.03,
+    width: 2.0,
+    wheelR: 0.357,
+    wheelFracs: [0.142, 0.779],
+    headY: 1.04,
+    tailY: 0.97,
+    exhaustY: 0.38,
+    sportCalipers: false,
+    centerExhaust: false,
+    view: { back: 0.35, up: 0.45, nose: 2.45, hood: [1.98, 1.42], eyes: 2.2 },
   },
   bmwx5: {
     id: 'bmwx5',
