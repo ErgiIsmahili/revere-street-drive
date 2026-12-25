@@ -5,8 +5,8 @@
  * from a photo. Other railings, the pier, stone and paint are typical ones: no usable street photo was found.
  */
 import * as THREE from 'three';
-import { getCrossingHeight } from '../data/elevation';
-import { crossing, crossingAt, onDeck, type Crossing, type Deck } from '../data/crossings';
+import { getCrossingHeight, levelPads } from '../data/elevation';
+import { CROSSINGS, crossingAt, onDeck, type Crossing, type Deck } from '../data/crossings';
 import { REVERE_CITY } from '../data/revereCity';
 import { Faces } from './beachmontStation';
 import { stoneTexture, texturedMat } from './landmarkKit';
@@ -182,7 +182,10 @@ function finerStrip(c: Crossing, roads: RoadClearanceGrid, edge: (x: number, z: 
   const deep = (v1 - v0) / rows.length;
   const WIDE = 2.4;
   const place = (u: number, v: number): P2 => (swap ? [v, u] : [u, v]);
-  const height = (u: number, v: number, cut: boolean): number => (cut ? c.low : c.high)(...place(u, v), 0);
+  const height = (u: number, v: number, cut: boolean): number => {
+    const [x, z] = place(u, v);
+    return levelPads(x, z, (cut ? c.low : c.high)(x, z, 0));
+  };
   type Band = { v0: number; v1: number; from: number; to: number };
   const bands: Band[] = [];
   rows.forEach(([from, to], j) => {
@@ -350,19 +353,14 @@ function materials() {
 
 export function buildCrossings(parent: THREE.Group, roads: RoadClearanceGrid, collider: SpatialColliderGrid, ground: THREE.Material, edge: (x: number, z: number) => number): void {
   const look = materials();
-  for (const id of Object.keys(STYLES)) buildCrossing(crossing(id), STYLES[id], look, parent, roads, collider, ground, edge);
+  for (const site of CROSSINGS) {
+    addGround(site, look, parent, roads, ground, edge);
+    if (STYLES[site.id]) buildCrossing(site, STYLES[site.id], look, parent, collider);
+  }
 }
 
-function buildCrossing(
-  site: Crossing,
-  style: Style,
-  k: Look,
-  parent: THREE.Group,
-  roads: RoadClearanceGrid,
-  collider: SpatialColliderGrid,
-  aerial: THREE.Material,
-  edge: (x: number, z: number) => number
-): void {
+/** The finer ground of a crossing, and the gravel under its tracks. */
+function addGround(site: Crossing, k: Look, parent: THREE.Group, roads: RoadClearanceGrid, aerial: THREE.Material, edge: (x: number, z: number) => number): void {
   const own = site.rows ? finerStrip(site, roads, edge) : finerGround(site, roads, edge);
   for (const [geometry, material] of [[own.ground, aerial], [own.gravel, k.gravel]] as [THREE.BufferGeometry | null, THREE.Material][]) {
     if (!geometry) continue;
@@ -371,7 +369,9 @@ function buildCrossing(
     m.receiveShadow = true;
     parent.add(m);
   }
+}
 
+function buildCrossing(site: Crossing, style: Style, k: Look, parent: THREE.Group, collider: SpatialColliderGrid): void {
   const f = new Faces();
   /** A beam of rectangular section from a to b; `wide` is measured level and square to it, `lo` and `hi` from its own height. */
   const beam = (m: THREE.Material, a: V3, b: V3, wide: number, lo: number, hi: number): void => {
