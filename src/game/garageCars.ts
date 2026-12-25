@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { LoadedGLB, assetManager } from './assetManager';
+import type { Drivetrain } from './bicycle';
 import type { CarModelId } from './carModels';
+import { mirrorSky } from './mirrorSky';
 import { isPhoneMode } from './phoneMode';
 
 /**
@@ -14,7 +16,8 @@ import { isPhoneMode } from './phoneMode';
  *
  * Two-wheelers have `wheel_f` and `wheel_r`, with the front one inside a `steer` node together with the fork
  * and the bars. The `steer` node sits on the steering axis, which is its own Y. Bicycles add `crank`, with
- * `pedal_l` and `pedal_r` inside, all turning around X. Empty nodes say where a rider touches the vehicle:
+ * `pedal_l` and `pedal_r` inside, `cog`, all turning around X, and `chain`, whose shape key moves it on by one
+ * link. Empty nodes say where a rider touches the vehicle:
  * `seat_0`, `seat_1` for a passenger, `grip_l`, `grip_r` (inside `steer`), and `foot_l`, `foot_r`, which on
  * a bicycle are inside the pedals.
  */
@@ -37,7 +40,7 @@ const FILES: Partial<Record<CarModelId, GarageFile>> = {
   camry: { key: 'garage_camry', url: './models/garage/camry.glb', bytes: 1_330_000, standard: true },
   ferrari458: { key: 'ferrari', url: './models/ferrari.glb', bytes: 1_680_000, picture: './models/ferrari_ao.png' },
   motorcycle: { key: 'motorcycle', url: './models/motorcycle.glb', bytes: 2_350_000 },
-  bicycle: { key: 'bicycle', url: './models/bicycle.glb', bytes: 2_030_000 },
+  bicycle: { key: 'garage_bicycle', url: './models/garage/bicycle.glb', bytes: 1_060_000, standard: true },
 };
 
 /** Cars held in memory, the most recently wanted last. */
@@ -91,13 +94,11 @@ export function forgetOldGarageCars(driving: CarModelId): void {
   }
 }
 
-export interface GarageCarBody {
+/** The drivetrain parts are for bicycles; see turnCranks(). */
+export interface GarageCarBody extends Drivetrain {
   root: THREE.Group;
   frontPivots: THREE.Group[];
   wheels: THREE.Object3D[];
-  /** Bicycles: turns with the pedaling, and the pedals in it stay level. */
-  crank: THREE.Object3D | null;
-  pedals: THREE.Object3D[];
   tail: THREE.MeshStandardMaterial;
   head: THREE.MeshStandardMaterial;
 }
@@ -144,6 +145,7 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     side: THREE.DoubleSide,
   });
   const ours: Record<string, THREE.Material> = { paint, glass, lens, tail, head };
+  const crank = root.getObjectByName('crank') ?? null;
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -154,6 +156,11 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     // Seats, glass and lamps are inside or on the shell, which already throws the car's shadow
     mesh.castShadow = !/_int$|^(glass|lens|tail|head)$/.test(name);
     if (ours[name]) mesh.material = ours[name];
+    if (name === 'paint' && mesh.geometry.hasAttribute('color')) {
+      paint.vertexColors = true; // shade that is part of the model
+      paint.needsUpdate = true;
+    }
+    if (crank) mirrorSky(mesh.material as THREE.MeshStandardMaterial); // a bicycle is half chrome
     else if (from.isMeshStandardMaterial) from.envMapIntensity = 1.8;
   });
 
@@ -188,8 +195,10 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     root,
     frontPivots,
     wheels,
-    crank: root.getObjectByName('crank') ?? null,
+    crank,
     pedals: [...part('pedal_l'), ...part('pedal_r')],
+    cog: root.getObjectByName('cog') ?? null,
+    chain: (root.getObjectByName('chain')?.getObjectByProperty('isMesh', true) as THREE.Mesh | undefined) ?? null,
     tail,
     head,
   };

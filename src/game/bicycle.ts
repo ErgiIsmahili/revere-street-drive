@@ -1,0 +1,78 @@
+import * as THREE from 'three';
+
+/** How a bicycle is pedaled. The model itself is made by scripts/models/bicycle.mjs. */
+
+/** Teeth of the chainring at the pedals and of the cog on the rear wheel. */
+const RING_TEETH = 44;
+const COG_TEETH = 18;
+const WHEEL_RADIUS = 0.335;
+
+/** The parts that move with the pedals. */
+export interface Drivetrain {
+  crank: THREE.Object3D | null;
+  pedals: THREE.Object3D[];
+  cog: THREE.Object3D | null;
+  /** Its shape key moves every link to the place of the next one. */
+  chain: THREE.Mesh | null;
+}
+
+/** Shows a drivetrain after the cranks have turned this far, in radians. The pedals stay level. */
+export function turnCranks(d: Drivetrain, turned: number): void {
+  if (d.crank) d.crank.rotation.x = -turned;
+  for (const pedal of d.pedals) pedal.rotation.x = turned;
+  if (d.cog) d.cog.rotation.x = (-turned * RING_TEETH) / COG_TEETH;
+  const links = (turned * RING_TEETH) / (2 * Math.PI);
+  if (d.chain?.morphTargetInfluences) d.chain.morphTargetInfluences[0] = links - Math.floor(links);
+}
+
+/**
+ * How fast people turn the cranks at a speed in m/s, in radians a second. The hub changes gear on the way up:
+ * 40 turns a minute at a walking pace, about 90 at full tilt.
+ */
+export function cadence(speed: number): number {
+  const v = Math.max(0, speed);
+  const t = Math.min(1, v / 8);
+  const gear = 0.78 + 0.58 * t * t * (3 - 2 * t);
+  return (v * COG_TEETH) / (WHEEL_RADIUS * RING_TEETH * gear);
+}
+
+/**
+ * The soft shade on the road under a bicycle: dark where each tire stands, and faint under the rest. Lies flat,
+ * for a material with a round picture that fades out, and `vertexColors`.
+ */
+export function roadShade(frontZ: number, rearZ: number): THREE.BufferGeometry {
+  const spots: [z: number, width: number, length: number, dark: number][] = [
+    [(frontZ + rearZ) / 2, 0.62, 2.0, 0.42],
+    [frontZ, 0.15, 0.44, 1],
+    [rearZ, 0.15, 0.44, 1],
+  ];
+  const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+  const geometry = new THREE.BufferGeometry();
+  const floats = (size: number, values: number[]) => new THREE.Float32BufferAttribute(values, size);
+  geometry.setAttribute('position', floats(3, spots.flatMap(([z, w, l]) => corners.flatMap(([x, y]) => [x * w, y * l - z, 0]))));
+  geometry.setAttribute('uv', floats(2, spots.flatMap(() => corners.flatMap(([x, y]) => [x + 0.5, y + 0.5]))));
+  geometry.setAttribute('color', floats(4, spots.flatMap(([, , , dark]) => corners.flatMap(() => [1, 1, 1, dark]))));
+  geometry.setIndex(spots.flatMap((_, i) => [0, 1, 2, 0, 2, 3].map((k) => k + i * 4)));
+  return geometry;
+}
+
+/** A rider's legs: they push while asked to, and rest with the pedals level while the bicycle rolls. */
+export class Legs {
+  /** How far the cranks have turned, in radians. Level at every half turn. */
+  public turned = 0;
+  private rate = 0;
+  private restAt = 0;
+  private sincePush = 1;
+
+  public step(dt: number, speed: number, pushing: boolean): void {
+    this.sincePush = pushing && speed > 0.2 ? 0 : this.sincePush + dt;
+    if (this.sincePush < 0.3) {
+      this.rate += (cadence(speed) - this.rate) * (1 - Math.exp(-6 * dt));
+      this.restAt = Math.ceil((this.turned + this.rate * 0.4) / Math.PI) * Math.PI;
+    } else {
+      // Finish the stroke, then stop
+      this.rate = Math.min(Math.max(this.rate, 1.6), (this.restAt - this.turned) * 5);
+    }
+    this.turned += this.rate * dt;
+  }
+}

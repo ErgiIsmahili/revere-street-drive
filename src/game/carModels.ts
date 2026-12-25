@@ -43,8 +43,6 @@ export interface BuiltCar {
   exhaustY: number;
   headY: number;
   pedalCrank?: THREE.Group;
-  riderLeftLeg?: THREE.Group;
-  riderRightLeg?: THREE.Group;
 }
 
 export const CAR_BODIES: Record<CarModelId, BodyDef> = {
@@ -147,12 +145,12 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
   },
   bicycle: {
     id: 'bicycle',
-    length: 1.78,
-    width: 0.58,
-    wheelR: 0.34,
-    wheelFracs: [0.18, 0.82],
-    headY: 0.92,
-    tailY: 0.82,
+    length: 1.77,
+    width: 0.7,
+    wheelR: 0.335,
+    wheelFracs: [0.189, 0.811],
+    headY: 0.73,
+    tailY: 0.45,
     exhaustY: 0.35,
     sportCalipers: false,
     centerExhaust: false,

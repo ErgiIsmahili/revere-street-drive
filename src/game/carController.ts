@@ -6,6 +6,7 @@ import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { assetManager } from './assetManager';
+import { type Drivetrain, Legs, roadShade, turnCranks } from './bicycle';
 import { buildGarageCar, forgetOldGarageCars, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
@@ -139,7 +140,7 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
   },
   bicycle: {
     name: 'Revere Coastal Bike',
-    bodyColor: 0x0ea5e9, // Ocean Teal
+    bodyColor: 0x18a39b, // Ocean Teal
     underglowColor: 0x38bdf8,
     maxSpeed: 10.2, // ~23 mph coastal sprint
     accel: 12,
@@ -215,11 +216,8 @@ export class CarController {
   private paintMat: THREE.MeshPhysicalMaterial | null = null;
   private frontWheelPivots: THREE.Group[] = [];
   private wheelMeshes: THREE.Object3D[] = [];
-  private pedalCrank: THREE.Object3D | null = null;
-  private pedals: THREE.Object3D[] = [];
-  private riderLeftLeg: THREE.Group | null = null;
-  private riderRightLeg: THREE.Group | null = null;
-  private pedalPhase = 0;
+  private drivetrain: Drivetrain | null = null;
+  private readonly legs = new Legs();
   private brakeLightsMat: THREE.MeshBasicMaterial | null = null;
   private glbBrakeMat: THREE.MeshStandardMaterial | null = null;
   private glbHeadlightMat: THREE.MeshStandardMaterial | null = null;
@@ -267,7 +265,7 @@ export class CarController {
 
   /** How far a bicycle's cranks have turned, in radians. */
   public get pedal(): number {
-    return this.pedalPhase;
+    return this.legs.turned;
   }
 
   public get isBraking(): boolean {
@@ -458,10 +456,7 @@ export class CarController {
     }
     this.frontWheelPivots = [];
     this.wheelMeshes = [];
-    this.pedalCrank = null;
-    this.pedals = [];
-    this.riderLeftLeg = null;
-    this.riderRightLeg = null;
+    this.drivetrain = null;
     this.headlightBeams = [];
     this.exhaustFlames = [];
     this.underglowMesh = null;
@@ -476,9 +471,9 @@ export class CarController {
     const paintMat = new THREE.MeshPhysicalMaterial({
       color: customPaintHex ?? spec.bodyColor,
       roughness: Math.max(0.15, spec.paintRoughness + 0.03),
-      metalness: id === 'ferrari458' ? 0.56 : id === 'bicycle' ? 0.42 : 0.54,
-      clearcoat: id === 'bicycle' ? 0.65 : 1.0,
-      clearcoatRoughness: id === 'bicycle' ? 0.1 : 0.03,
+      metalness: id === 'ferrari458' ? 0.56 : id === 'bicycle' ? 0.2 : 0.54,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
       ior: 1.52,
       envMapIntensity: 2.35,
     });
@@ -503,10 +498,13 @@ export class CarController {
       map: createRadialGradientTexture('rgba(0,0,0,0.86)', 'rgba(0,0,0,0.48)', 'rgba(0,0,0,0)'),
       transparent: true,
       depthWrite: false,
+      vertexColors: d.isBicycle,
       toneMapped: false, // tone mapping grays the picture's white border into a visible rectangle
     });
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.46, d.isTwoWheeler ? L * 1.05 : L * 1.22),
+      d.isBicycle
+        ? roadShade((d.wheelFracs[0] - 0.5) * L, (d.wheelFracs[1] - 0.5) * L)
+        : new THREE.PlaneGeometry(d.isTwoWheeler ? W * 1.15 : W * 1.46, d.isTwoWheeler ? L * 1.05 : L * 1.22),
       contactShadowMat
     );
     contactShadow.rotation.x = -Math.PI / 2;
@@ -552,9 +550,7 @@ export class CarController {
           spec.plate
         );
     if (!ready) this.showBody(fallbackHolder);
-    this.pedalCrank = built.pedalCrank ?? null;
-    this.riderLeftLeg = built.riderLeftLeg ?? null;
-    this.riderRightLeg = built.riderRightLeg ?? null;
+    if (built.pedalCrank) this.drivetrain = { crank: built.pedalCrank, pedals: [], cog: null, chain: null };
     for (const w of built.wheels) {
       this.wheelMeshes.push(w.tire);
       if (w.front) this.frontWheelPivots.push(w.pivot);
@@ -573,8 +569,7 @@ export class CarController {
       replaceStandIn(car.root);
       this.frontWheelPivots = car.frontPivots;
       this.wheelMeshes = car.wheels;
-      this.pedalCrank = car.crank;
-      this.pedals = car.pedals;
+      this.drivetrain = car.crank && car;
       this.glbBrakeMat = car.tail;
       this.glbHeadlightMat = car.head;
       this.setHeadlightsIntensity(this.nightLevel);
@@ -696,10 +691,10 @@ export class CarController {
           this.wheelMeshes = glbWheels;
         }
       });
-    } else if (id === 'motorcycle' || id === 'bicycle') {
-      const targetLen = id === 'motorcycle' ? 2.12 : 1.78;
-      const clearcoatVal = id === 'motorcycle' ? 0.78 : 0.55;
-      const clearcoatRough = id === 'motorcycle' ? 0.07 : 0.11;
+    } else if (id === 'motorcycle') {
+      const targetLen = 2.12;
+      const clearcoatVal = 0.78;
+      const clearcoatRough = 0.07;
 
       this.modelReadyPromise = loadGarageCar(id).then((asset) => {
         if (loadGen !== this.modelLoadGen || !asset) return;
@@ -752,12 +747,9 @@ export class CarController {
         });
 
         replaceStandIn(wrapper);
-        // Clear procedural wheel/pedal references since the realistic GLB is a unified PBR mesh
+        // Clear procedural wheel references since the realistic GLB is a unified PBR mesh
         this.frontWheelPivots = [];
         this.wheelMeshes = [];
-        this.pedalCrank = null;
-        this.riderLeftLeg = null;
-        this.riderRightLeg = null;
       });
     } else {
       this.modelReadyPromise = Promise.resolve();
@@ -841,7 +833,7 @@ export class CarController {
       'rgba(255,232,175,0.22)',
       'rgba(255,220,150,0)'
     );
-    for (const side of [-1, 1]) {
+    for (const side of d.isBicycle ? [0] : [-1, 1]) {
       const beam = new THREE.Mesh(
         new THREE.PlaneGeometry(4.6, 20),
         new THREE.MeshBasicMaterial({
@@ -861,7 +853,7 @@ export class CarController {
     this.carHeadLight.position.set(0, built.headY + 0.32, built.frontZ - 0.1);
     this.carHeadTarget.position.set(0, 0.0, built.frontZ - 26.0);
     // Keep tail PointLight well behind the rear diffuser so it casts road glow without glaring on chrome exhausts
-    this.carTailLight.position.set(0, 0.44, built.rearZ + 1.35);
+    this.carTailLight.position.set(0, 0.44, built.rearZ + (d.isBicycle ? 0.3 : 1.35));
     this.setHeadlightsIntensity(this.nightLevel);
   }
 
@@ -1222,15 +1214,11 @@ export class CarController {
       w.rotation.x -= wheelSpin;
     }
 
-    // Animate bicycle crankset & cyclist legs synced to wheel speed!
-    if (this.pedalCrank) {
-      this.pedalPhase += wheelSpin * 0.72;
-      this.pedalCrank.rotation.x = -this.pedalPhase;
-      for (const pedal of this.pedals) pedal.rotation.x = this.pedalPhase;
-      if (this.riderLeftLeg && this.riderRightLeg) {
-        this.riderLeftLeg.rotation.x = Math.sin(this.pedalPhase) * 0.34;
-        this.riderRightLeg.rotation.x = -Math.sin(this.pedalPhase) * 0.34;
-      }
+    if (this.drivetrain) {
+      // The autopilot rests its throttle while it holds a speed, but legs have to keep going for that
+      const pilot = this.pilot;
+      this.legs.step(dt, this.speed, pilot ? pilot.speed > 1 && this.speed < pilot.speed + 0.4 : inputs.forward && !inputs.handbrake);
+      turnCranks(this.drivetrain, this.legs.turned);
     }
 
     // Vivid LED brake lights + realistic night/braking road tail glow (zero daytime bumper hotspot!)
@@ -1247,9 +1235,7 @@ export class CarController {
     }
     const nightTail = this.nightLevel > 0.3 ? this.nightLevel * 2.4 : 0;
     this.carTailLight.intensity = this.isBicycle()
-      ? braking
-        ? 1.4
-        : nightTail * 0.4
+      ? nightTail * 0.08
       : braking
       ? 5.8
       : nightTail;
