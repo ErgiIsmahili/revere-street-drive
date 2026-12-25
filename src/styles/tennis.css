@@ -23,6 +23,7 @@
   color: #fca5a5;
 }
 .tennis-call[data-tone='hint'] {
+  padding: 5px 14px;
   font-size: 14px;
   font-weight: 600;
 }
