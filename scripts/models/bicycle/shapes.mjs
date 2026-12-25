@@ -7,8 +7,10 @@
 import * as THREE from 'three';
 
 export const v = (x, y, z) => new THREE.Vector3(x, y, z);
-const X = v(1, 0, 0);
+export const X = v(1, 0, 0);
 const Y = v(0, 1, 0);
+/** From a to b, t of the way. */
+export const mix = (a, b, t) => a + (b - a) * t;
 const TAU = Math.PI * 2;
 
 /** Points and triangles. Every triangle has a finish: 'paint', 'chrome', 'leather' ... */

@@ -1,11 +1,8 @@
 /** The frame, and what is bolted to it: seat post, stays, kickstand, rear fender and rack. */
 import { BRACKET, FENDER, HEAD_FROM, HEAD_TO, REAR_AXLE, SEAT_TOP, STEER_FORWARD, STEER_UP, bothSides, onAxis, onSeat } from './plan.mjs';
-import { Shape, bent, bezier, block, curve, dense, facing, flat, join, lathe, nut, plate, rivet, rounded, sideways, tube, v } from './shapes.mjs';
+import { bent, bezier, block, curve, dense, facing, flat, join, lathe, mix, nut, plate, rivet, rounded, sideways, tube, v, X } from './shapes.mjs';
 import { Weld } from './weld.mjs';
 import { fender, stay } from './fenders.mjs';
-
-const X = v(1, 0, 0);
-const mix = (a, b, t) => a + (b - a) * t;
 
 /** A cream panel between two thin lines on the seat tube, as distances from the bottom bracket. */
 const PANEL = [[0.1405, 0.1432], [0.1505, 0.2035], [0.2108, 0.2135]];
@@ -49,15 +46,15 @@ function tubes() {
     weld.skin(head, { ...paint, sides: 18, tolerance: 0.0005 }),
     weld.skin(shell, { ...paint, sides: 18, tolerance: 0.0005 }),
     weld.skin(seat, {
-      sides: 15,
+      sides: 14,
       tolerance: 0.0005,
       keep: PANEL.flat().map((t) => t / SEAT_TOP),
       finish: (s) => (PANEL.some(([a, b]) => s * SEAT_TOP > a && s * SEAT_TOP < b) ? 'cream' : 'paint'),
     }),
-    weld.skin(top, { ...paint, sides: 15, tolerance: 0.0005 }),
-    weld.skin(down, { ...paint, sides: 15, tolerance: 0.0005 }),
-    sides.map((bar) => weld.skin(bar, { ...paint, sides: 10, tolerance: 0.0005 })),
-    lower.map((bar) => weld.skin(bar, { ...paint, sides: 10, tolerance: 0.0005 })),
+    weld.skin(top, { ...paint, sides: 14, tolerance: 0.0005 }),
+    weld.skin(down, { ...paint, sides: 14, tolerance: 0.0005 }),
+    sides.map((bar) => weld.skin(bar, { ...paint, sides: 9, tolerance: 0.0005 })),
+    lower.map((bar) => weld.skin(bar, { ...paint, sides: 9, tolerance: 0.0005 })),
     bridges.map((bar) => weld.skin(bar, { ...paint, sides: 8 }))
   );
 }
@@ -84,12 +81,11 @@ function seatPost() {
   );
 }
 
-/** A badge on the head tube: brass with a wave on enamel. */
+/** A badge on the head tube: the sun over two waves, in brass on enamel. */
 function badge() {
   const oval = [[0, 0.0145], [0.0016, 0.0152], [0.0026, 0.0142], [0.0022, 0.0128]];
   const rim = lathe(oval, { sides: 20, finish: 'brass', crease: 50 });
   const face = lathe([[0.0021, 0.0129], [0.003, 0.0085], [0.0033, 0]], { sides: 20, finish: 'cream', crease: 60 });
-  // The sun over two waves
   const wave = [0, 1].map((k) =>
     tube(curve([v(-0.0092, 0.003, 0.0012), v(-0.0046, 0.0033, -0.0012), v(0, 0.0036, 0.0012), v(0.0046, 0.0033, -0.0012), v(0.0092, 0.003, 0.0012)], false, 16).map((p) => p.add(v(0, 0, k * 0.0042 - 0.0002))), {
       r: 0.0009, sides: 3, finish: 'brass', tolerance: 0.00015,
@@ -160,7 +156,5 @@ function brakeArm() {
 export function frame() {
   const rearFender = fender({ middle: REAR_AXLE, from: -83, to: 92, flare: 0.012 });
   const stays = [[32, 0.0625], [79, 0.0665]].flatMap(([angle, x]) => stay(REAR_AXLE, angle, x, 0.02, 0.012));
-  return [new Shape().add(tubes(), ...dropouts(), rearFender), new Shape().add(seatPost(), badge(), kickstand(), rack(), reflector(), brakeArm(), ...stays)];
+  return join(tubes(), ...dropouts(), rearFender, seatPost(), badge(), kickstand(), rack(), reflector(), brakeArm(), ...stays);
 }
-// DEBUG
-export const PARTS = { tubes, dropouts, seatPost, badge, kickstand, rack, reflector, brakeArm };

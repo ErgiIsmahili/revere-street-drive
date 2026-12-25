@@ -1,11 +1,9 @@
 /** Everything that turns with the handlebar: fork, front fender, lamp, stem, bar, grips, levers, cables and bell. */
 import { CLAMP, FENDER, FRONT_AXLE, HEAD_FROM, HEAD_TO, STEER_FORWARD, STEER_UP, bothSides, onAxis } from './plan.mjs';
-import { bent, bezier, block, curve, dense, facing, flat, join, lathe, lengthOf, nut, plate, pointAt, rivet, sweep, tube, v } from './shapes.mjs';
+import { bent, bezier, curve, dense, facing, flat, join, lathe, lengthOf, mix, nut, plate, pointAt, rivet, sweep, tube, v, X } from './shapes.mjs';
 import { fender, stay } from './fenders.mjs';
 import { Weld } from './weld.mjs';
 
-const X = v(1, 0, 0);
-const mix = (a, b, t) => a + (b - a) * t;
 const alongAxis = (place) => facing(place, STEER_UP, STEER_FORWARD);
 
 /** The right fork blade from the crown to the axle, raked forward at its foot. */
@@ -78,7 +76,7 @@ const LEVER_WAY = v(0.52, -0.85, 0).addScaledVector(BACK, -v(0.52, -0.85, 0).dot
 
 function bar() {
   const whole = [...BAR.slice(1).reverse().map((p) => v(-p.x, p.y, p.z)), ...BAR];
-  return tube(whole, { r: 0.0111, sides: 12, finish: 'chrome', tolerance: 0.0005 });
+  return tube(whole, { r: 0.0111, sides: 11, finish: 'chrome', tolerance: 0.0006 });
 }
 
 function grip() {
@@ -110,8 +108,10 @@ function lever() {
     lathe([[0, 0.0046], [0.002, 0.0055], [0.0082, 0.0055], [0.0095, 0.0042], [0.0095, 0.002]], { sides: 9, finish: 'steel' }).move(facing(at(0.0315, -0.0265), BACK.clone().negate()))
   );
 }
+
+/** Where the cable leaves the right lever. */
 const cableStart = () => fromEnd(0.151).addScaledVector(LEVER_WAY, 0.0315).addScaledVector(BACK, -0.0355);
-const HOUSING = { r: 0.00245, sides: 5, finish: 'black', tolerance: 0.0006 };
+const HOUSING = { r: 0.00245, sides: 5, finish: 'black', tolerance: 0.0009 };
 
 const mirror = (p) => v(-p.x, p.y, p.z);
 
@@ -137,8 +137,9 @@ function rearCable() {
   return join(tube(loop, HOUSING), tube([into.clone().add(v(0.003, 0.001, -0.0075)), into.clone().addScaledVector(STEER_FORWARD, -0.004)], { r: 0.0042, sides: 8, finish: 'black', ends: 'round' }));
 }
 
-/** The drum brake's plate and arm, which the fork holds still. */
 const DRUM_ARM = [v(-0.0515, 0.349, -0.521), v(-0.0535, 0.384, -0.489), v(-0.054, 0.4105, -0.4635)];
+
+/** The drum brake's plate and arm, which the fork holds still. */
 function drum() {
   const cover = lathe([[0, 0.0425], [0.0024, 0.0435], [0.0042, 0.0412], [0.0052, 0.026], [0.0068, 0.0165], [0.0088, 0.0128], [0.0088, 0.006]], { sides: 24, finish: 'steel', crease: 34 }).move(facing(FRONT_AXLE.clone().add(v(-0.0412, 0, 0)), v(-1, 0, 0)));
   const arm = tube(DRUM_ARM, { r: [0.0018, 0.0054], sides: 8, finish: 'chrome', up: X, ends: 'round' });
@@ -185,8 +186,5 @@ export function front() {
   const mudguard = fender({ middle: FRONT_AXLE, from: -44, to: 112, flare: 0.009 });
   const stays = [[58, 0.0585], [101, 0.0585]].flatMap(([angle, x]) => stay(FRONT_AXLE, angle, x, 0.017, 0.004));
   const right = join(grip(), lever());
-  return [join(fork(), mudguard), join(headset(), stem(), bar(), right, right.mirrored(), frontCable(), rearCable(), drum(), bell(), lamp(), ...stays)];
+  return join(fork(), mudguard, headset(), stem(), bar(), right, right.mirrored(), frontCable(), rearCable(), drum(), bell(), lamp(), ...stays);
 }
-// DEBUG
-export const PARTS = { fork, headset, stem, bar, grip, lever, frontCable, rearCable, drum, bell, lamp };
-

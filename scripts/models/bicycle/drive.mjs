@@ -1,12 +1,10 @@
 /** What the legs move: cranks, chainring, pedals, chain and cog, and the guard over them. */
 import { ARM_X, BRACKET, CHAIN_X, COG_TEETH, CRANK, PEDAL_X, PITCH, REAR_AXLE, RING_TEETH } from './plan.mjs';
-import { Shape, along, bent, block, curve, dense, facing, flat, join, lathe, lengthOf, nut, plate, pointAt, rivet, rounded, sideways, sweep, tube, v } from './shapes.mjs';
+import { along, bent, block, curve, dense, facing, flat, join, lathe, lengthOf, mix, nut, plate, pointAt, rivet, rounded, Shape, sideways, sweep, tube, v, X } from './shapes.mjs';
 import { turned } from './wheels.mjs';
 import { Weld } from './weld.mjs';
 
-const X = v(1, 0, 0);
 const TAU = Math.PI * 2;
-const mix = (a, b, t) => a + (b - a) * t;
 const pitchRadius = (teeth) => PITCH / 2 / Math.sin(Math.PI / teeth);
 const RING = pitchRadius(RING_TEETH);
 const COG = pitchRadius(COG_TEETH);
@@ -57,11 +55,10 @@ function chainPath() {
     return a.clone().lerp(b, t).add(v(0, -4 * sag * t * (1 - t), 0));
   });
   out.splice(before + 1, 0, ...hang);
-  return { path: dense(out, 0.004), links, sag, slack };
+  return { path: dense(out, 0.004), links };
 }
 
 const route = chainPath();
-if (process.env.DEBUG) console.log('chain', route.links, 'links, sag', route.sag, 'slack', route.slack);
 
 /** Joints of the chain, one link apart, all the way round. */
 const joints = (() => {
@@ -126,16 +123,13 @@ function linkPlace(i) {
   const a = joint(i);
   const b = joint(i + 1);
   const t = b.clone().sub(a).normalize();
-  const up = v(0, 0, 0).crossVectors(t, X);
-  const place = facing(a.clone().add(b).multiplyScalar(0.5), up, t);
-  return place;
+  return facing(a.clone().add(b).multiplyScalar(0.5), v(0, 0, 0).crossVectors(t, X), t);
 }
 
 // ---------------------------------------------------------------- turning parts
 
 export function cog() {
-  const wheel = plate(teeth(COG_TEETH, gapAngle(REAR_AXLE)), { thick: 0.0028, finish: 'steel' }).move(sideways(0, 0, 0));
-  wheel.shift(CHAIN_X, 0, 0);
+  const wheel = plate(teeth(COG_TEETH, gapAngle(REAR_AXLE)), { thick: 0.0028, finish: 'steel' }).move(sideways(CHAIN_X));
   const boss = turned([[0.0365, 0.0236], [0.0452, 0.0236], [0.0452, 0.028], [0.0495, 0.028], [0.0502, 0.0205], [0.0528, 0.0195], [0.0528, 0.006]], { sides: 18, finish: 'chrome' });
   return join(wheel, boss);
 }
@@ -159,15 +153,13 @@ function starfish() {
 export function crank() {
   const weld = new Weld(0.009);
   const arm = (side) => {
-    const x = (d) => side * d;
-    const path = bent([v(x(0.03), 0, 0), v(x(0.0612), 0, 0), v(x(0.0655), 0, -side * 0.05), v(x(ARM_X), 0, -side * (CRANK - 0.004))], [0.017, 0.12]);
+    const path = bent([v(side * 0.03, 0, 0), v(side * 0.0612, 0, 0), v(side * 0.0655, 0, -side * 0.05), v(side * ARM_X, 0, -side * (CRANK - 0.004))], [0.017, 0.12]);
     return weld.bar(path, { r: (s) => [mix(0.0122, 0.0098, s), mix(0.0076, 0.0058, s)] });
   };
-  const right = arm(1);
-  const left = arm(-1);
+  const arms = [arm(1), arm(-1)];
   const bosses = [1, -1].map((s) => weld.bar([v(s * (ARM_X - 0.0078), 0, -s * CRANK), v(s * ARM_X, 0, -s * CRANK), v(s * (ARM_X + 0.0078), 0, -s * CRANK)], { r: 0.0128, cut: true }));
   const forged = join(
-    [right, left].map((b) => weld.skin(b, { sides: 11, finish: 'chrome', tolerance: 0.0004 })),
+    arms.map((b) => weld.skin(b, { sides: 11, finish: 'chrome', tolerance: 0.0004 })),
     bosses.map((b) => weld.skin(b, { sides: 14, finish: 'chrome', tolerance: 0.0004 }))
   );
   const ring = plate(teeth(RING_TEETH, gapAngle(BRACKET)), { thick: 0.0032, finish: 'chrome', holes: starfish() }).move(sideways(CHAIN_X));
@@ -238,7 +230,7 @@ export function guard() {
   };
   const ends = [0.045 / long, 1 - 0.075 / long];
   // A line along the upper edge
-  const line = (s, j) => (j === 5 && s > ends[0] && s < ends[1] ? 'cream' : 'paint');
+  const line = (s, j) => (j === 4 && s > ends[0] && s < ends[1] ? 'cream' : 'paint');
   const cover = sweep(path, profile, { finish: line, crease: 48, tolerance: 0.00035, keep: ends });
   // The name follows the upper run
   const size = 0.0088;
@@ -247,15 +239,13 @@ export function guard() {
   const ahead = next.clone().sub(base).normalize();
   const up = v(0, 0, 0).crossVectors(ahead, X).negate();
   const letters = NAME.map((line) =>
-    tube(curve(line.map(([x, y]) => base.clone().addScaledVector(ahead, x * size).addScaledVector(up, (y - 1.22) * size).setX(GUARD_X + 0.0014)), false, line.length * 5), {
-      r: [0.0011, 0.00095], sides: 3, finish: 'cream', tolerance: 0.0002, up: X, fade: 0,
+    tube(curve(line.map(([x, y]) => base.clone().addScaledVector(ahead, x * size).addScaledVector(up, (y - 1.12) * size).setX(GUARD_X + 0.0014)), false, line.length * 5), {
+      r: [0.0011, 0.00095], sides: 3, finish: 'cream', tolerance: 0.0003, up: X, fade: 0,
     })
   );
   const mounts = [0.03, 0.4].map((d) => {
     const p = pointAt(path, d / long);
     return nut(v(GUARD_X + 0.0008, p.y - 0.001, p.z), X, { across: 0.0072, high: 0.0028, dome: 0.001 });
   });
-  return [cover, join(...letters, ...mounts)];
+  return join(cover, ...letters, ...mounts);
 }
-// DEBUG
-export const PARTS = { cog, crank, pedal: () => pedal(1), guard, bracket, chainOnly: () => chain().shape };

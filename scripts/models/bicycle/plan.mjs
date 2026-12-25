@@ -2,14 +2,12 @@
  * The bicycle's measurements. A classic beach cruiser: 26 inch balloon tires, relaxed angles, an upright seat.
  * World coordinates in meters: x to the right, y up, z back, the nose toward -Z, the tires on y = 0.
  */
-import * as THREE from 'three';
 import { v } from './shapes.mjs';
 
 const rad = (deg) => (deg * Math.PI) / 180;
 
-/** Tire radius on the road. The game turns the wheels by this (`wheelR` in carModels.ts). */
-export const TIRE = 0.335;
-/** Middle of the tire's round section, and how thick it is. */
+/** Distances from the axle: the road, the middle of the tire's round section, and the crown of the fender. */
+const TIRE = 0.335; // `wheelR` in src/game/carModels.ts
 export const TIRE_CORE = 0.308;
 export const FENDER = 0.3535;
 
@@ -23,7 +21,7 @@ export const PITCH = 0.0127;
 export const BRACKET = v(0, 0.3, 0.0913);
 export const CHAIN_X = 0.047;
 export const CRANK = 0.17;
-/** Pedal axle ends, and the middle of the pedals. */
+/** How far out the ends of the cranks are, and the middle of the pedals. */
 export const ARM_X = 0.0775;
 export const PEDAL_X = 0.138;
 
@@ -50,5 +48,5 @@ export const SADDLE = v(0, 0.9, 0.375);
 /** Middle of the handlebar, where the stem holds it. */
 export const CLAMP = v(0, 0.941, -0.306);
 
-/** Points on the right hand side of something that is the same on both sides. */
+/** A part made for the right side, and its mirror image for the left. */
 export const bothSides = (make) => [make(), make().mirrored()];

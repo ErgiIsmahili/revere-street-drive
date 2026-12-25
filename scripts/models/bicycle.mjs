@@ -29,6 +29,7 @@ const finishes = {
   tail: { material: 'tail' },
   chrome: { color: '#dfe3e6', metal: 1, rough: 0.13 },
   steel: { color: '#a9adb1', metal: 1, rough: 0.36 },
+  spoke: { color: '#a9adb1', metal: 1, rough: 0.3, thin: true },
   chain: { color: '#8a857d', metal: 1, rough: 0.42 },
   brass: { color: '#d9ab58', metal: 1, rough: 0.24 },
   copper: { color: '#c67a4c', metal: 1, rough: 0.3 },
@@ -36,8 +37,8 @@ const finishes = {
   wall: { color: '#e6dcc3', metal: 0, rough: 0.72 },
   rubber: { color: '#232324', metal: 0, rough: 0.84 },
   black: { color: '#1b1c1e', metal: 0, rough: 0.46 },
-  leather: { color: '#94572c', metal: 0, rough: 0.46 },
-  edge: { color: '#6b3a1c', metal: 0, rough: 0.6 },
+  leather: { color: '#844a26', metal: 0, rough: 0.46 },
+  edge: { color: '#5f3219', metal: 0, rough: 0.6 },
   thread: { color: '#e2cfa4', metal: 0, rough: 0.8 },
   wood: { color: '#b07d45', metal: 0, rough: 0.42 },
   amber: { color: '#ff8c14', metal: 0, rough: 0.16 },
@@ -48,9 +49,7 @@ const across = v(1, 0, 0);
 /** The steering axis, in the middle of the head tube: Y up along it, Z toward the rider. */
 const steer = new THREE.Matrix4().makeBasis(across, STEER_UP, STEER_FORWARD.clone().negate()).setPosition(onAxis(0.476));
 
-const [painted, fitted] = frame();
-const [cover, coverParts] = guard();
-const body = join(painted, fitted, cover, coverParts, saddle(), bracket(), join(nuts(0.0637)).shift(0, REAR_AXLE.y, REAR_AXLE.z));
+const body = join(frame(), guard(), saddle(), bracket(), join(nuts(0.0637)).shift(0, REAR_AXLE.y, REAR_AXLE.z));
 const steering = join(front(), join(nuts(0.055)).shift(0, FRONT_AXLE.y, FRONT_AXLE.z));
 const [solidF, spokesF] = frontWheel();
 const [solidR, spokesR] = rearWheel();
@@ -94,17 +93,16 @@ const empties = [
   { name: 'foot_r', parent: 'pedal_r', matrix: at(foot(1)) },
 ];
 
-const made = writeGlb(FILE, {
+const bytes = writeGlb(FILE, {
   parts,
   empties,
   finishes,
   materials: [
-    { name: 'paint', color: '#4fb3a5', metal: 0.3, rough: 0.25 },
-    { name: 'head', color: '#fff8e6', metal: 0, rough: 0.1 },
-    { name: 'tail', color: '#a80a12', metal: 0, rough: 0.12 },
+    { name: 'paint', color: '#18a39b', rough: 0.25 },
+    { name: 'head', color: '#fff8e6', rough: 0.1 },
+    { name: 'tail', color: '#a80a12', rough: 0.12 },
   ],
   about: { title: 'Beach cruiser', author: 'Made for Revere Street Drive', license: 'Same as the game' },
 });
-const total = parts.map((p) => [p.name, p.shape.faces.length]);
-console.log(`${(made.bytes / 1024).toFixed(0)} kB,`, total.reduce((s, [, n]) => s + n, 0), 'triangles');
-console.log(total.map(([n, c]) => `${n} ${c}`).join(', '));
+const triangles = parts.reduce((n, p) => n + p.shape.faces.length, 0);
+console.log(`${FILE}: ${(bytes / 1024).toFixed(0)} kB, ${triangles} triangles`);

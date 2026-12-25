@@ -1,11 +1,14 @@
 /** Balloon tires on chrome rims, 36 crossed spokes, and hubs. Built around the X axis, axle at the origin. */
 import { TIRE_CORE } from './plan.mjs';
-import { facing, join, lathe, nut, plate, rounded, tube, v } from './shapes.mjs';
+import { facing, join, lathe, nut, plate, rounded, tube, v, X } from './shapes.mjs';
 
-const X = v(1, 0, 0);
 const ORIGIN = v(0, 0, 0);
-const turned = (profile, options) => lathe(profile, options).move(facing(ORIGIN, X));
+
+/** A turned part around X instead of Y. */
+export const turned = (profile, options) => lathe(profile, options).move(facing(ORIGIN, X));
 const both = (half) => [...half.map(([x, r]) => [-x, r]).reverse(), ...half];
+
+/** A point at an angle around the axle, from straight up toward the back. */
 const polar = (x, r, deg) => v(x, Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r);
 
 /** A round tire with three ribs of tread and pale walls. */
@@ -18,7 +21,7 @@ function tire() {
   const profile = both(half);
   const wall = 5;
   return turned(profile, {
-    sides: 60,
+    sides: 58,
     crease: 38,
     finish: (_, i) => (i < wall || i >= profile.length - 1 - wall ? 'wall' : 'rubber'),
   }).tint((p) => {
@@ -50,8 +53,8 @@ function spokes(flange) {
       const way = end.clone().sub(hub).normalize();
       const nipple = end.clone().addScaledVector(way, -0.0125);
       out.push(
-        tube([hub, nipple], { r: 0.00115, sides: 4, finish: 'steel', ends: 'open', fade: 0 }),
-        tube([nipple, end], { r: 0.002, sides: 4, finish: 'steel', ends: 'open' })
+        tube([hub, nipple], { r: 0.00115, sides: 4, finish: 'spoke', ends: 'open', fade: 0 }),
+        tube([nipple, end], { r: 0.002, sides: 4, finish: 'spoke', ends: 'open' })
       );
     }
   return join(out);
@@ -73,7 +76,9 @@ function reflector() {
 }
 
 const axle = (half) => tube([v(-half, 0, 0), v(half, 0, 0)], { r: 0.0047, sides: 8, finish: 'steel' });
-const nuts = (x) => [
+
+/** Nuts and washers at both ends of an axle. */
+export const nuts = (x) => [
   nut(v(x, 0, 0), X, { across: 0.0155, high: 0.0085 }),
   nut(v(-x, 0, 0), v(-1, 0, 0), { across: 0.0155, high: 0.0085 }),
   ...[1, -1].map((s) => lathe([[0, 0.0098], [0.0018, 0.0098], [0.0018, 0.004]], { sides: 14, finish: 'steel' }).move(facing(v(s * (x - 0.0018), 0, 0), v(s, 0, 0)))),
@@ -85,8 +90,8 @@ const wheel = (hub, half, flange) => [join(tire(), rim(), valve(), reflector(), 
 /** The front hub has a drum brake inside its left end. */
 export function frontWheel() {
   const hub = [
-    [-0.0415, 0.0428], [-0.0415, 0.0462], [-0.0395, 0.0478], [-0.0262, 0.0478], [-0.0236, 0.0492], [-0.0212, 0.0492], [-0.0206, 0.0452],
-    [-0.0182, 0.031], [-0.0105, 0.0182], [0, 0.0148], [0.0165, 0.0148], [0.0252, 0.0182], [0.0282, 0.0226], [0.0288, 0.0318], [0.0312, 0.0318], [0.0318, 0.0226], [0.0356, 0.0172], [0.043, 0.0138], [0.0432, 0.0055],
+    [-0.0415, 0.0428], [-0.0415, 0.0466], [-0.0395, 0.0478], [-0.0262, 0.0478], [-0.0236, 0.0492], [-0.0212, 0.0492], [-0.0202, 0.044],
+    [-0.0182, 0.031], [-0.0105, 0.0182], [0.002, 0.0148], [0.0165, 0.0148], [0.0275, 0.0212], [0.0285, 0.0318], [0.0315, 0.0318], [0.0322, 0.0212], [0.043, 0.0138], [0.0432, 0.0055],
   ];
   const flange = [{ x: -0.0224, r: 0.0466 }, { x: 0.03, r: 0.0285 }];
   return wheel(turned(hub, { sides: 20, finish: 'steel', crease: 34 }), 0.0625, flange);
@@ -101,7 +106,3 @@ export function rearWheel() {
   const flange = [{ x: -0.0302, r: 0.0306 }, { x: 0.0292, r: 0.0306 }];
   return wheel(turned(hub, { sides: 20, finish: 'chrome', crease: 34 }), 0.0735, flange);
 }
-
-export { nuts, turned, polar };
-// DEBUG
-export const PARTS = { tire, rim, valve, reflector, spokes: () => spokes([{ x: -0.03, r: 0.03 }, { x: 0.03, r: 0.03 }]), frontWheel, rearWheel };

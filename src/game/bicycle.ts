@@ -56,6 +56,29 @@ export function roadShade(frontZ: number, rearZ: number): THREE.BufferGeometry {
   return geometry;
 }
 
+let bold: THREE.MeshDepthMaterial | null = null;
+
+/**
+ * Draws a bicycle for the sun's shadow. One dot of that shadow covers about 8 cm of road, more than any tube is
+ * thick, so everything is drawn 3 cm fatter, and set back a little to keep it from shading itself. Spokes, which
+ * would run together into a disc, are left out; the model marks them with see-through vertex colors.
+ */
+export function boldShadow(): THREE.MeshDepthMaterial {
+  if (bold) return bold;
+  bold = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  bold.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 color;')
+      .replace('#include <begin_vertex>', 'vec3 transformed = position + normal * 0.03;')
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        gl_Position = color.a < 0.5 ? vec4( 2.0, 2.0, 2.0, 1.0 ) : projectionMatrix * ( mvPosition - vec4( 0.0, 0.0, 0.08, 0.0 ) );`
+      );
+  };
+  return bold;
+}
+
 /** A rider's legs: they push while asked to, and rest with the pedals level while the bicycle rolls. */
 export class Legs {
   /** How far the cranks have turned, in radians. Level at every half turn. */

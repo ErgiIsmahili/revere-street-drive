@@ -1,8 +1,7 @@
 /** Mudguards: pressed steel with a raised, striped ridge, rolled edges and round ends, held by thin rods. */
 import { FENDER } from './plan.mjs';
-import { join, rivet, sweep, tube, v, wheelArc } from './shapes.mjs';
+import { join, rivet, sweep, tube, v, wheelArc, X } from './shapes.mjs';
 
-const X = v(1, 0, 0);
 const HALF = 0.0352;
 /** Length of the round ends. */
 const ROUND = 0.032;
@@ -32,7 +31,7 @@ export function fender({ middle, from, to, flare = 0 }) {
     return PROFILE.map(([out, b]) => [out * (0.35 + 0.65 * wide), b * wide]);
   };
   const stripe = (s, j) => (j === RIDGE && s * length > 0.05 && (1 - s) * length > 0.05 ? 'cream' : 'paint');
-  return sweep(path, profile, { finish: stripe, up: v(0, Math.cos((from * Math.PI) / 180), Math.sin((from * Math.PI) / 180)), crease: 60, tolerance: 0.0005, keep: [0.05 / length, 1 - 0.05 / length] });
+  return sweep(path, profile, { finish: stripe, up: v(0, Math.cos((from * Math.PI) / 180), Math.sin((from * Math.PI) / 180)), crease: 60, tolerance: 0.0006, keep: [0.05 / length, 1 - 0.05 / length] });
 }
 
 /** Rods on both sides from beside the axle to the fender's edge, with a clip at the end. */

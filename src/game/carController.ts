@@ -498,7 +498,7 @@ export class CarController {
       map: createRadialGradientTexture('rgba(0,0,0,0.86)', 'rgba(0,0,0,0.48)', 'rgba(0,0,0,0)'),
       transparent: true,
       depthWrite: false,
-      vertexColors: d.isBicycle,
+      vertexColors: Boolean(d.isBicycle),
       toneMapped: false, // tone mapping grays the picture's white border into a visible rectangle
     });
     const contactShadow = new THREE.Mesh(
@@ -1235,7 +1235,7 @@ export class CarController {
     }
     const nightTail = this.nightLevel > 0.3 ? this.nightLevel * 2.4 : 0;
     this.carTailLight.intensity = this.isBicycle()
-      ? nightTail * 0.08
+      ? nightTail * 0.05
       : braking
       ? 5.8
       : nightTail;

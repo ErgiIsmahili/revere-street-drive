@@ -1,8 +1,7 @@
 /** A leather saddle stretched over a steel frame, riding on two coil springs. */
 import { SADDLE, bothSides, onSeat } from './plan.mjs';
-import { Shape, bent, coil, curve, facing, join, lathe, nut, rivet, tube, v } from './shapes.mjs';
+import { bent, coil, curve, facing, join, lathe, mix, nut, rivet, Shape, tube, v } from './shapes.mjs';
 
-const mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => t * t * (3 - 2 * t);
 const step = (from, to, x) => ease(Math.min(1, Math.max(0, (x - from) / (to - from))));
 
@@ -128,7 +127,7 @@ function chassis() {
   // The bow under the back of the leather, from spring to spring
   const bow = tube(curve([v(-0.092, -0.0265, 0.026), v(-0.0555, -0.0258, 0.0455), v(0, -0.0235, 0.0575), v(0.0555, -0.0258, 0.0455), v(0.092, -0.0265, 0.026)], false, 40), { r: [0.0024, 0.0085], sides: 8, finish: 'chrome', ends: 'round' });
   const clamp = join(
-    lathe([[-0.0255, 0.0098], [-0.0245, 0.0125], [-0.0135, 0.0125], [-0.0125, 0.0165], [0.0125, 0.0165], [0.0135, 0.0125], [0.0245, 0.0125], [0.0255, 0.0098], [0.0255, 0]], { sides: 16, finish: 'chrome' }).move(facing(v(0, 0, 0), v(1, 0, 0))),
+    lathe([[-0.0255, 0.0125], [-0.013, 0.0125], [-0.013, 0.0165], [0.013, 0.0165], [0.013, 0.0125], [0.0255, 0.0125], [0.0255, 0]], { sides: 14, finish: 'chrome' }).move(facing(v(0, 0, 0), v(1, 0, 0))),
     nut(v(0.0255, 0, 0), v(1, 0, 0), { across: 0.013, high: 0.0065, dome: 0.002 }),
     nut(v(-0.0255, 0, 0), v(-1, 0, 0), { across: 0.013, high: 0.0065, dome: 0.002 })
   ).move(facing(v(0, railY - 0.0006, post.z + 0.001), v(0, 1, 0)));
@@ -139,5 +138,3 @@ function chassis() {
 export function saddle() {
   return join(leather(), ...rivets(), ...chassis()).shift(SADDLE.x, SADDLE.y, SADDLE.z);
 }
-// DEBUG
-export const PARTS = { leather, rivets, chassis };
