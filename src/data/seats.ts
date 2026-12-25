@@ -37,8 +37,11 @@ export interface CarSeats {
    * the chase camera only sees the front seats up to about 1.17 m through the rear window. Leave it out for an open car.
    */
   roof?: readonly (readonly [z: number, y: number])[];
-  /** The middle of the steering wheel, how many degrees its top leans away from the driver, and its size to the middle of the rim. */
-  wheel: { at: Point; lean: number; radius: number };
+  /**
+   * The middle of the steering wheel, how many degrees its top leans away from the driver, and its size to the
+   * middle of the rim. `inModel` is the size it has in the model, if that is too large for a real one.
+   */
+  wheel: { at: Point; lean: number; radius: number; inModel?: number };
   /** The gas, under the ball of the right foot, as far ahead as there is room. Shorter legs stop before it. */
   gas: Point;
   cabin?: Cabin;
@@ -55,30 +58,21 @@ export interface BikeSeats {
   pillionPeg?: Point;
 }
 
+const CAMRY: CarSeats = {
+  seats: [[-0.37, 0.455, -0.05], [0.37, 0.455, -0.05], [-0.37, 0.5, 0.85], [0, 0.51, 0.84], [0.37, 0.5, 0.85]],
+  lean: [22, 25],
+  roof: [[0.4, 1.275], [0.8, 1.345], [1.33, 1.32]],
+  wheel: { at: [-0.37, 0.82, -0.43], lean: 23, radius: 0.18 },
+  gas: [-0.27, 0.32, -0.95],
+  cabin: {
+    floor: 0.215, front: -1.0, dash: -0.64, rear: 1.3, dashTop: 0.965, sill: 0.955, rearWindow: 1.87,
+    sides: [[-1.02, 0.72], [-0.5, 0.735], [0.2, 0.74], [0.9, 0.73], [1.3, 0.68]],
+  },
+};
+
 export const CAR_SEATS: Partial<Record<CarModelId, CarSeats>> = {
-  camry: {
-    seats: [[-0.37, 0.455, -0.05], [0.37, 0.455, -0.05], [-0.37, 0.5, 0.85], [0, 0.51, 0.84], [0.37, 0.5, 0.85]],
-    lean: [22, 25],
-    roof: [[0.4, 1.275], [0.8, 1.345], [1.33, 1.32]],
-    wheel: { at: [-0.37, 0.82, -0.43], lean: 23, radius: 0.18 },
-    gas: [-0.27, 0.32, -0.95],
-    cabin: {
-      floor: 0.215, front: -1.0, dash: -0.64, rear: 1.3, dashTop: 0.965, sill: 0.955, rearWindow: 1.87,
-      sides: [[-1.02, 0.72], [-0.5, 0.735], [0.2, 0.74], [0.9, 0.73], [1.3, 0.68]],
-    },
-  },
-  cruiser: {
-    seats: [[-0.38, 0.455, -0.08], [0.38, 0.455, -0.08], [-0.38, 0.48, 0.74], [0, 0.49, 0.73], [0.38, 0.48, 0.74]],
-    lean: [22, 25],
-    roof: [[0.5, 1.275], [0.75, 1.31], [1.05, 1.24]],
-    wheel: { at: [-0.38, 0.82, -0.46], lean: 23, radius: 0.185 },
-    gas: [-0.28, 0.36, -0.97],
-    cabin: {
-      floor: 0.3, front: -1.02, dash: -0.66, rear: 1.22, dashTop: 0.95, sill: 0.9, rearWindow: 1.7,
-      sides: [[-1.05, 0.77], [0.2, 0.78], [1.25, 0.75]],
-      shelf: [1.2, 1.7, 0.95, 0.96],
-    },
-  },
+  camry: CAMRY,
+  cruiser: CAMRY,
   amggt: {
     seats: [[-0.37, 0.375, 0.4], [0.37, 0.375, 0.4]],
     lean: [23, 23],
@@ -110,10 +104,11 @@ export const CAR_SEATS: Partial<Record<CarModelId, CarSeats>> = {
     gas: [-0.26, 0.33, -0.84],
   },
   aventador: {
-    seats: [[-0.465, 0.345, -0.03], [0.465, 0.345, -0.03]],
+    // Ahead of the backrests: the steering wheel is far away, and further back nobody would show in the window
+    seats: [[-0.465, 0.345, -0.13], [0.465, 0.345, -0.13]],
     lean: [25, 25],
     roof: [[-0.4, 1.09], [-0.2, 1.105], [0.1, 1.118], [0.4, 1.108], [0.7, 1.08]],
-    wheel: { at: [-0.4, 0.738, -0.6], lean: 6, radius: 0.208 },
+    wheel: { at: [-0.4, 0.738, -0.6], lean: 6, radius: 0.18, inModel: 0.208 },
     gas: [-0.36, 0.28, -1.15],
   },
   ferrari458: {

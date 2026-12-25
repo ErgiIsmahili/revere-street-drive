@@ -4,6 +4,7 @@ import { LoadedGLB, assetManager } from './assetManager';
 import { freeSteeringWheel, furnish, lineCabin, takeParts, windowGlass } from './carInterior';
 import type { CarModelId } from './carModels';
 import { isPhoneMode } from './phoneMode';
+import { putInUniform, type Siren } from './policeCar';
 
 /**
  * The garage's detailed cars. Each is one file that is only downloaded when the player goes for that car,
@@ -37,14 +38,17 @@ const FILES: Partial<Record<CarModelId, GarageFile>> = {
   mclarenp1: { key: 'garage_mclaren', url: './models/garage/mclaren.glb', bytes: 1_220_000, standard: true },
   aventador: { key: 'garage_lambo', url: './models/garage/lambo.glb', bytes: 2_500_000, standard: true },
   camry: { key: 'garage_camry', url: './models/garage/camry.glb', bytes: 1_330_000, standard: true },
+  cruiser: { key: 'garage_cruiser', url: './models/garage/camry.glb', bytes: 1_330_000, standard: true },
   ferrari458: { key: 'ferrari', url: './models/ferrari.glb', bytes: 1_680_000, picture: './models/ferrari_ao.png' },
   motorcycle: { key: 'motorcycle', url: './models/motorcycle.glb', bytes: 2_350_000 },
   bicycle: { key: 'bicycle', url: './models/bicycle.glb', bytes: 2_030_000 },
 };
 
+const CAMRY_PANES: readonly Point[] = [[0, 1.15, -0.73], [0, 1.21, 1.65], [0.72, 1.12, -0.28], [0.71, 1.15, 0.64], [0.7, 1.13, 1.09]];
 /** Windows that came as black paint: the middle of each pane, found on the other side of the car as well. */
 const PANES: Partial<Record<CarModelId, readonly Point[]>> = {
-  camry: [[0, 1.15, -0.73], [0, 1.21, 1.65], [0.72, 1.12, -0.28], [0.71, 1.15, 0.64], [0.7, 1.13, 1.09]],
+  camry: CAMRY_PANES,
+  cruiser: CAMRY_PANES,
   amggt: [[0, 1.04, -0.22], [0, 1.25, 0.51], [0, 1.13, 1.34], [0.7, 1.05, 0.34], [0.7, 1.05, 0.99]],
   mclarenp1: [[0, 0.9, -0.83], [0.6, 0.87, -0.18]],
 };
@@ -63,6 +67,7 @@ function fitOut(id: CarModelId, { scene }: LoadedGLB): void {
     // Its ceiling has a second one 10 cm lower, too low for anyone's head
     for (const ceiling of takeParts(scene, 'matte_int', [[0, 0.89, -0.23]])) ceiling.removeFromParent();
   }
+  if (id === 'cruiser') putInUniform(scene);
   if (car.cabin) scene.add(furnish(car));
   else if (id === 'ferrari458') {
     const { scale, back } = FERRARI_SIZE;
@@ -134,6 +139,8 @@ export interface GarageCarBody {
   pedals: THREE.Object3D[];
   tail: THREE.MeshStandardMaterial;
   head: THREE.MeshStandardMaterial;
+  /** The light bar of the police cruiser. See flashSiren(). */
+  siren: Siren | null;
 }
 
 /** Puts a standard car together: the player's paint, working lights, and wheels that steer and roll. */
@@ -169,6 +176,7 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     side: THREE.DoubleSide,
   });
   const ours: Record<string, THREE.Material> = { paint, glass, lens, tail, head };
+  let siren: Siren | null = null;
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -177,8 +185,13 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     const name = from.name;
     mesh.receiveShadow = true;
     // Seats, glass and lamps are inside or on the shell, which already throws the car's shadow
-    mesh.castShadow = !/_int$|^(glass|lens|tail|head)$/.test(name);
-    if (name === 'paint' && cabin) lineCabin(paint, mesh, root, cabin);
+    mesh.castShadow = !/_int$|^(glass|lens|tail|head|decal)$/.test(name);
+    if (cabin && /^paint/.test(name)) lineCabin(name === 'paint' ? paint : (from as THREE.MeshPhysicalMaterial), mesh, root, cabin);
+    if (/^siren_/.test(name)) {
+      // Each car flashes by itself
+      const lamp = (mesh.material = from.clone());
+      siren = { ...siren, [name.slice(6)]: lamp } as Siren;
+    }
     if (ours[name]) mesh.material = ours[name];
     else if (from.isMeshStandardMaterial) from.envMapIntensity = name === 'cabin_int' ? 0.5 : 1.8;
   });
@@ -218,5 +231,6 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     pedals: [...part('pedal_l'), ...part('pedal_r')],
     tail,
     head,
+    siren,
   };
 }

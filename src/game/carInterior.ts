@@ -211,9 +211,11 @@ function doorsAndFloor(shapes: Shapes, cabin: Cabin, elbow: number): void {
 
 function shelfAndWall(shapes: Shapes, cabin: Cabin): void {
   const { rear, floor, shelf } = cabin;
-  const x = sideAt(cabin, rear) + 0.04;
+  const x = sideAt(cabin, rear) + 0.02;
   const top = shelf ? shelf[2] : cabin.sill + 0.12;
-  shapes.skin([[v(-x, floor, rear), v(x, floor, rear)], [v(-x, top, rear), v(x, top, rear)]], CARPET);
+  // Narrower toward the top, as every car is
+  const wall = [[x, floor], [x, cabin.sill], [x - Math.max(0, top - cabin.sill) * 1.3, top]] as const;
+  shapes.skin(wall.map(([w, y]) => [v(-w, y, rear), v(w, y, rear)]), CARPET);
   if (!shelf) return;
   const [from, to, y0, y1] = shelf;
   shapes.skin([[v(-x, y0, from), v(x, y0, from)], [v(-x * 0.92, y1, to), v(x * 0.92, y1, to)]], CARPET);
@@ -348,7 +350,9 @@ export function freeSteeringWheel(root: THREE.Object3D, wheel: CarSeats['wheel']
   root.updateMatrixWorld(true);
   const intoCar = root.matrixWorld.clone().invert();
   const own = root.getObjectByName(STEERING_WHEEL);
+  const size = wheel.inModel ?? wheel.radius;
   node.name = STEERING_WHEEL;
+  node.scale.setScalar(wheel.radius / size);
   if (own) {
     // A part by itself already, but its axes can point anywhere
     own.name = 'steering_wheel_rim';
@@ -369,7 +373,7 @@ export function freeSteeringWheel(root: THREE.Object3D, wheel: CarSeats['wheel']
     const near = new Uint8Array(at.count);
     for (let i = 0; i < at.count; i++) {
       p.fromBufferAttribute(at, i).applyMatrix4(place);
-      if (p.z > -0.075 && p.z < 0.06 && Math.hypot(p.x, p.y) < wheel.radius + 0.032) near[i] = 1;
+      if (p.z > -0.075 && p.z < 0.06 && Math.hypot(p.x, p.y) < size + 0.032) near[i] = 1;
     }
     const mine = takeTriangles(mesh, (a, b, c) => near[a] + near[b] + near[c] === 3);
     if (!mine) continue;
@@ -438,11 +442,13 @@ export function takeParts(root: THREE.Object3D, material: string, middles: reado
     const wanted = new Set<number>();
     for (const [x, y, z] of middles) {
       for (const side of x === 0 ? [1] : [1, -1]) {
+        // The nearest one, and the largest of those that share a middle
         let best: number | null = null;
-        let most = 0;
+        let [near, most] = [0.045, 0];
         for (const [id, { box, points }] of boxes) {
           box.getCenter(p);
-          if (points > most && Math.hypot(p.x - x * side, p.y - y, p.z - z) < 0.045) [best, most] = [id, points];
+          const off = Math.hypot(p.x - x * side, p.y - y, p.z - z);
+          if (off < near - 0.008 || (off < near + 0.008 && points > most)) [best, near, most] = [id, off, points];
         }
         if (best !== null) wanted.add(best);
       }
@@ -504,26 +510,32 @@ export function windowGlass(): THREE.MeshStandardMaterial {
   return glass;
 }
 
-/** Paint is only on the outside: what faces into the cabin is dark trim. */
+/**
+ * Paint is only on the outside: what faces into the cabin is dark trim. Paint that faces up only counts between
+ * the dashboard and the last seats, since the hood and the trunk lid face up too, right next to the glass.
+ */
 export function lineCabin(paint: THREE.MeshPhysicalMaterial, painted: THREE.Object3D, root: THREE.Object3D, cabin: Cabin): void {
   root.updateMatrixWorld(true);
   const toCar = { value: root.matrixWorld.clone().invert().multiply(painted.matrixWorld) };
   const wide = Math.max(...cabin.sides.map(([, x]) => x)) + 0.07;
   const inside = { value: new THREE.Vector4(cabin.front, cabin.rearWindow ?? cabin.rear, wide, cabin.sill + 0.28) };
+  const seats = { value: new THREE.Vector2(cabin.dash, cabin.rear + 0.1) };
   paint.onBeforeCompile = (shader) => {
     shader.uniforms.toCar = toCar;
     shader.uniforms.inside = inside;
+    shader.uniforms.seats = seats;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform mat4 toCar;\nvarying vec3 vCar;\nvarying vec3 vCarNormal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = ( toCar * vec4( position, 1.0 ) ).xyz;\nvCarNormal = normalize( mat3( toCar ) * normal );');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec4 inside;\nvarying vec3 vCar;\nvarying vec3 vCarNormal;')
+      .replace('#include <common>', '#include <common>\nuniform vec4 inside;\nuniform vec2 seats;\nvarying vec3 vCar;\nvarying vec3 vCarNormal;')
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         vec3 middle = normalize( vec3( - vCar.x, inside.w - vCar.y, 0.0 ) );
-        float lined = step( inside.x, vCar.z ) * step( vCar.z, inside.y ) * step( abs( vCar.x ), inside.z )
-          * step( 0.12, dot( normalize( vCarNormal ) * ( gl_FrontFacing ? 1.0 : - 1.0 ), middle ) );
+        vec3 faces = normalize( vCarNormal ) * ( gl_FrontFacing ? 1.0 : - 1.0 );
+        float lined = step( inside.x, vCar.z ) * step( vCar.z, inside.y ) * step( abs( vCar.x ), inside.z ) * step( 0.12, dot( faces, middle ) )
+          * max( step( faces.y, 0.35 ), step( seats.x, vCar.z ) * step( vCar.z, seats.y ) );
         diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.016 ), lined );`
       )
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - lined;\nroughnessFactor = mix( roughnessFactor, 0.9, lined );')
