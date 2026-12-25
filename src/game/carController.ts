@@ -30,7 +30,7 @@ interface CarSpec {
 }
 
 /** The car a new player starts in. */
-export const DEFAULT_CAR: CarModelId = 'ferrari458';
+export const DEFAULT_CAR: CarModelId = 'camry';
 
 const CAR_SPECS: Record<CarModelId, CarSpec> = {
   ferrari458: {
@@ -215,7 +215,8 @@ export class CarController {
   private paintMat: THREE.MeshPhysicalMaterial | null = null;
   private frontWheelPivots: THREE.Group[] = [];
   private wheelMeshes: THREE.Object3D[] = [];
-  private pedalCrank: THREE.Group | null = null;
+  private pedalCrank: THREE.Object3D | null = null;
+  private pedals: THREE.Object3D[] = [];
   private riderLeftLeg: THREE.Group | null = null;
   private riderRightLeg: THREE.Group | null = null;
   private pedalPhase = 0;
@@ -245,6 +246,39 @@ export class CarController {
 
   public navArrow = new THREE.Group();
 
+  /**
+   * Where people sit: moves with the body, in meters, nose toward -Z, tires on y = 0. Stays when the model
+   * is swapped, so whoever is in it has to hear about that through onBody().
+   */
+  public readonly cabin = new THREE.Group();
+  /** The model on screen. Look in it for parts by name. */
+  public body: THREE.Object3D = new THREE.Group();
+  private readonly bodyEars: (() => void)[] = [];
+
+  /** Calls `hear` each time a different model is on screen: a new vehicle, or the real one in place of its stand-in. */
+  public onBody(hear: () => void): void {
+    this.bodyEars.push(hear);
+  }
+
+  private showBody(body: THREE.Object3D): void {
+    this.body = body;
+    for (const hear of this.bodyEars) hear();
+  }
+
+  /** How far a bicycle's cranks have turned, in radians. */
+  public get pedal(): number {
+    return this.pedalPhase;
+  }
+
+  public get isBraking(): boolean {
+    return this.brakeSmoothed > 0.25;
+  }
+
+  /** A car found on the street, which looks like this one of the traffic. */
+  public get streetModel(): NpcCarSpec | null {
+    return this.streetCar;
+  }
+
   public isTwoWheeler(): boolean {
     return Boolean(CAR_SPECS[this.modelId].body.isTwoWheeler);
   }
@@ -255,6 +289,8 @@ export class CarController {
 
   constructor(scene: THREE.Scene, startCar: CarModelId = DEFAULT_CAR) {
     this.group.add(this.bodyPivot);
+    this.cabin.position.y = 0.16; // the road surface sits this far above the car's own zero
+    this.bodyPivot.add(this.cabin);
 
     // Real forward automotive LED SpotLight casting crisp headlight beams onto Revere streets & buildings at Night!
     this.carHeadLight = new THREE.SpotLight(0xfff1d6, 0, 58, Math.PI * 0.28, 0.72, 1.45);
@@ -301,9 +337,9 @@ export class CarController {
     return this.modelReadyPromise;
   }
 
-  /** False for bikes and cars found on the street, whose colors are part of their model. */
+  /** False for cars found on the street, and bikes whose colors are part of their model. */
   public canPaint(): boolean {
-    return !this.isTwoWheeler() && !this.streetCar;
+    return !this.streetCar && (!this.isTwoWheeler() || isStandardGarageCar(this.modelId));
   }
 
   /** Whether this is a car taken off the street rather than one from the garage. */
@@ -415,14 +451,15 @@ export class CarController {
     const L = d.length;
     const W = d.width;
 
-    while (this.bodyPivot.children.length > 0) {
-      const old = this.bodyPivot.children[0];
+    for (const old of [...this.bodyPivot.children]) {
+      if (old === this.cabin) continue;
       disposeObjectTree(old);
       this.bodyPivot.remove(old);
     }
     this.frontWheelPivots = [];
     this.wheelMeshes = [];
     this.pedalCrank = null;
+    this.pedals = [];
     this.riderLeftLeg = null;
     this.riderRightLeg = null;
     this.headlightBeams = [];
@@ -514,6 +551,7 @@ export class CarController {
           },
           spec.plate
         );
+    if (!ready) this.showBody(fallbackHolder);
     this.pedalCrank = built.pedalCrank ?? null;
     this.riderLeftLeg = built.riderLeftLeg ?? null;
     this.riderRightLeg = built.riderRightLeg ?? null;
@@ -526,6 +564,7 @@ export class CarController {
       this.bodyPivot.remove(fallbackHolder);
       fallbackHolder.traverse((obj) => (obj as THREE.Mesh).geometry?.dispose());
       this.bodyPivot.add(body);
+      this.showBody(body);
     };
 
     const showGarageCar = (asset: NonNullable<typeof ready>): void => {
@@ -534,6 +573,8 @@ export class CarController {
       replaceStandIn(car.root);
       this.frontWheelPivots = car.frontPivots;
       this.wheelMeshes = car.wheels;
+      this.pedalCrank = car.crank;
+      this.pedals = car.pedals;
       this.glbBrakeMat = car.tail;
       this.glbHeadlightMat = car.head;
       this.setHeadlightsIntensity(this.nightLevel);
@@ -1185,6 +1226,7 @@ export class CarController {
     if (this.pedalCrank) {
       this.pedalPhase += wheelSpin * 0.72;
       this.pedalCrank.rotation.x = -this.pedalPhase;
+      for (const pedal of this.pedals) pedal.rotation.x = this.pedalPhase;
       if (this.riderLeftLeg && this.riderRightLeg) {
         this.riderLeftLeg.rotation.x = Math.sin(this.pedalPhase) * 0.34;
         this.riderRightLeg.rotation.x = -Math.sin(this.pedalPhase) * 0.34;

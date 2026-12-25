@@ -11,6 +11,12 @@ import { isPhoneMode } from './phoneMode';
  * Files in models/garage are all laid out the same way: real size in meters, nose toward -Z, tires on
  * y = 0, a `body` node and `wheel_fl/fr/rl/rr` nodes, and the materials `paint`, `glass`, `lens`, `tail`
  * and `head`. A new car that follows this needs no code of its own.
+ *
+ * Two-wheelers have `wheel_f` and `wheel_r`, with the front one inside a `steer` node together with the fork
+ * and the bars. The `steer` node sits on the steering axis, which is its own Y. Bicycles add `crank`, with
+ * `pedal_l` and `pedal_r` inside, all turning around X. Empty nodes say where a rider touches the vehicle:
+ * `seat_0`, `seat_1` for a passenger, `grip_l`, `grip_r` (inside `steer`), and `foot_l`, `foot_r`, which on
+ * a bicycle are inside the pedals.
  */
 interface GarageFile {
   key: string;
@@ -89,6 +95,9 @@ export interface GarageCarBody {
   root: THREE.Group;
   frontPivots: THREE.Group[];
   wheels: THREE.Object3D[];
+  /** Bicycles: turns with the pedaling, and the pedals in it stay level. */
+  crank: THREE.Object3D | null;
+  pedals: THREE.Object3D[];
   tail: THREE.MeshStandardMaterial;
   head: THREE.MeshStandardMaterial;
 }
@@ -163,5 +172,25 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     }
     wheels.push(wheel);
   }
-  return { root, frontPivots, wheels, tail, head };
+  const steer = root.getObjectByName('steer');
+  if (steer) {
+    const turn = new THREE.Group();
+    turn.add(...steer.children);
+    steer.add(turn);
+    frontPivots.push(turn);
+  }
+  const part = (name: string): THREE.Object3D[] => {
+    const found = root.getObjectByName(name);
+    return found ? [found] : [];
+  };
+  wheels.push(...part('wheel_f'), ...part('wheel_r'));
+  return {
+    root,
+    frontPivots,
+    wheels,
+    crank: root.getObjectByName('crank') ?? null,
+    pedals: [...part('pedal_l'), ...part('pedal_r')],
+    tail,
+    head,
+  };
 }

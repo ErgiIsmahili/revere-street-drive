@@ -530,6 +530,8 @@ export class RiggedHumanActor {
   public ballBounced = false;
   /** How far a jump has lifted this person off the floor, in meters. The feet are only planted near 0. */
   public heightOffFloor = 0;
+  /** What update() was last told, so that other players can be shown the same. */
+  public lastPose: RiggedHumanPoseInput = { dt: 0, anim: 'idle' };
 
   private variant: HumanVariant;
   private targetHeight: number;
@@ -1231,6 +1233,7 @@ export class RiggedHumanActor {
   }
 
   public update(input: RiggedHumanPoseInput): void {
+    this.lastPose = input;
     if (!this.ready || !this.mixer) return;
 
     // 1. Cross-fade motion-capture locomotion state

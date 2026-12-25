@@ -16,7 +16,7 @@ import {
 } from './game/cityBuilder';
 import { CarController, CarModelId, DriveInputs } from './game/carController';
 import { CAR_BODIES } from './game/carModels';
-import { mountGarageMenu, savedCar } from './game/garageMenu';
+import { mountGarageMenu } from './game/garageMenu';
 import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
 import { NpcSystem } from './game/npcs';
@@ -45,6 +45,17 @@ import { readBest, saveChoice } from './game/savedChoice';
 import { breathe, markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
+import { type Feature, type Focus, type GameContext, MapDots } from './game/context';
+import { ProfileStore } from './game/profile';
+import { Phone } from './game/phone';
+import { mountIntro } from './game/intro';
+import { mountOtherPlayers } from './game/otherPlayers';
+import { mountRiders } from './game/riders';
+import { mountShop } from './game/shop';
+import { mountMidnightRide } from './game/midnightRide';
+import { mountPark } from './game/park';
+import { mountTutorial } from './game/tutorial';
+import { mountRoom } from './net/room';
 
 type GameMode = 'roam' | 'run';
 
@@ -363,8 +374,10 @@ async function bootstrap(): Promise<void> {
   scene.add(sunLight.target);
 
   const compactTextures = isTouchDevice || currentQuality === 'low';
-  // Where the loading film lands, so its last picture turns into the game. Both show the same view.
-  const startStop = START_SPOT;
+  // Tests start from scratch with the starting car, unless they ask for the player's save with &save=1
+  const profile = new ProfileStore(bench.enabled && !new URLSearchParams(window.location.search).has('save'));
+  // New players start where the loading film lands, so its last picture turns into the game. Others carry on where they were.
+  const startStop = profile.me.spot ?? START_SPOT;
   const world: CityWorld = await buildRevereWorld(renderer, setProgress, compactTextures, {
     x: startStop.x,
     z: startStop.z,
@@ -377,7 +390,7 @@ async function bootstrap(): Promise<void> {
   packShapes(world.group);
   await breathe();
 
-  const car = new CarController(scene, savedCar());
+  const car = new CarController(scene, profile.me.vehicle.car);
   car.teleport(startStop.x, startStop.z, startStop.heading);
   world.update(0, 0, startStop.x, startStop.z);
 
@@ -397,6 +410,8 @@ async function bootstrap(): Promise<void> {
     audio,
     world.constrainWalkPosition
   );
+  player.setLook(profile.me.look);
+  profile.on(({ profile: { look }, changed }) => changed.has('look') && player.setLook(look));
   const tennis = new TennisEngine(scene, world.tennisCourts, player, audio);
 
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
@@ -598,6 +613,15 @@ async function bootstrap(): Promise<void> {
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-weather') === mode));
   };
 
+  const skyEars: ((sky: { time: TimeOfDay; weather: WeatherMode }) => void)[] = [];
+  /** The player chose another time of day or weather, which everyone in the room gets too. */
+  const pickSky = ({ time, weather: w }: { time?: TimeOfDay; weather?: WeatherMode }) => {
+    if (time) timeOfDay = time;
+    if (w) applyWeather(w);
+    else applyAtmosphere(timeOfDay);
+    for (const hear of skyEars) hear({ time: timeOfDay, weather: currentWeather });
+  };
+
   const bloomToggleEl = document.getElementById('toggle-bloom') as HTMLInputElement;
 
   const applyQuality = (level: QualityLevel, persist = true) => {
@@ -719,8 +743,13 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const jumpEars: (() => void)[] = [];
+  /** Why the Jump list and the race cannot be used right now, or null when they can. */
+  let noJump: string | null = null;
+
   /** Moves the player to the driver's seat somewhere else, off the train or a court if need be. */
   const jumpTo = (stop: { x: number; z: number; heading: number }) => {
+    for (const hear of jumpEars) hear();
     if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
     if (player.active) {
       player.enterCar();
@@ -736,6 +765,7 @@ async function bootstrap(): Promise<void> {
     gps.again();
   };
 
+  const dots = new MapDots();
   const gps = mountGps({
     scene,
     car,
@@ -750,6 +780,7 @@ async function bootstrap(): Promise<void> {
     onSetOff: () => {
       if (gameMode === 'run') setGameMode('roam');
     },
+    dots: () => dots.list(),
   });
 
   const setGameMode = (mode: GameMode) => {
@@ -921,6 +952,10 @@ async function bootstrap(): Promise<void> {
     btn.className = 'travel-item';
     btn.innerHTML = `<span class="travel-item-title">${lm.name}</span><span class="travel-item-sub">${lm.blurb}</span>`;
     btn.addEventListener('click', () => {
+      if (noJump) {
+        showToast(noJump, 2.6);
+        return;
+      }
       jumpTo(lm);
       streetEl.textContent = lm.name;
       districtEl.textContent = lm.district;
@@ -982,7 +1017,7 @@ async function bootstrap(): Promise<void> {
   });
 
   btnRoam.addEventListener('click', () => setGameMode('roam'));
-  btnRun.addEventListener('click', () => setGameMode('run'));
+  btnRun.addEventListener('click', () => (noJump ? showToast(noJump, 2.6) : setGameMode('run')));
   btnExitCar.addEventListener('click', () => toggleOnFoot(true));
   btnCamCycle.addEventListener('click', cycleCamera);
   btnShootout.addEventListener('click', () => {
@@ -1030,7 +1065,7 @@ async function bootstrap(): Promise<void> {
 
   mountHandlingToggle(car, showToast);
 
-  garage = mountGarageMenu(car, showToast);
+  garage = mountGarageMenu(car, profile, showToast);
 
   const syncRadioUi = (st: RadioStation) => {
     document
@@ -1065,7 +1100,7 @@ async function bootstrap(): Promise<void> {
 
   document.querySelectorAll('#time-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      applyAtmosphere(btn.getAttribute('data-time') as TimeOfDay);
+      pickSky({ time: btn.getAttribute('data-time') as TimeOfDay });
     });
   });
 
@@ -1073,7 +1108,7 @@ async function bootstrap(): Promise<void> {
     btn.addEventListener('click', () => {
       const w = btn.getAttribute('data-weather') as WeatherMode | null;
       if (!w) return;
-      applyWeather(w);
+      pickSky({ weather: w });
       showToast(
         w === 'rain'
           ? '🌧️ Coastal Rain — Mirror-wet Revere roads & rain audio!'
@@ -1158,7 +1193,7 @@ async function bootstrap(): Promise<void> {
       onCycleCamera: cycleCamera,
       onCycleTime: () => {
         const order: TimeOfDay[] = ['golden', 'day', 'night'];
-        applyAtmosphere(order[(order.indexOf(timeOfDay) + 1) % order.length]);
+        pickSky({ time: order[(order.indexOf(timeOfDay) + 1) % order.length] });
       },
       onCycleMapLayer: () => {
         const order: MapLayerMode[] = ['hybrid', 'satellite', 'street'];
@@ -1243,12 +1278,71 @@ async function bootstrap(): Promise<void> {
   applyAtmosphere(timeOfDay);
   applyQuality(currentQuality, false);
   void assetManager.preloadCoreModels();
+
+  let lastTime = performance.now();
+  let elapsed = 0;
+
+  const focus: Focus = { x: startStop.x, y: car.y, z: startStop.z, heading: startStop.heading, on: 'car' };
+  const phone = new Phone();
+  /** What the parts of the game below share. Each gets it before the ones after it are there, and uses them later. */
+  const ctx = {
+    scene,
+    camera,
+    renderer,
+    world,
+    car,
+    player,
+    tennis,
+    traffic,
+    npcs,
+    audio,
+    input: inputMgr,
+    gps,
+    profile,
+    phone,
+    dots,
+    sky: {
+      get time() {
+        return timeOfDay;
+      },
+      get weather() {
+        return currentWeather;
+      },
+      set: ({ time = timeOfDay, weather: w = currentWeather }) => {
+        if (time === timeOfDay && w === currentWeather) return;
+        timeOfDay = time;
+        applyWeather(w);
+      },
+      onPick: (hear) => skyEars.push(hear),
+    },
+    touch: isTouchDevice,
+    bench: bench.enabled,
+    focus: () => focus,
+    clock: () => ctx.room.now() ?? elapsed,
+    toast: showToast,
+    jumpTo: (place) => jumpTo(place),
+    setOnFoot: (onFoot) => {
+      if (onFoot !== player.active) toggleOnFoot(true);
+    },
+    blockJump: (why) => (noJump = why),
+    onJump: (hear) => jumpEars.push(hear),
+  } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
+  ctx.room = mountRoom(ctx);
+  ctx.others = mountOtherPlayers(ctx);
+  const rides = mountMidnightRide(ctx);
+  const features: Feature[] = [ctx.room, ctx.others, mountRiders(ctx), mountShop(ctx), rides, mountPark(ctx), mountTutorial(ctx, rides)];
+  const intro = mountIntro(ctx);
+
   setProgress(100, 'Ready to drive Revere!');
   const showGame = async () => {
+    // Under the loading screen already when that fades
+    const welcomed = bench.enabled && !new URLSearchParams(window.location.search).has('intro') ? undefined : intro.welcome();
     if (loading) await loading.finish();
     else hideLoading();
+    await welcomed;
     topbar.classList.remove('hidden');
     bottomHud.classList.remove('hidden');
+    phone.setButtonVisible(true);
     showToast(
       isLightMode()
         ? 'Light mode: the last visit ran out of memory. Pick a Graphics Quality in Garage to go back.'
@@ -1259,13 +1353,10 @@ async function bootstrap(): Promise<void> {
     );
   };
 
-  let lastTime = performance.now();
-  let elapsed = 0;
-
   /** Moves the player's car and the traffic around it. */
   const driveCar = (dt: number, checkpoint: { x: number; z: number } | null) => {
     car.update(dt, elapsed, inputs, world.collider, checkpoint);
-    const trafficHit = traffic.update(dt, car.x, car.z, car.y, world.queryTrafficControl);
+    const trafficHit = traffic.update(dt, car.x, car.z, car.y, world.queryTrafficControl, ctx.clock(), ctx.others.cars);
     if (trafficHit.hit) {
       car.x += trafficHit.pushX * 0.65;
       car.z += trafficHit.pushZ * 0.65;
@@ -1315,6 +1406,7 @@ async function bootstrap(): Promise<void> {
       benchCameraOverride = null;
       const lm = REVERE_LANDMARKS.find((l) => l.id === id);
       if (!lm) return false;
+      for (const hear of jumpEars) hear();
       if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
       if (player.active) {
         player.enterCar();
@@ -1333,6 +1425,7 @@ async function bootstrap(): Promise<void> {
     },
     teleportTo: (x: number, z: number, heading = 0) => {
       benchCameraOverride = null;
+      for (const hear of jumpEars) hear();
       if (world.blueLine.isRiding) world.blueLine.forceExitSilent();
       if (player.active) {
         player.enterCar();
@@ -1491,16 +1584,23 @@ async function bootstrap(): Promise<void> {
       cameraRig.snapTo(car.x, car.z, car.heading);
       return seen;
     },
+    step: (seconds, dt = 1 / 30) => {
+      for (let t = 0; t < seconds - 1e-6; t += dt) simulate(dt);
+    },
+    game: () => ctx,
+    setDrawing: (on) => (drawing = on),
   });
 
   let started = false;
+  /** Tests stop the pictures while they run ahead, which leaves the machine free. */
+  let drawing = true;
   const view = new THREE.Frustum();
   const viewMatrix = new THREE.Matrix4();
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
     // The loading film plays on for a moment after the first picture is ready, so leave it the graphics chip
-    if (document.hidden || contextLost || (started && loading?.hidesGame)) {
+    if (document.hidden || contextLost || (started && (loading?.hidesGame || !drawing))) {
       lastTime = now;
       return;
     }
@@ -1508,6 +1608,26 @@ async function bootstrap(): Promise<void> {
     syncViewportSize();
     const dt = Math.max(0.001, Math.min(0.05, (now - lastTime) / 1000));
     lastTime = now;
+    simulate(dt);
+    if (!started && !(shaders.readyForFirstFrame() && shaders.sentForFirstFrame())) return;
+    if (postEnabled && postPipeline) {
+      postPipeline.render(elapsed);
+    } else {
+      renderer.render(scene, camera);
+    }
+    if (!started) {
+      started = true;
+      markGameStarted();
+      phoneModeReady();
+      setTimeout(() => void showGame(), 60);
+    }
+    shaders.afterFrame();
+    bench.endFrame(performance.now());
+  };
+
+  let spotAge = 0;
+  /** Moves everything along by `dt` seconds. Drawing it is up to tick(), so that tests can run ahead. */
+  const simulate = (dt: number) => {
     elapsed += dt;
 
     const activeCheckpoint =
@@ -1728,7 +1848,7 @@ async function bootstrap(): Promise<void> {
     }
 
     if (player.active) {
-      traffic.update(dt, focusX, focusZ, rideState ? rideState.y : player.y, world.queryTrafficControl);
+      traffic.update(dt, focusX, focusZ, rideState ? rideState.y : player.y, world.queryTrafficControl, ctx.clock(), ctx.others.cars);
     }
     npcs.update(dt, focusX, focusZ, view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)));
     const livingAudio = livingWorld.update(dt, elapsed, focusX, focusZ);
@@ -1744,7 +1864,7 @@ async function bootstrap(): Promise<void> {
       livingAudio.nearestSeagullDistM
     );
 
-    world.update(dt, elapsed, focusX, focusZ);
+    world.update(dt, elapsed, focusX, focusZ, ctx.clock());
 
     skyDome.uniforms.uTime.value = elapsed;
     skyDome.mesh.position.set(focusX, 0, focusZ);
@@ -1781,6 +1901,14 @@ async function bootstrap(): Promise<void> {
         tennis.getCameraOverride() ??
         player.getCameraOverride(),
     });
+
+    focus.x = focusX;
+    focus.y = focusY;
+    focus.z = focusZ;
+    focus.heading = focusHeading;
+    focus.on = rideState ? 'train' : player.active ? 'foot' : 'car';
+    camera.updateMatrixWorld();
+    for (const feature of features) feature.update(dt, elapsed);
 
     // Project NBA 2K27 / Pro Tennis curved arc meter directly beside the shooter with zero camera lag
     if (arcMeterFrame.active && player.active) {
@@ -1968,23 +2096,20 @@ async function bootstrap(): Promise<void> {
         focusHeading,
         activeCheckpoint,
         player.active ? parkedCarPosScratch : null,
-        gps.onMinimap()
+        gps.onMinimap(),
+        dots.list()
       );
     }
-    if (!started && !(shaders.readyForFirstFrame() && shaders.sentForFirstFrame())) return;
-    if (postEnabled && postPipeline) {
-      postPipeline.render(elapsed);
-    } else {
-      renderer.render(scene, camera);
+
+    // Where to carry on next time
+    spotAge += dt;
+    if (spotAge > 2 && !car.inWater) {
+      spotAge = 0;
+      const last = profile.me.spot;
+      if (!last || Math.hypot(last.x - car.x, last.z - car.z) > 1) {
+        profile.change({ spot: { x: car.x, z: car.z, heading: car.heading } });
+      }
     }
-    if (!started) {
-      started = true;
-      markGameStarted();
-      phoneModeReady();
-      setTimeout(() => void showGame(), 60);
-    }
-    shaders.afterFrame();
-    bench.endFrame(performance.now());
   };
 
   requestAnimationFrame(tick);

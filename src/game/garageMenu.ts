@@ -1,28 +1,19 @@
-import { type CarController, type CarModelId, DEFAULT_CAR } from './carController';
-import { CAR_BODIES } from './carModels';
+import { type CarController, type CarModelId } from './carController';
 import { isPhoneMode } from './phoneMode';
-import { readChoice, saveChoice } from './savedChoice';
+import type { ProfileStore } from './profile';
 
-/** Named anew when the garage and its first car changed, so that everyone starts in the Ferrari once. */
-const CAR_KEY = 'revere_garage_pick';
-const PAINT_KEY = 'revere_paint';
 /** How long the pointer rests on a car before its download starts, so sweeping past costs nothing. */
 const REST_MS = 140;
-
-/** The car picked on an earlier visit, or the one everybody starts in. */
-export function savedCar(): CarModelId {
-  const last = readChoice(CAR_KEY);
-  return last && Object.hasOwn(CAR_BODIES, last) ? (last as CarModelId) : DEFAULT_CAR;
-}
 
 /** Players who asked their browser to save data only download what they pick. */
 function savesData(): boolean {
   return (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
 }
 
-/** Garage menu buttons for the car and its paint. Both choices are remembered on this device. */
+/** Garage menu buttons for the car and its paint. Both choices go into the player's save. */
 export function mountGarageMenu(
   car: CarController,
+  profile: ProfileStore,
   showToast: (msg: string, duration?: number) => void
 ): { refresh: () => void } {
   const cars = document.querySelectorAll<HTMLButtonElement>('#car-picker .car-card');
@@ -32,8 +23,7 @@ export function mountGarageMenu(
     sw.dataset.color === 'factory' ? null : parseInt((sw.dataset.color ?? '').replace('#', ''), 16);
 
   /** Paint the player picked, which goes with them from car to car. Null for each car's own color. */
-  const saved = Number(readChoice(PAINT_KEY) || Number.NaN);
-  let paint: number | null = [...swatches].some((sw) => hex(sw) === saved) ? saved : null;
+  let paint: number | null = profile.me.vehicle.paint;
 
   const refresh = (): void => {
     const id = car.onLoan() ? null : car.getModelId();
@@ -62,7 +52,7 @@ export function mountGarageMenu(
       showToast(`Could not load the ${name}. Check your connection and try again.`, 2.8);
       return;
     }
-    saveChoice(CAR_KEY, id);
+    profile.change({ vehicle: { car: id, paint } });
     showToast(id === 'cruiser' ? 'Switched to Revere PD Cruiser — Press H for Siren & Lightbar!' : `Switched to ${name}`, 2.2);
   };
 
@@ -86,7 +76,7 @@ export function mountGarageMenu(
         return;
       }
       paint = color;
-      saveChoice(PAINT_KEY, color === null ? '' : String(color));
+      profile.change({ vehicle: { ...profile.me.vehicle, paint } });
       car.setPaintColor(color ?? car.getFactoryColor());
       refresh();
       showToast(color === null ? 'Back to its own color' : `Resprayed: ${sw.title || sw.dataset.color}`, 1.6);

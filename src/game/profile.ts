@@ -1,0 +1,187 @@
+import { STARTERS, VEHICLES, vehicleInfo } from '../data/vehicles';
+import { cleanName, type LookChoice, type PlayerCard, type PlayerId, type VehicleChoice } from '../net/protocol';
+import type { CarModelId } from './carModels';
+import { DEFAULT_LOOK, cleanLook } from './looks';
+import { readChoice, saveChoice } from './savedChoice';
+
+/** Where money comes from and goes to. */
+export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'bot' | 'bet' | 'car' | 'paint' | 'refund';
+
+export interface CourtRecord {
+  won: number;
+  lost: number;
+  streak: number;
+  bestStreak: number;
+}
+
+/** A player's save. All money is in-game credit: it is never sold for real money or paid out as it. */
+export interface Profile {
+  /** Others see it. */
+  readonly id: PlayerId;
+  /** Proves to the room server that this is the same player. Never sent to other players. */
+  readonly key: string;
+  name: string;
+  look: LookChoice;
+  /** Whole dollars, never below 0. */
+  cash: number;
+  owned: CarModelId[];
+  vehicle: VehicleChoice & { car: CarModelId };
+  /** Where they left off, or null to start on Shawmut Street. */
+  spot: { x: number; z: number; heading: number } | null;
+  /** 'new' until they have made a character. */
+  intro: 'new' | 'made' | 'done';
+  tutorial: 'todo' | 'done' | 'skipped';
+  rides: { count: number; earned: number };
+  hoops: CourtRecord;
+  tennis: CourtRecord;
+}
+
+/** What may be changed directly. Money and vehicles go through earn(), spend() and unlock(). */
+export type ProfileChange = Partial<
+  Pick<Profile, 'name' | 'look' | 'vehicle' | 'spot' | 'intro' | 'tutorial' | 'rides' | 'hoops' | 'tennis'>
+>;
+
+export interface ProfileNews {
+  profile: Readonly<Profile>;
+  /** What changed. */
+  changed: ReadonlySet<keyof Profile>;
+  /** Set when money moved: how much, and why. */
+  money?: { amount: number; why: MoneyReason };
+}
+
+const SAVE_KEY = 'revere_player';
+/** Far more than anyone can earn. Keeps a damaged save from breaking the numbers on screen. */
+const MOST_CASH = 99_999_999;
+
+const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';
+function randomId(length: number): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  return Array.from(bytes, (b) => LETTERS[b % LETTERS.length]).join('');
+}
+
+const whole = (n: unknown, most = MOST_CASH): number =>
+  typeof n === 'number' && Number.isFinite(n) ? Math.min(most, Math.max(0, Math.round(n))) : 0;
+
+function record(from: unknown): CourtRecord {
+  const r = (from ?? {}) as Partial<CourtRecord>;
+  return { won: whole(r.won), lost: whole(r.lost), streak: whole(r.streak), bestStreak: whole(r.bestStreak) };
+}
+
+/** Reads a save from any version of the game, or from another device, and repairs what is missing or wrong. */
+export function readProfile(from: unknown): Profile {
+  const p = (from && typeof from === 'object' ? from : {}) as Partial<Profile>;
+  const id = typeof p.id === 'string' && /^[a-z2-9]{8,24}$/.test(p.id) ? p.id : randomId(10);
+  const key = typeof p.key === 'string' && /^[a-z2-9]{16,64}$/.test(p.key) ? p.key : randomId(32);
+  const known = new Set<CarModelId>(STARTERS);
+  if (Array.isArray(p.owned)) for (const car of p.owned) if (vehicleInfo(car)) known.add(car);
+  const owned = VEHICLES.map((v) => v.id).filter((car) => known.has(car));
+  const car = p.vehicle && owned.includes(p.vehicle.car) ? p.vehicle.car : STARTERS[0];
+  const paint = typeof p.vehicle?.paint === 'number' && p.vehicle.paint >= 0 && p.vehicle.paint <= 0xffffff ? p.vehicle.paint : null;
+  const s = p.spot;
+  const spot = s && [s.x, s.z, s.heading].every((n) => Number.isFinite(n)) ? { x: s.x, z: s.z, heading: s.heading } : null;
+  return {
+    id,
+    key,
+    name: cleanName(p.name),
+    look: p.look ? cleanLook(p.look) : DEFAULT_LOOK,
+    cash: whole(p.cash),
+    owned,
+    vehicle: { car, paint },
+    spot,
+    intro: p.intro === 'made' || p.intro === 'done' ? p.intro : 'new',
+    tutorial: p.tutorial === 'done' || p.tutorial === 'skipped' ? p.tutorial : 'todo',
+    rides: { count: whole(p.rides?.count), earned: whole(p.rides?.earned) },
+    hoops: record(p.hoops),
+    tennis: record(p.tennis),
+  };
+}
+
+/** The player's save: who they are, what they own, and where they left off. Kept on this device. */
+export class ProfileStore {
+  private profile: Profile;
+  private readonly ears = new Set<(news: ProfileNews) => void>();
+  private saving = 0;
+
+  /** `temporary` starts from scratch and saves nothing, for tests. */
+  constructor(private readonly temporary = false) {
+    let saved: unknown = null;
+    if (!temporary) {
+      try {
+        saved = JSON.parse(readChoice(SAVE_KEY) ?? 'null');
+      } catch {
+        // Damaged: start again
+      }
+    }
+    this.profile = readProfile(saved);
+    // A phone may close the page without a word, but it hides it first
+    window.addEventListener('pagehide', () => this.write());
+    document.addEventListener('visibilitychange', () => document.hidden && this.write());
+  }
+
+  public get me(): Readonly<Profile> {
+    return this.profile;
+  }
+
+  /** What other players see. */
+  public card(): PlayerCard {
+    const { id, name, look, vehicle, hoops, tennis } = this.profile;
+    return { id, name, look, vehicle, park: { won: hoops.won + tennis.won, streak: Math.max(hoops.streak, tennis.streak) } };
+  }
+
+  public change(what: ProfileChange): void {
+    const next = { ...this.profile, ...what };
+    if (what.name !== undefined) next.name = cleanName(what.name);
+    if (what.look) next.look = cleanLook(what.look);
+    this.set(next, Object.keys(what) as (keyof Profile)[]);
+  }
+
+  public earn(amount: number, why: MoneyReason): void {
+    const sum = whole(amount);
+    if (sum > 0) this.set({ ...this.profile, cash: whole(this.profile.cash + sum) }, ['cash'], { amount: sum, why });
+  }
+
+  /** Takes the money and says true, or changes nothing and says false when there is not enough. */
+  public spend(amount: number, why: MoneyReason): boolean {
+    const sum = whole(amount);
+    if (sum > this.profile.cash) return false;
+    if (sum > 0) this.set({ ...this.profile, cash: this.profile.cash - sum }, ['cash'], { amount: -sum, why });
+    return true;
+  }
+
+  public owns(car: string): boolean {
+    return (this.profile.owned as string[]).includes(car);
+  }
+
+  /** Adds a vehicle to the Garage. Paying for it is up to the caller. */
+  public unlock(car: CarModelId): void {
+    if (this.owns(car) || !vehicleInfo(car)) return;
+    const owned = VEHICLES.map((v) => v.id).filter((id) => id === car || this.owns(id));
+    this.set({ ...this.profile, owned }, ['owned']);
+  }
+
+  /** Puts a save from another device, or from the server, in place of this one. */
+  public replace(save: unknown): void {
+    this.set(readProfile(save), Object.keys(this.profile) as (keyof Profile)[]);
+  }
+
+  /** Calls `hear` after every change. Returns a function that stops it. */
+  public on(hear: (news: ProfileNews) => void): () => void {
+    this.ears.add(hear);
+    return () => this.ears.delete(hear);
+  }
+
+  private set(next: Profile, changed: (keyof Profile)[], money?: ProfileNews['money']): void {
+    this.profile = next;
+    // Money is written at once. The rest can wait a moment, since it may change many times a second
+    if (money || changed.includes('owned')) this.write();
+    else this.saving ||= window.setTimeout(() => this.write(), 800);
+    const news: ProfileNews = { profile: next, changed: new Set(changed), money };
+    for (const hear of [...this.ears]) hear(news);
+  }
+
+  private write(): void {
+    window.clearTimeout(this.saving);
+    this.saving = 0;
+    if (!this.temporary) saveChoice(SAVE_KEY, JSON.stringify(this.profile));
+  }
+}

@@ -148,7 +148,8 @@ export interface CityWorld {
   setViewDistanceScale: (viewScale: number, shadowScale?: number) => void;
   /** Finishes all houses in view on each update, so test pictures never catch the city half drawn. */
   setInstantHouses: (on: boolean) => void;
-  update: (dt: number, elapsed: number, focusX?: number, focusZ?: number) => void;
+  /** `clock` runs the traffic lights. Everyone in a room has the same one. */
+  update: (dt: number, elapsed: number, focusX?: number, focusZ?: number, clock?: number) => void;
 }
 
 interface GeomBuffers {
@@ -5946,7 +5947,7 @@ export async function buildRevereWorld(
     chunkMgr.setScales(viewScale, shadowScale);
   };
 
-  const update = (dt: number, elapsed: number, focusX?: number, focusZ?: number) => {
+  const update = (dt: number, elapsed: number, focusX?: number, focusZ?: number, clock = elapsed) => {
     if (focusX !== undefined && focusZ !== undefined) {
       houseStream.update(focusX, focusZ);
       chunkMgr.update(focusX, focusZ);
@@ -5967,7 +5968,7 @@ export async function buildRevereWorld(
     oceanShader.uniforms.uTime.value = elapsed;
     windTimeUniform.value = elapsed;
     parksAndCourts.updateNets(dt);
-    trafficSignals.update(elapsed);
+    trafficSignals.update(clock);
 
     if (checkpointMesh.visible) {
       const pulse = 1 + Math.sin(elapsed * 4.2) * 0.07;

@@ -40,6 +40,16 @@ jobs:
         run: npm run verify:gps
       - name: Autopilot
         run: npm run verify:autopilot
+      - name: Traffic
+        run: npm run verify:traffic
+      - name: Rooms
+        run: npm run verify:rooms
+      - name: Midnight Rides
+        run: npm run verify:rides
+      - name: Money and the Garage
+        run: npm run verify:money
+      - name: Games at the courts
+        run: npm run verify:park
       - name: Build
         run: npm run build
       - uses: actions/upload-artifact@v4

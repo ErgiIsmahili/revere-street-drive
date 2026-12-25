@@ -626,6 +626,68 @@ export class DrivingAudio {
     });
   }
 
+  /** Money coming in: a till drawer and two coins. */
+  public playCash(): void {
+    this.hiss(0.05, 5200, 0.09);
+    this.notes('triangle', [1318.5, 1975.5, 2637], 0.07, 0.3, 0.07);
+  }
+
+  /** Something on the phone: a ride request, a friend joining, a turn coming up. */
+  public playPing(): void {
+    this.notes('sine', [880, 1174.7], 0.1, 0.32, 0.09);
+  }
+
+  /** A car door shutting. */
+  public playDoor(): void {
+    this.hiss(0.07, 420, 0.3);
+    this.notes('sine', [92], 0, 0.14, 0.28);
+  }
+
+  /** The start and the end of a game at the courts. */
+  public playWhistle(): void {
+    this.notes('square', [2350, 2480, 2350, 2480, 2350], 0.055, 0.1, 0.025);
+  }
+
+  /** Winning something. */
+  public playWin(): void {
+    this.notes('triangle', [523.3, 659.3, 784, 1046.5], 0.11, 0.42, 0.09);
+  }
+
+  /** Notes one after the other, `gap` seconds apart, each ringing for `ring` seconds. */
+  private notes(type: OscillatorType, pitches: readonly number[], gap: number, ring: number, loud: number): void {
+    if (!this.enabled || !this.ctx) return;
+    pitches.forEach((pitch, i) => {
+      const at = this.ctx!.currentTime + i * gap;
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = type;
+      osc.frequency.value = pitch;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(loud, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + ring);
+      osc.connect(gain).connect(this.ctx!.destination);
+      osc.start(at);
+      osc.stop(at + ring + 0.02);
+    });
+  }
+
+  /** A short breath of noise around `pitch`. */
+  private hiss(seconds: number, pitch: number, loud: number): void {
+    if (!this.enabled || !this.ctx) return;
+    const buffer = this.ctx.createBuffer(1, Math.ceil(this.ctx.sampleRate * seconds), this.ctx.sampleRate);
+    const wave = buffer.getChannelData(0);
+    for (let i = 0; i < wave.length; i++) wave[i] = (Math.random() * 2 - 1) * (1 - i / wave.length);
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = pitch;
+    const gain = this.ctx.createGain();
+    gain.gain.value = loud;
+    source.connect(filter).connect(gain).connect(this.ctx.destination);
+    source.start();
+  }
+
   public playTennisHit(power = 0.75): void {
     if (!this.enabled || !this.ctx) return;
     const now = this.ctx.currentTime;

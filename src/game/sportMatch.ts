@@ -1,0 +1,55 @@
+import type { LookChoice, PlayerId } from '../net/protocol';
+import type { RiggedHumanActor } from './humanCharacter';
+
+export type Sport = 'basketball' | 'tennis';
+
+/** One game at a court, as both engines get it. */
+export interface MatchSetup {
+  /** The same on both devices. */
+  id: string;
+  sport: Sport;
+  /** Which court, by its place in world.basketballCourts or world.tennisCourts. */
+  court: number;
+  /** 0 has the ball or serves first. In tennis, 0 plays on the court's -X side. */
+  side: 0 | 1;
+  /** Points to win: 11 for basketball, a tiebreak to 7 (by 2) for tennis. */
+  target: number;
+  opponent: {
+    /** Null for the bot. */
+    id: PlayerId | null;
+    name: string;
+    look: LookChoice;
+  };
+}
+
+/** Straight to the other player's engine. Arrives once and in order. */
+export interface MatchLink {
+  send(event: MatchEvent): void;
+  /** `age` is about how many seconds ago it was sent. */
+  on(hear: (event: MatchEvent, age: number) => void): () => void;
+  /** Where the opponent is drawn, a moment behind where they are. */
+  opponent(): { x: number; y: number; z: number; heading: number; jump: number; speed: number } | null;
+  /** Their body, whose hands hold the ball. */
+  opponentActor(): RiggedHumanActor | null;
+}
+
+/** Whatever the engine needs to tell its twin. `type` says which. */
+export interface MatchEvent {
+  type: string;
+  [field: string]: unknown;
+}
+
+export interface MatchCallbacks {
+  score(mine: number, theirs: number): void;
+  over(won: boolean): void;
+}
+
+/** What the basketball and tennis engines can do for the park. */
+export interface SportEngine {
+  /** The game being played, or null while just practicing. */
+  readonly match: MatchSetup | null;
+  /** Puts both players in place and starts. `link` is null against the bot. */
+  startMatch(setup: MatchSetup, link: MatchLink | null, tell: MatchCallbacks): void;
+  /** Stops without a winner: someone left, or lost their connection. */
+  endMatch(): void;
+}

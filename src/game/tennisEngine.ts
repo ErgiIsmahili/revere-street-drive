@@ -388,6 +388,7 @@ export class TennisEngine {
     gripRacket(this.playerGlbRacket);
     this.playerGlbRacket.visible = false;
     player.humanActor.attachToRightHand(this.playerGlbRacket);
+    player.onActor = (actor) => actor.attachToRightHand(this.playerGlbRacket);
 
     // Animated Wimbledon-style AI opponent upgraded to realistic multi-mesh PBR Athlete GLB!
     this.aiRig = buildTennisOpponentRig();

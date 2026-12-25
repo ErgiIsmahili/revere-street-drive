@@ -1,0 +1,17 @@
+import type { PlayerId } from '../net/protocol';
+import type { Feature, GameContext } from './context';
+import type { RiggedHumanActor } from './humanCharacter';
+
+/** Draws everyone else in the room, and tells the room what the player is doing. */
+export interface OtherPlayers extends Feature {
+  /** Where someone is drawn right now, or null while there is nothing to draw. */
+  positionOf(id: PlayerId): { x: number; y: number; z: number; heading: number; on: 'car' | 'foot' | 'train' } | null;
+  /** Their body while they are on foot, for whoever needs their hands: the ball at the courts. */
+  actorOf(id: PlayerId): RiggedHumanActor | null;
+  /** Cars that others are driving, for traffic and the autopilot to stop behind. */
+  readonly cars: readonly { x: number; y: number; z: number; heading: number; speed: number }[];
+}
+
+export function mountOtherPlayers(_ctx: GameContext): OtherPlayers {
+  return { cars: [], positionOf: () => null, actorOf: () => null, update: () => {} };
+}

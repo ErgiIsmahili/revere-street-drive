@@ -539,7 +539,11 @@ export class TrafficSystem {
     playerX: number,
     playerZ: number,
     playerY: number,
-    queryControl?: (x: number, z: number, ux: number, uz: number) => TrafficControlState
+    queryControl?: (x: number, z: number, ux: number, uz: number) => TrafficControlState,
+    /** Seconds, the same for everyone in a room. */
+    _clock = 0,
+    /** Cars that other players are driving. */
+    _others: readonly { x: number; y: number; z: number; heading: number; speed: number }[] = []
   ): { hit: boolean; pushX: number; pushZ: number } {
     let hit = false;
     let pushX = 0;

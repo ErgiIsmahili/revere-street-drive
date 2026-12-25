@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GameContext } from './context';
 
 export interface BenchSnapshot {
   startupMs: number;
@@ -68,6 +69,9 @@ export interface BenchHooks {
   getBlueLineRideState?: () => unknown;
   gps?: () => GpsControls;
   fastForward?: (seconds: number) => FastForward;
+  step?: (seconds: number, dt?: number) => void;
+  game?: () => GameContext;
+  setDrawing?: (on: boolean) => void;
 }
 
 export interface RevereBenchApi {
@@ -95,6 +99,12 @@ export interface RevereBenchApi {
   getBlueLineRideState: () => unknown;
   gps: () => GpsControls | null;
   fastForward: (seconds: number) => FastForward | null;
+  /** Runs the whole game ahead by so many seconds without drawing, much faster than in real time. */
+  step: (seconds: number, dt?: number) => void;
+  /** Everything the parts of the game share, to look at or change. */
+  game: () => GameContext;
+  /** Stops the game and its pictures, or starts them again. step() works either way. */
+  setDrawing: (on: boolean) => void;
 }
 
 declare global {
@@ -168,6 +178,9 @@ export class BenchTelemetry {
       getBlueLineRideState: () => hooks.getBlueLineRideState?.() ?? null,
       gps: () => hooks.gps?.() ?? null,
       fastForward: (seconds) => hooks.fastForward?.(seconds) ?? null,
+      step: (seconds, dt) => hooks.step?.(seconds, dt),
+      game: () => hooks.game!(),
+      setDrawing: (on) => hooks.setDrawing?.(on),
     };
 
     window.__revereBench = api;

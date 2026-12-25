@@ -11,6 +11,7 @@ import { mountSearchBox } from './gpsSearchBox';
 import { isShortcut } from './inputManager';
 import { StreetNetwork } from './streetNetwork';
 import type { WantedTurn } from './easyDriving';
+import type { MapDot } from './context';
 
 /** 16 m in from the edge of the map is where the car is stopped (carController.ts). */
 const EDGE = 16;
@@ -60,6 +61,8 @@ export function mountGps(deps: {
   honk: () => void;
   /** Called before setting off, so that a race can end first. */
   onSetOff: () => void;
+  /** Shown on the map. */
+  dots: () => Iterable<MapDot>;
 }) {
   const { car, marker, showToast } = deps;
   const el = (id: string) => document.getElementById(id)!;
@@ -102,6 +105,7 @@ export function mountGps(deps: {
       heading: car.heading,
       route: pickedRoute ?? guide?.route?.points ?? null,
       place: picked ?? guide?.place ?? null,
+      dots: deps.dots(),
     }),
     (stop, x, z) => {
       searchBox.reset(false);
@@ -282,11 +286,20 @@ export function mountGps(deps: {
     return pilot.parked;
   };
 
+  const arrivals = new Set<(place: GpsPlace) => void>();
+  let mapAge = 0;
+
   /**
    * Call every frame. `driving` is false on foot and on the train, when there is nothing to tell a driver.
    * `inputs` is what the player is holding.
    */
   const update = (dt: number, driving: boolean, inputs: DriveInputs) => {
+    // The open map keeps up with everyone who moves on it
+    mapAge += dt;
+    if (mapAge > 0.25 && isOpen()) {
+      mapAge = 0;
+      map.redraw();
+    }
     if (!guide?.place) return;
     if (pilot) {
       const hands = inputs.left || inputs.right || inputs.backward || inputs.handbrake;
@@ -298,10 +311,11 @@ export function mountGps(deps: {
     if (driving) {
       const what = guide.update(dt, car.x, car.z, car.heading, Math.abs(car.speed));
       if (pilot ? drive(dt, inputs) : what === 'arrived') {
-        const { name } = guide.place;
+        const place = guide.place;
         stop();
         deps.chime();
-        showToast(`You have arrived: ${name}`, 3);
+        showToast(`You have arrived: ${place.name}`, 3);
+        for (const hear of [...arrivals]) hear(place);
         return;
       }
     }
@@ -341,5 +355,40 @@ export function mountGps(deps: {
     open: isOpen(),
   });
 
-  return { update, again, stop, goTo, open, close, toggleAutopilot, onMinimap, state };
+  return {
+    update,
+    again,
+    stop,
+    goTo,
+    /** Sets off to any place. `autopilot` also lets the car drive there itself. */
+    goToPlace: (place: GpsPlace, autopilot = false): boolean => {
+      if (!setOff(place)) return false;
+      if (autopilot && !pilot) engage();
+      return true;
+    },
+    /** Where the GPS is going. */
+    place: (): GpsPlace | null => guide?.place ?? null,
+    /** The autopilot is driving. */
+    onAutopilot: (): boolean => pilot !== null,
+    /** Hears each arrival. Returns a function that stops it. */
+    onArrive: (hear: (place: GpsPlace) => void): (() => void) => {
+      arrivals.add(hear);
+      return () => arrivals.delete(hear);
+    },
+    /** How far and how long it is from one place to another by road, or null without a way there. */
+    trip: (from: { x: number; z: number; heading?: number }, to: GpsPlace): { length: number } | null => {
+      const route = ready().preview(to, from.x, from.z, from.heading ?? 0);
+      return route && { length: route.length };
+    },
+    /** The closest point on a street, and which way it runs. */
+    street: (x: number, z: number) => {
+      ready();
+      return network!.nearest(x, z);
+    },
+    open,
+    close,
+    toggleAutopilot,
+    onMinimap,
+    state,
+  };
 }

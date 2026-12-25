@@ -10,3 +10,6 @@ tests/golden-actual/
 tests/golden-diff/
 
 __pycache__/
+
+# Pictures and tries while developing
+.scratch/

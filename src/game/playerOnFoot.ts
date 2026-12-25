@@ -8,6 +8,8 @@ import { pickDribble, pickGuardStep, pickLocomotion } from './locomotion';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, SportsPoseMode } from './humanCharacter';
 import { readBest, saveChoice } from './savedChoice';
 import { StrokeName, V3 } from './tennisStrokes';
+import { makeActor } from './looks';
+import type { LookChoice } from '../net/protocol';
 
 const _shotStartScratch = new THREE.Vector3();
 const _shotTargetScratch = new THREE.Vector3();
@@ -640,6 +642,19 @@ export class PlayerOnFoot {
     this.greenSplashRing = new THREE.Mesh(splashGeom, this.greenSplashMat);
     this.greenSplashRing.visible = false;
     scene.add(this.greenSplashRing);
+  }
+
+  /** Hears about each new body, to put things in its hands. */
+  public onActor: ((actor: RiggedHumanActor) => void) | null = null;
+
+  /** Turns the player into somebody else. */
+  public setLook(look: LookChoice): void {
+    const kit = this.humanActor.clothes === 'kit';
+    this.root.remove(this.humanActor.container);
+    this.humanActor = makeActor(look, this.body);
+    this.humanActor.wearKit(kit);
+    this.root.add(this.humanActor.container);
+    this.onActor?.(this.humanActor);
   }
 
   public setExternalSportsPose(
