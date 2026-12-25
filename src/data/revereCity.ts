@@ -538,6 +538,7 @@ const RAW_LANDMARKS: {
     lat: 42.41325,
     lng: -70.98949,
     preferMajor: true,
+    facing: { x: 468.2, z: 697.5, road: 'Revere Beach Boulevard' },
   },
   {
     id: 'revere-beach-station',
