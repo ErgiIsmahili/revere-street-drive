@@ -851,7 +851,7 @@ export class CarController {
     this.carHeadLight.position.set(0, built.headY + 0.32, built.frontZ - 0.1);
     this.carHeadTarget.position.set(0, 0.0, built.frontZ - 26.0);
     // Keep tail PointLight well behind the rear diffuser so it casts road glow without glaring on chrome exhausts
-    this.carTailLight.position.set(0, 0.44, built.rearZ + (d.isBicycle ? 0.3 : 1.35));
+    this.carTailLight.position.set(0, d.isBicycle ? 0.7 : 0.44, built.rearZ + (d.isBicycle ? 0.5 : 1.35));
     this.setHeadlightsIntensity(this.nightLevel);
   }
 
@@ -1011,7 +1011,7 @@ export class CarController {
 
     const boostMult = wantsBoost ? 1.12 : 1.0;
     const maxFwd = spec.maxSpeed * boostMult;
-    const maxRev = -16.0;
+    const maxRev = this.isBicycle() ? -2.5 : -16.0;
 
     // Progressive throttle & brake pedal feel (smooth build instead of binary snap)
     this.throttleSmoothed += ((inputs.forward ? 1 : 0) - this.throttleSmoothed) * expAlpha(inputs.forward ? 7.5 : 10.0);
@@ -1242,7 +1242,7 @@ export class CarController {
     }
     const nightTail = this.nightLevel > 0.3 ? this.nightLevel * 2.4 : 0;
     this.carTailLight.intensity = this.isBicycle()
-      ? nightTail * 0.05
+      ? nightTail * 0.07
       : braking
       ? 5.8
       : nightTail;

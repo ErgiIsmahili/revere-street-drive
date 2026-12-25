@@ -46,7 +46,7 @@ const FILES: Partial<Record<CarModelId, GarageFile>> = {
   cruiser: { key: 'garage_cruiser', url: './models/garage/camry.glb', bytes: 1_330_000, standard: true },
   ferrari458: { key: 'ferrari', url: './models/ferrari.glb', bytes: 1_680_000, picture: './models/ferrari_ao.png' },
   motorcycle: { key: 'motorcycle', url: './models/motorcycle.glb', bytes: 2_350_000 },
-  bicycle: { key: 'garage_bicycle', url: './models/garage/bicycle.glb', bytes: 417_000, standard: true },
+  bicycle: { key: 'garage_bicycle', url: './models/garage/bicycle.glb', bytes: 411_000, standard: true },
 };
 
 const CAMRY_PANES: readonly Point[] = [[0, 1.15, -0.73], [0, 1.21, 1.65], [0.72, 1.12, -0.28], [0.71, 1.15, 0.64], [0.7, 1.13, 1.09]];
