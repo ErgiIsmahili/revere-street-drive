@@ -379,14 +379,24 @@ street is left at street level.
 
 ## Harry Della Russo Stadium's Block
 
-The stadium stood on one level rectangle that reached into the streets around it. A corner of it was cut off straight across Park
-Avenue, which left a step of 2.2 m there and a steep dip on Allston Street. Now `stadiumGround.json` gives the block its real ground
-(USGS 1 m lidar height map, public domain): the field at 4.2 m in its hollow, the tennis and basketball courts beside it at 5.7 m, Park
-Avenue climbing from 4.7 m to 6.5 m and Allston Street falling from 7.6 m to 5.7 m past it. It is laid out with `makeStrip`, without bridges.
+`stadiumGround.json` gives the block its real ground (USGS 1 m lidar height map, public domain): the field at 4.2 m in its hollow, the
+tennis and basketball courts and the jump lanes above it at 5.7 m, Park Avenue climbing from 4.7 m to 6.5 m and Allston Street falling
+from 7.6 m to 5.7 m past it. It is laid out with `makeStrip`, without bridges. `stadiumField.ts` holds the track and the field.
 
-- The banks between the streets and the track are evened out over about 5 m. The survey shows a sharper edge there, which may be a wall.
+| What | Source |
+| :--- | :--- |
+| Track: 176 m by 76 m, six lanes, with the sprint chute in the northwest. Its inside lane measures 399.6 m | USGS aerial photo (NAIP Plus), public domain |
+| Field: goal lines, yard lines, numbers, hash marks, team areas, the lines of the soccer field; goalposts 7.1 m wide | The same photo |
+| Red apron inside the east curve with a landing mat, two jump lanes with sand along Allston Street, two benches | The same photo |
+| Four floodlights and the scoreboard outside the northwest curve | Their spots, from the poles and shadows in the same photo. The scoreboard is seen edge-on, so what it is and its size are a judgment |
+| Retaining walls along Allston Street, around the northwest curve and below the courts | The sharp edges in the height map |
+
+- Stand-ins: a plain letter for the emblem at midfield; concrete walls with pipe railings; the height of the mat and of the lights.
+- Not shown: lettering on the home straight that the photo is too coarse to read, and stored hurdles.
+- Taken out: bleachers on the north side and a fence around the field, which the photo does not show.
+- Not matched yet: the grandstand (long metal bleachers with a small press box in the photo) and the field house east of it.
 - Under the apartment building at the corner the survey has no real ground; it stands at the height of the street.
-- The same cut-off corner left small steps at about ten other courts and fields. The level pads now fade out all the way round.
+- Level pads at other courts and fields fade out all the way round; turned ones used to be cut off at their corners.
 
 ---
 

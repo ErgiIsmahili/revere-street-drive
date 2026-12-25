@@ -27,6 +27,7 @@ import {
   type Frame,
   type HeroMats,
 } from './landmarkKit';
+import { MIDFIELD, STADIUM, stadiumSpot } from './stadiumField';
 import {
   buildBeachmontGables,
   buildBianchis,
@@ -159,9 +160,6 @@ const NORTHGATE_PLAZA_CENTERS: [number, number][] = [
 ];
 const NORTHGATE_LOT_TARGET: [number, number] = [-1206, -801];
 
-// Harry Della Russo Stadium field frame (matches parksAndCourts DELLA_RUSSO_STADIUM)
-const STADIUM = { x: -1676.0, z: 896.0, angle: (20.2 * Math.PI) / 180 };
-
 // Wonderland footbridge (OSM way 564190629) endpoints
 const WONDERLAND_BRIDGE_A: [number, number] = [385.2, 673.7];
 const WONDERLAND_BRIDGE_B: [number, number] = [432.3, 686.8];
@@ -240,44 +238,41 @@ function buildDellaRussoStadium(
   });
   put(g, new THREE.PlaneGeometry(24, 2.6), new THREE.MeshStandardMaterial({ map: patTex, roughness: 0.6 }), gsX, backH - 2.2, backZ + 0.27);
 
-  // Visitor aluminum bleachers on the north sideline
-  const vX = 25;
-  const vLen = 30;
-  for (let r = 0; r < 5; r++) {
-    const hgt = 0.55 + r * 0.45;
-    put(g, new THREE.BoxGeometry(vLen, hgt, 0.95), M.aluminum, vX, hgt / 2, -40.6 - r * 0.95, 0, r === 4);
-  }
+  // Scoreboard outside the northwest curve, turned toward the stands, where the aerial photo shows it
   {
-    const [wx, wz] = toWorld(STADIUM.x, STADIUM.z, rotY, vX, -42.5);
-    addBoxCollider(collider, wx, wz, rotY, vLen, 4.8, 'Harry Della Russo Stadium');
+    const [bx, bz] = [-67, -30.7];
+    const turn = Math.atan2(3.8, 4.8);
+    const board = new THREE.Group();
+    board.position.set(bx, 0, bz);
+    board.rotation.y = turn;
+    for (const px of [-2.4, 2.4]) put(board, new THREE.BoxGeometry(0.32, 3.6, 0.32), M.steelDark, px, 1.8, -0.1, 0, true);
+    put(board, new THREE.BoxGeometry(7.2, 3.2, 0.4), M.steelDark, 0, 4.9, 0, 0, true);
+    put(board, new THREE.PlaneGeometry(6.9, 2.84), neonMat(scoreboardTexture(), neonList), 0, 4.9, 0.22);
+    g.add(board);
+    const [wx, wz] = toWorld(STADIUM.x, STADIUM.z, rotY, bx, bz);
+    addBoxCollider(collider, wx, wz, rotY + turn, 5.2, 0.5, 'Harry Della Russo Stadium');
+  }
+  // The landing mat on the red apron can't be walked through
+  {
+    const [wx, wz] = stadiumSpot(73.8, -22.2);
+    addBoxCollider(collider, wx, wz, rotY, 6.4, 6.4, 'Harry Della Russo Stadium');
   }
 
-  // Video scoreboard beyond the east end zone
-  const sbX = 80;
-  for (const pz of [-5.2, 5.2]) {
-    put(g, new THREE.BoxGeometry(0.55, 7.2, 0.55), M.steelDark, sbX, 3.6, pz, 0, true);
-  }
-  put(g, new THREE.BoxGeometry(0.7, 6.8, 15.4), M.steelDark, sbX, 10.4, 0, 0, true);
-  put(g, new THREE.PlaneGeometry(14.6, 6.0), neonMat(scoreboardTexture(), neonList), sbX - 0.37, 10.4, 0, -Math.PI / 2);
-  {
-    const [wx, wz] = toWorld(STADIUM.x, STADIUM.z, rotY, sbX, 0);
-    addBoxCollider(collider, wx, wz, rotY, 1.2, 11.2, 'Harry Della Russo Stadium');
-  }
-
-  // Four floodlight towers aimed at midfield
+  // Four floodlight towers aimed at midfield, on the spots in the aerial photo
   const towers: [number, number][] = [
-    [-62, 41],
-    [56, 41],
-    [-55, -42],
-    [55, -42],
+    [-21.5, 53.6],
+    [43.5, 53.6],
+    [-29.9, -47.2],
+    [41.8, -45.8],
   ];
   for (const [lx, lz] of towers) {
     const poleH = 26;
+    const foot = getTerrainHeight(...stadiumSpot(lx, lz)) - g.position.y;
     put(g, new THREE.CylinderGeometry(0.32, 0.58, poleH, 8), M.aluminum, lx, poleH / 2, lz, 0, true);
-    put(g, new THREE.CylinderGeometry(0.9, 1.0, 0.6, 8), M.concrete, lx, 0.3, lz);
+    put(g, new THREE.CylinderGeometry(0.8, 0.9, 0.7, 8), M.concrete, lx, foot + 0.1, lz);
     const head = new THREE.Group();
     head.position.set(lx, poleH + 1.2, lz);
-    head.rotation.y = Math.atan2(-lx, -lz);
+    head.rotation.y = Math.atan2(MIDFIELD[0] - lx, MIDFIELD[1] - lz);
     head.rotation.x = 0; // keep upright; lamps tilt individually
     put(head, new THREE.BoxGeometry(7.2, 3.6, 0.35), M.steelDark, 0, 0, 0, 0, true);
     for (let r = 0; r < 3; r++) {

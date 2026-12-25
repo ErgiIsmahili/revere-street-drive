@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildGarfieldField, onGarfieldField } from './garfieldField';
 import { getTerrainHeight, onLevelGround, registerLevelTerracePad } from '../data/elevation';
 import { isInsidePlayground } from './playgrounds';
+import { buildStadiumField, onStadium } from './stadiumField';
 
 export interface BasketballHoop {
   /** World-space center of the 10-foot (3.05m) orange rim */
@@ -264,20 +265,11 @@ const REVERE_BASEBALL_FIELDS: BaseballFieldDef[] = [
   { name: 'Whelan Park Diamond', x: -1975.0, z: -37.4, radius: 36, angle: Math.PI * 0.58 },
 ];
 
-// Harry Della Russo Stadium at Hill Park (400m oval track + striped football/soccer field)
-const DELLA_RUSSO_STADIUM = {
-  x: -1676.0,
-  z: 896.0,
-  length: 148.0,
-  width: 78.0,
-  angle: (20.2 * Math.PI) / 180,
-};
-
 let sportsTerracePadsRegistered = false;
 
 /**
  * Registers level graded terrain pads for all 12 basketball courts, 8 tennis courts,
- * 11 baseball diamonds, and Harry Della Russo Stadium so sports surfaces sit dead-level
+ * and 11 baseball diamonds so sports surfaces sit dead-level (the stadium's ground is level already)
  * at their real-world Revere elevation. Must be called before terrain mesh & world build.
  */
 export function registerSportsTerracePads(): void {
@@ -299,14 +291,6 @@ export function registerSportsTerracePads(): void {
   for (const b of REVERE_BASEBALL_FIELDS) {
     registerLevelTerracePad(b.x, b.z, b.radius * 1.9, b.radius * 1.9, b.angle, 14.0);
   }
-  registerLevelTerracePad(
-    DELLA_RUSSO_STADIUM.x,
-    DELLA_RUSSO_STADIUM.z,
-    DELLA_RUSSO_STADIUM.length + 24.0,
-    DELLA_RUSSO_STADIUM.width + 38.0,
-    DELLA_RUSSO_STADIUM.angle,
-    18.0
-  );
 }
 
 /**
@@ -362,18 +346,7 @@ export function isInsideAthleticArea(x: number, z: number, pad = 4.0): boolean {
     const d = Math.hypot(x - b.x, z - b.z);
     if (d < b.radius + pad + 3.0) return true;
   }
-  {
-    const s = DELLA_RUSSO_STADIUM;
-    const dx = x - s.x;
-    const dz = z - s.z;
-    const ca = Math.cos(-s.angle);
-    const sa = Math.sin(-s.angle);
-    const lx = dx * ca - dz * sa;
-    const lz = dx * sa + dz * ca;
-    if (Math.abs(lx) < s.length * 0.5 + pad + 6 && Math.abs(lz) < s.width * 0.5 + pad + 6) {
-      return true;
-    }
-  }
+  if (onStadium(x, z, pad + 4)) return true;
   return false;
 }
 
@@ -718,85 +691,6 @@ function createBaseballFieldTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  return tex;
-}
-
-/** Harry Della Russo Stadium texture (terracotta red 400m oval track + striped football/soccer field). */
-function createStadiumTrackTexture(): THREE.CanvasTexture {
-  const W = 1024;
-  const H = 512;
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.scale(0.5, 0.5);
-  ctx.clearRect(0, 0, W, H);
-
-  const drawPill = (padX: number, padY: number, fill: string, stroke?: string, lw = 2) => {
-    const x0 = padX;
-    const y0 = padY;
-    const w = W - padX * 2;
-    const h = H - padY * 2;
-    const r = h * 0.5;
-    ctx.beginPath();
-    ctx.moveTo(x0 + r, y0);
-    ctx.lineTo(x0 + w - r, y0);
-    ctx.arc(x0 + w - r, y0 + r, r, -Math.PI * 0.5, Math.PI * 0.5);
-    ctx.lineTo(x0 + r, y0 + h);
-    ctx.arc(x0 + r, y0 + r, r, Math.PI * 0.5, Math.PI * 1.5);
-    ctx.closePath();
-    if (fill) {
-      ctx.fillStyle = fill;
-      ctx.fill();
-    }
-    if (stroke) {
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = lw;
-      ctx.stroke();
-    }
-  };
-
-  // Red rubberized 400m running track + lane markings
-  drawPill(16, 16, '#a54334', '#f8fafc', 3);
-  for (let lane = 1; lane <= 5; lane++) {
-    drawPill(16 + lane * 11, 16 + lane * 11, '', 'rgba(255,255,255,0.45)', 1.5);
-  }
-  // Inner lush green stadium field
-  drawPill(82, 82, '#357435', '#f8fafc', 3);
-
-  // Football / soccer pitch rectangle with alternating turf stripes & crisp white yard lines
-  const fx = 195;
-  const fy = 114;
-  const fw = W - fx * 2;
-  const fh = H - fy * 2;
-  const yardCols = 12; // 2 endzones + 10 x 10-yard bands
-  const bandW = fw / yardCols;
-  for (let i = 0; i < yardCols; i++) {
-    if (i === 0 || i === yardCols - 1) {
-      ctx.fillStyle = '#1e3a6e'; // Revere Patriots blue endzones!
-    } else {
-      ctx.fillStyle = i % 2 === 0 ? '#377c37' : '#2f6d31';
-    }
-    ctx.fillRect(fx + i * bandW, fy, bandW, fh);
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(fx, fy, fw, fh);
-  for (let i = 1; i < yardCols; i++) {
-    const x = fx + i * bandW;
-    ctx.beginPath();
-    ctx.moveTo(x, fy);
-    ctx.lineTo(x, fy + fh);
-    ctx.stroke();
-  }
-  // Midfield circle
-  ctx.beginPath();
-  ctx.arc(W * 0.5, H * 0.5, 30, 0, Math.PI * 2);
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 12;
   return tex;
 }
 
@@ -1310,51 +1204,8 @@ export function buildRevereParksAndCourts(
 
   buildGarfieldField(group, fenceMat, poleMat);
 
-  // 4. Recreate Harry Della Russo Stadium at Hill Park (red oval track, striped turf, goalposts & bleachers!)
-  {
-    const st = DELLA_RUSSO_STADIUM;
-    const stY = getTerrainHeight(st.x, st.z);
-    const sg = new THREE.Group();
-    sg.position.set(st.x, stY, st.z);
-    sg.rotation.y = -st.angle;
-
-    const trackTex = createStadiumTrackTexture();
-    const field = new THREE.Mesh(
-      new THREE.PlaneGeometry(st.length, st.width),
-      new THREE.MeshStandardMaterial({
-        map: trackTex,
-        transparent: true,
-        alphaTest: 0.2,
-        roughness: 0.9,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      })
-    );
-    field.rotation.x = -Math.PI * 0.5;
-    field.position.y = 0.052;
-    field.receiveShadow = true;
-    sg.add(field);
-
-    // Yellow football goalposts at both endzones
-    const goalMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.45 });
-    for (const s of [-1, 1]) {
-      const gx = s * (st.length * 0.31);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 3.05, 6), goalMat);
-      base.position.set(gx, 1.52, 0);
-      const cross = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 5.7, 6), goalMat);
-      cross.rotation.x = Math.PI * 0.5;
-      cross.position.set(gx, 3.05, 0);
-      const upL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 6.2, 6), goalMat);
-      upL.position.set(gx, 6.15, -2.85);
-      const upR = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 6.2, 6), goalMat);
-      upR.position.set(gx, 6.15, 2.85);
-      sg.add(base, cross, upL, upR);
-    }
-
-    // Home grandstand, press box, scoreboard, visitor bleachers & floodlights: see heroLandmarks.ts
-
-    group.add(sg);
-  }
+  // Harry Della Russo Stadium; its stands, scoreboard and floodlights are in heroLandmarks.ts
+  buildStadiumField(group);
 
   parent.add(group);
 

@@ -318,6 +318,7 @@ const STYLES: Record<string, Style> = {
   'burbank-parkway': { depth: 1.3, beams: 10, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-664, -572], west: 'stone', east: 'stone', columns: 5 },
   malden: { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-845, -745], west: 'concrete', east: 'concrete' },
   sargent: { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2735, -2650], west: 'concrete', east: 'concrete' },
+  stadium: { depth: 1, beams: 0, girders: 'steel', edge: 'wall', fence: false, carryOn: false, median: false, walls: [833, 893.5], west: 'concrete', east: 'concrete' },
   'hy-sil': { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2900, -2805], west: 'concrete', east: 'concrete' },
   'mountain-avenue': { depth: 1.1, beams: 8, girders: 'steel', edge: 'wall', fence: true, carryOn: false, median: false, walls: [225, 285], west: 'concrete', east: 'concrete' },
   'park-avenue': { depth: 1.1, beams: 8, girders: 'steel', edge: 'wall', fence: true, carryOn: false, median: false, walls: [450, 514], west: 'concrete', east: 'concrete' },
