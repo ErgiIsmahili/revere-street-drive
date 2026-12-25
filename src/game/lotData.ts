@@ -20,6 +20,7 @@ interface RawLot {
   i?: number[];
   e?: number[];
   d?: number[];
+  s?: number[];
 }
 
 export interface Row {
@@ -31,6 +32,15 @@ export interface Row {
   count: number;
   /** Eighths of the row that were full in the photo, or 9 where no photo was checked. */
   full: number;
+}
+
+/** What runs lengthwise through a lot: a bed of mulch or grass with curbs, a paved footpath, its crosswalks, or the main drive. */
+export enum StripKind { Mulch, Grass, Path, Crossing, Drive }
+export interface Strip {
+  a: Pt;
+  b: Pt;
+  half: number;
+  kind: StripKind;
 }
 
 export interface Lot {
@@ -47,6 +57,7 @@ export interface Lot {
   islands: { x: number; z: number; angle: number; a: number; b: number }[];
   mouths: { x: number; z: number; half: number }[];
   drives: { a: Pt; b: Pt; half: number }[];
+  strips: Strip[];
   box: [number, number, number, number];
 }
 
@@ -116,10 +127,21 @@ export function readLots(): Lot[] {
       islands: groups(raw.i, 5).map(([x, z, deg, a, b]) => ({ x: x / 10, z: z / 10, angle: deg < 0 ? -1 : (deg * Math.PI) / 180, a: a / 10, b: b / 10 })),
       mouths: groups(raw.e, 3).map(([x, z, half]) => ({ x: x / 10, z: z / 10, half: half / 10 })),
       drives: groups(raw.d, 5).map(([ax, az, bx, bz, half]) => ({ a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10 })),
+      strips: groups(raw.s, 6).map(([ax, az, bx, bz, half, kind]) => ({ a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10, kind })),
       box,
     });
   }
   return lots;
+}
+
+/** The strip of a lot that a circle touches, or undefined. */
+export function stripAt(lot: Lot, x: number, z: number, r: number, solid = false): Strip | undefined {
+  return lot.strips.find(({ a, b, half, kind }) => {
+    if (solid && kind > StripKind.Path) return false;
+    const [ux, uz] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[1]) * uz) / (ux * ux + uz * uz)));
+    return Math.hypot(x - a[0] - ux * t, z - a[1] - uz * t) < half + r;
+  });
 }
 
 export function insideRings(x: number, z: number, rings: Pt[][]): boolean {

@@ -1,5 +1,5 @@
 import { BuildingData, RevereCityData, getRoadLaneSpec } from '../data/revereCity';
-import { DEPTH, Lot, Pt, STALL, WALK, readLots } from './lotData';
+import { DEPTH, Lot, Pt, STALL, StripKind, WALK, readLots } from './lotData';
 import { StreetNetwork, joinStreets } from './streetNetwork';
 
 /**
@@ -362,6 +362,7 @@ export class LotPaths {
         fill(f, [[at(0, 0), at(r.count, 0), at(r.count, DEPTH), at(0, DEPTH)]], Ground.Cars, Ground.Paved);
       }
       for (const i of l.islands) stroke(f, [i.x, i.z], [i.x, i.z], Math.max(i.a, i.b), Ground.Solid);
+      for (const s of l.strips) stroke(f, s.a, s.b, s.half, s.kind <= StripKind.Path ? Ground.Solid : Ground.Paved);
       // The walk along a storefront is on the paving, a step up from it
       l.rings.forEach((ring, k) =>
         ring.forEach((p, i) => {

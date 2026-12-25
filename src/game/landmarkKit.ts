@@ -238,41 +238,6 @@ export function scoreboardTexture(): THREE.CanvasTexture {
   return finishTex(c, false);
 }
 
-export function northgatePylonTexture(): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(256, 640);
-  g.fillStyle = '#f8fafc';
-  g.fillRect(0, 0, 256, 640);
-  g.fillStyle = '#166534';
-  g.fillRect(0, 0, 256, 120);
-  g.fillStyle = '#ffffff';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = 'bold 40px Georgia, serif';
-  g.fillText('NORTHGATE', 128, 48);
-  g.font = 'bold 20px Georgia, serif';
-  g.fillText('SHOPPING CENTER', 128, 90);
-  const tenants: [string, string, string][] = [
-    ['MARKET BASKET', '#c8102e', '#ffffff'],
-    ['BURLINGTON', '#111827', '#ffffff'],
-    ['CVS pharmacy', '#cc0000', '#ffffff'],
-    ['BANK OF AMERICA', '#012169', '#ffffff'],
-    ['PRICE RITE', '#d61f26', '#fff7d6'],
-    ['TACO BELL', '#702082', '#ffffff'],
-  ];
-  const panelH = (640 - 130) / tenants.length;
-  tenants.forEach(([label, fg, bg], i) => {
-    const y = 126 + i * panelH;
-    g.fillStyle = '#cbd5e1';
-    g.fillRect(0, y, 256, 4);
-    g.fillStyle = bg;
-    g.fillRect(8, y + 8, 240, panelH - 12);
-    g.fillStyle = fg;
-    g.font = 'bold 28px Arial, sans-serif';
-    g.fillText(label, 128, y + panelH * 0.52, 228);
-  });
-  return finishTex(c, false);
-}
-
 export function flagTexture(): THREE.CanvasTexture {
   const hit = texCache.get('usflag');
   if (hit) return hit;

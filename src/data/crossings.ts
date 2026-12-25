@@ -15,6 +15,7 @@ import route16Bridge from './route16Bridge.json';
 import salemBridge from './salemBridge.json';
 import gibsonBridge from './gibsonBridge.json';
 import stadiumGround from './stadiumGround.json';
+import suffolkGround from './suffolkGround.json';
 import copelandNorth from './copelandNorth.json';
 import copelandSouth from './copelandSouth.json';
 
@@ -251,6 +252,8 @@ export const CROSSINGS: Crossing[] = [
   makeStrip('gibson-park', gibsonBridge, false),
   // No bridge: the field of Harry Della Russo Stadium lies in a hollow, with walls along the street and the courts
   makeStrip('stadium', stadiumGround, false),
+  // The amphitheater and the flooded pit at Suffolk Downs
+  makeStrip('suffolk-downs', suffolkGround, false),
 ];
 CROSSINGS[0].piers = [() => 321];
 export const crossing = (id: string): Crossing => CROSSINGS.find((c) => c.id === id)!;

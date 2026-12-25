@@ -8,7 +8,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | Corridor Slug | Area | Status | Golden Anchor(s) | Locked Overrides | Notes |
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | `broadway` | Broadway Civic Center & Downtown | `verified` | `broadway-city-hall` | 8 | City Hall, Fire HQ, Volare (1-story cream stucco), Santander (330 Broadway red brick facing street), 334/333/325 Broadway retail strips, and Murray's Tavern (118-122 Broadway) verified against Mapillary & locked. North of CVS: see "Upper Broadway" below. |
-| `northgate` | Squire Rd / Northgate Shopping Center | `verified` | `northgate-squire-rd` | 8 | McDonald's, Taco Bell, Popeyes, Market Basket, IHOP, Wendy's, Sunoco (15 Squire Rd), and Speedway (630 Squire Rd) verified & locked (0 facing outliers). |
+| `northgate` | Squire Rd / Northgate Shopping Center | `verified` | `northgate-squire-rd` | 11 | McDonald's, Taco Bell, Popeyes, Market Basket, IHOP, Wendy's, Sunoco (15 Squire Rd), and Speedway (630 Squire Rd) verified & locked (0 facing outliers). The shop row, Planet Fitness and Firestone follow the leasing plan of July 2025. |
 | `shirley-ave` | Shirley Avenue Commercial Strip | `verified` | `shirley-ave` | 4 | Esquite (192-196), Elks Lodge (198, 2-story red brick), Ocean Liquor / Dry Cleaners (202-210, lowered from 11.8m to 4.8m), and south brick retail strip (195) verified against Mapillary & locked. |
 | `wonderland` | Wonderland Plaza · Ocean Ave · Blue Line | `verified` | `wonderland-plaza` | 2 | State Police Troop A-5 & SpringHill Suites locked; skybridge, clock & Dryft plaza anchored. |
 | `revere-beach` | Revere Beach Blvd · Oak Island | `verified` | `revere-beach-blvd`, `kellys-oak-island` | 1 | Kelly's Roast Beef (`410 Revere Beach Blvd`) facing aligned east-southeast toward boulevard (`f=1.06`) & locked. |
@@ -50,7 +50,7 @@ the records alone give 51% (21% before).
 | 1. Beach, Shirley Ave, Wonderland | 1,430 | 38 homes, 11 larger buildings |
 | 2. Broadway, Central Revere, Bell Circle | 6,663 in total, including 72% of West Revere's homes | 15 homes, 4 shop rows on Broadway |
 | 3. Beachmont, Suffolk Downs | 7,678 in total | 10 homes; 21 fuel tanks by Lee Burbank Highway, which had been drawn as brick apartments |
-| 4. Point of Pines, Oak Island | 8,431 in total | 18 homes; Amaya (8 storeys), 100 Salt Street, Portico and 548 Revere Beach Blvd (7 storeys) as mid-rises |
+| 4. Point of Pines, Oak Island | 8,431 in total | 18 homes; Amaya (8 storeys) and 548 Revere Beach Blvd (7 storeys) as mid-rises |
 | 5. West and North Revere | 8,960 in total, 87% of the homes here | 32 homes; Exeter House and Carlyle House as brick apartments |
 
 A "one-storey" two-family in the records is a raised ranch: one floor over a lived-in lower level, with the door on a half
@@ -59,7 +59,7 @@ houses of three or more storeys take their height and age (brick before 1995, mo
 balconies and brick colors are typical, not checked one by one.
 
 Not verified: the Four Points hotel on Squire Road (a seven-storey slab on a low base in photos and the record, drawn here as one
-lower block), Portico's height (under construction since December 2025), the colors of 548 Revere Beach Blvd, and the
+lower block), the colors of 548 Revere Beach Blvd, and the
 long low building just north of it, which has no record.
 
 ## Street Details
@@ -478,7 +478,14 @@ Checked against photos on the City of Revere assessor's site and Wikimedia Commo
 | Revere Beach T entrance (`blueLine.ts`) | Dark red brick box | Brushed steel | `materials matched` |
 | Oceanfront condos (`heroLandmarks.ts`) | Balconies and roof line floating in the air | Attached to the real outline | `bug fixed` |
 | Immaculate Conception Church | Red brick with a tall tower | Low wide gable of gray boards over stone, timber porch, slim spire, old bell outside | `matched to photo` |
-| Northgate, Suffolk Downs | Not checked against photos in this pass | Unchanged | `unverified` |
+| Amaya, 50 Salt Street (`suffolkDowns.ts`) | Gray block without courtyards | Eight storeys in teal, pale gray and rust, three wings, two raised courtyards, lower blocks toward Washburn Avenue | `matched to photo` |
+| Portico (`suffolkDowns.ts`) | Drawn as finished | Steel frame with two decks, tower crane and site fence, as in the summer of 2026 | `matched to photo` |
+| 100 Salt Street (`suffolkDowns.ts`) | Drawn as finished | Flooded pit between rusty sheet piles; work stopped in 2023 | `matched to photo` |
+| The Amp (`suffolkDowns.ts`, `suffolkGround.json`) | Empty lot | Hollow with six seat walls, wooden stage, pond, walk and young trees, measured from the published plan | `matched to photo` |
+| Northgate sign (`northgate.ts`) | Two different made-up signs, neither at the real spot | One cream sign on four piers with a dark cap, two boxes of shop panels, by the drive off Squire Road | `matched to photo` |
+| Northgate shop row (`northgate.ts`, tenants in `verified-businesses.json`) | Eleven shops in the wrong order, colored boxes on a gray wall, a made-up colonnade on two other buildings | Twenty shops in the order and with the widths of the leasing plan, a covered walk one can use, green canopy, taller fronts for Rainbow to Petco and for CVS | `layout from plan and aerial` |
+| Northgate parking lot (`s` in `revereLots.json`) | Bare paving | Main drive between two beds with trees, footpath between hedge strips from Squire Road to Market Basket | `placed from aerial` |
+| Planet Fitness, Firestone | Industrial building, "Northgate Retail Strip" | Named after the leasing plan; the buildings themselves are still plain | `named` |
 | Beach clock (`beachPavilions.ts`) | Dark green and gold, on a round stone step with lamps | Slim black street clock, two white dials, "REVERE BEACH" on its crest, at its spot on the aerial photo | `matched to photo` |
 | Plaza at the clock and the footbridge's landing | Bare pavement, a rail toward the sand | Concrete slabs, stairs to the sand between low walls, ball-topped handrails; a half-round plaza at the bridge | `matched to photo` |
 | The eight pavilions of the beach | Closed gray sheds, and four made-up ones with stone columns | Open, iron posts with curled brackets, low hipped slate roof with a gable over the bay | `matched to photo` |
@@ -488,6 +495,14 @@ Checked against photos on the City of Revere assessor's site and Wikimedia Commo
 At the beach the plaza by the clock follows photos; the other two plazas with stairs were only seen from above and use the same
 model. The benches, how far apart the pavilions' posts stand and the text of the notices are typical ones. The land along the beach is
 still up to 2 m lower than in reality, so the stairs have fewer steps.
+
+At Northgate no free photo of the shop fronts was found: the colors, glass, doors and lettering of the row, the porches of Burlington
+and the heights of the roofs are typical ones. The panels of the tall sign are as on a photo that is a few years old, so some of the
+shops on it are no longer in the row.
+
+At Suffolk Downs the boulevard front of Amaya, the backs of its courtyards, which shop is where along Salt Street, the arm of the
+crane and the lamps along the streets are typical ones. Portico has grown since the photo of summer 2026. The rest of the old racetrack
+is still plain land, and the grandstand lies past the city line.
 
 Landmark stops now use `facing` in `src/data/revereCity.ts`, so jumping to a building puts it in view.
 

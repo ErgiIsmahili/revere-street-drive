@@ -770,10 +770,11 @@ const RAW_LANDMARKS: {
     id: 'suffolk-downs',
     name: 'Suffolk Downs',
     district: 'Suffolk Downs',
-    blurb: 'Wide open southern boulevard near Beachmont & Route 1A',
-    lat: 42.3958,
-    lng: -70.9998,
-    preferMajor: true,
+    blurb: 'The old racetrack turning into a neighborhood: Amaya, the Amp by its pond, and a tower crane',
+    lat: 42.39641,
+    lng: -70.99493,
+    preferMajor: false,
+    facing: { x: 55.5, z: 2535, road: 'Salt Street' },
   },
 ];
 
