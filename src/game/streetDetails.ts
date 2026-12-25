@@ -5,6 +5,7 @@ import {
   getEffectiveRoadWidth,
   isOceanCoordinate,
 } from '../data/revereCity';
+import { upgradeTextureFromUrl } from './externalModels';
 import { standAt } from './revereGround';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import {
@@ -297,13 +298,14 @@ export function buildRevereStreetDetails(
   wetGeom.setIndex(wetIdx);
   wetGeom.computeBoundingSphere();
 
-  const wetLoader = new THREE.TextureLoader();
-  const wetDiffTex = wetLoader.load('./assets/polyhaven/tex/sand_diff.jpg');
+  const wetDiffTex = new THREE.Texture();
+  upgradeTextureFromUrl(wetDiffTex, './assets/polyhaven/tex/sand_diff.jpg', true);
   wetDiffTex.wrapS = THREE.RepeatWrapping;
   wetDiffTex.wrapT = THREE.RepeatWrapping;
   wetDiffTex.colorSpace = THREE.SRGBColorSpace;
   wetDiffTex.anisotropy = 8;
-  const wetNorTex = wetLoader.load('./assets/polyhaven/tex/sand_nor.jpg');
+  const wetNorTex = new THREE.Texture();
+  upgradeTextureFromUrl(wetNorTex, './assets/polyhaven/tex/sand_nor.jpg');
   wetNorTex.wrapS = THREE.RepeatWrapping;
   wetNorTex.wrapT = THREE.RepeatWrapping;
   wetNorTex.anisotropy = 8;

@@ -7,7 +7,7 @@ import type { CarModelId } from './carModels';
 import type { GameContext } from './context';
 import type { LoadedGLB } from './assetManager';
 import { type Loan, borrowStandIn, borrowVehicle, realModel } from './friendModels';
-import { buildGarageCar, keepGarageCar } from './garageCars';
+import { buildGarageCar, garageCarLater, keepGarageCar } from './garageCars';
 import { partOf } from './lightModel';
 import { NPC_CAR_FLEET, type NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { isPhoneMode } from './phoneMode';
@@ -133,7 +133,7 @@ export class VehicleBody {
   }
 
   /** Fetches the model. `near`: somebody may be looking, so show the simple one until it is here. */
-  public async load(near: boolean): Promise<void> {
+  public async load(near: boolean, again = true): Promise<void> {
     const { id, street } = this.vehicle;
     if (street) {
       const asset = await loadNormalizedCarAsset(street);
@@ -156,6 +156,10 @@ export class VehicleBody {
       }
     }
     await this.showStandIn(() => false);
+    // It could not be had. When it can after all, it takes the place of the simple one
+    if (street || !again || !(await garageCarLater(id)) || this.gone) return;
+    this.loan?.giveBack();
+    await this.load(false, false);
   }
 
   private async showStandIn(late: () => boolean): Promise<void> {

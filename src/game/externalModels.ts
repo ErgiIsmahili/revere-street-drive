@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { TimeOfDay } from './cityBuilder';
+import { keepAsking, loadModel, loadPicture } from './downloads';
 import { gameStarted } from './startup';
 
 const gltfLoader = new GLTFLoader();
@@ -22,9 +23,8 @@ export function upgradeTextureFromUrl(
   isColor = false
 ): void {
   if (isFileProtocol) return;
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
+  void loadPicture(url).then((img) => {
+    if (!img) return;
     const MAX_TEX = 1024;
     const isCanvas =
       typeof HTMLCanvasElement !== 'undefined' && targetTex.image instanceof HTMLCanvasElement;
@@ -50,8 +50,7 @@ export function upgradeTextureFromUrl(
       targetTex.colorSpace = THREE.SRGBColorSpace;
     }
     targetTex.needsUpdate = true;
-  };
-  img.src = url;
+  });
 }
 
 /**
@@ -64,10 +63,7 @@ export function loadPhotogrammetryImage(
   onReady: (img: HTMLImageElement) => void
 ): void {
   if (isFileProtocol) return;
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => onReady(img);
-  img.src = url;
+  void loadPicture(url).then((img) => img && onReady(img));
 }
 
 const photoSkies = new Map<TimeOfDay, THREE.DataTexture>();
@@ -86,15 +82,13 @@ export function loadCoastalHdri(time: TimeOfDay, onLoaded: (sky: THREE.DataTextu
   }
   if (photoSkiesLoading.has(time)) return;
   photoSkiesLoading.add(time);
-  rgbeLoader.load(
-    `./assets/polyhaven/hdri/${time}.hdr`,
+  void keepAsking<THREE.DataTexture>(() => rgbeLoader.loadAsync(`./assets/polyhaven/hdri/${time}.hdr`)).then(
     (sky) => {
       sky.mapping = THREE.EquirectangularReflectionMapping;
       photoSkies.set(time, sky);
       photoSkiesLoading.delete(time);
       onLoaded(sky);
     },
-    undefined,
     () => photoSkiesLoading.delete(time)
   );
 }
@@ -122,8 +116,7 @@ export function upgradeInstancedGltfProp(
 ): void {
   if (isFileProtocol || placements.length === 0) return;
 
-  void gameStarted.then(() => gltfLoader.load(
-    url,
+  void gameStarted.then(() => loadModel(gltfLoader, url)).then(
     (gltf) => {
       const root = gltf.scene;
       if (chunkOptions?.skip) for (const child of [...root.children]) if (chunkOptions.skip.test(child.name)) root.remove(child);
@@ -207,11 +200,10 @@ export function upgradeInstancedGltfProp(
         fb.visible = false;
       }
     },
-    undefined,
     () => {
       // Keep procedural fallback if offline / unavailable
     }
-  ));
+  );
 }
 
 export { texLoader };
