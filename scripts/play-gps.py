@@ -107,7 +107,34 @@ def play_autopilot(page: Page, name: str) -> None:
     frames(page, 3)
     picture(page, f"auto-{name}-arrived")
     check(hits["walls"] <= 1 and hits["bumps"] <= 2 and hits["parkedCars"] <= 2, "it keeps clear of everything", f"{miles:.1f} miles: {hits}")
+    play_in_a_hurry(page, name)
     play_parking_lot(page, name)
+
+
+def play_in_a_hurry(page: Page, name: str) -> None:
+    """Holds the gas while the autopilot drives: faster, and past the slower cars."""
+    start, end = TRIPS[1]
+    page.evaluate("id => __revereBench.teleportToLandmark(id)", start)
+    frames(page, 2)
+    page.evaluate("id => { const g = __revereBench.gps(); g.stop(); g.goTo(id); g.toggleAutopilot(); }", end)
+    frames(page, 2)
+    whole = state(page)["left"]
+    page.keyboard.down("ArrowUp")
+    frames(page, 2)
+    first = page.evaluate("() => __revereBench.fastForward(12)")
+    frames(page, 3)
+    said = page.inner_text("#btn-autopilot")
+    check(state(page)["autopilot"] is not None, "holding the gas leaves the autopilot on", said)
+    picture(page, f"auto-{name}-hurry")
+    rest = page.evaluate("s => __revereBench.fastForward(s)", 60 + whole / 4)
+    page.keyboard.up("ArrowUp")
+    left = state(page)
+    top = max(first["topMph"], rest["topMph"])
+    bumps = first["bumps"] + rest["bumps"]
+    where = position(page)
+    check(left["place"] is None, f"in a hurry it drives from {start} to {end}", f"{whole} m, top {top} mph, {bumps} bumps" + ("" if left["place"] is None else f"; {left['left']} m to go at {where['x']}, {where['z']}, {left['autopilot']}"))
+    check(top >= 48, "and faster than usual", f"{top} mph")
+    check(bumps <= 2, "and hardly touches anybody", f"{bumps} bumps")
 
 
 def play_parking_lot(page: Page, name: str) -> None:
