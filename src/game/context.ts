@@ -76,6 +76,8 @@ export interface GameContext {
   blockJump(why: string | null): void;
   /** Hears when the player is moved somewhere else all at once: Jump, a race, or jumpTo(). */
   onJump(hear: () => void): void;
+  /** The timed race around the city is on. */
+  racing(): boolean;
 }
 
 /** Something to show on the small map and the GPS map. */
