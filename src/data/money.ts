@@ -10,7 +10,7 @@ export const MONEY = {
   ride: {
     /** For getting in, then for each kilometer of the shortest way there. Times the vehicle's `fare`. */
     start: 40,
-    perKm: 140,
+    perKm: 120,
     /** The most a happy passenger adds, as a share of the fare. Only for players who drive themselves. */
     tip: 0.3,
   },
