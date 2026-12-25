@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { Skipped } from './downloads';
 
 /**
  * Keeps the game inside a phone's memory. iPhones close a page that uses roughly 1 to 1.5 GB, and the
@@ -216,7 +217,7 @@ function loadModelsOneByOne(): void {
     }
     if (light && !wanted.has(url)) {
       // Simple stand-ins are already in place for everything else
-      setTimeout(() => onError?.(new Error('Skipped in light mode')), 0);
+      setTimeout(() => onError?.(new Skipped('Skipped in light mode')), 0);
       return;
     }
     waiting.push({

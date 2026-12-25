@@ -57,6 +57,8 @@ jobs:
         run: npm run verify:park
       - name: Saves and moving them
         run: npm run verify:saves
+      - name: Downloads with a bad signal
+        run: npm run verify:downloads
       - name: Basketball
         run: npm run verify:hoops
       - name: Tennis

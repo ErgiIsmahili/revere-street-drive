@@ -44,6 +44,7 @@ import {
 } from './textures';
 import { buildBrandedBuildings, isBespokeStandaloneBrand } from './brandBuildings';
 import { buildShopSigns } from './shopSigns';
+import { WAITING, loadPicture } from './downloads';
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
 import { type Lamp, layLampLight } from './lampLight';
 import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
@@ -4962,39 +4963,21 @@ export async function buildRevereWorld(
 
   await stage(16, 'Building lush New England grass, beach sand & Revere terrain…');
 
-  const loader = new THREE.TextureLoader();
   // Without the ground cover map the city still loads, with lawns where it would show paving
-  const coverLoading = new Promise<HTMLImageElement | null>((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = './assets/ground/cover-map.png';
-  });
+  const coverLoading = loadPicture('./assets/ground/cover-map.png', WAITING);
   // So do the towns around it, which are only a backdrop
   const farLoading = loadFarTowns();
   // The aerial photo downloads while the city is built, and is waited for at the end
-  const aerialLoading = new Promise<THREE.Texture>((resolve) => {
-    loader.load(
-      aerialMapUrl,
-      (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        resolve(tex);
-      },
-      undefined,
-      () => {
-        const c = document.createElement('canvas');
-        c.width = 4;
-        c.height = 4;
-        const ctx = c.getContext('2d')!;
-        ctx.fillStyle = '#3d6330';
-        ctx.fillRect(0, 0, 4, 4);
-        resolve(new THREE.CanvasTexture(c));
-      }
-    );
-  });
+  const aerialTexture = (img: HTMLImageElement): THREE.Texture => {
+    const tex = new THREE.Texture(img);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  const aerialLoading = loadPicture(aerialMapUrl, WAITING);
 
   const groundDetailTex = createGroundDetailTexture();
   const {
@@ -5833,7 +5816,19 @@ export async function buildRevereWorld(
 
   await stage(90, 'Building the houses around you…');
   await houseStream.fill(start.x, start.z, nextPaint);
-  aerialGroundMat.map = await aerialLoading;
+  const aerial = await aerialLoading;
+  if (aerial) aerialGroundMat.map = aerialTexture(aerial);
+  else {
+    // Plain green, until the photo is here after all
+    const c = document.createElement('canvas');
+    c.width = 4;
+    c.height = 4;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#3d6330';
+    ctx.fillRect(0, 0, 4, 4);
+    aerialGroundMat.map = new THREE.CanvasTexture(c);
+    void loadPicture(aerialMapUrl).then((img) => img && (aerialGroundMat.map = aerialTexture(img)));
+  }
   await stage(94, 'Ready to drive Revere!');
 
   const setMapLayer = (mode: MapLayerMode) => {
