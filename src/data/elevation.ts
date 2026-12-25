@@ -58,8 +58,8 @@ const padCells = new Map<number, FlatPad[]>();
 const padKey = (cx: number, cz: number): number => (cx + 32768) * 65536 + (cz + 32768);
 
 /**
- * Raw bilinearly-interpolated USGS 3DEP terrain elevation (meters above sea level)
- * for any (x, z) coordinate in Revere, MA. Zero allocations, O(1).
+ * Raw USGS 3DEP terrain elevation (meters above sea level) for any (x, z) coordinate
+ * in Revere, MA, straight between the points of the grid. Zero allocations, O(1).
  */
 export function getRawTerrainHeight(x: number, z: number): number {
   let gx = (x - X_MIN) * INV_X_SPAN;
@@ -81,9 +81,8 @@ export function getRawTerrainHeight(x: number, z: number): number {
   const h01 = HEIGHTS[row1];
   const h11 = HEIGHTS[row1 + 1];
 
-  const h0 = h00 + (h10 - h00) * fx;
-  const h1 = h01 + (h11 - h01) * fx;
-  return h0 + (h1 - h0) * fz;
+  // The two flat triangles the ground is drawn with, so nothing sinks into it or floats over it
+  return fx + fz <= 1 ? h00 + (h10 - h00) * fx + (h01 - h00) * fz : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
 }
 
 /** Whether a spot has finer ground of its own, with no bridges, on which courts and fields are level already. */

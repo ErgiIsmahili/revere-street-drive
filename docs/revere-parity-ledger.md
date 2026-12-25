@@ -301,8 +301,34 @@ game had the tracks at street level, a made-up station in a parking lot, and no 
   stairs at the ends are exits only.
 - Crossings are now a list (`CROSSINGS` in `src/data/crossings.ts`), each with its ground, walls and decks; `src/game/crossings.ts`
   draws them all.
-- The land around these blocks still has its old heights, which are up to 2 m too low along Revere Beach Boulevard. The new ground
-  eases into it at its edges.
+- The ground eases into the city's coarser ground at its edges. Toward the beach that ground has its real height as well, see
+  "The Ridge under Revere Beach Boulevard" below.
+
+---
+
+## The Ridge under Revere Beach Boulevard
+
+The boulevard and the beach lie on a long ridge that the game's coarse height map had missed. All of the road was too low, by 1.9 m on
+average and up to 3.9 m. It now keeps within 0.15 m of the real height from Eliot Circle to Carey Circle.
+
+| What | Source |
+| :--- | :--- |
+| Height of the boulevard (3.5 to 5.2 m), the lower ground behind it, Ocean Avenue, the hill Revere Street climbs before the beach (8 m), and the landing of the Wonderland footbridge | USGS 1 m lidar height map, public domain (`src/data/beachRidge.json`) |
+| Winthrop Parkway along the water in Beachmont, 1.1 m too high to 2.2 m too low before, with waves in it. Now mostly within 0.4 m | The same height map |
+| Where the wall and the water's edge are | As before, see "Marsh, Creeks and Shoreline" |
+| Typical | Slope of the sand. The water's edge was mapped near high tide and stays where it was, so the beach is narrower and steeper than the real one at half tide |
+
+- `beachRidge.json` holds heights for the ground's own grid (16.7 by 17.5 m), chosen to come closest to the real ground, with the streets
+  counting most. Steps smaller than that, such as retaining walls behind the buildings, come out as slopes.
+- Heights between the points of the grid now lie on the same flat triangles the ground is drawn with (`getRawTerrainHeight`). Before,
+  they followed a curved surface that could be more than 0.3 m off on steep ground, and grass or asphalt showed through paving.
+- Streets are drawn in smaller pieces where the ground bends under them, and the round patches at their joints follow the ground a
+  little below them. They used to cover the yellow lines on slopes.
+- A building pit at the south end and narrow ditches were left out of the height map.
+- The new heights ease into the old ones over about 40 m west of Ocean Avenue, about 50 m behind the boulevard farther north, and
+  along the streets past Carey Circle.
+- The rest of the city still has the coarse height map wherever no section here says otherwise. Compared with the same lidar map, the
+  streets by Shawmut Street and Dunn Road are about 1.5 m too high, and those of Point of Pines 0.3 to 1.5 m too low.
 
 ---
 

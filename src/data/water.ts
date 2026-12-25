@@ -3,6 +3,7 @@
  * `revereWater.json` holds the outlines; this file answers "is this spot wet, and how deep?" quickly.
  */
 import raw from './revereWater.json';
+import ridge from './beachRidge.json';
 
 export type Pt = [number, number];
 
@@ -80,13 +81,18 @@ export function reedSpots(): Pt[] {
   return Array.from({ length: bytes.length >> 2 }, (_, i): Pt => [view.getInt16(i * 4, true), view.getInt16(i * 4 + 2, true)]);
 }
 
-/** Changes to the height grid, for `elevation.ts`: calls back with a point's number and its height in meters. */
+/**
+ * Changes to the height grid, for `elevation.ts`: calls back with a point's number and its height in meters.
+ * First the shores, then the ridge under Revere Beach Boulevard, which the coarse height map had missed.
+ */
 export function eachGroundChange(change: (point: number, height: number) => void): void {
-  let at = 0;
-  for (let i = 0; i < file.ground.length; ) {
-    at += file.ground[i++];
-    const n = file.ground[i++];
-    for (let k = 0; k < n; k++) change(at + k, file.ground[i++] / 100);
+  for (const list of [file.ground, ridge.ground]) {
+    let at = 0;
+    for (let i = 0; i < list.length; ) {
+      at += list[i++];
+      const n = list[i++];
+      for (let k = 0; k < n; k++) change(at + k, list[i++] / 100);
+    }
   }
 }
 
