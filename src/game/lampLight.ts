@@ -68,7 +68,7 @@ export function drawLampPicture(lamps: Lamp[]): { data: Uint8Array; w: number; h
         const [dx, dz] = [l.x - (x0 + (i + 0.5) * DOT), l.z - (z0 + (j + 0.5) * DOT)];
         const d = Math.hypot(dx, dz);
         if (d >= REACH) continue;
-        const light = (l.power * (1 - (d / REACH) ** 2) ** 2) / (1 + (d / SPREAD) ** 2) ** 1.3;
+        const light = (l.power * (1 - (d / REACH) ** 2) ** 2) / (1 + (d / SPREAD) ** 2);
         // Walls catch it once it comes in low enough
         const wall = (light * Math.min(0.55, (0.5 * d) / HANGS)) / Math.max(d, 0.1);
         const k = (j * w + i) * 4;
@@ -141,7 +141,9 @@ export function layLampLight(lamps: Lamp[], parent: THREE.Object3D): void {
   THREE.ShaderChunk.lights_fragment_maps += /* glsl */ `
     #if defined( RE_IndirectDiffuse )
       if (uLampLight.x > 0.0) {
-        irradiance += lampLight(cameraPosition + geometryPosition * mat3(viewMatrix), inverseTransformDirection(geometryNormal, viewMatrix));
+        // Asphalt and leaves glitter under a lamp, which their dull colors alone would not show
+        float dull = 1.0 - smoothstep(0.03, 0.26, dot(material.diffuseColor, vec3(0.333)));
+        irradiance += lampLight(cameraPosition + geometryPosition * mat3(viewMatrix), inverseTransformDirection(geometryNormal, viewMatrix)) * (1.0 + 1.3 * dull);
       }
     #endif
   `;
