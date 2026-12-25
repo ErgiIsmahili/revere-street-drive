@@ -95,7 +95,7 @@ const empty = { resolveCircle: (x, z) => ({ hit: false, x, z }), touches: () => 
 
 /** The game's own player, standing on the court with a ball. */
 export function playerOn(where) {
-  const player = new G.PlayerOnFoot(new G.Scene(), [where], () => where.y + 0.11, audio);
+  const player = new G.PlayerOnFoot(new G.Scene(), [where], () => where.y + 0.11, audio, { person: 'hooper' });
   player.exitCar(where.x + 1, where.z + 1, 0, empty, where.y);
   return player;
 }

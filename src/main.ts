@@ -419,9 +419,9 @@ async function bootstrap(): Promise<void> {
     world.basketballCourts,
     world.getWalkSurfaceY,
     audio,
+    profile.me.look,
     world.constrainWalkPosition
   );
-  player.setLook(profile.me.look);
   player.record = () => profile.me.hoops;
   profile.on(({ profile: { look }, changed }) => changed.has('look') && player.setLook(look));
   const tennis = new TennisEngine(scene, world.tennisCourts, player, audio, () => profile.me.tennis, camera);

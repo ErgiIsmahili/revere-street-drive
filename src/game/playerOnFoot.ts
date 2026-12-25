@@ -340,6 +340,7 @@ export class PlayerOnFoot implements SportEngine {
     courts: BuiltBasketballCourt[],
     getWalkSurfaceY: (x: number, z: number, currentY?: number) => number,
     audio: DrivingAudio,
+    look: LookChoice,
     constrainWalkPosition?: (x: number, z: number, y: number) => { x: number; z: number } | null
   ) {
     this.courts = courts;
@@ -350,7 +351,8 @@ export class PlayerOnFoot implements SportEngine {
     this.rig = buildStandIn(0x1d4ed8, 0xfacc15, 0xdfb088, 0x181f2b);
     this.root = this.rig.root;
     this.body = this.rig.body;
-    this.humanActor = makeActor({ person: 'hooper' }, this.body);
+    this.humanActor = makeActor(look, this.body);
+    this.size = characterOf(look).height / 1.88;
     this.root.add(this.humanActor.container);
     this.ball = new BasketballView(scene);
     scene.add(this.root, this.ring, this.rivalRing, this.splashRing);
@@ -367,6 +369,7 @@ export class PlayerOnFoot implements SportEngine {
   /** Turns the player into somebody else. */
   public setLook(look: LookChoice): void {
     this.root.remove(this.humanActor.container);
+    this.humanActor.container.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
     this.humanActor = makeActor(look, this.body);
     this.size = characterOf(look).height / 1.88;
     this.dressForPlace();
@@ -606,6 +609,13 @@ export class PlayerOnFoot implements SportEngine {
     if (this.activeCourt && !this.humanActor.canDribble) this.humanActor.learnToDribble();
   }
 
+  /** Steps onto a court. */
+  private enterCourt(court: BuiltBasketballCourt): void {
+    this.activeCourt = court;
+    this.humanActor.hurry();
+    this.points = this.streak = this.makes = this.attempts = 0;
+  }
+
   private detectCourtAndBall(justEntered: boolean): void {
     if (this.match) return;
     if (this.suppressBasketball) {
@@ -625,12 +635,11 @@ export class PlayerOnFoot implements SportEngine {
     }
 
     if (found && found !== this.activeCourt) {
-      this.activeCourt = found;
+      this.enterCourt(found);
       this.camSmoothInit = false;
       this.velX = 0;
       this.velZ = 0;
       this.snapCameraToHoop(this.getAttackHoop(found));
-      this.points = this.streak = this.makes = this.attempts = 0;
       this.hintTimer = 5;
       this.giveBall();
     } else if (!found && this.activeCourt) {
@@ -657,10 +666,9 @@ export class PlayerOnFoot implements SportEngine {
     if (!court || !this.active) return;
     this.match = setup;
     this.tell = tell;
-    this.activeCourt = court;
+    this.enterCourt(court);
     this.suppressBasketball = false;
     this.y = this.floorY;
-    this.points = this.streak = this.makes = this.attempts = 0;
     this.stamina = 1;
     this.takeover = this.takeoverTimer = 0;
     const hoop = court.hoops[0];
@@ -726,6 +734,7 @@ export class PlayerOnFoot implements SportEngine {
       this.bot = new HoopsBot(this.scene, look);
       this.bot.onMove = () => this.getShaken();
     }
+    this.bot.actor.hurry();
     this.bot.hire(skill);
     this.bot.visible = true;
     return this.bot;
