@@ -34,7 +34,7 @@ interface CarSpec {
 /** The car a new player starts in. */
 export const DEFAULT_CAR: CarModelId = 'camry';
 
-const CAR_SPECS: Record<CarModelId, CarSpec> = {
+export const CAR_SPECS: Record<CarModelId, CarSpec> = {
   ferrari458: {
     name: 'Ferrari 458 Italia',
     bodyColor: 0xc8102e, // Rosso Corsa Metallic
@@ -154,6 +154,11 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
   },
 };
 
+/** Whether the Garage can paint it. Police cars keep their livery, and some bikes' colors are part of their model. */
+export function takesPaint(id: CarModelId): boolean {
+  return id !== 'cruiser' && (!CAR_BODIES[id].isTwoWheeler || isStandardGarageCar(id));
+}
+
 function disposeObjectTree(root: THREE.Object3D): void {
   if (root.userData.shared) return; // other cars in the city use the same shapes
   root.traverse((obj) => {
@@ -162,7 +167,11 @@ function disposeObjectTree(root: THREE.Object3D): void {
       mesh.geometry?.dispose();
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
-        if (m) m.dispose();
+        if (!m) continue;
+        // Plates and badges are drawn for this car alone
+        const { map } = m as THREE.MeshBasicMaterial;
+        if (map instanceof THREE.CanvasTexture) map.dispose();
+        m.dispose();
       }
     }
   });
@@ -210,7 +219,11 @@ export class CarController {
   /** 'easy' = momentum + road guide (easyDriving.ts), 'classic' = the original handling below. G switches. */
   public handling: HandlingMode = 'easy';
   private easy: EasyState = createEasyState();
-  private roadGuide = new RoadGuide(joinStreets(REVERE_CITY.roads));
+  private streets: RoadGuide | null = null;
+  /** Sorting out the streets takes a moment, which the car on show in the Garage does without: it never drives. */
+  private get roadGuide(): RoadGuide {
+    return (this.streets ??= new RoadGuide(joinStreets(REVERE_CITY.roads)));
+  }
 
   private modelId: CarModelId = DEFAULT_CAR;
   private streetCar: NpcCarSpec | null = null;
@@ -321,8 +334,12 @@ export class CarController {
     this.roadGuide.wanted = turn;
   }
 
+  public hasSiren(): boolean {
+    return this.modelId === 'cruiser';
+  }
+
   public toggleSiren(): boolean {
-    if (this.modelId !== 'cruiser') {
+    if (!this.hasSiren()) {
       this.sirenActive = false;
       return false;
     }
@@ -334,9 +351,9 @@ export class CarController {
     return this.modelReadyPromise;
   }
 
-  /** False for cars found on the street, and bikes whose colors are part of their model. */
+  /** False for cars found on the street too. */
   public canPaint(): boolean {
-    return !this.streetCar && (!this.isTwoWheeler() || isStandardGarageCar(this.modelId));
+    return !this.streetCar && takesPaint(this.modelId);
   }
 
   /** Whether this is a car taken off the street rather than one from the garage. */
@@ -411,11 +428,6 @@ export class CarController {
     this.group.add(this.navArrow);
   }
 
-  /** Has a garage car's model ready before the player asks for it. Changes nothing on screen. */
-  public prepareCar(id: CarModelId): void {
-    void loadGarageCar(id).then(() => forgetOldGarageCars(this.modelId));
-  }
-
   /**
    * Switches to a garage car without a gap: the current car keeps driving while the new one downloads,
    * then they trade places between two frames. Resolves to false if that did not happen, because the
@@ -435,6 +447,18 @@ export class CarController {
     await this.modelReadyPromise;
     forgetOldGarageCars(this.modelId);
     return 'done';
+  }
+
+  /** Takes the model off, so that its file can be let go of. For the one on show in the Garage: the player's car always has one. */
+  public takeOff(): void {
+    for (const part of [...this.bodyPivot.children]) {
+      if (part === this.cabin) continue;
+      disposeObjectTree(part);
+      this.bodyPivot.remove(part);
+    }
+    this.body = new THREE.Group();
+    this.frontWheelPivots = [];
+    this.wheelMeshes = [];
   }
 
   /** Switches cars. A `streetCar` drives like the given model but looks like the car found on the street. */

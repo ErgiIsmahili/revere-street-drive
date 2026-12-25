@@ -78,7 +78,7 @@
         <button id="btn-exit-car" class="hud-btn" type="button" title="Step Out / Enter Car (E)">Walk</button>
         <button id="btn-cam-cycle" class="hud-btn" type="button" title="Switch Camera View (C)">Cam</button>
         <button id="btn-fast-travel" class="hud-btn" type="button" title="Jump to Revere Streets &amp; Basketball Courts">Jump ▾</button>
-        <button id="btn-settings" class="hud-btn" type="button" title="Garage, Map Layer &amp; Atmosphere">Garage</button>
+        <button id="btn-settings" class="hud-btn" type="button" title="Your vehicles, and more to buy">Garage</button>
         <button id="btn-audio" class="hud-btn icon-btn" type="button" aria-label="Toggle sound" title="Toggle Sound (U)">🔇</button>
       </div>
     </header>
@@ -253,54 +253,35 @@
       <div id="travel-list" class="travel-list"></div>
     </aside>
 
-    <!-- Garage & World Settings Popover -->
-    <aside id="settings-panel" class="popover-panel hidden" aria-label="Garage and World Options">
-      <div class="popover-header">
-        <span>Garage &amp; World</span>
-        <button class="close-btn" data-close="settings-panel" type="button" aria-label="Close">×</button>
-      </div>
-
-      <div class="setting-group">
-        <div class="setting-label">3D Vehicle</div>
-        <div id="car-picker" class="car-grid">
-          <button class="car-card active" data-car="ferrari458" type="button"><img src="./models/garage/thumbs/ferrari458.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Ferrari 458 Italia</span></button>
-          <button class="car-card" data-car="porsche911" type="button"><img src="./models/garage/thumbs/porsche911.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Porsche 911 Turbo S GT</span></button>
-          <button class="car-card" data-car="amggt" type="button"><img src="./models/garage/thumbs/amggt.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Mercedes-AMG GT S</span></button>
-          <button class="car-card" data-car="mclarenp1" type="button"><img src="./models/garage/thumbs/mclarenp1.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">McLaren P1 GTR</span></button>
-          <button class="car-card" data-car="aventador" type="button"><img src="./models/garage/thumbs/aventador.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Lamborghini Aventador</span></button>
-          <button class="car-card" data-car="camry" type="button"><img src="./models/garage/thumbs/camry.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Toyota Camry</span></button>
-          <button class="car-card" data-car="cruiser" type="button"><img src="./models/garage/thumbs/cruiser.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Revere PD Cruiser</span></button>
-          <button class="car-card" data-car="motorcycle" type="button"><img src="./models/garage/thumbs/motorcycle.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Sport Motorcycle</span></button>
-          <button class="car-card" data-car="bicycle" type="button"><img src="./models/garage/thumbs/bicycle.webp" alt="" width="256" height="144" loading="lazy" decoding="async" /><span class="car-name">Coastal Bicycle</span></button>
-        </div>
-      </div>
-
-      <div class="setting-group">
-        <div class="setting-label">Custom Paint Respray</div>
-        <div id="paint-picker" class="paint-swatches">
-          <button class="paint-swatch factory active" data-color="factory" title="Its own color" type="button" aria-label="Its own color"></button>
-          <button class="paint-swatch" data-color="#c8102e" style="background:#c8102e" title="Rosso Corsa" type="button" aria-label="Rosso Corsa"></button>
-          <button class="paint-swatch" data-color="#c5ccd6" style="background:#c5ccd6" title="GT Silver" type="button" aria-label="GT Silver"></button>
-          <button class="paint-swatch" data-color="#1b3b6f" style="background:#1b3b6f" title="Deep Pearl Blue" type="button" aria-label="Deep Pearl Blue"></button>
-          <button class="paint-swatch" data-color="#141820" style="background:#141820" title="Obsidian Black" type="button" aria-label="Obsidian Black"></button>
-          <button class="paint-swatch" data-color="#f1f5f9" style="background:#f1f5f9" title="Pearl White" type="button" aria-label="Pearl White"></button>
-          <button class="paint-swatch" data-color="#166534" style="background:#166534" title="Emerald Coast" type="button" aria-label="Emerald Coast"></button>
-          <button class="paint-swatch" data-color="#eab308" style="background:#eab308" title="Sunset Gold" type="button" aria-label="Sunset Gold"></button>
-          <button class="paint-swatch" data-color="#ff6a00" style="background:#ff6a00" title="Papaya Orange" type="button" aria-label="Papaya Orange"></button>
-        </div>
-      </div>
-
-      <div class="setting-group">
-        <div class="setting-label">Driving Feel (G)</div>
-        <div id="handling-picker" class="chip-grid">
+    <!-- Settings: an app on the phone, where src/game/settingsPage.ts puts these. The Garage is in src/game/garageMenu.ts -->
+    <div id="settings" class="settings hidden">
+      <h3>Driving</h3>
+      <div class="set">
+        <span class="set-name">Handling <kbd>G</kbd></span>
+        <div id="handling-picker" class="set-choice">
           <button class="chip-btn active" data-handling="easy" type="button">Easy Cruise</button>
           <button class="chip-btn" data-handling="classic" type="button">Original</button>
         </div>
+        <p>Easy Cruise follows the street when you let go of the steering.</p>
       </div>
+      <div class="set">
+        <span class="set-name">Camera <kbd>C</kbd></span>
+        <div id="camera-picker" class="set-choice">
+          <button class="chip-btn active" data-cam="chase" type="button">Chase Near</button>
+          <button class="chip-btn" data-cam="chase_far" type="button">Chase Far</button>
+          <button class="chip-btn" data-cam="cockpit" type="button">Driver View</button>
+          <button class="chip-btn" data-cam="bumper" type="button">Bumper Cam</button>
+          <button class="chip-btn" data-cam="hood" type="button">Street Hood</button>
+          <button class="chip-btn" data-cam="orbit" type="button">Cinematic 360</button>
+          <button class="chip-btn" data-cam="aerial" type="button">Aerial Map</button>
+        </div>
+      </div>
+      <label class="set toggle-row"><span>Pedals on the screen</span><input id="toggle-touch" type="checkbox" /></label>
 
-      <div class="setting-group">
-        <div class="setting-label">Revere FM Radio (F)</div>
-        <div id="radio-picker" class="chip-grid">
+      <h3>Sound</h3>
+      <div class="set">
+        <span class="set-name">Radio <kbd>F</kbd></span>
+        <div id="radio-picker" class="set-choice">
           <button class="chip-btn active" data-radio="off" type="button">Off</button>
           <button class="chip-btn" data-radio="synthwave" type="button">🌊 Coastal Synth</button>
           <button class="chip-btn" data-radio="lofi" type="button">🌆 Midnight Lo-Fi</button>
@@ -308,75 +289,49 @@
         </div>
       </div>
 
-      <div class="setting-group">
-        <div class="setting-label">Map Surface (M)</div>
-        <div id="map-layer-picker" class="chip-grid">
-          <button class="chip-btn active" data-layer="hybrid" type="button">Aerial + Roads</button>
-          <button class="chip-btn" data-layer="satellite" type="button">Pure Aerial</button>
-          <button class="chip-btn" data-layer="street" type="button">Clean Vector</button>
+      <h3>Sky</h3>
+      <div class="set">
+        <span class="set-name">Time of day <kbd>T</kbd></span>
+        <div id="time-picker" class="set-choice three">
+          <button class="chip-btn active" data-time="day" type="button">Day</button>
+          <button class="chip-btn" data-time="golden" type="button">Sunset</button>
+          <button class="chip-btn" data-time="night" type="button">Night</button>
+        </div>
+      </div>
+      <div class="set">
+        <span class="set-name">Weather</span>
+        <div id="weather-picker" class="set-choice three">
+          <button class="chip-btn active" data-weather="clear" type="button">Clear</button>
+          <button class="chip-btn" data-weather="mist" type="button">Mist</button>
+          <button class="chip-btn" data-weather="rain" type="button">Rain</button>
         </div>
       </div>
 
-      <div class="setting-group">
-        <div class="setting-label">Time of Day (T)</div>
-        <div id="time-picker" class="chip-grid">
-          <button class="chip-btn active" data-time="day" type="button">Coastal Day</button>
-          <button class="chip-btn" data-time="golden" type="button">Vice Sunset</button>
-          <button class="chip-btn" data-time="night" type="button">Midnight Neon</button>
-        </div>
-      </div>
-
-      <div class="setting-group">
-        <div class="setting-label">Coastal Weather</div>
-        <div id="weather-picker" class="chip-grid">
-          <button class="chip-btn active" data-weather="clear" type="button">☀️ Clear</button>
-          <button class="chip-btn" data-weather="mist" type="button">🌫️ Coastal Mist</button>
-          <button class="chip-btn" data-weather="rain" type="button">🌧️ Coastal Rain</button>
-        </div>
-      </div>
-
-      <div class="setting-group">
-        <div class="setting-label">Camera View (C)</div>
-        <div id="camera-picker" class="chip-grid">
-          <button class="chip-btn active" data-cam="chase" type="button">Chase Near</button>
-          <button class="chip-btn" data-cam="chase_far" type="button">Chase Far</button>
-          <button class="chip-btn" data-cam="bumper" type="button">Bumper Cam</button>
-          <button class="chip-btn" data-cam="hood" type="button">Street Hood</button>
-          <button class="chip-btn" data-cam="cockpit" type="button">Driver View</button>
-          <button class="chip-btn" data-cam="orbit" type="button">Cinematic 360</button>
-          <button class="chip-btn" data-cam="aerial" type="button">Aerial Map</button>
-        </div>
-      </div>
-
-      <div class="setting-group">
-        <div class="setting-label">Graphics Quality</div>
-        <div id="quality-picker" class="chip-grid">
+      <h3>Graphics</h3>
+      <div class="set">
+        <span class="set-name">Quality</span>
+        <div id="quality-picker" class="set-choice four">
           <button class="chip-btn" data-quality="low" type="button">Low</button>
           <button class="chip-btn" data-quality="medium" type="button">Medium</button>
           <button class="chip-btn active" data-quality="high" type="button">High</button>
           <button class="chip-btn" data-quality="ultra" type="button">Ultra</button>
         </div>
+        <p>Lower runs smoother and uses less battery.</p>
       </div>
+      <label class="set toggle-row"><span>Glow and reflections</span><input id="toggle-bloom" type="checkbox" checked /></label>
 
-      <div class="setting-group">
-        <label class="toggle-row">
-          <span>Bloom &amp; Reflections</span>
-          <input id="toggle-bloom" type="checkbox" checked />
-        </label>
-        <label class="toggle-row">
-          <span>3D Buildings</span>
-          <input id="toggle-buildings" type="checkbox" checked />
-        </label>
-        <label class="toggle-row">
-          <span>Landmark Beacons</span>
-          <input id="toggle-beacons" type="checkbox" checked />
-        </label>
-        <label class="toggle-row">
-          <span>On-Screen Touch Pedals</span>
-          <input id="toggle-touch" type="checkbox" />
-        </label>
+      <h3>City</h3>
+      <div class="set">
+        <span class="set-name">Ground <kbd>M</kbd></span>
+        <div id="map-layer-picker" class="set-choice three">
+          <button class="chip-btn active" data-layer="hybrid" type="button">Photo and roads</button>
+          <button class="chip-btn" data-layer="satellite" type="button">Photo only</button>
+          <button class="chip-btn" data-layer="street" type="button">Drawn</button>
+        </div>
       </div>
-    </aside>
+      <label class="set toggle-row"><span>Buildings</span><input id="toggle-buildings" type="checkbox" checked /></label>
+      <label class="set toggle-row"><span>Landmark beacons</span><input id="toggle-beacons" type="checkbox" checked /></label>
+    </div>
 
     <!-- Bottom HUD -->
     <footer id="hud-bottom" class="hud-bottom hidden">
