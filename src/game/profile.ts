@@ -152,8 +152,9 @@ export class ProfileStore {
     if (sum > 0) this.set({ ...this.profile, cash: whole(this.profile.cash + sum) }, ['cash'], { amount: sum, why });
   }
 
-  /** Takes the money and says true, or changes nothing and says false when there is not enough. */
+  /** Takes the money and says true, or changes nothing and says false when there is not enough, or when it is no amount at all. */
   public spend(amount: number, why: MoneyReason): boolean {
+    if (!Number.isFinite(amount) || amount < 0) return false;
     const sum = whole(amount);
     if (sum > this.profile.cash) return false;
     if (sum > 0) this.set({ ...this.profile, cash: this.profile.cash - sum }, ['cash'], { amount: -sum, why });

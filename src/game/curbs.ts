@@ -1,5 +1,5 @@
 import { REVERE_CITY, getEffectiveRoadWidth, getRoadSidewalkSpec, getStreetRecord, type RoadData } from '../data/revereCity';
-import { inBridgeBox } from '../data/crossings';
+import { inRailCut, nearDeck } from '../data/crossings';
 import { isWater, onBridge } from '../data/water';
 import { headingOf, joinStreets } from './streetNetwork';
 
@@ -140,7 +140,7 @@ export class Curbs {
     }
     if (!found) return null;
     const curb = this.at(found.road, found.at);
-    return onBridge(curb.x, curb.z) || isWater(curb.x, curb.z) || inBridgeBox(curb.x, curb.z) ? null : curb;
+    return onBridge(curb.x, curb.z) || isWater(curb.x, curb.z) || nearDeck(curb.x, curb.z, 8) || inRailCut(curb.x, curb.z, 8) ? null : curb;
   }
 
   /** The place this far along a street (m). */

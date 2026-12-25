@@ -145,12 +145,16 @@ export function readCode(text: string): string | null {
 
 export const NAME_LENGTH = 14;
 
-/** A player's name as others see it: letters, numbers and simple marks, never empty. */
+/** A player's name as others see it: letters of any script, numbers and simple marks, never empty. */
 export function cleanName(text: unknown): string {
-  const name = String(text ?? '')
+  const name = (typeof text === 'string' ? text.slice(0, 200) : '')
     .normalize('NFKC')
-    .replace(/[^\p{L}\p{N} ._'-]/gu, '')
     .replace(/\s+/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'") // what a phone types for '
+    .replace(/[^\p{L}\p{M}\p{N} ._'-]/gu, '')
+    .replace(/(^|[^\p{L}\p{M}])\p{M}+/gu, '$1') // accents and vowel signs only belong on a letter,
+    .replace(/(\p{M}{2})\p{M}+/gu, '$1') // and not in towers that reach over the line above
+    .replace(/ +/g, ' ')
     .trim();
   return [...name].slice(0, NAME_LENGTH).join('').trim() || 'Player';
 }

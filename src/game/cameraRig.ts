@@ -82,8 +82,12 @@ export class CameraRig {
   private camRoll = 0;
   private chaseHeading = 0;
   private chaseHeadingInit = false;
+  private fov: number;
+  /** Has the last word on each picture, after the rig has put the camera where the game wants it. */
+  public director: ((camera: THREE.PerspectiveCamera) => void) | null = null;
 
   constructor(private camera: THREE.PerspectiveCamera, initX: number, initZ: number, initHeading: number) {
+    this.fov = camera.fov;
     this.snapTo(initX, initZ, initHeading);
   }
 
@@ -136,6 +140,10 @@ export class CameraRig {
       override,
     } = s;
     const camera = this.camera;
+    if (camera.fov !== this.fov) {
+      camera.fov = this.fov; // the director had it
+      camera.updateProjectionMatrix();
+    }
     const fwdX = Math.sin(heading);
     const fwdZ = -Math.cos(heading);
     const rightX = Math.cos(heading);
@@ -372,5 +380,7 @@ export class CameraRig {
     if (Math.abs(this.camRoll) > 0.0005) {
       camera.rotateZ(this.camRoll);
     }
+    this.fov = camera.fov;
+    this.director?.(camera);
   }
 }

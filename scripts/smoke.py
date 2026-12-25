@@ -286,7 +286,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
 
 
 def loading_film(browser: Any, base: str, name: str) -> None:
-    """Opens the game the way a player does, and checks the loading screen hands over to it."""
+    """Opens the game the way a new player does: the loading screen, making a character, then driving. And once more, coming back."""
     print(f"\nloading screen, {name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
@@ -296,8 +296,21 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     page.goto(f"{base}?quality=low&time=night{query}")
     check(page.evaluate("() => window.revereLoading?.timeOfDay") == "night", "the loading screen started")
     page.wait_for_selector("#loading-overlay", state="hidden")
-    check(page.locator("#hud-topbar").is_visible(), "it gives way to the game")
+    page.wait_for_selector("#who.on")
+    check(not page.locator("#hud-topbar").is_visible(), "a new player makes a character first")
+    page.locator(".who-arrow").last.click()
+    page.locator("#who-name").fill("Dee")
+    picture(page, f"{name}-character")
+    page.locator(".who-start").click()
+    page.wait_for_selector("#hud-topbar", state="visible")
     check("Shawmut" in (page.locator("#street-name").text_content() or ""), "the car is on Shawmut Street")
+    page.wait_for_timeout(1_500)  # the save is written a moment later
+    page.reload()
+    page.wait_for_selector("#loading-overlay", state="hidden")
+    page.wait_for_selector("#hud-topbar", state="visible")
+    said = page.locator("#toast-banner").text_content() or ""
+    check("Welcome back, Dee. Shawmut Street." in said, "somebody who comes back carries on where they were", repr(said))
+    check(page.locator("#who").count() == 0, "without making a character again")
     check(not errors, "no script errors", " | ".join(errors[:4]))
     ctx.close()
 

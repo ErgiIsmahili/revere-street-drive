@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { assetManager, LoadedGLB } from './assetManager';
+import { loadFirst } from './phoneMode';
 
 /**
  * Realistic people, converted from the VALID avatar library (MIT, see public/models/CREDITS.md)
@@ -68,11 +69,10 @@ export function useOldPeople(): boolean {
   return new URLSearchParams(window.location.search).get('people') === 'old';
 }
 
-/** `now` does not wait for the game to be on screen first. */
+/** `now` does not wait for the game to be on screen first, and goes ahead of all other models. */
 export function loadPerson(id: PersonId, now = false): Promise<LoadedGLB | null> {
-  const key = `person_${id}`;
-  const cached = assetManager.getCached(key);
-  return cached ? Promise.resolve(cached) : assetManager.loadGLB(key, PEOPLE[id].url, { now });
+  if (now) loadFirst(PEOPLE[id].url);
+  return assetManager.loadGLB(`person_${id}`, PEOPLE[id].url, { now });
 }
 
 export interface KitStyle {

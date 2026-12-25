@@ -49,13 +49,6 @@
     return fromNoon < halfDay - 60 ? 'day' : fromNoon < halfDay + 30 ? 'golden' : 'night';
   }
 
-  const testing = ['1', 'true'].includes(params.get('bench'));
-  const asked = { day: 'day', sunset: 'golden', sunrise: 'golden', golden: 'golden', night: 'night' }[params.get('time') || ''];
-  const timeOfDay = asked || (testing ? 'day' : sunOverRevere(new Date()));
-  const look = timeOfDay === 'golden' ? 'sunset' : timeOfDay;
-  const file = (name) => `./loading/${look}-${name}`;
-  overlay.dataset.look = look;
-
   const read = (key) => {
     try {
       return JSON.parse(localStorage.getItem(key) || 'null');
@@ -63,6 +56,18 @@
       return null;
     }
   };
+
+  const testing = ['1', 'true'].includes(params.get('bench'));
+  const times = { __proto__: null, day: 'day', sunset: 'golden', sunrise: 'golden', golden: 'golden', night: 'night' };
+  const asked = times[params.get('time') || ''];
+  /** What the player last chose themselves (see src/game/intro.ts), for as long as it feels like the same day. */
+  const chosen = read('revere_time');
+  const kept = chosen && Date.now() - chosen.at < 12 * 36e5 && times[chosen.time];
+  const timeOfDay = asked || (testing ? 'day' : kept || sunOverRevere(new Date()));
+  const look = timeOfDay === 'golden' ? 'sunset' : timeOfDay;
+  const file = (name) => `./loading/${look}-${name}`;
+  overlay.dataset.look = look;
+
   /** The last visit to this phone ended in a crash (see src/game/phoneMode.ts): keep it light. */
   const boot = read('revere_phone_boot');
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || !overlay.animate;
@@ -98,6 +103,11 @@
   let rate = 1;
   let clock = { real: 0, film: 0 };
   let running = false;
+  /** When the film was stopped for a question, and how long all questions took. */
+  let heldSince = 0;
+  let heldFor = 0;
+  /** Seconds since the page opened, without the time that loading stood still. */
+  const waited = () => (performance.now() - heldFor) / 1000;
   const time = () => (running ? clock.film + ((performance.now() - clock.real) / 1000) * rate : clock.film);
 
   /** Hands the browser everything that moves from now on. */
@@ -186,7 +196,7 @@
   function keepPace() {
     if (!running || ready || calm) return;
     const now = time();
-    const left = Math.max(0.5, expected - performance.now() / 1000);
+    const left = Math.max(0.5, expected - waited());
     if (now < CLIP - 0.3) {
       setRate(clamp((CLIP - now) / Math.max(0.4, left - expected * 0.36), 0.72, 1.3));
       const takes = Math.max(1.6, (left - (CLIP - now) / rate) * rate);
@@ -226,7 +236,7 @@
   }
 
   function begin() {
-    if (running || closed) return;
+    if (running || closed || heldSince) return;
     clock = { real: performance.now(), film: stills ? 0 : film.currentTime };
     running = true;
     play();
@@ -318,7 +328,7 @@
       held = '';
       if (message && steps[steps.length - 1][1] !== message) steps.push([pct, message]);
       if (testing) return write(message);
-      const now = performance.now() / 1000;
+      const now = waited();
       seen.push([pct, now]);
       const share = shareAt(pct);
       // The further along, the more this visit counts and the less the guess it started from
@@ -335,12 +345,35 @@
       held = message;
       write(message);
     },
+    /** Stops the film while the player has a question to answer, and goes on from there. */
+    hold(on) {
+      if (closed || on === Boolean(heldSince)) return;
+      if (on) {
+        clock.film = time();
+        running = false;
+        heldSince = performance.now();
+        film.pause();
+        for (const a of playing) a.pause();
+        return;
+      }
+      heldFor += performance.now() - heldSince;
+      heldSince = 0;
+      if (testing) return;
+      const goOn = () => {
+        if (playing.length === 0 || (!stills && !film.ended)) return begin();
+        clock.real = performance.now();
+        running = true;
+        for (const a of playing) a.play();
+      };
+      if (stills || film.ended) goOn();
+      else film.play().then(goOn, toStills);
+    },
     /** The game is on screen underneath. Settles when the loading screen starts to fade into it. */
     finish() {
       if (testing) close();
       if (!ready) {
         ready = true;
-        const total = performance.now() / 1000;
+        const total = waited();
         try {
           // Not when the page sat in a background tab, where loading crawls
           if (!testing && total < 60 && !wasHidden) {
@@ -396,7 +429,7 @@
   }
   document.addEventListener('visibilitychange', () => {
     wasHidden = wasHidden || document.hidden;
-    if (!document.hidden && !closed && !stills && film.paused && !film.ended) film.play().catch(() => {});
+    if (!document.hidden && !closed && !stills && !heldSince && film.paused && !film.ended) film.play().catch(() => {});
   });
   overlay.addEventListener('pointerdown', skipNow);
   addEventListener('keydown', skipNow);

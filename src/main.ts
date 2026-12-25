@@ -7,7 +7,7 @@ import {
   getDistrictName,
   snapToNearestRoad,
 } from './data/revereCity';
-import { getTerrainHeight } from './data/elevation';
+import { getStartHeight, getTerrainHeight } from './data/elevation';
 import {
   buildRevereWorld,
   CityWorld,
@@ -49,6 +49,8 @@ import { ProfileStore } from './game/profile';
 import { Phone } from './game/phone';
 import { Hud } from './game/hud';
 import { mountIntro } from './game/intro';
+import { useSaveFromLink } from './game/moveSave';
+import { clearOfThings, dryLand } from './game/startSpot';
 import { mountOtherPlayers } from './game/otherPlayers';
 import { mountRiders } from './game/riders';
 import { mountShop } from './game/shop';
@@ -151,6 +153,7 @@ declare global {
       readonly clipReady: Promise<void>;
       progress(pct: number, message: string): void;
       say(message: string): void;
+      hold(on: boolean): void;
       finish(): Promise<void>;
       close(): void;
     };
@@ -213,6 +216,8 @@ async function bootstrap(): Promise<void> {
 
   let contextLost = false;
   let currentQuality: QualityLevel = isLightMode() ? 'low' : detectInitialQuality(isTouchDevice);
+  /** Set while the picture hardly moves, which leaves time to draw it finer than usual. */
+  let sharp = false;
 
   const getViewportSize = () => {
     const rect = canvas.getBoundingClientRect();
@@ -225,7 +230,7 @@ async function bootstrap(): Promise<void> {
       Math.round(rect.height || window.visualViewport?.height || window.innerHeight || 1)
     );
     const presetDpr = QUALITY_PRESETS[currentQuality].dprCap;
-    const dpr = Math.min(window.devicePixelRatio || 1, presetDpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, sharp ? Math.max(presetDpr, isLightMode() ? 1.5 : 2) : presetDpr);
     return { w, h, dpr };
   };
 
@@ -376,8 +381,9 @@ async function bootstrap(): Promise<void> {
   const compactTextures = isTouchDevice || currentQuality === 'low';
   // Tests start from scratch with the starting car, unless they ask for the player's save with &save=1
   const profile = new ProfileStore(bench.enabled && !new URLSearchParams(window.location.search).has('save'));
+  await useSaveFromLink(profile, (on) => loading?.hold(on));
   // New players start where the loading film lands, so its last picture turns into the game. Others carry on where they were.
-  const startStop = profile.me.spot ?? START_SPOT;
+  let startStop = profile.me.spot ? dryLand(profile.me.spot) : START_SPOT;
   const world: CityWorld = await buildRevereWorld(renderer, setProgress, compactTextures, {
     x: startStop.x,
     z: startStop.z,
@@ -385,6 +391,7 @@ async function bootstrap(): Promise<void> {
     shadowScale: initPreset.shadowScale,
   });
   scene.add(world.group);
+  startStop = clearOfThings(startStop, world, getStartHeight(startStop.x, startStop.z, startStop.heading));
 
   await breathe();
   packShapes(world.group);
@@ -1326,7 +1333,8 @@ async function bootstrap(): Promise<void> {
   const rides = mountMidnightRide(ctx);
   const shop = mountShop(ctx);
   const features: Feature[] = [ctx.room, ctx.others, mountRiders(ctx), shop, rides, mountPark(ctx), mountTutorial(ctx, rides)];
-  const intro = mountIntro(ctx);
+  const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
+  features.push(intro);
 
   setProgress(100, 'Ready to drive Revere!');
   const showGame = async () => {
@@ -1334,21 +1342,15 @@ async function bootstrap(): Promise<void> {
     const welcomed = bench.enabled && !new URLSearchParams(window.location.search).has('intro') ? undefined : intro.welcome();
     if (loading) await loading.finish();
     else hideLoading();
-    await welcomed;
+    const line = await welcomed;
     topbar.classList.remove('hidden');
     bottomHud.classList.remove('hidden');
     phone.setButtonVisible(true);
     hud.setVisible(true);
     // The first ride shows new players around by itself
     if (profile.me.intro === 'done' && profile.me.tutorial === 'todo' && !isLightMode()) return;
-    showToast(
-      isLightMode()
-        ? 'Light mode: the last visit ran out of memory. Open the phone, then Settings, to pick better graphics again.'
-        : isTouchDevice
-        ? 'Shawmut St · Hold GAS & steer ◀ ▶ · Try Jump ▾ to Point of Pines or Beach St!'
-        : 'Welcome to 02151 · Revere, Massachusetts! Try Jump ▾ to Point of Pines or Shift for Nitro',
-      3.8
-    );
+    if (isLightMode()) showToast('Light mode: the last visit ran out of memory. Open the phone, then Settings, to pick better graphics again.', 3.8);
+    else if (line) showToast(line, 3.8);
   };
 
   /** Moves the player's car and the traffic around it. */
