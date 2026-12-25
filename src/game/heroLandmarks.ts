@@ -27,6 +27,7 @@ import { MIDFIELD, STADIUM, stadiumSpot } from './stadiumField';
 import { buildStadiumStands, isStandsOutline, standSurface } from './stadiumStands';
 import { BANDSTAND, buildBeachPavilions, isBeachPavilion, promenadeSurface } from './beachPavilions';
 import { buildNorthgate, isNorthgateRow, northgateFloor } from './northgate';
+import { buildSuffolkDowns, isAmaya, isSuffolkSite, suffolkFloor } from './suffolkDowns';
 import {
   buildBeachmontGables,
   buildBianchis,
@@ -54,6 +55,7 @@ import { buildMillsFireStation, buildMirageHall, buildYachtClub } from './pointO
  * - Immaculate Conception Church (133 Beach St)
  * - Revere Beach Blvd waterfront condo towers (balconies, glass rails, crowns) + DRYFT sign
  * - Northgate Shopping Center: the row of shops and the tall sign (northgate.ts)
+ * - Suffolk Downs: Amaya, two building sites and the amphitheater (suffolkDowns.ts)
  * - William G. Reinstein Bandstand (Revere Beach seawall promenade at Shirley Ave)
  * Buildings modelled after real photos (City Hall, library, fire station, Kelly's...) are in landmarkBuildings.ts.
  */
@@ -134,7 +136,7 @@ function getHeroKey(b: BuildingData): HeroKey | null {
 
 /** True when the generic OSM extrusion should be skipped (collision is still registered!). */
 export function isHeroLandmarkFootprint(b: BuildingData): boolean {
-  return b.sc !== undefined || getHeroKey(b) !== null || isUpperBroadway(b) || isStandsOutline(b) || isBeachPavilion(b) || isNorthgateRow(b);
+  return b.sc !== undefined || getHeroKey(b) !== null || isUpperBroadway(b) || isStandsOutline(b) || isBeachPavilion(b) || isNorthgateRow(b) || isAmaya(b) || isSuffolkSite(b);
 }
 
 /**
@@ -142,7 +144,7 @@ export function isHeroLandmarkFootprint(b: BuildingData): boolean {
  * [356.4, 672.0]), the pavilions of the beach and the stands of the stadium, whose OSM footprint should NOT be extruded as a solid wall or collider.
  */
 export function isWalkablePlazaCanopyFootprint(b: BuildingData): boolean {
-  if (isStandsOutline(b) || isBeachPavilion(b)) return true;
+  if (isStandsOutline(b) || isBeachPavilion(b) || isSuffolkSite(b)) return true;
   if (!b.ob) return false;
   return b.h <= 4.5 && Math.abs(b.ob[0] - 356.4) < 3.0 && Math.abs(b.ob[1] - 672.0) < 3.0;
 }
@@ -869,6 +871,7 @@ export function buildRevereHeroLandmarks(
   safe('Revere Beach Clock and pavilions', () => buildBeachPavilions(staticGroup, M, neonList, collider));
   safe('Condo towers', () => buildCondoTowers(staticGroup, parent, chunkMgr, M, neonList));
   safe('Northgate', () => buildNorthgate(staticGroup, M, collider, REVERE_CITY.buildings.find(isNorthgateRow)));
+  safe('Suffolk Downs', () => buildSuffolkDowns(staticGroup, M, collider));
 
   batchStaticGroupByMaterial(staticGroup, parent, chunkMgr, {
     chunkSize: 320,
@@ -883,6 +886,8 @@ export function buildRevereHeroLandmarks(
     if (promenade !== null) return promenade;
     const shops = northgateFloor(x, z);
     if (shops !== null) return shops;
+    const amp = suffolkFloor(x, z);
+    if (amp !== null) return amp;
     // 1. Walkable Wonderland Pedestrian Bridge (ramps + elevated skybridge over Ocean Ave)
     if (bridgeSpec && currentY !== undefined) {
       const b = bridgeSpec;
