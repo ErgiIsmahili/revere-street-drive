@@ -148,10 +148,7 @@ export function getCrossingHeight(x: number, z: number, low: boolean): number {
   const raw = getRawTerrainHeight(x, z);
   const c = crossingAt(x, z);
   if (!c) return raw;
-  if (!low) return c.high(x, z, raw);
-  if (!c.floor) return raw;
-  const [y, share] = c.floor(z);
-  return raw + (y - raw) * share;
+  return low ? c.low(x, z, raw) : c.high(x, z, raw);
 }
 
 /** Height of the deck of a bridge at a spot, or null where there is none. */

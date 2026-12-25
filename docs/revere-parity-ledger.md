@@ -336,6 +336,20 @@ Bridge R-05-015. The game had the parkway and Broadway crossing at street level 
 
 ---
 
+## Bridges over the Commuter Rail by Bell Circle
+
+The game's ground came from a coarse height map here: the tracks climbed over hills up to 5 m high, and the streets crossed them at
+street level. The strip along the tracks now has its real shape, in parts that join on to each other (`makeStrip` in
+`src/data/crossings.ts`).
+
+| Part | What | Source |
+| :--- | :--- | :--- |
+| `parkwayRail.json` | Revere Beach Parkway, 10.6 m up, with the tracks at 4 m, the banks of the ramps to Bell Circle, and Winthrop Avenue's end | USGS 1 m lidar height map, public domain |
+| | Place, skew and width of the bridge | The same map and USGS aerial photos, and the mapped widths of the roadways |
+| | Stand-ins | Beams, pier, stone walls, railings and wire fence. No street photo was used |
+
+---
+
 ## Point of Pines
 
 Matched to the street photos in the city assessor database and, for the new fire station, the builder's project photo
@@ -462,7 +476,7 @@ The locked record of 154 Bradstreet Ave was opened at the owner's request on 202
 
 ## Next `unverified` Queue
 
-- **Other commuter rail crossings**: VFW Parkway, Lee Burbank Highway, Revere Beach Parkway (x -750) and Bridge Street cross the tracks at street level in the game. Not checked yet.
+- **Other commuter rail crossings**: VFW Parkway and Lee Burbank Highway go over the tracks on bridges, but cross them at street level in the game. Bridge Street in Oak Island really does cross at street level, and needs its gates and lights.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---
