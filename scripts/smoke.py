@@ -142,6 +142,48 @@ def play_courts(page: Page, name: str) -> None:
     page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); }")
 
 
+def play_first_game(page: Page, name: str) -> None:
+    """What a new player goes through: the drive to Hill Park, Dom, a lost game, one that is won, and the money."""
+
+    def card() -> str:
+        return " ".join((page.locator("#hud-cards").inner_text()).split())
+
+    def tap(text: str) -> None:
+        page.evaluate("t => [...document.querySelectorAll('#hud-cards button')].find(b => b.offsetParent && b.textContent.startsWith(t)).click()", text)
+        page.evaluate("() => __revereBench.step(1)")
+
+    def game_over(mine: int, theirs: int) -> None:
+        page.evaluate("([a, b]) => { const { player } = __revereBench.game(); const { tell } = player; tell.score(a, b); tell.over(a > b); }", [mine, theirs])
+        page.evaluate("() => __revereBench.step(1)")
+
+    page.evaluate("() => { __revereBench.teleportTo(108, 393, 1.95); const { profile, hud } = __revereBench.game(); profile.change({ intro: 'done' }); hud.setVisible(true); __revereBench.step(5); }")
+    check("to drive" in card(), "new players learn to drive first", card())
+    page.keyboard.down("ArrowUp")
+    page.evaluate("() => __revereBench.step(5)")
+    page.keyboard.up("ArrowUp")
+    said = page.locator("#gps-banner").text_content() or ""
+    check("Hill Park" in said and "to drive" not in card(), "then the GPS leads to Hill Park", f"{said} / {card()}")
+    page.evaluate("() => { __revereBench.enterOnFootAt(-1688, 829); __revereBench.step(2); }")
+    check("Dom wants to play you" in card(), "where somebody wants to play them", card())
+    page.wait_for_timeout(4_000)
+    frames(page, 4)
+    show(f"{name}-dom", picture(page, f"{name}-dom"))
+    before = page.evaluate("() => __revereBench.game().profile.me.cash")
+    tap("Play to 5")
+    check(page.evaluate("() => __revereBench.game().player.match?.opponent.name") == "Dom", "the game is on")
+    game_over(3, 5)
+    check("Dom wins" in card() and "Run it back" in card(), "whoever loses can run it back", card())
+    tap("Run it back")
+    game_over(5, 4)
+    check("You win" in card(), "and win", card())
+    me = page.evaluate("() => { const { me } = __revereBench.game().profile; return [me.tutorial, me.cash]; }")
+    check(me == ["done", before + 1000], "for $1,000", str(me))
+    tap("Shake hands")
+    check("Midnight Ride" in card(), "and hear what to do next", card())
+    picture(page, f"{name}-what-now")
+    page.evaluate("() => { document.querySelector('.next-close').click(); __revereBench.exitOnFoot(); }")
+
+
 def visit_garage(page: Page, name: str) -> None:
     """Looks at every vehicle in the Garage, paints one, buys one and drives it. Starts in a car off the street."""
 
@@ -219,8 +261,11 @@ def play_clock(page: Page, name: str) -> None:
         frames(page, 6)
         img = picture(page, f"{name}-clock-{what}")
         show(f"{name}-clock-{what}", img)
-        w, h = img.size
-        light[what] = ImageStat.Stat(img.crop((0, int(h * 0.55), w, h)).convert("L")).mean[0]
+        # Street lamps and other cars light the street, so the sky says how dark it is
+        page.evaluate("() => { __revereBench.setHudVisible(false); document.getElementById('time-panel').style.visibility = 'hidden'; }")
+        w, h = (sky := picture(page, f"{name}-clock-{what}-sky")).size
+        light[what] = ImageStat.Stat(sky.crop((0, 0, w, int(h * 0.35))).convert("L")).mean[0]
+        page.evaluate("() => { __revereBench.setHudVisible(true); document.getElementById('time-panel').style.visibility = ''; }")
     check(page.inner_text("#clock-now") == "10:00 PM", "the slider sets the time", page.inner_text("#clock-now"))
     check(light["noon"] > light["evening"] + 25, "it gets dark", f"brightness {light['noon']:.0f} at noon, {light['evening']:.0f} at 10 PM")
     page.click('[data-time="golden"]')
@@ -317,6 +362,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     page.evaluate("() => document.getElementById('btn-mode-roam').click()")
 
     play_courts(page, name)
+    play_first_game(page, name)
 
     for t_ in ("golden", "night", "day"):
         page.evaluate("t => __revereBench.setTimeOfDay(t)", t_)

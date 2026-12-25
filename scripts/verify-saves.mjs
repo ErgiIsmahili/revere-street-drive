@@ -82,7 +82,7 @@ function unsound(p) {
   if (p.spot !== null && ![p.spot.x, p.spot.z, p.spot.heading].every(Number.isFinite)) return 'spot';
   if (!['new', 'made', 'done'].includes(p.intro) || !['todo', 'done', 'skipped'].includes(p.tutorial)) return 'intro or tutorial';
   if (![p.rides.count, p.rides.earned].every(wholeUpTo)) return 'rides';
-  for (const r of [p.hoops, p.tennis]) if (![r.won, r.lost, r.streak, r.bestStreak].every(wholeUpTo)) return 'records';
+  for (const r of [p.hoops, p.tennis]) if (![r.won, r.lost, r.streak, r.bestStreak, r.friends].every(wholeUpTo)) return 'records';
   if (JSON.stringify(p).length > 4000) return 'much too large';
   return null;
 }
@@ -100,7 +100,7 @@ const DEE = {
   intro: 'done',
   tutorial: 'done',
   rides: { count: 12, earned: 2310 },
-  hoops: { won: 5, lost: 3, streak: 2, bestStreak: 4, friends: 0 },
+  hoops: { won: 5, lost: 3, streak: 2, bestStreak: 4, friends: 2 },
   tennis: { won: 1, lost: 0, streak: 1, bestStreak: 1, friends: 0 },
 };
 const same = (a, b) => isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));

@@ -234,7 +234,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
       return;
     }
     const moved = Math.hypot(car.x - last.x, car.z - last.z);
-    if (ctx.focus().on === 'car' && moved < 3) driven += moved;
+    if (ctx.focus().on === 'car' && moved < 8) driven += moved;
     last = { x: car.x, z: car.z };
     out.classList.toggle('hidden', park.stage !== 'game');
     // At the court his own card says everything
