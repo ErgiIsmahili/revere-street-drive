@@ -97,10 +97,10 @@ const FLOOR = 2.7;
 
 // ---------------------------------------------------------------- texture atlas
 
-const COLS = 8;
-const ROWS = 4;
+export const COLS = 8;
+export const ROWS = 4;
 const CELL = 256;
-const CELLS = {
+export const CELLS = {
   solid: 0, win: 1, winBlind: 2, winPair: 3, winPicture: 4, winSmall: 5, winDark: 6, doorStorm: 7,
   doorPanel: 8, doorOval: 9, doorHalf: 10, garage: 11, lattice: 12, balusters: 13, iron: 14, chain: 15,
   vinyl: 16, brick: 17, concrete: 18, shutter: 19, block: 20, asphalt: 21, hedge: 22, picket: 23,

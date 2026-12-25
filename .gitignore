@@ -13,3 +13,6 @@ __pycache__/
 
 # Pictures and tries while developing
 .scratch/
+
+# Written by scripts/loading-places.mjs with every build
+public/loading/places/

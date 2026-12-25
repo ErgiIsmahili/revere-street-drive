@@ -79,7 +79,7 @@ function streets(use: (road: RoadData) => boolean): { name: string; w: number; m
   return list.filter((r) => !r.gone);
 }
 
-async function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, homes: Map<string, BuildingData[]>, ramps: [number, number][]): Promise<Pole[]> {
+export async function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, homes: Map<string, BuildingData[]>, ramps: [number, number][]): Promise<Pole[]> {
   const poles: Pole[] = [];
   const near = new Map<string, Pole[]>();
   const rampGrid = new Map<string, [number, number][]>();
