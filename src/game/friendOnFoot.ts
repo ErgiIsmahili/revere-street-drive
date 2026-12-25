@@ -44,6 +44,8 @@ export function readBody(body: BodyPose, out: RiggedHumanPoseInput): void {
 export function hasBall(body: BodyPose): boolean {
   const { sportsPose = '', posePhase = 0 } = body;
   if (sportsPose === 'layup' || sportsPose === 'dunk') return posePhase < 0.7;
+  // Defenders and tennis players borrow the sideways steps of a dribble
+  if (sportsPose.startsWith('defense') || sportsPose.startsWith('tennis')) return false;
   return body.anim.startsWith('ball_') || sportsPose.startsWith('dribble_') || sportsPose === 'shoot_charge' || sportsPose === 'pump_fake';
 }
 
