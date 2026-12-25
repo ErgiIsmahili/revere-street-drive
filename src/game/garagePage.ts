@@ -61,8 +61,8 @@ export interface GarageState {
   /** The color it is shown in, which may be one that is only being tried. Null for its own. */
   paint: number | null;
   step: Step;
-  /** They sit in a car taken off the street, and in none of their own. */
-  borrowed: boolean;
+  /** They sit in a vehicle of their own right now. */
+  seated: boolean;
 }
 
 export interface GarageActions {
@@ -230,7 +230,7 @@ export class GaragePage {
     this.renderButton(state);
   }
 
-  private renderCards({ shown, borrowed }: GarageState): void {
+  private renderCards({ shown, seated }: GarageState): void {
     const { me } = this.profile;
     for (const [id, el] of this.cards) {
       const { price } = vehicleInfo(id)!;
@@ -238,7 +238,7 @@ export class GaragePage {
       el.classList.toggle('on', id === shown.id);
       el.classList.toggle('mine', mine);
       el.classList.toggle('can', !mine && price <= me.cash);
-      el.lastElementChild!.textContent = !mine ? dollars(price) : id === this.profile.own && !borrowed ? 'Driving' : 'Yours';
+      el.lastElementChild!.textContent = !mine ? dollars(price) : id === this.profile.own && seated ? 'Driving' : 'Yours';
     }
     this.prev.disabled = !this.beside(shown.id, -1);
     this.next.disabled = !this.beside(shown.id, 1);
@@ -263,7 +263,7 @@ export class GaragePage {
     this.colors.classList.toggle('fixed', !takesPaint(shown.id));
   }
 
-  private renderButton({ shown, paint, step, borrowed }: GarageState): void {
+  private renderButton({ shown, paint, step, seated }: GarageState): void {
     const { me } = this.profile;
     const { button, line, saved }: Words = offerWords(me, shown, paint);
     const { question, after } = step === 'sure' ? askWords(me, shown, paint) : { question: "It's yours", after: `The ${shown.name} is in your Garage for good.` };
@@ -271,6 +271,6 @@ export class GaragePage {
     this.go.textContent = { look: button, sure: 'Buy it', busy: 'Getting it ready', yours: 'Take it for a drive' }[step];
     this.go.disabled = step === 'busy' || (step === 'look' && saved < 1);
     this.waiting(saved);
-    this.say(step !== 'look' ? '' : line || (shown.id === this.profile.own && !borrowed ? "You're driving this one." : ''));
+    this.say(step !== 'look' ? '' : line || (shown.id === this.profile.own && seated ? "You're driving this one." : ''));
   }
 }

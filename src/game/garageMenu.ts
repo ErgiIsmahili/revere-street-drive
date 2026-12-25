@@ -68,8 +68,10 @@ export function mountGarage(
   /** What they drove when everything was free, until they have been told. */
   let formerCar = oldPick(readChoice(OLD_CAR));
 
+  /** In a vehicle of their own: not on foot, not riding along, and not in a car taken off the street. */
+  const seated = (): boolean => ctx.focus().on === 'car' && !car.onLoan();
   const render = (): void => {
-    page.render({ shown, paint, step, borrowed: car.onLoan() });
+    page.render({ shown, paint, step, seated: seated() });
     if (does === page.go.textContent) return;
     does = page.go.textContent!;
     settled = performance.now() + SETTLE_MS;
@@ -242,9 +244,9 @@ export function mountGarage(
     const flat = isLightMode() || savesData();
     page.open(formerCar ? `Everyone starts with the ${vehicleInfo(STARTERS[0])!.name} now. Your ${formerCar.name} is waiting right here.` : '', flat);
     // Whoever is not in their own vehicle has most likely come to get it back
-    const wish = ctx.focus().on === 'car' && !car.onLoan() ? firstWish(profile.me) : null;
-    shown = formerCar ?? news ?? wish ?? vehicleInfo(profile.own)!;
+    shown = formerCar ?? news ?? (seated() ? firstWish(profile.me) : null) ?? vehicleInfo(profile.own)!;
     does = '';
+    step = 'look';
     look(shown.id);
     visited();
     forgetOldPick();
@@ -265,6 +267,7 @@ export function mountGarage(
     if (!opened) return;
     opened = false;
     window.clearTimeout(rest);
+    window.clearTimeout(joy);
     room?.dispose();
     room = null;
     page.close();
