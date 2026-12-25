@@ -41,6 +41,8 @@ jobs:
         run: npm run verify:gps
       - name: Autopilot
         run: npm run verify:autopilot
+      - name: Sky at any hour
+        run: npm run verify:sky
       - name: Build
         run: npm run build
       - uses: actions/upload-artifact@v4

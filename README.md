@@ -19,6 +19,8 @@ A 100% free, zero-API-call 3D coastal driving game set in **Revere, Massachusett
 
 - **GPS:** tap the small map (or press `N`), search for a place, a street or a corner such as "Broadway and Revere" (or tap the map), and press Start, or use Drive in the Jump list. A blue line shows the way on the road and the small map, the banner shows the next turn, and a wrong turn finds a new way. **Autopilot** (the button at the bottom, or `P`) drives there itself: it keeps to its lane, waits at red lights, stops at stop signs, keeps its distance and parks at the end. Steer or brake to take over, hold the gas to hurry. With the GPS on, holding the wheel toward the turn it asks for takes exactly that street. Directions are in `src/game/gpsGuide.ts`.
 
+- **Time of day:** the clock at the top shows it. Auto follows the real sun over Revere. Drag the slider to any time, or pick Day, Sunset or Night (`T` goes through them). A choice lasts 12 hours on that device. The sky is in `src/game/atmosphere.ts`, the light of the street lamps in `src/game/lampLight.ts`.
+
 ## Checks
 GitHub runs these on every push (`.github/workflows/checks.yml`). The desktop and the phone are played at the same time, each in a job of its own:
 - `npx tsc --noEmit`, `npm run verify:city`, `npm run verify:driving`, `npm run verify:streets` and the build.
@@ -26,6 +28,7 @@ GitHub runs these on every push (`.github/workflows/checks.yml`). The desktop an
 - `npm run verify:houses`: draws all 11,800 or so buildings with the game's own code and fails if a wall, porch, stair, fence or roof edge of any of them is in the street. Add `--list` to see the ones closest to it. After changing a street or how houses are drawn, run `npm run fit:houses` first: it works out again how each building near a street fits (`src/data/streetRoom.json`).
 - `npm run verify:gps`: over 200 trips driven by a driver who only does what the GPS says. Every one has to arrive. It also types into the search (`src/game/gpsSearch.ts`) and checks what comes up first, and that places set back from their street are reached at the door, across the parking lot (`src/game/lotPaths.ts`). `python3 scripts/play-gps.py` then uses it in the built game.
 - `npm run verify:autopilot`: lets the autopilot drive about 140 trips among traffic, lights and stop signs, a third of them in or out of a parking lot (`--all` for over 400, `--lots` for only those).
+- `npm run verify:sky`: the sky at every minute of the clock. The sun has to rise and set when it does in Revere, and the light may not jump while the clock is dragged.
 - `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the race, the train, night) and fails on any script or shader error. Another job does the same in Safari's engine, which every browser on an iPhone uses.
 
 Slower ones run when the commit message asks:
