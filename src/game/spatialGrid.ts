@@ -1,5 +1,5 @@
 import { REVERE_CITY, getEffectiveRoadWidth } from '../data/revereCity';
-import { isUpperRoad, nearDeck } from '../data/parkwayBridge';
+import { isUpperRoad, nearDeck } from '../data/crossings';
 
 export interface BuildingCollider {
   minX: number;

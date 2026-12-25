@@ -1,6 +1,6 @@
 import rawElevation from './revereElevation.json';
 import { BRIDGES, eachGroundChange } from './water';
-import { bankRise, inBridgeBox, inCut, isUpperRoad, onDeck } from './parkwayBridge';
+import { crossingAt, deckAt, inCut, isUpperRoad, onDeck } from './crossings';
 
 interface ElevationGridData {
   n: number;
@@ -135,7 +135,7 @@ for (const { a, b, half, rise } of BRIDGES) {
   });
 }
 
-/** While this is set, heights between the walls of the parkway bridge are those of its deck, not of the ground below. */
+/** While this is set, heights between the walls of a crossing are those of the deck, not of the ground below. */
 let upperLevel = false;
 
 /** Measures heights the way a street that goes over the bridge has them. Everything else is measured on the ground. */
@@ -143,9 +143,20 @@ export function measureFor(road: { n?: string; p: [number, number][] } | null): 
   upperLevel = road !== null && isUpperRoad(road);
 }
 
-/** Height of the deck of the parkway bridge at a spot, or null where there is none. */
+/** Height of the ground at a crossing: the bank and the deck carried on from it, or the bottom of the cut when `low`. */
+export function getCrossingHeight(x: number, z: number, low: boolean): number {
+  const raw = getRawTerrainHeight(x, z);
+  const c = crossingAt(x, z);
+  if (!c) return raw;
+  if (!low) return c.high(x, z, raw);
+  if (!c.floor) return raw;
+  const [y, share] = c.floor(z);
+  return raw + (y - raw) * share;
+}
+
+/** Height of the deck of a bridge at a spot, or null where there is none. */
 export function getDeckHeight(x: number, z: number): number | null {
-  return onDeck(x, z) ? getRawTerrainHeight(x, z) + bankRise(x, z) : null;
+  return onDeck(x, z) ? getCrossingHeight(x, z, false) : null;
 }
 
 /** What something at height `y` stands on: the bridge deck when it is up there, the ground otherwise. */
@@ -155,10 +166,13 @@ export function getHeightNear(x: number, z: number, y: number): number {
   return deck !== null && y > ground + (deck - ground) * 0.35 ? deck : ground;
 }
 
-/** Where something put down on the map starts out: on the bridge deck when it faces along the parkway, else on the ground. */
+/** Where something put down on the map starts out: on a bridge deck when it faces along the deck, else on the ground. */
 export function getStartHeight(x: number, z: number, heading: number): number {
-  const deck = getDeckHeight(x, z);
-  return deck !== null && Math.abs(Math.sin(heading)) > 0.42 ? deck : getTerrainHeight(x, z);
+  const d = deckAt(x, z);
+  if (!d) return getTerrainHeight(x, z);
+  const [fx, fz] = [Math.sin(heading), -Math.cos(heading)];
+  const facing = ([ax, az]: [number, number]): number => Math.abs(fx * ax + fz * az);
+  return facing(d.along) >= facing(d.under) || crossingAt(x, z)!.rails ? getDeckHeight(x, z)! : getTerrainHeight(x, z);
 }
 
 /**
@@ -167,8 +181,8 @@ export function getStartHeight(x: number, z: number, heading: number): number {
  * plus smooth level terrace pads for sports courts and Della Russo Stadium.
  */
 export function getTerrainHeight(x: number, z: number): number {
-  let h = getRawTerrainHeight(x, z);
-  if (inBridgeBox(x, z) && (upperLevel || !inCut(x, z))) h += bankRise(x, z);
+  const c = crossingAt(x, z);
+  let h = c ? getCrossingHeight(x, z, !upperLevel && inCut(c, x, z)) : getRawTerrainHeight(x, z);
   const pads = padCells.get(padKey(Math.floor(x / PAD_CELL), Math.floor(z / PAD_CELL)));
   if (!pads) return h;
   for (let i = 0; i < pads.length; i++) {
@@ -211,7 +225,7 @@ const slopeScratch = { pitch: 0, roll: 0 };
 /**
  * Computes terrain slope pitch (nose-up positive) and roll along a vehicle's heading
  * (where forward = (sin(heading), -cos(heading)), right = (cos(heading), sin(heading))).
- * With a height `y`, the slope is that of the level there: the parkway bridge or what is under it.
+ * With a height `y`, the slope is that of the level there: a bridge or what is under it.
  */
 export function getTerrainPitchRoll(
   x: number,
