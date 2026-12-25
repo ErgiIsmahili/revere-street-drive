@@ -13,6 +13,9 @@ import mountainBridge from './mountainBridge.json';
 import parkBridge from './parkBridge.json';
 import route16Bridge from './route16Bridge.json';
 import salemBridge from './salemBridge.json';
+import gibsonBridge from './gibsonBridge.json';
+import copelandNorth from './copelandNorth.json';
+import copelandSouth from './copelandSouth.json';
 
 /**
  * Places where a street crosses over tracks or over another street on a bridge. These are the few places where one spot
@@ -242,6 +245,9 @@ export const CROSSINGS: Crossing[] = [
   makeStrip('park-avenue', parkBridge, false),
   makeStrip('route-16', route16Bridge, false),
   makeStrip('salem-street', salemBridge, false),
+  makeStrip('copeland-south', copelandSouth, false),
+  makeStrip('copeland-north', copelandNorth, false),
+  makeStrip('gibson-park', gibsonBridge, false),
 ];
 CROSSINGS[0].piers = [() => 321];
 export const crossing = (id: string): Crossing => CROSSINGS.find((c) => c.id === id)!;
