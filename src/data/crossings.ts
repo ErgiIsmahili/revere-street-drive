@@ -11,6 +11,8 @@ import sargentBridge from './sargentBridge.json';
 import hySilBridge from './hySilBridge.json';
 import mountainBridge from './mountainBridge.json';
 import parkBridge from './parkBridge.json';
+import route16Bridge from './route16Bridge.json';
+import salemBridge from './salemBridge.json';
 
 /**
  * Places where a street crosses over tracks or over another street on a bridge. These are the few places where one spot
@@ -22,8 +24,8 @@ type Pt = [number, number];
 export interface Deck {
   /** The street that runs over it. Every other street goes under, and so do its ramps when `mainOnly` is set. */
   street: string;
-  /** Spots on nameless ramps that go over it as well. */
-  also: Pt[];
+  /** Spots on nameless ramps that go over it as well: all of the ramp, or only within a third number of meters of the spot. */
+  also: number[][];
   mainOnly: boolean;
   /** Edges, from west to east. */
   north: Pt[];
@@ -97,7 +99,7 @@ const along = (line: number[][], z: number, k = 1): number => {
   return line[line.length - 1][k];
 };
 
-function makeDeck(street: string, n: number[][], s: number[][], walk: [number, number], under: Pt, mainOnly = false, also: Pt[] = []): Deck {
+function makeDeck(street: string, n: number[][], s: number[][], walk: [number, number], under: Pt, mainOnly = false, also: number[][] = []): Deck {
   const [north, south] = [n, s] as Pt[][];
   const outline = [...north, ...south.slice().reverse()];
   const [xs, zs] = [outline.map((p) => p[0]), outline.map((p) => p[1])];
@@ -213,7 +215,7 @@ function makeStrip(id: string, raw: Strip, rails: boolean): Crossing {
     east: line(raw.east),
     high: read(top),
     low: read(under),
-    decks: raw.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as Pt, raw.under as Pt, false, d.also as Pt[] | undefined)),
+    decks: raw.decks.map((d) => makeDeck(d.street, d.north, d.south, d.walk as Pt, raw.under as Pt, false, d.also)),
     piers: raw.piers.map(line),
     rails,
     bed: raw.bed ? { west: line(raw.bed[0]), east: line(raw.bed[1]) } : null,
@@ -238,6 +240,8 @@ export const CROSSINGS: Crossing[] = [
   makeStrip('hy-sil', hySilBridge, false),
   makeStrip('mountain-avenue', mountainBridge, false),
   makeStrip('park-avenue', parkBridge, false),
+  makeStrip('route-16', route16Bridge, false),
+  makeStrip('salem-street', salemBridge, false),
 ];
 CROSSINGS[0].piers = [() => 321];
 export const crossing = (id: string): Crossing => CROSSINGS.find((c) => c.id === id)!;
@@ -310,13 +314,19 @@ interface Road {
   p: Pt[];
 }
 const upper = new WeakMap<Road, ReadonlySet<Crossing>>();
+/** Ramps that join or leave the upper street on a bridge: the ends that are up there. */
+const upperEnds = new WeakMap<Road, Map<Crossing, number[][]>>();
 /** The crossings at which a street goes over the bridge. At all others it goes under. */
 export function upperAt(road: Road): ReadonlySet<Crossing> {
   let at = upper.get(road);
   if (at === undefined) {
     at = new Set(CROSSINGS.filter((c) =>
       c.decks.some((d) => {
-        if (!road.n && d.also.some(([x, z]) => nearLine(road.p, x, z) < 1.5)) return true;
+        const spots = road.n ? [] : d.also.filter(([x, z]) => nearLine(road.p, x, z) < 1.5);
+        if (spots.length > 0) {
+          if (spots.every((s) => s.length > 2)) upperEnds.set(road, (upperEnds.get(road) ?? new Map<Crossing, number[][]>()).set(c, spots));
+          return true;
+        }
         if (road.n !== d.street || (d.mainOnly && road.t !== 0)) return false;
         const by = (x: number, z: number): boolean => x > d.x0 - 10 && x < d.x1 + 10 && z > d.z0 - 10 && z < d.z1 + 10;
         return road.p.some(([x, z], i) => {
@@ -333,12 +343,17 @@ export function upperAt(road: Road): ReadonlySet<Crossing> {
   }
   return at;
 }
+/** Whether a street is on the upper level at a spot of a crossing. */
+export function goesOver(road: Road, c: Crossing, x: number, z: number): boolean {
+  if (!upperAt(road).has(c)) return false;
+  const ends = upperEnds.get(road)?.get(c);
+  return !ends || ends.some(([ex, ez, r]) => Math.hypot(x - ex, z - ez) < r);
+}
 /** Whether a street goes over the bridge at a spot, where there is one. */
 export function isUpperRoad(road: Road, x: number, z: number): boolean {
-  const at = upperAt(road);
-  if (at.size === 0) return false;
+  if (upperAt(road).size === 0) return false;
   const c = crossingAt(x, z);
-  return c !== null && at.has(c);
+  return c !== null && goesOver(road, c, x, z);
 }
 
 /** How far down the wire over the tracks comes (share of the way) to pass under a street. */

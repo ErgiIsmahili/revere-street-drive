@@ -318,6 +318,8 @@ const STYLES: Record<string, Style> = {
   'hy-sil': { depth: 1.1, beams: 12, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2900, -2805], west: 'concrete', east: 'concrete' },
   'mountain-avenue': { depth: 1.1, beams: 8, girders: 'steel', edge: 'wall', fence: true, carryOn: false, median: false, walls: [225, 285], west: 'concrete', east: 'concrete' },
   'park-avenue': { depth: 1.1, beams: 8, girders: 'steel', edge: 'wall', fence: true, carryOn: false, median: false, walls: [450, 512], west: 'concrete', east: 'concrete' },
+  'route-16': { depth: 1.2, beams: 14, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2590, -2490], west: 'concrete', east: 'concrete', columns: 6 },
+  'salem-street': { depth: 1.15, beams: 10, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-1935, -1862], west: 'concrete', east: 'concrete' },
 };
 
 type Look = ReturnType<typeof materials>;
