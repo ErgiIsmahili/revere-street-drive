@@ -40,7 +40,7 @@ export interface TrafficSignalController {
   update(elapsedSec: number): void;
   queryControl(x: number, z: number, ux: number, uz: number): TrafficControlState;
   /** Meters to the closest red light and stop sign lines up to 16 m ahead, looking one way. Infinity = none. */
-  stopLines(x: number, z: number, ux: number, uz: number): { red: number; sign: number };
+  stopLines(x: number, z: number, ux: number, uz: number): { red: number; sign: number; light: number };
   signalCount: number;
   signCount: number;
   markingCount: number;
@@ -2496,9 +2496,9 @@ export function buildRevereTrafficAndSigns(
     pedHandMatB.color.setHex(!bGreen || (pedBFlash && flash) ? 0xf97316 : 0x381506);
   };
 
-  const lines = { red: Infinity, sign: Infinity };
-  const stopLines = (x: number, z: number, ux: number, uz: number): { red: number; sign: number } => {
-    lines.red = Infinity;
+  const lines = { red: Infinity, sign: Infinity, light: Infinity };
+  const stopLines = (x: number, z: number, ux: number, uz: number): { red: number; sign: number; light: number } => {
+    lines.red = lines.light = Infinity;
     lines.sign = Infinity;
     const cx = Math.floor(x / STOP_CELL);
     const cz = Math.floor(z / STOP_CELL);
@@ -2522,6 +2522,7 @@ export function buildRevereTrafficAndSigns(
           if (e.kind === 'signal') {
             const mustStop = e.phase === 0 ? phaseARedOrYellow : phaseBRedOrYellow;
             if (mustStop && ahead < lines.red) lines.red = ahead;
+            if (ahead < lines.light) lines.light = ahead;
           } else if (ahead < lines.sign) {
             lines.sign = ahead;
           }
