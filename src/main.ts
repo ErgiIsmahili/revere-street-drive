@@ -1329,6 +1329,7 @@ async function bootstrap(): Promise<void> {
     },
     blockJump: (why) => (noJump = why),
     onJump: (hear) => jumpEars.push(hear),
+    racing: () => gameMode === 'run',
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
@@ -1347,6 +1348,8 @@ async function bootstrap(): Promise<void> {
     bottomHud.classList.remove('hidden');
     phone.setButtonVisible(true);
     hud.setVisible(true);
+    // The first ride shows new players around by itself
+    if (profile.me.intro === 'done' && profile.me.tutorial === 'todo' && !isLightMode()) return;
     showToast(
       isLightMode()
         ? 'Light mode: the last visit ran out of memory. Pick a Graphics Quality in Garage to go back.'
