@@ -363,8 +363,10 @@ bridges, with the same `makeStrip` as the bridges by Bell Circle.
 | `maldenBridge.json` | Route 1, 11.3 m up, over Malden Street at 6.1 m | USGS 1 m lidar height map, public domain |
 | `sargentBridge.json` | Route 1, climbing from 12.3 m to 13 m, over Sargent Street at 7.1 m, with the bank of the ramp beside it | The same height map |
 | `hySilBridge.json` | Route 1, coming down the hill from 14.4 m to 13 m, over Hy-Sil Avenue at 7.2 m | The same height map |
+| `mountainBridge.json` | Mountain Avenue, climbing from 26 m to 29 m, over Route 1 at 20.5 m in its cut | The same height map |
+| `parkBridge.json` | Park Avenue, climbing from 30 m to 33 m, over Route 1 at 24.3 m, and the cut between the two streets | The same height map |
 | | Place, skew, length and width of the bridges | The same map, and the mapped widths of the roadways |
-| | Stand-ins | Beams, concrete walls and railings. No street photo was used |
+| | Stand-ins | Beams, concrete walls, railings, and the wire fences on Mountain Avenue and Park Avenue. No street photo was used |
 
 ---
 
@@ -510,7 +512,7 @@ The locked record of 154 Bradstreet Ave was opened at the owner's request on 202
 
 ## Next `unverified` Queue
 
-- **Streets over streets**: every spot where two streets cross on the map without a junction was checked against the height map. Real bridges that the game still has at street level: Route 1 over Revere Beach Parkway, Salem Street and Copeland Circle; Mountain Avenue and Park Avenue over Route 1; North Shore Road over Gibson Park Drive.
+- **Streets over streets**: every spot where two streets cross on the map without a junction was checked against the height map. Real bridges that the game still has at street level: Route 1 over Revere Beach Parkway, Salem Street and Copeland Circle; North Shore Road over Gibson Park Drive.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---
