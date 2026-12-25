@@ -244,7 +244,8 @@ export class Hub {
       this.tellOthers(id, { t: 'z', id, z: false, lost: false });
     } else {
       const slot = this.freeSlot();
-      member = { key: hi.key, card, slot, page, letters: new Letters(), line, away: false, goneAt: null, until: null, out: true, unsure: false, pose: null, ...this.attention() };
+      const here = { line, away: false, goneAt: null, until: null, out: true, unsure: false, pose: null, ...this.attention() };
+      member = { key: hi.key, card, slot, page, letters: new Letters(), ...here };
       this.members.set(id, member);
       this.tellOthers(id, { t: 'j', card, slot });
     }
@@ -402,17 +403,19 @@ function read(text: string): ToRoom | null {
 }
 
 const text = (v: unknown, most: number): string | null => (typeof v === 'string' && v.length > 0 && v.length <= most ? v : null);
+/** The name of a person or a car. Not one that every object in JavaScript answers to, such as "constructor". */
+const word = (v: unknown): string | null => (typeof v === 'string' && /^[a-z]\w{0,31}$/i.test(v) && !(v in {}) ? v : null);
 const count = (v: unknown): number => (typeof v === 'number' && v >= 0 && v < 1e7 ? Math.floor(v) : 0);
 
 /** Takes only what belongs on a card, so that nobody can send anything else to the others with it. */
 export function readCard(from: unknown): PlayerCard | null {
   const c = from as Partial<PlayerCard> | null;
   const id = text(c?.id, 32);
-  const person = text(c?.look?.person, 32);
-  const car = text(c?.vehicle?.car, 32);
+  const person = word(c?.look?.person);
+  const car = word(c?.vehicle?.car);
   if (!id || !/^[a-z0-9]+$/.test(id) || !person || !car) return null;
   const shirt = text(c?.look?.shirt, 9);
-  const street = text(c?.vehicle?.street, 32);
+  const street = word(c?.vehicle?.street);
   const paint = c?.vehicle?.paint;
   return {
     id,

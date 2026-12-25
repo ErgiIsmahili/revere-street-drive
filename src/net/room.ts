@@ -165,7 +165,7 @@ class Room implements RoomClient {
     if (this.state !== 'online' || !line) return;
     if (line.dead) this.lose();
     // A friend who has fallen silent may be gone, or the connection here is
-    else if (line.sinceAsked > (silent ? ASK_AGAIN : ASK_EVERY)) this.ask();
+    else if (line.sinceAsked > (silent ? ASK_AGAIN : ASK_EVERY)) this.ask(silent);
   }
 
   public move(pose: Pose): void {
@@ -435,14 +435,14 @@ class Room implements RoomClient {
     if (this.state === 'lost') {
       this.tries = 0;
       this.tryAgain();
-    } else if (this.state === 'online' && !this.line?.open) this.lose();
-    else if (this.state === 'online') this.line?.ask(this.letters.got, true);
+    } else if (this.line?.open) this.ask(true);
+    else this.lose();
   }
 
-  private ask(): void {
+  private ask(hurry = false): void {
     if (this.state !== 'online') return;
     this.toldGot = this.letters.got;
-    this.line?.ask(this.letters.got);
+    this.line?.ask(this.letters.got, hurry);
   }
 
   private say(said: Said): void {

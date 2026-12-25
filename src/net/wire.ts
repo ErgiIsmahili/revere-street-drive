@@ -140,10 +140,19 @@ const maybe = <T>(v: unknown, read: (v: unknown) => T): T | undefined => (v === 
 export function unpackPose(raw: unknown): Said | null {
   if (!Array.isArray(raw)) return null;
   try {
-    if (raw[0] === 'r') return { pose: { kind: 'passenger', driver: word(raw[1]), seat: num(raw[2], 1, 12) }, how: still(), quiet: PASSENGER_QUIET, leaps: 0 };
+    if (raw[0] === 'r') {
+      return { pose: { kind: 'passenger', driver: word(raw[1]), seat: num(raw[2], 1, 12) }, how: still(), quiet: PASSENGER_QUIET, leaps: 0 };
+    }
     const m = raw[5];
     if (!Array.isArray(m)) return null;
-    const how: Motion = { vx: num(m[0], -200, 200), vz: num(m[1], -200, 200), push: num(m[2], -50, 50), turn: num(m[3], -60, 60), climb: num(m[4], -99, 99), tempo: num(m[5], -99, 99) };
+    const how: Motion = {
+      vx: num(m[0], -200, 200),
+      vz: num(m[1], -200, 200),
+      push: num(m[2], -50, 50),
+      turn: num(m[3], -60, 60),
+      climb: num(m[4], -99, 99),
+      tempo: num(m[5], -99, 99),
+    };
     return { pose: unpackPlaced(raw), how, quiet: num(m[6], 0, 20), leaps: num(m[7], 0, 99) };
   } catch {
     return null;

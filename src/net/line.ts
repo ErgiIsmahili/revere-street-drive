@@ -2,8 +2,8 @@ import { CLOSED, type FromRoom, type ToRoom } from './wire';
 
 /** How long the room may take to answer before the connection counts as broken, in seconds. */
 const PATIENCE = 5;
-/** Less, after something that often breaks it: another network, or the phone was asleep. */
-const LITTLE_PATIENCE = 2.5;
+/** Less, when it is probably broken: another network, the phone was asleep, or a friend fell silent. */
+const LITTLE_PATIENCE = 2;
 /** With more than this waiting to go out, the connection is slower than what there is to say (bytes). */
 const JAM = 3000;
 

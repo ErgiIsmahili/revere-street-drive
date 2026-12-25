@@ -1,4 +1,4 @@
-// Room server 9bfae478a977
+// Room server 2c3137437111
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject } from "cloudflare:workers";
@@ -253,7 +253,8 @@ var Hub = class {
       this.tellOthers(id, { t: "z", id, z: false, lost: false });
     } else {
       const slot = this.freeSlot();
-      member = { key: hi.key, card, slot, page, letters: new Letters(), line, away: false, goneAt: null, until: null, out: true, unsure: false, pose: null, ...this.attention() };
+      const here = { line, away: false, goneAt: null, until: null, out: true, unsure: false, pose: null, ...this.attention() };
+      member = { key: hi.key, card, slot, page, letters: new Letters(), ...here };
       this.members.set(id, member);
       this.tellOthers(id, { t: "j", card, slot });
     }
@@ -390,15 +391,16 @@ function read(text2) {
   }
 }
 var text = (v, most) => typeof v === "string" && v.length > 0 && v.length <= most ? v : null;
+var word = (v) => typeof v === "string" && /^[a-z]\w{0,31}$/i.test(v) && !(v in {}) ? v : null;
 var count = (v) => typeof v === "number" && v >= 0 && v < 1e7 ? Math.floor(v) : 0;
 function readCard(from) {
   const c = from;
   const id = text(c?.id, 32);
-  const person = text(c?.look?.person, 32);
-  const car = text(c?.vehicle?.car, 32);
+  const person = word(c?.look?.person);
+  const car = word(c?.vehicle?.car);
   if (!id || !/^[a-z0-9]+$/.test(id) || !person || !car) return null;
   const shirt = text(c?.look?.shirt, 9);
-  const street = text(c?.vehicle?.street, 32);
+  const street = word(c?.vehicle?.street);
   const paint = c?.vehicle?.paint;
   return {
     id,
@@ -477,7 +479,7 @@ var skyKeeper = (room) => {
 var ROOM_PARTS = [matchReferee, skyKeeper, emoteRelay];
 
 // server/frontPage.ts
-var VERSION = "9bfae478a977";
+var VERSION = "2c3137437111";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(

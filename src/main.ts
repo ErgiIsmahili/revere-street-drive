@@ -47,6 +47,7 @@ import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCra
 import { loadCoastalHdri } from './game/externalModels';
 import { type Feature, type Focus, type GameContext, MapDots } from './game/context';
 import { ProfileStore } from './game/profile';
+import { mountFriends } from './game/friends';
 import { Phone } from './game/phone';
 import { Hud } from './game/hud';
 import { mountIntro } from './game/intro';
@@ -1167,7 +1168,10 @@ async function bootstrap(): Promise<void> {
   });
 
   canvas.addEventListener('webglcontextrestored', () => {
-    window.location.replace('?quality=low');
+    // The rest of the address stays, such as the room the player is in
+    const address = new URLSearchParams(window.location.search);
+    address.set('quality', 'low');
+    window.location.replace(`?${address}`);
   });
 
   (document.getElementById('toggle-buildings') as HTMLInputElement).addEventListener(
@@ -1329,12 +1333,15 @@ async function bootstrap(): Promise<void> {
       if (onFoot !== player.active) toggleOnFoot(true);
     },
     blockJump: (why) => (noJump = why),
+    get noJump() {
+      return noJump;
+    },
     onJump: (hear) => jumpEars.push(hear),
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
   const rides = mountMidnightRide(ctx);
-  const features: Feature[] = [ctx.room, ctx.others, mountRiders(ctx), mountShop(ctx), rides, mountPark(ctx), mountTutorial(ctx, rides)];
+  const features: Feature[] = [ctx.room, ctx.others, mountRiders(ctx), mountShop(ctx), rides, mountPark(ctx), mountTutorial(ctx, rides), mountFriends(ctx)];
   const intro = mountIntro(ctx);
 
   setProgress(100, 'Ready to drive Revere!');

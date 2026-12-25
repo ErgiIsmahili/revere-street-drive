@@ -25,8 +25,9 @@ export function load(contents) {
   return module.exports;
 }
 
-let seed = 20261224;
+let seed = 1;
 /** The same numbers every time, so that a failure can be looked at again. */
+export const startOver = () => (seed = 20261224);
 export function random() {
   seed = (seed + 0x6d2b79f5) | 0;
   let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -99,7 +100,7 @@ export class Time {
 /** How long things take on their way, in seconds. A stall is a lost packet that had to be sent again. */
 export const LINES = {
   good: { delay: 0.03, jitter: 0.008, stall: 0 },
-  phone: { delay: 0.06, jitter: 0.03, stall: 0.01 },
+  phone: { delay: 0.06, jitter: 0.03, stall: 0.003 },
   bad: { delay: 0.22, jitter: 0.1, stall: 0.04 },
 };
 

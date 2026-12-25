@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { buildWorker, WORKER } from '../server/build.mjs';
 import { along, DT, footWork, streetDrive, wildDrive, wrapAngle } from './rooms-drives.mjs';
-import { LINES, load, random, Stranger, World } from './rooms-world.mjs';
+import { LINES, load, random, startOver, Stranger, World } from './rooms-world.mjs';
 
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
 const failed = [];
@@ -795,6 +795,7 @@ check('what an hour costs', async () => {
 for (const [title, run] of checks) {
   if (only && !title.includes(only)) continue;
   name = title;
+  startOver();
   const start = performance.now();
   const before = failed.length;
   try {

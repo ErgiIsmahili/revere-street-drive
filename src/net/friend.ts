@@ -167,21 +167,28 @@ export class Friend implements OtherPlayer {
    * they are going, slowly enough that nobody stops or slides backward because of it.
    */
   private settle(dt: number, speed: number): void {
-    const { off, easing, is, was } = this;
+    const { off, is, was } = this;
     const { x, z } = off;
-    for (const key of ['x', 'y', 'z', 'heading'] as const) {
-      const pull = (easing[key] + off[key] * speed) * dt;
-      const less = Math.exp(-speed * dt);
-      off[key] = (off[key] + pull) * less;
-      easing[key] = (easing[key] - pull * speed) * less;
-    }
+    this.ease('x', dt, speed);
+    this.ease('y', dt, speed);
+    this.ease('z', dt, speed);
+    this.ease('heading', dt, speed);
     const step = Math.hypot(is.x - was.x, is.z - was.z);
     if (step < 1e-4) return;
-    const [wx, wz] = [(is.x - was.x) / step, (is.z - was.z) / step];
+    const wx = (is.x - was.x) / step;
+    const wz = (is.z - was.z) / step;
     const along = (off.x - x) * wx + (off.z - z) * wz;
     const over = along - within(along, -(step * 0.6 + CREEP * dt), step * 0.6 + (2 + Math.hypot(off.x, off.z) * 2) * dt);
     off.x -= over * wx;
     off.z -= over * wz;
+  }
+
+  private ease(key: keyof Place, dt: number, speed: number): void {
+    const { off, easing } = this;
+    const pull = (easing[key] + off[key] * speed) * dt;
+    const less = Math.exp(-speed * dt);
+    off[key] = (off[key] + pull) * less;
+    easing[key] = (easing[key] - pull * speed) * less;
   }
 
   private letGo(): void {
@@ -209,9 +216,12 @@ function rollOut(seconds: number, quiet: number): number {
 
 /** A curve through both places that leaves the first and reaches the second the way they were moving there. */
 function between(a: Heard, b: Heard, u: number, to: Place): void {
-  const [p, q] = [a.pose as Placed, b.pose as Placed];
+  const p = a.pose as Placed;
+  const q = b.pose as Placed;
   const time = b.at - a.at;
-  const [dx, dy, dz] = [q.x - p.x, q.y - p.y, q.z - p.z];
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  const dz = q.z - p.z;
   const far = Math.hypot(dx, dz);
   // More speed than the distance has room for means they hit something on the way
   const leave = (u * u * u - 2 * u * u + u) * time * atMost(Math.hypot(a.how.vx, a.how.vz) * time, far * 3);

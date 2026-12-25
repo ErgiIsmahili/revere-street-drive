@@ -77,6 +77,8 @@ export interface GameContext {
   setOnFoot(onFoot: boolean): void;
   /** While `why` is set, the Jump list and the race only say why not. Null allows them again. */
   blockJump(why: string | null): void;
+  /** What blockJump() was last given: ask before jumpTo() when the player wants to go somewhere. */
+  readonly noJump: string | null;
   /** Hears when the player is moved somewhere else all at once: Jump, a race, or jumpTo(). */
   onJump(hear: () => void): void;
 }
