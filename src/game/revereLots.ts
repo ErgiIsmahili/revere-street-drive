@@ -6,6 +6,7 @@
  * and stop lines are typical for a lot of that size, not surveyed.
  */
 import * as THREE from 'three';
+import { CROSSINGS } from '../data/crossings';
 import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
@@ -18,6 +19,8 @@ import { breathe } from './startup';
 const PAVE = 0.068;
 const CURB = 0.14;
 const GRID = 12;
+/** Where a street crosses on a bridge the ground beside it has finer shapes to follow. */
+const FINE_GRID = 3;
 
 /** Notes every lot entrance, so curbs drop there. Call before the streets are paved. */
 export function planRevereLots(): void {
@@ -87,12 +90,13 @@ function pave(buf: Buf, rings: Pt[][], box: Lot['box'], color: number[]): void {
     if (at === undefined) corners.set(key, (at = vertex(buf, x, z, PAVE, UP, [x, z], color)));
     return at;
   };
-  for (let z0 = Math.floor(box[1] / GRID) * GRID; z0 < box[3]; z0 += GRID) {
-    const z1 = z0 + GRID;
+  const cell = CROSSINGS.some((c) => box[2] > c.x0 && box[0] < c.x1 && box[3] > c.z0 && box[1] < c.z1) ? FINE_GRID : GRID;
+  for (let z0 = Math.floor(box[1] / cell) * cell; z0 < box[3]; z0 += cell) {
+    const z1 = z0 + cell;
     const row = edges.filter((e) => Math.max(e[1], e[3]) > z0 && Math.min(e[1], e[3]) < z1 && e[1] !== e[3]);
     const touching = edges.filter((e) => Math.max(e[1], e[3]) >= z0 && Math.min(e[1], e[3]) <= z1);
-    for (let x0 = Math.floor(box[0] / GRID) * GRID; x0 < box[2]; x0 += GRID) {
-      const x1 = x0 + GRID;
+    for (let x0 = Math.floor(box[0] / cell) * cell; x0 < box[2]; x0 += cell) {
+      const x1 = x0 + cell;
       const here = touching.filter((e) => Math.max(e[0], e[2]) > x0 && Math.min(e[0], e[2]) < x1);
       if (here.length === 0) {
         if (insideRings((x0 + x1) / 2, (z0 + z1) / 2, rings)) flat(buf, corner(x0, z0), corner(x1, z0), corner(x1, z1), corner(x0, z1));

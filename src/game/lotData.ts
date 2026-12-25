@@ -59,9 +59,12 @@ export const WALK = 2.0;
  * Paving the land cover map took for parking that is really a playground or schoolyard, by place in the file: the
  * Garfield School's turning circle, the playground at Neponset St, Ciarlone Tot Lot with the Whelan court, and
  * Harmon Park. Those are drawn by playgrounds.ts. They stay in the file so the look of every other lot, which goes
- * by its place, does not change.
+ * by its place, does not change. The last four are at Revere Beach station: the ground the health center stands on and
+ * the path along the top of the station's wall.
  */
-const NOT_LOTS = new Set([89, 286, 352, 505]);
+const NOT_LOTS = new Set([89, 286, 352, 505, 153, 163, 579, 580]);
+/** The service road between the station and the health center, where nobody parks in rows. */
+const NO_ROWS = new Set([167]);
 
 export const hash = (n: number): number => {
   const s = Math.sin(n * 91.7 + 3.1) * 43758.5453;
@@ -105,7 +108,7 @@ export function readLots(): Lot[] {
       seed,
       rings,
       edges: [raw.f, ...(raw.hf ?? [])],
-      rows: groups(raw.r, 6).map(([x, z, deg, side, count, full]) => {
+      rows: groups(NO_ROWS.has(index) ? [] : raw.r, 6).map(([x, z, deg, side, count, full]) => {
         const a = (deg * Math.PI) / 180;
         const u: Pt = [Math.cos(a), Math.sin(a)];
         return { x: x / 10, z: z / 10, u, v: [-u[1] * side, u[0] * side], count, full };
