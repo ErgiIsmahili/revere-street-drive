@@ -32,7 +32,7 @@ interface CarSpec {
 /** The car a new player starts in. */
 export const DEFAULT_CAR: CarModelId = 'camry';
 
-const CAR_SPECS: Record<CarModelId, CarSpec> = {
+export const CAR_SPECS: Record<CarModelId, CarSpec> = {
   ferrari458: {
     name: 'Ferrari 458 Italia',
     bodyColor: 0xc8102e, // Rosso Corsa Metallic
@@ -152,6 +152,20 @@ const CAR_SPECS: Record<CarModelId, CarSpec> = {
   },
 };
 
+/** Metallic paint under clear lacquer that reflects the sky. Without a color, the one this vehicle is sold in. */
+export function carPaint(id: CarModelId, color?: number): THREE.MeshPhysicalMaterial {
+  const spec = CAR_SPECS[id];
+  return new THREE.MeshPhysicalMaterial({
+    color: color ?? spec.bodyColor,
+    roughness: Math.max(0.15, spec.paintRoughness + 0.03),
+    metalness: id === 'ferrari458' ? 0.56 : id === 'bicycle' ? 0.42 : 0.54,
+    clearcoat: id === 'bicycle' ? 0.65 : 1.0,
+    clearcoatRoughness: id === 'bicycle' ? 0.1 : 0.03,
+    ior: 1.52,
+    envMapIntensity: 2.35,
+  });
+}
+
 function disposeObjectTree(root: THREE.Object3D): void {
   if (root.userData.shared) return; // other cars in the city use the same shapes
   root.traverse((obj) => {
@@ -192,6 +206,8 @@ export class CarController {
   public isBoosting = false;
   public inWater = false;
   public sirenActive = false;
+  /** The brake lights are on. */
+  public isBraking = false;
 
   /** Tilt of the road under the car, in radians. The body tilts on top of that (bodyPivot). */
   public slopePitch = 0;
@@ -271,8 +287,9 @@ export class CarController {
     return this.pedalPhase;
   }
 
-  public get isBraking(): boolean {
-    return this.brakeSmoothed > 0.25;
+  /** How bright the headlights are, 0 by day. All cars follow it. */
+  public get headlights(): number {
+    return this.nightLevel;
   }
 
   /** A car found on the street, which looks like this one of the traffic. */
@@ -473,16 +490,7 @@ export class CarController {
     this.sirenLight = null;
     if (id !== 'cruiser') this.sirenActive = false;
 
-    // Showroom Gran Turismo / Forza metallic clearcoat paint reflecting the live sky environment map
-    const paintMat = new THREE.MeshPhysicalMaterial({
-      color: customPaintHex ?? spec.bodyColor,
-      roughness: Math.max(0.15, spec.paintRoughness + 0.03),
-      metalness: id === 'ferrari458' ? 0.56 : id === 'bicycle' ? 0.42 : 0.54,
-      clearcoat: id === 'bicycle' ? 0.65 : 1.0,
-      clearcoatRoughness: id === 'bicycle' ? 0.1 : 0.03,
-      ior: 1.52,
-      envMapIntensity: 2.35,
-    });
+    const paintMat = carPaint(id, customPaintHex);
     this.paintMat = paintMat;
 
     const glassMat = new THREE.MeshPhysicalMaterial({
@@ -1236,6 +1244,7 @@ export class CarController {
 
     // Vivid LED brake lights + realistic night/braking road tail glow (zero daytime bumper hotspot!)
     const braking = (inputs.backward && vFwd > 0.4) || inputs.handbrake;
+    this.isBraking = braking;
     if (this.brakeLightsMat) {
       this.brakeLightsMat.color.setHex(braking ? 0xff3844 : 0xcc1d28);
     }

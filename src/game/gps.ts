@@ -63,6 +63,8 @@ export function mountGps(deps: {
   onSetOff: () => void;
   /** Shown on the map. */
   dots: () => Iterable<MapDot>;
+  /** Where the player is on the map: in their car, or in that of a friend. */
+  where: () => { x: number; z: number; heading: number };
 }) {
   const { car, marker, showToast } = deps;
   const el = (id: string) => document.getElementById(id)!;
@@ -99,14 +101,17 @@ export function mountGps(deps: {
 
   const map = new GpsMap(
     el('gps-map') as HTMLCanvasElement,
-    () => ({
-      x: car.x,
-      z: car.z,
-      heading: car.heading,
-      route: pickedRoute ?? guide?.route?.points ?? null,
-      place: picked ?? guide?.place ?? null,
-      dots: deps.dots(),
-    }),
+    () => {
+      const { x, z, heading } = deps.where();
+      return {
+        x,
+        z,
+        heading,
+        route: pickedRoute ?? guide?.route?.points ?? null,
+        place: picked ?? guide?.place ?? null,
+        dots: deps.dots(),
+      };
+    },
     (stop, x, z) => {
       searchBox.reset(false);
       pick(stop, x, z);

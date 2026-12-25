@@ -58,6 +58,8 @@ export interface CameraRigUpdateInput {
   isBoosting: boolean;
   isTwoWheeler?: boolean;
   isBicycle?: boolean;
+  /** How far right of the middle the eyes are in 'cockpit' (m). The driver sits on the left. */
+  eyeRight?: number | null;
   impactShake?: number;
   override?: CameraTargetOverride | null;
 }
@@ -132,6 +134,7 @@ export class CameraRig {
       isBoosting,
       isTwoWheeler = false,
       isBicycle = false,
+      eyeRight,
       impactShake = 0,
       override,
     } = s;
@@ -305,9 +308,10 @@ export class CameraRig {
         camera.updateProjectionMatrix();
       }
     } else if (this.mode === 'cockpit') {
-      const lookX = x + fwdX * 34 - rightX * 0.18 + rightX * steerAngle * 2.2;
-      const lookZ = z + fwdZ * 34 - rightZ * 0.18 + rightZ * steerAngle * 2.2;
-      this.desiredCamPos.set(x + fwdX * 0.36 - rightX * 0.34, y + 1.58, z + fwdZ * 0.36 - rightZ * 0.34);
+      const side = eyeRight ?? -0.34;
+      const lookX = x + fwdX * 34 + rightX * (side * 0.53 + steerAngle * 2.2);
+      const lookZ = z + fwdZ * 34 + rightZ * (side * 0.53 + steerAngle * 2.2);
+      this.desiredCamPos.set(x + fwdX * 0.36 + rightX * side, y + 1.58, z + fwdZ * 0.36 + rightZ * side);
       this.desiredLook.set(
         lookX,
         y * 0.45 + getHeightNear(lookX, lookZ, y) * 0.55 + 1.22,

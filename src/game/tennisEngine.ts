@@ -61,7 +61,7 @@ const AI_SERVE_S = 0.85;
 const BODY_LAG_S = 0.045;
 
 /** Puts the racket in the right hand at the angle the strokes expect. */
-function gripRacket(racket: THREE.Group): void {
+export function gripRacket(racket: THREE.Group): void {
   const alongX = Math.sin(GRIP_ANGLE);
   const alongY = Math.cos(GRIP_ANGLE);
   racket.position.set(-alongX * 0.07, 0.085 - alongY * 0.07, 0.035);
@@ -108,7 +108,7 @@ function isSetOver(a: number, b: number): boolean {
   return (most >= 6 && Math.abs(a - b) >= 2) || most === 7;
 }
 
-function buildTennisRacket(frameHex: number): THREE.Group {
+export function buildTennisRacket(frameHex: number): THREE.Group {
   const g = new THREE.Group();
   const gripMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.8 });
   const frameMat = new THREE.MeshStandardMaterial({ color: frameHex, roughness: 0.35, metalness: 0.55 });

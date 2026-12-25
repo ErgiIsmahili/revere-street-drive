@@ -1,3 +1,4 @@
+import { getTerrainHeight } from '../data/elevation';
 import { REVERE_CITY, getEffectiveRoadWidth } from '../data/revereCity';
 import { isUpperRoad, nearDeck } from '../data/parkwayBridge';
 
@@ -38,6 +39,9 @@ export interface CircleCollisionResult {
 function packCellKey(cx: number, cz: number): number {
   return (cx + 32768) * 65536 + (cz + 32768);
 }
+
+/** About how far a house rises above the ground (m). Lines of sight higher than that pass over it. */
+const ROOF = 7;
 
 /** Fences and walls are lines on the map, given this much thickness. */
 const BARRIER_HALF_WIDTH = 0.18;
@@ -127,6 +131,35 @@ export class SpatialColliderGrid {
       }
     }
     return bestAddr;
+  }
+
+  /** Whether a building stands between two points. */
+  public between(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    const [dx, dz] = [bx - ax, bz - az];
+    const steps = Math.max(1, Math.ceil((Math.hypot(dx, dz) / this.cellSize) * 2));
+    const stamp = ++this.queryStamp;
+    for (let i = 0; i <= steps; i++) {
+      const list = this.cells.get(packCellKey(Math.floor((ax + (dx * i) / steps) / this.cellSize), Math.floor((az + (dz * i) / steps) / this.cellSize)));
+      if (!list) continue;
+      for (const col of list) {
+        if (col._stamp === stamp) continue;
+        col._stamp = stamp;
+        if (Math.min(ax, bx) > col.maxX || Math.max(ax, bx) < col.minX || Math.min(az, bz) > col.maxZ || Math.max(az, bz) < col.minZ) continue;
+        const { pts } = col;
+        for (let j = 0, k = pts.length - 1; j < pts.length; k = j++) {
+          const [ex, ez] = [pts[j][0] - pts[k][0], pts[j][1] - pts[k][1]];
+          const cross = dx * ez - dz * ex;
+          if (Math.abs(cross) < 1e-9) continue;
+          const [ox, oz] = [pts[k][0] - ax, pts[k][1] - az];
+          const t = (ox * ez - oz * ex) / cross;
+          const u = (ox * dz - oz * dx) / cross;
+          if (t <= 0 || t >= 1 || u < 0 || u > 1) continue;
+          const [x, z] = [ax + dx * t, az + dz * t];
+          if (ay + (by - ay) * t < getTerrainHeight(x, z) + ROOF) return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**

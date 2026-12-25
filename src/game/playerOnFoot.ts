@@ -112,7 +112,7 @@ interface CharacterRig {
   rightArmPivot: THREE.Group;
 }
 
-const BALL_RADIUS = 0.125;
+export const BALL_RADIUS = 0.125;
 const RIM_RADIUS = 0.23;
 const RIM_TUBE_RADIUS = 0.018;
 const GRAVITY = 11.4;
@@ -126,7 +126,7 @@ const AI_STEPBACK_S = 0.3;
 const CROSS_POSE_S = 0.4;
 const CROSS_POSE_RATE = 1.35;
 
-function createBasketballTexture(): THREE.CanvasTexture {
+export function createBasketballTexture(): THREE.CanvasTexture {
   const W = 256;
   const H = 128;
   const c = document.createElement('canvas');

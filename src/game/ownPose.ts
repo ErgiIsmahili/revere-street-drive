@@ -1,4 +1,4 @@
-import type { CarPose, FootPose, Pose, TrainPose } from '../net/protocol';
+import type { CarPose, FootPose, PassengerPose, Pose, TrainPose } from '../net/protocol';
 import type { GameContext } from './context';
 
 // Filled in again each time, since this runs every frame
@@ -30,9 +30,16 @@ const foot: FootPose = {
   body: { anim: 'idle' },
 };
 const train: TrainPose = { kind: 'train', x: 0, y: 0, z: 0, heading: 0 };
+const passenger: PassengerPose = { kind: 'passenger', driver: '', seat: 1 };
 
 /** What the player is doing, as friends should see it. Good until the next call. */
 export function ownPose(ctx: GameContext): Pose {
+  const { aboard } = ctx.others.along;
+  if (aboard) {
+    passenger.driver = aboard.driver;
+    passenger.seat = aboard.seat;
+    return passenger;
+  }
   const { x, y, z, heading, on } = ctx.focus();
   if (on === 'train') return Object.assign(train, { x, y, z, heading });
   if (on === 'foot') {
