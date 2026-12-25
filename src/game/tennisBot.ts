@@ -62,8 +62,8 @@ export function botLevel({ won, lost }: { won: number; lost: number }): number {
 export class TennisBot {
   public x = -(BASELINE - 1.3);
   public z = 0;
-  /** From 0, somebody who plays now and then, to 1, hard to beat. Null only keeps the ball in play. */
-  public level: number | null = null;
+  /** From 0, somebody who plays now and then, to 1, hard to beat. */
+  public level = 0;
   public readonly root: THREE.Group;
   public actor: RiggedHumanActor;
   private readonly standIn = buildStandIn(0xf8fafc, 0x15803d, 0xe2b18d, 0x0f172a);
@@ -92,9 +92,9 @@ export class TennisBot {
     scene.add(this.root);
   }
 
-  /** Who the bot looks like. Without a look, or with an unknown one, it is the usual tennis player. */
-  public dress(look: LookChoice | null): void {
-    const known = look && CHARACTERS.some((c) => c.person === look.person) ? look : null;
+  /** Who the bot looks like. With an unknown look it is the usual tennis player. */
+  public dress(look: LookChoice): void {
+    const known = CHARACTERS.some((c) => c.person === look.person) ? look : null;
     if (known?.person === this.look?.person && known?.shirt === this.look?.shirt) return;
     this.look = known;
     this.root.remove(this.actor.container);
@@ -157,11 +157,11 @@ export class TennisBot {
   }
 
   private get speed(): number {
-    return this.level === null ? 6.4 : lerp(5.4, 7.4, this.level);
+    return lerp(5.4, 7.4, this.level);
   }
 
   private get reach(): number {
-    return this.level === null ? 2.95 : lerp(2.15, 2.55, this.level);
+    return lerp(2.15, 2.55, this.level);
   }
 
   private run(dt: number, match: TennisMatch, ball: BallNow | null): void {
@@ -207,11 +207,9 @@ export class TennisBot {
     const from = flight.at(at, _contact);
     from.x = -from.x;
     from.z = -from.z;
-    let shot = aimBall(from, toX, toZ, style, power, { hurry: this.level === null ? 1 : hurryIn(match.rally) * lerp(0.9, 1.12, this.level) });
-    if (this.level !== null) {
-      const miss = lerp(0.16, 0.01, this.level) + lerp(0.65, 0.16, this.level) * strain * strain;
-      if (Math.random() < miss) shot = spoilBall(shot, Math.random(), Math.random());
-    }
+    let shot = aimBall(from, toX, toZ, style, power, { hurry: hurryIn(match.rally) * lerp(0.9, 1.12, this.level) });
+    const miss = lerp(0.16, 0.01, this.level) + lerp(0.65, 0.16, this.level) * strain * strain;
+    if (Math.random() < miss) shot = spoilBall(shot, Math.random(), Math.random());
     const { t } = match;
     match.strike('them', shot, at);
     startSwing(this.swing, at - t, from.z - this.z, from.y - FLOOR_Y, from.x - this.x, style === 'slice', this.size);
@@ -221,10 +219,6 @@ export class TennisBot {
   private pickShot(foeX: number, foeZ: number): [number, number, ShotStyle, number] {
     const wide = SINGLES_LINE - 0.38;
     const chance = Math.random;
-    if (this.level === null) {
-      // Friendly, close to where the player is
-      return [BASELINE * (0.58 + chance() * 0.2), clamp(foeZ * 0.4 + (chance() - 0.5) * 2.8, -wide, wide), 'topspin', 0.4];
-    }
     if (chance() > lerp(0.3, 1, this.level)) {
       const side = chance() > 0.5 ? 1 : -1;
       return [BASELINE * (0.54 + chance() * 0.3), side * (1.1 + chance() * 2.2), chance() < 0.2 ? 'slice' : 'topspin', 0.48 + chance() * 0.16];
@@ -249,7 +243,7 @@ export class TennisBot {
     }
     if (this.served || match.toss < SERVE_S - SERVE_SWING_S) return;
     this.served = true;
-    const level = this.level ?? 0;
+    const { level } = this;
     // First serves are riskier than second serves, as in real play
     const long = Math.random() < (match.second ? 0.04 : lerp(0.3, 0.22, level));
     const toX = long ? SERVICE_LINE + 0.35 + Math.random() * 0.9 : SERVICE_LINE * lerp(0.74, 0.86, level);

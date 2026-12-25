@@ -17,7 +17,7 @@ const EVERY = 4.2;
 /** Face to face they get the light of the character screen, and more of it: the sun may be behind them. */
 const BRIGHT = 1.6;
 
-/** Somebody who waits on a court for the player: looks their way, and calls them out. */
+/** Somebody who waits on a court until the player steps on its spot: looks their way, and calls them out. */
 export class ParkLocal {
   private readonly root = new THREE.Group();
   private readonly actor: RiggedHumanActor;

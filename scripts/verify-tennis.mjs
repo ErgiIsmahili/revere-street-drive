@@ -241,18 +241,6 @@ console.log('Against the bot');
     return servers.get(1) === (serverAt(8) === side ? 'me' : 'them') && first[0] >= 5 && first[1] >= 3 && scores.every(([a, b], n) => a + b === n + 9);
   };
   check(later.every(goesOn) && new Set(later.map((m) => m.side)).size === 2, 'a match can go on from 5 to 3');
-  const knock = witness();
-  let time = 0;
-  const r = dice(5);
-  knock.match = new TennisMatch({ side: 0, target: null, link: null, now: () => time }, knock.news);
-  const players = [new Player('me', knock.match, r), new Player('them', knock.match, r)];
-  let mine = true;
-  for (; time < 300; time += 1 / 60) {
-    for (const p of players) p.frame(1 / 60);
-    knock.match.update(1 / 60);
-    mine &&= knock.match.server === 'me';
-  }
-  check(mine && !knock.scores.length && knock.calls.length > 20 && !knock.plays, 'knocking about: I always serve, and nobody counts', `${knock.calls.length} balls in 5 minutes`);
 }
 
 // ------------------------------------------------------------------------------------------------------- two devices
@@ -494,28 +482,18 @@ console.log('Walking onto a court');
 {
   const { engine, player, court } = table({ won: 0, lost: 0 });
   const still = new Thumbs({}, Math.random).press(0, { play: null });
-  /** Whether somebody who is this far from the net is knocking about, and holds a racket. */
+  /** Whether somebody who is this far from the net is playing, and holds a racket. */
   const at = (x) => {
     Object.assign(player, { x: court.x + x, z: court.z });
     return [engine.update(1 / 40, player, still).onCourt, engine.holdsRacket].map(Number).join('');
   };
-  const friend = { pose: { kind: 'foot', racket: true, x: court.x + 11, z: court.z } };
-  const seen = [at(-30), at(-12)];
-  engine.closed = (index) => index === 0;
-  seen.push(at(-12));
-  engine.closed = () => false;
-  seen.push(at(-12));
-  engine.friends = () => [friend, friend];
-  seen.push(at(-12));
-  engine.friends = () => [friend];
-  seen.push(at(-12));
-  engine.friends = () => [];
-  check(seen.join(' ') === '00 11 00 11 00 00', 'starts knocking about, but not where the park says no or friends are playing', seen.join(' '));
+  const seen = [at(-30), at(-12), at(-3), at(8)];
+  check(seen.join(' ') === '00 00 00 00' && [player.x, player.z].join() === [court.x + 8, court.z].join() && !engine.getCameraOverride(), 'nothing starts, wherever they stand', seen.join(' '));
   engine.startMatch({ id: 'x', sport: 'tennis', court: 0, side: 0, target: 7, opponent: { id: null, name: 'Sal', look: { person: 'nobody' } } }, null, { score() {}, over() {} });
   const later = [at(-12)];
   engine.endMatch();
   later.push(at(-12), at(-30), at(-12));
-  check(later.join(' ') === '11 01 00 11', 'after a match the racket stays until the player walks off, and only then it starts again', later.join(' '));
+  check(later.join(' ') === '11 01 00 00', 'after a match the racket stays until the player walks off', later.join(' '));
 }
 
 console.log('With somebody at the controls');

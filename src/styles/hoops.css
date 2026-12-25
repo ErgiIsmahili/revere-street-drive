@@ -80,23 +80,6 @@
   color: #fecaca;
 }
 
-.hoops-score.alone {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  width: auto;
-  height: 36px;
-  padding: 0 14px 3px;
-  color: var(--ink-muted);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.hoops-score.alone b {
-  color: var(--ink);
-  font-size: 15px;
-}
-
 /* Along the bottom edge: how much running is left, and how close a takeover is */
 .hoops-meters {
   position: absolute;
@@ -236,13 +219,6 @@ body.on-hoops .touch-mini-row {
   padding: 0 16px;
   border-radius: 25px;
 }
-.touch-btn.hoops-ball {
-  display: grid;
-  place-items: center;
-  width: 50px;
-  height: 50px;
-  color: var(--accent);
-}
 body.on-defense .touch-btn.hoops-shoot {
   border-color: rgba(186, 230, 253, 0.8);
   background: linear-gradient(135deg, #0284c7, #075985);
@@ -262,16 +238,10 @@ body.on-defense .touch-btn.hoops-turbo {
   }
 }
 
-/* On phones: below the pills between the map and the speed, and next to the map as long as that is there */
+/* On phones: below the pills at the top */
 @media (max-width: 860px), (pointer: coarse) {
   .hoops {
-    top: calc(126px + env(safe-area-inset-top));
-  }
-  body:not(.in-match) .hoops {
-    left: calc(106px + env(safe-area-inset-left));
-  }
-  .hoops-score.alone {
-    gap: 14px;
+    top: calc(132px + env(safe-area-inset-top));
   }
 }
 /* Sideways the basket is in the middle, so the score goes to the left */
@@ -280,9 +250,6 @@ body.on-defense .touch-btn.hoops-turbo {
     top: calc(66px + env(safe-area-inset-top));
     align-items: flex-start;
     gap: 6px;
-  }
-  body:not(.in-match) .hoops {
-    left: calc(90px + env(safe-area-inset-left));
   }
   .hoops-score {
     width: 296px;
@@ -315,10 +282,6 @@ body.on-defense .touch-btn.hoops-turbo {
     font-size: 11.5px;
   }
   .touch-btn.hoops-special {
-    height: 44px;
-  }
-  .touch-btn.hoops-ball {
-    width: 44px;
     height: 44px;
   }
 }

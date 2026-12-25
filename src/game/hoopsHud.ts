@@ -41,8 +41,8 @@ class Changes {
 }
 
 /**
- * The basketball part of the screen: the score of a game or how the shooting goes, a line that says what happened or
- * what to do, and on phones the buttons to shoot, make a move and run.
+ * The basketball part of the screen while a game is on: the score, a line that says what happened or what to do, and
+ * on phones the buttons to shoot, make a move and run.
  */
 export class HoopsHud {
   private readonly changes = new Changes();
@@ -56,18 +56,6 @@ export class HoopsHud {
   private readonly mySide = h('div', { class: 'hoops-side' }, this.myName, icon(BALL, 17), this.myScore);
   private readonly theirSide = h('div', { class: 'hoops-side them' }, this.theirScore, icon(BALL, 17), this.theirName);
   private readonly game = h('div', { class: 'hoops-score' }, this.mySide, this.clock, this.theirSide);
-
-  // Shooting around
-  private readonly points = h('b', { class: 'tabular' });
-  private readonly made = h('b', { class: 'tabular' });
-  private readonly streak = h('b', { class: 'tabular' });
-  private readonly practice = h(
-    'div',
-    { class: 'hoops-score alone' },
-    h('span', {}, 'Points ', this.points),
-    h('span', {}, 'Made ', this.made),
-    h('span', {}, 'In a row ', this.streak)
-  );
 
   private readonly turbo = h('i', { class: 'turbo' });
   private readonly takeover = h('i', { class: 'takeover' });
@@ -86,7 +74,6 @@ export class HoopsHud {
     turbo: h('button', { class: 'touch-btn hoops-turbo' }),
   };
   private readonly pressed: Record<Key, boolean> = { shoot: false, special: false, turbo: false };
-  private readonly freshBall = h('button', { class: 'touch-btn hoops-ball', aria: { label: 'New ball' } }, icon(BALL, 24));
   private defending = false;
 
   constructor(
@@ -94,16 +81,11 @@ export class HoopsHud {
     private readonly input: InputManager,
     private readonly me: () => string,
     /** There are buttons on the screen. */
-    private readonly touch: boolean,
-    giveBall: () => void
+    private readonly touch: boolean
   ) {
-    root.append(h('div', { class: 'hoops-top' }, this.game, this.practice, this.meters), this.line, this.big);
+    root.append(h('div', { class: 'hoops-top' }, this.game, this.meters), this.line, this.big);
     for (const key of KEYS) this.holdable(key);
-    this.freshBall.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      if (!input.held) giveBall();
-    });
-    document.querySelector('.touch-left-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.special, this.freshBall));
+    document.querySelector('.touch-left-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.special));
     document.querySelector('.touch-right-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.turbo, this.keys.shoot));
   }
 
@@ -118,21 +100,17 @@ export class HoopsHud {
     if (turbo && !this.defending && !inputs.backward) inputs.forward = true;
   }
 
-  /** Call every frame. Null while the player is not at a basketball court. */
+  /** Call every frame. Null while no game is on. */
   public show(state: HoopsHudState | null): void {
     const { changes } = this;
     changes.set('shown', state !== null, (on) => {
       this.root.classList.toggle('hidden', !on);
       document.body.classList.toggle('on-hoops', on);
+      document.body.classList.toggle('in-match', on);
       if (!on) this.letGo();
     });
-    changes.set('playing', Boolean(state?.match), (on) => {
-      document.body.classList.toggle('in-match', on);
-      this.game.classList.toggle('hidden', !on);
-      this.practice.classList.toggle('hidden', on);
-    });
-    if (!state) return;
-    this.showScore(state);
+    if (!state?.match) return;
+    this.showScore(state.match);
     this.showLine(state);
     this.showKeys(state);
     changes.set('turbo', Math.round(state.stamina * 50) * 2, (percent) => {
@@ -143,21 +121,15 @@ export class HoopsHud {
     changes.set('takes over', state.takeoverActive, (on) => this.meters.classList.toggle('on-fire', on));
   }
 
-  private showScore({ match, points, makes, attempts, streak }: HoopsHudState): void {
+  private showScore(match: NonNullable<HoopsHudState['match']>): void {
     const { changes } = this;
-    const count = match?.countdown ?? 0;
-    changes.set('big', match?.waiting ? `Waiting for ${match.name}` : count, (what) => {
+    const count = match.countdown;
+    changes.set('big', match.waiting ? `Waiting for ${match.name}` : count, (what) => {
       this.big.classList.toggle('hidden', !what);
       this.big.classList.toggle('words', what !== count);
       // A new element, so that each number plays the animation again
       this.big.replaceChildren(h('span', {}, String(what)));
     });
-    if (!match) {
-      setText(this.points, String(points));
-      setText(this.made, `${makes}/${attempts}`);
-      setText(this.streak, String(streak));
-      return;
-    }
     const name = this.me();
     // Nobody has given themselves a name yet
     setText(this.myName, name === cleanName('') ? 'You' : name);
@@ -183,7 +155,7 @@ export class HoopsHud {
     changes.set('tone', hint ? hint.tone : calloutTone, (tone) => (line.dataset.tone = tone));
   }
 
-  private showKeys({ buttons, defending, match }: HoopsHudState): void {
+  private showKeys({ buttons, defending }: HoopsHudState): void {
     const { changes, keys } = this;
     this.defending = defending;
     for (const key of KEYS) setText(keys[key], buttons[key]);
@@ -191,7 +163,6 @@ export class HoopsHud {
       for (const key of KEYS) keys[key].classList.toggle('now', key === now);
     });
     changes.set('defends', defending, (on) => document.body.classList.toggle('on-defense', on));
-    changes.set('one ball', match !== null, (on) => this.freshBall.classList.toggle('hidden', on));
   }
 
   private holdable(key: Key): void {
