@@ -183,45 +183,65 @@ export function packShapes(root: THREE.Object3D): void {
   });
 }
 
-/** Cars from the garage. Their pictures are small, and the player is waiting for them. */
-const PICKED_CAR = /models\/(garage\/|ferrari|motorcycle|bicycle)/;
+/** Cars from the garage, whose pictures are small and which the player is waiting for, and movements, which have none. */
+const LIGHTWEIGHT = /models\/(garage\/|ferrari|motorcycle|bicycle|anims\/)/;
+
+/** Models the player is waiting for. They go ahead of all others on a phone, and load in light mode too. */
+const wanted = new Set<string>();
+
+/** Call before asking for a model that the player is about to see up close. */
+export function loadFirst(url: string): void {
+  wanted.add(url);
+}
 
 /** Models download and unpack one after another, so their full-size pictures are never all in memory together. */
 function loadModelsOneByOne(): void {
   const load = GLTFLoader.prototype.load;
-  let queue: Promise<void> = Promise.resolve();
+  const waiting: { url: string; start: (done: () => void) => void }[] = [];
+  let busy = false;
+  const next = (): void => {
+    if (busy || waiting.length === 0) return;
+    busy = true;
+    const first = waiting.findIndex((w) => wanted.has(w.url));
+    const [{ start }] = waiting.splice(Math.max(0, first), 1);
+    start(() => {
+      busy = false;
+      next();
+    });
+  };
   GLTFLoader.prototype.load = function (this: GLTFLoader, url, onLoad, onProgress, onError) {
-    if (PICKED_CAR.test(url)) {
+    if (LIGHTWEIGHT.test(url)) {
       load.call(this, url, onLoad, onProgress, onError);
       return;
     }
-    if (light) {
+    if (light && !wanted.has(url)) {
       // Simple stand-ins are already in place for everything else
       setTimeout(() => onError?.(new Error('Skipped in light mode')), 0);
       return;
     }
-    queue = queue.then(
-      () =>
-        new Promise<void>((next) => {
-          load.call(
-            this,
-            url,
-            (gltf: GLTF) => {
-              try {
-                onLoad(gltf);
-              } finally {
-                // A short rest lets the phone reclaim memory and keeps driving smooth
-                setTimeout(next, 60);
-              }
-            },
-            onProgress,
-            (err: unknown) => {
-              onError?.(err as ErrorEvent);
-              next();
+    waiting.push({
+      url,
+      start: (done) =>
+        load.call(
+          this,
+          url,
+          (gltf: GLTF) => {
+            try {
+              onLoad(gltf);
+            } finally {
+              // A short rest lets the phone reclaim memory and keeps driving smooth
+              setTimeout(done, 60);
             }
-          );
-        })
-    );
+          },
+          onProgress,
+          (err: unknown) => {
+            onError?.(err as ErrorEvent);
+            done();
+          }
+        ),
+    });
+    // Everything asked for in one go is in line before the first one is picked
+    queueMicrotask(next);
   };
 }
 

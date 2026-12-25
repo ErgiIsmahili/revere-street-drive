@@ -202,6 +202,12 @@ export function preloadHumanAssets(): Promise<void> {
   return sharedHumanPromise;
 }
 
+/** Has the clips ready before the game is on screen, for somebody who is seen first thing. */
+export function hurryHumanAssets(): Promise<void> {
+  for (const k of Object.keys(ANIM_URLS) as BodyClipName[]) void assetManager.loadGLB(`human_anim_${k}`, ANIM_URLS[k], { now: true });
+  return preloadHumanAssets();
+}
+
 let ballClipPromise: Promise<Partial<Record<HumanAnimClipName, THREE.AnimationClip>>> | null = null;
 
 /** The same motion for the other hand. */
