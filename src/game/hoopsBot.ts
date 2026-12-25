@@ -18,6 +18,8 @@ const REACH_S = 0.28;
 /** How long a crossover takes to watch. The burst of speed that beats a defender is shorter. */
 export const CROSS_POSE_S = 0.4;
 export const CROSS_POSE_RATE = 1.35;
+/** How fast the winner takes off for each hop, in meters a second. */
+export const CHEER_HOP = 2.6;
 /** How far from its feet the bot can pick up a loose ball, and how high without a jump. */
 const PICK_UP_M = 1.5;
 const PICK_UP_HIGH_M = 2;
@@ -260,6 +262,7 @@ export class HoopsBot {
     if (this.dunk) this.flyToRim(dt);
     else {
       this.goal(this.x, this.z, 0);
+      if (this.cheers(see) && this.jump === 0) this.jumpVel = CHEER_HOP;
       if (!game.still) {
         if (game.ball === side) this.attack(dt, see);
         else if (game.ball !== null) this.defend(dt, see);
@@ -525,6 +528,10 @@ export class HoopsBot {
 
   // Body
 
+  private cheers({ game, side }: BotView): boolean {
+    return game.phase === 'over' && game.shooter === side;
+  }
+
   private walk(dt: number, see: BotView): void {
     const { want } = this;
     const dx = want.x - this.x;
@@ -566,7 +573,10 @@ export class HoopsBot {
       actor.update({ dt, anim: 'idle', sportsPose: 'dunk', posePhase: this.dunk.phase, dunkStyle: this.dunk.style });
       return;
     }
-    if (this.fake > 0) {
+    if (this.cheers(see)) {
+      anim = 'idle';
+      sportsPose = 'defense_block';
+    } else if (this.fake > 0) {
       anim = 'idle';
       sportsPose = 'pump_fake';
     } else if (this.gather > 0) {
@@ -584,8 +594,6 @@ export class HoopsBot {
     } else if (this.jump > 0.08) {
       anim = 'jump';
       sportsPose = 'defense_block';
-    } else if (game.phase === 'over') {
-      if (game.score[side] > game.score[side === 0 ? 1 : 0]) sportsPose = 'defense_block';
     } else if (this.reachPose > 0) {
       sportsPose = 'defense_steal';
       posePhase = 1 - this.reachPose / REACH_S;

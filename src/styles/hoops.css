@@ -301,6 +301,10 @@ body.on-defense .touch-btn.hoops-turbo {
     top: 24%;
     font-size: 84px;
   }
+  .hoops-big.words {
+    top: 36%;
+    font-size: 20px;
+  }
   .touch-btn.hoops-shoot {
     width: 62px;
     height: 62px;

@@ -6,7 +6,7 @@ import { CameraTargetOverride } from './cameraRig';
 import { SpatialColliderGrid } from './cityBuilder';
 import { DunkRun, SLAM, SLAMMED } from './dunkRun';
 import { GUARD_SPOT, HalfCourt, TOP_OF_KEY } from './halfCourt';
-import { CROSS_POSE_RATE, CROSS_POSE_S, HoopsBot, botSkill, type BotView } from './hoopsBot';
+import { CHEER_HOP, CROSS_POSE_RATE, CROSS_POSE_S, HoopsBot, botSkill, type BotView } from './hoopsBot';
 import { BALL_RADIUS, BallFlight, TOUCH, aimShot, apexOf, flightAt, timingOf, type Throw, type Timing, type V3 } from './hoopsFlight';
 import { HOOPS, HoopsMatch, otherSide, type HoopsNews, type HoopsShot, type ShotKind, type Side, type Try } from './hoopsMatch';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, RiggedHumanPoseInput, SportsPoseMode } from './humanCharacter';
@@ -28,8 +28,8 @@ export interface OnFootInputs {
   jumpBlock?: boolean; // E: Jump / Block / Rebound (Basketball) | Diving Lunge (Tennis)
 }
 
-/** How something that happened is colored on screen. A hint is smaller. */
-export type Tone = 'good' | 'bad' | 'great' | 'plain' | 'hint';
+/** How something that happened is colored on screen. */
+export type Tone = 'good' | 'bad' | 'great' | 'plain';
 /** What to do now, or how open the shot is. hoopsHud.ts has the words for it. */
 export type Advice =
   | 'shoot' | 'guard' | 'front' | 'locked' | 'block' | 'steal' | 'rebound' | 'clear' | 'open' | 'contested' | 'covered';
@@ -850,6 +850,7 @@ export class PlayerOnFoot implements SportEngine {
   private hearTake(mine: boolean, how: 'steal' | 'board'): void {
     const { name } = this.match!.opponent;
     this.stopPlay();
+    this.ballState = mine ? 'mine' : 'theirs';
     this.rivalRises = 0;
     if (this.rival === this.bot) this.bot!.newBall();
     if (mine) this.addTakeover(how === 'steal' ? 0.32 : 0.15);
@@ -1233,6 +1234,11 @@ export class PlayerOnFoot implements SportEngine {
         this.jumpVel = 0;
       }
     }
+    if (this.game?.phase === 'over' && this.game.shooter === this.match!.side) {
+      // The winner throws up both arms and hops
+      this.blockPoseTimer = 0.1;
+      if (this.jumpY === 0) this.jumpVel = CHEER_HOP;
+    }
 
     // Detect if player stepped onto or left any of Revere's 12 basketball courts
     this.detectCourtAndBall(false);
@@ -1598,7 +1604,6 @@ export class PlayerOnFoot implements SportEngine {
   private animateOwn(dt: number): void {
     const onCourt = Boolean(this.activeCourt) && !this.suppressBasketball;
     const holdsBall = this.ballState === 'mine' && onCourt;
-    const cheers = this.game?.phase === 'over' && this.game.score[this.match!.side] >= this.match!.target;
     const absSpeed = Math.abs(this.speed);
     const fwdX = Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
@@ -1652,7 +1657,7 @@ export class PlayerOnFoot implements SportEngine {
         else if (this.stealAnimTimer > 0) {
           sportsPose = 'defense_steal';
           posePhase = 1 - this.stealAnimTimer / REACH_S;
-        } else if (this.blockPoseTimer > 0 || cheers) sportsPose = 'defense_block';
+        } else if (this.blockPoseTimer > 0) sportsPose = 'defense_block';
         else if (holdsBall) {
           if (this.stepBackAnimTimer > 0) {
             sportsPose = 'dribble_stepback';
