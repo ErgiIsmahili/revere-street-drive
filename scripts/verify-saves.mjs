@@ -100,8 +100,8 @@ const DEE = {
   intro: 'done',
   tutorial: 'done',
   rides: { count: 12, earned: 2310 },
-  hoops: { won: 5, lost: 3, streak: 2, bestStreak: 4 },
-  tennis: { won: 1, lost: 0, streak: 1, bestStreak: 1 },
+  hoops: { won: 5, lost: 3, streak: 2, bestStreak: 4, friends: 0 },
+  tennis: { won: 1, lost: 0, streak: 1, bestStreak: 1, friends: 0 },
 };
 const same = (a, b) => isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
 

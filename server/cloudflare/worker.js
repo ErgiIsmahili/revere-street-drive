@@ -1,4 +1,4 @@
-// Room server bbe7e03e8991
+// Room server 8341166a30f0
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject } from "cloudflare:workers";
@@ -452,9 +452,498 @@ var emoteRelay = (room) => {
   };
 };
 
+// src/data/money.ts
+var MONEY = {
+  /** For finishing the tutorial, and for skipping it. */
+  tutorial: 1e3,
+  tutorialSkipped: 250,
+  ride: {
+    /** For getting in, then for each kilometer of the shortest way there. Times the vehicle's `fare`. */
+    start: 40,
+    perKm: 120,
+    /** The most a happy passenger adds, as a share of the fare. Only for players who drive themselves. */
+    tip: 0.3
+  },
+  /** For beating the bot. Less than rides pay in the same time, so that nobody has to farm it. */
+  bot: { basketball: 150, tennis: 150 },
+  /** What players can put on a game against each other. The winner takes both. */
+  bets: [0, 50, 100, 250, 500, 1e3, 2500, 5e3, 1e4],
+  /** Rides to finish before betting opens, so that nobody replays the tutorial for cash to lose to a friend. */
+  ridesBeforeBets: 3,
+  /** A new color. The vehicle's own color is free. */
+  paint: 250
+};
+
+// src/data/parkRules.ts
+var PARK_RULES = {
+  basketball: { target: 11, by: 1, words: "First to 11" },
+  tennis: { target: 7, by: 2, words: "Tiebreak to 7" }
+};
+function winnerWith(sport, [a, b], target = PARK_RULES[sport].target) {
+  const { by } = PARK_RULES[sport];
+  if (Math.max(a, b) < target || Math.abs(a - b) < by) return null;
+  return a > b ? 0 : 1;
+}
+
 // src/net/matches.ts
-var matchReferee = () => ({ part: "match", hear: () => {
-} });
+var WRITTEN = 5;
+var SOON = 2.5;
+var LOCK_TIME = 10;
+var SURELY = GRACE + 5;
+var SECOND_WORD = 5;
+var TURN = 45;
+var LONGEST = 45 * 60;
+var MOST_PAUSES = 3;
+var KEEP = 24 * 3600;
+var KEEP_SETTLED = 600;
+var MOST_RESULTS = 60;
+var MOST_OPEN = 40;
+var MOST_OPEN_EACH = 3;
+var MOST_POINTS = 99;
+var VERSION = 1;
+var COURT = /^(basketball|tennis)-\d{1,2}$/;
+var sportOf = (court) => court.startsWith("tennis") ? "tennis" : "basketball";
+var whole = (v, most) => typeof v === "number" && v >= 0 ? Math.min(most, Math.floor(v)) : 0;
+var word2 = (v) => typeof v === "string" && v.length <= 40 ? v : "";
+var random = () => Math.floor(Math.random() * 36 ** 8).toString(36);
+function botScore(v) {
+  const b = v;
+  if (!b || typeof b !== "object") return null;
+  return { mine: whole(b.mine, MOST_POINTS), theirs: whole(b.theirs, MOST_POINTS), warmUp: b.warmUp === true };
+}
+var MatchReferee = class {
+  constructor(room) {
+    this.room = room;
+  }
+  room;
+  part = "match";
+  courts = {};
+  results = [];
+  /** The news as last sent. */
+  told = "";
+  /** Something here has a deadline. Somebody waiting alone has none. */
+  busy() {
+    return this.results.some((r) => !r.sure) || Object.values(this.courts).some(({ game, card }) => game !== null || Boolean(card?.until));
+  }
+  save() {
+    const { courts, results } = this;
+    return results.length || Object.keys(courts).length ? { v: VERSION, courts, results } : null;
+  }
+  restore(state) {
+    const saved = state;
+    if (saved?.v !== VERSION) return;
+    this.courts = saved.courts;
+    this.results = saved.results;
+  }
+  /** Gone for long, or loading the page again. In that case joined() follows at once, before anybody can answer. */
+  left(id) {
+    this.decide();
+    this.takeOut(id, "left");
+    this.tellAll();
+  }
+  /** Back in the room, maybe with a page that knows nothing of the game it was in. */
+  joined(id) {
+    this.decide();
+    const { game } = this.gameWith(id) ?? {};
+    const i = game?.players.indexOf(id) ?? -1;
+    if (game?.out[i] === "left" && game.pauses < MOST_PAUSES) {
+      game.out[i] = null;
+      this.holdUp(game, id);
+    }
+    this.tellAll();
+  }
+  hear(from, msg) {
+    this.decide();
+    const match = word2(msg.match);
+    switch (msg.type) {
+      case "sync":
+        this.sync(from, msg);
+        break;
+      case "here":
+        this.here(from, msg);
+        break;
+      case "gone":
+        this.takeOut(from, "quit");
+        break;
+      case "bet":
+        this.bet(from, msg);
+        break;
+      case "ready":
+        this.ready(from, msg);
+        break;
+      case "locked":
+        this.locked(from, match, msg.ok === true);
+        break;
+      case "score":
+        this.score(from, match, msg);
+        break;
+      case "over":
+        this.over(from, match, msg);
+        break;
+      case "there":
+        this.there(from, match);
+        break;
+      case "quit":
+        this.quit(from, match);
+        break;
+      case "settled":
+        this.settled(from, match);
+        break;
+    }
+    this.callOff(from);
+    this.tellAll();
+  }
+  tick() {
+    this.decide();
+    this.tellAll();
+  }
+  // What players say
+  sync(from, msg) {
+    for (const pair of Array.isArray(msg.ended) ? msg.ended.slice(0, 5) : []) {
+      if (Array.isArray(pair)) this.remember(word2(pair[0]), word2(pair[1]));
+    }
+    this.send(from, { type: "courts", courts: this.news() });
+    const { key, game: playing } = this.gameWith(from) ?? {};
+    const claimed = word2(msg.game);
+    if (claimed && claimed !== playing?.id) this.tellEnd(from, claimed);
+    if (key && playing?.at === null) {
+      if (!playing.locked.includes(from)) this.askForStake(from, playing);
+    } else if (key && playing && claimed !== playing.id && !playing.pause && !playing.out[playing.players.indexOf(from)]) {
+      if (playing.pauses < MOST_PAUSES) this.holdUp(playing, from);
+      else this.giveUp(key, from, "quit");
+    }
+    for (const result of this.results) if (result.owed.includes(from) && result.match !== claimed) this.sendResult(from, result);
+  }
+  here(from, msg) {
+    const key = word2(msg.court);
+    if (!COURT.test(key)) return;
+    let mine = this.courts[key]?.line.find((w) => w.id === from);
+    if (!mine) {
+      if (this.gameWith(from)) return;
+      this.takeOut(from, "quit");
+      mine = { id: from, rank: 0, cash: 0, rides: 0, bot: null };
+      (this.courts[key] ??= { line: [], card: null, game: null }).line.push(mine);
+    }
+    Object.assign(mine, { rank: whole(msg.rank, 20), cash: whole(msg.cash, 1e9), rides: whole(msg.rides, 1e9), bot: botScore(msg.bot) });
+    this.arrange(key);
+  }
+  bet(from, msg) {
+    const court = this.courtOfCard(word2(msg.card), from);
+    if (!court) return;
+    const [a, b] = court.line;
+    const stake = this.betsFor(a, b).find((amount) => amount === msg.stake);
+    if (stake !== void 0 && stake !== court.card.stake) Object.assign(court.card, { stake, by: from, ready: [] });
+  }
+  ready(from, msg) {
+    const court = this.courtOfCard(word2(msg.card), from);
+    const card = court?.card;
+    if (!court || !card || msg.stake !== card.stake) return;
+    card.ready = card.ready.filter((id) => id !== from);
+    if (msg.on === true) card.ready.push(from);
+    this.begin(court, card);
+  }
+  locked(from, match, ok) {
+    const found = this.gameById(match);
+    if (!found) return this.tellEnd(from, match);
+    const { key, court, game } = found;
+    if (!game.players.includes(from) || game.at !== null) return;
+    if (!ok) return this.finish(key, null, "off");
+    if (game.locked.includes(from)) return;
+    game.locked.push(from);
+    const mine = court.line.find((w) => w.id === from);
+    if (mine) mine.cash = Math.max(0, mine.cash - game.stake);
+    if (game.locked.length === 2) game.at = this.room.now() + SOON;
+  }
+  score(from, match, msg) {
+    const { game } = this.gameById(match) ?? {};
+    const i = game?.players.indexOf(from) ?? -1;
+    if (!game || i < 0 || game.at === null || msg.leg !== game.leg) return;
+    const points = [whole(msg.mine, MOST_POINTS), whole(msg.theirs, MOST_POINTS)];
+    game.told[i] = i === 0 ? points : [points[1], points[0]];
+    const [a, b] = game.told;
+    game.score = [Math.min(a[0], b[0]), Math.min(a[1], b[1])];
+  }
+  over(from, match, msg) {
+    const found = this.gameById(match);
+    if (!found) return this.tellEnd(from, match);
+    const { key, game } = found;
+    const i = game.players.indexOf(from);
+    if (i < 0 || game.at === null || msg.leg !== game.leg || typeof msg.won !== "boolean") return;
+    this.score(from, match, msg);
+    if (game.said[1 - i] === null) game.saidAt = this.room.now();
+    game.said[i] = msg.won;
+    const [a, b] = game.said;
+    if (a === null || b === null) return;
+    if (a !== b) return this.finish(key, a ? 0 : 1, "played");
+    if (game.again) return this.finish(key, null, "unclear");
+    this.askWhoWon(game);
+  }
+  /** Whoever the game was held up for is ready to go on. */
+  there(from, match) {
+    const { key, game } = this.gameById(match) ?? {};
+    if (!key || !game?.players.includes(from)) return this.tellEnd(from, match);
+    if (game.pause?.id !== from) return;
+    const winner = winnerWith(sportOf(key), game.score) ?? admitted(game);
+    if (winner !== null) return this.finish(key, winner, "played");
+    const { score, leg } = game;
+    Object.assign(game, { pause: null, leg: leg + 1, at: this.room.now() + SOON, told: [score, score], said: [null, null], again: false });
+  }
+  quit(from, match) {
+    const found = this.gameById(match);
+    if (found?.game.players.includes(from)) this.giveUp(found.key, from, "quit");
+    else this.tellEnd(from, match);
+  }
+  settled(from, match) {
+    const result = this.results.find((r) => r.match === match);
+    if (!result?.sure || !result.owed.includes(from)) return;
+    result.owed = result.owed.filter((id) => id !== from);
+    result.at = this.room.now();
+  }
+  /** The server has lost its last few seconds, but a player still knows what it said then. */
+  remember(match, proof) {
+    const found = this.gameById(match);
+    const what = found?.game.proofs.indexOf(proof) ?? -1;
+    if (!found || what < 0) return;
+    if (what === 2) this.finish(found.key, null, "unclear");
+    else this.finish(found.key, what, "played");
+  }
+  // The line and the card
+  /** Off every court, and out of a game if there is one. */
+  takeOut(id, how) {
+    for (const [key, court] of Object.entries(this.courts)) {
+      if (court.game?.players.includes(id)) this.giveUp(key, id, how);
+      if (!court.game?.players.includes(id)) court.line = court.line.filter((w) => w.id !== id);
+      this.arrange(key);
+    }
+  }
+  /** Puts up a card for the first two in line, or takes it down. `last` is the game they have just played. */
+  arrange(key, last) {
+    const court = this.courts[key];
+    if (!court) return;
+    if (!court.line.length && !court.game) {
+      delete this.courts[key];
+      return;
+    }
+    const [a, b] = court.line;
+    if (court.game || !b || a.bot && !a.bot.warmUp) {
+      court.card = null;
+      return;
+    }
+    const bets = this.betsFor(a, b);
+    if (court.card?.who[0] !== a.id || court.card.who[1] !== b.id) {
+      const rematch = last?.players.includes(a.id) && last.players.includes(b.id) && bets.includes(last.stake);
+      court.card = { id: this.newId(), who: [a.id, b.id], stake: rematch ? last.stake : 0, by: null, ready: [], until: null };
+    }
+    const { card } = court;
+    if (!bets.includes(card.stake)) Object.assign(card, { stake: 0, by: null, ready: [] });
+    if (court.line.length < 3) card.until = null;
+    else card.until ??= this.room.now() + TURN;
+  }
+  /** The amounts both can put up. Always at least 0. */
+  betsFor(a, b) {
+    const open = this.results.filter((r) => r.stake && r.owed.length);
+    const owes = (id) => open.filter((r) => r.owed.includes(id)).length >= MOST_OPEN_EACH;
+    const allowed = [a, b].every((w) => w.rides >= MONEY.ridesBeforeBets && !owes(w.id)) && open.length < MOST_OPEN;
+    return MONEY.bets.filter((amount) => amount === 0 || allowed && amount <= Math.min(a.cash, b.cash));
+  }
+  // A game
+  /** Starts the game once both are ready and have the money from their last one. */
+  begin(court, { id: card, who, stake, ready }) {
+    if (ready.length < 2 || this.results.some((r) => !r.sure && r.owed.some((id) => who.includes(id)))) return;
+    const players = [who[1], who[0]];
+    court.card = null;
+    court.game = {
+      id: this.newId(),
+      card,
+      players,
+      stake,
+      asked: this.room.now(),
+      locked: [],
+      at: null,
+      score: [0, 0],
+      leg: 0,
+      pause: null,
+      said: [null, null],
+      saidAt: 0,
+      again: false,
+      told: [[0, 0], [0, 0]],
+      out: [null, null],
+      pauses: 0,
+      proofs: [random(), random(), random()]
+    };
+    for (const id of players) this.askForStake(id, court.game);
+  }
+  askForStake(id, { id: match, card, stake, players }) {
+    const { key: court } = this.gameById(match);
+    this.send(id, { type: "lock", match, card, court, stake, opponent: players[players[0] === id ? 1 : 0] });
+  }
+  /** The game waits for somebody whose page has to start it over from the score so far. */
+  holdUp(game, id) {
+    game.pauses++;
+    game.pause = { id, until: this.room.now() + SURELY };
+    this.send(id, { type: "still", match: game.id, leg: game.leg });
+  }
+  askWhoWon(game) {
+    Object.assign(game, { again: true, said: [null, null], saidAt: this.room.now() });
+    for (const id of game.players) this.send(id, { type: "again", match: game.id });
+  }
+  giveUp(key, id, how) {
+    const { game } = this.courts[key];
+    if (!game) return;
+    if (game.at === null || game.leg === 0 && this.room.now() < game.at) return this.finish(key, null, "off");
+    const i = game.players.indexOf(id);
+    if (game.out[i] !== "quit") game.out[i] = how;
+    if (game.pause?.id === id) game.pause = null;
+    if (game.out[1 - i]) this.finish(key, admitted(game), "left");
+    else this.send(game.players[1 - i], { type: "still", match: game.id, leg: null });
+  }
+  /** Somebody has said something, so if the other one is out of their game, they have won it. */
+  callOff(there) {
+    const { key, game } = this.gameWith(there) ?? {};
+    if (!key || !game) return;
+    const i = game.players.indexOf(there);
+    if (game.out[1 - i] && !game.out[i]) this.finish(key, admitted(game) ?? i, "left");
+  }
+  finish(key, winner, why) {
+    const court = this.courts[key];
+    const game = court.game;
+    const { id: match, players, stake, score, locked, proofs, out } = game;
+    court.game = null;
+    court.line = court.line.filter((w) => !out[players.indexOf(w.id)]);
+    const result = {
+      match,
+      court: key,
+      players,
+      stake,
+      winner: winner === null ? null : players[winner],
+      why,
+      score,
+      proof: proofs[winner ?? 2],
+      sure: stake === 0,
+      at: this.room.now(),
+      owed: [...players]
+    };
+    this.keep(result);
+    for (const w of court.line) {
+      if (!locked.includes(w.id)) continue;
+      if (winner === null) w.cash += stake;
+      else if (w.id === result.winner) w.cash += 2 * stake;
+    }
+    if (winner !== null) {
+      const place = (w) => w.id === result.winner ? -1 : players.includes(w.id) ? 1 : 0;
+      court.line.sort((a, b) => place(a) - place(b));
+    }
+    this.arrange(key, winner === null ? void 0 : game);
+    if (winner === null) for (const id of players) this.sendResult(id, result);
+    else this.room.sendAll({ part: this.part, type: "result", ...resultNews(result) });
+  }
+  keep(result) {
+    this.results.push(result);
+    if (this.results.length <= MOST_RESULTS) return;
+    const spare = this.results.findIndex((r) => !r.stake || !r.owed.length);
+    if (spare >= 0) this.results.splice(spare, 1);
+  }
+  // Time
+  /** Everything that is overdue. */
+  decide() {
+    const now2 = this.room.now();
+    for (const result of this.results) {
+      if (result.sure || now2 - result.at < WRITTEN) continue;
+      result.sure = true;
+      for (const id of result.owed) this.sendResult(id, result);
+    }
+    for (const [key, court] of Object.entries(this.courts)) {
+      if (court.game) this.checkGame(key, court.game, now2);
+      else if (court.card?.ready.length === 2) this.begin(court, court.card);
+      else if (court.card?.until && now2 > court.card.until) {
+        const { ready, who } = court.card;
+        const slow = ready.includes(who[1]) ? who[0] : who[1];
+        court.line.push(...court.line.splice(court.line.findIndex((w) => w.id === slow), 1));
+        this.arrange(key);
+      }
+    }
+    this.results = this.results.filter((r) => now2 - r.at < (r.stake && r.owed.length ? KEEP : KEEP_SETTLED));
+  }
+  checkGame(key, game, now2) {
+    if (game.at === null) {
+      if (now2 - game.asked > LOCK_TIME) this.finish(key, null, "off");
+      return;
+    }
+    if (now2 - game.at > LONGEST) return this.finish(key, null, "unclear");
+    if (game.pause && now2 > game.pause.until) return this.giveUp(key, game.pause.id, "left");
+    const [a, b] = game.said;
+    if (a === null === (b === null)) return;
+    const quiet = a === null ? 0 : 1;
+    const waited = now2 - game.saidAt;
+    if (waited > SURELY) {
+      const winner = admitted(game);
+      this.finish(key, winner, winner === null ? "unclear" : "played");
+    } else if (waited > SECOND_WORD && !game.again) {
+      game.again = true;
+      this.send(game.players[quiet], { type: "again", match: game.id });
+    }
+  }
+  // Telling
+  /** How a game ended, for somebody who still thinks it is on. */
+  tellEnd(to, match) {
+    const result = this.results.find((r) => r.match === match && r.players.includes(to));
+    if (result) this.sendResult(to, result);
+    else this.send(to, { type: "unknown", match });
+  }
+  sendResult(to, result) {
+    this.send(to, { type: "result", ...resultNews(result) });
+  }
+  send(to, msg) {
+    this.room.send(to, { part: this.part, ...msg });
+  }
+  tellAll() {
+    const courts = this.news();
+    const text2 = JSON.stringify(courts);
+    if (text2 === this.told) return;
+    this.told = text2;
+    this.room.sendAll({ part: this.part, type: "courts", courts });
+  }
+  news() {
+    return Object.entries(this.courts).map(([court, { line, card, game }]) => ({
+      court,
+      line: line.map(({ id, rank }) => ({ id, rank })),
+      bot: game ? null : line[0]?.bot ?? null,
+      card: card && {
+        id: card.id,
+        stake: card.stake,
+        by: card.by,
+        ready: card.ready,
+        bets: this.betsFor(line[0], line[1]),
+        rides: line.slice(0, 2).map((w) => Math.max(0, MONEY.ridesBeforeBets - w.rides)),
+        until: card.until
+      },
+      game: game && { id: game.id, players: game.players, stake: game.stake, at: game.at, score: game.score, leg: game.leg, pause: game.pause }
+    }));
+  }
+  // Finding
+  gameWith(id) {
+    for (const [key, { game }] of Object.entries(this.courts)) if (game?.players.includes(id)) return { key, game };
+    return null;
+  }
+  gameById(id) {
+    for (const [key, court] of Object.entries(this.courts)) if (court.game && court.game.id === id) return { key, court, game: court.game };
+    return null;
+  }
+  /** The court whose card this is, if the player is on it. */
+  courtOfCard(card, player) {
+    return Object.values(this.courts).find((c) => c.card?.id === card && c.card.who.includes(player));
+  }
+  /** Never the same again, also after the server has started over. */
+  newId() {
+    return `${Math.floor(this.room.now() * 1e3).toString(36)}-${random()}`;
+  }
+};
+function admitted({ said: [a, b] }) {
+  if (a === false && b !== false) return 1;
+  return b === false && a !== false ? 0 : null;
+}
+var resultNews = ({ match, court, players, stake, winner, why, score, proof, sure }) => ({ match, court, players, stake, winner, why, score, proof, sure });
+var matchReferee = (room) => new MatchReferee(room);
 
 // src/net/sky.ts
 var TIMES = ["day", "golden", "night"];
@@ -488,7 +977,7 @@ var skyKeeper = (room) => {
 var ROOM_PARTS = [matchReferee, skyKeeper, emoteRelay];
 
 // server/frontPage.ts
-var VERSION = "bbe7e03e8991";
+var VERSION2 = "8341166a30f0";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
@@ -514,7 +1003,7 @@ function frontPage(host) {
   <p>This is its address. Send it to whoever works on the game, and friends can play together.</p>
   <code id="address">${address}</code>
   <button id="copy">Copy the address</button>
-  <small>Version ${VERSION}</small>
+  <small>Version ${VERSION2}</small>
 </main>
 <script>
   const button = document.getElementById('copy');
