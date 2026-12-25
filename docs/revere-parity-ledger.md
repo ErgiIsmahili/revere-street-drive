@@ -337,7 +337,7 @@ with the USGS 1 m lidar height map (public domain), fitted to the ground's own g
 | Region | Done | Streets off by, on average (before, now) |
 | :--- | :--- | :--- |
 | 1. Beach, Shirley Ave, Wonderland | yes | 0.86 m, 0.06 m |
-| 2. Broadway, Central Revere, Bell Circle | no | |
+| 2. Broadway, Central Revere, Bell Circle | yes | 1.16 m, 0.07 m |
 | 3. Beachmont, Suffolk Downs | no | |
 | 4. Point of Pines, Oak Island | no | |
 | 5. West and North Revere | no | |
@@ -350,6 +350,8 @@ with the USGS 1 m lidar height map (public domain), fitted to the ground's own g
 - Houses on slopes are dug into the hillside at the back, up to about the windowsills, instead of standing on top of their highest
   corner. Where more than 2.35 m shows below the front door, that is a lower level with a garage or windows (typical, not surveyed).
   Front stairs and driveways follow the yard. Run `npm run fit:houses` after changing heights.
+- Where a side street stands on a cliff right above a main road, the main road keeps its real height and the side street comes out lower
+  than it is (the end of John Mooney Road, by about 6 m).
 - A region eases into the old ground of the next over about 90 m. Hills across a border come along whole.
 
 ---
