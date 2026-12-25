@@ -6,13 +6,13 @@ import { pickLocomotion } from './locomotion';
 import { closeUpActor, clothesOf } from './looks';
 import { createRadialGradientTexture } from './textures';
 
-/** Light that only the people on the stage get: from the front, and along their edges. Linear color times strength. */
+/** Light that only people who are looked at up close get: from the front, and along their edges. Linear color times strength. */
 export type StageLight = Record<'uKey' | 'uRim', THREE.IUniform<THREE.Color>>;
 
 const CLOSE_UP = 'close-up';
 
 /** Somebody's clothes with the stage's light added, that can also fade in and out without sorting. */
-function closeUp(from: THREE.MeshStandardMaterial, light: StageLight, shown: THREE.IUniform<number>): THREE.MeshStandardMaterial {
+export function closeUp(from: THREE.MeshStandardMaterial, light: StageLight, shown: THREE.IUniform<number>): THREE.MeshStandardMaterial {
   const mat = from.clone();
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, light, { uShown: shown });
