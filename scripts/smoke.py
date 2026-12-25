@@ -115,6 +115,35 @@ def play_courts(page: Page, name: str) -> None:
     page.evaluate("() => { __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); }")
 
 
+def play_clock(page: Page, name: str) -> None:
+    """Sets the time with the slider behind the clock, picks a look, and goes back to the real time."""
+    page.evaluate("() => __revereBench.teleportToLandmark('shirley-ave')")
+    light = {}
+    page.click("#btn-clock")
+    check(page.locator("#time-panel").is_visible(), "the clock opens the time of day")
+    # Drag from noon to late evening, and let go
+    for what, minutes in (("noon", 720), ("evening", 1320)):
+        page.evaluate(
+            "m => { const s = document.getElementById('time-slider'); for (const e of ['input', 'change']) { s.value = m; s.dispatchEvent(new Event(e, { bubbles: true })); } }",
+            minutes,
+        )
+        frames(page, 6)
+        img = picture(page, f"{name}-clock-{what}")
+        show(f"{name}-clock-{what}", img)
+        w, h = img.size
+        light[what] = ImageStat.Stat(img.crop((0, int(h * 0.55), w, h)).convert("L")).mean[0]
+    check(page.inner_text("#clock-now") == "10:00 PM", "the slider sets the time", page.inner_text("#clock-now"))
+    check(light["noon"] > light["evening"] + 25, "it gets dark", f"brightness {light['noon']:.0f} at noon, {light['evening']:.0f} at 10 PM")
+    page.click('[data-time="golden"]')
+    check(page.locator('[data-time="golden"].active').count() == 1 and page.inner_text("#time-note") == "Set by you", "Sunset is one tap", page.inner_text("#clock-now"))
+    page.click('[data-time="auto"]')
+    now = page.evaluate("() => new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })")
+    check(page.inner_text("#clock-now").split(":")[0] == now.split(":")[0], "Auto goes back to the real time in Revere", page.inner_text("#clock-now"))
+    page.click('[data-close="time-panel"]')
+    check(page.locator("#time-panel").is_hidden(), "the time of day closes")
+    page.evaluate("() => __revereBench.setTimeOfDay('day')")
+
+
 def position(page: Page) -> dict[str, Any]:
     return page.evaluate("() => __revereBench.getSnapshot().position")
 
@@ -219,6 +248,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     for t_ in ("golden", "night", "day"):
         page.evaluate("t => __revereBench.setTimeOfDay(t)", t_)
         frames(page, 3)
+    play_clock(page, name)
     check(page.evaluate("() => __revereBench.boardBlueLine(0)"), "boarding the Blue Line works")
     frames(page, 5)
     page.evaluate("() => __revereBench.exitBlueLine()")
@@ -247,11 +277,15 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     errors = watch_errors(page)
-    page.goto(f"{base}?quality=low&time=night{query}")
-    check(page.evaluate("() => window.revereLoading?.timeOfDay") == "night", "the loading screen started")
+    # The player set the clock to 10:30 PM on their last visit
+    page.add_init_script("localStorage.setItem('revere_time', JSON.stringify({ time: 'night', at: Date.now(), hour: 22.5 }))")
+    page.goto(f"{base}?quality=low{query}")
+    check(page.evaluate("() => window.revereLoading?.timeOfDay") == "night", "the loading screen started, at the time set last")
     page.wait_for_selector("#loading-overlay", state="hidden")
     check(page.locator("#hud-topbar").is_visible(), "it gives way to the game")
     check("Shawmut" in (page.locator("#street-name").text_content() or ""), "the car is on Shawmut Street")
+    check(page.inner_text("#clock-now") == "10:30 PM", "the clock is where it was left", page.inner_text("#clock-now"))
+    show(f"{name}-start", picture(page, f"{name}-start"))
     check(not errors, "no script errors", " | ".join(errors[:4]))
     ctx.close()
 

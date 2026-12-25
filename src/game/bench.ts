@@ -55,6 +55,7 @@ export interface BenchHooks {
   setCameraPose?: (pose: BenchCameraPose | null) => void;
   setHudVisible?: (visible: boolean) => void;
   setTimeOfDay: (t: 'day' | 'golden' | 'night') => void;
+  setClock?: (hour: number) => void;
   setCameraMode: (c: string) => void;
   setQuality?: (q: string) => void;
   getQuality?: () => string;
@@ -83,6 +84,8 @@ export interface RevereBenchApi {
   setCameraPose: (pose: BenchCameraPose | null) => void;
   setHudVisible: (visible: boolean) => void;
   setTimeOfDay: (t: 'day' | 'golden' | 'night') => void;
+  /** The sky at an hour of the clock in Revere, 0 to 24. */
+  setClock: (hour: number) => void;
   setCameraMode: (c: string) => void;
   setQuality: (q: string) => void;
   setCarModel: (id: string) => void;
@@ -157,6 +160,7 @@ export class BenchTelemetry {
       setCameraPose: (pose) => hooks.setCameraPose?.(pose),
       setHudVisible: (visible) => hooks.setHudVisible?.(visible),
       setTimeOfDay: (t) => hooks.setTimeOfDay(t),
+      setClock: (hour) => hooks.setClock?.(hour),
       setCameraMode: (c) => hooks.setCameraMode(c),
       setQuality: (q) => hooks.setQuality?.(q),
       setCarModel: (id) => hooks.setCarModel?.(id),

@@ -487,6 +487,16 @@ export function getMoodForAtmosphere(time: TimeOfDay, weather: WeatherMode): Pos
   };
 }
 
+/** Somewhere on the way from one mood to another. */
+export function mixMoods(a: PostProcessMood, b: PostProcessMood, t: number): PostProcessMood {
+  const out = { ...a };
+  for (const k of Object.keys(a) as (keyof PostProcessMood)[]) {
+    const [x, y] = [a[k], b[k]];
+    (out as Record<string, unknown>)[k] = typeof x === 'number' ? x + ((y as number) - x) * t : (x as THREE.Color).clone().lerp(y as THREE.Color, t);
+  }
+  return out;
+}
+
 export class Ps5PostPipeline {
   private composer: EffectComposer;
   private depthAtmosPass: Ps5DepthAtmospherePass;
