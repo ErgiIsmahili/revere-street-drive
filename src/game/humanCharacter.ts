@@ -627,6 +627,11 @@ export class RiggedHumanActor {
     this.streetMesh.visible = !kit;
   }
 
+  /** Meters. */
+  public get height(): number {
+    return this.targetHeight;
+  }
+
   /** What this person has on, or null while still loading. */
   public get clothes(): 'kit' | 'street' | null {
     if (!this.ready) return null;

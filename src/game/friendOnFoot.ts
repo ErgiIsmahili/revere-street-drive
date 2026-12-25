@@ -5,7 +5,7 @@ import type { DunkStyle, HumanAnimClipName, RiggedHumanActor, RiggedHumanPoseInp
 import { characterOf, cleanLook, makeActor } from './looks';
 import { BALL_RADIUS, createBasketballTexture } from './playerOnFoot';
 import { Presence } from './presence';
-import { buildTennisRacket, gripRacket } from './tennisEngine';
+import { buildTennisRacket, gripRacket } from './tennisGear';
 import type { StrokeName } from './tennisStrokes';
 import { createRadialGradientTexture } from './textures';
 
