@@ -80,6 +80,7 @@ import {
 import { crossingAt, deckStep, inRailCut, isUpperRoad, nearDeck } from '../data/crossings';
 import { buildCrossings } from './crossings';
 import { buildOakIslandCrossing, onCommuterTracks } from './railCrossing';
+import { onStadium } from './stadiumField';
 import { buildHealthCenter } from './healthCenter';
 import {
   BuiltBasketballCourt,
@@ -4580,6 +4581,8 @@ async function buildAuditedFencesAndBarriers(
 
       // The map also draws a few fences right on the commuter rail's tracks
       if (onCommuterTracks(mx, mz) || onCommuterTracks(ax, az) || onCommuterTracks(bx, bz)) continue;
+      // The outline of the football field is no fence
+      if (onStadium(mx, mz)) continue;
 
       // Register solid physical barrier collision (verified >= +1.25m clear of all road curbs)
       const overWater = kind !== 4 && isWater(mx, mz);
