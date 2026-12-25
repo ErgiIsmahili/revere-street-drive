@@ -356,7 +356,10 @@ street level. The strip along the tracks now has its real shape, in parts that j
 ## Bridges of Route 1
 
 The Northeast Expressway crossed the city's streets at street level in the game. These parts give the highway its bank and its
-bridges, with the same `makeStrip` as the bridges by Bell Circle.
+bridges, with the same `makeStrip` as the bridges by Bell Circle. North Shore Road at Gibson Park is built the same way.
+
+Every spot where two streets cross on the map without a junction was checked against the height map. No street bridge over another
+street is left at street level.
 
 | Part | What | Source |
 | :--- | :--- | :--- |
@@ -367,8 +370,10 @@ bridges, with the same `makeStrip` as the bridges by Bell Circle.
 | `parkBridge.json` | Park Avenue, climbing from 30 m to 33 m, over Route 1 at 24.3 m, and the cut between the two streets | The same height map |
 | `route16Bridge.json` | Route 1, 10.2 to 10.5 m up, over Revere Beach Parkway at 4 m, and the two ramps that loop up to it around their hollows | The same height map |
 | `salemBridge.json` | Route 1, 8.2 to 8.6 m up, over Salem Street at 2.8 m, with the banks of its ramps | The same height map |
+| `copelandSouth.json`, `copelandNorth.json` | Route 1, 9 to 10.7 m up, twice over Copeland Circle at 3.7 to 4.5 m; the long bridge in the north also spans the hollow and the bank of a ramp that no street uses | The same height map |
+| `gibsonBridge.json` | North Shore Road, 8.8 to 9.6 m up, over Gibson Park Drive at 2.7 m, and the ramp that loops up to it | The same height map |
 | | Place, skew, length and width of the bridges | The same map, and the mapped widths of the roadways |
-| | Stand-ins | Beams, concrete walls, railings, and the wire fences on Mountain Avenue and Park Avenue. No street photo was used |
+| | Stand-ins | Beams, piers, concrete walls, railings, and the wire fences on Mountain Avenue and Park Avenue. No street photo was used |
 
 ---
 
@@ -514,7 +519,7 @@ The locked record of 154 Bradstreet Ave was opened at the owner's request on 202
 
 ## Next `unverified` Queue
 
-- **Streets over streets**: every spot where two streets cross on the map without a junction was checked against the height map. Real bridges that the game still has at street level: Route 1 over Copeland Circle; North Shore Road over Gibson Park Drive.
+- **Park Avenue at Allston Street**: the level pad of Harry Della Russo Stadium reaches into the street and leaves a step of 2.2 m across it at (-1784, 922), and a steep dip on Allston Street beside it.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---
