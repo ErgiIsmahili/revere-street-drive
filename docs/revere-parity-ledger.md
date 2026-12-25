@@ -345,8 +345,9 @@ street level. The strip along the tracks now has its real shape, in parts that j
 | Part | What | Source |
 | :--- | :--- | :--- |
 | `parkwayRail.json` | Revere Beach Parkway, 10.6 m up, with the tracks at 4 m, the banks of the ramps to Bell Circle, and Winthrop Avenue's end | USGS 1 m lidar height map, public domain |
-| | Place, skew and width of the bridge | The same map and USGS aerial photos, and the mapped widths of the roadways |
-| | Stand-ins | Beams, pier, stone walls, railings and wire fence. No street photo was used |
+| `burbankRail.json` | Lee Burbank Highway, climbing from 11.5 m to 14.5 m, over the tracks at 4.9 m and the ramp to Bell Circle beside them; the forked banks of the ramps | The same height map |
+| | Place, skew, length and width of the bridges | The same map and USGS aerial photos, and the mapped widths of the roadways |
+| | Stand-ins | Beams, piers, stone walls, railings and wire fence. No street photo was used |
 
 ---
 
@@ -476,7 +477,7 @@ The locked record of 154 Bradstreet Ave was opened at the owner's request on 202
 
 ## Next `unverified` Queue
 
-- **Other commuter rail crossings**: VFW Parkway and Lee Burbank Highway go over the tracks on bridges, but cross them at street level in the game. Bridge Street in Oak Island really does cross at street level, and needs its gates and lights.
+- **Other commuter rail crossings**: VFW Parkway goes over the tracks on a bridge, but crosses them at street level in the game. Bridge Street in Oak Island really does cross at street level, and needs its gates and lights.
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".
 
 ---
