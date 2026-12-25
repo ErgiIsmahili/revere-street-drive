@@ -219,6 +219,8 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     ctx.phone.close();
     if (!dom) start();
   });
+  // Started over by a test command in the middle of it
+  profile.on(({ changed, profile: me }) => dom && changed.has('tutorial') && me.tutorial === 'todo' && end());
   // New players meet him soon, so his face belongs to loading
   if (profile.me.tutorial === 'todo') void loadPerson(FIRST_GAME.locals[0].look.person);
 
