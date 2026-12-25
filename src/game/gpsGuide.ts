@@ -192,9 +192,11 @@ export class GpsGuide {
     };
   }
 
-  /** How far it is from one place to another, without setting off. */
-  public trip(from: { x: number; z: number; heading?: number }, to: GpsPlace): GpsTrip | null {
-    const route = this.preview(to, from.x, from.z, from.heading ?? 0);
+  /** How far it is by street from one place to another, without setting off. Parking lots are left out, as they take longer to look into. */
+  public trip(from: { x: number; z: number; heading: number }, to: { x: number; z: number }): GpsTrip | null {
+    const start = this.network.nearest(from.x, from.z, from.heading);
+    const end = this.network.nearest(to.x, to.z);
+    const route = start && end && this.network.route(start, end, from.heading);
     if (!route) return null;
     const back = route.points.slice().reverse();
     return { length: route.length, from: firstHeading(route.points), to: firstHeading(back) + Math.PI };
