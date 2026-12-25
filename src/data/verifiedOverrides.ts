@@ -48,6 +48,8 @@ export interface VerifiedBusinessRecord {
   movedFrom?: [number, number];
   /** The base map named this building by mistake. It goes back to having no name, and the name comes off the map and the GPS search. */
   noName?: boolean;
+  /** The building is no longer what the base map says. It loses that kind and brand, and its old name comes off the map and the GPS search. */
+  former?: boolean;
   notes?: string;
 }
 
@@ -172,6 +174,11 @@ export function applyVerifiedBusinessOverrides(
       continue;
     }
     const patch = normalizeOverrideToPatch(rec.override);
+    if (rec.former) {
+      const { n: oldName, br: _brand, bk: _kind, ...rest } = buildings[idx];
+      wrongNames.add(oldName);
+      buildings[idx] = rest;
+    }
     buildings[idx] = { ...buildings[idx], ...patch };
     if (rec.noName) {
       const { n: name, br: _brand, bk: _kind, ...plain } = buildings[idx];

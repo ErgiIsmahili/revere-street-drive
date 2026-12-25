@@ -25,7 +25,10 @@ export interface Profile {
   /** Whole dollars, never below 0. */
   cash: number;
   owned: CarModelId[];
+  /** What they drive, and the color it is in. */
   vehicle: VehicleChoice & { car: CarModelId };
+  /** Paid colors. They stay on a vehicle until its next paint job, whatever else is driven meanwhile. */
+  paints: Partial<Record<CarModelId, number>>;
   /** Where they left off, or null to start on Shawmut Street. */
   spot: { x: number; z: number; heading: number } | null;
   /** 'new' until they have made a character. */
@@ -36,7 +39,7 @@ export interface Profile {
   tennis: CourtRecord;
 }
 
-/** What may be changed directly. Money and vehicles go through earn(), spend() and unlock(). */
+/** What may be changed directly. Money, vehicles and their colors go through earn(), spend(), unlock() and paint(). */
 export type ProfileChange = Partial<
   Pick<Profile, 'name' | 'look' | 'vehicle' | 'spot' | 'intro' | 'tutorial' | 'rides' | 'hoops' | 'tennis'>
 >;
@@ -62,6 +65,8 @@ function randomId(length: number): string {
 const whole = (n: unknown, most = MOST_CASH): number =>
   typeof n === 'number' && Number.isFinite(n) ? Math.min(most, Math.max(0, Math.round(n))) : 0;
 
+const color = (n: unknown): number | null => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 0xffffff ? (n as number) : null);
+
 function record(from: unknown): CourtRecord {
   const r = (from ?? {}) as Partial<CourtRecord>;
   return { won: whole(r.won), lost: whole(r.lost), streak: whole(r.streak), bestStreak: whole(r.bestStreak) };
@@ -76,7 +81,11 @@ export function readProfile(from: unknown): Profile {
   if (Array.isArray(p.owned)) for (const car of p.owned) if (vehicleInfo(car)) known.add(car);
   const owned = VEHICLES.map((v) => v.id).filter((car) => known.has(car));
   const car = p.vehicle && owned.includes(p.vehicle.car) ? p.vehicle.car : STARTERS[0];
-  const paint = typeof p.vehicle?.paint === 'number' && p.vehicle.paint >= 0 && p.vehicle.paint <= 0xffffff ? p.vehicle.paint : null;
+  const paints: Profile['paints'] = {};
+  for (const id of owned) {
+    const paid = color(p.paints?.[id]);
+    if (paid !== null) paints[id] = paid;
+  }
   const s = p.spot;
   const spot = s && [s.x, s.z, s.heading].every((n) => Number.isFinite(n)) ? { x: s.x, z: s.z, heading: s.heading } : null;
   return {
@@ -86,7 +95,8 @@ export function readProfile(from: unknown): Profile {
     look: p.look ? cleanLook(p.look) : DEFAULT_LOOK,
     cash: whole(p.cash),
     owned,
-    vehicle: { car, paint },
+    vehicle: { car, paint: paints[car] ?? null },
+    paints,
     spot,
     intro: p.intro === 'made' || p.intro === 'done' ? p.intro : 'new',
     tutorial: p.tutorial === 'done' || p.tutorial === 'skipped' ? p.tutorial : 'todo',
@@ -132,6 +142,8 @@ export class ProfileStore {
     const next = { ...this.profile, ...what };
     if (what.name !== undefined) next.name = cleanName(what.name);
     if (what.look) next.look = cleanLook(what.look);
+    // Only a vehicle of theirs, in the color they paid for
+    if (what.vehicle) next.vehicle = this.owns(what.vehicle.car) ? { ...what.vehicle, paint: this.paintOf(what.vehicle.car) } : this.profile.vehicle;
     this.set(next, Object.keys(what) as (keyof Profile)[]);
   }
 
@@ -140,8 +152,9 @@ export class ProfileStore {
     if (sum > 0) this.set({ ...this.profile, cash: whole(this.profile.cash + sum) }, ['cash'], { amount: sum, why });
   }
 
-  /** Takes the money and says true, or changes nothing and says false when there is not enough. */
+  /** Takes the money and says true, or changes nothing and says false when there is not enough, or when it is no amount at all. */
   public spend(amount: number, why: MoneyReason): boolean {
+    if (!Number.isFinite(amount) || amount < 0) return false;
     const sum = whole(amount);
     if (sum > this.profile.cash) return false;
     if (sum > 0) this.set({ ...this.profile, cash: this.profile.cash - sum }, ['cash'], { amount: -sum, why });
@@ -159,6 +172,23 @@ export class ProfileStore {
     this.set({ ...this.profile, owned }, ['owned']);
   }
 
+  /** The color a vehicle of theirs was last given, or null for its own. */
+  public paintOf(car: CarModelId): number | null {
+    return this.profile.paints[car] ?? null;
+  }
+
+  /** Gives a vehicle of theirs another color, or with null its own. Paying for it is up to the caller. */
+  public paint(car: CarModelId, hex: number | null): void {
+    if (!this.owns(car)) return;
+    const paints = { ...this.profile.paints };
+    const paint = color(hex);
+    if (paint === null) delete paints[car];
+    else paints[car] = paint;
+    const { vehicle } = this.profile;
+    if (vehicle.car === car) this.set({ ...this.profile, paints, vehicle: { ...vehicle, paint } }, ['paints', 'vehicle']);
+    else this.set({ ...this.profile, paints }, ['paints']);
+  }
+
   /** Puts a save from another device, or from the server, in place of this one. */
   public replace(save: unknown): void {
     this.set(readProfile(save), Object.keys(this.profile) as (keyof Profile)[]);
@@ -172,8 +202,8 @@ export class ProfileStore {
 
   private set(next: Profile, changed: (keyof Profile)[], money?: ProfileNews['money']): void {
     this.profile = next;
-    // Money is written at once. The rest can wait a moment, since it may change many times a second
-    if (money || changed.includes('owned')) this.write();
+    // Money and what it bought is written at once. The rest can wait a moment, since it may change many times a second
+    if (money || changed.includes('owned') || changed.includes('paints')) this.write();
     else this.saving ||= window.setTimeout(() => this.write(), 800);
     const news: ProfileNews = { profile: next, changed: new Set(changed), money };
     for (const hear of [...this.ears]) hear(news);

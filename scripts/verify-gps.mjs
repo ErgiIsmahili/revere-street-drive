@@ -18,7 +18,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'revere-gps-'));
 const out = join(tmp, 'gps.mjs');
 buildSync({
   stdin: {
-    contents: `export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/gpsSearch'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity';`,
+    contents: `export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/gpsSearch'; export * from './src/game/lotPaths'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -185,6 +185,23 @@ const noWay = everything.filter((p) => {
 });
 report['places and streets to search'] = everything.length;
 report['of those with no way there'] = noWay.length;
+// Where a shop stands well back from its street, the route goes through the parking lot to the door
+const lots = new G.LotPaths(REVERE_CITY, network);
+const withLots = new G.GpsGuide(network, roads, lots);
+const farBack = [];
+const notAtDoor = [];
+for (const p of everything) {
+  if (p.kind === 'street') continue;
+  const door = lots.doorOf(p.x, p.z);
+  const street = network.nearest(door.x, door.z);
+  if (street.away < 45) continue;
+  farBack.push(p);
+  const way = withLots.preview(p, hall.x, hall.z, hall.heading);
+  const end = way?.points[way.points.length - 1];
+  if (!end || Math.hypot(end[0] - door.x, end[1] - door.z) > 30) notAtDoor.push(p);
+}
+report['places far from their street'] = farBack.length;
+report['of those, not driven up to the door'] = notAtDoor.length;
 
 const t0 = performance.now();
 const gps = new G.GpsGuide(network, roads);
@@ -201,11 +218,12 @@ const limits = [
   ['never needed another way %', (v) => v >= 85, 'at least 85'],
   ['line past the edge of the street %', (v) => v <= 1, 'at most 1'],
   ['searches that find the right thing', () => searchMisses.length === 0, 'all'],
+  ['of those, not driven up to the door', (v) => v <= 2, 'at most 2'],
   ['of those with no way there', (v) => v <= everything.length * 0.02, 'at most 2%'],
 ];
 const failed = limits.filter(([k, ok]) => !ok(report[k]));
 for (const miss of searchMisses) console.error(`FAILED  search: ${miss}`);
-if (process.argv.includes('--list')) for (const p of noWay) console.log(`no way to ${p.name}`);
+if (process.argv.includes('--list')) for (const p of [...noWay, ...notAtDoor]) console.log(`no way ${noWay.includes(p) ? '' : 'to the door '}for ${p.name}`);
 for (const [k, , want] of failed) console.error(`FAILED  ${k}: ${report[k]}, wanted ${want}`);
 console.log(failed.length ? 'verify:gps FAILED' : 'verify:gps PASSED');
 if (failed.length) process.exitCode = 1;

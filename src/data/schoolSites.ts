@@ -1,4 +1,4 @@
-import type { BuildingData, RevereCityData } from './revereCity';
+import type { BuildingData, FenceData, RevereCityData } from './revereCity';
 import sitesFile from './schoolSites.json';
 
 export interface SchoolSite {
@@ -10,6 +10,8 @@ export interface SchoolSite {
   angle: number;
   h: number;
   outline?: [number, number][];
+  /** Fences around it, in its own frame. */
+  fences?: FenceData[];
 }
 
 export const SCHOOL_SITES = (sitesFile as unknown as { sites: Record<string, SchoolSite> }).sites;
@@ -21,17 +23,25 @@ export function schoolToWorld(site: SchoolSite, u: number, v: number): [number, 
   return [site.origin[0] + u * c - v * s, site.origin[1] + u * s + v * c];
 }
 
+/** From a point to the line between two others. */
+function gap([x, z]: [number, number], a: [number, number], b: [number, number]): number {
+  const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z);
+}
+
 /**
  * Marks the schools modelled in `src/game/schoolBuildings.ts` and gives the made-up ones their real outline.
  * The raw city data is not touched.
  */
 export function applySchoolSites(city: RevereCityData): RevereCityData {
   const buildings = city.buildings.slice();
+  let fences = city.fences ?? [];
   for (const [key, site] of Object.entries(SCHOOL_SITES)) {
     let best = -1;
     let bestDist = 12;
     buildings.forEach((b: BuildingData, i: number) => {
-      if (b.bk !== 'school' || b.n !== site.name) return;
+      if (b.n !== site.name) return;
       const n = b.p.length;
       const x = b.ob ? b.ob[0] : b.p.reduce((t, p) => t + p[0], 0) / n;
       const z = b.ob ? b.ob[1] : b.p.reduce((t, p) => t + p[1], 0) / n;
@@ -47,6 +57,11 @@ export function applySchoolSites(city: RevereCityData): RevereCityData {
       });
     }
     buildings[best] = { ...buildings[best], ...patch };
+    if (!site.fences) continue;
+    // The map draws some fences right on the walls
+    const walls = buildings[best].p;
+    fences = fences.filter((f) => !f.p.every((p) => walls.some((a, i) => gap(p, a, walls[(i + 1) % walls.length]) < 0.3)));
+    fences.push(...site.fences.map((f) => ({ ...f, p: f.p.map(([u, v]) => schoolToWorld(site, u, v)) })));
   }
-  return { ...city, buildings };
+  return { ...city, buildings, fences };
 }

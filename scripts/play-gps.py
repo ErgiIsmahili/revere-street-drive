@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import math
 import os
 import sys
 from io import BytesIO
@@ -58,6 +59,8 @@ def state(page: Page) -> dict[str, Any]:
     return page.evaluate("() => __revereBench.gps().state()")
 
 
+# The middle of the building, whose door is on the parking lot side
+MARKET_BASKET = (-1275, -905)
 TRIPS = [("city-hall", "kellys-roast-beef"), ("kellys-roast-beef", "bell-circle"), ("bell-circle", "west-revere"), ("west-revere", "suffolk-downs")]
 
 
@@ -97,6 +100,53 @@ def play_autopilot(page: Page, name: str) -> None:
     frames(page, 3)
     picture(page, f"auto-{name}-arrived")
     check(hits["walls"] <= 1 and hits["bumps"] <= 2 and hits["parkedCars"] <= 2, "it keeps clear of everything", f"{miles:.1f} miles: {hits}")
+    play_parking_lot(page, name)
+
+
+def play_parking_lot(page: Page, name: str) -> None:
+    """Types the name of a shop at the back of a big parking lot, lets the autopilot drive up to its door, and leaves again."""
+    page.evaluate("() => __revereBench.teleportToLandmark('fire-hq-broadway')")
+    frames(page, 2)
+    page.click("#btn-gps")
+    frames(page, 2)
+    page.fill("#gps-search", "market basket")
+    frames(page, 2)
+    page.locator(".gps-result").first.click()
+    frames(page, 2)
+    picture(page, f"lot-{name}-map")
+    page.click("#gps-start-auto")
+    frames(page, 2)
+    turns = state(page)["turns"]
+    check(any("into the parking lot" in t for t in turns), "the way goes into the parking lot", " > ".join(turns[-3:]))
+    # Stop a little short of the door for a picture of the line across the lot
+    seen = {"bumps": 0, "walls": 0, "parkedCars": 0}
+    brushed: list[str] = []
+    pictured = False
+    for _ in range(120):
+        ran = page.evaluate("() => __revereBench.fastForward(3)")
+        for k in seen:
+            seen[k] += ran[k]
+        brushed += ran["brushedAt"]
+        now = state(page)
+        if now["place"] is None:
+            break
+        if not pictured and now["left"] < 105:
+            frames(page, 4)
+            picture(page, f"lot-{name}-aisle")
+            pictured = True
+    where = position(page)
+    off = math.hypot(where["x"] - MARKET_BASKET[0], where["z"] - MARKET_BASKET[1])
+    check(state(page)["place"] is None and off < 75, "it drives up to Market Basket", f"{off:.0f} m from the middle of the building, {seen}")
+    frames(page, 4)
+    picture(page, f"lot-{name}-door")
+    page.evaluate("() => { const g = __revereBench.gps(); g.goTo('fire-hq-broadway'); g.toggleAutopilot(); }")
+    whole = state(page)["left"]
+    ran = page.evaluate("s => __revereBench.fastForward(s)", 60 + whole / 4)
+    for k in seen:
+        seen[k] += ran[k]
+    brushed += ran["brushedAt"]
+    check(state(page)["place"] is None, "and finds its way out again", f"{whole} m")
+    check(seen["walls"] <= 1 and seen["parkedCars"] <= 1, "without driving into anything on the way", f"{seen} {' '.join(brushed)}")
 
 
 def position(page: Page) -> dict[str, Any]:

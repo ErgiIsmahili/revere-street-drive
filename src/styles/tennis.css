@@ -1,0 +1,237 @@
+/* Tennis (src/game/tennisHud.ts): the score, the calls, and the buttons on phones */
+.tennis {
+  position: fixed;
+  top: 64px;
+  right: max(14px, env(safe-area-inset-right));
+  left: max(14px, env(safe-area-inset-left));
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.tennis-score {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  overflow: hidden;
+  width: 340px;
+  max-width: 100%;
+  height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.tennis-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 14px;
+}
+.tennis-side + .tennis-side {
+  border-left: 1px solid var(--border);
+}
+.tennis-side b {
+  margin-left: auto;
+  font-size: 25px;
+  font-weight: 800;
+  line-height: 1;
+}
+.tennis-side.them b {
+  margin: 0 auto 0 0;
+}
+.tennis-name {
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A ball next to whoever serves */
+.tennis-side i {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+.tennis-side.serves i {
+  background: #d4f04c;
+  box-shadow: 0 0 0 3px rgba(212, 240, 76, 0.22);
+}
+.tennis-side.serves .tennis-name {
+  color: var(--ink);
+}
+
+.tennis-rally {
+  padding: 5px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-strong);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* Stays below what others put under the score */
+.tennis-call {
+  order: 1;
+  max-width: 100%;
+  padding: 4px 18px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-strong);
+  font-size: 20px;
+  font-weight: 800;
+}
+.tennis-call[data-tone='good'] {
+  color: #bef264;
+}
+.tennis-call[data-tone='bad'] {
+  color: #fca5a5;
+}
+.tennis-call[data-tone='hint'] {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tennis-big {
+  position: fixed;
+  top: 36%;
+  right: 0;
+  left: 0;
+  font-size: 104px;
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.75);
+}
+.tennis-big span {
+  display: inline-block;
+  animation: tennis-count 0.9s ease-out both;
+}
+.tennis-big.words {
+  font-size: 22px;
+}
+.tennis-big.words span {
+  padding: 12px 20px;
+  border-radius: 16px;
+  background: var(--surface-strong);
+  text-shadow: none;
+  animation: none;
+}
+@keyframes tennis-count {
+  from {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* A match needs no map, and tennis has its own buttons in place of the small ones for driving */
+body.in-match .minimap-shell {
+  display: none;
+}
+.tennis-keys {
+  display: none;
+  align-items: flex-end;
+  gap: 9px;
+  pointer-events: auto;
+}
+body.on-tennis .tennis-keys {
+  display: flex;
+}
+body.on-tennis .touch-mini-row {
+  display: none;
+}
+.tennis-keys .touch-btn {
+  font-size: 13.5px;
+}
+.touch-btn.tennis-hit {
+  width: 76px;
+  height: 76px;
+  border-color: rgba(236, 252, 203, 0.9);
+  background: linear-gradient(135deg, #a3d52f, #4d8a12);
+  color: #101d04;
+  font-size: 16px;
+}
+.touch-btn.tennis-sprint {
+  width: 58px;
+  height: 58px;
+  border-color: rgba(232, 155, 60, 0.65);
+  color: #fde3b4;
+}
+.touch-btn.tennis-small {
+  width: auto;
+  min-width: 62px;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 24px;
+}
+/* The moment to press it */
+.touch-btn.tennis-hit.now {
+  border-color: #fff;
+  animation: tennis-now 0.4s ease-in-out infinite alternate;
+}
+@keyframes tennis-now {
+  to {
+    box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.28), 0 8px 22px rgba(0, 0, 0, 0.45);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tennis-big span,
+  .touch-btn.tennis-hit.now {
+    animation: none;
+  }
+}
+
+/* On phones: below the pills between the map and the speed */
+@media (max-width: 860px), (pointer: coarse) {
+  .tennis {
+    top: calc(126px + env(safe-area-inset-top));
+  }
+}
+/* Sideways the other player is in the middle, so the score goes to the left */
+@media (max-height: 520px) {
+  .tennis {
+    top: calc(66px + env(safe-area-inset-top));
+    align-items: flex-start;
+    gap: 6px;
+  }
+  body:not(.in-match) .tennis {
+    left: calc(90px + env(safe-area-inset-left));
+  }
+  .tennis-score {
+    width: 250px;
+    height: 38px;
+  }
+  .tennis-side {
+    padding: 0 11px;
+  }
+  .tennis-side b {
+    font-size: 21px;
+  }
+  .tennis-call {
+    font-size: 17px;
+  }
+  .tennis-big {
+    top: 24%;
+    font-size: 84px;
+  }
+  .touch-btn.tennis-hit {
+    width: 62px;
+    height: 62px;
+    font-size: 14px;
+  }
+  .touch-btn.tennis-sprint {
+    width: 48px;
+    height: 48px;
+    font-size: 11.5px;
+  }
+  .touch-btn.tennis-small {
+    height: 44px;
+  }
+}
