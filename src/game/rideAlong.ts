@@ -47,8 +47,10 @@ export interface Ridden {
 export class RideAlong {
   /** Null while the player is not in a friend's car. */
   public aboard: Ridden | null = null;
-  /** Who sits in the player's own vehicle. Anyone who puts somebody in it asks here for a seat first. */
+  /** Which friend sits where in the player's own vehicle. */
   public readonly seats = new SeatBook();
+  /** Seats of people the game itself puts there. Midnight Ride fills this in. */
+  public otherSeats: () => readonly number[] = () => [];
 
   private readonly ridden: Ridden = { driver: '', seat: 1, x: 0, y: 0, z: 0, heading: 0, speed: 0, steer: 0, drifting: false, boosting: false, car: 'camry' };
   /** Free seats in friends' cars, as their games said. */
@@ -61,7 +63,7 @@ export class RideAlong {
   private lookIn = 0;
   /** When the driver was last there, on the game's clock. */
   private driverAt = 0;
-  private open = readChoice(CHOICE) !== 'off';
+  private welcome = readChoice(CHOICE) !== 'off';
 
   private readonly button = h('button', { class: 'ride-offer hidden', on: { click: () => this.getIn() } });
   private readonly withWhom = h('div', { class: 'hud-pill hidden' });
@@ -87,20 +89,24 @@ export class RideAlong {
     });
     ctx.room.onChange((change) => {
       if (change.type === 'joined') this.saidFree = -1;
-      if (change.type === 'left') this.free.delete(change.player.id);
+      if (change.type !== 'left') return;
+      this.free.delete(change.player.id);
+      this.seats.leave(change.player.id);
+      this.guests.delete(change.player.id);
     });
     ctx.onJump(() => this.leave());
   }
 
-  /** Whether friends may get into the player's vehicle. The one place to switch that off. */
-  public get welcome(): boolean {
-    return this.open;
+  /** A switch for whether friends may get into the player's vehicle, for the Friends app. */
+  public welcomeSwitch(): HTMLElement {
+    const box = h('input', { type: 'checkbox', checked: this.welcome, on: { change: () => this.setWelcome(box.checked) } });
+    return h('label', { class: 'toggle-row' }, 'Friends can ride with me', box);
   }
 
-  public set welcome(open: boolean) {
-    this.open = open;
-    saveChoice(CHOICE, open ? 'on' : 'off');
-    if (!open) for (const id of this.guests.keys()) this.ctx.room.send({ part: 'ride', type: 'no', why: 'off' }, id);
+  private setWelcome(on: boolean): void {
+    this.welcome = on;
+    saveChoice(CHOICE, on ? 'on' : 'off');
+    if (!on) for (const id of this.guests.keys()) this.ctx.room.send({ part: 'ride', type: 'no', why: 'off' }, id);
   }
 
   /** Friends in the player's own vehicle, and their seats. */
@@ -157,7 +163,6 @@ export class RideAlong {
   public getOut(why = ''): void {
     const { aboard, ctx } = this;
     if (!aboard) return;
-    ctx.room.send({ part: 'ride', type: 'out' }, aboard.driver);
     this.leave();
     const spot = this.beside(aboard);
     ctx.player.placeAt(spot.x, spot.y, spot.z, aboard.heading);
@@ -168,6 +173,7 @@ export class RideAlong {
   /** Not aboard any more, wherever that leaves the player. */
   private leave(): void {
     if (!this.aboard) return;
+    this.ctx.room.send({ part: 'ride', type: 'out' }, this.aboard.driver);
     this.aboard = null;
     this.ctx.audio.silenceEngine();
     this.showAboard();
@@ -261,7 +267,7 @@ export class RideAlong {
     const refuse = (why: string) => room.send({ part: 'ride', type: 'no', why }, who);
     if (!this.welcome) return refuse('off');
     if (!here || ctx.focus().on !== 'car' || Math.abs(car.speed) > ROLLING * 1.8) return refuse('gone');
-    const seat = this.seats.give(who, this.ownSeats, ctx.clock());
+    const seat = this.seats.give(who, this.ownSeats, ctx.clock(), this.otherSeats());
     if (seat === null) return refuse('full');
     room.send({ part: 'ride', type: 'seat', seat }, who);
   }
@@ -272,7 +278,7 @@ export class RideAlong {
     guests.clear();
     const driving = ctx.focus().on === 'car';
     for (const { id, pose } of room.others.values()) if (pose?.kind === 'passenger' && pose.driver === room.me) guests.set(id, pose.seat);
-    for (const id of seats.check(guests, this.ownSeats, ctx.clock())) {
+    for (const id of seats.check(guests, this.ownSeats, ctx.clock(), this.otherSeats())) {
       guests.delete(id);
       room.send({ part: 'ride', type: 'no', why: 'full' }, id);
     }
@@ -289,7 +295,7 @@ export class RideAlong {
       ctx.audio.playDoor();
       ctx.toast(`${this.nameOf(id)} got out.`, 2);
     }
-    const free = driving && this.welcome ? seats.free(this.ownSeats) : 0;
+    const free = driving && this.welcome ? seats.free(this.ownSeats, this.otherSeats()) : 0;
     if (free === this.saidFree) return;
     this.saidFree = free;
     for (const id of room.others.keys()) room.send({ part: 'ride', type: 'free', seats: free }, id);

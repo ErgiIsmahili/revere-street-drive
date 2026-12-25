@@ -16,8 +16,6 @@ export interface MidnightRide extends Feature {
   guide(ride: GuidedRide): Promise<boolean>;
   /** A passenger is waiting or aboard. */
   readonly busy: boolean;
-  /** The seats passengers sit in or are about to, so that friends take others. */
-  readonly seats: readonly number[];
   /** Has the passenger of a written ride say something. */
   say(line: string): void;
   /** What a written ride shows on the card besides. Change it at any time. */
@@ -122,7 +120,7 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     now.time = ctx.sky.time;
     now.weather = ctx.sky.weather;
     friends.length = 0;
-    for (const { pose } of ctx.room.others.values()) if (pose?.kind === 'passenger' && pose.driver === ctx.room.me) friends.push(pose.seat);
+    for (const seat of ctx.others.along.seats.taken) friends.push(seat);
   };
 
   let marked: RideStop | null = null;
@@ -147,6 +145,9 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     mark.update(elapsed, ctx.camera);
   };
 
+  const seats = () => shift.party?.people.map((p) => p.seat).filter((s) => s > 0) ?? [];
+  ctx.others.along.otherSeats = seats;
+
   const screen = new ScreenOn();
   let locked = false;
 
@@ -167,9 +168,6 @@ export function mountMidnightRide(ctx: GameContext): MidnightRide {
     update,
     get busy() {
       return shift.busy;
-    },
-    get seats() {
-      return shift.party?.people.map((p) => p.seat).filter((s) => s > 0) ?? [];
     },
     coach: card.coach,
     say: (line) => shift.guided && shift.say(line),

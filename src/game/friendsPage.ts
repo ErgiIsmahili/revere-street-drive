@@ -92,7 +92,7 @@ export function friendsPage(ctx: GameContext, page: HTMLElement, does: Does): Fr
         shareButton(ctx, code)
       ),
       h('div', { class: 'ph-label' }, `${room.others.size + 1} of ${MAX_PLAYERS} here`),
-      h('div', { class: 'ph-card' }, person(room.slot, ctx.profile.me.name, h('span', { class: 'friends-doing' }, 'You'))),
+      h('div', { class: 'ph-card' }, person(room.slot, ctx.profile.me.name, h('span', { class: 'friends-doing' }, 'You')), ctx.others.along.welcomeSwitch()),
       ...rows.map((row) => row.box),
       room.others.size === 0 && h('p', { class: 'ph-note friends-empty' }, 'Nobody else is here yet. Whoever opens your link lands right in this room.'),
       h('button', { class: 'ph-btn danger wide friends-leave', on: { click: does.leave } }, 'Leave the room'),
