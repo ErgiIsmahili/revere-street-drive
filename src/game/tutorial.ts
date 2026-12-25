@@ -6,6 +6,7 @@ import type { Feature, GameContext } from './context';
 import { dollars, h, icon } from './dom';
 import { setText } from './frameSavers';
 import type { GpsPlace } from './gpsGuide';
+import { portraitOf } from './looks';
 import { loadPerson } from './people';
 import type { ParkFeature } from './park';
 import type { Challenger } from './parkWords';
@@ -16,6 +17,9 @@ import { LANTERN } from './rideMarks';
 const FIRST_METERS = 25;
 /** Somebody who comes back is welcomed first (s). */
 const WELCOME = 4;
+/** The taunt that starts it all stays up for this long, and each one face to face (s). */
+const TAUNT = 6;
+const FACE_TO_FACE = 3.2;
 /** The courts are in sight from here (m). */
 const IN_SIGHT = 80;
 /** Coming up to the first turns they hear how to take one, this far before it (m). */
@@ -34,15 +38,15 @@ interface Line {
   text: string;
   /** The button that is meant. */
   button?: Button;
-  /** Dom says it. */
+  /** Jason says it. */
   said?: boolean;
   /** Something to tap besides Skip. */
   offers?: string;
 }
 
 /**
- * The first game: somebody at the Hill Park courts wants to play the player, who learns to drive on the way there and
- * to shoot while playing him. He has to be beaten, and gets easier to beat. Can be skipped at any time, and played
+ * The first game: Jason at the Hill Park courts taunts the player, who learns to drive on the way there and to shoot
+ * while playing him one on one. He has to be beaten, and gets easier to beat. Can be skipped at any time, and played
  * again from the Park app. Where the player is says what comes next, so that it goes on wherever they come back.
  */
 export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
@@ -54,18 +58,28 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     ? { gas: 'Hold GAS to drive. Steer with the arrows.', turn: 'Hold an arrow to turn at the corner.', boost: 'Straight street. That is what Boost is for.', brake: 'This is it. Hold REV to brake.', out: 'Tap Walk at the top to get out.', back: 'Tap Drive at the top to get back in.', walk: 'Hold MOVE to walk over.' }
     : { gas: 'Hold W to drive. Steer with A and D.', turn: 'Hold A or D to turn at the corner.', boost: 'Straight street. That is what Shift is for.', brake: 'This is it. Hold S to brake.', out: 'Press E to get out.', back: 'Press E at the car to get back in.', walk: 'Hold W to walk over.' };
 
+  /** Not somebody who looks just like the player. */
+  const lookOf = () => {
+    const [usual, other] = FIRST_GAME.looks;
+    const { person, shirt } = profile.me.look;
+    return person === usual.person && shirt !== other.shirt ? other : usual;
+  };
+  const face = h('span', { class: 'coach-face hidden' });
   const text = h('span', { class: 'coach-text' });
   const offer = h('button', { class: 'ph-btn main hidden', on: { click: () => showTheWay() } });
-  const card = h('section', { class: 'hud-card coach hidden', aria: { live: 'polite', label: 'First game' } }, text, offer, h('button', { class: 'ph-btn', on: { click: () => skip() } }, 'Skip'));
+  const card = h('section', { class: 'hud-card coach hidden', aria: { live: 'polite', label: 'First game' } }, face, text, offer, h('button', { class: 'ph-btn', on: { click: () => skip() } }, 'Skip'));
   const out = h('button', { class: 'hud-pill coach-out hidden', on: { click: () => skip() } }, 'Skip');
   hud.add('cards', 10, card);
   hud.add('side', 30, out);
 
-  /** The local, from the first line until he has been beaten. */
-  let dom: Challenger | null = null;
+  /** Jason, from his first line until he has been beaten. */
+  let rival: Challenger | null = null;
   let lost = 0;
   /** For the money and the news. Again is just for fun. */
   let first = false;
+  /** Seconds since his message came, and that they have stood face to face. */
+  let taunted = 0;
+  let faced = 0;
   /** Seconds until it starts by itself. */
   let wait = profile.me.intro === 'done' ? WELCOME : 0;
   let driven = 0;
@@ -84,29 +98,33 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
 
   const start = () => {
     first = profile.me.tutorial === 'todo';
-    const local = FIRST_GAME.locals.find((l) => l.look.person !== profile.me.look.person)!;
-    void loadPerson(local.look.person);
+    const look = lookOf();
+    void loadPerson(look.person);
+    face.style.backgroundImage = `url("${portraitOf(look)}")`;
+    ctx.audio.playPing();
+    taunted = faced = 0;
     driven = lost = turned = 0;
     going = null;
     boosted = texted = turning = false;
-    news = [{ text: 'There is a pickup game at Hill Park.' }];
+    news = [];
     newsLeft = LINE;
     nextUp?.el.remove();
     nextUp = null;
-    dom = {
-      ...local,
+    rival = {
+      name: FIRST_GAME.name,
+      look,
       court,
-      says: FIRST_GAME.hello,
+      says: FIRST_GAME.hello[0],
       target: FIRST_GAME.target,
       level: FIRST_GAME.level,
       pays: first ? MONEY.tutorial : 0,
       played: (won) => {
         if (!won) {
-          dom!.says = FIRST_GAME.won[Math.min(lost++, FIRST_GAME.won.length - 1)];
-          dom!.level -= FIRST_GAME.easier;
+          rival!.says = FIRST_GAME.won[Math.min(lost++, FIRST_GAME.won.length - 1)];
+          rival!.level -= FIRST_GAME.easier;
           return;
         }
-        dom!.says = FIRST_GAME.lost;
+        rival!.says = FIRST_GAME.lost;
         if (first) profile.change({ tutorial: 'done' });
       },
       settled: () => {
@@ -115,11 +133,11 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
       },
       skip: () => skip(),
     };
-    park.challenge(dom);
+    park.challenge(rival);
   };
 
   const end = () => {
-    dom = null;
+    rival = null;
     park.challenge(null);
     stopGuiding();
     out.classList.add('hidden');
@@ -167,17 +185,20 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     park.quiet = true;
   };
 
+  const said = (words: string): Line => ({ text: `${rival!.name}: “${words}”`, said: true });
+
   /** What there is to know right now, or null when there is nothing. */
   const line = (dt: number): Line | null => {
     const { on, x, z } = ctx.focus();
     const far = Math.hypot(x - at.x, z - at.z);
+    if ((taunted += dt) < TAUNT) return said(FIRST_GAME.taunt);
     if (on === 'foot' && far < IN_SIGHT && going) stopGuiding();
-    if (on === 'foot') return far < IN_SIGHT ? { text: far > 28 ? `${dom!.name} is on the court. ${say.walk}` : `${dom!.name} is right there. Walk onto the court.` } : { text: say.back };
+    if (on === 'foot') return far < IN_SIGHT ? { text: far > 28 ? `${rival!.name} is on the court. ${say.walk}` : `${rival!.name} is right there. Walk onto the court.` } : { text: say.back };
     if (on !== 'car') return null;
     if (far < IN_SIGHT) return Math.abs(car.speed) > 1.5 ? { text: say.brake, button: 'brake' } : { text: say.out, button: 'walk' };
     if (driven < FIRST_METERS) return { text: say.gas, button: 'gas' };
     if (!going) showTheWay();
-    if (!going || gps.place() !== going) return { text: `${dom!.name} is waiting at Hill Park.`, offers: 'GPS' };
+    if (!going || gps.place() !== going) return { text: `${rival!.name} is waiting at Hill Park.`, offers: 'GPS' };
     return onTheWay(dt);
   };
 
@@ -190,7 +211,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     if (!texted && left < FIRST_GAME.text.left) {
       texted = true;
       ctx.audio.playPing();
-      news.push({ text: `${dom!.name}: “${FIRST_GAME.text.says}”`, said: true });
+      news.push(said(FIRST_GAME.text.says));
     }
     if (!boosted && !autopilot && toTurn > STRAIGHT && car.speed > CRUISING && turned > 0) {
       boosted = true;
@@ -209,6 +230,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     if (now) setText(offer, now.offers ?? '');
     offer.classList.toggle('hidden', !now?.offers);
     text.classList.toggle('said', Boolean(now?.said));
+    face.classList.toggle('hidden', !now?.said);
     if (button === now?.button) return;
     if (button) document.body.classList.remove(`learn-${button}`);
     button = now?.button;
@@ -217,12 +239,12 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
 
   park.onAgain(() => {
     ctx.phone.close();
-    if (!dom) start();
+    if (!rival) start();
   });
   // Started over by a test command in the middle of it
-  profile.on(({ changed, profile: me }) => dom && changed.has('tutorial') && me.tutorial === 'todo' && end());
+  profile.on(({ changed, profile: me }) => rival && changed.has('tutorial') && me.tutorial === 'todo' && end());
   // New players meet him soon, so his face belongs to loading
-  if (profile.me.tutorial === 'todo') void loadPerson(FIRST_GAME.locals[0].look.person);
+  if (profile.me.tutorial === 'todo') void loadPerson(FIRST_GAME.looks[0].person);
 
   const update = (dt: number) => {
     const { me } = profile;
@@ -231,7 +253,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
       nextUp.left -= dt;
       if (nextUp.left < 0 || Math.hypot(x - nextUp.x, z - nextUp.z) > NEXT.meters) nextUp.el.querySelector<HTMLButtonElement>('.next-close')!.click();
     }
-    if (!dom) {
+    if (!rival) {
       if (me.intro === 'done' && me.tutorial === 'todo' && ctx.focus().on === 'car' && (wait -= dt) <= 0) start();
       return;
     }
@@ -239,6 +261,8 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     if (ctx.focus().on === 'car' && moved < 8) driven += moved;
     last = { x: car.x, z: car.z };
     out.classList.toggle('hidden', park.stage !== 'game');
+    // He keeps at it until the first game
+    if (park.stage === 'facing' && lost === 0) rival.says = FIRST_GAME.hello[Math.min(Math.floor((faced += dt) / FACE_TO_FACE), FIRST_GAME.hello.length - 1)];
     // At the court his own card says everything
     show(park.stage !== 'away' || ctx.racing() ? null : line(dt));
   };

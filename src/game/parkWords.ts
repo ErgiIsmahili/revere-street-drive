@@ -144,9 +144,9 @@ export class ParkWords {
     return { ...about, ...this.whileWaiting(table!, place) };
   }
 
-  /** Somebody at this court wants to play the player. */
+  /** Somebody at this court taunts the player, who can answer with a game. */
   public challenge({ name, says, target }: Challenger, at: ParkCourt): InfoView {
-    return { kind: 'info', sport: at.sport, court: courtName(at), title: `${name} wants to play you`, sub: `“${says}”`, main: `Play to ${target}`, second: 'Skip' };
+    return { kind: 'info', sport: at.sport, court: courtName(at), title: `${name} is calling you out`, sub: `“${says}”`, main: `1v1 to ${target}`, second: 'Skip' };
   }
 
   private whileWaiting({ line, game, bot }: CourtNews, place: number): { title: string; sub: string } {
