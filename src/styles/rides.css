@@ -178,10 +178,12 @@
     left: auto;
     right: max(14px, calc(50vw - 190px));
     width: 104px;
+    min-height: 46px;
     padding: 0 6px;
-    border-radius: 18px;
+    border-radius: 16px;
     font-size: 13.5px;
     line-height: 1.15;
+    text-wrap: balance;
     transform: none;
     white-space: normal;
   }
@@ -205,7 +207,6 @@
   }
   .on-ride .autopilot {
     right: calc(50vw - 20px - min(190px, 50vw - 165px));
-    min-height: 44px;
   }
 }
 
