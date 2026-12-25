@@ -906,12 +906,26 @@ export class HouseBuilder {
     for (const p of [a, b]) this.box(p[0] - 0.055, p[1] - 0.02, p[2] - 0.055, p[0] + 0.055, p[1] + h + 0.1, p[2] + 0.055, color, 'b');
   }
 
+  /** Height of the yard at a spot, from where the house's own heights are counted. */
+  private yardAt(x: number, z: number): number {
+    const f = this.f;
+    return getTerrainHeight(f.cx + f.rx * x + f.nx * z, f.cz + f.rz * x + f.nz * z) - this.y0;
+  }
+
   /** Steps from the yard up to `top`, ending against depth z0 (front) or running along the wall. */
   private steps(x: number, z0: number, top: number, w: number, dir: 'front' | 'left' | 'right', tread: Rgb, rail: Rgb, railCell: Cell, skirt: Rgb, open: boolean): void {
     if (this.detail.off) return;
-    const n = Math.max(1, Math.round(top / 0.19));
-    const rise = top / n;
     const run = 0.265;
+    const s = dir === 'right' ? 1 : -1;
+    // The foot of the stairs stands on the yard where it is, which on a slope is higher or lower than by the wall
+    let foot = 0;
+    let n = Math.max(1, Math.round(top / 0.19));
+    for (let k = 0; k < 4; k++) {
+      const y = dir === 'front' ? this.yardAt(x, z0 + n * run) : this.yardAt(x + s * n * run, z0 + w / 2);
+      foot = Math.abs(y) < 0.12 ? 0 : Math.max(-1.6, Math.min(top - 0.19, y));
+      n = Math.max(1, Math.round((top - foot) / 0.19));
+    }
+    const rise = (top - foot) / n;
     if (dir === 'front') {
       for (let i = 0; i < n; i++) {
         const y = top - i * rise;
@@ -923,14 +937,13 @@ export class HouseBuilder {
       for (const s of [-1, 1]) {
         const sx = x + (s * w) / 2;
         const tri: [V3, V3, V3, V3] = s < 0
-          ? [[sx, 0, z0], [sx, 0, end], [sx, 0.02, end], [sx, top, z0]]
-          : [[sx, 0, end], [sx, 0, z0], [sx, top, z0], [sx, 0.02, end]];
+          ? [[sx, Math.min(0, foot), z0], [sx, foot, end], [sx, foot + 0.02, end], [sx, top, z0]]
+          : [[sx, foot, end], [sx, Math.min(0, foot), z0], [sx, top, z0], [sx, foot + 0.02, end]];
         this.panel('solid', ...tri, skirt);
-        if (n >= 2) this.railing([sx, top, z0], [sx, rise, end - 0.05], rail, railCell);
+        if (n >= 2) this.railing([sx, top, z0], [sx, foot + rise, end - 0.05], rail, railCell);
       }
       return;
     }
-    const s = dir === 'right' ? 1 : -1;
     const z1 = z0 + w;
     const xEnd = x + s * n * run;
     for (let i = 0; i < n; i++) {
@@ -942,9 +955,10 @@ export class HouseBuilder {
       else this.panel('solid', [xb, y - rise, z0], [xb, y - rise, z1], [xb, y, z1], [xb, y, z0], skirt);
     }
     const [l, r] = s > 0 ? [x, xEnd] : [xEnd, x];
-    const [yl, yr] = s > 0 ? [top - 0.1, 0.02] : [0.02, top - 0.1];
-    this.panel(open ? 'lattice' : 'solid', [l, 0, z1], [r, 0, z1], [r, yr, z1], [l, yl, z1], skirt);
-    this.railing([x, top, z1], [xEnd, rise, z1], rail, railCell);
+    const [yl, yr] = s > 0 ? [top - 0.1, foot + 0.02] : [foot + 0.02, top - 0.1];
+    const [fl, fr] = s > 0 ? [Math.min(0, foot), foot] : [foot, Math.min(0, foot)];
+    this.panel(open ? 'lattice' : 'solid', [l, fl, z1], [r, fr, z1], [r, yr, z1], [l, yl, z1], skirt);
+    this.railing([x, top, z1], [xEnd, foot + rise, z1], rail, railCell);
   }
 
   /** Shop with a flat roof on the right side of a house, its front at z. */
@@ -1009,7 +1023,14 @@ export class HouseBuilder {
     this.y0 = front;
     const low = Math.min(...corners) - front - 0.35;
     const high = Math.max(...corners) - front;
-    const raise = Math.max(spec.raise, high + 0.15);
+    // On a hillside the back of a house is dug into the slope, up to about the windowsills
+    const dug = Math.min(1.25, Math.max(0, high - 0.9) * 0.55);
+    const raise = Math.max(spec.raise, high + 0.15 - dug);
+    if (raise > 2.35 && spec.garage === undefined && !spec.lower && spec.base !== 'posts') {
+      // What shows below it in front is a lower level, with a garage where there is room for one
+      const side = (spec.door?.at ?? 0.5) > 0 ? -1 : 1;
+      spec = f.halfW > 2.9 && rand(seed ^ 0x5a1e)() < 0.55 ? { ...spec, garage: side * 0.48 } : { ...spec, lower: f.halfW > 3.4 ? `2@${side * 0.55}` : `1@${side * 0.5}` };
+    }
 
     const wall = rgb(spec.wall);
     const upper = spec.wall2 ? rgb(spec.wall2) : wall;
@@ -1449,16 +1470,28 @@ export class HouseBuilder {
     };
     const slabOn = (x0: number, z0: number, x1: number, z1: number, color: Rgb, cell: Cell, lift: number): void => {
       if (this.planning) recordPaved([world(x0 - 0.3, z0 - 0.3), world(x1 + 0.3, z0 - 0.3), world(x1 + 0.3, z1 + 0.3), world(x0 - 0.3, z1 + 0.3)]);
-      const n = Math.max(1, Math.round((z1 - z0) / 2.5));
+      let n = Math.max(1, Math.round((z1 - z0) / 2.5));
       let [l0, l1] = [z1 - z0, z1 - z0];
       if (spec.edge) {
         // Never slanted more than a corner cut off at 45 degrees
         const [e0, e1] = [toCurb(x0, z0, z1) - z0, toCurb(x1, z0, z1) - z0];
         [l0, l1] = [Math.min(e0, e1 + x1 - x0), Math.min(e1, e0 + x1 - x0)];
       }
+      // Smaller pieces where the ground bends under it, so no corner hangs over the slope
+      let m = 1;
       for (let i = 0; i < n; i++) {
-        const [a, b, c, d] = [z0 + (l0 * i) / n, z0 + (l0 * (i + 1)) / n, z0 + (l1 * i) / n, z0 + (l1 * (i + 1)) / n];
-        this.panel(cell, [x0, G(x0, b) + lift, b], [x1, G(x1, d) + lift, d], [x1, G(x1, c) + lift, c], [x0, G(x0, a) + lift, a], color);
+        const [b, c, d] = [z0 + (l0 * (i + 1)) / n, z0 + (l1 * i) / n, z0 + (l1 * (i + 1)) / n];
+        const x = (x0 + x1) / 2;
+        if (Math.abs((G(x0, b) + G(x1, c)) / 2 - G(x, (b + c) / 2)) > 0.04 || Math.abs((G(x0, b) + G(x1, d)) / 2 - G(x, (b + d) / 2)) > 0.04) m = Math.max(2, Math.ceil(Math.abs(x1 - x0) / 1.3));
+      }
+      if (m > 1) n *= 2;
+      for (let k = 0; k < m; k++) {
+        const [xa, xb] = [x0 + ((x1 - x0) * k) / m, x0 + ((x1 - x0) * (k + 1)) / m];
+        const [la, lb] = [l0 + ((l1 - l0) * k) / m, l0 + ((l1 - l0) * (k + 1)) / m];
+        for (let i = 0; i < n; i++) {
+          const [a, b, c, d] = [z0 + (la * i) / n, z0 + (la * (i + 1)) / n, z0 + (lb * i) / n, z0 + (lb * (i + 1)) / n];
+          this.panel(cell, [xa, G(xa, b) + lift, b], [xb, G(xb, d) + lift, d], [xb, G(xb, c) + lift, c], [xa, G(xa, a) + lift, a], color);
+        }
       }
     };
     const clear = (x: number, z: number, r: number): boolean => !site.blocked(...world(x, z), r);
