@@ -357,7 +357,11 @@ export class TennisEngine implements SportEngine {
     this.early.left = Math.max(0, this.early.left - dt);
     this.lookForCourt();
     const { play, view } = this;
-    if (!play || !view) return this.readHud();
+    if (!play || !view) {
+      // Still dressed for it after a match, until they walk off
+      player.setBasketballSuppressed(this.doneWith !== null);
+      return this.readHud();
+    }
     this.standInRacket.visible = !player.humanActor.ready;
     this.watchStage(play, dt);
     this.move(dt, play, inputs);

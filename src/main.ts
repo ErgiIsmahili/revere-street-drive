@@ -810,6 +810,8 @@ async function bootstrap(): Promise<void> {
       return;
     }
     if (player.active) {
+      // In the middle of a game at a court, it asks first
+      if (park.holdsBack()) return;
       // If standing at a Blue Line station with a boarding train (and not right beside your car), board the T!
       const distOwnCar = Math.hypot(player.x - car.x, player.z - car.z);
       if (!forceFromButton && along.getIn(distOwnCar)) return;
@@ -1268,7 +1270,8 @@ async function bootstrap(): Promise<void> {
   tennis.friends = () => ctx.room.others.values();
   const rides = mountMidnightRide(ctx);
   const shop = mountShop(ctx);
-  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, mountPark(ctx), mountTutorial(ctx, rides), mountFriends(ctx)];
+  const park = mountPark(ctx);
+  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, mountTutorial(ctx, rides), mountFriends(ctx)];
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
 
@@ -1802,6 +1805,7 @@ async function bootstrap(): Promise<void> {
       override:
         benchCameraOverride ??
         world.blueLine.getRideCameraOverride() ??
+        park.view() ??
         tennis.getCameraOverride() ??
         player.getCameraOverride(),
     });

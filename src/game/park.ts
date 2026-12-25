@@ -1,6 +1,519 @@
+import { MONEY } from '../data/money';
+import { afterGame, climbOf } from '../data/parkRanks';
+import { PARK_RULES, winnerWith } from '../data/parkRules';
+import type { CourtKey, GameNews } from '../net/matches';
+import type { LookChoice } from '../net/protocol';
+import { askHowItEnded } from '../net/visit';
+import type { CameraTargetOverride } from './cameraRig';
 import type { Feature, GameContext } from './context';
+import { dollars, h } from './dom';
+import { isShortcut, isTyping } from './inputManager';
+import { CHARACTERS } from './looks';
+import { linkMatch } from './matchLink';
+import { mountParkApp } from './parkApp';
+import { ParkCamera } from './parkCamera';
+import { CARD_KEY, ParkCards, type CardAction, type CardView } from './parkCards';
+import { ParkHint } from './parkHint';
+import { ParkMarks } from './parkMarks';
+import { ParkNews } from './parkNews';
+import { ParkSeat, isGone, type GameEnd } from './parkSeat';
+import { isAtCourt, isOnSpot, parkCourts, type ParkCourt } from './parkSpots';
+import { PATIENCE, ParkWords, howItEnded, type Ended, type Playing } from './parkWords';
+import { readChoice, saveChoice } from './savedChoice';
+import type { MatchCallbacks, Sport } from './sportMatch';
+
+/** Seconds on the spot before it counts, so that nobody calls next by walking over it. */
+const STEP_ON = 0.35;
+/** Seconds away from the court that take a player out of the line. */
+const OUT_OF_LINE = 4;
+/** The engines show the last point for about 3 seconds. The result does not wait longer than this for them (s). */
+const LAST_POINT = 6;
+/** Walking on for this long puts a result away (s). */
+const WALKS_ON = 0.8;
+/** Spots further away than this do not matter (m). */
+const AROUND = 60;
+
+export interface ParkFeature extends Feature {
+  /** Where the camera should be while a card is up, or null to follow the player as usual. */
+  view(): CameraTargetOverride | null;
+  /** The player wants to get into the car. In the middle of a game this asks them whether they mean it, and says true. */
+  holdsBack(): boolean;
+}
+
+/**
+ * Challenges at the basketball and tennis courts, as in the park of a big basketball game: step on the light at
+ * the side of a court to call next, play the bot or a friend, for money if both want, and stay on while winning.
+ *
+ * The games themselves are played by the sports engines (ctx.sports). Who plays whom, for what and who won is up
+ * to the referee in the room (src/net/matches.ts), which ParkSeat talks to.
+ */
+class Park implements ParkFeature {
+  private readonly courts: readonly ParkCourt[];
+  private readonly byKey: ReadonlyMap<CourtKey, ParkCourt>;
+  private readonly marks: ParkMarks;
+  private readonly seat: ParkSeat;
+  private readonly words: ParkWords;
+  private readonly news: ParkNews;
+  private readonly hint: ParkHint;
+  private readonly camera: ParkCamera;
+  private readonly cards = new ParkCards((action) => this.act(action));
+  private readonly app: ReturnType<typeof mountParkApp>;
+  /** The court whose spot the player has stepped on, until they leave it. */
+  private at: ParkCourt | null = null;
+  /** The spot closest to them, if any is close at all. */
+  private near: ParkCourt | null = null;
+  private playing: Playing | null = null;
+  private ended: Ended | null = null;
+  /** They chose to leave while still standing on the spot. */
+  private declined = false;
+  /** Seconds on the spot, away from the court, and walking since the result came up. */
+  private onSpot = 0;
+  private outside = 0;
+  private walking = 0;
+  /** They have let go of the controls since the game ended. */
+  private handsOff = false;
+  private sinceLook = 9;
+  private sinceDraw = 9;
+  private games = 0;
+  private pot: HTMLElement | null = null;
+
+  constructor(private readonly ctx: GameContext) {
+    const { world, profile, room, hud, scene, input, player, tennis } = ctx;
+    this.courts = parkCourts(world.basketballCourts, world.tennisCourts);
+    this.byKey = new Map(this.courts.map((c) => [c.key, c]));
+    this.marks = new ParkMarks(scene, this.courts, (x, z) => world.getWalkSurfaceY(x, z));
+    this.seat = new ParkSeat({
+      room,
+      wallet: profile,
+      clock: () => performance.now() / 1000,
+      notes: { read: () => readChoice('revere_park'), write: (text) => saveChoice('revere_park', text) },
+      ask: (code, match) => askHowItEnded(profile, code, match),
+      canPlay: () => hud.visible && !input.held,
+      ended: (end) => this.gameEnded(end),
+    });
+    this.words = new ParkWords(ctx, this.seat);
+    this.news = new ParkNews(ctx, this.seat, this.words, this.byKey, (court) => this.goTo(court));
+    this.hint = new ParkHint(ctx, this.marks);
+    this.camera = new ParkCamera(ctx);
+    const closed = (sport: Sport) => (index: number) => this.isTaken(`${sport}-${index}`);
+    player.closed = closed('basketball');
+    tennis.closed = closed('tennis');
+    room.onChange((change) => change.type !== 'card' && (this.sinceDraw = 9));
+    profile.on(({ money }) => money?.why === 'bet' && money.amount > 0 && ctx.audio.playCash());
+    ctx.onJump(() => !this.playing && this.leave());
+    document.addEventListener('visibilitychange', () => document.hidden || this.seat.wake());
+    window.addEventListener('keydown', (e) => {
+      if (e.code === CARD_KEY && !e.repeat && !isShortcut(e) && !isTyping(e) && !input.held) this.cards.press();
+    });
+    hud.add('cards', 40, this.cards.el);
+    this.app = mountParkApp(ctx, {
+      courts: this.courts,
+      whoIsAt: (court) => this.words.whoIsAt(court, this.playing),
+      goTo: (court) => this.goTo(court),
+      game: () => this.gameInWords(),
+      giveUp: () => {
+        ctx.phone.close();
+        if (this.playing) this.giveUp(this.playing);
+      },
+      waiting: () => this.seat.pending.filter((s) => s.stake).map(({ stake, opponent }) => ({ stake, name: opponent.name })),
+    });
+  }
+
+  public update(dt: number): void {
+    const { ctx, seat, near } = this;
+    const { x, z, on } = ctx.focus();
+    const onFoot = on === 'foot';
+    this.sinceLook += dt;
+    this.sinceDraw += dt;
+    if (this.sinceLook > 0.25) {
+      this.sinceLook = 0;
+      this.near = this.closest(x, z);
+      this.marks.around(x, z, (court) => this.words.sign(court, this.playing));
+    }
+    seat.update();
+    const { game } = seat;
+    if (game && this.playing?.id !== game.id) this.meet(game);
+    this.onSpot = onFoot && !this.playing && near && isOnSpot(near, x, z) ? this.onSpot + dt : 0;
+    if (this.playing) this.watchGame(this.playing, dt, onFoot && isAtCourt(this.playing.court, x, z));
+    else this.watchSpot(dt, onFoot && this.at !== null && isAtCourt(this.at, x, z));
+    if (this.ended) this.watchResult(dt);
+    this.hint.update(dt, onFoot && !this.at && !this.playing ? near : null);
+    // Also while the two of them wait for the first ball
+    const stands = this.onSpot > 0 || this.playing?.leg === -1;
+    this.camera.update(dt, this.ended ? 'result' : stands ? 'spot' : null, this.at);
+    this.news.update(dt);
+    if (this.sinceDraw > 0.2) this.draw();
+    this.marks.update(dt, ctx.camera, this.at?.key ?? null);
+  }
+
+  public view(): CameraTargetOverride | null {
+    return this.camera.view();
+  }
+
+  public holdsBack(): boolean {
+    const { playing } = this;
+    if (playing?.warmUp) this.finish();
+    if (!playing || playing.warmUp || playing.over !== null || playing.leg < 0) return false;
+    playing.asks = true;
+    this.sinceDraw = 9;
+    return true;
+  }
+
+  // Stepping on the spot, and leaving again
+
+  private closest(x: number, z: number): ParkCourt | null {
+    let best: ParkCourt | null = null;
+    let far = AROUND;
+    for (const court of this.courts) {
+      const d = Math.hypot(court.x - x, court.z - z);
+      if (d < far) [best, far] = [court, d];
+    }
+    return best;
+  }
+
+  private watchSpot(dt: number, there: boolean): void {
+    const { at, near, seat, ctx } = this;
+    if (this.onSpot === 0) this.declined = false;
+    else if (near && near !== at && !this.declined && this.onSpot > STEP_ON) return this.stepOn(near);
+    if (!at) return;
+    this.outside = there ? 0 : this.outside + dt;
+    if (this.outside > OUT_OF_LINE) {
+      if (seat.court) ctx.toast(`You left the line at ${at.place}`, 2.6);
+      return this.leave();
+    }
+    // The line is for when somebody else is in the room
+    if (this.hasCompany && !ctx.whyStay()) seat.come(at.key);
+    else if (ctx.room.state !== 'lost') seat.go();
+  }
+
+  private stepOn(court: ParkCourt): void {
+    this.at = court;
+    this.ended = null;
+    this.outside = 0;
+    this.hint.learned();
+    this.ctx.audio.playPing();
+    this.sinceDraw = 9;
+  }
+
+  private leave(): void {
+    if (!this.at) return;
+    this.at = null;
+    this.ended = null;
+    this.declined = true;
+    this.outside = 0;
+    this.seat.go();
+    this.sinceDraw = 9;
+  }
+
+  private get hasCompany(): boolean {
+    const { room } = this.ctx;
+    return room.state === 'online' && room.others.size > 0;
+  }
+
+  /**
+   * Nobody can shoot around on a court where a game is on. And whoever stands on a spot wants to read the card, even
+   * where that is at the edge of the court next door.
+   */
+  private isTaken(key: CourtKey): boolean {
+    if (this.onSpot > 0) return true;
+    const { game, bot, line } = this.seat.courts.get(key) ?? {};
+    return Boolean(game || (bot && !bot.warmUp && line![0].id !== this.ctx.room.me));
+  }
+
+  // Playing
+
+  private playBot(court: ParkCourt, warmUp: boolean): void {
+    const { ctx } = this;
+    const { sport, index } = court;
+    const playing = this.begin({ id: `bot-${++this.games}`, court, opponent: { id: null, name: 'Bot' }, stake: 0, warmUp });
+    playing.leg = 0;
+    this.tellBotScore(playing);
+    const opponent = { ...playing.opponent, look: regularAt(court, ctx.profile.me.look) };
+    ctx.sports[sport].startMatch({ id: playing.id, sport, court: index, side: 0, target: PARK_RULES[sport].target, opponent }, null, this.listen(playing, 0));
+  }
+
+  /** The stakes are being put up, so a game against somebody is about to start. Or to go on, after the page was loaded again. */
+  private meet({ id, players, stake }: GameNews): void {
+    const court = this.byKey.get(this.seat.gameCourt ?? '');
+    if (!court) return;
+    const other = players[players[0] === this.ctx.room.me ? 1 : 0];
+    this.begin({ id, court, opponent: { id: other, name: this.words.nameOf(other) }, stake, warmUp: false });
+    this.seat.come(court.key);
+  }
+
+  private begin(what: Pick<Playing, 'id' | 'court' | 'opponent' | 'stake' | 'warmUp'>): Playing {
+    this.finish();
+    const { rank } = climbOf(this.ctx.profile.me);
+    const playing: Playing = { ...what, rank, leg: -1, score: [0, 0], away: 0, lost: 0, alone: 0, over: null, end: null, shown: false, asks: false, finishing: false };
+    this.playing = playing;
+    this.at = what.court;
+    this.ended = null;
+    this.outside = 0;
+    this.news.clear();
+    this.ctx.blockJump('Finish your game first');
+    this.showPot(playing);
+    this.sinceDraw = 9;
+    return playing;
+  }
+
+  /** Off they go, or on from the score so far if somebody had to load the page again. */
+  private startLeg(playing: Playing, { players, leg, score, at }: GameNews): void {
+    const { ctx } = this;
+    const { id, court, opponent } = playing;
+    const { sport, index } = court;
+    const them = opponent.id!;
+    const side = players[0] === ctx.room.me ? 0 : 1;
+    Object.assign(playing, { leg, score: side === 0 ? score : [score[1], score[0]], away: 0, alone: 0, over: null, asks: false });
+    if (!ctx.player.active) {
+      ctx.setOnFoot(true);
+      ctx.toast(`Back to your game against ${opponent.name}`, 2.6);
+    }
+    const look = ctx.room.others.get(them)?.card.look ?? CHARACTERS[0];
+    const match = `${id}/${leg}`;
+    ctx.sports[sport].startMatch(
+      { id: match, sport, court: index, side, target: PARK_RULES[sport].target, score, opponent: { ...opponent, look } },
+      linkMatch(ctx, match, them),
+      this.listen(playing, leg)
+    );
+  }
+
+  /** What the engine says about one leg of the game. After that, it has nothing to say any more. */
+  private listen(playing: Playing, leg: number): MatchCallbacks {
+    const isOn = () => this.playing === playing && playing.leg === leg;
+    return {
+      score: (mine, theirs) => {
+        if (!isOn()) return;
+        playing.score = [mine, theirs];
+        if (playing.opponent.id === null) this.tellBotScore(playing);
+        else this.seat.score(playing.id, leg, mine, theirs);
+        const winner = winnerWith(playing.court.sport, playing.score);
+        if (winner !== null && playing.over === null) this.lastPoint(playing, winner === 0);
+      },
+      over: (won) => {
+        if (!isOn()) return;
+        if (playing.over === null) this.lastPoint(playing, won);
+        playing.shown = true;
+      },
+    };
+  }
+
+  /** It is decided. The engine still shows the last point, and the result comes up after that. */
+  private lastPoint(playing: Playing, won: boolean): void {
+    const { court, opponent, warmUp } = playing;
+    playing.over = 0;
+    playing.asks = false;
+    // The basketball engine has its own fanfare
+    if (won && court.sport === 'tennis' && !warmUp) this.ctx.audio.playWin();
+    if (opponent.id !== null) this.seat.over(playing.id, playing.leg, won, ...playing.score);
+    else if (!warmUp) this.endWithBot(playing, won);
+  }
+
+  private watchGame(playing: Playing, dt: number, there: boolean): void {
+    const { ctx, seat } = this;
+    if (playing.opponent.id !== null && !playing.end) {
+      if (!seat.plays(playing.id)) return this.cutOff(playing);
+      const other = ctx.room.others.get(playing.opponent.id);
+      playing.lost = ctx.room.state === 'lost' ? playing.lost + dt : 0;
+      playing.alone = other && !isGone(other) ? 0 : playing.alone + dt;
+      if (playing.lost > PATIENCE.gone) {
+        seat.putAway(playing.id);
+        return this.cutOff(playing);
+      }
+      const { game } = seat;
+      if (game && game.leg !== playing.leg && !game.pause && game.at !== null && ctx.clock() >= game.at) this.startLeg(playing, game);
+      if (playing.leg < 0) return;
+    } else if (playing.warmUp && seat.card) {
+      // Somebody came to play
+      ctx.audio.playPing();
+      return this.finish();
+    }
+    if (playing.over !== null) {
+      playing.over += dt;
+      if (!playing.shown && playing.over < LAST_POINT) return;
+      if (playing.end) this.showResult(playing, playing.end);
+      else if (playing.warmUp) this.finish();
+      return;
+    }
+    playing.away = there ? 0 : playing.away + dt;
+    if (playing.away > PATIENCE.walkedAway) this.giveUp(playing);
+  }
+
+  /** Walked away, or chose to leave. */
+  private giveUp(playing: Playing): void {
+    if (playing.warmUp) return this.finish();
+    playing.over = 0;
+    playing.shown = true;
+    playing.asks = false;
+    this.ctx.sports[playing.court.sport].endMatch();
+    // How a game between two players ends is up to the referee
+    if (playing.opponent.id !== null) this.seat.quit(playing.id);
+    else this.endWithBot(playing, false);
+  }
+
+  private endWithBot(playing: Playing, won: boolean): void {
+    const { profile, audio } = this.ctx;
+    const { sport } = playing.court;
+    const which = sport === 'tennis' ? 'tennis' : 'hoops';
+    const pays = won ? MONEY.bot[sport] : 0;
+    profile.change({ [which]: afterGame(profile.me[which], won, false) });
+    if (pays) {
+      profile.earn(pays, 'bot');
+      audio.playCash();
+    }
+    playing.end = this.sumUp(playing, won, pays ? `+${dollars(pays)}` : '', playing.shown ? 'You left the court.' : '');
+  }
+
+  /** The referee has said how a game between two players ended. */
+  private gameEnded(end: GameEnd): void {
+    const { playing, ctx } = this;
+    if (playing?.id !== end.match) return this.news.tellLate(end);
+    const { won, why, stake, score, opponent } = end;
+    if (why === 'off') {
+      ctx.toast(`The game against ${opponent.name} is off${stake ? `. You keep your ${dollars(stake)}` : ''}`, 3);
+      return this.finish();
+    }
+    if (score) playing.score = score;
+    const money = !stake ? '' : won === null ? `Your ${dollars(stake)} is back` : won ? `You take ${dollars(2 * stake)}` : `−${dollars(stake)}`;
+    playing.end = this.sumUp(playing, won, money, howItEnded(why, won, stake, opponent.name));
+    if (playing.over !== null) return;
+    // Cut short: the other one is gone
+    playing.over = 0;
+    playing.shown = true;
+    if (won) ctx.audio.playWin();
+  }
+
+  private sumUp({ id, court, opponent, score, rank }: Playing, won: boolean | null, money: string, note: string): Ended {
+    const { me } = this.ctx.profile;
+    const climb = climbOf(me);
+    const title = won === null ? 'No winner' : won ? 'You win' : `${opponent.id === null ? 'The bot' : opponent.name} wins`;
+    const { streak } = court.sport === 'tennis' ? me.tennis : me.hoops;
+    return { id, sport: court.sport, opponent: opponent.id, won, title, score, money, streak, climb, promoted: climb.rank > rank, note };
+  }
+
+  private showResult({ id }: Playing, end: Ended): void {
+    this.finish();
+    this.ended = end;
+    this.handsOff = false;
+    this.walking = 0;
+    if (end.promoted) this.ctx.audio.playCheckpoint();
+  }
+
+  /** A result goes away when the player walks on. */
+  private watchResult(dt: number): void {
+    const { forward, backward, left, right } = this.ctx.input.drive;
+    const moves = forward || backward || left || right;
+    this.handsOff ||= !moves;
+    this.walking = moves && this.handsOff ? this.walking + dt : 0;
+    if (this.walking < WALKS_ON) return;
+    this.ended = null;
+    this.sinceDraw = 9;
+  }
+
+  /** The game is over, one way or another, and the engine goes back to shooting around. */
+  private finish(): void {
+    const { playing } = this;
+    if (!playing) return;
+    this.playing = null;
+    this.outside = 0;
+    this.ctx.sports[playing.court.sport].endMatch();
+    if (playing.opponent.id === null) this.seat.playsBot(null);
+    this.ctx.blockJump(null);
+    this.pot?.remove();
+    this.sinceDraw = 9;
+  }
+
+  /** The player has left the room, or there has been no connection for too long. */
+  private cutOff(playing: Playing): void {
+    const slip = this.seat.pending.find((s) => s.match === playing.id);
+    this.finish();
+    this.leave();
+    const { stake, opponent, court } = playing;
+    const text = slip?.left
+      ? `You left the game, so ${opponent.name} wins${stake ? ` the ${dollars(2 * stake)}` : ''}.`
+      : `No connection, so the game is over.${stake ? ` Your ${dollars(stake)} waits until the room can say who won.` : ''}`;
+    this.news.say(court.sport, text);
+  }
+
+  private tellBotScore({ score: [mine, theirs], warmUp }: Playing): void {
+    this.seat.playsBot({ mine, theirs, warmUp });
+  }
+
+  // On screen
+
+  private act(action: CardAction): void {
+    const { at, playing, ended, seat } = this;
+    this.sinceDraw = 9;
+    if (typeof action === 'object') return seat.bet(action.bet);
+    const main = action === 'main';
+    if (playing?.asks) {
+      playing.asks = false;
+      if (!main) this.giveUp(playing);
+    } else if (playing) {
+      // Somebody waits for the end of a game against the bot
+      if (main) this.finish();
+      else playing.finishing = true;
+    } else if (at && ended) {
+      if (!main) return this.leave();
+      const { card, table } = seat;
+      // Asking for a rematch, the result stays up until the other one has answered
+      if (card && this.words.otherInLine() === ended.opponent) return seat.ready(true);
+      this.ended = null;
+      if ((table?.line.length ?? 0) < 2) this.playBot(at, false);
+    } else if (at && seat.card) seat.ready(!seat.card.ready.includes(this.ctx.room.me));
+    else if (at) this.playBot(at, !main);
+  }
+
+  private draw(): void {
+    this.sinceDraw = 0;
+    const view = this.card();
+    this.cards.show(view);
+    this.news.look(this.playing !== null, this.at);
+    // Standing on the spot, the card says the same as the sign
+    for (const court of this.courts) this.marks.setSign(court.key, court !== this.at || this.onSpot === 0);
+    this.app.refresh();
+  }
+
+  private card(): CardView | null {
+    const { at, playing, ended, words, hasCompany } = this;
+    if (playing) return words.inGame(playing);
+    if (ended) return words.after(ended);
+    const on = this.onSpot > 0;
+    // Alone there is nothing to wait for, so the card is only up on the spot itself
+    return at && (on || hasCompany) ? words.atSpot(at, on, hasCompany) : null;
+  }
+
+  /** What there is to win, under the scoreboard of the sport while the game is on. */
+  private showPot({ court, opponent, stake, warmUp }: Playing): void {
+    if (warmUp || (opponent.id !== null && !stake)) return;
+    const { sport } = court;
+    this.pot = h('div', { class: 'park-pot tabular' }, opponent.id === null ? `Win ${dollars(MONEY.bot[sport])}` : `Winner takes ${dollars(2 * stake)}`);
+    document.getElementById(sport === 'tennis' ? 'tennis-hud' : 'hoops-hud')?.append(this.pot);
+  }
+
+  /** For the app, where a game can be given up too. */
+  private gameInWords(): { text: string; costs: string } | null {
+    const { playing } = this;
+    if (!playing || playing.leg < 0 || playing.over !== null) return null;
+    const { opponent, score, warmUp } = playing;
+    return { text: `You ${score[0]} – ${score[1]} ${opponent.name}`, costs: warmUp ? '' : this.words.costs(playing) };
+  }
+
+  private goTo({ place, x, z }: ParkCourt): void {
+    const { ctx } = this;
+    this.news.clear();
+    ctx.phone.close();
+    if (ctx.gps.goToPlace({ name: place, x, z }) && ctx.focus().on !== 'car') ctx.toast(`The GPS is set to ${place}. Get in your car.`, 3);
+  }
+}
+
+/** Every court has its own regular to play against, who never looks like the player. */
+function regularAt({ index, sport }: ParkCourt, mine: LookChoice): LookChoice {
+  const others = CHARACTERS.filter((c) => c.person !== mine.person);
+  const { person, shirts } = others[(index * 5 + (sport === 'tennis' ? 3 : 0)) % others.length];
+  return shirts.length ? { person, shirt: shirts[index % shirts.length] } : { person };
+}
 
 /** Challenges at the basketball and tennis courts: call next, bet, winner stays on. */
-export function mountPark(_ctx: GameContext): Feature {
-  return { update: () => {} };
+export function mountPark(ctx: GameContext): ParkFeature {
+  return new Park(ctx);
 }
