@@ -14,7 +14,7 @@ const ORDER: TimeOfDay[] = ['golden', 'day', 'night'];
 type Choice = { by: 'sun' } | { by: 'look'; time: TimeOfDay } | { by: 'clock'; hour: number };
 
 export interface TimeControl {
-  /** The hour the player set, or null when they did not. */
+  /** The hour to draw the sky at, or null for one of the looks made by hand. */
   hour(): number | null;
   /** On to the next of the three looks. */
   next(): void;
@@ -51,6 +51,12 @@ export function mountTimeControl(options: {
   let choice: Choice = (remembers && saved()) || (remembers ? { by: 'sun' } : { by: 'look', time: options.start });
   let look: TimeOfDay = options.start;
 
+  /** The hour to draw, or null for the look made by hand. That one has the sun in the west, where it sets, so a real sunrise is drawn by the clock. */
+  const drawnHour = (): number | null => {
+    if (choice.by === 'clock') return choice.hour;
+    return choice.by === 'sun' && look === 'golden' && hourInRevere() < 12 ? hourInRevere() : null;
+  };
+
   /** The time to show: the real one, the one that was set, or about when each of the three looks is seen. */
   const shown = (): number => {
     if (choice.by === 'sun') return hourInRevere();
@@ -74,7 +80,7 @@ export function mountTimeControl(options: {
   const choose = (next: Choice, settled = true): void => {
     choice = next;
     look = next.by === 'clock' ? skyAt(next.hour).time : next.by === 'look' ? next.time : lookNow();
-    apply(look, next.by === 'clock' ? next.hour : null, settled);
+    apply(look, drawnHour(), settled);
     show();
     if (!settled) return;
     saveChoice(TIME_KEY, next.by === 'sun' ? 'null' : JSON.stringify({ time: look, at: Date.now(), ...(next.by === 'clock' && { hour: next.hour }) }));
@@ -131,7 +137,7 @@ export function mountTimeControl(options: {
 
   show();
   return {
-    hour: () => (choice.by === 'clock' ? choice.hour : null),
+    hour: drawnHour,
     next: () => {
       const time = ORDER[(ORDER.indexOf(look) + 1) % ORDER.length];
       choose({ by: 'look', time });
