@@ -1845,7 +1845,7 @@ async function bootstrap(): Promise<void> {
       isBoosting: aboard ? aboard.boosting : car.isBoosting,
       isTwoWheeler: aboard ? Boolean(CAR_BODIES[aboard.car].isTwoWheeler) : !player.active && !rideState && car.isTwoWheeler(),
       isBicycle: aboard ? Boolean(CAR_BODIES[aboard.car].isBicycle) : !player.active && !rideState && car.isBicycle(),
-      eyeRight: aboard && (aboard.seat % 2 === 1 ? 0.34 : aboard.seat === 4 ? 0 : undefined),
+      eyeRight: CAR_BODIES[aboard?.car ?? car.getModelId()].isTwoWheeler ? 0 : aboard && (aboard.seat % 2 === 1 ? 0.34 : aboard.seat === 4 ? 0 : undefined),
       impactShake: player.active || rideState ? 0 : car.impactShake,
       override:
         benchCameraOverride ??

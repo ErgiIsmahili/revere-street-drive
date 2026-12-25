@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getHeightNear } from '../data/elevation';
+import { getHeightNear, getTerrainPitchRoll } from '../data/elevation';
 import { wadeDepth } from '../data/water';
 import type { CarPose, LookChoice } from '../net/protocol';
 import { CAR_SPECS, exhausts, flameShape } from './carController';
@@ -157,7 +157,7 @@ export class FriendVehicle {
     if (parts.tail) parts.tail.emissiveIntensity = motion.braking ? 2.2 : driven && night > 0.35 ? 1.05 : 0.42;
     if (parts.head) parts.head.emissiveIntensity = driven ? 0.7 + night * 3.4 : 0.5;
     this.shadow.material.opacity = presence.shown;
-    if (this.two) this.shadow.rotation.z = -pose.roll; // stays flat on the road
+    if (this.two) this.balance(pose);
     this.beams.visible = driven && night > 0.05 && presence.shown > 0.6;
     beamLight.opacity = night * 0.45;
     for (const flame of this.flames) flame.visible = pose.boosting;
@@ -197,6 +197,22 @@ export class FriendVehicle {
     for (const wheel of parts.wheels) wheel.rotation.x += turn;
     if (parts.crank) parts.crank.rotation.x = -motion.pedal;
     for (const pedal of parts.pedals) pedal.rotation.x = motion.pedal;
+  }
+
+  /** Two-wheelers lean around where their tires touch the road, and stand on the rear wheel with their nose in the air. */
+  private balance({ x, z, heading, pitch, roll }: CarPose): void {
+    const { group, shadow, beams } = this;
+    const { length, wheelFracs } = CAR_SPECS[this.vehicle.id].body;
+    const road = getTerrainPitchRoll(x, z, heading, 1.15, this.y);
+    const nose = pitch - road.pitch;
+    const lift = (wheelFracs[1] - 0.5) * length * Math.max(0, Math.sin(nose) - 0.03); // a little is only the suspension
+    group.position.sub(spot.set(0, ROAD, 0).applyEuler(group.rotation)); // the group turns around a point below the road
+    group.position.y += ROAD + lift;
+    // Shade and light stay flat on the road
+    shadow.rotation.set(-nose, 0, -roll - road.roll, 'ZXY');
+    shadow.position.y = ROAD + 0.005 - lift;
+    beams.rotation.copy(shadow.rotation);
+    beams.position.y = ROAD + 0.05 - lift + Math.tan(nose) * beams.position.z;
   }
 
   /** Once the model is ready, waits a moment for whoever sits in it. Then both build up from the ground. */

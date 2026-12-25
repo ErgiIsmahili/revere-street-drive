@@ -1127,15 +1127,22 @@ export class CarController {
     // Suspension roll (or realistic lean INTO turns on motorcycle & bicycle!), pitch & road heave
     let roll = 0;
     let pitch = 0;
+    let lift = 0;
     // Standing still, a two-wheeler rests on the left: on the rider's foot, or on its stand
     const resting = this.isTwoWheeler() && Math.abs(vFwd) < 0.3 ? 0.075 : 0;
     if (this.isBicycle()) {
       roll = THREE.MathUtils.clamp(-lean * 1.2, -0.4, 0.4) + resting;
       pitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.05);
     } else if (this.isTwoWheeler()) {
-      roll = THREE.MathUtils.clamp(-lean * 0.44 + vLat * 0.02, -0.46, 0.46) + resting;
+      // As far as a real one for the same turn, until the fairing would touch the road, and not all at once
+      const { z } = this.bodyPivot.rotation;
+      const turn = THREE.MathUtils.clamp(-Math.atan(lean * 1.2) + vLat * 0.02, -0.6, 0.6) + resting;
+      roll = z + (turn - z) * 0.55;
       const wheelie = this.isBoosting && vFwd > 8 ? 0.16 : 0;
-      pitch = THREE.MathUtils.clamp(-accel * 0.0032 + wheelie, -0.09, 0.22);
+      pitch = THREE.MathUtils.clamp(accel * 0.0008, -0.03, 0.03) + wheelie;
+      // With its nose in the air it stands on the rear wheel. A little up and down is only the suspension
+      const { length, wheelFracs } = CAR_BODIES[this.modelId];
+      lift = (wheelFracs[1] - 0.5) * length * Math.max(0, Math.sin(this.bodyPivot.rotation.x) - 0.03);
     } else {
       roll = THREE.MathUtils.clamp(-vLat * 0.014 + lean * 0.056, -0.125, 0.125);
       pitch = THREE.MathUtils.clamp(-accel * 0.0030 - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
@@ -1149,13 +1156,18 @@ export class CarController {
         : 0;
     const squatY = this.isBicycle()
       ? speedBump * 0.6
-      : THREE.MathUtils.clamp(-Math.abs(accel) * 0.00065, -0.032, 0) + speedBump;
+      : (this.isTwoWheeler() ? lift : THREE.MathUtils.clamp(-Math.abs(accel) * 0.00065, -0.032, 0)) + speedBump;
     // Two-wheelers lean around where their tires touch the road
     const tilt = this.isTwoWheeler() ? this.bodyPivot.rotation.z : 0;
     this.bodyPivot.position.x = Math.sin(tilt) * ROAD;
     this.bodyPivot.position.y += (squatY + (1 - Math.cos(tilt)) * ROAD - this.bodyPivot.position.y) * expAlpha(14);
-    // The shade stays flat on the road
-    this.shade?.quaternion.copy(this.bodyPivot.quaternion).invert().multiply(LYING);
+    if (this.shade) {
+      // The shade stays flat on the road
+      const { position, quaternion } = this.shade;
+      quaternion.copy(this.bodyPivot.quaternion).invert();
+      position.set(0, ROAD + 0.005, 0).sub(this.bodyPivot.position).applyQuaternion(quaternion);
+      quaternion.multiply(LYING);
+    }
 
     for (const pivot of this.frontWheelPivots) {
       pivot.rotation.y = -this.steerAngle * (CAR_BODIES[this.modelId].barTurn ?? 1);
