@@ -256,11 +256,30 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     ctx.close()
 
 
+def same_look(full: dict[str, Image.Image], phone: dict[str, Image.Image]) -> None:
+    print("\nphone mode against the full version")
+    for spot in SPOTS:
+        small = [im.resize((98, 175)) for im in (full[spot], phone[spot])]
+        diff = sum(ImageStat.Stat(ImageChops.difference(*small)).mean) / 3
+        check(diff < 14, f"{spot} looks the same", f"average difference {diff:.1f} of 255")
+
+
+def result() -> int:
+    print(f"\nverify:play {'FAILED: ' + str(len(failures)) if failures else 'PASSED'}")
+    for f in failures:
+        print(f"  {f}")
+    return 1 if failures else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["desktop", "phone"])
+    ap.add_argument("--compare", action="store_true", help="only compare the pictures that `--only desktop` and `--only phone` left in bench-shots")
     ap.add_argument("--safari", action="store_true", help="use Safari's engine: `python3 -m playwright install webkit` first")
     args = ap.parse_args()
+    if args.compare:
+        same_look(*({spot: Image.open(SHOTS / f"{name}-{spot}.png").convert("RGB") for spot in SPOTS} for name in ("desktop", "phone")))
+        return result()
     if not DIST.exists():
         print("dist/ not found. Run `npm run build` first.", file=sys.stderr)
         return 1
@@ -272,15 +291,8 @@ def main() -> int:
         loading_film(browser, base, args.only or "desktop")
         browser.close()
     if full and phone:
-        print("\nphone mode against the full version")
-        for spot in SPOTS:
-            small = [im.resize((98, 175)) for im in (full[spot], phone[spot])]
-            diff = sum(ImageStat.Stat(ImageChops.difference(*small)).mean) / 3
-            check(diff < 14, f"{spot} looks the same", f"average difference {diff:.1f} of 255")
-    print(f"\nverify:play {'FAILED: ' + str(len(failures)) if failures else 'PASSED'}")
-    for f in failures:
-        print(f"  {f}")
-    return 1 if failures else 0
+        same_look(full, phone)
+    return result()
 
 
 if __name__ == "__main__":

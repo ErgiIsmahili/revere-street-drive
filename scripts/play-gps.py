@@ -59,6 +59,12 @@ def state(page: Page) -> dict[str, Any]:
     return page.evaluate("() => __revereBench.gps().state()")
 
 
+def wait_undrawn(page: Page) -> None:
+    """Lets 2.25 seconds pass in the game. Drawing them would be 45 pictures, over 20 seconds without a graphics chip."""
+    page.evaluate("() => __revereBench.fastForward(2.25)")
+    frames(page, 3)
+
+
 # The middle of the building, whose door is on the parking lot side
 MARKET_BASKET = (-1275, -905)
 TRIPS = [("city-hall", "kellys-roast-beef"), ("kellys-roast-beef", "bell-circle"), ("bell-circle", "west-revere"), ("west-revere", "suffolk-downs")]
@@ -186,11 +192,11 @@ def play(browser: Any, base: str, name: str) -> None:
 
     # Somewhere else altogether: it should find a new way by itself, and notice when it is there
     page.evaluate("() => __revereBench.teleportToLandmark('shirley-ave')")
-    frames(page, 45)
+    wait_undrawn(page)
     moved = state(page)
     check(moved["place"] is not None and moved["turns"] != s["turns"], "it finds another way", f"{moved['left']} m to go")
     page.evaluate("() => __revereBench.teleportToLandmark('kellys-roast-beef')")
-    frames(page, 45)
+    wait_undrawn(page)
     check(state(page)["place"] is None and page.locator("#gps-banner").is_hidden(), "it stops on arriving", page.text_content("#toast-banner") or "")
 
     # Pick a place by hand

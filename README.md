@@ -20,13 +20,13 @@ A 100% free, zero-API-call 3D coastal driving game set in **Revere, Massachusett
 - **GPS:** tap the small map (or press `N`), search for a place, a street or a corner such as "Broadway and Revere" (or tap the map), and press Start, or use Drive in the Jump list. A blue line shows the way on the road and the small map, the banner shows the next turn, and a wrong turn finds a new way. **Autopilot** (the button at the bottom, or `P`) drives there itself: it keeps to its lane, waits at red lights, stops at stop signs, keeps its distance and parks at the end. Steer or brake to take over, hold the gas to hurry. With the GPS on, holding the wheel toward the turn it asks for takes exactly that street. Directions are in `src/game/gpsGuide.ts`.
 
 ## Checks
-GitHub runs these on every push (`.github/workflows/checks.yml`):
+GitHub runs these on every push that changes more than notes (`.github/workflows/checks.yml`). The desktop and the phone are played at the same time, each in a job of its own:
 - `npx tsc --noEmit`, `npm run verify:city`, `npm run verify:driving`, `npm run verify:streets` and the build.
 - `npm run verify:streets`: every street joins the ones it touches, and there is a way from anywhere to anywhere. Add `--list` to see the exceptions.
 - `npm run verify:houses`: draws all 11,800 or so buildings with the game's own code and fails if a wall, porch, stair, fence or roof edge of any of them is in the street. Add `--list` to see the ones closest to it. After changing a street or how houses are drawn, run `npm run fit:houses` first: it works out again how each building near a street fits (`src/data/streetRoom.json`).
 - `npm run verify:gps`: over 200 trips driven by a driver who only does what the GPS says. Every one has to arrive. It also types into the search (`src/game/gpsSearch.ts`) and checks what comes up first, and that places set back from their street are reached at the door, across the parking lot (`src/game/lotPaths.ts`). `python3 scripts/play-gps.py` then uses it in the built game.
 - `npm run verify:autopilot`: lets the autopilot drive about 140 trips among traffic, lights and stop signs, a third of them in or out of a parking lot (`--all` for over 400, `--lots` for only those).
-- `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the race, the train, night) and fails on any script or shader error. A second job does the same in Safari's engine, which every browser on an iPhone uses.
+- `npm run verify:play`: plays the built game as a desktop and as a phone (driving, walking, a parked car, the race, the train, night) and fails on any script or shader error. Another job does the same in Safari's engine, which every browser on an iPhone uses.
 
 Slower ones run when the commit message asks:
 - `[compare]`: pictures of 16 spots (desktop on High, phone on Low) against the version of `main` the branch started from. Use it to show that a cleanup or speed-up did not change the look.
