@@ -2461,7 +2461,6 @@ async function buildRoadsAndSidewalks(
       const sides: readonly (1 | -1)[] = [-1, 1];
       const sampleStep = 1.35;
       const steps = Math.max(1, Math.ceil(len / sampleStep));
-      const level = isUpperRoad(road) ? 'over' : 'under';
 
       for (const side of sides) {
         let baseW = side === 1 ? rightW : leftW;
@@ -2506,14 +2505,14 @@ async function buildRoadsAndSidewalks(
           let wEff = baseW;
           const outerX = cx + sNx * (halfW + wEff);
           const outerZ = cz + sNz * (halfW + wEff);
-          if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12, level)) {
+          if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12, isUpperRoad(road, outerX, outerZ) ? 'over' : 'under')) {
             const shrunk = Math.max(0.85, baseW * 0.58);
             const sOutX = cx + sNx * (halfW + shrunk);
             const sOutZ = cz + sNz * (halfW + shrunk);
-            if (collider.touches(sOutX, sOutZ, 0.12, level)) {
+            if (collider.touches(sOutX, sOutZ, 0.12, isUpperRoad(road, sOutX, sOutZ) ? 'over' : 'under')) {
               const tightX = cx + sNx * (halfW + 0.45);
               const tightZ = cz + sNz * (halfW + 0.45);
-              if (collider.touches(tightX, tightZ, 0.14, level)) {
+              if (collider.touches(tightX, tightZ, 0.14, isUpperRoad(road, tightX, tightZ) ? 'over' : 'under')) {
                 cellState[k] = 2;
                 continue;
               }

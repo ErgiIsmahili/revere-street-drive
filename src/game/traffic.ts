@@ -657,7 +657,7 @@ export class TrafficSystem {
       c.shiftZ *= settle;
       c.x = na[0] + (nb[0] - na[0]) * c.t - nuz * c.laneOffset + c.shiftX;
       c.z = na[1] + (nb[1] - na[1]) * c.t + nux * c.laneOffset + c.shiftZ;
-      c.y = (isUpperRoad(c.road) ? getDeckHeight(c.x, c.z) : null) ?? getTerrainHeight(c.x, c.z);
+      c.y = (isUpperRoad(c.road, c.x, c.z) ? getDeckHeight(c.x, c.z) : null) ?? getTerrainHeight(c.x, c.z);
       c.prevHeading = c.heading;
       // Swing round into a new street rather than snapping to it
       const swing = wrapAngle(Math.atan2(nux, -nuz) - c.heading);
