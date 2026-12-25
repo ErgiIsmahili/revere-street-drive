@@ -3671,7 +3671,8 @@ function buildParkedCars(
     ...streetSpots.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.14 })),
     // Nobody parks across the engine bays of the Point of Pines fire station
     ...lotCarSpots.filter(([x, z]) => Math.hypot(x - 2221, z + 2260) > 11).map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.07 })),
-    ...drivewayCars.map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.05 })),
+    // Nobody parks on the bank of a cut
+    ...drivewayCars.filter(([x, z, ang]) => !crossingAt(x, z) || Math.abs(getTerrainPitchRoll(x, z, ang, 1.9).pitch) + Math.abs(getTerrainPitchRoll(x, z, ang, 1.9).roll) < 0.24).map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.05 })),
   ];
 
   if (allSpots.length === 0) return [];
