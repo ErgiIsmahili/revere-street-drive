@@ -27,30 +27,36 @@ export interface AtmospherePreset {
   useHdriBackground: boolean;
   /** Where the sun is seen in the sky, when that is lower than the light comes from. */
   seenSun?: [number, number, number];
+  /** Whether the sky gets the same finish as everything under it where there is no post-processing, as on phones. */
+  finish?: boolean;
 }
 
 /** The three looks made by hand. The game starts in one of them, as the loading film ends in it. */
 export const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
   golden: {
-    // Cinematic PS5 Golden Hour over Revere Beach & Massachusetts Bay
-    skyTop: 0x0f1f42,
-    skyMid: 0xb85358,
-    skyHorizon: 0xff9b48,
-    cloudColor: 0xffc88a,
-    fogColor: 0xc97b58,
+    // The last sun over the hills in the west: warm where it shines, cool blue in the shade
+    skyTop: 0x2c5790,
+    skyMid: 0xb0a6b6,
+    skyHorizon: 0xffbb7b,
+    farMid: 0x7d96bf,
+    farHorizon: 0xd8bfc6,
+    cloudColor: 0xffd2b2,
+    fogColor: 0xbfb0ae,
     fogDensity: 0.00056,
-    sunColor: 0xffa652,
-    sunIntensity: 4.55,
-    sunPos: [480, 96, -240],
-    hemiSky: 0xd99272,
-    hemiGround: 0x262e44,
-    hemiIntensity: 0.48,
+    sunColor: 0xffbb84,
+    sunIntensity: 3.6,
+    sunPos: [-464, 84, 124],
+    seenSun: [-477, 38, 128],
+    hemiSky: 0x9fabc9,
+    hemiGround: 0x37373d,
+    hemiIntensity: 0.6,
     envIntensity: 0.58,
-    headlightOpacity: 0.36,
+    headlightOpacity: 0.3,
     lamps: 0.15,
     nightFactor: 0.0,
     exposure: 1.02,
     useHdriBackground: false,
+    finish: true,
   },
   day: {
     // Crisp Forza Horizon / GTA VI New England coastal sunlight with rich shadow contrast
@@ -125,17 +131,11 @@ const late: Look = {
   skyTop: 0x1b4f97, skyMid: 0x6ba0d4, skyHorizon: 0xf7dcb4, farMid: 0x5a93cf, farHorizon: 0xd3dfec, cloudColor: 0xfff0da, fogColor: 0xb3c0ca,
   sunColor: 0xffdca6, sunIntensity: 4.3, hemiSky: 0x9fbfe0, hemiGround: 0x39393c, hemiIntensity: 0.46,
 };
-/** The sun low over the roofs. */
-const low: Look = {
-  ...golden,
-  skyTop: 0x23497f, skyMid: 0xc98a78, skyHorizon: 0xffb765, farMid: 0x7284ad, farHorizon: 0xd9b0ad, cloudColor: 0xffd0a0, fogColor: 0xc79a80,
-  hemiSky: 0xb89a9c, hemiIntensity: 0.5, lamps: 0.15, headlightOpacity: 0.25,
-};
 /** The sun touching the horizon. */
 const setting: Look = {
   ...golden,
-  skyTop: 0x1d3a6b, skyMid: 0xb5686a, skyHorizon: 0xff9a4e, farMid: 0x5f6a9a, farHorizon: 0xb98f9f, cloudColor: 0xf7a985, fogColor: 0xa67772,
-  sunColor: 0xff8f4a, sunIntensity: 2.4, hemiSky: 0x9a8aa6, hemiIntensity: 0.56, lamps: 0.5, headlightOpacity: 0.45,
+  skyTop: 0x22447a, skyMid: 0x9c8c9e, skyHorizon: 0xffb072, farMid: 0x66779f, farHorizon: 0xb9a0b0, cloudColor: 0xf3b69c, fogColor: 0x9c8b92,
+  sunColor: 0xffa066, sunIntensity: 2.1, hemiSky: 0x8f97b8, hemiIntensity: 0.58, lamps: 0.5, headlightOpacity: 0.45,
 };
 /** The sun just gone: the sky still glows where it went, and the street lamps are on. */
 const dusk: Look = {
@@ -154,7 +154,7 @@ const BY_HEIGHT: [number, Look][] = [
   [BETWEEN, between],
   [-4, dusk],
   [0, setting],
-  [4.5, low],
+  [4.5, golden],
   [9.5, late],
   [16, day],
 ];
@@ -202,6 +202,7 @@ export function skyAt(hour: number, on = new Date()): Sky {
   }
   // The photo of a midday sky fits only once the light is that of midday
   look.useHdriBackground = height >= 12;
+  look.finish = true;
   const time: TimeOfDay = height >= 8 ? 'day' : height > -4.5 ? 'golden' : 'night';
   if (height >= 3) return { time, look, from: 'golden', to: 'day', mix: clamp01((height - 3) / 7) };
   return { time, look, from: 'golden', to: 'night', mix: clamp01(-height / 11) };

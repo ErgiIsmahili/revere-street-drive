@@ -5899,9 +5899,9 @@ export async function buildRevereWorld(
       lampGlowMaterial.color.setRGB(1.85, 1.28, 0.68);
       oceanShader.uniforms.uDeepColor.value.setHex(0x072438);
       oceanShader.uniforms.uShallowColor.value.setHex(0x165e6b);
-      oceanShader.uniforms.uSkyColor.value.setHex(0xe88656);
-      oceanShader.uniforms.uSunColor.value.setHex(0xffbe6a);
-      oceanShader.uniforms.uSunDir.value.set(480, 96, -240).normalize();
+      oceanShader.uniforms.uSkyColor.value.setHex(0xb9b3c2);
+      oceanShader.uniforms.uSunColor.value.setHex(0xffcf9c);
+      oceanShader.uniforms.uSunDir.value.set(-477, 38, 128).normalize();
     } else {
       lampGlowMaterial.color.setHex(0x7c8690);
       oceanShader.uniforms.uDeepColor.value.setHex(0x0f3b47);
@@ -5913,7 +5913,7 @@ export async function buildRevereWorld(
     if (sun) oceanShader.uniforms.uSunDir.value.set(...sun).normalize();
     const aerialMat = aerialGround.material as THREE.MeshStandardMaterial;
     aerialMat.color.setHex(
-      time === 'night' ? 0x62738c : time === 'golden' ? 0xffe4c8 : 0xffffff
+      time === 'night' ? 0x62738c : time === 'golden' ? 0xfff2e4 : 0xffffff
     );
   };
 
