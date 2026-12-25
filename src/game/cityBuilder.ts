@@ -77,7 +77,7 @@ import {
   getHeightNear,
   measureFor,
 } from '../data/elevation';
-import { CROSSINGS, crossingAt, deckStep, inRailCut, isUpperRoad, nearDeck } from '../data/crossings';
+import { crossingAt, deckStep, inRailCut, isUpperRoad, nearDeck } from '../data/crossings';
 import { buildCrossings } from './crossings';
 import { buildHealthCenter } from './healthCenter';
 import {
@@ -2045,7 +2045,7 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
     return u + v <= 1 ? rim[a] + (rim[a + 1] - rim[a]) * u + (rim[a + nx] - rim[a]) * v : rim[a + nx + 1] + (rim[a + nx] - rim[a + nx + 1]) * (1 - u) + (rim[a + 1] - rim[a + nx + 1]) * (1 - v);
   };
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-    if (CROSSINGS.some((c) => xs[i] > c.x0 + 1 && xs[i] < c.x1 - 1 && zs[j] > c.z0 + 1 && zs[j] < c.z1 - 1 && !(c.notch && xs[i] < c.notch[0] + 1 && zs[j] > c.notch[1] - 1))) h[j * nx + i] -= 6;
+    if ([-1, 1].every((dx) => [-1, 1].every((dz) => crossingAt(xs[i] + dx, zs[j] + dz)))) h[j * nx + i] -= 6;
   }
 
   const geom = new THREE.PlaneGeometry(worldW, worldD, nx - 1, nz - 1);
@@ -2450,7 +2450,7 @@ async function buildRoadsAndSidewalks(
 
       // Smooth asphalt joint disc at interior vertices (keeps road asphalt seamless on bends — NO sidewalk blobs!)
       if (i > 0) {
-        appendFlatDisc(roadBuf, ax, roadY - 0.002, az, halfW, 8, 0.15, -0.5);
+        appendFlatDisc(roadBuf, ax, roadY - (crossingAt(ax, az) ? 0.035 : 0.002), az, halfW, 8, 0.15, -0.5);
       }
       paint(roadBuf, pavement);
 
@@ -2674,7 +2674,7 @@ async function buildRoadsAndSidewalks(
     // Smooth asphalt end caps ONLY (no polygonal sidewalk discs!)
     const pFirst = pts[0];
     const pLast = pts[pts.length - 1];
-    // Finer ground bends a little within a street's width, so there the discs that fill the corners lie deeper
+    // Finer ground bends a little within a street's width, so there the discs that fill corners and bends lie deeper
     for (const [x, z] of [pFirst, pLast]) appendFlatDisc(roadBuf, x, roadY - (crossingAt(x, z) ? 0.035 : 0.002), z, halfW, 8, 0.15, -0.5);
     paint(roadBuf, pavement);
   }
