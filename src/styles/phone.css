@@ -236,7 +236,7 @@
   outline-offset: 2px;
 }
 
-/* On phones the button sits between the joystick and the buttons, and the phone fills most of the screen */
+/* On phones the button sits between the steering and the pedals, and the phone fills most of the screen */
 @media (max-width: 860px), (pointer: coarse) {
   .phone-button {
     right: auto;
@@ -252,8 +252,9 @@
     transform: translateX(50%);
   }
 }
+/* A little to the left on the narrowest ones, out of the way of the thumb on the right */
 @media (max-width: 374px) {
-  .phone-button {
+  .on-foot .phone-button {
     left: calc(50% - 7px);
   }
 }

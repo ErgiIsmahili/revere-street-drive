@@ -46,7 +46,7 @@ export class TennisHud {
   ) {
     root.append(h('div', { class: 'hoops-top' }, this.score), this.call, this.big);
     const { hit, slice, dive, sprint } = this.keys;
-    document.querySelector('.touch-right-col')!.prepend(h('div', { class: 'tennis-keys' }, dive, slice), h('div', { class: 'tennis-keys' }, sprint, hit));
+    document.querySelector('.touch-walking .touch-right-col')!.prepend(h('div', { class: 'tennis-keys' }, dive, slice), h('div', { class: 'tennis-keys' }, sprint, hit));
   }
 
   /** When a button here last went down or up (ms, as performance.now()). */

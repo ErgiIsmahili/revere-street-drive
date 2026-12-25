@@ -118,20 +118,12 @@
 }
 
 /* The button that is meant */
-.learn-gas .stick-base,
-.learn-turn .stick-base,
-.learn-brake .stick-base,
+.learn-gas #touch-gas,
+.learn-turn .steer-btn,
 .learn-boost #touch-boost,
+.learn-brake #touch-brake,
 .learn-walk #btn-exit-car {
   animation: learn-this 1.3s ease-out infinite;
-}
-/* And which way to push it */
-.learn-gas .stick-base .up,
-.learn-turn .stick-base .left,
-.learn-turn .stick-base .right,
-.learn-brake .stick-base .down {
-  border-color: #ffd27d;
-  border-width: 4px 0 0 4px;
 }
 @keyframes learn-this {
   0% {

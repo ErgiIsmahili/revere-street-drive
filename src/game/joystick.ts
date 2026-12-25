@@ -1,4 +1,4 @@
-/** Where a joystick is pushed: to the right and ahead, together never further than 1. */
+/** Where a joystick is pushed: to the right and ahead, together never further than 1. It is for everything on foot. */
 export interface Stick {
   x: number;
   y: number;
@@ -12,45 +12,12 @@ export interface Presses {
   right: boolean;
 }
 
-/** What a joystick means for whoever drives. */
-export interface StickDrive extends Presses {
-  /** How far the wheel is held over, and how far the gas is down, 0 to 1. */
-  wheel?: number;
-  gas?: number;
-}
-
 /** Closer to the middle than this is a thumb that only rests there. */
 const REST = 0.16;
-/** Sideways: from here on it steers, until it is back in here. Straight ahead the street is followed. */
-const STEERS = { from: 0.34, until: 0.27, full: 0.82 };
-/** Down: from here on it brakes and reverses. A thumb that means "sideways" is often a little below the middle. */
-const BRAKES = -0.52;
-const COASTS = -0.36;
 /** A direction counts as pressed up to 67.5 degrees away from it, so that there are eight, as on a keyboard. */
 const EIGHTH = 0.383;
 
-const NOTHING: StickDrive = { forward: false, backward: false, left: false, right: false, wheel: undefined, gas: undefined };
-const clamp = (v: number, from: number, to: number): number => Math.max(from, Math.min(to, v));
-
-/** Up is gas, down is brake and reverse, sideways steers with some gas. `steering`: it already did a moment ago. */
-export function drivesWith(stick: Stick | null, steering = false): StickDrive {
-  const push = stick ? Math.hypot(stick.x, stick.y) : 0;
-  if (!stick || push === 0) return NOTHING;
-  const [x, y] = [stick.x / push, stick.y / push];
-  const over = Math.abs(stick.x);
-  const steers = over > (steering ? STEERS.until : STEERS.from);
-  const forward = y > COASTS;
-  return {
-    forward,
-    backward: y < BRAKES,
-    left: steers && x < 0,
-    right: steers && x > 0,
-    wheel: steers ? clamp(0.3 + (0.7 * (over - STEERS.until)) / (STEERS.full - STEERS.until), 0.3, 1) : undefined,
-    gas: forward ? clamp(push / 0.8, 0.25, 1) * clamp(0.8 + y * 0.6, 0.6, 1) : undefined,
-  };
-}
-
-/** The same as pressing arrow keys, for everything on foot that asks about one direction. */
+/** The same as pressing arrow keys, for everything that asks about one direction. */
 export function pressesOf({ x, y }: Stick): Presses {
   const push = Math.hypot(x, y) || 1;
   return { forward: y / push > EIGHTH, backward: y / push < -EIGHTH, left: x / push < -EIGHTH, right: x / push > EIGHTH };

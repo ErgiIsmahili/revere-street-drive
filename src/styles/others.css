@@ -111,7 +111,7 @@
   font-size: 12px;
 }
 
-/* In a friend's car: these two in place of the joystick and the buttons */
+/* In a friend's car: these two in place of the steering and the pedals */
 body.riding-along .touch-controls {
   display: none;
 }

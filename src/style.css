@@ -1018,18 +1018,39 @@ body,
   pointer-events: none;
 }
 
+/* One set of controls in a car, and another one on foot and on the courts */
+.touch-set {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.touch-walking,
+.on-foot .touch-driving {
+  display: none;
+}
+.on-foot .touch-walking {
+  display: flex;
+}
+
+.touch-left-col,
 .touch-right-col {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
   gap: 9px;
   pointer-events: none;
 }
 
-.touch-mini-row,
-.touch-drive-row {
-  display: flex;
+.touch-right-col {
   align-items: flex-end;
+}
+
+.touch-mini-row,
+.touch-steer-row,
+.touch-pedal-row,
+.touch-walk-row {
+  display: flex;
+  align-items: center;
   gap: 9px;
   pointer-events: auto;
 }
@@ -1117,6 +1138,16 @@ body,
   transform: scale(0.95);
 }
 
+.boost-pill {
+  border-color: rgba(232, 155, 60, 0.65);
+  color: #fde3b4;
+}
+
+.boost-pill.pressed {
+  background: var(--accent);
+  color: #11161c;
+}
+
 .touch-btn {
   appearance: none;
   width: 62px;
@@ -1140,13 +1171,43 @@ body,
   background: rgba(255, 255, 255, 0.25);
 }
 
-.touch-btn.drift-btn {
+.gas-btn {
+  width: 70px;
+  height: 70px;
+  background: rgba(232, 155, 60, 0.9);
+  border-color: rgba(255, 232, 190, 0.72);
+  color: #11161c;
+  font-size: 14.5px;
+  letter-spacing: 0.04em;
+}
+
+.gas-btn.pressed {
+  background: #f5b942;
+}
+
+.brake-btn {
+  width: 54px;
+  height: 54px;
+  background: rgba(220, 62, 62, 0.82);
+  border-color: rgba(255, 200, 200, 0.45);
+  font-size: 12.5px;
+}
+
+.brake-btn.pressed {
+  background: #ef4444;
+}
+
+.touch-walk-row {
+  align-items: flex-end;
+}
+
+.touch-btn.jump-btn {
   width: 60px;
   height: 60px;
   font-size: 13.5px;
 }
 
-.touch-btn.boost-btn {
+.touch-btn.sprint-btn {
   width: 74px;
   height: 74px;
   background: rgba(232, 155, 60, 0.9);
@@ -1155,7 +1216,7 @@ body,
   font-size: 15px;
 }
 
-.touch-btn.boost-btn.pressed {
+.touch-btn.sprint-btn.pressed {
   background: #f5b942;
 }
 
@@ -1266,6 +1327,14 @@ body,
   .touch-btn {
     width: 52px;
     height: 52px;
+  }
+  .gas-btn {
+    width: 60px;
+    height: 60px;
+  }
+  .brake-btn {
+    width: 46px;
+    height: 46px;
   }
   .toast-banner {
     top: max(54px, calc(env(safe-area-inset-top) + 48px));
@@ -1508,12 +1577,23 @@ body.on-court .toast-banner {
   .touch-controls {
     bottom: max(10px, calc(env(safe-area-inset-bottom) + 6px));
   }
+  .touch-left-col,
   .touch-right-col {
     gap: 6px;
   }
   .stick {
     --stick: 112px;
     height: calc(var(--stick) + 40px);
+  }
+  .touch-btn.jump-btn {
+    width: 52px;
+    height: 52px;
+    font-size: 12.5px;
+  }
+  .touch-btn.sprint-btn {
+    width: 62px;
+    height: 62px;
+    font-size: 13.5px;
   }
   .touch-pill {
     padding: 5px 10px;
@@ -1524,15 +1604,15 @@ body.on-court .toast-banner {
     height: 48px;
     font-size: 14px;
   }
-  .touch-btn.drift-btn {
-    width: 52px;
-    height: 52px;
+  .gas-btn {
+    width: 56px;
+    height: 56px;
     font-size: 12.5px;
   }
-  .touch-btn.boost-btn {
-    width: 62px;
-    height: 62px;
-    font-size: 13.5px;
+  .brake-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 11px;
   }
   body.on-court .toast-banner {
     top: calc(41px + env(safe-area-inset-top));
@@ -2056,9 +2136,9 @@ body.gps-on .blueline-hud {
     padding: 0 15px;
     font-size: 13.5px;
   }
-  /* Above the thumbs, clear of the joystick and the buttons */
+  /* Above the thumbs, clear of the steering and the pedals */
   .autopilot {
-    bottom: max(166px, calc(env(safe-area-inset-bottom) + 158px));
+    bottom: max(148px, calc(env(safe-area-inset-bottom) + 140px));
   }
   body.gps-on .toast-banner {
     top: max(272px, calc(env(safe-area-inset-top) + 262px));

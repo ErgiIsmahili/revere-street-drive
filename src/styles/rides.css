@@ -150,6 +150,10 @@
 /* On phones it shares a row with the Autopilot button (src/style.css), which leaves the car and the road in view */
 @media (max-width: 860px) and (min-height: 521px), (pointer: coarse) and (min-height: 521px), (max-height: 520px) and (min-width: 640px) {
   .on-ride .hud-cards {
+    bottom: max(148px, calc(env(safe-area-inset-bottom) + 140px));
+  }
+  /* Above the joystick */
+  .on-ride.on-foot .hud-cards {
     bottom: max(166px, calc(env(safe-area-inset-bottom) + 158px));
   }
   .on-ride .autopilot {
@@ -172,9 +176,10 @@
     display: none;
   }
 }
-/* Sideways: between the phone button and the buttons on the right */
+/* Sideways: between the phone button and the pedals */
 @media (max-height: 520px) and (min-width: 640px) {
-  .on-ride .hud-cards {
+  .on-ride .hud-cards,
+  .on-ride.on-foot .hud-cards {
     bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
     left: calc(50% + 20px);
     width: min(380px, calc(100vw - 330px));

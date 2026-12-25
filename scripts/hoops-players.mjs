@@ -21,7 +21,7 @@ buildSync({
       export * from './src/game/hoopsMatch';
       export * from './src/game/rebound';
       export { HeldButtons } from './src/game/heldButtons';
-      export { drivesWith, pressesOf } from './src/game/joystick';
+      export { pressesOf } from './src/game/joystick';
       export { botSkill } from './src/game/hoopsBot';
       export { PlayerOnFoot } from './src/game/playerOnFoot';
       export { Friend } from './src/net/friend';

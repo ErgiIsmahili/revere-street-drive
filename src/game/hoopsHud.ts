@@ -101,7 +101,7 @@ export class HoopsHud {
   ) {
     root.append(h('div', { class: 'hoops-top' }, this.game, this.meters), this.line, this.big);
     const { special, turbo, shoot, pass } = this.keys;
-    document.querySelector('.touch-right-col')!.prepend(h('div', { class: 'hoops-keys' }, pass, special), h('div', { class: 'hoops-keys' }, turbo, shoot));
+    document.querySelector('.touch-walking .touch-right-col')!.prepend(h('div', { class: 'hoops-keys' }, pass, special), h('div', { class: 'hoops-keys' }, turbo, shoot));
   }
 
   /** When a button here last went down or up (ms, as performance.now()). */

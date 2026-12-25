@@ -61,7 +61,7 @@
     transform: translateX(-50%);
   }
   .hud-cards {
-    bottom: calc(218px + env(safe-area-inset-bottom));
+    bottom: calc(200px + env(safe-area-inset-bottom));
   }
 }
 /* Sideways: below the speed */
