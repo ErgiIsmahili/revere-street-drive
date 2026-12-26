@@ -65,6 +65,8 @@ export function registerSportsTerracePads(): void {
   }
   // McMackin Field lay in a hollow until the city raised it by eight feet of stone and gravel for the new field
   registerLevelTerracePad(-981.5, 1556.5, 64, 64, (20 * Math.PI) / 180, 5, 3.5);
+  // The promenade beside Eliot Circle is level right up to its wall (USGS height map); the coarse ground slopes off early
+  registerLevelTerracePad(486, 1886, 58, 28, (50 * Math.PI) / 180, 12, 3.76);
 }
 
 /**

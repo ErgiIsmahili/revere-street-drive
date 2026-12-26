@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { getSegmentSidewalkWidths, getStreetRecord, isOceanCoordinate, REVERE_CITY, RoadData, SIDEWALK_HEIGHT } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { circleRise } from '../data/eliotCircle';
 import { buildChunkedBufferMeshes, GeomBuffersLike, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { isPavedYard } from './revereHouses';
@@ -102,6 +103,8 @@ export function extraWalk(x: number, z: number, roadGrid: RoadClearanceGrid): nu
 
 /** Ground height for walking on or beside a street, or null away from streets. */
 export function groundRise(x: number, z: number, roadGrid: RoadClearanceGrid): number | null {
+  const circle = circleRise(x, z);
+  if (circle !== null) return circle;
   const near = roadGrid.nearestRoad(x, z);
   if (!near || near.clear > 5) return null;
   const road = REVERE_CITY.roads[near.road];

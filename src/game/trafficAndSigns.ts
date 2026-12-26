@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { onEliotCircle } from '../data/eliotCircle';
 import {
   REVERE_CITY,
   getEffectiveRoadWidth,
@@ -1392,7 +1393,8 @@ export function buildRevereTrafficAndSigns(
         const laneShift = leg.oneWay ? 0 : leg.halfW * 0.5;
         const mx = node.x + leg.dirX * setback + rx * laneShift;
         const mz = node.z + leg.dirZ * setback + rz * laneShift;
-        if (roadGrid.minOtherRoadClearance(mx, mz, leg.roadIdx) > 0.2) {
+        // Eliot Circle has crosswalks there and no yield lines
+        if (roadGrid.minOtherRoadClearance(mx, mz, leg.roadIdx) > 0.2 && !onEliotCircle(node.x, node.z)) {
           const [u0, v0, u1, v1] = markingUV(MK_YIELD_TEETH);
           const barW = leg.oneWay ? Math.min(leg.halfW * 1.75, 7.6) : leg.halfW * 0.88;
           // dir = (-leg.dirX, -leg.dirZ) points INTO the rotary so triangle bases face rotary & tips face driver!
