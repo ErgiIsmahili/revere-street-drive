@@ -17,8 +17,9 @@ credit card, and you never have to look at any code.
 
    [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ErgiIsmahili/revere-street-drive/tree/main/server/cloudflare)
 
-2. **Make a Cloudflare account** (Sign up). It is free. Cloudflare sends you an email: open it and confirm your
-   address. If you end up on some other page after that, come back here and press the button again.
+2. **Make a Cloudflare account.** It is free. Press **Sign up**, then **GitHub**, and you need no new password. With an
+   email address instead, Cloudflare sends you an email: open it and confirm. If you end up on some other page after that,
+   come back here and press the button again.
 3. The page **Set up your application** opens. Under **Git account**, connect GitHub. GitHub asks whether Cloudflare
    may use your account: press **Install & Authorize**. Cloudflare needs this because it keeps a small copy of the
    server in your GitHub, called `revere-rooms`.
