@@ -216,16 +216,16 @@ const ALL_GREEN = { surfaceColor: '#5b8573', apronColor: '#4a7560' };
 // Exact ITF regulation doubles tennis court dimensions: 23.77m × 10.97m. The paving of two that lie side by side meets
 export const REVERE_TENNIS_COURTS: TennisCourtDef[] = [
   // Gibson Park's 4 real waterfront tennis courts
-  { id: 'gibson-tennis-1', name: 'Gibson Park Tennis · Court 1', neighborhood: 'Point of Pines · Gibson Park', x: 2103.3, z: -2405.6, length: 23.77, width: 10.97, angle: (88.1 * Math.PI) / 180, slabWidth: 14.72, ...RED_AND_GREEN },
-  { id: 'gibson-tennis-2', name: 'Gibson Park Tennis · Court 2', neighborhood: 'Point of Pines · Gibson Park', x: 2118.0, z: -2406.1, length: 23.77, width: 10.97, angle: (87.8 * Math.PI) / 180, slabWidth: 14.72, ...RED_AND_GREEN },
-  { id: 'gibson-tennis-3', name: 'Gibson Park Tennis · Court 3', neighborhood: 'Point of Pines · Gibson Park', x: 2114.5, z: -2359.2, length: 23.77, width: 10.97, angle: (91.9 * Math.PI) / 180, slabWidth: 18.24, ...RED_AND_GREEN },
-  { id: 'gibson-tennis-4', name: 'Gibson Park Tennis · Court 4', neighborhood: 'Point of Pines · Gibson Park', x: 2132.7, z: -2358.4, length: 23.77, width: 10.97, angle: (92.2 * Math.PI) / 180, slabWidth: 18.24, ...RED_AND_GREEN },
+  { id: 'gibson-tennis-1', name: 'Gibson Park Tennis · Court 1', neighborhood: 'Point of Pines · Gibson Park', x: 2103.3, z: -2405.6, length: 23.77, width: 10.97, angle: (88.1 * Math.PI) / 180, slabWidth: 14.84, ...RED_AND_GREEN },
+  { id: 'gibson-tennis-2', name: 'Gibson Park Tennis · Court 2', neighborhood: 'Point of Pines · Gibson Park', x: 2118.0, z: -2406.1, length: 23.77, width: 10.97, angle: (87.8 * Math.PI) / 180, slabWidth: 14.84, ...RED_AND_GREEN },
+  { id: 'gibson-tennis-3', name: 'Gibson Park Tennis · Court 3', neighborhood: 'Point of Pines · Gibson Park', x: 2114.5, z: -2359.2, length: 23.77, width: 10.97, angle: (91.9 * Math.PI) / 180, slabWidth: 18.34, ...RED_AND_GREEN },
+  { id: 'gibson-tennis-4', name: 'Gibson Park Tennis · Court 4', neighborhood: 'Point of Pines · Gibson Park', x: 2132.7, z: -2358.4, length: 23.77, width: 10.97, angle: (92.2 * Math.PI) / 180, slabWidth: 18.34, ...RED_AND_GREEN },
   // Hill Park's 2 real lighted tennis courts right beside the basketball courts (14.6m center spacing)
   { id: 'hill-park-tennis-1', name: 'Hill Park Tennis · North', neighborhood: 'Harry Della Russo · Hill Park', x: -1664.0, z: 828.9, length: 23.77, width: 10.97, angle: (20.8 * Math.PI) / 180, slabLength: 31.6, slabWidth: 14.62, ...BLUE_AND_GREEN },
   { id: 'hill-park-tennis-2', name: 'Hill Park Tennis · South', neighborhood: 'Harry Della Russo · Hill Park', x: -1668.8, z: 842.7, length: 23.77, width: 10.97, angle: (20.8 * Math.PI) / 180, slabLength: 31.6, slabWidth: 14.62, ...BLUE_AND_GREEN },
   // North Revere's 2 tennis courts
-  { id: 'north-revere-tennis-1', name: 'North Revere Tennis · West', neighborhood: 'North Revere · Curtis Park', x: -2169.6, z: -2323.5, length: 23.77, width: 10.97, angle: (127.2 * Math.PI) / 180, slabWidth: 14.68, ...ALL_GREEN },
-  { id: 'north-revere-tennis-2', name: 'North Revere Tennis · East', neighborhood: 'North Revere · Curtis Park', x: -2157.8, z: -2314.8, length: 23.77, width: 10.97, angle: (127.0 * Math.PI) / 180, slabWidth: 14.68, ...ALL_GREEN },
+  { id: 'north-revere-tennis-1', name: 'North Revere Tennis · West', neighborhood: 'North Revere · Curtis Park', x: -2169.6, z: -2323.5, length: 23.77, width: 10.97, angle: (127.2 * Math.PI) / 180, slabWidth: 14.74, ...ALL_GREEN },
+  { id: 'north-revere-tennis-2', name: 'North Revere Tennis · East', neighborhood: 'North Revere · Curtis Park', x: -2157.8, z: -2314.8, length: 23.77, width: 10.97, angle: (127.0 * Math.PI) / 180, slabWidth: 14.74, ...ALL_GREEN },
 ];
 
 type Pt = [number, number];
