@@ -1849,6 +1849,8 @@ export type RoadMarkingStyle =
   | 'beach1'
   | 'beach2'
   | 'broadway'
+  | 'park1'
+  | 'park1s'
   | 'major3_21'
   | 'major3_12'
   | 'major4'
@@ -2099,6 +2101,12 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
       // Broadway: only the middle is marked along its whole length; streetPaint.ts adds the bus lane
       drawWeatheredStripe(S / 2 - 8.6, 4.8, YELLOW_LINE);
       drawWeatheredStripe(S / 2 + 3.8, 4.8, YELLOW_LINE);
+    } else if (style === 'park1' || style === 'park1s') {
+      // Revere Street and Beach Street: cars park along the right side only, and the double line is in the middle of the
+      // rest. On Revere Street a white line runs along the other curb
+      drawWeatheredStripe(S * 0.393 - 9, 5.2, YELLOW_LINE);
+      drawWeatheredStripe(S * 0.393 + 3.8, 5.2, YELLOW_LINE);
+      if (style === 'park1s') drawWeatheredStripe(S * 0.1226 - 2.6, 5.2, WHITE_LINE);
     } else if (style === 'major3_21') {
       // 3-lane two-way arterial: 1 backward lane on left (u=0..0.35), 2 forward lanes on right (u=0.35..1)
       drawWeatheredStripe(14, 5.8, WHITE_LINE);

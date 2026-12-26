@@ -1,4 +1,4 @@
-import { RoadData, getRoadLaneSpec } from '../data/revereCity';
+import { RoadData, besideLanes, getRoadLaneSpec } from '../data/revereCity';
 
 /**
  * "Easy" driving model: real momentum with a forgiving tire-grip limit, and a road guide that follows the
@@ -74,9 +74,12 @@ interface GuideRoad {
   highway: boolean;
   /** Lane centers for travel along the point order; mirrored for the other way. + = right. */
   lanes: number[];
-  /** Furthest a car center may sit from the middle and stay clear of the curb and parked cars. */
-  maxOff: number;
+  /** Furthest a car center may sit from the middle and stay clear of the curb and parked cars, left and right along the points. */
+  maxOff: [number, number];
 }
+
+/** The same to the left (-1) or right (1) of somebody who drives along the points or against them. */
+const mostTo = (r: GuideRoad, dir: number, side: number): number => r.maxOff[side * dir > 0 ? 1 : 0];
 
 interface NodeLink {
   road: number;
@@ -114,14 +117,14 @@ function laneCenters(road: RoadData): number[] {
   const s = getRoadLaneSpec(road);
   const w = s.effW;
   if (s.oneWay) {
-    if (s.lanes === 1) return [0];
-    if (s.hasCurbParking) return [-s.parkedLane, s.parkedLane];
+    if (s.lanes === 1) return [s.shift];
+    if (s.hasCurbParking) return [s.shift - s.parkedLane, s.shift + s.parkedLane];
     if (s.lanes === 2) return [-0.23 * w, 0.23 * w];
     if (s.lanes === 3) return [-0.32 * w, 0, 0.32 * w];
     return [-0.37 * w, -0.125 * w, 0.125 * w, 0.37 * w];
   }
   const right = s.hasCurbParking ? [s.parkedLane] : s.lanes >= 4 ? [0.13 * w, 0.35 * w] : [Math.min(2.4, w * 0.23)];
-  return [...right.map((v) => -v), ...right];
+  return [...right.map((v) => s.shift - v), ...right.map((v) => s.shift + v)];
 }
 
 /** Knows every street: which one you are on, where it goes next, and how sharply it bends. */
@@ -143,7 +146,7 @@ export class RoadGuide {
   private rawZ = new Float64Array(MAX_SAMPLES);
   private px = new Float64Array(MAX_SAMPLES);
   private pz = new Float64Array(MAX_SAMPLES);
-  private room = new Float64Array(MAX_SAMPLES); // usable half-width of the street at each sample
+  private room = [new Float64Array(MAX_SAMPLES), new Float64Array(MAX_SAMPLES)]; // how far left and right one can keep at each sample
   private count = 0;
   /** The street runs out (dead end or T junction) within view. */
   private ends = false;
@@ -158,7 +161,9 @@ export class RoadGuide {
     roads.forEach((r, i) => {
       const spec = getRoadLaneSpec(r);
       const halfW = spec.effW / 2;
-      const parked = spec.hasCurbParking ? 2.3 : 0;
+      const beside = besideLanes(r);
+      const oneSide = beside[0] !== beside[1];
+      const most = (k: 0 | 1): number => Math.max(0.3, halfW - CAR_HALF_WIDTH - 0.35 - (spec.hasCurbParking && (!oneSide || beside[k] > 0) ? 2.3 : 0));
       this.roads.push({
         pts: r.p,
         name: (r.n ?? '').trim(),
@@ -166,7 +171,7 @@ export class RoadGuide {
         halfW,
         highway: spec.oneWay && r.t === 0,
         lanes: laneCenters(r),
-        maxOff: Math.max(0.3, halfW - CAR_HALF_WIDTH - 0.35 - parked),
+        maxOff: [most(0), most(1)],
       });
       for (let s = 0; s < r.p.length - 1; s++) {
         const [ax, az] = r.p[s];
@@ -393,7 +398,11 @@ export class RoadGuide {
     const want = Math.min(MAX_SAMPLES, Math.ceil(length / SAMPLE_STEP) + 3);
     this.rawX[0] = mx;
     this.rawZ[0] = mz;
-    this.room[0] = r.maxOff;
+    const keep = (k: number): void => {
+      this.room[0][k] = mostTo(r, dir, -1);
+      this.room[1][k] = mostTo(r, dir, 1);
+    };
+    keep(0);
     let n = 1;
     let need = SAMPLE_STEP;
     let hops = 0;
@@ -403,7 +412,7 @@ export class RoadGuide {
         at += need;
         this.rawX[n] = a[0] + (ex / len) * at;
         this.rawZ[n] = a[1] + (ez / len) * at;
-        this.room[n] = r.maxOff;
+        keep(n);
         n++;
         need = SAMPLE_STEP;
         continue;
@@ -441,7 +450,7 @@ export class RoadGuide {
         const pz = n === 1 ? mz : this.rawZ[n - 1];
         this.rawX[n] = px + ux * SAMPLE_STEP;
         this.rawZ[n] = pz + uz * SAMPLE_STEP;
-        this.room[n] = r.maxOff;
+        keep(n);
       }
     }
     this.count = n;
@@ -463,9 +472,10 @@ export class RoadGuide {
   private nearestLane(off: number, rightSideOnly: boolean): number {
     const r = this.roads[this.roadIdx];
     let best = Infinity;
-    let lane = clamp(off, -r.maxOff, r.maxOff);
+    const [left, right] = [-mostTo(r, this.dir, -1), mostTo(r, this.dir, 1)];
+    let lane = clamp(off, left, right);
     for (const raw of r.lanes) {
-      const c = clamp(raw * this.dir, -r.maxOff, r.maxOff);
+      const c = clamp(raw * this.dir, left, right);
       if (rightSideOnly && !r.oneWay && c < 0) continue;
       const d = Math.abs(c - off);
       if (d < best) {
@@ -482,7 +492,7 @@ export class RoadGuide {
     let best = Infinity;
     let lane = this.targetOff;
     for (const raw of r.lanes) {
-      const c = clamp(raw * this.dir, -r.maxOff, r.maxOff);
+      const c = clamp(raw * this.dir, -mostTo(r, this.dir, -1), mostTo(r, this.dir, 1));
       const d = (c - this.targetOff) * side;
       if (d > 0.8 && d < best) {
         best = d;
@@ -633,7 +643,7 @@ export class RoadGuide {
             this.turn = found;
             this.quick = true;
             // Move over to that side at once, so the car answers the wheel well before the corner
-            this.targetOff = side * this.roads[this.roadIdx].maxOff;
+            this.targetOff = side * mostTo(this.roads[this.roadIdx], this.dir, side);
             if (gone < 1) this.enterTurn(); // already at the corner: go for the new street right away
             return true;
           }
@@ -779,8 +789,8 @@ export class RoadGuide {
     // Glide across to the lane rather than snapping to it
     const maxShift = (1.1 + ahead * 0.085) * (edgeSide !== 0 ? 1.9 : 1);
     // Tuck in early when the street narrows ahead
-    const room = Math.min(this.room[k], this.room[k + 1], this.room[Math.min(this.count - 1, k + 3)]);
-    const lane = edgeSide !== 0 ? edgeSide * room : clamp(this.targetOff, -room, room);
+    const [left, right] = this.room.map((room) => Math.min(room[k], room[k + 1], room[Math.min(this.count - 1, k + 3)]));
+    const lane = edgeSide !== 0 ? edgeSide * (edgeSide < 0 ? left : right) : clamp(this.targetOff, -left, right);
     const off = this.offset + clamp(lane - this.offset, -maxShift, maxShift);
     const gx = cx + (-tz / tl) * off - x;
     const gz = cz + (tx / tl) * off - z;

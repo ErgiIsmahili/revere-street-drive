@@ -1,9 +1,9 @@
-import { RoadData, getRoadLaneSpec } from '../data/revereCity';
+import { RoadData, besideLanes, getRoadLaneSpec } from '../data/revereCity';
 import type { EasyState } from './easyDriving';
 import type { GpsGuide } from './gpsGuide';
 import { Passing, Seen, Street } from './passing';
 import { LOT, headingOf, wrapAngle } from './streetNetwork';
-import { carSize, guideLane, trafficLane } from './trafficStreets';
+import { carSize, guideLane, trafficLane, wayAlong } from './trafficStreets';
 
 /**
  * Autopilot: drives the car along the GPS line to the place. It keeps to its lane, slows for bends, waits at red
@@ -570,16 +570,8 @@ export class Autopilot {
     const spec = getRoadLaneSpec(road);
     // Which way are we going on it?
     const [ux, uz] = [x[at + 1] - x[at], z[at + 1] - z[at]];
-    let dir: 1 | -1 = 1;
-    let least = Infinity;
-    for (let i = 1; i < road.p.length; i++) {
-      const [a, b] = [road.p[i - 1], road.p[i]];
-      const [ex, ez] = [b[0] - a[0], b[1] - a[1]];
-      const t = Math.max(0, Math.min(1, ((car.x - a[0]) * ex + (car.z - a[1]) * ez) / Math.max(1e-6, ex * ex + ez * ez)));
-      const d = Math.hypot(car.x - a[0] - ex * t, car.z - a[1] - ez * t);
-      if (d < least) [least, dir] = [d, ex * ux + ez * uz < 0 ? -1 : 1];
-    }
-    const line = guideLane(road);
+    const dir = wayAlong(road, car.x, car.z, ux, uz);
+    const line = guideLane(road, dir);
     const count = road.t === 2 ? 1 : spec.oneWay ? Math.min(4, spec.lanes) : Math.min(2, dir === 1 ? spec.forwardLanes : spec.backwardLanes);
     if (count > 1) for (let i = 0; i < count; i++) street.lanes.push(trafficLane(road, dir, i) - line);
     let own = 0;
@@ -618,7 +610,9 @@ export class Autopilot {
     }
     street.oncoming = clear;
     // Cars park along the other curb too
-    street.mostLeft = -spec.effW / 2 + (spec.hasCurbParking ? 2.2 : 0.3) + 1.15 - line;
+    const beside = besideLanes(road);
+    const parked = beside[0] + beside[1] > 0 ? Math.min(2.2, beside[dir === 1 ? 0 : 1]) : spec.hasCurbParking ? 2.2 : 0;
+    street.mostLeft = -spec.effW / 2 + Math.max(0.3, parked) + 1.15 - line;
   }
 
   /** Meters from the front bumper to a car, along the bend the car is in. Infinity if it is not in the way. */

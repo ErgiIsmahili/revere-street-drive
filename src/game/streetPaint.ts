@@ -1,7 +1,8 @@
-/** White and red paint on the two streets that were measured on the state's 2025 aerial photo. */
+/** White and red paint on the streets that were measured on the state's 2025 aerial photo. */
 import * as THREE from 'three';
 import { BROADWAY_HALF, broadwayCrossings, busLane, keepClear } from '../data/broadway';
 import type { Pt, Spot } from '../data/measuredLine';
+import { asphaltAt, streetBoxes, streetCrossings } from '../data/measuredStreets';
 
 /** Lays one flat piece by its four corners, in order around it. */
 export type Lay = (corners: Pt[], uv?: Pt[]) => void;
@@ -23,6 +24,21 @@ export function ladder(lay: Lay, west: Pt, east: Pt, u: Pt): void {
     const [t, h] = [(i + 0.5) / bars, 0.22 / long];
     lay([at(t - h, -1.3), at(t + h, -1.3), at(t + h, 1.3), at(t - h, 1.3)]);
   }
+}
+
+/** The simpler kind of crosswalk: only the two lines across. */
+export function twoLines(lay: Lay, a: Pt, b: Pt, u: Pt): void {
+  for (const along of [-1.35, 1.35]) stripe(lay, [a[0] + u[0] * along, a[1] + u[1] * along], [b[0] + u[0] * along, b[1] + u[1] * along], 0.26);
+}
+
+/** Crosswalks and boxes to keep clear on Revere Street, Beach Street and Shirley Avenue. `layAt` lays at a height. */
+export function paintStreets(layAt: (height: (x: number, z: number) => number) => Lay, ground: (x: number, z: number) => number): void {
+  for (const c of streetCrossings()) (c.plain ? twoLines : ladder)(layAt(asphaltAt(c, ground)), c.north, c.south, c.u);
+  for (const box of streetBoxes()) keepClearBox(layAt(ground), box);
+}
+
+function keepClearBox(lay: Lay, corners: Pt[]): void {
+  for (const [a, b] of [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2], [1, 3]]) stripe(lay, corners[a], corners[b], 0.2);
 }
 
 /** Outer edge of the driving lane beside the bus lane, and the width of the line there. */
@@ -55,8 +71,7 @@ export function paintBroadway(white: Lay, red: Lay, words: Lay): void {
   for (const line of lane.dotted) for (const s of line) white([off(s, -LANE - LINE, -0.3), off(s, -LANE, -0.3), off(s, -LANE, 0.3), off(s, -LANE - LINE, 0.3)]);
   for (const { south, north } of keepClear()) {
     const edge = BROADWAY_HALF - 0.5;
-    const corners = [off(south, -edge), off(south, edge), off(north, edge), off(north, -edge)];
-    for (const [a, b] of [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2], [1, 3]]) stripe(white, corners[a], corners[b], 0.2);
+    keepClearBox(white, [off(south, -edge), off(south, edge), off(north, edge), off(north, -edge)]);
   }
 }
 
