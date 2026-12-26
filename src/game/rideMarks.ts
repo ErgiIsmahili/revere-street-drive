@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { getTerrainHeight } from '../data/elevation';
 import { getRoadLaneSpec, REVERE_CITY } from '../data/revereCity';
 import { lanePast, type Curb } from './curbs';
-import { guideLane } from './trafficStreets';
+import { guideLane, wayAlong } from './trafficStreets';
 
 /** A lantern, for the man who made the first midnight ride. On a 24 x 24 grid. */
 export const LANTERN = 'M10.2 5.400V4.200a1.800 1.800 0 0 1 3.600 0v1.200M6.600 9.200l3-3.800h4.800l3 3.800zM8 9.200l.6 9.200h6.800l.6-9.200M6.400 21.400h11.200l-.9-3H7.300zM12 11.400v3.800';
@@ -96,7 +96,7 @@ export class RideMark {
     const lane = lanePast(curb, heading);
     const [fx, fz] = [Math.sin(lane), -Math.cos(lane)];
     // The lane is drawn where the GPS line runs. On one-way streets that is to the right of the middle, or on it
-    const right = getRoadLaneSpec(road).oneWay && Math.cos(lane - curb.heading) < 0 ? -guideLane(road) : guideLane(road);
+    const right = getRoadLaneSpec(road).oneWay && Math.cos(lane - curb.heading) < 0 ? -guideLane(road) : guideLane(road, wayAlong(road, curb.x, curb.z, fx, fz));
     const { position, uv } = this.box.geometry.attributes;
     for (let i = 0; i < position.count; i++) {
       const side = right + (uv.getX(i) - 0.5) * BOX.wide;

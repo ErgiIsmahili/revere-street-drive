@@ -158,7 +158,7 @@ export const ROAD_LOOK = /* glsl */ `
     float near = 1.0 - smoothstep(18.0, 70.0, length(vViewPosition));
     vec3 sharp = diffuseColor.rgb;
     // Plain asphalt between the lines: the darker of two spots, since a lane line can cross either one
-    vec3 soft = diffuse * min(textureLod(map, vec2(0.15, vMapUv.y), 5.0).rgb, textureLod(map, vec2(0.37, vMapUv.y), 5.0).rgb);
+    vec3 soft = diffuse * min(textureLod(map, vec2(uPlain.x, vMapUv.y), 5.0).rgb, textureLod(map, vec2(uPlain.y, vMapUv.y), 5.0).rgb);
     float light = dot(sharp, vec3(0.299, 0.587, 0.114)) - dot(soft, vec3(0.299, 0.587, 0.114));
     float paint = smoothstep(0.10, 0.22, light);
     // Fresh asphalt hides the photo's cracks; older asphalt shows them

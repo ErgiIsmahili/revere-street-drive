@@ -35,6 +35,7 @@ export interface RoadData {
   ln?: number; // real OSM travel lane count (audited against OpenStreetMap)
   lf?: number; // asymmetric forward lanes along p[] direction (e.g. 2+1 arterials)
   lb?: number; // asymmetric backward lanes opposite p[] direction
+  pk?: [number, number]; // measured on the aerial photo: parking lanes left and right of the driving lanes along p[] (m)
   p: [number, number][];
 }
 
@@ -259,8 +260,10 @@ export interface RoadLaneSpec {
   forwardLanes: number;
   backwardLanes: number;
   hasCurbParking: boolean;
-  /** From the middle of the street to the middle of the driving lanes, on streets with marked parking lanes. */
+  /** From the middle of all driving lanes to the middle of the one on either side, on streets with parking lanes. */
   parkedLane: number;
+  /** How far the middle of the driving lanes lies to the right of the middle of the street, along its points. */
+  shift: number;
   effW: number;
 }
 
@@ -269,8 +272,12 @@ export const isBeachBoulevard = (road: RoadData): boolean => road.n === 'Revere 
 export const PARKING_LANE = 2.6;
 /** Broadway inside Revere: 13.7 m wide on the same photo, two lanes of 3.5 m and what is left beside them for parking and the bus lane. */
 export const isMeasuredBroadway = (road: RoadData): boolean => road.n === 'Broadway' && !road.ow && road.w === 13.7;
-/** What lies between the driving lanes and the curb on the two streets measured on the photo, 0 elsewhere. */
-export const roadsideLane = (road: RoadData): number => (isBeachBoulevard(road) ? PARKING_LANE : isMeasuredBroadway(road) && road.ln === 2 ? 3.35 : 0);
+/** Whether width, parking and crosswalks of a street were measured on the photo. Streets other than those two have `pk`. */
+export const isMeasuredStreet = (road: RoadData): boolean => road.pk !== undefined || isBeachBoulevard(road) || isMeasuredBroadway(road);
+const NONE: readonly [number, number] = [0, 0];
+/** What lies between the driving lanes and the curb on those streets, left and right along the points of the road (m). */
+export const besideLanes = (road: RoadData): readonly [number, number] =>
+  road.pk ?? (isBeachBoulevard(road) ? [PARKING_LANE, PARKING_LANE] : isMeasuredBroadway(road) && road.ln === 2 ? [3.35, 3.35] : NONE);
 
 /**
  * Single source of truth for real-world lane count & configuration on every Revere road,
@@ -302,12 +309,11 @@ export function getRoadLaneSpec(road: RoadData): RoadLaneSpec {
   }
 
   // Wide 2-lane two-way streets (e.g., Broadway, Revere Beach Blvd) have dedicated curb parking shoulders
-  const beach = isBeachBoulevard(road);
-  const hasCurbParking = (!oneWay || beach) && lanes === 2 && effW >= 11.8;
-  const beside = roadsideLane(road);
-  const parkedLane = beside > 0 ? (effW / 2 - beside) / 2 : effW * 0.175;
+  const [left, right] = besideLanes(road);
+  const hasCurbParking = left + right > 0 || (!oneWay && lanes === 2 && effW >= 11.8);
+  const parkedLane = left + right > 0 ? (effW - left - right) / 4 : effW * 0.175;
 
-  return { lanes, oneWay, forwardLanes, backwardLanes, hasCurbParking, parkedLane, effW };
+  return { lanes, oneWay, forwardLanes, backwardLanes, hasCurbParking, parkedLane, shift: (left - right) / 2, effW };
 }
 
 /** Raised top elevation (meters) of Revere concrete sidewalks & Chelmsford granite curbing (~13-16cm above road asphalt). */

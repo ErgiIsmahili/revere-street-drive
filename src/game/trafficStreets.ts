@@ -10,15 +10,15 @@ export function trafficLane(road: RoadData, dir: 1 | -1, slot: number): number {
   const spec = getRoadLaneSpec(road);
   const w = spec.effW;
   if (spec.oneWay) {
-    if (spec.lanes === 1) return 0;
-    if (spec.hasCurbParking) return slot % 2 === 0 ? -spec.parkedLane : spec.parkedLane;
+    if (spec.lanes === 1) return spec.shift;
+    if (spec.hasCurbParking) return spec.shift + (slot % 2 === 0 ? -spec.parkedLane : spec.parkedLane);
     if (spec.lanes === 2) return (slot % 2 === 0 ? -0.23 : 0.23) * w;
     if (spec.lanes === 3) return [-0.31, 0, 0.31][slot % 3] * w;
     return [-0.35, -0.12, 0.12, 0.35][slot % 4] * w;
   }
   const mine = dir === 1 ? spec.forwardLanes : spec.backwardLanes;
   // Stay cleanly inside the 2 center travel lanes (clear of curb-parked cars on Broadway & Revere Beach Blvd!)
-  if (spec.hasCurbParking) return spec.parkedLane;
+  if (spec.hasCurbParking) return spec.parkedLane + spec.shift * dir;
   // 2-lane side spans from 0.15*w (centerline) to 0.5*w (curb) -> lanes at 0.01*w and 0.33*w
   if (spec.lanes === 3) return mine === 1 ? w * 0.32 : (slot % 2 === 0 ? 0.02 : 0.33) * w;
   if (mine >= 2) return (slot % 2 === 0 ? 0.13 : 0.35) * w;
@@ -31,15 +31,29 @@ const HALF_CAR = 0.95;
 /** Side streets at least this wide have cars parked along them (m). */
 const PARKING_FROM = 7.8;
 
-/** The lane the GPS line is drawn in, and the autopilot keeps to. */
-export function guideLane(road: RoadData): number {
+/** Whether somebody at x, z who drives the way of ux, uz follows the points of a road (1) or goes against them (-1). */
+export function wayAlong(road: RoadData, x: number, z: number, ux: number, uz: number): 1 | -1 {
+  let dir: 1 | -1 = 1;
+  let least = Infinity;
+  for (let i = 1; i < road.p.length; i++) {
+    const [a, b] = [road.p[i - 1], road.p[i]];
+    const [ex, ez] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / Math.max(1e-6, ex * ex + ez * ez)));
+    const d = Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t);
+    if (d < least) [least, dir] = [d, ex * ux + ez * uz < 0 ? -1 : 1];
+  }
+  return dir;
+}
+
+/** The lane the GPS line is drawn in, and the autopilot keeps to. `dir` matters where cars park along one side only. */
+export function guideLane(road: RoadData, dir: 1 | -1 = 1): number {
   const spec = getRoadLaneSpec(road);
   // On side streets cars park at the curb with no lane of their own, so keep nearer to the middle to clear them
   if (road.t === 2 && spec.effW >= PARKING_FROM && !spec.oneWay && !spec.hasCurbParking && spec.lanes < 3) {
-    return Math.min(trafficLane(road, 1, 1), Math.max(0.7, spec.effW / 2 - PARKED - HALF_CAR * 2 - 0.2));
+    return Math.min(trafficLane(road, dir, 1), Math.max(0.7, spec.effW / 2 - PARKED - HALF_CAR * 2 - 0.2));
   }
   // The right lane of two, the middle of three; on a big two-way road the lane next to the middle line
-  return trafficLane(road, 1, spec.oneWay ? (spec.lanes >= 4 ? 2 : 1) : spec.lanes >= 4 ? 0 : 1);
+  return trafficLane(road, dir, spec.oneWay ? (spec.lanes >= 4 ? 2 : 1) : spec.lanes >= 4 ? 0 : 1);
 }
 
 /** Half the length and width of a traffic car (m), by the radius it is kept with: car, delivery truck, bus. */

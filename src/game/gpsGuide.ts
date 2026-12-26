@@ -1,8 +1,8 @@
-import type { RoadData } from '../data/revereCity';
+import { getRoadLaneSpec, type RoadData } from '../data/revereCity';
 import type { WantedTurn } from './easyDriving';
 import type { LotPaths, LotWay } from './lotPaths';
 import { LOT, StreetNetwork, StreetRoute, StreetSpot, headingOf, wrapAngle } from './streetNetwork';
-import { guideLane } from './trafficStreets';
+import { guideLane, wayAlong } from './trafficStreets';
 
 /**
  * GPS guidance: the way to a place, how far along it the car is, what the next turn is, and when to look for
@@ -476,15 +476,23 @@ export class GpsGuide {
     if (n < 3) return 0;
     const off = new Float32Array(n);
     const inLot = new Uint8Array(n);
-    const lane = (road: number) => (this.roads[road] ? guideLane(this.roads[road]) : 0);
+    const lane = (i: number): number => {
+      const road = this.roads[this.route!.roads[i]];
+      if (!road) return 0;
+      const [a, b] = [this.route!.points[i], this.route!.points[i + 1]];
+      // Where cars park along one side only, it depends on which way we go
+      return guideLane(road, getRoadLaneSpec(road).shift && !road.ow ? wayAlong(road, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, b[0] - a[0], b[1] - a[1]) : 1);
+    };
     let hint = this.step;
+    let was = -1;
     for (let i = 0; i < n; i++) {
       out.s[i] = from + i * spacing;
       const p = this.spotAt(out.s[i], hint);
       hint = p.i;
       out.x[i] = p.x;
       out.z[i] = p.z;
-      off[i] = lane(this.route.roads[p.i]);
+      off[i] = i > 0 && p.i === was ? off[i - 1] : lane(p.i);
+      was = p.i;
       inLot[i] = this.route.roads[p.i] === LOT ? 1 : 0;
     }
     const smooth = (v: Float32Array, times: number) => {

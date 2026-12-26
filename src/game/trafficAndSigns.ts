@@ -3,9 +3,10 @@ import { onEliotCircle } from '../data/eliotCircle';
 import {
   REVERE_CITY,
   getEffectiveRoadWidth,
+  getRoadLaneSpec,
   getRoadSidewalkSpec,
   isMeasuredBroadway,
-  roadsideLane,
+  besideLanes,
   getSegmentSidewalkWidths,
   latLngToWorld,
 } from '../data/revereCity';
@@ -970,6 +971,8 @@ interface JunctionLeg {
   halfW: number;
   /** Half of what the driving lanes take up: less than `halfW` where parking has a lane of its own. */
   drive: number;
+  /** How far the middle of the driving lanes lies to the right of the middle of the street, for who comes to the corner. */
+  mid: number;
   /** What stop lines and signs on the streets across keep clear of. The traffic plan has its stops there. */
   cross: number;
   roadY: number;
@@ -1014,7 +1017,9 @@ export function buildRevereTrafficAndSigns(
     }
     const effW = getEffectiveRoadWidth(road);
     const halfW = effW * 0.5;
-    const drive = halfW - roadsideLane(road);
+    const beside = besideLanes(road);
+    const drive = halfW - (beside[0] + beside[1]) / 2;
+    const { shift } = getRoadLaneSpec(road);
     const cross = isMeasuredBroadway(road) ? [6.2, 6.4, 7.4][(road.ln ?? 2) - 2] ?? 6.2 : halfW;
     const roadY = road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075;
     const swSpec = getRoadSidewalkSpec(road);
@@ -1041,6 +1046,7 @@ export function buildRevereTrafficAndSigns(
         isIncoming: !oneWay,
         halfW,
         drive,
+        mid: -shift,
         cross,
         roadY,
         hasSidewalk: swSpec.hasSidewalk,
@@ -1057,6 +1063,7 @@ export function buildRevereTrafficAndSigns(
         isIncoming: true,
         halfW,
         drive,
+        mid: shift,
         cross,
         roadY,
         hasSidewalk: swSpec.hasSidewalk,
@@ -1406,7 +1413,7 @@ export function buildRevereTrafficAndSigns(
         if (setback < 3.0) continue;
         const rx = leg.dirZ;
         const rz = -leg.dirX;
-        const laneShift = leg.oneWay ? 0 : leg.drive * 0.5;
+        const laneShift = leg.mid + (leg.oneWay ? 0 : leg.drive * 0.5);
         const mx = node.x + leg.dirX * setback + rx * laneShift;
         const mz = node.z + leg.dirZ * setback + rz * laneShift;
         // Eliot Circle has crosswalks there and no yield lines
@@ -1518,7 +1525,7 @@ export function buildRevereTrafficAndSigns(
             const line = (across: number): [number, number] => [node.x + leg.dirX * stopSetback + rx * across, node.z + leg.dirZ * stopSetback + rz * across];
             const free = ([x, z]: [number, number]): boolean => roadGrid.minOtherRoadClearance(x, z, leg.roadIdx) > 0.25 - atCurb;
             // In the middle of the lane, or a little to the right where another street comes in at a slant
-            const inLane = line(leg.oneWay ? 0 : leg.drive * 0.5);
+            const inLane = line(leg.mid + (leg.oneWay ? 0 : leg.drive * 0.5));
             const [sx, sz] = free(inLane) || leg.oneWay ? inLane : line(leg.cross * 0.5);
             if (free([sx, sz])) {
               const barW = leg.oneWay ? Math.min(leg.drive * 1.72, 8.0) : leg.drive * 0.88;
@@ -1554,8 +1561,8 @@ export function buildRevereTrafficAndSigns(
                   (leg.oneWay && leg.drive >= 3.5) || (!leg.oneWay && leg.drive >= 5.6);
                 if (isMultiLaneApproach) {
                   // Leftmost approaching lane gets Straight+Left (or Left ONLY on major arterials)
-                  const innerLat = leg.oneWay ? -leg.drive * 0.45 : leg.drive * 0.26;
-                  const outerLat = leg.oneWay ? leg.drive * 0.45 : leg.drive * 0.74;
+                  const innerLat = leg.mid + (leg.oneWay ? -leg.drive * 0.45 : leg.drive * 0.26);
+                  const outerLat = leg.mid + (leg.oneWay ? leg.drive * 0.45 : leg.drive * 0.74);
                   const ax1 = node.x + leg.dirX * arrowSetback + rx * innerLat;
                   const az1 = node.z + leg.dirZ * arrowSetback + rz * innerLat;
                   const ax2 = node.x + leg.dirX * arrowSetback + rx * outerLat;
@@ -1620,8 +1627,9 @@ export function buildRevereTrafficAndSigns(
                   }
                 } else {
                   // Single-lane approach: crisp straight arrow centered in approaching lane
-                  const ax = node.x + leg.dirX * arrowSetback + rx * (leg.oneWay ? 0 : leg.drive * 0.5);
-                  const az = node.z + leg.dirZ * arrowSetback + rz * (leg.oneWay ? 0 : leg.drive * 0.5);
+                  const across = leg.mid + (leg.oneWay ? 0 : leg.drive * 0.5);
+                  const ax = node.x + leg.dirX * arrowSetback + rx * across;
+                  const az = node.z + leg.dirZ * arrowSetback + rz * across;
                   if (roadGrid.minOtherRoadClearance(ax, az, leg.roadIdx) > 0.3) {
                     const [au0, av0, au1, av1] = markingUV(MK_ARROW_STRAIGHT);
                     pushGroundQuad(
@@ -1794,7 +1802,7 @@ export function buildRevereTrafficAndSigns(
       if (stopSetback < 3.2) continue;
 
       // White painted STOP BAR in the approaching lane right before the intersection
-      const laneShift = leg.oneWay ? 0 : leg.drive * 0.48;
+      const laneShift = leg.mid + (leg.oneWay ? 0 : leg.drive * 0.48);
       const sx = node.x + leg.dirX * stopSetback + rx * laneShift;
       const sz = node.z + leg.dirZ * stopSetback + rz * laneShift;
       if (roadGrid.minOtherRoadClearance(sx, sz, leg.roadIdx) > 0.22 - atCurb) {
@@ -2024,8 +2032,8 @@ export function buildRevereTrafficAndSigns(
           const [au0, av0, au1, av1] = markingUV(MK_ARROW_STRAIGHT);
           if (effW >= 7.8) {
             // Two-lane one-way: subtle straight arrow in right lane
-            const beside = roadsideLane(road);
-            const right = beside > 0 ? (halfW - beside) / 2 : halfW * 0.42;
+            const spec = getRoadLaneSpec(road);
+            const right = spec.lanes === 1 ? spec.shift : spec.hasCurbParking ? spec.shift + spec.parkedLane : halfW * 0.42;
             pushGroundQuad(
               markingBuf,
               mx + rx * right,
