@@ -89,6 +89,14 @@ const underBuilding = ({ x, z, u, count }: Row): boolean =>
     }),
   );
 
+/** Gardens between the wings of Jack Satter House, by lot. */
+const GARDENS: Record<number, Strip[]> = {
+  420: [
+    { a: [932.1, -499.2], b: [955.2, -485.2], half: 19.5, kind: StripKind.Grass },
+    { a: [957.1, -551.9], b: [985.3, -534.8], half: 9, kind: StripKind.Grass },
+  ],
+};
+
 export const hash = (n: number): number => {
   const s = Math.sin(n * 91.7 + 3.1) * 43758.5453;
   return s - Math.floor(s);
@@ -140,7 +148,10 @@ export function readLots(): Lot[] {
       islands: groups(raw.i, 5).map(([x, z, deg, a, b]) => ({ x: x / 10, z: z / 10, angle: deg < 0 ? -1 : (deg * Math.PI) / 180, a: a / 10, b: b / 10 })),
       mouths: groups(raw.e, 3).map(([x, z, half]) => ({ x: x / 10, z: z / 10, half: half / 10 })),
       drives: groups(raw.d, 5).map(([ax, az, bx, bz, half]) => ({ a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10 })),
-      strips: groups(raw.s, 6).map(([ax, az, bx, bz, half, kind]) => ({ a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10, kind })),
+      strips: [
+        ...groups(raw.s, 6).map(([ax, az, bx, bz, half, kind]): Strip => ({ a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10, kind })),
+        ...(GARDENS[index] ?? []),
+      ],
       box,
     });
   }
