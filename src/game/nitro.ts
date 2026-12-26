@@ -75,7 +75,7 @@ const FLAME_FRAGMENT = /* glsl */ `
       light = vec3(0.25, 0.6, 2.2) * soft * soft * soft * 0.6 + vec3(1.2, 1.7, 2.6) * smoothstep(0.34, 0.0, r);
       cover = 0.3 * soft * soft;
     } else {
-      float along = at.y;
+      float along = clamp(at.y, 0.0, 1.0); // at the rim it can come out a hair past 1, and a root of less than nothing turns the whole screen black
       // Licks of fire race down the flame and tear up its edge
       float lick = noise(vec2(at.x * 1.6 + seed, along * 3.4 - time * 15.0)) * 0.65 + noise(vec2(at.x * 3.7 - seed, along * 8.0 - time * 27.0)) * 0.35;
       float shape = smoothstep(0.0, 0.10, along + 0.055) * pow(1.0 - along, 0.62) * (0.72 + 0.28 * lick);
@@ -83,7 +83,7 @@ const FLAME_FRAGMENT = /* glsl */ `
       float body = exp(-across * across * 2.6) * smoothstep(1.02, 0.72, along + (0.5 - lick) * 0.5);
       float core = exp(-across * across * 16.0) * smoothstep(0.5, 0.04, along);
       // Bright beads in the core, as behind a jet
-      float beads = pow(0.5 + 0.5 * cos(along * 33.0 - 0.6), 5.0) * core * (1.0 - along) * 1.6;
+      float beads = pow(max(0.0, 0.5 + 0.5 * cos(along * 33.0 - 0.6)), 5.0) * core * (1.0 - along) * 1.6;
       vec3 blue = mix(vec3(0.05, 0.26, 1.9), vec3(0.34, 0.14, 1.6), along);
       vec3 fire = mix(vec3(1.7, 0.46, 0.02), vec3(1.3, 0.13, 0.01), along);
       light = mix(blue, fire, smoothstep(0.26, 0.66, along + (lick - 0.5) * 0.6 - burst * 0.1)) * body;
@@ -91,7 +91,7 @@ const FLAME_FRAGMENT = /* glsl */ `
       cover = body * 0.7;
     }
     // Brighter than white, so that it glows where the screen effects are on
-    gl_FragColor = vec4(light * power, cover * power);
+    gl_FragColor = vec4(max(light, 0.0) * power, clamp(cover * power, 0.0, 1.0));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
@@ -300,7 +300,7 @@ const STREAK_FRAGMENT = /* glsl */ `
   varying float light;
   varying float across;
   void main() {
-    gl_FragColor = vec4(mix(vec3(0.95, 0.98, 1.0), vec3(0.45, 0.62, 1.0), night) * light * (1.0 - across * across) * mix(0.34, 0.24, night), 1.0);
+    gl_FragColor = vec4(mix(vec3(0.95, 0.98, 1.0), vec3(0.45, 0.62, 1.0), night) * light * max(0.0, 1.0 - across * across) * mix(0.34, 0.24, night), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
