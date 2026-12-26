@@ -259,7 +259,8 @@ def play_rebound(page: Page, name: str) -> None:
       const { player } = __revereBench.game();
       const { half, bot, rebound } = player;
       Object.assign(player, { x: half.x(rebound.out + 0.9, rebound.side), z: half.z(rebound.out + 0.9, rebound.side) });
-      Object.assign(bot, { x: half.x(rebound.out + 2.3, rebound.side + 0.5), z: half.z(rebound.out + 2.3, rebound.side + 0.5), stunned: 1.2 });
+      // Behind the player, and out of it for long enough on the slowest machine
+      Object.assign(bot, { x: half.x(rebound.out + 2.7, rebound.side + 0.5), z: half.z(rebound.out + 2.7, rebound.side + 0.5), stunned: 6 });
       until(() => player.game.flightT > rebound.high - 0.55, 2);
     }""")
     still(page, f"{name}-rebound-ring")
@@ -375,7 +376,7 @@ def play_first_game(page: Page, name: str) -> None:
 
 
 def play_story(page: Page, name: str) -> None:
-    """The others of the story at their courts: one of them, the last one with his car, and the game of two on two."""
+    """The others of the story at their courts: one of them, the last one with his car, and the game of three on three."""
     me = "() => { const { me } = __revereBench.game().profile; return { kings: me.kings, cash: me.cash, owned: me.owned }; }"
 
     def to_court(court: str) -> None:
@@ -413,7 +414,7 @@ def play_story(page: Page, name: str) -> None:
     after = page.evaluate(me)
     check(after["cash"] == before["cash"] + 5000 and "supra" in after["owned"] and "Take the keys" in card(page), "and loses both", card(page))
     tap(page, "Shake hands")
-    check("Toyota Supra: yours" in card(page) and "Cris and Mike want another one" in card(page), "but there is one more game", card(page))
+    check("Toyota Supra: yours" in card(page) and "Cris, Mike and Will want another one" in card(page), "but there is one more game", card(page))
     show(f"{name}-supra-won", picture(page, f"{name}-supra-won"))
     tap(page, "Toyota Supra")
     page.wait_for_function("() => document.querySelector('#garage.real #car-picker .on')?.dataset.car === 'supra'")
@@ -421,21 +422,20 @@ def play_story(page: Page, name: str) -> None:
     check(page.locator("#garage-go").text_content() == "Drive", "the Supra stands in the Garage")
     show(f"{name}-supra", picture(page, f"{name}-supra"))
     page.evaluate("() => document.querySelector('.garage-round.close').click()")
-
     to_court("gibson-park")
     page.wait_for_timeout(6_000)
     frames(page, 4)
-    check("Cris and Mike are calling you out" in card(page), "Cris and Mike wait for a game of two on two", card(page))
-    show(f"{name}-two-on-two", picture(page, f"{name}-two-on-two"))
+    check("Cris, Mike and Will are calling you out" in card(page), "Cris, Mike and Will wait for a game of three on three", card(page))
+    show(f"{name}-three-on-three", picture(page, f"{name}-three-on-three"))
     before = page.evaluate(me)
-    tap(page, "2v2 to 11")
+    tap(page, "3v3 to 11")
     page.evaluate("() => __revereBench.step(3)")
     ball = "() => { const { ballState, team } = __revereBench.game().player; return [ballState, team.holder && team.nameOf(team.holder)]; }"
     check(page.evaluate(ball) == ["mine", "You"], "the player has the ball first", str(page.evaluate(ball)))
     check(page.locator(".next-up").count() == 0, "and nothing is in front of the game")
     frames(page, 2)
     names = page.locator(".tag-name").all_inner_texts()
-    check(sorted(names) == ["Cris", "Mike", "Sock"], "everybody has their name over their head", str(names))
+    check(sorted(names) == ["Cris", "Jason", "Mike", "Sock", "Will"], "everybody has their name over their head", str(names))
     way = page.locator(".hoops-pass")
     touch = page.locator("#touch-controls").is_visible()
     if touch:
@@ -446,21 +446,24 @@ def play_story(page: Page, name: str) -> None:
         page.evaluate("() => __revereBench.step(0.1)")
         way.dispatch_event("pointerup", {"pointerId": 1}) if touch else page.keyboard.up("KeyZ")
 
+    show(f"{name}-three-on-three-start", picture(page, f"{name}-three-on-three-start"))
     pass_it()
     holder = page.evaluate(ball)
     check(holder[0] in ("passed", "mates", "theirs"), "a pass leaves their hands", str(holder))
     seen = set()
-    for _ in range(12):
-        page.evaluate("() => __revereBench.step(1.5)")
+    for _ in range(120):
+        page.evaluate("() => __revereBench.step(0.3)")
         if page.evaluate("() => __revereBench.game().player.match === null"):
             break
         state, holder = page.evaluate(ball)
         seen.add(holder)
+        if len(seen - {None}) >= 4:
+            break
         if state == "mine":
             pass_it()
     frames(page, 2)
-    show(f"{name}-two-on-two-game", picture(page, f"{name}-two-on-two-game"))
-    check(len(seen - {None}) >= 2, "and the others play on", str(seen))
+    show(f"{name}-three-on-three-game", picture(page, f"{name}-three-on-three-game"))
+    check(len(seen - {None}) >= 3, "and the others play on", str(seen))
     win(11, 8)
     after = page.evaluate(me)
     check(after["cash"] == before["cash"] + 10000 and after["kings"] == 6, "winning that pays $10,000", str(after))

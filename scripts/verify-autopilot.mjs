@@ -10,7 +10,7 @@
  */
 import { lightsAndSigns, loadGame } from './traffic-map.mjs';
 
-const G = await loadGame(`export * from './src/game/autopilot'; export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/trafficStreets'; export * from './src/game/lotPaths'; export * from './src/game/lotData'; export * from './src/game/gpsSearch'; export * from './src/game/trafficPlan'; export * from './src/game/trafficFlow'; export { getHeightNear, getTerrainHeight } from './src/data/elevation';`);
+const G = await loadGame(`export * from './src/game/autopilot'; export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/trafficStreets'; export * from './src/game/lotPaths'; export * from './src/game/lotData'; export * from './src/game/gpsSearch'; export { COURT_STOPS, ballStops } from './src/data/courts'; export * from './src/game/trafficPlan'; export * from './src/game/trafficFlow'; export { getHeightNear, getTerrainHeight } from './src/data/elevation';`);
 const { REVERE_CITY, REVERE_LANDMARKS } = G;
 const { roads, meta } = REVERE_CITY;
 const streets = G.joinStreets(roads);
@@ -41,6 +41,7 @@ const spread = (what, pts) => {
 };
 for (const b of REVERE_CITY.buildings) spread('wall', [...b.p, b.p[0]]);
 for (const f of REVERE_CITY.fences) spread('wall', f.p);
+for (const f of G.ballStops()) spread('wall', f);
 for (const lot of G.readLots()) {
   for (const r of lot.rows) {
     const at = (s, d) => [r.x + r.u[0] * s * G.STALL + r.v[0] * d, r.z + r.u[1] * s * G.STALL + r.v[1] * d];
@@ -196,9 +197,11 @@ const inLots = [];
 for (const p of new G.GpsSearch().all()) {
   if (p.kind !== 'street' && lots.toDoor(p.x, p.z).length > 0) inLots.push({ ...p, id: `${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}@${Math.round(p.x)},${Math.round(p.z)}` });
 }
+// And the courts where the car waits in one, all of them
+const courts = Object.entries(G.COURT_STOPS).flatMap(([id, [x, z]]) => (lots.toDoor(x, z).length > 0 ? [{ id, name: id, x, z }] : []));
 const only = process.argv.find((a) => a.startsWith('--trip='))?.slice(7);
 if (only) {
-  const [a, b] = only.split(':').map((id) => stops.find((l) => l.id === id) ?? inLots.find((l) => l.id.startsWith(id)));
+  const [a, b] = only.split(':').map((id) => stops.find((l) => l.id === id) ?? [...courts, ...inLots].find((l) => l.id.startsWith(id)));
   if (a.heading === undefined) Object.assign(a, trip(stops.find((l) => l.id === 'city-hall'), a).end);
   console.log(trip(a, b, true, process.argv.includes('--hurry')));
   process.exit();
@@ -211,14 +214,15 @@ for (let i = process.argv.includes('--lots') ? stops.length : 0; i < stops.lengt
   }
 }
 const every = process.argv.includes('--all') ? 1 : 4;
-for (let i = 0; i < inLots.length; i += every) {
-  const shop = inLots[i];
+const waits = [...inLots, ...courts];
+for (const [i, shop] of waits.entries()) {
+  if (i < inLots.length && i % every !== 0) continue;
   const others = stops.filter((l) => Math.hypot(l.x - shop.x, l.z - shop.z) > 350).sort((a, b) => Math.hypot(a.x - shop.x, a.z - shop.z) - Math.hypot(b.x - shop.x, b.z - shop.z));
   const there = trip(others[i % 4], shop);
   results.push({ a: others[i % 4], b: shop, ...there });
   if (!there.end) continue;
   const from = { ...shop, ...there.end };
-  const to = i % 3 === 0 && inLots[i + 1] ? inLots[i + 1] : others[(i + 1) % 4];
+  const to = i % 3 === 0 && waits[i + 1] ? waits[i + 1] : others[(i + 1) % 4];
   results.push({ a: from, b: to, ...trip(from, to) });
 }
 // The same with the gas held: in a hurry. A third of them unless --hurried or --all asks for more

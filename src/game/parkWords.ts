@@ -9,7 +9,7 @@ import type { CardView, InfoView, PlayerView, ResultView } from './parkCards';
 import type { SignText } from './parkMarks';
 import type { ParkSeat } from './parkSeat';
 import { courtName, type ParkCourt } from './parkSpots';
-import type { MadeUp, Sport } from './sportMatch';
+import { sizeOf, type MadeUp, type Sides, type Sport } from './sportMatch';
 
 /** The game this player is in, or that is about to start. */
 export interface Playing {
@@ -52,12 +52,12 @@ export interface Challenger {
   /** What people call the place. */
   place: string;
   name: string;
-  /** There are two of them. */
+  /** There are more of them than one. */
   many: boolean;
   /** Who it is, as the engine needs them. */
   who: MadeUp;
-  /** Two on two: who plays with the player, and who with them. */
-  team?: { mate: MadeUp; partner: MadeUp };
+  /** Who plays with the player, and who with them, when it is not one on one. */
+  team?: Sides;
   /** What they say to the player, before a game and about the last one. */
   says: string;
   /** Points to win. */
@@ -165,7 +165,7 @@ export class ParkWords {
       court: prize ? `${place} · win ${prize}` : place,
       title: `${name} ${many ? 'are' : 'is'} calling you out`,
       sub: `“${says}”`,
-      main: `${team ? '2v2' : '1v1'} to ${target}`,
+      main: `${sizeOf(team)} to ${target}`,
       second: patient ? 'Someone else' : 'Skip',
     };
   }
@@ -285,7 +285,7 @@ export class ParkWords {
     const own = playing?.court === court && playing.opponent.id === null ? playing : null;
     if (challenger && !own) {
       const prize = prizeOf(challenger);
-      return { title: `${challenger.name} ${challenger.many ? 'are' : 'is'} waiting`, sub: `${challenger.team ? '2v2, first' : 'First'} to ${challenger.target}${prize ? `, win ${prize}` : ''}` };
+      return { title: `${challenger.name} ${challenger.many ? 'are' : 'is'} waiting`, sub: `${challenger.team ? `${sizeOf(challenger.team)}, first` : 'First'} to ${challenger.target}${prize ? `, win ${prize}` : ''}` };
     }
     if (own) return { title: `You|${own.opponent.name}`, score: own.score, sub: own.warmUp ? 'Warming up' : own.challenger ? `First to ${own.challenger.target}` : words };
     const [first, second] = news?.line ?? [];

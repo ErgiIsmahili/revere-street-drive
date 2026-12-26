@@ -1,4 +1,4 @@
-import { REVERE_CITY, REVERE_LANDMARKS } from '../data/revereCity';
+import { REVERE_CITY, REVERE_LANDMARKS, type LandmarkStop } from '../data/revereCity';
 import { WATER } from '../data/water';
 import type { MapDot } from './context';
 import type { GpsPlace } from './gpsGuide';
@@ -9,6 +9,12 @@ const STOP_NAMES: Record<string, string> = { 'city-hall': 'City Hall', 'harmon-p
 /** "🏀 Hill Park Courts · Della Russo" is "Hill Park Courts" on the map and in directions. */
 export function stopName(stop: { id: string; name: string }): string {
   return STOP_NAMES[stop.id] ?? stop.name.replace(/^[^\p{L}]+/u, '').split(' · ')[0];
+}
+
+/** Where the GPS goes for one of the stops. */
+export function stopPlace(stop: LandmarkStop): GpsPlace {
+  const { x, z } = stop.stand ?? stop;
+  return { name: stopName(stop), x, z };
 }
 
 export interface MapView {
@@ -186,7 +192,7 @@ export class GpsMap {
       const d = Math.hypot((lm.x - this.cx) * this.scale + this.width / 2 - px, (lm.z - this.cz) * this.scale + this.height / 2 - py);
       if (d < near) {
         near = d;
-        stop = { name: stopName(lm), x: lm.x, z: lm.z };
+        stop = stopPlace(lm);
       }
     }
     this.onPick(stop, this.cx + (px - this.width / 2) / this.scale, this.cz + (py - this.height / 2) / this.scale);

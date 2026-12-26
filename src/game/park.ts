@@ -40,9 +40,9 @@ const AROUND = 60;
 const EXIT_KEY = 'KeyX';
 /** A result does not let anybody get into the car this soon: they were still pressing the button to jump (s). */
 const LETS_GO = 1;
-/** A challenger waits this far from the middle of the court, towards its spot and along it (m). For a two on two the others stand on both sides. */
-const WAITS = { across: 4.4, along: 1.5, partner: 2.4, mate: 0.6 };
-/** Over the heads in a two on two. */
+/** A challenger waits this far from the middle of the court, towards its spot and along it (m), with whoever is with them on both sides. The player's own people stand next to those. */
+const WAITS = { across: 4.4, along: 1.5, partners: [2.4, 0.6], mates: [-0.7, -1.6] };
+/** Over the heads in a game with teammates. */
 const NAMES = { ours: '#7cc4ff', theirs: '#ff9c8f' };
 /** And is an orange dot on the map. */
 const DOT = '#ffa245';
@@ -112,7 +112,7 @@ class Park implements ParkFeature {
   /** The player is on the spot of the court where the challenger waits. */
   private faced = false;
   private story: Story | null = null;
-  /** Who is who, in a two on two. */
+  /** Who is who, in a game with teammates. */
   private names: NameTags | null = null;
   public quiet = false;
 
@@ -224,8 +224,8 @@ class Park implements ParkFeature {
     };
     if (who) put(who.who, WAITS.along, true);
     if (who?.team) {
-      put(who.team.partner, WAITS.partner, false);
-      put(who.team.mate, WAITS.mate, false);
+      who.team.partners.forEach((partner, i) => put(partner, WAITS.partners[i], false));
+      who.team.mates.forEach((mate, i) => put(mate, WAITS.mates[i], false));
     }
     this.ctx.dots.set('challenger', at && { ...at, color: DOT, label: who!.name });
     this.sinceDraw = 9;
@@ -656,11 +656,11 @@ class Park implements ParkFeature {
     return { text: `You ${score[0]} – ${score[1]} ${opponent.name}`, costs: warmUp ? '' : this.words.costs(playing) };
   }
 
-  private goTo({ place, x, z }: ParkCourt): void {
+  private goTo({ place, stop }: ParkCourt): void {
     const { ctx } = this;
     this.news.clear();
     ctx.phone.close();
-    if (ctx.gps.goToPlace({ name: place, x, z }) && ctx.focus().on !== 'car') ctx.toast(`The GPS is set to ${place}. Get in your car.`, 3);
+    if (ctx.gps.goToPlace({ name: place, ...stop }) && ctx.focus().on !== 'car') ctx.toast(`The GPS is set to ${place}. Get in your car.`, 3);
   }
 }
 

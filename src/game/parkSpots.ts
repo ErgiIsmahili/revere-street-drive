@@ -1,5 +1,5 @@
 import type { CourtKey } from '../net/matches';
-import type { BasketballCourtDef, TennisCourtDef } from './parksAndCourts';
+import { COURT_STOPS, type BasketballCourtDef, type TennisCourtDef } from '../data/courts';
 import type { Sport } from './sportMatch';
 
 /** A court to play at, with the spot at its side where players call next. */
@@ -15,6 +15,8 @@ export interface ParkCourt {
   /** The middle of the spot. */
   x: number;
   z: number;
+  /** Where the GPS leads: a car can stop there and somebody can walk to the spot. */
+  stop: { x: number; z: number };
   /** There is no room to step back from it, away from the court. */
   tight: boolean;
   /** The court itself: its middle, the direction of its long side, and half its size (m). */
@@ -72,14 +74,17 @@ function parkCourt(sport: Sport, court: CourtDef, index: number): ParkCourt {
   const { place, which = '', side, along = 0, out = OUT, tight = false } = PLACES[court.id] ?? { place: court.name, side: 1 };
   const [cos, sin] = [Math.cos(court.angle), Math.sin(court.angle)];
   const across = side * (court.width / 2 + out);
+  const [x, z] = [court.x + along * cos - across * sin, court.z + along * sin + across * cos];
+  const [stopX, stopZ] = COURT_STOPS[court.id] ?? [x, z];
   return {
     key: `${sport}-${index}`,
     sport,
     index,
     place,
     which,
-    x: court.x + along * cos - across * sin,
-    z: court.z + along * sin + across * cos,
+    x,
+    z,
+    stop: { x: stopX, z: stopZ },
     tight,
     mid: { x: court.x, z: court.z, cos, sin, halfLength: court.length / 2, halfWidth: court.width / 2 },
   };

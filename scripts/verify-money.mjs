@@ -448,7 +448,7 @@ check('test commands: vehicles, rides and resets', () => {
   assert.ok(t.type('/reset vehicles').ok);
   assert.deepEqual([t.profile.me.owned, t.profile.me.vehicle, t.profile.me.paints, t.profile.me.cash], [[...STARTERS], { car: 'camry', paint: null }, {}, 800]);
   assert.ok(t.type('/reset tutorial').ok && t.profile.me.tutorial === 'todo' && t.profile.me.kings === 0);
-  for (const [typed, kings, tutorial, where] of [['/story 1', 0, 'skipped', 'Hill Park'], ['/story 3', 2, 'done', 'Lincoln School'], ['/story sock', 4, 'done', 'Gibson Park'], ['/story mike', 5, 'done', 'Cris and Mike are'], [`/story ${KINGS.length}`, KINGS.length - 1, 'done', 'Gibson Park']]) {
+  for (const [typed, kings, tutorial, where] of [['/story 1', 0, 'skipped', 'Hill Park'], ['/story 3', 2, 'done', 'Lincoln School'], ['/story sock', 4, 'done', 'Gibson Park'], ['/story mike', 5, 'done', 'Cris, Mike and Will are'], [`/story ${KINGS.length}`, KINGS.length - 1, 'done', 'Gibson Park']]) {
     const { text, ok } = t.type(typed);
     assert.ok(ok && text.includes(where), `${typed}: ${text}`);
     assert.deepEqual([t.profile.me.kings, t.profile.me.tutorial], [kings, tutorial], typed);
