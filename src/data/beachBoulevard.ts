@@ -3,19 +3,11 @@
  * a parking lane on both sides, the promenade up to its wall, and the crosswalks, at many of which the curb stands out
  * into the parking lanes. No three.js, so that the checks can load it. The numbers are in `beachBoulevard.json`.
  */
-import { REVERE_CITY, PARKING_LANE, getRoadLaneSpec, getSegmentSidewalkWidths, isBeachBoulevard, type RoadData } from './revereCity';
+import { PARKING_LANE, getRoadLaneSpec, getSegmentSidewalkWidths, isBeachBoulevard, type RoadData } from './revereCity';
+import { MeasuredLine, type Pt, type Spot } from './measuredLine';
 import measured from './beachBoulevard.json';
 
-type Pt = [number, number];
-
-/** The middle of the street from south to north. It runs north all the way, so its z alone says where on it one is. */
-let middle: Pt[] | null = null;
-const line = (): Pt[] =>
-  (middle ??= REVERE_CITY.roads
-    .filter(isBeachBoulevard)
-    .flatMap((r) => r.p as Pt[])
-    .sort((a, b) => b[1] - a[1])
-    .filter((p, i, all) => i === 0 || all[i - 1][1] - p[1] > 0.05));
+const street = new MeasuredLine(isBeachBoulevard);
 
 /** Reads a list of [z, value] that runs from south to north. */
 function along(list: number[][], z: number): number {
@@ -35,28 +27,8 @@ function along(list: number[][], z: number): number {
 export const promenadeEdge = (z: number): number => along(measured.edge, z);
 
 /** A spot on the middle of the street, with the way north `u` and the way to the ocean `n`. */
-export function onMiddle(z: number): { x: number; z: number; u: Pt; n: Pt } {
-  const p = line();
-  let i = 0;
-  while (i < p.length - 2 && p[i + 1][1] > z) i++;
-  const [a, b] = [p[i], p[i + 1]];
-  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const u: Pt = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-  const t = (a[1] - z) / (a[1] - b[1]);
-  return { x: a[0] + (b[0] - a[0]) * t, z, u, n: [-u[1], u[0]] };
-}
-
-/** Where a point lies: the z of the nearest spot on the middle of the street, and how far toward the ocean from there. */
-function place(x: number, z: number): { z: number; off: number } | null {
-  let at = z;
-  for (let k = 0; k < 3; k++) {
-    const m = onMiddle(at);
-    at += ((x - m.x) * m.u[0] + (z - m.z) * m.u[1]) * m.u[1];
-  }
-  const m = onMiddle(at);
-  const off = (x - m.x) * m.n[0] + (z - m.z) * m.n[1];
-  return Math.abs(off) < 30 && Math.abs((x - m.x) * m.u[0] + (z - m.z) * m.u[1]) < 1.5 ? { z: at, off } : null;
-}
+export const onMiddle = (z: number): Spot => street.at(z);
+const place = (x: number, z: number): { z: number; off: number } | null => street.place(x, z);
 
 /** Width of a street's sidewalk beside a point. The promenade is as wide as it is at that spot. */
 export function walkWidthAt(road: RoadData, nx: number, side: 1 | -1, x: number, z: number): number {
@@ -94,11 +66,7 @@ export function hatching(step = 1.7): { x: number; z: number; u: Pt; n: Pt }[] {
 /** How far the curb stands out into the parking lane, half its length there, and the slant at both ends. */
 export const BUMP = { deep: PARKING_LANE - 0.4, half: 2.9, slant: 2.6 };
 
-export interface Crossing {
-  x: number;
-  z: number;
-  u: Pt;
-  n: Pt;
+export interface Crossing extends Spot {
   /** Whether the curb stands out on the west and on the east side. */
   out: [boolean, boolean];
 }

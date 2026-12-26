@@ -267,6 +267,10 @@ export interface RoadLaneSpec {
 /** Revere Beach Boulevard, one way or not: 12.2 m from curb to curb on the state's aerial photo of 2025, 2.6 m of it for parking on each side. */
 export const isBeachBoulevard = (road: RoadData): boolean => road.n === 'Revere Beach Boulevard';
 export const PARKING_LANE = 2.6;
+/** Broadway inside Revere: 13.7 m wide on the same photo, two lanes of 3.5 m and what is left beside them for parking and the bus lane. */
+export const isMeasuredBroadway = (road: RoadData): boolean => road.n === 'Broadway' && !road.ow && road.w === 13.7;
+/** What lies between the driving lanes and the curb on the two streets measured on the photo, 0 elsewhere. */
+export const roadsideLane = (road: RoadData): number => (isBeachBoulevard(road) ? PARKING_LANE : isMeasuredBroadway(road) && road.ln === 2 ? 3.35 : 0);
 
 /**
  * Single source of truth for real-world lane count & configuration on every Revere road,
@@ -300,7 +304,8 @@ export function getRoadLaneSpec(road: RoadData): RoadLaneSpec {
   // Wide 2-lane two-way streets (e.g., Broadway, Revere Beach Blvd) have dedicated curb parking shoulders
   const beach = isBeachBoulevard(road);
   const hasCurbParking = (!oneWay || beach) && lanes === 2 && effW >= 11.8;
-  const parkedLane = beach ? (effW / 2 - PARKING_LANE) / 2 : effW * 0.175;
+  const beside = roadsideLane(road);
+  const parkedLane = beside > 0 ? (effW / 2 - beside) / 2 : effW * 0.175;
 
   return { lanes, oneWay, forwardLanes, backwardLanes, hasCurbParking, parkedLane, effW };
 }

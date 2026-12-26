@@ -38,3 +38,14 @@ npm run verify:visual -- --corridor <corridor>   # or --anchor <id>
 
 ## 5. Scoped Commits
 - Keep commits scoped by corridor or subsystem (e.g., `feat(broadway): ...`, `fix(northgate): ...`, `feat(graphics): ...`) so any visual regression is easy to `git bisect` or revert without losing unrelated Street View fixes.
+
+## 6. Going Online, and Tests on GitHub
+- The game is online at https://revere-street-drive.ergi-ismahili.workers.dev. Cloudflare builds `main` after every push and puts it online within about two minutes (`wrangler.jsonc`, `server/README.md`), whether or not GitHub's tests have passed. So test **before** merging into `main`.
+- **While the repository is public,** GitHub runs its tests on every push. Read their result before merging.
+- **Once it is private,** they no longer start by themselves, because only about 2,000 minutes a month are free and a full run takes 70. They have to be asked for:
+  - Run the `verify:` scripts that fit the change on your own machine first.
+  - Put `[test]` into the message of the last commit on the branch, and merge only when that run has passed. There is room for about 30 a month, so ask once, when the branch is finished.
+  - Only text changed? Then no run is needed.
+  - If the free minutes are used up, say so to the user instead of merging untested.
+- The words for single jobs (`[server]`, `[live]`, `[spots]`, `[visual]`, ...) are at the top of `.github/workflows/checks.yml`.
+- Cloudflare's free builds are limited too (3,000 minutes a month): merge finished branches, not every small step.

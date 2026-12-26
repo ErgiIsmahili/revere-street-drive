@@ -79,7 +79,13 @@ export class Leg {
     drive.run(this.hop, 0, this.speed, this.pace, open, dwell);
     const times = new Float32Array(drive.n * 3);
     for (let i = 0; i < drive.n; i++) times.set([drive.t[i], drive.at[i], drive.v[i]], i * 3);
-    // What is rounded in the file must not make cars jump at the end
+    // What is rounded in the file, or a street measured anew since, must not make cars jump at the end: the difference
+    // is spread over the time since they last stood still
+    let from = 0;
+    for (let i = 0; i < drive.n - 1; i++) if (times[i * 3 + 2] < 0.05) from = i;
+    const since = times[from * 3];
+    const pace = (this.takes - since) / Math.max(0.01, times[(drive.n - 1) * 3] - since);
+    if (pace > 0.8 && pace < 1.25) for (let i = from + 1; i < drive.n; i++) times[i * 3] = since + (times[i * 3] - since) * pace;
     times[(drive.n - 1) * 3] = this.takes;
     this.times = times;
   }
