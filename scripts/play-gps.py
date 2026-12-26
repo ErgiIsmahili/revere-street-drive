@@ -183,6 +183,75 @@ def play_parking_lot(page: Page, name: str) -> None:
     check(seen["walls"] <= 1 and seen["parkedCars"] <= 1, "without driving into anything on the way", f"{seen} {' '.join(brushed)}")
 
 
+# How far it is on foot from the player to a spot, around everything solid, on squares of 0.6 m. None when there is no way.
+WALK = """({ x, z }) => {
+  const { player, world } = __revereBench.game();
+  const size = 0.6, reach = 90, n = Math.round((2 * reach) / size), at = (i) => (i - n / 2) * size;
+  const [mx, mz] = [(player.x + x) / 2, (player.z + z) / 2];
+  const cell = (px, pz) => [Math.round((px - mx) / size + n / 2), Math.round((pz - mz) / size + n / 2)];
+  const [start, end] = [cell(player.x, player.z), cell(x, z)];
+  const far = new Map([[start[0] * n + start[1], 0]]);
+  let edge = [start];
+  while (edge.length) {
+    const next = [];
+    for (const [i, j] of edge) {
+      const d = far.get(i * n + j);
+      if (Math.hypot(i - end[0], j - end[1]) < 2) return d;
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const [k, l] = [i + a, j + b];
+        const step = d + Math.hypot(a, b) * size;
+        if (k < 0 || l < 0 || k >= n || l >= n || (far.get(k * n + l) ?? Infinity) <= step + 1e-6) continue;
+        if (world.collider.resolveCircle(mx + at(k), mz + at(l), 0.42).hit) continue;
+        far.set(k * n + l, step);
+        next.push([k, l]);
+      }
+    }
+    edge = next;
+  }
+  return null;
+}"""
+
+
+def play_story(page: Page, name: str) -> None:
+    """Has the Autopilot drive to everybody in the story, one after the other, gets out there and looks for the way to the court on foot."""
+    page.evaluate("() => { const g = __revereBench.gps(); g.stop(); __revereBench.teleportToLandmark('hill-park-courts'); }")
+    for beaten, who in enumerate(["Michael", "Cris", "William", "Sock"], start=1):
+        page.evaluate("n => { const { profile, phone } = __revereBench.game(); profile.change({ intro: 'done', tutorial: 'done', kings: n }); phone.open('park'); }", beaten)
+        page.wait_for_timeout(300)
+        page.locator(".park-king.now .ph-btn").dispatch_event("click")
+        frames(page, 2)
+        s = state(page)
+        check(s["place"] is not None, f"the Park app sets the GPS to {who}", str(s["place"]))
+        page.evaluate("() => { const g = __revereBench.gps(); if (!g.state().autopilot) g.toggleAutopilot(); }")
+        ran = page.evaluate("s => __revereBench.fastForward(s)", 90 + s["left"] / 3.5)
+        arrived = state(page)
+        here = position(page)
+        check(arrived["place"] is None, f"the Autopilot gets to {who}", f"{s['left']} m, now at {here['x']:.0f}, {here['z']:.0f}, {ran}")
+        page.evaluate("() => __revereBench.setHudVisible(false)")
+        frames(page, 4)
+        picture(page, f"story-{name}-{who}-car")
+        page.keyboard.press("e")
+        frames(page, 2)
+        spot = page.evaluate("""n => {
+          const { scene, world, player } = __revereBench.game();
+          const court = ['', 'whelan-sba-park', 'central-broadway', 'garfield-school', 'gibson-park'][n];
+          const { x, z } = scene.getObjectByName(`ParkSpot basketball-${world.basketballCourts.findIndex((c) => c.id === court)}`).position;
+          return { x, z, px: player.x, pz: player.z, on: player.active, stuck: world.collider.resolveCircle(player.x, player.z, 0.42).hit };
+        }""", beaten)
+        walk = page.evaluate(WALK, spot)
+        straight = math.hypot(spot["x"] - spot["px"], spot["z"] - spot["pz"])
+        check(spot["on"] and not spot["stuck"] and walk is not None and walk < max(30, straight * 1.5) and walk < 70, f"and from there it is a short walk to {who}", f"{straight:.0f} m, on foot {'no way' if walk is None else f'{walk:.0f} m'}, out at {spot['px']:.0f}, {spot['pz']:.0f}{', stuck' if spot['stuck'] else ''}")
+        frames(page, 2)
+        picture(page, f"story-{name}-{who}-foot")
+        mid = {"x": (spot["x"] + spot["px"]) / 2, "z": (spot["z"] + spot["pz"]) / 2}
+        page.evaluate("p => __revereBench.setCameraPose(p)", {"x": mid["x"], "y": max(38, straight * 1.5), "z": mid["z"] + 6, "yaw": 0, "pitch": -1.45, "fov": 60})
+        frames(page, 6)
+        picture(page, f"story-{name}-{who}-above")
+        # The camera takes the car along: it goes on from where the Autopilot left it
+        page.evaluate("p => { __revereBench.setCameraPose(null); __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); __revereBench.teleportTo(p.x, p.z, p.heading); }", here)
+        frames(page, 2)
+
+
 def position(page: Page) -> dict[str, Any]:
     return page.evaluate("() => __revereBench.getSnapshot().position")
 
@@ -281,6 +350,8 @@ def play(browser: Any, base: str, name: str) -> None:
     page.evaluate("() => document.getElementById('btn-mode-roam').click()")
 
     play_autopilot(page, name)
+    if name == "desktop":
+        play_story(page, name)
 
     snap = page.evaluate("() => __revereBench.getSnapshot()")
     check(snap["webglErrorCount"] == 0, "no graphics errors")

@@ -37,7 +37,7 @@ export class InputManager {
     handbrake: false,
     boost: false,
   };
-  public passHeld = false; // Z: Pass, or ask for the ball (two on two)
+  public passHeld = false; // Z: Pass, or ask for the ball (with teammates)
   public specialHeld = false; // Q: Basketball Cross / Step-Back / Steal | Tennis Slice / Lob
   public jumpBlockHeld = false; // E: On-court Jump / Block / Rebound | Tennis Diving Lunge
   /** When a key for a stroke, a shot or a jump last went down or up (ms, as performance.now()). */

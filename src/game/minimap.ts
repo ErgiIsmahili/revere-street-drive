@@ -1,6 +1,6 @@
 import { WATER } from '../data/water';
 import { REVERE_CITY, REVERE_LANDMARKS } from '../data/revereCity';
-import { REVERE_BASKETBALL_COURTS } from './parksAndCourts';
+import { REVERE_BASKETBALL_COURTS } from '../data/courts';
 import type { MapDot } from './context';
 import type { GpsOnMinimap } from './gps';
 

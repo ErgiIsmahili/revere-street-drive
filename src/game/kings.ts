@@ -12,7 +12,7 @@ import type { Challenger } from './parkWords';
 import { loadPerson } from './people';
 import { openGarage } from './rideApp';
 import { LANTERN } from './rideMarks';
-import type { MadeUp } from './sportMatch';
+import { inWords, type MadeUp } from './sportMatch';
 import type { Tutorial } from './tutorial';
 
 /** Each line face to face stays up for this long (s). */
@@ -42,7 +42,7 @@ export function challengerFor(king: King, court: CourtKey, mine: LookChoice, pay
     name: kingName(king),
     many: Boolean(team),
     who: madeUp(king, mine),
-    team: team && { mate: madeUp(team.mate, mine), partner: madeUp(team.partner, mine) },
+    team: team && { mates: team.mates.map((who) => madeUp(who, mine)), partners: team.partners.map((who) => madeUp(who, mine)) },
     says: hello[0],
     target,
     pays: pays ? king.pays : 0,
@@ -74,7 +74,7 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
         if (!won) {
           challenger.says = king.won[Math.min(lost++, king.won.length - 1)];
           challenger.who.level! -= king.easier;
-          if (challenger.team) challenger.team.partner.level! -= king.easier;
+          for (const partner of challenger.team?.partners ?? []) partner.level! -= king.easier;
           return;
         }
         challenger.says = king.lost;
@@ -118,7 +118,7 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
       const state = i < kings ? 'beaten' : i === kings ? 'now' : 'later';
       const prize = `${dollars(king.pays)}${king.gives ? ` and a ${vehicleInfo(king.gives)!.name}` : ''}`;
       const text = state === 'beaten' ? `${king.stop.name} · beaten` : state === 'now' ? `${king.stop.name} · ${prize}` : `Beat ${kingName(KINGS[i - 1])} first`;
-      return { name: kingName(king), face: portraitOf(lookOf(king, look)), plays: king.team ? `Two on two, with ${king.team.mate.name}` : king.plays, text, state, button: state === 'beaten' ? 'Again' : 'GPS' };
+      return { name: kingName(king), face: portraitOf(lookOf(king, look)), plays: king.team ? `Three on three, with ${inWords(king.team.mates.map((who) => who.name))}` : king.plays, text, state, button: state === 'beaten' ? 'Again' : 'GPS' };
     });
   };
   park.tellStory({ rows, go: (i) => (ctx.phone.close(), goTo(i)) });
@@ -162,7 +162,8 @@ export function showNext(ctx: GameContext, next: NextUp, beaten: King, goTo: (in
   const index = me.kings;
   const king = KINGS[index];
   if (king) {
-    const from = king.team?.mate ?? king;
+    // Sock has everybody's number
+    const from = king.team?.mates[king.team.mates.length - 1] ?? king;
     rows.push({
       picture: faceOf(portraitOf(lookOf(from, me.look))),
       title: king.text ? `${from.name}: “${king.text}”` : `${kingName(king)}: ${dollars(king.pays)}`,
