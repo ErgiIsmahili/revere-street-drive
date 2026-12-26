@@ -1,5 +1,7 @@
 import { skyAt } from './atmosphere';
 import type { TimeOfDay } from './cityBuilder';
+import { icon } from './dom';
+import { SKY_ICONS } from './hudIcons';
 import { readChoice, saveChoice } from './savedChoice';
 import { clockText, hourInRevere, lookNow, sunTimes } from './sunOverRevere';
 
@@ -67,9 +69,8 @@ export function mountTimeControl(options: {
   const show = (): void => {
     const hour = shown();
     const time = choice.by === 'clock' ? skyAt(hour).time : look;
-    const icon = time === 'day' ? '☀️' : time === 'golden' ? '🌅' : '🌙';
     for (const id of ['clock-now', 'time-now']) el(id).textContent = clockText(hour);
-    el('clock-icon').textContent = icon;
+    el('clock-icon').replaceChildren(icon(SKY_ICONS[time], 15));
     el('time-note').textContent = choice.by === 'sun' ? 'Real time in Revere' : 'Set by you';
     slider.value = String(Math.round(hour * 60));
     slider.setAttribute('aria-valuetext', clockText(hour));
