@@ -520,7 +520,7 @@ what can be measured.
 
 | What was wrong | Now |
 | :--- | :--- |
-| Grass came up through the corners of seven courts, by up to 0.6 m at Hill Park and 0.4 m at Harmon Park, and people next to courts stood in the ground or over it, because the ground is drawn between points 17 m apart | The ground around courts is drawn in pieces of 2 m (`src/game/courtGround.ts`), and slopes from each court to the next one or to the land nearby. The banks at Hill Park are dug out to the courts, which lie 1 m further south, in the middle of the level ground in the height map |
+| Grass came up through the corners of eight courts, by up to 0.4 m at Hill Park and Harmon Park, and people next to courts stood in the ground or over it, because the ground is drawn between points 17 m apart | The ground around courts is drawn in pieces of 2 m (`src/game/courtGround.ts`), and slopes from each court to the next one or to the land nearby. The banks at Hill Park are dug out to the courts, which lie 1 m further south, in the middle of the level ground in the height map |
 | The light of the South tennis court at Hill Park lay over the edge of the wall to the field, the one of the North court on a bank | Both are next to their court, on level ground |
 | Tennis courts stood on concrete 0.3 m high, up to 0.5 m at Curtis Park, with a gap between two of a pair | As high as the basketball courts, and pairs meet |
 | Benches and lights of the two Hill Park basketball courts stood on each other's paving, benches at Louis Pasteur Park in the street | On the open sides |
