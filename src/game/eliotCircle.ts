@@ -11,6 +11,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { SIDEWALK_HEIGHT } from '../data/revereCity';
 import { finishTex, makeCanvas, put, seeded } from './landmarkKit';
 import { layOnGround } from './revereLots';
+import type { SpatialChunkManager } from './spatialChunks';
 
 type Pt = [number, number];
 /** The asphalt lies a finger's width above the streets that run into it, and hides their lane lines. */
@@ -134,19 +135,20 @@ const stripe = (a: Pt, b: Pt, width: number): Pt[] => {
 };
 const between = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
-export function buildEliotCircle(parent: THREE.Group, lampGlow: THREE.Material): void {
-  const g = new THREE.Group();
+export function buildEliotCircle(parent: THREE.Group, chunkMgr: SpatialChunkManager, lampGlow: THREE.Material): void {
+  let g = new THREE.Group();
   g.name = 'eliot-circle';
+  const ground = g;
   const slab = concrete();
   const grassMap = growth([98, 114, 55], 46, 5);
-  const ground = (more: THREE.MeshStandardMaterialParameters, factor = 0): THREE.MeshStandardMaterial =>
+  const matte = (more: THREE.MeshStandardMaterialParameters, factor = 0): THREE.MeshStandardMaterial =>
     new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide, ...(factor && { polygonOffset: true, polygonOffsetFactor: factor, polygonOffsetUnits: factor }), ...more });
   const mat = {
-    concrete: ground({ map: slab }),
-    granite: ground({ color: 0xa7a49d, roughness: 0.9 }),
-    grass: ground({ map: grassMap }, -1),
-    mulch: ground({ map: growth([74, 58, 44], 40, 9) }, -2),
-    paint: ground({ color: 0xdedcd3, roughness: 0.8 }, -3),
+    concrete: matte({ map: slab }),
+    granite: matte({ color: 0xa7a49d, roughness: 0.9 }),
+    grass: matte({ map: grassMap }, -1),
+    mulch: matte({ map: growth([74, 58, 44], 40, 9) }, -2),
+    paint: matte({ color: 0xdedcd3, roughness: 0.8 }, -3),
     leaf: new THREE.MeshStandardMaterial({ color: 0x56693a, roughness: 0.95, flatShading: true }),
     stone: new THREE.MeshStandardMaterial({ color: 0x9b968c, roughness: 0.92, flatShading: true }),
     steel: new THREE.MeshStandardMaterial({ color: 0x8f9599, roughness: 0.5, metalness: 0.55 }),
@@ -198,7 +200,7 @@ export function buildEliotCircle(parent: THREE.Group, lampGlow: THREE.Material):
     for (let k = 0; k <= bars; k++) lines.push(stripe(between(...a, 0.02 + (0.96 * k) / bars), between(...b, 0.02 + (0.96 * k) / bars), 0.3));
   }
   lay(lines.map((l) => [l]), PAINT, mat.paint);
-  const chair = ground({ map: accessible() }, -3);
+  const chair = matte({ map: accessible() }, -3);
   for (const deg of [(STALLS.accessible[0] + open) / 2, (shut + end) / 2]) {
     const [x, z] = around(deg, curbAt(deg) - STALLS.deep + 0.75);
     const square = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.35).rotateX(-Math.PI / 2), chair);
@@ -206,6 +208,10 @@ export function buildEliotCircle(parent: THREE.Group, lampGlow: THREE.Material):
     square.rotation.y = Math.PI - (deg * Math.PI) / 180;
     g.add(square);
   }
+
+  // From here on small things, which need not be drawn from afar
+  g = new THREE.Group();
+  g.name = 'eliot-circle-things';
 
   // ---- low planting and stones in the beds: made up, the photo shows only that something grows there
   const rnd = seeded(23);
@@ -257,5 +263,7 @@ export function buildEliotCircle(parent: THREE.Group, lampGlow: THREE.Material):
   g.traverse((o) => {
     if (o instanceof THREE.Mesh && o.geometry instanceof THREE.CylinderGeometry) o.castShadow = true;
   });
-  parent.add(g);
+  parent.add(ground, g);
+  chunkMgr.register(ground, 480, 1880, 100, 700, 0);
+  chunkMgr.register(g, 475, 1895, 60, 320, 0);
 }

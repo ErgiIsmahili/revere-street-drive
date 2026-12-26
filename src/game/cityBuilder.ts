@@ -5861,7 +5861,7 @@ export async function buildRevereWorld(
   buildStrandTrail(group, chunkMgr);
   buildHighSchoolSite(group, chunkMgr, collider);
   buildBreakwater(group, chunkMgr);
-  buildEliotCircle(group, lampGlowMaterial);
+  buildEliotCircle(group, chunkMgr, lampGlowMaterial);
   buildBusYard(group, chunkMgr, collider);
   await breathe();
   const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4) && !onSchoolSite(t.x, t.z) && !onEliotCircle(t.x, t.z)), ...CIRCLE_TREES, ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
