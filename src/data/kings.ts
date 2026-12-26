@@ -146,9 +146,10 @@ export const KINGS: readonly King[] = [
     target: 11,
     easier: 0.15,
     pays: 5000,
+    gives: 'supra',
     hello: ["Everybody asks about the name. Win, and I'll tell you."],
     won: ['Still a secret.'],
-    lost: 'My Supra is yours, once it is out of the shop. The name? Lost one in fourth grade.',
+    lost: 'Take the keys. The name? Lost one in fourth grade. Never lived it down.',
   },
   {
     ...CRIS,

@@ -8,6 +8,7 @@ export type CarModelId =
   | 'aventador'
   | 'ferrari458'
   | 'camry'
+  | 'supra'
   | 'cruiser'
   | 'chevyvan'
   | 'bmwx5'
@@ -25,6 +26,8 @@ export interface BodyDef {
   exhaustY: number;
   /** Where exhaust pipes end that are not one on each side at the back: [y, z, how far up they point], from the road. */
   pipes?: readonly (readonly [y: number, z: number, up: number])[];
+  /** How much of the usual red glow the rear lamps throw. Less where white paint around a deep plate would turn pink. */
+  tailGlow?: number;
   sportCalipers: boolean;
   centerExhaust: boolean;
   isTwoWheeler?: boolean;
@@ -126,6 +129,20 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
     tailY: 0.86,
     exhaustY: 0.34,
     sportCalipers: false,
+    centerExhaust: false,
+  },
+  supra: {
+    id: 'supra',
+    length: 4.51,
+    width: 1.81,
+    wheelR: 0.334,
+    wheelFracs: [0.212, 0.775],
+    headY: 0.62,
+    tailY: 0.73,
+    exhaustY: 0.27,
+    pipes: [[0.27, 2.2, 0]],
+    tailGlow: 0.35,
+    sportCalipers: true,
     centerExhaust: false,
   },
   cruiser: {
