@@ -1,8 +1,12 @@
-name: Deploy Street Level Revere to GitHub Pages
+name: The old address sends players on
 
+# The game was on GitHub Pages first, and has moved to Cloudflare (wrangler.jsonc). What is left there is one page that sends
+# everybody to the new address with their save (moved/index.html). GitHub Pages is only free for public repositories, so once this one
+# is private, the old address is gone and this does nothing.
 on:
   push:
     branches: [main]
+    paths: [moved/**, .github/workflows/deploy.yml]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +20,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
+    if: github.event.repository.private == false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -24,21 +29,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build static site
-        run: npm run build
+      - name: The same page for every address below it
+        run: cp moved/index.html moved/404.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: moved
+          retention-days: 1
 
       - name: Deploy to GitHub Pages
         id: deployment
