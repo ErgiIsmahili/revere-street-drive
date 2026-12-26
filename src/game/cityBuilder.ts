@@ -31,7 +31,6 @@ import {
   createConcreteWallTexture,
   createConstructionFenceTexture,
   createGraniteCurbTexture,
-  createGroundDetailTexture,
   createOceanShaderMaterial,
   createRealGrassTextures,
   createRealSandTextures,
@@ -129,7 +128,6 @@ import {
 import { upgradeInstancedGltfProp } from './externalModels';
 import aerialMapUrl from '../assets/revere-aerial.jpg';
 
-export type MapLayerMode = 'hybrid' | 'satellite' | 'street';
 export type TimeOfDay = 'golden' | 'day' | 'night';
 
 export interface ParkedCarSpot {
@@ -165,14 +163,12 @@ export interface CityWorld {
   /** Meters to the closest red light and stop sign lines ahead, for the autopilot. */
   queryStopLines: (x: number, z: number, ux: number, uz: number) => { red: number; sign: number; light: number };
   aerialGround: THREE.Mesh;
-  vectorGround: THREE.Mesh;
   oceanMesh: THREE.Mesh;
   beaconsGroup: THREE.Group;
   lampGlowMaterial: THREE.MeshBasicMaterial;
   buildingMaterials: THREE.MeshStandardMaterial[];
   collider: SpatialColliderGrid;
   checkpointMesh: THREE.Group;
-  setMapLayer: (mode: MapLayerMode) => void;
   /** `sun` is where the sun or moon is seen, when it is not where it usually is at that time of day. */
   setTimeAtmosphere: (time: TimeOfDay, sun?: [number, number, number]) => void;
   setWeather: (mode: WeatherMode) => void;
@@ -5306,7 +5302,6 @@ export async function buildRevereWorld(
   };
   const aerialLoading = loadPicture(aerialMapUrl, WAITING);
 
-  const groundDetailTex = createGroundDetailTexture();
   const {
     map: grassMap,
     normalMap: grassNor,
@@ -5324,8 +5319,6 @@ export async function buildRevereWorld(
     compactTextures,
     await coverLoading
   );
-  const proceduralGroundUniform = { value: 1.0 }; // 1 = crisp real grass/sand/urban PBR, 0 = raw MassGIS aerial
-
   const aerialGroundMat = new THREE.MeshStandardMaterial({
     roughness: 0.94,
     metalness: 0.01,
@@ -5335,7 +5328,6 @@ export async function buildRevereWorld(
     polygonOffsetUnits: 2,
   });
   aerialGroundMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uDetailTex = { value: groundDetailTex };
     shader.uniforms.uGrassTex = { value: grassMap };
     shader.uniforms.uGrassNor = { value: grassNor };
     shader.uniforms.uGrassRough = { value: grassRough };
@@ -5344,7 +5336,6 @@ export async function buildRevereWorld(
     shader.uniforms.uSandRough = { value: sandRough };
     shader.uniforms.uUrbanTex = { value: urbanGroundMap };
     shader.uniforms.uLandMask = { value: landMaskTex };
-    shader.uniforms.uProceduralMode = proceduralGroundUniform;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -5361,7 +5352,6 @@ export async function buildRevereWorld(
       .replace(
         '#include <common>',
         `#include <common>
-         uniform sampler2D uDetailTex;
          uniform sampler2D uGrassTex;
          uniform sampler2D uGrassNor;
          uniform sampler2D uGrassRough;
@@ -5370,7 +5360,6 @@ export async function buildRevereWorld(
          uniform sampler2D uSandRough;
          uniform sampler2D uUrbanTex;
          uniform sampler2D uLandMask;
-         uniform float uProceduralMode;
          varying vec3 vGroundWorld;
          varying vec3 vTerrainViewT;
          float marshHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -5392,7 +5381,7 @@ export async function buildRevereWorld(
          float gBlend = 0.34;
          float sBlend = 0.34;
          float macroField = 0.5;
-         if (uProceduralMode > 0.5) {
+         {
            // True multi-layer 1K PBR grass, sculpted wind-rippled beach sand & urban tarmac
            vec3 sat = diffuseColor.rgb;
            vec3 mask = texture2D(uLandMask, vMapUv).rgb;
@@ -5459,16 +5448,12 @@ export async function buildRevereWorld(
            realSand = mix(realSand, realSand * vec3(0.55, 0.51, 0.45), sandDamp * 0.85);
 
            diffuseColor.rgb = realSand * wSand + realGrass * wGrass + realUrban * wUrban;
-         } else {
-           float gFine = texture2D(uDetailTex, wp * 0.14).r;
-           float gFade = 1.0 - smoothstep(45.0, 240.0, length(vViewPosition));
-           diffuseColor.rgb *= mix(1.0, 0.82 + gFine * 0.36, gFade * 0.78);
          }`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-         if (uProceduralMode > 0.5) {
+         {
            float rGrass = mix(
              texture2D(uGrassRough, wp * 0.34, -0.6).g,
              texture2D(uGrassRough, wpRot * 0.105).g,
@@ -5490,7 +5475,7 @@ export async function buildRevereWorld(
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-         if (uProceduralMode > 0.5) {
+         {
            float distFade = 1.0 - smoothstep(32.0, 210.0, length(vViewPosition));
            if (distFade > 0.01) {
              vec3 gNHi = texture2D(uGrassNor, wp * 0.34, -0.8).xyz * 2.0 - 1.0;
@@ -5528,21 +5513,6 @@ export async function buildRevereWorld(
   const aerialGround = new THREE.Mesh(terrainGeom, aerialGroundMat);
   aerialGround.receiveShadow = true;
   group.add(aerialGround);
-
-  const vectorGround = new THREE.Mesh(
-    terrainGeom,
-    new THREE.MeshStandardMaterial({
-      color: 0x385930,
-      roughness: 0.95,
-      metalness: 0.02,
-      polygonOffset: true,
-      polygonOffsetFactor: 2,
-      polygonOffsetUnits: 2,
-    })
-  );
-  vectorGround.position.y = -0.02;
-  vectorGround.visible = false;
-  group.add(vectorGround);
 
   // Outer-only horizon skirt strictly outside Revere's bounds (never overlaps interior hills, roads, or courts!)
   const skirtBuf = createBuffers();
@@ -6164,28 +6134,6 @@ export async function buildRevereWorld(
   }
   await stage(94, 'Ready to drive Revere!');
 
-  const setMapLayer = (mode: MapLayerMode) => {
-    if (mode === 'hybrid') {
-      proceduralGroundUniform.value = 1.0;
-      aerialGround.visible = true;
-      vectorGround.visible = false;
-      roadsMesh.visible = true;
-      sidewalksMesh.visible = true;
-    } else if (mode === 'satellite') {
-      proceduralGroundUniform.value = 0.0;
-      aerialGround.visible = true;
-      vectorGround.visible = false;
-      roadsMesh.visible = false;
-      sidewalksMesh.visible = false;
-    } else {
-      proceduralGroundUniform.value = 1.0;
-      aerialGround.visible = false;
-      vectorGround.visible = true;
-      roadsMesh.visible = true;
-      sidewalksMesh.visible = true;
-    }
-  };
-
   let activeTimeOfDay: TimeOfDay = 'golden';
   let activeWeatherMode: WeatherMode = 'clear';
 
@@ -6285,7 +6233,6 @@ export async function buildRevereWorld(
     }
   };
 
-  setMapLayer('hybrid');
   setTimeAtmosphere('golden');
 
   return {
@@ -6302,14 +6249,12 @@ export async function buildRevereWorld(
     queryTrafficControl: trafficSignals.queryControl,
     queryStopLines: trafficSignals.stopLines,
     aerialGround,
-    vectorGround,
     oceanMesh,
     beaconsGroup,
     lampGlowMaterial,
     buildingMaterials,
     collider,
     checkpointMesh,
-    setMapLayer,
     setTimeAtmosphere,
     setWeather,
     setViewDistanceScale,
