@@ -630,6 +630,8 @@ def meet_the_end(page: Page, name: str) -> None:
         page.keyboard.up("ArrowUp")
         return position(page)
 
+    # One drive in five meets a car on its way to the barrier, so nobody else is on the road for this
+    page.evaluate("() => { const { flow } = __revereBench.game().traffic; window.usualReach = flow.reach; flow.setReach(0); flow.setReach = () => {}; }")
     page.evaluate("() => { __revereBench.setTimeOfDay('day'); __revereBench.teleportTo(-2990, -347, -Math.PI / 2); __revereBench.step(1); }")
     here = ahead(5)
     check(-3047 < here["x"] < -3038, "Fuller Street ends at the barrier", f"at {here['x']:.1f}")
@@ -640,7 +642,9 @@ def meet_the_end(page: Page, name: str) -> None:
     page.evaluate("() => { __revereBench.teleportTo(112, -1795, 0.48); __revereBench.step(1); }")
     here = ahead(6)
     past = (here["x"] - 142.8) * 0.485 + (here["z"] + 1849) * -0.875
-    check(-12 < past < 0, "and so does the turnpike to Lynn", f"{past:.1f} m past it")
+    others = page.evaluate("() => __revereBench.game().traffic.cars.length")
+    check(-12 < past < 0, "and so does the turnpike to Lynn", f"{past:.1f} m past it" + (f", with {others} other cars" if others else ""))
+    page.evaluate("() => { const { flow } = __revereBench.game().traffic; delete flow.setReach; flow.setReach(window.usualReach); }")
     page.evaluate("() => { __revereBench.enterOnFootAt(-3035, -620, -Math.PI / 2); __revereBench.step(1); }")
     here = ahead(6)
     check(here["onFoot"] and abs(here["x"] + 3047.7) < 0.3, "nobody walks off the map", f"at {here['x']:.1f}")
