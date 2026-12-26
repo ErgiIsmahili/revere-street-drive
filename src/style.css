@@ -1,17 +1,22 @@
+/* The colors and corners of everything on screen. What they are for is in src/styles/openRoad.css. */
 :root {
-  --ink: #f4f6f8;
-  --ink-muted: rgba(236, 241, 246, 0.75);
-  --ink-dim: rgba(226, 232, 240, 0.52);
-  --surface: rgba(15, 21, 28, 0.8);
-  --surface-strong: rgba(13, 19, 26, 0.94);
-  --border: rgba(255, 255, 255, 0.16);
-  --border-strong: rgba(255, 255, 255, 0.28);
-  --accent: #e89b3c;
-  --accent-soft: rgba(232, 155, 60, 0.24);
+  /* White lane paint */
+  --ink: #ffffff;
+  --ink-muted: rgba(255, 255, 255, 0.84);
+  --ink-dim: rgba(255, 255, 255, 0.64);
+  /* Asphalt */
+  --tar: #14181d;
+  --surface: rgba(16, 19, 23, 0.72);
+  --surface-strong: rgba(16, 19, 23, 0.95);
+  --border: rgba(255, 255, 255, 0.24);
+  --border-strong: rgba(255, 255, 255, 0.42);
+  /* The yellow center line */
+  --accent: #ffd23f;
+  --accent-soft: rgba(255, 210, 63, 0.22);
   --danger: #ef4444;
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-pill: 999px;
+  --radius-sm: 4px;
+  --radius-md: 7px;
+  --radius-pill: 7px;
 }
 
 *,

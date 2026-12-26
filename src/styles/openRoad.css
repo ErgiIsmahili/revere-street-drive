@@ -1,0 +1,1293 @@
+/* Open Road: the look of everything on screen, painted like a street. White lane paint for words and buttons, the
+   yellow center line for what is on, chosen or running, and hardly any boxes, so that the city fills the screen.
+
+   main.ts loads this last. The other stylesheets say where things are and how large; this one only says what they
+   look like. The colors and corners are the variables at the top of src/style.css.
+
+   What a button's paint means:
+   - solid white: the thing to do (Gas, Shoot, Accept)
+   - outlined: everything else
+   - solid yellow: on or chosen, and while it is held down */
+
+/* Barlow Condensed, whose letters come from highway signs and license plates. These copies are drawn 17.6% larger
+   than the original, so that it reads as large as the system font does at the same font-size. */
+@font-face {
+  font-family: 'Open Road';
+  src: url('../assets/fonts/barlow-condensed-500.woff') format('woff');
+  font-weight: 100 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Open Road';
+  src: url('../assets/fonts/barlow-condensed-600.woff') format('woff');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Open Road';
+  src: url('../assets/fonts/barlow-condensed-700.woff') format('woff');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Open Road';
+  src: url('../assets/fonts/barlow-condensed-800.woff') format('woff');
+  font-weight: 800 900;
+  font-display: swap;
+}
+
+:root {
+  --road: 'Open Road', 'Arial Narrow', -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+  /* Keeps white words readable over a bright sky without a box behind them */
+  --edge: 0 0 2px rgba(0, 0, 0, 0.75), 0 1px 4px rgba(0, 0, 0, 0.65);
+  /* A button that is not solid, over the picture of the game */
+  --clear: rgba(12, 16, 21, 0.34);
+  --line-color: var(--accent);
+  /* The double yellow line along the top of a panel */
+  --center-line: linear-gradient(var(--line-color) 0 2px, transparent 2px 5px, var(--line-color) 5px 7px, transparent 7px) top / 100% 7px no-repeat;
+}
+#app,
+button,
+input {
+  font-family: var(--road);
+}
+button svg {
+  pointer-events: none;
+}
+
+/* The picture gets darker toward the top and the bottom, where the words are */
+.hud-bottom::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(rgba(8, 12, 18, 0.66), rgba(8, 12, 18, 0.42) 90px, rgba(8, 12, 18, 0) 230px),
+    linear-gradient(0deg, rgba(8, 12, 18, 0.55), rgba(8, 12, 18, 0) 230px);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- Top bar */
+.brand-title,
+.location-pill,
+.clock-pill,
+.hud-btn,
+.controls-strip,
+.speedo-card,
+.hud-side .purse-amount {
+  border-color: transparent;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--ink);
+  text-shadow: var(--edge);
+}
+.brand-title {
+  padding-left: 2px;
+  font-size: 18px;
+  font-weight: 800;
+}
+.brand-title .title-sep {
+  display: none;
+}
+.title-city,
+#district-name {
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.location-pill {
+  gap: 8px;
+  padding: 2px 4px 2px 2px;
+}
+#street-name {
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+/* A long name takes the room of the district before it is cut */
+#district-name {
+  flex-shrink: 99999;
+}
+.location-pill .dot {
+  flex: none;
+  width: 2px;
+  height: 15px;
+  background: var(--accent);
+  font-size: 0;
+}
+.clock-pill {
+  padding: 2px 6px;
+  font-size: 15.5px;
+  font-weight: 600;
+}
+#clock-icon svg,
+#btn-audio svg {
+  display: block;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+}
+.hud-btn,
+.mode-controls .hud-btn {
+  display: inline-grid;
+  place-items: center;
+  padding-block: 5px 7px;
+  border: 0;
+  border-radius: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.hud-btn:hover {
+  background: none;
+}
+.hud-btn.active,
+.hud-btn.active:hover {
+  background: linear-gradient(var(--accent) 0 0) bottom center / 72% 3px no-repeat;
+  color: var(--ink);
+  font-weight: 700;
+}
+#btn-exit-car.on-foot {
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+.clock-pill:hover {
+  border-color: transparent;
+}
+@media (hover: hover) {
+  .hud-btn:hover,
+  .hud-btn.active:hover,
+  .clock-pill:hover {
+    color: var(--accent);
+  }
+}
+.hud-side .purse-amount {
+  min-height: 30px;
+  padding: 0 4px;
+  border: 0;
+  font-size: 20.5px;
+  line-height: 30px;
+}
+.hud-side .purse:hover .purse-amount,
+.hud-side .purse:focus-visible .purse-amount,
+.hud-side .purse.news .purse-amount {
+  color: var(--accent);
+}
+.hud-side .purse-news {
+  background: var(--surface-strong);
+  font-size: 14px;
+}
+.hud-pill {
+  border-width: 2px;
+  border-color: var(--ink);
+  background: var(--clear);
+  font-size: 14px;
+  text-shadow: var(--edge);
+}
+.friends-pill.active,
+.phone-button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.park-exit {
+  border-color: #ffb3ab;
+  color: #ffd5d0;
+}
+
+/* ---------------------------------------------------------------- Map and speed */
+.minimap-shell {
+  box-shadow:
+    0 0 0 2.5px var(--ink),
+    0 3px 14px rgba(0, 0, 0, 0.55);
+}
+.compass-badge,
+.gps-open span {
+  border: 0;
+  border-radius: 3px;
+  line-height: 1;
+}
+.compass-badge {
+  padding: 3px 6px;
+  background: var(--ink);
+  color: var(--tar);
+  font-size: 11px;
+  font-weight: 800;
+}
+.gps-open span,
+.gps-open:hover span {
+  padding: 4px 8px;
+  background: var(--accent);
+  color: var(--tar);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.speedo-card {
+  padding: 0 2px 10px;
+}
+.speed-num {
+  font-size: 37px;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+}
+.speed-unit {
+  color: var(--ink);
+  font-size: 13.5px;
+  letter-spacing: 0.02em;
+}
+.speedo-meta {
+  margin-top: 1px;
+}
+.gear-badge {
+  width: auto;
+  background: none;
+  font-size: 15.5px;
+}
+.cam-tag {
+  margin-left: auto;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+/* Boost is a row of lane marks that runs out */
+.boost-track {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  left: 2px;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.34);
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 8px, transparent 8px 11px);
+  mask: repeating-linear-gradient(90deg, #000 0 8px, transparent 8px 11px);
+}
+.boost-fill {
+  background: var(--accent);
+}
+.drift-pill {
+  top: auto;
+  right: 2px;
+  bottom: calc(100% + 4px);
+  border-radius: 3px;
+  color: var(--tar);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-shadow: none;
+}
+.controls-strip {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+kbd,
+.controls-strip kbd {
+  border-radius: 4px;
+}
+.controls-strip kbd {
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  background: none;
+  font-size: 12px;
+}
+.attribution-line,
+.close-btn,
+.gps-round,
+.gps-search-clear,
+.next-up .next-close,
+.phone-close {
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+}
+
+/* ---------------------------------------------------------------- Buttons under the thumbs */
+.touch-pill {
+  padding-block: 5px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-pill);
+  background: var(--clear);
+  font-size: 14px;
+  line-height: 1;
+  text-shadow: var(--edge);
+}
+.touch-btn,
+.phone-button {
+  border: 2.5px solid var(--ink);
+  background: var(--clear);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+  color: var(--ink);
+}
+.touch-btn {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 16px;
+  text-shadow: var(--edge);
+}
+.boost-pill,
+.touch-btn.hoops-turbo {
+  border-color: var(--accent);
+}
+.boost-pill {
+  color: var(--accent);
+}
+.brake-btn {
+  font-size: 15px;
+}
+.gas-btn,
+.touch-btn.sprint-btn,
+.touch-btn.hoops-shoot,
+.touch-btn.tennis-hit {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--tar);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  text-shadow: none;
+}
+.touch-btn.sprint-btn {
+  font-size: 18px;
+}
+.touch-btn.jump-btn {
+  font-size: 16px;
+}
+.touch-btn.hoops-turbo,
+.touch-btn.tennis-sprint {
+  background: linear-gradient(to top, rgba(255, 210, 63, 0.42) var(--left, 0%), transparent var(--left, 0%)), var(--clear);
+  color: var(--ink);
+  font-size: 15px;
+}
+.touch-btn.hoops-special,
+.touch-btn.hoops-pass {
+  border-color: var(--ink);
+  color: var(--ink);
+  font-size: 16px;
+}
+/* On defense the main button blocks and steals, which should not be taken for a shot */
+body.on-defense .touch-btn.hoops-shoot {
+  border-color: #a9e8ff;
+  background: #a9e8ff;
+}
+body.on-defense .touch-btn.hoops-turbo {
+  border-color: #a9e8ff;
+  color: #d9f5ff;
+}
+.touch-pill.pressed,
+.boost-pill.pressed,
+.touch-btn.pressed,
+.touch-btn.gas-btn.pressed,
+.touch-btn.sprint-btn.pressed,
+.touch-btn.hoops-shoot.pressed {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--tar);
+  text-shadow: none;
+}
+.touch-btn.now {
+  border-color: var(--accent);
+}
+@keyframes hoops-now {
+  to {
+    box-shadow:
+      0 0 0 7px rgba(255, 210, 63, 0.4),
+      0 2px 12px rgba(0, 0, 0, 0.3);
+  }
+}
+.stick-base,
+.stick.pressed .stick-base {
+  border: 2.5px solid var(--ink);
+  background: var(--clear);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+}
+.stick-knob,
+.stick.pressed .stick-knob {
+  border: 0;
+  background: var(--ink);
+}
+.stick.pressed .stick-knob {
+  background: var(--accent);
+}
+.stick-base i {
+  border-color: var(--ink);
+}
+.phone-dot {
+  border-color: var(--tar);
+}
+
+/* ---------------------------------------------------------------- Panels: asphalt with the center line on top */
+.hud-card,
+.gps-banner,
+.gps-pick,
+.popover-panel,
+.race-hud,
+.hoops-top,
+.blueline-pill,
+.save-card > div {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--center-line), var(--surface-strong);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+}
+.hud-card {
+  padding-top: 17px;
+}
+.toast-banner {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.popover-panel {
+  padding-top: 18px;
+}
+.popover-header {
+  border-color: rgba(255, 255, 255, 0.3);
+  font-size: 17px;
+}
+.close-btn {
+  color: var(--ink);
+}
+
+/* Buttons on panels and on the phone */
+.ph-btn,
+.chip-btn,
+.gps-go,
+.gps-go.gps-stop,
+.travel-drive,
+.autopilot,
+.blueline-action-btn,
+.blueline-alt-btn,
+.friends-emote,
+.garage-go,
+.garage-go.plain,
+.ride-offer,
+.ride-bar .ph-btn {
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.ph-btn {
+  font-size: 16px;
+}
+.chip-btn,
+.friends-emote,
+.travel-drive {
+  border-color: rgba(255, 255, 255, 0.55);
+  font-size: 14px;
+}
+.ph-btn.main,
+.park-card .ph-btn.park-main,
+.gps-go,
+.blueline-action-btn,
+.garage-go,
+.ride-offer,
+.ride-bar .ph-btn.main {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--tar);
+  font-weight: 700;
+}
+.chip-btn.active,
+.park-bet.on,
+.autopilot.on,
+.blueline-action-btn.stop-req {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--tar);
+  font-weight: 700;
+}
+.ph-btn.danger {
+  border-color: #ff8f85;
+  color: #ffb3ab;
+}
+.ride-bar .ph-btn,
+.autopilot {
+  background: var(--clear);
+}
+@media (hover: hover) {
+  .ph-btn:hover:not(:disabled),
+  .chip-btn:hover,
+  .gps-go:hover,
+  .travel-drive:hover,
+  .blueline-action-btn:hover,
+  .blueline-alt-btn:hover,
+  .friends-emote:hover,
+  .garage-go:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .ph-btn.main:hover:not(:disabled),
+  .gps-go:not(.gps-stop):hover,
+  .blueline-action-btn:hover,
+  .garage-go:not(.plain):hover:not(:disabled) {
+    background: var(--accent);
+    color: var(--tar);
+  }
+}
+
+/* What there is to choose from in a list */
+.travel-item,
+.next-row,
+.garage-card,
+.ph-card,
+.set,
+.test-rows {
+  border-color: var(--border);
+}
+.travel-item,
+.next-row {
+  border-radius: var(--radius-pill);
+}
+.travel-item-title {
+  font-size: 15px;
+}
+.travel-item-sub {
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- Getting around */
+.gps-banner {
+  padding-top: 13px;
+}
+.gps-words {
+  line-height: 1.15;
+}
+.gps-distance {
+  font-size: 22px;
+  line-height: 1.05;
+}
+.gps-text {
+  font-size: 16px;
+}
+.gps-left {
+  font-size: 13.5px;
+}
+/* The turn is right here */
+.gps-banner.near {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--tar);
+}
+.gps-banner.near svg {
+  stroke: var(--tar);
+}
+.gps-banner.near :is(.gps-left, .gps-then, .close-btn) {
+  color: var(--tar);
+}
+.autopilot {
+  border-width: 2.5px;
+  font-size: 17px;
+  text-shadow: var(--edge);
+}
+.autopilot.on {
+  box-shadow: 0 3px 16px rgba(0, 0, 0, 0.4);
+  text-shadow: none;
+}
+.gps-panel {
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-sm);
+}
+.gps-round {
+  border: 2px solid var(--ink);
+}
+.gps-search {
+  border: 2px solid var(--ink);
+}
+.gps-search:focus {
+  border-color: var(--accent);
+}
+.gps-results {
+  border-radius: var(--radius-sm);
+}
+.gps-result:hover,
+.gps-result.active {
+  background: rgba(255, 210, 63, 0.24);
+}
+.gps-result-name {
+  font-size: 16px;
+}
+.gps-result-sub {
+  font-size: 13.5px;
+}
+.gps-pick {
+  padding-top: 16px;
+}
+.gps-pick-name {
+  font-size: 17.5px;
+}
+.gps-pick-sub {
+  font-size: 14px;
+}
+.gps-go {
+  font-size: 16px;
+}
+.race-hud {
+  padding: 13px 16px 7px;
+}
+.race-label {
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+}
+.race-value {
+  font-size: 17px;
+  line-height: 1.1;
+}
+#race-timer {
+  color: var(--accent);
+}
+/* The train has its own color */
+.blueline-hud {
+  --line-color: #5b9bff;
+  --center-line: linear-gradient(var(--line-color) 0 2px, transparent 2px 5px, var(--line-color) 5px 7px, transparent 7px) top / 100% 7px no-repeat;
+}
+.blueline-pill {
+  padding: 14px 12px 8px;
+}
+.blueline-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.blueline-sub {
+  color: var(--ink-muted);
+  font-size: 12.5px;
+}
+.blueline-action-btn,
+.blueline-alt-btn {
+  font-size: 14px;
+}
+/* Upright, the words get a line of their own, or the buttons would stand on them, and the menu stays in reach */
+@media (max-width: 480px) and (max-aspect-ratio: 1 / 1) {
+  .blueline-hud {
+    top: 86px;
+    width: calc(100vw - 24px);
+  }
+  .blueline-pill {
+    flex-wrap: wrap;
+  }
+  .blueline-info {
+    flex: 1 1 calc(100% - 38px);
+  }
+  .blueline-info,
+  .blueline-title,
+  .blueline-sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .blueline-title {
+    font-size: 14px;
+  }
+  .blueline-action-btn,
+  .blueline-alt-btn {
+    flex: 1 1 40%;
+    min-height: 36px;
+  }
+}
+.time-read {
+  font-size: 14.5px;
+}
+.time-read strong {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.05;
+}
+.time-sun {
+  font-size: 13.5px;
+}
+.time-chips .chip-btn {
+  font-size: 15px;
+}
+.time-slider::-webkit-slider-runnable-track {
+  height: 8px;
+  border: 0;
+  border-radius: 2px;
+}
+.time-slider::-moz-range-track {
+  height: 8px;
+  border: 0;
+  border-radius: 2px;
+}
+.time-slider::-webkit-slider-thumb {
+  width: 22px;
+  height: 26px;
+  margin-top: -9px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ink);
+}
+.time-slider::-moz-range-thumb {
+  width: 22px;
+  height: 26px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ink);
+}
+
+/* ---------------------------------------------------------------- Rides */
+.ride-card {
+  --lamp: var(--accent);
+  padding: 16px 14px 10px 12px;
+}
+.ride-badge {
+  width: 34px;
+  border-radius: 0;
+  background: none;
+}
+.ride-name {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.ride-where,
+.ride-facts {
+  font-size: 14.5px;
+}
+.ride-pay {
+  color: var(--ink);
+  font-size: 25px;
+}
+.ride-timer {
+  height: 5px;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.24);
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 14px, transparent 14px 20px);
+  mask: repeating-linear-gradient(90deg, #000 0 14px, transparent 14px 20px);
+}
+.ride-card[data-show='ride'] {
+  padding: 7px 10px 0 8px;
+  border-radius: var(--radius-sm);
+}
+.ride-card[data-show='ride'] .ride-badge {
+  border-radius: 0;
+}
+.ride-card[data-show='ride'] .ride-name {
+  font-size: 16px;
+}
+.ride-card[data-show='ride'] .ride-where {
+  font-size: 14px;
+}
+.ride-card[data-show='ride'] .ride-pay {
+  font-size: 19px;
+}
+.ride-card.says .ride-where,
+.coach-text.said {
+  color: var(--ink);
+}
+.on-ride .autopilot {
+  min-height: 51px;
+  border-radius: var(--radius-pill);
+  font-size: 15.5px;
+}
+.ride-hero,
+.ride-hero[data-stage='offline'] {
+  border-radius: var(--radius-md);
+  background: var(--center-line), rgba(255, 255, 255, 0.08);
+}
+.ride-lamp {
+  color: var(--accent);
+}
+.ride-switch input,
+.toggle-row input {
+  border-radius: 8px;
+}
+.ride-switch input::after,
+.toggle-row input::after {
+  border-radius: 5px;
+}
+.ride-switch input:checked::after,
+.toggle-row input:checked::after {
+  background: var(--tar);
+}
+
+/* ---------------------------------------------------------------- The courts */
+.hoops-score {
+  height: 52px;
+  padding-top: 7px;
+}
+.hoops-side b {
+  font-size: 28px;
+  font-weight: 700;
+}
+.hoops-name {
+  color: var(--ink);
+  font-size: 17px;
+}
+.hoops-score.team .hoops-name {
+  font-size: 14.5px;
+}
+.hoops-side.has-ball,
+.tennis-score .has-ball {
+  background: none;
+}
+.tennis-score svg {
+  color: var(--accent);
+}
+.hoops-clock {
+  border-inline: 1px solid rgba(255, 255, 255, 0.3);
+  background: none;
+  color: var(--accent);
+  font-size: 22px;
+}
+.hoops-clock.hurry {
+  background: #c8372b;
+  color: var(--ink);
+}
+.hoops-meters i {
+  background: var(--ink);
+}
+.hoops-meters.on-fire .takeover {
+  background: #fff3c2;
+}
+.hoops-line {
+  padding-block: 0;
+  background: none;
+  font-size: 23px;
+  text-shadow: var(--edge);
+}
+.hoops-line.hint,
+.tennis-call[data-tone='hint'] {
+  padding-block: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.hoops-big.words {
+  font-size: 25px;
+}
+.hoops-big.words span {
+  border-radius: var(--radius-sm);
+  background: var(--center-line), var(--surface-strong);
+}
+.arc-meter-tag,
+.arc-meter-result {
+  border-radius: 3px;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.arc-meter-tag.three {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--tar);
+}
+.park-card,
+.park-court,
+.park-card.for-tennis,
+.park-court.for-tennis {
+  --sport: var(--accent);
+  --sport-soft: rgba(255, 210, 63, 0.42);
+}
+.park-card {
+  padding-top: 17px;
+}
+.park-card::before {
+  display: none;
+}
+.park-card.line {
+  padding-top: 16px;
+}
+.park-head {
+  font-size: 14.5px;
+}
+.park-title {
+  font-size: 21px;
+  letter-spacing: 0;
+}
+.park-sub,
+.park-stake {
+  font-size: 15px;
+}
+.park-small,
+.park-rank {
+  font-size: 13.5px;
+}
+.park-name {
+  font-size: 17.5px;
+}
+.park-player {
+  border-width: 2px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.1);
+}
+.park-main {
+  font-size: 17px;
+}
+.park-card .ph-btn.park-main.done {
+  border-color: #7ee2a0;
+  background: none;
+  color: #a5f0bd;
+}
+.park-bet {
+  font-size: 15px;
+}
+.park-money,
+.park-score,
+.result .park-title {
+  font-size: 26px;
+}
+.park-pot {
+  border: 0;
+  border-radius: 3px;
+  background: var(--surface-strong);
+  font-size: 15px;
+}
+.park-arrow {
+  color: var(--tar);
+}
+.coach {
+  padding: 11px 7px 6px 14px;
+}
+.coach-text {
+  font-size: 16px;
+}
+.next-up {
+  padding: 13px 8px 9px;
+}
+.next-up header {
+  font-size: 17.5px;
+}
+.next-row b {
+  font-size: 16.5px;
+}
+.next-row span span {
+  font-size: 14px;
+}
+.next-row .lamp {
+  color: var(--accent);
+}
+.friends-emotes {
+  padding: 15px 8px 8px;
+}
+
+/* ---------------------------------------------------------------- Friends */
+.tag-name,
+.tag-say {
+  border-radius: 4px;
+}
+.tag-name {
+  background: rgba(16, 19, 23, 0.8);
+  font-size: 13.5px;
+}
+.tag-arrow {
+  border-top-color: rgba(16, 19, 23, 0.8);
+}
+.tag-say {
+  font-size: 17px;
+}
+.ride-offer {
+  font-size: 17px;
+}
+
+/* ---------------------------------------------------------------- The phone in the player's hand */
+.phone {
+  background: #14181d;
+}
+.phone-title {
+  font-size: 21px;
+}
+.phone-status {
+  font-size: 13px;
+}
+.phone-app {
+  font-size: 13.5px;
+}
+.phone-page {
+  font-size: 15px;
+}
+.ph-note,
+.settings .set p {
+  font-size: 14px;
+}
+.ph-label,
+.set-name,
+.toggle-row {
+  font-size: 15px;
+}
+.settings h3 {
+  font-size: 18px;
+}
+.ph-input,
+.friends-box {
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: var(--radius-pill);
+}
+.ph-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.friends-notice {
+  border-color: var(--accent);
+}
+.me-picture {
+  border-radius: var(--radius-md);
+}
+.me-name {
+  font-size: 24px;
+}
+
+/* ---------------------------------------------------------------- Who's driving, and moving a save */
+.who-words {
+  text-shadow: var(--edge);
+}
+.who-words h2 {
+  font-family: var(--road);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.who-words p {
+  color: var(--ink);
+  font-size: 17px;
+}
+.who-arrow {
+  border-radius: var(--radius-pill);
+}
+.who-face[aria-checked='true'] {
+  border-width: 3px;
+  background: linear-gradient(#ffe48f, #c79a17);
+}
+.who-start {
+  font-size: 20px;
+}
+.who-note p,
+.account-said {
+  font-size: 15.5px;
+}
+.who-note p.problem,
+.account-said {
+  color: #ffc9a3 !important;
+}
+.account-link {
+  font-size: 16px;
+}
+.me-account strong {
+  font-size: 17.5px;
+}
+.save-card h2 {
+  font-size: 24px;
+}
+.save-who {
+  border-radius: var(--radius-pill);
+}
+
+/* ---------------------------------------------------------------- The Garage */
+.garage-top h2 {
+  font-size: 25px;
+  letter-spacing: 0;
+}
+.garage-top .purse {
+  font-size: 22px;
+}
+.garage-hello {
+  border-width: 2px;
+  border-radius: var(--radius-sm);
+  font-size: 15px;
+}
+.garage-card {
+  border-width: 2px;
+  border-radius: var(--radius-pill);
+}
+.garage-card.on {
+  border-color: var(--accent);
+  background-color: rgba(60, 50, 16, 0.86);
+}
+.garage-tag {
+  font-size: 14px;
+}
+.garage-sheet {
+  padding-top: 20px;
+  border-top: 0;
+  border-radius: 0;
+  background: var(--center-line), #14181d;
+}
+.garage-title {
+  font-size: 26px;
+}
+.garage-name {
+  letter-spacing: 0;
+}
+.garage-price {
+  font-size: 22px;
+}
+.garage-price.mine {
+  font-size: 16px;
+}
+.garage-note,
+.fact {
+  font-size: 15.5px;
+}
+.fact-bar,
+.fact-bar i {
+  border-radius: 0;
+}
+.fact-bar i {
+  background: var(--ink);
+}
+/* White on white would not be seen */
+.fact-bar b {
+  background: var(--accent);
+  box-shadow: 0 0 0 1px #14181d;
+}
+.fact.better b {
+  background: var(--ink);
+}
+.paint-swatch.active::before {
+  box-shadow:
+    0 0 0 2px #14181d,
+    0 0 0 4px var(--ink),
+    inset 0 3px 5px rgba(255, 255, 255, 0.22);
+}
+.garage-question strong {
+  font-size: 19px;
+}
+.garage-question span {
+  font-size: 15px;
+}
+.garage-line {
+  font-size: 14px;
+}
+.garage-go {
+  font-size: 19px;
+}
+.garage-go:disabled {
+  border-color: rgba(255, 255, 255, 0.4);
+  background: linear-gradient(90deg, rgba(255, 210, 63, 0.42) calc(var(--saved) * 100%), transparent 0);
+  color: var(--ink);
+}
+@media (min-aspect-ratio: 11 / 10) {
+  .garage-sheet {
+    padding-top: 18px;
+    border: 0;
+  }
+}
+@media (min-aspect-ratio: 11 / 10) and (min-height: 521px) {
+  .garage-top h2 {
+    font-size: 29px;
+  }
+  .garage-sheet {
+    padding: 28px 22px 22px;
+    border-radius: var(--radius-sm);
+  }
+  .garage-title {
+    font-size: 30px;
+  }
+}
+@media (max-aspect-ratio: 11 / 10) and (min-width: 700px) {
+  .garage-sheet {
+    padding: 28px 22px 22px;
+    border: 0;
+    border-radius: var(--radius-sm);
+  }
+}
+
+/* ---------------------------------------------------------------- Where there is more room */
+@media (min-width: 861px) and (min-height: 521px) and (pointer: fine) {
+  #street-name {
+    font-size: 19.5px;
+  }
+  .hud-btn {
+    padding-inline: 11px;
+    font-size: 16.5px;
+  }
+  .hud-side .purse-amount {
+    font-size: 22px;
+  }
+  .speedo-card {
+    min-width: 150px;
+  }
+  .speed-num {
+    font-size: 54px;
+  }
+  .speed-unit {
+    font-size: 17px;
+  }
+  .gear-badge {
+    font-size: 19px;
+  }
+  .cam-tag {
+    font-size: 14.5px;
+  }
+}
+
+/* ---------------------------------------------------------------- A phone held sideways */
+@media (max-height: 520px) {
+  #street-name {
+    font-size: 15.5px;
+  }
+  #district-name,
+  .clock-pill {
+    font-size: 13px;
+  }
+  .hud-btn,
+  .mode-controls .hud-btn {
+    padding-block: 3px 6px;
+    font-size: 13px;
+  }
+  .hud-side .purse-amount {
+    font-size: 18px;
+  }
+  .speed-num {
+    font-size: 29px;
+  }
+  .cam-tag,
+  .gear-badge {
+    font-size: 12.5px;
+  }
+  .touch-pill {
+    font-size: 12.5px;
+  }
+  .touch-btn,
+  .touch-btn.jump-btn,
+  .touch-btn.hoops-special,
+  .touch-btn.hoops-pass {
+    font-size: 14px;
+  }
+  .brake-btn,
+  .touch-btn.hoops-turbo,
+  .touch-btn.tennis-sprint {
+    font-size: 13px;
+  }
+  .gas-btn,
+  .touch-btn.sprint-btn,
+  .touch-btn.hoops-shoot,
+  .touch-btn.tennis-hit {
+    font-size: 16.5px;
+  }
+  .hoops-score {
+    height: 46px;
+  }
+  .hoops-side b {
+    font-size: 24px;
+  }
+  .hoops-line:not(.hint) {
+    font-size: 20px;
+  }
+  .autopilot {
+    font-size: 15px;
+  }
+  .ride-card[data-show='offer'] {
+    padding-top: 16px;
+  }
+  .ride-card[data-show='offer'] .ride-timer {
+    top: 10px;
+  }
+  .park-card {
+    padding-top: 14px;
+  }
+  .garage-top h2 {
+    font-size: 20px;
+  }
+  .garage-title {
+    font-size: 23px;
+  }
+  .garage-sheet {
+    padding-top: 14px;
+  }
+  .fact {
+    font-size: 14px;
+  }
+}

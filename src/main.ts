@@ -73,6 +73,12 @@ import type { RoomSky } from './net/sky';
 import { ATMOSPHERES, type AtmospherePreset, madeSky, skyAt } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
 import { mountTimeControl } from './game/timeControl';
+import { icon } from './game/dom';
+import { SOUND_OFF, SOUND_ON } from './game/hudIcons';
+import './styles/openRoad.css'; // the look, over all the other stylesheets, so it has to come last
+
+// Fetched while the loading screen plays, so that the words do not change their shape once they are on screen
+for (const weight of [500, 600, 700, 800]) document.fonts?.load(`${weight} 16px 'Open Road'`).catch(() => {});
 
 type GameMode = 'roam' | 'run';
 
@@ -409,6 +415,8 @@ async function bootstrap(): Promise<void> {
   const btnExitCar = document.getElementById('btn-exit-car')!;
   const btnCamCycle = document.getElementById('btn-cam-cycle')!;
   const btnAudio = document.getElementById('btn-audio')!;
+  const showSound = (on: boolean): void => btnAudio.replaceChildren(icon(on ? SOUND_ON : SOUND_OFF, 17));
+  showSound(false);
 
   // Basketball Court HUD Elements
   const hoopsHud = document.getElementById('hoops-hud')!;
@@ -1004,7 +1012,7 @@ async function bootstrap(): Promise<void> {
 
   btnAudio.addEventListener('click', () => {
     const on = audio.toggle();
-    btnAudio.textContent = on ? '🔊' : '🔇';
+    showSound(on);
     showToast(on ? 'Audio enabled' : 'Audio muted', 1.5);
   });
 
@@ -1014,7 +1022,7 @@ async function bootstrap(): Promise<void> {
     document
       .querySelectorAll('#radio-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-radio') === st));
-    if (audio.isEnabled()) btnAudio.textContent = '🔊';
+    if (audio.isEnabled()) showSound(true);
   };
 
   document.querySelectorAll('#radio-picker .chip-btn').forEach((btn) => {
@@ -1162,7 +1170,7 @@ async function bootstrap(): Promise<void> {
       },
       onToggleAudio: () => {
         const on = audio.toggle();
-        btnAudio.textContent = on ? '🔊' : '🔇';
+        showSound(on);
       },
       onReset: () => {
         if (!player.active) {
@@ -1179,7 +1187,7 @@ async function bootstrap(): Promise<void> {
         }
         if (!audio.isEnabled()) {
           audio.toggle();
-          btnAudio.textContent = '🔊';
+          showSound(true);
         }
         honk();
       },
@@ -1745,31 +1753,31 @@ async function bootstrap(): Promise<void> {
         ? `DOORS OPEN · ${rideState.atStationName?.toUpperCase()} STATION`
         : `NEXT STOP: ${rideState.nextStationName.toUpperCase()} · ${rideState.nextStationDistM}m`);
       setText(btnBlueLineAction, rideState.doorsOpen
-        ? '🚶 Exit Station (E)'
+        ? 'Exit Station (E)'
         : rideState.stopRequested
-        ? '🔔 Stop Requested'
-        : '🔔 Request Stop (E)');
+        ? 'Stop Requested'
+        : 'Request Stop (E)');
       btnBlueLineAction.classList.toggle('stop-req', rideState.stopRequested && !rideState.doorsOpen);
       btnBlueLineAlt.classList.remove('hidden');
       setText(btnBlueLineAlt, rideState.camView === 'cab'
-          ? '🎥 Cab View (C)'
+          ? 'Cab View (C)'
           : rideState.camView === 'window'
-          ? '🎥 Window (C)'
-          : '🎥 Rail Cam (C)');
+          ? 'Window (C)'
+          : 'Rail Cam (C)');
     } else if (!aboard && !player.activeCourt && !tennis.activeCourt) {
       const prox = world.blueLine.getStationProximity(focusX, focusZ);
       if (prox && (player.active || prox.distM < 34)) {
         blueLineHud.classList.remove('hidden');
-        setText(blueLineTitleEl, `🚇 ${prox.station.shortName} · MBTA BLUE LINE`);
+        setText(blueLineTitleEl, `${prox.station.shortName} · MBTA BLUE LINE`);
         const outEta = prox.nextOutboundSec === 0 ? 'BOARDING' : `${prox.nextOutboundSec}s`;
         const inEta = prox.nextInboundSec === 0 ? 'BOARDING' : `${prox.nextInboundSec}s`;
         setText(blueLineSubEl, `→ WONDERLAND: ${outEta}  ·  → BOWDOIN: ${inEta}`);
         btnBlueLineAction.classList.remove('stop-req');
         if (prox.boardingTrainIdx >= 0) {
-          setText(btnBlueLineAction, player.active ? '🚇 Board Train (E)' : '🚇 Board Train');
+          setText(btnBlueLineAction, player.active ? 'Board Train (E)' : 'Board Train');
           btnBlueLineAlt.classList.add('hidden');
         } else {
-          setText(btnBlueLineAction, '⚡ Call Next Train');
+          setText(btnBlueLineAction, 'Call Next Train');
           btnBlueLineAlt.classList.add('hidden');
         }
       } else {
