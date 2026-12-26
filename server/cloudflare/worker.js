@@ -1,4 +1,4 @@
-// Room server cf0719e9d915
+// Room server dbd87f0bbd73
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -1159,7 +1159,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "cf0719e9d915";
+var VERSION2 = "dbd87f0bbd73";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
@@ -1182,7 +1182,7 @@ function frontPage(host) {
 <main>
   <p class="game">02151 \xB7 Revere, Massachusetts</p>
   <h1>The server works</h1>
-  <p>This is its address. Send it to whoever works on the game. Then players can keep their game with a name and a PIN, and friends can drive together.</p>
+  <p>Players can keep their game with a name and a PIN, and friends can drive together. This is the address of the game:</p>
   <code id="address">${address}</code>
   <button id="copy">Copy the address</button>
   <small>Version ${VERSION2}</small>
@@ -1201,13 +1201,13 @@ var PAGES = [/^https:\/\/ergiismahili\.github\.io$/, /^http:\/\/(localhost|127\.
 var ROOM = new RegExp(`^/room/([${CODE_LETTERS}]{${CODE_LENGTH}})$`);
 var worker_default = {
   async fetch(request, env) {
-    const { pathname, host } = new URL(request.url);
-    if (pathname === "/") return frontPage(host);
+    const { pathname, host, origin } = new URL(request.url);
+    if (pathname === "/server") return frontPage(host);
     const code = ROOM.exec(pathname)?.[1];
     if (!code && pathname !== "/player") return new Response("There is nothing here.", { status: 404 });
     if (code && request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Only for the game.", { status: 426 });
     const page = request.headers.get("Origin") ?? "";
-    if (!PAGES.some((known) => known.test(page))) return new Response("Only for the game.", { status: 403 });
+    if (page !== origin && !PAGES.some((known) => known.test(page))) return new Response("Only for the game.", { status: 403 });
     const address = request.headers.get("CF-Connecting-IP") ?? "";
     if (!code) return answerGame(request, page, address, env);
     if (!welcome(address, makes(request) ? "newRoom" : "room", now2())) return new Response("Too often. Wait a few minutes.", { status: 429 });

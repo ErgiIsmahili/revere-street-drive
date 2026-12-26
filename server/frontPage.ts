@@ -2,8 +2,8 @@
 const VERSION = '{version}';
 
 /**
- * What the server's address shows in a browser: that it works, and the address to pass on. For whoever has just
- * set it up, who may never have seen a server before.
+ * What /server shows in a browser: that the server works, which one it is, and the address to pass on. For whoever has
+ * just set it up, who may never have seen a server before.
  */
 export function frontPage(host: string): Response {
   const address = `https://${host.replace(/[^\w.:-]/g, '')}`;
@@ -27,7 +27,7 @@ export function frontPage(host: string): Response {
 <main>
   <p class="game">02151 · Revere, Massachusetts</p>
   <h1>The server works</h1>
-  <p>This is its address. Send it to whoever works on the game. Then players can keep their game with a name and a PIN, and friends can drive together.</p>
+  <p>Players can keep their game with a name and a PIN, and friends can drive together. This is the address of the game:</p>
   <code id="address">${address}</code>
   <button id="copy">Copy the address</button>
   <small>Version ${VERSION}</small>

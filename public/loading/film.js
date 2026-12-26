@@ -60,6 +60,27 @@
     return fromNoon < halfDay - 60 ? 'day' : fromNoon < halfDay + 30 ? 'golden' : 'night';
   }
 
+  /**
+   * Players from the game's first address bring what it kept in their browser there (moved/index.html). It is only used
+   * where nobody has played yet, and only from there: anybody can write a link. This is the first script of the page, so
+   * everything else finds it as if it had always been here.
+   */
+  function comeAlong() {
+    const moved = /^#moved=([\w-]+)$/.exec(location.hash);
+    if (!moved) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    try {
+      if (new URL(document.referrer).origin !== 'https://ergiismahili.github.io') return;
+      const here = read('revere_player');
+      if (here && here.intro !== 'new') return;
+      const bytes = Uint8Array.from(atob(moved[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+      const kept = JSON.parse(new TextDecoder().decode(bytes));
+      for (const [key, value] of Object.entries(kept)) if (/^revere_\w+$/.test(key) && typeof value === 'string') localStorage.setItem(key, value);
+    } catch {
+      // Then they start new here. The first address still has everything
+    }
+  }
+
   const read = (key) => {
     try {
       return JSON.parse(localStorage.getItem(key) || 'null');
@@ -67,6 +88,8 @@
       return null;
     }
   };
+
+  comeAlong();
 
   const testing = ['1', 'true'].includes(params.get('bench'));
   const times = { __proto__: null, day: 'day', sunset: 'golden', sunrise: 'golden', golden: 'golden', night: 'night' };
