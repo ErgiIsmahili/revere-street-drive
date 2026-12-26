@@ -3,7 +3,7 @@
 A 100% free, zero-API-call 3D coastal driving game set in **Revere, Massachusetts**—built with Three.js, public-domain **MassGIS 2023** aerial orthophotos & property parcel records, and **OpenStreetMap** road & building footprints.
 
 ## Play Live
-- **Play on Phone or Desktop:** https://ergiismahili.github.io/revere-street-drive/
+- **Play on Phone or Desktop:** https://revere-street-drive.ergi-ismahili.workers.dev/
 
 ## Highlights
 - **3,931 real Revere buildings** enriched from MassGIS assessor records (`STORIES`, `STYLE`, `SITE_ADDR`) and 2023 aerial orthophotos (real sampled roof colors & exact oriented gable roof axes).

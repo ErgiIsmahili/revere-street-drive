@@ -1,0 +1,23 @@
+# How long a browser may keep a file, at Cloudflare. Without this it asks about every single one on every visit.
+# Rules go by the alphabet, not by their order here, and "!" takes back what an earlier one said.
+
+# Built files get a new name whenever something in them changes
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# These keep their names
+/assets/far/*
+  ! Cache-Control
+  Cache-Control: public, max-age=3600
+/assets/ground/*
+  ! Cache-Control
+  Cache-Control: public, max-age=3600
+/assets/polyhaven/*
+  ! Cache-Control
+  Cache-Control: public, max-age=3600
+/draco/*
+  Cache-Control: public, max-age=3600
+/models/*
+  Cache-Control: public, max-age=3600
+/loading/*
+  Cache-Control: public, max-age=600

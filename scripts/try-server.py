@@ -3,8 +3,10 @@ Plays the built game on two phones against the real server at Cloudflare, the on
 PIN, the same player on a second device, a wrong PIN, a room for two, and erasing the player again.
 
     npm run build && python3 scripts/try-server.py [--safari]
+    python3 scripts/try-server.py --live        (the game that is online, not the one in dist)
 
-GitHub does it when the commit message asks for it with [server]. It needs a connection that lets it through to workers.dev.
+GitHub does it when the commit message asks for it with [server], or with [live] for the game that is online. It needs a
+connection that lets it through to workers.dev.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from playwright.sync_api import Browser, Page, sync_playwright
 from play_common import DEVICES, ROOT, launch, serve, wait_ready, watch_errors
 
 GAME = "__revereBench.game()"
+LIVE = "https://revere-street-drive.ergi-ismahili.workers.dev/"
 failures: list[str] = []
 
 
@@ -146,14 +149,35 @@ def play(browser: Browser, base: str) -> None:
                     pass
 
 
+KEPT_FOR = """async () => {
+  const files = performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => name.startsWith(location.origin));
+  const pick = (part) => files.find((name) => name.includes(part));
+  const kept = {};
+  for (const part of ['/assets/index', '/loading/', '/polyhaven/', '/models/']) kept[part] = pick(part) ? (await fetch(pick(part), { method: 'HEAD' })).headers.get('Cache-Control') : 'none';
+  return { files: files.length, megabytes: +(performance.getEntriesByType('resource').reduce((sum, entry) => sum + entry.encodedBodySize, 0) / 1048576).toFixed(1), kept };
+}"""
+
+
+def look_at_files(browser: Browser) -> None:
+    """What a new player downloads from the game that is online, and how long their browser may keep it (public/_headers)."""
+    page = device(browser, LIVE)
+    files = page.evaluate(KEPT_FOR)
+    check("immutable" in (files["kept"]["/assets/index"] or ""), "built files are kept for good", str(files))
+    check("max-age=600" in (files["kept"]["/loading/"] or ""), "and the loading screen only for a while")
+    page.context.close()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--safari", action="store_true", help="use Safari's engine: `python3 -m playwright install webkit` first")
-    safari = ap.parse_args().safari
-    base = serve(ROOT / "dist")
+    ap.add_argument("--live", action="store_true", help="play the game that is online")
+    args = ap.parse_args()
+    base = LIVE if args.live else serve(ROOT / "dist")
     with sync_playwright() as p:
-        browser = launch(p, safari=safari)
+        browser = launch(p, safari=args.safari)
         try:
+            if args.live:
+                look_at_files(browser)
             play(browser, base)
         finally:
             browser.close()
