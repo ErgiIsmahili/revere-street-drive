@@ -2531,6 +2531,30 @@ function addFlatRoofMembrane(
   }
 }
 
+/** Aerial photos show the flat roofs of shops white or gray, whatever color the band around the top is. */
+function roofingMaterial(b: BuildingData): THREE.MeshStandardMaterial {
+  const c = new THREE.Color(b.rc ?? 0x8b8d8e);
+  const gray = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+  c.lerp(new THREE.Color(gray, gray, gray), 0.6);
+  return new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, metalness: 0 });
+}
+
+/** Lays roofing over the colored boxes that make the band around a building's top. */
+function coverRoof(g: THREE.Object3D, W: number, D: number, H: number, b: BuildingData): void {
+  let top = -Infinity;
+  for (const m of g.children) {
+    const size = m instanceof THREE.Mesh && m.geometry instanceof THREE.BoxGeometry ? m.geometry.parameters : null;
+    if (!size || size.width < W * 0.96 || size.depth < D * 0.96 || Math.abs(m.position.x) > 0.5 || Math.abs(m.position.z) > 0.5) continue;
+    top = Math.max(top, m.position.y + size.height / 2);
+  }
+  if (top < H - 0.5) return;
+  const roof = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(1.5, W - 0.5), Math.max(1.5, D - 0.5)), roofingMaterial(b));
+  roof.rotation.x = -Math.PI / 2;
+  roof.position.y = top + 0.03;
+  roof.receiveShadow = true;
+  g.add(roof);
+}
+
 // ============================================================================
 // BESPOKE TRUE-TO-PHOTO 3D ARCHITECTURAL COMPANY BUILDERS
 // ============================================================================
@@ -4697,7 +4721,12 @@ export async function buildBrandedBuildings(parent: THREE.Group, roadGrid?: Road
     //  Popeyes, Wendy's, Kelly's Roast Beef, Dunkin', Starbucks, CVS, Walgreens, BJ's, Price Rite, 7-Eleven, Pizza Hut,
     //  Uno, 99, Floramo's, Marina at the Wharf, Stop & Shop, Dollar Tree, banks, gas marts & local restaurants/retail)
     if (isBespokeStandaloneBrand(b)) {
+      const before = brandGroup.children.length;
       buildBespokeCompanyBuilding(brandGroup, b, roadGrid);
+      for (const g of brandGroup.children.slice(before)) {
+        const base = g.children[0];
+        if (base instanceof THREE.Mesh && base.geometry instanceof THREE.BoxGeometry) coverRoof(g, base.geometry.parameters.width - 0.14, base.geometry.parameters.depth - 0.14, b.h, b);
+      }
       continue;
     }
 
@@ -4940,6 +4969,7 @@ export async function buildBrandedBuildings(parent: THREE.Group, roadGrid?: Road
       const accentBand = new THREE.Mesh(new THREE.BoxGeometry(bWid + 0.44, 0.2, bLen + 0.44), accentMat);
       accentBand.position.y = b.h + 0.56;
       g.add(parapet, accentBand);
+      coverRoof(g, bWid, bLen, b.h, b);
 
       if (br === 'cityhall') {
         const copperDomeMat = new THREE.MeshStandardMaterial({

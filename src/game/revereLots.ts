@@ -82,17 +82,17 @@ function flat(buf: Buf, a: number, b: number, c: number, d: number): void {
 }
 
 /** Lays paving over an outline in small pieces, so it follows the hills. */
-function pave(buf: Buf, rings: Pt[][], box: Lot['box'], color: number[]): void {
+function pave(buf: Buf, rings: Pt[][], box: Lot['box'], color: number[], rise = PAVE, step = 0): void {
   const edges: [number, number, number, number][] = [];
   for (const ring of rings) for (let i = 0; i < ring.length; i++) edges.push([...ring[i], ...ring[(i + 1) % ring.length]]);
   const corners = new Map<string, number>();
   const corner = (x: number, z: number): number => {
     const key = `${x},${z}`;
     let at = corners.get(key);
-    if (at === undefined) corners.set(key, (at = vertex(buf, x, z, PAVE, UP, [x, z], color)));
+    if (at === undefined) corners.set(key, (at = vertex(buf, x, z, rise, UP, [x, z], color)));
     return at;
   };
-  const cell = CROSSINGS.some((c) => box[2] > c.x0 && box[0] < c.x1 && box[3] > c.z0 && box[1] < c.z1) ? FINE_GRID : GRID;
+  const cell = step || (CROSSINGS.some((c) => box[2] > c.x0 && box[0] < c.x1 && box[3] > c.z0 && box[1] < c.z1) ? FINE_GRID : GRID);
   for (let z0 = Math.floor(box[1] / cell) * cell; z0 < box[3]; z0 += cell) {
     const z1 = z0 + cell;
     const row = edges.filter((e) => Math.max(e[1], e[3]) > z0 && Math.min(e[1], e[3]) < z1 && e[1] !== e[3]);
@@ -128,12 +128,28 @@ function pave(buf: Buf, rings: Pt[][], box: Lot['box'], color: number[]): void {
           const clip = (x: number) => Math.max(x0, Math.min(x1, x));
           const [a, b, c, d] = [clip(across(l, za)), clip(across(r, za)), clip(across(r, zb)), clip(across(l, zb))];
           if (b - a + c - d < 0.01) continue;
-          const at = (x: number, z: number) => vertex(buf, x, z, PAVE, UP, [x, z], color);
+          const at = (x: number, z: number) => vertex(buf, x, z, rise, UP, [x, z], color);
           flat(buf, at(a, za), at(b, za), at(c, zb), at(d, zb));
         }
       }
     }
   }
+}
+
+/** Any outline laid over the ground, `rise` above it, with its texture in meters. Rings inside other rings are holes. */
+export function layOnGround(rings: Pt[][], rise: number): THREE.BufferGeometry {
+  const buf = newBuf();
+  const box: Lot['box'] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, z] of rings.flat()) {
+    box[0] = Math.min(box[0], x);
+    box[1] = Math.min(box[1], z);
+    box[2] = Math.max(box[2], x);
+    box[3] = Math.max(box[3], z);
+  }
+  pave(buf, rings, box, [1, 1, 1], rise, FINE_GRID);
+  const geo = finish(buf);
+  geo.deleteAttribute('color');
+  return geo;
 }
 
 /** A strip with a vertical face toward the paving: a curbstone, or a walk with a curb. `n` points at the paving. */

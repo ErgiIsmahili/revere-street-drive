@@ -232,7 +232,10 @@ function drawTank(h: HouseBuilder, b: BuildingData, R: () => number): void {
   const ground = getFootprintElevationRange(b.p);
   const [y0, low] = [ground.avgY, ground.minY - ground.avgY - 0.4];
   const H = Math.max(9, Math.min(14.5, b.h));
-  const paint = rgb(pick(['#e9e9e4', '#e2e4e2', '#dfe0da', '#ececea'], R()));
+  // White, but for the one that aerial photos show blue
+  const top = b.rc ?? 0;
+  const white = pick(['#e9e9e4', '#e2e4e2', '#dfe0da', '#ececea'], R());
+  const paint = rgb((top & 255) - (top >> 16) > 60 ? `#${top.toString(16).padStart(6, '0')}` : white);
   const [seam, rust] = [paint.map((v) => v * 0.8) as Rgb, rgb('#a59a8c')];
   const n = Math.max(20, Math.round(r * 2));
   h.face(cx, cz, 0, 1, y0);

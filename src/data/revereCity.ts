@@ -1,3 +1,4 @@
+import { EMPTY_LOT, isGone } from './goneBuildings';
 import { isSea, isWater } from './water';
 import rawCity from './revere-city.json';
 import streetsFile from './revereStreets.json';
@@ -171,10 +172,19 @@ function fitToStreets(city: RevereCityData, { buildings: fits }: StreetRoomFile)
   return { ...city, roads: narrowLanes(city.roads), buildings };
 }
 
-export const REVERE_CITY: RevereCityData = applySchoolSites(
-  fitToStreets(
-    applyVerifiedBusinessOverrides(rawCity as unknown as RevereCityData, verifiedBusinesses as unknown as VerifiedBusinessesFile),
-    streetRoom as unknown as StreetRoomFile
+/** Leaves out what has been torn down, and fences the empty lot where the trailer park was. */
+const asItStands = (city: RevereCityData): RevereCityData => ({
+  ...city,
+  buildings: city.buildings.filter((b) => !isGone(b)),
+  fences: [...(city.fences ?? []), { k: 0, h: 1.85, p: EMPTY_LOT }],
+});
+
+export const REVERE_CITY: RevereCityData = asItStands(
+  applySchoolSites(
+    fitToStreets(
+      applyVerifiedBusinessOverrides(rawCity as unknown as RevereCityData, verifiedBusinesses as unknown as VerifiedBusinessesFile),
+      streetRoom as unknown as StreetRoomFile
+    )
   )
 );
 

@@ -63,7 +63,11 @@ import {
   isHeroLandmarkFootprint,
   isWalkablePlazaCanopyFootprint,
 } from './heroLandmarks';
-import { isInfieldEdge } from './garfieldField';
+import { isFieldOutline } from '../data/ballFields';
+import { isOldSiteFence, onSchoolSite } from '../data/highSchool';
+import { buildHighSchoolSite } from './highSchoolSite';
+import { buildBreakwater } from './breakwater';
+import { buildBusYard } from './busYard';
 import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, schoolyardCourtLimits, SCHOOLYARD_TREES } from './playgrounds';
 import { buildSchools, courtyardTrees, schoolShrubs } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
@@ -4600,7 +4604,7 @@ async function buildAuditedFencesAndBarriers(
     await breathe();
     const pts = f.p;
     // Playgrounds draw their own fence, with gates
-    if (pts.length < 2 || isPlaygroundFence(pts) || isInfieldEdge(pts)) continue;
+    if (pts.length < 2 || isPlaygroundFence(pts) || isFieldOutline(pts) || isOldSiteFence(pts)) continue;
     const kind = f.k;
     // The map still has the fence from when the Point of Pines fire station was being built
     if (kind === 2 && Math.hypot(pts[0][0] - 2228, pts[0][1] + 2275) < 40) continue;
@@ -5345,7 +5349,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
-  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r) || onNorthgate(x, z, r) || onSuffolkSite(x, z, r) || onStrandTrail(x, z, r), isInsidePlayground);
+  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r) || onNorthgate(x, z, r) || onSuffolkSite(x, z, r) || onStrandTrail(x, z, r) || onSchoolSite(x, z, r), isInsidePlayground);
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 
@@ -5826,8 +5830,11 @@ export async function buildRevereWorld(
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
   buildStrandTrail(group, chunkMgr);
+  buildHighSchoolSite(group, chunkMgr, collider);
+  buildBreakwater(group, chunkMgr);
+  buildBusYard(group, chunkMgr, collider);
   await breathe();
-  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4)), ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
+  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4) && !onSchoolSite(t.x, t.z)), ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;
@@ -5842,7 +5849,7 @@ export async function buildRevereWorld(
     windTimeUniform,
     // Yards are mowed, so wild tufts stay away from buildings as well as pavement
     isInsideParkingLot: (x, z) =>
-      lots.isInsideLot(x, z) || isPavedYard(x, z) || onStrandTrail(x, z, 0.3) || collider.touches(x, z, 9),
+      lots.isInsideLot(x, z) || isPavedYard(x, z) || onStrandTrail(x, z, 0.3) || onSchoolSite(x, z) || collider.touches(x, z, 9),
     isGrassAt: isGrassTurf,
     isMarshAt,
   });

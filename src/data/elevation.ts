@@ -107,10 +107,12 @@ export function registerLevelTerracePad(
   length: number,
   width: number,
   angleRad: number,
-  feather = 12.0
+  feather = 12.0,
+  /** Height to level to; the height of the ground at the middle if left out. */
+  level?: number
 ): number {
   if (onLevelGround(x, z)) return getCrossingHeight(x, z, false);
-  const y = Math.max(0.4, getRawTerrainHeight(x, z));
+  const y = level ?? Math.max(0.4, getRawTerrainHeight(x, z));
   const halfLen = length * 0.5 + 2.5;
   const halfWid = width * 0.5 + 2.5;
   addPad({ x, z, halfLen, halfWid, cosA: Math.cos(angleRad), sinA: Math.sin(angleRad), feather, reach: Math.hypot(halfLen, halfWid) + feather, y });
