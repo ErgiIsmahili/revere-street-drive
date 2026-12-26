@@ -5,8 +5,9 @@
  * Vertex colors carry the facts to the shaders: wear or age, kind, and a number that differs per street.
  */
 import * as THREE from 'three';
-import { getSegmentSidewalkWidths, getStreetRecord, isOceanCoordinate, REVERE_CITY, RoadData, SIDEWALK_HEIGHT } from '../data/revereCity';
+import { getSegmentSidewalkWidths, getStreetRecord, isBeachBoulevard, isOceanCoordinate, REVERE_CITY, RoadData, SIDEWALK_HEIGHT } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { onBump, walkWidthAt } from '../data/beachBoulevard';
 import { circleRise } from '../data/eliotCircle';
 import { buildChunkedBufferMeshes, GeomBuffersLike, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
@@ -106,13 +107,13 @@ export function groundRise(x: number, z: number, roadGrid: RoadClearanceGrid): n
   const circle = circleRise(x, z);
   if (circle !== null) return circle;
   const near = roadGrid.nearestRoad(x, z);
-  if (!near || near.clear > 5) return null;
+  if (!near || near.clear > 9) return null;
   const road = REVERE_CITY.roads[near.road];
+  if (near.clear > 5 && !isBeachBoulevard(road)) return null;
   const record = getStreetRecord(road);
-  if (near.clear < 0.05) return 0.1;
-  const { leftW, rightW } = getSegmentSidewalkWidths(road, near.nx);
+  if (near.clear < 0.05) return onBump(x, z) ? walkTop(road, near.side) : 0.1;
   const curb = record.curb[near.side === 1 ? 1 : 0];
-  const w = (near.side === 1 ? rightW : leftW) || (curb && record.known ? CURB_ONLY : 0);
+  const w = walkWidthAt(road, near.nx, near.side, x, z) || (curb && record.known ? CURB_ONLY : 0);
   if (w === 0) return 0.06;
   const top = walkTop(road, near.side);
   if (near.clear <= w) return drivewaysNear(x, z, 1.6 + w).length ? 0.1 : top;

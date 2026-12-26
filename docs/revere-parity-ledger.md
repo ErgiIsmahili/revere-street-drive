@@ -478,12 +478,15 @@ and local news for what has changed since those photos. Everything here is insid
 | Eliot Circle | Four wooden poles with wires strung across the circle | None; it keeps metal lamps like the state roads around it | Aerial photos show no wires, but are too coarse to rule them out |
 | Eliot Circle, shape | Narrow ring road around an island 34 m wide, gravel and grass around it | Island 25 m wide, about 17 m of pavement without lines, 15 angled spaces and two accessible ones on the beach side, crosswalks on all four streets, walks, lawns, trees (`src/data/eliotCircle.ts`, `src/game/eliotCircle.ts`) | State aerial photo of spring 2025 (MassGIS, 15 cm, no restrictions) |
 | Promenade at the south end | Beach wall 20 m out on the sand | Walk along the sand from the boulevard to Ocean Pier Avenue with a low wall around the bend, level ground up to it | Same photo; USGS height map |
+| Revere Beach Boulevard, width | 8.3 m wide south of Revere Street, 11.2 m by Shirley Avenue, 10.6 to 15.6 m farther north | 12.2 m from curb to curb all along: two lanes of 3.5 m and a parking lane of 2.6 m on both sides, also where it is one way (`src/data/beachBoulevard.ts`, `.json`) | State aerial photo of spring 2025 (MassGIS, 15 cm, no restrictions), read at 26 places: 11.4 to 13.0 m, 12.2 m on average |
+| Revere Beach Boulevard, crosswalks | At street corners only | 37 crosswalks where the photo has them; at 16 of them the curb stands out into the parking lanes. Hatched strips without parking by the clock | Same photo |
+| Promenade, whole beach | 3.8 m wide, beach wall 6 to 12 m from the middle of the street | As wide as the way to its wall, mostly 5 to 7.5 m; the wall stands where its shadow shows, with gaps at the pavilions, and ends 600 m before Carey Circle, where the walk meets the sand | Same photo, wall read every 10 m |
 | Wires, whole city | 65 runs went through a building or over its roof line | None do. At a bend one more pole takes them around the corner, across the street if need be (`roofCheck` in `src/game/revereUtilities.ts`) | Rule, not a survey |
 
 Looked at and left alone: the warehouse on Lee Burbank Highway (it replaced the tank farm that is in the photos), the warehouse
 at the old cinema on Squire Road, and 19 streets that stop just short of another one (real dead ends).
 
-Made up or typical: which boats lie at the docks; what grows in the beds at Eliot Circle, the look of its benches, signs (blank: they cannot be read), stone and lights, and the height of its wall; where beams, cranes, trailers and heaps stand at Wonderland; backstops and benches; the spot of the press
+Made up or typical: which boats lie at the docks; which spaces along the boulevard are taken, the look of the promenade's benches and how many there are; what grows in the beds at Eliot Circle, the look of its benches, signs (blank: they cannot be read), stone and lights, and the height of its wall; where beams, cranes, trailers and heaps stand at Wonderland; backstops and benches; the spot of the press
 box, scoreboard and dugouts at McMackin Field; the backs of the two apartment buildings; single stones and trees.
 
 ## Harry Della Russo Stadium's Block
