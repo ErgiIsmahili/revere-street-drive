@@ -357,10 +357,30 @@ with the USGS 1 m lidar height map (public domain), fitted to the ground's own g
 - The General Edwards Bridge starts from its real banks, which climb to about 5.7 m, and only the bridge itself rises from there (to
   about 10.7 m; that height is a stand-in, because the height map leaves bridges out).
 - Filled in: about 135 small false pits in the pieced-together map, and loose bumps with no street on them.
-- Stand-in: Samuel R. Cutler Highway crosses an old rail bed by Jordan Street on a bridge that the height map leaves out. The game has no
-  path below it, so its bank goes straight on instead.
+- Samuel R. Cutler Highway's bridge over the old rail bed by Jordan Street has a section of its own below.
 - The two Salem Turnpike bridges are almost level now, because their banks turned out to be as high as the road on them.
 - Measured without bridge decks and the ends of streets past the map's edge.
+
+---
+
+## Route 1 over the Northern Strand Trail and Linden Creek
+
+North of Copeland Circle, Samuel R. Cutler Highway (Route 1) crosses the bed of the old Saugus Branch Railroad, now a paved path for
+walking and cycling, and a creek beside it. The game had a solid bank there, and a piece of the path was a parking lot.
+
+| What | Source |
+| :--- | :--- |
+| `trailBridge.json`: the banks, the slopes under both ends, the rail bed and the creek's bed | USGS 1 m lidar height map, public domain |
+| Four spans, 42.3 m in all, a deck 24.3 m wide with a walk on each side, steel beams | National Bridge Inventory, R050023AGDOTNBI: built 1937, rebuilt 1977 |
+| The path from Lynn Street to Salem Street, 1.26 km (`src/data/strandTrail.ts`) | Its line read off USGS aerial photos; it lies in the middle of the rail bed on the height map |
+| Linden Creek's line and level by the bridge | The same height map |
+
+- The three rows of columns stand where they divide the length evenly. The path then goes through the second span and the creek through
+  the third, as on the height map.
+- Typical, not measured: six columns to a row, the walls between their feet, the depth of the beams, the path's width (3 m) and its
+  gravel edges. No photo of the bridge itself could be found.
+- The inventory gives a slant of 30 degrees, but on the height map the banks lie almost straight across, so the bridge does too.
+- The path is not on the GPS, and nobody walks or rides on it by themselves.
 
 ---
 
