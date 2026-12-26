@@ -765,6 +765,60 @@ def play_stick(page: Page, name: str) -> None:
     page.mouse.up()
 
 
+def rev_it(page: Page, name: str) -> None:
+    """The sound of the engine, the gears and the boost."""
+    check(page.locator("#map-layer-picker").count() == 0 and "Imagery" not in (page.locator("#desktop-hints").text_content() or ""), "there is no imagery button")
+    page.evaluate("() => { __revereBench.teleportToLandmark('revere-beach-blvd'); document.getElementById('btn-audio').click(); }")
+    page.wait_for_function("() => __revereBench.game().audio.engine?.say", timeout=60_000)
+    where = page.evaluate("""() => {
+      const { audio } = __revereBench.game();
+      const ear = audio.ctx.createAnalyser();
+      audio.engineGain.connect(ear);
+      window.engineLevel = () => {
+        const wave = new Float32Array(ear.fftSize);
+        ear.getFloatTimeDomainData(wave);
+        return Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length);
+      };
+      return { ready: audio.engine.say !== null, plays: audio.ctx.state === 'running', thread: Boolean(audio.ctx.audioWorklet) };
+    }""")
+    check(where["ready"], "the engine has a voice", str(where))
+
+    def heard() -> float:
+        """The loudest of a few moments."""
+        most = 0.0
+        for _ in range(6):
+            page.evaluate("() => __revereBench.step(0.05)")
+            page.wait_for_timeout(90)
+            most = max(most, page.evaluate("() => engineLevel()"))
+        return float(most)
+
+    idle = heard()
+    page.keyboard.down("ArrowUp")
+    page.evaluate("() => __revereBench.step(1.5)")
+    pull = heard()
+    if where["plays"]:
+        check(0.002 < idle < pull and pull > 0.03, "it is heard, and louder with the gas down", f"{idle:.4f} and {pull:.4f}")
+    first = page.locator("#gear-value").text_content()
+    page.evaluate("() => __revereBench.step(2.5)")
+    later = page.locator("#gear-value").text_content()
+    check(first == "1" and later in ("2", "3"), "and it shifts up", f"{first} then {later}")
+    page.keyboard.down("Shift")
+    page.evaluate("() => __revereBench.step(0.4)")
+    flames = page.evaluate("() => { const { car } = __revereBench.game(); return [car.isBoosting, car.flames.mesh.visible, car.flames.power]; }")
+    check(flames[0] and flames[1] and flames[2] > 0.8, "the boost comes with flames", str(flames))
+    frames(page, 2)
+    show(f"{name}-boost", picture(page, f"{name}-boost"))
+    page.keyboard.up("Shift")
+    page.keyboard.up("ArrowUp")
+    page.evaluate("() => __revereBench.step(1)")
+    check(not page.evaluate("() => __revereBench.game().car.flames.mesh.visible"), "which go out with it")
+    page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); }")
+    page.evaluate("() => __revereBench.step(0.2)")
+    page.wait_for_timeout(900)
+    check(page.evaluate("() => engineLevel()") < 0.001, "on foot it is quiet")
+    page.evaluate("() => { __revereBench.exitOnFoot(); document.getElementById('btn-audio').click(); }")
+
+
 def meet_the_end(page: Page, name: str) -> None:
     """Drives and walks into the barriers where the map ends. verify-map-end.mjs has the rest of it."""
 
@@ -842,6 +896,8 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     frames(page, 2)
     check("Original" in (page.locator("#handling-picker .active").text_content() or ""), "G switches driving feel")
     page.keyboard.press("g")
+
+    rev_it(page, name)
 
     page.evaluate("() => __revereBench.enterOnFootAt(__revereBench.getSnapshot().position.x + 4, __revereBench.getSnapshot().position.z)")
     frames(page, 8)

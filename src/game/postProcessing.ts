@@ -291,6 +291,7 @@ const Ps5FilmicGradeShader = {
     uVignette: { value: 0.22 },
     uRainMist: { value: 0.0 },
     uTime: { value: 0.0 },
+    uRush: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -311,6 +312,7 @@ const Ps5FilmicGradeShader = {
     uniform float uVignette;
     uniform float uRainMist;
     uniform float uTime;
+    uniform float uRush;
     varying vec2 vUv;
 
     // Blender / Khronos AgX Filmic Tone Mapping (punchy cinema blacks + smooth desaturated highlights!)
@@ -370,6 +372,21 @@ const Ps5FilmicGradeShader = {
         float maxD = max(0.06, dot(hdr, vec3(0.333)) * 0.25);
         detail = clamp(detail, vec3(-maxD), vec3(maxD));
         hdr = max(vec3(0.0), hdr + detail * uClarity);
+      }
+
+      // The boost smears the edges of the picture outward, a little more in blue than in red
+      if (uRush > 0.01) {
+        vec2 away = vUv - vec2(0.5, 0.47);
+        float edge = smoothstep(0.10, 0.52, length(away)) * uRush;
+        vec3 sum = hdr;
+        float shift = hash12(gl_FragCoord.xy) - 0.5; // grain instead of five faint copies
+        for (int i = 1; i <= 5; i++) {
+          vec2 hop = away * edge * 0.021 * (float(i) + shift);
+          vec3 there = texture2D(tDiffuse, vUv - hop).rgb;
+          there.r = texture2D(tDiffuse, vUv - hop * 0.86).r;
+          sum += there;
+        }
+        hdr = mix(hdr, sum / 6.0, min(1.0, edge * 3.0));
       }
 
       // Apply exposure & AgX Filmic Tone Mapping
@@ -588,6 +605,11 @@ export class Ps5PostPipeline {
     this.gradePass.uniforms.uHighlightTint.value.copy(mood.highlightTint);
     this.gradePass.uniforms.uVignette.value = mood.vignette;
     this.gradePass.uniforms.uRainMist.value = mood.rainMist;
+  }
+
+  /** How much the edges of the picture smear, 0 to 1. */
+  public setRush(rush: number): void {
+    this.gradePass.uniforms.uRush.value = rush;
   }
 
   public setBloomEnabled(enabled: boolean): void {

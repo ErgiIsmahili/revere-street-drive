@@ -1,3 +1,7 @@
+import { EngineSound } from './engineSound';
+import type { Engine } from './engines';
+import type { Revs } from './gearbox';
+
 export type RadioStation = 'off' | 'synthwave' | 'lofi' | 'beats';
 
 export const RADIO_LABELS: Record<RadioStation, string> = {
@@ -9,10 +13,14 @@ export const RADIO_LABELS: Record<RadioStation, string> = {
 
 const RADIO_ORDER: RadioStation[] = ['off', 'synthwave', 'lofi', 'beats'];
 
+/** How loud the engine is next to everything else, and what is left of that while the radio plays. */
+const ENGINE = 0.5;
+const UNDER_RADIO = 0.55;
+
 export class DrivingAudio {
   private ctx: AudioContext | null = null;
-  private engineOsc: OscillatorNode | null = null;
-  private engineSubOsc: OscillatorNode | null = null;
+  private engine: EngineSound | null = null;
+  private driven = false;
   private engineGain: GainNode | null = null;
   private driftGain: GainNode | null = null;
   private surfGain: GainNode | null = null;
@@ -26,8 +34,6 @@ export class DrivingAudio {
   private radioStation: RadioStation = 'off';
   private radioInterval: number | null = null;
   private radioStep = 0;
-  private lastGear = 0;
-  private shiftPopTimer = 0;
 
   public isEnabled(): boolean {
     return this.enabled;
@@ -173,7 +179,7 @@ export class DrivingAudio {
       this.syncRadioTimer();
       if (this.ctx) {
         const now = this.ctx.currentTime;
-        this.engineGain?.gain.setTargetAtTime(0, now, 0.08);
+        this.engine?.stop(false);
         this.driftGain?.gain.setTargetAtTime(0, now, 0.06);
         this.surfGain?.gain.setTargetAtTime(0, now, 0.12);
         this.rainGain?.gain.setTargetAtTime(0, now, 0.12);
@@ -191,29 +197,10 @@ export class DrivingAudio {
 
     this.ctx = new AudioCtx();
 
-    // Warm dual-oscillator engine synth
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 260;
-
     this.engineGain = this.ctx.createGain();
-    this.engineGain.gain.value = 0;
-
-    this.engineOsc = this.ctx.createOscillator();
-    this.engineOsc.type = 'sawtooth';
-    this.engineOsc.frequency.value = 62;
-
-    this.engineSubOsc = this.ctx.createOscillator();
-    this.engineSubOsc.type = 'triangle';
-    this.engineSubOsc.frequency.value = 31;
-
-    this.engineOsc.connect(filter);
-    this.engineSubOsc.connect(filter);
-    filter.connect(this.engineGain);
+    this.engineGain.gain.value = ENGINE;
     this.engineGain.connect(this.ctx.destination);
-
-    this.engineOsc.start();
-    this.engineSubOsc.start();
+    this.engine = new EngineSound(this.ctx, this.engineGain);
 
     // Shared looped white-noise source for tire drift, ocean surf, rain, Logan jets & MBTA rail clatter
     const bufferSize = this.ctx.sampleRate * 2.0;
@@ -390,62 +377,15 @@ export class DrivingAudio {
     osc.stop(now + 0.56);
   }
 
-  public update(
-    speedMph: number,
-    isDrifting: boolean,
-    isBoosting: boolean,
-    vehicleKind: 'car' | 'motorcycle' | 'bicycle' = 'car'
-  ): void {
-    if (!this.enabled || !this.ctx || !this.engineOsc || !this.engineSubOsc || !this.engineGain || !this.driftGain) {
-      return;
-    }
+  /** Call each frame while somebody drives. A bicycle has no `engine`. */
+  public drive(engine: Engine | null, revs: Revs, { mph, drifting, nitro }: { mph: number; drifting: boolean; nitro: boolean }): void {
+    this.driven = true;
+    if (!this.enabled || !this.ctx || !this.engineGain || !this.driftGain) return;
     const now = this.ctx.currentTime;
-    if (vehicleKind === 'bicycle') {
-      this.engineGain.gain.setTargetAtTime(0, now, 0.06);
-      this.driftGain.gain.setTargetAtTime(0, now, 0.06);
-      return;
-    }
-    const mph = Math.abs(speedMph);
-    // Simulate 6-speed gear shifts so engine note climbs realistically up to 185+ mph
-    const gearBounds = [0, 32, 60, 92, 128, 162, 220];
-    let gear = 0;
-    while (gear < 5 && mph >= gearBounds[gear + 1]) gear++;
-    const lo = gearBounds[gear];
-    const hi = gearBounds[gear + 1];
-    const gearRpm = mph < 2 ? 0 : 0.25 + 0.75 * Math.min(1, (mph - lo) / Math.max(1, hi - lo));
-    const overall = Math.min(mph / 185, 1.15);
-
-    if (gear > this.lastGear && mph > 28) {
-      // Brief ignition-cut dip + subtle exhaust burble pop on upshifts!
-      this.shiftPopTimer = 0.09;
-      const popOsc = this.ctx.createOscillator();
-      const popGain = this.ctx.createGain();
-      popOsc.type = 'triangle';
-      popOsc.frequency.setValueAtTime(vehicleKind === 'motorcycle' ? 135 : 95, now);
-      popOsc.frequency.exponentialRampToValueAtTime(vehicleKind === 'motorcycle' ? 75 : 55, now + 0.085);
-      popGain.gain.setValueAtTime(0.04, now);
-      popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      popOsc.connect(popGain);
-      popGain.connect(this.ctx.destination);
-      popOsc.start(now);
-      popOsc.stop(now + 0.095);
-    }
-    this.lastGear = gear;
-    if (this.shiftPopTimer > 0) {
-      this.shiftPopTimer = Math.max(0, this.shiftPopTimer - 0.016);
-    }
-    const shiftDip = this.shiftPopTimer > 0 ? 0.62 : 1.0;
-
-    const pitchMult = vehicleKind === 'motorcycle' ? 1.55 : 1.0;
-    const baseFreq = (52 + gearRpm * 130 + overall * 45 + (isBoosting ? 28 : 0)) * pitchMult * (this.shiftPopTimer > 0 ? 0.92 : 1.0);
-    this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.05);
-    this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.05);
-    this.engineGain.gain.setTargetAtTime(
-      ((vehicleKind === 'motorcycle' ? 0.026 : 0.03) + overall * 0.038 + gearRpm * 0.012) * shiftDip,
-      now,
-      0.045
-    );
-    this.driftGain.gain.setTargetAtTime(isDrifting && mph > 14 ? 0.055 : 0, now, 0.06);
+    if (engine) this.engine?.drive(engine, revs, nitro);
+    else this.engine?.stop(true);
+    this.engineGain.gain.setTargetAtTime(this.radioStation === 'off' ? ENGINE : ENGINE * UNDER_RADIO, now, 0.2);
+    this.driftGain.gain.setTargetAtTime(engine && drifting && Math.abs(mph) > 14 ? 0.055 : 0, now, 0.06);
   }
 
   public playHorn(vehicleKind: 'car' | 'motorcycle' | 'bicycle' = 'car'): void {
@@ -494,11 +434,12 @@ export class DrivingAudio {
     }
   }
 
+  /** Nobody drives. */
   public silenceEngine(): void {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    if (this.engineGain) this.engineGain.gain.setTargetAtTime(0, now, 0.08);
-    if (this.driftGain) this.driftGain.gain.setTargetAtTime(0, now, 0.06);
+    if (!this.driven) return;
+    this.driven = false;
+    this.engine?.stop(true);
+    if (this.ctx) this.driftGain?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
   }
 
   public playDribble(): void {

@@ -11,6 +11,7 @@ import { buildGarageCar, forgetOldGarageCars, garageCarLater, hasGarageFile, isS
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
 import { holdInside } from './mapEnd';
+import { NitroFlames } from './nitro';
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
 import { type Siren, flashSiren } from './policeCar';
@@ -34,6 +35,8 @@ interface CarSpec {
 
 /** The road surface sits this far above a car's own zero (m). */
 const ROAD = 0.16;
+const TAIL_RED = 0xff1e2d;
+const NITRO_BLUE = new THREE.Color(0x3a6cff);
 const LYING = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 /** How far two-wheelers lean to the left while they stand: on the rider's foot, or on their stand. */
 const RESTING = 0.075;
@@ -225,12 +228,6 @@ export function exhausts({ body, pipeX }: CarSpec, length = body.length): { x: n
   return [-pipeX, pipeX].map((x) => ({ x, y: body.exhaustY - ROAD, z: length / 2, up: 0 }));
 }
 
-/** A nitro flame, which starts at the end of the pipe and points back. */
-export function flameShape({ isTwoWheeler }: BodyDef): THREE.BufferGeometry {
-  const [radius, length] = isTwoWheeler ? [0.045, 0.5] : [0.13, 1.05];
-  return new THREE.ConeGeometry(radius, length, 8).rotateX(Math.PI / 2).translate(0, 0, length / 2 + (isTwoWheeler ? 0 : 0.055));
-}
-
 function disposeObjectTree(root: THREE.Object3D): void {
   if (root.userData.shared) return; // other cars in the city use the same shapes
   root.traverse((obj) => {
@@ -320,7 +317,7 @@ export class CarController {
   private sirenLight: THREE.PointLight | null = null;
   private headlightBeams: THREE.Mesh[] = [];
   private underglowMesh: THREE.Mesh | null = null;
-  private exhaustFlames: THREE.Mesh[] = [];
+  private flames: NitroFlames | null = null;
   private carHeadLight: THREE.SpotLight;
   private carHeadTarget: THREE.Object3D;
   private carTailLight: THREE.PointLight;
@@ -357,9 +354,22 @@ export class CarController {
     for (const hear of this.bodyEars) hear();
   }
 
+  /** How far down the gas pedal is, 0 to 1. */
+  public get throttle(): number {
+    return this.handling === 'easy' || this.pilot ? this.easy.throttle : this.throttleSmoothed;
+  }
+
   /** How far a bicycle's cranks have turned, in radians. */
   public get pedal(): number {
     return this.legs.turned;
+  }
+
+  /** Where the tail lights are in the world, the left and the right. */
+  public tailLamps(into: readonly THREE.Vector3[]): void {
+    const { body } = CAR_SPECS[this.modelId];
+    const [x, y, z] = this.streetCar?.tail ?? [body.isTwoWheeler ? 0.05 : body.width * 0.35, body.tailY, body.length / 2 - 0.05];
+    this.group.updateMatrixWorld();
+    into.forEach((lamp, i) => this.bodyPivot.localToWorld(lamp.set(i === 0 ? -x : x, y + ROAD, z)));
   }
 
   /** How bright the headlights are, 0 by day. All cars follow it. */
@@ -394,7 +404,7 @@ export class CarController {
     this.group.add(this.carHeadLight, this.carHeadTarget);
 
     // Subtle ground-skimming crimson brake glow behind the rear diffuser (positioned back so it NEVER glares on chrome exhausts!)
-    this.carTailLight = new THREE.PointLight(0xff1e2d, 0, 10, 1.8);
+    this.carTailLight = new THREE.PointLight(TAIL_RED, 0, 10, 1.8);
     this.carTailLight.position.set(0, 0.46, 3.6);
     this.group.add(this.carTailLight);
 
@@ -552,7 +562,7 @@ export class CarController {
     this.takeOff();
     this.drivetrain = null;
     this.headlightBeams = [];
-    this.exhaustFlames = [];
+    this.flames = null;
     this.underglowMesh = null;
     this.glbBrakeMat = null;
     this.glbHeadlightMat = null;
@@ -797,26 +807,11 @@ export class CarController {
       this.bodyPivot.add(this.sirenLight);
     }
 
-    // Nitro flames, one out of each exhaust pipe (skipped on bicycle!)
+    // Nitro flames, one out of each exhaust pipe
     if (!d.isBicycle) {
-      const flameGeom = flameShape(d);
-      for (const { x, y, z, up } of exhausts(spec)) {
-        const flame = new THREE.Mesh(
-          flameGeom,
-          new THREE.MeshBasicMaterial({
-            color: 0x38bdf8,
-            transparent: true,
-            opacity: 0.92,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          })
-        );
-        flame.position.set(x, y + ROAD, z);
-        flame.rotation.x = -up;
-        flame.visible = false;
-        this.bodyPivot.add(flame);
-        this.exhaustFlames.push(flame);
-      }
+      const nozzles = exhausts(spec).map((pipe) => ({ ...pipe, y: pipe.y + ROAD }));
+      this.flames = new NitroFlames(nozzles, d.isTwoWheeler ? null : 0.22, d.isTwoWheeler ? 0.62 : 1);
+      this.bodyPivot.add(this.flames.mesh);
     }
 
     // Night headlight ground cones
@@ -1250,15 +1245,13 @@ export class CarController {
       ? 5.8 * glow
       : nightTail * glow;
 
-    // Animated blue-orange Nitro Boost exhaust flames!
-    for (const flame of this.exhaustFlames) {
-      flame.visible = this.isBoosting;
-      if (this.isBoosting) {
-        const flicker = 0.75 + Math.sin(elapsed * 48) * 0.35;
-        flame.scale.set(1, 1, flicker);
-        (flame.material as THREE.MeshBasicMaterial).color.setHex(
-          Math.floor(elapsed * 30) % 2 === 0 ? 0x38bdf8 : 0xf97316
-        );
+    this.carTailLight.color.setHex(TAIL_RED);
+    if (this.flames) {
+      this.flames.update(dt, this.isBoosting, this.nightLevel);
+      const { glow } = this.flames;
+      if (glow > 0.02) {
+        this.carTailLight.color.lerp(NITRO_BLUE, Math.min(1, glow * 1.4));
+        this.carTailLight.intensity += glow * (1.2 + this.nightLevel * 3.5);
       }
     }
 
@@ -1297,7 +1290,7 @@ export class CarController {
     const tireOffsets = isMoto ? [0] : [-0.85, 0.85];
     const skidOffsets = isMoto ? [0] : [-0.82, 0.82];
 
-    if (!isBike && (this.isDrifting || this.isBoosting) && Math.abs(this.speed) > 6 && this.smokeTimer > 0.04) {
+    if (!isBike && this.isDrifting && Math.abs(this.speed) > 6 && this.smokeTimer > 0.04) {
       this.smokeTimer = 0;
       for (const side of tireOffsets) {
         let slot: (typeof this.smokePool)[number] | undefined;
@@ -1318,7 +1311,6 @@ export class CarController {
         slot.vx = (Math.random() - 0.5) * 1.3;
         slot.vy = 1.2 + Math.random() * 0.8;
         slot.vz = (Math.random() - 0.5) * 1.3;
-        slot.mesh.material.color.setHex(this.isBoosting ? 0xfdba74 : 0xe2e8f0);
       }
     }
 

@@ -2357,37 +2357,6 @@ export function createGraniteCurbTexture(): {
 }
 
 /**
- * Tileable high-frequency surface micro-detail texture blended over the MassGIS aerial ground.
- */
-export function createGroundDetailTexture(): THREE.CanvasTexture {
-  const S = 256;
-  const c = document.createElement('canvas');
-  c.width = S;
-  c.height = S;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  const img = ctx.createImageData(S, S);
-  const d = img.data;
-  const rand = seededRand(9927);
-  const blotches = tileableFbm(8, 4, 9927);
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const f = blotches(x / S, y / S);
-      const v = Math.max(55, Math.min(205, Math.round(92 + f * 72 + (rand() - 0.5) * 26)));
-      const i = (y * S + x) * 4;
-      d[i] = d[i + 1] = d[i + 2] = v;
-      d[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
-  return tex;
-}
-
-/**
  * Photorealistic 512x512 tiled New England lawn turf (albedo + tangent-space normalMap):
  * natural muted daylight greens, organic fBm soil/clover patches, and layered curved grass blades.
  */

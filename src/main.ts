@@ -11,7 +11,6 @@ import { getStartHeight, getTerrainHeight } from './data/elevation';
 import {
   buildRevereWorld,
   CityWorld,
-  MapLayerMode,
   TimeOfDay,
 } from './game/cityBuilder';
 import { CarController, CarModelId, DriveInputs } from './game/carController';
@@ -44,7 +43,10 @@ import {
   saveQualityPreference,
 } from './game/quality';
 import { assetManager } from './game/assetManager';
+import { engineOf } from './game/engines';
 import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
+import { Gearbox } from './game/gearbox';
+import { Rush } from './game/rush';
 import { readBest, saveChoice } from './game/savedChoice';
 import { breathe, markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
@@ -366,6 +368,7 @@ async function bootstrap(): Promise<void> {
     document.getElementById('minimap-canvas') as HTMLCanvasElement
   );
   const audio = new DrivingAudio();
+  const gearbox = new Gearbox();
   const player = new PlayerOnFoot(
     scene,
     world.basketballCourts,
@@ -379,8 +382,8 @@ async function bootstrap(): Promise<void> {
   const tennis = new TennisEngine(scene, world.tennisCourts, player, audio, () => profile.me.tennis, camera, isTouchDevice);
 
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
+  const rush = new Rush(scene, camera, car);
   let currentWeather: WeatherMode = 'clear';
-  let mapLayer: MapLayerMode = 'hybrid';
   let gameMode: GameMode = 'roam';
 
   const runCourse = REVERE_LANDMARKS;
@@ -641,14 +644,6 @@ async function bootstrap(): Promise<void> {
     document
       .querySelectorAll('#quality-picker .chip-btn')
       .forEach((b) => b.classList.toggle('active', b.getAttribute('data-quality') === level));
-  };
-
-  const applyMapLayer = (m: MapLayerMode) => {
-    mapLayer = m;
-    world.setMapLayer(m);
-    document
-      .querySelectorAll('#map-layer-picker .chip-btn')
-      .forEach((b) => b.classList.toggle('active', b.getAttribute('data-layer') === m));
   };
 
   const applyCameraMode = (c: CameraMode) => {
@@ -1044,12 +1039,6 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  document.querySelectorAll('#map-layer-picker .chip-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      applyMapLayer(btn.getAttribute('data-layer') as MapLayerMode);
-    });
-  });
-
   const timeControl = mountTimeControl({
     start: timeOfDay,
     apply: (time, hour = null, settled = true) => (settled ? pickSky({ time, hour }) : applyAtmosphere(time, hour, false)),
@@ -1162,10 +1151,6 @@ async function bootstrap(): Promise<void> {
       onToggleOnFoot: toggleOnFoot,
       onCycleCamera: cycleCamera,
       onCycleTime: () => timeControl.next(),
-      onCycleMapLayer: () => {
-        const order: MapLayerMode[] = ['hybrid', 'satellite', 'street'];
-        applyMapLayer(order[(order.indexOf(mapLayer) + 1) % order.length]);
-      },
       onHorn: () => {
         if (!player.active) honk();
       },
@@ -1845,6 +1830,9 @@ async function bootstrap(): Promise<void> {
         tennis.getCameraOverride() ??
         player.getCameraOverride(),
     });
+    const { mode } = cameraRig;
+    rush.update(dt, aboard, !player.active && !rideState, Boolean(benchCameraOverride) || mode === 'aerial' || mode === 'orbit');
+    postPipeline?.setRush(rush.blur);
 
     focus.x = focusX;
     focus.y = focusY;
@@ -1957,6 +1945,7 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    if (rideState || (player.active && !aboard)) audio.silenceEngine();
     if (rideState) {
       const trainMph = Math.round(rideState.speedMps * 2.237);
       setText(speedEl, String(trainMph));
@@ -1966,13 +1955,14 @@ async function bootstrap(): Promise<void> {
       setText(camBadge, rideState.camView === 'cab' ? 'CAB' : rideState.camView === 'window' ? 'WINDOW' : 'RAIL');
     } else if (aboard) {
       const mph = Math.round(Math.abs(aboard.speed) * 2.237);
-      const { isBicycle, isTwoWheeler } = CAR_BODIES[aboard.car];
       setText(speedEl, String(mph));
       setText(gearEl, aboard.speed < -0.6 ? 'R' : mph < 2 ? 'N' : 'D');
       boostBar.style.width = '0%';
       driftPill.classList.toggle('hidden', !aboard.drifting);
       setText(camBadge, CAMERA_META[cameraRig.mode].badge);
-      audio.update(mph, aboard.drifting, aboard.boosting, isBicycle ? 'bicycle' : isTwoWheeler ? 'motorcycle' : 'car');
+      const engine = engineOf(aboard.car);
+      const revs = engine ? gearbox.update(dt, engine, aboard.speed, null, aboard.drifting) : gearbox.now;
+      audio.drive(engine, revs, { mph, drifting: aboard.drifting, nitro: aboard.boosting });
     } else if (player.active) {
       const walkMph = Math.round(Math.abs(player.speed) * 2.237);
       setText(speedEl, String(walkMph));
@@ -1983,31 +1973,12 @@ async function bootstrap(): Promise<void> {
     } else {
       const mph = car.getSpeedMph();
       setText(speedEl, String(mph));
-      setText(gearEl, car.isBicycle()
-        ? '🚲'
-        : car.speed < -0.6
-        ? 'R'
-        : mph < 2
-        ? 'N'
-        : mph < 32
-        ? '1'
-        : mph < 60
-        ? '2'
-        : mph < 92
-        ? '3'
-        : mph < 128
-        ? '4'
-        : mph < 162
-        ? '5'
-        : '6');
+      const engine = engineOf(car.getModelId(), car.onLoan());
+      const revs = engine ? gearbox.update(dt, engine, car.speed, car.throttle, car.isDrifting) : gearbox.now;
+      setText(gearEl, !engine ? '🚲' : revs.gear < 0 ? 'R' : mph < 2 ? 'N' : String(Math.max(1, revs.gear)));
       boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
       driftPill.classList.toggle('hidden', !car.isDrifting);
-      audio.update(
-        mph,
-        car.isDrifting,
-        car.isBoosting,
-        car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car'
-      );
+      audio.drive(engine, revs, { mph, drifting: car.isDrifting, nitro: car.isBoosting });
     }
     setText(compassEl, compassCardinal(focusHeading));
 

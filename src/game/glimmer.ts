@@ -52,7 +52,6 @@ interface Puff {
   vz: number;
   size: number;
   life: number;
-  hot: boolean;
 }
 
 /**
@@ -133,11 +132,11 @@ export class Glimmer {
     this.add(x, y, z, size, color.r * strength, color.g * strength, color.b * strength, 0);
   }
 
-  /** A puff of tire smoke, warmer when it comes with the nitro. */
-  public puff(x: number, y: number, z: number, size: number, hot: boolean): void {
+  /** A puff of tire smoke. */
+  public puff(x: number, y: number, z: number, size: number): void {
     if (this.smoke.length >= SMOKE) this.smoke.shift();
     const push = () => (Math.random() - 0.5) * 1.3;
-    this.smoke.push({ x, y, z, vx: push(), vy: 0.7 + Math.random() * 0.6, vz: push(), size, life: SMOKE_LIFE, hot });
+    this.smoke.push({ x, y, z, vx: push(), vy: 0.7 + Math.random() * 0.6, vz: push(), size, life: SMOKE_LIFE });
   }
 
   /** A dark mark on the street, from one place to another, where a tire slides. */
@@ -200,7 +199,7 @@ export class Glimmer {
       p.z += p.vz * dt;
       const old = 1 - p.life / SMOKE_LIFE;
       const cover = 0.34 * (1 - old) * Math.min(1, old * 6);
-      const [r, g, b] = p.hot ? [0.8, 0.5, 0.3] : [0.6, 0.63, 0.67];
+      const [r, g, b] = [0.6, 0.63, 0.67];
       this.add(p.x, p.y, p.z, p.size * (1 + old * 2.4), r * daylight, g * daylight, b * daylight, cover);
     }
   }

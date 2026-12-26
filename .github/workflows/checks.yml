@@ -43,6 +43,8 @@ jobs:
         run: npm run verify:gps
       - name: The end of the map
         run: npm run verify:end
+      - name: Engines
+        run: npm run verify:engine
       - name: Autopilot
         run: npm run verify:autopilot
       - name: Traffic

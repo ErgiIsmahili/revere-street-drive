@@ -3,10 +3,11 @@ import { getHeightNear, getTerrainPitchRoll } from '../data/elevation';
 import { wadeDepth } from '../data/water';
 import type { CarPose, LookChoice } from '../net/protocol';
 import { Legs, roadShade, turnCranks } from './bicycle';
-import { CAR_SPECS, exhausts, flameShape } from './carController';
+import { CAR_SPECS, exhausts } from './carController';
 import { jumped, rolled, wheelTurn } from './carMath';
 import type { GameContext } from './context';
 import type { Glimmer } from './glimmer';
+import { NitroFlames } from './nitro';
 import { flashSiren } from './policeCar';
 import { Presence } from './presence';
 import type { RiderMotion } from './riders';
@@ -26,7 +27,7 @@ const PATIENCE = 1.2;
 const WARM = new THREE.Color(1, 0.86, 0.62);
 const RED = new THREE.Color(1, 0.1, 0.13);
 const BLUE = new THREE.Color(0.12, 0.32, 1);
-const NITRO = [new THREE.Color(0x38bdf8), new THREE.Color(0xf97316)];
+const NITRO = new THREE.Color(0x2f6bff);
 
 const spot = new THREE.Vector3();
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -55,7 +56,7 @@ export class FriendVehicle {
   private readonly two: boolean;
   private readonly shadow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly beams = new THREE.Mesh(flat, beamLight);
-  private readonly flames: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
+  private readonly flames: NitroFlames | null = null;
   /** What the police lights throw on the street. */
   private readonly siren: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
   private placed = false;
@@ -103,14 +104,8 @@ export class FriendVehicle {
     this.beams.scale.set(this.two ? 3.6 : 6.2, 1, 20);
     this.beams.position.set(0, ROAD + 0.05, -this.length / 2 - 9.8);
     if (!body.isBicycle) {
-      const cone = flameShape(body);
-      for (const { x, y, z, up } of exhausts(CAR_SPECS[vehicle.id], this.length)) {
-        const flame = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false }));
-        flame.position.set(x, y + ROAD, z);
-        flame.rotation.x = -up;
-        flame.visible = false;
-        this.flames.push(flame);
-      }
+      const nozzles = exhausts(CAR_SPECS[vehicle.id], this.length).map((pipe) => ({ ...pipe, y: pipe.y + ROAD }));
+      this.flames = new NitroFlames(nozzles, this.two ? null : ROAD + 0.05, this.two ? 0.62 : 1);
     }
     if (vehicle.id === 'cruiser') {
       this.siren = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ map: beamLight.map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -118,7 +113,7 @@ export class FriendVehicle {
       this.siren.position.y = ROAD + 0.04;
       this.siren.visible = false;
     }
-    for (const extra of [this.shadow, this.beams, this.siren, ...this.flames]) {
+    for (const extra of [this.shadow, this.beams, this.siren, this.flames?.mesh]) {
       if (!extra) continue;
       extra.userData.free = true; // fades by itself, see Presence
       this.group.add(extra);
@@ -165,7 +160,7 @@ export class FriendVehicle {
     if (this.two) this.balance(pose);
     this.beams.visible = driven && night > 0.05 && presence.shown > 0.6;
     beamLight.opacity = night * 0.45;
-    for (const flame of this.flames) flame.visible = pose.boosting;
+    this.flames?.update(dt, pose.boosting && driven, night);
     if (driven && presence.shown > 0.6 && !presence.arriving) this.glow(dt, pose, parts, night);
     else if (this.siren) this.siren.visible = false;
 
@@ -257,13 +252,8 @@ export class FriendVehicle {
         siren.material.color.copy(color).multiplyScalar(0.05 + night * 0.4);
       }
     }
-    if (pose.boosting) {
-      for (const flame of this.flames) {
-        flame.scale.z = 0.75 + Math.sin(time * 48) * 0.35;
-        flame.material.color.copy(NITRO[Math.floor(time * 30) % 2]);
-      }
-    }
-    if (!isBicycle && Math.abs(pose.speed) > 6 && (pose.drifting || pose.boosting)) this.burn(dt, pose);
+    if (this.flames && this.flames.power > 0.05) this.lamp(spot.set(0, 0.3, this.length / 2 + 0.5), 2.4, NITRO, this.flames.glow * (0.25 + night * 0.5));
+    if (!isBicycle && Math.abs(pose.speed) > 6 && pose.drifting) this.burn(dt);
     else this.slid = null;
   }
 
@@ -274,7 +264,7 @@ export class FriendVehicle {
   }
 
   /** Smoke from the rear tires, and marks where they slide. */
-  private burn(dt: number, pose: CarPose): void {
+  private burn(dt: number): void {
     const { glimmer, two } = this;
     const [fx, fz] = [Math.sin(this.heading), -Math.cos(this.heading)];
     const back = two ? 0.7 : 1.5;
@@ -283,10 +273,9 @@ export class FriendVehicle {
     this.markIn -= dt;
     if (this.smokeIn <= 0) {
       this.smokeIn = 0.07;
-      for (const side of tires) glimmer.puff(this.x - fx * back - fz * side, this.y + ROAD + 0.25, this.z - fz * back + fx * side, two ? 0.7 : 1, !pose.drifting);
+      for (const side of tires) glimmer.puff(this.x - fx * back - fz * side, this.y + ROAD + 0.25, this.z - fz * back + fx * side, two ? 0.7 : 1);
     }
-    if (!pose.drifting) this.slid = null;
-    else if (this.markIn <= 0 || !this.slid) {
+    if (this.markIn <= 0 || !this.slid) {
       this.markIn = 0.07;
       const now = tires.map((side) => ({ x: this.x - fx * back - fz * side, z: this.z - fz * back + fx * side }));
       this.slid?.forEach((from, i) => {
@@ -303,8 +292,7 @@ export class FriendVehicle {
     this.shadow.material.dispose();
     if (this.shadow.geometry !== flat) this.shadow.geometry.dispose();
     this.siren?.material.dispose();
-    this.flames[0]?.geometry.dispose();
-    for (const flame of this.flames) flame.material.dispose();
+    this.flames?.dispose();
     void this.body.dispose().then(() => this.presence.dispose());
   }
 }
