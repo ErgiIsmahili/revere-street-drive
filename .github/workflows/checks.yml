@@ -1,5 +1,5 @@
 name: Checks
-# Only on this test branch: takes the reference pictures and writes them into the log
+# Only on this test branch: compares the reference pictures twice and writes today's into the log
 on:
   push:
 permissions:
@@ -26,12 +26,9 @@ jobs:
           python3 - <<'P'
           import base64, pathlib
           for f in sorted(pathlib.Path('tests/golden-actual').glob('*.png')):
-              if f.stem not in ('broadway-city-hall', 'shirley-ave', 'point-of-pines'):
-                  continue
               text = base64.b64encode(f.read_bytes()).decode()
               for i in range(0, len(text), 8000):
                   print(f'SHOT {f.stem} {i // 8000:04d} {text[i:i + 8000]}')
           P
-      - run: for a in broadway-city-hall shirley-ave point-of-pines; do cp tests/golden-actual/$a.png tests/golden/; done
-      - name: Again, against the new ones
+      - name: Once more
         run: npm run verify:visual
