@@ -102,8 +102,14 @@ button svg {
   padding: 2px 4px 2px 2px;
 }
 #street-name {
+  overflow: hidden;
   font-size: 18px;
   font-weight: 700;
+  text-overflow: ellipsis;
+}
+/* A long name takes the room of the district before it is cut */
+#district-name {
+  flex-shrink: 100;
 }
 .location-pill .dot {
   flex: none;
@@ -146,6 +152,9 @@ button svg {
   border: 0;
   background: none;
   color: var(--accent);
+}
+.clock-pill:hover {
+  border-color: transparent;
 }
 @media (hover: hover) {
   .hud-btn:hover,
