@@ -16,7 +16,7 @@ import type { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { breathe } from './startup';
 
 /** Main roads with metal lamp posts and no wooden poles. */
-const METAL = /^(Revere Beach (Boulevard|Parkway)|Ocean Avenue|Tomasello Way|Winthrop Parkway|Lynnway|Patriot Parkway|Broadway|)$/;
+const METAL = /^(Revere Beach (Boulevard|Parkway)|Ocean Avenue|Tomasello Way|Winthrop Parkway|Eliot Circle|Lynnway|Patriot Parkway|Broadway|)$/;
 
 /** The new streets at Suffolk Downs, one of them without a name, have lamp posts and all wires underground. */
 const NEW_STREETS = /^(Salt Street|Suffolk Downs Boulevard|Boudrot Road|Sales Creek Drive)$/;
@@ -45,6 +45,40 @@ const NEUTRAL = 8.75;
 const PHONE = 6.75;
 
 type P2 = [number, number];
+type End = { x: number; y: number; z: number };
+
+/** Tells whether wires strung between two poles would run into a building: its roof, or the storey they pass. */
+function roofCheck(): (a: End, b: End) => boolean {
+  const CELL = 30;
+  const near = new Map<string, { p: number[][]; top: number }[]>();
+  for (const b of REVERE_CITY.buildings) {
+    if (b.a === 9 || b.p.length < 3) continue;
+    const [xs, zs] = [b.p.map((q) => q[0]), b.p.map((q) => q[1])];
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const it = { p: b.p as number[][], top: getTerrainHeight((x0 + x1) / 2, (z0 + z1) / 2) + b.h };
+    for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
+      const g = near.get(`${i},${j}`);
+      if (g) g.push(it);
+      else near.set(`${i},${j}`, [it]);
+    }
+  }
+  const inside = (p: number[][], x: number, z: number): boolean => {
+    let k = false;
+    for (let a = 0, b = p.length - 1; a < p.length; b = a++) if (p[a][1] > z !== p[b][1] > z && x < ((p[b][0] - p[a][0]) * (z - p[a][1])) / (p[b][1] - p[a][1]) + p[a][0]) k = !k;
+    return k;
+  };
+  return (a, b) => {
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    let deep = 0;
+    for (let s = 1; s < len; s++) {
+      const t = s / len;
+      const [x, z] = [a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t];
+      const low = a.y + (b.y - a.y) * t + PHONE - 0.32 - 4 * t * (1 - t) * len * 0.021;
+      for (const q of near.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []) if (q.top > low && inside(q.p, x, z) && ++deep > 1) return true;
+    }
+    return false;
+  };
+}
 
 /** Joins pieces of the same street end to end, so poles keep an even beat across map breaks. */
 function streets(use: (road: RoadData) => boolean): { name: string; w: number; main: boolean; p: P2[] }[] {
@@ -83,7 +117,7 @@ function streets(use: (road: RoadData) => boolean): { name: string; w: number; m
   return list.filter((r) => !r.gone);
 }
 
-export async function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, homes: Map<string, BuildingData[]>, ramps: [number, number][]): Promise<Pole[]> {
+export async function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialColliderGrid, homes: Map<string, BuildingData[]>, ramps: [number, number][], blocked = roofCheck()): Promise<Pole[]> {
   const poles: Pole[] = [];
   const near = new Map<string, Pole[]>();
   const rampGrid = new Map<string, [number, number][]>();
@@ -114,40 +148,67 @@ export async function placePoles(roadGrid: RoadClearanceGrid, collider: SpatialC
     const [ex, ez] = [road.p[road.p.length - 1][0] - road.p[0][0], road.p[road.p.length - 1][1] - road.p[0][1]];
     const want = h % 2 ? 1 : -1;
     const side = (-ez * 0.94 + ex * 0.34) * want >= 0 ? 1 : -1;
+    /** A pole at distance d down one side of the street, or nothing where one cannot stand. */
+    const stand = (d: number, on: number, reach: number): Pole | null => {
+      if (d < 3 || d > L - 3) return null;
+      let i = 1;
+      while (i < at.length - 1 && at[i] < d) i++;
+      const len = at[i] - at[i - 1] || 1;
+      const [ux, uz] = [(road.p[i][0] - road.p[i - 1][0]) / len, (road.p[i][1] - road.p[i - 1][1]) / len];
+      const [nx, nz] = [-uz * on, ux * on];
+      const off = road.w / 2 + 0.5;
+      const [x, z] = [road.p[i - 1][0] + ux * (d - at[i - 1]) + nx * off, road.p[i - 1][1] + uz * (d - at[i - 1]) + nz * off];
+      if (isOceanCoordinate(x, z) || roadGrid.minCurbClearance(x, z) < 0.25 || collider.touches(x, z, 0.35) || onRamp(x, z) || crowded(x, z, reach)) return null;
+      return { x, z, y: standAt(x, z, roadGrid) - 0.12, ux, uz, ix: -nx, iz: -nz, main: road.main, light: false, can: false, street };
+    };
+    const keep = (p: Pole): void => {
+      const c = cell(p.x, p.z);
+      const g = near.get(c);
+      if (g) g.push(p);
+      else near.set(c, [p]);
+    };
     const n = Math.max(1, Math.round((L - 18) / 35));
     let count = h % 3;
+    const mine: { d: number; p: Pole }[] = [];
     for (let k = 0; k <= n; k++) {
-      let best: (Pole & { score: number }) | null = null;
+      let best: { d: number; p: Pole; score: number } | null = null;
       for (const shift of [0, 2, -2, 4, -4, 6, -6, 8, -8, 11, -11]) {
         const d = 9 + ((L - 18) * k) / n + shift;
-        if (d < 3 || d > L - 3) continue;
-        let i = 1;
-        while (i < at.length - 1 && at[i] < d) i++;
-        const len = at[i] - at[i - 1] || 1;
-        const [ux, uz] = [(road.p[i][0] - road.p[i - 1][0]) / len, (road.p[i][1] - road.p[i - 1][1]) / len];
-        const [nx, nz] = [-uz * side, ux * side];
-        const off = road.w / 2 + 0.5;
-        const [x, z] = [road.p[i - 1][0] + ux * (d - at[i - 1]) + nx * off, road.p[i - 1][1] + uz * (d - at[i - 1]) + nz * off];
-        if (isOceanCoordinate(x, z) || roadGrid.minCurbClearance(x, z) < 0.25 || collider.touches(x, z, 0.35) || onRamp(x, z) || crowded(x, z, 15)) continue;
+        const p = stand(d, side, 15);
+        if (!p) continue;
         // Lot lines suit a pole better than front doors
         let gap = 7;
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of homes.get(`${Math.floor(x / 20) + a},${Math.floor(z / 20) + b}`) ?? []) {
-          const [qx, qz] = [q.ob![0] - x, q.ob![1] - z];
-          if (qx * nx + qz * nz > 0) gap = Math.min(gap, Math.abs(qx * ux + qz * uz));
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of homes.get(`${Math.floor(p.x / 20) + a},${Math.floor(p.z / 20) + b}`) ?? []) {
+          const [qx, qz] = [q.ob![0] - p.x, q.ob![1] - p.z];
+          if (qx * p.ix + qz * p.iz < 0) gap = Math.min(gap, Math.abs(qx * p.ux + qz * p.uz));
         }
         const score = gap - Math.abs(shift) * 0.35;
-        if (!best || score > best.score) best = { x, z, y: standAt(x, z, roadGrid) - 0.12, ux, uz, ix: -nx, iz: -nz, main: road.main, light: false, can: false, street, score };
+        if (!best || score > best.score) best = { d, p, score };
       }
       if (!best) continue;
       count++;
-      best.light = count % 3 !== 0;
-      best.can = count % 4 === 1;
-      poles.push(best);
-      const c = cell(best.x, best.z);
-      const g = near.get(c);
-      if (g) g.push(best);
-      else near.set(c, [best]);
+      best.p.light = count % 3 !== 0;
+      best.p.can = count % 4 === 1;
+      mine.push(best);
+      keep(best.p);
     }
+    // Where a bend would send the wires through a corner building, one more pole takes them around it,
+    // on the far side of the street when the near side has no room
+    for (let k = 0; k + 1 < mine.length; k++) {
+      const [a, b] = [mine[k], mine[k + 1]];
+      if (Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z) >= 78 || !blocked(a.p, b.p)) continue;
+      let best: { d: number; p: Pole; score: number } | null = null;
+      for (const on of [side, -side]) for (let d = a.d + 5; d <= b.d - 5; d += 1.5) {
+        const p = stand(d, on, 6);
+        if (!p || blocked(a.p, p) || blocked(p, b.p)) continue;
+        const score = -Math.abs(d - (a.d + b.d) / 2) - (on === side ? 0 : 100);
+        if (!best || score > best.score) best = { d, p, score };
+      }
+      if (!best) continue;
+      mine.splice(++k, 0, best);
+      keep(best.p);
+    }
+    for (const { p } of mine) poles.push(p);
   }
   return poles;
 }
@@ -242,7 +303,8 @@ export async function buildUtilityPoles(
     if (g) g.push(b);
     else homes.set(k, [b]);
   }
-  const poles = await placePoles(roadGrid, collider, homes, ramps);
+  const blocked = roofCheck();
+  const poles = await placePoles(roadGrid, collider, homes, ramps, blocked);
   if (!poles.length) return { lights: [] };
 
   const place = (p: Pole, i: number): InstancedPlacement => ({ x: p.x, y: p.y, z: p.z, ry: Math.atan2(p.ix, p.iz), rz: (((i * 37) % 13) / 13 - 0.5) * 0.022 });
@@ -291,7 +353,8 @@ export async function buildUtilityPoles(
     }
   };
   const span = (a: Pole, b: Pole, tap: boolean): void => {
-    // A bridge is almost as high as the poles beside it, so no wires cross one
+    // A bridge is almost as high as the poles beside it, so no wires cross one, and none run through a house
+    if (blocked(a, b)) return;
     for (let t = 0; t <= 1; t += 0.05) if (nearDeck(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)) return;
     const d = Math.hypot(a.x - b.x, a.z - b.z);
     const at = (p: Pole, y: number, o: number): V3 => [p.x + p.ix * o, p.y + y, p.z + p.iz * o];
@@ -309,12 +372,14 @@ export async function buildUtilityPoles(
     if (g) g.push(p);
     else grid.set(k, [p]);
   }
-  const closest = (x: number, z: number, reach: number, skip = -1): Pole | null => {
+  /** The nearest pole on another street that wires can reach without passing through a building. */
+  const closest = (from: Pole, reach: number): Pole | null => {
+    const { x, z } = from;
     let best: Pole | null = null;
     let d = reach;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of grid.get(`${Math.floor(x / 32) + i},${Math.floor(z / 32) + j}`) ?? []) {
       const e = Math.hypot(p.x - x, p.z - z);
-      if (p.street !== skip && e < d) [best, d] = [p, e];
+      if (p.street !== from.street && e < d && !blocked(from, p)) [best, d] = [p, e];
     }
     return best;
   };
@@ -325,7 +390,7 @@ export async function buildUtilityPoles(
     // The first and last poles of a street tie into the street they meet
     const first = !i || poles[i - 1].street !== p.street;
     if (first || !linked) {
-      const q = closest(p.x, p.z, 31, p.street);
+      const q = closest(p, 31);
       if (q && !(first && linked && p.street > q.street && Math.hypot(q.x - p.x, q.z - p.z) < 12)) span(p, q, true);
     }
   });

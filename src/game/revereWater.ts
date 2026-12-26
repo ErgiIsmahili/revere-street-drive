@@ -487,11 +487,14 @@ function buildDocks(parent: THREE.Group, chunkMgr: SpatialChunkManager): void {
     const [mx, mz] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const level = tideLevel(mx, mz);
     const ry = Math.atan2(ux, uz);
-    planks.push({ x: mx, y: level + 0.5, z: mz, ry, sx: width, sz: len });
+    // A narrow piece is the walkway out from the bank: it slopes from the ground down to the float, and no boat ties up to it
+    const walkway = width < 1.9;
+    const [ya, yb] = [a, b].map(([x, z]) => (walkway ? Math.max(level + 0.5, getTerrainHeight(x, z) + 0.2) : level + 0.5));
+    planks.push({ x: mx, y: (ya + yb) / 2, z: mz, rx: -Math.atan2(yb - ya, len), ry, sx: width, sz: Math.hypot(len, yb - ya) });
     for (let s = 1.5; s < len; s += 6) {
-      for (const side of [-1, 1]) posts.push({ x: a[0] + ux * s - uz * side * (width / 2 + 0.1), y: level + 1.5, z: a[1] + uz * s + ux * side * (width / 2 + 0.1) });
+      for (const side of [-1, 1]) posts.push({ x: a[0] + ux * s - uz * side * (width / 2 + 0.1), y: ya + ((yb - ya) * s) / len + 1, z: a[1] + uz * s + ux * side * (width / 2 + 0.1) });
     }
-    if (len < 7 || len > 90) return;
+    if (walkway || len < 7 || len > 90) return;
     for (let s = 3; s < len - 1; s += 4.4) {
       for (const side of [-1, 1]) {
         const roll = hash(id * 7.3 + s * 3.1 + side);
