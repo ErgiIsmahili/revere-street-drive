@@ -57,6 +57,8 @@ jobs:
         run: npm run verify:gps
       - name: The end of the map
         run: npm run verify:end
+      - name: Engines
+        run: npm run verify:engine
       - name: Autopilot
         run: npm run verify:autopilot
       - name: Traffic
@@ -91,11 +93,11 @@ jobs:
         run: npm run build
       - name: Every street can be drawn while loading
         run: npm run verify:places
-      - uses: actions/upload-artifact@v4
+      # In the cache, not among the artifacts: a private repository only has room for a few of those for free
+      - uses: actions/cache/save@v4
         with:
-          name: dist
+          key: dist-${{ github.run_id }}
           path: dist
-          retention-days: 1
 
   play:
     name: Play the built game (${{ matrix.device }})
@@ -109,18 +111,24 @@ jobs:
         device: [desktop, phone]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: dist
+          key: dist-${{ github.run_id }}
           path: dist
+          fail-on-cache-miss: true
       - run: pip install --quiet playwright pillow
       - name: Smoke test
         # [pictures] in the commit message also writes small pictures of the courts into the log
         env:
           PICTURES: ${{ contains(github.event.head_commit.message, '[pictures]') && '1' || '' }}
         run: python3 scripts/smoke.py --only ${{ matrix.device }}
+      - uses: actions/cache/save@v4
+        with:
+          key: shots-${{ matrix.device }}-${{ github.run_id }}
+          path: bench-shots
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: smoke-shots-${{ matrix.device }}
           path: bench-shots
@@ -135,11 +143,16 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          pattern: smoke-shots-*
+          key: shots-desktop-${{ github.run_id }}
           path: bench-shots
-          merge-multiple: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          key: shots-phone-${{ github.run_id }}
+          path: bench-shots
+          fail-on-cache-miss: true
       - run: pip install --quiet playwright pillow
       - run: python3 scripts/smoke.py --compare
 
@@ -156,10 +169,11 @@ jobs:
         device: [desktop, phone]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: dist
+          key: dist-${{ github.run_id }}
           path: dist
+          fail-on-cache-miss: true
       - run: pip install --quiet playwright pillow
       - name: Use the GPS
         # [pictures] in the commit message also writes small pictures into the log
@@ -180,10 +194,11 @@ jobs:
         engine: [chrome, safari]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: dist
+          key: dist-${{ github.run_id }}
           path: dist
+          fail-on-cache-miss: true
       - run: pip install --quiet playwright pillow
       - if: matrix.engine == 'safari'
         run: python3 -m playwright install --with-deps webkit
@@ -217,10 +232,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: dist
+          key: dist-${{ github.run_id }}
           path: dist
+          fail-on-cache-miss: true
       - run: pip install --quiet playwright pillow
       - env:
           MESSAGE: ${{ github.event.head_commit.message }}
@@ -236,10 +252,11 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: dist
+          key: dist-${{ github.run_id }}
           path: dist
+          fail-on-cache-miss: true
       - run: pip install --quiet playwright pillow
       - env:
           MESSAGE: ${{ github.event.head_commit.message }}
@@ -255,10 +272,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: dist
+          key: dist-${{ github.run_id }}
           path: dist
+          fail-on-cache-miss: true
       - run: pip install --quiet playwright pillow
       - env:
           PICTURES: '1'
@@ -273,15 +291,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: dist
+          key: dist-${{ github.run_id }}
           path: dist
+          fail-on-cache-miss: true
       - run: pip install --quiet playwright pillow && python3 -m playwright install --with-deps webkit
       - run: python3 scripts/smoke.py --only phone --safari
       - run: python3 scripts/play-gps.py --only phone --safari
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: safari-shots
           path: bench-shots
@@ -306,14 +326,16 @@ jobs:
         with:
           node-version: 22
       - run: cd main && npm install --no-audit --no-fund && npm run build
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: dist
+          key: dist-${{ github.run_id }}
           path: dist
+          fail-on-cache-miss: true
       - run: pip install --quiet playwright pillow
       - run: python3 scripts/compare-builds.py main/dist dist
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: compare-shots
           path: bench-shots
@@ -350,9 +372,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: dist
+          key: dist-${{ github.run_id }}
           path: dist
+          fail-on-cache-miss: true
       - run: pip install --quiet playwright pillow
       - run: npm run verify:visual
