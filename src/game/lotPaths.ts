@@ -1,4 +1,4 @@
-import { ballStops } from '../data/courts';
+import { courtSolids } from '../data/courts';
 import { BuildingData, RevereCityData, getRoadLaneSpec } from '../data/revereCity';
 import { DEPTH, Lot, Pt, STALL, StripKind, WALK, readLots } from './lotData';
 import { StreetNetwork, joinStreets } from './streetNetwork';
@@ -374,7 +374,7 @@ export class LotPaths {
     this.city.buildings.forEach((b, i) => {
       if (meet(this.boxes[i], box)) fill(f, [b.p], Ground.Solid);
     });
-    for (const fence of [...(this.city.fences ?? []).map(({ p }) => p), ...ballStops()]) {
+    for (const fence of [...(this.city.fences ?? []).map(({ p }) => p), ...courtSolids()]) {
       if (meet(boxOf(fence), box)) for (let i = 1; i < fence.length; i++) stroke(f, fence[i - 1], fence[i], 0.4, Ground.Solid);
     }
 

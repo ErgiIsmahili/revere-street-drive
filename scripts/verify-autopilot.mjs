@@ -41,7 +41,7 @@ const spread = (what, pts) => {
 };
 for (const b of REVERE_CITY.buildings) spread('wall', [...b.p, b.p[0]]);
 for (const f of REVERE_CITY.fences) spread('wall', f.p);
-for (const f of G.ballStops()) spread('wall', f);
+for (const f of G.courtSolids()) spread('wall', f);
 for (const lot of G.readLots()) {
   for (const r of lot.rows) {
     const at = (s, d) => [r.x + r.u[0] * s * G.STALL + r.v[0] * d, r.z + r.u[1] * s * G.STALL + r.v[1] * d];

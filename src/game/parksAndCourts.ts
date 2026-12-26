@@ -1,9 +1,23 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildGarfieldField, onGarfieldField } from './garfieldField';
-import { APRON, REVERE_BASKETBALL_COURTS, REVERE_TENNIS_COURTS, isNearBasketballCourt, isNearTennisCourt, type BasketballCourtDef, type TennisCourtDef } from '../data/courts';
-import { getTerrainHeight, onLevelGround, registerLevelTerracePad } from '../data/elevation';
+import {
+  REVERE_BASKETBALL_COURTS,
+  REVERE_TENNIS_COURTS,
+  courtFurniture,
+  courtSolids,
+  isLitTennis,
+  isNearBasketballCourt,
+  isNearTennisCourt,
+  slabOf,
+  tennisLights,
+  tennisNeighbors,
+  type BasketballCourtDef,
+  type TennisCourtDef,
+} from '../data/courts';
+import { getRawTerrainHeight, getTerrainHeight, levelBank, registerCourtPad, registerLevelTerracePad } from '../data/elevation';
 import { isInsidePlayground } from './playgrounds';
+import type { SpatialColliderGrid } from './spatialGrid';
 import { buildStadiumField, onStadium } from './stadiumField';
 
 export { REVERE_BASKETBALL_COURTS, REVERE_TENNIS_COURTS, isNearBasketballCourt, isNearTennisCourt };
@@ -61,6 +75,18 @@ const REVERE_BASEBALL_FIELDS: BaseballFieldDef[] = [
   { name: 'Whelan Park Diamond', x: -1975.0, z: -37.4, radius: 36, angle: Math.PI * 0.58 },
 ];
 
+/**
+ * The ground at Hill Park is level already, but its banks come up to the courts and to the lights where games start.
+ * These parts are dug out to the level of the court: from and to along it, from and to across it, and how wide the slope
+ * around it is (m).
+ */
+const HILL_PARK_BANKS: [id: string, along: [number, number], across: [number, number], feather: number][] = [
+  ['hill-park-east', [-17.4, -6], [-10, 10], 3.4],
+  ['hill-park-west', [-17.4, -6], [-10, 10], 3.4],
+  ['hill-park-tennis-1', [-16.4, 16.4], [-10.6, -5], 2],
+  ['hill-park-tennis-2', [-16.4, 8], [5, 10.4], 1.2],
+];
+
 let sportsTerracePadsRegistered = false;
 
 /**
@@ -72,17 +98,16 @@ export function registerSportsTerracePads(): void {
   if (sportsTerracePadsRegistered) return;
   sportsTerracePadsRegistered = true;
   for (const c of REVERE_BASKETBALL_COURTS) {
-    registerLevelTerracePad(c.x, c.z, c.length + 5.0, c.width + 5.0, c.angle, 12.0);
+    registerCourtPad(c, slabOf(c), 3.7, 12, getRawTerrainHeight(c.x, c.z));
   }
   for (const t of REVERE_TENNIS_COURTS) {
-    registerLevelTerracePad(
-      t.x,
-      t.z,
-      (t.slabLength ?? 31.6) + 8.0,
-      (t.slabWidth ?? 15.8) + 8.0,
-      t.angle,
-      16.0
-    );
+    const pair = tennisNeighbors(t);
+    const level = pair.reduce((sum, { x, z }) => sum + getRawTerrainHeight(x, z), 0) / pair.length;
+    registerCourtPad(t, slabOf(t), 6.5, 16, level);
+  }
+  for (const [id, along, across, feather] of HILL_PARK_BANKS) {
+    const court = [...REVERE_BASKETBALL_COURTS, ...REVERE_TENNIS_COURTS].find((c) => c.id === id)!;
+    levelBank(court, along, across, feather);
   }
   for (const b of REVERE_BASEBALL_FIELDS) {
     registerLevelTerracePad(b.x, b.z, b.radius * 1.9, b.radius * 1.9, b.angle, 14.0);
@@ -548,7 +573,8 @@ export interface ParksAndCourtsResult {
  */
 export function buildRevereParksAndCourts(
   parent: THREE.Group,
-  lampGlowMat: THREE.MeshBasicMaterial
+  lampGlowMat: THREE.MeshBasicMaterial,
+  collider: Pick<SpatialColliderGrid, 'addBarrierSegment'>
 ): ParksAndCourtsResult {
   const group = new THREE.Group();
   const builtCourts: BuiltBasketballCourt[] = [];
@@ -595,6 +621,7 @@ export function buildRevereParksAndCourts(
   const courtTexCache = new Map<string, THREE.CanvasTexture>();
 
   registerSportsTerracePads();
+  for (const [a, b] of courtSolids()) collider.addBarrierSegment(...a, ...b);
   for (const def of REVERE_BASKETBALL_COURTS) {
     const courtY = getTerrainHeight(def.x, def.z);
     const cg = new THREE.Group();
@@ -602,8 +629,8 @@ export function buildRevereParksAndCourts(
     // In Three.js, rotating by -def.angle around Y aligns local +X to (cos(angle), 0, sin(angle))!
     cg.rotation.y = -def.angle;
 
-    const apronL = def.length + APRON.length;
-    const apronW = def.width + APRON.width;
+    const [apronL, apronW] = slabOf(def);
+    const furniture = courtFurniture(def);
     const rimInsetM = 1.58; // regulation 5'2" rim center inside baseline: baseX (length/2 + 0.78) - rimLocalX (2.36)
     const texKey = `${def.surfaceColor}|${def.keyColor}|${def.apronColor}|${def.length.toFixed(1)}|${def.width.toFixed(1)}`;
     let courtTex = courtTexCache.get(texKey);
@@ -640,7 +667,7 @@ export function buildRevereParksAndCourts(
     // Build BOTH regulation 10-foot (3.05m) outdoor gooseneck hoops with true 4ft backboard / 5'2" rim overhang!
     const buildHoop = (endSign: -1 | 1): BasketballHoop => {
       // endSign = -1 is at local x = -length/2 (facing +X inward); +1 is at +length/2 (facing -X inward)
-      const baseX = endSign * (def.length * 0.5 + 0.78);
+      const baseX = furniture.hoops[endSign < 0 ? 0 : 1][0];
       const inwardLocal = -endSign;
       const hg = new THREE.Group();
       hg.position.set(baseX, 0.11, 0);
@@ -743,13 +770,12 @@ export function buildRevereParksAndCourts(
     }
 
     // Two classic park benches along one sideline + 2 court light poles
-    for (const bx of [-4.2, 4.2]) {
-      const bz = apronW * 0.5 + 1.05;
+    for (const [bx, bz] of furniture.benches) {
       const seat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 0.48), benchWoodMat);
       seat.position.set(bx, 0.48, bz);
       seat.castShadow = true;
       const back = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.42, 0.07), benchWoodMat);
-      back.position.set(bx, 0.78, bz + 0.22);
+      back.position.set(bx, 0.78, bz + 0.22 * furniture.benchSide);
       const legL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.46), benchLegMat);
       legL.position.set(bx - 0.85, 0.24, bz);
       const legR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.46), benchLegMat);
@@ -758,15 +784,15 @@ export function buildRevereParksAndCourts(
     }
 
     // Dual outdoor court floodlight poles (glowing at sunset & night!)
-    for (const lx of [-def.length * 0.35, def.length * 0.35]) {
-      const lz = -(apronW * 0.5 + 0.85);
+    for (const [lx, lz] of furniture.lights) {
+      const inward = -furniture.lightSide;
       const lPole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 7.6, 6), poleMat);
       lPole.position.set(lx, 3.8, lz);
       const lHead = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.35), poleMat);
-      lHead.position.set(lx, 7.55, lz + 0.35);
+      lHead.position.set(lx, 7.55, lz + 0.35 * inward);
       const lGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.24), lampGlowMat);
-      lGlow.rotation.x = Math.PI * 0.42;
-      lGlow.position.set(lx, 7.42, lz + 0.42);
+      lGlow.rotation.x = inward > 0 ? Math.PI * 0.42 : Math.PI * 0.58;
+      lGlow.position.set(lx, 7.42, lz + 0.42 * inward);
       cg.add(lPole, lHead, lGlow);
     }
 
@@ -827,22 +853,9 @@ export function buildRevereParksAndCourts(
     const tc = REVERE_TENNIS_COURTS[tIdx];
     const cosA = Math.cos(tc.angle);
     const sinA = Math.sin(tc.angle);
-    const slabL = tc.slabLength ?? 31.6;
-    const slabW = tc.slabWidth ?? 15.8;
-    const halfL = slabL * 0.5 + 3.0;
-    const halfW = slabW * 0.5 + 3.0;
-    let tennisY = getTerrainHeight(tc.x, tc.z);
-    for (const sl of onLevelGround(tc.x, tc.z) ? [] : [-1, 0, 1]) {
-      for (const sw of [-1, 0, 1]) {
-        const lx = sl * halfL;
-        const lz = sw * halfW;
-        const wx = tc.x + lx * cosA - lz * sinA;
-        const wz = tc.z + lx * sinA + lz * cosA;
-        const h = getTerrainHeight(wx, wz);
-        if (h > tennisY) tennisY = h;
-      }
-    }
-    tennisY += 0.22 + (tIdx % 2) * 0.002;
+    const [slabL, slabW] = slabOf(tc);
+    // As high above the ground as the basketball courts are
+    const tennisY = getTerrainHeight(tc.x, tc.z) + 0.02 + (tIdx % 2) * 0.002;
 
     const tg = new THREE.Group();
     tg.position.set(tc.x, tennisY, tc.z);
@@ -873,10 +886,9 @@ export function buildRevereParksAndCourts(
 
     const fences: THREE.Material[][] = [];
     // Tall dark-green perimeter court floodlight poles & endchain fencing on Hill Park's lighted tennis courts
-    if (tc.id.startsWith('hill-park-tennis')) {
+    if (isLitTennis(tc)) {
       const isNorth = tc.id === 'hill-park-tennis-1';
-      const outerSideZ = isNorth ? -(slabW * 0.5 - 0.35) : slabW * 0.5 - 0.35;
-      for (const lx of [-slabL * 0.36, 0, slabL * 0.36]) {
+      for (const [lx, outerSideZ] of tennisLights(tc)) {
         const lPole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.105, 8.8, 6), tennisPoleMat);
         lPole.position.set(lx, 4.49, outerSideZ);
         const lHead = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.2, 0.42), tennisPoleMat);

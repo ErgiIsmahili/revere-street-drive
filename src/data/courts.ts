@@ -14,6 +14,10 @@ export interface BasketballCourtDef {
   surfaceColor: string;
   keyColor: string;
   apronColor: string;
+  /** Which long side the two benches stand on, seen from the middle along +length: 1 is to the right. */
+  benches?: 1 | -1;
+  /** The same for the two light poles. */
+  lights?: 1 | -1;
 }
 
 /**
@@ -26,27 +30,33 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     id: 'hill-park-east',
     name: 'Hill Park Courts · East',
     neighborhood: 'Harry Della Russo · Hill Park',
-    x: -1693.5,
-    z: 826.0,
+    // The two courts lie in the middle of the level ground there, which the height map shows to the meter
+    x: -1693.86,
+    z: 826.93,
     length: 27.4,
     width: 15.3,
     angle: (111.1 * Math.PI) / 180,
     surfaceColor: '#4a6274',
     keyColor: '#3a5060',
     apronColor: '#47684b',
+    // The other court begins right where this one ends, so nothing can stand between them
+    benches: -1,
+    lights: -1,
   },
   {
     id: 'hill-park-west',
     name: 'Hill Park Courts · West',
     neighborhood: 'Harry Della Russo · Hill Park',
-    x: -1710.4,
-    z: 819.5,
+    x: -1710.76,
+    z: 820.43,
     length: 27.4,
     width: 15.3,
     angle: (111.0 * Math.PI) / 180,
     surfaceColor: '#4a6274',
     keyColor: '#3a5060',
     apronColor: '#47684b',
+    benches: 1,
+    lights: 1,
   },
   {
     id: 'fredericks-park',
@@ -214,20 +224,71 @@ type Pt = [number, number];
 /** How far the paving of a basketball court goes beyond its lines, at both ends and at both sides together (m). */
 export const APRON = { length: 4.4, width: 2.6 };
 
+/** The paving of a court with everything around its lines: length and width (m). */
+export const slabOf = (c: BasketballCourtDef | TennisCourtDef): [length: number, width: number] =>
+  'keyColor' in c ? [c.length + APRON.length, c.width + APRON.width] : [c.slabLength ?? 31.6, c.slabWidth ?? 15.8];
+
+/** Courts of a pair lie on one level: this one, and the one next to it. */
+export const tennisNeighbors = (c: TennisCourtDef): TennisCourtDef[] => REVERE_TENNIS_COURTS.filter((o) => Math.hypot(o.x - c.x, o.z - c.z) < 20);
+
+/** Whether a tennis court has lights and fences of its own. */
+export const isLitTennis = ({ id }: TennisCourtDef): boolean => id.startsWith('hill-park-tennis');
+
 /**
- * The tall fences that stop the ball behind the baselines, from post to post. They are drawn with the courts, and are
- * no fences on the map: whoever looks for a way past a court has to know about them.
+ * What stands at a basketball court, from its middle: meters along its length, and across to its right. `side` is the
+ * long side it is on, 1 for the right one.
  */
-export function ballStops(): [Pt, Pt][] {
-  const behind = ({ x, z, angle }: { x: number; z: number; angle: number }, out: number, half: number): [Pt, Pt][] => {
-    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-    const at = (along: number, across: number): Pt => [x + along * cos - across * sin, z + along * sin + across * cos];
-    return [-1, 1].map((end) => [at(end * out, -half), at(end * out, half)]);
+export function courtFurniture(c: BasketballCourtDef): { hoops: Pt[]; benches: Pt[]; lights: Pt[]; benchSide: 1 | -1; lightSide: 1 | -1 } {
+  const { benches: benchSide = 1, lights: lightSide = -1 } = c;
+  const half = slabOf(c)[1] / 2;
+  const bench = benchSide * (half + 1.05);
+  const light = lightSide * (half + 0.85);
+  return {
+    hoops: [[-(c.length / 2 + 0.78), 0], [c.length / 2 + 0.78, 0]],
+    benches: [[-4.2, bench], [4.2, bench]],
+    lights: [[-c.length * 0.35, light], [c.length * 0.35, light]],
+    benchSide,
+    lightSide,
   };
-  return [
-    ...REVERE_BASKETBALL_COURTS.flatMap((c) => behind(c, (c.length + APRON.length) / 2 + 0.35, (c.width + APRON.width) * 0.44)),
-    ...REVERE_TENNIS_COURTS.filter(({ id }) => id.startsWith('hill-park-tennis')).flatMap((c) => behind(c, (c.slabLength ?? 31.6) / 2 - 0.15, (c.slabWidth ?? 15.8) / 2 - 0.2)),
-  ];
+}
+
+/** The light poles of the tennis courts at Hill Park, on the side away from the other court. */
+export function tennisLights(c: TennisCourtDef): Pt[] {
+  const [length, width] = slabOf(c);
+  const across = (c.id === 'hill-park-tennis-1' ? -1 : 1) * (width / 2 - 0.35);
+  return [-length * 0.36, 0, length * 0.36].map((along) => [along, across]);
+}
+
+/**
+ * Everything solid at the courts, as lines from post to post: the tall fences that stop the ball behind the baselines,
+ * hoops, light poles, benches and tennis nets. They are drawn with the courts, and are not on the map: whoever looks for a
+ * way past a court has to know about them.
+ */
+export function courtSolids(): [Pt, Pt][] {
+  const lines: [Pt, Pt][] = [];
+  const line = ({ x, z, angle }: BasketballCourtDef | TennisCourtDef, ...ends: [Pt, Pt]): void => {
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    lines.push(ends.map(([along, across]) => [x + along * cos - across * sin, z + along * sin + across * cos]) as [Pt, Pt]);
+  };
+  const behind = (c: BasketballCourtDef | TennisCourtDef, out: number, half: number): void => {
+    for (const end of [-out, out]) line(c, [end, -half], [end, half]);
+  };
+  for (const c of REVERE_BASKETBALL_COURTS) {
+    const [length, width] = slabOf(c);
+    behind(c, length / 2 + 0.35, width * 0.44);
+    const { hoops, benches, lights } = courtFurniture(c);
+    for (const [u, v] of hoops) line(c, [u, v - 0.12], [u, v + 0.12]);
+    for (const [u, v] of benches) line(c, [u - 0.95, v], [u + 0.95, v]);
+    for (const [u, v] of lights) line(c, [u - 0.08, v], [u + 0.08, v]);
+  }
+  for (const c of REVERE_TENNIS_COURTS) {
+    line(c, [0, -(c.width + 0.6) / 2], [0, (c.width + 0.6) / 2]);
+    if (!isLitTennis(c)) continue;
+    const [length, width] = slabOf(c);
+    behind(c, length / 2 - 0.15, width / 2 - 0.2);
+    for (const [u, v] of tennisLights(c)) line(c, [u - 0.08, v], [u + 0.08, v]);
+  }
+  return lines;
 }
 
 /**

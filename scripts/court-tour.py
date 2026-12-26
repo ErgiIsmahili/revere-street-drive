@@ -25,8 +25,8 @@ from play_common import DESKTOP, ROOT, SAME_RANDOM, frames, launch, serve, wait_
 # The way on foot from the stop of a court to its light, around everything that is solid (m), and how high the ground
 # is at both, or null when there is none
 WALK = """court => {
-  const { world, park } = __revereBench.game();
-  const { stop, x, z } = park.courts.find((c) => c.key === court);
+  const { world } = __revereBench.game();
+  const { stop, x, z } = __revereBench.courts().find((c) => c.key === court);
   const [CELL, N] = [0.5, 280];
   const [x0, z0] = [(stop.x + x) / 2 - (CELL * N) / 2, (stop.z + z) / 2 - (CELL * N) / 2];
   const at = (i, j) => [x0 + (i + 0.5) * CELL, z0 + (j + 0.5) * CELL];
@@ -164,8 +164,8 @@ def main() -> None:
         page.evaluate("() => { __revereBench.setTimeOfDay('day'); __revereBench.game().hud.setVisible(true); }")
         page.wait_for_timeout(5_000)
         courts = page.evaluate("""() => {
-          const { park, world } = __revereBench.game();
-          return park.courts.map((c) => ({ ...c, id: (c.sport === 'tennis' ? world.tennisCourts : world.basketballCourts)[c.index].id, name: [c.place, c.which].filter(Boolean).join(', ') }));
+          const { world } = __revereBench.game();
+          return __revereBench.courts().map((c) => ({ ...c, id: (c.sport === 'tennis' ? world.tennisCourts : world.basketballCourts)[c.index].id, name: [c.place, c.which].filter(Boolean).join(', ') }));
         }""")
         for court in courts:
             if not wanted or any(w in court["id"] for w in wanted):
