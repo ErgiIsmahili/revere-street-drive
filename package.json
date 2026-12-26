@@ -29,6 +29,7 @@
     "verify:saves": "node scripts/verify-saves.mjs",
     "verify:downloads": "node scripts/verify-downloads.mjs",
     "verify:hoops": "node scripts/verify-hoops.mjs",
+    "verify:celebrations": "node scripts/verify-celebrations.mjs",
     "verify:tennis": "node scripts/verify-tennis.mjs",
     "verify:sky": "node scripts/verify-sky.mjs",
     "verify:places": "node scripts/verify-places.mjs",

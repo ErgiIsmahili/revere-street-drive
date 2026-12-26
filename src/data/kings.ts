@@ -54,9 +54,9 @@ const at = (court: string, name: string): Pick<King, 'court' | 'stop'> => {
 const JASON: Hooper = {
   name: 'Jason',
   looks: [{ person: 'ped_m5' }, { person: 'ped_m5', shirt: '#2b4a78' }],
-  plays: 'Shoots from everywhere',
-  style: { threes: 0.35, midrange: 0.2, drives: -0.4, outside: 0.6, trigger: 0.75 },
-  level: -0.05,
+  plays: 'Takes the craziest shots in Revere',
+  style: { threes: 0.35, midrange: 0.2, drives: -0.4, outside: 0.6, trigger: 0.75, wild: 0.85, celebrates: 'shimmy' },
+  level: -0.1,
 };
 
 const MICHAEL: Hooper = {
@@ -64,7 +64,7 @@ const MICHAEL: Hooper = {
   looks: [{ person: 'ped_m2' }, { person: 'ped_m2', shirt: '#7a2430' }],
   height: 2.03,
   plays: 'Tall, locks you up, hits from midrange',
-  style: { defense: 0.35, midrange: 0.3, threes: -0.5, handles: 0.15, outside: 0, trigger: 0.6 },
+  style: { defense: 0.35, midrange: 0.3, threes: -0.5, handles: 0.15, outside: 0, trigger: 0.6, celebrates: 'small' },
   level: -0.15,
 };
 
@@ -72,7 +72,7 @@ const CRIS: Hooper = {
   name: 'Cris',
   looks: [{ person: 'ped_m7' }, { person: 'ped_m7', shirt: '#5b3a2e' }],
   plays: 'Blocks everything, rains threes',
-  style: { defense: 0.35, blocks: 1, threes: 0.35, drives: -0.3, outside: 0.85, trigger: 0.65 },
+  style: { defense: 0.35, blocks: 1, threes: 0.35, drives: -0.3, outside: 0.85, trigger: 0.65, celebrates: 'ice' },
   level: 0.03,
 };
 
@@ -81,7 +81,7 @@ const WILLIAM: Hooper = {
   looks: [{ person: 'ped_m4', shirt: '#a8442f' }, { person: 'ped_m4', shirt: '#3c5a80' }],
   height: 1.88,
   plays: 'Strong, goes right through you',
-  style: { drives: 0.8, handles: 0.3, defense: -0.3, outside: 0, trigger: 0.05, strong: true },
+  style: { drives: 0.8, handles: 0.3, defense: -0.3, outside: 0, trigger: 0.05, strong: true, celebrates: 'flex' },
   level: 0.06,
 };
 
@@ -90,8 +90,8 @@ const SOCK: Hooper = {
   looks: [{ person: 'ped_m6' }, { person: 'ped_m8' }],
   height: 1.71,
   plays: 'Small, shifty, does everything',
-  style: { handles: 0.65, outside: 0.35, trigger: 0.25 },
-  level: 0.27,
+  style: { handles: 0.8, drives: 0.22, midrange: 0.1, defense: 0.08, outside: 0.35, trigger: 0.25, celebrates: 'sleep' },
+  level: 0.42,
 };
 
 /**
@@ -107,7 +107,7 @@ export const KINGS: readonly King[] = [
     easier: 0.25,
     pays: MONEY.tutorial,
     hello: ['You really came. Bold.', "One on one, right now. I'll try not to embarrass you."],
-    won: ['Too easy. I was texting the whole time.', 'Closer. I almost had to run.', 'My knee is acting up. Go now, while it hurts.', "I skipped lunch. You didn't hear that from me."],
+    won: ['Too easy. I stopped watching them go in.', 'Closer. I almost had to run.', 'My knee is acting up. Go now, while it hurts.', "I skipped lunch. You didn't hear that from me."],
     lost: "Beginner's luck. Michael's at Susan B. He won't be this nice.",
   },
   {
@@ -144,7 +144,7 @@ export const KINGS: readonly King[] = [
     ...SOCK,
     ...at('gibson-park', 'Gibson Park'),
     target: 11,
-    easier: 0.15,
+    easier: 0.2,
     pays: 5000,
     gives: 'supra',
     hello: ["Everybody asks about the name. Win, and I'll tell you."],

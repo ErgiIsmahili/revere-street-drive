@@ -9,6 +9,8 @@ import {
   matchStridePhase,
   rightHandClip,
 } from './locomotion';
+import { isParty, newParty, partyAt, type Arm, type PartyPose } from './celebrations';
+import { CROWN_Y, buildCrown } from './crown';
 import { fingersFor, leftWristOnRacket, newStrokePose, strokeAt, StrokeName, V3 } from './tennisStrokes';
 import { assetManager, LoadedGLB } from './assetManager';
 import { loadPerson, personMaterial, PersonId, useOldPeople } from './people';
@@ -55,7 +57,9 @@ export type SportsPoseMode =
   | 'defense_steal'
   | 'defense_block'
   | 'tennis_ready'
-  | 'tennis_stroke';
+  | 'tennis_stroke'
+  /** A celebration (celebrations.ts), where `posePhase` is how long it has been on (s) and `posePower` 1 turns them around for it. */
+  | PartyPose;
 
 export interface JerseyStyle {
   /** Hex fill color painted cleanly onto the jersey/top UV region (preserving face, hair, skin & sneakers!) */
@@ -501,6 +505,7 @@ const _legPole = new THREE.Vector3();
 const _legFrom = new THREE.Vector3();
 const _legTo = new THREE.Vector3();
 const _stroke = newStrokePose();
+const _party = newParty();
 const _strikePoint: [number, number, number] = [0, 0, 0];
 const _strokeFingers: [number, number, number] = [0, 0, 0];
 const _strokeLeftFingers: [number, number, number] = [0, 0, 0];
@@ -532,6 +537,9 @@ function smoothstep01(edge0: number, edge1: number, x: number): number {
  */
 export class RiggedHumanActor {
   public readonly container = new THREE.Group();
+  /** Between the container and the person: where a celebration turns them, and tips them over. */
+  private readonly frame = new THREE.Group();
+  private frameTurn = 0;
   public ready = false;
   public rightHandBone: THREE.Bone | null = null;
   public leftHandBone: THREE.Bone | null = null;
@@ -562,7 +570,10 @@ export class RiggedHumanActor {
   private bodyYaw = 0;
   private tgtBodyYaw = 0;
   // Fingers close around a racket. `clip` is what the animation alone does with the joint
-  private fingerJoints: { bone: THREE.Object3D; bend: number; right: boolean; clip: THREE.Quaternion }[] = [];
+  private fingerJoints: { bone: THREE.Object3D; bend: number; right: boolean; index: boolean; clip: THREE.Quaternion }[] = [];
+  /** How far a celebration closes each hand, and leaves the index finger out. */
+  private readonly fists = { right: 0, left: 0, rightPoints: false, leftPoints: false };
+  private crown: THREE.Mesh | null = null;
   private leftGrip = 0;
   private fingersBent = false;
   // Moved by the dribbling clips, so the ball always fits the hand
@@ -625,6 +636,8 @@ export class RiggedHumanActor {
     this.targetHeight = targetHeight;
     this.jerseyStyle = jerseyStyle;
     this.fallbackToHide = fallbackToHide;
+    this.frame.rotation.order = 'YXZ';
+    this.container.add(this.frame);
 
     void this.initAsync();
   }
@@ -892,6 +905,7 @@ export class RiggedHumanActor {
             bone: b,
             bend: GRIP_BEND[Number(joint[3]) - 1],
             right: joint[1] === 'Right',
+            index: joint[2] === 'Index',
             clip: b.quaternion.clone(),
           });
         }
@@ -971,7 +985,7 @@ export class RiggedHumanActor {
 
     if (this.streetLook && streetAsset) this.packStreetClothes(this.streetLook, streetAsset);
 
-    this.container.add(clone);
+    this.frame.add(clone);
 
     this.person = clone;
     this.mountAttachment();
@@ -1032,9 +1046,9 @@ export class RiggedHumanActor {
     const w = THREE.MathUtils.clamp(weight, 0, 1);
 
     // Transform container-local IK targets to world space
-    this.container.getWorldQuaternion(_ikContainerQuat);
-    _ikTargetW.copy(handTargetLocal).multiplyScalar(hScale).applyMatrix4(this.container.matrixWorld);
-    _ikPoleW.copy(elbowPoleLocal).multiplyScalar(hScale).applyMatrix4(this.container.matrixWorld);
+    this.frame.getWorldQuaternion(_ikContainerQuat);
+    _ikTargetW.copy(handTargetLocal).multiplyScalar(hScale).applyMatrix4(this.frame.matrixWorld);
+    _ikPoleW.copy(elbowPoleLocal).multiplyScalar(hScale).applyMatrix4(this.frame.matrixWorld);
     _ikAimW.copy(handAimLocal).normalize().applyQuaternion(_ikContainerQuat);
     _ikPalmW.copy(palmNormalLocal).normalize().applyQuaternion(_ikContainerQuat);
 
@@ -1147,16 +1161,50 @@ export class RiggedHumanActor {
     handBone.updateWorldMatrix(false, true);
   }
 
-  /** Closes the right hand around whatever it carries, and the left hand while it helps. */
+  /** Turns the body as a celebration has it, makes fists and puts on the crown. Afterwards all of that goes back. */
+  private celebrate(on: boolean, dt: number): void {
+    const { frame, fists } = this;
+    const { turn, flip, hop, crown, above, r, l, right, left } = _party;
+    const share = 1 - Math.exp(-14 * Math.min(0.05, dt));
+    if (on) this.frameTurn = turn;
+    else {
+      // The short way back, for somebody who did not wait for the end
+      this.frameTurn = Math.atan2(Math.sin(this.frameTurn), Math.cos(this.frameTurn));
+      this.frameTurn = Math.abs(this.frameTurn) < 0.002 ? 0 : this.frameTurn * (1 - share);
+    }
+    // Around the hips, not around the feet
+    const middle = 0.96 * (this.targetHeight / 1.88);
+    const over = on ? flip : 0;
+    const back = -middle * Math.sin(over);
+    frame.rotation.set(over, this.frameTurn, 0);
+    frame.position.set(back * Math.sin(this.frameTurn), (on ? hop : 0) + middle * (1 - Math.cos(over)), back * Math.cos(this.frameTurn));
+    fists.right += ((on ? r.fist * right : 0) - fists.right) * share;
+    fists.left += ((on ? l.fist * left : 0) - fists.left) * share;
+    fists.rightPoints = on && r.points;
+    fists.leftPoints = on && l.points;
+    const size = on ? crown : 0;
+    const head = this.poseBones[PoseBoneIdx.Head];
+    if (size > 0.01 && !this.crown && head) head.add((this.crown = buildCrown()));
+    if (this.crown) {
+      this.crown.visible = size > 0.01;
+      this.crown.scale.setScalar(Math.max(0.01, size));
+      this.crown.position.y = CROWN_Y + above;
+    }
+  }
+
+  /** Closes the right hand around whatever it carries, and the left hand while it helps. A celebration makes fists. */
   private closeFingers(): void {
     const right = this.rightHandAttachment?.visible ? 1 : 0;
-    this.fingersBent = right > 0;
-    if (!right) return;
+    const { fists } = this;
+    this.fingersBent = right > 0 || fists.right + fists.left > 0.01;
+    if (!this.fingersBent) return;
     for (const f of this.fingerJoints) {
       f.clip.copy(f.bone.quaternion);
-      const grip = f.right ? right : this.leftGrip;
+      const fist = f.right ? fists.right : fists.left;
+      const straight = f.index && (f.right ? fists.rightPoints : fists.leftPoints);
+      const grip = Math.max(fist, right ? (f.right ? right : this.leftGrip) : 0);
       if (grip < 0.01) continue;
-      f.bone.quaternion.slerp(_bentFinger.setFromAxisAngle(_ikRightAxis, f.bend), grip);
+      f.bone.quaternion.slerp(_bentFinger.setFromAxisAngle(_ikRightAxis, straight ? 0 : f.bend), grip);
     }
   }
 
@@ -1164,7 +1212,7 @@ export class RiggedHumanActor {
   private turnHand(side: 'right' | 'left', fingers: THREE.Vector3, palm: THREE.Vector3, weight: number): void {
     const hand = side === 'right' ? this.rightHandBone : this.leftHandBone;
     if (!hand?.parent || weight < 0.01) return;
-    this.container.getWorldQuaternion(_ikContainerQuat);
+    this.frame.getWorldQuaternion(_ikContainerQuat);
     _handY.copy(fingers).normalize().applyQuaternion(_ikContainerQuat);
     _handZ.copy(palm).applyQuaternion(_ikContainerQuat);
     _handZ.addScaledVector(_handY, -_handZ.dot(_handY)).normalize();
@@ -1255,7 +1303,7 @@ export class RiggedHumanActor {
       _legPole.subVectors(_legKnee, _legHip);
       _legPole.addScaledVector(_legDir, -_legPole.dot(_legDir));
       if (_legPole.lengthSq() < 4e-4) {
-        _legPole.set(0, 0, -1).applyQuaternion(this.container.getWorldQuaternion(_ikContainerQuat));
+        _legPole.set(0, 0, -1).applyQuaternion(this.frame.getWorldQuaternion(_ikContainerQuat));
         _legPole.addScaledVector(_legDir, -_legPole.dot(_legDir));
       }
       _legPole.normalize();
@@ -1971,7 +2019,40 @@ export class RiggedHumanActor {
       _ikTgtLAim.set(0.25, 0.3, -0.9).lerp(_handX.fromArray(_strokeLeftFingers), grab);
       _ikTgtLPalm.set(0.8, -0.5, -0.1).lerp(_handX.fromArray(_strokeLeftPalm), grab);
       this.leftGrip = grab > 0.8 ? 1 : 0.35;
+    } else if (isParty(pose)) {
+      blendSpeed = 20;
+      ikBlendSpeed = 22;
+      partyAt(pose, ph, pwr > 0.5, _party);
+      const p = _party;
+      this.tgtHipsY = -p.drop;
+      tx[PoseBoneIdx.Spine] = p.lean * 0.45;
+      tx[PoseBoneIdx.Spine1] = p.lean * 0.35;
+      tx[PoseBoneIdx.Spine2] = p.lean * 0.2;
+      ty[PoseBoneIdx.Spine] = p.twist * 0.3;
+      ty[PoseBoneIdx.Spine1] = p.twist * 0.35;
+      ty[PoseBoneIdx.Spine2] = p.twist * 0.35;
+      tz[PoseBoneIdx.Spine] = p.tilt * 0.5;
+      tz[PoseBoneIdx.Spine1] = p.tilt * 0.5;
+      tx[PoseBoneIdx.Head] = p.nod;
+      ty[PoseBoneIdx.Head] = p.look;
+      tz[PoseBoneIdx.Head] = p.cock;
+      tx[PoseBoneIdx.LeftUpLeg] = p.thighL;
+      tx[PoseBoneIdx.RightUpLeg] = p.thighR;
+      tx[PoseBoneIdx.LeftLeg] = -p.kneeL;
+      tx[PoseBoneIdx.RightLeg] = -p.kneeR;
+      const aims = (arm: Arm, pos: THREE.Vector3, pole: THREE.Vector3, aim: THREE.Vector3, palm: THREE.Vector3) => {
+        pos.fromArray(arm.at);
+        pole.fromArray(arm.elbow);
+        aim.fromArray(arm.fingers);
+        palm.fromArray(arm.palm);
+      };
+      tgtRightIkW = p.right;
+      tgtLeftIkW = p.left;
+      aims(p.r, _ikTgtRPos, _ikTgtRPole, _ikTgtRAim, _ikTgtRPalm);
+      aims(p.l, _ikTgtLPos, _ikTgtLPole, _ikTgtLAim, _ikTgtLPalm);
     }
+    this.celebrate(isParty(pose), input.dt);
+
 
     // 3. Smoothly interpolate additive spine/head/leg deltas toward target deltas (zero snapping!)
     const dtClamped = Math.max(0.001, Math.min(0.05, input.dt));
@@ -1984,7 +2065,7 @@ export class RiggedHumanActor {
     if (this.person) this.person.rotation.y = Math.PI + this.bodyYaw;
 
     // Note where the clip alone puts the feet, before the stance bends the legs
-    const inAir = pose === 'dunk' || input.anim === 'jump';
+    const inAir = pose === 'dunk' || input.anim === 'jump' || (isParty(pose) && _party.hop > 0.01);
     const plantTarget = inAir ? 0 : 1 - smoothstep01(0.02, 0.14, this.heightOffFloor);
     this.plantW += (plantTarget - this.plantW) * (1 - Math.exp(-30 * dtClamped));
     let legsPosed = pose !== 'none' || Math.abs(this.curHipsY) > 0.002;
@@ -2056,7 +2137,7 @@ export class RiggedHumanActor {
     this.curRightIkW += (tgtRightIkW - this.curRightIkW) * ikAlpha;
     this.curLeftIkW += (tgtLeftIkW - this.curLeftIkW) * ikAlpha;
 
-    const tennis = pose === 'tennis_ready' || pose === 'tennis_stroke';
+    const tennis = pose === 'tennis_ready' || pose === 'tennis_stroke' || isParty(pose);
     if (this.curRightIkW > 0.005 || this.curLeftIkW > 0.005) {
       this.container.updateWorldMatrix(true, true);
       if (this.curRightIkW > 0.005) {
