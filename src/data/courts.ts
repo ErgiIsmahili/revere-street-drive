@@ -201,24 +201,31 @@ export interface TennisCourtDef {
   length: number;
   width: number;
   angle: number;
+  surfaceColor: string;
+  apronColor: string;
   /** Optional paired court slab overrides so adjacent courts sit flush without Z-fighting */
   slabLength?: number;
   slabWidth?: number;
 }
 
-// Exact ITF regulation doubles tennis court dimensions: 23.77m × 10.97m
+// Colors as in the aerial photo
+const RED_AND_GREEN = { surfaceColor: '#6d8f7a', apronColor: '#a35a4e' };
+const BLUE_AND_GREEN = { surfaceColor: '#486c86', apronColor: '#43694a' };
+const ALL_GREEN = { surfaceColor: '#5b8573', apronColor: '#4a7560' };
+
+// Exact ITF regulation doubles tennis court dimensions: 23.77m × 10.97m. The paving of two that lie side by side meets
 export const REVERE_TENNIS_COURTS: TennisCourtDef[] = [
   // Gibson Park's 4 real waterfront tennis courts
-  { id: 'gibson-tennis-1', name: 'Gibson Park Tennis · Court 1', neighborhood: 'Point of Pines · Gibson Park', x: 2103.3, z: -2405.6, length: 23.77, width: 10.97, angle: (88.1 * Math.PI) / 180, slabWidth: 14.5 },
-  { id: 'gibson-tennis-2', name: 'Gibson Park Tennis · Court 2', neighborhood: 'Point of Pines · Gibson Park', x: 2118.0, z: -2406.1, length: 23.77, width: 10.97, angle: (87.8 * Math.PI) / 180, slabWidth: 14.5 },
-  { id: 'gibson-tennis-3', name: 'Gibson Park Tennis · Court 3', neighborhood: 'Point of Pines · Gibson Park', x: 2114.5, z: -2359.2, length: 23.77, width: 10.97, angle: (91.9 * Math.PI) / 180 },
-  { id: 'gibson-tennis-4', name: 'Gibson Park Tennis · Court 4', neighborhood: 'Point of Pines · Gibson Park', x: 2132.7, z: -2358.4, length: 23.77, width: 10.97, angle: (92.2 * Math.PI) / 180 },
+  { id: 'gibson-tennis-1', name: 'Gibson Park Tennis · Court 1', neighborhood: 'Point of Pines · Gibson Park', x: 2103.3, z: -2405.6, length: 23.77, width: 10.97, angle: (88.1 * Math.PI) / 180, slabWidth: 14.72, ...RED_AND_GREEN },
+  { id: 'gibson-tennis-2', name: 'Gibson Park Tennis · Court 2', neighborhood: 'Point of Pines · Gibson Park', x: 2118.0, z: -2406.1, length: 23.77, width: 10.97, angle: (87.8 * Math.PI) / 180, slabWidth: 14.72, ...RED_AND_GREEN },
+  { id: 'gibson-tennis-3', name: 'Gibson Park Tennis · Court 3', neighborhood: 'Point of Pines · Gibson Park', x: 2114.5, z: -2359.2, length: 23.77, width: 10.97, angle: (91.9 * Math.PI) / 180, slabWidth: 18.24, ...RED_AND_GREEN },
+  { id: 'gibson-tennis-4', name: 'Gibson Park Tennis · Court 4', neighborhood: 'Point of Pines · Gibson Park', x: 2132.7, z: -2358.4, length: 23.77, width: 10.97, angle: (92.2 * Math.PI) / 180, slabWidth: 18.24, ...RED_AND_GREEN },
   // Hill Park's 2 real lighted tennis courts right beside the basketball courts (14.6m center spacing)
-  { id: 'hill-park-tennis-1', name: 'Hill Park Tennis · North', neighborhood: 'Harry Della Russo · Hill Park', x: -1664.0, z: 828.9, length: 23.77, width: 10.97, angle: (20.8 * Math.PI) / 180, slabLength: 31.6, slabWidth: 14.4 },
-  { id: 'hill-park-tennis-2', name: 'Hill Park Tennis · South', neighborhood: 'Harry Della Russo · Hill Park', x: -1668.8, z: 842.7, length: 23.77, width: 10.97, angle: (20.8 * Math.PI) / 180, slabLength: 31.6, slabWidth: 14.4 },
+  { id: 'hill-park-tennis-1', name: 'Hill Park Tennis · North', neighborhood: 'Harry Della Russo · Hill Park', x: -1664.0, z: 828.9, length: 23.77, width: 10.97, angle: (20.8 * Math.PI) / 180, slabLength: 31.6, slabWidth: 14.62, ...BLUE_AND_GREEN },
+  { id: 'hill-park-tennis-2', name: 'Hill Park Tennis · South', neighborhood: 'Harry Della Russo · Hill Park', x: -1668.8, z: 842.7, length: 23.77, width: 10.97, angle: (20.8 * Math.PI) / 180, slabLength: 31.6, slabWidth: 14.62, ...BLUE_AND_GREEN },
   // North Revere's 2 tennis courts
-  { id: 'north-revere-tennis-1', name: 'North Revere Tennis · West', neighborhood: 'North Revere · Curtis Park', x: -2169.6, z: -2323.5, length: 23.77, width: 10.97, angle: (127.2 * Math.PI) / 180, slabWidth: 14.4 },
-  { id: 'north-revere-tennis-2', name: 'North Revere Tennis · East', neighborhood: 'North Revere · Curtis Park', x: -2157.8, z: -2314.8, length: 23.77, width: 10.97, angle: (127.0 * Math.PI) / 180, slabWidth: 14.4 },
+  { id: 'north-revere-tennis-1', name: 'North Revere Tennis · West', neighborhood: 'North Revere · Curtis Park', x: -2169.6, z: -2323.5, length: 23.77, width: 10.97, angle: (127.2 * Math.PI) / 180, slabWidth: 14.68, ...ALL_GREEN },
+  { id: 'north-revere-tennis-2', name: 'North Revere Tennis · East', neighborhood: 'North Revere · Curtis Park', x: -2157.8, z: -2314.8, length: 23.77, width: 10.97, angle: (127.0 * Math.PI) / 180, slabWidth: 14.68, ...ALL_GREEN },
 ];
 
 type Pt = [number, number];
@@ -229,6 +236,33 @@ export const APRON = { length: 4.4, width: 2.6 };
 /** The paving of a court with everything around its lines: length and width (m). */
 export const slabOf = (c: BasketballCourtDef | TennisCourtDef): [length: number, width: number] =>
   'keyColor' in c ? [c.length + APRON.length, c.width + APRON.width] : [c.slabLength ?? 31.6, c.slabWidth ?? 15.8];
+
+/**
+ * The stretches of the line from `a` to `b` that run over the paving of a court, as distances from `a` (m). Curbs and
+ * the like on the map stop there.
+ */
+export function acrossCourts([ax, az]: Pt, [bx, bz]: Pt, around = 0.2): [from: number, to: number][] {
+  const far = Math.hypot(bx - ax, bz - az);
+  const stretches: [number, number][] = [];
+  for (const c of [...REVERE_BASKETBALL_COURTS, ...REVERE_TENNIS_COURTS]) {
+    const [cos, sin] = [Math.cos(c.angle), Math.sin(c.angle)];
+    const [length, width] = slabOf(c);
+    let [from, to] = [0, far];
+    // Where the line is between the two long sides, and between the two ends
+    for (const [half, ux, uz] of [[length / 2 + around, cos, sin], [width / 2 + around, -sin, cos]]) {
+      const start = (ax - c.x) * ux + (az - c.z) * uz;
+      const step = ((bx - ax) * ux + (bz - az) * uz) / far;
+      if (Math.abs(step) < 1e-6) {
+        if (Math.abs(start) > half) to = -1;
+        continue;
+      }
+      const [s, t] = [(-half - start) / step, (half - start) / step];
+      [from, to] = [Math.max(from, Math.min(s, t)), Math.min(to, Math.max(s, t))];
+    }
+    if (to > from) stretches.push([from, to]);
+  }
+  return stretches;
+}
 
 /** Courts of a pair lie on one level: this one, and the one next to it. */
 export const tennisNeighbors = (c: TennisCourtDef): TennisCourtDef[] => REVERE_TENNIS_COURTS.filter((o) => Math.hypot(o.x - c.x, o.z - c.z) < 20);

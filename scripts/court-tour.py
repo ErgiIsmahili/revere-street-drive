@@ -132,6 +132,12 @@ def visit(page: Page, court: dict) -> None:
         return
     tap(page, "Play the bot")
     check(page.evaluate(playing, [court["sport"]]), "and starts it")
+    away = page.evaluate("""({ mid }) => {
+      const { car } = __revereBench.game();
+      const [dx, dz] = [car.x - mid.x, car.z - mid.z];
+      return Math.max(Math.abs(dx * mid.cos + dz * mid.sin) - mid.halfLength, Math.abs(dz * mid.cos - dx * mid.sin) - mid.halfWidth);
+    }""", court)
+    check(3 < away < 40, "the car is out of the way", f"{away:.1f} m from the lines")
     page.evaluate("() => __revereBench.step(3.2)")
     picture(page, f"{name}-play", 200)
     page.keyboard.down("ArrowUp")

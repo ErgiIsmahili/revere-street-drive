@@ -6,6 +6,7 @@ import type { LookChoice } from '../net/protocol';
 import { askHowItEnded } from '../net/visit';
 import type { CameraTargetOverride } from './cameraRig';
 import type { Feature, GameContext } from './context';
+import { besideCourt, isInTheWay } from './courtCar';
 import { dollars, h } from './dom';
 import { setText } from './frameSavers';
 import { isShortcut, isTyping } from './inputManager';
@@ -372,9 +373,19 @@ class Park implements ParkFeature {
     this.outside = 0;
     this.news.clear();
     this.ctx.blockJump('Finish your game first');
+    this.clearCar(what.court);
     this.showPot(playing);
     this.sinceDraw = 9;
     return playing;
+  }
+
+  /** A car that the player left on the court would stand in the middle of the game. */
+  private clearCar(court: ParkCourt): void {
+    const { car, world } = this.ctx;
+    if (!isInTheWay(court, car.x, car.z)) return;
+    const { x, z, heading } = besideCourt(court, this.courts, car, world.collider);
+    car.teleport(x, z, heading);
+    this.ctx.toast('Your car is next to the court', 2.6);
   }
 
   /** Off they go, or on from the score so far if somebody had to load the page again. */

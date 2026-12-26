@@ -27,6 +27,8 @@ buildSync({
       export { REVERE_CITY, getEffectiveRoadWidth } from './src/data/revereCity';
       export { registerSportsTerracePads } from './src/game/parksAndCourts';
       export { refineAroundCourts } from './src/game/courtGround';
+      export { besideCourt, isInTheWay } from './src/game/courtCar';
+      export { SpatialColliderGrid } from './src/game/spatialGrid';
       export { BufferAttribute, BufferGeometry } from 'three';`,
     resolveDir: root,
     loader: 'ts',
@@ -139,6 +141,20 @@ defs.forEach((c, n) => {
   for (const d of defs) if (d !== c) say(rim.every(([x, z]) => offPaving(d, x, z) > 0) || G.tennisNeighbors(c).includes(d), `it lies on top of ${d.name}`, '');
   rows[name] = { 'ground over it, m': +high.toFixed(2), 'drawn off by, m': +off.toFixed(2), 'light tilts, m': +tilt.toFixed(2), 'to something solid, m': +clear.toFixed(1), 'to a street, m': +street.toFixed(1), 'to a house, m': +Math.min(house, 99).toFixed(1) };
 });
+
+// A car left in the middle of a court has somewhere to go
+const collider = new G.SpatialColliderGrid();
+for (const { p } of buildings) {
+  const [px, pz] = [p.map(([x]) => x), p.map(([, z]) => z)];
+  collider.add({ minX: Math.min(...px), maxX: Math.max(...px), minZ: Math.min(...pz), maxZ: Math.max(...pz), pts: p });
+}
+for (const [a, b] of G.courtSolids()) collider.addBarrierSegment(...a, ...b);
+for (const game of games) {
+  const { x, z } = G.besideCourt(game, games, game.mid, collider);
+  const far = Math.hypot(x - game.mid.x, z - game.mid.z);
+  rows[G.courtName(game)]['a car is moved, m'] = Math.round(far);
+  if (far > 45 || games.some((c) => G.isInTheWay(c, x, z)) || toHouse(x, z) < 1) failed.push(`${G.courtName(game)}: a car left there has nowhere to go (${far.toFixed(0)} m)`);
+}
 
 // What stands at one court is clear of the others, of streets and of houses
 for (const own of defs) for (const [x, z] of G.solidsOf(own).flat()) {

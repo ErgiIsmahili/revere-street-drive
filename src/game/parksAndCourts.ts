@@ -273,10 +273,10 @@ function createBasketballCourtTexture(
 function createTennisCourtTexture(
   slabL: number,
   slabW: number,
-  courtL = 23.77,
-  courtW = 10.97,
-  innerHex = '#486c86',
-  apronHex = '#43694a'
+  courtL: number,
+  courtW: number,
+  innerHex: string,
+  apronHex: string
 ): THREE.CanvasTexture {
   const W = 1024;
   const H = Math.max(400, Math.round((slabW / slabL) * W));
@@ -383,6 +383,23 @@ function createBasketNetTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Tennis net: 8 by 8 meshes of 4.5 cm. From further away it turns into a dark haze by itself. */
+function createTennisNetTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 64; i += 8) {
+    ctx.fillRect(i, 0, 1.7, 64);
+    ctx.fillRect(0, i, 64, 1.7);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(32, 2.7);
+  tex.anisotropy = 8;
+  return tex;
+}
+
 /** Alpha-cutout outdoor backboard with clear acrylic tint, white frame & bright orange-red shooter's box. */
 function createBackboardTexture(): THREE.CanvasTexture {
   const W = 256;
@@ -462,6 +479,7 @@ export function buildRevereParksAndCourts(
   // Shared materials & geometries across all courts (fast mobile WebGL!)
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x262c33, roughness: 0.45, metalness: 0.72 });
   const padMat = new THREE.MeshStandardMaterial({ color: 0xb9b4a8, roughness: 0.9, metalness: 0.04 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.9, metalness: 0.05 });
   const rimMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.35, metalness: 0.65 });
   const boardMat = new THREE.MeshStandardMaterial({
     map: createBackboardTexture(),
@@ -496,6 +514,16 @@ export function buildRevereParksAndCourts(
   rimGeom.rotateX(Math.PI / 2);
   const netGeom = new THREE.CylinderGeometry(0.225, 0.135, 0.44, 12, 1, true);
 
+  /** The painted surface of a court, `top` above its middle, on a bed of concrete that is `deep` meters thick. */
+  const pave = (court: THREE.Group, length: number, width: number, top: number, deep: number, paint: THREE.Material): void => {
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(length, width).rotateX(-Math.PI / 2), paint);
+    surface.position.y = top;
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(length, deep, width), concreteMat);
+    bed.position.y = top - 0.01 - deep / 2;
+    surface.receiveShadow = bed.receiveShadow = true;
+    court.add(surface, bed);
+  };
+
   // Cache court textures by color palette key
   const courtTexCache = new Map<string, THREE.CanvasTexture>();
 
@@ -528,17 +556,7 @@ export function buildRevereParksAndCourts(
     }
 
     // Raised crisp acrylic court slab (top at +0.11m, deep concrete skirt downward to -0.39m so slopes never gap!)
-    const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(apronL, 0.50, apronW),
-      new THREE.MeshStandardMaterial({
-        map: courtTex,
-        roughness: 0.84,
-        metalness: 0.04,
-      })
-    );
-    floor.position.y = -0.14;
-    floor.receiveShadow = true;
-    cg.add(floor);
+    pave(cg, apronL, apronW, 0.11, 0.5, new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.84, metalness: 0.04 }));
 
     const cosA = Math.cos(def.angle);
     const sinA = Math.sin(def.angle);
@@ -686,46 +704,31 @@ export function buildRevereParksAndCourts(
   }
 
   // 2. Recreate all 8 real Revere Tennis Courts (Gibson Park x4, Hill Park x2, North Revere x2)
-  const tennisTexCache = new Map<string, THREE.MeshStandardMaterial[]>();
+  const tennisSurfaces = new Map<string, THREE.MeshStandardMaterial>();
   const tennisNetMat = new THREE.MeshStandardMaterial({
-    map: netTex,
-    color: 0x1e2429,
+    map: createTennisNetTexture(),
+    color: 0x12161a,
     transparent: true,
-    alphaTest: 0.25,
+    depthWrite: false,
     side: THREE.DoubleSide,
+    roughness: 0.9,
   });
   const netTapeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
-  const tennisSideMat = new THREE.MeshStandardMaterial({
-    color: 0x9aa3ad,
-    roughness: 0.9,
-    metalness: 0.05,
-  });
   const tennisPoleMat = new THREE.MeshStandardMaterial({
     color: 0x1d3528,
     roughness: 0.45,
     metalness: 0.65,
   });
 
-  const getTennisBoxMats = (slabL: number, slabW: number, courtL: number, courtW: number): THREE.MeshStandardMaterial[] => {
-    const key = `${slabL.toFixed(2)}|${slabW.toFixed(2)}|${courtL.toFixed(2)}|${courtW.toFixed(2)}`;
-    const existing = tennisTexCache.get(key);
-    if (existing) return existing;
-    const tex = createTennisCourtTexture(slabL, slabW, courtL, courtW, '#486c86', '#43694a');
-    const floorMat = new THREE.MeshStandardMaterial({
-      map: tex,
-      roughness: 0.84,
-      metalness: 0.04,
-    });
-    const mats = [
-      tennisSideMat,
-      tennisSideMat,
-      floorMat,
-      tennisSideMat,
-      tennisSideMat,
-      tennisSideMat,
-    ];
-    tennisTexCache.set(key, mats);
-    return mats;
+  const tennisSurface = (c: TennisCourtDef): THREE.MeshStandardMaterial => {
+    const [length, width] = slabOf(c);
+    const key = `${length}|${width}|${c.surfaceColor}|${c.apronColor}`;
+    let surface = tennisSurfaces.get(key);
+    if (!surface) {
+      surface = new THREE.MeshStandardMaterial({ map: createTennisCourtTexture(length, width, c.length, c.width, c.surfaceColor, c.apronColor), roughness: 0.84, metalness: 0.04 });
+      tennisSurfaces.set(key, surface);
+    }
+    return surface;
   };
 
   for (let tIdx = 0; tIdx < REVERE_TENNIS_COURTS.length; tIdx++) {
@@ -741,13 +744,7 @@ export function buildRevereParksAndCourts(
     tg.rotation.y = -tc.angle;
 
     // Top at +0.09m (matching TennisEngine COURT_FLOOR_Y) with 1.5m concrete retaining foundation skirt
-    const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(slabL, 1.5, slabW),
-      getTennisBoxMats(slabL, slabW, tc.length, tc.width)
-    );
-    floor.position.y = -0.66;
-    floor.receiveShadow = true;
-    tg.add(floor);
+    pave(tg, slabL, slabW, 0.09, 1.5, tennisSurface(tc));
 
     // Tennis net & posts
     const netW = tc.width + 0.6;

@@ -60,8 +60,8 @@ const PLACES: Record<string, Place> = {
   'north-revere-court': { place: 'North Revere Park', side: 1 },
   'gibson-tennis-1': { place: 'Gibson Park', which: 'Tennis 1', side: 1 },
   'gibson-tennis-2': { place: 'Gibson Park', which: 'Tennis 2', side: -1 },
-  'gibson-tennis-3': { place: 'Gibson Park', which: 'Tennis 3', side: 1 },
-  'gibson-tennis-4': { place: 'Gibson Park', which: 'Tennis 4', side: -1 },
+  'gibson-tennis-3': { place: 'Gibson Park', which: 'Tennis 3', side: 1, out: 5.1 },
+  'gibson-tennis-4': { place: 'Gibson Park', which: 'Tennis 4', side: -1, out: 5.1 },
   // Between two of the light poles, and close to the court: a bank comes up behind the one, and behind the other the ground drops to the field
   'hill-park-tennis-1': { place: 'Hill Park', which: 'North tennis', side: -1, along: 5.7, out: 3.2 },
   'hill-park-tennis-2': { place: 'Hill Park', which: 'South tennis', side: 1, along: 5.7, out: 3.2, tight: true },
