@@ -151,7 +151,7 @@ export class HoopsHud {
   private showScore(match: NonNullable<HoopsHudState['match']>): void {
     const { changes } = this;
     const count = match.countdown;
-    changes.set('big', match.waiting ? `Waiting for ${match.name}` : count, (what) => {
+    changes.set('big', match.waiting ? `Waiting for ${match.waitsFor}` : count, (what) => {
       this.big.classList.toggle('hidden', !what);
       this.big.classList.toggle('words', what !== count);
       // A new element, so that each number plays the animation again

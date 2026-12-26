@@ -338,6 +338,20 @@ body.park-pose .tennis {
   font-weight: 700;
 }
 
+/* The score of a friend's game, while the player stands next to it */
+.park-watch {
+  max-width: min(74vw, 340px);
+  padding: 5px 14px 6px;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.park-note {
+  margin-top: 5px;
+}
+
 /* The way out, for as long as a game lasts */
 .park-exit {
   min-height: 34px;

@@ -48,7 +48,7 @@ export class ParkNews {
     for (const court of this.places.values()) {
       const { line = [], bot = null } = this.courts.get(court.key) ?? {};
       const [first] = line;
-      const waits = line.length === 1 && first.id !== ctx.room.me;
+      const waits = line.length === 1 && first.id !== ctx.room.me && !first.own;
       ctx.dots.set(`park ${court.key}`, waits ? { x: court.x, z: court.z, color: DOT, label: `${this.words.nameOf(first.id)} has next` } : null);
       const about = waits ? `${first.id} ${court.key}` : '';
       if (!waits || bot || before.get(court.key)?.line.length || time - (told.get(about) ?? -AGAIN) < AGAIN) continue;

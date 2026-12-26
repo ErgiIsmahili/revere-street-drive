@@ -129,6 +129,17 @@ export class BasketballView {
     scene.add(this.ball, this.shadow, ...this.dots, ...this.trail);
   }
 
+  /** Takes everything off the scene for good. */
+  public dispose(): void {
+    for (const mesh of [this.ball, this.shadow, ...this.dots, ...this.trail]) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      const material = mesh.material as THREE.MeshBasicMaterial;
+      material.map?.dispose();
+      material.dispose();
+    }
+  }
+
   public hide(): void {
     this.ball.visible = this.shadow.visible = false;
     this.hideAim();

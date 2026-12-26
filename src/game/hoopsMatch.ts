@@ -13,7 +13,9 @@ import type { DunkStyle } from './humanCharacter';
  * Twice a second both say how far they are and what the score is. That confirms baskets, shows when somebody has gone
  * quiet, and brings out a lost message; then player 0 calls for a check at the top of the key.
  *
- * Against the bot there is no other device, and this one decides everything.
+ * Against the bot there is no other device, and this one decides everything. When friends play together against the bot,
+ * that is still so on the device of the one whose game it is. The others follow it: what it decides comes true there as
+ * well, and what their players try is only a question to it. Their own shots do not wait for the answer.
  */
 export type Side = 0 | 1;
 export type Score = readonly [number, number];
@@ -36,6 +38,10 @@ export const HOOPS = {
   safe: 0.9,
   /** How long the shooter's device waits for word of an earlier hand on a rebound. */
   word: 0.25,
+  /** The same, when the one whose game it is waits for word of a friend's hand. */
+  friends: 0.2,
+  /** They see everything a moment late, so their hand counts this much sooner. */
+  behind: 0.07,
   /** How long a hand on a rebound waits for another one that was there just as early. */
   settle: 0.07,
   /** Two hands on the ball this close together: the defense gets it. */
@@ -73,7 +79,7 @@ export interface HoopsShot extends Throw {
 }
 
 /** Made by the device that has the say. `n` counts them. */
-type Decision =
+export type Decision =
   | { type: 'check'; n: number; ball: Side; wait: number; why: CheckReason; score: Score }
   | { type: 'shot'; n: number; shot: HoopsShot }
   | ({ type: 'block'; n: number; at: number } & Throw)
@@ -121,6 +127,10 @@ export interface HoopsTies {
   /** The other player says they got to the ball. Could they have, from where they are seen here? */
   inReach(what: Try, at: number): boolean;
   random?: () => number;
+  /** Friends play along, and hear from here what has just come true. `ago`: that was so many seconds ago. */
+  decided?(decision: Decision, ago: number): void;
+  /** Another device decides everything, and says it with follow(). Here is whether it has gone quiet. */
+  follows?(): boolean;
 }
 
 const lower = (a: Score, b: Score, least: Score): Score => [
@@ -158,6 +168,8 @@ export class HoopsMatch {
   private readonly hands: [number | null, number | null] = [null, null];
   private firstHand = Infinity;
   private asked: { what: Try; left: number } | null = null;
+  /** What this device has already made come true before the one that decides has said so. */
+  private ahead: Decision[] = [];
   private safe = 0;
   private sinceBasket = 0;
   /** The last score both agreed on. It never goes down. */
@@ -183,6 +195,7 @@ export class HoopsMatch {
 
   /** The other device has gone quiet, so everything stands still until it is back. */
   public get waiting(): boolean {
+    if (this.ties.follows) return this.phase !== 'over' && this.ties.follows();
     return this.ties.send !== null && this.silence > HOOPS.quiet && this.phase !== 'over';
   }
 
@@ -239,9 +252,11 @@ export class HoopsMatch {
   }
 
   public update(dt: number): void {
-    const { send, me, target } = this.ties;
+    const { send, me, target, follows } = this.ties;
     if (this.ended) return;
-    if (send) {
+    if (follows) {
+      if (this.waiting) return;
+    } else if (send) {
       this.silence += dt;
       this.sinceLost += dt;
       if (this.inbox.length) for (const { event, age } of this.inbox.splice(0)) this.receive(event, age);
@@ -253,7 +268,7 @@ export class HoopsMatch {
     this.safe = Math.max(0, this.safe - dt);
     if (this.asked && (this.asked.left -= dt) <= 0) this.refuse(this.asked.what);
 
-    const decides = !send || this.keeper === me;
+    const decides = !follows && (!send || this.keeper === me);
     switch (this.phase) {
       case 'check':
         this.wait -= dt;
@@ -292,9 +307,10 @@ export class HoopsMatch {
 
   // What the players do. Against a friend, `by` is always the player on this device.
 
-  public shoot(by: Side, shot: HoopsShot): void {
+  /** `ago`: a friend's shot, which left their hands so many seconds ago. */
+  public shoot(by: Side, shot: HoopsShot, ago = 0): void {
     if (this.phase !== 'live' || this.ball !== by || this.mustClear || this.waiting) return;
-    this.decide({ type: 'shot', n: this.n + 1, shot }, by);
+    this.decide({ type: 'shot', n: this.n + 1, shot }, by, ago);
   }
 
   /** Somebody on this side has a hand on the rebound already. */
@@ -312,8 +328,24 @@ export class HoopsMatch {
     if (!this.loose || this.hands[by] !== null || this.waiting) return;
     this.hands[by] = Math.max(this.fate!.looseAt, this.flightT - edge);
     this.firstHand = Math.min(this.firstHand, this.flightT);
-    if (this.ties.send && this.keeper !== by) this.ask('board', this.hands[by]);
+    if (this.ties.send && (this.ties.follows || this.keeper !== by)) this.ask('board', this.hands[by]);
     else this.followShot();
+  }
+
+  /** A friend says when they got to the rebound. Whether nobody on their side was there before. */
+  public grabAt(by: Side, at: number): boolean {
+    if (!this.loose || this.waiting) return false;
+    const hand = Math.max(this.fate!.looseAt, at - HOOPS.behind);
+    const before = this.hands[by];
+    if (before !== null && before <= hand) return false;
+    this.hands[by] = hand;
+    this.firstHand = Math.min(this.firstHand, this.flightT);
+    return true;
+  }
+
+  /** What was decided last, and the last time that changed who can do what with the ball. A friend's try is about one of them. */
+  public get count(): { n: number; turn: number } {
+    return { n: this.n, turn: this.turn };
   }
 
   public steal(by: Side): void {
@@ -336,9 +368,46 @@ export class HoopsMatch {
 
   // Deciding
 
-  private decide(decision: Decision, by: Side): void {
-    this.ties.send?.(decision);
-    this.enact(decision, by, 0);
+  private decide(decision: Decision, by: Side, ago = 0): void {
+    const { send, follows, decided } = this.ties;
+    if (follows) this.ahead.push(decision);
+    send?.(decision);
+    this.enact(decision, by, ago);
+    decided?.(decision, ago);
+  }
+
+  /**
+   * What the device that decides says has happened, `age` seconds ago. `mine`: it was this player who did it, and may
+   * have seen it already.
+   */
+  public follow(raw: unknown, by: Side, mine: boolean, age: number): void {
+    const decision = readEvent(raw);
+    if (this.ended || !decision || !isDecision(decision)) return;
+    const known = mine ? this.ahead.findIndex(({ n, type }) => n === decision.n && type === decision.type) : -1;
+    if (known >= 0) {
+      this.ahead.splice(0, known + 1);
+      return;
+    }
+    // Something else has come first, so what this device thought did not happen
+    this.ahead.length = 0;
+    this.enact(decision, by, Math.min(2, Math.max(0, age)));
+  }
+
+  /** On the device that decides they are playing already. This one waited for it, and is a moment behind. */
+  public hurry(): void {
+    if (this.phase !== 'check') return;
+    this.phase = 'live';
+    this.ties.tell({ type: 'play', why: this.why });
+  }
+
+  /** A friend thinks something has happened that could not. So that everybody sees the same again, the ball goes back to the top of the key. */
+  public checkAgain(ball: Side): void {
+    if (this.phase === 'live' || this.phase === 'air') this.callCheck(ball, 'again');
+  }
+
+  /** The device that decides says no. */
+  public denied(what: Try): void {
+    if (this.asked?.what === what) this.refuse(what);
   }
 
   private start(): void {
@@ -366,9 +435,10 @@ export class HoopsMatch {
     const defender = otherSide(shooter);
     const [own, theirs] = [this.hands[shooter], this.hands[defender]];
     // Word of an earlier hand may still be on its way
-    const word = this.ties.send ? HOOPS.word : HOOPS.settle;
+    const friends = this.ties.decided !== undefined;
+    const word = friends ? HOOPS.friends : this.ties.send ? HOOPS.word : HOOPS.settle;
     if (own !== null && theirs !== null) this.give(theirs <= own + HOOPS.tie ? defender : shooter, 'board');
-    else if (theirs !== null) return flightT >= this.firstHand + HOOPS.settle ? this.give(defender, 'board') : undefined;
+    else if (theirs !== null) return flightT >= this.firstHand + (friends ? HOOPS.friends : HOOPS.settle) ? this.give(defender, 'board') : undefined;
     else if (own !== null) return flightT >= this.firstHand + word ? this.give(shooter, 'board') : undefined;
     else if (outAt !== null && flightT >= outAt + word) this.callCheck(otherSide(this.touchedLast), 'out');
     else if (flightT >= looseAt + HOOPS.loose + word) this.callCheck(defender, 'dead');
@@ -401,7 +471,7 @@ export class HoopsMatch {
     switch (e.type) {
       case 'check':
         this.clear();
-        this.score = lower(this.score, e.score, this.agreed);
+        this.score = this.ties.follows ? e.score : lower(this.score, e.score, this.agreed);
         this.phase = 'check';
         this.why = e.why;
         this.wait = Math.max(0.05, e.wait - age);
@@ -439,10 +509,11 @@ export class HoopsMatch {
         this.lingers = 0;
         this.sinceBasket = age;
         const points = this.shot?.points ?? 0;
-        if (by === this.ties.me || !this.ties.send) {
+        const alone = !this.ties.send || this.ties.follows !== undefined;
+        if (by === this.ties.me || alone) {
           this.score = e.score;
           tell({ type: 'basket', by, points });
-          if (!this.ties.send) this.agree(e.score);
+          if (alone) this.agree(e.score);
           return;
         }
         // Counted here as well, and the lower count holds
@@ -533,7 +604,10 @@ export class HoopsMatch {
 
   private refuse(what: Try): void {
     this.asked = null;
-    if (what === 'board') this.hands[this.ties.me] = null;
+    if (what === 'board') {
+      this.hands[this.ties.me] = null;
+      if (this.ties.follows) this.firstHand = Infinity;
+    }
     this.ties.tell({ type: 'refused', what });
   }
 
@@ -612,6 +686,9 @@ function readShot(raw: unknown): HoopsShot | null {
   const style = isOne(s.style, DUNKS) ? s.style : undefined;
   return { kind: s.kind, points: s.points, timing: s.timing, from: s.from, v: s.v, hold: s.hold, style };
 }
+
+const DECISIONS: readonly string[] = ['check', 'shot', 'block', 'take', 'cleared', 'basket'] satisfies Decision['type'][];
+const isDecision = (e: HoopsEvent): e is Decision => DECISIONS.includes(e.type);
 
 export function readEvent(raw: unknown): HoopsEvent | null {
   const e = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;

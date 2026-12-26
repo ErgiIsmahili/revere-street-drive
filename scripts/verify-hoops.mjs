@@ -780,5 +780,347 @@ console.log('The story: five of them one after the other, then three on three');
   check(shares[0] > 0.5 && shares.slice(0, 4).every((share) => share > shares[4]) && shares[4] < 0.35, 'it gets harder on the way, and nobody is harder than Sock', shares.map((s) => percent(s, 1)).join(' '));
 }
 
+// ------------------------------------------------------------------------------------------------- with friends
+/**
+ * One phone in the final, where friends take the places of teammates. The first one's phone plays everybody made up and
+ * says what happens; it is the only one with bots. The lines between them are those of the room.
+ */
+class Together {
+  over = null;
+  told = [0, 0];
+  problems = new Set();
+  asleep = false;
+  gone = false;
+  #ears = new Set();
+  #meter = new G.MotionMeter();
+  #how = G.still();
+  #pace = new G.PosePace();
+  #early = [];
+  counts = { x: 0, m: 0, bytes: 0 };
+
+  constructor(seat, all, where, lines, kind, r, now) {
+    Object.assign(this, { seat, all, lines, r, now });
+    this.player = playerOn(where);
+    this.player.x += seat * 1.5;
+    this.somebody = somebody(this.player, kind, r);
+    this.friends = new Map();
+    this.bodies = new Map();
+    for (let other = 0; other < all; other++) {
+      if (other === seat) continue;
+      this.friends.set(other, new G.Friend({ id: `p${other}`, name: `P${other}`, look: { person: 'hooper' }, vehicle: { car: 'camry', paint: null } }, other, false, now));
+    }
+    for (let i = 0; i < 6; i++) this.bodies.set(i, { ready: true, canDribble: false, height: 1.9, lastPose: { dt: 0, anim: 'idle' }, getHandWorldPosition: () => false, getBallWorldPosition: () => false });
+    this.cast = seat ? new G.CourtCast('m1', now, G.readPass) : null;
+    this.teller = seat ? null : new G.CourtTeller('m1', 0);
+  }
+
+  start(king, easier = 0) {
+    const { seat, all } = this;
+    const made = [null, ...king.team.mates.map((who) => madeUp(who)), madeUp(king, easier), ...king.team.partners.map((who) => madeUp(who, easier))];
+    const people = made.map((who, i) => (i < all ? { name: `P${i}`, look: { person: 'hooper' }, id: `p${i}` } : who));
+    const others = people.filter((_, i) => i !== seat);
+    this.castList = people.map((who, i) => ({ ...who, seat: i })).filter((who) => !who.id);
+    const crew = {
+      leads: seat === 0,
+      seat,
+      send: (event, to, ago = 0) => {
+        for (const line of this.lines) if (line.from === seat && (to === undefined ? seat === 0 || line.to === 0 : line.to === to)) {
+          this.counts.m++;
+          this.counts.bytes += JSON.stringify(event).length;
+          line.send({ event, ago }, this.now);
+        }
+      },
+      on: (hear) => {
+        this.#ears.add(hear);
+        for (const early of this.#early.splice(0)) hear(...early);
+        return () => this.#ears.delete(hear);
+      },
+      seen: (at) => {
+        const friend = this.friends.get(at);
+        const made = !friend || friend.gone;
+        const pose = made ? this.cast?.poseOf(at) : friend.pose?.kind === 'foot' ? friend.pose : null;
+        return pose && { x: pose.x, z: pose.z, heading: pose.heading, jump: pose.jump, actor: Object.assign(this.bodies.get(at), { lastPose: pose.body }), stunned: (made && this.cast?.people.get(at)?.stunned) ?? false };
+      },
+      quiet: () => this.now - Math.max(this.cast.heardAt, this.startedAt) > 2,
+    };
+    this.startedAt = this.now;
+    this.king = king;
+    this.player.startMatch(
+      { id: 'm1', sport: 'basketball', court: 0, side: 0, target: king.target, opponent: { ...others[2], id: null }, team: { mates: others.slice(0, 2), partners: others.slice(3) }, crew },
+      null,
+      {
+        score: (...score) => (this.told = score),
+        over: (won) => {
+          if (this.over !== null) this.problems.add('it ended twice');
+          this.over = won;
+        },
+      }
+    );
+    this.half = this.player.half;
+    this.match = this.player.game;
+    this.log = keepLog(this.match);
+    this.did = watchTeam(this.player).times;
+  }
+
+  hear({ message, sent, age }, from) {
+    const { now } = this;
+    if (message.event) {
+      const all = [message.event, from, age + message.ago];
+      if (this.#ears.size) this.#ears.forEach((hear) => hear(...all));
+      else if (this.over === null) this.#early.push(all);
+    } else if (message.show) this.cast?.hear(message.show, sent, now);
+    else {
+      const heard = G.unpackPose(message.pose);
+      if (heard) this.friends.get(from).hear({ at: sent, ...heard }, now);
+    }
+  }
+
+  frame(dt) {
+    const { player, now } = this;
+    for (const friend of this.friends.values()) friend.update(now);
+    this.cast?.update(now);
+    frame(player, player.match ? this.somebody.keys(dt) : {}, dt);
+    this.#say();
+    if (this.teller) {
+      const view = player.onView();
+      const show = view && this.teller.tell(dt, view, this.castList, player.game ? player.game.score : this.told, 4);
+      if (show) {
+        this.counts.x++;
+        this.counts.bytes += JSON.stringify(show).length;
+        if (JSON.stringify(show).length > 3000) this.problems.add('a message of 3 kB');
+        for (const line of this.lines) if (line.from === 0) line.show.send({ show }, now);
+      }
+    }
+    if (!player.match) return;
+    const { at } = player.ball;
+    if (!Number.isFinite(player.x + player.z + at.x + at.y + at.z)) this.problems.add('nowhere');
+    const [out, side] = [this.half.out(player.x, player.z), this.half.side(player.x, player.z)];
+    if (Math.abs(side) > this.half.sideLine + 0.3 || out > this.half.halfLine + 0.3 || out < -1.9) this.problems.add(`out of bounds at ${out.toFixed(1)}, ${side.toFixed(1)}`);
+    const { team, game } = player;
+    if (game?.phase === 'live' && team.holder && !team.passing) {
+      const { x, z } = team.holder === 'me' ? player : team.holder;
+      const far = Math.hypot(at.x - x, at.z - z);
+      this.far = far > 4 ? (this.far ?? 0) + dt : 0;
+      if (this.far > 0.5) this.problems.add('the ball is not with whoever has it');
+      if ((team.isOurs(team.holder) ? 0 : 1) !== game.ball) this.problems.add('the wrong side has the ball');
+    }
+  }
+
+  #say() {
+    const { x, y, z, heading, speed, jump, humanActor } = this.player;
+    const pose = { kind: 'foot', x, y, z, heading, speed, jump, kit: true, racket: false, body: humanActor.lastPose };
+    this.#meter.measure(pose, this.now, this.#how);
+    if (!this.#pace.due(pose, this.#how, this.now, 4)) return;
+    const quiet = this.#pace.told(pose, this.#how, this.now, 4);
+    const packed = G.packPose({ pose, how: this.#how, quiet, leaps: this.#meter.leaps });
+    for (const line of this.lines) if (line.from === this.seat) line.poses.send({ pose: packed }, this.now);
+  }
+}
+
+/** The final with one or two friends. `leaves`: the last of them is gone after so many seconds. */
+function final(seed, how) {
+  const r = dice(seed);
+  Math.random = r;
+  const king = G.KINGS.at(-1);
+  const dt = 1 / (how.frames ?? 60);
+  const where = court();
+  const lines = [];
+  for (let from = 0; from < how.players; from++) {
+    for (let to = 0; to < how.players; to++) {
+      if (from !== to) lines.push(Object.assign(new Line(how, r), { from, to, poses: new Line({ ...how, jitter: how.jitter / 2 }, r), show: new Line({ ...how, lose: 0.02 }, r) }));
+    }
+  }
+  const phones = Array.from({ length: how.players }, (_, seat) => new Together(seat, how.players, where, lines, how.kind ?? PRACTICED, r, 10));
+  let now = 10;
+  let apart = 0;
+  let waited = 0;
+  let still = 0;
+  const [leader] = phones;
+  while (now < how.most && phones.some((p) => p.over === null && !p.gone)) {
+    now += dt;
+    const sleeps = how.sleeps && now % 40 > 34 ? 1 + (Math.floor(now / 40) % how.players) : 0;
+    for (const phone of phones) {
+      phone.now = now;
+      for (const line of lines) {
+        if (line.to !== phone.seat) continue;
+        for (const way of [line, line.poses, line.show]) for (const heard of way.take(now, sleeps > 0)) phone.hear(heard, line.from);
+      }
+      if (phone.gone) continue;
+      if (!phone.match && now > 10.2 + phone.seat * 0.4 * r()) phone.start(king);
+      phone.frame(dt);
+    }
+    if (how.leaves && now > 10 + how.leaves && !phones.at(-1).gone) {
+      const last = phones.at(-1);
+      last.gone = true;
+      last.player.endMatch();
+      for (const phone of phones) if (phone !== last) phone.friends.get(last.seat).gone = true;
+      const mate = madeUp(king.team.mates[last.seat - 1]);
+      leader.castList.push({ ...mate, seat: last.seat });
+      leader.teller.again();
+      leader.player.replaceFriend(last.seat, mate);
+    }
+    if (!leader.match || leader.over !== null) continue;
+    if (phones[1].match?.waiting) waited += dt;
+    for (const phone of phones.slice(1)) {
+      const { match, player } = phone;
+      if (phone.gone || !match || !player.team || !leader.player.team || match.n !== leader.match.n || match.phase !== leader.match.phase) continue;
+      const name = (p) => (p.team.holder === null ? '' : p.team.seatOf(p.team.holder));
+      if (match.phase === 'live' && !player.team.passing && !leader.player.team.passing && name(player) !== name(leader.player)) phone.off = (phone.off ?? 0) + dt;
+      else phone.off = 0;
+      if (sleeps || now % 40 < 1) phone.off = 0;
+      if (phone.off > 1.5) phone.problems.add('another one has the ball');
+      if (how.close && match.phase === 'air' && Math.min(match.flightT - match.shot.hold, leader.match.flightT - leader.match.shot.hold) > 0.75 && !match.blocked && !match.loose) {
+        apart = Math.max(apart, player.ball.at.distanceTo(leader.player.ball.at));
+      }
+    }
+    still = leader.match.still ? still : still + dt;
+  }
+  const here = phones.filter((p) => !p.gone);
+  return {
+    minutes: (now - 10) / 60,
+    apart,
+    waited,
+    problems: here.flatMap((p) => [...p.problems]),
+    agree: leader.over !== null && here.every((p) => p.over === leader.over && p.told.join() === leader.told.join()) && Math.max(...leader.told) >= king.target,
+    won: leader.over,
+    free: here.every((p) => p.player.match === null && walksAround(p.player)),
+    rate: leader.counts.x / (now - 10),
+    letters: (leader.counts.m + phones[1].counts.m) / (now - 10),
+    bytes: leader.counts.bytes / (now - 10),
+    log: phones.map((p) => p.log),
+    did: leader.did,
+    ends: phones.map((p) => [p.over, p.told.join(':')].join(' ')),
+  };
+}
+
+console.log('Who is in for the final');
+{
+  const king = G.KINGS.at(-1);
+  const at = G.KINGS.length - 1;
+  /** A room with somebody's crew on each phone, and what it told the park. Everything arrives at once, as text. */
+  const room = (...names) => {
+    const all = new Map();
+    let now = 100;
+    for (const name of names) {
+      const id = name.toLowerCase();
+      const ears = [];
+      const changes = [];
+      const card = { id, name, look: { person: 'hooper' }, vehicle: { car: 'camry', paint: null }, park: { won: 0, streak: 0 } };
+      const one = { id, card, ears, changes, started: null, stopped: null, replaced: [], others: new Map() };
+      const send = (msg, to) => one.others.has(to) && all.get(to).ears.forEach((hear) => hear(JSON.parse(JSON.stringify(msg)), id));
+      one.crew = new G.Crew(
+        {
+          room: { me: id, state: 'online', others: one.others, send, on: (_, hear) => ears.push(hear), onChange: (hear) => changes.push(hear) },
+          profile: { card: () => card },
+          player: { replaceFriend: (seat, person) => one.replaced.push(`${seat} ${person.name}`) },
+          others: { actorOf: () => null },
+          clock: () => now,
+          toast: () => {},
+        },
+        { castOf: () => null, actorOf: () => null, again: () => {} },
+        { starts: (game) => (one.started = game), stops: (text) => (one.stopped = text) }
+      );
+      for (const other of all.values()) {
+        for (const [a, b] of [[one, other], [other, one]]) a.others.set(b.id, { id: b.id, card: b.card, away: false, lost: false, pose: null });
+        other.changes.forEach((hear) => hear({ type: 'joined', player: { id }, already: false }));
+      }
+      all.set(id, one);
+    }
+    const leave = (name) => {
+      const gone = all.get(name);
+      all.delete(name);
+      for (const one of all.values()) {
+        const player = one.others.get(name);
+        one.others.delete(name);
+        one.changes.forEach((hear) => hear({ type: 'left', player }));
+      }
+      return gone;
+    };
+    return { ...Object.fromEntries(all), leave, pass: (seconds) => ((now += seconds), all.forEach((one) => one.crew.update(seconds))) };
+  };
+  const team = { mates: king.team.mates.map((who) => madeUp(who)), partners: king.team.partners.map((who) => madeUp(who)) };
+  const offer = (one) => one.crew.offer(at, false, 'basketball-5', madeUp(king), team);
+  const named = (game) => game.people.map((who) => who.name).join(' ');
+
+  const { dee, sam, kim, lou, leave, pass } = room('Dee', 'Sam', 'Kim', 'Lou');
+  check(!sam.crew.invite, 'nobody is asked before somebody stands before it');
+  offer(dee);
+  check([sam, kim, lou].every((one) => one.crew.invite?.from === 'dee' && !one.crew.isIn) && !dee.crew.invite, 'then everybody else in the room is');
+  lou.crew.decline(lou.crew.invite);
+  sam.crew.join(sam.crew.invite);
+  const late = kim.crew.invite;
+  kim.crew.join(kim.crew.invite);
+  check(!lou.crew.invite && dee.crew.places.map(({ name, instead }) => `${name} for ${instead}`).join() === 'Sam for Jason,Kim for Sock', 'the first one plays for Jason, the second one for Sock');
+  lou.crew.join(late);
+  check(!lou.crew.isIn && /full/.test(lou.stopped), 'and then the team is full');
+  const mine = dee.crew.start();
+  check(named(mine) === 'Dee Sam Kim Cris Mike Will' && [sam, kim].every((one) => named(one.started) === named(mine)) && sam.started.seat === 1 && kim.started.seat === 2 && !lou.started, 'all three know who sits where', named(mine));
+  const setup = G.setupOf(kim.started, 5);
+  check(setup.team.mates.map((who) => who.name).join() === 'Dee,Sam' && setup.opponent.name === 'Cris' && setup.opponent.id === null && !setup.crew.leads, 'and see it from their own seat');
+  const heard = [];
+  sam.started.link.send({ type: 'call' });
+  mine.link.on((event, from) => heard.push(`${event.type} from ${from}`));
+  sam.started.link.send({ type: 'call' });
+  mine.link.send({ type: 'no', what: 'steal' }, 2);
+  kim.started.link.on((event, from) => heard.push(`${event.what} from ${from}`));
+  sam.started.link.on(() => heard.push('not for Sam'));
+  check(heard.join() === 'call from 1,call from 1,steal from 0', 'what is said before the court is on the screen is not lost', heard.join(', '));
+  sam.crew.over(true);
+  check(!sam.crew.invite, 'nobody is asked while the game is on');
+  check(dee.replaced.join() === '1 Jason' && dee.crew.places.map((p) => p.name).join() === 'Kim' && !sam.crew.isIn, 'whoever leaves is replaced');
+  leave('kim');
+  pass(0.1);
+  check(dee.replaced.join() === '1 Jason,2 Sock', 'and so is whoever disappears');
+  dee.crew.over(false);
+  offer(dee);
+  check(sam.crew.invite && lou.crew.invite === null, 'after a loss there is room again');
+  sam.crew.join(sam.crew.invite);
+  dee.crew.start();
+  sam.started.link.on(() => {});
+  leave('dee');
+  pass(0.1);
+  check(/gone/.test(sam.stopped) && !sam.crew.isIn && sam.crew.along === null, 'without the one whose game it is, it is over');
+
+  const two = room('Dee', 'Sam');
+  offer(two.dee);
+  two.sam.crew.join(two.sam.crew.invite);
+  two.dee.crew.withdraw();
+  check(/walked away/.test(two.sam.stopped) && !two.sam.crew.isIn && !two.sam.crew.invite, 'whoever waits hears that nobody starts it any more');
+  const sent = [null, 5, {}, { game: 'g' }, { game: 'g', king: 0, court: 'basketball-1', people: [], in: [] }, { game: 'g', king: at, court: 'x', people: [null, 1, 2, 3, 4, 5] }];
+  for (const msg of sent) for (const type of ['open', 'shut', 'start', 'in', 'out', 'quit', 'stop', 'play', 'full']) two.sam.ears.forEach((hear) => hear({ part: 'crew', type, ...(msg ?? {}) }, 'dee'));
+  check(!two.sam.crew.invite && !two.sam.crew.isIn, 'and nonsense does nothing');
+}
+
+console.log('The final, together with friends');
+{
+  const usual = { delay: 0.05, jitter: 0.06, most: 2400, players: 2 };
+  const cases = {
+    'two of them at home': { ...usual, games: 6, delay: 0.03, jitter: 0.03, close: true },
+    'three of them on cellular': { ...usual, games: 6, players: 3, close: true },
+    'three on a bad line': { ...usual, games: 4, players: 3, delay: 0.16, jitter: 0.4 },
+    'with tunnels': { ...usual, games: 4, players: 3, sleeps: true },
+    'new to it, at 25 frames a second': { ...usual, games: 4, players: 3, frames: 25, kind: NEW },
+    'pressing anything': { ...usual, games: 4, players: 3, kind: ANYTHING },
+    'one of them leaves in the middle': { ...usual, games: 4, players: 3, leaves: 45 },
+  };
+  const all = [];
+  for (const [name, how] of Object.entries(cases)) {
+    const games = Array.from({ length: how.games * MORE }, (_, i) => final(SEED * 1e4 + 9000 + i, how));
+    if (how.players === 3 && !how.kind && !how.leaves) all.push(...games);
+    const agree = games.filter((g) => g.agree).length;
+    const problems = [...new Set(games.flatMap((g) => g.problems))];
+    const mean = (what) => games.reduce((sum, g) => sum + g[what], 0) / games.length;
+    check(
+      agree === games.length && problems.length === 0 && games.every((g) => g.free) && games.every((g) => g.apart < 1.3),
+      `${name}: everybody sees the same game`,
+      `${agree} of ${games.length} of ${mean('minutes').toFixed(1)} min, ${games.filter((g) => g.won).length} won${how.close ? `, a shot at most ${(Math.max(...games.map((g) => g.apart)) * 100).toFixed(0)} cm apart` : ''}, ${mean('rate').toFixed(0)} pictures and ${mean('letters').toFixed(1)} letters a second, ${(mean('bytes') / 1000).toFixed(1)} kB${problems.length ? `, ${problems.join(', ')}` : ''}${agree < games.length ? ` ${JSON.stringify(games.find((g) => !g.agree).ends)}` : ''}`
+    );
+  }
+  const did = (who, what) => all.reduce((sum, g) => sum + (g.did[`${who} ${what}`] ?? 0), 0) / all.length;
+  const does = ['shot', 'basket', 'pass', 'board', 'steal'];
+  const says = ['You', 'P1', 'P2'].map((who) => `${who} ${does.map((what) => `${did(who, what).toFixed(1)} ${what}`).join(' ')}`).join(', ');
+  check(['P1', 'P2'].every((who) => ['shot', 'basket', 'pass', 'board'].every((what) => did(who, what) > 0.8 && did(who, what) > did('You', what) * 0.3)), 'and friends do as much in it as the one whose game it is', `a game: ${says}`);
+}
+
 console.log(failures ? `\n${failures} failed` : '\nAll good');
 process.exit(failures ? 1 : 0);

@@ -566,6 +566,34 @@ check('a room stays good for a day', async () => {
   same(await w.until(bob.room.join(code)), 'missing', 'after more than a day');
 });
 
+check('what somebody shows the others, such as a game they play', () => {
+  let time = 1000;
+  const hub = new N.Hub(() => time, []);
+  const visitor = (id) => {
+    const v = { got: [], closed: null };
+    v.ear = hub.connect({ send: (t) => v.got.push(JSON.parse(t)), close: (c) => (v.closed = c) });
+    v.say = (m) => v.ear.hear(JSON.stringify(m));
+    v.seen = () => v.got.filter((m) => m.t === 'x');
+    v.say({ t: 'hi', v: N.PROTOCOL, key: `${id}${'k'.repeat(20)}`, card: { id, name: id, look: { person: 'hooper' }, vehicle: { car: 'camry' } }, make: id === 'ann', page: 'p1', got: 0 });
+    return v;
+  };
+  const [ann, bob, cat] = ['ann', 'bob', 'cat'].map(visitor);
+  hub.unsaved = false;
+  ann.say({ t: 'x', at: 5, x: { part: 'court', s: [1, 2] } });
+  same(bob.seen(), [{ t: 'x', id: 'ann', at: 5, x: { part: 'court', s: [1, 2] } }], 'Bob sees it');
+  same([ann.seen().length, cat.seen().length, hub.unsaved], [0, 1, false], 'so does Cat, Ann does not, and nothing is written down');
+  cat.say({ t: 'z', z: true });
+  bob.ear.closed(1006);
+  ann.say({ t: 'x', at: 6, x: { part: 'court' } });
+  same([bob.seen().length, cat.seen().length], [1, 1], 'nobody gets it later who is not there');
+  for (const x of [null, 5, 'court', [], { part: 7 }]) ann.say({ t: 'x', at: 7, x });
+  ann.say({ t: 'x', at: 'now', x: { part: 'court' } });
+  cat.say({ t: 'z', z: false });
+  same([cat.seen().length, ann.closed], [1, null], 'nonsense goes nowhere');
+  for (let i = 0; i < 250; i++) ann.say({ t: 'x', at: 8, x: { part: 'court' } });
+  ok(cat.seen().length < 125 && ann.closed === null, `of too many, some are left out: ${cat.seen().length}`);
+});
+
 check('the referee of a game', () => {
   let time = 1000;
   const log = [];

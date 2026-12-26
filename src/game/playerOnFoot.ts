@@ -9,8 +9,9 @@ import { DunkRun, SLAM, SLAMMED } from './dunkRun';
 import { GUARD_SPOT, HalfCourt, TOP_OF_KEY } from './halfCourt';
 import { CHEER_HOP, CROSS_POSE_RATE, CROSS_POSE_S, HoopsBot, botSkill, type BotView, type Trick } from './hoopsBot';
 import { BALL_RADIUS, BallFlight, TOUCH, aimShot, apexOf, flightAt, foresee, greenFor, luckFor, timingOf, type Throw, type Timing, type V3 } from './hoopsFlight';
-import { APART_MPS, BODY_M, HoopsTeam, coverOf, type Body } from './hoopsTeam';
-import { HOOPS, HoopsMatch, otherSide, type HoopsNews, type HoopsShot, type ShotKind, type Side, type Try } from './hoopsMatch';
+import { APART_MPS, BODY_M, HoopsTeam, coverOf, type Body, type Note, type Other, type PassNews } from './hoopsTeam';
+import { HOOPS, HoopsMatch, otherSide, readEvent, type Decision, type HoopsNews, type HoopsTies, type HoopsShot, type ShotKind, type Side, type Try } from './hoopsMatch';
+import { Puppet } from './hoopsPuppet';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, RiggedHumanPoseInput, SportsPoseMode } from './humanCharacter';
 import { FULL_PUSH, headingFor, type Stick } from './joystick';
 import { isBallClip, pickDribble, pickGuardStep, pickLocomotion } from './locomotion';
@@ -18,7 +19,7 @@ import { characterOf, makeActor } from './looks';
 import { holdInside } from './mapEnd';
 import { BuiltBasketballCourt, BasketballHoop } from './parksAndCourts';
 import { BOARD_JUMP, SEALED, SEAL_PUSH, canTake, edgeOf, glideTo, readRebound, seals, takeOffAt, timingOfJump, type BoardTiming, type Rebound } from './rebound';
-import { inWords, theirsOf, type MatchCallbacks, type MatchLink, type MatchSetup, type SportEngine } from './sportMatch';
+import { inWords, theirsOf, type MadeUp, type MatchCallbacks, type MatchEvent, type MatchLink, type MatchSetup, type SportEngine } from './sportMatch';
 import { buildStandIn, type CharacterRig } from './standInBody';
 import { StrokeName, V3 as TennisPoint } from './tennisStrokes';
 
@@ -62,8 +63,9 @@ export interface HoopsHudState {
     ball: 'me' | 'them' | null;
     /** 3, 2, 1 before the first ball, otherwise 0. */
     countdown: number;
-    /** The other device has gone quiet. */
+    /** The other device has gone quiet, and whose that is. */
     waiting: boolean;
+    waitsFor: string;
   } | null;
   defending: boolean;
   advice: Advice | null;
@@ -103,6 +105,8 @@ interface Rival {
   stunned: number;
   /** Puts their back into the player to keep them away from a rebound. */
   readonly boxing: boolean;
+  /** How much taller than everybody else they are, from 0 to 1. Left out for a friend. */
+  readonly tall?: number;
   /** Goes to where a friend is seen now. The bot moves by itself. */
   follow?(): void;
 }
@@ -230,6 +234,10 @@ export class PlayerOnFoot implements SportEngine {
   private readonly self: Body = { x: 0, z: 0, velX: 0, velZ: 0, jump: 0, rising: 0, guarding: false, shaken: false, handsUp: false, dribble: 1 };
   private tell: MatchCallbacks | null = null;
   private unlink: (() => void) | null = null;
+  /** What friends in the same team have sent, until the next frame. */
+  private mail: { event: MatchEvent; from: number; age: number }[] = [];
+  /** Who guards whom, as friends have last heard it. */
+  private marks = '';
   private half: HalfCourt | null = null;
   private view: BotView | null = null;
   /** The friend is going up for a shot. Their device says so before it shows. */
@@ -408,6 +416,7 @@ export class PlayerOnFoot implements SportEngine {
     ball: null,
     countdown: 0,
     waiting: false,
+    waitsFor: '',
   };
 
   constructor(
@@ -480,6 +489,7 @@ export class PlayerOnFoot implements SportEngine {
       this.jumpY = this.jumpVel = 0;
       const { afterBasket, afterLast, party: most } = HOOPS;
       game.lingers = Math.min(most, Math.max(0, game.sinceScored + celebration(id)!.lasts - (game.phase === 'over' ? afterLast : afterBasket)));
+      if (team?.follows && game.phase !== 'over') this.match!.crew!.send({ type: 'party', lasts: game.lingers });
     }
   }
 
@@ -767,6 +777,7 @@ export class PlayerOnFoot implements SportEngine {
       send: link && ((event) => link.send(event)),
       tell: (news) => this.hearNews(news),
       inReach: (what, at) => this.couldReach(what, at),
+      ...this.tiesTo(setup.crew),
     });
     if (link) {
       this.unlink = link.on((event, age) => this.game?.hear(event, age));
@@ -783,7 +794,9 @@ export class PlayerOnFoot implements SportEngine {
         me: this.self,
         dribbleOf: (bot) => this.dribbleHeight(bot.actor),
         shakesMe: () => this.getShaken(),
+        shakesFriend: (friend) => setup.crew?.send({ type: 'shaken' }, friend.seat),
         passed: (by) => {
+          if (setup.crew?.leads) setup.crew.send({ type: 'pass', ...this.team!.passNews! });
           // Right away, so that nobody starts a shot without the ball
           this.ballState = 'passed';
           this.audio.playDribble();
@@ -792,6 +805,8 @@ export class PlayerOnFoot implements SportEngine {
         caught: () => this.audio.playDribble(),
       });
       this.rival = this.team.rival;
+      this.mail = [];
+      this.unlink = setup.crew?.on((event, from, age) => this.mail.length < 400 && this.mail.push({ event, from, age })) ?? null;
     } else {
       this.rival = this.hireBot(opponent);
       this.view = {
@@ -820,6 +835,8 @@ export class PlayerOnFoot implements SportEngine {
     }
     this.matchHud.name = inWords(theirsOf(setup), '&');
     this.matchHud.mates = setup.team?.mates.map((mate) => mate.name) ?? [];
+    this.matchHud.waitsFor = setup.crew ? this.matchHud.mates[0] : this.matchHud.name;
+    this.marks = '';
     this.takePlaces(0);
     this.dressForPlace();
     const { won, lost } = this.record();
@@ -843,11 +860,174 @@ export class PlayerOnFoot implements SportEngine {
     this.hideShotVisuals();
   }
 
-  /** Everybody else in a game with teammates, for the names over their heads. */
+  /** Everybody made up in a game with teammates, for the names over their heads. Friends have theirs already. */
   public others(): { name: string; ours: boolean; x: number; y: number; z: number }[] {
     const { team, floorY } = this;
     if (!team) return [];
-    return team.bots.map((bot) => ({ name: team.nameOf(bot), ours: team.isOurs(bot), x: bot.x, y: floorY + bot.jump + bot.actor.height + 0.2, z: bot.z }));
+    return team.bots
+      .filter((bot) => !team.isFriend(bot))
+      .map((bot) => ({ name: team.nameOf(bot), ours: team.isOurs(bot), x: bot.x, y: floorY + bot.jump + (bot.actor?.height ?? 1.9) + 0.2, z: bot.z }));
+  }
+
+  /** What friends nearby see of the game, besides the player: everybody made up, and the ball while nobody holds it. */
+  public onView(): { bots: { seat: number; bot: HoopsBot }[]; floorY: number; ball: { flight: Throw; hold: number; t: number } | { pass: PassNews; t: number } | null; count: number } | null {
+    const { game, team, bot, flight, ballState } = this;
+    if (!game || !this.match || this.match.crew?.leads === false) return null;
+    const bots = team ? team.bots.flatMap((who) => (who instanceof HoopsBot ? [{ seat: team.seatOf(who), bot: who }] : [])) : this.rivalBot && bot ? [{ seat: 1, bot }] : [];
+    const flying = ballState === 'air' && flight && game.flight ? { flight: game.flight, hold: this.flightHold, t: game.flightT } : null;
+    const pass = team?.passNews;
+    return { bots, floorY: this.floorY, ball: flying ?? (pass ? { pass, t: team!.passT } : null), count: this.flights };
+  }
+
+  // With friends in the same team
+
+  /** How the rules of a game with friends hang together with the devices of the others. */
+  private tiesTo(crew: MatchSetup['crew']): Partial<HoopsTies> {
+    if (!crew) return {};
+    if (crew.leads) return { decided: (decision, ago) => this.spread(decision, ago) };
+    return { send: (event) => crew.send({ ...event }), follows: () => crew.quiet() };
+  }
+
+  /** Tells the friends what has just happened here, and who it was. */
+  private spread(d: Decision, ago: number): void {
+    const { team, match } = this;
+    const crew = match?.crew;
+    if (!crew || !team) return;
+    const who = d.type === 'shot' || d.type === 'basket' ? team.shooter : d.type === 'block' ? (team.acting ?? team.rival) : (team.holder ?? 'me');
+    const note: Note = { who: team.seatOf(who), helper: team.helper && team.seatOf(team.helper), spots: d.type === 'check' ? team.spots : null };
+    crew.send({ type: 'did', d, ...note, marks: team.marks }, undefined, ago);
+  }
+
+  /** Everything that has come from friends since the last frame. */
+  private readMail(): void {
+    const { match, team } = this;
+    if (!match?.crew || !team || !this.mail.length) return;
+    for (const { event, from, age } of this.mail.splice(0)) {
+      if (this.match !== match) return;
+      if (match.crew.leads) this.hearFriend(event, from, age);
+      else if (from === 0) this.hearLeader(event, age);
+    }
+  }
+
+  /** On a friend's device: what has happened on the one that decides. */
+  private hearLeader(event: MatchEvent, age: number): void {
+    const { game, team } = this;
+    if (!game || !team) return;
+    switch (event.type) {
+      case 'did': {
+        const note = readNote(event);
+        if (!note) return;
+        const who = team.at(note.who);
+        if (typeof event.marks === 'string') team.marks = event.marks;
+        team.note = note;
+        team.acting = who;
+        game.follow(event.d, team.isOurs(who) ? this.match!.side : otherSide(this.match!.side), who === 'me', age);
+        team.note = null;
+        team.acting = null;
+        return;
+      }
+      case 'pass': {
+        const pass = readPass(event);
+        if (!pass) return;
+        game.hurry();
+        if (game.phase === 'live') team.passComes(pass, age);
+        return;
+      }
+      case 'no':
+        if (event.what === 'steal' || event.what === 'block' || event.what === 'board') game.denied(event.what);
+        return;
+      case 'shaken':
+        return this.getShaken(true);
+      case 'fell':
+        this.addTakeover(0.18);
+        return this.say(event.move === 'stepback' ? 'Wide open' : 'Ankle breaker', 'great', 1.2);
+      case 'marks':
+        if (typeof event.marks === 'string') team.marks = event.marks;
+        return;
+      case 'instead':
+        if (typeof event.seat === 'number' && typeof event.name === 'string') team.replace(event.seat, { name: event.name.slice(0, 20), look: this.match!.opponent.look });
+    }
+  }
+
+  /** On the device that decides: what a friend does, or tries to. */
+  private hearFriend(event: MatchEvent, from: number, age: number): void {
+    const { game, team, match, half } = this;
+    const friend = team?.at(from);
+    const crew = match?.crew;
+    if (!game || !team || !half || !crew || !(friend instanceof Puppet) || !friend.human) return;
+    const { side } = match!;
+    const has = team.holder === friend && !team.passing && game.phase === 'live' && game.ball === side;
+    const no = (what: Try) => crew.send({ type: 'no', what }, from);
+    switch (event.type) {
+      case 'pass': {
+        const to = typeof event.to === 'number' ? team.at(event.to) : friend;
+        if (has && to !== friend && team.isOurs(to)) team.passTo(to, friend);
+        return;
+      }
+      case 'call':
+        return team.call(friend);
+      case 'party':
+        if (game.scored && team.shooter === friend && typeof event.lasts === 'number') game.lingers = THREE.MathUtils.clamp(event.lasts, 0, HOOPS.party);
+        return;
+    }
+    const said = readEvent(event);
+    if (!said) return;
+    switch (said.type) {
+      case 'shot': {
+        // Somebody may have taken the ball a moment before. They hear about that next
+        if (said.n !== game.count.n + 1) return;
+        if (!has || game.mustClear) return has ? game.checkAgain(side) : undefined;
+        const { kind } = said.shot;
+        const guard = kind === 'fadeaway' ? team.manOf(friend) : null;
+        if (guard && guard !== 'me') guard.learns('fadeaway');
+        return game.shoot(side, said.shot, Math.min(1, age));
+      }
+      case 'cleared':
+        if (has && game.mustClear && said.n === game.count.n + 1) game.takeBack(side);
+        return;
+      case 'move':
+        if (!has) return;
+        if (said.move === 'rise' || said.move === 'fake') friend.rises(said.move === 'rise');
+        else if (team.friendShakes(friend, said.move)) crew.send({ type: 'fell', move: said.move }, from);
+        return;
+      case 'ask': {
+        const { what, at } = said;
+        if (said.n !== game.count.turn || !this.friendReaches(friend, what, at)) return no(what);
+        const before = game.count.n;
+        if (what === 'steal') team.try(() => game.steal(side), friend);
+        else if (what === 'block') team.try(() => game.block(side, at), friend);
+        else if (team.friendGrabs(friend, at)) return;
+        if (game.count.n === before) no(what);
+      }
+    }
+  }
+
+  /** Could a friend have got to the ball, from where they are seen here? They are a moment further than that, so there is some room. */
+  private friendReaches(friend: Puppet, what: Try, at: number): boolean {
+    const { team, game, half } = this;
+    if (!team || !game || !half) return false;
+    if (what === 'steal') {
+      const { holder } = team;
+      if (!holder || holder === 'me' || team.isOurs(holder)) return false;
+      return Math.hypot(holder.x - friend.x, holder.z - friend.z) < STEAL_REACH_M + 1.3;
+    }
+    if (!game.flight || game.phase !== 'air') return false;
+    const { shooter } = team;
+    const inHand = game.shot !== null && !game.blocked && at < game.shot.hold;
+    const { from } = flightAt(game.flight, inHand ? 0 : at - (game.blocked ? 0 : game.shot!.hold));
+    const by = shooter === 'me' ? this : shooter;
+    const [x, z] = inHand ? [by.x, by.z] : [half.x(from[0], from[1]), half.z(from[0], from[1])];
+    return Math.hypot(friend.x - x, friend.z - z) < (what === 'block' ? BLOCK_REACH_M + 1.4 : REBOUND_REACH_M + 2.6);
+  }
+
+  /** A friend is gone, and somebody made up takes over for them. */
+  public replaceFriend(seat: number, person: MadeUp): void {
+    const { team, match } = this;
+    if (!team || !match?.crew?.leads) return;
+    team.replace(seat, person);
+    this.rival = team.rival;
+    match.crew.send({ type: 'instead', seat, name: person.name });
+    this.matchHud.mates = team.mates.map((mate) => team.nameOf(mate));
   }
 
   /** A bot that looks and plays like this. The one from the last game comes back if it looks the same. */
@@ -1160,8 +1340,8 @@ export class PlayerOnFoot implements SportEngine {
   }
 
   /** The other player made a move with the ball. Up close it costs the player half a step. */
-  private getShaken(): void {
-    if (this.shakeProof > 0 || Math.hypot(this.x - this.rival!.x, this.z - this.rival!.z) > 2.7) return;
+  private getShaken(surely = false): void {
+    if (this.shakeProof > 0 || (!surely && Math.hypot(this.x - this.rival!.x, this.z - this.rival!.z) > 2.7)) return;
     this.shakenTimer = 0.6;
     this.shakeProof = 1.6;
     this.audio.playDribble();
@@ -1415,6 +1595,8 @@ export class PlayerOnFoot implements SportEngine {
       return this.fillHud();
     }
     this.rival?.follow?.();
+    this.team?.goAlong(dt);
+    this.readMail();
     this.game?.update(dt);
     const { game } = this;
     if (game && this.match) {
@@ -1545,9 +1727,13 @@ export class PlayerOnFoot implements SportEngine {
         if (this.ballState === 'mine' && !this.dunk) {
           this.letGoOfShot();
           this.noteSelf();
-          team.passFromMe();
+          if (team.follows) {
+            this.match!.crew!.send({ type: 'pass', to: team.seatOf(team.target) });
+            this.stealAnimTimer = REACH_S;
+          } else team.passFromMe();
         } else if (this.ballState === 'mates') {
-          team.call();
+          if (team.follows) this.match!.crew!.send({ type: 'call' });
+          else team.call();
           this.say('Over here!', 'plain', 0.7);
         }
       }
@@ -2204,7 +2390,10 @@ export class PlayerOnFoot implements SportEngine {
     this.noteSelf();
     this.coverPct = this.ballState === 'theirs' && (!team || team.holder === rival) ? coverOf(this.self, rival.x, rival.z, hoop) : 0;
 
-    if (team) team.update(dt, this.dribblePhase, game.loose ? this.rebound : null, this.boards ? this.boardGoal(hoop) : null);
+    if (team) {
+      team.update(dt, this.dribblePhase, game.loose ? this.rebound : null, this.boards ? this.boardGoal(hoop) : null);
+      if (match.crew?.leads && this.marks !== team.marks) match.crew.send({ type: 'marks', marks: (this.marks = team.marks) });
+    }
     else if (rivalBot) this.runBot(dt, rivalBot);
     else rival.stunned = 0;
 
@@ -2217,7 +2406,7 @@ export class PlayerOnFoot implements SportEngine {
     const [toX, toZ] = [rival.x - this.x, rival.z - this.z];
     const away = Math.hypot(toX, toZ);
     // Long arms reach further
-    const reach = 2.45 + (rival instanceof HoopsBot ? 0.3 * rival.tall : 0);
+    const reach = 2.45 + 0.3 * (rival.tall ?? 0);
     if (away >= reach) return 0;
     const [rimX, rimZ] = [hoop.rimPos.x - this.x, hoop.rimPos.z - this.z];
     const ahead = (rimX * toX + rimZ * toZ) / Math.max(0.05, Math.hypot(rimX, rimZ) * away);
@@ -2264,7 +2453,7 @@ export class PlayerOnFoot implements SportEngine {
       return ball.hideAim();
     }
     if (ballState === 'mine') this.carry(dt, 'me', this.humanActor, this.x, this.y + this.jumpY, this.z, this.heading);
-    else if (ballState === 'theirs' || ballState === 'mates') this.carryBy(dt, team ? (team.holder as HoopsBot) : rival!);
+    else if (ballState === 'theirs' || ballState === 'mates') this.carryBy(dt, team ? (team.holder as Other) : rival!);
     ball.show(floorY, dt * 4.5);
     ball.endTrail();
     if (this.charging) {
@@ -2280,7 +2469,7 @@ export class PlayerOnFoot implements SportEngine {
   }
 
   private carryBy(dt: number, who: Rival): void {
-    this.carry(dt, this.team ? this.team.nameOf(who as HoopsBot) : 'them', who.actor, who.x, this.floorY + who.jump, who.z, who.heading);
+    this.carry(dt, this.team ? this.team.nameOf(who as Other) : 'them', who.actor, who.x, this.floorY + who.jump, who.z, who.heading);
   }
 
   /** Puts the ball where somebody's hands have it, or into their dribble. Their last pose says how they hold it. */
@@ -2410,7 +2599,7 @@ export class PlayerOnFoot implements SportEngine {
     const other = team && team.shooter !== 'me' ? team.shooter : rival;
     const bot = other instanceof HoopsBot ? other : null;
     const run = own ? this.dunk : bot ? bot.dunk : null;
-    const friend = own || bot ? null : rival!.actor;
+    const friend = own || bot ? null : other!.actor;
     if (run ? run.slammed : !friend || this.hasLetGo(friend.lastPose)) return false;
 
     if (own) this.carry(dt, 'me', this.humanActor, this.x, this.y + this.jumpY, this.z, this.heading);
@@ -2607,4 +2796,18 @@ export class PlayerOnFoot implements SportEngine {
       buttons.now = 'turbo';
     }
   }
+}
+
+const isSeat = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 6;
+
+/** What comes from another device may be anything. */
+function readNote({ who, helper, spots }: MatchEvent): Note | null {
+  if (!isSeat(who)) return null;
+  const fine = Array.isArray(spots) && spots.length <= 6 && spots.every((spot) => Array.isArray(spot) && spot.length === 3 && spot.every((n) => typeof n === 'number' && Math.abs(n) < 2e4));
+  return { who, helper: isSeat(helper) ? helper : null, spots: fine ? (spots as [number, number, number][]) : null };
+}
+
+export function readPass({ from, to, thief, until, seconds }: Record<string, unknown>): PassNews | null {
+  if (!isSeat(from) || !isSeat(to) || typeof until !== 'number' || typeof seconds !== 'number' || !(seconds > 0.05 && seconds < 3) || !(until >= 0 && until <= 1)) return null;
+  return { from, to, thief: isSeat(thief) ? thief : null, until, seconds };
 }
