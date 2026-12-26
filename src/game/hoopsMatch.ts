@@ -28,6 +28,8 @@ export const HOOPS = {
   /** From a basket to the next check, and from the last basket to the end of the game. */
   afterBasket: 1.5,
   afterLast: 3,
+  /** Whoever scored and celebrates gets up to this much longer. */
+  party: 1.9,
   /** A ball that nobody picks up goes to the defense after this long. */
   loose: 2.2,
   /** Nobody can poke the ball away right after it changed hands. */
@@ -184,6 +186,19 @@ export class HoopsMatch {
     return this.ties.send !== null && this.silence > HOOPS.quiet && this.phase !== 'over';
   }
 
+  /** Seconds more before the game goes on after a basket of the player's, who is celebrating it. The other device just waits. */
+  public lingers = 0;
+
+  /** The player, or somebody on their side, has just scored. Nothing they do now matters for the game. */
+  public get scored(): boolean {
+    return (this.phase === 'basket' || this.phase === 'over') && this.shooter === this.ties.me;
+  }
+
+  /** Seconds since the last basket. */
+  public get sinceScored(): number {
+    return this.sinceBasket;
+  }
+
   /** Nobody may move. */
   public get still(): boolean {
     return this.phase === 'meet' || this.phase === 'check' || this.waiting;
@@ -261,7 +276,7 @@ export class HoopsMatch {
         if (this.agreed[shooter] >= target) {
           this.phase = 'over';
           this.ties.tell({ type: 'won', by: shooter });
-        } else if (decides && this.sinceBasket >= HOOPS.afterBasket && (!send || this.theirN === this.n)) {
+        } else if (decides && this.sinceBasket >= HOOPS.afterBasket + this.lingers && (!send || this.theirN === this.n)) {
           this.callCheck(shooter, 'basket');
         }
         return;
@@ -269,7 +284,7 @@ export class HoopsMatch {
       case 'over':
         this.flightT += dt;
         this.sinceBasket += dt;
-        if (this.sinceBasket < HOOPS.afterLast) return;
+        if (this.sinceBasket < HOOPS.afterLast + this.lingers) return;
         this.ended = true;
         this.ties.tell({ type: 'over', by: this.shooter });
     }
@@ -421,6 +436,7 @@ export class HoopsMatch {
         return tell({ type: 'cleared' });
       case 'basket': {
         this.phase = 'basket';
+        this.lingers = 0;
         this.sinceBasket = age;
         const points = this.shot?.points ?? 0;
         if (by === this.ties.me || !this.ties.send) {

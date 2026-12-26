@@ -813,12 +813,13 @@ async function bootstrap(): Promise<void> {
       desktopHintsEl.innerHTML =
         '<span><kbd>E</kbd> Get out</span><span><kbd>C</kbd> Camera</span><span><kbd>N</kbd> GPS</span><span><kbd>Tab</kbd> Phone</span><span><kbd>F</kbd> Radio</span>';
     } else if (onFoot) {
+      const passHint = player.match?.team ? '<span><kbd>Z</kbd> Pass / Call for it</span>' : '';
       desktopHintsEl.innerHTML = onTennis
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Drive</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob, <kbd>S</kbd>+<kbd>Q</kbd> Drop)</span><span><kbd>E</kbd> Dive</span><span><kbd>Shift</kbd> Sprint</span>'
         : onCourt && onDefense
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Guard / Box out</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Guard / Box out</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span><span><kbd>X</kbd> Forfeit</span>'
         : onCourt
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span><span><kbd>Q</kbd> Cross (<kbd>S</kbd>+<kbd>Q</kbd> Step-Back)</span><span><kbd>E</kbd> Dunk / Jump</span><span><kbd>Shift</kbd> Turbo</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span>' + passHint + '<span><kbd>Q</kbd> Cross (<kbd>S</kbd>+<kbd>Q</kbd> Step-Back)</span><span><kbd>E</kbd> Dunk / Jump</span><span><kbd>Shift</kbd> Turbo</span>'
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Car / Board T</span>';
     } else {
       desktopHintsEl.innerHTML =

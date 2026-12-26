@@ -16,6 +16,7 @@ buildSync({
   stdin: {
     contents: `
       export * from './src/data/kings';
+      export * from './src/game/celebrations';
       export * from './src/game/halfCourt';
       export * from './src/game/hoopsFlight';
       export * from './src/game/hoopsMatch';
@@ -451,6 +452,7 @@ class OneTrick extends Somebody {
 
 /** Looks for what nobody should ever see, frame after frame. */
 export class Eye {
+  #putback = false;
   /** What was wrong, and in how many frames. */
   seen = new Map();
   #last = null;
@@ -483,7 +485,10 @@ export class Eye {
     }
     if (p.stamina < 0 || p.stamina > 1.0001) this.#note('turbo out of range');
     if (p.charging && !game.canShoot) this.#note('a shot that is not allowed');
-    if (hud.buttons.shoot === 'Putback' && !game.canShoot) this.#note('a putback on the button that is not allowed');
+    // The buttons are a frame behind somebody who takes the ball away
+    const putback = hud.buttons.shoot === 'Putback' && !game.canShoot;
+    if (putback && this.#putback) this.#note('a putback on the button that is not allowed');
+    this.#putback = putback;
     if (hud.buttons.shoot === 'Dunk' && hud.advice === 'clear') this.#note('Dunk on the button while the ball has to go back first');
     // A steal shows a frame later
     if (hud.defending && p.ballState === 'mine' && this.#last?.ball === now.ball) this.#note('on defense with the ball');

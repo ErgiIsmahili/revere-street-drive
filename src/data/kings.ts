@@ -54,9 +54,9 @@ const at = (court: string, name: string): Pick<King, 'court' | 'stop'> => {
 const JASON: Hooper = {
   name: 'Jason',
   looks: [{ person: 'ped_m5' }, { person: 'ped_m5', shirt: '#2b4a78' }],
-  plays: 'Shoots from everywhere',
-  style: { threes: 0.35, midrange: 0.2, drives: -0.4, outside: 0.6, trigger: 0.75 },
-  level: -0.05,
+  plays: 'Takes the craziest shots in Revere',
+  style: { threes: 0.35, midrange: 0.2, drives: -0.4, outside: 0.6, trigger: 0.75, wild: 0.85 },
+  level: -0.1,
 };
 
 const MICHAEL: Hooper = {
@@ -90,8 +90,8 @@ const SOCK: Hooper = {
   looks: [{ person: 'ped_m6' }, { person: 'ped_m8' }],
   height: 1.71,
   plays: 'Small, shifty, does everything',
-  style: { handles: 0.65, outside: 0.35, trigger: 0.25 },
-  level: 0.27,
+  style: { handles: 0.8, drives: 0.22, midrange: 0.1, defense: 0.08, outside: 0.35, trigger: 0.25 },
+  level: 0.42,
 };
 
 /**
@@ -107,7 +107,7 @@ export const KINGS: readonly King[] = [
     easier: 0.25,
     pays: MONEY.tutorial,
     hello: ['You really came. Bold.', "One on one, right now. I'll try not to embarrass you."],
-    won: ['Too easy. I was texting the whole time.', 'Closer. I almost had to run.', 'My knee is acting up. Go now, while it hurts.', "I skipped lunch. You didn't hear that from me."],
+    won: ['Too easy. I stopped watching them go in.', 'Closer. I almost had to run.', 'My knee is acting up. Go now, while it hurts.', "I skipped lunch. You didn't hear that from me."],
     lost: "Beginner's luck. Michael's at Susan B. He won't be this nice.",
   },
   {
@@ -144,7 +144,7 @@ export const KINGS: readonly King[] = [
     ...SOCK,
     ...at('gibson-park', 'Gibson Park'),
     target: 11,
-    easier: 0.15,
+    easier: 0.2,
     pays: 5000,
     gives: 'supra',
     hello: ["Everybody asks about the name. Win, and I'll tell you."],

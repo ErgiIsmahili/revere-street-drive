@@ -411,7 +411,7 @@ function walksAround(player) {
   frame(player, {}, 1 / 60);
   const before = quiet();
   const { x, z, heading } = player;
-  for (let i = 0; i < 60; i++) frame(player, { forward: true, shoot: i % 20 < 10, special: i % 30 < 5 }, 1 / 60);
+  for (let i = 0; i < 60; i++) frame(player, { forward: true, shoot: i % 20 < 10 }, 1 / 60);
   const ahead = (player.x - x) * Math.sin(heading) - (player.z - z) * Math.cos(heading);
   return before && quiet() && ahead > 3 && Math.abs(player.heading - heading) < 1e-6;
 }
@@ -563,7 +563,7 @@ function againstBot(seed, kind, record, { king = null, lost = 0, watch, frames =
 
 /** Where the bot shoots from, how often it shakes the player off, and what becomes of the shots of both. */
 function watchShots({ game, bot }) {
-  const seen = { deep: 0, mid: 0, rim: 0, moves: 0, blocks: 0, faced: 0, rimIn: 0 };
+  const seen = { deep: 0, mid: 0, rim: 0, moves: 0, blocks: 0, faced: 0, rimIn: 0, wild: 0 };
   const { onMove } = bot;
   bot.onMove = (move) => {
     seen.moves++;
@@ -571,10 +571,11 @@ function watchShots({ game, bot }) {
   };
   const enact = game.enact.bind(game);
   game.enact = (e, by, age) => {
-    if (e.type === 'shot' && by === 1) seen[e.shot.points === 2 ? 'deep' : e.shot.kind === 'jumper' ? 'mid' : 'rim']++;
+    if (e.type === 'shot' && by === 1) seen[e.shot.points === 2 ? 'deep' : e.shot.kind === 'jumper' || e.shot.kind === 'fadeaway' ? 'mid' : 'rim']++;
+    if (e.type === 'shot' && by === 1 && bot.flings) seen.wild++;
     if (e.type === 'shot' && by === 0) seen.faced++;
     if (e.type === 'block' && game.shooter === 0) seen.blocks++;
-    if (e.type === 'basket' && game.shooter === 1 && game.shot?.points === 1 && game.shot.kind !== 'jumper') seen.rimIn++;
+    if (e.type === 'basket' && game.shooter === 1 && game.shot?.points === 1 && (game.shot.kind === 'layup' || game.shot.kind === 'dunk')) seen.rimIn++;
     enact(e, by, age);
   };
   return seen;
@@ -738,13 +739,14 @@ console.log('The story: five of them one after the other, then three on three');
     } else {
       const shot = (what) => all.reduce((sum, g) => sum + g.did[what], 0) / all.reduce((sum, g) => sum + g.did.deep + g.did.mid + g.did.rim, 0);
       const total = (what) => all.reduce((sum, g) => sum + g.did[what], 0);
-      king.shots = { blocks: total('blocks') / total('faced'), rimIn: total('rimIn') / Math.max(1, total('rim')), deep: shot('deep'), mid: shot('mid'), rim: shot('rim'), moves: all.reduce((sum, g) => sum + g.did.moves, 0) / all.length };
+      king.shots = { blocks: total('blocks') / total('faced'), rimIn: total('rimIn') / Math.max(1, total('rim')), deep: shot('deep'), mid: shot('mid'), rim: shot('rim'), wild: shot('wild'), moves: all.reduce((sum, g) => sum + g.did.moves, 0) / all.length };
     }
     return tries[0].share;
   });
   const [jason, michael, cris, william, sock] = G.KINGS.map((k) => k.shots);
   const says = (s) => `${percent(s.deep, 1)} deep, ${percent(s.mid, 1)} midrange, ${percent(s.rim, 1)} at the rim`;
-  check(jason.deep > 0.3 && jason.mid > 0.3, 'Jason shoots from everywhere', says(jason));
+  check(jason.deep > 0.3 && jason.mid > 0.3 && jason.rim < 0.15, 'Jason takes crazy shots from everywhere, and hardly ever goes to the rim', says(jason));
+  check(jason.wild > 0.6 && [michael, cris, william, sock].every((who) => who.wild === 0), 'most of them ones that nobody else would take', percent(jason.wild, 1));
   check(michael.deep === 0 && michael.mid > michael.rim && G.KINGS[1].height > 2, 'Michael is tall and shoots from midrange', says(michael));
   check(cris.deep > 0.3 && cris.deep > cris.rim, 'Cris likes it from deep', says(cris));
   const others = [jason, michael, william, sock];
@@ -752,7 +754,7 @@ console.log('The story: five of them one after the other, then three on three');
   check(william.rim > 0.6 && G.KINGS[3].style.strong, 'William is strong and always at the rim', says(william));
   check([jason, michael, cris].every((who) => william.rimIn > who.rimIn + 0.1), 'and finishes there better than the ones before him', `${percent(william.rimIn, 1)} go in, the others ${[jason, michael, cris].map((who) => percent(who.rimIn, 1)).join(' ')}`);
   check(Math.min(sock.deep, sock.mid, sock.rim) > 0.12 && G.KINGS[4].height < 1.75 && sock.moves > 1.5 * michael.moves, 'Sock is small and shifty, and does everything', `${says(sock)}, ${sock.moves.toFixed(1)} moves a game`);
-  check(shares[0] > 0.7 && shares[0] > shares[4] && shares[4] < 0.6, 'and it gets harder on the way', shares.map((s) => percent(s, 1)).join(' '));
+  check(shares[0] > 0.7 && shares.slice(0, 4).every((share) => share > shares[4]) && shares[4] < 0.35, 'it gets harder on the way, and nobody is harder than Sock', shares.map((s) => percent(s, 1)).join(' '));
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll good');

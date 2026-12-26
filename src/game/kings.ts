@@ -13,6 +13,7 @@ import { loadPerson } from './people';
 import { openGarage } from './rideApp';
 import { LANTERN } from './rideMarks';
 import { inWords, type MadeUp } from './sportMatch';
+import { StoryGuide, prizeOf, type StoryNow } from './storyGuide';
 import type { Tutorial } from './tutorial';
 
 /** Each line face to face stays up for this long (s). */
@@ -100,14 +101,14 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
   };
 
   /** The way to one of them, who waits there from now on. */
-  const goTo = (index: number) => {
+  const goTo = (index: number, autopilot = false) => {
     const beaten = index < profile.me.kings;
     // The first one shows how it is done once more
     if (index === 0 && beaten) return tutorial.start();
     if (tutorial.on) return;
     again = beaten ? index : null;
-    const { stop } = KINGS[index];
-    if (ctx.gps.goToPlace({ ...stop }) && ctx.focus().on !== 'car') ctx.toast(`The GPS is set to ${stop.name}. Get in your car.`, 3);
+    // The guide says what to do, so the GPS does not
+    ctx.gps.goToPlace({ ...KINGS[index].stop }, autopilot, true);
   };
 
   const rows = (): StoryRow[] => {
@@ -116,12 +117,23 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
     const known = kings >= KINGS.length - 1 ? KINGS : KINGS.slice(0, -1);
     return known.map((king, i): StoryRow => {
       const state = i < kings ? 'beaten' : i === kings ? 'now' : 'later';
-      const prize = `${dollars(king.pays)}${king.gives ? ` and a ${vehicleInfo(king.gives)!.name}` : ''}`;
+      const prize = prizeOf(king, king.gives && vehicleInfo(king.gives)!.name);
       const text = state === 'beaten' ? `${king.stop.name} · beaten` : state === 'now' ? `${king.stop.name} · ${prize}` : `Beat ${kingName(KINGS[i - 1])} first`;
       return { name: kingName(king), face: portraitOf(lookOf(king, look)), plays: king.team ? `Three on three, with ${inWords(king.team.mates.map((who) => who.name))}` : king.plays, text, state, button: state === 'beaten' ? 'Again' : 'GPS' };
     });
   };
   park.tellStory({ rows, go: (i) => (ctx.phone.close(), goTo(i)) });
+  const guide = new StoryGuide(ctx, park, () => rows().map((row, i) => (KINGS[i].team ? { ...row, name: 'The final' } : row)), goTo);
+  /** Whoever waits, for the guide. */
+  let shown: StoryNow | null = null;
+  const whoWaits = (): StoryNow | null => {
+    if (!out || tutorial.on) return null;
+    if (shown?.index === out.index && shown.again === out.again) return shown;
+    const { index, again: forFun } = out;
+    const king = KINGS[index];
+    const { face } = rows()[index];
+    return (shown = { index, king, name: kingName(king), face, prize: prizeOf(king, king.gives && vehicleInfo(king.gives)!.name), again: forFun, ...park.waitsAt(courtOf(king, world.basketballCourts)) });
+  };
 
   // Another save, or a test command
   profile.on(({ changed }) => {
@@ -130,6 +142,7 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
 
   const update = (dt: number) => {
     next.update(dt);
+    guide.update(dt, whoWaits(), !next.open && !park.quiet);
     // Not in front of a game
     if (park.stage === 'game') next.close();
     const { intro, tutorial: first, kings } = profile.me;
@@ -173,7 +186,8 @@ export function showNext(ctx: GameContext, next: NextUp, beaten: King, goTo: (in
   }
   rows.push(...more, ...keepIt(ctx));
   if (rows.length === 0) return ctx.toast('You run every court in Revere. Play anybody again in the Park app.', 5);
-  next.show(prize ? 'Sock keeps his word' : 'What now?', rows, closed);
+  const all = KINGS.length - 1;
+  next.show(prize ? 'Sock keeps his word' : index < all ? `${beaten.name} beaten. ${all - index} to go` : 'What now?', rows, closed);
 }
 
 const PADLOCK = 'M6.5 11h11a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5v-6A1.5 1.5 0 0 1 6.5 11zM8 11V8a4 4 0 0 1 8 0v3';

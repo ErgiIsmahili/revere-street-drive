@@ -1,0 +1,146 @@
+/* What keeps the story in sight (src/game/storyGuide.ts) */
+.story-pill {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 172px;
+  min-height: 42px;
+  padding: 3px 11px 3px 4px;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.story-pill.active {
+  border-color: var(--ink);
+}
+.story-pill.fresh {
+  animation: story-fresh 1.1s ease-out 3;
+}
+@keyframes story-fresh {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 210, 63, 0.8);
+  }
+  100% {
+    box-shadow: 0 0 0 16px rgba(255, 210, 63, 0);
+  }
+}
+.story-face,
+.story-step i {
+  flex: none;
+  border-radius: 5px;
+  background: #52606e 53% 23% / 215% no-repeat;
+}
+.story-face {
+  width: 32px;
+  height: 32px;
+}
+.story-words {
+  min-width: 0;
+}
+.story-words > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.story-words b {
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.story-words span {
+  color: var(--accent);
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.story-card header small {
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+}
+.story-card p {
+  margin: 8px 7px 10px;
+  color: var(--ink-muted);
+  font-size: 16px;
+  line-height: 1.3;
+}
+.story-card p b {
+  color: var(--ink);
+}
+.story-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 4px 0;
+}
+.story-step {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  width: 52px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.story-step > span {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.story-step i {
+  width: 40px;
+  height: 40px;
+  border: 2px solid transparent;
+}
+.story-step.now i {
+  border-color: var(--accent);
+}
+.story-step.now {
+  color: var(--accent);
+}
+.story-step.beaten i {
+  border-color: var(--ink);
+}
+.story-step.later {
+  opacity: 0.45;
+}
+.story-step.later i {
+  filter: grayscale(1);
+}
+.story-go {
+  display: flex;
+  gap: 8px;
+  padding: 0 4px 3px;
+}
+.story-go .ph-btn {
+  flex: 1;
+}
+.coach .next-close {
+  width: 36px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.story-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-pill.fresh {
+    animation: none;
+  }
+}

@@ -164,7 +164,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Tutorial {
   };
 
   /** The way to whoever comes next, who waits there by now. */
-  const goTo = (index: number) => void gps.goToPlace({ ...KINGS[index].stop });
+  const goTo = (index: number) => void gps.goToPlace({ ...KINGS[index].stop }, false, true);
 
   const said = (words: string): Line => ({ text: `${rival!.name}: “${words}”`, said: true });
 
