@@ -18,6 +18,12 @@ export interface Hooper {
   level: number;
 }
 
+/** A text message. It is from whoever is to be beaten, unless it says otherwise. */
+export interface Text {
+  from?: Hooper;
+  says: string;
+}
+
 /** One of the games of the story. */
 export interface King extends Hooper {
   /** Their basketball court, by its id in courts.ts. */
@@ -35,6 +41,10 @@ export interface King extends Hooper {
   team?: Sides<Hooper>;
   /** A message as soon as the one before is beaten, where that is not said already. */
   text?: string;
+  /** Messages while the player is on the way to them, the last one when they are nearly there. */
+  texts: readonly Text[];
+  /** The only one when they are played again. */
+  back: string;
   /** Face to face, one after the other. */
   hello: readonly string[];
   /** After they have won, one after the other. */
@@ -82,7 +92,7 @@ const WILLIAM: Hooper = {
   height: 1.88,
   plays: 'Strong, goes right through you',
   style: { drives: 0.8, handles: 0.3, defense: -0.3, outside: 0, trigger: 0.05, strong: true },
-  level: 0.06,
+  level: -0.15,
 };
 
 const SOCK: Hooper = {
@@ -91,7 +101,7 @@ const SOCK: Hooper = {
   height: 1.71,
   plays: 'Small, shifty, does everything',
   style: { handles: 0.8, drives: 0.22, midrange: 0.1, defense: 0.08, outside: 0.35, trigger: 0.25 },
-  level: 0.42,
+  level: 0.38,
 };
 
 /**
@@ -106,6 +116,8 @@ export const KINGS: readonly King[] = [
     target: 5,
     easier: 0.25,
     pays: MONEY.tutorial,
+    texts: [{ says: "Beat me at Hill Park and I'll give you $1,000." }, { says: 'You coming, or did you stop for a roast beef?' }, { says: "I see you. Hurry up, I'm getting hot." }],
+    back: 'Again? Bring snacks this time.',
     hello: ['You really came. Bold.', "One on one, right now. I'll try not to embarrass you."],
     won: ['Too easy. I stopped watching them go in.', 'Closer. I almost had to run.', 'My knee is acting up. Go now, while it hurts.', "I skipped lunch. You didn't hear that from me."],
     lost: "Beginner's luck. Michael's at Susan B. He won't be this nice.",
@@ -116,6 +128,8 @@ export const KINGS: readonly King[] = [
     target: 5,
     easier: 0.15,
     pays: 2000,
+    texts: [{ says: 'Jason says you got lucky. He says that about everybody.' }, { says: "Hope you have a jump shot. You're not getting inside." }, { says: "Warm up in the car. I'm not waiting." }],
+    back: 'You got me once. Not twice.',
     hello: ['Jason sent you? Jason sends everybody.'],
     won: ['Told you nothing. Learned nothing.'],
     lost: "Huh. Go see Cris. Don't let him shoot.",
@@ -126,6 +140,8 @@ export const KINGS: readonly King[] = [
     target: 7,
     easier: 0.12,
     pays: 3000,
+    texts: [{ says: 'Michael told you not to let me shoot. Good luck with that.' }, { says: "I've hit nine in a row waiting for you." }, { says: 'Almost here? Hope you play defense.' }],
+    back: 'I knew you would write. Still open. Always open.',
     hello: ['I called this one before you parked.'],
     won: ["I wasn't even looking at the rim."],
     lost: 'Fine, you run West Revere. William runs the other side.',
@@ -136,6 +152,8 @@ export const KINGS: readonly King[] = [
     target: 7,
     easier: 0.22,
     pays: 4000,
+    texts: [{ says: 'Who gave you my number? Cris. Of course.' }, { says: "I'm coming right at you. Every play." }, { says: "Get loose. It's going to be physical." }],
+    back: 'Good. I owe you one.',
     hello: ["Never heard of you. That's not a good sign."],
     won: ['Long ride home, huh?'],
     lost: "Okay. I'm texting Sock. Don't be late.",
@@ -146,6 +164,8 @@ export const KINGS: readonly King[] = [
     target: 11,
     easier: 0.2,
     pays: 5000,
+    texts: [{ says: 'So you beat William. Now you get me.' }, { says: "Tip: don't watch the ball. Don't watch my feet either." }, { says: "I'm at Gibson. Watch your ankles." }],
+    back: "You got the Supra. You're not getting another win.",
     gives: 'supra',
     hello: ["Everybody asks about the name. Win, and I'll tell you."],
     won: ['Still a secret.'],
@@ -162,6 +182,8 @@ export const KINGS: readonly King[] = [
     target: 11,
     easier: 0.15,
     pays: 10000,
+    texts: [{ from: JASON, says: "You, me and Sock. They're in trouble." }, { from: MICHAEL, says: 'You beat us one by one. Try all three.' }, { from: WILLIAM, says: "We're all here. You're the one who's late." }],
+    back: 'Same teams. We win this one.',
     text: 'Cris, Mike and Will want another one. Three on three: you, me and Jason.',
     hello: ['Mike says you got lucky. Three times.', 'Three on three. You get Jason and Sock. Good luck with that.'],
     won: ['Told you. Lucky.', "Pass them the ball next time. Actually, don't."],

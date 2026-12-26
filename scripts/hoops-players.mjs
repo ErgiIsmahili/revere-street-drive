@@ -243,7 +243,8 @@ export class Somebody {
     if (!game.canShoot) return;
     if (!this.#plan) {
       const roll = r();
-      const what = roll < 0.34 ? 'deep' : roll < 0.7 ? 'drive' : 'pull up';
+      // Whoever has played for a while knows how hard it is from deep
+      const what = roll < (kind.patient ? 0.2 : 0.34) ? 'deep' : roll < 0.65 ? 'drive' : 'pull up';
       this.#plan = { what, since: t, way: r() < 0.5 ? -1 : 1, spot: 3.2 + r() * 2 };
       this.#moveAt = t + 0.35 + r() * 0.8;
     }

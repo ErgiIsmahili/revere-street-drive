@@ -286,40 +286,52 @@ def play_rebound(page: Page, name: str) -> None:
 
 def play_point(page: Page, name: str) -> None:
     """Hits one ball of a rally with the ring on the side where the bot is not."""
-    page.evaluate("""() => {
-      const { tennis } = __revereBench.game();
-      __revereBench.setDrawing(false);
-      tennis.startMatch(
-        { id: "point", sport: "tennis", court: 4, side: 1, target: 7, opponent: { id: null, name: "Sal", look: { person: "ped_m8" }, tennis: "steady" } },
-        null, { score() {}, over() {} });
-    }""")
-    said = page.evaluate("() => { __revereBench.step(0.5, 1 / 60); return document.querySelector('#tennis-hud').textContent; }")
-    still(page, f"{name}-tennis-start")
-    check("Hold" in said or "aim" in said, "a new player hears how to play", said)
-    charged = page.evaluate("""() => {
-      const { tennis } = __revereBench.game();
-      // A serve that is in, and time to press
-      const now = until(() => tennis.play.stage === 'rally' && tennis.shouldPress(tennis.play), 40);
-      key('Space', true);
-      key('KeyD', true);
-      until(() => tennis.power > 0.62 || !tennis.charging, 1);
-      // The bot as it stands after a wide ball, so that the other side is open
-      Object.assign(tennis.bot, { x: -12.4, z: 3.9 });
-      until(() => true, 1);
-      return now && tennis.charging;
-    }""")
-    still(page, f"{name}-tennis-aim")
+    page.evaluate("() => __revereBench.setDrawing(false)")
+    # The bot serves where it likes, and now and then out or out of reach
+    for point in range(3):
+        page.evaluate("""(point) => {
+          const { tennis } = __revereBench.game();
+          tennis.startMatch(
+            { id: `point${point}`, sport: "tennis", court: 4, side: 1, target: 7, opponent: { id: null, name: "Sal", look: { person: "ped_m8" }, tennis: "steady" } },
+            null, { score() {}, over() {} });
+        }""", point)
+        said = page.evaluate("() => { __revereBench.step(0.5, 1 / 60); return document.querySelector('#tennis-hud').textContent; }")
+        if point == 0:
+            still(page, f"{name}-tennis-start")
+            check("Hold" in said or "aim" in said, "a new player hears how to play", said)
+        charged = page.evaluate("""() => {
+          const { tennis } = __revereBench.game();
+          // A serve that is in, and time to press
+          const now = until(() => tennis.play.stage === 'rally' && tennis.shouldPress(tennis.play), 40);
+          key('Space', true);
+          key('KeyD', true);
+          until(() => tennis.power > 0.62 || !tennis.charging, 1);
+          // The bot as it stands after a wide ball, so that the other side is open
+          Object.assign(tennis.bot, { x: -12.4, z: 3.9 });
+          until(() => true, 1);
+          return now && tennis.charging;
+        }""")
+        still(page, f"{name}-tennis-aim")
+        page.evaluate("""() => {
+          const { tennis } = __revereBench.game();
+          until(() => tennis.power > 0.7 || !tennis.charging, 1);
+          for (const code of ['Space', 'KeyA', 'KeyD']) key(code, false);
+          window.hit = until(() => tennis.play.shown?.by === 'me' || tennis.play.stage !== 'rally', 2) && tennis.play.shown?.by === 'me';
+          until(() => tennis.play.t > 0.7, 1);
+        }""")
+        still(page, f"{name}-tennis-open")
+        hit = page.evaluate("() => { __revereBench.game().tennis.endMatch(); return window.hit; }")
+        if charged and hit:
+            break
     check(charged, "he gets ready to hit the ball that comes")
-    page.evaluate("""() => {
-      const { tennis } = __revereBench.game();
-      until(() => tennis.power > 0.7 || !tennis.charging, 1);
-      for (const code of ['Space', 'KeyA', 'KeyD']) key(code, false);
-      window.hit = until(() => tennis.play.shown?.by === 'me' || tennis.play.stage !== 'rally', 2) && tennis.play.shown?.by === 'me';
-      until(() => tennis.play.t > 0.7, 1);
-    }""")
-    still(page, f"{name}-tennis-open")
-    check(page.evaluate("() => window.hit"), "and hits it back")
-    page.evaluate("() => { __revereBench.game().tennis.endMatch(); __revereBench.setDrawing(true); }")
+    check(hit, "and hits it back", f"at point {point + 1}")
+    page.evaluate("() => __revereBench.setDrawing(true)")
+
+
+def texts_from(court: str) -> list[str]:
+    """What whoever waits at this court writes on the way there, from the story in src/data/kings.ts."""
+    king = (ROOT / "src/data/kings.ts").read_text().split("export const KINGS")[1].split(f"at('{court}'")[1].split("back:")[0]
+    return [a or b for a, b in re.findall(r"says: (?:'([^']*)'|\"([^\"]*)\")", king)]
 
 
 def play_first_game(page: Page, name: str) -> None:
@@ -330,7 +342,7 @@ def play_first_game(page: Page, name: str) -> None:
         page.evaluate("() => __revereBench.step(1)")
 
     page.evaluate("() => { __revereBench.teleportTo(108, 393, 1.95); const { profile, hud } = __revereBench.game(); profile.change({ intro: 'done' }); hud.setVisible(true); __revereBench.step(5); }")
-    check("Jason: “Nice ride." in card(page), "Jason taunts new players", card(page))
+    check(f"Jason: “{texts_from('hill-park-east')[0]}”" in card(page), "Jason writes to new players", card(page))
     page.evaluate("() => __revereBench.step(6)")
     check("to drive" in card(page), "who learn to drive first", card(page))
     a = position(page)
@@ -503,17 +515,51 @@ def play_story(page: Page, name: str) -> None:
     check(after["cash"] == before["cash"] + 2000 and after["kings"] == 2, "beating him pays $2,000", str(after))
     tap(page, "Shake hands")
     check("Cris: $3,000" in card(page), "and Cris is next", card(page))
+    # He writes while they are on the way to him. What he says is in src/data/kings.ts
+    cris = texts_from("central-broadway")
+    tap(page, "Cris: $3,000")
+    page.evaluate("() => { __revereBench.exitOnFoot(); window.goal = __revereBench.game().gps.place(); }")
+
+    def nearer(meters: float) -> str:
+        page.evaluate("m => { const { car } = __revereBench.game(); const d = Math.hypot(goal.x - car.x, goal.z - car.z); car.teleport(goal.x + (car.x - goal.x) * m / d, goal.z + (car.z - goal.z) * m / d, 0); __revereBench.step(12); }", meters)
+        return card(page)
+
+    page.evaluate("() => __revereBench.step(11)")
+    said = card(page)
+    check(f"Cris now {cris[0]}" in said, "Cris writes when they set off", said)
+    page.wait_for_timeout(600)
+    show(f"{name}-text", picture(page, f"{name}-text"))
+    far = page.evaluate("() => { const { car } = __revereBench.game(); return Math.hypot(goal.x - car.x, goal.z - car.z); }")
+    said = nearer(far * 0.6)
+    check(cris[1] in said, "again on the way", said)
+    said = nearer(180)
+    check(cris[2] in said, "and when they are nearly there", said)
+    page.evaluate("() => __revereBench.step(12)")
+    check("Cris now" not in card(page), "the message goes away by itself", card(page))
+    check(page.locator(".phone-app[data-app=messages] .phone-badge").text_content() == "3", "the phone counts them")
+    page.evaluate("() => __revereBench.game().phone.open('messages')")
+    page.wait_for_timeout(300)
+    texts = page.locator(".phone-page[data-app=messages]").inner_text().split("\n")
+    texts = [t for t in texts if t.strip()]
+    check(texts[:4] == ["Cris", *cris] and {"Michael", "Jason"} < set(texts), "and keeps them, with those of the others", " / ".join(texts))
+    show(f"{name}-messages", picture(page, f"{name}-messages"))
+    page.evaluate("() => { __revereBench.game().phone.close(); __revereBench.game().gps.stop(); }")
 
     page.evaluate("() => __revereBench.game().profile.change({ kings: 4 })")
     to_court("gibson-park")
-    check("Sock is calling you out" in card(page) and "Toyota Supra" in card(page), "Sock has more than money to lose", card(page))
+    check("win $5,000 Sock is calling you out" in card(page), "Sock plays for $5,000", card(page))
+    # What he hands over on top of it is a surprise
+    page.evaluate("() => __revereBench.game().phone.open('park')")
+    seen = page.locator("body").inner_text()
+    page.evaluate("() => __revereBench.game().phone.close()")
+    check("Gibson Park · $5,000" in seen and "supra" not in seen.lower(), "and nothing says that there is more", seen if "supra" in seen.lower() else "")
     before = page.evaluate(me)
     tap(page, "1v1 to 11")
     win(11, 9)
     after = page.evaluate(me)
-    check(after["cash"] == before["cash"] + 5000 and "supra" in after["owned"] and "Take the keys" in card(page), "and loses both", card(page))
+    check(after["cash"] == before["cash"] + 5000 and "supra" in after["owned"] and "Take the keys" in card(page), "but then he hands over his keys", card(page))
     tap(page, "Shake hands")
-    check("Toyota Supra: yours" in card(page) and "Cris, Mike and Will want another one" in card(page), "but there is one more game", card(page))
+    check("Sock left you something" in card(page) and "Toyota Supra: yours" in card(page) and "Cris, Mike and Will want another one" in card(page), "but there is one more game", card(page))
     show(f"{name}-supra-won", picture(page, f"{name}-supra-won"))
     tap(page, "Toyota Supra")
     page.wait_for_function("() => document.querySelector('#garage.real #car-picker .on')?.dataset.car === 'supra'")

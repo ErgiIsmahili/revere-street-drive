@@ -1,7 +1,7 @@
 import '../styles/story.css';
 import type { King } from '../data/kings';
 import type { GameContext } from './context';
-import { dollars, h } from './dom';
+import { h } from './dom';
 import { setText } from './frameSavers';
 import { sayDistance } from './gpsGuide';
 import type { ParkFeature } from './park';
@@ -206,6 +206,3 @@ export class StoryGuide {
     this.pill.classList.remove('active');
   }
 }
-
-/** "$5,000 and a Toyota Supra" */
-export const prizeOf = ({ pays }: King, gives: string | undefined): string => `${dollars(pays)}${gives ? ` and a ${gives}` : ''}`;

@@ -62,9 +62,8 @@ export interface Challenger {
   says: string;
   /** Points to win. */
   target: number;
-  /** What beating them pays, and what comes on top of the money. */
+  /** What beating them pays. */
   pays: number;
-  gives?: string;
   /** They stay where they are whatever the player does, and leave the court to others. */
   patient?: boolean;
   /** A game against them is over. Not when the player walked away from it. */
@@ -104,7 +103,7 @@ const wantsRides = (n: number): string => `${n} more ${n === 1 ? 'ride' : 'rides
 const upright = ([a, b]: Points): string => `${a} – ${b}`;
 
 /** What beating them brings, or nothing when it is just for fun. */
-export const prizeOf = ({ pays, gives }: Challenger): string => (pays ? `${dollars(pays)}${gives ? ` and a ${gives}` : ''}` : '');
+export const prizeOf = ({ pays }: Challenger): string => (pays ? dollars(pays) : '');
 
 /** Why a game ended without the last point. */
 export function howItEnded(why: GameResult['why'], won: boolean | null, stake: number, other: string): string {

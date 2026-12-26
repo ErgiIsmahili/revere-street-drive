@@ -62,7 +62,7 @@ function traitsOf(skill: number, style: PlayStyle = {}) {
     /** Chance to score without a hand in its face. */
     layup: drive(0.58, 0.92),
     inside: at(style.midrange)(0.43, 0.82),
-    deep: at(style.threes)(0.26, 0.6),
+    deep: at(style.threes)(0.18, 0.4),
     /** How often it goes for an open lane, and for a dunk instead of a layup at the end of it. */
     drives: drive(0.5, 0.86),
     dunks: drive(0.1, 1),
