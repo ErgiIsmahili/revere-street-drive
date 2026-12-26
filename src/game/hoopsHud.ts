@@ -2,13 +2,14 @@ import { cleanName } from '../net/protocol';
 import '../styles/hoops.css';
 import { h, icon } from './dom';
 import { setText } from './frameSavers';
+import { HeldButtons } from './heldButtons';
 import type { InputManager } from './inputManager';
 import type { Advice, HoopsHudState, OnFootInputs } from './playerOnFoot';
 
 const BALL = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3v18M5.8 5.8c3.4 3.6 3.4 8.8 0 12.4M18.2 5.8c-3.4 3.6-3.4 8.8 0 12.4';
 
-type Key = 'shoot' | 'special' | 'turbo';
-const KEYS = ['shoot', 'special', 'turbo'] as const;
+type Key = 'shoot' | 'special' | 'turbo' | 'pass';
+const KEYS = ['shoot', 'special', 'turbo', 'pass'] as const;
 
 interface Hint {
   words: string;
@@ -23,11 +24,19 @@ const HINTS: Record<Advice, Hint> = {
   locked: { words: 'Locked in', tone: 'guard' },
   block: { words: 'Block it', keys: 'Block it with Space', tone: 'bad' },
   steal: { words: 'Steal it', keys: 'Steal it with Q', tone: 'good' },
-  rebound: { words: 'Get the rebound', tone: 'good' },
+  box: { words: 'Hold Box out to keep them away', keys: 'Hold Shift to box them out', tone: 'guard' },
+  sealed: { words: 'Boxed out', tone: 'guard' },
+  spin: { words: 'Boxed out. Spin past', keys: 'Boxed out. Spin past with Q', tone: 'bad' },
+  rebound: { words: 'Get to the ring, jump when it closes', tone: 'good' },
+  jump: { words: 'Jump', keys: 'Jump with Space', tone: 'good' },
+  putback: { words: 'Put it back', keys: 'Put it back with Space', tone: 'good' },
   clear: { words: 'Take it back', tone: 'bad' },
   open: { words: 'Open', tone: 'good' },
   contested: { words: 'Contested', tone: 'bad' },
   covered: { words: 'Covered', tone: 'bad' },
+  'get-open': { words: 'Get open and call for it', keys: 'Get open and call for it with Z', tone: 'plain' },
+  pass: { words: 'He is open, pass it', keys: 'He is open, pass it with Z', tone: 'good' },
+  stay: { words: 'Stay with your man', tone: 'guard' },
 };
 
 /** Sets a class or a style only when it changes, since this runs every frame. */
@@ -39,6 +48,9 @@ class Changes {
     apply(value);
   }
 }
+
+/** How long a thumb takes from the turbo button to the one to shoot with (ms). */
+const ROLL_MS = 350;
 
 /**
  * The basketball part of the screen while a game is on: the score, a line that says what happened or what to do, and
@@ -72,9 +84,13 @@ export class HoopsHud {
     shoot: h('button', { class: 'touch-btn hoops-shoot' }),
     special: h('button', { class: 'touch-btn hoops-special' }),
     turbo: h('button', { class: 'touch-btn hoops-turbo' }),
+    pass: h('button', { class: 'touch-btn hoops-pass hidden' }),
   };
-  private readonly pressed: Record<Key, boolean> = { shoot: false, special: false, turbo: false };
-  private defending = false;
+  private readonly held = new HeldButtons(this.keys);
+  /** The turbo button is for running right now. */
+  private runs = true;
+  /** When turbo was last held (ms, as performance.now()). */
+  private turboAt = -Infinity;
 
   constructor(
     private readonly root: HTMLElement,
@@ -84,20 +100,30 @@ export class HoopsHud {
     private readonly touch: boolean
   ) {
     root.append(h('div', { class: 'hoops-top' }, this.game, this.meters), this.line, this.big);
-    for (const key of KEYS) this.holdable(key);
-    document.querySelector('.touch-left-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.special));
-    document.querySelector('.touch-right-col')!.prepend(h('div', { class: 'hoops-keys' }, this.keys.turbo, this.keys.shoot));
+    const { special, turbo, shoot, pass } = this.keys;
+    document.querySelector('.touch-walking .touch-right-col')!.prepend(h('div', { class: 'hoops-keys' }, pass, special), h('div', { class: 'hoops-keys' }, turbo, shoot));
+  }
+
+  /** When a button here last went down or up (ms, as performance.now()). */
+  public get changedAt(): number {
+    return this.held.changedAt;
   }
 
   /** Adds what is pressed on the buttons here to the other controls. */
   public addPresses(inputs: OnFootInputs): void {
-    const { shoot, special, turbo } = this.pressed;
-    if (this.input.held || !(shoot || special || turbo)) return;
+    const { held } = this;
+    const [shoot, special, turbo, pass] = [held.has('shoot'), held.has('special'), held.has('turbo'), held.has('pass')];
+    held.looked();
+    if (this.input.held || !(shoot || special || turbo || pass)) return;
     inputs.shoot ||= shoot;
     inputs.special ||= special;
-    inputs.sprint ||= turbo;
-    // One thumb is enough to run at the basket
-    if (turbo && !this.defending && !inputs.backward) inputs.forward = true;
+    inputs.pass ||= pass;
+    // The thumb that runs also shoots, so a run lasts while it rolls from one button onto the other
+    const now = performance.now();
+    if (turbo) this.turboAt = now;
+    inputs.sprint ||= turbo || (shoot && now - this.turboAt < ROLL_MS);
+    // One thumb is enough to run at the basket. The same button also guards and boxes out, which goes its own way
+    if (turbo && this.runs && !inputs.stick && !inputs.backward) inputs.forward = true;
   }
 
   /** Call every frame. Null while no game is on. */
@@ -107,7 +133,7 @@ export class HoopsHud {
       this.root.classList.toggle('hidden', !on);
       document.body.classList.toggle('on-hoops', on);
       document.body.classList.toggle('in-match', on);
-      if (!on) this.letGo();
+      if (!on) this.held.letGo();
     });
     if (!state?.match) return;
     this.showScore(state.match);
@@ -132,7 +158,9 @@ export class HoopsHud {
     });
     const name = this.me();
     // Nobody has given themselves a name yet
-    setText(this.myName, name === cleanName('') ? 'You' : name);
+    const mine = name === cleanName('') ? 'You' : name;
+    changes.set('team', match.mate !== '', (on) => this.game.classList.toggle('team', on));
+    setText(this.myName, match.mate ? `${mine} & ${match.mate}` : mine);
     setText(this.theirName, match.name);
     setText(this.myScore, String(match.mine));
     setText(this.theirScore, String(match.theirs));
@@ -157,35 +185,12 @@ export class HoopsHud {
 
   private showKeys({ buttons, defending }: HoopsHudState): void {
     const { changes, keys } = this;
-    this.defending = defending;
+    this.runs = buttons.turbo === 'Turbo';
     for (const key of KEYS) setText(keys[key], buttons[key]);
+    changes.set('passes', buttons.pass !== '', (on) => keys.pass.classList.toggle('hidden', !on));
     changes.set('now', buttons.now, (now) => {
       for (const key of KEYS) keys[key].classList.toggle('now', key === now);
     });
     changes.set('defends', defending, (on) => document.body.classList.toggle('on-defense', on));
-  }
-
-  private holdable(key: Key): void {
-    const el = this.keys[key];
-    const set = (e: PointerEvent, on: boolean) => {
-      e.preventDefault();
-      this.pressed[key] = on;
-      el.classList.toggle('pressed', on);
-    };
-    el.addEventListener('pointerdown', (e) => {
-      set(e, true);
-      // Not every browser can keep a touch that slides off the button
-      try {
-        el.setPointerCapture(e.pointerId);
-      } catch {}
-    });
-    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el.addEventListener(end, (e) => set(e, false));
-  }
-
-  private letGo(): void {
-    for (const key of KEYS) {
-      this.pressed[key] = false;
-      this.keys[key].classList.remove('pressed');
-    }
   }
 }

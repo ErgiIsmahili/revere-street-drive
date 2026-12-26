@@ -33,7 +33,9 @@ export class DunkRun {
     z: number,
     public readonly style: DunkStyle,
     /** Their height as a share of 1.88 m. Shorter people jump higher. */
-    size = 1
+    size = 1,
+    /** How far off the floor they already are: up for a rebound, and straight back in with it. */
+    private readonly inAir = 0
   ) {
     const { rimPos, inwardX, inwardZ } = hoop;
     this.x = x;
@@ -62,6 +64,7 @@ export class DunkRun {
     this.x = THREE.MathUtils.lerp(this.from.x, this.to.x, way);
     this.z = THREE.MathUtils.lerp(this.from.z, this.to.z, way);
     this.jump = this.done ? 0 : Math.pow(Math.max(0, Math.sin(this.phase * Math.PI)), 0.8) * this.peak;
+    if (this.phase < 0.5) this.jump = Math.max(this.jump, this.inAir);
     if (this.slammed || this.phase < SLAM) return false;
     this.slammed = true;
     return true;

@@ -313,22 +313,74 @@ average and up to 3.9 m. It now keeps within 0.15 m of the real height from Elio
 
 | What | Source |
 | :--- | :--- |
-| Height of the boulevard (3.5 to 5.2 m), the lower ground behind it, Ocean Avenue, the hill Revere Street climbs before the beach (8 m), and the landing of the Wonderland footbridge | USGS 1 m lidar height map, public domain (`src/data/beachRidge.json`) |
+| Height of the boulevard (3.5 to 5.2 m), the lower ground behind it, Ocean Avenue, the hill Revere Street climbs before the beach (8 m), and the landing of the Wonderland footbridge | USGS 1 m lidar height map, public domain (`src/data/realGround.json`) |
 | Winthrop Parkway along the water in Beachmont, 1.1 m too high to 2.2 m too low before, with waves in it. Now mostly within 0.4 m | The same height map |
 | Where the wall and the water's edge are | As before, see "Marsh, Creeks and Shoreline" |
 | Typical | Slope of the sand. The water's edge was mapped near high tide and stays where it was, so the beach is narrower and steeper than the real one at half tide |
 
-- `beachRidge.json` holds heights for the ground's own grid (16.7 by 17.5 m), chosen to come closest to the real ground, with the streets
+- `realGround.json` holds heights for the ground's own grid (16.7 by 17.5 m), chosen to come closest to the real ground, with the streets
   counting most. Steps smaller than that, such as retaining walls behind the buildings, come out as slopes.
 - Heights between the points of the grid now lie on the same flat triangles the ground is drawn with (`getRawTerrainHeight`). Before,
   they followed a curved surface that could be more than 0.3 m off on steep ground, and grass or asphalt showed through paving.
 - Streets are drawn in smaller pieces where the ground bends under them, and the round patches at their joints follow the ground a
   little below them. They used to cover the yellow lines on slopes.
 - A building pit at the south end and narrow ditches were left out of the height map.
-- The new heights ease into the old ones over about 40 m west of Ocean Avenue, about 50 m behind the boulevard farther north, and
-  along the streets past Carey Circle.
-- The rest of the city still has the coarse height map wherever no section here says otherwise. Compared with the same lidar map, the
-  streets by Shawmut Street and Dunn Road are about 1.5 m too high, and those of Point of Pines 0.3 to 1.5 m too low.
+
+---
+
+## Real Ground Heights, Region by Region
+
+The city's ground came from a coarse height map (80 m apart) that missed hills, banks and hollows. Region by region it is replaced
+with the USGS 1 m lidar height map (public domain), fitted to the ground's own grid with the streets counting most
+(`src/data/realGround.json`).
+
+| Region | Done | Streets off by, on average (before, now) |
+| :--- | :--- | :--- |
+| 1. Beach, Shirley Ave, Wonderland | yes | 0.63 m, 0.05 m |
+| 2. Broadway, Central Revere, Bell Circle | yes | 1.31 m, 0.07 m |
+| 3. Beachmont, Suffolk Downs | yes | 1.77 m, 0.09 m |
+| 4. Point of Pines, Oak Island | yes | 0.68 m, 0.06 m |
+| 5. West and North Revere | yes | 1.11 m, 0.07 m |
+
+- The finer ground at bridges and cuts was made again on top of it, so it meets the real ground at its edges.
+- Ponds, and streams above the tide, moved with their banks; tidal water kept its level. Under rivers the ground carries on from the
+  banks.
+- Left out: narrow ditches and dikes, and the bumps the height map makes up under large buildings. Yard terraces and retaining walls
+  come out as slopes, because the grid is 17 m wide.
+- Houses on slopes are dug into the hillside at the back, up to about the windowsills, instead of standing on top of their highest
+  corner. Where more than 2.35 m shows below the front door, that is a lower level with a garage or windows (typical, not surveyed).
+  Front stairs and driveways follow the yard. Run `npm run fit:houses` after changing heights.
+- Where a side street stands on a cliff right above a main road, the main road keeps its real height and the side street comes out lower
+  than it is (the end of John Mooney Road, by about 6 m).
+- Kept as it was: the new streets and buildings at Suffolk Downs, which are younger than the height map (it still shows the racetrack
+  and piles of dirt), and a band under the raised Revere Beach Parkway by the Blue Line, whose bank has finer real ground of its own.
+- The General Edwards Bridge starts from its real banks, which climb to about 5.7 m, and only the bridge itself rises from there (to
+  about 10.7 m; that height is a stand-in, because the height map leaves bridges out).
+- Filled in: about 135 small false pits in the pieced-together map, and loose bumps with no street on them.
+- Samuel R. Cutler Highway's bridge over the old rail bed by Jordan Street has a section of its own below.
+- The two Salem Turnpike bridges are almost level now, because their banks turned out to be as high as the road on them.
+- Measured without bridge decks and the ends of streets past the map's edge.
+
+---
+
+## Route 1 over the Northern Strand Trail and Linden Creek
+
+North of Copeland Circle, Samuel R. Cutler Highway (Route 1) crosses the bed of the old Saugus Branch Railroad, now a paved path for
+walking and cycling, and a creek beside it. The game had a solid bank there, and a piece of the path was a parking lot.
+
+| What | Source |
+| :--- | :--- |
+| `trailBridge.json`: the banks, the slopes under both ends, the rail bed and the creek's bed | USGS 1 m lidar height map, public domain |
+| Four spans, 42.3 m in all, a deck 24.3 m wide with a walk on each side, steel beams | National Bridge Inventory, R050023AGDOTNBI: built 1937, rebuilt 1977 |
+| The path from Lynn Street to Salem Street, 1.26 km (`src/data/strandTrail.ts`) | Its line read off USGS aerial photos; it lies in the middle of the rail bed on the height map |
+| Linden Creek's line and level by the bridge | The same height map |
+
+- The three rows of columns stand where they divide the length evenly. The path then goes through the second span and the creek through
+  the third, as on the height map.
+- Typical, not measured: six columns to a row, the walls between their feet, the depth of the beams, the path's width (3 m) and its
+  gravel edges. No photo of the bridge itself could be found.
+- The inventory gives a slant of 30 degrees, but on the height map the banks lie almost straight across, so the bridge does too.
+- The path is not on the GPS, and nobody walks or rides on it by themselves.
 
 ---
 

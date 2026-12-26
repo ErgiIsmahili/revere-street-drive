@@ -408,6 +408,28 @@ body.park-pose .tennis {
   font-weight: 600;
 }
 
+/* The players of the story */
+.park-face {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #52606e 53% 23% / 215% no-repeat;
+}
+.park-king.now .park-prize {
+  color: var(--sport);
+  font-weight: 600;
+}
+.park-king.later {
+  opacity: 0.5;
+}
+.park-king.later .park-face {
+  filter: grayscale(1) brightness(0.8);
+}
+.park-king.beaten .park-face {
+  filter: grayscale(0.85);
+}
+
 /* Sideways there is little height, so the two halves of a card go next to each other */
 @media (max-height: 520px) {
   .park-cards.match,

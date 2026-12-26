@@ -1,0 +1,185 @@
+import { KINGS, kingName, type Hooper, type King } from '../data/kings';
+import { VEHICLES, vehicleInfo } from '../data/vehicles';
+import type { CourtKey } from '../net/matches';
+import type { LookChoice } from '../net/protocol';
+import type { Feature, GameContext } from './context';
+import { dollars, h, icon } from './dom';
+import { characterOf, portraitOf } from './looks';
+import { NextUp, faceOf, type NextRow } from './nextUp';
+import type { ParkFeature, StoryRow } from './park';
+import type { Challenger } from './parkWords';
+import { loadPerson } from './people';
+import { openGarage } from './rideApp';
+import { LANTERN } from './rideMarks';
+import type { MadeUp } from './sportMatch';
+import type { Tutorial } from './tutorial';
+
+/** Each line face to face stays up for this long (s). */
+const FACE_TO_FACE = 3.4;
+
+/** Of the two ways somebody can look, the one the player does not. */
+export function lookOf({ looks: [usual, other] }: Hooper, mine: LookChoice): LookChoice {
+  return mine.person === usual.person && mine.shirt !== other.shirt ? other : usual;
+}
+
+export function courtOf({ court }: King, courts: readonly { id: string }[]): CourtKey {
+  return `basketball-${courts.findIndex((c) => c.id === court)}`;
+}
+
+/** As the park and the engine need them. */
+function madeUp(who: Hooper, mine: LookChoice, easier = 0): MadeUp {
+  const { name, height, style, level } = who;
+  return { name, look: lookOf(who, mine), height, style, level: level - easier };
+}
+
+/** What a game against somebody of the story is about. `pays` is left out when it is just for fun. */
+export function challengerFor(king: King, court: CourtKey, mine: LookChoice, pays: boolean): Omit<Challenger, 'played' | 'settled' | 'skip'> {
+  const { team, stop, hello, target, gives } = king;
+  return {
+    court,
+    place: stop.name,
+    name: kingName(king),
+    many: Boolean(team),
+    who: madeUp(king, mine),
+    team: team && { mate: madeUp(team.mate, mine), partner: madeUp(team.partner, mine) },
+    says: hello[0],
+    target,
+    pays: pays ? king.pays : 0,
+    gives: pays && gives ? vehicleInfo(gives)!.name : undefined,
+  };
+}
+
+/**
+ * The story after the first game: whoever comes next in src/data/kings.ts waits at their court, for as long as it takes.
+ * Nobody has to go there, and there is nothing to skip. In the Park app are all of them, with the way there, and those
+ * who have been beaten can be played again, just for fun.
+ */
+export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutorial): Feature {
+  const { profile, world } = ctx;
+  const next = new NextUp(ctx);
+  /** Whoever waits at a court right now. */
+  let out: { index: number; again: boolean; challenger: Challenger } | null = null;
+  /** Somebody who was beaten before and is to be played again, until that game is over. */
+  let again: number | null = null;
+  let faced = 0;
+  let lost = 0;
+
+  const put = (index: number, forFun: boolean) => {
+    const king = KINGS[index];
+    const challenger: Challenger = {
+      ...challengerFor(king, courtOf(king, world.basketballCourts), profile.me.look, !forFun),
+      patient: true,
+      played: (won) => {
+        if (!won) {
+          challenger.says = king.won[Math.min(lost++, king.won.length - 1)];
+          challenger.who.level! -= king.easier;
+          if (challenger.team) challenger.team.partner.level! -= king.easier;
+          return;
+        }
+        challenger.says = king.lost;
+        if (forFun) return;
+        profile.change({ kings: index + 1 });
+        if (king.gives) profile.unlock(king.gives);
+      },
+      settled: () => {
+        putAway();
+        if (!forFun) showNext(ctx, next, KINGS[index], goTo);
+      },
+      skip: () => {},
+    };
+    faced = lost = 0;
+    out = { index, again: forFun, challenger };
+    park.challenge(challenger);
+    void loadPerson(characterOf(challenger.who.look).person);
+  };
+  const putAway = () => {
+    out = null;
+    again = null;
+    park.challenge(null);
+  };
+
+  /** The way to one of them, who waits there from now on. */
+  const goTo = (index: number) => {
+    const beaten = index < profile.me.kings;
+    // The first one shows how it is done once more
+    if (index === 0 && beaten) return tutorial.start();
+    if (tutorial.on) return;
+    again = beaten ? index : null;
+    const { stop } = KINGS[index];
+    if (ctx.gps.goToPlace({ ...stop }) && ctx.focus().on !== 'car') ctx.toast(`The GPS is set to ${stop.name}. Get in your car.`, 3);
+  };
+
+  const rows = (): StoryRow[] => {
+    const { kings, look } = profile.me;
+    // The last one comes as a surprise
+    const known = kings >= KINGS.length - 1 ? KINGS : KINGS.slice(0, -1);
+    return known.map((king, i): StoryRow => {
+      const state = i < kings ? 'beaten' : i === kings ? 'now' : 'later';
+      const prize = `${dollars(king.pays)}${king.gives ? ` and a ${vehicleInfo(king.gives)!.name}` : ''}`;
+      const text = state === 'beaten' ? `${king.stop.name} · beaten` : state === 'now' ? `${king.stop.name} · ${prize}` : `Beat ${kingName(KINGS[i - 1])} first`;
+      return { name: kingName(king), face: portraitOf(lookOf(king, look)), plays: king.team ? `Two on two, with ${king.team.mate.name}` : king.plays, text, state, button: state === 'beaten' ? 'Again' : 'GPS' };
+    });
+  };
+  park.tellStory({ rows, go: (i) => (ctx.phone.close(), goTo(i)) });
+
+  // Another save, or a test command
+  profile.on(({ changed }) => {
+    if (changed.has('kings') && out && !out.again && park.stage !== 'game' && park.stage !== 'result' && out.index !== profile.me.kings) putAway();
+  });
+
+  const update = (dt: number) => {
+    next.update(dt);
+    // Not in front of a game
+    if (park.stage === 'game') next.close();
+    const { intro, tutorial: first, kings } = profile.me;
+    if (tutorial.on || intro !== 'done' || first === 'todo') {
+      // The first game sends everybody else home by itself
+      if (out && !tutorial.on) putAway();
+      out = null;
+      return;
+    }
+    if (park.stage === 'game' || park.stage === 'result') return;
+    const wanted = again ?? (kings < KINGS.length ? kings : null);
+    if (wanted === null) out && putAway();
+    else if (out?.index !== wanted) put(wanted, again !== null);
+    if (!out || park.stage !== 'facing' || lost > 0) return;
+    const { hello } = KINGS[out.index];
+    out.challenger.says = hello[Math.min(Math.floor((faced += dt) / FACE_TO_FACE), hello.length - 1)];
+  };
+  return { update };
+}
+
+/** After one has been beaten: the prize, whoever comes next, and what else there is to do. */
+export function showNext(ctx: GameContext, next: NextUp, beaten: King, goTo: (index: number) => void, more: readonly NextRow[] = [], closed?: () => void): void {
+  const { me } = ctx.profile;
+  const rows: NextRow[] = [];
+  const prize = beaten.gives && vehicleInfo(beaten.gives);
+  if (prize) {
+    rows.push({ picture: thumbOf(prize.id), title: `${prize.name}: yours`, sub: 'In your Garage. Take it for a drive.', go: () => openGarage() });
+    ctx.audio.playWin();
+  }
+  const index = me.kings;
+  const king = KINGS[index];
+  if (king) {
+    const from = king.team?.mate ?? king;
+    rows.push({
+      picture: faceOf(portraitOf(lookOf(from, me.look))),
+      title: king.text ? `${from.name}: “${king.text}”` : `${kingName(king)}: ${dollars(king.pays)}`,
+      sub: `${king.stop.name}, first to ${king.target}${king.text ? `, ${dollars(king.pays)}` : ''}`,
+      go: () => goTo(index),
+    });
+  }
+  rows.push(...more);
+  if (rows.length === 0) return ctx.toast('You run every court in Revere. Play anybody again in the Park app.', 5);
+  next.show(prize ? 'Sock keeps his word' : 'What now?', rows, closed);
+}
+
+const thumbOf = (id: string): HTMLElement => h('img', { src: `./models/garage/thumbs/${id}.webp`, alt: '' });
+
+/** Something to buy, and how to earn it. */
+export function wishes(ctx: GameContext): NextRow[] {
+  const { profile, phone } = ctx;
+  const dear = VEHICLES.filter((v) => v.price > 0 && !profile.owns(v.id)).sort((a, b) => a.price - b.price)[0];
+  const rides: NextRow = { picture: h('span', { class: 'lamp' }, icon(LANTERN, 34)), title: 'Midnight Ride', sub: 'Drive people around and get paid.', go: () => phone.open('rides') };
+  return dear ? [{ picture: thumbOf(dear.id), title: `${dear.name}: ${dollars(dear.price)}`, sub: 'In the Garage. Look at all of them.', go: openGarage }, rides] : [rides];
+}

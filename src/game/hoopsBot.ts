@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import type { LookChoice } from '../net/protocol';
 import { DunkRun, SLAMMED } from './dunkRun';
 import { TOP_OF_KEY, type HalfCourt } from './halfCourt';
-import { aimShot, flightAt, type Timing, type V3 } from './hoopsFlight';
+import { aimShot, type Timing, type V3 } from './hoopsFlight';
 import type { HoopsMatch, ShotKind, Side } from './hoopsMatch';
+import type { TeamView } from './hoopsTeam';
 import { type DunkStyle, type HumanAnimClipName, RiggedHumanActor, type SportsPoseMode } from './humanCharacter';
 import { pickDribble, pickGuardStep, pickLocomotion } from './locomotion';
 import { makeActor } from './looks';
 import type { BasketballHoop } from './parksAndCourts';
+import { BOARD_JUMP, SEALED, canTake, edgeOf, glideTo, seals, takeOffAt, timingOfJump, type BoardTiming, type Rebound } from './rebound';
+import type { PlayStyle } from './sportMatch';
 import { buildStandIn, type CharacterRig } from './standInBody';
 
 const GATHER_S = 0.5;
@@ -20,54 +23,79 @@ export const CROSS_POSE_S = 0.4;
 export const CROSS_POSE_RATE = 1.35;
 /** How fast the winner takes off for each hop, in meters a second. */
 export const CHEER_HOP = 2.6;
-/** How far from its feet the bot can pick up a loose ball, and how high without a jump. */
-const PICK_UP_M = 1.5;
-const PICK_UP_HIGH_M = 2;
+/** A rebound is held up high for a moment, then brought down. In all that takes this long (s). */
+const SNATCH_S = 0.5;
+const HELD_HIGH_S = 0.26;
+/** Free of somebody's back for this long after spinning past them (s). */
+const SPUN_S = 0.7;
+/** This soon after an own rebound it goes right back up (s). */
+const PUTBACK_S = 1.2;
 const DUNKS: readonly DunkStyle[] = ['tomahawk', 'twohand', 'windmill'];
+/** Where to wait for a pass, from the rim out and to the side (m): around the arc, in between, and next to the rim. */
+const OPEN_SPOTS: readonly (readonly [out: number, side: number])[] = [
+  [8, 0], [6.6, 4.4], [6.6, -4.4], [1.2, 5.2], [1.2, -5.2], [4.4, 2.8], [4.4, -2.8], [1.3, 2.3], [1.3, -2.3],
+];
 
 /** As far as it goes easy on somebody who keeps losing. */
 const EASY = -0.8;
 
-/** Everything about the bot that depends on how good it is, from 0 (first game) to 1, or down to EASY. */
-function traitsOf(skill: number) {
-  const from = (weak: number, strong: number) => THREE.MathUtils.lerp(weak, strong, skill);
+/** Everything about the bot that depends on how good it is, from 0 (first game) to 1, or down to EASY, and on what it is good at. */
+function traitsOf(skill: number, style: PlayStyle = {}) {
+  /** On one side of its game it may be better or worse than on the whole. */
+  const at = (more = 0) => {
+    const how = THREE.MathUtils.clamp(skill + more, EASY, 1);
+    return (weak: number, strong: number) => THREE.MathUtils.lerp(weak, strong, how);
+  };
+  const from = at();
+  const [drive, handle, guard] = [at(style.drives), at(style.handles), at(style.defense)];
   return {
     /** Chance to score without a hand in its face. */
-    layup: from(0.52, 0.92),
-    inside: from(0.36, 0.82),
-    deep: from(0.2, 0.6),
+    layup: drive(0.58, 0.92),
+    inside: at(style.midrange)(0.43, 0.82),
+    deep: at(style.threes)(0.26, 0.6),
     /** How often it goes for an open lane, and for a dunk instead of a layup at the end of it. */
-    drives: from(0.5, 0.86),
-    dunks: from(0.1, 1),
+    drives: drive(0.5, 0.86),
+    dunks: drive(0.1, 1),
     /** Moves it can put on the player in one possession, and seconds between two of them. */
-    shakes: Math.round(from(0.6, 4)),
-    shakeEvery: from(2.6, 1.3),
+    shakes: Math.round(handle(0.6, 4)),
+    shakeEvery: handle(2.6, 1.3),
     /** Chance to only look like shooting when the player is close, and to see through the same trick. */
-    fakes: from(0.05, 0.4),
-    seesFakes: from(0.15, 0.7),
+    fakes: handle(0.05, 0.4),
+    seesFakes: guard(0.15, 0.7),
     /** Meters a second with a good defender in front. */
-    crowded: from(1.8, 3.2),
+    crowded: drive(1.8, 3.2),
     /** Meters a second while guarding, while closing out on a shot, and after a loose ball. */
-    guardSpeed: from(4.6, 6.7),
-    closeSpeed: from(4.7, 6.8),
+    guardSpeed: guard(4.6, 6.7),
+    closeSpeed: guard(4.7, 6.8),
     chaseSpeed: from(4.4, 7),
     /** How far it stays off the player, and how many seconds behind it sees them. */
-    gap: from(2.05, 1.35),
-    lag: from(0.24, 0.09),
+    gap: guard(2.05, 1.35),
+    lag: guard(0.24, 0.09),
     /** Chance that a good move sends it the wrong way, and for how long. */
-    bites: from(0.8, 0.35),
-    stun: from(0.95, 0.55),
+    bites: guard(0.8, 0.35),
+    stun: guard(0.95, 0.55),
+    /** How quickly it gets used to a move that comes again and again. */
+    learns: guard(0.14, 0.45),
     /** Seconds between two tries to poke the ball away, and how often one works. */
-    reachEvery: from(6, 2.6),
-    steals: from(0.1, 0.34),
+    reachEvery: guard(6, 2.6),
+    steals: guard(0.1, 0.34),
     /** Chance to get a hand on a shot, and on a dunk, when it is in the way. */
-    blocks: from(0.03, 0.22),
-    meets: from(0.08, 0.5),
+    blocks: guard(0.03, 0.22),
+    meets: guard(0.08, 0.5),
     /** Seconds it takes to jump after the player goes up, and to see where a rebound goes. */
-    reacts: from(0.46, 0.3),
-    reads: from(0.85, 0.08),
+    reacts: guard(0.46, 0.3),
+    reads: from(0.3, 0.14),
+    /** How often it puts its back into the player when a shot goes up, and how many times a second it gets around theirs. */
+    boxes: from(0.7, 1),
+    spins: from(0.4, 1.3),
+    /** Seconds it is off at most when it goes up for a rebound, and how often it goes right back up with an own one. */
+    mistimes: from(0.28, 0.13),
+    putbacks: from(0.5, 0.85),
   };
 }
+
+/** Of somebody this tall, how much is above everybody else: 0 for most people, 1 from about 2.05 m. */
+const overAll = (height: number): number => THREE.MathUtils.clamp((height - 1.88) / 0.17, 0, 1);
 
 /** What the bot goes by. The engine fills it in again every frame. */
 export interface BotView {
@@ -87,6 +115,10 @@ export interface BotView {
   guarding: boolean;
   /** They went for a move and are out of the way for a moment. */
   shaken: boolean;
+  /** Where the ball comes down, once it is off the rim. */
+  rebound: Rebound | null;
+  /** They have their back in the bot, which cannot get past it. */
+  boxing: boolean;
   /** How well they cover the bot, 0 to 1. */
   cover: number;
   /** Height of the ball in their dribble, from 0 on the floor to 1 in the hand. */
@@ -94,9 +126,17 @@ export interface BotView {
   /** Where the bot is in its own dribble, for people without a recorded one. */
   phase: number;
   readonly ball: THREE.Vector3;
+  /** It has the ball itself, and not somebody who plays with it. */
+  has: boolean;
+  /** Two on two, `x`, `z` and all the rest are about whoever it guards and is guarded by. Left out one on one. */
+  team?: TeamView;
 }
 
 type AttackMove = 'probe' | 'drive' | 'stepback';
+/** Moves of the player that the bot gets used to. */
+export type Trick = 'cross' | 'stepback' | 'fadeaway';
+/** How much of that is left one possession later. */
+const FORGETS = 0.75;
 
 /** The other player when no friend is around: plays both ends, and wears whatever it is told to. */
 export class HoopsBot {
@@ -111,10 +151,14 @@ export class HoopsBot {
   /** Hears when the bot makes a move on the player. */
   public onMove: (move: 'cross' | 'stepback') => void = () => {};
 
+  /** How much taller than everybody else it is, from 0 to 1. See overAll(). */
+  public readonly tall: number;
+
   private readonly rig: CharacterRig;
   private traits = traitsOf(0);
-  private velX = 0;
-  private velZ = 0;
+  private style: PlayStyle = {};
+  public velX = 0;
+  public velZ = 0;
   private jumpVel = 0;
   // With the ball
   private move: AttackMove = 'probe';
@@ -140,6 +184,10 @@ export class HoopsBot {
   private seenX = 0;
   private seenZ = 0;
   private fooled = 0;
+  /** How much it expects each move, from 0 to 1. */
+  private readonly habits: Record<Trick, number> = { cross: 0, stepback: 0, fadeaway: 0 };
+  /** Seconds left of going along with a move that it saw coming. */
+  private closesOut = 0;
   private reachIn = 2;
   private reachPose = 0;
   private offBalance = 0;
@@ -147,9 +195,23 @@ export class HoopsBot {
   private jumpIn = -1;
   private sawRise = false;
   private swatIn = -1;
-  /** Where the rebound comes down, once it has seen that, and how long the ball has been loose. */
-  private rebound: { x: number; z: number; at: number } | null = null;
+  /** The player holds it off with their back. */
+  public sealed = false;
+  /** It wants to box the player out on this shot, and is at it. */
+  private wantsToBox: boolean | null = null;
+  public boxing = false;
+  /** Where the rebound comes down, once it has seen that, and when it means to go up for it. */
+  private rebound: Rebound | null = null;
+  private goesUpAt = 0;
   private looseFor = 0;
+  private boardTiming: BoardTiming | null = null;
+  private glide: { x: number; z: number } | null = null;
+  /** It went up with the player behind it. */
+  private inFront = false;
+  private spun = 0;
+  private spunSide: 1 | -1 = 1;
+  private snatch = 0;
+  private putback = 0;
   // Poses
   private steps: HumanAnimClipName = 'idle';
   private dribble: HumanAnimClipName = 'idle';
@@ -159,18 +221,28 @@ export class HoopsBot {
     private readonly scene: THREE.Scene,
     /** Who it looks like. */
     public readonly look: LookChoice,
+    /** Meters, if not as tall as people who look like that. */
+    public readonly height?: number,
     private readonly random: () => number = Math.random
   ) {
     this.rig = buildStandIn(0xb91c1c, 0xf8fafc, 0xa8744f, 0x111827);
-    this.actor = makeActor(look, this.rig.body);
+    this.actor = makeActor(look, this.rig.body, height);
+    this.tall = overAll(this.actor.height);
     this.actor.wearKit(true);
     this.rig.root.add(this.actor.container);
     scene.add(this.rig.root);
   }
 
   /** `skill` is 0 for a first opponent and 1 for the strongest. Below 0 it goes easy on the player. */
-  public hire(skill: number): void {
-    this.traits = traitsOf(THREE.MathUtils.clamp(skill, EASY, 1));
+  public hire(skill: number, style: PlayStyle = {}): void {
+    this.style = style;
+    this.traits = traitsOf(THREE.MathUtils.clamp(skill, EASY, 1), style);
+    this.habits.cross = this.habits.stepback = this.habits.fadeaway = 0;
+  }
+
+  /** Runs into a defender without being the one who gives way. */
+  public get strong(): boolean {
+    return this.style.strong === true && this.move === 'drive';
   }
 
   public set visible(visible: boolean) {
@@ -195,6 +267,29 @@ export class HoopsBot {
     return this.gather > 0 || this.fake > 0;
   }
 
+  /** For how long (s). */
+  public get risingFor(): number {
+    return this.gather > 0 ? this.gatherTotal - this.gather + 0.01 : this.fake > 0 ? FAKE_S - this.fake + 0.01 : 0;
+  }
+
+  /** How well it sees a pass coming that goes right past it, from 0 to 1. */
+  public get reads(): number {
+    return THREE.MathUtils.clamp(this.traits.steals * 2.2, 0.05, 0.8);
+  }
+
+  /** Lets go of a pass. */
+  public throws(): void {
+    this.reachPose = REACH_S;
+  }
+
+  /** Has caught one, and makes up its mind right there. */
+  public caught(): void {
+    this.newBall();
+    this.goalX = this.x;
+    this.goalZ = this.z;
+    this.thinkIn = 0.2;
+  }
+
   /** Puts it somewhere at the start of a possession, facing a point. */
   public place(x: number, z: number, towardX: number, towardZ: number): void {
     this.x = this.seenX = x;
@@ -217,33 +312,68 @@ export class HoopsBot {
     this.jumpIn = -1;
     this.sawRise = false;
     this.swatIn = -1;
-    this.rebound = null;
-    this.looseFor = 0;
+    this.closesOut = 0;
+    this.forgetBoard();
     this.reachIn = this.traits.reachEvery * (0.4 + this.random() * 0.8);
     this.hand = this.random() < 0.7 ? 1 : -1;
     this.goalX = NaN;
   }
 
+  private forgetBoard(): void {
+    this.rebound = this.glide = this.boardTiming = null;
+    this.wantsToBox = null;
+    this.boxing = this.sealed = this.inFront = false;
+    this.looseFor = 0;
+  }
+
+  /** It got the ball off the rim. `own`: after its own miss. */
+  public tookBoard(own: boolean): void {
+    if (this.jump > 0.2) this.snatch = SNATCH_S;
+    if (own && this.random() < this.traits.putbacks) this.putback = PUTBACK_S;
+  }
+
+  /** The player has the ball again, and what they did before is a little further back in its mind. */
+  public newPossession(): void {
+    this.habits.cross *= FORGETS;
+    this.habits.stepback *= FORGETS;
+    this.habits.fadeaway *= FORGETS;
+  }
+
+  /** How much it expects a move by now, from 0 to 1. */
+  public expects(trick: Trick): number {
+    return this.habits[trick];
+  }
+
+  public learns(trick: Trick): void {
+    this.habits[trick] = Math.min(1, this.habits[trick] + this.traits.learns);
+  }
+
   /** The player made a move on it from this far away. Returns whether it fell for it. */
-  public bites(distance: number): boolean {
+  public bites(distance: number, trick: 'cross' | 'stepback'): boolean {
     if (distance > 2.7 || this.stunned > 0) return false;
+    const known = this.expects(trick);
+    this.learns(trick);
     // The same trick again and again works less and less
-    const falls = this.random() < this.traits.bites * Math.pow(0.62, this.fooled++);
+    const falls = this.random() < this.traits.bites * Math.pow(0.62, this.fooled++) * (1 - 0.8 * known);
     if (falls) this.stunned = this.traits.stun;
+    else this.closesOut = (trick === 'stepback' ? 1.1 : 0.8) * known;
     return falls;
   }
 
-  /** The player let go of a shot, or took off for a dunk that reaches the rim in `hold` seconds. */
-  public seesShot(kind: ShotKind, timing: Timing, hold: number, away: number, inFront: boolean): void {
+  /**
+   * The player let go of a shot, or took off for a dunk that reaches the rim in `hold` seconds. `known`: how much it
+   * expected just that.
+   */
+  public seesShot(kind: ShotKind, timing: Timing, hold: number, away: number, inFront: boolean, known: number): void {
     if (this.stunned > 0 || !inFront) return;
     const { blocks, meets } = this.traits;
     if (kind === 'dunk') {
       if (away > 1.9 || this.random() > meets) return;
-      this.jumpVel = 5.2;
+      if (this.jump < 0.1) this.jumpVel = 5.2;
       this.swatIn = hold * 0.82;
     } else {
-      const chance = blocks * (kind === 'layup' ? 1.6 : 1) * (timing === 'green' ? 0.45 : 1);
-      if (away > 1.45 || this.random() > chance) return;
+      const chance = blocks * (kind === 'layup' ? 1.6 : 1) * (timing === 'green' ? 0.45 : 1) * (1 + 0.6 * this.tall) * (1 + 1.6 * known);
+      if (away > 1.45 + 0.3 * this.tall || this.random() > chance) return;
       if (this.jump < 0.1) this.jumpVel = 4.6;
       this.swatIn = 0.07;
     }
@@ -255,6 +385,10 @@ export class HoopsBot {
     this.releasePose = Math.max(0, this.releasePose - dt);
     this.crossPose = Math.max(0, this.crossPose - dt);
     this.reachPose = Math.max(0, this.reachPose - dt);
+    this.snatch = Math.max(0, this.snatch - dt);
+    this.putback = Math.max(0, this.putback - dt);
+    this.spun = Math.max(0, this.spun - dt);
+    this.closesOut = Math.max(0, this.closesOut - dt);
     if (this.gather <= 0 && (this.jump > 0 || this.jumpVel !== 0)) {
       this.jump += this.jumpVel * dt;
       this.jumpVel -= 14.5 * dt;
@@ -267,7 +401,8 @@ export class HoopsBot {
       this.goal(this.x, this.z, 0);
       if (this.cheers(see) && this.jump === 0) this.jumpVel = CHEER_HOP;
       if (!game.still) {
-        if (game.ball === side) this.attack(dt, see);
+        if (see.has) this.attack(dt, see);
+        else if (game.ball === side) this.getOpen(dt, see);
         else if (game.ball !== null) this.defend(dt, see);
         else if (game.phase === 'air') this.chase(dt, see);
       }
@@ -291,6 +426,8 @@ export class HoopsBot {
       if (court.isDeep(this.x, this.z)) {
         game.takeBack(side);
         this.newBall();
+      } else if (see.team && court.isDeep(see.team.mate.x, see.team.mate.z) && this.passes(see, 0.05)) {
+        // Somebody is out there already
       } else {
         // Back out the short way
         const [out, wide] = [court.out(this.x, this.z), court.side(this.x, this.z)];
@@ -300,6 +437,8 @@ export class HoopsBot {
       }
       return;
     }
+    // Down on its feet first
+    if (this.gather <= 0 && this.jump > 0 && this.putback <= 0) return;
     if (this.gather > 0) {
       this.gather = Math.max(0, this.gather - dt);
       const done = 1 - this.gather / this.gatherTotal;
@@ -320,8 +459,9 @@ export class HoopsBot {
     }
     if (Number.isNaN(this.goalX)) {
       this.thinkIn = 0.9 + this.random() * 0.5;
-      this.pickSpot(court, 3.8, 7.8);
+      this.pickSpot(court, 3.8, 7.8, this.style.outside);
     }
+    if (see.team?.calls && see.team.free > 0.15) return see.team.pass();
 
     const { rimPos, inwardX, inwardZ } = see.hoop;
     const rimX = rimPos.x - this.x;
@@ -333,10 +473,24 @@ export class HoopsBot {
     const held = see.guarding && away < 2.25;
     this.moveLeft -= dt;
     this.shakeIn -= dt;
+    if (this.putback > 0) {
+      // Straight back up with it, once it has landed
+      this.goal(rimPos.x + inwardX * 0.7, rimPos.z + inwardZ * 0.7, 5);
+      if (this.jump > 0) return;
+      this.putback = 0;
+      if (rimDist < 2.6 && see.cover < 0.3 && this.random() < this.traits.dunks) return this.takeOff(see);
+      if (rimDist < 2.9) return this.goUp('layup', 0.34);
+    }
     // Hurry before the shot clock runs out
     if (game.clock < 1.6) return this.goUp(rimDist < 1.9 ? 'layup' : 'jumper');
 
     const { crowded } = this.traits;
+    // Past somebody who jumps at nothing
+    if (this.move === 'probe' && see.jump > 0.25 && away < 2.6 && rimDist > 2 && this.random() < this.traits.drives * 7 * dt) {
+      this.move = 'drive';
+      this.moveLeft = 1.8;
+      this.dunksNext = this.random() < this.traits.dunks;
+    }
     if (this.move === 'drive') {
       const beating = see.shaken || see.jump > 0.15;
       if (beating) {
@@ -348,7 +502,9 @@ export class HoopsBot {
       }
       if (rimDist < 2.5 && see.cover < 0.3 && !laneBlocked && this.dunksNext) this.takeOff(see);
       else if (rimDist < 1.9) this.goUp('layup', 0.42);
-      else if ((laneBlocked && away < 1.6 && !beating) || this.moveLeft <= 0) this.goUpOrFake(see);
+      else if ((laneBlocked && away < 1.6 && !beating && !this.style.strong) || this.moveLeft <= 0) {
+        if (!this.passes(see, 0.8)) this.goUpOrFake(see);
+      }
     } else if (this.move === 'stepback') {
       this.goal(this.x - (rimX / rimDist) * 2, this.z - (rimZ / rimDist) * 2, 6.2);
       if (this.moveLeft <= 0) this.goUp('jumper', 0.32);
@@ -363,11 +519,18 @@ export class HoopsBot {
 
   /** At its spot it reads the defense: drive an open lane, shake a tight guard, work closer, or shoot. */
   private choose(see: BotView, rimDist: number, away: number, laneBlocked: boolean): void {
+    if (this.passes(see, see.cover > 0.35 ? 0.75 : 0.3)) return;
     const { shakes, shakeEvery } = this.traits;
+    const { trigger = 0, outside } = this.style;
+    const deep = see.court.isDeep(this.x, this.z);
+    /** Some do not have a shot from all the way out. */
+    const inRange = !deep || outside !== 0;
+    if (inRange && rimDist > 2.4 && see.cover < (see.team ? 0.3 : 0.5) && this.random() < trigger) return this.goUp('jumper');
     const roll = this.random();
     const open = away > 2.6 || see.cover < 0.2;
-    if (open && see.court.isDeep(this.x, this.z) && roll < 0.6) return this.goUp('jumper');
-    if (!laneBlocked && rimDist > 2.2 && roll < this.traits.drives) {
+    if (open && deep && inRange && roll < 0.6) return this.goUp('jumper');
+    // Somebody strong does not wait for the lane to open
+    if ((!laneBlocked || this.style.strong) && rimDist > 2.2 && roll < this.traits.drives) {
       this.move = 'drive';
       this.dunksNext = this.random() < this.traits.dunks;
       this.moveLeft = 2.2;
@@ -378,7 +541,7 @@ export class HoopsBot {
       this.shakes++;
       this.shakeIn = shakeEvery;
       this.dunksNext = this.random() < this.traits.dunks;
-      if (roll < 0.48) {
+      if (roll < 0.48 || (outside === 0 && rimDist > 4.8)) {
         this.move = 'drive';
         this.moveLeft = 2;
         // Over to the other hand and off that way
@@ -396,25 +559,42 @@ export class HoopsBot {
     if (laneBlocked && rimDist > 4 && this.resets < 3) {
       // Too far out and covered: keep the dribble and try closer in
       this.resets++;
-      this.pickSpot(see.court, 2.2, 5);
       this.thinkIn = 0.8;
+      this.pickSpot(see.court, 2.2, 5, outside);
       return;
     }
     this.goUpOrFake(see);
   }
 
+  /** Gives it to a teammate who is open, this often. */
+  private passes({ team }: BotView, often: number): boolean {
+    if (!team || team.free < 0.4 || this.random() > team.free * often) return false;
+    team.pass();
+    return true;
+  }
+
   private goUpOrFake(see: BotView): void {
+    // Somebody without a shot from out here goes on looking for a better one
+    if (this.style.outside === 0 && see.game.clock > 3 && see.court.isDeep(this.x, this.z)) {
+      this.move = 'probe';
+      this.thinkIn = 2.4;
+      return this.pickSpot(see.court, 2.2, 5, 0);
+    }
     if (see.cover > 0.3 && this.random() < this.traits.fakes) {
       this.move = 'probe';
       this.fake = FAKE_S;
     } else this.goUp('jumper');
   }
 
-  private pickSpot(court: HalfCourt, least: number, most: number): void {
+  /** Somewhere this far out, or as far as it likes: `outside` is how often that is behind the arc. */
+  private pickSpot(court: HalfCourt, least: number, most: number, outside?: number): void {
+    if (outside !== undefined) [least, most] = this.random() < outside ? [8, 8.8] : [Math.min(least, 3.2), 5.6];
     const out = least + this.random() * (most - least);
     const side = (this.random() - 0.5) * 7.4;
     this.goalX = court.x(out, side);
     this.goalZ = court.z(out, side);
+    // All the way out there before anything else
+    if (least > TOP_OF_KEY) this.thinkIn = Math.max(this.thinkIn, 2.2);
   }
 
   private goUp(kind: ShotKind, seconds = GATHER_S): void {
@@ -428,7 +608,8 @@ export class HoopsBot {
     const { layup, inside, deep } = this.traits;
     const far = court.isDeep(this.x, this.z);
     const isLayup = this.kind === 'layup';
-    const drops = this.random() < (isLayup ? layup * (1 - 0.65 * cover) : (far ? deep : inside) * (1 - 0.82 * cover));
+    // Hands in the face of somebody taller or stronger bother them less
+    const drops = this.random() < (isLayup ? layup * (1 - (this.style.strong ? 0.42 : 0.65) * cover) : (far ? deep : inside) * (1 - (0.82 - 0.3 * this.tall) * cover));
     const late = this.random() < 0.5;
     const missed = cover > 0.6 && this.random() < 0.5 ? 'miss' : late ? 'late' : 'early';
     const timing: Timing = drops && this.random() < 0.7 ? 'green' : drops ? (late ? 'late' : 'early') : missed;
@@ -444,7 +625,7 @@ export class HoopsBot {
 
   private takeOff(see: BotView): void {
     const style = DUNKS[this.dunks++ % DUNKS.length];
-    this.dunk = new DunkRun(see.hoop, this.x, see.floorY, this.z, style);
+    this.dunk = new DunkRun(see.hoop, this.x, see.floorY, this.z, style, 1, this.jump);
     const { hold } = this.dunk;
     see.game.shoot(see.side, { ...SLAMMED, kind: 'dunk', points: 1, timing: 'green', hold, style });
   }
@@ -462,21 +643,60 @@ export class HoopsBot {
 
   // Without the ball
 
+  /** A teammate has it: go where there is room, now and then to the basket, and never where the ball already is. */
+  private getOpen(dt: number, { court, game, team }: BotView): void {
+    if (!team || team.catching) return;
+    this.thinkIn -= dt;
+    const there = Math.hypot(this.goalX - this.x, this.goalZ - this.z) < 0.6;
+    if (Number.isNaN(this.goalX) || this.thinkIn <= 0) {
+      this.thinkIn = 1.5 + this.random() * 1.6;
+      const { outside = 0.4 } = this.style;
+      let best = -Infinity;
+      for (const [out, side] of OPEN_SPOTS) {
+        const [x, z] = [court.x(out, side), court.z(out, side)];
+        const deep = court.isDeep(x, z);
+        // Somebody has to take it back behind the arc first
+        if (game.mustClear && !deep) continue;
+        const fromBall = Math.min(6, Math.hypot(x - team.carrier.x, z - team.carrier.z));
+        const good = fromBall + Math.min(4, team.room(x, z)) * 0.8 - Math.hypot(x - this.x, z - this.z) * 0.25 + (deep ? outside * 2 : 0) + this.random() * 1.8;
+        if (good > best) [best, this.goalX, this.goalZ] = [good, x, z];
+      }
+    }
+    this.goal(this.goalX, this.goalZ, there ? 2 : 5);
+  }
+
+  /** Whoever it guards does not have the ball: between them and the rim, but off them, and in the way of a drive. */
+  private help({ hoop: { rimPos }, team, x, z }: BotView): void {
+    const of = team!.beaten ? team!.carrier : { x, z };
+    const [rimX, rimZ] = [rimPos.x - of.x, rimPos.z - of.z];
+    const far = Math.hypot(rimX, rimZ) || 1;
+    const gap = Math.min(team!.beaten ? 1.2 : 2, far * 0.4);
+    const lean = team!.beaten ? 0 : 0.22;
+    const [toX, toZ] = [of.x + (rimX / far) * gap, of.z + (rimZ / far) * gap];
+    this.goal(toX + (team!.carrier.x - toX) * lean, toZ + (team!.carrier.z - toZ) * lean, this.stunned > 0 ? 1.1 : team!.beaten ? this.traits.closeSpeed : this.traits.guardSpeed);
+  }
+
   private defend(dt: number, see: BotView): void {
+    if (see.team && !see.team.onBall) {
+      this.seenX = see.x;
+      this.seenZ = see.z;
+      this.sawRise = false;
+      return this.help(see);
+    }
     const t = this.traits;
     const { rimPos } = see.hoop;
     // A moment behind the player, but it reads where they are heading
     const ahead = 0.12;
-    const follow = Math.min(1, dt / t.lag);
+    const follow = Math.min(1, dt / (this.closesOut > 0 ? 0.05 : t.lag));
     this.seenX += (see.x + see.velX * ahead - this.seenX) * follow;
     this.seenZ += (see.z + see.velZ * ahead - this.seenZ) * follow;
     const rimX = rimPos.x - this.seenX;
     const rimZ = rimPos.z - this.seenZ;
     const rimDist = Math.hypot(rimX, rimZ) || 1;
     // It holds its ground near the rim instead of backing up under it
-    const gap = Math.min(see.rising > 0 ? 1.05 : t.gap, rimDist * 0.36);
+    const gap = Math.min(this.closesOut > 0 ? 0.85 : see.rising > 0 ? 1.05 : t.gap, rimDist * 0.36);
     const slowed = this.stunned > 0 || this.jump > 0.1 ? 1.1 : this.offBalance > 0 ? 2.4 : 0;
-    this.goal(this.seenX + (rimX / rimDist) * gap, this.seenZ + (rimZ / rimDist) * gap, slowed || (see.rising > 0 ? t.closeSpeed : t.guardSpeed));
+    this.goal(this.seenX + (rimX / rimDist) * gap, this.seenZ + (rimZ / rimDist) * gap, slowed || (this.closesOut > 0 ? t.closeSpeed * 1.3 : see.rising > 0 ? t.closeSpeed : t.guardSpeed));
 
     const away = Math.hypot(see.x - this.x, see.z - this.z);
     if (see.rising > 0 && !this.sawRise && away < 2.2) this.jumpIn = t.reacts;
@@ -497,36 +717,70 @@ export class HoopsBot {
   }
 
   private chase(dt: number, see: BotView): void {
-    const { game, side, ball, floorY, hoop } = see;
+    const { game, side, ball, floorY, hoop, court } = see;
+    const t = this.traits;
     if (this.swatIn >= 0 && (this.swatIn -= dt) < 0) game.block(side, game.flightT);
+    const { x: rimX, z: rimZ } = hoop.rimPos;
+    const [frontX, frontZ] = [rimX + hoop.inwardX * 1.3, rimZ + hoop.inwardZ * 1.3];
+    this.wantsToBox ??= this.random() < t.boxes;
+    if (this.sealed && this.spun <= 0 && this.random() < t.spins * dt) {
+      this.spun = SPUN_S;
+      this.spunSide = this.random() < 0.5 ? 1 : -1;
+    }
+
     if (!game.loose) {
       this.rebound = null;
       this.looseFor = 0;
-      if (game.shooter === side) return this.goal(hoop.rimPos.x + hoop.inwardX * 2, hoop.rimPos.z + hoop.inwardZ * 2, 3.6);
-      // Box out: between the shooter and the rim until the ball comes off
-      const [rimX, rimZ] = [hoop.rimPos.x - see.x, hoop.rimPos.z - see.z];
-      const share = Math.max(0.35, 1 - 2.1 / Math.max(0.5, Math.hypot(rimX, rimZ)));
-      return this.goal(see.x + rimX * share, see.z + rimZ * share, this.stunned > 0 ? 1.1 : 5);
+      if (this.stunned > 0) return this.goal(frontX, frontZ, 1.1);
+      if (this.jump > 0.1) return;
+      if (this.wantsToBox && game.shooter !== side) return this.boxOut(see, frontX, frontZ, 5.8);
+      // After its own shot it has to come down first
+      return this.goal(frontX, frontZ, this.releasePose > 0.1 ? 1.2 : 4.6);
     }
+
     this.looseFor += dt;
-    if (!this.rebound && this.looseFor > this.traits.reads) this.rebound = this.readRebound(see);
-    const to = this.rebound && game.flightT < this.rebound.at ? this.rebound : ball;
-    this.goal(to.x, to.z, this.stunned > 0 ? 1.1 : this.looseFor > this.traits.reads ? this.traits.chaseSpeed : 3.5);
+    if (!this.rebound && see.rebound && this.looseFor > t.reads) {
+      this.rebound = see.rebound;
+      this.goesUpAt = takeOffAt(see.rebound) + (this.random() + this.random() - 1) * t.mistimes;
+    }
+    const { rebound } = this;
     const near = Math.hypot(ball.x - this.x, ball.z - this.z);
-    const high = ball.y - floorY;
-    // Up for it when it drops into reach
-    if (near < 1.4 && this.jump === 0 && high > PICK_UP_HIGH_M && high < 3.3 && this.stunned <= 0) this.jumpVel = 5.4;
-    if (near < PICK_UP_M && high < (this.jump > 0.2 ? this.jump * 0.75 + 2.35 : PICK_UP_HIGH_M)) game.grab(side);
+    if (canTake(near, ball.y - floorY, this.jump, this.boardTiming)) game.grab(side, edgeOf(near, this.boardTiming, this.inFront));
+    if (this.stunned > 0) return this.goal(ball.x, ball.z, 1.1);
+    if (!rebound) {
+      if (this.jump <= 0.1) this.goal(ball.x, ball.z, 3.5);
+      return;
+    }
+    const [toX, toZ] = [court.x(rebound.out, rebound.side), court.z(rebound.out, rebound.side)];
+    const far = Math.hypot(toX - this.x, toZ - this.z);
+    if (this.jump === 0 && this.jumpVel === 0 && game.flightT >= this.goesUpAt && game.flightT < rebound.low && far < 2.8 && (!this.sealed || this.spun > 0 || far < 1.6)) {
+      this.jumpVel = BOARD_JUMP;
+      this.inFront = seals(this.x, this.z, see.x, see.z, toX, toZ);
+      this.boardTiming = timingOfJump(rebound, game.flightT);
+      const helps = this.boardTiming === 'perfect' ? 1 : this.boardTiming === 'good' ? 0.8 : 0.45;
+      const speed = far < 0.01 ? 0 : (glideTo(far, rebound.high - game.flightT) * helps) / far;
+      this.glide = { x: (toX - this.x) * speed, z: (toZ - this.z) * speed };
+      return;
+    }
+    if (this.jump > 0) return;
+    this.glide = null;
+    // Nobody got it out of the air
+    if (game.flightT > rebound.low) return this.goal(ball.x, ball.z, t.chaseSpeed);
+    // The player on its back until it is time to go up, and otherwise straight there
+    if (this.wantsToBox && far > 0.9 && seals(this.x, this.z, see.x, see.z, toX, toZ)) this.boxOut(see, toX, toZ, t.chaseSpeed * 0.8);
+    else {
+      this.boxing = false;
+      this.goal(toX, toZ, t.chaseSpeed);
+    }
   }
 
-  /** Where the loose ball drops into reach, and when, in seconds of its flight. */
-  private readRebound({ game, court, hoop, floorY }: BotView): { x: number; z: number; at: number } {
-    const thrown = game.flight!;
-    const start = game.blocked ? 0 : game.shot!.hold;
-    let at = game.flightT;
-    let [out, side, up] = flightAt(thrown, at - start).from;
-    for (; up > floorY + PICK_UP_HIGH_M - hoop.rimPos.y && at < game.flightT + 1.6; at += 0.08) [out, side, up] = flightAt(thrown, at - start).from;
-    return { x: court.x(court.holdOut(out), court.holdSide(side)), z: court.z(court.holdOut(out), court.holdSide(side)), at };
+  /** In the player's way to where the ball will be, closer to that than to them, and with its back in them once they are there. */
+  private boxOut(see: BotView, toX: number, toZ: number, speed: number): void {
+    const [gx, gz] = [see.x - toX, see.z - toZ];
+    const far = Math.hypot(gx, gz) || 1;
+    const ahead = Math.min(1.3, far * 0.45);
+    this.goal(toX + (gx / far) * ahead, toZ + (gz / far) * ahead, speed);
+    this.boxing = Math.hypot(see.x - this.x, see.z - this.z) < 1.6;
   }
 
   // Body
@@ -537,6 +791,18 @@ export class HoopsBot {
 
   private walk(dt: number, see: BotView): void {
     const { want } = this;
+    if (see.game.phase !== 'air') this.boxing = false;
+    if (this.glide && this.jump > 0) {
+      this.x += this.glide.x * dt;
+      this.z += this.glide.z * dt;
+    } else if (this.sealed && this.spun <= 0) want.speed *= SEALED;
+    else if (this.sealed) {
+      // Around their back
+      const [px, pz] = [see.x - this.x, see.z - this.z];
+      want.x += -pz * 1.6 * this.spunSide;
+      want.z += px * 1.6 * this.spunSide;
+      want.speed = Math.max(want.speed, 5.2);
+    }
     const dx = want.x - this.x;
     const dz = want.z - this.z;
     const far = Math.hypot(dx, dz);
@@ -548,8 +814,9 @@ export class HoopsBot {
     this.z += this.velZ * dt;
     // Eyes on the rim with the ball, on the player without it, and on a loose ball
     const { game, side, hoop, ball } = see;
-    const mine = game.ball === side;
-    const at = mine ? hoop.rimPos : game.phase === 'air' && game.loose ? ball : see;
+    const mine = see.has;
+    const looks = (game.phase === 'air' && (game.loose || this.boxing)) || (game.ball === side && !mine);
+    const at = mine ? hoop.rimPos : looks ? ball : see;
     const turn = Math.atan2(at.x - this.x, -(at.z - this.z)) - this.heading;
     this.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 10);
   }
@@ -557,7 +824,9 @@ export class HoopsBot {
   private draw(dt: number, see: BotView): void {
     const { actor, rig, heading } = this;
     rig.root.position.set(this.x, see.floorY + this.jump, this.z);
-    rig.root.rotation.y = -heading;
+    // Once around while it spins past the player
+    const turned = Math.min(1, (SPUN_S - this.spun) / 0.32);
+    rig.root.rotation.y = -heading - (this.spun > 0 ? this.spunSide * Math.PI * 2 * turned * turned * (3 - 2 * turned) : 0);
     actor.heightOffFloor = this.jump;
     if (!actor.canDribble) actor.learnToDribble();
     if (!actor.ready) return this.drawStandIn(dt, see);
@@ -571,7 +840,7 @@ export class HoopsBot {
     let posePhase = 0;
     let posePower = 0;
     const { game, side } = see;
-    const has = game.ball === side;
+    const has = see.has;
     if (this.dunk) {
       actor.update({ dt, anim: 'idle', sportsPose: 'dunk', posePhase: this.dunk.phase, dunkStyle: this.dunk.style });
       return;
@@ -594,6 +863,11 @@ export class HoopsBot {
       anim = 'idle';
       sportsPose = this.kind === 'layup' ? 'layup' : 'shoot_release';
       posePhase = this.kind === 'layup' ? 0.72 + done * 0.28 : done;
+    } else if (has && this.snatch > 0) {
+      // Up high in both hands, then down with it
+      anim = this.jump > 0.08 ? 'idle' : anim;
+      sportsPose = this.snatch > SNATCH_S - HELD_HIGH_S ? 'defense_block' : 'dribble_stepback';
+      posePhase = 0.5;
     } else if (this.jump > 0.08) {
       anim = 'jump';
       sportsPose = 'defense_block';
@@ -611,7 +885,7 @@ export class HoopsBot {
       animSpeed = CROSS_POSE_RATE;
     } else if (has) {
       ({ anim, animSpeed } = pickDribble(ahead, aside, this.dribble, this.hand));
-    } else if (game.ball !== null && this.stunned <= 0) {
+    } else if ((this.boxing || (game.ball !== null && game.ball !== side)) && this.stunned <= 0) {
       sportsPose = 'defense_clamp';
       if (actor.canSidestep) ({ anim, animSpeed } = pickGuardStep(steps, Math.abs(aside)));
     }
@@ -649,5 +923,5 @@ const _hand = new THREE.Vector3();
  */
 export function botSkill(record: { won: number; lost: number }): number {
   const ahead = record.won - record.lost;
-  return ahead < 0 ? Math.max(0, 0.06 + ahead * 0.02) : 0.06 + 0.78 * (1 - Math.exp(-ahead / 8));
+  return ahead < 0 ? Math.max(0, 0.13 + ahead * 0.03) : 0.13 + 0.81 * (1 - Math.exp(-ahead / 8));
 }

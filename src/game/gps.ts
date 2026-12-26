@@ -14,7 +14,7 @@ import { StreetNetwork } from './streetNetwork';
 import type { WantedTurn } from './easyDriving';
 import type { MapDot } from './context';
 
-/** 16 m in from the edge of the map is where the car is stopped (carController.ts). */
+/** Streets are used up to this far from the edge of the ground (m). A car has its nose at the barrier there (mapEnd.ts). */
 const EDGE = 16;
 /** A tap further than this from any street picks nothing (m). */
 const PICK_REACH = 150;

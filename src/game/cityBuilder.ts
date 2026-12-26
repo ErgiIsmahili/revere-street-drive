@@ -52,6 +52,8 @@ import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './re
 import { breathe, nextPaint } from './startup';
 import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
 import { buildRevereLots, lotRise, planRevereLots } from './revereLots';
+import { onStrandTrail } from '../data/strandTrail';
+import { buildStrandTrail } from './strandTrail';
 import { CutGround, buildRevereWater, cutWaterFromGround, seaSurface, shoreTexture } from './revereWater';
 import { buildFarTowns, loadFarTowns } from './farTowns';
 import { SEA_LEVEL, isInlandWater, isSea, isWater, wadeDepth } from '../data/water';
@@ -68,6 +70,8 @@ import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorrido
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
 import { buildNaturalGroundDetails } from './groundDetails';
+import { inBarrier } from './mapEnd';
+import { MapEndBarriers } from './mapEndBarriers';
 import {
   getFootprintElevationRange,
   getRawTerrainHeight,
@@ -3735,6 +3739,7 @@ function buildParkedCars(
 
   for (let i = 0; i < allSpots.length; i++) {
     const sp = allSpots[i];
+    if (inBarrier(sp.x, sp.z, 3.3)) continue;
     // Deterministic hash across all 9 downloaded CC0 realistic vehicle archetypes
     const fleetIdx = (i * 7 + Math.abs(Math.round(sp.x + sp.z))) % NPC_CAR_FLEET.length;
     const spec = NPC_CAR_FLEET[fleetIdx];
@@ -5337,7 +5342,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
-  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r) || onNorthgate(x, z, r) || onSuffolkSite(x, z, r), isInsidePlayground);
+  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r) || onNorthgate(x, z, r) || onSuffolkSite(x, z, r) || onStrandTrail(x, z, r), isInsidePlayground);
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 
@@ -5819,14 +5824,16 @@ export async function buildRevereWorld(
     isLandMaskGrass(x, z) && !blueLine.isInsideStationOrTrackEnvelope(x, z);
   // Every tree stands where the state's canopy map shows one
   buildRevereWater(group, chunkMgr, roadGrid, collider, drawnGround, oceanShader.river, windTimeUniform);
+  buildStrandTrail(group, chunkMgr);
   await breathe();
-  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z)), ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
+  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4)), ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;
   const farTowns = farFiles && await buildFarTowns(farFiles, group, chunkMgr, collider, oceanShader.material, { houses: new Set([...houses, ...blocks]), trees });
   if (farTowns) group.remove(westSkirt);
   await nextPaint();
+  const mapEndBarriers = new MapEndBarriers(group, getWalkSurfaceY);
   const groundDetails = buildNaturalGroundDetails(group, {
     roadGrid,
     collider,
@@ -5834,7 +5841,7 @@ export async function buildRevereWorld(
     windTimeUniform,
     // Yards are mowed, so wild tufts stay away from buildings as well as pavement
     isInsideParkingLot: (x, z) =>
-      lots.isInsideLot(x, z) || isPavedYard(x, z) || collider.touches(x, z, 9),
+      lots.isInsideLot(x, z) || isPavedYard(x, z) || onStrandTrail(x, z, 0.3) || collider.touches(x, z, 9),
     isGrassAt: isGrassTurf,
     isMarshAt,
   });
@@ -5972,6 +5979,7 @@ export async function buildRevereWorld(
       chunkMgr.update(focusX, focusZ);
       farTowns?.update();
       groundDetails.update(focusX, focusZ);
+      mapEndBarriers.update(focusX, focusZ, clock);
       // Hide landmark beacons when close (<42m) or far (>950m) so they guide cleanly from afar without covering your car
       if (beaconsGroup.visible) {
         const bChildren = beaconsGroup.children;

@@ -42,6 +42,47 @@ export function createBasketballTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Where a rebound comes down. The outer ring closes in, and the moment it meets the inner one is the moment to jump. */
+export class ReboundMark {
+  private readonly spot: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private readonly clock: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+
+  constructor(scene: THREE.Scene) {
+    const ring = (inner: number, outer: number) =>
+      new THREE.Mesh(
+        new THREE.RingGeometry(inner, outer, 40).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+      );
+    this.spot = ring(0.5, 0.63);
+    this.clock = ring(0.64, 0.74);
+    this.hide();
+    scene.add(this.spot, this.clock);
+  }
+
+  public hide(): void {
+    this.spot.visible = this.clock.visible = false;
+  }
+
+  /** `left`: seconds until the moment to jump, less than 0 after it. `now`: this is the moment. */
+  public show(x: number, floorY: number, z: number, left: number, now: boolean): void {
+    const { spot, clock } = this;
+    spot.visible = true;
+    clock.visible = left > 0 && !now;
+    spot.position.set(x, floorY + 0.02, z);
+    clock.position.copy(spot.position);
+    const size = 1 + Math.min(1, Math.max(0, left) / 0.7) * 2.1;
+    clock.scale.set(size, 1, size);
+    // Not white, like the lines of the court
+    const hex = now ? 0x4ade80 : left > 0 ? 0xfde047 : 0xfca5a5;
+    spot.material.color.setHex(hex);
+    clock.material.color.setHex(hex);
+    spot.material.opacity = now ? 1 : 0.8;
+    clock.material.opacity = 0.55 + 0.4 * (1 - Math.min(1, Math.max(0, left) / 0.7));
+    const big = now ? 1.18 : 1;
+    spot.scale.set(big, 1, big);
+  }
+}
+
 /** The basketball on screen, with its shadow, the trail behind a shot, and the dots that show where one would go. */
 export class BasketballView {
   /** Where the ball is. Set it, then call show(). */

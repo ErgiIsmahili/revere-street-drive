@@ -65,6 +65,9 @@ export function mountGarage(
   let seen = profile.me.cash;
   let news: VehicleInfo | null = null;
   let newsIn = 0;
+  /** What they have won and not looked at yet. */
+  let gift: VehicleInfo | null = null;
+  let had = new Set(profile.me.owned);
   /** What they drove when everything was free, until they have been told. */
   let formerCar = oldPick(readChoice(OLD_CAR));
 
@@ -242,13 +245,14 @@ export function mountGarage(
 
     // The page first, so that the tap is answered at once. The room takes a moment
     const flat = isLightMode() || savesData();
-    page.open(formerCar ? `Everyone starts with the ${vehicleInfo(STARTERS[0])!.name} now. Your ${formerCar.name} is waiting right here.` : '', flat);
+    page.open(formerCar ? `Everyone starts with the ${vehicleInfo(STARTERS[0])!.name} now. Your ${formerCar.name} is waiting right here.` : gift ? `Straight from ${gift.from}, and yours for good.` : '', flat);
     // Whoever is not in their own vehicle has most likely come to get it back
-    shown = formerCar ?? news ?? (seated() ? firstWish(profile.me) : null) ?? vehicleInfo(profile.own)!;
+    shown = formerCar ?? gift ?? news ?? (seated() ? firstWish(profile.me) : null) ?? vehicleInfo(profile.own)!;
     does = '';
     step = 'look';
     look(shown.id);
     visited();
+    gift = null;
     forgetOldPick();
     curtain.classList.add('down');
     requestAnimationFrame(() =>
@@ -328,6 +332,12 @@ export function mountGarage(
   follow();
   profile.on(({ changed }) => {
     if (changed.has('vehicle')) follow();
+    if (changed.has('owned')) {
+      const { owned } = profile.me;
+      const won = owned.map(vehicleInfo).find((v) => v?.from && !had.has(v.id));
+      if (won && !opened) gift = won;
+      had = new Set(owned);
+    }
     if (!changed.has('cash') && !changed.has('owned') && !changed.has('paints')) return;
     if (!opened) tell(newlyAffordable(profile.me, seen));
     else if (step === 'look') render();

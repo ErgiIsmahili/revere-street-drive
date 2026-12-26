@@ -1,4 +1,5 @@
 import { DriveInputs } from './carController';
+import { Joystick, pressesOf, type Stick } from './joystick';
 
 export interface InputActions {
   onEscape: () => void;
@@ -36,9 +37,17 @@ export class InputManager {
     handbrake: false,
     boost: false,
   };
+  public passHeld = false; // Z: Pass, or ask for the ball (two on two)
   public specialHeld = false; // Q: Basketball Cross / Step-Back / Steal | Tennis Slice / Lob
   public jumpBlockHeld = false; // E: On-court Jump / Block / Rebound | Tennis Diving Lunge
+  /** When a key for a stroke, a shot or a jump last went down or up (ms, as performance.now()). */
+  public changedAt = -Infinity;
   private readonly holds = new Set<string>();
+  private joystick: Joystick | null = null;
+  /** Lets go of a button on the screen, for each of them. */
+  private readonly touches: (() => void)[] = [];
+  /** Sprint is held on the screen. */
+  private sprints = false;
 
   /** While anyone holds the controls, nothing the player presses moves the game: a full-screen page is open. */
   public hold(by: string, on: boolean): void {
@@ -52,19 +61,41 @@ export class InputManager {
     return this.holds.size > 0;
   }
 
+  /** Where the joystick on the screen is pushed, or null when it is not. */
+  public get stick(): Stick | null {
+    return this.joystick?.at ?? null;
+  }
+
+  /** Thumbs that are still down no longer count: other controls are on the screen now. */
+  public switchControls(): void {
+    this.joystick?.letGo();
+    for (const letGo of this.touches) letGo();
+  }
+
+  private useStick(): void {
+    const { stick } = this;
+    // One thumb is enough to run straight ahead
+    const ahead = { forward: this.sprints, backward: false, left: false, right: false };
+    Object.assign(this.drive, stick && !this.held ? pressesOf(stick) : ahead);
+  }
+
   private letGo(): void {
+    this.joystick?.letGo();
+    this.sprints = false;
     this.drive.forward = false;
     this.drive.backward = false;
     this.drive.left = false;
     this.drive.right = false;
     this.drive.handbrake = false;
     this.drive.boost = false;
-    this.specialHeld = false;
+    this.specialHeld = this.passHeld = false;
     this.jumpBlockHeld = false;
   }
 
   constructor(actions: InputActions, isTouchDevice: boolean) {
-    const setKey = (code: string, down: boolean) => {
+    const setKey = ({ code, timeStamp }: KeyboardEvent, down: boolean) => {
+      const was = code === 'Space' ? this.drive.handbrake : code === 'KeyQ' ? this.specialHeld : code === 'KeyE' ? this.jumpBlockHeld : down;
+      if (was !== down) this.changedAt = timeStamp;
       if (code === 'KeyW' || code === 'ArrowUp') this.drive.forward = down;
       if (code === 'KeyS' || code === 'ArrowDown') this.drive.backward = down;
       if (code === 'KeyA' || code === 'ArrowLeft') this.drive.left = down;
@@ -72,6 +103,7 @@ export class InputManager {
       if (code === 'Space') this.drive.handbrake = down;
       if (code === 'ShiftLeft' || code === 'ShiftRight') this.drive.boost = down;
       if (code === 'KeyQ') this.specialHeld = down;
+      if (code === 'KeyZ') this.passHeld = down;
       if (code === 'KeyE') this.jumpBlockHeld = down;
     };
 
@@ -87,7 +119,7 @@ export class InputManager {
       ) {
         e.preventDefault();
       }
-      setKey(e.code, true);
+      setKey(e, true);
       if (e.repeat) return;
 
       if (e.code === 'Escape') {
@@ -111,7 +143,7 @@ export class InputManager {
       }
     });
 
-    window.addEventListener('keyup', (e) => setKey(e.code, false));
+    window.addEventListener('keyup', (e) => setKey(e, false));
     window.addEventListener('blur', () => this.letGo());
 
     const touchControls = document.getElementById('touch-controls')!;
@@ -129,12 +161,19 @@ export class InputManager {
     document.addEventListener('gesturechange', blockZoomGesture, { passive: false });
     document.addEventListener('gestureend', blockZoomGesture, { passive: false });
 
+    const area = document.getElementById('stick')!;
+    this.joystick = new Joystick(area, area.querySelector('.stick-base')!, area.querySelector('.stick-knob')!, () => this.useStick());
+
     const bindHoldButton = (id: string, key: keyof DriveInputs) => {
       const el = document.getElementById(id)!;
       const activePointers = new Set<number>();
       const sync = () => {
         const held = activePointers.size > 0 && !this.held;
         this.drive[key] = held;
+        if (id === 'touch-sprint') {
+          this.sprints = held;
+          this.useStick();
+        }
         el.classList.toggle('pressed', held);
       };
       const on = (e: PointerEvent) => {
@@ -152,6 +191,11 @@ export class InputManager {
         activePointers.delete(e.pointerId);
         sync();
       };
+      this.touches.push(() => {
+        if (activePointers.size === 0) return;
+        activePointers.clear();
+        sync();
+      });
       el.addEventListener('pointerdown', on);
       el.addEventListener('pointerup', off);
       el.addEventListener('pointercancel', off);
@@ -164,15 +208,19 @@ export class InputManager {
     bindHoldButton('touch-brake', 'backward');
     bindHoldButton('touch-drift', 'handbrake');
     bindHoldButton('touch-boost', 'boost');
+    bindHoldButton('touch-jump', 'handbrake');
+    bindHoldButton('touch-sprint', 'boost');
 
     document.getElementById('touch-horn')!.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (!this.held) actions.onTouchHorn();
     });
 
-    document.getElementById('touch-reset')!.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      if (!this.held) actions.onTouchReset();
-    });
+    for (const id of ['touch-reset', 'touch-car']) {
+      document.getElementById(id)!.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (!this.held) actions.onTouchReset();
+      });
+    }
   }
 }

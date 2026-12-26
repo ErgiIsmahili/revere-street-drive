@@ -108,6 +108,8 @@
         <path class="arc-track-inner" d="M 14 106 Q 38 59 14 12" pathLength="100" />
         <!-- Dynamic glowing sweet-spot green window -->
         <path id="arc-meter-green" class="arc-green-zone" d="M 14 106 Q 38 59 14 12" pathLength="100" filter="url(#arcGlow)" />
+        <!-- Tennis: the last part of the green, which hits harder -->
+        <path id="arc-meter-full" class="arc-full-zone" d="M 14 106 Q 38 59 14 12" pathLength="100" />
         <!-- Live upward sweeping meter fill -->
         <path id="arc-meter-fill" class="arc-fill" d="M 14 106 Q 38 59 14 12" pathLength="100" />
         <!-- Razor-crisp white release tick -->
@@ -342,24 +344,43 @@
 
     <!-- Phone Multi-Touch Driving Controls -->
     <div id="touch-controls" class="touch-controls hidden">
-      <div class="touch-left-col">
-        <div class="touch-mini-row">
-          <button id="touch-reset" class="touch-pill" type="button" aria-label="Reset onto road">Reset</button>
-          <button id="touch-horn" class="touch-pill" type="button" aria-label="Honk horn">Horn</button>
+      <div class="touch-set touch-driving">
+        <div class="touch-left-col">
+          <div class="touch-mini-row">
+            <button id="touch-reset" class="touch-pill" type="button" aria-label="Reset onto road">Reset</button>
+            <button id="touch-horn" class="touch-pill" type="button" aria-label="Honk horn">Horn</button>
+          </div>
+          <div id="steer-pad" class="touch-steer-row">
+            <button id="touch-left" class="touch-btn steer-btn" type="button" aria-label="Steer Left">◀</button>
+            <button id="touch-right" class="touch-btn steer-btn" type="button" aria-label="Steer Right">▶</button>
+          </div>
         </div>
-        <div id="steer-pad" class="touch-steer-row">
-          <button id="touch-left" class="touch-btn steer-btn" type="button" aria-label="Steer Left">◀</button>
-          <button id="touch-right" class="touch-btn steer-btn" type="button" aria-label="Steer Right">▶</button>
+        <div class="touch-right-col">
+          <div class="touch-mini-row">
+            <button id="touch-drift" class="touch-pill" type="button" aria-label="Handbrake Drift">Drift</button>
+            <button id="touch-boost" class="touch-pill boost-pill" type="button" aria-label="Turbo Boost">Boost</button>
+          </div>
+          <div class="touch-pedal-row">
+            <button id="touch-brake" class="touch-btn brake-btn" type="button" aria-label="Reverse">REV</button>
+            <button id="touch-gas" class="touch-btn gas-btn" type="button" aria-label="Drive Forward">GAS</button>
+          </div>
         </div>
       </div>
-      <div class="touch-right-col">
-        <div class="touch-mini-row">
-          <button id="touch-drift" class="touch-pill" type="button" aria-label="Handbrake Drift">Drift</button>
-          <button id="touch-boost" class="touch-pill boost-pill" type="button" aria-label="Turbo Boost">Boost</button>
+      <div class="touch-set touch-walking">
+        <div id="stick" class="stick" role="img" aria-label="Joystick">
+          <div class="stick-base">
+            <i class="up"></i><i class="right"></i><i class="down"></i><i class="left"></i>
+            <div class="stick-knob"></div>
+          </div>
         </div>
-        <div class="touch-pedal-row">
-          <button id="touch-brake" class="touch-btn brake-btn" type="button" aria-label="Reverse">REV</button>
-          <button id="touch-gas" class="touch-btn gas-btn" type="button" aria-label="Drive Forward">GAS</button>
+        <div class="touch-right-col">
+          <div class="touch-mini-row">
+            <button id="touch-car" class="touch-pill" type="button" aria-label="Back to the car">Car</button>
+          </div>
+          <div class="touch-walk-row">
+            <button id="touch-jump" class="touch-btn jump-btn" type="button">Jump</button>
+            <button id="touch-sprint" class="touch-btn sprint-btn" type="button">Sprint</button>
+          </div>
         </div>
       </div>
     </div>

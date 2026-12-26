@@ -252,6 +252,12 @@
     transform: translateX(50%);
   }
 }
+/* A little to the left on the narrowest ones, out of the way of the thumb on the right */
+@media (max-width: 374px) {
+  .on-foot .phone-button {
+    left: calc(50% - 7px);
+  }
+}
 @media (max-height: 520px) {
   /* The Autopilot button is in the middle */
   .phone-button {

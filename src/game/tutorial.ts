@@ -1,17 +1,16 @@
 import '../styles/tutorial.css';
-import { FIRST_GAME } from '../data/firstGame';
+import { KINGS } from '../data/kings';
 import { MONEY } from '../data/money';
-import { VEHICLES } from '../data/vehicles';
 import type { Feature, GameContext } from './context';
-import { dollars, h, icon } from './dom';
+import { dollars, h } from './dom';
 import { setText } from './frameSavers';
 import type { GpsPlace } from './gpsGuide';
-import { portraitOf } from './looks';
+import { challengerFor, courtOf, showNext, wishes } from './kings';
+import { characterOf, portraitOf } from './looks';
+import { NextUp } from './nextUp';
 import { loadPerson } from './people';
 import type { ParkFeature } from './park';
 import type { Challenger } from './parkWords';
-import { openGarage } from './rideApp';
-import { LANTERN } from './rideMarks';
 
 /** Driving this far is all there is to learn at first (m). */
 const FIRST_METERS = 25;
@@ -29,8 +28,13 @@ const STRAIGHT = 260;
 const CRUISING = 9;
 /** A line that is not about something to do right now stays up for this long (s). */
 const LINE = 7;
-/** What there is to do next stays up for this long, or until they drive off this far (s, m). */
-const NEXT = { seconds: 60, meters: 60 };
+
+/** Jason, the first of the story. */
+const JASON = KINGS[0];
+/** A message from him, out of nowhere. It is why the player drives to Hill Park at all. */
+const DARE = 'Nice ride. Can you play, or do you just park?';
+/** On the way there, with this many meters to go. */
+const TEXT = { left: 1300, says: 'You coming, or did you stop for a roast beef?' };
 
 /** Buttons that a line can be about, as classes of the page. */
 type Button = 'gas' | 'turn' | 'boost' | 'brake' | 'walk';
@@ -44,26 +48,27 @@ interface Line {
   offers?: string;
 }
 
+export interface Tutorial extends Feature {
+  /** It is going on. */
+  readonly on: boolean;
+  /** Plays it again. */
+  start(): void;
+}
+
 /**
  * The first game: Jason at the Hill Park courts taunts the player, who learns to drive on the way there and to shoot
  * while playing him one on one. He has to be beaten, and gets easier to beat. Can be skipped at any time, and played
  * again from the Park app. Where the player is says what comes next, so that it goes on wherever they come back.
  */
-export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
+export function mountTutorial(ctx: GameContext, park: ParkFeature): Tutorial {
   const { profile, gps, car, hud } = ctx;
-  const { stop, court: courtId } = FIRST_GAME;
-  const court = `basketball-${ctx.world.basketballCourts.findIndex((c) => c.id === courtId)}` as const;
+  const { stop } = JASON;
+  const court = courtOf(JASON, ctx.world.basketballCourts);
   const at = park.waitsAt(court);
   const say = ctx.touch
-    ? { gas: 'Hold GAS to drive. Steer with the arrows.', turn: 'Hold an arrow to turn at the corner.', boost: 'Straight street. That is what Boost is for.', brake: 'This is it. Hold REV to brake.', out: 'Tap Walk at the top to get out.', back: 'Tap Drive at the top to get back in.', walk: 'Hold MOVE to walk over.' }
+    ? { gas: 'Hold GAS to drive. Steer with the arrows.', turn: 'Hold an arrow to turn at the corner.', boost: 'Straight street. That is what Boost is for.', brake: 'This is it. Hold REV to brake.', out: 'Tap Walk at the top to get out.', back: 'Tap Drive at the top to get back in.', walk: 'Push the stick up to walk over.' }
     : { gas: 'Hold W to drive. Steer with A and D.', turn: 'Hold A or D to turn at the corner.', boost: 'Straight street. That is what Shift is for.', brake: 'This is it. Hold S to brake.', out: 'Press E to get out.', back: 'Press E at the car to get back in.', walk: 'Hold W to walk over.' };
 
-  /** Not somebody who looks just like the player. */
-  const lookOf = () => {
-    const [usual, other] = FIRST_GAME.looks;
-    const { person, shirt } = profile.me.look;
-    return person === usual.person && shirt !== other.shirt ? other : usual;
-  };
   const face = h('span', { class: 'coach-face hidden' });
   const text = h('span', { class: 'coach-text' });
   const offer = h('button', { class: 'ph-btn main hidden', on: { click: () => showTheWay() } });
@@ -94,12 +99,13 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
   let newsLeft = 0;
   let texted = false;
   let button: Button | undefined;
-  let nextUp: { el: HTMLElement; left: number; x: number; z: number } | null = null;
+  const next = new NextUp(ctx);
 
   const start = () => {
-    first = profile.me.tutorial === 'todo';
-    const look = lookOf();
-    void loadPerson(look.person);
+    first = profile.me.kings === 0;
+    const jason = challengerFor(JASON, court, profile.me.look, first);
+    const { look } = jason.who;
+    void loadPerson(characterOf(look).person);
     face.style.backgroundImage = `url("${portraitOf(look)}")`;
     ctx.audio.playPing();
     taunted = faced = 0;
@@ -108,28 +114,23 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     boosted = texted = turning = false;
     news = [];
     newsLeft = LINE;
-    nextUp?.el.remove();
-    nextUp = null;
+    next.close();
     rival = {
-      name: FIRST_GAME.name,
-      look,
-      court,
-      says: FIRST_GAME.hello[0],
-      target: FIRST_GAME.target,
-      level: FIRST_GAME.level,
-      pays: first ? MONEY.tutorial : 0,
+      ...jason,
       played: (won) => {
         if (!won) {
-          rival!.says = FIRST_GAME.won[Math.min(lost++, FIRST_GAME.won.length - 1)];
-          rival!.level -= FIRST_GAME.easier;
+          rival!.says = JASON.won[Math.min(lost++, JASON.won.length - 1)];
+          rival!.who.level! -= JASON.easier;
           return;
         }
-        rival!.says = FIRST_GAME.lost;
-        if (first) profile.change({ tutorial: 'done' });
+        rival!.says = JASON.lost;
+        if (first) profile.change({ tutorial: 'done', kings: 1 });
       },
       settled: () => {
         end();
-        if (first) showNext();
+        if (!first) return;
+        park.quiet = true;
+        showNext(ctx, next, JASON, (index) => goTo(index), wishes(ctx), () => (park.quiet = false));
       },
       skip: () => skip(),
     };
@@ -154,7 +155,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     if (profile.me.tutorial !== 'todo') return;
     profile.change({ tutorial: 'skipped' });
     profile.earn(MONEY.tutorialSkipped, 'tutorial');
-    ctx.toast(`${dollars(MONEY.tutorialSkipped)} to start with. Midnight Ride is on your phone.`, 4);
+    ctx.toast(`${dollars(MONEY.tutorialSkipped)} to start with. Midnight Ride is on your phone, and Jason is still at Hill Park.`, 5);
   };
 
   const showTheWay = () => {
@@ -162,28 +163,8 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     going = gps.goToPlace(place, false, true) ? place : null;
   };
 
-  /** Something to want, and how to get there. */
-  const showNext = () => {
-    const dear = VEHICLES.filter((v) => v.price > 0 && !profile.owns(v.id)).sort((a, b) => a.price - b.price)[0];
-    const close = () => {
-      nextUp?.el.remove();
-      nextUp = null;
-      park.quiet = false;
-    };
-    const row = (picture: Node, title: string, sub: string, go: () => void) =>
-      h('button', { class: 'next-row', on: { click: () => (close(), go()) } }, picture, h('span', { class: 'grow' }, h('b', {}, title), h('span', {}, sub)));
-    const el = h(
-      'section',
-      { class: 'hud-card next-up', aria: { label: 'What to do next' } },
-      h('header', {}, 'What now?', h('button', { class: 'next-close', aria: { label: 'Close' }, on: { click: close } }, '×')),
-      dear && row(h('img', { src: `./models/garage/thumbs/${dear.id}.webp`, alt: '' }), `${dear.name}: ${dollars(dear.price)}`, 'In the Garage. Look at all of them.', openGarage),
-      row(h('span', { class: 'lamp' }, icon(LANTERN, 34)), 'Midnight Ride', 'Drive people around and get paid.', () => ctx.phone.open('rides'))
-    );
-    hud.add('cards', 10, el);
-    const { x, z } = ctx.focus();
-    nextUp = { el, left: NEXT.seconds, x, z };
-    park.quiet = true;
-  };
+  /** The way to whoever comes next, who waits there by now. */
+  const goTo = (index: number) => void gps.goToPlace({ ...KINGS[index].stop });
 
   const said = (words: string): Line => ({ text: `${rival!.name}: “${words}”`, said: true });
 
@@ -191,7 +172,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
   const line = (dt: number): Line | null => {
     const { on, x, z } = ctx.focus();
     const far = Math.hypot(x - at.x, z - at.z);
-    if ((taunted += dt) < TAUNT) return said(FIRST_GAME.taunt);
+    if ((taunted += dt) < TAUNT) return said(DARE);
     if (on === 'foot' && far < IN_SIGHT && going) stopGuiding();
     if (on === 'foot') return far < IN_SIGHT ? { text: far > 28 ? `${rival!.name} is on the court. ${say.walk}` : `${rival!.name} is right there. Step on the light to play him.` } : { text: say.back };
     if (on !== 'car') return null;
@@ -208,10 +189,10 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     if (turning && !corner) turned++;
     turning = corner;
     if (corner) return { text: say.turn, button: 'turn' };
-    if (!texted && left < FIRST_GAME.text.left) {
+    if (!texted && left < TEXT.left) {
       texted = true;
       ctx.audio.playPing();
-      news.push(said(FIRST_GAME.text.says));
+      news.push(said(TEXT.says));
     }
     if (!boosted && !autopilot && toTurn > STRAIGHT && car.speed > CRUISING && turned > 0) {
       boosted = true;
@@ -237,22 +218,14 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     if (button) document.body.classList.add(`learn-${button}`);
   };
 
-  park.onAgain(() => {
-    ctx.phone.close();
-    if (!rival) start();
-  });
   // Started over by a test command in the middle of it
   profile.on(({ changed, profile: me }) => rival && changed.has('tutorial') && me.tutorial === 'todo' && end());
   // New players meet him soon, so his face belongs to loading
-  if (profile.me.tutorial === 'todo') void loadPerson(FIRST_GAME.looks[0].person);
+  if (profile.me.tutorial === 'todo') void loadPerson(characterOf(JASON.looks[0]).person);
 
   const update = (dt: number) => {
     const { me } = profile;
-    if (nextUp) {
-      const { x, z } = ctx.focus();
-      nextUp.left -= dt;
-      if (nextUp.left < 0 || Math.hypot(x - nextUp.x, z - nextUp.z) > NEXT.meters) nextUp.el.querySelector<HTMLButtonElement>('.next-close')!.click();
-    }
+    next.update(dt);
     if (!rival) {
       if (me.intro === 'done' && me.tutorial === 'todo' && ctx.focus().on === 'car' && (wait -= dt) <= 0) start();
       return;
@@ -262,10 +235,16 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Feature {
     last = { x: car.x, z: car.z };
     out.classList.toggle('hidden', park.stage !== 'game');
     // He keeps at it until the first game
-    if (park.stage === 'facing' && lost === 0) rival.says = FIRST_GAME.hello[Math.min(Math.floor((faced += dt) / FACE_TO_FACE), FIRST_GAME.hello.length - 1)];
+    if (park.stage === 'facing' && lost === 0) rival.says = JASON.hello[Math.min(Math.floor((faced += dt) / FACE_TO_FACE), JASON.hello.length - 1)];
     // On the light his own card says everything
     show(park.stage !== 'away' || ctx.racing() ? null : line(dt));
   };
 
-  return { update };
+  return {
+    update,
+    get on() {
+      return rival !== null;
+    },
+    start: () => void (rival || start()),
+  };
 }

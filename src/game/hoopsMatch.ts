@@ -34,8 +34,10 @@ export const HOOPS = {
   safe: 0.9,
   /** How long the shooter's device waits for word of an earlier hand on a rebound. */
   word: 0.25,
+  /** How long a hand on a rebound waits for another one that was there just as early. */
+  settle: 0.07,
   /** Two hands on the ball this close together: the defense gets it. */
-  tie: 0.06,
+  tie: 0.02,
   beat: 0.5,
   /** After this long without a word from the other device the game waits for it. */
   quiet: 2,
@@ -150,8 +152,9 @@ export class HoopsMatch {
   private why: CheckReason = 'start';
   private fate: Fate | null = null;
   private touchedLast: Side = 0;
-  /** When each of them got a hand on the rebound, in seconds into the flight. */
+  /** When each of them got a hand on the rebound, in seconds into the flight, and when the first hand was reported here. */
   private readonly hands: [number | null, number | null] = [null, null];
+  private firstHand = Infinity;
   private asked: { what: Try; left: number } | null = null;
   private safe = 0;
   private sinceBasket = 0;
@@ -191,9 +194,17 @@ export class HoopsMatch {
     return this.phase === 'check' && this.why === 'start' ? Math.min(3, Math.ceil(this.wait)) : 0;
   }
 
-  /** Who has the ball as far as this player can see, before the other device has agreed. */
+  /**
+   * Who has the ball as far as this player can see, before the other device has agreed. Against the bot that is settled
+   * within a moment, so nobody is shown with a ball that then turns out to be the other one's.
+   */
   public get seenBall(): Side | null {
-    return this.ball ?? (this.hands[this.ties.me] !== null ? this.ties.me : null);
+    return this.ball ?? (this.ties.send && this.hands[this.ties.me] !== null ? this.ties.me : null);
+  }
+
+  /** Somebody has a hand on the rebound, and it is not settled yet whose it is. */
+  public get touched(): boolean {
+    return this.phase === 'air' && this.firstHand !== Infinity;
   }
 
   /** The player on this device has the ball for certain and may shoot it. */
@@ -271,16 +282,22 @@ export class HoopsMatch {
     this.decide({ type: 'shot', n: this.n + 1, shot }, by);
   }
 
+  /** Somebody on this side has a hand on the rebound already. */
+  public reached(by: Side): boolean {
+    return this.hands[by] !== null;
+  }
+
   /** They have gone back behind the arc with the ball. */
   public takeBack(by: Side): void {
     if (this.phase === 'live' && this.ball === by && this.mustClear) this.decide({ type: 'cleared', n: this.n + 1 }, by);
   }
 
-  /** Somebody got to the rebound. */
-  public grab(by: Side): void {
+  /** Somebody got to the rebound. `edge`: how much earlier it counts, because the ball came to them, see rebound.ts. */
+  public grab(by: Side, edge = 0): void {
     if (!this.loose || this.hands[by] !== null || this.waiting) return;
-    this.hands[by] = this.flightT;
-    if (this.ties.send && this.keeper !== by) this.ask('board', this.flightT);
+    this.hands[by] = Math.max(this.fate!.looseAt, this.flightT - edge);
+    this.firstHand = Math.min(this.firstHand, this.flightT);
+    if (this.ties.send && this.keeper !== by) this.ask('board', this.hands[by]);
     else this.followShot();
   }
 
@@ -334,10 +351,10 @@ export class HoopsMatch {
     const defender = otherSide(shooter);
     const [own, theirs] = [this.hands[shooter], this.hands[defender]];
     // Word of an earlier hand may still be on its way
-    const word = this.ties.send ? HOOPS.word : HOOPS.tie;
-    if (theirs !== null && (own === null || theirs <= own + HOOPS.tie)) this.give(defender, 'board');
-    else if (own !== null && (theirs !== null || flightT >= own + word)) this.give(shooter, 'board');
-    else if (own !== null) return;
+    const word = this.ties.send ? HOOPS.word : HOOPS.settle;
+    if (own !== null && theirs !== null) this.give(theirs <= own + HOOPS.tie ? defender : shooter, 'board');
+    else if (theirs !== null) return flightT >= this.firstHand + HOOPS.settle ? this.give(defender, 'board') : undefined;
+    else if (own !== null) return flightT >= this.firstHand + word ? this.give(shooter, 'board') : undefined;
     else if (outAt !== null && flightT >= outAt + word) this.callCheck(otherSide(this.touchedLast), 'out');
     else if (flightT >= looseAt + HOOPS.loose + word) this.callCheck(defender, 'dead');
   }
@@ -438,6 +455,7 @@ export class HoopsMatch {
 
   private clear(): void {
     this.hands[0] = this.hands[1] = null;
+    this.firstHand = Infinity;
     this.asked = null;
     this.blocked = false;
   }
@@ -511,6 +529,7 @@ export class HoopsMatch {
       if (what === 'block' && this.shooter === me && this.canBlock(at) && inReach(what, at)) return this.swat(at);
       if (what === 'board' && this.loose && this.hands[them] === null && inReach(what, at)) {
         this.hands[them] = Math.max(at, this.fate!.looseAt);
+        this.firstHand = Math.min(this.firstHand, this.flightT);
         return this.followShot();
       }
     }

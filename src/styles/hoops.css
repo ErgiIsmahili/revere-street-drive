@@ -51,6 +51,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Two names on each side */
+.hoops-score.team .hoops-name {
+  font-size: 12.5px;
+  line-height: 1.15;
+  white-space: normal;
+}
 /* A ball next to whoever has it */
 .hoops-side svg {
   flex: none;
@@ -116,6 +122,7 @@
   background: var(--surface-strong);
   font-size: 20px;
   font-weight: 800;
+  text-align: center;
 }
 .hoops-line.hint {
   padding: 5px 14px;
@@ -190,7 +197,8 @@ body.in-match .minimap-shell {
 body.on-hoops .hoops-keys {
   display: flex;
 }
-body.on-hoops .touch-mini-row {
+body.on-hoops .touch-mini-row,
+body.on-hoops .touch-walk-row {
   display: none;
 }
 .hoops-keys .touch-btn {
@@ -218,6 +226,19 @@ body.on-hoops .touch-mini-row {
   height: 50px;
   padding: 0 16px;
   border-radius: 25px;
+}
+.touch-btn.hoops-pass {
+  width: 66px;
+  height: 50px;
+  border-color: rgba(96, 165, 250, 0.75);
+  border-radius: 25px;
+  color: #bfdbfe;
+}
+.touch-btn.hoops-pass.hidden {
+  display: none;
+}
+body.on-defense .touch-btn.hoops-pass {
+  opacity: 0.4;
 }
 body.on-defense .touch-btn.hoops-shoot {
   border-color: rgba(186, 230, 253, 0.8);
@@ -281,7 +302,8 @@ body.on-defense .touch-btn.hoops-turbo {
     height: 48px;
     font-size: 11.5px;
   }
-  .touch-btn.hoops-special {
+  .touch-btn.hoops-special,
+  .touch-btn.hoops-pass {
     height: 44px;
   }
 }

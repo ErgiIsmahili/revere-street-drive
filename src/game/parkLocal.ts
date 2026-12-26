@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import type { LookChoice } from '../net/protocol';
 import { LIGHT } from './characterStage';
 import type { GameContext } from './context';
 import { Gestures } from './gestures';
 import type { RiggedHumanActor } from './humanCharacter';
 import { makeActor } from './looks';
+import type { MadeUp } from './sportMatch';
 import { closeUp, type StageLight } from './stageVisitor';
 import { createRadialGradientTexture } from './textures';
 
@@ -27,14 +27,19 @@ export class ParkLocal {
   private readonly light: StageLight = { uKey: { value: new THREE.Color(0) }, uRim: { value: new THREE.Color(0) } };
   private lit = 0;
   private readonly clothes: THREE.Material[] = [];
+  private wanted = false;
 
   constructor(
     private readonly ctx: GameContext,
-    look: LookChoice,
+    { look, height }: MadeUp,
     public readonly x: number,
-    public readonly z: number
+    public readonly z: number,
+    /** Every so often they call the player over. Not when somebody else does it for them. */
+    private readonly loud = true,
+    /** Others wait with them. */
+    public readonly together = false
   ) {
-    this.actor = makeActor(look);
+    this.actor = makeActor(look, undefined, height);
     this.gestures = new Gestures(this.actor);
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI / 2),
@@ -42,6 +47,11 @@ export class ParkLocal {
     );
     shadow.position.y = 0.02;
     this.root.add(this.actor.container, shadow);
+  }
+
+  /** Meters. */
+  public get height(): number {
+    return this.actor.height;
   }
 
   /** Every frame. `there` is false while they are in a game, where the sports engine draws them. */
@@ -56,6 +66,11 @@ export class ParkLocal {
       root.position.set(x, world.getWalkSurfaceY(x, z), z);
     }
     if (!shown) return;
+    if (!this.wanted) {
+      // The player is about to meet them
+      this.wanted = true;
+      actor.hurry();
+    }
     root.visible = actor.ready;
     if (actor.ready) this.shine(dt, inPicture);
     const to = ctx.focus();
@@ -64,7 +79,7 @@ export class ParkLocal {
     const turn = Math.atan2(eyes.x - x, -(eyes.z - z)) + root.rotation.y;
     root.rotation.y -= Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-4 * dt));
     // "Bring it", and now and then only the chin
-    if (Math.hypot(to.x - x, to.z - z) < CALLS && (this.rest -= dt) < 0) {
+    if (this.loud && Math.hypot(to.x - x, to.z - z) < CALLS && (this.rest -= dt) < 0) {
       this.rest = EVERY;
       this.gestures.make(this.calls++ % 3 === 2 ? 'nod' : 'bring-it');
     }

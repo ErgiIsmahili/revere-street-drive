@@ -10,6 +10,7 @@ import { type Drivetrain, Legs, roadShade, swingStand, turnCranks } from './bicy
 import { buildGarageCar, forgetOldGarageCars, garageCarLater, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
+import { holdInside } from './mapEnd';
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
 import { type Siren, flashSiren } from './policeCar';
@@ -118,6 +119,19 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     plate: '4CM 871',
     body: CAR_BODIES.camry,
     pipeX: 0.56,
+  },
+  supra: {
+    name: 'Toyota Supra',
+    bodyColor: 0xeef0f1, // Super White
+    underglowColor: 0xf97316,
+    maxSpeed: 69.3, // ~155 mph, what the real one was held to
+    accel: 25,
+    grip: 9.2,
+    turnRate: 2.4,
+    paintRoughness: 0.14,
+    plate: 'SOCK',
+    body: CAR_BODIES.supra,
+    pipeX: -0.46, // just one, on the left
   },
   cruiser: {
     name: 'Revere PD Cruiser',
@@ -1100,26 +1114,23 @@ export class CarController {
     const subDt = dt / substeps;
     let nextX = this.x;
     let nextZ = this.z;
-    const halfW = REVERE_CITY.meta.worldW * 0.5 - 16;
-    const halfD = REVERE_CITY.meta.worldD * 0.5 - 16;
+    const { length, width } = CAR_BODIES[this.modelId];
 
     for (let step = 0; step < substeps; step++) {
+      const [wasX, wasZ] = [nextX, nextZ];
       nextX += this.vx * subDt;
       nextZ += this.vz * subDt;
 
-      if (nextX < -halfW) {
-        nextX = -halfW;
-        this.vx = Math.abs(this.vx) * 0.3;
-      } else if (nextX > halfW) {
-        nextX = halfW;
-        this.vx = -Math.abs(this.vx) * 0.3;
-      }
-      if (nextZ < -halfD) {
-        nextZ = -halfD;
-        this.vz = Math.abs(this.vz) * 0.3;
-      } else if (nextZ > halfD) {
-        nextZ = halfD;
-        this.vz = -Math.abs(this.vz) * 0.3;
+      const end = holdInside(nextX, nextZ, wasX, wasZ, length / 2 + 0.1, width / 2 + 0.1, this.heading);
+      if (end) {
+        nextX = end.x;
+        nextZ = end.z;
+        const vn = this.vx * end.nx + this.vz * end.nz;
+        if (vn < 0) {
+          this.vx -= 1.3 * vn * end.nx;
+          this.vz -= 1.3 * vn * end.nz;
+          if (vn < -1.5) this.impactShake = Math.min(0.24, Math.max(this.impactShake, -vn * 0.016));
+        }
       }
 
       const colRadius = this.isBicycle() ? 0.6 : this.isTwoWheeler() ? 0.78 : 1.45;
@@ -1232,11 +1243,12 @@ export class CarController {
         : 0.42;
     }
     const nightTail = this.nightLevel > 0.3 ? this.nightLevel * 2.4 : 0;
+    const glow = CAR_BODIES[this.modelId].tailGlow ?? 1;
     this.carTailLight.intensity = this.isBicycle()
       ? nightTail * 0.07
       : braking
-      ? 5.8
-      : nightTail;
+      ? 5.8 * glow
+      : nightTail * glow;
 
     // Animated blue-orange Nitro Boost exhaust flames!
     for (const flame of this.exhaustFlames) {

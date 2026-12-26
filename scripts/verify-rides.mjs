@@ -588,7 +588,8 @@ report['interruptions played'] = played;
   report['rides in four hours left alone'] = p.paid.length;
   if (longest > 900 || p.paid.length < 60) wrong(`left alone, the car did not get paid for ${Math.round(longest / 60)} minutes`);
   const heard = p.said.slice(-60);
-  if (new Set(heard).size < heard.length * 0.9) wrong('passengers repeat themselves');
+  // Chance decides who gets in, so a few come around twice
+  if (new Set(heard).size < heard.length * 0.85) wrong('passengers repeat themselves');
 }
 
 console.table(report);

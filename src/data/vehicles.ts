@@ -7,8 +7,10 @@ export interface VehicleInfo {
   id: CarModelId;
   name: string;
   kind: VehicleKind;
-  /** In-game dollars. 0 for what everybody starts with. */
+  /** In-game dollars. 0 for what everybody starts with, and for what cannot be bought. */
   price: number;
+  /** Not for sale: who has to be beaten for it, see kings.ts. */
+  from?: string;
   /** People it carries, the driver included. */
   seats: number;
   /** What a Midnight Ride in it pays, against a plain sedan. Bigger and fancier cars earn more. */
@@ -25,6 +27,7 @@ export interface VehicleInfo {
 export const VEHICLES: readonly VehicleInfo[] = [
   { id: 'camry', name: 'Toyota Camry', kind: 'car', price: 0, seats: 5, fare: 1, note: 'Your first car' },
   { id: 'bicycle', name: 'Bicycle', kind: 'bicycle', price: 0, seats: 1, fare: 0, note: 'For the beach path' },
+  { id: 'supra', name: 'Toyota Supra', kind: 'supercar', price: 0, from: 'Sock', seats: 2, fare: 1, note: 'Sock’s old car' },
   { id: 'motorcycle', name: 'Ducati SuperSport', kind: 'motorcycle', price: 4500, seats: 2, fare: 0.9, note: 'Quick, and room for one more' },
   { id: 'chevyvan', name: 'Chevy van', kind: 'van', price: 15000, seats: 8, fare: 1.3, note: 'Room for the whole team' },
   { id: 'cruiser', name: 'Police cruiser', kind: 'car', price: 16000, seats: 5, fare: 1.1, note: 'Siren included' },
@@ -41,4 +44,4 @@ const BY_ID = new Map<string, VehicleInfo>(VEHICLES.map((v) => [v.id, v]));
 export const vehicleInfo = (id: string): VehicleInfo | undefined => BY_ID.get(id);
 
 /** What everybody owns from the start, the first car first. */
-export const STARTERS: readonly CarModelId[] = VEHICLES.filter((v) => v.price === 0).map((v) => v.id);
+export const STARTERS: readonly CarModelId[] = VEHICLES.filter((v) => v.price === 0 && !v.from).map((v) => v.id);
