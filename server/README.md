@@ -1,22 +1,26 @@
-# The game's server
+# Where the game is online, and its server
 
-02151 itself is only files on GitHub. Two things need a small server of their own:
+**[revere-street-drive.ergi-ismahili.workers.dev](https://revere-street-drive.ergi-ismahili.workers.dev)** is the game, at Cloudflare. Everything
+runs there, for free:
 
+- **The game itself** is only files: the built game, which anybody can open.
 - **Players with a name and a PIN.** Their money, vehicles, wins and place are kept, and they can go on from any phone or computer.
 - **Rooms.** Friends meet there and drive around together.
 
-It runs at Cloudflare and costs nothing: [revere-street-drive.ergi-ismahili.workers.dev](https://revere-street-drive.ergi-ismahili.workers.dev)
-says **The server works**, and which version it is.
+The last two need a small server. [/server](https://revere-street-drive.ergi-ismahili.workers.dev/server) says that it works, and which version it is.
 
 ## How it is set up
 
 In the Cloudflare account of the game's owner is a Worker called `revere-street-drive`, which is connected to this
-repository. [`wrangler.jsonc`](../wrangler.jsonc) at the top says what it runs. **Every push to `main` brings it up to date
-by itself**, in about a minute. Its address stays the same, and so do the players and the rooms.
+repository. [`wrangler.jsonc`](../wrangler.jsonc) at the top says what it runs. **Every push to `main` builds the game and puts it
+online with its server**, in about two minutes. The address stays the same, and so do the players and the rooms.
 
-GitHub shows how that went next to each commit, as **Workers Builds**. If it fails, the server from before goes on. In
+GitHub shows how that went next to each commit, as **Workers Builds**. If it fails, the version from before stays online. In
 [Cloudflare](https://dash.cloudflare.com), under **Workers & Pages**, **revere-street-drive**, **Deployments**, is what
 happened, and **Retry build**.
+
+The free plan has 3,000 minutes of building a month, one build at a time. That is plenty for `main`, but not for every push to every
+branch, so builds for branches other than `main` should be off.
 
 ### To set it up again
 
@@ -25,14 +29,15 @@ For instance in another account. It takes five minutes, and no credit card:
 1. Make an account at [dash.cloudflare.com](https://dash.cloudflare.com).
 2. Open **Workers & Pages**, press **Create**, connect GitHub, and pick the repository `revere-street-drive`. Leave the name and
    everything else as they are. With another name, change it in `wrangler.jsonc` too.
-3. When it is done, open the address it shows. It has to say **The server works**.
+3. When it is done, open the address it shows. The game has to start, and `/server` has to say **The server works**.
 4. Put the address into `ROOM_SERVER` in [`src/net/server.ts`](../src/net/server.ts). While nothing is there, the game keeps players
    only on their own device, says that playing together is coming soon, and everything else works as always.
 
 ## What it costs
 
 Nothing, and it cannot turn into a bill: there is no card, and when a day's free use is used up, Cloudflare simply
-stops answering until the next day begins, at 7 in the evening in Revere (8 in summer). Until then the Friends app says
+stops answering until the next day begins, at 7 in the evening in Revere (8 in summer). The files of the game are not
+counted, so it can always be opened. Until then the Friends app says
 that rooms cannot be reached, and what players earn stays on their device and goes along later. Driving alone, rides, the
 Garage and the courts against the bot all go on as usual.
 
@@ -56,8 +61,8 @@ locked, there are none, and the server sleeps.
 
 ## Switch it off
 
-In Cloudflare, open **Workers & Pages**, **revere-street-drive**, **Settings**, and delete it at the bottom. **This erases every
-player that is kept there.** Then empty `ROOM_SERVER` in `src/net/server.ts`, so that the game stops asking for PINs and the Friends
+In Cloudflare, open **Workers & Pages**, **revere-street-drive**, **Settings**, and delete it at the bottom. **This takes the game
+offline and erases every player that is kept there.** Then empty `ROOM_SERVER` in `src/net/server.ts`, so that the game stops asking for PINs and the Friends
 app goes back to "coming soon".
 
 ## What it knows about people
@@ -105,13 +110,13 @@ Good enough for a game, and for nothing else:
 - **After changing what the server does:** run `npm run build:rooms` and commit `cloudflare/worker.js`. `npm run verify:rooms`
   fails until that is done. Once the change is on `main`, it runs within a minute or two.
 - **To try the real one:** put [server] into the commit message, and GitHub plays the built game on two phones against it, in
-  Chrome and in Safari's engine (`scripts/try-server.py`).
+  Chrome and in Safari's engine (`scripts/try-server.py`). With [live] it plays the game that is online.
 - **When old and new versions can no longer play together:** raise `PROTOCOL` in `src/net/protocol.ts`. Players with an old game
   are then asked to load the new one, and players with a new game are told to wait until the server is new too.
 - **What is asked about players has no version:** a new game must get along with an old server, and the other way around. Only add to it.
 - **Another kind of object** needs another entry under `migrations` in `wrangler.jsonc`. Never change one that has been
   on `main`: Cloudflare runs each only once, and players are kept in what the last ones made.
-- **Which version runs:** the server's address shows it. It has to match the first line of `cloudflare/worker.js`.
+- **Which version runs:** `/server` shows it. It has to match the first line of `cloudflare/worker.js`.
 
 ### How it stays free
 

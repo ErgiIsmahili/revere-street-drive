@@ -98,7 +98,7 @@ const level = (p: Site, a: number): number => p.ends[0] + ((p.ends[1] - p.ends[0
 /** The floor: level toward the ocean, following the ground toward the street. */
 const floorAt = (p: Site, a: number, n: number): number => Math.max(level(p, a), n < -p.hw ? getTerrainHeight(...spot(p, a, n)) + RAISE : 0);
 /** How far the floor reaches toward the street, where it meets the sidewalk. */
-const REACH = 6.2;
+const REACH = 5;
 /** The bay in the middle of each pavilion, which stands out toward the ocean. */
 const BAY = { half: 5, out: 0.95 };
 

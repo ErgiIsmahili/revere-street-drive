@@ -11,8 +11,9 @@ import { welcome } from './visits';
 export { Player };
 
 /**
- * The game's server on Cloudflare's free plan. Players who keep their game here are in player.ts. Each room is an
- * object of its own that runs the same room as everywhere else (src/net/hub.ts).
+ * The game's server on Cloudflare's free plan. The game itself is only files, which Cloudflare hands out without asking
+ * here (wrangler.jsonc). Players who keep their game here are in player.ts. Each room is an object of its own that runs the
+ * same room as everywhere else (src/net/hub.ts).
  *
  * The plan counts messages, and the time an object has to stay in memory. While nothing but messages wakes it, an
  * object only counts for the moment it takes to pass each one on, and is forgotten after ten seconds of
@@ -24,19 +25,22 @@ interface Env extends Players {
   ROOMS: DurableObjectNamespace<Room>;
 }
 
-/** Only the game's own pages may use this server, and those of somebody working on the game. */
+/**
+ * Only the game's own page may use this server, which has the same address. So may the page at GitHub, where the game was
+ * before, and those of somebody working on it.
+ */
 const PAGES = [/^https:\/\/ergiismahili\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 const ROOM = new RegExp(`^/room/([${CODE_LETTERS}]{${CODE_LENGTH}})$`);
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const { pathname, host } = new URL(request.url);
-    if (pathname === '/') return frontPage(host);
+    const { pathname, host, origin } = new URL(request.url);
+    if (pathname === '/server') return frontPage(host);
     const code = ROOM.exec(pathname)?.[1];
     if (!code && pathname !== '/player') return new Response('There is nothing here.', { status: 404 });
     if (code && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Only for the game.', { status: 426 });
     const page = request.headers.get('Origin') ?? '';
-    if (!PAGES.some((known) => known.test(page))) return new Response('Only for the game.', { status: 403 });
+    if (page !== origin && !PAGES.some((known) => known.test(page))) return new Response('Only for the game.', { status: 403 });
     const address = request.headers.get('CF-Connecting-IP') ?? '';
     if (!code) return answerGame(request, page, address, env);
     if (!welcome(address, makes(request) ? 'newRoom' : 'room', now())) return new Response('Too often. Wait a few minutes.', { status: 429 });
