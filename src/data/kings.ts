@@ -65,7 +65,7 @@ const JASON: Hooper = {
   name: 'Jason',
   looks: [{ person: 'ped_m5' }, { person: 'ped_m5', shirt: '#2b4a78' }],
   plays: 'Takes the craziest shots in Revere',
-  style: { threes: 0.35, midrange: 0.2, drives: -0.4, outside: 0.6, trigger: 0.75, wild: 0.85 },
+  style: { threes: 0.75, midrange: 0.6, drives: -0.4, outside: 0.6, trigger: 0.75, wild: 0.85 },
   level: -0.1,
 };
 
