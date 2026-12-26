@@ -57,6 +57,8 @@ jobs:
         run: npm run verify:rides
       - name: Money and the Garage
         run: npm run verify:money
+      - name: The courts themselves
+        run: npm run verify:courts
       - name: Games at the courts
         run: npm run verify:park
       - name: Saves and moving them

@@ -96,6 +96,8 @@ export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
     surfaceColor: '#355c7d',
     keyColor: '#9b3c32',
     apronColor: '#4a525a',
+    // Right behind the other side is the street
+    benches: -1,
   },
   {
     id: 'gibson-park',
@@ -259,37 +261,35 @@ export function tennisLights(c: TennisCourtDef): Pt[] {
   return [-length * 0.36, 0, length * 0.36].map((along) => [along, across]);
 }
 
-/**
- * Everything solid at the courts, as lines from post to post: the tall fences that stop the ball behind the baselines,
- * hoops, light poles, benches and tennis nets. They are drawn with the courts, and are not on the map: whoever looks for a
- * way past a court has to know about them.
- */
-export function courtSolids(): [Pt, Pt][] {
+/** Everything solid at a court, as lines from end to end: see `courtSolids`. */
+export function solidsOf(c: BasketballCourtDef | TennisCourtDef): [Pt, Pt][] {
+  const [cos, sin] = [Math.cos(c.angle), Math.sin(c.angle)];
+  const at = ([along, across]: Pt): Pt => [c.x + along * cos - across * sin, c.z + along * sin + across * cos];
+  const [length, width] = slabOf(c);
+  const behind = (out: number, half: number): [Pt, Pt][] => [-out, out].map((end) => [[end, -half], [end, half]]);
   const lines: [Pt, Pt][] = [];
-  const line = ({ x, z, angle }: BasketballCourtDef | TennisCourtDef, ...ends: [Pt, Pt]): void => {
-    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-    lines.push(ends.map(([along, across]) => [x + along * cos - across * sin, z + along * sin + across * cos]) as [Pt, Pt]);
-  };
-  const behind = (c: BasketballCourtDef | TennisCourtDef, out: number, half: number): void => {
-    for (const end of [-out, out]) line(c, [end, -half], [end, half]);
-  };
-  for (const c of REVERE_BASKETBALL_COURTS) {
-    const [length, width] = slabOf(c);
-    behind(c, length / 2 + 0.35, width * 0.44);
+  if ('keyColor' in c) {
     const { hoops, benches, lights } = courtFurniture(c);
-    for (const [u, v] of hoops) line(c, [u, v - 0.12], [u, v + 0.12]);
-    for (const [u, v] of benches) line(c, [u - 0.95, v], [u + 0.95, v]);
-    for (const [u, v] of lights) line(c, [u - 0.08, v], [u + 0.08, v]);
+    lines.push(...behind(length / 2 + 0.35, width * 0.44));
+    for (const [u, v] of hoops) lines.push([[u, v - 0.12], [u, v + 0.12]]);
+    for (const [u, v] of benches) lines.push([[u - 0.95, v], [u + 0.95, v]]);
+    for (const [u, v] of lights) lines.push([[u - 0.08, v], [u + 0.08, v]]);
+  } else {
+    lines.push([[0, -(c.width + 0.6) / 2], [0, (c.width + 0.6) / 2]]);
+    if (isLitTennis(c)) {
+      lines.push(...behind(length / 2 - 0.15, width / 2 - 0.2));
+      for (const [u, v] of tennisLights(c)) lines.push([[u - 0.08, v], [u + 0.08, v]]);
+    }
   }
-  for (const c of REVERE_TENNIS_COURTS) {
-    line(c, [0, -(c.width + 0.6) / 2], [0, (c.width + 0.6) / 2]);
-    if (!isLitTennis(c)) continue;
-    const [length, width] = slabOf(c);
-    behind(c, length / 2 - 0.15, width / 2 - 0.2);
-    for (const [u, v] of tennisLights(c)) line(c, [u - 0.08, v], [u + 0.08, v]);
-  }
-  return lines;
+  return lines.map(([a, b]) => [at(a), at(b)]);
 }
+
+/**
+ * Everything solid at the courts: the tall fences that stop the ball behind the baselines, hoops, light poles, benches and
+ * tennis nets. They are drawn with the courts, and are not on the map: whoever looks for a way past a court has to know
+ * about them.
+ */
+export const courtSolids = (): [Pt, Pt][] => [...REVERE_BASKETBALL_COURTS, ...REVERE_TENNIS_COURTS].flatMap(solidsOf);
 
 /**
  * Returns true if (x, z) is on or immediately bordering any of Revere's 12 playable basketball courts
