@@ -1,5 +1,5 @@
 /**
- * Just enough of Cloudflare to run the room server in Node, for server/local.mjs and `npm run verify:rooms`. Where the
+ * Just enough of Cloudflare to run the server in Node, for server/local.mjs, `npm run verify:rooms` and `npm run verify:accounts`. Where the
  * documentation of Durable Objects is strict, so is this: an object that hears nothing for ten seconds and has no
  * timer running is forgotten, sending to a closed connection throws, and whatever is not in the storage or attached
  * to a connection is gone.
@@ -89,7 +89,7 @@ class VisitorSocket {
   }
 }
 
-/** One object, whether it is in memory or not. */
+/** One object of the class `Kind`, whether it is in memory or not. */
 class Host {
   storage = new Map();
   sockets = new Set();
@@ -104,9 +104,10 @@ class Host {
   /** How often it had to start from what it had written down. */
   woken = 0;
 
-  constructor(cloud, name) {
+  constructor(cloud, name, Kind) {
     this.cloud = cloud;
     this.name = name;
+    this.Kind = Kind;
   }
 
   get awake() {
@@ -176,14 +177,18 @@ class Host {
     this.#ready = null;
     const ctx = {
       storage: this.#storage(),
-      blockConcurrencyWhile: (work) => (this.#ready = this.run(work)),
+      blockConcurrencyWhile: (work) => {
+        const done = this.run(work);
+        this.#ready ??= done;
+        return done;
+      },
       acceptWebSocket: (socket) => {
         socket.host = this;
         this.sockets.add(socket);
       },
       getWebSockets: () => [...this.sockets],
     };
-    this.#object = new cloud.Room(ctx, cloud.env);
+    this.#object = new this.Kind(ctx, cloud.env);
   }
 
   #storage() {
@@ -197,6 +202,7 @@ class Host {
     return {
       get: async (key) => (used.rowsRead++, structuredClone(storage.get(key))),
       put: async (key, value) => {
+        if (cloud.usedUp) throw new Error('Exceeded allowed rows written in Durable Objects free tier.');
         used.rowsWritten++;
         storage.set(key, structuredClone(value));
       },
@@ -222,10 +228,13 @@ class Host {
 }
 
 export class Cloudflare {
-  /** Every room that was asked for, by its code. */
+  /** Every room that was asked for, by its code, and every player, by what their name comes down to. */
   rooms = new Map();
+  players = new Map();
   /** What the free plan would count. `busy` is the seconds an object was kept in memory by a timer. */
   used = { requests: 0, messages: 0, rowsRead: 0, rowsWritten: 0, timers: 0, busy: 0 };
+  /** The day's free writes are over. */
+  usedUp = false;
   /** Whatever the code threw. */
   errors = [];
   current = null;
@@ -251,7 +260,7 @@ export class Cloudflare {
     };
     const module = { exports: {} };
     const context = vm.createContext({
-      ...{ module, exports: module.exports, URL, console, Response: Answer, WebSocketPair: pair },
+      ...{ module, exports: module.exports, URL, console, Response: Answer, WebSocketPair: pair, crypto, TextEncoder },
       require: () => ({ DurableObject }),
       setTimeout: (work, ms) => this.current.startTimer(work, ms),
       clearTimeout: (id) => this.current.stopTimer(id),
@@ -260,23 +269,30 @@ export class Cloudflare {
     vm.runInContext('Date.now = now', context);
     vm.runInContext(transformSync(code, { format: 'cjs' }).code, context);
     this.worker = module.exports.default;
-    this.Room = module.exports.Room;
-    this.env = {
-      ROOMS: {
-        idFromName: (name) => ({ name }),
-        get: ({ name }) => ({ fetch: (request) => (this.used.requests++, this.room(name).deliver((room) => room.fetch(request))) }),
-      },
-    };
+    const { Room, Player } = module.exports;
+    // Whatever is called on one of these is called on the object
+    const objects = (find) => ({
+      idFromName: (name) => ({ name }),
+      get: ({ name }) => new Proxy({}, { get: (_, method) => (...args) => this.#call(find(name), method, args) }),
+    });
+    const host = (hosts, name, Kind) => (hosts.has(name) || hosts.set(name, new Host(this, name, Kind)), hosts.get(name));
+    this.room = (name) => host(this.rooms, name, Room);
+    this.env = { ROOMS: objects(this.room), PLAYERS: objects((name) => host(this.players, name, Player)) };
   }
 
-  room(name) {
-    if (!this.rooms.has(name)) this.rooms.set(name, new Host(this, name));
-    return this.rooms.get(name);
+  /** Calls a method of an object. Whoever calls hears when it fails, as they would at Cloudflare. */
+  async #call(host, method, args) {
+    this.used.requests++;
+    let failed = null;
+    const result = await host.deliver((object) => Promise.resolve(object[method](...args)).catch((error) => ((failed = error), Promise.reject(error))));
+    if (failed) throw failed;
+    return result;
   }
 
-  /** Somebody opens an address. Resolves to `status`, `headers` and `body`, and for a connection to `socket`. */
-  async fetch(url, headers) {
-    const { status, headers: sent, body, webSocket } = await this.worker.fetch({ url, headers: new Headers(headers) }, this.env);
+  /** Somebody opens an address, or sends something there. Resolves to `status`, `headers` and `body`, and for a connection to `socket`. */
+  async fetch(url, headers, sentBody) {
+    const request = { url, headers: new Headers(headers), method: sentBody === undefined ? 'GET' : 'POST', text: async () => sentBody ?? '' };
+    const { status, headers: sent, body, webSocket } = await this.worker.fetch(request, this.env);
     return { status, headers: sent, body, socket: webSocket };
   }
 }
