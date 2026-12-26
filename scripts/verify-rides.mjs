@@ -328,7 +328,7 @@ const cellAt = (x, z) => `${Math.floor(x / 64)},${Math.floor(z / 64)}`;
         const kind = second <= 1 ? 'red' : r.t === 2 && big < 2 ? 'sign' : null;
         if (l < 14 || !kind) continue;
         const [ux, uz] = [(x - before[0]) / l, (z - before[1]) / l];
-        const lane = r.ow ? 0 : G.guideLane(r);
+        const lane = r.ow ? 0 : G.guideLane(r, d);
         const line = { x: x - ux * 11 - uz * lane, z: z - uz * 11 + ux * lane, ux, uz, kind, phase: Math.abs(ux) > Math.abs(uz) ? 0 : 8.2 };
         const key = cellAt(line.x, line.z);
         (lineCells.get(key) ?? lineCells.set(key, []).get(key)).push(line);

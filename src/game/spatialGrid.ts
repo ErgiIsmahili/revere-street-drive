@@ -455,7 +455,8 @@ export class RoadClearanceGrid {
     return this.minOtherRoadClearance(x, z, -1);
   }
 
-  public minOtherRoadClearance(x: number, z: number, excludeRoadIdx: number): number {
+  /** `skip` leaves out more streets than the one. */
+  public minOtherRoadClearance(x: number, z: number, excludeRoadIdx: number, skip?: (roadIdx: number) => boolean): number {
     const cx = Math.floor(x / this.cellSize);
     const cz = Math.floor(z / this.cellSize);
     const stamp = ++this.stamp;
@@ -471,7 +472,7 @@ export class RoadClearanceGrid {
         const s = list[i];
         if (s.stamp === stamp) continue;
         s.stamp = stamp;
-        if (s.roadIdx === excludeRoadIdx || (level !== null && (s.over && isUpperRoad(REVERE_CITY.roads[s.roadIdx], x, z)) !== level)) continue;
+        if (s.roadIdx === excludeRoadIdx || skip?.(s.roadIdx) || (level !== null && (s.over && isUpperRoad(REVERE_CITY.roads[s.roadIdx], x, z)) !== level)) continue;
         const ex = s.bx - s.ax;
         const ez = s.bz - s.az;
         const l2 = ex * ex + ez * ez;
