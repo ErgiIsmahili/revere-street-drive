@@ -1,11 +1,13 @@
-import { KINGS, kingName, type Hooper, type King } from '../data/kings';
+import { KINGS, kingName, type Hooper, type King, type Text } from '../data/kings';
 import { VEHICLES, vehicleInfo } from '../data/vehicles';
 import type { CourtKey } from '../net/matches';
 import type { LookChoice } from '../net/protocol';
 import type { Feature, GameContext } from './context';
 import { dollars, h, icon } from './dom';
 import { characterOf, portraitOf } from './looks';
+import type { Messages, Sender, Thread } from './messages';
 import { NextUp, faceOf, type NextRow } from './nextUp';
+import { OnTheWay } from './onTheWay';
 import type { ParkFeature, StoryRow } from './park';
 import type { Challenger } from './parkWords';
 import { loadPerson } from './people';
@@ -24,6 +26,14 @@ export function lookOf({ looks: [usual, other] }: Hooper, mine: LookChoice): Loo
 
 export function courtOf({ court }: King, courts: readonly { id: string }[]): CourtKey {
   return `basketball-${courts.findIndex((c) => c.id === court)}`;
+}
+
+/** Sock has everybody's number. */
+const SOCK = KINGS.find((king) => king.name === 'Sock')!;
+
+/** Whose name and picture a message comes with. */
+function senderOf(king: King, { from = king }: Text, mine: LookChoice): Sender {
+  return { name: from.name, face: portraitOf(lookOf(from, mine)) };
 }
 
 /** As the park and the engine need them. */
@@ -54,11 +64,11 @@ export function challengerFor(king: King, court: CourtKey, mine: LookChoice, pay
  * Nobody has to go there, and there is nothing to skip. In the Park app are all of them, with the way there, and those
  * who have been beaten can be played again, just for fun.
  */
-export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutorial): Feature {
+export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutorial, messages: Messages): Feature {
   const { profile, world } = ctx;
   const next = new NextUp(ctx);
   /** Whoever waits at a court right now. */
-  let out: { index: number; again: boolean; challenger: Challenger } | null = null;
+  let out: { index: number; again: boolean; challenger: Challenger; way: OnTheWay } | null = null;
   /** Somebody who was beaten before and is to be played again, until that game is over. */
   let again: number | null = null;
   let faced = 0;
@@ -88,7 +98,7 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
       skip: () => {},
     };
     faced = lost = 0;
-    out = { index, again: forFun, challenger };
+    out = { index, again: forFun, challenger, way: new OnTheWay(forFun ? 1 : king.texts.length) };
     park.challenge(challenger);
     void loadPerson(characterOf(challenger.who.look).person);
   };
@@ -96,6 +106,31 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
     out = null;
     again = null;
     park.challenge(null);
+  };
+
+  /** Everything that those who have been beaten wrote on the way to them. */
+  messages.before = () => {
+    const threads: Thread[] = [];
+    for (const king of KINGS.slice(0, profile.me.kings)) {
+      const all = king.text ? [{ from: SOCK, says: king.text }, ...king.texts] : king.texts;
+      for (const text of all) threads.push({ ...senderOf(king, text, profile.me.look), says: [text.says] });
+    }
+    return threads;
+  };
+
+  /** Whoever waits writes to the player, as long as that is where they are going. */
+  const write = (dt: number, { index, again: forFun, way }: NonNullable<typeof out>) => {
+    const king = KINGS[index];
+    const { x, z } = ctx.focus();
+    const { stop } = king;
+    const place = ctx.gps.place();
+    const going = place !== null && Math.hypot(place.x - stop.x, place.z - stop.z) < 5;
+    // On the way to somewhere else, or to somebody's door
+    if (place && !going) return;
+    const due = way.next(dt, Math.hypot(x - stop.x, z - stop.z), going);
+    if (due === null) return;
+    const text = forFun ? { says: king.back } : king.texts[due];
+    messages.send(senderOf(king, text, profile.me.look), text.says);
   };
 
   /** The way to one of them, who waits there from now on. */
@@ -142,6 +177,7 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
     const wanted = again ?? (kings < KINGS.length ? kings : null);
     if (wanted === null) out && putAway();
     else if (out?.index !== wanted) put(wanted, again !== null);
+    if (out && park.stage === 'away' && !ctx.racing()) write(dt, out);
     if (!out || park.stage !== 'facing' || lost > 0) return;
     const { hello } = KINGS[out.index];
     out.challenger.says = hello[Math.min(Math.floor((faced += dt) / FACE_TO_FACE), hello.length - 1)];

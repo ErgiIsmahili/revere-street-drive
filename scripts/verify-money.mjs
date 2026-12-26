@@ -24,7 +24,7 @@ buildSync({
       export * from './src/data/vehicles'; export { KINGS, kingName } from './src/data/kings'; export { MONEY } from './src/data/money'; export { PAINTS } from './src/data/paints';
       export * from './src/game/profile'; export * from './src/game/shopRules'; export { CAR_BODIES } from './src/game/carModels';
       export { CAR_SPECS, DEFAULT_CAR, takesPaint } from './src/game/carController'; export { GARAGE_FILES } from './src/game/garageCars';
-      export { COMMANDS, runCommand } from './src/game/testCommands';`,
+      export { COMMANDS, runCommand } from './src/game/testCommands'; export { OnTheWay } from './src/game/onTheWay';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -438,6 +438,39 @@ check('test commands: money', () => {
     assert.equal(t.type(typed).ok, false, typed);
     assert.equal(JSON.stringify(t.profile.me), was, typed);
   }
+});
+
+check('whoever waits at a court writes while the player is on the way there', () => {
+  for (const { name, texts, back } of KINGS) {
+    assert.equal(texts.length, 3, name);
+    for (const says of [...texts.map((t) => t.says), back]) assert.ok(says.length <= 62, `too long to read while driving: ${says}`);
+  }
+  const all = KINGS.flatMap((k) => [...k.texts.map((t) => t.says), k.back]);
+  assert.equal(new Set(all).size, all.length, 'nobody says the same twice');
+
+  /** Drives from one distance to another, and says when messages came: [number, seconds, meters to go]. */
+  const drive = (from, to, speed, going, way = new G.OnTheWay(3)) => {
+    const came = [];
+    for (let t = 0, far = from; far > to; t += 0.05, far -= speed * 0.05) {
+      const n = way.next(0.05, far, going);
+      if (n !== null) came.push([n, t, far]);
+    }
+    return came;
+  };
+  for (const speed of [12, 20, 40]) {
+    const came = drive(3200, 20, speed, true);
+    assert.deepEqual(came.map(([n]) => n), [0, 1, 2], `at ${speed} m/s`);
+    assert.ok(came[0][1] < 8 && came.every(([, t], i) => i === 0 || t - came[i - 1][1] >= 11 - 0.1) && came[2][2] > 90, String(came));
+  }
+  assert.ok(drive(400, 20, 13, true).length >= 2, 'a short way has fewer');
+  assert.equal(drive(60, 0, 5, true).length, 0, 'none once they are there');
+  assert.equal(drive(4000, 1100, 20, false).length, 0, 'none for somebody who just drives around');
+  assert.ok(drive(3000, 20, 14, false).length >= 2, 'also without the GPS, once it is clear where they are going');
+  // Somewhere else first, then there
+  const way = new G.OnTheWay(3);
+  drive(5000, 900, 20, false, way);
+  const came = drive(900, 20, 14, true, way);
+  assert.ok(came.length === 3 && came[1][2] < 650, String(came));
 });
 
 check('test commands: vehicles, rides and resets', () => {

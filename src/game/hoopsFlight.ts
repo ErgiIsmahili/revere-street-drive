@@ -207,6 +207,20 @@ export function lob(from: V3, to: V3, apex: number): V3 {
   return [(to[0] - from[0]) / time, (to[1] - from[1]) / time, up];
 }
 
+/** From here on it gets harder with every step away from the rim, and behind the line much more so (m). */
+const FAR_M = 4.5;
+const LINE_M = 7.2;
+
+/** Half of the green on the meter for an open shot from this far. Behind the line it takes really good timing. */
+export function greenFor(dist: number, deep: boolean, layup: boolean): number {
+  if (layup) return 0.16;
+  if (deep) return 0.034 * Math.max(0.35, 1 - 0.2 * Math.max(0, dist - LINE_M - 0.3));
+  return 0.118 - 0.036 * Math.min(1, Math.max(0, (dist - FAR_M) / (LINE_M - FAR_M)));
+}
+
+/** Chance that an open shot drops that was let go a little early or late. */
+export const luckFor = (deep: boolean, layup: boolean): number => (layup ? 0.5 : deep ? 0.12 : 0.38);
+
 export type Timing = 'green' | 'early' | 'late' | 'miss';
 
 export function timingOf(err: number, green: number): Timing {

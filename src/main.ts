@@ -63,6 +63,7 @@ import { mountShop } from './game/shop';
 import { mountMidnightRide } from './game/midnightRide';
 import { mountPark } from './game/park';
 import { mountKings } from './game/kings';
+import { Messages } from './game/messages';
 import { mountTutorial } from './game/tutorial';
 import { mountRoom } from './net/room';
 import type { RoomSky } from './net/sky';
@@ -1274,8 +1275,9 @@ async function bootstrap(): Promise<void> {
   const rides = mountMidnightRide(ctx);
   const shop = mountShop(ctx);
   const park = mountPark(ctx);
-  const tutorial = mountTutorial(ctx, park);
-  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial), mountFriends(ctx)];
+  const messages = new Messages(ctx);
+  const tutorial = mountTutorial(ctx, park, messages);
+  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial, messages), messages, mountFriends(ctx)];
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
 

@@ -7,6 +7,7 @@ import { setText } from './frameSavers';
 import type { GpsPlace } from './gpsGuide';
 import { challengerFor, courtOf, showNext, wishes } from './kings';
 import { characterOf, portraitOf } from './looks';
+import type { Messages, Sender } from './messages';
 import { NextUp } from './nextUp';
 import { loadPerson } from './people';
 import type { ParkFeature } from './park';
@@ -31,10 +32,10 @@ const LINE = 7;
 
 /** Jason, the first of the story. */
 const JASON = KINGS[0];
-/** A message from him, out of nowhere. It is why the player drives to Hill Park at all. */
-const DARE = 'Nice ride. Can you play, or do you just park?';
-/** On the way there, with this many meters to go. */
-const TEXT = { left: 1300, says: 'You coming, or did you stop for a roast beef?' };
+/** A message from him, out of nowhere. It is why the player drives to Hill Park at all. The others come on the way there. */
+const [DARE, ...TEXTS] = JASON.texts;
+/** With this many meters to go. */
+const TEXTS_AT = [1300, 420];
 
 /** Buttons that a line can be about, as classes of the page. */
 type Button = 'gas' | 'turn' | 'boost' | 'brake' | 'walk';
@@ -60,7 +61,7 @@ export interface Tutorial extends Feature {
  * while playing him one on one. He has to be beaten, and gets easier to beat. Can be skipped at any time, and played
  * again from the Park app. Where the player is says what comes next, so that it goes on wherever they come back.
  */
-export function mountTutorial(ctx: GameContext, park: ParkFeature): Tutorial {
+export function mountTutorial(ctx: GameContext, park: ParkFeature, messages: Messages): Tutorial {
   const { profile, gps, car, hud } = ctx;
   const { stop } = JASON;
   const court = courtOf(JASON, ctx.world.basketballCourts);
@@ -97,26 +98,31 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Tutorial {
   /** Lines that are only worth saying once, and how long the one on screen still stays (s). */
   let news: Line[] = [];
   let newsLeft = 0;
-  let texted = false;
+  let texted = 0;
+  let jason: Sender | null = null;
   let button: Button | undefined;
   const next = new NextUp(ctx);
 
   const start = () => {
     first = profile.me.kings === 0;
-    const jason = challengerFor(JASON, court, profile.me.look, first);
-    const { look } = jason.who;
+    const challenger = challengerFor(JASON, court, profile.me.look, first);
+    const { look } = challenger.who;
     void loadPerson(characterOf(look).person);
     face.style.backgroundImage = `url("${portraitOf(look)}")`;
+    jason = { name: JASON.name, face: portraitOf(look) };
     ctx.audio.playPing();
+    // The card says it already
+    messages.send(jason, DARE.says, true);
     taunted = faced = 0;
     driven = lost = turned = 0;
     going = null;
-    boosted = texted = turning = false;
+    boosted = turning = false;
+    texted = 0;
     news = [];
     newsLeft = LINE;
     next.close();
     rival = {
-      ...jason,
+      ...challenger,
       played: (won) => {
         if (!won) {
           rival!.says = JASON.won[Math.min(lost++, JASON.won.length - 1)];
@@ -172,7 +178,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Tutorial {
   const line = (dt: number): Line | null => {
     const { on, x, z } = ctx.focus();
     const far = Math.hypot(x - at.x, z - at.z);
-    if ((taunted += dt) < TAUNT) return said(DARE);
+    if ((taunted += dt) < TAUNT) return said(DARE.says);
     if (on === 'foot' && far < IN_SIGHT && going) stopGuiding();
     if (on === 'foot') return far < IN_SIGHT ? { text: far > 28 ? `${rival!.name} is on the court. ${say.walk}` : `${rival!.name} is right there. Step on the light to play him.` } : { text: say.back };
     if (on !== 'car') return null;
@@ -189,11 +195,7 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Tutorial {
     if (turning && !corner) turned++;
     turning = corner;
     if (corner) return { text: say.turn, button: 'turn' };
-    if (!texted && left < TEXT.left) {
-      texted = true;
-      ctx.audio.playPing();
-      news.push(said(TEXT.says));
-    }
+    if (left < TEXTS_AT[texted] && !messages.showing) messages.send(jason!, TEXTS[texted++].says);
     if (!boosted && !autopilot && toTurn > STRAIGHT && car.speed > CRUISING && turned > 0) {
       boosted = true;
       news.push({ text: say.boost, button: 'boost' });
@@ -237,7 +239,9 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature): Tutorial {
     // He keeps at it until the first game
     if (park.stage === 'facing' && lost === 0) rival.says = JASON.hello[Math.min(Math.floor((faced += dt) / FACE_TO_FACE), JASON.hello.length - 1)];
     // On the light his own card says everything
-    show(park.stage !== 'away' || ctx.racing() ? null : line(dt));
+    const now = park.stage !== 'away' || ctx.racing() ? null : line(dt);
+    // One thing at a time, unless it is about a button
+    show(messages.showing && !now?.button ? null : now);
   };
 
   return {

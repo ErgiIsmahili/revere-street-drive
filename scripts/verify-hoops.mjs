@@ -7,7 +7,7 @@
  */
 import { ANYTHING, ATTACKS, DEFENSES, Eye, G, Line, NEW, PRACTICED, court, dice, frame, playerOn, somebody } from './hoops-players.mjs';
 
-const { BallFlight, HalfCourt, HoopsMatch, TOUCH, aimShot, botSkill, canTake, edgeOf, flightAt, foresee, readEvent, readRebound, takeOffAt, timingOfJump } = G;
+const { BallFlight, HalfCourt, HoopsMatch, TOUCH, aimShot, botSkill, canTake, edgeOf, flightAt, foresee, greenFor, luckFor, readEvent, readRebound, takeOffAt, timingOfJump } = G;
 const asked = (name, usual) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? usual);
 const MORE = asked('more', 1);
 const SEED = asked('seed', 1);
@@ -73,6 +73,27 @@ const half = new HalfCourt({ x: 3, z: 5 }, 0.6, 0.8, 27.4, 15.3);
 }
 
 // ---------------------------------------------------------------------------------------------------------- rebounds
+console.log('Open shots, from close and from deep');
+{
+  const r = dice(5);
+  /** How many open shots drop for somebody whose timing is this far off, in percent. */
+  const drops = ({ timing }, dist) => {
+    const deep = dist > 7.2;
+    const green = greenFor(dist, deep, false);
+    let sum = 0;
+    for (let i = 0; i < 40_000; i++) {
+      const off = Math.abs(Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r()) * timing * 1.08);
+      sum += off <= green ? 1 : luckFor(deep, false) * (off > green * 2.15 ? 0.12 : 1);
+    }
+    return Math.round(sum / 400);
+  };
+  const [near, far] = [NEW, PRACTICED].map((who) => [4, 6.5, 7.5, 9, 11].map((dist) => drops(who, dist)));
+  const says = (list) => list.map((n) => `${n}%`).join(' ');
+  check([near, far].every((list) => list.every((n, i) => i === 0 || n < list[i - 1])), 'every step back makes it harder', `somebody new ${says(near)}, practiced ${says(far)}`);
+  check(near[2] > 20 && near[2] < 40 && far[2] > 50 && far[2] < 75, 'from behind the line only good timing drops', `${near[2]}% and ${far[2]}%`);
+  check(near[4] < 20 && far[4] < 45, 'and from far behind it hardly anything does', `${near[4]}% and ${far[4]}%`);
+}
+
 console.log('Rebounds');
 {
   const r = dice(23);
@@ -630,7 +651,7 @@ console.log('Against the bot');
   const played = [...first.played, ...best.played];
   check(played.every((g) => g.won !== null && g.free), 'every game ends, and then the player is free again', `${played.length} games`);
   check(played.every((g) => g.won === g.told[0] >= TARGET && g.won !== g.told[1] >= TARGET), 'whoever gets to 11 first has won');
-  // Over many games it is 57% and 50%
+  // Over many games it is about 49% and 36%
   check(first.share > 0.3 && first.share < 0.8, 'somebody new wins about every other of their first games', first.says);
   check(best.share > 0.3 && best.share < 0.7, 'and somebody practiced about every other against the best bot', best.says);
 

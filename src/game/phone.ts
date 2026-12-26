@@ -150,6 +150,13 @@ export class Phone {
     this.button.classList.toggle('hidden', !visible);
   }
 
+  /** Shakes in the hand, as with a new message. */
+  public buzz(): void {
+    this.button.classList.remove('buzz');
+    void this.button.offsetWidth;
+    this.button.classList.add('buzz');
+  }
+
   /** A few words at the top right of the screen, such as the room's code. */
   public setSignal(text: string): void {
     this.signal.textContent = text;

@@ -7,7 +7,7 @@ import { SpatialColliderGrid } from './cityBuilder';
 import { DunkRun, SLAM, SLAMMED } from './dunkRun';
 import { GUARD_SPOT, HalfCourt, TOP_OF_KEY } from './halfCourt';
 import { CHEER_HOP, CROSS_POSE_RATE, CROSS_POSE_S, HoopsBot, botSkill, type BotView, type Trick } from './hoopsBot';
-import { BALL_RADIUS, BallFlight, TOUCH, aimShot, apexOf, flightAt, foresee, timingOf, type Throw, type Timing, type V3 } from './hoopsFlight';
+import { BALL_RADIUS, BallFlight, TOUCH, aimShot, apexOf, flightAt, foresee, greenFor, luckFor, timingOf, type Throw, type Timing, type V3 } from './hoopsFlight';
 import { APART_MPS, BODY_M, HoopsTeam, coverOf, type Body } from './hoopsTeam';
 import { HOOPS, HoopsMatch, otherSide, type HoopsNews, type HoopsShot, type ShotKind, type Side, type Try } from './hoopsMatch';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, RiggedHumanPoseInput, SportsPoseMode } from './humanCharacter';
@@ -138,8 +138,6 @@ const PUTBACK_M = 2.9;
 const RELEASE_S = 0.54;
 const REACH_S = 0.28;
 const STEPBACK_S = 0.34;
-/** Right behind the line, where a shot for two is easiest (m from the rim). */
-const FROM_DEEP_M = 7.4;
 /** Nobody gets faster than this, not even with a crossover out of a sprint (m/s). */
 const FASTEST = 11;
 /** Whoever has just jumped without the ball needs a moment to get going again (s). */
@@ -1194,11 +1192,9 @@ export class PlayerOnFoot implements SportEngine {
   }
 
   private getGreenHalfWidth(hoop: BasketballHoop, isLayup: boolean, isFadeaway = false): number {
-    let half = isLayup ? 0.16 : this.isDeep(hoop) ? 0.092 : 0.118;
+    let half = greenFor(Math.hypot(this.x - hoop.rimPos.x, this.z - hoop.rimPos.z), this.isDeep(hoop), isLayup);
     // Right back up with an own rebound, before the other one has turned around
     if (this.putbackTimer > 0 && isLayup) half *= 1.3;
-    // Every step behind the line makes it harder
-    half *= 1 - Math.min(0.5, 0.14 * Math.max(0, Math.hypot(this.x - hoop.rimPos.x, this.z - hoop.rimPos.z) - FROM_DEEP_M));
     // Leaning away is harder, but keeps some of it out of the reach of a defender who does not see it coming
     const read = isFadeaway ? this.rivalBot?.expects('fadeaway') ?? 0.4 : 0.4;
     if (isFadeaway) half *= 0.85;
@@ -1213,8 +1209,7 @@ export class PlayerOnFoot implements SportEngine {
   /** Chance that a shot drops that was not quite right. */
   private luckOf(timing: Timing, isLayup: boolean, deep: boolean): number {
     if (timing === 'green') return 1;
-    const open = isLayup ? 0.5 : deep ? 0.28 : 0.38;
-    return open * (timing === 'miss' ? 0.12 : 1) * (1 - 0.8 * this.contestPct);
+    return luckFor(deep, isLayup) * (timing === 'miss' ? 0.12 : 1) * (1 - 0.8 * this.contestPct);
   }
 
   private releaseShot(isLayup = false, isFadeaway = false): void {

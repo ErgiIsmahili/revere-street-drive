@@ -404,6 +404,34 @@ def play_story(page: Page, name: str) -> None:
     check(after["cash"] == before["cash"] + 2000 and after["kings"] == 2, "beating him pays $2,000", str(after))
     tap(page, "Shake hands")
     check("Cris: $3,000" in card(page), "and Cris is next", card(page))
+    # He writes while they are on the way to him
+    tap(page, "Cris: $3,000")
+    page.evaluate("() => { __revereBench.exitOnFoot(); window.goal = __revereBench.game().gps.place(); }")
+
+    def nearer(meters: float) -> str:
+        page.evaluate("m => { const { car } = __revereBench.game(); const d = Math.hypot(goal.x - car.x, goal.z - car.z); car.teleport(goal.x + (car.x - goal.x) * m / d, goal.z + (car.z - goal.z) * m / d, 0); __revereBench.step(12); }", meters)
+        return card(page)
+
+    page.evaluate("() => __revereBench.step(6)")
+    said = card(page)
+    check("Cris now Michael told you" in said, "Cris writes when they set off", said)
+    page.wait_for_timeout(600)
+    show(f"{name}-text", picture(page, f"{name}-text"))
+    far = page.evaluate("() => { const { car } = __revereBench.game(); return Math.hypot(goal.x - car.x, goal.z - car.z); }")
+    said = nearer(far * 0.6)
+    check("nine in a row" in said, "again on the way", said)
+    said = nearer(180)
+    check("That's my spot" in said, "and when they are nearly there", said)
+    page.evaluate("() => __revereBench.step(12)")
+    check("Cris now" not in card(page), "the message goes away by itself", card(page))
+    check(page.locator(".phone-app[data-app=messages] .phone-badge").text_content() == "3", "the phone counts them")
+    page.evaluate("() => __revereBench.game().phone.open('messages')")
+    page.wait_for_timeout(300)
+    texts = page.locator(".phone-page[data-app=messages]").inner_text().split("\n")
+    texts = [t for t in texts if t.strip()]
+    check(texts[0] == "Cris" and len(texts) == 12 and texts[4] == "Michael" and texts[8] == "Jason", "and keeps them, with those of the others", " / ".join(texts))
+    show(f"{name}-messages", picture(page, f"{name}-messages"))
+    page.evaluate("() => { __revereBench.game().phone.close(); __revereBench.game().gps.stop(); }")
 
     page.evaluate("() => __revereBench.game().profile.change({ kings: 4 })")
     to_court("gibson-park")
@@ -638,8 +666,12 @@ def meet_the_end(page: Page, name: str) -> None:
     orange = sum(1 for r, g, b in img.convert("RGB").resize((300, 300 * img.height // img.width)).getdata() if r > 150 and r > 1.6 * g and g > 1.05 * b)
     check(orange > 25, "which is easy to see", f"{orange} orange points")
     page.evaluate("() => { __revereBench.teleportTo(112, -1795, 0.48); __revereBench.step(1); }")
-    here = ahead(6)
-    past = (here["x"] - 142.8) * 0.485 + (here["z"] + 1849) * -0.875
+    # Longer when somebody drives in front of them
+    for _ in range(5):
+        here = ahead(6)
+        past = (here["x"] - 142.8) * 0.485 + (here["z"] + 1849) * -0.875
+        if past > -12:
+            break
     check(-12 < past < 0, "and so does the turnpike to Lynn", f"{past:.1f} m past it")
     page.evaluate("() => { __revereBench.enterOnFootAt(-3035, -620, -Math.PI / 2); __revereBench.step(1); }")
     here = ahead(6)
