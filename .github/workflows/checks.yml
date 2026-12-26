@@ -1,7 +1,7 @@
 name: Checks
 
 # Runs on every branch, so problems show up before they reach the live site.
-# Slower jobs run only when the commit message asks: [compare], [profile], [visual] or [spots].
+# Slower jobs run only when the commit message asks: [compare], [profile], [visual], [spots] or [server].
 # No `paths-ignore` here: with one, an empty commit that asks for [pictures] or [spots] starts nothing.
 on:
   push:
@@ -146,6 +146,28 @@ jobs:
         env:
           PICTURES: ${{ contains(github.event.head_commit.message, '[pictures]') && '1' || '' }}
         run: python3 scripts/play-gps.py --only ${{ matrix.device }}
+
+  server:
+    # Two phones on the real server at Cloudflare: a player with a PIN, and a room. Ask for it with [server] in the commit message.
+    name: Accounts and rooms on the real server (${{ matrix.engine }})
+    if: contains(github.event.head_commit.message, '[server]')
+    needs: code
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chrome, safari]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: pip install --quiet playwright pillow
+      - if: matrix.engine == 'safari'
+        run: python3 -m playwright install --with-deps webkit
+      - run: python3 scripts/try-server.py ${{ matrix.engine == 'safari' && '--safari' || '' }}
 
   spots:
     # Pictures of chosen spots, written into the log. Ask for them with [spots] in the commit message
