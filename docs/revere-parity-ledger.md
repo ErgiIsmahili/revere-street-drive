@@ -474,11 +474,14 @@ and local news for what has changed since those photos. Everything here is insid
 | School bus yard, Revere Beach Parkway | Empty | Four rows of small buses | Aerial photo |
 | Shops all over | Roofs in the color of the sign | White or gray roofing | Aerial photos |
 | Oil terminal | White tanks only | One is blue | Aerial photo |
+| Belle Isle Inlet | No docks | Three docks: below the building at the foot of the hill by Winthrop Avenue, and two farther east. Walkways slope down from the bank to the floats | Aerial photos |
+| Eliot Circle | Four wooden poles with wires strung across the circle | None; it keeps metal lamps like the state roads around it | Aerial photos show no wires, but are too coarse to rule them out |
+| Wires, whole city | 65 runs went through a building or over its roof line | None do. At a bend one more pole takes them around the corner, across the street if need be (`roofCheck` in `src/game/revereUtilities.ts`) | Rule, not a survey |
 
 Looked at and left alone: the warehouse on Lee Burbank Highway (it replaced the tank farm that is in the photos), the warehouse
 at the old cinema on Squire Road, and 19 streets that stop just short of another one (real dead ends).
 
-Made up or typical: where beams, cranes, trailers and heaps stand at Wonderland; backstops and benches; the spot of the press
+Made up or typical: which boats lie at the docks; where beams, cranes, trailers and heaps stand at Wonderland; backstops and benches; the spot of the press
 box, scoreboard and dugouts at McMackin Field; the backs of the two apartment buildings; single stones and trees.
 
 ## Harry Della Russo Stadium's Block
