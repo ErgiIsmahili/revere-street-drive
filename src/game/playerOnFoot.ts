@@ -363,7 +363,7 @@ export class PlayerOnFoot implements SportEngine {
   // Camera on the court
   /** Seconds since the last frame, for the camera to be as quick on every screen. */
   private frameS = 1 / 60;
-  private courtCamOverride: CameraTargetOverride = { camX: 0, camY: 4, camZ: 0, lookX: 0, lookY: 2.2, lookZ: 0, fov: 62 };
+  private courtCamOverride: CameraTargetOverride = { camX: 0, camY: 4, camZ: 0, lookX: 0, lookY: 2.2, lookZ: 0, fov: 62, steady: true };
   /** Which way the camera looks, as a heading, and the same as a direction. It is forward for the controls, too. */
   private courtCamYaw = 0;
   private readonly courtCamTurn = new Turning(3, 11);
@@ -690,11 +690,18 @@ export class PlayerOnFoot implements SportEngine {
 
     const blendToRim = (isDunking ? 0.44 : this.ballState === 'air' ? 0.56 : this.charging ? 0.48 : 0.42) * (1 - near);
     const toSpot = spot ? 0.3 : 0;
-    const desiredLookX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim) + overX, spot?.x ?? 0, toSpot);
+    let desiredLookX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim) + overX, spot?.x ?? 0, toSpot);
     const desiredLookY = isDunking && near < 0.01
       ? THREE.MathUtils.lerp(this.y + this.jumpY + 1.45, hoop.rimPos.y + 0.05, 0.48)
       : THREE.MathUtils.lerp(this.y + 1.42, hoop.rimPos.y - 0.16, blendToRim);
-    const desiredLookZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim) + overZ, spot?.z ?? 0, toSpot);
+    let desiredLookZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim) + overZ, spot?.z ?? 0, toSpot);
+
+    // Next to the rim it looks to the side of the player, but never so far that they get out of the picture
+    const most = window.innerWidth < window.innerHeight ? 1 : 2.4;
+    const beside = (desiredLookX - this.x - overX) * -camDirZ + (desiredLookZ - this.z - overZ) * camDirX;
+    const tooFar = THREE.MathUtils.clamp(beside, -most, most) - beside;
+    desiredLookX += -camDirZ * tooFar;
+    desiredLookZ += camDirX * tooFar;
 
     const { camAt, camLooks } = this;
     if (!this.camSmoothInit) {
@@ -1532,6 +1539,8 @@ export class PlayerOnFoot implements SportEngine {
     this.z = run.z;
     this.jumpY = run.jump;
     this.turnTo(run.heading, 20, dt);
+    // Comes down where the jump ends, without sliding on
+    this.velX = this.velZ = 0;
     this.rig.leftArmPivot.rotation.x = this.rig.rightArmPivot.rotation.x = -2.7;
     this.root.position.set(this.x, this.y + this.jumpY, this.z);
     this.root.rotation.y = -this.heading;

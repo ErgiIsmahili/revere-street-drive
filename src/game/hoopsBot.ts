@@ -741,7 +741,7 @@ export class HoopsBot {
     this.x = dunk!.x;
     this.z = dunk!.z;
     this.jump = dunk!.jump;
-    this.heading = dunk!.heading;
+    this.heading = this.turning.next(this.heading, dunk!.heading, 20, dt);
     this.velX = this.velZ = this.jumpVel = 0;
     if (dunk!.done) this.dunk = null;
   }

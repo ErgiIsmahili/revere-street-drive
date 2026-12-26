@@ -749,7 +749,10 @@ console.log('How it feels');
   globalThis.window.innerWidth = 390;
   globalThis.window.innerHeight = 760;
   const deg = 180 / Math.PI;
-  const worst = { cameraTurn: 0, cameraJump: 0, turn: 0, step: 0, late: 0 };
+  const worst = { cameraTurn: 0, cameraJump: 0, turn: 0, step: 0, late: 0, off: 0 };
+  // How far to the side a phone held upright shows, see cameraRig.ts
+  const aspect = 390 / 760;
+  const edge = (fov) => Math.atan(Math.tan(((fov + 0.75 * (1 - aspect) * 24) / 2 / deg)) * aspect) * deg;
   let waits = 0;
   let plays = 0;
   for (const [i, king] of [...G.KINGS, ...G.KINGS].entries()) {
@@ -766,6 +769,7 @@ console.log('How it feels');
           const turned = (a, b) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) * deg;
           worst.cameraTurn = Math.max(worst.cameraTurn, turned(last.look, now.look) / dt);
           worst.cameraJump = Math.max(worst.cameraJump, Math.hypot(...now.cam.map((v, k) => v - last.cam[k])) / dt);
+          worst.off = Math.max(worst.off, turned(now.look, Math.atan2(player.x - c.camX, -(player.z - c.camZ))) / edge(c.fov));
           worst.turn = Math.max(worst.turn, turned(last.heading, now.heading) / dt);
           if (game.phase === 'live' && last.phase === 'live') worst.step = Math.max(worst.step, Math.hypot(now.v[0] - last.v[0], now.v[1] - last.v[1]) / dt);
           if (last.phase === 'check') waits += dt;
@@ -782,6 +786,7 @@ console.log('How it feels');
     againstBot(SEED * 1e4 + 8000 + i, i % 2 ? NEW : PRACTICED, { won: 3, lost: 0 }, { king, watch });
   }
   check(worst.cameraTurn < 330 && worst.cameraJump < 40, 'the camera never whips around and never cuts', `at most ${worst.cameraTurn.toFixed(0)} degrees and ${worst.cameraJump.toFixed(0)} m in a second`);
+  check(worst.off < 0.97, 'and the player never gets out of the picture, on a phone held upright', `at most ${percent(worst.off, 1)} of the way to the edge`);
   check(worst.turn < 760 && worst.step < 180, 'nobody turns around in no time, or changes direction without a step', `at most ${worst.turn.toFixed(0)} degrees a second, ${worst.step.toFixed(0)} m/s in a second`);
   check(worst.late < 0.6, 'after a basket everybody runs back, and is there when the ball is live', `at most ${(worst.late * 100).toFixed(0)} cm off, after ${plays} checks of ${(waits / plays).toFixed(1)} s`);
 

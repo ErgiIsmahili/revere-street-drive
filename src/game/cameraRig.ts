@@ -39,6 +39,8 @@ export interface CameraTargetOverride {
   lookZ: number;
   fov: number;
   instant?: boolean;
+  /** It moves smoothly by itself, so it is followed exactly. */
+  steady?: boolean;
 }
 
 /** Where the cameras go for a car that is longer or taller than most. In meters, from its middle on the road. */
@@ -97,6 +99,10 @@ export class CameraRig {
   private camTarget = new THREE.Vector3();
   private desiredCamPos = new THREE.Vector3();
   private desiredLook = new THREE.Vector3();
+  /** On the way over to a camera that is steady by itself: what is left of it. */
+  private readonly steadyOff = new THREE.Vector3();
+  private readonly steadyLookOff = new THREE.Vector3();
+  private wasSteady = false;
   private camRoll = 0;
   private chaseHeading = 0;
   private chaseHeadingInit = false;
@@ -197,12 +203,26 @@ export class CameraRig {
 
     const expAlpha = (rate: number) => 1 - Math.exp(-rate * dt);
 
+    const steadyNow = Boolean(override?.steady) && !this.wasSteady;
+    this.wasSteady = Boolean(override?.steady);
     if (override) {
       this.desiredCamPos.set(override.camX, override.camY, override.camZ);
       this.desiredLook.set(override.lookX, override.lookY, override.lookZ);
       if (override.instant || this.camPos.distanceToSquared(this.desiredCamPos) > 1600) {
         this.camPos.copy(this.desiredCamPos);
         this.camTarget.copy(this.desiredLook);
+        this.steadyOff.set(0, 0, 0);
+        this.steadyLookOff.set(0, 0, 0);
+      } else if (override.steady) {
+        // It moves smoothly by itself, and smoothing it again would leave it behind. Only the way over there is eased
+        if (steadyNow) {
+          this.steadyOff.subVectors(this.camPos, this.desiredCamPos);
+          this.steadyLookOff.subVectors(this.camTarget, this.desiredLook);
+        }
+        this.steadyOff.multiplyScalar(1 - expAlpha(5));
+        this.steadyLookOff.multiplyScalar(1 - expAlpha(6.5));
+        this.camPos.addVectors(this.desiredCamPos, this.steadyOff);
+        this.camTarget.addVectors(this.desiredLook, this.steadyLookOff);
       } else {
         this.camPos.lerp(this.desiredCamPos, expAlpha(6.5));
         this.camTarget.lerp(this.desiredLook, expAlpha(9.5));
