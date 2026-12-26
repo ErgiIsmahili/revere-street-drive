@@ -4,8 +4,8 @@ import {
   REVERE_CITY,
   getEffectiveRoadWidth,
   getRoadSidewalkSpec,
-  PARKING_LANE,
-  isBeachBoulevard,
+  isMeasuredBroadway,
+  roadsideLane,
   getSegmentSidewalkWidths,
   latLngToWorld,
 } from '../data/revereCity';
@@ -970,6 +970,8 @@ interface JunctionLeg {
   halfW: number;
   /** Half of what the driving lanes take up: less than `halfW` where parking has a lane of its own. */
   drive: number;
+  /** What stop lines and signs on the streets across keep clear of. The traffic plan has its stops there. */
+  cross: number;
   roadY: number;
   hasSidewalk: boolean;
   dirX: number; // points AWAY from junction along road
@@ -1012,7 +1014,8 @@ export function buildRevereTrafficAndSigns(
     }
     const effW = getEffectiveRoadWidth(road);
     const halfW = effW * 0.5;
-    const drive = isBeachBoulevard(road) ? halfW - PARKING_LANE : halfW;
+    const drive = halfW - roadsideLane(road);
+    const cross = isMeasuredBroadway(road) ? [6.2, 6.4, 7.4][(road.ln ?? 2) - 2] ?? 6.2 : halfW;
     const roadY = road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075;
     const swSpec = getRoadSidewalkSpec(road);
     const oneWay = Boolean(road.ow);
@@ -1038,6 +1041,7 @@ export function buildRevereTrafficAndSigns(
         isIncoming: !oneWay,
         halfW,
         drive,
+        cross,
         roadY,
         hasSidewalk: swSpec.hasSidewalk,
         dirX: tx,
@@ -1053,6 +1057,7 @@ export function buildRevereTrafficAndSigns(
         isIncoming: true,
         halfW,
         drive,
+        cross,
         roadY,
         hasSidewalk: swSpec.hasSidewalk,
         dirX: -tx,
@@ -1138,7 +1143,7 @@ export function buildRevereTrafficAndSigns(
       if (a.isIncoming !== b.isIncoming) return a.isIncoming ? -1 : 1;
       // By the room there is to drive; a parking lane counts for half. Which street gets the first green depends on it,
       // and the traffic plan on that
-      return b.drive + b.halfW - (a.drive + a.halfW);
+      return b.drive + b.cross - (a.drive + a.cross);
     });
     for (const leg of sorted) {
       const dup = out.find(
@@ -1388,7 +1393,9 @@ export function buildRevereTrafficAndSigns(
     // Must be a genuine intersection (either >= 2 street names or >= 3 distinct approach branches)
     if (distinctNames.size < 2 && legs.length < 3) continue;
 
-    const maxCrossHalfW = Math.max(...legs.map((l) => l.halfW));
+    const maxCrossHalfW = Math.max(...legs.map((l) => l.cross));
+    // On short corners the line may lie right at the curb of the wider street
+    const atCurb = Math.max(0, ...legs.map((l) => l.halfW - l.cross));
 
     // --- CASE A: ROTARY / TRAFFIC CIRCLE APPROACHES (YIELD + SHARK'S TEETH + ROTARY SIGN) ---
     if (hasRotary) {
@@ -1508,10 +1515,12 @@ export function buildRevereTrafficAndSigns(
           // 1. Paint crisp white STOP BAR behind crosswalk on approaching lane(s)
           const stopSetback = Math.min(leg.segLen - 2.0, maxCrossHalfW + 4.35);
           if (stopSetback >= 4.2) {
-            const laneOffset = leg.oneWay ? 0 : leg.drive * 0.5;
-            const sx = node.x + leg.dirX * stopSetback + rx * laneOffset;
-            const sz = node.z + leg.dirZ * stopSetback + rz * laneOffset;
-            if (roadGrid.minOtherRoadClearance(sx, sz, leg.roadIdx) > 0.25) {
+            const line = (across: number): [number, number] => [node.x + leg.dirX * stopSetback + rx * across, node.z + leg.dirZ * stopSetback + rz * across];
+            const free = ([x, z]: [number, number]): boolean => roadGrid.minOtherRoadClearance(x, z, leg.roadIdx) > 0.25 - atCurb;
+            // In the middle of the lane, or a little to the right where another street comes in at a slant
+            const inLane = line(leg.oneWay ? 0 : leg.drive * 0.5);
+            const [sx, sz] = free(inLane) || leg.oneWay ? inLane : line(leg.cross * 0.5);
+            if (free([sx, sz])) {
               const barW = leg.oneWay ? Math.min(leg.drive * 1.72, 8.0) : leg.drive * 0.88;
               const [u0, v0, u1, v1] = markingUV(MK_STOP_BAR);
               pushGroundQuad(
@@ -1611,8 +1620,8 @@ export function buildRevereTrafficAndSigns(
                   }
                 } else {
                   // Single-lane approach: crisp straight arrow centered in approaching lane
-                  const ax = node.x + leg.dirX * arrowSetback + rx * laneOffset;
-                  const az = node.z + leg.dirZ * arrowSetback + rz * laneOffset;
+                  const ax = node.x + leg.dirX * arrowSetback + rx * (leg.oneWay ? 0 : leg.drive * 0.5);
+                  const az = node.z + leg.dirZ * arrowSetback + rz * (leg.oneWay ? 0 : leg.drive * 0.5);
                   if (roadGrid.minOtherRoadClearance(ax, az, leg.roadIdx) > 0.3) {
                     const [au0, av0, au1, av1] = markingUV(MK_ARROW_STRAIGHT);
                     pushGroundQuad(
@@ -1788,7 +1797,7 @@ export function buildRevereTrafficAndSigns(
       const laneShift = leg.oneWay ? 0 : leg.drive * 0.48;
       const sx = node.x + leg.dirX * stopSetback + rx * laneShift;
       const sz = node.z + leg.dirZ * stopSetback + rz * laneShift;
-      if (roadGrid.minOtherRoadClearance(sx, sz, leg.roadIdx) > 0.22) {
+      if (roadGrid.minOtherRoadClearance(sx, sz, leg.roadIdx) > 0.22 - atCurb) {
         const [u0, v0, u1, v1] = markingUV(MK_STOP_BAR);
         pushGroundQuad(
           markingBuf,
@@ -1990,7 +1999,6 @@ export function buildRevereTrafficAndSigns(
     let accumDist = 0;
     let nextCorridorMark = 36 + (rIdx % 5) * 18;
     let nextOneWayArrow = 20;
-    let nextParkTick = 18;
 
     for (let i = 0; i < pts.length - 1; i++) {
       const ax = pts[i][0];
@@ -2016,7 +2024,8 @@ export function buildRevereTrafficAndSigns(
           const [au0, av0, au1, av1] = markingUV(MK_ARROW_STRAIGHT);
           if (effW >= 7.8) {
             // Two-lane one-way: subtle straight arrow in right lane
-            const right = isBeachBoulevard(road) ? (halfW - PARKING_LANE) / 2 : halfW * 0.42;
+            const beside = roadsideLane(road);
+            const right = beside > 0 ? (halfW - beside) / 2 : halfW * 0.42;
             pushGroundQuad(
               markingBuf,
               mx + rx * right,
@@ -2120,42 +2129,6 @@ export function buildRevereTrafficAndSigns(
               addPostSign(sx, sz, faceNx, faceNz, speedSlot, 0.66, 0.82);
             }
           }
-        }
-      }
-
-      // C) Painted Curbside Parking Bay T-Marks along Broadway!
-      if (
-        nl === 'broadway' && // buildParkedCars paints those of Revere Beach Boulevard
-        effW >= 11.2 &&
-        len >= 10
-      ) {
-        const step = 6.4; // authentic ~21ft parallel parking stall spacing
-        for (let d = Math.max(4, nextParkTick - accumDist); d < len - 4; d += step) {
-          const px = ax + tx * d;
-          const pz = az + tz * d;
-          if (roadGrid.minOtherRoadClearance(px, pz, rIdx) < 3.5) continue;
-          const [u0, v0, u1, v1] = markingUV(MK_STOP_BAR);
-          // Paint white transverse stall divider line on both curbs (2.15m wide parking bay)
-          for (const side of [-1, 1] as const) {
-            const bx2 = px + rx * side * (halfW - 1.15);
-            const bz2 = pz + rz * side * (halfW - 1.15);
-            pushGroundQuad(
-              markingBuf,
-              bx2,
-              roadY + 0.015,
-              bz2,
-              tx,
-              tz,
-              2.05,
-              0.14,
-              u0,
-              v0,
-              u1,
-              v1
-            );
-            markingCount++;
-          }
-          nextParkTick = accumDist + d + step;
         }
       }
 

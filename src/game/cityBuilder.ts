@@ -10,6 +10,8 @@ import {
   getRoadSidewalkSpec,
   PARKING_LANE,
   isBeachBoulevard,
+  isMeasuredBroadway,
+  roadsideLane,
   getSegmentSidewalkWidths,
   getStreetRecord,
   isOceanCoordinate,
@@ -68,8 +70,10 @@ import {
 } from './heroLandmarks';
 import { isFieldOutline } from '../data/ballFields';
 import { BUMP, PROMENADE_ENDS, boulevardCrossings, closedToParking, hatching, onMiddle, promenadeEdge, promenadeHasEnd, promenadeWalls, walkWidthAt } from '../data/beachBoulevard';
+import { noParkingOnBroadway, overAsphalt } from '../data/broadway';
 import { CIRCLE_CARS, CIRCLE_LAMPS, CIRCLE_TREES, onCircleAsphalt, onEliotCircle, pastBeachWall } from '../data/eliotCircle';
 import { isOldSiteFence, onSchoolSite } from '../data/highSchool';
+import { busWords, ladder, paintBroadway, type Lay } from './streetPaint';
 import { buildEliotCircle, circlePavement } from './eliotCircle';
 import { buildHighSchoolSite } from './highSchoolSite';
 import { buildBreakwater } from './breakwater';
@@ -2125,6 +2129,7 @@ async function buildRoadsAndSidewalks(
     major2p: createBuffers(true),
     beach1: createBuffers(true),
     beach2: createBuffers(true),
+    broadway: createBuffers(true),
     major3_21: createBuffers(true),
     major3_12: createBuffers(true),
     major4: createBuffers(true),
@@ -2333,6 +2338,7 @@ async function buildRoadsAndSidewalks(
     const halfW = effW * 0.5;
     let roadStyle: RoadMarkingStyle = 'local';
     if (isBeachBoulevard(road)) roadStyle = laneSpec.oneWay ? 'beach1' : 'beach2';
+    else if (isMeasuredBroadway(road) && laneSpec.lanes === 2) roadStyle = 'broadway';
     else if (road.t <= 1 || laneSpec.lanes >= 3) {
       if (laneSpec.oneWay) {
         roadStyle =
@@ -2528,7 +2534,7 @@ async function buildRoadsAndSidewalks(
 
       // Smooth asphalt joint disc at interior vertices (keeps road asphalt seamless on bends — NO sidewalk blobs!)
       if (i > 0) {
-        appendFlatDisc(roadBuf, ax, roadY - (crossingAt(ax, az) ? 0.035 : 0.002), az, halfW, 8, 0.15, -0.5);
+        appendFlatDisc(roadBuf, ax, roadY - (crossingAt(ax, az) || isMeasuredBroadway(road) ? 0.035 : 0.002), az, halfW, 8, 0.15, -0.5);
       }
       paint(roadBuf, pavement);
 
@@ -2587,9 +2593,9 @@ async function buildRoadsAndSidewalks(
           let wEff = baseW;
           const outerX = cx + sNx * (halfW + wEff);
           const outerZ = cz + sNz * (halfW + wEff);
-          if (beach) {
+          if (beach || isMeasuredBroadway(road)) {
             // Up to the fronts of the buildings, a little at a time; toward the ocean its edge is measured
-            while (sNx < 0 && wEff > 0.8 && collider.touches(cx + sNx * (halfW + wEff), cz + sNz * (halfW + wEff), 0.12)) wEff -= 0.4;
+            while ((sNx < 0 || !beach) && wEff > 0.8 && collider.touches(cx + sNx * (halfW + wEff), cz + sNz * (halfW + wEff), 0.12)) wEff -= 0.4;
           } else if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12, isUpperRoad(road, outerX, outerZ) ? 'over' : 'under')) {
             const shrunk = Math.max(0.85, baseW * 0.58);
             const sOutX = cx + sNx * (halfW + shrunk);
@@ -2807,8 +2813,8 @@ async function buildRoadsAndSidewalks(
     if (uniqueLegs.length < 2) continue;
 
     for (const leg of uniqueLegs) {
-      // The boulevard's crosswalks are laid where the aerial photo shows them
-      if (isBeachBoulevard(REVERE_CITY.roads[leg.roadIdx])) continue;
+      // The crosswalks of the boulevard and of Broadway are laid where the aerial photo shows them
+      if (isBeachBoulevard(REVERE_CITY.roads[leg.roadIdx]) || isMeasuredBroadway(REVERE_CITY.roads[leg.roadIdx])) continue;
       // Find widest crossing leg to set clean crosswalk setback right outside the intersection box
       let maxCrossHalfW = 4.2;
       for (const other of junc.legs) {
@@ -2867,6 +2873,19 @@ async function buildRoadsAndSidewalks(
   }
 
   // The crosswalks of Revere Beach Boulevard, and the curbs that stand out into its parking lanes beside them
+  const layOn = (buf: GeomBuffers, y: number, height = getTerrainHeight): Lay => (corners, uv = [[0, 0], [1, 0], [1, 1], [0, 1]]) => {
+    const base = buf.positions.length / 3;
+    corners.forEach(([x, z], i) => {
+      buf.positions.push(x, height(x, z) + y, z);
+      buf.normals.push(0, 1, 0);
+      buf.uvs.push(...uv[i]);
+    });
+    buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  const busRedBuf = createBuffers();
+  const busWordBuf = createBuffers();
+  const asphalt = (x: number, z: number): number => overAsphalt(x, z, getTerrainHeight) + 0.115;
+  paintBroadway(layOn(crosswalkBuf, 0.034, asphalt), layOn(busRedBuf, 0.026, asphalt), layOn(busWordBuf, 0.034, asphalt));
   const beachRoad = REVERE_CITY.roads.find(isBeachBoulevard);
   if (beachRoad) {
     const half = getEffectiveRoadWidth(beachRoad) / 2;
@@ -2876,22 +2895,7 @@ async function buildRoadsAndSidewalks(
       const at = (a: number, off: number): [number, number] => [c.x + c.u[0] * a + c.n[0] * off, c.z + c.u[1] * a + c.n[1] * off];
       // Ladder: two lines across, and bars between them along the way the cars go
       const [west, east] = c.out.map((o) => (o ? half - BUMP.deep : half) - 0.15);
-      const bar = (a0: number, a1: number, o0: number, o1: number): void => {
-        const base = crosswalkBuf.positions.length / 3;
-        for (const [x, z] of [at(a0, o0), at(a0, o1), at(a1, o1), at(a1, o0)]) {
-          crosswalkBuf.positions.push(x, getTerrainHeight(x, z) + 0.095 + 0.015, z);
-          crosswalkBuf.normals.push(0, 1, 0);
-        }
-        crosswalkBuf.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
-        crosswalkBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-      };
-      const cuts = Math.max(2, Math.round((west + east) / 3));
-      for (let i = 0; i < cuts; i++) for (const a of [-1.55, 1.3]) bar(a, a + 0.25, -west + ((west + east) * i) / cuts, -west + ((west + east) * (i + 1)) / cuts);
-      const bars = Math.floor((west + east) / 1.15);
-      for (let i = 0; i < bars; i++) {
-        const o = -west + ((west + east) * (i + 0.5)) / bars;
-        bar(-1.3, 1.3, o - 0.22, o + 0.22);
-      }
+      ladder(layOn(crosswalkBuf, 0.095 + 0.015), at(0, -west), at(0, east), c.u);
       c.out.forEach((stands, k) => {
         if (!stands) return;
         const side = k === 1 ? 1 : -1;
@@ -2942,6 +2946,7 @@ async function buildRoadsAndSidewalks(
     'major2p',
     'beach1',
     'beach2',
+    'broadway',
     'major3_21',
     'major3_12',
     'major4',
@@ -3157,6 +3162,14 @@ async function buildRoadsAndSidewalks(
     });
   }
 
+  // The bus lane's red, worn enough for the asphalt to show through, and the words on it
+  for (const [buf, mat, far] of [
+    [busRedBuf, { color: 0x7d3229, transparent: true, opacity: 0.74, roughness: 0.92, polygonOffsetFactor: -2 }, 420],
+    [busWordBuf, { map: busWords(), transparent: true, opacity: 0.9, roughness: 0.85, polygonOffsetFactor: -3 }, 160],
+  ] as const) {
+    const painted = new THREE.MeshStandardMaterial({ ...mat, metalness: 0.02, polygonOffset: true, depthWrite: false });
+    for (const m of buildChunkedBufferMeshes(buf, painted, sidewalksMesh, chunkMgr, finalizeGeometry, { chunkSize: 360, fixWinding: true, maxDist: far, receiveShadow: true })) m.renderOrder = buf === busRedBuf ? 1 : 2;
+  }
   if (crosswalkBuf.indices.length > 0) {
     const crosswalkMat = new THREE.MeshStandardMaterial({
       color: 0xebe9e2,
@@ -3784,7 +3797,7 @@ function buildParkedCars(
     const pts = road.p;
 
     // Exact parking bay width: on major2p roads the white parking stripe sits at 0.165 * effW from the curb
-    const parkingLaneW = isBeachBlvd ? PARKING_LANE : laneSpec.hasCurbParking ? Math.min(2.15, effW * 0.165) : 1.95;
+    const parkingLaneW = isBeachBlvd ? PARKING_LANE : roadsideLane(road) > 0 ? 2.5 : laneSpec.hasCurbParking ? Math.min(2.15, effW * 0.165) : 1.95;
     // Tuck car flush against the granite curb (0.95m from curb edge -> outer wheel ~0.05m from curb, never spilling into travel lane!)
     const offset = effW * 0.5 - Math.min(0.95, parkingLaneW * 0.48);
 
@@ -3820,6 +3833,7 @@ function buildParkedCars(
             !roadGrid.isNearOtherRoad(fx, fz, rIdx, 9.5) &&
             !roadGrid.isNearOtherRoad(rx, rz, rIdx, 9.5) &&
             !(isBeachBlvd && closedToParking(px, pz)) &&
+            !(isMeasuredBroadway(road) && noParkingOnBroadway(px, pz)) &&
             !collider.touches(px, pz, 1.55)
           ) {
             // Paint crisp parallel-parking bay tick marks strictly inside the major2p parking lane
