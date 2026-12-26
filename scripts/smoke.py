@@ -768,7 +768,17 @@ def play_stick(page: Page, name: str) -> None:
 def rev_it(page: Page, name: str) -> None:
     """The sound of the engine, the gears and the boost."""
     check(page.locator("#map-layer-picker").count() == 0 and "Imagery" not in (page.locator("#desktop-hints").text_content() or ""), "there is no imagery button")
-    page.evaluate("() => { __revereBench.teleportToLandmark('revere-beach-blvd'); document.getElementById('btn-audio').click(); }")
+    # Nobody else on the road, or it gets stuck behind them in first gear
+    page.evaluate("""() => {
+      const { flow } = __revereBench.game().traffic;
+      window.usualReach = flow.reach;
+      flow.setReach(0);
+      flow.setReach = () => {};
+      __revereBench.teleportToLandmark('city-hall');
+      __revereBench.step(1);
+      __revereBench.teleportToLandmark('revere-beach-blvd');
+      document.getElementById('btn-audio').click();
+    }""")
     page.wait_for_function("() => __revereBench.game().audio.engine?.say", timeout=60_000)
     where = page.evaluate("""() => {
       const { audio } = __revereBench.game();
@@ -816,7 +826,13 @@ def rev_it(page: Page, name: str) -> None:
     page.evaluate("() => __revereBench.step(0.2)")
     page.wait_for_timeout(900)
     check(page.evaluate("() => engineLevel()") < 0.001, "on foot it is quiet")
-    page.evaluate("() => { __revereBench.exitOnFoot(); document.getElementById('btn-audio').click(); }")
+    page.evaluate("""() => {
+      __revereBench.exitOnFoot();
+      document.getElementById('btn-audio').click();
+      const { flow } = __revereBench.game().traffic;
+      delete flow.setReach;
+      flow.setReach(window.usualReach);
+    }""")
 
 
 def meet_the_end(page: Page, name: str) -> None:
