@@ -258,7 +258,7 @@ No photo shows the side of the school by the tracks, so it repeats the classroom
 usable photo.
 
 The basketball court beside the school is real: aerial photos show it exactly where the game has it. What was missing is the
-baseball field next to it (`src/game/garfieldField.ts`). The game drew the edge of its infield as a chain-link fence on patchy
+baseball field next to it (`src/data/ballFields.ts`). The game drew the edge of its infield as a chain-link fence on patchy
 ground. It now has a full-size diamond at its real place, size and angle, with the outfield running up to the school (USGS aerial
 photos, public domain). The backstop, benches and mowing stripes are typical.
 
@@ -372,7 +372,7 @@ walking and cycling, and a creek beside it. The game had a solid bank there, and
 | :--- | :--- |
 | `trailBridge.json`: the banks, the slopes under both ends, the rail bed and the creek's bed | USGS 1 m lidar height map, public domain |
 | Four spans, 42.3 m in all, a deck 24.3 m wide with a walk on each side, steel beams | National Bridge Inventory, R050023AGDOTNBI: built 1937, rebuilt 1977 |
-| The path from Lynn Street to Salem Street, 1.26 km (`src/data/strandTrail.ts`) | Its line read off USGS aerial photos; it lies in the middle of the rail bed on the height map |
+| The path from the Malden line to Salem Street, 1.2 km (`src/data/strandTrail.ts`) | Its line read off USGS aerial photos; it lies in the middle of the rail bed on the height map |
 | Linden Creek's line and level by the bridge | The same height map |
 
 - The three rows of columns stand where they divide the length evenly. The path then goes through the second span and the creek through
@@ -454,6 +454,32 @@ street is left at street level.
 | | Stand-ins | Beams, piers, concrete walls, railings, and the wire fences on Mountain Avenue and Park Avenue. No street photo was used |
 
 ---
+
+## City Audit, December 2026
+
+The whole city seen from above in the game, next to public-domain USGS aerial photos, area by area, and checked against city
+and local news for what has changed since those photos. Everything here is inside Revere.
+
+| Place | Was | Now | Source |
+| --- | --- | --- | --- |
+| Wonderland dog track | Grandstand and a pond | Building site of the new high school: steel frame, bare ground, fence (`src/data/highSchool.ts`, `src/game/highSchoolSite.ts`) | City's site plan (July 2025), project reports of November and December 2026 |
+| Trailer park off Pratt Court | 100 small houses | Fenced empty lot (`src/data/goneBuildings.ts`) | News of 2024 and 2025 |
+| 420 Revere Beach Boulevard | Parking lot | Jack Satter House, nine floors (`src/game/beachApartments.ts`) | Aerial photo, owner's web page |
+| 360 Revere Beach Boulevard | Parking lot | The Atlantica, four floors | Aerial photo, listing page |
+| 13 ball fields | 11 of one kind, most facing the wrong way, each inside a tall closed fence | Place, direction, size and infield of each (`src/data/ballFields.ts`); new: high school baseball and turf field, second diamond at the Whelan School | Aerial photos, outlines on OpenStreetMap |
+| McMackin Field, Winthrop Avenue | Old field in a hollow | Raised, with turf, press box, nets, bleachers and scoreboard | News of 2025 and 2026 |
+| Marsh by Oak Island | Pond of four acres | Marsh with its creek | Aerial photo, USGS height map |
+| Rumney Marsh and the knoll by Salem Street | Bare grass | 1,435 more trees | Aerial photos |
+| Roughan's Point | Sand bar that ended in open water | The breakwater | Aerial photo |
+| School bus yard, Revere Beach Parkway | Empty | Four rows of small buses | Aerial photo |
+| Shops all over | Roofs in the color of the sign | White or gray roofing | Aerial photos |
+| Oil terminal | White tanks only | One is blue | Aerial photo |
+
+Looked at and left alone: the warehouse on Lee Burbank Highway (it replaced the tank farm that is in the photos), the warehouse
+at the old cinema on Squire Road, and 19 streets that stop just short of another one (real dead ends).
+
+Made up or typical: where beams, cranes, trailers and heaps stand at Wonderland; backstops and benches; the spot of the press
+box, scoreboard and dugouts at McMackin Field; the backs of the two apartment buildings; single stones and trees.
 
 ## Harry Della Russo Stadium's Block
 

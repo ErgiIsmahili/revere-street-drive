@@ -1,5 +1,5 @@
 /**
- * The Northern Strand Community Trail from Lynn Street to Salem Street, on the bed of the old Saugus Branch
+ * The Northern Strand Community Trail from the Malden line by Lynn Street to Salem Street, on the bed of the old Saugus Branch
  * Railroad, and Linden Creek where it runs beside it under the Samuel R. Cutler Highway.
  *
  * The line was read off public USGS aerial photos and lies in the middle of the rail bed on the USGS height map; the
@@ -8,7 +8,7 @@
 type Pt = [number, number];
 
 const PATH: Pt[] = [
-  [-2349.1, -1527.9], [-2330, -1537.3], [-2304.5, -1550], [-2279, -1564], [-2253.5, -1584], [-2228, -1602.5], [-2205, -1619.5],
+  [-2281.5, -1562.7], [-2253.5, -1584], [-2228, -1602.5], [-2205, -1619.5],
   [-2181, -1638], [-2150.4, -1660.9], [-2119.8, -1685.2], [-2091.7, -1703], [-2063.7, -1724.7], [-2040.7, -1742.7], [-2020, -1760.5],
   [-1988.7, -1786.5], [-1970.8, -1800.5], [-1947.9, -1820], [-1924.9, -1837.5], [-1904.5, -1852.5], [-1881.5, -1872.5],
   [-1853.5, -1895], [-1828, -1916], [-1791, -1941.5], [-1765.5, -1962], [-1747.7, -1982], [-1717, -2009.4], [-1691.5, -2037.5],
