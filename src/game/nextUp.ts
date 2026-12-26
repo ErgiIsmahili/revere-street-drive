@@ -36,6 +36,10 @@ export class NextUp {
     this.card = { el, left: STAYS.seconds, x, z, closed };
   }
 
+  public get open(): boolean {
+    return this.card !== null;
+  }
+
   public close(): void {
     const { card } = this;
     this.card = null;
