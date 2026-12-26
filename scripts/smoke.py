@@ -235,6 +235,22 @@ def still(page: Page, name: str) -> None:
     show(name, picture(page, name))
 
 
+def strip(page: Page, name: str, count: int, gap: float) -> None:
+    """The game in small steps of `gap` seconds, side by side, to see how somebody moves."""
+    shots = []
+    for i in range(count):
+        page.evaluate("() => __revereBench.setDrawing(true)")
+        frames(page, 1)
+        page.evaluate("() => __revereBench.setDrawing(false)")
+        img = picture(page, f"{name}-{i}")
+        shots.append(img.resize((240, round(img.height * 240 / img.width))))
+        page.evaluate("gap => __revereBench.step(gap, 1 / 60)", gap)
+    sheet = Image.new("RGB", (240 * 4, shots[0].height * -(-count // 4)))
+    for i, img in enumerate(shots):
+        sheet.paste(img, (240 * (i % 4), shots[0].height * (i // 4)))
+    show(name, sheet)
+
+
 def play_rebound(page: Page, name: str) -> None:
     """Misses on purpose, goes to the ring, jumps when it closes, and puts the ball back in."""
     page.evaluate("""() => {
@@ -472,7 +488,32 @@ def play_celebrations(page: Page, name: str) -> None:
     for i, img in enumerate(shots):
         sheet.paste(img, (260 * (i % 5), 400 * (i // 5)))
     show(f"{name}-celebrations", sheet)
-    page.evaluate("() => { const { player } = __revereBench.game(); delete player.parties.next; player.endMatch(); }")
+    # Back to the top of the key without a cut, with the ball thrown over
+    far = page.evaluate("""() => {
+      const { player } = __revereBench.game();
+      delete player.parties.next;
+      Object.assign(player, { x: player.half.x(1.4, 2), z: player.half.z(1.4, 2) });
+      until(() => player.game.phase === 'check', 6);
+      return player.half.out(player.x, player.z);
+    }""")
+    strip(page, f"{name}-runs-back", 8, 0.18)
+    there = page.evaluate("() => { const { player } = __revereBench.game(); until(() => player.game.phase === 'live', 3); return player.half.out(player.x, player.z); }")
+    check(far < 4 and there > 7, "after a basket they run back to the top of the key", f"{far:.1f} m, then {there:.1f} m")
+    # Along the baseline and out on the other side, which used to whip the camera around
+    page.evaluate("""() => {
+      const { player } = __revereBench.game();
+      const { half } = player;
+      const [velX, velZ] = [half.x(0, -7) - half.x(0, 0), half.z(0, -7) - half.z(0, 0)];
+      Object.assign(player, { x: half.x(0.4, 3.4), z: half.z(0.4, 3.4) });
+      Object.assign(player.bot, { x: half.x(6, 0), z: half.z(6, 0), stunned: 9 });
+      player.moveOnCourt = function (dt) {
+        Object.assign(this, { velX, velZ, speed: 7, x: this.x + velX * dt, z: this.z + velZ * dt });
+        this.turnTo(Math.atan2(velX, -velZ), 11, dt);
+      };
+      __revereBench.step(0.02, 1 / 60);
+    }""")
+    strip(page, f"{name}-under-the-rim", 8, 0.12)
+    page.evaluate("() => { const { player } = __revereBench.game(); delete player.moveOnCourt; player.endMatch(); }")
     # Jason, and one of his shots
     wild = page.evaluate("""() => {
       const { player } = __revereBench.game();

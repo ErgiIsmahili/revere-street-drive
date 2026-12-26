@@ -255,8 +255,8 @@ export class HoopsTeam {
     }), 9);
   }
 
-  /** Everybody where they belong for a check, with the ball at the top of the key. */
-  public place(ball: Side, mine: { x: number; z: number; heading: number }): void {
+  /** Everybody to where they belong for a check, with the ball at the top of the key. `mine` gets the player's place. */
+  public place(ball: Side, mine: { x: number; z: number; heading: number }, atOnce: boolean): void {
     const { half } = this.ties;
     this.forget();
     const first = ball === this.side ? 'me' : this.foes[this.checks++ % this.foes.length];
@@ -274,7 +274,7 @@ export class HoopsTeam {
       const [x, z] = [half.x(out, side), half.z(out, side)];
       const [toX, toZ] = [half.x(toOut, toSide), half.z(toOut, toSide)];
       if (who === 'me') Object.assign(mine, { x, z, heading: Math.atan2(toX - x, -(toZ - z)) });
-      else who.place(x, z, toX, toZ);
+      else who.place(x, z, toX, toZ, atOnce);
     }
     this.look();
   }

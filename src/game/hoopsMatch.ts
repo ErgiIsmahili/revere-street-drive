@@ -23,10 +23,10 @@ export const otherSide = (side: Side): Side => (side === 0 ? 1 : 0);
 export const HOOPS = {
   /** Before the first ball, and before every other one. */
   countdown: 3.2,
-  check: 1,
+  check: 1.3,
   shotClock: 15,
   /** From a basket to the next check, and from the last basket to the end of the game. */
-  afterBasket: 1.5,
+  afterBasket: 1.2,
   afterLast: 3,
   /** Whoever scored and celebrates gets up to this much longer. */
   party: 1.9,
@@ -225,6 +225,16 @@ export class HoopsMatch {
   /** The player on this device has the ball for certain and may shoot it. */
   public get canShoot(): boolean {
     return this.phase === 'live' && this.ball === this.ties.me && !this.mustClear && !this.waiting;
+  }
+
+  /** The game is over if the shot that is in the air drops. */
+  public get decides(): boolean {
+    return this.phase === 'air' && this.shot !== null && !this.blocked && this.score[this.shooter] + this.shot.points >= this.ties.target;
+  }
+
+  /** Seconds until that shot is at the rim, and less than 0 from then on. */
+  public get toRim(): number {
+    return this.fate ? Math.min(this.fate.inAt ?? Infinity, this.fate.looseAt) - this.flightT : Infinity;
   }
 
   /** The ball has missed and can be picked up. */

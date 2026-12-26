@@ -470,6 +470,7 @@ export class Eye {
     const { player: p } = this;
     const { game, half, bot, hud, team } = p;
     if (!game) return;
+    if (game.phase === 'air' && !game.blocked && game.shot.timing === 'green' && game.fate.inAt === null) this.#note('a perfect shot that cannot drop');
     const others = team ? team.bots : [bot];
     const now = { phase: game.phase, ball: game.ball, bodies: [p, ...others].map(({ x, z, jump = p.jumpY }) => ({ x, z, jump })) };
     const { at } = p.ball;
@@ -480,7 +481,8 @@ export class Eye {
       if (Math.abs(side) > half.sideLine + 0.4 || out > half.halfLine + 0.4 || out < -1.95) this.#note(`${who} is outside the lines`);
       if (jump < 0 || jump > 1.75) this.#note(`${who} is ${jump < 0 ? 'in the floor' : 'too high'}`);
       const was = this.#last?.bodies[i];
-      if (!was || this.#last.phase !== now.phase || now.phase === 'check') continue;
+      // Everybody runs to their places for a check. Only for the first ball are they there at once
+      if (!was || this.#last.phase === 'meet') continue;
       if (Math.hypot(x - was.x, z - was.z) > 0.12 + 14 * dt) this.#note(`${who} jumps to another place`);
       if (Math.abs(jump - was.jump) > 0.12 + 9 * dt) this.#note(`${who} pops up or down`);
     }

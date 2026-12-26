@@ -101,7 +101,7 @@ const SOCK: Hooper = {
   height: 1.71,
   plays: 'Small, shifty, does everything',
   style: { handles: 0.8, drives: 0.22, midrange: 0.1, defense: 0.08, outside: 0.35, trigger: 0.25 },
-  level: 0.38,
+  level: 0.48,
 };
 
 /**

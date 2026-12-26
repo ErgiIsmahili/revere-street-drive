@@ -11,6 +11,7 @@ import { pickDribble, pickGuardStep, pickLocomotion } from './locomotion';
 import { makeActor } from './looks';
 import type { BasketballHoop } from './parksAndCourts';
 import { BOARD_JUMP, SEALED, canTake, edgeOf, glideTo, seals, takeOffAt, timingOfJump, type BoardTiming, type Rebound } from './rebound';
+import { Turning, footing, paceTo } from './smooth';
 import type { PlayStyle } from './sportMatch';
 import { buildStandIn, type CharacterRig } from './standInBody';
 
@@ -319,13 +320,18 @@ export class HoopsBot {
     this.thinkIn = 0.2;
   }
 
-  /** Puts it somewhere at the start of a possession, facing a point. */
-  public place(x: number, z: number, towardX: number, towardZ: number): void {
-    this.x = this.seenX = x;
-    this.z = this.seenZ = z;
-    this.velX = this.velZ = this.jumpVel = this.jump = 0;
-    this.heading = Math.atan2(towardX - x, -(towardZ - z));
-    this.dunk = null;
+  /** Sends it somewhere for the start of a possession, or puts it there `atOnce`, facing a point. */
+  public place(x: number, z: number, towardX: number, towardZ: number, atOnce: boolean): void {
+    this.seenX = x;
+    this.seenZ = z;
+    this.spot = { x, z, heading: Math.atan2(towardX - x, -(towardZ - z)) };
+    if (atOnce) {
+      this.x = x;
+      this.z = z;
+      this.velX = this.velZ = this.jumpVel = this.jump = 0;
+      this.heading = this.spot.heading;
+      this.dunk = null;
+    }
     this.party = null;
     this.stunned = this.offBalance = this.releasePose = 0;
     this.newBall();
@@ -433,7 +439,11 @@ export class HoopsBot {
     else {
       this.goal(this.x, this.z, 0);
       this.celebrate(dt, see);
-      if (!game.still) {
+      if (game.still) {
+        const { spot } = this;
+        if (spot) this.goal(spot.x, spot.z, paceTo(Math.hypot(spot.x - this.x, spot.z - this.z), game.wait));
+      } else {
+        this.spot = null;
         if (see.has) this.attack(dt, see);
         else if (game.ball === side) this.getOpen(dt, see);
         else if (game.ball !== null) this.defend(dt, see);
@@ -444,6 +454,9 @@ export class HoopsBot {
     this.draw(dt, see);
   }
 
+  private readonly turning = new Turning(12, 26);
+  /** Where it runs to during a check, and which way it faces there. */
+  private spot: { x: number; z: number; heading: number } | null = null;
   private want = { x: 0, z: 0, speed: 0 };
   private goal(x: number, z: number, speed: number): void {
     this.want.x = x;
@@ -929,8 +942,10 @@ export class HoopsBot {
       const drift = DRIFTS[this.flings] / away;
       [driftX, driftZ] = [(this.x - rimPos.x) * drift, (this.z - rimPos.z) * drift];
     }
-    this.velX += (dx * speed + driftX - this.velX) * blend;
-    this.velZ += (dz * speed + driftZ - this.velZ) * blend;
+    const [moreX, moreZ] = [(dx * speed + driftX - this.velX) * blend, (dz * speed + driftZ - this.velZ) * blend];
+    const grip = footing(moreX, moreZ, 75, dt);
+    this.velX += moreX * grip;
+    this.velZ += moreZ * grip;
     this.x += this.velX * dt;
     this.z += this.velZ * dt;
     // Eyes on the rim with the ball, on the player without it, and on a loose ball
@@ -942,8 +957,10 @@ export class HoopsBot {
     const at = mine ? hoop.rimPos : looks ? ball : see;
     const toward = turnsAway ? -1 : 1;
     const seen = turnsAway ? hoop.rimPos : at;
-    const turn = Math.atan2((seen.x - this.x) * toward, -(seen.z - this.z) * toward) - this.heading;
-    this.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 10);
+    const { spot } = this;
+    // Back to its place looking where it runs
+    const way = !spot ? Math.atan2((seen.x - this.x) * toward, -(seen.z - this.z) * toward) : far > 1.1 && Math.hypot(this.velX, this.velZ) > 1.5 ? Math.atan2(dx, -dz) : spot.heading;
+    this.heading = this.turning.next(this.heading, way, 10, dt);
   }
 
   private draw(dt: number, see: BotView): void {
