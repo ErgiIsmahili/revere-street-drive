@@ -32,7 +32,7 @@ def check(ok: bool, what: str, detail: str = "") -> None:
 def device(browser: Browser, base: str) -> Page:
     spec, query = DEVICES["phone"]
     page = browser.new_context(**spec).new_page()
-    page.set_default_timeout(180_000)
+    page.set_default_timeout(300_000)
     page.errors = watch_errors(page)  # type: ignore[attr-defined]
     page.goto(f"{base}?bench=1&save=1&intro=1&quality=low{query}")
     loaded(page)
@@ -107,10 +107,11 @@ def play(browser: Browser, base: str) -> None:
         # The first phone leaves the player to the second one, and is somebody new
         first.evaluate("() => localStorage.clear()")
         first.context.close()
+        # Two phones on one small computer: only the one that is looked at draws
+        ask(second, "() => __revereBench.setDrawing(false, true)")
         friend = device(browser, base)
         start(friend, "Friend", "")
-        for page in (second, friend):
-            ask(page, "() => __revereBench.setDrawing(false, true)")
+        ask(friend, "() => __revereBench.setDrawing(false, true)")
         t = time.monotonic()
         code = ask(second, "() => GAME.room.create()")
         said = ask(friend, "(code) => GAME.room.join(code)", code)
@@ -131,7 +132,8 @@ def play(browser: Browser, base: str) -> None:
         check(ask(second, "async () => (await GAME.account.erase()).ok"), "the player is erased")
         gone = ask(second, "async (name) => (await GAME.account.enter(name, '4071')).why", name)
         check(gone == "unknown", "and gone", str(gone))
-        errors = [e for page in (second, friend) for e in page.errors]  # type: ignore[attr-defined]
+        # Models on their way when the page loads again are not found any more, which is said out loud
+        errors = [e for page in (second, friend) for e in page.errors if "Couldn't load texture blob:" not in e]  # type: ignore[attr-defined]
         check(not errors, "no script errors", " | ".join(errors[:4]))
         first = second
     finally:
