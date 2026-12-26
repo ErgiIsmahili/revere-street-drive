@@ -286,7 +286,7 @@ export const COURT_STOPS: Record<string, readonly [x: number, z: number]> = {
   'garfield-community': [-230.1, 2035.8],
   'garfield-school': [145.2, 1856.1],
   // In the schoolyard, which is fenced off from Fenley Street
-  'central-broadway': [-1260.6, 261.6],
+  'central-broadway': [-1258.5, 252],
   'lincoln-park': [-1615.1, 463.3],
   'north-revere-court': [-954.3, -782.8],
   'gibson-tennis-1': [2136.4, -2410.4],

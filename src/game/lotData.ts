@@ -77,7 +77,7 @@ const NOT_LOTS = new Set([89, 286, 352, 505, 153, 163, 579, 580]);
 /** The service road between the station and the health center, where nobody parks in rows. */
 const NO_ROWS = new Set([167]);
 /** Rows whose first space is in the lane to a court (see COURT_STOPS in courts.ts), by lot: nobody parks there. */
-const LANE_FIRST: Record<number, number[]> = { 311: [0, 1, 9, 10, 11, 12, 13], 420: [19], 513: [8, 9, 10] };
+const LANE_FIRST: Record<number, number[]> = { 311: [0, 1, 8, 9, 10, 11, 12, 13], 420: [19], 513: [8, 9, 10] };
 
 export const hash = (n: number): number => {
   const s = Math.sin(n * 91.7 + 3.1) * 43758.5453;
