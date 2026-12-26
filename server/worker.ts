@@ -3,12 +3,16 @@ import { Hub, type HubEar, type SavedRoom } from '../src/net/hub';
 import { ROOM_PARTS } from '../src/net/parts';
 import { CODE_LENGTH, CODE_LETTERS, MAX_PLAYERS } from '../src/net/protocol';
 import { CLOSED } from '../src/net/wire';
+import { answerGame } from './answers';
 import { frontPage } from './frontPage';
+import { Player, type Players } from './player';
 import { welcome } from './visits';
 
+export { Player };
+
 /**
- * The room server on Cloudflare's free plan. Each room is an object of its own that runs the same room as
- * everywhere else (src/net/hub.ts).
+ * The game's server on Cloudflare's free plan. Players who keep their game here are in player.ts. Each room is an
+ * object of its own that runs the same room as everywhere else (src/net/hub.ts).
  *
  * The plan counts messages, and the time an object has to stay in memory. While nothing but messages wakes it, an
  * object only counts for the moment it takes to pass each one on, and is forgotten after ten seconds of
@@ -16,8 +20,8 @@ import { welcome } from './visits';
  * the room has to remember is written down soon after it changes.
  */
 
-interface Env {
-  ROOMS: DurableObjectNamespace;
+interface Env extends Players {
+  ROOMS: DurableObjectNamespace<Room>;
 }
 
 /** Only the game's own pages may use this server, and those of somebody working on the game. */
@@ -29,11 +33,13 @@ export default {
     const { pathname, host } = new URL(request.url);
     if (pathname === '/') return frontPage(host);
     const code = ROOM.exec(pathname)?.[1];
-    if (!code) return new Response('There is nothing here.', { status: 404 });
-    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Only for the game.', { status: 426 });
+    if (!code && pathname !== '/player') return new Response('There is nothing here.', { status: 404 });
+    if (code && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Only for the game.', { status: 426 });
     const page = request.headers.get('Origin') ?? '';
     if (!PAGES.some((known) => known.test(page))) return new Response('Only for the game.', { status: 403 });
-    if (!welcome(request.headers.get('CF-Connecting-IP') ?? '', makes(request), now())) return new Response('Too often. Wait a few minutes.', { status: 429 });
+    const address = request.headers.get('CF-Connecting-IP') ?? '';
+    if (!code) return answerGame(request, page, address, env);
+    if (!welcome(address, makes(request) ? 'newRoom' : 'room', now())) return new Response('Too often. Wait a few minutes.', { status: 429 });
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
   },
 };

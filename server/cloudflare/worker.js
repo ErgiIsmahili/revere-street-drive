@@ -1,7 +1,7 @@
-// Room server 8341166a30f0
+// Room server cf0719e9d915
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject as DurableObject2 } from "cloudflare:workers";
 
 // src/net/letters.ts
 var MOST = 400;
@@ -16,13 +16,13 @@ var Letters = class {
     if (!saved) return;
     this.sent = saved.sent;
     this.got = saved.got;
-    for (const [n, text2] of saved.kept) this.keep(n, text2);
+    for (const [n, text3] of saved.kept) this.keep(n, text3);
   }
   /** Numbers a message and keeps it. `write` makes the text that goes out. */
   put(write) {
-    const text2 = write(++this.sent);
-    this.keep(this.sent, text2);
-    return text2;
+    const text3 = write(++this.sent);
+    this.keep(this.sent, text3);
+    return text3;
   }
   /** Whether message `n` is new here. One that comes a second time is not. */
   take(n) {
@@ -37,14 +37,14 @@ var Letters = class {
   }
   /** What the other end may not have, to send again. */
   open() {
-    return this.kept.map(({ text: text2 }) => text2);
+    return this.kept.map(({ text: text3 }) => text3);
   }
   save() {
-    return { sent: this.sent, got: this.got, kept: this.kept.map(({ n, text: text2 }) => [n, text2]) };
+    return { sent: this.sent, got: this.got, kept: this.kept.map(({ n, text: text3 }) => [n, text3]) };
   }
-  keep(n, text2) {
-    this.kept.push({ n, text: text2 });
-    this.size += text2.length;
+  keep(n, text3) {
+    this.kept.push({ n, text: text3 });
+    this.size += text3.length;
     while (this.kept.length > MOST || this.size > MOST_SIZE) this.size -= this.kept.shift().text.length;
   }
 };
@@ -67,8 +67,8 @@ var EMOTES = [
 var CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ";
 var CODE_LENGTH = 5;
 var NAME_LENGTH = 14;
-function cleanName(text2) {
-  const name = (typeof text2 === "string" ? text2.slice(0, 200) : "").normalize("NFKC").replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{M}\p{N} ._'-]/gu, "").replace(/(^|[^\p{L}\p{M}])\p{M}+/gu, "$1").replace(/(\p{M}{2})\p{M}+/gu, "$1").replace(/ +/g, " ").trim();
+function cleanName(text3) {
+  const name = (typeof text3 === "string" ? text3.slice(0, 200) : "").normalize("NFKC").replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{M}\p{N} ._'-]/gu, "").replace(/(^|[^\p{L}\p{M}])\p{M}+/gu, "$1").replace(/(\p{M}{2})\p{M}+/gu, "$1").replace(/ +/g, " ").trim();
   return [...name].slice(0, NAME_LENGTH).join("").trim() || "Player";
 }
 
@@ -103,12 +103,12 @@ var FLOOD = 200;
 var KNOCKS = 3;
 var Hub = class {
   /** `now` is the clock everyone in the room follows, in seconds. `saved` is what save() gave before. */
-  constructor(now2, parts, saved = null) {
-    this.now = now2;
+  constructor(now3, parts, saved = null) {
+    this.now = now3;
     this.open = saved !== null;
-    this.watchedSince = now2();
+    this.watchedSince = now3();
     const services = {
-      now: now2,
+      now: now3,
       players: () => new Map([...this.members].filter(([, m]) => !m.out).map(([id, m]) => [id, m.card])),
       send: (to, msg) => this.toMember(to, msg),
       sendAll: (msg, except) => {
@@ -171,8 +171,8 @@ var Hub = class {
     };
     return {
       id: () => mine() ? me : null,
-      hear: (text2) => {
-        const msg = text2.length <= MOST_BYTES ? read(text2) : null;
+      hear: (text3) => {
+        const msg = text3.length <= MOST_BYTES ? read(text3) : null;
         if (!msg) return line.close(CLOSED.unreadable, "not understood");
         const member = mine();
         if (member) {
@@ -188,18 +188,18 @@ var Hub = class {
   }
   /** Call about once a second while something happens in the room, and when `due` has come. */
   tick() {
-    const now2 = this.now();
+    const now3 = this.now();
     for (const [id, m] of [...this.members]) {
       if (!m.line && m.goneAt === null) {
         m.unsure = true;
         this.lose(m, false);
-      } else if (this.fellSilent(m, now2)) {
+      } else if (this.fellSilent(m, now3)) {
         const { line } = m;
         this.lose(m, false);
         line?.close(CLOSED.silent, "nothing heard");
       }
-      if (m.goneAt !== null && !m.out && now2 - m.goneAt > GRACE) this.tellParts(id, m, false);
-      if (m.until !== null && now2 > m.until) this.leave(id);
+      if (m.goneAt !== null && !m.out && now3 - m.goneAt > GRACE) this.tellParts(id, m, false);
+      if (m.until !== null && now3 > m.until) this.leave(id);
     }
     for (const part of this.parts.values()) {
       if (!waits(part)) continue;
@@ -357,21 +357,21 @@ var Hub = class {
     for (const part of this.parts.values()) (here ? part.joined : part.left)?.call(part, id);
   }
   /** A phone that lost its battery or drove into a tunnel does not say goodbye. Others only notice if they are there. */
-  fellSilent(m, now2) {
-    if (!m.line || m.away || now2 - Math.max(m.heardAt, this.watchedSince) < SILENT) return false;
-    return [...this.members.values()].some((other) => other !== m && other.goneAt === null && now2 - other.heardAt < SILENT / 2);
+  fellSilent(m, now3) {
+    if (!m.line || m.away || now3 - Math.max(m.heardAt, this.watchedSince) < SILENT) return false;
+    return [...this.members.values()].some((other) => other !== m && other.goneAt === null && now3 - other.heardAt < SILENT / 2);
   }
   /** Whoever is away or gone gets everything about the others again when they are back. */
   tellOthers(id, msg) {
-    const text2 = JSON.stringify(msg);
-    for (const [other, m] of this.members) if (other !== id && !(msg.t === "p" && m.away)) m.line?.send(text2);
+    const text3 = JSON.stringify(msg);
+    for (const [other, m] of this.members) if (other !== id && !(msg.t === "p" && m.away)) m.line?.send(text3);
   }
   /** Letters wait for somebody who has lost the connection. */
   toMember(to, m, id) {
     const member = this.members.get(to);
     if (!member) return;
-    const text2 = member.letters.put((n) => JSON.stringify({ t: "m", n, m, id }));
-    member.line?.send(text2);
+    const text3 = member.letters.put((n) => JSON.stringify({ t: "m", n, m, id }));
+    member.line?.send(text3);
     this.unsaved = true;
   }
   /**
@@ -379,9 +379,9 @@ var Hub = class {
    * connection: the game says again what was not, and a letter that went missing without a word never would be.
    */
   keepsPace(member, { t }) {
-    const now2 = this.now();
-    member.allowance = Math.min(BURST, member.allowance + (now2 - member.countedAt) * PACE) - 1;
-    member.countedAt = now2;
+    const now3 = this.now();
+    member.allowance = Math.min(BURST, member.allowance + (now3 - member.countedAt) * PACE) - 1;
+    member.countedAt = now3;
     if (member.allowance >= -FLOOD) return t !== "p" || member.allowance >= 0;
     const { line } = member;
     this.lose(member, false);
@@ -390,9 +390,9 @@ var Hub = class {
   }
 };
 var waits = (part) => part.tick !== void 0 && (part.busy?.() ?? true);
-function read(text2) {
+function read(text3) {
   try {
-    const msg = JSON.parse(text2);
+    const msg = JSON.parse(text3);
     return msg && typeof msg === "object" && typeof msg.t === "string" ? msg : null;
   } catch {
     return null;
@@ -430,9 +430,9 @@ var EmotePace = class {
   left = BURST2;
   countedAt = 0;
   /** Uses one up, or says false when there is none left. `now` is in seconds. */
-  take(now2) {
-    this.left = Math.min(BURST2, this.left + Math.max(0, now2 - this.countedAt) / this.every);
-    this.countedAt = now2;
+  take(now3) {
+    this.left = Math.min(BURST2, this.left + Math.max(0, now3 - this.countedAt) / this.every);
+    this.countedAt = now3;
     if (this.left < 1) return false;
     this.left--;
     return true;
@@ -846,35 +846,35 @@ var MatchReferee = class {
   // Time
   /** Everything that is overdue. */
   decide() {
-    const now2 = this.room.now();
+    const now3 = this.room.now();
     for (const result of this.results) {
-      if (result.sure || now2 - result.at < WRITTEN) continue;
+      if (result.sure || now3 - result.at < WRITTEN) continue;
       result.sure = true;
       for (const id of result.owed) this.sendResult(id, result);
     }
     for (const [key, court] of Object.entries(this.courts)) {
-      if (court.game) this.checkGame(key, court.game, now2);
+      if (court.game) this.checkGame(key, court.game, now3);
       else if (court.card?.ready.length === 2) this.begin(court, court.card);
-      else if (court.card?.until && now2 > court.card.until) {
+      else if (court.card?.until && now3 > court.card.until) {
         const { ready, who } = court.card;
         const slow = ready.includes(who[1]) ? who[0] : who[1];
         court.line.push(...court.line.splice(court.line.findIndex((w) => w.id === slow), 1));
         this.arrange(key);
       }
     }
-    this.results = this.results.filter((r) => now2 - r.at < (r.stake && r.owed.length ? KEEP : KEEP_SETTLED));
+    this.results = this.results.filter((r) => now3 - r.at < (r.stake && r.owed.length ? KEEP : KEEP_SETTLED));
   }
-  checkGame(key, game, now2) {
+  checkGame(key, game, now3) {
     if (game.at === null) {
-      if (now2 - game.asked > LOCK_TIME) this.finish(key, null, "off");
+      if (now3 - game.asked > LOCK_TIME) this.finish(key, null, "off");
       return;
     }
-    if (now2 - game.at > LONGEST) return this.finish(key, null, "unclear");
-    if (game.pause && now2 > game.pause.until) return this.giveUp(key, game.pause.id, "left");
+    if (now3 - game.at > LONGEST) return this.finish(key, null, "unclear");
+    if (game.pause && now3 > game.pause.until) return this.giveUp(key, game.pause.id, "left");
     const [a, b] = game.said;
     if (a === null === (b === null)) return;
     const quiet = a === null ? 0 : 1;
-    const waited = now2 - game.saidAt;
+    const waited = now3 - game.saidAt;
     if (waited > SURELY) {
       const winner = admitted(game);
       this.finish(key, winner, winner === null ? "unclear" : "played");
@@ -898,9 +898,9 @@ var MatchReferee = class {
   }
   tellAll() {
     const courts = this.news();
-    const text2 = JSON.stringify(courts);
-    if (text2 === this.told) return;
-    this.told = text2;
+    const text3 = JSON.stringify(courts);
+    if (text3 === this.told) return;
+    this.told = text3;
     this.room.sendAll({ part: this.part, type: "courts", courts });
   }
   news() {
@@ -976,8 +976,190 @@ var skyKeeper = (room) => {
 // src/net/parts.ts
 var ROOM_PARTS = [matchReferee, skyKeeper, emoteRelay];
 
+// server/player.ts
+import { DurableObject } from "cloudflare:workers";
+
+// src/net/accounts.ts
+var LARGEST_SAVE = 2e4;
+function nameKey(name) {
+  const key = cleanName(name).normalize("NFKD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").toLowerCase().replace(/[ ._'-]/g, "").normalize("NFKC");
+  return key || null;
+}
+var isPin = (pin) => typeof pin === "string" && /^\d{4}$/.test(pin);
+
+// server/player.ts
+var FREE_TRIES = 5;
+var WAITS = [60, 300, 900, 3600];
+var MOST_DEVICES = 8;
+var MOST_STAMPS = 12;
+var ROUNDS = 5e4;
+var no = (why, wait) => ({ ok: false, why, wait });
+var now = () => Date.now() / 1e3;
+var isId = (text3) => typeof text3 === "string" && /^[a-z0-9]{8,40}$/.test(text3);
+var hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+var random2 = (bytes) => hex(crypto.getRandomValues(new Uint8Array(bytes)));
+var text2 = (from) => new TextEncoder().encode(from);
+async function scramble(pin, salt) {
+  const key = await crypto.subtle.importKey("raw", text2(pin), "PBKDF2", false, ["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: text2(salt), iterations: ROUNDS }, key, 256));
+}
+var digest = async (token) => hex(await crypto.subtle.digest("SHA-256", text2(token)));
+var Player = class extends DurableObject {
+  known = null;
+  constructor(ctx, env) {
+    super(ctx, env);
+    void ctx.blockConcurrencyWhile(async () => {
+      this.known = await ctx.storage.get("player") ?? null;
+    });
+  }
+  /** Everything but a new name, which takes two of these objects (accounts.ts). One at a time, so that nobody can try two PINs at once. */
+  ask(ask) {
+    return this.ctx.blockConcurrencyWhile(() => this.answer(ask));
+  }
+  async answer(ask) {
+    if (ask.do === "make") return this.make(ask);
+    const me = this.known;
+    if (!me) return no(ask.do === "enter" ? "unknown" : "out");
+    if (ask.do === "enter") return this.enter(me, ask.pin);
+    const device = isId(ask.token) ? await digest(ask.token) : "";
+    if (!me.devices.includes(device)) return no("out");
+    switch (ask.do) {
+      case "open":
+        if (!isId(ask.page)) return no("odd");
+        await this.keep({ ...me, page: ask.page });
+        return { ok: true, name: me.name, save: me.save, stamp: newest(me), yours: me.from === device, had: Array.isArray(ask.last) && me.stamps.some((stamp) => ask.last.includes(stamp)) };
+      case "save":
+        if (me.page !== ask.page) return no("elsewhere");
+        if (!isSave(ask.save) || !isId(ask.stamp)) return no("odd");
+        await this.keep({ ...me, save: ask.save, from: device, stamps: [...me.stamps, ask.stamp].slice(-MOST_STAMPS) });
+        return { ok: true, name: me.name, stamp: ask.stamp };
+      case "pin":
+        if (!isPin(ask.pin)) return no("odd");
+        await this.keep({ ...me, ...await newPin(ask.pin), devices: [device], wrong: 0, until: 0 });
+        return { ok: true, name: me.name };
+      case "leave":
+        await this.keep({ ...me, devices: me.devices.filter((d) => d !== device) });
+        return { ok: true, name: me.name };
+      case "erase":
+        await this.forget();
+        return { ok: true, name: me.name };
+      default:
+        return no("odd");
+    }
+  }
+  async make(ask) {
+    if (this.known) return no("taken");
+    if (!isPin(ask.pin) || !isId(ask.page) || !isId(ask.stamp) || !isSave(ask.save)) return no("odd");
+    const token = random2(20);
+    const name = cleanName(ask.name);
+    const from = await digest(token);
+    await this.keep({ name, ...await newPin(ask.pin), devices: [from], page: ask.page, save: ask.save, from, stamps: [ask.stamp], wrong: 0, until: 0 });
+    return { ok: true, name, token, stamp: ask.stamp };
+  }
+  async enter(me, pin) {
+    if (now() < me.until) return no("wait", Math.ceil(me.until - now()));
+    if (!isPin(pin)) return no("odd");
+    if (await scramble(pin, me.salt) !== me.pin) {
+      const wrong = me.wrong + 1;
+      const wait = wrong < FREE_TRIES ? 0 : WAITS[Math.min(wrong - FREE_TRIES, WAITS.length - 1)];
+      await this.keep({ ...me, wrong, until: wait ? now() + wait : 0 });
+      return wait ? no("wait", wait) : no("wrong");
+    }
+    const token = random2(20);
+    await this.keep({ ...me, devices: [...me.devices, await digest(token)].slice(-MOST_DEVICES), wrong: 0, until: 0 });
+    return { ok: true, name: me.name, token, save: me.save, stamp: newest(me) };
+  }
+  /** Whoever has this token takes another name: the whole record, to be put under that one. Null when they may not. */
+  async handOver(token) {
+    const me = this.known;
+    return me && isId(token) && me.devices.includes(await digest(token)) ? me : null;
+  }
+  /** Moves in under this name, unless somebody else has it. The same player may write it another way. */
+  async moveIn(record, name) {
+    if (this.known && this.known.salt !== record.salt) return false;
+    await this.keep({ ...record, name });
+    return true;
+  }
+  async forget() {
+    this.known = null;
+    await this.ctx.storage.deleteAll();
+  }
+  async keep(record) {
+    this.known = record;
+    await this.ctx.storage.put("player", record);
+  }
+};
+var newest = ({ stamps }) => stamps[stamps.length - 1];
+async function newPin(pin) {
+  const salt = random2(16);
+  return { salt, pin: await scramble(pin, salt) };
+}
+var isSave = (save) => typeof save === "object" && save !== null && !Array.isArray(save) && JSON.stringify(save).length <= LARGEST_SAVE;
+async function askPlayer(ask, env) {
+  const find = (name2) => {
+    const key = nameKey(name2);
+    return key === null ? null : env.PLAYERS.get(env.PLAYERS.idFromName(key));
+  };
+  const player = find(ask.name);
+  if (!player) return no("odd");
+  if (ask.do !== "rename") return player.ask(ask);
+  const other = find(ask.to);
+  if (!other) return no("odd");
+  const record = await player.handOver(ask.token);
+  if (!record) return no("out");
+  const name = cleanName(ask.to);
+  if (!await other.moveIn(record, name)) return no("taken");
+  if (nameKey(ask.name) !== nameKey(ask.to)) await player.forget();
+  return { ok: true, name };
+}
+
+// server/visits.ts
+var WINDOW = 600;
+var MOST2 = { room: 300, newRoom: 20, ask: 900, try: 60, newPlayer: 60 };
+var MOST_KNOWN = 5e3;
+var visits = /* @__PURE__ */ new Map();
+function welcome(address, visit, now3) {
+  let visitor = visits.get(address);
+  if (!visitor || now3 - visitor.since > WINDOW) {
+    if (visits.size >= MOST_KNOWN) visits.clear();
+    visitor = { since: now3, count: { room: 0, newRoom: 0, ask: 0, try: 0, newPlayer: 0 } };
+    visits.set(address, visitor);
+  }
+  const { count: count2 } = visitor;
+  if (visit === "newRoom") count2.room++;
+  return ++count2[visit] <= MOST2[visit] && count2.room <= MOST2.room;
+}
+
+// server/answers.ts
+var LARGEST_ASK = 24e3;
+var VISITS = { make: "newPlayer", enter: "try", open: "ask", save: "ask", rename: "newPlayer", pin: "ask", leave: "ask", erase: "ask" };
+async function answerGame(request, page, address, env) {
+  const say = (answer, status = 200) => new Response(JSON.stringify(answer), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": page, Vary: "Origin" }
+  });
+  if (request.method !== "POST") return say(null, 405);
+  const ask = read2(await request.text());
+  if (!ask) return say(null, 400);
+  if (!welcome(address, VISITS[ask.do], Date.now() / 1e3)) return say({ ok: false, why: "wait", wait: WINDOW }, 429);
+  try {
+    return say(await askPlayer(ask, env));
+  } catch {
+    return say(null, 503);
+  }
+}
+function read2(body) {
+  if (body.length > LARGEST_ASK) return null;
+  try {
+    const ask = JSON.parse(body);
+    return ask && typeof ask === "object" && Object.hasOwn(VISITS, String(ask.do)) ? ask : null;
+  } catch {
+    return null;
+  }
+}
+
 // server/frontPage.ts
-var VERSION2 = "8341166a30f0";
+var VERSION2 = "cf0719e9d915";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
@@ -986,7 +1168,7 @@ function frontPage(host) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>02151 \xB7 Rooms</title>
+<title>02151 \xB7 Server</title>
 <style>
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0d131a; color: #f4f6f8; font: 17px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 26rem; padding: 2rem 1.5rem; }
@@ -999,8 +1181,8 @@ function frontPage(host) {
 </style>
 <main>
   <p class="game">02151 \xB7 Revere, Massachusetts</p>
-  <h1>The room server works</h1>
-  <p>This is its address. Send it to whoever works on the game, and friends can play together.</p>
+  <h1>The server works</h1>
+  <p>This is its address. Send it to whoever works on the game. Then players can keep their game with a name and a PIN, and friends can drive together.</p>
   <code id="address">${address}</code>
   <button id="copy">Copy the address</button>
   <small>Version ${VERSION2}</small>
@@ -1014,24 +1196,6 @@ function frontPage(host) {
   );
 }
 
-// server/visits.ts
-var MINUTES = 10;
-var MOST_VISITS = 300;
-var MOST_ROOMS = 20;
-var MOST_KNOWN = 5e3;
-var visits = /* @__PURE__ */ new Map();
-function welcome(address, makes2, now2) {
-  let visitor = visits.get(address);
-  if (!visitor || now2 - visitor.since > MINUTES * 60) {
-    if (visits.size >= MOST_KNOWN) visits.clear();
-    visitor = { since: now2, came: 0, made: 0 };
-    visits.set(address, visitor);
-  }
-  visitor.came++;
-  if (makes2) visitor.made++;
-  return visitor.came <= MOST_VISITS && visitor.made <= MOST_ROOMS;
-}
-
 // server/worker.ts
 var PAGES = [/^https:\/\/ergiismahili\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 var ROOM = new RegExp(`^/room/([${CODE_LETTERS}]{${CODE_LENGTH}})$`);
@@ -1040,21 +1204,23 @@ var worker_default = {
     const { pathname, host } = new URL(request.url);
     if (pathname === "/") return frontPage(host);
     const code = ROOM.exec(pathname)?.[1];
-    if (!code) return new Response("There is nothing here.", { status: 404 });
-    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Only for the game.", { status: 426 });
+    if (!code && pathname !== "/player") return new Response("There is nothing here.", { status: 404 });
+    if (code && request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Only for the game.", { status: 426 });
     const page = request.headers.get("Origin") ?? "";
     if (!PAGES.some((known) => known.test(page))) return new Response("Only for the game.", { status: 403 });
-    if (!welcome(request.headers.get("CF-Connecting-IP") ?? "", makes(request), now())) return new Response("Too often. Wait a few minutes.", { status: 429 });
+    const address = request.headers.get("CF-Connecting-IP") ?? "";
+    if (!code) return answerGame(request, page, address, env);
+    if (!welcome(address, makes(request) ? "newRoom" : "room", now2())) return new Response("Too often. Wait a few minutes.", { status: 429 });
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
   }
 };
-var now = () => Date.now() / 1e3;
+var now2 = () => Date.now() / 1e3;
 var makes = (request) => new URL(request.url).search === "?make";
 var WRITE_EVERY = 3;
 var SOONEST = 5;
 var MOST_STRANGERS = MAX_PLAYERS;
-var Room = class extends DurableObject {
-  hub = new Hub(now, ROOM_PARTS);
+var Room = class extends DurableObject2 {
+  hub = new Hub(now2, ROOM_PARTS);
   ears = /* @__PURE__ */ new Map();
   /** What the storage holds, when it was put there, and when the alarm goes off (ms, null for never). */
   written = "";
@@ -1100,7 +1266,7 @@ var Room = class extends DurableObject {
     this.alarmAt = null;
     this.tick();
     if (this.hub.over) {
-      this.hub = new Hub(now, ROOM_PARTS);
+      this.hub = new Hub(now2, ROOM_PARTS);
       this.written = "";
       for (const socket of [...this.ears.keys()]) this.listen(socket, null, false);
       return this.ctx.storage.deleteAll();
@@ -1113,7 +1279,7 @@ var Room = class extends DurableObject {
     try {
       this.written = await this.ctx.storage.get("room") ?? "";
       this.alarmAt = await this.ctx.storage.getAlarm();
-      if (this.written) this.hub = new Hub(now, ROOM_PARTS, JSON.parse(this.written));
+      if (this.written) this.hub = new Hub(now2, ROOM_PARTS, JSON.parse(this.written));
     } catch {
       this.written = "";
     }
@@ -1122,9 +1288,9 @@ var Room = class extends DurableObject {
   }
   listen(socket, whose, mayOpen) {
     const line = {
-      send: (text2) => {
+      send: (text3) => {
         try {
-          socket.send(text2);
+          socket.send(text3);
         } catch {
         }
       },
@@ -1134,34 +1300,34 @@ var Room = class extends DurableObject {
   }
   /** Whatever was said may have to be written down, or start something that needs the clock. */
   after() {
-    if (now() - this.tickedAt >= 1) this.tick();
+    if (now2() - this.tickedAt >= 1) this.tick();
     if (!this.beat && (this.hub.unsaved || this.hub.busy)) this.beat = setTimeout(() => this.next(), 1e3);
   }
   next() {
     this.beat = null;
     this.tick();
-    if (now() - this.writtenAt >= WRITE_EVERY) this.write();
+    if (now2() - this.writtenAt >= WRITE_EVERY) this.write();
     this.plan();
     this.after();
   }
   tick() {
-    this.tickedAt = now();
+    this.tickedAt = now2();
     this.hub.tick();
   }
   write() {
     if (!this.hub.unsaved) return;
-    const text2 = JSON.stringify(this.hub.save());
+    const text3 = JSON.stringify(this.hub.save());
     this.hub.unsaved = false;
-    this.writtenAt = now();
-    if (text2 === this.written) return;
-    this.written = text2;
-    void quietly(() => this.ctx.storage.put("room", text2, { allowUnconfirmed: true }));
+    this.writtenAt = now2();
+    if (text3 === this.written) return;
+    this.written = text3;
+    void quietly(() => this.ctx.storage.put("room", text3, { allowUnconfirmed: true }));
   }
   /** Sets the alarm for whatever is due next. One that goes off too early does no harm. */
   plan() {
     const { due } = this.hub;
     if (due === null) return;
-    const at = Math.max(due, now() + SOONEST) * 1e3;
+    const at = Math.max(due, now2() + SOONEST) * 1e3;
     if (this.alarmAt !== null && this.alarmAt <= at && this.alarmAt > Date.now() - 6e4) return;
     this.alarmAt = at;
     void quietly(() => this.ctx.storage.setAlarm(at, { allowUnconfirmed: true }));
@@ -1180,6 +1346,7 @@ function hangUp(socket, code = CLOSED.left) {
   }
 }
 export {
+  Player,
   Room,
   worker_default as default
 };

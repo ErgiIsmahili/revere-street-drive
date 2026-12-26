@@ -37,9 +37,10 @@ interface RoomSocket extends WebSocket {
   deserializeAttachment(): unknown;
 }
 
-interface DurableObjectNamespace {
+interface DurableObjectNamespace<T> {
   idFromName(name: string): DurableObjectId;
-  get(id: DurableObjectId): { fetch(request: Request): Promise<Response> };
+  /** Its public methods can be called from outside, if they return promises. */
+  get(id: DurableObjectId): Pick<T, { [K in keyof T]: T[K] extends (...args: never[]) => Promise<unknown> ? K : never }[keyof T]>;
 }
 interface DurableObjectId {
   readonly name?: string;
