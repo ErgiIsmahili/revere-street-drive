@@ -26,6 +26,7 @@
     "verify:friends": "node scripts/verify-friends.mjs",
     "verify:rides": "node scripts/verify-rides.mjs",
     "verify:money": "node scripts/verify-money.mjs",
+    "verify:courts": "node scripts/verify-courts.mjs",
     "verify:park": "node scripts/verify-park.mjs",
     "verify:saves": "node scripts/verify-saves.mjs",
     "verify:downloads": "node scripts/verify-downloads.mjs",

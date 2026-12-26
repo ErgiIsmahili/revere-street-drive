@@ -52,9 +52,16 @@ interface FlatPad {
   deck?: { from: number; to: number; rise: number; ramp: number; banked: boolean };
 }
 
+/** Level ground under a court: its paving, and `around` it as far as the level part goes. */
+interface CourtPad extends FlatPad {
+  paving: [halfLen: number, halfWid: number];
+}
+
 /** Level pads and bridges by map square. Heights are asked for millions of times, and most squares have no pad. */
 const PAD_CELL = 64;
 const padCells = new Map<number, FlatPad[]>();
+/** The same for courts, which come last: the ground around them goes from one to the next, and to whatever else is there. */
+const courtCells = new Map<number, CourtPad[]>();
 const padKey = (cx: number, cz: number): number => (cx + 32768) * 65536 + (cz + 32768);
 
 /**
@@ -91,8 +98,8 @@ export function onLevelGround(x: number, z: number): boolean {
 }
 
 /**
- * Registers a level graded terrace pad (e.g., basketball court, tennis court, stadium field)
- * so athletic surfaces sit dead-level at their real-world elevation with a smooth hillside blend.
+ * Registers a level graded terrace pad for a ball field, so that it sits dead-level at its real-world elevation with a
+ * smooth hillside blend.
  */
 export function registerLevelTerracePad(
   x: number,
@@ -112,13 +119,34 @@ export function registerLevelTerracePad(
   return y;
 }
 
-function addPad(pad: FlatPad): void {
+/**
+ * Levels the ground under a court whose paving is `length` by `width`, and up to `around` meters from it, at the height
+ * `level`. From there it slopes to the ground nearby within `feather` meters. Courts on ground that is level already
+ * stay as they are.
+ */
+export function registerCourtPad({ x, z, angle }: { x: number; z: number; angle: number }, [length, width]: [number, number], around: number, feather: number, level: number): void {
+  if (onLevelGround(x, z)) return;
+  const [halfLen, halfWid] = [length / 2 + around, width / 2 + around];
+  const pad: CourtPad = { x, z, halfLen, halfWid, cosA: Math.cos(angle), sinA: Math.sin(angle), feather, reach: Math.hypot(halfLen, halfWid) + feather, y: Math.max(0.4, level), paving: [length / 2, width / 2] };
+  addPad(pad, courtCells);
+}
+
+/** Digs out a bank next to a court down to the level of the court: `along` and `across` are from and to, from its middle (m). */
+export function levelBank(court: { x: number; z: number; angle: number }, along: [number, number], across: [number, number], feather: number): void {
+  const [cosA, sinA] = [Math.cos(court.angle), Math.sin(court.angle)];
+  const [u, v] = [(along[0] + along[1]) / 2, (across[0] + across[1]) / 2];
+  const [halfLen, halfWid] = [(along[1] - along[0]) / 2, (across[1] - across[0]) / 2];
+  const y = getTerrainHeight(court.x, court.z);
+  addPad({ x: court.x + u * cosA - v * sinA, z: court.z + u * sinA + v * cosA, halfLen, halfWid, cosA, sinA, feather, reach: Math.hypot(halfLen, halfWid) + feather, y });
+}
+
+function addPad<P extends FlatPad>(pad: P, cells: Map<number, P[]> = padCells as Map<number, P[]>): void {
   const { x, z, reach } = pad;
   for (let cx = Math.floor((x - reach) / PAD_CELL); cx <= Math.floor((x + reach) / PAD_CELL); cx++) {
     for (let cz = Math.floor((z - reach) / PAD_CELL); cz <= Math.floor((z + reach) / PAD_CELL); cz++) {
-      const list = padCells.get(padKey(cx, cz));
+      const list = cells.get(padKey(cx, cz));
       if (list) list.push(pad);
-      else padCells.set(padKey(cx, cz), [pad]);
+      else cells.set(padKey(cx, cz), [pad]);
     }
   }
 }
@@ -198,8 +226,35 @@ export function getTerrainHeight(x: number, z: number): number {
 
 /** Height `h` of the ground at a spot, with the level courts and fields and the bridges over water worked in. */
 export function levelPads(x: number, z: number, h: number): number {
-  const pads = padCells.get(padKey(Math.floor(x / PAD_CELL), Math.floor(z / PAD_CELL)));
-  if (!pads) return h;
+  const key = padKey(Math.floor(x / PAD_CELL), Math.floor(z / PAD_CELL));
+  const pads = padCells.get(key);
+  const courts = courtCells.get(key);
+  if (pads) h = levelFields(pads, x, z, h);
+  return courts ? levelCourts(courts, x, z, h) : h;
+}
+
+/** Between two courts the one whose paving is closer counts more, so each lies level and no step runs between them. */
+function levelCourts(courts: CourtPad[], x: number, z: number, h: number): number {
+  let [level, weights, most] = [0, 0, 0];
+  for (const p of courts) {
+    const [dx, dz] = [x - p.x, z - p.z];
+    if (Math.abs(dx) > p.reach || Math.abs(dz) > p.reach) continue;
+    const lx = Math.abs(dx * p.cosA + dz * p.sinA);
+    const lz = Math.abs(-dx * p.sinA + dz * p.cosA);
+    const far = Math.hypot(Math.max(0, lx - p.halfLen), Math.max(0, lz - p.halfWid)) / p.feather;
+    if (far >= 1) continue;
+    const off = Math.hypot(Math.max(0, lx - p.paving[0]), Math.max(0, lz - p.paving[1]));
+    if (off === 0) return p.y;
+    const w = 1 - far * far * (3 - 2 * far); // smoothstep blend
+    const counts = w / (off * off);
+    level += p.y * counts;
+    weights += counts;
+    most = Math.max(most, w);
+  }
+  return weights > 0 ? h + (level / weights - h) * most : h;
+}
+
+function levelFields(pads: FlatPad[], x: number, z: number, h: number): number {
   for (let i = 0; i < pads.length; i++) {
     const p = pads[i];
     const dx = x - p.x;

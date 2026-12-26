@@ -103,6 +103,8 @@ import {
   isNearTennisCourt,
   registerSportsTerracePads,
 } from './parksAndCourts';
+import { refineAroundCourts } from './courtGround';
+import { slabOf } from '../data/courts';
 import { buildRevereTrafficAndSigns, TrafficControlState } from './trafficAndSigns';
 import {
   SpatialChunkManager,
@@ -2095,7 +2097,8 @@ async function buildTerrainGeometry(worldW: number, worldD: number): Promise<Cut
   await breathe();
   geom.computeVertexNormals();
   await breathe();
-  return { ...(await cutWaterFromGround(geom, xs, zs, h)), besideBank };
+  const ground = refineAroundCourts(await cutWaterFromGround(geom, xs, zs, h), xs, zs, h);
+  return { ...ground, besideBank: (x, z) => ground.beside(x, z) ?? besideBank(x, z) };
 }
 
 /** Middle of each yellow pad on a corner ramp, which street furniture has to leave clear. */
@@ -5779,18 +5782,16 @@ export async function buildRevereWorld(
       const dz = z - c.z;
       const lx = dx * c.cosA + dz * c.sinA;
       const lz = -dx * c.sinA + dz * c.cosA;
-      if (Math.abs(lx) < c.length * 0.5 + 1.8 && Math.abs(lz) < c.width * 0.5 + 1.5) {
-        return c.y + 0.11;
-      }
+      const [length, width] = slabOf(c);
+      if (Math.abs(lx) < length / 2 && Math.abs(lz) < width / 2) return c.y + 0.11;
     }
     for (const t of parksAndCourts.tennisCourts) {
       const dx = x - t.x;
       const dz = z - t.z;
       const lx = dx * t.cosA + dz * t.sinA;
       const lz = -dx * t.sinA + dz * t.cosA;
-      if (Math.abs(lx) < t.length * 0.5 + 2.0 && Math.abs(lz) < t.width * 0.5 + 1.8) {
-        return t.y + 0.095;
-      }
+      const [length, width] = slabOf(t);
+      if (Math.abs(lx) < length / 2 && Math.abs(lz) < width / 2) return t.y + 0.095;
     }
     const playY = playgrounds.surfaceY(x, z);
     if (playY !== null) return playY;

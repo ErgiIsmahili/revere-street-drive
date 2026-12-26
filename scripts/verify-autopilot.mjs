@@ -10,7 +10,7 @@
  */
 import { lightsAndSigns, loadGame } from './traffic-map.mjs';
 
-const G = await loadGame(`export * from './src/game/autopilot'; export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/trafficStreets'; export * from './src/game/lotPaths'; export * from './src/game/lotData'; export * from './src/game/gpsSearch'; export { COURT_STOPS, ballStops } from './src/data/courts'; export * from './src/game/trafficPlan'; export * from './src/game/trafficFlow'; export { getHeightNear, getTerrainHeight } from './src/data/elevation';`);
+const G = await loadGame(`export * from './src/game/autopilot'; export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/trafficStreets'; export * from './src/game/lotPaths'; export * from './src/game/lotData'; export * from './src/game/gpsSearch'; export { COURT_STOPS, courtSolids } from './src/data/courts'; export * from './src/game/trafficPlan'; export * from './src/game/trafficFlow'; export { getHeightNear, getTerrainHeight } from './src/data/elevation';`);
 const { REVERE_CITY, REVERE_LANDMARKS } = G;
 const { roads, meta } = REVERE_CITY;
 const streets = G.joinStreets(roads);
@@ -41,7 +41,7 @@ const spread = (what, pts) => {
 };
 for (const b of REVERE_CITY.buildings) spread('wall', [...b.p, b.p[0]]);
 for (const f of REVERE_CITY.fences) spread('wall', f.p);
-for (const f of G.ballStops()) spread('wall', f);
+for (const f of G.courtSolids()) spread('wall', f);
 for (const lot of G.readLots()) {
   for (const r of lot.rows) {
     const at = (s, d) => [r.x + r.u[0] * s * G.STALL + r.v[0] * d, r.z + r.u[1] * s * G.STALL + r.v[1] * d];

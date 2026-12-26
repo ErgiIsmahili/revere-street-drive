@@ -212,7 +212,7 @@ const toLine = (x, z, [ax, az], [bx, bz]) => {
 };
 const sides = (ring) => ring.map((p, i) => [p, ring[(i + 1) % ring.length]]);
 const inside = (x, z, ring) => sides(ring).reduce((odd, [[ax, az], [bx, bz]]) => (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax ? !odd : odd), false);
-const barriers = [...G.ballStops()];
+const barriers = [...G.courtSolids()];
 for (const { p, k } of REVERE_CITY.fences) {
   // Playgrounds have their own fence with gates, and courts are open: see cityBuilder.ts
   if (playgrounds.some(({ outline }) => p.every(([x, z]) => sides(outline).some(([a, b]) => toLine(x, z, a, b) < 4.3)))) continue;

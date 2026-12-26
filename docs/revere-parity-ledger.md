@@ -474,11 +474,14 @@ and local news for what has changed since those photos. Everything here is insid
 | School bus yard, Revere Beach Parkway | Empty | Four rows of small buses | Aerial photo |
 | Shops all over | Roofs in the color of the sign | White or gray roofing | Aerial photos |
 | Oil terminal | White tanks only | One is blue | Aerial photo |
+| Belle Isle Inlet | No docks | Three docks: below the building at the foot of the hill by Winthrop Avenue, and two farther east. Walkways slope down from the bank to the floats | Aerial photos |
+| Eliot Circle | Four wooden poles with wires strung across the circle | None; it keeps metal lamps like the state roads around it | Aerial photos show no wires, but are too coarse to rule them out |
+| Wires, whole city | 65 runs went through a building or over its roof line | None do. At a bend one more pole takes them around the corner, across the street if need be (`roofCheck` in `src/game/revereUtilities.ts`) | Rule, not a survey |
 
 Looked at and left alone: the warehouse on Lee Burbank Highway (it replaced the tank farm that is in the photos), the warehouse
 at the old cinema on Squire Road, and 19 streets that stop just short of another one (real dead ends).
 
-Made up or typical: where beams, cranes, trailers and heaps stand at Wonderland; backstops and benches; the spot of the press
+Made up or typical: which boats lie at the docks; where beams, cranes, trailers and heaps stand at Wonderland; backstops and benches; the spot of the press
 box, scoreboard and dugouts at McMackin Field; the backs of the two apartment buildings; single stones and trees.
 
 ## Harry Della Russo Stadium's Block
@@ -509,6 +512,28 @@ from 7.6 m to 5.7 m past it. It is laid out with `makeStrip`, without bridges. `
 - The stands can be climbed by the ramps, and people can walk below them from the gate on Park Avenue.
 - The field house stands at the height of the field, as the survey shows, so only its upper half rises above the sidewalks.
 - Level pads at other courts and fields fade out all the way round; turned ones used to be cut off at their corners.
+
+---
+
+## Ball Courts
+
+All 12 basketball and 8 tennis courts, gone over one by one in December 2026 with the aerial photo, the height map, pictures of
+each and a few seconds of a game on each (`[courts]` in a commit message, `scripts/court-tour.py`). `npm run verify:courts` keeps
+what can be measured.
+
+| What was wrong | Now |
+| :--- | :--- |
+| Grass came up through the corners of eight courts, by up to 0.4 m at Hill Park and Harmon Park, and people next to courts stood in the ground or over it, because the ground is drawn between points 17 m apart | The ground around courts is drawn in pieces of 2 m (`src/game/courtGround.ts`), and slopes from each court to the next one or to the land nearby. The banks at Hill Park are dug out to the courts, which lie 1 m further south, in the middle of the level ground in the height map |
+| The light of the South tennis court at Hill Park lay over the edge of the wall to the field, the one of the North court on a bank | Both are next to their court, on level ground |
+| Tennis courts stood on concrete 0.3 m high, up to 0.5 m at Curtis Park, with a gap between two of a pair | As high as the basketball courts, and pairs meet |
+| Benches and lights of the two Hill Park basketball courts stood on each other's paving, benches at Louis Pasteur Park in the street | On the open sides |
+| Curbs of the parking lots ran across the courts at Gibson Park and Central Revere Park | They stop at the court |
+| Hoops, fences behind the baselines, benches, light poles and tennis nets could be walked and driven through | They are solid (`courtSolids()` in `src/data/courts.ts`) |
+| Feet sank into the paving at the ends of courts | People stand on all of the paving |
+| A car left on a court stayed in the middle of the game | It is put next to the court when a game starts (`src/game/courtCar.ts`) |
+| All tennis courts were blue and green | Gibson Park's are green on red, Curtis Park's green, as in the aerial photo |
+
+The aerial photo shows 2 m per pixel, so a court can be off by about that much. In North Revere Park it does not show a court clearly.
 
 ---
 
