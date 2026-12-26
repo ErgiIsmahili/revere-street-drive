@@ -88,7 +88,7 @@ export class StreetMap {
   constructor(G, lines) {
     this.G = G;
     const { meta, roads } = G.REVERE_CITY;
-    // Where the player's car is stopped at the edge of the map (carController.ts). Traffic stays inside too.
+    // Where the player's car has its nose at the barrier around the map (mapEnd.ts). Traffic stays inside too.
     this.limit = [meta.worldW / 2 - 16, meta.worldD / 2 - 16];
     this.ways = [];
     /** The ways that lead to and from each corner. */

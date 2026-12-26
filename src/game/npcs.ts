@@ -11,6 +11,7 @@ import {
 } from '../data/revereCity';
 import { isUpperRoad } from '../data/crossings';
 import { RiggedHumanActor, HumanVariant } from './humanCharacter';
+import { atMapEnd } from './mapEnd';
 import { pedestrianLook, useOldPeople } from './people';
 import { createRadialGradientTexture } from './textures';
 
@@ -423,7 +424,7 @@ export class NpcSystem {
         const coastX = getCoastXAtZ(targetZ);
         const bx = coastX - 20 - Math.random() * 24;
         const d = Math.hypot(bx - px, targetZ - pz);
-        if (d < minDist || d > maxDist + 55) continue;
+        if (d < minDist || d > maxDist + 55 || atMapEnd(bx, targetZ, 2)) continue;
         let tooClose = false;
         for (let j = 0; j < this.agents.length; j++) {
           const o = this.agents[j];
@@ -542,7 +543,7 @@ export class NpcSystem {
           const cx = a[0] + dx * t + offX;
           const cz = a[1] + dz * t + offZ;
 
-          if (!hasSpacing(cx, cz, minSepSq)) continue;
+          if (atMapEnd(cx, cz, 2) || !hasSpacing(cx, cz, minSepSq)) continue;
 
           agent.road = seg.road;
           agent.segIdx = seg.segIdx;
@@ -579,7 +580,7 @@ export class NpcSystem {
     for (let i = 0; i < this.sidewalkSegments.length; i += 6) {
       const seg = this.sidewalkSegments[i];
       const d = Math.hypot(seg.mx - px, seg.mz - pz);
-      if (d < minDist * 0.7) continue;
+      if (d < minDist * 0.7 || atMapEnd(seg.mx, seg.mz, 2)) continue;
       if (d < bestScore && hasSpacing(seg.mx, seg.mz, 100)) {
         bestScore = d;
         bestSeg = seg;
@@ -755,6 +756,8 @@ export class NpcSystem {
         a.x = na[0] + ndx * a.t + a.offX;
         a.z = na[1] + ndz * a.t + a.offZ;
         targetHeading = Math.atan2(ux, -uz);
+        // Back again at the edge of the map
+        if (atMapEnd(a.x, a.z, 1.2) && !atMapEnd(a.x - ux, a.z - uz, 1.2)) a.dir = a.dir === 1 ? -1 : 1;
       } else {
         a.beachAngle += Math.sin(a.phase * 0.25) * dt * 0.45;
         const ux = Math.sin(a.beachAngle);
@@ -764,6 +767,7 @@ export class NpcSystem {
         const coastX = getCoastXAtZ(a.z);
         if (a.x > coastX - 10) a.beachAngle = -Math.PI * 0.5;
         if (a.x < coastX - 52) a.beachAngle = Math.PI * 0.5;
+        if (atMapEnd(a.x, a.z, 1.2)) a.beachAngle = a.z > 0 ? 0 : Math.PI;
         targetHeading = Math.atan2(ux, -uz);
       }
 

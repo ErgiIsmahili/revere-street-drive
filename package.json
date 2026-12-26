@@ -15,6 +15,7 @@
     "verify:riders": "node scripts/verify-riders.mjs",
     "verify:streets": "node scripts/verify-streets.mjs",
     "verify:gps": "node scripts/verify-gps.mjs",
+    "verify:end": "node scripts/verify-map-end.mjs",
     "verify:houses": "node scripts/verify-houses.mjs",
     "plan:traffic": "node scripts/plan-traffic.mjs",
     "fit:houses": "node scripts/fit-houses.mjs",
