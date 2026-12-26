@@ -98,6 +98,10 @@ export class CameraRig {
   private desiredCamPos = new THREE.Vector3();
   private desiredLook = new THREE.Vector3();
   private camRoll = 0;
+  /** From 0 to 1 while the boost is on. */
+  private surge = 0;
+  private jolt = 0;
+  private boosted = false;
   private chaseHeading = 0;
   private chaseHeadingInit = false;
   private fov: number;
@@ -160,6 +164,12 @@ export class CameraRig {
       override,
     } = s;
     const camera = this.camera;
+    // The boost pulls the car away from the camera for a moment, with a jolt when it lights
+    if (isBoosting && !this.boosted) this.jolt = 1;
+    this.boosted = isBoosting;
+    this.jolt *= Math.exp(-5 * dt);
+    this.surge += ((isBoosting ? 1 : 0) - this.surge) * (1 - Math.exp(-(isBoosting ? 7 : 2.6) * dt));
+    const { surge } = this;
     if (camera.fov !== this.fov) {
       camera.fov = this.fov; // the director had it
       camera.updateProjectionMatrix();
@@ -267,7 +277,7 @@ export class CameraRig {
         this.camPos.lerp(this.desiredCamPos, expAlpha(9.5));
         this.camTarget.lerp(this.desiredLook, expAlpha(13.5));
       }
-      const targetFov = 60 + portraitFovBoost + Math.min(14, absSpeed * 0.17) + (isBoosting ? 5.5 : 0);
+      const targetFov = 60 + portraitFovBoost + Math.min(14, absSpeed * 0.17) + surge * 9;
       if (Math.abs(camera.fov - targetFov) > 0.08) {
         camera.fov += (targetFov - camera.fov) * expAlpha(5.5);
         camera.updateProjectionMatrix();
@@ -297,7 +307,7 @@ export class CameraRig {
         this.camPos.lerp(this.desiredCamPos, expAlpha(8.0));
         this.camTarget.lerp(this.desiredLook, expAlpha(12.0));
       }
-      const targetFov = 58 + portraitFovBoost + Math.min(12, absSpeed * 0.14) + (isBoosting ? 4.5 : 0);
+      const targetFov = 58 + portraitFovBoost + Math.min(12, absSpeed * 0.14) + surge * 8;
       if (Math.abs(camera.fov - targetFov) > 0.08) {
         camera.fov += (targetFov - camera.fov) * expAlpha(5.2);
         camera.updateProjectionMatrix();
@@ -314,7 +324,7 @@ export class CameraRig {
       this.desiredLook.set(lookX, y * 0.45 + getHeightNear(lookX, lookZ, y) * 0.55 + 0.72, lookZ);
       this.camPos.copy(this.desiredCamPos);
       this.camTarget.lerp(this.desiredLook, expAlpha(22));
-      const targetFov = 72 + portraitFovBoost * 0.6 + Math.min(13, absSpeed * 0.16) + (isBoosting ? 6 : 0);
+      const targetFov = 72 + portraitFovBoost * 0.6 + Math.min(13, absSpeed * 0.16) + surge * 9;
       if (Math.abs(camera.fov - targetFov) > 0.1) {
         camera.fov += (targetFov - camera.fov) * expAlpha(6);
         camera.updateProjectionMatrix();
@@ -328,7 +338,7 @@ export class CameraRig {
       this.desiredLook.set(lookX, y * 0.45 + getHeightNear(lookX, lookZ, y) * 0.55 + 1.08, lookZ);
       this.camPos.copy(this.desiredCamPos);
       this.camTarget.lerp(this.desiredLook, expAlpha(18));
-      const targetFov = 68 + portraitFovBoost * 0.65 + Math.min(12, absSpeed * 0.15) + (isBoosting ? 5 : 0);
+      const targetFov = 68 + portraitFovBoost * 0.65 + Math.min(12, absSpeed * 0.15) + surge * 8;
       if (Math.abs(camera.fov - targetFov) > 0.1) {
         camera.fov += (targetFov - camera.fov) * expAlpha(6);
         camera.updateProjectionMatrix();
@@ -345,7 +355,7 @@ export class CameraRig {
       );
       this.camPos.copy(this.desiredCamPos);
       this.camTarget.lerp(this.desiredLook, expAlpha(20));
-      const targetFov = 66 + portraitFovBoost * 0.65 + Math.min(10, absSpeed * 0.12) + (isBoosting ? 4 : 0);
+      const targetFov = 66 + portraitFovBoost * 0.65 + Math.min(10, absSpeed * 0.12) + surge * 7;
       if (Math.abs(camera.fov - targetFov) > 0.1) {
         camera.fov += (targetFov - camera.fov) * expAlpha(6);
         camera.updateProjectionMatrix();
@@ -392,7 +402,7 @@ export class CameraRig {
       // Subtle road-texture micro-shake when cruising, drifting, boosting, or scraping walls (GTA V feel)
       const cruiseShake = absSpeed > 12 ? Math.min(0.036, (absSpeed - 12) * 0.00058) : 0;
       const driftShake = isDrifting && absSpeed > 8 ? 0.022 : 0;
-      const shake = Math.max(impactShake, isBoosting ? 0.068 : Math.max(cruiseShake, driftShake));
+      const shake = Math.max(impactShake, isBoosting ? 0.02 + this.jolt * 0.07 : Math.max(cruiseShake, driftShake));
       if (shake > 0.001) {
         camera.position.x += (Math.sin(elapsed * 43.7) * 0.65 + Math.cos(elapsed * 29.1) * 0.35) * shake;
         camera.position.y += (Math.cos(elapsed * 51.3) * 0.7 + Math.sin(elapsed * 33.4) * 0.3) * shake * 0.75;

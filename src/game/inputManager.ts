@@ -6,7 +6,6 @@ export interface InputActions {
   onToggleOnFoot: () => void;
   onCycleCamera: () => void;
   onCycleTime: () => void;
-  onCycleMapLayer: () => void;
   onHorn: () => void;
   onToggleAudio: () => void;
   onReset: () => void;
@@ -130,8 +129,6 @@ export class InputManager {
         actions.onCycleCamera();
       } else if (e.code === 'KeyT') {
         actions.onCycleTime();
-      } else if (e.code === 'KeyM') {
-        actions.onCycleMapLayer();
       } else if (e.code === 'KeyH') {
         actions.onHorn();
       } else if (e.code === 'KeyU') {
