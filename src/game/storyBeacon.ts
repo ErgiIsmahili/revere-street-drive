@@ -2,13 +2,13 @@ import * as THREE from 'three';
 
 /** How high the light goes, and how wide it is from the middle to its soft edge, up close and per meter further away (m). */
 const HIGH = 90;
-const WIDE = { least: 1.6, perMeter: 0.016, most: 11 };
+const WIDE = { least: 1.8, perMeter: 0.022, most: 15 };
 /** From nearer than this there is no need for it, and from here on it is all there (m). */
 const GONE = 28;
 const FULL = 85;
 /** How bright it is across, and going up. */
 const ACROSS = [0, 0.3, 1, 1, 0.3, 0];
-const ACROSS_AT = [-1, -0.42, -0.14, 0.14, 0.42, 1];
+const ACROSS_AT = [-1, -0.5, -0.28, 0.28, 0.5, 1];
 const UP = [1, 0.85, 0];
 const UP_AT = [0, 0.6, 1];
 const BRIGHT = 0.88;

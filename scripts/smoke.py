@@ -398,8 +398,12 @@ def follow_story(page: Page, name: str) -> None:
       __revereBench.step(1);
     }""")
     page.wait_for_timeout(5_000)
-    frames(page, 4)
-    show(f"{name}-story-light", picture(page, f"{name}-story-light"))
+    page.evaluate("() => __revereBench.setHudVisible(false)")
+    for light in ("night", "day"):
+        page.evaluate("t => __revereBench.setTimeOfDay(t)", light)
+        frames(page, 4)
+        show(f"{name}-story-light-{light}", picture(page, f"{name}-story-light-{light}"))
+    page.evaluate("() => __revereBench.setHudVisible(true)")
     check(page.evaluate("() => __revereBench.game().scene.getObjectByName('StoryBeacon')?.visible"), "a light stands over the court")
     page.evaluate("() => { const { x, z } = __revereBench.game().gps.place(); __revereBench.teleportTo(x, z); __revereBench.step(1); }")
     check("Michael is right here." in card(page), "it says when to get out", card(page))
