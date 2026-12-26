@@ -101,6 +101,8 @@ export interface LandmarkStop {
   lat: number;
   lng: number;
   heading: number; // radians, 0 = North, +PI/2 = East
+  /** Where a car gets to it from, if that is a parking lot rather than the street above. The GPS and the jump menu go there. */
+  stand?: { x: number; z: number; heading: number };
 }
 
 /**
@@ -493,6 +495,8 @@ const RAW_LANDMARKS: {
   preferMajor?: boolean;
   /** Center of the building and the street it faces: the stop is placed so you can see its front. */
   facing?: { x: number; z: number; road: string };
+  /** See LandmarkStop. */
+  stand?: { x: number; z: number; heading: number };
 }[] = [
   {
     id: 'revere-beach-blvd',
@@ -648,6 +652,7 @@ const RAW_LANDMARKS: {
     lat: 42.4411,
     lng: -70.9696,
     preferMajor: false,
+    stand: { x: 2114.8, z: -2450, heading: -1.25 },
   },
   {
     id: 'gibson-park-tennis',
@@ -657,6 +662,7 @@ const RAW_LANDMARKS: {
     lat: 42.4414,
     lng: -70.9693,
     preferMajor: false,
+    stand: { x: 2136.4, z: -2410.4, heading: -0.79 },
   },
   {
     id: 'harmon-park-court',
@@ -666,6 +672,7 @@ const RAW_LANDMARKS: {
     lat: 42.4246,
     lng: -70.9845,
     preferMajor: false,
+    stand: { x: 911.8, z: -580.6, heading: 0 },
   },
   {
     id: 'della-russo-stadium',
@@ -850,5 +857,6 @@ export const REVERE_LANDMARKS: LandmarkStop[] = RAW_LANDMARKS.map((lm) => {
     lat,
     lng,
     heading,
+    stand: lm.stand,
   };
 });

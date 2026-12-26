@@ -911,7 +911,7 @@ async function bootstrap(): Promise<void> {
         showToast(noJump, 2.6);
         return;
       }
-      jumpTo(lm);
+      jumpTo(lm.stand ?? lm);
       streetEl.textContent = lm.name;
       districtEl.textContent = lm.district;
       travelPanel.classList.add('hidden');
@@ -1926,7 +1926,7 @@ async function bootstrap(): Promise<void> {
       }
     } else {
       for (const lm of REVERE_LANDMARKS) {
-        if (!discoveredIds.has(lm.id) && Math.hypot(focusX - lm.x, focusZ - lm.z) < 26) {
+        if (!discoveredIds.has(lm.id) && [lm, lm.stand].some((p) => p && Math.hypot(focusX - p.x, focusZ - p.z) < 26)) {
           discoveredIds.add(lm.id);
           audio.playCheckpoint();
           showToast(`Discovered ${lm.name} (${discoveredIds.size}/${REVERE_LANDMARKS.length})`, 3.0);

@@ -656,11 +656,11 @@ class Park implements ParkFeature {
     return { text: `You ${score[0]} – ${score[1]} ${opponent.name}`, costs: warmUp ? '' : this.words.costs(playing) };
   }
 
-  private goTo({ place, x, z }: ParkCourt): void {
+  private goTo({ place, stop }: ParkCourt): void {
     const { ctx } = this;
     this.news.clear();
     ctx.phone.close();
-    if (ctx.gps.goToPlace({ name: place, x, z }) && ctx.focus().on !== 'car') ctx.toast(`The GPS is set to ${place}. Get in your car.`, 3);
+    if (ctx.gps.goToPlace({ name: place, ...stop }) && ctx.focus().on !== 'car') ctx.toast(`The GPS is set to ${place}. Get in your car.`, 3);
   }
 }
 

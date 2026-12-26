@@ -6,7 +6,7 @@ import type { DriveInputs } from './carController';
 import { setText } from './frameSavers';
 import { GpsGuide, GpsPlace, GpsTrip, TurnKind, sayDistance, shortStreetName } from './gpsGuide';
 import { GpsLine } from './gpsLine';
-import { GpsMap, stopName } from './gpsMap';
+import { GpsMap, stopPlace } from './gpsMap';
 import { mountSearchBox } from './gpsSearchBox';
 import { isShortcut, isTyping } from './inputManager';
 import { LotPaths } from './lotPaths';
@@ -247,7 +247,7 @@ export function mountGps(deps: {
 
   const goTo = (stopId: string): boolean => {
     const lm = REVERE_LANDMARKS.find((l) => l.id === stopId);
-    return lm ? setOff({ name: stopName(lm), x: lm.x, z: lm.z }) : false;
+    return lm ? setOff(stopPlace(lm)) : false;
   };
 
   startBtn.addEventListener('click', () => {

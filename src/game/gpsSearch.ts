@@ -1,7 +1,7 @@
 import { REVERE_CITY, REVERE_LANDMARKS, RevereCityData } from '../data/revereCity';
 import type { GpsPlace } from './gpsGuide';
 import { LOCAL_NAMES, shortStreetName } from './gpsGuide';
-import { stopName } from './gpsMap';
+import { stopPlace } from './gpsMap';
 import { joinStreets } from './streetNetwork';
 
 /**
@@ -181,10 +181,10 @@ export class GpsSearch {
     };
 
     for (const lm of REVERE_LANDMARKS) {
-      const name = stopName(lm);
+      const { name, x, z } = stopPlace(lm);
       const [what, more] = describe(lm.name, lm.name.includes('🚇') ? 'station' : lm.name.includes('🏀') ? 'court' : undefined);
       const area = lm.district.split(' · ')[0];
-      add(name, 'stop', what !== 'Place' ? what : area === name ? 'Area' : area, lm.x, lm.z, `${lm.name} ${more}`);
+      add(name, 'stop', what !== 'Place' ? what : area === name ? 'Area' : area, x, z, `${lm.name} ${more}`);
     }
     for (const b of city.buildings) {
       if (b.n) {

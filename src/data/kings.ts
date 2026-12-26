@@ -1,6 +1,7 @@
 import type { CarModelId } from '../game/carModels';
 import { inWords, type PlayStyle, type Sides } from '../game/sportMatch';
 import type { LookChoice } from '../net/protocol';
+import { COURT_STOPS } from './courts';
 import { MONEY } from './money';
 
 /** Somebody who plays basketball in the story. They are made up. */
@@ -19,9 +20,9 @@ export interface Hooper {
 
 /** One of the games of the story. */
 export interface King extends Hooper {
-  /** Their basketball court, by its id in parksAndCourts.ts. */
+  /** Their basketball court, by its id in courts.ts. */
   court: string;
-  /** What people call the place, and where the GPS goes: the curb next to it. */
+  /** What people call the place, and where the GPS goes. */
   stop: { name: string; x: number; z: number };
   /** Points to win. */
   target: number;
@@ -44,6 +45,11 @@ export interface King extends Hooper {
 
 /** Whoever is to be beaten in one of the games, in words. */
 export const kingName = ({ name, team }: King): string => inWords([name, ...(team?.partners ?? []).map((who) => who.name)]);
+
+const at = (court: string, name: string): Pick<King, 'court' | 'stop'> => {
+  const [x, z] = COURT_STOPS[court];
+  return { court, stop: { name, x, z } };
+};
 
 const JASON: Hooper = {
   name: 'Jason',
@@ -96,8 +102,7 @@ const SOCK: Hooper = {
 export const KINGS: readonly King[] = [
   {
     ...JASON,
-    court: 'hill-park-east',
-    stop: { name: 'Hill Park', x: -1685, z: 803 },
+    ...at('hill-park-east', 'Hill Park'),
     target: 5,
     easier: 0.25,
     pays: MONEY.tutorial,
@@ -107,8 +112,7 @@ export const KINGS: readonly King[] = [
   },
   {
     ...MICHAEL,
-    court: 'whelan-sba-park',
-    stop: { name: 'Susan B. Anthony', x: -1981, z: 41.8 },
+    ...at('whelan-sba-park', 'Susan B. Anthony'),
     target: 5,
     easier: 0.15,
     pays: 2000,
@@ -118,8 +122,7 @@ export const KINGS: readonly King[] = [
   },
   {
     ...CRIS,
-    court: 'central-broadway',
-    stop: { name: 'Lincoln School', x: -1267.1, z: 280.6 },
+    ...at('central-broadway', 'Lincoln School'),
     target: 7,
     easier: 0.12,
     pays: 3000,
@@ -129,8 +132,7 @@ export const KINGS: readonly King[] = [
   },
   {
     ...WILLIAM,
-    court: 'garfield-school',
-    stop: { name: 'Garfield School', x: 162.5, z: 1855.4 },
+    ...at('garfield-school', 'Garfield School'),
     target: 7,
     easier: 0.22,
     pays: 4000,
@@ -140,8 +142,7 @@ export const KINGS: readonly King[] = [
   },
   {
     ...SOCK,
-    court: 'gibson-park',
-    stop: { name: 'Gibson Park', x: 2107.4, z: -2433.7 },
+    ...at('gibson-park', 'Gibson Park'),
     target: 11,
     easier: 0.15,
     pays: 5000,
@@ -156,8 +157,7 @@ export const KINGS: readonly King[] = [
       mates: [{ ...JASON, level: 0.45 }, { ...SOCK, level: 0.5 }],
       partners: [{ ...MICHAEL, name: 'Mike', level: 0.1 }, { ...WILLIAM, name: 'Will', level: 0.2 }],
     },
-    court: 'gibson-park',
-    stop: { name: 'Gibson Park', x: 2107.4, z: -2433.7 },
+    ...at('gibson-park', 'Gibson Park'),
     target: 11,
     easier: 0.15,
     pays: 10000,
