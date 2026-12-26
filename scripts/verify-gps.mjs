@@ -7,7 +7,7 @@
  * missing, late or to the wrong side, the car ends up somewhere else and the trip counts as not followed.
  */
 import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,7 +18,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'revere-gps-'));
 const out = join(tmp, 'gps.mjs');
 buildSync({
   stdin: {
-    contents: `export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/gpsSearch'; export * from './src/game/lotPaths'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity';`,
+    contents: `export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/gpsSearch'; export * from './src/game/lotPaths'; export * from './src/game/parkSpots'; export * from './src/data/courts'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -203,6 +203,79 @@ for (const p of everything) {
 report['places far from their street'] = farBack.length;
 report['of those, not driven up to the door'] = notAtDoor.length;
 
+// Every court has a stop with an open way on foot to the spot where players call next, on squares of 1 m around fences and buildings
+const { playgrounds } = JSON.parse(readFileSync(join(root, 'src/data/playgrounds.json'), 'utf8'));
+const toLine = (x, z, [ax, az], [bx, bz]) => {
+  const [ex, ez] = [bx - ax, bz - az];
+  const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+  return Math.hypot(x - ax - ex * t, z - az - ez * t);
+};
+const sides = (ring) => ring.map((p, i) => [p, ring[(i + 1) % ring.length]]);
+const inside = (x, z, ring) => sides(ring).reduce((odd, [[ax, az], [bx, bz]]) => (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax ? !odd : odd), false);
+const barriers = [...G.ballStops()];
+for (const { p, k } of REVERE_CITY.fences) {
+  // Playgrounds have their own fence with gates, and courts are open: see cityBuilder.ts
+  if (playgrounds.some(({ outline }) => p.every(([x, z]) => sides(outline).some(([a, b]) => toLine(x, z, a, b) < 4.3)))) continue;
+  for (let i = 1; i < p.length; i++) {
+    const [x, z] = [(p[i - 1][0] + p[i][0]) / 2, (p[i - 1][1] + p[i][1]) / 2];
+    if (k > 1 || !(G.isNearBasketballCourt(x, z, 7.5) || G.isNearTennisCourt(x, z, 5.5))) barriers.push([p[i - 1], p[i]]);
+  }
+}
+for (const { outline, gates } of playgrounds) {
+  for (const [a, b] of sides(outline)) {
+    const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]));
+    const at = (i) => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n];
+    for (let i = 0; i < n; i++) if (!gates.some(([x, z]) => toLine(x, z, at(i), at(i + 1)) < 1.2)) barriers.push([at(i), at(i + 1)]);
+  }
+}
+/** Meters on foot, or Infinity. */
+function onFoot([x0, z0], x1, z1) {
+  const [n, half] = [200, 100];
+  const [mx, mz] = [(x0 + x1) / 2 - half, (z0 + z1) / 2 - half];
+  const close = (p, by) => p.some(([x, z]) => x > mx - by && x < mx + n + by && z > mz - by && z < mz + n + by);
+  const lines = barriers.filter((l) => close(l, 60));
+  const homes = REVERE_CITY.buildings.filter((b) => close(b.p, 60));
+  const open = new Map();
+  const isOpen = (i, j) => {
+    const k = i * n + j;
+    if (!open.has(k)) open.set(k, i >= 0 && j >= 0 && i < n && j < n && !lines.some(([a, b]) => toLine(mx + i + 0.5, mz + j + 0.5, a, b) < 0.75) && !homes.some((b) => inside(mx + i + 0.5, mz + j + 0.5, b.p)));
+    return open.get(k);
+  };
+  const start = [Math.floor(x0 - mx), Math.floor(z0 - mz)];
+  const far = new Map([[start[0] * n + start[1], 0]]);
+  for (let edge = [start]; edge.length; ) {
+    const next = [];
+    for (const [i, j] of edge) {
+      for (let a = -1; a <= 1; a++) {
+        for (let b = -1; b <= 1; b++) {
+          const k = (i + a) * n + j + b;
+          const d = far.get(i * n + j) + Math.hypot(a, b);
+          if (!isOpen(i + a, j + b) || (far.get(k) ?? Infinity) <= d + 1e-6) continue;
+          far.set(k, d);
+          next.push([i + a, j + b]);
+        }
+      }
+    }
+    edge = next;
+  }
+  const [i1, j1] = [Math.floor(x1 - mx), Math.floor(z1 - mz)];
+  let best = Infinity;
+  for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) best = Math.min(best, (far.get((i1 + a) * n + j1 + b) ?? Infinity) + Math.hypot(a, b));
+  return best;
+}
+const walks = [];
+for (const court of G.parkCourts(G.REVERE_BASKETBALL_COURTS, G.REVERE_TENNIS_COURTS)) {
+  for (const from of stops.filter((_, i) => i % 9 === 0)) {
+    const way = withLots.preview({ name: '', ...court.stop }, from.x, from.z, from.heading);
+    const end = way?.points[way.points.length - 1];
+    const missed = end ? Math.hypot(end[0] - court.stop.x, end[1] - court.stop.z) : Infinity;
+    walks.push({ court: G.courtName(court), from: from.id, missed, walk: end ? onFoot(end, court.x, court.z) : Infinity });
+  }
+}
+report['longest walk from a stop to its court, m'] = Math.round(Math.max(...walks.map((w) => w.walk)));
+report['farthest the GPS ends from such a stop, m'] = +Math.max(...walks.map((w) => w.missed)).toFixed(1);
+if (process.argv.includes('--list')) for (const w of walks) console.log(`${w.court.padEnd(28)} from ${w.from.padEnd(22)} ${w.missed.toFixed(1)} m off, then ${w.walk.toFixed(0)} m on foot`);
+
 const t0 = performance.now();
 const gps = new G.GpsGuide(network, roads);
 gps.start({ name: '', x: stops[1].x, z: stops[1].z }, stops[11].x, stops[11].z, 0);
@@ -219,6 +292,8 @@ const limits = [
   ['line past the edge of the street %', (v) => v <= 1, 'at most 1'],
   ['searches that find the right thing', () => searchMisses.length === 0, 'all'],
   ['of those, not driven up to the door', (v) => v <= 2, 'at most 2'],
+  ['longest walk from a stop to its court, m', (v) => v <= 60, 'at most 60'],
+  ['farthest the GPS ends from such a stop, m', (v) => v <= 3, 'at most 3'],
   ['of those with no way there', (v) => v <= everything.length * 0.02, 'at most 2%'],
 ];
 const failed = limits.filter(([k, ok]) => !ok(report[k]));

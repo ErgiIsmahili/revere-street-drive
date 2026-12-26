@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildGarfieldField, onGarfieldField } from './garfieldField';
+import { APRON, REVERE_BASKETBALL_COURTS, REVERE_TENNIS_COURTS, isNearBasketballCourt, isNearTennisCourt, type BasketballCourtDef, type TennisCourtDef } from '../data/courts';
 import { getTerrainHeight, onLevelGround, registerLevelTerracePad } from '../data/elevation';
 import { isInsidePlayground } from './playgrounds';
 import { buildStadiumField, onStadium } from './stadiumField';
+
+export { REVERE_BASKETBALL_COURTS, REVERE_TENNIS_COURTS, isNearBasketballCourt, isNearTennisCourt };
 
 export interface BasketballHoop {
   /** World-space center of the 10-foot (3.05m) orange rim */
@@ -18,207 +21,12 @@ export interface BasketballHoop {
   swishTimer: number;
 }
 
-export interface BasketballCourtDef {
-  id: string;
-  name: string;
-  neighborhood: string;
-  x: number;
-  z: number;
-  /** Full court length (meters, baseline to baseline) */
-  length: number;
-  /** Full court width (meters, sideline to sideline) */
-  width: number;
-  /** Orientation angle (radians) of the court length axis in world XZ: dir = (cos(angle), sin(angle)) */
-  angle: number;
-  surfaceColor: string;
-  keyColor: string;
-  apronColor: string;
-}
-
 export interface BuiltBasketballCourt extends BasketballCourtDef {
   /** Real-world graded terrace elevation (meters) of the court base */
   y: number;
   cosA: number;
   sinA: number;
   hoops: [BasketballHoop, BasketballHoop];
-}
-
-/**
- * The 12 real public outdoor basketball courts in Revere, MA — verified directly against
- * OpenStreetMap leisure=pitch polygons and MassGIS 2023 aerial orthophotos. A 13th, in Consiglia Della Russo
- * Park, stood on the outline of that park's playground; the map has no court there, see playgrounds.json.
- */
-export const REVERE_BASKETBALL_COURTS: BasketballCourtDef[] = [
-  {
-    id: 'hill-park-east',
-    name: 'Hill Park Courts · East',
-    neighborhood: 'Harry Della Russo · Hill Park',
-    x: -1693.5,
-    z: 826.0,
-    length: 27.4,
-    width: 15.3,
-    angle: (111.1 * Math.PI) / 180,
-    surfaceColor: '#4a6274',
-    keyColor: '#3a5060',
-    apronColor: '#47684b',
-  },
-  {
-    id: 'hill-park-west',
-    name: 'Hill Park Courts · West',
-    neighborhood: 'Harry Della Russo · Hill Park',
-    x: -1710.4,
-    z: 819.5,
-    length: 27.4,
-    width: 15.3,
-    angle: (111.0 * Math.PI) / 180,
-    surfaceColor: '#4a6274',
-    keyColor: '#3a5060',
-    apronColor: '#47684b',
-  },
-  {
-    id: 'fredericks-park',
-    name: 'Fredericks Park Court',
-    neighborhood: 'Beachmont · Everard St',
-    x: 323.9,
-    z: 2733.9,
-    length: 28.5,
-    width: 15.8,
-    angle: (132.8 * Math.PI) / 180,
-    surfaceColor: '#2f5a87',
-    keyColor: '#a63932',
-    apronColor: '#8d3e37',
-  },
-  {
-    id: 'harmon-park',
-    name: 'Oak Island · Harmon Park Court',
-    neighborhood: 'Oak Island · Dashwood St',
-    x: 893.6,
-    z: -591.1,
-    length: 28.0,
-    width: 15.8,
-    angle: (-58.3 * Math.PI) / 180,
-    surfaceColor: '#2c6854',
-    keyColor: '#2a5680',
-    apronColor: '#455159',
-  },
-  {
-    id: 'louis-pasteur-park',
-    name: 'Louis Pasteur Park Court',
-    neighborhood: 'Beachmont · George Ave',
-    x: 686.8,
-    z: 2317.5,
-    length: 26.2,
-    width: 15.2,
-    angle: (-161.4 * Math.PI) / 180,
-    surfaceColor: '#355c7d',
-    keyColor: '#9b3c32',
-    apronColor: '#4a525a',
-  },
-  {
-    id: 'gibson-park',
-    name: 'Gibson Park Waterfront Court',
-    neighborhood: 'Point of Pines · Hayes Ave',
-    x: 2107.4,
-    z: -2433.7,
-    length: 26.0,
-    width: 15.2,
-    angle: (-2.6 * Math.PI) / 180,
-    surfaceColor: '#2d6282',
-    keyColor: '#2c6b4d',
-    apronColor: '#4b5961',
-  },
-  {
-    id: 'whelan-sba-park',
-    name: 'Whelan / SBA School Court',
-    neighborhood: 'West Revere · Newhall St',
-    x: -1981.0,
-    z: 41.8,
-    length: 28.2,
-    width: 15.8,
-    angle: (26.8 * Math.PI) / 180,
-    surfaceColor: '#2b5582',
-    keyColor: '#1f3a5c',
-    apronColor: '#4d535c',
-  },
-  {
-    id: 'garfield-community',
-    name: 'Garfield Ave Park Court',
-    neighborhood: 'Beachmont · Garfield Ave',
-    x: -245.0,
-    z: 2049.0,
-    length: 28.1,
-    width: 15.8,
-    angle: (-143.4 * Math.PI) / 180,
-    surfaceColor: '#315285',
-    keyColor: '#9b3a34',
-    apronColor: '#474c58',
-  },
-  {
-    id: 'garfield-school',
-    name: 'Garfield School Yard Court',
-    neighborhood: 'Beachmont · Garfield Ave',
-    x: 162.5,
-    z: 1855.4,
-    length: 26.0,
-    width: 15.2,
-    angle: (84.7 * Math.PI) / 180,
-    surfaceColor: '#305d7c',
-    keyColor: '#2f6a4f',
-    apronColor: '#555c63',
-  },
-  {
-    id: 'central-broadway',
-    name: 'Central Revere Park Court',
-    neighborhood: 'Broadway · Central Revere',
-    x: -1267.1,
-    z: 280.6,
-    length: 26.8,
-    width: 15.2,
-    angle: (-71.7 * Math.PI) / 180,
-    surfaceColor: '#2d5885',
-    keyColor: '#8d3c34',
-    apronColor: '#4c545c',
-  },
-  {
-    id: 'lincoln-park',
-    name: 'Lincoln / West Revere Court',
-    neighborhood: 'West Revere · Tuckerman St',
-    x: -1660.3,
-    z: 455.9,
-    length: 26.8,
-    width: 15.8,
-    angle: (-74.2 * Math.PI) / 180,
-    surfaceColor: '#2f684e',
-    keyColor: '#963b32',
-    apronColor: '#535a5e',
-  },
-  {
-    id: 'north-revere-court',
-    name: 'North Revere Park Court',
-    neighborhood: 'North Revere · Salem St',
-    x: -958.7,
-    z: -762.4,
-    length: 27.1,
-    width: 15.2,
-    angle: (134.4 * Math.PI) / 180,
-    surfaceColor: '#2e5d84',
-    keyColor: '#385168',
-    apronColor: '#4f575d',
-  },
-];
-
-export interface TennisCourtDef {
-  id: string;
-  name: string;
-  neighborhood: string;
-  x: number;
-  z: number;
-  length: number;
-  width: number;
-  angle: number;
-  /** Optional paired court slab overrides so adjacent courts sit flush without Z-fighting */
-  slabLength?: number;
-  slabWidth?: number;
 }
 
 export interface BuiltTennisCourt extends TennisCourtDef {
@@ -229,21 +37,6 @@ export interface BuiltTennisCourt extends TennisCourtDef {
   /** What the fences behind the baselines at -x and +x are made of, where there are any. Whoever plays looks past theirs. */
   fences: readonly (readonly THREE.Material[])[];
 }
-
-// Exact ITF regulation doubles tennis court dimensions: 23.77m × 10.97m
-export const REVERE_TENNIS_COURTS: TennisCourtDef[] = [
-  // Gibson Park's 4 real waterfront tennis courts
-  { id: 'gibson-tennis-1', name: 'Gibson Park Tennis · Court 1', neighborhood: 'Point of Pines · Gibson Park', x: 2103.3, z: -2405.6, length: 23.77, width: 10.97, angle: (88.1 * Math.PI) / 180, slabWidth: 14.5 },
-  { id: 'gibson-tennis-2', name: 'Gibson Park Tennis · Court 2', neighborhood: 'Point of Pines · Gibson Park', x: 2118.0, z: -2406.1, length: 23.77, width: 10.97, angle: (87.8 * Math.PI) / 180, slabWidth: 14.5 },
-  { id: 'gibson-tennis-3', name: 'Gibson Park Tennis · Court 3', neighborhood: 'Point of Pines · Gibson Park', x: 2114.5, z: -2359.2, length: 23.77, width: 10.97, angle: (91.9 * Math.PI) / 180 },
-  { id: 'gibson-tennis-4', name: 'Gibson Park Tennis · Court 4', neighborhood: 'Point of Pines · Gibson Park', x: 2132.7, z: -2358.4, length: 23.77, width: 10.97, angle: (92.2 * Math.PI) / 180 },
-  // Hill Park's 2 real lighted tennis courts right beside the basketball courts (14.6m center spacing)
-  { id: 'hill-park-tennis-1', name: 'Hill Park Tennis · North', neighborhood: 'Harry Della Russo · Hill Park', x: -1664.0, z: 828.9, length: 23.77, width: 10.97, angle: (20.8 * Math.PI) / 180, slabLength: 31.6, slabWidth: 14.4 },
-  { id: 'hill-park-tennis-2', name: 'Hill Park Tennis · South', neighborhood: 'Harry Della Russo · Hill Park', x: -1668.8, z: 842.7, length: 23.77, width: 10.97, angle: (20.8 * Math.PI) / 180, slabLength: 31.6, slabWidth: 14.4 },
-  // North Revere's 2 tennis courts
-  { id: 'north-revere-tennis-1', name: 'North Revere Tennis · West', neighborhood: 'North Revere · Curtis Park', x: -2169.6, z: -2323.5, length: 23.77, width: 10.97, angle: (127.2 * Math.PI) / 180, slabWidth: 14.4 },
-  { id: 'north-revere-tennis-2', name: 'North Revere Tennis · East', neighborhood: 'North Revere · Curtis Park', x: -2157.8, z: -2314.8, length: 23.77, width: 10.97, angle: (127.0 * Math.PI) / 180, slabWidth: 14.4 },
-];
 
 interface BaseballFieldDef {
   name: string;
@@ -294,45 +87,6 @@ export function registerSportsTerracePads(): void {
   for (const b of REVERE_BASEBALL_FIELDS) {
     registerLevelTerracePad(b.x, b.z, b.radius * 1.9, b.radius * 1.9, b.angle, 14.0);
   }
-}
-
-/**
- * Returns true if (x, z) is on or immediately bordering any of Revere's 12 playable basketball courts
- * (used to prevent legacy closed OSM fence cages from blocking pedestrian walk-on access!).
- */
-export function isNearBasketballCourt(x: number, z: number, pad = 5.5): boolean {
-  for (const c of REVERE_BASKETBALL_COURTS) {
-    const dx = x - c.x;
-    const dz = z - c.z;
-    const ca = Math.cos(-c.angle);
-    const sa = Math.sin(-c.angle);
-    const lx = dx * ca - dz * sa;
-    const lz = dx * sa + dz * ca;
-    if (Math.abs(lx) < c.length * 0.5 + pad + 2.5 && Math.abs(lz) < c.width * 0.5 + pad + 2.0) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Returns true if (x, z) is on or immediately bordering any of Revere's 8 playable tennis courts.
- */
-export function isNearTennisCourt(x: number, z: number, pad = 4.5): boolean {
-  for (const t of REVERE_TENNIS_COURTS) {
-    const dx = x - t.x;
-    const dz = z - t.z;
-    const ca = Math.cos(-t.angle);
-    const sa = Math.sin(-t.angle);
-    const lx = dx * ca - dz * sa;
-    const lz = dx * sa + dz * ca;
-    const hl = (t.slabLength ?? 31.6) * 0.5;
-    const hw = (t.slabWidth ?? 15.8) * 0.5;
-    if (Math.abs(lx) < hl + pad && Math.abs(lz) < hw + pad) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /**
@@ -848,8 +602,8 @@ export function buildRevereParksAndCourts(
     // In Three.js, rotating by -def.angle around Y aligns local +X to (cos(angle), 0, sin(angle))!
     cg.rotation.y = -def.angle;
 
-    const apronL = def.length + 4.4;
-    const apronW = def.width + 2.6;
+    const apronL = def.length + APRON.length;
+    const apronW = def.width + APRON.width;
     const rimInsetM = 1.58; // regulation 5'2" rim center inside baseline: baseX (length/2 + 0.78) - rimLocalX (2.36)
     const texKey = `${def.surfaceColor}|${def.keyColor}|${def.apronColor}|${def.length.toFixed(1)}|${def.width.toFixed(1)}`;
     let courtTex = courtTexCache.get(texKey);

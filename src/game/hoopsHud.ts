@@ -5,6 +5,7 @@ import { setText } from './frameSavers';
 import { HeldButtons } from './heldButtons';
 import type { InputManager } from './inputManager';
 import type { Advice, HoopsHudState, OnFootInputs } from './playerOnFoot';
+import { inWords } from './sportMatch';
 
 const BALL = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3v18M5.8 5.8c3.4 3.6 3.4 8.8 0 12.4M18.2 5.8c-3.4 3.6-3.4 8.8 0 12.4';
 
@@ -159,8 +160,8 @@ export class HoopsHud {
     const name = this.me();
     // Nobody has given themselves a name yet
     const mine = name === cleanName('') ? 'You' : name;
-    changes.set('team', match.mate !== '', (on) => this.game.classList.toggle('team', on));
-    setText(this.myName, match.mate ? `${mine} & ${match.mate}` : mine);
+    changes.set('team', match.mates.length > 0, (on) => this.game.classList.toggle('team', on));
+    setText(this.myName, inWords([mine, ...match.mates], '&'));
     setText(this.theirName, match.name);
     setText(this.myScore, String(match.mine));
     setText(this.theirScore, String(match.theirs));

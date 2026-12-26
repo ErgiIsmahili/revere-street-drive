@@ -1,7 +1,8 @@
 import '../styles/test.css';
-import { snapToNearestRoad } from '../data/revereCity';
+import { REVERE_LANDMARKS, snapToNearestRoad } from '../data/revereCity';
 import type { GameContext } from './context';
 import { h } from './dom';
+import { stopName } from './gpsMap';
 import { GpsSearch } from './gpsSearch';
 import { isShortcut, isTyping } from './inputManager';
 import type { PhoneApp } from './phone';
@@ -52,7 +53,8 @@ function testApp(ctx: GameContext, startOver: () => void): PhoneApp {
       const { x, z } = ctx.focus();
       const place = (search ??= new GpsSearch()).find(text, x, z, 1)[0];
       if (!place) return null;
-      ctx.jumpTo(snapToNearestRoad(place.x, place.z));
+      const lot = place.kind === 'stop' && REVERE_LANDMARKS.find((lm) => stopName(lm) === place.name)?.stand;
+      ctx.jumpTo(lot || snapToNearestRoad(place.x, place.z));
       return place.name;
     },
     startOver,

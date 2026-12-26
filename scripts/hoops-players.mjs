@@ -132,7 +132,7 @@ export class Somebody {
   #reachAt = null;
   #reached = -9;
   #sawOpening = false;
-  /** Two on two: where they wait for the ball, and until when. */
+  /** With teammates: where they wait for the ball, and until when. */
   #waits = { out: 6.2, side: 5.2, until: 0 };
   /** What they mean to do about the shot that is in the air. */
   #board = null;
@@ -467,7 +467,7 @@ export class Eye {
     const { player: p } = this;
     const { game, half, bot, hud, team } = p;
     if (!game) return;
-    const others = team ? [team.mate, ...team.foes] : [bot];
+    const others = team ? team.bots : [bot];
     const now = { phase: game.phase, ball: game.ball, bodies: [p, ...others].map(({ x, z, jump = p.jumpY }) => ({ x, z, jump })) };
     const { at } = p.ball;
     for (const [i, { x, z, jump }] of now.bodies.entries()) {
