@@ -1,5 +1,5 @@
 /**
- * A room server on this computer, for tests and for trying things out:
+ * The game's server on this computer, for tests and for trying things out:
  *
  *   node server/local.mjs [--port 8787]
  *
@@ -18,9 +18,11 @@ const headersOf = ({ headers }) => Object.entries(headers).filter(([, value]) =>
 /** Starts the server and returns its port and a way to stop it. */
 export async function startRooms(port = 0) {
   const cloud = new Cloudflare(buildWorker().code);
-  const ask = (request) => cloud.fetch(`http://${request.headers.host}${request.url}`, headersOf(request));
+  const ask = (request, body) => cloud.fetch(`http://${request.headers.host}${request.url}`, headersOf(request), body);
   const http = createServer(async (request, response) => {
-    const { status, headers, body } = await ask(request);
+    let sent = request.method === 'POST' ? '' : undefined;
+    if (sent !== undefined) for await (const part of request.setEncoding('utf8')) sent += part;
+    const { status, headers, body } = await ask(request, sent);
     response.writeHead(status, Object.fromEntries(headers)).end(body);
   });
   const sockets = new WebSocketServer({ noServer: true });

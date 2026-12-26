@@ -1,3 +1,4 @@
+import { keepWithPin } from './accountCards';
 import { KINGS, kingName, type Hooper, type King } from '../data/kings';
 import { VEHICLES, vehicleInfo } from '../data/vehicles';
 import type { CourtKey } from '../net/matches';
@@ -169,9 +170,18 @@ export function showNext(ctx: GameContext, next: NextUp, beaten: King, goTo: (in
       go: () => goTo(index),
     });
   }
-  rows.push(...more);
+  rows.push(...more, ...keepIt(ctx));
   if (rows.length === 0) return ctx.toast('You run every court in Revere. Play anybody again in the Park app.', 5);
   next.show(prize ? 'Sock keeps his word' : 'What now?', rows, closed);
+}
+
+const PADLOCK = 'M6.5 11h11a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5v-6A1.5 1.5 0 0 1 6.5 11zM8 11V8a4 4 0 0 1 8 0v3';
+
+/** A PIN, for whoever has something to lose by now and has not picked one. */
+function keepIt({ account, profile }: GameContext): NextRow[] {
+  if (!account.available || account.name) return [];
+  const go = (): void => void keepWithPin(account, profile);
+  return [{ picture: h('span', { class: 'lamp' }, icon(PADLOCK, 30)), title: `Keep your ${dollars(profile.me.cash)}`, sub: 'Pick a PIN, and go on from any device.', go }];
 }
 
 const thumbOf = (id: string): HTMLElement => h('img', { src: `./models/garage/thumbs/${id}.webp`, alt: '' });
