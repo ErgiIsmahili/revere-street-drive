@@ -451,12 +451,14 @@ def play_story(page: Page, name: str) -> None:
     holder = page.evaluate(ball)
     check(holder[0] in ("passed", "mates", "theirs"), "a pass leaves their hands", str(holder))
     seen = set()
-    for _ in range(16):
-        page.evaluate("() => __revereBench.step(1.5)")
+    for _ in range(120):
+        page.evaluate("() => __revereBench.step(0.3)")
         if page.evaluate("() => __revereBench.game().player.match === null"):
             break
         state, holder = page.evaluate(ball)
         seen.add(holder)
+        if len(seen - {None}) >= 4:
+            break
         if state == "mine":
             pass_it()
     frames(page, 2)
