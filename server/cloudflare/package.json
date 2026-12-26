@@ -2,7 +2,7 @@
   "name": "revere-rooms",
   "version": "1.0.0",
   "private": true,
-  "description": "The room server of 02151, the driving game set in Revere, Massachusetts",
+  "description": "The server of 02151, the driving game set in Revere, Massachusetts",
   "type": "module",
   "scripts": {
     "deploy": "node newest.mjs && wrangler deploy"
@@ -14,6 +14,9 @@
     "bindings": {
       "ROOMS": {
         "description": "The rooms friends play in. Leave it as it is."
+      },
+      "PLAYERS": {
+        "description": "Players who keep their game with a name and a PIN. Leave it as it is."
       }
     }
   }

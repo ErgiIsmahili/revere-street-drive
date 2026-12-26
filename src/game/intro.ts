@@ -1,6 +1,7 @@
 import { snapToNearestRoad, getDistrictName } from '../data/revereCity';
 import { readCode, type LookChoice } from '../net/protocol';
-import { chooseCharacter } from './characterScreen';
+import { inWords, signIn, watchAccount } from './accountCards';
+import { chooseCharacter, type CharacterChoice, type Keeper } from './characterScreen';
 import { CharacterStage, type Studio } from './characterStage';
 import type { Feature, GameContext } from './context';
 import { hurryHumanAssets } from './humanCharacter';
@@ -34,7 +35,7 @@ function placeName(x: number, z: number): string {
 }
 
 export function mountIntro(ctx: GameContext, studio: Studio): Intro {
-  const { profile, input, car, phone } = ctx;
+  const { profile, account, input, car, phone } = ctx;
   const stage = new CharacterStage(ctx, studio);
   const isNew = profile.me.intro === 'new';
   const room = ctx.room.available ? readCode(new URLSearchParams(window.location.search).get('room') ?? '') : null;
@@ -46,6 +47,19 @@ export function mountIntro(ctx: GameContext, studio: Studio): Intro {
     void hurryHumanAssets();
     stage.expect([first]);
   }
+
+  const keeper = (asksPin: boolean): Keeper => ({
+    signIn: asksPin ? (name) => void signIn(account, profile, name) : null,
+    keep: async ({ name, look }: CharacterChoice, pin) => {
+      const same = name === account.name;
+      const reply = pin ? await account.make(name, pin, { look, intro: 'done' }) : account.name && !same ? await account.rename(name) : null;
+      if (!reply || reply.ok) return null;
+      const taken = reply.why === 'taken';
+      const offline = reply.why === 'offline';
+      if (offline && asksPin) return { offline, words: 'The server cannot be reached. Start without a PIN and add it later.' };
+      return { taken, offline, words: taken && !asksPin ? `${name} is taken.` : inWords(reply, name, pin ?? '') };
+    },
+  });
 
   /** Shows the character screen where the player is, and puts them back exactly there. */
   const choose = async (from: Parameters<typeof chooseCharacter>[1], pause = 0, spot?: Spot): Promise<void> => {
@@ -60,7 +74,9 @@ export function mountIntro(ctx: GameContext, studio: Studio): Intro {
     requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('close-up')));
   };
 
+  /** From scratch, as somebody new. An account stays as it is, unless it was erased before. */
   const startOver = (): void => {
+    account.forget();
     profile.replace(null);
     for (const key of [TIME_KEY, ...BESTS]) forgetChoice(key);
     profile.close();
@@ -69,11 +85,12 @@ export function mountIntro(ctx: GameContext, studio: Studio): Intro {
   const app = mountPlayerApp(ctx, {
     changeCharacter: () => {
       phone.close();
-      void choose({ look: profile.me.look, name: profile.me.name });
+      void choose({ look: profile.me.look, name: profile.me.name, keeper: account.name ? keeper(false) : null });
     },
     startOver,
   });
   mountTestPage(ctx, startOver);
+  watchAccount(ctx);
 
   return {
     update: (dt, elapsed) => {
@@ -82,7 +99,8 @@ export function mountIntro(ctx: GameContext, studio: Studio): Intro {
     },
     welcome: async () => {
       if (!isNew) return `Welcome back, ${profile.me.name}. ${placeName(car.x, car.z)}.`;
-      await choose({ look: first, name: null, line: room ? `Joining room ${room}` : undefined }, FILM_FADES, FIRST_SPOT);
+      const line = room ? `Joining room ${room}` : undefined;
+      await choose({ look: first, name: null, line, keeper: account.available ? keeper(true) : null }, FILM_FADES, FIRST_SPOT);
       return null;
     },
   };

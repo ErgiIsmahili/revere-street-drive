@@ -1,4 +1,4 @@
-/* The character screen (src/game/characterScreen.ts) and moving a save (src/game/moveSave.ts) */
+/* The character screen (src/game/characterScreen.ts), questions about a save (src/game/saveCard.ts) and "Me" on the phone (src/game/playerApp.ts) */
 
 /* While the camera is on the person, nothing of the driving game is on screen */
 body.close-up #app > :not(canvas, .cinematic-vignette, .loading-film, .who, .save-card) {
@@ -220,6 +220,88 @@ body.close-up #app > :not(canvas, .cinematic-vignette, .loading-film, .who, .sav
   outline-offset: 2px;
 }
 
+/* A PIN next to the name (src/game/accountCards.ts) */
+.who-names {
+  display: flex;
+  gap: 8px;
+}
+.who-names .who-name {
+  flex: 1;
+  min-width: 0;
+}
+.ph-input.pin {
+  flex: none;
+  width: 92px;
+  min-height: 48px;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ph-input.pin:not(:placeholder-shown) {
+  letter-spacing: 0.16em;
+}
+.ph-input.pin.secret {
+  -webkit-text-security: disc;
+}
+.who-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -4px 0;
+}
+.who-note p {
+  margin: 0;
+  color: #dbe3ea;
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+/* The street behind can be bright here */
+.who .ph-input {
+  background: rgba(9, 13, 19, 0.6);
+}
+.who .ph-input::placeholder {
+  color: #c3ccd6;
+}
+.who-note {
+  text-shadow: 0 1px 8px rgba(6, 10, 18, 0.8);
+}
+.who-note p.problem,
+.account-said {
+  color: #ffc48a !important;
+}
+.account-link {
+  appearance: none;
+  flex: none;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.account-form {
+  display: grid;
+  gap: 10px;
+}
+.account-fields {
+  display: flex;
+  gap: 8px;
+}
+.account-fields .ph-input:first-child {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+}
+.account-said:empty {
+  display: none;
+}
+
 /* With the keyboard up there is only room for the name and the button */
 .who.typing .who-panel {
   padding-bottom: calc(var(--keyboard, 0px) + 12px);
@@ -287,7 +369,24 @@ body.close-up #app > :not(canvas, .cinematic-vignette, .loading-film, .who, .sav
   }
 }
 
+@media (max-height: 520px) and (min-aspect-ratio: 1 / 1) {
+  .who-names .ph-input.pin {
+    min-height: 44px;
+  }
+}
+
 /* "Me" on the phone (src/game/playerApp.ts) */
+.me-account {
+  margin-top: 14px;
+}
+.me-account strong {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 15px;
+}
+.me-account p {
+  color: var(--ink-muted);
+}
 .me-card {
   display: flex;
   align-items: center;
@@ -422,7 +521,7 @@ body.close-up #app > :not(canvas, .cinematic-vignette, .loading-film, .who, .sav
   position: relative;
 }
 
-/* A save from another device (src/game/moveSave.ts), over the loading film */
+/* A question about a save (src/game/saveCard.ts), over the game or the loading film */
 .save-card {
   position: fixed;
   inset: 0;
@@ -488,13 +587,21 @@ body.close-up #app > :not(canvas, .cinematic-vignette, .loading-film, .who, .sav
   color: var(--ink-muted);
   font-size: 13.5px;
 }
+/* With the keyboard up it moves to the top of what is left */
+.save-card.typing {
+  align-items: end;
+  padding-bottom: calc(var(--keyboard, 0px) + 12px);
+}
+.save-card:has(.account-form) {
+  z-index: 61;
+}
 /* Sideways there is no room to put everything under each other */
 @media (max-height: 520px) and (min-aspect-ratio: 1 / 1) {
   .save-card > div {
     grid-template-columns: 1fr 1fr;
     width: min(600px, 100%);
   }
-  .save-card :is(h2, p, .save-who:only-of-type, button:only-of-type) {
+  .save-card :is(h2, p, form, .save-who:only-of-type, button:only-of-type) {
     grid-column: 1 / -1;
   }
 }

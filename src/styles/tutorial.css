@@ -39,6 +39,11 @@
 
 .next-up {
   padding: 8px 8px 9px;
+  /* Sideways there is not always room for all of it */
+  max-height: calc(100dvh - 116px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 .next-up header {
   display: flex;
@@ -73,7 +78,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: pan-y;
 }
 .next-row + .next-row {
   margin-top: 7px;

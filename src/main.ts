@@ -55,6 +55,8 @@ import { mountFriends } from './game/friends';
 import { Phone } from './game/phone';
 import { Hud } from './game/hud';
 import { mountIntro } from './game/intro';
+import { Account } from './game/account';
+import { useSaveFromServer } from './game/accountCards';
 import { useSaveFromLink } from './game/moveSave';
 import { clearOfThings, dryLand } from './game/startSpot';
 import { mountOtherPlayers } from './game/otherPlayers';
@@ -65,6 +67,7 @@ import { mountPark } from './game/park';
 import { mountKings } from './game/kings';
 import { mountTutorial } from './game/tutorial';
 import { mountRoom } from './net/room';
+import { roomServer } from './net/server';
 import type { RoomSky } from './net/sky';
 import { ATMOSPHERES, type AtmospherePreset, madeSky, skyAt } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
@@ -87,6 +90,9 @@ declare global {
     };
   }
 }
+
+/** The city is not built before the server has said whether the player was somewhere else since, unless it takes longer than this (s). */
+const SERVER_PATIENCE = 3;
 
 /** Shawmut Street, facing the beach. */
 const START_SPOT = { x: 120, z: 398, heading: 1.95 };
@@ -120,6 +126,11 @@ async function bootstrap(): Promise<void> {
   const setProgress = (pct: number, msg: string) => loading?.progress(pct, msg);
 
   startPhoneMode();
+  // Tests start from scratch with the starting car, unless they ask for the player's save with &save=1
+  const temporary = bench.enabled && !new URLSearchParams(window.location.search).has('save');
+  const profile = new ProfileStore(temporary);
+  const account = new Account(profile, temporary ? null : roomServer());
+  const opening = account.start(SERVER_PATIENCE);
   // Building the city keeps the page too busy to download anything, so the film has to be here first
   await loading?.clipReady;
   if (keepsCrashing()) {
@@ -317,9 +328,9 @@ async function bootstrap(): Promise<void> {
   scene.add(sunLight.target);
 
   const compactTextures = isTouchDevice || currentQuality === 'low';
-  // Tests start from scratch with the starting car, unless they ask for the player's save with &save=1
-  const profile = new ProfileStore(bench.enabled && !new URLSearchParams(window.location.search).has('save'));
-  await useSaveFromLink(profile, (on) => loading?.hold(on));
+  const holdFilm = (on: boolean) => loading?.hold(on);
+  await useSaveFromLink(profile, account, holdFilm);
+  await useSaveFromServer(await opening, account, profile, holdFilm);
   // New players start where the loading film lands, so its last picture turns into the game. Others carry on where they were.
   let startStop = profile.me.spot ? dryLand(profile.me.spot) : START_SPOT;
   const world: CityWorld = await buildRevereWorld(renderer, setProgress, compactTextures, {
@@ -1231,6 +1242,7 @@ async function bootstrap(): Promise<void> {
     input: inputMgr,
     gps,
     profile,
+    account,
     phone,
     hud,
     dots,

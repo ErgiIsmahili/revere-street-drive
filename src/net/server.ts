@@ -1,7 +1,7 @@
 /**
- * The address of the room server, as Cloudflare shows it: 'https://revere-rooms.somebody.workers.dev'.
- * server/README.md says how to get one. While it is empty, the game has no rooms to join, and says only that
- * playing together is coming.
+ * The address of the server, as Cloudflare shows it: 'https://revere-rooms.somebody.workers.dev'.
+ * server/README.md says how to get one. While it is empty, the game has no rooms to join, says only that playing
+ * together is coming, and keeps players on their own device.
  */
 const ROOM_SERVER = '';
 
