@@ -45,7 +45,8 @@ export function refineAroundCourts({ geometry, heightAt }: CutGround, xs: number
   const drawn = (k: number): number => h[k];
 
   const squares = new Set<number>();
-  for (const c of [...REVERE_BASKETBALL_COURTS, ...REVERE_TENNIS_COURTS]) {
+  const courts = [...REVERE_BASKETBALL_COURTS, ...REVERE_TENNIS_COURTS];
+  for (const c of courts) {
     const reach = Math.hypot(...slabOf(c)) / 2 + AROUND;
     for (let j = line(zs, c.z - reach); j <= line(zs, c.z + reach); j++) {
       for (let i = line(xs, c.x - reach); i <= line(xs, c.x + reach); i++) {
@@ -86,12 +87,14 @@ export function refineAroundCourts({ geometry, heightAt }: CutGround, xs: number
   }
 
   const { worldW, worldD } = REVERE_CITY.meta;
-  const near = streetsNear([...fine.keys()].map((a) => place(a, 0.5, 0.5)));
+  const all = allStreets();
+  const streets = courts.flatMap((c) => streetsNear(c.x, c.z, 90, all));
   const [pos, nor, uvs, idx]: number[][] = [[], [], [], []];
   for (let q = 0; q < index.length; q += 3) if (!fine.has(squareOf(q))) idx.push(index[q], index[q + 1], index[q + 2]);
   const first = geometry.getAttribute('position').count;
   for (const [a, ys] of fine) {
     const base = first + pos.length / 3;
+    const near = streetsNear(...place(a, 0.5, 0.5), xs[2] - xs[1], streets);
     for (let k = 0; k < ys.length; k++) {
       const [p, q] = [k % ROW, Math.floor(k / ROW)];
       const [u, v] = [p / PARTS, q / PARTS];
@@ -100,7 +103,7 @@ export function refineAroundCourts({ geometry, heightAt }: CutGround, xs: number
       const coarse = (square: number, dx: number, dz: number): boolean => !fine.has(square) && !crossingAt(x + dx, z + dz);
       const rim = (p === 0 && coarse(a - 1, -0.1, 0)) || (p === PARTS && coarse(a + 1, 0.1, 0)) || (q === 0 && coarse(a - nx, 0, -0.1)) || (q === PARTS && coarse(a + nx, 0, 0.1));
       if (rim) ys[k] = flat(drawn, a, u, v);
-      else if (near(x, z)) ys[k] = Math.min(ys[k], getTerrainHeight(x, z) - UNDER_STREETS);
+      else if (onStreet(x, z, near)) ys[k] = Math.min(ys[k], getTerrainHeight(x, z) - UNDER_STREETS);
       pos.push(x, ys[k], z);
       uvs.push(x / worldW + 0.5, 0.5 - z / worldD);
       // The shape of the ground itself, so that no seams show
@@ -144,20 +147,25 @@ export function refineAroundCourts({ geometry, heightAt }: CutGround, xs: number
   };
 }
 
-/** Tells for spots around the given ones whether a street runs over them. */
-function streetsNear(spots: [number, number][]): (x: number, z: number) => boolean {
-  const pieces: [ax: number, az: number, bx: number, bz: number, half: number][] = [];
-  for (const road of REVERE_CITY.roads) {
-    const half = getEffectiveRoadWidth(road) / 2 + 0.3;
-    for (let k = 1; k < road.p.length; k++) {
-      const [[ax, az], [bx, bz]] = [road.p[k - 1], road.p[k]];
-      if (spots.some(([x, z]) => x > Math.min(ax, bx) - 24 && x < Math.max(ax, bx) + 24 && z > Math.min(az, bz) - 24 && z < Math.max(az, bz) + 24)) pieces.push([ax, az, bx, bz, half]);
-    }
-  }
-  return (x, z) =>
-    pieces.some(([ax, az, bx, bz, half]) => {
-      const [ex, ez] = [bx - ax, bz - az];
-      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
-      return Math.hypot(x - ax - ex * t, z - az - ez * t) < half;
-    });
+type Piece = [ax: number, az: number, bx: number, bz: number, half: number];
+
+/** The straight pieces of streets that come close to a spot, by `reach` meters. */
+function streetsNear(x: number, z: number, reach: number, among: readonly Piece[]): Piece[] {
+  return among.filter(([ax, az, bx, bz, half]) => {
+    const r = reach + half;
+    return x > Math.min(ax, bx) - r && x < Math.max(ax, bx) + r && z > Math.min(az, bz) - r && z < Math.max(az, bz) + r;
+  });
 }
+
+const allStreets = (): Piece[] =>
+  REVERE_CITY.roads.flatMap((road) => {
+    const half = getEffectiveRoadWidth(road) / 2 + 0.3;
+    return road.p.slice(1).map(([bx, bz], k): Piece => [...road.p[k], bx, bz, half]);
+  });
+
+const onStreet = (x: number, z: number, streets: readonly Piece[]): boolean =>
+  streets.some(([ax, az, bx, bz, half]) => {
+    const [ex, ez] = [bx - ax, bz - az];
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+    return Math.hypot(x - ax - ex * t, z - az - ez * t) < half;
+  });
