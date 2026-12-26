@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { buildGarfieldField, onGarfieldField } from './garfieldField';
+import { buildBallFields } from './ballFields';
+import { onBallField } from '../data/ballFields';
 import { APRON, REVERE_BASKETBALL_COURTS, REVERE_TENNIS_COURTS, isNearBasketballCourt, isNearTennisCourt, type BasketballCourtDef, type TennisCourtDef } from '../data/courts';
 import { getTerrainHeight, onLevelGround, registerLevelTerracePad } from '../data/elevation';
 import { isInsidePlayground } from './playgrounds';
+import type { SpatialColliderGrid } from './spatialGrid';
 import { buildStadiumField, onStadium } from './stadiumField';
 
 export { REVERE_BASKETBALL_COURTS, REVERE_TENNIS_COURTS, isNearBasketballCourt, isNearTennisCourt };
@@ -38,34 +40,11 @@ export interface BuiltTennisCourt extends TennisCourtDef {
   fences: readonly (readonly THREE.Material[])[];
 }
 
-interface BaseballFieldDef {
-  name: string;
-  x: number;
-  z: number;
-  radius: number;
-  /** Direction from home plate toward center field (radians in XZ) */
-  angle: number;
-}
-
-const REVERE_BASEBALL_FIELDS: BaseballFieldDef[] = [
-  { name: 'Fredericks South Diamond', x: 283.5, z: 2856.9, radius: 32, angle: -Math.PI * 0.48 },
-  { name: 'Fredericks West Diamond', x: 198.2, z: 2884.8, radius: 31, angle: -Math.PI * 0.35 },
-  { name: 'Gibson Park Diamond', x: 2063.0, z: -2343.9, radius: 38, angle: -Math.PI * 0.45 },
-  { name: 'C. Della Russo Diamond', x: 18.7, z: 224.0, radius: 34, angle: Math.PI * 0.48 },
-  { name: 'Harmon / Oak Island Diamond', x: 874.0, z: -644.0, radius: 36, angle: -Math.PI * 0.18 },
-  { name: 'Curtis Park West Diamond', x: -2379.5, z: -1034.6, radius: 36, angle: -Math.PI * 0.62 },
-  { name: 'Curtis Park North Diamond', x: -2298.6, z: -1081.9, radius: 36, angle: Math.PI * 0.92 },
-  { name: 'Curtis Park South Diamond', x: -2283.9, z: -1009.4, radius: 35, angle: -Math.PI * 0.08 },
-  { name: 'Costa Park Diamond', x: -977.6, z: 1569.1, radius: 32, angle: -Math.PI * 0.38 },
-  { name: 'Erricola / Pomona Diamond', x: -805.1, z: 451.0, radius: 42, angle: Math.PI * 0.02 },
-  { name: 'Whelan Park Diamond', x: -1975.0, z: -37.4, radius: 36, angle: Math.PI * 0.58 },
-];
-
 let sportsTerracePadsRegistered = false;
 
 /**
- * Registers level graded terrain pads for all 12 basketball courts, 8 tennis courts,
- * and 11 baseball diamonds so sports surfaces sit dead-level (the stadium's ground is level already)
+ * Registers level graded terrain pads for all 12 basketball courts and 8 tennis courts so they sit dead-level
+ * (the stadium's ground is level already, and the ball fields lie on the real ground, which is measured)
  * at their real-world Revere elevation. Must be called before terrain mesh & world build.
  */
 export function registerSportsTerracePads(): void {
@@ -84,9 +63,8 @@ export function registerSportsTerracePads(): void {
       16.0
     );
   }
-  for (const b of REVERE_BASEBALL_FIELDS) {
-    registerLevelTerracePad(b.x, b.z, b.radius * 1.9, b.radius * 1.9, b.angle, 14.0);
-  }
+  // McMackin Field lay in a hollow until the city raised it by eight feet of stone and gravel for the new field
+  registerLevelTerracePad(-981.5, 1556.5, 64, 64, (20 * Math.PI) / 180, 5, 3.5);
 }
 
 /**
@@ -96,13 +74,9 @@ export function registerSportsTerracePads(): void {
  */
 export function isInsideAthleticArea(x: number, z: number, pad = 4.0): boolean {
   if (isInsidePlayground(x, z, pad)) return true;
-  if (onGarfieldField(x, z, pad)) return true;
+  if (onBallField(x, z, pad)) return true;
   if (isNearBasketballCourt(x, z, pad)) return true;
   if (isNearTennisCourt(x, z, pad)) return true;
-  for (const b of REVERE_BASEBALL_FIELDS) {
-    const d = Math.hypot(x - b.x, z - b.z);
-    if (d < b.radius + pad + 3.0) return true;
-  }
   if (onStadium(x, z, pad + 4)) return true;
   return false;
 }
@@ -357,100 +331,6 @@ function createTennisCourtTexture(
   return tex;
 }
 
-/** Baseball diamond texture (lush mowed outfield grass + terracotta-brown clay infield + bases & chalk foul lines). */
-function createBaseballFieldTexture(): THREE.CanvasTexture {
-  const S = 512;
-  const c = document.createElement('canvas');
-  c.width = S;
-  c.height = S;
-  const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, S, S);
-
-  // Fan-shaped mowed outfield grass sector
-  const hx = S * 0.16;
-  const hy = S * 0.5;
-  const outR = S * 0.78;
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(hx, hy);
-  ctx.arc(hx, hy, outR, -Math.PI * 0.26, Math.PI * 0.26);
-  ctx.closePath();
-  ctx.clip();
-
-  ctx.fillStyle = '#3b7333';
-  ctx.fillRect(0, 0, S, S);
-  // Subtle alternating mowed outfield stripes!
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
-  for (let x = 0; x < S; x += 28) {
-    ctx.fillRect(x, 0, 14, S);
-  }
-  // Warning track dirt strip along outfield fence
-  ctx.strokeStyle = '#9e7652';
-  ctx.lineWidth = 18;
-  ctx.beginPath();
-  ctx.arc(hx, hy, outR - 6, -Math.PI * 0.26, Math.PI * 0.26);
-  ctx.stroke();
-  ctx.restore();
-
-  // Clay/sandstone skinned infield arc
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(hx - 14, hy);
-  ctx.arc(hx, hy, S * 0.34, -Math.PI * 0.265, Math.PI * 0.265);
-  ctx.closePath();
-  ctx.fillStyle = '#b6895c';
-  ctx.fill();
-  ctx.restore();
-
-  // Inner mowed grass diamond inside basepaths
-  const baseDist = S * 0.19;
-  const c1x = hx + baseDist * Math.SQRT1_2;
-  const c1y = hy + baseDist * Math.SQRT1_2;
-  const c2x = hx + baseDist * Math.SQRT2;
-  const c2y = hy;
-  const c3x = hx + baseDist * Math.SQRT1_2;
-  const c3y = hy - baseDist * Math.SQRT1_2;
-
-  ctx.beginPath();
-  ctx.moveTo(hx + 22, hy);
-  ctx.lineTo(c1x, c1y - 16);
-  ctx.lineTo(c2x - 16, c2y);
-  ctx.lineTo(c3x, c3y + 16);
-  ctx.closePath();
-  ctx.fillStyle = '#437c39';
-  ctx.fill();
-
-  // Pitcher's mound clay circle + white rubber
-  const mx = hx + baseDist * 0.72;
-  ctx.beginPath();
-  ctx.arc(mx, hy, 12, 0, Math.PI * 2);
-  ctx.fillStyle = '#b48557';
-  ctx.fill();
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(mx - 1.5, hy - 5, 3, 10);
-
-  // Crisp white chalk foul lines
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.moveTo(hx, hy);
-  ctx.lineTo(hx + Math.cos(-Math.PI * 0.25) * outR, hy + Math.sin(-Math.PI * 0.25) * outR);
-  ctx.moveTo(hx, hy);
-  ctx.lineTo(hx + Math.cos(Math.PI * 0.25) * outR, hy + Math.sin(Math.PI * 0.25) * outR);
-  ctx.stroke();
-
-  // Crisp white bases & home plate
-  ctx.fillStyle = '#ffffff';
-  for (const [bx, by] of [[hx, hy], [c1x, c1y], [c2x, c2y], [c3x, c3y]]) {
-    ctx.fillRect(bx - 4, by - 4, 8, 8);
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
 /** Alpha-cutout white nylon diamond basketball net texture. */
 function createBasketNetTexture(): THREE.CanvasTexture {
   const W = 128;
@@ -544,11 +424,12 @@ export interface ParksAndCourtsResult {
 
 /**
  * Recreates all 12 verified Revere outdoor basketball courts, 8 tennis courts,
- * 11 baseball/softball diamonds, and Harry Della Russo Stadium in detailed 3D!
+ * the ball fields, and Harry Della Russo Stadium in detailed 3D!
  */
 export function buildRevereParksAndCourts(
   parent: THREE.Group,
-  lampGlowMat: THREE.MeshBasicMaterial
+  lampGlowMat: THREE.MeshBasicMaterial,
+  collider: SpatialColliderGrid
 ): ParksAndCourtsResult {
   const group = new THREE.Group();
   const builtCourts: BuiltBasketballCourt[] = [];
@@ -914,52 +795,7 @@ export function buildRevereParksAndCourts(
     });
   }
 
-  // 3. Recreate all 11 real Revere Baseball & Softball Diamonds (outfields, clay infields, bases, backstops!)
-  const baseballTex = createBaseballFieldTexture();
-  const baseballMat = new THREE.MeshStandardMaterial({
-    map: baseballTex,
-    transparent: true,
-    alphaTest: 0.25,
-    roughness: 0.92,
-    metalness: 0.02,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-  });
-
-  for (const bf of REVERE_BASEBALL_FIELDS) {
-    const bfY = getTerrainHeight(bf.x, bf.z);
-    const bg = new THREE.Group();
-    bg.position.set(bf.x, bfY, bf.z);
-    bg.rotation.y = -bf.angle;
-
-    const size = bf.radius * 2.0;
-    const field = new THREE.Mesh(new THREE.PlaneGeometry(size, size), baseballMat);
-    field.rotation.x = -Math.PI * 0.5;
-    field.position.y = 0.042;
-    field.receiveShadow = true;
-    bg.add(field);
-
-    // 3D curved chain-link baseball backstop behind home plate (at local x = -0.34 * size)
-    const homeX = -size * 0.34;
-    const bsH = 4.2;
-    const bsSegments: [number, number, number][] = [
-      [homeX - 3.6, 0, Math.PI * 0.5],
-      [homeX - 2.3, -3.1, Math.PI * 0.25],
-      [homeX - 2.3, 3.1, -Math.PI * 0.25],
-    ];
-    for (const [bx, bz, rot] of bsSegments) {
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(4.4, bsH), fenceMat);
-      panel.position.set(bx, bsH * 0.5, bz);
-      panel.rotation.y = rot;
-      bg.add(panel);
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, bsH, 6), poleMat);
-      post.position.set(bx, bsH * 0.5, bz);
-      bg.add(post);
-    }
-    group.add(bg);
-  }
-
-  buildGarfieldField(group, fenceMat, poleMat);
+  buildBallFields(group, fenceMat, poleMat, collider);
 
   // Harry Della Russo Stadium; its stands, scoreboard and floodlights are in heroLandmarks.ts
   buildStadiumField(group);

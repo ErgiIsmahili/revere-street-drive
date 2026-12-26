@@ -73,11 +73,29 @@ export const WALK = 2.0;
  * by its place, does not change. The next four are at Revere Beach station: the ground the health center stands on and
  * the path along the top of the station's wall. 640 is a piece of the Northern Strand trail, drawn by strandTrail.ts.
  */
-const NOT_LOTS = new Set([89, 286, 352, 505, 153, 163, 579, 580, 640]);
-/** The service road between the station and the health center, where nobody parks in rows. */
-const NO_ROWS = new Set([167]);
+const NOT_LOTS = new Set([89, 286, 352, 505, 153, 163, 579, 580, 640, 255, 256]);
+/** The service road between the station and the health center, where nobody parks in rows, and the bare fenced square off Reservoir Avenue, which is empty in photos. */
+const NO_ROWS = new Set([167, 200]);
 /** Rows whose first space is in the lane to a court (see COURT_STOPS in courts.ts), by lot: nobody parks there. */
 const LANE_FIRST: Record<number, number[]> = { 311: [0, 1, 8, 9, 10, 11, 12, 13], 420: [19], 513: [8, 9, 10] };
+
+/** Buildings the map had left out, so that it took the ground under them for parking: middle, and half its length and depth. */
+const BUILT_OVER = [[943.1, -521.2, 67.5, 25], [771.6, -210.8, 28.6, 27.3]];
+const underBuilding = ({ x, z, u, count }: Row): boolean =>
+  BUILT_OVER.some(([cx, cz, a, b]) =>
+    [0, 0.25, 0.5, 0.75, 1].some((t) => {
+      const [dx, dz] = [x + u[0] * count * STALL * t - cx, z + u[1] * count * STALL * t - cz];
+      return Math.abs(dx * 0.519 - dz * 0.855) < a + 4 && Math.abs(dx * 0.855 + dz * 0.519) < b + 4;
+    }),
+  );
+
+/** Gardens between the wings of Jack Satter House, by lot. */
+const GARDENS: Record<number, Strip[]> = {
+  420: [
+    { a: [932.1, -499.2], b: [955.2, -485.2], half: 19.5, kind: StripKind.Grass },
+    { a: [957.1, -551.9], b: [985.3, -534.8], half: 9, kind: StripKind.Grass },
+  ],
+};
 
 export const hash = (n: number): number => {
   const s = Math.sin(n * 91.7 + 3.1) * 43758.5453;
@@ -121,16 +139,19 @@ export function readLots(): Lot[] {
       seed,
       rings,
       edges: [raw.f, ...(raw.hf ?? [])],
-      rows: groups(NO_ROWS.has(index) ? [] : raw.r, 6).map(([x, z, deg, side, count, full], row) => {
+      rows: groups(NO_ROWS.has(index) ? [] : raw.r, 6).map(([x, z, deg, side, count, full], row): Row => {
         const a = (deg * Math.PI) / 180;
         const u: Pt = [Math.cos(a), Math.sin(a)];
         const gone = LANE_FIRST[index]?.includes(row) ? 1 : 0;
         return { x: x / 10 + u[0] * gone * STALL, z: z / 10 + u[1] * gone * STALL, u, v: [-u[1] * side, u[0] * side], count: count - gone, full };
-      }),
+      }).filter((r) => !underBuilding(r)),
       islands: groups(raw.i, 5).map(([x, z, deg, a, b]) => ({ x: x / 10, z: z / 10, angle: deg < 0 ? -1 : (deg * Math.PI) / 180, a: a / 10, b: b / 10 })),
       mouths: groups(raw.e, 3).map(([x, z, half]) => ({ x: x / 10, z: z / 10, half: half / 10 })),
       drives: groups(raw.d, 5).map(([ax, az, bx, bz, half]) => ({ a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10 })),
-      strips: groups(raw.s, 6).map(([ax, az, bx, bz, half, kind]) => ({ a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10, kind })),
+      strips: [
+        ...groups(raw.s, 6).map(([ax, az, bx, bz, half, kind]): Strip => ({ a: [ax / 10, az / 10], b: [bx / 10, bz / 10], half: half / 10, kind })),
+        ...(GARDENS[index] ?? []),
+      ],
       box,
     });
   }

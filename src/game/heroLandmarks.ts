@@ -27,6 +27,7 @@ import { MIDFIELD, STADIUM, stadiumSpot } from './stadiumField';
 import { buildStadiumStands, isStandsOutline, standSurface } from './stadiumStands';
 import { BANDSTAND, buildBeachPavilions, isBeachPavilion, promenadeSurface } from './beachPavilions';
 import { buildNorthgate, isNorthgateRow, northgateFloor } from './northgate';
+import { buildBeachApartments, isBeachApartments } from './beachApartments';
 import { buildSuffolkDowns, isAmaya, isSuffolkSite, suffolkFloor } from './suffolkDowns';
 import {
   buildBeachmontGables,
@@ -136,7 +137,7 @@ function getHeroKey(b: BuildingData): HeroKey | null {
 
 /** True when the generic OSM extrusion should be skipped (collision is still registered!). */
 export function isHeroLandmarkFootprint(b: BuildingData): boolean {
-  return b.sc !== undefined || getHeroKey(b) !== null || isUpperBroadway(b) || isStandsOutline(b) || isBeachPavilion(b) || isNorthgateRow(b) || isAmaya(b) || isSuffolkSite(b);
+  return b.sc !== undefined || getHeroKey(b) !== null || isUpperBroadway(b) || isStandsOutline(b) || isBeachPavilion(b) || isNorthgateRow(b) || isAmaya(b) || isSuffolkSite(b) || isBeachApartments(b);
 }
 
 /**
@@ -872,6 +873,7 @@ export function buildRevereHeroLandmarks(
   safe('Condo towers', () => buildCondoTowers(staticGroup, parent, chunkMgr, M, neonList));
   safe('Northgate', () => buildNorthgate(staticGroup, M, collider, REVERE_CITY.buildings.find(isNorthgateRow)));
   safe('Suffolk Downs', () => buildSuffolkDowns(staticGroup, M, collider));
+  safe('Beach apartments', () => buildBeachApartments(parent, REVERE_CITY.buildings, M, chunkMgr));
 
   batchStaticGroupByMaterial(staticGroup, parent, chunkMgr, {
     chunkSize: 320,
