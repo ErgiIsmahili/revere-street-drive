@@ -1,5 +1,5 @@
 name: Checks
-# Only on this test branch: compares the reference pictures twice and writes today's into the log
+# Only on this test branch: compares the reference pictures
 on:
   push:
 permissions:
@@ -21,14 +21,3 @@ jobs:
       - run: npm run build
       - run: pip install --quiet playwright pillow
       - run: npm run verify:visual
-        continue-on-error: true
-      - run: |
-          python3 - <<'P'
-          import base64, pathlib
-          for f in sorted(pathlib.Path('tests/golden-actual').glob('*.png')):
-              text = base64.b64encode(f.read_bytes()).decode()
-              for i in range(0, len(text), 8000):
-                  print(f'SHOT {f.stem} {i // 8000:04d} {text[i:i + 8000]}')
-          P
-      - name: Once more
-        run: npm run verify:visual
