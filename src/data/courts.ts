@@ -278,7 +278,7 @@ export const COURT_STOPS: Record<string, readonly [x: number, z: number]> = {
   'hill-park-east': [-1685, 803],
   'hill-park-west': [-1737.6, 809.3],
   'fredericks-park': [356.6, 2700.5],
-  'harmon-park': [911.8, -580.6],
+  'harmon-park': [913.6, -580.6],
   'louis-pasteur-park': [678.8, 2300.4],
   // The lot at the end of Gibson Way runs along the fence of the ramp, up to the courts
   'gibson-park': [2114.8, -2450],

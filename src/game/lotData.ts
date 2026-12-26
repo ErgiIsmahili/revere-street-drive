@@ -76,6 +76,8 @@ export const WALK = 2.0;
 const NOT_LOTS = new Set([89, 286, 352, 505, 153, 163, 579, 580]);
 /** The service road between the station and the health center, where nobody parks in rows. */
 const NO_ROWS = new Set([167]);
+/** Rows whose first space is in the lane to a court (see COURT_STOPS in courts.ts), by lot: nobody parks there. */
+const LANE_FIRST: Record<number, number[]> = { 311: [0, 1, 9, 10, 11, 12, 13], 420: [19], 513: [8, 9, 10] };
 
 export const hash = (n: number): number => {
   const s = Math.sin(n * 91.7 + 3.1) * 43758.5453;
@@ -119,10 +121,11 @@ export function readLots(): Lot[] {
       seed,
       rings,
       edges: [raw.f, ...(raw.hf ?? [])],
-      rows: groups(NO_ROWS.has(index) ? [] : raw.r, 6).map(([x, z, deg, side, count, full]) => {
+      rows: groups(NO_ROWS.has(index) ? [] : raw.r, 6).map(([x, z, deg, side, count, full], row) => {
         const a = (deg * Math.PI) / 180;
         const u: Pt = [Math.cos(a), Math.sin(a)];
-        return { x: x / 10, z: z / 10, u, v: [-u[1] * side, u[0] * side], count, full };
+        const gone = LANE_FIRST[index]?.includes(row) ? 1 : 0;
+        return { x: x / 10 + u[0] * gone * STALL, z: z / 10 + u[1] * gone * STALL, u, v: [-u[1] * side, u[0] * side], count: count - gone, full };
       }),
       islands: groups(raw.i, 5).map(([x, z, deg, a, b]) => ({ x: x / 10, z: z / 10, angle: deg < 0 ? -1 : (deg * Math.PI) / 180, a: a / 10, b: b / 10 })),
       mouths: groups(raw.e, 3).map(([x, z, half]) => ({ x: x / 10, z: z / 10, half: half / 10 })),

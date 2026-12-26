@@ -672,7 +672,7 @@ const RAW_LANDMARKS: {
     lat: 42.4246,
     lng: -70.9845,
     preferMajor: false,
-    stand: { x: 911.8, z: -580.6, heading: 0 },
+    stand: { x: 913.6, z: -580.6, heading: 0 },
   },
   {
     id: 'della-russo-stadium',

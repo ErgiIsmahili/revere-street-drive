@@ -474,7 +474,7 @@ export class PlayerOnFoot implements SportEngine {
     const leftZ = -Math.sin(carHeading);
     let sx = carX + leftX * 2.15;
     let sz = carZ + leftZ * 2.15;
-    if (collider.touches(sx, sz, 0.5)) {
+    if (collider.resolveCircle(sx, sz, 0.5, carY).hit) {
       sx = carX - leftX * 2.15;
       sz = carZ - leftZ * 2.15;
     }

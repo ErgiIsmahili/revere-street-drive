@@ -201,7 +201,7 @@ WALK = """({ x, z }) => {
         const [k, l] = [i + a, j + b];
         const step = d + Math.hypot(a, b) * size;
         if (k < 0 || l < 0 || k >= n || l >= n || (far.get(k * n + l) ?? Infinity) <= step + 1e-6) continue;
-        if (world.collider.touches(mx + at(k), mz + at(l), 0.42)) continue;
+        if (world.collider.resolveCircle(mx + at(k), mz + at(l), 0.42).hit) continue;
         far.set(k * n + l, step);
         next.push([k, l]);
       }
@@ -236,7 +236,7 @@ def play_story(page: Page, name: str) -> None:
           const { scene, world, player } = __revereBench.game();
           const court = ['', 'whelan-sba-park', 'central-broadway', 'garfield-school', 'gibson-park'][n];
           const { x, z } = scene.getObjectByName(`ParkSpot basketball-${world.basketballCourts.findIndex((c) => c.id === court)}`).position;
-          return { x, z, px: player.x, pz: player.z, on: player.active, stuck: world.collider.touches(player.x, player.z, 0.42) };
+          return { x, z, px: player.x, pz: player.z, on: player.active, stuck: world.collider.resolveCircle(player.x, player.z, 0.42).hit };
         }""", beaten)
         walk = page.evaluate(WALK, spot)
         straight = math.hypot(spot["x"] - spot["px"], spot["z"] - spot["pz"])
@@ -247,7 +247,8 @@ def play_story(page: Page, name: str) -> None:
         page.evaluate("p => __revereBench.setCameraPose(p)", {"x": mid["x"], "y": max(38, straight * 1.5), "z": mid["z"] + 6, "yaw": 0, "pitch": -1.45, "fov": 60})
         frames(page, 6)
         picture(page, f"story-{name}-{who}-above")
-        page.evaluate("() => { __revereBench.setCameraPose(null); __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); }")
+        # The camera takes the car along: it goes on from where the Autopilot left it
+        page.evaluate("p => { __revereBench.setCameraPose(null); __revereBench.setHudVisible(true); __revereBench.exitOnFoot(); __revereBench.teleportTo(p.x, p.z, p.heading); }", here)
         frames(page, 2)
 
 
