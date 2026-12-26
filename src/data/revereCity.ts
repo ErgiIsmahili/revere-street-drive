@@ -259,8 +259,14 @@ export interface RoadLaneSpec {
   forwardLanes: number;
   backwardLanes: number;
   hasCurbParking: boolean;
+  /** From the middle of the street to the middle of the driving lanes, on streets with marked parking lanes. */
+  parkedLane: number;
   effW: number;
 }
+
+/** Revere Beach Boulevard, one way or not: 12.2 m from curb to curb on the state's aerial photo of 2025, 2.6 m of it for parking on each side. */
+export const isBeachBoulevard = (road: RoadData): boolean => road.n === 'Revere Beach Boulevard';
+export const PARKING_LANE = 2.6;
 
 /**
  * Single source of truth for real-world lane count & configuration on every Revere road,
@@ -292,9 +298,11 @@ export function getRoadLaneSpec(road: RoadData): RoadLaneSpec {
   }
 
   // Wide 2-lane two-way streets (e.g., Broadway, Revere Beach Blvd) have dedicated curb parking shoulders
-  const hasCurbParking = !oneWay && lanes === 2 && effW >= 11.8;
+  const beach = isBeachBoulevard(road);
+  const hasCurbParking = (!oneWay || beach) && lanes === 2 && effW >= 11.8;
+  const parkedLane = beach ? (effW / 2 - PARKING_LANE) / 2 : effW * 0.175;
 
-  return { lanes, oneWay, forwardLanes, backwardLanes, hasCurbParking, effW };
+  return { lanes, oneWay, forwardLanes, backwardLanes, hasCurbParking, parkedLane, effW };
 }
 
 /** Raised top elevation (meters) of Revere concrete sidewalks & Chelmsford granite curbing (~13-16cm above road asphalt). */
@@ -358,11 +366,14 @@ export function getStreetRecord(road: RoadData): StreetRecord {
   return streetRecords.get(road) ?? { known: false, surface: 'unknown', condition: 0, curb: [true, true], walk: [null, null] };
 }
 
+/** Usual width of the two walks of Revere Beach Boulevard, by the aerial photo. */
+const BEACH_WALKS = { west: 5, east: 5.2 };
+
 /**
  * Audited real-world Revere sidewalk classification:
  * - Excludes limited-access expressways, Route 1/1A/60 highways, highway ramps, and rotaries.
  * - Omits median-side sidewalks on divided one-way arterials (Squire Rd, Revere Beach Pkwy, Lynnway, North Shore Rd).
- * - Gives Revere Beach Boulevard its wide 3.8m oceanfront promenade on the east side and 2.2m on the west side.
+ * - Gives Revere Beach Boulevard its wide promenade on the east side; `beachBoulevard.ts` has its width at each spot.
  */
 export function getRoadSidewalkSpec(road: RoadData): RoadSidewalkSpec {
   const name = (road.n ?? '').trim();
@@ -381,7 +392,7 @@ export function getRoadSidewalkSpec(road: RoadData): RoadSidewalkSpec {
 
   // Revere Beach Boulevard: iconic wide concrete oceanfront promenade on the east (beach) side
   if (nl.includes('revere beach boulevard')) {
-    return { hasSidewalk: true, leftW: 2.2, rightW: 3.8, isRevereBeachBlvd: true };
+    return { hasSidewalk: true, leftW: BEACH_WALKS.west, rightW: BEACH_WALKS.east, isRevereBeachBlvd: true };
   }
 
   // Divided one-way commercial/arterial highways: outer (right) sidewalk only — never along the median!
@@ -406,7 +417,7 @@ export function getRoadSidewalkSpec(road: RoadData): RoadSidewalkSpec {
 
 /**
  * Returns actual left (-nx,-nz) and right (+nx,+nz) sidewalk widths for a specific road segment,
- * ensuring Revere Beach Boulevard's wide 3.8m promenade ALWAYS sits on the East (ocean) side regardless of polyline direction.
+ * ensuring Revere Beach Boulevard's promenade ALWAYS sits on the East (ocean) side regardless of polyline direction.
  */
 export function getSegmentSidewalkWidths(
   road: RoadData,
@@ -416,7 +427,7 @@ export function getSegmentSidewalkWidths(
   if (!spec.hasSidewalk) return { leftW: 0, rightW: 0 };
   if (spec.isRevereBeachBlvd) {
     // +nx points East if nx > 0; -nx points East if nx < 0
-    return nx >= 0 ? { leftW: 2.2, rightW: 3.8 } : { leftW: 3.8, rightW: 2.2 };
+    return nx >= 0 ? { leftW: spec.leftW, rightW: spec.rightW } : { leftW: spec.rightW, rightW: spec.leftW };
   }
   return { leftW: spec.leftW, rightW: spec.rightW };
 }

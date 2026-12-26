@@ -1846,6 +1846,8 @@ export type RoadMarkingStyle =
   | 'local'
   | 'major2'
   | 'major2p'
+  | 'beach1'
+  | 'beach2'
   | 'major3_21'
   | 'major3_12'
   | 'major4'
@@ -2077,11 +2079,21 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
       drawWeatheredStripe(S / 2 - 9.5, 5.8, YELLOW_LINE);
       drawWeatheredStripe(S / 2 + 3.7, 5.8, YELLOW_LINE);
     } else if (style === 'major2p') {
-      // Wide 2-lane commercial/coastal street with dedicated curb parking lanes (Broadway, Revere Beach Blvd!)
+      // Wide 2-lane commercial/coastal street with dedicated curb parking lanes (Broadway)
       drawWeatheredStripe(Math.round(S * 0.165), 5.8, WHITE_LINE);
       drawWeatheredStripe(Math.round(S * 0.835) - 5.8, 5.8, WHITE_LINE);
       drawWeatheredStripe(S / 2 - 9.2, 5.6, YELLOW_LINE);
       drawWeatheredStripe(S / 2 + 3.6, 5.6, YELLOW_LINE);
+    } else if (style === 'beach1' || style === 'beach2') {
+      // Revere Beach Boulevard: two lanes of 3.5 m between parking lanes of 2.6 m
+      const lane = Math.round(S * 0.213);
+      drawWeatheredStripe(lane - 2.6, 5.2, WHITE_LINE);
+      drawWeatheredStripe(S - lane - 2.6, 5.2, WHITE_LINE);
+      if (style === 'beach1') drawDashedLane(S * 0.5, 5.2, WHITE_LINE);
+      else {
+        drawWeatheredStripe(S / 2 - 9.2, 5.2, YELLOW_LINE);
+        drawWeatheredStripe(S / 2 + 4, 5.2, YELLOW_LINE);
+      }
     } else if (style === 'major3_21') {
       // 3-lane two-way arterial: 1 backward lane on left (u=0..0.35), 2 forward lanes on right (u=0.35..1)
       drawWeatheredStripe(14, 5.8, WHITE_LINE);

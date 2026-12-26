@@ -11,13 +11,14 @@ export function trafficLane(road: RoadData, dir: 1 | -1, slot: number): number {
   const w = spec.effW;
   if (spec.oneWay) {
     if (spec.lanes === 1) return 0;
+    if (spec.hasCurbParking) return slot % 2 === 0 ? -spec.parkedLane : spec.parkedLane;
     if (spec.lanes === 2) return (slot % 2 === 0 ? -0.23 : 0.23) * w;
     if (spec.lanes === 3) return [-0.31, 0, 0.31][slot % 3] * w;
     return [-0.35, -0.12, 0.12, 0.35][slot % 4] * w;
   }
   const mine = dir === 1 ? spec.forwardLanes : spec.backwardLanes;
   // Stay cleanly inside the 2 center travel lanes (clear of curb-parked cars on Broadway & Revere Beach Blvd!)
-  if (spec.hasCurbParking) return w * 0.175;
+  if (spec.hasCurbParking) return spec.parkedLane;
   // 2-lane side spans from 0.15*w (centerline) to 0.5*w (curb) -> lanes at 0.01*w and 0.33*w
   if (spec.lanes === 3) return mine === 1 ? w * 0.32 : (slot % 2 === 0 ? 0.02 : 0.33) * w;
   if (mine >= 2) return (slot % 2 === 0 ? 0.13 : 0.35) * w;
