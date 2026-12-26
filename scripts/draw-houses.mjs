@@ -59,6 +59,7 @@ async function loadGame(root) {
       contents: `
         export { REVERE_CITY, getEffectiveRoadWidth, getRoadLaneSpec, getSegmentSidewalkWidths, isOceanCoordinate } from './src/data/revereCity';
         export { getFootprintElevationRange, getTerrainHeight, measureFor } from './src/data/elevation';
+        export { isGone } from './src/data/goneBuildings';
         export { SCHOOL_SITES, schoolToWorld } from './src/data/schoolSites';
         export { VEHICLES } from './src/data/vehicles';
         export { CAR_BODIES } from './src/game/carModels';
