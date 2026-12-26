@@ -517,6 +517,28 @@ from 7.6 m to 5.7 m past it. It is laid out with `makeStrip`, without bridges. `
 
 ---
 
+## Ball Courts
+
+All 12 basketball and 8 tennis courts, gone over one by one in December 2026 with the aerial photo, the height map, pictures of
+each and a few seconds of a game on each (`[courts]` in a commit message, `scripts/court-tour.py`). `npm run verify:courts` keeps
+what can be measured.
+
+| What was wrong | Now |
+| :--- | :--- |
+| Grass came up through the corners of eight courts, by up to 0.4 m at Hill Park and Harmon Park, and people next to courts stood in the ground or over it, because the ground is drawn between points 17 m apart | The ground around courts is drawn in pieces of 2 m (`src/game/courtGround.ts`), and slopes from each court to the next one or to the land nearby. The banks at Hill Park are dug out to the courts, which lie 1 m further south, in the middle of the level ground in the height map |
+| The light of the South tennis court at Hill Park lay over the edge of the wall to the field, the one of the North court on a bank | Both are next to their court, on level ground |
+| Tennis courts stood on concrete 0.3 m high, up to 0.5 m at Curtis Park, with a gap between two of a pair | As high as the basketball courts, and pairs meet |
+| Benches and lights of the two Hill Park basketball courts stood on each other's paving, benches at Louis Pasteur Park in the street | On the open sides |
+| Curbs of the parking lots ran across the courts at Gibson Park and Central Revere Park | They stop at the court |
+| Hoops, fences behind the baselines, benches, light poles and tennis nets could be walked and driven through | They are solid (`courtSolids()` in `src/data/courts.ts`) |
+| Feet sank into the paving at the ends of courts | People stand on all of the paving |
+| A car left on a court stayed in the middle of the game | It is put next to the court when a game starts (`src/game/courtCar.ts`) |
+| All tennis courts were blue and green | Gibson Park's are green on red, Curtis Park's green, as in the aerial photo |
+
+The aerial photo shows 2 m per pixel, so a court can be off by about that much. In North Revere Park it does not show a court clearly.
+
+---
+
 ## Oak Island Railroad Crossing
 
 Bridge Street and Oak Island Road meet at the commuter rail at street level: the height map shows street and tracks both at 3.4 m, and

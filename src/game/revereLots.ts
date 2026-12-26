@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { CROSSINGS } from '../data/crossings';
+import { acrossCourts } from '../data/courts';
 import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
@@ -212,6 +213,7 @@ function edgeRing(lot: Lot, ringAt: number, curbs: Buf): void {
     };
     for (const m of lot.mouths) gap(m.x, m.z, m.half + 0.4);
     for (const d of lot.drives) gap(d.b[0], d.b[1], d.half + 1.2);
+    open.push(...acrossCourts(a, b));
     open.sort((p, q) => p[0] - q[0]);
     const width = kind === '2' ? WALK : 0.16;
     const same = (j: number) => flags[(j + n) % n] === kind;

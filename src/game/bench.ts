@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext } from './context';
+import { parkCourts, type ParkCourt } from './parkSpots';
 
 export interface BenchSnapshot {
   startupMs: number;
@@ -108,6 +109,8 @@ export interface RevereBenchApi {
   step: (seconds: number, dt?: number) => void;
   /** Everything the parts of the game share, to look at or change. */
   game: () => GameContext;
+  /** Every basketball and tennis court, with the light where its games start. */
+  courts: () => ParkCourt[];
   /** Stops the game and its pictures, or starts them again. With `live` only the pictures stop. step() works either way. */
   setDrawing: (on: boolean, live?: boolean) => void;
 }
@@ -186,6 +189,10 @@ export class BenchTelemetry {
       fastForward: (seconds) => hooks.fastForward?.(seconds) ?? null,
       step: (seconds, dt) => hooks.step?.(seconds, dt),
       game: () => hooks.game!(),
+      courts: () => {
+        const { basketballCourts, tennisCourts } = hooks.game!().world;
+        return parkCourts(basketballCourts, tennisCourts);
+      },
       setDrawing: (on, live) => hooks.setDrawing?.(on, live),
     };
 
