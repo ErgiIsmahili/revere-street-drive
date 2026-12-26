@@ -32,7 +32,7 @@ jobs:
       contains(github.event.head_commit.message, '[server]') ||
       contains(github.event.head_commit.message, '[pictures]')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
