@@ -64,7 +64,9 @@ import {
   isWalkablePlazaCanopyFootprint,
 } from './heroLandmarks';
 import { isFieldOutline } from '../data/ballFields';
+import { CIRCLE_CARS, CIRCLE_LAMPS, CIRCLE_TREES, onCircleAsphalt, onEliotCircle, pastBeachWall } from '../data/eliotCircle';
 import { isOldSiteFence, onSchoolSite } from '../data/highSchool';
+import { buildEliotCircle, circlePavement } from './eliotCircle';
 import { buildHighSchoolSite } from './highSchoolSite';
 import { buildBreakwater } from './breakwater';
 import { buildBusYard } from './busYard';
@@ -2351,6 +2353,8 @@ async function buildRoadsAndSidewalks(
     const swSpec = getRoadSidewalkSpec(road);
     const record = getStreetRecord(road);
     const pavement = pavementCode(road, rIdx);
+    // Eliot Circle is one sheet of asphalt without lines, with a parking bay; eliotCircle.ts draws its curbs
+    const inCircle = road.n === 'Eliot Circle';
     const slide = pavement[2] * 97; // starts each street at a different spot of the asphalt photo
 
     // Precompute segment geometry & mitered vertex offsets so curved sidewalks & granite curbs join smoothly
@@ -2442,6 +2446,8 @@ async function buildRoadsAndSidewalks(
         segLen: len,
       });
 
+      if (inCircle) continue;
+
       // 1. Road asphalt strip (subdivided every ~5m so asphalt hugs Beachmont & West Revere hills smoothly!)
       const px = nx * halfW;
       const pz = nz * halfW;
@@ -2466,6 +2472,7 @@ async function buildRoadsAndSidewalks(
         const sz0 = az + dz * f0;
         const sx1 = ax + dx * f1;
         const sz1 = az + dz * f1;
+        if (onCircleAsphalt(sx0 - px, sz0 - pz) && onCircleAsphalt(sx0 + px, sz0 + pz) && onCircleAsphalt(sx1 - px, sz1 - pz) && onCircleAsphalt(sx1 + px, sz1 + pz)) continue;
         const v0 = (segDistStart + slide + len * f0) / 14;
         const v1 = (segDistStart + slide + len * f1) / 14;
         const base = roadBuf.positions.length / 3;
@@ -2559,7 +2566,7 @@ async function buildRoadsAndSidewalks(
           // Strict cross-street intersection clipping (prevents sidewalks from ever poking into intersecting roads!)
           const midClear = roadGrid.minOtherRoadClearance(midX, midZ, rIdx);
           const inClear = roadGrid.minOtherRoadClearance(inX, inZ, rIdx);
-          if (midClear < 0.14 || inClear < -0.18) {
+          if (midClear < 0.14 || inClear < -0.18 || onEliotCircle(midX, midZ)) {
             cellState[k] = 1;
             continue;
           }
@@ -2737,8 +2744,23 @@ async function buildRoadsAndSidewalks(
     // Smooth asphalt end caps ONLY (no polygonal sidewalk discs!)
     const pFirst = pts[0];
     const pLast = pts[pts.length - 1];
+    if (inCircle) {
+      if (rIdx === REVERE_CITY.roads.findIndex((r) => r.n === road.n)) {
+        const sheet = circlePavement();
+        const [at, first] = [sheet.getAttribute('position'), roadBuf.positions.length / 3];
+        for (let i = 0; i < at.count; i++) {
+          roadBuf.positions.push(at.getX(i), at.getY(i), at.getZ(i));
+          roadBuf.normals.push(0, 1, 0);
+          roadBuf.uvs.push(0.15, -0.5);
+        }
+        for (const i of sheet.getIndex()!.array) roadBuf.indices.push(first + i);
+        sheet.dispose();
+        paint(roadBuf, pavement);
+      }
+      continue;
+    }
     // Finer ground bends a little within a street's width, so there the discs that fill corners and bends lie deeper
-    for (const [x, z] of [pFirst, pLast]) appendFlatDisc(roadBuf, x, roadY - (crossingAt(x, z) ? 0.035 : 0.002), z, halfW, 8, 0.15, -0.5);
+    for (const [x, z] of [pFirst, pLast]) if (!onCircleAsphalt(x, z)) appendFlatDisc(roadBuf, x, roadY - (crossingAt(x, z) ? 0.035 : 0.002), z, halfW, 8, 0.15, -0.5);
     paint(roadBuf, pavement);
   }
   measureFor(null);
@@ -3285,10 +3307,15 @@ function buildStreetProps(
   const railBuf = createBuffers();
   const wallSteps = 180;
   for (let i = 0; i < wallSteps; i++) {
-    const za = -2650 + (5100 * i) / wallSteps;
+    let za = -2650 + (5100 * i) / wallSteps;
     const zb = -2650 + (5100 * (i + 1)) / wallSteps;
-    const xa = getCoastXAtZ(za) - 42;
+    let xa = getCoastXAtZ(za) - 42;
     const xb = getCoastXAtZ(zb) - 42;
+    // Past the promenade at Eliot Circle it starts again where the stones of Roughan's Point begin
+    if (pastBeachWall(xa, za) && xb > 610) {
+      za += ((612 - xa) / (xb - xa)) * (zb - za);
+      xa = 612;
+    }
     const dx = xb - xa;
     const dz = zb - za;
     const len = Math.hypot(dx, dz);
@@ -3296,6 +3323,7 @@ function buildStreetProps(
     const mx = (xa + xb) * 0.5;
     const mz = (za + zb) * 0.5;
     if (
+      pastBeachWall(mx, mz) ||
       roadGrid.minCurbClearance(mx, mz) < 1.5 ||
       roadGrid.minCurbClearance(xa, za) < 1.2 ||
       roadGrid.minCurbClearance(xb, zb) < 1.2 ||
@@ -3332,7 +3360,7 @@ function buildStreetProps(
   for (let i = 0; i < 60; i++) {
     const z = -2650 + i * 86;
     const x = getCoastXAtZ(z) - 46;
-    if (roadGrid.minCurbClearance(x, z) >= 1.2 && !collider.touches(x, z, 1.0)) {
+    if (!pastBeachWall(x, z) && roadGrid.minCurbClearance(x, z) >= 1.2 && !collider.touches(x, z, 1.0)) {
       benchSpots.push([x, z]);
     }
   }
@@ -5349,7 +5377,7 @@ export async function buildRevereWorld(
   const metalRailBuf = createBuffers(false);
   const collider = new SpatialColliderGrid();
   // Parked cars, poles, bushes and hydrants stay out of playgrounds and schoolyards
-  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r) || onNorthgate(x, z, r) || onSuffolkSite(x, z, r) || onStrandTrail(x, z, r) || onSchoolSite(x, z, r), isInsidePlayground);
+  collider.setKeepOut((x, z, r) => isInsidePlayground(x, z, r) || nearDeck(x, z, r) || inRailCut(x, z, r) || onPromenade(x, z, r) || onNorthgate(x, z, r) || onSuffolkSite(x, z, r) || onStrandTrail(x, z, r) || onSchoolSite(x, z, r) || onEliotCircle(x, z, r), isInsidePlayground);
   const houses: BuildingData[] = [];
   const blocks: BuildingData[] = [];
 
@@ -5816,13 +5844,14 @@ export async function buildRevereWorld(
     roadGrid,
     collider,
     chunkMgr,
-    lots.carSpots
+    [...lots.carSpots, ...CIRCLE_CARS]
   );
 
   await stage(80, 'Wiring up streetlights & planting trees…');
   await buildStreetlights(group, lampGlowMaterial, roadGrid, collider, chunkMgr, [
     ...lots.lamps.map(({ x, z }) => ({ x, z, y: getTerrainHeight(x, z), top: 8.65, power: 1.25 })),
     ...courtLamps,
+    ...CIRCLE_LAMPS.map(([x, z]) => ({ x, z, y: getTerrainHeight(x, z), top: 8.6, power: 1 })),
   ]);
   await nextPaint();
   const isGrassTurf = (x: number, z: number): boolean =>
@@ -5832,9 +5861,10 @@ export async function buildRevereWorld(
   buildStrandTrail(group, chunkMgr);
   buildHighSchoolSite(group, chunkMgr, collider);
   buildBreakwater(group, chunkMgr);
+  buildEliotCircle(group, chunkMgr, lampGlowMaterial);
   buildBusYard(group, chunkMgr, collider);
   await breathe();
-  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4) && !onSchoolSite(t.x, t.z)), ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
+  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4) && !onSchoolSite(t.x, t.z) && !onEliotCircle(t.x, t.z)), ...CIRCLE_TREES, ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;
@@ -5849,7 +5879,7 @@ export async function buildRevereWorld(
     windTimeUniform,
     // Yards are mowed, so wild tufts stay away from buildings as well as pavement
     isInsideParkingLot: (x, z) =>
-      lots.isInsideLot(x, z) || isPavedYard(x, z) || onStrandTrail(x, z, 0.3) || onSchoolSite(x, z) || collider.touches(x, z, 9),
+      lots.isInsideLot(x, z) || isPavedYard(x, z) || onStrandTrail(x, z, 0.3) || onSchoolSite(x, z) || onEliotCircle(x, z, 0.3) || collider.touches(x, z, 9),
     isGrassAt: isGrassTurf,
     isMarshAt,
   });

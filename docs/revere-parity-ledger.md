@@ -476,12 +476,14 @@ and local news for what has changed since those photos. Everything here is insid
 | Oil terminal | White tanks only | One is blue | Aerial photo |
 | Belle Isle Inlet | No docks | Three docks: below the building at the foot of the hill by Winthrop Avenue, and two farther east. Walkways slope down from the bank to the floats | Aerial photos |
 | Eliot Circle | Four wooden poles with wires strung across the circle | None; it keeps metal lamps like the state roads around it | Aerial photos show no wires, but are too coarse to rule them out |
+| Eliot Circle, shape | Narrow ring road around an island 34 m wide, gravel and grass around it | Island 25 m wide, about 17 m of pavement without lines, 15 angled spaces and two accessible ones on the beach side, crosswalks on all four streets, walks, lawns, trees (`src/data/eliotCircle.ts`, `src/game/eliotCircle.ts`) | State aerial photo of spring 2025 (MassGIS, 15 cm, no restrictions) |
+| Promenade at the south end | Beach wall 20 m out on the sand | Walk along the sand from the boulevard to Ocean Pier Avenue with a low wall around the bend, level ground up to it | Same photo; USGS height map |
 | Wires, whole city | 65 runs went through a building or over its roof line | None do. At a bend one more pole takes them around the corner, across the street if need be (`roofCheck` in `src/game/revereUtilities.ts`) | Rule, not a survey |
 
 Looked at and left alone: the warehouse on Lee Burbank Highway (it replaced the tank farm that is in the photos), the warehouse
 at the old cinema on Squire Road, and 19 streets that stop just short of another one (real dead ends).
 
-Made up or typical: which boats lie at the docks; where beams, cranes, trailers and heaps stand at Wonderland; backstops and benches; the spot of the press
+Made up or typical: which boats lie at the docks; what grows in the beds at Eliot Circle, the look of its benches, signs (blank: they cannot be read), stone and lights, and the height of its wall; where beams, cranes, trailers and heaps stand at Wonderland; backstops and benches; the spot of the press
 box, scoreboard and dugouts at McMackin Field; the backs of the two apartment buildings; single stones and trees.
 
 ## Harry Della Russo Stadium's Block
