@@ -7,7 +7,7 @@ import { MotionMeter, still, type Placed } from './motion';
 import { PosePace } from './pace';
 import { CODE_LENGTH, CODE_LETTERS, PROTOCOL, type PartMessage, type PlayerCard, type PlayerId, type Pose } from './protocol';
 import { roomServer } from './server';
-import { CLOSED, MOST_BYTES, PASSENGER_QUIET, packPose, unpackPose, type FromRoom, type Refusal, type Said, type ToRoom } from './wire';
+import { CLOSED, MOST_BYTES, PASSENGER_QUIET, packPose, unpackPose, type FromRoom, type Refusal, type Said, type Shown, type ToRoom } from './wire';
 
 export type RoomState = 'solo' | 'joining' | 'online' | 'lost';
 /** 'outdated': the room runs a newer version of the game, so loading the page again helps. 'updating': an older one, so only waiting does. */
@@ -61,6 +61,10 @@ export interface RoomClient extends Feature {
   move(pose: Pose): void;
   /** To one player, or without `to` to the room's referee (see referee.ts). Arrives once and in order. */
   send(msg: PartMessage, to?: PlayerId): void;
+  /** Something everybody can see that changes all the time, such as a game going on. The newest counts, and one may get lost. */
+  show(what: Shown): void;
+  /** Hears what friends show. `at` is when that was, on the room's clock. */
+  onShow(part: string, hear: (what: Shown, from: PlayerId, at: number) => void): void;
   /** `from` is null for messages from the referee. Returns a function that stops listening. */
   on(part: string, hear: (msg: PartMessage, from: PlayerId | null) => void): () => void;
   onChange(hear: (change: RoomChange) => void): () => void;
@@ -115,6 +119,7 @@ class Room implements RoomClient {
   private saidAt = 0;
   private saidPassenger = '';
   private readonly partEars = new Map<string, Set<(msg: PartMessage, from: PlayerId | null) => void>>();
+  private readonly showEars = new Map<string, (what: Shown, from: PlayerId, at: number) => void>();
   private readonly changeEars = new Set<(change: RoomChange) => void>();
   private lostAt = 0;
   private tries = 0;
@@ -195,6 +200,16 @@ class Room implements RoomClient {
     if (JSON.stringify(msg).length > MOST_BYTES - 200) return console.error('Too long for the room:', msg.part, msg.type);
     const text = this.letters.put((n) => JSON.stringify({ t: 'm', n, m: msg, ...(to !== undefined && { to }), got: this.letters.got } satisfies ToRoom));
     if (this.state === 'online') this.line?.send(text);
+  }
+
+  public show(what: Shown): void {
+    // Rather nothing than a queue of old ones
+    if (this.state !== 'online' || !this.line?.open || this.line.jammed) return;
+    this.post({ t: 'x', at: Math.round(this.frame.room * 1000) / 1000, x: what });
+  }
+
+  public onShow(part: string, hear: (what: Shown, from: PlayerId, at: number) => void): void {
+    this.showEars.set(part, hear);
   }
 
   public on(part: string, hear: (msg: PartMessage, from: PlayerId | null) => void): () => void {
@@ -348,6 +363,10 @@ class Room implements RoomClient {
         const said = unpackPose(msg.p);
         if (said) this.others.get(msg.id)?.hear({ ...said, at: msg.at }, this.clock.at(here()));
         return;
+      }
+      case 'x': {
+        const hear = this.others.has(msg.id) && typeof msg.at === 'number' ? this.showEars.get(msg.x?.part) : undefined;
+        return hear && this.safely(() => hear(msg.x, msg.id, msg.at));
       }
       case 'm':
         if (!this.letters.take(msg.n)) return;

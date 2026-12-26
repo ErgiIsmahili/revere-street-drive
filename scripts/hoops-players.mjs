@@ -24,7 +24,9 @@ buildSync({
       export { HeldButtons } from './src/game/heldButtons';
       export { pressesOf } from './src/game/joystick';
       export { botSkill } from './src/game/hoopsBot';
-      export { PlayerOnFoot } from './src/game/playerOnFoot';
+      export { PlayerOnFoot, readPass } from './src/game/playerOnFoot';
+      export { CourtCast, CourtTeller } from './src/game/courtCast';
+      export { Crew, setupOf } from './src/game/crew';
       export { Friend } from './src/net/friend';
       export { MotionMeter, still } from './src/net/motion';
       export { PosePace } from './src/net/pace';

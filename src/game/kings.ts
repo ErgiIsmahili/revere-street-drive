@@ -80,6 +80,7 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
     const challenger: Challenger = {
       ...challengerFor(king, courtOf(king, world.basketballCourts), profile.me.look, !forFun),
       patient: true,
+      king: index,
       played: (won) => {
         if (!won) {
           challenger.says = king.won[Math.min(lost++, king.won.length - 1)];

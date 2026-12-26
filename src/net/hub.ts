@@ -288,6 +288,9 @@ export class Hub {
         if (typeof msg.at !== 'number' || !Array.isArray(msg.p) || msg.p.length > 24) return;
         member.pose = { at: msg.at, p: msg.p };
         return this.tellOthers(id, { t: 'p', id, at: msg.at, p: msg.p });
+      case 'x':
+        if (typeof msg.at !== 'number' || typeof msg.x?.part !== 'string') return;
+        return this.tellOthers(id, { t: 'x', id, at: msg.at, x: msg.x });
       case 'c': {
         const card = readCard(msg.card);
         if (!card || card.id !== id) return;
@@ -371,7 +374,7 @@ export class Hub {
   /** Whoever is away or gone gets everything about the others again when they are back. */
   private tellOthers(id: PlayerId, msg: FromRoom): void {
     const text = JSON.stringify(msg);
-    for (const [other, m] of this.members) if (other !== id && !(msg.t === 'p' && m.away)) m.line?.send(text);
+    for (const [other, m] of this.members) if (other !== id && !((msg.t === 'p' || msg.t === 'x') && m.away)) m.line?.send(text);
   }
 
   /** Letters wait for somebody who has lost the connection. */
@@ -384,14 +387,14 @@ export class Hub {
   }
 
   /**
-   * Whether to listen to one more message. Of too many poses, some can go. Anything else is heard or ends the
+   * Whether to listen to one more message. Of too many poses, or of what else can be seen, some can go. Anything else is heard or ends the
    * connection: the game says again what was not, and a letter that went missing without a word never would be.
    */
   private keepsPace(member: Member, { t }: ToRoom): boolean {
     const now = this.now();
     member.allowance = Math.min(BURST, member.allowance + (now - member.countedAt) * PACE) - 1;
     member.countedAt = now;
-    if (member.allowance >= -FLOOD) return t !== 'p' || member.allowance >= 0;
+    if (member.allowance >= -FLOOD) return (t !== 'p' && t !== 'x') || member.allowance >= 0;
     const { line } = member;
     this.lose(member, false);
     line?.close(CLOSED.tooMuch, 'too many messages');

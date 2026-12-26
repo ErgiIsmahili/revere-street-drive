@@ -24,6 +24,8 @@ export type ToRoom =
     }
   | { t: 'p'; at: number; p: PackedPose; got?: number }
   | { t: 'c'; card: PlayerCard }
+  /** Something for all to see that changes all the time, like a pose. Not kept for anybody, so it may get lost. */
+  | { t: 'x'; at: number; x: Shown }
   /** Without `to`, for the referee. */
   | { t: 'm'; n: number; m: PartMessage; to?: PlayerId; got?: number }
   | { t: 'k'; at: number; got?: number }
@@ -55,6 +57,7 @@ export type FromRoom =
   | { t: 'c'; card: PlayerCard }
   | { t: 'z'; id: PlayerId; z: boolean; lost: boolean }
   | { t: 'p'; id: PlayerId; at: number; p: PackedPose }
+  | { t: 'x'; id: PlayerId; at: number; x: Shown }
   /** Without `id`, from the referee. */
   | { t: 'm'; n: number; m: PartMessage; id?: PlayerId }
   | { t: 'k'; at: number; now: number; got: number }
@@ -73,6 +76,12 @@ export const CLOSED = {
   /** Nothing was heard for long. Joining again is fine. */
   silent: 4005,
 } as const;
+
+/** What somebody shows the others next to themselves, for the `part` of the game that knows how to read it. */
+export interface Shown {
+  part: string;
+  [field: string]: unknown;
+}
 
 /** Longer messages are not sent, and close the connection when the room receives them. */
 export const MOST_BYTES = 6000;
