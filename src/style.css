@@ -901,6 +901,15 @@ body,
   color: var(--ink-muted);
 }
 
+/* In a game they are looked for in a hurry */
+body.in-match .controls-strip {
+  gap: 14px;
+  font-size: 15px;
+}
+body.in-match .controls-strip kbd {
+  font-size: 13.5px;
+}
+
 .controls-strip kbd {
   display: inline-block;
   padding: 1px 5px;

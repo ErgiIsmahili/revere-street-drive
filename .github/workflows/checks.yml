@@ -67,6 +67,8 @@ jobs:
         run: npm run verify:downloads
       - name: Basketball
         run: npm run verify:hoops
+      - name: Celebrations
+        run: npm run verify:celebrations
       - name: Tennis
         run: npm run verify:tennis
       - name: Sky at any hour

@@ -373,6 +373,105 @@ def play_first_game(page: Page, name: str) -> None:
     tap(page, "Michael")
     said = " ".join((page.locator("#gps-banner").text_content() or "").split())
     check("Susan B. Anthony" in said, "with the way to whoever comes next", said)
+    follow_story(page, name)
+
+
+def follow_story(page: Page, name: str) -> None:
+    """What shows the way to the next one of the story: the pill, the card with everybody, the light over the court, and a line at a time."""
+    pill = page.locator(".story-pill")
+    check(pill.is_visible() and "Next: Michael" in pill.inner_text() and "to go" in pill.inner_text(), "whoever is next stays on the screen", pill.inner_text())
+    check("Follow the blue line to Michael" in card(page), "with what to do", card(page))
+    show(f"{name}-story-follow", picture(page, f"{name}-story-follow"))
+    pill.click()
+    page.wait_for_timeout(600)
+    check("1 of 5 beaten" in card(page) and "Drive me there" in card(page), "and everybody in the story a tap away", card(page))
+    show(f"{name}-story-card", picture(page, f"{name}-story-card"))
+    tap(page, "Drive me there")
+    check(page.evaluate("() => __revereBench.game().gps.onAutopilot()") and "The Autopilot is taking you to Michael" in card(page), "the car can drive there itself", card(page))
+    page.evaluate("""() => {
+      const { gps } = __revereBench.game();
+      gps.toggleAutopilot();
+      const { points } = gps.onMinimap();
+      const [ex, ez] = points.at(-1);
+      const [x, z] = points.findLast(([x, z]) => Math.hypot(x - ex, z - ez) > 210) ?? points[0];
+      __revereBench.teleportTo(x, z, Math.atan2(ex - x, z - ez));
+      __revereBench.step(1);
+    }""")
+    page.wait_for_timeout(5_000)
+    page.evaluate("() => __revereBench.setHudVisible(false)")
+    for light in ("night", "day"):
+        page.evaluate("t => __revereBench.setTimeOfDay(t)", light)
+        frames(page, 4)
+        show(f"{name}-story-light-{light}", picture(page, f"{name}-story-light-{light}"))
+    page.evaluate("() => __revereBench.setHudVisible(true)")
+    check(page.evaluate("() => __revereBench.game().scene.getObjectByName('StoryBeacon')?.visible"), "a light stands over the court")
+    page.evaluate("() => { const { x, z } = __revereBench.game().gps.place(); __revereBench.teleportTo(x, z); __revereBench.step(1); }")
+    check("Michael is right here." in card(page), "it says when to get out", card(page))
+    tap(page, "Get out")
+    check(position(page)["onFoot"] and ("Step on the light to play Michael." in card(page) or "Walk over." in card(page)), "and where to go then", card(page))
+
+
+def play_celebrations(page: Page, name: str) -> None:
+    """A basket, which is celebrated without a hand on anything, then a look at each of the ten celebrations."""
+    said = page.evaluate("""() => {
+      const { sports, player, world } = __revereBench.game();
+      const c = world.basketballCourts[0];
+      __revereBench.enterOnFootAt(c.x, c.z + 3, 0.6);
+      __revereBench.setDrawing(false);
+      sports.basketball.startMatch(
+        { id: "party", sport: "basketball", court: 0, side: 0, target: 99, opponent: { id: null, name: "Sully", look: { person: "ped_m4" }, level: -0.5 } },
+        null, { score() {}, over() {} });
+      until(() => player.game.phase === 'live', 5);
+      Object.assign(player, { luckOf: () => 1, getGreenHalfWidth: () => 0.4 });
+      const { half } = player;
+      Object.assign(player, { x: half.x(5, 1.5), z: half.z(5, 1.5) });
+      Object.assign(player.bot, { x: half.x(9, -3), z: half.z(9, -3), stunned: 6 });
+      key('Space', true); until(() => player.shotMeter >= 0.735, 2); key('Space', false);
+      until(() => player.game.phase === 'basket' || player.game.phase === 'check', 4);
+      delete player.luckOf; delete player.getGreenHalfWidth;
+      __revereBench.step(1.4, 1 / 60);
+      return [player.game.phase, player.game.score[0], player.celebrating];
+    }""")
+    still(page, f"{name}-celebrates")
+    check(said[0] == "basket" and said[1] > 0 and said[2] is not None, "a basket is celebrated by itself, and the game waits", str(said))
+    shots = []
+    size = page.viewport_size or {"width": 1280, "height": 720}
+    x, y = size["width"] / 2, size["height"] / 2
+    looks = {"flex": 1.5, "ice": 1.4, "shimmy": 1.3, "sleep": 1.6, "small": 1.3, "crown": 1.6, "shush": 1.3, "brush": 1.3, "baby": 1.4, "flip": 0.75}
+    for i, (which, at) in enumerate(looks.items()):
+        on = page.evaluate("""([which, at]) => {
+          const { player } = __revereBench.game();
+          const { game } = player;
+          until(() => game.phase === 'live', 6);
+          Object.assign(player.parties, { next: () => which });
+          Object.assign(game, { phase: 'air', ball: null, shooter: 0, flightT: 0.01, fate: { inAt: 0, looseAt: 99, outAt: null }, shot: { from: [7, 0, 0], v: [0, 0, 5], kind: 'jumper', points: 1, timing: 'green', hold: 0 } });
+          until(() => player.celebrating, 1);
+          __revereBench.step(at, 1 / 60);
+          return player.celebrating;
+        }""", [which, at])
+        page.evaluate("() => __revereBench.setDrawing(true)")
+        frames(page, 1)
+        page.evaluate("() => __revereBench.setDrawing(false)")
+        check(on == which, f"celebration {i + 1}: {which}", str(on))
+        img = picture(page, f"{name}-celebration-{which}")
+        k = img.width / size["width"]
+        shots.append(img.crop(tuple(round(v * k) for v in (x - 130, y - 210, x + 130, y + 190))).resize((260, 400)))
+    sheet = Image.new("RGB", (260 * 5, 400 * 2))
+    for i, img in enumerate(shots):
+        sheet.paste(img, (260 * (i % 5), 400 * (i // 5)))
+    show(f"{name}-celebrations", sheet)
+    page.evaluate("() => { const { player } = __revereBench.game(); delete player.parties.next; player.endMatch(); }")
+    # Jason, and one of his shots
+    wild = page.evaluate("""() => {
+      const { player } = __revereBench.game();
+      __revereBench.game().sports.basketball.startMatch(
+        { id: "wild", sport: "basketball", court: 0, side: 1, target: 11, opponent: { id: null, name: "Jason", look: { person: "ped_m5" }, style: { wild: 1 } } },
+        null, { score() {}, over() {} });
+      return until(() => player.bot.flings && player.bot.jump > 0.25, 60) && player.bot.flings;
+    }""")
+    check(bool(wild), "Jason shoots when nobody else would", str(wild))
+    still(page, f"{name}-wild")
+    page.evaluate("() => { __revereBench.game().player.endMatch(); __revereBench.setDrawing(true); __revereBench.exitOnFoot(); }")
 
 
 def play_story(page: Page, name: str) -> None:
@@ -735,6 +834,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     page.evaluate("() => document.getElementById('btn-mode-roam').click()")
 
     play_courts(page, name)
+    play_celebrations(page, name)
     play_first_game(page, name)
     play_story(page, name)
 

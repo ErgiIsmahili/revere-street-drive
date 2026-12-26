@@ -197,7 +197,7 @@ export class HoopsTeam {
           elbows: (x, z) => this.elbows(x, z, bot),
           pass: () => this.passTo(this.targets.get(bot) ?? this.matesOf(bot)[0], bot),
         };
-        return [bot, { game, side, court: half, hoop, floorY, ball, x: 0, z: 0, velX: 0, velZ: 0, jump: 0, rising: 0, guarding: false, shaken: false, rebound: null, boxing: false, cover: 0, dribble: 1, phase: 0, has: false, team }];
+        return [bot, { game, side, court: half, hoop, floorY, ball, x: 0, z: 0, velX: 0, velZ: 0, jump: 0, rising: 0, guarding: false, shaken: false, rebound: null, boxing: false, cover: 0, dribble: 1, phase: 0, has: false, scored: false, team }];
       })
     );
   }
@@ -542,6 +542,7 @@ export class HoopsTeam {
       view.rebound = rebound;
       view.boxing = bot.sealed;
       view.has = this.holder === bot && !this.pass;
+      view.scored = game.shooter === view.side && (game.phase === 'over' || (game.phase === 'basket' && this.shooter === bot));
       view.cover = this.holder === bot ? this.coverOn(bot) : 0;
       const { team } = view;
       const { to, free } = this.pickTarget(bot);

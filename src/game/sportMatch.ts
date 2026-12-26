@@ -24,6 +24,8 @@ export interface PlayStyle {
   trigger?: number;
   /** A defender in the way does not stop them. */
   strong?: boolean;
+  /** How often they take a shot nobody else would: from way out, falling over backward, off the wrong foot. */
+  wild?: number;
 }
 
 /** Somebody the bot plays. */
