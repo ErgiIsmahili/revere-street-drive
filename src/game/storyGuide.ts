@@ -140,8 +140,8 @@ export class StoryGuide {
       return { text: `${name} ${is} right here. ${touch ? 'Get out and play.' : 'Press E to get out.'}`, offers: ['Get out', () => ctx.setOnFoot(true)] };
     }
     if (!heading || this.leading > READ) return null;
-    if (gps.onAutopilot()) return { text: `The Autopilot is taking you to ${name}.` };
-    return { text: `Follow the blue line to ${name}.`, offers: ['Autopilot', () => gps.toggleAutopilot()] };
+    if (gps.onAutopilot()) return { text: `The Autopilot is taking you to ${name}. Steer or brake to take over.` };
+    return { text: `Follow the blue line to ${name}, or ${touch ? 'tap Autopilot' : 'press P for the Autopilot'}.` };
   }
 
   private say(line: Line | null): void {

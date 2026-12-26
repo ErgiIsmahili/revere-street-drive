@@ -107,7 +107,8 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
     if (index === 0 && beaten) return tutorial.start();
     if (tutorial.on) return;
     again = beaten ? index : null;
-    ctx.gps.goToPlace({ ...KINGS[index].stop }, autopilot);
+    // The guide says what to do, so the GPS does not
+    ctx.gps.goToPlace({ ...KINGS[index].stop }, autopilot, true);
   };
 
   const rows = (): StoryRow[] => {

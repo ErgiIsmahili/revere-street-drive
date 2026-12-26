@@ -380,14 +380,14 @@ def follow_story(page: Page, name: str) -> None:
     """What shows the way to the next one of the story: the pill, the card with everybody, the light over the court, and a line at a time."""
     pill = page.locator(".story-pill")
     check(pill.is_visible() and "Next: Michael" in pill.inner_text() and "to go" in pill.inner_text(), "whoever is next stays on the screen", pill.inner_text())
-    check("Follow the blue line to Michael." in card(page) and "Autopilot" in card(page), "with what to do", card(page))
+    check("Follow the blue line to Michael" in card(page), "with what to do", card(page))
     show(f"{name}-story-follow", picture(page, f"{name}-story-follow"))
     pill.click()
     page.wait_for_timeout(600)
     check("1 of 5 beaten" in card(page) and "Drive me there" in card(page), "and everybody in the story a tap away", card(page))
     show(f"{name}-story-card", picture(page, f"{name}-story-card"))
     tap(page, "Drive me there")
-    check(page.evaluate("() => __revereBench.game().gps.onAutopilot()") and "The Autopilot is taking you to Michael." in card(page), "the car can drive there itself", card(page))
+    check(page.evaluate("() => __revereBench.game().gps.onAutopilot()") and "The Autopilot is taking you to Michael" in card(page), "the car can drive there itself", card(page))
     page.evaluate("""() => {
       const { gps } = __revereBench.game();
       gps.toggleAutopilot();
