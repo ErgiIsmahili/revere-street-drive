@@ -1,25 +1,28 @@
 /**
- * Keeps one visitor from using up the day's free requests for everybody. It only counts in memory, for a few
- * minutes, and writes down nobody's address. Cloudflare may run a few copies of the server, each with its own
- * count, so this is a rough limit.
+ * Keeps one visitor from using up the day's free requests for everybody, and from trying PINs on many players. It
+ * only counts in memory, for a few minutes, and writes down nobody's address. Cloudflare may run a few copies of the
+ * server, each with its own count, so this is a rough limit.
  */
-const MINUTES = 10;
-/** Six friends on one Wi-Fi whose connection keeps breaking stay well below this. */
-const MOST_VISITS = 300;
-const MOST_ROOMS = 20;
+
+/** How long is counted (s). */
+export const WINDOW = 600;
+/** The most from one address in that time. A school class on one Wi-Fi stays below, and so do six friends whose connection keeps breaking. */
+const MOST = { room: 300, newRoom: 20, ask: 900, try: 60, newPlayer: 60 };
 const MOST_KNOWN = 5000;
 
-const visits = new Map<string, { since: number; came: number; made: number }>();
+export type Visit = keyof typeof MOST;
 
-/** Whether this visitor may connect. `makes`: to open a new room. `now` is in seconds. */
-export function welcome(address: string, makes: boolean, now: number): boolean {
+const visits = new Map<string, { since: number; count: Record<Visit, number> }>();
+
+/** Whether this visitor may do that. `now` is in seconds. */
+export function welcome(address: string, visit: Visit, now: number): boolean {
   let visitor = visits.get(address);
-  if (!visitor || now - visitor.since > MINUTES * 60) {
+  if (!visitor || now - visitor.since > WINDOW) {
     if (visits.size >= MOST_KNOWN) visits.clear();
-    visitor = { since: now, came: 0, made: 0 };
+    visitor = { since: now, count: { room: 0, newRoom: 0, ask: 0, try: 0, newPlayer: 0 } };
     visits.set(address, visitor);
   }
-  visitor.came++;
-  if (makes) visitor.made++;
-  return visitor.came <= MOST_VISITS && visitor.made <= MOST_ROOMS;
+  const { count } = visitor;
+  if (visit === 'newRoom') count.room++;
+  return ++count[visit] <= MOST[visit] && count.room <= MOST.room;
 }

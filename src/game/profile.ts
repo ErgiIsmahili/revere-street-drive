@@ -117,7 +117,7 @@ export function readProfile(from: unknown): Profile {
   };
 }
 
-/** The player's save: who they are, what they own, and where they left off. Kept on this device. */
+/** The player's save: who they are, what they own, and where they left off. Kept on this device, and by account.ts on the server too. */
 export class ProfileStore {
   private profile: Profile;
   /** What they drive of their own, also while they are in a car taken off the street. */
@@ -150,6 +150,11 @@ export class ProfileStore {
   /** The vehicle of theirs they drove last. A car taken off the street is only borrowed, so the next visit starts in this one. */
   public get own(): CarModelId {
     return this.ownCar;
+  }
+
+  /** What is kept of all this. The car taken off the street stays behind. */
+  public save(): Profile {
+    return { ...this.profile, vehicle: { car: this.ownCar, paint: this.paintOf(this.ownCar) } };
   }
 
   /** What other players see. */
@@ -246,7 +251,6 @@ export class ProfileStore {
     window.clearTimeout(this.saving);
     this.saving = 0;
     if (this.temporary || this.closed) return;
-    const vehicle = { car: this.ownCar, paint: this.paintOf(this.ownCar) };
-    saveChoice(SAVE_KEY, JSON.stringify({ ...this.profile, vehicle }));
+    saveChoice(SAVE_KEY, JSON.stringify(this.save()));
   }
 }
