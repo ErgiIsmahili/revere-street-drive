@@ -742,8 +742,8 @@ console.log('The story: five of them one after the other, then three on three');
     };
     const name = G.kingName(king);
     // They have to be beaten, and go easier on whoever loses
-    // The first try is what says how hard they are, so it takes more games
-    const tries = [0, 1, 2, 3].map((lost) => play(NEW, lost, king.team ? 10 : lost ? 30 : 120));
+    // The very first game of all has to be there to be won, which takes more games to tell
+    const tries = [0, 1, 2, 3].map((lost) => play(NEW, lost, king.team ? 10 : k === 0 && lost === 0 ? 120 : 30));
     const best = play(PRACTICED, 0, king.team ? 10 : 24);
     const says = tries.map((g) => `${percent(g.share * 100, 100)} in ${g.minutes.toFixed(1)} min`).join(', ');
     const sooner = tries.reduce((none, g) => none * (1 - g.share), 1);
