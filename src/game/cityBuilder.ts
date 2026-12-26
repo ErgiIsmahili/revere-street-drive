@@ -68,6 +68,8 @@ import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorrido
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
 import { buildNaturalGroundDetails } from './groundDetails';
+import { inBarrier } from './mapEnd';
+import { MapEndBarriers } from './mapEndBarriers';
 import {
   getFootprintElevationRange,
   getRawTerrainHeight,
@@ -3735,6 +3737,7 @@ function buildParkedCars(
 
   for (let i = 0; i < allSpots.length; i++) {
     const sp = allSpots[i];
+    if (inBarrier(sp.x, sp.z, 3.3)) continue;
     // Deterministic hash across all 9 downloaded CC0 realistic vehicle archetypes
     const fleetIdx = (i * 7 + Math.abs(Math.round(sp.x + sp.z))) % NPC_CAR_FLEET.length;
     const spec = NPC_CAR_FLEET[fleetIdx];
@@ -5827,6 +5830,7 @@ export async function buildRevereWorld(
   const farTowns = farFiles && await buildFarTowns(farFiles, group, chunkMgr, collider, oceanShader.material, { houses: new Set([...houses, ...blocks]), trees });
   if (farTowns) group.remove(westSkirt);
   await nextPaint();
+  const mapEndBarriers = new MapEndBarriers(group, getWalkSurfaceY);
   const groundDetails = buildNaturalGroundDetails(group, {
     roadGrid,
     collider,
@@ -5972,6 +5976,7 @@ export async function buildRevereWorld(
       chunkMgr.update(focusX, focusZ);
       farTowns?.update();
       groundDetails.update(focusX, focusZ);
+      mapEndBarriers.update(focusX, focusZ, clock);
       // Hide landmark beacons when close (<42m) or far (>950m) so they guide cleanly from afar without covering your car
       if (beaconsGroup.visible) {
         const bChildren = beaconsGroup.children;

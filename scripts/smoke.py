@@ -617,6 +617,35 @@ def play_stick(page: Page, name: str) -> None:
     page.mouse.up()
 
 
+def meet_the_end(page: Page, name: str) -> None:
+    """Drives and walks into the barriers where the map ends. verify-map-end.mjs has the rest of it."""
+
+    def ahead(seconds: float) -> dict[str, Any]:
+        page.keyboard.down("ArrowUp")
+        page.wait_for_timeout(100)
+        page.evaluate("s => __revereBench.step(s)", seconds)
+        page.keyboard.up("ArrowUp")
+        return position(page)
+
+    page.evaluate("() => { __revereBench.setTimeOfDay('day'); __revereBench.teleportTo(-2990, -347, -Math.PI / 2); __revereBench.step(1); }")
+    here = ahead(5)
+    check(-3047 < here["x"] < -3038, "Fuller Street ends at the barrier", f"at {here['x']:.1f}")
+    img = picture(page, f"{name}-map-end")
+    show(f"{name}-map-end", img)
+    orange = sum(1 for r, g, b in img.convert("RGB").resize((300, 300 * img.height // img.width)).getdata() if r > 150 and r > 1.6 * g and g > 1.05 * b)
+    check(orange > 25, "which is easy to see", f"{orange} orange points")
+    page.evaluate("() => { __revereBench.teleportTo(112, -1795, 0.48); __revereBench.step(1); }")
+    here = ahead(6)
+    past = (here["x"] - 142.8) * 0.485 + (here["z"] + 1849) * -0.875
+    check(-12 < past < 0, "and so does the turnpike to Lynn", f"{past:.1f} m past it")
+    page.evaluate("() => { __revereBench.enterOnFootAt(-3035, -620, -Math.PI / 2); __revereBench.step(1); }")
+    here = ahead(6)
+    check(here["onFoot"] and abs(here["x"] + 3047.7) < 0.3, "nobody walks off the map", f"at {here['x']:.1f}")
+    page.evaluate("() => { const { npcs } = __revereBench.game(); npcs.initAround(-3000, 800); __revereBench.teleportTo(-3000, 800, 0); __revereBench.step(40); }")
+    out = page.evaluate("() => __revereBench.game().npcs.people.filter((p) => p.renderX < -3048 && p.renderZ > 500 && p.renderZ < 1100).length")
+    check(out == 0, "and people out for a walk turn around", f"{out} did not")
+
+
 def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     print(f"\n{name}")
     device, query = DEVICES[name]
@@ -706,6 +735,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
         page.evaluate("t => __revereBench.setTimeOfDay(t)", t_)
         frames(page, 3)
     play_clock(page, name)
+    meet_the_end(page, name)
     check(page.evaluate("() => __revereBench.boardBlueLine(0)"), "boarding the Blue Line works")
     frames(page, 5)
     page.evaluate("() => __revereBench.exitBlueLine()")

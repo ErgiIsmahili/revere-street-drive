@@ -7,7 +7,7 @@ export interface Place {
   heading: number;
 }
 
-/** Cars are stopped this far in from the edge of the map. */
+/** A car with its nose at the barrier around the map (mapEnd.ts) is about this far from the edge of the ground (m). */
 const EDGE = 16;
 const [REACH_X, REACH_Z] = [REVERE_CITY.meta.worldW / 2 - EDGE, REVERE_CITY.meta.worldD / 2 - EDGE];
 

@@ -14,6 +14,7 @@ import { DunkStyle, HumanAnimClipName, RiggedHumanActor, RiggedHumanPoseInput, S
 import { FULL_PUSH, headingFor, type Stick } from './joystick';
 import { isBallClip, pickDribble, pickGuardStep, pickLocomotion } from './locomotion';
 import { characterOf, makeActor } from './looks';
+import { holdInside } from './mapEnd';
 import { BuiltBasketballCourt, BasketballHoop } from './parksAndCourts';
 import { BOARD_JUMP, SEALED, SEAL_PUSH, canTake, edgeOf, glideTo, readRebound, seals, takeOffAt, timingOfJump, type BoardTiming, type Rebound } from './rebound';
 import type { MatchCallbacks, MatchLink, MatchSetup, SportEngine } from './sportMatch';
@@ -350,6 +351,9 @@ export class PlayerOnFoot implements SportEngine {
 
   private courts: BuiltBasketballCourt[];
   private getWalkSurfaceY: (x: number, z: number, currentY?: number) => number;
+  /** Where they were kept inside the map last. */
+  private keptX = 0;
+  private keptZ = 0;
   private constrainWalkPosition?: (x: number, z: number, y: number) => { x: number; z: number } | null;
   private audio: DrivingAudio;
   private suppressBasketball = false;
@@ -1764,6 +1768,16 @@ export class PlayerOnFoot implements SportEngine {
       this.x = hit.x;
       this.z = hit.z;
     }
+
+    // Someone put somewhere else has not come from the last spot
+    const near = Math.hypot(this.x - this.keptX, this.z - this.keptZ) < 3;
+    const end = holdInside(this.x, this.z, near ? this.keptX : this.x, near ? this.keptZ : this.z, 0.42);
+    if (end) {
+      this.x = end.x;
+      this.z = end.z;
+    }
+    this.keptX = this.x;
+    this.keptZ = this.z;
 
     // Elevated walkway guardrail containment (e.g. Wonderland Pedestrian Skybridge glass walls)
     if (this.constrainWalkPosition) {
