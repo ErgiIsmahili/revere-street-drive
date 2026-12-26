@@ -3,8 +3,10 @@ Plays the built game on two phones against the real server at Cloudflare, the on
 PIN, the same player on a second device, a wrong PIN, a room for two, and erasing the player again.
 
     npm run build && python3 scripts/try-server.py [--safari]
+    python3 scripts/try-server.py --live        (the game that is online, not the one in dist)
 
-GitHub does it when the commit message asks for it with [server]. It needs a connection that lets it through to workers.dev.
+GitHub does it when the commit message asks for it with [server], or with [live] for the game that is online. It needs a
+connection that lets it through to workers.dev.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from playwright.sync_api import Browser, Page, sync_playwright
 from play_common import DEVICES, ROOT, launch, serve, wait_ready, watch_errors
 
 GAME = "__revereBench.game()"
+LIVE = "https://revere-street-drive.ergi-ismahili.workers.dev/"
 failures: list[str] = []
 
 
@@ -149,10 +152,11 @@ def play(browser: Browser, base: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--safari", action="store_true", help="use Safari's engine: `python3 -m playwright install webkit` first")
-    safari = ap.parse_args().safari
-    base = serve(ROOT / "dist")
+    ap.add_argument("--live", action="store_true", help="play the game that is online")
+    args = ap.parse_args()
+    base = LIVE if args.live else serve(ROOT / "dist")
     with sync_playwright() as p:
-        browser = launch(p, safari=safari)
+        browser = launch(p, safari=args.safari)
         try:
             play(browser, base)
         finally:

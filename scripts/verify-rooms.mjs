@@ -129,15 +129,18 @@ check('who may not come in', async () => {
   for (const [origin, status] of [['http://localhost:5173', 101], ['http://127.0.0.1:80', 101], ['http://localhost.evil.example', 403], ['https://ergiismahili.github.io.evil.example', 403], ['http://ergiismahili.github.io', 403], ['', 403]]) {
     same((await w.cloud.fetch('http://rooms/room/KWXRT', { upgrade: 'websocket', origin })).status, status, `from "${origin}"`);
   }
+  for (const [origin, status] of [['https://revere.example', 101], ['http://revere.example', 403], ['https://other.revere.example', 403], ['https://revere.example.evil', 403], ['null', 403]]) {
+    same((await w.cloud.fetch('https://revere.example/room/KWXRT', { upgrade: 'websocket', origin })).status, status, `at the game's own address from "${origin}"`);
+  }
 });
 
 check('the address in a browser', async () => {
   const w = world();
-  const { status, headers, body } = await w.cloud.fetch('https://revere-rooms.somebody.workers.dev/', {});
+  const { status, headers, body } = await w.cloud.fetch('https://revere-rooms.somebody.workers.dev/server', {});
   same([status, headers.get('Content-Type')], [200, 'text/html; charset=utf-8'], 'the page');
   ok(body.includes('>https://revere-rooms.somebody.workers.dev</code>'), 'it does not show its address');
   ok(body.includes(`Version ${worker.slice(15, 27)}<`), 'it does not show its version');
-  same((await w.cloud.fetch('http://"><script>x</script>/', {}).catch(() => ({ body: '' }))).body.includes('<script>x'), false, 'an address with something in it');
+  same((await w.cloud.fetch('http://"><script>x</script>/server', {}).catch(() => ({ body: '' }))).body.includes('<script>x'), false, 'an address with something in it');
 });
 
 check('the game and the server are of different versions', async () => {
