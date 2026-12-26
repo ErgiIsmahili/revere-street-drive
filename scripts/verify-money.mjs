@@ -465,7 +465,7 @@ check('whoever waits at a court writes while the player is on the way there', ()
   for (const speed of [12, 20, 40]) {
     const came = drive(3200, 20, speed, true);
     assert.deepEqual(came.map(([n]) => n), [0, 1, 2], `at ${speed} m/s`);
-    assert.ok(came[0][1] < 8 && came.every(([, t], i) => i === 0 || t - came[i - 1][1] >= 11 - 0.1) && came[2][2] > 90, String(came));
+    assert.ok(came[0][1] < 12 && came.every(([, t], i) => i === 0 || t - came[i - 1][1] >= 11 - 0.1) && came[2][2] > 90, String(came));
   }
   assert.ok(drive(400, 20, 13, true).length >= 2, 'a short way has fewer');
   assert.equal(drive(60, 0, 5, true).length, 0, 'none once they are there');

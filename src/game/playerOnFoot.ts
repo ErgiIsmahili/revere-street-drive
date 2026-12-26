@@ -3,6 +3,7 @@ import type { LookChoice } from '../net/protocol';
 import { DrivingAudio } from './audio';
 import { BasketballView, ReboundMark } from './basketballView';
 import { CameraTargetOverride } from './cameraRig';
+import { Rotation, celebration, isMidair, partyPose, type CelebrationId } from './celebrations';
 import { SpatialColliderGrid } from './cityBuilder';
 import { DunkRun, SLAM, SLAMMED } from './dunkRun';
 import { GUARD_SPOT, HalfCourt, TOP_OF_KEY } from './halfCourt';
@@ -146,6 +147,10 @@ const LANDING_S = 0.22;
 const GREEN = 0.74;
 const FAKE = 0.22;
 const FAKE_S = 0.32;
+/** A basket is seen to go in before it is celebrated (s). */
+const PARTY_AFTER = 0.12;
+/** From here on a button ends a celebration (s). Before that it was meant for something else. */
+const PARTY_HOLDS = 0.5;
 const TAKEOVER_S = 18;
 const COURT_TOP = 0.11;
 
@@ -332,6 +337,14 @@ export class PlayerOnFoot implements SportEngine {
   private lastBounce = 0;
   private stridePhase = 0;
   private externalSportsPose: SportsPose | null = null;
+  /** The celebration that is on, and for how long. */
+  private party: { id: CelebrationId; t: number } | null = null;
+  private readonly parties = new Rotation();
+  /** This basket has had its celebration. */
+  private partied = false;
+  private wasPressing = false;
+  /** The camera comes closer for it, 0 to 1. */
+  private partyZoom = 0;
 
   // Camera on the court
   /** Seconds since the last frame, for the camera to be as quick on every screen. */
@@ -440,6 +453,36 @@ export class PlayerOnFoot implements SportEngine {
     this.onActor?.(this.humanActor);
   }
 
+  /** What they celebrate with right now. */
+  public get celebrating(): CelebrationId | null {
+    return this.party?.id ?? null;
+  }
+
+  /** After each basket of their own, and when their side has won: one celebration, by itself. A button ends it. */
+  private celebrate(dt: number, { shoot, special, jumpBlock, pass }: OnFootInputs): void {
+    const { game, team, party } = this;
+    const pressing = Boolean(shoot || special || jumpBlock || pass);
+    const tapped = pressing && !this.wasPressing;
+    this.wasPressing = pressing;
+    if (!game?.scored || (game.phase !== 'over' && team && team.shooter !== 'me')) {
+      this.party = null;
+      this.partied = false;
+    } else if (party) {
+      party.t += dt;
+      const skipped = tapped && party.t > PARTY_HOLDS && !isMidair(party.id, party.t);
+      if (!skipped && party.t < celebration(party.id)!.lasts) return;
+      this.party = null;
+      game.lingers = 0;
+    } else if (!this.partied && !this.dunk && this.jumpY < 0.02 && game.sinceScored > PARTY_AFTER) {
+      this.partied = true;
+      const id = this.parties.next(Math.random);
+      this.party = { id, t: 0 };
+      this.jumpY = this.jumpVel = 0;
+      const { afterBasket, afterLast, party: most } = HOOPS;
+      game.lingers = Math.min(most, Math.max(0, game.sinceScored + celebration(id)!.lasts - (game.phase === 'over' ? afterLast : afterBasket)));
+    }
+  }
+
   public setExternalSportsPose(pose: SportsPose | null): void {
     this.externalSportsPose = pose;
   }
@@ -501,6 +544,7 @@ export class PlayerOnFoot implements SportEngine {
   public enterCar(): void {
     this.endMatch();
     this.active = false;
+    this.party = null;
     this.letGoOfShot();
     this.root.visible = false;
     this.playedAt = null;
@@ -618,14 +662,18 @@ export class PlayerOnFoot implements SportEngine {
     const aside = mates.reduce((sum, mate) => sum + (mate.z - this.z) * camDirX - (mate.x - this.x) * camDirZ, 0) / Math.max(1, mates.length);
     const over = isDunking ? 0 : THREE.MathUtils.clamp(aside, -6, 6) * 0.2 * wide;
     const [overX, overZ] = [-camDirZ * over, camDirX * over];
-    const desiredCamX = this.x - camDirX * backDist + overX;
-    const desiredCamY = this.y + camHeight;
-    const desiredCamZ = this.z - camDirZ * backDist + overZ;
+    // Closer and lower for a celebration, with the player in the middle
+    this.partyZoom += ((this.party ? 1 : 0) - this.partyZoom) * (1 - Math.exp(-7 * this.frameS));
+    const near = this.partyZoom;
+    const back = THREE.MathUtils.lerp(backDist, 4.3, near);
+    const desiredCamX = this.x - camDirX * back + overX * (1 - near);
+    const desiredCamY = this.y + THREE.MathUtils.lerp(camHeight, 2.1, near);
+    const desiredCamZ = this.z - camDirZ * back + overZ * (1 - near);
 
-    const blendToRim = isDunking ? 0.44 : this.ballState === 'air' ? 0.56 : this.charging ? 0.48 : 0.42;
+    const blendToRim = (isDunking ? 0.44 : this.ballState === 'air' ? 0.56 : this.charging ? 0.48 : 0.42) * (1 - near);
     const toSpot = spot ? 0.3 : 0;
     const desiredLookX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim) + overX, spot?.x ?? 0, toSpot);
-    const desiredLookY = isDunking
+    const desiredLookY = isDunking && near < 0.01
       ? THREE.MathUtils.lerp(this.y + this.jumpY + 1.45, hoop.rimPos.y + 0.05, 0.48)
       : THREE.MathUtils.lerp(this.y + 1.42, hoop.rimPos.y - 0.16, blendToRim);
     const desiredLookZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim) + overZ, spot?.z ?? 0, toSpot);
@@ -767,6 +815,7 @@ export class PlayerOnFoot implements SportEngine {
         phase: 0,
         ball: this.ball.at,
         has: false,
+        scored: false,
       };
     }
     this.matchHud.name = inWords(theirsOf(setup), '&');
@@ -867,6 +916,7 @@ export class PlayerOnFoot implements SportEngine {
 
   /** Everything the player was in the middle of is off: the ball changed hands, or there is a check. */
   private stopPlay(): void {
+    this.party = null;
     this.letGoOfShot();
     this.dunk = null;
     this.flight = null;
@@ -1375,7 +1425,9 @@ export class PlayerOnFoot implements SportEngine {
     }
     // Nobody moves during a check, or while the other player is not there
     const still = game?.still ?? false;
-    const inputs = still ? NO_INPUT : given;
+    this.celebrate(dt, given);
+    // Whoever celebrates stands where they are
+    const inputs = still || this.party ? NO_INPUT : given;
 
     if (this.dunk) this.flyToRim(dt);
     else this.play(dt, inputs, still, collider, carX, carZ);
@@ -1520,7 +1572,7 @@ export class PlayerOnFoot implements SportEngine {
         if (this.defending) this.landingTimer = LANDING_S;
       }
     }
-    if (this.game?.phase === 'over' && this.game.shooter === this.match!.side) {
+    if (this.game?.phase === 'over' && this.game.shooter === this.match!.side && this.partied && !this.party) {
       // The winner throws up both arms and hops
       this.blockPoseTimer = 0.1;
       if (this.jumpY === 0) this.jumpVel = CHEER_HOP;
@@ -2029,7 +2081,11 @@ export class PlayerOnFoot implements SportEngine {
       isFadeaway = this.lastReleaseWasFadeaway;
     };
 
-    if (this.jumpY > 0.08) {
+    if (this.party) {
+      sportsPose = partyPose(this.party.id);
+      posePhase = this.party.t;
+      this.locoAnim = this.dribbleAnim = anim;
+    } else if (this.jumpY > 0.08) {
       const isCleanAirPose = this.charging || this.shotPoseTimer > 0 || this.blockPoseTimer > 0 || holdsBall;
       anim = isCleanAirPose ? 'idle' : 'jump';
       this.locoAnim = this.dribbleAnim = anim;
@@ -2094,7 +2150,8 @@ export class PlayerOnFoot implements SportEngine {
       animSpeed,
       sportsPose,
       posePhase,
-      posePower: this.shotMeter,
+      // Around to where the camera is
+      posePower: this.party ? 1 : this.shotMeter,
       poseSide: this.dribbleHand,
       isFadeaway,
     });
@@ -2186,6 +2243,8 @@ export class PlayerOnFoot implements SportEngine {
     view.dribble = this.ballState === 'mine' ? this.dribbleHeight(this.humanActor) : 1;
     view.phase = this.dribblePhase;
     view.has = this.game!.ball === view.side;
+    const { phase, shooter } = this.game!;
+    view.scored = (phase === 'basket' || phase === 'over') && shooter === view.side;
     bot.update(this.game!.waiting ? 0 : dt, view);
     // Pushed around or not, it stays on the court
     this.half!.keepIn(bot);

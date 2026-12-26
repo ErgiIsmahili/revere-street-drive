@@ -125,10 +125,11 @@ export function mountParkApp(ctx: GameContext, deps: ParkAppDeps): { app: PhoneA
       ...[
         gameCard(),
         ...waiting.map(({ stake, name }) => h('p', { class: 'ph-card ph-note' }, `${dollars(stake)} is waiting until the room can say who won against ${name}.`)),
+        // The story first: it is what most people open this for
+        kings.length > 0 && h('div', { class: 'ph-label' }, `King of the Courts · ${kings.filter(({ state }) => state === 'beaten').length} of ${kings.length} beaten`),
+        kings.length > 0 && h('div', {}, ...kings.map((king, i) => storyRow(story!, king, i))),
         h('div', { class: 'ph-card' }, climbBar(climbOf(me))),
         h('div', { class: 'park-record' }, record('Basketball', me.hoops), record('Tennis', me.tennis)),
-        kings.length > 0 && h('div', { class: 'ph-label' }, 'King of the Courts'),
-        kings.length > 0 && h('div', {}, ...kings.map((king, i) => storyRow(story!, king, i))),
         h('div', { class: 'ph-label' }, 'Courts near you'),
         h('div', {}, ...near.map(({ court, far }) => courtRow(court, far))),
         h('p', { class: 'ph-note' }, 'Step on the light next to a court to play.'),

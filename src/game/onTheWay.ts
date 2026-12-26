@@ -1,10 +1,10 @@
 /** The last message comes this close to them, but not once they can see each other (m). */
 const CLOSE = 260;
-const THERE = 90;
+export const THERE = 90;
 /** Without the GPS, nobody closer than this and coming from twice as far is there by chance (m). */
 const NEAR = 800;
 /** Seconds on the way until the first one, and between two. */
-const FIRST = 5;
+const FIRST = 10;
 const BETWEEN = 11;
 
 /** When somebody who waits at a court writes to a player who is on the way there. */

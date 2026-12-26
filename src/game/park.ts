@@ -228,7 +228,7 @@ class Park implements ParkFeature {
       who.team.partners.forEach((partner, i) => put(partner, WAITS.partners[i], false));
       who.team.mates.forEach((mate, i) => put(mate, WAITS.mates[i], false));
     }
-    this.ctx.dots.set('challenger', at && { ...at, color: DOT, label: who!.name });
+    this.ctx.dots.set('challenger', at && { ...at, color: DOT, label: who!.name, rim: true });
     this.sinceDraw = 9;
   }
 
