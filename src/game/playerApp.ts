@@ -1,9 +1,10 @@
+import { changePin, keepWithPin, signIn } from './accountCards';
 import type { Feature, GameContext } from './context';
 import { dollars, h } from './dom';
 import { setText } from './frameSavers';
 import { portraitOf } from './looks';
-import { belongings } from './moveSave';
 import type { CourtRecord } from './profile';
+import { belongings } from './saveCard';
 import { linkTo } from './saveLink';
 
 const PERSON = 'M12 12a4.2 4.2 0 1 0 0-8.4 4.2 4.2 0 0 0 0 8.4zM4 20.4c.7-3.9 3.9-6 8-6s7.3 2.1 8 6';
@@ -22,7 +23,7 @@ function whyNot({ whyStay, focus, player, tennis, car }: GameContext): string | 
 
 /** "Me" on the phone: who the player is, what they have done, and where their save can go. */
 export function mountPlayerApp(ctx: GameContext, does: { changeCharacter(): void; startOver(): void }): Feature {
-  const { profile, phone } = ctx;
+  const { profile, phone, account } = ctx;
   const picture = h('img', { alt: '', width: 96, height: 120 });
   const name = h('strong', { class: 'me-name' });
   const owns = h('span', {});
@@ -38,6 +39,14 @@ export function mountPlayerApp(ctx: GameContext, does: { changeCharacter(): void
   const hoops = line('Basketball');
   const tennis = line('Tennis');
 
+  const kept = account.available ? accountCard(ctx, does.startOver) : null;
+  const erase = eraseAll(() => void eraseEverywhere());
+  const eraseEverywhere = async (): Promise<void> => {
+    const reply = await account.erase();
+    if (reply.ok) return does.startOver();
+    ctx.toast('The server cannot be reached, so nothing was erased. Try again later.', 3.5);
+    erase.again();
+  };
   const app = phone.add({ id: 'me', name: 'Me', icon: PERSON, color: 'linear-gradient(160deg, #6f8bff, #3a4fc4)', order: 60, onOpen: () => sync() });
 
   const show = (l: ReturnType<typeof line>, value: string, extra: string): void => {
@@ -59,17 +68,21 @@ export function mountPlayerApp(ctx: GameContext, does: { changeCharacter(): void
     change.disabled = reason !== null;
     setText(why, reason ?? '');
     why.classList.toggle('hidden', reason === null);
+    kept?.sync();
+    erase.says(account.name);
   }
 
   app.page.append(
     h('div', { class: 'me-card' }, h('div', { class: 'me-picture' }, picture), h('div', { class: 'grow' }, name, owns)),
     change,
     why,
+    kept?.body ?? '',
     h('div', { class: 'ph-card me-lines' }, rides.row, hoops.row, tennis.row),
-    fold('Move to another device', moveAway(ctx)),
-    fold('Start over', eraseAll(does.startOver))
+    kept ? '' : fold('Move to another device', moveAway(ctx)),
+    fold('Start over', erase)
   );
   profile.on(() => app.showing && sync());
+  account.on(() => app.showing && sync());
 
   let age = 0;
   return {
@@ -92,6 +105,72 @@ function fold(title: string, { body, onOpen }: { body: HTMLElement; onOpen?: () 
     box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
   return box;
+}
+
+/** "a moment ago", "5 minutes ago" */
+function ago(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 1 ? 'a moment ago' : minutes === 1 ? 'a minute ago' : `${minutes} minutes ago`;
+}
+
+/** Whether the player is kept on the server, and what they can do about it. */
+function accountCard(ctx: GameContext, startOver: () => void): { body: HTMLElement; sync(): void } {
+  const { account, profile, toast } = ctx;
+  const why = h('p', {});
+  const guest = h(
+    'div',
+    {},
+    h('strong', {}, 'Keep your player'),
+    why,
+    h(
+      'div',
+      { class: 'me-buttons' },
+      h('button', { class: 'ph-btn main', on: { click: () => void keepWithPin(account, profile).then((yes) => yes && toast('Saved. Your name and PIN work on any device.', 4)) } }, 'Pick a PIN'),
+      h('button', { class: 'ph-btn', on: { click: () => void signIn(account, profile) } }, 'Sign in')
+    )
+  );
+  const title = h('strong', {});
+  const when = h('p', {});
+  const leave = h(
+    'button',
+    {
+      class: 'ph-btn',
+      on: {
+        click: async () => {
+          leave.disabled = true;
+          const saved = await account.save();
+          leave.disabled = false;
+          if (saved) startOver();
+          else toast('Not everything is saved yet. Try again when you are online.', 3.5);
+        },
+      },
+    },
+    'Sign out'
+  );
+  const member = h(
+    'div',
+    {},
+    title,
+    when,
+    h(
+      'div',
+      { class: 'me-buttons' },
+      h('button', { class: 'ph-btn', on: { click: () => void changePin(account).then((yes) => yes && toast('Your new PIN works from now on.', 3)) } }, 'Change PIN'),
+      leave
+    )
+  );
+  return {
+    body: h('div', { class: 'ph-card me-account' }, guest, member),
+    sync: () => {
+      const { name, state, savedAgo } = account;
+      guest.classList.toggle('hidden', name !== null);
+      member.classList.toggle('hidden', name === null);
+      setText(why, `With a PIN you can go on as ${profile.me.name} on any phone or computer.`);
+      setText(title, state === 'behind' ? 'Waiting for a connection' : 'Your player is saved');
+      const last = savedAgo === null ? '' : ` Last saved ${ago(savedAgo)}.`;
+      setText(when, state === 'behind' ? `Everything is on this device, and goes along later.${last}` : `Sign in as ${name} with your PIN on any device.${last}`);
+    },
+  };
 }
 
 function moveAway({ profile, toast }: GameContext): { body: HTMLElement; onOpen: () => void } {
@@ -157,7 +236,7 @@ function moveAway({ profile, toast }: GameContext): { body: HTMLElement; onOpen:
 }
 
 /** Erasing takes holding the button, which nobody does by accident. */
-function eraseAll(erase: () => void): { body: HTMLElement } {
+function eraseAll(erase: () => void): { body: HTMLElement; says(account: string | null): void; again(): void } {
   let timer = 0;
   const stop = (): void => {
     window.clearTimeout(timer);
@@ -193,7 +272,11 @@ function eraseAll(erase: () => void): { body: HTMLElement } {
     },
     h('span', {}, 'Hold to erase everything')
   );
+  const what = h('p', {});
   return {
-    body: h('div', {}, h('p', {}, 'This erases your character, your money, your vehicles and your records on this device. It cannot be undone.'), button),
+    body: h('div', {}, what, button),
+    says: (account) =>
+      setText(what, `This erases your character, your money, your vehicles and your records ${account ? `on every device, and the name ${account} is free again` : 'on this device'}. It cannot be undone.`),
+    again: () => (button.disabled = false),
   };
 }

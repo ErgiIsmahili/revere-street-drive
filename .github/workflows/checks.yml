@@ -49,6 +49,8 @@ jobs:
         run: npm run verify:traffic
       - name: Rooms
         run: npm run verify:rooms
+      - name: Players with a PIN
+        run: npm run verify:accounts
       - name: Friends on screen
         run: npm run verify:friends
       - name: Midnight Rides

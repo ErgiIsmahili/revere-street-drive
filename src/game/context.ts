@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { RoomClient } from '../net/room';
 import type { RoomSky } from '../net/sky';
+import type { Account } from './account';
 import type { DrivingAudio } from './audio';
 import type { CarController } from './carController';
 import type { CityWorld, TimeOfDay } from './cityBuilder';
@@ -61,6 +62,8 @@ export interface GameContext {
   readonly input: InputManager;
   readonly gps: ReturnType<typeof mountGps>;
   readonly profile: ProfileStore;
+  /** Keeps the profile on the server, for whoever has picked a PIN. */
+  readonly account: Account;
   readonly room: RoomClient;
   readonly others: OtherPlayers;
   readonly phone: Phone;

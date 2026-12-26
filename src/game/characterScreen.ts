@@ -1,13 +1,24 @@
 import '../styles/intro.css';
+import { PIN_LENGTH, isPin } from '../net/accounts';
 import { NAME_LENGTH, cleanName, type LookChoice } from '../net/protocol';
+import { pinField } from './accountCards';
 import type { CharacterStage } from './characterStage';
 import { h, icon } from './dom';
 import { isShortcut } from './inputManager';
+import { keepInView } from './keyboardRoom';
 import { CHARACTERS, characterOf, portraitOf } from './looks';
 
 export interface CharacterChoice {
   name: string;
   look: LookChoice;
+}
+
+/** For players whose game is kept on the server. */
+export interface Keeper {
+  /** Called before the choice counts, with the PIN of a new player or null. Resolves to what is in the way, or to null. */
+  keep(choice: CharacterChoice, pin: string | null): Promise<{ taken?: boolean; offline?: boolean; words: string } | null>;
+  /** Somebody who has a name and a PIN already. Null when no PIN is asked for. */
+  signIn: ((name: string) => void) | null;
 }
 
 /** Names to start from, so that nobody has to think of one. All Revere, and all short enough. */
@@ -27,6 +38,12 @@ const TURN = 0.011;
 /** A quick stroke, in milliseconds and pixels, is a swipe to the next person. Anything slower turns the one who is there. */
 const SWIPE = { within: 350, atLeast: 36 };
 
+/** "Roast Beef 47": the same name with a number after it. */
+function numbered(name: string): string {
+  const base = [...name.replace(/ \d+$/, '')].slice(0, NAME_LENGTH - 3).join('').trim();
+  return `${base} ${10 + Math.floor(Math.random() * 90)}`;
+}
+
 /** A name nobody was offered yet in this visit. */
 function nameIdeas(): () => string {
   let left: string[] = [];
@@ -43,9 +60,11 @@ function nameIdeas(): () => string {
  */
 export function chooseCharacter(
   stage: CharacterStage,
-  from: { look: LookChoice; /** Null for a new player, who gets an idea. */ name: string | null; /** One line under the title. */ line?: string }
+  from: { look: LookChoice; /** Null for a new player, who gets an idea. */ name: string | null; /** One line under the title. */ line?: string; keeper?: Keeper | null }
 ): Promise<CharacterChoice | null> {
   const isNew = from.name === null;
+  const keeper = from.keeper ?? null;
+  const signIn = keeper?.signIn;
   const idea = nameIdeas();
   let suggested = idea();
   let at = CHARACTERS.indexOf(characterOf(from.look));
@@ -86,6 +105,21 @@ export function chooseCharacter(
     },
     icon(DICE, 22)
   );
+  const pin = signIn ? pinField('PIN, four digits') : null;
+  if (pin) pin.enterKeyHint = 'done';
+  const HINT = 'Pick a PIN to play on any device.';
+  const note = h('p', { aria: { live: 'polite' } }, HINT);
+  const say = (words: string | null): void => {
+    note.textContent = words ?? HINT;
+    note.classList.toggle('problem', words !== null);
+    notes.classList.toggle('hidden', !signIn && words === null);
+  };
+  const notes = h(
+    'div',
+    { class: `who-note${signIn ? '' : ' hidden'}` },
+    note,
+    signIn ? h('button', { class: 'account-link', on: { click: () => signIn(input.value === suggested ? '' : input.value) } }, 'Sign in') : null
+  );
   const faces = CHARACTERS.map((c, i) =>
     h(
       'button',
@@ -95,7 +129,9 @@ export function chooseCharacter(
   );
   const strip = h('div', { class: 'who-faces', role: 'radiogroup', aria: { label: 'People' } }, ...faces);
   const colors = h('div', { class: 'who-shirts', role: 'radiogroup', aria: { label: 'Shirt color' } });
-  const start = h('button', { class: 'ph-btn main wide who-start', on: { click: () => finish(true) } }, isNew ? 'Start driving' : 'Done');
+  const start = h('button', { class: 'ph-btn main wide who-start', on: { click: () => void take() } });
+  const starts = (text = isNew ? 'Start driving' : 'Done'): void => void (start.textContent = text);
+  starts();
   const busy = h('span', { class: 'who-busy hidden', aria: { label: 'Loading' } });
   const free = h(
     'div',
@@ -114,10 +150,40 @@ export function chooseCharacter(
       { class: 'who-panel' },
       colors,
       strip,
-      h('div', { class: 'who-name' }, input, another),
-      h('div', { class: 'who-go' }, isNew ? null : h('button', { class: 'ph-btn', on: { click: () => finish(false) } }, 'Cancel'), start)
+      h('div', { class: 'who-names' }, h('div', { class: 'who-name' }, input, another), pin),
+      notes,
+      h('div', { class: 'who-go' }, isNew ? null : h('button', { class: 'ph-btn', on: { click: () => finish(null) } }, 'Cancel'), start)
     )
   );
+
+  /** Done, once the server has nothing against it. */
+  let asking = false;
+  async function take(): Promise<void> {
+    if (asking) return;
+    const digits = pin?.value ?? '';
+    if (digits && !isPin(digits)) {
+      say(`A PIN has ${PIN_LENGTH} digits.`);
+      return pin!.focus();
+    }
+    const typed = input.value.trim() ? cleanName(input.value) : '';
+    const choice = { name: typed || suggested, look: lookAt(at) };
+    if (keeper) {
+      asking = root.inert = true;
+      starts('One moment…');
+      const problem = await keeper.keep(choice, digits || null);
+      asking = root.inert = false;
+      starts();
+      if (problem) {
+        const own = choice.name !== suggested;
+        if (problem.taken && isNew && !own) input.value = suggested = numbered(suggested);
+        say(problem.taken && isNew && !own ? `${choice.name} is taken. How about ${suggested}?` : problem.words);
+        // They can start without, and pick one later
+        if (problem.offline && pin) pin.value = '';
+        return;
+      }
+    }
+    finish(choice);
+  }
 
   /** Brings somebody else in, and has the ones next to them ready. */
   function go(to: number, way: -1 | 1): void {
@@ -166,17 +232,16 @@ export function chooseCharacter(
       : { left: left / w, right: right / w, top: top / hgt + 0.05, bottom: 1, from: hgt < 520 ? 0.42 : 0.24 };
   }
 
-  let finish: (take: boolean) => void = () => {};
+  let finish: (choice: CharacterChoice | null) => void = () => {};
   return new Promise((resolve) => {
     const letGo = listen();
-    finish = (take) => {
+    finish = (choice) => {
       letGo();
       input.blur();
       root.classList.add('leaving');
       root.inert = true;
       setTimeout(() => root.remove(), 450);
-      const typed = input.value.trim() ? cleanName(input.value) : '';
-      resolve(take ? { name: typed || suggested, look: lookAt(at) } : null);
+      resolve(choice);
     };
     document.getElementById('app')!.append(root);
     fit();
@@ -220,21 +285,24 @@ export function chooseCharacter(
     // Nothing pressed here may reach the game behind: N would open the map, F change the station
     const key = (e: KeyboardEvent): void => {
       if (isShortcut(e)) return;
+      // A card on top has its own keys
+      if (!root.contains(e.target as Node) && (e.target as Element).closest?.('.save-card')) return;
       e.stopPropagation();
-      const typing = e.target === input;
+      if (asking) return;
+      const typing = e.target === input || e.target === pin;
       if (e.code === 'Escape') {
-        if (typing) input.blur();
-        else if (!isNew) finish(false);
+        if (typing) (e.target as HTMLElement).blur();
+        else if (!isNew) finish(null);
       } else if (e.code === 'Enter' && typing && !e.isComposing) {
-        input.blur();
+        (e.target as HTMLElement).blur();
         start.focus({ preventScroll: true });
         e.preventDefault();
       } else if (!typing && (e.code === 'ArrowRight' || e.code === 'KeyD')) go(at + 1, 1);
       else if (!typing && (e.code === 'ArrowLeft' || e.code === 'KeyA')) go(at - 1, -1);
-      else if (!typing && e.code === 'Enter' && !(e.target as Element).closest?.('button')) finish(true);
+      else if (!typing && e.code === 'Enter' && !(e.target as Element).closest?.('button')) void take();
     };
     window.addEventListener('keydown', key, true);
-    const letKeyboardIn = keepInView(root, input);
+    const letKeyboardIn = keepInView(root, pin ? [input, pin] : [input]);
     input.addEventListener('blur', () => {
       // What others will see
       if (input.value.trim()) input.value = cleanName(input.value);
@@ -251,40 +319,4 @@ export function chooseCharacter(
       letKeyboardIn();
     };
   }
-}
-
-/**
- * Keeps a text field above the on-screen keyboard without the page moving. An iPhone otherwise pushes the whole
- * page up to show the field, unless it thinks the field is in view already, so for the moment of tapping it that
- * is where it is. After that the keyboard tells how tall it is, and the panel sits on top of it.
- */
-function keepInView(root: HTMLElement, input: HTMLInputElement): () => void {
-  const screen = window.visualViewport;
-  const sit = (): void => {
-    const typing = document.activeElement === input;
-    const covered = screen ? Math.max(0, window.innerHeight - screen.height - screen.offsetTop) : 0;
-    root.classList.toggle('typing', typing && (covered > 80 || window.matchMedia('(pointer: coarse)').matches));
-    root.style.setProperty('--keyboard', `${Math.round(covered)}px`);
-    if (window.scrollY !== 0) window.scrollTo(0, 0);
-  };
-  const tap = (e: TouchEvent): void => {
-    if (document.activeElement === input) return;
-    e.preventDefault();
-    input.style.transform = 'translateY(-2000px)';
-    input.focus({ preventScroll: true });
-    requestAnimationFrame(() => (input.style.transform = ''));
-  };
-  const focus = (): void => {
-    input.select();
-    sit();
-  };
-  input.addEventListener('touchend', tap);
-  input.addEventListener('focus', focus);
-  input.addEventListener('blur', sit);
-  screen?.addEventListener('resize', sit);
-  screen?.addEventListener('scroll', sit);
-  return () => {
-    screen?.removeEventListener('resize', sit);
-    screen?.removeEventListener('scroll', sit);
-  };
 }
