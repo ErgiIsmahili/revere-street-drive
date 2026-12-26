@@ -4,8 +4,8 @@
  *   npm run build:rooms
  *
  * Run it after changing anything the room itself does (src/net/hub.ts, the parts in parts.ts, server/worker.ts), and
- * commit the result. `npm run verify:rooms` fails while the file is not up to date. Cloudflare copies only the folder
- * server/cloudflare, so the server has to be complete in there.
+ * commit the result. `npm run verify:rooms` fails while the file is not up to date. Cloudflare runs it as soon as it is
+ * on main (wrangler.jsonc).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';

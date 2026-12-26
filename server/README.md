@@ -5,41 +5,29 @@
 - **Players with a name and a PIN.** Their money, vehicles, wins and place are kept, and they can go on from any phone or computer.
 - **Rooms.** Friends meet there and drive around together.
 
-The server runs at Cloudflare and costs nothing. Until it is there, the game keeps a player only on the device they play
-on, the Friends app says that playing together is coming soon, and everything else works as always.
+It runs at Cloudflare and costs nothing: [revere-street-drive.ergi-ismahili.workers.dev](https://revere-street-drive.ergi-ismahili.workers.dev)
+says **The server works**, and which version it is.
 
-## Set it up
+## How it is set up
 
-It takes about five minutes, on a phone or a laptop. You need the GitHub account that has the game. You do not need a
-credit card, and you never have to look at any code.
+In the Cloudflare account of the game's owner is a Worker called `revere-street-drive`, which is connected to this
+repository. [`wrangler.jsonc`](../wrangler.jsonc) at the top says what it runs. **Every push to `main` brings it up to date
+by itself**, in about a minute. Its address stays the same, and so do the players and the rooms.
 
-1. Press this button:
+GitHub shows how that went next to each commit, as **Workers Builds**. If it fails, the server from before goes on. In
+[Cloudflare](https://dash.cloudflare.com), under **Workers & Pages**, **revere-street-drive**, **Deployments**, is what
+happened, and **Retry build**.
 
-   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ErgiIsmahili/revere-street-drive/tree/main/server/cloudflare)
+### To set it up again
 
-2. **Make a Cloudflare account.** It is free. Press **Sign up**, then **GitHub**, and you need no new password. With an
-   email address instead, Cloudflare sends you an email: open it and confirm. If you end up on some other page after that,
-   come back here and press the button again.
-3. The page **Set up your application** opens. Under **Git account**, connect GitHub. GitHub asks whether Cloudflare
-   may use your account: press **Install & Authorize**. Cloudflare needs this because it keeps a small copy of the
-   server in your GitHub, called `revere-rooms`.
-4. Leave everything else on the page as it is, and press the button at the bottom to deploy.
-5. Wait a minute or two, until it says that it is done. Then press the address it shows. It looks like
-   `https://revere-rooms.something.workers.dev`.
-6. A dark page opens that says **The server works**, with the address on it. Press **Copy the address** and send
-   it to Claude, or whoever works on the game for you.
+For instance in another account. It takes five minutes, and no credit card:
 
-That is all you have to do. The address goes into one line of the game (`ROOM_SERVER` in `src/net/server.ts`), and with
-the next version of the game, new players are offered a PIN, everybody else finds it under **Me** on the phone, and **Start
-a room** appears in the Friends app.
-
-### If something is in the way
-
-- **The address shows an error right after step 5.** A new address can take a few minutes to work. Try again.
-- **It says that the name is taken.** Type `revere-rooms-2` in both places where it says `revere-rooms`.
-- **It says that the build failed.** Press **Retry build** on that page. If it says something about a `workers.dev`
-  subdomain, open **Workers & Pages** in Cloudflare once, which picks one for you, and then retry. If it still fails,
-  take a screenshot and send it to Claude.
+1. Make an account at [dash.cloudflare.com](https://dash.cloudflare.com).
+2. Open **Workers & Pages**, press **Create**, connect GitHub, and pick the repository `revere-street-drive`. Leave the name and
+   everything else as they are. With another name, change it in `wrangler.jsonc` too.
+3. When it is done, open the address it shows. It has to say **The server works**.
+4. Put the address into `ROOM_SERVER` in [`src/net/server.ts`](../src/net/server.ts). While nothing is there, the game keeps players
+   only on their own device, says that playing together is coming soon, and everything else works as always.
 
 ## What it costs
 
@@ -66,22 +54,11 @@ for the free plan. The last column is for the case that it does not. All rooms o
 Messages while everybody is at the courts are about four times as many as while driving. While all phones are
 locked, there are none, and the server sleeps.
 
-## Bring it up to date
-
-Some updates of the game need a newer server. The Friends app then says that rooms are being updated, until you do this:
-
-1. Open [dash.cloudflare.com](https://dash.cloudflare.com), then **Workers & Pages**, then **revere-rooms**.
-2. Open **Deployments**, then **View build history** at the bottom.
-3. Open the newest build and press **Retry build**.
-
-The server gets its newest version from the game's repository by itself. Its address stays the same, and so do the
-players and the rooms.
-
 ## Switch it off
 
-In Cloudflare, open **Workers & Pages**, **revere-rooms**, **Settings**, and delete it at the bottom. **This erases every
-player that is kept there.** You can also delete the repository `revere-rooms` in your GitHub. Tell whoever works on the
-game, so that it stops asking for PINs and the Friends app goes back to "coming soon".
+In Cloudflare, open **Workers & Pages**, **revere-street-drive**, **Settings**, and delete it at the bottom. **This erases every
+player that is kept there.** Then empty `ROOM_SERVER` in `src/net/server.ts`, so that the game stops asking for PINs and the Friends
+app goes back to "coming soon".
 
 ## What it knows about people
 
@@ -119,19 +96,20 @@ Good enough for a game, and for nothing else:
 | `../src/net/hub.ts` | The room itself: who is in it, passing on messages, keeping places for those who lost the connection |
 | `../src/net/parts.ts` | What the room takes part in: the referee of the games, the sky, the quick words |
 | `worker.ts`, `answers.ts`, `visits.ts`, `frontPage.ts` | Runs all that on Cloudflare: one Durable Object for each room too, with WebSockets that outlast its sleep |
-| `cloudflare/` | What gets deployed. The button copies only this folder, so it has to be complete |
-| `cloudflare/worker.js` | All of the above in one file, made by `npm run build:rooms` |
-| `cloudflare/newest.mjs` | Runs before each deployment, and gets the newest `worker.js` and its settings from the `main` branch |
+| `cloudflare/worker.js` | All of the above in one file, made by `npm run build:rooms`. This is what runs |
+| `../wrangler.jsonc` | Cloudflare's settings for it |
 | `stand-in.mjs` | Just enough of Cloudflare to run the server in Node |
 | `local.mjs` | The server on your own computer |
 
 - **To try it here:** `node server/local.mjs --port 8787`, then open the game with `?rooms=ws://127.0.0.1:8787`.
 - **After changing what the server does:** run `npm run build:rooms` and commit `cloudflare/worker.js`. `npm run verify:rooms`
-  fails until that is done. When the change is on `main`, somebody has to press **Retry build**, as above.
+  fails until that is done. Once the change is on `main`, it runs within a minute or two.
+- **To try the real one:** put [server] into the commit message, and GitHub plays the built game on two phones against it, in
+  Chrome and in Safari's engine (`scripts/try-server.py`).
 - **When old and new versions can no longer play together:** raise `PROTOCOL` in `src/net/protocol.ts`. Players with an old game
-  are then asked to load the new one, and players with a new game are told to wait while the server is still old.
+  are then asked to load the new one, and players with a new game are told to wait until the server is new too.
 - **What is asked about players has no version:** a new game must get along with an old server, and the other way around. Only add to it.
-- **Another kind of object** needs another entry under `migrations` in `cloudflare/wrangler.jsonc`. Never change one that has been
+- **Another kind of object** needs another entry under `migrations` in `wrangler.jsonc`. Never change one that has been
   on `main`: Cloudflare runs each only once, and players are kept in what the last ones made.
 - **Which version runs:** the server's address shows it. It has to match the first line of `cloudflare/worker.js`.
 
