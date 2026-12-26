@@ -1053,6 +1053,20 @@ body.on-defense .touch-btn.hoops-turbo {
 .who-start {
   font-size: 20px;
 }
+.who-note p,
+.account-said {
+  font-size: 15.5px;
+}
+.who-note p.problem,
+.account-said {
+  color: #ffc9a3 !important;
+}
+.account-link {
+  font-size: 16px;
+}
+.me-account strong {
+  font-size: 17.5px;
+}
 .save-card h2 {
   font-size: 24px;
 }
