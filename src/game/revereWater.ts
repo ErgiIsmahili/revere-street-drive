@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { BRIDGES, DOCKS, FIELD, Pt, Shore, WATER, WaterBody, isInlandWater, isWater, reedSpots, shoreField, tideLevel, waterLevel } from '../data/water';
 import { getTerrainHeight } from '../data/elevation';
+import { onStrandTrail } from '../data/strandTrail';
 import { GeomBuffersLike, InstancedPlacement, SpatialChunkManager, buildChunkedBufferMeshes, buildChunkedInstancedMesh } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { attachWindSway } from './groundDetails';
@@ -591,7 +592,7 @@ function buildReeds(parent: THREE.Group, chunkMgr: SpatialChunkManager, wind: { 
   const placed: InstancedPlacement[] = [];
   const tints = [0xc2c2ae, 0xacb592, 0x9caa82, 0xc6bb9e];
   for (const [x, z] of reedSpots()) {
-    if (isInlandWater(x, z) || roadGrid.minCurbClearance(x, z) < 2.6 || collider.touches(x, z, 0.8)) continue;
+    if (isInlandWater(x, z) || roadGrid.minCurbClearance(x, z) < 2.6 || collider.touches(x, z, 0.8) || onStrandTrail(x, z, 1)) continue;
     const roll = hash(x * 1.7 + z * 0.31);
     placed.push({ x: x + roll - 0.5, y: getTerrainHeight(x, z), z: z + hash(z) - 0.5, ry: roll * 6.28, sx: 1 + roll * 0.9, sy: 0.72 + hash(x + z) * 0.5, sz: 1 + roll * 0.9, colorHex: tints[Math.floor(roll * 4)] });
   }

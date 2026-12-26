@@ -326,6 +326,8 @@ const STYLES: Record<string, Style> = {
   'park-avenue': { depth: 1.1, beams: 8, girders: 'steel', edge: 'wall', fence: true, carryOn: false, median: false, walls: [450, 514], west: 'concrete', east: 'concrete' },
   'route-16': { depth: 1.2, beams: 14, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2594.5, -2490], west: 'concrete', east: 'concrete', columns: 6 },
   'salem-street': { depth: 1.15, beams: 10, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-1935, -1862], west: 'concrete', east: 'concrete' },
+  // Four spans on three rows of columns, over the Northern Strand trail and Linden Creek
+  trail: { depth: 0.95, beams: 10, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2033, -1982], west: 'concrete', east: 'concrete', columns: 6 },
   'copeland-south': { depth: 1.1, beams: 10, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-1975, -1870], west: 'concrete', east: 'concrete' },
   'copeland-north': { depth: 1.3, beams: 9, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-1867, -1795], west: 'concrete', east: 'concrete', columns: 4 },
   'gibson-park': { depth: 1.1, beams: 9, girders: 'steel', edge: 'wall', fence: false, carryOn: true, median: false, walls: [-2329, -2253], west: 'concrete', east: 'concrete' },

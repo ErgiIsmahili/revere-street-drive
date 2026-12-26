@@ -13,6 +13,7 @@ import mountainBridge from './mountainBridge.json';
 import parkBridge from './parkBridge.json';
 import route16Bridge from './route16Bridge.json';
 import salemBridge from './salemBridge.json';
+import trailBridge from './trailBridge.json';
 import gibsonBridge from './gibsonBridge.json';
 import stadiumGround from './stadiumGround.json';
 import suffolkGround from './suffolkGround.json';
@@ -247,6 +248,7 @@ export const CROSSINGS: Crossing[] = [
   makeStrip('park-avenue', parkBridge, false),
   makeStrip('route-16', route16Bridge, false),
   makeStrip('salem-street', salemBridge, false),
+  makeStrip('trail', trailBridge, false),
   makeStrip('copeland-south', copelandSouth, false),
   makeStrip('copeland-north', copelandNorth, false),
   makeStrip('gibson-park', gibsonBridge, false),
