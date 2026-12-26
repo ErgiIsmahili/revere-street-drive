@@ -96,23 +96,28 @@ check('the Supra is quicker than the first car, pays the same, and leaves someth
   assert.ok(supra.maxSpeed > camry.maxSpeed * 1.1 && supra.accel > camry.accel);
   for (const v of VEHICLES.filter((v) => v.kind === 'supercar' && !v.from)) assert.ok(G.CAR_SPECS[v.id].maxSpeed > supra.maxSpeed, v.id);
 });
-check('the Garage says how to get what is not for sale', () => {
+check('what is won and not bought is a surprise until then', () => {
   const supra = vehicleInfo('supra');
   for (const cash of [0, 5_000_000]) {
     const me = player(cash);
+    me.change({ tutorial: 'done', kings: 4 });
+    assert.ok(!G.shelf(me.me).includes(supra), 'the Garage shows it');
     for (const paint of [null, RED]) {
-      assert.deepEqual(offerFor(me.me, supra, paint), { do: 'win', from: 'Sock' });
+      assert.deepEqual(offerFor(me.me, supra, paint), { do: 'win' });
       assert.equal(pay(me, 'supra', paint), false);
     }
     const { button, line, saved } = G.offerWords(me.me, supra, null);
-    assert.equal(button, 'Win it from Sock');
-    assert.match(line, /Not for sale/);
-    assert.ok(saved < 1, 'there is nothing to press');
+    assert.ok(!/Sock|win/i.test(button + line) && saved < 1);
     assert.equal(me.me.cash, cash);
-    me.change({ tutorial: 'done', kings: 4 });
-    assert.match(G.offerWords(me.me, supra, null).line, /waiting at Gibson Park/);
     me.unlock('supra');
+    assert.ok(G.shelf(me.me).includes(supra));
     assert.deepEqual(offerFor(me.me, supra, null), { do: 'drive' });
+  }
+  // And nobody says a word about it before
+  const at = KINGS.findIndex((k) => k.gives === 'supra');
+  for (const k of KINGS.slice(0, at + 1)) {
+    const said = [k.plays, k.text ?? '', ...k.texts.map((t) => t.says), ...k.hello, ...k.won, ...(k === KINGS[at] ? [] : [k.back, k.lost])];
+    for (const words of said) assert.ok(!/supra|toyota|\bkeys?\b/i.test(words), `${k.name}: ${words}`);
   }
 });
 check('everybody starts with a car and a bicycle', () => {
@@ -332,7 +337,7 @@ check('the shelf shows what is theirs first, and everything once', () => {
   const store = player(1e6);
   pay(store, last.id, null);
   const shelf = G.shelf(store.me).map((v) => v.id);
-  assert.deepEqual([...shelf].sort(), VEHICLES.map((v) => v.id).sort());
+  assert.deepEqual([...shelf].sort(), VEHICLES.filter((v) => !v.from).map((v) => v.id).sort());
   assert.deepEqual(shelf.slice(0, STARTERS.length + 1), [...STARTERS, last.id]);
 });
 check('how many rides that is', () => {

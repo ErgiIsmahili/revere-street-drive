@@ -1,4 +1,3 @@
-import { KINGS } from '../data/kings';
 import { MONEY } from '../data/money';
 import { PAINTS } from '../data/paints';
 import { STARTERS, VEHICLES, vehicleInfo, type VehicleInfo } from '../data/vehicles';
@@ -11,10 +10,13 @@ import type { MoneyReason, Profile, ProfileStore } from './profile';
 /** The car everybody starts in. What the others earn is told against it. */
 const FIRST = vehicleInfo(STARTERS[0])!;
 
-/** The player's own vehicles first, then what there is to buy, both in the order of the catalog. */
+/**
+ * The player's own vehicles first, then what there is to buy, both in the order of the catalog. What is won and not
+ * bought is a surprise, so it is only here once it is theirs.
+ */
 export function shelf(me: Readonly<Profile>): VehicleInfo[] {
   const mine = (v: VehicleInfo): boolean => me.owned.includes(v.id);
-  return [...VEHICLES.filter(mine), ...VEHICLES.filter((v) => !mine(v))];
+  return [...VEHICLES.filter(mine), ...VEHICLES.filter((v) => !mine(v) && !v.from)];
 }
 
 export function fareWords({ fare }: VehicleInfo): string {
@@ -51,12 +53,12 @@ export type Offer =
   /** Not enough money yet. */
   | { do: 'save'; price: number; missing: number }
   /** Not for sale at all. */
-  | { do: 'win'; from: string };
+  | { do: 'win' };
 
 export function offerFor(me: Readonly<Profile>, car: VehicleInfo, paint: number | null): Offer {
   const mine = me.owned.includes(car.id);
   if (mine && paint === (me.paints[car.id] ?? null)) return { do: 'drive' };
-  if (!mine && car.from) return { do: 'win', from: car.from };
+  if (!mine && car.from) return { do: 'win' };
   const price = (mine ? 0 : car.price) + (paint === null ? 0 : MONEY.paint);
   if (price > me.cash) return { do: 'save', price, missing: price - me.cash };
   return { do: mine ? 'paint' : 'buy', price };
@@ -90,12 +92,9 @@ export function offerWords(me: Readonly<Profile>, car: VehicleInfo, paint: numbe
       const rides = ridesWords(ridesFor(me, offer.missing));
       return { button: `${dollars(offer.missing)} to go`, line: paint === null ? rides : `${rides}, with the paint`, saved: me.cash / offer.price };
     }
-    case 'win': {
-      const at = KINGS.findIndex((k) => k.gives === car.id);
-      const { stop } = KINGS[at];
-      const line = me.kings === at ? `He is waiting at ${stop.name}.` : `Not for sale. ${at - me.kings === 1 ? 'One more' : `${at - me.kings} more`} to beat before he plays you.`;
-      return { button: `Win it from ${offer.from}`, line, saved: me.kings / (at + 1) };
-    }
+    case 'win':
+      // The Garage does not show these, see shelf()
+      return { button: 'Not for sale', line: '', saved: 0 };
   }
 }
 

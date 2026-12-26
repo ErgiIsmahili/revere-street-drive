@@ -45,7 +45,7 @@ function madeUp(who: Hooper, mine: LookChoice, easier = 0): MadeUp {
 
 /** What a game against somebody of the story is about. `pays` is left out when it is just for fun. */
 export function challengerFor(king: King, court: CourtKey, mine: LookChoice, pays: boolean): Omit<Challenger, 'played' | 'settled' | 'skip'> {
-  const { team, stop, hello, target, gives } = king;
+  const { team, stop, hello, target } = king;
   return {
     court,
     place: stop.name,
@@ -56,7 +56,6 @@ export function challengerFor(king: King, court: CourtKey, mine: LookChoice, pay
     says: hello[0],
     target,
     pays: pays ? king.pays : 0,
-    gives: pays && gives ? vehicleInfo(gives)!.name : undefined,
   };
 }
 
@@ -151,8 +150,7 @@ export function mountKings(ctx: GameContext, park: ParkFeature, tutorial: Tutori
     const known = kings >= KINGS.length - 1 ? KINGS : KINGS.slice(0, -1);
     return known.map((king, i): StoryRow => {
       const state = i < kings ? 'beaten' : i === kings ? 'now' : 'later';
-      const prize = `${dollars(king.pays)}${king.gives ? ` and a ${vehicleInfo(king.gives)!.name}` : ''}`;
-      const text = state === 'beaten' ? `${king.stop.name} · beaten` : state === 'now' ? `${king.stop.name} · ${prize}` : `Beat ${kingName(KINGS[i - 1])} first`;
+      const text = state === 'beaten' ? `${king.stop.name} · beaten` : state === 'now' ? `${king.stop.name} · ${dollars(king.pays)}` : `Beat ${kingName(KINGS[i - 1])} first`;
       return { name: kingName(king), face: portraitOf(lookOf(king, look)), plays: king.team ? `Three on three, with ${inWords(king.team.mates.map((who) => who.name))}` : king.plays, text, state, button: state === 'beaten' ? 'Again' : 'GPS' };
     });
   };
@@ -192,7 +190,7 @@ export function showNext(ctx: GameContext, next: NextUp, beaten: King, goTo: (in
   const rows: NextRow[] = [];
   const prize = beaten.gives && vehicleInfo(beaten.gives);
   if (prize) {
-    rows.push({ picture: thumbOf(prize.id), title: `${prize.name}: yours`, sub: 'In your Garage. Take it for a drive.', go: () => openGarage() });
+    rows.push({ picture: thumbOf(prize.id), title: `${prize.name}: yours`, sub: `It was ${beaten.name}’s. Now it is in your Garage.`, go: () => openGarage() });
     ctx.audio.playWin();
   }
   const index = me.kings;
@@ -209,7 +207,7 @@ export function showNext(ctx: GameContext, next: NextUp, beaten: King, goTo: (in
   }
   rows.push(...more, ...keepIt(ctx));
   if (rows.length === 0) return ctx.toast('You run every court in Revere. Play anybody again in the Park app.', 5);
-  next.show(prize ? 'Sock keeps his word' : 'What now?', rows, closed);
+  next.show(prize ? `${beaten.name} left you something` : 'What now?', rows, closed);
 }
 
 const PADLOCK = 'M6.5 11h11a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5v-6A1.5 1.5 0 0 1 6.5 11zM8 11V8a4 4 0 0 1 8 0v3';
