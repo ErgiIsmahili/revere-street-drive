@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
+  type RoadData,
   REVERE_CITY,
   REVERE_LANDMARKS,
   BuildingData,
@@ -10,8 +11,9 @@ import {
   getRoadSidewalkSpec,
   PARKING_LANE,
   isBeachBoulevard,
+  besideLanes,
   isMeasuredBroadway,
-  roadsideLane,
+  isMeasuredStreet,
   getSegmentSidewalkWidths,
   getStreetRecord,
   isOceanCoordinate,
@@ -70,9 +72,10 @@ import {
 import { isFieldOutline } from '../data/ballFields';
 import { BUMP, PROMENADE_ENDS, boulevardCrossings, closedToParking, hatching, onMiddle, promenadeEdge, promenadeHasEnd, promenadeWalls, walkWidthAt } from '../data/beachBoulevard';
 import { noParkingOnBroadway, overAsphalt } from '../data/broadway';
+import { barsAtCorner, noParkingOnStreet } from '../data/measuredStreets';
 import { CIRCLE_CARS, CIRCLE_LAMPS, CIRCLE_TREES, onCircleAsphalt, onEliotCircle, pastBeachWall } from '../data/eliotCircle';
 import { isOldSiteFence, onSchoolSite } from '../data/highSchool';
-import { busWords, ladder, paintBroadway, type Lay } from './streetPaint';
+import { busWords, ladder, paintBroadway, paintStreets, twoLines, type Lay } from './streetPaint';
 import { buildEliotCircle, circlePavement } from './eliotCircle';
 import { buildHighSchoolSite } from './highSchoolSite';
 import { buildBreakwater } from './breakwater';
@@ -1952,6 +1955,25 @@ export function appendBuildingArchitecture(
   }
 }
 
+/** A spot on a road so many meters from one of its points, toward `leg`, and the way it runs there. Null if it ends before. */
+function pointAlong(p: [number, number][], from: { x: number; z: number }, leg: { dirX: number; dirZ: number }, meters: number, more: number): [number, number, number, number] | null {
+  for (let i = 0; i < p.length; i++) {
+    if (Math.hypot(p[i][0] - from.x, p[i][1] - from.z) > 2) continue;
+    for (const step of [1, -1]) {
+      let left = meters;
+      for (let k = i; p[k + step]; k += step) {
+        const [ex, ez] = [p[k + step][0] - p[k][0], p[k + step][1] - p[k][1]];
+        const l = Math.hypot(ex, ez);
+        if (k === i && ex * leg.dirX + ez * leg.dirZ < 0.99 * l) break;
+        if (left + (p[k + 2 * step] ? 0 : more) < l) return [p[k][0] + (ex / l) * left, p[k][1] + (ez / l) * left, ex / l, ez / l];
+        left -= l;
+        if (left < 0) return null;
+      }
+    }
+  }
+  return null;
+}
+
 function appendFlatDisc(
   buf: GeomBuffers,
   cx: number,
@@ -2126,6 +2148,8 @@ async function buildRoadsAndSidewalks(
     beach1: createBuffers(true),
     beach2: createBuffers(true),
     broadway: createBuffers(true),
+    park1: createBuffers(true),
+    park1s: createBuffers(true),
     major3_21: createBuffers(true),
     major3_12: createBuffers(true),
     major4: createBuffers(true),
@@ -2335,6 +2359,8 @@ async function buildRoadsAndSidewalks(
     let roadStyle: RoadMarkingStyle = 'local';
     if (isBeachBoulevard(road)) roadStyle = laneSpec.oneWay ? 'beach1' : 'beach2';
     else if (isMeasuredBroadway(road) && laneSpec.lanes === 2) roadStyle = 'broadway';
+    // Shirley Avenue has no lines at all
+    else if (road.pk && laneSpec.hasCurbParking) roadStyle = laneSpec.oneWay ? 'local' : road.n === 'Revere Street' ? 'park1s' : 'park1';
     else if (road.t <= 1 || laneSpec.lanes >= 3) {
       if (laneSpec.oneWay) {
         roadStyle =
@@ -2358,6 +2384,8 @@ async function buildRoadsAndSidewalks(
       roadStyle = 'oneway1';
     }
     const roadBuf = roadBufByStyle[roadStyle];
+    // Where cars park on the left instead of the right, the lines are the other way around
+    const u0 = road.pk && laneSpec.shift > 0 ? 1 : 0;
     const roadY = road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075;
     const swSpec = getRoadSidewalkSpec(road);
     const record = getStreetRecord(road);
@@ -2524,13 +2552,13 @@ async function buildRoadsAndSidewalks(
           sx1 - px, y1L, sz1 - pz
         );
         roadBuf.normals.push(rnx, rny, rnz, rnx, rny, rnz, rnx, rny, rnz, rnx, rny, rnz);
-        roadBuf.uvs.push(0, v0, 1, v0, 1, v1, 0, v1);
+        roadBuf.uvs.push(u0, v0, 1 - u0, v0, 1 - u0, v1, u0, v1);
         roadBuf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
 
       // Smooth asphalt joint disc at interior vertices (keeps road asphalt seamless on bends — NO sidewalk blobs!)
       if (i > 0) {
-        appendFlatDisc(roadBuf, ax, roadY - (crossingAt(ax, az) || isMeasuredBroadway(road) ? 0.035 : 0.002), az, halfW, 8, 0.15, -0.5);
+        appendFlatDisc(roadBuf, ax, roadY - (crossingAt(ax, az) || (isMeasuredStreet(road) && !isBeachBoulevard(road)) ? 0.035 : 0.002), az, halfW, 8, 0.15, -0.5);
       }
       paint(roadBuf, pavement);
 
@@ -2589,9 +2617,10 @@ async function buildRoadsAndSidewalks(
           let wEff = baseW;
           const outerX = cx + sNx * (halfW + wEff);
           const outerZ = cz + sNz * (halfW + wEff);
-          if (beach || isMeasuredBroadway(road)) {
+          if (isMeasuredStreet(road)) {
             // Up to the fronts of the buildings, a little at a time; toward the ocean its edge is measured
-            while ((sNx < 0 || !beach) && wEff > 0.8 && collider.touches(cx + sNx * (halfW + wEff), cz + sNz * (halfW + wEff), 0.12)) wEff -= 0.4;
+            const level = isUpperRoad(road, cx, cz) ? 'over' : 'under';
+            while ((sNx < 0 || !beach) && wEff > 0.8 && collider.touches(cx + sNx * (halfW + wEff), cz + sNz * (halfW + wEff), 0.12, level)) wEff -= 0.4;
           } else if (baseW > 0.3 && collider.touches(outerX, outerZ, 0.12, isUpperRoad(road, outerX, outerZ) ? 'over' : 'under')) {
             const shrunk = Math.max(0.85, baseW * 0.58);
             const sOutX = cx + sNx * (halfW + shrunk);
@@ -2778,10 +2807,39 @@ async function buildRoadsAndSidewalks(
     }
     // Finer ground bends a little within a street's width, so there the discs that fill corners and bends lie deeper
     for (const [x, z] of [pFirst, pLast]) if (!onCircleAsphalt(x, z)) appendFlatDisc(roadBuf, x, roadY - (crossingAt(x, z) ? 0.035 : 0.002), z, halfW, 8, 0.15, -0.5);
+    // On a bridge the deck covers those discs, so where the next piece of the street goes on at an angle the gap is closed
+    if (road.pk) for (const [at, from] of [[pFirst, pts[1]], [pLast, pts[pts.length - 2]]]) {
+      if (!crossingAt(at[0], at[1])) continue;
+      const next = REVERE_CITY.roads.slice(rIdx + 1).filter((r) => r.pk && r.n === road.n).flatMap((r) => [[r.p[0], r.p[1]], [r.p[r.p.length - 1], r.p[r.p.length - 2]]]).find(([p]) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 0.3);
+      if (!next) continue;
+      const across = ([x, z]: [number, number], way: 1 | -1): [number, number] => {
+        const l = Math.hypot(x - at[0], z - at[1]);
+        return [(-(z - at[1]) / l) * halfW * way, ((x - at[0]) / l) * halfW * way];
+      };
+      for (const side of [1, -1] as const) {
+        const base = roadBuf.positions.length / 3;
+        for (const [ox, oz] of [[0, 0], across(from, side), across(next[1], side === 1 ? -1 : 1)]) {
+          const [x, z] = [at[0] + ox, at[1] + oz];
+          roadBuf.positions.push(x, getTerrainHeight(x, z) + roadY, z);
+          roadBuf.normals.push(0, 1, 0);
+          roadBuf.uvs.push(0.15, -0.5);
+        }
+        roadBuf.indices.push(base, base + 1, base + 2);
+      }
+    }
     paint(roadBuf, pavement);
   }
   measureFor(null);
 
+  const layOn = (buf: GeomBuffers, y: number, height = getTerrainHeight): Lay => (corners, uv = [[0, 0], [1, 0], [1, 1], [0, 1]]) => {
+    const base = buf.positions.length / 3;
+    corners.forEach(([x, z], i) => {
+      buf.positions.push(x, height(x, z) + y, z);
+      buf.normals.push(0, 1, 0);
+      buf.uvs.push(...uv[i]);
+    });
+    buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
   // 3. Real Massachusetts Painted Ladder Crosswalks at audited pedestrian street intersections!
   for (const junc of junctionMap.values()) {
     await breathe();
@@ -2809,8 +2867,8 @@ async function buildRoadsAndSidewalks(
     if (uniqueLegs.length < 2) continue;
 
     for (const leg of uniqueLegs) {
-      // The crosswalks of the boulevard and of Broadway are laid where the aerial photo shows them
-      if (isBeachBoulevard(REVERE_CITY.roads[leg.roadIdx]) || isMeasuredBroadway(REVERE_CITY.roads[leg.roadIdx])) continue;
+      // The crosswalks of measured streets are laid where the aerial photo shows them
+      if (isMeasuredStreet(REVERE_CITY.roads[leg.roadIdx])) continue;
       // Find widest crossing leg to set clean crosswalk setback right outside the intersection box
       let maxCrossHalfW = 4.2;
       for (const other of junc.legs) {
@@ -2821,17 +2879,28 @@ async function buildRoadsAndSidewalks(
         }
       }
       const setback = maxCrossHalfW + 1.65;
-      if (leg.segLen < setback + 1.5) continue;
-
-      const cx = junc.x + leg.dirX * setback;
-      const cz = junc.z + leg.dirZ * setback;
+      const measured = junc.legs.find((l) => REVERE_CITY.roads[l.roadIdx].pk);
+      let [cx, cz] = [junc.x + leg.dirX * setback, junc.z + leg.dirZ * setback];
+      let [dirX, dirZ] = [leg.dirX, leg.dirZ];
+      if (leg.segLen < setback + 1.5) {
+        // The next bend comes before the crosswalk
+        const far = measured && pointAlong(REVERE_CITY.roads[leg.roadIdx].p, junc, leg, setback, 1.5);
+        if (!far) continue;
+        [cx, cz, dirX, dirZ] = far;
+      }
       // Verify crosswalk center sits strictly clear of any other crossing road's asphalt
       if (roadGrid.minOtherRoadClearance(cx, cz, leg.roadIdx) < 0.35) continue;
 
-      const rx = -leg.dirZ;
-      const rz = leg.dirX;
+      const rx = -dirZ;
+      const rz = dirX;
       const usableHalfW = leg.halfW - 0.85;
       if (usableHalfW < 1.5) continue;
+
+      if (measured && !barsAtCorner(measured.roadName, junc.x, junc.z)) {
+        const half = leg.halfW - 0.2;
+        twoLines(layOn(crosswalkBuf, leg.roadY + 0.015), [cx - rx * half, cz - rz * half], [cx + rx * half, cz + rz * half], [dirX, dirZ]);
+        continue;
+      }
 
       const cwY = leg.roadY + 0.015;
       const barW = 0.52;
@@ -2847,14 +2916,14 @@ async function buildRoadsAndSidewalks(
         const bz = cz + rz * off;
         const hw = barW * 0.5;
         const base = crosswalkBuf.positions.length / 3;
-        const p0x = bx - rx * hw - leg.dirX * barHalfLen;
-        const p0z = bz - rz * hw - leg.dirZ * barHalfLen;
-        const p1x = bx + rx * hw - leg.dirX * barHalfLen;
-        const p1z = bz + rz * hw - leg.dirZ * barHalfLen;
-        const p2x = bx + rx * hw + leg.dirX * barHalfLen;
-        const p2z = bz + rz * hw + leg.dirZ * barHalfLen;
-        const p3x = bx - rx * hw + leg.dirX * barHalfLen;
-        const p3z = bz - rz * hw + leg.dirZ * barHalfLen;
+        const p0x = bx - rx * hw - dirX * barHalfLen;
+        const p0z = bz - rz * hw - dirZ * barHalfLen;
+        const p1x = bx + rx * hw - dirX * barHalfLen;
+        const p1z = bz + rz * hw - dirZ * barHalfLen;
+        const p2x = bx + rx * hw + dirX * barHalfLen;
+        const p2z = bz + rz * hw + dirZ * barHalfLen;
+        const p3x = bx - rx * hw + dirX * barHalfLen;
+        const p3z = bz - rz * hw + dirZ * barHalfLen;
         crosswalkBuf.positions.push(
           p0x, getTerrainHeight(p0x, p0z) + cwY, p0z,
           p1x, getTerrainHeight(p1x, p1z) + cwY, p1z,
@@ -2868,20 +2937,12 @@ async function buildRoadsAndSidewalks(
     }
   }
 
-  // The crosswalks of Revere Beach Boulevard, and the curbs that stand out into its parking lanes beside them
-  const layOn = (buf: GeomBuffers, y: number, height = getTerrainHeight): Lay => (corners, uv = [[0, 0], [1, 0], [1, 1], [0, 1]]) => {
-    const base = buf.positions.length / 3;
-    corners.forEach(([x, z], i) => {
-      buf.positions.push(x, height(x, z) + y, z);
-      buf.normals.push(0, 1, 0);
-      buf.uvs.push(...uv[i]);
-    });
-    buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  };
   const busRedBuf = createBuffers();
   const busWordBuf = createBuffers();
   const asphalt = (x: number, z: number): number => overAsphalt(x, z, getTerrainHeight) + 0.115;
   paintBroadway(layOn(crosswalkBuf, 0.034, asphalt), layOn(busRedBuf, 0.026, asphalt), layOn(busWordBuf, 0.034, asphalt));
+  paintStreets((height) => layOn(crosswalkBuf, 0.095 + 0.034, height), getTerrainHeight);
+  // The crosswalks of Revere Beach Boulevard, and the curbs that stand out into its parking lanes beside them
   const beachRoad = REVERE_CITY.roads.find(isBeachBoulevard);
   if (beachRoad) {
     const half = getEffectiveRoadWidth(beachRoad) / 2;
@@ -2943,6 +3004,8 @@ async function buildRoadsAndSidewalks(
     'beach1',
     'beach2',
     'broadway',
+    'park1',
+    'park1s',
     'major3_21',
     'major3_12',
     'major4',
@@ -2975,6 +3038,7 @@ async function buildRoadsAndSidewalks(
       shader.uniforms.uTime = timeUniform;
       shader.uniforms.uRainRate = rainIntensityUniform;
       shader.uniforms.uParking = { value: parking };
+      shader.uniforms.uPlain = { value: style === 'park1' || style === 'park1s' ? new THREE.Vector2(0.64, 0.85) : new THREE.Vector2(0.15, 0.37) };
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -2995,6 +3059,7 @@ async function buildRoadsAndSidewalks(
           uniform float uTime;
           uniform float uRainRate;
           uniform float uParking;
+          uniform vec2 uPlain; // where across the street there are no lines
           float rvRoadHash(vec2 p) {
             return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
           }
@@ -3072,7 +3137,7 @@ async function buildRoadsAndSidewalks(
           }`
         );
     };
-    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v4';
+    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v5';
     buildChunkedBufferMeshes(buf, roadMat, roadsMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 380,
       fixWinding: true,
@@ -3763,9 +3828,52 @@ function buildParkedCars(
     }
   }
 
+  /** Along the sides where the aerial photo shows parked cars, about as full as it does. */
+  const parkMeasured = (road: RoadData, rIdx: number): void => {
+    const { effW, oneWay } = getRoadLaneSpec(road);
+    // Numbers of their own, so that the rest of the city keeps its cars
+    let seed = rIdx * 7919 + 101;
+    const rand = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const full = road.n === 'Revere Street' ? 0.42 : road.n === 'Shirley Avenue' ? 0.8 : road.p[0][0] < -500 ? 0.45 : 0.75;
+    const bay = 6.6;
+    besideLanes(road).forEach((wide, k) => {
+      if (wide <= 0) return;
+      const side = k === 1 ? 1 : -1;
+      const [curb, line, offset] = [effW / 2 - 0.14, effW / 2 - wide, effW / 2 - 0.98];
+      const open = (x: number, z: number): boolean =>
+        !noParkingOnStreet(x, z) && roadGrid.minOtherRoadClearance(x, z, rIdx, (i) => REVERE_CITY.roads[i].n === road.n) > 5.4 && !collider.touches(x, z, 1.4);
+      let next = bay / 2;
+      let before = false;
+      let gone = 0;
+      for (let i = 0; i + 1 < road.p.length; i++) {
+        const [a, b] = [road.p[i], road.p[i + 1]];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const [ux, uz] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+        for (; next < gone + len; next += bay) {
+          const at = (along: number, off: number): [number, number] => [a[0] + ux * (next - gone + along) - uz * off * side, a[1] + uz * (next - gone + along) + ux * off * side];
+          const [x, z] = at(0, offset);
+          const free = open(x, z);
+          const taken = rand() < full;
+          // The bays are marked on Shirley Avenue only
+          if (oneWay && (free || before)) {
+            pushParkingTick(...at(-bay / 2, curb), ...at(-bay / 2, line));
+            pushParkingTick(...at(-bay / 2 - 0.5, line), ...at(-bay / 2 + 0.5, line));
+          }
+          before = free;
+          if (free && taken && streetSpots.length < MAX_STREET_CARS) streetSpots.push([x, z, Math.atan2(ux, -uz) + (!oneWay && side < 0 ? Math.PI : 0)]);
+        }
+        gone += len;
+      }
+    });
+  };
+
   for (let oi = 0; oi < roadOrder.length && streetSpots.length < MAX_STREET_CARS; oi++) {
     const rIdx = roadOrder[oi];
     const road = REVERE_CITY.roads[rIdx];
+    if (road.pk) {
+      parkMeasured(road, rIdx);
+      continue;
+    }
     const laneSpec = getRoadLaneSpec(road);
     const effW = laneSpec.effW;
     // Never park in active travel lanes on highways, 3+/4-lane arterials, or multi-lane one-way roads!
@@ -3793,7 +3901,7 @@ function buildParkedCars(
     const pts = road.p;
 
     // Exact parking bay width: on major2p roads the white parking stripe sits at 0.165 * effW from the curb
-    const parkingLaneW = isBeachBlvd ? PARKING_LANE : roadsideLane(road) > 0 ? 2.5 : laneSpec.hasCurbParking ? Math.min(2.15, effW * 0.165) : 1.95;
+    const parkingLaneW = isBeachBlvd ? PARKING_LANE : isMeasuredBroadway(road) ? 2.5 : laneSpec.hasCurbParking ? Math.min(2.15, effW * 0.165) : 1.95;
     // Tuck car flush against the granite curb (0.95m from curb edge -> outer wheel ~0.05m from curb, never spilling into travel lane!)
     const offset = effW * 0.5 - Math.min(0.95, parkingLaneW * 0.48);
 
@@ -5968,7 +6076,8 @@ export async function buildRevereWorld(
   buildEliotCircle(group, chunkMgr, lampGlowMaterial);
   buildBusYard(group, chunkMgr, collider);
   await breathe();
-  const trees = [...mappedTrees().filter((t) => !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4) && !onSchoolSite(t.x, t.z) && !onEliotCircle(t.x, t.z)), ...CIRCLE_TREES, ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
+  // A few of the mapped crowns have their middle over a street
+  const trees = [...mappedTrees().filter((t) => roadGrid.minCurbClearance(t.x, t.z) > -0.3 && !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4) && !onSchoolSite(t.x, t.z) && !onEliotCircle(t.x, t.z)), ...CIRCLE_TREES, ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;

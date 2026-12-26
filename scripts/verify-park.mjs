@@ -654,9 +654,9 @@ function act(player) {
   }
   if (roll < 0.08) return player.wallet.earn(world.pick([40, 150, 700]), 'ride');
   if (roll < 0.1) return player.wallet.change({ cash: Math.floor(player.wallet.me.cash * world.random()) });
-  if (!seat.court) return roll < 0.7 ? seat.come(world.pick(COURTS)) : undefined;
+  if (!seat.court) return roll < 0.7 ? seat.come(world.pick(COURTS), world.chance(0.25)) : undefined;
   if (roll < 0.13) return seat.go();
-  if (roll < 0.15) return seat.come(world.pick(COURTS));
+  if (roll < 0.15) return seat.come(world.pick(COURTS), world.chance(0.25));
   const { card } = seat;
   if (!card) return roll < 0.3 ? seat.playsBot(world.chance(0.5) ? null : { mine: 1, theirs: 2, warmUp: world.chance(0.5) }) : undefined;
   if (roll < 0.4) return seat.bet(world.pick(world.chance(0.1) ? [75, -50, 1e9, 0.5, NaN] : MONEY.bets));
@@ -1191,6 +1191,58 @@ const RULES = {
     dee.seat.playsBot({ mine: 0, theirs: 2, warmUp: true });
     await world.run(1);
     assert(sam.seat.card && dee.seat.card);
+  },
+
+  async 'somebody whose own opponent waits there is next, and never in the way of the others'() {
+    const { world, dee, sam, kim, lou } = await meet('Dee', 'Sam', 'Kim', 'Lou');
+    const [key] = COURTS;
+    const taken = (...players) => players.filter((p) => p.seat.taken(key)).map((p) => p.room.me).join(' ');
+    const bot = (mine, theirs, who) => ({ mine, theirs, warmUp: false, who });
+    // Both play the story here, one after the other
+    dee.seat.come(key, true);
+    dee.seat.playsBot(bot(2, 1, 'Cris'));
+    await world.run(1);
+    sam.seat.come(key, true);
+    await world.run(1);
+    assert.deepEqual([sam.seat.table.bot.who, sam.seat.table.card, taken(dee, sam)], ['Cris', null, 'sam']);
+    dee.seat.playsBot(null);
+    await world.run(1);
+    assert.deepEqual([dee.seat.table.turn?.id, taken(dee, sam)], ['sam', 'dee'], 'whoever has waited is next');
+    sam.seat.playsBot(bot(0, 0, 'Sock'));
+    await world.run(1);
+    assert.deepEqual([inLine(dee), dee.seat.table.bot.who, taken(dee, sam)], [['sam', 'dee'], 'Sock', 'dee']);
+    sam.seat.playsBot(null);
+    await world.run(1);
+    assert.equal(taken(dee, sam), 'sam', 'then it is the turn of the first one again');
+    await world.run(30);
+    assert.deepEqual([taken(dee, sam), world.server.part.busy()], ['', false], 'nobody keeps a court without playing on it');
+    // The two let it pass, so two others may play in the meantime
+    kim.seat.come(key);
+    lou.seat.come(key);
+    await world.run(1);
+    assert(kim.seat.card && lou.seat.card, 'the others do not get to play');
+    assert.deepEqual([inLine(dee), taken(dee, sam)], [['kim', 'lou', 'sam', 'dee'], 'dee sam']);
+    kim.seat.ready(true);
+    lou.seat.ready(true);
+    world.winner = 'kim';
+    await world.run(6);
+    assert.deepEqual([Boolean(dee.seat.table.game), taken(dee, sam)], [true, 'dee sam']);
+    while (dee.seat.table.game) await world.run(0.2);
+    assert.deepEqual([dee.seat.table.turn?.id, dee.seat.table.card], ['sam', null], 'after their game it is the turn of whoever waited');
+    sam.seat.playsBot(bot(1, 0, 'Sock'));
+    await world.run(1);
+    sam.seat.playsBot(null);
+    await world.run(1);
+    assert.equal(dee.seat.table.turn?.id, 'dee');
+    dee.seat.playsBot(bot(1, 0, 'Cris'));
+    await world.run(1);
+    dee.seat.playsBot(null);
+    dee.seat.go();
+    await world.run(1);
+    assert(kim.seat.card || dee.seat.courts.get(key).turn, 'and then somebody else is up');
+    sam.seat.go();
+    await world.run(1);
+    assert(kim.seat.card && lou.seat.card);
   },
 
   async 'a flood of messages'() {

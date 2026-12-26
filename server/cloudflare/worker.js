@@ -1,4 +1,4 @@
-// Room server dbd87f0bbd73
+// Room server 4dc426b66d76
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -290,6 +290,9 @@ var Hub = class {
         if (typeof msg.at !== "number" || !Array.isArray(msg.p) || msg.p.length > 24) return;
         member.pose = { at: msg.at, p: msg.p };
         return this.tellOthers(id, { t: "p", id, at: msg.at, p: msg.p });
+      case "x":
+        if (typeof msg.at !== "number" || typeof msg.x?.part !== "string") return;
+        return this.tellOthers(id, { t: "x", id, at: msg.at, x: msg.x });
       case "c": {
         const card = readCard(msg.card);
         if (!card || card.id !== id) return;
@@ -364,7 +367,7 @@ var Hub = class {
   /** Whoever is away or gone gets everything about the others again when they are back. */
   tellOthers(id, msg) {
     const text3 = JSON.stringify(msg);
-    for (const [other, m] of this.members) if (other !== id && !(msg.t === "p" && m.away)) m.line?.send(text3);
+    for (const [other, m] of this.members) if (other !== id && !((msg.t === "p" || msg.t === "x") && m.away)) m.line?.send(text3);
   }
   /** Letters wait for somebody who has lost the connection. */
   toMember(to, m, id) {
@@ -375,14 +378,14 @@ var Hub = class {
     this.unsaved = true;
   }
   /**
-   * Whether to listen to one more message. Of too many poses, some can go. Anything else is heard or ends the
+   * Whether to listen to one more message. Of too many poses, or of what else can be seen, some can go. Anything else is heard or ends the
    * connection: the game says again what was not, and a letter that went missing without a word never would be.
    */
   keepsPace(member, { t }) {
     const now3 = this.now();
     member.allowance = Math.min(BURST, member.allowance + (now3 - member.countedAt) * PACE) - 1;
     member.countedAt = now3;
-    if (member.allowance >= -FLOOD) return t !== "p" || member.allowance >= 0;
+    if (member.allowance >= -FLOOD) return t !== "p" && t !== "x" || member.allowance >= 0;
     const { line } = member;
     this.lose(member, false);
     line?.close(CLOSED.tooMuch, "too many messages");
@@ -492,6 +495,7 @@ var LOCK_TIME = 10;
 var SURELY = GRACE + 5;
 var SECOND_WORD = 5;
 var TURN = 45;
+var OWN_TURN = 25;
 var LONGEST = 45 * 60;
 var MOST_PAUSES = 3;
 var KEEP = 24 * 3600;
@@ -506,10 +510,12 @@ var sportOf = (court) => court.startsWith("tennis") ? "tennis" : "basketball";
 var whole = (v, most) => typeof v === "number" && v >= 0 ? Math.min(most, Math.floor(v)) : 0;
 var word2 = (v) => typeof v === "string" && v.length <= 40 ? v : "";
 var random = () => Math.floor(Math.random() * 36 ** 8).toString(36);
+var plays = ({ bot }) => bot !== null && !bot.warmUp;
 function botScore(v) {
   const b = v;
   if (!b || typeof b !== "object") return null;
-  return { mine: whole(b.mine, MOST_POINTS), theirs: whole(b.theirs, MOST_POINTS), warmUp: b.warmUp === true };
+  const who = word2(b.who);
+  return { mine: whole(b.mine, MOST_POINTS), theirs: whole(b.theirs, MOST_POINTS), warmUp: b.warmUp === true, ...who && { who } };
 }
 var MatchReferee = class {
   constructor(room) {
@@ -523,7 +529,7 @@ var MatchReferee = class {
   told = "";
   /** Something here has a deadline. Somebody waiting alone has none. */
   busy() {
-    return this.results.some((r) => !r.sure) || Object.values(this.courts).some(({ game, card }) => game !== null || Boolean(card?.until));
+    return this.results.some((r) => !r.sure) || Object.values(this.courts).some(({ game, card, turn }) => game !== null || Boolean(card?.until ?? turn));
   }
   save() {
     const { courts, results } = this;
@@ -624,7 +630,9 @@ var MatchReferee = class {
       mine = { id: from, rank: 0, cash: 0, rides: 0, bot: null };
       (this.courts[key] ??= { line: [], card: null, game: null }).line.push(mine);
     }
-    Object.assign(mine, { rank: whole(msg.rank, 20), cash: whole(msg.cash, 1e9), rides: whole(msg.rides, 1e9), bot: botScore(msg.bot) });
+    const played = plays(mine);
+    Object.assign(mine, { rank: whole(msg.rank, 20), cash: whole(msg.cash, 1e9), rides: whole(msg.rides, 1e9), bot: botScore(msg.bot), own: msg.own === true });
+    if (played && !plays(mine)) this.hadTurn(this.courts[key], from);
     this.arrange(key);
   }
   bet(from, msg) {
@@ -716,7 +724,15 @@ var MatchReferee = class {
       this.arrange(key);
     }
   }
-  /** Puts up a card for the first two in line, or takes it down. `last` is the game they have just played. */
+  /** Somebody has had their turn with their own opponent. Once everybody has, it starts over. */
+  hadTurn({ line }, id) {
+    for (const w of line) if (w.id === id) w.had = true;
+    if (line.every((w) => !w.own || w.had)) for (const w of line) w.had = w.id === id;
+  }
+  /**
+   * Says who is up: the first two in line, who get a card, or somebody whose own opponent waits there. `last` is the
+   * game that the first two have just played.
+   */
   arrange(key, last) {
     const court = this.courts[key];
     if (!court) return;
@@ -724,8 +740,16 @@ var MatchReferee = class {
       delete this.courts[key];
       return;
     }
+    if (!court.game) {
+      const place = (w) => plays(w) ? 0 : w.own ? 2 : 1;
+      court.line.sort((a2, b2) => place(a2) - place(b2));
+    }
     const [a, b] = court.line;
-    if (court.game || !b || a.bot && !a.bot.warmUp) {
+    const taken = court.game !== null || plays(a);
+    const next = taken || court.card ? void 0 : court.line.find((w) => w.own && !w.had);
+    if (!next || court.line.length < 2) court.turn = null;
+    else if (court.turn?.id !== next.id) court.turn = { id: next.id, until: this.room.now() + OWN_TURN };
+    if (taken || court.turn || !b || a.own || b.own) {
       court.card = null;
       return;
     }
@@ -830,6 +854,7 @@ var MatchReferee = class {
       else if (w.id === result.winner) w.cash += 2 * stake;
     }
     if (winner !== null) {
+      for (const w of court.line) if (w.own) w.had = false;
       const place = (w) => w.id === result.winner ? -1 : players.includes(w.id) ? 1 : 0;
       court.line.sort((a, b) => place(a) - place(b));
     }
@@ -854,7 +879,10 @@ var MatchReferee = class {
     }
     for (const [key, court] of Object.entries(this.courts)) {
       if (court.game) this.checkGame(key, court.game, now3);
-      else if (court.card?.ready.length === 2) this.begin(court, court.card);
+      else if (court.turn && now3 > court.turn.until) {
+        for (const w of court.line) if (w.id === court.turn.id) w.had = true;
+        this.arrange(key);
+      } else if (court.card?.ready.length === 2) this.begin(court, court.card);
       else if (court.card?.until && now3 > court.card.until) {
         const { ready, who } = court.card;
         const slow = ready.includes(who[1]) ? who[0] : who[1];
@@ -904,10 +932,11 @@ var MatchReferee = class {
     this.room.sendAll({ part: this.part, type: "courts", courts });
   }
   news() {
-    return Object.entries(this.courts).map(([court, { line, card, game }]) => ({
+    return Object.entries(this.courts).map(([court, { line, card, game, turn }]) => ({
       court,
-      line: line.map(({ id, rank }) => ({ id, rank })),
+      line: line.map(({ id, rank, own }) => ({ id, rank, ...own && { own } })),
       bot: game ? null : line[0]?.bot ?? null,
+      turn: turn ?? null,
       card: card && {
         id: card.id,
         stake: card.stake,
@@ -1159,7 +1188,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "dbd87f0bbd73";
+var VERSION2 = "4dc426b66d76";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(

@@ -110,7 +110,7 @@ export type Pose = CarPose | FootPose | PassengerPose | TrainPose;
 
 /**
  * A message for one part of the game. The room passes it on without looking inside. Parts in use:
- * 'emote', 'sky', 'match', 'ride'.
+ * 'emote', 'sky', 'match', 'ride', 'crew'.
  */
 export interface PartMessage {
   part: string;

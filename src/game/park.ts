@@ -7,6 +7,9 @@ import { askHowItEnded } from '../net/visit';
 import type { CameraTargetOverride } from './cameraRig';
 import type { Feature, GameContext } from './context';
 import { besideCourt, isInTheWay } from './courtCar';
+import type { CastInfo } from './courtCast';
+import { CourtShows } from './courtShows';
+import { Crew, setupOf, type CrewGame, type Invite } from './crew';
 import { dollars, h } from './dom';
 import { setText } from './frameSavers';
 import { isShortcut, isTyping } from './inputManager';
@@ -23,6 +26,7 @@ import { ParkNews } from './parkNews';
 import { ParkSeat, isGone, type GameEnd } from './parkSeat';
 import { isAtCourt, isOnSpot, parkCourts, type ParkCourt } from './parkSpots';
 import { PATIENCE, ParkWords, howItEnded, prizeOf, type Challenger, type Ended, type Playing } from './parkWords';
+import { kingName } from '../data/kings';
 import { readChoice, saveChoice } from './savedChoice';
 import type { MadeUp, MatchCallbacks, MatchSetup } from './sportMatch';
 export type { StoryRow } from './parkApp';
@@ -43,6 +47,8 @@ const EXIT_KEY = 'KeyX';
 const LETS_GO = 1;
 /** A challenger waits this far from the middle of the court, towards its spot and along it (m), with whoever is with them on both sides. The player's own people stand next to those. */
 const WAITS = { across: 4.4, along: 1.5, partners: [2.4, 0.6], mates: [-0.7, -1.6] };
+/** While others play there, they stand next to the spot instead: this far outside the line, that far from the spot along it, and from one another (m). */
+const ASIDE = { out: 1.4, along: 2.4, apart: 0.95 };
 /** Over the heads in a game with teammates. */
 const NAMES = { ours: '#7cc4ff', theirs: '#ff9c8f' };
 /** And is an orange dot on the map. */
@@ -55,8 +61,8 @@ export interface ParkFeature extends Feature {
   challenge(who: Challenger | null): void;
   /** Where a challenger waits at a court. */
   waitsAt(court: CourtKey): { x: number; z: number };
-  /** What the player is doing with the challenger: 'away' from the spot, 'facing' them on it, in a 'game', or looking at a 'result'. */
-  readonly stage: 'away' | 'facing' | 'game' | 'result';
+  /** What the player is doing with the challenger: 'away' from the spot, 'facing' them on it, 'next' there while others play, in a 'game', or looking at a 'result'. */
+  readonly stage: 'away' | 'facing' | 'next' | 'game' | 'result';
   /** Something else explains things right now, so nothing is said about the spots. */
   quiet: boolean;
   /** What the Park app says about the story. */
@@ -108,8 +114,27 @@ class Park implements ParkFeature {
   private challenger: Challenger | null = null;
   /** The challenger on the court, and whoever is with them. */
   private locals: ParkLocal[] = [];
+  /** Where each of them waits, along the court (m). */
+  private places: number[] = [];
+  /** The court is somebody else's right now, so they wait at the side. */
+  private taken = false;
+  /** The player is on the spot of that court, and next. */
+  private waits = false;
+  /** Friends in the same team, and what everybody sees of games against people made up. */
+  private readonly shows: CourtShows;
+  private readonly crew: Crew;
+  /** Seconds until friends hear that the player has walked away from the final. */
+  private offering = 0;
+  /** An invitation is on the card. */
+  private invite: Invite | null = null;
+  /** Everybody made up in the final of a friend, while the player waits there for it to start. */
+  private hosts: { key: string; locals: ParkLocal[] } = { key: '', locals: [] };
+  /** The score of a friend's game, while the player stands next to it. */
+  private readonly watch = h('div', { class: 'hud-pill park-watch tabular hidden' });
   /** The player wants to play somebody else there, until they step off the spot. */
   private passed = false;
+  /** The player is at this court for the challenger, and not for the others in line. */
+  private own = false;
   /** The player is on the spot of the court where the challenger waits. */
   private faced = false;
   private story: Story | null = null;
@@ -135,6 +160,17 @@ class Park implements ParkFeature {
     this.news = new ParkNews(ctx, this.seat, this.words, this.byKey, (court) => this.goTo(court));
     this.hint = new ParkHint(ctx, this.marks);
     this.camera = new ParkCamera(ctx);
+    this.shows = new CourtShows(ctx);
+    this.crew = new Crew(ctx, this.shows, {
+      starts: (game) => this.playAlong(game),
+      stops: (text) => {
+        ctx.toast(text, 3.5);
+        this.sinceDraw = 9;
+        if (!this.playing?.crew) return;
+        this.finish();
+        this.leave();
+      },
+    });
     room.onChange((change) => change.type !== 'card' && (this.sinceDraw = 9));
     profile.on(({ money }) => money?.why === 'bet' && money.amount > 0 && ctx.audio.playCash());
     ctx.onJump(() => !this.playing && this.leave());
@@ -147,6 +183,7 @@ class Park implements ParkFeature {
     hud.add('cards', 40, this.cards.el);
     if (!ctx.touch) this.exit.append(h('kbd', {}, EXIT_KEY.slice(3)));
     hud.add('side', 30, this.exit);
+    hud.add('side', 31, this.watch);
     this.app = mountParkApp(ctx, {
       courts: this.courts,
       whoIsAt: (court) => this.words.whoIsAt(court, this.playing),
@@ -177,14 +214,18 @@ class Park implements ParkFeature {
     if (game && this.playing?.id !== game.id) this.meet(game);
     this.onSpot = onFoot && !this.playing && near && isOnSpot(near, x, z) ? this.onSpot + dt : 0;
     this.watchChallenger(dt, onFoot, x, z);
-    if (this.playing) this.watchGame(this.playing, dt, onFoot && isAtCourt(this.playing.court, x, z));
-    else if (!this.faced) this.watchSpot(dt, onFoot && this.at !== null && isAtCourt(this.at, x, z));
+    if (this.playing) {
+      if (this.playing.opponent.id === null) this.getInLine(this.playing.court);
+      this.watchGame(this.playing, dt, onFoot && isAtCourt(this.playing.court, x, z));
+    } else if (this.faced) this.getInLine(this.at!);
+    else this.watchSpot(dt, onFoot && this.at !== null && isAtCourt(this.at, x, z));
     if (this.ended) this.watchResult(dt);
     const { challenger } = this;
     const theirs = challenger && (!challenger.patient || challenger.court === near?.key);
-    this.hint.update(dt, onFoot && !this.at && !this.playing && !theirs && !this.quiet ? near : null);
+    this.hint.update(dt, onFoot && !this.at && !this.playing && !theirs && !this.quiet && !this.crew.isIn && near && !this.seat.taken(near.key) ? near : null);
     // Also while the two of them wait for the first ball
     const stands = (this.onSpot > 0 && !this.faced) || this.playing?.leg === -1;
+    this.watchCrew(dt);
     this.camera.update(dt, this.ended ? 'result' : this.faced ? 'face' : stands ? 'spot' : null, this.at, this.locals[0] ?? null);
     this.news.update(dt);
     this.showNames(dt);
@@ -197,7 +238,7 @@ class Park implements ParkFeature {
   }
 
   public get stage(): ParkFeature['stage'] {
-    return this.playing ? 'game' : this.ended ? 'result' : this.faced ? 'facing' : 'away';
+    return this.playing ? 'game' : this.ended ? 'result' : this.faced ? 'facing' : this.waits || this.crew.isIn ? 'next' : 'away';
   }
 
   public tellStory(story: Story): void {
@@ -216,12 +257,14 @@ class Park implements ParkFeature {
     if (this.at?.key === (who ?? this.challenger)?.court && !this.playing) this.leave();
     for (const local of this.locals) local.dispose();
     this.locals = [];
+    this.places = [];
     this.challenger = who;
-    this.passed = false;
+    this.passed = this.taken = this.waits = false;
     const at = who && this.waitsAt(who.court);
     const put = (person: MadeUp, along: number, loud: boolean) => {
       const { x, z } = this.waitsAt(who!.court, along);
       this.locals.push(new ParkLocal(this.ctx, person, x, z, loud, Boolean(who!.team)));
+      this.places.push(along);
     };
     if (who) put(who.who, WAITS.along, true);
     if (who?.team) {
@@ -232,32 +275,138 @@ class Park implements ParkFeature {
     this.sinceDraw = 9;
   }
 
+  /** Next to the spot, outside the lines. */
+  private asideAt(key: CourtKey, i: number): { x: number; z: number } {
+    const { x, z, mid } = this.byKey.get(key)!;
+    const [dx, dz] = [x - mid.x, z - mid.z];
+    const [along, across] = [dx * mid.cos + dz * mid.sin, dz * mid.cos - dx * mid.sin];
+    // Toward the middle of the court, where there is ground on any of them
+    const to = along + (along > 0 ? -1 : 1) * (ASIDE.along + i * ASIDE.apart);
+    const out = Math.sign(across) * (mid.halfWidth + ASIDE.out);
+    return { x: mid.x + to * mid.cos - out * mid.sin, z: mid.z + to * mid.sin + out * mid.cos };
+  }
+
   private showNames(dt: number): void {
-    const { ctx } = this;
-    const others = this.playing?.challenger?.team ? ctx.player.others() : [];
+    const { ctx, crew } = this;
+    const others = this.playing?.challenger?.team ? ctx.player.others().map((other) => ({ ...other, id: other.name })) : [];
+    others.push(...this.shows.names(crew.along));
     if (others.length) this.names ??= new NameTags(ctx.camera, ctx.renderer);
-    for (const { name, ours, x, y, z } of others) this.names!.place(name, name, ours ? NAMES.ours : NAMES.theirs, x, y, z, false, false, 1);
+    for (const { id, name, ours, x, y, z } of others) this.names!.place(id, name, ours ? NAMES.ours : NAMES.theirs, x, y, z, false, false, 1);
     this.names?.update(dt);
+  }
+
+  // Friends in the same team
+
+  /** Asks friends to play along while the player stands before the final, and shows the others what is going on. */
+  private watchCrew(dt: number): void {
+    const { crew, challenger, playing, ended } = this;
+    const again = ended?.challenger === challenger && ended?.won === false;
+    if (challenger?.team && challenger.king !== undefined && this.hasCompany && (this.faced || again)) {
+      this.offering = PATIENCE.offer;
+      crew.offer(challenger.king, challenger.pays === 0, challenger.court, challenger.who, challenger.team);
+    } else if (!playing && ((this.offering -= dt) < 0 || ended?.won)) crew.withdraw(ended?.won === true);
+    crew.update(dt);
+    const { along } = crew;
+    const shown = this.playing;
+    const own = shown && shown.opponent.id === null && shown.court.sport === 'basketball' && !along ? shown : null;
+    this.shows.update(dt, own && { match: own.id, court: own.court.index, score: own.score, cast: own.crew ? crew.cast : own.cast, together: own.crew !== null }, along);
+    this.standWith(dt, crew.isIn && !this.playing ? crew.invite : null);
+    const watching = this.playing || this.waits ? null : this.shows.watching(along);
+    this.watch.classList.toggle('hidden', !watching);
+    if (watching) setText(this.watch, `${watching.who} ${watching.score[0]} – ${watching.score[1]} ${watching.against}`);
+  }
+
+  /** Everybody made up in a friend's final, on the court until it starts. */
+  private standWith(dt: number, invite: Invite | null): void {
+    const { ctx, hosts } = this;
+    const key = invite ? `${invite.game} ${invite.in.length}` : '';
+    if (key !== hosts.key) {
+      for (const local of hosts.locals) local.dispose();
+      hosts.key = key;
+      hosts.locals = [];
+      if (invite) {
+        const half = invite.people.length / 2;
+        const places = [0, ...WAITS.mates, WAITS.along, ...WAITS.partners];
+        invite.people.forEach((person, seat) => {
+          if (!person || (seat < half && seat <= invite.in.length)) return;
+          const { x, z } = this.waitsAt(invite.court, places[seat]);
+          hosts.locals.push(new ParkLocal(ctx, person, x, z, false, true));
+        });
+      }
+    }
+    for (const local of hosts.locals) local.update(dt, true, false);
+  }
+
+  /** The player says yes to a friend, and is taken there. */
+  private accept(invite: Invite): void {
+    const stay = this.ctx.whyStay();
+    if (stay) return this.ctx.toast(stay, 2.6);
+    this.crew.join(invite);
+    this.goToCourt(invite.court, WAITS.mates[Math.min(invite.in.length, 1)]);
+  }
+
+  /** On foot and onto a court, from wherever they are. */
+  private goToCourt(key: CourtKey, along: number): void {
+    const { ctx } = this;
+    const { stop, mid } = this.byKey.get(key)!;
+    const { x, z, on } = ctx.focus();
+    if (on !== 'foot' || Math.hypot(mid.x - x, mid.z - z) > AROUND) {
+      ctx.jumpTo({ ...stop, heading: Math.atan2(mid.x - stop.x, -(mid.z - stop.z)) });
+      ctx.setOnFoot(true);
+    }
+    const to = this.waitsAt(key, along);
+    ctx.player.placeAt(to.x, ctx.world.getWalkSurfaceY(to.x, to.z), to.z, Math.atan2(mid.x - to.x, -(mid.z - to.z)));
+  }
+
+  /** A friend has started their final, with this player in it. */
+  private playAlong(game: CrewGame): void {
+    const court = this.byKey.get(game.court);
+    if (!court || this.playing || this.ctx.whyStay()) return this.crew.over(true);
+    const { king, fun, people } = game;
+    this.goToCourt(game.court, WAITS.mates[Math.min(game.seat, WAITS.mates.length) - 1]);
+    const [who, ...partners] = people.slice(people.length / 2);
+    const challenger: Challenger = {
+      ...{ court: game.court, place: king.stop.name, name: kingName(king), many: true, who, target: king.target, patient: true, says: king.lost },
+      team: { mates: people.slice(0, people.length / 2).filter((_, seat) => seat !== game.seat), partners },
+      pays: fun ? 0 : king.pays,
+      ...{ played: () => {}, settled: () => {}, skip: () => {} },
+    };
+    const playing = this.begin({ id: game.match, court, opponent: { id: null, name: challenger.name }, stake: 0, warmUp: false, challenger, crew: game, cast: [] });
+    playing.leg = 0;
+    this.ctx.sports.basketball.startMatch(setupOf(game, court.index), null, this.listen(playing, 0));
   }
 
   /** They wait on the court, and speak up as soon as the player has stepped on its spot. */
   private watchChallenger(dt: number, onFoot: boolean, x: number, z: number): void {
-    const { challenger, locals, playing, ended, marks, ctx, near } = this;
+    const { challenger, locals, places, playing, ended, marks, ctx, near, crew } = this;
     const court = challenger && this.byKey.get(challenger.court)!;
-    // Others may be playing there, or waiting to
-    const news = court && challenger.patient ? this.seat.courts.get(court.key) : null;
-    const busy = Boolean(news && (news.game || news.line.some(({ id }) => id !== ctx.room.me)));
+    // Others may be playing there. Then they wait at the side
+    const taken = Boolean(court && challenger.patient && this.seat.taken(court.key));
+    if (taken !== this.taken) {
+      this.taken = taken;
+      this.sinceDraw = 9;
+      locals.forEach((local, i) => {
+        const { x, z } = taken ? this.asideAt(court!.key, i) : this.waitsAt(court!.key, places[i]);
+        local.goTo(x, z);
+      });
+    }
     if (this.onSpot === 0) this.passed = false;
-    for (const local of locals) local.update(dt, !busy && playing?.court !== court, this.faced);
+    // In the final of a friend the same people are somewhere else
+    const away = crew.isIn && challenger?.court === crew.invite?.court;
+    for (const local of locals) local.update(dt, !away && playing?.court !== court, this.faced);
     const before = this.faced;
-    this.faced = Boolean(court && near === court && !ended && !busy && !this.passed && this.onSpot > STEP_ON && !(challenger.patient && ctx.whyStay()));
+    const stands = Boolean(court && near === court && !ended && !this.passed && !crew.isIn && this.onSpot > STEP_ON && !(challenger.patient && ctx.whyStay()));
+    this.faced = stands && !taken;
+    this.waits = stands && taken;
     if (this.faced !== before) {
       if (this.faced) this.stepOn(court!);
-      else if (!playing && !ended && !this.passed) this.leave();
+      else if (!playing && !ended && !this.passed && !this.waits) this.leave();
     }
+    if (this.waits && this.at !== court) this.stepOn(court!);
+    if (stands) this.own = true;
     const [local] = locals;
-    if (!court || !local || busy) return;
-    const comes = onFoot && !this.at && !playing && Math.hypot(court.x - x, court.z - z) < AROUND;
+    if (!court || !local) return;
+    const comes = onFoot && !this.at && !playing && !crew.isIn && Math.hypot(court.x - x, court.z - z) < AROUND;
     marks.point(comes ? ctx.player : null, court);
     const { forward, backward, left, right } = ctx.input.drive;
     // Face to face, once they stand still
@@ -302,8 +451,14 @@ class Park implements ParkFeature {
       if (seat.court) ctx.toast(`You left the line at ${at.place}`, 2.6);
       return this.leave();
     }
-    // The line is for when somebody else is in the room
-    if (this.hasCompany && !ctx.whyStay()) seat.come(at.key);
+    this.getInLine(at);
+  }
+
+  /** The line is for when somebody else is in the room. Those who play with a friend are there with the friend. */
+  private getInLine(court: ParkCourt): void {
+    const { seat, ctx, playing, crew } = this;
+    const own = playing ? playing.challenger !== null : this.own;
+    if (this.hasCompany && !crew.along && (playing || !ctx.whyStay())) seat.come(court.key, own);
     else if (ctx.room.state !== 'lost') seat.go();
   }
 
@@ -323,6 +478,7 @@ class Park implements ParkFeature {
     this.at = null;
     this.ended = null;
     this.declined = true;
+    this.own = false;
     this.outside = 0;
     this.seat.go();
     this.sinceDraw = 9;
@@ -337,21 +493,29 @@ class Park implements ParkFeature {
   // Playing
 
   private playBot(court: ParkCourt, warmUp: boolean): void {
+    // Somebody else was faster
+    if (this.seat.taken(court.key)) return;
     this.start(court, warmUp, null, { name: 'Bot', look: regularAt(court, this.ctx.profile.me.look) });
   }
 
   private playChallenger(who: Challenger): void {
-    this.start(this.byKey.get(who.court)!, false, who, who.who, who.team);
+    // Friends who are in take the places of teammates
+    this.start(this.byKey.get(who.court)!, false, who, who.who, who.team, who.team && !this.crew.along ? this.crew.start() : null);
   }
 
   /** A game against somebody made up. */
-  private start(court: ParkCourt, warmUp: boolean, challenger: Challenger | null, who: MadeUp, team?: MatchSetup['team']): void {
+  private start(court: ParkCourt, warmUp: boolean, challenger: Challenger | null, who: MadeUp, team?: MatchSetup['team'], crew: CrewGame | null = null): void {
     const { sport, index } = court;
-    const playing = this.begin({ id: `bot-${++this.games}`, court, opponent: { id: null, name: challenger?.name ?? who.name }, stake: 0, warmUp, challenger });
+    const { profile } = this.ctx;
+    const everybody: (MadeUp & { id?: string })[] = [{ name: profile.me.name, look: profile.me.look, id: profile.me.id }, ...(team?.mates ?? []), who, ...(team?.partners ?? [])];
+    const cast: CastInfo[] = everybody.map(({ name, look, height, id }, seat) => ({ seat, name, look, height, id }));
+    const id = crew?.match ?? `bot-${++this.games}-${Math.floor(Math.random() * 1e6)}`;
+    const playing = this.begin({ id, court, opponent: { id: null, name: challenger?.name ?? who.name }, stake: 0, warmUp, challenger, crew, cast });
     playing.leg = 0;
     this.tellBotScore(playing);
     const target = challenger?.target ?? PARK_RULES[sport].target;
-    this.ctx.sports[sport].startMatch({ id: playing.id, sport, court: index, side: 0, target, opponent: { ...who, id: null }, team }, null, this.listen(playing, 0));
+    const setup: MatchSetup = crew ? setupOf(crew, index, target) : { id, sport, court: index, side: 0, target, opponent: { ...who, id: null }, team };
+    this.ctx.sports[sport].startMatch(setup, null, this.listen(playing, 0));
   }
 
   /** The stakes are being put up, so a game against somebody is about to start. Or to go on, after the page was loaded again. */
@@ -359,11 +523,11 @@ class Park implements ParkFeature {
     const court = this.byKey.get(this.seat.gameCourt ?? '');
     if (!court) return;
     const other = players[players[0] === this.ctx.room.me ? 1 : 0];
-    this.begin({ id, court, opponent: { id: other, name: this.words.nameOf(other) }, stake, warmUp: false, challenger: null });
+    this.begin({ id, court, opponent: { id: other, name: this.words.nameOf(other) }, stake, warmUp: false, challenger: null, crew: null, cast: [] });
     this.seat.come(court.key);
   }
 
-  private begin(what: Pick<Playing, 'id' | 'court' | 'opponent' | 'stake' | 'warmUp' | 'challenger'>): Playing {
+  private begin(what: Pick<Playing, 'id' | 'court' | 'opponent' | 'stake' | 'warmUp' | 'challenger' | 'crew' | 'cast'>): Playing {
     this.finish();
     const { rank } = climbOf(this.ctx.profile.me);
     const playing: Playing = { ...what, rank, leg: -1, score: [0, 0], away: 0, lost: 0, alone: 0, over: null, end: null, shown: false, asks: false, finishing: false };
@@ -474,6 +638,7 @@ class Park implements ParkFeature {
   private giveUp(playing: Playing): void {
     if (playing.warmUp) return this.finish();
     if (playing.challenger) {
+      if (playing.crew?.seat) this.ctx.toast('You left the game', 2.6);
       // They go on waiting there
       this.finish();
       return this.leave();
@@ -521,12 +686,12 @@ class Park implements ParkFeature {
     if (won) ctx.audio.playWin();
   }
 
-  private sumUp({ id, court, opponent, score, rank, challenger }: Playing, won: boolean | null, money: string, note: string): Ended {
+  private sumUp({ id, court, opponent, score, rank, challenger, crew }: Playing, won: boolean | null, money: string, note: string): Ended {
     const { me } = this.ctx.profile;
     const climb = climbOf(me);
     const title = won === null ? 'No winner' : won ? 'You win' : `${opponent.id === null && !challenger ? 'The bot' : opponent.name} ${challenger?.many ? 'win' : 'wins'}`;
     const { streak } = court.sport === 'tennis' ? me.tennis : me.hoops;
-    return { id, sport: court.sport, opponent: opponent.id, won, title, score, money, streak, climb, promoted: climb.rank > rank, note, challenger };
+    return { id, sport: court.sport, opponent: opponent.id, won, title, score, money, streak, climb, promoted: climb.rank > rank, note, challenger, crew };
   }
 
   private showResult({ id }: Playing, end: Ended): void {
@@ -561,6 +726,7 @@ class Park implements ParkFeature {
     this.playing = null;
     this.outside = 0;
     this.ctx.sports[playing.court.sport].endMatch();
+    if (playing.crew) this.crew.over(playing.over === null);
     if (playing.opponent.id === null) this.seat.playsBot(null);
     this.ctx.blockJump(null);
     this.pot?.remove();
@@ -579,14 +745,14 @@ class Park implements ParkFeature {
     this.news.say(court.sport, text);
   }
 
-  private tellBotScore({ score: [mine, theirs], warmUp }: Playing): void {
-    this.seat.playsBot({ mine, theirs, warmUp });
+  private tellBotScore({ score: [mine, theirs], warmUp, challenger, crew }: Playing): void {
+    if (!crew?.seat) this.seat.playsBot({ mine, theirs, warmUp, ...(challenger && { who: challenger.name }) });
   }
 
   // On screen
 
   private act(action: CardAction): void {
-    const { at, playing, ended, seat } = this;
+    const { at, playing, ended, seat, crew, invite } = this;
     this.sinceDraw = 9;
     if (typeof action === 'object') return seat.bet(action.bet);
     const main = action === 'main';
@@ -597,7 +763,12 @@ class Park implements ParkFeature {
       // Somebody waits for the end of a game against the bot
       if (main) this.finish();
       else playing.finishing = true;
+    } else if (ended?.crew?.seat) {
+      // The one whose game it was says whether there is another one
+      if (!main && crew.invite && crew.isIn) crew.decline(crew.invite);
+      this.leave();
     } else if (ended?.challenger) {
+      if (!ended.won && seat.taken(ended.challenger.court)) return this.leave();
       if (!main) this.turnDown(ended.challenger);
       else if (ended.won) this.putAway();
       else this.playChallenger(ended.challenger);
@@ -611,6 +782,11 @@ class Park implements ParkFeature {
     } else if (this.faced) {
       if (main) this.playChallenger(this.challenger!);
       else this.turnDown(this.challenger!);
+    } else if (this.waits) {
+      if (!main) this.turnDown(this.challenger!);
+    } else if (invite) {
+      if (main && !crew.isIn) this.accept(invite);
+      else if (!main) crew.decline(invite);
     } else if (at && seat.card) seat.ready(!seat.card.ready.includes(this.ctx.room.me));
     else if (at) this.playBot(at, !main);
   }
@@ -620,6 +796,7 @@ class Park implements ParkFeature {
     if (!who.patient) return who.skip();
     if (this.ended) return this.leave();
     this.passed = true;
+    this.own = false;
   }
 
   private draw(): void {
@@ -642,13 +819,20 @@ class Park implements ParkFeature {
   }
 
   private card(): CardView | null {
-    const { at, playing, ended, words, hasCompany, challenger } = this;
+    const { at, playing, ended, words, hasCompany, challenger, crew, ctx } = this;
+    this.invite = null;
     if (playing) return words.inGame(playing);
     if (ended) return words.after(ended);
-    if (this.faced) return words.challenge(challenger!, at!);
+    if (this.faced) return words.challenge(challenger!, at!, crew);
+    if (this.waits) return words.nextUp(challenger!, at!);
     const on = this.onSpot > 0;
     // Alone there is nothing to wait for, so the card is only up on the spot itself
-    return at && (on || hasCompany) ? words.atSpot(at, on, hasCompany) : null;
+    const spot = at && (on || hasCompany) ? words.atSpot(at, on, hasCompany) : null;
+    const free = !this.quiet && !ctx.whyStay() && ctx.profile.me.intro === 'done';
+    const { invite } = crew;
+    if (!invite || !(crew.isIn || (free && !spot))) return spot;
+    this.invite = invite;
+    return words.invited(invite, crew.isIn);
   }
 
   /** What there is to win, under the scoreboard of the sport while the game is on. */

@@ -20,6 +20,8 @@ const QUIET = 3.2;
 /** How long somebody can be gone without anything to see of it, and when they disappear (s). */
 const UNSEEN = 0.6;
 const GONE = 24;
+/** The name of somebody in the player's team. */
+const TEAM = '#7cc4ff';
 /** What is left of a car that stands inside the player's own, or around the camera. */
 const INSIDE = 0.22;
 
@@ -200,8 +202,19 @@ export class FriendView {
       this.wearing = this.looks;
     }
     // Kept while they drive, so that they are there at once when they get out
-    if (pose) this.foot?.update(dt, pose, far, want, stage.ctx.sports.basketball.match?.opponent.id === friend.id);
+    if (pose) this.foot?.update(dt, pose, far, want, this.inGame());
     else this.foot?.hide(dt);
+  }
+
+  /** The player is in a game with them, or against them. */
+  private inGame(): boolean {
+    return this.stage.ctx.sports.basketball.match?.opponent.id === this.friend.id || this.isMate();
+  }
+
+  /** They play with the player right now, in the same team. */
+  private isMate(): boolean {
+    const match = this.stage.ctx.sports.basketball.match;
+    return Boolean(match?.crew && match.team?.mates.some((mate) => mate.id === this.friend.id));
   }
 
   /** Name tag and map. Call when it is known where everyone is. */
@@ -224,7 +237,8 @@ export class FriendView {
       const far = Math.hypot(eye.x - x, eye.z - z);
       this.hidden = far > ALWAYS && far < ARROW_REACH && ctx.world.collider.between(eye.x, eye.y, eye.z, x, y, z);
     }
-    tags.place(friend.id, friend.card.name, color, x, y, z, this.hidden, together, want);
+    // In the same team they have its color, so that nobody takes them for the other side
+    tags.place(friend.id, friend.card.name, this.isMate() ? TEAM : color, x, y, z, this.hidden, together, want);
   }
 
   /** In the same vehicle as the player. */

@@ -75,6 +75,8 @@ export class ParkSeat {
   public courts: ReadonlyMap<CourtKey, CourtNews> = new Map();
   /** The court where this player is in line. */
   public court: CourtKey | null = null;
+  /** They are there for somebody who waits for them, and not for the others in line. */
+  private own = false;
   private bot: BotScore | null = null;
   private slips: Slip[];
   /** The games being played on this page. The others were cut off. */
@@ -162,17 +164,29 @@ export class ParkSeat {
     if (now > this.askAt) void this.askAbout(now);
   }
 
-  /** Gets in line at a court. */
-  public come(court: CourtKey): void {
-    if (this.court === court) return;
+  /** Gets in line at a court. `own`: only to play somebody who waits for them there. */
+  public come(court: CourtKey, own = false): void {
+    if (this.court === court && this.own === own) return;
     this.court = court;
+    this.own = own;
     this.changed = true;
+  }
+
+  /** Whether the court is somebody else's right now, so that the player's own opponent has to wait. */
+  public taken(court: CourtKey): boolean {
+    const news = this.courts.get(court);
+    if (!news) return false;
+    const { me } = this.deps.room;
+    const { game, card, turn, bot, line } = news;
+    if (game || card) return true;
+    return bot && !bot.warmUp ? line[0].id !== me : turn !== null && turn.id !== me;
   }
 
   /** Leaves the line. */
   public go(): void {
     if (!this.court) return;
     this.court = null;
+    this.own = false;
     this.bot = null;
     this.agreed = null;
     this.send({ type: 'gone' });
@@ -233,7 +247,7 @@ export class ParkSeat {
     this.changed = false;
     // The money for the last game is on its way
     const cash = this.slips.reduce((sum, s) => sum + (s.due ?? 0), me.cash);
-    this.send({ type: 'here', court: this.court!, cash, rides: me.rides.count, rank: rankOf(parkPoints(me)), bot: this.bot });
+    this.send({ type: 'here', court: this.court!, cash, rides: me.rides.count, rank: rankOf(parkPoints(me)), bot: this.bot, own: this.own });
   }
 
   /** Asks what is going on, and says what the server may have forgotten. */

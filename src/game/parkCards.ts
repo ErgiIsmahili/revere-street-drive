@@ -12,6 +12,8 @@ export interface InfoView {
   court: string;
   title: string;
   sub: string;
+  /** Something smaller to know about it. */
+  note?: string;
   main?: string;
   second?: string;
   /** Something is about to be lost: the seconds left. */
@@ -137,15 +139,17 @@ function fill(el: HTMLElement, text: string | undefined): void {
 function infoCard(first: InfoView, act: Act): Card<InfoView> {
   const title = h('strong', { class: 'park-title' });
   const sub = h('p', { class: 'park-sub' });
+  const note = h('p', { class: 'park-small park-note' });
   const seconds = h('span', { class: 'park-seconds tabular' });
   const main = mainButton(act);
   const second = button('', () => act('second'));
   const row = h('div', { class: 'park-buttons' }, main.el, second);
   return {
-    el: frame('info', first.sport, head(first.sport, first.court).el, h('div', { class: 'ph-row' }, h('div', { class: 'grow' }, title, sub), seconds), row),
+    el: frame('info', first.sport, head(first.sport, first.court).el, h('div', { class: 'ph-row' }, h('div', { class: 'grow' }, title, sub, note), seconds), row),
     update: (view) => {
       setText(title, view.title);
       fill(sub, view.sub);
+      fill(note, view.note);
       fill(seconds, view.countdown === undefined ? undefined : String(view.countdown));
       setText(main.text, view.main ?? '');
       main.el.classList.toggle('hidden', !view.main);

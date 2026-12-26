@@ -77,11 +77,13 @@ export class FriendOnFoot {
     look: LookChoice,
     color: string,
     /** They are new here, so they build up from the ground. Otherwise they only fade in. */
-    private readonly fresh: boolean
+    private readonly fresh: boolean,
+    /** Somebody made up in a friend's game, who may be taller or wear something else than a player can pick (m). */
+    made?: { height?: number }
   ) {
-    const clean = cleanLook(look);
-    this.height = characterOf(clean).height;
-    this.actor = makeActor(clean);
+    const clean = made ? look : cleanLook(look);
+    this.height = made?.height ?? characterOf(clean).height;
+    this.actor = makeActor(clean, undefined, made?.height);
     this.shadow = new THREE.Mesh(
       shadowShape,
       new THREE.MeshBasicMaterial({

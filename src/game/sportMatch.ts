@@ -37,6 +37,8 @@ export interface MadeUp {
   style?: PlayStyle;
   /** Meters, for those who are not as tall as people who look like them. */
   height?: number;
+  /** A friend, who plays on their own device. Left out for everybody made up. */
+  id?: PlayerId;
 }
 
 /** Who plays with the player, and as many who play with the opponent. */
@@ -58,7 +60,7 @@ export interface MatchSetup {
   target: number;
   /** Points side 0 and side 1 already have, when a game goes on after somebody had to load the page again. */
   score?: readonly [number, number];
-  opponent: MadeUp & {
+  opponent: Omit<MadeUp, 'id'> & {
     /** Null for the bot. */
     id: PlayerId | null;
     /** How the bot plays tennis, see src/data/tennisStyles.ts. Left out, it is somebody else every match. */
@@ -66,6 +68,8 @@ export interface MatchSetup {
   };
   /** Basketball two on two or three on three, against the bot only: who plays with the player, and who with the opponent. */
   team?: Sides;
+  /** Friends are among those who play with the player. */
+  crew?: CrewLink;
 }
 
 /** "1v1", or "3v3" */
@@ -88,6 +92,38 @@ export interface MatchLink {
   behind(): number;
   /** Their body, whose hands hold the ball. */
   opponentActor(): RiggedHumanActor | null;
+}
+
+/** Somebody in a game with friends, as this device sees them. */
+export interface Seen {
+  x: number;
+  z: number;
+  heading: number;
+  jump: number;
+  actor: RiggedHumanActor | null;
+  /** Sent the wrong way a moment ago. */
+  stunned: boolean;
+}
+
+/**
+ * A game in which friends play together against people made up. It is the game of one of them, whose device plays
+ * everybody made up and says what happens. The others only say what they try.
+ *
+ * Everybody has a seat, which is the same on every device: 0 is the player whose game it is, then come those who play
+ * with them, and then the other side, the opponent first.
+ */
+export interface CrewLink {
+  /** It is this player's game. */
+  readonly leads: boolean;
+  /** The player's own seat. */
+  readonly seat: number;
+  /** To everybody else who plays along, or to one of them only. `ago` seconds ago is when it happened. */
+  send(event: MatchEvent, to?: number, ago?: number): void;
+  on(hear: (event: MatchEvent, from: number, age: number) => void): () => void;
+  /** Where somebody is right now, a moment behind where they are. */
+  seen(seat: number): Seen | null;
+  /** Nothing has come for a while from the device that says what happens. */
+  quiet(): boolean;
 }
 
 /** Whatever the engine needs to tell its twin. `type` says which. */

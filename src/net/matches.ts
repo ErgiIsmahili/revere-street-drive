@@ -8,10 +8,12 @@ import type { RoomPart, RoomPartMaker, RoomServices } from './referee';
 /** A court: its sport and its place in the world's list, such as 'basketball-0'. */
 export type CourtKey = string;
 
-/** A game against the bot, as the others in the room see it. */
+/** A game against the bot, or against somebody of the story, as the others in the room see it. */
 export interface BotScore {
   mine: number;
   theirs: number;
+  /** Who it is against, when it is not the bot of the court. */
+  who?: string;
   /** For nothing, and over as soon as somebody else steps up. */
   warmUp: boolean;
 }
@@ -51,10 +53,12 @@ export interface GameNews {
 /** What everyone in the room knows about a court where somebody is. */
 export interface CourtNews {
   court: CourtKey;
-  /** In order. The first two are playing, or play next. */
-  line: { id: PlayerId; rank: number }[];
-  /** The first in line is playing the bot. */
+  /** In order. The first two are playing, or play next. Those with an opponent of their own come after the others. */
+  line: { id: PlayerId; rank: number; own?: true }[];
+  /** The first in line is playing the bot, or an opponent of their own. */
   bot: BotScore | null;
+  /** The court is free for this player and their own opponent. Everybody else waits until they have started, or until then. */
+  turn: { id: PlayerId; until: number } | null;
   card: CardNews | null;
   game: GameNews | null;
 }
@@ -83,8 +87,8 @@ export type ToReferee =
    * the proof, in case the server lost its last few seconds.
    */
   | { type: 'sync'; game: string | null; ended: [match: string, proof: string][] }
-  /** At this court, and in line. Again whenever something in it changes. */
-  | { type: 'here'; court: CourtKey; cash: number; rides: number; rank: number; bot: BotScore | null }
+  /** At this court, and in line. Again whenever something in it changes. `own`: for somebody who waits for them there, and not for the others. */
+  | { type: 'here'; court: CourtKey; cash: number; rides: number; rank: number; bot: BotScore | null; own: boolean }
   | { type: 'gone' }
   | { type: 'bet'; card: string; stake: number }
   | { type: 'ready'; card: string; stake: number; on: boolean }
@@ -130,6 +134,8 @@ const SURELY = GRACE + 5;
 const SECOND_WORD = 5;
 /** Seconds to get ready while others are waiting for the court. */
 const TURN = 45;
+/** Seconds the court is kept for somebody whose own opponent waits there. */
+const OWN_TURN = 25;
 /** No game takes this long (s). */
 const LONGEST = 45 * 60;
 /** A game is held up this often at most, for somebody who loads the page again. */
@@ -152,6 +158,10 @@ interface Waiting {
   cash: number;
   rides: number;
   bot: BotScore | null;
+  /** They play somebody who waits for them there. */
+  own?: boolean;
+  /** They have had their turn at that, so now the others are up. */
+  had?: boolean;
 }
 
 interface Card {
@@ -187,6 +197,7 @@ interface Court {
   line: Waiting[];
   card: Card | null;
   game: Game | null;
+  turn?: CourtNews['turn'];
 }
 
 interface Kept extends GameResult {
@@ -199,11 +210,14 @@ const sportOf = (court: CourtKey): Sport => (court.startsWith('tennis') ? 'tenni
 const whole = (v: unknown, most: number): number => (typeof v === 'number' && v >= 0 ? Math.min(most, Math.floor(v)) : 0);
 const word = (v: unknown): string => (typeof v === 'string' && v.length <= 40 ? v : '');
 const random = (): string => Math.floor(Math.random() * 36 ** 8).toString(36);
+/** The court is theirs: a game against the bot that nobody else ends by stepping up. */
+const plays = ({ bot }: Waiting): boolean => bot !== null && !bot.warmUp;
 
 function botScore(v: unknown): BotScore | null {
   const b = v as Partial<BotScore> | null;
   if (!b || typeof b !== 'object') return null;
-  return { mine: whole(b.mine, MOST_POINTS), theirs: whole(b.theirs, MOST_POINTS), warmUp: b.warmUp === true };
+  const who = word(b.who);
+  return { mine: whole(b.mine, MOST_POINTS), theirs: whole(b.theirs, MOST_POINTS), warmUp: b.warmUp === true, ...(who && { who }) };
 }
 
 /**
@@ -222,7 +236,7 @@ class MatchReferee implements RoomPart {
 
   /** Something here has a deadline. Somebody waiting alone has none. */
   public busy(): boolean {
-    return this.results.some((r) => !r.sure) || Object.values(this.courts).some(({ game, card }) => game !== null || Boolean(card?.until));
+    return this.results.some((r) => !r.sure) || Object.values(this.courts).some(({ game, card, turn }) => game !== null || Boolean(card?.until ?? turn));
   }
 
   public save(): unknown {
@@ -335,7 +349,9 @@ class MatchReferee implements RoomPart {
       mine = { id: from, rank: 0, cash: 0, rides: 0, bot: null };
       (this.courts[key] ??= { line: [], card: null, game: null }).line.push(mine);
     }
-    Object.assign(mine, { rank: whole(msg.rank, 20), cash: whole(msg.cash, 1e9), rides: whole(msg.rides, 1e9), bot: botScore(msg.bot) });
+    const played = plays(mine);
+    Object.assign(mine, { rank: whole(msg.rank, 20), cash: whole(msg.cash, 1e9), rides: whole(msg.rides, 1e9), bot: botScore(msg.bot), own: msg.own === true });
+    if (played && !plays(mine)) this.hadTurn(this.courts[key], from);
     this.arrange(key);
   }
 
@@ -444,7 +460,16 @@ class MatchReferee implements RoomPart {
     }
   }
 
-  /** Puts up a card for the first two in line, or takes it down. `last` is the game they have just played. */
+  /** Somebody has had their turn with their own opponent. Once everybody has, it starts over. */
+  private hadTurn({ line }: Court, id: PlayerId): void {
+    for (const w of line) if (w.id === id) w.had = true;
+    if (line.every((w) => !w.own || w.had)) for (const w of line) w.had = w.id === id;
+  }
+
+  /**
+   * Says who is up: the first two in line, who get a card, or somebody whose own opponent waits there. `last` is the
+   * game that the first two have just played.
+   */
   private arrange(key: CourtKey, last?: Game): void {
     const court = this.courts[key];
     if (!court) return;
@@ -452,8 +477,17 @@ class MatchReferee implements RoomPart {
       delete this.courts[key];
       return;
     }
+    if (!court.game) {
+      const place = (w: Waiting) => (plays(w) ? 0 : w.own ? 2 : 1);
+      court.line.sort((a, b) => place(a) - place(b));
+    }
     const [a, b] = court.line;
-    if (court.game || !b || (a.bot && !a.bot.warmUp)) {
+    const taken = court.game !== null || plays(a);
+    // Two who are about to agree come first
+    const next = taken || court.card ? undefined : court.line.find((w) => w.own && !w.had);
+    if (!next || court.line.length < 2) court.turn = null;
+    else if (court.turn?.id !== next.id) court.turn = { id: next.id, until: this.room.now() + OWN_TURN };
+    if (taken || court.turn || !b || a.own || b.own) {
       court.card = null;
       return;
     }
@@ -571,6 +605,8 @@ class MatchReferee implements RoomPart {
       else if (w.id === result.winner) w.cash += 2 * stake;
     }
     if (winner !== null) {
+      // Those with an opponent of their own have waited for this
+      for (const w of court.line) if (w.own) w.had = false;
       // Winner stays on, loser to the end of the line
       const place = (w: Waiting) => (w.id === result.winner ? -1 : players.includes(w.id) ? 1 : 0);
       court.line.sort((a, b) => place(a) - place(b));
@@ -600,6 +636,11 @@ class MatchReferee implements RoomPart {
     }
     for (const [key, court] of Object.entries(this.courts)) {
       if (court.game) this.checkGame(key, court.game, now);
+      else if (court.turn && now > court.turn.until) {
+        // They let it pass, so the court is free until somebody has played
+        for (const w of court.line) if (w.id === court.turn.id) w.had = true;
+        this.arrange(key);
+      }
       else if (court.card?.ready.length === 2) this.begin(court, court.card);
       else if (court.card?.until && now > court.card.until) {
         // Whoever holds up the others, the newer one first
@@ -660,10 +701,11 @@ class MatchReferee implements RoomPart {
   }
 
   private news(): CourtNews[] {
-    return Object.entries(this.courts).map(([court, { line, card, game }]) => ({
+    return Object.entries(this.courts).map(([court, { line, card, game, turn }]) => ({
       court,
-      line: line.map(({ id, rank }) => ({ id, rank })),
+      line: line.map(({ id, rank, own }) => ({ id, rank, ...(own && { own }) })),
       bot: game ? null : (line[0]?.bot ?? null),
+      turn: turn ?? null,
       card: card && {
         id: card.id,
         stake: card.stake,

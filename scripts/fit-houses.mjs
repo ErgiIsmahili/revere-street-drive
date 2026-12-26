@@ -10,15 +10,19 @@
  * usual ones until the drawn house leaves the street and enough of the sidewalk free. Shops, apartments and larger
  * buildings are drawn from the outline, which is cut back along the curb.
  */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openCity, where } from './draw-houses.mjs';
 
-const FILE = join(dirname(fileURLToPath(import.meta.url)), '../src/data/streetRoom.json');
+const DATA = join(dirname(fileURLToPath(import.meta.url)), '../src/data');
+const FILE = join(DATA, 'streetRoom.json');
 const city = await openCity();
 const { G, buildings, roads, curb, walkAt, around } = city;
 const only = process.argv.find((a) => a.startsWith('--at='))?.slice(5).split(',').map(Number);
+// The file goes by the numbers on the map, where the buildings that have been torn down still count
+const onMap = JSON.parse(readFileSync(join(DATA, 'revere-city.json'), 'utf8')).buildings.flatMap((b, i) => (G.isGone(b) ? [] : [i]));
+if (onMap.length !== buildings.length) throw new Error('The buildings are not those on the map');
 const r2 = (v) => Math.round(v * 100) / 100;
 
 // Start from the map's own shapes, not from an earlier fit
@@ -355,7 +359,7 @@ now.forEach((b, i) => {
 
 const rows = [...fits].sort((p, q) => p[0] - q[0]).map(([i, b]) => {
   const from = world[i];
-  const row = { i, at: middle(from).slice(0, 2) };
+  const row = { i: onMap[i], at: middle(from).slice(0, 2) };
   if (b.was && b.ob) row.ob = b.ob;
   if (b.was && city.kindOf(b) !== 'home') row.p = b.p;
   if (b.room) row.look = b.room;
