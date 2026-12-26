@@ -408,43 +408,14 @@ def follow_story(page: Page, name: str) -> None:
 
 
 def play_celebrations(page: Page, name: str) -> None:
-    """All the celebrations from the row on the screen, and the one after a basket in a game."""
-    page.evaluate("() => { const c = __revereBench.game().world.basketballCourts[0]; __revereBench.enterOnFootAt(c.x, c.z + 3, 0.6); __revereBench.step(1); }")
-    page.wait_for_timeout(3_000)
-    pill = page.locator(".party-pill")
-    check(pill.is_visible(), "there is a button to celebrate on foot")
-    pill.click()
-    page.wait_for_timeout(500)
-    picks = page.locator(".party-pick")
-    check(picks.count() == 11 and picks.first.is_visible(), "with ten of them, and a surprise", str(picks.count()))
-    show(f"{name}-celebrations", picture(page, f"{name}-celebrations"))
-    page.evaluate("() => __revereBench.setDrawing(false)")
-    shots = []
-    size = page.viewport_size or {"width": 1280, "height": 720}
-    middle = (size["width"] / 2, size["height"] / 2)
-    for i, at in enumerate((1.5, 1.4, 1.3, 1.6, 1.3, 1.6, 1.3, 1.3, 1.4, 0.75)):
-        page.evaluate("i => { document.querySelectorAll('.party-pick')[i].click(); }", i)
-        page.evaluate("t => __revereBench.step(t, 1 / 60)", at)
-        page.evaluate("() => __revereBench.setDrawing(true)")
-        frames(page, 1)
-        page.evaluate("() => __revereBench.setDrawing(false)")
-        on = page.evaluate("() => __revereBench.game().player.celebrating")
-        check(on is not None, f"celebration {i + 1} plays", str(on))
-        img = picture(page, f"{name}-celebration-{i}").convert("RGB")
-        k = img.width / size["width"]
-        box = [round(v * k) for v in (middle[0] - 130, middle[1] - 210, middle[0] + 130, middle[1] + 190)]
-        shots.append(img.crop(tuple(box)).resize((260, 400)))
-        page.evaluate("() => __revereBench.step(4)")
-    check(page.evaluate("() => __revereBench.game().player.celebrating") is None, "and they end")
-    sheet = Image.new("RGB", (260 * 5, 400 * 2))
-    for i, img in enumerate(shots):
-        sheet.paste(img, (260 * (i % 5), 400 * (i // 5)))
-    show(f"{name}-celebrations-all", sheet)
-    # And in a game, after a basket
+    """A basket, which is celebrated without a hand on anything, then a look at each of the ten celebrations."""
     said = page.evaluate("""() => {
-      const { sports, player } = __revereBench.game();
+      const { sports, player, world } = __revereBench.game();
+      const c = world.basketballCourts[0];
+      __revereBench.enterOnFootAt(c.x, c.z + 3, 0.6);
+      __revereBench.setDrawing(false);
       sports.basketball.startMatch(
-        { id: "party", sport: "basketball", court: 0, side: 0, target: 11, opponent: { id: null, name: "Sully", look: { person: "ped_m4" }, level: -0.5 } },
+        { id: "party", sport: "basketball", court: 0, side: 0, target: 99, opponent: { id: null, name: "Sully", look: { person: "ped_m4" }, level: -0.5 } },
         null, { score() {}, over() {} });
       until(() => player.game.phase === 'live', 5);
       Object.assign(player, { luckOf: () => 1, getGreenHalfWidth: () => 0.4 });
@@ -453,20 +424,44 @@ def play_celebrations(page: Page, name: str) -> None:
       Object.assign(player.bot, { x: half.x(9, -3), z: half.z(9, -3), stunned: 6 });
       key('Space', true); until(() => player.shotMeter >= 0.735, 2); key('Space', false);
       until(() => player.game.phase === 'basket' || player.game.phase === 'check', 4);
-      __revereBench.step(0.2, 1 / 60);
-      return [player.game.phase, player.game.score[0], player.hud.buttons.special];
+      delete player.luckOf; delete player.getGreenHalfWidth;
+      __revereBench.step(1.4, 1 / 60);
+      return [player.game.phase, player.game.score[0], player.celebrating];
     }""")
-    check(said[0] == "basket" and said[1] > 0 and said[2] == "Celebrate", "after a basket there is a button for it", str(said))
-    still(page, f"{name}-after-basket")
-    page.evaluate("() => { key('KeyQ', true); __revereBench.step(0.1, 1 / 60); key('KeyQ', false); __revereBench.step(1.2, 1 / 60); }")
-    still(page, f"{name}-celebrates-in-game")
-    check(page.evaluate("() => { const { player } = __revereBench.game(); return player.celebrating !== null && player.game.phase === 'basket'; }"), "which the game waits for")
+    still(page, f"{name}-celebrates")
+    check(said[0] == "basket" and said[1] > 0 and said[2] is not None, "a basket is celebrated by itself, and the game waits", str(said))
+    shots = []
+    size = page.viewport_size or {"width": 1280, "height": 720}
+    x, y = size["width"] / 2, size["height"] / 2
+    looks = {"flex": 1.5, "ice": 1.4, "shimmy": 1.3, "sleep": 1.6, "small": 1.3, "crown": 1.6, "shush": 1.3, "brush": 1.3, "baby": 1.4, "flip": 0.75}
+    for i, (which, at) in enumerate(looks.items()):
+        on = page.evaluate("""([which, at]) => {
+          const { player } = __revereBench.game();
+          const { game } = player;
+          until(() => game.phase === 'live', 6);
+          Object.assign(player.parties, { next: () => which });
+          Object.assign(game, { phase: 'air', ball: null, shooter: 0, flightT: 0.01, fate: { inAt: 0, looseAt: 99, outAt: null }, shot: { from: [7, 0, 0], v: [0, 0, 5], kind: 'jumper', points: 1, timing: 'green', hold: 0 } });
+          until(() => player.celebrating, 1);
+          __revereBench.step(at, 1 / 60);
+          return player.celebrating;
+        }""", [which, at])
+        page.evaluate("() => __revereBench.setDrawing(true)")
+        frames(page, 1)
+        page.evaluate("() => __revereBench.setDrawing(false)")
+        check(on == which, f"celebration {i + 1}: {which}", str(on))
+        img = picture(page, f"{name}-celebration-{which}")
+        k = img.width / size["width"]
+        shots.append(img.crop(tuple(round(v * k) for v in (x - 130, y - 210, x + 130, y + 190))).resize((260, 400)))
+    sheet = Image.new("RGB", (260 * 5, 400 * 2))
+    for i, img in enumerate(shots):
+        sheet.paste(img, (260 * (i % 5), 400 * (i // 5)))
+    show(f"{name}-celebrations", sheet)
+    page.evaluate("() => { const { player } = __revereBench.game(); delete player.parties.next; player.endMatch(); }")
     # Jason, and one of his shots
     wild = page.evaluate("""() => {
       const { player } = __revereBench.game();
-      delete player.luckOf; delete player.getGreenHalfWidth; player.endMatch();
       __revereBench.game().sports.basketball.startMatch(
-        { id: "wild", sport: "basketball", court: 0, side: 1, target: 11, opponent: { id: null, name: "Jason", look: { person: "ped_m5" }, style: { wild: 1, celebrates: 'shimmy' } } },
+        { id: "wild", sport: "basketball", court: 0, side: 1, target: 11, opponent: { id: null, name: "Jason", look: { person: "ped_m5" }, style: { wild: 1 } } },
         null, { score() {}, over() {} });
       return until(() => player.bot.flings && player.bot.jump > 0.25, 60) && player.bot.flings;
     }""")

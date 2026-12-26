@@ -1,6 +1,5 @@
 import type { TennisStyleName } from '../data/tennisStyles';
 import type { LookChoice, PlayerId } from '../net/protocol';
-import type { CelebrationId } from './celebrations';
 import type { RiggedHumanActor } from './humanCharacter';
 
 export type Sport = 'basketball' | 'tennis';
@@ -27,8 +26,6 @@ export interface PlayStyle {
   strong?: boolean;
   /** How often they take a shot nobody else would: from way out, falling over backward, off the wrong foot. */
   wild?: number;
-  /** What they do after a basket worth it, and when they win. Left out, anything. */
-  celebrates?: CelebrationId;
 }
 
 /** Somebody the bot plays. */

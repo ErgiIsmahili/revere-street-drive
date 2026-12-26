@@ -1,6 +1,5 @@
 import { cleanName } from '../net/protocol';
 import '../styles/hoops.css';
-import { CELEBRATE } from './celebrations';
 import { h, icon } from './dom';
 import { setText } from './frameSavers';
 import { HeldButtons } from './heldButtons';
@@ -175,12 +174,10 @@ export class HoopsHud {
   }
 
   /** What just happened, and otherwise what to do. */
-  private showLine({ callout, calloutTone, advice, buttons }: HoopsHudState): void {
+  private showLine({ callout, calloutTone, advice }: HoopsHudState): void {
     const { changes, line, touch } = this;
     const hint = callout || !advice ? null : HINTS[advice];
-    // With a keyboard no button lights up for it
-    const cheers = !touch && callout !== '' && buttons.now === 'special' && buttons.special === CELEBRATE;
-    const words = cheers ? `${callout} · Q to celebrate` : callout || (hint ? (!touch && hint.keys) || hint.words : '');
+    const words = callout || (hint ? (!touch && hint.keys) || hint.words : '');
     if (words) setText(line, words);
     changes.set('line', words !== '', (on) => line.classList.toggle('hidden', !on));
     changes.set('hint', hint !== null, (on) => line.classList.toggle('hint', on));

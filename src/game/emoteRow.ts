@@ -57,8 +57,7 @@ export function mountEmotes(ctx: GameContext): { changed(): void; update(dt: num
     if (e.repeat || isShortcut(e) || isTyping(e) || button.classList.contains('hidden') || ctx.input.held) return;
     const digit = /^Digit(\d)$/.exec(e.code)?.[1];
     if (e.code === 'KeyB') toggle();
-    // J opens the row of celebrations, which has the same digits
-    else if ((e.code === 'Escape' || e.code === 'KeyJ') && isOpen()) toggle(false);
+    else if (e.code === 'Escape' && isOpen()) toggle(false);
     else if (digit && isOpen()) say(EMOTES[(Number(digit) + 9) % 10].id);
   });
 

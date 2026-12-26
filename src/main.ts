@@ -51,7 +51,6 @@ import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCra
 import { loadCoastalHdri } from './game/externalModels';
 import { type Feature, type Focus, type GameContext, MapDots } from './game/context';
 import { ProfileStore } from './game/profile';
-import { mountCelebrations } from './game/celebrationRow';
 import { mountFriends } from './game/friends';
 import { Phone } from './game/phone';
 import { Hud } from './game/hud';
@@ -813,7 +812,7 @@ async function bootstrap(): Promise<void> {
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Guard / Box out</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span><span><kbd>X</kbd> Forfeit</span>'
         : onCourt
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span>' + passHint + '<span><kbd>Q</kbd> Cross (<kbd>S</kbd>+<kbd>Q</kbd> Step-Back)</span><span><kbd>E</kbd> Dunk / Jump</span><span><kbd>Shift</kbd> Turbo</span>'
-        : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>Q</kbd> Celebrate</span><span><kbd>J</kbd> Celebrations</span><span><kbd>E</kbd> Car / Board T</span>';
+        : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Car / Board T</span>';
     } else {
       desktopHintsEl.innerHTML =
         '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>N</kbd> GPS</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span><span><kbd>H</kbd> Horn</span>';
@@ -1289,7 +1288,7 @@ async function bootstrap(): Promise<void> {
   const shop = mountShop(ctx);
   const park = mountPark(ctx);
   const tutorial = mountTutorial(ctx, park);
-  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial), mountFriends(ctx), mountCelebrations(ctx)];
+  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial), mountFriends(ctx)];
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
 

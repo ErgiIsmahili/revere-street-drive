@@ -1,5 +1,5 @@
 /**
- * Celebrations (src/game/celebrations.ts) without a browser: whether a body can do them, and when somebody may.
+ * Celebrations (src/game/celebrations.ts) without a browser: whether a body can do them, and when they come.
  *
  *   npm run verify:celebrations
  */
@@ -43,58 +43,21 @@ console.log('What a body does');
   const faces = G.CELEBRATIONS.filter(({ id, lasts }) => (G.partyAt(G.partyPose(id), lasts * 0.75, true, p), Math.abs(Math.abs(p.turn) - Math.PI) > 0.05)).map(({ id }) => id);
   check(faces.length === 0, 'they turn around to the player who watches', faces.join(' '));
   const random = dice(5);
-  let same = 0;
-  const seen = new Set();
-  for (let i = 0, was = null; i < 200; i++) {
-    const id = G.anyOf(random, was);
-    if (id === was) same++;
-    seen.add((was = id));
-  }
-  check(same === 0 && seen.size === 10, 'a surprise is never the same one twice in a row, and can be any of them');
-}
-
-console.log('Walking around');
-{
-  const where = court();
-  const player = playerOn(where);
-  Object.assign(player, { x: 400, z: 400 });
-  const run = (seconds, keys = {}) => {
-    for (let t = 0; t < seconds - 1e-6; t += DT) frame(player, keys, DT);
-  };
-  run(0.2);
-  check(player.celebrate('flex') && (run(0.3), player.celebrating === 'flex'), 'they can do it anywhere');
-  const { sportsPose, posePhase } = player.humanActor.lastPose;
-  check(sportsPose === 'party_flex' && posePhase > 0.2 && posePhase < 0.4, 'the body gets its name and how long it has been on');
-  const pose = { kind: 'foot', x: 1, y: 2, z: 3, heading: 0, speed: 0, jump: 0, kit: false, racket: false, body: player.humanActor.lastPose };
-  const over = G.unpackPose(JSON.parse(JSON.stringify(G.packPose({ pose, how: { ...G.still(), tempo: 1 }, quiet: 1, leaps: 0 }))));
-  check(over?.pose.body.sportsPose === 'party_flex' && Math.abs(over.pose.body.posePhase - posePhase) < 0.01 && over.pose.body.posePower === 1, 'and friends get to see the same');
-  run(3);
-  check(player.celebrating === null, 'it ends by itself');
-  player.celebrate('crown');
-  run(0.8);
-  const { x, z } = player;
-  run(0.6, { forward: true });
-  check(player.celebrating === null && Math.hypot(player.x - x, player.z - z) > 0.5, 'or when they walk off');
-  player.celebrate('flip');
-  run(0.8);
-  run(0.2, { forward: true });
-  check(player.celebrating === 'flip', 'but not halfway through a flip');
-  run(2);
-  run(0.05, { special: true });
-  check(player.celebrating !== null, 'Q does the one they like');
-  player.favoriteParty = () => 'sleep';
-  run(3);
-  run(0.05, { special: true });
-  check(player.celebrating === 'sleep', 'which is the one they have picked');
+  const parties = new G.Rotation();
+  const row = Array.from({ length: 200 }, () => parties.next(random));
+  const rounds = Array.from({ length: 20 }, (_, i) => new Set(row.slice(i * 10, i * 10 + 10)).size);
+  check(rounds.every((size) => size === 10) && row.every((id, i) => id !== row[i - 1]), 'all ten come around before any of them comes again');
+  const orders = new Set(Array.from({ length: 20 }, (_, i) => row.slice(i * 10, i * 10 + 10).join()));
+  check(orders.size === 20, 'in another order every time');
 }
 
 console.log('In a game');
 {
-  const start = (style) => {
+  const start = (style, target = 5) => {
     const player = playerOn(court());
     player.record = () => ({ won: 0, lost: 0 });
     let won = null;
-    player.startMatch({ id: 'm', sport: 'basketball', court: 0, side: 0, target: 5, opponent: { id: null, name: 'Bot', look: { person: 'ped_m4' }, level: 0, style } }, null, { score() {}, over: (w) => (won = w) });
+    player.startMatch({ id: 'm', sport: 'basketball', court: 0, side: 0, target, opponent: { id: null, name: 'Bot', look: { person: 'ped_m4' }, level: 0, style } }, null, { score() {}, over: (w) => (won = w) });
     return { player, over: () => won };
   };
   /** Has one side score, as if a shot had just gone in. */
@@ -110,40 +73,57 @@ console.log('In a game');
     for (let t = 0; t < seconds - 1e-6; t += DT) frame(player, keys, DT);
   };
   Math.random = dice(11);
-  const { player } = start();
-  run(player, 3.4);
-  check(!player.canCelebrate && !player.celebrate('flex'), 'not while they play');
+  const { player } = start(undefined, 99);
+  run(player, 3.4, { special: true });
+  check(player.celebrating === null, 'nobody celebrates while they play');
+  const seen = [];
+  const problems = [];
+  for (let i = 0; i < 10; i++) {
+    basket(player, 0);
+    // With a thumb on the stick all the time
+    run(player, 0.4, { forward: true });
+    const id = player.celebrating;
+    if (id) seen.push(id);
+    const { sportsPose, posePhase, posePower } = player.humanActor.lastPose;
+    if (sportsPose !== G.partyPose(id ?? '') || posePhase > 0.4 || posePower !== 1) problems.push(`${id} is not on the body`);
+    const pose = { kind: 'foot', x: 1, y: 2, z: 3, heading: 0, speed: 0, jump: 0, kit: true, racket: false, body: player.humanActor.lastPose };
+    const over = G.unpackPose(JSON.parse(JSON.stringify(G.packPose({ pose, how: { ...G.still(), tempo: 1 }, quiet: 1, leaps: 0 }))));
+    if (over?.pose.body.sportsPose !== sportsPose || Math.abs(over.pose.body.posePhase - posePhase) > 0.01) problems.push(`${id} does not get to a friend`);
+    run(player, G.celebration(id)?.lasts - 0.6 || 0, { forward: true });
+    if (player.celebrating !== id || player.game.phase !== 'basket') problems.push(`${id} is cut short`);
+    run(player, 2.4);
+    if (player.celebrating !== null || player.game.phase !== 'live') problems.push(`the game does not go on after ${id}, ${player.game.phase}`);
+  }
+  check(new Set(seen).size === 10, 'after every basket of their own there is one, by itself, and ten baskets show all ten', seen.join(' '));
+  check(problems.length === 0, 'each to its end, for friends to see as well, and then the game goes on', [...new Set(problems)].slice(0, 4).join(', '));
   basket(player, 0);
-  run(player, 0.1);
-  const { buttons } = player.hud;
-  check(player.game.phase === 'basket' && buttons.special === G.CELEBRATE && buttons.now === 'special', 'after a basket of their own the button for it lights up', `${player.game.phase} ${buttons.special}`);
-  run(player, 0.05, { special: true, forward: true });
-  run(player, 1.7, { forward: true });
-  check(player.celebrating !== null && player.game.phase === 'basket', 'it goes on for its whole length, even with a thumb on the stick', `${player.celebrating} ${player.game.phase}`);
-  run(player, 2.6);
-  check(player.celebrating === null && player.game.phase === 'live', 'and then the game goes on', player.game.phase);
+  run(player, 0.8);
+  const flips = player.celebrating === 'flip';
+  run(player, 0.05, { shoot: true });
+  run(player, 0.7);
+  check(flips || (player.celebrating === null && player.game.phase === 'check'), 'a button ends it, and the game goes on at once', `${player.celebrating} ${player.game.phase}`);
+  run(player, 3);
   basket(player, 1);
-  run(player, 0.2);
-  check(!player.canCelebrate && !player.celebrate('flex'), 'after a basket of the other one there is nothing to celebrate');
-  run(player, 1.6);
+  run(player, 0.4);
+  check(player.celebrating === null, 'after a basket of the other one there is nothing to celebrate');
+  run(player, 1.4);
   check(player.game.phase !== 'basket', 'and no waiting either', player.game.phase);
 
-  const wild = start({ wild: 1, celebrates: 'shimmy' });
+  const wild = start({ wild: 1 });
   run(wild.player, 3.4);
   wild.player.bot.flings = 'heave';
   basket(wild.player, 1);
   run(wild.player, 0.5);
-  check(wild.player.bot.party?.id === 'shimmy', 'the others have theirs');
+  check(wild.player.bot.party !== null, 'the others do it too');
 
   const last = start();
   run(last.player, 3.4);
   last.player.game.score = last.player.game.agreed = [4, 0];
   basket(last.player, 0, 1);
   run(last.player, 0.2);
-  last.player.celebrate('crown');
-  run(last.player, 2.5);
-  check(last.player.celebrating === 'crown' && last.over() === null, 'the winner gets to finish');
-  run(last.player, 2.5);
+  run(last.player, 1.8);
+  check(last.player.celebrating !== null && last.over() === null, 'the winner gets to finish');
+  run(last.player, 3.2);
   check(last.over() === true && !last.player.match, 'before it is over');
 }
 

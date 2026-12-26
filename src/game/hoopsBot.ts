@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { LookChoice } from '../net/protocol';
-import { anyOf, celebration, partyPose, type CelebrationId } from './celebrations';
+import { Rotation, celebration, partyPose, type CelebrationId } from './celebrations';
 import { DunkRun, SLAMMED } from './dunkRun';
 import { TOP_OF_KEY, type HalfCourt } from './halfCourt';
 import { aimShot, type Timing, type V3 } from './hoopsFlight';
@@ -200,7 +200,7 @@ export class HoopsBot {
   private struts = false;
   private party: { id: CelebrationId; t: number } | null = null;
   private partied = false;
-  private lastParty: CelebrationId | null = null;
+  private readonly parties = new Rotation();
   private dunks = 0;
   /** Decides at the start of a drive whether it ends in a dunk: lower is keener. */
   private dunkRoll = 1;
@@ -899,9 +899,7 @@ export class HoopsBot {
     const { shot } = see.game;
     const worthIt = this.cheers(see) || this.flings !== null || shot?.kind === 'dunk' || (shot?.points === 2 && this.random() < 0.6) || this.random() < 0.2;
     if (!worthIt) return;
-    const id = this.style.celebrates ?? anyOf(this.random, this.lastParty);
-    this.party = { id, t: 0 };
-    this.lastParty = id;
+    this.party = { id: this.parties.next(this.random), t: 0 };
   }
 
   private walk(dt: number, see: BotView): void {

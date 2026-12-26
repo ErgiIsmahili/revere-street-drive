@@ -1,5 +1,5 @@
 /**
- * What players do after a basket, or whenever they feel like it. Each celebration is a function of the seconds since
+ * What players do after a basket of their own, a different one each time. Each celebration is a function of the seconds since
  * it started, so that friends and the bot do exactly the same one: only its name and that time go over the line.
  *
  * Plain math, no three.js. Lengths are for somebody of 1.88 m and in their own frame: right, up, and minus forward.
@@ -82,7 +82,6 @@ function crouch(p: Party, deep: number): void {
 
 interface Celebration {
   id: string;
-  name: string;
   /** Seconds, with the way back to standing. */
   lasts: number;
   pose(t: number, p: Party): void;
@@ -95,7 +94,6 @@ const FLIP_AIR = 0.82;
 const ALL = [
   {
     id: 'flex',
-    name: 'Flex',
     lasts: 2.6,
     pose(t, p) {
       // Down and together first, then both arms up at once
@@ -118,7 +116,6 @@ const ALL = [
   },
   {
     id: 'ice',
-    name: 'Ice cold',
     lasts: 2.7,
     pose(t, p) {
       // One arm out with the palm up, and a finger that taps on its veins
@@ -138,7 +135,6 @@ const ALL = [
   },
   {
     id: 'shimmy',
-    name: 'Shimmy',
     lasts: 2.5,
     pose(t, p) {
       const on = ease(0.2, 0.45, t) * (1 - ease(2.0, 2.25, t));
@@ -157,7 +153,6 @@ const ALL = [
   },
   {
     id: 'sleep',
-    name: 'Good night',
     lasts: 2.8,
     pose(t, p) {
       // Two hands for a pillow, and slowly from side to side
@@ -176,7 +171,6 @@ const ALL = [
   },
   {
     id: 'small',
-    name: 'Too small',
     lasts: 2.5,
     pose(t, p) {
       // This tall, no more
@@ -193,7 +187,6 @@ const ALL = [
   },
   {
     id: 'crown',
-    name: 'Crown',
     lasts: 3,
     pose(t, p) {
       // Held up with both hands for everybody to see, set down on the head, and then: well?
@@ -220,7 +213,6 @@ const ALL = [
   },
   {
     id: 'shush',
-    name: 'Quiet',
     lasts: 2.4,
     pose(t, p) {
       // A finger on the lips, and a slow look around at everybody
@@ -239,7 +231,6 @@ const ALL = [
   },
   {
     id: 'brush',
-    name: 'Brush it off',
     lasts: 2.5,
     pose(t, p) {
       // Twice off the left shoulder, once off the right one
@@ -263,7 +254,6 @@ const ALL = [
   },
   {
     id: 'baby',
-    name: 'Rock the baby',
     lasts: 2.9,
     pose(t, p) {
       const on = ease(0.2, 0.5, t) * (1 - ease(2.5, 2.75, t));
@@ -282,7 +272,6 @@ const ALL = [
   },
   {
     id: 'flip',
-    name: 'Backflip',
     lasts: 2.6,
     pose(t, p) {
       // Arms back and down, up and over with the knees held tight, and a landing that sticks
@@ -319,12 +308,9 @@ const ALL = [
 ] as const satisfies readonly Celebration[];
 
 export type CelebrationId = (typeof ALL)[number]['id'];
-export const CELEBRATIONS: readonly { id: CelebrationId; name: string; lasts: number; pose(t: number, p: Party): void }[] = ALL;
+export const CELEBRATIONS: readonly { id: CelebrationId; lasts: number; pose(t: number, p: Party): void }[] = ALL;
 
 const byId = new Map<string, (typeof CELEBRATIONS)[number]>(CELEBRATIONS.map((c) => [c.id, c]));
-
-/** What the button for a move does right after a basket. */
-export const CELEBRATE = 'Celebrate';
 
 /** For a body, `sportsPose` is this and the name. An older game that does not know it leaves the body standing. */
 const PREFIX = 'party_';
@@ -334,10 +320,20 @@ export const partyPose = (id: CelebrationId): PartyPose => `${PREFIX}${id}`;
 export const isParty = (pose: string | undefined): pose is PartyPose => pose !== undefined && pose.startsWith(PREFIX) && byId.has(pose.slice(PREFIX.length));
 
 export const celebration = (id: string): (typeof CELEBRATIONS)[number] | undefined => byId.get(id);
-/** Any of them, but not the same one twice in a row. */
-export function anyOf(random: () => number, but: CelebrationId | null): CelebrationId {
-  const others = CELEBRATIONS.filter(({ id }) => id !== but);
-  return others[Math.floor(random() * others.length)].id;
+
+/** All of them in some order, then all of them again in another one, and never the same one twice in a row. */
+export class Rotation {
+  private readonly left: CelebrationId[] = [];
+  private last: CelebrationId | null = null;
+
+  public next(random: () => number): CelebrationId {
+    const { left } = this;
+    if (left.length === 0) left.push(...CELEBRATIONS.map(({ id }) => id));
+    const others = left.filter((id) => id !== this.last);
+    this.last = others[Math.floor(random() * others.length)];
+    left.splice(left.indexOf(this.last), 1);
+    return this.last;
+  }
 }
 
 /** Turning around takes this long (s). */
