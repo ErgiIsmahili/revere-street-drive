@@ -90,6 +90,31 @@ check('the story pays more each time, and nobody has to do it twice', () => {
   assert.deepEqual(KINGS.map((k) => k.pays), [1000, 2000, 3000, 4000, 5000, 10000]);
   assert.equal(new Set(KINGS.map(kingName)).size, KINGS.length);
 });
+check('the Supra is quicker than the first car, pays the same, and leaves something to save for', () => {
+  const [supra, camry] = ['supra', 'camry'].map((id) => ({ ...vehicleInfo(id), ...G.CAR_SPECS[id] }));
+  assert.equal(supra.fare, camry.fare);
+  assert.ok(supra.maxSpeed > camry.maxSpeed * 1.1 && supra.accel > camry.accel);
+  for (const v of VEHICLES.filter((v) => v.kind === 'supercar' && !v.from)) assert.ok(G.CAR_SPECS[v.id].maxSpeed > supra.maxSpeed, v.id);
+});
+check('the Garage says how to get what is not for sale', () => {
+  const supra = vehicleInfo('supra');
+  for (const cash of [0, 5_000_000]) {
+    const me = player(cash);
+    for (const paint of [null, RED]) {
+      assert.deepEqual(offerFor(me.me, supra, paint), { do: 'win', from: 'Sock' });
+      assert.equal(pay(me, 'supra', paint), false);
+    }
+    const { button, line, saved } = G.offerWords(me.me, supra, null);
+    assert.equal(button, 'Win it from Sock');
+    assert.match(line, /Not for sale/);
+    assert.ok(saved < 1, 'there is nothing to press');
+    assert.equal(me.me.cash, cash);
+    me.change({ tutorial: 'done', kings: 4 });
+    assert.match(G.offerWords(me.me, supra, null).line, /waiting at Gibson Park/);
+    me.unlock('supra');
+    assert.deepEqual(offerFor(me.me, supra, null), { do: 'drive' });
+  }
+});
 check('everybody starts with a car and a bicycle', () => {
   assert.deepEqual(STARTERS, VEHICLES.filter((v) => v.price === 0 && !v.from).map((v) => v.id));
   assert.equal(STARTERS[0], G.DEFAULT_CAR);

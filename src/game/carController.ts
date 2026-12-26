@@ -119,6 +119,19 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     body: CAR_BODIES.camry,
     pipeX: 0.56,
   },
+  supra: {
+    name: 'Toyota Supra',
+    bodyColor: 0xeef0f1, // Super White
+    underglowColor: 0xf97316,
+    maxSpeed: 69.3, // ~155 mph, what the real one was held to
+    accel: 25,
+    grip: 9.2,
+    turnRate: 2.4,
+    paintRoughness: 0.14,
+    plate: 'SOCK',
+    body: CAR_BODIES.supra,
+    pipeX: -0.46, // just one, on the left
+  },
   cruiser: {
     name: 'Revere PD Cruiser',
     bodyColor: 0x111827, // Glossy Cruiser Black w/ White Doors
@@ -1232,11 +1245,12 @@ export class CarController {
         : 0.42;
     }
     const nightTail = this.nightLevel > 0.3 ? this.nightLevel * 2.4 : 0;
+    const glow = CAR_BODIES[this.modelId].tailGlow ?? 1;
     this.carTailLight.intensity = this.isBicycle()
       ? nightTail * 0.07
       : braking
-      ? 5.8
-      : nightTail;
+      ? 5.8 * glow
+      : nightTail * glow;
 
     // Animated blue-orange Nitro Boost exhaust flames!
     for (const flame of this.exhaustFlames) {

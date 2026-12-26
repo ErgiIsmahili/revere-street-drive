@@ -243,6 +243,7 @@ export const HELLO: Lines = {
   limo: ['A limo. For this. All right.', 'I feel like I should wave at people.', 'My grandmother said this day would come.'],
   van: ['Plenty of room. Nobody tell my uncle.', 'I call the back row. I have thoughts to think.', 'I moved apartments twice in a van like this.'],
   suv: ['Look at us, up here over everybody.', 'We could take the whole Sunday dinner in this.', 'Does the third row have its own zip code?'],
+  'Toyota Supra': ['Wait. Is this Sock’s car?', 'He just gave it to you? What did you do to him?', 'I lost ten bucks to the guy who had this car.'],
   'Police cruiser': ['My neighbors are going to talk about this.', 'I swear I only asked for a ride.'],
 };
 

@@ -21,6 +21,8 @@ export interface Cabin {
   /** Heights of the dashboard's edge and of the bottom of the side windows. */
   dashTop: number;
   sill: number;
+  /** How high the doors may be ahead of the dashboard's edge, where the hood is lower than the windows. */
+  hood?: number;
   /** Half the width between the doors at the windows, from front to back: [z, x]. */
   sides: readonly (readonly [z: number, x: number])[];
   /** Where the rear window ends, if there is one. */
@@ -88,6 +90,18 @@ export const CAR_SEATS: Partial<Record<CarModelId, CarSeats>> = {
       floor: 0.2, front: -0.62, dash: -0.2, rear: 0.86, dashTop: 0.87, sill: 0.9, rearWindow: 1.74, upholstery: 0x7d8187,
       sides: [[-0.6, 0.74], [0, 0.76], [0.6, 0.76], [0.95, 0.72]],
       shelf: [0.84, 1.66, 0.8, 0.89],
+    },
+  },
+  supra: {
+    seats: [[-0.335, 0.36, 0.1], [0.335, 0.36, 0.1]],
+    lean: [23, 23],
+    roof: [[-0.4, 1.0], [-0.2, 1.1], [0, 1.19], [0.1, 1.21], [0.3, 1.232], [0.45, 1.23], [0.7, 1.205], [0.9, 1.165]],
+    wheel: { at: [-0.335, 0.755, -0.295], lean: 21, radius: 0.175 },
+    gas: [-0.25, 0.29, -0.82],
+    cabin: {
+      floor: 0.2, front: -0.92, cowl: -0.8, dash: -0.5, rear: 0.6, dashTop: 0.865, sill: 0.885, hood: 0.8, rearWindow: 1.62, upholstery: 0x7d8187,
+      sides: [[-0.9, 0.62], [-0.5, 0.65], [-0.2, 0.695], [0.3, 0.705], [0.7, 0.7]],
+      shelf: [0.58, 1.68, 0.8, 0.92],
     },
   },
   mclarenp1: {
