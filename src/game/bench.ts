@@ -28,6 +28,8 @@ export interface BenchCameraPose {
   pitch?: number;
   fov?: number;
   relativeY?: boolean;
+  /** Leaves the player's car where it is, to take a picture of it. */
+  keepCar?: boolean;
 }
 
 /** What the checks use of the GPS. */

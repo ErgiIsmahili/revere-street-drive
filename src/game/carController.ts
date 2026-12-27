@@ -4,13 +4,17 @@ import { REVERE_CITY, isOceanCoordinate } from '../data/revereCity';
 import { getHeightNear, getStartHeight, getTerrainPitchRoll } from '../data/elevation';
 import { SpatialColliderGrid } from './cityBuilder';
 import { createRadialGradientTexture } from './textures';
+import { CarDamage } from './carDamage';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { type LoadedGLB, assetManager } from './assetManager';
 import { type Drivetrain, Legs, roadShade, swingStand, turnCranks } from './bicycle';
 import { buildGarageCar, forgetOldGarageCars, garageCarLater, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
 import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
-import { holdInside } from './mapEnd';
+import type { Solid } from './crashVoice';
+import { STEERING_WHEEL } from './carInterior';
+import type { Touch } from './impacts';
+import { holdInside, isBlock } from './mapEnd';
 import { NitroFlames } from './nitro';
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
@@ -246,6 +250,12 @@ function disposeObjectTree(root: THREE.Object3D): void {
   });
 }
 
+/** Parts of a model that move by themselves, and are not dented with the body. */
+function looseParts(root: THREE.Object3D, wheels: readonly THREE.Object3D[]): THREE.Object3D[] {
+  const steering = root.getObjectByName(STEERING_WHEEL);
+  return steering ? [...wheels, steering] : [...wheels];
+}
+
 export interface DriveInputs {
   forward: boolean;
   backward: boolean;
@@ -288,6 +298,11 @@ export class CarController {
   private brakeSmoothed = 0;
   private driftBlend = 0;
   public impactShake = 0;
+  /** What it ran into or slid along during the last update, or null. See crashes.ts. */
+  public touch: Touch | null = null;
+  private readonly touching: Touch = { what: 'brick', into: 0, along: 0, nx: 0, nz: 0 };
+  /** Dents, scratches and broken lamps. */
+  public readonly damage = new CarDamage();
 
   /** 'easy' = momentum + road guide (easyDriving.ts), 'classic' = the original handling below. G switches. */
   public handling: HandlingMode = 'easy';
@@ -347,6 +362,11 @@ export class CarController {
   /** Calls `hear` each time a different model is on screen: a new vehicle, or the real one in place of its stand-in. */
   public onBody(hear: () => void): void {
     this.bodyEars.push(hear);
+  }
+
+  /** What it can do and how big it is. */
+  public get vehicle(): Readonly<CarSpec> {
+    return CAR_SPECS[this.modelId];
   }
 
   private showBody(body: THREE.Object3D): void {
@@ -415,6 +435,7 @@ export class CarController {
     this.initSmokePool();
     this.initSkidPool();
     this.initNavArrow();
+    this.damage.onLamps = () => this.setHeadlightsIntensity(this.nightLevel);
     this.setCarModel(startCar);
   }
 
@@ -538,6 +559,7 @@ export class CarController {
 
   /** Takes the model off, so that its file can be let go of. For the one on show in the Garage: the player's car always has one. */
   public takeOff(): void {
+    this.damage.drop();
     for (const part of [...this.bodyPivot.children, ...this.onRoad.children]) {
       if (part === this.cabin) continue;
       disposeObjectTree(part);
@@ -671,6 +693,7 @@ export class CarController {
       this.glbBrakeMat = car.tail;
       this.glbHeadlightMat = car.head;
       this.siren = car.siren;
+      this.damage.fit(car.root, d, { paint: paintMat, head: car.head, tail: car.tail, lens: car.lens }, looseParts(car.root, car.wheels));
       this.setHeadlightsIntensity(this.nightLevel);
     };
 
@@ -682,6 +705,7 @@ export class CarController {
         group.position.y = 0.16;
         group.userData.shared = true;
         replaceStandIn(group);
+        this.damage.fit(group, d, null, []);
         this.frontWheelPivots = [];
         this.wheelMeshes = [];
       });
@@ -791,6 +815,7 @@ export class CarController {
           this.frontWheelPivots = glbFrontPivots;
           this.wheelMeshes = glbWheels;
         }
+        this.damage.fit(glbRoot, d, { paint: paintMat, head: glbHeadMat, tail: glbBrakeMat }, looseParts(glbRoot, glbWheels));
       };
       const shade = (): Promise<THREE.Texture | null> => assetManager.loadTexture('./models/ferrari_ao.png');
       this.modelReadyPromise = Promise.all([loadGarageCar(id), shade()]).then(([asset, aoTex]) => {
@@ -846,11 +871,15 @@ export class CarController {
 
   public setHeadlightsIntensity(nightLevel: number): void {
     this.nightLevel = nightLevel;
+    let lit = 0;
     for (const beam of this.headlightBeams) {
+      const shines = this.damage.shines('head', beam.position.x);
       (beam.material as THREE.MeshBasicMaterial).opacity = nightLevel * 0.36;
-      beam.visible = nightLevel > 0.05;
+      beam.visible = nightLevel > 0.05 && shines;
+      if (shines) lit++;
     }
-    this.carHeadLight.intensity = nightLevel * 135;
+    // One lamp less is easy to see, but the road never goes dark
+    this.carHeadLight.intensity = nightLevel * 135 * (0.5 + (0.5 * lit) / Math.max(1, this.headlightBeams.length));
     if (this.glbHeadlightMat) {
       this.glbHeadlightMat.emissiveIntensity = 0.7 + nightLevel * 3.4;
     }
@@ -878,6 +907,7 @@ export class CarController {
     this.brakeSmoothed = 0;
     this.driftBlend = 0;
     this.impactShake = 0;
+    this.damage.mend();
     this.inWater = false;
     this.resetEasyDriving();
     this.syncTransform();
@@ -1110,6 +1140,7 @@ export class CarController {
     let nextX = this.x;
     let nextZ = this.z;
     const { length, width } = CAR_BODIES[this.modelId];
+    this.touch = null;
 
     for (let step = 0; step < substeps; step++) {
       const [wasX, wasZ] = [nextX, nextZ];
@@ -1121,6 +1152,7 @@ export class CarController {
         nextX = end.x;
         nextZ = end.z;
         const vn = this.vx * end.nx + this.vz * end.nz;
+        this.feel(isBlock(nextX, nextZ) ? 'brick' : 'rail', end.nx, end.nz, vn);
         if (vn < 0) {
           this.vx -= 1.3 * vn * end.nx;
           this.vz -= 1.3 * vn * end.nz;
@@ -1134,6 +1166,7 @@ export class CarController {
         nextX = col.x;
         nextZ = col.z;
         const vn = this.vx * col.nx + this.vz * col.nz;
+        this.feel(col.what, col.nx, col.nz, vn);
         if (vn < 0) {
           // Clean glancing wall-scrape response: minimal bounce & preserve slide momentum on shallow hits!
           const impactMag = -vn;
@@ -1276,6 +1309,32 @@ export class CarController {
     this.syncTransform();
   }
 
+  /** Notes what it runs into. Of several things in one frame, the one it hits the hardest. */
+  private feel(what: Solid, nx: number, nz: number, vn: number): void {
+    const { touching } = this;
+    if (this.touch && touching.into >= -vn) return;
+    touching.what = what;
+    touching.into = Math.max(0, -vn);
+    touching.along = Math.abs(this.vx * nz - this.vz * nx);
+    touching.nx = nx;
+    touching.nz = nz;
+    this.touch = touching;
+  }
+
+  /** A puff of dust in the color of what it came off. */
+  public puff(x: number, y: number, z: number, size: number, color: number): void {
+    const slot = this.smokePool.find(({ life }) => life <= 0);
+    if (!slot) return;
+    slot.life = 0.58;
+    slot.size = size;
+    slot.mesh.visible = true;
+    slot.mesh.material.color.setHex(color);
+    slot.mesh.position.set(x, y, z);
+    slot.vx = (Math.random() - 0.5) * 2.2;
+    slot.vy = 0.5 + Math.random() * 0.9;
+    slot.vz = (Math.random() - 0.5) * 2.2;
+  }
+
   private updateSmokeAndSkids(
     dt: number,
     fwdX: number,
@@ -1303,6 +1362,7 @@ export class CarController {
         if (!slot) break;
         slot.life = 0.58;
         slot.mesh.visible = true;
+        slot.mesh.material.color.setHex(0xffffff);
         const backDist = isMoto ? 0.72 : 1.65;
         const sx = this.x - fwdX * backDist + rightX * side;
         const sz = this.z - fwdZ * backDist + rightZ * side;
