@@ -30,6 +30,7 @@ import { HoopsHud } from './game/hoopsHud';
 import { TennisEngine, type TennisHudState } from './game/tennisEngine';
 import { TennisHud } from './game/tennisHud';
 import { LivingWorldSystem } from './game/livingWorld';
+import { setWear } from './game/wear';
 import { WeatherMode, WeatherSystem } from './game/weather';
 import { BenchCameraPose, BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CameraTargetOverride, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
@@ -599,6 +600,7 @@ async function bootstrap(): Promise<void> {
     shaders.startOver();
     if (persist) saveQualityPreference(level);
     const q = QUALITY_PRESETS[level];
+    setWear(level !== 'low');
 
     renderer.shadowMap.enabled = q.shadows;
     sunLight.castShadow = q.shadows;

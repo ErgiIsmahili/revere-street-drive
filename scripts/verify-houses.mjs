@@ -33,7 +33,7 @@ buildings.forEach((b, i) => {
   const kind = city.kindOf(b);
   if (kind === 'school') return; // drawn from models of their own
   if (kind === 'own') return void own.push({ b, ...city.measure(b, { bufs: [], cars: [], walls: 0 }) });
-  const drawn = city.draw(b, site);
+  const drawn = city.draw(b, site, 'with');
   rows.push({ b, i, kind, ...city.measure(b, drawn) });
   if (arg('prints')) prints[i] = createHash('md5').update(JSON.stringify(drawn.bufs)).digest('hex').slice(0, 12);
 });

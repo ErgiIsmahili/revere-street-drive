@@ -2052,8 +2052,18 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   keepCrisp(c);
 
-  const paintOnBase = (source: CanvasImageSource) => {
-    ctx.drawImage(source, 0, 0, S, S);
+  const paintOnBase = (source: CanvasImageSource, scan = false) => {
+    if (scan) {
+      // The scan shows about 3 m of road and this about 12: pieces of it side by side, from the part without cracks
+      const [w, h] = [37, 128];
+      for (let i = 0; i * w < S; i++) for (let j = 0; j < S / h; j++) {
+        ctx.save();
+        ctx.translate(i * w + w / 2, j * h);
+        ctx.scale(i % 2 ? -1 : 1, 1);
+        ctx.drawImage(source, 100, 0, 150, 512, -w / 2, 0, w, h);
+        ctx.restore();
+      }
+    } else ctx.drawImage(source, 0, 0, S, S);
     if (style === 'local') {
       ctx.fillStyle = 'rgba(20, 24, 30, 0.28)';
       ctx.fillRect(0, 0, S, S);
@@ -2200,7 +2210,7 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
 
   // Hot-swap scanned Poly Haven asphalt_02 diffuse underneath our Massachusetts lane stripes!
   requestRealAsphaltPhoto((img) => {
-    paintOnBase(img);
+    paintOnBase(img, true);
     map.needsUpdate = true;
   });
 
@@ -2255,7 +2265,7 @@ export function createSidewalkTexture(): {
       const u = x / S;
       const isCurb = x < curbEndPx;
       const fbm = cloudy(u, v);
-      const broom = Math.sin(y * 2.1 + fbm * 3.5) * 3.2; // Fine transverse concrete broom finish
+      const broom = Math.sin(y * 2.1 + fbm * 3.5) * 1.3; // Fine transverse concrete broom finish, too fine to see from a car
       const grit = (rand() - 0.5) * 14;
       const idx = (y * S + x) * 4;
 

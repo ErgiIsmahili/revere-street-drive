@@ -467,7 +467,7 @@ function getMaterialSignature(mat: THREE.Material): string {
   const r = m.roughness !== undefined ? Math.round(m.roughness * 20) : -1;
   const met = m.metalness !== undefined ? Math.round(m.metalness * 20) : -1;
   const op = Math.round(mat.opacity * 20);
-  return `flat:${mat.type}:${col}:${emi}:${emiI}:${r}:${met}:${op}:${mat.transparent ? 1 : 0}:${mat.side}:${mat.depthWrite ? 1 : 0}`;
+  return `flat:${mat.type}:${col}:${emi}:${emiI}:${r}:${met}:${op}:${mat.transparent ? 1 : 0}:${mat.side}:${mat.depthWrite ? 1 : 0}:${mat.customProgramCacheKey()}`;
 }
 
 /**
