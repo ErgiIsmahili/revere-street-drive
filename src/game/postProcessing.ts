@@ -437,7 +437,7 @@ export function getMoodForAtmosphere(time: TimeOfDay, weather: WeatherMode): Pos
 
   if (time === 'golden') {
     return {
-      exposure: isRain ? 1.15 : 1.28,
+      exposure: isRain ? 1.1 : 1.19,
       aoStrength: 0.78,
       aoRadius: 1.65,
       shaftIntensity: isRain ? 0.06 : isMist ? 0.24 : 0.34,

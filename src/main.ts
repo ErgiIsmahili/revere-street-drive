@@ -75,7 +75,7 @@ import { mountTutorial } from './game/tutorial';
 import { mountRoom } from './net/room';
 import { roomServer } from './net/server';
 import type { RoomSky } from './net/sky';
-import { ATMOSPHERES, type AtmospherePreset, madeSky, rainSky, skyAt } from './game/atmosphere';
+import { ATMOSPHERES, type AtmospherePreset, madeSky, mistSky, rainSky, skyAt } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
 import { mountTimeControl } from './game/timeControl';
 import { icon } from './game/dom';
@@ -299,13 +299,13 @@ async function bootstrap(): Promise<void> {
   const wantReflections = () => bloomEnabled || QUALITY_PRESETS[currentQuality].envMap;
 
   const paintReflections = (p: AtmospherePreset, rainAmt: number) => {
-    const seen = rainAmt > 0.5 && p.nightFactor < 0.5 ? { ...p, ...rainSky(daylight()) } : p;
+    const seen = rainAmt === 0 || p.nightFactor > 0.5 ? p : { ...p, ...(rainAmt > 0.5 ? rainSky(daylight()) : mistSky(p, daylight())) };
     envSky.uniforms.topColor.value.setHex(seen.skyTop);
     envSky.uniforms.midColor.value.setHex(seen.skyMid);
     envSky.uniforms.horizonColor.value.setHex(rainAmt > 0.5 && p.nightFactor > 0.5 ? 0x0b1220 : seen.skyHorizon);
     envSky.uniforms.farMid.value.setHex(p.farMid ?? p.skyMid);
     envSky.uniforms.farHorizon.value.setHex(p.farHorizon ?? p.skyHorizon);
-    if (rainAmt > 0.5) {
+    if (rainAmt > 0) {
       envSky.uniforms.farMid.value.copy(envSky.uniforms.midColor.value);
       envSky.uniforms.farHorizon.value.copy(envSky.uniforms.horizonColor.value);
     }
@@ -469,7 +469,7 @@ async function bootstrap(): Promise<void> {
     scene.environment = on ? (photoSky ?? paintedEnv?.texture ?? null) : null;
     fillLight.visible = !on;
     // Even a hint of blur makes three.js prepare the same blurred copies that reflections use
-    scene.backgroundBlurriness = currentWeather === 'mist' ? 0.3 : on ? 0.008 : 0;
+    scene.backgroundBlurriness = on ? 0.008 : 0;
   };
 
   const layFog = () => {
@@ -504,12 +504,10 @@ async function bootstrap(): Promise<void> {
     const isMist = currentWeather === 'mist';
     const rainAmt = getRainAmount();
 
-    const seen = isRain && t !== 'night' ? { ...p, ...rainSky(daylight()) } : p;
+    const seen = t === 'night' || !(isRain || isMist) ? p : { ...p, ...(isRain ? rainSky(daylight()) : mistSky(p, daylight())) };
     skyDome.uniforms.topColor.value.setHex(seen.skyTop);
     skyDome.uniforms.midColor.value.setHex(seen.skyMid);
-    skyDome.uniforms.horizonColor.value.setHex(
-      isRain && t === 'night' ? 0x0a1322 : isMist && t === 'day' ? 0xc2d8ec : seen.skyHorizon
-    );
+    skyDome.uniforms.horizonColor.value.setHex(isRain && t === 'night' ? 0x0a1322 : seen.skyHorizon);
     // In rain and mist the sky is the same all around
     const { midColor, horizonColor, farMid, farHorizon } = skyDome.uniforms;
     if (p.farMid === undefined || p.farHorizon === undefined || isRain || isMist) {
@@ -527,7 +525,7 @@ async function bootstrap(): Promise<void> {
     skyDome.uniforms.uFinish.value = p.finish ? 1 - p.nightFactor : 0;
     skyDome.uniforms.uRainFactor.value = rainAmt;
 
-    const showsPhoto = () => sky.look.useHdriBackground && currentWeather !== 'rain' && !isLightMode();
+    const showsPhoto = () => sky.look.useHdriBackground && currentWeather === 'clear' && !isLightMode();
     if (settled || !showsPhoto()) {
       scene.background = null;
       skyDome.mesh.visible = true;
@@ -548,7 +546,7 @@ async function bootstrap(): Promise<void> {
         turnPhotoSky();
         syncReflections();
         scene.background = photo;
-        scene.backgroundIntensity = isMist ? 1.15 : 1.3;
+        scene.backgroundIntensity = 1.3;
         skyDome.mesh.visible = false;
       });
     }

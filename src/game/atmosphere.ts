@@ -48,19 +48,19 @@ export const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
     fogColor: 0xb9a5a6,
     fogDensity: 0.00056,
     sunColor: 0xffb078,
-    sunIntensity: 3.1,
+    sunIntensity: 3.4,
     sunPos: [-209, 84, 56],
     seenSun: [-477, 38, 128],
     hemiSky: 0x9fabc9,
     hemiGround: 0x393633,
-    hemiIntensity: 1.3, // so that the street does not go black between glowing walls
-    envIntensity: 0.48,
+    hemiIntensity: 1.0, // so that the street does not go black between glowing walls
+    envIntensity: 0.45,
     fillColor: 0xefdce6,
     fillIntensity: 0.4,
     headlightOpacity: 0.3,
     lamps: 0.15,
     nightFactor: 0.0,
-    exposure: 1.38,
+    exposure: 1.28,
     useHdriBackground: false,
     finish: true,
   },
@@ -150,7 +150,7 @@ const late: Look = {
 const setting: Look = {
   ...golden,
   skyTop: 0x22447a, skyMid: 0x9c8c9e, skyHorizon: 0xffb072, farMid: 0x66779f, farHorizon: 0xb9a0b0, cloudColor: 0xf3b69c, fogColor: 0x9c8b92,
-  sunColor: 0xffa066, sunIntensity: 2.1, hemiSky: 0x8f97b8, hemiIntensity: 1.1, fillIntensity: 0.3, exposure: 1.22, lamps: 0.5, headlightOpacity: 0.45,
+  sunColor: 0xffa066, sunIntensity: 2.1, hemiSky: 0x8f97b8, hemiIntensity: 0.9, fillIntensity: 0.3, exposure: 1.2, lamps: 0.5, headlightOpacity: 0.45,
 };
 /** The sun just gone: the sky still glows where it went, and the street lamps are on. */
 const dusk: Look = {
@@ -186,6 +186,12 @@ export function rainSky(daylight: number): Pick<Look, 'skyTop' | 'skyMid' | 'sky
     hemiSky: by(0x6b7c92, 0xa3a9af),
     hemiGround: by(0x393633, 0x6a6a6a),
   };
+}
+
+/** The pale sky behind mist. After dark the mist is only in the air. */
+export function mistSky(p: Look, daylight: number): Pick<Look, 'skyTop' | 'skyMid' | 'skyHorizon' | 'cloudColor'> {
+  const by = (without: number, day: number): number => mixColor(without, day, daylight);
+  return { skyTop: by(p.skyTop, 0x93aabf), skyMid: by(p.skyMid, 0xafc2d1), skyHorizon: by(p.skyHorizon, 0xc6d4de), cloudColor: by(p.cloudColor, 0xdce4ea) };
 }
 
 export interface Sky {
