@@ -45,8 +45,9 @@ Garage and the courts against the bot all go on as usual.
 The free plan has 100,000 requests a day. **A player with a PIN** needs about 30 of them for an hour of playing, which
 `npm run verify:accounts` measures, so players alone would never use it up.
 
-**The weather** is asked for when the game starts, and then at most every 15 minutes: five requests for an hour of playing. The server
-itself asks the weather service at most every 15 minutes, for everybody together. When there is no answer, the sky is clear with a few clouds.
+**The weather** is asked for when the game starts, and then every 15 minutes: five requests for an hour of playing, or a few more while there
+is no answer. The server itself asks the weather service at most every 15 minutes, for everybody together. It only remembers that in memory:
+Cloudflare may run a few copies of it or start it anew, and then each asks for itself. When there is no answer, the sky is clear with a few clouds.
 
 **Friends in a room** need more: what counts is how many messages the phones send to the server. This is measured with
 `npm run verify:rooms`, for an hour of driving together, each on their own, hanging around, and a few games at the courts:
@@ -116,7 +117,8 @@ Good enough for a game, and for nothing else:
 - **To try it here:** `node server/local.mjs --port 8787`, then open the game with `?rooms=ws://127.0.0.1:8787`.
 - **After changing what the server does:** run `npm run build:rooms` and commit `cloudflare/worker.js`. `npm run verify:rooms`
   fails until that is done. Once the change is on `main`, it runs within a minute or two.
-- **The weather** here is the real one when the server is started by hand, and none in tests. `/weather` shows what players get, for
+- **The weather** here is the real one when the server is started by hand, and none in tests. A game opened from `localhost` only asks a
+  server that is given with `?rooms=`. `/weather` shows what players get, for
   instance `{"kind":"snow","amount":0.35,"clouds":1,"lying":0.4,"wind":6,"temperature":-2}`. The weather service likes to know who asks:
   a way to reach the owner can be put into the `User-Agent` in `weather.ts`.
 - **To try the real one:** put [server] into the commit message, and GitHub plays the built game on two phones against it, in

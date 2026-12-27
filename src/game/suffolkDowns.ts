@@ -10,7 +10,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import * as AT from '../data/suffolkDowns';
 import { slabs } from './beachPavilions';
-import { grows } from './groundCover';
+import { grows, snowHold } from './groundCover';
 import { lightAtNight } from './landmarkBuildings';
 import { finishTex, makeCanvas, put, seeded, shade, signTexture, texturedMat, type HeroMats } from './landmarkKit';
 import { edge, face, pane, slab, type EdgeWall, type V2 } from './outlineWalls';
@@ -820,7 +820,7 @@ export function buildSuffolkDowns(parent: THREE.Group, _M: HeroMats, collider: S
     barrier: flat(0xd8d7d2, 0.9),
     concrete: flat(0x9b9a95, 0.92),
   };
-  const water = new THREE.MeshStandardMaterial({ color: 0x24322f, roughness: 0.07, metalness: 0.15 });
+  const water = snowHold(new THREE.MeshStandardMaterial({ color: 0x24322f, roughness: 0.07, metalness: 0.15 }), 0);
   buildAmaya(parent);
   buildPortico(parent, o, collider);
   buildPit(parent, o, water, collider);

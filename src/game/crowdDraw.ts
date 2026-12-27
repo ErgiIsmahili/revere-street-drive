@@ -248,6 +248,7 @@ export class CrowdDraw {
     if (worn === this.worn) return;
     this.worn = worn;
     for (const batch of [...this.batches.flat(), ...this.close.values()]) batch.dispose();
+    for (const { mesh } of this.close.values()) mesh.material.dispose(); // each has its own
     this.close.clear();
     this.lay();
   }
