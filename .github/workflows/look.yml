@@ -4,6 +4,8 @@ name: Quick look
 # Ask for it with [look] in the commit message. checks.yml stays quiet for such a commit. In the message, on lines of their own:
 #   spot: name x z yaw ...      a picture from there (scripts/spot-pictures.py). "query: season=winter" adds to the address
 #   verify: courts houses       runs these checks too, before the pictures
+#   renew: golden film          takes the reference pictures (tests/golden) and the last pictures of the loading film again.
+#                               They come out of the log with scripts/read-pictures.py as well
 on:
   push:
 
@@ -48,3 +50,11 @@ jobs:
       - name: Pictures
         if: always()
         run: python3 scripts/spot-pictures.py
+      - name: Pictures that are kept in the repository
+        if: contains(github.event.head_commit.message, 'renew:') && matrix.part != 1
+        run: |
+          renew=$(printf '%s\n' "$MESSAGE" | sed -n 's/^renew: *//p' | tr -cd 'a-z \n')
+          case "$PART $renew" in
+            2/3*golden*) python3 scripts/golden-check.py --update && python3 scripts/print-files.py tests/golden/*.png ;;
+            3/3*film*) python3 scripts/street-pictures.py && python3 scripts/print-files.py public/loading/*-street*.webp ;;
+          esac
