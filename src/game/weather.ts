@@ -65,6 +65,7 @@ function snowfall(): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> {
   const flakes = new THREE.Points(geometry, material);
   flakes.frustumCulled = false;
   flakes.visible = false;
+  flakes.renderOrder = 5; // in front of bare trees, which are see-through too
   return flakes;
 }
 

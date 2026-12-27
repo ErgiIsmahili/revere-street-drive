@@ -293,6 +293,8 @@ export function buildNaturalGroundDetails(
     metalness: 0.0,
   });
   attachWindSway(lawnMat, windTimeUniform, 0.052, 0.21);
+  // As bright as the ground they stand on
+  lawnMat.color.setRGB(2.4, 2, 2.2);
   snowHold(grows(lawnMat), 0.4);
   const lawnMesh = new THREE.InstancedMesh(lawnGeom, lawnMat, MAX_LAWN);
   lawnMesh.count = 0;
@@ -312,6 +314,7 @@ export function buildNaturalGroundDetails(
     metalness: 0.0,
   });
   attachWindSway(plantMat, windTimeUniform, 0.075, 0.46);
+  plantMat.color.setRGB(1.8, 1.7, 1.8);
   grows(plantMat);
   const plantMesh = new THREE.InstancedMesh(plantGeom, plantMat, MAX_PLANTS);
   plantMesh.count = 0;
@@ -402,11 +405,11 @@ export function buildNaturalGroundDetails(
   parent.add(shellMesh);
 
   const lawnColors = [
-    new THREE.Color(0x78a852),
-    new THREE.Color(0x6b9b49),
-    new THREE.Color(0x5e8e40),
-    new THREE.Color(0x86b45e),
-    new THREE.Color(0x669646),
+    new THREE.Color(0xe6ebbe),
+    new THREE.Color(0xdae5b2),
+    new THREE.Color(0xcfdda8),
+    new THREE.Color(0xf0f0ca),
+    new THREE.Color(0xd6e2b4),
   ];
   const plantColors = [
     new THREE.Color(0xd2f0c4),
@@ -481,7 +484,8 @@ export function buildNaturalGroundDetails(
       if (nearTree(x, z) && !isOceanCoordinate(x, z) && !isInsideAthleticArea(x, z, 1)) {
         const lawn = lawnHeight(gx, gz, x, z);
         const curb = Number.isNaN(lawn) ? roadGrid.minCurbClearance(x, z) : 9;
-        if (curb > 3) y = lawn;
+        if (!Number.isNaN(lawn)) y = lawn;
+        else if (curb > 3) y = isGrassAt?.(x, z) && !collider.touches(x, z, 0.8) ? getTerrainHeight(x, z) : Number.NaN;
         else if (curb > -0.8 && !collider.touches(x, z, 0.8)) y = ctx.walkHeight?.(x, z) ?? Number.NaN;
       }
       litterGround.set(key, y);

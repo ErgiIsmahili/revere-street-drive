@@ -468,10 +468,10 @@ function spruce(far: boolean): THREE.BufferGeometry {
 /** Four colors for each kind: maples, oaks, lindens and locusts, evergreens. Each tree has one of them. */
 const COLORS: Record<Season, number[]> = {
   spring: [
-    0xa3bd5c, 0x94b552, 0xb3c468, 0xa0a55a,
-    0xa9b868, 0x9cb25a, 0xb8bb72, 0x93aa55,
-    0xb4cc6a, 0xa4c45e, 0xbccf78, 0xa9bd62,
-    0x5f7a52, 0x6b8358, 0x57734f, 0x667a58,
+    0x84a843, 0x769d3b, 0x93b04c, 0x8b9a4c,
+    0x8ba24e, 0x7d9a42, 0x9aa659, 0x799445,
+    0x93b552, 0x84ab47, 0x9fba5c, 0x8aa84e,
+    0x54744a, 0x5f7d50, 0x4c6d45, 0x5a7550,
   ],
   summer: [
     0x628c36, 0x578031, 0x6e9640, 0x5c853c,
@@ -499,8 +499,6 @@ const colors = { value: new Float32Array(48) };
 const leafy = { value: 1 };
 /** In fall some of each crown is still green, and some trees have lost much of it: how far that goes. */
 const turning = { value: 0 };
-/** Whether edges come out soft, because the picture is drawn with several dots to a pixel. */
-const soft = { value: 0 };
 
 // ---------------------------------------------------------------- planting
 
@@ -512,12 +510,18 @@ export function buildMappedTrees(
 ): void {
   if (trees.length === 0) return;
   const pictures: Partial<Record<'bare' | 'leaves', THREE.DataTexture>> = {};
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.6 });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, forceSinglePass: true, roughness: 1, metalness: 0, envMapIntensity: 0.6 });
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5, side: THREE.DoubleSide });
   const dress = (now: Season): void => {
     const bare = now === 'winter';
     material.map = depth.map = pictures[bare ? 'bare' : 'leaves'] ??= drawFoliage(bare);
     leafy.value = bare ? 0 : 1;
+    // Leaves have edges, and twigs are see-through
+    if (material.transparent !== bare) {
+      material.transparent = bare;
+      material.alphaToCoverage = !bare;
+      material.needsUpdate = true;
+    }
     turning.value = now === 'fall' ? 1 : 0;
     const c = new THREE.Color();
     COLORS[now].forEach((hex, i) => {
@@ -529,7 +533,7 @@ export function buildMappedTrees(
   onSeason(dress);
 
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uWindTime: wind, uWind: windForce, uColors: colors, uLeafy: leafy, uTurning: turning, uSoft: soft });
+    Object.assign(shader.uniforms, { uWindTime: wind, uWind: windForce, uColors: colors, uLeafy: leafy, uTurning: turning });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform float uWind;\nuniform float uLeafy;\nuniform float uTurning;\nuniform vec3 uColors[16];\nvarying float vThin;')
       .replace(
@@ -569,7 +573,7 @@ export function buildMappedTrees(
         #endif`
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uLeafy;\nuniform float uTurning;\nuniform float uSoft;\nvarying float vThin;')
+      .replace('#include <common>', '#include <common>\nuniform float uLeafy;\nuniform float uTurning;\nvarying float vThin;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
@@ -584,14 +588,11 @@ export function buildMappedTrees(
           diffuseColor.a *= smoothstep(0.06, 0.3 + 0.12 * uLeafy, abs(dot(rvFace, normalize(vViewPosition))));
         }`
       )
-      // Twigs are finer than a pixel: as much of them is drawn as they would cover, in dots where edges are not soft
+      // Twigs are finer than a pixel, so they are drawn as faint as the little they cover
       .replace(
         '#include <alphatest_fragment>',
         `if (vMapUv.y < 0.5 && uLeafy < 0.5) {
-          float rvDot = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          vec2 rvTexel = vMapUv * 1024.0;
-          float rvMip = max(0.0, 0.5 * log2(max(dot(dFdx(rvTexel), dFdx(rvTexel)), dot(dFdy(rvTexel), dFdy(rvTexel)))));
-          if (diffuseColor.a < mix((0.3 + 0.52 * rvDot) / (1.0 + 0.08 * rvMip), 0.05, uSoft)) discard;
+          if (diffuseColor.a < 0.09) discard;
         } else {
           #include <alphatest_fragment>
         }`
@@ -618,11 +619,6 @@ export function buildMappedTrees(
   };
   material.customProgramCacheKey = () => 'revere-mapped-trees-v6';
   snowHold(material, 'rvSnow');
-  let smooth: boolean | undefined;
-  material.onBeforeRender = (renderer: THREE.WebGLRenderer) => {
-    const target = renderer.getRenderTarget();
-    soft.value = (target ? target.samples > 0 : (smooth ??= renderer.getContextAttributes()?.antialias ?? false)) ? 1 : 0;
-  };
 
   const simple = isPhoneMode() || isLightMode();
   type Near = keyof typeof KINDS | 'spruce';

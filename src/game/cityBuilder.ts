@@ -4426,15 +4426,17 @@ function buildResidentialYards(
     inSeason(flowers, ['spring', 'summer', 'fall']);
     // Classic New England summer garden palette: blue/lavender hydrangea, pink rose, warm daylily, crisp white
     const flowerPalette = [0xcbe4ff, 0xffd1e0, 0xffe4b8, 0xf2f7ef, 0xd9ccff, 0xc8f0c8];
+    const flowerMat = new THREE.MeshStandardMaterial({
+      map: flowerBushTex,
+      alphaTest: 0.4,
+      side: THREE.DoubleSide,
+      color: 0xffffff,
+      roughness: 0.80,
+    });
+    attachWindSway(flowerMat, wind, 0.02, 0.9);
     buildChunkedInstancedMesh(
       bushGeom,
-      new THREE.MeshStandardMaterial({
-        map: flowerBushTex,
-        alphaTest: 0.4,
-        side: THREE.DoubleSide,
-        color: 0xffffff,
-        roughness: 0.80,
-      }),
+      flowerMat,
       flowerSpots.map(([x, z, sc], i) => ({
         x,
         y: getTerrainHeight(x, z) - 0.08,
