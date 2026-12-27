@@ -242,6 +242,8 @@ export class EngineVoice {
     const ticking = engine.ticks * (cranking ? 0.3 : 0.13 + 0.08 * revs);
     const [teeth, loud] = engine.whine;
     const whine = loud * (0.25 + revs) * (0.4 + 0.6 * load) + (cranking ? 0.03 : 0);
+    // What takes the edge off the engine takes it off the nitro too
+    const flame = Math.min(1, engine.open * 2.4);
     const whistle = turbo ? turbo.whistle * 0.03 * this.spool ** 2 : 0;
     const whistleAt = (1800 + 8200 * this.spool) / rate;
     const flutter = turbo?.flutter ? mix(30, 17, Math.min(1, this.sighed * 1.6)) : 0;
@@ -321,7 +323,8 @@ export class EngineVoice {
         // A flame out of the back: a dull roar with a hiss on top, and a thump when it lights
         this.jet.run(noise);
         this.deep.run(noise);
-        rest += (this.jet.band * 0.16 + this.jet.high * 0.035 + this.deep.low * 0.5) * this.nitro + (this.deep.low * 2.2 + this.jet.band * 0.4) * this.fwoomp;
+        const roar = this.jet.band * (0.4 + 0.6 * flame);
+        rest += (roar * 0.16 + this.jet.high * 0.035 * flame + this.deep.low * 0.5) * this.nitro + (this.deep.low * 2.2 + roar * 0.4) * this.fwoomp;
       }
 
       const mid = air * 0.5 + rest;
