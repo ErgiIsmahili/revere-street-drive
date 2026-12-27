@@ -51,6 +51,10 @@ function createGrassTuftTexture(kind: 'lawn' | 'dune'): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, S, S);
 
+  // Hardly there, but it keeps the edges of the blades from turning black
+  ctx.fillStyle = kind === 'lawn' ? 'rgba(58, 82, 38, 0.1)' : 'rgba(150, 146, 94, 0.1)';
+  ctx.fillRect(0, 0, S, S);
+
   const rand = seededRand(kind === 'lawn' ? 41923 : 88217);
   const bladeCount = kind === 'lawn' ? 54 : 34;
 
@@ -185,6 +189,9 @@ function createSummerPlantTexture(): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, S, S);
 
+  ctx.fillStyle = 'rgba(46, 78, 34, 0.1)';
+  ctx.fillRect(0, 0, S, S);
+
   const rand = seededRand(59317);
 
   // Broad arching New England summer fern / hosta / clover leaves radiating from base
@@ -232,6 +239,8 @@ function createFallenLeavesTexture(): THREE.CanvasTexture {
   c.width = S;
   c.height = S;
   const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgba(148, 90, 44, 0.1)';
+  ctx.fillRect(0, 0, S, S);
   const rand = seededRand(7013);
   const colors = ['#a8622a', '#c08a35', '#8a4a26', '#b8a040', '#94602f', '#a03c24', '#7a5433'];
   for (let i = 0; i < 74; i++) {

@@ -183,9 +183,11 @@ function drawFoliage(bare: boolean): THREE.DataTexture {
     const a = px[i + 3] / 255;
     if (a < 0.98) for (let k = 0; k < 3; k++) px[i + k] = px[i + k] * a + 158 * (1 - a);
   }
-  const tex = new THREE.DataTexture(px, S, S, THREE.RGBAFormat);
+  // Phones do without the largest copy
+  const copies = shrink(px, S, bare).slice(isPhoneMode() || isLightMode() ? 1 : 0);
+  const tex = new THREE.DataTexture(copies[0].data, copies[0].width, copies[0].height, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.mipmaps = shrink(px, S, bare) as unknown as typeof tex.mipmaps;
+  tex.mipmaps = copies as unknown as typeof tex.mipmaps;
   tex.generateMipmaps = false;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -478,16 +480,16 @@ const COLORS: Record<Season, number[]> = {
     0x4c6f45, 0x587a4c, 0x456940, 0x52704a,
   ],
   fall: [
-    0xa84a2e, 0xc47a36, 0xc49a3e, 0x768a3e,
+    0x984430, 0xb27238, 0xbc963f, 0x73863e,
     0x86573a, 0x96703f, 0x7c7240, 0x6f7d3c,
     0xc7a544, 0xaa9f44, 0xb98d3c, 0x7f9444,
     0x4c6f45, 0x587a4c, 0x456940, 0x52704a,
   ],
   // Twigs, not leaves
   winter: [
-    0x5a4f47, 0x62564c, 0x524944, 0x5e5248,
-    0x584e46, 0x60554b, 0x4f4742, 0x5a5048,
-    0x574d45, 0x635850, 0x5b5149, 0x524841,
+    0x4b4541, 0x534b45, 0x453f3c, 0x4f4742,
+    0x4a4440, 0x524a44, 0x423d3a, 0x4d4641,
+    0x49433f, 0x554d48, 0x4d4742, 0x45403c,
     0x4a6442, 0x566d49, 0x446040, 0x506547,
   ],
 };
@@ -567,7 +569,7 @@ export function buildMappedTrees(
         #endif`
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uLeafy;\nuniform float uSoft;\nvarying float vThin;')
+      .replace('#include <common>', '#include <common>\nuniform float uLeafy;\nuniform float uTurning;\nuniform float uSoft;\nvarying float vThin;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
@@ -589,7 +591,7 @@ export function buildMappedTrees(
           float rvDot = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           vec2 rvTexel = vMapUv * 1024.0;
           float rvMip = max(0.0, 0.5 * log2(max(dot(dFdx(rvTexel), dFdx(rvTexel)), dot(dFdy(rvTexel), dFdy(rvTexel)))));
-          if (diffuseColor.a < mix((0.3 + 0.5 * rvDot) / (1.0 + 0.14 * rvMip), 0.05, uSoft)) discard;
+          if (diffuseColor.a < mix((0.3 + 0.52 * rvDot) / (1.0 + 0.08 * rvMip), 0.05, uSoft)) discard;
         } else {
           #include <alphatest_fragment>
         }`
@@ -610,7 +612,7 @@ export function buildMappedTrees(
           vec3 rvSun = directionalLights[0].direction;
           float rvInto = max(0.0, dot(-geometryViewDir, rvSun));
           float rvThrough = (0.24 + 0.5 * rvInto * rvInto * rvInto) * (0.5 - 0.5 * dot(normal, rvSun)) * rvLeaf;
-          reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * vec3(1.1, 1.15, 0.5) * rvThrough * RECIPROCAL_PI;
+          reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * mix(vec3(1.1, 1.15, 0.5), vec3(0.8, 0.85, 0.6), uTurning) * rvThrough * RECIPROCAL_PI;
         #endif`
       );
   };

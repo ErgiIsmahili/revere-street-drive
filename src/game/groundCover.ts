@@ -77,7 +77,7 @@ export function layGroundCover(): void {
       if (uSnow.x > 0.0) {
         // It lies on whatever faces up. Where little fell, the ground shows through in patches
         vec3 snowAt = cameraPosition - vViewPosition * mat3(viewMatrix);
-        float snowUp = dot(nonPerturbedNormal, viewMatrix[1].xyz);
+        float snowUp = max(dot(nonPerturbedNormal, viewMatrix[1].xyz), dot(normal, viewMatrix[1].xyz));
         float snowPatch = uSnow.z > 0.5 ? snowNoise(snowAt.xz * 0.42) * 0.6 + snowNoise(snowAt.xz * 2.3) * 0.4 : 0.5;
         float snowDeep = uSnow.x * float(SNOW);
         float snowOn = smoothstep(0.42, 0.72, snowUp) * smoothstep(1.0 - 1.25 * snowDeep, 1.3 - 1.25 * snowDeep, snowPatch);

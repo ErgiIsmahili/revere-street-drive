@@ -11,9 +11,9 @@ const BOX_D = 54;
 const HALF_W = BOX_W * 0.5;
 const HALF_D = BOX_D * 0.5;
 
-const FLAKES = 2200;
+const FLAKES = 5200;
 /** Half the width and the height of the air around the camera that is full of flakes (m). */
-const AIR = [24, 16] as const;
+const AIR = [19, 15] as const;
 
 /**
  * Snowflakes around the camera, one draw call. Each falls, drifts and sways by itself in the vertex shader, and comes back at
@@ -43,7 +43,7 @@ function snowfall(): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> {
         vec4 seen = viewMatrix * vec4(at, 1.0);
         float away = -seen.z;
         gl_Position = projectionMatrix * seen;
-        gl_PointSize = clamp(uTall * (0.018 + 0.02 * own) / max(away, 0.1), 1.0, 9.0);
+        gl_PointSize = clamp(uTall * (0.03 + 0.035 * own) / max(away, 0.1), 1.6, 10.0);
         // None right in front of the eyes or inside the car, and none popping up at the edge
         vShown = smoothstep(1.8, 3.5, away) * (1.0 - smoothstep(${(AIR[0] * 0.6).toFixed(1)}, ${AIR[0].toFixed(1)}, length(at.xz - cameraPosition.xz)));
       }

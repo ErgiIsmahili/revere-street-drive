@@ -6,8 +6,9 @@ runs there, for free:
 - **The game itself** is only files: the built game, which anybody can open.
 - **Players with a name and a PIN.** Their money, vehicles, wins and place are kept, and they can go on from any phone or computer.
 - **Rooms.** Friends meet there and drive around together.
+- **The real weather in Revere,** which the server asks the National Weather Service for.
 
-The last two need a small server. [/server](https://revere-street-drive.ergi-ismahili.workers.dev/server) says that it works, and which version it is.
+The last three need a small server. [/server](https://revere-street-drive.ergi-ismahili.workers.dev/server) says that it works, and which version it is.
 
 ## How it is set up
 
@@ -44,6 +45,9 @@ Garage and the courts against the bot all go on as usual.
 The free plan has 100,000 requests a day. **A player with a PIN** needs about 30 of them for an hour of playing, which
 `npm run verify:accounts` measures, so players alone would never use it up.
 
+**The weather** is asked for when the game starts, and then at most every 15 minutes: five requests for an hour of playing. The server
+itself asks the weather service at most every 15 minutes, for everybody together. When there is no answer, the sky is clear with a few clouds.
+
 **Friends in a room** need more: what counts is how many messages the phones send to the server. This is measured with
 `npm run verify:rooms`, for an hour of driving together, each on their own, hanging around, and a few games at the courts:
 
@@ -75,6 +79,8 @@ erase it themselves, under **Me**, **Start over**.
 are on the map, and a random number that shows it is the same player when they come back. There is no chat. When
 somebody leaves, what is known about them goes too, and a day after the last one has left, so does the room.
 
+**The weather service** hears nothing about players, only that a browser game asks for the weather at the airport.
+
 It writes no logs, and answers only the game's own page. A room's code has five letters, so there are over six million of
 them, and nobody finds one by trying.
 
@@ -100,6 +106,7 @@ Good enough for a game, and for nothing else:
 | `../src/game/account.ts` | The game's side of it: when to save, and what happens without a connection or on two devices |
 | `../src/net/hub.ts` | The room itself: who is in it, passing on messages, keeping places for those who lost the connection |
 | `../src/net/parts.ts` | What the room takes part in: the referee of the games, the sky, the quick words |
+| `weather.ts`, `../src/net/weather.ts` | Asks api.weather.gov about Logan airport (KBOS), and puts what it says into a few words and numbers |
 | `worker.ts`, `answers.ts`, `visits.ts`, `frontPage.ts` | Runs all that on Cloudflare: one Durable Object for each room too, with WebSockets that outlast its sleep |
 | `cloudflare/worker.js` | All of the above in one file, made by `npm run build:rooms`. This is what runs |
 | `../wrangler.jsonc` | Cloudflare's settings for it |
@@ -109,6 +116,9 @@ Good enough for a game, and for nothing else:
 - **To try it here:** `node server/local.mjs --port 8787`, then open the game with `?rooms=ws://127.0.0.1:8787`.
 - **After changing what the server does:** run `npm run build:rooms` and commit `cloudflare/worker.js`. `npm run verify:rooms`
   fails until that is done. Once the change is on `main`, it runs within a minute or two.
+- **The weather** here is the real one when the server is started by hand, and none in tests. `/weather` shows what players get, for
+  instance `{"kind":"snow","amount":0.35,"clouds":1,"lying":0.4,"wind":6,"temperature":-2}`. The weather service likes to know who asks:
+  a way to reach the owner can be put into the `User-Agent` in `weather.ts`.
 - **To try the real one:** put [server] into the commit message, and GitHub plays the built game on two phones against it, in
   Chrome and in Safari's engine (`scripts/try-server.py`). With [live] it plays the game that is online.
 - **When old and new versions can no longer play together:** raise `PROTOCOL` in `src/net/protocol.ts`. Players with an old game

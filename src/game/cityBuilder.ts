@@ -3095,7 +3095,7 @@ async function buildRoadsAndSidewalks(
           diffuseColor.rgb *= mix(1.0, 0.74, rvDamp);
           diffuseColor.rgb *= mix(1.0, 0.54, rvPuddle);
           // Plows leave snow along the curb
-          float rvPlow = 1.0 - smoothstep(0.03, 0.095, min(vMapUv.x, 1.0 - vMapUv.x) + (rvGrainMid - 0.5) * 0.05);`
+          float rvPlow = 1.0 - smoothstep(0.03, 0.095, min(vMapUv.x, 1.0 - vMapUv.x) + (rvRoadNoise(rvW * 0.33) - 0.5) * 0.07 + (rvGrainMid - 0.5) * 0.022);`
         )
         .replace(
           '#include <roughnessmap_fragment>',

@@ -91,6 +91,8 @@ jobs:
         run: npm run verify:tennis
       - name: Sky at any hour
         run: npm run verify:sky
+      - name: Seasons and the real weather
+        run: npm run verify:weather
       - name: Build
         run: npm run build
       - name: Every street can be drawn while loading
