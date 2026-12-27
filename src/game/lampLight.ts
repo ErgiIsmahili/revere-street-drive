@@ -33,6 +33,11 @@ const HILLS = 80;
 /** Light on a white sheet of paper right under a lamp. The noon sun would be about 1.3, but at night the eye opens up. */
 const BRIGHT = 1.9;
 const COLOR = [1, 0.8, 0.54];
+/**
+ * From `full` on, a surface gets brighter more slowly, and never brighter than `most`. That is just under where the
+ * screen effects take something for a light of its own: white paint under a lamp used to glow over the whole street.
+ */
+export const SHINE = { full: 0.3, most: 0.8 };
 
 /** Shared by every shader: three.js hands on plain objects as they are, so changing it here changes it everywhere. */
 const strength = { x: 0, y: 0, z: 0 };
@@ -143,7 +148,10 @@ export function layLampLight(lamps: Lamp[], parent: THREE.Object3D): void {
       if (uLampLight.x > 0.0) {
         // Asphalt and leaves glitter under a lamp, which their dull colors alone would not show
         float dull = 1.0 - smoothstep(0.03, 0.26, dot(material.diffuseColor, vec3(0.333)));
-        irradiance += lampLight(cameraPosition + geometryPosition * mat3(viewMatrix), inverseTransformDirection(geometryNormal, viewMatrix)) * (1.0 + 1.3 * dull);
+        vec3 lamp = lampLight(cameraPosition + geometryPosition * mat3(viewMatrix), inverseTransformDirection(geometryNormal, viewMatrix)) * (1.0 + 1.3 * dull);
+        float shine = dot(material.diffuseColor * lamp, vec3(0.2126, 0.7152, 0.0722)) * RECIPROCAL_PI;
+        if (shine > ${n(SHINE.full)}) lamp *= (${n(SHINE.most)} - ${n(SHINE.most - SHINE.full)} * exp((${n(SHINE.full)} - shine) / ${n(SHINE.most - SHINE.full)})) / shine;
+        irradiance += lamp;
       }
     #endif
   `;
