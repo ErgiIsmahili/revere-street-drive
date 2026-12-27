@@ -1161,7 +1161,8 @@ export class PlayerOnFoot implements SportEngine {
 
   private goTo(place: { x: number; z: number; heading: number }, atOnce: boolean): void {
     this.place = place;
-    if (!atOnce) return this.ball.throwOver();
+    this.ball.throwOver(atOnce ? 0 : Math.max(0.05, this.game!.wait - 0.1));
+    if (!atOnce) return;
     this.x = place.x;
     this.z = place.z;
     this.heading = place.heading;
@@ -1185,10 +1186,14 @@ export class PlayerOnFoot implements SportEngine {
         const whose = mine ? 'your ball' : `${team ? team.nameOf(team.holder!) : name}’s ball`;
         return this.say(what ? what + whose : mine ? 'Your ball' : whose, 'plain', 1.3);
       }
-      case 'play':
+      case 'play': {
+        // On a bad line the word of the check may have come too late to run there
+        const { place } = this;
+        if (place && Math.hypot(place.x - this.x, place.z - this.z) > 1.5) this.goTo(place, true);
         this.place = null;
         if (news.why === 'start') audio.playWhistle();
         return;
+      }
       case 'shot':
         this.rivalRises = 0;
         team?.shot(this.trick);
@@ -1571,6 +1576,7 @@ export class PlayerOnFoot implements SportEngine {
       this.rebound.low += hold;
     }
     this.ball.endTrail();
+    this.ball.throwOver(0);
   }
 
   private startSlamDunk(hoop: BasketballHoop, isTurboDrive = false, isPutback = false): void {

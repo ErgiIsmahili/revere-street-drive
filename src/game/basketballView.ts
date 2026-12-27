@@ -101,8 +101,9 @@ export class BasketballView {
   private how = '';
   private readonly last = new THREE.Vector3();
   private readonly offset = new THREE.Vector3();
-  /** Thrown over to somebody: from where, how long that takes, and how much of that is left (s). */
+  /** Thrown over to somebody: from where, how long that takes at most and really, and how much of that is left (s). */
   private readonly thrownFrom = new THREE.Vector3();
+  private throwMost = 0;
   private throwS = 0;
   private throwLeft = 0;
 
@@ -159,7 +160,7 @@ export class BasketballView {
     if (this.throwLeft > 0) {
       const { at, thrownFrom } = this;
       const far = thrownFrom.distanceTo(at);
-      if (this.throwLeft === this.throwS) this.throwLeft = this.throwS = THREE.MathUtils.clamp(far / 11, 0.2, 0.75);
+      if (this.throwLeft === this.throwS) this.throwLeft = this.throwS = Math.min(this.throwMost, THREE.MathUtils.clamp(far / 11, 0.2, 0.75));
       this.throwLeft = Math.max(0, this.throwLeft - dt);
       const u = 1 - this.throwLeft / this.throwS;
       at.lerpVectors(thrownFrom, at, u);
@@ -181,10 +182,11 @@ export class BasketballView {
     this.last.copy(this.at);
   }
 
-  /** From wherever it is now to whoever has it next, in an arc, instead of being there at once. */
-  public throwOver(): void {
+  /** From wherever it is now to whoever has it next, in an arc, and there `within` so many seconds. */
+  public throwOver(within: number): void {
     this.thrownFrom.copy(this.last);
-    this.throwLeft = this.throwS = 1;
+    this.throwMost = within;
+    this.throwLeft = this.throwS = within > 0 ? 1 : 0;
   }
 
   public show(floorY: number, turnX: number, turnZ = 0): void {

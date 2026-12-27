@@ -513,7 +513,7 @@ console.log('Against a friend, with somebody at the controls on both phones');
     'at home': { ...usual, games: 8, delay: 0.05, jitter: 0.03, close: true },
     'on cellular': { ...usual, games: 8, late: 3, close: true },
     'on a very bad line': { ...usual, games: 6, delay: 0.2, jitter: 0.5 },
-    'with phone calls and tunnels': { ...usual, games: 8, pauses: 12 },
+    'with phone calls and tunnels': { ...usual, games: 24, pauses: 12 },
     'new to it, at 25 frames a second': { ...usual, games: 4, frames: 25, kind: NEW },
     'pressing anything': { ...usual, games: 6, kind: ANYTHING },
   };
