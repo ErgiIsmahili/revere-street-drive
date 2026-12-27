@@ -9,6 +9,7 @@ import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation';
 import { houseBarrels, pick, rand, recordFor, rgb, wireCorners, type HouseBuilder, type HouseSite } from './revereHouses';
 import { blockThings } from './houseWear';
+import { hasShopSign } from './shopSigns';
 import { spotHash } from './wear';
 import blocksFile from '../data/blockSpecs.json';
 
@@ -17,7 +18,7 @@ type Kind = 'walkup' | 'garden' | 'row' | 'modern' | 'shops' | 'strip' | 'tank';
 
 /** What a photo shows for one building. Anything left out follows the usual pattern for its kind. */
 interface BlockSpec {
-  at: [number, number];
+  at?: [number, number];
   kind?: Kind;
   floors?: number;
   wall?: string;
@@ -42,6 +43,10 @@ interface BlockSpec {
   balconies?: boolean;
   /** Nothing standing out from the walls: no steps, porch roofs or deep cornice. For walls right beside a street. */
   flat?: boolean;
+  /** Bays with a garage door instead of shop windows, counted from the right. */
+  garage?: number;
+  /** One outline on the map, several buildings in the photo: where each ends across the front (left to right, 0 to 1) and what it looks like. */
+  parts?: [number, BlockSpec][];
 }
 const photoBlocks = (blocksFile as unknown as { blocks: BlockSpec[] }).blocks;
 
@@ -66,6 +71,7 @@ interface Look {
   blank: boolean;
   bays: boolean;
   balconies: boolean;
+  garage: number;
   flat: boolean;
   signed: boolean;
   units: number;
@@ -102,7 +108,7 @@ function facesShops(w: Wall): string | undefined {
 
 const photoFor = (b: BuildingData): BlockSpec | undefined => {
   const { ob } = b.was ?? b;
-  return ob && photoBlocks.find((s) => (s.at[0] - ob[0]) ** 2 + (s.at[1] - ob[1]) ** 2 < 4);
+  return ob && photoBlocks.find((s) => (s.at![0] - ob[0]) ** 2 + (s.at![1] - ob[1]) ** 2 < 4);
 };
 
 /** True for buildings matched to a photo, which skips every guess about what they are. */
@@ -150,7 +156,7 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
   const modern = kind === 'modern' ? pick([['#8d939a', '#55595f'], ['#c9ccce', '#4a4e54'], ['#d8d5cc', '#7b4a40'], ['#a9adb0', '#e4e4e0'], ['#6b7178', '#b9a58c']], R()) : null;
   const wall = photo?.wall ?? modern?.[0] ?? (siding ? pick(['#d9d4c7', '#e6e3da', '#b9bcc0', '#cdbf9f', '#9fa8a4', '#c2b7a4'], R()) : brick);
   const wall2 = photo?.wall2 ?? modern?.[1] ?? (siding ? brick : wall);
-  const signed = !!(b.n || b.br);
+  const signed = !!(b.n || b.br) && !hasShopSign(b);
   const ground = photo?.ground ?? (kind === 'shops' ? (signed ? 4.45 : 3.7) : kind === 'strip' ? Math.max(3.6, Math.min(5, b.h - 0.9)) : kind === 'modern' ? 3.3 : 2.95);
   const floor = 2.95;
   const base = kind === 'walkup' ? 0.75 : kind === 'garden' || kind === 'row' ? 0.5 : 0;
@@ -168,6 +174,7 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
     blank: photo?.blank === true,
     bays: photo?.bays ?? (kind === 'walkup' ? R() < 0.66 : kind === 'shops' && R() < 0.4),
     balconies: photo?.balconies ?? (kind === 'garden' ? R() < 0.45 : kind === 'modern' && R() < 0.6),
+    garage: photo?.garage ?? 0,
     flat: photo?.flat === true,
     signed, units,
   };
@@ -285,7 +292,47 @@ export function blockFloor(b: BuildingData): number {
   return ground.avgY + (ground.maxY - ground.avgY) * 0.45;
 }
 
+/** The strip of an outline between two shares of its width, seen from the front. */
+function sliceOf(b: BuildingData, face: number, from: number, to: number): BuildingData {
+  const [rx, rz] = [Math.cos(face), -Math.sin(face)];
+  const along = b.p.map((p) => p[0] * rx + p[1] * rz);
+  const [lo, wide] = [Math.min(...along), Math.max(...along) - Math.min(...along)];
+  let p = b.p;
+  for (const [cut, side] of [[lo + wide * from, 1], [lo + wide * to, -1]]) {
+    const kept: [number, number][] = [];
+    p.forEach((c, i) => {
+      const n = p[(i + 1) % p.length];
+      const [u, v] = [(c[0] * rx + c[1] * rz - cut) * side, (n[0] * rx + n[1] * rz - cut) * side];
+      if (u >= 0) kept.push(c);
+      if (u * v < 0) kept.push([c[0] + ((n[0] - c[0]) * u) / (u - v), c[1] + ((n[1] - c[1]) * u) / (u - v)]);
+    });
+    p = kept;
+  }
+  const [, , ux, uz] = b.ob!;
+  const span = (x: number, z: number): [number, number] => {
+    const at = p.map((q) => q[0] * x + q[1] * z);
+    return [(Math.max(...at) + Math.min(...at)) / 2, (Math.max(...at) - Math.min(...at)) / 2];
+  };
+  const [[l, hl], [w, hw]] = [span(ux, uz), span(-uz, ux)];
+  return { ...b, p, ob: [l * ux - w * uz, l * uz + w * ux, ux, uz, hl, hw], was: b.was ?? b };
+}
+
 export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSite, seed: number): void {
+  const photo = photoFor(building);
+  if (!photo?.parts) return drawWhole(h, building, site, seed, building);
+  let from = 0;
+  photo.parts.forEach(([to, look], i) => {
+    const part = sliceOf(building, photo.face ?? building.f ?? 0, from, to);
+    drawWhole(h, { ...part, room: { ...building.room, ...look } }, site, seed + i * 977, building);
+    from = to;
+  });
+  // The wires go to the whole building
+  const y = blockFloor(building) + 3.6;
+  wireCorners.set(building, building.p.map(([x, z]) => [x, y, z]));
+}
+
+/** `outline` is the building on the map that this one is part of, or itself. */
+function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, seed: number, outline: BuildingData): void {
   const face = photoFor(building)?.face;
   const b = face === undefined ? building : { ...building, f: face };
   const R = rand(seed);
@@ -301,7 +348,7 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
   h.stucco = k.stucco;
   h.age(b.ob![0], b.ob![1], k.kind === 'modern');
   const body = k.siding ? h.wall : h.brick;
-  wireCorners.set(b, pts.map(([x, z]) => [x, y0 + top - 0.5, z]));
+  wireCorners.set(building, pts.map(([x, z]) => [x, y0 + top - 0.5, z]));
   const floorY = (i: number): number => (i === 0 ? base : base + k.ground + (i - 1) * k.floor);
 
   /** A band standing out from a stretch of wall: sill courses, cornices and signs. */
@@ -422,6 +469,12 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
       // The named business has its own front in the middle
       if (hole && c > hole[0] && a < hole[1]) continue;
       const head = Math.min(2.95, tall - 0.95);
+      if (i >= n - k.garage) {
+        const [gw, gh] = [Math.min(3.4, c - a), Math.min(3, tall - 0.95)];
+        h.hung('f', (a + c) / 2, 0.02, gw + 0.24, gh + 0.12, 'solid', dark, 0.03, 0);
+        h.hung('f', (a + c) / 2, 0.02, gw, gh, 'garage', trim, 0.05, 0);
+        continue;
+      }
       h.panel('solid', [a, 0.02, 0.03], [c, 0.02, 0.03], [c, head, 0.03], [a, head, 0.03], dark);
       const doorAt = (i + (b.c ?? 0)) % 2 ? a + 0.62 : c - 0.62;
       const [g0, g1] = doorAt < x0 + w / 2 ? [a + 1.2, c - 0.06] : [a + 0.06, c - 1.2];
@@ -452,8 +505,8 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
     const [fx, fz] = [Math.sin(b.f ?? 0), Math.cos(b.f ?? 0)];
     let best = -Infinity;
     let hole: [number, number] | null = null;
-    b.p.forEach((p, i) => {
-      const q = b.p[(i + 1) % b.p.length];
+    outline.p.forEach((p, i) => {
+      const q = outline.p[(i + 1) % outline.p.length];
       const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (len < 0.5) return;
       const s = w.nx * -(q[1] - p[1]) + w.nz * (q[0] - p[0]) < 0 ? -1 : 1;
@@ -571,7 +624,15 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
         taken.push(x);
         bay(x, k.ground + 0.2, top, 1, 1.35, 0.8);
       }
-      if (show) {
+      const gallery = front && k.balconies;
+      if (gallery) for (let f = 1; f < k.floors; f++) {
+        // One long balcony per floor, with glass doors behind it
+        const y = floorY(f);
+        h.box(a, y - 0.22, 0, c, y + 0.06, 1, trim, 'k');
+        h.railing([a + 0.05, y + 0.06, 0.95], [c - 0.05, y + 0.06, 0.95], dark, 'iron', 0.95);
+        for (let x = a + 1.6; x < c - 1; x += 3.3) h.hung('f', x, y + 0.1, 1.8, 2.1, 'slider', trim, 0.05, 0);
+      }
+      if (show && !gallery) {
         const n = Math.max(1, Math.round(L / (front ? 2.35 : 3.3)));
         for (let f = 1; f < k.floors; f++) for (let i = 0; i < n; i++) {
           const x = a + ((i + 0.5) * L) / n;
