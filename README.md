@@ -74,6 +74,7 @@ Slower ones run when the commit message asks:
 - `[profile]`: where the time goes while loading and driving, by function (`npm run profile`).
 - `[visual]`: the saved reference pictures in `tests/golden` (`npm run verify:visual`).
 - `[spots]`: pictures of any place, one `spot: name x z yaw` line each, written into the log (`scripts/spot-pictures.py`, read back with `scripts/read-pictures.py`).
+- `[look]`: only builds the game and takes such pictures, in a few minutes and **without the tests**, so never on the last commit before merging (`.github/workflows/look.yml` says what else it can do). It uses three machines at once.
 
 ## Attribution
 - Aerial Imagery & Property Parcels: MassGIS 2023 (Public Domain)

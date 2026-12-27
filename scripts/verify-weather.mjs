@@ -94,6 +94,28 @@ for (const k of ['temperature', 'windSpeed', 'visibility']) nulls.properties[k].
 Object.assign(nulls.properties, { cloudLayers: [null, { amount: 7 }], presentWeather: [null, 3, { weather: null }] });
 same(read(nulls)?.kind, 'clear', 'values that are null');
 
+// As they really came from Logan at Christmas 2026: the hourly ones often have empty lists and only the airport's own message
+const hourly = (hours, metar, { t = 5, far = 16090 } = {}) => {
+  const o = seen(hours, { text: '', sky: [], metar, t, far });
+  return Object.assign(o, { properties: { ...o.properties, icon: null, provider: 'ASOS' } });
+};
+const inShort = (metar, more) => { const w = read(hourly(0.3, metar, more)); return w && [w.kind, w.amount, w.clouds]; };
+same(inShort('KBOS 251154Z 28010KT 230V290 5SM RA BR BKN009 OVC013 12/12 A2950 RMK AO2 SLP989 P0011 60058 70231 T01220117 $'), ['rain', 0.65, 1], 'rain in the airport\'s own words');
+same(inShort('KBOS 261154Z 22012KT 10SM CLR 01/M07 A3021 RMK AO2 SLP230 70014 $'), ['clear', 0, 0], 'a clear sky in its words');
+same(inShort('KBOS 231154Z 13009KT 10SM FEW028 BKN055 BKN250 04/00 A3043 RMK AO2 SLP302'), ['cloudy', 0, 0.75], 'clouds in its words');
+same(inShort('KBOS 272154Z 06005KT 10SM BKN140 BKN250 07/03 A3032 RMK AO2 SLP267 T00720028'), ['clear', 0, 0.4], 'thin clouds high up, which the report a minute later calls clear');
+same(inShort('KBOS 241154Z 11014KT 10SM FEW026 BKN040 OVC050 11/10 A3011 RMK AO2'), ['cloudy', 0, 1], 'a closed sky in its words');
+same(inShort('KBOS 271154Z 02015G25KT 1/2SM -SN FG VV008 M02/M03 A2990 RMK AO2 SNB12', { t: -2 }), ['snow', 0.35, 1], 'light snow in its words');
+same(inShort('KBOS 271154Z 02015KT 1/4SM +SNRA VV004 00/M01 A2990', { t: 0 }), ['snow', 1, 1], 'heavy snow and rain in its words');
+same(inShort('KBOS 271154Z 02025KT 6SM BLSN SCT040 M05/M09 A2990', { t: -5 })?.[0], 'clear', 'blowing snow in its words');
+same(inShort('KBOS 271154Z 18010KT 10SM VCTS SCT040CB 20/15 A2990')?.[0], 'clear', 'a thunderstorm near by in its words');
+same(inShort('KBOS 271154Z 18010KT 2SM TSRA OVC020CB 20/15 A2990')?.[0], 'rain', 'a thunderstorm in its words');
+same(inShort('KBOS 271154Z 00000KT 1/8SM FZFG VV001 M01/M01 A2990', { far: 200 })?.[0], 'mist', 'freezing fog in its words');
+same(inShort(''), null, 'one that says nothing about the sky');
+same(read(hourly(0.1, ''), all(hourly(0.1, ''), seen(0.2, { text: 'Cloudy', sky: ['OVC'] }), seen(1, { sky: ['CLR'] }))).kind, 'cloudy', 'then the one before it counts');
+same(read(hourly(0.1, ''), all(hourly(0.1, ''), seen(4, { sky: ['CLR'] }))), null, 'unless that is too old');
+check(!W.needsMore(seen(0.1, { t: 15 })) && W.needsMore(hourly(0.1, '', { t: 15 })) && W.needsMore(seen(0.1, { t: 2 })), 'when the ones before are asked for');
+
 // ---------------------------------------------------------------- snow on the ground
 const left = (...list) => W.snowLeft(all(...list), NOW);
 const hours = (from, to, what) => Array.from({ length: from - to }, (_, i) => seen(from - i, what));
@@ -105,6 +127,8 @@ check(left(...hours(20, 14, snowing), ...hours(14, 6, { now: [['rain', 'heavy']]
 check(left(...hours(24, 0, { t: -10 })) === 0, 'it lies without having fallen');
 same(left(...hours(12, 4, { t: -2 }), seen(4, { t: -2, metar: 'KBOS 271154Z 31012KT 10SM CLR M02/M09 A3012 RMK AO2 4/004' })), 1, 'four inches measured');
 same(left(...hours(12, 4, snowing), seen(4, { t: -2, metar: 'KBOS 271154Z RMK AO2 4/000' })), 0, 'none measured');
+const everyOther = Array.from({ length: 36 }, (_, i) => (i % 2 ? hourly(3 - i / 12, '', { t: -3 }) : seen(3 - i / 12, snowing)));
+check(left(...everyOther) > 0.6, 'three hours of snow, with every other report empty: hardly any lies');
 for (const odd of [null, {}, { features: 'none' }, all(null, {}, { properties: {} })]) same(W.snowLeft(odd, NOW), 0, 'no list of hours');
 
 // ---------------------------------------------------------------- the server
