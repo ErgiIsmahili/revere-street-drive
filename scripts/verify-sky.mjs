@@ -15,7 +15,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { build } = createRequire(import.meta.url)('esbuild'); // comes with vite
 const tmp = mkdtempSync(join(tmpdir(), 'revere-sky-'));
 await build({
-  stdin: { contents: "export * from './src/game/atmosphere'; export * from './src/game/sunOverRevere';", resolveDir: ROOT, loader: 'ts' },
+  stdin: { contents: "export * from './src/game/atmosphere'; export * from './src/game/sunOverRevere'; export { SHINE } from './src/game/lampLight'; export { getMoodForAtmosphere } from './src/game/postProcessing';", resolveDir: ROOT, loader: 'ts' },
   bundle: true, format: 'esm', platform: 'node', outfile: join(tmp, 'sky.mjs'), logLevel: 'error',
 });
 const S = await import(pathToFileURL(join(tmp, 'sky.mjs')).href);
@@ -39,6 +39,14 @@ for (const [day, rise, set] of PUBLISHED) {
   off = Math.max(off, Math.abs(t.rise * 60 - rise), Math.abs(t.set * 60 - set));
 }
 check(off <= 4, `sunrise or sunset is ${off.toFixed(1)} minutes off`);
+
+// ---- white paint under a street lamp is bright, but does not glow like a lamp itself. The moon adds a little to it
+for (const time of ['night', 'golden']) {
+  for (const weather of ['clear', 'mist', 'rain']) {
+    const { bloomThreshold } = S.getMoodForAtmosphere(time, weather);
+    check(S.SHINE.most > 0.6 && S.SHINE.most + 0.08 < bloomThreshold, `${time}, ${weather}: what lamps light glows from ${bloomThreshold} on, and it gets as bright as ${S.SHINE.most}`);
+  }
+}
 
 // ---- every minute of a winter, spring and summer day
 const COLORS = ['skyTop', 'skyMid', 'skyHorizon', 'cloudColor', 'fogColor', 'hemiSky', 'hemiGround'];
