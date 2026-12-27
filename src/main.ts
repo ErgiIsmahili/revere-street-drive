@@ -1,6 +1,8 @@
 import './style.css';
 import * as THREE from 'three';
+import { FINISHED, layFinish } from './game/finish';
 import { Ps5PostPipeline, getMoodForAtmosphere, mixMoods } from './game/postProcessing';
+import { layShadowFade, SunShadow } from './game/sunShadow';
 import {
   REVERE_LANDMARKS,
   getCoastXAtZ,
@@ -73,7 +75,7 @@ import { mountTutorial } from './game/tutorial';
 import { mountRoom } from './net/room';
 import { roomServer } from './net/server';
 import type { RoomSky } from './net/sky';
-import { ATMOSPHERES, type AtmospherePreset, madeSky, skyAt } from './game/atmosphere';
+import { ATMOSPHERES, type AtmospherePreset, madeSky, rainSky, skyAt } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
 import { mountTimeControl } from './game/timeControl';
 import { icon } from './game/dom';
@@ -189,8 +191,9 @@ async function bootstrap(): Promise<void> {
   renderer.setSize(initView.w, initView.h, false);
   renderer.shadowMap.enabled = initPreset.shadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  layFinish();
+  layShadowFade();
+  renderer.toneMapping = FINISHED;
   // Asking for a shader's error report makes the game wait for the graphics chip, so only tests do
   renderer.debug.checkShaderErrors = bench.looksForErrors || import.meta.env.DEV;
 
@@ -211,6 +214,8 @@ async function bootstrap(): Promise<void> {
   /** The hour the player set on the clock, or null for one of the three looks made by hand. */
   let setHour: number | null = null;
   let sky = madeSky(timeOfDay);
+  /** 0 from sunset to sunrise, 1 once the sun is well up. */
+  const daylight = () => (sky.time === sky.from && sky.mix === 0 ? Number(sky.time === 'day') : sky.to === 'day' ? sky.mix : 0);
 
   let postEnabled = initPreset.bloom || initPreset.ssao || initPreset.smaa;
   const _sunDirScratch = new THREE.Vector3(0.5, 0.5, 0.3).normalize();
@@ -284,7 +289,7 @@ async function bootstrap(): Promise<void> {
   let pmrem: THREE.PMREMGenerator | null = null;
   const envScene = new THREE.Scene();
   const envSky = createSkyDome();
-  envSky.mesh.scale.setScalar(0.05);
+  envSky.mesh.scale.setScalar(0.03); // three.js sees no farther than 100 m here, and what is beyond is black in every mirror
   envScene.add(envSky.mesh);
   /** The painted sky's reflections. Unlike the photo skies, three.js cannot make these by itself. */
   let paintedEnv: THREE.WebGLRenderTarget | null = null;
@@ -294,18 +299,17 @@ async function bootstrap(): Promise<void> {
   const wantReflections = () => bloomEnabled || QUALITY_PRESETS[currentQuality].envMap;
 
   const paintReflections = (p: AtmospherePreset, rainAmt: number) => {
-    envSky.uniforms.topColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x2c3747 : p.skyTop);
-    envSky.uniforms.midColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x455264 : p.skyMid);
-    envSky.uniforms.horizonColor.value.setHex(
-      rainAmt > 0.5 ? (p.nightFactor > 0.5 ? 0x0b1220 : 0x708094) : p.skyHorizon
-    );
+    const seen = rainAmt > 0.5 && p.nightFactor < 0.5 ? { ...p, ...rainSky(daylight()) } : p;
+    envSky.uniforms.topColor.value.setHex(seen.skyTop);
+    envSky.uniforms.midColor.value.setHex(seen.skyMid);
+    envSky.uniforms.horizonColor.value.setHex(rainAmt > 0.5 && p.nightFactor > 0.5 ? 0x0b1220 : seen.skyHorizon);
     envSky.uniforms.farMid.value.setHex(p.farMid ?? p.skyMid);
     envSky.uniforms.farHorizon.value.setHex(p.farHorizon ?? p.skyHorizon);
     if (rainAmt > 0.5) {
       envSky.uniforms.farMid.value.copy(envSky.uniforms.midColor.value);
       envSky.uniforms.farHorizon.value.copy(envSky.uniforms.horizonColor.value);
     }
-    envSky.uniforms.cloudColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x6f7c8c : p.cloudColor);
+    envSky.uniforms.cloudColor.value.setHex(seen.cloudColor);
     envSky.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     envSky.uniforms.sunColor.value.setHex(p.sunColor);
     envSky.uniforms.uNightFactor.value = p.nightFactor;
@@ -318,24 +322,12 @@ async function bootstrap(): Promise<void> {
   const skyDome = createSkyDome();
   scene.add(skyDome.mesh);
 
-  const hemiLight = new THREE.HemisphereLight(0x94c2ed, 0x2a333c, 0.42);
-  scene.add(hemiLight);
-
-  const sunLight = new THREE.DirectionalLight(0xfff2da, 4.15);
-  sunLight.castShadow = initPreset.shadows;
-  sunLight.shadow.mapSize.set(initPreset.shadowMapSize, initPreset.shadowMapSize);
-  sunLight.shadow.camera.near = 12;
-  sunLight.shadow.camera.far = 760;
-  const d = initPreset.shadowFrustum;
-  sunLight.shadow.camera.left = -d;
-  sunLight.shadow.camera.right = d;
-  sunLight.shadow.camera.top = d;
-  sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.00028;
-  sunLight.shadow.normalBias = 0.026;
-  sunLight.shadow.radius = 2.2;
-  scene.add(sunLight);
-  scene.add(sunLight.target);
+  // How bright each of them is comes from applyAtmosphere
+  const hemiLight = new THREE.HemisphereLight();
+  const fillLight = new THREE.AmbientLight();
+  const sunLight = new THREE.DirectionalLight();
+  const sunShadow = new SunShadow(sunLight, initPreset);
+  scene.add(hemiLight, fillLight, sunLight, sunLight.target);
 
   const compactTextures = isTouchDevice || currentQuality === 'low';
   const holdFilm = (on: boolean) => loading?.hold(on);
@@ -475,9 +467,22 @@ async function bootstrap(): Promise<void> {
     const on = wantReflections();
     if (on && !photoSky && !paintedEnv) paintReflections(sky.look, getRainAmount());
     scene.environment = on ? (photoSky ?? paintedEnv?.texture ?? null) : null;
+    fillLight.visible = !on;
     // Even a hint of blur makes three.js prepare the same blurred copies that reflections use
-    scene.backgroundBlurriness = currentWeather === 'mist' ? 0.05 : on ? 0.008 : 0;
+    scene.backgroundBlurriness = currentWeather === 'mist' ? 0.3 : on ? 0.008 : 0;
   };
+
+  const layFog = () => {
+    const color =
+      currentWeather === 'rain' && timeOfDay !== 'night'
+        ? rainSky(daylight()).fogColor
+        : currentWeather === 'mist' && timeOfDay === 'day'
+        ? 0xb5cbe0
+        : sky.look.fogColor;
+    scene.fog = new THREE.FogExp2(color, (sky.look.fogDensity * getWeatherFogMult()) / QUALITY_PRESETS[currentQuality].fogScale);
+  };
+
+  const corners = document.querySelector<HTMLElement>('.cinematic-vignette')!;
 
   /** The photo sky goes round with the sun that is set, or its sun and the shadows would disagree. */
   const turnPhotoSky = () => {
@@ -499,10 +504,11 @@ async function bootstrap(): Promise<void> {
     const isMist = currentWeather === 'mist';
     const rainAmt = getRainAmount();
 
-    skyDome.uniforms.topColor.value.setHex(isRain && t !== 'night' ? 0x2c3747 : p.skyTop);
-    skyDome.uniforms.midColor.value.setHex(isRain && t !== 'night' ? 0x455264 : p.skyMid);
+    const seen = isRain && t !== 'night' ? { ...p, ...rainSky(daylight()) } : p;
+    skyDome.uniforms.topColor.value.setHex(seen.skyTop);
+    skyDome.uniforms.midColor.value.setHex(seen.skyMid);
     skyDome.uniforms.horizonColor.value.setHex(
-      isRain ? (t === 'night' ? 0x0a1322 : 0x708094) : isMist && t === 'day' ? 0xc2d8ec : p.skyHorizon
+      isRain && t === 'night' ? 0x0a1322 : isMist && t === 'day' ? 0xc2d8ec : seen.skyHorizon
     );
     // In rain and mist the sky is the same all around
     const { midColor, horizonColor, farMid, farHorizon } = skyDome.uniforms;
@@ -513,7 +519,7 @@ async function bootstrap(): Promise<void> {
       farMid.value.setHex(p.farMid);
       farHorizon.value.setHex(p.farHorizon);
     }
-    skyDome.uniforms.cloudColor.value.setHex(isRain && t !== 'night' ? 0x768394 : p.cloudColor);
+    skyDome.uniforms.cloudColor.value.setHex(seen.cloudColor);
     skyDome.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
     skyDome.uniforms.uNightFactor.value = p.nightFactor;
@@ -542,29 +548,28 @@ async function bootstrap(): Promise<void> {
         turnPhotoSky();
         syncReflections();
         scene.background = photo;
-        scene.backgroundIntensity = isMist ? 0.88 : 0.94;
+        scene.backgroundIntensity = isMist ? 1.15 : 1.3;
         skyDome.mesh.visible = false;
       });
     }
     turnPhotoSky();
     if (settled) syncReflections();
 
-    const qCfg = QUALITY_PRESETS[currentQuality];
-    const fogHex =
-      isRain && t !== 'night'
-        ? 0x627285
-        : isMist && t === 'day'
-        ? 0xb5cbe0
-        : p.fogColor;
-    scene.fog = new THREE.FogExp2(fogHex, (p.fogDensity * getWeatherFogMult()) / qCfg.fogScale);
-    scene.environmentIntensity = p.envIntensity * (isRain ? 0.72 : isMist ? 0.86 : 1.0);
+    layFog();
 
+    // By day, clouds spread the light of the sun over the whole sky. At dusk they mostly take it away
+    const byDay = (dusk: number, day: number) => dusk + (day - dusk) * daylight();
+    scene.environmentIntensity = p.envIntensity * (isRain ? byDay(0.72, 1) : isMist ? 0.95 : 1.0);
     sunLight.color.setHex(p.sunColor);
-    sunLight.intensity = p.sunIntensity * (isRain ? 0.34 : isMist ? 0.68 : 1.0);
-    hemiLight.color.setHex(isRain && t !== 'night' ? 0x6b7c92 : p.hemiSky);
-    hemiLight.groundColor.setHex(p.hemiGround);
-    hemiLight.intensity = p.hemiIntensity * (isRain ? 1.05 : 1.0);
-    renderer.toneMappingExposure = p.exposure * (isRain ? 0.94 : 1.0);
+    sunLight.intensity = p.sunIntensity * (isRain ? byDay(0.34, 0.07) : isMist ? byDay(0.68, 0.42) : 1.0);
+    hemiLight.color.setHex(seen.hemiSky);
+    hemiLight.groundColor.setHex(seen.hemiGround);
+    hemiLight.intensity = p.hemiIntensity * (isRain ? byDay(1.05, 1.5) : 1.0);
+    fillLight.color.setHex(p.fillColor);
+    fillLight.intensity = p.fillIntensity * (isRain ? byDay(0.6, 1.4) : 1.0);
+    renderer.toneMappingExposure = p.exposure * (isRain ? byDay(0.94, 1.15) : isMist ? byDay(1, 0.9) : 1.0);
+    // A sunny day has no dark corners
+    corners.style.opacity = String(isRain ? 1 : 1 - 0.65 * daylight());
     syncPostMood();
 
     world.setTimeAtmosphere(t, p.seenSun);
@@ -603,20 +608,7 @@ async function bootstrap(): Promise<void> {
     setWear(level !== 'low');
 
     renderer.shadowMap.enabled = q.shadows;
-    sunLight.castShadow = q.shadows;
-    if (sunLight.shadow.mapSize.width !== q.shadowMapSize) {
-      sunLight.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
-      if (sunLight.shadow.map) {
-        sunLight.shadow.map.dispose();
-        sunLight.shadow.map = null;
-      }
-    }
-    const d = q.shadowFrustum;
-    sunLight.shadow.camera.left = -d;
-    sunLight.shadow.camera.right = d;
-    sunLight.shadow.camera.top = d;
-    sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.camera.updateProjectionMatrix();
+    sunShadow.setQuality(q);
 
     bloomEnabled = q.bloom;
     postEnabled = q.bloom || q.ssao || q.smaa;
@@ -633,14 +625,7 @@ async function bootstrap(): Promise<void> {
     traffic.setViewDistanceScale(q.viewScale);
     npcs.setViewDistanceScale(q.viewScale);
 
-    const p = sky.look;
-    const fogHex =
-      currentWeather === 'rain' && timeOfDay !== 'night'
-        ? 0x627285
-        : currentWeather === 'mist' && timeOfDay === 'day'
-        ? 0xb5cbe0
-        : p.fogColor;
-    scene.fog = new THREE.FogExp2(fogHex, (p.fogDensity * getWeatherFogMult()) / q.fogScale);
+    layFog();
     syncViewportSize(true);
 
     document
@@ -1796,14 +1781,7 @@ async function bootstrap(): Promise<void> {
 
     skyDome.uniforms.uTime.value = elapsed;
     skyDome.mesh.position.set(focusX, 0, focusZ);
-    const sunOff = sky.look.sunPos;
-    const qShadow = QUALITY_PRESETS[currentQuality];
-    const texelWorld = (qShadow.shadowFrustum * 2) / qShadow.shadowMapSize;
-    const snapX = Math.round(focusX / texelWorld) * texelWorld;
-    const snapZ = Math.round(focusZ / texelWorld) * texelWorld;
-    sunLight.position.set(snapX + sunOff[0] * 0.45, focusY + sunOff[1], snapZ + sunOff[2] * 0.45);
-    sunLight.target.position.set(snapX, focusY, snapZ);
-    sunLight.target.updateMatrixWorld();
+    sunShadow.follow(focusX, focusY, focusZ, sky.look.sunPos, camera);
 
     cameraRig.update({
       dt,

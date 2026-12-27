@@ -128,6 +128,7 @@ import {
   batchStaticGroupByMaterial,
   buildChunkedBufferMeshes,
   buildChunkedInstancedMesh,
+  buildChunkedShadows,
   InstancedPlacement,
 } from './spatialChunks';
 import { upgradeInstancedGltfProp } from './externalModels';
@@ -3139,7 +3140,7 @@ async function buildRoadsAndSidewalks(
           normal = normalize(mix(nonPerturbedNormal, normal, vColor.g > 0.75 ? 1.0 : 0.25 + 0.75 * vColor.r));
           // Flatten asphalt grain inside standing puddles + add live concentric raindrop ripples during Rain!
           if (rvPuddle > 0.02) {
-            normal = normalize(mix(normal, vec3(0.0, 0.0, 1.0), rvPuddle * 0.72));
+            normal = normalize(mix(normal, nonPerturbedNormal, rvPuddle * 0.72));
             if (uRainRate > 0.1) {
               vec2 rCell = floor(vRevereRoadPos.xz * 2.2);
               vec2 rLocal = fract(vRevereRoadPos.xz * 2.2) - 0.5;
@@ -4564,7 +4565,7 @@ async function buildStreetlights(
       })),
       parent,
       chunkMgr,
-      { chunkSize: 340, maxDist: 420 }
+      { chunkSize: 340, maxDist: 420, castShadow: true, shadowDist: 120 }
     );
     buildChunkedInstancedMesh(
       lensGeom,
@@ -4600,6 +4601,8 @@ async function buildStreetlights(
       chunkMgr,
       { chunkSize: 340, maxDist: 420 }
     );
+    // A plain pole throws the shadow of the ornate one
+    buildChunkedShadows(bPole, beachLampPositions.map(([x, z]) => ({ x, y: standAt(x, z, roadGrid) - 0.1, z })), parent, chunkMgr, { chunkSize: 180, maxDist: 120 });
 
     const beachLens = new THREE.SphereGeometry(0.22, 8, 6);
     beachLens.translate(0, 6.75, 0);
@@ -5787,7 +5790,7 @@ export async function buildRevereWorld(
       chunkSize: 540,
       fixWinding: true,
       maxDist: isGlassTower ? 1150 : 720,
-      shadowDist: 125,
+      shadowDist: 150,
       castShadow: true,
       receiveShadow: true,
     });
@@ -6009,7 +6012,7 @@ export async function buildRevereWorld(
   batchStaticGroupByMaterial(brandGroup, buildingsGroup, chunkMgr, {
     chunkSize: 280,
     maxDist: 380,
-    shadowDist: 75,
+    shadowDist: 130,
   });
 
   await nextPaint();
@@ -6069,7 +6072,7 @@ export async function buildRevereWorld(
   };
 
   await stage(72, 'Placing signs, parking lots & yards…');
-  const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
+  const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider, chunkMgr);
   await breathe();
   buildStreetProps(group, roadGrid, collider, chunkMgr);
   await breathe();

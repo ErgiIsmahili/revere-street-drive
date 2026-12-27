@@ -3410,7 +3410,7 @@ export function createSkyDome(): {
 
           vec3 cloudShadow = mix(midHere * 0.42, cloudColor * 0.46, 0.45);
           if (uRainFactor > 0.1) {
-            cloudShadow = mix(cloudShadow, vec3(0.14, 0.17, 0.22) * (1.0 - uNightFactor * 0.78), uRainFactor * 0.8);
+            cloudShadow = mix(cloudShadow, max(vec3(0.14, 0.17, 0.22), cloudColor * 0.6) * (1.0 - uNightFactor * 0.78), uRainFactor * 0.8);
           }
           vec3 cloudLit = cloudColor * (1.08 - uRainFactor * 0.35) + sunColor * (pow(sunAmt, 3.5) * 0.62 + silverLining);
           vec3 finalCloud = mix(cloudShadow, cloudLit, clamp(litEdge * 0.72 + c2 * 0.28, 0.0, 1.0));
