@@ -25,6 +25,7 @@
     "verify:rooms": "node scripts/verify-rooms.mjs",
     "verify:accounts": "node scripts/verify-accounts.mjs",
     "verify:friends": "node scripts/verify-friends.mjs",
+    "verify:people": "node scripts/verify-people.mjs",
     "verify:rides": "node scripts/verify-rides.mjs",
     "verify:money": "node scripts/verify-money.mjs",
     "verify:courts": "node scripts/verify-courts.mjs",

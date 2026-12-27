@@ -17,7 +17,8 @@ import { CarController, CarModelId, DriveInputs } from './game/carController';
 import { CAR_BODIES } from './game/carModels';
 import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
-import { NpcSystem } from './game/npcs';
+import { NpcSystem, mostPeople } from './game/npcs';
+import { peopleAround } from './game/peopleAround';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
 import { MinimapRenderer } from './game/minimap';
@@ -49,7 +50,7 @@ import { Gearbox } from './game/gearbox';
 import { Rush } from './game/rush';
 import { readBest, saveChoice } from './game/savedChoice';
 import { breathe, markGameStarted } from './game/startup';
-import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
+import { forgetCrashes, isLightMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
 import { type Feature, type Focus, type GameContext, MapDots } from './game/context';
 import { ProfileStore } from './game/profile';
@@ -362,7 +363,7 @@ async function bootstrap(): Promise<void> {
   const traffic = new TrafficSystem(scene, camera);
   const livingWorld = new LivingWorldSystem(scene);
   const weather = new WeatherSystem(scene);
-  const npcs = new NpcSystem(scene, isLightMode() ? 14 : isPhoneMode() ? 30 : isTouchDevice ? 58 : 80, world.getWalkSurfaceY);
+  const npcs = new NpcSystem(scene, mostPeople(isTouchDevice), world.footing);
   npcs.initAround(startStop.x, startStop.z);
   const minimap = new MinimapRenderer(
     document.getElementById('minimap-canvas') as HTMLCanvasElement
@@ -1278,6 +1279,7 @@ async function bootstrap(): Promise<void> {
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
+  npcs.meet(peopleAround(ctx));
   const rides = mountMidnightRide(ctx);
   const shop = mountShop(ctx);
   const park = mountPark(ctx);
@@ -1776,7 +1778,7 @@ async function bootstrap(): Promise<void> {
     if (player.active) {
       traffic.update(dt, ctx.clock(), car, { x: focusX, y: rideState ? rideState.y : player.y, z: focusZ, on: rideState || aboard ? 'other' : 'foot' }, ctx.others.cars);
     }
-    npcs.update(dt, focusX, focusZ, view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)));
+    npcs.update(dt, view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), camera.position);
     const livingAudio = livingWorld.update(dt, elapsed, focusX, focusZ);
     const focusY = rideState ? rideState.y : player.active ? player.y : car.y;
     weather.update(dt, focusX, focusY, focusZ);

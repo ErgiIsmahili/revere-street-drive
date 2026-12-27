@@ -76,6 +76,7 @@ import { pointAlong } from '../data/measuredLine';
 import { barsAtCorner, noParkingOnStreet, noSideCrosswalk } from '../data/measuredStreets';
 import { CIRCLE_CARS, CIRCLE_LAMPS, CIRCLE_TREES, onCircleAsphalt, onEliotCircle, pastBeachWall } from '../data/eliotCircle';
 import { isOldSiteFence, onSchoolSite } from '../data/highSchool';
+import { busShelters, cornerCrosswalks, noteBench } from './streetSpots';
 import { busWords, ladder, paintBroadway, paintStreets, twoLines, type Lay } from './streetPaint';
 import { buildEliotCircle, circlePavement } from './eliotCircle';
 import { buildHighSchoolSite } from './highSchoolSite';
@@ -147,6 +148,7 @@ import {
 export type { BuildingCollider } from './spatialGrid';
 export { SpatialColliderGrid, RoadClearanceGrid } from './spatialGrid';
 
+import type { Ground } from './streetPeople';
 import type { WeatherMode } from './weather';
 
 export interface CityWorld {
@@ -156,6 +158,8 @@ export interface CityWorld {
   sidewalksMesh: THREE.Group;
   getWalkSurfaceY: (x: number, z: number, currentY?: number) => number;
   constrainWalkPosition: (x: number, z: number, y: number) => { x: number; z: number } | null;
+  /** What passersby need to know of the city. */
+  footing: Ground;
   basketballCourts: BuiltBasketballCourt[];
   tennisCourts: BuiltTennisCourt[];
   blueLine: BlueLineSystem;
@@ -2882,6 +2886,7 @@ async function buildRoadsAndSidewalks(
       const rz = dirX;
       const usableHalfW = leg.halfW - 0.85;
       if (usableHalfW < 1.5) continue;
+      cornerCrosswalks.push({ ax: cx - rx * leg.halfW, az: cz - rz * leg.halfW, bx: cx + rx * leg.halfW, bz: cz + rz * leg.halfW });
 
       if (measured && !barsAtCorner(measured.roadName, junc.x, junc.z)) {
         const half = leg.halfW - 0.2;
@@ -3542,6 +3547,7 @@ function buildStreetProps(
     if ((z < PROMENADE_ENDS.north || z > PROMENADE_ENDS.south) && !isOceanCoordinate(x, z)) bench(x, z, Math.PI / 2);
   }
   if (benchSpots.length > 0) {
+    for (const spot of benchSpots) noteBench(...spot);
     const parts: [number, number, number, number, number, number, number][] = [
       [1.9, 0.05, 0.12, 0, 0.45, -0.1, 0], [1.9, 0.05, 0.12, 0, 0.45, 0.06, 0], [1.9, 0.05, 0.12, 0, 0.45, 0.22, 0],
       [1.9, 0.12, 0.05, 0, 0.64, -0.22, 0], [1.9, 0.12, 0.05, 0, 0.82, -0.25, 0],
@@ -4740,6 +4746,7 @@ function buildHeroStreetClutter(
 
       if (placed.length % 3 === 0) {
         // MBTA Bus Shelter (dark steel frame + glass back/sides + sloped canopy + bench)
+        busShelters.push({ x: px, z: pz, heading: Math.PI - yaw });
         addBox(metalBuf, 0.1, 2.4, 0.1, -1.65, 1.44, -0.55, px, pz, yaw);
         addBox(metalBuf, 0.1, 2.4, 0.1, 1.65, 1.44, -0.55, px, pz, yaw);
         addBox(metalBuf, 0.1, 2.35, 0.1, -1.65, 1.42, 0.55, px, pz, yaw);
@@ -6235,6 +6242,14 @@ export async function buildRevereWorld(
     sidewalksMesh,
     getWalkSurfaceY,
     constrainWalkPosition: heroLandmarks.constrainWalkPosition,
+    footing: {
+      height: getWalkSurfaceY,
+      touches: (x, z, r) => collider.touches(x, z, r),
+      toStreet: (x, z, but) => roadGrid.minOtherRoadClearance(x, z, but),
+      streetAt: (x, z) => roadGrid.nearestRoad(x, z)?.road ?? -1,
+      stopLines: trafficSignals.lines,
+      stations: blueLine.stations,
+    },
     basketballCourts: parksAndCourts.courts,
     tennisCourts: parksAndCourts.tennisCourts,
     blueLine,
