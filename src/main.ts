@@ -23,6 +23,8 @@ import { NpcSystem, mostPeople } from './game/npcs';
 import { peopleAround } from './game/peopleAround';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
+import { mountCityAround } from './game/cityAround';
+import { mountCrashes } from './game/crashes';
 import { MinimapRenderer } from './game/minimap';
 import type { OtherCar } from './game/autopilot';
 import { mountGps } from './game/gps';
@@ -632,6 +634,9 @@ async function bootstrap(): Promise<void> {
 
     renderer.shadowMap.enabled = q.shadows;
     sunShadow.setQuality(q);
+    // three.js sends each shape once per picture, and the shadows of one picture already count as the next. The first picture
+    // without shadows would therefore skip shapes that were let go of and are wanted again: a car just put on lost its wheels
+    renderer.info.render.frame++;
 
     bloomEnabled = q.bloom;
     postEnabled = q.bloom || q.ssao || q.smaa;
@@ -1290,7 +1295,8 @@ async function bootstrap(): Promise<void> {
   const park = mountPark(ctx);
   const messages = new Messages(ctx);
   const tutorial = mountTutorial(ctx, park, messages);
-  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial, messages), messages, mountFriends(ctx)];
+  const crashes = mountCrashes(ctx);
+  const features: Feature[] = [ctx.others, crashes, mountCityAround(ctx), mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial, messages), messages, mountFriends(ctx)];
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
 
@@ -1313,6 +1319,7 @@ async function bootstrap(): Promise<void> {
   const driveCar = (dt: number, checkpoint: { x: number; z: number } | null) => {
     car.update(dt, elapsed, inputs, world.collider, checkpoint);
     const trafficHit = traffic.update(dt, ctx.clock(), car, null, ctx.others.cars);
+    crashes.drove(dt, trafficHit);
     if (trafficHit.hit) {
       car.x += trafficHit.pushX * 0.65;
       car.z += trafficHit.pushZ * 0.65;
@@ -1422,7 +1429,7 @@ async function bootstrap(): Promise<void> {
         instant: true,
       };
       // Park the car out of frame behind the camera while keeping chunk streaming centered on the anchor
-      car.teleport(pose.x - dirX * 14, pose.z - dirZ * 14, pose.yaw);
+      if (!pose.keepCar) car.teleport(pose.x - dirX * 14, pose.z - dirZ * 14, pose.yaw);
       world.update(0, 0, pose.x, pose.z);
       districtEl.textContent = getDistrictName(pose.x, pose.z);
     },

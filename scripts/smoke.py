@@ -877,6 +877,59 @@ def rev_it(page: Page, name: str) -> None:
     }""")
 
 
+def run_into_it(page: Page, name: str) -> None:
+    """A crash is heard, leaves its marks on the car, and is gone after a reset. verify-sounds.mjs and verify-dents.mjs have the rest."""
+    page.evaluate("""() => {
+      const { car, audio } = __revereBench.game();
+      __revereBench.setCarModel('camry');
+      __revereBench.teleportToLandmark('revere-beach-blvd');
+      if (!audio.isEnabled()) document.getElementById('btn-audio').click();
+      window.marks = () => ({ worn: car.damage.dents.worn, bent: car.damage.dents.bent, copies: car.damage.panels.filter((p) => p.bent).length });
+    }""")
+    page.wait_for_function("() => __revereBench.game().audio.city?.tell && __revereBench.game().car.damage.dents", timeout=60_000)
+    plays = page.evaluate("""() => {
+      const { audio } = __revereBench.game();
+      const ear = audio.ctx.createAnalyser();
+      audio.cityGain.connect(ear);
+      window.cityLevel = () => {
+        const wave = new Float32Array(ear.fftSize);
+        ear.getFloatTimeDomainData(wave);
+        return Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length);
+      };
+      return audio.ctx.state === 'running';
+    }""")
+    page.evaluate("() => __revereBench.step(1)")
+    page.wait_for_timeout(1500)
+    street = page.evaluate("() => cityLevel()")
+    # Into the nearest wall, at 35 mph
+    page.evaluate("""() => {
+      const { car, world } = __revereBench.game();
+      for (let far = 3; far < 300; far += 0.7) for (let a = 0; a < 6.28; a += 0.1) {
+        const { hit, x, z, nx, nz } = world.collider.resolveCircle(car.x + Math.sin(a) * far, car.z - Math.cos(a) * far, 1.45);
+        if (!hit) continue;
+        car.teleport(x + nx * 0.02, z + nz * 0.02, Math.atan2(-nx, nz));
+        [car.vx, car.vz] = [-nx * 15.6, -nz * 15.6];
+        __revereBench.step(0.1, 1 / 60);
+        return;
+      }
+    }""")
+    loudest = 0.0
+    for _ in range(12):
+        loudest = max(loudest, page.evaluate("() => cityLevel()"))
+        page.wait_for_timeout(40)
+    marks = page.evaluate("() => marks()")
+    if plays:
+        check(street > 0.0001 and loudest > 4 * street, "the city is heard, and a crash over it", f"{street:.4f} and {loudest:.4f}")
+    check(marks["worn"] and marks["bent"], "it leaves its marks on the car", str(marks))
+    check((marks["copies"] > 0) == (name != "phone"), "and a phone keeps no second copy of the car for them" if name == "phone" else "and bends its metal", str(marks))
+    page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); document.getElementById('btn-audio').click(); }")
+    marks = page.evaluate("() => marks()")
+    check(marks == {"worn": False, "bent": False, "copies": 0}, "it is as good as new after a reset", str(marks))
+    page.wait_for_timeout(700)
+    if plays:
+        check(page.evaluate("() => cityLevel()") < 0.0001, "and all is quiet once the sound is off")
+
+
 def meet_the_end(page: Page, name: str) -> None:
     """Drives and walks into the barriers where the map ends. verify-map-end.mjs has the rest of it."""
 
@@ -956,6 +1009,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     page.keyboard.press("g")
 
     rev_it(page, name)
+    run_into_it(page, name)
 
     page.evaluate("() => __revereBench.enterOnFootAt(__revereBench.getSnapshot().position.x + 4, __revereBench.getSnapshot().position.z)")
     frames(page, 8)

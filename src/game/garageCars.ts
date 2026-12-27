@@ -178,6 +178,8 @@ export interface GarageCarBody extends Drivetrain {
   wheels: THREE.Object3D[];
   tail: THREE.MeshStandardMaterial;
   head: THREE.MeshStandardMaterial;
+  /** What covers the lamps. */
+  lens: THREE.MeshPhysicalMaterial;
   /** The light bar of the police cruiser. See flashSiren(). */
   siren: Siren | null;
 }
@@ -282,6 +284,7 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     stand: root.getObjectByName('stand') ?? null,
     tail,
     head,
+    lens,
     siren,
   };
 }

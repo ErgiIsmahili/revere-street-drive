@@ -187,6 +187,14 @@ export function holdInside(x: number, z: number, wasX: number, wasZ: number, hal
   return held;
 }
 
+/** Whether the barrier there is concrete, as it is wherever a street runs into it, and not a guardrail. */
+export const isBlock = (x: number, z: number): boolean =>
+  mapEndLines().some(({ a, b, out, length, streets }) => {
+    const [dx, dz] = [x - a[0], z - a[1]];
+    const s = (dx * (b[0] - a[0]) + dz * (b[1] - a[1])) / length;
+    return Math.abs(dx * out[0] + dz * out[1]) < 6 && streets.some(([from, to]) => s > from && s < to);
+  });
+
 /** Whether something this big (m, from its middle) would stand in a barrier. */
 export function inBarrier(x: number, z: number, radius: number): boolean {
   return mapEndLines().some(({ a, b, out, length }) => {

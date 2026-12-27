@@ -164,6 +164,8 @@ export interface CityWorld {
   roadsMesh: THREE.Group;
   sidewalksMesh: THREE.Group;
   getWalkSurfaceY: (x: number, z: number, currentY?: number) => number;
+  /** Whether the map has a lawn, a park or a marsh there. To within a few meters. */
+  isGrassAt: (x: number, z: number) => boolean;
   constrainWalkPosition: (x: number, z: number, y: number) => { x: number; z: number } | null;
   /** What passersby need to know of the city. */
   footing: Ground;
@@ -4757,6 +4759,7 @@ function buildHeroStreetClutter(
         [lx + 1.2, z + 1.2],
         [lx - 1.2, z + 1.2],
       ],
+      of: 'wood',
     });
   }
 
@@ -4834,6 +4837,7 @@ function buildHeroStreetClutter(
             [px + 0.85, pz + 0.85],
             [px - 0.85, pz + 0.85],
           ],
+          of: 'fence',
         });
       } else if (placed.length % 3 === 1) {
         // USPS Blue Collection Mailbox
@@ -4976,7 +4980,7 @@ async function buildAuditedFencesAndBarriers(
 
       // Register solid physical barrier collision (verified >= +1.25m clear of all road curbs)
       const overWater = kind !== 4 && isWater(mx, mz);
-      if (!overWater) collider.addBarrierSegment(ax, az, bx, bz);
+      if (!overWater) collider.addBarrierSegment(ax, az, bx, bz, undefined, undefined, kind === 4 ? 'brick' : kind === 5 ? 'rail' : 'fence');
 
       const tx = dx / len;
       const tz = dz / len;
@@ -5697,7 +5701,8 @@ export async function buildRevereWorld(
       if (p[1] < minZ) minZ = p[1];
       if (p[1] > maxZ) maxZ = p[1];
     }
-    collider.add({ minX, maxX, minZ, maxZ, pts, addr: b.n || b.ad });
+    // Houses and garages are wood, big buildings and shops are not
+    collider.add({ minX, maxX, minZ, maxZ, pts, addr: b.n || b.ad, of: b.a === 2 || b.a === 3 || b.a === 4 || b.a === 6 || b.a === 7 ? 'wood' : 'brick' });
   }
 
   const interiorGlowUniform = { value: 0.55 };
@@ -6310,6 +6315,7 @@ export async function buildRevereWorld(
     roadsMesh,
     sidewalksMesh,
     getWalkSurfaceY,
+    isGrassAt: isGrassTurf,
     constrainWalkPosition: heroLandmarks.constrainWalkPosition,
     footing: {
       height: getWalkSurfaceY,
