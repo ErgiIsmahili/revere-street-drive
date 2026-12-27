@@ -114,20 +114,25 @@ METER = r"""(() => {
     // What is drawn in one frame, by what kind of thing it is
     const draw = renderer.renderBufferDirect;
     m.inFrame = () => new Promise((done) => {
-      const found = {};
-      renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
-        const own = Array.isArray(object.material) ? object.material[0] : object.material;
+      const found = {}, flips = {}, last = new Map();
+      const count = function (camera, scene, geometry, material, object, group) {
+        const own = Array.isArray(object.material) ? object.material[group?.materialIndex ?? 0] : object.material;
         const above = [];
         for (let o = object; o && o.parent; o = o.parent) if (o.name) above.push(o.name);
-        const defines = Object.entries(own.defines ?? {}).filter(([k]) => k !== 'STANDARD' && k !== 'PHYSICAL').map(([k, v]) => (v === '' ? k : `${k}=${v}`));
-        const key = [scene ? '' : 'shadow', object.isInstancedMesh ? 'many' : '', above[0] ?? '', own.name || own.type.replace(/^Mesh|Material$/g, ''), own.map ? 'with a picture' : '', String(own.customProgramCacheKey()).replace(/\s+/g, ' ').replace(/^onBeforeCompile.*\{\s*\}$/, '').slice(0, 44), ...defines].filter(Boolean).join(' ');
-        const points = geometry.index ? geometry.index.count : geometry.attributes.position.count;
+        const code = String(own.customProgramCacheKey()).replace(/\s+/g, ' ').replace(/^onBeforeCompile.*\{\s*\}$/, '').replace(/-(v\d+|worn|clean)$/, '').slice(0, 40);
+        const key = [scene ? '' : 'shadow', object.isInstancedMesh ? 'many' : '', above.at(-1) ?? '', own.name || own.type.replace(/^Mesh|Material$/g, ''), own.color?.getHexString() ?? '', own.map ? 'picture' : '', own.transparent ? 'clear' : '', code].filter(Boolean).join(' ');
+        const points = Math.min(group?.count ?? Infinity, geometry.index ? geometry.index.count : geometry.attributes.position.count);
         const one = (found[key] ??= [0, 0]);
         one[0]++;
-        one[1] += (points / 3) * (object.isInstancedMesh ? object.count : (geometry.instanceCount ?? 1) === Infinity ? 1 : (geometry.instanceCount ?? 1));
+        one[1] += (points / 3) * (object.isInstancedMesh ? object.count : geometry.isInstancedBufferGeometry ? geometry.instanceCount : 1);
+        // three.js looks for the shader again whenever the same material is used for another kind of thing
+        const { color } = geometry.attributes;
+        const as = [object.isInstancedMesh ? 'many' : 'one', object.instanceColor ? 'colored' : '', object.isSkinnedMesh ? 'skinned' : '', material.vertexColors && color?.itemSize === 4 ? 'alpha' : ''].filter(Boolean).join(' ');
+        if (last.has(material) && last.get(material) !== as) { const k = `${scene ? '' : 'shadow '}${material.type} ${key.replace(/^shadow /, '')}`; (flips[k] ??= [0])[0]++; }
+        last.set(material, as);
         return draw.call(this, camera, scene, geometry, material, object, group);
       };
-      requestAnimationFrame(() => requestAnimationFrame(() => { renderer.renderBufferDirect = draw; done(found); }));
+      requestAnimationFrame(() => { renderer.renderBufferDirect = count; requestAnimationFrame(() => { renderer.renderBufferDirect = draw; done([found, flips]); }); });
     });
     // The measured drive goes down the middle of the street without running into anybody
     const move = traffic.update;
@@ -424,7 +429,7 @@ def profile(args: argparse.Namespace) -> None:
     opts, query = screen(args)
     told: dict[str, dict[str, tuple[dict[str, float], dict[str, float], float]]] = defaultdict(dict)
     hitches: dict[str, tuple[int, int, dict[str, float], list[str]]] = {}
-    drawn: dict[str, dict[str, dict[str, list[float]]]] = defaultdict(dict)
+    drawn: dict[str, dict[str, list[dict[str, list[float]]]]] = defaultdict(dict)
     shaders: dict[str, dict[str, int]] = {}
     with sync_playwright() as p:
         for name, folder in (("old", args.old), ("new", args.new)):
@@ -485,8 +490,8 @@ def profile(args: argparse.Namespace) -> None:
             told["memory made while driving, kB per frame"][name] = (dict(made), {}, n)
             browser.close()
     for spot, both in drawn.items():
-        for i, what in ((0, "draw calls"), (1, "triangles")):
-            side_by_side(f"{args.device} {args.quality}, {what} at {spot}", *({k: v[i] for k, v in both[name].items()} for name in ("old", "new")), 26, 0 if i == 0 else 2000)
+        for part, i, what in ((0, 0, "draw calls"), (0, 1, "triangles"), (1, 0, "shaders looked for again")):
+            side_by_side(f"{args.device} {args.quality}, {what} at {spot}", *({k: v[i] for k, v in both[name][part].items()} for name in ("old", "new")), 40 if part == 0 else 24, 0 if i == 0 else 2000)
     side_by_side(f"{args.device} {args.quality}, shaders by kind", shaders["old"], shaders["new"], 70)
     for name, (slow, of, more, worst) in hitches.items():
         print(f"\n== {args.device} {args.quality}, {name}: {slow} of {of} frames on the drives took over {args.slow:.0f} ms. What they do more of than the others, ms each:")
@@ -563,8 +568,9 @@ def slow_frames(profile: dict[str, Any], over: float) -> tuple[int, int, dict[st
 
 def side_by_side(title: str, old: dict[str, float], new: dict[str, float], top: int, less: float = 0) -> None:
     print(f"\n== {title}: {sum(old.values()):.0f} old, {sum(new.values()):.0f} new")
-    for k in sorted({*old, *new}, key=lambda k: -abs(new.get(k, 0) - old.get(k, 0)))[:top]:
-        if abs(new.get(k, 0) - old.get(k, 0)) > less:
+    again = "again" in title
+    for k in sorted({*old, *new}, key=lambda k: -max(old.get(k, 0), new.get(k, 0)) if again else -abs(new.get(k, 0) - old.get(k, 0)))[:top]:
+        if again or abs(new.get(k, 0) - old.get(k, 0)) > less:
             print(f"   {k[:110]:110} {old.get(k, 0):9.0f} {new.get(k, 0):9.0f} {new.get(k, 0) - old.get(k, 0):+9.0f}")
 
 
