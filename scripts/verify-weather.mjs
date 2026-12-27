@@ -185,20 +185,30 @@ const minutes = async (n) => {
   }
 };
 same([told.length, weather.now], [0, null], 'offline');
+const asksIn = async (n) => {
+  const before = asks;
+  await minutes(n);
+  return asks - before;
+};
+// After 1, 2, 4 and 8 minutes, and then every quarter of an hour
+same(await asksIn(16), 4, 'questions in the first quarter of an hour without an answer');
 for (const nonsense of [404, null, 'sunny', { kind: 'tornado' }, []]) {
   said = nonsense;
-  await minutes(15);
+  same(await asksIn(15), 1, `questions in a quarter of an hour of ${JSON.stringify(nonsense)}`);
 }
-same([told.length, asks], [0, 6], 'nonsense from the server, and how often it is asked');
+same(told.length, 0, 'nonsense from the server');
 said = { kind: 'snow', amount: 7, clouds: 'all', lying: -3, wind: 1e9, temperature: 'cold', extra: 1 };
 await minutes(15);
 same([told.splice(0), weather.now], [['snow 0'], { kind: 'snow', amount: 1, clouds: 0, lying: 0, wind: 40, temperature: null }], 'numbers out of range');
 globalThis.document.hidden = true;
-await minutes(60);
-same(asks, 7, 'questions while nobody looks');
+same(await asksIn(60), 0, 'questions while nobody looks');
 globalThis.document.hidden = false;
-await minutes(60);
-check(asks <= 12, `${asks - 7} questions in an hour`);
+const often = await asksIn(60);
+check(often <= 5, `${often} questions in an hour`);
+said = new Error('offline');
+await minutes(15);
+said = { kind: 'rain', amount: 1 };
+same([await asksIn(2), told.at(-1)], [1, 'rain 0'], 'back online after a moment');
 Object.assign(globalThis, { fetch: real.fetch, setInterval: real.setInterval });
 Date.now = real.now;
 
