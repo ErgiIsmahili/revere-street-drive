@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isPhotoBlock } from './revereBlocks';
 import { hasShopSign } from './shopSigns';
 import { BuildingData, REVERE_CITY } from '../data/revereCity';
 import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation';
@@ -1221,8 +1222,8 @@ export function isBespokeStandaloneBrand(b: BuildingData): boolean {
     const maxH = BESPOKE_TALL_BIGBOX_BRANDS.has(b.br) ? 16 : 9.5;
     if (b.h <= maxH) return true;
   }
-  // Standalone local restaurants, fast food, cafes, gas marts & named 1-story retail shops
-  if (b.a === 1 && b.h <= 9.5 && b.n) {
+  // Standalone local restaurants, fast food, cafes, gas marts & named 1-story retail shops. Without a brand, a photo of the building wins
+  if (b.a === 1 && b.h <= 9.5 && b.n && (b.br || !isPhotoBlock(b))) {
     if (b.bk === 'restaurant' || b.bk === 'fast_food' || b.bk === 'cafe' || b.bk === 'fuel') {
       return true;
     }

@@ -11,6 +11,7 @@
 {"at":[-1240.7,1316.1],"along":0,"y":3.42,"w":6.2,"h":0.5,"text":"REVERE YOUTH CENTER","bg":"#6a4a2c","ink":"#efece4"},
 {"at":[-1206.9,1205.6],"along":0.47,"y":4.05,"w":1.9,"h":1.0,"text":"verizon","bg":"#17181b","ink":"#f3f3f1","face":0.913},
 {"at":[-1167.2,584.5],"along":-0.2,"y":3.2,"w":3.4,"h":0.5,"text":"FLOWER GALLERY","bg":"#2b2d30","ink":"#f0ece2","face":-2.07},
+{"at":[-806.8,1155.4],"along":0,"y":3.0,"w":6.4,"h":0.62,"text":"Hair Salon","bg":"#1f2328","ink":"#efeeea"},
 {"at":[-1066.5,314.9],"along":0,"y":3.12,"w":4.0,"h":0.55,"text":"Chai Bar","bg":"#1b1c1e","ink":"#5fce3c","face":1.1},
 {"at":[-1044.7,353.6],"along":-0.55,"y":3.18,"w":3.6,"h":0.62,"text":"AMIGOS BARBER SHOP","bg":"#7c2522","ink":"#f3f1ec"},
 {"at":[-1052.8,283.9],"along":0.35,"y":3.18,"w":6.4,"h":0.7,"text":"SANTAFE SUPER MARKET","bg":"#7b1d2c","ink":"#f3f1ec"},
@@ -27,6 +28,8 @@
 {"at":[-1565.3,1445.6],"along":0,"y":3.18,"w":5.4,"h":0.62,"text":"BROADWAY MEAT MARKET","bg":"#24423f","ink":"#f0efe8","face":-2.0},
 {"at":[-1413.8,1106.9],"along":-0.75,"y":3.18,"w":4.8,"h":0.7,"text":"EDDY'S MARKET","bg":"#e9ebee","ink":"#24407c"},
 {"at":[-1413.8,1106.9],"along":0.92,"y":3.38,"w":5.0,"h":0.85,"text":"THE GOOD DINER","bg":"#cc2b27","ink":"#f0e2bd"},
-{"at":[-1397.1,1075.9],"along":0.6,"y":3.18,"w":2.8,"h":0.65,"text":"New Creation","bg":"#1c1c1f","ink":"#e9e9e6","script":true,"face":-2.0}
+{"at":[-1397.1,1075.9],"along":0.6,"y":3.18,"w":2.8,"h":0.65,"text":"New Creation","bg":"#1c1c1f","ink":"#e9e9e6","script":true,"face":-2.0},
+{"at":[-921.4,142.5],"along":0,"y":4.05,"w":6.6,"h":0.85,"text":"B & M GRILL","sub":"LATIN & AMERICAN FOOD","bg":"#1b1b1d","ink":"#d9352c","even":false,"face":-2.07},
+{"at":[-1085.1,343.7],"along":0.3,"y":3.18,"w":4.2,"h":0.8,"text":"INSURANCE","sub":"COOPER","bg":"#efeee8","ink":"#24314f"}
 ]
 }
