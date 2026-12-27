@@ -7,13 +7,13 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 
 | Corridor Slug | Area | Status | Golden Anchor(s) | Locked Overrides | Notes |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| `broadway` | Broadway Civic Center & Downtown | `verified` | `broadway-city-hall` | 8 | City Hall, Fire HQ, Volare (1-story cream stucco), Santander (330 Broadway red brick facing street), 334/333/325 Broadway retail strips, and Murray's Tavern (118-122 Broadway) verified against Mapillary & locked. North of CVS: see "Upper Broadway" below. |
+| `broadway` | Broadway Civic Center & Downtown | `verified` | `broadway-city-hall` | 8 | City Hall, Fire HQ, Volare (1-story cream stucco), Santander (330 Broadway red brick facing street), 334/333/325 Broadway retail strips, and Murray's Tavern (118-122 Broadway) verified against Mapillary & locked. North of CVS: see "Upper Broadway" below; the rest of the street: "Broadway and Beach Street, End to End". |
 | `northgate` | Squire Rd / Northgate Shopping Center | `verified` | `northgate-squire-rd` | 11 | McDonald's, Taco Bell, Popeyes, Market Basket, IHOP, Wendy's, Sunoco (15 Squire Rd), and Speedway (630 Squire Rd) verified & locked (0 facing outliers). The shop row, Planet Fitness and Firestone follow the leasing plan of July 2025. |
 | `shirley-ave` | Shirley Avenue Commercial Strip | `verified` | `shirley-ave` | 4 | Esquite (192-196), Elks Lodge (198, 2-story red brick), Ocean Liquor / Dry Cleaners (202-210, lowered from 11.8m to 4.8m), and south brick retail strip (195) verified against Mapillary & locked. |
 | `wonderland` | Wonderland Plaza · Ocean Ave · Blue Line | `verified` | `wonderland-plaza` | 2 | State Police Troop A-5 & SpringHill Suites locked; skybridge, clock & Dryft plaza anchored. |
 | `revere-beach` | Revere Beach Blvd · Oak Island | `verified` | `revere-beach-blvd`, `kellys-oak-island` | 1 | Kelly's Roast Beef (`410 Revere Beach Blvd`) facing aligned east-southeast toward boulevard (`f=1.06`) & locked. |
 | `vfw-everett` | VFW Pkwy / Everett St / American Legion Hwy | `verified` | — | 2 | Rodeway Inn (309 American Legion Hwy, flipped 180° to 2-story red-brick motel facing highway) & Pizza Hut (5 Everett St) verified against Mapillary & locked. |
-| `beach-st` | Beach Street & Civic Core | `photo-matched` | — | 3 | Public Library, First Congregational Church and First Baptist Church locked; the stretch from Pleasant St to Eustis St matched to photos, see "Beach Street". The rest of the street uses city records without photos. |
+| `beach-st` | Beach Street & Civic Core | `photo-matched` | — | 3 | Public Library, First Congregational Church and First Baptist Church locked; the stretch from Pleasant St to Eustis St matched to photos, see "Beach Street"; the rest of the street too, see "Broadway and Beach Street, End to End". |
 | `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | The former Mary T. Ronan School (`154 Bradstreet Ave`, senior housing) facing fixed & locked, with a model of its own, see "Schools"; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
 | `central-revere` | Garfield Ave · Central Revere | `photo-matched` | — | 1 | Garfield School and 64 homes around it matched to photos, see "Around the Garfield School". The rest of the corridor uses city records without photos. |
 | `point-of-pines` | Point of Pines · Lynnway | `photo-matched` | `point-of-pines` | 1 | Fire station, yacht club, day center, church hall and 37 homes on Rice Ave and Witherbee Ave matched to photos, see "Point of Pines". The other avenues use city records without photos. |
@@ -729,6 +729,35 @@ The locked record of 154 Bradstreet Ave was opened at the owner's request on 202
 | `154 Bradstreet Ave` & `176 Garfield Ave` | Former Ronan School & Garfield School | `beachmont`, `central-revere` | Fixed inverted school facing vectors (`f=2.56 → -0.51` and `f=2.79 → -1.52`). | `verified` |
 
 ---
+
+## Broadway and Beach Street, End to End
+
+The rest of both streets, one building at a time, after the street photos in the city assessor's public database (viewed December 2026 for
+reference; none are stored). 174 buildings, 72 on Broadway and 102 on Beach Street; two of them are shop rows that were matched before and are
+now split up. Specs are in `houseSpecs.json` and `blockSpecs.json` by map position, 32 lettered signs in `shopSigns.json`.
+
+| Stretch | What was wrong | Now |
+| :--- | :--- | :--- |
+| Broadway, City Hall up from the Parkway | Garages, shops and offices as one- to four-story guesses; a two-story dentist as a cottage | Garage doors, corner shops, the white townhouses, the brick apartments and the clapboard building at Beach Street from photos |
+| Broadway, the shop rows by the fire station | Three long outlines, each one gray or brown shop | Split into the shops that are there, each with its own wall, sign and height; the three-story market and the diner on its corner |
+| Broadway, from the school to New Deal Fruit | Homes and shops by record only | 42 homes and shops: turned to Broadway where the map faced the side street, porches and bays on the right side, the hillside houses |
+| Broadway, by the bridge | Plain sheds and boxes | The motorcycle shop, two garages with their doors, three homes |
+| Beach Street, Broadway to School Street | Guessed fronts | 33 buildings: picket fences and porches, the twin-turret house, the shingled colonial, the old store row |
+| Beach Street, Eustis Street to Bell Circle | Guessed fronts | 21 buildings: homes, the brick house at the corner, the hair salon, the stone shopfront |
+| Beach Street, North Shore Road to Shirley Avenue | Guessed fronts | 48 homes and apartment houses: the row of three-deckers with porches on all floors, both mansard houses, the brick corner |
+
+- New in the drawing code, because these streets are full of them: a shopfront under a gabled house (`shop`), a closed ground-floor porch
+  under open ones (`deckRoom: "ground"`), garage bays (`garage`), long balconies on shop buildings, several shops in one outline (`parts`), a front
+  wall behind the outline (`back`). For other streets: a gable over a bay (`bayGable`), bays in the upper color (`bayWall2`) and brick or
+  stone on the front only (`facing`). Homes and shops described before come out exactly as they did.
+- An unbranded shop with a photo is now drawn from it. Before, shops with a name on the map always got the made-up shop model.
+- **Simplified:** a few cross gables are drawn as a dormer, clipped gables as plain ones, arched windows as straight ones; carports are left
+  out. The map's names stay where a photo shows another shop (the bakery by New Deal Fruit, the insurance office).
+- **Still a guess:** the new apartments across from the dance studio and near the end of Beach Street (the photos show the lots before they were
+  built), the taxi garage (only a small shed on the map), two buildings beside the Parkway end that are missing on the map (a five-story brick
+  apartment house and a motorsports store), the dental office, the big city building near Pleasant Street, the house church by the First Baptist
+  Church, and side and rear walls everywhere. The front of the maroon office by the Parkway may face the wrong way.
+- The two shop rows with a locked brand (the cafe and the pizzeria by the fire station) were left alone.
 
 ## Next `unverified` Queue
 

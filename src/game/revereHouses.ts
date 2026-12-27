@@ -80,6 +80,8 @@ export interface HouseSpec {
   yard?: 'paved' | 'grass';
   /** Real width and depth, where the map outline is off. */
   size?: [number, number];
+  /** How far the front wall stands behind the outline, where the outline takes in the porch or the bays. */
+  back?: number;
   /** One-story shop built onto the right side: width, then wall color. */
   wing?: [number, string];
   /** Direction the front faces, for corner houses the map turns toward the wrong street. */
@@ -1045,6 +1047,11 @@ export class HouseBuilder {
       f.cx += f.nx * (f.halfD - d);
       f.cz += f.nz * (f.halfD - d);
       [f.halfW, f.halfD] = [spec.size[0] / 2, d];
+    }
+    if (spec.back) {
+      f.halfD -= spec.back / 2;
+      f.cx -= (f.nx * spec.back) / 2;
+      f.cz -= (f.nz * spec.back) / 2;
     }
     if (spec.wing) {
       f.halfW -= spec.wing[0] / 2;
