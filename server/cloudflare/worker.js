@@ -1,4 +1,4 @@
-// Room server 8493c501e88c
+// Room server d48151364683
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -999,6 +999,8 @@ function readWeather(from) {
 }
 var OLDEST = 3 * 36e5;
 var COVER = { CLR: 0, SKC: 0, FEW: 0.2, SCT: 0.4, BKN: 0.75, OVC: 1, VV: 1 };
+var HIGH = 3700;
+var covers = (amount, base) => base !== null && base > HIGH ? Math.min(0.4, COVER[amount] ?? 0) : COVER[amount] ?? 0;
 var HARD = { light: 0.35, moderate: 0.65, heavy: 1 };
 var FOGGY = 5e3;
 var IN_SHORT = /^([-+]|VC)?(MI|BC|PR|DR|BL|SH|TS|FZ)*((?:DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|HZ|DU|SA)*)$/;
@@ -1037,9 +1039,10 @@ function readObservation(from) {
     found = true;
   }
   if (!found) for (const part of words.split(/ and |,|\//)) note(part, /light/.test(part) ? HARD.light : /heavy/.test(part) ? HARD.heavy : HARD.moderate);
-  const layers = list(p.cloudLayers).map((l) => COVER[text2(thing(l).amount)] ?? 0);
-  if (!layers.length) {
-    for (const word3 of short2) if (/^(CLR|SKC|(FEW|SCT|BKN|OVC|VV)\S*)$/.test(word3)) layers.push(COVER[word3.slice(0, word3.startsWith("VV") ? 2 : 3)]);
+  const layers = list(p.cloudLayers).map((l) => covers(text2(thing(l).amount), measured(thing(l).base)));
+  if (!layers.length) for (const word3 of short2) {
+    const [, amount, feet] = /^(CLR|SKC|FEW|SCT|BKN|OVC|VV)(\d{3})?/.exec(word3) ?? [];
+    if (amount) layers.push(covers(amount, feet ? Number(feet) * 30.48 : null));
   }
   const clouds = layers.length ? Math.max(...layers) : /partly|scattered/.test(words) ? 0.4 : /mostly cloudy|broken/.test(words) ? 0.75 : /cloudy|overcast/.test(words) ? 1 : 0;
   const deep = /\b4\/(\d{3})\b/.exec(text2(p.rawMessage));
@@ -1302,7 +1305,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "8493c501e88c";
+var VERSION2 = "d48151364683";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(

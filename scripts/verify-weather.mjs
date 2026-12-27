@@ -103,6 +103,8 @@ const inShort = (metar, more) => { const w = read(hourly(0.3, metar, more)); ret
 same(inShort('KBOS 251154Z 28010KT 230V290 5SM RA BR BKN009 OVC013 12/12 A2950 RMK AO2 SLP989 P0011 60058 70231 T01220117 $'), ['rain', 0.65, 1], 'rain in the airport\'s own words');
 same(inShort('KBOS 261154Z 22012KT 10SM CLR 01/M07 A3021 RMK AO2 SLP230 70014 $'), ['clear', 0, 0], 'a clear sky in its words');
 same(inShort('KBOS 231154Z 13009KT 10SM FEW028 BKN055 BKN250 04/00 A3043 RMK AO2 SLP302'), ['cloudy', 0, 0.75], 'clouds in its words');
+same(inShort('KBOS 272154Z 06005KT 10SM BKN140 BKN250 07/03 A3032 RMK AO2 SLP267 T00720028'), ['clear', 0, 0.4], 'thin clouds high up, which the report a minute later calls clear');
+same(inShort('KBOS 241154Z 11014KT 10SM FEW026 BKN040 OVC050 11/10 A3011 RMK AO2'), ['cloudy', 0, 1], 'a closed sky in its words');
 same(inShort('KBOS 271154Z 02015G25KT 1/2SM -SN FG VV008 M02/M03 A2990 RMK AO2 SNB12', { t: -2 }), ['snow', 0.35, 1], 'light snow in its words');
 same(inShort('KBOS 271154Z 02015KT 1/4SM +SNRA VV004 00/M01 A2990', { t: 0 }), ['snow', 1, 1], 'heavy snow and rain in its words');
 same(inShort('KBOS 271154Z 02025KT 6SM BLSN SCT040 M05/M09 A2990', { t: -5 })?.[0], 'clear', 'blowing snow in its words');

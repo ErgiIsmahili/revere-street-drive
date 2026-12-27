@@ -58,6 +58,9 @@ export function readWeather(from: unknown): WeatherNow | null {
 const OLDEST = 3 * 3600e3;
 /** How much of the sky each kind of cloud layer covers. VV is a sky that cannot be seen. */
 const COVER: Record<string, number> = { CLR: 0, SKC: 0, FEW: 0.2, SCT: 0.4, BKN: 0.75, OVC: 1, VV: 1 };
+/** Clouds above 12,000 feet are thin and let the sun through. Only the hourly reports list them, so the sky would turn gray for a moment every hour (m). */
+const HIGH = 3700;
+const covers = (amount: string, base: number | null): number => (base !== null && base > HIGH ? Math.min(0.4, COVER[amount] ?? 0) : (COVER[amount] ?? 0));
 const HARD: Record<string, number> = { light: 0.35, moderate: 0.65, heavy: 1 };
 /** Fog that lets one see farther than this is not worth drawing (m). */
 const FOGGY = 5000;
@@ -120,8 +123,11 @@ function readObservation(from: unknown): Observation | null {
     found = true;
   }
   if (!found) for (const part of words.split(/ and |,|\//)) note(part, /light/.test(part) ? HARD.light : /heavy/.test(part) ? HARD.heavy : HARD.moderate);
-  const layers = list(p.cloudLayers).map((l) => COVER[text(thing(l).amount)] ?? 0);
-  if (!layers.length) for (const word of short) if (/^(CLR|SKC|(FEW|SCT|BKN|OVC|VV)\S*)$/.test(word)) layers.push(COVER[word.slice(0, word.startsWith('VV') ? 2 : 3)]);
+  const layers = list(p.cloudLayers).map((l) => covers(text(thing(l).amount), measured(thing(l).base)));
+  if (!layers.length) for (const word of short) {
+    const [, amount, feet] = /^(CLR|SKC|FEW|SCT|BKN|OVC|VV)(\d{3})?/.exec(word) ?? [];
+    if (amount) layers.push(covers(amount, feet ? Number(feet) * 30.48 : null));
+  }
   const clouds = layers.length ? Math.max(...layers) : /partly|scattered/.test(words) ? 0.4 : /mostly cloudy|broken/.test(words) ? 0.75 : /cloudy|overcast/.test(words) ? 1 : 0;
   const deep = /\b4\/(\d{3})\b/.exec(text(p.rawMessage));
   return { at, ...seen, tells: found || layers.length > 0 || words !== '', clouds, temperature: measured(p.temperature), wind: measured(p.windSpeed), sight: measured(p.visibility), depth: deep ? Number(deep[1]) : null };
