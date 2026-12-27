@@ -1,4 +1,4 @@
-// Room server d48151364683
+// Room server 4bf9fcc92afa
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -976,6 +976,7 @@ var matchReferee = (room) => new MatchReferee(room);
 
 // src/net/weather.ts
 var WEATHERS = ["clear", "cloudy", "mist", "rain", "snow"];
+var isLater = (now3, before) => now3.at === void 0 || before.at === void 0 || now3.at > before.at;
 var thing = (v) => v && typeof v === "object" ? v : {};
 var list = (v) => Array.isArray(v) ? v : [];
 var text2 = (v) => typeof v === "string" ? v : "";
@@ -988,13 +989,15 @@ function readWeather(from) {
   if (!kind) return null;
   const share = (v) => clamp(number(v) ?? 0);
   const temperature = number(w.temperature);
+  const at = number(w.at);
   return {
     kind,
     amount: share(w.amount),
     clouds: share(w.clouds),
     lying: share(w.lying),
     wind: clamp(number(w.wind) ?? 0, 0, 40),
-    temperature: temperature === null ? null : clamp(temperature, -40, 45)
+    temperature: temperature === null ? null : clamp(temperature, -40, 45),
+    ...at !== null && { at }
   };
 }
 var OLDEST = 3 * 36e5;
@@ -1080,7 +1083,8 @@ function readStation(latest, before, now3) {
     clouds: short(kind === "rain" || kind === "snow" ? Math.max(0.75, o.clouds) : o.clouds),
     lying: short(snowLeft(before, now3)),
     wind: Math.round(clamp(o.wind ?? 3, 0, 40)),
-    temperature: o.temperature === null ? null : Math.round(o.temperature)
+    temperature: o.temperature === null ? null : Math.round(o.temperature),
+    at: o.at
   };
 }
 
@@ -1103,7 +1107,7 @@ var skyKeeper = (room) => {
       const wanted = readSky(msg);
       if (!wanted) return;
       if (msg.type === "real") {
-        if (!sky?.real || !wanted.real || JSON.stringify(sky.real) === JSON.stringify(wanted.real)) return;
+        if (!sky?.real || !wanted.real || !isLater(wanted.real, sky.real) || JSON.stringify(sky.real) === JSON.stringify(wanted.real)) return;
         sky = { ...sky, weather: wanted.weather, real: wanted.real };
         room.sendAll({ part: "sky", type: "real", ...tellSky(sky) }, from);
       } else if (sky && msg.type === "hello") room.send(from, { part: "sky", type: "now", ...tellSky(sky) });
@@ -1305,7 +1309,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "d48151364683";
+var VERSION2 = "4bf9fcc92afa";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(

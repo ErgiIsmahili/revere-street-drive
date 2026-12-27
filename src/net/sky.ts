@@ -1,6 +1,6 @@
 import type { PlayerId } from './protocol';
 import type { RoomPartMaker } from './referee';
-import { WEATHERS, readWeather, type Weather, type WeatherNow } from './weather';
+import { WEATHERS, isLater, readWeather, type Weather, type WeatherNow } from './weather';
 
 /** What the sky can be, as in GameContext.sky. */
 export const TIMES = ['day', 'golden', 'night'] as const;
@@ -32,7 +32,8 @@ export function readSky(from: unknown): RoomSky | null {
 /**
  * Keeps the time of day and the weather the same for everyone. Whoever comes says what they have ('hello'): the
  * first one in the room sets it, and the others get what is there. After that, 'pick' changes it for all. While the sky
- * follows the real weather, whoever hears about a change first tells the others ('real').
+ * follows the real weather, whoever hears about a change first tells the others ('real'). Several copies of the server can hold
+ * answers of different age, so only a later one counts.
  */
 export const skyKeeper: RoomPartMaker = (room) => {
   let sky: RoomSky | null = null;
@@ -42,7 +43,7 @@ export const skyKeeper: RoomPartMaker = (room) => {
       const wanted = readSky(msg);
       if (!wanted) return;
       if (msg.type === 'real') {
-        if (!sky?.real || !wanted.real || JSON.stringify(sky.real) === JSON.stringify(wanted.real)) return;
+        if (!sky?.real || !wanted.real || !isLater(wanted.real, sky.real) || JSON.stringify(sky.real) === JSON.stringify(wanted.real)) return;
         sky = { ...sky, weather: wanted.weather, real: wanted.real };
         room.sendAll({ part: 'sky', type: 'real', ...tellSky(sky) }, from);
       } else if (sky && msg.type === 'hello') room.send(from, { part: 'sky', type: 'now', ...tellSky(sky) });

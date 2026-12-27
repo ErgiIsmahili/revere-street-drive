@@ -43,7 +43,7 @@ import { mountSeasonChoice, mountWeatherChoice, savedWeather, type WeatherChoice
 import { RealWeather, weatherServer } from './game/realWeather';
 import { WeatherSystem } from './game/weather';
 import { cloudsIn, fogIn, isGray, snowAir } from './game/weatherLook';
-import { PICKED, WEATHERS, type WeatherNow } from './net/weather';
+import { PICKED, WEATHERS, isLater, type WeatherNow } from './net/weather';
 import { BenchCameraPose, BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CameraTargetOverride, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager, isShortcut, isTyping } from './game/inputManager';
@@ -1215,7 +1215,8 @@ async function bootstrap(): Promise<void> {
   const weatherAtStart = bench.enabled ? 'clear' : savedWeather();
   applyWeather(weatherAtStart === 'auto' ? (realWeather.now ?? PICKED.clear) : PICKED[weatherAtStart], weatherAtStart === 'auto');
   realWeather.onAnswer((now) => {
-    if (!weatherIsReal) return;
+    // A friend may have heard of a later one already
+    if (!weatherIsReal || !isLater(now, currentWeather)) return;
     applyWeather(now, true);
     for (const hear of skyEars) hear(skyNow(), 'real');
   });

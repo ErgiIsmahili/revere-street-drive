@@ -58,7 +58,12 @@ const seen = (hours, { text = 'Clear', now = [], sky = ['CLR'], t = 5, wind = 18
   },
 });
 const all = (...list) => ({ type: 'FeatureCollection', features: list });
-const read = (latest, before = null) => W.readStation(latest, before, NOW);
+/** Without the time of the measurement, which has a check of its own. */
+const read = (latest, before = null) => {
+  const answer = W.readStation(latest, before, NOW);
+  if (answer) delete answer.at;
+  return answer;
+};
 const kind = (latest) => read(latest)?.kind;
 
 same(read(seen(0.3, { sky: ['FEW', 'SCT'] })), { kind: 'clear', amount: 0, clouds: 0.4, lying: 0, wind: 5, temperature: 5 }, 'a few clouds');
@@ -89,6 +94,7 @@ for (const [what, answer] of Object.entries({ nothing: null, 'a word': 'closed',
   same(read(answer), null, what);
 const bare = read(without('temperature', 'windSpeed', 'presentWeather', 'textDescription', 'visibility'));
 same(bare, { kind: 'cloudy', amount: 0, clouds: 1, lying: 0, wind: 3, temperature: null }, 'values that are missing');
+same(W.readStation(seen(0.5), null, NOW).at, NOW - 0.5 * 3600e3, 'when it was measured');
 const nulls = seen(0.3);
 for (const k of ['temperature', 'windSpeed', 'visibility']) nulls.properties[k].value = null;
 Object.assign(nulls.properties, { cloudLayers: [null, { amount: 7 }], presentWeather: [null, 3, { weather: null }] });
