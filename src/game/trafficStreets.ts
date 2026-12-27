@@ -11,6 +11,7 @@ export function trafficLane(road: RoadData, dir: 1 | -1, slot: number): number {
   const w = spec.effW;
   if (spec.oneWay) {
     if (spec.lanes === 1) return spec.shift;
+    if (spec.hasCurbParking && spec.lanes === 3) return spec.shift + (((slot % 3) - 1) * spec.parkedLane * 4) / 3;
     if (spec.hasCurbParking) return spec.shift + (slot % 2 === 0 ? -spec.parkedLane : spec.parkedLane);
     if (spec.lanes === 2) return (slot % 2 === 0 ? -0.23 : 0.23) * w;
     if (spec.lanes === 3) return [-0.31, 0, 0.31][slot % 3] * w;
