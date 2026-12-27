@@ -590,9 +590,9 @@ function dog(level) {
     leg(`${side}UpLeg`, `${side}Leg`, [[0.48, -0.24, 0.05, 0.085], [0.29, -0.265, 0.032, 0.045], [0.24, -0.3, 0.024, 0.03], [0.05, -0.285, 0.021, 0.024], [0.035, -0.265, 0.029, 0.045], [0.0, -0.26, 0.029, 0.045]].filter((_, i) => level < 2 || i !== 3));
   }
   c.tube([[0, 0.52, -0.32, 0.026], [0, 0.56, -0.42, 0.024], [0, 0.63, -0.5, 0.02], [0, 0.7, -0.53, 0.008]].filter((_, i) => level < 2 || i % 2 === 0 || i === 3).map(([x, y, z, r]) => ring([x, y, z], RIGHT, UP, r, r, level === 2 ? 3 : 5, { sure: J.LeftToeBase })), fur);
-  // A collar, and the leash up to the hand. Its last joint is where the hand is
+  // A collar, and the leash up to the hand. Its last joint is where the hand is. Upright, or it would be flat from the side
   c.tube([[0.285, 0.565], [0.305, 0.578]].map(([z, y]) => ring([0, y, z], RIGHT, unit([0, 0.75, -0.65]), 0.068, 0.076, segs, { sure: J.Neck })), { color: WHITE, part: PART.hat, piece: PIECE.always });
-  c.tube(steps(0, 1, level === 2 ? 1 : 3).map((t) => ring([0, 0.6 - 0.09 * Math.sin(t * Math.PI), 0.3], RIGHT, FRONT, 0.011, 0.011, 3)), { color: WHITE, part: PART.hat, piece: PIECE.bag });
+  c.tube(steps(0, 1, level === 2 ? 1 : 3).map((t) => ring([0, 0.6 - 0.09 * Math.sin(t * Math.PI), 0.3], RIGHT, UP, 0.011, 0.011, 3)), { color: WHITE, part: PART.hat, piece: PIECE.bag });
   const n = c.points.length / 1;
   const cuts = level === 2 ? 2 : 4;
   c.points.slice(n - cuts * 3).forEach((q, i) => { const t = Math.floor(i / 3) / (cuts - 1); q.w = [[J.RightToeBase, t], [J.Neck, 1 - t]]; });
