@@ -11,6 +11,7 @@ import { loadGame } from './traffic-map.mjs';
 
 const G = await loadGame(`
   export * from './src/game/streetPeople';
+  export { pastMapEnd } from './src/game/mapEnd';
   export { Paths } from './src/game/crowdPaths';
   export { readCrowd, readCloseUp, PIECE } from './src/game/crowdFile';
   export { canJog } from './src/game/crowdDress';
@@ -81,6 +82,21 @@ const PLACES = { broadway: [-1500, 1335], shirley: [-139, 1283], boulevard: [652
   check('people on Broadway at noon against a side street', `${at.broadway[0]} to ${at.shawmut[0]}`, at.broadway[0] > at.shawmut[0] * 1.8, 'about twice as many or more');
   check('people out at 3 in the morning, at most', Math.max(...Object.values(at).map((n) => n[3])), Object.values(at).every((n) => n[3] <= 6), 'up to 6');
   check('the boulevard in winter against summer', `${at.boulevard[1]} to ${at.boulevard[0]}`, at.boulevard[1] < at.boulevard[0] * 0.5, 'less than half');
+}
+
+// --- At the barrier around the map
+{
+  const past = new Set();
+  const noon = { hour: 13, season: 'summer', rain: false };
+  for (let seed = 1; seed <= 6; seed++) {
+    const street = new G.StreetPeople(paths, ground, crowd.looks, 300, randomFrom(seed));
+    street.settle(-3000, 800, noon);
+    for (let i = 0; i < 40 * 30; i++) {
+      street.update(1 / 30, standing(-3000, 800), noon, null);
+      for (const w of street.walkers) if (w.active && G.pastMapEnd(w.renderX, w.renderZ) > 0) past.add(`${w.act} at ${w.renderX.toFixed(0)}, ${w.renderZ.toFixed(0)}`);
+    }
+  }
+  check('people who walked off the map', past.size, past.size === 0, 'nobody', [...past]);
 }
 
 // --- How they move, with real traffic
