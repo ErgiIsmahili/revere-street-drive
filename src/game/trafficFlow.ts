@@ -45,6 +45,8 @@ export interface TrafficCar {
   number: number;
   /** What it looks like: the same number, from 0 to 1, for everyone. */
   look: number;
+  /** Where the player ran into it, to the right of its middle and behind it, and how far that pushed it in the same two ways (m). */
+  dent: [number, number, number, number];
   /** Speeding up or, below zero, braking (m/s²). */
   gas: number;
   /** Meters driven, which way the front wheels point, and how far the nose dips while braking. */
@@ -243,6 +245,7 @@ export class TrafficFlow {
       const c = this.spare.pop() ?? newCar();
       Object.assign(c, isBus(round, group) ? BUS : CAR, { round, group, number, leg, s, v, late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, forPlayer: false, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, driven: 0, steer: 0, dip: 0, gas: 0, braking: v < 0.5, look: chance(round.id, group * 4 + number, 7) });
       Object.assign(c.plan, this.spot);
+      c.dent.fill(0);
       this.place(c, 0);
       if (arrived && !this.couldStop(c, others)) {
         this.spare.push(c);
@@ -746,7 +749,7 @@ function heightAt(x: number, z: number, track: Track): number {
 
 function newCar(): TrafficCar {
   return {
-    ...CAR, x: 0, y: 0, z: 0, heading: 0, currentSpeed: 0, pitch: 0, roll: 0, look: 0, gas: 0, driven: 0, steer: 0, dip: 0, braking: false, blinker: 0, shown: 0,
+    ...CAR, x: 0, y: 0, z: 0, heading: 0, currentSpeed: 0, pitch: 0, roll: 0, look: 0, gas: 0, driven: 0, steer: 0, dip: 0, braking: false, blinker: 0, shown: 0, dent: [0, 0, 0, 0],
     round: null as unknown as Round, group: 0, number: 0, plan: { leg: null as unknown as Leg, s: 0, v: 0 }, leg: null as unknown as Leg, s: 0, v: 0,
     late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, forPlayer: false, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, allowed: false, fx: 0, fz: 0,
   };

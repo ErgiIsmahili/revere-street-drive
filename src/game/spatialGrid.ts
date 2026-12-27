@@ -1,6 +1,7 @@
 import { getTerrainHeight } from '../data/elevation';
 import { REVERE_CITY, getEffectiveRoadWidth } from '../data/revereCity';
 import { isUpperRoad, nearDeck, upperAt } from '../data/crossings';
+import type { Solid } from './crashVoice';
 
 export interface BuildingCollider {
   minX: number;
@@ -9,11 +10,14 @@ export interface BuildingCollider {
   maxZ: number;
   pts: [number, number][];
   addr?: string;
+  /** What it is made of, for how it sounds when a car runs into it. Stone if it does not say. */
+  of?: Solid;
   _stamp?: number;
 }
 
 /** `lo` and `hi`: heights above sea level between which the barrier stops people, for places with more than one level. */
 interface BarrierSegment {
+  of: Solid;
   lo?: number;
   hi?: number;
   ax: number;
@@ -33,6 +37,8 @@ export interface CircleCollisionResult {
   hit: boolean;
   nx: number;
   nz: number;
+  /** What was hit. */
+  what: Solid;
 }
 
 /** Packs signed 2D grid coordinates into a collision-free integer key (zero string GC!). */
@@ -58,7 +64,7 @@ export class SpatialColliderGrid {
   private keepOut: ((x: number, z: number, radius: number) => boolean) | null = null;
   private keepStreetOut: ((x: number, z: number, radius: number) => boolean) | null = null;
   private queryStamp = 0;
-  private result: CircleCollisionResult = { x: 0, z: 0, hit: false, nx: 0, nz: 0 };
+  private result: CircleCollisionResult = { x: 0, z: 0, hit: false, nx: 0, nz: 0, what: 'brick' };
 
   /** Keeps parked cars, trees, poles and the like off some ground. People and cars can still go there. */
   /** `forStreets` is the part of it that also holds for the sidewalks of a street. */
@@ -86,13 +92,14 @@ export class SpatialColliderGrid {
     }
   }
 
-  public addBarrierSegment(ax: number, az: number, bx: number, bz: number, lo?: number, hi?: number): void {
+  /** What stands on one level only is part of a bridge or a station, and those are concrete. The rest are fences, unless `of` says otherwise. */
+  public addBarrierSegment(ax: number, az: number, bx: number, bz: number, lo?: number, hi?: number, of: Solid = lo === undefined && hi === undefined ? 'fence' : 'brick'): void {
     if (Math.hypot(bx - ax, bz - az) < 0.15) return;
     const minX = Math.min(ax, bx);
     const maxX = Math.max(ax, bx);
     const minZ = Math.min(az, bz);
     const maxZ = Math.max(az, bz);
-    const seg: BarrierSegment = { ax, az, bx, bz, minX, maxX, minZ, maxZ, lo, hi, _stamp: 0 };
+    const seg: BarrierSegment = { ax, az, bx, bz, minX, maxX, minZ, maxZ, of, lo, hi, _stamp: 0 };
     const pad = 2.0;
     const x0 = Math.floor((minX - pad) / this.cellSize);
     const x1 = Math.floor((maxX + pad) / this.cellSize);
@@ -235,6 +242,7 @@ export class SpatialColliderGrid {
     let hit = false;
     let hitNx = 0;
     let hitNz = 0;
+    let what: Solid = 'brick';
     const rSq = radius * radius;
 
     for (let dx = -1; dx <= 1; dx++) {
@@ -314,6 +322,7 @@ export class SpatialColliderGrid {
             hit = true;
             hitNx = nx;
             hitNz = nz;
+            what = col.of ?? 'brick';
           }
         }
       }
@@ -378,6 +387,7 @@ export class SpatialColliderGrid {
               hit = true;
               hitNx = nx;
               hitNz = nz;
+              what = seg.of;
             }
           }
         }
@@ -389,6 +399,7 @@ export class SpatialColliderGrid {
     this.result.hit = hit;
     this.result.nx = hitNx;
     this.result.nz = hitNz;
+    this.result.what = what;
     return this.result;
   }
 }
