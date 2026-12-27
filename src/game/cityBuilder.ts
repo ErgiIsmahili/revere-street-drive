@@ -3054,20 +3054,9 @@ async function buildRoadsAndSidewalks(
           uniform float uRainRate;
           uniform float uParking;
           uniform vec2 uPlain; // where across the street there are no lines
-          float rvRoadHash(vec2 p) {
-            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-          }
-          float rvRoadNoise(vec2 p) {
-            vec2 i = floor(p);
-            vec2 f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            return mix(
-              mix(rvRoadHash(i), rvRoadHash(i + vec2(1.0, 0.0)), f.x),
-              mix(rvRoadHash(i + vec2(0.0, 1.0)), rvRoadHash(i + vec2(1.0, 1.0)), f.x),
-              f.y
-            );
-          }
-          ${ROAD_PARS}`
+          ${ROAD_PARS}
+          float rvRoadHash(vec2 p) { return wearHash(p); }
+          float rvRoadNoise(vec2 p) { return wearNoise(p); }`
         )
         .replace(
           '#include <color_fragment>',

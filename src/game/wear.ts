@@ -37,12 +37,17 @@ export function spotHash(x: number, z: number, k = 0): number {
 /** Height above the ground, in meters, at the top of what the fourth part of a wall's color can say. The very top means clean. */
 export const WEAR_TALL = 16;
 
-/** Noise without sines, which look different on some graphics chips. */
+/** Noise without sines: of numbers as large as a place in the city times 48 they come out in rows, like woven cloth. */
 export const WEAR_NOISE = /* glsl */ `
   float wearHash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
+  }
+  vec2 wearHash2(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.xx + q.yz) * q.zy);
   }
   float wearNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);

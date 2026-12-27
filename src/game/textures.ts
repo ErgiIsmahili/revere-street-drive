@@ -2244,7 +2244,7 @@ export function createSidewalkTexture(): {
       const u = x / S;
       const isCurb = x < curbEndPx;
       const fbm = cloudy(u, v);
-      const broom = Math.sin(y * 2.1 + fbm * 3.5) * 3.2; // Fine transverse concrete broom finish
+      const broom = Math.sin(y * 2.1 + fbm * 3.5) * 1.3; // Fine transverse concrete broom finish, too fine to see from a car
       const grit = (rand() - 0.5) * 14;
       const idx = (y * S + x) * 4;
 

@@ -16,6 +16,7 @@ import { SCHOOLYARD_MOUTHS } from './playgrounds';
 import { isDug } from '../data/suffolkDowns';
 import { DEPTH, Lot, Pt, Row, STALL, Strip, StripKind, WALK, cellKey, hash, insideRings, lotAt, put, readLots, stripAt } from './lotData';
 import { breathe } from './startup';
+import { WEAR_NOISE } from './wear';
 
 /** Height of the paving above the ground, and of curbs and walks above that. */
 const PAVE = 0.068;
@@ -312,13 +313,10 @@ function bedInside(lot: Lot, ringAt: number, beds: Buf): void {
 // ---------------------------------------------------------------- looks
 
 const NOISE = /* glsl */ `
-  float lhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  vec2 lhash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
-  float lnoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(lhash(i), lhash(i + vec2(1.0, 0.0)), f.x), mix(lhash(i + vec2(0.0, 1.0)), lhash(i + vec2(1.0, 1.0)), f.x), f.y);
-  }
+  ${WEAR_NOISE}
+  float lhash(vec2 p) { return wearHash(p); }
+  vec2 lhash2(vec2 p) { return wearHash2(p); }
+  float lnoise(vec2 p) { return wearNoise(p); }
 `;
 
 /** Asphalt that grays, cracks and gets patched with age, or packed dirt in work yards. */

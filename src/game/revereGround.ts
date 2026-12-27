@@ -130,8 +130,8 @@ export const standAt = (x: number, z: number, roadGrid: RoadClearanceGrid): numb
 const NOISE = /* glsl */ `
   uniform float uWear;
   ${WEAR_NOISE}
-  float rgHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
-  vec2 rgHash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+  float rgHash(vec2 p) { return wearHash(p); }
+  vec2 rgHash2(vec2 p) { return wearHash2(p); }
 `;
 
 /** Declarations for the road shader. */
@@ -210,7 +210,7 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
     float paint = smoothstep(0.10, 0.22, light);
     // Fresh asphalt hides the photo's cracks; older asphalt shows them
     vec3 base = mix(soft, sharp, (1.0 - paint) * smoothstep(0.36, 0.9, rgWear) * 0.85);
-    float tiny = 1.0 - smoothstep(0.007, 0.021, rvFoot);
+    float tiny = 1.0 - smoothstep(0.009, 0.028, rvFoot);
     float speck = mix(0.5, rgHash(floor(rvW * 48.0)), tiny);
     float grain = 0.72 + 0.16 * rvGrainHi + 0.12 * rvGrainMid + 0.28 * speck;
     float tone = mix(0.60, 1.36, rgWear) * (0.82 + 0.36 * fract(rgSeed * 7.3)) * (0.88 + 0.24 * rvMacroWear);
@@ -266,7 +266,7 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
         tar = (1.0 - smoothstep(0.025, 0.045 + px, d)) * step(from, across) * step(across, from + 0.35 + 0.65 * r4.y);
       }
       float seam = abs(across - 0.5 - (rvRoadNoise(vec2(along * 0.22, rgSeed * 60.0)) - 0.5) * 0.10) * 8.0;
-      tar = max(tar, (1.0 - smoothstep(0.025, 0.045 + fwidth(across) * 8.0, seam)) * step(0.48, rvRoadNoise(vec2(along * 0.045, rgSeed * 90.0))));
+      tar = max(tar, (1.0 - smoothstep(0.012, 0.028 + fwidth(across) * 8.0, seam)) * step(0.48, rvRoadNoise(vec2(along * 0.045, rgSeed * 90.0))));
       tar *= smoothstep(0.28, 0.42, rgWear) * step(0.3, rgSeed) * (1.0 - rgKind);
       base *= 1.0 - 0.58 * tar;
       ${worn ? ROAD_USE : ''}
@@ -327,7 +327,7 @@ export const walkLook = (worn: boolean): string => /* glsl */ `
       vec2 in01 = vec2(fract(vMapUv.x), fract(vMapUv.y * 4.0));
       // A crack from side to side in some slabs
       if (fract(r.x * 13.0) < age * 0.42) {
-        float bend = (rgHash(floor(vec2(in01.x * 7.0, slab))) - 0.5) * 0.05;
+        float bend = (wearNoise(vec2(in01.x * 7.0, slab * 3.0)) - 0.5) * 0.09;
         float d = abs(in01.y - 0.25 - 0.5 * r.y - (in01.x - 0.5) * (r.x - 0.5) * 0.9 - bend);
         diffuseColor.rgb *= 1.0 - 0.55 * near * (1.0 - smoothstep(0.003, 0.013, d));
       }
