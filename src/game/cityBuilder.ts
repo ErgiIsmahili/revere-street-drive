@@ -3114,7 +3114,7 @@ async function buildRoadsAndSidewalks(
           normal = normalize(mix(nonPerturbedNormal, normal, vColor.g > 0.75 ? 1.0 : 0.25 + 0.75 * vColor.r));
           // Flatten asphalt grain inside standing puddles + add live concentric raindrop ripples during Rain!
           if (rvPuddle > 0.02) {
-            normal = normalize(mix(normal, vec3(0.0, 0.0, 1.0), rvPuddle * 0.72));
+            normal = normalize(mix(normal, nonPerturbedNormal, rvPuddle * 0.72));
             if (uRainRate > 0.1) {
               vec2 rCell = floor(vRevereRoadPos.xz * 2.2);
               vec2 rLocal = fract(vRevereRoadPos.xz * 2.2) - 0.5;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FAR_COLORS, NPC_CAR_FLEET, type NormalizedCarAsset, getVehicleContactShadowAssets, loadNormalizedCarAsset } from './npcVehicleFleet';
+import { showOnlyShadow, unseen } from './spatialChunks';
 import { BUS, buildBus } from './trafficBus';
 import { Lamps } from './trafficLamps';
 import type { TrafficCar } from './trafficFlow';
@@ -37,6 +38,8 @@ const KINDS: Kind[] = [
 /** Beyond this many meters the light shapes are enough, and beyond the second nobody sees a car's soft shadow. */
 const NEAR = 58;
 const SHADOWS = 150;
+/** How far away the sun still throws shadows of cars. */
+const SHADE = 120;
 /** How far lamps and the light they throw on the street are drawn. */
 const LAMPS = 320;
 const BEAMS = 130;
@@ -89,6 +92,8 @@ export class TrafficFleet {
   private readonly group = new THREE.Group();
   /** Drawn instead of the model until it has arrived, and far away. By shape: sedan, SUV. */
   private readonly light: Crowd[];
+  /** The light shapes once more, for the shadows of all cars nearby: the models have ten times as much to draw. */
+  private readonly shade: Crowd[];
   private readonly near: (Crowd[] | null)[] = KINDS.map(() => null);
   /** How the wheels of each detailed car stand: rolled, steered, and how far the nose dips. Shared by its parts. */
   private readonly moves: (THREE.InstancedBufferAttribute | null)[] = KINDS.map(() => null);
@@ -109,6 +114,12 @@ export class TrafficFleet {
     this.group.name = 'traffic';
     const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.25, envMapIntensity: 1.5 });
     this.light = [standIn(false), standIn(true)].map((geometry) => this.crowd(geometry, paint, true));
+    this.shade = this.light.map(({ mesh }) => {
+      const crowd = this.crowd(mesh.geometry, unseen, false);
+      crowd.mesh.castShadow = true;
+      showOnlyShadow(crowd.mesh, () => crowd.count);
+      return crowd;
+    });
     const { geom, mat } = getVehicleContactShadowAssets();
     this.shadows = this.crowd(geom, mat, false);
     const bus = buildBus();
@@ -145,14 +156,14 @@ export class TrafficFleet {
       for (const name in geom.attributes) own.setAttribute(name, geom.attributes[name]);
       own.setAttribute('moves', moves);
       const crowd = this.crowd(own, material, KINDS[i].tints.length > 0);
-      crowd.mesh.castShadow = crowd.mesh.receiveShadow = true;
+      crowd.mesh.receiveShadow = true;
       return crowd;
     });
     if (!asset.far) return;
     // The light shape made from the model replaces the simple one
     const { mesh } = this.light[KINDS[i].suv ? 1 : 0];
     mesh.geometry.dispose();
-    mesh.geometry = asset.far;
+    mesh.geometry = this.shade[KINDS[i].suv ? 1 : 0].mesh.geometry = asset.far;
     this.shapes[KINDS[i].suv ? 1 : 0] = { height: asset.height, length: asset.length };
   }
 
@@ -169,6 +180,7 @@ export class TrafficFleet {
   }
 
   private readonly m = new THREE.Matrix4();
+  private readonly simple = new THREE.Matrix4();
   private readonly at = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -178,8 +190,9 @@ export class TrafficFleet {
 
   /** Puts all cars in view into the picture, as seen from `eye`. `clock` makes the blinkers blink. */
   public draw(cars: readonly TrafficCar[], eye: THREE.Vector3, view: THREE.Frustum, clock: number): void {
-    const { m, at, turn, euler, size, ball, color, light, near, moves, buses, shadows, beams, lamps, tint } = this;
+    const { m, simple, at, turn, euler, size, ball, color, light, shade, near, moves, buses, shadows, beams, lamps, tint } = this;
     for (const c of light) c.begin();
+    for (const c of shade) c.begin();
     for (const list of near) if (list) for (const c of list) c.begin();
     buses.begin();
     shadows.begin();
@@ -196,8 +209,14 @@ export class TrafficFleet {
       euler.set(c.pitch, -c.heading, -c.roll);
       turn.setFromEuler(euler);
       at.set(c.x, c.y, c.z);
-      m.compose(at, turn, size.set(1, 1, 1));
       const { tints, suv } = KINDS[kind];
+      const shape = suv ? 1 : 0;
+      if (!c.bus) {
+        const own = this.sizes[kind];
+        simple.compose(at, turn, size.set(1, own.height / this.shapes[shape].height, own.length / this.shapes[shape].length));
+        if (d < SHADE) shade[shape].add(simple);
+      }
+      m.compose(at, turn, size.set(1, 1, 1));
       tint.setHex(tints.length > 0 ? tints[Math.floor(((c.look * 997) % 1) * tints.length)] : 0xffffff);
       const models = d < NEAR * this.scale ? near[kind] : null;
       if (c.bus) {
@@ -207,10 +226,7 @@ export class TrafficFleet {
         this.move(moves[kind]!, models[0].count, c, this.specs[kind].wheels[2]);
         for (const model of models) model.add(m, tint);
       } else {
-        const shape = suv ? 1 : 0;
-        const own = this.sizes[kind];
-        m.compose(at, turn, size.set(1, own.height / this.shapes[shape].height, own.length / this.shapes[shape].length));
-        light[shape].add(m, color.setHex(FAR_COLORS[KINDS[kind].id]).multiply(tint));
+        light[shape].add(simple, color.setHex(FAR_COLORS[KINDS[kind].id]).multiply(tint));
       }
       if (d < LAMPS) this.shine(c, spec.head, spec.tail, d, eye, clock);
       if (this.night > 0.05 && d < BEAMS) {
@@ -224,6 +240,10 @@ export class TrafficFleet {
       }
     }
     for (const c of light) c.end();
+    for (const c of shade) {
+      c.end();
+      c.mesh.count = 0; // until the shadows are drawn
+    }
     for (let kind = 0; kind < near.length; kind++) {
       const list = near[kind];
       if (!list) continue;

@@ -558,15 +558,15 @@ async function bootstrap(): Promise<void> {
 
     // By day, clouds spread the light of the sun over the whole sky. At dusk they mostly take it away
     const byDay = (dusk: number, day: number) => dusk + (day - dusk) * daylight();
-    scene.environmentIntensity = p.envIntensity * (isRain ? byDay(0.72, 1.6) : isMist ? 0.95 : 1.0);
+    scene.environmentIntensity = p.envIntensity * (isRain ? byDay(0.72, 1.2) : isMist ? 0.95 : 1.0);
     sunLight.color.setHex(p.sunColor);
     sunLight.intensity = p.sunIntensity * (isRain ? byDay(0.34, 0.07) : isMist ? byDay(0.68, 0.42) : 1.0);
-    hemiLight.color.setHex(isRain && t !== 'night' ? 0x6b7c92 : p.hemiSky);
-    hemiLight.groundColor.setHex(p.hemiGround);
-    hemiLight.intensity = p.hemiIntensity * (isRain ? 1.05 : 1.0);
+    hemiLight.color.setHex(seen.hemiSky);
+    hemiLight.groundColor.setHex(seen.hemiGround);
+    hemiLight.intensity = p.hemiIntensity * (isRain ? byDay(1.05, 1.8) : 1.0);
     fillLight.color.setHex(p.fillColor);
     fillLight.intensity = p.fillIntensity * (isRain ? byDay(0.6, 1.4) : 1.0);
-    renderer.toneMappingExposure = p.exposure * (isRain ? byDay(0.94, 1) : isMist ? byDay(1, 0.9) : 1.0);
+    renderer.toneMappingExposure = p.exposure * (isRain ? byDay(0.94, 1.15) : isMist ? byDay(1, 0.9) : 1.0);
     // A sunny day has no dark corners
     corners.style.opacity = String(isRain ? 1 : 1 - 0.65 * daylight());
     syncPostMood();

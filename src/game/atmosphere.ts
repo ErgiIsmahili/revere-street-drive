@@ -48,24 +48,24 @@ export const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
     fogColor: 0xb9a5a6,
     fogDensity: 0.00056,
     sunColor: 0xffb078,
-    sunIntensity: 3.4,
+    sunIntensity: 3.1,
     sunPos: [-209, 84, 56],
     seenSun: [-477, 38, 128],
     hemiSky: 0x9fabc9,
-    hemiGround: 0x4a4643,
-    hemiIntensity: 0.95,
+    hemiGround: 0x393633,
+    hemiIntensity: 1.6, // so that the street does not go black between glowing walls
     envIntensity: 0.66,
     fillColor: 0xefdce6,
     fillIntensity: 0.4,
     headlightOpacity: 0.3,
     lamps: 0.15,
     nightFactor: 0.0,
-    exposure: 1.22,
+    exposure: 1.38,
     useHdriBackground: false,
     finish: true,
   },
   day: {
-    // A clear morning by the sea. The sun gives about five times the light of the sky, which is all that shadows get,
+    // A clear morning by the sea. The sun gives about four times the light of the sky, which is all that shadows get,
     // and pale streets send a warm glow back up at the walls
     skyTop: 0x134a94,
     skyMid: 0x4b93d6,
@@ -77,16 +77,16 @@ export const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
     sunIntensity: 9,
     sunPos: [275, 345, 189],
     seenSun: [255, 343, 175],
-    hemiSky: 0x7c8088,
-    hemiGround: 0xcbbfad,
-    hemiIntensity: 1.0,
+    hemiSky: 0x8a8f98,
+    hemiGround: 0x9c9384,
+    hemiIntensity: 1.8,
     envIntensity: 0.65,
     fillColor: 0xd1ddff,
     fillIntensity: 1.0,
     headlightOpacity: 0.0,
     lamps: 0,
     nightFactor: 0.0,
-    exposure: 1.35,
+    exposure: 1.4,
     useHdriBackground: true,
     finish: true,
   },
@@ -111,7 +111,7 @@ export const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
     headlightOpacity: 0.82,
     lamps: 1,
     nightFactor: 1.0,
-    exposure: 1.0,
+    exposure: 1.07,
     useHdriBackground: false,
   },
 };
@@ -143,14 +143,14 @@ const { day, golden, night } = ATMOSPHERES;
 const late: Look = {
   ...day,
   skyTop: 0x1b4f97, skyMid: 0x6ba0d4, skyHorizon: 0xf7dcb4, farMid: 0x5a93cf, farHorizon: 0xd3dfec, cloudColor: 0xfff0da, fogColor: 0xb3c0ca,
-  sunColor: 0xffdca6, sunIntensity: 6.6, hemiSky: 0x8592a2, hemiGround: 0xa0917e, hemiIntensity: 1.15, envIntensity: 0.72,
-  fillColor: 0xe0dcf2, fillIntensity: 0.75, exposure: 1.35,
+  sunColor: 0xffdca6, sunIntensity: 6.6, hemiSky: 0x98a0ac, hemiGround: 0x766b5e, hemiIntensity: 2.2, envIntensity: 0.72,
+  fillColor: 0xe0dcf2, fillIntensity: 0.75, exposure: 1.4,
 };
 /** The sun touching the horizon. */
 const setting: Look = {
   ...golden,
   skyTop: 0x22447a, skyMid: 0x9c8c9e, skyHorizon: 0xffb072, farMid: 0x66779f, farHorizon: 0xb9a0b0, cloudColor: 0xf3b69c, fogColor: 0x9c8b92,
-  sunColor: 0xffa066, sunIntensity: 2.1, hemiSky: 0x8f97b8, hemiIntensity: 0.75, fillIntensity: 0.3, exposure: 1.15, lamps: 0.5, headlightOpacity: 0.45,
+  sunColor: 0xffa066, sunIntensity: 2.1, hemiSky: 0x8f97b8, hemiIntensity: 1.1, fillIntensity: 0.3, exposure: 1.22, lamps: 0.5, headlightOpacity: 0.45,
 };
 /** The sun just gone: the sky still glows where it went, and the street lamps are on. */
 const dusk: Look = {
@@ -175,9 +175,17 @@ const BY_HEIGHT: [number, Look][] = [
 ];
 
 /** A sky full of rain clouds, from dusk (0) to the middle of the day (1). */
-export function rainSky(daylight: number): Pick<Look, 'skyTop' | 'skyMid' | 'skyHorizon' | 'cloudColor' | 'fogColor'> {
+export function rainSky(daylight: number): Pick<Look, 'skyTop' | 'skyMid' | 'skyHorizon' | 'cloudColor' | 'fogColor' | 'hemiSky' | 'hemiGround'> {
   const by = (dusk: number, day: number): number => mixColor(dusk, day, daylight);
-  return { skyTop: by(0x2c3747, 0x87929c), skyMid: by(0x455264, 0xa3adb5), skyHorizon: by(0x708094, 0xc0c7cc), cloudColor: by(0x768394, 0xb4bcc3), fogColor: by(0x627285, 0xa4adb5) };
+  return {
+    skyTop: by(0x2c3747, 0x87929c),
+    skyMid: by(0x455264, 0xa3adb5),
+    skyHorizon: by(0x708094, 0xc0c7cc),
+    cloudColor: by(0x768394, 0xb4bcc3),
+    fogColor: by(0x627285, 0xa4adb5),
+    hemiSky: by(0x6b7c92, 0xa3a9af),
+    hemiGround: by(0x393633, 0x6a6a6a),
+  };
 }
 
 export interface Sky {
