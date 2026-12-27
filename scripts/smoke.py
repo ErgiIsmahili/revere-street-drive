@@ -928,7 +928,7 @@ def run_into_it(page: Page, name: str) -> None:
     page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); document.getElementById('btn-audio').click(); }")
     marks = page.evaluate("() => marks()")
     check(marks == {"worn": False, "bent": False, "copies": 0}, "it is as good as new after a reset", str(marks))
-    page.wait_for_timeout(700)
+    page.wait_for_timeout(1600)  # longer than what cityLevel listens back
     if plays:
         check(page.evaluate("() => cityLevel()") < 0.0001, "and all is quiet once the sound is off")
 
