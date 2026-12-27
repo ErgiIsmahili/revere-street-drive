@@ -36,6 +36,8 @@ export interface RoadData {
   lf?: number; // asymmetric forward lanes along p[] direction (e.g. 2+1 arterials)
   lb?: number; // asymmetric backward lanes opposite p[] direction
   pk?: [number, number]; // measured on the aerial photo: parking lanes left and right of the driving lanes along p[] (m)
+  sh?: 1; // what `pk` leaves right of the lanes is a paved shoulder, where nobody parks
+  nw?: 1; // the photo shows no sidewalk
   p: [number, number][];
 }
 
@@ -391,6 +393,7 @@ export function getRoadSidewalkSpec(road: RoadData): RoadSidewalkSpec {
   const nl = name.toLowerCase();
   const effW = getEffectiveRoadWidth(road);
 
+  if (road.nw) return { hasSidewalk: false, leftW: 0, rightW: 0 };
   // Unnamed major/arterial highway on-ramps, off-ramps & rotary connectors have NO pedestrian sidewalks
   if (!name && road.t <= 1) {
     return { hasSidewalk: false, leftW: 0, rightW: 0 };

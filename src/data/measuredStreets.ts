@@ -1,8 +1,9 @@
 /**
  * Revere Street, Beach Street, Shirley Avenue, Ocean Avenue, Winthrop Avenue, North Shore Road, Squire Road, Bennington
- * Street and American Legion Highway as measured on the state's 2025 aerial photo (MassGIS, 15 cm, free to use):
- * crosswalks, and where along the curb nobody parks. How wide each piece of these streets is and what is left for parking
- * on either side are the `w` and `pk` of the roads in revere-city.json. No three.js, so that the checks can load it.
+ * Street, American Legion Highway, Revere Beach Parkway, the VFW Parkway and Lee Burbank Highway as measured on the
+ * state's 2025 aerial photo (MassGIS, 15 cm, free to use): crosswalks, and where along the curb nobody parks. How wide
+ * each piece of these streets is and what is left for parking on either side, or for a shoulder, are the `w`, `pk` and
+ * `sh` of the roads in revere-city.json. No three.js, so that the checks can load it.
  */
 import type { Pt } from './measuredLine';
 import measured from './measuredStreets.json';

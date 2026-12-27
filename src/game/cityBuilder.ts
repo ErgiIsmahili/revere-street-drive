@@ -2133,6 +2133,8 @@ async function buildRoadsAndSidewalks(
     park1: createBuffers(true),
     park1s: createBuffers(true),
     park4: createBuffers(true),
+    shoulder30: createBuffers(true),
+    shoulder38: createBuffers(true),
     major3_21: createBuffers(true),
     major3_12: createBuffers(true),
     major4: createBuffers(true),
@@ -2342,6 +2344,7 @@ async function buildRoadsAndSidewalks(
     let roadStyle: RoadMarkingStyle = 'local';
     if (isBeachBoulevard(road)) roadStyle = laneSpec.oneWay ? 'beach1' : 'beach2';
     else if (isMeasuredBroadway(road) && laneSpec.lanes === 2) roadStyle = 'broadway';
+    else if (road.sh) roadStyle = laneSpec.shift < -0.17 * effW ? 'shoulder38' : 'shoulder30';
     // One-way streets with cars along both sides have no lines at all, two-way ones only those in the middle
     else if (road.pk && laneSpec.hasCurbParking) roadStyle = laneSpec.oneWay ? 'local' : road.pk[0] > 0 && road.pk[1] > 0 ? (laneSpec.lanes >= 4 ? 'park4' : 'broadway') : road.n === 'Revere Street' ? 'park1s' : 'park1';
     else if (road.t <= 1 || laneSpec.lanes >= 3) {
@@ -2991,6 +2994,8 @@ async function buildRoadsAndSidewalks(
     'park1',
     'park1s',
     'park4',
+    'shoulder30',
+    'shoulder38',
     'major3_21',
     'major3_12',
     'major4',
@@ -3023,7 +3028,7 @@ async function buildRoadsAndSidewalks(
       shader.uniforms.uTime = timeUniform;
       shader.uniforms.uRainRate = rainIntensityUniform;
       shader.uniforms.uParking = { value: parking };
-      shader.uniforms.uPlain = { value: style === 'park1' || style === 'park1s' ? new THREE.Vector2(0.64, 0.85) : style === 'park4' ? new THREE.Vector2(0.17, 0.3) : new THREE.Vector2(0.15, 0.37) };
+      shader.uniforms.uPlain = { value: style === 'park1' || style === 'park1s' ? new THREE.Vector2(0.64, 0.85) : style === 'park4' ? new THREE.Vector2(0.17, 0.3) : style === 'shoulder30' || style === 'shoulder38' ? new THREE.Vector2(0.75, 0.96) : new THREE.Vector2(0.15, 0.37) };
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -3859,7 +3864,7 @@ function buildParkedCars(
     const rIdx = roadOrder[oi];
     const road = REVERE_CITY.roads[rIdx];
     if (road.pk) {
-      parkMeasured(road, rIdx);
+      if (!road.sh) parkMeasured(road, rIdx);
       continue;
     }
     const laneSpec = getRoadLaneSpec(road);
