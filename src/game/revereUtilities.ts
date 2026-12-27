@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { BuildingData, REVERE_CITY, RoadData, getEffectiveRoadWidth, isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
 import { nearDeck } from '../data/crossings';
+import { snowHold } from './groundCover';
 import { standAt } from './revereGround';
 import { wireCorners } from './revereHouses';
 import { buildChunkedInstancedMesh, getChunkCenter, getChunkKey, InstancedPlacement, SpatialChunkManager } from './spatialChunks';

@@ -9,6 +9,7 @@ const SKY = /* glsl */ `
   vec3 mirroredSky( const in vec3 viewDir, const in vec3 normal, const in float roughness ) {
     vec3 way = inverseTransformDirection( reflect( - viewDir, normal ), viewMatrix );
     vec3 sky = hemisphereLights[ 0 ].skyColor;
+    sky *= min( 1.0, 0.25 / dot( sky, vec3( 0.3333 ) ) ); // that light is there for the streets, and can be more than a mirror shows
     vec3 haze = mix( vec3( dot( sky, vec3( 0.3333 ) ) ), sky, 0.35 ) * 3.8;
     vec3 ground = min( hemisphereLights[ 0 ].groundColor, vec3( 0.06 ) ); // seen from the side, a town is darker than its bright streets
     float soft = 0.03 + 0.7 * roughness;

@@ -90,10 +90,9 @@ function isUnder(object: THREE.Object3D | null, group: THREE.Object3D): boolean 
 }
 
 /** Leaves instances out of the picture itself, so that all there is to see of them is their shadow. */
-function showOnlyShadow(mesh: THREE.InstancedMesh): void {
-  const all = mesh.count;
+export function showOnlyShadow(mesh: THREE.InstancedMesh, all = (): number => mesh.instanceMatrix.count): void {
   mesh.onBeforeShadow = () => {
-    mesh.count = all;
+    mesh.count = all();
   };
   mesh.onAfterShadow = () => {
     mesh.count = 0;
@@ -345,8 +344,8 @@ export function buildChunkedInstancedMesh(
   }
 }
 
-/** Never seen itself, see showOnlyShadow. */
-const unseen = new THREE.MeshBasicMaterial();
+/** For what is never seen itself, see showOnlyShadow. */
+export const unseen = new THREE.MeshBasicMaterial();
 
 /** Nothing but shadows: from a light shape, for something heavy that stands in the same places and throws none itself. */
 export function buildChunkedShadows(

@@ -435,14 +435,14 @@ export function getMoodForAtmosphere(time: TimeOfDay, weather: WeatherMode): Pos
   // The gray light of rain, without its wet air
   if (weather === 'cloudy' || weather === 'snow') {
     const gray = getMoodForAtmosphere(time, 'rain');
-    return { ...gray, exposure: gray.exposure * (time === 'day' ? 1.16 : 1), rainMist: weather === 'snow' ? 0.2 : 0, vignette: 0.1 };
+    return { ...gray, exposure: gray.exposure * (time === 'day' ? 1.08 : 1), rainMist: weather === 'snow' ? 0.2 : 0, vignette: 0.1 };
   }
   const isRain = weather === 'rain';
   const isMist = weather === 'mist';
 
   if (time === 'golden') {
     return {
-      exposure: isRain ? 1.03 : 1.14,
+      exposure: isRain ? 1.15 : 1.28,
       aoStrength: 0.78,
       aoRadius: 1.65,
       shaftIntensity: isRain ? 0.06 : isMist ? 0.24 : 0.34,
@@ -465,7 +465,7 @@ export function getMoodForAtmosphere(time: TimeOfDay, weather: WeatherMode): Pos
 
   if (time === 'night') {
     return {
-      exposure: isRain ? 1.06 : 1.02,
+      exposure: isRain ? 1.04 : 1.0,
       aoStrength: 0.85,
       aoRadius: 1.75,
       shaftIntensity: 0.0,
@@ -488,7 +488,7 @@ export function getMoodForAtmosphere(time: TimeOfDay, weather: WeatherMode): Pos
 
   // A clear New England day. Where there is no post-processing, finish.ts gives the picture nearly the same look
   return {
-    exposure: isMist ? 1.12 : 1.25,
+    exposure: isRain ? 1.5 : isMist ? 1.17 : 1.3,
     aoStrength: 0.74,
     aoRadius: 1.55,
     shaftIntensity: isRain ? 0.02 : isMist ? 0.16 : 0.18,
