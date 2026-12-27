@@ -24,7 +24,9 @@ from play_common import ROOT, SAME_RANDOM, SHOTS, frames, launch, serve, wait_re
 
 def spots() -> list[list[str]]:
     lines = sys.argv[1:] or [s.strip()[5:] for s in os.environ.get("MESSAGE", "").splitlines() if s.strip().startswith("spot:")]
-    return [line.split() for line in lines]
+    # "2/3" takes every third one, starting with the second, when several of these run side by side
+    part, of = map(int, os.environ.get("PART", "1/1").split("/"))
+    return [line.split() for line in lines[part - 1 :: of]]
 
 
 def query() -> str:
@@ -36,6 +38,8 @@ def query() -> str:
 def main() -> None:
     todo = spots()
     if not todo:
+        if "PART" in os.environ:
+            return  # fewer spots than parts
         sys.exit("No spots given")
     SHOTS.mkdir(exist_ok=True)
     with sync_playwright() as p:

@@ -16,12 +16,18 @@ concurrency:
 
 jobs:
   look:
-    name: Quick look
+    # Three at once share the pictures, which take about a minute each. The first one also does the checks
+    name: Quick look (${{ matrix.part }})
     if: contains(github.event.head_commit.message, '[look]')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     env:
       MESSAGE: ${{ github.event.head_commit.message }}
+      PART: ${{ matrix.part }}/3
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,10 +36,12 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: pip install --quiet playwright pillow
       - name: Types
+        if: matrix.part == 1
         run: npx tsc --noEmit
       - name: Build
         run: npm run build
       - name: Checks that were asked for
+        if: matrix.part == 1
         run: |
           for check in $(printf '%s\n' "$MESSAGE" | sed -n 's/^verify: *//p' | tr -cd 'a-z \n-'); do npm run "verify:$check" || failed=1; done
           exit ${failed:-0}
