@@ -6,7 +6,7 @@ Takes pictures of any spot in the built game and writes them into the log, for p
 
 Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [day|golden|night|16:30] [low|high] [person]. Yaw 0
 looks north, 1.57 east. With `person` the camera goes up to whoever is closest to that place, 3.4 m from them; `person=bus:7`
-takes somebody who waits for a bus, from 7 m, and `person=bus:7:front` from the front (or walk, cross, stay, bench, train, kellys, play, dog, stroller). A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
+takes somebody who waits for a bus, from 7 m, and `person=bus:7:front` or `:side` from the front or the side (or walk, cross, stay, bench, train, kellys, play, dog, stroller). A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
 [spots] or [look] in the message, and "query: season=winter" on a line of its own adds to the address. Pictures come out of the log with scripts/read-pictures.py.
 """
 
@@ -36,7 +36,7 @@ UP_CLOSE = """(p) => {
   const from = (o) => Math.hypot(o.renderX - p.x, o.renderZ - p.z);
   const all = [...__revereBench.game().npcs.people].filter((o) => from(o) < 60 && (!what || o.doing === what));
   const who = all.sort((a, b) => from(a) - from(b))[0];
-  const yaw = who && front ? who.heading + Math.PI - 0.45 : p.yaw;
+  const yaw = who && front ? who.heading + (front === 'side' ? -Math.PI / 2 : Math.PI - 0.45) : p.yaw;
   if (who) __revereBench.setCameraPose({ ...p, yaw, x: who.renderX - Math.sin(yaw) * away, z: who.renderZ + Math.cos(yaw) * away });
   return Boolean(who);
 }"""
