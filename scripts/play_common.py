@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import http.server
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,13 @@ def launch(playwright: Any, *extra: str, safari: bool = False) -> Any:
             *extra,
         ],
     )
+
+
+def still_weather(ctx: Any) -> None:
+    """The same dry day for every run, in place of what the online server says about the real weather right now."""
+    dry = '{"kind":"clear","amount":0,"clouds":0.3,"lying":0,"wind":4,"temperature":20}'
+    ctx.route(re.compile(r"/weather$"), lambda route: route.fulfill(
+        status=200, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body=dry))
 
 
 def frames(page: Any, n: int) -> None:

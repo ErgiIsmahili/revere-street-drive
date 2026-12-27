@@ -1,4 +1,4 @@
-// Room server 57a0a442e41a
+// Room server d48151364683
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -999,8 +999,12 @@ function readWeather(from) {
 }
 var OLDEST = 3 * 36e5;
 var COVER = { CLR: 0, SKC: 0, FEW: 0.2, SCT: 0.4, BKN: 0.75, OVC: 1, VV: 1 };
+var HIGH = 3700;
+var covers = (amount, base) => base !== null && base > HIGH ? Math.min(0.4, COVER[amount] ?? 0) : COVER[amount] ?? 0;
 var HARD = { light: 0.35, moderate: 0.65, heavy: 1 };
 var FOGGY = 5e3;
+var IN_SHORT = /^([-+]|VC)?(MI|BC|PR|DR|BL|SH|TS|FZ)*((?:DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|HZ|DU|SA)*)$/;
+var LONG = [[/SN|SG|IC|PL/, "snow"], [/DZ/, "drizzle"], [/RA|GR|GS|UP/, "rain"], [/BR|FG|FU|HZ|DU|SA/, "fog"]];
 function measured(v) {
   const { value, unitCode } = thing(v);
   const n = number(value);
@@ -1026,14 +1030,27 @@ function readObservation(from) {
     if (/blowing|drifting/.test(text2(w.modifier))) continue;
     note(text2(w.weather).toLowerCase(), HARD[text2(w.intensity)] ?? HARD.moderate);
   }
-  if (!present.length) for (const part of words.split(/ and |,|\//)) note(part, /light/.test(part) ? HARD.light : /heavy/.test(part) ? HARD.heavy : HARD.moderate);
-  const layers = list(p.cloudLayers).map((l) => COVER[text2(thing(l).amount)] ?? 0);
+  const short2 = text2(p.rawMessage).split(" RMK")[0].split(" ").slice(2);
+  let found = present.length > 0;
+  if (!found) for (const word3 of short2) {
+    const [, hard, how, what] = IN_SHORT.exec(word3) ?? [];
+    if (hard === "VC" || !(what || how === "TS") || how === "BL" || how === "DR") continue;
+    for (const [is, long] of LONG) if (is.test(what || "RA")) note(long, hard === "-" ? HARD.light : hard === "+" ? HARD.heavy : HARD.moderate);
+    found = true;
+  }
+  if (!found) for (const part of words.split(/ and |,|\//)) note(part, /light/.test(part) ? HARD.light : /heavy/.test(part) ? HARD.heavy : HARD.moderate);
+  const layers = list(p.cloudLayers).map((l) => covers(text2(thing(l).amount), measured(thing(l).base)));
+  if (!layers.length) for (const word3 of short2) {
+    const [, amount, feet] = /^(CLR|SKC|FEW|SCT|BKN|OVC|VV)(\d{3})?/.exec(word3) ?? [];
+    if (amount) layers.push(covers(amount, feet ? Number(feet) * 30.48 : null));
+  }
   const clouds = layers.length ? Math.max(...layers) : /partly|scattered/.test(words) ? 0.4 : /mostly cloudy|broken/.test(words) ? 0.75 : /cloudy|overcast/.test(words) ? 1 : 0;
   const deep = /\b4\/(\d{3})\b/.exec(text2(p.rawMessage));
-  return { at, ...seen, clouds, temperature: measured(p.temperature), wind: measured(p.windSpeed), sight: measured(p.visibility), depth: deep ? Number(deep[1]) : null };
+  return { at, ...seen, tells: found || layers.length > 0 || words !== "", clouds, temperature: measured(p.temperature), wind: measured(p.windSpeed), sight: measured(p.visibility), depth: deep ? Number(deep[1]) : null };
 }
+var readAll = (observations, now3) => list(thing(observations).features).map(readObservation).filter((o) => o !== null && o.tells && o.at <= now3 + 6e5).sort((a, b) => a.at - b.at);
 function snowLeft(observations, now3) {
-  const known2 = list(thing(observations).features).map(readObservation).filter((o) => o !== null && o.at <= now3 + 6e5).sort((a, b) => a.at - b.at);
+  const known2 = readAll(observations, now3);
   let lies = 0;
   known2.forEach((o, i) => {
     const hours = Math.min(1.5, Math.max(0, ((known2[i + 1]?.at ?? now3) - o.at) / 36e5));
@@ -1046,9 +1063,13 @@ function snowLeft(observations, now3) {
   });
   return lies < 0.05 ? 0 : lies;
 }
-var mayLie = (latest) => (readObservation(latest)?.temperature ?? 0) < 7;
-function readStation(latest, before, now3) {
+function needsMore(latest) {
   const o = readObservation(latest);
+  return !o?.tells || (o.temperature ?? 0) < 7;
+}
+function readStation(latest, before, now3) {
+  const newest2 = readObservation(latest);
+  const o = newest2?.tells ? newest2 : readAll(before, now3).at(-1);
   if (!o || now3 - o.at > OLDEST) return null;
   const cold = o.temperature !== null && o.temperature < 1;
   const snows = o.snow > 0 && (cold || o.snow >= o.rain);
@@ -1284,7 +1305,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "57a0a442e41a";
+var VERSION2 = "d48151364683";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
@@ -1339,7 +1360,7 @@ async function ask(path) {
 }
 async function look(now3) {
   const latest = await ask("/latest");
-  const before = mayLie(latest) ? await ask("?limit=60").catch(() => null) : null;
+  const before = needsMore(latest) ? await ask("?limit=100").catch(() => null) : null;
   return readStation(latest, before, now3 * 1e3);
 }
 async function weatherNow(now3) {

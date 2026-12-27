@@ -1,4 +1,4 @@
-import { mayLie, readStation, type WeatherNow } from '../src/net/weather';
+import { needsMore, readStation, type WeatherNow } from '../src/net/weather';
 
 /**
  * What the weather in Revere is right now, from the National Weather Service, which measures it at Logan airport. It is asked
@@ -29,8 +29,9 @@ async function ask(path: string): Promise<unknown> {
 
 async function look(now: number): Promise<WeatherNow | null> {
   const latest = await ask('/latest');
-  // Without the hours before, there is just no snow on the ground
-  const before = mayLie(latest) ? await ask('?limit=60').catch(() => null) : null;
+  // The airport measures the snow every six hours, and this many reach back further even with one every five minutes. Without
+  // them there is just no snow on the ground
+  const before = needsMore(latest) ? await ask('?limit=100').catch(() => null) : null;
   return readStation(latest, before, now * 1000);
 }
 

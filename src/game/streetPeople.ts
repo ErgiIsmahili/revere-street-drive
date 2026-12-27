@@ -4,7 +4,7 @@ import { type Age, type Errand, type Person, canJog, dressThing, dressUp, hold, 
 import { type ClipName, type CrowdLook, PIECE } from './crowdFile';
 import { type Mover, type Path, type PathSpot, type Paths, Crosswalks, along, isClear } from './crowdPaths';
 import { LIGHTS, sinceGreen } from './lightCycle';
-import { atMapEnd } from './mapEnd';
+import { atMapEnd, pastMapEnd } from './mapEnd';
 import { angleTo } from './smooth';
 import { type Crosswalk, benchSeats, busShelters, posts } from './streetSpots';
 import type { StopLine } from './trafficAndSigns';
@@ -567,7 +567,7 @@ export class StreetPeople {
       w.think = 0.22;
       const end = w.dir === 1 ? path.len - w.s : w.s;
       if (end < 0.8) this.turnOff(w, 12) || this.turnBack(w);
-      else if (atMapEnd(w.goalX, w.goalZ, 1.5) && !atMapEnd(w.renderX, w.renderZ, 1.5)) this.turnBack(w);
+      else if (this.leavesMap(w)) this.turnBack(w);
       else if (path.kind === 'walk') this.lookOut(w, path);
       return;
     }
@@ -687,6 +687,16 @@ export class StreetPeople {
     along(path, w.s, w.pair && path.curb ? path.curb * Math.min(0.33, path.room) : w.side * w.dir, this.spot);
     w.goalX = this.spot.x;
     w.goalZ = this.spot.z;
+  }
+
+  /** Whether the way they are going ends past the barrier. The other way is only better when it leads back inside. */
+  private leavesMap(w: Walker): boolean {
+    const { spot } = this;
+    along(w.path!, w.s + w.dir * 0.8, 0, spot);
+    const there = pastMapEnd(spot.x, spot.z);
+    if (there < -1.5) return false;
+    along(w.path!, w.s - w.dir * 0.8, 0, spot);
+    return pastMapEnd(spot.x, spot.z) < there;
   }
 
   private turnBack(w: Walker): void {

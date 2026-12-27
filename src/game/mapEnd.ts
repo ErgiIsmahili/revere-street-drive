@@ -206,5 +206,8 @@ export function inBarrier(x: number, z: number, radius: number): boolean {
   });
 }
 
+/** How far past the end of the map this is (m), below 0 inside of it. */
+export const pastMapEnd = (x: number, z: number): number => Math.max(Math.abs(x) - END_X, Math.abs(z) - END_Z);
+
 /** Whether a spot is at the very edge of the map, within `room` meters of the barrier, or beyond. */
-export const atMapEnd = (x: number, z: number, room = 0): boolean => Math.abs(x) > END_X - room || Math.abs(z) > END_Z - room;
+export const atMapEnd = (x: number, z: number, room = 0): boolean => pastMapEnd(x, z) > -room;
