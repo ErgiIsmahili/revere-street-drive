@@ -43,7 +43,7 @@ export function releaseGeometryCpuArraysOnUpload(geom: THREE.BufferGeometry): vo
 /** One map square of instances. Its mesh only exists while the square is near enough to be shown. */
 interface InstanceSquare {
   geometry: THREE.BufferGeometry;
-  material: THREE.Material;
+  material: THREE.Material | THREE.Material[];
   parent: THREE.Object3D;
   /** 16 numbers for where each instance stands, and 3 for its color. */
   matrices: Float32Array;
@@ -278,7 +278,8 @@ export class SpatialChunkManager {
  */
 export function buildChunkedInstancedMesh(
   geometry: THREE.BufferGeometry,
-  material: THREE.Material,
+  /** Several for a shape in groups. */
+  material: THREE.Material | THREE.Material[],
   placements: InstancedPlacement[],
   parent: THREE.Object3D,
   chunkMgr: SpatialChunkManager,

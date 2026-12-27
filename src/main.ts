@@ -36,7 +36,7 @@ import { layGroundCover, setSnow } from './game/groundCover';
 import { windForce } from './game/revereTrees';
 import { pickSeason } from './game/season';
 import { mountSeasonChoice, mountWeatherChoice, savedWeather, type WeatherChoice } from './game/skySettings';
-import { RealWeather } from './game/realWeather';
+import { RealWeather, weatherServer } from './game/realWeather';
 import { WeatherSystem } from './game/weather';
 import { cloudsIn, fogIn, isGray, snowAir } from './game/weatherLook';
 import { PICKED, WEATHERS, type WeatherNow } from './net/weather';
@@ -150,7 +150,7 @@ async function bootstrap(): Promise<void> {
   const account = new Account(profile, temporary ? null : roomServer());
   const opening = account.start(SERVER_PATIENCE);
   // Tests have clear weather unless they set it
-  const realWeather = new RealWeather(bench.enabled ? null : roomServer());
+  const realWeather = new RealWeather(bench.enabled ? null : weatherServer());
   // Building the city keeps the page too busy to download anything, so the film has to be here first
   await loading?.clipReady;
   if (keepsCrashing()) {
