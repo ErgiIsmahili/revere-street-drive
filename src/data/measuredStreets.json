@@ -1,5 +1,5 @@
 {
-  "about": "Crosswalks and stretches without parking on Revere Street, Beach Street, Shirley Avenue, Ocean Avenue, Winthrop Avenue and North Shore Road, read off the state aerial photo of spring 2025 (MassGIS, 15 cm, free to use), in map coordinates. A crosswalk: where it starts at one curb and ends at the other, the way the street runs there, and 1 if it is only two lines without bars. Bars: corners where the crosswalks over the side streets have them; bare: where a side street has none. Lines: other white lines, as width, 1 if dashed, and the points. How wide the streets are and on which side cars park is in revere-city.json (w, pk).",
+  "about": "Crosswalks and stretches without parking on Revere Street, Beach Street, Shirley Avenue, Ocean Avenue, Winthrop Avenue, North Shore Road, Squire Road, Bennington Street and American Legion Highway, read off the state aerial photo of spring 2025 (MassGIS, 15 cm, free to use), in map coordinates. A crosswalk: where it starts at one curb and ends at the other, the way the street runs there, and 1 if it is only two lines without bars. Bars: corners where the crosswalks over the side streets have them; bare: where a side street has none. Lines: other white lines, as width, 1 if dashed, and the points. How wide the streets are and on which side cars park is in revere-city.json (w, pk).",
   "crossings": [
     [-1131.3, 270.1, -1137.9, 275.7, 0.789, 0.614],
     [-1047.9, 302, -1051.6, 309.7, 0.97, 0.242],
@@ -106,7 +106,23 @@
     [339.1, 100, 350.5, 100, 0.106, -0.994, 1],
     [329.9, 100, 337.2, 100, -0.067, 0.998, 1],
     [230.9, 621.7, 224.2, 618.7, 0.396, -0.918, 1],
-    [225.1, 619.1, 212.2, 613.4, -0.405, 0.914, 1]
+    [225.1, 619.1, 212.2, 613.4, -0.405, 0.914, 1],
+    [-1323, -600.7, -1315, -607.4, 0.642, 0.766, 1],
+    [-1311.9, -610.1, -1303.8, -617, -0.651, -0.759, 1],
+    [-1506.2, -804.6, -1498.7, -810.7, 0.666, 0.746, 1],
+    [-1495.5, -813.4, -1486.8, -820.6, -0.694, -0.72, 1],
+    [-2135.1, -1251.4, -2139.2, -1241, 0.927, 0.376, 1],
+    [-2130.7, -1262.4, -2134.8, -1252, -0.933, -0.36, 1],
+    [-2222.4, -1285.3, -2224.8, -1278.1, 0.926, 0.378, 1],
+    [-2217.6, -1299.3, -2222, -1286.3, -0.926, -0.378, 1],
+    [-669.2, 318.8, -656.9, 318.1, -0.399, 0.917, 1],
+    [-653.8, 318, -645.3, 317.5, 0.351, -0.936, 1],
+    [-675.9, 339, -668, 338.9, -0.373, 0.928, 1],
+    [-664, 340.1, -653.1, 343.3, 0.356, -0.935, 1],
+    [-541, 1159.2, -533.3, 1159, 0.11, 0.994, 1],
+    [-529.8, 1159, -522.4, 1158.8, -0.118, -0.993, 1],
+    [205.1, 2606.2, 219.4, 2617.8, 0.44, -0.898],
+    [211.2, 2593.7, 226.3, 2603.7, 0.435, -0.901]
   ],
   "closed": [
     [-1041.8, 312.2, -1031.7, 314.2, -1021.6, 315.3],
@@ -192,7 +208,9 @@
     [141, 1215.4],
     [145.7, 1187.8],
     [2310.8, -2462.8],
-    [2033.7, -2005.4]
+    [2033.7, -2005.4],
+    [216, 2604.5],
+    [247.1, 2540.7]
   ],
   "bare": [
     [-1380.9, 1152.2],
@@ -225,7 +243,26 @@
     [1636.4, -1516.7],
     [2071.1, -2062.5],
     [2261.3, -2358.1],
-    [2351.2, -2513]
+    [2351.2, -2513],
+    [-1562.5, -860.5],
+    [-1517.6, -810.8],
+    [-1381.3, -657.7],
+    [-1287.4, -552.7],
+    [-1251.1, -512.2],
+    [-1211.2, -471],
+    [-935, -266.2],
+    [-918.3, -296.8],
+    [-1066.1, -391],
+    [-1121, -433.8],
+    [-1217.1, -523.8],
+    [-1250.6, -560.3],
+    [-1262.4, -573.9],
+    [-1345.6, -671.3],
+    [-1471.3, -809.9],
+    [-1542.7, -886.7],
+    [-2373.3, -1335.6],
+    [-2319.5, -1312.4],
+    [-2314.8, -1310.5]
   ],
   "lines": [
     [0.13, 1, 272.4, 1245.3, 271, 1258.8, 269.6, 1272.3, 268.1, 1285.8, 266.8, 1299.3, 265.5, 1312.8, 264.2, 1326.3, 263, 1339.9],

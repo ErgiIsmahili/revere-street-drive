@@ -123,7 +123,7 @@ function laneCenters(road: RoadData): number[] {
     if (s.lanes === 3) return [-0.32 * w, 0, 0.32 * w];
     return [-0.37 * w, -0.125 * w, 0.125 * w, 0.37 * w];
   }
-  const right = s.hasCurbParking ? [s.parkedLane] : s.lanes >= 4 ? [0.13 * w, 0.35 * w] : [Math.min(2.4, w * 0.23)];
+  const right = s.hasCurbParking ? (s.lanes >= 4 ? [0.5 * s.parkedLane, 1.5 * s.parkedLane] : [s.parkedLane]) : s.lanes >= 4 ? [0.13 * w, 0.35 * w] : [Math.min(2.4, w * 0.23)];
   return [...right.map((v) => s.shift - v), ...right.map((v) => s.shift + v)];
 }
 

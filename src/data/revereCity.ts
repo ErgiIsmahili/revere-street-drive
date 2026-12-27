@@ -260,7 +260,7 @@ export interface RoadLaneSpec {
   forwardLanes: number;
   backwardLanes: number;
   hasCurbParking: boolean;
-  /** From the middle of all driving lanes to the middle of the one on either side, on streets with parking lanes. */
+  /** From the middle of all driving lanes to the middle of the one, or of the two together, on either side, on streets with parking lanes. */
   parkedLane: number;
   /** How far the middle of the driving lanes lies to the right of the middle of the street, along its points. */
   shift: number;
