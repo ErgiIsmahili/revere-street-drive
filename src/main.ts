@@ -74,7 +74,7 @@ import { mountTutorial } from './game/tutorial';
 import { mountRoom } from './net/room';
 import { roomServer } from './net/server';
 import type { RoomSky } from './net/sky';
-import { ATMOSPHERES, type AtmospherePreset, madeSky, skyAt } from './game/atmosphere';
+import { ATMOSPHERES, type AtmospherePreset, madeSky, rainSky, skyAt } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
 import { mountTimeControl } from './game/timeControl';
 import { icon } from './game/dom';
@@ -213,6 +213,8 @@ async function bootstrap(): Promise<void> {
   /** The hour the player set on the clock, or null for one of the three looks made by hand. */
   let setHour: number | null = null;
   let sky = madeSky(timeOfDay);
+  /** 0 from sunset to sunrise, 1 once the sun is well up. */
+  const daylight = () => (sky.time === sky.from && sky.mix === 0 ? Number(sky.time === 'day') : sky.to === 'day' ? sky.mix : 0);
 
   let postEnabled = initPreset.bloom || initPreset.ssao || initPreset.smaa;
   const _sunDirScratch = new THREE.Vector3(0.5, 0.5, 0.3).normalize();
@@ -296,18 +298,17 @@ async function bootstrap(): Promise<void> {
   const wantReflections = () => bloomEnabled || QUALITY_PRESETS[currentQuality].envMap;
 
   const paintReflections = (p: AtmospherePreset, rainAmt: number) => {
-    envSky.uniforms.topColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x2c3747 : p.skyTop);
-    envSky.uniforms.midColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x455264 : p.skyMid);
-    envSky.uniforms.horizonColor.value.setHex(
-      rainAmt > 0.5 ? (p.nightFactor > 0.5 ? 0x0b1220 : 0x708094) : p.skyHorizon
-    );
+    const seen = rainAmt > 0.5 && p.nightFactor < 0.5 ? { ...p, ...rainSky(daylight()) } : p;
+    envSky.uniforms.topColor.value.setHex(seen.skyTop);
+    envSky.uniforms.midColor.value.setHex(seen.skyMid);
+    envSky.uniforms.horizonColor.value.setHex(rainAmt > 0.5 && p.nightFactor > 0.5 ? 0x0b1220 : seen.skyHorizon);
     envSky.uniforms.farMid.value.setHex(p.farMid ?? p.skyMid);
     envSky.uniforms.farHorizon.value.setHex(p.farHorizon ?? p.skyHorizon);
     if (rainAmt > 0.5) {
       envSky.uniforms.farMid.value.copy(envSky.uniforms.midColor.value);
       envSky.uniforms.farHorizon.value.copy(envSky.uniforms.horizonColor.value);
     }
-    envSky.uniforms.cloudColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x6f7c8c : p.cloudColor);
+    envSky.uniforms.cloudColor.value.setHex(seen.cloudColor);
     envSky.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     envSky.uniforms.sunColor.value.setHex(p.sunColor);
     envSky.uniforms.uNightFactor.value = p.nightFactor;
@@ -470,6 +471,16 @@ async function bootstrap(): Promise<void> {
     scene.backgroundBlurriness = currentWeather === 'mist' ? 0.05 : on ? 0.008 : 0;
   };
 
+  const layFog = () => {
+    const color =
+      currentWeather === 'rain' && timeOfDay !== 'night'
+        ? rainSky(daylight()).fogColor
+        : currentWeather === 'mist' && timeOfDay === 'day'
+        ? 0xb5cbe0
+        : sky.look.fogColor;
+    scene.fog = new THREE.FogExp2(color, (sky.look.fogDensity * getWeatherFogMult()) / QUALITY_PRESETS[currentQuality].fogScale);
+  };
+
   const corners = document.querySelector<HTMLElement>('.cinematic-vignette')!;
 
   /** The photo sky goes round with the sun that is set, or its sun and the shadows would disagree. */
@@ -492,10 +503,11 @@ async function bootstrap(): Promise<void> {
     const isMist = currentWeather === 'mist';
     const rainAmt = getRainAmount();
 
-    skyDome.uniforms.topColor.value.setHex(isRain && t !== 'night' ? 0x2c3747 : p.skyTop);
-    skyDome.uniforms.midColor.value.setHex(isRain && t !== 'night' ? 0x455264 : p.skyMid);
+    const seen = isRain && t !== 'night' ? { ...p, ...rainSky(daylight()) } : p;
+    skyDome.uniforms.topColor.value.setHex(seen.skyTop);
+    skyDome.uniforms.midColor.value.setHex(seen.skyMid);
     skyDome.uniforms.horizonColor.value.setHex(
-      isRain ? (t === 'night' ? 0x0a1322 : 0x708094) : isMist && t === 'day' ? 0xc2d8ec : p.skyHorizon
+      isRain && t === 'night' ? 0x0a1322 : isMist && t === 'day' ? 0xc2d8ec : seen.skyHorizon
     );
     // In rain and mist the sky is the same all around
     const { midColor, horizonColor, farMid, farHorizon } = skyDome.uniforms;
@@ -506,7 +518,7 @@ async function bootstrap(): Promise<void> {
       farMid.value.setHex(p.farMid);
       farHorizon.value.setHex(p.farHorizon);
     }
-    skyDome.uniforms.cloudColor.value.setHex(isRain && t !== 'night' ? 0x768394 : p.cloudColor);
+    skyDome.uniforms.cloudColor.value.setHex(seen.cloudColor);
     skyDome.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
     skyDome.uniforms.uNightFactor.value = p.nightFactor;
@@ -535,36 +547,28 @@ async function bootstrap(): Promise<void> {
         turnPhotoSky();
         syncReflections();
         scene.background = photo;
-        scene.backgroundIntensity = isMist ? 0.88 : 0.94;
+        scene.backgroundIntensity = isMist ? 1.15 : 1.3;
         skyDome.mesh.visible = false;
       });
     }
     turnPhotoSky();
     if (settled) syncReflections();
 
-    const qCfg = QUALITY_PRESETS[currentQuality];
-    const fogHex =
-      isRain && t !== 'night'
-        ? 0x627285
-        : isMist && t === 'day'
-        ? 0xb5cbe0
-        : p.fogColor;
-    scene.fog = new THREE.FogExp2(fogHex, (p.fogDensity * getWeatherFogMult()) / qCfg.fogScale);
-    scene.environmentIntensity = p.envIntensity * (isRain ? 0.72 : isMist ? 0.95 : 1.0);
+    layFog();
 
-    // Clouds take more from the high sun of the day than from a low one
-    const daylight = sky.to === 'day' && sky.from !== 'day' ? sky.mix : t === 'day' ? 1 : 0;
-    const byDay = (low: number, day: number) => low + (day - low) * daylight;
+    // By day, clouds spread the light of the sun over the whole sky. At dusk they mostly take it away
+    const byDay = (dusk: number, day: number) => dusk + (day - dusk) * daylight();
+    scene.environmentIntensity = p.envIntensity * (isRain ? byDay(0.72, 1.6) : isMist ? 0.95 : 1.0);
     sunLight.color.setHex(p.sunColor);
-    sunLight.intensity = p.sunIntensity * (isRain ? byDay(0.34, 0.17) : isMist ? byDay(0.68, 0.5) : 1.0);
+    sunLight.intensity = p.sunIntensity * (isRain ? byDay(0.34, 0.07) : isMist ? byDay(0.68, 0.42) : 1.0);
     hemiLight.color.setHex(isRain && t !== 'night' ? 0x6b7c92 : p.hemiSky);
     hemiLight.groundColor.setHex(p.hemiGround);
-    hemiLight.intensity = p.hemiIntensity * (isRain ? byDay(1.05, 0.5) : 1.0);
+    hemiLight.intensity = p.hemiIntensity * (isRain ? 1.05 : 1.0);
     fillLight.color.setHex(p.fillColor);
-    fillLight.intensity = p.fillIntensity * (isRain ? 0.6 : 1.0);
-    renderer.toneMappingExposure = p.exposure * (isRain ? byDay(0.94, 0.76) : isMist ? byDay(1, 0.9) : 1.0);
+    fillLight.intensity = p.fillIntensity * (isRain ? byDay(0.6, 1.4) : 1.0);
+    renderer.toneMappingExposure = p.exposure * (isRain ? byDay(0.94, 1) : isMist ? byDay(1, 0.9) : 1.0);
     // A sunny day has no dark corners
-    corners.style.opacity = String(isRain ? 1 : 1 - 0.65 * daylight);
+    corners.style.opacity = String(isRain ? 1 : 1 - 0.65 * daylight());
     syncPostMood();
 
     world.setTimeAtmosphere(t, p.seenSun);
@@ -619,14 +623,7 @@ async function bootstrap(): Promise<void> {
     traffic.setViewDistanceScale(q.viewScale);
     npcs.setViewDistanceScale(q.viewScale);
 
-    const p = sky.look;
-    const fogHex =
-      currentWeather === 'rain' && timeOfDay !== 'night'
-        ? 0x627285
-        : currentWeather === 'mist' && timeOfDay === 'day'
-        ? 0xb5cbe0
-        : p.fogColor;
-    scene.fog = new THREE.FogExp2(fogHex, (p.fogDensity * getWeatherFogMult()) / q.fogScale);
+    layFog();
     syncViewportSize(true);
 
     document

@@ -7,7 +7,7 @@ import * as THREE from 'three';
  * the sun looks like a gray day. So the dark parts get a little darker and colors a little stronger.
  */
 const CONTRAST = 1.15;
-const COLOR = 1.1;
+const COLOR = 1.14;
 
 const PLAIN = 'vec3 CustomToneMapping( vec3 color ) { return color; }';
 const FINISH = /* glsl */ `

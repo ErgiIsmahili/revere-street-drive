@@ -48,24 +48,24 @@ export const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
     fogColor: 0xb9a5a6,
     fogDensity: 0.00056,
     sunColor: 0xffb078,
-    sunIntensity: 3.5,
+    sunIntensity: 3.4,
     sunPos: [-209, 84, 56],
     seenSun: [-477, 38, 128],
     hemiSky: 0x9fabc9,
-    hemiGround: 0x37373d,
-    hemiIntensity: 0.6,
-    envIntensity: 0.58,
+    hemiGround: 0x4a4643,
+    hemiIntensity: 0.95,
+    envIntensity: 0.66,
     fillColor: 0xefdce6,
     fillIntensity: 0.4,
     headlightOpacity: 0.3,
     lamps: 0.15,
     nightFactor: 0.0,
-    exposure: 1.1,
+    exposure: 1.22,
     useHdriBackground: false,
     finish: true,
   },
   day: {
-    // A clear morning by the sea. The sun gives about four times the light of the sky, which is all that shadows get,
+    // A clear morning by the sea. The sun gives about five times the light of the sky, which is all that shadows get,
     // and pale streets send a warm glow back up at the walls
     skyTop: 0x134a94,
     skyMid: 0x4b93d6,
@@ -73,11 +73,11 @@ export const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
     cloudColor: 0xf8fbff,
     fogColor: 0xa6bfd8,
     fogDensity: 0.00048,
-    sunColor: 0xfff0d8,
-    sunIntensity: 7,
+    sunColor: 0xffecca,
+    sunIntensity: 9,
     sunPos: [275, 345, 189],
     seenSun: [255, 343, 175],
-    hemiSky: 0x6b7c90,
+    hemiSky: 0x7c8088,
     hemiGround: 0xcbbfad,
     hemiIntensity: 1.0,
     envIntensity: 0.65,
@@ -143,20 +143,20 @@ const { day, golden, night } = ATMOSPHERES;
 const late: Look = {
   ...day,
   skyTop: 0x1b4f97, skyMid: 0x6ba0d4, skyHorizon: 0xf7dcb4, farMid: 0x5a93cf, farHorizon: 0xd3dfec, cloudColor: 0xfff0da, fogColor: 0xb3c0ca,
-  sunColor: 0xffdca6, sunIntensity: 5.6, hemiSky: 0x7d8da2, hemiGround: 0xa0917e, hemiIntensity: 0.85, envIntensity: 0.62,
-  fillColor: 0xe0dcf2, fillIntensity: 0.75, exposure: 1.25,
+  sunColor: 0xffdca6, sunIntensity: 6.6, hemiSky: 0x8592a2, hemiGround: 0xa0917e, hemiIntensity: 1.15, envIntensity: 0.72,
+  fillColor: 0xe0dcf2, fillIntensity: 0.75, exposure: 1.35,
 };
 /** The sun touching the horizon. */
 const setting: Look = {
   ...golden,
   skyTop: 0x22447a, skyMid: 0x9c8c9e, skyHorizon: 0xffb072, farMid: 0x66779f, farHorizon: 0xb9a0b0, cloudColor: 0xf3b69c, fogColor: 0x9c8b92,
-  sunColor: 0xffa066, sunIntensity: 2.1, hemiSky: 0x8f97b8, hemiIntensity: 0.58, fillIntensity: 0.3, lamps: 0.5, headlightOpacity: 0.45,
+  sunColor: 0xffa066, sunIntensity: 2.1, hemiSky: 0x8f97b8, hemiIntensity: 0.75, fillIntensity: 0.3, exposure: 1.15, lamps: 0.5, headlightOpacity: 0.45,
 };
 /** The sun just gone: the sky still glows where it went, and the street lamps are on. */
 const dusk: Look = {
   ...golden,
   skyTop: 0x16294f, skyMid: 0x5f5a86, skyHorizon: 0xe08a5c, farMid: 0x3c4a78, farHorizon: 0x6f6a8e, cloudColor: 0x8d7190, fogColor: 0x5c5670, fogDensity: 0.00062,
-  sunColor: 0xc06a44, sunIntensity: 0.6, hemiSky: 0x6f7bb0, hemiGround: 0x1d2334, hemiIntensity: 0.62, envIntensity: 0.4, fillIntensity: 0.12,
+  sunColor: 0xc06a44, sunIntensity: 0.6, hemiSky: 0x6f7bb0, hemiGround: 0x1d2334, hemiIntensity: 0.62, envIntensity: 0.4, fillIntensity: 0.12, exposure: 1.08,
   headlightOpacity: 0.65, lamps: 0.85, nightFactor: 0.08,
 };
 /** Neither sun nor moon in the sky, so that one can take over from the other unseen. */
@@ -173,6 +173,12 @@ const BY_HEIGHT: [number, Look][] = [
   [9.5, late],
   [16, day],
 ];
+
+/** A sky full of rain clouds, from dusk (0) to the middle of the day (1). */
+export function rainSky(daylight: number): Pick<Look, 'skyTop' | 'skyMid' | 'skyHorizon' | 'cloudColor' | 'fogColor'> {
+  const by = (dusk: number, day: number): number => mixColor(dusk, day, daylight);
+  return { skyTop: by(0x2c3747, 0x87929c), skyMid: by(0x455264, 0xa3adb5), skyHorizon: by(0x708094, 0xc0c7cc), cloudColor: by(0x768394, 0xb4bcc3), fogColor: by(0x627285, 0xa4adb5) };
+}
 
 export interface Sky {
   /** The nearest of the three times of day, which street lamps, windows and the sea go by. */

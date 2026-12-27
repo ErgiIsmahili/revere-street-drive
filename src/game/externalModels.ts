@@ -72,12 +72,23 @@ export function loadPhotogrammetryImage(
  * but without shadows, which made sunny days look overcast.
  */
 const BRIGHTEST = THREE.DataUtils.toHalfFloat(24);
+/** How much bluer the blue between the clouds gets, which is pale in the photo. */
+const BLUER = 0.5;
+/** Up to this much blue it is a cloud and stays as it is. In doublings against red, of which a half float counts 1024 each. */
+const CLOUD = 0.3 * 1024;
 
-function dimPhotoSun(sky: THREE.DataTexture): void {
+function gradePhotoSky(sky: THREE.DataTexture): void {
   const { data } = sky.image as { data: unknown };
   if (!(data instanceof Uint16Array)) return;
-  // Half floats above zero are in the same order as the whole numbers they are stored in
-  for (let i = 0; i < data.length; i++) if (data[i] > BRIGHTEST) data[i] = BRIGHTEST;
+  // The whole numbers that half floats are stored in go up with every doubling by the same amount, so they do for this as they are
+  for (let i = 0; i < data.length; i += 4) {
+    for (let k = i; k < i + 3; k++) if (data[k] > BRIGHTEST) data[k] = BRIGHTEST;
+    const blue = data[i + 2] - data[i];
+    if (blue <= CLOUD || i > data.length / 2) continue; // below the horizon is the ground
+    const share = BLUER * (1 - CLOUD / blue);
+    data[i] = Math.max(0, data[i] - blue * share);
+    data[i + 1] = Math.max(0, data[i + 1] - Math.max(0, data[i + 2] - data[i + 1]) * share);
+  }
 }
 
 const photoSkies = new Map<TimeOfDay, THREE.DataTexture>();
@@ -99,7 +110,7 @@ export function loadCoastalHdri(time: TimeOfDay, onLoaded: (sky: THREE.DataTextu
   void keepAsking<THREE.DataTexture>(() => rgbeLoader.loadAsync(`./assets/polyhaven/hdri/${time}.hdr`)).then(
     (sky) => {
       sky.mapping = THREE.EquirectangularReflectionMapping;
-      dimPhotoSun(sky);
+      gradePhotoSky(sky);
       photoSkies.set(time, sky);
       photoSkiesLoading.delete(time);
       onLoaded(sky);
