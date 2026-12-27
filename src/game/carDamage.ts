@@ -75,7 +75,7 @@ vec4 dentSide( float side, vec2 at, float wide, float far, float reach, out vec2
   const vec2 px = vec2( ${(1 / WIDE).toFixed(6)}, ${(1 / HIGH).toFixed(6)} );
   float over = dentRead( side, at + vec2( px.x, 0.0 ) ).g - dentRead( side, at - vec2( px.x, 0.0 ) ).g;
   float up = dentRead( side, at + vec2( 0.0, px.y ) ).g - dentRead( side, at - vec2( 0.0, px.y ) ).g;
-  slope = vec2( over / ( 2.0 * px.x * wide ), up / ( 2.0 * px.y * dentSize.w ) ) * ${DEEPEST.toFixed(3)} * keep;
+  slope = vec2( over / ( 2.0 * px.x * wide ), up / ( 2.0 * px.y * dentSize.w ) ) * ${DEEPEST.toFixed(3)} * keep * 1.3; // folds catch a little more light than so coarse a map can say
   return mark;
 }
 /** Hair-thin scratches along x, which melt into gray before they get smaller than a dot of the screen. */
@@ -114,15 +114,15 @@ if ( dentReach.w > 0.5 && vDentAt.y < dentSize.w ) {
   vec2 two = vec2( 0.94 * at.x - 0.34 * at.y, 0.94 * at.y + 0.34 * at.x );
   float scrapes = 0.34 * dentHairs( one * vec2( 3.0, 1.0 ), 150.0 ) + 0.3 * dentHairs( two * vec2( 2.0, 1.0 ) + 3.0, 88.0 ) + 0.36 * dentNoise( at * 9.0 + 3.0 );
   float grain = mix( scrapes, streaks, mark.b );
-  float bite = 0.86 - 0.62 * mark.r;
+  float bite = 0.86 - 0.71 * mark.r;
   dentWorn = smoothstep( bite, bite + 0.2, grain ) * smoothstep( 0.0, 0.12, mark.r );
   dentDull = smoothstep( 0.0, 0.7, mark.r );
   // Pale primer mostly, bare dark plastic or steel where it went deepest
-  vec3 bare = mix( vec3( 0.24, 0.24, 0.23 ), vec3( 0.035 ), smoothstep( bite + 0.2, bite + 0.34, grain ) );
-  diffuseColor.rgb = mix( diffuseColor.rgb * ( 1.0 - 0.25 * dentDull ), bare, dentWorn * 0.8 );
+  vec3 bare = mix( vec3( 0.19, 0.19, 0.185 ) * ( 0.8 + 0.5 * patches ), vec3( 0.05 ), smoothstep( bite + 0.32, bite + 0.5, grain ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb * ( 1.0 - 0.25 * dentDull ), bare, dentWorn * 0.92 );
   // Small creases that the map is too coarse for
   float bent = smoothstep( 0.015, 0.05, ( ends.g * endOn + doors.g * sideOn ) * ${DEEPEST.toFixed(3)} );
-  dentLean += bent * 0.2 * ( vec3( dentNoise( at * 21.0 ), dentNoise( at * 21.0 + 5.0 ), dentNoise( at * 21.0 + 9.0 ) ) - 0.5 );
+  dentLean += bent * 0.32 * ( vec3( dentNoise( at * 21.0 ), dentNoise( at * 21.0 + 5.0 ), dentNoise( at * 21.0 + 9.0 ) ) - 0.5 );
 }`;
 const PAINT_ROUGH = /* glsl */ `#include <roughnessmap_fragment>
 roughnessFactor = mix( roughnessFactor + 0.22 * dentDull, 0.72, dentWorn );`;
@@ -164,9 +164,13 @@ float dentHurt = vDentAt.z < 0.0 ? ( vDentAt.x < 0.0 ? dentLamps.x : dentLamps.y
 float dentLine = 0.0;
 float dentOut = step( ${DEAD.toFixed(2)}, dentHurt );
 if ( dentHurt > ${CRACKED.toFixed(2)} ) {
-  vec2 crack = dentCrack( vec2( vDentAt.x + vDentAt.z, vDentAt.y * 1.4 ) * 17.0 );
-  dentLine = 1.0 - smoothstep( 0.03, 0.1, crack.x );
-  diffuseColor.rgb = mix( diffuseColor.rgb * ( 1.0 - 0.8 * dentOut ), vec3( 0.75 ), dentLine * 0.8 );
+  // Splinters of every size, small ones between large ones
+  vec2 at = vec2( vDentAt.x + vDentAt.z, vDentAt.y * 1.3 );
+  vec2 crack = dentCrack( at * 11.0 + 0.9 * vec2( dentNoise( at * 23.0 ), dentNoise( at * 23.0 + 7.0 ) ) );
+  float thin = max( 0.012, 5.0 * fwidth( at.x + at.y ) );
+  dentLine = ( 1.0 - smoothstep( thin, 2.2 * thin, crack.x ) ) * ( 0.35 + 0.65 * dentNoise( at * 31.0 ) );
+  // Where they fell out it is dark
+  diffuseColor.rgb = mix( diffuseColor.rgb * mix( 1.0, crack.y > 0.55 ? 0.07 : 0.3 + 0.5 * crack.y, dentOut ), vec3( 0.45 ), dentLine * 0.65 );
   #ifdef DENT_COVER
     // Part of the splinters are on the road
     if ( dentOut > 0.5 && crack.y > 0.45 ) discard;

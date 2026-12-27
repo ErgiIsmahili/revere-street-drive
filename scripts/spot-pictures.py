@@ -8,9 +8,9 @@ Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [
 north, 1.57 east. A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
 [spots] or [look] in the message, and "query: season=winter" on a line of its own adds to the address. Pictures come out of the log with scripts/read-pictures.py.
 
-"crash: name car soft|corner|scrape|sparks [x z] [day|golden|night] [low|high]" runs a car of the Garage into the wall that is nearest
-to a spot, or along it, and takes a picture of what is left: "crash: porsche-corner porsche911 corner". Not from a commit message, it
-goes without the colon.
+"crash: name car soft|corner|rear|scrape|sparks [drive] [day|golden|night] [low|high]" runs a car of the Garage into a wall, or along it,
+stands it on the boulevard with the damage toward the light, and takes a picture from close by, or with "drive" the way the driver
+sees it: "crash: porsche-corner porsche911 corner". Not from a commit message, it goes without the colon.
 """
 
 from __future__ import annotations
@@ -41,47 +41,78 @@ def query() -> str:
 
 
 # Runs the car into the nearest wall the way a player would, then stands it where it can be seen. Says where to look from.
-CRASH = """async ([id, kind, sx, sz]) => {
-  const bench = __revereBench, { car, world } = bench.game();
+CRASH = """async ([id, kind, drive]) => {
+  const bench = __revereBench, { car, world, audio, scene } = bench.game();
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   bench.setDrawing(false);
+  clearInterval(window.holding);
+  if (!audio.isEnabled()) document.getElementById('btn-audio').click();
+  for (let i = 0; i < 50 && !audio.city?.tell; i++) await wait(100);
+  if (!window.ear) audio.cityGain.connect((window.ear = audio.ctx.createAnalyser()));
   bench.setCameraPose(null);
   bench.setCarModel(id);
   await car.getModelReadyPromise();
+  const [sx, sz] = [168, 420];
   bench.teleportTo(sx, sz, 0);
   let wall = null;
-  for (let far = 3; far < 80 && !wall; far += 0.7) {
+  for (let far = 3; far < 120 && !wall; far += 0.7) {
     for (let a = 0; a < 6.28 && !wall; a += 0.1) {
       const r = world.collider.resolveCircle(sx + Math.sin(a) * far, sz - Math.cos(a) * far, 1.45);
-      if (r.hit) wall = { ...r };
+      // Only metal makes many sparks
+      if (r.hit && (kind !== 'sparks' || r.what === 'rail' || r.what === 'fence')) wall = { ...r };
     }
   }
-  const side = kind === 'soft' ? 0 : kind === 'corner' ? 0.45 : 1.47;
+  const side = { soft: 0, corner: 0.45, rear: 0.45, scrape: 1.44, sparks: 1.44 }[kind];
   const [c, s] = [Math.cos(side), Math.sin(side)];
   const [dx, dz] = [-wall.nx * c + wall.nz * s, -wall.nz * c - wall.nx * s];
-  const heading = Math.atan2(dx, -dz);
-  const speed = { soft: 3.2, corner: 15, scrape: 17, sparks: 17 }[kind];
-  const long = kind === 'soft' || kind === 'corner' ? [0.3] : kind === 'scrape' ? [0.45, 0.45, 0.45, 0.45] : [0.25];
-  car.teleport(wall.x + wall.nx * 0.4 - dx * 0.5, wall.z + wall.nz * 0.4 - dz * 0.5, heading);
+  const heading = Math.atan2(dx, -dz) + (kind === 'rear' ? Math.PI : 0);
+  const speed = { soft: 3.2, corner: 15, rear: 13, scrape: 17, sparks: 17 }[kind];
+  car.teleport(wall.x + wall.nx * 0.02, wall.z + wall.nz * 0.02, heading);
   const from = [car.x, car.z];
-  for (const seconds of long) {
-    [car.x, car.z, car.heading, car.vx, car.vz] = [...from, heading, dx * speed, dz * speed];
+  const run = () => ([car.x, car.z, car.heading, car.vx, car.vz] = [...from, heading, dx * speed, dz * speed]);
+  for (const seconds of kind === 'scrape' ? [0.3, 0.3, 0.3, 0.3, 0.3, 0.3] : [0.1]) {
+    run();
     bench.step(seconds, 1 / 60);
   }
-  // Which side of the car it was, seen from the driver
-  const left = wall.nx * -dz + wall.nz * dx > 0 ? -1 : 1;
-  if (kind !== 'sparks') {
-    [car.x, car.z, car.heading, car.vx, car.vz] = [sx, sz, heading, 0, 0];
-    bench.step(0.5, 1 / 60);
+  let loud = 0;
+  for (let i = 0; i < 15; i++) {
+    const wave = new Float32Array(ear.fftSize);
+    ear.getFloatTimeDomainData(wave);
+    loud = Math.max(loud, ...wave.map(Math.abs));
+    await wait(30);
   }
-  const [fx, fz] = [Math.sin(car.heading), -Math.cos(car.heading)];
-  const [ahead, aside] = { soft: [5.2, 2.4 * left], corner: [5, 3.4 * left], scrape: [2.6, 5.4 * left], sparks: [6.5, -5 * left] }[kind];
-  const eye = [car.x + fx * ahead - fz * aside, car.z + fz * ahead + fx * aside];
-  const look = kind === 'sparks' ? 1 : kind === 'scrape' ? 0.5 : 1.1;
-  const [tx, tz] = [car.x + fx * look - eye[0], car.z + fz * look - eye[1]];
   const { dents } = car.damage;
+  const said = `into ${wall.what}, heard at ${loud.toFixed(3)}, lamps ${dents?.lamps.map((l) => l.toFixed(2))}, bent ${dents?.bent}`;
+  // Which side of the car it was, seen from the driver
+  const [hx, hz] = [Math.sin(heading), -Math.cos(heading)];
+  const left = wall.nx * -hz + wall.nz * hx > 0 ? -1 : 1;
+  if (kind === 'sparks') {
+    // The picture takes a moment, and the car has to stay in it and at the wall
+    window.holding = setInterval(run, 4);
+    for (let i = 0; i < 20; i++) {
+      run();
+      bench.step(0.017, 0.017);
+    }
+    bench.setDrawing(true);
+    const eye = [from[0] + hx * 5.6 + hz * 0.2 * left, from[1] + hz * 5.6 - hx * 0.2 * left];
+    return { said, pose: { x: eye[0], y: 1.2, z: eye[1], yaw: Math.atan2(from[0] - eye[0], eye[1] - from[1]), pitch: -0.12, fov: 50, keepCar: true } };
+  }
+  // On the boulevard nothing is in the way. The light comes from over there
+  let sun = 0;
+  scene.traverse((o) => { if (o.isDirectionalLight && o.intensity > 0) sun = Math.atan2(o.position.x - o.target.position.x, -(o.position.z - o.target.position.z)); });
+  const [px, pz] = [652, 142];
+  const seen = { soft: 0.35, corner: 0.65, rear: 2.5, scrape: 1.45 }[kind] * left;
+  const toCamera = sun + 0.45;
+  const stands = drive ? 0.39 : toCamera - seen;
+  [car.x, car.z, car.heading, car.vx, car.vz] = [px, pz, stands, 0, 0];
+  bench.step(drive ? 2 : 0.5, 1 / 60);
   bench.setDrawing(true);
-  return { pose: { x: eye[0], y: 1.45, z: eye[1], yaw: Math.atan2(tx, -tz), pitch: -0.17, fov: 42, keepCar: true },
-    said: `into ${wall.what}, lamps ${dents?.lamps.map((l) => l.toFixed(2))}, bent ${dents?.bent}, ${car.body.userData.car}` };
+  if (drive) return { said, pose: null };
+  const far = kind === 'scrape' ? 5 : 4.4;
+  const eye = [px + Math.sin(toCamera) * far, pz - Math.cos(toCamera) * far];
+  const mid = kind === 'scrape' ? 0 : kind === 'rear' ? -1.1 : 1.1;
+  const [tx, tz] = [px + Math.sin(stands) * mid - eye[0], pz - Math.cos(stands) * mid - eye[1]];
+  return { said, pose: { x: eye[0], y: 1.5, z: eye[1], yaw: Math.atan2(tx, -tz), pitch: -0.2, fov: 50, keepCar: true } };
 }"""
 
 
@@ -93,7 +124,7 @@ def main() -> None:
         sys.exit("No spots given")
     SHOTS.mkdir(exist_ok=True)
     with sync_playwright() as p:
-        browser = launch(p)
+        browser = launch(p, "--autoplay-policy=no-user-gesture-required")
         page = browser.new_context(viewport={"width": 960, "height": 600}, device_scale_factor=1).new_page()
         page.set_default_timeout(240_000)
         page.add_init_script(SAME_RANDOM)
@@ -104,14 +135,14 @@ def main() -> None:
         page.wait_for_timeout(5_000)
         shown = "medium"
         for job in todo:
-            run_into = job[0] == "crash" and len(job) > 3 and job[3] in ("soft", "corner", "scrape", "sparks")
+            run_into = job[0] == "crash" and len(job) > 3 and job[3] in ("soft", "corner", "rear", "scrape", "sparks")
             if run_into:
                 _, name, car, kind, *rest = job
             else:
                 name, x, z, yaw, *rest = job
             when = next((r for r in rest if r in ("day", "golden", "night") or ":" in r), "day")
             graphics = next((r for r in rest if r in ("low", "high")), "medium")
-            numbers = [float(r) for r in rest if r not in (when, graphics)]
+            numbers = [float(r) for r in rest if r not in (when, graphics, "drive")]
             if graphics != shown:
                 page.evaluate("q => __revereBench.setQuality(q)", graphics)
                 shown = graphics
@@ -120,7 +151,7 @@ def main() -> None:
             else:
                 page.evaluate("t => __revereBench.setTimeOfDay(t)", when)
             if run_into:
-                done = page.evaluate(CRASH, [car, kind, *(numbers + [168, 420][len(numbers):])[:2]])
+                done = page.evaluate(CRASH, [car, kind, "drive" in rest])
                 print(f"CRASH {name}: {done['said']}", flush=True)
                 pose = done["pose"]
             else:

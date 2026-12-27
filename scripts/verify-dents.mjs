@@ -15,8 +15,8 @@ const G = await loadGame(`
 
 const FILES = { porsche911: 'porsche', amggt: 'amg', mclarenp1: 'mclaren', aventador: 'lambo', camry: 'camry', supra: 'supra', chevyvan: 'van', bmwx5: 'x5' };
 /** The furthest that anything may move, at the ends and at the doors, and next to somebody's hip (m). */
-const END = 0.171;
-const DOOR = 0.063;
+const END = 0.191;
+const DOOR = 0.076;
 const HIP = 0.012;
 
 let failed = 0;
@@ -108,7 +108,8 @@ for (const [id, file] of Object.entries(FILES)) {
         deepest = Math.max(deepest, Math.abs(dz));
         sideways = Math.max(sideways, Math.abs(dx));
         if (Math.abs(points[i]) < halfWidth - 0.3) hip = Math.max(hip, Math.abs(dx));
-        if (points[i + 1] > height * 0.75) lifted = Math.max(lifted, Math.hypot(dx, dz));
+        if (points[i + 1] > height * 0.68) lifted = Math.max(lifted, Math.abs(dx));
+        if (points[i + 1] > height * 0.82) lifted = Math.max(lifted, Math.abs(dz));
         if (dx * points[i] > 1e-6 || (dz * points[i + 2] > 1e-6)) out++;
         for (const axle of axles) if (Math.hypot(points[i + 2] - axle, points[i + 1] - body.wheelR) < body.wheelR * 1.05) wheels = Math.max(wheels, Math.abs(dx));
       }

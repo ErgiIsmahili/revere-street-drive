@@ -19,12 +19,12 @@ type Side = 0 | 1 | 2 | 3;
 /** A depth of this much is white in the picture (m). */
 export const DEEPEST = 0.2;
 /** How far the ends and the doors can be pushed in at the most (m). Doors have people behind them. */
-const END = 0.17;
-const DOOR = 0.062;
+const END = 0.19;
+const DOOR = 0.075;
 /** How far in from the outside something still moves (m). */
 const DOOR_REACH = 0.36;
 /** How steep a dent may be. Steeper ones would fold the metal over. */
-const STEEP = { end: 0.75, door: 0.34 };
+const STEEP = { end: 0.8, door: 0.4 };
 /** Cracked from here on, and out from there on. */
 export const CRACKED = 0.3;
 export const DEAD = 0.62;
@@ -91,8 +91,8 @@ export class Dents {
     }) as [Float32Array, Float32Array];
     for (let side = 0; side < 4; side++) {
       const end = side < LEFT;
-      const [low, high] = [0.16, height * (end ? 0.68 : 0.58)];
-      const most = end ? Math.min(END, this.reach[side as 0 | 1] * 0.29) : DOOR;
+      const [low, high] = [0.16, height * (end ? 0.78 : 0.6)];
+      const most = end ? Math.min(END, this.reach[side as 0 | 1] * 0.31) : DOOR;
       for (let j = 0; j < HIGH; j++) for (let i = 0; i < WIDE; i++) {
         const y = this.y(j);
         let room = smooth(y, low, low + 0.14) * (1 - smooth(y, high - 0.13 * height, high));
@@ -133,7 +133,7 @@ export class Dents {
     const out = side === LEFT ? -1 : 1;
     const [ends, sides] = [Math.abs(dz), Math.abs(dx)];
     const deep = hard < 0.05 ? 0 : 0.2 + 0.8 * hard ** 0.8;
-    const wear = 0.35 + 0.6 * hard;
+    const wear = hard < 0.05 ? 0.3 : 0.5 + 0.48 * hard;
     if (ends > 0.3) {
       const flush = ends > 0.985 && x === undefined;
       if (flush) for (const at of [-0.55, 0, 0.55]) this.stamp(end, (at + (roll() - 0.5) * 0.3) * halfWidth, 0.4 + roll() * 0.2, 0.34, END * deep * (0.6 + 0.5 * roll()), wear * 0.8, 0.2);
@@ -159,7 +159,7 @@ export class Dents {
   public slide(dx: number, dz: number, meters: number): void {
     const { nose, tail } = this.shape;
     const side: Side = dx > 0 ? LEFT : RIGHT;
-    const more = Math.min(0.3, meters * 0.045);
+    const more = Math.min(0.35, meters * 0.075);
     if (Math.abs(dx) < 0.5) {
       const end: Side = dz > 0 ? FRONT : REAR;
       this.stamp(end, (side === LEFT ? -1 : 1) * this.shape.halfWidth * 0.75, 0.5, 0.35, 0, more, 1);
@@ -176,7 +176,7 @@ export class Dents {
         const u = this.u(side, i);
         const k = this.at(side, i, j);
         const add = more * band * smooth(u, from - 0.1, from + 0.25) * (1 - smooth(u, to - 0.25, to + 0.1));
-        this.scraped[k] = Math.min(0.85, this.scraped[k] + add);
+        this.scraped[k] = Math.min(0.9, this.scraped[k] + add);
         this.along[k] = Math.max(this.along[k], add > 0 ? 1 : 0);
       }
     }

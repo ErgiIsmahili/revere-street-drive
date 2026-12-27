@@ -3,7 +3,7 @@ import type { Ride, Solid } from './crashVoice';
 import type { Feature, GameContext } from './context';
 import { Impacts, type Touch } from './impacts';
 import { Sparks } from './sparks';
-import type { TrafficHit } from './traffic';
+import type { TrafficCar, TrafficHit } from './traffic';
 import { bump } from './trafficStreets';
 
 /** Seconds between looking which parked cars are near, and how near that is (m). */
@@ -12,7 +12,7 @@ const NEAR = 40;
 /** Room around a parked car within which the player's brushes against it (m). */
 const BRUSH = 0.95;
 /** Sparks a second while metal is dragged along at full speed. */
-const SHOWER = 70;
+const SHOWER = 150;
 /** What makes sparks when a car is dragged along it, and what crumbles instead. */
 const METAL: ReadonlySet<Solid> = new Set(['car', 'rail', 'fence']);
 const DUST: Partial<Record<Solid, number>> = { brick: 0xa89a8c, wood: 0xcfc8ba };
@@ -80,6 +80,7 @@ export function mountCrashes({ scene, car, audio, world }: GameContext): Crashes
       const [dx, dz] = seen(now.nx, now.nz);
       audio.say({ hit: { what: now.what, ride, hard, pan: -dx } });
       car.damage.hit(dx, dz, hard, spot?.[0], spot?.[1]);
+      if (hit.who && ride !== 'bicycle') dent(hit.who, hard);
       burst(now, hard, ride);
     }
 
@@ -99,6 +100,20 @@ export function mountCrashes({ scene, car, audio, world }: GameContext): Crashes
     const [x, y, z] = meets(along);
     sparks.throw(Math.floor(due), x, y, z, car.vx * 0.8, car.vz * 0.8, along.nx, along.nz, car.y + 0.17);
     due %= 1;
+  };
+
+  /** The other car gets one as well, where the player's hit it. */
+  const dent = (c: TrafficCar, hard: number): void => {
+    if (c.bus || hard < 0.1) return;
+    const [x, z] = [car.x - c.x, car.z - c.z];
+    const [side, back] = [(z * c.fx - x * c.fz) / c.wide, -(x * c.fx + z * c.fz) / c.long];
+    const deep = 0.05 + 0.1 * hard;
+    // Its nearest side is pushed in
+    const flank = Math.abs(side) > Math.abs(back);
+    c.dent[0] = (flank ? Math.sign(side) : Math.max(-0.8, Math.min(0.8, side))) * c.wide;
+    c.dent[1] = (flank ? Math.max(-0.9, Math.min(0.9, back)) : Math.sign(back)) * c.long;
+    c.dent[2] = flank ? -Math.sign(side) * deep * 0.7 : 0;
+    c.dent[3] = flank ? 0 : -Math.sign(back) * deep;
   };
 
   /** The spot where the car touches something, at the height of its doors. */
