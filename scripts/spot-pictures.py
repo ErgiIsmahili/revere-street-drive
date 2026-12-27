@@ -6,7 +6,7 @@ Takes pictures of any spot in the built game and writes them into the log, for p
 
 Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [day|golden|night|16:30] [low|high]. Yaw 0 looks
 north, 1.57 east. A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
-[spots] in the message. Pictures come out of the log with scripts/read-pictures.py.
+[spots] or [look] in the message, and "query: season=winter" on a line of its own adds to the address. Pictures come out of the log with scripts/read-pictures.py.
 """
 
 from __future__ import annotations
@@ -27,6 +27,12 @@ def spots() -> list[list[str]]:
     return [line.split() for line in lines]
 
 
+def query() -> str:
+    """More for the address, from a line "query: season=winter" in the message or from QUERY."""
+    asked = os.environ.get("QUERY") or next((s[6:].strip() for s in os.environ.get("MESSAGE", "").splitlines() if s.startswith("query:")), "")
+    return f"&{asked}" if asked else ""
+
+
 def main() -> None:
     todo = spots()
     if not todo:
@@ -38,7 +44,7 @@ def main() -> None:
         page.set_default_timeout(240_000)
         page.add_init_script(SAME_RANDOM)
         errors = watch_errors(page)
-        page.goto(f"{serve(ROOT / 'dist')}?bench=1&quality=medium&phone=0")
+        page.goto(f"{serve(ROOT / 'dist')}?bench=1&quality=medium&phone=0{query()}")
         wait_ready(page)
         page.evaluate("() => { __revereBench.setHudVisible(false); __revereBench.setTimeOfDay('day'); }")
         page.wait_for_timeout(5_000)

@@ -1,0 +1,42 @@
+name: Quick look
+
+# For trying out how something looks: only builds the game and takes pictures, in a few minutes, without any of the tests.
+# Ask for it with [look] in the commit message. checks.yml stays quiet for such a commit. In the message, on lines of their own:
+#   spot: name x z yaw ...      a picture from there (scripts/spot-pictures.py). "query: season=winter" adds to the address
+#   verify: courts houses       runs these checks too, before the pictures
+on:
+  push:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: look-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    name: Quick look
+    if: contains(github.event.head_commit.message, '[look]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MESSAGE: ${{ github.event.head_commit.message }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: pip install --quiet playwright pillow
+      - name: Types
+        run: npx tsc --noEmit
+      - name: Build
+        run: npm run build
+      - name: Checks that were asked for
+        run: |
+          for check in $(printf '%s\n' "$MESSAGE" | sed -n 's/^verify: *//p' | tr -cd 'a-z \n-'); do npm run "verify:$check" || failed=1; done
+          exit ${failed:-0}
+      - name: Pictures
+        if: always()
+        run: python3 scripts/spot-pictures.py

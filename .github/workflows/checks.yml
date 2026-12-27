@@ -5,6 +5,7 @@ name: Checks
 # While the repository is public, everything else runs on every push, for free. In a private one GitHub only gives away about 2,000
 # minutes a month, and one full run takes 70 of them. So once it is private, nothing runs unless the commit message
 # asks: [test] for all of it, or one of the above for just that. That is enough for about one [test] a day.
+# A commit with [look] runs nothing here, only the pictures in look.yml.
 # No `paths-ignore` here: with one, an empty commit that asks for [pictures] or [spots] starts nothing.
 on:
   push:
@@ -22,6 +23,7 @@ jobs:
   code:
     name: Types, city data, driving, build
     if: >-
+      !contains(github.event.head_commit.message, '[look]') && (
       github.event.repository.private == false || github.event_name == 'workflow_dispatch' ||
       contains(github.event.head_commit.message, '[test]') ||
       contains(github.event.head_commit.message, '[compare]') ||
@@ -30,7 +32,7 @@ jobs:
       contains(github.event.head_commit.message, '[courts]') ||
       contains(github.event.head_commit.message, '[film]') ||
       contains(github.event.head_commit.message, '[server]') ||
-      contains(github.event.head_commit.message, '[pictures]')
+      contains(github.event.head_commit.message, '[pictures]'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
