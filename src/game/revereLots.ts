@@ -351,7 +351,7 @@ const LOT_LOOK = /* glsl */ `
       c = mix(vec3(0.150, 0.132, 0.108), vec3(0.262, 0.240, 0.205), smoothstep(0.25, 0.75, big * 0.6 + some * 0.4)) * (0.74 + 0.24 * fine + 0.26 * grit);
     } else {
       float age = clamp(wear + (big - 0.5) * 0.22, 0.0, 1.0);
-      c = mix(vec3(0.040, 0.042, 0.046), vec3(0.102, 0.101, 0.099), age) * (0.60 + 0.34 * some + 0.18 * fine + 0.32 * grit) * (0.86 + 0.28 * lnoise(w * 0.09 + seed * 12.0));
+      c = mix(vec3(0.030, 0.031, 0.034), vec3(0.070, 0.069, 0.067), age) * (0.60 + 0.34 * some + 0.18 * fine + 0.32 * grit) * (0.86 + 0.28 * lnoise(w * 0.09 + seed * 12.0));
       float px = max(fwidth(q.x), fwidth(q.y)) + 0.010;
       // Strips left by the paver
       float strip = abs(fract(q.x / 3.9) - 0.5) * 3.9;
