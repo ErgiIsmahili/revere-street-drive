@@ -152,7 +152,7 @@ for (const l of twice) wrong(`said twice: ${l.line}`);
 const names = new Set(G.RIDE_PLACES.map((p) => p.name));
 const kinds = new Set(G.RIDE_PLACES.map((p) => p.kind));
 kinds.add('home');
-const known = new Set(['any', 'talk', 'group', 'day', 'golden', 'night', 'rain', 'mist', 'bump', 'drift', 'fast', 'slow', 'beach', 'autopilot', 'water', 'walk', 'great', 'fine', 'rough', 'late', 'motorcycle', 'supercar', 'suv', 'limo', 'van', ...G.VEHICLES.map((v) => v.name)]);
+const known = new Set(['any', 'talk', 'group', 'day', 'golden', 'night', 'cloudy', 'mist', 'rain', 'snow', 'bump', 'drift', 'fast', 'slow', 'beach', 'autopilot', 'water', 'walk', 'great', 'fine', 'rough', 'late', 'motorcycle', 'supercar', 'suv', 'limo', 'van', ...G.VEHICLES.map((v) => v.name)]);
 for (const { book, topic } of lines) {
   const about = /^(from|to|past) (.+)$/.exec(topic);
   const fits = !about ? known.has(topic) : about[1] === 'past' ? G.PASSING.some((p) => p.name === about[2]) : names.has(about[2]) || kinds.has(about[2]);
