@@ -6039,7 +6039,7 @@ export async function buildRevereWorld(
   };
 
   await stage(72, 'Placing signs, parking lots & yards…');
-  const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
+  const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider, chunkMgr);
   await breathe();
   buildStreetProps(group, roadGrid, collider, chunkMgr);
   await breathe();

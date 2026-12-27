@@ -13,6 +13,7 @@ import {
 } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
 import { standAt } from './revereGround';
+import { buildChunkedShadows, type InstancedPlacement, type SpatialChunkManager } from './spatialChunks';
 import type { RoadClearanceGrid } from './spatialGrid';
 import massdotSignsRaw from '../data/massdotSigns.json';
 
@@ -997,7 +998,8 @@ interface JunctionNode {
 export function buildRevereTrafficAndSigns(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
-  collider: BuildingColliderLookup
+  collider: BuildingColliderLookup,
+  chunkMgr?: SpatialChunkManager
 ): TrafficSignalController {
   // 1. Build complete real intersection graph directly from REVERE_CITY.roads
   const rawNodes = new Map<string, JunctionNode>();
@@ -2221,7 +2223,6 @@ export function buildRevereTrafficAndSigns(
       postMesh.setMatrixAt(i, dummy.matrix);
     });
     postMesh.instanceMatrix.needsUpdate = true;
-    postMesh.castShadow = true;
     trafficGroup.add(postMesh);
   }
 
@@ -2254,8 +2255,6 @@ export function buildRevereTrafficAndSigns(
     });
     poleMesh.instanceMatrix.needsUpdate = true;
     baseMesh.instanceMatrix.needsUpdate = true;
-    poleMesh.castShadow = true;
-    baseMesh.receiveShadow = true;
     trafficGroup.add(poleMesh, baseMesh);
   }
 
@@ -2271,7 +2270,6 @@ export function buildRevereTrafficAndSigns(
       armMesh.setMatrixAt(i, dummy.matrix);
     });
     armMesh.instanceMatrix.needsUpdate = true;
-    armMesh.castShadow = true;
     trafficGroup.add(armMesh);
   }
 
@@ -2394,7 +2392,6 @@ export function buildRevereTrafficAndSigns(
     plateInst.instanceMatrix.needsUpdate = true;
     boxInst.instanceMatrix.needsUpdate = true;
     visorInst.instanceMatrix.needsUpdate = true;
-    plateInst.castShadow = true;
     trafficGroup.add(borderInst, plateInst, boxInst, visorInst);
 
     for (const m of [rMeshA, yMeshA, gMeshA, rMeshB, yMeshB, gMeshB]) {
@@ -2462,6 +2459,13 @@ export function buildRevereTrafficAndSigns(
     }
   }
 
+  // The meshes above are for the whole city at once. Shadows are only drawn for the signals around the player
+  if (chunkMgr) {
+    const shade = (g: THREE.BufferGeometry, at: InstancedPlacement[]): void => buildChunkedShadows(g, at, trafficGroup, chunkMgr, { chunkSize: 200, maxDist: 120 });
+    shade(new THREE.CylinderGeometry(0.75, 1, 1, 5), mastPoles.map((p) => ({ x: p.x, y: p.y, z: p.z, sx: p.r, sy: p.h, sz: p.r })));
+    shade(new THREE.BoxGeometry(1, 0.2, 0.2), mastArms.map((a) => ({ x: a.x, y: a.y, z: a.z, ry: a.rotY, sx: a.len })));
+    shade(new THREE.BoxGeometry(0.72, 1.54, 0.2), signalHeads.map((h) => ({ x: h.x, y: h.y, z: h.z, ry: h.rotY, sx: h.scale, sy: h.scale, sz: h.scale })));
+  }
   parent.add(trafficGroup);
 
   let phaseARedOrYellow = false;

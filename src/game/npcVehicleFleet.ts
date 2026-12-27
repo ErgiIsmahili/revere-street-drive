@@ -73,7 +73,7 @@ const NEAR_CARS = 46;
 const FAR_CARS = 230;
 const CAR_CHUNK = 60;
 /** How far away parked cars still throw shadows. */
-const CAR_SHADOWS = 100;
+const CAR_SHADOWS = 65;
 
 /**
  * Merges the points of a car model that share a small cube, and paints what is left with the picture's colors.
