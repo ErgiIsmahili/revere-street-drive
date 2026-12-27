@@ -25,7 +25,9 @@ const asked = address.get('season') ?? (address.has('bench') ? 'summer' : null);
 let picked: Season | null = isSeason(asked) ? asked : isSeason(readChoice(KEY)) ? (readChoice(KEY) as Season) : null;
 const ears = new Set<(season: Season) => void>();
 
-export const season = (): Season => picked ?? seasonOn();
+/** Stays the one from when the page was opened: past midnight, people in winter coats would walk under trees that are still red. */
+const byCalendar = seasonOn();
+export const season = (): Season => picked ?? byCalendar;
 /** The season the player picked, or null when it follows the calendar. */
 export const pickedSeason = (): Season | null => picked;
 

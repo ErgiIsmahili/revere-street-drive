@@ -10,7 +10,7 @@ looks north, 1.57 east. A time is what the clock in Revere shows, today. Graphic
 the player's car stands there, seen as while driving. With `person` the camera goes up to whoever is closest to that place, 3.4 m from them;
 `person=bus:7` takes somebody who waits for a bus, from 7 m, and `person=bus:7:front` or `:side` from the front or the side (or walk, cross,
 stay, bench, train, kellys, play, dog, stroller). What each picture costs goes into the log too. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
-[spots] or [look] in the message, and "query: season=winter" on a line of its own adds to the address. Pictures come out of the log with scripts/read-pictures.py.
+[spots] or [look] in the message, and "query: season=winter" on a line of its own adds to the address, "query: phone=1" for all of them as on a phone. Pictures come out of the log with scripts/read-pictures.py.
 
 "crash: name car soft|corner|rear|scrape|sparks|traffic [drive] [day|golden|night] [low|high]" runs a car of the Garage into a wall, or along it,
 stands it on the boulevard with the damage toward the light, and takes a picture from close by, or with "drive" the way the driver
@@ -182,7 +182,7 @@ def main() -> None:
         page.set_default_timeout(240_000)
         page.add_init_script(SAME_RANDOM)
         errors = watch_errors(page)
-        page.goto(f"{serve(ROOT / 'dist')}?bench=1&quality=medium&phone=0{query()}")
+        page.goto(f"{serve(ROOT / 'dist')}?bench=1{query()}&quality=medium&phone=0")
         wait_ready(page)
         page.evaluate("() => { __revereBench.setHudVisible(false); __revereBench.setTimeOfDay('day'); }")
         page.wait_for_timeout(5_000)

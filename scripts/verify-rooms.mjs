@@ -373,6 +373,11 @@ check('clouds, snow and the real weather, also with an old game in the room', as
   for (const odd of [null, 'snow', { kind: 'rain' }]) bob.room.send({ ...snow, type: 'real', real: odd });
   await w.run(1);
   same(heard, { ann: ['real snow 0.8'], bob: ['now snow 0.4'], old: ['now mist', 'real mist'] }, 'news of the weather, once, and nothing else changes');
+  // Two copies of the server, one of which has not heard the news yet
+  for (const [lying, at] of [[0.7, 2000], [0.8, 1000], [0.7, 2000], [0.8, 1000]]) bob.room.send({ ...snow, type: 'real', real: { ...real, lying, at } });
+  await w.run(1);
+  same(heard.ann, ['real snow 0.8', 'real snow 0.7'], 'older news does not come back');
+  heard.ann.length = 1;
   old.room.send({ part: 'sky', type: 'pick', time: 'night', hour: null, weather: 'rain' });
   await w.run(1);
   same([heard.ann.at(-1), heard.bob.at(-1)], ['pick rain', 'pick rain'], 'the old game picks rain');

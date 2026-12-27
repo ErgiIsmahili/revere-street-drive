@@ -390,7 +390,7 @@ export function mountChunkedParkedGlbFleet(
       loadedAny = true;
       for (const part of asset.parts) {
         // Snow stays on parked cars, but not on the same models driving by
-        buildChunkedInstancedMesh(part.geom, snowHold(part.mat.clone(), 0.9), list, glbGroup, chunkMgr, {
+        buildChunkedInstancedMesh(part.geom, snowHold(part.mat.clone(), 1), list, glbGroup, chunkMgr, {
           chunkSize: CAR_CHUNK,
           maxDist: NEAR_CARS,
           castShadow: false,
@@ -399,7 +399,7 @@ export function mountChunkedParkedGlbFleet(
       }
     }
     // Farther away every car is one of two light shapes in its own color
-    const farPaint = snowHold(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.25, envMapIntensity: 1.5 }), 0.9);
+    const farPaint = snowHold(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.25, envMapIntensity: 1.5 }), 1);
     const shapes = results.filter((r) => r.asset?.far).map((r) => r.asset!);
     for (const shape of shapes) {
       const placed: InstancedPlacement[] = [];

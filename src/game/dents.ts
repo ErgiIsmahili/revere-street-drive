@@ -262,10 +262,15 @@ export class Dents {
     const wide = side < LEFT ? 2 * halfWidth : tail - nose;
     const fi = clamp(((side < LEFT ? u + halfWidth : u - nose) / wide) * WIDE - 0.5, 0, WIDE - 1.001);
     const fj = clamp((y / this.top) * HIGH - 0.5, 0, HIGH - 1.001);
-    const [i, j] = [Math.floor(fi), Math.floor(fj)];
-    const [s, t] = [fi - i, fj - j];
+    const i = Math.floor(fi);
+    const j = Math.floor(fj);
+    const s = fi - i;
+    const t = fj - j;
     const k = this.at(side, i, j);
-    const [a, b, c, d] = [depth[k], depth[k + 1], depth[k + WIDE], depth[k + WIDE + 1]];
+    const a = depth[k];
+    const b = depth[k + 1];
+    const c = depth[k + WIDE];
+    const d = depth[k + WIDE + 1];
     read.deep = (a * (1 - s) + b * s) * (1 - t) + (c * (1 - s) + d * s) * t;
     read.across = (((b - a) * (1 - t) + (d - c) * t) * WIDE) / wide;
     read.up = (((c - a) * (1 - s) + (d - b) * s) * HIGH) / this.top;
@@ -274,15 +279,20 @@ export class Dents {
 
   /**
    * Where a point of the car has gone: adds to x and z of `p`, and turns the normal `n` with the metal if there is one.
-   * Says whether it moved at all.
+   * Says whether it moved at all. Runs for every point of the car at each crash, so it makes no lists, nor does look():
+   * that alone was a pause one could feel.
    */
   public move(p: Float32Array | number[], n: Float32Array | number[] | null): boolean {
     const { used, reach } = this;
     const { halfWidth, nose, tail } = this.shape;
-    const [x, y, z] = p;
+    const x = p[0];
+    const y = p[1];
+    const z = p[2];
     if (y > this.top) return false;
     let moved = false;
-    const [nx, ny, nz] = n ?? [0, 0, 0];
+    const nx = n ? n[0] : 0;
+    const ny = n ? n[1] : 0;
+    const nz = n ? n[2] : 0;
     for (let side = 0 as Side; side < 4; side++) {
       if (!used[side]) continue;
       const end = side < LEFT;
@@ -292,7 +302,9 @@ export class Dents {
       if (end) {
         const at = clamp(((x + halfWidth) / (2 * halfWidth)) * WIDE - 0.5, 0, WIDE - 1.001);
         const i = Math.floor(at);
-        const [a, b] = [this.bulge[side as 0 | 1][i], this.bulge[side as 0 | 1][i + 1]];
+        const line = this.bulge[side as 0 | 1];
+        const a = line[i];
+        const b = line[i + 1];
         far -= a + (b - a) * (at - i);
         curve = ((b - a) * WIDE) / (2 * halfWidth);
       }
@@ -308,16 +320,19 @@ export class Dents {
       if (!n) continue;
       const facing = (end ? nz : nx) * into;
       const fading = (deep * -6 * t * (1 - t)) / room;
-      const [slope, rise] = [(across * keep - fading * curve) * facing, up * keep * facing];
+      const slope = (across * keep - fading * curve) * facing;
+      const rise = up * keep * facing;
       const deeper = into * fading * facing;
       n[0] -= end ? slope : deeper;
       n[1] -= rise;
       n[2] -= end ? deeper : slope;
     }
     if (moved && n) {
-      const long = Math.hypot(n[0], n[1], n[2]);
-      if (long > 1e-6) for (let i = 0; i < 3; i++) n[i] /= long;
-      else [n[0], n[1], n[2]] = [nx, ny, nz];
+      const long = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+      const lost = long <= 1e-6;
+      n[0] = lost ? nx : n[0] / long;
+      n[1] = lost ? ny : n[1] / long;
+      n[2] = lost ? nz : n[2] / long;
     }
     return moved;
   }
