@@ -271,7 +271,9 @@ class TreeShape {
     this.n.push(n.x * even, n.y, n.z * even);
     const pad = 0.012;
     this.u.push(((cell % 2) + pad + u * (1 - 2 * pad)) / 2, (Math.floor(cell / 2) + pad + v * (1 - 2 * pad)) / 2);
-    this.c.push(shade, shade, shade);
+    // Phones pack this into bytes, which cannot say more than 1. A shape left unpacked would need a shader of its own, and three.js go back and forth
+    const light = isPhoneMode() ? Math.min(1, shade) : shade;
+    this.c.push(light, light, light);
     return this.p.length / 3 - 1;
   }
 

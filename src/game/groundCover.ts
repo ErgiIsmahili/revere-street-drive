@@ -64,7 +64,7 @@ export function layGroundCover(): void {
         vec3 grown = diffuseColor.rgb;
         float green = smoothstep(0.02, 0.26, (grown.g - max(grown.r * 0.92, grown.b)) / max(grown.g, 0.001));
         vec3 turned = uGrassNow.rgb;
-        if (uSnow.z > 0.5) {
+        if (uSnow.z > 0.5 && green > 0.0) {
           // Never the same all over: here and there some of it stays a dull green
           vec2 growsAt = (cameraPosition - vViewPosition * mat3(viewMatrix)).xz;
           float fresh = smoothstep(0.42, 0.72, snowNoise(growsAt * 0.16) * 0.6 + snowNoise(growsAt * 1.1) * 0.4);
@@ -76,17 +76,20 @@ export function layGroundCover(): void {
     #ifdef SNOW
       if (uSnow.x > 0.0) {
         // It lies on whatever faces up. Where little fell, the ground shows through in patches
-        vec3 snowAt = cameraPosition - vViewPosition * mat3(viewMatrix);
-        float snowUp = max(dot(nonPerturbedNormal, viewMatrix[1].xyz), dot(normal, viewMatrix[1].xyz));
-        float snowPatch = uSnow.z > 0.5 ? snowNoise(snowAt.xz * 0.42) * 0.6 + snowNoise(snowAt.xz * 2.3) * 0.4 : 0.5;
-        float snowDeep = uSnow.x * float(SNOW);
-        float snowOn = smoothstep(0.42, 0.72, snowUp) * smoothstep(1.0 - 1.25 * snowDeep, 1.3 - 1.25 * snowDeep, snowPatch);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.97, 1.0) * uSnow.y * (0.9 + 0.14 * snowPatch), snowOn);
-        normal = normalize(mix(normal, nonPerturbedNormal, snowOn * 0.7));
-        #ifdef STANDARD
-          roughnessFactor = mix(roughnessFactor, 0.9, snowOn);
-          metalnessFactor *= 1.0 - snowOn;
-        #endif
+        float snowUp = smoothstep(0.42, 0.72, max(dot(nonPerturbedNormal, viewMatrix[1].xyz), dot(normal, viewMatrix[1].xyz)));
+        // Walls are spared the rest
+        if (snowUp > 0.0) {
+          vec3 snowAt = cameraPosition - vViewPosition * mat3(viewMatrix);
+          float snowPatch = uSnow.z > 0.5 ? snowNoise(snowAt.xz * 0.42) * 0.6 + snowNoise(snowAt.xz * 2.3) * 0.4 : 0.5;
+          float snowDeep = uSnow.x * float(SNOW);
+          float snowOn = snowUp * smoothstep(1.0 - 1.25 * snowDeep, 1.3 - 1.25 * snowDeep, snowPatch);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.97, 1.0) * uSnow.y * (0.9 + 0.14 * snowPatch), snowOn);
+          normal = normalize(mix(normal, nonPerturbedNormal, snowOn * 0.7));
+          #ifdef STANDARD
+            roughnessFactor = mix(roughnessFactor, 0.9, snowOn);
+            metalnessFactor *= 1.0 - snowOn;
+          #endif
+        }
       }
     #endif
   `;

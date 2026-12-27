@@ -887,6 +887,9 @@ def run_into_it(page: Page, name: str) -> None:
       window.marks = () => ({ worn: car.damage.dents.worn, bent: car.damage.dents.bent, copies: car.damage.panels.filter((p) => p.bent).length });
     }""")
     page.wait_for_function("() => __revereBench.game().audio.city?.tell && __revereBench.game().car.damage.dents", timeout=60_000)
+    page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); }")
+    lamps = page.evaluate("() => __revereBench.game().car.damage.told?.dentLamps.value.toArray() ?? [0, 0, 0, 0]")
+    check(lamps == [0, 0, 0, 0], "a car nobody ran into has four whole lamps", str(lamps))
     plays = page.evaluate("""() => {
       const { audio } = __revereBench.game();
       // The last 3 seconds, since one picture can take a whole second here and a crash is over sooner

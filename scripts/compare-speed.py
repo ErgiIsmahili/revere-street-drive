@@ -4,6 +4,7 @@ Measures two builds against each other, in turns on the same machine, since no t
 
     python3 scripts/compare-speed.py <old dist> <new dist> [--device desktop|phone] [--quality low|medium|high] [--rounds 3]
     python3 scripts/compare-speed.py <old dist> <new dist> --profile      where the difference comes from, by function name
+    python3 scripts/compare-speed.py <old dist> <new dist> --weigh        how long each kind of thing takes to draw
 
 For each build: how long until one can play, what is downloaded, how busy the page is meanwhile, memory, what the pictures at
 known spots cost, and the time our own code takes per frame while standing and on a drive of a minute. For the last one drawing
@@ -450,7 +451,6 @@ def profile(args: argparse.Namespace) -> None:
     hitches: dict[str, tuple[int, int, dict[str, float], list[str]]] = {}
     drawn: dict[str, dict[str, list[dict[str, list[float]]]]] = defaultdict(dict)
     shaders: dict[str, dict[str, int]] = {}
-    weight: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
     with sync_playwright() as p:
         for name, folder in (("old", args.old), ("new", args.new)):
             browser = launch(p, "--enable-precise-memory-info", "--js-flags=--expose-gc")
@@ -493,10 +493,6 @@ def profile(args: argparse.Namespace) -> None:
                 page.wait_for_timeout(2500)
                 drawn[spot][name] = page.evaluate("async () => [...(await __meter.inFrame()), await __meter.asked()]")
             record("driving", drive, 250, ", per frame")
-            for spot in ("shirley", "boulevard"):
-                look(page, spot)
-                page.wait_for_timeout(2500)
-                weight[spot][name] = page.evaluate(WEIGH, 3)
             shaders[name] = programs(page.evaluate("() => __revereBench.game().renderer.info.programs.map((p) => p.cacheKey)"))
             for what, how in (("time", "night"), ("weather", "rain"), ("weather", "clear")):
                 record(f"change to {how}", lambda what=what, how=how: void(page.evaluate(CHANGE, [what, how])), 500)
@@ -516,10 +512,6 @@ def profile(args: argparse.Namespace) -> None:
     for spot, both in drawn.items():
         for part, i, what in ((0, 0, "draw calls"), (0, 1, "triangles"), (1, 0, "shaders looked for again"), (2, 0, "materials asked for their shader again, per frame")):
             side_by_side(f"{args.device} {args.quality}, {what} at {spot}", *({k: v[i] for k, v in both[name][part].items()} for name in ("old", "new")), 40 if part == 0 else 24, 0 if i == 0 else 2000)
-    for spot, both in weight.items():
-        print(f"\n== {args.device} {args.quality}, one picture at {spot} in software, and what each kind of thing in it takes (ms)")
-        for k in both["new"]:
-            print(f"   {k:40} {both['old'][k]:9.0f} {both['new'][k]:9.0f} {both['new'][k] - both['old'][k]:+9.0f}")
     side_by_side(f"{args.device} {args.quality}, shaders by kind", shaders["old"], shaders["new"], 70)
     for name, (slow, of, more, worst) in hitches.items():
         print(f"\n== {args.device} {args.quality}, {name}: {slow} of {of} frames on the drives took over {args.slow:.0f} ms. What they do more of than the others, ms each:")
@@ -645,6 +637,33 @@ def side_by_side(title: str, old: dict[str, float], new: dict[str, float], top: 
             print(f"   {k[:110]:110} {old.get(k, 0):9.0f} {new.get(k, 0):9.0f} {new.get(k, 0) - old.get(k, 0):+9.0f}")
 
 
+def weigh(args: argparse.Namespace) -> None:
+    opts, query = DEVICES[args.device]
+    if args.device == "desktop":
+        opts = {**opts, "viewport": {"width": 560, "height": 350}}
+    told: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
+    with sync_playwright() as p:
+        for name, folder in (("old", args.old), ("new", args.new)):
+            browser = launch(p)
+            page = browser.new_context(**opts).new_page()
+            page.set_default_timeout(1_200_000)
+            page.add_init_script(SAME_RANDOM)
+            page.add_init_script(METER)
+            page.goto(f"{serve(folder)}?bench=1&errors=0&quality={args.quality}{query}{args.query and '&' + args.query}")
+            wait_ready(page)
+            page.evaluate("() => { __meter.draws = false; __meter.watch(); }")
+            page.wait_for_timeout(args.settle * 1000)
+            for spot in ("shirley", "boulevard", "shawmut"):
+                look(page, spot)
+                page.wait_for_timeout(2500)
+                told[spot][name] = page.evaluate(WEIGH, args.rounds)
+            browser.close()
+    for spot, both in told.items():
+        print(f"\n== {args.device} {args.quality} {args.query}, one picture at {spot} in software, and what each kind of thing in it takes (ms)")
+        for k in both["new"]:
+            print(f"   {k:40} {both['old'][k]:9.0f} {both['new'][k]:9.0f} {both['new'][k] - both['old'][k]:+9.0f}", flush=True)
+
+
 def void(_: Any) -> None:
     return None
 
@@ -669,10 +688,11 @@ def main() -> None:
     ap.add_argument("--mbit", type=int, default=0, help="as fast as this connection")
     ap.add_argument("--query", default="", help="more for the address, such as season=winter")
     ap.add_argument("--profile", action="store_true")
+    ap.add_argument("--weigh", action="store_true", help="how much of a picture each kind of thing is, drawn in software")
     ap.add_argument("--top", type=int, default=45)
     ap.add_argument("--slow", type=float, default=24, help="with --profile, looks into frames that take longer than this (ms)")
     args = ap.parse_args()
-    (profile if args.profile else compare)(args)
+    (profile if args.profile else weigh if args.weigh else compare)(args)
 
 
 if __name__ == "__main__":
