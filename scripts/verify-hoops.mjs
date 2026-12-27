@@ -808,16 +808,24 @@ console.log('How it feels');
   /** Which way over the screen: to the right is more than 0. */
   const right = (from) => (p.x - from.x) * -p.courtCamAnchorDirZ + (p.z - from.z) * p.courtCamAnchorDirX;
   const went = [];
+  let [fastest, furthest] = [0, 0];
   for (const key of ['right', 'right', 'left', 'left', 'right']) {
     const from = { x: p.x, z: p.z };
     run(1 / 60, { special: true, [key]: true });
-    run(0.25);
+    let top = 0;
+    for (let i = 0; i < 20; i++) {
+      run(1 / 60);
+      top = Math.max(top, p.speed);
+    }
+    fastest = Math.max(fastest, top);
+    furthest = Math.max(furthest, Math.abs(right(from)));
     went.push(Math.sign(Math.round(right(from) * 2)) === (key === 'right' ? 1 : -1));
     p.stamina = 1;
     p.game.clock = 15;
     run(0.5);
   }
   check(went.every(Boolean) && Math.abs(wide()) < 7, 'a crossover goes to the side the player steers to', went.join(' '));
+  check(furthest > 0.8 && furthest < 1.8 && fastest < 8, 'it is a quick step and not a leap', `at most ${furthest.toFixed(1)} m to the side and ${fastest.toFixed(1)} m/s`);
   const hand = p.dribbleHand;
   run(1 / 60, { special: true });
   run(0.4);

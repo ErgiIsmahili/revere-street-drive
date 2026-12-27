@@ -149,6 +149,16 @@ const FASTEST = 11;
 /** How quickly the legs change where somebody is going, and how quickly in a move with the ball (m/s in a second). */
 const LEGS_MPS2 = 110;
 const BURST_MPS2 = 170;
+/**
+ * A crossover, and a step-back: how fast it goes to the side or away at first, for how long, and what the legs manage
+ * meanwhile (m/s, s, m/s in a second).
+ */
+const CROSS_MPS = 6.2;
+const STEPBACK_MPS = 7.2;
+const CROSS_S = 0.34;
+const CROSS_MPS2 = 95;
+/** Nobody gets faster in one than in a run (m/s). */
+const CROSS_MOST = 7.8;
 /** How fast a layup steps around somebody (m/s). */
 const EURO_STEP = 3.4;
 /** Whoever has just jumped without the ball needs a moment to get going again (s). */
@@ -282,6 +292,8 @@ export class PlayerOnFoot implements SportEngine {
   // Moves with the ball and on defense
   private dribbleHand: 1 | -1 = 1;
   private crossoverTimer = 0;
+  /** That is a crossover or a step-back, which go this fast, and not a spin or a shot (m/s). */
+  private crossing = 0;
   private crossPoseTimer = 0;
   private crossoverCooldown = 0;
   private crossoverBurstX = 0;
@@ -1336,6 +1348,7 @@ export class PlayerOnFoot implements SportEngine {
     this.crossoverBurstX = rightX * way * 7 + aheadX * 3.4;
     this.crossoverBurstZ = rightZ * way * 7 + aheadZ * 3.4;
     this.crossoverTimer = SPIN_S;
+    this.crossing = 0;
     this.crossoverCooldown = 0.95;
     this.spunTimer = SPUN_S;
     this.spinWay = way > 0 ? 1 : -1;
@@ -1501,6 +1514,7 @@ export class PlayerOnFoot implements SportEngine {
       this.crossoverBurstX = ((this.x - hoop.rimPos.x) / dist) * 4.4;
       this.crossoverBurstZ = ((this.z - hoop.rimPos.z) / dist) * 4.4;
       this.crossoverTimer = 0.28;
+      this.crossing = 0;
     }
     if (timing === 'green') {
       this.splashTimer = 0.56;
@@ -1866,7 +1880,8 @@ export class PlayerOnFoot implements SportEngine {
     const before = this.dribbleHand;
     this.dribbleHand = !stepBack && Math.abs(right) > 0.38 ? (right > 0 ? 1 : -1) : before === 1 ? -1 : 1;
     const stays = this.dribbleHand === before;
-    this.crossoverTimer = 0.32;
+    this.crossing = stepBack ? STEPBACK_MPS : CROSS_MPS;
+    this.crossoverTimer = CROSS_S;
     if (stepBack) {
       this.stepBackAnimTimer = STEPBACK_S;
       this.stepBackFaceTimer = 0.72;
@@ -1876,16 +1891,16 @@ export class PlayerOnFoot implements SportEngine {
       const awayX = this.x - hoop.rimPos.x;
       const awayZ = this.z - hoop.rimPos.z;
       const dAway = Math.hypot(awayX, awayZ) || 1;
-      this.crossoverBurstX = (awayX / dAway) * 8.6;
-      this.crossoverBurstZ = (awayZ / dAway) * 8.6;
+      this.crossoverBurstX = (awayX / dAway) * STEPBACK_MPS;
+      this.crossoverBurstZ = (awayZ / dAway) * STEPBACK_MPS;
     } else {
       this.crossPoseTimer = stays ? 0 : CROSS_POSE_S;
       this.stepBackAnimTimer = 0;
       this.crossoverCooldown = 0.58;
       this.stamina = Math.max(0, this.stamina - 0.14);
       // To the side of the hand the ball goes to, as seen by the camera
-      this.crossoverBurstX = -this.courtCamAnchorDirZ * this.dribbleHand * 9.0;
-      this.crossoverBurstZ = this.courtCamAnchorDirX * this.dribbleHand * 9.0;
+      this.crossoverBurstX = -this.courtCamAnchorDirZ * this.dribbleHand * CROSS_MPS;
+      this.crossoverBurstZ = this.courtCamAnchorDirX * this.dribbleHand * CROSS_MPS;
     }
     this.audio.playDribble();
     const { rival, rivalBot } = this;
@@ -1976,8 +1991,21 @@ export class PlayerOnFoot implements SportEngine {
     maxSpeed *= pace;
     this.wantedSpeed = mLen > 0.05 ? maxSpeed : 0;
 
-    let targetVx = moveX * maxSpeed + (this.crossoverTimer > 0 ? this.crossoverBurstX : 0);
-    let targetVz = moveZ * maxSpeed + (this.crossoverTimer > 0 ? this.crossoverBurstZ : 0);
+    let targetVx = moveX * maxSpeed;
+    let targetVz = moveZ * maxSpeed;
+    const crosses = this.crossing > 0 && this.crossoverTimer > 0;
+    if (crosses) {
+      // Quick at first and then into whatever comes next. The stick only says the rest
+      const share = Math.min(1, (this.crossoverTimer / CROSS_S) * 1.7);
+      const [sideX, sideZ] = [this.crossoverBurstX / this.crossing, this.crossoverBurstZ / this.crossing];
+      const steered = targetVx * sideX + targetVz * sideZ;
+      const more = Math.max(steered, this.crossing * share) - steered;
+      targetVx += sideX * more;
+      targetVz += sideZ * more;
+    } else if (this.crossoverTimer > 0) {
+      targetVx += this.crossoverBurstX;
+      targetVz += this.crossoverBurstZ;
+    }
     if (this.isChargingLayup) {
       // A layup glides on toward the basket, and from behind it around to the front
       const { half } = this;
@@ -1994,7 +2022,7 @@ export class PlayerOnFoot implements SportEngine {
       targetVx += -aheadZ * past;
       targetVz += aheadX * past;
     }
-    const over = Math.hypot(targetVx, targetVz) / FASTEST;
+    const over = Math.hypot(targetVx, targetVz) / (crosses ? Math.max(CROSS_MOST, maxSpeed) : FASTEST);
     if (over > 1) {
       targetVx /= over;
       targetVz /= over;
@@ -2045,7 +2073,7 @@ export class PlayerOnFoot implements SportEngine {
     const vLerp = Math.min(1, dt * accelRate);
     // Turning back at full speed takes a step or two
     const [moreX, moreZ] = [(targetVx - this.velX) * vLerp, (targetVz - this.velZ) * vLerp];
-    const grip = footing(moreX, moreZ, this.crossoverTimer > 0 ? BURST_MPS2 : LEGS_MPS2, dt);
+    const grip = footing(moreX, moreZ, crosses ? CROSS_MPS2 : this.crossoverTimer > 0 ? BURST_MPS2 : LEGS_MPS2, dt);
     this.velX += moreX * grip;
     this.velZ += moreZ * grip;
     this.x += this.velX * dt;
@@ -2449,7 +2477,7 @@ export class PlayerOnFoot implements SportEngine {
             }
           } else if (this.crossoverTimer > 0) {
             sportsPose = 'dribble_crossover';
-            posePhase = 1 - this.crossoverTimer / 0.32;
+            posePhase = 1 - this.crossoverTimer / CROSS_S;
           } else {
             sportsPose = this.dribbleHand === 1 ? 'dribble_right' : 'dribble_left';
           }

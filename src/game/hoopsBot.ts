@@ -21,8 +21,8 @@ const FAKE_S = 0.32;
 const RELEASE_S = 0.54;
 const REACH_S = 0.28;
 /** How long a crossover takes to watch. The burst of speed that beats a defender is shorter. */
-export const CROSS_POSE_S = 0.4;
-export const CROSS_POSE_RATE = 1.35;
+export const CROSS_POSE_S = 0.45;
+export const CROSS_POSE_RATE = 1.2;
 /** A shot nobody else would take: from way out, after a step back, falling over backward behind the board, or on the run. */
 type Wild = 'heave' | 'stepback' | 'fadeaway' | 'runner';
 const WILD: readonly Wild[] = ['heave', 'heave', 'stepback', 'fadeaway', 'runner'];
