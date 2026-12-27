@@ -61,8 +61,10 @@ export interface HouseSpec {
   deckColor?: string;
   /** Porch rails hidden behind boards. */
   deckSolid?: boolean;
-  /** The floor above the porch is an enclosed room with windows on three sides; 'all' encloses the ground floor too. */
-  deckRoom?: boolean | 'all';
+  /** The floor above the porch is an enclosed room with windows on three sides; 'all' encloses the ground floor too, 'ground' only that one. */
+  deckRoom?: boolean | 'all' | 'ground';
+  /** Ground floor used as a shop: brick around the glass, with a sloped awning or a sign board over it. The front door leads to the flats. */
+  shop?: { wall: string; awning?: string; sign?: string };
   garage?: number;
   /** Windows of a lived-in lower level, half sunk into the yard, written like a row of `front`. */
   lower?: string;
@@ -844,7 +846,8 @@ export class HouseBuilder {
         } else this.railing(a, b, k ? wood : rail, k ? 'balusters' : railCell, 0.88, false);
       };
       const zr = z - 0.12;
-      if (spec.deckRoom && (k > 0 || spec.deckRoom === 'all')) {
+      const closed = spec.deckRoom === 'ground' ? k === 0 : !!spec.deckRoom && (k > 0 || spec.deckRoom === 'all');
+      if (closed) {
         const skin = rgb(spec.wall2 ?? spec.wall);
         this.side(this.wall, x0, z, x1, z, y - 0.05, lid, skin);
         this.side(this.wall, x1, z, x1, D, y - 0.05, lid, skin);
@@ -866,7 +869,7 @@ export class HouseBuilder {
         if (wide) this.hung('f', mid - (x1 - x0) * 0.2, y + 0.85, 0.92, 1.45, 'win', trim, 0.05);
         if (x1 - x0 > 6) this.hung('f', mid, y + 0.85, 0.92, 1.45, 'winBlind', trim, 0.05);
       }
-      if (!(spec.deckRoom && (k > 0 || spec.deckRoom === 'all'))) {
+      if (!closed) {
         fence([x0 + 0.1, y, D], [x0 + 0.1, y, zr]);
         fence([x1 - 0.1, y, zr], [x1 - 0.1, y, D]);
       }
@@ -974,6 +977,24 @@ export class HouseBuilder {
     this.hung('f', x + 0.3 + glass / 2, 0.55, glass, 1.95, 'shop', metal, 0.05, z);
     this.hung('f', x1 - 0.8, 0.05, 1.02, 2.2, 'shopDoor', metal, 0.05, z);
     this.box(x + 0.15, 2.6, z, x1 - 0.15, 3.3, z + 0.12, dark, 'k');
+  }
+
+  /** Shop on the ground floor of a house: brick up to the floor above, glass on both sides of the shop door, and the door to the flats at doorX. */
+  private groundShop(shop: NonNullable<HouseSpec['shop']>, W: number, D: number, low: number, raise: number, doorX: number): void {
+    const [z, top, metal] = [D + 0.07, raise + FLOOR - 0.05, rgb('#8f9398')];
+    this.side(this.brick, -W, z, W, z, low, top, rgb(shop.wall));
+    this.box(-W, top, D, W, top + 0.1, z + 0.08, rgb('#d8d8d5'), 'kb');
+    const [a, b] = doorX < 0 ? [doorX + 0.7, W - 0.25] : [-W + 0.25, doorX - 0.7];
+    const [mid, glass] = [(a + b) / 2, (b - a) / 2 - 0.7];
+    this.hung('f', mid, raise + 0.02, 1.02, 2.1, 'shopDoor', metal, 0.05, z);
+    if (glass > 0.5) for (const e of [-1, 1]) this.hung('f', mid + e * (0.62 + glass / 2), raise + 0.55, glass, 1.5, 'shop', metal, 0.05, z);
+    if (shop.awning) {
+      const [c, y, out] = [rgb(shop.awning), raise + 2.1, z + 0.85];
+      const under = c.map((v) => v * 0.5) as Rgb;
+      this.quad(this.detail, [-W + 0.05, y, out], [W - 0.05, y, out], [W - 0.05, top + 0.1, z], [-W + 0.05, top + 0.1, z], this.cell('solid'), c);
+      this.quad(this.detail, [W - 0.05, y, out], [-W + 0.05, y, out], [-W + 0.05, top + 0.1, z], [W - 0.05, top + 0.1, z], this.cell('solid'), under);
+      this.box(-W + 0.05, y - 0.2, out - 0.04, W - 0.05, y, out, c, 'tb');
+    } else if (shop.sign) this.box(-W + 0.1, top - 0.55, z, W - 0.1, top - 0.02, z + 0.12, rgb(shop.sign), 'k');
   }
 
   public build(frame: Frame, spec: HouseSpec, site: HouseSite, seed: number): void {
@@ -1218,7 +1239,7 @@ export class HouseBuilder {
       }
     } else if (entry === 'porch' && spec.decks) {
       const z = this.porches(spec, W, D, depth.porch, raise, eave, wallFloors, doorX, trim, roof, rail, railCell, tread, hangDoor);
-      hangDoor(doorX, raise, spec.deckRoom === 'all' ? z : D);
+      hangDoor(doorX, raise, spec.deckRoom === 'all' || spec.deckRoom === 'ground' ? z : D);
       this.steps(doorX, z, raise, 1.45, 'front', tread, rail, railCell, skirt, false);
       openZ = z + stairRun;
     } else if (entry === 'porch') {
@@ -1278,6 +1299,10 @@ export class HouseBuilder {
       // A small hood keeps the rain off the step on about half of them
       if (R() < 0.45 && !foyer) this.plane([doorX - 0.85, sill + 2.28, D + 0.95], [doorX + 0.85, sill + 2.28, D + 0.95], [doorX + 0.85, sill + 2.6, D], [doorX - 0.85, sill + 2.6, D], roof, trim, 0.09);
     } else if (entry === 'ground') hangDoor(doorX, Math.max(0.05, raise), D);
+    if (spec.shop) {
+      this.groundShop(spec.shop, W, D, low, raise, doorX);
+      hangDoor(doorX, raise, D + 0.07);
+    }
 
     for (let k = 0; k < spec.floors; k++) {
       if (k === 0 && entry === 'sunporch') continue;
