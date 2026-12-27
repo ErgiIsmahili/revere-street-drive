@@ -53,13 +53,13 @@ DRIVES = {
 }
 SPEED = 32  # m/s, about 70 mph, so that a lot of city comes in
 
-METER = """(() => {
+METER = r"""(() => {
   const m = (window.__meter = { long: [], frames: null, draws: true, waits: false, programs: 0, linking: 0, tex: 0, buf: 0, target: 0 });
   new PerformanceObserver((l) => { for (const e of l.getEntries()) m.long.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ type: 'longtask', buffered: true });
   // Everything that runs for one frame, counted together
   const ask = window.requestAnimationFrame.bind(window);
   let last = -1;
-  window.requestAnimationFrame = (run) => ask((t) => {
+  window.requestAnimationFrame = (run) => ask(function gameFrame(t) {
     const from = performance.now();
     try { run(t); } finally {
       const took = performance.now() - from;
@@ -111,6 +111,24 @@ METER = """(() => {
         if (m.frames?.length) m.now = (m.now ?? 0) + performance.now() - from;
       }
     };
+    // What is drawn in one frame, by what kind of thing it is
+    const draw = renderer.renderBufferDirect;
+    m.inFrame = () => new Promise((done) => {
+      const found = {};
+      renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+        const own = Array.isArray(object.material) ? object.material[0] : object.material;
+        const above = [];
+        for (let o = object; o && o.parent; o = o.parent) if (o.name) above.push(o.name);
+        const defines = Object.entries(own.defines ?? {}).filter(([k]) => k !== 'STANDARD' && k !== 'PHYSICAL').map(([k, v]) => (v === '' ? k : `${k}=${v}`));
+        const key = [scene ? '' : 'shadow', object.isInstancedMesh ? 'many' : '', above[0] ?? '', own.name || own.type.replace(/^Mesh|Material$/g, ''), own.map ? 'with a picture' : '', String(own.customProgramCacheKey()).replace(/\s+/g, ' ').replace(/^onBeforeCompile.*\{\s*\}$/, '').slice(0, 44), ...defines].filter(Boolean).join(' ');
+        const points = geometry.index ? geometry.index.count : geometry.attributes.position.count;
+        const one = (found[key] ??= [0, 0]);
+        one[0]++;
+        one[1] += (points / 3) * (object.isInstancedMesh ? object.count : (geometry.instanceCount ?? 1) === Infinity ? 1 : (geometry.instanceCount ?? 1));
+        return draw.call(this, camera, scene, geometry, material, object, group);
+      };
+      requestAnimationFrame(() => requestAnimationFrame(() => { renderer.renderBufferDirect = draw; done(found); }));
+    });
     // The measured drive goes down the middle of the street without running into anybody
     const move = traffic.update;
     traffic.update = function (...a) { const r = move.apply(this, a); r.hit = false; return r; };
@@ -405,6 +423,9 @@ def profile(args: argparse.Namespace) -> None:
     spec.loader.exec_module(tool)
     opts, query = screen(args)
     told: dict[str, dict[str, tuple[dict[str, float], dict[str, float], float]]] = defaultdict(dict)
+    hitches: dict[str, tuple[int, int, dict[str, float], list[str]]] = {}
+    drawn: dict[str, dict[str, dict[str, list[float]]]] = defaultdict(dict)
+    shaders: dict[str, dict[str, int]] = {}
     with sync_playwright() as p:
         for name, folder in (("old", args.old), ("new", args.new)):
             browser = launch(p, "--enable-precise-memory-info", "--js-flags=--expose-gc")
@@ -419,7 +440,10 @@ def profile(args: argparse.Namespace) -> None:
                 cdp.send("Profiler.setSamplingInterval", {"interval": every})
                 cdp.send("Profiler.start")
                 n = run() or 1
-                _, own, whole = tool.by_function(cdp.send("Profiler.stop")["profile"])
+                taken = cdp.send("Profiler.stop")["profile"]
+                if title == "driving":
+                    hitches[name] = slow_frames(taken, args.slow)
+                _, own, whole = tool.by_function(taken)
                 short = lambda t: {k: v / n for k, v in merged(t).items()}
                 told[f"{title}{per}"][name] = (short(own), short(whole), n)
 
@@ -439,7 +463,12 @@ def profile(args: argparse.Namespace) -> None:
             look(page, "shirley")
             page.wait_for_timeout(2500)
             record("standing on Shirley Avenue", stand, 250, ", per frame")
+            for spot in ("shirley", "broadway-mid", "broadway-hall"):
+                look(page, spot)
+                page.wait_for_timeout(2500)
+                drawn[spot][name] = page.evaluate("() => __meter.inFrame()")
             record("driving", drive, 250, ", per frame")
+            shaders[name] = programs(page.evaluate("() => __revereBench.game().renderer.info.programs.map((p) => p.cacheKey)"))
             for what, how in (("time", "night"), ("weather", "rain"), ("weather", "clear")):
                 record(f"change to {how}", lambda what=what, how=how: void(page.evaluate(CHANGE, [what, how])), 500)
 
@@ -455,6 +484,16 @@ def profile(args: argparse.Namespace) -> None:
                 stack.extend(node["children"])
             told["memory made while driving, kB per frame"][name] = (dict(made), {}, n)
             browser.close()
+    for spot, both in drawn.items():
+        for i, what in ((0, "draw calls"), (1, "triangles")):
+            side_by_side(f"{args.device} {args.quality}, {what} at {spot}", *({k: v[i] for k, v in both[name].items()} for name in ("old", "new")), 26, 0 if i == 0 else 2000)
+    side_by_side(f"{args.device} {args.quality}, shaders by kind", shaders["old"], shaders["new"], 70)
+    for name, (slow, of, more, worst) in hitches.items():
+        print(f"\n== {args.device} {args.quality}, {name}: {slow} of {of} frames on the drives took over {args.slow:.0f} ms. What they do more of than the others, ms each:")
+        for k, v in sorted(more.items(), key=lambda t: -t[1])[:36]:
+            print(f"   {v:8.2f}  {k[:90]}")
+        for line in worst:
+            print(f"   worst: {line[:400]}")
     for title, both in told.items():
         old, new = both["old"], both["new"]
         busy = [sum(v for k, v in t[0].items() if k not in ("(idle)", "(root)", "(program)")) for t in (old, new)]
@@ -467,6 +506,66 @@ def profile(args: argparse.Namespace) -> None:
             for k in names[: args.top]:
                 a, b = old[part].get(k, 0), new[part].get(k, 0)
                 print(f"   {k[:52]:52} {a:9.3f} {b:9.3f} {b - a:+9.3f}")
+
+
+def programs(keys: list[str]) -> dict[str, int]:
+    """How many shaders there are of each kind: what they are for, what is switched on in them, and which code of ours is in them."""
+    out: dict[str, int] = defaultdict(int)
+    for key in keys:
+        head, _, tail = re.sub(r"\s+", " ", key).partition(",highp,")
+        own = re.split(r",srgb(?:-linear)?,|,,", tail)[-1]
+        own = "" if re.match(r"onBeforeCompile\(.*\{ ?\}$", own) else own[:50]
+        out[f"{head[:50]} | {own}"] += 1
+    return out
+
+
+def slow_frames(profile: dict[str, Any], over: float) -> tuple[int, int, dict[str, float], list[str]]:
+    """What frames that take longer than so many milliseconds do more of than the others, and the worst of them."""
+    nodes = {n["id"]: n for n in profile["nodes"]}
+    above = {c: n["id"] for n in profile["nodes"] for c in n.get("children", [])}
+    chain: dict[int, tuple[str, ...]] = {}
+
+    def names(i: int) -> tuple[str, ...]:
+        if i not in chain:
+            f = nodes[i]["callFrame"]
+            up = names(above[i]) if i in above else ()
+            chain[i] = (*up, f["functionName"] or f"(anonymous {f['lineNumber'] + 1})")
+        return chain[i]
+
+    found: list[dict[str, float]] = []
+    now: dict[str, float] | None = None
+    gap = 0.0
+    for i, dt in zip(profile["samples"], profile["timeDeltas"]):
+        ms, path = dt / 1000, names(i)
+        inside = "gameFrame" in path
+        if inside and now is None:
+            now = defaultdict(float)
+            found.append(now)
+        if now is None:
+            continue
+        if inside or path[-1] == "(garbage collector)":
+            gap = 0
+            now["all"] += ms
+            for name in set(path[path.index("gameFrame") + 1 :] if inside else path[-1:]):
+                now[name] += ms
+        else:
+            gap += ms
+            if gap > 1:
+                now = None
+    slow = sorted((f for f in found if f["all"] > over), key=lambda f: -f["all"])
+    rest = [f for f in found if f["all"] <= over]
+    more: dict[str, float] = {}
+    for name in {k for f in slow for k in f}:
+        more[name] = sum(f.get(name, 0) for f in slow) / max(1, len(slow)) - sum(f.get(name, 0) for f in rest) / max(1, len(rest))
+    worst = [" ".join(f"{k} {v:.0f}" for k, v in sorted(f.items(), key=lambda t: -t[1])[:14]) for f in slow[:6]]
+    return len(slow), len(found), more, worst
+
+
+def side_by_side(title: str, old: dict[str, float], new: dict[str, float], top: int, less: float = 0) -> None:
+    print(f"\n== {title}: {sum(old.values()):.0f} old, {sum(new.values()):.0f} new")
+    for k in sorted({*old, *new}, key=lambda k: -abs(new.get(k, 0) - old.get(k, 0)))[:top]:
+        if abs(new.get(k, 0) - old.get(k, 0)) > less:
+            print(f"   {k[:110]:110} {old.get(k, 0):9.0f} {new.get(k, 0):9.0f} {new.get(k, 0) - old.get(k, 0):+9.0f}")
 
 
 def void(_: Any) -> None:
@@ -494,6 +593,7 @@ def main() -> None:
     ap.add_argument("--query", default="", help="more for the address, such as season=winter")
     ap.add_argument("--profile", action="store_true")
     ap.add_argument("--top", type=int, default=45)
+    ap.add_argument("--slow", type=float, default=24, help="with --profile, looks into frames that take longer than this (ms)")
     args = ap.parse_args()
     (profile if args.profile else compare)(args)
 
