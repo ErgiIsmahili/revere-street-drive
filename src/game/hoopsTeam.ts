@@ -306,7 +306,7 @@ export class HoopsTeam {
       return;
     }
     const bot = this.bring({ ...person, id: undefined }, seat) as HoopsBot;
-    bot.place(old.x, old.z, this.ties.hoop.rimPos.x, this.ties.hoop.rimPos.z);
+    bot.place(old.x, old.z, this.ties.hoop.rimPos.x, this.ties.hoop.rimPos.z, true);
     for (const list of [this.bots, this.mates, this.ours, this.seats] as Who[][]) {
       const i = list.indexOf(old);
       if (i >= 0) list[i] = bot;
@@ -380,11 +380,11 @@ export class HoopsTeam {
     }), 9);
   }
 
-  /** Everybody where they belong for a check, with the ball at the top of the key. */
-  public place(ball: Side, mine: { x: number; z: number; heading: number }): void {
+  /** Everybody to where they belong for a check, with the ball at the top of the key. `mine` gets the player's place. */
+  public place(ball: Side, mine: { x: number; z: number; heading: number }, atOnce: boolean): void {
     const { half } = this.ties;
     this.forget();
-    if (this.note?.spots) return this.placeAs(this.note, mine);
+    if (this.note?.spots) return this.placeAs(this.note, mine, atOnce);
     // The player brings it up, or one friend after the other does
     const humans = this.ours.filter((who) => this.isHuman(who));
     const first = ball === this.side ? humans[this.starts++ % humans.length] : this.foes[this.checks++ % this.foes.length];
@@ -403,19 +403,19 @@ export class HoopsTeam {
       const [toX, toZ] = [half.x(toOut, toSide), half.z(toOut, toSide)];
       const heading = Math.atan2(toX - x, -(toZ - z));
       if (who === 'me') Object.assign(mine, { x, z, heading });
-      else who.place(x, z, toX, toZ);
+      else who.place(x, z, toX, toZ, atOnce);
       this.spots[this.seatOf(who)] = [x, z, heading];
     }
     this.look();
   }
 
   /** The same, as another device has it. */
-  private placeAs({ who: first, spots }: Note, mine: { x: number; z: number; heading: number }): void {
+  private placeAs({ who: first, spots }: Note, mine: { x: number; z: number; heading: number }, atOnce: boolean): void {
     this.holder = this.at(first);
     spots!.forEach(([x, z, heading], seat) => {
       const who = this.at(seat);
       if (who === 'me') Object.assign(mine, { x, z, heading });
-      else if (who instanceof Puppet) who.put(x, z, heading);
+      else if (who instanceof Puppet && atOnce) who.put(x, z, heading);
     });
     this.look();
   }

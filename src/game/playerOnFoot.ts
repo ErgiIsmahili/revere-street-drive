@@ -19,6 +19,7 @@ import { characterOf, makeActor } from './looks';
 import { holdInside } from './mapEnd';
 import { BuiltBasketballCourt, BasketballHoop } from './parksAndCourts';
 import { BOARD_JUMP, SEALED, SEAL_PUSH, canTake, edgeOf, glideTo, readRebound, seals, takeOffAt, timingOfJump, type BoardTiming, type Rebound } from './rebound';
+import { Following, Turning, footing, paceTo, ramp } from './smooth';
 import { inWords, theirsOf, type MadeUp, type MatchCallbacks, type MatchEvent, type MatchLink, type MatchSetup, type SportEngine } from './sportMatch';
 import { buildStandIn, type CharacterRig } from './standInBody';
 import { StrokeName, V3 as TennisPoint } from './tennisStrokes';
@@ -145,6 +146,21 @@ const REACH_S = 0.28;
 const STEPBACK_S = 0.34;
 /** Nobody gets faster than this, not even with a crossover out of a sprint (m/s). */
 const FASTEST = 11;
+/** How quickly the legs change where somebody is going, and how quickly in a move with the ball (m/s in a second). */
+const LEGS_MPS2 = 110;
+const BURST_MPS2 = 170;
+/**
+ * A crossover, and a step-back: how fast it goes to the side or away at first, for how long, and what the legs manage
+ * meanwhile (m/s, s, m/s in a second).
+ */
+const CROSS_MPS = 6.2;
+const STEPBACK_MPS = 7.2;
+const CROSS_S = 0.34;
+const CROSS_MPS2 = 95;
+/** Nobody gets faster in one than in a run (m/s). */
+const CROSS_MOST = 7.8;
+/** How fast a layup steps around somebody (m/s). */
+const EURO_STEP = 3.4;
 /** Whoever has just jumped without the ball needs a moment to get going again (s). */
 const LANDING_S = 0.22;
 /** The middle of the green on the shot meter. Letting go before `FAKE` only looks like a shot. */
@@ -153,6 +169,11 @@ const FAKE = 0.22;
 const FAKE_S = 0.32;
 /** A basket is seen to go in before it is celebrated (s). */
 const PARTY_AFTER = 0.12;
+/** A button pressed this much too early still counts, so that one move follows another without a gap (s). */
+const EARLY_S = 0.24;
+/** The end of a game that is about to be decided: how slow it gets, and from how long before the ball is at the rim (s). */
+const SLOW = 0.42;
+const SLOW_S = 0.42;
 /** From here on a button ends a celebration (s). Before that it was meant for something else. */
 const PARTY_HOLDS = 0.5;
 const TAKEOVER_S = 18;
@@ -164,12 +185,6 @@ const _shown: V3 = [0, 0, 0];
 const _spot = { x: 0, z: 0 };
 
 const NO_INPUT: OnFootInputs = { forward: false, backward: false, left: false, right: false, sprint: false, shoot: false };
-
-function shortestAngleDiff(from: number, to: number): number {
-  let d = (to - from + Math.PI) % (Math.PI * 2);
-  if (d < 0) d += Math.PI * 2;
-  return d - Math.PI;
-}
 
 function ringMesh(inner: number, outer: number, color: number, opacity: number): THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> {
   const ring = new THREE.Mesh(
@@ -277,6 +292,8 @@ export class PlayerOnFoot implements SportEngine {
   // Moves with the ball and on defense
   private dribbleHand: 1 | -1 = 1;
   private crossoverTimer = 0;
+  /** That is a crossover or a step-back, which go this fast, and not a spin or a shot (m/s). */
+  private crossing = 0;
   private crossPoseTimer = 0;
   private crossoverCooldown = 0;
   private crossoverBurstX = 0;
@@ -333,10 +350,17 @@ export class PlayerOnFoot implements SportEngine {
   private prevSpecialInput = false;
   private prevJumpBlockInput = false;
   private prevPassInput = false;
+  /** A press that came a moment before it could do anything, and for how long it still counts (s). */
+  private early: { what: 'move' | 'reach' | 'spin' | 'jump'; back: boolean; right: number; left: number } | null = null;
+  /** They have pressed to shoot while the pass was still on its way to them. */
+  private shootsOnCatch = false;
   private jumpY = 0;
   private jumpVel = 0;
   private velX = 0;
   private velZ = 0;
+  private readonly turning = new Turning(13, 26);
+  /** Where they run to during a check, and which way they face there. */
+  private place: { x: number; z: number; heading: number } | null = null;
   /** The speed the controls ask for, before the body gets up to it. */
   private wantedSpeed = 0;
   private locoAnim: HumanAnimClipName = 'idle';
@@ -344,6 +368,8 @@ export class PlayerOnFoot implements SportEngine {
   private dribblePhase = 0;
   private lastBounce = 0;
   private stridePhase = 0;
+  /** How fast time goes on the court, usually 1. */
+  private tempo = 1;
   private externalSportsPose: SportsPose | null = null;
   /** The celebration that is on, and for how long. */
   private party: { id: CelebrationId; t: number } | null = null;
@@ -357,16 +383,15 @@ export class PlayerOnFoot implements SportEngine {
   // Camera on the court
   /** Seconds since the last frame, for the camera to be as quick on every screen. */
   private frameS = 1 / 60;
-  private courtCamOverride: CameraTargetOverride = { camX: 0, camY: 4, camZ: 0, lookX: 0, lookY: 2.2, lookZ: 0, fov: 62 };
+  private courtCamOverride: CameraTargetOverride = { camX: 0, camY: 4, camZ: 0, lookX: 0, lookY: 2.2, lookZ: 0, fov: 62, steady: true };
+  /** Which way the camera looks, as a heading, and the same as a direction. It is forward for the controls, too. */
+  private courtCamYaw = 0;
+  private readonly courtCamTurn = new Turning(3, 11);
   private courtCamAnchorDirX = 0;
   private courtCamAnchorDirZ = -1;
   private camSmoothInit = false;
-  private camSmoothX = 0;
-  private camSmoothY = 0;
-  private camSmoothZ = 0;
-  private lookSmoothX = 0;
-  private lookSmoothY = 0;
-  private lookSmoothZ = 0;
+  private readonly camAt = new Following();
+  private readonly camLooks = new Following();
 
   private courts: BuiltBasketballCourt[];
   private getWalkSurfaceY: (x: number, z: number, currentY?: number) => number;
@@ -615,24 +640,29 @@ export class PlayerOnFoot implements SportEngine {
   }
 
   private snapCameraToHoop(hoop: BasketballHoop): void {
-    const dx = hoop.rimPos.x - this.x;
-    const dz = hoop.rimPos.z - this.z;
-    const d = Math.hypot(dx, dz) || 1;
-    this.courtCamAnchorDirX = dx / d;
-    this.courtCamAnchorDirZ = dz / d;
+    this.courtCamTurn.stop();
+    this.lookAlong(this.wayToHoop(hoop));
   }
 
-  /** Which way is forward for the controls and the camera: to the hoop, but never turning around right under it. */
+  private lookAlong(yaw: number): void {
+    this.courtCamYaw = yaw;
+    this.courtCamAnchorDirX = Math.sin(yaw);
+    this.courtCamAnchorDirZ = -Math.cos(yaw);
+  }
+
+  /**
+   * To the hoop, as a heading. Close to it, to a point behind it instead, since the way to the hoop itself turns around
+   * for somebody who runs past under it. Without the ball that point is further back, and comes sooner.
+   */
+  private wayToHoop({ rimPos, inwardX, inwardZ }: BasketballHoop): number {
+    const dist = Math.hypot(rimPos.x - this.x, rimPos.z - this.z);
+    const behind = this.ballState === 'mine' ? 3 * (1 - ramp(dist, 1.2, 3.8)) : 4 * (1 - ramp(dist, 1.5, 6.5));
+    return Math.atan2(rimPos.x - inwardX * behind - this.x, -(rimPos.z - inwardZ * behind - this.z));
+  }
+
+  /** Which way is forward for the controls and the camera. It never turns so fast that somebody loses their way. */
   private faceHoop(dt: number, hoop: BasketballHoop): void {
-    const [toX, toZ] = [hoop.rimPos.x - this.x, hoop.rimPos.z - this.z];
-    const dist = Math.hypot(toX, toZ);
-    if (dist <= 1.35) return;
-    const share = 1 - Math.exp(-9 * dt);
-    const x = this.courtCamAnchorDirX + (toX / dist - this.courtCamAnchorDirX) * share;
-    const z = this.courtCamAnchorDirZ + (toZ / dist - this.courtCamAnchorDirZ) * share;
-    const n = Math.hypot(x, z) || 1;
-    this.courtCamAnchorDirX = x / n;
-    this.courtCamAnchorDirZ = z / n;
+    this.lookAlong(this.courtCamTurn.next(this.courtCamYaw, this.wayToHoop(hoop), 7, dt));
   }
 
   /**
@@ -682,37 +712,31 @@ export class PlayerOnFoot implements SportEngine {
 
     const blendToRim = (isDunking ? 0.44 : this.ballState === 'air' ? 0.56 : this.charging ? 0.48 : 0.42) * (1 - near);
     const toSpot = spot ? 0.3 : 0;
-    const desiredLookX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim) + overX, spot?.x ?? 0, toSpot);
+    let desiredLookX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.x, hoop.rimPos.x, blendToRim) + overX, spot?.x ?? 0, toSpot);
     const desiredLookY = isDunking && near < 0.01
       ? THREE.MathUtils.lerp(this.y + this.jumpY + 1.45, hoop.rimPos.y + 0.05, 0.48)
       : THREE.MathUtils.lerp(this.y + 1.42, hoop.rimPos.y - 0.16, blendToRim);
-    const desiredLookZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim) + overZ, spot?.z ?? 0, toSpot);
+    let desiredLookZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(this.z, hoop.rimPos.z, blendToRim) + overZ, spot?.z ?? 0, toSpot);
 
+    // Next to the rim it looks to the side of the player, but never so far that they get out of the picture
+    const most = window.innerWidth < window.innerHeight ? 1 : 2.4;
+    const beside = (desiredLookX - this.x - overX) * -camDirZ + (desiredLookZ - this.z - overZ) * camDirX;
+    const tooFar = THREE.MathUtils.clamp(beside, -most, most) - beside;
+    desiredLookX += -camDirZ * tooFar;
+    desiredLookZ += camDirX * tooFar;
+
+    const { camAt, camLooks } = this;
     if (!this.camSmoothInit) {
       this.camSmoothInit = true;
-      this.camSmoothX = desiredCamX;
-      this.camSmoothY = desiredCamY;
-      this.camSmoothZ = desiredCamZ;
-      this.lookSmoothX = desiredLookX;
-      this.lookSmoothY = desiredLookY;
-      this.lookSmoothZ = desiredLookZ;
+      camAt.put(desiredCamX, desiredCamY, desiredCamZ);
+      camLooks.put(desiredLookX, desiredLookY, desiredLookZ);
     } else {
-      const kCam = 1 - Math.exp(-(isDunking ? 16.5 : 12) * this.frameS);
-      const kLook = 1 - Math.exp(-(isDunking ? 21.5 : 16.5) * this.frameS);
-      this.camSmoothX += (desiredCamX - this.camSmoothX) * kCam;
-      this.camSmoothY += (desiredCamY - this.camSmoothY) * kCam;
-      this.camSmoothZ += (desiredCamZ - this.camSmoothZ) * kCam;
-      this.lookSmoothX += (desiredLookX - this.lookSmoothX) * kLook;
-      this.lookSmoothY += (desiredLookY - this.lookSmoothY) * kLook;
-      this.lookSmoothZ += (desiredLookZ - this.lookSmoothZ) * kLook;
+      camAt.go(desiredCamX, desiredCamY, desiredCamZ, isDunking ? 0.14 : 0.12, this.frameS);
+      camLooks.go(desiredLookX, desiredLookY, desiredLookZ, isDunking ? 0.1 : 0.09, this.frameS);
     }
 
-    this.courtCamOverride.camX = this.camSmoothX;
-    this.courtCamOverride.camY = this.camSmoothY;
-    this.courtCamOverride.camZ = this.camSmoothZ;
-    this.courtCamOverride.lookX = this.lookSmoothX;
-    this.courtCamOverride.lookY = this.lookSmoothY;
-    this.courtCamOverride.lookZ = this.lookSmoothZ;
+    [this.courtCamOverride.camX, this.courtCamOverride.camY, this.courtCamOverride.camZ] = camAt.at;
+    [this.courtCamOverride.lookX, this.courtCamOverride.lookY, this.courtCamOverride.lookZ] = camLooks.at;
     this.courtCamOverride.fov = this.dunk
       ? 52.5
       : this.dunkCameraKick > 0
@@ -837,7 +861,7 @@ export class PlayerOnFoot implements SportEngine {
     this.matchHud.mates = setup.team?.mates.map((mate) => mate.name) ?? [];
     this.matchHud.waitsFor = setup.crew ? this.matchHud.mates[0] : this.matchHud.name;
     this.marks = '';
-    this.takePlaces(0);
+    this.takePlaces(0, true);
     this.dressForPlace();
     const { won, lost } = this.record();
     this.isNew = won + lost < 2;
@@ -1104,34 +1128,46 @@ export class PlayerOnFoot implements SportEngine {
     this.stepBackWindowTimer = this.shotPoseTimer = this.blockPoseTimer = this.stealAnimTimer = this.fakeTimer = 0;
     this.shakenTimer = this.reachPenaltyTimer = this.snatchTimer = this.putbackTimer = 0;
     this.failedReaches = 0;
+    this.early = null;
     this.rebound = this.glide = this.boardTiming = null;
     this.boxing = this.sealing = this.boxedOut = this.inFront = false;
     this.mark.hide();
   }
 
-  /** Both face to face at the top of the key, `ball` behind the arc. A friend's own device does the same. */
-  private takePlaces(ball: Side): void {
-    const { match, half, rival, rivalBot, activeCourt, team } = this;
+  /**
+   * Both face to face at the top of the key, `ball` behind the arc. A friend's own device does the same. In the first
+   * moment of a game they are there `atOnce`. Later they run there during the check, and somebody throws the ball over.
+   */
+  private takePlaces(ball: Side, atOnce: boolean): void {
+    const { match, half, rival, rivalBot, team } = this;
     this.stopPlay();
-    this.jumpY = this.jumpVel = this.velX = this.velZ = this.speed = 0;
+    const goes = { x: 0, z: 0, heading: 0 };
     if (team) {
-      team.place(ball, this);
+      team.place(ball, goes, atOnce);
       this.rival = team.rival;
-      this.snapCameraToHoop(activeCourt!.hoops[0]);
-      this.camSmoothInit = false;
-      return;
+      return this.goTo(goes, atOnce);
     }
     const mine = ball === match!.side;
     const [own, theirs] = mine ? [TOP_OF_KEY, GUARD_SPOT] : [GUARD_SPOT, TOP_OF_KEY];
-    this.x = half!.x(own, 0);
-    this.z = half!.z(own, 0);
+    goes.x = half!.x(own, 0);
+    goes.z = half!.z(own, 0);
     const [tx, tz] = [half!.x(theirs, 0), half!.z(theirs, 0)];
-    this.heading = Math.atan2(tx - this.x, -(tz - this.z));
-    rival!.x = tx;
-    rival!.z = tz;
-    rivalBot?.place(tx, tz, this.x, this.z);
+    goes.heading = Math.atan2(tx - goes.x, -(tz - goes.z));
+    if (atOnce) [rival!.x, rival!.z] = [tx, tz];
+    rivalBot?.place(tx, tz, goes.x, goes.z, atOnce);
     if (mine) rivalBot?.newPossession();
-    this.snapCameraToHoop(activeCourt!.hoops[0]);
+    this.goTo(goes, atOnce);
+  }
+
+  private goTo(place: { x: number; z: number; heading: number }, atOnce: boolean): void {
+    this.place = place;
+    this.ball.throwOver(atOnce ? 0 : Math.max(0.05, this.game!.wait - 0.1));
+    if (!atOnce) return;
+    this.x = place.x;
+    this.z = place.z;
+    this.heading = place.heading;
+    this.jumpY = this.jumpVel = this.velX = this.velZ = this.speed = 0;
+    this.snapCameraToHoop(this.activeCourt!.hoops[0]);
     this.camSmoothInit = false;
   }
 
@@ -1143,16 +1179,21 @@ export class PlayerOnFoot implements SportEngine {
     const me = match.side;
     switch (news.type) {
       case 'check': {
-        this.takePlaces(game.ball!);
+        this.takePlaces(game.ball!, news.why === 'start');
         if (news.why === 'start') return;
         const what = { basket: '', out: 'Out of bounds · ', dead: 'Loose ball · ', clock: 'Shot clock · ', again: 'Check ball · ' }[news.why];
         const mine = game.ball === me;
         const whose = mine ? 'your ball' : `${team ? team.nameOf(team.holder!) : name}’s ball`;
         return this.say(what ? what + whose : mine ? 'Your ball' : whose, 'plain', 1.3);
       }
-      case 'play':
+      case 'play': {
+        // On a bad line the word of the check may have come too late to run there
+        const { place } = this;
+        if (place && Math.hypot(place.x - this.x, place.z - this.z) > 1.5) this.goTo(place, true);
+        this.place = null;
         if (news.why === 'start') audio.playWhistle();
         return;
+      }
       case 'shot':
         this.rivalRises = 0;
         team?.shot(this.trick);
@@ -1307,11 +1348,12 @@ export class PlayerOnFoot implements SportEngine {
     // To the right of the way there, and which side of it the other one stands on
     const [rightX, rightZ] = [-aheadZ, aheadX];
     const theirs = (rival.x - this.x) * rightX + (rival.z - this.z) * rightZ;
-    const steered = right * (this.courtCamAnchorDirX * rightZ - this.courtCamAnchorDirZ * rightX);
+    const steered = Math.sign(Math.abs(right) > 0.38 ? right : 0) * (this.courtCamAnchorDirX * rightZ - this.courtCamAnchorDirZ * rightX);
     const way = Math.abs(steered) > 0.3 ? Math.sign(steered) : theirs > 0 ? -1 : 1;
     this.crossoverBurstX = rightX * way * 7 + aheadX * 3.4;
     this.crossoverBurstZ = rightZ * way * 7 + aheadZ * 3.4;
     this.crossoverTimer = SPIN_S;
+    this.crossing = 0;
     this.crossoverCooldown = 0.95;
     this.spunTimer = SPUN_S;
     this.spinWay = way > 0 ? 1 : -1;
@@ -1477,6 +1519,7 @@ export class PlayerOnFoot implements SportEngine {
       this.crossoverBurstX = ((this.x - hoop.rimPos.x) / dist) * 4.4;
       this.crossoverBurstZ = ((this.z - hoop.rimPos.z) / dist) * 4.4;
       this.crossoverTimer = 0.28;
+      this.crossing = 0;
     }
     if (timing === 'green') {
       this.splashTimer = 0.56;
@@ -1533,6 +1576,7 @@ export class PlayerOnFoot implements SportEngine {
       this.rebound.low += hold;
     }
     this.ball.endTrail();
+    this.ball.throwOver(0);
   }
 
   private startSlamDunk(hoop: BasketballHoop, isTurboDrive = false, isPutback = false): void {
@@ -1547,7 +1591,6 @@ export class PlayerOnFoot implements SportEngine {
     const run = new DunkRun(hoop, this.x, this.y, this.z, style, this.size, this.jumpY);
     this.puttingBack = isPutback;
     this.beatsClock = false;
-    this.heading = run.heading;
     this.lastShotWasGreen = false;
     this.shoot({ ...SLAMMED, kind: 'dunk', points: 1, timing: 'green', hold: run.hold, style });
     if (this.ballState === 'air') this.dunk = run;
@@ -1581,13 +1624,26 @@ export class PlayerOnFoot implements SportEngine {
 
   // Every frame
 
+  /**
+   * How fast time goes: slower for a moment while the shot that may end the game is about to get to the rim. Whether it
+   * drops is seen only then. Two phones have to keep the same time, so never against a friend.
+   */
+  private easeTempo(dt: number): number {
+    const { game, match } = this;
+    const last = game !== null && match !== null && this.unlink === null && game.decides && game.toRim < SLOW_S && game.toRim > -0.05;
+    this.tempo += ((last ? SLOW : 1) - this.tempo) * (1 - Math.exp(-14 * dt));
+    if (this.tempo > 0.995) this.tempo = 1;
+    return this.tempo;
+  }
+
   public update(
-    dt: number,
+    elapsed: number,
     given: OnFootInputs,
     collider: SpatialColliderGrid,
     carX: number,
     carZ: number
   ): HoopsHudState {
+    const dt = elapsed * this.easeTempo(elapsed);
     this.runTimers(dt);
     this.frameS = dt;
     if (!this.active) {
@@ -1627,7 +1683,7 @@ export class PlayerOnFoot implements SportEngine {
   public placeBall(dt: number): void {
     if (!this.active || !this.activeCourt || this.suppressBasketball) return;
     this.root.updateMatrixWorld(true);
-    this.moveBall(this.game?.waiting ? 0 : dt, this.getAttackHoop(this.activeCourt));
+    this.moveBall(this.game?.waiting ? 0 : dt * this.tempo, this.getAttackHoop(this.activeCourt));
   }
 
   private runTimers(dt: number): void {
@@ -1684,6 +1740,9 @@ export class PlayerOnFoot implements SportEngine {
     this.x = run.x;
     this.z = run.z;
     this.jumpY = run.jump;
+    this.turnTo(run.heading, 20, dt);
+    // Comes down where the jump ends, without sliding on
+    this.velX = this.velZ = 0;
     this.rig.leftArmPivot.rotation.x = this.rig.rightArmPivot.rotation.x = -2.7;
     this.root.position.set(this.x, this.y + this.jumpY, this.z);
     this.root.rotation.y = -this.heading;
@@ -1696,6 +1755,10 @@ export class PlayerOnFoot implements SportEngine {
       this.dunk = null;
       this.jumpVel = 0;
     }
+  }
+
+  private turnTo(heading: number, rate: number, dt: number): void {
+    this.heading = this.turning.next(this.heading, heading, rate, dt);
   }
 
   private play(
@@ -1719,9 +1782,7 @@ export class PlayerOnFoot implements SportEngine {
       this.fightForBoard(dt, inputs.sprint);
       const { boards } = this;
       this.defensiveClamp = (defending && !boards && inputs.sprint) || this.boxing;
-      if (specialPressed && boards) this.spinPast(hoop, (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0));
-      else if (specialPressed && defending) this.reachIn();
-      else if (specialPressed && this.ballState === 'mine' && !this.charging) this.shakeDefender(hoop, inputs.backward);
+      this.makeMoves(dt, inputs, specialPressed, hoop, boards ? 'spin' : defending ? 'reach' : this.ballState === 'mine' && !this.charging ? 'move' : null);
       if (passPressed && team) {
         // Also out of a jump shot, as long as the ball has not left the hands
         if (this.ballState === 'mine' && !this.dunk) {
@@ -1774,6 +1835,20 @@ export class PlayerOnFoot implements SportEngine {
     this.animate(dt);
   }
 
+  /** The button for moves. One that is pressed a moment before the last move is over comes right after it. */
+  private makeMoves(dt: number, inputs: OnFootInputs, pressed: boolean, hoop: BasketballHoop, what: 'move' | 'reach' | 'spin' | null): void {
+    const { early } = this;
+    if (pressed && what) this.early = { what, back: inputs.backward, right: headingFor(inputs).right, left: EARLY_S };
+    else if (early && early.what !== 'jump' && (early.what !== what || (early.left -= dt) <= 0)) this.early = null;
+    const now = this.early;
+    if (!now || now.what === 'jump') return;
+    if (now.what === 'spin' ? this.crossoverCooldown > 0 : now.what === 'reach' ? this.stealCooldown > 0 : this.crossoverCooldown > 0) return;
+    this.early = null;
+    if (now.what === 'spin') this.spinPast(hoop, now.right);
+    else if (now.what === 'reach') this.reachIn();
+    else this.shakeDefender(hoop, now.back, now.right);
+  }
+
   /** How far around the body has come in a spin past somebody. */
   private get spinTurn(): number {
     const done = (SPUN_S - this.spunTimer) / (SPIN_S * 1.25);
@@ -1802,11 +1877,17 @@ export class PlayerOnFoot implements SportEngine {
     else what();
   }
 
-  /** Q with the ball: a crossover, or a step-back with "back" held. Either can send the defender the wrong way. */
-  private shakeDefender(hoop: BasketballHoop, stepBack: boolean): void {
+  /**
+   * Q with the ball: a crossover to the side they steer to, or a step-back with "back" held. Either can send the
+   * defender the wrong way. With the ball in that hand already it is a hesitation, and past them on the same side.
+   */
+  private shakeDefender(hoop: BasketballHoop, stepBack: boolean, right: number): void {
     if (this.crossoverCooldown > 0 || this.stamina <= 0.08) return;
-    this.dribbleHand = this.dribbleHand === 1 ? -1 : 1;
-    this.crossoverTimer = 0.32;
+    const before = this.dribbleHand;
+    this.dribbleHand = !stepBack && Math.abs(right) > 0.38 ? (right > 0 ? 1 : -1) : before === 1 ? -1 : 1;
+    const stays = this.dribbleHand === before;
+    this.crossing = stepBack ? STEPBACK_MPS : CROSS_MPS;
+    this.crossoverTimer = CROSS_S;
     if (stepBack) {
       this.stepBackAnimTimer = STEPBACK_S;
       this.stepBackFaceTimer = 0.72;
@@ -1816,16 +1897,16 @@ export class PlayerOnFoot implements SportEngine {
       const awayX = this.x - hoop.rimPos.x;
       const awayZ = this.z - hoop.rimPos.z;
       const dAway = Math.hypot(awayX, awayZ) || 1;
-      this.crossoverBurstX = (awayX / dAway) * 8.6;
-      this.crossoverBurstZ = (awayZ / dAway) * 8.6;
+      this.crossoverBurstX = (awayX / dAway) * STEPBACK_MPS;
+      this.crossoverBurstZ = (awayZ / dAway) * STEPBACK_MPS;
     } else {
-      this.crossPoseTimer = CROSS_POSE_S;
+      this.crossPoseTimer = stays ? 0 : CROSS_POSE_S;
       this.stepBackAnimTimer = 0;
       this.crossoverCooldown = 0.58;
       this.stamina = Math.max(0, this.stamina - 0.14);
       // To the side of the hand the ball goes to, as seen by the camera
-      this.crossoverBurstX = -this.courtCamAnchorDirZ * this.dribbleHand * 9.0;
-      this.crossoverBurstZ = this.courtCamAnchorDirX * this.dribbleHand * 9.0;
+      this.crossoverBurstX = -this.courtCamAnchorDirZ * this.dribbleHand * CROSS_MPS;
+      this.crossoverBurstZ = this.courtCamAnchorDirX * this.dribbleHand * CROSS_MPS;
     }
     this.audio.playDribble();
     const { rival, rivalBot } = this;
@@ -1839,11 +1920,38 @@ export class PlayerOnFoot implements SportEngine {
     } else if (known > 0.55) {
       this.say(`${this.team?.nameOf(rivalBot!) ?? this.match!.opponent.name} knows that one`, 'bad', 1);
     } else {
-      this.say(stepBack ? 'Step-back' : 'Crossover', 'plain', 0.8);
+      this.say(stepBack ? 'Step-back' : stays ? 'Hesitation' : 'Crossover', 'plain', 0.8);
     }
   }
 
+  /** During a check: over to where they start, there a moment before the ball is live. */
+  private runToPlace(dt: number): void {
+    const { place, game } = this;
+    this.stamina = Math.min(1, this.stamina + dt * 0.34);
+    const [toX, toZ] = place ? [place.x - this.x, place.z - this.z] : [0, 0];
+    const far = Math.hypot(toX, toZ);
+    this.wantedSpeed = place && !game!.waiting ? paceTo(far, game!.wait) : 0;
+    const speed = this.wantedSpeed / Math.max(0.01, far);
+    const blend = 1 - Math.exp(-16 * dt);
+    let [wantX, wantZ] = [toX * speed, toZ * speed];
+    if (far > 1.2 && this.rival) {
+      // Around whoever stands on the way there already
+      const [aheadX, aheadZ] = [toX / far, toZ / far];
+      const others = this.team?.bots ?? [this.rival];
+      const past = others.map((other) => this.sidestep(other, aheadX, aheadZ)).find((step) => step !== 0) ?? 0;
+      wantX -= aheadZ * past * 1.4;
+      wantZ += aheadX * past * 1.4;
+    }
+    this.velX = game!.waiting ? 0 : this.velX + (wantX - this.velX) * blend;
+    this.velZ = game!.waiting ? 0 : this.velZ + (wantZ - this.velZ) * blend;
+    this.x += this.velX * dt;
+    this.z += this.velZ * dt;
+    this.speed = Math.hypot(this.velX, this.velZ);
+    if (place) this.turnTo(far > 1.1 && this.speed > 1.5 ? Math.atan2(toX, -toZ) : place.heading, 11, dt);
+  }
+
   private moveOnCourt(dt: number, inputs: OnFootInputs, still: boolean, hoop: BasketballHoop, defending: boolean): void {
+    if (still) return this.runToPlace(dt);
     const { rival } = this;
     const { ahead: inFwd, right: inRight } = headingFor(inputs);
     const camFwdX = this.courtCamAnchorDirX;
@@ -1879,6 +1987,8 @@ export class PlayerOnFoot implements SportEngine {
     if (this.boxing) maxSpeed = 4.4;
     if (this.boxedOut) maxSpeed *= SEALED + 0.12;
     if (this.charging) maxSpeed *= 0.22;
+    const [rimX, rimZ] = [hoop.rimPos.x - this.x, hoop.rimPos.z - this.z];
+    const toRim = Math.hypot(rimX, rimZ);
     if (rival && !defending && this.bumpsInto(rival, moveX, moveZ)) maxSpeed *= 0.45;
     if (this.reachPenaltyTimer > 0) maxSpeed *= 0.4;
     if (this.landingTimer > 0) maxSpeed *= 0.45;
@@ -1887,9 +1997,38 @@ export class PlayerOnFoot implements SportEngine {
     maxSpeed *= pace;
     this.wantedSpeed = mLen > 0.05 ? maxSpeed : 0;
 
-    let targetVx = moveX * maxSpeed + (this.crossoverTimer > 0 ? this.crossoverBurstX : 0);
-    let targetVz = moveZ * maxSpeed + (this.crossoverTimer > 0 ? this.crossoverBurstZ : 0);
-    const over = Math.hypot(targetVx, targetVz) / FASTEST;
+    let targetVx = moveX * maxSpeed;
+    let targetVz = moveZ * maxSpeed;
+    const crosses = this.crossing > 0 && this.crossoverTimer > 0;
+    if (crosses) {
+      // Quick at first and then into whatever comes next. The stick only says the rest
+      const share = Math.min(1, (this.crossoverTimer / CROSS_S) * 1.7);
+      const [sideX, sideZ] = [this.crossoverBurstX / this.crossing, this.crossoverBurstZ / this.crossing];
+      const steered = targetVx * sideX + targetVz * sideZ;
+      const more = Math.max(steered, this.crossing * share) - steered;
+      targetVx += sideX * more;
+      targetVz += sideZ * more;
+    } else if (this.crossoverTimer > 0) {
+      targetVx += this.crossoverBurstX;
+      targetVz += this.crossoverBurstZ;
+    }
+    if (this.isChargingLayup) {
+      // A layup glides on toward the basket, and from behind it around to the front
+      const { half } = this;
+      const [out, side] = [half!.out(this.x, this.z), half!.side(this.x, this.z)];
+      const around = out < 0.4;
+      const [goX, goZ] = around ? [half!.x(0.75, side * 0.5) - this.x, half!.z(0.75, side * 0.5) - this.z] : [rimX, rimZ];
+      const far = Math.hypot(goX, goZ);
+      const speed = around ? Math.min(4.2, far * 8) : toRim > 0.9 ? 2.8 : 0;
+      const [aheadX, aheadZ] = [goX / Math.max(0.01, far), goZ / Math.max(0.01, far)];
+      targetVx += aheadX * speed;
+      targetVz += aheadZ * speed;
+      // With somebody in the way, a step to the side they leave open
+      const past = rival && rival.stunned <= 0 ? this.sidestep(rival, aheadX, aheadZ) : 0;
+      targetVx += -aheadZ * past;
+      targetVz += aheadX * past;
+    }
+    const over = Math.hypot(targetVx, targetVz) / (crosses ? Math.max(CROSS_MOST, maxSpeed) : FASTEST);
     if (over > 1) {
       targetVx /= over;
       targetVz /= over;
@@ -1938,8 +2077,11 @@ export class PlayerOnFoot implements SportEngine {
     const hasMove = mLen > 0.05 || this.crossoverTimer > 0 || this.defensiveClamp;
     const accelRate = airborne ? 2.2 : this.crossoverTimer > 0 ? 24.0 : hasMove ? 18.5 : 13.5;
     const vLerp = Math.min(1, dt * accelRate);
-    this.velX = still ? 0 : this.velX + (targetVx - this.velX) * vLerp;
-    this.velZ = still ? 0 : this.velZ + (targetVz - this.velZ) * vLerp;
+    // Turning back at full speed takes a step or two
+    const [moreX, moreZ] = [(targetVx - this.velX) * vLerp, (targetVz - this.velZ) * vLerp];
+    const grip = footing(moreX, moreZ, crosses ? CROSS_MPS2 : this.crossoverTimer > 0 ? BURST_MPS2 : LEGS_MPS2, dt);
+    this.velX += moreX * grip;
+    this.velZ += moreZ * grip;
     this.x += this.velX * dt;
     this.z += this.velZ * dt;
     this.speed = Math.hypot(this.velX, this.velZ);
@@ -1947,22 +2089,31 @@ export class PlayerOnFoot implements SportEngine {
     if (defending && rival) {
       // Face the ball-handler squarely in a defensive stance
       const defAngle = Math.atan2(rival.x - this.x, -(rival.z - this.z));
-      this.heading += shortestAngleDiff(this.heading, defAngle) * Math.min(1, dt * 14);
+      this.turnTo(defAngle, 14, dt);
     } else if (this.boards) {
       // Eyes on the ball
       const { at } = this.ball;
       const angle = Math.atan2(at.x - this.x, -(at.z - this.z));
-      if (Math.hypot(at.x - this.x, at.z - this.z) > 0.3) this.heading += shortestAngleDiff(this.heading, angle) * Math.min(1, dt * 12);
+      if (Math.hypot(at.x - this.x, at.z - this.z) > 0.3) this.turnTo(angle, 12, dt);
     } else if (this.charging || this.stepBackFaceTimer > 0) {
       const aimAngle = Math.atan2(hoop.rimPos.x - this.x, -(hoop.rimPos.z - this.z));
-      this.heading += shortestAngleDiff(this.heading, aimAngle) * Math.min(1, dt * 13);
+      this.turnTo(aimAngle, 13, dt);
     } else if (mLen > 0.05) {
       const moveHeading = Math.atan2(moveX, -moveZ);
-      this.heading += shortestAngleDiff(this.heading, moveHeading) * Math.min(1, dt * 11);
+      this.turnTo(moveHeading, 11, dt);
     } else {
       const aimAngle = Math.atan2(hoop.rimPos.x - this.x, -(hoop.rimPos.z - this.z));
-      this.heading += shortestAngleDiff(this.heading, aimAngle) * Math.min(1, dt * 4.5);
+      this.turnTo(aimAngle, 4.5, dt);
     }
+  }
+
+  /** How fast to step to the right of the way ahead, or less than 0 to the left, to get past somebody who is on it (m/s). */
+  private sidestep(rival: Rival, aheadX: number, aheadZ: number): number {
+    const [toX, toZ] = [rival.x - this.x, rival.z - this.z];
+    const away = Math.hypot(toX, toZ);
+    if (away > 1.5 || aheadX * toX + aheadZ * toZ < 0.35 * away) return 0;
+    const right = aheadX * toZ - aheadZ * toX;
+    return (right > 0 ? -1 : 1) * EURO_STEP;
   }
 
   /** A defender who got in front in time stops a run at the basket. */
@@ -2069,6 +2220,9 @@ export class PlayerOnFoot implements SportEngine {
    */
   private givesWay(rival: Rival, bot: HoopsBot | null, nx: number, nz: number): number {
     const faces = rival === this.rival;
+    // Nobody is shoved out of a celebration
+    if (this.party && bot) return 0;
+    if (this.game?.still && bot) return 0.4;
     if (!bot || this.bumpsInto(rival, nx, nz) || (faces && this.boxedOut && this.spunTimer <= 0)) return 1;
     if (bot.strong) return 0.75;
     if ((faces && this.sealing) || (this.defensiveClamp && this.ballState === 'theirs')) return 0.15;
@@ -2082,9 +2236,21 @@ export class PlayerOnFoot implements SportEngine {
     const onCourt = Boolean(this.activeCourt) && !this.suppressBasketball;
 
     if (onCourt && this.ballState === 'air') this.reachForBall();
+    // The pass is on its way to them, and they go up with it as soon as they have it
+    const { team, early } = this;
+    if (shootJustPressed && team?.passing && team.holder === 'me') {
+      this.shootsOnCatch = true;
+      return;
+    }
+    const catches = this.shootsOnCatch && this.ballState === 'mine' && inputs.shoot;
+    if (this.ballState !== 'passed' || !inputs.shoot) this.shootsOnCatch = false;
+    if (early?.what === 'jump' && (early.left -= dt) <= 0) this.early = null;
+    const jumps = jumpBlockPressed || shootJustPressed || (this.early?.what === 'jump' && this.jumpY <= 0.05);
     if (onCourt && this.ballState === 'mine') {
-      this.playWithBall(dt, inputs, shootJustPressed, shootJustReleased, jumpBlockPressed);
-    } else if (!this.suppressBasketball && (jumpBlockPressed || shootJustPressed)) {
+      this.playWithBall(dt, inputs, shootJustPressed || catches, shootJustReleased, jumpBlockPressed);
+    } else if (!this.suppressBasketball && jumps) {
+      // Still on the way down from the last one: again as soon as they have landed
+      this.early = onCourt && this.jumpY > 0.05 && this.jumpVel < 0 ? { what: 'jump', back: false, right: 0, left: EARLY_S } : null;
       if (this.jumpY <= 0.05 && this.boards) this.jumpForBoard(inputs.lag ?? 0);
       else if (this.jumpY <= 0.05) {
         // Athletic vertical leap (~1.22m apex: reaches rim & high jump-shot releases!)
@@ -2181,11 +2347,6 @@ export class PlayerOnFoot implements SportEngine {
       this.airY = Math.max(0, this.airY + this.airVel * dt);
       this.jumpY = Math.max(this.airY, Math.sin(riseProgress * Math.PI * 0.5) * risePeak);
       this.jumpVel = 0;
-      if (this.isChargingLayup && distRim > 0.9) {
-        // Smooth finger-roll glide toward the basket during layup charge
-        this.x += ((hoop.rimPos.x - this.x) / distRim) * 2.8 * dt;
-        this.z += ((hoop.rimPos.z - this.z) / distRim) * 2.8 * dt;
-      }
       if (shootJustReleased && this.shotMeter < FAKE) {
         // A quick tap: up go the arms, but the ball stays
         this.letGoOfShot();
@@ -2322,7 +2483,7 @@ export class PlayerOnFoot implements SportEngine {
             }
           } else if (this.crossoverTimer > 0) {
             sportsPose = 'dribble_crossover';
-            posePhase = 1 - this.crossoverTimer / 0.32;
+            posePhase = 1 - this.crossoverTimer / CROSS_S;
           } else {
             sportsPose = this.dribbleHand === 1 ? 'dribble_right' : 'dribble_left';
           }

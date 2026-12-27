@@ -267,7 +267,7 @@ export function aimShot(r: Release, drops: boolean, random: () => number): Throw
             gravity: BALL_GRAVITY,
           })
         : null;
-    return to(bank ? [BALL_RADIUS + BOARD_CONTACT_GAP - BOARD_TO_RIM, bank.side, bank.up] : [0, 0, 0.02]);
+    return sure(to(bank ? [BALL_RADIUS + BOARD_CONTACT_GAP - BOARD_TO_RIM, bank.side, bank.up] : [0, 0, 0.02]), from, apex);
   }
   const [near, far] = drops ? [0.03, 0.2] : r.timing === 'miss' ? [0.24, 0.42] : [0.13, 0.21];
   const wide = r.timing === 'miss' ? 0.34 : 0.16;
@@ -284,7 +284,23 @@ export function aimShot(r: Release, drops: boolean, random: () => number): Throw
     if (hang > HANGS_S) return thrown;
     if (!best || hang > longest) [best, longest] = [thrown, hang];
   }
-  return best ?? to(drops ? [0, 0, 0.02] : [0.6, 0, 0]);
+  return best ?? (drops ? sure(to([0, 0, 0.02]), from, apex) : to([0.6, 0, 0]));
+}
+
+/**
+ * The same throw if it goes in, or else one that does. From next to the rim or behind the board, the ball may only get
+ * there higher up, or from around the front, where somebody who scoops it in reaches to.
+ */
+function sure(thrown: Throw, from: V3, apex: number): Throw {
+  if (goesIn(thrown)) return thrown;
+  const front: V3 = [Math.max(from[0], 0.42), Math.max(-0.4, Math.min(0.4, from[1])), from[2]];
+  for (const hand of [from, front]) {
+    for (const higher of [0, 0.3, 0.6, 1]) {
+      const other = { from: hand, v: lob(hand, [0, 0, 0.02], apex + higher) };
+      if (goesIn(other)) return other;
+    }
+  }
+  return thrown;
 }
 
 /** A miss that takes at least this long from the rim until it is back at the height of the rim is a good one (s). */
