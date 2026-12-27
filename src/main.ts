@@ -298,7 +298,7 @@ async function bootstrap(): Promise<void> {
   let pmrem: THREE.PMREMGenerator | null = null;
   const envScene = new THREE.Scene();
   const envSky = createSkyDome();
-  envSky.mesh.scale.setScalar(0.05);
+  envSky.mesh.scale.setScalar(0.03); // three.js sees no farther than 100 m here, and what is beyond is black in every mirror
   envScene.add(envSky.mesh);
   /** The painted sky's reflections. Unlike the photo skies, three.js cannot make these by itself. */
   let paintedEnv: THREE.WebGLRenderTarget | null = null;
@@ -470,7 +470,6 @@ async function bootstrap(): Promise<void> {
     toastTimer = duration;
   };
 
-
   /** Reflects the sky in use, when the graphics level calls for it. */
   const syncReflections = () => {
     const on = wantReflections();
@@ -478,7 +477,7 @@ async function bootstrap(): Promise<void> {
     scene.environment = on ? (photoSky ?? paintedEnv?.texture ?? null) : null;
     fillLight.visible = !on;
     // Even a hint of blur makes three.js prepare the same blurred copies that reflections use
-    scene.backgroundBlurriness = currentWeather.kind === 'mist' ? 0.05 : on ? 0.008 : 0;
+    scene.backgroundBlurriness = currentWeather.kind === 'mist' ? 0.3 : on ? 0.008 : 0;
   };
 
   const layFog = () => {
@@ -573,12 +572,12 @@ async function bootstrap(): Promise<void> {
 
     // By day, clouds spread the light of the sun over the whole sky. At dusk they mostly take it away
     const byDay = (dusk: number, day: number) => dusk + (day - dusk) * daylight();
-    scene.environmentIntensity = p.envIntensity * (isRain ? byDay(0.72, 1.2) : isMist ? 0.95 : 1.0);
+    scene.environmentIntensity = p.envIntensity * (isRain ? byDay(0.72, 1) : isMist ? 0.95 : 1.0);
     sunLight.color.setHex(p.sunColor);
     sunLight.intensity = p.sunIntensity * (isRain ? byDay(0.34, 0.07) : isMist ? byDay(0.68, 0.42) : 1.0);
     hemiLight.color.setHex(seen.hemiSky);
     hemiLight.groundColor.setHex(seen.hemiGround);
-    hemiLight.intensity = p.hemiIntensity * (isRain ? byDay(1.05, 1.8) : 1.0);
+    hemiLight.intensity = p.hemiIntensity * (isRain ? byDay(1.05, 1.5) : 1.0);
     fillLight.color.setHex(p.fillColor);
     fillLight.intensity = p.fillIntensity * (isRain ? byDay(0.6, 1.4) : 1.0);
     renderer.toneMappingExposure = p.exposure * (isRain ? byDay(0.94, 1.15) : isMist ? byDay(1, 0.9) : 1.0);

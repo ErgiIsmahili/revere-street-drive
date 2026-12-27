@@ -53,8 +53,8 @@ export const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
     seenSun: [-477, 38, 128],
     hemiSky: 0x9fabc9,
     hemiGround: 0x393633,
-    hemiIntensity: 1.6, // so that the street does not go black between glowing walls
-    envIntensity: 0.66,
+    hemiIntensity: 1.3, // so that the street does not go black between glowing walls
+    envIntensity: 0.48,
     fillColor: 0xefdce6,
     fillIntensity: 0.4,
     headlightOpacity: 0.3,
@@ -105,13 +105,13 @@ export const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
     hemiSky: 0x1b3054,
     hemiGround: 0x05080f,
     hemiIntensity: 0.24,
-    envIntensity: 0.13,
+    envIntensity: 0.07,
     fillColor: 0x1b3054,
     fillIntensity: 0,
     headlightOpacity: 0.82,
     lamps: 1,
     nightFactor: 1.0,
-    exposure: 1.07,
+    exposure: 1.16,
     useHdriBackground: false,
   },
 };
@@ -143,7 +143,7 @@ const { day, golden, night } = ATMOSPHERES;
 const late: Look = {
   ...day,
   skyTop: 0x1b4f97, skyMid: 0x6ba0d4, skyHorizon: 0xf7dcb4, farMid: 0x5a93cf, farHorizon: 0xd3dfec, cloudColor: 0xfff0da, fogColor: 0xb3c0ca,
-  sunColor: 0xffdca6, sunIntensity: 6.6, hemiSky: 0x98a0ac, hemiGround: 0x766b5e, hemiIntensity: 2.2, envIntensity: 0.72,
+  sunColor: 0xffdca6, sunIntensity: 6.6, hemiSky: 0x98a0ac, hemiGround: 0x766b5e, hemiIntensity: 2.0, envIntensity: 0.6,
   fillColor: 0xe0dcf2, fillIntensity: 0.75, exposure: 1.4,
 };
 /** The sun touching the horizon. */
@@ -156,7 +156,7 @@ const setting: Look = {
 const dusk: Look = {
   ...golden,
   skyTop: 0x16294f, skyMid: 0x5f5a86, skyHorizon: 0xe08a5c, farMid: 0x3c4a78, farHorizon: 0x6f6a8e, cloudColor: 0x8d7190, fogColor: 0x5c5670, fogDensity: 0.00062,
-  sunColor: 0xc06a44, sunIntensity: 0.6, hemiSky: 0x6f7bb0, hemiGround: 0x1d2334, hemiIntensity: 0.62, envIntensity: 0.4, fillIntensity: 0.12, exposure: 1.08,
+  sunColor: 0xc06a44, sunIntensity: 0.6, hemiSky: 0x6f7bb0, hemiGround: 0x1d2334, hemiIntensity: 0.62, envIntensity: 0.25, fillIntensity: 0.12, exposure: 1.08,
   headlightOpacity: 0.65, lamps: 0.85, nightFactor: 0.08,
 };
 /** Neither sun nor moon in the sky, so that one can take over from the other unseen. */
