@@ -32,6 +32,7 @@
 {"at":[60.5,1295.9],"along":0.4,"y":4.5,"w":5.0,"h":1.0,"text":"OCEAN MAC INC","sub":"SEAFOOD RETAIL AND WHOLESALE","bg":"#1c7f9a","ink":"#f1f3f3","face":-0.17},
 {"at":[63.0,1337.7],"along":-0.35,"y":4.15,"w":2.6,"h":1.1,"text":"SEASIDE","sub":"PHARMACY","bg":"#b9282e","ink":"#f3f1ec","even":true},
 {"at":[63.0,1337.7],"along":0.75,"y":3.45,"w":4.0,"h":0.45,"text":"MEDICAL SUPPLIES","bg":"#e6e4dc","ink":"#8f2328"},
-{"at":[81.5,1336.8],"along":0,"y":4.0,"w":7.0,"h":0.9,"text":"Shoreside LAUNDROMAT","bg":"#6b352e","ink":"#6d9fe0"}
+{"at":[81.5,1336.8],"along":0,"y":4.0,"w":7.0,"h":0.9,"text":"Shoreside LAUNDROMAT","bg":"#6b352e","ink":"#6d9fe0"},
+{"at":[-1099.9,379.2],"along":-0.3,"y":3.15,"w":3.4,"h":0.6,"text":"Lenny's","sub":"BARBER SHOP","bg":"#c23a48","ink":"#f3f0ee","even":true}
 ]
 }

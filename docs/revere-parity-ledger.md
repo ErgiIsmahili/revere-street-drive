@@ -244,6 +244,32 @@ school across the street and a few homes had no photo.
 
 ---
 
+## Revere Street, Shirley Avenue and Malden Street
+
+Matched one building at a time to the street photos in the city assessor database (public record, viewed for reference, none
+copied). The city site gives no dates for them; some shop signs may have changed since.
+
+| Street | What was wrong | Now |
+| :--- | :--- | :--- |
+| Revere Street, Broadway to the beach: 80 homes, 26 shops and apartment buildings | Fronts guessed from records. Several one-story shops were tall apartment blocks or homes; many corner houses faced the side street | Colors, roofs, bays, porches, doors and fences from photos: the two houses with round towers near Broadway, the brick block of the recording studio, the funeral home, the corner store with the long red awning, the dance studio with its columned porch, the restaurants, the townhouse row by the beach |
+| Shirley Avenue, what was still a guess: 4 homes, 14 shops and apartment buildings | Two of the new apartment blocks were drawn as one- to three-story shops, a laundromat as a home | New apartment blocks with their real number of floors, the shop rows with their awnings and signs, the three-decker with the stacked porches |
+| Malden Street, Broadway to just past Patriot Parkway: 28 homes, 1 shop | Fronts guessed from records | Brick ranches, capes with their dormers, the yellow-brick two-family with two bays, the barber shop on the corner |
+
+- **One outline, several buildings.** The map draws some neighbors as a single shape. Shops and flat-roofed apartments are now split
+  across the front (`parts` in `blockSpecs.json`). Houses with pointed roofs cannot be split yet, so only one of the pair stands there:
+  the gray twins east of the brick hall near Roosevelt Street, the tall cream house and the bungalow beside it near Sagamore Street, and the
+  porch house beside the three-decker on Shirley Avenue.
+- **Not matched on Revere Street:** a gable-roofed pair near Breed Street under one outline; the store row at Shurtleff Street, the medical
+  building at Friend Street, the small house on a three-cornered lot east of Pierce Street and the new apartments at Sachem Street, whose
+  outlines the drawing code for homes and shops does not take; the brick apartments at Hawes Street, which already had an entry with three
+  floors (the photo shows four, dark brown, with balconies).
+- **Not sure:** the gray apartment block on the corner of Shirley Avenue and North Shore Road is only seen at the edge of a neighbor's photo.
+  The arches and round window of the brick hall near Ford Street are left out; it is a plain brick block of about the right height.
+- **Not matched on Malden Street:** one split-level home, and everything west of about Patriot Parkway.
+- Sides and backs are typical, not from photos. The signs are plain lettering in `src/data/shopSigns.json`, no copied logos.
+
+---
+
 ## Around the Garfield School
 
 Matched to the street photos in the city assessor database (for reference only).

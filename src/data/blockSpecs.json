@@ -118,6 +118,7 @@
 {"at":[63.0,1337.7],"kind":"strip","floors":1,"ground":4.6,"stucco":true,"wall":"#a7a392","cornice":"#77725f","sign":"#8d8874","awning":"none"},
 {"at":[81.5,1336.8],"kind":"strip","floors":1,"ground":4.3,"siding":false,"wall":"#6b352e","cornice":"#3c3230","sign":"#6b352e","awning":"#2f5f7c"},
 {"at":[100.4,1340.1],"flat":true,"kind":"modern","floors":4,"wall":"#5d6166","wall2":"#73777c","trim":"#e4e4e2","balconies":false},
-{"at":[102.0,1307.7],"kind":"modern","floors":5,"wall":"#a39d94","wall2":"#e4e3e0","trim":"#2f3134","balconies":false}
+{"at":[102.0,1307.7],"kind":"modern","floors":5,"wall":"#a39d94","wall2":"#e4e3e0","trim":"#2f3134","balconies":false},
+{"at":[-1099.9,379.2],"kind":"shops","floors":2,"siding":false,"bays":false,"wall":"#b5645a","cornice":"#2c3a4e","sign":"#3f4f66","awning":"none"}
 ]
 }
