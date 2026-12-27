@@ -6248,7 +6248,7 @@ export async function buildRevereWorld(
     constrainWalkPosition: heroLandmarks.constrainWalkPosition,
     footing: {
       height: getWalkSurfaceY,
-      touches: (x, z, r) => collider.touches(x, z, r),
+      touches: (x, z, r) => collider.touches(x, z, r, 'walking'),
       toStreet: (x, z, but) => roadGrid.minOtherRoadClearance(x, z, but),
       streetAt: (x, z) => roadGrid.nearestRoad(x, z)?.road ?? -1,
       stopLines: trafficSignals.lines,

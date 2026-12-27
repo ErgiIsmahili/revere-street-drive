@@ -158,7 +158,7 @@ export class NpcSystem {
     const reach = 125 * this.scale;
     for (const w of street.walkers) {
       const place = this.places[w.row];
-      place.renderX = w.thing === 'stroller' ? 1e6 : w.renderX;
+      place.renderX = w.renderX;
       place.renderZ = w.renderZ;
       place.heading = w.heading;
       place.doing = w.thing ?? w.stay?.what ?? w.act;

@@ -312,6 +312,8 @@ export class StreetPeople {
     it.beside = what === 'dog' ? -0.45 : 0;
     it.behind = what === 'dog' ? -1.05 : -0.86;
     owner.arms = what === 'dog' ? 'leash' : 'push';
+    const [fx, fz] = [Math.sin(owner.heading), -Math.cos(owner.heading)];
+    this.standAt(it, owner.renderX - fz * it.beside - fx * it.behind, owner.renderZ + fx * it.beside - fz * it.behind, owner.heading);
   }
 
   private enter(who: Walker, thing: Walker['thing']): void {
@@ -800,7 +802,8 @@ export class StreetPeople {
       phase = line ? line.phase : null;
       this.lights.set(c, phase);
     }
-    if (phase === null) return Math.max(speed, long > 9 ? 1.5 : 1.3);
+    // Nobody dawdles there, each as well as they can
+    if (phase === null) return Math.max(1.05, speed * 1.12);
     // Theirs is green while the cars have red, and one is over before that ends
     const red = sinceGreen(clock, phase) - LIGHTS.green - LIGHTS.yellow;
     const left = LIGHTS.cycle - LIGHTS.green - LIGHTS.yellow - red;
@@ -919,7 +922,7 @@ export class StreetPeople {
     const [mx, mz] = [x - w.renderX, z - w.renderZ];
     const d = Math.hypot(mx, mz);
     // Everybody moves on their own feet, however far behind they are
-    const most = (w.dodging > 0 ? Math.max(2.8, w.speed * 1.5) : w.act === 'follow' || w.act === 'lead' ? (w.leader!.pace + 0.5) * 1.35 : w.speed * 1.45) * dt;
+    const most = (w.dodging > 0 ? Math.max(2.8, w.speed * 1.5) : w.act === 'follow' || w.act === 'lead' ? (w.leader!.pace + 0.5) * 1.35 : w.act === 'cross' ? w.until * 1.6 : w.speed * 1.45) * dt;
     const step = d > most ? most / d : 1;
     if (d > 0.0005) {
       w.renderX += mx * step;

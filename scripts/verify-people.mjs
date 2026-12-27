@@ -86,7 +86,8 @@ const PLACES = { broadway: [-1500, 1335], shirley: [-139, 1283], boulevard: [652
 // --- How they move, with real traffic
 {
   const DT = 1 / 30;
-  const [hits, near, onStreet, red, jumps] = [[], [], [], [], []];
+  const [hits, near, onStreet, red, jumps, astray] = [[], [], [], [], [], []];
+  let led = 0;
   const signals = lines.filter((l) => l.kind === 'signal');
   let crossed = 0;
   let waited = 0;
@@ -110,6 +111,11 @@ const PLACES = { broadway: [-1500, 1335], shirley: [-139, 1283], boulevard: [652
         took += performance.now() - start;
         frames++;
         for (const w of street.walkers) {
+          if (w.active && w.thing) {
+            led++;
+            const d = Math.hypot(w.renderX - w.leader.renderX, w.renderZ - w.leader.renderZ);
+            if (d > 2.2 || d < 0.25) astray.push(`${name} ${w.thing} ${d.toFixed(1)} m from its owner, ${w.leader.act}`);
+          }
           if (!w.active || w.thing) continue;
           const at = `${name} ${Math.round(w.renderX)},${Math.round(w.renderZ)} ${w.act} at ${t.toFixed(1)} s`;
           const b = before.get(w);
@@ -152,6 +158,7 @@ const PLACES = { broadway: [-1500, 1335], shirley: [-139, 1283], boulevard: [652
   check('moments with a car less than a second away', near.length, near.length < steps * 0.0005, 'hardly any', near);
   check('moments on the asphalt without crossing, of 1000', Number(((onStreet.length / steps) * 1000).toFixed(2)), onStreet.length < steps * 0.004, 'under 4', onStreet);
   check('people who crossed while the cars had green', red.length, red.length === 0, 'nobody', red);
+  check('dogs and strollers, and moments that one was not beside its owner, of 1000', `${(led / frames).toFixed(1)}, ${((astray.length / led) * 1000).toFixed(1)}`, led > frames && astray.length < led * 0.02, 'at least one at a time, under 20', astray);
   check('jumps', jumps.length, jumps.length === 0, 'none', jumps);
   check('waits at a curb, and how many of them got across', `${waited}, ${crossed}`, crossed > 20 && crossed > waited * 0.45, 'about half or more');
   check('ms for one frame of everybody, without drawing', Number((took / frames).toFixed(3)), took / frames < 0.6, 'under 0.6');
