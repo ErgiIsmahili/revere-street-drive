@@ -5,6 +5,9 @@ import { isLightMode, isPhoneMode } from './phoneMode';
 
 /** The road surface sits this far above a car's own zero (m). */
 const ROAD = 0.16;
+/** How long a frame may work on bending the body (ms), and after how many points it looks at the time. */
+const BENDS = 3;
+const POINTS = 400;
 
 /** The materials that are this car's own, so that marks on them show on no other car. */
 export interface Coats {
@@ -265,6 +268,8 @@ export class CarDamage {
   private dents: Dents | null = null;
   private panels: Panel[] = [];
   private told: Told | null = null;
+  /** The body on its way into its new shape. */
+  private bending: Generator<void, void, void> | null = null;
   /** Hears when lamps go out, or are whole again. */
   public onLamps: () => void = () => {};
 
@@ -332,7 +337,18 @@ export class CarDamage {
     if (!this.dents) return;
     this.dents.hit(dx, dz, hard, x, z);
     this.show();
-    this.bend();
+    if (this.panels.length > 0 && this.dents.bent) this.bending = this.bend(this.dents);
+  }
+
+  /** Call on each frame. After a crash the body bends within a tenth of a second or so: all at once would be a pause one can feel. */
+  public update(): void {
+    if (!this.bending) return;
+    const until = performance.now() + BENDS;
+    while (performance.now() < until) {
+      if (!this.bending.next().done) continue;
+      this.bending = null;
+      return;
+    }
   }
 
   /** It slid along something for so many meters. */
@@ -351,12 +367,14 @@ export class CarDamage {
   public mend(): void {
     if (!this.dents || this.dents.version === 0) return;
     this.dents.clear();
+    this.bending = null;
     for (const panel of this.panels) this.straighten(panel);
     this.show();
   }
 
   /** The model is about to go. Call before it is thrown away, since parts of it are only on loan here. */
   public drop(): void {
+    this.bending = null;
     for (const panel of this.panels) this.straighten(panel);
     this.panels = [];
     this.told?.dentMap.value.dispose();
@@ -376,9 +394,7 @@ export class CarDamage {
   }
 
   /** Moves the points of every part that is near a dent, starting from the whole shape each time. */
-  private bend(): void {
-    const { dents } = this;
-    if (!dents?.bent) return;
+  private *bend(dents: Dents): Generator<void, void, void> {
     const p = [0, 0, 0];
     const n = [0, 0, 0];
     for (const panel of this.panels) {
@@ -391,8 +407,12 @@ export class CarDamage {
       let points: Float32Array | null = null;
       let normals: Float32Array | null = null;
       for (let i = 0; i < count; i++) {
+        if (i % POINTS === POINTS - 1) yield;
         const k = i * at.step + at.from;
-        const [x, y, z] = [at.array[k] * at.unit, at.array[k + 1] * at.unit, at.array[k + 2] * at.unit];
+        // No lists in this loop, for the same reason as in Dents.move()
+        const x = at.array[k] * at.unit;
+        const y = at.array[k + 1] * at.unit;
+        const z = at.array[k + 2] * at.unit;
         p[1] = m[1] * x + m[5] * y + m[9] * z + m[13];
         if (p[1] > dents.top) continue;
         p[0] = m[0] * x + m[4] * y + m[8] * z + m[12];
@@ -400,11 +420,13 @@ export class CarDamage {
         if (wheel && wheel.getX(i) > 0.5) continue;
         if (to) {
           const j = i * to.step + to.from;
-          const [a, c, d] = [to.array[j] * to.unit, to.array[j + 1] * to.unit, to.array[j + 2] * to.unit];
+          const a = to.array[j] * to.unit;
+          const c = to.array[j + 1] * to.unit;
+          const d = to.array[j + 2] * to.unit;
           n[0] = m[0] * a + m[4] * c + m[8] * d;
           n[1] = m[1] * a + m[5] * c + m[9] * d;
           n[2] = m[2] * a + m[6] * c + m[10] * d;
-          const long = Math.hypot(n[0], n[1], n[2]) || 1;
+          const long = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) || 1;
           n[0] /= long;
           n[1] /= long;
           n[2] /= long;
@@ -415,22 +437,27 @@ export class CarDamage {
         points[i * 3 + 1] = b[1] * p[0] + b[5] * p[1] + b[9] * p[2] + b[13];
         points[i * 3 + 2] = b[2] * p[0] + b[6] * p[1] + b[10] * p[2] + b[14];
         if (!normals) continue;
-        const [a, c, d] = [b[0] * n[0] + b[4] * n[1] + b[8] * n[2], b[1] * n[0] + b[5] * n[1] + b[9] * n[2], b[2] * n[0] + b[6] * n[1] + b[10] * n[2]];
-        const long = Math.hypot(a, c, d) || 1;
+        const a = b[0] * n[0] + b[4] * n[1] + b[8] * n[2];
+        const c = b[1] * n[0] + b[5] * n[1] + b[9] * n[2];
+        const d = b[2] * n[0] + b[6] * n[1] + b[10] * n[2];
+        const long = Math.sqrt(a * a + c * c + d * d) || 1;
         normals[i * 3] = a / long;
         normals[i * 3 + 1] = c / long;
         normals[i * 3 + 2] = d / long;
       }
+      yield;
       if (!points) continue;
       panel.bent!.attributes.position.needsUpdate = true;
       if (normals) panel.bent!.attributes.normal.needsUpdate = true;
+      panel.mesh.geometry = panel.bent!;
     }
   }
 
   /** The numbers of this car's own copy of a part, which are those of the whole one until they are changed. */
   private copy(panel: Panel): [Float32Array, Float32Array | null] {
-    const { whole, mesh, turns } = panel;
+    const { whole, turns } = panel;
     const { count } = whole.attributes.position;
+    const isNew = !panel.bent;
     const own = (panel.bent ??= new THREE.BufferGeometry());
     const fill = (name: 'position' | 'normal'): Float32Array => {
       if (!own.attributes[name] || own.attributes[name] === whole.attributes[name]) own.setAttribute(name, new THREE.BufferAttribute(new Float32Array(count * 3), 3));
@@ -439,14 +466,13 @@ export class CarDamage {
       for (let i = 0; i < count; i++) for (let c = 0; c < 3; c++) to[i * 3 + c] = array[i * step + from + c] * unit;
       return to;
     };
-    if (mesh.geometry === whole) {
+    if (isNew) {
       // Everything else about it stays shared
       own.setIndex(whole.index);
       for (const name in whole.attributes) if (name !== 'position') own.setAttribute(name, whole.attributes[name]);
       for (const { start, count: long, materialIndex } of whole.groups) own.addGroup(start, long, materialIndex);
       own.boundingBox = whole.boundingBox;
       own.boundingSphere = whole.boundingSphere;
-      mesh.geometry = own;
     }
     return [fill('position'), turns && whole.attributes.normal ? fill('normal') : null];
   }
