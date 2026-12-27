@@ -833,6 +833,12 @@ def rev_it(page: Page, name: str) -> None:
       return { ready: audio.engine.say !== null, plays: audio.ctx.state === 'running', thread: Boolean(audio.ctx.audioWorklet) };
     }""")
     check(where["ready"], "the engine has a voice", str(where))
+    real = page.evaluate("""async () => {
+      const { audio } = __revereBench.game();
+      __revereBench.step(0.1);
+      return (await Promise.all([...audio.engine.tapes.values()])).map((tape) => tape && Math.round(tape.wave.length / tape.rate));
+    }""")
+    check(len(real) > 0 and all(real), "and it is a recording of a real one", f"{real} s")
 
     def heard() -> float:
         """The loudest of a few moments."""
