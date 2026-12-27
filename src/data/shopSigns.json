@@ -10,6 +10,17 @@
 {"at":[-1252.9,1331.1],"along":0,"y":4.1,"w":8.2,"h":1.0,"text":"7-ELEVEN","bg":"#f4f3ee","ink":"#c9302c","stripes":["#e8842c","#c9302c","#1f7a4d"],"face":0.913},
 {"at":[-1240.7,1316.1],"along":0,"y":3.42,"w":6.2,"h":0.5,"text":"REVERE YOUTH CENTER","bg":"#6a4a2c","ink":"#efece4"},
 {"at":[-1206.9,1205.6],"along":0.47,"y":4.05,"w":1.9,"h":1.0,"text":"verizon","bg":"#17181b","ink":"#f3f3f1","face":0.913},
-{"at":[-1167.2,584.5],"along":-0.2,"y":3.2,"w":3.4,"h":0.5,"text":"FLOWER GALLERY","bg":"#2b2d30","ink":"#f0ece2","face":-2.07}
+{"at":[-1167.2,584.5],"along":-0.2,"y":3.2,"w":3.4,"h":0.5,"text":"FLOWER GALLERY","bg":"#2b2d30","ink":"#f0ece2","face":-2.07},
+{"at":[-1015.7,326.7],"along":0,"y":3.35,"w":4.9,"h":0.8,"text":"MAK'S","sub":"ROAST BEEF & PIZZA","bg":"#1f56b0","ink":"#f3f3f0"},
+{"at":[-592.6,316.2],"along":-0.72,"y":3.75,"w":2.4,"h":0.55,"text":"A.B.C.","bg":"#6e2244","ink":"#f3eef0","face":-0.1},
+{"at":[-592.6,316.2],"along":0.62,"y":3.75,"w":3.4,"h":0.55,"text":"LATINOS MEAT MARKET","bg":"#6e2244","ink":"#f3eef0","face":-0.1},
+{"at":[-447.1,272.7],"along":0.5,"y":3.3,"w":5.0,"h":0.95,"text":"El Tipico","sub":"SALVADORENO","bg":"#157a55","ink":"#f6f4ee","script":true},
+{"at":[-365.0,104.7],"along":-0.45,"y":3.25,"w":5.2,"h":0.5,"text":"JN MARBLE AND GRANITE","bg":"#17181b","ink":"#e5cf8a","face":-0.39},
+{"at":[-310.8,98.9],"along":0.62,"y":3.88,"w":5.0,"h":0.9,"text":"LA HACIENDA","bg":"#ece6d9","ink":"#d4622c"},
+{"at":[-267.8,102.1],"along":0,"y":3.45,"w":3.4,"h":0.8,"text":"REVERE STREET","sub":"CUTS","bg":"#1a1b1d","ink":"#e8e8e6","edge":"#b3262b","even":true},
+{"at":[-259.2,134.6],"along":0,"y":4.45,"w":9.0,"h":0.72,"text":"FLEETWOOD RECORDING STUDIO","bg":"#ded9cd","ink":"#6e2430"},
+{"at":[-170.1,134.6],"along":0.42,"y":3.2,"w":8.2,"h":0.8,"text":"ONE-STOP CONVENIENCE","bg":"#cf3a34","ink":"#f6e9e4","face":3.14},
+{"at":[-170.1,134.6],"along":-0.95,"y":3.68,"w":6.8,"h":1.0,"text":"REVERE KARATE ACADEMY","bg":"#eceae8","ink":"#4a1d28","edge":"#c23a4a","face":3.14},
+{"at":[88.8,118.5],"along":-0.55,"y":3.3,"w":4.0,"h":0.62,"text":"CITY OF REVERE","sub":"PUBLIC HEALTH","bg":"#24408a","ink":"#e5cf8a"}
 ]
 }
