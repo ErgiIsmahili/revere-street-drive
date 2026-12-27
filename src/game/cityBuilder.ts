@@ -2132,6 +2132,7 @@ async function buildRoadsAndSidewalks(
     broadway: createBuffers(true),
     park1: createBuffers(true),
     park1s: createBuffers(true),
+    park4: createBuffers(true),
     major3_21: createBuffers(true),
     major3_12: createBuffers(true),
     major4: createBuffers(true),
@@ -2342,7 +2343,7 @@ async function buildRoadsAndSidewalks(
     if (isBeachBoulevard(road)) roadStyle = laneSpec.oneWay ? 'beach1' : 'beach2';
     else if (isMeasuredBroadway(road) && laneSpec.lanes === 2) roadStyle = 'broadway';
     // One-way streets with cars along both sides have no lines at all, two-way ones only those in the middle
-    else if (road.pk && laneSpec.hasCurbParking) roadStyle = laneSpec.oneWay ? 'local' : road.pk[0] > 0 && road.pk[1] > 0 ? 'broadway' : road.n === 'Revere Street' ? 'park1s' : 'park1';
+    else if (road.pk && laneSpec.hasCurbParking) roadStyle = laneSpec.oneWay ? 'local' : road.pk[0] > 0 && road.pk[1] > 0 ? (laneSpec.lanes >= 4 ? 'park4' : 'broadway') : road.n === 'Revere Street' ? 'park1s' : 'park1';
     else if (road.t <= 1 || laneSpec.lanes >= 3) {
       if (laneSpec.oneWay) {
         roadStyle =
@@ -2989,6 +2990,7 @@ async function buildRoadsAndSidewalks(
     'broadway',
     'park1',
     'park1s',
+    'park4',
     'major3_21',
     'major3_12',
     'major4',
@@ -3021,7 +3023,7 @@ async function buildRoadsAndSidewalks(
       shader.uniforms.uTime = timeUniform;
       shader.uniforms.uRainRate = rainIntensityUniform;
       shader.uniforms.uParking = { value: parking };
-      shader.uniforms.uPlain = { value: style === 'park1' || style === 'park1s' ? new THREE.Vector2(0.64, 0.85) : new THREE.Vector2(0.15, 0.37) };
+      shader.uniforms.uPlain = { value: style === 'park1' || style === 'park1s' ? new THREE.Vector2(0.64, 0.85) : style === 'park4' ? new THREE.Vector2(0.17, 0.3) : new THREE.Vector2(0.15, 0.37) };
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -3780,7 +3782,7 @@ function buildParkedCars(
     }
   };
 
-  const MAX_STREET_CARS = 1840;
+  const MAX_STREET_CARS = 1915;
   // Pass 1: Iconic Revere parking corridors FIRST (Revere Beach Blvd oceanfront, Broadway, Shirley Ave, Beach St, Ocean Ave, Revere St)
   // Pass 2: Distributed residential streets city-wide via coprime stride so every neighborhood gets curbside parking!
   const roadOrder: number[] = [];
@@ -3813,7 +3815,7 @@ function buildParkedCars(
   }
 
   /** How much of the parking lanes is taken on the aerial photo; Beach Street is emptier in the west. */
-  const FULLNESS: Record<string, number> = { 'Revere Street': 0.42, 'Shirley Avenue': 0.8, 'Ocean Avenue': 0.7, 'Winthrop Avenue': 0.55, 'North Shore Road': 0.5 };
+  const FULLNESS: Record<string, number> = { 'Revere Street': 0.42, 'Shirley Avenue': 0.8, 'Ocean Avenue': 0.7, 'Winthrop Avenue': 0.55, 'North Shore Road': 0.5, 'Bennington Street': 0.6 };
   /** Along the sides where the aerial photo shows parked cars, about as full as it does. */
   const parkMeasured = (road: RoadData, rIdx: number): void => {
     const { effW, oneWay } = getRoadLaneSpec(road);

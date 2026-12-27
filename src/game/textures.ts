@@ -1851,6 +1851,7 @@ export type RoadMarkingStyle =
   | 'broadway'
   | 'park1'
   | 'park1s'
+  | 'park4'
   | 'major3_21'
   | 'major3_12'
   | 'major4'
@@ -2108,6 +2109,12 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
       drawWeatheredStripe(S * 0.393 - 9, 5.2, YELLOW_LINE);
       drawWeatheredStripe(S * 0.393 + 3.8, 5.2, YELLOW_LINE);
       if (style === 'park1s') drawWeatheredStripe(S * 0.1226 - 2.6, 5.2, WHITE_LINE);
+    } else if (style === 'park4') {
+      // Bennington Street: four lanes of 3.3 m between parking lanes of 2.6 m
+      for (const u of [2.6, 15.8]) drawWeatheredStripe((S * u) / 18.4 - 2.2, 4.4, WHITE_LINE);
+      for (const u of [5.9, 12.5]) drawDashedLane((S * u) / 18.4, 4.2, WHITE_LINE);
+      drawWeatheredStripe(S / 2 - 7.4, 4, YELLOW_LINE);
+      drawWeatheredStripe(S / 2 + 3.4, 4, YELLOW_LINE);
     } else if (style === 'major3_21') {
       // 3-lane two-way arterial: 1 backward lane on left (u=0..0.35), 2 forward lanes on right (u=0.35..1)
       drawWeatheredStripe(14, 5.8, WHITE_LINE);
