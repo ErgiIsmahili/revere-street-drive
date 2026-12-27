@@ -1852,6 +1852,8 @@ export type RoadMarkingStyle =
   | 'park1'
   | 'park1s'
   | 'park4'
+  | 'shoulder30'
+  | 'shoulder38'
   | 'major3_21'
   | 'major3_12'
   | 'major4'
@@ -2115,6 +2117,12 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
       for (const u of [5.9, 12.5]) drawDashedLane((S * u) / 18.4, 4.2, WHITE_LINE);
       drawWeatheredStripe(S / 2 - 7.4, 4, YELLOW_LINE);
       drawWeatheredStripe(S / 2 + 3.4, 4, YELLOW_LINE);
+    } else if (style === 'shoulder30' || style === 'shoulder38') {
+      // Two lanes one way with a paved shoulder on the right, which takes up 30 or 38 percent of the width
+      const lanes = S * (style === 'shoulder30' ? 0.7 : 0.62);
+      drawWeatheredStripe(12, 6, YELLOW_LINE);
+      drawDashedLane((lanes + 15) / 2, 6, WHITE_LINE);
+      drawWeatheredStripe(lanes - 3, 6, WHITE_LINE);
     } else if (style === 'major3_21') {
       // 3-lane two-way arterial: 1 backward lane on left (u=0..0.35), 2 forward lanes on right (u=0.35..1)
       drawWeatheredStripe(14, 5.8, WHITE_LINE);

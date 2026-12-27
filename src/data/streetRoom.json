@@ -1,5 +1,6 @@
 {"note":"Written by npm run fit:houses. i: building, at: its middle on the map, ob: the box or p: the outline that fits, look: what changes out front",
 "buildings":[
+{"i":1,"at":[-761.9,1856.3],"look":{"edge":true,"fence":"none"}},
 {"i":12,"at":[-748.8,-79.5],"ob":[-748.85,-79.37,-0.93,-0.367,3.4,7.76]},
 {"i":28,"at":[-767.9,203.7],"ob":[-768.01,203.98,-0.927,-0.374,9.5,4.5],"look":{"edge":true,"entry":"stoop","decks":null,"deckRoom":null,"front":["1@0.07","1@-0.21"]}},
 {"i":34,"at":[-773.3,345.2],"look":{"edge":true,"fence":"none"}},
@@ -8,7 +9,7 @@
 {"i":48,"at":[-690.6,1180.8],"look":{"edge":true,"fence":"none"}},
 {"i":53,"at":[-781.1,1300.1],"look":{"edge":true,"fence":"none"}},
 {"i":55,"at":[-725.1,1324],"look":{"edge":true}},
-{"i":60,"at":[-621.2,1640.3],"look":{"edge":true,"fence":"none"}},
+{"i":60,"at":[-621.2,1640.3],"look":{"edge":true}},
 {"i":61,"at":[-596.6,1765.8],"look":{"edge":true,"stairs":"left"}},
 {"i":63,"at":[-1636.9,-2190.8],"look":{"edge":true,"stairs":"left","fence":"none"}},
 {"i":64,"at":[-1752.3,-2147.2],"look":{"edge":true,"fence":"none"}},
@@ -1707,6 +1708,7 @@
 {"i":10967,"at":[-2222.4,1403.5],"look":{"edge":true,"stairs":"left"}},
 {"i":10975,"at":[-999.6,-208],"look":{"edge":true,"fence":"none"}},
 {"i":11015,"at":[-1968.8,-2472.3],"look":{"edge":true,"fence":"none"}},
+{"i":11057,"at":[-1012.7,2396.5],"look":{"edge":true,"fence":"none"}},
 {"i":11064,"at":[843.9,-565.5],"look":{"edge":true,"fence":"none"}},
 {"i":11066,"at":[-1337.2,1124.9],"look":{"edge":true,"entry":"stoop","decks":null,"deckRoom":null,"front":["3@0.45","1@-.48 1@.48"],"stairs":"left"}},
 {"i":11084,"at":[-1343.1,620.9],"look":{"edge":true,"fence":"none"}},
