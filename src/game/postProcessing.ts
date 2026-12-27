@@ -437,12 +437,12 @@ export function getMoodForAtmosphere(time: TimeOfDay, weather: WeatherMode): Pos
 
   if (time === 'golden') {
     return {
-      exposure: isRain ? 1.1 : 1.19,
+      exposure: isRain ? 1.34 : 1.19,
       aoStrength: 0.78,
       aoRadius: 1.65,
       shaftIntensity: isRain ? 0.06 : isMist ? 0.24 : 0.34,
       shaftColor: new THREE.Color(0xffc78c),
-      hazeColor: new THREE.Color(isRain ? 0x626b7a : 0xb3a8ae),
+      hazeColor: new THREE.Color(isRain ? 0x8a939d : 0xb3a8ae),
       hazeSunColor: new THREE.Color(0xffcf9a),
       hazeDensity: isRain ? 0.0011 : isMist ? 0.0014 : 0.00062,
       shadowTint: new THREE.Color(0x7c8db8),
