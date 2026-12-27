@@ -185,7 +185,7 @@ function sort(who) {
       q.part = q.p[1] > (CUFF[who.id] ?? 0) ? PART.pants : PART.keep;
     } else {
       q.piece = LIMB.arm.includes(lead) && Math.abs(q.p[0]) > joint[J.LeftArm][0] + 0.005 ? PIECE.arms : PIECE.torso;
-      const cloth = q.piece === PIECE.torso ? (u > tx - 0.004 && v > ty) || far(q.c) > 0.3 : who.mask ? who.mask(u, v)[1] > 0.3 : far(q.c) > 0.42;
+      const cloth = q.piece === PIECE.torso ? (u > tx - 0.004 && v > ty) || far(q.c) > 0.3 : (who.mask && who.mask(u, v)[1] > 0.3) || far(q.c) > (who.mask ? 0.6 : 0.42);
       // Belts and everything else that is not skin goes with it
       if (cloth || (q.piece === PIECE.torso && q.p[1] < joint[J.Neck][1] - 0.14)) q.part = PART.shirt;
     }
@@ -265,7 +265,7 @@ class Cloth {
   }
   /** A box with soft looking edges, in its own directions. */
   box(center, x, y, z, [w, h, d], about) {
-    for (const [a, b, c, s, t, r] of [[x, y, z, w, h, d], [y, x, z, h, w, d], [z, x, y, d, w, h]]) for (const e of [-1, 1]) {
+    for (const [a, b, c, s, t, r] of [[x, y, z, w, h, d], [y, z, x, h, d, w], [z, x, y, d, w, h]]) for (const e of [-1, 1]) {
       const base = this.points.length;
       for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) this.points.push({ p: add(add(add(center, c.map((v) => v * e), r / 2), a, (i * s) / 2), b, (j * t) / 2), n: c.map((v) => v * e), girth: 0, ...about, c: about.c });
       const turned = dot(cross(a, b), c) * e > 0;
@@ -592,7 +592,7 @@ function dog(level) {
   c.tube([[0, 0.52, -0.32, 0.026], [0, 0.56, -0.42, 0.024], [0, 0.63, -0.5, 0.02], [0, 0.7, -0.53, 0.008]].filter((_, i) => level < 2 || i % 2 === 0 || i === 3).map(([x, y, z, r]) => ring([x, y, z], RIGHT, UP, r, r, level === 2 ? 3 : 5, { sure: J.LeftToeBase })), fur);
   // A collar, and the leash up to the hand. Its last joint is where the hand is
   c.tube([[0.285, 0.565], [0.305, 0.578]].map(([z, y]) => ring([0, y, z], RIGHT, unit([0, 0.75, -0.65]), 0.068, 0.076, segs, { sure: J.Neck })), { color: WHITE, part: PART.hat, piece: PIECE.always });
-  c.tube(steps(0, 1, level === 2 ? 1 : 3).map((t) => ring([0, 0.6 - 0.09 * Math.sin(t * Math.PI), 0.3], RIGHT, FRONT, 0.007, 0.007, 3)), { color: WHITE, part: PART.hat, piece: PIECE.bag });
+  c.tube(steps(0, 1, level === 2 ? 1 : 3).map((t) => ring([0, 0.6 - 0.09 * Math.sin(t * Math.PI), 0.3], RIGHT, FRONT, 0.011, 0.011, 3)), { color: WHITE, part: PART.hat, piece: PIECE.bag });
   const n = c.points.length / 1;
   const cuts = level === 2 ? 2 : 4;
   c.points.slice(n - cuts * 3).forEach((q, i) => { const t = Math.floor(i / 3) / (cuts - 1); q.w = [[J.RightToeBase, t], [J.Neck, 1 - t]]; });
