@@ -175,7 +175,10 @@ export function along({ pts, at, len }: Path, s: number, side: number, out: Path
   }
   const l = Math.max(1e-6, at[hi] - at[lo]);
   const f = (d - at[lo]) / l;
-  const [ax, az, bx, bz] = [pts[lo * 2], pts[lo * 2 + 1], pts[hi * 2], pts[hi * 2 + 1]];
+  const ax = pts[lo * 2];
+  const az = pts[lo * 2 + 1];
+  const bx = pts[hi * 2];
+  const bz = pts[hi * 2 + 1];
   out.ux = (bx - ax) / l;
   out.uz = (bz - az) / l;
   out.x = ax + (bx - ax) * f - out.uz * side;

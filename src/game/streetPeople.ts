@@ -573,7 +573,8 @@ export class StreetPeople {
     }
     if (w.act === 'follow' || w.act === 'lead') {
       const l = w.leader!;
-      const [fx, fz] = [Math.sin(l.heading), -Math.cos(l.heading)];
+      const fx = Math.sin(l.heading);
+      const fz = -Math.cos(l.heading);
       // On the side away from the street
       const beside = w.act === 'follow' && l.path?.curb ? -Math.abs(w.beside) * l.path.curb * l.dir : w.beside;
       w.goalX = l.renderX - fz * beside - fx * w.behind;
@@ -816,7 +817,8 @@ export class StreetPeople {
   /** Steps out of the way of the player and of each other. */
   private dodge(w: Walker, dt: number, player: Player, clearSpot: { x: number; z: number; radius: number } | null, others: boolean): void {
     if (w.sits) return;
-    const [dx, dz] = [w.renderX - player.x, w.renderZ - player.z];
+    const dx = w.renderX - player.x;
+    const dz = w.renderZ - player.z;
     if (w.distance < 32 && w.dodging <= 0.4) {
       if (!player.driving) {
         if (w.distance < 1.25 && w.distance > 0.01) this.stepAside(w, dx / w.distance, dz / w.distance, 0.75, 0.7);
@@ -838,11 +840,13 @@ export class StreetPeople {
       w.toX *= 0.94;
       w.toZ *= 0.94;
       if (others && (w.act === 'walk' || w.act === 'follow')) {
-        const [fx, fz] = [Math.sin(w.heading), -Math.cos(w.heading)];
+        const fx = Math.sin(w.heading);
+        const fz = -Math.cos(w.heading);
         // Room for each other, sideways only so that nobody is held up
         if (!this.passPost(w, fx, fz)) for (const o of this.walkers) {
           if (o === w || !o.active || o.leader === w || Math.abs(o.renderX - w.renderX) > 2.6 || Math.abs(o.renderZ - w.renderZ) > 2.6) continue;
-          const [ox, oz] = [o.renderX - w.renderX, o.renderZ - w.renderZ];
+          const ox = o.renderX - w.renderX;
+          const oz = o.renderZ - w.renderZ;
           const ahead = ox * fx + oz * fz;
           const off = oz * fx - ox * fz;
           if (ahead < -0.3 || ahead > 2.6 || Math.abs(off) > 0.62) continue;
@@ -876,7 +880,8 @@ export class StreetPeople {
       const list = this.posts.get(squareOf(w.renderX + fx * d, w.renderZ + fz * d));
       if (!list) continue;
       for (let k = 0; k < list.length; k += 3) {
-        const [ox, oz] = [list[k] - w.renderX, list[k + 1] - w.renderZ];
+        const ox = list[k] - w.renderX;
+        const oz = list[k + 1] - w.renderZ;
         const ahead = ox * fx + oz * fz;
         const off = oz * fx - ox * fz;
         const room = list[k + 2] + 0.34;
@@ -918,8 +923,9 @@ export class StreetPeople {
   }
 
   private move(w: Walker, dt: number): void {
-    const [x, z] = [w.goalX + w.dodgeX, w.goalZ + w.dodgeZ];
-    const [mx, mz] = [x - w.renderX, z - w.renderZ];
+    // Runs for everybody on each frame, so no lists here, nor in dodge() and passPost(): they would be garbage right away
+    const mx = w.goalX + w.dodgeX - w.renderX;
+    const mz = w.goalZ + w.dodgeZ - w.renderZ;
     const d = Math.hypot(mx, mz);
     // Everybody moves on their own feet, however far behind they are
     const most = (w.dodging > 0 ? Math.max(2.8, w.speed * 1.5) : w.act === 'follow' || w.act === 'lead' ? (w.leader!.pace + 0.5) * 1.35 : w.act === 'cross' ? w.until * 1.6 : w.speed * 1.45) * dt;

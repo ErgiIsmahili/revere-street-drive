@@ -1,6 +1,7 @@
 /**
  * How passersby hold themselves and move: a small skeleton, clips of it, and the matrices that bend a body to a pose.
  * Plain numbers without three.js, so that one person costs a few microseconds and the checks can run it.
+ * What runs for every joint does without lists, even short ones: they would be megabytes of garbage a second.
  */
 
 /** Joints that passersby have. The fingers of the models are part of the hand here. */
@@ -88,9 +89,14 @@ export function mix(to: Pose, other: Pose, share: number, first = 0, last = JOIN
 export function bend(pose: Pose, joint: number, x: number, y: number, z: number): void {
   const t = pose.turns;
   const o = joint * 4;
-  const [ax, ay, az] = [x / 2, y / 2, z / 2];
+  const ax = x / 2;
+  const ay = y / 2;
+  const az = z / 2;
   const aw = Math.sqrt(Math.max(0, 1 - ax * ax - ay * ay - az * az));
-  const [bx, by, bz, bw] = [t[o], t[o + 1], t[o + 2], t[o + 3]];
+  const bx = t[o];
+  const by = t[o + 1];
+  const bz = t[o + 2];
+  const bw = t[o + 3];
   t[o] = bw * ax + bx * aw + by * az - bz * ay;
   t[o + 1] = bw * ay - bx * az + by * aw + bz * ax;
   t[o + 2] = bw * az + bx * ay - by * ax + bz * aw;
@@ -121,11 +127,15 @@ export function bendBody(bones: Bones, pose: Pose, stand: Stand, out: Float32Arr
   const { turns, hips } = pose;
   const { scale } = stand;
   // The models look toward +z
-  const [s, c] = [Math.sin(Math.PI - stand.heading) * scale, Math.cos(Math.PI - stand.heading) * scale];
+  const s = Math.sin(Math.PI - stand.heading) * scale;
+  const c = Math.cos(Math.PI - stand.heading) * scale;
   for (let j = 0; j < JOINT_COUNT; j++) {
     const o = j * ROW;
     const q = j * 4;
-    const [x, y, z, w] = [turns[q], turns[q + 1], turns[q + 2], turns[q + 3]];
+    const x = turns[q];
+    const y = turns[q + 1];
+    const z = turns[q + 2];
+    const w = turns[q + 3];
     const r00 = 1 - 2 * (y * y + z * z);
     const r01 = 2 * (x * y - z * w);
     const r02 = 2 * (x * z + y * w);
@@ -144,7 +154,10 @@ export function bendBody(bones: Bones, pose: Pose, stand: Stand, out: Float32Arr
       ty = hips[1] * at[1];
       tz += hips[2] * at[1];
       for (let row = 0; row < 3; row++) {
-        const [a, b, d, e] = row === 0 ? [c, 0, s, stand.x] : row === 1 ? [0, scale, 0, stand.y] : [-s, 0, c, stand.z];
+        const a = row === 0 ? c : row === 1 ? 0 : -s;
+        const b = row === 1 ? scale : 0;
+        const d = row === 0 ? s : row === 1 ? 0 : c;
+        const e = row === 0 ? stand.x : row === 1 ? stand.y : stand.z;
         const k = o + row * 4;
         joints[k] = a * r00 + b * r10 + d * r20;
         joints[k + 1] = a * r01 + b * r11 + d * r21;
@@ -154,7 +167,9 @@ export function bendBody(bones: Bones, pose: Pose, stand: Stand, out: Float32Arr
     } else {
       for (let row = 0; row < 3; row++) {
         const i = p * ROW + row * 4;
-        const [a, b, d] = [joints[i], joints[i + 1], joints[i + 2]];
+        const a = joints[i];
+        const b = joints[i + 1];
+        const d = joints[i + 2];
         const k = o + row * 4;
         joints[k] = a * r00 + b * r10 + d * r20;
         joints[k + 1] = a * r01 + b * r11 + d * r21;
@@ -168,7 +183,9 @@ export function bendBody(bones: Bones, pose: Pose, stand: Stand, out: Float32Arr
     const o = first + i;
     const size = j === HEAD ? stand.head : 1;
     for (let row = 0; row < 12; row += 4) {
-      const [a, b, d] = [joints[i + row] * size, joints[i + row + 1] * size, joints[i + row + 2] * size];
+      const a = joints[i + row] * size;
+      const b = joints[i + row + 1] * size;
+      const d = joints[i + row + 2] * size;
       out[o + row] = a * unbind[i] + b * unbind[i + 4] + d * unbind[i + 8];
       out[o + row + 1] = a * unbind[i + 1] + b * unbind[i + 5] + d * unbind[i + 9];
       out[o + row + 2] = a * unbind[i + 2] + b * unbind[i + 6] + d * unbind[i + 10];

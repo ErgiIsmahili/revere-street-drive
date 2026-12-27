@@ -233,19 +233,25 @@ export class NpcSystem {
     const at = draw!.rowOf(f.row);
     const { numbers } = draw!;
     if (f.waited < 0.9 && (frame + w.row) % every !== 0) {
-      const [x, y, z] = [w.renderX - f.x, w.renderY - f.y, w.renderZ - f.z];
+      const x = w.renderX - f.x;
+      const y = w.renderY - f.y;
+      const z = w.renderZ - f.z;
       if (x === 0 && y === 0 && z === 0) return;
       for (let k = at + 3; k < at + 22 * ROW; k += 12) {
         numbers[k] += x;
         numbers[k + 4] += y;
         numbers[k + 8] += z;
       }
-      [f.x, f.y, f.z] = [w.renderX, w.renderY, w.renderZ];
+      f.x = w.renderX;
+      f.y = w.renderY;
+      f.z = w.renderZ;
       return;
     }
     const passed = Math.min(0.5, f.waited);
     f.waited = 0;
-    [f.x, f.y, f.z] = [w.renderX, w.renderY, w.renderZ];
+    f.x = w.renderX;
+    f.y = w.renderY;
+    f.z = w.renderZ;
     const person = w.person!;
     const look = crowd!.looks[person.look];
     const scale = person.tall / look.top;
