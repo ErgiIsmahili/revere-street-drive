@@ -26,7 +26,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | :--- | :--- | :--- | :--- |
 | Shawmut St (26 homes) | `matched to photos` | Shape, roof, storeys, siding color, entry, stairs, window rows, dormers, fences | `src/data/houseSpecs.json` |
 | Fernwood Ave (34 homes) | `matched to photos` | Same | `src/data/houseSpecs.json` |
-| Mountain Ave from School St to A St (44 homes), School St from Beach St to Mountain Ave (17), Sagamore St by Shawmut St (8), Winthrop Ave from Broadway to past the Immaculate Conception School (37 homes, a shop, the senior center) | `matched to photos` | Same; see "The Way to Hill Park" | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
+| Mountain Ave from School St to A St (45 homes), School St from Beach St to Mountain Ave (17), Sagamore St by Shawmut St (8), Winthrop Ave from Broadway to past the Immaculate Conception School (37 homes, a shop, the senior center) | `matched to photos` | Same; see "The Way to Hill Park" | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
 | All other homes | `believable stand-in` | Built from the footprint, using the mix of house types seen on the photographed streets | `inventSpec()` in `src/game/revereHouses.ts` |
 
 - Photos were viewed on the City of Revere assessor's public site for reference only. None are stored here, and specs hold no house numbers or owner names.
@@ -586,13 +586,13 @@ the federal inventory lists it as at grade. `src/game/railCrossing.ts`.
 ## The Way to Hill Park
 
 What a new player passes first: the GPS leads from Shawmut Street by North Shore Road, the VFW Parkway, Beach Street, School
-Street, Mountain Avenue and A Street to the courts on Fernwood Avenue. 131 homes and 3 larger buildings on these streets and on
+Street, Mountain Avenue and A Street to the courts on Fernwood Avenue. 132 homes and 3 larger buildings on these streets and on
 Winthrop Avenue were matched one at a time to the street photos in the city assessor database (for reference only, none
 copied; the site gives no dates). Beach Street has a section of its own.
 
 | Place | What was wrong | Now |
 | :--- | :--- | :--- |
-| Mountain Avenue and the corner of A Street (44 homes) | Fronts guessed from records; several two-families turned toward the side street | Two-families with a gable over the bay, three-deckers with open porches on two floors, mansards, bungalows and ranches in their real colors, facing Mountain Avenue |
+| Mountain Avenue and the corner of A Street (45 homes) | Fronts guessed from records; several two-families turned toward the side street | Two-families with a gable over the bay, three-deckers with open porches on two floors, mansards, bungalows and ranches in their real colors, facing Mountain Avenue |
 | School Street and the foot of Kimball Avenue (17 homes) | Same | The long gambrel-era house in its garden, the slate-gray one with the corner tower, the dark green mansard, two capes on brick |
 | Fernwood Avenue, the rest (22 homes) | Same | Both sides from Broadway to the courts, among them the brown shingled three-decker and the yellow house with a red hipped roof |
 | Around the ends of Shawmut Street (11 homes on Sagamore Street and North Shore Road) | Same | The brown and orange cottages, the white ranch on the corner, houses on the sidewalk of North Shore Road |

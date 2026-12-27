@@ -441,6 +441,7 @@
 {"at":[-931.1,1507.1],"type":"gable","floors":1,"pitch":0.3,"size":[9.4,16.4],"wall":"#e9e8e5","roof":"#6b6c70","entry":"stoop","door":{"at":-0.74,"style":"storm"},"front":["3@.2"],"lower":"2@.1","rail":"white","base":"#d9d6cf","fence":"chain","yard":"grass","raise":1.45,"facing":["brick","#977263"]},
 {"at":[-916.0,1513.6],"type":"gable","floors":1,"pitch":0.3,"size":[9.4,16],"wall":"#e9e8e5","roof":"#6b6c70","entry":"stoop","door":{"at":-0.76,"style":"half"},"front":["3@.26"],"lower":"2@.26","rail":"white","base":"#efeeeb","fence":"chain","yard":"grass","raise":1.5,"facing":["brick","#9c7264"]},
 {"at":[-902.2,1520.6],"type":"gable","floors":1,"pitch":0.3,"wall":"#e4e3e1","roof":"#6b6c70","entry":"stoop","door":{"at":-0.78,"style":"half"},"front":["3@.28"],"lower":"2@.3","rail":"white","base":"#efeeeb","fence":"none","yard":"grass","raise":1.55,"facing":["brick","#936b5d"]},
-{"at":[269.9,418.4],"type":"gable","floors":2,"pitch":0.42,"face":-1.98,"size":[8.4,17],"wall":"#5f626f","roof":"#5a5c61","entry":"sunporch","door":{"at":0.1,"style":"storm"},"front":["","1@-.25 1@.55"],"rail":"white","base":"concrete","fence":"none","yard":"paved","raise":0.75}
+{"at":[269.9,418.4],"type":"gable","floors":2,"pitch":0.42,"face":-1.98,"size":[8.4,17],"wall":"#5f626f","roof":"#5a5c61","entry":"sunporch","door":{"at":0.1,"style":"storm"},"front":["","1@-.25 1@.55"],"rail":"white","base":"concrete","fence":"none","yard":"paved","raise":0.75},
+{"at":[-1540.0,796.9],"type":"gable","floors":2,"pitch":0.8,"wall":"#f0e6bb","roof":"#5f6165","attic":"2","bay":[-0.44,2],"decks":[0.02,1,1],"deckOpen":true,"door":{"at":0.32,"style":"oval"},"front":["s@.76",""],"rail":"white","base":"#6f737c","fence":"hedge","yard":"grass","raise":0.9}
 ]
 }
