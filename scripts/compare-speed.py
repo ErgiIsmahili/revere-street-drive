@@ -134,6 +134,25 @@ METER = r"""(() => {
       };
       requestAnimationFrame(() => { renderer.renderBufferDirect = count; requestAnimationFrame(() => { renderer.renderBufferDirect = draw; done([found, flips]); }); });
     });
+    // Which materials three.js works out the shader of again, over ten frames: it asks each for its key then
+    m.asked = () => new Promise((done) => {
+      const found = {}, back = [];
+      const { scene } = __revereBench.game(), all = new Set();
+      scene.traverse((o) => { for (const x of [o.material, o.customDepthMaterial].flat()) if (x) all.add(x); });
+      const listen = (on, name) => {
+        const own = Object.hasOwn(on, 'customProgramCacheKey'), was = on.customProgramCacheKey;
+        on.customProgramCacheKey = function () { const k = name ?? `${this.type} ${this.name}`; (found[k] ??= [0])[0] += 0.1; return was.call(this); };
+        back.push(() => (own ? (on.customProgramCacheKey = was) : delete on.customProgramCacheKey));
+      };
+      let base = [...all][0];
+      while (!Object.hasOwn(base, 'customProgramCacheKey') || all.has(base)) base = Object.getPrototypeOf(base);
+      listen(base);
+      for (const x of all) listen(x, `${x.type} ${x.name} ${x.color?.getHexString() ?? ''} ${x.map ? 'picture' : ''} ${x.transparent ? 'clear' : ''} ${String(x.customProgramCacheKey()).replace(/\s+/g, ' ').replace(/^onBeforeCompile.*\{\s*\}$/, '').slice(0, 30)}`);
+      for (const k in found) delete found[k];
+      let left = 11;
+      const go = () => { if (--left === 10) for (const k in found) delete found[k]; if (left > 0) requestAnimationFrame(go); else { for (const undo of back.reverse()) undo(); done(found); } };
+      requestAnimationFrame(go);
+    });
     // The measured drive goes down the middle of the street without running into anybody
     const move = traffic.update;
     traffic.update = function (...a) { const r = move.apply(this, a); r.hit = false; return r; };
@@ -431,6 +450,7 @@ def profile(args: argparse.Namespace) -> None:
     hitches: dict[str, tuple[int, int, dict[str, float], list[str]]] = {}
     drawn: dict[str, dict[str, list[dict[str, list[float]]]]] = defaultdict(dict)
     shaders: dict[str, dict[str, int]] = {}
+    weight: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
     with sync_playwright() as p:
         for name, folder in (("old", args.old), ("new", args.new)):
             browser = launch(p, "--enable-precise-memory-info", "--js-flags=--expose-gc")
@@ -471,8 +491,12 @@ def profile(args: argparse.Namespace) -> None:
             for spot in ("shirley", "broadway-mid", "broadway-hall"):
                 look(page, spot)
                 page.wait_for_timeout(2500)
-                drawn[spot][name] = page.evaluate("() => __meter.inFrame()")
+                drawn[spot][name] = page.evaluate("async () => [...(await __meter.inFrame()), await __meter.asked()]")
             record("driving", drive, 250, ", per frame")
+            for spot in ("shirley", "boulevard"):
+                look(page, spot)
+                page.wait_for_timeout(2500)
+                weight[spot][name] = page.evaluate(WEIGH, 3)
             shaders[name] = programs(page.evaluate("() => __revereBench.game().renderer.info.programs.map((p) => p.cacheKey)"))
             for what, how in (("time", "night"), ("weather", "rain"), ("weather", "clear")):
                 record(f"change to {how}", lambda what=what, how=how: void(page.evaluate(CHANGE, [what, how])), 500)
@@ -490,8 +514,12 @@ def profile(args: argparse.Namespace) -> None:
             told["memory made while driving, kB per frame"][name] = (dict(made), {}, n)
             browser.close()
     for spot, both in drawn.items():
-        for part, i, what in ((0, 0, "draw calls"), (0, 1, "triangles"), (1, 0, "shaders looked for again")):
+        for part, i, what in ((0, 0, "draw calls"), (0, 1, "triangles"), (1, 0, "shaders looked for again"), (2, 0, "materials asked for their shader again, per frame")):
             side_by_side(f"{args.device} {args.quality}, {what} at {spot}", *({k: v[i] for k, v in both[name][part].items()} for name in ("old", "new")), 40 if part == 0 else 24, 0 if i == 0 else 2000)
+    for spot, both in weight.items():
+        print(f"\n== {args.device} {args.quality}, one picture at {spot} in software, and what each kind of thing in it takes (ms)")
+        for k in both["new"]:
+            print(f"   {k:40} {both['old'][k]:9.0f} {both['new'][k]:9.0f} {both['new'][k] - both['old'][k]:+9.0f}")
     side_by_side(f"{args.device} {args.quality}, shaders by kind", shaders["old"], shaders["new"], 70)
     for name, (slow, of, more, worst) in hitches.items():
         print(f"\n== {args.device} {args.quality}, {name}: {slow} of {of} frames on the drives took over {args.slow:.0f} ms. What they do more of than the others, ms each:")
@@ -511,6 +539,49 @@ def profile(args: argparse.Namespace) -> None:
             for k in names[: args.top]:
                 a, b = old[part].get(k, 0), new[part].get(k, 0)
                 print(f"   {k[:52]:52} {a:9.3f} {b:9.3f} {b - a:+9.3f}")
+
+
+# How long one picture takes in software, and how much of that each kind of thing is: it is drawn without them, one after the other
+WEIGH = """async (rounds) => {
+  const { scene, renderer, world, npcs } = __revereBench.game(), gl = renderer.getContext(), dot = new Uint8Array(4);
+  const kinds = {
+    people: (o) => under(o, npcs.group),
+    trees: (o, code) => code.includes('mapped-trees'),
+    street: (o, code) => code.includes('pbr-road'),
+    sidewalk: (o, code) => code.includes('sidewalk'),
+    'lots and driveways': (o, code) => code.includes('revere-lots'),
+    ground: (o, code) => code.includes('uGrassTex'),
+    buildings: (o) => under(o, world.buildingsGroup),
+    'far away': (o, code) => code.includes('hazy'),
+    'instances (cars, poles, plants...)': (o, code) => o.isInstancedMesh && !code.includes('mapped-trees'),
+    'the rest': () => true,
+  };
+  const under = (o, group) => { for (; o; o = o.parent) if (o === group) return true; return false; };
+  const sorted = Object.fromEntries(Object.keys(kinds).map((k) => [k, []]));
+  scene.traverseVisible((o) => {
+    if (!o.isMesh && !o.isPoints && !o.isLine) return;
+    const code = [o.material].flat().map((m) => String(m.customProgramCacheKey())).join(' ');
+    sorted[Object.keys(kinds).find((k) => kinds[k](o, code))].push(o);
+  });
+  const next = () => new Promise((r) => requestAnimationFrame(() => { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); r(performance.now()); }));
+  const time = async () => { await next(); const from = await next(); return (await next()) - from; };
+  __meter.draws = true;
+  await time();
+  const [all, without] = [[], Object.fromEntries(Object.keys(kinds).map((k) => [k, []]))];
+  for (let i = 0; i < rounds; i++) {
+    all.push(await time());
+    for (const [k, list] of Object.entries(sorted)) {
+      const was = list.map((o) => o.layers.mask);
+      for (const o of list) o.layers.mask = 0;
+      without[k].push(await time());
+      list.forEach((o, i) => (o.layers.mask = was[i]));
+    }
+  }
+  __meter.draws = false;
+  const mid = (l) => l.sort((a, b) => a - b)[l.length >> 1];
+  const whole = mid(all);
+  return { 'the whole picture': whole, ...Object.fromEntries(Object.entries(without).map(([k, l]) => [k, whole - mid(l)])) };
+}"""
 
 
 def programs(keys: list[str]) -> dict[str, int]:
