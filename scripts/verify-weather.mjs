@@ -157,7 +157,7 @@ const get = async (origin) => {
 answers = { latest: seen(0.2, { ...snowing }), before: all(...hours(8, 0, snowing)) };
 const first = await get();
 same([first.status, first.weather.kind, first.weather.lying, first.keep], [200, 'snow', 1, 'public, max-age=900'], 'the first answer');
-same(Object.keys(first.weather), ['kind', 'amount', 'clouds', 'lying', 'wind', 'temperature'], 'what is passed on');
+same(Object.keys(first.weather), ['kind', 'amount', 'clouds', 'lying', 'wind', 'temperature', 'at'], 'what is passed on');
 same(asked.length, 2, 'questions for the first answer');
 for (let i = 0; i < 50; i++) await get();
 clock += 890e3;
