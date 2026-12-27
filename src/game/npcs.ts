@@ -27,7 +27,7 @@ export interface Surroundings {
 /** How many are drawn with their real faces, and up to which distance from the camera (m), by how far the graphics settings let one see. */
 const closeUps = (scale: number): { most: number; reach: number } => (scale < 0.7 ? { most: 0, reach: 0 } : scale < 1 ? { most: 6, reach: 24 } : scale < 1.2 ? { most: 9, reach: 30 } : { most: 14, reach: 36 });
 /** From here on they have few triangles, and no shadow but a dark spot (m, at the usual view distance). */
-const FAR = 42;
+const FAR = 38;
 /** Seconds that a change of what the arms do takes. */
 const CHANGE = 0.35;
 /** The hands of the dog's leash, see crowd.mjs: where its last joint was drawn. */
@@ -346,5 +346,5 @@ async function fetchFile(name: string): Promise<ArrayBuffer> {
 
 /** How many can be out at once. */
 export function mostPeople(touch: boolean): number {
-  return isLightMode() ? 14 : isPhoneMode() ? 30 : touch ? 58 : 170;
+  return isLightMode() ? 14 : isPhoneMode() ? 30 : touch ? 58 : 220;
 }

@@ -23,6 +23,12 @@ from playwright.sync_api import sync_playwright
 from play_common import ROOT, SAME_RANDOM, SHOTS, frames, launch, serve, wait_ready, watch_errors
 
 
+# The closest bench, bus stop, platform... when it is somebody there who is looked for
+WHERE = """(p) => {
+  const from = (o) => Math.hypot(o.x - p.x, o.z - p.z);
+  const place = __revereBench.game().npcs.street.stays.filter((s) => s.what === p.who.split(':')[0]).sort((a, b) => from(a) - from(b))[0];
+  return place ? { x: place.x, z: place.z } : {};
+}"""
 # Moves the camera up to somebody, where the spot looks from
 UP_CLOSE = """(p) => {
   const [what, far, front] = p.who.split(':');
@@ -81,11 +87,14 @@ def main() -> None:
             pose = {"x": float(x), "y": y, "z": float(z), "yaw": float(yaw), "pitch": pitch, "fov": fov}
             page.evaluate("p => __revereBench.setCameraPose(p)", pose)
             # Whoever is on foot gathers around the camera
-            page.evaluate("p => __revereBench.game().npcs.initAround(p.x, p.z)", pose)
-            frames(page, 6)
             person = next((r for r in rest if r.startswith("person")), None)
             if person:
                 pose["who"] = person.partition("=")[2]
+                pose.update(page.evaluate(WHERE, pose))
+                page.evaluate("p => __revereBench.setCameraPose(p)", pose)
+            page.evaluate("p => __revereBench.game().npcs.initAround(p.x, p.z)", pose)
+            frames(page, 6)
+            if person:
                 page.wait_for_timeout(6_000)
                 page.evaluate(UP_CLOSE, pose)
                 page.wait_for_timeout(5_000)

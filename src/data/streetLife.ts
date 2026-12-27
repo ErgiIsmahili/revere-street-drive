@@ -9,12 +9,12 @@ import { SCHOOL_SITES } from './schoolSites';
 
 /** People on 100 meters of one sidewalk at noon in fair weather. */
 const STREETS: Record<string, number> = {
-  Broadway: 6,
-  'Shirley Avenue': 7.5,
-  'Beach Street': 3,
-  'Revere Beach Boulevard': 6.5,
-  'Revere Street': 2.4,
-  'Ocean Avenue': 1.8,
+  Broadway: 8.5,
+  'Shirley Avenue': 11,
+  'Beach Street': 4,
+  'Revere Beach Boulevard': 10,
+  'Revere Street': 3,
+  'Ocean Avenue': 2.2,
   'Winthrop Avenue': 1.3,
   'Squire Road': 0.7,
   'Bennington Street': 0.8,
@@ -35,7 +35,7 @@ type When = 'day' | 'late' | 'commute' | 'school';
 interface Hub {
   x: number;
   z: number;
-  /** Meters around it in which there are more people, and how many more on 100 meters of sidewalk right there. */
+  /** Meters around it in which there are more people, and how many more on 100 meters of a main street's sidewalk right there. */
   reach: number;
   more: number;
   when: When;
@@ -45,9 +45,9 @@ interface Hub {
 const middle = (outline: number[][]): [number, number] => [0, 1].map((k) => outline.reduce((sum, p) => sum + p[k], 0) / outline.length) as [number, number];
 
 const HUBS: Hub[] = [
-  { x: -1490, z: 1300, reach: 170, more: 3.5, when: 'day' }, // Broadway by City Hall
-  { x: -1130, z: 480, reach: 160, more: 1.4, when: 'day' }, // Broadway by Revere Street
-  { x: -60, z: 1275, reach: 220, more: 1.8, when: 'late' }, // Shirley Avenue
+  { x: -1490, z: 1300, reach: 170, more: 5, when: 'day' }, // Broadway by City Hall
+  { x: -1130, z: 480, reach: 160, more: 2.5, when: 'day' }, // Broadway by Revere Street
+  { x: -60, z: 1275, reach: 220, more: 3, when: 'late' }, // Shirley Avenue
   { x: 926, z: -445, reach: 90, more: 5, when: 'late' }, // Kelly's
   { x: 860, z: -326, reach: 60, more: 1.5, when: 'late' }, // Bianchi's
   { x: 468, z: 690, reach: 120, more: 2.4, when: 'late' }, // the clock and the bridge to Wonderland
@@ -108,10 +108,12 @@ export interface Moment {
 export function howBusy(base: number, name: string | undefined, x: number, z: number, { hour, season, rain }: Moment): number {
   const cold = COLD[season];
   const sea = BY_THE_SEA.has(name ?? '');
+  // A side street next to them is still a side street
+  const main = 0.25 + 0.75 * Math.min(1, base / 4);
   let sum = base * atHour(HOURS[sea ? 'late' : 'day'], hour) * (sea ? cold.beach : cold.street);
   for (const h of HUBS) {
     const d2 = ((x - h.x) ** 2 + (z - h.z) ** 2) / (h.reach * h.reach);
-    if (d2 < 4) sum += h.more * Math.exp(-d2 * 1.5) * atHour(HOURS[h.when], hour) * (h.when === 'late' && sea ? Math.max(0.3, cold.beach) : cold.street);
+    if (d2 < 4) sum += h.more * (h.when === 'day' || h.when === 'late' ? main : 1) * Math.exp(-d2 * 1.5) * atHour(HOURS[h.when], hour) * (h.when === 'late' && sea ? Math.max(0.3, cold.beach) : cold.street);
   }
   return sum * (rain ? 0.45 : 1);
 }
@@ -126,8 +128,8 @@ export const joggersOut = ({ hour, rain }: Moment): boolean => hour > 5.6 && hou
 /** From 0 to 1: how many of those who usually wait, sit or stand somewhere are there. */
 export function howMany(what: 'bus' | 'train' | 'bench' | 'kellys' | 'play' | 'talk', { hour, season, rain }: Moment): number {
   const warm = COLD[season];
-  if (what === 'bus') return Math.min(1, atHour(HOURS.commute, hour) * 0.7);
-  if (what === 'train') return Math.min(1, atHour(HOURS.commute, hour) * 0.75);
+  if (what === 'bus') return Math.min(1, atHour(HOURS.commute, hour) * 0.9);
+  if (what === 'train') return Math.min(1, atHour(HOURS.commute, hour) * 0.85);
   if (what === 'bench') return rain ? 0 : atHour(HOURS.late, hour) * (season === 'winter' ? 0.12 : season === 'summer' ? 0.65 : 0.35);
   if (what === 'kellys') return atHour([[4, 0], [10, 0], [11.5, 0.7], [13, 1], [15, 0.55], [18, 1], [20.5, 0.8], [23, 0.35], [24, 0.1]], hour) * (season === 'winter' ? 0.3 : season === 'summer' ? 1 : 0.6) * (rain ? 0.5 : 1);
   if (what === 'play') return rain ? 0 : atHour([[7, 0], [9, 0.3], [11, 0.7], [15, 1], [18, 0.8], [19.5, 0.2], [20.5, 0]], hour) * (season === 'winter' ? 0.2 : warm.street);

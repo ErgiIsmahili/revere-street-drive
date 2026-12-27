@@ -67,14 +67,14 @@ const PLACES = { broadway: [-1500, 1335], shirley: [-139, 1283], boulevard: [652
   const count = (place, hour, season, rain = false) => {
     let sum = 0;
     for (let seed = 1; seed <= 3; seed++) {
-      const street = new G.StreetPeople(ground, crowd.looks, 170, randomFrom(seed));
+      const street = new G.StreetPeople(ground, crowd.looks, 220, randomFrom(seed));
       street.settle(...PLACES[place], { hour, season, rain });
       sum += street.walkers.filter((w) => w.active && !w.thing).length;
     }
     return Math.round(sum / 3);
   };
   const at = Object.fromEntries(Object.keys(PLACES).map((p) => [p, [count(p, 13, 'summer'), count(p, 18, 'winter'), count(p, 23, 'summer'), count(p, 3, 'winter')]]));
-  console.log('people within 150 m: a summer noon, a winter evening, a summer night at 11, a winter night at 3');
+  console.log('people within 135 m: a summer noon, a winter evening, a summer night at 11, a winter night at 3');
   for (const [p, n] of Object.entries(at)) console.log(`  ${p.padEnd(14)}${n.map((v) => String(v).padStart(5)).join('')}`);
   check('people on Broadway at noon against a side street', `${at.broadway[0]} to ${at.shawmut[0]}`, at.broadway[0] > at.shawmut[0] * 1.8, 'about twice as many or more');
   check('people out at 3 in the morning, at most', Math.max(...Object.values(at).map((n) => n[3])), Object.values(at).every((n) => n[3] <= 6), 'up to 6');
@@ -93,7 +93,7 @@ const PLACES = { broadway: [-1500, 1335], shirley: [-139, 1283], boulevard: [652
   let steps = 0;
   for (const [name, [x, z]] of Object.entries(PLACES)) {
     for (const [hour, season, seed] of [[13, 'summer', 1], [17.5, 'winter', 2]]) {
-      const street = new G.StreetPeople(ground, crowd.looks, 170, randomFrom(seed * 77));
+      const street = new G.StreetPeople(ground, crowd.looks, 220, randomFrom(seed * 77));
       const flow = new G.TrafficFlow(plan, 80);
       const now = { hour, season, rain: false };
       const player = standing(x, z);
@@ -162,7 +162,7 @@ const PLACES = { broadway: [-1500, 1335], shirley: [-139, 1283], boulevard: [652
   let driven = 0;
   for (const [name, near, speed] of [['Broadway', [-1480, 1250], 13], ['Shirley Avenue', [-60, 1275], 9], ['Beach Street', [-900, 1290], 12], ['Revere Beach Boulevard', [640, 160], 13]]) for (let seed = 1; seed <= 3; seed++) {
     const road = G.REVERE_CITY.roads.filter((r) => r.n === name).sort((a, b) => Math.min(...a.p.map(([x, z]) => Math.hypot(x - near[0], z - near[1]))) - Math.min(...b.p.map(([x, z]) => Math.hypot(x - near[0], z - near[1]))))[0];
-    const street = new G.StreetPeople(ground, crowd.looks, 170, randomFrom(seed * 31));
+    const street = new G.StreetPeople(ground, crowd.looks, 220, randomFrom(seed * 31));
     const now = { hour: 13, season: 'summer', rain: false };
     const player = { ...standing(...road.p[0]), driving: true, speed };
     let clock = seed * 700;
@@ -226,7 +226,7 @@ const PLACES = { broadway: [-1500, 1335], shirley: [-139, 1283], boulevard: [652
   const wrong = [];
   let runners = 0;
   for (const [season, hour] of [['winter', 3], ['winter', 13], ['summer', 13], ['summer', 2], ['fall', 9]]) for (let seed = 1; seed < 4; seed++) {
-    const street = new G.StreetPeople(ground, crowd.looks, 170, randomFrom(seed * 9));
+    const street = new G.StreetPeople(ground, crowd.looks, 220, randomFrom(seed * 9));
     for (const p of Object.values(PLACES)) {
       street.settle(...p, { hour, season, rain: false });
       const out = street.walkers.filter((w) => w.active && !w.thing);

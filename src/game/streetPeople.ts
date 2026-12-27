@@ -126,9 +126,9 @@ export class Walker {
 /** Where nobody ever is. */
 const AWAY = 1e6;
 /** People are around the player up to here (m), where there are many of them and where there are few, as on a phone. */
-const REACH = { many: 150, few: 90 };
+const REACH = { many: 135, few: 90 };
 /** They come and go this far from there (m). */
-const EDGE = { from: -46, to: 16, gone: 35 };
+const EDGE = { from: -30, to: 18, gone: 38 };
 /** Not much more than this many in one crossing at a time. */
 const CHECKS = 2;
 const CURB = 0.7;
@@ -212,11 +212,14 @@ export class StreetPeople {
       const at = (right: number, front: number): [number, number] => [x - fz * right + fx * front, z + fx * right + fz * front];
       add(...at(-0.6, -0.05), heading, 'bus', true);
       add(...at(1.1, 0.9), heading + 0.3, 'bus');
-      add(...at(-1.4, 1), heading - 0.5, 'bus');
+      add(...at(-1.5, 1.05), heading - 0.5, 'bus');
+      add(...at(0.4, -0.05), heading, 'bus', true);
+      add(...at(2.3, 0.35), heading + 0.8, 'bus');
+      add(...at(-2.5, 0.2), heading - 0.2, 'bus');
     }
     for (const st of ground.stations) {
       // On both platforms, a step back from the edge and looking at the tracks
-      for (const side of [1, -1]) for (let k = 0; k < 9; k++) {
+      for (const side of [1, -1]) for (let k = 0; k < 14; k++) {
         const s = (((k * 0.618 + (side > 0 ? 0.2 : 0.55)) % 1) - 0.5) * (st.platformLen - 14);
         const off = side * (5.2 + ((k * 0.37) % 1) * 1.1);
         const [x, z] = [st.x + st.tx * s + st.tz * off, st.z + st.tz * s - st.tx * off];
@@ -241,7 +244,7 @@ export class StreetPeople {
         else if (stay.turn > howMany(stay.what, now) + 0.08 && !stay.who.seen && d > 40) this.leave(stay.who);
         continue;
       }
-      if (d > this.reach || stay.turn > howMany(stay.what, now) || (!arrived && d < this.reach - 55)) continue;
+      if (d > this.reach || stay.turn > howMany(stay.what, now) || (!arrived && d < this.reach + EDGE.from)) continue;
       if (!stay.sits && stay.what !== 'train' && this.ground.touches(stay.x, stay.z, 0.2)) {
         stay.turn = 2; // something stands there
         continue;
@@ -356,7 +359,7 @@ export class StreetPeople {
     const { x, z } = spot;
     if (atMapEnd(x, z, 2) || this.ground.touches(x, z, 0.3) || (path.kind === 'walk' && this.ground.toStreet(x, z, path.road) < 0.4)) return false;
     for (const o of this.walkers) if (o.active && Math.hypot(o.renderX - x, o.renderZ - z) < 2.4) return false;
-    const busy = path.kind === 'sand' ? 2 : howBusy(path.busy, path.name, x, z, moment);
+    const busy = path.kind === 'sand' ? 2 : this.busyOn(path, x, z);
 
     // Some just stand there and talk, where there is room for it and other people about
     if (path.kind !== 'sand' && busy > 2 && path.room > 0.55 && dice() < 0.24 * howMany('talk', moment)) return this.gather(path, s, x, z);
@@ -437,6 +440,12 @@ export class StreetPeople {
 
   // ---------------------------------------------------------------- how many
 
+  private busyOn(path: Path, x: number, z: number): number {
+    // Of the two sidewalks of the boulevard it is the wide one by the sea that people go for
+    const share = path.name === 'Revere Beach Boulevard' ? (path.room > 1.9 ? 1.4 : 0.6) : 1;
+    return howBusy(path.busy * share, path.name, x, z, this.moment);
+  }
+
   /** Weighs up all paths around the player, by how many people there would be on them. */
   private survey(x: number, z: number, least: number, most: number): number {
     const { picks, moment, spot } = this;
@@ -453,7 +462,7 @@ export class StreetPeople {
         along(path, s, 0, spot);
         const d = Math.hypot(spot.x - x, spot.z - z);
         if (d > most) continue;
-        const weight = (path.kind === 'sand' ? howBusyBeach(moment) / 3 : howBusy(path.busy, path.name, spot.x, spot.z, moment)) * (long / parts / 100);
+        const weight = (path.kind === 'sand' ? howBusyBeach(moment) / 3 : this.busyOn(path, spot.x, spot.z)) * (long / parts / 100);
         sum += weight;
         if (d >= least) picks.push({ path, s: s + ((this.dice() - 0.5) * long) / parts, weight });
       }
@@ -705,14 +714,26 @@ export class StreetPeople {
     const c = this.crosswalks.from(w.renderX, w.renderZ, 2.4 + path.room);
     if (c && w.last !== c && !(w.last && w.last.ax === c.bx && w.last.az === c.bz)) {
       w.last = c;
-      const beside = ground.toStreet(c.ax, c.az, path.road) > 0.6;
-      if (beside && dice() < 0.3) return this.waitAt(w, c, null);
+      const long = Math.hypot(c.bx - c.ax, c.bz - c.az);
+      // It has to begin and end on a sidewalk, and not on yet another street
+      const lands = (x: number, z: number, by: number): boolean => ground.toStreet(x + ((c.bx - c.ax) / long) * by, z + ((c.bz - c.az) / long) * by, -1) > 0.35;
+      if (dice() < 0.3 && lands(c.ax, c.az, -CURB) && lands(c.bx, c.bz, CURB)) return this.waitAt(w, c, null);
     }
     along(path, w.s + w.dir * 1.5, 0, spot);
     const [x, z] = [spot.x, spot.z];
     if (ground.toStreet(x, z, path.road) > 0.3) return;
     along(path, w.s, 0, spot);
-    if (ground.toStreet(spot.x, spot.z, path.road) < 0.25) return; // it runs along the edge of another street
+    if (ground.toStreet(spot.x, spot.z, path.road) < 0.12) {
+      // Too far already: back to where the walk is a walk
+      this.turnBack(w);
+      for (let d = 0.4; d < 8; d += 0.4) {
+        along(path, w.s + d * w.dir, 0, spot);
+        if (ground.toStreet(spot.x, spot.z, path.road) < 0.4) continue;
+        w.s += d * w.dir;
+        break;
+      }
+      return;
+    }
     // How far it is to the other side
     let over = 0;
     for (let d = 2.2; d < 24; d += 0.6) {
@@ -812,7 +833,7 @@ export class StreetPeople {
           if (ahead < -0.3 || ahead > 2.6 || Math.abs(off) > 0.62) continue;
           const side = off > 0 ? -1 : 1;
           const by = 0.68 - Math.abs(off);
-          this.stepAside(w, -fz * side, fx * side, by, 0.8);
+          this.stepAround(w, -fz * side, fx * side, by, 1.36 - by);
           break;
         }
       }
@@ -848,11 +869,18 @@ export class StreetPeople {
         // On the side away from the street, unless they are nearly past it on the other
         const inner = -(w.path?.curb ?? 0) * w.dir;
         const side = Math.abs(off) > 0.25 || inner === 0 ? (off > 0 ? -1 : 1) : inner;
-        this.stepAside(w, -fz * side, fx * side, room + off * side, 0.7);
+        this.stepAround(w, -fz * side, fx * side, room + off * side, room - off * side);
         return true;
       }
     }
     return false;
+  }
+
+  /** Around something, on this side by so much or on the other by `other`, but never onto the street for it. */
+  private stepAround(w: Walker, x: number, z: number, by: number, other: number): void {
+    const isWalk = (d: number): boolean => this.ground.toStreet(w.renderX + x * d, w.renderZ + z * d, -1) > 0.12;
+    if (isWalk(by)) this.stepAside(w, x, z, by, 0.8);
+    else if (isWalk(-other)) this.stepAside(w, x, z, -other, 0.8);
   }
 
   private stepAside(w: Walker, x: number, z: number, by: number, seconds: number): void {

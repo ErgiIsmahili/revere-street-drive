@@ -185,7 +185,8 @@ function sort(who) {
     } else {
       q.piece = LIMB.arm.includes(lead) && Math.abs(q.p[0]) > joint[J.LeftArm][0] + 0.005 ? PIECE.arms : PIECE.torso;
       const cloth = q.piece === PIECE.torso ? (u > tx - 0.004 && v > ty) || far(q.c) > 0.3 : who.mask ? who.mask(u, v)[1] > 0.3 : far(q.c) > 0.42;
-      if (cloth) q.part = PART.shirt;
+      // Belts and everything else that is not skin goes with it
+      if (cloth || (q.piece === PIECE.torso && q.p[1] < joint[J.Neck][1] - 0.14)) q.part = PART.shirt;
     }
     // Where a rounder body is rounder
     q.girth = q.piece === PIECE.torso ? (q.p[1] < joint[J.Spine2][1] ? (q.n[2] > 0.2 ? 1 : 0.7) : 0.45) : q.piece === PIECE.legs || q.piece === PIECE.thighs ? lerp(0.12, 0.6, smooth(0.5, 0.95, q.p[1])) : q.piece === PIECE.arms ? 0.32 : LIMB.head.includes(lead) && q.part === PART.keep && q.p[1] < who.brow ? 0.14 : 0;
