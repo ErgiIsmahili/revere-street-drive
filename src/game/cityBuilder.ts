@@ -3020,7 +3020,7 @@ async function buildRoadsAndSidewalks(
       normalMap,
       normalScale: new THREE.Vector2(isMajor ? 0.65 : 0.60, isMajor ? 0.65 : 0.60),
       roughness: isMajor ? 0.90 : 0.92,
-      metalness: isMajor ? 0.08 : 0.06,
+      metalness: 0.02,
       envMapIntensity: isMajor ? 1.0 : 0.9,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -3091,10 +3091,10 @@ async function buildRoadsAndSidewalks(
           '#include <roughnessmap_fragment>',
           `// The scan at its real size, not stretched over the width of the street, and only the part of it without cracks
           vec2 rvStone = vec2(0.19 + 0.30 * abs(fract(rvW.x / 1.8) * 2.0 - 1.0), rvW.y / 3.0);
-          float roughnessFactor = roughness * texture2D(roughnessMap, rvStone).g;
+          float roughnessFactor = roughness * (0.72 + 0.34 * texture2D(roughnessMap, rvStone).g);
           #ifdef USE_MAP
             float rvTrack = 1.0 - smoothstep(0.04, 0.17, abs(fract(vMapUv.x * 2.0) - 0.5));
-            roughnessFactor *= mix(1.0, 0.80, rvTrack);
+            roughnessFactor *= mix(1.0, 0.93, rvTrack);
           #endif
           roughnessFactor = mix(roughnessFactor, 0.38, clamp(uRoadWetness * 0.55, 0.0, 0.55));
           roughnessFactor = mix(roughnessFactor, 0.045, rvPuddle);`
@@ -3103,6 +3103,14 @@ async function buildRoadsAndSidewalks(
           '#include <metalnessmap_fragment>',
           `#include <metalnessmap_fragment>
           metalnessFactor = mix(metalnessFactor, 0.44, rvPuddle);`
+        )
+        .replace(
+          '#include <lights_physical_fragment>',
+          `#include <lights_physical_fragment>
+          // Dry asphalt is all pits and hardly shines, even toward the sun
+          float rvShine = mix(0.3, 1.0, smoothstep(0.1, 0.6, uRoadWetness));
+          material.specularColor *= rvShine;
+          material.specularF90 *= rvShine;`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -3125,7 +3133,7 @@ async function buildRoadsAndSidewalks(
           }`
         );
     };
-    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v6';
+    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v7';
     buildChunkedBufferMeshes(buf, roadMat, roadsMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 380,
       fixWinding: true,

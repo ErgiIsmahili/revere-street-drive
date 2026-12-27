@@ -488,7 +488,9 @@ function groundMaterial(key: string, pars: string, look: string, wet: { value: n
     if (key === 'lot') {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, 0.46, clamp(uLotWet * 0.5, 0.0, 0.5)), 0.05, lotPuddle);')
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.4, lotPuddle);');
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.4, lotPuddle);')
+        // Dry asphalt hardly shines
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nfloat lotShine = mix(0.3, 1.0, smoothstep(0.1, 0.6, uLotWet));\nmaterial.specularColor *= lotShine;\nmaterial.specularF90 *= lotShine;');
     }
   };
   mat.customProgramCacheKey = () => `revere-lots-${key}`;

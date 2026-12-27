@@ -87,7 +87,7 @@ const WALL = /* glsl */ `
   c *= 0.84 + 0.25 * broad + 0.12 * fine;
   // Rain washes the dirt down in streaks
   float run = wearNoise(vec2(s * 1.1, y * 0.42) + 5.0) * 0.45 + wearNoise(vec2(s * 6.1, y * 0.17) + 9.0) * 0.30 + wearNoise(vec2(s * 17.0, y * 0.30) + 13.0) * 0.25;
-  c *= 1.0 - (0.15 + 0.17 * age) * smoothstep(0.50, 0.70, run);
+  c *= 1.0 - (0.13 + 0.16 * age) * smoothstep(0.50, 0.70, run);
   // A green-gray film where it stays damp
   float film = north * (0.35 + 0.65 * age) * smoothstep(0.42, 0.78, broad * 0.5 + fine * 0.3 + 0.26 * (1.0 - smoothstep(0.0, 4.5, h)));
   c = mix(c, c * vec3(0.72, 0.79, 0.65), 0.9 * film);
@@ -114,7 +114,7 @@ const LOOKS: Record<Surface, string> = {
     c = mix(c, vec3(0.50, 0.47, 0.43), 0.16 * smoothstep(0.55, 0.85, wearNoise(vec2(s * 1.1, y * 1.5) + 50.0)) * (1.0 - smoothstep(0.7, 2.4, h)));`,
   facade: WALL,
   shop: `${WALL}
-    c = mix(diffuseColor.rgb, c, 0.65);`,
+    c = mix(diffuseColor.rgb, c, 0.6);`,
   roof: /* glsl */ `
     float broad = wearNoise(vec2(s * 0.31, y * 0.4) + 3.0);
     c *= 0.90 + 0.20 * broad;
