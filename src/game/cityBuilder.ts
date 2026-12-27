@@ -3091,6 +3091,9 @@ async function buildRoadsAndSidewalks(
           // Rainwater puddles & wet tarmac darkening
           float rvPudN = rvRoadNoise(rvW * 0.068) * 0.65 + rvRoadNoise(rvW * 0.21) * 0.35;
           float rvPuddle = smoothstep(0.50, 0.74, rvPudN) * uRoadWetness;
+          #ifndef USE_ENVMAP
+            rvPuddle *= 0.25; // with no sky to mirror it would be a black hole
+          #endif
           float rvDamp = clamp(uRoadWetness * 0.55, 0.0, 0.55);
           diffuseColor.rgb *= mix(1.0, 0.74, rvDamp);
           diffuseColor.rgb *= mix(1.0, 0.54, rvPuddle);
