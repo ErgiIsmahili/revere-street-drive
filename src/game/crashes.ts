@@ -12,7 +12,7 @@ const NEAR = 40;
 /** Room around a parked car within which the player's brushes against it (m). */
 const BRUSH = 0.95;
 /** Sparks a second while metal is dragged along at full speed, which makes about twenty at a time. */
-const SHOWER = 230;
+const SHOWER = 320;
 /** What makes sparks when a car is dragged along it, and what crumbles instead. */
 const METAL: ReadonlySet<Solid> = new Set(['car', 'rail', 'fence']);
 const DUST: Partial<Record<Solid, number>> = { brick: 0xa89a8c, wood: 0xcfc8ba };
@@ -97,7 +97,7 @@ export function mountCrashes({ scene, camera, car, audio, world }: GameContext):
     // Only from about 15 mph on, and fewer from stone
     due += dt * SHOWER * Math.max(0, fast - 0.3) * (METAL.has(along.what) ? 1 : 0.3);
     if (due < 1) return;
-    for (; due >= 1; due--) sparks.throw(1, ...meets(along, Math.random()), car.vx, car.vz, along.nx, along.nz, car.y + 0.17);
+    for (; due >= 1; due--) sparks.throw(1, ...meets(along, Math.random(), 0.1 + Math.random() * 0.25), car.vx, car.vz, along.nx, along.nz, car.y + 0.17);
   };
 
   /** The other car gets one as well, where the player's hit it. */
@@ -114,14 +114,14 @@ export function mountCrashes({ scene, camera, car, audio, world }: GameContext):
     c.dent[3] = flank ? 0 : -Math.sign(back) * deep;
   };
 
-  /** A spot where the car touches something, at the height of its doors: its corner, or up to `back` of its length behind that. */
-  const meets = ({ nx, nz }: Touch, back = 0): [number, number, number] => {
+  /** A spot where the car touches something, at the height of its doors: its corner, or up to `back` of its length behind that and `off` it (m). */
+  const meets = ({ nx, nz }: Touch, back = 0, off = 0): [number, number, number] => {
     const [fx, fz] = [Math.sin(car.heading), -Math.cos(car.heading)];
     const { body } = car.vehicle;
     const [front, side] = [-(nx * fx + nz * fz), nx * fz - nz * fx];
     // A car leans on a wall with a corner
-    const ahead = Math.sign(front) * (body.length / 2) * Math.min(1, 0.35 + Math.abs(front) * 4) - back * body.length * 0.6 * (1 - Math.abs(front));
-    const out = Math.sign(side) * (body.width / 2) * Math.min(1, Math.abs(side) * 5);
+    const ahead = Math.sign(front) * (body.length / 2) * Math.min(1, 0.35 + Math.abs(front) * 4) - back * body.length * 0.9 * (1 - Math.abs(front));
+    const out = Math.sign(side) * ((body.width / 2) * Math.min(1, Math.abs(side) * 5) + off);
     return [car.x + fx * ahead - fz * out, car.y + 0.42 + Math.random() * 0.3, car.z + fz * ahead + fx * out];
   };
 

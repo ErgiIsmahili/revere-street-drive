@@ -106,7 +106,7 @@ CRASH = """async ([id, kind, drive]) => {
     await wait(30);
   }
   const { dents } = car.damage;
-  const said = `into ${wall.what}, heard at ${loud.toFixed(3)}, lamps ${dents?.lamps.map((l) => l.toFixed(2))}, bent ${dents?.bent}, wheels ${car.wheelMeshes.map((w) => `${w.rotation.x.toFixed(1)} ${w.visible} ${w.parent !== null} ${w.children.length}`)}`;
+  const said = `into ${wall.what}, heard at ${loud.toFixed(3)}, lamps ${dents?.lamps.map((l) => l.toFixed(2))}, bent ${dents?.bent}`;
   // Which side of the car it was, seen from the driver
   const [hx, hz] = [Math.sin(heading), -Math.cos(heading)];
   const left = wall.nx * -hz + wall.nz * hx > 0 ? -1 : 1;
@@ -120,9 +120,9 @@ CRASH = """async ([id, kind, drive]) => {
     }
     window.holding = setInterval(press, 4);
     bench.setDrawing(true);
-    // From where the driver sees it, only closer and lower
-    const eye = [car.x - hx * 3.6 + hz * 1.9 * left, car.z - hz * 3.6 - hx * 1.9 * left];
-    return { said, pose: drive ? null : { x: eye[0], y: 1.5, z: eye[1], yaw: Math.atan2(car.x + hx * 2.5 - eye[0], eye[1] - car.z - hz * 2.5), pitch: -0.12, fov: 55, keepCar: true } };
+    // From where the driver sees it, only closer and lower, and along the wall
+    const eye = [car.x - hx * 5.2 - hz * 0.9 * left, car.z - hz * 5.2 + hx * 0.9 * left];
+    return { said, pose: drive ? null : { x: eye[0], y: 1.3, z: eye[1], yaw: Math.atan2(hx, -hz), pitch: -0.1, fov: 45, keepCar: true } };
   }
   // On the boulevard nothing is in the way. The light comes from over there
   let sun = 0;
@@ -143,62 +143,6 @@ CRASH = """async ([id, kind, drive]) => {
 }"""
 
 
-PROBE = """() => {
-  const { car, camera } = __revereBench.game();
-  const out = [];
-  for (const w of car.wheelMeshes) {
-    let up = [];
-    for (let o = w; o; o = o.parent) up.push(`${o.name || o.type}:${o.visible ? 1 : 0}`);
-    w.traverse((m) => {
-      if (!m.isMesh) return;
-      const e = m.matrixWorld.elements, g = m.geometry, b = g.boundingSphere;
-      out.push(`${m.material.name} at ${[12, 13, 14].map((k) => (e[k] - [car.x, car.y, car.z][k - 12]).toFixed(2))} scale ${Math.hypot(e[0], e[1], e[2]).toExponential(2)} ball ${b ? [b.center.x, b.center.y, b.center.z, b.radius].map((v) => v.toFixed(0)) : b} range ${g.drawRange.start} ${g.drawRange.count} index ${g.index.count} ${g.index.array.length} pos ${g.attributes.position.count} ${(g.attributes.position.data ?? g.attributes.position).array.length} mat ${m.material.visible} ${m.material.opacity} ${m.material.side} layer ${m.layers.mask} up ${up.join('<')}`);
-    });
-    if (out.length > 3) break;
-  }
-  const [x, z] = [car.x, car.z];
-  return { out, car: [x, car.y, z, car.speed], eye: camera.position.toArray(), kids: car.bodyPivot.children.map((c) => c.name || c.type) };
-}"""
-
-
-def probe(page, name, car, how, warned):
-    page.evaluate("() => __revereBench.setQuality('medium')")
-    page.evaluate("p => __revereBench.setCameraPose(p)", {"x": 652, "y": 3, "z": 142, "yaw": 0.39})
-    frames(page, 4)
-    page.evaluate("() => __revereBench.setQuality('low')")
-    if how == "asbefore":
-        page.evaluate("() => __revereBench.game().renderer.info.render.frame--")
-        how = "nofit"
-    page.evaluate("""async ([id, how]) => {
-      const { car } = __revereBench.game();
-      window.fit ??= car.damage.fit;
-      car.damage.fit = how === 'nofit' ? () => {} : window.fit;
-      __revereBench.setDrawing(false);
-      if (how !== 'same') { __revereBench.setCarModel(id); await car.getModelReadyPromise(); }
-      __revereBench.setCameraPose(null);
-      __revereBench.teleportTo(652, 142, 1.2);
-      __revereBench.step(0.5, 1 / 60);
-      if (how === 'hit') { car.damage.hit(0.4, 0.917, 0.9); }
-      __revereBench.setDrawing(true);
-      __revereBench.setCameraPose({ x: 656, y: 1.5, z: 145.5, yaw: Math.atan2(-4, 3.5), pitch: -0.2, fov: 50, keepCar: true });
-    }""", [car, how])
-    for k, n in enumerate((6, 30)):
-        frames(page, n)
-        page.screenshot(timeout=120_000, path=str(SHOTS / "x.png"))
-        img = Image.open(SHOTS / "x.png").convert("RGB").resize((480, 300))
-        out = BytesIO()
-        img.save(out, "JPEG", quality=70)
-        data = base64.b64encode(out.getvalue()).decode()
-        for i in range(0, len(data), 3000):
-            print(f"PICTURE {name}-{k} {i // 3000:03d} {data[i:i + 3000]}", flush=True)
-        got = page.evaluate(PROBE)
-        print(f"PROBE {name}-{k} {got['car']} {got['eye']} {got['kids']}", flush=True)
-        for line in got["out"]:
-            print(f"PROBE {name}-{k}   {line}", flush=True)
-    print(f"PROBE {name} warnings {warned[-6:]}", flush=True)
-    warned.clear()
-
-
 def main() -> None:
     todo = spots()
     if not todo:
@@ -206,13 +150,6 @@ def main() -> None:
             return  # fewer spots than parts
         sys.exit("No spots given")
     SHOTS.mkdir(exist_ok=True)
-    three = ROOT / "node_modules/three/src/renderers"
-    for line in (three / "webgl/WebGLObjects.js").read_text().splitlines()[:45]:
-        print("THREE", line)
-    source = (three / "WebGLRenderer.js").read_text().splitlines()
-    for i, line in enumerate(source):
-        if "render.frame" in line or "shadowMap.render(" in line or "projectObject( scene, camera" in line:
-            print("THREE", i, line)
     with sync_playwright() as p:
         browser = launch(p, "--autoplay-policy=no-user-gesture-required")
         page = browser.new_context(viewport={"width": 960, "height": 600}, device_scale_factor=1).new_page()
@@ -224,11 +161,7 @@ def main() -> None:
         page.evaluate("() => { __revereBench.setHudVisible(false); __revereBench.setTimeOfDay('day'); }")
         page.wait_for_timeout(5_000)
         shown = "medium"
-        warned = []
         for job in todo:
-            if len(job) > 3 and job[3] == "probe":
-                probe(page, job[1], job[2], job[4], warned)
-                continue
             run_into = job[0] == "crash" and len(job) > 3 and job[3] in ("soft", "corner", "rear", "scrape", "sparks", "traffic")
             if run_into:
                 _, name, car, kind, *rest = job
@@ -260,6 +193,21 @@ def main() -> None:
             data = base64.b64encode(out.getvalue()).decode()
             for i in range(0, len(data), 3000):
                 print(f"PICTURE {name} {i // 3000:03d} {data[i:i + 3000]}", flush=True)
+        part = os.environ.get("PART", "1/3")[0]
+        if part != "1":
+            import smoke
+            from play_common import DEVICES
+
+            name = "desktop" if part == "2" else "phone"
+            device, more = DEVICES[name]
+            other = browser.new_context(**device).new_page()
+            other.set_default_timeout(240_000)
+            wrong = watch_errors(other)
+            other.goto(f"{serve(ROOT / 'dist')}?bench=1&quality=low{more}")
+            wait_ready(other)
+            print("SMOKE", name, flush=True)
+            smoke.run_into_it(other, name)
+            print("SMOKE failures", smoke.failures, wrong, other.evaluate("() => { const s = __revereBench.getSnapshot(); return [s.drawCalls, s.triangles, s.programs, s.startupMs]; }"), flush=True)
         browser.close()
     for e in errors:
         print("ERROR", e, flush=True)
