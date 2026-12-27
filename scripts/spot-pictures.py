@@ -8,9 +8,9 @@ Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [
 north, 1.57 east. A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
 [spots] or [look] in the message, and "query: season=winter" on a line of its own adds to the address. Pictures come out of the log with scripts/read-pictures.py.
 
-"crash: name car soft|corner|rear|scrape|sparks [drive] [day|golden|night] [low|high]" runs a car of the Garage into a wall, or along it,
+"crash: name car soft|corner|rear|scrape|sparks|traffic [drive] [day|golden|night] [low|high]" runs a car of the Garage into a wall, or along it,
 stands it on the boulevard with the damage toward the light, and takes a picture from close by, or with "drive" the way the driver
-sees it: "crash: porsche-corner porsche911 corner". Not from a commit message, it goes without the colon.
+sees it. "traffic" is the car in front that was hit: "crash: porsche-corner porsche911 corner". Not from a commit message, it goes without the colon.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def query() -> str:
 
 # Runs the car into the nearest wall the way a player would, then stands it where it can be seen. Says where to look from.
 CRASH = """async ([id, kind, drive]) => {
-  const bench = __revereBench, { car, world, audio, scene } = bench.game();
+  const bench = __revereBench, { car, world, audio, scene, traffic } = bench.game();
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   bench.setDrawing(false);
   clearInterval(window.holding);
@@ -55,14 +55,37 @@ CRASH = """async ([id, kind, drive]) => {
   const [sx, sz] = [168, 420];
   bench.teleportTo(sx, sz, 0);
   let wall = null;
+  const metal = (x, z) => {
+    const r = world.collider.resolveCircle(x, z, 1.45);
+    return r.hit && (r.what === 'rail' || r.what === 'fence') ? { ...r } : null;
+  };
+  // Sparks take a fence that goes on for a while
+  if (kind === 'sparks') {
+    for (let far = 3; far < 900 && !wall; far += 1.5) {
+      for (let a = 0; a < 6.28 && !wall; a += 1.5 / far) {
+        const r = metal(sx + Math.sin(a) * far, sz - Math.cos(a) * far);
+        if (r && [4, 8, 12, 16, 20].every((t) => { const q = metal(r.x - r.nz * t - r.nx * 0.05, r.z + r.nx * t - r.nz * 0.05); return q && q.nx * r.nx + q.nz * r.nz > 0.99; })) wall = r;
+      }
+    }
+  }
+  if (kind === 'traffic') {
+    const c = [...traffic.cars].filter((c) => !c.bus && c.shown > 0.9).sort((a, b) => Math.hypot(a.x - sx, a.z - sz) - Math.hypot(b.x - sx, b.z - sz))[0];
+    car.teleport(c.x - c.fx * 4.4 - c.fz * 0.5, c.z - c.fz * 4.4 + c.fx * 0.5, c.heading);
+    [car.vx, car.vz] = [c.fx * (c.currentSpeed + 14), c.fz * (c.currentSpeed + 14)];
+    bench.step(0.12, 1 / 60);
+    [car.x, car.z, car.vx, car.vz] = [c.x - c.fx * 25, c.z - c.fz * 25, 0, 0];
+    bench.step(0.1, 1 / 60);
+    bench.setDrawing(true);
+    const eye = [c.x - c.fx * 6 - c.fz * 2.2, c.z - c.fz * 6 + c.fx * 2.2];
+    return { said: `the other car: ${c.dent.map((v) => v.toFixed(2))}`, pose: { x: eye[0], y: 1.5, z: eye[1], yaw: Math.atan2(c.x - eye[0], eye[1] - c.z), pitch: -0.14, fov: 45, keepCar: true } };
+  }
   for (let far = 3; far < 120 && !wall; far += 0.7) {
     for (let a = 0; a < 6.28 && !wall; a += 0.1) {
       const r = world.collider.resolveCircle(sx + Math.sin(a) * far, sz - Math.cos(a) * far, 1.45);
-      // Only metal makes many sparks
-      if (r.hit && (kind !== 'sparks' || r.what === 'rail' || r.what === 'fence')) wall = { ...r };
+      if (r.hit) wall = { ...r };
     }
   }
-  const side = { soft: 0, corner: 0.45, rear: 0.45, scrape: 1.44, sparks: 1.44 }[kind];
+  const side = { soft: 0, corner: 0.45, rear: 0.45, scrape: 1.44, sparks: 1.5 }[kind];
   const [c, s] = [Math.cos(side), Math.sin(side)];
   const [dx, dz] = [-wall.nx * c + wall.nz * s, -wall.nz * c - wall.nx * s];
   const heading = Math.atan2(dx, -dz) + (kind === 'rear' ? Math.PI : 0);
@@ -87,15 +110,18 @@ CRASH = """async ([id, kind, drive]) => {
   const [hx, hz] = [Math.sin(heading), -Math.cos(heading)];
   const left = wall.nx * -hz + wall.nz * hx > 0 ? -1 : 1;
   if (kind === 'sparks') {
-    // The picture takes a moment, and the car has to stay in it and at the wall
-    window.holding = setInterval(run, 4);
-    for (let i = 0; i < 20; i++) {
-      run();
-      bench.step(0.017, 0.017);
+    // It goes on sliding while the picture is taken
+    const press = () => ([car.heading, car.vx, car.vz] = [heading, dx * speed, dz * speed]);
+    run();
+    for (let i = 0; i < 24; i++) {
+      press();
+      bench.step(0.016, 0.016);
     }
+    window.holding = setInterval(press, 4);
     bench.setDrawing(true);
-    const eye = [from[0] + hx * 5.6 + hz * 0.2 * left, from[1] + hz * 5.6 - hx * 0.2 * left];
-    return { said, pose: { x: eye[0], y: 1.2, z: eye[1], yaw: Math.atan2(from[0] - eye[0], eye[1] - from[1]), pitch: -0.12, fov: 50, keepCar: true } };
+    // From where the driver sees it, only closer and lower
+    const eye = [car.x - hx * 3.6 + hz * 1.9 * left, car.z - hz * 3.6 - hx * 1.9 * left];
+    return { said, pose: drive ? null : { x: eye[0], y: 1.5, z: eye[1], yaw: Math.atan2(car.x + hx * 2.5 - eye[0], eye[1] - car.z - hz * 2.5), pitch: -0.12, fov: 55, keepCar: true } };
   }
   // On the boulevard nothing is in the way. The light comes from over there
   let sun = 0;
@@ -135,7 +161,7 @@ def main() -> None:
         page.wait_for_timeout(5_000)
         shown = "medium"
         for job in todo:
-            run_into = job[0] == "crash" and len(job) > 3 and job[3] in ("soft", "corner", "rear", "scrape", "sparks")
+            run_into = job[0] == "crash" and len(job) > 3 and job[3] in ("soft", "corner", "rear", "scrape", "sparks", "traffic")
             if run_into:
                 _, name, car, kind, *rest = job
             else:

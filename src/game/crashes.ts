@@ -23,9 +23,9 @@ export interface Crashes extends Feature {
 }
 
 /** What happens when the player runs into something: how it sounds, and what it leaves on the car. */
-export function mountCrashes({ scene, car, audio, world }: GameContext): Crashes {
+export function mountCrashes({ scene, camera, car, audio, world }: GameContext): Crashes {
   const impacts = new Impacts();
-  const sparks = new Sparks(scene);
+  const sparks = new Sparks(scene, camera);
   let parked: typeof world.parkedCars = [];
   let sinceLook = LOOK;
   let due = 0;

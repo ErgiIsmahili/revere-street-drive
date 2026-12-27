@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 
 /** The most sparks there are at once. */
-const MOST = 56;
+const MOST = 72;
 /** How long the streak behind a spark is, in seconds of its flight. */
-const STREAK = 0.028;
+const STREAK = 0.03;
+/** Half as wide as it is drawn, up close and for each meter further away (m), so that it never gets thinner than a dot of the screen. */
+const WIDE = 0.005;
+const WIDER = 0.0011;
 
 interface Spark {
   x: number;
@@ -21,41 +24,46 @@ interface Spark {
 /** The sparks that fly when metal is dragged along something hard. One draw call, and none while there are none. */
 export class Sparks {
   private readonly sparks: Spark[] = [];
-  private readonly lines: THREE.LineSegments;
+  private readonly mesh: THREE.Mesh;
   private readonly at: THREE.BufferAttribute;
   private readonly glow: THREE.BufferAttribute;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, private readonly camera: THREE.Camera) {
     const geometry = new THREE.BufferGeometry();
-    this.at = new THREE.BufferAttribute(new Float32Array(MOST * 6), 3).setUsage(THREE.DynamicDrawUsage);
-    this.glow = new THREE.BufferAttribute(new Float32Array(MOST * 6), 3).setUsage(THREE.DynamicDrawUsage);
+    this.at = new THREE.BufferAttribute(new Float32Array(MOST * 12), 3).setUsage(THREE.DynamicDrawUsage);
+    this.glow = new THREE.BufferAttribute(new Float32Array(MOST * 12), 3).setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('position', this.at);
     geometry.setAttribute('color', this.glow);
-    const paint = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    this.lines = new THREE.LineSegments(geometry, paint);
-    this.lines.frustumCulled = false;
-    this.lines.visible = false;
-    scene.add(this.lines);
+    geometry.setIndex(Array.from({ length: MOST }, (_, i) => [0, 1, 2, 2, 1, 3].map((k) => i * 4 + k)).flat());
+    const paint = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    this.mesh = new THREE.Mesh(geometry, paint);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    scene.add(this.mesh);
   }
 
   /** A few sparks at a spot, thrown along vx, vz and away from the wall toward nx, nz. */
   public throw(many: number, x: number, y: number, z: number, vx: number, vz: number, nx: number, nz: number, ground: number): void {
     for (let i = 0; i < many && this.sparks.length < MOST; i++) {
       const fast = 0.35 + Math.random() * 0.6;
-      const life = 0.18 + Math.random() * 0.38;
-      const off = 0.6 + Math.random() * 2.6;
+      const life = 0.2 + Math.random() * 0.45;
+      const off = 0.5 + Math.random() * 2.6;
       this.sparks.push({
         x, y: y + (Math.random() - 0.5) * 0.25, z,
         vx: vx * fast + nx * off + (Math.random() - 0.5) * 2.4,
-        vy: 0.4 + Math.random() * 3.4,
+        vy: 0.6 + Math.random() * 3.6,
         vz: vz * fast + nz * off + (Math.random() - 0.5) * 2.4,
         left: life, life, ground,
       });
     }
   }
 
+  private readonly eye = new THREE.Vector3();
+  private readonly way = new THREE.Vector3();
+  private readonly side = new THREE.Vector3();
+
   public update(dt: number): void {
-    const { sparks, lines, at, glow } = this;
+    const { sparks, mesh, at, glow, eye, way, side } = this;
     if (sparks.length === 0) return;
     for (let i = sparks.length - 1; i >= 0; i--) {
       const s = sparks[i];
@@ -74,15 +82,23 @@ export class Sparks {
       sparks.length--;
     }
     sparks.forEach((s, i) => {
-      at.setXYZ(i * 2, s.x, s.y, s.z);
-      at.setXYZ(i * 2 + 1, s.x - s.vx * STREAK, s.y - s.vy * STREAK, s.z - s.vz * STREAK);
+      // A thin strip that always faces whoever looks
+      eye.set(s.x, s.y, s.z).sub(this.camera.position);
+      way.set(s.vx, s.vy, s.vz);
+      side.crossVectors(way, eye).normalize().multiplyScalar(WIDE + WIDER * eye.length());
+      way.multiplyScalar(STREAK);
+      const k = i * 4;
+      at.setXYZ(k, s.x + side.x, s.y + side.y, s.z + side.z);
+      at.setXYZ(k + 1, s.x - side.x, s.y - side.y, s.z - side.z);
+      at.setXYZ(k + 2, s.x - way.x + side.x * 0.3, s.y - way.y + side.y * 0.3, s.z - way.z + side.z * 0.3);
+      at.setXYZ(k + 3, s.x - way.x - side.x * 0.3, s.y - way.y - side.y * 0.3, s.z - way.z - side.z * 0.3);
       // From white-hot to a dull orange
       const heat = s.left / s.life;
-      glow.setXYZ(i * 2, 3.2 * heat + 0.4, 2.1 * heat * heat + 0.12, 0.9 * heat * heat * heat);
-      glow.setXYZ(i * 2 + 1, 0.7 * heat, 0.2 * heat * heat, 0);
+      for (const c of [k, k + 1]) glow.setXYZ(c, 4 * heat + 0.5, 2.5 * heat * heat + 0.14, 1.1 * heat * heat * heat);
+      for (const c of [k + 2, k + 3]) glow.setXYZ(c, 0.8 * heat, 0.24 * heat * heat, 0);
     });
-    lines.geometry.setDrawRange(0, sparks.length * 2);
-    lines.visible = sparks.length > 0;
+    mesh.geometry.setDrawRange(0, sparks.length * 6);
+    mesh.visible = sparks.length > 0;
     at.needsUpdate = glow.needsUpdate = true;
   }
 }

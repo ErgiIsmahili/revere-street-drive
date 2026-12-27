@@ -24,10 +24,10 @@ const DOOR = 0.075;
 /** How far in from the outside something still moves (m). */
 const DOOR_REACH = 0.36;
 /** How steep a dent may be. Steeper ones would fold the metal over. */
-const STEEP = { end: 0.8, door: 0.4 };
+const STEEP = { end: 0.7, door: 0.36 };
 /** Cracked from here on, and out from there on. */
 export const CRACKED = 0.3;
-export const DEAD = 0.62;
+export const DEAD = 0.55;
 
 export interface CarShape {
   halfWidth: number;
@@ -150,7 +150,7 @@ export class Dents {
     for (let i = 0; i < 4; i++) {
       const [lx, lz] = [i & 1 ? halfWidth : -halfWidth, i < 2 ? nose : tail];
       const near = clamp(1.25 - Math.hypot((lx - across) * 0.75, lz - lengthways));
-      if (hard > 0.22 && near > 0) this.lamps[i] = Math.min(1, this.lamps[i] + hard * near * (0.75 + 0.35 * roll()));
+      if (hard > 0.22 && near > 0) this.lamps[i] = Math.min(1, this.lamps[i] + hard * near * (0.95 + 0.35 * roll()));
     }
     this.finish();
   }
@@ -159,7 +159,9 @@ export class Dents {
   public slide(dx: number, dz: number, meters: number): void {
     const { nose, tail } = this.shape;
     const side: Side = dx > 0 ? LEFT : RIGHT;
-    const more = Math.min(0.35, meters * 0.075);
+    const more = Math.min(0.3, meters * 0.07);
+    // A wall is not smooth: each stretch of it scratches at other heights
+    const lines = [0, 1].map(() => ({ y: this.shape.height * (0.24 + 0.24 * this.roll()), high: 0.05 + 0.09 * this.roll() }));
     if (Math.abs(dx) < 0.5) {
       const end: Side = dz > 0 ? FRONT : REAR;
       this.stamp(end, (side === LEFT ? -1 : 1) * this.shape.halfWidth * 0.75, 0.5, 0.35, 0, more, 1);
@@ -170,13 +172,14 @@ export class Dents {
     for (let j = 0; j < HIGH; j++) {
       const y = this.y(j);
       // Where the doors and the bumpers bulge out the most
-      const band = smooth(y, 0.24, 0.4) * (1 - smooth(y, this.shape.height * 0.5, this.shape.height * 0.6));
-      if (band === 0) continue;
+      const bulges = smooth(y, 0.24, 0.4) * (1 - smooth(y, this.shape.height * 0.5, this.shape.height * 0.6));
+      const band = bulges * Math.min(1, lines.reduce((sum, line) => sum + Math.exp(-(((y - line.y) / line.high) ** 2)), 0.12));
+      if (band < 0.01) continue;
       for (let i = 0; i < WIDE; i++) {
         const u = this.u(side, i);
         const k = this.at(side, i, j);
         const add = more * band * smooth(u, from - 0.1, from + 0.25) * (1 - smooth(u, to - 0.25, to + 0.1));
-        this.scraped[k] = Math.min(0.9, this.scraped[k] + add);
+        this.scraped[k] = Math.max(this.scraped[k], Math.min(0.68, this.scraped[k] + add));
         this.along[k] = Math.max(this.along[k], add > 0 ? 1 : 0);
       }
     }
