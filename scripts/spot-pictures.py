@@ -193,22 +193,6 @@ def main() -> None:
             data = base64.b64encode(out.getvalue()).decode()
             for i in range(0, len(data), 3000):
                 print(f"PICTURE {name} {i // 3000:03d} {data[i:i + 3000]}", flush=True)
-        part = os.environ.get("PART", "1/3")[0]
-        if part != "1":
-            import smoke
-            from play_common import DEVICES
-
-            name = "desktop" if part == "2" else "phone"
-            device, more = DEVICES[name]
-            page.close()
-            other = browser.new_context(**device).new_page()
-            other.set_default_timeout(240_000)
-            wrong = watch_errors(other)
-            other.goto(f"{serve(ROOT / 'dist')}?bench=1&quality=low{more}")
-            wait_ready(other)
-            print("SMOKE", name, flush=True)
-            smoke.run_into_it(other, name)
-            print("SMOKE failures", smoke.failures, wrong, other.evaluate("() => { const s = __revereBench.getSnapshot(); return [s.drawCalls, s.triangles, s.programs, s.startupMs]; }"), flush=True)
         browser.close()
     for e in errors:
         print("ERROR", e, flush=True)
