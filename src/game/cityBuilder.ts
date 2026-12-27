@@ -4482,13 +4482,14 @@ async function buildStreetlights(
         const offset = halfW + 1.5;
 
         let d = spacing - (accum % spacing);
-        while (d < len && beachLampPositions.length + arterialLampPositions.length < 780) {
+        while (d < len && beachLampPositions.length + arterialLampPositions.length < 860) {
           const t = d / len;
           const totalPlaced = beachLampPositions.length + arterialLampPositions.length;
-          const side = totalPlaced % 2 === 0 ? 1 : -1;
-          const lx = ax + dx * t + nx * offset * side;
-          const lz = az + dz * t + nz * offset * side;
-          if (roadGrid.minCurbClearance(lx, lz) >= 0.7 && !collider.touches(lx, lz, 0.6)) {
+          // Between the two directions of a highway there is often no room for one, so it goes on the outside
+          const spots = (road.sh ? [-1, 1] : [totalPlaced % 2 === 0 ? 1 : -1]).map((side) => ({ side, lx: ax + dx * t + nx * offset * side, lz: az + dz * t + nz * offset * side }));
+          const spot = spots.find(({ lx, lz }) => roadGrid.minCurbClearance(lx, lz) >= 0.7 && !collider.touches(lx, lz, 0.6));
+          if (spot) {
+            const { side, lx, lz } = spot;
             const inX = -nx * side;
             const inZ = -nz * side;
             const armRotY = Math.atan2(inX, inZ);
