@@ -5209,6 +5209,7 @@ function buildLandmarkBeacons(): THREE.Group {
     transparent: true,
     opacity: 0.14,
     side: THREE.DoubleSide,
+    forceSinglePass: true, // both sides look the same, so it does not matter which is drawn first
     depthWrite: false,
   });
 
@@ -5242,6 +5243,7 @@ function buildCheckpointGate(): THREE.Group {
       transparent: true,
       opacity: 0.22,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       depthWrite: false,
     })
   );
