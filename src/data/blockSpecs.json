@@ -60,7 +60,7 @@
 {"at":[-982.5,153.5],"kind":"garden","floors":3,"wall":"#94705f","balconies":false},
 {"at":[-1225.1,623.6],"kind":"garden","floors":3,"wall":"#7d5a4a","balconies":false},
 {"at":[-402.8,1830.1],"kind":"garden","floors":3,"wall":"#94705f","balconies":false},
-{"at":[-204.1,130.8],"kind":"garden","floors":3,"wall":"#9b7b66","balconies":false},
+{"at":[-204.1,130.8],"kind":"garden","floors":4,"wall":"#6a5044","balconies":true},
 {"at":[-118.8,1126.2],"kind":"walkup","floors":4},
 {"at":[148.2,1288.7],"kind":"walkup","floors":4},
 {"at":[327.9,2481.3],"kind":"strip","floors":1,"ground":3.85,"wall":"#cbb596","cap":"#8a5d49","sign":"#4a3a32","awning":"none"},
