@@ -319,7 +319,7 @@ export class CarDamage {
       dentMap: { value: map },
       dentSize: { value: new THREE.Vector4(shape.halfWidth, shape.nose, shape.tail - shape.nose, dents.top) },
       dentReach: { value: new THREE.Vector4(...dents.reaches, 0) },
-      dentLamps: { value: new THREE.Vector4() },
+      dentLamps: { value: new THREE.Vector4(0, 0, 0, 0) }, // its last number is 1 unless one says so
     });
     const coat = (material: THREE.Material | undefined, as: 'paint' | 'lamp' | 'cover'): void => {
       const part = material && parts.find(({ mesh }) => mesh.material === material);
