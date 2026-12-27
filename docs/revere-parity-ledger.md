@@ -25,7 +25,8 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | Area | Status | What was matched | Where |
 | :--- | :--- | :--- | :--- |
 | Shawmut St (26 homes) | `matched to photos` | Shape, roof, storeys, siding color, entry, stairs, window rows, dormers, fences | `src/data/houseSpecs.json` |
-| Fernwood Ave (12 homes) | `matched to photos` | Same | `src/data/houseSpecs.json` |
+| Fernwood Ave (34 homes) | `matched to photos` | Same | `src/data/houseSpecs.json` |
+| Mountain Ave from School St to A St (44 homes), School St from Beach St to Mountain Ave (17), Sagamore St by Shawmut St (8), Winthrop Ave from Broadway to past the Immaculate Conception School (37 homes, a shop, the senior center) | `matched to photos` | Same; see "The Way to Hill Park" | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
 | All other homes | `believable stand-in` | Built from the footprint, using the mix of house types seen on the photographed streets | `inventSpec()` in `src/game/revereHouses.ts` |
 
 - Photos were viewed on the City of Revere assessor's public site for reference only. None are stored here, and specs hold no house numbers or owner names.
@@ -579,6 +580,39 @@ the federal inventory lists it as at grade. `src/game/railCrossing.ts`.
 - The inventory also confirms the three bridges by Bell Circle (053858R, 053859X, 053860S): the railroad passes under all of them.
 - Gates and lights are at rest: no trains run on this line in the game.
 - Fences that the map draws right on the commuter rail's tracks are left out all over the city.
+
+---
+
+## The Way to Hill Park
+
+What a new player passes first: the GPS leads from Shawmut Street by North Shore Road, the VFW Parkway, Beach Street, School
+Street, Mountain Avenue and A Street to the courts on Fernwood Avenue. 131 homes and 3 larger buildings on these streets and on
+Winthrop Avenue were matched one at a time to the street photos in the city assessor database (for reference only, none
+copied; the site gives no dates). Beach Street has a section of its own.
+
+| Place | What was wrong | Now |
+| :--- | :--- | :--- |
+| Mountain Avenue and the corner of A Street (44 homes) | Fronts guessed from records; several two-families turned toward the side street | Two-families with a gable over the bay, three-deckers with open porches on two floors, mansards, bungalows and ranches in their real colors, facing Mountain Avenue |
+| School Street and the foot of Kimball Avenue (17 homes) | Same | The long gambrel-era house in its garden, the slate-gray one with the corner tower, the dark green mansard, two capes on brick |
+| Fernwood Avenue, the rest (22 homes) | Same | Both sides from Broadway to the courts, among them the brown shingled three-decker and the yellow house with a red hipped roof |
+| Around the ends of Shawmut Street (11 homes on Sagamore Street and North Shore Road) | Same | The brown and orange cottages, the white ranch on the corner, houses on the sidewalk of North Shore Road |
+| Brick apartments on North Shore Road at Shawmut Street | Generic block | Three floors of red brick, white roof edge, balconies |
+| Winthrop Avenue, 37 homes | Same; one insurance office drawn as a plain house | Red-trimmed and black-porched three-deckers, the corner tower at the school, the red and white house beside it, four brick-fronted ranches |
+| Rossetti-Cowan Senior Center (Winthrop Avenue) | Tall generic apartment block | Two floors of dark red brick with a cream cornice |
+| Shop on Winthrop Avenue near Broadway | Small house | One-story white shop with a red band |
+
+Still a guess or simplified:
+
+- One yellow three-decker on Winthrop Avenue is only seen at the edge of its neighbors' photos: color and height are right, the layout of
+  the front is not known. One corner house there and one on Sagamore Street are photographed from the side only. A tree hides the upper floor of a
+  brick-fronted house on Fernwood Avenue.
+- On Sagamore Street the map has one outline for two houses. The larger one is drawn, the bungalow beside it is missing.
+- The photo of the lot at the first corner of Mountain Avenue shows a lawn, but the map has a house there. It stays as a guess, since a newer record without a photo lists a
+  two-family on that side.
+- Houses with a second gable across the front, side wings and awnings over windows are drawn with the nearest simple shape. The senior center has no arched
+  windows and its door sits in the middle instead of at the right end.
+- No photo was found for the long shop on North Shore Road at Shawmut Street, for the homes behind the front row, and for a few on Winthrop Avenue. Winthrop
+  Avenue between the park and Beachmont and beyond Beachmont Square is not done.
 
 ---
 
