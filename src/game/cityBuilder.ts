@@ -56,7 +56,7 @@ import { type Lamp, layLampLight } from './lampLight';
 import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
 import { breathe, nextPaint } from './startup';
-import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
+import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, roadLook, ROAD_PARS, StreetEdges, walkLook, WALK_PARS, walkCode, walkTop } from './revereGround';
 import { buildRevereLots, lotRise, planRevereLots } from './revereLots';
 import { onStrandTrail } from '../data/strandTrail';
 import { buildStrandTrail } from './strandTrail';
@@ -86,6 +86,9 @@ import { buildSchools, courtyardTrees, schoolShrubs } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
+import { buildStreetWear, wornPaint } from './streetWear';
+import { wearInputs, wearLook, wearSwitch } from './wear';
+import { isPhoneMode } from './phoneMode';
 import { buildNaturalGroundDetails } from './groundDetails';
 import { inBarrier } from './mapEnd';
 import { MapEndBarriers } from './mapEndBarriers';
@@ -3024,6 +3027,7 @@ async function buildRoadsAndSidewalks(
       vertexColors: true,
     });
     roadMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWear = wearSwitch;
       shader.uniforms.uRoadWetness = roadWetnessUniform;
       shader.uniforms.uTime = timeUniform;
       shader.uniforms.uRainRate = rainIntensityUniform;
@@ -3072,7 +3076,7 @@ async function buildRoadsAndSidewalks(
           float rvGrainHi = rvRoadNoise(rvW * 7.5);
           float rvGrainMid = rvRoadNoise(rvW * 1.9);
           float rvMacroWear = rvRoadNoise(rvW * 0.14);
-          ${ROAD_LOOK}
+          ${roadLook(!isPhoneMode())}
           #ifdef USE_MAP
             // Parking lanes in older, paler asphalt than the lanes between them
             diffuseColor.rgb *= 1.0 + 0.5 * step(0.001, uParking) * (1.0 - smoothstep(uParking - 0.008, uParking - 0.004, min(vMapUv.x, 1.0 - vMapUv.x)));
@@ -3094,7 +3098,9 @@ async function buildRoadsAndSidewalks(
         )
         .replace(
           '#include <roughnessmap_fragment>',
-          `#include <roughnessmap_fragment>
+          `// The scan at its real size, not stretched over the width of the street, and only the part of it without cracks
+          vec2 rvStone = vec2(0.19 + 0.30 * abs(fract(rvW.x / 1.8) * 2.0 - 1.0), rvW.y / 3.0);
+          float roughnessFactor = roughness * texture2D(roughnessMap, rvStone).g;
           #ifdef USE_MAP
             float rvTrack = 1.0 - smoothstep(0.04, 0.17, abs(fract(vMapUv.x * 2.0) - 0.5));
             roughnessFactor *= mix(1.0, 0.80, rvTrack);
@@ -3109,7 +3115,8 @@ async function buildRoadsAndSidewalks(
         )
         .replace(
           '#include <normal_fragment_maps>',
-          `#include <normal_fragment_maps>
+          `vec3 rvBump = texture2D(normalMap, rvStone).xyz * 2.0 - 1.0;
+          normal = normalize(tbn * vec3(rvBump.xy * normalScale, rvBump.z));
           normal = normalize(mix(nonPerturbedNormal, normal, vColor.g > 0.75 ? 1.0 : 0.25 + 0.75 * vColor.r));
           // Flatten asphalt grain inside standing puddles + add live concentric raindrop ripples during Rain!
           if (rvPuddle > 0.02) {
@@ -3127,7 +3134,7 @@ async function buildRoadsAndSidewalks(
           }`
         );
     };
-    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v5';
+    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v6';
     buildChunkedBufferMeshes(buf, roadMat, roadsMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 380,
       fixWinding: true,
@@ -3153,6 +3160,7 @@ async function buildRoadsAndSidewalks(
     vertexColors: true,
   });
   walkTopMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWear = wearSwitch;
     shader.uniforms.uRoadWetness = roadWetnessUniform;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRevereWalkPos;')
@@ -3161,7 +3169,7 @@ async function buildRoadsAndSidewalks(
       .replace('#include <common>', `#include <common>\nuniform float uRoadWetness;\nvarying vec3 vRevereWalkPos;\n${WALK_PARS}`)
       .replace(
         '#include <color_fragment>',
-        `${WALK_LOOK}
+        `${walkLook(!isPhoneMode())}
         float swWet = clamp(uRoadWetness * 0.65, 0.0, 0.65);
         diffuseColor.rgb *= mix(1.0, 0.66, swWet);`
       )
@@ -3171,7 +3179,7 @@ async function buildRoadsAndSidewalks(
         roughnessFactor = mix(roughnessFactor, 0.24, clamp(uRoadWetness * 0.65, 0.0, 0.65));`
       );
   };
-  walkTopMat.customProgramCacheKey = () => 'revere-sidewalk-wet-v2';
+  walkTopMat.customProgramCacheKey = () => 'revere-sidewalk-wet-v3';
   buildChunkedBufferMeshes(walkTopBuf, walkTopMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
     chunkSize: 360,
     fixWinding: true,
@@ -3222,13 +3230,13 @@ async function buildRoadsAndSidewalks(
     for (const m of buildChunkedBufferMeshes(buf, painted, sidewalksMesh, chunkMgr, finalizeGeometry, { chunkSize: 360, fixWinding: true, maxDist: far, receiveShadow: true })) m.renderOrder = buf === busRedBuf ? 1 : 2;
   }
   if (crosswalkBuf.indices.length > 0) {
-    const crosswalkMat = new THREE.MeshStandardMaterial({
+    const crosswalkMat = wornPaint(new THREE.MeshStandardMaterial({
       color: 0xebe9e2,
       roughness: 0.82,
       metalness: 0.04,
       polygonOffset: true,
       polygonOffsetFactor: -2,
-    });
+    }));
     await breathe();
     buildChunkedBufferMeshes(crosswalkBuf, crosswalkMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 360,
@@ -5642,6 +5650,8 @@ export async function buildRevereWorld(
     const isGlassTower = s === 0 || s === 2;
     const isMetal = s === 9;
     const isTint = isPhotoTintStyle(s);
+    // Towers and hotels at the beach are new or well kept, and phones do without
+    const worn = s > 3 && !isPhoneMode();
     const mat = new THREE.MeshStandardMaterial({
       map,
       roughnessMap,
@@ -5666,6 +5676,7 @@ export async function buildRevereWorld(
          #endif`
       : '';
     mat.onBeforeCompile = (shader) => {
+      if (worn) wearInputs(shader);
       shader.uniforms.uInteriorGlow = interiorGlowUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -5708,6 +5719,7 @@ export async function buildRevereWorld(
           float rvPatina = rvWallNoise((vRevereBldgPos.xz + vRevereBldgPos.y * 0.4) * 0.22);
           float rvFineGrime = rvWallNoise((vRevereBldgPos.xz - vRevereBldgPos.y * 0.7) * 0.85);
           diffuseColor.rgb *= (0.91 + 0.13 * rvPatina + 0.04 * rvFineGrime);
+          ${worn ? wearLook('facade') : ''}
 
           // Elevation-independent foundation contact AO & upper eave shadow AO (works on sea-level & 50m hills!)
           #ifdef USE_MAP
@@ -5749,7 +5761,7 @@ export async function buildRevereWorld(
           totalEmissiveRadiance += rvRoomEmit * uInteriorGlow;`
         );
     };
-    mat.customProgramCacheKey = () => (isTint ? 'revere-bldg-tint-v3' : 'revere-bldg-plain-v3');
+    mat.customProgramCacheKey = () => `revere-bldg-${isTint ? 'tint' : 'plain'}-${worn ? 'worn' : 'clean'}`;
     buildingMaterials.push(mat);
     buildChunkedBufferMeshes(wallBatches[s], mat, buildingsGroup, chunkMgr, finalizeGeometry, {
       chunkSize: 540,
@@ -6092,13 +6104,8 @@ export async function buildRevereWorld(
   await stage(86, 'Adding the finishing touches…');
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
   await breathe();
-  const streetDetails = buildRevereStreetDetails(
-    group,
-    roadGrid,
-    collider,
-    chunkMgr,
-    lots.isInsideLot
-  );
+  const streetDetails = buildRevereStreetDetails(group, chunkMgr);
+  buildStreetWear(group, roadGrid, collider, chunkMgr, trafficSignals.lines, lots.isInsideLot);
   await breathe();
   await buildAuditedFencesAndBarriers(group, collider, chunkMgr, (x, z) =>
     blueLine.isInsideStationOrTrackEnvelope(x, z)

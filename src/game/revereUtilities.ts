@@ -14,6 +14,7 @@ import { wireCorners } from './revereHouses';
 import { buildChunkedInstancedMesh, getChunkCenter, getChunkKey, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import type { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { breathe } from './startup';
+import { postNotices } from './streetWear';
 
 /** Main roads with metal lamp posts and no wooden poles. */
 const METAL = /^(Revere Beach (Boulevard|Parkway)|Ocean Avenue|Tomasello Way|Winthrop Parkway|Eliot Circle|Lynnway|Patriot Parkway|Broadway|)$/;
@@ -319,6 +320,8 @@ export async function buildUtilityPoles(
   put(SHAPES.can(), (p) => p.can, 230);
   put(SHAPES.light(), (p) => p.light, 260);
   buildChunkedInstancedMesh(new THREE.BoxGeometry(0.2, 0.04, 0.42).translate(0, 8.14, 2.6), lampGlow, all.filter((_, i) => poles[i].light), parent, chunkMgr, { chunkSize: 300, maxDist: 320 });
+
+  postNotices(parent, chunkMgr, poles);
 
   // ---- wires: hairlines for power, thin tubes for the phone and cable bundles
   const CHUNK = 220;

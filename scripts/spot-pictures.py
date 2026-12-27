@@ -75,6 +75,8 @@ def main() -> None:
             data = base64.b64encode(out.getvalue()).decode()
             for i in range(0, len(data), 3000):
                 print(f"PICTURE {name} {i // 3000:03d} {data[i:i + 3000]}", flush=True)
+            drawn = page.evaluate("() => __revereBench.getSnapshot()")
+            print(f"DRAWN {name}: {drawn['drawCalls']} draw calls, {drawn['triangles']} triangles", flush=True)
         browser.close()
     for e in errors:
         print("ERROR", e, flush=True)

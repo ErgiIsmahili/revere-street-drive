@@ -12,6 +12,8 @@ import { circleRise } from '../data/eliotCircle';
 import { buildChunkedBufferMeshes, GeomBuffersLike, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { isPavedYard } from './revereHouses';
+import { season } from './season';
+import { WEAR_NOISE } from './wear';
 
 type Code = [number, number, number];
 
@@ -126,6 +128,8 @@ export const standAt = (x: number, z: number, roadGrid: RoadClearanceGrid): numb
 // ---------------------------------------------------------------- pavement and sidewalk looks
 
 const NOISE = /* glsl */ `
+  uniform float uWear;
+  ${WEAR_NOISE}
   float rgHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
   vec2 rgHash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
 `;
@@ -147,15 +151,58 @@ export const ROAD_PARS = /* glsl */ `
   }
 `;
 
+/** What years of traffic add: stretches paved at different times, polished wheel tracks, oil, cuts to the houses, long cracks and grit along the curb. */
+const ROAD_USE = /* glsl */ `
+      if (uWear > 0.5) {
+        float pa = fwidth(across) * 8.0 + 0.004, pl = fwidth(along) + 0.004;
+        // Paved in stretches, some years apart
+        base *= 0.90 + 0.20 * wearHash(vec2(floor(along / 83.0 + rgSeed * 19.0), rgSeed * 71.0));
+        base *= 0.86 + 0.28 * wearNoise(rvW * 0.33 + 7.0);
+        // Tires polish two tracks in each lane, and what drips out of cars darkens the middle between them
+        float lane = abs(across - 0.5) - 0.21;
+        base *= 1.0 + 0.09 * (1.0 - smoothstep(0.02, 0.06, abs(abs(lane) - 0.095)));
+        base *= 1.0 - (0.10 + 0.14 * wearNoise(vec2(along * 0.19, rgSeed * 33.0))) * (1.0 - smoothstep(0.01, 0.07, abs(lane)));
+        // Cuts where a house got a new gas or water line, from the middle of the street to one curb
+        float cutAt = along / 23.0 + rgSeed * 43.0;
+        vec2 r5 = rgHash2(vec2(floor(cutAt), rgSeed * 67.0));
+        if (r5.x < 0.18 + 0.42 * rgWear) {
+          float d = max(abs((fract(cutAt) - 0.5) * 23.0 - (r5.y - 0.5) * 16.0) - 0.38, (0.5 - (r5.y > 0.5 ? across : 1.0 - across)) * 8.0);
+          float hard = max(pa, pl);
+          base = mix(base, soft * grain * (fract(r5.x * 31.0) < 0.7 ? 0.62 : 1.25), 0.85 * (1.0 - smoothstep(-hard, hard, d)));
+          base *= 1.0 - 0.4 * (1.0 - smoothstep(0.012, 0.03 + hard, abs(d)));
+        }
+        // Long cracks that wander along the street, some of them filled
+        for (int i = 0; i < 2; i++) {
+          float k = float(i);
+          float at = 0.24 + 0.5 * wearHash(vec2(k, rgSeed * 83.0)) + (wearNoise(vec2(along * 0.11, k * 9.0 + rgSeed * 40.0)) - 0.5) * 0.16 + (wearNoise(vec2(along * 1.9, k * 5.0)) - 0.5) * 0.018 + (wearNoise(vec2(along * 9.0, k * 5.0)) - 0.5) * 0.005;
+          float d = abs(across - at) * 8.0;
+          float open = smoothstep(0.50, 0.58, wearNoise(vec2(along * 0.06 + k * 31.0, rgSeed * 77.0)) + 0.25 * (rgWear - 0.5));
+          base *= 1.0 - 0.6 * open * (1.0 - smoothstep(0.003 + 0.014 * k, 0.009 + 0.018 * k + pa, d)) * min(1.0, 0.02 / pa);
+        }
+        // Oil where cars park, and sand and grit washed to the curb
+        float curb = min(across, 1.0 - across) * 8.0;
+        float stall = floor(along / 5.8 + rgSeed * 29.0);
+        vec2 r6 = rgHash2(vec2(stall, step(0.5, across) + rgSeed * 13.0));
+        if (r6.x < 0.45) {
+          vec2 q = vec2((fract(along / 5.8 + rgSeed * 29.0) - 0.3 - 0.4 * r6.y) * 5.8, curb - 1.05);
+          base *= 1.0 - 0.45 * r6.y * (1.0 - smoothstep(0.12, 0.55, length(q * vec2(0.75, 1.0)) + 0.35 * (wearNoise(rvW * 4.0) - 0.5)));
+        }
+        base = mix(base, vec3(0.150, 0.136, 0.112) * (0.6 + 0.8 * speck), 0.55 * (1.0 - smoothstep(0.05, 0.55, curb + 0.5 * (wearNoise(rvW * 1.7) - 0.5))));
+        // Paint goes where tires cross it, in some stretches more than in others
+        chipped = 0.55 * (wearNoise(rvW * 0.5) - 0.42) + 0.38 * (wearNoise(rvW * 13.0) - 0.5) * near + 0.12;
+      }
+`;
+
 /**
  * Goes in place of the crack and grain steps. Needs `rvW` (world position), `rvGrainHi`, `rvGrainMid`,
- * `rvMacroWear` and `rvRoadNoise`, and the street's facts in `vColor`.
+ * `rvMacroWear` and `rvRoadNoise`, and the street's facts in `vColor`. Phones leave out what `worn` adds.
  */
-export const ROAD_LOOK = /* glsl */ `
+export const roadLook = (worn: boolean): string => /* glsl */ `
   float rgWear = vColor.r, rgKind = vColor.g, rgSeed = floor(vColor.b * 512.0 + 0.5) / 512.0; // blending between corners must not disturb the seed
   {
     float along = vMapUv.y * 14.0, across = vMapUv.x;
     float near = 1.0 - smoothstep(18.0, 70.0, length(vViewPosition));
+    float chipped = 0.0;
     vec3 sharp = diffuseColor.rgb;
     // Plain asphalt between the lines: the darker of two spots, since a lane line can cross either one
     vec3 soft = diffuse * min(textureLod(map, vec2(uPlain.x, vMapUv.y), 5.0).rgb, textureLod(map, vec2(uPlain.y, vMapUv.y), 5.0).rgb);
@@ -196,7 +243,7 @@ export const ROAD_LOOK = /* glsl */ `
       if (r1.x < 0.06 + 0.42 * rgWear) {
         vec2 q = abs(vec2(inCell - (r1.y - 0.5) * 4.0, (across - 0.16 - r2.x * 0.68) * 8.0)) - vec2(0.7 + r2.y * 2.1, 0.45 + r1.y * 0.9);
         float d = max(q.x, q.y);
-        base = mix(base, soft * grain * mix(0.62, 1.22, r2.y), 1.0 - smoothstep(-px, px, d));
+        base = mix(base, soft * grain * (r2.y < 0.65 ? 0.58 + 0.2 * r2.y : 1.28), 1.0 - smoothstep(-px, px, d));
         base *= 1.0 - 0.45 * (1.0 - smoothstep(0.02, 0.05 + px, abs(d)));
       }
       // Long narrow trenches where gas and water lines were dug up
@@ -204,8 +251,9 @@ export const ROAD_LOOK = /* glsl */ `
       vec2 r3 = rgHash2(vec2(block, rgSeed * 23.0));
       if (r3.x < 0.55 * smoothstep(0.15, 0.45, rgWear)) {
         float d = abs(across - 0.2 - 0.6 * r3.y) * 8.0 - 0.38;
-        base = mix(base, soft * grain * mix(0.70, 1.12, fract(r3.y * 7.0)), 1.0 - smoothstep(-0.02, 0.02 + px, d));
-        base *= 1.0 - 0.35 * (1.0 - smoothstep(0.01, 0.04 + px, abs(d)));
+        float pw = fwidth(across) * 8.0 + 0.004;
+        base = mix(base, soft * grain * (fract(r3.y * 7.0) < 0.6 ? 0.66 : 1.2), 1.0 - smoothstep(-0.02, 0.02 + pw, d));
+        base *= 1.0 - 0.35 * (1.0 - smoothstep(0.01, 0.04 + pw, abs(d)));
       }
       // Tar poured along cracks on middle-aged streets: across the road, and along the seams between lanes
       float tar = 0.0;
@@ -217,23 +265,47 @@ export const ROAD_LOOK = /* glsl */ `
         tar = (1.0 - smoothstep(0.025, 0.045 + px, d)) * step(from, across) * step(across, from + 0.35 + 0.65 * r4.y);
       }
       float seam = abs(across - 0.5 - (rvRoadNoise(vec2(along * 0.22, rgSeed * 60.0)) - 0.5) * 0.10) * 8.0;
-      tar = max(tar, (1.0 - smoothstep(0.025, 0.045 + px, seam)) * step(0.48, rvRoadNoise(vec2(along * 0.045, rgSeed * 90.0))));
+      tar = max(tar, (1.0 - smoothstep(0.025, 0.045 + fwidth(across) * 8.0, seam)) * step(0.48, rvRoadNoise(vec2(along * 0.045, rgSeed * 90.0))));
       tar *= smoothstep(0.28, 0.42, rgWear) * step(0.3, rgSeed) * (1.0 - rgKind);
       base *= 1.0 - 0.58 * tar;
+      ${worn ? ROAD_USE : ''}
       }
       // Broken-up patches on streets the state calls deficient
       float broken = smoothstep(0.66, 0.90, rgWear) * smoothstep(0.52, 0.72, rvRoadNoise(rvW * 0.21 + rgSeed * 13.0) + 0.12 * track);
       if (broken * near > 0.02) base *= 1.0 - 0.50 * broken * near * (1.0 - smoothstep(0.03, 0.11, rgWeb(rvW * 3.1)));
     }
-    vec3 line = mix(sharp, base, clamp(rgWear * 0.75 - 0.15 + 0.35 * (rvGrainMid - 0.5), 0.0, 0.7));
+    vec3 line = mix(sharp, base, clamp(rgWear * 0.75 - 0.15 + 0.35 * (rvGrainMid - 0.5) + chipped, 0.0, 0.84));
     diffuseColor.rgb = mix(base, line, paint);
   }
 `;
 
 export const WALK_PARS = NOISE;
 
-/** Slabs of different ages, cracks, stains and weeds in the joints, or a plain asphalt walk. */
-export const WALK_LOOK = /* glsl */ `
+/** Stains, gum, slabs patched with asphalt, dirt in the joints and along the walls, and scuffs of tires on the curbstone. */
+const WALK_USE = /* glsl */ `
+    if (uWear > 0.5) {
+      vec2 in01 = vec2(fract(vMapUv.x), fract(vMapUv.y * 4.0));
+      float soft = wearNoise(w * 0.75) * 0.6 + wearNoise(w * 2.6 + 9.0) * 0.4;
+      if (stone > 0.5) diffuseColor.rgb *= 1.0 - 0.34 * smoothstep(0.50, 0.75, wearNoise(w * 1.6 + 3.0)) * (0.5 + 0.5 * wearNoise(w * 11.0));
+      else {
+        if (vColor.g < 0.5 && fract(r.y * 17.0) < 0.015 + 0.055 * age) diffuseColor.rgb = vec3(0.075, 0.076, 0.079) * (0.75 + 0.5 * mix(0.5, wearHash(floor(w * 45.0)), near));
+        diffuseColor.rgb *= 1.0 - (0.10 + 0.22 * age) * smoothstep(0.46, 0.72, soft);
+        diffuseColor.rgb *= 1.0 - 0.20 * smoothstep(0.80, 1.0, in01.x + 0.25 * (soft - 0.5));
+        float joint = min(in01.y, 1.0 - in01.y) * 1.5;
+        diffuseColor.rgb *= 1.0 - (0.08 + 0.16 * age) * (1.0 - smoothstep(0.0, 0.14, joint + 0.10 * (soft - 0.5)));
+        // Gum, black with age
+        float close = 1.0 - smoothstep(7.0, 20.0, length(vViewPosition));
+        if (close > 0.0) {
+          vec2 at = floor(w * 2.9), g = rgHash2(at);
+          float d = length((fract(w * 2.9) - 0.2 - 0.6 * g) / 2.9);
+          diffuseColor.rgb *= 1.0 - 0.5 * close * step(wearHash(at + 31.0), 0.30) * (1.0 - smoothstep(0.010 + 0.012 * g.x, 0.018 + 0.014 * g.x, d));
+        }
+      }
+    }
+`;
+
+/** Slabs of different ages, cracks, stains and weeds in the joints, or a plain asphalt walk. Phones leave out what `worn` adds. */
+export const walkLook = (worn: boolean): string => /* glsl */ `
   {
     float age = vColor.r, seed = floor(vColor.b * 512.0 + 0.5) / 512.0;
     float near = 1.0 - smoothstep(12.0, 45.0, length(vViewPosition));
@@ -258,8 +330,9 @@ export const WALK_LOOK = /* glsl */ `
       // Weeds and dirt in the joints of old walks
       float joint = min(in01.y, 1.0 - in01.y);
       float weed = smoothstep(0.55, 0.9, age) * (1.0 - smoothstep(0.004, 0.035, joint)) * step(0.55, rgHash(floor(w * 5.0)));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.135, 0.05), weed * near * 0.8);
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${season() === 'winter' ? 'vec3(0.17, 0.142, 0.085)' : 'vec3(0.10, 0.135, 0.05)'}, weed * near * 0.8);
     }
+    ${worn ? WALK_USE : ''}
   }
 `;
 
