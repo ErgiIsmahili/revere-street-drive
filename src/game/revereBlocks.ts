@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation';
-import { houseBarrels, pick, rand, recordFor, rgb, wireCorners, type HouseBuilder, type HouseSite } from './revereHouses';
+import { byPlace, houseBarrels, pick, rand, recordFor, rgb, wireCorners, type HouseBuilder, type HouseSite } from './revereHouses';
 import { blockThings } from './houseWear';
 import { hasShopSign } from './shopSigns';
 import { spotHash } from './wear';
@@ -48,7 +48,7 @@ interface BlockSpec {
   /** One outline on the map, several buildings in the photo: where each ends across the front (left to right, 0 to 1) and what it looks like. */
   parts?: [number, BlockSpec][];
 }
-const photoBlocks = (blocksFile as unknown as { blocks: BlockSpec[] }).blocks;
+const photoBlockAt = byPlace((blocksFile as unknown as { blocks: BlockSpec[] }).blocks, 2);
 
 interface Look {
   kind: Kind;
@@ -108,7 +108,7 @@ function facesShops(w: Wall): string | undefined {
 
 const photoFor = (b: BuildingData): BlockSpec | undefined => {
   const { ob } = b.was ?? b;
-  return ob && photoBlocks.find((s) => (s.at![0] - ob[0]) ** 2 + (s.at![1] - ob[1]) ** 2 < 4);
+  return ob && photoBlockAt(ob[0], ob[1]);
 };
 
 /** True for buildings matched to a photo, which skips every guess about what they are. */
