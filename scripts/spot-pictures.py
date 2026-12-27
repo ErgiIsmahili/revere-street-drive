@@ -143,6 +143,59 @@ CRASH = """async ([id, kind, drive]) => {
 }"""
 
 
+PROBE = """() => {
+  const { car, camera } = __revereBench.game();
+  const out = [];
+  for (const w of car.wheelMeshes) {
+    let up = [];
+    for (let o = w; o; o = o.parent) up.push(`${o.name || o.type}:${o.visible ? 1 : 0}`);
+    w.traverse((m) => {
+      if (!m.isMesh) return;
+      const e = m.matrixWorld.elements, g = m.geometry, b = g.boundingSphere;
+      out.push(`${m.material.name} at ${[12, 13, 14].map((k) => (e[k] - [car.x, car.y, car.z][k - 12]).toFixed(2))} scale ${Math.hypot(e[0], e[1], e[2]).toExponential(2)} ball ${b ? [b.center.x, b.center.y, b.center.z, b.radius].map((v) => v.toFixed(0)) : b} range ${g.drawRange.start} ${g.drawRange.count} index ${g.index.count} ${g.index.array.length} pos ${g.attributes.position.count} ${(g.attributes.position.data ?? g.attributes.position).array.length} mat ${m.material.visible} ${m.material.opacity} ${m.material.side} layer ${m.layers.mask} up ${up.join('<')}`);
+    });
+    if (out.length > 3) break;
+  }
+  const [x, z] = [car.x, car.z];
+  return { out, car: [x, car.y, z, car.speed], eye: camera.position.toArray(), kids: car.bodyPivot.children.map((c) => c.name || c.type) };
+}"""
+
+
+def probe(page, name, car, how, warned):
+    page.evaluate("() => __revereBench.setQuality('medium')")
+    page.evaluate("p => __revereBench.setCameraPose(p)", {"x": 652, "y": 3, "z": 142, "yaw": 0.39})
+    frames(page, 4)
+    page.evaluate("() => __revereBench.setQuality('low')")
+    page.evaluate("""async ([id, how]) => {
+      const { car } = __revereBench.game();
+      window.fit ??= car.damage.fit;
+      car.damage.fit = how === 'nofit' ? () => {} : window.fit;
+      __revereBench.setDrawing(false);
+      if (how !== 'same') { __revereBench.setCarModel(id); await car.getModelReadyPromise(); }
+      __revereBench.setCameraPose(null);
+      __revereBench.teleportTo(652, 142, 1.2);
+      __revereBench.step(0.5, 1 / 60);
+      if (how === 'hit') { car.damage.hit(0.4, 0.917, 0.9); }
+      __revereBench.setDrawing(true);
+      __revereBench.setCameraPose({ x: 656, y: 1.5, z: 145.5, yaw: Math.atan2(-4, 3.5), pitch: -0.2, fov: 50, keepCar: true });
+    }""", [car, how])
+    for k, n in enumerate((6, 30)):
+        frames(page, n)
+        page.screenshot(timeout=120_000, path=str(SHOTS / "x.png"))
+        img = Image.open(SHOTS / "x.png").convert("RGB").resize((480, 300))
+        out = BytesIO()
+        img.save(out, "JPEG", quality=70)
+        data = base64.b64encode(out.getvalue()).decode()
+        for i in range(0, len(data), 3000):
+            print(f"PICTURE {name}-{k} {i // 3000:03d} {data[i:i + 3000]}", flush=True)
+        got = page.evaluate(PROBE)
+        print(f"PROBE {name}-{k} {got['car']} {got['eye']} {got['kids']}", flush=True)
+        for line in got["out"]:
+            print(f"PROBE {name}-{k}   {line}", flush=True)
+    print(f"PROBE {name} warnings {warned[-6:]}", flush=True)
+    warned.clear()
+
+
 def main() -> None:
     todo = spots()
     if not todo:
@@ -161,7 +214,12 @@ def main() -> None:
         page.evaluate("() => { __revereBench.setHudVisible(false); __revereBench.setTimeOfDay('day'); }")
         page.wait_for_timeout(5_000)
         shown = "medium"
+        warned = []
+        page.on("console", lambda m: warned.append(m.text[:200]) if "WebGL" in m.text and "stall" not in m.text else None)
         for job in todo:
+            if len(job) > 3 and job[3] == "probe":
+                probe(page, job[1], job[2], job[4], warned)
+                continue
             run_into = job[0] == "crash" and len(job) > 3 and job[3] in ("soft", "corner", "rear", "scrape", "sparks", "traffic")
             if run_into:
                 _, name, car, kind, *rest = job
