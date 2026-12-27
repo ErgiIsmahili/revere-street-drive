@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import Page, Route, sync_playwright
 
-from play_common import DEVICES, LOADING_STEPS, ROOT, SHOTS, frames, launch, serve, show_loading_steps, wait_ready, watch_errors
+from play_common import DEVICES, LOADING_STEPS, ROOT, SHOTS, frames, launch, serve, show_loading_steps, still_weather, wait_ready, watch_errors
 
 DIST = ROOT / "dist"
 SPOTS = ["revere-beach-blvd", "city-hall", "library", "shirley-ave", "beachmont"]
@@ -890,11 +890,14 @@ def run_into_it(page: Page, name: str) -> None:
     plays = page.evaluate("""() => {
       const { audio } = __revereBench.game();
       const ear = audio.ctx.createAnalyser();
+      ear.fftSize = 32768; // the last 0.7 s, since a picture takes nearly as long here and a crash is over sooner
       audio.cityGain.connect(ear);
       window.cityLevel = () => {
         const wave = new Float32Array(ear.fftSize);
         ear.getFloatTimeDomainData(wave);
-        return Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length);
+        let loudest = 0;
+        for (let i = 0; i < wave.length; i += 1024) loudest = Math.max(loudest, wave.subarray(i, i + 1024).reduce((sum, v) => sum + v * v, 0));
+        return Math.sqrt(loudest / 1024);
       };
       return audio.ctx.state === 'running';
     }""")
@@ -967,6 +970,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     print(f"\n{name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
+    still_weather(ctx)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     page.add_init_script(LOADING_STEPS)
@@ -1082,6 +1086,7 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     print(f"\nloading screen, {name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
+    still_weather(ctx)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     errors = watch_errors(page)
@@ -1131,6 +1136,7 @@ def bad_signal(browser: Any, base: str, name: str) -> None:
     print(f"\na bad signal, {name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
+    still_weather(ctx)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     crashes: list[str] = []
