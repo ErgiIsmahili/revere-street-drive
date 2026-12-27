@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { BALL_FIELDS, TURF_FIELD, insideRing, type BallField, type Spot } from '../data/ballFields';
 import { getTerrainHeight } from '../data/elevation';
+import { grows } from './groundCover';
 import { finishTex, makeCanvas, put, seeded, signTexture } from './landmarkKit';
 import { layOnGround } from './revereLots';
 import type { SpatialColliderGrid } from './spatialGrid';
@@ -319,8 +320,8 @@ function finishMcMackin(d: Drawing): void {
 export function buildBallFields(parent: THREE.Group, fence: THREE.Material, pole: THREE.Material, collider: SpatialColliderGrid): void {
   const look: Looks = {
     // A tint, so the blades of the ground under it still show
-    grass: ground(surface([58, 92, 34, 148], 9, 26, 77), -1, { transparent: true, depthWrite: false }),
-    inner: ground(surface([52, 86, 32, 205], 0, 26, 78), -1, { transparent: true, depthWrite: false }),
+    grass: grows(ground(surface([58, 92, 34, 148], 9, 26, 77), -1, { transparent: true, depthWrite: false })),
+    inner: grows(ground(surface([52, 86, 32, 205], 0, 26, 78), -1, { transparent: true, depthWrite: false })),
     dirt: ground(surface([179, 153, 120, 255], 0, 24, 79), -2),
     turf: ground(surface([56, 104, 52, 255], 6, 16, 80), -1),
     brown: ground(surface([122, 76, 54, 255], 0, 20, 81), -2),

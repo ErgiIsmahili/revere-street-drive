@@ -17,6 +17,7 @@ import {
   type TennisCourtDef,
 } from '../data/courts';
 import { getRawTerrainHeight, getTerrainHeight, levelBank, registerCourtPad, registerLevelTerracePad } from '../data/elevation';
+import { snowHold } from './groundCover';
 import { isInsidePlayground } from './playgrounds';
 import type { SpatialColliderGrid } from './spatialGrid';
 import { buildStadiumField, onStadium } from './stadiumField';
@@ -558,7 +559,7 @@ export function buildRevereParksAndCourts(
     }
 
     // Raised crisp acrylic court slab (top at +0.11m, deep concrete skirt downward to -0.39m so slopes never gap!)
-    pave(cg, apronL, apronW, 0.11, 0.5, new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.84, metalness: 0.04 }));
+    pave(cg, apronL, apronW, 0.11, 0.5, snowHold(new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.84, metalness: 0.04 }), 0));
 
     const cosA = Math.cos(def.angle);
     const sinA = Math.sin(def.angle);
@@ -727,7 +728,7 @@ export function buildRevereParksAndCourts(
     const key = `${length}|${width}|${c.surfaceColor}|${c.apronColor}`;
     let surface = tennisSurfaces.get(key);
     if (!surface) {
-      surface = new THREE.MeshStandardMaterial({ map: createTennisCourtTexture(length, width, c.length, c.width, c.surfaceColor, c.apronColor), roughness: 0.84, metalness: 0.04 });
+      surface = snowHold(new THREE.MeshStandardMaterial({ map: createTennisCourtTexture(length, width, c.length, c.width, c.surfaceColor, c.apronColor), roughness: 0.84, metalness: 0.04 }), 0);
       tennisSurfaces.set(key, surface);
     }
     return surface;

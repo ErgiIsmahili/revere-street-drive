@@ -11,6 +11,7 @@ import { acrossCourts } from '../data/courts';
 import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
+import { grows, snowHold } from './groundCover';
 import { addDriveway } from './revereGround';
 import { SCHOOLYARD_MOUTHS } from './playgrounds';
 import { isDug } from '../data/suffolkDowns';
@@ -695,10 +696,11 @@ export async function buildRevereLots(
   const mesh = (buf: Buf, mat: THREE.Material, maxDist: number, order = 0) => {
     for (const m of buildChunkedBufferMeshes(buf, mat, parent, chunkMgr, finish, { chunkSize: 300, maxDist, receiveShadow: true })) m.renderOrder = order;
   };
-  mesh(ground, groundMaterial('lot', LOT_PARS, LOT_LOOK, wetness, { roughness: 0.93 }), 900);
-  mesh(paint, groundMaterial('paint', NOISE, PAINT_LOOK, wetness, { roughness: 0.8, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 340, -2);
+  // Plowed, but not as thoroughly as the streets
+  mesh(ground, snowHold(groundMaterial('lot', LOT_PARS, LOT_LOOK, wetness, { roughness: 0.93 }), 0.45), 900);
+  mesh(paint, snowHold(groundMaterial('paint', NOISE, PAINT_LOOK, wetness, { roughness: 0.8, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.45), 340, -2);
   mesh(curbs, groundMaterial('edge', NOISE, EDGE_LOOK, wetness, { roughness: 0.92 }), 380);
-  mesh(beds, groundMaterial('bed', NOISE, BED_LOOK, wetness, { roughness: 0.98 }), 320);
+  mesh(beds, grows(groundMaterial('bed', NOISE, BED_LOOK, wetness, { roughness: 0.98 })), 320);
 
   const concrete = new THREE.MeshStandardMaterial({ color: 0xa9a7a1, roughness: 0.93 });
   const stop = box(1.8, 0.12, 0.16);

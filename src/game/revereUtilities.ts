@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { BuildingData, REVERE_CITY, RoadData, getEffectiveRoadWidth, isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
 import { nearDeck } from '../data/crossings';
+import { snowHold } from './groundCover';
 import { standAt } from './revereGround';
 import { wireCorners } from './revereHouses';
 import { buildChunkedInstancedMesh, getChunkCenter, getChunkKey, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
@@ -460,7 +461,7 @@ export async function buildUtilityPoles(
     const [cx, cz] = getChunkCenter(k, CHUNK);
     chunkMgr.register(o, cx, cz, CHUNK * 0.72, 190, 0);
   }
-  const sheath = new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.7 });
+  const sheath = snowHold(new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.7 }), 0);
   for (const [k, v] of tubes) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(v.p, 3));

@@ -7,6 +7,7 @@ import { answerGame } from './answers';
 import { frontPage } from './frontPage';
 import { Player, type Players } from './player';
 import { welcome } from './visits';
+import { weatherNow } from './weather';
 
 export { Player };
 
@@ -36,6 +37,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname, host, origin } = new URL(request.url);
     if (pathname === '/server') return frontPage(host);
+    if (pathname === '/weather') return tellWeather(request, origin);
     const code = ROOM.exec(pathname)?.[1];
     if (!code && pathname !== '/player') return new Response('There is nothing here.', { status: 404 });
     if (code && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Only for the game.', { status: 426 });
@@ -47,6 +49,17 @@ export default {
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
   },
 };
+
+/** The real weather. The page itself asks without saying where from, and may keep the answer until the next one is due. */
+async function tellWeather(request: Request, origin: string): Promise<Response> {
+  const page = request.headers.get('Origin') ?? origin;
+  if (page !== origin && !PAGES.some((known) => known.test(page))) return new Response('Only for the game.', { status: 403 });
+  if (!welcome(request.headers.get('CF-Connecting-IP') ?? '', 'ask', now())) return new Response('Too often. Wait a few minutes.', { status: 429 });
+  const { weather, left } = await weatherNow(now());
+  return new Response(JSON.stringify(weather), {
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${Math.round(left)}`, 'Access-Control-Allow-Origin': page, Vary: 'Origin' },
+  });
+}
 
 const now = (): number => Date.now() / 1000;
 /** Whether they want to open a new room, which is counted. */

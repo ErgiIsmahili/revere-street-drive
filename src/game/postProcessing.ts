@@ -432,6 +432,12 @@ const Ps5FilmicGradeShader = {
 };
 
 export function getMoodForAtmosphere(time: TimeOfDay, weather: WeatherMode): PostProcessMood {
+  // The gray light of rain, without its wet air
+  if (weather === 'cloudy' || weather === 'snow') {
+    const gray = getMoodForAtmosphere(time, 'rain');
+    // White streets make the night no brighter
+    return { ...gray, exposure: gray.exposure * (time === 'night' ? 0.94 : 1), rainMist: weather === 'snow' ? 0.2 : 0, vignette: time === 'night' ? gray.vignette : 0.1 };
+  }
   const isRain = weather === 'rain';
   const isMist = weather === 'mist';
 

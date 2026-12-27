@@ -4,7 +4,8 @@ Takes pictures of any spot in the built game and writes them into the log, for p
 
     python3 scripts/spot-pictures.py "lincoln-yard -1300 300 1.2" "from-above -1300 300 0 60 -1.2"
 
-Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [day|golden|night|16:30] [low|high] [rain|mist] [car]. Yaw 0
+Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [day|golden|night|16:30] [low|high] [cloudy|mist|rain|snow|snowy]
+[spring|summer|fall|winter] [car]. A season stays until another one is asked for, "snowy" is snow on the ground under a clear sky. Yaw 0
 looks north, 1.57 east. A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. With "car"
 the player's car stands there, seen as while driving. How much was drawn goes into the log too. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
 [spots] or [look] in the message, and "query: season=winter" on a line of its own adds to the address. Pictures come out of the log with scripts/read-pictures.py.
@@ -21,6 +22,11 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 from play_common import ROOT, SAME_RANDOM, SHOTS, frames, launch, serve, wait_ready, watch_errors
+
+
+SEASONS = ("spring", "summer", "fall", "winter")
+# "snowy" is a clear sky with snow on the ground
+WEATHERS = ("cloudy", "mist", "rain", "snow", "snowy")
 
 
 def spots() -> list[list[str]]:
@@ -57,17 +63,20 @@ def main() -> None:
         for name, x, z, yaw, *rest in todo:
             when = next((r for r in rest if r in ("day", "golden", "night") or ":" in r), "day")
             graphics = next((r for r in rest if r in ("low", "high")), "medium")
-            weather = next((r for r in rest if r in ("rain", "mist")), "clear")
-            numbers = [float(r) for r in rest if r not in (when, graphics, weather, "car")]
+            weather = next((r for r in rest if r in WEATHERS), "clear")
+            season = next((r for r in rest if r in SEASONS), None)
+            numbers = [float(r) for r in rest if r not in (when, graphics, weather, season, "car")]
             y, pitch, fov = (numbers + [2.4, -0.05, 60][len(numbers):])[:3]
             if graphics != shown:
                 page.evaluate("q => __revereBench.setQuality(q)", graphics)
                 shown = graphics
+            if season:
+                page.evaluate("s => __revereBench.setSeason(s)", season)
             if ":" in when:
                 page.evaluate("h => __revereBench.setClock(h)", int(when.split(":")[0]) + int(when.split(":")[1]) / 60)
             else:
                 page.evaluate("t => __revereBench.setTimeOfDay(t)", when)
-            page.evaluate("w => { const { sky } = __revereBench.game(); sky.set({ time: sky.time, hour: sky.hour, weather: w }); }", weather)
+            page.evaluate("w => __revereBench.setWeather(w)", weather)
             pose = {"x": float(x), "y": y, "z": float(z), "yaw": float(yaw), "pitch": pitch, "fov": fov}
             page.evaluate("p => __revereBench.setCameraPose(p)", pose)
             if "car" in rest:

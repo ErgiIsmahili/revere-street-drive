@@ -1,0 +1,217 @@
+/**
+ * Checks the seasons and the real weather without a browser and without asking anybody: which season it is by the date, what
+ * comes out of answers of the National Weather Service, whole, odd and broken ones, how often the server
+ * (server/cloudflare/worker.js) asks for them, and what the game does with what the server says.
+ *
+ *     npm run verify:weather
+ */
+import { createRequire } from 'node:module';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { WORKER } from '../server/build.mjs';
+import { Cloudflare } from '../server/stand-in.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const { build } = createRequire(import.meta.url)('esbuild'); // comes with vite
+const tmp = mkdtempSync(join(tmpdir(), 'revere-weather-'));
+await build({
+  stdin: { contents: "export * from './src/net/weather'; export * from './src/net/sky'; export * from './src/game/season'; export * from './src/game/realWeather';", resolveDir: ROOT, loader: 'ts' },
+  bundle: true, format: 'esm', platform: 'node', outfile: join(tmp, 'weather.mjs'), logLevel: 'error',
+});
+const W = await import(pathToFileURL(join(tmp, 'weather.mjs')).href);
+rmSync(tmp, { recursive: true, force: true });
+
+const failures = [];
+const check = (ok, what) => {
+  if (!ok) failures.push(what);
+};
+const same = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(want), `${what}: ${JSON.stringify(got)} instead of ${JSON.stringify(want)}`);
+
+// ---------------------------------------------------------------- seasons by the calendar in Revere
+for (const [at, want] of [
+  ['2026-01-01T12:00Z', 'winter'], ['2026-04-14T20:00Z', 'winter'], ['2026-04-15T12:00Z', 'spring'], ['2026-05-31T20:00Z', 'spring'], ['2026-06-01T12:00Z', 'summer'],
+  ['2026-09-30T20:00Z', 'summer'], ['2026-10-01T12:00Z', 'fall'], ['2026-11-14T20:00Z', 'fall'], ['2026-11-15T12:00Z', 'winter'], ['2028-02-29T12:00Z', 'winter'],
+  // Still the evening before in Revere
+  ['2026-06-01T03:30Z', 'spring'], ['2026-11-15T04:30Z', 'fall'],
+]) same(W.seasonOn(new Date(at)), want, `the season at ${at}`);
+
+// ---------------------------------------------------------------- what the weather service says
+const NOW = Date.parse('2026-12-27T17:10:00Z');
+const value = (n, unit) => ({ unitCode: `wmoUnit:${unit}`, value: n, qualityControl: 'V' });
+/** One observation the way api.weather.gov writes it, `hours` ago. */
+const seen = (hours, { text = 'Clear', now = [], sky = ['CLR'], t = 5, wind = 18, far = 16093, metar = '' } = {}) => ({
+  type: 'Feature',
+  geometry: { type: 'Point', coordinates: [-71.03, 42.36] },
+  properties: {
+    station: 'https://api.weather.gov/stations/KBOS',
+    timestamp: new Date(NOW - hours * 3600e3).toISOString().replace('.000Z', '+00:00'),
+    rawMessage: metar,
+    textDescription: text,
+    presentWeather: now.map(([weather, intensity = null, modifier = null, inVicinity = false]) => ({ intensity, modifier, weather, rawString: '', inVicinity })),
+    temperature: value(t, 'degC'),
+    windSpeed: value(wind, 'km_h-1'),
+    windGust: value(null, 'km_h-1'),
+    visibility: value(far, 'm'),
+    cloudLayers: sky.map((amount, i) => ({ base: value(600 + i * 900, 'm'), amount })),
+  },
+});
+const all = (...list) => ({ type: 'FeatureCollection', features: list });
+const read = (latest, before = null) => W.readStation(latest, before, NOW);
+const kind = (latest) => read(latest)?.kind;
+
+same(read(seen(0.3, { sky: ['FEW', 'SCT'] })), { kind: 'clear', amount: 0, clouds: 0.4, lying: 0, wind: 5, temperature: 5 }, 'a few clouds');
+same(kind(seen(0.3, { text: 'Cloudy', sky: ['SCT', 'OVC'] })), 'cloudy', 'an overcast sky');
+same(kind(seen(0.3, { text: 'Mostly Cloudy', sky: ['BKN'] })), 'cloudy', 'a mostly cloudy sky');
+const snows = read(seen(0.3, { text: 'Light Snow and Fog/Mist', now: [['snow', 'light'], ['fog_mist']], sky: ['OVC'], t: -2, far: 2400 }));
+same([snows.kind, snows.amount, snows.temperature], ['snow', 0.35, -2], 'light snow');
+same(read(seen(0.3, { now: [['snow', 'heavy']], sky: ['VV'], t: -1 })).amount, 1, 'heavy snow');
+same(kind(seen(0.3, { now: [['snow', null, 'blowing']], t: -5 })), 'clear', 'snow that only blows around');
+same(kind(seen(0.3, { now: [['rain', 'light'], ['snow', 'light']], t: 0.5 })), 'snow', 'rain and snow near freezing');
+same(kind(seen(0.3, { now: [['rain', 'moderate'], ['snow', 'light']], t: 3 })), 'rain', 'mostly rain at three degrees');
+same(read(seen(0.3, { now: [['drizzle', 'light']], sky: ['OVC'] })).amount, 0.21, 'drizzle is less than rain');
+same(kind(seen(0.3, { now: [['thunderstorms', null, null, true]], sky: ['SCT'] })), 'clear', 'a thunderstorm somewhere near');
+same(kind(seen(0.3, { now: [['fog']], far: 400 })), 'mist', 'fog');
+same(kind(seen(0.3, { now: [['fog_mist']], far: 9000, sky: ['OVC'] })), 'cloudy', 'haze one can see through');
+same(kind(seen(0.3, { text: 'Heavy Rain', now: [] })), 'rain', 'only the words are there');
+const fahrenheit = seen(0.3);
+fahrenheit.properties.temperature = value(50, 'degF');
+same(read(fahrenheit).temperature, 10, 'degrees Fahrenheit');
+
+// Broken ones: no weather, but never an error
+const without = (...names) => {
+  const o = seen(0.3, { sky: ['OVC'] });
+  for (const n of names) delete o.properties[n];
+  return o;
+};
+for (const [what, answer] of Object.entries({ nothing: null, 'a word': 'closed', 'an empty object': {}, 'no properties': { properties: null }, 'an error of theirs': { title: 'Not Found', status: 404 }, 'no time': without('timestamp'), 'from this morning': seen(5), 'a time that is none': { properties: { timestamp: 'soon' } } }))
+  same(read(answer), null, what);
+const bare = read(without('temperature', 'windSpeed', 'presentWeather', 'textDescription', 'visibility'));
+same(bare, { kind: 'cloudy', amount: 0, clouds: 1, lying: 0, wind: 3, temperature: null }, 'values that are missing');
+const nulls = seen(0.3);
+for (const k of ['temperature', 'windSpeed', 'visibility']) nulls.properties[k].value = null;
+Object.assign(nulls.properties, { cloudLayers: [null, { amount: 7 }], presentWeather: [null, 3, { weather: null }] });
+same(read(nulls)?.kind, 'clear', 'values that are null');
+
+// ---------------------------------------------------------------- snow on the ground
+const left = (...list) => W.snowLeft(all(...list), NOW);
+const hours = (from, to, what) => Array.from({ length: from - to }, (_, i) => seen(from - i, what));
+const snowing = { now: [['snow', 'moderate']], sky: ['OVC'], t: -3 };
+check(left(...hours(30, 24, snowing), ...hours(24, 0, { t: -4 })) > 0.8, 'six hours of snow yesterday, and freezing since: it is gone');
+check(left(...hours(30, 24, snowing), ...hours(24, 0, { t: 9 })) === 0, 'six hours of snow yesterday, and nine degrees since: it is still there');
+check(left(...hours(3, 0, { ...snowing, t: 4 })) === 0, 'snow at four degrees lies');
+check(left(...hours(20, 14, snowing), ...hours(14, 6, { now: [['rain', 'heavy']], t: 5 })) < 0.35, 'heavy rain leaves the snow alone');
+check(left(...hours(24, 0, { t: -10 })) === 0, 'it lies without having fallen');
+same(left(...hours(12, 4, { t: -2 }), seen(4, { t: -2, metar: 'KBOS 271154Z 31012KT 10SM CLR M02/M09 A3012 RMK AO2 4/004' })), 1, 'four inches measured');
+same(left(...hours(12, 4, snowing), seen(4, { t: -2, metar: 'KBOS 271154Z RMK AO2 4/000' })), 0, 'none measured');
+for (const odd of [null, {}, { features: 'none' }, all(null, {}, { properties: {} })]) same(W.snowLeft(odd, NOW), 0, 'no list of hours');
+
+// ---------------------------------------------------------------- the server
+let clock = NOW;
+const cloud = new Cloudflare(readFileSync(WORKER, 'utf8'), { now: () => clock, setTimeout, clearTimeout });
+const asked = [];
+let answers = {};
+cloud.outside = async (url, init) => {
+  asked.push(url);
+  check(Boolean(init.headers['User-Agent']), 'the weather service is asked without a name');
+  const said = answers[url.endsWith('/latest') ? 'latest' : 'before'];
+  if (said instanceof Error) throw said;
+  return { ok: said !== 503, status: said === 503 ? 503 : 200, json: async () => (said === 'broken' ? JSON.parse('<html>') : said) };
+};
+const SITE = 'https://revere.example';
+const get = async (origin) => {
+  const { status, headers, body } = await cloud.fetch(`${SITE}/weather`, origin ? { Origin: origin } : {});
+  return { status, weather: status === 200 ? JSON.parse(body) : null, keep: headers.get('Cache-Control'), page: headers.get('Access-Control-Allow-Origin') };
+};
+answers = { latest: seen(0.2, { ...snowing }), before: all(...hours(8, 0, snowing)) };
+const first = await get();
+same([first.status, first.weather.kind, first.weather.lying, first.keep], [200, 'snow', 1, 'public, max-age=900'], 'the first answer');
+same(Object.keys(first.weather), ['kind', 'amount', 'clouds', 'lying', 'wind', 'temperature'], 'what is passed on');
+same(asked.length, 2, 'questions for the first answer');
+for (let i = 0; i < 50; i++) await get();
+clock += 890e3;
+await get();
+same(asked.length, 2, 'questions within a quarter of an hour');
+clock += 20e3;
+answers = { latest: seen(-0.25, { t: 15 }), before: new Error('not asked for') };
+same([(await get()).weather.kind, asked.length], ['clear', 3], 'on a warm day nobody asks for the snow of the days before');
+clock += 901e3;
+answers = { latest: 503 };
+same([(await get()).weather.kind, asked.length], ['clear', 4], 'the old answer while there is no new one');
+await get();
+same(asked.length, 4, 'questions right after a failure');
+for (const wrong of [new Error('no route'), 'broken', null, { properties: {} }]) {
+  clock += 130e3;
+  answers = { latest: wrong };
+  same((await get()).status, 200, 'an answer although theirs is broken');
+}
+clock += 3 * 3600e3;
+same((await get()).weather, null, 'after three hours without news');
+clock += 130e3;
+answers = { latest: seen((NOW - clock) / 3600e3 + 0.1, { now: [['rain', 'light']], t: 3 }), before: 'broken' };
+same([(await get()).weather.kind, (await get()).weather.lying], ['rain', 0], 'without the hours before it');
+same([(await get('https://elsewhere.example')).status, (await get('http://localhost:5173')).page], [403, 'http://localhost:5173'], 'who may ask');
+same(cloud.errors.length, 0, 'errors on the server');
+
+// ---------------------------------------------------------------- the game
+const told = [];
+let said = null;
+let ticks = [];
+let asks = 0;
+Object.assign(globalThis, { document: { hidden: false } });
+const real = { fetch: globalThis.fetch, setInterval: globalThis.setInterval, now: Date.now };
+globalThis.setInterval = (work) => ticks.push(work);
+Date.now = () => clock;
+globalThis.fetch = async (url) => {
+  asks++;
+  same(url, 'https://rooms.example/weather', 'the address');
+  if (said instanceof Error) throw said;
+  return { ok: said !== 404, json: async () => said };
+};
+const settle = () => new Promise(setImmediate);
+const quiet = new W.RealWeather(null);
+quiet.onAnswer(() => told.push('never'));
+same([asks, ticks.length], [0, 0], 'a game without a server asks');
+said = new Error('offline');
+const weather = new W.RealWeather('wss://rooms.example');
+weather.onAnswer((now) => told.push(`${now.kind} ${now.lying}`));
+await settle();
+const minutes = async (n) => {
+  for (let i = 0; i < n * 3; i++) {
+    clock += 20e3;
+    ticks.forEach((tick) => tick());
+    await settle();
+  }
+};
+same([told.length, weather.now], [0, null], 'offline');
+for (const nonsense of [404, null, 'sunny', { kind: 'tornado' }, []]) {
+  said = nonsense;
+  await minutes(15);
+}
+same([told.length, asks], [0, 6], 'nonsense from the server, and how often it is asked');
+said = { kind: 'snow', amount: 7, clouds: 'all', lying: -3, wind: 1e9, temperature: 'cold', extra: 1 };
+await minutes(15);
+same([told.splice(0), weather.now], [['snow 0'], { kind: 'snow', amount: 1, clouds: 0, lying: 0, wind: 40, temperature: null }], 'numbers out of range');
+globalThis.document.hidden = true;
+await minutes(60);
+same(asks, 7, 'questions while nobody looks');
+globalThis.document.hidden = false;
+await minutes(60);
+check(asks <= 12, `${asks - 7} questions in an hour`);
+Object.assign(globalThis, { fetch: real.fetch, setInterval: real.setInterval });
+Date.now = real.now;
+
+// ---------------------------------------------------------------- the sky in a message
+const now = { kind: 'snow', amount: 0.35, clouds: 1, lying: 0.6, wind: 5, temperature: -2 };
+const sky = { time: 'night', hour: 21.5, weather: 'snow', real: now };
+same(W.readSky(JSON.parse(JSON.stringify(W.tellSky(sky)))), sky, 'there and back');
+same(W.tellSky(sky).weather, 'mist', 'what a game that knows no snow is told');
+same(W.readSky({ time: 'day', hour: null, weather: 'rain' }), { time: 'day', hour: null, weather: 'rain', real: null }, 'from such a game');
+same(W.readSky({ time: 'day', weather: 'clear', kind: 'hail' })?.weather, 'clear', 'a kind from the future');
+same(W.readSky({ ...W.tellSky(sky), real: { kind: 'rain' } })?.real, null, 'details of other weather');
+for (const wrong of [null, 'snow', {}, { time: 'day' }, { time: 'day', weather: 'snowy' }, { time: 'day', kind: ['snow'] }]) same(W.readSky(wrong), null, `the sky ${JSON.stringify(wrong)}`);
+
+for (const f of failures) console.error(`✗ ${f}`);
+console.log(failures.length ? 'verify:weather FAILED' : 'verify:weather PASSED');
+process.exit(failures.length ? 1 : 0);
