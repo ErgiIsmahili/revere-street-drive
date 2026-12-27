@@ -54,6 +54,7 @@ CRASH = """async ([id, kind, drive]) => {
   await car.getModelReadyPromise();
   const [sx, sz] = [168, 420];
   bench.teleportTo(sx, sz, 0);
+  bench.step(2, 1 / 30); // the last crash is long over, and the traffic of this place is here
   let wall = null;
   const metal = (x, z) => {
     const r = world.collider.resolveCircle(x, z, 1.45);
@@ -64,7 +65,7 @@ CRASH = """async ([id, kind, drive]) => {
     for (let far = 3; far < 900 && !wall; far += 1.5) {
       for (let a = 0; a < 6.28 && !wall; a += 1.5 / far) {
         const r = metal(sx + Math.sin(a) * far, sz - Math.cos(a) * far);
-        if (r && [4, 8, 12, 16, 20].every((t) => { const q = metal(r.x - r.nz * t - r.nx * 0.05, r.z + r.nx * t - r.nz * 0.05); return q && q.nx * r.nx + q.nz * r.nz > 0.99; })) wall = r;
+        if (r && [4, 8, 12, 16, 20].every((t) => { const q = metal(r.x + r.nz * t - r.nx * 0.05, r.z - r.nx * t - r.nz * 0.05); return q && q.nx * r.nx + q.nz * r.nz > 0.99; })) wall = r;
       }
     }
   }
@@ -105,7 +106,7 @@ CRASH = """async ([id, kind, drive]) => {
     await wait(30);
   }
   const { dents } = car.damage;
-  const said = `into ${wall.what}, heard at ${loud.toFixed(3)}, lamps ${dents?.lamps.map((l) => l.toFixed(2))}, bent ${dents?.bent}`;
+  const said = `into ${wall.what}, heard at ${loud.toFixed(3)}, lamps ${dents?.lamps.map((l) => l.toFixed(2))}, bent ${dents?.bent}, wheels ${car.wheelMeshes.map((w) => `${w.rotation.x.toFixed(1)} ${w.visible} ${w.parent !== null} ${w.children.length}`)}`;
   // Which side of the car it was, seen from the driver
   const [hx, hz] = [Math.sin(heading), -Math.cos(heading)];
   const left = wall.nx * -hz + wall.nz * hx > 0 ? -1 : 1;
