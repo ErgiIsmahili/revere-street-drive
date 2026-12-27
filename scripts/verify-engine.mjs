@@ -60,10 +60,10 @@ function drive(engine) {
   return { left, right, frames, busy: busy / 1000 / seconds };
 }
 
-/** How loud a stretch is, without the low notes that a phone cannot play. */
-function loud(wave, [from, to]) {
+/** How loud a stretch is, without the low notes that a phone cannot play, or without everything below `hz`. */
+function loud(wave, [from, to], hz = 350) {
   let [sum, a, b] = [0, 0, 0];
-  const keep = Math.exp((-2 * Math.PI * 350) / RATE);
+  const keep = Math.exp((-2 * Math.PI * hz) / RATE);
   for (let i = Math.floor(from * RATE); i < to * RATE; i++) {
     a = keep * (a + wave[i] - (b ?? 0));
     b = wave[i];
@@ -93,8 +93,30 @@ function note(engine, times) {
   return db(at((rpm / 60) * times)) - db(at((rpm / 60) * (times + 0.27)));
 }
 
+/** How often it changes gear once it holds a speed, at the worst speed there is for it. */
+function restless(engine) {
+  let most = 0;
+  for (const pedal of [0, 0.2, 0.5, 1]) {
+    for (let mph = 4; mph < 100; mph += 2) {
+      const box = new Gearbox();
+      let [speed, gear, times] = [0, 0, 0];
+      for (let t = 0; t < 20; t += FRAME) {
+        const foot = speed < mph / 2.237 ? 1 : pedal;
+        speed = Math.min(mph / 2.237, speed + 8 * FRAME);
+        const now = box.update(FRAME, engine, speed, foot).gear;
+        if (t > 15 && now !== gear) times++;
+        gear = now;
+      }
+      most = Math.max(most, times);
+    }
+  }
+  return most;
+}
+
+/** The ones that are bought for their noise. Everything else is for getting around. */
+const SPORTY = ['supra', 'motorcycle', 'porsche911', 'amggt', 'ferrari458', 'aventador', 'mclarenp1'];
 const vehicles = Object.keys(CAR_BODIES).filter((id) => id !== 'bicycle').map((id) => [id, engineOf(id)]);
-vehicles.push(['street car', engineOf('camry', true)]);
+for (const car of ['sedan_silver', 'hatchback_beige', 'suv_white', 'minivan', 'pickup_blue']) vehicles.push([car.split('_')[0], engineOf('camry', car)]);
 check(engineOf('bicycle') === null, 'a bicycle has no engine');
 const levels = {};
 for (const [id, engine] of vehicles) {
@@ -118,6 +140,7 @@ for (const [id, engine] of vehicles) {
   const down = shifts(of('brake'));
   check(down.length > 0 && down.every((s) => s < 0), 'and down again while it brakes', `${down.length} times`);
   check(shifts(of('coast')).every((s) => s <= 0), 'and does not change its mind when the foot comes off');
+  check(restless(engine) === 0, 'at a steady speed it stays in one gear');
   check(of('rest').slice(30).every(({ gear, rpm }) => gear === 0 && Math.abs(rpm - engine.idle) < engine.idle * 0.2), 'at rest it idles in neutral');
 
   let [peak, broken, jump] = [0, false, 0];
@@ -129,7 +152,7 @@ for (const [id, engine] of vehicles) {
   check(!broken && peak > 0.2 && peak < 0.98, 'the sound is whole and never overdriven', `peak ${peak.toFixed(2)}`);
   check(jump < 0.7, 'without a click', `largest step ${jump.toFixed(2)}`);
   const [idle, pull, coast, gone] = [[1.8, 2.9], [4, 6.9], [9.6, 11.3], [18, 19]].map((s) => loud(left, s));
-  levels[id] = { idle, pull };
+  levels[id] = { idle, pull, edge: loud(left, [4, 6.9], 2500), most: Math.max(...of('pull', 'boost').map(({ rpm }) => rpm)) };
   check(pull - idle > 8 && pull - idle < 24 && pull > coast, 'loud at work, quieter off the gas, and still there at rest', `${pull.toFixed(0)}, ${coast.toFixed(0)} and ${idle.toFixed(0)} dB`);
   check(gone < -90, 'silent once it is switched off', `${gone.toFixed(0)} dB`);
   const fires = engine.fires.length / 2;
@@ -140,7 +163,18 @@ for (const [id, engine] of vehicles) {
 
 console.log('\nTogether');
 const pulls = Object.values(levels).map(({ pull }) => pull);
-check(Math.max(...pulls) - Math.min(...pulls) < 7, 'none is far louder than another', `${(Math.max(...pulls) - Math.min(...pulls)).toFixed(1)} dB apart`);
+check(Math.max(...pulls) - Math.min(...pulls) < 10, 'the quietest can still be heard next to the loudest', `${(Math.max(...pulls) - Math.min(...pulls)).toFixed(1)} dB apart`);
+
+// The sound has to fit the car: a Camry is not a sports car
+const everyday = Object.keys(levels).filter((id) => !SPORTY.includes(id));
+const [calm, wild] = [everyday, SPORTY].map((ids) => ids.map((id) => levels[id]));
+const [quiet, noisy] = [Math.max(...calm.map((l) => l.pull)), Math.min(...wild.map((l) => l.pull))];
+check(quiet < noisy - 1.5, 'every everyday car is quieter than any sports car', `${quiet.toFixed(1)} against ${noisy.toFixed(1)} dB`);
+const [dull, sharp] = [Math.max(...calm.map((l) => l.edge)), Math.min(...wild.map((l) => l.edge))];
+check(dull < sharp - 4, 'and has less of an edge', `${dull.toFixed(1)} against ${sharp.toFixed(1)} dB above 2,500 Hz`);
+check(calm.every((l) => l.most < 4800) && wild.every((l) => l.most > 6000), 'and shifts long before', `by ${Math.max(...calm.map((l) => l.most)).toFixed(0)} against ${Math.min(...wild.map((l) => l.most)).toFixed(0)} rpm and up`);
+const [camry, sports] = [levels.camry, noisy];
+check(camry.pull < sports - 4 && camry.most < 4000, 'a Camry sounds like a Camry', `${camry.pull.toFixed(1)} dB, ${camry.most.toFixed(0)} rpm at most`);
 
 // A friend's vehicle only tells its speed
 const box = new Gearbox();

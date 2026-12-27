@@ -852,7 +852,8 @@ def rev_it(page: Page, name: str) -> None:
     first = page.locator("#gear-value").text_content()
     page.evaluate("() => __revereBench.step(2.5)")
     later = page.locator("#gear-value").text_content()
-    check(first == "1" and later in ("2", "3"), "and it shifts up", f"{first} then {later}")
+    # An everyday car such as the Camry is already in second by now, and in third or fourth after that
+    check(first in ("1", "2") and later in ("2", "3", "4") and first < later, "and it shifts up", f"{first} then {later}")
     page.keyboard.down("Shift")
     page.evaluate("() => __revereBench.step(0.4)")
     flames = page.evaluate("() => { const { car } = __revereBench.game(); return [car.isBoosting, car.flames.mesh.visible, car.flames.power]; }")

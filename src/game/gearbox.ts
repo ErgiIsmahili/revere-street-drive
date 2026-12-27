@@ -60,14 +60,14 @@ export class Gearbox {
 
     // It works less when something holds the car back, such as a bend ahead
     const works = foot * clamp(0.72 + this.push * 0.09, 0.2, 1);
-    const load = this.shifting > 0 && now.gear > 0 ? this.blip > 0 ? 0.55 : 0 : works;
+    const load = this.shifting > 0 && now.gear > 0 ? this.blip > 0 ? 0.55 : works * engine.glide : works;
     now.load += (load - now.load) * (1 - Math.exp(-(load > now.load ? 16 : 26) * dt));
 
     now.rpm = this.turning(engine, mph, foot, spin, dt);
     return now;
   }
 
-  private pick({ gears, redline, idle, shift, blips }: Engine, speed: number, mph: number, foot: number): void {
+  private pick({ gears, redline, idle, revs, shift, blips }: Engine, speed: number, mph: number, foot: number): void {
     const { now } = this;
     if (Math.abs(speed) < ROLLS) {
       now.gear = foot > 0.05 ? 1 : 0;
@@ -82,17 +82,18 @@ export class Gearbox {
     const at = (gear: number): number => (mph / gears[gear - 1]) * redline;
     const rpm = at(now.gear);
     // Late with the foot down, early on a quiet drive, and not at all while it slows down
-    const eager = idle * 2.4 + (redline * 0.975 - idle * 2.4) * clamp(this.meant * 1.25 - 0.12, 0, 1) ** 1.4;
+    const eager = idle * 2.4 + (redline * revs - idle * 2.4) * clamp(this.meant * 1.25 - 0.12, 0, 1) ** 1.4;
     const lifting = this.meant > 0.3 && foot < this.meant - 0.1;
     const up = this.push < -0.8 || lifting ? redline * 1.005 : eager;
-    if (rpm > up && now.gear < gears.length && (this.since > SETTLED || rpm > redline)) {
+    // Down when it gets too slow for the gear, or for a sudden push. Sporty ones stay up in the revs while they slow down
+    const least = foot < 0.05 && blips && this.push < -0.5 ? Math.max(idle * 1.7, redline * 0.36) : idle * 1.6;
+    // Not into a gear that it would have to leave again at once
+    if (rpm > up && now.gear < gears.length && (rpm > redline || (this.since > SETTLED && at(now.gear + 1) > least * 1.06))) {
       this.go(now.gear + 1, shift, false);
     } else if (now.gear > 1 && this.since > SETTLED) {
-      // Down when it gets too slow for the gear, or for a sudden push. Sporty ones stay up in the revs
       const lower = at(now.gear - 1);
-      const least = foot < 0.05 && blips ? Math.max(idle * 1.7, redline * 0.36) : idle * 1.6;
       if (rpm < least && lower < redline * 0.85) this.go(now.gear - 1, shift, blips && foot < 0.05);
-      else if (foot > 0.75 && rpm < redline * 0.42 && lower < redline * 0.8) this.go(this.gearFor(mph, gears, redline * 0.8, redline), shift, blips);
+      else if (foot > 0.75 && rpm < redline * revs * 0.43 && lower < redline * revs * 0.82) this.go(this.gearFor(mph, gears, redline * revs * 0.82, redline), shift, blips);
     }
   }
 
@@ -110,13 +111,13 @@ export class Gearbox {
     this.since = 0;
   }
 
-  private turning({ gears, redline, idle, shift }: Engine, mph: number, foot: number, spin: boolean, dt: number): number {
+  private turning({ gears, redline, idle, revs, shift }: Engine, mph: number, foot: number, spin: boolean, dt: number): number {
     const { now } = this;
     const top = now.gear > 0 ? gears[now.gear - 1] : gears[0] * 0.8;
     let wheels = now.gear === 0 ? 0 : (mph / top) * redline;
     if (spin && foot > 0.3) wheels *= 1.14;
     // The clutch slips until the car catches up with it
-    const slip = now.gear === 0 ? idle : idle + (Math.min(redline * 0.42, 3600) - idle) * foot;
+    const slip = now.gear === 0 ? idle : idle + (Math.min(redline * revs * 0.43, 3600) - idle) * foot;
     const goal = Math.min(redline * 1.01, Math.max(wheels, now.gear === 1 || now.gear === -1 ? slip : idle));
     if (this.shifting > 0) {
       const part = 1 - this.shifting / shift;

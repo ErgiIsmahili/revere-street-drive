@@ -1973,7 +1973,7 @@ async function bootstrap(): Promise<void> {
     } else {
       const mph = car.getSpeedMph();
       setText(speedEl, String(mph));
-      const engine = engineOf(car.getModelId(), car.onLoan());
+      const engine = engineOf(car.getModelId(), car.streetModel?.id);
       const revs = engine ? gearbox.update(dt, engine, car.speed, car.throttle, car.isDrifting) : gearbox.now;
       setText(gearEl, !engine ? '🚲' : revs.gear < 0 ? 'R' : mph < 2 ? 'N' : String(Math.max(1, revs.gear)));
       boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
