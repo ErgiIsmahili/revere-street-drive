@@ -1,10 +1,11 @@
-/** Lettered signs on real shops, listed in src/data/shopSigns.json. All share one picture, so a street of them costs one draw. */
+/** Lettered signs on real shops, listed in src/data/shopSigns.json. All share one picture, so those of a stretch of street are one thing to draw. */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getTerrainHeight } from '../data/elevation';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import signsFile from '../data/shopSigns.json';
 import { blockFloor, isPhotoBlock } from './revereBlocks';
-import type { SpatialChunkManager } from './spatialChunks';
+import { getChunkKey, releaseGeometryCpuArraysOnUpload, type SpatialChunkManager } from './spatialChunks';
 
 interface ShopSign {
   at: number[];
@@ -32,6 +33,14 @@ interface ShopSign {
 
 const WIDE = 512;
 const PER_METER = 110;
+/** Next to each other in the picture. Phones halve its longer side, so the closer to a square it is, the sharper the letters stay. */
+const COLUMNS = 4;
+const GAP = 6;
+/** The narrow sides of all signs take their color from a strip below them. */
+const EDGE = '#3a3b3e';
+const STRIP = 24;
+/** Signs in the same square of the city are drawn in one go (m). */
+const SQUARE = 120;
 
 function letter(g: CanvasRenderingContext2D, s: ShopSign, x: number, y: number, w: number, h: number): void {
   g.fillStyle = s.bg;
@@ -92,25 +101,27 @@ export function buildShopSigns(parent: THREE.Object3D, chunkMgr: SpatialChunkMan
     const scale = Math.min(1, WIDE / (s.w * PER_METER));
     return [Math.round(s.w * PER_METER * scale), Math.round(s.h * PER_METER * scale)];
   });
-  // Two columns, each filled from the top
-  const tops = [0, 0];
+  // Each goes into the column that is the shortest so far
+  const tops = new Array<number>(COLUMNS).fill(0);
   const spots = sizes.map(([, h]): [number, number] => {
-    const c = tops[0] <= tops[1] ? 0 : 1;
+    const c = tops.indexOf(Math.min(...tops));
     const y = tops[c];
-    tops[c] += h + 6;
-    return [c * (WIDE + 6), y];
+    tops[c] += h + GAP;
+    return [c * (WIDE + GAP), y];
   });
   const canvas = document.createElement('canvas');
-  canvas.width = WIDE * 2 + 6;
-  canvas.height = Math.max(...tops);
+  canvas.width = COLUMNS * (WIDE + GAP) - GAP;
+  canvas.height = Math.max(...tops) + STRIP;
   const g = canvas.getContext('2d')!;
+  g.fillStyle = EDGE;
+  g.fillRect(0, 0, canvas.width, canvas.height);
   signs.forEach((s, i) => letter(g, s, ...spots[i], ...sizes[i]));
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
   const material = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0x9a958c, emissiveIntensity: 0, roughness: 0.6 });
-  const edges = new THREE.MeshStandardMaterial({ color: 0x3a3b3e, roughness: 0.7 });
 
+  const squares = new Map<string, { flat: THREE.BufferGeometry[]; blades: THREE.BufferGeometry[] }>();
   signs.forEach((s, i) => {
     const b = REVERE_CITY.buildings.find((o) => {
       const { ob } = o.was ?? o;
@@ -128,15 +139,29 @@ export function buildShopSigns(parent: THREE.Object3D, chunkMgr: SpatialChunkMan
     const uv = box.getAttribute('uv') as THREE.BufferAttribute;
     const [px, py] = spots[i];
     const [pw, ph] = sizes[i];
-    // Faces 4 and 5 are the front and the back
+    // The last two of its six sides are the front and the back
+    for (let k = 0; k < 16; k++) uv.setXY(k, 0.5, STRIP / 2 / canvas.height);
     for (let k = 16; k < 24; k++) uv.setXY(k, (px + uv.getX(k) * pw) / canvas.width, 1 - (py + (1 - uv.getY(k)) * ph) / canvas.height);
-    const face = Math.atan2(f.nx, f.nz);
-    const mesh = new THREE.Mesh(box, [edges, edges, edges, edges, material, material]);
-    mesh.position.set(x, (isPhotoBlock(b) ? blockFloor(b) : getTerrainHeight(f.x, f.z)) + s.y, z);
-    mesh.rotation.y = face + (s.blade ? Math.PI / 2 : 0);
-    mesh.castShadow = s.blade === true;
-    parent.add(mesh);
-    chunkMgr.register(mesh, x, z, 4, 260, s.blade ? 60 : 0);
+    box.rotateY(Math.atan2(f.nx, f.nz) + (s.blade ? Math.PI / 2 : 0));
+    box.translate(x, (isPhotoBlock(b) ? blockFloor(b) : getTerrainHeight(f.x, f.z)) + s.y, z);
+    const key = getChunkKey(x, z, SQUARE);
+    let square = squares.get(key);
+    if (!square) squares.set(key, (square = { flat: [], blades: [] }));
+    (s.blade ? square.blades : square.flat).push(box);
   });
+
+  for (const { flat, blades } of squares.values()) for (const boxes of [flat, blades]) {
+    if (boxes.length === 0) continue;
+    const all = mergeGeometries(boxes);
+    boxes.forEach((box) => box.dispose());
+    all.computeBoundingSphere();
+    const { center, radius } = all.boundingSphere!;
+    releaseGeometryCpuArraysOnUpload(all);
+    const mesh = new THREE.Mesh(all, material);
+    // Those that stick out from the wall throw a shadow on it
+    mesh.castShadow = boxes === blades;
+    parent.add(mesh);
+    chunkMgr.register(mesh, center.x, center.z, radius, 260, mesh.castShadow ? 60 : 0);
+  }
   return material;
 }
