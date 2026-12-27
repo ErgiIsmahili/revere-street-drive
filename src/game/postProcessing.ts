@@ -432,12 +432,14 @@ const Ps5FilmicGradeShader = {
 };
 
 export function getMoodForAtmosphere(time: TimeOfDay, weather: WeatherMode): PostProcessMood {
+  // The gray light of rain, without its wet air
+  if (weather === 'cloudy' || weather === 'snow') return { ...getMoodForAtmosphere(time, 'rain'), rainMist: weather === 'snow' ? 0.2 : 0, vignette: 0.1 };
   const isRain = weather === 'rain';
   const isMist = weather === 'mist';
 
   if (time === 'golden') {
     return {
-      exposure: isRain ? 0.94 : 1.04,
+      exposure: isRain ? 1.03 : 1.14,
       aoStrength: 0.78,
       aoRadius: 1.65,
       shaftIntensity: isRain ? 0.06 : isMist ? 0.24 : 0.34,
@@ -481,25 +483,25 @@ export function getMoodForAtmosphere(time: TimeOfDay, weather: WeatherMode): Pos
     };
   }
 
-  // Crisp PS5 New England Coastal Daylight (Forza Horizon / GTA VI look)
+  // A clear New England day. Where there is no post-processing, finish.ts gives the picture nearly the same look
   return {
-    exposure: isRain ? 0.92 : isMist ? 0.98 : 1.02,
+    exposure: isMist ? 1.12 : 1.25,
     aoStrength: 0.74,
     aoRadius: 1.55,
     shaftIntensity: isRain ? 0.02 : isMist ? 0.16 : 0.18,
     shaftColor: new THREE.Color(0xfff0d0),
-    hazeColor: new THREE.Color(isRain ? 0x6b7b8c : isMist ? 0xa9c0d6 : 0x8bb8e0),
+    hazeColor: new THREE.Color(isRain ? 0xa4adb5 : isMist ? 0xa9c0d6 : 0x9cbfe0),
     hazeSunColor: new THREE.Color(0xffeacc),
-    hazeDensity: isRain ? 0.00105 : isMist ? 0.00135 : 0.00044,
+    hazeDensity: isRain ? 0.00105 : isMist ? 0.00135 : 0.0005,
     shadowTint: new THREE.Color(0x88a9cf),
     highlightTint: new THREE.Color(0xfff4e0),
     contrast: 1.10,
-    saturation: isRain ? 0.90 : 1.04,
+    saturation: isRain ? 0.90 : 1.18,
     clarity: 0.24,
-    vignette: 0.20,
+    vignette: isRain ? 0.14 : 0.06,
     rainMist: isRain ? 0.80 : isMist ? 0.32 : 0.0,
-    bloomStrength: isRain ? 0.24 : 0.18,
-    bloomThreshold: 1.18,
+    bloomStrength: isRain ? 0.24 : 0.16,
+    bloomThreshold: 2.4, // white walls in the sun do not glow, the sun itself does
     bloomRadius: 0.56,
   };
 }

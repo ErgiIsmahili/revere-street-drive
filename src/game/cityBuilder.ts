@@ -88,7 +88,7 @@ import { buildSchools, courtyardTrees, schoolShrubs } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
-import { buildNaturalGroundDetails } from './groundDetails';
+import { attachWindSway, buildNaturalGroundDetails } from './groundDetails';
 import { inBarrier } from './mapEnd';
 import { MapEndBarriers } from './mapEndBarriers';
 import {
@@ -126,6 +126,7 @@ import {
   batchStaticGroupByMaterial,
   buildChunkedBufferMeshes,
   buildChunkedInstancedMesh,
+  buildChunkedShadows,
   InstancedPlacement,
 } from './spatialChunks';
 import { upgradeInstancedGltfProp } from './externalModels';
@@ -149,7 +150,7 @@ import {
 export type { BuildingCollider } from './spatialGrid';
 export { SpatialColliderGrid, RoadClearanceGrid } from './spatialGrid';
 
-import type { WeatherMode } from './weather';
+import { PICKED, type WeatherNow } from '../net/weather';
 
 export interface CityWorld {
   group: THREE.Group;
@@ -174,7 +175,7 @@ export interface CityWorld {
   checkpointMesh: THREE.Group;
   /** `sun` is where the sun or moon is seen, when it is not where it usually is at that time of day. */
   setTimeAtmosphere: (time: TimeOfDay, sun?: [number, number, number]) => void;
-  setWeather: (mode: WeatherMode) => void;
+  setWeather: (now: WeatherNow) => void;
   setViewDistanceScale: (viewScale: number, shadowScale?: number) => void;
   /** Finishes all houses in view on each update, so test pictures never catch the city half drawn. */
   setInstantHouses: (on: boolean) => void;
@@ -4559,7 +4560,7 @@ async function buildStreetlights(
       })),
       parent,
       chunkMgr,
-      { chunkSize: 340, maxDist: 420 }
+      { chunkSize: 340, maxDist: 420, castShadow: true, shadowDist: 120 }
     );
     buildChunkedInstancedMesh(
       lensGeom,
@@ -4595,6 +4596,8 @@ async function buildStreetlights(
       chunkMgr,
       { chunkSize: 340, maxDist: 420 }
     );
+    // A plain pole throws the shadow of the ornate one
+    buildChunkedShadows(bPole, beachLampPositions.map(([x, z]) => ({ x, y: standAt(x, z, roadGrid) - 0.1, z })), parent, chunkMgr, { chunkSize: 180, maxDist: 120 });
 
     const beachLens = new THREE.SphereGeometry(0.22, 8, 6);
     beachLens.translate(0, 6.75, 0);
@@ -5780,7 +5783,7 @@ export async function buildRevereWorld(
       chunkSize: 540,
       fixWinding: true,
       maxDist: isGlassTower ? 1150 : 720,
-      shadowDist: 125,
+      shadowDist: 150,
       castShadow: true,
       receiveShadow: true,
     });
@@ -6001,7 +6004,7 @@ export async function buildRevereWorld(
   batchStaticGroupByMaterial(brandGroup, buildingsGroup, chunkMgr, {
     chunkSize: 280,
     maxDist: 380,
-    shadowDist: 75,
+    shadowDist: 130,
   });
 
   await nextPaint();
@@ -6155,24 +6158,26 @@ export async function buildRevereWorld(
   await stage(94, 'Ready to drive Revere!');
 
   let activeTimeOfDay: TimeOfDay = 'golden';
-  let activeWeatherMode: WeatherMode = 'clear';
+  let activeWeather = PICKED.clear;
 
   const syncRoadWetness = () => {
-    if (activeWeatherMode === 'rain') {
+    if (activeWeather.kind === 'rain') {
       roadWetnessUniform.value = 0.98;
       rainIntensityUniform.value = 1.0;
-    } else if (activeWeatherMode === 'mist') {
+    } else if (activeWeather.kind === 'mist') {
       roadWetnessUniform.value = Math.max(0.56, activeTimeOfDay === 'night' ? 0.85 : 0.58);
       rainIntensityUniform.value = 0.0;
     } else {
       roadWetnessUniform.value =
         activeTimeOfDay === 'night' ? 0.72 : activeTimeOfDay === 'golden' ? 0.32 : 0.08;
+      // Plowed streets stay dark and wet
+      if (activeWeather.kind === 'snow' || activeWeather.lying > 0.1) roadWetnessUniform.value = Math.max(0.5, roadWetnessUniform.value);
       rainIntensityUniform.value = 0.0;
     }
   };
 
-  const setWeather = (mode: WeatherMode) => {
-    activeWeatherMode = mode;
+  const setWeather = (now: WeatherNow) => {
+    activeWeather = now;
     syncRoadWetness();
   };
 

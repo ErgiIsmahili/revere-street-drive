@@ -35,6 +35,7 @@
     "verify:celebrations": "node scripts/verify-celebrations.mjs",
     "verify:tennis": "node scripts/verify-tennis.mjs",
     "verify:sky": "node scripts/verify-sky.mjs",
+    "verify:weather": "node scripts/verify-weather.mjs",
     "verify:places": "node scripts/verify-places.mjs",
     "verify:play": "python3 scripts/smoke.py",
     "profile": "python3 scripts/profile-game.py",

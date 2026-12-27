@@ -2174,10 +2174,11 @@ export function buildRevereTrafficAndSigns(
         polygonOffsetFactor: -3,
       })
     );
+    markingMesh.receiveShadow = true;
     trafficGroup.add(markingMesh);
   }
 
-  // 4B. Batched MUTCD Traffic Signs (single opaque alpha-cutout draw call, zero shadow overhead!)
+  // 4B. Batched MUTCD Traffic Signs (single opaque alpha-cutout draw call)
   if (signBuf.indices.length > 0) {
     const signMesh = new THREE.Mesh(
       buildGeom(signBuf),
@@ -2188,6 +2189,7 @@ export function buildRevereTrafficAndSigns(
         side: THREE.DoubleSide,
       })
     );
+    signMesh.castShadow = signMesh.receiveShadow = true;
     trafficGroup.add(signMesh);
   }
 
@@ -2219,6 +2221,7 @@ export function buildRevereTrafficAndSigns(
       postMesh.setMatrixAt(i, dummy.matrix);
     });
     postMesh.instanceMatrix.needsUpdate = true;
+    postMesh.castShadow = true;
     trafficGroup.add(postMesh);
   }
 
@@ -2251,6 +2254,8 @@ export function buildRevereTrafficAndSigns(
     });
     poleMesh.instanceMatrix.needsUpdate = true;
     baseMesh.instanceMatrix.needsUpdate = true;
+    poleMesh.castShadow = true;
+    baseMesh.receiveShadow = true;
     trafficGroup.add(poleMesh, baseMesh);
   }
 
@@ -2266,6 +2271,7 @@ export function buildRevereTrafficAndSigns(
       armMesh.setMatrixAt(i, dummy.matrix);
     });
     armMesh.instanceMatrix.needsUpdate = true;
+    armMesh.castShadow = true;
     trafficGroup.add(armMesh);
   }
 
@@ -2388,6 +2394,7 @@ export function buildRevereTrafficAndSigns(
     plateInst.instanceMatrix.needsUpdate = true;
     boxInst.instanceMatrix.needsUpdate = true;
     visorInst.instanceMatrix.needsUpdate = true;
+    plateInst.castShadow = true;
     trafficGroup.add(borderInst, plateInst, boxInst, visorInst);
 
     for (const m of [rMeshA, yMeshA, gMeshA, rMeshB, yMeshB, gMeshB]) {

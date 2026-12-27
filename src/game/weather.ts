@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { PICKED, type Weather, type WeatherNow } from '../net/weather';
+import { isLightMode, isPhoneMode } from './phoneMode';
 
-export type WeatherMode = 'clear' | 'mist' | 'rain';
+export type WeatherMode = Weather;
 
 const RAIN_COUNT = 1350;
 const BOX_W = 54;
@@ -9,13 +11,71 @@ const BOX_D = 54;
 const HALF_W = BOX_W * 0.5;
 const HALF_D = BOX_D * 0.5;
 
+const FLAKES = 2200;
+/** Half the width and the height of the air around the camera that is full of flakes (m). */
+const AIR = [24, 16] as const;
+
 /**
- * Single-draw-call dynamic coastal weather renderer.
+ * Snowflakes around the camera, one draw call. Each falls, drifts and sways by itself in the vertex shader, and comes back at
+ * the top once it is through, so nothing has to be moved here.
+ */
+function snowfall(): THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> {
+  const geometry = new THREE.BufferGeometry();
+  const spots = new Float32Array(FLAKES * 3).map(() => Math.random());
+  const own = new Float32Array(FLAKES).map(() => Math.random());
+  geometry.setAttribute('position', new THREE.BufferAttribute(spots, 3));
+  geometry.setAttribute('own', new THREE.BufferAttribute(own, 1));
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uFallen: { value: new THREE.Vector3() }, uSway: { value: 0 }, uTall: { value: 600 }, uColor: { value: new THREE.Color() }, uCover: { value: 0.9 } },
+    vertexShader: /* glsl */ `
+      attribute float own;
+      uniform vec3 uFallen; // how far the wind and their weight have taken them
+      uniform float uSway;
+      uniform float uTall;
+      varying float vShown;
+      void main() {
+        vec3 air = vec3(${(AIR[0] * 2).toFixed(1)}, ${AIR[1].toFixed(1)}, ${(AIR[0] * 2).toFixed(1)});
+        vec3 at = position * air + uFallen * (0.75 + 0.5 * own);
+        at.xz += vec2(sin(uSway + own * 40.0), cos(uSway * 0.8 + own * 70.0)) * 0.35;
+        // Where they are in the world stays the same while the camera drives through them
+        vec3 low = cameraPosition - air * vec3(0.5, 0.4, 0.5);
+        at = low + mod(at - low, air);
+        vec4 seen = viewMatrix * vec4(at, 1.0);
+        float away = -seen.z;
+        gl_Position = projectionMatrix * seen;
+        gl_PointSize = clamp(uTall * (0.018 + 0.02 * own) / max(away, 0.1), 1.0, 9.0);
+        // None right in front of the eyes or inside the car, and none popping up at the edge
+        vShown = smoothstep(1.8, 3.5, away) * (1.0 - smoothstep(${(AIR[0] * 0.6).toFixed(1)}, ${AIR[0].toFixed(1)}, length(at.xz - cameraPosition.xz)));
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uCover;
+      varying float vShown;
+      void main() {
+        float round = 1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5));
+        gl_FragColor = vec4(uColor, round * vShown * uCover);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+  });
+  const flakes = new THREE.Points(geometry, material);
+  flakes.frustumCulled = false;
+  flakes.visible = false;
+  return flakes;
+}
+
+/**
+ * Rain and snow around the player, one draw call each and nothing while it is dry.
  * Draws 1,350 wind-driven slanted Atlantic rain streaks wrapping seamlessly around the player/car
  * with zero per-frame garbage allocations, hidden completely when weather !== 'rain'.
  */
 export class WeatherSystem {
-  public mode: WeatherMode = 'clear';
+  private now: WeatherNow = PICKED.clear;
+  private readonly flakes = snowfall();
   private lines: THREE.LineSegments;
   private mat: THREE.LineBasicMaterial;
   private posAttr: THREE.BufferAttribute;
@@ -53,15 +113,21 @@ export class WeatherSystem {
     this.lines = new THREE.LineSegments(geom, this.mat);
     this.lines.frustumCulled = false;
     this.lines.visible = false;
-    scene.add(this.lines);
+    scene.add(this.lines, this.flakes);
   }
 
-  public setMode(mode: WeatherMode): void {
-    this.mode = mode;
-    this.lines.visible = mode === 'rain';
+  public set(now: WeatherNow): void {
+    this.now = now;
+    this.lines.visible = now.kind === 'rain';
+    this.lines.geometry.setDrawRange(0, 2 * Math.round(RAIN_COUNT * (0.3 + 0.7 * now.amount)));
+    this.flakes.visible = now.kind === 'snow';
+    this.flakes.geometry.setDrawRange(0, Math.round(FLAKES * (0.25 + 0.75 * now.amount) * (isPhoneMode() || isLightMode() ? 0.4 : 1)));
   }
 
   public setTone(time: 'day' | 'golden' | 'night'): void {
+    // At night flakes are only seen where a lamp shines on them
+    this.flakes.material.uniforms.uColor.value.setHex(time === 'night' ? 0x5d6672 : time === 'golden' ? 0xb9b3ba : 0xf4f7fb);
+    this.flakes.material.uniforms.uCover.value = time === 'night' ? 0.5 : 0.85;
     if (time === 'night') {
       this.mat.color.setHex(0x88b4e8);
       this.mat.opacity = 0.36;
@@ -74,8 +140,18 @@ export class WeatherSystem {
     }
   }
 
-  public update(dt: number, focusX: number, focusY: number, focusZ: number): void {
-    if (this.mode !== 'rain') return;
+  /** `tall` is the height of the picture in pixels. */
+  public update(dt: number, focusX: number, focusY: number, focusZ: number, tall: number): void {
+    if (this.now.kind === 'snow') {
+      const { uFallen, uSway, uTall } = this.flakes.material.uniforms;
+      const wind = 0.4 + this.now.wind * 0.22;
+      uFallen.value.x -= wind * dt;
+      uFallen.value.y -= 1.25 * dt;
+      uFallen.value.z += wind * 0.4 * dt;
+      uSway.value += dt * 1.3;
+      uTall.value = tall;
+    }
+    if (this.now.kind !== 'rain') return;
     const windX = -3.6;
     const windZ = 1.4;
     const pos = this.positions;

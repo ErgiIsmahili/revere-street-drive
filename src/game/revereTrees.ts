@@ -656,6 +656,6 @@ export function buildMappedTrees(
     buildChunkedInstancedMesh(shape(name, false), material, list, parent, chunkMgr, { chunkSize, maxDist: near, shadowDist: near, castShadow: true, useColors: true, depthMaterial: depth });
   }
   for (const [name, list] of Object.entries(distant) as [Near, InstancedPlacement[]][]) {
-    buildChunkedInstancedMesh(shape(name, true), material, list, parent, chunkMgr, { chunkSize, maxDist: 620, minDist: near, useColors: true });
+    buildChunkedInstancedMesh(shape(name, true), material, list, parent, chunkMgr, { chunkSize, maxDist: 620, minDist: near, shadowDist: 130, castShadow: true, useColors: true, depthMaterial: depth });
   }
 }

@@ -115,8 +115,8 @@ export function letSnowLie(root: THREE.Object3D): void {
   });
 }
 
-/** How much snow lies on the ground, from 0 to 1. At night it is kept dark, as the whole city is. */
-export function setSnow(amount: number, night = false): void {
+/** How much snow lies on the ground, and how much of a night it is, from 0 to 1. At night snow is kept dark, as the whole city is. */
+export function setSnow(amount: number, night: number): void {
   snow.x = Math.max(0, Math.min(1, amount));
-  snow.y = night ? 0.34 : 0.74;
+  snow.y = 0.74 - 0.44 * night;
 }

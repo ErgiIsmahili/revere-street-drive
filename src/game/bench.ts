@@ -60,7 +60,7 @@ export interface BenchHooks {
   setTimeOfDay: (t: 'day' | 'golden' | 'night') => void;
   setClock?: (hour: number) => void;
   setSeason?: (season: Season) => void;
-  setSnow?: (amount: number) => void;
+  setWeather?: (weather: string) => void;
   setCameraMode: (c: string) => void;
   setQuality?: (q: string) => void;
   getQuality?: () => string;
@@ -95,7 +95,8 @@ export interface RevereBenchApi {
   /** The sky at an hour of the clock in Revere, 0 to 24. */
   setClock: (hour: number) => void;
   setSeason: (season: Season) => void;
-  setSnow: (amount: number) => void;
+  /** A kind of weather, or 'snowy' for snow on the ground under a clear sky. */
+  setWeather: (weather: string) => void;
   setCameraMode: (c: string) => void;
   setQuality: (q: string) => void;
   setCarModel: (id: string) => void;
@@ -180,7 +181,7 @@ export class BenchTelemetry {
       setTimeOfDay: (t) => hooks.setTimeOfDay(t),
       setClock: (hour) => hooks.setClock?.(hour),
       setSeason: (season) => hooks.setSeason?.(season),
-      setSnow: (amount) => hooks.setSnow?.(amount),
+      setWeather: (weather) => hooks.setWeather?.(weather),
       setCameraMode: (c) => hooks.setCameraMode(c),
       setQuality: (q) => hooks.setQuality?.(q),
       setCarModel: (id) => hooks.setCarModel?.(id),
