@@ -481,25 +481,25 @@ export function getMoodForAtmosphere(time: TimeOfDay, weather: WeatherMode): Pos
     };
   }
 
-  // Crisp PS5 New England Coastal Daylight (Forza Horizon / GTA VI look)
+  // A clear New England day. Where there is no post-processing, finish.ts gives the picture nearly the same look
   return {
-    exposure: isRain ? 0.92 : isMist ? 0.98 : 1.02,
+    exposure: isRain ? 0.95 : isMist ? 1.12 : 1.25,
     aoStrength: 0.74,
     aoRadius: 1.55,
     shaftIntensity: isRain ? 0.02 : isMist ? 0.16 : 0.18,
     shaftColor: new THREE.Color(0xfff0d0),
-    hazeColor: new THREE.Color(isRain ? 0x6b7b8c : isMist ? 0xa9c0d6 : 0x8bb8e0),
+    hazeColor: new THREE.Color(isRain ? 0x6b7b8c : isMist ? 0xa9c0d6 : 0x9cbfe0),
     hazeSunColor: new THREE.Color(0xffeacc),
-    hazeDensity: isRain ? 0.00105 : isMist ? 0.00135 : 0.00044,
+    hazeDensity: isRain ? 0.00105 : isMist ? 0.00135 : 0.0005,
     shadowTint: new THREE.Color(0x88a9cf),
     highlightTint: new THREE.Color(0xfff4e0),
     contrast: 1.10,
-    saturation: isRain ? 0.90 : 1.04,
+    saturation: isRain ? 0.90 : 1.12,
     clarity: 0.24,
-    vignette: 0.20,
+    vignette: isRain ? 0.20 : 0.06,
     rainMist: isRain ? 0.80 : isMist ? 0.32 : 0.0,
-    bloomStrength: isRain ? 0.24 : 0.18,
-    bloomThreshold: 1.18,
+    bloomStrength: isRain ? 0.24 : 0.16,
+    bloomThreshold: isRain ? 1.18 : 2.4, // white walls in the sun do not glow, the sun itself does
     bloomRadius: 0.56,
   };
 }

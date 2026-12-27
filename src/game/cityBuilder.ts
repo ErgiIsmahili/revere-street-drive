@@ -124,6 +124,7 @@ import {
   batchStaticGroupByMaterial,
   buildChunkedBufferMeshes,
   buildChunkedInstancedMesh,
+  buildChunkedShadows,
   InstancedPlacement,
 } from './spatialChunks';
 import { upgradeInstancedGltfProp } from './externalModels';
@@ -4536,7 +4537,7 @@ async function buildStreetlights(
       })),
       parent,
       chunkMgr,
-      { chunkSize: 340, maxDist: 420 }
+      { chunkSize: 340, maxDist: 420, castShadow: true, shadowDist: 120 }
     );
     buildChunkedInstancedMesh(
       lensGeom,
@@ -4572,6 +4573,8 @@ async function buildStreetlights(
       chunkMgr,
       { chunkSize: 340, maxDist: 420 }
     );
+    // A plain pole throws the shadow of the ornate one
+    buildChunkedShadows(bPole, beachLampPositions.map(([x, z]) => ({ x, y: standAt(x, z, roadGrid) - 0.1, z })), parent, chunkMgr, { chunkSize: 180, maxDist: 120 });
 
     const beachLens = new THREE.SphereGeometry(0.22, 8, 6);
     beachLens.translate(0, 6.75, 0);
@@ -5755,7 +5758,7 @@ export async function buildRevereWorld(
       chunkSize: 540,
       fixWinding: true,
       maxDist: isGlassTower ? 1150 : 720,
-      shadowDist: 125,
+      shadowDist: 150,
       castShadow: true,
       receiveShadow: true,
     });
@@ -5976,7 +5979,7 @@ export async function buildRevereWorld(
   batchStaticGroupByMaterial(brandGroup, buildingsGroup, chunkMgr, {
     chunkSize: 280,
     maxDist: 380,
-    shadowDist: 75,
+    shadowDist: 130,
   });
 
   await nextPaint();

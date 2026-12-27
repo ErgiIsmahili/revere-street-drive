@@ -311,7 +311,7 @@ export async function buildUtilityPoles(
   const all = poles.map(place);
   const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.08 });
   const put = (g: THREE.BufferGeometry, test: (p: Pole) => boolean, maxDist: number, shadow = false): void => {
-    buildChunkedInstancedMesh(g, metal, all.filter((_, i) => test(poles[i])), parent, chunkMgr, { chunkSize: 300, maxDist, castShadow: shadow, shadowDist: 40 });
+    buildChunkedInstancedMesh(g, metal, all.filter((_, i) => test(poles[i])), parent, chunkMgr, { chunkSize: 300, maxDist, castShadow: shadow, shadowDist: 130 });
   };
   put(SHAPES.pole(), () => true, 330, true);
   put(SHAPES.arm(), (p) => p.main, 260);

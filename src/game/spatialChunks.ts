@@ -51,6 +51,7 @@ interface InstanceSquare {
   castShadow: boolean;
   receiveShadow: boolean;
   depthMaterial?: THREE.Material;
+  shadowOnly?: boolean;
   /** Kept even when far away, so there is always one to prepare shaders with. */
   keep: boolean;
 }
@@ -86,6 +87,18 @@ export interface InstancedPlacement {
 function isUnder(object: THREE.Object3D | null, group: THREE.Object3D): boolean {
   for (let o = object; o; o = o.parent) if (o === group) return true;
   return false;
+}
+
+/** Leaves instances out of the picture itself, so that all there is to see of them is their shadow. */
+function showOnlyShadow(mesh: THREE.InstancedMesh): void {
+  const all = mesh.count;
+  mesh.onBeforeShadow = () => {
+    mesh.count = all;
+  };
+  mesh.onAfterShadow = () => {
+    mesh.count = 0;
+  };
+  mesh.count = 0;
 }
 
 const _tmpBox = new THREE.Box3();
@@ -173,6 +186,7 @@ export class SpatialChunkManager {
     mesh.receiveShadow = square.receiveShadow;
     if (square.depthMaterial) mesh.customDepthMaterial = square.depthMaterial;
     mesh.computeBoundingSphere();
+    if (square.shadowOnly) showOnlyShadow(mesh);
     square.parent.add(mesh);
     entry.object = mesh;
     entry.shadowMeshes = square.castShadow && entry.shadowDist > 0 ? [mesh] : [];
@@ -235,7 +249,7 @@ export class SpatialChunkManager {
       const distSq = dx * dx + dz * dz;
       const visR = e.maxDist * vScale + e.radius;
       const hideR = e.minDist >= 0 ? e.minDist * vScale + e.radius : 0;
-      const visible = distSq <= visR * visR && (hideR === 0 || distSq > hideR * hideR);
+      const visible = distSq <= visR * visR && (hideR === 0 || distSq > hideR * hideR) && (sScale > 0.01 || !e.square?.shadowOnly);
       if (e.square) {
         const keepR = visR + SpatialChunkManager.KEEP_MESHES;
         if (visible && !e.object) this.makeMesh(e, e.square);
@@ -279,6 +293,8 @@ export function buildChunkedInstancedMesh(
     useColors?: boolean;
     /** Material for its shadow, when a plain one would have the wrong outline. */
     depthMaterial?: THREE.Material;
+    /** See buildChunkedShadows. */
+    shadowOnly?: boolean;
   }
 ): void {
   const chunkSize = options.chunkSize ?? CITY_CHUNK_SIZE;
@@ -315,6 +331,7 @@ export function buildChunkedInstancedMesh(
         castShadow: Boolean(options.castShadow),
         receiveShadow: Boolean(options.receiveShadow),
         depthMaterial: options.depthMaterial,
+        shadowOnly: options.shadowOnly,
         keep: first,
       },
       cx,
@@ -326,6 +343,20 @@ export function buildChunkedInstancedMesh(
     );
     first = false;
   }
+}
+
+/** Never seen itself, see showOnlyShadow. */
+const unseen = new THREE.MeshBasicMaterial();
+
+/** Nothing but shadows: from a light shape, for something heavy that stands in the same places and throws none itself. */
+export function buildChunkedShadows(
+  geometry: THREE.BufferGeometry,
+  placements: InstancedPlacement[],
+  parent: THREE.Object3D,
+  chunkMgr: SpatialChunkManager,
+  options: { chunkSize: number; maxDist: number }
+): void {
+  buildChunkedInstancedMesh(geometry, unseen, placements, parent, chunkMgr, { ...options, shadowDist: options.maxDist, castShadow: true, shadowOnly: true });
 }
 
 export interface GeomBuffersLike {

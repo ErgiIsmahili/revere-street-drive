@@ -66,6 +66,20 @@ export function loadPhotogrammetryImage(
   void loadPicture(url).then((img) => img && onReady(img));
 }
 
+/**
+ * As bright as anything in a photo sky may be: white, and enough for the sun to sparkle in car paint. The sun in the photo is
+ * thousands of times brighter. Everything that reflects the sky would get as much light from it as from the sun of the game,
+ * but without shadows, which made sunny days look overcast.
+ */
+const BRIGHTEST = THREE.DataUtils.toHalfFloat(24);
+
+function dimPhotoSun(sky: THREE.DataTexture): void {
+  const { data } = sky.image as { data: unknown };
+  if (!(data instanceof Uint16Array)) return;
+  // Half floats above zero are in the same order as the whole numbers they are stored in
+  for (let i = 0; i < data.length; i++) if (data[i] > BRIGHTEST) data[i] = BRIGHTEST;
+}
+
 const photoSkies = new Map<TimeOfDay, THREE.DataTexture>();
 const photoSkiesLoading = new Set<TimeOfDay>();
 
@@ -85,6 +99,7 @@ export function loadCoastalHdri(time: TimeOfDay, onLoaded: (sky: THREE.DataTextu
   void keepAsking<THREE.DataTexture>(() => rgbeLoader.loadAsync(`./assets/polyhaven/hdri/${time}.hdr`)).then(
     (sky) => {
       sky.mapping = THREE.EquirectangularReflectionMapping;
+      dimPhotoSun(sky);
       photoSkies.set(time, sky);
       photoSkiesLoading.delete(time);
       onLoaded(sky);

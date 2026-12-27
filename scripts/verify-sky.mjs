@@ -15,7 +15,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { build } = createRequire(import.meta.url)('esbuild'); // comes with vite
 const tmp = mkdtempSync(join(tmpdir(), 'revere-sky-'));
 await build({
-  stdin: { contents: "export * from './src/game/atmosphere'; export * from './src/game/sunOverRevere'; export { SHINE } from './src/game/lampLight'; export { getMoodForAtmosphere } from './src/game/postProcessing';", resolveDir: ROOT, loader: 'ts' },
+  stdin: { contents: "export * from './src/game/atmosphere'; export * from './src/game/sunOverRevere'; export { SHINE } from './src/game/lampLight'; export { getMoodForAtmosphere } from './src/game/postProcessing'; export { layFinish } from './src/game/finish'; export { layShadowFade } from './src/game/sunShadow';", resolveDir: ROOT, loader: 'ts' },
   bundle: true, format: 'esm', platform: 'node', outfile: join(tmp, 'sky.mjs'), logLevel: 'error',
 });
 const S = await import(pathToFileURL(join(tmp, 'sky.mjs')).href);
@@ -48,6 +48,10 @@ for (const time of ['night', 'golden']) {
   }
 }
 
+// ---- both are put into three.js by the words they replace there, which another version of it may have changed
+check(S.layFinish(), 'three.js has no place for the finish of the picture');
+check(S.layShadowFade(), 'three.js has no place for the soft edge around the shadows');
+
 // ---- every minute of a winter, spring and summer day
 const COLORS = ['skyTop', 'skyMid', 'skyHorizon', 'cloudColor', 'fogColor', 'hemiSky', 'hemiGround'];
 const light = (l) => [16, 8, 0].map((s) => (((l.sunColor >> s) & 255) / 255) ** 2.2 * l.sunIntensity);
@@ -69,6 +73,10 @@ for (const day of ['2026-12-24', '2026-03-20', '2026-06-21']) {
     }
     last = sky;
   }
+  // The light may come in steeper than the sun stands, but not from much higher, or shadows would not fit the hour
+  const noon = S.skyAt(12, at(day)).look.sunPos;
+  const steeper = (Math.asin(noon[1] / Math.hypot(...noon)) * 180) / Math.PI - S.sunAt(12, at(day)).height;
+  check(steeper >= 0 && steeper < 7, `${day}: at noon the light comes in ${steeper.toFixed(1)} degrees steeper than the sun stands`);
   check(S.skyAt(12, at(day)).time === 'day' && S.skyAt(12, at(day)).look.lamps === 0, `${day}: noon is not day`);
   check(S.skyAt(0, at(day)).time === 'night' && S.skyAt(0, at(day)).look.lamps === 1, `${day}: midnight is not night`);
 }
