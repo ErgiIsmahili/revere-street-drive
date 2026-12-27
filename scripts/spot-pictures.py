@@ -4,8 +4,8 @@ Takes pictures of any spot in the built game and writes them into the log, for p
 
     python3 scripts/spot-pictures.py "lincoln-yard -1300 300 1.2" "from-above -1300 300 0 60 -1.2"
 
-Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [day|golden|night|16:30] [low|high]. Yaw 0 looks
-north, 1.57 east. A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
+Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [day|golden|night|16:30] [low|high] [person]. Yaw 0
+looks north, 1.57 east. With `person` the camera goes up to whoever is closest to that place, 3.4 m from them. A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
 [spots] or [look] in the message, and "query: season=winter" on a line of its own adds to the address. Pictures come out of the log with scripts/read-pictures.py.
 """
 
@@ -20,6 +20,15 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 from play_common import ROOT, SAME_RANDOM, SHOTS, frames, launch, serve, wait_ready, watch_errors
+
+
+# Moves the camera up to somebody, where the spot looks from
+UP_CLOSE = """(p) => {
+  const all = [...__revereBench.game().npcs.people].filter((o) => o.renderX < 1e5);
+  const from = (o) => Math.hypot(o.renderX - p.x, o.renderZ - p.z);
+  const who = all.sort((a, b) => from(a) - from(b))[0];
+  if (who) __revereBench.setCameraPose({ ...p, x: who.renderX - Math.sin(p.yaw) * 3.4, z: who.renderZ + Math.cos(p.yaw) * 3.4 });
+}"""
 
 
 def spots() -> list[list[str]]:
@@ -56,7 +65,7 @@ def main() -> None:
         for name, x, z, yaw, *rest in todo:
             when = next((r for r in rest if r in ("day", "golden", "night") or ":" in r), "day")
             graphics = next((r for r in rest if r in ("low", "high")), "medium")
-            numbers = [float(r) for r in rest if r not in (when, graphics)]
+            numbers = [float(r) for r in rest if r not in (when, graphics, "person")]
             y, pitch, fov = (numbers + [2.4, -0.05, 60][len(numbers):])[:3]
             if graphics != shown:
                 page.evaluate("q => __revereBench.setQuality(q)", graphics)
@@ -68,6 +77,14 @@ def main() -> None:
             pose = {"x": float(x), "y": y, "z": float(z), "yaw": float(yaw), "pitch": pitch, "fov": fov}
             page.evaluate("p => __revereBench.setCameraPose(p)", pose)
             frames(page, 6)
+            if "person" in rest:
+                page.wait_for_timeout(6_000)
+                page.evaluate(UP_CLOSE, pose)
+                page.wait_for_timeout(5_000)
+                page.evaluate(UP_CLOSE, pose)
+                frames(page, 2)
+            cost = page.evaluate("() => { const { drawCalls, triangles } = __revereBench.getSnapshot(); return { drawCalls, triangles, people: __revereBench.game().npcs.cost ?? null }; }")
+            print(f"COST {name} {graphics} {cost}", flush=True)
             img = Image.open(BytesIO(page.screenshot(timeout=120_000))).convert("RGB")
             img.save(SHOTS / f"{name}.png")
             out = BytesIO()
