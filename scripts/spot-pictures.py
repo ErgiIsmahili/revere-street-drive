@@ -200,6 +200,7 @@ def main() -> None:
 
             name = "desktop" if part == "2" else "phone"
             device, more = DEVICES[name]
+            page.close()
             other = browser.new_context(**device).new_page()
             other.set_default_timeout(240_000)
             wrong = watch_errors(other)
