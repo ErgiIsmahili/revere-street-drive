@@ -7,8 +7,9 @@
 import * as THREE from 'three';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation';
-import { pick, rand, recordFor, rgb, wireCorners, type HouseBuilder, type HouseSite } from './revereHouses';
+import { houseBarrels, pick, rand, recordFor, rgb, wireCorners, type HouseBuilder, type HouseSite } from './revereHouses';
 import { blockThings } from './houseWear';
+import { spotHash } from './wear';
 import blocksFile from '../data/blockSpecs.json';
 
 type Rgb = [number, number, number];
@@ -486,6 +487,14 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
     if (!w.front && L > 5) {
       const at = (x: number, z: number): [number, number] => [w.cx + w.nz * x + w.nx * z, w.cz - w.nx * x + w.nz * z];
       blockThings(h, L, Math.min(0.3, getTerrainHeight(...at(0, 0.3)) - y0), top, Math.max(1, k.floors * (k.kind === 'walkup' || k.kind === 'garden' ? 2 : 1)), [w.cx, w.cz], (x) => site.street(...at(x, 0.3)) > 0.9 && !site.blocked(...at(x, 0.5), 0.1));
+      // Carts for the shop and the flats above it, along the side wall near the street
+      const end = site.street(...at(L / 2 - 1, 1)) < site.street(...at(1 - L / 2, 1)) ? 1 : -1;
+      const carts = k.kind === 'modern' || spotHash(w.cx, w.cz, 80) < 0.35 ? 0 : 2 + Math.floor(spotHash(w.cx, w.cz, 81) * 2.9);
+      for (let i = 0; i < carts; i++) {
+        const [x, z] = at(end * (L / 2 - 1.3 - i * 0.74), 0.5);
+        if (i * 0.74 > L - 2.6 || site.curb(x, z) < 2 || site.blocked(x, z, 0.2)) continue;
+        if (h.planning) houseBarrels.push([x, z, Math.atan2(w.nx, w.nz) + (spotHash(x, z, 82) - 0.5) * 0.3, i % 2 ? 0x26282b : i ? 0x4a2a26 : 0x1d3f8a]);
+      }
     }
 
     if (k.kind === 'strip') {

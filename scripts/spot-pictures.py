@@ -77,8 +77,6 @@ def main() -> None:
                 print(f"PICTURE {name} {i // 3000:03d} {data[i:i + 3000]}", flush=True)
             drawn = page.evaluate("() => __revereBench.getSnapshot()")
             print(f"DRAWN {name}: {drawn['drawCalls']} draw calls, {drawn['triangles']} triangles", flush=True)
-            for size in ([96, 128], [256, 192]):
-                print("FOUND", size, page.evaluate("""([w, h]) => { const out = []; __revereBench.game().world.group.traverse((o) => { const i = o.isInstancedMesh && o.material.map && o.material.map.image; if (i && i.width === w && i.height === h) for (let k = 0; k < o.count; k++) { const m = o.instanceMatrix.array; out.push([12, 14, 8, 10].map((j) => +m[k * 16 + j].toFixed(2)).join(' ')); } }); return out.slice(0, 60).join(' | '); }""", size), flush=True)
         browser.close()
     for e in errors:
         print("ERROR", e, flush=True)

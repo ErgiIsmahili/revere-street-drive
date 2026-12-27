@@ -5,6 +5,7 @@ import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation'
 import { heightCanvasToNormalMap, tileableFbm } from './textures';
 import { isHeroLandmarkFootprint } from './heroLandmarks';
 import { breathe } from './startup';
+import { weather } from './wear';
 
 function getBuildingBaseY(b: BuildingData): { baseY: number; minY: number } {
   const elev = getFootprintElevationRange(b.p);
@@ -1377,13 +1378,13 @@ function createBrickMaterial(
 
   const normalMap = sharedBumps('brick', repeatX, repeatY, 2.3, hc);
 
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = weather(new THREE.MeshStandardMaterial({
     map: tex,
     normalMap,
     normalScale: new THREE.Vector2(0.95, 0.95),
     roughness: 0.86,
     metalness: 0.04,
-  });
+  }), 'shop');
   archMatCache.set(key, mat);
   return mat;
 }
@@ -1432,13 +1433,13 @@ function createStuccoMaterial(baseHex: string, roughness = 0.78): THREE.MeshStan
   tex.repeat.set(3, 2);
   tex.anisotropy = 8;
 
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = weather(new THREE.MeshStandardMaterial({
     map: tex,
     normalMap: bumps,
     normalScale: new THREE.Vector2(0.7, 0.7),
     roughness,
     metalness: 0.05,
-  });
+  }), 'shop');
   archMatCache.set(key, mat);
   return mat;
 }
@@ -1494,13 +1495,13 @@ function createWoodSlatMaterial(baseHex = '#a66b3c', repeatX = 4): THREE.MeshSta
 
   const normalMap = sharedBumps('wood', repeatX, 1, 2.2, hc);
 
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = weather(new THREE.MeshStandardMaterial({
     map: tex,
     normalMap,
     normalScale: new THREE.Vector2(0.85, 0.85),
     roughness: 0.72,
     metalness: 0.05,
-  });
+  }), 'shop');
   archMatCache.set(key, mat);
   return mat;
 }
@@ -1548,13 +1549,13 @@ function createRibbedPanelMaterial(
 
   const normalMap = sharedBumps('rib', repeatX, 1, 2.0, hc);
 
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = weather(new THREE.MeshStandardMaterial({
     map: tex,
     normalMap,
     normalScale: new THREE.Vector2(0.85, 0.85),
     roughness: 0.44,
     metalness: 0.32,
-  });
+  }), 'shop');
   archMatCache.set(key, mat);
   return mat;
 }

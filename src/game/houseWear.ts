@@ -29,7 +29,7 @@ export function windowThings(h: HouseBuilder, face: Face, x: number, y: number, 
   if (old < 0.62) h.stain('sill', face, x, y - 0.05, w + 0.16, 0.45 + 0.7 * luck(2), SOOT, 0.11 + 0.28 * (0.62 - old), z);
   // Not in wide windows, small ones or those anybody could reach from the street
   if (w > 1.3 || w < 0.8 || tall < 1.3 || y < 2.4) return;
-  const share = (season() === 'winter' ? 0.012 : 0.13) * (face === 'f' ? 0.6 : 1);
+  const share = (season() === 'winter' ? 0.015 : 0.2) * (face === 'f' ? 0.7 : 1);
   if (luck(3) > share) return;
   h.little(() => {
     h.stand(face, x, y + 0.03, 0.56, 0.38, 0.36, CREAM, 'vent', z);

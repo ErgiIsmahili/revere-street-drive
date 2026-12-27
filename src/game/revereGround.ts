@@ -13,7 +13,7 @@ import { buildChunkedBufferMeshes, GeomBuffersLike, SpatialChunkManager } from '
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import { isPavedYard } from './revereHouses';
 import { season } from './season';
-import { WEAR_NOISE } from './wear';
+import { WEAR_GRAIN, WEAR_NOISE } from './wear';
 
 type Code = [number, number, number];
 
@@ -130,6 +130,7 @@ export const standAt = (x: number, z: number, roadGrid: RoadClearanceGrid): numb
 const NOISE = /* glsl */ `
   uniform float uWear;
   ${WEAR_NOISE}
+  ${WEAR_GRAIN}
   float rgHash(vec2 p) { return wearHash(p); }
   vec2 rgHash2(vec2 p) { return wearHash2(p); }
 `;
@@ -157,18 +158,18 @@ const ROAD_USE = /* glsl */ `
         float pa = fwidth(across) * 8.0 + 0.004, pl = fwidth(along) + 0.004;
         // Paved in stretches, some years apart
         base *= 0.90 + 0.20 * wearHash(vec2(floor(along / 83.0 + rgSeed * 19.0), rgSeed * 71.0));
-        base *= 0.86 + 0.28 * wearNoise(rvW * 0.33 + 7.0);
+        base *= 0.84 + 0.32 * wearNoise(rvW * 0.33 + 7.0);
         // Tires polish two tracks in each lane, and what drips out of cars darkens the middle between them
         float lane = abs(across - 0.5) - 0.21;
-        base *= 1.0 + 0.09 * (1.0 - smoothstep(0.02, 0.06, abs(abs(lane) - 0.095)));
-        base *= 1.0 - (0.10 + 0.14 * wearNoise(vec2(along * 0.19, rgSeed * 33.0))) * (1.0 - smoothstep(0.01, 0.07, abs(lane)));
+        base *= 1.0 + 0.05 * (1.0 - smoothstep(0.02, 0.06, abs(abs(lane) - 0.095)));
+        base *= 1.0 - (0.14 + 0.22 * wearNoise(vec2(along * 0.19, rgSeed * 33.0))) * (1.0 - smoothstep(0.01, 0.07, abs(lane)));
         // Cuts where a house got a new gas or water line, from the middle of the street to one curb
         float cutAt = along / 23.0 + rgSeed * 43.0;
         vec2 r5 = rgHash2(vec2(floor(cutAt), rgSeed * 67.0));
         if (r5.x < 0.18 + 0.42 * rgWear) {
           float d = max(abs((fract(cutAt) - 0.5) * 23.0 - (r5.y - 0.5) * 16.0) - 0.38, (0.5 - (r5.y > 0.5 ? across : 1.0 - across)) * 8.0);
           float hard = max(pa, pl);
-          base = mix(base, base * (fract(r5.x * 31.0) < 0.7 ? 0.66 : 1.2), 1.0 - smoothstep(-hard, hard, d));
+          base = mix(base, base * (fract(r5.x * 31.0) < 0.75 ? 0.58 : 1.25), 1.0 - smoothstep(-hard, hard, d));
           base *= 1.0 - 0.22 * (1.0 - smoothstep(0.012, 0.03 + hard, abs(d)));
         }
         // Long cracks that wander along the street, some of them filled
@@ -213,7 +214,7 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
     float tiny = wearGrain(rvW, 0.021);
     float pebble = rgHash(floor(rvW * 48.0)), speck = mix(0.5, pebble, tiny);
     float grain = 0.66 + 0.16 * rvGrainHi + 0.12 * rvGrainMid + 0.36 * speck + 0.5 * tiny * step(0.95, pebble); // a few stones shine
-    float tone = mix(0.60, 1.36, rgWear) * (0.82 + 0.36 * fract(rgSeed * 7.3)) * (0.88 + 0.24 * rvMacroWear);
+    float tone = mix(0.52, 0.88, rgWear) * (0.82 + 0.36 * fract(rgSeed * 7.3)) * (0.88 + 0.24 * rvMacroWear);
     float track = 1.0 - smoothstep(0.05, 0.13, abs(abs(across - 0.5) - 0.21));
     base *= tone * grain;
     if (rgKind > 0.75) {
@@ -241,10 +242,10 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
       float cell = floor(along / 11.0 + rgSeed * 37.0);
       float inCell = (fract(along / 11.0 + rgSeed * 37.0) - 0.5) * 11.0;
       vec2 r1 = rgHash2(vec2(cell, rgSeed * 91.0)), r2 = rgHash2(vec2(cell + 0.5, rgSeed * 57.0));
-      if (r1.x < 0.06 + 0.42 * rgWear) {
+      if (r1.x < 0.12 + 0.42 * rgWear) {
         vec2 q = abs(vec2(inCell - (r1.y - 0.5) * 4.0, (across - 0.16 - r2.x * 0.68) * 8.0)) - vec2(0.7 + r2.y * 2.1, 0.45 + r1.y * 0.9);
         float d = max(q.x, q.y);
-        base = mix(base, base * (r2.y < 0.65 ? 0.60 + 0.25 * r2.y : 1.22), 1.0 - smoothstep(-px, px, d));
+        base = mix(base, base * (r2.y < 0.7 ? 0.54 + 0.25 * r2.y : 1.28), 1.0 - smoothstep(-px, px, d));
         base *= 1.0 - 0.26 * (1.0 - smoothstep(0.02, 0.05 + px, abs(d)));
       }
       // Long narrow trenches where gas and water lines were dug up
@@ -253,7 +254,7 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
       if (r3.x < 0.55 * smoothstep(0.15, 0.45, rgWear)) {
         float d = abs(across - 0.2 - 0.6 * r3.y) * 8.0 - 0.38;
         float pw = fwidth(across) * 8.0 + 0.004;
-        base = mix(base, base * (fract(r3.y * 7.0) < 0.6 ? 0.70 : 1.18), 1.0 - smoothstep(-0.02, 0.02 + pw, d));
+        base = mix(base, base * (fract(r3.y * 7.0) < 0.65 ? 0.64 : 1.22), 1.0 - smoothstep(-0.02, 0.02 + pw, d));
         base *= 1.0 - 0.20 * (1.0 - smoothstep(0.01, 0.04 + pw, abs(d)));
       }
       // Tar poured along cracks on middle-aged streets: across the road, and along the seams between lanes

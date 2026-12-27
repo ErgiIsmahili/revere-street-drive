@@ -3021,7 +3021,7 @@ async function buildRoadsAndSidewalks(
       normalScale: new THREE.Vector2(isMajor ? 0.65 : 0.60, isMajor ? 0.65 : 0.60),
       roughness: isMajor ? 0.90 : 0.92,
       metalness: isMajor ? 0.08 : 0.06,
-      envMapIntensity: isMajor ? 1.55 : 1.32,
+      envMapIntensity: isMajor ? 1.0 : 0.9,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       vertexColors: true,

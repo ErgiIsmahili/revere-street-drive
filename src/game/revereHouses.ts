@@ -1630,6 +1630,7 @@ export class HouseBuilder {
     let drive = 0;
     /** How far back the driveway goes, and where the back of a car parked in it is. */
     let [back, rear] = [D, D];
+    let parked = false;
     for (const s of R() < 0.5 ? [1, -1] : [-1, 1]) {
       const x = s * (W + 1.55);
       // On a corner lot one side of the house can be a street
@@ -1660,6 +1661,7 @@ export class HouseBuilder {
         const out = R() < 0.3 ? 1 : -1; // most people pull in nose first
         // Left empty where the street cuts across the end of the driveway
         const fits = !spec.edge || [-0.95, 0.95].every((e) => site.street(...world(carX + e, at + 2.25)) > 0.05);
+        parked = fits;
         if (this.planning && fits) drivewayCars.push([wx, wz, Math.atan2(f.nx * out, -f.nz * out)]);
       }
     } else drive = 0;
@@ -1718,14 +1720,16 @@ export class HouseBuilder {
         this.panel('vinyl', [x, G(x, a) - 0.05, a], [x, G(x, b) - 0.05, b], [x, G(x, b) + 1.75, b], [x, G(x, a) + 1.75, a], rgb(WHITE));
       }
     }
-    // The city's blue recycling cart, and a brown or black one for trash: by the side door behind the car, or against the front
+    // The city's blue recycling cart, and a brown or black one for trash: at the corner by the driveway, behind the car that is
+    // parked there, or against the front
     const old = R() < 0.4;
     const color = R() < 0.5 ? 0x4a2a26 : 0x26282b;
     if ((old || spotHash(f.cx, f.cz, 30) < 0.4) && !spec.bare) {
       const s = drive || (doorX > 0 ? -1 : 1);
-      const beside = drive !== 0 && rear - 1.5 > back;
+      const from = parked ? rear - 0.45 : D - 0.75;
+      const beside = drive !== 0 && from - 1.05 > back && !(parked && spotHash(f.cx, f.cz, 33) < 0.6);
       for (const [i, c] of [0x1d3f8a, color].entries()) {
-        const [x, z] = beside ? [s * (W + 0.44), rear - 0.45 - i * 0.7] : [s * (W - 0.42 - i * 0.7), lip + 0.44];
+        const [x, z] = beside ? [s * (W + 0.44), from - i * 0.7] : [s * (W - 0.42 - i * 0.7), lip + 0.44];
         if (!beside && ((x + 0.35 > taken[0] && x - 0.35 < taken[1]) || room - (lip - D) < 1)) continue;
         const turn = beside ? s * Math.PI / 2 : 0;
         const askew = (spotHash(f.cx, f.cz, 31 + i) - 0.5) * 0.3;
