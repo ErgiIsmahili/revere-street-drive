@@ -116,7 +116,8 @@ Good enough for a game, and for nothing else:
 - **To try it here:** `node server/local.mjs --port 8787`, then open the game with `?rooms=ws://127.0.0.1:8787`.
 - **After changing what the server does:** run `npm run build:rooms` and commit `cloudflare/worker.js`. `npm run verify:rooms`
   fails until that is done. Once the change is on `main`, it runs within a minute or two.
-- **The weather** here is the real one when the server is started by hand, and none in tests. `/weather` shows what players get, for
+- **The weather** here is the real one when the server is started by hand, and none in tests. A game opened from `localhost` only asks a
+  server that is given with `?rooms=`. `/weather` shows what players get, for
   instance `{"kind":"snow","amount":0.35,"clouds":1,"lying":0.4,"wind":6,"temperature":-2}`. The weather service likes to know who asks:
   a way to reach the owner can be put into the `User-Agent` in `weather.ts`.
 - **To try the real one:** put [server] into the commit message, and GitHub plays the built game on two phones against it, in

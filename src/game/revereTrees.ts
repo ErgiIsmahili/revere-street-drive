@@ -259,6 +259,8 @@ class TreeShape {
   private u: number[] = [];
   private c: number[] = [];
   private ix: number[] = [];
+  /** How many of the corners belong to trunk and limbs, which come first. */
+  private wood = 0;
 
   /** `even` is the crown's radius against the height. */
   constructor(private readonly even: number) {}
@@ -294,6 +296,7 @@ class TreeShape {
       const q = base + k * (sides + 1) + i;
       this.ix.push(q, q + 1, q + sides + 1, q + sides + 1, q + 1, q + sides + 2);
     }
+    this.wood = this.ix.length;
   }
 
   /** A spray that grows from `from` along `dir` and faces roughly along `face`. `light` says how each corner is lit: which way it faces, and how bright. */
@@ -314,6 +317,7 @@ class TreeShape {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
     g.setIndex(this.ix);
+    g.userData.wood = this.wood;
     return g;
   }
 }
@@ -510,18 +514,28 @@ export function buildMappedTrees(
 ): void {
   if (trees.length === 0) return;
   const pictures: Partial<Record<'bare' | 'leaves', THREE.DataTexture>> = {};
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, forceSinglePass: true, roughness: 1, metalness: 0, envMapIntensity: 0.6 });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.6 });
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5, side: THREE.DoubleSide });
+  /** Bare twigs are see-through, which leaves are not. */
+  const twigs = new THREE.MeshStandardMaterial({ vertexColors: true, alphaTest: 0.5, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, roughness: 1, metalness: 0, envMapIntensity: 0.6 });
+  /** The shapes of trees that lose their leaves, and whether they are the ones for far away. */
+  const shedding: [THREE.BufferGeometry, boolean][] = [];
+  /** Which part of a tree is drawn with which of the two. */
+  const divide = (shape: THREE.BufferGeometry, far: boolean): void => {
+    const [all, wood] = [shape.index!.count, shape.userData.wood as number];
+    shape.clearGroups();
+    if (season() !== 'winter') shape.addGroup(0, all, 0);
+    else if (far) shape.addGroup(0, all, 1);
+    else {
+      shape.addGroup(0, wood, 0);
+      shape.addGroup(wood, all - wood, 1);
+    }
+  };
   const dress = (now: Season): void => {
     const bare = now === 'winter';
-    material.map = depth.map = pictures[bare ? 'bare' : 'leaves'] ??= drawFoliage(bare);
+    material.map = twigs.map = depth.map = pictures[bare ? 'bare' : 'leaves'] ??= drawFoliage(bare);
     leafy.value = bare ? 0 : 1;
-    // Leaves have edges, and twigs are see-through
-    if (material.transparent !== bare) {
-      material.transparent = bare;
-      material.alphaToCoverage = !bare;
-      material.needsUpdate = true;
-    }
+    for (const [shape, far] of shedding) divide(shape, far);
     turning.value = now === 'fall' ? 1 : 0;
     const c = new THREE.Color();
     COLORS[now].forEach((hex, i) => {
@@ -532,7 +546,7 @@ export function buildMappedTrees(
   dress(season());
   onSeason(dress);
 
-  material.onBeforeCompile = (shader) => {
+  material.onBeforeCompile = twigs.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uWindTime: wind, uWind: windForce, uColors: colors, uLeafy: leafy, uTurning: turning });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform float uWind;\nuniform float uLeafy;\nuniform float uTurning;\nuniform vec3 uColors[16];\nvarying float vThin;')
@@ -553,14 +567,14 @@ export function buildMappedTrees(
       // Bark has its own color. What stands in for the color of the tree says which row and which of its four it is
       .replace(
         '#include <color_vertex>',
-        `vColor = color;
+        `vec3 rvTone = color.rgb; // phones pack a fourth number into it
         vThin = 0.0;
         #ifdef USE_INSTANCING_COLOR
           if (uv.x < 0.5 || uv.y < 0.5) {
             float rvRow = instanceColor.r < 0.05 ? 0.0 : instanceColor.r < 0.25 ? 4.0 : instanceColor.r < 0.7 ? 8.0 : 12.0;
             float rvOne = instanceColor.g < 0.05 ? 0.0 : instanceColor.g < 0.25 ? 1.0 : instanceColor.g < 0.7 ? 2.0 : 3.0;
             // Bare twigs hardly shade each other
-            if (uv.y < 0.5) vColor = mix(vec3(0.85), vColor, 0.15 + 0.85 * uLeafy);
+            if (uv.y < 0.5) rvTone = mix(vec3(0.85), rvTone, 0.15 + 0.85 * uLeafy);
             vec3 rvHue = uColors[int(rvRow + rvOne)];
             if (uTurning > 0.0 && rvRow < 11.0) {
               // Low and on one side the leaves are the last to turn
@@ -568,8 +582,13 @@ export function buildMappedTrees(
               rvHue = mix(rvHue, vec3(0.16, 0.2, 0.05), smoothstep(0.45, 0.95, rvLate) * (0.25 + 0.65 * instanceColor.b));
               vThin = uTurning * smoothstep(0.35, 1.0, fract(instanceColor.b * 7.3)) * 0.62;
             }
-            vColor *= rvHue * (0.85 + 0.3 * instanceColor.b);
+            rvTone *= rvHue * (0.85 + 0.3 * instanceColor.b);
           }
+        #endif
+        #ifdef USE_COLOR_ALPHA
+          vColor = vec4(rvTone, 1.0);
+        #else
+          vColor = rvTone;
         #endif`
       );
     shader.fragmentShader = shader.fragmentShader
@@ -592,7 +611,7 @@ export function buildMappedTrees(
       .replace(
         '#include <alphatest_fragment>',
         `if (vMapUv.y < 0.5 && uLeafy < 0.5) {
-          if (diffuseColor.a < 0.09) discard;
+          if (diffuseColor.a < 0.02) discard;
         } else {
           #include <alphatest_fragment>
         }`
@@ -617,8 +636,10 @@ export function buildMappedTrees(
         #endif`
       );
   };
-  material.customProgramCacheKey = () => 'revere-mapped-trees-v6';
-  snowHold(material, 'rvSnow');
+  for (const m of [material, twigs]) {
+    m.customProgramCacheKey = () => 'revere-mapped-trees-v6';
+    snowHold(m, 'rvSnow');
+  }
 
   const simple = isPhoneMode() || isLightMode();
   type Near = keyof typeof KINDS | 'spruce';
@@ -647,13 +668,22 @@ export function buildMappedTrees(
   }
 
   const seeds: Record<Near, number> = { maple: 5, oak: 17, linden: 29, locust: 41, pine: 53, spruce: 61 };
-  const shape = (name: Near, far: boolean): THREE.BufferGeometry => (name === 'spruce' ? spruce(far) : broadleaf(KINDS[name], seeds[name], far));
+  const shape = (name: Near, far: boolean): THREE.BufferGeometry => {
+    if (name === 'spruce') return spruce(far);
+    const g = broadleaf(KINDS[name], seeds[name], far);
+    if (name !== 'pine') {
+      shedding.push([g, far]);
+      divide(g, far);
+    }
+    return g;
+  };
+  const drawnWith = (name: Near): THREE.Material | THREE.Material[] => (name === 'spruce' || name === 'pine' ? material : [material, twigs]);
   const chunkSize = 200;
   const near = 45;
   for (const [name, list] of Object.entries(nearby) as [Near, InstancedPlacement[]][]) {
-    buildChunkedInstancedMesh(shape(name, false), material, list, parent, chunkMgr, { chunkSize, maxDist: near, shadowDist: near, castShadow: true, useColors: true, depthMaterial: depth });
+    buildChunkedInstancedMesh(shape(name, false), drawnWith(name), list, parent, chunkMgr, { chunkSize, maxDist: near, shadowDist: near, castShadow: true, useColors: true, depthMaterial: depth });
   }
   for (const [name, list] of Object.entries(distant) as [Near, InstancedPlacement[]][]) {
-    buildChunkedInstancedMesh(shape(name, true), material, list, parent, chunkMgr, { chunkSize, maxDist: 620, minDist: near, shadowDist: 130, castShadow: true, useColors: true, depthMaterial: depth });
+    buildChunkedInstancedMesh(shape(name, true), drawnWith(name), list, parent, chunkMgr, { chunkSize, maxDist: 620, minDist: near, shadowDist: 130, castShadow: true, useColors: true, depthMaterial: depth });
   }
 }

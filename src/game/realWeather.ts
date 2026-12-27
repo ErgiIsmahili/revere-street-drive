@@ -1,8 +1,15 @@
+import { roomServer } from '../net/server';
 import { readWeather, type WeatherNow } from '../net/weather';
 
 /** The server has a new answer about as often (ms). */
 const EVERY = 15 * 60e3;
 const PATIENCE = 8000;
+
+/** Where to ask, or null. Somebody working on the game has only the weather of a server on the same computer (server/local.mjs). */
+export function weatherServer(): string | null {
+  const own = /^(localhost|127\.0\.0\.1)?$/.test(window.location.hostname);
+  return own && !new URLSearchParams(window.location.search).has('rooms') ? null : roomServer();
+}
 
 /**
  * The weather in Revere right now, from the game's server (server/weather.ts). Asks when the game starts and then every quarter of
