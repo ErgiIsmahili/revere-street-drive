@@ -1854,6 +1854,9 @@ export type RoadMarkingStyle =
   | 'park4'
   | 'shoulder30'
   | 'shoulder38'
+  | 'shoulders1'
+  | 'shoulders2'
+  | 'shoulders3'
   | 'major3_21'
   | 'major3_12'
   | 'major4'
@@ -2123,6 +2126,24 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
       drawWeatheredStripe(12, 6, YELLOW_LINE);
       drawDashedLane((lanes + 15) / 2, 6, WHITE_LINE);
       drawWeatheredStripe(lanes - 3, 6, WHITE_LINE);
+    } else if (style === 'shoulders1' || style === 'shoulders2' || style === 'shoulders3') {
+      // One way with a paved shoulder on both sides: Route 1 (three lanes) and Copeland Circle (two, or one)
+      const [left, right] = { shoulders1: [0.295, 0.648], shoulders2: [0.168, 0.832], shoulders3: [0.085, 0.774] }[style].map((u) => S * u);
+      drawWeatheredStripe(left - 5, 5.5, YELLOW_LINE);
+      drawWeatheredStripe(right, 5.5, WHITE_LINE);
+      if (style === 'shoulders3') for (const k of [1, 2]) drawDashedLane(left + ((right - left) * k) / 3, 5, WHITE_LINE);
+      if (style === 'shoulders2') drawWeatheredStripe((left + right) / 2 - 2.5, 5, WHITE_LINE);
+      if (style === 'shoulders1') {
+        // Stripes that run back from the lane over both shoulders, where the circle used to have a second lane
+        for (const [from, to, color] of [[left - 4, S * 0.03, YELLOW_LINE], [right + 4, S * 0.97, WHITE_LINE]] as const) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 13;
+          ctx.beginPath();
+          ctx.moveTo(from, S * 0.3);
+          ctx.lineTo(to, S * 0.62);
+          ctx.stroke();
+        }
+      }
     } else if (style === 'major3_21') {
       // 3-lane two-way arterial: 1 backward lane on left (u=0..0.35), 2 forward lanes on right (u=0.35..1)
       drawWeatheredStripe(14, 5.8, WHITE_LINE);

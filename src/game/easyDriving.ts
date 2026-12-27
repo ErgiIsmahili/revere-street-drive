@@ -118,6 +118,7 @@ function laneCenters(road: RoadData): number[] {
   const w = s.effW;
   if (s.oneWay) {
     if (s.lanes === 1) return [s.shift];
+    if (s.hasCurbParking && s.lanes === 3) return [-1, 0, 1].map((k) => s.shift + (k * s.parkedLane * 4) / 3);
     if (s.hasCurbParking) return [s.shift - s.parkedLane, s.shift + s.parkedLane];
     if (s.lanes === 2) return [-0.23 * w, 0.23 * w];
     if (s.lanes === 3) return [-0.32 * w, 0, 0.32 * w];
