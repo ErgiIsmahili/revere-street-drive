@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pointAlong } from '../data/measuredLine';
 import { onEliotCircle } from '../data/eliotCircle';
 import {
   REVERE_CITY,
@@ -962,6 +963,9 @@ function getRevereRouteShieldSlot(name: string): number | null {
 // ---------------------------------------------------------------------------
 // 5. MAIN BUILDER: TRAFFIC SIGNALS, SIGNS, AND PAVEMENT MARKINGS
 // ---------------------------------------------------------------------------
+/** Streets that come before the ones they cross, however little is left to drive between the parked cars. */
+const COMES_FIRST = new Set(['Ocean Avenue', 'Winthrop Avenue', 'North Shore Road']);
+
 interface JunctionLeg {
   roadIdx: number;
   roadName: string;
@@ -975,6 +979,8 @@ interface JunctionLeg {
   mid: number;
   /** What stop lines and signs on the streets across keep clear of. The traffic plan has its stops there. */
   cross: number;
+  /** Which street of a corner comes first, for the first green and the stop signs. */
+  rank: number;
   roadY: number;
   hasSidewalk: boolean;
   dirX: number; // points AWAY from junction along road
@@ -1021,6 +1027,9 @@ export function buildRevereTrafficAndSigns(
     const drive = halfW - (beside[0] + beside[1]) / 2;
     const { shift } = getRoadLaneSpec(road);
     const cross = isMeasuredBroadway(road) ? [6.2, 6.4, 7.4][(road.ln ?? 2) - 2] ?? 6.2 : halfW;
+    // By the room there is to drive; a parking lane counts for half. The traffic plan depends on it, so streets that were
+    // measured after that was made keep the place they had
+    const rank = road.pk && COMES_FIRST.has(roadName) ? (road.ow ? 8.5 : 11.4) : drive + cross;
     const roadY = road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075;
     const swSpec = getRoadSidewalkSpec(road);
     const oneWay = Boolean(road.ow);
@@ -1048,6 +1057,7 @@ export function buildRevereTrafficAndSigns(
         drive,
         mid: -shift,
         cross,
+        rank,
         roadY,
         hasSidewalk: swSpec.hasSidewalk,
         dirX: tx,
@@ -1065,6 +1075,7 @@ export function buildRevereTrafficAndSigns(
         drive,
         mid: shift,
         cross,
+        rank,
         roadY,
         hasSidewalk: swSpec.hasSidewalk,
         dirX: -tx,
@@ -1148,9 +1159,7 @@ export function buildRevereTrafficAndSigns(
     const sorted = [...legs].sort((a, b) => {
       if (a.roadType !== b.roadType) return a.roadType - b.roadType;
       if (a.isIncoming !== b.isIncoming) return a.isIncoming ? -1 : 1;
-      // By the room there is to drive; a parking lane counts for half. Which street gets the first green depends on it,
-      // and the traffic plan on that
-      return b.drive + b.cross - (a.drive + a.cross);
+      return b.rank - a.rank;
     });
     for (const leg of sorted) {
       const dup = out.find(
@@ -1522,7 +1531,10 @@ export function buildRevereTrafficAndSigns(
           // 1. Paint crisp white STOP BAR behind crosswalk on approaching lane(s)
           const stopSetback = Math.min(leg.segLen - 2.0, maxCrossHalfW + 4.35);
           if (stopSetback >= 4.2) {
-            const line = (across: number): [number, number] => [node.x + leg.dirX * stopSetback + rx * across, node.z + leg.dirZ * stopSetback + rz * across];
+            // A street as wide as Ocean Avenue can reach past the first bend of the one that comes in
+            const past = maxCrossHalfW > 8.5 && stopSetback < maxCrossHalfW + 4 ? pointAlong(REVERE_CITY.roads[leg.roadIdx].p, node, leg, maxCrossHalfW + 4.35, 2) : null;
+            const [mx, mz, ux, uz] = past ?? [node.x + leg.dirX * stopSetback, node.z + leg.dirZ * stopSetback, leg.dirX, leg.dirZ];
+            const line = (across: number): [number, number] => [mx + uz * across, mz - ux * across];
             const free = ([x, z]: [number, number]): boolean => roadGrid.minOtherRoadClearance(x, z, leg.roadIdx) > 0.25 - atCurb;
             // In the middle of the lane, or a little to the right where another street comes in at a slant
             const inLane = line(leg.mid + (leg.oneWay ? 0 : leg.drive * 0.5));
@@ -1535,8 +1547,8 @@ export function buildRevereTrafficAndSigns(
                 sx,
                 leg.roadY + 0.017,
                 sz,
-                -leg.dirX,
-                -leg.dirZ,
+                -ux,
+                -uz,
                 barW,
                 0.68,
                 u0,
@@ -1548,8 +1560,8 @@ export function buildRevereTrafficAndSigns(
               registerStopControl({
                 x: sx,
                 z: sz,
-                dirX: -leg.dirX,
-                dirZ: -leg.dirZ,
+                dirX: -ux,
+                dirZ: -uz,
                 kind: 'signal',
                 phase,
               });
