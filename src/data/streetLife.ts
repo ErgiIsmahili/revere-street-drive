@@ -9,12 +9,12 @@ import { SCHOOL_SITES } from './schoolSites';
 
 /** People on 100 meters of one sidewalk at noon in fair weather. */
 const STREETS: Record<string, number> = {
-  Broadway: 3.4,
-  'Shirley Avenue': 5,
-  'Beach Street': 2.2,
-  'Revere Beach Boulevard': 3,
-  'Revere Street': 1.6,
-  'Ocean Avenue': 1.5,
+  Broadway: 6,
+  'Shirley Avenue': 7.5,
+  'Beach Street': 3,
+  'Revere Beach Boulevard': 6.5,
+  'Revere Street': 2.4,
+  'Ocean Avenue': 1.8,
   'Winthrop Avenue': 1.3,
   'Squire Road': 0.7,
   'Bennington Street': 0.8,
@@ -45,7 +45,7 @@ interface Hub {
 const middle = (outline: number[][]): [number, number] => [0, 1].map((k) => outline.reduce((sum, p) => sum + p[k], 0) / outline.length) as [number, number];
 
 const HUBS: Hub[] = [
-  { x: -1490, z: 1300, reach: 170, more: 3.6, when: 'day' }, // Broadway by City Hall
+  { x: -1490, z: 1300, reach: 170, more: 3.5, when: 'day' }, // Broadway by City Hall
   { x: -1130, z: 480, reach: 160, more: 1.4, when: 'day' }, // Broadway by Revere Street
   { x: -60, z: 1275, reach: 220, more: 1.8, when: 'late' }, // Shirley Avenue
   { x: 926, z: -445, reach: 90, more: 5, when: 'late' }, // Kelly's
@@ -93,7 +93,7 @@ const COLD: Record<Season, { street: number; beach: number }> = {
   summer: { street: 1, beach: 1 },
   spring: { street: 0.85, beach: 0.45 },
   fall: { street: 0.85, beach: 0.4 },
-  winter: { street: 0.68, beach: 0.16 },
+  winter: { street: 0.8, beach: 0.16 },
 };
 const BY_THE_SEA = new Set(['Revere Beach Boulevard', 'Ocean Avenue']);
 
@@ -118,7 +118,7 @@ export function howBusy(base: number, name: string | undefined, x: number, z: nu
 
 /** People on 100 meters of the beach itself. */
 export const howBusyBeach = ({ hour, season, rain }: Moment): number =>
-  ({ summer: 7, spring: 1.1, fall: 1, winter: 0.5 })[season] * atHour([[5, 0.05], [7, 0.3], [10, 0.8], [13, 1], [17, 0.8], [19.5, 0.4], [21, 0.12], [23, 0.03]], hour) * (rain ? 0.2 : 1);
+  ({ summer: 12, spring: 1.4, fall: 1, winter: 0.5 })[season] * atHour([[5, 0.05], [7, 0.3], [10, 0.8], [13, 1], [17, 0.8], [19.5, 0.4], [21, 0.12], [23, 0.03]], hour) * (rain ? 0.2 : 1);
 
 /** Whether anybody would go for a run. */
 export const joggersOut = ({ hour, rain }: Moment): boolean => hour > 5.6 && hour < 20.5 && !rain;

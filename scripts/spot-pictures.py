@@ -5,7 +5,8 @@ Takes pictures of any spot in the built game and writes them into the log, for p
     python3 scripts/spot-pictures.py "lincoln-yard -1300 300 1.2" "from-above -1300 300 0 60 -1.2"
 
 Each spot is: name x z yaw [height above ground, 2.4] [pitch, -0.05] [fov, 60] [day|golden|night|16:30] [low|high] [person]. Yaw 0
-looks north, 1.57 east. With `person` the camera goes up to whoever is closest to that place, 3.4 m from them. A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
+looks north, 1.57 east. With `person` the camera goes up to whoever is closest to that place, 3.4 m from them; `person=bus:7`
+takes somebody who waits for a bus, from 7 m, and `person=bus:7:front` from the front (or walk, cross, stay, bench, train, kellys, play, dog, stroller). A time is what the clock in Revere shows, today. Graphics are on medium unless it says otherwise. On GitHub the spots come from the commit message: one "spot: name x z yaw ..." line each, with
 [spots] or [look] in the message, and "query: season=winter" on a line of its own adds to the address. Pictures come out of the log with scripts/read-pictures.py.
 """
 
@@ -24,10 +25,13 @@ from play_common import ROOT, SAME_RANDOM, SHOTS, frames, launch, serve, wait_re
 
 # Moves the camera up to somebody, where the spot looks from
 UP_CLOSE = """(p) => {
-  const all = [...__revereBench.game().npcs.people].filter((o) => o.renderX < 1e5);
+  const [what, far, front] = p.who.split(':');
+  const away = Number(far ?? 3.4);
+  const all = [...__revereBench.game().npcs.people].filter((o) => o.renderX < 1e5 && (!what || o.doing === what));
   const from = (o) => Math.hypot(o.renderX - p.x, o.renderZ - p.z);
   const who = all.sort((a, b) => from(a) - from(b))[0];
-  if (who) __revereBench.setCameraPose({ ...p, x: who.renderX - Math.sin(p.yaw) * 3.4, z: who.renderZ + Math.cos(p.yaw) * 3.4 });
+  const yaw = who && front ? who.heading + Math.PI - 0.45 : p.yaw;
+  if (who) __revereBench.setCameraPose({ ...p, yaw, x: who.renderX - Math.sin(yaw) * away, z: who.renderZ + Math.cos(yaw) * away });
 }"""
 
 
@@ -65,7 +69,7 @@ def main() -> None:
         for name, x, z, yaw, *rest in todo:
             when = next((r for r in rest if r in ("day", "golden", "night") or ":" in r), "day")
             graphics = next((r for r in rest if r in ("low", "high")), "medium")
-            numbers = [float(r) for r in rest if r not in (when, graphics, "person")]
+            numbers = [float(r) for r in rest if r not in (when, graphics) and not r.startswith("person")]
             y, pitch, fov = (numbers + [2.4, -0.05, 60][len(numbers):])[:3]
             if graphics != shown:
                 page.evaluate("q => __revereBench.setQuality(q)", graphics)
@@ -76,8 +80,12 @@ def main() -> None:
                 page.evaluate("t => __revereBench.setTimeOfDay(t)", when)
             pose = {"x": float(x), "y": y, "z": float(z), "yaw": float(yaw), "pitch": pitch, "fov": fov}
             page.evaluate("p => __revereBench.setCameraPose(p)", pose)
+            # Whoever is on foot gathers around the camera
+            page.evaluate("p => __revereBench.game().npcs.initAround(p.x, p.z)", pose)
             frames(page, 6)
-            if "person" in rest:
+            person = next((r for r in rest if r.startswith("person")), None)
+            if person:
+                pose["who"] = person.partition("=")[2]
                 page.wait_for_timeout(6_000)
                 page.evaluate(UP_CLOSE, pose)
                 page.wait_for_timeout(5_000)

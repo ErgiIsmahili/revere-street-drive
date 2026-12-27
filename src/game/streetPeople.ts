@@ -6,7 +6,7 @@ import { type Mover, type Path, type PathSpot, Crosswalks, Paths, along, isClear
 import { LIGHTS, sinceGreen } from './lightCycle';
 import { atMapEnd } from './mapEnd';
 import { angleTo } from './smooth';
-import { type Crosswalk, benchSeats, busShelters } from './streetSpots';
+import { type Crosswalk, benchSeats, busShelters, posts } from './streetSpots';
 import type { StopLine } from './trafficAndSigns';
 import type { TrafficPlan } from './trafficPlan';
 
@@ -125,12 +125,15 @@ export class Walker {
 
 /** Where nobody ever is. */
 const AWAY = 1e6;
-/** People are around the player up to here (m), and come and go beyond what can be seen. */
-const REACH = 150;
-const GONE = 185;
+/** People are around the player up to here (m), where there are many of them and where there are few, as on a phone. */
+const REACH = { many: 150, few: 90 };
+/** They come and go this far from there (m). */
+const EDGE = { from: -46, to: 16, gone: 35 };
 /** Not much more than this many in one crossing at a time. */
 const CHECKS = 2;
 const CURB = 0.7;
+const SQUARE = 4;
+const squareOf = (x: number, z: number): number => (Math.floor(x / SQUARE) + 2048) * 8192 + Math.floor(z / SQUARE) + 2048;
 
 export class StreetPeople {
   public readonly walkers: Walker[];
@@ -153,6 +156,9 @@ export class StreetPeople {
   private picks: { path: Path; s: number; weight: number }[] = [];
   private round = 0;
   private frame = 0;
+  private readonly reach: number;
+  /** Poles, trunks and hydrants by the square of 4 m they are in: x, z and radius. */
+  private readonly posts = new Map<number, number[]>();
 
   constructor(
     private readonly ground: Ground,
@@ -166,7 +172,23 @@ export class StreetPeople {
     this.dog = looks.findIndex((l) => l.id === 'dog');
     this.stroller = looks.findIndex((l) => l.id === 'stroller');
     this.signals = ground.stopLines.filter((l) => l.kind === 'signal');
+    this.reach = most > 40 ? REACH.many : REACH.few;
+    for (let i = 0; i < posts.length; i += 3) {
+      const at = squareOf(posts[i], posts[i + 1]);
+      const list = this.posts.get(at);
+      if (list) list.push(posts[i], posts[i + 1], posts[i + 2]);
+      else this.posts.set(at, [posts[i], posts[i + 1], posts[i + 2]]);
+    }
     this.findStays();
+  }
+
+  /** Whether a pole or a tree stands within `room` of a place. */
+  private postAt(x: number, z: number, room: number): boolean {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const list = this.posts.get(squareOf(x + i * SQUARE, z + j * SQUARE));
+      if (list) for (let k = 0; k < list.length; k += 3) if (Math.hypot(list[k] - x, list[k + 1] - z) < room + list[k + 2]) return true;
+    }
+    return false;
   }
 
   /** How many are out there right now, with their dogs. */
@@ -215,11 +237,11 @@ export class StreetPeople {
       const d = Math.hypot(stay.x - x, stay.z - z);
       if (stay.who) {
         // They get up when their time is over, or are gone when nobody looks
-        if (d > GONE) this.leave(stay.who);
+        if (d > this.reach + EDGE.gone) this.leave(stay.who);
         else if (stay.turn > howMany(stay.what, now) + 0.08 && !stay.who.seen && d > 40) this.leave(stay.who);
         continue;
       }
-      if (d > REACH || stay.turn > howMany(stay.what, now) || (!arrived && d < 95)) continue;
+      if (d > this.reach || stay.turn > howMany(stay.what, now) || (!arrived && d < this.reach - 55)) continue;
       if (!stay.sits && stay.what !== 'train' && this.ground.touches(stay.x, stay.z, 0.2)) {
         stay.turn = 2; // something stands there
         continue;
@@ -397,7 +419,7 @@ export class StreetPeople {
     const reach = n === 2 ? 0.42 : 0.5 + n * 0.06;
     along(path, s, -path.curb * Math.max(0, path.room - 0.35), spot);
     const [cx, cz] = [spot.x, spot.z];
-    if (this.ground.touches(cx, cz, reach + 0.2) || this.ground.toStreet(cx, cz, -1) < reach + 0.35) return false;
+    if (this.ground.touches(cx, cz, reach + 0.2) || this.postAt(cx, cz, reach + 0.3) || this.ground.toStreet(cx, cz, -1) < reach + 0.35) return false;
     for (const o of this.walkers) if (o.active && Math.hypot(o.renderX - cx, o.renderZ - cz) < 5) return false;
     const turn = dice() * 6.28;
     for (let k = 0; k < n; k++) {
@@ -450,7 +472,7 @@ export class StreetPeople {
   public settle(x: number, z: number, now: Moment): void {
     this.moment = now;
     for (const w of this.walkers) this.leave(w);
-    const wanted = this.survey(x, z, 7, REACH);
+    const wanted = this.survey(x, z, 7, this.reach);
     this.tendStays(now, x, z, true);
     const most = Math.min(this.walkers.length - 4, this.count + wanted);
     for (let tries = 0; this.count < most && tries < most * 5; tries++) {
@@ -467,11 +489,11 @@ export class StreetPeople {
   /** Lets people come and go at the edge of what can be seen. */
   private balance(x: number, z: number, now: Moment): void {
     this.moment = now;
-    for (const w of this.walkers) if (w.active && !w.leader && !w.stay && w.distance > GONE) this.leave(w);
+    for (const w of this.walkers) if (w.active && !w.leader && !w.stay && w.distance > this.reach + EDGE.gone) this.leave(w);
     this.tendStays(now, x, z, false);
-    const wanted = this.survey(x, z, 104, REACH + 16);
+    const wanted = this.survey(x, z, this.reach + EDGE.from, this.reach + EDGE.to);
     let walking = 0;
-    for (const w of this.walkers) if (w.active && !w.stay && !w.thing && w.distance < REACH + 16) walking++;
+    for (const w of this.walkers) if (w.active && !w.stay && !w.thing && w.distance < this.reach + EDGE.to) walking++;
     this.shortBy = Math.min(this.walkers.length - 3, wanted) - walking;
     // Too many, as it got late: those whom nobody sees go home
     if (this.shortBy < -4) for (const w of this.walkers) if (this.shortBy < -2 && w.active && !w.leader && !w.stay && !w.seen && w.distance > 60) {
@@ -611,7 +633,7 @@ export class StreetPeople {
     this.line = 14 + this.dice() * 16;
     const line = this.stays.filter((s) => s.what === 'kellys');
     const first = line[0].who;
-    if (!first || first.distance > REACH) return;
+    if (!first || first.distance > this.reach) return;
     // The first one has their food and goes for a walk with it
     const next = this.paths.closest(first.renderX, first.renderZ, 14, (p, x, z) => p.kind === 'walk' && this.isOpen(first.renderX, first.renderZ, x, z));
     if (!next || line.filter((s) => s.who).length < 2) return;
@@ -779,10 +801,10 @@ export class StreetPeople {
     else {
       w.toX *= 0.94;
       w.toZ *= 0.94;
-      if (others && w.act === 'walk') {
-        // Room for each other, sideways only so that nobody is held up
+      if (others && (w.act === 'walk' || w.act === 'follow')) {
         const [fx, fz] = [Math.sin(w.heading), -Math.cos(w.heading)];
-        for (const o of this.walkers) {
+        // Room for each other, sideways only so that nobody is held up
+        if (!this.passPost(w, fx, fz)) for (const o of this.walkers) {
           if (o === w || !o.active || o.leader === w || Math.abs(o.renderX - w.renderX) > 2.6 || Math.abs(o.renderZ - w.renderZ) > 2.6) continue;
           const [ox, oz] = [o.renderX - w.renderX, o.renderZ - w.renderZ];
           const ahead = ox * fx + oz * fz;
@@ -810,6 +832,27 @@ export class StreetPeople {
     const share = Math.min(1, dt * 4);
     w.dodgeX += (w.toX * cut - w.dodgeX) * share;
     w.dodgeZ += (w.toZ * cut - w.dodgeZ) * share;
+  }
+
+  /** Around a pole or a tree that is in the way. */
+  private passPost(w: Walker, fx: number, fz: number): boolean {
+    for (const d of [0.6, 3]) {
+      const list = this.posts.get(squareOf(w.renderX + fx * d, w.renderZ + fz * d));
+      if (!list) continue;
+      for (let k = 0; k < list.length; k += 3) {
+        const [ox, oz] = [list[k] - w.renderX, list[k + 1] - w.renderZ];
+        const ahead = ox * fx + oz * fz;
+        const off = oz * fx - ox * fz;
+        const room = list[k + 2] + 0.34;
+        if (ahead < -0.4 || ahead > 3 || Math.abs(off) > room) continue;
+        // On the side away from the street, unless they are nearly past it on the other
+        const inner = -(w.path?.curb ?? 0) * w.dir;
+        const side = Math.abs(off) > 0.25 || inner === 0 ? (off > 0 ? -1 : 1) : inner;
+        this.stepAside(w, -fz * side, fx * side, room + off * side, 0.7);
+        return true;
+      }
+    }
+    return false;
   }
 
   private stepAside(w: Walker, x: number, z: number, by: number, seconds: number): void {

@@ -98,7 +98,7 @@ const CLOSE_COLOR = /* glsl */ `
     float unlike = distance( seen / max( 0.004, seen.r + seen.g + seen.b ), crowdSkin / ( crowdSkin.r + crowdSkin.g + crowdSkin.b ) );
     float cloth = trunk && part == ${PART.shirt} ? 1.0 : max( smoothstep( 0.03, 0.09, unlike ), step( light, 0.22 * dot( crowdSkin, vec3( 0.2126, 0.7152, 0.0722 ) ) ) );
     if ( part == ${PART.hand} ) seen = mix( seen, dye.rgb, dye.a );
-    else seen = mix( seen, dye.rgb * clamp( light / max( 0.002, usual ), 0.25, 1.8 ), dye.a * cloth );
+    else seen = mix( seen, dye.rgb * clamp( light / max( 0.002, usual ), 0.5, 1.6 ), dye.a * cloth );
     diffuseColor.rgb *= seen;
   } else diffuseColor.rgb *= vPaint;
 `;

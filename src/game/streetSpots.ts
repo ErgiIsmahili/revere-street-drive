@@ -21,6 +21,10 @@ export const benchSeats: Seat[] = [];
 /** Bus shelters, by the middle of their open front. */
 export const busShelters: Seat[] = [];
 
+/** Poles, trunks and the like that people walk around: x, z and radius, one after the other. */
+export const posts: number[] = [];
+export const notePost = (x: number, z: number, radius: number): void => void posts.push(x, z, radius);
+
 /** Seats on a bench. `turned` is how far its model, which looks toward +z, was turned around. */
 export function noteBench(x: number, z: number, turned: number, seats: readonly number[] = [-0.52, 0.5]): void {
   for (const s of seats) benchSeats.push({ x: x + Math.cos(turned) * s, z: z - Math.sin(turned) * s, heading: Math.PI - turned });

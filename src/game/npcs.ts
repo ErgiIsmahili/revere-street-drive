@@ -33,6 +33,14 @@ const CHANGE = 0.35;
 /** The hands of the dog's leash, see crowd.mjs: where its last joint was drawn. */
 const LEASH = { joint: 21, x: 0, y: 0.6, z: 0.3 };
 
+/** Where somebody is, and for the checks what they are up to: walk, cross, bus, bench... */
+export interface Passerby {
+  renderX: number;
+  renderZ: number;
+  heading: number;
+  doing: string;
+}
+
 /** What only the drawing knows of somebody. */
 interface Figure {
   /** Rounds of their walk so far, and of what they do standing still. */
@@ -60,8 +68,8 @@ export class NpcSystem {
   /** People walk around this spot, because somebody has the camera on them there. */
   public keepClear: { x: number; z: number; radius: number } | null = null;
   /** Everyone on foot, for the autopilot to look out for. The same list from the start, and nobody in it until they are there. */
-  public readonly people: readonly { renderX: number; renderZ: number }[];
-  private readonly places: { renderX: number; renderZ: number }[];
+  public readonly people: readonly Passerby[];
+  private readonly places: Passerby[];
 
   private crowd: Crowd | null = null;
   private street: StreetPeople | null = null;
@@ -84,7 +92,7 @@ export class NpcSystem {
     private readonly count: number,
     private readonly ground: Ground
   ) {
-    this.people = this.places = Array.from({ length: count }, () => ({ renderX: 1e6, renderZ: 1e6 }));
+    this.people = this.places = Array.from({ length: count }, () => ({ renderX: 1e6, renderZ: 1e6, heading: 0, doing: '' }));
     this.group.matrixAutoUpdate = false;
     scene.add(this.group);
     onSeason((now) => {
@@ -143,6 +151,8 @@ export class NpcSystem {
       const place = this.places[w.row];
       place.renderX = w.thing === 'stroller' ? 1e6 : w.renderX;
       place.renderZ = w.renderZ;
+      place.heading = w.heading;
+      place.doing = w.thing ?? w.stay?.what ?? w.act;
       w.seen = false;
       if (!w.active) continue;
       const d = Math.hypot(w.renderX - eye.x, w.renderY + 1 - eye.y, w.renderZ - eye.z);
@@ -336,5 +346,5 @@ async function fetchFile(name: string): Promise<ArrayBuffer> {
 
 /** How many can be out at once. */
 export function mostPeople(touch: boolean): number {
-  return isLightMode() ? 14 : isPhoneMode() ? 30 : touch ? 58 : 120;
+  return isLightMode() ? 14 : isPhoneMode() ? 30 : touch ? 58 : 170;
 }

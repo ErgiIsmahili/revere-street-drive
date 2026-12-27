@@ -76,7 +76,7 @@ import { pointAlong } from '../data/measuredLine';
 import { barsAtCorner, noParkingOnStreet, noSideCrosswalk } from '../data/measuredStreets';
 import { CIRCLE_CARS, CIRCLE_LAMPS, CIRCLE_TREES, onCircleAsphalt, onEliotCircle, pastBeachWall } from '../data/eliotCircle';
 import { isOldSiteFence, onSchoolSite } from '../data/highSchool';
-import { busShelters, cornerCrosswalks, noteBench } from './streetSpots';
+import { busShelters, cornerCrosswalks, noteBench, notePost } from './streetSpots';
 import { busWords, ladder, paintBroadway, paintStreets, twoLines, type Lay } from './streetPaint';
 import { buildEliotCircle, circlePavement } from './eliotCircle';
 import { buildHighSchoolSite } from './highSchoolSite';
@@ -3414,6 +3414,7 @@ function buildStreetProps(
         if (roadGrid.minCurbClearance(hx, hz) < 0.35) continue;
         if (collider.touches(hx, hz, 0.5)) continue;
         hydrantSpots.push([hx, hz]);
+        notePost(hx, hz, 0.2);
       }
     } else if (road.t === 2) {
       // Side streets: about one per block
@@ -3429,6 +3430,7 @@ function buildStreetProps(
           until += 6;
           if (roadGrid.minCurbClearance(hx, hz) < 0.3 || collider.touches(hx, hz, 0.5)) continue;
           sideStreetHydrants.push([hx, hz]);
+          notePost(hx, hz, 0.2);
           until += 110;
         }
         until -= len;
@@ -4615,6 +4617,7 @@ async function buildStreetlights(
   const over = ([x, z, ang]: [number, number, number]): Lamp => ({ x: x + Math.sin(ang) * 2.4, z: z + Math.cos(ang) * 2.4, y: standAt(x, z, roadGrid), top: 8.1, power: 1 });
   const beach = beachLampPositions.map(([x, z]): Lamp => ({ x, z, y: standAt(x, z, roadGrid), top: 6.7, power: 0.85 }));
   const slim = suffolkLamps().map(([x, z]): Lamp => ({ x, z, y: getTerrainHeight(x, z), top: 7.6, power: 0.9 }));
+  for (const [x, z] of [...arterialLampPositions, ...beachLampPositions]) notePost(x, z, 0.16);
   layLampLight([...arterialLampPositions.map(over), ...woodenPoleLights.map(over), ...beach, ...slim, ...others], parent);
 }
 
@@ -6078,6 +6081,7 @@ export async function buildRevereWorld(
   await breathe();
   // A few of the mapped crowns have their middle over a street
   const trees = [...mappedTrees().filter((t) => roadGrid.minCurbClearance(t.x, t.z) > -0.3 && !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4) && !onSchoolSite(t.x, t.z) && !onEliotCircle(t.x, t.z)), ...CIRCLE_TREES, ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
+  for (const { x, z, r } of trees) notePost(x, z, r > 1.5 ? 0.28 : 0.18);
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;

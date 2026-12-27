@@ -110,7 +110,7 @@ export function dressUp(looks: readonly CrowdLook[], look: number, { age, jogs, 
   dress[AT.pieces] = pieces;
 
   const usual = child ? 1.02 + dice() * 0.42 : age === 'teen' ? 1.52 + dice() * 0.18 : (female ? 1.62 : 1.75) + (dice() + dice() - 1) * 0.11 - (age === 'old' ? 0.05 : 0);
-  return { look, tall: usual, head: child ? 1.5 - usual * 0.26 : age === 'teen' ? 1.05 : 1, stoop: age === 'old' ? 0.1 + dice() * 0.16 : 0, dress };
+  return { look, tall: usual, head: child ? 1.5 - usual * 0.26 : age === 'teen' ? 1.05 : 1, stoop: age === 'old' ? 0.03 + dice() * 0.09 : 0, dress };
 }
 
 /** Everything that anybody may have on in a season. The rest does not even have to be sent to the graphics chip. */
