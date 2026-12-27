@@ -156,6 +156,8 @@ export class Autopilot {
   private aboutSide = 0;
   private signsFrom = 0; // ignore stop signs until this far
   private signWait = 0;
+  private redFor = 0; // how long it has stood at a red light
+  private redsFrom = 0; // ignore red lights until this far
   private stuckFor = 0;
   private backing = 0;
   private tries = 0;
@@ -335,12 +337,18 @@ export class Autopilot {
       const edge = guide.outOfLot - this.halfStreet(guide.roadAt(guide.outOfLot + 1));
       if (edge - here < 60) stopAt(edge - here - NOSE - 0.5);
     }
+    // Where two lights that take turns stand at one line, one of them is always red. After two rounds of that, go
+    this.redFor = v < 0.3 ? this.redFor : 0;
+    let atLight = false;
     for (let i = at; i < n - 1; i += 3) {
       const l = Math.max(1e-6, Math.hypot(x[i + 1] - x[i], z[i + 1] - z[i]));
-      const { red, sign } = world.stopLines(x[i], z[i], (x[i + 1] - x[i]) / l, (z[i + 1] - z[i]) / l);
+      const lines = world.stopLines(x[i], z[i], (x[i + 1] - x[i]) / l, (z[i + 1] - z[i]) / l);
+      const { sign } = lines;
       const past = s[i] - here;
+      const red = this.driven + past < this.redsFrom ? Infinity : lines.red;
       if (red < Infinity) {
         const d = past + red - NOSE - 0.8;
+        atLight = atLight || d < 8;
         // Too close to stop calmly for a light that has just changed: carry on through. Once stopping, stop.
         const need = (v * v) / (2 * Math.max(0.3, d));
         if (this.holding || need < 6 + 2 * this.haste || d > v * 1.6) {
@@ -358,6 +366,8 @@ export class Autopilot {
       if (red < Infinity) break;
     }
     this.holding = holding;
+    if (atLight) this.redFor += dt;
+    if (this.redFor > 40) [this.redFor, this.redsFrom] = [0, this.driven + 26];
 
     // Pulling out from the curb: let those who come from behind pass first
     if (least > 1.6 && v < 4 && !inLot && side === 0 && this.someoneBehind(cars, car, headingOf(x[at + 1] - x[at], z[at + 1] - z[at]), x[at], z[at])) {

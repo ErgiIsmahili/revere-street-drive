@@ -1,9 +1,10 @@
 /**
  * Revere Street, Beach Street, Shirley Avenue, Ocean Avenue, Winthrop Avenue, North Shore Road, Squire Road, Bennington
- * Street, American Legion Highway, Revere Beach Parkway, the VFW Parkway and Lee Burbank Highway as measured on the
- * state's 2025 aerial photo (MassGIS, 15 cm, free to use): crosswalks, and where along the curb nobody parks. How wide
- * each piece of these streets is and what is left for parking on either side, or for a shoulder, are the `w`, `pk` and
- * `sh` of the roads in revere-city.json. No three.js, so that the checks can load it.
+ * Street, American Legion Highway, Revere Beach Parkway, the VFW Parkway, Lee Burbank Highway, Route 1 (the Northeast
+ * Expressway and Cutler Highway) and Copeland Circle as measured on the state's 2025 aerial photo (MassGIS, 15 cm, free
+ * to use): crosswalks, where along the curb nobody parks, and the wall in the middle of Route 1. How wide each piece of
+ * these streets is and what is left for parking on either side, or for a shoulder, are the `w`, `pk` and `sh` of the
+ * roads in revere-city.json. No three.js, so that the checks can load it.
  */
 import type { Pt } from './measuredLine';
 import measured from './measuredStreets.json';
@@ -27,6 +28,10 @@ export const streetBoxes = (): Pt[][] => measured.boxes.map(([ax, az, bx, bz, cx
 /** Other white lines on the street: the edges of turn lanes, dashes between two lanes, and stripes over asphalt that is not driven on. */
 export const streetLines = (): { wide: number; dashed: boolean; line: Pt[] }[] =>
   (measured.lines as number[][]).map(([wide, dashed, ...p]) => ({ wide, dashed: dashed === 1, line: p.flatMap((x, i): Pt[] => (i % 2 === 0 ? [[x, p[i + 1]]] : [])) }));
+
+/** The middle of each concrete wall between two directions. */
+export const medianBarriers = (): Pt[][] =>
+  (measured.barriers as number[][]).map((p) => p.flatMap((x, i): Pt[] => (i % 2 === 0 ? [[x, p[i + 1]]] : [])));
 
 /** How far a point is from a straight piece. */
 function away(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {

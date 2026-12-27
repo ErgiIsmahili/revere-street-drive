@@ -2045,7 +2045,7 @@ export function buildRevereTrafficAndSigns(
           if (effW >= 7.8) {
             // Two-lane one-way: subtle straight arrow in right lane
             const spec = getRoadLaneSpec(road);
-            const right = spec.lanes === 1 ? spec.shift : spec.hasCurbParking ? spec.shift + spec.parkedLane : halfW * 0.42;
+            const right = spec.lanes === 1 ? spec.shift : spec.hasCurbParking ? spec.shift + spec.parkedLane * (spec.lanes === 3 && spec.oneWay ? 4 / 3 : 1) : halfW * 0.42;
             pushGroundQuad(
               markingBuf,
               mx + rx * right,
