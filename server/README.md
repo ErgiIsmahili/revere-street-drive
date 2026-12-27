@@ -45,8 +45,9 @@ Garage and the courts against the bot all go on as usual.
 The free plan has 100,000 requests a day. **A player with a PIN** needs about 30 of them for an hour of playing, which
 `npm run verify:accounts` measures, so players alone would never use it up.
 
-**The weather** is asked for when the game starts, and then at most every 15 minutes: five requests for an hour of playing. The server
-itself asks the weather service at most every 15 minutes, for everybody together. When there is no answer, the sky is clear with a few clouds.
+**The weather** is asked for when the game starts, and then every 15 minutes: five requests for an hour of playing, or a few more while there
+is no answer. The server itself asks the weather service at most every 15 minutes, for everybody together. It only remembers that in memory:
+Cloudflare may run a few copies of it or start it anew, and then each asks for itself. When there is no answer, the sky is clear with a few clouds.
 
 **Friends in a room** need more: what counts is how many messages the phones send to the server. This is measured with
 `npm run verify:rooms`, for an hour of driving together, each on their own, hanging around, and a few games at the courts:

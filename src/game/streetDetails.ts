@@ -5,6 +5,7 @@ import {
   getEffectiveRoadWidth,
 } from '../data/revereCity';
 import { upgradeTextureFromUrl } from './externalModels';
+import { snowHold } from './groundCover';
 import {
   buildChunkedInstancedMesh,
   InstancedPlacement,
@@ -116,7 +117,8 @@ export function buildRevereStreetDetails(
   if (manholeSpots.length > 0) {
     const mhGeom = new THREE.PlaneGeometry(0.84, 0.84);
     mhGeom.rotateX(-Math.PI / 2);
-    const mhMat = new THREE.MeshStandardMaterial({
+    // Plowed with the street around it
+    const mhMat = snowHold(new THREE.MeshStandardMaterial({
       map: createManholeCoverTexture(),
       transparent: true,
       roughness: 0.58,
@@ -124,7 +126,7 @@ export function buildRevereStreetDetails(
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
-    });
+    }), 0);
     buildChunkedInstancedMesh(mhGeom, mhMat, manholeSpots, parent, chunkMgr, {
       chunkSize: 220,
       maxDist: 135,
@@ -227,7 +229,7 @@ export function buildRevereStreetDetails(
   wetAlphaTex.wrapS = THREE.ClampToEdgeWrapping;
   wetAlphaTex.wrapT = THREE.RepeatWrapping;
 
-  const wetSandMat = new THREE.MeshPhysicalMaterial({
+  const wetSandMat = snowHold(new THREE.MeshPhysicalMaterial({
     side: THREE.DoubleSide,
     color: 0x8f7a62,
     map: wetDiffTex,
@@ -244,7 +246,7 @@ export function buildRevereStreetDetails(
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
-  });
+  }), 0);
   const wetShoreMesh = new THREE.Mesh(wetGeom, wetSandMat);
   wetShoreMesh.receiveShadow = true;
   parent.add(wetShoreMesh);

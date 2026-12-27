@@ -12,6 +12,7 @@ import {
   latLngToWorld,
 } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { snowHold } from './groundCover';
 import { standAt } from './revereGround';
 import { buildChunkedShadows, type InstancedPlacement, type SpatialChunkManager } from './spatialChunks';
 import type { RoadClearanceGrid } from './spatialGrid';
@@ -2170,13 +2171,13 @@ export function buildRevereTrafficAndSigns(
   if (markingBuf.indices.length > 0) {
     const markingMesh = new THREE.Mesh(
       buildGeom(markingBuf),
-      new THREE.MeshLambertMaterial({
+      snowHold(new THREE.MeshLambertMaterial({
         map: markingAtlasTex,
         transparent: false,
         alphaTest: 0.35,
         polygonOffset: true,
         polygonOffsetFactor: -3,
-      })
+      }), 0)
     );
     markingMesh.receiveShadow = true;
     trafficGroup.add(markingMesh);

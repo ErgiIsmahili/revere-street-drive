@@ -1,7 +1,7 @@
 import { CrashVoice, type Hit, type Scrape, ScrapeVoice } from './crashVoice';
 import { Dice, type Ears, PIECE, Ringing, Sieve, Tone, type Voice, clamp, leftOf, mix, rightOf } from './soundParts';
 
-/** What there is to hear around the player, each from 0 to 1. Who decides that is citySound.ts. */
+/** What there is to hear around the player, each from 0 to 1. Who decides that is listen() in cityPlaces.ts. */
 export interface Around {
   /** Traffic on the big roads in the distance. */
   roads: number;

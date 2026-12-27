@@ -151,15 +151,18 @@ export function attachWindSway(
   swayAmp: number,
   heightScale: number
 ): void {
+  // Handed over rather than written into the shader, which three.js would then share between plants of different heights
+  const sway = { value: new THREE.Vector2(swayAmp, heightScale) };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windTimeUniform;
+    shader.uniforms.uSway = sway;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nvarying vec3 vUpViewN;')
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform vec2 uSway;\nvarying vec3 vUpViewN;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
          vUpViewN = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-         float tipMask = clamp(position.y / ${heightScale.toFixed(2)}, 0.0, 1.0);
+         float tipMask = clamp(position.y / uSway.y, 0.0, 1.0);
          tipMask *= tipMask;
          #ifdef USE_INSTANCING
            vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
@@ -167,8 +170,8 @@ export function attachWindSway(
            vec3 instPos = vec3(0.0);
          #endif
          float phase = uWindTime * 2.25 + instPos.x * 0.24 + instPos.z * 0.19;
-         transformed.x += sin(phase) * ${swayAmp.toFixed(3)} * tipMask;
-         transformed.z += cos(phase * 0.81) * ${(swayAmp * 0.65).toFixed(3)} * tipMask;`
+         transformed.x += sin(phase) * uSway.x * tipMask;
+         transformed.z += cos(phase * 0.81) * uSway.x * 0.65 * tipMask;`
       );
     // Keep normal pointing sky-upward on BOTH front & back faces of DoubleSide grass cards so backfaces never turn black!
     shader.fragmentShader = shader.fragmentShader
