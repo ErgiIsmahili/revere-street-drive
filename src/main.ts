@@ -604,6 +604,9 @@ async function bootstrap(): Promise<void> {
 
     renderer.shadowMap.enabled = q.shadows;
     sunLight.castShadow = q.shadows;
+    // three.js sends each shape once per picture, and the shadows of one picture already count as the next. The first picture
+    // without shadows would therefore skip shapes that were let go of and are wanted again: a car just put on lost its wheels
+    renderer.info.render.frame++;
     if (sunLight.shadow.mapSize.width !== q.shadowMapSize) {
       sunLight.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
       if (sunLight.shadow.map) {

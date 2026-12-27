@@ -166,6 +166,9 @@ def probe(page, name, car, how, warned):
     page.evaluate("p => __revereBench.setCameraPose(p)", {"x": 652, "y": 3, "z": 142, "yaw": 0.39})
     frames(page, 4)
     page.evaluate("() => __revereBench.setQuality('low')")
+    if how == "asbefore":
+        page.evaluate("() => __revereBench.game().renderer.info.render.frame--")
+        how = "nofit"
     page.evaluate("""async ([id, how]) => {
       const { car } = __revereBench.game();
       window.fit ??= car.damage.fit;
@@ -203,6 +206,13 @@ def main() -> None:
             return  # fewer spots than parts
         sys.exit("No spots given")
     SHOTS.mkdir(exist_ok=True)
+    three = ROOT / "node_modules/three/src/renderers"
+    for line in (three / "webgl/WebGLObjects.js").read_text().splitlines()[:45]:
+        print("THREE", line)
+    source = (three / "WebGLRenderer.js").read_text().splitlines()
+    for i, line in enumerate(source):
+        if "render.frame" in line or "shadowMap.render(" in line or "projectObject( scene, camera" in line:
+            print("THREE", i, line)
     with sync_playwright() as p:
         browser = launch(p, "--autoplay-policy=no-user-gesture-required")
         page = browser.new_context(viewport={"width": 960, "height": 600}, device_scale_factor=1).new_page()
@@ -215,7 +225,6 @@ def main() -> None:
         page.wait_for_timeout(5_000)
         shown = "medium"
         warned = []
-        page.on("console", lambda m: warned.append(m.text[:200]) if "WebGL" in m.text and "stall" not in m.text else None)
         for job in todo:
             if len(job) > 3 and job[3] == "probe":
                 probe(page, job[1], job[2], job[4], warned)

@@ -109,16 +109,18 @@ if ( dentReach.w > 0.5 && vDentAt.y < dentSize.w ) {
   vec2 at = sideOn > endOn ? vDentAt.zy : vDentAt.xy;
   // A wall draws long lines along the car, a blow leaves short ones every which way
   float patches = dentNoise( at * vec2( 4.0, 8.0 ) + 11.0 );
-  float streaks = 0.38 * dentHairs( at, 230.0 ) + 0.34 * dentHairs( at * vec2( 0.5, 1.0 ) + 5.0, 52.0 ) + 0.28 * patches;
+  float streaks = 0.6 * dentNoise( vec2( at.x * 1.2, at.y * 68.0 ) ) + 0.4 * dentHairs( at, 190.0 );
   vec2 one = vec2( 0.82 * at.x + 0.57 * at.y, 0.82 * at.y - 0.57 * at.x );
   vec2 two = vec2( 0.94 * at.x - 0.34 * at.y, 0.94 * at.y + 0.34 * at.x );
   float scrapes = 0.34 * dentHairs( one * vec2( 3.0, 1.0 ), 150.0 ) + 0.3 * dentHairs( two * vec2( 2.0, 1.0 ) + 3.0, 88.0 ) + 0.36 * dentNoise( at * 9.0 + 3.0 );
   float grain = mix( scrapes, streaks, mark.b );
-  float bite = 0.86 - 0.71 * mark.r;
-  dentWorn = smoothstep( bite, bite + 0.2, grain ) * smoothstep( 0.0, 0.12, mark.r );
+  float bite = mix( 0.86 - 0.71 * mark.r, 0.92 - 0.62 * mark.r, mark.b );
+  float edge = mix( 0.2, 0.07, mark.b );
+  dentWorn = smoothstep( bite, bite + edge, grain ) * smoothstep( 0.0, 0.12, mark.r );
   dentDull = smoothstep( 0.0, 0.7, mark.r );
-  // Pale primer mostly, bare dark plastic or steel where it went deepest
-  vec3 bare = mix( vec3( 0.19, 0.19, 0.185 ) * ( 0.8 + 0.5 * patches ), vec3( 0.05 ), smoothstep( bite + 0.32, bite + 0.5, grain ) );
+  // Gray primer mostly, and bare dark plastic or steel in the deepest lines
+  float deepest = mix( smoothstep( bite + 0.32, bite + 0.5, grain ), smoothstep( 0.6, 0.68, dentNoise( vec2( at.x * 1.6 + 9.0, at.y * 81.0 + 4.0 ) ) ), mark.b );
+  vec3 bare = mix( vec3( 0.13, 0.13, 0.127 ) * ( 0.8 + 0.5 * patches ), vec3( 0.022 ), deepest );
   diffuseColor.rgb = mix( diffuseColor.rgb * ( 1.0 - 0.25 * dentDull ), bare, dentWorn * 0.92 );
   // Small creases that the map is too coarse for
   float bent = smoothstep( 0.015, 0.05, ( ends.g * endOn + doors.g * sideOn ) * ${DEEPEST.toFixed(3)} );

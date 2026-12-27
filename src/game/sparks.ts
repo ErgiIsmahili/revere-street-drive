@@ -45,14 +45,15 @@ export class Sparks {
   /** A few sparks at a spot, thrown along vx, vz and away from the wall toward nx, nz. */
   public throw(many: number, x: number, y: number, z: number, vx: number, vz: number, nx: number, nz: number, ground: number): void {
     for (let i = 0; i < many && this.sparks.length < MOST; i++) {
-      const fast = 0.35 + Math.random() * 0.6;
-      const life = 0.2 + Math.random() * 0.45;
-      const off = 0.5 + Math.random() * 2.6;
+      // They fly along with the car for a moment, between it and the wall
+      const fast = 0.7 + Math.random() * 0.35;
+      const life = 0.12 + Math.random() * 0.26;
+      const off = Math.random() * 1.6 - 0.5;
       this.sparks.push({
         x, y: y + (Math.random() - 0.5) * 0.25, z,
-        vx: vx * fast + nx * off + (Math.random() - 0.5) * 2.4,
-        vy: 0.6 + Math.random() * 3.6,
-        vz: vz * fast + nz * off + (Math.random() - 0.5) * 2.4,
+        vx: vx * fast + nx * off + (Math.random() - 0.5) * 1.6,
+        vy: 0.3 + Math.random() * 4.2,
+        vz: vz * fast + nz * off + (Math.random() - 0.5) * 1.6,
         left: life, life, ground,
       });
     }

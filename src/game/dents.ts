@@ -160,8 +160,8 @@ export class Dents {
     const { nose, tail } = this.shape;
     const side: Side = dx > 0 ? LEFT : RIGHT;
     const more = Math.min(0.3, meters * 0.07);
-    // A wall is not smooth: each stretch of it scratches at other heights
-    const lines = [0, 1].map(() => ({ y: this.shape.height * (0.24 + 0.24 * this.roll()), high: 0.05 + 0.09 * this.roll() }));
+    // Only where the doors and the bumpers bulge out the most, and each stretch of wall scratches a little higher or lower
+    const lines = [0, 1].map(() => this.shape.height * (0.36 + 0.09 * this.roll()));
     if (Math.abs(dx) < 0.5) {
       const end: Side = dz > 0 ? FRONT : REAR;
       this.stamp(end, (side === LEFT ? -1 : 1) * this.shape.halfWidth * 0.75, 0.5, 0.35, 0, more, 1);
@@ -171,14 +171,12 @@ export class Dents {
     const [from, to] = [nose + (tail - nose) * Math.max(0, -lean) * 0.6, tail - (tail - nose) * Math.max(0, lean) * 0.6];
     for (let j = 0; j < HIGH; j++) {
       const y = this.y(j);
-      // Where the doors and the bumpers bulge out the most
-      const bulges = smooth(y, 0.24, 0.4) * (1 - smooth(y, this.shape.height * 0.5, this.shape.height * 0.6));
-      const band = bulges * Math.min(1, lines.reduce((sum, line) => sum + Math.exp(-(((y - line.y) / line.high) ** 2)), 0.12));
+      const band = Math.max(...lines.map((line) => Math.exp(-(((y - line) / 0.08) ** 2))));
       if (band < 0.01) continue;
       for (let i = 0; i < WIDE; i++) {
         const u = this.u(side, i);
         const k = this.at(side, i, j);
-        const add = more * band * smooth(u, from - 0.1, from + 0.25) * (1 - smooth(u, to - 0.25, to + 0.1));
+        const add = more * band * smooth(u, from, from + 0.7) * (1 - smooth(u, to - 0.9, to));
         this.scraped[k] = Math.max(this.scraped[k], Math.min(0.68, this.scraped[k] + add));
         this.along[k] = Math.max(this.along[k], add > 0 ? 1 : 0);
       }

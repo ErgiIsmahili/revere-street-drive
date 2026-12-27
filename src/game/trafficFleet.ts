@@ -328,9 +328,9 @@ function bringToLife(material: THREE.Material, [front, rear, radius]: readonly n
           }
           objectNormal = rolled * objectNormal;
         }
-        // Pushed in the most where it was hit, and creased a little
+        // Pushed in the most where it was hit, and creased a little. What hangs below the bumper stays
         vec2 fromHit = position.xz - dent.xy;
-        float struck = ( 1.0 - smoothstep( 0.1, 0.85, length( fromHit ) ) ) * ( 1.0 - smoothstep( 0.6, 0.95, position.y ) ) * step( wheel, 0.5 );
+        float struck = ( 1.0 - smoothstep( 0.1, 0.85, length( fromHit ) ) ) * smoothstep( 0.3, 0.48, position.y ) * ( 1.0 - smoothstep( 0.7, 1.0, position.y ) ) * step( wheel, 0.5 );
         objectNormal.xz += fromHit * struck * dot( dent.zw, objectNormal.xz ) * 5.0;`
       )
       .replace(
