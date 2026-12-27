@@ -30,6 +30,9 @@ import { HoopsHud } from './game/hoopsHud';
 import { TennisEngine, type TennisHudState } from './game/tennisEngine';
 import { TennisHud } from './game/tennisHud';
 import { LivingWorldSystem } from './game/livingWorld';
+import { layGroundCover, setSnow } from './game/groundCover';
+import { pickSeason } from './game/season';
+import { mountSeasonChoice } from './game/skySettings';
 import { WeatherMode, WeatherSystem } from './game/weather';
 import { BenchCameraPose, BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CameraTargetOverride, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
@@ -193,6 +196,7 @@ async function bootstrap(): Promise<void> {
   // Asking for a shader's error report makes the game wait for the graphics chip, so only tests do
   renderer.debug.checkShaderErrors = bench.looksForErrors || import.meta.env.DEV;
 
+  layGroundCover();
   const scene = new THREE.Scene();
   scene.environmentIntensity = 0.5;
   skipHiddenObjects(scene);
@@ -1064,6 +1068,8 @@ async function bootstrap(): Promise<void> {
     });
   });
 
+  mountSeasonChoice(showToast);
+
   document.querySelectorAll('#camera-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       applyCameraMode(btn.getAttribute('data-cam') as CameraMode);
@@ -1429,6 +1435,8 @@ async function bootstrap(): Promise<void> {
     },
     setTimeOfDay: (t) => applyAtmosphere(t),
     setClock: (hour) => applyAtmosphere(timeOfDay, hour),
+    setSeason: (to) => pickSeason(to, false),
+    setSnow,
     setCameraMode: (c) => {
       if (CAMERA_ORDER.includes(c as CameraMode)) {
         applyCameraMode(c as CameraMode);

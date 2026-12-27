@@ -53,7 +53,9 @@ import { buildShopSigns } from './shopSigns';
 import { WAITING, loadPicture } from './downloads';
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
 import { type Lamp, layLampLight } from './lampLight';
-import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
+import { buildMappedTrees, mappedTrees } from './revereTrees';
+import { grows, letSnowLie, snowHold } from './groundCover';
+import { inSeason } from './season';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
 import { breathe, nextPaint } from './startup';
 import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
@@ -3090,7 +3092,9 @@ async function buildRoadsAndSidewalks(
           float rvPuddle = smoothstep(0.50, 0.74, rvPudN) * uRoadWetness;
           float rvDamp = clamp(uRoadWetness * 0.55, 0.0, 0.55);
           diffuseColor.rgb *= mix(1.0, 0.74, rvDamp);
-          diffuseColor.rgb *= mix(1.0, 0.54, rvPuddle);`
+          diffuseColor.rgb *= mix(1.0, 0.54, rvPuddle);
+          // Plows leave snow along the curb
+          float rvPlow = 1.0 - smoothstep(0.03, 0.095, min(vMapUv.x, 1.0 - vMapUv.x) + (rvGrainMid - 0.5) * 0.05);`
         )
         .replace(
           '#include <roughnessmap_fragment>',
@@ -3128,6 +3132,7 @@ async function buildRoadsAndSidewalks(
         );
     };
     roadMat.customProgramCacheKey = () => 'revere-pbr-road-v5';
+    snowHold(roadMat, 'rvPlow');
     buildChunkedBufferMeshes(buf, roadMat, roadsMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 380,
       fixWinding: true,
@@ -3163,7 +3168,9 @@ async function buildRoadsAndSidewalks(
         '#include <color_fragment>',
         `${WALK_LOOK}
         float swWet = clamp(uRoadWetness * 0.65, 0.0, 0.65);
-        diffuseColor.rgb *= mix(1.0, 0.66, swWet);`
+        diffuseColor.rgb *= mix(1.0, 0.66, swWet);
+        // Banks along the curb, and a shoveled path with what is left on it
+        float swSnow = 0.5 + 0.5 * (1.0 - smoothstep(0.22, 0.42, vMapUv.x));`
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -3172,6 +3179,7 @@ async function buildRoadsAndSidewalks(
       );
   };
   walkTopMat.customProgramCacheKey = () => 'revere-sidewalk-wet-v2';
+  snowHold(walkTopMat, 'swSnow');
   buildChunkedBufferMeshes(walkTopBuf, walkTopMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
     chunkSize: 360,
     fixWinding: true,
@@ -3199,11 +3207,11 @@ async function buildRoadsAndSidewalks(
   }
 
   if (tactileBuf.indices.length > 0) {
-    const tactileMat = new THREE.MeshStandardMaterial({
+    const tactileMat = snowHold(new THREE.MeshStandardMaterial({
       color: 0xdca81b,
       roughness: 0.68,
       metalness: 0.14,
-    });
+    }), 0);
     await breathe();
     buildChunkedBufferMeshes(tactileBuf, tactileMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 360,
@@ -3218,17 +3226,17 @@ async function buildRoadsAndSidewalks(
     [busRedBuf, { color: 0x7d3229, transparent: true, opacity: 0.74, roughness: 0.92, polygonOffsetFactor: -2 }, 420],
     [busWordBuf, { map: busWords(), transparent: true, opacity: 0.9, roughness: 0.85, polygonOffsetFactor: -3 }, 160],
   ] as const) {
-    const painted = new THREE.MeshStandardMaterial({ ...mat, metalness: 0.02, polygonOffset: true, depthWrite: false });
+    const painted = snowHold(new THREE.MeshStandardMaterial({ ...mat, metalness: 0.02, polygonOffset: true, depthWrite: false }), 0);
     for (const m of buildChunkedBufferMeshes(buf, painted, sidewalksMesh, chunkMgr, finalizeGeometry, { chunkSize: 360, fixWinding: true, maxDist: far, receiveShadow: true })) m.renderOrder = buf === busRedBuf ? 1 : 2;
   }
   if (crosswalkBuf.indices.length > 0) {
-    const crosswalkMat = new THREE.MeshStandardMaterial({
+    const crosswalkMat = snowHold(new THREE.MeshStandardMaterial({
       color: 0xebe9e2,
       roughness: 0.82,
       metalness: 0.04,
       polygonOffset: true,
       polygonOffsetFactor: -2,
-    });
+    }), 0);
     await breathe();
     buildChunkedBufferMeshes(crosswalkBuf, crosswalkMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 360,
@@ -3561,6 +3569,9 @@ function buildStreetProps(
   }
 
   // Colorful beach umbrellas & towels strictly on the open sandy beach (clear of all roads & houses!)
+  const summer = new THREE.Group();
+  parent.add(summer);
+  inSeason(summer, ['summer']);
   const umbSpots: [number, number, number][] = [];
   for (let i = 0; i < 115; i++) {
     const z = -2550 + i * 44 + Math.sin(i * 3.7) * 12;
@@ -3599,7 +3610,7 @@ function buildStreetProps(
       new THREE.CylinderGeometry(0.035, 0.04, 2.35, 6),
       new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.4, roughness: 0.4 }),
       polePlacements,
-      parent,
+      summer,
       chunkMgr,
       { chunkSize: 400, maxDist: 340 }
     );
@@ -3607,7 +3618,7 @@ function buildStreetProps(
       new THREE.ConeGeometry(1.55, 0.62, 8),
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }),
       topPlacements,
-      parent,
+      summer,
       chunkMgr,
       { chunkSize: 400, maxDist: 420, useColors: true }
     );
@@ -3617,7 +3628,7 @@ function buildStreetProps(
       towelGeom,
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }),
       towelPlacements,
-      parent,
+      summer,
       chunkMgr,
       { chunkSize: 400, maxDist: 220, useColors: true }
     );
@@ -4376,13 +4387,14 @@ function buildResidentialYards(
     const bushPalette = [0x6ea858, 0x7cb864, 0x5c9648, 0x86c26b, 0x64a04f];
     buildChunkedInstancedMesh(
       bushGeom,
-      new THREE.MeshStandardMaterial({
+      // Most of these keep their leaves all year, and only get duller
+      grows(new THREE.MeshStandardMaterial({
         map: foliageTex,
         alphaTest: 0.42,
         side: THREE.DoubleSide,
         color: 0xffffff,
         roughness: 0.82,
-      }),
+      }), 0.4),
       bushSpots.map(([x, z, sc], i) => ({
         x,
         y: getTerrainHeight(x, z) - 0.08,
@@ -4400,6 +4412,9 @@ function buildResidentialYards(
   }
 
   if (flowerSpots.length > 0) {
+    const flowers = new THREE.Group();
+    parent.add(flowers);
+    inSeason(flowers, ['spring', 'summer', 'fall']);
     // Classic New England summer garden palette: blue/lavender hydrangea, pink rose, warm daylily, crisp white
     const flowerPalette = [0xcbe4ff, 0xffd1e0, 0xffe4b8, 0xf2f7ef, 0xd9ccff, 0xc8f0c8];
     buildChunkedInstancedMesh(
@@ -4421,7 +4436,7 @@ function buildResidentialYards(
         sz: sc * 1.12,
         colorHex: flowerPalette[i % flowerPalette.length],
       })),
-      parent,
+      flowers,
       chunkMgr,
       { chunkSize: 320, maxDist: 175, receiveShadow: true, useColors: true }
     );
@@ -5320,6 +5335,8 @@ export async function buildRevereWorld(
     polygonOffsetFactor: 2,
     polygonOffsetUnits: 2,
   });
+  // Snow stays off the wet sand, and is mostly shoveled off paved yards
+  snowHold(grows(aerialGroundMat), '((1.0 - 0.6 * wUrban) * (1.0 - sandDamp))');
   aerialGroundMat.onBeforeCompile = (shader) => {
     shader.uniforms.uGrassTex = { value: grassMap };
     shader.uniforms.uGrassNor = { value: grassNor };
@@ -5549,7 +5566,7 @@ export async function buildRevereWorld(
   addSkirtRibbon(-halfW, halfW, halfD, 7200, 24, 12);
   const westSkirt = new THREE.Mesh(
     finalizeGeometry(skirtBuf, true),
-    new THREE.MeshStandardMaterial({ color: 0x3b5832, roughness: 1.0 })
+    grows(new THREE.MeshStandardMaterial({ color: 0x3b5832, roughness: 1.0 }))
   );
   group.add(westSkirt);
 
@@ -6088,6 +6105,8 @@ export async function buildRevereWorld(
       lots.isInsideLot(x, z) || isPavedYard(x, z) || onStrandTrail(x, z, 0.3) || onSchoolSite(x, z) || onEliotCircle(x, z, 0.3) || collider.touches(x, z, 9),
     isGrassAt: isGrassTurf,
     isMarshAt,
+    walkHeight: getWalkSurfaceY,
+    trees,
   });
   await stage(86, 'Adding the finishing touches…');
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
@@ -6151,7 +6170,6 @@ export async function buildRevereWorld(
 
   const setTimeAtmosphere = (time: TimeOfDay, sun?: [number, number, number]) => {
     activeTimeOfDay = time;
-    leafGlow.value = time === 'night' ? 0.04 : time === 'golden' ? 0.7 : 1;
     farTowns?.setTimeOfDay(time);
     streetDetails.setTimeOfDay(time);
     heroLandmarks.setTimeOfDay(time);
@@ -6227,6 +6245,7 @@ export async function buildRevereWorld(
   };
 
   setTimeAtmosphere('golden');
+  letSnowLie(group);
 
   return {
     group,

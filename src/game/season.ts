@@ -41,3 +41,12 @@ export function pickSeason(to: Season | null, remember = true): void {
 export function onSeason(hear: (season: Season) => void): void {
   ears.add(hear);
 }
+
+/** Shows something only in some seasons, such as flowers and beach umbrellas. */
+export function inSeason(thing: { visible: boolean }, seasons: readonly Season[]): void {
+  const show = (): void => {
+    thing.visible = seasons.includes(season());
+  };
+  show();
+  onSeason(show);
+}

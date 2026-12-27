@@ -1,14 +1,21 @@
 /**
  * Revere's trees, standing where the state's one-metre canopy map shows them and as wide as their real crowns.
  *
- * Each tree is one of four shapes built from small leaf clusters. Clusters are lit as if they lay on a smooth
- * crown, so no card turns black from behind. Far neighborhoods use a version with about a quarter of the triangles.
+ * Each tree is one of a few kinds: a trunk with limbs, and sprays of leaves that grow out of them. Leaves are lit as if
+ * they lay on a smooth crown, so none turns black from behind, and let some sun through. In winter the same sprays are
+ * bare twigs. Far neighborhoods use a version with about an eighth of the triangles.
  */
 import * as THREE from 'three';
 import treesFile from '../data/revereTrees.json';
 import { isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { snowHold } from './groundCover';
+import { isLightMode, isPhoneMode } from './phoneMode';
+import { onSeason, season, type Season } from './season';
 import { buildChunkedInstancedMesh, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
+
+/** How hard the wind blows: 1 is an ordinary day. */
+export const windForce = { value: 1 };
 
 export interface TreeSpot {
   x: number;
@@ -42,73 +49,113 @@ const rng = (seed: number) => () => {
 // ---------------------------------------------------------------- leaves
 
 const CELL = 512;
-/** Atlas quarters: leaf clusters, finer leaf clusters, needles, bark. */
+/** Quarters of the picture: big leaves, small leaves, needles, bark. */
 const LEAF = 0;
 const FINE = 1;
 const NEEDLE = 2;
 const BARK = 3;
 
-function drawFoliage(): THREE.DataTexture {
+/** Twigs growing up from the bottom middle of a quarter. Hands back where on them something can sit, and which way it points. */
+function drawTwigs(g: CanvasRenderingContext2D, R: () => number, cell: number, thick: number, forks: number, color: () => string): [number, number, number][] {
+  const [ox, oy] = [(cell % 2) * CELL, Math.floor(cell / 2) * CELL];
+  const spots: [number, number, number][] = [];
+  g.lineCap = 'round';
+  const grow = (x: number, y: number, angle: number, length: number, width: number, depth: number): void => {
+    const steps = Math.max(2, Math.round(length / 17));
+    let side = R() < 0.5 ? -1 : 1;
+    for (let k = 0; k < steps; k++) {
+      angle += (R() - 0.5) * 0.3;
+      const [nx, ny] = [x + (Math.cos(angle) * length) / steps, y + (Math.sin(angle) * length) / steps];
+      // Rounded off, or the edge of the picture would show as a straight edge
+      if (Math.hypot(nx - CELL / 2, (ny - CELL * 0.5) * 0.98) > CELL * (0.4 + R() * 0.08)  && ny < CELL * 0.8) return;
+      g.strokeStyle = color();
+      g.lineWidth = Math.max(1.5, width * (1 - (0.6 * k) / steps));
+      g.beginPath();
+      g.moveTo(ox + x, oy + y);
+      g.lineTo(ox + nx, oy + ny);
+      g.stroke();
+      [x, y] = [nx, ny];
+      if (depth > 0 || k > steps * 0.3) spots.push([x, y, angle]);
+      if (depth < 3 && k > (depth ? 0 : 2) && R() < forks) {
+        grow(x, y, angle + side * (0.45 + R() * 0.5), length * (1 - (k / steps) * 0.75) * (0.42 + R() * 0.3), width * 0.62, depth + 1);
+        side = -side;
+      }
+    }
+  };
+  grow(CELL / 2, CELL - 4, -Math.PI / 2, 480, thick, 0);
+  return spots;
+}
+
+/** Leaves without a color of their own, which each tree brings along, or the bare twigs of winter. */
+function drawFoliage(bare: boolean): THREE.DataTexture {
   const S = CELL * 2;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = S;
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
   const R = rng(907);
-  const shade = (h: number, s: number, l: number) => `hsl(${h + (R() - 0.5) * 12}, ${s}%, ${l + (R() - 0.5) * 6}%)`;
+  const gray = (v: number, warm: number): string => `rgb(${Math.round(v * (1 + warm))}, ${Math.round(v)}, ${Math.round(v * (1 - warm))})`;
 
-  const cluster = (cell: number, count: number, len: number, wide: number, hue: number): void => {
-    const [ox, oy] = [(cell % 2) * CELL + CELL / 2, Math.floor(cell / 2) * CELL + CELL / 2];
-    const lobes = Array.from({ length: 7 }, (_, i) => 0.6 + R() * 0.2 + (i % 2) * 0.2);
-    const edge = (a: number): number => {
-      const t = ((a / (Math.PI * 2)) * 7 + 7) % 7;
-      const i = Math.floor(t);
-      return lobes[i] + (lobes[(i + 1) % 7] - lobes[i]) * (t - i);
-    };
-    for (let i = 0; i < count; i++) {
-      const depth = i / count;
-      const a = R() * Math.PI * 2;
-      // Thinner toward the rim, with a few strays, so a cluster never reads as a disc
-      const d = Math.pow(R(), i % 5 ? 0.62 : 0.36) * edge(a) * (CELL / 2 - len * 0.75);
-      const [x, y] = [ox + Math.cos(a) * d, oy + Math.sin(a) * d];
-      const turn = a + (R() - 0.5) * 2.4;
-      const l = len * (0.7 + R() * 0.5);
-      const w = l * wide;
+  const leaves = (cell: number, each: number, length: number, lobes: boolean): void => {
+    const [ox, oy] = [(cell % 2) * CELL, Math.floor(cell / 2) * CELL];
+    const spots = drawTwigs(g, R, cell, 5, lobes ? 0.5 : 0.62, () => gray(70, 0.16));
+    const all = spots.flatMap(([x, y, a]) => Array.from({ length: each }, () => [x + (R() - 0.5) * 26, y + (R() - 0.5) * 26, a + (R() - 0.5) * 2.6, R()]));
+    // The darkest first, so that they lie underneath
+    all.sort((a, b) => a[3] - b[3]);
+    for (const [x, y, a, light] of all) {
+      const l = length * (0.65 + R() * 0.6);
+      if (x < l || x > CELL - l || y < l || y > CELL - l) continue;
       g.save();
-      g.translate(x, y);
-      g.rotate(turn);
-      g.fillStyle = shade(hue, 50 + depth * 6, 8 + depth * 15);
+      g.translate(ox + x, oy + y);
+      g.rotate(a);
+      // Each hangs at its own angle, so some are seen narrow
+      g.scale(1, 0.45 + R() * 0.55);
+      g.fillStyle = gray(84 + light * 118 + R() * 40, (R() - 0.4) * 0.14);
       g.beginPath();
-      g.moveTo(-l / 2, 0);
-      g.quadraticCurveTo(-l * 0.1, -w, l / 2, 0);
-      g.quadraticCurveTo(-l * 0.1, w, -l / 2, 0);
+      if (lobes) {
+        for (let i = 0; i < 10; i++) {
+          const [t, r] = [(i / 10) * Math.PI * 2, l * (i % 2 ? 0.27 : i === 0 ? 0.62 : i === 4 || i === 6 ? 0.34 : 0.52)];
+          g.lineTo(Math.cos(t) * r, Math.sin(t) * r);
+        }
+      } else {
+        g.moveTo(-l / 2, 0);
+        g.quadraticCurveTo(0, -l * 0.42, l / 2, 0);
+        g.quadraticCurveTo(0, l * 0.42, -l / 2, 0);
+      }
       g.fill();
-      g.strokeStyle = 'rgba(20,34,12,0.28)';
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(-l * 0.45, 0);
-      g.lineTo(l * 0.4, 0);
-      g.stroke();
       g.restore();
     }
   };
-  cluster(LEAF, 300, 50, 0.42, 92);
-  cluster(FINE, 520, 34, 0.34, 84);
+  if (bare) {
+    drawTwigs(g, R, LEAF, 8, 0.74, () => gray(120 + R() * 80, 0.03));
+    drawTwigs(g, R, FINE, 6, 0.86, () => gray(120 + R() * 80, 0.03));
+  } else {
+    leaves(LEAF, 4, 25, true);
+    leaves(FINE, 4, 19, false);
+  }
 
-  // Needles: drooping sprays off a central twig
+  // Needles: a bough with twigs to both sides, thick with needles
   {
-    const [ox, oy] = [CELL / 2, CELL + CELL / 2];
-    for (let i = 0; i < 1500; i++) {
-      const t = R();
-      const side = R() < 0.5 ? -1 : 1;
-      const reach = (1 - t * 0.72) * 215 * Math.sqrt(R());
-      const x = ox + side * reach;
-      const y = oy + 205 - t * 420 + reach * 0.34;
-      g.strokeStyle = shade(122, 26, 9 + (i / 1500) * 15);
-      g.lineWidth = 3.2;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + side * (10 + R() * 14), y + 9 + R() * 12);
-      g.stroke();
+    const [ox, oy] = [CELL / 2, CELL * 2 - 8];
+    const twigs = Array.from({ length: 46 }, (_, i) => {
+      const t = (i + R() * 0.8) / 46;
+      const side = i % 2 ? 1 : -1;
+      return { y: -t * 470, long: (1 - t * 0.72) * 200 * (0.6 + R() * 0.4), side, up: 0.35 + R() * 0.35, light: R() };
+    }).sort((a, b) => a.light - b.light);
+    for (const { y, long, side, up, light } of twigs) {
+      const n = Math.round(long * 0.62);
+      for (let i = 0; i < n; i++) {
+        const d = R();
+        const [x, h] = [ox + side * d * long, oy + y - d * long * up];
+        const l = 15 + R() * 11;
+        const a = (side > 0 ? -up : Math.PI + up) + (R() - 0.5) * 2;
+        if (h < CELL + 10) continue;
+        g.strokeStyle = gray(80 + light * 60 + d * 34 + R() * 40, (R() - 0.6) * 0.1);
+        g.lineWidth = 3;
+        g.beginPath();
+        g.moveTo(x, h);
+        g.lineTo(x + Math.cos(a) * l, h + Math.sin(a) * l);
+        g.stroke();
+      }
     }
   }
 
@@ -130,20 +177,16 @@ function drawFoliage(): THREE.DataTexture {
   }
 
   // Empty pixels take the color of nearby leaves, so shrunken copies have no dark outline
-  const img = g.getImageData(0, 0, S, S);
-  const px = img.data;
-  const fill: [number, number, number][] = [[38, 60, 20], [44, 64, 24], [29, 45, 27], [92, 82, 72]];
+  const px = new Uint8Array(g.getImageData(0, 0, S, S).data.buffer);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const i = (y * S + x) * 4;
-    if (px[i + 3] < 250) {
-      const c = fill[(y >= CELL ? 2 : 0) + (x >= CELL ? 1 : 0)];
-      const a = px[i + 3] / 255;
-      for (let k = 0; k < 3; k++) px[i + k] = px[i + k] * a + c[k] * (1 - a);
-    }
+    const a = px[i + 3] / 255;
+    if (a < 0.98) for (let k = 0; k < 3; k++) px[i + k] = px[i + k] * a + 158 * (1 - a);
   }
-  const tex = new THREE.DataTexture(new Uint8Array(px.buffer.slice(0)), S, S, THREE.RGBAFormat);
+  const tex = new THREE.DataTexture(px, S, S, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = true;
+  tex.mipmaps = shrink(px, S, bare) as unknown as typeof tex.mipmaps;
+  tex.generateMipmaps = false;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 4;
@@ -151,9 +194,49 @@ function drawFoliage(): THREE.DataTexture {
   return tex;
 }
 
+/**
+ * Smaller and smaller copies of the picture in which leaves cover as much as in the big one. In ordinary ones, fine leaves and
+ * twigs fade to nothing, and a crown gets thinner the farther away it is.
+ */
+function shrink(px: Uint8Array, S: number, bare: boolean): { data: Uint8Array; width: number; height: number }[] {
+  const out = [{ data: px, width: S, height: S }];
+  let from = px;
+  let gains = [1, 1, 1, 1];
+  const cellOf = (x: number, y: number, s: number): number => (y * 2 >= s ? 2 : 0) + (x * 2 >= s ? 1 : 0);
+  const covered = [0, 0, 0, 0];
+  for (let i = 3, k = 0; i < px.length; i += 4, k++) if (px[i] > 127) covered[cellOf(k % S, Math.floor(k / S), S)] += 4 / (S * S);
+  for (let s = S / 2; s >= 1; s /= 2) {
+    const small = new Uint8Array(s * s * 4);
+    const counts = [0, 1, 2, 3].map(() => new Uint32Array(256));
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+      const a = (y * 2 * s * 2 + x * 2) * 4;
+      const b = a + s * 2 * 4;
+      const to = (y * s + x) * 4;
+      for (let k = 0; k < 4; k++) small[to + k] = (from[a + k] + from[a + 4 + k] + from[b + k] + from[b + 4 + k] + 2) >> 2;
+      counts[cellOf(x, y, s)][small[to + 3]]++;
+    }
+    if (s >= 16) gains = counts.map((count, c) => {
+      let [left, v] = [covered[c] * s * s * 0.25, 255];
+      while (v > 8 && (left -= count[v]) > 0) v--;
+      // Twigs are drawn by how much they cover anyway
+      return bare && c < 2 ? 1 : Math.max(1, 128 / v);
+    });
+    const data = small.slice();
+    for (let i = 3, k = 0; i < data.length; i += 4, k++) data[i] = Math.min(255, data[i] * gains[cellOf(k % s, Math.floor(k / s), s)]);
+    out.push({ data, width: s, height: s });
+    from = small;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- shapes
 
-/** One tree, one meter across from trunk to crown edge and one meter tall, stretched to size where it stands. */
+const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+
+/**
+ * One tree. It is drawn one meter tall, with its true width, and then handed over one meter wide from trunk to edge
+ * as well, to be stretched to size where it stands.
+ */
 class TreeShape {
   private p: number[] = [];
   private n: number[] = [];
@@ -161,50 +244,49 @@ class TreeShape {
   private c: number[] = [];
   private ix: number[] = [];
 
+  /** `even` is the crown's radius against the height. */
+  constructor(private readonly even: number) {}
+
   private vertex(p: THREE.Vector3, n: THREE.Vector3, cell: number, u: number, v: number, shade: number): number {
-    this.p.push(p.x, p.y, p.z);
-    this.n.push(n.x, n.y, n.z);
+    const { even } = this;
+    this.p.push(p.x / even, p.y, p.z / even);
+    this.n.push(n.x * even, n.y, n.z * even);
     const pad = 0.012;
     this.u.push(((cell % 2) + pad + u * (1 - 2 * pad)) / 2, (Math.floor(cell / 2) + pad + v * (1 - 2 * pad)) / 2);
     this.c.push(shade, shade, shade);
     return this.p.length / 3 - 1;
   }
 
-  /** Tapered limb with the given number of sides. */
-  limb(a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, sides: number, tall: number): void {
-    // Radii are in meters across a tree of `tall` meters, so sideways and upward scales are handled by the caller
-    const axis = b.clone().sub(a).normalize();
-    const e1 = new THREE.Vector3(1, 0, 0).cross(axis);
-    if (e1.lengthSq() < 0.01) e1.set(0, 0, 1).cross(axis);
-    e1.normalize();
-    const e2 = axis.clone().cross(e1);
+  /** A round limb through the given points, thinner from one to the next. */
+  limb(points: THREE.Vector3[], radii: number[], sides: number): void {
     const base = this.p.length / 3;
-    for (let i = 0; i <= sides; i++) {
-      const t = (i / sides) * Math.PI * 2;
-      const n = e1.clone().multiplyScalar(Math.cos(t)).addScaledVector(e2, Math.sin(t));
-      this.vertex(a.clone().addScaledVector(n, ra), n, BARK, i / sides, 1, 0.6);
-      this.vertex(b.clone().addScaledVector(n, rb), n, BARK, i / sides, 1 - Math.min(1, tall), 0.46);
-    }
-    for (let i = 0; i < sides; i++) {
-      const q = base + i * 2;
-      this.ix.push(q, q + 2, q + 1, q + 1, q + 2, q + 3);
+    let along = 0;
+    points.forEach((at, k) => {
+      if (k) along += at.distanceTo(points[k - 1]);
+      const axis = points[Math.min(points.length - 1, k + 1)].clone().sub(points[Math.max(0, k - 1)]).normalize();
+      const e1 = V(1, 0, 0).cross(axis);
+      if (e1.lengthSq() < 0.01) e1.set(0, 0, 1).cross(axis);
+      e1.normalize();
+      const e2 = axis.clone().cross(e1);
+      for (let i = 0; i <= sides; i++) {
+        const t = (i / sides) * Math.PI * 2;
+        const n = e1.clone().multiplyScalar(Math.cos(t)).addScaledVector(e2, Math.sin(t));
+        this.vertex(at.clone().addScaledVector(n, radii[k]), n, BARK, i / sides, 1 - Math.min(1, along * 1.6), 0.86 - 0.3 * Math.min(1, along * 2));
+      }
+    });
+    for (let k = 0; k + 1 < points.length; k++) for (let i = 0; i < sides; i++) {
+      const q = base + k * (sides + 1) + i;
+      this.ix.push(q, q + 1, q + sides + 1, q + sides + 1, q + 1, q + sides + 2);
     }
   }
 
-  /** A square of leaves centered at `at`, facing roughly along `face`, lit with `light`. */
-  card(at: THREE.Vector3, face: THREE.Vector3, light: THREE.Vector3, half: number, tallness: number, roll: number, cell: number, shade: number): void {
-    const f = face.clone().normalize();
-    const e1 = new THREE.Vector3(0, 1, 0).cross(f);
-    if (e1.lengthSq() < 0.02) e1.set(1, 0, 0);
-    e1.normalize();
-    const e2 = f.clone().cross(e1);
-    const [cr, sr] = [Math.cos(roll), Math.sin(roll)];
-    const ax = e1.clone().multiplyScalar(cr).addScaledVector(e2, sr);
-    const ay = e2.clone().multiplyScalar(cr).addScaledVector(e1, -sr);
-    const v = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, t]) => {
-      const q = ax.clone().multiplyScalar(s * half).addScaledVector(ay, t * half);
-      q.y *= tallness;
-      return this.vertex(at.clone().add(q), light, cell, (s + 1) / 2, (1 - t) / 2, shade);
+  /** A spray that grows from `from` along `dir` and faces roughly along `face`. `light` says how each corner is lit: which way it faces, and how bright. */
+  spray(from: THREE.Vector3, dir: THREE.Vector3, face: THREE.Vector3, size: number, cell: number, light: (at: THREE.Vector3) => [THREE.Vector3, number], wide = 1): void {
+    const across = dir.clone().cross(face).normalize().multiplyScalar(size * 0.5 * wide);
+    const v = [[-1, 0], [1, 0], [1, 1], [-1, 1]].map(([s, t]) => {
+      const at = from.clone().addScaledVector(across, s).addScaledVector(dir, t * size);
+      const [n, shade] = light(at);
+      return this.vertex(at, n, cell, (s + 1) / 2, 1 - t, shade);
     });
     this.ix.push(v[0], v[1], v[2], v[0], v[2], v[3]);
   }
@@ -221,97 +303,188 @@ class TreeShape {
 }
 
 interface Kind {
-  /** Bottom of the leaves, as a share of the height. */
-  foot: number;
+  /** Which colors it has, a row of COLORS. */
+  row: number;
   cell: number;
-  /** Crown lumps: center x, y, z and radius, in crown widths and heights. */
-  lumps: [number, number, number, number][];
-  cards: number;
+  /** Crown radius against height, as it mostly is. */
+  even: number;
+  /** Where the leaves and the first limb begin, and where the trunk has turned into limbs, in heights. */
+  foot: number;
+  fork: number;
+  leader: number;
+  /** Half the crown's width from its foot to its top, in equal steps. */
+  outline: number[];
+  limbs: number;
+  sprays: number;
+  /** Length of a spray and thickness of the trunk, in heights. */
   size: number;
+  trunk: number;
+  /** How much of the crown is open to the sky, in patches. */
+  gaps: number;
   /** Height in meters for a crown radius in meters. */
   tall: (r: number) => number;
-  trunk: number;
-  /** Crown radius over height, so leaves are not stretched. */
-  even: number;
 }
 
-const KINDS: Record<'maple' | 'oak' | 'street', Kind> = {
-  maple: { foot: 0.24, cell: LEAF, cards: 150, size: 0.3, trunk: 0.034, even: 0.4, tall: (r) => 2.0 * r + 2.4,
-    lumps: [[0, 0.58, 0, 0.74], [0.42, 0.5, 0.16, 0.5], [-0.38, 0.52, 0.3, 0.52], [0.05, 0.48, -0.46, 0.5], [-0.1, 0.78, 0.02, 0.5]] },
-  oak: { foot: 0.26, cell: LEAF, cards: 170, size: 0.28, trunk: 0.038, even: 0.43, tall: (r) => 1.75 * r + 2.6,
-    lumps: [[0.5, 0.55, 0.1, 0.5], [-0.46, 0.6, 0.28, 0.52], [0, 0.72, -0.1, 0.56], [0.08, 0.5, 0.52, 0.46], [-0.2, 0.48, -0.5, 0.5], [0.36, 0.7, -0.36, 0.44]] },
-  street: { foot: 0.3, cell: FINE, cards: 84, size: 0.42, trunk: 0.032, even: 0.35, tall: (r) => 2.3 * r + 1.6,
-    lumps: [[0, 0.52, 0, 0.8], [0.1, 0.7, -0.06, 0.66], [-0.08, 0.84, 0.06, 0.42]] },
-};
+const KINDS = {
+  maple: { row: 0, cell: LEAF, even: 0.42, foot: 0.2, fork: 0.22, leader: 0.62, outline: [0.5, 0.88, 1, 0.95, 0.76, 0.46, 0.12], limbs: 6, sprays: 132, size: 0.2, trunk: 0.021, gaps: 0.1, tall: (r) => 2 * r + 2.4 },
+  oak: { row: 1, cell: LEAF, even: 0.48, foot: 0.22, fork: 0.24, leader: 0.52, outline: [0.45, 0.86, 0.98, 1, 0.9, 0.66, 0.24], limbs: 7, sprays: 142, size: 0.21, trunk: 0.025, gaps: 0.2, tall: (r) => 1.75 * r + 2.6 },
+  linden: { row: 2, cell: FINE, even: 0.33, foot: 0.17, fork: 0.2, leader: 0.84, outline: [0.66, 0.96, 1, 0.88, 0.68, 0.42, 0.1], limbs: 7, sprays: 116, size: 0.19, trunk: 0.018, gaps: 0.04, tall: (r) => 2.45 * r + 2 },
+  locust: { row: 2, cell: FINE, even: 0.44, foot: 0.3, fork: 0.27, leader: 0.4, outline: [0.2, 0.5, 0.78, 0.96, 1, 0.84, 0.4], limbs: 6, sprays: 100, size: 0.2, trunk: 0.017, gaps: 0.3, tall: (r) => 2.05 * r + 2.6 },
+  pine: { row: 3, cell: NEEDLE, even: 0.36, foot: 0.2, fork: 0.2, leader: 0.95, outline: [0.6, 0.95, 0.82, 0.96, 0.7, 0.58, 0.2], limbs: 9, sprays: 104, size: 0.19, trunk: 0.02, gaps: 0.26, tall: (r) => 2.3 * r + 3 },
+} satisfies Record<string, Kind>;
 
 function broadleaf(kind: Kind, seed: number, far: boolean): THREE.BufferGeometry {
   const R = rng(seed);
-  const t = new TreeShape();
-  const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
-  const fork = V((R() - 0.5) * 0.06, kind.foot + 0.05, (R() - 0.5) * 0.06);
-  t.limb(V(0, -0.03, 0), fork, kind.trunk * 1.25, kind.trunk * 0.8, far ? 3 : 7, 0.6);
-  if (!far) {
-    t.limb(V(0, -0.03, 0), V(0, 0.04, 0), kind.trunk * 1.75, kind.trunk * 1.2, 7, 0.2);
-    for (const [x, y, z, r] of kind.lumps) t.limb(fork, V(x * 0.72, y + r * 0.06, z * 0.72), kind.trunk * 0.6, kind.trunk * 0.16, 5, 0.5);
-  } else t.limb(fork, V(0, 0.7, 0), kind.trunk * 0.8, kind.trunk * 0.2, 3, 0.5);
+  const { even, foot, fork, leader, outline, limbs, trunk } = kind;
+  const t = new TreeShape(even);
+  const phase = [R() * 6.28, R() * 6.28, R() * 6.28];
+  /** How far the crown reaches out toward `a` at a height, bulging here and there. */
+  const reach = (a: number, y: number): number => {
+    const at = Math.min(0.999, Math.max(0, (y - foot) / (1 - foot))) * (outline.length - 1);
+    const i = Math.floor(at);
+    return even * (outline[i] + (outline[i + 1] - outline[i]) * (at - i)) * (0.93 + 0.1 * Math.sin(2 * a + phase[0] + y * 5) + 0.08 * Math.sin(3 * a + phase[1] - y * 8));
+  };
 
-  const total = kind.lumps.reduce((a, l) => a + l[3] * l[3], 0);
-  const cards = far ? Math.round(kind.cards * 0.15) : kind.cards;
-  const size = kind.size * (far ? 1.95 : 1);
-  const squash = 1 - kind.foot;
-  for (const [lx, ly, lz, lr] of kind.lumps) {
-    const n = Math.max(2, Math.round((cards * lr * lr) / total));
-    for (let i = 0; i < n; i++) {
-      // Even spread over a ball, then jittered
-      const h = 1 - (2 * (i + 0.5)) / n;
-      const a = i * 2.39996 + R() * 0.7;
-      const s = Math.sqrt(Math.max(0, 1 - h * h));
-      const dir = V(Math.cos(a) * s, h, Math.sin(a) * s);
-      const depth = 0.5 + R() * 0.4;
-      const p = V(lx + dir.x * lr * depth, ly + dir.y * lr * depth * 0.42 * squash, lz + dir.z * lr * depth);
-      const flat = Math.hypot(p.x, p.z);
-      if (flat > 0.9) p.multiply(V(0.9 / flat, 1, 0.9 / flat));
-      p.y = Math.max(kind.foot + 0.05, Math.min(0.94, p.y));
-      const light = V(p.x * 1.0, (p.y - 0.42) * 1.7 + 0.28, p.z).normalize();
-      const face = V(dir.x + (R() - 0.5) * 0.9, dir.y * 0.8 + (R() - 0.5) * 0.9, dir.z + (R() - 0.5) * 0.9);
-      // Shaded low and near the trunk, sunlit at the top and the rim
-      const open = Math.min(1, Math.max(0, (p.y - kind.foot) / (1 - kind.foot)) * 0.62 + flat * 0.44);
-      t.card(p, face, light, size * (0.78 + R() * 0.4) * 0.5 * 1.18, kind.even, R() * 6.28, kind.cell, 0.36 + open * 0.68);
+  // ---- trunk and limbs. `wood` is where along them sprays can start
+  const wood: THREE.Vector3[] = [];
+  const tips: { at: THREE.Vector3; dir: THREE.Vector3 }[] = [];
+  const top = V((R() - 0.5) * 0.05, leader, (R() - 0.5) * 0.05);
+  const knee = V(top.x * 0.2 + (R() - 0.5) * 0.012, fork, top.z * 0.2 + (R() - 0.5) * 0.012);
+  t.limb([V(0, -0.03, 0), V(0, 0.035, 0), knee, top], far ? [trunk * 1.2, trunk, trunk * 0.8, trunk * 0.2] : [trunk * 1.7, trunk * 1.08, trunk * 0.86, trunk * 0.22], far ? 3 : 7);
+  for (let k = 0; k <= 4; k++) wood.push(knee.clone().lerp(top, k / 4));
+  for (let i = 0; i < limbs; i++) {
+    const a = i * 2.4 + R() * 0.5;
+    const start = knee.clone().lerp(top, Math.max(0, (i / limbs) * 1.1 - 0.12));
+    const y = foot + (1 - foot) * (0.24 + 0.68 * ((i + 0.5) / limbs)) + (R() - 0.5) * 0.06;
+    const out = reach(a, y) * 0.68;
+    const end = V(Math.cos(a) * out, Math.min(0.93, Math.max(y, start.y + 0.05)), Math.sin(a) * out);
+    // Up first, and then out
+    const bend = start.clone().lerp(end, 0.45).add(V((R() - 0.5) * 0.03, (end.y - start.y) * 0.16, (R() - 0.5) * 0.03));
+    const thick = trunk * (0.56 - 0.26 * (i / limbs));
+    if (!far) t.limb([start, bend, end], [thick, thick * 0.62, thick * 0.2], 4);
+    for (const s of [0.5, 1]) wood.push(start.clone().lerp(bend, s), bend.clone().lerp(end, s));
+    for (const [s, turn] of [[0.35, 0.75], [0.75, -0.7]]) {
+      const from = bend.clone().lerp(end, s);
+      const b = a + turn + (R() - 0.5) * 0.4;
+      const h = Math.min(0.92, from.y + 0.05 + R() * 0.09);
+      const tip = V(Math.cos(b) * reach(b, h) * 0.7, h, Math.sin(b) * reach(b, h) * 0.7);
+      tip.lerp(from, 0.25);
+      if (!far) t.limb([from, tip], [thick * 0.42, thick * 0.14], 3);
+      wood.push(from.clone().lerp(tip, 0.5), tip);
+      tips.push({ at: tip, dir: tip.clone().sub(from).normalize() });
     }
+    tips.push({ at: end, dir: end.clone().sub(bend).normalize() });
+  }
+
+  // ---- sprays, spread evenly through the outer part of the crown
+  const steps = 60;
+  const sums = [0];
+  for (let i = 0; i < steps; i++) sums.push(sums[i] + 0.12 + outline[Math.round(((i + 0.5) / steps) * (outline.length - 1))]);
+  const heart = foot + (1 - foot) * 0.42;
+  const size = kind.size * (far ? 1.95 : 1);
+  const grow = (from: THREE.Vector3, dir: THREE.Vector3, long: number): void => {
+    const away = V(from.x / even, (from.y - heart) * 1.5, from.z / even);
+    const face = away.normalize().add(V((R() - 0.5) * 1.3, (R() - 0.3) * 1.3, (R() - 0.5) * 1.3));
+    const tilt = V((R() - 0.5) * 0.7, (R() - 0.5) * 0.7, (R() - 0.5) * 0.7);
+    const tone = 0.8 + R() * 0.4;
+    t.spray(from, dir, face, long, kind.cell, (p) => {
+      const n = V(p.x / even, (p.y - heart) * 1.7, p.z / even);
+      // Dark inside and below, bright at the top and the rim
+      const open = Math.min(1, 0.55 * n.length() + 0.45 * Math.max(0, (p.y - foot) / (1 - foot)));
+      return [n.normalize().add(tilt).normalize(), (0.2 + 0.85 * open) * tone];
+    });
+  };
+  // One at the end of every limb, so that none sticks out bare
+  if (!far) for (const { at, dir } of tips) grow(at.clone().addScaledVector(dir, -size * 0.2), dir, size);
+  const count = far ? Math.round(kind.sprays * 0.15) : kind.sprays - tips.length;
+  for (let i = 0; i < count; i++) {
+    const u = ((i + 0.5) / count) * sums[steps];
+    const row = sums.findIndex((s) => s > u) - 1;
+    let y = foot + ((row + R()) / steps) * (1 - foot);
+    const a = i * 2.39996 + R() * 0.6;
+    if (!far && Math.sin(2.3 * a + phase[2] + y * 9) * Math.sin(y * 13 + phase[1] + a) > 1 - kind.gaps * 2) continue;
+    const deep = Math.sqrt(0.16 + 0.84 * R());
+    const out = Math.max(0, reach(a, y) - size * 0.55) * deep;
+    const at = V(Math.cos(a) * out, Math.min(y, 1 - size * 0.62), Math.sin(a) * out);
+    // It grows out of the nearest limb, outward and a little up
+    const near = wood.reduce((best, w) => (w.distanceToSquared(at) < best.distanceToSquared(at) ? w : best));
+    const away = V(at.x / even, (at.y - heart) * 1.5, at.z / even);
+    const dir = at.clone().sub(near).normalize().add(away).add(V((R() - 0.5) * 0.9, 0.34 + (R() - 0.5) * 0.5, (R() - 0.5) * 0.9)).normalize();
+    // The lowest reach out rather than hang down
+    dir.setY(Math.max(-0.12 - R() * 0.3, dir.y)).normalize();
+    const long = size * (0.75 + R() * 0.5);
+    grow(at.addScaledVector(dir, -long * 0.42), dir, long);
   }
   return t.build();
 }
 
-/** Spruce and cedar: tiers of drooping branches around a straight trunk. */
-function evergreen(far: boolean): THREE.BufferGeometry {
+/** Spruce: tiers of drooping boughs around a straight trunk. */
+function spruce(far: boolean): THREE.BufferGeometry {
   const R = rng(61);
-  const t = new TreeShape();
-  const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
-  t.limb(V(0, -0.03, 0), V(0, 0.9, 0), 0.07, 0.012, far ? 3 : 6, 0.8);
-  const tiers = far ? 4 : 8;
+  const even = 0.3;
+  const t = new TreeShape(even);
+  t.limb([V(0, -0.03, 0), V(0, 0.92, 0)], [0.02, 0.003], far ? 3 : 6);
+  const tiers = far ? 5 : 12;
   for (let k = 0; k < tiers; k++) {
     const y = 0.13 + (k / tiers) * 0.8;
-    const reach = (1 - (y - 0.08) * 1.02) * 0.92;
-    const n = far ? 4 : Math.max(4, 8 - Math.floor(k * 0.6));
+    const n = far ? 4 : Math.max(4, 8 - Math.floor(k * 0.5));
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + k * 0.7 + R() * 0.3;
-      const [cx, cz] = [Math.cos(a), Math.sin(a)];
-      const half = Math.max(0.15, reach * (far ? 0.62 : 0.5));
-      const p = V(cx * reach * 0.52, y, cz * reach * 0.52);
-      t.card(p, V(cx * 0.55, 0.85, cz * 0.55), V(cx, 0.55, cz).normalize(), half, 0.5, -a + Math.PI / 2 + (R() - 0.5) * 0.4, NEEDLE, 0.52 + y * 0.52);
-      if (!far) t.card(V(cx * reach * 0.42, y + 0.03, cz * reach * 0.42), V(cx, 0.15, cz), V(cx, 0.45, cz).normalize(), half * 0.9, 0.36, (R() - 0.5) * 0.6, NEEDLE, 0.46 + y * 0.52);
+      const a = (i / n) * Math.PI * 2 + k * 0.9 + R() * 0.5;
+      const at = y + (R() - 0.5) * 0.05;
+      const out = V(Math.cos(a), 0, Math.sin(a));
+      // Boughs hang lower the longer they are
+      const dir = V(out.x, -0.25 - (1 - at) * 0.6 + (R() - 0.5) * 0.35, out.z).normalize();
+      const long = (Math.max(0.07, (1.02 - at) * 1.02) * even * (0.78 + R() * 0.34)) / Math.hypot(dir.x, dir.z);
+      const light = (p: THREE.Vector3): [THREE.Vector3, number] => [V(p.x / even, 0.42, p.z / even).normalize(), 0.4 + 0.3 * at + (0.42 * Math.hypot(p.x, p.z)) / even];
+      // One like a shingle, and here and there one on edge, so that it is a bough from every side
+      const from = V(0, Math.min(0.96, at + long * 0.3), 0);
+      t.spray(from, dir, V(out.x + (R() - 0.5) * 0.7, 0.9, out.z + (R() - 0.5) * 0.7), long, NEEDLE, light, far ? 1.5 : 1.15);
+      if (!far && i % 3 === k % 3) t.spray(from, dir, V(-out.z, (R() - 0.5) * 0.5, out.x), long, NEEDLE, light, 0.9);
     }
   }
+  t.spray(V(0, 0.84, 0), V(0, 1, 0), V(1, 0, 0.3), 0.16, NEEDLE, () => [V(0, 1, 0), 1], 0.55);
+  t.spray(V(0, 0.84, 0), V(0, 1, 0), V(-0.3, 0, 1), 0.16, NEEDLE, () => [V(0, 1, 0), 1], 0.55);
   return t.build();
 }
 
+// ---------------------------------------------------------------- colors
+
+/** Four colors for each kind: maples, oaks, lindens and locusts, evergreens. Each tree has one of them. */
+const COLORS: Record<Season, number[]> = {
+  spring: [
+    0xa3bd5c, 0x94b552, 0xb3c468, 0xa0a55a,
+    0xa9b868, 0x9cb25a, 0xb8bb72, 0x93aa55,
+    0xb4cc6a, 0xa4c45e, 0xbccf78, 0xa9bd62,
+    0x5f7a52, 0x6b8358, 0x57734f, 0x667a58,
+  ],
+  summer: [
+    0x628c36, 0x578031, 0x6e9640, 0x5c853c,
+    0x5c7f34, 0x54742f, 0x67873c, 0x587c38,
+    0x6f9840, 0x638d37, 0x7a9f49, 0x67913f,
+    0x4c6f45, 0x587a4c, 0x456940, 0x52704a,
+  ],
+  fall: [
+    0xc4552c, 0xdd8a35, 0xd9a83a, 0x97a04a,
+    0x9c5a34, 0xb0793f, 0x8f7a40, 0x868a48,
+    0xe0bb45, 0xc9b548, 0xd6a03c, 0xa3aa50,
+    0x4c6f45, 0x587a4c, 0x456940, 0x52704a,
+  ],
+  // Twigs, not leaves
+  winter: [
+    0x8d8078, 0x9a8c80, 0x857a74, 0x958678,
+    0x8c8278, 0x968a7e, 0x80766e, 0x90857a,
+    0x8a7f74, 0x9b8f82, 0x92867c, 0x867b70,
+    0x55704c, 0x627953, 0x4f6a49, 0x5d7052,
+  ],
+};
+
+/** The leaves of the season: their colors in a row, as light, and whether there are any. */
+const colors = { value: new Float32Array(48) };
+const leafy = { value: 1 };
+/** Whether edges come out soft, because the picture is drawn with several dots to a pixel. */
+const soft = { value: 0 };
+
 // ---------------------------------------------------------------- planting
-
-/** Green, never neon; about one in fifty is a red-leaved maple or plum. */
-const TINTS = [0xeef4da, 0xdcebc4, 0xf6fbe8, 0xc9deb0, 0xe6ecc0, 0xbcd3a8, 0xe2f2cc];
-
-/** How much light shines through leaves: 1 by day, near 0 at night. */
-export const leafGlow = { value: 1 };
 
 export function buildMappedTrees(
   parent: THREE.Group,
@@ -320,76 +493,141 @@ export function buildMappedTrees(
   trees: TreeSpot[]
 ): void {
   if (trees.length === 0) return;
-  const map = drawFoliage();
-  const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.6 });
+  const pictures: Partial<Record<'bare' | 'leaves', THREE.DataTexture>> = {};
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.6 });
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5, side: THREE.DoubleSide });
+  const dress = (now: Season): void => {
+    const bare = now === 'winter';
+    material.map = depth.map = pictures[bare ? 'bare' : 'leaves'] ??= drawFoliage(bare);
+    leafy.value = bare ? 0 : 1;
+    const c = new THREE.Color();
+    COLORS[now].forEach((hex, i) => {
+      c.setHex(hex);
+      colors.value.set([c.r, c.g, c.b], i * 3);
+    });
+  };
+  dress(season());
+  onSeason(dress);
+
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uWindTime = wind;
-    shader.uniforms.uLeafGlow = leafGlow;
+    Object.assign(shader.uniforms, { uWindTime: wind, uWind: windForce, uColors: colors, uLeafy: leafy, uSoft: soft });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform float uWind;\nuniform float uLeafy;\nuniform vec3 uColors[16];')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         #ifdef USE_INSTANCING
-          float rvLift = max(0.0, position.y - 0.25);
-          float rvPhase = uWindTime * 1.5 + instanceMatrix[3][0] * 0.21 + instanceMatrix[3][2] * 0.17 + position.x * 2.1 + position.z * 1.7;
-          float rvSway = (sin(rvPhase) * 0.05 + sin(rvPhase * 2.3 + 1.1) * 0.018) * rvLift;
-          transformed.x += rvSway;
-          transformed.z += rvSway * 0.6;
+          // The whole crown leans with the wind, and every spray trembles by itself
+          float rvAt = instanceMatrix[3][0] * 0.21 + instanceMatrix[3][2] * 0.17;
+          float rvLift = max(0.0, position.y - 0.2);
+          float rvSlow = uWindTime * 1.1 + rvAt;
+          float rvQuick = uWindTime * 3.7 + rvAt * 3.0 + position.x * 9.0 + position.z * 7.0 + position.y * 11.0;
+          vec2 rvSway = vec2(sin(rvSlow) + 0.4 * sin(rvSlow * 2.3 + 1.1), 0.6 * sin(rvSlow * 0.9 + 0.7)) * 0.02 * rvLift;
+          rvSway += vec2(sin(rvQuick), cos(rvQuick * 1.17)) * 0.007 * step(0.27, position.y) * dot(position.xz, position.xz);
+          transformed.xz += rvSway * uWind;
+        #endif`
+      )
+      // Bark has its own color. What stands in for the color of the tree says which row and which of its four it is
+      .replace(
+        '#include <color_vertex>',
+        `vColor = color;
+        #ifdef USE_INSTANCING_COLOR
+          if (uv.x < 0.5 || uv.y < 0.5) {
+            float rvRow = instanceColor.r < 0.05 ? 0.0 : instanceColor.r < 0.25 ? 4.0 : instanceColor.r < 0.7 ? 8.0 : 12.0;
+            float rvOne = instanceColor.g < 0.05 ? 0.0 : instanceColor.g < 0.25 ? 1.0 : instanceColor.g < 0.7 ? 2.0 : 3.0;
+            // Bare twigs hardly shade each other
+            if (uv.y < 0.5) vColor = mix(vec3(0.85), vColor, 0.15 + 0.85 * uLeafy);
+            vColor *= uColors[int(rvRow + rvOne)] * (0.85 + 0.3 * instanceColor.b);
+          }
         #endif`
       );
     shader.fragmentShader = shader.fragmentShader
-      // Leaves are lit by the crown they belong to, whichever side of the card faces us
-      .replace(
-        '#include <normal_fragment_begin>',
-        `vec3 rvUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-        vec3 normal = normalize(normalize(vNormal) * 0.8 + rvUp * 0.5);
-        vec3 nonPerturbedNormal = normal;`
-      )
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = vec3(0.012);\nmaterial.specularF90 = 0.0;')
-      // Light passing through leaves on the shaded side
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(0.05, 0.08, 0.01) * uLeafGlow;')
-      .replace('#include <common>', '#include <common>\nuniform float uLeafGlow;')
+      .replace('#include <common>', '#include <common>\nuniform float uLeafy;\nuniform float uSoft;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        // Small copies of the leaves lose their gaps and edges alike; this keeps distant crowns full
-        vec2 rvTexel = vMapUv * 1024.0;
-        float rvMip = max(0.0, 0.5 * log2(max(dot(dFdx(rvTexel), dFdx(rvTexel)), dot(dFdy(rvTexel), dFdy(rvTexel)))));
-        diffuseColor.a *= 1.0 + rvMip * 0.22;
-        // Clusters seen edge-on would show as floating slivers
+        float rvLeaf = vMapUv.y < 0.5 ? uLeafy : 0.0;
+        // Snow bends the boughs of evergreens, and only lines limbs and twigs
+        float rvSnow = vMapUv.y < 0.5 ? 0.45 : vMapUv.x < 0.5 ? 0.85 : 0.6;
+        // Sprays seen edge-on would show as floating slivers
         if (vMapUv.x < 0.5 || vMapUv.y < 0.5) {
           vec3 rvFace = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-          diffuseColor.a *= smoothstep(0.12, 0.42, abs(dot(rvFace, normalize(vViewPosition))));
+          diffuseColor.a *= smoothstep(0.06, 0.3 + 0.12 * uLeafy, abs(dot(rvFace, normalize(vViewPosition))));
         }`
+      )
+      // Twigs are finer than a pixel: as much of them is drawn as they would cover, in dots where edges are not soft
+      .replace(
+        '#include <alphatest_fragment>',
+        `if (vMapUv.y < 0.5 && uLeafy < 0.5) {
+          float rvDot = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          diffuseColor.a = min(1.0, diffuseColor.a * 1.3);
+          if (diffuseColor.a < mix(0.14 + 0.7 * rvDot, 0.05, uSoft)) discard;
+        } else {
+          #include <alphatest_fragment>
+        }`
+      )
+      // Leaves are lit by the crown they belong to, whichever side of them faces us
+      .replace(
+        '#include <normal_fragment_begin>',
+        `vec3 rvUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        vec3 normal = normalize(normalize(vNormal) * (vMapUv.y < 0.5 ? 0.15 + 0.85 * uLeafy : 1.0) + rvUp * 0.3);
+        vec3 nonPerturbedNormal = normal;`
+      )
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = vec3(0.012);\nmaterial.specularF90 = 0.0;')
+      // Light passing through the leaves: a soft glow on the side away from the sun, and a bright one when looking into it
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+          vec3 rvSun = directionalLights[0].direction;
+          float rvInto = max(0.0, dot(-geometryViewDir, rvSun));
+          float rvThrough = (0.24 + 0.5 * rvInto * rvInto * rvInto) * (0.5 - 0.5 * dot(normal, rvSun)) * rvLeaf;
+          reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * vec3(1.1, 1.15, 0.5) * rvThrough * RECIPROCAL_PI;
+        #endif`
       );
   };
-  material.customProgramCacheKey = () => 'revere-mapped-trees-v5';
-  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5, side: THREE.DoubleSide });
+  material.customProgramCacheKey = () => 'revere-mapped-trees-v6';
+  snowHold(material, 'rvSnow');
+  let smooth: boolean | undefined;
+  material.onBeforeRender = (renderer: THREE.WebGLRenderer) => {
+    const target = renderer.getRenderTarget();
+    soft.value = (target ? target.samples > 0 : (smooth ??= renderer.getContextAttributes()?.antialias ?? false)) ? 1 : 0;
+  };
 
-  type Name = 'maple' | 'oak' | 'street' | 'evergreen';
-  const groups: Record<Name, InstancedPlacement[]> = { maple: [], oak: [], street: [], evergreen: [] };
-  for (const { x, z, r, evergreen: ever } of trees) {
+  const simple = isPhoneMode() || isLightMode();
+  type Near = keyof typeof KINDS | 'spruce';
+  const nearby: Partial<Record<Near, InstancedPlacement[]>> = {};
+  const distant: Partial<Record<Near, InstancedPlacement[]>> = {};
+  for (const { x, z, r, evergreen } of trees) {
     if (isOceanCoordinate(x, z)) continue;
     const R = rng((Math.round(x * 3) * 73856093) ^ (Math.round(z * 3) * 19349663));
     const pick = R();
-    const name: Name = ever ? 'evergreen' : r < 2.7 ? 'street' : r > 4.6 ? (pick < 0.55 ? 'oak' : 'maple') : pick < 0.62 ? 'maple' : pick < 0.8 ? 'oak' : 'street';
-    const tall = ever ? 2.6 * Math.min(r, 4.2) + 2.4 : KINDS[name as 'maple'].tall(r);
-    const wide = (ever ? Math.min(r, 4.2) * 0.86 : r * 1.08) * (0.95 + R() * 0.12);
-    groups[name].push({
-      x, z, y: getTerrainHeight(x, z) - 0.05, ry: R() * 6.283, rx: (R() - 0.5) * 0.05, rz: (R() - 0.5) * 0.05,
-      sx: wide, sz: wide, sy: tall * (0.88 + R() * 0.24),
-      colorHex: ever ? 0xe8efe4 : R() < 0.02 ? 0xb0605c : TINTS[Math.floor(R() * TINTS.length)],
-    });
+    // Little ones along the street are mostly lindens and locusts, the widest are oaks and maples
+    const [maple, oak, linden] = r < 2.7 ? [0.26, 0, 0.6] : r > 4.6 ? [0.44, 0.44, 0] : [0.42, 0.18, 0.22];
+    const name: Near = evergreen ? (r > 2.4 && pick < 0.45 ? 'pine' : 'spruce') : pick < maple ? 'maple' : pick < maple + oak ? 'oak' : pick < maple + oak + linden ? 'linden' : 'locust';
+    const width = evergreen ? Math.min(r, 4.2) : r;
+    const tall = name === 'spruce' ? 2.6 * width + 2.4 : KINDS[name].tall(width);
+    const wide = (evergreen ? width * 0.86 : r * 1.08) * (0.95 + R() * 0.12);
+    const row = name === 'spruce' ? 3 : KINDS[name].row;
+    const tree: InstancedPlacement = {
+      x, z, y: getTerrainHeight(x, z) - 0.05, ry: R() * 6.283, rx: (R() - 0.5) * 0.07, rz: (R() - 0.5) * 0.07,
+      sx: wide, sz: wide * (0.92 + R() * 0.16), sy: tall * (0.84 + R() * 0.32),
+      colorHex: ((row * 85) << 16) | ((Math.floor(R() * 4) * 85) << 8) | Math.floor(R() * 256),
+    };
+    // Every kind is one more thing to draw, so phones have fewer, and so has the distance
+    const plain: Near = evergreen ? name : name === 'linden' ? 'linden' : 'maple';
+    (nearby[simple ? plain : name] ??= []).push(tree);
+    (distant[plain] ??= []).push(tree);
   }
 
+  const seeds: Record<Near, number> = { maple: 5, oak: 17, linden: 29, locust: 41, pine: 53, spruce: 61 };
+  const shape = (name: Near, far: boolean): THREE.BufferGeometry => (name === 'spruce' ? spruce(far) : broadleaf(KINDS[name], seeds[name], far));
   const chunkSize = 200;
   const near = 45;
-  for (const name of Object.keys(groups) as Name[]) {
-    const list = groups[name];
-    if (!list.length) continue;
-    const make = (far: boolean): THREE.BufferGeometry => (name === 'evergreen' ? evergreen(far) : broadleaf(KINDS[name], { maple: 5, oak: 17, street: 29 }[name], far));
-    buildChunkedInstancedMesh(make(false), material, list, parent, chunkMgr, { chunkSize, maxDist: near, shadowDist: near, castShadow: true, useColors: true, depthMaterial: depth });
-    buildChunkedInstancedMesh(make(true), material, list, parent, chunkMgr, { chunkSize, maxDist: 620, minDist: near, useColors: true });
+  for (const [name, list] of Object.entries(nearby) as [Near, InstancedPlacement[]][]) {
+    buildChunkedInstancedMesh(shape(name, false), material, list, parent, chunkMgr, { chunkSize, maxDist: near, shadowDist: near, castShadow: true, useColors: true, depthMaterial: depth });
+  }
+  for (const [name, list] of Object.entries(distant) as [Near, InstancedPlacement[]][]) {
+    buildChunkedInstancedMesh(shape(name, true), material, list, parent, chunkMgr, { chunkSize, maxDist: 620, minDist: near, useColors: true });
   }
 }

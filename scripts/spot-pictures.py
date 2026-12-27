@@ -22,6 +22,9 @@ from playwright.sync_api import sync_playwright
 from play_common import ROOT, SAME_RANDOM, SHOTS, frames, launch, serve, wait_ready, watch_errors
 
 
+SEASONS = ("spring", "summer", "fall", "winter")
+
+
 def spots() -> list[list[str]]:
     lines = sys.argv[1:] or [s.strip()[5:] for s in os.environ.get("MESSAGE", "").splitlines() if s.strip().startswith("spot:")]
     # "2/3" takes every third one, starting with the second, when several of these run side by side
@@ -56,11 +59,16 @@ def main() -> None:
         for name, x, z, yaw, *rest in todo:
             when = next((r for r in rest if r in ("day", "golden", "night") or ":" in r), "day")
             graphics = next((r for r in rest if r in ("low", "high")), "medium")
-            numbers = [float(r) for r in rest if r not in (when, graphics)]
+            season = next((r for r in rest if r in SEASONS), None)
+            snow = "snowy" in rest
+            numbers = [float(r) for r in rest if r not in (when, graphics, season, "snowy")]
             y, pitch, fov = (numbers + [2.4, -0.05, 60][len(numbers):])[:3]
             if graphics != shown:
                 page.evaluate("q => __revereBench.setQuality(q)", graphics)
                 shown = graphics
+            if season:
+                page.evaluate("s => __revereBench.setSeason(s)", season)
+            page.evaluate("s => __revereBench.setSnow(s)", 1 if snow else 0)
             if ":" in when:
                 page.evaluate("h => __revereBench.setClock(h)", int(when.split(":")[0]) + int(when.split(":")[1]) / 60)
             else:

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadModel } from './downloads';
+import { snowHold } from './groundCover';
 import { gameStarted } from './startup';
 import {
   buildChunkedInstancedMesh,
@@ -385,7 +386,8 @@ export function mountChunkedParkedGlbFleet(
       if (!asset) continue;
       loadedAny = true;
       for (const part of asset.parts) {
-        buildChunkedInstancedMesh(part.geom, part.mat, list, glbGroup, chunkMgr, {
+        // Snow stays on parked cars, but not on the same models driving by
+        buildChunkedInstancedMesh(part.geom, snowHold(part.mat.clone(), 0.9), list, glbGroup, chunkMgr, {
           chunkSize: CAR_CHUNK,
           maxDist: NEAR_CARS,
           castShadow: false,
@@ -394,7 +396,7 @@ export function mountChunkedParkedGlbFleet(
       }
     }
     // Farther away every car is one of two light shapes in its own color
-    const farPaint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.25, envMapIntensity: 1.5 });
+    const farPaint = snowHold(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.25, envMapIntensity: 1.5 }), 0.9);
     const shapes = results.filter((r) => r.asset?.far).map((r) => r.asset!);
     for (const shape of shapes) {
       const placed: InstancedPlacement[] = [];
