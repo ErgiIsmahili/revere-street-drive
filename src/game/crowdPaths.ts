@@ -94,13 +94,22 @@ function walkedOn(road: RoadData): boolean {
 
 export class Paths {
   public readonly list: Path[] = [];
+  /** Goes up each time somebody looks through them, see `Path.asked`. */
+  public round = 0;
   private readonly cells = new Map<number, { path: Path; piece: number }[]>();
 
-  constructor() {
-    REVERE_CITY.roads.forEach((road, i) => {
-      if (!walkedOn(road)) return;
-      for (const side of [1, -1] as const) this.add(sidewalk(road, i, side));
-    });
+  /** Lays them all out, with a `rest` every couple of milliseconds, since the game is already running by then. */
+  public static async lay(rest: () => void | Promise<void>): Promise<Paths> {
+    const paths = new Paths();
+    const { roads } = REVERE_CITY;
+    for (let i = 0; i < roads.length; i++) {
+      if (i % 50 === 49) await rest();
+      if (walkedOn(roads[i])) for (const side of [1, -1] as const) paths.add(sidewalk(roads[i], i, side));
+    }
+    return paths;
+  }
+
+  private constructor() {
     // Three lines along the sand, from the water to the wall
     for (const off of [22, 30, 38]) {
       const pts: number[] = [];

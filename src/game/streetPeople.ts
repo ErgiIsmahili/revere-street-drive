@@ -2,7 +2,7 @@ import { type Moment, KELLYS_LINE, PLATFORMS, PLAYGROUNDS, howBusy, howBusyBeach
 import { REVERE_CITY } from '../data/revereCity';
 import { type Age, type Errand, type Person, canJog, dressThing, dressUp, hold, holds } from './crowdDress';
 import { type ClipName, type CrowdLook, PIECE } from './crowdFile';
-import { type Mover, type Path, type PathSpot, Crosswalks, Paths, along, isClear } from './crowdPaths';
+import { type Mover, type Path, type PathSpot, type Paths, Crosswalks, along, isClear } from './crowdPaths';
 import { LIGHTS, sinceGreen } from './lightCycle';
 import { atMapEnd } from './mapEnd';
 import { angleTo } from './smooth';
@@ -137,7 +137,6 @@ const squareOf = (x: number, z: number): number => (Math.floor(x / SQUARE) + 204
 
 export class StreetPeople {
   public readonly walkers: Walker[];
-  public readonly paths = new Paths();
   private readonly crosswalks = new Crosswalks();
   private readonly stays: Stay[] = [];
   private readonly spot: PathSpot = { x: 0, z: 0, ux: 0, uz: 0 };
@@ -154,13 +153,13 @@ export class StreetPeople {
   private playerZ = NaN;
   private readonly free: Walker[] = [];
   private picks: { path: Path; s: number; weight: number }[] = [];
-  private round = 0;
   private frame = 0;
   private readonly reach: number;
   /** Poles, trunks and hydrants by the square of 4 m they are in: x, z and radius. */
   private readonly posts = new Map<number, number[]>();
 
   constructor(
+    private readonly paths: Paths,
     private readonly ground: Ground,
     private readonly looks: readonly CrowdLook[],
     most: number,
@@ -368,7 +367,8 @@ export class StreetPeople {
     const busy = path.kind === 'sand' ? 2 : this.busyOn(path, x, z);
 
     // Some just stand there and talk, where there is room for it and other people about
-    if (path.kind !== 'sand' && busy > 2 && path.room > 0.55 && dice() < 0.24 * howMany('talk', moment)) return this.gather(path, s, x, z);
+    if (path.kind !== 'sand' && busy > 2 && path.room > 0.55 && dice() < 0.24 * howMany('talk', moment) && this.gather(path, s, x, z)) return true;
+    along(path, s, 0, spot);
 
     const joggers = joggersOut(moment) ? (path.kind === 'sand' || path.name === 'Revere Beach Boulevard' ? 0.16 : path.busy < 0.8 ? 0.12 : 0.03) : 0;
     const what = dice();
@@ -463,7 +463,7 @@ export class StreetPeople {
     const { picks, moment, spot } = this;
     picks.length = 0;
     let sum = 0;
-    const round = ++this.round;
+    const round = ++this.paths.round;
     this.paths.near(x, z, most, (path, i) => {
       if (path.asked[i] === round) return;
       path.asked[i] = round;

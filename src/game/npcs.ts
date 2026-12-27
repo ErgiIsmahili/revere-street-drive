@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type Moment } from '../data/streetLife';
 import { holds, wornIn } from './crowdDress';
 import { CrowdDraw, Detail } from './crowdDraw';
+import { Paths } from './crowdPaths';
 import { type CloseUp, type Crowd, PIECE, readCloseUp, readCrowd } from './crowdFile';
 import { HEAD, LEFT_HAND, ROW, bend, bendBody, dogPose, mix, newPose, sample } from './crowdPose';
 import { keepAsking } from './downloads';
@@ -28,6 +29,8 @@ export interface Surroundings {
 const closeUps = (scale: number): { most: number; reach: number } => (scale < 0.7 ? { most: 0, reach: 0 } : scale < 1 ? { most: 6, reach: 24 } : scale < 1.2 ? { most: 9, reach: 30 } : { most: 14, reach: 36 });
 /** From here on they have few triangles, and no shadow but a dark spot (m, at the usual view distance). */
 const FAR = 38;
+/** The most who are drawn at a time. */
+const MOST_SHOWN = 110;
 /** Seconds that a change of what the arms do takes. */
 const CHANGE = 0.35;
 /** The hands of the dog's leash, see crowd.mjs: where its last joint was drawn. */
@@ -43,6 +46,8 @@ export interface Passerby {
 
 /** What only the drawing knows of somebody. */
 interface Figure {
+  /** Their row in the picture that crowdDraw.ts keeps, or -1 while nobody can see them. */
+  row: number;
   /** Rounds of their walk so far, and of what they do standing still. */
   step: number;
   arms: number;
@@ -86,6 +91,7 @@ export class NpcSystem {
   private readonly other = newPose();
   private readonly ball = new THREE.Sphere();
   private readonly inView: { w: Walker; d: number }[] = [];
+  private readonly rows: number[] = [];
 
   constructor(
     scene: THREE.Scene,
@@ -110,9 +116,12 @@ export class NpcSystem {
     } catch {
       return; // the streets stay empty
     }
-    this.street = new StreetPeople(this.ground, this.crowd.looks, this.count);
-    this.figures = this.street.walkers.map(({ seed }) => ({ step: seed, arms: seed, doing: null, before: null, changed: 1, gone: 0, x: 0, y: 0, z: 0, waited: 1, glance: 0, close: false }));
-    this.draw = new CrowdDraw(this.group, this.crowd.looks, this.count, wornIn(season()));
+    const paths = await Paths.lay(() => new Promise((go) => setTimeout(go, 0)));
+    this.street = new StreetPeople(paths, this.ground, this.crowd.looks, this.count);
+    this.figures = this.street.walkers.map(({ seed }) => ({ row: -1, step: seed, arms: seed, doing: null, before: null, changed: 1, gone: 0, x: 0, y: 0, z: 0, waited: 1, glance: 0, close: false }));
+    const shown = Math.min(MOST_SHOWN, this.count);
+    for (let row = shown - 1; row >= 0; row--) this.rows.push(row);
+    this.draw = new CrowdDraw(this.group, this.crowd.looks, shown, wornIn(season()));
   }
 
   public meet(around: Surroundings): void {
@@ -165,13 +174,22 @@ export class NpcSystem {
       inView.push({ w, d });
     }
     inView.sort((a, b) => a.d - b.d);
+    for (let i = MOST_SHOWN; i < inView.length; i++) inView[i].w.seen = false;
+    inView.length = Math.min(inView.length, MOST_SHOWN);
+    for (const { seen, row } of street.walkers) {
+      const f = this.figures[row];
+      if (seen || f.row < 0) continue;
+      this.rows.push(f.row);
+      f.row = -1;
+    }
     const { most, reach: near } = closeUps(this.scale);
     let faces = isPhoneMode() ? 0 : most;
     draw.begin();
     for (const { w, d } of inView) {
       const figure = this.figures[w.row];
-      if (w.fresh) {
-        draw.dress(w.row, w.person!);
+      if (w.fresh || figure.row < 0) {
+        if (figure.row < 0) figure.row = this.rows.pop()!;
+        draw.dress(figure.row, w.person!);
         w.fresh = false;
         figure.waited = 1;
       }
@@ -181,7 +199,7 @@ export class NpcSystem {
       const close = faces > 0 && !w.thing && d < near * (figure.close ? 1.1 : 1) && this.comeClose(look);
       if (close) faces--;
       figure.close = close;
-      draw.show(w.row, look, close ? Detail.Close : d < FAR * this.scale ? Detail.Near : Detail.Far);
+      draw.show(figure.row, look, close ? Detail.Close : d < FAR * this.scale ? Detail.Near : Detail.Far);
       if (d < 70) draw.blob(w.renderX, w.renderY, w.renderZ, w.thing ? 0.9 : 0.45 + tall * 0.3);
     }
     draw.end();
@@ -212,7 +230,7 @@ export class NpcSystem {
     const { draw, frame, pose, crowd } = this;
     f.waited += dt;
     const every = d < 22 ? 1 : d < 50 ? 2 : 4;
-    const at = draw!.rowOf(w.row);
+    const at = draw!.rowOf(f.row);
     const { numbers } = draw!;
     if (f.waited < 0.9 && (frame + w.row) % every !== 0) {
       const [x, y, z] = [w.renderX - f.x, w.renderY - f.y, w.renderZ - f.z];
@@ -319,7 +337,9 @@ export class NpcSystem {
     // The hand itself, from the matrix that bends it: where the wrist was drawn
     const { unbind } = look.bones;
     const i = LEFT_HAND * ROW;
-    const from = this.draw!.rowOf(owner.row) + i;
+    const theirs = this.figures[owner.row].row;
+    if (theirs < 0) return; // out of the picture, and the end of the leash with them
+    const from = this.draw!.rowOf(theirs) + i;
     const wrist = [0, 1, 2].map((k) => -(unbind[i + k] * unbind[i + 3] + unbind[i + 4 + k] * unbind[i + 7] + unbind[i + 8 + k] * unbind[i + 11]));
     const hand = [0, 4, 8].map((r) => numbers[from + r] * (wrist[0] + 0.07) + numbers[from + r + 1] * wrist[1] + numbers[from + r + 2] * wrist[2] + numbers[from + r + 3]);
     const o = at + LEASH.joint * ROW;
@@ -346,5 +366,5 @@ async function fetchFile(name: string): Promise<ArrayBuffer> {
 
 /** How many can be out at once. */
 export function mostPeople(touch: boolean): number {
-  return isLightMode() ? 14 : isPhoneMode() ? 30 : touch ? 58 : 260;
+  return isLightMode() ? 14 : isPhoneMode() ? 30 : touch ? 58 : 300;
 }

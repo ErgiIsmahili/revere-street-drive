@@ -9,11 +9,11 @@ import { SCHOOL_SITES } from './schoolSites';
 
 /** People on 100 meters of one sidewalk at noon in fair weather. */
 const STREETS: Record<string, number> = {
-  Broadway: 13,
-  'Shirley Avenue': 15,
-  'Beach Street': 6,
-  'Revere Beach Boulevard': 13,
-  'Revere Street': 4,
+  Broadway: 20,
+  'Shirley Avenue': 22,
+  'Beach Street': 8,
+  'Revere Beach Boulevard': 15,
+  'Revere Street': 5,
   'Ocean Avenue': 2.2,
   'Winthrop Avenue': 1.3,
   'Squire Road': 0.7,

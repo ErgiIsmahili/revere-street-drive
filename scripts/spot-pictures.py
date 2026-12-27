@@ -33,11 +33,12 @@ WHERE = """(p) => {
 UP_CLOSE = """(p) => {
   const [what, far, front] = p.who.split(':');
   const away = Number(far ?? 3.4);
-  const all = [...__revereBench.game().npcs.people].filter((o) => o.renderX < 1e5 && (!what || o.doing === what));
   const from = (o) => Math.hypot(o.renderX - p.x, o.renderZ - p.z);
+  const all = [...__revereBench.game().npcs.people].filter((o) => from(o) < 60 && (!what || o.doing === what));
   const who = all.sort((a, b) => from(a) - from(b))[0];
   const yaw = who && front ? who.heading + Math.PI - 0.45 : p.yaw;
   if (who) __revereBench.setCameraPose({ ...p, yaw, x: who.renderX - Math.sin(yaw) * away, z: who.renderZ + Math.cos(yaw) * away });
+  return Boolean(who);
 }"""
 
 
@@ -95,6 +96,12 @@ def main() -> None:
             page.evaluate("p => __revereBench.game().npcs.initAround(p.x, p.z)", pose)
             frames(page, 6)
             if person:
+                # Others come along until the one who is looked for is among them
+                for _ in range(12):
+                    if page.evaluate(UP_CLOSE, pose):
+                        break
+                    page.evaluate("p => __revereBench.game().npcs.initAround(p.x, p.z)", pose)
+                    frames(page, 4)
                 page.wait_for_timeout(6_000)
                 page.evaluate(UP_CLOSE, pose)
                 page.wait_for_timeout(5_000)

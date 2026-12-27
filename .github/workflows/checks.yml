@@ -65,6 +65,8 @@ jobs:
         run: npm run verify:autopilot
       - name: Traffic
         run: npm run verify:traffic
+      - name: People on the street
+        run: npm run verify:people
       - name: Rooms
         run: npm run verify:rooms
       - name: Players with a PIN
