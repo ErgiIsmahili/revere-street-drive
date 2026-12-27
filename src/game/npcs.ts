@@ -346,5 +346,5 @@ async function fetchFile(name: string): Promise<ArrayBuffer> {
 
 /** How many can be out at once. */
 export function mostPeople(touch: boolean): number {
-  return isLightMode() ? 14 : isPhoneMode() ? 30 : touch ? 58 : 220;
+  return isLightMode() ? 14 : isPhoneMode() ? 30 : touch ? 58 : 260;
 }

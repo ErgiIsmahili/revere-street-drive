@@ -171,7 +171,8 @@ function sort(who) {
     q.part = PART.keep;
     const card = v > 0.801 && ty < 0.4;
     if (card) [q.piece, q.part] = [PIECE.always, PART.hair];
-    else if (LIMB.head.includes(lead)) {
+    else if (lead === J.Neck && q.p[1] < joint[J.Neck][1] + 0.05 && far(q.c) > 0.3) [q.piece, q.part] = [PIECE.torso, PART.shirt]; // a collar
+    else if (LIMB.head.includes(lead) && !(lead === J.Neck && Math.hypot(q.p[0], q.p[2] - joint[J.Neck][2]) > 0.082)) {
       q.piece = PIECE.always;
       const dark = light(q.c) < light(who.skin) * 0.62 || far(q.c) > 0.75;
       const upper = q.p[1] > who.brow + 0.045 || (q.p[2] < joint[J.Head][2] - 0.005 && q.p[1] > joint[J.Head][1] - 0.02) || Math.abs(q.p[0]) > 0.066 && q.p[1] > who.brow - 0.02 && q.p[2] < joint[J.Head][2] + 0.03;
@@ -295,7 +296,7 @@ class Cloth {
 }
 
 const isLeg = (q) => q.piece === PIECE.legs || q.piece === PIECE.thighs;
-const isTorso = (q) => (q.piece === PIECE.torso || (q.piece === PIECE.thighs && q.p[1] > 0.88)) && !LIMB.head.includes(q.w[0][0]);
+const isTorso = (q) => q.w[0][0] !== J.Neck && (q.piece === PIECE.torso || (q.piece === PIECE.thighs && q.p[1] > 0.88)) && !LIMB.head.includes(q.w[0][0]);
 const RIGHT = [1, 0, 0];
 const FRONT = [0, 0, 1];
 const UP = [0, 1, 0];
@@ -393,9 +394,13 @@ function wardrobe(who, level, others) {
 
   // ---- a knitted hat, and a scarf
   const rim = who.brow + 0.04;
-  const hat = around(who, (q) => q.w[0][0] === J.Head && q.u[1] < 0.8, [0, rim, head[2] + 0.012], RIGHT, FRONT, pick(14, 8, 6), 0.025, 0.4).map((r) => clamp(r, 0.074, 0.102) + 0.012);
-  const dome = [[-0.018, 1.07, 0.85], [0.03, 1.06, 1], [0.032, 0.99, 0.6], [0.075, 0.9, 1], [0.112, 0.66, 1], [0.132, 0.34, 1]].filter((_, i) => level === 0 || (level === 1 ? i !== 2 : i !== 2 && i !== 4 && i !== 1));
-  cloth.tube(dome.map(([y, r, dark]) => ({ center: [0, rim + y, head[2] + 0.012 - y * 0.12], right: RIGHT, front: FRONT, radii: hat.map((v) => v * r), dark, sure: J.Head })), { color: WHITE, part: PART.hat, piece: PIECE.hat, close: true });
+  // Close to the head and higher than it, with a wide rolled brim and ribs, or it looks like a helmet
+  const hat = around(who, (q) => q.w[0][0] === J.Head && q.u[1] < 0.8, [0, rim, head[2] + 0.012], RIGHT, FRONT, pick(16, 8, 6), 0.025, 0.4).map((r) => clamp(r, 0.074, 0.094) + 0.008);
+  const dome = [[-0.024, 1.02, 0.7], [-0.02, 1.07, 0.95], [0.028, 1.07, 1], [0.034, 0.99, 0.5], [0.075, 0.95, 0.95], [0.118, 0.74, 0.95], [0.148, 0.42, 0.85], [0.158, 0.16, 0.7]].filter((_, i) => level === 0 || (level === 1 ? i !== 0 && i !== 6 : i % 2 === 1));
+  const knit = { color: WHITE, part: PART.hat, piece: PIECE.hat, close: true, shade: (_, k) => (level === 0 && k % 2 ? 0.74 : 1) };
+  cloth.tube(dome.map(([y, r, dark]) => ({ center: [0, rim + y, head[2] + 0.012 - y * 0.2], right: RIGHT, front: FRONT, radii: hat.map((v) => v * r), dark, sure: J.Head })), knit);
+  const [ball, size] = [[0, rim + 0.178, head[2] - 0.022], 0.031];
+  cloth.tube([[-0.9, 0.45], [-0.3, 0.98], [0.45, 0.88], [0.95, 0.2]].filter((_, i) => level < 2 || i % 3 === 1 || i === 2).map(([y, r]) => ({ center: add(ball, UP, y * size), right: RIGHT, front: FRONT, radii: Array.from({ length: pick(8, 6, 4) }, () => r * size), sure: J.Head })), { ...knit, piece: PIECE.pom });
   cloth.tube([[-0.05, 0.078], [-0.03, 0.104], [0.012, 0.11], [0.045, 0.094], [0.04, 0.07]].filter((_, i) => level < 2 || i % 2 === 0 || i === 1).map(([y, r], i) => ({ center: [0, neck[1] + y + 0.012, neck[2] - 0.002 + y * 0.3], right: RIGHT, front: FRONT, radii: Array.from({ length: pick(12, 8, 6) }, (_, k) => r + (level === 0 ? 0.006 * Math.sin(k * 2.6 + i) : 0) + 0.014 * Math.max(0, Math.sin((k / pick(12, 8, 6)) * 2 * Math.PI))), dark: i === 0 || i === 4 ? 0.55 : 1, sure: i < 2 ? J.Spine2 : J.Neck })), { color: WHITE, part: PART.hat, piece: PIECE.scarf });
 
   // ---- the other kind of legs: shorts for those in long pants, and pants for those with bare calves
@@ -457,7 +462,7 @@ function wardrobe(who, level, others) {
 
 /** The parts a body is made lighter in, one by one, so that the lines between clothes stay straight. How big each counts: a face matters more than a hand. */
 const REGIONS = [
-  { name: 'head', has: (q) => LIMB.head.includes(q.w[0][0]) || q.u[1] > 0.801 && q.part === PART.hair, size: 1.6 },
+  { name: 'head', has: (q) => q.piece === PIECE.always && (LIMB.head.includes(q.w[0][0]) || (q.u[1] > 0.801 && q.part === PART.hair)), size: 1.6 },
   { name: 'hands', has: (q) => LIMB.hand.includes(q.w[0][0]), size: 1 },
   { name: 'feet', has: (q) => LIMB.foot.includes(q.w[0][0]), size: 1 },
   { name: 'torso', has: (q) => q.piece === PIECE.torso, size: 1 },

@@ -9,11 +9,11 @@ import { SCHOOL_SITES } from './schoolSites';
 
 /** People on 100 meters of one sidewalk at noon in fair weather. */
 const STREETS: Record<string, number> = {
-  Broadway: 8.5,
-  'Shirley Avenue': 11,
-  'Beach Street': 4,
-  'Revere Beach Boulevard': 10,
-  'Revere Street': 3,
+  Broadway: 13,
+  'Shirley Avenue': 15,
+  'Beach Street': 6,
+  'Revere Beach Boulevard': 13,
+  'Revere Street': 4,
   'Ocean Avenue': 2.2,
   'Winthrop Avenue': 1.3,
   'Squire Road': 0.7,
@@ -93,7 +93,7 @@ const COLD: Record<Season, { street: number; beach: number }> = {
   summer: { street: 1, beach: 1 },
   spring: { street: 0.85, beach: 0.45 },
   fall: { street: 0.85, beach: 0.4 },
-  winter: { street: 0.8, beach: 0.16 },
+  winter: { street: 0.88, beach: 0.16 },
 };
 const BY_THE_SEA = new Set(['Revere Beach Boulevard', 'Ocean Avenue']);
 
@@ -135,6 +135,18 @@ export function howMany(what: 'bus' | 'train' | 'bench' | 'kellys' | 'play' | 't
   if (what === 'play') return rain ? 0 : atHour([[7, 0], [9, 0.3], [11, 0.7], [15, 1], [18, 0.8], [19.5, 0.2], [20.5, 0]], hour) * (season === 'winter' ? 0.2 : warm.street);
   return atHour(HOURS.day, hour) * warm.street * (rain ? 0.2 : 1);
 }
+
+/**
+ * Where people wait on the platforms of the Blue Line, from the middle of the tracks and along them (m): well back from
+ * the edge, so that the way to the doors stays free, and not where stairs, benches and fare machines are.
+ */
+export const PLATFORMS: Record<string, { out: readonly [number, number]; along: readonly (readonly [number, number])[]; seats: readonly (readonly [number, number])[]; level?: number }> = {
+  wonderland: { out: [5.5, 6.2], along: [[-30, -17], [-11, -5.5], [5.5, 11], [22, 30]], seats: [[5.9, -14.6], [5.9, -13.3], [5.9, 14.6], [-5.9, -14.4], [-5.9, 13.4], [-5.9, 14.7]] },
+  'suffolk-downs': { out: [5.5, 6.2], along: [[-25, -17], [-11, -5.5], [5.5, 11]], seats: [[5.9, -14.6], [-5.9, 13.4]] },
+  // The street is below this one
+  beachmont: { out: [5.5, 6.8], along: [[-35, -31], [-26, -13], [14, 34]], seats: [[7.85, -29.6], [7.85, -10.4], [-7.85, -28.4], [-7.85, -9.6]], level: 99 },
+  'revere-beach': { out: [5.4, 6.2], along: [[-45, -31], [-27, -22], [22, 45]], seats: [[7.6, -29.5], [7.6, -19.6], [-6.8, 19.5], [-6.8, -20.5]] },
+};
 
 /** The line in front of the order windows of Kelly's: where the first one stands, and which way it goes on. */
 export const KELLYS_LINE = { x: 0, z: 0, ux: 0, uz: 0 };

@@ -6,7 +6,7 @@ import { type Bones, type Clip, JOINT_COUNT } from './crowdPose';
  */
 
 /** Pieces of a body and of what it wears. Everybody has all of them, and shows some. */
-export const PIECE = { always: 0, torso: 1, arms: 2, legs: 3, coat: 4, skirt: 5, hat: 6, scarf: 7, otherLegs: 8, otherArms: 9, pack: 10, bag: 11, phone: 12, thighs: 13, otherThighs: 14 } as const;
+export const PIECE = { always: 0, torso: 1, arms: 2, legs: 3, coat: 4, skirt: 5, hat: 6, scarf: 7, otherLegs: 8, otherArms: 9, pack: 10, bag: 11, phone: 12, thighs: 13, otherThighs: 14, pom: 15 } as const;
 /** Whose color a point takes: its own, or that of the wearer's shirt, pants, coat, hat, hair, gloves or bag. */
 export const PART = { keep: 0, shirt: 1, pants: 2, coat: 3, hat: 4, hair: 5, hand: 6, extra: 7, glow: 8 } as const;
 /** How far the first joint of each finger is bent in a hand that hangs (radians). */

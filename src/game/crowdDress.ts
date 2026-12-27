@@ -57,6 +57,8 @@ const OTHER_LEGS = bit(PIECE.otherLegs, PIECE.otherThighs);
 const BARE = new Set(['ped_m2', 'ped_m4', 'ped_f2', 'ped_f3', 'ped_f4']);
 /** Those who come in long sleeves. */
 const SLEEVES = new Set(['ped_f1', 'ped_f3', 'ped_f6', 'ped_f8', 'ped_m8']);
+/** Whose long hair would lie over a hat. */
+const LONG_HAIR = new Set(['ped_f3', 'ped_f4', 'ped_f7']);
 /** Looks with a plain coat, which can be a light jacket too, and a long one. */
 const PLAIN = new Set(['ped_m1', 'ped_m8', 'ped_f3', 'ped_f4', 'ped_f8', 'ped_m5', 'ped_f1']);
 
@@ -89,7 +91,7 @@ export function dressUp(looks: readonly CrowdLook[], look: number, { age, jogs, 
     pieces = (pieces | bit(PIECE.skirt)) & ~bit(PIECE.thighs, PIECE.otherThighs);
   }
   if (season === 'summer' && (SLEEVES.has(id) ? dice() < 0.85 : dice() < (jogs || beach ? 0.6 : 0.18))) pieces = (pieces & ~bit(PIECE.arms)) | bit(PIECE.otherArms);
-  if (cold && dice() < (child ? 0.85 : age === 'old' ? 0.65 : 0.42)) pieces |= bit(PIECE.hat);
+  if (cold && !LONG_HAIR.has(id) && dice() < (child ? 0.85 : age === 'old' ? 0.65 : 0.42)) pieces |= bit(PIECE.hat) | (dice() < (child ? 0.8 : 0.4) ? bit(PIECE.pom) : 0);
   if (cold && !jogs && dice() < 0.32) pieces |= bit(PIECE.scarf);
   if (bag) pieces |= bit(PIECE.bag);
   if (pack) pieces |= bit(PIECE.pack);
@@ -116,7 +118,7 @@ export function dressUp(looks: readonly CrowdLook[], look: number, { age, jogs, 
 /** Everything that anybody may have on in a season. The rest does not even have to be sent to the graphics chip. */
 export function wornIn(season: Season): number {
   const always = bit(PIECE.always, PIECE.pack, PIECE.bag, PIECE.phone) | OWN_LEGS | OTHER_LEGS;
-  if (season === 'winter') return always | bit(PIECE.coat, PIECE.skirt, PIECE.hat, PIECE.scarf);
+  if (season === 'winter') return always | bit(PIECE.coat, PIECE.skirt, PIECE.hat, PIECE.pom, PIECE.scarf);
   return always | OWN_TOP | (season === 'summer' ? bit(PIECE.otherArms) : bit(PIECE.coat));
 }
 /** Whether somebody could go for a run in what they wear then: not in a quilted jacket. */

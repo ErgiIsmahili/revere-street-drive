@@ -1,6 +1,6 @@
-import { type Moment, KELLYS_LINE, PLAYGROUNDS, howBusy, howBusyBeach, howMany, joggersOut } from '../data/streetLife';
+import { type Moment, KELLYS_LINE, PLATFORMS, PLAYGROUNDS, howBusy, howBusyBeach, howMany, joggersOut } from '../data/streetLife';
 import { REVERE_CITY } from '../data/revereCity';
-import { type Age, type Errand, type Person, canJog, dressThing, dressUp, hold } from './crowdDress';
+import { type Age, type Errand, type Person, canJog, dressThing, dressUp, hold, holds } from './crowdDress';
 import { type ClipName, type CrowdLook, PIECE } from './crowdFile';
 import { type Mover, type Path, type PathSpot, Crosswalks, Paths, along, isClear } from './crowdPaths';
 import { LIGHTS, sinceGreen } from './lightCycle';
@@ -218,13 +218,18 @@ export class StreetPeople {
       add(...at(-2.5, 0.2), heading - 0.2, 'bus');
     }
     for (const st of ground.stations) {
-      // On both platforms, a step back from the edge and looking at the tracks
-      for (const side of [1, -1]) for (let k = 0; k < 14; k++) {
-        const s = (((k * 0.618 + (side > 0 ? 0.2 : 0.55)) % 1) - 0.5) * (st.platformLen - 14);
-        const off = side * (5.2 + ((k * 0.37) % 1) * 1.1);
-        const [x, z] = [st.x + st.tx * s + st.tz * off, st.z + st.tz * s - st.tx * off];
-        add(x, z, Math.atan2(-st.tz * side, -(st.tx * side)) + (((k * 0.71) % 1) - 0.5) * 0.9, 'train', false, st.id === 'beachmont' ? 99 : undefined);
-      }
+      const platform = PLATFORMS[st.id];
+      if (!platform) continue;
+      const { out, along: stretches, seats, level } = platform;
+      const at = (off: number, s: number): [number, number] => [st.x + st.tx * s + st.tz * off, st.z + st.tz * s - st.tx * off];
+      // Looking at the tracks, more or less
+      const toTracks = (side: number): number => Math.atan2(-st.tz * side, -st.tx * side);
+      for (const [off, s] of seats) add(...at(off, s), toTracks(Math.sign(off)), 'train', true, level);
+      for (const side of [1, -1]) stretches.forEach(([from, to], i) => {
+        for (let s = from + 0.8 + i * 0.3, k = i; s < to; s += 1.9 + ((k * 0.618) % 1) * 1.6, k++) {
+          add(...at(side * (out[0] + ((k * 0.37) % 1) * (out[1] - out[0])), s), toTracks(side) + (((k * 0.71) % 1) - 0.5) * 0.9, 'train', false, level);
+        }
+      });
     }
     for (let k = 0; k < 9; k++) {
       const { x, z, ux, uz } = KELLYS_LINE;
@@ -338,9 +343,10 @@ export class StreetPeople {
   /** Something to do for somebody who stands or sits, a phone more often than not. */
   private idle(who: Walker, phones: number): void {
     const { dice } = this;
-    const phone = who.age !== 'child' && dice() < phones;
+    const bag = holds(who.person!, PIECE.bag);
+    const phone = !bag && who.age !== 'child' && dice() < phones;
     const cold = this.moment.season === 'winter';
-    who.arms = phone ? (who.sits ? null : dice() < 0.18 ? 'call' : 'phone') : who.sits ? null : cold ? (dice() < 0.65 ? 'pockets' : 'crossed') : dice() < 0.25 ? 'crossed' : dice() < 0.3 ? 'pockets' : 'listen';
+    who.arms = bag && !who.sits ? 'carry' : phone ? (who.sits ? null : dice() < 0.18 ? 'call' : 'phone') : who.sits ? null : cold ? (dice() < 0.65 ? 'pockets' : 'crossed') : dice() < 0.25 ? 'crossed' : dice() < 0.3 ? 'pockets' : 'listen';
     this.take(who, PIECE.phone, phone);
   }
 
@@ -368,7 +374,7 @@ export class StreetPeople {
     const what = dice();
     const jogs = what < joggers;
     const beach = path.kind === 'sand';
-    const dogs = beach ? (moment.season === 'summer' ? 0.05 : 0.45) : path.busy < 1 ? 0.2 : 0.07;
+    const dogs = beach ? (moment.season === 'summer' ? 0.05 : 0.5) : path.busy < 1 || (path.name === 'Revere Beach Boulevard' && moment.season !== 'summer') ? 0.24 : 0.07;
     const dog = !jogs && dice() < dogs;
     const stroller = !jogs && !dog && !beach && moment.hour > 8 && moment.hour < 20 && dice() < 0.05;
     const child = !jogs && !dog && moment.hour > 7 && moment.hour < 20.5 && dice() < 0.1;
@@ -418,8 +424,9 @@ export class StreetPeople {
   /** Two to four people who talk, on the side of the walk away from the street. */
   private gather(path: Path, s: number, x: number, z: number): boolean {
     const { dice, spot } = this;
-    const n = dice() < 0.55 ? 2 : dice() < 0.7 ? 3 : 4;
-    const reach = n === 2 ? 0.42 : 0.5 + n * 0.06;
+    // One alone looks at a phone, or waits for somebody in a shop
+    const n = dice() < 0.34 ? 1 : dice() < 0.55 ? 2 : dice() < 0.7 ? 3 : 4;
+    const reach = n === 1 ? 0 : n === 2 ? 0.42 : 0.5 + n * 0.06;
     along(path, s, -path.curb * Math.max(0, path.room - 0.35), spot);
     const [cx, cz] = [spot.x, spot.z];
     if (this.ground.touches(cx, cz, reach + 0.2) || this.postAt(cx, cz, reach + 0.3) || this.ground.toStreet(cx, cz, -1) < reach + 0.35) return false;
@@ -432,8 +439,13 @@ export class StreetPeople {
       who.act = 'stay';
       who.speed = 1.2;
       this.standAt(who, cx + Math.sin(a) * reach, cz - Math.cos(a) * reach, a + Math.PI + (dice() - 0.5) * 0.4);
-      who.arms = k === 0 ? 'talk' : dice() < 0.4 ? 'talk' : 'listen';
+      who.arms = holds(who.person!, PIECE.bag) ? 'carry' : k === 0 || dice() < 0.4 ? 'talk' : 'listen';
       who.until = Infinity;
+      if (n > 1) continue;
+      const out = Math.atan2(-spot.uz * path.curb, -spot.ux * path.curb);
+      this.standAt(who, cx, cz, out + (dice() - 0.5) * 1.6);
+      this.idle(who, 0.7);
+      who.until = 10 + dice() * 20;
     }
     return true;
   }
