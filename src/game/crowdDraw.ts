@@ -141,6 +141,8 @@ class Batch {
   public readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
   private readonly rows: THREE.InstancedBufferAttribute;
   private count = 0;
+  /** Those of whom only the shadow is wanted. They stand behind the others in the list. */
+  private readonly unseen: number[] = [];
 
   constructor(parent: THREE.Object3D, shape: CrowdShape, worn: number, most: number, material: THREE.Material, depth: THREE.Material | null, uv?: THREE.BufferAttribute) {
     const g = new THREE.InstancedBufferGeometry();
@@ -166,7 +168,15 @@ class Batch {
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = depth !== null;
-    if (depth) this.mesh.customDepthMaterial = depth;
+    if (depth) {
+      this.mesh.customDepthMaterial = depth;
+      this.mesh.onBeforeShadow = () => {
+        g.instanceCount = this.count + this.unseen.length;
+      };
+      this.mesh.onAfterShadow = () => {
+        g.instanceCount = this.count;
+      };
+    }
     this.mesh.matrixAutoUpdate = false;
     parent.add(this.mesh);
   }
@@ -175,15 +185,20 @@ class Batch {
     return (this.mesh.geometry.index!.count / 3) * this.count;
   }
   public begin(): void {
-    this.count = 0;
+    this.count = this.unseen.length = 0;
   }
   public add(row: number): void {
     this.rows.array[this.count++] = row;
   }
+  public addShadow(row: number): void {
+    this.unseen.push(row);
+  }
   public end(): void {
-    this.mesh.visible = this.count > 0;
+    const all = this.count + this.unseen.length;
+    for (let i = this.count; i < all; i++) this.rows.array[i] = this.unseen[i - this.count];
+    this.mesh.visible = all > 0;
     this.mesh.geometry.instanceCount = this.count;
-    if (this.count > 0) this.rows.needsUpdate = true;
+    if (all > 0) this.rows.needsUpdate = true;
   }
   public dispose(): void {
     this.mesh.removeFromParent();
@@ -278,7 +293,7 @@ export class CrowdDraw {
     const { map, normalMap } = mesh.material as THREE.MeshStandardMaterial;
     const material = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.76, side: THREE.DoubleSide });
     forCrowd(material, this.poses, this.glow, { look: this.looks[look] });
-    this.close.set(look, new Batch(this.parent, shape, this.worn, this.most, material, this.depth, uv));
+    this.close.set(look, new Batch(this.parent, shape, this.worn, this.most, material, null, uv));
   }
 
   public begin(): void {
@@ -291,6 +306,8 @@ export class CrowdDraw {
   public show(i: number, look: number, detail: Detail): void {
     const close = detail === Detail.Close ? this.close.get(look) : undefined;
     (close ?? this.batches[look][Math.max(0, detail - 1)]).add(i);
+    // Their shadow is that of their simpler body, which looks the same on the ground for a fifth of the triangles
+    if (close) this.batches[look][0].addShadow(i);
   }
 
   /** A dark spot on the ground under somebody. */
