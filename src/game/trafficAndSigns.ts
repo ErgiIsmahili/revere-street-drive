@@ -15,6 +15,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { standAt } from './revereGround';
 import { buildChunkedShadows, type InstancedPlacement, type SpatialChunkManager } from './spatialChunks';
 import type { RoadClearanceGrid } from './spatialGrid';
+import { notePost } from './streetSpots';
 import massdotSignsRaw from '../data/massdotSigns.json';
 
 interface MassdotSignDataset {
@@ -1697,6 +1698,7 @@ export function buildRevereTrafficAndSigns(
           const baseY = standAt(px, pz, roadGrid) - 0.14;
           const poleH = 6.70;
           mastPoles.push({ x: px, y: baseY + poleH * 0.5, z: pz, h: poleH, r: 0.16 });
+          notePost(px, pz, 0.16);
 
           // Horizontal cantilever arm reaches LEFT (-rx, -rz) over the approaching travel lanes
           const armLen = Math.min(7.8, Math.max(4.4, leg.halfW * 1.18 + 1.2));

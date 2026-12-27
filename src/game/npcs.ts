@@ -1,867 +1,370 @@
 import * as THREE from 'three';
-import {
-  REVERE_CITY,
-  SIDEWALK_HEIGHT,
-  RoadData,
-  getCoastXAtZ,
-  getEffectiveRoadWidth,
-  getRoadSidewalkSpec,
-  getSegmentSidewalkWidths,
-  getStreetRecord,
-} from '../data/revereCity';
-import { isUpperRoad } from '../data/crossings';
-import { RiggedHumanActor, HumanVariant } from './humanCharacter';
-import { atMapEnd } from './mapEnd';
-import { pedestrianLook, useOldPeople } from './people';
-import { createRadialGradientTexture } from './textures';
+import { type Moment } from '../data/streetLife';
+import { holds, wornIn } from './crowdDress';
+import { CrowdDraw, Detail } from './crowdDraw';
+import { Paths } from './crowdPaths';
+import { type CloseUp, type Crowd, PIECE, readCloseUp, readCrowd } from './crowdFile';
+import { HEAD, LEFT_HAND, ROW, bend, bendBody, dogPose, mix, newPose, sample } from './crowdPose';
+import { keepAsking } from './downloads';
+import { type PersonId, loadPerson } from './people';
+import { isLightMode, isPhoneMode } from './phoneMode';
+import { onSeason, season } from './season';
+import { angleTo, ramp } from './smooth';
+import { gameStarted } from './startup';
+import { type Ground, type Player, StreetPeople, type Traffic, type Walker } from './streetPeople';
 
-type NpcRole = 'walker' | 'jogger' | 'beach';
+/** Everything the people on the street go by. main.ts hands it over once the game is put together. */
+export interface Surroundings {
+  /** Where the player is and how fast they go. */
+  player(): Player;
+  /** The clock in Revere, 0 to 24, and whether it rains. */
+  hour(): number;
+  rain(): boolean;
+  /** From 0 by day to 1 at night. */
+  dark(): number;
+  traffic(): Traffic;
+}
 
-interface NpcAgent {
-  root: THREE.Group;
-  leftLegPivot: THREE.Group;
-  rightLegPivot: THREE.Group;
-  leftArmPivot: THREE.Group;
-  rightArmPivot: THREE.Group;
-  body: THREE.Group;
-  humanActor?: RiggedHumanActor;
-  role: NpcRole;
-  road: RoadData | null;
-  segIdx: number;
-  t: number;
-  dir: 1 | -1;
-  side: 1 | -1;
-  speed: number;
-  phase: number;
-  x: number;
-  z: number;
-  // Smoothed world position & sidewalk offset so NPCs NEVER teleport on corners or dodges!
+/** How many are drawn with their real faces, and up to which distance from the camera (m), by how far the graphics settings let one see. */
+const closeUps = (scale: number): { most: number; reach: number } => (scale < 0.7 ? { most: 0, reach: 0 } : scale < 1 ? { most: 6, reach: 24 } : scale < 1.2 ? { most: 9, reach: 30 } : { most: 14, reach: 36 });
+/** From here on they have few triangles, and no shadow but a dark spot (m, at the usual view distance). */
+const FAR = 38;
+/** The most who are drawn at a time. */
+const MOST_SHOWN = 110;
+/** Seconds that a change of what the arms do takes. */
+const CHANGE = 0.35;
+/** The hands of the dog's leash, see crowd.mjs: where its last joint was drawn. */
+const LEASH = { joint: 21, x: 0, y: 0.6, z: 0.3 };
+
+/** Where somebody is, and for the checks what they are up to: walk, cross, bus, bench... */
+export interface Passerby {
   renderX: number;
-  renderY: number;
   renderZ: number;
-  offX: number;
-  offZ: number;
   heading: number;
-  dodgeX: number;
-  dodgeZ: number;
-  targetDodgeX: number;
-  targetDodgeZ: number;
-  dodgeTimer: number;
-  beachAnchorX: number;
-  beachAnchorZ: number;
-  beachAngle: number;
-  shadowMeshes: THREE.Mesh[];
-  lastShadowOn: boolean;
-  surfacePollTimer: number;
-  targetSurfaceY: number;
-  /** Near enough to be shown, whether or not the camera points that way. */
-  inRange: boolean;
+  doing: string;
 }
 
-const viewSphere = new THREE.Sphere();
-
-const SKIN_TONES = [0xf2c8a2, 0xe2b086, 0xc98f65, 0x9c6742, 0x6f472d, 0xf7d8bc];
-const SHIRT_COLORS = [
-  0x1e3a5f, // navy
-  0x991b1b, // crimson
-  0x2d5a43, // forest green
-  0xd97706, // mustard/gold
-  0xe2e8f0, // white/heather
-  0x334155, // charcoal hoodie
-  0x0f766e, // coastal teal
-  0x7c2d12, // rust
-  0x4c1d95, // plum
-  0x2563eb, // royal blue
-  0xbe185d, // berry
-  0xca8a04, // yellow windbreaker
-];
-const PANTS_COLORS = [0x1e293b, 0x2b3e58, 0x3f3f46, 0x57534e, 0x172554, 0x6b5b47];
-const HAIR_COLORS = [0x1a1412, 0x3b281c, 0x6b4423, 0xb88b4a, 0x8b8e94, 0x7c2d12];
-const SHOE_COLORS = [0xf1f5f9, 0x1e293b, 0x991b1b, 0x3b82f6, 0x57534e];
-
-function shortestAngleDiff(from: number, to: number): number {
-  let d = (to - from + Math.PI) % (Math.PI * 2);
-  if (d < 0) d += Math.PI * 2;
-  return d - Math.PI;
+/** What only the drawing knows of somebody. */
+interface Figure {
+  /** Their row in the picture that crowdDraw.ts keeps, or -1 while nobody can see them. */
+  row: number;
+  /** Rounds of their walk so far, and of what they do standing still. */
+  step: number;
+  arms: number;
+  doing: Walker['arms'];
+  before: Walker['arms'];
+  changed: number;
+  gone: number;
+  /** Where the bones in the picture are right now. */
+  x: number;
+  y: number;
+  z: number;
+  waited: number;
+  glance: number;
+  close: boolean;
 }
 
-interface SidewalkSegment {
-  road: RoadData;
-  segIdx: number;
-  mx: number;
-  mz: number;
-  len: number;
-}
-
+/**
+ * The people on the street: what they do is worked out in streetPeople.ts, how they hold themselves here, and
+ * crowdDraw.ts draws them. The files with their bodies are loaded once the game runs, and until then nobody is out.
+ */
 export class NpcSystem {
-  public group = new THREE.Group();
-  private agents: NpcAgent[] = [];
-  private roadList: RoadData[] = [];
-  private sidewalkSegments: SidewalkSegment[] = [];
-  private recycleTimer = 0;
-  private walkSurfaceY: (x: number, z: number, currentY?: number) => number;
-  private maxVisibleDist = 125;
-  private maxShadowDist = 45;
-  private animFrameCount = 0;
+  public readonly group = new THREE.Group();
   /** People walk around this spot, because somebody has the camera on them there. */
   public keepClear: { x: number; z: number; radius: number } | null = null;
+  /** Everyone on foot, for the autopilot to look out for. The same list from the start, and nobody in it until they are there. */
+  public readonly people: readonly Passerby[];
+  private readonly places: Passerby[];
 
-  // Shared smooth organic human geometries (realistic ~1.73m adult proportions, zero blocky boxes!)
-  private headGeom = new THREE.SphereGeometry(0.108, 12, 10);
-  private neckGeom = new THREE.CylinderGeometry(0.048, 0.056, 0.11, 8);
-  private hairDomeGeom = new THREE.SphereGeometry(0.114, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
-  private ponytailGeom = new THREE.CapsuleGeometry(0.036, 0.14, 4, 8);
-  private capBrimGeom = new THREE.CylinderGeometry(0.11, 0.12, 0.018, 10, 1, false, -Math.PI * 0.4, Math.PI * 0.8);
-  private torsoGeom = new THREE.CylinderGeometry(0.165, 0.135, 0.44, 10);
-  private shoulderGeom = new THREE.CapsuleGeometry(0.064, 0.25, 5, 8);
-  private pelvisGeom = new THREE.CapsuleGeometry(0.088, 0.11, 5, 8);
-  private thighGeom = new THREE.CapsuleGeometry(0.066, 0.26, 5, 8);
-  private calfGeom = new THREE.CapsuleGeometry(0.050, 0.27, 5, 8);
-  private shoeGeom = new THREE.CapsuleGeometry(0.046, 0.11, 4, 8);
-  private upperArmGeom = new THREE.CapsuleGeometry(0.046, 0.19, 4, 8);
-  private forearmGeom = new THREE.CapsuleGeometry(0.036, 0.19, 4, 8);
-  private handGeom = new THREE.SphereGeometry(0.038, 7, 6);
-  private packGeom = new THREE.CapsuleGeometry(0.095, 0.22, 4, 8);
-  private glassesGeom = new THREE.BoxGeometry(0.16, 0.035, 0.03);
-  private shadowGeom = new THREE.PlaneGeometry(0.92, 0.92);
-
-  /** Height of the sidewalk along a street. The parkway's is up on the bridge where it crosses the tracks. */
-  private surfaceFor(road: RoadData | null, x: number, z: number): number {
-    return this.walkSurfaceY(x, z, road && isUpperRoad(road, x, z) ? 99 : undefined);
-  }
+  private crowd: Crowd | null = null;
+  private street: StreetPeople | null = null;
+  private draw: CrowdDraw | null = null;
+  private closeFile: CloseUp[] | 'asked' | null = null;
+  private readonly asked = new Set<number>();
+  private figures: Figure[] = [];
+  private around: Surroundings | null = null;
+  private start: { x: number; z: number } | null = null;
+  private scale = 1;
+  private frame = 0;
+  private readonly now: Moment = { hour: 12, season: season(), rain: false };
+  private readonly pose = newPose();
+  private readonly other = newPose();
+  private readonly ball = new THREE.Sphere();
+  private readonly inView: { w: Walker; d: number }[] = [];
+  private readonly rows: number[] = [];
 
   constructor(
     scene: THREE.Scene,
-    count = 64,
-    getWalkSurfaceY?: (x: number, z: number, currentY?: number) => number
+    private readonly count: number,
+    private readonly ground: Ground
   ) {
-    this.walkSurfaceY = getWalkSurfaceY ?? (() => SIDEWALK_HEIGHT);
-    this.shadowGeom.rotateX(-Math.PI / 2);
-    this.shoulderGeom.rotateZ(Math.PI / 2);
-    this.pelvisGeom.rotateZ(Math.PI / 2);
-    this.shoeGeom.rotateX(Math.PI / 2);
-
-    // Strictly filter to audited sidewalk-eligible roads (NEVER highways, Route 1/1A/60, ramps, or rotaries!)
-    this.roadList = REVERE_CITY.roads.filter((r) => {
-      if (r.p.length < 2) return false;
-      // Side streets the state lists without sidewalks still have people walking along the edge
-      if (!getRoadSidewalkSpec(r).hasSidewalk && !(r.t === 2 && getStreetRecord(r).known)) return false;
-      let len = 0;
-      for (let i = 0; i < r.p.length - 1; i++) {
-        len += Math.hypot(r.p[i + 1][0] - r.p[i][0], r.p[i + 1][1] - r.p[i][1]);
-      }
-      return len >= 26;
-    });
-    for (const r of this.roadList) {
-      for (let si = 0; si < r.p.length - 1; si++) {
-        const a = r.p[si];
-        const b = r.p[si + 1];
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        if (len < 8) continue;
-        this.sidewalkSegments.push({
-          road: r,
-          segIdx: si,
-          mx: (a[0] + b[0]) * 0.5,
-          mz: (a[1] + b[1]) * 0.5,
-          len,
-        });
-      }
-    }
-
-    const shadowMat = new THREE.MeshBasicMaterial({
-      map: createRadialGradientTexture(
-        'rgba(6, 9, 15, 0.64)',
-        'rgba(6, 9, 15, 0.24)',
-        'rgba(6, 9, 15, 0)'
-      ),
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-    const skinMats = SKIN_TONES.map(
-      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.72 })
-    );
-    const shirtMats = SHIRT_COLORS.map(
-      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.84 })
-    );
-    const pantsMats = PANTS_COLORS.map(
-      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.88 })
-    );
-    const hairMats = HAIR_COLORS.map(
-      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.88 })
-    );
-    const shoeMats = SHOE_COLORS.map(
-      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65 })
-    );
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.35, metalness: 0.4 });
-
-    for (let i = 0; i < count; i++) {
-      const role: NpcRole = i % 7 === 0 ? 'beach' : i % 4 === 0 ? 'jogger' : 'walker';
-      const root = new THREE.Group();
-      const body = new THREE.Group();
-      root.add(body);
-
-      const heightScale = 0.94 + ((i * 37) % 15) * 0.01;
-      body.scale.setScalar(heightScale);
-
-      const skinMat = skinMats[i % skinMats.length];
-      const shirtMat = shirtMats[(i * 5 + 3) % shirtMats.length];
-      const pantsMat = pantsMats[(i * 3 + 1) % pantsMats.length];
-      const hairMat = hairMats[(i * 7 + 2) % hairMats.length];
-      const shoeMat = shoeMats[(i * 11 + 1) % shoeMats.length];
-      const wearsShorts = role === 'beach' || (role === 'jogger' && i % 2 === 0);
-      const longSleeve = role === 'walker' && i % 2 === 0;
-
-      const shadow = new THREE.Mesh(this.shadowGeom, shadowMat);
-      shadow.position.y = 0.02;
-      root.add(shadow);
-
-      // Smooth pelvis / hips
-      const pelvis = new THREE.Mesh(this.pelvisGeom, pantsMat);
-      pelvis.position.set(0, 0.88, 0);
-      pelvis.scale.set(1.0, 0.82, 0.88);
-      body.add(pelvis);
-
-      // Sculpted torso + rounded shoulders
-      const torso = new THREE.Mesh(this.torsoGeom, shirtMat);
-      torso.position.set(0, 1.13, 0);
-      torso.scale.set(1.08, 1.0, 0.72);
-      torso.castShadow = true;
-      const shoulders = new THREE.Mesh(this.shoulderGeom, shirtMat);
-      shoulders.position.set(0, 1.32, 0);
-      shoulders.scale.set(1.0, 0.92, 0.86);
-      body.add(torso, shoulders);
-
-      // Optional backpack on ~25% of walkers
-      if (role === 'walker' && i % 4 === 1) {
-        const pack = new THREE.Mesh(this.packGeom, darkMat);
-        pack.position.set(0, 1.15, 0.14);
-        pack.scale.set(1.15, 1.0, 0.65);
-        body.add(pack);
-      }
-
-      // Neck & proportionally sized oval human head
-      const neck = new THREE.Mesh(this.neckGeom, skinMat);
-      neck.position.set(0, 1.40, 0);
-      const head = new THREE.Mesh(this.headGeom, skinMat);
-      head.position.set(0, 1.54, -0.01);
-      head.scale.set(0.92, 1.14, 1.0);
-      head.castShadow = true;
-      body.add(neck, head);
-
-      // Varied hair or coastal baseball cap
-      const wearsCap = i % 5 === 0;
-      const hair = new THREE.Mesh(this.hairDomeGeom, wearsCap ? shirtMat : hairMat);
-      hair.position.set(0, 1.555, -0.005);
-      hair.scale.set(0.95, 1.08, 1.03);
-      body.add(hair);
-      if (wearsCap) {
-        const brim = new THREE.Mesh(this.capBrimGeom, shirtMat);
-        brim.position.set(0, 1.59, -0.085);
-        brim.rotation.y = Math.PI;
-        body.add(brim);
-      } else if (i % 3 === 1) {
-        // Ponytail
-        const pony = new THREE.Mesh(this.ponytailGeom, hairMat);
-        pony.position.set(0, 1.50, 0.11);
-        pony.rotation.x = 0.45;
-        body.add(pony);
-      }
-
-      // Sunglasses on sunny Revere Beach walkers
-      if (role === 'beach' || i % 4 === 2) {
-        const shades = new THREE.Mesh(this.glassesGeom, darkMat);
-        shades.position.set(0, 1.55, -0.105);
-        body.add(shades);
-      }
-
-      // Hip-pivoted articulated legs (thigh + calf + sneaker)
-      const makeLeg = (xOff: number): THREE.Group => {
-        const pivot = new THREE.Group();
-        pivot.position.set(xOff, 0.87, 0);
-
-        const thigh = new THREE.Mesh(this.thighGeom, pantsMat);
-        thigh.position.set(0, -0.20, 0);
-        thigh.castShadow = true;
-
-        const calf = new THREE.Mesh(this.calfGeom, wearsShorts ? skinMat : pantsMat);
-        calf.position.set(0, -0.57, 0.01);
-        calf.castShadow = true;
-
-        const shoe = new THREE.Mesh(this.shoeGeom, shoeMat);
-        shoe.position.set(0, -0.81, -0.035);
-        shoe.scale.set(1.0, 0.72, 1.05);
-
-        pivot.add(thigh, calf, shoe);
-        return pivot;
-      };
-      const leftLegPivot = makeLeg(-0.095);
-      const rightLegPivot = makeLeg(0.095);
-      body.add(leftLegPivot, rightLegPivot);
-
-      // Shoulder-pivoted articulated arms (sleeve + forearm + hand)
-      const makeArm = (xOff: number): THREE.Group => {
-        const pivot = new THREE.Group();
-        pivot.position.set(xOff, 1.32, 0);
-
-        const upper = new THREE.Mesh(this.upperArmGeom, shirtMat);
-        upper.position.set(0, -0.14, 0);
-
-        const fore = new THREE.Mesh(this.forearmGeom, longSleeve ? shirtMat : skinMat);
-        fore.position.set(0, -0.37, -0.045);
-        fore.rotation.x = role === 'jogger' ? 0.85 : 0.25;
-
-        const hand = new THREE.Mesh(this.handGeom, skinMat);
-        hand.position.set(0, role === 'jogger' ? -0.42 : -0.50, role === 'jogger' ? -0.16 : -0.08);
-
-        pivot.add(upper, fore, hand);
-        return pivot;
-      };
-      const leftArmPivot = makeArm(-0.215);
-      const rightArmPivot = makeArm(0.215);
-      body.add(leftArmPivot, rightArmPivot);
-
-      this.group.add(root);
-
-      const shadowMeshes: THREE.Mesh[] = [];
-      root.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh && obj.castShadow) {
-          shadowMeshes.push(obj as THREE.Mesh);
-        }
-      });
-
-      this.agents.push({
-        root,
-        inRange: false,
-        leftLegPivot,
-        rightLegPivot,
-        leftArmPivot,
-        rightArmPivot,
-        body,
-        role,
-        road: null,
-        segIdx: 0,
-        t: 0.5,
-        dir: i % 2 === 0 ? 1 : -1,
-        side: i % 3 === 0 ? 1 : -1,
-        speed:
-          role === 'jogger'
-            ? 2.85 + (i % 3) * 0.35
-            : role === 'beach'
-              ? 1.15
-              : 1.42 + (i % 4) * 0.2,
-        phase: i * 1.13,
-        x: 0,
-        z: 0,
-        renderX: 0,
-        renderY: SIDEWALK_HEIGHT,
-        renderZ: 0,
-        offX: 0,
-        offZ: 0,
-        heading: 0,
-        dodgeX: 0,
-        dodgeZ: 0,
-        targetDodgeX: 0,
-        targetDodgeZ: 0,
-        dodgeTimer: 0,
-        beachAnchorX: 0,
-        beachAnchorZ: 0,
-        beachAngle: i * 0.7,
-        shadowMeshes,
-        lastShadowOn: true,
-        surfacePollTimer: (i % 10) * 0.025,
-        targetSurfaceY: SIDEWALK_HEIGHT,
-      });
-    }
-
-    // Every pedestrian, jogger & beachgoer is one of 16 realistic people, each a single draw call
-    const oldPeople = useOldPeople();
-    const npcOutfits = [
-      '#1d4ed8', // Royal Blue
-      '#b91c1c', // Crimson
-      '#0f766e', // Coastal Teal
-      '#d97706', // Sunset Gold
-      '#f1f5f9', // Clean White
-      '#334155', // Charcoal
-      '#15803d', // Emerald
-      '#7c3aed', // Violet
-      '#be185d', // Berry
-      '#0369a1', // Ocean Blue
-    ];
-    for (let idx = 0; idx < this.agents.length; idx++) {
-      const a = this.agents[idx];
-      const look = pedestrianLook(idx);
-      const variant: HumanVariant = (oldPeople ? idx % 2 === 0 : look.isMale) ? 'male' : 'female';
-      const heightM = (variant === 'male' ? 1.74 : 1.65) + ((idx * 17) % 12) * 0.012;
-      const actor = new RiggedHumanActor(
-        variant,
-        heightM,
-        { jerseyHex: oldPeople ? npcOutfits[idx % npcOutfits.length] : look.shirt },
-        a.body,
-        look.id
-      );
-      a.root.add(actor.container);
-      a.humanActor = actor;
-    }
-
+    this.people = this.places = Array.from({ length: count }, () => ({ renderX: 1e6, renderZ: 1e6, heading: 0, doing: '' }));
+    this.group.matrixAutoUpdate = false;
     scene.add(this.group);
+    onSeason((now) => {
+      this.draw?.setWorn(wornIn(now));
+      this.asked.clear();
+      this.street?.forget();
+    });
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    await gameStarted;
+    try {
+      this.crowd = readCrowd(await fetchFile('crowd'));
+    } catch {
+      return; // the streets stay empty
+    }
+    const paths = await Paths.lay(() => new Promise((go) => setTimeout(go, 0)));
+    this.street = new StreetPeople(paths, this.ground, this.crowd.looks, this.count);
+    this.figures = this.street.walkers.map(({ seed }) => ({ row: -1, step: seed, arms: seed, doing: null, before: null, changed: 1, gone: 0, x: 0, y: 0, z: 0, waited: 1, glance: 0, close: false }));
+    const shown = Math.min(MOST_SHOWN, this.count);
+    for (let row = shown - 1; row >= 0; row--) this.rows.push(row);
+    this.draw = new CrowdDraw(this.group, this.crowd.looks, shown, wornIn(season()));
+  }
+
+  public meet(around: Surroundings): void {
+    this.around = around;
   }
 
   public setViewDistanceScale(scale: number): void {
-    this.maxVisibleDist = Math.round(125 * Math.max(0.5, Math.min(1.4, scale)));
-    this.maxShadowDist = Math.round(45 * Math.max(0.0, Math.min(1.3, scale)));
+    this.scale = Math.max(0.5, Math.min(1.4, scale));
   }
 
-  private placeNear(agent: NpcAgent, px: number, pz: number, initial = false): void {
-    // Recycled NPCs spawn outside visible ring so they walk smoothly into view
-    const minDist = initial ? 22 : 122;
-    const maxDist = initial ? 165 : 178;
-
-    if (agent.role === 'beach') {
-      for (let attempt = 0; attempt < 16; attempt++) {
-        const targetZ = pz + (Math.random() - 0.5) * 340;
-        const coastX = getCoastXAtZ(targetZ);
-        const bx = coastX - 20 - Math.random() * 24;
-        const d = Math.hypot(bx - px, targetZ - pz);
-        if (d < minDist || d > maxDist + 55 || atMapEnd(bx, targetZ, 2)) continue;
-        let tooClose = false;
-        for (let j = 0; j < this.agents.length; j++) {
-          const o = this.agents[j];
-          if (o === agent || (!o.road && o.beachAnchorX === 0 && o.beachAnchorZ === 0)) continue;
-          if (Math.hypot(o.renderX - bx, o.renderZ - targetZ) < 16) {
-            tooClose = true;
-            break;
-          }
-        }
-        if (tooClose) continue;
-        agent.beachAnchorX = bx;
-        agent.beachAnchorZ = targetZ;
-        agent.x = bx;
-        agent.z = targetZ;
-        agent.renderX = bx;
-        agent.renderZ = targetZ;
-        agent.renderY = this.walkSurfaceY(bx, targetZ);
-        agent.targetSurfaceY = agent.renderY;
-        agent.offX = 0;
-        agent.offZ = 0;
-        agent.beachAngle = Math.random() * Math.PI * 2;
-        agent.heading = agent.beachAngle;
-        agent.road = null;
-        agent.dodgeX = 0;
-        agent.dodgeZ = 0;
-        agent.targetDodgeX = 0;
-        agent.targetDodgeZ = 0;
-        agent.dodgeTimer = 0;
-        return;
-      }
-    }
-
-    // Count active NPCs per angular octant around (px, pz) for unified 360-degree sidewalk distribution
-    const octantCounts = [0, 0, 0, 0, 0, 0, 0, 0];
-    const getOctant = (x: number, z: number) => {
-      const ang = Math.atan2(z - pz, x - px) + Math.PI; // 0..2PI
-      return Math.min(7, Math.floor((ang / (Math.PI * 2)) * 8));
-    };
-    for (let j = 0; j < this.agents.length; j++) {
-      const o = this.agents[j];
-      if (o === agent || !o.road) continue;
-      if (Math.hypot(o.renderX - px, o.renderZ - pz) <= maxDist + 30) {
-        octantCounts[getOctant(o.renderX, o.renderZ)]++;
-      }
-    }
-
-    // Collect candidate sidewalk segments inside the target spatial ring, bucketed by octant
-    const buckets: SidewalkSegment[][] = [[], [], [], [], [], [], [], []];
-    const minDistSq = minDist * minDist;
-    const maxDistSq = maxDist * maxDist;
-    for (let i = 0; i < this.sidewalkSegments.length; i++) {
-      const seg = this.sidewalkSegments[i];
-      const dx = seg.mx - px;
-      const dz = seg.mz - pz;
-      const dSq = dx * dx + dz * dz;
-      if (dSq >= minDistSq && dSq <= maxDistSq) {
-        buckets[getOctant(seg.mx, seg.mz)].push(seg);
-      }
-    }
-
-    // Order octants from least populated -> most populated (with tiny random tie-break)
-    const octantOrder = [0, 1, 2, 3, 4, 5, 6, 7].sort(
-      (a, b) => octantCounts[a] - octantCounts[b] || Math.random() - 0.5
-    );
-
-    const hasSpacing = (x: number, z: number, minSepSq: number): boolean => {
-      for (let j = 0; j < this.agents.length; j++) {
-        const o = this.agents[j];
-        if (o === agent || (!o.road && o.beachAnchorX === 0 && o.beachAnchorZ === 0)) continue;
-        const dx = o.renderX - x;
-        const dz = o.renderZ - z;
-        if (dx * dx + dz * dz < minSepSq) return false;
-      }
-      return true;
-    };
-
-    const isSegmentSideFree = (road: RoadData, segIdx: number, side: 1 | -1): boolean => {
-      for (let j = 0; j < this.agents.length; j++) {
-        const o = this.agents[j];
-        if (o === agent || o.road !== road) continue;
-        if (o.segIdx === segIdx && o.side === side) return false;
-      }
-      return true;
-    };
-
-    // Two-pass allocation: strict 16m spacing + unique (road, segIdx, side), then relax to 10m if ring is dense
-    const tryPick = (minSep: number, requireUniqueSide: boolean): boolean => {
-      const minSepSq = minSep * minSep;
-      for (let oi = 0; oi < 8; oi++) {
-        const list = buckets[octantOrder[oi]];
-        if (list.length === 0) continue;
-        const tries = Math.min(list.length, 28);
-        const startOffset = Math.floor(Math.random() * list.length);
-        for (let k = 0; k < tries; k++) {
-          const seg = list[(startOffset + k * 7) % list.length];
-          const a = seg.road.p[seg.segIdx];
-          const b = seg.road.p[seg.segIdx + 1];
-          const dx = b[0] - a[0];
-          const dz = b[1] - a[1];
-          const len = seg.len || 1;
-          const nx = -dz / len;
-          const nz = dx / len;
-          const { leftW, rightW } = getSegmentSidewalkWidths(seg.road, nx);
-          let side: 1 | -1;
-          if (leftW <= 0.1 && rightW > 0.1) side = 1;
-          else if (rightW <= 0.1 && leftW > 0.1) side = -1;
-          else side = Math.random() > 0.5 ? 1 : -1;
-
-          if (requireUniqueSide && !isSegmentSideFree(seg.road, seg.segIdx, side)) continue;
-
-          const t = 0.15 + Math.random() * 0.7;
-          const sideW = side === 1 ? rightW : leftW;
-          const sidewalkOff = getEffectiveRoadWidth(seg.road) * 0.5 + Math.max(0.55, sideW * 0.5);
-          const offX = nx * side * sidewalkOff;
-          const offZ = nz * side * sidewalkOff;
-          const cx = a[0] + dx * t + offX;
-          const cz = a[1] + dz * t + offZ;
-
-          if (atMapEnd(cx, cz, 2) || !hasSpacing(cx, cz, minSepSq)) continue;
-
-          agent.road = seg.road;
-          agent.segIdx = seg.segIdx;
-          agent.t = t;
-          agent.dir = Math.random() > 0.5 ? 1 : -1;
-          agent.side = side;
-          agent.offX = offX;
-          agent.offZ = offZ;
-          agent.x = cx;
-          agent.z = cz;
-          agent.renderX = cx;
-          agent.renderZ = cz;
-          agent.renderY = this.surfaceFor(agent.road, cx, cz);
-          agent.targetSurfaceY = agent.renderY;
-          agent.dodgeX = 0;
-          agent.dodgeZ = 0;
-          agent.targetDodgeX = 0;
-          agent.targetDodgeZ = 0;
-          agent.dodgeTimer = 0;
-          agent.heading = Math.atan2((dx / len) * agent.dir, -(dz / len) * agent.dir);
-          return true;
-        }
-      }
-      return false;
-    };
-
-    if (tryPick(16, true)) return;
-    if (tryPick(10, true)) return;
-    if (tryPick(10, false)) return;
-
-    // Last-resort wide fallback across all segments if player is deep in open water/marsh
-    let bestSeg: SidewalkSegment | null = null;
-    let bestScore = Infinity;
-    for (let i = 0; i < this.sidewalkSegments.length; i += 6) {
-      const seg = this.sidewalkSegments[i];
-      const d = Math.hypot(seg.mx - px, seg.mz - pz);
-      if (d < minDist * 0.7 || atMapEnd(seg.mx, seg.mz, 2)) continue;
-      if (d < bestScore && hasSpacing(seg.mx, seg.mz, 100)) {
-        bestScore = d;
-        bestSeg = seg;
-      }
-    }
-    if (bestSeg) {
-      const a = bestSeg.road.p[bestSeg.segIdx];
-      const b = bestSeg.road.p[bestSeg.segIdx + 1];
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const len = bestSeg.len || 1;
-      const nx = -dz / len;
-      const nz = dx / len;
-      const { leftW, rightW } = getSegmentSidewalkWidths(bestSeg.road, nx);
-      const side: 1 | -1 = rightW >= leftW ? 1 : -1;
-      const sideW = side === 1 ? rightW : leftW;
-      const sidewalkOff = getEffectiveRoadWidth(bestSeg.road) * 0.5 + Math.max(0.55, sideW * 0.5);
-      agent.road = bestSeg.road;
-      agent.segIdx = bestSeg.segIdx;
-      agent.t = 0.5;
-      agent.dir = Math.random() > 0.5 ? 1 : -1;
-      agent.side = side;
-      agent.offX = nx * side * sidewalkOff;
-      agent.offZ = nz * side * sidewalkOff;
-      agent.x = a[0] + dx * 0.5 + agent.offX;
-      agent.z = a[1] + dz * 0.5 + agent.offZ;
-      agent.renderX = agent.x;
-      agent.renderZ = agent.z;
-      agent.renderY = this.surfaceFor(agent.road, agent.x, agent.z);
-      agent.targetSurfaceY = agent.renderY;
-      agent.dodgeX = 0;
-      agent.dodgeZ = 0;
-      agent.targetDodgeX = 0;
-      agent.targetDodgeZ = 0;
-      agent.dodgeTimer = 0;
-      agent.heading = Math.atan2((dx / len) * agent.dir, -(dz / len) * agent.dir);
-    }
+  /** The player is somewhere else now, and so everybody is new. */
+  public initAround(x: number, z: number): void {
+    this.start = { x, z };
   }
 
-  public initAround(playerX: number, playerZ: number): void {
-    // Clear previous placements first so every agent checks spacing against freshly placed peers
-    for (let i = 0; i < this.agents.length; i++) {
-      const a = this.agents[i];
-      a.road = null;
-      a.beachAnchorX = 0;
-      a.beachAnchorZ = 0;
-      a.renderX = 0;
-      a.renderZ = 0;
-    }
-    for (let i = 0; i < this.agents.length; i++) {
-      this.placeNear(this.agents[i], playerX, playerZ, true);
-    }
+  public reactToHorn(x: number, z: number): void {
+    this.street?.hearHorn(x, z);
   }
 
-  /** Everyone on foot, for the autopilot to look out for. */
-  public get people(): readonly { renderX: number; renderZ: number }[] {
-    return this.agents;
-  }
+  public update(dt: number, view: THREE.Frustum, eye: THREE.Vector3): void {
+    const { street, draw, around, now } = this;
+    if (!street || !draw || !around) return;
+    now.hour = around.hour();
+    now.season = season();
+    now.rain = around.rain();
+    if (this.start) street.settle(this.start.x, this.start.z, now);
+    this.start = null;
+    street.update(dt, around.player(), now, around.traffic(), this.keepClear);
+    draw.setGlow(0.12 + 0.7 * around.dark());
+    this.frame++;
 
-  public reactToHorn(playerX: number, playerZ: number): void {
-    for (const a of this.agents) {
-      const dx = a.renderX - playerX;
-      const dz = a.renderZ - playerZ;
-      const d = Math.hypot(dx, dz);
-      if (d > 0.5 && d < 28) {
-        a.targetDodgeX = (dx / d) * 2.1;
-        a.targetDodgeZ = (dz / d) * 2.1;
-        a.dodgeTimer = 1.25;
-      }
+    const { inView } = this;
+    inView.length = 0;
+    const reach = 125 * this.scale;
+    for (const w of street.walkers) {
+      const place = this.places[w.row];
+      place.renderX = w.renderX;
+      place.renderZ = w.renderZ;
+      place.heading = w.heading;
+      place.doing = w.thing ?? w.stay?.what ?? w.act;
+      w.seen = false;
+      if (!w.active) continue;
+      const d = Math.hypot(w.renderX - eye.x, w.renderY + 1 - eye.y, w.renderZ - eye.z);
+      if (d > reach) continue;
+      // Generous, for their shadows and for quick turns of the camera
+      this.ball.center.set(w.renderX, w.renderY + 0.9, w.renderZ);
+      this.ball.radius = 4 + d * 0.05;
+      if (!view.intersectsSphere(this.ball)) continue;
+      w.seen = true;
+      inView.push({ w, d });
     }
+    inView.sort((a, b) => a.d - b.d);
+    for (let i = MOST_SHOWN; i < inView.length; i++) inView[i].w.seen = false;
+    inView.length = Math.min(inView.length, MOST_SHOWN);
+    for (const { seen, row } of street.walkers) {
+      const f = this.figures[row];
+      if (seen || f.row < 0) continue;
+      this.rows.push(f.row);
+      f.row = -1;
+    }
+    const { most, reach: near } = closeUps(this.scale);
+    let faces = isPhoneMode() ? 0 : most;
+    draw.begin();
+    for (const { w, d } of inView) {
+      const figure = this.figures[w.row];
+      if (w.fresh || figure.row < 0) {
+        if (figure.row < 0) figure.row = this.rows.pop()!;
+        draw.dress(figure.row, w.person!);
+        w.fresh = false;
+        figure.waited = 1;
+      }
+      this.hold(w, figure, d, dt, eye);
+      const { look, tall } = w.person!;
+      // A little further out once they are close, so that nobody changes back and forth
+      const close = faces > 0 && !w.thing && d < near * (figure.close ? 1.1 : 1) && this.comeClose(look);
+      if (close) faces--;
+      figure.close = close;
+      draw.show(figure.row, look, close ? Detail.Close : d < FAR * this.scale ? Detail.Near : Detail.Far);
+      if (d < 70) draw.blob(w.renderX, w.renderY, w.renderZ, w.thing ? 0.9 : 0.45 + tall * 0.3);
+    }
+    draw.end();
   }
 
-  public update(dt: number, playerX: number, playerZ: number, view: THREE.Frustum): void {
-    this.animFrameCount = (this.animFrameCount + 1) | 0;
-    this.recycleTimer += dt;
-    const shouldRecycle = this.recycleTimer > 0.85;
-    if (shouldRecycle) this.recycleTimer = 0;
+  /** Has the real model of somebody ready, or asks for it. */
+  private comeClose(look: number): boolean {
+    const { draw, closeFile, asked, crowd } = this;
+    if (draw!.hasClose(look)) return true;
+    if (closeFile === null) {
+      this.closeFile = 'asked';
+      fetchFile('crowd_close').then(
+        (file) => (this.closeFile = readCloseUp(file)),
+        () => {} // they stay as they are from afar
+      );
+    } else if (closeFile !== 'asked' && !asked.has(look)) {
+      asked.add(look);
+      const { clothes, parts } = closeFile[look];
+      void loadPerson(crowd!.looks[look].id as PersonId).then((model) => model && draw!.addClose(look, model, clothes, parts));
+    }
+    return false;
+  }
 
-    const recycleDist = Math.max(185, this.maxVisibleDist + 60);
-    for (let idx = 0; idx < this.agents.length; idx++) {
-      const a = this.agents[idx];
-      const distPlayer = Math.hypot(a.renderX - playerX, a.renderZ - playerZ);
-      if (shouldRecycle && (distPlayer > recycleDist || (!a.road && a.role !== 'beach'))) {
-        this.placeNear(a, playerX, playerZ, false);
-        continue;
+  // ---------------------------------------------------------------- how they hold themselves
+
+  /** Bends the bones of somebody in view. Further away that happens less often, and in between they only move along. */
+  private hold(w: Walker, f: Figure, d: number, dt: number, eye: THREE.Vector3): void {
+    const { draw, frame, pose, crowd } = this;
+    f.waited += dt;
+    const every = d < 22 ? 1 : d < 50 ? 2 : 4;
+    const at = draw!.rowOf(f.row);
+    const { numbers } = draw!;
+    if (f.waited < 0.9 && (frame + w.row) % every !== 0) {
+      const [x, y, z] = [w.renderX - f.x, w.renderY - f.y, w.renderZ - f.z];
+      if (x === 0 && y === 0 && z === 0) return;
+      for (let k = at + 3; k < at + 22 * ROW; k += 12) {
+        numbers[k] += x;
+        numbers[k + 4] += y;
+        numbers[k + 8] += z;
       }
-
-      a.inRange = distPlayer < this.maxVisibleDist;
-      // People outside the picture keep walking, but are neither drawn nor animated. The generous size leaves
-      // room for their shadows and for quick turns of the camera.
-      viewSphere.center.set(a.renderX, a.renderY + 0.9, a.renderZ);
-      viewSphere.radius = 6 + distPlayer * 0.05;
-      a.root.visible = a.inRange && view.intersectsSphere(viewSphere);
-      if (!a.inRange) continue;
-
-      const shouldCast = this.maxShadowDist > 1 && distPlayer < this.maxShadowDist;
-      if (shouldCast !== a.lastShadowOn) {
-        a.lastShadowOn = shouldCast;
-        for (let s = 0; s < a.shadowMeshes.length; s++) {
-          a.shadowMeshes[s].castShadow = shouldCast;
-        }
-      }
-
-      let targetHeading = a.heading;
-
-      if (a.road && a.road.p.length >= 2) {
-        const pts = a.road.p;
-        if (a.segIdx >= pts.length - 1) a.segIdx = pts.length - 2;
-        if (a.segIdx < 0) a.segIdx = 0;
-
-        const p0 = pts[a.segIdx];
-        const p1 = pts[a.segIdx + 1];
-        const dx = p1[0] - p0[0];
-        const dz = p1[1] - p0[1];
-        const segLen = Math.hypot(dx, dz);
-
-        if (segLen < 0.4) {
-          if (a.dir === 1 && a.segIdx < pts.length - 2) {
-            a.segIdx++;
-            a.t = 0;
-          } else if (a.dir === -1 && a.segIdx > 0) {
-            a.segIdx--;
-            a.t = 1;
-          } else {
-            a.dir = a.dir === 1 ? -1 : 1;
-          }
-          continue;
-        }
-
-        const walkSpeed = a.dodgeTimer > 0 ? a.speed * 1.45 : a.speed;
-        a.t += ((walkSpeed * dt) / segLen) * a.dir;
-
-        if (a.t >= 1) {
-          if (a.segIdx < pts.length - 2) {
-            a.segIdx++;
-            a.t = 0;
-          } else {
-            a.dir = -1;
-            a.t = 1;
-          }
-        } else if (a.t <= 0) {
-          if (a.segIdx > 0) {
-            a.segIdx--;
-            a.t = 1;
-          } else {
-            a.dir = 1;
-            a.t = 0;
-          }
-        }
-
-        const na = pts[a.segIdx];
-        const nb = pts[a.segIdx + 1];
-        const ndx = nb[0] - na[0];
-        const ndz = nb[1] - na[1];
-        const nlen = Math.hypot(ndx, ndz) || 1;
-        const ux = (ndx / nlen) * a.dir;
-        const uz = (ndz / nlen) * a.dir;
-        const nnx = -ndz / nlen;
-        const nnz = ndx / nlen;
-
-        // Smoothly interpolate exact sidewalk centerline offset (adapts to wide promenades, narrow lanes & outer-only arterials)
-        const { leftW, rightW } = getSegmentSidewalkWidths(a.road, nnx);
-        if (a.side === -1 && leftW <= 0.1 && rightW > 0.1) a.side = 1;
-        else if (a.side === 1 && rightW <= 0.1 && leftW > 0.1) a.side = -1;
-        const sideW = a.side === 1 ? rightW : leftW;
-        const sidewalkOff = getEffectiveRoadWidth(a.road) * 0.5 + Math.max(0.55, sideW * 0.5);
-        const desiredOffX = nnx * a.side * sidewalkOff;
-        const desiredOffZ = nnz * a.side * sidewalkOff;
-        const offLerp = Math.min(1, dt * 4.5);
-        a.offX += (desiredOffX - a.offX) * offLerp;
-        a.offZ += (desiredOffZ - a.offZ) * offLerp;
-
-        a.x = na[0] + ndx * a.t + a.offX;
-        a.z = na[1] + ndz * a.t + a.offZ;
-        targetHeading = Math.atan2(ux, -uz);
-        // Back again at the edge of the map
-        if (atMapEnd(a.x, a.z, 1.2) && !atMapEnd(a.x - ux, a.z - uz, 1.2)) a.dir = a.dir === 1 ? -1 : 1;
+      [f.x, f.y, f.z] = [w.renderX, w.renderY, w.renderZ];
+      return;
+    }
+    const passed = Math.min(0.5, f.waited);
+    f.waited = 0;
+    [f.x, f.y, f.z] = [w.renderX, w.renderY, w.renderZ];
+    const person = w.person!;
+    const look = crowd!.looks[person.look];
+    const scale = person.tall / look.top;
+    const stand = { x: w.renderX, y: w.renderY, z: w.renderZ, heading: w.heading, scale, head: person.head };
+    const come = w.gone - f.gone;
+    f.gone = w.gone;
+    if (w.thing) {
+      if (w.thing === 'dog') {
+        f.step += Math.max(0, come) / (0.72 * scale);
+        f.arms += passed;
+        dogPose(f.step, ramp(w.pace, 0.05, 0.5), f.arms + w.seed * 40, pose);
       } else {
-        a.beachAngle += Math.sin(a.phase * 0.25) * dt * 0.45;
-        const ux = Math.sin(a.beachAngle);
-        const uz = -Math.cos(a.beachAngle);
-        a.x += ux * a.speed * dt;
-        a.z += uz * a.speed * dt;
-        const coastX = getCoastXAtZ(a.z);
-        if (a.x > coastX - 10) a.beachAngle = -Math.PI * 0.5;
-        if (a.x < coastX - 52) a.beachAngle = Math.PI * 0.5;
-        if (atMapEnd(a.x, a.z, 1.2)) a.beachAngle = a.z > 0 ? 0 : Math.PI;
-        targetHeading = Math.atan2(ux, -uz);
+        // Rolls as it is
+        pose.turns.fill(0);
+        for (let k = 3; k < pose.turns.length; k += 4) pose.turns[k] = 1;
+        pose.hips.set([0, 1, 0]);
       }
+      bendBody(look.bones, pose, stand, numbers, at);
+      if (w.thing === 'dog') this.leash(w, at, scale);
+      return;
+    }
+    this.stance(w, f, passed, come, scale * look.bones.at[1]);
+    if (person.stoop > 0) {
+      bend(pose, 1, person.stoop, 0, 0);
+      bend(pose, 2, person.stoop, 0, 0);
+      bend(pose, HEAD, -person.stoop * 1.2, 0, 0);
+    }
+    this.glance(w, f, d, passed, eye);
+    bendBody(look.bones, pose, stand, numbers, at);
+  }
 
-      // Smoothly step aside if player car approaches — NEVER snap instantly
-      if (distPlayer < 9.5 && distPlayer > 0.1) {
-        const awayX = (a.renderX - playerX) / distPlayer;
-        const awayZ = (a.renderZ - playerZ) / distPlayer;
-        a.targetDodgeX = awayX * 2.0;
-        a.targetDodgeZ = awayZ * 2.0;
-        a.dodgeTimer = Math.max(a.dodgeTimer, 0.9);
+  /** The pose for how fast somebody goes and what they do with their arms, into `pose`. */
+  private stance(w: Walker, f: Figure, passed: number, come: number, leg: number): void {
+    const { pose, other } = this;
+    const { clips } = this.crowd!;
+    f.arms += passed;
+    if (w.sits) sample(clips[holds(w.person!, PIECE.phone) ? 'sitPhone' : 'sit'], f.arms / 7 + w.seed * 5, pose);
+    else {
+      const jogs = w.pace > 1.95 && (w.jogs || w.act === 'play' || w.pace > 2.2);
+      const clip = jogs ? clips.jog : clips.walk;
+      // As far as they have come, so that no foot slides
+      f.step += Math.max(0, come) / (clip.pace * clip.seconds * leg);
+      const going = ramp(w.pace, 0.04, 0.55);
+      if (going < 1) sample(clips.stand, f.arms / clips.stand.seconds + w.seed * 3, pose);
+      if (going > 0) {
+        sample(clip, f.step, going < 1 ? other : pose);
+        if (going < 1) mix(pose, other, going);
       }
-      if (a.dodgeTimer > 0) {
-        a.dodgeTimer = Math.max(0, a.dodgeTimer - dt);
-      } else {
-        a.targetDodgeX = 0;
-        a.targetDodgeZ = 0;
+      // Running takes both arms
+      const arms = jogs ? null : w.arms;
+      if (arms !== f.doing) {
+        f.before = f.doing;
+        f.doing = arms;
+        f.changed = 0;
       }
-      // Lightweight personal-space separation (2.2m) so pedestrians pass naturally without clumping
-      for (let j = 0; j < this.agents.length; j++) {
-        if (j === idx) continue;
-        const other = this.agents[j];
-        if (!other.inRange) continue;
-        const sdx = a.renderX - other.renderX;
-        const sdz = a.renderZ - other.renderZ;
-        const sdSq = sdx * sdx + sdz * sdz;
-        if (sdSq > 0.002 && sdSq < 4.84) {
-          const sd = Math.sqrt(sdSq);
-          const push = ((2.2 - sd) / 2.2) * 0.85;
-          a.targetDodgeX = Math.max(-0.85, Math.min(0.85, a.targetDodgeX + (sdx / sd) * push));
-          a.targetDodgeZ = Math.max(-0.85, Math.min(0.85, a.targetDodgeZ + (sdz / sd) * push));
-        }
-      }
-      const spot = this.keepClear;
-      const fromSpot = spot ? Math.hypot(a.x - spot.x, a.z - spot.z) : Infinity;
-      if (spot && fromSpot < spot.radius) {
-        const out = (spot.radius - fromSpot) / Math.max(0.1, fromSpot);
-        a.targetDodgeX = (a.x - spot.x) * out;
-        a.targetDodgeZ = (a.z - spot.z) * out;
-      }
-      const dodgeLerp = Math.min(1, dt * 3.8);
-      a.dodgeX += (a.targetDodgeX - a.dodgeX) * dodgeLerp;
-      a.dodgeZ += (a.targetDodgeZ - a.dodgeZ) * dodgeLerp;
-
-      // Smooth final render coordinates (clamped step speed guarantees zero visual teleports)
-      // No stepping aside over the railing of the parkway bridge
-      const room = a.road && isUpperRoad(a.road, a.x, a.z) ? 0.35 : 1;
-      const goalX = a.x + a.dodgeX * room;
-      const goalZ = a.z + a.dodgeZ * room;
-      const moveX = goalX - a.renderX;
-      const moveZ = goalZ - a.renderZ;
-      const moveD = Math.hypot(moveX, moveZ);
-      const maxStep = (a.speed * 2.4 + 2.5) * dt;
-      if (moveD > maxStep && moveD < 40) {
-        a.renderX += (moveX / moveD) * maxStep;
-        a.renderZ += (moveZ / moveD) * maxStep;
-      } else {
-        a.renderX = goalX;
-        a.renderZ = goalZ;
-      }
-
-      // Smooth heading turn
-      a.heading += shortestAngleDiff(a.heading, targetHeading) * Math.min(1, dt * 6.5);
-
-      if (!a.root.visible) {
-        // Nobody sees them move their legs
-      } else if (a.humanActor && a.humanActor.ready) {
-        const distSq = distPlayer * distPlayer;
-        const stepEvery = distSq < 45 * 45 ? 1 : distSq < 85 * 85 ? 2 : 3;
-        if ((this.animFrameCount + idx) % stepEvery === 0) {
-          const animClip = a.role === 'jogger' ? 'jog' : 'walk';
-          const animRate = (a.role === 'jogger' ? 1.08 : 0.95) * (a.dodgeTimer > 0 ? 1.25 : 1.0);
-          a.humanActor.update({ dt: dt * stepEvery, anim: animClip, animSpeed: animRate });
-        }
-      } else {
-        const strideFreq = a.role === 'jogger' ? 10.5 : 6.8;
-        a.phase += dt * strideFreq * (a.dodgeTimer > 0 ? 1.3 : 1.0);
-        const swingAmp = a.role === 'jogger' ? 0.68 : 0.42;
-        const swing = Math.sin(a.phase) * swingAmp;
-        a.leftLegPivot.rotation.x = swing;
-        a.rightLegPivot.rotation.x = -swing;
-        a.leftArmPivot.rotation.x = -swing * 0.78;
-        a.rightArmPivot.rotation.x = swing * 0.78;
-        a.body.position.y = Math.abs(Math.cos(a.phase)) * (a.role === 'jogger' ? 0.095 : 0.038);
-      }
-
-      // Stand flush on raised 0.24m sidewalks, stepping smoothly down to 0.10m crosswalk asphalt or 0.05m beach sand!
-      a.surfacePollTimer -= dt;
-      if (a.surfacePollTimer <= 0) {
-        a.surfacePollTimer = 0.22;
-        a.targetSurfaceY = this.surfaceFor(a.road, a.renderX, a.renderZ);
-      }
-      a.renderY += (a.targetSurfaceY - a.renderY) * Math.min(1, dt * 9.0);
-      a.root.position.set(a.renderX, a.renderY, a.renderZ);
-      a.root.rotation.y = -a.heading;
+      f.changed = Math.min(1, f.changed + passed / CHANGE);
+      this.addArms(f.before, f, 1 - f.changed);
+      this.addArms(f.doing, f, f.changed);
     }
   }
+
+  private addArms(arms: Walker['arms'], f: Figure, share: number): void {
+    if (!arms || share <= 0) return;
+    const clip = this.crowd!.clips[arms];
+    sample(clip, f.arms / clip.seconds, this.other);
+    // A hand with a bag or a leash leaves the other one free to swing, and the head alone
+    const [first, last] = arms === 'carry' ? [10, 13] : arms === 'leash' ? [6, 9] : [4, 13];
+    mix(this.pose, this.other, ramp(share, 0, 1), first, last);
+  }
+
+  /** People look up when somebody comes by. */
+  private glance(w: Walker, f: Figure, d: number, passed: number, eye: THREE.Vector3): void {
+    let turn = 0;
+    if (d < 9 && !w.arms?.startsWith('phone') && w.seed > 0.35) {
+      const side = angleTo(w.heading, Math.atan2(eye.x - w.renderX, -(eye.z - w.renderZ)));
+      if (Math.abs(side) < 1.5) turn = Math.max(-0.75, Math.min(0.75, side));
+    }
+    f.glance += (turn - f.glance) * Math.min(1, passed * 3);
+    if (Math.abs(f.glance) < 0.01) return;
+    bend(this.pose, HEAD - 1, 0, -f.glance * 0.4, 0);
+    bend(this.pose, HEAD, 0, -f.glance * 0.6, 0);
+  }
+
+  /** Puts the end of the leash into the hand of whoever walks the dog. */
+  private leash(dog: Walker, at: number, scale: number): void {
+    const { numbers } = this.draw!;
+    const owner = dog.leader!;
+    const look = this.crowd!.looks[owner.person!.look];
+    // The hand itself, from the matrix that bends it: where the wrist was drawn
+    const { unbind } = look.bones;
+    const i = LEFT_HAND * ROW;
+    const theirs = this.figures[owner.row].row;
+    if (theirs < 0) return; // out of the picture, and the end of the leash with them
+    const from = this.draw!.rowOf(theirs) + i;
+    const wrist = [0, 1, 2].map((k) => -(unbind[i + k] * unbind[i + 3] + unbind[i + 4 + k] * unbind[i + 7] + unbind[i + 8 + k] * unbind[i + 11]));
+    const hand = [0, 4, 8].map((r) => numbers[from + r] * (wrist[0] + 0.07) + numbers[from + r + 1] * wrist[1] + numbers[from + r + 2] * wrist[2] + numbers[from + r + 3]);
+    const o = at + LEASH.joint * ROW;
+    numbers.fill(0, o, o + ROW);
+    numbers[o] = numbers[o + 5] = numbers[o + 10] = scale;
+    numbers[o + 3] = hand[0] - LEASH.x * scale;
+    numbers[o + 7] = hand[1] - LEASH.y * scale;
+    numbers[o + 11] = hand[2] - LEASH.z * scale;
+  }
+
+  /** What the people cost in the last frame, for checks. */
+  public get cost(): { calls: number; triangles: number; people: number; shown: number } {
+    return { calls: 0, triangles: 0, ...this.draw?.cost, people: this.street?.count ?? 0, shown: this.inView.length };
+  }
+}
+
+async function fetchFile(name: string): Promise<ArrayBuffer> {
+  return keepAsking(async () => {
+    const response = await fetch(`./models/people/${name}.bin`);
+    if (!response.ok) throw Object.assign(new Error(`No ${name}`), { response });
+    return response.arrayBuffer();
+  });
+}
+
+/** How many can be out at once. */
+export function mostPeople(touch: boolean): number {
+  return isLightMode() ? 14 : isPhoneMode() ? 30 : touch ? 58 : 300;
 }

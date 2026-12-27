@@ -14,6 +14,7 @@ import { standAt } from './revereGround';
 import { wireCorners } from './revereHouses';
 import { buildChunkedInstancedMesh, getChunkCenter, getChunkKey, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import type { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
+import { notePost } from './streetSpots';
 import { breathe } from './startup';
 import { postNotices } from './streetWear';
 
@@ -307,6 +308,7 @@ export async function buildUtilityPoles(
   }
   const blocked = roofCheck();
   const poles = await placePoles(roadGrid, collider, homes, ramps, blocked);
+  for (const p of poles) notePost(p.x, p.z, 0.18);
   if (!poles.length) return { lights: [] };
 
   const place = (p: Pole, i: number): InstancedPlacement => ({ x: p.x, y: p.y, z: p.z, ry: Math.atan2(p.ix, p.iz), rz: (((i * 37) % 13) / 13 - 0.5) * 0.022 });

@@ -168,10 +168,10 @@ export class SpatialColliderGrid {
   /**
    * Whether a circle touches any building, barrier or ground kept clear. The quick form of `resolveCircle`, for placing things:
    * it only looks at the map squares under the circle and stops at the first thing it finds. `street` asks for the sidewalks of
-   * a street that goes over a bridge, or of any other.
+   * a street that goes over a bridge, or of any other. `walking` is for people, who may go where nothing may be built.
    */
-  public touches(x: number, z: number, radius: number, street?: 'over' | 'under'): boolean {
-    if ((street ? this.keepStreetOut : this.keepOut)?.(x, z, radius)) return true;
+  public touches(x: number, z: number, radius: number, street?: 'over' | 'under' | 'walking'): boolean {
+    if (street !== 'walking' && (street ? this.keepStreetOut : this.keepOut)?.(x, z, radius)) return true;
     const size = this.cellSize;
     const rSq = radius * radius;
     for (let cx = Math.floor((x - radius) / size); cx <= Math.floor((x + radius) / size); cx++) {

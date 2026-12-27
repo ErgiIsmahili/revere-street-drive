@@ -39,13 +39,16 @@ export class TrafficSystem {
 
   constructor(scene: THREE.Scene, private readonly camera: THREE.Camera) {
     const most = isLightMode() ? MOST.light : isPhoneMode() ? MOST.phone : MOST.desktop;
-    this.flow = new TrafficFlow(new TrafficPlan(REVERE_CITY.roads), most, (x, y, z) => {
+    this.flow = new TrafficFlow(this.plan, most, (x, y, z) => {
       this.ball.center.set(x, y, z);
       return this.view.intersectsSphere(this.ball);
     });
     this.fleet = new TrafficFleet(scene, most + 12);
     this.cars = this.flow.cars;
   }
+
+  /** Where the timetable has every car, at any time. */
+  public readonly plan = new TrafficPlan(REVERE_CITY.roads);
 
   /** How far away there are cars right now (m). */
   public get sight(): number {
