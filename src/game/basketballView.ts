@@ -101,6 +101,11 @@ export class BasketballView {
   private how = '';
   private readonly last = new THREE.Vector3();
   private readonly offset = new THREE.Vector3();
+  /** Thrown over to somebody: from where, how long that takes at most and really, and how much of that is left (s). */
+  private readonly thrownFrom = new THREE.Vector3();
+  private throwMost = 0;
+  private throwS = 0;
+  private throwLeft = 0;
 
   constructor(scene: THREE.Scene) {
     this.ball = new THREE.Mesh(
@@ -142,6 +147,7 @@ export class BasketballView {
 
   public hide(): void {
     this.ball.visible = this.shadow.visible = false;
+    this.throwLeft = 0;
     this.hideAim();
     this.endTrail();
   }
@@ -151,6 +157,20 @@ export class BasketballView {
    * again), it moves there within about a tenth of a second instead of jumping, unless that is more than `most` meters.
    */
   public glide(dt: number, who: string | number, how: string, most = 3.5): void {
+    if (this.throwLeft > 0) {
+      const { at, thrownFrom } = this;
+      const far = thrownFrom.distanceTo(at);
+      if (this.throwLeft === this.throwS) this.throwLeft = this.throwS = Math.min(this.throwMost, THREE.MathUtils.clamp(far / 11, 0.2, 0.75));
+      this.throwLeft = Math.max(0, this.throwLeft - dt);
+      const u = 1 - this.throwLeft / this.throwS;
+      at.lerpVectors(thrownFrom, at, u);
+      at.y += (0.15 + 0.1 * far) * 4 * u * (1 - u);
+      this.who = who;
+      this.how = how;
+      this.offset.set(0, 0, 0);
+      this.last.copy(at);
+      return;
+    }
     if (who !== this.who || how !== this.how) {
       this.who = who;
       this.how = how;
@@ -160,6 +180,13 @@ export class BasketballView {
     this.offset.multiplyScalar(Math.exp(-dt * 20));
     this.at.add(this.offset);
     this.last.copy(this.at);
+  }
+
+  /** From wherever it is now to whoever has it next, in an arc, and there `within` so many seconds. */
+  public throwOver(within: number): void {
+    this.thrownFrom.copy(this.last);
+    this.throwMost = within;
+    this.throwLeft = this.throwS = within > 0 ? 1 : 0;
   }
 
   public show(floorY: number, turnX: number, turnZ = 0): void {

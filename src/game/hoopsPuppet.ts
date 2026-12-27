@@ -97,9 +97,9 @@ export class Puppet {
     this.risen = this.rising ? this.risen + dt : 0;
   }
 
-  /** Where they start from. Until their own device has them there, that is where they are. */
-  public place(x: number, z: number, towardX: number, towardZ: number): void {
-    this.put(x, z, Math.atan2(towardX - x, -(towardZ - z)));
+  /** Where they start from. For the first ball they are there `atOnce`, later their own device has them run there. */
+  public place(x: number, z: number, towardX: number, towardZ: number, atOnce: boolean): void {
+    if (atOnce) this.put(x, z, Math.atan2(towardX - x, -(towardZ - z)));
   }
 
   public put(x: number, z: number, heading: number): void {

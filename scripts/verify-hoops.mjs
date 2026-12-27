@@ -63,6 +63,18 @@ const half = new HalfCourt({ x: 3, z: 5 }, 0.6, 0.8, 27.4, 15.3);
   }
   check(same === 300, 'and flies exactly the same on another phone', `${same} of 300`);
 
+  let [perfect, tries, odd] = [0, 0, null];
+  for (let i = 0; i < 1500; i++, tries++) {
+    // Also from under the basket and from behind the board
+    const [out, side] = [between(r, -1.4, 3.2), between(r, -2.6, 2.6)];
+    const dist = Math.max(0.1, Math.hypot(out, side));
+    const away = Math.max(0, dist - 0.32) / dist;
+    const thrown = aimShot({ from: [out * away, side * away, between(r, -0.75, -0.1)], out, side, timing: 'green', late: i % 2 === 0, layup: i % 3 > 0, fadeaway: false }, true, r);
+    if (foresee(thrown, half).inAt !== null) perfect++;
+    else odd ??= `${out.toFixed(2)}, ${side.toFixed(2)}`;
+  }
+  check(perfect === tries, 'a perfect one always drops, from under and behind the basket as well', `${perfect} of ${tries}${odd ? `, not from ${odd}` : ''}`);
+
   const lines = [
     ['at the top', half.isDeep(half.x(7.25, 0), half.z(7.25, 0)), half.isDeep(half.x(7.1, 0), half.z(7.1, 0))],
     ['on the wing', half.isDeep(half.x(5.2, 5.2), half.z(5.2, 5.2)), half.isDeep(half.x(5, 5), half.z(5, 5))],
@@ -501,7 +513,7 @@ console.log('Against a friend, with somebody at the controls on both phones');
     'at home': { ...usual, games: 8, delay: 0.05, jitter: 0.03, close: true },
     'on cellular': { ...usual, games: 8, late: 3, close: true },
     'on a very bad line': { ...usual, games: 6, delay: 0.2, jitter: 0.5 },
-    'with phone calls and tunnels': { ...usual, games: 8, pauses: 12 },
+    'with phone calls and tunnels': { ...usual, games: 24, pauses: 12 },
     'new to it, at 25 frames a second': { ...usual, games: 4, frames: 25, kind: NEW },
     'pressing anything': { ...usual, games: 6, kind: ANYTHING },
   };
@@ -730,6 +742,130 @@ console.log('Against the bot');
   const odd = oddIn([...wild, ...played]);
   check(wild.every((g) => g.won !== null && g.free), 'pressing anything at all still ends in a result', `${wild.length} games, ${wild.filter((g) => g.won).length} won`);
   check(odd === '', 'and nobody ever stands, jumps or gets offered what cannot be', odd);
+}
+
+console.log('How it feels');
+{
+  globalThis.window.innerWidth = 390;
+  globalThis.window.innerHeight = 760;
+  const deg = 180 / Math.PI;
+  const worst = { cameraTurn: 0, cameraJump: 0, turn: 0, step: 0, late: 0, off: 0 };
+  // How far to the side a phone held upright shows, see cameraRig.ts
+  const aspect = 390 / 760;
+  const edge = (fov) => Math.atan(Math.tan(((fov + 0.75 * (1 - aspect) * 24) / 2 / deg)) * aspect) * deg;
+  let waits = 0;
+  let plays = 0;
+  for (const [i, king] of [...G.KINGS, ...G.KINGS].entries()) {
+    const watch = (player) => {
+      let last = null;
+      const update = player.update.bind(player);
+      player.update = (dt, ...rest) => {
+        const said = update(dt, ...rest);
+        const { game } = player;
+        if (!game) return said;
+        const c = player.getCameraOverride();
+        const now = { phase: game.phase, x: player.x, z: player.z, heading: player.heading, cam: [c.camX, c.camY, c.camZ], look: Math.atan2(c.lookX - c.camX, -(c.lookZ - c.camZ)), v: [player.velX, player.velZ] };
+        if (last && last.phase !== 'meet' && dt > 0) {
+          const turned = (a, b) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) * deg;
+          worst.cameraTurn = Math.max(worst.cameraTurn, turned(last.look, now.look) / dt);
+          worst.cameraJump = Math.max(worst.cameraJump, Math.hypot(...now.cam.map((v, k) => v - last.cam[k])) / dt);
+          worst.off = Math.max(worst.off, turned(now.look, Math.atan2(player.x - c.camX, -(player.z - c.camZ))) / edge(c.fov));
+          worst.turn = Math.max(worst.turn, turned(last.heading, now.heading) / dt);
+          if (game.phase === 'live' && last.phase === 'live') worst.step = Math.max(worst.step, Math.hypot(now.v[0] - last.v[0], now.v[1] - last.v[1]) / dt);
+          if (last.phase === 'check') waits += dt;
+          if (last.phase === 'check' && now.phase === 'live') {
+            plays++;
+            const mine = game.ball === player.match.side;
+            if (!player.team) worst.late = Math.max(worst.late, Math.hypot(player.half.out(player.x, player.z) - (mine ? 7.55 : 5.5), player.half.side(player.x, player.z)));
+          }
+        }
+        last = now;
+        return said;
+      };
+    };
+    againstBot(SEED * 1e4 + 8000 + i, i % 2 ? NEW : PRACTICED, { won: 3, lost: 0 }, { king, watch });
+  }
+  check(worst.cameraTurn < 330 && worst.cameraJump < 40, 'the camera never whips around and never cuts', `at most ${worst.cameraTurn.toFixed(0)} degrees and ${worst.cameraJump.toFixed(0)} m in a second`);
+  check(worst.off < 0.97, 'and the player never gets out of the picture, on a phone held upright', `at most ${percent(worst.off, 1)} of the way to the edge`);
+  check(worst.turn < 760 && worst.step < 180, 'nobody turns around in no time, or changes direction without a step', `at most ${worst.turn.toFixed(0)} degrees a second, ${worst.step.toFixed(0)} m/s in a second`);
+  check(worst.late < 0.6, 'after a basket everybody runs back, and is there when the ball is live', `at most ${(worst.late * 100).toFixed(0)} cm off, after ${plays} checks of ${(waits / plays).toFixed(1)} s`);
+
+  // Presses that come a little early, and moves that go where the thumb points
+  const start = (king = null) => {
+    Math.random = dice(77);
+    const player = playerOn(court());
+    player.record = () => ({ won: 3, lost: 0 });
+    const team = king?.team && { mates: king.team.mates.map((who) => madeUp(who)), partners: king.team.partners.map((who) => madeUp(who)) };
+    player.startMatch({ id: 'm', sport: 'basketball', court: 0, side: 0, target: 11, opponent: { id: null, ...madeUp(king ?? G.KINGS[1]) }, team }, null, { score() {}, over() {} });
+    const run = (seconds, keys = {}) => {
+      for (let t = 0; t < seconds - 1e-6; t += 1 / 60) frame(player, keys, 1 / 60);
+    };
+    while (player.game.phase !== 'live') run(1 / 60);
+    return { player, run };
+  };
+  const { player: p, run } = start();
+  const wide = () => p.half.side(p.x, p.z);
+  /** Which way over the screen: to the right is more than 0. */
+  const right = (from) => (p.x - from.x) * -p.courtCamAnchorDirZ + (p.z - from.z) * p.courtCamAnchorDirX;
+  const went = [];
+  let [fastest, furthest] = [0, 0];
+  for (const key of ['right', 'right', 'left', 'left', 'right']) {
+    const from = { x: p.x, z: p.z };
+    run(1 / 60, { special: true, [key]: true });
+    let top = 0;
+    for (let i = 0; i < 20; i++) {
+      run(1 / 60);
+      top = Math.max(top, p.speed);
+    }
+    fastest = Math.max(fastest, top);
+    furthest = Math.max(furthest, Math.abs(right(from)));
+    went.push(Math.sign(Math.round(right(from) * 2)) === (key === 'right' ? 1 : -1));
+    p.stamina = 1;
+    p.game.clock = 15;
+    run(0.5);
+  }
+  check(went.every(Boolean) && Math.abs(wide()) < 7, 'a crossover goes to the side the player steers to', went.join(' '));
+  check(furthest > 0.8 && furthest < 1.8 && fastest < 8, 'it is a quick step and not a leap', `at most ${furthest.toFixed(1)} m to the side and ${fastest.toFixed(1)} m/s`);
+  const hand = p.dribbleHand;
+  run(1 / 60, { special: true });
+  run(0.4);
+  const early = p.crossoverCooldown;
+  run(1 / 60, { special: true });
+  run(0.3);
+  check(early > 0.1 && p.dribbleHand === hand && p.crossoverCooldown > 0.35, 'a second move pressed a moment too early still comes');
+
+  const final = start(G.KINGS.at(-1));
+  const { player: f } = final;
+  final.run(0.3);
+  f.team.passFromMe();
+  while (f.team.passing) final.run(1 / 60);
+  f.team.passTo('me', f.team.holder);
+  final.run(1 / 60, { shoot: true });
+  const jumped = f.jumpY > 0 || f.jumpVel > 0;
+  let shot = false;
+  for (let t = 0; t < 1.5 && !shot; t += 1 / 60) {
+    final.run(1 / 60, { shoot: true });
+    shot = f.charging;
+  }
+  check(!jumped && shot, 'with the pass on its way, the button is already for the shot');
+
+  // Slow motion, only for a shot that may end it
+  const slowest = (score) => {
+    const { player, run } = start();
+    const { game } = player;
+    game.score = game.agreed = score;
+    game.shoot(0, { kind: 'jumper', points: 1, timing: 'green', hold: 0, from: [4, 0, -0.5], v: G.lob([4, 0, -0.5], [0, 0, 0.02], 1.7) });
+    let least = 1;
+    while (game.phase === 'air') {
+      run(1 / 60);
+      least = Math.min(least, player.tempo);
+    }
+    run(0.6);
+    return [least, player.tempo];
+  };
+  const [slow, back] = slowest([10, 3]);
+  const [usual] = slowest([5, 3]);
+  check(slow < 0.6 && back === 1 && usual === 1, 'time slows down for the shot that may end the game, and only then', `to ${percent(slow, 1)}`);
 }
 
 console.log('The story: five of them one after the other, then three on three');
