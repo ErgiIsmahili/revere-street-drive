@@ -168,8 +168,8 @@ const ROAD_USE = /* glsl */ `
         if (r5.x < 0.18 + 0.42 * rgWear) {
           float d = max(abs((fract(cutAt) - 0.5) * 23.0 - (r5.y - 0.5) * 16.0) - 0.38, (0.5 - (r5.y > 0.5 ? across : 1.0 - across)) * 8.0);
           float hard = max(pa, pl);
-          base = mix(base, soft * grain * (fract(r5.x * 31.0) < 0.7 ? 0.62 : 1.25), 0.85 * (1.0 - smoothstep(-hard, hard, d)));
-          base *= 1.0 - 0.4 * (1.0 - smoothstep(0.012, 0.03 + hard, abs(d)));
+          base = mix(base, base * (fract(r5.x * 31.0) < 0.7 ? 0.66 : 1.2), 1.0 - smoothstep(-hard, hard, d));
+          base *= 1.0 - 0.22 * (1.0 - smoothstep(0.012, 0.03 + hard, abs(d)));
         }
         // Long cracks that wander along the street, some of them filled
         for (int i = 0; i < 2; i++) {
@@ -177,7 +177,7 @@ const ROAD_USE = /* glsl */ `
           float at = 0.24 + 0.5 * wearHash(vec2(k, rgSeed * 83.0)) + (wearNoise(vec2(along * 0.11, k * 9.0 + rgSeed * 40.0)) - 0.5) * 0.16 + (wearNoise(vec2(along * 1.9, k * 5.0)) - 0.5) * 0.018 + (wearNoise(vec2(along * 9.0, k * 5.0)) - 0.5) * 0.005;
           float d = abs(across - at) * 8.0;
           float open = smoothstep(0.50, 0.58, wearNoise(vec2(along * 0.06 + k * 31.0, rgSeed * 77.0)) + 0.25 * (rgWear - 0.5));
-          base *= 1.0 - 0.6 * open * (1.0 - smoothstep(0.003 + 0.014 * k, 0.009 + 0.018 * k + pa, d)) * min(1.0, 0.02 / pa);
+          base *= 1.0 - 0.5 * open * (1.0 - smoothstep(0.003 + 0.014 * k, 0.009 + 0.018 * k + pa, d)) * min(1.0, 0.02 / pa);
         }
         // Oil where cars park, and sand and grit washed to the curb
         float curb = min(across, 1.0 - across) * 8.0;
@@ -210,9 +210,9 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
     float paint = smoothstep(0.10, 0.22, light);
     // Fresh asphalt hides the photo's cracks; older asphalt shows them
     vec3 base = mix(soft, sharp, (1.0 - paint) * smoothstep(0.36, 0.9, rgWear) * 0.85);
-    float tiny = 1.0 - smoothstep(0.009, 0.028, rvFoot);
-    float speck = mix(0.5, rgHash(floor(rvW * 48.0)), tiny);
-    float grain = 0.72 + 0.16 * rvGrainHi + 0.12 * rvGrainMid + 0.28 * speck;
+    float tiny = wearGrain(rvW, 0.021);
+    float pebble = rgHash(floor(rvW * 48.0)), speck = mix(0.5, pebble, tiny);
+    float grain = 0.66 + 0.16 * rvGrainHi + 0.12 * rvGrainMid + 0.36 * speck + 0.5 * tiny * step(0.95, pebble); // a few stones shine
     float tone = mix(0.60, 1.36, rgWear) * (0.82 + 0.36 * fract(rgSeed * 7.3)) * (0.88 + 0.24 * rvMacroWear);
     float track = 1.0 - smoothstep(0.05, 0.13, abs(abs(across - 0.5) - 0.21));
     base *= tone * grain;
@@ -220,7 +220,7 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
       // Gravel and dirt lanes, packed down where cars drive
       float stones = rgHash(floor(rvW * 26.0));
       float dirt = rvRoadNoise(rvW * 0.55 + rgSeed * 40.0);
-      base = mix(vec3(0.118, 0.100, 0.078), vec3(0.205, 0.188, 0.160), dirt) * (0.66 + 0.46 * mix(0.5, stones, 1.0 - smoothstep(0.013, 0.038, rvFoot)) + 0.24 * rvGrainMid);
+      base = mix(vec3(0.118, 0.100, 0.078), vec3(0.205, 0.188, 0.160), dirt) * (0.66 + 0.46 * mix(0.5, stones, wearGrain(rvW, 0.038)) + 0.24 * rvGrainMid);
       base *= mix(0.92, 1.16, track);
       // Grass down the middle and along the edges, where tires don't reach
       float side = abs(across - 0.5) * 2.0;
@@ -232,7 +232,7 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
       base *= mix(1.0, 0.90, track * (1.0 - rgKind));
       if (rgKind > 0.25) {
         // Chip seal: pale stones rolled into tar, worn smooth and dark in the wheel tracks
-        float chips = mix(0.5, rgHash(floor(rvW * 34.0)), 1.0 - smoothstep(0.010, 0.030, rvFoot));
+        float chips = mix(0.5, rgHash(floor(rvW * 34.0)), wearGrain(rvW, 0.029));
         base = mix(base, soft * vec3(1.62, 1.54, 1.42) * (0.70 + 0.52 * chips), 0.72) * mix(1.0, 0.80, track);
       }
       if (vMapUv.y > 0.0) { // the round pieces that join streets sit below zero and stay plain
@@ -244,8 +244,8 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
       if (r1.x < 0.06 + 0.42 * rgWear) {
         vec2 q = abs(vec2(inCell - (r1.y - 0.5) * 4.0, (across - 0.16 - r2.x * 0.68) * 8.0)) - vec2(0.7 + r2.y * 2.1, 0.45 + r1.y * 0.9);
         float d = max(q.x, q.y);
-        base = mix(base, soft * grain * (r2.y < 0.65 ? 0.58 + 0.2 * r2.y : 1.28), 1.0 - smoothstep(-px, px, d));
-        base *= 1.0 - 0.45 * (1.0 - smoothstep(0.02, 0.05 + px, abs(d)));
+        base = mix(base, base * (r2.y < 0.65 ? 0.60 + 0.25 * r2.y : 1.22), 1.0 - smoothstep(-px, px, d));
+        base *= 1.0 - 0.26 * (1.0 - smoothstep(0.02, 0.05 + px, abs(d)));
       }
       // Long narrow trenches where gas and water lines were dug up
       float block = floor(along / 57.0 + rgSeed * 11.0);
@@ -253,8 +253,8 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
       if (r3.x < 0.55 * smoothstep(0.15, 0.45, rgWear)) {
         float d = abs(across - 0.2 - 0.6 * r3.y) * 8.0 - 0.38;
         float pw = fwidth(across) * 8.0 + 0.004;
-        base = mix(base, soft * grain * (fract(r3.y * 7.0) < 0.6 ? 0.66 : 1.2), 1.0 - smoothstep(-0.02, 0.02 + pw, d));
-        base *= 1.0 - 0.35 * (1.0 - smoothstep(0.01, 0.04 + pw, abs(d)));
+        base = mix(base, base * (fract(r3.y * 7.0) < 0.6 ? 0.70 : 1.18), 1.0 - smoothstep(-0.02, 0.02 + pw, d));
+        base *= 1.0 - 0.20 * (1.0 - smoothstep(0.01, 0.04 + pw, abs(d)));
       }
       // Tar poured along cracks on middle-aged streets: across the road, and along the seams between lanes
       float tar = 0.0;
@@ -313,7 +313,7 @@ export const walkLook = (worn: boolean): string => /* glsl */ `
     float age = vColor.r, seed = floor(vColor.b * 512.0 + 0.5) / 512.0;
     float near = 1.0 - smoothstep(12.0, 45.0, length(vViewPosition));
     vec2 w = vRevereWalkPos.xz;
-    float tiny = 1.0 - smoothstep(0.008, 0.024, max(fwidth(w.x), fwidth(w.y)));
+    float tiny = wearGrain(w, 0.025);
     float slab = floor(vMapUv.y * 4.0) + floor(vMapUv.x) * 17.0;
     vec2 r = rgHash2(vec2(slab, seed * 997.0));
     float stone = step(fract(vMapUv.x), 0.109);

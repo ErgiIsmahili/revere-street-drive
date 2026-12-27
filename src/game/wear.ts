@@ -49,6 +49,11 @@ export const WEAR_NOISE = /* glsl */ `
     q += dot(q, q.yzx + 33.33);
     return fract((q.xx + q.yz) * q.zy);
   }
+  /** How much is left of the contrast of grains of a size where one pixel covers this much, as when a photo is taken from there. */
+  float wearGrain(vec2 at, float size) {
+    float foot = max(fwidth(at.x), fwidth(at.y)) / size;
+    return inversesqrt(1.0 + 1.6 * foot * foot);
+  }
   float wearNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
