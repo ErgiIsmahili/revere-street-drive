@@ -582,8 +582,8 @@ async function bootstrap(): Promise<void> {
     fillLight.color.setHex(p.fillColor);
     fillLight.intensity = p.fillIntensity * (isRain ? byDay(0.6, 1.4) : 1.0);
     renderer.toneMappingExposure = p.exposure * (isRain ? byDay(0.94, 1.15) : isMist ? byDay(1, 0.9) : 1.0);
-    // Dry clouds are thinner than those that bring rain, and snow lights up everything from below
-    if (kind === 'cloudy' || kind === 'snow') renderer.toneMappingExposure *= byDay(1, 1.08);
+    // Dry clouds are thinner than those that bring rain
+    if (kind === 'cloudy') renderer.toneMappingExposure *= byDay(1, 1.06);
     // A sunny day has no dark corners
     corners.style.opacity = String(kind === 'rain' ? 1 : 1 - 0.65 * daylight());
     syncPostMood();
