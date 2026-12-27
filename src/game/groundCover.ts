@@ -98,9 +98,13 @@ export function grows<T extends THREE.Material>(material: T, share = 1): T {
   return material;
 }
 
-/** How much snow stays on this: 0 for none, or the name of a number that the material's own shader works out. */
+/** Materials that snow never lies on. Not told to the shader, since it would be the same one as before and still be made once more. */
+const bare = new WeakSet<THREE.Material>();
+
+/** How much snow stays on this: 0 for none, or the name of a number that the material's own shader works out. Each number is one more shader. */
 export function snowHold<T extends THREE.Material>(material: T, share: number | string): T {
-  material.defines = { ...material.defines, ...(share === 0 ? { NO_SNOW: '' } : { SNOW: typeof share === 'number' ? share.toFixed(2) : share }) };
+  if (share === 0) bare.add(material);
+  else material.defines = { ...material.defines, SNOW: typeof share === 'number' ? share.toFixed(2) : share };
   return material;
 }
 
@@ -110,7 +114,7 @@ export function letSnowLie(root: THREE.Object3D): void {
     const own = (object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
     for (const material of Array.isArray(own) ? own : own ? [own] : []) {
       const lit = (material as THREE.MeshStandardMaterial).isMeshStandardMaterial || (material as THREE.MeshLambertMaterial).isMeshLambertMaterial || (material as THREE.MeshPhongMaterial).isMeshPhongMaterial;
-      if (lit && material.defines?.SNOW === undefined && material.defines?.NO_SNOW === undefined) snowHold(material, 1);
+      if (lit && material.defines?.SNOW === undefined && !bare.has(material)) snowHold(material, 1);
     }
   });
 }

@@ -2159,7 +2159,34 @@ interface SpecEntry extends HouseSpec {
   at: [number, number];
 }
 
-const photoSpecs = (specsFile as unknown as { houses: SpecEntry[] }).houses;
+/**
+ * Finds what stands within `reach` meters of a place, for lists that every building in the city is held against, several times each.
+ * Of two that are that close it is the nearer one.
+ */
+export function byPlace<T extends { at?: [number, number] }>(list: readonly T[], reach: number): (x: number, z: number) => T | undefined {
+  const SIZE = 16;
+  const cells = new Map<number, T[]>();
+  const cell = (x: number, z: number): number => (Math.floor(x / SIZE) + 2048) * 4096 + Math.floor(z / SIZE) + 2048;
+  for (const one of list) {
+    // Into every square it can be found from
+    for (const id of new Set([-reach, reach].flatMap((dx) => [-reach, reach].map((dz) => cell(one.at![0] + dx, one.at![1] + dz))))) {
+      const there = cells.get(id);
+      if (there) there.push(one);
+      else cells.set(id, [one]);
+    }
+  }
+  return (x, z) => {
+    let best: T | undefined;
+    let nearest = reach * reach;
+    for (const one of cells.get(cell(x, z)) ?? []) {
+      const d = (one.at![0] - x) ** 2 + (one.at![1] - z) ** 2;
+      if (d < nearest) [nearest, best] = [d, one];
+    }
+    return best;
+  };
+}
+
+const photoSpecAt = byPlace((specsFile as unknown as { houses: SpecEntry[] }).houses, 2.5);
 
 /** True for ordinary homes, which this module draws. Named, branded and landmark buildings keep their own models. */
 export function isHouse(b: BuildingData): boolean {
@@ -2180,13 +2207,7 @@ export function isHouse(b: BuildingData): boolean {
 
 function specFor(b: BuildingData): SpecEntry | undefined {
   const [x, z] = (b.was ?? b).ob!;
-  let best: SpecEntry | undefined;
-  let d0 = 2.5 * 2.5;
-  for (const s of photoSpecs) {
-    const d = (s.at[0] - x) ** 2 + (s.at[1] - z) ** 2;
-    if (d < d0) [d0, best] = [d, s];
-  }
-  return best;
+  return photoSpecAt(x, z);
 }
 
 const pavedCells = new Map<string, number[][]>();

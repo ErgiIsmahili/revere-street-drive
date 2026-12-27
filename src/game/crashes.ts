@@ -142,5 +142,9 @@ export function mountCrashes({ scene, camera, car, audio, world }: GameContext):
     }
   };
 
-  return { drove, update: (dt) => sparks.update(dt) };
+  const update = (dt: number): void => {
+    sparks.update(dt);
+    car.damage.update();
+  };
+  return { drove, update };
 }

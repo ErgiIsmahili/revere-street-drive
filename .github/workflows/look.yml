@@ -6,6 +6,8 @@ name: Quick look
 #   verify: courts houses       runs these checks too, before the pictures
 #   renew: golden film          takes the reference pictures (tests/golden) and the last pictures of the loading film again.
 #                               They come out of the log with scripts/read-pictures.py as well
+# With [speed] besides, it also measures how fast this is next to what is online (scripts/compare-speed.py), which takes about
+# half an hour. "speed: medium phone" on a line of its own does only those of the measurements below.
 on:
   push:
 
@@ -58,3 +60,51 @@ jobs:
             2/3*golden*) python3 scripts/golden-check.py --update && python3 scripts/print-files.py tests/golden/*.png ;;
             3/3*film*) python3 scripts/street-pictures.py && python3 scripts/print-files.py public/loading/*-street*.webp ;;
           esac
+
+  speed:
+    name: Speed (${{ matrix.name }})
+    if: contains(github.event.head_commit.message, '[look]') && contains(github.event.head_commit.message, '[speed]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: low, how: '--quality low --query season=winter' }
+          - { name: medium, how: '--quality medium --query season=winter' }
+          - { name: summer, how: '--quality medium' }
+          - { name: high, how: '--quality high --query season=winter' }
+          - { name: phone, how: '--device phone --quality low --query season=winter' }
+          - { name: tablet, how: '--device phone --quality medium' }
+          - { name: profile, how: '--profile --quality medium --query season=winter' }
+          - { name: profile-phone, how: '--profile --device phone --quality low --query season=winter' }
+    env:
+      MESSAGE: ${{ github.event.head_commit.message }}
+      NAME: ${{ matrix.name }}
+      HOW: ${{ matrix.how }}
+    steps:
+      - name: Whether this one was asked for
+        id: asked
+        run: |
+          only=$(printf '%s\n' "$MESSAGE" | sed -n 's/^speed: *//p' | head -1)
+          case " ${only:-$NAME} " in *" $NAME "*) echo "yes=1" >> "$GITHUB_OUTPUT" ;; esac
+      - uses: actions/checkout@v4
+        if: steps.asked.outputs.yes
+      - uses: actions/setup-node@v4
+        if: steps.asked.outputs.yes
+        with:
+          node-version: 22
+      - name: Build this and what is online
+        if: steps.asked.outputs.yes
+        run: |
+          npm install --no-audit --no-fund
+          pip install --quiet playwright pillow brotli
+          git fetch --quiet --depth 1 origin main
+          git worktree add --quiet /tmp/old FETCH_HEAD
+          ln -s "$PWD/node_modules" /tmp/old/node_modules
+          git -C /tmp/old log --oneline -1
+          plain=; case "$HOW" in *--profile*) plain='--minify false' ;; esac
+          for at in "$PWD" /tmp/old; do (cd "$at" && npm run build:places && npx vite build --logLevel error $plain); done
+      - name: Measure
+        if: steps.asked.outputs.yes
+        run: python3 scripts/compare-speed.py /tmp/old/dist dist $HOW

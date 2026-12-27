@@ -100,6 +100,12 @@ export function showOnlyShadow(mesh: THREE.InstancedMesh, all = (): number => me
   mesh.count = 0;
 }
 
+/**
+ * For the shadows of instances without holes in them. three.js has one material for all shadows, and works out its shader anew each time
+ * an instanced shape follows on a single one, which in a street is a hundred times per frame.
+ */
+const manyShadows = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+
 const _tmpBox = new THREE.Box3();
 const _tmpCenter = new THREE.Vector3();
 const _tmpSize = new THREE.Vector3();
@@ -184,6 +190,7 @@ export class SpatialChunkManager {
     mesh.castShadow = square.castShadow;
     mesh.receiveShadow = square.receiveShadow;
     if (square.depthMaterial) mesh.customDepthMaterial = square.depthMaterial;
+    else if (square.castShadow && !Array.isArray(square.material) && square.material.alphaTest === 0) mesh.customDepthMaterial = manyShadows;
     mesh.computeBoundingSphere();
     if (square.shadowOnly) showOnlyShadow(mesh);
     square.parent.add(mesh);
