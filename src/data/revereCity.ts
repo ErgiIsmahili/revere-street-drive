@@ -247,7 +247,7 @@ export const isOceanCoordinate = isWater;
  */
 export function getEffectiveRoadWidth(road: RoadData): number {
   if (Number.isFinite(road.w) && road.w > 0) {
-    return Math.max(5.0, Math.min(16.5, road.w));
+    return Math.max(5.0, Math.min(20, road.w));
   }
   if (road.t === 0) return road.ow ? 8.6 : 13.5;
   if (road.t === 1) return road.ow ? 8.2 : 10.6;

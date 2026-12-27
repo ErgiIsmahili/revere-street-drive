@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { BROADWAY_HALF, broadwayCrossings, busLane, keepClear } from '../data/broadway';
 import type { Pt, Spot } from '../data/measuredLine';
-import { asphaltAt, streetBoxes, streetCrossings } from '../data/measuredStreets';
+import { asphaltAt, streetBoxes, streetCrossings, streetLines } from '../data/measuredStreets';
 
 /** Lays one flat piece by its four corners, in order around it. */
 export type Lay = (corners: Pt[], uv?: Pt[]) => void;
@@ -31,10 +31,23 @@ export function twoLines(lay: Lay, a: Pt, b: Pt, u: Pt): void {
   for (const along of [-1.35, 1.35]) stripe(lay, [a[0] + u[0] * along, a[1] + u[1] * along], [b[0] + u[0] * along, b[1] + u[1] * along], 0.26);
 }
 
-/** Crosswalks and boxes to keep clear on Revere Street, Beach Street and Shirley Avenue. `layAt` lays at a height. */
+/** Crosswalks, boxes to keep clear and lines of turn lanes on the streets of measuredStreets.ts. `layAt` lays at a height. */
 export function paintStreets(layAt: (height: (x: number, z: number) => number) => Lay, ground: (x: number, z: number) => number): void {
   for (const c of streetCrossings()) (c.plain ? twoLines : ladder)(layAt(asphaltAt(c, ground)), c.north, c.south, c.u);
   for (const box of streetBoxes()) keepClearBox(layAt(ground), box);
+  for (const { wide, dashed, line } of streetLines()) {
+    if (!dashed) for (let i = 0; i + 1 < line.length; i++) stripe(layAt(ground), line[i], line[i + 1], wide);
+    else {
+      // Three meters of line, then nine without
+      let gone = 0;
+      let next = 0;
+      for (let i = 0; i + 1 < line.length; i++) {
+        const long = Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]);
+        for (; next + 3 <= gone + long; next += 12) if (next >= gone) stripe(layAt(ground), mix(line[i], line[i + 1], (next - gone) / long), mix(line[i], line[i + 1], (next + 3 - gone) / long), wide);
+        gone += long;
+      }
+    }
+  }
 }
 
 function keepClearBox(lay: Lay, corners: Pt[]): void {
