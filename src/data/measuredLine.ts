@@ -53,3 +53,22 @@ export class MeasuredLine {
     return Math.abs(off) < 30 && Math.abs((x - m.x) * m.u[0] + (z - m.z) * m.u[1]) < 1.5 ? { z: at, off } : null;
   }
 }
+
+/** A spot on a road so many meters from one of its points, toward `leg`, and the way it runs there. Null if it ends before. */
+export function pointAlong(p: [number, number][], from: { x: number; z: number }, leg: { dirX: number; dirZ: number }, meters: number, more: number): [number, number, number, number] | null {
+  for (let i = 0; i < p.length; i++) {
+    if (Math.hypot(p[i][0] - from.x, p[i][1] - from.z) > 2) continue;
+    for (const step of [1, -1]) {
+      let left = meters;
+      for (let k = i; p[k + step]; k += step) {
+        const [ex, ez] = [p[k + step][0] - p[k][0], p[k + step][1] - p[k][1]];
+        const l = Math.hypot(ex, ez);
+        if (k === i && ex * leg.dirX + ez * leg.dirZ < 0.99 * l) break;
+        if (left + (p[k + 2 * step] ? 0 : more) < l) return [p[k][0] + (ex / l) * left, p[k][1] + (ez / l) * left, ex / l, ez / l];
+        left -= l;
+        if (left < 0) return null;
+      }
+    }
+  }
+  return null;
+}

@@ -46,7 +46,7 @@ const put = (kind, x0, x1, z0, z1, v) => {
 };
 const at = (kind, x, z) => cells.get(`${kind}${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? [];
 roads.forEach((r) => {
-  const half = Math.max(5, Math.min(16.5, r.w)) / 2;
+  const half = Math.max(5, Math.min(20, r.w)) / 2;
   for (let i = 1; i < r.p.length; i++) {
     const [a, b] = [r.p[i - 1], r.p[i]];
     put('road', Math.min(a[0], b[0]) - 16, Math.max(a[0], b[0]) + 16, Math.min(a[1], b[1]) - 16, Math.max(a[1], b[1]) + 16, [a[0], a[1], b[0], b[1], half]);

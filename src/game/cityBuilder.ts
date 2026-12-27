@@ -72,7 +72,8 @@ import {
 import { isFieldOutline } from '../data/ballFields';
 import { BUMP, PROMENADE_ENDS, boulevardCrossings, closedToParking, hatching, onMiddle, promenadeEdge, promenadeHasEnd, promenadeWalls, walkWidthAt } from '../data/beachBoulevard';
 import { noParkingOnBroadway, overAsphalt } from '../data/broadway';
-import { barsAtCorner, noParkingOnStreet } from '../data/measuredStreets';
+import { pointAlong } from '../data/measuredLine';
+import { barsAtCorner, noParkingOnStreet, noSideCrosswalk } from '../data/measuredStreets';
 import { CIRCLE_CARS, CIRCLE_LAMPS, CIRCLE_TREES, onCircleAsphalt, onEliotCircle, pastBeachWall } from '../data/eliotCircle';
 import { isOldSiteFence, onSchoolSite } from '../data/highSchool';
 import { busWords, ladder, paintBroadway, paintStreets, twoLines, type Lay } from './streetPaint';
@@ -1955,25 +1956,6 @@ export function appendBuildingArchitecture(
   }
 }
 
-/** A spot on a road so many meters from one of its points, toward `leg`, and the way it runs there. Null if it ends before. */
-function pointAlong(p: [number, number][], from: { x: number; z: number }, leg: { dirX: number; dirZ: number }, meters: number, more: number): [number, number, number, number] | null {
-  for (let i = 0; i < p.length; i++) {
-    if (Math.hypot(p[i][0] - from.x, p[i][1] - from.z) > 2) continue;
-    for (const step of [1, -1]) {
-      let left = meters;
-      for (let k = i; p[k + step]; k += step) {
-        const [ex, ez] = [p[k + step][0] - p[k][0], p[k + step][1] - p[k][1]];
-        const l = Math.hypot(ex, ez);
-        if (k === i && ex * leg.dirX + ez * leg.dirZ < 0.99 * l) break;
-        if (left + (p[k + 2 * step] ? 0 : more) < l) return [p[k][0] + (ex / l) * left, p[k][1] + (ez / l) * left, ex / l, ez / l];
-        left -= l;
-        if (left < 0) return null;
-      }
-    }
-  }
-  return null;
-}
-
 function appendFlatDisc(
   buf: GeomBuffers,
   cx: number,
@@ -2359,8 +2341,8 @@ async function buildRoadsAndSidewalks(
     let roadStyle: RoadMarkingStyle = 'local';
     if (isBeachBoulevard(road)) roadStyle = laneSpec.oneWay ? 'beach1' : 'beach2';
     else if (isMeasuredBroadway(road) && laneSpec.lanes === 2) roadStyle = 'broadway';
-    // Shirley Avenue has no lines at all
-    else if (road.pk && laneSpec.hasCurbParking) roadStyle = laneSpec.oneWay ? 'local' : road.n === 'Revere Street' ? 'park1s' : 'park1';
+    // One-way streets with cars along both sides have no lines at all, two-way ones only those in the middle
+    else if (road.pk && laneSpec.hasCurbParking) roadStyle = laneSpec.oneWay ? 'local' : road.pk[0] > 0 && road.pk[1] > 0 ? 'broadway' : road.n === 'Revere Street' ? 'park1s' : 'park1';
     else if (road.t <= 1 || laneSpec.lanes >= 3) {
       if (laneSpec.oneWay) {
         roadStyle =
@@ -2890,6 +2872,7 @@ async function buildRoadsAndSidewalks(
       }
       // Verify crosswalk center sits strictly clear of any other crossing road's asphalt
       if (roadGrid.minOtherRoadClearance(cx, cz, leg.roadIdx) < 0.35) continue;
+      if (measured && noSideCrosswalk(cx, cz)) continue;
 
       const rx = -dirZ;
       const rz = dirX;
@@ -3797,7 +3780,7 @@ function buildParkedCars(
     }
   };
 
-  const MAX_STREET_CARS = 1400;
+  const MAX_STREET_CARS = 1840;
   // Pass 1: Iconic Revere parking corridors FIRST (Revere Beach Blvd oceanfront, Broadway, Shirley Ave, Beach St, Ocean Ave, Revere St)
   // Pass 2: Distributed residential streets city-wide via coprime stride so every neighborhood gets curbside parking!
   const roadOrder: number[] = [];
@@ -3811,7 +3794,8 @@ function buildParkedCars(
       nl === 'beach street' ||
       nl.includes('ocean ave') ||
       nl === 'revere street' ||
-      nl === 'winthrop avenue'
+      nl === 'winthrop avenue' ||
+      besideLanes(REVERE_CITY.roads[rIdx]).some((wide) => wide > 0)
     ) {
       roadOrder.push(rIdx);
       addedRoad[rIdx] = 1;
@@ -3828,13 +3812,15 @@ function buildParkedCars(
     }
   }
 
+  /** How much of the parking lanes is taken on the aerial photo; Beach Street is emptier in the west. */
+  const FULLNESS: Record<string, number> = { 'Revere Street': 0.42, 'Shirley Avenue': 0.8, 'Ocean Avenue': 0.7, 'Winthrop Avenue': 0.55, 'North Shore Road': 0.5 };
   /** Along the sides where the aerial photo shows parked cars, about as full as it does. */
   const parkMeasured = (road: RoadData, rIdx: number): void => {
     const { effW, oneWay } = getRoadLaneSpec(road);
     // Numbers of their own, so that the rest of the city keeps its cars
     let seed = rIdx * 7919 + 101;
     const rand = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const full = road.n === 'Revere Street' ? 0.42 : road.n === 'Shirley Avenue' ? 0.8 : road.p[0][0] < -500 ? 0.45 : 0.75;
+    const full = FULLNESS[road.n] ?? (road.p[0][0] < -500 ? 0.45 : 0.75);
     const bay = 6.6;
     besideLanes(road).forEach((wide, k) => {
       if (wide <= 0) return;
@@ -3855,7 +3841,7 @@ function buildParkedCars(
           const free = open(x, z);
           const taken = rand() < full;
           // The bays are marked on Shirley Avenue only
-          if (oneWay && (free || before)) {
+          if (road.n === 'Shirley Avenue' && (free || before)) {
             pushParkingTick(...at(-bay / 2, curb), ...at(-bay / 2, line));
             pushParkingTick(...at(-bay / 2 - 0.5, line), ...at(-bay / 2 + 0.5, line));
           }

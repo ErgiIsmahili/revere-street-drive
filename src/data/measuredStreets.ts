@@ -1,13 +1,14 @@
 /**
- * Revere Street, Beach Street and Shirley Avenue as measured on the state's 2025 aerial photo (MassGIS, 15 cm, free to
- * use): crosswalks, and where along the curb nobody parks. How wide each piece of these streets is and what is left for
- * parking on either side are the `w` and `pk` of the roads in revere-city.json. No three.js, so that the checks can load it.
+ * Revere Street, Beach Street, Shirley Avenue, Ocean Avenue, Winthrop Avenue and North Shore Road as measured on the
+ * state's 2025 aerial photo (MassGIS, 15 cm, free to use): crosswalks, and where along the curb nobody parks. How wide
+ * each piece of these streets is and what is left for parking on either side are the `w` and `pk` of the roads in
+ * revere-city.json. No three.js, so that the checks can load it.
  */
 import type { Pt } from './measuredLine';
 import measured from './measuredStreets.json';
 
 export interface StreetCrossing {
-  /** Its middle at the curb on the north and on the south side. */
+  /** Its middle at one curb and at the other. On Revere Street, Beach Street and Shirley Avenue the first is the north side. */
   north: Pt;
   south: Pt;
   /** The way the street runs there. */
@@ -21,6 +22,10 @@ export const streetCrossings = (): StreetCrossing[] =>
 
 /** Corners of the boxes to keep clear, in order around each. */
 export const streetBoxes = (): Pt[][] => measured.boxes.map(([ax, az, bx, bz, cx, cz, dx, dz]) => [[ax, az], [bx, bz], [cx, cz], [dx, dz]]);
+
+/** Other white lines on the street: the edges of turn lanes, dashes between two lanes, and stripes over asphalt that is not driven on. */
+export const streetLines = (): { wide: number; dashed: boolean; line: Pt[] }[] =>
+  (measured.lines as number[][]).map(([wide, dashed, ...p]) => ({ wide, dashed: dashed === 1, line: p.flatMap((x, i): Pt[] => (i % 2 === 0 ? [[x, p[i + 1]]] : [])) }));
 
 /** How far a point is from a straight piece. */
 function away(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
@@ -40,6 +45,9 @@ export function noParkingOnStreet(x: number, z: number): boolean {
 
 /** Whether the crosswalks over the side streets at a corner of one of these streets have bars. Most are just two lines. */
 export const barsAtCorner = (street: string, x: number, z: number): boolean => street === 'Shirley Avenue' || measured.bars.some(([bx, bz]) => Math.hypot(bx - x, bz - z) < 16);
+
+/** Whether the photo shows no crosswalk over a side street here. The spot is the middle of the crosswalk. */
+export const noSideCrosswalk = (x: number, z: number): boolean => measured.bare.some(([bx, bz]) => Math.hypot(bx - x, bz - z) < 9);
 
 /**
  * Height of the asphalt along a crosswalk, by the height of the ground: it is laid straight across from curb to curb,

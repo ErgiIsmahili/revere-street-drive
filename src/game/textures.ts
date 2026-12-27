@@ -2098,7 +2098,8 @@ export function createRoadMarkingTexture(style: RoadMarkingStyle): {
         drawWeatheredStripe(S / 2 + 4, 5.2, YELLOW_LINE);
       }
     } else if (style === 'broadway') {
-      // Broadway: only the middle is marked along its whole length; streetPaint.ts adds the bus lane
+      // Broadway, and other streets with cars along both sides: only the middle is marked along the whole length;
+      // streetPaint.ts adds the bus lane and the lines of turn lanes
       drawWeatheredStripe(S / 2 - 8.6, 4.8, YELLOW_LINE);
       drawWeatheredStripe(S / 2 + 3.8, 4.8, YELLOW_LINE);
     } else if (style === 'park1' || style === 'park1s') {
