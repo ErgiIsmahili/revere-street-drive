@@ -83,7 +83,7 @@ import { mountTutorial } from './game/tutorial';
 import { mountRoom } from './net/room';
 import { roomServer } from './net/server';
 import type { RoomSky } from './net/sky';
-import { ATMOSPHERES, type AtmospherePreset, madeSky, mistSky, rainSky, skyAt } from './game/atmosphere';
+import { ATMOSPHERES, type AtmospherePreset, madeSky, mistSky, mixLooks, rainSky, skyAt } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
 import { mountTimeControl } from './game/timeControl';
 import { icon } from './game/dom';
@@ -228,6 +228,9 @@ async function bootstrap(): Promise<void> {
   /** 0 from sunset to sunrise, 1 once the sun is well up. */
   const daylight = () => (sky.time === sky.from && sky.mix === 0 ? Number(sky.time === 'day') : sky.to === 'day' ? sky.mix : 0);
 
+  /** The same under rain clouds, which hide the colors of a sunset but not all of its light. */
+  const rainLight = () => Math.max(daylight(), 0.75 * (1 - sky.look.lamps));
+
   let postEnabled = initPreset.bloom || initPreset.ssao || initPreset.smaa;
   const _sunDirScratch = new THREE.Vector3(0.5, 0.5, 0.3).normalize();
 
@@ -310,7 +313,7 @@ async function bootstrap(): Promise<void> {
   const wantReflections = () => bloomEnabled || QUALITY_PRESETS[currentQuality].envMap;
 
   const paintReflections = (p: AtmospherePreset, rainAmt: number) => {
-    const seen = rainAmt === 0 || p.nightFactor > 0.5 ? p : { ...p, ...(rainAmt > 0.5 ? rainSky(daylight()) : mistSky(p, daylight())) };
+    const seen = rainAmt === 0 || p.nightFactor > 0.5 ? p : { ...p, ...(rainAmt > 0.5 ? rainSky(rainLight()) : mistSky(p, daylight())) };
     envSky.uniforms.topColor.value.setHex(seen.skyTop);
     envSky.uniforms.midColor.value.setHex(seen.skyMid);
     envSky.uniforms.horizonColor.value.setHex(rainAmt > 0.5 && p.nightFactor > 0.5 ? 0x0b1220 : seen.skyHorizon);
@@ -486,9 +489,9 @@ async function bootstrap(): Promise<void> {
     const { kind, amount } = currentWeather;
     const color =
       kind === 'snow' && timeOfDay !== 'night'
-        ? snowAir(daylight())
+        ? snowAir(rainLight())
         : isGray(kind) && timeOfDay !== 'night'
-        ? rainSky(daylight()).fogColor
+        ? rainSky(rainLight()).fogColor
         : kind === 'mist' && timeOfDay === 'day'
         ? 0xb5cbe0
         : sky.look.fogColor;
@@ -519,7 +522,7 @@ async function bootstrap(): Promise<void> {
     const isMist = kind === 'mist';
     const rainAmt = cloudsIn(kind);
 
-    const seen = t === 'night' || !(isRain || isMist) ? p : { ...p, ...(isRain ? rainSky(daylight()) : mistSky(p, daylight())) };
+    const seen = t === 'night' || !(isRain || isMist) ? p : isRain ? { ...mixLooks(p, ATMOSPHERES.day, rainLight()), ...rainSky(rainLight()) } : { ...p, ...mistSky(p, daylight()) };
     skyDome.uniforms.topColor.value.setHex(seen.skyTop);
     skyDome.uniforms.midColor.value.setHex(seen.skyMid);
     skyDome.uniforms.horizonColor.value.setHex(isRain && t === 'night' ? 0x0a1322 : seen.skyHorizon);
@@ -570,17 +573,17 @@ async function bootstrap(): Promise<void> {
 
     layFog();
 
-    // By day, clouds spread the light of the sun over the whole sky. At dusk they mostly take it away
-    const byDay = (dusk: number, day: number) => dusk + (day - dusk) * daylight();
-    scene.environmentIntensity = p.envIntensity * (isRain ? byDay(0.72, 1) : isMist ? 0.95 : 1.0);
+    // By day, clouds spread the light of the sun over the whole sky. Near the night they mostly take it away
+    const byDay = (dark: number, day: number) => dark + (day - dark) * (isRain ? rainLight() : daylight());
+    scene.environmentIntensity = seen.envIntensity * (isRain ? byDay(0.72, 1) : isMist ? 0.95 : 1.0);
     sunLight.color.setHex(p.sunColor);
     sunLight.intensity = p.sunIntensity * (isRain ? byDay(0.34, 0.07) : isMist ? byDay(0.68, 0.42) : 1.0);
     hemiLight.color.setHex(seen.hemiSky);
     hemiLight.groundColor.setHex(seen.hemiGround);
-    hemiLight.intensity = p.hemiIntensity * (isRain ? byDay(1.05, 1.5) : 1.0);
-    fillLight.color.setHex(p.fillColor);
-    fillLight.intensity = p.fillIntensity * (isRain ? byDay(0.6, 1.4) : 1.0);
-    renderer.toneMappingExposure = p.exposure * (isRain ? byDay(0.94, 1.15) : isMist ? byDay(1, 0.9) : 1.0);
+    hemiLight.intensity = seen.hemiIntensity * (isRain ? byDay(1.05, 1.5) : 1.0);
+    fillLight.color.setHex(seen.fillColor);
+    fillLight.intensity = seen.fillIntensity * (isRain ? byDay(0.6, 1.4) : 1.0);
+    renderer.toneMappingExposure = seen.exposure * (isRain ? byDay(0.94, 1.15) : isMist ? byDay(1, 0.9) : 1.0);
     // Dry clouds are thinner than those that bring rain
     if (kind === 'cloudy') renderer.toneMappingExposure *= byDay(1, 1.06);
     // A sunny day has no dark corners

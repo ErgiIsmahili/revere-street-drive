@@ -129,7 +129,7 @@ function mixColor(a: number, b: number, t: number): number {
 const COLORS = ['skyTop', 'skyMid', 'skyHorizon', 'cloudColor', 'fogColor', 'sunColor', 'hemiSky', 'hemiGround', 'fillColor'] as const;
 const AMOUNTS = ['fogDensity', 'sunIntensity', 'hemiIntensity', 'envIntensity', 'fillIntensity', 'headlightOpacity', 'lamps', 'nightFactor', 'exposure'] as const;
 
-function mixLooks(a: Look, b: Look, t: number): Look {
+export function mixLooks(a: Look, b: Look, t: number): Look {
   const out = { ...(t < 0.5 ? a : b) };
   for (const k of COLORS) out[k] = mixColor(a[k], b[k], t);
   for (const k of AMOUNTS) out[k] = a[k] + (b[k] - a[k]) * t;
@@ -174,9 +174,9 @@ const BY_HEIGHT: [number, Look][] = [
   [16, day],
 ];
 
-/** A sky full of rain clouds, from dusk (0) to the middle of the day (1). */
+/** A sky full of rain clouds, from the edge of the night (0) to the middle of the day (1). */
 export function rainSky(daylight: number): Pick<Look, 'skyTop' | 'skyMid' | 'skyHorizon' | 'cloudColor' | 'fogColor' | 'hemiSky' | 'hemiGround'> {
-  const by = (dusk: number, day: number): number => mixColor(dusk, day, daylight);
+  const by = (dark: number, day: number): number => mixColor(dark, day, daylight);
   return {
     skyTop: by(0x2c3747, 0x87929c),
     skyMid: by(0x455264, 0xa3adb5),
