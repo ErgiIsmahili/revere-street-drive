@@ -610,7 +610,7 @@ Still a guess or simplified:
 - The photo of the lot at the first corner of Mountain Avenue shows a lawn, but the map has a house there. It stays as a guess, since a newer record without a photo lists a
   two-family on that side.
 - Houses with a second gable across the front, side wings and awnings over windows are drawn with the nearest simple shape. The senior center has no arched
-  windows and its door sits in the middle instead of at the right end.
+  windows and its door sits in the middle instead of at the right end. The insurance office has lost its low side wing.
 - No photo was found for the long shop on North Shore Road at Shawmut Street, for the homes behind the front row, and for a few on Winthrop Avenue. Winthrop
   Avenue between the park and Beachmont and beyond Beachmont Square is not done.
 
