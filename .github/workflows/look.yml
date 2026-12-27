@@ -61,6 +61,7 @@ jobs:
             3/3*film*) python3 scripts/street-pictures.py && python3 scripts/print-files.py public/loading/*-street*.webp ;;
           esac
 
+  # Each measures both on one machine. Together they take most of an hour, so ask only for those that are needed
   speed:
     name: Speed (${{ matrix.name }})
     if: contains(github.event.head_commit.message, '[look]') && contains(github.event.head_commit.message, '[speed]')
@@ -77,6 +78,7 @@ jobs:
           - { name: phone, how: '--device phone --quality low --query season=winter' }
           - { name: tablet, how: '--device phone --quality medium' }
           - { name: profile, how: '--profile --quality medium --query season=winter' }
+          - { name: weigh, how: '--weigh --quality medium --query season=winter' }
           - { name: profile-phone, how: '--profile --device phone --quality low --query season=winter' }
     env:
       MESSAGE: ${{ github.event.head_commit.message }}
