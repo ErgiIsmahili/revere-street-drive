@@ -456,15 +456,13 @@ function drawAtlas(): { color: HTMLCanvasElement; glow: HTMLCanvasElement; rough
     g.fillRect(x + 150, y + 40, 62, 74);
     g.fillStyle = 'rgba(60,50,38,0.10)';
     for (let k = 0; k < 9; k++) g.fillRect(x + 12 + R() * 220, y, 3 + R() * 13, 60 + R() * 150);
-    g.strokeStyle = 'rgba(30,26,22,0.55)';
-    g.lineWidth = 1.6;
-    for (const from of [58, 196]) {
-      let [cx, cy] = [x + from, y];
-      g.beginPath();
-      g.moveTo(cx, cy);
-      while (cy < y + CELL) g.lineTo((cx += (R() - 0.5) * 20), (cy += 10 + R() * 18));
-      g.stroke();
-    }
+    g.strokeStyle = 'rgba(40,35,30,0.30)';
+    g.lineWidth = 1.1;
+    let [cx, cy] = [x + 66, y];
+    g.beginPath();
+    g.moveTo(cx, cy);
+    while (cy < y + CELL * 0.7) g.lineTo((cx += (R() - 0.5) * 14), (cy += 8 + R() * 14));
+    g.stroke();
     damp(x, y, 0.5);
     g.restore();
   }

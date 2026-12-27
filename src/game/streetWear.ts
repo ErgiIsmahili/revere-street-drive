@@ -235,10 +235,10 @@ export function wornPaint(material: THREE.MeshStandardMaterial): THREE.MeshStand
           vec2 w = vPaintAt.xz;
           float near = 1.0 - smoothstep(18.0, 60.0, length(vViewPosition));
           // Some crossings were painted last year, others long ago
-          float old = 0.25 + 0.75 * wearNoise(w * 0.021 + 4.0);
+          float old = 0.45 + 0.55 * wearNoise(w * 0.021 + 4.0);
           float chips = wearNoise(w * 9.0) * 0.45 + wearNoise(w * 31.0) * 0.55;
           float driven = wearNoise(w * 0.55) * 0.6 + wearNoise(w * 1.7) * 0.4;
-          float left = 1.0 - old * smoothstep(0.30, 0.85, driven + 0.55 * (chips - 0.5) * near);
+          float left = 1.0 - old * smoothstep(0.26, 0.78, driven + 0.7 * (chips - 0.5) * near);
           if (left < 0.3) discard;
           diffuseColor.rgb *= 0.90 + 0.10 * mix(0.5, chips, near) - 0.10 * old * driven;
           diffuseColor.rgb = mix(vec3(0.085, 0.086, 0.09), diffuseColor.rgb, 0.3 + 0.7 * left);

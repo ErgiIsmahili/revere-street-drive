@@ -189,12 +189,12 @@ const ROAD_USE = /* glsl */ `
         }
         base = mix(base, vec3(0.150, 0.136, 0.112) * (0.6 + 0.8 * speck), 0.55 * (1.0 - smoothstep(0.05, 0.55, curb + 0.5 * (wearNoise(rvW * 1.7) - 0.5))));
         // Paint goes where tires cross it, in some stretches more than in others
-        chipped = 0.55 * (wearNoise(rvW * 0.5) - 0.42) + 0.38 * (wearNoise(rvW * 13.0) - 0.5) * near + 0.12;
+        chipped = 0.55 * (wearNoise(rvW * 0.5) - 0.42) + 0.42 * (wearNoise(rvW * 13.0) - 0.5) * (1.0 - smoothstep(0.03, 0.08, rvFoot)) + 0.14;
       }
 `;
 
 /**
- * Goes in place of the crack and grain steps. Needs `rvW` (world position), `rvGrainHi`, `rvGrainMid`,
+ * Goes in place of the crack and grain steps. Needs `rvW` (world position), `rvFoot` (how much of it one pixel covers), `rvGrainHi`, `rvGrainMid`,
  * `rvMacroWear` and `rvRoadNoise`, and the street's facts in `vColor`. Phones leave out what `worn` adds.
  */
 export const roadLook = (worn: boolean): string => /* glsl */ `
@@ -210,7 +210,8 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
     float paint = smoothstep(0.10, 0.22, light);
     // Fresh asphalt hides the photo's cracks; older asphalt shows them
     vec3 base = mix(soft, sharp, (1.0 - paint) * smoothstep(0.36, 0.9, rgWear) * 0.85);
-    float speck = mix(0.5, rgHash(floor(rvW * 48.0)), near);
+    float tiny = 1.0 - smoothstep(0.007, 0.021, rvFoot);
+    float speck = mix(0.5, rgHash(floor(rvW * 48.0)), tiny);
     float grain = 0.72 + 0.16 * rvGrainHi + 0.12 * rvGrainMid + 0.28 * speck;
     float tone = mix(0.60, 1.36, rgWear) * (0.82 + 0.36 * fract(rgSeed * 7.3)) * (0.88 + 0.24 * rvMacroWear);
     float track = 1.0 - smoothstep(0.05, 0.13, abs(abs(across - 0.5) - 0.21));
@@ -219,7 +220,7 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
       // Gravel and dirt lanes, packed down where cars drive
       float stones = rgHash(floor(rvW * 26.0));
       float dirt = rvRoadNoise(rvW * 0.55 + rgSeed * 40.0);
-      base = mix(vec3(0.118, 0.100, 0.078), vec3(0.205, 0.188, 0.160), dirt) * (0.66 + 0.46 * mix(0.5, stones, near) + 0.24 * rvGrainMid);
+      base = mix(vec3(0.118, 0.100, 0.078), vec3(0.205, 0.188, 0.160), dirt) * (0.66 + 0.46 * mix(0.5, stones, 1.0 - smoothstep(0.013, 0.038, rvFoot)) + 0.24 * rvGrainMid);
       base *= mix(0.92, 1.16, track);
       // Grass down the middle and along the edges, where tires don't reach
       float side = abs(across - 0.5) * 2.0;
@@ -231,7 +232,7 @@ export const roadLook = (worn: boolean): string => /* glsl */ `
       base *= mix(1.0, 0.90, track * (1.0 - rgKind));
       if (rgKind > 0.25) {
         // Chip seal: pale stones rolled into tar, worn smooth and dark in the wheel tracks
-        float chips = mix(0.5, rgHash(floor(rvW * 34.0)), near);
+        float chips = mix(0.5, rgHash(floor(rvW * 34.0)), 1.0 - smoothstep(0.010, 0.030, rvFoot));
         base = mix(base, soft * vec3(1.62, 1.54, 1.42) * (0.70 + 0.52 * chips), 0.72) * mix(1.0, 0.80, track);
       }
       if (vMapUv.y > 0.0) { // the round pieces that join streets sit below zero and stay plain
@@ -288,8 +289,10 @@ const WALK_USE = /* glsl */ `
       float soft = wearNoise(w * 0.75) * 0.6 + wearNoise(w * 2.6 + 9.0) * 0.4;
       if (stone > 0.5) diffuseColor.rgb *= 1.0 - 0.34 * smoothstep(0.50, 0.75, wearNoise(w * 1.6 + 3.0)) * (0.5 + 0.5 * wearNoise(w * 11.0));
       else {
-        if (vColor.g < 0.5 && fract(r.y * 17.0) < 0.015 + 0.055 * age) diffuseColor.rgb = vec3(0.075, 0.076, 0.079) * (0.75 + 0.5 * mix(0.5, wearHash(floor(w * 45.0)), near));
-        diffuseColor.rgb *= 1.0 - (0.10 + 0.22 * age) * smoothstep(0.46, 0.72, soft);
+        if (vColor.g < 0.5 && fract(r.y * 17.0) < 0.01 + 0.035 * age) diffuseColor.rgb = vec3(0.075, 0.076, 0.079) * (0.75 + 0.5 * mix(0.5, wearHash(floor(w * 45.0)), tiny));
+        diffuseColor.rgb *= 1.0 - (0.14 + 0.26 * age) * smoothstep(0.38, 0.68, soft);
+        // Darker blots of what was spilled
+        diffuseColor.rgb *= 1.0 - 0.30 * smoothstep(0.70, 0.78, wearNoise(w * 1.15 + 61.0) + 0.12 * (wearNoise(w * 7.0) - 0.5));
         diffuseColor.rgb *= 1.0 - 0.20 * smoothstep(0.80, 1.0, in01.x + 0.25 * (soft - 0.5));
         float joint = min(in01.y, 1.0 - in01.y) * 1.5;
         diffuseColor.rgb *= 1.0 - (0.08 + 0.16 * age) * (1.0 - smoothstep(0.0, 0.14, joint + 0.10 * (soft - 0.5)));
@@ -310,12 +313,13 @@ export const walkLook = (worn: boolean): string => /* glsl */ `
     float age = vColor.r, seed = floor(vColor.b * 512.0 + 0.5) / 512.0;
     float near = 1.0 - smoothstep(12.0, 45.0, length(vViewPosition));
     vec2 w = vRevereWalkPos.xz;
+    float tiny = 1.0 - smoothstep(0.008, 0.024, max(fwidth(w.x), fwidth(w.y)));
     float slab = floor(vMapUv.y * 4.0) + floor(vMapUv.x) * 17.0;
     vec2 r = rgHash2(vec2(slab, seed * 997.0));
     float stone = step(fract(vMapUv.x), 0.109);
     float blotch = rgHash(floor(w * 2.0)) * 0.25 + rgHash(floor(w * 0.7)) * 0.4;
     if (vColor.g > 0.5) {
-      float grit = mix(0.5, rgHash(floor(w * 40.0)), near);
+      float grit = mix(0.5, rgHash(floor(w * 40.0)), tiny);
       diffuseColor.rgb = vec3(0.135, 0.137, 0.142) * mix(0.72, 1.5, age) * (0.82 + 0.34 * grit) * (0.94 + 0.16 * blotch);
     } else if (stone < 0.5) {
       float tone = mix(1.10, 0.80, age) * (0.93 + 0.14 * r.x) * (r.y < 0.10 + 0.08 * age ? 1.14 : 1.0) * (r.y > 0.93 ? 0.86 : 1.0);

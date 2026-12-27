@@ -3073,8 +3073,10 @@ async function buildRoadsAndSidewalks(
           '#include <color_fragment>',
           `vec2 rvW = vRevereRoadPos.xz;
           // Crisp multi-scale world-space asphalt mineral aggregate (eliminates wide-road stretch!)
-          float rvGrainHi = rvRoadNoise(rvW * 7.5);
-          float rvGrainMid = rvRoadNoise(rvW * 1.9);
+          // Each kind of grain only as far as the screen can show it: beyond that it turns into a pattern like woven cloth
+          float rvFoot = max(fwidth(rvW.x), fwidth(rvW.y));
+          float rvGrainHi = mix(rvRoadNoise(rvW * 7.5), 0.5, smoothstep(0.04, 0.12, rvFoot));
+          float rvGrainMid = mix(rvRoadNoise(rvW * 1.9), 0.5, smoothstep(0.18, 0.5, rvFoot));
           float rvMacroWear = rvRoadNoise(rvW * 0.14);
           ${roadLook(!isPhoneMode())}
           #ifdef USE_MAP

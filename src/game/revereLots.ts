@@ -346,7 +346,7 @@ const LOT_LOOK = /* glsl */ `
     float mid = 1.0 - smoothstep(50.0, 130.0, dist);
     float a = seed * 6.283;
     vec2 q = vec2(w.x * cos(a) + w.y * sin(a), w.y * cos(a) - w.x * sin(a));
-    float big = lnoise(w * 0.045 + seed * 30.0), some = lnoise(w * 0.31), fine = lnoise(w * 2.3), grit = mix(0.5, lhash(floor(w * 44.0)), near);
+    float big = lnoise(w * 0.045 + seed * 30.0), some = lnoise(w * 0.31), fine = lnoise(w * 2.3), grit = mix(0.5, lhash(floor(w * 44.0)), 1.0 - smoothstep(0.008, 0.023, max(fwidth(w.x), fwidth(w.y))));
     vec3 c;
     if (kind > 0.5) {
       c = mix(vec3(0.150, 0.132, 0.108), vec3(0.262, 0.240, 0.205), smoothstep(0.25, 0.75, big * 0.6 + some * 0.4)) * (0.74 + 0.24 * fine + 0.26 * grit);
