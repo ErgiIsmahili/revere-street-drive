@@ -17,7 +17,7 @@ const TALK = 26;
 /** How far away the brakes of a bus are heard (m). */
 const BRAKES = 60;
 /** Half of the widest street with its sidewalks (m). */
-const KERB = 3.2;
+const CURB = 3.2;
 /** When a church strikes the hour. Nobody wants to hear it at night. */
 const STRIKES = { from: 8, to: 21 };
 
@@ -53,7 +53,7 @@ export function mountCityAround(ctx: GameContext): Feature {
     // The map of lawns is too coarse to know a sidewalk
     const { distSq, roadName } = snapToNearestRoad(x, z);
     const road = REVERE_CITY.roads.find((r) => r.n === roadName);
-    const half = (road ? getEffectiveRoadWidth(road) / 2 : 5) + KERB;
+    const half = (road ? getEffectiveRoadWidth(road) / 2 : 5) + CURB;
     return distSq < half * half ? 'hard' : 'grass';
   };
 
