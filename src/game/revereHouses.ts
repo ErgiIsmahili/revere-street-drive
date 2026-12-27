@@ -6,6 +6,7 @@ import specsFile from '../data/houseSpecs.json';
 import factsFile from '../data/homeFacts.json';
 import { GeomBuffersLike, releaseGeometryCpuArraysOnUpload, SpatialChunkManager } from './spatialChunks';
 import { addDriveway } from './revereGround';
+import { snowHold } from './groundCover';
 import { homeThings, windowThings } from './houseWear';
 import { season } from './season';
 import { spotHash, stainMaterial, stainUv, weather, WEAR_TALL, wearGroup, wearShown, type Stain } from './wear';
@@ -2502,6 +2503,8 @@ export async function buildRevereHouses(
     vertexColors: true, map: tex(atlas.color, true), roughnessMap: tex(atlas.rough, false), emissiveMap: tex(atlas.glow, true),
     emissive: new THREE.Color(0xffc978), emissiveIntensity: 0.05, roughness: 1, alphaTest: 0.5, side: THREE.DoubleSide, envMapIntensity: 1.0,
   }), 'trim');
+  // Most houses are drawn later, and maybe none of a kind is there yet when letSnowLie() looks
+  for (const m of [wallMat, brickMat, roofMat, detailMat]) snowHold(m, 1);
 
   const tiles = new Map<string, BuildingData[]>();
   const inBlocks = new Set(blocks?.list);

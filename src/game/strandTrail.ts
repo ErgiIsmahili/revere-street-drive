@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from '../data/elevation';
 import { CREEK_LINE, TRAIL_EDGE, TRAIL_HALF, TRAIL_LINE } from '../data/strandTrail';
+import { snowHold } from './groundCover';
 import { finishTex, makeCanvas, seeded } from './landmarkKit';
 import { GeomBuffersLike, SpatialChunkManager, buildChunkedBufferMeshes } from './spatialChunks';
 
@@ -96,6 +97,6 @@ export function buildStrandTrail(parent: THREE.Group, chunkMgr: SpatialChunkMana
     }
     join(creek, i, 2);
   });
-  const water = new THREE.MeshStandardMaterial({ color: 0x33413a, roughness: 0.09, metalness: 0.1, side: THREE.DoubleSide });
+  const water = snowHold(new THREE.MeshStandardMaterial({ color: 0x33413a, roughness: 0.09, metalness: 0.1, side: THREE.DoubleSide }), 0);
   buildChunkedBufferMeshes(creek, water, parent, chunkMgr, finish, { chunkSize: 160, maxDist: 460, receiveShadow: true });
 }

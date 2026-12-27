@@ -6,6 +6,7 @@
  * Phones do without. Low graphics skips it too, which can change while the game runs.
  */
 import * as THREE from 'three';
+import { snowHold } from './groundCover';
 import { isPhoneMode } from './phoneMode';
 
 /** 1 when wear is drawn, for shaders. */
@@ -219,10 +220,10 @@ export function stainTexture(): THREE.CanvasTexture {
   return stainPicture;
 }
 
-/** Stains lie on what is under them. Their color and strength are in the colors of the shape. */
+/** Stains lie on what is under them, and snow never on them. Their color and strength are in the colors of the shape. */
 export function stainMaterial(options: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+  return snowHold(new THREE.MeshStandardMaterial({
     map: stainTexture(), vertexColors: true, transparent: true, depthWrite: false, roughness: 0.95, metalness: 0, envMapIntensity: 0.4,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, ...options,
-  });
+  }), 0);
 }
