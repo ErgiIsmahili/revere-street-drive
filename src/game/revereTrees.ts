@@ -69,7 +69,7 @@ function drawTwigs(g: CanvasRenderingContext2D, R: () => number, cell: number, t
       // Rounded off, or the edge of the picture would show as a straight edge
       if (Math.hypot(nx - CELL / 2, (ny - CELL * 0.5) * 0.98) > CELL * (0.4 + R() * 0.08)  && ny < CELL * 0.8) return;
       g.strokeStyle = color();
-      g.lineWidth = Math.max(1.5, width * (1 - (0.6 * k) / steps));
+      g.lineWidth = Math.max(1.2, width * (1 - (0.75 * k) / steps));
       g.beginPath();
       g.moveTo(ox + x, oy + y);
       g.lineTo(ox + nx, oy + ny);
@@ -126,8 +126,8 @@ function drawFoliage(bare: boolean): THREE.DataTexture {
     }
   };
   if (bare) {
-    drawTwigs(g, R, LEAF, 8, 0.74, () => gray(120 + R() * 80, 0.03));
-    drawTwigs(g, R, FINE, 6, 0.86, () => gray(120 + R() * 80, 0.03));
+    drawTwigs(g, R, LEAF, 7, 0.66, () => gray(130 + R() * 90, 0.03));
+    drawTwigs(g, R, FINE, 5.5, 0.76, () => gray(130 + R() * 90, 0.03));
   } else {
     leaves(LEAF, 4, 25, true);
     leaves(FINE, 4, 19, false);
@@ -227,6 +227,20 @@ function shrink(px: Uint8Array, S: number, bare: boolean): { data: Uint8Array; w
     from = small;
   }
   return out;
+}
+
+/** A shrub that has dropped its leaves, for a card of its own. */
+export function bareShrub(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = CELL;
+  const g = canvas.getContext('2d')!;
+  const R = rng(77);
+  // Several stems out of one root
+  for (let i = 0; i < 3; i++) drawTwigs(g, R, 0, 9, 0.6, () => `rgb(${104 + R() * 40}, ${92 + R() * 34}, ${80 + R() * 28})`);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
 }
 
 // ---------------------------------------------------------------- shapes
@@ -464,23 +478,25 @@ const COLORS: Record<Season, number[]> = {
     0x4c6f45, 0x587a4c, 0x456940, 0x52704a,
   ],
   fall: [
-    0xc4552c, 0xdd8a35, 0xd9a83a, 0x97a04a,
-    0x9c5a34, 0xb0793f, 0x8f7a40, 0x868a48,
-    0xe0bb45, 0xc9b548, 0xd6a03c, 0xa3aa50,
+    0xa84a2e, 0xc47a36, 0xc49a3e, 0x768a3e,
+    0x86573a, 0x96703f, 0x7c7240, 0x6f7d3c,
+    0xc7a544, 0xaa9f44, 0xb98d3c, 0x7f9444,
     0x4c6f45, 0x587a4c, 0x456940, 0x52704a,
   ],
   // Twigs, not leaves
   winter: [
-    0x8d8078, 0x9a8c80, 0x857a74, 0x958678,
-    0x8c8278, 0x968a7e, 0x80766e, 0x90857a,
-    0x8a7f74, 0x9b8f82, 0x92867c, 0x867b70,
-    0x55704c, 0x627953, 0x4f6a49, 0x5d7052,
+    0x5a4f47, 0x62564c, 0x524944, 0x5e5248,
+    0x584e46, 0x60554b, 0x4f4742, 0x5a5048,
+    0x574d45, 0x635850, 0x5b5149, 0x524841,
+    0x4a6442, 0x566d49, 0x446040, 0x506547,
   ],
 };
 
 /** The leaves of the season: their colors in a row, as light, and whether there are any. */
 const colors = { value: new Float32Array(48) };
 const leafy = { value: 1 };
+/** In fall some of each crown is still green, and some trees have lost much of it: how far that goes. */
+const turning = { value: 0 };
 /** Whether edges come out soft, because the picture is drawn with several dots to a pixel. */
 const soft = { value: 0 };
 
@@ -500,6 +516,7 @@ export function buildMappedTrees(
     const bare = now === 'winter';
     material.map = depth.map = pictures[bare ? 'bare' : 'leaves'] ??= drawFoliage(bare);
     leafy.value = bare ? 0 : 1;
+    turning.value = now === 'fall' ? 1 : 0;
     const c = new THREE.Color();
     COLORS[now].forEach((hex, i) => {
       c.setHex(hex);
@@ -510,9 +527,9 @@ export function buildMappedTrees(
   onSeason(dress);
 
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uWindTime: wind, uWind: windForce, uColors: colors, uLeafy: leafy, uSoft: soft });
+    Object.assign(shader.uniforms, { uWindTime: wind, uWind: windForce, uColors: colors, uLeafy: leafy, uTurning: turning, uSoft: soft });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform float uWind;\nuniform float uLeafy;\nuniform vec3 uColors[16];')
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform float uWind;\nuniform float uLeafy;\nuniform float uTurning;\nuniform vec3 uColors[16];\nvarying float vThin;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -531,24 +548,34 @@ export function buildMappedTrees(
       .replace(
         '#include <color_vertex>',
         `vColor = color;
+        vThin = 0.0;
         #ifdef USE_INSTANCING_COLOR
           if (uv.x < 0.5 || uv.y < 0.5) {
             float rvRow = instanceColor.r < 0.05 ? 0.0 : instanceColor.r < 0.25 ? 4.0 : instanceColor.r < 0.7 ? 8.0 : 12.0;
             float rvOne = instanceColor.g < 0.05 ? 0.0 : instanceColor.g < 0.25 ? 1.0 : instanceColor.g < 0.7 ? 2.0 : 3.0;
             // Bare twigs hardly shade each other
             if (uv.y < 0.5) vColor = mix(vec3(0.85), vColor, 0.15 + 0.85 * uLeafy);
-            vColor *= uColors[int(rvRow + rvOne)] * (0.85 + 0.3 * instanceColor.b);
+            vec3 rvHue = uColors[int(rvRow + rvOne)];
+            if (uTurning > 0.0 && rvRow < 11.0) {
+              // Low and on one side the leaves are the last to turn
+              float rvLate = 0.5 + 0.3 * sin(position.x * 3.1 + instanceColor.b * 40.0) + 0.3 * sin(position.z * 3.7 - position.y * 4.0 + instanceColor.b * 70.0) - 0.55 * (position.y - 0.45);
+              rvHue = mix(rvHue, vec3(0.16, 0.2, 0.05), smoothstep(0.45, 0.95, rvLate) * (0.25 + 0.65 * instanceColor.b));
+              vThin = uTurning * smoothstep(0.35, 1.0, fract(instanceColor.b * 7.3)) * 0.62;
+            }
+            vColor *= rvHue * (0.85 + 0.3 * instanceColor.b);
           }
         #endif`
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uLeafy;\nuniform float uSoft;')
+      .replace('#include <common>', '#include <common>\nuniform float uLeafy;\nuniform float uSoft;\nvarying float vThin;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
         float rvLeaf = vMapUv.y < 0.5 ? uLeafy : 0.0;
         // Snow bends the boughs of evergreens, and only lines limbs and twigs
         float rvSnow = vMapUv.y < 0.5 ? 0.45 : vMapUv.x < 0.5 ? 0.85 : 0.6;
+        // Leaves that have fallen
+        if (vThin > 0.0 && rvLeaf > 0.0 && fract(sin(dot(floor(vMapUv * 44.0), vec2(41.3, 289.1))) * 43758.5453) < vThin) discard;
         // Sprays seen edge-on would show as floating slivers
         if (vMapUv.x < 0.5 || vMapUv.y < 0.5) {
           vec3 rvFace = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
@@ -560,8 +587,9 @@ export function buildMappedTrees(
         '#include <alphatest_fragment>',
         `if (vMapUv.y < 0.5 && uLeafy < 0.5) {
           float rvDot = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          diffuseColor.a = min(1.0, diffuseColor.a * 1.3);
-          if (diffuseColor.a < mix(0.14 + 0.7 * rvDot, 0.05, uSoft)) discard;
+          vec2 rvTexel = vMapUv * 1024.0;
+          float rvMip = max(0.0, 0.5 * log2(max(dot(dFdx(rvTexel), dFdx(rvTexel)), dot(dFdy(rvTexel), dFdy(rvTexel)))));
+          if (diffuseColor.a < mix((0.3 + 0.5 * rvDot) / (1.0 + 0.14 * rvMip), 0.05, uSoft)) discard;
         } else {
           #include <alphatest_fragment>
         }`

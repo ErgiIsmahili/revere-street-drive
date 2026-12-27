@@ -53,9 +53,9 @@ import { buildShopSigns } from './shopSigns';
 import { WAITING, loadPicture } from './downloads';
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
 import { type Lamp, layLampLight } from './lampLight';
-import { buildMappedTrees, mappedTrees } from './revereTrees';
+import { bareShrub, buildMappedTrees, mappedTrees } from './revereTrees';
 import { grows, letSnowLie, snowHold } from './groundCover';
-import { inSeason } from './season';
+import { inSeason, onSeason, season } from './season';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
 import { breathe, nextPaint } from './startup';
 import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
@@ -4155,7 +4155,8 @@ function buildResidentialYards(
   collider: SpatialColliderGrid,
   foliageTex: THREE.CanvasTexture,
   flowerBushTex: THREE.CanvasTexture,
-  chunkMgr: SpatialChunkManager
+  chunkMgr: SpatialChunkManager,
+  wind: { value: number }
 ): void {
   const driveSpots: [number, number, number, number, number][] = [];
   const fenceSpots: [number, number, number, number, number][] = [];
@@ -4383,18 +4384,25 @@ function buildResidentialYards(
   }
 
   const bushGeom = buildLeafyBushGeometry();
+  const bushMat = grows(new THREE.MeshStandardMaterial({
+    map: foliageTex,
+    alphaTest: 0.42,
+    side: THREE.DoubleSide,
+    color: 0xffffff,
+    roughness: 0.82,
+  }));
+  attachWindSway(bushMat, wind, 0.02, 0.9);
+  let bareTex: THREE.CanvasTexture | null = null;
+  const dressBushes = (): void => {
+    bushMat.map = season() === 'winter' ? (bareTex ??= bareShrub()) : foliageTex;
+  };
+  dressBushes();
+  onSeason(dressBushes);
   if (bushSpots.length > 0) {
     const bushPalette = [0x6ea858, 0x7cb864, 0x5c9648, 0x86c26b, 0x64a04f];
     buildChunkedInstancedMesh(
       bushGeom,
-      // Most of these keep their leaves all year, and only get duller
-      grows(new THREE.MeshStandardMaterial({
-        map: foliageTex,
-        alphaTest: 0.42,
-        side: THREE.DoubleSide,
-        color: 0xffffff,
-        roughness: 0.82,
-      }), 0.4),
+      bushMat,
       bushSpots.map(([x, z, sc], i) => ({
         x,
         y: getTerrainHeight(x, z) - 0.08,
@@ -6059,7 +6067,7 @@ export async function buildRevereWorld(
   await breathe();
   const lots = await buildRevereLots(group, roadGrid, collider, chunkMgr, lampGlowMaterial, roadWetnessUniform);
   await nextPaint();
-  buildResidentialYards(group, roadGrid, collider, foliageTex, flowerBushTex, chunkMgr);
+  buildResidentialYards(group, roadGrid, collider, foliageTex, flowerBushTex, chunkMgr, windTimeUniform);
   await breathe();
   const parkedCars = buildParkedCars(
     group,

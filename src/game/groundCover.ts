@@ -14,7 +14,7 @@ const GRASS: Record<Season, [number, number, number, number]> = {
   spring: [0.72, 1.36, 0.3, 0.5],
   summer: [1, 1, 1, 0],
   fall: [1.12, 1.12, 0.44, 0.45],
-  winter: [1.5, 1.14, 0.62, 0.9],
+  winter: [1.34, 1.08, 0.6, 0.95],
 };
 
 /** three.js hands on plain objects as they are, so changing these changes them in every shader. */
@@ -50,11 +50,6 @@ export function layGroundCover(): void {
   THREE.ShaderChunk.emissivemap_pars_fragment += /* glsl */ `
     uniform vec4 uGrassNow;
     uniform vec3 uSnow;
-    /** Only what is green changes, so that sand and stone next to it stay as they are. */
-    vec3 grassNow(const in vec3 c) {
-      float green = smoothstep(0.02, 0.26, (c.g - max(c.r * 0.92, c.b)) / max(c.g, 0.001));
-      return mix(c, dot(c, vec3(0.3, 0.6, 0.1)) * uGrassNow.rgb, green * uGrassNow.w);
-    }
     float snowHash(const in vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
     float snowNoise(const in vec2 p) {
       vec2 i = floor(p), f = fract(p);
@@ -64,7 +59,19 @@ export function layGroundCover(): void {
   `;
   THREE.ShaderChunk.emissivemap_fragment += /* glsl */ `
     #ifdef GROWS
-      diffuseColor.rgb = mix(diffuseColor.rgb, grassNow(diffuseColor.rgb), float(GROWS));
+      if (uGrassNow.w > 0.0) {
+        // Only what is green changes, so that sand and stone next to it stay as they are
+        vec3 grown = diffuseColor.rgb;
+        float green = smoothstep(0.02, 0.26, (grown.g - max(grown.r * 0.92, grown.b)) / max(grown.g, 0.001));
+        vec3 turned = uGrassNow.rgb;
+        if (uSnow.z > 0.5) {
+          // Never the same all over: here and there some of it stays a dull green
+          vec2 growsAt = (cameraPosition - vViewPosition * mat3(viewMatrix)).xz;
+          float fresh = smoothstep(0.42, 0.72, snowNoise(growsAt * 0.16) * 0.6 + snowNoise(growsAt * 1.1) * 0.4);
+          turned = mix(turned, vec3(0.8, 1.02, 0.42), fresh * 0.7);
+        }
+        diffuseColor.rgb = mix(grown, dot(grown, vec3(0.3, 0.6, 0.1)) * turned, green * uGrassNow.w * float(GROWS));
+      }
     #endif
     #ifdef SNOW
       if (uSnow.x > 0.0) {
