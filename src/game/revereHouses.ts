@@ -665,6 +665,9 @@ function brickwork(): { map: THREE.Texture; normal: THREE.Texture } {
 // ---------------------------------------------------------------- one house
 
 const colorCache = new Map<string, Rgb>();
+/** Stands for `rail: 'none'`: steps and porches without a railing. */
+const NO_RAIL: Rgb = [1, 1, 1];
+
 export function rgb(hex: string, k = 1): Rgb {
   let c = colorCache.get(hex);
   if (!c) {
@@ -1257,7 +1260,7 @@ export class HouseBuilder {
   }
 
   public railing(a: V3, b: V3, color: Rgb, cell: Cell, h = 0.92, posts = true): void {
-    if (this.detail.off) return;
+    if (this.detail.off || color === NO_RAIL) return;
     const L = Math.hypot(b[0] - a[0], b[2] - a[2]);
     if (L < 0.12) return;
     const n = Math.max(1, Math.round(L / 1.25));
@@ -1716,7 +1719,7 @@ export class HouseBuilder {
 
     const railName = spec.rail ?? 'white';
     const railCell: Cell = railName === 'iron' ? 'iron' : 'balusters';
-    const rail = rgb({ white: WHITE, iron: '#26282b', red: '#7d2f2a', brown: '#6d4a35', gray: '#8f9398' }[railName] ?? railName);
+    const rail = railName === 'none' ? NO_RAIL : rgb({ white: WHITE, iron: '#26282b', red: '#7d2f2a', brown: '#6d4a35', gray: '#8f9398' }[railName] ?? railName);
     const masonry = railName === 'iron';
     const tread = masonry ? rgb('#a19c95') : railName === 'red' ? rgb('#8a3a33') : rgb('#8d9196');
     const skirt = masonry ? rgb('#96604e') : railName === 'red' || railName === 'brown' ? rail : rgb(WHITE);
