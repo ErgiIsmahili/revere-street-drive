@@ -27,10 +27,12 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | Shawmut St (26 homes) | `matched to photos` | Shape, roof, storeys, siding color, entry, stairs, window rows, dormers, fences | `src/data/houseSpecs.json` |
 | Fernwood Ave (34 homes) | `matched to photos` | Same | `src/data/houseSpecs.json` |
 | Mountain Ave from School St to A St (45 homes), School St from Beach St to Mountain Ave (17), Sagamore St by Shawmut St (8), Winthrop Ave from Broadway to past the Immaculate Conception School (37 homes, a shop, the senior center) | `matched to photos` | Same; see "The Way to Hill Park" | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
+| Vane St (105 homes), Fenno St (101), Crescent Ave (98), Reservoir Ave (97), Proctor Ave (97) | `matched to photos` | Same. Open: the odd side of Proctor Ave and the upper odd side of Reservoir Ave, the last 38 on Vane St, 6 on Fenno St and 4 on Crescent Ave, because the assessor's site stopped answering our requests for photos | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
 | All other homes | `believable stand-in` | Built from the footprint, using the mix of house types seen on the photographed streets | `inventSpec()` in `src/game/revereHouses.ts` |
 
 - Photos were viewed on the City of Revere assessor's public site for reference only. None are stored here, and specs hold no house numbers or owner names.
-- To match another street, add its homes to `houseSpecs.json` by map position.
+- To match another street, add its homes to `houseSpecs.json` by map position. `python3 scripts/coverage.py` lists how much of each street is matched, the lowest first.
+- The assessor's site refused us (403) after about 500 photos in one evening, December 27, 2026. Ask the city before loading many more, and do not look for a way around it.
 - The ground is drawn on grid lines that match the elevation data and is kept below every road. Before this, grass showed through the pavement on 235 streets.
 
 ---
