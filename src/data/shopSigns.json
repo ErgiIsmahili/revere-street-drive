@@ -65,6 +65,9 @@
 {"at":[-447.1,272.7],"along":0.75,"y":3.85,"w":5.0,"h":0.85,"text":"EL TIPICO","sub":"SALVADORENO","bg":"#157a55","ink":"#f6f4ee","even":true},
 {"at":[-310.8,98.9],"along":0.7,"y":3.88,"w":5.0,"h":0.8,"text":"LA HACIENDA","bg":"#ece6d9","ink":"#d4622c","face":0.0},
 {"at":[88.8,118.5],"along":-0.6,"y":3.68,"w":4.0,"h":0.68,"text":"PUBLIC HEALTH","sub":"CITY OF REVERE","bg":"#24408a","ink":"#e5cf8a"},
-{"at":[-114.5,1306.9],"along":0.88,"y":3.75,"w":5.0,"h":0.8,"text":"Bellissima's Hair Design","bg":"#c9c9cc","ink":"#1f2023","edge":"#3f6f9c","script":true}
+{"at":[-114.5,1306.9],"along":0.88,"y":3.75,"w":5.0,"h":0.8,"text":"Bellissima's Hair Design","bg":"#c9c9cc","ink":"#1f2023","edge":"#3f6f9c","script":true},
+{"at":[-585.1,1122.5],"along":-0.62,"y":3.1,"w":4.6,"h":0.75,"text":"UNITED","sub":"AUTO SALES","bg":"#2b5ea8","ink":"#f2f4f7"},
+{"at":[-585.1,1122.5],"along":0.38,"y":3.1,"w":7.2,"h":0.75,"text":"WE BUY & SELL CARS","bg":"#2b5ea8","ink":"#f2f4f7"},
+{"at":[231.7,1184.8],"along":0.6,"y":3.55,"w":5.2,"h":0.55,"text":"ONE BEACH","bg":"#465061","ink":"#f2f2ee"}
 ]
 }
