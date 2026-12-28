@@ -40,6 +40,9 @@ def coverage() -> tuple[Counter, Counter, int]:
         specs[round(x / 10), round(z / 10)].append((x, z, 2.5))
     for x, z in centroids(load("verified-businesses.json"), []):
         specs[round(x / 10), round(z / 10)].append((x, z, 3))
+    # Landmarks modeled by hand: heroLandmarks.ts lists where each stands
+    for x, z in re.findall(r"key: '\w+', cx: (-?[\d.]+), cz: (-?[\d.]+)", (DATA.parent / "game" / "heroLandmarks.ts").read_text()):
+        specs[round(float(x) / 10), round(float(z) / 10)].append((float(x), float(z), 3))
     gone = set(re.findall(r"'(-?[\d.]+,-?[\d.]+)'", (DATA / "goneBuildings.ts").read_text()))
     seen = {k for k, v in load("homeRoofs.json")["at"].items() if v[0] != "?"}
     everything, matched, roofs = Counter(), Counter(), 0
