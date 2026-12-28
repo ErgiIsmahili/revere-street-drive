@@ -496,9 +496,15 @@ function drawAtlas(): { color: HTMLCanvasElement; glow: HTMLCanvasElement; rough
   }
   {
     const [x, y] = speckle('block', '#ededeb', 'rgba(0,0,0,0.05)', 'rgba(255,255,255,0.1)', 400, 9);
+    // The outer blocks reach past the cell; without the edge their joints end up on the asphalt of the driveways
+    g.save();
+    g.beginPath();
+    g.rect(x, y, CELL, CELL);
+    g.clip();
     g.strokeStyle = 'rgba(0,0,0,0.28)';
     g.lineWidth = 4;
     for (let row = 0; row < 4; row++) for (let c = -1; c < 3; c++) g.strokeRect(x + c * 128 + (row % 2) * 64, y + row * 64, 128, 64);
+    g.restore();
     damp(x, y, 0.42);
   }
   {
@@ -971,7 +977,7 @@ export class HouseBuilder {
   private slice(buf: Buf, z: number, w0: number, y0: number, w1: number, y1: number, color: Rgb, alongX = false, x = 0): void {
     const t = buf === this.brick ? BRICK_TILE : CLAP_TILE;
     const s = z >= 0 ? 1 : -1;
-    const p = (w: number, y: number): V3 => (alongX ? [z, y, x - w * s] : [w * s, y, z]);
+    const p = (w: number, y: number): V3 => (alongX ? [z, y, x - w * s] : [x + w * s, y, z]);
     this.quad(buf, p(-w0, y0), p(w0, y0), p(w1, y1), p(-w1, y1), [-w0 / t, y0 / t, w0 / t, y0 / t, w1 / t, y1 / t, -w1 / t, y1 / t], color);
   }
 
@@ -1792,7 +1798,7 @@ export class HouseBuilder {
         }
         openZ = z;
       } else {
-        this.slice(body, z, half, y, 0, y + half * 0.5, wall);
+        this.slice(body, z, half, y, 0, y + half * 0.5, wall, false, px);
         this.plane([x0 - 0.22, y - 0.1, F], [x0 - 0.22, y - 0.1, z + 0.22], [px, y + half * 0.52, z + 0.22], [px, y + half * 0.52, F], roof, trim, 0.13);
         this.plane([x1 + 0.22, y - 0.1, z + 0.22], [x1 + 0.22, y - 0.1, F], [px, y + half * 0.52, F], [px, y + half * 0.52, z + 0.22], roof, trim, 0.13);
         hangFront(px, raise, z);
