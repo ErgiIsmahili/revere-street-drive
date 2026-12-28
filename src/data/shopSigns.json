@@ -69,7 +69,8 @@
 {"at":[-585.1,1122.5],"along":-0.62,"y":3.1,"w":4.6,"h":0.75,"text":"UNITED","sub":"AUTO SALES","bg":"#2b5ea8","ink":"#f2f4f7"},
 {"at":[-585.1,1122.5],"along":0.38,"y":3.1,"w":7.2,"h":0.75,"text":"WE BUY & SELL CARS","bg":"#2b5ea8","ink":"#f2f4f7"},
 {"at":[231.7,1184.8],"along":0.6,"y":3.55,"w":5.2,"h":0.55,"text":"ONE BEACH","bg":"#465061","ink":"#f2f2ee"},
-{"at":[-2334.8,-1252.1],"along":-0.66,"y":3.75,"w":3.4,"h":2.5,"text":"BRIDGE","sub":"PIZZERIA","even":true,"bg":"#d3cfca","ink":"#a8606f","edge":"#8d8a86","face":1.99},
-{"at":[-2334.8,-1252.1],"along":0.24,"y":3.2,"w":8.8,"h":0.55,"text":"ROAST BEEF  KABOB  SALAD  SEAFOOD  ICE CREAM","bg":"#3f5a80","ink":"#ecc9d2","face":1.99}
+{"at":[-2334.8,-1252.1],"along":-0.8,"y":4.0,"w":3.2,"h":0.85,"text":"BRIDGE","bg":"#d3cfca","ink":"#a8606f","face":1.99},
+{"at":[-2334.8,-1252.1],"along":-0.8,"y":3.2,"w":3.2,"h":0.6,"text":"PIZZERIA","bg":"#d3cfca","ink":"#a8606f","face":1.99},
+{"at":[-2334.8,-1252.1],"along":0.9,"y":3.2,"w":9.6,"h":0.55,"text":"ROAST BEEF  KABOB  SALAD  SEAFOOD  ICE CREAM","bg":"#3f5a80","ink":"#ecc9d2","face":1.99}
 ]
 }
