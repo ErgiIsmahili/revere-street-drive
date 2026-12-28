@@ -252,7 +252,7 @@ const railOf = (name: string): [Rgb, Cell] => [
 ];
 
 /** Colors of steps where only the material is given. */
-const STEPS: Record<string, string> = { brick: '#96604e', concrete: '#a9a69f', stone: '#8f8779', wood: '#8d7358' };
+export const STEPS: Record<string, string> = { brick: '#96604e', concrete: '#a9a69f', stone: '#8f8779', wood: '#8d7358' };
 
 /** Whether a list like that of `awnings` names something: a door, a floor, or a window on it. */
 const names = (list: string | undefined, what: string | number, at = 9): boolean =>
@@ -680,8 +680,8 @@ function repeating(size: number, draw: (g: CanvasRenderingContext2D) => void, sr
 }
 
 /** Vinyl clapboard: 8 boards per tile, and one tile is 0.88 m. */
-const CLAP_TILE = 0.88;
-const BRICK_TILE = 1.0;
+export const CLAP_TILE = 0.88;
+export const BRICK_TILE = 1.0;
 
 function clapboard(): { map: THREE.Texture; normal: THREE.Texture } {
   const R = rand(3);
@@ -1169,7 +1169,7 @@ export class HouseBuilder {
   }
 
   /** Dark glass in a frame that is round at the top, or all around with `below`: its middle, half its width, and its height above that. */
-  private fan(x: number, y: number, z: number, w: number, h: number, trim: Rgb, below = false): void {
+  public fan(x: number, y: number, z: number, w: number, h: number, trim: Rgb, below = false): void {
     if (this.detail.off) return;
     const k = CELLS.winDark;
     const at = (i: number, r: number, out: number): V3 => [x - w * r * Math.cos((i * Math.PI) / 6), y + h * r * Math.sin((i * Math.PI) / 6), z + out];

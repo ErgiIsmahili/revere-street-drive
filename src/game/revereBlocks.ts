@@ -1,23 +1,24 @@
 /**
  * Shops and apartment buildings, drawn from the map outline with real trim: brick walk-ups with stone
  * lintels and bracketed cornices, corner shops with flats above, plain garden apartments, attached rows
- * and newer panel-sided blocks. The patterns come from street photos of Revere buildings; storeys come
+ * and newer panel-sided blocks. Churches and gabled halls are in gabledHalls.ts. The patterns come from street photos of Revere buildings; storeys come
  * from the property records where there is one.
  */
 import * as THREE from 'three';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation';
 import { byPlace, houseBarrels, pick, rand, recordFor, rgb, wireCorners, type HouseBuilder, type HouseSite } from './revereHouses';
+import { drawHall, type HallSpec } from './gabledHalls';
 import { blockThings } from './houseWear';
 import { hasShopSign } from './shopSigns';
 import { spotHash } from './wear';
 import blocksFile from '../data/blockSpecs.json';
 
 type Rgb = [number, number, number];
-type Kind = 'walkup' | 'garden' | 'row' | 'modern' | 'shops' | 'strip' | 'tank';
+type Kind = 'walkup' | 'garden' | 'row' | 'modern' | 'shops' | 'strip' | 'tank' | 'church';
 
 /** What a photo shows for one building. Anything left out follows the usual pattern for its kind. */
-interface BlockSpec {
+interface BlockSpec extends HallSpec {
   at?: [number, number];
   kind?: Kind;
   floors?: number;
@@ -340,6 +341,13 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
   const b = face === undefined ? building : { ...building, f: face };
   const R = rand(seed);
   if (photoFor(b)?.kind === 'tank') return drawTank(h, b, R);
+  const own = { ...photoFor(b), ...(b.room as Partial<BlockSpec> | undefined) };
+  if (own.kind === 'church') {
+    h.stucco = false;
+    drawHall(h, b, site, own, building);
+    h.clean = false;
+    return;
+  }
   const { walls, pts } = wallsOf(b, site);
   const shopWalls = walls.filter((w) => w.L > 3 && !w.party && facesShops(w));
   const k = lookOf(b, shopWalls.length ? facesShops(shopWalls[0]) : undefined, R);
