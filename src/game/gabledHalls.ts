@@ -27,8 +27,10 @@ export interface HallSpec {
   stone?: boolean;
   /** The middle of the roof stands higher than the sides: its share of the width, and by how many meters. */
   nave?: [number, number];
-  /** Height of the low wings, and whether their roofs slope up to the hall. */
-  wings?: [number, 'flat' | 'lean'];
+  /** Height of the low wings, or of each, the biggest first (0: a terrace with a rail, as high as the floor), and whether their roofs slope up to the hall. */
+  wings?: [number | number[], 'flat' | 'lean'];
+  /** Ramp from the doors down along the front to that side, and the color of its rails and those of a terrace. */
+  ramp?: ['left' | 'right', string?];
   /** Double doors in the middle: how many, color, meters from one to the next, style. */
   doors?: [number, string, number?, ('storm' | 'panel' | 'half')?];
   /** Flat pillars between and beside the doors, up to the roof. */
@@ -224,12 +226,16 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
   aim(0, 0, 'f');
   gabled(hall, true);
   if (fore) gabled([fore[0], fore[1], D, fore[3]], false);
-  const wingTop = floor + (k.wings?.[0] ?? Math.min(3, (eave - floor) * 0.6));
+  const [heights = Math.min(3, (eave - floor) * 0.6), shape = 'flat'] = k.wings ?? [];
   const wings = taken.slice(fore ? 2 : 1);
-  for (const [x0, x1, z0, z1] of wings) {
+  const topOf = (i: number): number => floor + (typeof heights === 'number' ? heights : (heights[i] ?? heights[heights.length - 1]));
+  const rail = (a: V3, c: V3, posts = true): void => h.railing(a, c, k.ramp?.[1] ? rgb(k.ramp[1]) : dark, k.ramp?.[1] ? 'balusters' : 'iron', 0.95, posts);
+  wings.forEach(([x0, x1, z0, z1], nr) => {
+    const wingTop = topOf(nr);
+    const open = wingTop < floor + 1;
     const touches = (x: number, z: number, t: Plan): boolean => x > t[0] && x < t[1] && z > t[2] && z < t[3];
     const m = (z0 + z1) / 2;
-    const lean = k.wings?.[1] === 'lean' ? (touches(x0 - 0.4, m, hall) ? -1 : touches(x1 + 0.4, m, hall) ? 1 : 0) : 0;
+    const lean = shape === 'lean' && !open ? (touches(x0 - 0.4, m, hall) ? -1 : touches(x1 + 0.4, m, hall) ? 1 : 0) : 0;
     const high = lean ? Math.min(eave - 0.1, wingTop + (x1 - x0) * pitch) : wingTop;
     const [tl, tr] = [lean < 0 ? high : wingTop, lean > 0 ? high : wingTop];
     const edges: [V2, V2, number, number, 'f' | 'l' | 'r' | 'k'][] = [
@@ -242,20 +248,25 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
       aim(0, 0, 'f');
       base(a, e);
       up(a, e, sill, ta, tb);
+      if (open) {
+        rail([a[0], ta, a[1]], [e[0], tb, e[1]]);
+        continue;
+      }
       const L = Math.hypot(e[0] - a[0], e[1] - a[1]);
       aim(u, v, to);
       const n = Math.floor(L / 3);
       for (let i = 0; i < n; i++) opening('pair', ((i + 0.5) / n - 0.5) * L, floor + 1, 1.3, 1.2);
     }
     aim(0, 0, 'f');
-    const over = k.flat ? 0 : 0.15;
+    const over = k.flat || open ? 0 : 0.15;
+    if (open) return h.panel('concrete', [x0, wingTop, z1], [x1, wingTop, z1], [x1, wingTop, z0], [x0, wingTop, z0], rgb('#8f8d88'));
     const [l, r] = [x0 - (lean < 0 ? 0 : over), x1 + (lean > 0 ? 0 : over)];
     const [f, g] = [z1 + over, z0 - over];
     // The plane begins at its lower edge
     if (lean < 0) h.plane([r, tr + 0.08, f], [r, tr + 0.08, g], [l, tl + 0.08, g], [l, tl + 0.08, f], roof, trim, 0.22);
     else if (lean) h.plane([l, tl + 0.08, g], [l, tl + 0.08, f], [r, tr + 0.08, f], [r, tr + 0.08, g], roof, trim, 0.22);
     else h.plane([l, wingTop + 0.15, f], [r, wingTop + 0.15, f], [r, wingTop + 0.15, g], [l, wingTop + 0.15, g], rgb('#77797c'), trim, 0.3);
-  }
+  });
 
   /** A window or something else on the wall the helpers point at. `y` is its lower edge, `z` how far out the wall is there. */
   function opening(what: Opening[0], x: number, y: number, w: number, tall: number, z = 0): void {
@@ -292,11 +303,11 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
   const [sort, number, from, w, tall] = k.sides ?? ['arch', Math.round(D / 2.1), 1.4, 1.2, Math.min(3.4, eave - floor - 2)];
   for (const s of [1, -1]) {
     aim(s * W, 0, s > 0 ? 'r' : 'l');
-    const beside = wings.filter((t) => Math.abs((s > 0 ? t[0] : t[1]) - s * W) < 0.4);
+    const beside = wings.map((t, i): [Plan, number] => [t, topOf(i)]).filter(([t]) => Math.abs((s > 0 ? t[0] : t[1]) - s * W) < 0.4);
     for (let i = 0; i < number; i++) {
       const x = ((i + 0.5) / number - 0.5) * 2 * D;
-      const behind = beside.some((t) => -s * x > t[2] - w / 2 && -s * x < t[3] + w / 2);
-      const y = behind ? Math.max(floor + from, (k.wings?.[1] === 'lean' ? eave : wingTop) + 0.5) : floor + from;
+      const behind = beside.find(([t]) => -s * x > t[2] - w / 2 && -s * x < t[3] + w / 2);
+      const y = behind ? Math.max(floor + from, (shape === 'lean' ? eave : behind[1]) + 0.5) : floor + from;
       const size = Math.min(tall, floor + from + tall - y);
       if (size > 0.9) opening(size < w * 1.6 ? 'tall' : sort, x, y, w, size);
     }
@@ -395,7 +406,43 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
       for (let i = 0; i <= rails; i++) {
         const x = -w + 0.06 + ((wide - 0.12) * i) / rails;
         h.railing([x, floor, landing], [x, foot + RISE, end - RUN], dark, 'iron');
-        if (i % rails === 0) h.railing([x, floor, 0.1], [x, floor, landing], dark, 'iron', 0.92, false);
+        if (i % rails === 0 && !(k.ramp && (i > 0) === (k.ramp[0] === 'right'))) h.railing([x, floor, 0.1], [x, floor, landing], dark, 'iron', 0.92, false);
+      }
+    }
+    if (k.ramp) {
+      // At most one in twelve where there is room, if need be in two runs, the second one back toward the steps. Steeper than one in six it is left out
+      const s = k.ramp[0] === 'left' ? -1 : 1;
+      const rise = floor - foot;
+      const clear = (x: number, z: number): boolean => site.curb(...world(mid + s * x, Z + z)) >= 2 && !site.blocked(...world(mid + s * x, Z + 0.8), 0.3);
+      let long = 0;
+      while (long < rise * 12 && clear(w + long + 1.8, 2.7)) long += 0.5;
+      const twice = long < rise * 9;
+      const skirt = rgb('#a9a69f');
+      const deck = rgb('#9a9893');
+      /** From one place beside the steps to another, its back edge at depth z. */
+      const run = (a: number, c: number, ya: number, yc: number, z: number): void => {
+        const n = Math.max(1, Math.round(Math.abs(c - a) / 2.5));
+        const at = (t: number, out: number, y = ya + (yc - ya) * t): V3 => [s * (w + a + (c - a) * t), y, z + out];
+        for (let i = 0; i < n; i++) {
+          const [l, r] = s * (c - a) > 0 ? [i / n, (i + 1) / n] : [(i + 1) / n, i / n];
+          h.panel('porchFloor', at(l, 1.25), at(r, 1.25), at(r, 0), at(l, 0), deck);
+          h.panel('concrete', at(l, 1.25, deep), at(r, 1.25, deep), at(r, 1.25), at(l, 1.25), skirt);
+        }
+        rail(at(0, 1.22), at(1, 1.22));
+      };
+      const end = w + (twice ? 1.2 : long);
+      const ground = yard(mid + s * end, Z + (twice ? 2 : 0.7)) + 0.03;
+      if (!twice) run(0, long, floor, ground, 0.1);
+      else if (long * 2 - 1.2 > rise * 6) {
+        const half = floor - ((floor - ground) * long) / (long * 2 - 1.2);
+        run(0, long, floor, half, 0.1);
+        run(long, 1.2, half, ground, 1.4);
+        // Where it turns
+        const [x0, x1] = s < 0 ? [-w - long - 1.3, -w - long] : [w + long, w + long + 1.3];
+        const out = s * (w + long + 1.27);
+        h.box(x0, deep, 0.1, x1, half, 2.65, skirt, s < 0 ? 'kbr' : 'kbl', 'concrete');
+        rail([out, half, 0.1], [out, half, 2.62]);
+        rail([s * (w + long), half, 2.62], [out, half, 2.62], false);
       }
     }
   }
