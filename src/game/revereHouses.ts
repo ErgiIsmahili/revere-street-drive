@@ -4,6 +4,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { getDistrictName, type BuildingData } from '../data/revereCity';
 import specsFile from '../data/houseSpecs.json';
 import factsFile from '../data/homeFacts.json';
+import roofsFile from '../data/homeRoofs.json';
 import { GeomBuffersLike, releaseGeometryCpuArraysOnUpload, SpatialChunkManager } from './spatialChunks';
 import { addDriveway } from './revereGround';
 import { snowHold } from './groundCover';
@@ -18,7 +19,8 @@ import { spotHash, stainMaterial, stainUv, weather, WEAR_TALL, wearGroup, wearSh
  * bays, vinyl and chain-link fences and paved yards.
  *
  * Streets checked against photos have a spec per house in houseSpecs.json. Every other house gets
- * one from inventSpec(), which follows the mix of types and colors seen around the city.
+ * one from guessSpec(): a likely house for its style and storeys in the property records, under
+ * the kind and color of roof that the state's aerial photo shows.
  */
 
 type RoofType = 'gable' | 'gambrel' | 'hip' | 'side' | 'flat' | 'mansard';
@@ -45,6 +47,8 @@ export interface HouseSpec {
   dormer?: boolean | 'full';
   /** Small gabled dormers in a row, for capes whose ridge runs along the street. */
   dormers?: number;
+  /** Solar panels, on the side of the roof that gets the most sun. */
+  solar?: boolean;
   shutters?: string;
   /** Windows per floor from the ground up, for example "3@-.5 1@.5". See WINDOWS for the kinds. */
   front?: string[];
@@ -1304,6 +1308,7 @@ export class HouseBuilder {
     // ---- roof
     const over = 0.38;
     const top = this.roofOn(spec, W, D, eave, over, body, upper, trim, roof, R);
+    if (spec.solar) this.solarOn(spec.type, W, D, eave, top);
 
     // ---- side and rear windows
     const sideKinds: Cell[] = ['win', 'winBlind', 'winDark'];
@@ -1494,6 +1499,36 @@ export class HouseBuilder {
       blocked: (x, z, radius) => site.blocked(...world(x, z), radius),
     });
     this.clean = false;
+  }
+
+  /** Two rows of solar panels on the slope that faces south most, or lying on a flat roof. */
+  private solarOn(type: RoofType, W: number, D: number, eave: number, top: number): void {
+    if (this.detail.off || type === 'mansard') return;
+    const blue: Rgb = [0.012, 0.018, 0.04];
+    // Which way is south, for the slopes this roof has
+    const middle = this.at([0, 0, 0])[2];
+    const south = (x: number, z: number): number => this.at([x, 0, z])[2] - middle;
+    const front = south(0, 1) >= 0 ? 1 : -1;
+    const right = south(1, 0) >= 0 ? 1 : -1;
+    const across = type === 'side' || (type === 'hip' && W > D) ? true : type === 'hip' && Math.abs(W - D) < 0.6 ? Math.abs(south(0, 1)) > Math.abs(south(1, 0)) : type === 'flat' && W > D;
+    const [along, deep, s] = across ? [W, D, front] : [D, W, right];
+    // From t = 0 at the edge of the roof to 1 at its ridge
+    const [t0, t1] = type === 'gambrel' ? [0.1, 0.9] : [0.18, 0.88];
+    const [low, high] = type === 'gambrel' ? [eave + 2.35, top] : [eave, top];
+    const reach = type === 'gambrel' ? deep * 0.74 : type === 'hip' ? deep + 0.5 : deep;
+    const spot = (u: number, t: number): V3 => {
+      const out = s * reach * (1 - t);
+      const y = type === 'flat' ? eave + 0.42 : low + (high - low) * t + 0.14;
+      return across ? [u * s, y, out] : [out, y, -u * s];
+    };
+    const half = (type === 'hip' ? Math.max(1.6, along - deep * 0.55) : along) * 0.78;
+    const n = Math.max(2, Math.min(6, Math.floor((half * 2) / 1.35)));
+    const w = Math.min(1.3, (half * 2) / n);
+    for (let row = 0; row < 2; row++) for (let i = 0; i < n; i++) {
+      const [a, b] = [(i - n / 2) * w + 0.03, (i + 1 - n / 2) * w - 0.03];
+      const [c, d] = [t0 + ((t1 - t0) * row) / 2 + 0.012, t0 + ((t1 - t0) * (row + 1)) / 2 - 0.012];
+      this.panel('solid', spot(a, c), spot(b, c), spot(b, d), spot(a, d), blue);
+    }
   }
 
   /** Returns the height of the highest point. */
@@ -2462,6 +2497,67 @@ export class HouseStream {
   }
 }
 
+/** Roofs seen in the state's 2025 aerial photo, keyed like the property records. See the note in homeRoofs.json. */
+const roofs = (roofsFile as { at: Record<string, string> }).at;
+const ROOF_TYPES: Record<string, RoofType> = { g: 'gable', s: 'side', h: 'hip', f: 'flat', b: 'gambrel', c: 'side', m: 'mansard' };
+
+/** The roof that the aerial photo shows for a house, if it could be made out. */
+export function roofFor(b: BuildingData): { type?: RoofType; dormers: number; long: boolean; solar: boolean; color?: string } | undefined {
+  const { ob } = b.was ?? b;
+  const seen = ob && roofs[`${Math.round(ob[0])},${Math.round(ob[1])}`];
+  if (!seen) return undefined;
+  const [kind, color] = seen.split('#');
+  return {
+    type: ROOF_TYPES[kind[0]],
+    dormers: Number(/\d/.exec(kind)?.[0] ?? 0),
+    long: kind[0] === 'c' || kind.includes('d'),
+    solar: kind.includes('z'),
+    color: color && `#${[...color].map((c) => c + c).join('')}`,
+  };
+}
+
+/** The best guess for a house nobody has a street photo of: inventSpec() under the roof that is really there. */
+export function guessSpec(b: BuildingData, W: number, D: number, seed: number): HouseSpec {
+  let spec = inventSpec(b, W, D, seed);
+  const seen = roofFor(b);
+  if (!seen) return spec;
+  const inRoof = (t: RoofType): boolean => t === 'gambrel' || t === 'mansard';
+  let { type } = seen;
+  // From above a gambrel looks like a gable and a mansard like a hipped or flat roof, so some of those guesses stand
+  if ((type === 'gable' && spec.type === 'gambrel' && seed % 3 === 0) || ((type === 'hip' || type === 'flat') && spec.type === 'mansard')) type = spec.type;
+  if (type) {
+    // Another throw of the dice keeps the windows, doors and porches that go with such a roof
+    let plain = inRoof(spec.type) ? undefined : spec;
+    for (let k = 1; k < 24 && spec.type !== type; k++) {
+      spec = inventSpec(b, W, D, seed + k * 7919);
+      if (!inRoof(spec.type)) plain ??= spec;
+    }
+    if (spec.type !== type) {
+      spec = { ...(plain ?? spec), type };
+      if (inRoof(type)) {
+        // The top floor moves into the roof
+        spec.floors = Math.max(2, spec.floors);
+        const walls = spec.floors - 1;
+        if (spec.bay) spec.bay = [spec.bay[0], Math.min(spec.bay[1], walls)];
+        if (spec.decks) spec.decks = [spec.decks[0], spec.decks[1], Math.min(spec.decks[2], walls)];
+        const rows = [...(spec.front ?? [])];
+        rows[walls] = type === 'gambrel' ? '1@-.48 1@.48' : '';
+        spec.front = rows;
+      } else if (type === 'side') spec.pitch = Math.min(0.75, 4 / D);
+      else if (type === 'hip') spec.pitch = Math.min(0.56, spec.pitch ?? 0.5);
+      else if (type === 'gable') Object.assign(spec, { attic: spec.attic ?? '1', pitch: Math.min(0.75, 4 / W) });
+    }
+    const any = seen.dormers > 0 || seen.long;
+    spec.dormers = type === 'side' && seen.dormers ? seen.dormers : undefined;
+    // A small dormer on a hipped roof hardly shows from above, so there the guess stands
+    if (type !== 'hip' || any) spec.dormer = type === 'side' ? seen.long && 'full' : any;
+    if (type === 'side' && any) spec.pitch = Math.max(spec.pitch ?? 0, Math.min(0.7, 3.4 / D));
+  }
+  if (seen.color) spec.roof = seen.color;
+  spec.solar = seen.solar || undefined;
+  return spec;
+}
+
 /** Where a home stands and what it looks like. One trimmed to its street keeps the look its place on the map gives it. */
 export function planHome(b: BuildingData): { frame: Frame; spec: HouseSpec; seed: number } | null {
   const matched = specFor(b);
@@ -2470,7 +2566,9 @@ export function planHome(b: BuildingData): { frame: Frame; spec: HouseSpec; seed
   const from = b.was ? frameOf(b.was) : frame;
   if (!frame || !from) return null;
   const seed = (Math.round(from.cx * 7.3) * 73856093) ^ (Math.round(from.cz * 7.3) * 19349663) ^ ((b.c ?? 0) * 83492791);
-  let spec: HouseSpec = matched ?? inventSpec(b, frame.halfW, frame.halfD, seed);
+  let spec: HouseSpec = matched ?? guessSpec(b, frame.halfW, frame.halfD, seed);
+  // The street photos were taken from below, so solar panels come from the aerial photo for these too
+  if (matched && roofFor(b)?.solar) spec = { ...spec, solar: true };
   // The trimmed box already has the real size of the house in it
   if (b.was && spec.size) spec = { ...spec, size: undefined };
   // null in the file means the house goes without
