@@ -184,6 +184,7 @@ DRIVE = """async ([path, speed]) => {
   const calls = [];
   const drawn = [];
   let heading = car.heading, before = 0, from = null;
+  const began = performance.now();
   m.start();
   await new Promise((done) => {
     const go = (t) => {
@@ -202,7 +203,10 @@ DRIVE = """async ([path, speed]) => {
     };
     requestAnimationFrame(go);
   });
-  return { all: m.stop(), drawn, calls };
+  const all = m.stop(), ended = performance.now();
+  await wait(300);
+  // Whatever kept the page busy, in a frame or between two of them
+  return { all, drawn, calls, long: m.long.filter(([at]) => at >= began && at < ended).map(([, took]) => took) };
 }"""
 
 # Changes something and says how long the page stood still for it, all together and in one go
@@ -379,6 +383,8 @@ def measure(p: Any, folder: Path, args: argparse.Namespace, waits: bool) -> dict
         run = page.evaluate(DRIVE, [path, SPEED])
         for what, value in about(run, 3).items():
             out[f"drive {name}: {what}"] = value
+        out[f"drive {name}: pauses over 50 ms"] = len(run["long"])
+        out[f"drive {name}: longest pause ms"] = max(run["long"], default=0)
         out[f"drive {name}: draw calls"] = statistics.fmean(c for c, _ in run["calls"][3:])
         out[f"drive {name}: thousand triangles"] = statistics.fmean(t for _, t in run["calls"][3:]) / 1000
     for what, mb in heap(cdp).items():
@@ -451,6 +457,7 @@ def profile(args: argparse.Namespace) -> None:
     hitches: dict[str, tuple[int, int, dict[str, float], list[str]]] = {}
     drawn: dict[str, dict[str, list[dict[str, list[float]]]]] = defaultdict(dict)
     shaders: dict[str, dict[str, int]] = {}
+    between: dict[str, dict[str, tuple[int, float, list[str]]]] = defaultdict(dict)
     with sync_playwright() as p:
         for name, folder in (("old", args.old), ("new", args.new)):
             browser = launch(p, "--enable-precise-memory-info", "--js-flags=--expose-gc")
@@ -468,6 +475,8 @@ def profile(args: argparse.Namespace) -> None:
                 taken = cdp.send("Profiler.stop")["profile"]
                 if title == "driving":
                     hitches[name] = slow_frames(taken, args.slow)
+                if title in ("driving", "the 15 s after"):
+                    between[title][name] = between_frames(taken, 15)
                 _, own, whole = tool.by_function(taken)
                 short = lambda t: {k: v / n for k, v in merged(t).items()}
                 told[f"{title}{per}"][name] = (short(own), short(whole), n)
@@ -513,6 +522,11 @@ def profile(args: argparse.Namespace) -> None:
         for part, i, what in ((0, 0, "draw calls"), (0, 1, "triangles"), (1, 0, "shaders looked for again"), (2, 0, "materials asked for their shader again, per frame")):
             side_by_side(f"{args.device} {args.quality}, {what} at {spot}", *({k: v[i] for k, v in both[name][part].items()} for name in ("old", "new")), 40 if part == 0 else 24, 0 if i == 0 else 2000)
     side_by_side(f"{args.device} {args.quality}, shaders by kind", shaders["old"], shaders["new"], 70)
+    for title, both in between.items():
+        for name, (count, whole, worst) in both.items():
+            print(f"\n== {args.device} {args.quality}, {name}, {title}: {count} times over 15 ms of work between two frames, {whole:.0f} ms in all")
+            for line in worst:
+                print(f"   {line[:260]}")
     for name, (slow, of, more, worst) in hitches.items():
         print(f"\n== {args.device} {args.quality}, {name}: {slow} of {of} frames on the drives took over {args.slow:.0f} ms. What they do more of than the others, ms each:")
         for k, v in sorted(more.items(), key=lambda t: -t[1])[:36]:
@@ -627,6 +641,31 @@ def slow_frames(profile: dict[str, Any], over: float) -> tuple[int, int, dict[st
         more[name] = sum(f.get(name, 0) for f in slow) / max(1, len(slow)) - sum(f.get(name, 0) for f in rest) / max(1, len(rest))
     worst = [" ".join(f"{k} {v:.0f}" for k, v in sorted(f.items(), key=lambda t: -t[1])[:14]) for f in slow[:6]]
     return len(slow), len(found), more, worst
+
+
+def between_frames(profile: dict[str, Any], over: float) -> tuple[int, float, list[str]]:
+    """Work in one go that is not part of a frame, such as unpacking a model that has arrived: how often it takes longer than so many milliseconds."""
+    nodes = {n["id"]: n for n in profile["nodes"]}
+    above = {c: n["id"] for n in profile["nodes"] for c in n.get("children", [])}
+    found: list[dict[str, float]] = []
+    now: dict[str, float] | None = None
+    for i, dt in zip(profile["samples"], profile["timeDeltas"]):
+        path = set()
+        while i in above:
+            f = nodes[i]["callFrame"]
+            path.add(f["functionName"] or f"(anonymous {f['lineNumber'] + 1})")
+            i = above[i]
+        if "gameFrame" in path or path & {"(idle)", "(program)"} or not path:
+            now = None
+            continue
+        if now is None:
+            now = defaultdict(float)
+            found.append(now)
+        now["all"] += dt / 1000
+        for name in path:
+            now[name] += dt / 1000
+    long = sorted((f for f in found if f["all"] > over), key=lambda f: -f["all"])
+    return len(long), sum(f["all"] for f in found), [" ".join(f"{k} {v:.0f}" for k, v in sorted(f.items(), key=lambda t: -t[1])[:12]) for f in long[:8]]
 
 
 def side_by_side(title: str, old: dict[str, float], new: dict[str, float], top: int, less: float = 0) -> None:
