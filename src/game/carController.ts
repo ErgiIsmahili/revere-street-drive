@@ -889,7 +889,11 @@ export class CarController {
     }
   }
 
+  /** Seconds on the road since it was put somewhere, at the start, by a reset or by a jump. crashes.ts counts them. */
+  public sincePut = 0;
+
   public teleport(x: number, z: number, heading: number): void {
+    this.sincePut = 0;
     this.x = x;
     this.z = z;
     this.heading = heading;

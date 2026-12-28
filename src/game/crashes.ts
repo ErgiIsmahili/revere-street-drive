@@ -22,6 +22,9 @@ export interface Crashes extends Feature {
   drove(dt: number, hit: TrafficHit): void;
 }
 
+/** Traffic does no damage for this long after the car was put somewhere (s). */
+const GRACE = 4;
+
 /** What happens when the player runs into something: how it sounds, and what it leaves on the car. */
 export function mountCrashes({ scene, camera, car, audio, world }: GameContext): Crashes {
   const impacts = new Impacts();
@@ -65,7 +68,9 @@ export function mountCrashes({ scene, camera, car, audio, world }: GameContext):
     const [fx, fz] = [Math.sin(car.heading), -Math.cos(car.heading)];
     const { body } = car.vehicle;
     const seen = (dx: number, dz: number): [number, number] => [-dx * fz + dz * fx, -(dx * fx + dz * fz)];
-    if (hit.who) {
+    // After a reset or a jump the car can stand right in front of others, who need a moment to see it
+    car.sincePut += dt;
+    if (hit.who && car.sincePut > GRACE) {
       const c = hit.who;
       now = against(hit.pushX, hit.pushZ, c.fx * c.currentSpeed, c.fz * c.currentSpeed);
       // About where the two of them meet
@@ -80,7 +85,7 @@ export function mountCrashes({ scene, camera, car, audio, world }: GameContext):
       const [dx, dz] = seen(now.nx, now.nz);
       audio.say({ hit: { what: now.what, ride, hard, pan: -dx } });
       car.damage.hit(dx, dz, hard, spot?.[0], spot?.[1]);
-      if (hit.who && ride !== 'bicycle') dent(hit.who, hard);
+      if (hit.who && car.sincePut > GRACE && ride !== 'bicycle') dent(hit.who, hard);
       burst(now, hard, ride);
     }
 

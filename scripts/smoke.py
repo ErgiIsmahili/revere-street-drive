@@ -887,16 +887,24 @@ def run_into_it(page: Page, name: str) -> None:
       window.marks = () => ({ worn: car.damage.dents.worn, bent: car.damage.dents.bent, copies: car.damage.panels.filter((p) => p.bent).length });
     }""")
     page.wait_for_function("() => __revereBench.game().audio.city?.tell && __revereBench.game().car.damage.dents", timeout=60_000)
+    page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); }")
+    lamps = page.evaluate("() => __revereBench.game().car.damage.told?.dentLamps.value.toArray() ?? [0, 0, 0, 0]")
+    check(lamps == [0, 0, 0, 0], "a car nobody ran into has four whole lamps", str(lamps))
     plays = page.evaluate("""() => {
       const { audio } = __revereBench.game();
-      const ear = audio.ctx.createAnalyser();
-      ear.fftSize = 32768; // the last 0.7 s, since a picture takes nearly as long here and a crash is over sooner
-      audio.cityGain.connect(ear);
+      // The last 3 seconds, since one picture can take a whole second here and a crash is over sooner
+      const ears = [0, 0.7, 1.4, 2.1].map((late) => {
+        const ear = Object.assign(audio.ctx.createAnalyser(), { fftSize: 32768 });
+        audio.cityGain.connect(new DelayNode(audio.ctx, { maxDelayTime: 3, delayTime: late })).connect(ear);
+        return ear;
+      });
       window.cityLevel = () => {
-        const wave = new Float32Array(ear.fftSize);
-        ear.getFloatTimeDomainData(wave);
         let loudest = 0;
-        for (let i = 0; i < wave.length; i += 1024) loudest = Math.max(loudest, wave.subarray(i, i + 1024).reduce((sum, v) => sum + v * v, 0));
+        for (const ear of ears) {
+          const wave = new Float32Array(ear.fftSize);
+          ear.getFloatTimeDomainData(wave);
+          for (let i = 0; i < wave.length; i += 1024) loudest = Math.max(loudest, wave.subarray(i, i + 1024).reduce((sum, v) => sum + v * v, 0));
+        }
         return Math.sqrt(loudest / 1024);
       };
       return audio.ctx.state === 'running';
@@ -928,7 +936,7 @@ def run_into_it(page: Page, name: str) -> None:
     page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); document.getElementById('btn-audio').click(); }")
     marks = page.evaluate("() => marks()")
     check(marks == {"worn": False, "bent": False, "copies": 0}, "it is as good as new after a reset", str(marks))
-    page.wait_for_timeout(1600)  # longer than what cityLevel listens back
+    page.wait_for_timeout(4000)  # longer than what cityLevel listens back
     if plays:
         check(page.evaluate("() => cityLevel()") < 0.0001, "and all is quiet once the sound is off")
 

@@ -16,7 +16,12 @@ export interface WeatherNow {
   wind: number;
   /** In °C, or null when nobody measured it. */
   temperature: number | null;
+  /** When it was measured (ms since 1970). Only real weather has this. */
+  at?: number;
 }
+
+/** Whether one answer about the real weather was measured later than another. Without a time nobody knows, so then it is. */
+export const isLater = (now: WeatherNow, before: WeatherNow): boolean => now.at === undefined || before.at === undefined || now.at > before.at;
 
 /** What it is like when somebody picks a kind of weather by hand. */
 export const PICKED: Record<Weather, WeatherNow> = {
@@ -42,6 +47,7 @@ export function readWeather(from: unknown): WeatherNow | null {
   if (!kind) return null;
   const share = (v: unknown): number => clamp(number(v) ?? 0);
   const temperature = number(w.temperature);
+  const at = number(w.at);
   return {
     kind,
     amount: share(w.amount),
@@ -49,6 +55,7 @@ export function readWeather(from: unknown): WeatherNow | null {
     lying: share(w.lying),
     wind: clamp(number(w.wind) ?? 0, 0, 40),
     temperature: temperature === null ? null : clamp(temperature, -40, 45),
+    ...(at !== null && { at }),
   };
 }
 
@@ -177,5 +184,6 @@ export function readStation(latest: unknown, before: unknown, now: number): Weat
     lying: short(snowLeft(before, now)),
     wind: Math.round(clamp(o.wind ?? 3, 0, 40)),
     temperature: o.temperature === null ? null : Math.round(o.temperature),
+    at: o.at,
   };
 }
