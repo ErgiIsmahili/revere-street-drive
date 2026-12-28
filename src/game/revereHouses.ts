@@ -78,12 +78,13 @@ export interface HouseSpec {
   panels?: Panel[];
   /**
    * Gables on the front of a side or hipped roof: middle, half the width, color of the siding (as the wall below it if left out), pitch, and
-   * how many meters that part of the house stands in front of the rest. `attic` is the window in them, '' for none.
+   * how many meters that part of the house stands in front of the rest. `attic` is the window in them, '' for none. With 'hip' as its pitch
+   * that part ends in a slope instead. On other roofs they stand on the edge of the porch roof.
    */
-  gables?: [number, number, (string | null)?, (number | null)?, number?][];
+  gables?: [number, number, (string | null)?, (number | 'hip' | null)?, number?][];
   /** Stacked front porches: left edge, right edge (-1 to 1 across the front), then how many floors have one. */
   decks?: [number, number, number];
-  /** The porch lies inside the front, under the roof of the house. */
+  /** The porch lies inside the front, under the roof of the house. Beside a part that stands out it goes back as far as the rest. */
   deckIn?: boolean;
   /** Leaves the top porch open to the sky with a rail around it, instead of a roof. */
   deckOpen?: boolean;
@@ -1149,7 +1150,9 @@ export class HouseBuilder {
     const posts = Math.max(2, Math.round((x1 - x0) / 2.1) + 1);
     const mid = (x0 + x1) / 2;
     const under = raise - 0.2;
-    if (under > 0.25) {
+    // One under the roof of the house has a foundation like it, and no rails where it is only a step up
+    if (spec.deckIn) this.box(x0, -0.3, D, x1, under, z - 0.02, rgb(spec.base?.startsWith('#') ? spec.base : '#a9a69f'), 'kt', 'footing');
+    else if (under > 0.25) {
       const m = Math.max(1, Math.round((x1 - x0) / 1.6));
       const lx = (i: number): number => x0 + ((x1 - x0) * i) / m;
       for (let i = 0; i < m; i++) this.panel('lattice', [lx(i), 0, z - 0.03], [lx(i + 1), 0, z - 0.03], [lx(i + 1), under, z - 0.03], [lx(i), under, z - 0.03], wood);
@@ -1168,6 +1171,7 @@ export class HouseBuilder {
         this.box(x0, lid - 0.22, z - 0.21, x1, lid, z - 0.02, wood, 'tk');
       }
       const fence = (a: V3, b: V3): void => {
+        if (spec.deckIn && raise < 0.6 && k === 0) return;
         if (spec.deckSolid && k > 0) {
           const h = 0.95;
           this.quad(this.wall, a, b, [b[0], b[1] + h, b[2]], [a[0], a[1] + h, a[2]], [0, 0, 1, 0, 1, 1, 0, 1], rgb(spec.wall));
@@ -1220,6 +1224,14 @@ export class HouseBuilder {
       } else {
         const rise = n === wallFloors ? 0.5 : 0.45;
         this.plane([x0 - 0.25, lid, z + 0.25], [x1 + 0.25, lid, z + 0.25], [x1 + 0.25, lid + rise, D], [x0 - 0.25, lid + rise, D], roof, trim, 0.17);
+        // Small gables on its edge, mostly over the steps
+        if (spec.type !== 'side' && spec.type !== 'hip') for (const [at, half, color, pitch] of spec.gables ?? []) {
+          const [x, h] = [at * W, half * W];
+          const [low, top, front] = [lid + 0.02, lid + 0.02 + h * (typeof pitch === 'number' ? pitch : 0.65), z + 0.3];
+          this.quad(this.wall, [x - h, low, front - 0.1], [x + h, low, front - 0.1], [x, top, front - 0.1], [x, top, front - 0.1], [-h / CLAP_TILE, 0, h / CLAP_TILE, 0, 0, (top - low) / CLAP_TILE, 0, (top - low) / CLAP_TILE], rgb(color ?? spec.wall));
+          this.plane([x - h - 0.12, low - 0.08, D], [x - h - 0.12, low - 0.08, front], [x, top + 0.04, front], [x, top + 0.04, D], roof, trim, 0.12);
+          this.plane([x + h + 0.12, low - 0.08, front], [x + h + 0.12, low - 0.08, D], [x, top + 0.04, D], [x, top + 0.04, front], roof, trim, 0.12);
+        }
       }
     }
     return z;
@@ -1474,7 +1486,6 @@ export class HouseBuilder {
       cuts.push([(at - half) * W, (at + half) * W, D + out - lap, D + out, D + out]);
     }
     if (well) cuts.push([...well, D - jut, D - jut]);
-    if (spec.deckIn && spec.decks) cuts.push([spec.decks[0] * W, spec.decks[1] * W, D - 1.9, D - 1.9, spec.decks[2] > 1 ? D - 1.9 : null]);
     // A carport is as deep as a car is long, with a room behind it where the house is deeper
     const port: Bay | null = spec.carport ? [Math.max(-W, spec.carport[0] * W), Math.min(W, spec.carport[1] * W), Math.max(-D + 0.6, D - 5.6)] : null;
     if (port) cuts.push([port[0], port[1], port[2], port[2]]);
@@ -1484,6 +1495,16 @@ export class HouseBuilder {
       for (const c of cuts) if (x > c[0] && x < c[1]) z = c[2 + level] ?? z;
       return z;
     };
+    // A porch inside the front: from its wall to the edge of its floor
+    let inner: V2 | null = null;
+    if (spec.deckIn && spec.decks) {
+      const [a, b, floors] = spec.decks;
+      const edge = wallAt(((a + b) / 2) * W);
+      // At the joint with a part that stands back a little, its wall is in line with that one
+      const next = a < -0.95 ? beside.l : b > 0.95 ? beside.r : undefined;
+      inner = [edge > D + 0.9 ? D : next && next[1] < D - 0.8 && next[1] > D - 2.6 ? next[1] : edge - 1.9, edge];
+      cuts.push([a * W, b * W, inner[0], inner[0], floors > 1 ? inner[0] : null]);
+    }
     const line = (level: 0 | 1 | 2): [number, number, number][] => {
       const at = [...new Set([-W, ...cuts.flatMap((c) => [c[0], c[1]]), W])].filter((x) => x >= -W && x <= W).sort((p, q) => p - q);
       const out: [number, number, number][] = [];
@@ -1754,8 +1775,8 @@ export class HouseBuilder {
         openZ = z + land + (wantStairs === 'front' ? stairRun : 0);
       }
     } else if (entry === 'porch' && spec.decks) {
-      const wall = spec.deckIn ? D - 1.9 : D;
-      const z = this.porches(spec, W, wall, 1.9, raise, eave, wallFloors, doorX, trim, roof, rail, railCell, tread, hangDoor);
+      const [wall, edge] = inner ?? [D, D + 1.9];
+      const z = this.porches(spec, W, wall, edge - wall, raise, eave, wallFloors, doorX, trim, roof, rail, railCell, tread, hangDoor);
       hangFront(doorX, raise, spec.deckRoom === 'all' || spec.deckRoom === 'ground' ? z : wall);
       this.steps(doorX, z, raise, 1.45, 'front', tread, rail, railCell, skirt, false);
       openZ = z + stairRun;
@@ -2110,22 +2131,35 @@ export class HouseBuilder {
       const r = s < 0 ? r0 : r1;
       this.slope(cut([[s * w, s * d], [s * w, -s * d], [r, -s * rz], [r, s * rz]]), { y: e + m * w, m, down: [s, 0] }, roof, trim, eaves);
     }
-    const gables = (spec.gables ?? []).map(([at, half, color, pitch]) => {
-      const [x, h] = [at * W, half * W];
+    const gables = (spec.gables ?? []).map(([at, half, color, pitch, out = 0]) => {
+      const [x, h, z] = [at * W, half * W, wallAt(at * W)];
+      // One that ends in a slope has its eaves all around, as high and as wide as those of the house, and when it is wide a ridge along the front
+      const run = Math.min(h + w - W, d - rz);
+      if (pitch === 'hip') return { x, h: run, flat: h + w - W - run, p: m, top: e + m * run, z: D + out, color, sloped: true };
       // Never higher than the roof it runs back into
       const rise = Math.min(h * (pitch ?? Math.max(m, 0.55)), e + m * Math.min(d - rz, hip ? w - Math.abs(x) : d) - eave - 0.12);
-      return { x, h, p: rise / h, top: eave + rise + 0.05, z: wallAt(x), color };
+      return { x, h, flat: 0, p: rise / h, top: eave + rise + 0.05, z: z < D - 0.5 ? D : z, color, sloped: false };
     }).filter((g) => g.p > 0.1).sort((a, b) => a.x - b.x);
     // Between the middles of two gables, the slope shows where it is higher than their roofs
     for (let i = 0; i <= gables.length; i++) {
       let plan = cut([[x0, d], [x1, d], [r1, rz], [r0, rz]]);
       for (const [g, s] of [[gables[i - 1], 1], [gables[i], -1]] as const) {
-        if (g) plan = clip(clip(plan, (x) => s * (x - g.x)), (x, z) => high(front, x, z) - g.top + g.p * s * (x - g.x));
+        if (g) plan = clip(clip(plan, (x) => s * (x - g.x) - g.flat), (x, z) => high(front, x, z) - g.top + g.p * (s * (x - g.x) - g.flat));
       }
       this.slope(plan, front, roof, trim, eaves);
     }
     for (const g of gables) {
       const zf = Math.max(g.z, D) + d - D;
+      if (g.sloped) {
+        const [a, b, c] = [g.x - g.flat - g.h, g.x + g.flat + g.h, zf - g.h];
+        const [l, r] = [g.x - g.flat, g.x + g.flat];
+        const own = (x: number, z: number): boolean => z > zf - 0.01 || x < a + 0.01 || x > b - 0.01;
+        this.slope([[a, zf], [b, zf], [r, c], [l, c]], { y: e + m * zf, m, down: [0, 1] }, roof, trim, own);
+        this.slope([[a, d], [a, zf], [l, c], [l, d - g.h]], { y: g.top - m * l, m, down: [-1, 0] }, roof, trim, own);
+        this.slope([[b, zf], [b, d], [r, d - g.h], [r, c]], { y: g.top + m * r, m, down: [1, 0] }, roof, trim, own);
+        if (g.flat) this.slope([[l, c], [r, c], [r, d - g.h], [l, d - g.h]], { y: g.top, m: 0, down: [0, 1] }, roof, trim, () => false);
+        continue;
+      }
       const back = (y: number): number => Math.min(zf - 0.05, (front.y - y) / m);
       const o = g.h + 0.24;
       const low = g.top - g.p * o;
