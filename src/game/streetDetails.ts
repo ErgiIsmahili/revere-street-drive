@@ -3,11 +3,9 @@ import * as THREE from 'three';
 import {
   REVERE_CITY,
   getEffectiveRoadWidth,
-  isOceanCoordinate,
 } from '../data/revereCity';
 import { upgradeTextureFromUrl } from './externalModels';
-import { standAt } from './revereGround';
-import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
+import { snowHold } from './groundCover';
 import {
   buildChunkedInstancedMesh,
   InstancedPlacement,
@@ -31,26 +29,20 @@ export interface StreetDetailsController {
 
 /**
  * Adds authentic Greater Boston / Revere street-level realism details (all spatially chunked):
- * 1. Road surface decals: cast-iron manhole covers, curb storm drain grates & weathered tar patches
+ * 1. Road surface decals: cast-iron manhole covers & curb storm drain grates
  * 2. Sagging catenary power lines connecting consecutive residential wooden utility poles
  * 3. Mirror-reflective dark wet-sand shoreline band curving along Revere Beach
- * 4. Residential curbside rolling trash/recycling barrels
- * 5. Warm glowing porch light sconces on Revere houses (brightening at Golden Hour & Night)
+ * 4. Warm glowing porch light sconces on Revere houses (brightening at Golden Hour & Night)
  */
 export function buildRevereStreetDetails(
   parent: THREE.Group,
-  roadGrid: RoadClearanceGrid,
-  collider: SpatialColliderGrid,
-  chunkMgr: SpatialChunkManager,
-  isInsideParkingLot?: (x: number, z: number) => boolean
+  chunkMgr: SpatialChunkManager
 ): StreetDetailsController {
   // ---------------------------------------------------------------------------
-  // 1. Road Surface Decals (Manhole covers, curb storm drains & tar utility patches)
+  // 1. Road Surface Decals (manhole covers & curb storm drains)
   // ---------------------------------------------------------------------------
   const manholeSpots: InstancedPlacement[] = [];
   const drainSpots: InstancedPlacement[] = [];
-  const tarPatchSpots: InstancedPlacement[] = [];
-  const trashBarrelSpots: InstancedPlacement[] = [];
 
   let seed = 7331;
   const rand = () => {
@@ -117,51 +109,6 @@ export function buildRevereStreetDetails(
         });
       }
 
-      // Weathered asphalt utility tar patches breaking up uniform pavement
-      if (tarPatchSpots.length < 520 && len >= 22 && rand() < 0.45) {
-        const d = 8 + rand() * (len - 16);
-        const off = (rand() - 0.5) * Math.max(1.0, halfW - 1.4);
-        const tx = a[0] + ux * d + nx * off;
-        const tz = a[1] + uz * d + nz * off;
-        const hdg = roadHdg + (rand() - 0.5) * 0.16;
-        const sl = getTerrainPitchRoll(tx, tz, hdg, 1.5);
-        tarPatchSpots.push({
-          x: tx,
-          y: getTerrainHeight(tx, tz) + 0.147,
-          z: tz,
-          rx: sl.pitch,
-          ry: -hdg,
-          rz: -sl.roll,
-          sx: 0.8 + rand() * 0.9,
-          sy: 1,
-          sz: 0.75 + rand() * 1.15,
-        });
-      }
-
-      // Curbside rolling residential trash barrels tucked neatly near residential sidewalks
-      if (road.t === 2 && trashBarrelSpots.length < 440 && len >= 18 && rand() < 0.42) {
-        const side: 1 | -1 = rand() < 0.5 ? 1 : -1;
-        const d = 7 + rand() * (len - 14);
-        const curbOff = halfW + 1.15;
-        const tx = a[0] + ux * d + nx * curbOff * side;
-        const tz = a[1] + uz * d + nz * curbOff * side;
-        if (
-          !isOceanCoordinate(tx, tz) &&
-          !(isInsideParkingLot && isInsideParkingLot(tx, tz)) &&
-          roadGrid.minCurbClearance(tx, tz) >= 0.4 &&
-          !collider.touches(tx, tz, 0.55)
-        ) {
-          const isGreen = rand() < 0.58;
-          trashBarrelSpots.push({
-            x: tx,
-            y: standAt(tx, tz, roadGrid),
-            z: tz,
-            ry: -roadHdg + (rand() - 0.5) * 0.35,
-            colorHex: isGreen ? 0x1e5638 : 0x262c34,
-          });
-        }
-      }
-
       accum += len;
     }
   }
@@ -170,7 +117,8 @@ export function buildRevereStreetDetails(
   if (manholeSpots.length > 0) {
     const mhGeom = new THREE.PlaneGeometry(0.84, 0.84);
     mhGeom.rotateX(-Math.PI / 2);
-    const mhMat = new THREE.MeshStandardMaterial({
+    // Plowed with the street around it
+    const mhMat = snowHold(new THREE.MeshStandardMaterial({
       map: createManholeCoverTexture(),
       transparent: true,
       roughness: 0.58,
@@ -178,7 +126,7 @@ export function buildRevereStreetDetails(
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
-    });
+    }), 0);
     buildChunkedInstancedMesh(mhGeom, mhMat, manholeSpots, parent, chunkMgr, {
       chunkSize: 220,
       maxDist: 135,
@@ -200,52 +148,6 @@ export function buildRevereStreetDetails(
     buildChunkedInstancedMesh(drGeom, drMat, drainSpots, parent, chunkMgr, {
       chunkSize: 220,
       maxDist: 125,
-    });
-  }
-
-  if (tarPatchSpots.length > 0) {
-    const tpGeom = new THREE.PlaneGeometry(1.55, 2.3);
-    tpGeom.rotateX(-Math.PI / 2);
-    const tpMat = new THREE.MeshStandardMaterial({
-      color: 0x25282e,
-      transparent: true,
-      opacity: 0.38,
-      roughness: 0.72,
-      metalness: 0.05,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    });
-    buildChunkedInstancedMesh(tpGeom, tpMat, tarPatchSpots, parent, chunkMgr, {
-      chunkSize: 240,
-      maxDist: 165,
-    });
-  }
-
-  if (trashBarrelSpots.length > 0) {
-    const binGeom = new THREE.BoxGeometry(0.54, 0.96, 0.58);
-    binGeom.translate(0, 0.48, 0);
-    const binMat = new THREE.MeshStandardMaterial({
-      roughness: 0.68,
-      metalness: 0.08,
-    });
-    buildChunkedInstancedMesh(binGeom, binMat, trashBarrelSpots, parent, chunkMgr, {
-      chunkSize: 200,
-      maxDist: 130,
-      useColors: true,
-      receiveShadow: true,
-    });
-
-    const lidGeom = new THREE.BoxGeometry(0.58, 0.07, 0.62);
-    lidGeom.translate(0, 0.99, 0);
-    const lidMat = new THREE.MeshStandardMaterial({
-      color: 0x181c22,
-      roughness: 0.55,
-      metalness: 0.12,
-    });
-    buildChunkedInstancedMesh(lidGeom, lidMat, trashBarrelSpots, parent, chunkMgr, {
-      chunkSize: 200,
-      maxDist: 130,
     });
   }
 
@@ -327,7 +229,7 @@ export function buildRevereStreetDetails(
   wetAlphaTex.wrapS = THREE.ClampToEdgeWrapping;
   wetAlphaTex.wrapT = THREE.RepeatWrapping;
 
-  const wetSandMat = new THREE.MeshPhysicalMaterial({
+  const wetSandMat = snowHold(new THREE.MeshPhysicalMaterial({
     side: THREE.DoubleSide,
     color: 0x8f7a62,
     map: wetDiffTex,
@@ -344,7 +246,7 @@ export function buildRevereStreetDetails(
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
-  });
+  }), 0);
   const wetShoreMesh = new THREE.Mesh(wetGeom, wetSandMat);
   wetShoreMesh.receiveShadow = true;
   parent.add(wetShoreMesh);

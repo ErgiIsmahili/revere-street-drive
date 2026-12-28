@@ -221,6 +221,12 @@ export const HELLO: Lines = {
     "I'm dripping on your seat. I see it. Sorry.",
   ],
   mist: ["Fog's in. The ocean is still there, I checked."],
+  snow: [
+    'I shoveled for an hour. The plow took ten seconds.',
+    'Somebody put a beach chair in my parking spot. Fair enough.',
+    'Snow on the beach. Only here, right?',
+  ],
+  cloudy: ['Gray sky, gray ocean. My favorite, honestly.'],
   group: [
     'We agreed on the place. It only took an hour.',
     "Sorry, we're loud. We're not even trying.",
@@ -304,6 +310,7 @@ export const ON_THE_WAY: Lines = {
     'The car drives better than my brother.',
   ],
   rain: ['Puddle. Puddle. That one was a pond.', 'Low tide, high tide, and then this.'],
+  snow: ['Look at the roofs. Like somebody iced the whole city.', 'Everybody bought the bread and the milk already.'],
   night: ['You can hear the beach from here at night.', 'The lights on the water. I never get tired of it.'],
   golden: ['Look at that sky. Not you. You watch the road.'],
   water: ['This is the ocean. I said the other way.', 'My shoes were dry this morning.', 'I did not dress for this.'],

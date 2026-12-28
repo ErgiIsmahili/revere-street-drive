@@ -1,6 +1,8 @@
 import './style.css';
 import * as THREE from 'three';
+import { FINISHED, layFinish } from './game/finish';
 import { Ps5PostPipeline, getMoodForAtmosphere, mixMoods } from './game/postProcessing';
+import { layShadowFade, SunShadow } from './game/sunShadow';
 import {
   REVERE_LANDMARKS,
   getCoastXAtZ,
@@ -17,9 +19,12 @@ import { CarController, CarModelId, DriveInputs } from './game/carController';
 import { CAR_BODIES } from './game/carModels';
 import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
-import { NpcSystem } from './game/npcs';
+import { NpcSystem, mostPeople } from './game/npcs';
+import { peopleAround } from './game/peopleAround';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
+import { mountCityAround } from './game/cityAround';
+import { mountCrashes } from './game/crashes';
 import { MinimapRenderer } from './game/minimap';
 import type { OtherCar } from './game/autopilot';
 import { mountGps } from './game/gps';
@@ -30,7 +35,15 @@ import { HoopsHud } from './game/hoopsHud';
 import { TennisEngine, type TennisHudState } from './game/tennisEngine';
 import { TennisHud } from './game/tennisHud';
 import { LivingWorldSystem } from './game/livingWorld';
-import { WeatherMode, WeatherSystem } from './game/weather';
+import { setWear } from './game/wear';
+import { layGroundCover, setSnow } from './game/groundCover';
+import { windForce } from './game/revereTrees';
+import { pickSeason } from './game/season';
+import { mountSeasonChoice, mountWeatherChoice, savedWeather, type WeatherChoice } from './game/skySettings';
+import { RealWeather, weatherServer } from './game/realWeather';
+import { WeatherSystem } from './game/weather';
+import { cloudsIn, fogIn, isGray, snowAir } from './game/weatherLook';
+import { PICKED, WEATHERS, isLater, type WeatherNow } from './net/weather';
 import { BenchCameraPose, BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CameraTargetOverride, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager, isShortcut, isTyping } from './game/inputManager';
@@ -49,7 +62,7 @@ import { Gearbox } from './game/gearbox';
 import { Rush } from './game/rush';
 import { readBest, saveChoice } from './game/savedChoice';
 import { breathe, markGameStarted } from './game/startup';
-import { forgetCrashes, isLightMode, isPhoneMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
+import { forgetCrashes, isLightMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
 import { type Feature, type Focus, type GameContext, MapDots } from './game/context';
 import { ProfileStore } from './game/profile';
@@ -72,7 +85,7 @@ import { mountTutorial } from './game/tutorial';
 import { mountRoom } from './net/room';
 import { roomServer } from './net/server';
 import type { RoomSky } from './net/sky';
-import { ATMOSPHERES, type AtmospherePreset, madeSky, skyAt } from './game/atmosphere';
+import { ATMOSPHERES, type AtmospherePreset, madeSky, mistSky, mixLooks, rainSky, skyAt } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
 import { mountTimeControl } from './game/timeControl';
 import { icon } from './game/dom';
@@ -140,6 +153,8 @@ async function bootstrap(): Promise<void> {
   const profile = new ProfileStore(temporary);
   const account = new Account(profile, temporary ? null : roomServer());
   const opening = account.start(SERVER_PATIENCE);
+  // Tests have clear weather unless they set it
+  const realWeather = new RealWeather(bench.enabled ? null : weatherServer());
   // Building the city keeps the page too busy to download anything, so the film has to be here first
   await loading?.clipReady;
   if (keepsCrashing()) {
@@ -188,11 +203,13 @@ async function bootstrap(): Promise<void> {
   renderer.setSize(initView.w, initView.h, false);
   renderer.shadowMap.enabled = initPreset.shadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  layFinish();
+  layShadowFade();
+  renderer.toneMapping = FINISHED;
   // Asking for a shader's error report makes the game wait for the graphics chip, so only tests do
   renderer.debug.checkShaderErrors = bench.looksForErrors || import.meta.env.DEV;
 
+  layGroundCover();
   const scene = new THREE.Scene();
   scene.environmentIntensity = 0.5;
   skipHiddenObjects(scene);
@@ -210,6 +227,11 @@ async function bootstrap(): Promise<void> {
   /** The hour the player set on the clock, or null for one of the three looks made by hand. */
   let setHour: number | null = null;
   let sky = madeSky(timeOfDay);
+  /** 0 from sunset to sunrise, 1 once the sun is well up. */
+  const daylight = () => (sky.time === sky.from && sky.mix === 0 ? Number(sky.time === 'day') : sky.to === 'day' ? sky.mix : 0);
+
+  /** The same under rain clouds, which hide the colors of a sunset but not all of its light. */
+  const rainLight = () => Math.max(daylight(), 0.75 * (1 - sky.look.lamps));
 
   let postEnabled = initPreset.bloom || initPreset.ssao || initPreset.smaa;
   const _sunDirScratch = new THREE.Vector3(0.5, 0.5, 0.3).normalize();
@@ -224,7 +246,7 @@ async function bootstrap(): Promise<void> {
   const syncPostMood = () => {
     if (!postPipeline) return;
     _sunDirScratch.set(...(sky.look.seenSun ?? sky.look.sunPos)).normalize();
-    const [from, to] = [getMoodForAtmosphere(sky.from, currentWeather), getMoodForAtmosphere(sky.to, currentWeather)];
+    const [from, to] = [getMoodForAtmosphere(sky.from, currentWeather.kind), getMoodForAtmosphere(sky.to, currentWeather.kind)];
     postPipeline.applyMood(sky.mix > 0 ? mixMoods(from, to, sky.mix) : from, _sunDirScratch);
     postPipeline.setBloomEnabled(bloomEnabled);
     postPipeline.setAoEnabled(QUALITY_PRESETS[currentQuality].ssao);
@@ -283,7 +305,7 @@ async function bootstrap(): Promise<void> {
   let pmrem: THREE.PMREMGenerator | null = null;
   const envScene = new THREE.Scene();
   const envSky = createSkyDome();
-  envSky.mesh.scale.setScalar(0.05);
+  envSky.mesh.scale.setScalar(0.03); // three.js sees no farther than 100 m here, and what is beyond is black in every mirror
   envScene.add(envSky.mesh);
   /** The painted sky's reflections. Unlike the photo skies, three.js cannot make these by itself. */
   let paintedEnv: THREE.WebGLRenderTarget | null = null;
@@ -293,18 +315,17 @@ async function bootstrap(): Promise<void> {
   const wantReflections = () => bloomEnabled || QUALITY_PRESETS[currentQuality].envMap;
 
   const paintReflections = (p: AtmospherePreset, rainAmt: number) => {
-    envSky.uniforms.topColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x2c3747 : p.skyTop);
-    envSky.uniforms.midColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x455264 : p.skyMid);
-    envSky.uniforms.horizonColor.value.setHex(
-      rainAmt > 0.5 ? (p.nightFactor > 0.5 ? 0x0b1220 : 0x708094) : p.skyHorizon
-    );
+    const seen = rainAmt === 0 || p.nightFactor > 0.5 ? p : { ...p, ...(rainAmt > 0.5 ? rainSky(rainLight()) : mistSky(p, daylight())) };
+    envSky.uniforms.topColor.value.setHex(seen.skyTop);
+    envSky.uniforms.midColor.value.setHex(seen.skyMid);
+    envSky.uniforms.horizonColor.value.setHex(rainAmt > 0.5 && p.nightFactor > 0.5 ? 0x0b1220 : seen.skyHorizon);
     envSky.uniforms.farMid.value.setHex(p.farMid ?? p.skyMid);
     envSky.uniforms.farHorizon.value.setHex(p.farHorizon ?? p.skyHorizon);
-    if (rainAmt > 0.5) {
+    if (rainAmt > 0) {
       envSky.uniforms.farMid.value.copy(envSky.uniforms.midColor.value);
       envSky.uniforms.farHorizon.value.copy(envSky.uniforms.horizonColor.value);
     }
-    envSky.uniforms.cloudColor.value.setHex(rainAmt > 0.5 && p.nightFactor < 0.5 ? 0x6f7c8c : p.cloudColor);
+    envSky.uniforms.cloudColor.value.setHex(seen.cloudColor);
     envSky.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     envSky.uniforms.sunColor.value.setHex(p.sunColor);
     envSky.uniforms.uNightFactor.value = p.nightFactor;
@@ -317,24 +338,12 @@ async function bootstrap(): Promise<void> {
   const skyDome = createSkyDome();
   scene.add(skyDome.mesh);
 
-  const hemiLight = new THREE.HemisphereLight(0x94c2ed, 0x2a333c, 0.42);
-  scene.add(hemiLight);
-
-  const sunLight = new THREE.DirectionalLight(0xfff2da, 4.15);
-  sunLight.castShadow = initPreset.shadows;
-  sunLight.shadow.mapSize.set(initPreset.shadowMapSize, initPreset.shadowMapSize);
-  sunLight.shadow.camera.near = 12;
-  sunLight.shadow.camera.far = 760;
-  const d = initPreset.shadowFrustum;
-  sunLight.shadow.camera.left = -d;
-  sunLight.shadow.camera.right = d;
-  sunLight.shadow.camera.top = d;
-  sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.00028;
-  sunLight.shadow.normalBias = 0.026;
-  sunLight.shadow.radius = 2.2;
-  scene.add(sunLight);
-  scene.add(sunLight.target);
+  // How bright each of them is comes from applyAtmosphere
+  const hemiLight = new THREE.HemisphereLight();
+  const fillLight = new THREE.AmbientLight();
+  const sunLight = new THREE.DirectionalLight();
+  const sunShadow = new SunShadow(sunLight, initPreset);
+  scene.add(hemiLight, fillLight, sunLight, sunLight.target);
 
   const compactTextures = isTouchDevice || currentQuality === 'low';
   const holdFilm = (on: boolean) => loading?.hold(on);
@@ -362,7 +371,7 @@ async function bootstrap(): Promise<void> {
   const traffic = new TrafficSystem(scene, camera);
   const livingWorld = new LivingWorldSystem(scene);
   const weather = new WeatherSystem(scene);
-  const npcs = new NpcSystem(scene, isLightMode() ? 14 : isPhoneMode() ? 30 : isTouchDevice ? 58 : 80, world.getWalkSurfaceY);
+  const npcs = new NpcSystem(scene, mostPeople(isTouchDevice), world.footing);
   npcs.initAround(startStop.x, startStop.z);
   const minimap = new MinimapRenderer(
     document.getElementById('minimap-canvas') as HTMLCanvasElement
@@ -383,7 +392,11 @@ async function bootstrap(): Promise<void> {
 
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
   const rush = new Rush(scene, camera, car);
-  let currentWeather: WeatherMode = 'clear';
+  let currentWeather = PICKED.clear;
+  /** The sky follows the real weather, rather than what somebody picked. */
+  let weatherIsReal = false;
+  /** How much snow lies right now, on its way to what the weather says. Starts there. */
+  let snowLies: number | null = null;
   let gameMode: GameMode = 'roam';
 
   const runCourse = REVERE_LANDMARKS;
@@ -464,19 +477,30 @@ async function bootstrap(): Promise<void> {
     toastTimer = duration;
   };
 
-  const getWeatherFogMult = (): number =>
-    currentWeather === 'mist' ? 2.35 : currentWeather === 'rain' ? 1.88 : 1.0;
-
-  const getRainAmount = (): number => (currentWeather === 'rain' ? 1.0 : currentWeather === 'mist' ? 0.35 : 0.0);
-
   /** Reflects the sky in use, when the graphics level calls for it. */
   const syncReflections = () => {
     const on = wantReflections();
-    if (on && !photoSky && !paintedEnv) paintReflections(sky.look, getRainAmount());
+    if (on && !photoSky && !paintedEnv) paintReflections(sky.look, cloudsIn(currentWeather.kind));
     scene.environment = on ? (photoSky ?? paintedEnv?.texture ?? null) : null;
+    fillLight.visible = !on;
     // Even a hint of blur makes three.js prepare the same blurred copies that reflections use
-    scene.backgroundBlurriness = currentWeather === 'mist' ? 0.05 : on ? 0.008 : 0;
+    scene.backgroundBlurriness = on ? 0.008 : 0;
   };
+
+  const layFog = () => {
+    const { kind, amount } = currentWeather;
+    const color =
+      kind === 'snow' && timeOfDay !== 'night'
+        ? snowAir(rainLight())
+        : isGray(kind) && timeOfDay !== 'night'
+        ? rainSky(rainLight()).fogColor
+        : kind === 'mist' && timeOfDay === 'day'
+        ? 0xb5cbe0
+        : sky.look.fogColor;
+    scene.fog = new THREE.FogExp2(color, (sky.look.fogDensity * fogIn(kind, amount)) / QUALITY_PRESETS[currentQuality].fogScale);
+  };
+
+  const corners = document.querySelector<HTMLElement>('.cinematic-vignette')!;
 
   /** The photo sky goes round with the sun that is set, or its sun and the shadows would disagree. */
   const turnPhotoSky = () => {
@@ -494,15 +518,16 @@ async function bootstrap(): Promise<void> {
     sky = hour === null ? madeSky(t) : skyAt(hour);
     timeOfDay = t = sky.time;
     const p = sky.look;
-    const isRain = currentWeather === 'rain';
-    const isMist = currentWeather === 'mist';
-    const rainAmt = getRainAmount();
+    const { kind } = currentWeather;
+    // Clouds that bring snow or nothing at all give the same light as those that bring rain
+    const isRain = isGray(kind);
+    const isMist = kind === 'mist';
+    const rainAmt = cloudsIn(kind);
 
-    skyDome.uniforms.topColor.value.setHex(isRain && t !== 'night' ? 0x2c3747 : p.skyTop);
-    skyDome.uniforms.midColor.value.setHex(isRain && t !== 'night' ? 0x455264 : p.skyMid);
-    skyDome.uniforms.horizonColor.value.setHex(
-      isRain ? (t === 'night' ? 0x0a1322 : 0x708094) : isMist && t === 'day' ? 0xc2d8ec : p.skyHorizon
-    );
+    const seen = t === 'night' || !(isRain || isMist) ? p : isRain ? { ...mixLooks(p, ATMOSPHERES.day, rainLight()), ...rainSky(rainLight()) } : { ...p, ...mistSky(p, daylight()) };
+    skyDome.uniforms.topColor.value.setHex(seen.skyTop);
+    skyDome.uniforms.midColor.value.setHex(seen.skyMid);
+    skyDome.uniforms.horizonColor.value.setHex(isRain && t === 'night' ? 0x0a1322 : seen.skyHorizon);
     // In rain and mist the sky is the same all around
     const { midColor, horizonColor, farMid, farHorizon } = skyDome.uniforms;
     if (p.farMid === undefined || p.farHorizon === undefined || isRain || isMist) {
@@ -512,7 +537,7 @@ async function bootstrap(): Promise<void> {
       farMid.value.setHex(p.farMid);
       farHorizon.value.setHex(p.farHorizon);
     }
-    skyDome.uniforms.cloudColor.value.setHex(isRain && t !== 'night' ? 0x768394 : p.cloudColor);
+    skyDome.uniforms.cloudColor.value.setHex(seen.cloudColor);
     skyDome.uniforms.sunDir.value.set(...(p.seenSun ?? p.sunPos)).normalize();
     skyDome.uniforms.sunColor.value.setHex(p.sunColor);
     skyDome.uniforms.uNightFactor.value = p.nightFactor;
@@ -520,7 +545,7 @@ async function bootstrap(): Promise<void> {
     skyDome.uniforms.uFinish.value = p.finish ? 1 - p.nightFactor : 0;
     skyDome.uniforms.uRainFactor.value = rainAmt;
 
-    const showsPhoto = () => sky.look.useHdriBackground && currentWeather !== 'rain' && !isLightMode();
+    const showsPhoto = () => sky.look.useHdriBackground && currentWeather.kind === 'clear' && !isLightMode();
     if (settled || !showsPhoto()) {
       scene.background = null;
       skyDome.mesh.visible = true;
@@ -541,56 +566,62 @@ async function bootstrap(): Promise<void> {
         turnPhotoSky();
         syncReflections();
         scene.background = photo;
-        scene.backgroundIntensity = isMist ? 0.88 : 0.94;
+        scene.backgroundIntensity = 1.3;
         skyDome.mesh.visible = false;
       });
     }
     turnPhotoSky();
     if (settled) syncReflections();
 
-    const qCfg = QUALITY_PRESETS[currentQuality];
-    const fogHex =
-      isRain && t !== 'night'
-        ? 0x627285
-        : isMist && t === 'day'
-        ? 0xb5cbe0
-        : p.fogColor;
-    scene.fog = new THREE.FogExp2(fogHex, (p.fogDensity * getWeatherFogMult()) / qCfg.fogScale);
-    scene.environmentIntensity = p.envIntensity * (isRain ? 0.72 : isMist ? 0.86 : 1.0);
+    layFog();
 
+    // By day, clouds spread the light of the sun over the whole sky. Near the night they mostly take it away
+    const byDay = (dark: number, day: number) => dark + (day - dark) * (isRain ? rainLight() : daylight());
+    scene.environmentIntensity = seen.envIntensity * (isRain ? byDay(0.72, 1) : isMist ? 0.95 : 1.0);
     sunLight.color.setHex(p.sunColor);
-    sunLight.intensity = p.sunIntensity * (isRain ? 0.34 : isMist ? 0.68 : 1.0);
-    hemiLight.color.setHex(isRain && t !== 'night' ? 0x6b7c92 : p.hemiSky);
-    hemiLight.groundColor.setHex(p.hemiGround);
-    hemiLight.intensity = p.hemiIntensity * (isRain ? 1.05 : 1.0);
-    renderer.toneMappingExposure = p.exposure * (isRain ? 0.94 : 1.0);
+    sunLight.intensity = p.sunIntensity * (isRain ? byDay(0.34, 0.07) : isMist ? byDay(0.68, 0.42) : 1.0);
+    hemiLight.color.setHex(seen.hemiSky);
+    hemiLight.groundColor.setHex(seen.hemiGround);
+    hemiLight.intensity = seen.hemiIntensity * (isRain ? byDay(1.05, 1.5) : 1.0);
+    fillLight.color.setHex(seen.fillColor);
+    fillLight.intensity = seen.fillIntensity * (isRain ? byDay(0.6, 1.4) : 1.0);
+    renderer.toneMappingExposure = seen.exposure * (isRain ? byDay(0.94, 1.15) : isMist ? byDay(1, 0.9) : 1.0);
+    // Dry clouds are thinner than those that bring rain
+    if (kind === 'cloudy') renderer.toneMappingExposure *= byDay(1, 1.06);
+    // A sunny day has no dark corners
+    corners.style.opacity = String(kind === 'rain' ? 1 : 1 - 0.65 * daylight());
     syncPostMood();
 
     world.setTimeAtmosphere(t, p.seenSun);
     setLampLight(p.lamps);
     weather.setTone(t);
-    const hlOpacity = isRain ? Math.max(0.62, p.headlightOpacity) : p.headlightOpacity;
+    const hlOpacity = kind === 'rain' || kind === 'snow' ? Math.max(0.62, p.headlightOpacity) : p.headlightOpacity;
     car.setHeadlightsIntensity(hlOpacity);
     traffic.setNightOpacity(hlOpacity * 0.85);
   };
 
-  const applyWeather = (mode: WeatherMode) => {
-    currentWeather = mode;
-    weather.setMode(mode);
-    world.setWeather(mode);
-    applyAtmosphere(timeOfDay, setHour);
-    document
-      .querySelectorAll('#weather-picker .chip-btn')
-      .forEach((b) => b.classList.toggle('active', b.getAttribute('data-weather') === mode));
+  const applyWeather = (now: WeatherNow, real: boolean) => {
+    // Most answers about the real weather only change a number or two
+    const looksNew = now.kind !== currentWeather.kind || Math.abs(now.amount - currentWeather.amount) > 0.2;
+    currentWeather = now;
+    weatherIsReal = real;
+    weather.set(now);
+    windForce.value = 0.5 + now.wind * 0.12;
+    world.setWeather(now);
+    if (looksNew) applyAtmosphere(timeOfDay, setHour);
+    showWeatherChoice();
   };
 
-  const skyEars: ((sky: RoomSky) => void)[] = [];
+  const skyNow = (): RoomSky => ({ time: timeOfDay, hour: setHour, weather: currentWeather.kind, real: weatherIsReal ? currentWeather : null });
+  const skyEars: ((sky: RoomSky, how: 'pick' | 'real') => void)[] = [];
   /** The player chose another time of day or weather, which everyone in the room gets too. */
-  const pickSky = ({ time, hour = null, weather: w }: Partial<RoomSky>) => {
+  const pickSky = ({ time, hour = null, weather: w }: { time?: TimeOfDay; hour?: number | null; weather?: WeatherChoice }) => {
     if (time) applyAtmosphere(time, hour);
-    if (w) applyWeather(w);
-    for (const hear of skyEars) hear({ time: timeOfDay, hour: setHour, weather: currentWeather });
+    // Until there is an answer, a clear sky with a few clouds
+    if (w) applyWeather(w === 'auto' ? (realWeather.now ?? PICKED.clear) : PICKED[w], w === 'auto');
+    for (const hear of skyEars) hear(skyNow(), 'pick');
   };
+  const showWeatherChoice = mountWeatherChoice(() => ({ now: currentWeather, real: weatherIsReal, known: realWeather.now !== null }), (w) => pickSky({ weather: w }), showToast, bench.enabled);
 
   const bloomToggleEl = document.getElementById('toggle-bloom') as HTMLInputElement;
 
@@ -599,22 +630,13 @@ async function bootstrap(): Promise<void> {
     shaders.startOver();
     if (persist) saveQualityPreference(level);
     const q = QUALITY_PRESETS[level];
+    setWear(level !== 'low');
 
     renderer.shadowMap.enabled = q.shadows;
-    sunLight.castShadow = q.shadows;
-    if (sunLight.shadow.mapSize.width !== q.shadowMapSize) {
-      sunLight.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
-      if (sunLight.shadow.map) {
-        sunLight.shadow.map.dispose();
-        sunLight.shadow.map = null;
-      }
-    }
-    const d = q.shadowFrustum;
-    sunLight.shadow.camera.left = -d;
-    sunLight.shadow.camera.right = d;
-    sunLight.shadow.camera.top = d;
-    sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.camera.updateProjectionMatrix();
+    sunShadow.setQuality(q);
+    // three.js sends each shape once per picture, and the shadows of one picture already count as the next. The first picture
+    // without shadows would therefore skip shapes that were let go of and are wanted again: a car just put on lost its wheels
+    renderer.info.render.frame++;
 
     bloomEnabled = q.bloom;
     postEnabled = q.bloom || q.ssao || q.smaa;
@@ -631,14 +653,7 @@ async function bootstrap(): Promise<void> {
     traffic.setViewDistanceScale(q.viewScale);
     npcs.setViewDistanceScale(q.viewScale);
 
-    const p = sky.look;
-    const fogHex =
-      currentWeather === 'rain' && timeOfDay !== 'night'
-        ? 0x627285
-        : currentWeather === 'mist' && timeOfDay === 'day'
-        ? 0xb5cbe0
-        : p.fogColor;
-    scene.fog = new THREE.FogExp2(fogHex, (p.fogDensity * getWeatherFogMult()) / q.fogScale);
+    layFog();
     syncViewportSize(true);
 
     document
@@ -1048,21 +1063,7 @@ async function bootstrap(): Promise<void> {
     closeOthers: () => travelPanel.classList.add('hidden'),
   });
 
-  document.querySelectorAll('#weather-picker .chip-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const w = btn.getAttribute('data-weather') as WeatherMode | null;
-      if (!w) return;
-      pickSky({ weather: w });
-      showToast(
-        w === 'rain'
-          ? '🌧️ Coastal Rain — Mirror-wet Revere roads & rain audio!'
-          : w === 'mist'
-          ? '🌫️ Atlantic Coastal Mist rolled in!'
-          : '☀️ Clear Revere skies!',
-        2.0
-      );
-    });
-  });
+  mountSeasonChoice(showToast);
 
   document.querySelectorAll('#camera-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1211,6 +1212,14 @@ async function bootstrap(): Promise<void> {
     ro.observe(document.getElementById('app')!);
   }
 
+  const weatherAtStart = bench.enabled ? 'clear' : savedWeather();
+  applyWeather(weatherAtStart === 'auto' ? (realWeather.now ?? PICKED.clear) : PICKED[weatherAtStart], weatherAtStart === 'auto');
+  realWeather.onAnswer((now) => {
+    // A friend may have heard of a later one already
+    if (!weatherIsReal || !isLater(now, currentWeather)) return;
+    applyWeather(now, true);
+    for (const hear of skyEars) hear(skyNow(), 'real');
+  });
   applyAtmosphere(timeOfDay, timeControl.hour());
   applyQuality(currentQuality, false);
   void assetManager.preloadCoreModels();
@@ -1249,14 +1258,17 @@ async function bootstrap(): Promise<void> {
         return setHour;
       },
       get weather() {
-        return currentWeather;
+        return currentWeather.kind;
       },
-      set: ({ time, hour, weather: w }) => {
+      get real() {
+        return weatherIsReal ? currentWeather : null;
+      },
+      set: ({ time, hour, weather: w, real = null }) => {
         if (time !== timeOfDay || hour !== setHour) {
           applyAtmosphere(time, hour);
           timeControl.follow(time, hour);
         }
-        if (w !== currentWeather) applyWeather(w);
+        if (w !== currentWeather.kind || real || weatherIsReal) applyWeather(real ?? PICKED[w], real !== null);
       },
       onPick: (hear) => skyEars.push(hear),
     },
@@ -1278,12 +1290,14 @@ async function bootstrap(): Promise<void> {
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
+  npcs.meet(peopleAround(ctx));
   const rides = mountMidnightRide(ctx);
   const shop = mountShop(ctx);
   const park = mountPark(ctx);
   const messages = new Messages(ctx);
   const tutorial = mountTutorial(ctx, park, messages);
-  const features: Feature[] = [ctx.others, mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial, messages), messages, mountFriends(ctx)];
+  const crashes = mountCrashes(ctx);
+  const features: Feature[] = [ctx.others, crashes, mountCityAround(ctx), mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial, messages), messages, mountFriends(ctx)];
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
 
@@ -1306,6 +1320,7 @@ async function bootstrap(): Promise<void> {
   const driveCar = (dt: number, checkpoint: { x: number; z: number } | null) => {
     car.update(dt, elapsed, inputs, world.collider, checkpoint);
     const trafficHit = traffic.update(dt, ctx.clock(), car, null, ctx.others.cars);
+    crashes.drove(dt, trafficHit);
     if (trafficHit.hit) {
       car.x += trafficHit.pushX * 0.65;
       car.z += trafficHit.pushZ * 0.65;
@@ -1415,7 +1430,7 @@ async function bootstrap(): Promise<void> {
         instant: true,
       };
       // Park the car out of frame behind the camera while keeping chunk streaming centered on the anchor
-      car.teleport(pose.x - dirX * 14, pose.z - dirZ * 14, pose.yaw);
+      if (!pose.keepCar) car.teleport(pose.x - dirX * 14, pose.z - dirZ * 14, pose.yaw);
       world.update(0, 0, pose.x, pose.z);
       districtEl.textContent = getDistrictName(pose.x, pose.z);
     },
@@ -1429,6 +1444,11 @@ async function bootstrap(): Promise<void> {
     },
     setTimeOfDay: (t) => applyAtmosphere(t),
     setClock: (hour) => applyAtmosphere(timeOfDay, hour),
+    setSeason: (to) => pickSeason(to, false),
+    setWeather: (to) => {
+      applyWeather(to === 'snowy' ? { ...PICKED.clear, lying: 1 } : PICKED[WEATHERS.find((w) => w === to) ?? 'clear'], false);
+      snowLies = null;
+    },
     setCameraMode: (c) => {
       if (CAMERA_ORDER.includes(c as CameraMode)) {
         applyCameraMode(c as CameraMode);
@@ -1776,14 +1796,17 @@ async function bootstrap(): Promise<void> {
     if (player.active) {
       traffic.update(dt, ctx.clock(), car, { x: focusX, y: rideState ? rideState.y : player.y, z: focusZ, on: rideState || aboard ? 'other' : 'foot' }, ctx.others.cars);
     }
-    npcs.update(dt, focusX, focusZ, view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)));
+    npcs.update(dt, view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), camera.position);
     const livingAudio = livingWorld.update(dt, elapsed, focusX, focusZ);
     const focusY = rideState ? rideState.y : player.active ? player.y : car.y;
-    weather.update(dt, focusX, focusY, focusZ);
+    weather.update(dt, focusX, focusY, focusZ, lastViewH * lastViewDpr);
+    // New snow takes a while to cover everything, and to melt
+    snowLies = snowLies === null ? currentWeather.lying : snowLies + Math.max(-dt / 6, Math.min(dt / 15, currentWeather.lying - snowLies));
+    setSnow(snowLies, sky.look.nightFactor);
     audio.updateSpatialAmbience(
       getCoastXAtZ(focusZ) - focusX,
       elapsed,
-      currentWeather === 'rain' ? 1.0 : 0,
+      currentWeather.kind === 'rain' ? 0.4 + 0.6 * currentWeather.amount : 0,
       livingAudio.nearestJetDistM,
       blueLineRes.nearestTrainDistM,
       blueLineRes.trainMoving,
@@ -1794,14 +1817,7 @@ async function bootstrap(): Promise<void> {
 
     skyDome.uniforms.uTime.value = elapsed;
     skyDome.mesh.position.set(focusX, 0, focusZ);
-    const sunOff = sky.look.sunPos;
-    const qShadow = QUALITY_PRESETS[currentQuality];
-    const texelWorld = (qShadow.shadowFrustum * 2) / qShadow.shadowMapSize;
-    const snapX = Math.round(focusX / texelWorld) * texelWorld;
-    const snapZ = Math.round(focusZ / texelWorld) * texelWorld;
-    sunLight.position.set(snapX + sunOff[0] * 0.45, focusY + sunOff[1], snapZ + sunOff[2] * 0.45);
-    sunLight.target.position.set(snapX, focusY, snapZ);
-    sunLight.target.updateMatrixWorld();
+    sunShadow.follow(focusX, focusY, focusZ, sky.look.sunPos, camera);
 
     cameraRig.update({
       dt,

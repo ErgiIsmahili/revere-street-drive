@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { snowHold } from './groundCover';
 import { finishTex, makeCanvas, neonMat, seeded, shade, slateTexture, signTexture, texturedMat, type HeroMats } from './landmarkKit';
 import type { SpatialColliderGrid } from './spatialGrid';
 
@@ -229,8 +230,9 @@ export function buildBeachPavilions(parent: THREE.Group, M: HeroMats, neonList: 
   const concrete = plain(0xb9ae9a, 0.93);
   const coping = plain(0xc7bdaa, 0.9);
   const wood = plain(0x3b3a34, 0.85);
-  const seat = plain(0x39453d, 0.7);
-  const floor = texturedMat(slabs('#c1bbae'), 0.93);
+  const seat = snowHold(plain(0x39453d, 0.7), 0);
+  // Little snow blows in under the roofs
+  const floor = snowHold(texturedMat(slabs('#c1bbae'), 0.93), 0.4);
   const bricks = texturedMat(slabs('#b39c8c'), 0.93);
   const noDogs = texturedMat(signTexture('NO DOGS', { w: 256, h: 256, bg: '#f3f3ef', fg: '#1b1e22', font: 'bold 52px Arial, sans-serif', sub: 'ON BEACH', subFont: 'bold 44px Arial, sans-serif', subColor: '#1b1e22' }), 0.7);
   const roofing = texturedMat(slateTexture('#596268'), 0.85, { side: THREE.DoubleSide });

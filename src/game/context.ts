@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { RoomClient } from '../net/room';
 import type { RoomSky } from '../net/sky';
+import type { WeatherNow } from '../net/weather';
 import type { Account } from './account';
 import type { DrivingAudio } from './audio';
 import type { CarController } from './carController';
@@ -40,9 +41,11 @@ export interface Sky {
   /** The hour on the clock when somebody set it, or null for one of the three looks made by hand. */
   readonly hour: number | null;
   readonly weather: WeatherMode;
-  set(sky: RoomSky): void;
-  /** Hears about changes the player made, not those made with set(). */
-  onPick(hear: (sky: RoomSky) => void): void;
+  /** All about the weather while it is the real one in Revere, or null when somebody picked it. */
+  readonly real: WeatherNow | null;
+  set(sky: Omit<RoomSky, 'real'> & Partial<RoomSky>): void;
+  /** Hears about changes the player made, and about news of the real weather, not about those made with set(). */
+  onPick(hear: (sky: RoomSky, how: 'pick' | 'real') => void): void;
 }
 
 /** What the parts of the game share. main.ts puts it together. */

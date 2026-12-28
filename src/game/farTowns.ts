@@ -13,6 +13,7 @@ import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { SEA_LEVEL } from '../data/water';
 import { WAITING, keepAsking, loadPicture } from './downloads';
 import { buildHeadlands, buildSkyline, buildTobinBridge } from './farSkyline';
+import { farLeaves, grows } from './groundCover';
 import { isPhoneMode } from './phoneMode';
 import type { SpatialChunkManager } from './spatialChunks';
 import type { SpatialColliderGrid } from './spatialGrid';
@@ -206,7 +207,7 @@ function buildGround(picture: Picture, height: (x: number, z: number) => number,
   map.magFilter = THREE.LinearFilter;
   map.anisotropy = 8;
   map.needsUpdate = true;
-  const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 1, metalness: 0, envMapIntensity: 0.5 });
+  const mat = grows(new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 1, metalness: 0, envMapIntensity: 0.5 }));
   mat.onBeforeCompile = (shader) => {
     hazy(shader, haze);
     shader.vertexShader = shader.vertexShader
@@ -488,6 +489,7 @@ function treeMaterial(map: THREE.Texture, haze: { value: THREE.Color }, hide: St
   mat.onBeforeCompile = (shader) => {
     hazy(shader, haze);
     shader.uniforms.uFarRule = hide.rule;
+    Object.assign(shader.uniforms, { uLeavesA: farLeaves.a, uLeavesB: farLeaves.b, uLeavesShare: farLeaves.share });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + STAND_IN_GLSL + '\nattribute vec4 farTree;\nattribute vec4 farTint;\nvarying vec3 vFarTint;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x = (uv.x + floor(farTint.a * 255.0 + 0.5)) * 0.25;')
@@ -505,13 +507,16 @@ function treeMaterial(map: THREE.Texture, haze: { value: THREE.Color }, hide: St
         vFarTint = farTint.rgb;`
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFarTint;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFarTint;\nuniform vec3 uLeavesA;\nuniform vec3 uLeavesB;\nuniform vec2 uLeavesShare;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
         vec2 farTexel = vMapUv * vec2(512.0, 160.0);
         diffuseColor.a *= 1.0 + 0.3 * max(0.0, 0.5 * log2(max(dot(dFdx(farTexel), dFdx(farTexel)), dot(dFdy(farTexel), dFdy(farTexel)))));
-        diffuseColor.rgb *= vFarTint;`
+        // All but the pines turn with the season, each to a color of its own
+        float farTurns = step(vMapUv.x, 0.75);
+        diffuseColor.a *= 1.0 - farTurns * uLeavesShare.y;
+        diffuseColor.rgb *= mix(vFarTint, mix(uLeavesA, uLeavesB, fract(vFarTint.r * 173.0)), farTurns * uLeavesShare.x);`
       );
   };
   return mat;

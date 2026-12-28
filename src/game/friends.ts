@@ -2,7 +2,7 @@ import '../styles/friends.css';
 import { snapToNearestRoad } from '../data/revereCity';
 import { readCode, type PlayerId } from '../net/protocol';
 import { RoomError, type JoinResult, type LeaveReason, type OtherPlayer } from '../net/room';
-import { readSky, type RoomSky } from '../net/sky';
+import { readSky, tellSky, type RoomSky } from '../net/sky';
 import type { Feature, GameContext } from './context';
 import { h } from './dom';
 import { mountEmotes } from './emoteRow';
@@ -150,6 +150,7 @@ export function mountFriends(ctx: GameContext): Feature {
   let lost = 0;
   let saidLost = false;
   let code: string | null = null;
+  const skyHere = (): RoomSky => ({ time: ctx.sky.time, hour: ctx.sky.hour, weather: ctx.sky.weather, real: ctx.sky.real });
   const stateChanged = (why?: LeaveReason): void => {
     window.clearTimeout(lost);
     if (room.state === 'online') {
@@ -158,7 +159,7 @@ export function mountFriends(ctx: GameContext): Feature {
       saveChoice(LAST_ROOM, JSON.stringify({ code, at: Date.now() / 1000 }));
       notice = null;
       // The room says what the sky is like there, or takes it from the first one in it
-      room.send({ part: 'sky', type: 'hello', time: ctx.sky.time, hour: ctx.sky.hour, weather: ctx.sky.weather });
+      room.send({ part: 'sky', type: 'hello', ...tellSky(skyHere()) });
       if (saidLost) ctx.toast('Back in the room', 2);
       saidLost = false;
     } else if (room.state === 'lost') {
@@ -197,18 +198,19 @@ export function mountFriends(ctx: GameContext): Feature {
 
   // The sky is the same for everyone
   const words = (now: RoomSky, before: RoomSky): string => {
-    if (now.weather !== before.weather) return { clear: 'cleared the sky', mist: 'brought in the fog', rain: 'made it rain' }[now.weather];
+    if (now.real && !before.real) return 'brought in the real weather';
+    if (now.weather !== before.weather || before.real) return { clear: 'cleared the sky', cloudy: 'brought in the clouds', mist: 'brought in the fog', rain: 'made it rain', snow: 'made it snow' }[now.weather];
     if (now.hour !== null) return `set the clock to ${clockText(now.hour)}`;
     return { day: 'made it day', golden: 'made the sun go down', night: 'made it night' }[now.time];
   };
-  ctx.sky.onPick((sky) => room.send({ part: 'sky', type: 'pick', ...sky }));
+  ctx.sky.onPick((sky, how) => room.send({ part: 'sky', type: how, ...tellSky(sky) }));
   room.on('sky', (msg, from) => {
     const sky = from === null ? readSky(msg) : null;
     if (!sky) return;
-    const before: RoomSky = { time: ctx.sky.time, hour: ctx.sky.hour, weather: ctx.sky.weather };
+    const before = skyHere();
     ctx.sky.set(sky);
     const who = msg.type === 'pick' ? room.others.get(String(msg.by)) : undefined;
-    if (who && (before.time !== sky.time || before.hour !== sky.hour || before.weather !== sky.weather)) ctx.toast(`${who.card.name} ${words(sky, before)}`, 2.6);
+    if (who && (before.time !== sky.time || before.hour !== sky.hour || before.weather !== sky.weather || !before.real !== !sky.real)) ctx.toast(`${who.card.name} ${words(sky, before)}`, 2.6);
   });
 
   /** Moves the player onto the street next to somebody. */

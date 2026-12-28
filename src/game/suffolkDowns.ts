@@ -10,6 +10,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import * as AT from '../data/suffolkDowns';
 import { slabs } from './beachPavilions';
+import { grows, snowHold } from './groundCover';
 import { lightAtNight } from './landmarkBuildings';
 import { finishTex, makeCanvas, put, seeded, shade, signTexture, texturedMat, type HeroMats } from './landmarkKit';
 import { edge, face, pane, slab, type EdgeWall, type V2 } from './outlineWalls';
@@ -367,8 +368,9 @@ function buildAmaya(parent: THREE.Group): void {
   for (let t = 0; t <= guard.L; t += 2.5) slab(g, guard, frame, BASE, BASE + 1.6, -0.1, 0.12, t, t + 0.14);
   const patch = (u0: number, u1: number, v0: number, v1: number, y: number, m: Mat) => put(g, plate([[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map((p) => at(p[0], p[1])), BASE + y), m, 0, 0, 0);
   patch(27, 32, 36, 50, 0.06, flat(0x5fc6cf, 0.1));
-  patch(36, 50, 24, 44, 0.05, flat(0x4d7a36, 0.95));
-  patch(90, 113, 24, 44, 0.05, flat(0x4d7a36, 0.95));
+  const lawn = grows(flat(0x4d7a36, 0.95));
+  patch(36, 50, 24, 44, 0.05, lawn);
+  patch(90, 113, 24, 44, 0.05, lawn);
 
   // ------------------------------------------------------------ air conditioners in rows on the roofs
   const row = (u0: number, u1: number, v: number, y: number) => {
@@ -671,8 +673,8 @@ function buildAmp(parent: THREE.Group, o: Site, water: Mat, collider: SpatialCol
   const g = new THREE.Group();
   const gravel = texturedMat(speckle('#a59a8b', '#d8d0c4', '#6b6258', 3), 0.97);
   const sand = texturedMat(speckle('#c79f6e', '#e6c79b', '#94704a', 5), 0.97);
-  const lawn = texturedMat(speckle('#4f7f35', '#7fae55', '#2f5722', 7, true), 0.97);
-  const meadow = texturedMat(speckle('#7f8a4b', '#b3ab6a', '#4f6432', 11, true), 0.98);
+  const lawn = grows(texturedMat(speckle('#4f7f35', '#7fae55', '#2f5722', 7, true), 0.97));
+  const meadow = grows(texturedMat(speckle('#7f8a4b', '#b3ab6a', '#4f6432', 11, true), 0.98));
   const cast = texturedMat(slabs('#cdc3b2'), 0.9, { side: THREE.DoubleSide });
   const seat = flat(0xcfc4b1, 0.88);
   seat.side = THREE.DoubleSide;
@@ -791,7 +793,7 @@ function buildAmp(parent: THREE.Group, o: Site, water: Mat, collider: SpatialCol
   }
   for (const [spots, color, tip, seed] of [[dry, '#c2a56f', '#e3cd9b', 31], [green, '#4d7a34', '#86a851', 33]] as [typeof dry, string, string, number][]) {
     const { geo, map } = grassCards(spots, color, tip, seed);
-    put(g, geo, new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, roughness: 1 }), 0, 0, 0);
+    put(g, geo, grows(new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, roughness: 1 })), 0, 0, 0);
   }
 
   // Slim gray lamp posts with three heads
@@ -818,7 +820,7 @@ export function buildSuffolkDowns(parent: THREE.Group, _M: HeroMats, collider: S
     barrier: flat(0xd8d7d2, 0.9),
     concrete: flat(0x9b9a95, 0.92),
   };
-  const water = new THREE.MeshStandardMaterial({ color: 0x24322f, roughness: 0.07, metalness: 0.15 });
+  const water = snowHold(new THREE.MeshStandardMaterial({ color: 0x24322f, roughness: 0.07, metalness: 0.15 }), 0);
   buildAmaya(parent);
   buildPortico(parent, o, collider);
   buildPit(parent, o, water, collider);

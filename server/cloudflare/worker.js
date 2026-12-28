@@ -1,4 +1,4 @@
-// Room server 4dc426b66d76
+// Room server 4bf9fcc92afa
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -16,13 +16,13 @@ var Letters = class {
     if (!saved) return;
     this.sent = saved.sent;
     this.got = saved.got;
-    for (const [n, text3] of saved.kept) this.keep(n, text3);
+    for (const [n, text4] of saved.kept) this.keep(n, text4);
   }
   /** Numbers a message and keeps it. `write` makes the text that goes out. */
   put(write) {
-    const text3 = write(++this.sent);
-    this.keep(this.sent, text3);
-    return text3;
+    const text4 = write(++this.sent);
+    this.keep(this.sent, text4);
+    return text4;
   }
   /** Whether message `n` is new here. One that comes a second time is not. */
   take(n) {
@@ -37,14 +37,14 @@ var Letters = class {
   }
   /** What the other end may not have, to send again. */
   open() {
-    return this.kept.map(({ text: text3 }) => text3);
+    return this.kept.map(({ text: text4 }) => text4);
   }
   save() {
-    return { sent: this.sent, got: this.got, kept: this.kept.map(({ n, text: text3 }) => [n, text3]) };
+    return { sent: this.sent, got: this.got, kept: this.kept.map(({ n, text: text4 }) => [n, text4]) };
   }
-  keep(n, text3) {
-    this.kept.push({ n, text: text3 });
-    this.size += text3.length;
+  keep(n, text4) {
+    this.kept.push({ n, text: text4 });
+    this.size += text4.length;
     while (this.kept.length > MOST || this.size > MOST_SIZE) this.size -= this.kept.shift().text.length;
   }
 };
@@ -67,8 +67,8 @@ var EMOTES = [
 var CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ";
 var CODE_LENGTH = 5;
 var NAME_LENGTH = 14;
-function cleanName(text3) {
-  const name = (typeof text3 === "string" ? text3.slice(0, 200) : "").normalize("NFKC").replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{M}\p{N} ._'-]/gu, "").replace(/(^|[^\p{L}\p{M}])\p{M}+/gu, "$1").replace(/(\p{M}{2})\p{M}+/gu, "$1").replace(/ +/g, " ").trim();
+function cleanName(text4) {
+  const name = (typeof text4 === "string" ? text4.slice(0, 200) : "").normalize("NFKC").replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{M}\p{N} ._'-]/gu, "").replace(/(^|[^\p{L}\p{M}])\p{M}+/gu, "$1").replace(/(\p{M}{2})\p{M}+/gu, "$1").replace(/ +/g, " ").trim();
   return [...name].slice(0, NAME_LENGTH).join("").trim() || "Player";
 }
 
@@ -163,16 +163,16 @@ var Hub = class {
   connect(line, whose = null, mayOpen = true) {
     let me = whose;
     let knocks = 0;
-    const known = me === null ? void 0 : this.members.get(me);
-    if (known && !known.line) known.line = line;
+    const known2 = me === null ? void 0 : this.members.get(me);
+    if (known2 && !known2.line) known2.line = line;
     const mine = () => {
       const member = me === null ? void 0 : this.members.get(me);
       return member?.line === line ? member : null;
     };
     return {
       id: () => mine() ? me : null,
-      hear: (text3) => {
-        const msg = text3.length <= MOST_BYTES ? read(text3) : null;
+      hear: (text4) => {
+        const msg = text4.length <= MOST_BYTES ? read(text4) : null;
         if (!msg) return line.close(CLOSED.unreadable, "not understood");
         const member = mine();
         if (member) {
@@ -366,15 +366,15 @@ var Hub = class {
   }
   /** Whoever is away or gone gets everything about the others again when they are back. */
   tellOthers(id, msg) {
-    const text3 = JSON.stringify(msg);
-    for (const [other, m] of this.members) if (other !== id && !((msg.t === "p" || msg.t === "x") && m.away)) m.line?.send(text3);
+    const text4 = JSON.stringify(msg);
+    for (const [other, m] of this.members) if (other !== id && !((msg.t === "p" || msg.t === "x") && m.away)) m.line?.send(text4);
   }
   /** Letters wait for somebody who has lost the connection. */
   toMember(to, m, id) {
     const member = this.members.get(to);
     if (!member) return;
-    const text3 = member.letters.put((n) => JSON.stringify({ t: "m", n, m, id }));
-    member.line?.send(text3);
+    const text4 = member.letters.put((n) => JSON.stringify({ t: "m", n, m, id }));
+    member.line?.send(text4);
     this.unsaved = true;
   }
   /**
@@ -393,9 +393,9 @@ var Hub = class {
   }
 };
 var waits = (part) => part.tick !== void 0 && (part.busy?.() ?? true);
-function read(text3) {
+function read(text4) {
   try {
-    const msg = JSON.parse(text3);
+    const msg = JSON.parse(text4);
     return msg && typeof msg === "object" && typeof msg.t === "string" ? msg : null;
   } catch {
     return null;
@@ -926,9 +926,9 @@ var MatchReferee = class {
   }
   tellAll() {
     const courts = this.news();
-    const text3 = JSON.stringify(courts);
-    if (text3 === this.told) return;
-    this.told = text3;
+    const text4 = JSON.stringify(courts);
+    if (text4 === this.told) return;
+    this.told = text4;
     this.room.sendAll({ part: this.part, type: "courts", courts });
   }
   news() {
@@ -974,13 +974,130 @@ function admitted({ said: [a, b] }) {
 var resultNews = ({ match, court, players, stake, winner, why, score, proof, sure }) => ({ match, court, players, stake, winner, why, score, proof, sure });
 var matchReferee = (room) => new MatchReferee(room);
 
+// src/net/weather.ts
+var WEATHERS = ["clear", "cloudy", "mist", "rain", "snow"];
+var isLater = (now3, before) => now3.at === void 0 || before.at === void 0 || now3.at > before.at;
+var thing = (v) => v && typeof v === "object" ? v : {};
+var list = (v) => Array.isArray(v) ? v : [];
+var text2 = (v) => typeof v === "string" ? v : "";
+var number = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+var clamp = (v, low = 0, high = 1) => Math.max(low, Math.min(high, v));
+var short = (v) => Math.round(v * 100) / 100;
+function readWeather(from) {
+  const w = thing(from);
+  const kind = WEATHERS.find((k) => k === w.kind);
+  if (!kind) return null;
+  const share = (v) => clamp(number(v) ?? 0);
+  const temperature = number(w.temperature);
+  const at = number(w.at);
+  return {
+    kind,
+    amount: share(w.amount),
+    clouds: share(w.clouds),
+    lying: share(w.lying),
+    wind: clamp(number(w.wind) ?? 0, 0, 40),
+    temperature: temperature === null ? null : clamp(temperature, -40, 45),
+    ...at !== null && { at }
+  };
+}
+var OLDEST = 3 * 36e5;
+var COVER = { CLR: 0, SKC: 0, FEW: 0.2, SCT: 0.4, BKN: 0.75, OVC: 1, VV: 1 };
+var HIGH = 3700;
+var covers = (amount, base) => base !== null && base > HIGH ? Math.min(0.4, COVER[amount] ?? 0) : COVER[amount] ?? 0;
+var HARD = { light: 0.35, moderate: 0.65, heavy: 1 };
+var FOGGY = 5e3;
+var IN_SHORT = /^([-+]|VC)?(MI|BC|PR|DR|BL|SH|TS|FZ)*((?:DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|HZ|DU|SA)*)$/;
+var LONG = [[/SN|SG|IC|PL/, "snow"], [/DZ/, "drizzle"], [/RA|GR|GS|UP/, "rain"], [/BR|FG|FU|HZ|DU|SA/, "fog"]];
+function measured(v) {
+  const { value, unitCode } = thing(v);
+  const n = number(value);
+  if (n === null) return null;
+  const unit = text2(unitCode);
+  if (unit.endsWith("degF")) return (n - 32) / 1.8;
+  return unit.endsWith("km_h-1") ? n / 3.6 : n;
+}
+function readObservation(from) {
+  const p = thing(thing(from).properties);
+  const at = Date.parse(text2(p.timestamp));
+  if (Number.isNaN(at)) return null;
+  const words = text2(p.textDescription).toLowerCase();
+  const seen = { snow: 0, rain: 0, fog: false };
+  const note = (what, hard) => {
+    if (/snow|ice_pellets|ice pellets/.test(what)) seen.snow = Math.max(seen.snow, hard);
+    else if (/drizzle/.test(what)) seen.rain = Math.max(seen.rain, hard * 0.6);
+    else if (/rain|thunder|hail|showers/.test(what)) seen.rain = Math.max(seen.rain, hard);
+    else if (/fog|mist|haze|smoke|dust/.test(what)) seen.fog = true;
+  };
+  const present = list(p.presentWeather).map(thing).filter((w) => text2(w.weather) && w.inVicinity !== true);
+  for (const w of present) {
+    if (/blowing|drifting/.test(text2(w.modifier))) continue;
+    note(text2(w.weather).toLowerCase(), HARD[text2(w.intensity)] ?? HARD.moderate);
+  }
+  const short2 = text2(p.rawMessage).split(" RMK")[0].split(" ").slice(2);
+  let found = present.length > 0;
+  if (!found) for (const word3 of short2) {
+    const [, hard, how, what] = IN_SHORT.exec(word3) ?? [];
+    if (hard === "VC" || !(what || how === "TS") || how === "BL" || how === "DR") continue;
+    for (const [is, long] of LONG) if (is.test(what || "RA")) note(long, hard === "-" ? HARD.light : hard === "+" ? HARD.heavy : HARD.moderate);
+    found = true;
+  }
+  if (!found) for (const part of words.split(/ and |,|\//)) note(part, /light/.test(part) ? HARD.light : /heavy/.test(part) ? HARD.heavy : HARD.moderate);
+  const layers = list(p.cloudLayers).map((l) => covers(text2(thing(l).amount), measured(thing(l).base)));
+  if (!layers.length) for (const word3 of short2) {
+    const [, amount, feet] = /^(CLR|SKC|FEW|SCT|BKN|OVC|VV)(\d{3})?/.exec(word3) ?? [];
+    if (amount) layers.push(covers(amount, feet ? Number(feet) * 30.48 : null));
+  }
+  const clouds = layers.length ? Math.max(...layers) : /partly|scattered/.test(words) ? 0.4 : /mostly cloudy|broken/.test(words) ? 0.75 : /cloudy|overcast/.test(words) ? 1 : 0;
+  const deep = /\b4\/(\d{3})\b/.exec(text2(p.rawMessage));
+  return { at, ...seen, tells: found || layers.length > 0 || words !== "", clouds, temperature: measured(p.temperature), wind: measured(p.windSpeed), sight: measured(p.visibility), depth: deep ? Number(deep[1]) : null };
+}
+var readAll = (observations, now3) => list(thing(observations).features).map(readObservation).filter((o) => o !== null && o.tells && o.at <= now3 + 6e5).sort((a, b) => a.at - b.at);
+function snowLeft(observations, now3) {
+  const known2 = readAll(observations, now3);
+  let lies = 0;
+  known2.forEach((o, i) => {
+    const hours = Math.min(1.5, Math.max(0, ((known2[i + 1]?.at ?? now3) - o.at) / 36e5));
+    if (o.depth !== null) lies = clamp(o.depth / 4);
+    const t = o.temperature;
+    if (o.snow > 0 && (t === null || t < 1.5)) lies += o.snow * 0.45 * hours;
+    if (t !== null && t > 1) lies -= (t - 1) * 0.02 * hours;
+    if (o.rain > 0) lies -= 0.12 * o.rain * hours;
+    lies = clamp(lies);
+  });
+  return lies < 0.05 ? 0 : lies;
+}
+function needsMore(latest) {
+  const o = readObservation(latest);
+  return !o?.tells || (o.temperature ?? 0) < 7;
+}
+function readStation(latest, before, now3) {
+  const newest2 = readObservation(latest);
+  const o = newest2?.tells ? newest2 : readAll(before, now3).at(-1);
+  if (!o || now3 - o.at > OLDEST) return null;
+  const cold = o.temperature !== null && o.temperature < 1;
+  const snows = o.snow > 0 && (cold || o.snow >= o.rain);
+  const kind = snows ? "snow" : o.rain > 0 ? "rain" : o.fog && (o.sight === null || o.sight < FOGGY) ? "mist" : o.clouds >= 0.75 ? "cloudy" : "clear";
+  return {
+    kind,
+    amount: short(snows ? o.snow : o.rain),
+    clouds: short(kind === "rain" || kind === "snow" ? Math.max(0.75, o.clouds) : o.clouds),
+    lying: short(snowLeft(before, now3)),
+    wind: Math.round(clamp(o.wind ?? 3, 0, 40)),
+    temperature: o.temperature === null ? null : Math.round(o.temperature),
+    at: o.at
+  };
+}
+
 // src/net/sky.ts
 var TIMES = ["day", "golden", "night"];
-var WEATHERS = ["clear", "mist", "rain"];
+var BEFORE = { clear: "clear", cloudy: "clear", mist: "mist", rain: "rain", snow: "mist" };
+var tellSky = ({ time, hour, weather, real }) => ({ time, hour, weather: BEFORE[weather], kind: weather, real });
 function readSky(from) {
-  const { time, hour, weather } = from ?? {};
-  if (!TIMES.includes(time) || !WEATHERS.includes(weather)) return null;
-  return { time, hour: typeof hour === "number" && hour >= 0 && hour < 24 ? hour : null, weather };
+  const { time, hour, weather: old, kind, real } = from ?? {};
+  const weather = WEATHERS.find((w) => w === kind) ?? WEATHERS.find((w) => w === old);
+  if (!TIMES.includes(time) || !weather) return null;
+  const now3 = readWeather(real);
+  return { time, hour: typeof hour === "number" && hour >= 0 && hour < 24 ? hour : null, weather, real: now3?.kind === weather ? now3 : null };
 }
 var skyKeeper = (room) => {
   let sky = null;
@@ -989,10 +1106,14 @@ var skyKeeper = (room) => {
     hear: (from, msg) => {
       const wanted = readSky(msg);
       if (!wanted) return;
-      if (sky && msg.type === "hello") room.send(from, { part: "sky", type: "now", ...sky });
+      if (msg.type === "real") {
+        if (!sky?.real || !wanted.real || !isLater(wanted.real, sky.real) || JSON.stringify(sky.real) === JSON.stringify(wanted.real)) return;
+        sky = { ...sky, weather: wanted.weather, real: wanted.real };
+        room.sendAll({ part: "sky", type: "real", ...tellSky(sky) }, from);
+      } else if (sky && msg.type === "hello") room.send(from, { part: "sky", type: "now", ...tellSky(sky) });
       else {
         sky = wanted;
-        if (msg.type === "pick") room.sendAll({ part: "sky", type: "pick", by: from, ...sky }, from);
+        if (msg.type === "pick") room.sendAll({ part: "sky", type: "pick", by: from, ...tellSky(sky) }, from);
       }
     },
     save: () => sky,
@@ -1024,15 +1145,15 @@ var MOST_STAMPS = 12;
 var ROUNDS = 5e4;
 var no = (why, wait) => ({ ok: false, why, wait });
 var now = () => Date.now() / 1e3;
-var isId = (text3) => typeof text3 === "string" && /^[a-z0-9]{8,40}$/.test(text3);
+var isId = (text4) => typeof text4 === "string" && /^[a-z0-9]{8,40}$/.test(text4);
 var hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 var random2 = (bytes) => hex(crypto.getRandomValues(new Uint8Array(bytes)));
-var text2 = (from) => new TextEncoder().encode(from);
+var text3 = (from) => new TextEncoder().encode(from);
 async function scramble(pin, salt) {
-  const key = await crypto.subtle.importKey("raw", text2(pin), "PBKDF2", false, ["deriveBits"]);
-  return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: text2(salt), iterations: ROUNDS }, key, 256));
+  const key = await crypto.subtle.importKey("raw", text3(pin), "PBKDF2", false, ["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: text3(salt), iterations: ROUNDS }, key, 256));
 }
-var digest = async (token) => hex(await crypto.subtle.digest("SHA-256", text2(token)));
+var digest = async (token) => hex(await crypto.subtle.digest("SHA-256", text3(token)));
 var Player = class extends DurableObject {
   known = null;
   constructor(ctx, env) {
@@ -1042,29 +1163,29 @@ var Player = class extends DurableObject {
     });
   }
   /** Everything but a new name, which takes two of these objects (accounts.ts). One at a time, so that nobody can try two PINs at once. */
-  ask(ask) {
-    return this.ctx.blockConcurrencyWhile(() => this.answer(ask));
+  ask(ask2) {
+    return this.ctx.blockConcurrencyWhile(() => this.answer(ask2));
   }
-  async answer(ask) {
-    if (ask.do === "make") return this.make(ask);
+  async answer(ask2) {
+    if (ask2.do === "make") return this.make(ask2);
     const me = this.known;
-    if (!me) return no(ask.do === "enter" ? "unknown" : "out");
-    if (ask.do === "enter") return this.enter(me, ask.pin);
-    const device = isId(ask.token) ? await digest(ask.token) : "";
+    if (!me) return no(ask2.do === "enter" ? "unknown" : "out");
+    if (ask2.do === "enter") return this.enter(me, ask2.pin);
+    const device = isId(ask2.token) ? await digest(ask2.token) : "";
     if (!me.devices.includes(device)) return no("out");
-    switch (ask.do) {
+    switch (ask2.do) {
       case "open":
-        if (!isId(ask.page)) return no("odd");
-        await this.keep({ ...me, page: ask.page });
-        return { ok: true, name: me.name, save: me.save, stamp: newest(me), yours: me.from === device, had: Array.isArray(ask.last) && me.stamps.some((stamp) => ask.last.includes(stamp)) };
+        if (!isId(ask2.page)) return no("odd");
+        await this.keep({ ...me, page: ask2.page });
+        return { ok: true, name: me.name, save: me.save, stamp: newest(me), yours: me.from === device, had: Array.isArray(ask2.last) && me.stamps.some((stamp) => ask2.last.includes(stamp)) };
       case "save":
-        if (me.page !== ask.page) return no("elsewhere");
-        if (!isSave(ask.save) || !isId(ask.stamp)) return no("odd");
-        await this.keep({ ...me, save: ask.save, from: device, stamps: [...me.stamps, ask.stamp].slice(-MOST_STAMPS) });
-        return { ok: true, name: me.name, stamp: ask.stamp };
+        if (me.page !== ask2.page) return no("elsewhere");
+        if (!isSave(ask2.save) || !isId(ask2.stamp)) return no("odd");
+        await this.keep({ ...me, save: ask2.save, from: device, stamps: [...me.stamps, ask2.stamp].slice(-MOST_STAMPS) });
+        return { ok: true, name: me.name, stamp: ask2.stamp };
       case "pin":
-        if (!isPin(ask.pin)) return no("odd");
-        await this.keep({ ...me, ...await newPin(ask.pin), devices: [device], wrong: 0, until: 0 });
+        if (!isPin(ask2.pin)) return no("odd");
+        await this.keep({ ...me, ...await newPin(ask2.pin), devices: [device], wrong: 0, until: 0 });
         return { ok: true, name: me.name };
       case "leave":
         await this.keep({ ...me, devices: me.devices.filter((d) => d !== device) });
@@ -1076,14 +1197,14 @@ var Player = class extends DurableObject {
         return no("odd");
     }
   }
-  async make(ask) {
+  async make(ask2) {
     if (this.known) return no("taken");
-    if (!isPin(ask.pin) || !isId(ask.page) || !isId(ask.stamp) || !isSave(ask.save)) return no("odd");
+    if (!isPin(ask2.pin) || !isId(ask2.page) || !isId(ask2.stamp) || !isSave(ask2.save)) return no("odd");
     const token = random2(20);
-    const name = cleanName(ask.name);
+    const name = cleanName(ask2.name);
     const from = await digest(token);
-    await this.keep({ name, ...await newPin(ask.pin), devices: [from], page: ask.page, save: ask.save, from, stamps: [ask.stamp], wrong: 0, until: 0 });
-    return { ok: true, name, token, stamp: ask.stamp };
+    await this.keep({ name, ...await newPin(ask2.pin), devices: [from], page: ask2.page, save: ask2.save, from, stamps: [ask2.stamp], wrong: 0, until: 0 });
+    return { ok: true, name, token, stamp: ask2.stamp };
   }
   async enter(me, pin) {
     if (now() < me.until) return no("wait", Math.ceil(me.until - now()));
@@ -1124,21 +1245,21 @@ async function newPin(pin) {
   return { salt, pin: await scramble(pin, salt) };
 }
 var isSave = (save) => typeof save === "object" && save !== null && !Array.isArray(save) && JSON.stringify(save).length <= LARGEST_SAVE;
-async function askPlayer(ask, env) {
+async function askPlayer(ask2, env) {
   const find = (name2) => {
     const key = nameKey(name2);
     return key === null ? null : env.PLAYERS.get(env.PLAYERS.idFromName(key));
   };
-  const player = find(ask.name);
+  const player = find(ask2.name);
   if (!player) return no("odd");
-  if (ask.do !== "rename") return player.ask(ask);
-  const other = find(ask.to);
+  if (ask2.do !== "rename") return player.ask(ask2);
+  const other = find(ask2.to);
   if (!other) return no("odd");
-  const record = await player.handOver(ask.token);
+  const record = await player.handOver(ask2.token);
   if (!record) return no("out");
-  const name = cleanName(ask.to);
+  const name = cleanName(ask2.to);
   if (!await other.moveIn(record, name)) return no("taken");
-  if (nameKey(ask.name) !== nameKey(ask.to)) await player.forget();
+  if (nameKey(ask2.name) !== nameKey(ask2.to)) await player.forget();
   return { ok: true, name };
 }
 
@@ -1168,11 +1289,11 @@ async function answerGame(request, page, address, env) {
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": page, Vary: "Origin" }
   });
   if (request.method !== "POST") return say(null, 405);
-  const ask = read2(await request.text());
-  if (!ask) return say(null, 400);
-  if (!welcome(address, VISITS[ask.do], Date.now() / 1e3)) return say({ ok: false, why: "wait", wait: WINDOW }, 429);
+  const ask2 = read2(await request.text());
+  if (!ask2) return say(null, 400);
+  if (!welcome(address, VISITS[ask2.do], Date.now() / 1e3)) return say({ ok: false, why: "wait", wait: WINDOW }, 429);
   try {
-    return say(await askPlayer(ask, env));
+    return say(await askPlayer(ask2, env));
   } catch {
     return say(null, 503);
   }
@@ -1180,15 +1301,15 @@ async function answerGame(request, page, address, env) {
 function read2(body) {
   if (body.length > LARGEST_ASK) return null;
   try {
-    const ask = JSON.parse(body);
-    return ask && typeof ask === "object" && Object.hasOwn(VISITS, String(ask.do)) ? ask : null;
+    const ask2 = JSON.parse(body);
+    return ask2 && typeof ask2 === "object" && Object.hasOwn(VISITS, String(ask2.do)) ? ask2 : null;
   } catch {
     return null;
   }
 }
 
 // server/frontPage.ts
-var VERSION2 = "4dc426b66d76";
+var VERSION2 = "4bf9fcc92afa";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
@@ -1225,6 +1346,41 @@ function frontPage(host) {
   );
 }
 
+// server/weather.ts
+var STATION = "https://api.weather.gov/stations/KBOS/observations";
+var FRESH = 900;
+var USABLE = 7200;
+var PAUSE = 120;
+var PATIENCE = 6e3;
+var known = null;
+var failedAt = -Infinity;
+async function ask(path) {
+  const answer = await fetch(STATION + path, {
+    headers: { "User-Agent": "browser-game-weather/1.0", Accept: "application/geo+json" },
+    signal: AbortSignal.timeout(PATIENCE)
+  });
+  if (!answer.ok) throw new Error(`The weather service says ${answer.status}`);
+  return answer.json();
+}
+async function look(now3) {
+  const latest = await ask("/latest");
+  const before = needsMore(latest) ? await ask("?limit=100").catch(() => null) : null;
+  return readStation(latest, before, now3 * 1e3);
+}
+async function weatherNow(now3) {
+  if (!(known && now3 - known.at < FRESH) && now3 - failedAt >= PAUSE) {
+    try {
+      const weather = await look(now3);
+      if (weather) known = { weather, at: now3 };
+      failedAt = weather ? -Infinity : now3;
+    } catch {
+      failedAt = now3;
+    }
+  }
+  const age = known ? now3 - known.at : Infinity;
+  return age < USABLE ? { weather: known.weather, left: Math.max(60, FRESH - age) } : { weather: null, left: 60 };
+}
+
 // server/worker.ts
 var PAGES = [/^https:\/\/ergiismahili\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 var ROOM = new RegExp(`^/room/([${CODE_LETTERS}]{${CODE_LENGTH}})$`);
@@ -1232,17 +1388,27 @@ var worker_default = {
   async fetch(request, env) {
     const { pathname, host, origin } = new URL(request.url);
     if (pathname === "/server") return frontPage(host);
+    if (pathname === "/weather") return tellWeather(request, origin);
     const code = ROOM.exec(pathname)?.[1];
     if (!code && pathname !== "/player") return new Response("There is nothing here.", { status: 404 });
     if (code && request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Only for the game.", { status: 426 });
     const page = request.headers.get("Origin") ?? "";
-    if (page !== origin && !PAGES.some((known) => known.test(page))) return new Response("Only for the game.", { status: 403 });
+    if (page !== origin && !PAGES.some((known2) => known2.test(page))) return new Response("Only for the game.", { status: 403 });
     const address = request.headers.get("CF-Connecting-IP") ?? "";
     if (!code) return answerGame(request, page, address, env);
     if (!welcome(address, makes(request) ? "newRoom" : "room", now2())) return new Response("Too often. Wait a few minutes.", { status: 429 });
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
   }
 };
+async function tellWeather(request, origin) {
+  const page = request.headers.get("Origin") ?? origin;
+  if (page !== origin && !PAGES.some((known2) => known2.test(page))) return new Response("Only for the game.", { status: 403 });
+  if (!welcome(request.headers.get("CF-Connecting-IP") ?? "", "ask", now2())) return new Response("Too often. Wait a few minutes.", { status: 429 });
+  const { weather, left } = await weatherNow(now2());
+  return new Response(JSON.stringify(weather), {
+    headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${Math.round(left)}`, "Access-Control-Allow-Origin": page, Vary: "Origin" }
+  });
+}
 var now2 = () => Date.now() / 1e3;
 var makes = (request) => new URL(request.url).search === "?make";
 var WRITE_EVERY = 3;
@@ -1317,9 +1483,9 @@ var Room = class extends DurableObject2 {
   }
   listen(socket, whose, mayOpen) {
     const line = {
-      send: (text3) => {
+      send: (text4) => {
         try {
-          socket.send(text3);
+          socket.send(text4);
         } catch {
         }
       },
@@ -1345,12 +1511,12 @@ var Room = class extends DurableObject2 {
   }
   write() {
     if (!this.hub.unsaved) return;
-    const text3 = JSON.stringify(this.hub.save());
+    const text4 = JSON.stringify(this.hub.save());
     this.hub.unsaved = false;
     this.writtenAt = now2();
-    if (text3 === this.written) return;
-    this.written = text3;
-    void quietly(() => this.ctx.storage.put("room", text3, { allowUnconfirmed: true }));
+    if (text4 === this.written) return;
+    this.written = text4;
+    void quietly(() => this.ctx.storage.put("room", text4, { allowUnconfirmed: true }));
   }
   /** Sets the alarm for whatever is due next. One that goes off too early does no harm. */
   plan() {

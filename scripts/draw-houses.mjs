@@ -73,7 +73,7 @@ async function loadGame(root) {
         export { lotAt } from './src/game/lotData';
         export { RoadClearanceGrid, SpatialColliderGrid } from './src/game/spatialGrid';
         export { extraWalk } from './src/game/revereGround';
-        export { CELLS, COLS, ROWS, HouseBuilder, drawOne, planHome, drivewayCars, houseShrubs, isPavedYard, wireCorners } from './src/game/revereHouses';
+        export { CELLS, COLS, ROWS, HouseBuilder, drawOne, planHome, drivewayCars, houseBarrels, houseShrubs, isPavedYard, wireCorners } from './src/game/revereHouses';
         export { drawBlock } from './src/game/revereBlocks';
         export { appendBuildingArchitecture, createBuffers, isPlainBlock, isPlainHouse, pickFacadeStyle } from './src/game/cityBuilder';
         export { isBespokeStandaloneBrand } from './src/game/brandBuildings';
@@ -131,7 +131,7 @@ export async function openCity(root = join(dirname(fileURLToPath(import.meta.url
   };
 
   /** Plans a home or block, then draws it from what was heard while planning, as the game does. */
-  const drawPlain = (b, site, blocks) => {
+  const drawPlain = (b, site, blocks, extras) => {
     const heard = [];
     const planner = new G.HouseBuilder(...PARTS.map(() => ({ ...empty(), off: true })));
     planner.planning = true;
@@ -141,15 +141,20 @@ export async function openCity(root = join(dirname(fileURLToPath(import.meta.url
     const bufs = PARTS.map(empty);
     let k = 0;
     const next = () => heard[k++];
-    G.drawOne(new G.HouseBuilder(...bufs), b, { curb: next, blocked: () => next() === 1, street: next }, blocks, G.drawBlock);
+    const builder = new G.HouseBuilder(...bufs);
+    builder.extras = extras;
+    G.drawOne(builder, b, { curb: next, blocked: () => next() === 1, street: next }, blocks, G.drawBlock);
     if (k !== heard.length) throw new Error(`${where(b)}: planning asked ${heard.length} questions, drawing ${k}`);
     return { bufs, cars: G.drivewayCars.slice(cars) };
   };
 
-  /** Everything drawn for a building: lists of corners, walls first, and the cars in its driveway. */
-  const draw = (b, site) => {
+  /**
+   * Everything drawn for a building: lists of corners, walls first, and the cars in its driveway. With `extras` set to 'with'
+   * also its meters, air conditioners and other small things.
+   */
+  const draw = (b, site, extras = 'none') => {
     const kind = kindOf(b);
-    if (kind !== 'large') return { ...drawPlain(b, site, new Set(kind === 'block' ? [b] : [])), walls: 2 };
+    if (kind !== 'large') return { ...drawPlain(b, site, new Set(kind === 'block' ? [b] : []), extras), walls: 2 };
     const bufs = Array.from({ length: 11 }, () => G.createBuffers(true));
     G.appendBuildingArchitecture(b, G.pickFacadeStyle(b), ...bufs);
     return { bufs, cars: [], walls: 1 };
