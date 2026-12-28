@@ -125,7 +125,7 @@ export const CELLS = {
   solid: 0, win: 1, winBlind: 2, winPair: 3, winPicture: 4, winSmall: 5, winDark: 6, doorStorm: 7,
   doorPanel: 8, doorOval: 9, doorHalf: 10, garage: 11, lattice: 12, balusters: 13, iron: 14, chain: 15,
   vinyl: 16, brick: 17, concrete: 18, shutter: 19, block: 20, asphalt: 21, hedge: 22, picket: 23,
-  slider: 24, vent: 25, porchFloor: 26, shop: 27, shopDoor: 28, footing: 29, meter: 30,
+  slider: 24, vent: 25, porchFloor: 26, shop: 27, shopDoor: 28, footing: 29, meter: 30, solar: 31,
 } as const;
 type Cell = keyof typeof CELLS;
 
@@ -518,6 +518,22 @@ function drawAtlas(): { color: HTMLCanvasElement; glow: HTMLCanvasElement; rough
     g.fillRect(x, y, CELL, CELL);
     g.fillStyle = 'rgba(0,0,0,0.30)';
     for (let k = 0; k < n; k++) if (cell === 'vent' || Math.abs(k - n / 2) > 0.6) g.fillRect(x + 34, y + 20 + (k * (CELL - 40)) / n, CELL - 68, (CELL - 40) / n / 2.4);
+  }
+  {
+    // Two solar panels side by side: dark cells behind glass in thin metal frames
+    const [x, y] = at('solar');
+    g.fillStyle = '#7d838a';
+    g.fillRect(x, y, CELL, CELL);
+    for (const px of [x + 3, x + CELL / 2 + 2]) {
+      const glass = g.createLinearGradient(px, y, px + 90, y + CELL);
+      glass.addColorStop(0, '#141b2b');
+      glass.addColorStop(1, '#0a0e17');
+      g.fillStyle = glass;
+      g.fillRect(px, y + 4, CELL / 2 - 5, CELL - 8);
+      g.fillStyle = 'rgba(128,146,178,0.3)';
+      for (let k = 1; k < 6; k++) g.fillRect(px + (k * (CELL / 2 - 5)) / 6 - 0.5, y + 4, 1, CELL - 8);
+      for (let k = 1; k < 10; k++) g.fillRect(px, y + 4 + (k * (CELL - 8)) / 10 - 0.5, CELL / 2 - 5, 1);
+    }
   }
   {
     const [x, y] = at('porchFloor');
@@ -1308,7 +1324,7 @@ export class HouseBuilder {
     // ---- roof
     const over = 0.38;
     const top = this.roofOn(spec, W, D, eave, over, body, upper, trim, roof, R);
-    if (spec.solar) this.solarOn(spec.type, W, D, eave, top);
+    if (spec.solar) this.solarOn(spec, W, D, eave, top);
 
     // ---- side and rear windows
     const sideKinds: Cell[] = ['win', 'winBlind', 'winDark'];
@@ -1502,18 +1518,17 @@ export class HouseBuilder {
   }
 
   /** Two rows of solar panels on the slope that faces south most, or lying on a flat roof. */
-  private solarOn(type: RoofType, W: number, D: number, eave: number, top: number): void {
+  private solarOn({ type, dormer, dormers }: HouseSpec, W: number, D: number, eave: number, top: number): void {
     if (this.detail.off || type === 'mansard') return;
-    const blue: Rgb = [0.012, 0.018, 0.04];
     // Which way is south, for the slopes this roof has
     const middle = this.at([0, 0, 0])[2];
     const south = (x: number, z: number): number => this.at([x, 0, z])[2] - middle;
-    const front = south(0, 1) >= 0 ? 1 : -1;
+    const front = south(0, 1) >= 0 && !(type === 'side' && (dormer || dormers)) ? 1 : -1;
     const right = south(1, 0) >= 0 ? 1 : -1;
     const across = type === 'side' || (type === 'hip' && W > D) ? true : type === 'hip' && Math.abs(W - D) < 0.6 ? Math.abs(south(0, 1)) > Math.abs(south(1, 0)) : type === 'flat' && W > D;
     const [along, deep, s] = across ? [W, D, front] : [D, W, right];
     // From t = 0 at the edge of the roof to 1 at its ridge
-    const [t0, t1] = type === 'gambrel' ? [0.1, 0.9] : [0.18, 0.88];
+    const [t0, t1] = type === 'gambrel' ? [0.1, 0.9] : [0.18, type === 'hip' ? 0.68 : 0.88];
     const [low, high] = type === 'gambrel' ? [eave + 2.35, top] : [eave, top];
     const reach = type === 'gambrel' ? deep * 0.74 : type === 'hip' ? deep + 0.5 : deep;
     const spot = (u: number, t: number): V3 => {
@@ -1522,12 +1537,12 @@ export class HouseBuilder {
       return across ? [u * s, y, out] : [out, y, -u * s];
     };
     const half = (type === 'hip' ? Math.max(1.6, along - deep * 0.55) : along) * 0.78;
-    const n = Math.max(2, Math.min(6, Math.floor((half * 2) / 1.35)));
-    const w = Math.min(1.3, (half * 2) / n);
+    const n = Math.max(1, Math.min(5, Math.floor((half * 2) / 2.15)));
+    const w = Math.min(2.15, (half * 2) / n);
     for (let row = 0; row < 2; row++) for (let i = 0; i < n; i++) {
-      const [a, b] = [(i - n / 2) * w + 0.03, (i + 1 - n / 2) * w - 0.03];
-      const [c, d] = [t0 + ((t1 - t0) * row) / 2 + 0.012, t0 + ((t1 - t0) * (row + 1)) / 2 - 0.012];
-      this.panel('solid', spot(a, c), spot(b, c), spot(b, d), spot(a, d), blue);
+      const [a, b] = [(i - n / 2) * w, (i + 1 - n / 2) * w];
+      const [c, d] = [t0 + ((t1 - t0) * row) / 2, t0 + ((t1 - t0) * (row + 1)) / 2];
+      this.panel('solar', spot(a, c), spot(b, c), spot(b, d), spot(a, d), [1, 1, 1]);
     }
   }
 
@@ -2512,7 +2527,7 @@ export function roofFor(b: BuildingData): { type?: RoofType; dormers: number; lo
     dormers: Number(/\d/.exec(kind)?.[0] ?? 0),
     long: kind[0] === 'c' || kind.includes('d'),
     solar: kind.includes('z'),
-    color: color && `#${[...color].map((c) => c + c).join('')}`,
+    color: color && `#${color}`,
   };
 }
 

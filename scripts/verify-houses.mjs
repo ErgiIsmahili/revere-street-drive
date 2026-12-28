@@ -66,7 +66,7 @@ for (const r of show) {
 // Every roof read from the aerial photo belongs to a building on the map
 const roofsAt = JSON.parse(readFileSync(new URL('../src/data/homeRoofs.json', import.meta.url), 'utf8')).at;
 const mapped = new Set(city.buildings.flatMap((b) => ((b.was ?? b).ob ? [(b.was ?? b).ob.slice(0, 2).map(Math.round).join()] : [])));
-const lost = Object.entries(roofsAt).filter(([at, roof]) => !mapped.has(at) || !/^(?:[gshfbcm][123d]?|\?)z?(?:#[0-9a-f]{3})?$/.test(roof));
+const lost = Object.entries(roofsAt).filter(([at, roof]) => !mapped.has(at) || !/^(?:[gshfbcm][123d]?|\?)z?(?:#[0-9a-f]{6})?$/.test(roof));
 console.log(`${Object.keys(roofsAt).length} roofs from the aerial photo, ${lost.length} without a building or not readable ${lost.slice(0, 5).join(' ')}`);
 console.log(`${rows.length} buildings drawn and measured in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 console.log(bad.length || lost.length ? 'verify:houses FAILED' : 'verify:houses PASSED');
