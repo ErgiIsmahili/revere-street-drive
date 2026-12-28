@@ -42,6 +42,7 @@ export interface HouseSpec {
   /** Color above the first floor, when it differs. */
   wall2?: string;
   skin?: 'clapboard' | 'brick';
+  /** A color alone is painted concrete. Brick and block can have one too: 'brick #5d4c44'. */
   base?: 'concrete' | 'wall' | 'block' | 'brick' | 'posts' | string;
   trim?: string;
   roof?: string;
@@ -107,7 +108,7 @@ export interface HouseSpec {
   parts?: HousePart[];
   /** Windows of a lived-in lower level, half sunk into the yard, written like a row of `front`. */
   lower?: string;
-  /** Raised ranch entry: the door sits on a half landing in a tall recess, faced with brick or siding. */
+  /** Raised ranch entry: the door sits on a half landing in a tall recess, faced with brick (of the color of a brick base) or siding. */
   foyer?: 'brick' | 'wall';
   fence?: FenceType;
   yard?: 'paved' | 'grass';
@@ -1512,7 +1513,8 @@ export class HouseBuilder {
       : spec.panels;
 
     // ---- base
-    const base = spec.base ?? 'concrete';
+    const [base, baseTone] = (spec.base ?? 'concrete').split(' ');
+    const brickTone = base === 'brick' && baseTone ? baseTone : '#8d4f3e';
     if (base === 'posts') {
       const wood = rgb('#a07c52');
       for (const x of [-W + 0.15, 0, W - 0.15]) for (const z of [D - 0.15, -D + 0.15]) this.box(x - 0.09, low, z - 0.09, x + 0.09, raise - 0.05, z + 0.09, wood, 'tb');
@@ -1525,9 +1527,9 @@ export class HouseBuilder {
       ];
       const plinth = (x0: number, z0: number, x1: number, z1: number, low: number, raise: number): void => {
         if (base === 'wall') this.side(body, x0, z0, x1, z1, low, raise, wall);
-        else if (base === 'brick') this.side(this.brick, x0, z0, x1, z1, low, raise, rgb('#8d4f3e'));
+        else if (base === 'brick') this.side(this.brick, x0, z0, x1, z1, low, raise, rgb(brickTone));
         else {
-          const tone = base.startsWith('#') ? rgb(base) : base === 'block' ? rgb('#b8ab97') : rgb('#a9a69f');
+          const tone = base.startsWith('#') ? rgb(base) : base === 'block' ? rgb(baseTone ?? '#b8ab97') : rgb('#a9a69f');
           const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 2.4));
           for (let i = 0; i < n; i++) {
             const p = (t: number): [number, number] => [x0 + (x1 - x0) * t, z0 + (z1 - z0) * t];
@@ -1569,7 +1571,7 @@ export class HouseBuilder {
         const k = shade((x0 + x1) / 2);
         this.paneled(panels, x0, x1, z, y0, y1, raise, (a, b, p, q) => {
           if (!inWell(piece)) this.frontSide(k < 1 ? { ...spec, facing: undefined } : spec, body, a, z, b, z, p, q, raise, k < 1 ? (c.map((v) => v * k) as Rgb) : c);
-          else if (foyer === 'brick') this.side(this.brick, a, z, b, z, p, q, rgb('#8d4f3e'));
+          else if (foyer === 'brick') this.side(this.brick, a, z, b, z, p, q, rgb(brickTone));
           else this.side(body, a, z, b, z, p, q, c);
         });
       };
@@ -1617,7 +1619,7 @@ export class HouseBuilder {
     // ---- roof
     const over = 0.38;
     // A recess in brick goes on up into the gable over it
-    const under: HouseSpec = spec.gables && well && foyer === 'brick' ? { ...spec, panels: [[well[0] / W, well[1] / W, 'brick', '#8d4f3e'], ...(spec.panels ?? [])] } : spec;
+    const under: HouseSpec = spec.gables && well && foyer === 'brick' ? { ...spec, panels: [[well[0] / W, well[1] / W, 'brick', brickTone], ...(spec.panels ?? [])] } : spec;
     const top = this.roofOn(under, W, D, eave, over, body, upper, trim, roof, R, raise, (x) => wallAt(x, wallFloors > 1 ? 2 : 1), join);
     if (spec.solar) this.solarOn(spec, W, D, eave, top);
 
