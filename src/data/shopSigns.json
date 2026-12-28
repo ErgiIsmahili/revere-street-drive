@@ -84,6 +84,12 @@
 {"at":[-2334.8,-1252.1],"along":-0.8,"y":4.0,"w":3.2,"h":0.85,"text":"BRIDGE","bg":"#d3cfca","ink":"#a8606f","face":1.99},
 {"at":[-2334.8,-1252.1],"along":-0.8,"y":3.2,"w":3.2,"h":0.6,"text":"PIZZERIA","bg":"#d3cfca","ink":"#a8606f","face":1.99},
 {"at":[-2334.8,-1252.1],"along":0.9,"y":3.2,"w":9.6,"h":0.55,"text":"ROAST BEEF  KABOB  SALAD  SEAFOOD  ICE CREAM","bg":"#3f5a80","ink":"#ecc9d2","face":1.99},
-{"at":[-2909.9,48.9],"along":0.2,"y":4.6,"w":3.4,"h":0.7,"text":"RevereTV","bg":"#737a82","ink":"#1f3f86"}
+{"at":[-2909.9,48.9],"along":0.2,"y":4.6,"w":3.4,"h":0.7,"text":"RevereTV","bg":"#737a82","ink":"#1f3f86"},
+{"at":[425.7,-16.2],"along":0.86,"y":4.05,"w":2.6,"h":1.3,"text":"Tripoli","sub":"Lofts","even":true,"bg":"#a0a4ad","ink":"#4a4c55","face":2.63},
+{"at":[196.5,891.3],"along":-0.52,"y":3.75,"w":3.4,"h":1.7,"text":"IGLESIA","sub":"DE DIOS","even":true,"bg":"#33507c","ink":"#e6e8ec"},
+{"at":[198.8,1001.0],"along":0.42,"y":3.55,"w":6.4,"h":0.95,"text":"LA JOYA","sub":"AUTO SALES & REPAIR","bg":"#d8c93a","ink":"#26261f","edge":"#3f6f45"},
+{"at":[198.8,1001.0],"along":-0.12,"y":3.55,"w":3.4,"h":0.9,"text":"AUTO REPAIR","bg":"#a8332c","ink":"#f0e9dc"},
+{"at":[187.2,1110.5],"along":-0.5,"y":3.6,"w":8.6,"h":1.2,"text":"BOB'S AUTO BODY","bg":"#e4e2de","ink":"#b0261f"},
+{"at":[198.8,1001.0],"along":0.945,"y":2.45,"w":2.3,"h":2.9,"text":"LA JOYA","sub":"AUTO SALES","even":true,"bg":"#d8c93a","ink":"#26261f"}
 ]
 }
