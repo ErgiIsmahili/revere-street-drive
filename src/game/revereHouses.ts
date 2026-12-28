@@ -1981,7 +1981,9 @@ export class HouseBuilder {
     const flank: Cell = spec.steps && masonry ? block : 'solid';
 
     if (entry === 'ground' && raise > 0.35) entry = 'stoop';
-    if (entry !== 'none' && entry !== 'ground' && wantStairs === 'front' && depth[entry] + stairRun > room + 0.9) wantStairs = doorX <= 0 ? 'right' : 'left';
+    // Less room for them in front of a part that stands forward
+    const taken = fore && doorX > fore.x0 && doorX < fore.x1 ? fore.z - D : 0;
+    if (entry !== 'none' && entry !== 'ground' && wantStairs === 'front' && depth[entry] + stairRun > room - taken + 0.9) wantStairs = doorX <= 0 ? 'right' : 'left';
 
     const paint = spec.garageColor ? rgb(spec.garageColor) : trim;
     // How high each door on the ground is, for the windows it takes the place of
