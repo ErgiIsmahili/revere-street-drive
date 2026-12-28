@@ -335,7 +335,6 @@
 {"i":2232,"at":[465.7,2795.8],"look":{"edge":true,"fence":"none"}},
 {"i":2242,"at":[683.3,2868.6],"look":{"edge":true,"fence":"none"}},
 {"i":2247,"at":[1014.3,2902.2],"ob":[1014.3,2902.12,0.999,-0.035,3,4.22]},
-{"i":2251,"at":[823.1,2937],"look":{"edge":true}},
 {"i":2261,"at":[2533,-2168.3],"look":{"edge":true}},
 {"i":2262,"at":[2337.2,-2153.9],"look":{"edge":true,"entry":"stoop","decks":null,"deckRoom":null,"front":["1@-0.10","1@-.45 b@.45"]}},
 {"i":2263,"at":[2248.8,-2147.7],"look":{"edge":true,"entry":"stoop"}},
