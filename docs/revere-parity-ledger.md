@@ -827,6 +827,22 @@ now split up. Specs are in `houseSpecs.json` and `blockSpecs.json` by map positi
   Church, and side and rear walls everywhere. The front of the maroon office by the Parkway may face the wrong way.
 - The two shop rows with a locked brand (the cafe and the pizzeria by the fire station) were left alone.
 
+## Roofs of the Whole City, from the Air
+
+Most homes have no street photo yet, so their look is a guess from the property records. The state's public 2025 aerial photo (MassGIS, viewed
+in its MassMapper in December 2026; none of it is stored) shows their real roofs. For 8,920 homes the kind of roof was read from it, twice and
+independently, a third time where the two readings differed. `src/data/homeRoofs.json` holds kind, dormers, solar panels and color by map position.
+
+- `guessSpec` in `revereHouses.ts` throws the dice again until the guess fits the roof, so windows, doors and porches go with it. Homes in
+  `houseSpecs.json` keep their own roof and only get their solar panels from here.
+- **How good:** 840 homes known from street photos were hidden among the others. The kind of roof was right for 77 % of them; the guess before was
+  right for 49 %. Some of the rest are roofs of several kinds, where both answers are partly right. The fronts are still a guess.
+- **New:** solar panels, on about 1,450 homes. They lie on the slope that faces south most, which is not always where they really are.
+- **Gone:** 52 homes and garages where the photo shows a lawn, a pool, parked cars or a building site (`goneBuildings.ts`).
+- **Not to be told from above:** a gambrel from a gable, a mansard from a hipped roof, so the guess decides there. About 115 roofs are hidden by
+  trees or shadow.
+- `python3 scripts/coverage.py` counts these homes apart from those matched to street photos.
+
 ## Next `unverified` Queue
 
 - **Upper Broadway gaps**: numbers with no usable photo, listed under "Upper Broadway".

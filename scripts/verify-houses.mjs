@@ -10,7 +10,7 @@
  * or houses, `npm run fit:houses` works out again how each building fits.
  */
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { openCity, where } from './draw-houses.mjs';
 
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -63,7 +63,12 @@ for (const r of show) {
   const at = r.spot ?? { x: r.b.p[0][0], z: r.b.p[0][1], above: 0 };
   console.log(`${r.kind.padEnd(5)} ${m(r.solid).padStart(6)} m  ${where(r.b)}, beside ${city.nameAt(at.x, at.z)} (${at.above.toFixed(1)} m up; walls ${m(r.wall)}, outline ${m(r.outline)}, paving ${m(r.paving)}, left to walk ${m(r.left)}, walls over the sidewalk ${r.onWalk.toFixed(2)})`);
 }
+// Every roof read from the aerial photo belongs to a building on the map
+const roofsAt = JSON.parse(readFileSync(new URL('../src/data/homeRoofs.json', import.meta.url), 'utf8')).at;
+const mapped = new Set(city.buildings.flatMap((b) => ((b.was ?? b).ob ? [(b.was ?? b).ob.slice(0, 2).map(Math.round).join()] : [])));
+const lost = Object.entries(roofsAt).filter(([at, roof]) => !mapped.has(at) || !/^(?:[gshfbcm][123d]?|\?)z?(?:#[0-9a-f]{6})?$/.test(roof));
+console.log(`${Object.keys(roofsAt).length} roofs from the aerial photo, ${lost.length} without a building or not readable ${lost.slice(0, 5).join(' ')}`);
 console.log(`${rows.length} buildings drawn and measured in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-console.log(bad.length ? 'verify:houses FAILED' : 'verify:houses PASSED');
+console.log(bad.length || lost.length ? 'verify:houses FAILED' : 'verify:houses PASSED');
 // The game's loading helpers keep a message channel open, which would keep node waiting
-process.exit(bad.length ? 1 : 0);
+process.exit(bad.length || lost.length ? 1 : 0);
