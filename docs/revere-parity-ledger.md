@@ -27,10 +27,12 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | Shawmut St (26 homes) | `matched to photos` | Shape, roof, storeys, siding color, entry, stairs, window rows, dormers, fences | `src/data/houseSpecs.json` |
 | Fernwood Ave (34 homes) | `matched to photos` | Same | `src/data/houseSpecs.json` |
 | Mountain Ave from School St to A St (45 homes), School St from Beach St to Mountain Ave (17), Sagamore St by Shawmut St (8), Winthrop Ave from Broadway to past the Immaculate Conception School (37 homes, a shop, the senior center) | `matched to photos` | Same; see "The Way to Hill Park" | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
+| Vane St (105 homes), Fenno St (101), Crescent Ave (98), Reservoir Ave (97), Proctor Ave (97) | `matched to photos` | Same. Open: the odd side of Proctor Ave and the upper odd side of Reservoir Ave, the last 38 on Vane St, 6 on Fenno St and 4 on Crescent Ave, because the assessor's site stopped answering our requests for photos | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
 | All other homes | `believable stand-in` | Built from the footprint, using the mix of house types seen on the photographed streets | `inventSpec()` in `src/game/revereHouses.ts` |
 
 - Photos were viewed on the City of Revere assessor's public site for reference only. None are stored here, and specs hold no house numbers or owner names.
-- To match another street, add its homes to `houseSpecs.json` by map position.
+- To match another street, add its homes to `houseSpecs.json` by map position. `python3 scripts/coverage.py` lists how much of each street is matched, the lowest first.
+- The assessor's site refused us (403) after about 500 photos in one evening, December 27, 2026. Ask the city before loading many more, and do not look for a way around it.
 - The ground is drawn on grid lines that match the elevation data and is kept below every road. Before this, grass showed through the pavement on 235 streets.
 
 ---
@@ -824,6 +826,22 @@ now split up. Specs are in `houseSpecs.json` and `blockSpecs.json` by map positi
   apartment house and a motorsports store), the dental office, the big city building near Pleasant Street, the house church by the First Baptist
   Church, and side and rear walls everywhere. The front of the maroon office by the Parkway may face the wrong way.
 - The two shop rows with a locked brand (the cafe and the pizzeria by the fire station) were left alone.
+
+## Roofs of the Whole City, from the Air
+
+Most homes have no street photo yet, so their look is a guess from the property records. The state's public 2025 aerial photo (MassGIS, viewed
+in its MassMapper in December 2026; none of it is stored) shows their real roofs. For 8,920 homes the kind of roof was read from it, twice and
+independently, a third time where the two readings differed. `src/data/homeRoofs.json` holds kind, dormers, solar panels and color by map position.
+
+- `guessSpec` in `revereHouses.ts` throws the dice again until the guess fits the roof, so windows, doors and porches go with it. Homes in
+  `houseSpecs.json` keep their own roof and only get their solar panels from here.
+- **How good:** 840 homes known from street photos were hidden among the others. The kind of roof was right for 77 % of them; the guess before was
+  right for 49 %. Some of the rest are roofs of several kinds, where both answers are partly right. The fronts are still a guess.
+- **New:** solar panels, on about 1,450 homes. They lie on the slope that faces south most, which is not always where they really are.
+- **Gone:** 52 homes and garages where the photo shows a lawn, a pool, parked cars or a building site (`goneBuildings.ts`).
+- **Not to be told from above:** a gambrel from a gable, a mansard from a hipped roof, so the guess decides there. About 115 roofs are hidden by
+  trees or shadow.
+- `python3 scripts/coverage.py` counts these homes apart from those matched to street photos.
 
 ## Next `unverified` Queue
 
