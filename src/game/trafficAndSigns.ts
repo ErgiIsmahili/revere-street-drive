@@ -2185,15 +2185,21 @@ export function buildRevereTrafficAndSigns(
 
   // 4B. Batched MUTCD Traffic Signs (single opaque alpha-cutout draw call)
   if (signBuf.indices.length > 0) {
-    const signMesh = new THREE.Mesh(
-      buildGeom(signBuf),
-      new THREE.MeshLambertMaterial({
-        map: signAtlasTex,
-        transparent: false,
-        alphaTest: 0.35,
-        side: THREE.DoubleSide,
-      })
-    );
+    const signMaterial = new THREE.MeshLambertMaterial({
+      map: signAtlasTex,
+      transparent: false,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+    });
+    // The back of a sign is bare metal in the same outline, not its text in mirror writing
+    signMaterial.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        if ( ! gl_FrontFacing ) diffuseColor.rgb = vec3( 0.36, 0.37, 0.38 );`
+      );
+    };
+    const signMesh = new THREE.Mesh(buildGeom(signBuf), signMaterial);
     signMesh.castShadow = signMesh.receiveShadow = true;
     trafficGroup.add(signMesh);
   }
