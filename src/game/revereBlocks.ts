@@ -23,6 +23,8 @@ interface BlockSpec {
   floors?: number;
   wall?: string;
   wall2?: string;
+  /** Ground floor in a color of its own, under siding. Otherwise it has wall2. */
+  lower?: string;
   trim?: string;
   cornice?: string;
   /** Color, or 'none'. */
@@ -60,6 +62,7 @@ interface Look {
   top: number;
   wall: Rgb;
   wall2: Rgb;
+  lower: Rgb;
   trim: Rgb;
   stone: Rgb;
   cornice: Rgb;
@@ -162,7 +165,7 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
   const base = kind === 'walkup' ? 0.75 : kind === 'garden' || kind === 'row' ? 0.5 : 0;
   return {
     kind, floors, ground, floor, base, top: base + ground + (floors - 1) * floor + (kind === 'strip' ? 0.95 : kind === 'garden' || kind === 'row' ? 0.25 : 0.75),
-    wall: rgb(wall), wall2: rgb(wall2),
+    wall: rgb(wall), wall2: rgb(wall2), lower: rgb(photo?.lower ?? wall2),
     trim: rgb(photo?.trim ?? (kind === 'modern' ? '#7b7f85' : '#f1f1ee')),
     stone: rgb(pick(['#cfc8b8', '#d8d3c6', '#c4bcab'], R())),
     cornice: rgb(photo?.cornice ?? (kind === 'walkup' ? pick(['#d9c48e', '#efece2', '#5d4a3a', '#e9e2cc', '#4f5a55'], R()) : pick(['#efece2', '#3b3f45', '#6b3a33', '#d8d1be'], R()))),
@@ -531,7 +534,7 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
     const lower = k.siding && (k.kind === 'shops' || k.kind === 'modern');
 
     if (lower) {
-      h.side(h.brick, a, 0, c, 0, low, k.ground, wall2);
+      h.side(h.brick, a, 0, c, 0, low, k.ground, k.lower);
       h.side(h.wall, a, 0, c, 0, k.ground, top, wall);
     } else h.side(body, a, 0, c, 0, low, top, wall);
     if (base > 0.3 && show) h.box(a, low, 0, c, base - 0.05, 0.05, rgb('#a9a69f'), 'kb', 'concrete');
@@ -604,7 +607,8 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
         const step = 3.4;
         for (let x = a + 2; x < c - 1.6; x += step) {
           if (Math.abs(x) < 1.9) continue;
-          h.hung('f', x, 0.55, 2.5, 2.1, 'shop', rgb('#7b7f85'), 0.05, 0);
+          if (k.blank) h.hung('f', x, 1.1, 1.7, 1.7, 'winPair', trim, 0.05, 0);
+          else h.hung('f', x, 0.55, 2.5, 2.1, 'shop', rgb('#7b7f85'), 0.05, 0);
         }
         h.hung('f', 0, 0.02, 2.9, 2.75, 'solid', dark, 0.04, 0);
         h.hung('f', -0.62, 0.05, 1.05, 2.2, 'shopDoor', rgb('#9a9ea3'), 0.07, 0);
