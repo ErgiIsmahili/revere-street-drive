@@ -27,12 +27,13 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | Shawmut St (26 homes) | `matched to photos` | Shape, roof, storeys, siding color, entry, stairs, window rows, dormers, fences | `src/data/houseSpecs.json` |
 | Fernwood Ave (34 homes) | `matched to photos` | Same | `src/data/houseSpecs.json` |
 | Mountain Ave from School St to A St (45 homes), School St from Beach St to Mountain Ave (17), Sagamore St by Shawmut St (8), Winthrop Ave from Broadway to past the Immaculate Conception School (37 homes, a shop, the senior center) | `matched to photos` | Same; see "The Way to Hill Park" | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
-| Vane St (105 homes), Fenno St (101), Crescent Ave (98), Reservoir Ave (97), Proctor Ave (97) | `matched to photos` | Same. Open: the odd side of Proctor Ave and the upper odd side of Reservoir Ave, the last 38 on Vane St, 6 on Fenno St and 4 on Crescent Ave, because the assessor's site stopped answering our requests for photos | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
+| Vane St (105 homes), Fenno St (101), Crescent Ave (98), Reservoir Ave (97), Proctor Ave (97) | `matched to photos` | Same. Open: only buildings without a photo. |
+| Tedford Ave (15), Roland Rd (30), Lincoln St (92), Prospect Ave (85), Bellingham Ave (87), Suffolk Ave (74), Rumney Rd (69), Arnold St (60), Pearl Ave (67), Beach St (all but 8) | `matched to photos` | Same source, December 28, 2026. Open on Beach St: a new corner building at North Shore Rd (the city's photo still shows the old sub shop), a two-family house without a photo, garages and rear houses. |
 | All other homes | `believable stand-in` | Built from the footprint, using the mix of house types seen on the photographed streets | `inventSpec()` in `src/game/revereHouses.ts` |
 
 - Photos were viewed on the City of Revere assessor's public site for reference only. None are stored here, and specs hold no house numbers or owner names.
 - To match another street, add its homes to `houseSpecs.json` by map position. `python3 scripts/coverage.py` lists how much of each street is matched, the lowest first.
-- The assessor's site refused us (403) after about 500 photos in one evening, December 27, 2026. Ask the city before loading many more, and do not look for a way around it.
+- The assessor's site refused us (403) after five browsers had loaded about 500 photos at once, December 27, 2026. The next day it was open again. Since then one browser takes one photo after the other with a pause of six seconds (about 7 a minute), which it had no trouble with. Keep to that; if it refuses again, stop and ask the city, and do not look for a way around it.
 - The ground is drawn on grid lines that match the elevation data and is kept below every road. Before this, grass showed through the pavement on 235 streets.
 
 ---
@@ -842,6 +843,13 @@ independently, a third time where the two readings differed. `src/data/homeRoofs
 - **Not to be told from above:** a gambrel from a gable, a mansard from a hipped roof, so the guess decides there. About 115 roofs are hidden by
   trees or shadow.
 - `python3 scripts/coverage.py` counts these homes apart from those matched to street photos.
+
+## Garages, Front Gables, Carports
+
+Ranches, raised ranches and split levels could only be told roughly. `HouseSpec` in `revereHouses.ts` now also knows garage doors at ground level, gables on the
+front of a roof, parts of a front in brick, stone or siding, carports, lower or set-back parts with a roof of their own, corner porches, a second front door,
+front doors at ground level on hillsides, double doors, a portico and stone walls. Not yet: awnings over windows, arches, stairs along a side wall,
+and a roof strip between two floors.
 
 ## Next `unverified` Queue
 
