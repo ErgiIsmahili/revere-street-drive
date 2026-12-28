@@ -6,7 +6,7 @@
  *                                      add -- --at=x,z to see how one building stands
  *
  * Fails if a wall, porch, stair, bay, railing, fence or roof edge of any building is past the curb, if the
- * outline cars bump into is, or if a wall takes up a sidewalk that has room beside it. After changing streets
+ * outline cars bump into is, if a number in its shapes is not one (a field in houseSpecs.json that cannot be), or if a wall takes up a sidewalk that has room beside it. After changing streets
  * or houses, `npm run fit:houses` works out again how each building fits.
  */
 import { createHash } from 'node:crypto';
@@ -28,6 +28,7 @@ const near = arg('at')?.split(',').map(Number);
 const rows = [];
 const own = [];
 const prints = {};
+const broken = [];
 buildings.forEach((b, i) => {
   if (!standing[i] || (near && Math.hypot((b.ob ?? b.p[0])[0] - near[0], (b.ob ?? b.p[0])[1] - near[1]) > 4)) return;
   const kind = city.kindOf(b);
@@ -35,6 +36,7 @@ buildings.forEach((b, i) => {
   if (kind === 'own') return void own.push({ b, ...city.measure(b, { bufs: [], cars: [], walls: 0 }) });
   const drawn = city.draw(b, site, 'with');
   rows.push({ b, i, kind, ...city.measure(b, drawn) });
+  if (drawn.bufs.some(({ positions, normals, uvs, colors }) => [positions, normals, uvs, colors].some((list) => !list.every(Number.isFinite)))) broken.push(where(b));
   if (arg('prints')) prints[i] = createHash('md5').update(JSON.stringify(drawn.bufs)).digest('hex').slice(0, 12);
 });
 if (arg('prints')) writeFileSync(arg('prints'), JSON.stringify(prints));
@@ -69,6 +71,7 @@ const mapped = new Set(city.buildings.flatMap((b) => ((b.was ?? b).ob ? [(b.was 
 const lost = Object.entries(roofsAt).filter(([at, roof]) => !mapped.has(at) || !/^(?:[gshfbcm][123d]?|\?)z?(?:#[0-9a-f]{6})?$/.test(roof));
 console.log(`${Object.keys(roofsAt).length} roofs from the aerial photo, ${lost.length} without a building or not readable ${lost.slice(0, 5).join(' ')}`);
 console.log(`${rows.length} buildings drawn and measured in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-console.log(bad.length || lost.length ? 'verify:houses FAILED' : 'verify:houses PASSED');
+if (broken.length) console.log(`${broken.length} drawn with numbers that are none: ${broken.slice(0, 10).join('; ')}`);
+console.log(bad.length || lost.length || broken.length ? 'verify:houses FAILED' : 'verify:houses PASSED');
 // The game's loading helpers keep a message channel open, which would keep node waiting
-process.exit(bad.length || lost.length ? 1 : 0);
+process.exit(bad.length || lost.length || broken.length ? 1 : 0);
