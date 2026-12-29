@@ -1,10 +1,12 @@
 import { keepWithPin } from './accountCards';
+import { gunInfo } from '../data/guns';
 import { KINGS, kingName, type Hooper, type King, type Text } from '../data/kings';
 import { VEHICLES, vehicleInfo } from '../data/vehicles';
 import type { CourtKey } from '../net/matches';
 import type { LookChoice } from '../net/protocol';
 import type { Feature, GameContext } from './context';
 import { dollars, h, icon } from './dom';
+import { pictureOf } from './gunShapes';
 import { characterOf, portraitOf } from './looks';
 import type { Messages, Sender, Thread } from './messages';
 import { NextUp, faceOf, type NextRow } from './nextUp';
@@ -239,6 +241,12 @@ function keepIt({ account, profile }: GameContext): NextRow[] {
 }
 
 const thumbOf = (id: string): HTMLElement => h('img', { src: `./models/garage/thumbs/${id}.webp`, alt: '' });
+
+/** The gun that somebody hands over, once there are guns in the game. */
+export function armsOf({ guns }: GameContext, { name, arms }: King): NextRow[] {
+  if (!guns || !arms) return [];
+  return [{ picture: h('span', { class: 'lamp' }, pictureOf(arms, true)), title: `${gunInfo(arms)!.name}: yours`, sub: `From ${name}. It is in your Armory.`, go: () => guns.armory.open(arms) }];
+}
 
 /** Something to buy, and how to earn it. */
 export function wishes(ctx: GameContext): NextRow[] {

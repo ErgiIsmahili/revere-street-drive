@@ -1,3 +1,4 @@
+import { GUNS, gunInfo, type GunId } from '../data/guns';
 import { KINGS } from '../data/kings';
 import { isMedal, type MedalCase } from '../data/raceMedals';
 import { STARTERS, VEHICLES, vehicleInfo } from '../data/vehicles';
@@ -7,7 +8,7 @@ import { DEFAULT_LOOK, cleanLook } from './looks';
 import { readChoice, saveChoice } from './savedChoice';
 
 /** Where money comes from and goes to. */
-export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'bot' | 'bet' | 'race' | 'car' | 'paint' | 'refund' | 'test';
+export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'bot' | 'bet' | 'race' | 'car' | 'paint' | 'gun' | 'refund' | 'test';
 
 export interface CourtRecord {
   won: number;
@@ -33,6 +34,9 @@ export interface Profile {
   vehicle: VehicleChoice & { car: CarModelId };
   /** Paid colors. They stay on a vehicle until its next paint job, whatever else is driven meanwhile. */
   paints: Partial<Record<CarModelId, number>>;
+  /** Their guns, in the order of the Armory, and the one they take out. Null while they have none. */
+  guns: GunId[];
+  gun: GunId | null;
   /** Where they left off, or null to start on Shawmut Street. */
   spot: { x: number; z: number; heading: number } | null;
   /** 'new' until they have made a character. */
@@ -47,9 +51,9 @@ export interface Profile {
   medals: MedalCase;
 }
 
-/** What may be changed directly. Money, vehicles and their colors go through earn(), spend(), unlock() and paint(). */
+/** What may be changed directly. Money, vehicles, their colors and guns go through earn(), spend(), unlock(), paint() and arm(). */
 export type ProfileChange = Partial<
-  Pick<Profile, 'name' | 'look' | 'vehicle' | 'spot' | 'intro' | 'tutorial' | 'kings' | 'rides' | 'hoops' | 'tennis' | 'medals'>
+  Pick<Profile, 'name' | 'look' | 'vehicle' | 'gun' | 'spot' | 'intro' | 'tutorial' | 'kings' | 'rides' | 'hoops' | 'tennis' | 'medals'>
 >;
 
 export interface ProfileNews {
@@ -105,6 +109,11 @@ export function readProfile(from: unknown): Profile {
     const paid = color(p.paints?.[id]);
     if (paid !== null) paints[id] = paid;
   }
+  const armed = new Set<GunId>();
+  if (Array.isArray(p.guns)) for (const gun of p.guns) if (gunInfo(gun)) armed.add(gun);
+  // Also for those who have beaten him before he had one to give
+  for (const { arms } of KINGS.slice(0, kings)) if (arms) armed.add(arms);
+  const guns = GUNS.map((g) => g.id).filter((gun) => armed.has(gun));
   const s = p.spot;
   const spot = s && [s.x, s.z, s.heading].every((n) => Number.isFinite(n)) ? { x: s.x, z: s.z, heading: s.heading } : null;
   return {
@@ -116,6 +125,8 @@ export function readProfile(from: unknown): Profile {
     owned,
     vehicle: { car, paint: paints[car] ?? null },
     paints,
+    guns,
+    gun: p.gun && guns.includes(p.gun) ? p.gun : (guns[0] ?? null),
     spot,
     intro: p.intro === 'made' || p.intro === 'done' ? p.intro : 'new',
     tutorial,
@@ -179,6 +190,8 @@ export class ProfileStore {
     if (what.look) next.look = cleanLook(what.look);
     // Only a vehicle of theirs, in the color they paid for
     if (what.vehicle) next.vehicle = this.owns(what.vehicle.car) ? { ...what.vehicle, paint: what.vehicle.street ? what.vehicle.paint : this.paintOf(what.vehicle.car) } : this.profile.vehicle;
+    // Only a gun of theirs
+    if (what.gun !== undefined && !(what.gun && this.has(what.gun))) next.gun = this.profile.gun;
     this.set(next, Object.keys(what) as (keyof Profile)[]);
   }
 
@@ -224,6 +237,16 @@ export class ProfileStore {
     else this.set({ ...this.profile, paints }, ['paints']);
   }
 
+  public has(gun: GunId): boolean {
+    return this.profile.guns.includes(gun);
+  }
+
+  /** Adds a gun to the Armory, which they take out from now on. Paying for it is up to the caller. */
+  public arm(gun: GunId): void {
+    if (this.has(gun) || !gunInfo(gun)) return;
+    this.set({ ...this.profile, guns: GUNS.map((g) => g.id).filter((id) => id === gun || this.has(id)), gun }, ['guns', 'gun']);
+  }
+
   /** Puts a save from another device, or from the server, in place of this one. */
   public replace(save: unknown): void {
     const next = readProfile(save);
@@ -251,7 +274,7 @@ export class ProfileStore {
     this.profile = next;
     if (!next.vehicle.street) this.ownCar = next.vehicle.car;
     // Money and what it bought is written at once. The rest can wait a moment, since it may change many times a second
-    if (money || changed.includes('owned') || changed.includes('paints')) this.write();
+    if (money || changed.includes('owned') || changed.includes('paints') || changed.includes('guns')) this.write();
     else this.saving ||= window.setTimeout(() => this.write(), 800);
     const news: ProfileNews = { profile: next, changed: new Set(changed), money };
     for (const hear of [...this.ears]) hear(news);

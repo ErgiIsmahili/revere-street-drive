@@ -4650,7 +4650,7 @@ export class HouseBuilder {
   }
 
   /**
-   * A clipped shrub with `n` sides: how wide it is at some heights, then its tip. Its corners are shared and lit as if it were round, darker toward the ground.
+   * A clipped shrub with `n` sides (a multiple of 4, or one side gets no width of the picture): how wide it is at some heights, then its tip. Its corners are shared and lit as if it were round, darker toward the ground.
    */
   private clump(x: number, y: number, z: number, n: number, rings: V2[], tip: number, color: Rgb, seed: number): void {
     const buf = this.detail;
@@ -4746,7 +4746,7 @@ export class HouseBuilder {
           }
           const tone = rgb(color ?? GREENS[Math.floor(spotHash(...w, 52) * 3)]);
           if (kind === 'round') this.clump(x, y, z, 8, [[r * 0.84, -0.12], [r, k * 0.42], [r * 0.74, k * 0.83]], k, tone, spotHash(...w, 53));
-          else this.clump(x, y, z, 7, [[r * 0.8, -0.12], [r, k * 0.22], [r * 0.62, k * 0.66]], k, tone, spotHash(...w, 53));
+          else this.clump(x, y, z, 8, [[r * 0.8, -0.12], [r, k * 0.22], [r * 0.62, k * 0.66]], k, tone, spotHash(...w, 53));
         }
       }
     }

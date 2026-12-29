@@ -42,6 +42,8 @@ export interface Ridden {
   drifting: boolean;
   boosting: boolean;
   car: CarModelId;
+  /** The car from the street it looks and sounds like, if it is one. */
+  street?: string;
 }
 
 /** Riding along in friends' cars, and friends riding along in the player's. */
@@ -218,7 +220,7 @@ export class RideAlong {
     if (pose?.kind !== 'car') return `${card.name} stopped here.`;
     if (!absent(driver)) this.driverAt = ctx.clock();
     else if (ctx.clock() - this.driverAt > LOST) return driver.away ? `${card.name} is away right now.` : `${card.name} lost the connection.`;
-    const { id, seats } = readVehicle(card.vehicle);
+    const { id, seats, street } = readVehicle(card.vehicle);
     if (ridden.seat >= seats) return 'No room for you in this one.';
     if (isWater(pose.x, pose.z)) return 'Too wet in there.';
     ridden.x = pose.x;
@@ -230,6 +232,7 @@ export class RideAlong {
     ridden.drifting = pose.drifting;
     ridden.boosting = pose.boosting;
     ridden.car = id;
+    ridden.street = street?.id;
     return null;
   }
 

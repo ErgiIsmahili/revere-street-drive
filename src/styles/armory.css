@@ -1,0 +1,101 @@
+/* The Armory (src/game/armoryPage.ts), which is the Garage's page (garage.css) with guns in it. */
+.gun-picture {
+  display: block;
+}
+.gun-picture svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* On the card with what there is to do next */
+.next-row .gun-picture {
+  width: 54px;
+  height: 32px;
+}
+
+/* All four next to each other, also on a small phone */
+.garage-card.gun {
+  flex: 0 1 112px;
+  width: auto;
+  min-width: 0;
+}
+.garage-card.gun .gun-picture {
+  height: 52px;
+  padding: 9px 7px 5px;
+  box-sizing: border-box;
+}
+/* A pistol next to a rifle */
+.garage-card.gun .gun-picture[data-gun='pistol'] {
+  padding: 12px 24px 8px;
+}
+.armory .garage-strip {
+  justify-content: safe center;
+}
+
+/* Only where there is no room for the real thing */
+.armory-picture {
+  position: absolute;
+  top: 56%;
+  left: 50%;
+  display: none;
+  width: min(84%, 560px);
+  height: 46%;
+  transform: translate(calc(-50% + var(--slide, 0px)), -50%);
+  pointer-events: none;
+}
+.armory.flat .armory-picture {
+  display: block;
+}
+.armory-picture .gun-picture {
+  height: 100%;
+}
+.armory-picture .gun-picture[data-gun='pistol'] {
+  width: 56%;
+  margin: 0 auto;
+}
+
+/* Without a gun there is nothing to compare with */
+.armory.unarmed .fact-bar b {
+  display: none;
+}
+.armory.unarmed .fact.better i {
+  background: var(--ink);
+}
+.armory .garage-go.plain {
+  display: none;
+}
+.armory.two .garage-go.plain {
+  display: block;
+  flex: 0 0 40%;
+}
+/* The card keeps its size when it asks */
+.armory .garage-question {
+  display: block;
+  min-height: 44px;
+  margin-top: 12px;
+}
+@media (min-aspect-ratio: 11 / 10) and (min-height: 521px) {
+  .garage.armory .garage-question {
+    min-height: 52px;
+  }
+  .armory .garage-strip {
+    justify-content: flex-start;
+  }
+  .garage-card.gun .gun-picture {
+    height: 63px;
+  }
+}
+@media (max-height: 520px) {
+  .garage-card.gun .gun-picture {
+    height: 40px;
+    padding: 6px 7px 3px;
+  }
+  .garage-card.gun .gun-picture[data-gun='pistol'] {
+    padding: 8px 20px 5px;
+  }
+  .armory .garage-question {
+    min-height: 0;
+    margin-top: 5px;
+  }
+}

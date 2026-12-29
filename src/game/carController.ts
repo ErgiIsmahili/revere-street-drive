@@ -15,6 +15,7 @@ import type { Solid } from './crashVoice';
 import { STEERING_WHEEL } from './carInterior';
 import type { Touch } from './impacts';
 import { holdInside, isBlock } from './mapEnd';
+import { isElectric } from './engines';
 import { NitroFlames } from './nitro';
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
@@ -876,7 +877,7 @@ export class CarController {
 
     // Nitro flames, one out of each exhaust pipe
     if (!d.isBicycle) {
-      const nozzles = exhausts(spec).map((pipe) => ({ ...pipe, y: pipe.y + ROAD }));
+      const nozzles = (isElectric(id, streetCar?.id) ? [] : exhausts(spec)).map((pipe) => ({ ...pipe, y: pipe.y + ROAD }));
       this.flames = new NitroFlames(nozzles, d.isTwoWheeler ? null : 0.22, d.isTwoWheeler ? 0.62 : 1);
       this.bodyPivot.add(this.flames.mesh);
     }
