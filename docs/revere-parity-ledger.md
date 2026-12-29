@@ -29,6 +29,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | Mountain Ave from School St to A St (45 homes), School St from Beach St to Mountain Ave (17), Sagamore St by Shawmut St (8), Winthrop Ave from Broadway to past the Immaculate Conception School (37 homes, a shop, the senior center) | `matched to photos` | Same; see "The Way to Hill Park" | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
 | Vane St (105 homes), Fenno St (101), Crescent Ave (98), Reservoir Ave (97), Proctor Ave (97) | `matched to photos` | Same. Open: only buildings without a photo. |
 | Tedford Ave (15), Roland Rd (30), Campbell Ave (62), Harris St (59), Warren St (61), Oakwood Ave (66), Ridge Rd (62), Lincoln St (92), Prospect Ave (85), Bellingham Ave (87), Suffolk Ave (74), Rumney Rd (69), Arnold St (60), Pearl Ave (67), Beach St (all but 8) | `matched to photos` | Same source, December 28, 2026. Open on Beach St: a new corner building at North Shore Rd (the city's photo still shows the old sub shop), a two-family house without a photo, garages and rear houses. |
+| Park Ave (151 of 161), Washington Ave (109 of 127), Endicott Ave (96 of 100), Hichborn St (52 of 56), Crest Ave (48 of 55), North Shore Rd (163 of 188), Mountain Ave (181 of 196) | `matched to photos` | Same source, December 28, 2026. Open: rear houses and garages without a photo of their own, lots that are being built on, and a parking yard on Park Ave whose old outline is no longer drawn. |
 | All other homes | `believable stand-in` | Built from the footprint, using the mix of house types seen on the photographed streets | `inventSpec()` in `src/game/revereHouses.ts` |
 
 - Photos were viewed on the City of Revere assessor's public site for reference only. None are stored here, and specs hold no house numbers or owner names.
@@ -848,8 +849,10 @@ independently, a third time where the two readings differed. `src/data/homeRoofs
 
 Ranches, raised ranches and split levels could only be told roughly. `HouseSpec` in `revereHouses.ts` now also knows garage doors at ground level, gables on the
 front of a roof, parts of a front in brick, stone or siding, carports, lower or set-back parts with a roof of their own, corner porches, a second front door,
-front doors at ground level on hillsides, double doors, a portico and stone walls. Not yet: awnings over windows, arches, stairs along a side wall,
-and a roof strip between two floors.
+front doors at ground level on hillsides, double doors, a portico, stone walls, awnings, open terraces, stairs along the front or the side, arches, balconies,
+chimneys, roof strips between two floors and forward parts with a roof of their own. The first floor of a described home follows the ground at its front.
+Churches without a model of their own can be described as gabled halls (`kind: 'church'`, `gabledHalls.ts`).
+Not yet: clipped gables, an upper floor that overhangs, boarded rails on ground-floor porches, bays on the upper floor only, wheelchair ramps, corner towers.
 
 ## Next `unverified` Queue
 
