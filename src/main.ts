@@ -62,6 +62,7 @@ import { engineOf } from './game/engines';
 import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
 import { Gearbox } from './game/gearbox';
 import { Rush } from './game/rush';
+import { mountRaces, type Races } from './game/races';
 import { readBest, saveChoice } from './game/savedChoice';
 import { breathe, markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
@@ -397,6 +398,8 @@ async function bootstrap(): Promise<void> {
   /** How much snow lies right now, on its way to what the weather says. Starts there. */
   let snowLies: number | null = null;
   let gameMode: GameMode = 'roam';
+  /** Races against others and the clock. `gameMode` is only about the tour of all sights. */
+  let races: Races | null = null;
 
   const runCourse = REVERE_LANDMARKS;
   let cpIndex = 0;
@@ -767,6 +770,7 @@ async function bootstrap(): Promise<void> {
     },
     onSetOff: () => {
       if (gameMode === 'run') setGameMode('roam');
+      if (races?.on) races.leave();
     },
     dots: () => dots.list(),
     where: () => (focus.on === 'passenger' ? focus : car),
@@ -774,8 +778,6 @@ async function bootstrap(): Promise<void> {
 
   const setGameMode = (mode: GameMode) => {
     gameMode = mode;
-    btnRoam.classList.toggle('active', mode === 'roam');
-    btnRun.classList.toggle('active', mode === 'run');
     if (mode === 'run') {
       gps.stop();
       cpIndex = 1;
@@ -890,6 +892,7 @@ async function bootstrap(): Promise<void> {
     if (gameMode === 'run') {
       setGameMode('roam');
     }
+    if (races?.on) races.leave();
     // Gently park car when stepping out
     car.vx = 0;
     car.vz = 0;
@@ -995,8 +998,11 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  btnRoam.addEventListener('click', () => setGameMode('roam'));
-  btnRun.addEventListener('click', () => (noJump ? showToast(noJump, 2.6) : setGameMode('run')));
+  btnRoam.addEventListener('click', () => {
+    if (races?.on) races.leave();
+    else setGameMode('roam');
+  });
+  btnRun.addEventListener('click', () => (noJump ? showToast(noJump, 2.6) : races?.open()));
   btnExitCar.addEventListener('click', () => toggleOnFoot(true));
   btnCamCycle.addEventListener('click', cycleCamera);
 
@@ -1144,6 +1150,7 @@ async function bootstrap(): Promise<void> {
         showSound(on);
       },
       onReset: () => {
+        if (races?.reset()) return;
         if (!player.active) {
           const snapped = snapToNearestRoad(car.x, car.z, false);
           car.teleport(snapped.x, snapped.z, snapped.heading);
@@ -1251,9 +1258,9 @@ async function bootstrap(): Promise<void> {
       if (onFoot !== player.active) toggleOnFoot(true);
     },
     blockJump: (why) => (noJump = why),
-    whyStay: () => (world.blueLine.isRiding ? 'Get off the train first.' : gameMode === 'run' ? 'Finish the race first, or tap Roam to leave it.' : noJump),
+    whyStay: () => (world.blueLine.isRiding ? 'Get off the train first.' : gameMode === 'run' || races?.on ? 'Finish the race first, or tap Roam to leave it.' : noJump),
     onJump: (hear) => jumpEars.push(hear),
-    racing: () => gameMode === 'run',
+    racing: () => gameMode === 'run' || races?.on === true,
     prepare: (root) => shaders.prepare(root),
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
@@ -1265,7 +1272,8 @@ async function bootstrap(): Promise<void> {
   const messages = new Messages(ctx);
   const tutorial = mountTutorial(ctx, park, messages);
   const crashes = mountCrashes(ctx);
-  const features: Feature[] = [ctx.others, crashes, mountCityAround(ctx), mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial, messages), messages, mountFriends(ctx)];
+  races = mountRaces(ctx, () => setGameMode('run'));
+  const features: Feature[] = [ctx.others, crashes, mountCityAround(ctx), mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial, messages), messages, races, mountFriends(ctx)];
   mountWeatherApp(ctx, ownSky);
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
@@ -1592,10 +1600,13 @@ async function bootstrap(): Promise<void> {
       syncOnFootUi(false, false);
     }
 
+    const racing = gameMode === 'run' || races?.on === true;
+    btnRun.classList.toggle('active', racing);
+    btnRoam.classList.toggle('active', !racing);
     const activeCheckpoint =
       gameMode === 'run' && !player.active
         ? { x: runCourse[cpIndex].x, z: runCourse[cpIndex].z }
-        : null;
+        : (races?.next() ?? null);
 
     arcMeterFrame.active = false;
     let hoopsShown: HoopsHudState | null = null;
@@ -1685,7 +1696,8 @@ async function bootstrap(): Promise<void> {
       prevOnCourt = false;
       prevOnTennis = false;
       tennisHud.classList.add('hidden');
-      driveCar(dt, activeCheckpoint);
+      // In a race, the gates and the line on the road show the way
+      driveCar(dt, races?.on && !races.lost ? null : activeCheckpoint);
     }
     hoopsScreen.show(hoopsShown);
     tennisScreen.show(tennisShown);
@@ -1926,7 +1938,7 @@ async function bootstrap(): Promise<void> {
         setText(raceCpEl, `${cpIndex === 0 ? runCourse.length : cpIndex} / ${runCourse.length}`);
         setText(raceTargetEl, runCourse[cpIndex].name);
       }
-    } else {
+    } else if (!races?.on) {
       for (const lm of REVERE_LANDMARKS) {
         if (!discoveredIds.has(lm.id) && [lm, lm.stand].some((p) => p && Math.hypot(focusX - p.x, focusZ - p.z) < 26)) {
           discoveredIds.add(lm.id);
@@ -2016,7 +2028,7 @@ async function bootstrap(): Promise<void> {
         focusHeading,
         activeCheckpoint,
         player.active ? parkedCarPosScratch : null,
-        gps.onMinimap(),
+        races?.onMinimap() ?? gps.onMinimap(),
         dots.list()
       );
     }

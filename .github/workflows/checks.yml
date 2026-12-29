@@ -71,6 +71,8 @@ jobs:
         run: npm run verify:autopilot
       - name: Traffic
         run: npm run verify:traffic
+      - name: Race courses
+        run: npm run verify:races
       - name: People on the street
         run: npm run verify:people
       - name: Rooms

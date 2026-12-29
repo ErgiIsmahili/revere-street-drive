@@ -143,6 +143,8 @@ export class TrafficFlow {
   private z = NaN;
   /** Part of the traffic that stays at home, at night. */
   private quiet = 0;
+  /** Nobody drives here for now, such as at the start of a race. */
+  private closed: { x: number; z: number; reach: number } | null = null;
 
   constructor(
     private readonly plan: TrafficPlan,
@@ -164,6 +166,11 @@ export class TrafficFlow {
     this.quiet = quiet;
   }
 
+  /** Closes a stretch of street, or with null opens it again. Cars fade out on the way in, and later ones just come by again. */
+  public close(place: { x: number; z: number; reach: number } | null): void {
+    this.closed = place;
+  }
+
   /** `clock` is in seconds, the same for everyone in a room. The player is at x, z, and `others` are to be kept clear of. */
   public update(dt: number, clock: number, x: number, z: number, others: readonly Someone[]): void {
     const arrived = !(Math.abs(clock - this.clock - dt) < 0.6 && Math.hypot(x - this.x, z - this.z) < 60);
@@ -183,8 +190,9 @@ export class TrafficFlow {
       const c = cars[i];
       this.place(c, dt);
       const d = Math.hypot(c.x - x, c.z - z);
-      c.shown = Math.min(1, Math.max(0, (this.shown - d) / FADE));
-      if (d > this.shown + 30 || (c.late && c.behind > HOPELESS && !this.sees(c.x, c.y, c.z))) this.drop(i);
+      const inside = this.closed ? Math.hypot(c.x - this.closed.x, c.z - this.closed.z) - this.closed.reach : FADE;
+      c.shown = Math.min(1, Math.max(0, Math.min(this.shown - d, inside) / FADE));
+      if (inside < 0 || d > this.shown + 30 || (c.late && c.behind > HOPELESS && !this.sees(c.x, c.y, c.z))) this.drop(i);
     }
   }
 
@@ -242,6 +250,7 @@ export class TrafficFlow {
       const { x, z } = this.p;
       if (!arrived && d < this.shown - FADE && this.sees(x, getTerrainHeight(x, z), z)) continue;
       if (this.isTaken(x, z, others)) continue;
+      if (this.closed && Math.hypot(x - this.closed.x, z - this.closed.z) < this.closed.reach) continue;
       const c = this.spare.pop() ?? newCar();
       Object.assign(c, isBus(round, group) ? BUS : CAR, { round, group, number, leg, s, v, late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, forPlayer: false, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, driven: 0, steer: 0, dip: 0, gas: 0, braking: v < 0.5, look: chance(round.id, group * 4 + number, 7) });
       Object.assign(c.plan, this.spot);
