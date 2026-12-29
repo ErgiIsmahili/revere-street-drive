@@ -11,6 +11,7 @@ import { onSchoolSite } from '../data/highSchool';
 import { onStrandTrail } from '../data/strandTrail';
 import { GeomBuffersLike, InstancedPlacement, SpatialChunkManager, buildChunkedBufferMeshes, buildChunkedInstancedMesh } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
+import { grows, snowHold } from './groundCover';
 import { attachWindSway } from './groundDetails';
 import { breathe } from './startup';
 
@@ -274,7 +275,7 @@ const NOISE = /* glsl */ `
 `;
 
 function bankMaterial(): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const mat = grows(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBank;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBank = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
@@ -593,6 +594,7 @@ function buildReeds(parent: THREE.Group, chunkMgr: SpatialChunkManager, wind: { 
   }
   const mat = new THREE.MeshStandardMaterial({ map: reedTexture(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9 });
   attachWindSway(mat, wind, 0.16, 2.9);
+  snowHold(grows(mat), 0.3);
   const placed: InstancedPlacement[] = [];
   const tints = [0xc2c2ae, 0xacb592, 0x9caa82, 0xc6bb9e];
   for (const [x, z] of reedSpots()) {

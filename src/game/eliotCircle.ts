@@ -9,6 +9,7 @@ import {
 } from '../data/eliotCircle';
 import { getTerrainHeight } from '../data/elevation';
 import { SIDEWALK_HEIGHT } from '../data/revereCity';
+import { grows } from './groundCover';
 import { finishTex, makeCanvas, put, seeded } from './landmarkKit';
 import { layOnGround } from './revereLots';
 import type { SpatialChunkManager } from './spatialChunks';
@@ -146,10 +147,10 @@ export function buildEliotCircle(parent: THREE.Group, chunkMgr: SpatialChunkMana
   const mat = {
     concrete: matte({ map: slab }),
     granite: matte({ color: 0xa7a49d, roughness: 0.9 }),
-    grass: matte({ map: grassMap }, -1),
+    grass: grows(matte({ map: grassMap }, -1)),
     mulch: matte({ map: growth([74, 58, 44], 40, 9) }, -2),
     paint: matte({ color: 0xdedcd3, roughness: 0.8 }, -3),
-    leaf: new THREE.MeshStandardMaterial({ color: 0x56693a, roughness: 0.95, flatShading: true }),
+    leaf: grows(new THREE.MeshStandardMaterial({ color: 0x56693a, roughness: 0.95, flatShading: true }), 0.6),
     stone: new THREE.MeshStandardMaterial({ color: 0x9b968c, roughness: 0.92, flatShading: true }),
     steel: new THREE.MeshStandardMaterial({ color: 0x8f9599, roughness: 0.5, metalness: 0.55 }),
     wood: new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.85 }),

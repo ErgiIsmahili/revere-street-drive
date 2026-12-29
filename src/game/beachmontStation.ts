@@ -7,6 +7,7 @@
  * ramps are typical, not measured. Heights inside this file are measured from the top of the track bed.
  */
 import * as THREE from 'three';
+import { snowHold } from './groundCover';
 import type { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 
 export const PLATFORM = 1.02;
@@ -157,7 +158,7 @@ export function indoors(m: THREE.MeshStandardMaterial, share = 1): THREE.MeshSta
   m.emissive.copy(m.map ? new THREE.Color(0xfff0d8) : m.color);
   m.emissiveIntensity = 0;
   lit.push([m, share]);
-  return m;
+  return snowHold(m, 0);
 }
 
 /** 0 by day, up to 1 at night. */

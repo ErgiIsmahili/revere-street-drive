@@ -7,13 +7,13 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 
 | Corridor Slug | Area | Status | Golden Anchor(s) | Locked Overrides | Notes |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| `broadway` | Broadway Civic Center & Downtown | `verified` | `broadway-city-hall` | 8 | City Hall, Fire HQ, Volare (1-story cream stucco), Santander (330 Broadway red brick facing street), 334/333/325 Broadway retail strips, and Murray's Tavern (118-122 Broadway) verified against Mapillary & locked. North of CVS: see "Upper Broadway" below. |
+| `broadway` | Broadway Civic Center & Downtown | `verified` | `broadway-city-hall` | 8 | City Hall, Fire HQ, Volare (1-story cream stucco), Santander (330 Broadway red brick facing street), 334/333/325 Broadway retail strips, and Murray's Tavern (118-122 Broadway) verified against Mapillary & locked. North of CVS: see "Upper Broadway" below; the rest of the street: "Broadway and Beach Street, End to End". |
 | `northgate` | Squire Rd / Northgate Shopping Center | `verified` | `northgate-squire-rd` | 11 | McDonald's, Taco Bell, Popeyes, Market Basket, IHOP, Wendy's, Sunoco (15 Squire Rd), and Speedway (630 Squire Rd) verified & locked (0 facing outliers). The shop row, Planet Fitness and Firestone follow the leasing plan of July 2025. |
 | `shirley-ave` | Shirley Avenue Commercial Strip | `verified` | `shirley-ave` | 4 | Esquite (192-196), Elks Lodge (198, 2-story red brick), Ocean Liquor / Dry Cleaners (202-210, lowered from 11.8m to 4.8m), and south brick retail strip (195) verified against Mapillary & locked. |
 | `wonderland` | Wonderland Plaza · Ocean Ave · Blue Line | `verified` | `wonderland-plaza` | 2 | State Police Troop A-5 & SpringHill Suites locked; skybridge, clock & Dryft plaza anchored. |
 | `revere-beach` | Revere Beach Blvd · Oak Island | `verified` | `revere-beach-blvd`, `kellys-oak-island` | 1 | Kelly's Roast Beef (`410 Revere Beach Blvd`) facing aligned east-southeast toward boulevard (`f=1.06`) & locked. |
 | `vfw-everett` | VFW Pkwy / Everett St / American Legion Hwy | `verified` | — | 2 | Rodeway Inn (309 American Legion Hwy, flipped 180° to 2-story red-brick motel facing highway) & Pizza Hut (5 Everett St) verified against Mapillary & locked. |
-| `beach-st` | Beach Street & Civic Core | `photo-matched` | — | 3 | Public Library, First Congregational Church and First Baptist Church locked; the stretch from Pleasant St to Eustis St matched to photos, see "Beach Street". The rest of the street uses city records without photos. |
+| `beach-st` | Beach Street & Civic Core | `photo-matched` | — | 3 | Public Library, First Congregational Church and First Baptist Church locked; the stretch from Pleasant St to Eustis St matched to photos, see "Beach Street"; the rest of the street too, see "Broadway and Beach Street, End to End". |
 | `beachmont` | Beachmont · Short Beach · Bennington St | `photo-matched` | — | 1 | The former Mary T. Ronan School (`154 Bradstreet Ave`, senior housing) facing fixed & locked, with a model of its own, see "Schools"; Beachmont Square (Winthrop Ave and Bennington St) matched to city photos, see "Beachmont Square". The rest of the corridor uses city records without photos. |
 | `central-revere` | Garfield Ave · Central Revere | `photo-matched` | — | 1 | Garfield School and 64 homes around it matched to photos, see "Around the Garfield School". The rest of the corridor uses city records without photos. |
 | `point-of-pines` | Point of Pines · Lynnway | `photo-matched` | `point-of-pines` | 1 | Fire station, yacht club, day center, church hall and 37 homes on Rice Ave and Witherbee Ave matched to photos, see "Point of Pines". The other avenues use city records without photos. |
@@ -25,11 +25,15 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | Area | Status | What was matched | Where |
 | :--- | :--- | :--- | :--- |
 | Shawmut St (26 homes) | `matched to photos` | Shape, roof, storeys, siding color, entry, stairs, window rows, dormers, fences | `src/data/houseSpecs.json` |
-| Fernwood Ave (12 homes) | `matched to photos` | Same | `src/data/houseSpecs.json` |
+| Fernwood Ave (34 homes) | `matched to photos` | Same | `src/data/houseSpecs.json` |
+| Mountain Ave from School St to A St (45 homes), School St from Beach St to Mountain Ave (17), Sagamore St by Shawmut St (8), Winthrop Ave from Broadway to past the Immaculate Conception School (37 homes, a shop, the senior center) | `matched to photos` | Same; see "The Way to Hill Park" | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
+| Vane St (105 homes), Fenno St (101), Crescent Ave (98), Reservoir Ave (97), Proctor Ave (97) | `matched to photos` | Same. Open: only buildings without a photo. |
+| Tedford Ave (15), Roland Rd (30), Campbell Ave (62), Harris St (59), Warren St (61), Oakwood Ave (66), Ridge Rd (62), Lincoln St (92), Prospect Ave (85), Bellingham Ave (87), Suffolk Ave (74), Rumney Rd (69), Arnold St (60), Pearl Ave (67), Beach St (all but 8) | `matched to photos` | Same source, December 28, 2026. Open on Beach St: a new corner building at North Shore Rd (the city's photo still shows the old sub shop), a two-family house without a photo, garages and rear houses. |
 | All other homes | `believable stand-in` | Built from the footprint, using the mix of house types seen on the photographed streets | `inventSpec()` in `src/game/revereHouses.ts` |
 
 - Photos were viewed on the City of Revere assessor's public site for reference only. None are stored here, and specs hold no house numbers or owner names.
-- To match another street, add its homes to `houseSpecs.json` by map position.
+- To match another street, add its homes to `houseSpecs.json` by map position. `python3 scripts/coverage.py` lists how much of each street is matched, the lowest first.
+- The assessor's site refused us (403) after five browsers had loaded about 500 photos at once, December 27, 2026. The next day it was open again. Since then one browser takes one photo after the other with a pause of six seconds (about 7 a minute), which it had no trouble with. Keep to that; if it refuses again, stop and ask the city, and do not look for a way around it.
 - The ground is drawn on grid lines that match the elevation data and is kept below every road. Before this, grass showed through the pavement on 235 streets.
 
 ---
@@ -241,6 +245,32 @@ of the two National Register buildings on Wikimedia Commons (both for reference 
 The two church names moved with `movedFrom` in `src/data/verified-businesses.json`; `revere-city.json` is unchanged. Sides
 the photos do not show are plain or typical. The convent at 109 Beach St follows a written description only. The brick
 school across the street and a few homes had no photo.
+
+---
+
+## Revere Street, Shirley Avenue and Malden Street
+
+Matched one building at a time to the street photos in the city assessor database (public record, viewed for reference, none
+copied). The city site gives no dates for them; some shop signs may have changed since.
+
+| Street | What was wrong | Now |
+| :--- | :--- | :--- |
+| Revere Street, Broadway to the beach: 80 homes, 26 shops and apartment buildings | Fronts guessed from records. Several one-story shops were tall apartment blocks or homes; many corner houses faced the side street | Colors, roofs, bays, porches, doors and fences from photos: the two houses with round towers near Broadway, the brick block of the recording studio, the funeral home, the corner store with the long red awning, the dance studio with its columned porch, the restaurants, the townhouse row by the beach |
+| Shirley Avenue, what was still a guess: 4 homes, 14 shops and apartment buildings | Two of the new apartment blocks were drawn as one- to three-story shops, a laundromat as a home | New apartment blocks with their real number of floors, the shop rows with their awnings and signs, the three-decker with the stacked porches |
+| Malden Street, Broadway to just past Patriot Parkway: 28 homes, 1 shop | Fronts guessed from records | Brick ranches, capes with their dormers, the yellow-brick two-family with two bays, the barber shop on the corner |
+
+- **One outline, several buildings.** The map draws some neighbors as a single shape. Shops and flat-roofed apartments are now split
+  across the front (`parts` in `blockSpecs.json`). Houses with pointed roofs cannot be split yet, so only one of the pair stands there:
+  the gray twins east of the brick hall near Roosevelt Street, the tall cream house and the bungalow beside it near Sagamore Street, and the
+  porch house beside the three-decker on Shirley Avenue.
+- **Not matched on Revere Street:** a gable-roofed pair near Breed Street under one outline; the store row at Shurtleff Street, the medical
+  building at Friend Street, the small house on a three-cornered lot east of Pierce Street and the new apartments at Sachem Street, whose
+  outlines the drawing code for homes and shops does not take; the brick apartments at Hawes Street, which already had an entry with three
+  floors (the photo shows four, dark brown, with balconies).
+- **Not sure:** the gray apartment block on the corner of Shirley Avenue and North Shore Road is only seen at the edge of a neighbor's photo.
+  The arches and round window of the brick hall near Ford Street are left out; it is a plain brick block of about the right height.
+- **Not matched on Malden Street:** one split-level home, and everything west of about Patriot Parkway.
+- Sides and backs are typical, not from photos. The signs are plain lettering in `src/data/shopSigns.json`, no copied logos.
 
 ---
 
@@ -593,6 +623,39 @@ the federal inventory lists it as at grade. `src/game/railCrossing.ts`.
 
 ---
 
+## The Way to Hill Park
+
+What a new player passes first: the GPS leads from Shawmut Street by North Shore Road, the VFW Parkway, Beach Street, School
+Street, Mountain Avenue and A Street to the courts on Fernwood Avenue. 132 homes and 3 larger buildings on these streets and on
+Winthrop Avenue were matched one at a time to the street photos in the city assessor database (for reference only, none
+copied; the site gives no dates). Beach Street has a section of its own.
+
+| Place | What was wrong | Now |
+| :--- | :--- | :--- |
+| Mountain Avenue and the corner of A Street (45 homes) | Fronts guessed from records; several two-families turned toward the side street | Two-families with a gable over the bay, three-deckers with open porches on two floors, mansards, bungalows and ranches in their real colors, facing Mountain Avenue |
+| School Street and the foot of Kimball Avenue (17 homes) | Same | The long gambrel-era house in its garden, the slate-gray one with the corner tower, the dark green mansard, two capes on brick |
+| Fernwood Avenue, the rest (22 homes) | Same | Both sides from Broadway to the courts, among them the brown shingled three-decker and the yellow house with a red hipped roof |
+| Around the ends of Shawmut Street (11 homes on Sagamore Street and North Shore Road) | Same | The brown and orange cottages, the white ranch on the corner, houses on the sidewalk of North Shore Road |
+| Brick apartments on North Shore Road at Shawmut Street | Generic block | Three floors of red brick, white roof edge, balconies |
+| Winthrop Avenue, 37 homes | Same; one insurance office drawn as a plain house | Red-trimmed and black-porched three-deckers, the corner tower at the school, the red and white house beside it, four brick-fronted ranches |
+| Rossetti-Cowan Senior Center (Winthrop Avenue) | Tall generic apartment block | Two floors of dark red brick with a cream cornice |
+| Shop on Winthrop Avenue near Broadway | Small house | One-story white shop with a red band |
+
+Still a guess or simplified:
+
+- One yellow three-decker on Winthrop Avenue is only seen at the edge of its neighbors' photos: color and height are right, the layout of
+  the front is not known. One corner house there and one on Sagamore Street are photographed from the side only. A tree hides the upper floor of a
+  brick-fronted house on Fernwood Avenue.
+- On Sagamore Street the map has one outline for two houses. The larger one is drawn, the bungalow beside it is missing.
+- The photo of the lot at the first corner of Mountain Avenue shows a lawn, but the map has a house there. It stays as a guess, since a newer record without a photo lists a
+  two-family on that side.
+- Houses with a second gable across the front, side wings and awnings over windows are drawn with the nearest simple shape. The senior center has no arched
+  windows and its door sits in the middle instead of at the right end. The insurance office has lost its low side wing.
+- No photo was found for the long shop on North Shore Road at Shawmut Street, for the homes behind the front row, and for a few on Winthrop Avenue. Winthrop
+  Avenue between the park and Beachmont and beyond Beachmont Square is not done.
+
+---
+
 ## Point of Pines
 
 Matched to the street photos in the city assessor database and, for the new fire station, the builder's project photo
@@ -740,6 +803,58 @@ The locked record of 154 Bradstreet Ave was opened at the owner's request on 202
 | `154 Bradstreet Ave` & `176 Garfield Ave` | Former Ronan School & Garfield School | `beachmont`, `central-revere` | Fixed inverted school facing vectors (`f=2.56 → -0.51` and `f=2.79 → -1.52`). | `verified` |
 
 ---
+
+## Broadway and Beach Street, End to End
+
+The rest of both streets, one building at a time, after the street photos in the city assessor's public database (viewed December 2026 for
+reference; none are stored). 174 buildings, 72 on Broadway and 102 on Beach Street; two of them are shop rows that were matched before and are
+now split up. Specs are in `houseSpecs.json` and `blockSpecs.json` by map position, 32 lettered signs in `shopSigns.json`.
+
+| Stretch | What was wrong | Now |
+| :--- | :--- | :--- |
+| Broadway, City Hall up from the Parkway | Garages, shops and offices as one- to four-story guesses; a two-story dentist as a cottage | Garage doors, corner shops, the white townhouses, the brick apartments and the clapboard building at Beach Street from photos |
+| Broadway, the shop rows by the fire station | Three long outlines, each one gray or brown shop | Split into the shops that are there, each with its own wall, sign and height; the three-story market and the diner on its corner |
+| Broadway, from the school to New Deal Fruit | Homes and shops by record only | 42 homes and shops: turned to Broadway where the map faced the side street, porches and bays on the right side, the hillside houses |
+| Broadway, by the bridge | Plain sheds and boxes | The motorcycle shop, two garages with their doors, three homes |
+| Beach Street, Broadway to School Street | Guessed fronts | 33 buildings: picket fences and porches, the twin-turret house, the shingled colonial, the old store row |
+| Beach Street, Eustis Street to Bell Circle | Guessed fronts | 21 buildings: homes, the brick house at the corner, the hair salon, the stone shopfront |
+| Beach Street, North Shore Road to Shirley Avenue | Guessed fronts | 48 homes and apartment houses: the row of three-deckers with porches on all floors, both mansard houses, the brick corner |
+
+- New in the drawing code, because these streets are full of them: a shopfront under a gabled house (`shop`), a closed ground-floor porch
+  under open ones (`deckRoom: "ground"`), garage bays (`garage`), long balconies on shop buildings, several shops in one outline (`parts`), a front
+  wall behind the outline (`back`). For other streets: a gable over a bay (`bayGable`), bays in the upper color (`bayWall2`) and brick or
+  stone on the front only (`facing`). Homes and shops described before come out exactly as they did.
+- An unbranded shop with a photo is now drawn from it. Before, shops with a name on the map always got the made-up shop model.
+- **Simplified:** a few cross gables are drawn as a dormer, clipped gables as plain ones, arched windows as straight ones; carports are left
+  out. The map's names stay where a photo shows another shop (the bakery by New Deal Fruit, the insurance office).
+- **Still a guess:** the new apartments across from the dance studio and near the end of Beach Street (the photos show the lots before they were
+  built), the taxi garage (only a small shed on the map), two buildings beside the Parkway end that are missing on the map (a five-story brick
+  apartment house and a motorsports store), the dental office, the big city building near Pleasant Street, the house church by the First Baptist
+  Church, and side and rear walls everywhere. The front of the maroon office by the Parkway may face the wrong way.
+- The two shop rows with a locked brand (the cafe and the pizzeria by the fire station) were left alone.
+
+## Roofs of the Whole City, from the Air
+
+Most homes have no street photo yet, so their look is a guess from the property records. The state's public 2025 aerial photo (MassGIS, viewed
+in its MassMapper in December 2026; none of it is stored) shows their real roofs. For 8,920 homes the kind of roof was read from it, twice and
+independently, a third time where the two readings differed. `src/data/homeRoofs.json` holds kind, dormers, solar panels and color by map position.
+
+- `guessSpec` in `revereHouses.ts` throws the dice again until the guess fits the roof, so windows, doors and porches go with it. Homes in
+  `houseSpecs.json` keep their own roof and only get their solar panels from here.
+- **How good:** 840 homes known from street photos were hidden among the others. The kind of roof was right for 77 % of them; the guess before was
+  right for 49 %. Some of the rest are roofs of several kinds, where both answers are partly right. The fronts are still a guess.
+- **New:** solar panels, on about 1,450 homes. They lie on the slope that faces south most, which is not always where they really are.
+- **Gone:** 52 homes and garages where the photo shows a lawn, a pool, parked cars or a building site (`goneBuildings.ts`).
+- **Not to be told from above:** a gambrel from a gable, a mansard from a hipped roof, so the guess decides there. About 115 roofs are hidden by
+  trees or shadow.
+- `python3 scripts/coverage.py` counts these homes apart from those matched to street photos.
+
+## Garages, Front Gables, Carports
+
+Ranches, raised ranches and split levels could only be told roughly. `HouseSpec` in `revereHouses.ts` now also knows garage doors at ground level, gables on the
+front of a roof, parts of a front in brick, stone or siding, carports, lower or set-back parts with a roof of their own, corner porches, a second front door,
+front doors at ground level on hillsides, double doors, a portico and stone walls. Not yet: awnings over windows, arches, stairs along a side wall,
+and a roof strip between two floors.
 
 ## Next `unverified` Queue
 

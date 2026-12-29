@@ -1,6 +1,9 @@
+import { CitySound } from './citySound';
+import type { CityWord } from './cityVoice';
 import { EngineSound } from './engineSound';
 import type { Engine } from './engines';
 import type { Revs } from './gearbox';
+import { isPhoneMode } from './phoneMode';
 
 export type RadioStation = 'off' | 'synthwave' | 'lofi' | 'beats';
 
@@ -16,12 +19,16 @@ const RADIO_ORDER: RadioStation[] = ['off', 'synthwave', 'lofi', 'beats'];
 /** How loud the engine is next to everything else, and what is left of that while the radio plays. */
 const ENGINE = 0.5;
 const UNDER_RADIO = 0.55;
+/** What is left of the city while the radio plays. Crashes go the same way. */
+const CITY_UNDER_RADIO = 0.7;
 
 export class DrivingAudio {
   private ctx: AudioContext | null = null;
   private engine: EngineSound | null = null;
   private driven = false;
   private engineGain: GainNode | null = null;
+  private city: CitySound | null = null;
+  private cityGain: GainNode | null = null;
   private driftGain: GainNode | null = null;
   private surfGain: GainNode | null = null;
   private surfFilter: BiquadFilterNode | null = null;
@@ -45,6 +52,7 @@ export class DrivingAudio {
       this.toggle();
     }
     this.syncRadioTimer();
+    if (this.ctx) this.cityGain?.gain.setTargetAtTime(station === 'off' ? 1 : CITY_UNDER_RADIO, this.ctx.currentTime, 0.2);
   }
 
   public cycleRadioStation(): RadioStation {
@@ -170,6 +178,7 @@ export class DrivingAudio {
     if (!this.enabled) {
       this.init();
       this.enabled = true;
+      this.city?.say({ on: true });
       if (this.ctx?.state === 'suspended') {
         void this.ctx.resume();
       }
@@ -180,6 +189,7 @@ export class DrivingAudio {
       if (this.ctx) {
         const now = this.ctx.currentTime;
         this.engine?.stop(false);
+        this.city?.say({ on: false });
         this.driftGain?.gain.setTargetAtTime(0, now, 0.06);
         this.surfGain?.gain.setTargetAtTime(0, now, 0.12);
         this.rainGain?.gain.setTargetAtTime(0, now, 0.12);
@@ -201,6 +211,10 @@ export class DrivingAudio {
     this.engineGain.gain.value = ENGINE;
     this.engineGain.connect(this.ctx.destination);
     this.engine = new EngineSound(this.ctx, this.engineGain);
+
+    this.cityGain = this.ctx.createGain();
+    this.cityGain.connect(this.ctx.destination);
+    this.city = new CitySound(this.ctx, this.cityGain, isPhoneMode());
 
     // Shared looped white-noise source for tire drift, ocean surf, rain, Logan jets & MBTA rail clatter
     const bufferSize = this.ctx.sampleRate * 2.0;
@@ -267,6 +281,11 @@ export class DrivingAudio {
     this.railGain.connect(this.ctx.destination);
 
     noise.start();
+  }
+
+  /** Crashes, steps, and what is to be heard of the city. See cityVoice.ts. */
+  public say(word: CityWord): void {
+    if (this.enabled) this.city?.say(word);
   }
 
   private playSeagullCall(): void {

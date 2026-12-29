@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FAR_COLORS, NPC_CAR_FLEET, type NormalizedCarAsset, getVehicleContactShadowAssets, loadNormalizedCarAsset } from './npcVehicleFleet';
+import { showOnlyShadow, unseen } from './spatialChunks';
 import { BUS, buildBus } from './trafficBus';
 import { Lamps } from './trafficLamps';
 import type { TrafficCar } from './trafficFlow';
@@ -37,6 +38,8 @@ const KINDS: Kind[] = [
 /** Beyond this many meters the light shapes are enough, and beyond the second nobody sees a car's soft shadow. */
 const NEAR = 58;
 const SHADOWS = 150;
+/** How far away the sun still throws shadows of cars. */
+const SHADE = 120;
 /** How far lamps and the light they throw on the street are drawn. */
 const LAMPS = 320;
 const BEAMS = 130;
@@ -89,9 +92,13 @@ export class TrafficFleet {
   private readonly group = new THREE.Group();
   /** Drawn instead of the model until it has arrived, and far away. By shape: sedan, SUV. */
   private readonly light: Crowd[];
+  /** The light shapes once more, for the shadows of all cars nearby: the models have ten times as much to draw. */
+  private readonly shade: Crowd[];
   private readonly near: (Crowd[] | null)[] = KINDS.map(() => null);
   /** How the wheels of each detailed car stand: rolled, steered, and how far the nose dips. Shared by its parts. */
   private readonly moves: (THREE.InstancedBufferAttribute | null)[] = KINDS.map(() => null);
+  /** Where the player ran into each detailed car. */
+  private readonly dents: (THREE.InstancedBufferAttribute | null)[] = KINDS.map(() => null);
   private readonly specs = KINDS.map((k) => NPC_CAR_FLEET.find((s) => s.id === k.id)!);
   private readonly buses: Crowd;
   private readonly busMoves: THREE.InstancedBufferAttribute;
@@ -109,12 +116,20 @@ export class TrafficFleet {
     this.group.name = 'traffic';
     const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.25, envMapIntensity: 1.5 });
     this.light = [standIn(false), standIn(true)].map((geometry) => this.crowd(geometry, paint, true));
+    this.shade = this.light.map(({ mesh }) => {
+      const crowd = this.crowd(mesh.geometry, unseen, false);
+      crowd.mesh.castShadow = true;
+      showOnlyShadow(crowd.mesh, () => crowd.count);
+      return crowd;
+    });
     const { geom, mat } = getVehicleContactShadowAssets();
     this.shadows = this.crowd(geom, mat, false);
     const bus = buildBus();
     bringToLife(bus.material, BUS.wheels, BUS.wheelX, false);
     this.busMoves = new THREE.InstancedBufferAttribute(new Float32Array(this.most * 3), 3).setUsage(THREE.DynamicDrawUsage);
     bus.geometry.setAttribute('moves', this.busMoves);
+    // It has the same shader, but is too heavy to be dented
+    bus.geometry.setAttribute('dent', new THREE.InstancedBufferAttribute(new Float32Array(this.most * 4), 4));
     this.buses = this.crowd(bus.geometry, bus.material, false);
     this.buses.mesh.castShadow = this.buses.mesh.receiveShadow = true;
     this.busPaint = bus.material;
@@ -137,6 +152,8 @@ export class TrafficFleet {
     this.sizes[i] = { width: asset.width, height: asset.height, length: asset.length };
     const moves = new THREE.InstancedBufferAttribute(new Float32Array(this.most * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.moves[i] = moves;
+    const dents = new THREE.InstancedBufferAttribute(new Float32Array(this.most * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.dents[i] = dents;
     this.near[i] = asset.parts.map(({ geom, mat }) => {
       const material = mat.clone();
       bringToLife(material, asset.spec.wheels, asset.wheelX, KINDS[i].tints.length > 0);
@@ -144,15 +161,16 @@ export class TrafficFleet {
       const own = new THREE.BufferGeometry().setIndex(geom.index);
       for (const name in geom.attributes) own.setAttribute(name, geom.attributes[name]);
       own.setAttribute('moves', moves);
+      own.setAttribute('dent', dents);
       const crowd = this.crowd(own, material, KINDS[i].tints.length > 0);
-      crowd.mesh.castShadow = crowd.mesh.receiveShadow = true;
+      crowd.mesh.receiveShadow = true;
       return crowd;
     });
     if (!asset.far) return;
     // The light shape made from the model replaces the simple one
     const { mesh } = this.light[KINDS[i].suv ? 1 : 0];
     mesh.geometry.dispose();
-    mesh.geometry = asset.far;
+    mesh.geometry = this.shade[KINDS[i].suv ? 1 : 0].mesh.geometry = asset.far;
     this.shapes[KINDS[i].suv ? 1 : 0] = { height: asset.height, length: asset.length };
   }
 
@@ -169,6 +187,7 @@ export class TrafficFleet {
   }
 
   private readonly m = new THREE.Matrix4();
+  private readonly simple = new THREE.Matrix4();
   private readonly at = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -178,8 +197,9 @@ export class TrafficFleet {
 
   /** Puts all cars in view into the picture, as seen from `eye`. `clock` makes the blinkers blink. */
   public draw(cars: readonly TrafficCar[], eye: THREE.Vector3, view: THREE.Frustum, clock: number): void {
-    const { m, at, turn, euler, size, ball, color, light, near, moves, buses, shadows, beams, lamps, tint } = this;
+    const { m, simple, at, turn, euler, size, ball, color, light, shade, near, moves, dents, buses, shadows, beams, lamps, tint } = this;
     for (const c of light) c.begin();
+    for (const c of shade) c.begin();
     for (const list of near) if (list) for (const c of list) c.begin();
     buses.begin();
     shadows.begin();
@@ -196,8 +216,14 @@ export class TrafficFleet {
       euler.set(c.pitch, -c.heading, -c.roll);
       turn.setFromEuler(euler);
       at.set(c.x, c.y, c.z);
-      m.compose(at, turn, size.set(1, 1, 1));
       const { tints, suv } = KINDS[kind];
+      const shape = suv ? 1 : 0;
+      if (!c.bus) {
+        const own = this.sizes[kind];
+        simple.compose(at, turn, size.set(1, own.height / this.shapes[shape].height, own.length / this.shapes[shape].length));
+        if (d < SHADE) shade[shape].add(simple);
+      }
+      m.compose(at, turn, size.set(1, 1, 1));
       tint.setHex(tints.length > 0 ? tints[Math.floor(((c.look * 997) % 1) * tints.length)] : 0xffffff);
       const models = d < NEAR * this.scale ? near[kind] : null;
       if (c.bus) {
@@ -205,12 +231,10 @@ export class TrafficFleet {
         buses.add(m);
       } else if (models) {
         this.move(moves[kind]!, models[0].count, c, this.specs[kind].wheels[2]);
+        (dents[kind]!.array as Float32Array).set(c.dent, models[0].count * 4);
         for (const model of models) model.add(m, tint);
       } else {
-        const shape = suv ? 1 : 0;
-        const own = this.sizes[kind];
-        m.compose(at, turn, size.set(1, own.height / this.shapes[shape].height, own.length / this.shapes[shape].length));
-        light[shape].add(m, color.setHex(FAR_COLORS[KINDS[kind].id]).multiply(tint));
+        light[shape].add(simple, color.setHex(FAR_COLORS[KINDS[kind].id]).multiply(tint));
       }
       if (d < LAMPS) this.shine(c, spec.head, spec.tail, d, eye, clock);
       if (this.night > 0.05 && d < BEAMS) {
@@ -224,11 +248,17 @@ export class TrafficFleet {
       }
     }
     for (const c of light) c.end();
+    for (const c of shade) {
+      c.end();
+      c.mesh.count = 0; // until the shadows are drawn
+    }
     for (let kind = 0; kind < near.length; kind++) {
       const list = near[kind];
       if (!list) continue;
       for (const c of list) c.end();
-      if (list[0].count > 0) send(moves[kind]!, list[0].count);
+      if (list[0].count === 0) continue;
+      send(moves[kind]!, list[0].count);
+      send(dents[kind]!, list[0].count);
     }
     buses.end();
     if (buses.count > 0) send(this.busMoves, buses.count);
@@ -301,6 +331,7 @@ function bringToLife(material: THREE.Material, [front, rear, radius]: readonly n
         `#include <common>
         attribute float wheel;
         attribute vec3 moves;
+        attribute vec4 dent;
         uniform vec4 wheels;`
       )
       .replace(
@@ -316,13 +347,20 @@ function bringToLife(material: THREE.Material, [front, rear, radius]: readonly n
             rolled = mat3( c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c ) * rolled;
           }
           objectNormal = rolled * objectNormal;
-        }`
+        }
+        // Pushed in the most where it was hit, and creased a little. What hangs below the bumper stays
+        vec2 fromHit = position.xz - dent.xy;
+        float struck = ( 1.0 - smoothstep( 0.1, 0.85, length( fromHit ) ) ) * smoothstep( 0.3, 0.48, position.y ) * ( 1.0 - smoothstep( 0.7, 1.0, position.y ) ) * step( wheel, 0.5 );
+        objectNormal.xz += fromHit * struck * dot( dent.zw, objectNormal.xz ) * 5.0;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         if ( wheel > 0.5 ) transformed = hub + rolled * ( transformed - hub );
-        else transformed.yz += vec2( transformed.z, 0.35 - transformed.y ) * moves.z;`
+        else {
+          transformed.xz += dent.zw * struck * ( 0.85 + 0.25 * sin( position.y * 31.0 + ( position.x + position.z ) * 19.0 ) );
+          transformed.yz += vec2( transformed.z, 0.35 - transformed.y ) * moves.z;
+        }`
       );
     if (!tinted) return;
     shader.fragmentShader = shader.fragmentShader.replace(

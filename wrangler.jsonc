@@ -1,7 +1,7 @@
 {
   // The whole game at Cloudflare, which is connected to this repository: every push to main puts the newest one online.
-  // The files are the built game. Only what is in "run_worker_first" goes to the server: rooms, players with a PIN, and a page
-  // that says whether it works (server/README.md). Files are free without limit there, what the server does is not.
+  // The files are the built game. Only what is in "run_worker_first" goes to the server: rooms, players with a PIN, the real
+  // weather, and a page that says whether it works (server/README.md). Files are free without limit there, what the server does is not.
   "name": "revere-street-drive",
   "main": "server/cloudflare/worker.js",
   "compatibility_date": "2026-12-01",
@@ -10,7 +10,7 @@
   "assets": {
     "directory": "dist",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/room/*", "/player", "/server"]
+    "run_worker_first": ["/room/*", "/city", "/player", "/server", "/weather"]
   },
   "durable_objects": {
     "bindings": [

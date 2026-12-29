@@ -13,6 +13,14 @@ const MOST = { light: 24, phone: 45, desktop: 70 };
 /** How far away traffic can be seen (m), at the usual view distance. */
 const REACH = 400;
 
+/** Whether a car ran into the player's or the other way round, which way that pushes the player's, and which one it was. */
+export interface TrafficHit {
+  hit: boolean;
+  pushX: number;
+  pushZ: number;
+  who: TrafficCar | null;
+}
+
 interface Mover {
   x: number;
   y: number;
@@ -31,7 +39,7 @@ export class TrafficSystem {
   private readonly flow: TrafficFlow;
   private readonly fleet: TrafficFleet;
   private readonly strangers: Someone[] = [];
-  private readonly result = { hit: false, pushX: 0, pushZ: 0 };
+  private readonly result: TrafficHit = { hit: false, pushX: 0, pushZ: 0, who: null };
   /** What the camera looked at last. */
   private readonly view = new THREE.Frustum();
   private readonly toScreen = new THREE.Matrix4();
@@ -39,13 +47,16 @@ export class TrafficSystem {
 
   constructor(scene: THREE.Scene, private readonly camera: THREE.Camera) {
     const most = isLightMode() ? MOST.light : isPhoneMode() ? MOST.phone : MOST.desktop;
-    this.flow = new TrafficFlow(new TrafficPlan(REVERE_CITY.roads), most, (x, y, z) => {
+    this.flow = new TrafficFlow(this.plan, most, (x, y, z) => {
       this.ball.center.set(x, y, z);
       return this.view.intersectsSphere(this.ball);
     });
     this.fleet = new TrafficFleet(scene, most + 12);
     this.cars = this.flow.cars;
   }
+
+  /** Where the timetable has every car, at any time. */
+  public readonly plan = new TrafficPlan(REVERE_CITY.roads);
 
   /** How far away there are cars right now (m). */
   public get sight(): number {
@@ -74,7 +85,7 @@ export class TrafficSystem {
     me: Mover,
     walker: { x: number; y: number; z: number; on: 'foot' | 'other' } | null,
     others: readonly (Mover & { radius: number })[]
-  ): { hit: boolean; pushX: number; pushZ: number } {
+  ): TrafficHit {
     const { strangers, result, cars } = this;
     strangers.length = 0;
     this.add(me, 2.3, 0.95);
@@ -91,6 +102,7 @@ export class TrafficSystem {
 
     result.hit = false;
     result.pushX = result.pushZ = 0;
+    result.who = null;
     if (walker) return result;
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
@@ -99,6 +111,7 @@ export class TrafficSystem {
       if (!push) continue;
       this.flow.hit(c);
       result.hit = true;
+      result.who = c;
       result.pushX += push.x;
       result.pushZ += push.z;
     }

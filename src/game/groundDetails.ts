@@ -2,7 +2,9 @@ import { onPromenade } from './beachPavilions';
 import * as THREE from 'three';
 import { getCoastXAtZ, isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight, getTerrainPitchRoll } from '../data/elevation';
+import { grows, snowHold } from './groundCover';
 import { isInsideAthleticArea } from './parksAndCourts';
+import { onSeason, season } from './season';
 import { SpatialChunkManager } from './spatialChunks';
 
 export interface GroundDetailsContext {
@@ -13,6 +15,9 @@ export interface GroundDetailsContext {
   isInsideParkingLot?: (x: number, z: number) => boolean;
   isGrassAt?: (x: number, z: number) => boolean;
   isMarshAt?: (x: number, z: number) => boolean;
+  /** What fallen leaves lie on away from the grass, and the trees they fall from. */
+  walkHeight?: (x: number, z: number) => number;
+  trees?: readonly { x: number; z: number; evergreen: boolean }[];
 }
 
 export interface NaturalGroundDetailsSystem {
@@ -45,6 +50,10 @@ function createGrassTuftTexture(kind: 'lawn' | 'dune'): THREE.CanvasTexture {
   c.height = S;
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, S, S);
+
+  // Hardly there, but it keeps the edges of the blades from turning black
+  ctx.fillStyle = kind === 'lawn' ? 'rgba(58, 82, 38, 0.1)' : 'rgba(150, 146, 94, 0.1)';
+  ctx.fillRect(0, 0, S, S);
 
   const rand = seededRand(kind === 'lawn' ? 41923 : 88217);
   const bladeCount = kind === 'lawn' ? 54 : 34;
@@ -142,15 +151,18 @@ export function attachWindSway(
   swayAmp: number,
   heightScale: number
 ): void {
+  // Handed over rather than written into the shader, which three.js would then share between plants of different heights
+  const sway = { value: new THREE.Vector2(swayAmp, heightScale) };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windTimeUniform;
+    shader.uniforms.uSway = sway;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nvarying vec3 vUpViewN;')
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform vec2 uSway;\nvarying vec3 vUpViewN;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
          vUpViewN = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-         float tipMask = clamp(position.y / ${heightScale.toFixed(2)}, 0.0, 1.0);
+         float tipMask = clamp(position.y / uSway.y, 0.0, 1.0);
          tipMask *= tipMask;
          #ifdef USE_INSTANCING
            vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
@@ -158,8 +170,8 @@ export function attachWindSway(
            vec3 instPos = vec3(0.0);
          #endif
          float phase = uWindTime * 2.25 + instPos.x * 0.24 + instPos.z * 0.19;
-         transformed.x += sin(phase) * ${swayAmp.toFixed(3)} * tipMask;
-         transformed.z += cos(phase * 0.81) * ${(swayAmp * 0.65).toFixed(3)} * tipMask;`
+         transformed.x += sin(phase) * uSway.x * tipMask;
+         transformed.z += cos(phase * 0.81) * uSway.x * 0.65 * tipMask;`
       );
     // Keep normal pointing sky-upward on BOTH front & back faces of DoubleSide grass cards so backfaces never turn black!
     shader.fragmentShader = shader.fragmentShader
@@ -179,6 +191,9 @@ function createSummerPlantTexture(): THREE.CanvasTexture {
   c.height = S;
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, S, S);
+
+  ctx.fillStyle = 'rgba(46, 78, 34, 0.1)';
+  ctx.fillRect(0, 0, S, S);
 
   const rand = seededRand(59317);
 
@@ -220,6 +235,41 @@ function createSummerPlantTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Fallen leaves, seen from above. */
+function createFallenLeavesTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgba(148, 90, 44, 0.1)';
+  ctx.fillRect(0, 0, S, S);
+  const rand = seededRand(7013);
+  const colors = ['#a8622a', '#c08a35', '#8a4a26', '#b8a040', '#94602f', '#a03c24', '#7a5433'];
+  for (let i = 0; i < 74; i++) {
+    // Thinner toward the edge, so that one patch runs into the next
+    const [a, d] = [rand() * Math.PI * 2, Math.pow(rand(), 0.7) * S * 0.46];
+    const l = 6 + rand() * 4;
+    ctx.save();
+    ctx.translate(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d);
+    ctx.rotate(rand() * 6.28);
+    ctx.scale(1, 0.55 + rand() * 0.45);
+    ctx.fillStyle = colors[Math.floor(rand() * colors.length)];
+    ctx.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const t = (k / 10) * Math.PI * 2;
+      const r = l * (k % 2 ? 0.55 : 1);
+      ctx.lineTo(Math.cos(t) * r, Math.sin(t) * r);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 /**
  * GTA V-style dynamic player-following dense 3D foliage & coastal beach surface detail system:
  *  - Dense lush 3D swaying grass blade tufts across every lawn, park & hillside within 34m of the player (1 draw call!)
@@ -246,6 +296,9 @@ export function buildNaturalGroundDetails(
     metalness: 0.0,
   });
   attachWindSway(lawnMat, windTimeUniform, 0.052, 0.21);
+  // As bright as the ground they stand on
+  lawnMat.color.setRGB(2.4, 2, 2.2);
+  snowHold(grows(lawnMat), 0.4);
   const lawnMesh = new THREE.InstancedMesh(lawnGeom, lawnMat, MAX_LAWN);
   lawnMesh.count = 0;
   lawnMesh.receiveShadow = true;
@@ -264,11 +317,35 @@ export function buildNaturalGroundDetails(
     metalness: 0.0,
   });
   attachWindSway(plantMat, windTimeUniform, 0.075, 0.46);
+  plantMat.color.setRGB(1.8, 1.7, 1.8);
+  grows(plantMat);
   const plantMesh = new THREE.InstancedMesh(plantGeom, plantMat, MAX_PLANTS);
   plantMesh.count = 0;
   plantMesh.receiveShadow = true;
   plantMesh.frustumCulled = false;
   parent.add(plantMesh);
+
+  // 1c. In fall, leaves under the trees instead: on the grass, the sidewalk and along the curb
+  const litterGeom = new THREE.PlaneGeometry(1.7, 1.7);
+  litterGeom.rotateX(-Math.PI / 2);
+  let litterMesh: THREE.InstancedMesh | null = null;
+  const layLeaves = (): THREE.InstancedMesh => {
+    const mat = new THREE.MeshStandardMaterial({ map: createFallenLeavesTexture(), alphaTest: 0.35, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -4 });
+    const mesh = new THREE.InstancedMesh(litterGeom, mat, MAX_PLANTS);
+    mesh.count = 0;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    parent.add(mesh);
+    return mesh;
+  };
+  const TREE_CELL = 9;
+  const treeCells = new Set<number>();
+  const treeCell = (x: number, z: number): number => (Math.floor(x / TREE_CELL) + 4096) * 8192 + Math.floor(z / TREE_CELL) + 4096;
+  const nearTree = (x: number, z: number): boolean => {
+    if (!treeCells.size) for (const t of ctx.trees ?? []) if (!t.evergreen) treeCells.add(treeCell(t.x, t.z));
+    for (const dx of [-5, 5]) for (const dz of [-5, 5]) if (treeCells.has(treeCell(x + dx, z + dz))) return true;
+    return false;
+  };
 
   // 2. Dynamic Dense 3D Coastal Beach Dune Sea-Oats Mesh
   const MAX_DUNE = 520;
@@ -282,6 +359,7 @@ export function buildNaturalGroundDetails(
     metalness: 0.0,
   });
   attachWindSway(duneMat, windTimeUniform, 0.125, 0.54);
+  snowHold(grows(duneMat), 0.4);
   const duneMesh = new THREE.InstancedMesh(duneGeom, duneMat, MAX_DUNE);
   duneMesh.count = 0;
   duneMesh.receiveShadow = true;
@@ -293,6 +371,7 @@ export function buildNaturalGroundDetails(
   const marshGeom = createCrossedTuftGeometry(1.75, 0.6);
   const marshMat = new THREE.MeshStandardMaterial({ map: duneTex, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.92 });
   attachWindSway(marshMat, windTimeUniform, 0.15, 0.62);
+  snowHold(grows(marshMat), 0.6);
   const marshMesh = new THREE.InstancedMesh(marshGeom, marshMat, MAX_MARSH);
   marshMesh.count = 0;
   marshMesh.receiveShadow = true;
@@ -329,11 +408,11 @@ export function buildNaturalGroundDetails(
   parent.add(shellMesh);
 
   const lawnColors = [
-    new THREE.Color(0x78a852),
-    new THREE.Color(0x6b9b49),
-    new THREE.Color(0x5e8e40),
-    new THREE.Color(0x86b45e),
-    new THREE.Color(0x669646),
+    new THREE.Color(0xe6ebbe),
+    new THREE.Color(0xdae5b2),
+    new THREE.Color(0xcfdda8),
+    new THREE.Color(0xf0f0ca),
+    new THREE.Color(0xd6e2b4),
   ];
   const plantColors = [
     new THREE.Color(0xd2f0c4),
@@ -398,15 +477,47 @@ export function buildNaturalGroundDetails(
     return y;
   };
 
+  /** How high fallen leaves lie, NaN where there are none. */
+  const litterGround = new Map<number, number>();
+  const litterHeight = (gx: number, gz: number, x: number, z: number): number => {
+    const key = (gx + 32768) * 65536 + (gz + 32768);
+    let y = litterGround.get(key);
+    if (y === undefined) {
+      y = Number.NaN;
+      if (nearTree(x, z) && !isOceanCoordinate(x, z) && !isInsideAthleticArea(x, z, 1)) {
+        const lawn = lawnHeight(gx, gz, x, z);
+        const curb = Number.isNaN(lawn) ? roadGrid.minCurbClearance(x, z) : 9;
+        if (!Number.isNaN(lawn)) y = lawn;
+        else if (curb > 3) y = isGrassAt?.(x, z) && !collider.touches(x, z, 0.8) ? getTerrainHeight(x, z) : Number.NaN;
+        else if (curb > -0.8 && !collider.touches(x, z, 0.8)) y = ctx.walkHeight?.(x, z) ?? Number.NaN;
+      }
+      litterGround.set(key, y);
+    }
+    return y;
+  };
+
   /** Forgets the spots visited longest ago. */
-  const trimLawnGround = (): void => {
-    if (lawnGround.size < LAWN_KEPT) return;
-    let extra = lawnGround.size - LAWN_KEPT / 2;
-    for (const key of lawnGround.keys()) {
+  const trimGround = (kept: Map<number, number>): void => {
+    if (kept.size < LAWN_KEPT) return;
+    let extra = kept.size - LAWN_KEPT / 2;
+    for (const key of kept.keys()) {
       if (extra-- <= 0) break;
-      lawnGround.delete(key);
+      kept.delete(key);
     }
   };
+
+  let now = season();
+  const dress = (): void => {
+    plantMesh.visible = now === 'spring' || now === 'summer';
+    if (now === 'fall') litterMesh ??= layLeaves();
+    if (litterMesh) litterMesh.visible = now === 'fall';
+  };
+  dress();
+  onSeason((to) => {
+    now = to;
+    dress();
+    lastUpdateX = Number.NaN;
+  });
 
   const update = (focusX: number, focusZ: number): void => {
     if (!Number.isNaN(lastUpdateX)) {
@@ -416,7 +527,8 @@ export function buildNaturalGroundDetails(
     }
     lastUpdateX = focusX;
     lastUpdateZ = focusZ;
-    trimLawnGround();
+    trimGround(lawnGround);
+    trimGround(litterGround);
 
     // --- A. Rebuild Dense 3D Summer Grass Carpet & Understory Plants within 36m ---
     const lawnCell = 1.40;
@@ -429,6 +541,9 @@ export function buildNaturalGroundDetails(
 
     let lawnCount = 0;
     let plantCount = 0;
+    let litterCount = 0;
+    // Winter leaves it thin and short
+    const [growth, thick] = now === 'winter' ? [0.62, 0.5] : now === 'fall' ? [0.85, 0.7] : [1, 0.78];
     let marshCount = 0;
     for (let gz = gzMin; gz <= gzMax && lawnCount < MAX_LAWN; gz++) {
       for (let gx = gxMin; gx <= gxMax && lawnCount < MAX_LAWN; gx++) {
@@ -443,12 +558,26 @@ export function buildNaturalGroundDetails(
         const distSq = dx * dx + dz * dz;
         if (distSq > lawnRadSq) continue;
 
+        const dist = Math.sqrt(distSq);
+        const edgeFade = dist > 25.0 ? Math.max(0.05, 1.0 - (dist - 25.0) / 10.0) : 1.0;
+        if (now === 'fall' && litterCount < MAX_PLANTS && cellHash(gx, gz, 487) < 0.62) {
+          const ly = litterHeight(gx, gz, wx, wz);
+          if (!Number.isNaN(ly)) {
+            const turn = cellHash(gx, gz, 491) * Math.PI * 2;
+            const slope = getTerrainPitchRoll(wx, wz, turn);
+            const size = (0.6 + cellHash(gx, gz, 499) * 0.7) * edgeFade;
+            dummy.position.set(wx, ly + 0.03, wz);
+            dummy.rotation.set(slope.pitch, -turn, -slope.roll);
+            dummy.scale.set(size, 1, size);
+            dummy.updateMatrix();
+            litterMesh!.setMatrixAt(litterCount++, dummy.matrix);
+          }
+        }
+
         const wy = lawnHeight(gx, gz, wx, wz);
         if (Number.isNaN(wy)) continue;
 
-        const dist = Math.sqrt(distSq);
-        const edgeFade = dist > 25.0 ? Math.max(0.05, 1.0 - (dist - 25.0) / 10.0) : 1.0;
-        const sc = (0.72 + cellHash(gx, gz, 53) * 0.72) * edgeFade;
+        const sc = (0.72 + cellHash(gx, gz, 53) * 0.72) * edgeFade * growth;
         const sy = sc * (0.78 + cellHash(gx, gz, 71) * 0.54);
 
         dummy.position.set(wx, wy, wz);
@@ -462,6 +591,7 @@ export function buildNaturalGroundDetails(
           }
           continue;
         }
+        if (hKeep > thick) continue;
         lawnMesh.setMatrixAt(lawnCount, dummy.matrix);
         lawnMesh.setColorAt(
           lawnCount,
@@ -470,7 +600,7 @@ export function buildNaturalGroundDetails(
         lawnCount++;
 
         // Scatter leafy summer ferns, hostas & wildflower clumps (~22% of grass cells)
-        if (plantCount < MAX_PLANTS && cellHash(gx, gz, 419) < 0.22) {
+        if (plantMesh.visible && plantCount < MAX_PLANTS && cellHash(gx, gz, 419) < 0.22) {
           const psc = (0.75 + cellHash(gx, gz, 431) * 0.75) * edgeFade;
           dummy.position.set(wx + (cellHash(gx, gz, 443) - 0.5) * 0.5, wy, wz + (cellHash(gx, gz, 457) - 0.5) * 0.5);
           dummy.rotation.set(0, cellHash(gx, gz, 461) * Math.PI * 2, 0);
@@ -496,6 +626,11 @@ export function buildNaturalGroundDetails(
     plantMesh.count = plantCount;
     plantMesh.instanceMatrix.needsUpdate = true;
     if (plantMesh.instanceColor) plantMesh.instanceColor.needsUpdate = true;
+
+    if (litterMesh) {
+      litterMesh.count = litterCount;
+      litterMesh.instanceMatrix.needsUpdate = true;
+    }
 
     // --- B. Rebuild Coastal Dune Sea-Oats & Beach Pebbles/Shells ONLY when near the coast! ---
     const focusCoastX = getCoastXAtZ(focusZ);

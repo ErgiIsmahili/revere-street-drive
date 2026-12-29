@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import Page, Route, sync_playwright
 
-from play_common import DEVICES, LOADING_STEPS, ROOT, SHOTS, frames, launch, serve, show_loading_steps, wait_ready, watch_errors
+from play_common import DEVICES, LOADING_STEPS, ROOT, SHOTS, frames, launch, serve, show_loading_steps, still_weather, wait_ready, watch_errors
 
 DIST = ROOT / "dist"
 SPOTS = ["revere-beach-blvd", "city-hall", "library", "shirley-ave", "beachmont"]
@@ -756,6 +756,39 @@ def play_clock(page: Page, name: str) -> None:
     page.evaluate("() => __revereBench.setTimeOfDay('day')")
 
 
+def play_weather(page: Page, name: str) -> None:
+    """Picks a sky of their own in the Weather app, which the clock at the top goes along with, and goes back to the real Revere."""
+
+    def sky() -> list[Any]:
+        return page.evaluate("() => { const { time, hour, weather } = __revereBench.game().sky; return [time, hour, weather]; }")
+
+    page.evaluate("() => { __revereBench.teleportToLandmark('shirley-ave'); document.getElementById('btn-phone').click(); }")
+    page.click(".phone-app[data-app=weather]")
+    app = page.locator(".phone-page[data-app=weather]")
+    facts = app.locator(".wx-facts").inner_text().split("\n")
+    check(app.is_visible() and any(f.endswith("mph") for f in facts) and any(f.endswith("AM") for f in facts), "the phone has a Weather app", " / ".join(f for f in facts if f))
+    page.click("#weather-picker [data-weather=rain]")
+    check(sky()[2] == "rain" and app.locator(".wx-words").inner_text() == "Rain", "one tap and it rains", str(sky()))
+    page.click("#season-picker [data-season=winter]")
+    page.evaluate("m => { const s = document.querySelector('.wx-day input'); for (const e of ['input', 'change']) { s.value = m; s.dispatchEvent(new Event(e, { bubbles: true })); } }", 1290)
+    check(sky()[:2] == ["night", 21.5] and page.inner_text("#clock-now") == "9:30 PM", "its slider sets the time, and the clock at the top goes along", f"{sky()} {page.inner_text('#clock-now')}")
+    on = app.locator("[aria-pressed=true]").all_inner_texts()
+    check(on == ["Rain", "Winter"], "it shows what is picked", " / ".join(on))
+    app.evaluate("page => (page.scrollTop = 0)")
+    frames(page, 6)
+    show(f"{name}-weather", picture(page, f"{name}-weather"))
+    spills = app.evaluate("page => [...page.querySelectorAll('button, p, dd')].filter((e) => e.offsetWidth && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)")
+    check(not spills, "every word has room", " / ".join(spills))
+    page.click(".wx-back button")
+    now = page.evaluate("() => new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })")
+    on = app.locator("[aria-pressed=true]").all_inner_texts()
+    back = sky()[2] == "clear" and page.inner_text("#clock-now").split(":")[0] == now.split(":")[0]
+    check(back and len(on) == 3 and on[0].startswith("Real weather") and on[1:] == ["Auto", "Auto"], "one button goes back to the real Revere", f"{sky()} {page.inner_text('#clock-now')} {' / '.join(on)}")
+    check(app.locator(".wx-back").is_hidden(), "and then there is nothing to go back from")
+    page.evaluate("() => { __revereBench.game().phone.close(); __revereBench.setSeason('summer'); __revereBench.setTimeOfDay('day'); }")
+    frames(page, 3)
+
+
 def position(page: Page) -> dict[str, Any]:
     return page.evaluate("() => __revereBench.getSnapshot().position")
 
@@ -833,6 +866,12 @@ def rev_it(page: Page, name: str) -> None:
       return { ready: audio.engine.say !== null, plays: audio.ctx.state === 'running', thread: Boolean(audio.ctx.audioWorklet) };
     }""")
     check(where["ready"], "the engine has a voice", str(where))
+    real = page.evaluate("""async () => {
+      const { audio } = __revereBench.game();
+      __revereBench.step(0.1);
+      return (await Promise.all([...audio.engine.tapes.values()])).map((tape) => tape && Math.round(tape.wave.length / tape.rate));
+    }""")
+    check(len(real) > 0 and all(real), "and it is a recording of a real one", f"{real} s")
 
     def heard() -> float:
         """The loudest of a few moments."""
@@ -877,6 +916,70 @@ def rev_it(page: Page, name: str) -> None:
     }""")
 
 
+def run_into_it(page: Page, name: str) -> None:
+    """A crash is heard, leaves its marks on the car, and is gone after a reset. verify-sounds.mjs and verify-dents.mjs have the rest."""
+    page.evaluate("""() => {
+      const { car, audio } = __revereBench.game();
+      __revereBench.setCarModel('camry');
+      __revereBench.teleportToLandmark('revere-beach-blvd');
+      if (!audio.isEnabled()) document.getElementById('btn-audio').click();
+      window.marks = () => ({ worn: car.damage.dents.worn, bent: car.damage.dents.bent, copies: car.damage.panels.filter((p) => p.bent).length });
+    }""")
+    page.wait_for_function("() => __revereBench.game().audio.city?.tell && __revereBench.game().car.damage.dents", timeout=60_000)
+    page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); }")
+    lamps = page.evaluate("() => __revereBench.game().car.damage.told?.dentLamps.value.toArray() ?? [0, 0, 0, 0]")
+    check(lamps == [0, 0, 0, 0], "a car nobody ran into has four whole lamps", str(lamps))
+    plays = page.evaluate("""() => {
+      const { audio } = __revereBench.game();
+      // The last 3 seconds, since one picture can take a whole second here and a crash is over sooner
+      const ears = [0, 0.7, 1.4, 2.1].map((late) => {
+        const ear = Object.assign(audio.ctx.createAnalyser(), { fftSize: 32768 });
+        audio.cityGain.connect(new DelayNode(audio.ctx, { maxDelayTime: 3, delayTime: late })).connect(ear);
+        return ear;
+      });
+      window.cityLevel = () => {
+        let loudest = 0;
+        for (const ear of ears) {
+          const wave = new Float32Array(ear.fftSize);
+          ear.getFloatTimeDomainData(wave);
+          for (let i = 0; i < wave.length; i += 1024) loudest = Math.max(loudest, wave.subarray(i, i + 1024).reduce((sum, v) => sum + v * v, 0));
+        }
+        return Math.sqrt(loudest / 1024);
+      };
+      return audio.ctx.state === 'running';
+    }""")
+    page.evaluate("() => __revereBench.step(1)")
+    page.wait_for_timeout(1500)
+    street = page.evaluate("() => cityLevel()")
+    # Into the nearest wall, at 35 mph
+    page.evaluate("""() => {
+      const { car, world } = __revereBench.game();
+      for (let far = 3; far < 300; far += 0.7) for (let a = 0; a < 6.28; a += 0.1) {
+        const { hit, x, z, nx, nz } = world.collider.resolveCircle(car.x + Math.sin(a) * far, car.z - Math.cos(a) * far, 1.45);
+        if (!hit) continue;
+        car.teleport(x + nx * 0.02, z + nz * 0.02, Math.atan2(-nx, nz));
+        [car.vx, car.vz] = [-nx * 15.6, -nz * 15.6];
+        __revereBench.step(0.1, 1 / 60);
+        return;
+      }
+    }""")
+    loudest = 0.0
+    for _ in range(12):
+        loudest = max(loudest, page.evaluate("() => cityLevel()"))
+        page.wait_for_timeout(40)
+    marks = page.evaluate("() => marks()")
+    if plays:
+        check(street > 0.0001 and loudest > 4 * street, "the city is heard, and a crash over it", f"{street:.4f} and {loudest:.4f}")
+    check(marks["worn"] and marks["bent"], "it leaves its marks on the car", str(marks))
+    check((marks["copies"] > 0) == (name != "phone"), "and a phone keeps no second copy of the car for them" if name == "phone" else "and bends its metal", str(marks))
+    page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); document.getElementById('btn-audio').click(); }")
+    marks = page.evaluate("() => marks()")
+    check(marks == {"worn": False, "bent": False, "copies": 0}, "it is as good as new after a reset", str(marks))
+    page.wait_for_timeout(4000)  # longer than what cityLevel listens back
+    if plays:
+        check(page.evaluate("() => cityLevel()") < 0.0001, "and all is quiet once the sound is off")
+
+
 def meet_the_end(page: Page, name: str) -> None:
     """Drives and walks into the barriers where the map ends. verify-map-end.mjs has the rest of it."""
 
@@ -914,6 +1017,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     print(f"\n{name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
+    still_weather(ctx)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     page.add_init_script(LOADING_STEPS)
@@ -950,12 +1054,14 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     b = position(page)
     moved = ((a["x"] - b["x"]) ** 2 + (a["z"] - b["z"]) ** 2) ** 0.5
     check(moved > 5, "the car drives", f"{moved:.0f} m")
+    check("Manual" in (page.locator("#handling-picker .active").text_content() or ""), "the steering is the player's own")
+    # The rest of the way with Easy Cruise, which keeps to the street without anybody steering
     page.keyboard.press("g")
     frames(page, 2)
-    check("Original" in (page.locator("#handling-picker .active").text_content() or ""), "G switches driving feel")
-    page.keyboard.press("g")
+    check("Easy Cruise" in (page.locator("#handling-picker .active").text_content() or ""), "G switches driving feel")
 
     rev_it(page, name)
+    run_into_it(page, name)
 
     page.evaluate("() => __revereBench.enterOnFootAt(__revereBench.getSnapshot().position.x + 4, __revereBench.getSnapshot().position.z)")
     frames(page, 8)
@@ -1002,6 +1108,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
         page.evaluate("t => __revereBench.setTimeOfDay(t)", t_)
         frames(page, 3)
     play_clock(page, name)
+    play_weather(page, name)
     meet_the_end(page, name)
     check(page.evaluate("() => __revereBench.boardBlueLine(0)"), "boarding the Blue Line works")
     frames(page, 5)
@@ -1028,6 +1135,7 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     print(f"\nloading screen, {name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
+    still_weather(ctx)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     errors = watch_errors(page)
@@ -1077,6 +1185,7 @@ def bad_signal(browser: Any, base: str, name: str) -> None:
     print(f"\na bad signal, {name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
+    still_weather(ctx)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     crashes: list[str] = []

@@ -6,11 +6,11 @@
  *                                      add -- --at=x,z to see how one building stands
  *
  * Fails if a wall, porch, stair, bay, railing, fence or roof edge of any building is past the curb, if the
- * outline cars bump into is, or if a wall takes up a sidewalk that has room beside it. After changing streets
+ * outline cars bump into is, if a number in its shapes is not one (a field in houseSpecs.json that cannot be), or if a wall takes up a sidewalk that has room beside it. After changing streets
  * or houses, `npm run fit:houses` works out again how each building fits.
  */
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { openCity, where } from './draw-houses.mjs';
 
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -28,13 +28,15 @@ const near = arg('at')?.split(',').map(Number);
 const rows = [];
 const own = [];
 const prints = {};
+const broken = [];
 buildings.forEach((b, i) => {
   if (!standing[i] || (near && Math.hypot((b.ob ?? b.p[0])[0] - near[0], (b.ob ?? b.p[0])[1] - near[1]) > 4)) return;
   const kind = city.kindOf(b);
   if (kind === 'school') return; // drawn from models of their own
   if (kind === 'own') return void own.push({ b, ...city.measure(b, { bufs: [], cars: [], walls: 0 }) });
-  const drawn = city.draw(b, site);
+  const drawn = city.draw(b, site, 'with');
   rows.push({ b, i, kind, ...city.measure(b, drawn) });
+  if (drawn.bufs.some(({ positions, normals, uvs, colors }) => [positions, normals, uvs, colors].some((list) => !list.every(Number.isFinite)))) broken.push(where(b));
   if (arg('prints')) prints[i] = createHash('md5').update(JSON.stringify(drawn.bufs)).digest('hex').slice(0, 12);
 });
 if (arg('prints')) writeFileSync(arg('prints'), JSON.stringify(prints));
@@ -63,7 +65,13 @@ for (const r of show) {
   const at = r.spot ?? { x: r.b.p[0][0], z: r.b.p[0][1], above: 0 };
   console.log(`${r.kind.padEnd(5)} ${m(r.solid).padStart(6)} m  ${where(r.b)}, beside ${city.nameAt(at.x, at.z)} (${at.above.toFixed(1)} m up; walls ${m(r.wall)}, outline ${m(r.outline)}, paving ${m(r.paving)}, left to walk ${m(r.left)}, walls over the sidewalk ${r.onWalk.toFixed(2)})`);
 }
+// Every roof read from the aerial photo belongs to a building on the map
+const roofsAt = JSON.parse(readFileSync(new URL('../src/data/homeRoofs.json', import.meta.url), 'utf8')).at;
+const mapped = new Set(city.buildings.flatMap((b) => ((b.was ?? b).ob ? [(b.was ?? b).ob.slice(0, 2).map(Math.round).join()] : [])));
+const lost = Object.entries(roofsAt).filter(([at, roof]) => !mapped.has(at) || !/^(?:[gshfbcm][123d]?|\?)z?(?:#[0-9a-f]{6})?$/.test(roof));
+console.log(`${Object.keys(roofsAt).length} roofs from the aerial photo, ${lost.length} without a building or not readable ${lost.slice(0, 5).join(' ')}`);
 console.log(`${rows.length} buildings drawn and measured in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-console.log(bad.length ? 'verify:houses FAILED' : 'verify:houses PASSED');
+if (broken.length) console.log(`${broken.length} drawn with numbers that are none: ${broken.slice(0, 10).join('; ')}`);
+console.log(bad.length || lost.length || broken.length ? 'verify:houses FAILED' : 'verify:houses PASSED');
 // The game's loading helpers keep a message channel open, which would keep node waiting
-process.exit(bad.length ? 1 : 0);
+process.exit(bad.length || lost.length || broken.length ? 1 : 0);

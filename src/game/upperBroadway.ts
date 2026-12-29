@@ -8,6 +8,7 @@ import { REVERE_CITY, type BuildingData } from '../data/revereCity';
 import { clapboardTexture, landmarkMats, lightAtNight } from './landmarkBuildings';
 import { brickTexture, finishTex, makeCanvas, put, signTexture, slateTexture, stoneTexture, texturedMat, type HeroMats } from './landmarkKit';
 import { edge, face, facing, lid, outlineFrame, outward, pane, type EdgeWall, type V2 } from './outlineWalls';
+import { weather } from './wear';
 
 /** Glass front of a lit shop: shelves and shapes behind dark glass. */
 export function shopTexture(glow: boolean): THREE.Texture {
@@ -175,6 +176,7 @@ interface Shell {
 function shell(s: Shell, H: number, wall: THREE.Material, cap: THREE.Material, skip: number[] = []): void {
   const out = outward(s.P);
   lid(s.g, s.P, s.o.roof, H - 0.25);
+  if (wall instanceof THREE.MeshStandardMaterial) weather(wall, 'shop');
   s.P.forEach((p, i) => {
     const w = edge(p, s.P[(i + 1) % s.P.length], out);
     if (!skip.includes(i)) face(s.g, w, wall, -s.deep, H);

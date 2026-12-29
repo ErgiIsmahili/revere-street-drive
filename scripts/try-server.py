@@ -4,6 +4,7 @@ PIN, the same player on a second device, a wrong PIN, a room for two, and erasin
 
     npm run build && python3 scripts/try-server.py [--safari]
     python3 scripts/try-server.py --live        (the game that is online, not the one in dist)
+    python3 scripts/try-server.py --city        (the open city, with a server of its own on this computer: nobody who is playing meets a test)
 
 GitHub does it when the commit message asks for it with [server], or with [live] for the game that is online. It needs a
 connection that lets it through to workers.dev.
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import random
+import subprocess
 import sys
 import time
 from typing import Any
@@ -32,8 +34,9 @@ def check(ok: bool, what: str, detail: str = "") -> None:
         failures.append(what)
 
 
-def device(browser: Browser, base: str) -> Page:
+def device(browser: Browser, base: str, more: str = "") -> Page:
     spec, query = DEVICES["phone"]
+    query += more
     page = browser.new_context(**spec).new_page()
     page.set_default_timeout(300_000)
     page.errors = watch_errors(page)  # type: ignore[attr-defined]
@@ -149,6 +152,47 @@ def play(browser: Browser, base: str) -> None:
                     pass
 
 
+def friends_app(page: Page) -> Any:
+    """The Friends app, opened as a player would."""
+    if not page.locator(".phone-page .friends-city").is_visible():
+        page.evaluate("() => { document.getElementById('btn-phone')?.click(); }")
+        page.locator(".phone-app[data-app=friends]").click()
+    return page.locator(".phone-page:not(.hidden)")
+
+
+def meet(browser: Browser, base: str) -> None:
+    """Two who do not know each other start the game, and are in the same Revere without a link."""
+    server = subprocess.Popen(["node", str(ROOT / "server/local.mjs")], stdout=subprocess.PIPE, text=True)
+    try:
+        rooms = server.stdout.readline().split()[-1]  # type: ignore[union-attr]
+        names = "() => [...GAME.room.others.values()].map((o) => o.card.name).sort().join()"
+        pages = []
+        for name in ("Ann", "Bo"):
+            page = device(browser, base, f"&rooms={rooms}&city")
+            start(page, name, "")
+            ask(page, "() => __revereBench.setDrawing(false, true)")
+            check(until(page, "() => GAME.room.state === 'online'"), f"{name} is in the open city", str(ask(page, "() => [GAME.room.state, GAME.room.code]")))
+            pages.append(page)
+        ann, bo = pages
+        for page, other in ((ann, "Bo"), (bo, "Ann")):
+            check(until(page, names.replace("() => ", "() => (", 1) + f") === '{other}'"), f"and meets {other} without a link", ask(page, names))
+        app = friends_app(ann)
+        check("driving around right now" in app.inner_text(), "the Friends app says so", " | ".join(app.inner_text().split("\n")[:8]))
+        check("room=" not in ann.url, "the address stays the same", ann.url.split("?")[-1])
+        app.locator(".friends-city input").click()
+        check(until(bo, "() => GAME.room.others.size === 0") and ask(ann, "() => GAME.room.state") == "solo", "switched off, nobody sees them")
+        app.locator(".friends-city input").click()
+        check(until(bo, "() => GAME.room.others.size === 1"), "switched on, they are back")
+        app.get_by_role("button", name="Start a room").click()
+        check(until(ann, "() => GAME.room.state === 'online' && !GAME.room.code.startsWith('RVR')") and until(bo, "() => GAME.room.others.size === 0"), "a room of friends is apart from it", str(ask(ann, "() => GAME.room.code")))
+        app.get_by_role("button", name="Leave the room").click()
+        check(until(bo, "() => GAME.room.others.size === 1"), "and after it they are among the others again")
+        errors = [e for page in pages for e in page.errors]
+        check(not errors, "no script errors", " | ".join(errors[:4]))
+    finally:
+        server.terminate()
+
+
 KEPT_FOR = """async () => {
   const files = performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => name.startsWith(location.origin));
   const pick = (part) => files.find((name) => name.includes(part));
@@ -171,6 +215,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--safari", action="store_true", help="use Safari's engine: `python3 -m playwright install webkit` first")
     ap.add_argument("--live", action="store_true", help="play the game that is online")
+    ap.add_argument("--city", action="store_true", help="only the open city, on a server of its own")
     args = ap.parse_args()
     base = LIVE if args.live else serve(ROOT / "dist")
     with sync_playwright() as p:
@@ -178,7 +223,7 @@ def main() -> None:
         try:
             if args.live:
                 look_at_files(browser)
-            play(browser, base)
+            (meet if args.city else play)(browser, base)
         finally:
             browser.close()
     print("\ntry-server FAILED: " + "; ".join(failures) if failures else "\ntry-server PASSED")

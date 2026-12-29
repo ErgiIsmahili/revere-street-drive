@@ -53,10 +53,12 @@ import { buildShopSigns } from './shopSigns';
 import { WAITING, loadPicture } from './downloads';
 import { drawBlock, isBlock, isPhotoBlock } from './revereBlocks';
 import { type Lamp, layLampLight } from './lampLight';
-import { buildMappedTrees, leafGlow, mappedTrees } from './revereTrees';
+import { bareShrub, buildMappedTrees, mappedTrees } from './revereTrees';
+import { grows, letSnowLie, snowHold } from './groundCover';
+import { inSeason, onSeason, season } from './season';
 import { buildSideStreetHydrants, buildUtilityPoles, hasWoodenPoles } from './revereUtilities';
 import { breathe, nextPaint } from './startup';
-import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, ROAD_LOOK, ROAD_PARS, StreetEdges, WALK_LOOK, WALK_PARS, walkCode, walkTop } from './revereGround';
+import { CURB_ONLY, drivewayGaps, extraWalk, pavementCode, standAt, roadLook, ROAD_PARS, StreetEdges, walkLook, WALK_PARS, walkCode, walkTop } from './revereGround';
 import { buildRevereLots, lotRise, planRevereLots } from './revereLots';
 import { onStrandTrail } from '../data/strandTrail';
 import { buildStrandTrail } from './strandTrail';
@@ -76,6 +78,7 @@ import { pointAlong } from '../data/measuredLine';
 import { barsAtCorner, noParkingOnStreet, noSideCrosswalk } from '../data/measuredStreets';
 import { CIRCLE_CARS, CIRCLE_LAMPS, CIRCLE_TREES, onCircleAsphalt, onEliotCircle, pastBeachWall } from '../data/eliotCircle';
 import { isOldSiteFence, onSchoolSite } from '../data/highSchool';
+import { busShelters, cornerCrosswalks, noteBench, notePost } from './streetSpots';
 import { busWords, ladder, paintBroadway, paintStreets, twoLines, type Lay } from './streetPaint';
 import { buildEliotCircle, circlePavement } from './eliotCircle';
 import { buildHighSchoolSite } from './highSchoolSite';
@@ -86,7 +89,10 @@ import { buildSchools, courtyardTrees, schoolShrubs } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
 import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
 import { buildRevereStreetDetails } from './streetDetails';
-import { buildNaturalGroundDetails } from './groundDetails';
+import { buildStreetWear, wornPaint } from './streetWear';
+import { wearInputs, wearLook, wearSwitch } from './wear';
+import { isPhoneMode } from './phoneMode';
+import { attachWindSway, buildNaturalGroundDetails } from './groundDetails';
 import { inBarrier } from './mapEnd';
 import { MapEndBarriers } from './mapEndBarriers';
 import {
@@ -125,6 +131,7 @@ import {
   batchStaticGroupByMaterial,
   buildChunkedBufferMeshes,
   buildChunkedInstancedMesh,
+  buildChunkedShadows,
   InstancedPlacement,
 } from './spatialChunks';
 import { upgradeInstancedGltfProp } from './externalModels';
@@ -148,7 +155,8 @@ import {
 export type { BuildingCollider } from './spatialGrid';
 export { SpatialColliderGrid, RoadClearanceGrid } from './spatialGrid';
 
-import type { WeatherMode } from './weather';
+import { PICKED, type WeatherNow } from '../net/weather';
+import type { Ground } from './streetPeople';
 
 export interface CityWorld {
   group: THREE.Group;
@@ -156,7 +164,11 @@ export interface CityWorld {
   roadsMesh: THREE.Group;
   sidewalksMesh: THREE.Group;
   getWalkSurfaceY: (x: number, z: number, currentY?: number) => number;
+  /** Whether the map has a lawn, a park or a marsh there. To within a few meters. */
+  isGrassAt: (x: number, z: number) => boolean;
   constrainWalkPosition: (x: number, z: number, y: number) => { x: number; z: number } | null;
+  /** What passersby need to know of the city. */
+  footing: Ground;
   basketballCourts: BuiltBasketballCourt[];
   tennisCourts: BuiltTennisCourt[];
   blueLine: BlueLineSystem;
@@ -173,7 +185,7 @@ export interface CityWorld {
   checkpointMesh: THREE.Group;
   /** `sun` is where the sun or moon is seen, when it is not where it usually is at that time of day. */
   setTimeAtmosphere: (time: TimeOfDay, sun?: [number, number, number]) => void;
-  setWeather: (mode: WeatherMode) => void;
+  setWeather: (now: WeatherNow) => void;
   setViewDistanceScale: (viewScale: number, shadowScale?: number) => void;
   /** Finishes all houses in view on each update, so test pictures never catch the city half drawn. */
   setInstantHouses: (on: boolean) => void;
@@ -2900,6 +2912,7 @@ async function buildRoadsAndSidewalks(
       const rz = dirX;
       const usableHalfW = leg.halfW - 0.85;
       if (usableHalfW < 1.5) continue;
+      cornerCrosswalks.push({ ax: cx - rx * leg.halfW, az: cz - rz * leg.halfW, bx: cx + rx * leg.halfW, bz: cz + rz * leg.halfW });
 
       if (measured && !barsAtCorner(measured.roadName, junc.x, junc.z)) {
         const half = leg.halfW - 0.2;
@@ -3038,13 +3051,14 @@ async function buildRoadsAndSidewalks(
       normalMap,
       normalScale: new THREE.Vector2(isMajor ? 0.65 : 0.60, isMajor ? 0.65 : 0.60),
       roughness: isMajor ? 0.90 : 0.92,
-      metalness: isMajor ? 0.08 : 0.06,
-      envMapIntensity: isMajor ? 1.55 : 1.32,
+      metalness: 0.02,
+      envMapIntensity: isMajor ? 1.0 : 0.9,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       vertexColors: true,
     });
     roadMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWear = wearSwitch;
       shader.uniforms.uRoadWetness = roadWetnessUniform;
       shader.uniforms.uTime = timeUniform;
       shader.uniforms.uRainRate = rainIntensityUniform;
@@ -3071,29 +3085,20 @@ async function buildRoadsAndSidewalks(
           uniform float uRainRate;
           uniform float uParking;
           uniform vec2 uPlain; // where across the street there are no lines
-          float rvRoadHash(vec2 p) {
-            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-          }
-          float rvRoadNoise(vec2 p) {
-            vec2 i = floor(p);
-            vec2 f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            return mix(
-              mix(rvRoadHash(i), rvRoadHash(i + vec2(1.0, 0.0)), f.x),
-              mix(rvRoadHash(i + vec2(0.0, 1.0)), rvRoadHash(i + vec2(1.0, 1.0)), f.x),
-              f.y
-            );
-          }
-          ${ROAD_PARS}`
+          ${ROAD_PARS}
+          float rvRoadHash(vec2 p) { return wearHash(p); }
+          float rvRoadNoise(vec2 p) { return wearNoise(p); }`
         )
         .replace(
           '#include <color_fragment>',
           `vec2 rvW = vRevereRoadPos.xz;
           // Crisp multi-scale world-space asphalt mineral aggregate (eliminates wide-road stretch!)
-          float rvGrainHi = rvRoadNoise(rvW * 7.5);
-          float rvGrainMid = rvRoadNoise(rvW * 1.9);
+          // Each kind of grain only as far as the screen can show it: beyond that it turns into a pattern like woven cloth
+          float rvFoot = max(fwidth(rvW.x), fwidth(rvW.y));
+          float rvGrainHi = mix(rvRoadNoise(rvW * 7.5), 0.5, smoothstep(0.04, 0.12, rvFoot));
+          float rvGrainMid = mix(rvRoadNoise(rvW * 1.9), 0.5, smoothstep(0.18, 0.5, rvFoot));
           float rvMacroWear = rvRoadNoise(rvW * 0.14);
-          ${ROAD_LOOK}
+          ${roadLook(!isPhoneMode())}
           #ifdef USE_MAP
             // Parking lanes in older, paler asphalt than the lanes between them
             diffuseColor.rgb *= 1.0 + 0.5 * step(0.001, uParking) * (1.0 - smoothstep(uParking - 0.008, uParking - 0.004, min(vMapUv.x, 1.0 - vMapUv.x)));
@@ -3109,16 +3114,23 @@ async function buildRoadsAndSidewalks(
           // Rainwater puddles & wet tarmac darkening
           float rvPudN = rvRoadNoise(rvW * 0.068) * 0.65 + rvRoadNoise(rvW * 0.21) * 0.35;
           float rvPuddle = smoothstep(0.50, 0.74, rvPudN) * uRoadWetness;
+          #ifndef USE_ENVMAP
+            rvPuddle *= 0.25; // with no sky to mirror it would be a black hole
+          #endif
           float rvDamp = clamp(uRoadWetness * 0.55, 0.0, 0.55);
           diffuseColor.rgb *= mix(1.0, 0.74, rvDamp);
-          diffuseColor.rgb *= mix(1.0, 0.54, rvPuddle);`
+          diffuseColor.rgb *= mix(1.0, 0.54, rvPuddle);
+          // Plows leave snow along the curb
+          float rvPlow = 1.0 - smoothstep(0.03, 0.095, min(vMapUv.x, 1.0 - vMapUv.x) + (rvRoadNoise(rvW * 0.33) - 0.5) * 0.07 + (rvGrainMid - 0.5) * 0.022);`
         )
         .replace(
           '#include <roughnessmap_fragment>',
-          `#include <roughnessmap_fragment>
+          `// The scan at its real size, not stretched over the width of the street, and only the part of it without cracks
+          vec2 rvStone = vec2(0.19 + 0.30 * abs(fract(rvW.x / 1.8) * 2.0 - 1.0), rvW.y / 3.0);
+          float roughnessFactor = roughness * (0.72 + 0.34 * texture2D(roughnessMap, rvStone).g);
           #ifdef USE_MAP
             float rvTrack = 1.0 - smoothstep(0.04, 0.17, abs(fract(vMapUv.x * 2.0) - 0.5));
-            roughnessFactor *= mix(1.0, 0.80, rvTrack);
+            roughnessFactor *= mix(1.0, 0.93, rvTrack);
           #endif
           roughnessFactor = mix(roughnessFactor, 0.38, clamp(uRoadWetness * 0.55, 0.0, 0.55));
           roughnessFactor = mix(roughnessFactor, 0.045, rvPuddle);`
@@ -3129,12 +3141,21 @@ async function buildRoadsAndSidewalks(
           metalnessFactor = mix(metalnessFactor, 0.44, rvPuddle);`
         )
         .replace(
+          '#include <lights_physical_fragment>',
+          `#include <lights_physical_fragment>
+          // Dry asphalt is all pits and hardly shines, even toward the sun
+          float rvShine = mix(0.3, 1.0, smoothstep(0.1, 0.6, uRoadWetness));
+          material.specularColor *= rvShine;
+          material.specularF90 *= rvShine;`
+        )
+        .replace(
           '#include <normal_fragment_maps>',
-          `#include <normal_fragment_maps>
+          `vec3 rvBump = texture2D(normalMap, rvStone).xyz * 2.0 - 1.0;
+          normal = normalize(tbn * vec3(rvBump.xy * normalScale, rvBump.z));
           normal = normalize(mix(nonPerturbedNormal, normal, vColor.g > 0.75 ? 1.0 : 0.25 + 0.75 * vColor.r));
           // Flatten asphalt grain inside standing puddles + add live concentric raindrop ripples during Rain!
           if (rvPuddle > 0.02) {
-            normal = normalize(mix(normal, vec3(0.0, 0.0, 1.0), rvPuddle * 0.72));
+            normal = normalize(mix(normal, nonPerturbedNormal, rvPuddle * 0.72));
             if (uRainRate > 0.1) {
               vec2 rCell = floor(vRevereRoadPos.xz * 2.2);
               vec2 rLocal = fract(vRevereRoadPos.xz * 2.2) - 0.5;
@@ -3148,7 +3169,8 @@ async function buildRoadsAndSidewalks(
           }`
         );
     };
-    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v5';
+    roadMat.customProgramCacheKey = () => 'revere-pbr-road-v8';
+    snowHold(roadMat, 'rvPlow');
     buildChunkedBufferMeshes(buf, roadMat, roadsMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 380,
       fixWinding: true,
@@ -3174,6 +3196,7 @@ async function buildRoadsAndSidewalks(
     vertexColors: true,
   });
   walkTopMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWear = wearSwitch;
     shader.uniforms.uRoadWetness = roadWetnessUniform;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRevereWalkPos;')
@@ -3182,9 +3205,11 @@ async function buildRoadsAndSidewalks(
       .replace('#include <common>', `#include <common>\nuniform float uRoadWetness;\nvarying vec3 vRevereWalkPos;\n${WALK_PARS}`)
       .replace(
         '#include <color_fragment>',
-        `${WALK_LOOK}
+        `${walkLook(!isPhoneMode())}
         float swWet = clamp(uRoadWetness * 0.65, 0.0, 0.65);
-        diffuseColor.rgb *= mix(1.0, 0.66, swWet);`
+        diffuseColor.rgb *= mix(1.0, 0.66, swWet);
+        // Banks along the curb, and a shoveled path with what is left on it
+        float swSnow = 0.5 + 0.5 * (1.0 - smoothstep(0.22, 0.42, vMapUv.x));`
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -3192,7 +3217,8 @@ async function buildRoadsAndSidewalks(
         roughnessFactor = mix(roughnessFactor, 0.24, clamp(uRoadWetness * 0.65, 0.0, 0.65));`
       );
   };
-  walkTopMat.customProgramCacheKey = () => 'revere-sidewalk-wet-v2';
+  walkTopMat.customProgramCacheKey = () => 'revere-sidewalk-wet-v4';
+  snowHold(walkTopMat, 'swSnow');
   buildChunkedBufferMeshes(walkTopBuf, walkTopMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
     chunkSize: 360,
     fixWinding: true,
@@ -3220,11 +3246,11 @@ async function buildRoadsAndSidewalks(
   }
 
   if (tactileBuf.indices.length > 0) {
-    const tactileMat = new THREE.MeshStandardMaterial({
+    const tactileMat = snowHold(new THREE.MeshStandardMaterial({
       color: 0xdca81b,
       roughness: 0.68,
       metalness: 0.14,
-    });
+    }), 0);
     await breathe();
     buildChunkedBufferMeshes(tactileBuf, tactileMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 360,
@@ -3239,17 +3265,17 @@ async function buildRoadsAndSidewalks(
     [busRedBuf, { color: 0x7d3229, transparent: true, opacity: 0.74, roughness: 0.92, polygonOffsetFactor: -2 }, 420],
     [busWordBuf, { map: busWords(), transparent: true, opacity: 0.9, roughness: 0.85, polygonOffsetFactor: -3 }, 160],
   ] as const) {
-    const painted = new THREE.MeshStandardMaterial({ ...mat, metalness: 0.02, polygonOffset: true, depthWrite: false });
+    const painted = snowHold(new THREE.MeshStandardMaterial({ ...mat, metalness: 0.02, polygonOffset: true, depthWrite: false }), 0);
     for (const m of buildChunkedBufferMeshes(buf, painted, sidewalksMesh, chunkMgr, finalizeGeometry, { chunkSize: 360, fixWinding: true, maxDist: far, receiveShadow: true })) m.renderOrder = buf === busRedBuf ? 1 : 2;
   }
   if (crosswalkBuf.indices.length > 0) {
-    const crosswalkMat = new THREE.MeshStandardMaterial({
+    const crosswalkMat = snowHold(wornPaint(new THREE.MeshStandardMaterial({
       color: 0xebe9e2,
       roughness: 0.82,
       metalness: 0.04,
       polygonOffset: true,
       polygonOffsetFactor: -2,
-    });
+    })), 0);
     await breathe();
     buildChunkedBufferMeshes(crosswalkBuf, crosswalkMat, sidewalksMesh, chunkMgr, finalizeGeometry, {
       chunkSize: 360,
@@ -3430,6 +3456,7 @@ function buildStreetProps(
         if (roadGrid.minCurbClearance(hx, hz) < 0.35) continue;
         if (collider.touches(hx, hz, 0.5)) continue;
         hydrantSpots.push([hx, hz]);
+        notePost(hx, hz, 0.2);
       }
     } else if (road.t === 2) {
       // Side streets: about one per block
@@ -3445,6 +3472,7 @@ function buildStreetProps(
           until += 6;
           if (roadGrid.minCurbClearance(hx, hz) < 0.3 || collider.touches(hx, hz, 0.5)) continue;
           sideStreetHydrants.push([hx, hz]);
+          notePost(hx, hz, 0.2);
           until += 110;
         }
         until -= len;
@@ -3563,6 +3591,7 @@ function buildStreetProps(
     if ((z < PROMENADE_ENDS.north || z > PROMENADE_ENDS.south) && !isOceanCoordinate(x, z)) bench(x, z, Math.PI / 2);
   }
   if (benchSpots.length > 0) {
+    for (const spot of benchSpots) noteBench(...spot);
     const parts: [number, number, number, number, number, number, number][] = [
       [1.9, 0.05, 0.12, 0, 0.45, -0.1, 0], [1.9, 0.05, 0.12, 0, 0.45, 0.06, 0], [1.9, 0.05, 0.12, 0, 0.45, 0.22, 0],
       [1.9, 0.12, 0.05, 0, 0.64, -0.22, 0], [1.9, 0.12, 0.05, 0, 0.82, -0.25, 0],
@@ -3582,6 +3611,9 @@ function buildStreetProps(
   }
 
   // Colorful beach umbrellas & towels strictly on the open sandy beach (clear of all roads & houses!)
+  const summer = new THREE.Group();
+  parent.add(summer);
+  inSeason(summer, ['summer']);
   const umbSpots: [number, number, number][] = [];
   for (let i = 0; i < 115; i++) {
     const z = -2550 + i * 44 + Math.sin(i * 3.7) * 12;
@@ -3620,7 +3652,7 @@ function buildStreetProps(
       new THREE.CylinderGeometry(0.035, 0.04, 2.35, 6),
       new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.4, roughness: 0.4 }),
       polePlacements,
-      parent,
+      summer,
       chunkMgr,
       { chunkSize: 400, maxDist: 340 }
     );
@@ -3628,7 +3660,7 @@ function buildStreetProps(
       new THREE.ConeGeometry(1.55, 0.62, 8),
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }),
       topPlacements,
-      parent,
+      summer,
       chunkMgr,
       { chunkSize: 400, maxDist: 420, useColors: true }
     );
@@ -3638,7 +3670,7 @@ function buildStreetProps(
       towelGeom,
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }),
       towelPlacements,
-      parent,
+      summer,
       chunkMgr,
       { chunkSize: 400, maxDist: 220, useColors: true }
     );
@@ -4165,7 +4197,8 @@ function buildResidentialYards(
   collider: SpatialColliderGrid,
   foliageTex: THREE.CanvasTexture,
   flowerBushTex: THREE.CanvasTexture,
-  chunkMgr: SpatialChunkManager
+  chunkMgr: SpatialChunkManager,
+  wind: { value: number }
 ): void {
   const driveSpots: [number, number, number, number, number][] = [];
   const fenceSpots: [number, number, number, number, number][] = [];
@@ -4393,17 +4426,25 @@ function buildResidentialYards(
   }
 
   const bushGeom = buildLeafyBushGeometry();
+  const bushMat = grows(new THREE.MeshStandardMaterial({
+    map: foliageTex,
+    alphaTest: 0.42,
+    side: THREE.DoubleSide,
+    color: 0xffffff,
+    roughness: 0.82,
+  }));
+  attachWindSway(bushMat, wind, 0.02, 0.9);
+  let bareTex: THREE.CanvasTexture | null = null;
+  const dressBushes = (): void => {
+    bushMat.map = season() === 'winter' ? (bareTex ??= bareShrub()) : foliageTex;
+  };
+  dressBushes();
+  onSeason(dressBushes);
   if (bushSpots.length > 0) {
     const bushPalette = [0x6ea858, 0x7cb864, 0x5c9648, 0x86c26b, 0x64a04f];
     buildChunkedInstancedMesh(
       bushGeom,
-      new THREE.MeshStandardMaterial({
-        map: foliageTex,
-        alphaTest: 0.42,
-        side: THREE.DoubleSide,
-        color: 0xffffff,
-        roughness: 0.82,
-      }),
+      bushMat,
       bushSpots.map(([x, z, sc], i) => ({
         x,
         y: getTerrainHeight(x, z) - 0.08,
@@ -4421,17 +4462,22 @@ function buildResidentialYards(
   }
 
   if (flowerSpots.length > 0) {
+    const flowers = new THREE.Group();
+    parent.add(flowers);
+    inSeason(flowers, ['spring', 'summer', 'fall']);
     // Classic New England summer garden palette: blue/lavender hydrangea, pink rose, warm daylily, crisp white
     const flowerPalette = [0xcbe4ff, 0xffd1e0, 0xffe4b8, 0xf2f7ef, 0xd9ccff, 0xc8f0c8];
+    const flowerMat = new THREE.MeshStandardMaterial({
+      map: flowerBushTex,
+      alphaTest: 0.4,
+      side: THREE.DoubleSide,
+      color: 0xffffff,
+      roughness: 0.80,
+    });
+    attachWindSway(flowerMat, wind, 0.02, 0.9);
     buildChunkedInstancedMesh(
       bushGeom,
-      new THREE.MeshStandardMaterial({
-        map: flowerBushTex,
-        alphaTest: 0.4,
-        side: THREE.DoubleSide,
-        color: 0xffffff,
-        roughness: 0.80,
-      }),
+      flowerMat,
       flowerSpots.map(([x, z, sc], i) => ({
         x,
         y: getTerrainHeight(x, z) - 0.08,
@@ -4442,7 +4488,7 @@ function buildResidentialYards(
         sz: sc * 1.12,
         colorHex: flowerPalette[i % flowerPalette.length],
       })),
-      parent,
+      flowers,
       chunkMgr,
       { chunkSize: 320, maxDist: 175, receiveShadow: true, useColors: true }
     );
@@ -4558,7 +4604,7 @@ async function buildStreetlights(
       })),
       parent,
       chunkMgr,
-      { chunkSize: 340, maxDist: 420 }
+      { chunkSize: 340, maxDist: 420, castShadow: true, shadowDist: 120 }
     );
     buildChunkedInstancedMesh(
       lensGeom,
@@ -4594,6 +4640,8 @@ async function buildStreetlights(
       chunkMgr,
       { chunkSize: 340, maxDist: 420 }
     );
+    // A plain pole throws the shadow of the ornate one
+    buildChunkedShadows(bPole, beachLampPositions.map(([x, z]) => ({ x, y: standAt(x, z, roadGrid) - 0.1, z })), parent, chunkMgr, { chunkSize: 180, maxDist: 120 });
 
     const beachLens = new THREE.SphereGeometry(0.22, 8, 6);
     beachLens.translate(0, 6.75, 0);
@@ -4631,6 +4679,7 @@ async function buildStreetlights(
   const over = ([x, z, ang]: [number, number, number]): Lamp => ({ x: x + Math.sin(ang) * 2.4, z: z + Math.cos(ang) * 2.4, y: standAt(x, z, roadGrid), top: 8.1, power: 1 });
   const beach = beachLampPositions.map(([x, z]): Lamp => ({ x, z, y: standAt(x, z, roadGrid), top: 6.7, power: 0.85 }));
   const slim = suffolkLamps().map(([x, z]): Lamp => ({ x, z, y: getTerrainHeight(x, z), top: 7.6, power: 0.9 }));
+  for (const [x, z] of [...arterialLampPositions, ...beachLampPositions]) notePost(x, z, 0.16);
   layLampLight([...arterialLampPositions.map(over), ...woodenPoleLights.map(over), ...beach, ...slim, ...others], parent);
 }
 
@@ -4711,6 +4760,7 @@ function buildHeroStreetClutter(
         [lx + 1.2, z + 1.2],
         [lx - 1.2, z + 1.2],
       ],
+      of: 'wood',
     });
   }
 
@@ -4762,6 +4812,7 @@ function buildHeroStreetClutter(
 
       if (placed.length % 3 === 0) {
         // MBTA Bus Shelter (dark steel frame + glass back/sides + sloped canopy + bench)
+        busShelters.push({ x: px, z: pz, heading: Math.PI - yaw });
         addBox(metalBuf, 0.1, 2.4, 0.1, -1.65, 1.44, -0.55, px, pz, yaw);
         addBox(metalBuf, 0.1, 2.4, 0.1, 1.65, 1.44, -0.55, px, pz, yaw);
         addBox(metalBuf, 0.1, 2.35, 0.1, -1.65, 1.42, 0.55, px, pz, yaw);
@@ -4787,6 +4838,7 @@ function buildHeroStreetClutter(
             [px + 0.85, pz + 0.85],
             [px - 0.85, pz + 0.85],
           ],
+          of: 'fence',
         });
       } else if (placed.length % 3 === 1) {
         // USPS Blue Collection Mailbox
@@ -4929,7 +4981,7 @@ async function buildAuditedFencesAndBarriers(
 
       // Register solid physical barrier collision (verified >= +1.25m clear of all road curbs)
       const overWater = kind !== 4 && isWater(mx, mz);
-      if (!overWater) collider.addBarrierSegment(ax, az, bx, bz);
+      if (!overWater) collider.addBarrierSegment(ax, az, bx, bz, undefined, undefined, kind === 4 ? 'brick' : kind === 5 ? 'rail' : 'fence');
 
       const tx = dx / len;
       const tz = dz / len;
@@ -5158,6 +5210,7 @@ function buildLandmarkBeacons(): THREE.Group {
     transparent: true,
     opacity: 0.14,
     side: THREE.DoubleSide,
+    forceSinglePass: true, // both sides look the same, so it does not matter which is drawn first
     depthWrite: false,
   });
 
@@ -5191,6 +5244,7 @@ function buildCheckpointGate(): THREE.Group {
       transparent: true,
       opacity: 0.22,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       depthWrite: false,
     })
   );
@@ -5342,6 +5396,8 @@ export async function buildRevereWorld(
     polygonOffsetFactor: 2,
     polygonOffsetUnits: 2,
   });
+  // Snow stays off the wet sand, and is mostly shoveled off paved yards
+  snowHold(grows(aerialGroundMat), '((1.0 - 0.6 * wUrban) * (1.0 - sandDamp))');
   aerialGroundMat.onBeforeCompile = (shader) => {
     shader.uniforms.uGrassTex = { value: grassMap };
     shader.uniforms.uGrassNor = { value: grassNor };
@@ -5571,7 +5627,7 @@ export async function buildRevereWorld(
   addSkirtRibbon(-halfW, halfW, halfD, 7200, 24, 12);
   const westSkirt = new THREE.Mesh(
     finalizeGeometry(skirtBuf, true),
-    new THREE.MeshStandardMaterial({ color: 0x3b5832, roughness: 1.0 })
+    grows(new THREE.MeshStandardMaterial({ color: 0x3b5832, roughness: 1.0 }))
   );
   group.add(westSkirt);
 
@@ -5648,7 +5704,8 @@ export async function buildRevereWorld(
       if (p[1] < minZ) minZ = p[1];
       if (p[1] > maxZ) maxZ = p[1];
     }
-    collider.add({ minX, maxX, minZ, maxZ, pts, addr: b.n || b.ad });
+    // Houses and garages are wood, big buildings and shops are not
+    collider.add({ minX, maxX, minZ, maxZ, pts, addr: b.n || b.ad, of: b.a === 2 || b.a === 3 || b.a === 4 || b.a === 6 || b.a === 7 ? 'wood' : 'brick' });
   }
 
   const interiorGlowUniform = { value: 0.55 };
@@ -5664,6 +5721,8 @@ export async function buildRevereWorld(
     const isGlassTower = s === 0 || s === 2;
     const isMetal = s === 9;
     const isTint = isPhotoTintStyle(s);
+    // Towers and hotels at the beach are new or well kept, and phones do without
+    const worn = s > 3 && !isPhoneMode();
     const mat = new THREE.MeshStandardMaterial({
       map,
       roughnessMap,
@@ -5688,6 +5747,7 @@ export async function buildRevereWorld(
          #endif`
       : '';
     mat.onBeforeCompile = (shader) => {
+      if (worn) wearInputs(shader);
       shader.uniforms.uInteriorGlow = interiorGlowUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -5730,6 +5790,7 @@ export async function buildRevereWorld(
           float rvPatina = rvWallNoise((vRevereBldgPos.xz + vRevereBldgPos.y * 0.4) * 0.22);
           float rvFineGrime = rvWallNoise((vRevereBldgPos.xz - vRevereBldgPos.y * 0.7) * 0.85);
           diffuseColor.rgb *= (0.91 + 0.13 * rvPatina + 0.04 * rvFineGrime);
+          ${worn ? wearLook('facade') : ''}
 
           // Elevation-independent foundation contact AO & upper eave shadow AO (works on sea-level & 50m hills!)
           #ifdef USE_MAP
@@ -5771,13 +5832,13 @@ export async function buildRevereWorld(
           totalEmissiveRadiance += rvRoomEmit * uInteriorGlow;`
         );
     };
-    mat.customProgramCacheKey = () => (isTint ? 'revere-bldg-tint-v3' : 'revere-bldg-plain-v3');
+    mat.customProgramCacheKey = () => `revere-bldg-${isTint ? 'tint' : 'plain'}-${worn ? 'worn' : 'clean'}`;
     buildingMaterials.push(mat);
     buildChunkedBufferMeshes(wallBatches[s], mat, buildingsGroup, chunkMgr, finalizeGeometry, {
       chunkSize: 540,
       fixWinding: true,
       maxDist: isGlassTower ? 1150 : 720,
-      shadowDist: 125,
+      shadowDist: 150,
       castShadow: true,
       receiveShadow: true,
     });
@@ -5999,7 +6060,7 @@ export async function buildRevereWorld(
   batchStaticGroupByMaterial(brandGroup, buildingsGroup, chunkMgr, {
     chunkSize: 280,
     maxDist: 380,
-    shadowDist: 75,
+    shadowDist: 130,
   });
 
   await nextPaint();
@@ -6059,13 +6120,13 @@ export async function buildRevereWorld(
   };
 
   await stage(72, 'Placing signs, parking lots & yards…');
-  const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider);
+  const trafficSignals = buildRevereTrafficAndSigns(group, roadGrid, collider, chunkMgr);
   await breathe();
   buildStreetProps(group, roadGrid, collider, chunkMgr);
   await breathe();
   const lots = await buildRevereLots(group, roadGrid, collider, chunkMgr, lampGlowMaterial, roadWetnessUniform);
   await nextPaint();
-  buildResidentialYards(group, roadGrid, collider, foliageTex, flowerBushTex, chunkMgr);
+  buildResidentialYards(group, roadGrid, collider, foliageTex, flowerBushTex, chunkMgr, windTimeUniform);
   await breathe();
   const parkedCars = buildParkedCars(
     group,
@@ -6094,6 +6155,7 @@ export async function buildRevereWorld(
   await breathe();
   // A few of the mapped crowns have their middle over a street
   const trees = [...mappedTrees().filter((t) => roadGrid.minCurbClearance(t.x, t.z) > -0.3 && !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4) && !onSchoolSite(t.x, t.z) && !onEliotCircle(t.x, t.z)), ...CIRCLE_TREES, ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
+  for (const { x, z, r } of trees) notePost(x, z, r > 1.5 ? 0.28 : 0.18);
   buildMappedTrees(group, chunkMgr, windTimeUniform, trees);
   await breathe();
   const farFiles = await farLoading;
@@ -6111,17 +6173,14 @@ export async function buildRevereWorld(
       lots.isInsideLot(x, z) || isPavedYard(x, z) || onStrandTrail(x, z, 0.3) || onSchoolSite(x, z) || onEliotCircle(x, z, 0.3) || collider.touches(x, z, 9),
     isGrassAt: isGrassTurf,
     isMarshAt,
+    walkHeight: getWalkSurfaceY,
+    trees,
   });
   await stage(86, 'Adding the finishing touches…');
   buildHeroStreetClutter(group, roadGrid, collider, chunkMgr);
   await breathe();
-  const streetDetails = buildRevereStreetDetails(
-    group,
-    roadGrid,
-    collider,
-    chunkMgr,
-    lots.isInsideLot
-  );
+  const streetDetails = buildRevereStreetDetails(group, chunkMgr);
+  buildStreetWear(group, roadGrid, collider, chunkMgr, trafficSignals.lines, lots.isInsideLot);
   await breathe();
   await buildAuditedFencesAndBarriers(group, collider, chunkMgr, (x, z) =>
     blueLine.isInsideStationOrTrackEnvelope(x, z)
@@ -6151,30 +6210,31 @@ export async function buildRevereWorld(
   await stage(94, 'Ready to drive Revere!');
 
   let activeTimeOfDay: TimeOfDay = 'golden';
-  let activeWeatherMode: WeatherMode = 'clear';
+  let activeWeather = PICKED.clear;
 
   const syncRoadWetness = () => {
-    if (activeWeatherMode === 'rain') {
+    if (activeWeather.kind === 'rain') {
       roadWetnessUniform.value = 0.98;
       rainIntensityUniform.value = 1.0;
-    } else if (activeWeatherMode === 'mist') {
+    } else if (activeWeather.kind === 'mist') {
       roadWetnessUniform.value = Math.max(0.56, activeTimeOfDay === 'night' ? 0.85 : 0.58);
       rainIntensityUniform.value = 0.0;
     } else {
       roadWetnessUniform.value =
         activeTimeOfDay === 'night' ? 0.72 : activeTimeOfDay === 'golden' ? 0.32 : 0.08;
+      // Plowed streets stay dark and wet
+      if (activeWeather.kind === 'snow' || activeWeather.lying > 0.1) roadWetnessUniform.value = Math.max(0.5, roadWetnessUniform.value);
       rainIntensityUniform.value = 0.0;
     }
   };
 
-  const setWeather = (mode: WeatherMode) => {
-    activeWeatherMode = mode;
+  const setWeather = (now: WeatherNow) => {
+    activeWeather = now;
     syncRoadWetness();
   };
 
   const setTimeAtmosphere = (time: TimeOfDay, sun?: [number, number, number]) => {
     activeTimeOfDay = time;
-    leafGlow.value = time === 'night' ? 0.04 : time === 'golden' ? 0.7 : 1;
     farTowns?.setTimeOfDay(time);
     streetDetails.setTimeOfDay(time);
     heroLandmarks.setTimeOfDay(time);
@@ -6250,6 +6310,7 @@ export async function buildRevereWorld(
   };
 
   setTimeAtmosphere('golden');
+  letSnowLie(group);
 
   return {
     group,
@@ -6257,7 +6318,16 @@ export async function buildRevereWorld(
     roadsMesh,
     sidewalksMesh,
     getWalkSurfaceY,
+    isGrassAt: isGrassTurf,
     constrainWalkPosition: heroLandmarks.constrainWalkPosition,
+    footing: {
+      height: getWalkSurfaceY,
+      touches: (x, z, r) => collider.touches(x, z, r, 'walking'),
+      toStreet: (x, z, but) => roadGrid.minOtherRoadClearance(x, z, but),
+      streetAt: (x, z) => roadGrid.nearestRoad(x, z)?.road ?? -1,
+      stopLines: trafficSignals.lines,
+      stations: blueLine.stations,
+    },
     basketballCourts: parksAndCourts.courts,
     tennisCourts: parksAndCourts.tennisCourts,
     blueLine,

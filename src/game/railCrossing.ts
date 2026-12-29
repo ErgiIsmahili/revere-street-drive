@@ -12,6 +12,7 @@ import { getTerrainHeight } from '../data/elevation';
 import { REVERE_CITY } from '../data/revereCity';
 import { Faces, lettering, plain, tube } from './beachmontStation';
 import { BLUE_LINE_RAILWAY_INDICES } from './blueLine';
+import { snowHold } from './groundCover';
 import type { SpatialChunkManager } from './spatialChunks';
 import type { SpatialColliderGrid } from './spatialGrid';
 
@@ -261,7 +262,7 @@ export function buildOakIslandCrossing(parent: THREE.Group, collider: SpatialCol
     white: plain(0xf0f0ec, 0.55),
     yellow: plain(0xe9b21c, 0.6),
     cabinet: plain(0xb9bfc3, 0.38, 0.5),
-    paint: new THREE.MeshStandardMaterial({ color: 0xe4e3dc, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    paint: snowHold(new THREE.MeshStandardMaterial({ color: 0xe4e3dc, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 0),
     back: plain(0x9ca2a6, 0.5, 0.4),
   };
   const f = new Faces();
@@ -296,7 +297,7 @@ export function buildOakIslandCrossing(parent: THREE.Group, collider: SpatialCol
       g.setIndex(idx);
       g.computeVertexNormals();
     }
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: surfacePicture(), roughness: 0.88 }));
+    const m = new THREE.Mesh(g, snowHold(new THREE.MeshStandardMaterial({ map: surfacePicture(), roughness: 0.88 }), 0)); // plowed like the street
     m.receiveShadow = true;
     root.add(m);
   }
@@ -371,7 +372,7 @@ export function buildOakIslandCrossing(parent: THREE.Group, collider: SpatialCol
   const noHorn = sign(lettering([['NO', 74, '#141414'], ['TRAIN', 74, '#141414'], ['HORN', 74, '#141414']], '#f6c515', 300, 270, '#141414'));
   const stopHere = sign(stopHerePicture());
   const report = sign(lettering([['REPORT EMERGENCY', 34, '#ffffff'], ['CROSSING 053862F', 36, '#ffffff']], '#1a4c9c', 360, 150, '#ffffff'));
-  const pavement = new THREE.MeshStandardMaterial({ map: pavementPicture(), alphaTest: 0.4, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const pavement = snowHold(new THREE.MeshStandardMaterial({ map: pavementPicture(), alphaTest: 0.4, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 0);
 
   // ---- one side of the tracks after the other: what drivers coming from there meet. They keep right.
   for (const end of [-1, 1]) {

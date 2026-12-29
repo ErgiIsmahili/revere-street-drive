@@ -16,8 +16,9 @@ const { WebSocketServer } = createRequire(import.meta.url)('ws');
 const headersOf = ({ headers }) => Object.entries(headers).filter(([, value]) => typeof value === 'string');
 
 /** Starts the server and returns its port and a way to stop it. */
-export async function startRooms(port = 0) {
+export async function startRooms(port = 0, outside = () => Promise.reject(new TypeError('fetch failed'))) {
   const cloud = new Cloudflare(buildWorker().code);
+  cloud.outside = outside;
   const ask = (request, body) => cloud.fetch(`http://${request.headers.host}${request.url}`, headersOf(request), body);
   const http = createServer(async (request, response) => {
     let sent = request.method === 'POST' ? '' : undefined;
@@ -49,7 +50,8 @@ export async function startRooms(port = 0) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const { port, cloud } = await startRooms(Number(process.argv[process.argv.indexOf('--port') + 1]) || 0);
+  // Only started by hand does it ask for the real weather
+  const { port, cloud } = await startRooms(Number(process.argv[process.argv.indexOf('--port') + 1]) || 0, fetch);
   console.log(`rooms on ws://127.0.0.1:${port}`);
   setInterval(() => cloud.errors.splice(0).forEach((error) => console.error(error)), 1000);
 }

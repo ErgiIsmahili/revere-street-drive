@@ -23,7 +23,8 @@ import { measureSeats, seatsOf } from './measureCar';
  * nodes in the middle of each cushion: `seat_0` for the driver, `seat_1` next to them, then the rows behind from
  * left to right. Without either it is worked out from the windows. The rim of the steering wheel is in a node
  * `steering_wheel`, and everything inside the car is made of materials that end in `_int`. A car without any of
- * those is given seats, a dashboard and doors by carInterior.ts.
+ * those is given seats, a dashboard and doors by carInterior.ts. Brake calipers that show behind the spokes are in
+ * nodes `caliper_fl/fr/rl/rr`, in the same places as the wheels: they steer with them, but do not roll.
  *
  * Two-wheelers have `wheel_f` and `wheel_r`, with the front one inside a `steer` node together with the fork
  * and the bars. The `steer` node sits on the steering axis, which is its own Y. Bicycles add `crank`, with
@@ -57,6 +58,8 @@ const FILES: Partial<Record<CarModelId, GarageFile>> = {
   ferrari458: { key: 'ferrari', url: './models/ferrari.glb', bytes: 1_680_000, picture: './models/ferrari_ao.png' },
   motorcycle: { key: 'garage_motorcycle', url: './models/garage/motorcycle.glb', bytes: 1_010_000, standard: true },
   bicycle: { key: 'garage_bicycle', url: './models/garage/bicycle.glb', bytes: 411_000, standard: true },
+  shelbygt500: { key: 'garage_shelby', url: './models/garage/shelby.glb', bytes: 1_030_000, standard: true },
+  jaguarftype: { key: 'garage_jaguar', url: './models/garage/jaguar.glb', bytes: 750_000, standard: true },
 };
 
 const CAMRY_PANES: readonly Point[] = [[0, 1.15, -0.73], [0, 1.21, 1.65], [0.72, 1.12, -0.28], [0.71, 1.15, 0.64], [0.7, 1.13, 1.09]];
@@ -178,6 +181,8 @@ export interface GarageCarBody extends Drivetrain {
   wheels: THREE.Object3D[];
   tail: THREE.MeshStandardMaterial;
   head: THREE.MeshStandardMaterial;
+  /** What covers the lamps. */
+  lens: THREE.MeshPhysicalMaterial;
   /** The light bar of the police cruiser. See flashSiren(). */
   siren: Siren | null;
 }
@@ -256,6 +261,11 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
       wheel.parent.add(pivot);
       wheel.position.set(0, 0, 0);
       pivot.add(wheel);
+      const caliper = root.getObjectByName(name.replace('wheel', 'caliper'));
+      if (caliper) {
+        caliper.position.set(0, 0, 0);
+        pivot.add(caliper);
+      }
       frontPivots.push(pivot);
     }
     wheels.push(wheel);
@@ -282,6 +292,7 @@ export function buildGarageCar(asset: LoadedGLB, paint: THREE.MeshPhysicalMateri
     stand: root.getObjectByName('stand') ?? null,
     tail,
     head,
+    lens,
     siren,
   };
 }

@@ -21,7 +21,7 @@ from typing import Any
 from PIL import Image
 from playwright.sync_api import Page, sync_playwright
 
-from play_common import DEVICES, ROOT, SHOTS, frames, launch, serve, wait_ready, watch_errors
+from play_common import DEVICES, ROOT, SHOTS, frames, launch, serve, still_weather, wait_ready, watch_errors
 
 failures: list[str] = []
 
@@ -260,6 +260,9 @@ def play(browser: Any, base: str, name: str) -> None:
     print(f"\n{name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
+    still_weather(ctx)
+    # The hands-off parts need a car that keeps to the street by itself
+    ctx.add_init_script("try { localStorage.setItem('revere_handling', 'easy') } catch {}")
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     errors = watch_errors(page)
