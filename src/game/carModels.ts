@@ -15,7 +15,8 @@ export type CarModelId =
   | 'motorcycle'
   | 'bicycle'
   | 'shelbygt500'
-  | 'jaguarftype';
+  | 'jaguarftype'
+  | 'yangwangu9';
 
 export interface BodyDef {
   id: CarModelId;
@@ -237,6 +238,20 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
     headY: 0.71,
     tailY: 0.78,
     exhaustY: 0.51,
+    tailGlow: 0.6,
+    sportCalipers: true,
+    centerExhaust: false,
+  },
+  yangwangu9: {
+    id: 'yangwangu9',
+    length: 4.966,
+    width: 2.029,
+    wheelR: 0.364,
+    wheelFracs: [0.229, 0.813],
+    headY: 0.62,
+    tailY: 0.86,
+    exhaustY: 0.3,
+    pipes: [], // electric
     tailGlow: 0.6,
     sportCalipers: true,
     centerExhaust: false,
