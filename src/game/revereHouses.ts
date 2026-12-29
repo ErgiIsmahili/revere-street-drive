@@ -1569,9 +1569,9 @@ export class HouseBuilder {
   }
 
   /** An awning over a door that is round like a barrel, from x0 to x1, its lower edge at height y. */
-  private barrel([, main, stripe]: NonNullable<HouseSpec['awnings']>, x0: number, x1: number, y: number, z: number, out: number): void {
+  private barrel([, main, stripe]: NonNullable<HouseSpec['awnings']>, x0: number, x1: number, y: number, z: number, out: number, lid = 99): void {
     if (this.detail.off) return;
-    const [mid, w, h, n] = [(x0 + x1) / 2, (x1 - x0) / 2, Math.min(0.75, (x1 - x0) * 0.36), 8];
+    const [mid, w, h, n] = [(x0 + x1) / 2, (x1 - x0) / 2, Math.min(0.75, (x1 - x0) * 0.36, Math.max(0.3, lid - y)), 8];
     const at = (i: number, o: number): V3 => [mid - w * Math.cos((i * Math.PI) / n), y + h * Math.sin((i * Math.PI) / n), z + o];
     for (let i = 0; i < n; i++) this.panel('solid', at(i, out), at(i + 1, out), at(i + 1, 0), at(i, 0), rgb(i % 2 && stripe ? stripe : main));
     for (let i = 0; i < n; i += 2) this.panel('solid', [mid, y, z + out], at(i + 2, out), at(i + 1, out), at(i, out), rgb(main, 0.92));
@@ -3036,7 +3036,7 @@ export class HouseBuilder {
     /** An awning over a front door, or over two that share the landing. */
     const shadeDoor = (x: number, y: number, z: number): void => {
       const w = (twin ? 1.1 : 0.78) + shared / 2;
-      if (shade && spec.roundAwning) this.barrel(shade, x - w, x + w, y + 2.32 + (arched ? 0.5 : 0), z, 1);
+      if (shade && spec.roundAwning) this.barrel(shade, x - w, x + w, y + 2.32 + (arched ? 0.5 : 0), z, 1, eave - 0.08);
       else if (shade) this.awning(shade, [x - w, z], [x + w, z], y + 2.5 + (arched ? 0.5 : 0), 0.32, 0.95, 0.2);
       if (hood && entry !== 'sunporch' && entry !== 'vestibule') this.hood(hood, hood[1] ? hood[1] / 2 : w + 0.14, x, y + 2.3 + (arched ? 0.55 : 0), z, trim, roof, field);
     };
@@ -3156,7 +3156,7 @@ export class HouseBuilder {
       const x = Math.max(-W + w / 2 + 0.15, Math.min(W - w / 2 - 0.15, Number(token.slice(2)) * W));
       const z = wallAt(x, 0);
       // As high as there is room between the ground and the living floor
-      const h = Math.min(token[0] === 's' ? 0.45 : kind[2], raise - 0.14 - Math.max(0, this.yardAt(x, z + 0.2)) - 0.08);
+      const h = Math.min(token[0] === 's' ? 0.45 : 0.65, raise - 0.14 - Math.max(0, this.yardAt(x, z + 0.2)) - 0.08);
       if (h > 0.18) this.hung('f', x, raise - 0.14 - h, w, h, kind[0], trim, 0.04, z);
     }
 
