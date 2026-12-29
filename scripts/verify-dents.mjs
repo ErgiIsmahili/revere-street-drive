@@ -13,7 +13,7 @@ const G = await loadGame(`
   export * from './src/game/dents';
   export { CAR_BODIES } from './src/game/carModels';`);
 
-const FILES = { porsche911: 'porsche', amggt: 'amg', mclarenp1: 'mclaren', aventador: 'lambo', camry: 'camry', supra: 'supra', chevyvan: 'van', bmwx5: 'x5' };
+const FILES = { porsche911: 'porsche', amggt: 'amg', mclarenp1: 'mclaren', aventador: 'lambo', camry: 'camry', supra: 'supra', chevyvan: 'van', bmwx5: 'x5', shelbygt500: 'shelby', jaguarftype: 'jaguar' };
 /** The furthest that anything may move, at the ends and at the doors, and next to somebody's hip (m). */
 const END = 0.191;
 const DOOR = 0.076;

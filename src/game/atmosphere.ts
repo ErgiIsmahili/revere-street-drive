@@ -1,5 +1,7 @@
+import type { Weather } from '../net/weather';
 import type { TimeOfDay } from './cityBuilder';
 import { sunAt } from './sunOverRevere';
+import { isGray } from './weatherLook';
 
 /** The light and the sky. Colors are 0xRRGGBB; +x is east and +z is south. */
 export interface AtmospherePreset {
@@ -202,6 +204,20 @@ export interface Sky {
   from: TimeOfDay;
   to: TimeOfDay;
   mix: number;
+}
+
+/** 0 from sunset to sunrise, 1 once the sun is well up. */
+export const daylightOf = ({ time, from, to, mix }: Sky): number => (time === from && mix === 0 ? Number(time === 'day') : to === 'day' ? mix : 0);
+
+/** The same under rain clouds, which hide the colors of a sunset but not all of its light. */
+export const rainLightOf = (sky: Sky): number => Math.max(daylightOf(sky), 0.75 * (1 - sky.look.lamps));
+
+/** The light and the colors of the sky in a kind of weather. At night the clouds only hide the stars. */
+export function skyIn(sky: Sky, weather: Weather): Look {
+  const { look, time } = sky;
+  if (time === 'night') return look;
+  if (isGray(weather)) return { ...mixLooks(look, day, rainLightOf(sky)), ...rainSky(rainLightOf(sky)) };
+  return weather === 'mist' ? { ...look, ...mistSky(look, daylightOf(sky)) } : look;
 }
 
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));

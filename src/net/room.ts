@@ -3,9 +3,10 @@ import { FrameClock, RoomClock } from './clock';
 import { Friend } from './friend';
 import { Letters } from './letters';
 import { Line, here } from './line';
+import { Hidden } from './hidden';
 import { MotionMeter, still, type Placed } from './motion';
 import { PosePace } from './pace';
-import { CODE_LENGTH, CODE_LETTERS, PROTOCOL, type PartMessage, type PlayerCard, type PlayerId, type Pose } from './protocol';
+import { CODE_LENGTH, CODE_LETTERS, PROTOCOL, isCity, type PartMessage, type PlayerCard, type PlayerId, type Pose } from './protocol';
 import { roomServer } from './server';
 import { CLOSED, MOST_BYTES, PASSENGER_QUIET, packPose, unpackPose, type FromRoom, type Refusal, type Said, type Shown, type ToRoom } from './wire';
 
@@ -72,6 +73,12 @@ export interface RoomClient extends Feature {
   create(): Promise<string>;
   join(code: string): Promise<JoinResult>;
   leave(): void;
+  /** Somebody the player does not want to see any more, in any room. Also after the page is loaded again. */
+  hide(player: PlayerId): void;
+  /** How many the player has hidden. */
+  readonly hidden: number;
+  /** Shows everybody again. */
+  hideNobody(): void;
   /** A link that brings a friend straight into this room. */
   invite(): string;
 }
@@ -124,6 +131,7 @@ class Room implements RoomClient {
   private lostAt = 0;
   private tries = 0;
   private retry = 0;
+  private readonly unseen = new Hidden();
   /** Settles the join() or create() that is under way. */
   private answer: ((result: Answer) => void) | null = null;
 
@@ -227,6 +235,7 @@ class Room implements RoomClient {
     let result: Answer = 'taken';
     for (let i = 0; i < 5 && result === 'taken'; i++) {
       const code = Array.from(crypto.getRandomValues(new Uint8Array(CODE_LENGTH)), (b) => CODE_LETTERS[b % CODE_LETTERS.length]).join('');
+      if (isCity(code)) continue;
       result = await this.enter(code, true);
       if (result === 'in') return code;
     }
@@ -242,6 +251,21 @@ class Room implements RoomClient {
   public leave(): void {
     this.post({ t: 'bye' });
     this.stop('left');
+  }
+
+  public get hidden(): number {
+    return this.unseen.size;
+  }
+
+  public hide(player: PlayerId): void {
+    this.unseen.add(player);
+    this.drop(player);
+  }
+
+  public hideNobody(): void {
+    this.unseen.clear();
+    // Whoever is here is told about again on coming back in
+    this.lose();
   }
 
   public invite(): string {
@@ -370,6 +394,7 @@ class Room implements RoomClient {
       }
       case 'm':
         if (!this.letters.take(msg.n)) return;
+        if (msg.id !== undefined && this.unseen.has(msg.id)) return;
         for (const hear of [...(this.partEars.get(msg.m.part) ?? [])]) this.safely(() => hear(msg.m, msg.id ?? null));
         return;
       case 'k':
@@ -410,6 +435,7 @@ class Room implements RoomClient {
 
   private meet(card: PlayerCard, slot: number, already: boolean, away = false, lost = false): void {
     this.drop(card.id);
+    if (this.unseen.has(card.id)) return;
     const friend = new Friend(card, slot, away, this.clock.at(here()));
     friend.lost = lost;
     this.others.set(card.id, friend);

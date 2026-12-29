@@ -10,7 +10,7 @@
   "assets": {
     "directory": "dist",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/room/*", "/player", "/server", "/weather"]
+    "run_worker_first": ["/room/*", "/city", "/player", "/server", "/weather"]
   },
   "durable_objects": {
     "bindings": [

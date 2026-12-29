@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { LARGEST_SAVE, isPin, nameKey, type AccountAnswer, type AccountAsk, type AccountProblem } from '../src/net/accounts';
+import { LARGEST_SAVE, isEasyPin, isPin, nameKey, type AccountAnswer, type AccountAsk, type AccountProblem } from '../src/net/accounts';
 import { cleanName } from '../src/net/protocol';
 
 /**
@@ -46,6 +46,20 @@ const hex = (bytes: ArrayBuffer | Uint8Array): string => Array.from(new Uint8Arr
 const random = (bytes: number): string => hex(crypto.getRandomValues(new Uint8Array(bytes)));
 const text = (from: string): BufferSource => new TextEncoder().encode(from) as BufferSource;
 
+/** Constant-time string comparison for fixed-length hex digests so hash checks do not leak timing. */
+function sameHex(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function hasDevice(devices: string[], candidate: string): boolean {
+  let found = 0;
+  for (let i = 0; i < devices.length; i++) found |= sameHex(devices[i], candidate) ? 1 : 0;
+  return found === 1;
+}
+
 /** A PIN that cannot be read back by looking at it. Four digits stay easy to try out for whoever has the whole record. */
 async function scramble(pin: string, salt: string): Promise<string> {
   const key = await crypto.subtle.importKey('raw', text(pin), 'PBKDF2', false, ['deriveBits']);
@@ -75,23 +89,23 @@ export class Player extends DurableObject {
     if (ask.do === 'enter') return this.enter(me, ask.pin);
 
     const device = isId(ask.token) ? await digest(ask.token) : '';
-    if (!me.devices.includes(device)) return no('out');
+    if (!hasDevice(me.devices, device)) return no('out');
     switch (ask.do) {
       case 'open':
         if (!isId(ask.page)) return no('odd');
         await this.keep({ ...me, page: ask.page });
-        return { ok: true, name: me.name, save: me.save, stamp: newest(me), yours: me.from === device, had: Array.isArray(ask.last) && me.stamps.some((stamp) => ask.last.includes(stamp)) };
+        return { ok: true, name: me.name, save: me.save, stamp: newest(me), yours: sameHex(me.from, device), had: Array.isArray(ask.last) && me.stamps.some((stamp) => ask.last.includes(stamp)) };
       case 'save':
         if (me.page !== ask.page) return no('elsewhere');
         if (!isSave(ask.save) || !isId(ask.stamp)) return no('odd');
         await this.keep({ ...me, save: ask.save, from: device, stamps: [...me.stamps, ask.stamp].slice(-MOST_STAMPS) });
         return { ok: true, name: me.name, stamp: ask.stamp };
       case 'pin':
-        if (!isPin(ask.pin)) return no('odd');
+        if (!isPin(ask.pin) || isEasyPin(ask.pin)) return no('odd');
         await this.keep({ ...me, ...(await newPin(ask.pin)), devices: [device], wrong: 0, until: 0 });
         return { ok: true, name: me.name };
       case 'leave':
-        await this.keep({ ...me, devices: me.devices.filter((d) => d !== device) });
+        await this.keep({ ...me, devices: me.devices.filter((d) => !sameHex(d, device)) });
         return { ok: true, name: me.name };
       case 'erase':
         await this.forget();
@@ -103,7 +117,7 @@ export class Player extends DurableObject {
 
   private async make(ask: AccountAsk & { do: 'make' }): Promise<AccountAnswer> {
     if (this.known) return no('taken');
-    if (!isPin(ask.pin) || !isId(ask.page) || !isId(ask.stamp) || !isSave(ask.save)) return no('odd');
+    if (!isPin(ask.pin) || isEasyPin(ask.pin) || !isId(ask.page) || !isId(ask.stamp) || !isSave(ask.save)) return no('odd');
     const token = random(20);
     const name = cleanName(ask.name);
     const from = await digest(token);
@@ -114,7 +128,7 @@ export class Player extends DurableObject {
   private async enter(me: PlayerRecord, pin: unknown): Promise<AccountAnswer> {
     if (now() < me.until) return no('wait', Math.ceil(me.until - now()));
     if (!isPin(pin)) return no('odd');
-    if ((await scramble(pin, me.salt)) !== me.pin) {
+    if (!sameHex(await scramble(pin, me.salt), me.pin)) {
       const wrong = me.wrong + 1;
       const wait = wrong < FREE_TRIES ? 0 : WAITS[Math.min(wrong - FREE_TRIES, WAITS.length - 1)];
       await this.keep({ ...me, wrong, until: wait ? now() + wait : 0 });
@@ -128,12 +142,12 @@ export class Player extends DurableObject {
   /** Whoever has this token takes another name: the whole record, to be put under that one. Null when they may not. */
   public async handOver(token: unknown): Promise<PlayerRecord | null> {
     const me = this.known;
-    return me && isId(token) && me.devices.includes(await digest(token)) ? me : null;
+    return me && isId(token) && hasDevice(me.devices, await digest(token)) ? me : null;
   }
 
   /** Moves in under this name, unless somebody else has it. The same player may write it another way. */
   public async moveIn(record: PlayerRecord, name: string): Promise<boolean> {
-    if (this.known && this.known.salt !== record.salt) return false;
+    if (this.known && !sameHex(this.known.salt, record.salt)) return false;
     await this.keep({ ...record, name });
     return true;
   }
@@ -156,7 +170,18 @@ async function newPin(pin: string): Promise<Pick<PlayerRecord, 'salt' | 'pin'>> 
   return { salt, pin: await scramble(pin, salt) };
 }
 
-const isSave = (save: unknown): save is object => typeof save === 'object' && save !== null && !Array.isArray(save) && JSON.stringify(save).length <= LARGEST_SAVE;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+function hasForbiddenKey(value: unknown, depth = 0): boolean {
+  if (depth > 10 || typeof value !== 'object' || value === null) return depth > 10;
+  if (Array.isArray(value)) return value.some((item) => hasForbiddenKey(item, depth + 1));
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key) || hasForbiddenKey((value as Record<string, unknown>)[key], depth + 1)) return true;
+  }
+  return false;
+}
+
+const isSave = (save: unknown): save is object =>
+  typeof save === 'object' && save !== null && !Array.isArray(save) && !hasForbiddenKey(save) && JSON.stringify(save).length <= LARGEST_SAVE;
 
 export interface Players {
   PLAYERS: DurableObjectNamespace<Player>;

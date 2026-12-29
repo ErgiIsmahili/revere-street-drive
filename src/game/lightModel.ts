@@ -9,7 +9,7 @@ import { nextPaint } from './startup';
  */
 
 /** Parts that move by themselves, by their names in the model (see garageCars.ts). */
-const MOVING = /^(wheel_(fl|fr|rl|rr|f|r)|steer|steering_wheel|crank|pedal_[lr]|cog)$/;
+const MOVING = /^(wheel_(fl|fr|rl|rr|f|r)|caliper_f[lr]|steer|steering_wheel|crank|pedal_[lr]|cog)$/;
 /** Empty nodes that say where people touch the vehicle. */
 const TOUCHED = /^(seat|grip|foot)_/;
 /** A sticker with more triangles than this is something else (it is left out). */
