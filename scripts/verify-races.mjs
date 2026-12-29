@@ -282,7 +282,6 @@ function driveTheLine(line, id, place) {
   const { car } = ride;
   const plan = { yaw: 0, speed: 0, brake: 11, accel: 9 };
   car.setPilot(plan);
-  const spec = car.vehicle;
   let off = 0;
   for (;;) {
     const best = ride.follow();
@@ -292,7 +291,7 @@ function driveTheLine(line, id, place) {
     const [tx, tz] = line.at(m + 4 + v * 0.32);
     const err = wrapAngle(headingOf(tx - car.x, tz - car.z) - car.heading);
     plan.yaw = (2 * v * Math.sin(err)) / Math.max(3, Math.hypot(tx - car.x, tz - car.z));
-    plan.speed = Math.min(48, G.settledTopSpeed(spec.accel, spec.maxSpeed), ride.safeSpeed(8.5, 8));
+    plan.speed = Math.min(48, car.drive.top, ride.safeSpeed(8.5, 8));
     const end = ride.step(NONE);
     if (end) return Object.assign(ride, { end, off });
     if (best > 8) return Object.assign(ride, { end: `left the line at ${spot([car.x, car.z])}`, off });
@@ -335,7 +334,7 @@ for (course of RACE_COURSES.filter((c) => !only || c.id === only)) {
   for (const [who, r] of Object.entries(rides)) {
     check(r.end === 'finished', `${who}: ${r.end} after ${Math.round(r.time)} s, ${r.lap} laps and ${r.next} gates`);
     check(r.touched.length === 0, `${who}: hit ${r.touched.slice(0, 4).join(', ')}`);
-    check(r.time > 60 && r.time < 380, `${who}: takes ${Math.round(r.time)} s`);
+    check(r.time > 50 && r.time < 380, `${who}: takes ${Math.round(r.time)} s`);
   }
   // Every medal can be won, and none comes by itself
   const medals = G.MEDAL_TIMES[course.id];

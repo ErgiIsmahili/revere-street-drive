@@ -18,7 +18,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'revere-gps-'));
 const out = join(tmp, 'gps.mjs');
 buildSync({
   stdin: {
-    contents: `export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/gpsSearch'; export * from './src/game/lotPaths'; export * from './src/game/parkSpots'; export * from './src/data/courts'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity';`,
+    contents: `export * from './src/game/easyDriving'; export { driveOf } from './src/game/drive'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export * from './src/game/gpsSearch'; export * from './src/game/lotPaths'; export * from './src/game/parkSpots'; export * from './src/data/courts'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -37,7 +37,7 @@ const network = new G.StreetNetwork(roads, meta.worldW / 2 - 16, meta.worldD / 2
 const guide = new G.RoadGuide(G.joinStreets(roads));
 const DT = 1 / 60;
 const MPH = 2.23694;
-const CAR = { accel: 21, maxSpeed: 60.4, grip: 8.8, isBicycle: false };
+const CAR = { drive: G.driveOf('camry'), isBicycle: false };
 const CRUISE = 40; // mph: lifts off the gas above this
 const only = process.argv.find((a) => a.startsWith('--trip='))?.slice(7);
 

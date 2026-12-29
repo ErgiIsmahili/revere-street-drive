@@ -59,6 +59,7 @@ import {
 } from './game/quality';
 import { assetManager } from './game/assetManager';
 import { paintName } from './game/npcVehicleFleet';
+import { BoostMeter } from './game/boostMeter';
 import { engineOf } from './game/engines';
 import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
 import { Gearbox } from './game/gearbox';
@@ -416,7 +417,7 @@ async function bootstrap(): Promise<void> {
   const districtEl = document.getElementById('district-name')!;
   const speedEl = document.getElementById('speed-value')!;
   const gearEl = document.getElementById('gear-value')!;
-  const boostBar = document.getElementById('boost-bar')!;
+  const boostMeter = new BoostMeter((words) => showToast(words, 4));
   const camBadge = document.getElementById('camera-badge')!;
   const driftPill = document.getElementById('drift-pill')!;
   const compassEl = document.getElementById('compass-badge')!;
@@ -1955,14 +1956,14 @@ async function bootstrap(): Promise<void> {
       const trainMph = Math.round(rideState.speedMps * 2.237);
       setText(speedEl, String(trainMph));
       setText(gearEl, 'BL');
-      boostBar.style.width = `${Math.min(100, Math.round((trainMph / 45) * 100))}%`;
+      boostMeter.fill(Math.min(1, trainMph / 45));
       driftPill.classList.add('hidden');
       setText(camBadge, rideState.camView === 'cab' ? 'CAB' : rideState.camView === 'window' ? 'WINDOW' : 'RAIL');
     } else if (aboard) {
       const mph = Math.round(Math.abs(aboard.speed) * 2.237);
       setText(speedEl, String(mph));
       setText(gearEl, aboard.speed < -0.6 ? 'R' : mph < 2 ? 'N' : 'D');
-      boostBar.style.width = '0%';
+      boostMeter.fill(0);
       driftPill.classList.toggle('hidden', !aboard.drifting);
       setText(camBadge, CAMERA_META[cameraRig.mode].badge);
       const engine = engineOf(aboard.car);
@@ -1972,16 +1973,16 @@ async function bootstrap(): Promise<void> {
       const walkMph = Math.round(Math.abs(player.speed) * 2.237);
       setText(speedEl, String(walkMph));
       setText(gearEl, player.activeCourt ? '🏀' : '🚶');
-      boostBar.style.width = player.activeCourt ? '100%' : '0%';
+      boostMeter.fill(player.activeCourt ? 1 : 0);
       driftPill.classList.add('hidden');
       setText(camBadge, player.activeCourt ? 'COURT' : 'WALK');
     } else {
       const mph = car.getSpeedMph();
       setText(speedEl, String(mph));
-      const engine = engineOf(car.getModelId(), car.streetModel?.id);
+      const engine = engineOf(car.getModelId(), car.streetModel?.id, car.drive.top * 2.23694);
       const revs = engine ? gearbox.update(dt, engine, car.speed, car.throttle, car.isDrifting) : gearbox.now;
       setText(gearEl, !engine ? '🚲' : revs.gear < 0 ? 'R' : mph < 2 ? 'N' : String(Math.max(1, revs.gear)));
-      boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
+      boostMeter.show(car.boost, car.drive.boost, inputs.boost);
       driftPill.classList.toggle('hidden', !car.isDrifting);
       audio.drive(engine, revs, { mph, drifting: car.isDrifting, nitro: car.isBoosting });
     }

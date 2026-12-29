@@ -18,7 +18,7 @@ import { type Parts, type Vehicle, VehicleBody } from './vehicleBody';
 /** The road surface sits this far above a car's own zero (m), as in carController.ts. */
 const ROAD = 0.16;
 /** As fast as anything here goes (m/s). */
-const TOP_SPEED = 110;
+const TOP_SPEED = 125;
 /** Further away than this nobody sees who is in a car (m). On a bicycle or motorcycle one does. */
 const PEOPLE = 75;
 /** How long a vehicle waits for its driver to be ready, so that they arrive together (s). */

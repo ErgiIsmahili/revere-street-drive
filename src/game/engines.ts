@@ -184,9 +184,27 @@ const ENGINES: Record<Exclude<CarModelId, 'bicycle' | 'yangwangu9'>, Engine> = {
 /** Four motors, one at each wheel, and one gear for all of it. */
 const YANGWANG: Motor = { electric: true, idle: 300, redline: 21000, gears: [194], revs: 1, shift: 0, glide: 1, blips: false, loud: 1.75 };
 
-/** Null for the bicycle. `street` is the car found on the street (npcVehicleFleet.ts), which only drives like `id`. */
-export function engineOf(id: CarModelId, street?: string): Engine | Motor | null {
+const longer = new Map<Engine | Motor, Map<number, Engine | Motor>>();
+
+/** With gears long enough for a car that is tuned to go `top` mph: the first stays as it is, and the last is just enough. */
+function geared<E extends Engine | Motor>(engine: E, top: number): E {
+  const { gears } = engine;
+  const last = gears.length - 1;
+  const more = (top * 1.04) / gears[last] - 1;
+  if (more <= 0) return engine;
+  let known = longer.get(engine);
+  if (!known) longer.set(engine, (known = new Map()));
+  let own = known.get(top);
+  if (!own) known.set(top, (own = { ...engine, gears: gears.map((mph, i) => mph * (1 + (more * (last ? i : 1)) / (last || 1))) }));
+  return own as E;
+}
+
+/**
+ * Null for the bicycle. `street` is the car found on the street (npcVehicleFleet.ts), which only drives like `id`. `top` is
+ * how fast it goes (mph), for one that may be tuned.
+ */
+export function engineOf(id: CarModelId, street?: string, top = 0): Engine | Motor | null {
   if (id === 'bicycle') return null;
-  if (id === 'yangwangu9') return YANGWANG;
-  return street ? (STREET[street.split('_')[0]] ?? STREET.sedan) : ENGINES[id];
+  if (id === 'yangwangu9') return geared(YANGWANG, top);
+  return street ? (STREET[street.split('_')[0]] ?? STREET.sedan) : geared(ENGINES[id], top);
 }
