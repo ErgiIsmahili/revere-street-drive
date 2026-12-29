@@ -324,7 +324,7 @@ check('the clock', async () => {
   same(steps, 0, 'times it stood still or ran backward');
 });
 
-check('the sky is the same for everyone', async () => {
+check('the sky is the same for games from before everybody had their own', async () => {
   const w = world();
   const [ann, bob, cat] = ['ann', 'bob', 'cat'].map((id) => w.phone(id));
   const code = await w.together(ann, bob);

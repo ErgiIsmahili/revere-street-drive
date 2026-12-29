@@ -2,13 +2,11 @@ import '../styles/friends.css';
 import { snapToNearestRoad } from '../data/revereCity';
 import { readCode, type PlayerId } from '../net/protocol';
 import { RoomError, type JoinResult, type LeaveReason, type OtherPlayer } from '../net/room';
-import { readSky, tellSky, type RoomSky } from '../net/sky';
 import type { Feature, GameContext } from './context';
 import { h } from './dom';
 import { mountEmotes } from './emoteRow';
 import { friendsPage, whereIs, type FriendsPage, type Notice } from './friendsPage';
 import { readChoice, saveChoice } from './savedChoice';
-import { clockText } from './sunOverRevere';
 
 const PEOPLE = 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8';
 const LAST_ROOM = 'revere_last_room';
@@ -26,9 +24,9 @@ const MOVED = 60;
 const MOVED_PART = 0.15;
 
 /**
- * Playing together: the Friends app, joining by link, and everything that is the same for everyone in a room. The
- * page is in friendsPage.ts, and the quick words are in emoteRow.ts. While there is no room server, it only says
- * that this is coming.
+ * Playing together: the Friends app and joining by link. The page is in friendsPage.ts, and the quick words are in
+ * emoteRow.ts. While there is no room server, it only says that this is coming. The sky is everybody's own (ownSky.ts):
+ * the room still has a part for it (src/net/sky.ts), for games from before that, and this one leaves it alone.
  */
 export function mountFriends(ctx: GameContext): Feature {
   const { room } = ctx;
@@ -150,7 +148,6 @@ export function mountFriends(ctx: GameContext): Feature {
   let lost = 0;
   let saidLost = false;
   let code: string | null = null;
-  const skyHere = (): RoomSky => ({ time: ctx.sky.time, hour: ctx.sky.hour, weather: ctx.sky.weather, real: ctx.sky.real });
   const stateChanged = (why?: LeaveReason): void => {
     window.clearTimeout(lost);
     if (room.state === 'online') {
@@ -158,8 +155,6 @@ export function mountFriends(ctx: GameContext): Feature {
       keepInAddress(code);
       saveChoice(LAST_ROOM, JSON.stringify({ code, at: Date.now() / 1000 }));
       notice = null;
-      // The room says what the sky is like there, or takes it from the first one in it
-      room.send({ part: 'sky', type: 'hello', ...tellSky(skyHere()) });
       if (saidLost) ctx.toast('Back in the room', 2);
       saidLost = false;
     } else if (room.state === 'lost') {
@@ -194,23 +189,6 @@ export function mountFriends(ctx: GameContext): Feature {
     showSignal();
     emotes.changed();
     page?.draw();
-  });
-
-  // The sky is the same for everyone
-  const words = (now: RoomSky, before: RoomSky): string => {
-    if (now.real && !before.real) return 'brought in the real weather';
-    if (now.weather !== before.weather || before.real) return { clear: 'cleared the sky', cloudy: 'brought in the clouds', mist: 'brought in the fog', rain: 'made it rain', snow: 'made it snow' }[now.weather];
-    if (now.hour !== null) return `set the clock to ${clockText(now.hour)}`;
-    return { day: 'made it day', golden: 'made the sun go down', night: 'made it night' }[now.time];
-  };
-  ctx.sky.onPick((sky, how) => room.send({ part: 'sky', type: how, ...tellSky(sky) }));
-  room.on('sky', (msg, from) => {
-    const sky = from === null ? readSky(msg) : null;
-    if (!sky) return;
-    const before = skyHere();
-    ctx.sky.set(sky);
-    const who = msg.type === 'pick' ? room.others.get(String(msg.by)) : undefined;
-    if (who && (before.time !== sky.time || before.hour !== sky.hour || before.weather !== sky.weather || !before.real !== !sky.real)) ctx.toast(`${who.card.name} ${words(sky, before)}`, 2.6);
   });
 
   /** Moves the player onto the street next to somebody. */
