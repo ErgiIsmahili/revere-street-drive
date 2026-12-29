@@ -1,0 +1,23 @@
+/* The small pictures of guns (src/game/gunPicture.ts): as large as their room allows, the long ones more than the short ones */
+.gun-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gun-picture img,
+.gun-picture i {
+  display: block;
+  flex: none;
+  width: calc(100% * var(--long, 1));
+  max-height: 100%;
+}
+.gun-picture img {
+  height: auto;
+  object-fit: contain;
+}
+.gun-picture i {
+  height: 100%;
+  background: currentColor;
+  -webkit-mask: var(--gun) center / contain no-repeat;
+  mask: var(--gun) center / contain no-repeat;
+}

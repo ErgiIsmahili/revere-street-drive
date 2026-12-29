@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { gunFree } from '../data/gunFree';
-import { GUNS, gunInfo, type GunId, type GunInfo } from '../data/guns';
+import { gunInfo, keyOf, pressed, type GunId, type GunInfo } from '../data/guns';
 import { RANGE, RANGE_CAR, onRange } from '../data/range';
 import { getTerrainHeight } from '../data/elevation';
 import { Aim, HELP, Trigger, toGround, wayOf, type Point } from './aim';
@@ -9,11 +9,11 @@ import type { CameraTargetOverride } from './cameraRig';
 import type { Feature, GameContext } from './context';
 import { dollars, h } from './dom';
 import { GunHud, type GunView } from './gunHud';
-import { GunModel, gunStuff } from './gunModel';
-import { LOADING_CLICKS, PUMP_CLICKS } from './gunMoves';
-import { pictureOf } from './gunShapes';
+import { GunModel } from './gunModel';
+import { LOADING_CLICKS, WORKING_CLICKS } from './gunMoves';
 import type { RiggedHumanActor } from './humanCharacter';
 import { isShortcut, isTyping } from './inputManager';
+import { angleTo } from './smooth';
 import type { Armed } from './playerOnFoot';
 import { RangeRound, type Struck } from './rangeRound';
 import { readBest, saveChoice } from './savedChoice';
@@ -24,13 +24,11 @@ import { ShotLook, type Landing } from './shotLook';
  * Guns: taking one out, changing to another, looking over the shoulder, aiming and shooting, and the range at Suffolk Downs to try them
  * on. The first steps toward crew shootouts, and not for players yet: they are only in the game when the address has ?aim in it. Nobody
  * can be hit. What there is and how each one handles is in src/data/guns.ts, where they come from in armory.ts, how aiming works in
- * aim.ts, what they look like in gunShapes.ts, and how the targets work in rangeRound.ts.
+ * aim.ts, what they look like in gunModel.ts, and how the targets work in rangeRound.ts.
  */
 
 /** The best time at the range with each gun. That of the pistol was there first. */
 const bestKey = (gun: GunId): string => (gun === 'pistol' ? 'revere_range_best' : `revere_range_best_${gun}`);
-/** Keys 1 to 4, in the order of the Armory. */
-const KEYS = GUNS.map((_, i) => `Digit${i + 1}`);
 /** Turning the wheel by less than this is an accident, and one turn changes guns once in this time (s). */
 const WHEEL = { least: 8, every: 0.22 };
 /**
@@ -40,6 +38,8 @@ const WHEEL = { least: 8, every: 0.22 };
 const VIEW = { up: 1.7, aside: 0.55, free: { back: 3.3, fov: 58 }, shooting: { back: 2.35, fov: 55 }, aiming: { back: 1.55, fov: 40 } };
 /** An upright phone sees little to the sides. Any closer, and the player would be off the screen. */
 const UPRIGHT: typeof VIEW = { up: 1.7, aside: 0.4, free: { back: 3.7, fov: 58 }, shooting: { back: 2.75, fov: 55 }, aiming: { back: 2.25, fov: 43 } };
+/** The eye is at the scope from this much of the way there on. */
+const AT_SCOPE = 0.86;
 /** The camera stays this far from walls (m). */
 const OFF_WALL = 0.28;
 /** After a shot the gun stays up this long (s) on the move, and this much longer while standing. */
@@ -51,6 +51,8 @@ const PACE = { shooting: 0.68, aiming: 0.46 };
 const FACING = 0.6;
 /** The range shows how the round goes up to this far from it (m). */
 const NEAR_RANGE = 90;
+/** Shots further to a side than this are not meant for the round (radians). */
+const AT_ROUND = 0.75;
 const NO_GUNS = { court: 'No guns at the courts.', playground: 'No guns at the playground.', school: 'No guns near a school.' };
 
 export interface Gunplay extends Feature {
@@ -60,6 +62,7 @@ export interface Gunplay extends Feature {
   view(): CameraTargetOverride | null;
   readonly armory: Armory;
   /** For tests. */
+  readonly model: GunModel;
   readonly aim: Aim;
   readonly round: RangeRound;
   readonly trigger: Trigger;
@@ -86,20 +89,20 @@ export function mountGunplay(ctx: GameContext): Gunplay {
   const round = new RangeRound((x, z) => world.getWalkSurfaceY(x, z));
   const range = new ShootingRange(round, world);
   const shots = new ShotLook();
-  const stuff = gunStuff(false);
   /** What is in the right hand, whichever it is. */
   const inHand = new THREE.Group();
   // Into the palm of a closed right hand
   inHand.position.set(-0.004, 0.083, 0.036);
   inHand.visible = false;
-  /** Each is made when it is taken out for the first time. What is left in one stays in it. */
-  const mine = new Map<GunId, { model: GunModel; trigger: Trigger }>();
-  const get = (id: GunId): { model: GunModel; trigger: Trigger } => {
-    if (!mine.has(id)) mine.set(id, { model: new GunModel(id, stuff), trigger: new Trigger(gunInfo(id)!) });
-    return mine.get(id)!;
+  /** What is left in a gun stays in it. */
+  const triggers = new Map<GunId, Trigger>();
+  const triggerOf = (of: GunInfo): Trigger => {
+    if (!triggers.has(of.id)) triggers.set(of.id, new Trigger(of));
+    return triggers.get(of.id)!;
   };
   let gun: GunInfo = gunInfo(profile.me.gun ?? 'pistol')!;
-  let { model, trigger } = get(gun.id);
+  let trigger = triggerOf(gun);
+  let model = new GunModel(gun.id);
   inHand.add(model.group);
   void ctx
     .prepare(range.root)
@@ -124,9 +127,9 @@ export function mountGunplay(ctx: GameContext): Gunplay {
   let lookedAt = 0;
   let clock = 0;
   let checked = 0;
-  /** Seconds since the last shot, and what still clicks of it: a pump. */
+  /** Seconds since the last shot, and what still clicks of it: a pump, or a bolt. */
   let since = 9;
-  let pumps: number[] = [];
+  let works: number[] = [];
   let clicks: number[] = [];
   let wheeled = 0;
   let best = readBest(bestKey(gun.id));
@@ -141,7 +144,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
   const label = (): void => {
     const { name } = profile.me.gun ? gun : { name: 'Armory' };
     pill.textContent = name;
-    pill.title = profile.me.gun ? `Take it out (${GUNS.indexOf(gun) + 1})` : 'Get a gun';
+    pill.title = profile.me.gun ? `Take it out (${keyOf(gun)})` : 'Get a gun';
   };
 
   const hud = new GunHud(input, {
@@ -156,7 +159,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     },
     aim: () => sights(!zoomed),
     reload: () => reload(),
-    next: () => next(1),
+    pick: (id) => change(id),
     away: () => take(false),
   });
 
@@ -179,6 +182,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       Object.assign(armed, { heading: player.heading, aims: false, lowered: 1, kick: 0, loading: null });
       player.arm(armed);
       audio.playGunClick(true);
+      bring();
     } else {
       player.arm(null);
       trigger.rest();
@@ -192,21 +196,33 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     hud.setOn(on);
   }
 
+  /** Gets what it looks like, the first time. Until then the hand is empty, which takes a moment and keeps nobody from shooting. */
+  function bring(): void {
+    const { id } = model;
+    void model.load().then((there) => {
+      if (!there && model.id === id && out) ctx.toast(`The ${gun.name} did not load. Check your connection.`, 3);
+    });
+  }
+
   /** Puts one of theirs in the hand, which may be out or not. */
   function swap(to: GunInfo): void {
     if (to === gun) return;
     trigger.rest();
-    model.group.removeFromParent();
+    const before = model;
     gun = to;
-    ({ model, trigger } = get(gun.id));
+    trigger = triggerOf(gun);
+    model = new GunModel(gun.id);
     inHand.add(model.group);
     aim.gun = gun;
     armed.hold = model.hold;
-    [clicks, pumps, since] = [[], [], 9];
+    [clicks, works, since] = [[], [], 9];
     best = readBest(bestKey(gun.id));
-    hud.setGun(gun, pictureOf(gun.id, true));
+    hud.setGun(gun);
     label();
     if (round.state !== 'ready') round.again();
+    if (out) bring();
+    // After the new one has asked for its file, which may be the same one
+    before.dispose();
     if (!out) return;
     // Comes up again
     held = zoomed = false;
@@ -228,16 +244,24 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     if (guns.length > 1) change(guns[(guns.indexOf(gun.id) + by + guns.length) % guns.length]);
   }
 
+  /** A key from 1 to 5. */
+  function key(number: number): void {
+    if (!out && profile.has(gun.id) && keyOf(gun) === number) return take(true);
+    const to = pressed(number, profile.me.guns, gun.id);
+    if (to) change(to.id);
+    else take(!out);
+  }
+
   profile.on(({ changed }) => {
     if (!changed.has('gun') && !changed.has('guns')) return;
     if (profile.me.gun) swap(gunInfo(profile.me.gun)!);
     else take(false);
-    hud.setSwap(profile.me.guns.length > 1);
+    hud.setGuns(profile.me.guns);
     label();
   });
   aim.gun = gun;
-  hud.setGun(gun, pictureOf(gun.id, true));
-  hud.setSwap(profile.me.guns.length > 1);
+  hud.setGun(gun);
+  hud.setGuns(profile.me.guns);
   label();
 
   const armory = mountArmory(ctx, {
@@ -247,7 +271,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       toRange(false);
       take(true);
     },
-    how: ({ id, name }) => (ctx.touch ? `On foot, the ${name} button takes it out.` : `On foot, ${GUNS.findIndex((g) => g.id === id) + 1} takes it out.`),
+    how: (of) => (ctx.touch ? `On foot, the ${of.name} button takes it out.` : `On foot, ${keyOf(of)} takes it out.`),
   });
 
   function hold(down: boolean): void {
@@ -275,7 +299,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     round.again();
     if (!tells) return;
     if (!profile.me.gun) ctx.toast('First you need a gun. The Armory is on your phone.', 5);
-    else ctx.toast(ctx.touch ? `Tap ${gun.name}, then drag with your right thumb to look.` : `Press ${GUNS.indexOf(gun) + 1} for the ${gun.name}, then click to aim.`, 5);
+    else ctx.toast(ctx.touch ? `Tap ${gun.name}, then drag with your right thumb to look.` : `Press ${keyOf(gun)} for the ${gun.name}, then click to aim.`, 5);
   }
 
   // The mouse
@@ -335,8 +359,8 @@ export function mountGunplay(ctx: GameContext): Gunplay {
   );
   window.addEventListener('keydown', (e) => {
     if (e.repeat || isShortcut(e) || isTyping(e) || input.held) return;
-    const key = KEYS.indexOf(e.code);
-    if (key >= 0 && player.active) change(GUNS[key].id);
+    const digit = /^Digit([1-5])$/.exec(e.code);
+    if (digit && player.active) key(Number(digit[1]));
     else if (e.code === 'KeyR' && out) reload();
   });
   window.addEventListener('blur', () => (held = zoomed = false));
@@ -364,24 +388,26 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     const { yaw, pitch } = crosshair();
     inHand.updateWorldMatrix(true, true);
     model.muzzle.getWorldPosition(_muzzle);
-    shots.fire(_muzzle, gun.pellets > 1 ? 1.7 : gun.id === 'rifle' ? 1.25 : 1);
-    round.shot();
+    if (gun.flash) shots.fire(_muzzle, gun.flash);
     const struck: Struck[] = [];
     for (let i = 0; i < gun.pellets; i++) {
       aim.shot(_way, yaw, pitch);
       const bullet = fly();
       if (bullet) struck.push(bullet);
     }
+    const { x, z } = player;
+    const off = Math.abs(angleTo(RANGE.heading, aim.yaw)) > AT_ROUND;
+    round.shot(struck.length ? struck.every((s) => s.target.far) : round.state === 'ready' && (off || Math.hypot(x - RANGE.x, z - RANGE.z) > NEAR_RANGE));
     audio.playShot(gun.id);
     aim.kick();
     armed.kick = 1;
     since = 0;
     up = STAYS_UP;
-    // The pump throws out the case, and everything else does by itself
-    if (gun.pellets > 1) pumps = [...PUMP_CLICKS];
+    // What is worked by hand throws out the case with that, and everything else does by itself
+    if (gun.works) works = [...WORKING_CLICKS[gun.works]];
     else shots.eject(model.port.getWorldPosition(_look), aim.yaw, player.y);
     if (by === 'touch') navigator.vibrate?.(gun.pellets > 1 ? 28 : 12);
-    ctx.npcs.reactToHorn(player.x, player.z);
+    if (!gun.quiet) ctx.npcs.reactToHorn(x, z);
     if (struck.length === 0) return;
     hud.hit(round.hit(struck, gun) > 0);
     const [first] = struck;
@@ -389,9 +415,12 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     if (round.state === 'over') finish();
   }
 
+  /** Looking through the scope, and not at the gun from outside. */
+  const scoped = (): boolean => gun.scope === true && zoom > AT_SCOPE;
+
   /** One bullet, along `_way`. */
   function fly(): Struck | null {
-    let { far, landing, struck } = meets(_from, _way, HELP[by].grow);
+    let { far, landing, struck } = meets(_from, _way, HELP[by].grow * aim.narrow);
     _to.set(_from.x + _way.x * far, _from.y + _way.y * far, _from.z + _way.z * far);
     // The eye may see past a corner that the gun is behind
     const gap = _muzzle.distanceTo(_to);
@@ -438,8 +467,9 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     const perAngle = window.innerHeight / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     hud.show({
       gap: aim.stray * perAngle,
-      onTarget: meets(_from, _way, HELP[by].grow).struck !== null,
+      onTarget: meets(_from, _way, HELP[by].grow * aim.narrow).struck !== null,
       zoomed,
+      scoped: scoped(),
       rounds: trigger.rounds,
       loaded: trigger.loaded,
       round: roundView(),
@@ -451,6 +481,9 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     aim,
     round,
     armory,
+    get model() {
+      return model;
+    },
     get trigger() {
       return trigger;
     },
@@ -513,8 +546,9 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       const from = camera.aspect < 1 ? UPRIGHT : VIEW;
       const mix = (of: 'back' | 'fov'): number => {
         const past = from.free[of] + (from.shooting[of] - from.free[of]) * raise;
-        // A gun that looks closer has the camera further back, so that the player stays where they are on the screen
-        return past + (from.aiming[of] * (of === 'fov' ? gun.zoom : 1 / gun.zoom) - past) * zoom;
+        // A gun that looks closer has the camera further back, so that the player stays where they are on the screen, and a scope has it at their eye
+        const closer = of === 'fov' ? gun.zoom : gun.scope ? 0 : 1 / gun.zoom;
+        return past + (from.aiming[of] * closer - past) * zoom;
       };
       const tall = player.humanActor.height / 1.8;
       const [yaw, pitch] = [aim.lookYaw, aim.lookPitch];
@@ -559,9 +593,9 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       if (loaded === null) clicks = [];
       else if (clicks.length === 0 && loaded < 0.05) clicks = [...LOADING_CLICKS[model.hold?.shells ? 'shells' : 'magazine']];
       while (clicks.length && loaded! >= clicks[0]) click(clicks);
-      while (pumps.length && since >= pumps[0]) {
-        if (pumps.length === PUMP_CLICKS.length) shots.eject(model.port.getWorldPosition(_look), aim.yaw, player.y);
-        click(pumps);
+      while (works.length && since >= works[0]) {
+        if (works.length === WORKING_CLICKS[gun.works!].length) shots.eject(model.port.getWorldPosition(_look), aim.yaw, player.y);
+        click(works);
       }
       show();
     },

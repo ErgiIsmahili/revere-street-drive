@@ -1,7 +1,7 @@
 import * as THREE from 'three';
+import { GUN_FITS } from '../data/gunFits';
 import type { GunId } from '../data/guns';
-import { GunModel, gunStuff } from './gunModel';
-import { GUN_SHAPES, sizeOf } from './gunShapes';
+import { GunModel } from './gunModel';
 import { DARK, MIDDLE, MOST_PIXELS, SHARPEST, flat, floorPicture, free, grain, lightUp, lookFrom, paintPicture, type Stage } from './showroom';
 
 /** Guns are shown this much larger than they are, so that they fill the same room as a car, and hang this high (m). */
@@ -15,7 +15,7 @@ const GREETING = 1.5;
 
 /** Across the screen, a gun takes up as many meters as it is long. The short ones look smaller, though not as small as they are. */
 const widthOf = (id: GunId): number => {
-  const { from, to } = sizeOf(GUN_SHAPES[id]);
+  const [from, to] = GUN_FITS[id].box;
   return Math.max(1.75, ((to - from) / 100) * LARGER);
 };
 
@@ -27,7 +27,6 @@ export class GunRoom {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 1, 60);
   private readonly light: THREE.WebGLRenderTarget;
-  private readonly stuff = gunStuff(true);
   /** Turns, and slides along with a finger. */
   private readonly stand = new THREE.Group();
   private readonly shadow: THREE.Mesh;
@@ -36,8 +35,6 @@ export class GunRoom {
   private angle = AT_FIRST;
   private age = 0;
   private whirl = 0;
-  /** Slides in from a side: how far it still is from its place, in stages. */
-  private away = 0;
   private slid = 0;
   /** Pixels a meter takes up: now, and where that is going. */
   private zoom = 0;
@@ -55,13 +52,29 @@ export class GunRoom {
     this.stand.position.y = HIGH;
   }
 
-  /** Puts a gun there, which comes in from the left (-1) or the right (1), or at once (0). */
-  public show(id: GunId, from: number): void {
-    if (this.gun?.id === id) return;
+  /** Pixels across that a gun takes up on a stage, for the picture that is there before it. */
+  public static pixels(id: GunId, stage: { width: number; height: number }): number {
+    const [from, to] = GUN_FITS[id].box;
+    return ((to - from) / 100) * LARGER * scaleOf(id, stage);
+  }
+
+  /**
+   * Puts a gun there once it has been downloaded. False when it cannot be had, for example offline, or if something else was asked for in
+   * the meantime.
+   */
+  public async show(id: GunId, onProgress?: (part: number) => void): Promise<boolean> {
+    if (this.gun?.id === id) return this.stand.visible;
     this.gun?.dispose();
-    this.gun = new GunModel(id, this.stuff);
-    const { group } = this.gun;
-    const { from: back, to, low, high } = sizeOf(GUN_SHAPES[id]);
+    const gun = (this.gun = new GunModel(id));
+    this.stand.visible = this.shadow.visible = false;
+    this.fit();
+    if (!(await gun.load(onProgress)) || this.gun !== gun) {
+      if (this.gun === gun) this.gun = null;
+      return false;
+    }
+    this.stand.visible = this.shadow.visible = true;
+    const { group } = gun;
+    const [back, to, low, high] = GUN_FITS[id].box;
     // Up in the hand is up here, along the barrel is to the right, and its left side is away from whoever looks
     group.matrixAutoUpdate = false;
     group.matrix
@@ -69,12 +82,11 @@ export class GunRoom {
       .scale(new THREE.Vector3(LARGER, LARGER, LARGER))
       .setPosition((-(back + to) / 200) * LARGER, (-(low + high) / 200) * LARGER, 0);
     this.stand.add(group);
-    this.gun.move(0, 9, null);
+    gun.move(0, 9, null);
     this.shadow.scale.set(widthOf(id) * 1.1, 0.7, 1);
     this.angle = AT_FIRST;
-    this.away = from * 0.8;
     this.age = 0;
-    this.fit();
+    return true;
   }
 
   /** Turns once around for its new owner. */
@@ -97,7 +109,6 @@ export class GunRoom {
     this.age += dt;
     if (!still) this.angle += TURNING * Math.min(1, this.age / 1.2) * dt;
     this.zoom += (this.wanted - this.zoom) * (1 - Math.exp(-7 * dt));
-    this.away = still ? 0 : this.away * Math.exp(-13 * dt);
     if (this.whirl > 0 && !still) {
       const before = this.whirl ** 3;
       this.whirl = Math.max(0, this.whirl - dt / GREETING);
@@ -114,13 +125,13 @@ export class GunRoom {
     lookFrom(camera, w, h, this.zoom);
     camera.setViewOffset(w, h, w / 2 - (stage.left + stage.width / 2), h / 2 - (stage.top + stage.height * MIDDLE), w, h);
     this.stand.rotation.y = this.angle;
-    this.stand.position.x = (this.slid + this.away * stage.width) / this.zoom;
+    this.stand.position.x = this.slid / this.zoom;
     this.shadow.position.x = this.stand.position.x;
     this.shadow.rotation.z = this.angle; // lies on its back
 
     const { toneMapping, toneMappingExposure } = renderer;
     renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = 1.7;
+    renderer.toneMappingExposure = 1.5 * (1 - 0.7 * Math.exp(-this.age * 8));
     renderer.setRenderTarget(null);
     renderer.render(this.scene, camera);
     renderer.toneMapping = toneMapping;
@@ -129,21 +140,23 @@ export class GunRoom {
 
   /** Frees everything and gives the canvas back to the city. */
   public dispose(): void {
+    // Its shapes belong to its file, which the player's hand may be using too
     this.gun?.dispose();
+    this.gun = null;
     free(this.scene);
-    for (const material of Object.values(this.stuff)) material.dispose();
     this.light.dispose();
     this.renderer.setPixelRatio(this.citySharpness);
   }
 
   private fit(): void {
     if (!this.gun) return;
-    const across = widthOf(this.gun.id) * 1.12;
-    this.wanted = Math.max(1, Math.min((this.stage.width * 0.95) / across, (this.stage.height * 0.92) / 2));
+    this.wanted = scaleOf(this.gun.id, this.stage);
   }
 }
 
 const size = new THREE.Vector2();
+/** Pixels a meter takes up when a gun fills a stage. */
+const scaleOf = (id: GunId, stage: { width: number; height: number }): number => Math.max(1, Math.min((stage.width * 0.95) / (widthOf(id) * 1.12), (stage.height * 0.92) / 2));
 
 /** The stand: dark rubber with a steel edge. */
 function platePicture(): THREE.Texture {

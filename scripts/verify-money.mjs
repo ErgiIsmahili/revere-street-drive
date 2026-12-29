@@ -590,21 +590,23 @@ check('what was bought is still there next time, guns too', () => {
 check('the Armory says it when something new can be paid', () => {
   assert.equal(newGun(player(3000).me, 0).id, 'smg');
   assert.equal(newGun(player(3000).me, 3000), null, 'once');
-  assert.equal(newGun(player(20000).me, 5000).id, 'rifle');
-  const store = player(20000);
+  assert.equal(newGun(player(16000).me, 5000).id, 'rifle');
+  const store = player(16000);
   store.arm('rifle');
-  assert.equal(newGun(store.me, 5000).id, 'shotgun', 'not what they have');
+  assert.equal(newGun(store.me, 5000).id, 'hunter', 'not what they have');
 });
 check('the prices go up with what a gun can do, and the facts say what is true', () => {
-  assert.deepEqual(GUNS.map((g) => g.price), [250, 3000, 6000, 15000]);
+  assert.deepEqual(GUNS.map((g) => g.price), [250, 1500, 3000, 4500, 6000, 9000, 12000, 15000, 20000, 26000, 40000]);
   assert.equal(MONEY.tutorialSkipped, GUNS[0].price, 'whoever skips the first game can have the pistol right away');
   const says = GUNS.map((g) => GUN_FACTS.map(({ words }) => words(g)));
   assert.deepEqual(says[0], ['2 hits drop a target', '4 shots a second', 'Full power up to 70 feet', '12 rounds, 1.4 s to load']);
-  assert.deepEqual(says[2], ['1 hit drops a target', '1 shot a second', 'Full power up to 25 feet', '6 shells, 2.5 s to load']);
+  const of = (id) => says[GUNS.findIndex((g) => g.id === id)];
+  assert.deepEqual(of('shotgun'), ['1 hit drops a target', '1 shot a second', 'Full power up to 25 feet', '6 shells, 2.5 s to load']);
+  assert.deepEqual(of('hunter'), ['1 hit drops a target', 'A shot every 1.3 seconds', 'Full power up to 360 feet', '5 rounds, 2.6 s to load']);
   for (const words of says.flat()) assert.ok(words.length <= 32, words);
   // Everyone is the best at something
   const best = GUN_FACTS.map(({ value }) => GUNS.reduce((a, b) => (value(b) > value(a) ? b : a)).id);
-  assert.deepEqual(best.slice(0, 3), ['shotgun', 'smg', 'rifle']);
+  assert.deepEqual(best.slice(0, 3), ['shotgun', 'smg', 'sniper']);
   assert.match(gunWords(player(0).me, GUNS[0]).line, /beat Jason/);
   assert.match(gunWords(player(0).me, GUNS[1]).line, /more rides/);
 });
@@ -615,6 +617,7 @@ check('test commands: guns', () => {
   assert.ok(t.type('/reset guns').ok);
   assert.deepEqual(t.profile.me.guns, t.profile.me.kings > 0 ? ['pistol'] : []);
   assert.ok(t.type('/unlock rifle').ok && t.profile.has('rifle'));
+  assert.ok(t.type('/unlock sniper rifle').ok && t.profile.has('sniper'));
 });
 
 check('a save put in place of another tells only what changed', () => {

@@ -17,7 +17,7 @@ export interface Command {
 export const COMMANDS: readonly Command[] = [
   { example: '/money 5000', does: 'Gives you money. A minus takes it away.' },
   { example: '/unlock all', does: 'Puts every vehicle in your Garage, or just one: /unlock ferrari' },
-  { example: '/unlock guns', does: 'Puts every gun in your Armory, or just one: /unlock rifle' },
+  { example: '/unlock guns', does: 'Puts every gun in your Armory, or just one: /unlock shotgun' },
   { example: `/rides ${MONEY.ridesBeforeBets}`, does: `Sets your finished rides. Betting opens at ${MONEY.ridesBeforeBets}.` },
   { example: '/go hill park', does: 'Takes you to any place, street or corner.' },
   { example: `/story ${KINGS.length}`, does: `Skips ahead in the story: ${KINGS.map((k, i) => `${i + 1} ${kingName(k)}`).join(', ')}.` },
@@ -80,7 +80,7 @@ export function runCommand(typed: string, game: Game): Answer {
     }
     case 'unlock': {
       if (!what) return sorry('Which one? For example: /unlock ferrari');
-      const guns = GUNS.filter((g) => what === 'guns' || plain(g.name) === plain(what));
+      const guns = GUNS.filter((g) => what === 'guns' || plain(g.name) === plain(what) || g.id === plain(what));
       if (guns.length) {
         game.keep();
         for (const { id } of guns) profile.arm(id);

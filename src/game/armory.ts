@@ -12,6 +12,8 @@ import { onSwipe } from './swipe';
 
 /** Set once the player has been here. */
 const BEEN = 'revere_armory';
+/** So long nobody has turned to another one before a gun is downloaded. */
+const REST_MS = 160;
 /** How long a button does nothing after it has changed what it does, so that a double tap cannot buy. */
 const SETTLE_MS = 450;
 
@@ -64,14 +66,29 @@ export function mountArmory(ctx: GameContext, hands: Hands): Armory {
   /** Tells the room which part of the screen is its own. */
   const place = (): void => {
     const { left, top, width, height } = page.stage.getBoundingClientRect();
-    if (width) room?.setStage({ left, top, width, height });
+    if (!width) return;
+    room?.setStage({ left, top, width, height });
+    page.setPixels(GunRoom.pixels(shown.id, { width, height }));
   };
+  /** Hangs up the gun being looked at. Its small picture is there until then. */
+  const bring = async (): Promise<void> => {
+    if (!room) return;
+    const { id } = shown;
+    page.loading(id, 0);
+    const there = await room.show(id, (part) => page.loading(id, part));
+    page.loading(id, null);
+    if (there && shown.id === id && room) page.showReal();
+  };
+  let rest = 0;
   const beside = (by: number): GunInfo | undefined => GUNS[GUNS.indexOf(shown) + by];
   const look = (id: GunId, from = Math.sign(GUNS.findIndex((g) => g.id === id) - GUNS.indexOf(shown))): void => {
     shown = gunInfo(id)!;
     page.turnTo(id, from);
-    room?.show(id, from);
+    place();
     to('look');
+    // Whoever flips through them quickly only downloads the one they stay with
+    window.clearTimeout(rest);
+    rest = window.setTimeout(() => void bring(), from ? REST_MS : 0);
   };
   const go = (by: number): void => {
     const next = beside(by);
@@ -147,7 +164,7 @@ export function mountArmory(ctx: GameContext, hands: Hands): Armory {
         if (!opened || room) return;
         if (!flat) {
           room = new GunRoom(ctx.renderer);
-          room.show(shown.id, 0);
+          void bring();
         }
         place();
         lift();

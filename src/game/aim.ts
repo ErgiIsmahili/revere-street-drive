@@ -47,11 +47,11 @@ const SNAP = { lasts: 0.22, rate: 19 };
 const PER_PIXEL = { touch: 0.0046, mouse: 0.0021 };
 /** A quick swipe turns further than a slow one of the same length, so that turning around takes one: from this many pixels a second, up to that many. */
 const SWIPE = { from: 500, to: 2200, more: 0.75 };
-/** Looking through the sights, everything is larger, so the view turns slower. */
-const ZOOMED = 0.6;
+/** Looking through the sights, everything is larger, so the view turns slower: this much, and more so the closer the gun looks. */
+const ZOOMED = { pace: 0.6, closer: 0.8 };
 const HIGHEST = 1.2;
 const LOWEST = -1.0;
-/** Targets further away than this get no help (m). */
+/** Targets further away than this get no help (m), or than the gun has its full power. */
 const HELPS_TO = 70;
 
 /** How quickly the kick of a shot comes back down, and the crosshair closes again (1/s). How much there is of both depends on the gun. */
@@ -131,6 +131,11 @@ export class Aim {
     return (still + (running - still) * this.moving + this.bloom) * (this.zoomed ? aiming : 1);
   }
 
+  /** What is a little next to a target is a lot through a scope. */
+  public get narrow(): number {
+    return this.zoomed ? this.gun.zoom : 1;
+  }
+
   public update(dt: number, { eye, marks, help, zoomed, moving, busy, shooting }: AimNow): void {
     this.zoomed = zoomed;
     this.moving += (moving - this.moving) * (1 - Math.exp(-9 * dt));
@@ -147,11 +152,12 @@ export class Aim {
       if ((this.swing -= dt) <= 0 || Math.hypot(this.dx, this.dy) > 14) this.swingTo = null;
     }
 
-    const near = help.near > 0 ? this.closest(eye, marks, help.near) : null;
+    const within = help.near * this.narrow;
+    const near = within > 0 ? this.closest(eye, marks, within) : null;
     let close = 0;
     if (near) {
       const { mark, yaw, pitch, off } = near;
-      close = 1 - ramp(off, 0, help.near);
+      close = 1 - ramp(off, 0, within);
       if (mark === this.mark && busy) {
         // Goes along with whatever moves past, and with the player's own steps to the side
         this.yaw += angleTo(this.markYaw, yaw) * help.follow * close;
@@ -168,7 +174,7 @@ export class Aim {
     if (this.dx || this.dy) {
       const pace = Math.hypot(this.dx, this.dy) / Math.max(dt, 1 / 240);
       const quick = this.by === 'touch' ? 1 + SWIPE.more * ramp(pace, SWIPE.from, SWIPE.to) : 1;
-      const turn = PER_PIXEL[this.by] * quick * (zoomed ? ZOOMED : 1) * (1 - help.slow * close);
+      const turn = PER_PIXEL[this.by] * quick * (zoomed ? ZOOMED.pace * this.gun.zoom ** ZOOMED.closer : 1) * (1 - help.slow * close);
       this.yaw += this.dx * turn;
       this.pitch -= this.dy * turn;
       this.dx = this.dy = 0;
@@ -199,7 +205,7 @@ export class Aim {
     let best: { mark: Mark; yaw: number; pitch: number; off: number } | null = null;
     for (const mark of marks) {
       const { yaw, pitch, far } = wayTo(eye, mark);
-      if (far > HELPS_TO || far < 0.5) continue;
+      if (far > Math.max(HELPS_TO, this.gun.full) || far < 0.5) continue;
       const off = Math.max(0, Math.hypot(angleTo(this.yaw, yaw) * Math.cos(this.pitch), pitch - this.pitch) - Math.atan(mark.radius / far));
       if (off < within && (!best || off < best.off)) best = { mark, yaw, pitch, off };
     }
