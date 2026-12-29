@@ -1,0 +1,273 @@
+import { angleTo, ramp } from './smooth';
+
+/**
+ * Looking around with a gun in hand: where the player looks, how the gun kicks, how far shots stray, and how much a thumb
+ * on glass is helped. No three.js here, so that scripts/verify-aim.mjs can run it.
+ *
+ * Angles are in radians. A yaw of 0 looks north and grows clockwise, like every heading in the game. A pitch above 0 looks up.
+ */
+
+export interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Something worth aiming at: its middle, and how far it reaches from there (m). */
+export interface Mark extends Point {
+  radius: number;
+}
+
+/** How much the game helps. Nothing here ever aims for the player: a thumb that stays off the target misses it. */
+export interface Help {
+  /** This near a target the view starts to slow down. */
+  near: number;
+  /** By how much it does right on the target, from 0 to 1. */
+  slow: number;
+  /** How much of a target's own movement the view goes along with, from 0 to 1. */
+  follow: number;
+  /** How quickly the view comes closer to the middle of a target while shooting (1/s). */
+  pull: number;
+  /** Shots that miss by less than this still count. */
+  grow: number;
+}
+
+/** A thumb hides what it aims at and has no feel for how far it went. A mouse needs none of it. */
+export const HELP: Readonly<Record<'touch' | 'mouse', Help>> = {
+  touch: { near: 0.075, slow: 0.55, follow: 0.6, pull: 2.6, grow: 0.007 },
+  mouse: { near: 0, slow: 0, follow: 0, pull: 0, grow: 0 },
+};
+
+/** Radians for each pixel. */
+const PER_PIXEL = { touch: 0.0046, mouse: 0.0021 };
+/** A quick swipe turns further than a slow one of the same length, so that turning around takes one: from this many pixels a second, up to that many. */
+const SWIPE = { from: 500, to: 2200, more: 0.75 };
+/** Looking through the sights, everything is larger, so the view turns slower. */
+const ZOOMED = 0.6;
+const HIGHEST = 1.2;
+const LOWEST = -1.0;
+/** Targets further away than this get no help (m). */
+const HELPS_TO = 70;
+
+/** Each shot lifts the view by this much. Most of it comes back down by itself. */
+const KICK = { up: 0.019, aside: 0.006, stays: 0.0025, settles: 9 };
+
+/** How far shots stray, as the angle off the middle of the crosshair. */
+const STRAY = { still: 0.0035, running: 0.021, each: 0.0065, most: 0.03, settles: 5.5, zoomed: 0.35 };
+
+export interface AimNow {
+  /** Where the eye is. */
+  eye: Point;
+  marks: readonly Mark[];
+  help: Help;
+  zoomed: boolean;
+  /** How fast the player moves, 0 standing still to 1 running. */
+  moving: number;
+  /** The player is doing something: turning, walking or shooting. Whoever lets go of everything is left alone. */
+  busy: boolean;
+  shooting: boolean;
+}
+
+export class Aim {
+  public yaw = 0;
+  public pitch = 0;
+  /** What the gun does to the view right now. */
+  private climb = 0;
+  private sway = 0;
+  private bloom = 0;
+  private moving = 0;
+  private zoomed = false;
+  /** Pixels since the last update. */
+  private dx = 0;
+  private dy = 0;
+  private by: 'touch' | 'mouse' = 'mouse';
+  /** The target being helped with, and where it was. */
+  private mark: Mark | null = null;
+  private markYaw = 0;
+  private markPitch = 0;
+
+  constructor(private readonly dice: () => number = Math.random) {}
+
+  /** The mouse or the thumb has moved by so many pixels. */
+  public look(dx: number, dy: number, by: 'touch' | 'mouse'): void {
+    this.dx += dx;
+    this.dy += dy;
+    this.by = by;
+  }
+
+  /** Looks this way at once, without anything left from before. */
+  public face(yaw: number, pitch = 0): void {
+    this.yaw = yaw;
+    this.pitch = pitch;
+    this.climb = this.sway = this.bloom = this.dx = this.dy = 0;
+    this.mark = null;
+  }
+
+  /** Which way the crosshair points, kick included. */
+  public get lookYaw(): number {
+    return this.yaw + this.sway;
+  }
+
+  public get lookPitch(): number {
+    return Math.min(HIGHEST, Math.max(LOWEST, this.pitch + this.climb));
+  }
+
+  /** How far off the middle a shot may go right now. The crosshair opens by as much. */
+  public get stray(): number {
+    return (STRAY.still + (STRAY.running - STRAY.still) * this.moving + this.bloom) * (this.zoomed ? STRAY.zoomed : 1);
+  }
+
+  public update(dt: number, { eye, marks, help, zoomed, moving, busy, shooting }: AimNow): void {
+    this.zoomed = zoomed;
+    this.moving += (moving - this.moving) * (1 - Math.exp(-9 * dt));
+    this.climb *= Math.exp(-KICK.settles * dt);
+    this.sway *= Math.exp(-KICK.settles * dt);
+    this.bloom *= Math.exp(-STRAY.settles * dt);
+
+    const near = help.near > 0 ? this.closest(eye, marks, help.near) : null;
+    let close = 0;
+    if (near) {
+      const { mark, yaw, pitch, off } = near;
+      close = 1 - ramp(off, 0, help.near);
+      if (mark === this.mark && busy) {
+        // Goes along with whatever moves past, and with the player's own steps to the side
+        this.yaw += angleTo(this.markYaw, yaw) * help.follow * close;
+        this.pitch += (pitch - this.markPitch) * help.follow * close;
+      }
+      if (shooting) {
+        const share = (1 - Math.exp(-help.pull * dt)) * close;
+        this.yaw += angleTo(this.yaw, yaw) * share;
+        this.pitch += (pitch - this.pitch) * share;
+      }
+      [this.mark, this.markYaw, this.markPitch] = [mark, yaw, pitch];
+    } else this.mark = null;
+
+    if (this.dx || this.dy) {
+      const pace = Math.hypot(this.dx, this.dy) / Math.max(dt, 1 / 240);
+      const quick = this.by === 'touch' ? 1 + SWIPE.more * ramp(pace, SWIPE.from, SWIPE.to) : 1;
+      const turn = PER_PIXEL[this.by] * quick * (zoomed ? ZOOMED : 1) * (1 - help.slow * close);
+      this.yaw += this.dx * turn;
+      this.pitch -= this.dy * turn;
+      this.dx = this.dy = 0;
+    }
+    this.yaw = angleTo(0, this.yaw);
+    this.pitch = Math.min(HIGHEST, Math.max(LOWEST, this.pitch));
+  }
+
+  /** A shot has gone off. */
+  public kick(): void {
+    const less = this.zoomed ? 0.7 : 1;
+    this.climb += KICK.up * less;
+    this.sway += (this.dice() * 2 - 1) * KICK.aside * less;
+    this.pitch += KICK.stays * less;
+    this.bloom = Math.min(STRAY.most, this.bloom + STRAY.each);
+  }
+
+  /** Which way the next shot goes, as a way of length 1: somewhere inside the crosshair, whose middle points this way. */
+  public shot(out: Point, yaw = this.lookYaw, pitch = this.lookPitch): Point {
+    const far = this.stray * Math.sqrt(this.dice());
+    const around = this.dice() * Math.PI * 2;
+    return wayOf(yaw + (Math.cos(around) * far) / Math.cos(pitch), pitch + Math.sin(around) * far, out);
+  }
+
+  /** The target closest to the crosshair, and how far off its edge that is. */
+  private closest(eye: Point, marks: readonly Mark[], within: number): { mark: Mark; yaw: number; pitch: number; off: number } | null {
+    let best: { mark: Mark; yaw: number; pitch: number; off: number } | null = null;
+    for (const mark of marks) {
+      const [x, y, z] = [mark.x - eye.x, mark.y - eye.y, mark.z - eye.z];
+      const flat = Math.hypot(x, z);
+      const far = Math.hypot(flat, y);
+      if (far > HELPS_TO || far < 0.5) continue;
+      const yaw = Math.atan2(x, -z);
+      const pitch = Math.atan2(y, flat);
+      const off = Math.max(0, Math.hypot(angleTo(this.yaw, yaw) * Math.cos(this.pitch), pitch - this.pitch) - Math.atan(mark.radius / far));
+      if (off < within && (!best || off < best.off)) best = { mark, yaw, pitch, off };
+    }
+    return best;
+  }
+}
+
+/** The way of length 1 for a yaw and a pitch. */
+export function wayOf(yaw: number, pitch: number, out: Point): Point {
+  const flat = Math.cos(pitch);
+  out.x = Math.sin(yaw) * flat;
+  out.y = Math.sin(pitch);
+  out.z = -Math.cos(yaw) * flat;
+  return out;
+}
+
+/** What the pistol does: how quickly it shoots, and when it is empty. */
+export const PISTOL = {
+  rounds: 12,
+  /** Seconds between two shots: with a tap for each, and while the trigger is held. */
+  tapped: 0.15,
+  held: 0.24,
+  reload: 1.35,
+  /** Meters. */
+  reach: 140,
+} as const;
+/** A tap this long before the gun is ready again still counts (s). */
+const EARLY = 0.12;
+
+/** The trigger and what is left to shoot. */
+export class Trigger {
+  public rounds: number = PISTOL.rounds;
+  /** Seconds until it is loaded again, 0 when it is. */
+  public loading = 0;
+  private since = Infinity;
+  private asked = Infinity;
+
+  /** The trigger goes down. */
+  public press(): void {
+    this.asked = 0;
+  }
+
+  public reload(): boolean {
+    if (this.loading > 0 || this.rounds === PISTOL.rounds) return false;
+    this.loading = PISTOL.reload;
+    return true;
+  }
+
+  /** Whether a shot goes off now. `ready` is false while the gun is not up. An empty gun loads by itself. */
+  public update(dt: number, held: boolean, ready: boolean): boolean {
+    this.since += dt;
+    const wants = held || this.asked <= EARLY;
+    const tapped = this.asked <= EARLY;
+    this.asked += dt;
+    if (this.loading > 0) {
+      this.loading = Math.max(0, this.loading - dt);
+      if (this.loading > 0) return false;
+      this.rounds = PISTOL.rounds;
+    }
+    if (this.rounds === 0) {
+      this.reload();
+      return false;
+    }
+    if (!wants || !ready || this.since < (tapped ? PISTOL.tapped : PISTOL.held) - 1e-6) return false;
+    // Also at few frames a second as many shots a minute
+    this.since = held && !tapped && this.since < PISTOL.held + dt ? this.since - PISTOL.held : 0;
+    this.asked = Infinity;
+    this.rounds--;
+    return true;
+  }
+}
+
+/** How far a line from a point goes before it reaches the ground (m), at most `far`. `height` says how high the ground is. */
+export function toGround(from: Point, way: Point, far: number, height: (x: number, z: number) => number): number {
+  const above = (t: number): number => from.y + way.y * t - height(from.x + way.x * t, from.z + way.z * t);
+  if (above(0) < 0) return 0;
+  let last = 0;
+  for (let t = 1.5; ; t = Math.min(far, t + 1.5)) {
+    if (above(t) < 0) {
+      let [over, under] = [last, t];
+      for (let i = 0; i < 7; i++) {
+        const middle = (over + under) / 2;
+        if (above(middle) < 0) under = middle;
+        else over = middle;
+      }
+      return under;
+    }
+    if (t >= far) return far;
+    last = t;
+  }
+}
