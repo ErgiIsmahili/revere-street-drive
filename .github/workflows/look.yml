@@ -63,7 +63,8 @@ jobs:
         if: always() && contains(github.event.head_commit.message, '[poses]') && matrix.part == 1
         env:
           PICTURES: '1'
-        run: python3 scripts/try-aim.py --poses $(printf '%s\n' "$MESSAGE" | sed -n 's/^hold: *//p' | tr -cd 'a-z \n')
+        run: |
+          python3 scripts/try-aim.py --poses $(printf '%s\n' "$MESSAGE" | sed -n 's/^hold: *//p' | tr -cd 'a-z \n')
       - name: Pictures that are kept in the repository
         if: contains(github.event.head_commit.message, 'renew:') && matrix.part != 1
         run: |
