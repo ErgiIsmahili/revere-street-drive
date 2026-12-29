@@ -7,6 +7,7 @@ import { h, icon } from './dom';
 import { setText } from './frameSavers';
 import { sayDistance } from './gpsGuide';
 import { NPC_CAR_FLEET } from './npcVehicleFleet';
+import type { OpenCity } from './openCity';
 
 const PERSON = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5a7.5 7.5 0 0 1 15 0';
 const SHARE = 'M12 15V3M8 7l4-4 4 4M5 12v7a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7';
@@ -23,6 +24,8 @@ export interface Notice {
 
 /** What the page shows and what its buttons do, which friends.ts looks after. */
 interface Does {
+  /** Meeting whoever else is playing. Null where there is no such thing. */
+  city: OpenCity | null;
   notice(): Notice | null;
   waiting(): string;
   lastRoom(): string | null;
@@ -61,16 +64,52 @@ export function friendsPage(ctx: GameContext, page: HTMLElement, does: Does): Fr
     return h('div', { class: 'ph-card friends-notice', role: 'status' }, h('p', {}, text), press);
   };
 
-  const alone = (): (HTMLElement | null | false)[] => {
+  /** The switch for the open city, and how it is going there. */
+  const cityCard = (): HTMLElement | null => {
+    const { city } = does;
+    if (!city) return null;
+    const box = h('input', { type: 'checkbox', checked: city.on, on: { change: () => city.set(box.checked) } });
+    const { size } = room.others;
+    let words = 'Switch it on to drive around with whoever else is playing.';
+    if (city.here) words = size ? `${size === 1 ? 'Somebody else is' : `${size} others are`} driving around right now.` : 'Nobody else is driving right now. Whoever starts the game turns up here.';
+    else if (city.on) words = 'Looking for others…';
+    return h('div', { class: 'ph-card friends-city' }, h('label', { class: 'toggle-row' }, 'Open city', box), h('p', { class: 'ph-note', role: 'status' }, words));
+  };
+
+  /** Everything for being only with friends. */
+  const withFriends = (): (HTMLElement | null | false)[] => {
     const last = does.lastRoom();
     return [
-      h('div', { class: 'friends-crowd', aria: { hidden: 'true' } }, ...PLAYER_COLORS.map((color) => face(color, icon(PERSON, 22)))),
-      h('p', { class: 'friends-lead' }, `Up to ${MAX_PLAYERS} of you, each driving on your own, all in the same Revere.`),
-      notice(),
       h('button', { class: 'ph-btn main wide friends-start', on: { click: does.start } }, 'Start a room'),
       h('div', { class: 'ph-label' }, 'Or type the code of a friend’s room'),
       codeField(does.join),
       last !== null && h('button', { class: 'ph-btn wide friends-last', on: { click: () => does.join(last) } }, `Back to ${last}`),
+    ];
+  };
+
+  const alone = (): (HTMLElement | null | false)[] => [
+    h('div', { class: 'friends-crowd', aria: { hidden: 'true' } }, ...PLAYER_COLORS.map((color) => face(color, icon(PERSON, 22)))),
+    h('p', { class: 'friends-lead' }, `Up to ${MAX_PLAYERS} of you, each driving on your own, all in the same Revere.`),
+    notice(),
+    cityCard(),
+    does.city && h('div', { class: 'ph-label friends-only' }, 'Only you and your friends'),
+    ...withFriends(),
+  ];
+
+  /** In the open city. */
+  const amongOthers = (): (HTMLElement | null | false)[] => {
+    rows = [...room.others.values()].sort((a, b) => a.slot - b.slot).map(friend);
+    const { hidden } = room;
+    return [
+      notice(),
+      cityCard(),
+      h('div', { class: 'ph-label' }, `${room.others.size + 1} of ${MAX_PLAYERS} here`),
+      h('div', { class: 'ph-card' }, person(room.slot, ctx.profile.me.name, h('span', { class: 'friends-doing' }, 'You')), ctx.others.along.welcomeSwitch()),
+      ...rows.map((row) => row.box),
+      hidden > 0 && h('button', { class: 'ph-btn wide friends-more', on: { click: () => room.hideNobody() } }, hidden === 1 ? 'Show the one you have hidden' : `Show the ${hidden} you have hidden`),
+      shareButton(ctx, null),
+      h('div', { class: 'ph-label friends-only' }, 'Only you and your friends'),
+      ...withFriends(),
     ];
   };
 
@@ -103,11 +142,13 @@ export function friendsPage(ctx: GameContext, page: HTMLElement, does: Does): Fr
   const friend = (player: OtherPlayer): Row => {
     const doing = h('span', { class: 'friends-doing' });
     const far = h('span', { class: 'friends-far tabular' });
+    const inCity = does.city?.here === true;
     const buttons = h(
       'div',
-      { class: 'friends-buttons hidden' },
+      { class: `friends-buttons hidden${inCity ? ' three' : ''}` },
       h('button', { class: 'ph-btn', on: { click: () => does.meet(player) } }, 'Meet up'),
-      h('button', { class: 'ph-btn', on: { click: () => does.drive(player) } }, 'Drive there')
+      h('button', { class: 'ph-btn', on: { click: () => does.drive(player) } }, 'Drive there'),
+      inCity && h('button', { class: 'ph-btn', aria: { label: `Hide ${player.card.name}` }, on: { click: () => room.hide(player.id) } }, 'Hide')
     );
     return { player, doing, far, buttons, box: h('div', { class: 'ph-card' }, person(player.slot, player.card.name, doing, far), buttons) };
   };
@@ -128,11 +169,12 @@ export function friendsPage(ctx: GameContext, page: HTMLElement, does: Does): Fr
   let drawn = '';
   const draw = (): void => {
     const people = [...room.others.values()].map((o) => `${o.id} ${o.slot} ${o.card.name}`).join();
-    const now = JSON.stringify([room.state, room.code, room.slot, people, ctx.profile.me.name, does.notice()?.text]);
+    const now = JSON.stringify([room.state, room.code, room.slot, people, ctx.profile.me.name, does.notice()?.text, does.city?.on, does.city?.looking, room.hidden]);
     if (now !== drawn) {
       drawn = now;
       rows = [];
-      const parts = room.state === 'solo' ? alone() : room.state === 'joining' ? joining() : together();
+      const isAlone = room.state === 'solo' || (room.state === 'joining' && does.city?.looking);
+      const parts = isAlone ? alone() : room.state === 'joining' ? joining() : does.city?.here ? amongOthers() : together();
       page.replaceChildren(...parts.filter((part): part is HTMLElement => part instanceof HTMLElement));
     }
     refresh();
@@ -175,22 +217,23 @@ function codeField(join: (code: string) => void): HTMLElement {
   return h('div', {}, h('div', { class: 'friends-code' }, ...boxes, input), hint);
 }
 
-/** Opens the phone's own sharing sheet, or copies the link where there is none. */
-function shareButton(ctx: GameContext, code: string): HTMLElement {
-  const label = h('span', {}, 'Share the link');
+/** Opens the phone's own sharing sheet, or copies the link where there is none. Without a code it leads to the same people in the open city. */
+function shareButton(ctx: GameContext, code: string | null): HTMLElement {
+  const words = code ? 'Share the link' : 'Bring a friend here';
+  const label = h('span', {}, words);
   const share = async (): Promise<void> => {
     const url = ctx.room.invite();
     try {
-      if (navigator.share) return await navigator.share({ title: '02151', text: `Come drive around Revere with me. The room is ${code}.`, url });
+      if (navigator.share) return await navigator.share({ title: '02151', text: `Come drive around Revere with me.${code ? ` The room is ${code}.` : ''}`, url });
       await navigator.clipboard.writeText(url);
       label.textContent = 'Link copied';
-      window.setTimeout(() => (label.textContent = 'Share the link'), 2200);
+      window.setTimeout(() => (label.textContent = words), 2200);
     } catch (error) {
       // Closing the sheet without picking anybody is fine
-      if ((error as Error).name !== 'AbortError') ctx.toast(`Tell your friends the code: ${code}`, 4);
+      if ((error as Error).name !== 'AbortError') ctx.toast(`Tell your friends the code: ${ctx.room.code}`, 4);
     }
   };
-  return h('button', { class: 'ph-btn main wide friends-share', on: { click: () => void share() } }, icon(SHARE, 20), label);
+  return h('button', { class: `ph-btn main wide friends-share${code ? '' : ' friends-more'}`, on: { click: () => void share() } }, icon(SHARE, 20), label);
 }
 
 const face = (color: string, inside: Node | string): HTMLElement =>

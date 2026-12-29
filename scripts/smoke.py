@@ -756,6 +756,39 @@ def play_clock(page: Page, name: str) -> None:
     page.evaluate("() => __revereBench.setTimeOfDay('day')")
 
 
+def play_weather(page: Page, name: str) -> None:
+    """Picks a sky of their own in the Weather app, which the clock at the top goes along with, and goes back to the real Revere."""
+
+    def sky() -> list[Any]:
+        return page.evaluate("() => { const { time, hour, weather } = __revereBench.game().sky; return [time, hour, weather]; }")
+
+    page.evaluate("() => { __revereBench.teleportToLandmark('shirley-ave'); document.getElementById('btn-phone').click(); }")
+    page.click(".phone-app[data-app=weather]")
+    app = page.locator(".phone-page[data-app=weather]")
+    facts = app.locator(".wx-facts").inner_text().split("\n")
+    check(app.is_visible() and any(f.endswith("mph") for f in facts) and any(f.endswith("AM") for f in facts), "the phone has a Weather app", " / ".join(f for f in facts if f))
+    page.click("#weather-picker [data-weather=rain]")
+    check(sky()[2] == "rain" and app.locator(".wx-words").inner_text() == "Rain", "one tap and it rains", str(sky()))
+    page.click("#season-picker [data-season=winter]")
+    page.evaluate("m => { const s = document.querySelector('.wx-day input'); for (const e of ['input', 'change']) { s.value = m; s.dispatchEvent(new Event(e, { bubbles: true })); } }", 1290)
+    check(sky()[:2] == ["night", 21.5] and page.inner_text("#clock-now") == "9:30 PM", "its slider sets the time, and the clock at the top goes along", f"{sky()} {page.inner_text('#clock-now')}")
+    on = app.locator("[aria-pressed=true]").all_inner_texts()
+    check(on == ["Rain", "Winter"], "it shows what is picked", " / ".join(on))
+    app.evaluate("page => (page.scrollTop = 0)")
+    frames(page, 6)
+    show(f"{name}-weather", picture(page, f"{name}-weather"))
+    spills = app.evaluate("page => [...page.querySelectorAll('button, p, dd')].filter((e) => e.offsetWidth && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)")
+    check(not spills, "every word has room", " / ".join(spills))
+    page.click(".wx-back button")
+    now = page.evaluate("() => new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })")
+    on = app.locator("[aria-pressed=true]").all_inner_texts()
+    back = sky()[2] == "clear" and page.inner_text("#clock-now").split(":")[0] == now.split(":")[0]
+    check(back and len(on) == 3 and on[0].startswith("Real weather") and on[1:] == ["Auto", "Auto"], "one button goes back to the real Revere", f"{sky()} {page.inner_text('#clock-now')} {' / '.join(on)}")
+    check(app.locator(".wx-back").is_hidden(), "and then there is nothing to go back from")
+    page.evaluate("() => { __revereBench.game().phone.close(); __revereBench.setSeason('summer'); __revereBench.setTimeOfDay('day'); }")
+    frames(page, 3)
+
+
 def position(page: Page) -> dict[str, Any]:
     return page.evaluate("() => __revereBench.getSnapshot().position")
 
@@ -1074,6 +1107,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
         page.evaluate("t => __revereBench.setTimeOfDay(t)", t_)
         frames(page, 3)
     play_clock(page, name)
+    play_weather(page, name)
     meet_the_end(page, name)
     check(page.evaluate("() => __revereBench.boardBlueLine(0)"), "boarding the Blue Line works")
     frames(page, 5)

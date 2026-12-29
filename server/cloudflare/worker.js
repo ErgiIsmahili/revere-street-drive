@@ -1,4 +1,4 @@
-// Room server 4bf9fcc92afa
+// Room server eaedda904ac0
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -49,6 +49,31 @@ var Letters = class {
   }
 };
 
+// src/net/names.ts
+var NOBODY = "Driver";
+var MOST_DIGITS = 6;
+var plain = (words) => words.replace(/[a-z]/g, (c) => String.fromCharCode((c.charCodeAt(0) - 84) % 26 + 97)).split(" ");
+var ANYWHERE = plain(
+  "shpx shx fuvg avttre avttn snttbg sntbg phag ovgpu juber fyhg ergneq uvgyre cbea cravf intvan chffl nffubyr nefrubyr pbpxfhpx oybjwbo unaqwbo genaal encvfg crqbcuvy zbyrfg wrexbss qvyqb phzfubg qvpxurnq fhpxzl xvyylbh xvyyhe juvgrcbjre fvrturvy jrgonpx ornare gbjryurnq fnaqavt obbof gvggvrf ahqrf baylsnaf fancpung"
+);
+var ALONE = new Set(
+  plain(
+    "snt sntf xvxr fcvp fcvpx puvax tbbx pbba anmv anmvf encr encrq crqb phz pbpx pbpxf qvpxf gjng jnax jnaxre gvgf ubzb qlxr xlf urvy kkk frk frkl nany nahf nff nefr avt avtf avtn xxx wvmm ubr ubrf gubg ahqr ubeal zvys fanc vafgn"
+  )
+);
+var LOOKS_LIKE = { 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", 8: "b", 9: "g" };
+function nameForAll(name) {
+  if (name.replace(/\P{N}/gu, "").length > MOST_DIGITS) return NOBODY;
+  const letters = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+  const read3 = letters.replace(/\d/g, (digit) => LOOKS_LIKE[digit] ?? "");
+  const ways = [read3, read3.replace(/(.)\1+/g, "$1$1"), read3.replace(/(.)\1+/g, "$1")];
+  const bad = ways.some((way) => {
+    const joined = way.replace(/[^a-z]/g, "");
+    return ALONE.has(joined) || ANYWHERE.some((word3) => joined.includes(word3)) || way.split(/[^a-z]+/).some((word3) => ALONE.has(word3));
+  });
+  return bad ? NOBODY : name;
+}
+
 // src/net/protocol.ts
 var PROTOCOL = 1;
 var MAX_PLAYERS = 6;
@@ -66,6 +91,10 @@ var EMOTES = [
 ];
 var CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ";
 var CODE_LENGTH = 5;
+var CITY = "RVR";
+var CITIES = 40;
+var cityCode = (n) => CITY + CODE_LETTERS[Math.floor(n / CODE_LETTERS.length)] + CODE_LETTERS[n % CODE_LETTERS.length];
+var isCity = (code) => code !== null && code.startsWith(CITY);
 var NAME_LENGTH = 14;
 function cleanName(text4) {
   const name = (typeof text4 === "string" ? text4.slice(0, 200) : "").normalize("NFKC").replace(/\s+/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{M}\p{N} ._'-]/gu, "").replace(/(^|[^\p{L}\p{M}])\p{M}+/gu, "$1").replace(/(\p{M}{2})\p{M}+/gu, "$1").replace(/ +/g, " ").trim();
@@ -106,6 +135,7 @@ var Hub = class {
   constructor(now3, parts, saved = null) {
     this.now = now3;
     this.open = saved !== null;
+    this.city = saved?.city === true;
     this.watchedSince = now3();
     const services = {
       now: now3,
@@ -135,10 +165,16 @@ var Hub = class {
   /** The room was made, so it can be joined although nobody is in it. */
   open;
   emptyAt = 0;
+  /** A room of the open city: always open, and full of people who do not know each other. */
+  city;
   /** When somebody last came who may notice that another has gone silent. */
   watchedSince;
   get size() {
     return this.members.size;
+  }
+  get crowd() {
+    const all = [...this.members.values()];
+    return { playing: all.filter((m) => m.goneAt === null).length, free: all.length < MAX_PLAYERS || all.some((m) => m.out) };
   }
   /** Nobody has been here for a day, so the room can be forgotten. */
   get over() {
@@ -159,8 +195,9 @@ var Hub = class {
     }
     return due === Infinity ? null : due;
   }
-  /** A new connection. `whose` is given for one that stayed open while the room was forgotten. Without `mayOpen` it can only join. */
-  connect(line, whose = null, mayOpen = true) {
+  /** A new connection. `whose` is given for one that stayed open while the room was forgotten. Without `mayOpen` it can only join. `city`: this is a room of the open city. */
+  connect(line, whose = null, mayOpen = true, city = false) {
+    this.city ||= city;
     let me = whose;
     let knocks = 0;
     const known2 = me === null ? void 0 : this.members.get(me);
@@ -218,11 +255,12 @@ var Hub = class {
         letters: letters.save()
       })),
       parts,
-      emptyAt: this.emptyAt
+      emptyAt: this.emptyAt,
+      ...this.city && { city: true }
     };
   }
   enter(line, hi, mayOpen) {
-    const card = readCard(hi.card);
+    const card = this.readCard(hi.card);
     const refuse = (why) => {
       line.send(JSON.stringify({ t: "no", why, v: PROTOCOL }));
       line.close(CLOSED.refused, why);
@@ -234,8 +272,8 @@ var Hub = class {
     let member = this.members.get(id);
     if (member && member.key !== hi.key) return refuse("taken");
     if (!member) {
-      if (!this.open && !(hi.make && mayOpen)) return refuse("missing");
-      if (this.open && hi.make) return refuse("taken");
+      if (!this.open && !this.city && !(hi.make && mayOpen)) return refuse("missing");
+      if ((this.open || this.city) && hi.make) return refuse("taken");
       if (this.members.size >= MAX_PLAYERS && !this.freeSeat()) return refuse("full");
     }
     this.open = true;
@@ -264,6 +302,11 @@ var Hub = class {
     for (const letter of member.letters.open()) line.send(letter);
     if (member.out) this.tellParts(id, member, true);
     return id;
+  }
+  /** Among friends a name is their own business. In the open city everybody has to read it. */
+  readCard(from) {
+    const card = readCard(from);
+    return card && this.city ? { ...card, name: nameForAll(card.name) } : card;
   }
   /** Everything about somebody that starts over when the room hears from them again. */
   attention() {
@@ -294,7 +337,7 @@ var Hub = class {
         if (typeof msg.at !== "number" || typeof msg.x?.part !== "string") return;
         return this.tellOthers(id, { t: "x", id, at: msg.at, x: msg.x });
       case "c": {
-        const card = readCard(msg.card);
+        const card = this.readCard(msg.card);
         if (!card || card.id !== id) return;
         member.card = card;
         this.unsaved = true;
@@ -1309,7 +1352,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "4bf9fcc92afa";
+var VERSION2 = "eaedda904ac0";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
@@ -1389,6 +1432,7 @@ var worker_default = {
     const { pathname, host, origin } = new URL(request.url);
     if (pathname === "/server") return frontPage(host);
     if (pathname === "/weather") return tellWeather(request, origin);
+    if (pathname === "/city") return tellCity(request, origin, env);
     const code = ROOM.exec(pathname)?.[1];
     if (!code && pathname !== "/player") return new Response("There is nothing here.", { status: 404 });
     if (code && request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Only for the game.", { status: 426 });
@@ -1408,6 +1452,40 @@ async function tellWeather(request, origin) {
   return new Response(JSON.stringify(weather), {
     headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${Math.round(left)}`, "Access-Control-Allow-Origin": page, Vary: "Origin" }
   });
+}
+var FULL_FOR = 15;
+var QUIET = 3;
+var full = /* @__PURE__ */ new Map();
+async function tellCity(request, origin, env) {
+  const page = request.headers.get("Origin") ?? origin;
+  if (page !== origin && !PAGES.some((known2) => known2.test(page))) return new Response("Only for the game.", { status: 403 });
+  if (!welcome(request.headers.get("CF-Connecting-IP") ?? "", "room", now2())) return new Response("Too often. Wait a few minutes.", { status: 429 });
+  const say = (code, status) => new Response(JSON.stringify({ code }), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": page, Vary: "Origin" }
+  });
+  try {
+    const code = await findCity(env);
+    return say(code, code ? 200 : 503);
+  } catch {
+    return say(null, 503);
+  }
+}
+async function findCity(env) {
+  let empty = null;
+  let quiet = 0;
+  for (let n = 0; n < CITIES && quiet < QUIET; n++) {
+    if (now2() < (full.get(n) ?? 0)) continue;
+    const code = cityCode(n);
+    const { playing, free } = await env.ROOMS.get(env.ROOMS.idFromName(code)).crowd();
+    if (!free) full.set(n, now2() + FULL_FOR);
+    else if (playing > 0) return code;
+    else {
+      empty ??= code;
+      quiet++;
+    }
+  }
+  return empty;
 }
 var now2 = () => Date.now() / 1e3;
 var makes = (request) => new URL(request.url).search === "?make";
@@ -1436,8 +1514,13 @@ var Room = class extends DurableObject2 {
     }
     const { 0: theirs, 1: ours } = new WebSocketPair();
     this.ctx.acceptWebSocket(ours);
-    this.listen(ours, null, makes(request));
+    this.listen(ours, null, makes(request), isCity(ROOM.exec(new URL(request.url).pathname)?.[1] ?? null));
     return new Response(null, { status: 101, webSocket: theirs });
+  }
+  /** For the open city: whether somebody else could play here. */
+  async crowd() {
+    this.after();
+    return this.hub.crowd;
   }
   webSocketMessage(socket, message) {
     const ear = this.ears.get(socket);
@@ -1481,7 +1564,7 @@ var Room = class extends DurableObject2 {
     for (const socket of this.ctx.getWebSockets()) this.listen(socket, socket.deserializeAttachment(), false);
     this.tick();
   }
-  listen(socket, whose, mayOpen) {
+  listen(socket, whose, mayOpen, city = false) {
     const line = {
       send: (text4) => {
         try {
@@ -1491,7 +1574,7 @@ var Room = class extends DurableObject2 {
       },
       close: (code) => hangUp(socket, code)
     };
-    this.ears.set(socket, this.hub.connect(line, whose, mayOpen));
+    this.ears.set(socket, this.hub.connect(line, whose, mayOpen, city));
   }
   /** Whatever was said may have to be written down, or start something that needs the clock. */
   after() {

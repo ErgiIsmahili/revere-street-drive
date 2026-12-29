@@ -1,7 +1,7 @@
 /**
  * Checks the seasons and the real weather without a browser and without asking anybody: which season it is by the date, what
  * comes out of answers of the National Weather Service, whole, odd and broken ones, how often the server
- * (server/cloudflare/worker.js) asks for them, and what the game does with what the server says.
+ * (server/cloudflare/worker.js) asks for them, what the game does with what the server says, and what a player can pick.
  *
  *     npm run verify:weather
  */
@@ -17,7 +17,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { build } = createRequire(import.meta.url)('esbuild'); // comes with vite
 const tmp = mkdtempSync(join(tmpdir(), 'revere-weather-'));
 await build({
-  stdin: { contents: "export * from './src/net/weather'; export * from './src/net/sky'; export * from './src/game/season'; export * from './src/game/realWeather';", resolveDir: ROOT, loader: 'ts' },
+  stdin: { contents: "export * from './src/net/weather'; export * from './src/net/sky'; export * from './src/game/season'; export * from './src/game/realWeather'; export * from './src/game/ownSky'; export * from './src/game/weatherWords';", resolveDir: ROOT, loader: 'ts' },
   bundle: true, format: 'esm', platform: 'node', outfile: join(tmp, 'weather.mjs'), logLevel: 'error',
 });
 const W = await import(pathToFileURL(join(tmp, 'weather.mjs')).href);
@@ -242,7 +242,69 @@ same([await asksIn(2), told.at(-1)], [1, 'rain 0'], 'back online after a moment'
 Object.assign(globalThis, { fetch: real.fetch, setInterval: real.setInterval });
 Date.now = real.now;
 
-// ---------------------------------------------------------------- the sky in a message
+// ---------------------------------------------------------------- a sky of the player's own
+const kept = new Map();
+globalThis.localStorage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) };
+/** Half past two in the afternoon in Revere, and other times of that day. */
+let late = Date.parse('2026-12-28T19:30:00Z');
+const RealDate = Date;
+globalThis.Date = class extends RealDate {
+  constructor(...at) {
+    super(...(at.length ? at : [late]));
+  }
+  static now = () => late;
+};
+const own = (start, time = 'day') => {
+  const it = new W.OwnSky(time, start);
+  const news = [];
+  it.on((what, settled) => news.push(settled ? what : `${what}...`));
+  return { it, news, is: () => [it.weather, it.now.kind, it.timeOfDay, it.hour, Math.round(it.clock * 60) / 60, it.isReal] };
+};
+const drizzle = { kind: 'rain', amount: 0.2, clouds: 1, lying: 0, wind: 6, temperature: 8, at: late - 600e3 };
+{
+  const { it, news, is } = own();
+  same(is(), ['auto', 'clear', 'day', null, 14.5, true], 'nothing picked, and no answer yet');
+  it.hear(drizzle);
+  it.hear({ ...drizzle, kind: 'snow', at: late - 1200e3 });
+  same([is(), news.splice(0)], [['auto', 'rain', 'day', null, 14.5, true], ['weather']], 'the real weather, and an older answer');
+  it.pickWeather('snow');
+  it.hear({ ...drizzle, kind: 'mist', at: late });
+  same([is(), it.real.kind, news.splice(0)], [['snow', 'snow', 'day', null, 14.5, false], 'mist', ['weather', 'words']], 'snow stays, whatever it is like outside');
+  it.pickTime({ by: 'clock', hour: 22 }, false);
+  same([is(), kept.has('revere_time'), news.splice(0)], [['snow', 'snow', 'night', 22, 22, false], false, ['time...']], 'dragging the clock is not remembered');
+  it.pickTime({ by: 'clock', hour: 22.5 });
+  it.pickSeason('fall');
+  same([is(), news.splice(0), W.pickedSeason(), W.season()], [['snow', 'snow', 'night', 22.5, 22.5, false], ['time', 'words'], 'fall', 'fall'], 'letting it go, and the fall');
+  same([own().is(), own('address', 'golden').is().slice(0, 4), own('test').is().slice(0, 4)], [['snow', 'snow', 'night', 22.5, 22.5, false], ['snow', 'snow', 'golden', null], ['clear', 'clear', 'day', null]], 'the next visit, one with ?time=sunset, and a test');
+  late += 12.1 * 3600e3;
+  same(own('saved', 'night').is(), ['snow', 'snow', 'night', null, 2.6, false], 'the time only for half a day');
+  late -= 12.1 * 3600e3;
+  it.backToReal();
+  same([is(), W.pickedSeason(), W.season(), own().is()[5], [...kept.values()]], [['auto', 'mist', 'day', null, 14.5, true], null, W.seasonOn(new RealDate()), true, ['auto', 'null', 'auto']], 'back to the real Revere');
+  news.length = 0;
+  it.tick();
+  late += 90 * 60e3;
+  it.tick();
+  same([is(), news.splice(0)], [['auto', 'mist', 'golden', null, 16, true], ['words', 'time']], 'the sun goes on by itself');
+  same([it.nextTime(), it.nextTime(), it.nextTime()], ['day', 'night', 'golden'], 'T goes through the looks');
+  late += 6 * 3600e3;
+  news.length = 0;
+  it.tick();
+  same([it.timeOfDay, news], ['golden', []], 'and there it stays');
+  const test = own('test').it;
+  test.backToReal();
+  test.pickWeather('rain');
+  same([test.hour, test.isReal, kept.get('revere_weather')], [null, false, 'auto'], 'a test leaves no trace');
+}
+globalThis.Date = RealDate;
+same([W.weatherWords(drizzle), W.weatherWords(W.PICKED.clear), W.weatherWords({ ...W.PICKED.clear, clouds: 0, lying: 0.5 }), W.weatherWords({ ...W.PICKED.snow, amount: 1 }), W.degrees(-2), W.degrees(-17.8)], ['Light rain', 'A few clouds', 'Clear', 'Heavy snow', '28°', '0°'], 'in words');
+for (const season of W.SEASONS) for (const kind of W.WEATHERS) {
+  const [night, golden, day] = ['night', 'golden', 'day'].map((time) => W.usualTemperature(kind, season, time));
+  check(night <= golden && golden <= day && night > -10 && day < 30, `${kind} in ${season}: ${night}, ${golden} and ${day} degrees`);
+  check(kind === 'snow' ? day < 0 : kind !== 'rain' || night > 0, `${kind} in ${season} at ${night} to ${day} degrees`);
+}
+
+// ---------------------------------------------------------------- the sky in a message, for games from before everybody had their own
 const now = { kind: 'snow', amount: 0.35, clouds: 1, lying: 0.6, wind: 5, temperature: -2 };
 const sky = { time: 'night', hour: 21.5, weather: 'snow', real: now };
 same(W.readSky(JSON.parse(JSON.stringify(W.tellSky(sky)))), sky, 'there and back');

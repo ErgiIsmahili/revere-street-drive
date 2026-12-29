@@ -1,14 +1,16 @@
 /**
  * What drawing friends rests on, without a browser: who gets which seat, light copies of cars, wheels, name tags,
- * and that nothing another device says can do harm.
+ * that nothing another device says can do harm, and that everybody in a room keeps a sky of their own.
  *
  *   npm run verify:friends
  */
 import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { WORKER } from '../server/build.mjs';
+import { World } from './rooms-world.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { buildSync } = createRequire(import.meta.url)('esbuild'); // comes with vite
@@ -258,6 +260,66 @@ const pause = () => {};
   same([body.anim, body.stroke, body.sportsPose], ['ball_cross_lefty', 'serve', 'tennis_stroke'], 'A body with a clip and a stroke there are');
   const holds = (anim, sportsPose, posePhase) => G.hasBall({ anim, sportsPose, posePhase });
   same([holds('ball_walk'), holds('idle', 'dribble_left'), holds('walk'), holds('jump', 'dunk', 0.4), holds('jump', 'dunk', 0.9)], [true, true, false, true, false], 'Who has the ball');
+}
+
+// ------------------------------------------------------------ everybody's own sky
+
+{
+  // The Friends app and the sky of two players of today, in a room with a game from when the sky was the same for all
+  const file = join(tmpdir(), `revere-friends-sky-${process.pid}.mjs`);
+  buildSync({
+    stdin: { contents: "export { mountFriends } from './src/game/friends'; export { OwnSky } from './src/game/ownSky'; export { tellSky } from './src/net/sky';", resolveDir: root, loader: 'ts' },
+    bundle: true, format: 'esm', platform: 'node', outfile: file, loader: { '.css': 'empty' }, logLevel: 'error',
+  });
+  /** Stands in for the page and for the parts of the game that do not matter here: whatever is asked of it, it is there and does nothing. */
+  const anything = new Proxy(function () {}, { get: (_, key) => (key === Symbol.toPrimitive ? () => '' : key === Symbol.iterator ? () => [].values() : anything), set: () => true, apply: () => anything });
+  const w = new World(readFileSync(WORKER, 'utf8'));
+  const page = { location: { href: 'https://revere.example/', search: '' }, history: { replaceState() {} }, addEventListener() {}, setTimeout: w.time.setTimeout, clearTimeout: w.time.clearTimeout };
+  Object.assign(globalThis, { window: page, document: anything, HTMLElement: class {} });
+  const { mountFriends, OwnSky, tellSky } = await import(pathToFileURL(file).href);
+  rmSync(file);
+
+  const [ann, bob, old] = ['ann', 'bob', 'old'].map((id) => w.phone(id));
+  const seen = { ann: [], bob: [] };
+  const [annSky, bobSky] = [ann, bob].map((phone) => {
+    const sky = new OwnSky('day');
+    const { room, id } = phone;
+    const send = room.send.bind(room);
+    room.send = (msg, to) => {
+      if (msg.part === 'sky') seen[id].push(`says ${msg.type}`);
+      send(msg, to);
+    };
+    sky.on((news) => seen[id].push(news));
+    const own = { room, sky: { get time() { return sky.timeOfDay; }, get hour() { return sky.hour; }, get weather() { return sky.now.kind; } }, profile: { me: { name: id, intro: 'done' }, on() {} }, toast: (text) => seen[id].push(text) };
+    mountFriends(new Proxy(own, { get: (it, key) => (key in it ? it[key] : anything) }));
+    return sky;
+  });
+  const looks = ({ now, timeOfDay, hour, isReal }) => [now.kind, timeOfDay, hour, isReal];
+  const real = { kind: 'cloudy', amount: 0, clouds: 1, lying: 0, wind: 4, temperature: 3, at: 1000 };
+  for (const sky of [annSky, bobSky]) {
+    sky.pickTime({ by: 'look', time: 'day' });
+    sky.hear(real);
+  }
+  await w.together(ann, bob, old);
+  await w.run(3);
+  const heardByOld = [];
+  old.room.on('sky', (msg) => heardByOld.push(msg.type));
+  same(Object.values(seen).flat().filter((what) => /^says/.test(what)), [], 'Somebody who comes in says nothing about the sky');
+  for (const all of Object.values(seen)) all.length = 0;
+
+  annSky.pickWeather('rain');
+  annSky.pickTime({ by: 'clock', hour: 22 });
+  await w.run(3);
+  same([looks(annSky), looks(bobSky)], [['rain', 'night', 22, false], ['cloudy', 'day', null, false]], 'Ann picks a rainy night, and Bob keeps his cloudy day');
+  same([seen, heardByOld], [{ ann: ['weather', 'time'], bob: [] }, []], 'and nobody hears of it');
+  old.room.send({ part: 'sky', type: 'hello', time: 'golden', hour: null, weather: 'clear' });
+  old.room.send({ part: 'sky', type: 'pick', ...tellSky({ time: 'night', hour: 3, weather: 'snow', real: null }) });
+  old.room.send({ part: 'sky', type: 'real', ...tellSky({ time: 'day', hour: null, weather: 'mist', real: { ...real, kind: 'mist', at: 2000 } }) });
+  await w.run(3);
+  same([looks(annSky), looks(bobSky), seen.ann.length, seen.bob], [['rain', 'night', 22, false], ['cloudy', 'day', null, false], 2, []], 'A game from before picks snow at three in the morning');
+  annSky.backToReal();
+  await w.run(3);
+  same([annSky.now.kind, annSky.isReal, bobSky.now.kind, ann.friend(old) !== undefined, [...ann.errors, ...bob.errors]], ['cloudy', true, 'cloudy', true, []], 'Ann goes back to the real weather');
 }
 
 console.log(JSON.stringify(report, null, 1));

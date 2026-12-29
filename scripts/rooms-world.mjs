@@ -128,9 +128,14 @@ export class Phone {
   /** The page that is open. Once it is closed, nothing in it runs any more. */
   tab = null;
 
-  /** `skew` seconds is how wrong its clock is, and `drift` how much too fast it runs. */
-  constructor(world, id, { name = id, line = LINES.good, skew = 0, drift = 0, page = GAME, server = 'ws://127.0.0.1:1' } = {}) {
-    Object.assign(this, { world, id, line, skew, drift, page, server });
+  /** What the browser keeps on it. */
+  kept = new Map();
+  /** Meeting whoever else is playing (src/game/openCity.ts), or null. */
+  city = null;
+
+  /** `skew` seconds is how wrong its clock is, and `drift` how much too fast it runs. `open`: it goes into the open city by itself. */
+  constructor(world, id, { name = id, line = LINES.good, skew = 0, drift = 0, page = GAME, server = 'ws://127.0.0.1:1', open = false } = {}) {
+    Object.assign(this, { world, id, line, skew, drift, page, server, open });
     this.#bootAt = world.time.now() - 5000 - random() * 60_000;
     this.profile = { id, key: `${id}${'k'.repeat(20)}`, name, look: { person: 'hooper' }, vehicle: { car: 'camry', paint: null }, won: 0 };
     this.changed = new Set();
@@ -153,7 +158,7 @@ export class Phone {
       setTimeout: (work, ms) => time.setTimeout(() => void (tab.open && work()), ms),
       clearTimeout: time.clearTimeout,
       addEventListener: listen('window'),
-      location: { origin: this.page, pathname: '/revere-street-drive/', search: `?rooms=${this.server}` },
+      location: { origin: this.page, pathname: '/revere-street-drive/', search: `?rooms=${this.server}${this.open ? '&city' : ''}` },
     };
     const document = {
       get hidden() {
@@ -164,7 +169,17 @@ export class Phone {
     const bytes = (into) => into.map(() => Math.floor(random() * 256));
     const module = { exports: {} };
     const context = vm.createContext({
-      ...{ module, exports: module.exports, window, document, URLSearchParams },
+      ...{ module, exports: module.exports, window, document, URLSearchParams, URL, AbortController },
+      localStorage: { getItem: (key) => this.kept.get(key) ?? null, setItem: (key, value) => this.kept.set(key, String(value)), removeItem: (key) => this.kept.delete(key) },
+      fetch: (url) =>
+        new Promise((resolve, reject) =>
+          time.setTimeout(async () => {
+            const { status, body } = await world.cloud.fetch(url, { origin: this.page, 'cf-connecting-ip': this.address ?? this.id });
+            if (this.network < 0) reject(new TypeError('Failed to fetch'));
+            else resolve({ ok: status === 200, status, json: async () => JSON.parse(body) });
+          }, 200)
+        ),
+      worldNow: () => time.now(),
       performance: { now: () => (time.now() - this.#bootAt) * (1 + this.drift) + this.skew * 1000 },
       crypto: { getRandomValues: (into) => (into.set(bytes(into)), into) },
       console: { ...console, error: (...what) => this.errors.push(what.map(String).join(' ')) },
@@ -174,7 +189,8 @@ export class Phone {
         }
       },
     });
-    gameCode ??= bundle(`export { mountRoom } from './src/net/room';`);
+    gameCode ??= bundle(`export { mountRoom } from './src/net/room'; export { findCity, hasCity } from './src/net/city'; export { OpenCity } from './src/game/openCity';`);
+    vm.runInContext('Date.now = worldNow', context);
     vm.runInContext(gameCode, context);
     this.room = module.exports.mountRoom({
       profile: {
@@ -183,6 +199,9 @@ export class Phone {
         on: (hear) => this.changed.add(hear),
       },
     });
+    const { hasCity, findCity, OpenCity } = module.exports;
+    this.city = hasCity(false) ? new OpenCity({ room: this.room, find: findCity, ready: () => true, changed: () => {} }) : null;
+    this.city?.start();
   }
 
   card() {
@@ -206,6 +225,7 @@ export class Phone {
       this.world.time.setTimeout(frame, 1000 / fps);
       elapsed += 1 / fps;
       this.room.update(1 / fps, elapsed);
+      this.city?.update(1 / fps);
       if (this.pose) this.room.move(typeof this.pose === 'function' ? this.pose(elapsed) : this.pose);
       this.onFrame?.(elapsed);
       return 'frame';
