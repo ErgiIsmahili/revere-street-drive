@@ -89,7 +89,6 @@
 {"at":[-2334.8,-1252.1],"along":-0.8,"y":4.0,"w":3.2,"h":0.85,"text":"BRIDGE","bg":"#d3cfca","ink":"#a8606f","face":1.99},
 {"at":[-2334.8,-1252.1],"along":-0.8,"y":3.2,"w":3.2,"h":0.6,"text":"PIZZERIA","bg":"#d3cfca","ink":"#a8606f","face":1.99},
 {"at":[-2334.8,-1252.1],"along":0.9,"y":3.2,"w":9.6,"h":0.55,"text":"ROAST BEEF  KABOB  SALAD  SEAFOOD  ICE CREAM","bg":"#3f5a80","ink":"#ecc9d2","face":1.99},
-{"at":[-2909.9,48.9],"along":0.2,"y":4.6,"w":3.4,"h":0.7,"text":"RevereTV","bg":"#737a82","ink":"#1f3f86"},
-{"at":[829.4,-775.3],"along":0.3,"y":4.0,"w":12.5,"h":0.95,"text":"European Collision Works","bg":"#cdbfa5","ink":"#a8242a"}
+{"at":[-2909.9,48.9],"along":0.2,"y":4.6,"w":3.4,"h":0.7,"text":"RevereTV","bg":"#737a82","ink":"#1f3f86"}
 ]
 }
