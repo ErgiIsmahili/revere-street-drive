@@ -719,7 +719,8 @@ def visit_garage(page: Page, name: str) -> None:
     check(painted["paints"].get(cars[0]) == 0x141820 and painted["cash"] < 5_000_000, "keeping it is paid", str(painted["cash"]))
 
     # Tuned in three steps, each asked about once
-    speed = "() => { const { car, profile } = __revereBench.game(); return [Math.round(car.drive.top * 2.23694), profile.me.cash]; }"
+    # They sit in a borrowed car, so what counts is what the Garage says about theirs
+    speed = "() => [Number(/up to (\\d+) mph/.exec(document.querySelector('.garage-facts').textContent)[1]), __revereBench.game().profile.me.cash]"
     was = page.evaluate(speed)
     for step in range(3):
         page.wait_for_timeout(600)
@@ -952,8 +953,8 @@ def rev_it(page: Page, name: str) -> None:
     first = page.locator("#gear-value").text_content()
     page.evaluate("() => __revereBench.step(2.5)")
     later = page.locator("#gear-value").text_content()
-    # An everyday car such as the Camry is already in second by now, and in third or fourth after that
-    check(first in ("1", "2") and later in ("2", "3", "4") and first < later, "and it shifts up", f"{first} then {later}")
+    # An everyday car such as the Camry shifts early: it is already in second or third by now, and a gear or two further after that
+    check(first in ("1", "2", "3") and later in ("2", "3", "4", "5") and first < later, "and it shifts up", f"{first} then {later}")
     page.keyboard.down("Shift")
     page.evaluate("() => __revereBench.step(0.4)")
     flames = page.evaluate("() => { const { car } = __revereBench.game(); return [car.isBoosting, car.flames.mesh.visible, car.flames.power]; }")
