@@ -9,7 +9,7 @@ import type { LoadedGLB } from './assetManager';
 import { type Loan, borrowStandIn, borrowVehicle, realModel } from './friendModels';
 import { buildGarageCar, garageCarLater, keepGarageCar } from './garageCars';
 import { partOf } from './lightModel';
-import { NPC_CAR_FLEET, type NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
+import { NPC_CAR_FLEET, type NpcCarSpec, buildStreetCar, loadStreetCar } from './npcVehicleFleet';
 import { isPhoneMode } from './phoneMode';
 import type { Siren } from './policeCar';
 import type { Presence } from './presence';
@@ -136,10 +136,10 @@ export class VehicleBody {
   public async load(near: boolean, again = true): Promise<void> {
     const { id, street } = this.vehicle;
     if (street) {
-      const asset = await loadNormalizedCarAsset(street);
-      if (asset) {
-        const root = buildTrafficCarMeshFromAsset(asset, true).group;
-        if (await this.makeReady(root)) this.swapIn({ ...NOTHING_MOVES, root }, asset.height);
+      const model = await loadStreetCar(street);
+      if (model) {
+        const built = buildStreetCar(model, this.vehicle.paint ?? street.paints[0]);
+        if (await this.makeReady(built.root)) this.swapIn({ ...NOTHING_MOVES, ...built }, street.height);
         return;
       }
     } else {

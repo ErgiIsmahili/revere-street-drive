@@ -1,4 +1,5 @@
 import '../styles/races.css';
+import { medalName, type Medal } from '../data/raceMedals';
 import { dollars, h } from './dom';
 import { setText } from './frameSavers';
 
@@ -23,6 +24,9 @@ export interface CardView {
   left?: number;
   /** What it paid (dollars). */
   won?: number;
+  /** The medal the time was good for, and what the next one takes. */
+  medal?: Medal | null;
+  next?: string;
   second?: { label: string; press: () => void };
   main?: { label: string; press: () => void };
 }
@@ -37,6 +41,9 @@ const row = ({ place, name, color, me, note, gone }: PlaceView): HTMLElement =>
     note !== '' && h('span', { class: 'race-note tabular' }, note)
   );
 
+/** A medal on its ribbon. One that is not won yet is only an outline. */
+export const medalSign = (medal: Medal, won = true): HTMLElement => h('i', { class: `medal ${medal}${won ? '' : ' open'}`, aria: { hidden: 'true' } });
+
 /** What a race shows on the screen: the board at the top, who is where, the countdown, and a card to answer or to read how it went. */
 export class RaceHud {
   private readonly place = h('b', { class: 'race-value' });
@@ -45,6 +52,9 @@ export class RaceHud {
   private readonly lap = h('span', { class: 'race-value' });
   private readonly time = h('span', { class: 'race-value race-clock tabular' });
   private readonly placeName = h('span', { class: 'race-label' });
+  /** The best medal that can still be had, and until when. */
+  private readonly goal = h('p', { class: 'race-goal hidden' });
+  private goalNow = '';
   private readonly warning = h('p', { class: 'race-warn hidden', role: 'status' });
   private readonly order = h('ol', { class: 'race-order race-field hidden' });
   private readonly board: HTMLElement;
@@ -69,6 +79,7 @@ export class RaceHud {
         stat(h('span', { class: 'race-label' }, 'TIME'), this.time),
         h('button', { class: 'race-leave', title: 'Leave the race', aria: { label: 'Leave the race' }, on: { click: leave } }, '×')
       ),
+      this.goal,
       this.warning
     );
     document.getElementById('app')!.append(this.board, this.order, this.count);
@@ -89,6 +100,14 @@ export class RaceHud {
     setText(this.lapName, what.lapName);
     setText(this.lap, what.lap);
     setText(this.time, what.time);
+  }
+
+  public aim(goal: { medal: Medal; words: string } | null): void {
+    const now = goal ? goal.medal + goal.words : '';
+    if (now === this.goalNow) return;
+    this.goalNow = now;
+    this.goal.replaceChildren(...(goal ? [medalSign(goal.medal), goal.words] : []));
+    this.goal.classList.toggle('hidden', !goal);
   }
 
   /** Something is wrong, or pressing. */
@@ -126,10 +145,12 @@ export class RaceHud {
     this.drawn = now;
     const button = (what: CardView['main'], kind: string) => what && h('button', { class: `ph-btn${kind}`, on: { click: what.press } }, what.label);
     const parts = [
+      view.medal && h('div', { class: 'race-medal' }, medalSign(view.medal), h('b', {}, `${medalName(view.medal)} medal`)),
       h('b', { class: 'race-title' }, view.title),
       h('span', { class: 'race-sub' }, view.sub),
       view.places && h('ol', { class: 'race-order' }, ...view.places.map(row)),
       view.won ? h('span', { class: 'race-won' }, `+${dollars(view.won)}`) : null,
+      view.next && h('span', { class: 'race-next' }, view.next),
       left !== undefined && h('div', { class: 'ride-timer' }, this.bar),
       h('div', { class: 'race-answers' }, button(second, ''), button(main, ' main')),
     ];

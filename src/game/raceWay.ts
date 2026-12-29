@@ -117,5 +117,8 @@ export function raceTime(seconds: number): string {
   return `${Math.floor(hundredths / 6000)}:${String(Math.floor(rest / 100)).padStart(2, '0')}.${String(rest % 100).padStart(2, '0')}`;
 }
 
+/** 85 as "1:25". */
+export const wholeTime = (seconds: number): string => raceTime(seconds).slice(0, -3);
+
 /** 1 as "1st". */
 export const ordinal = (n: number): string => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
