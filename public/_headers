@@ -1,6 +1,13 @@
 # How long a browser may keep a file, at Cloudflare. Without this it asks about every single one on every visit.
 # Rules go by the alphabet, not by their order here, and "!" takes back what an earlier one said.
 
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://revere-street-drive.ergi-ismahili.workers.dev wss://revere-street-drive.ergi-ismahili.workers.dev blob: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+
 # Built files get a new name whenever something in them changes
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

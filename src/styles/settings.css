@@ -140,6 +140,24 @@ h3 + .set {
   outline-offset: 2px;
 }
 
+/* The way to another app, where there is more to choose from */
+.set-way {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.set-way .set-name {
+  margin: 0;
+}
+.settings .set-way p {
+  margin-top: 2px;
+}
+.set-way .chip-btn {
+  flex: none;
+  padding-inline: 14px;
+}
+
 /* No keyboard, no keys */
 @media (hover: none) and (pointer: coarse) {
   .set kbd {
