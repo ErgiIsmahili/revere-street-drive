@@ -150,7 +150,7 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
   // ---------------------------------------------------------------- calling and joining
   /** The player could come along, and has not said anything yet. */
   const mayCall = (race: RaceNews): boolean =>
-    race.stage === 'call' && ways.get(race.course)?.gates === race.gates && !closed.has(race.id) && !run && profile.me.intro === 'done' && profile.me.tutorial !== 'todo';
+    race.stage === 'call' && ways.get(race.course)?.gates === race.gates && !closed.has(race.id) && !run && profile.me.intro === 'done';
 
   const call = (course: RaceCourse, where: Where): void => {
     const stay = ctx.whyStay();
