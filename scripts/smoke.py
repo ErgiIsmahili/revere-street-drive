@@ -756,6 +756,41 @@ def play_clock(page: Page, name: str) -> None:
     page.evaluate("() => __revereBench.setTimeOfDay('day')")
 
 
+def play_race(page: Page, name: str) -> None:
+    """Against the clock: onto the grid, the countdown, through a gate, and out of it again."""
+    game = "__revereBench.game()"
+    page.evaluate("() => document.getElementById('btn-mode-run').click()")
+    frames(page, 2)
+    page.evaluate("() => document.querySelector('.race-course .race-ways .ph-btn:last-child').click()")
+    frames(page, 2)
+    check(page.evaluate(f"() => {game}.racing()") and page.locator(".race-board").is_visible() and page.locator("#phone").is_hidden(), "a race against the clock begins on the grid")
+    before = position(page)
+    page.keyboard.down("ArrowUp")
+    frames(page, 4)
+    page.keyboard.up("ArrowUp")
+    here = position(page)
+    check(abs(here["x"] - before["x"]) + abs(here["z"] - before["z"]) < 1, "nobody starts before the countdown is over")
+    page.wait_for_function("() => document.querySelector('.race-count').textContent === 'Go!'", timeout=60_000)
+    frames(page, 2)
+    picture(page, f"{name}-race")
+    # Through the first gate, as its marks say where it is
+    page.evaluate("""() => {
+      const { car, scene } = __revereBench.game();
+      const gate = scene.children.find((o) => o.visible && o.isGroup && o.children.length === 6);
+      const h = -gate.rotation.y, at = (m) => { car.x = gate.position.x + Math.sin(h) * m; car.z = gate.position.z - Math.cos(h) * m; };
+      let m = -6;
+      at(m);
+      return new Promise((done) => { const step = () => ((m += 1.5), at(m), m < 6 ? requestAnimationFrame(step) : done()); requestAnimationFrame(() => requestAnimationFrame(step)); });
+    }""")
+    frames(page, 3)
+    page.wait_for_timeout(300)
+    said = page.locator(".race-board .race-stat").nth(1).inner_text().split("\n")
+    check(said[0] == "LAP" or said[1].startswith("2 "), "through the first gate", " ".join(said))
+    page.locator(".race-leave").click()
+    frames(page, 2)
+    check(not page.evaluate(f"() => {game}.racing()") and page.locator(".race-board").is_hidden(), "and out of the race again")
+
+
 def play_weather(page: Page, name: str) -> None:
     """Picks a sky of their own in the Weather app, which the clock at the top goes along with, and goes back to the real Revere."""
 
@@ -1093,10 +1128,14 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     frames(page, 2)
     page.evaluate("() => document.getElementById('btn-mode-run').click()")
     frames(page, 2)
+    check(page.locator(".phone-page[data-app=races] .race-course").count() > 3, "Race shows the courses", page.locator(".phone-page[data-app=races] .race-lead").text_content() or "")
+    page.evaluate("() => document.querySelector('.race-tour').click()")
+    frames(page, 2)
     here = position(page)
     beach = (abs(here["x"] - a["x"]) + abs(here["z"] - a["z"])) < 30
     check(not here["onFoot"] and beach, "a race started on foot begins in the car")
     page.evaluate("() => document.getElementById('btn-mode-roam').click()")
+    play_race(page, name)
 
     play_courts(page, name)
     play_celebrations(page, name)

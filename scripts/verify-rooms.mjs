@@ -18,7 +18,7 @@ const ok = (good, what) => good || failed.push(`${name}: ${what}`);
 const same = (is, should, what) => ok(JSON.stringify(is) === JSON.stringify(should), `${what}: ${JSON.stringify(is)}, wanted ${JSON.stringify(should)}`);
 
 const worker = readFileSync(WORKER, 'utf8');
-const N = load(`export * from './src/net/hub'; export * from './src/net/wire'; export * from './src/net/protocol';`);
+const N = load(`export * from './src/net/hub'; export * from './src/net/wire'; export * from './src/net/protocol'; export { standings } from './src/net/race';`);
 
 const worlds = [];
 const world = () => {
@@ -526,6 +526,109 @@ check('the open city and its server', async () => {
   const hourly = (used.messages - before.messages + used.requests - before.requests) * 2;
   ok(hourly < 130, `driving alone in the open city: ${hourly} messages and requests an hour`);
   ok(used.rowsWritten - before.rowsWritten < 20, `${used.rowsWritten - before.rowsWritten} rows written in half an hour alone`);
+});
+
+check('a race', async () => {
+  const w = world();
+  const phones = ['ann', 'bob', 'cat'].map((id) => w.phone(id, { line: LINES.phone }));
+  const [ann, bob, cat] = phones;
+  for (const p of phones) {
+    p.pose = standing();
+    p.news = [];
+    p.room.on('race', (msg, from) => p.news.push([msg.type === 'news' ? msg.race : msg.why, from]));
+    p.race = () => p.news.at(-1)?.[0];
+    p.tell = (msg) => p.room.send({ part: 'race', ...msg });
+  }
+  await w.together(...phones);
+  const course = { course: 'test', gates: 4, length: 2000 };
+  ann.tell({ type: 'call', ...course });
+  await w.run(0.5);
+  same([bob.race()?.stage, bob.race()?.by, bob.race()?.racers.map((r) => r.id), cat.news.at(-1)?.[1]], ['call', 'ann', ['ann'], null], 'everybody hears of it');
+  const { id } = ann.race();
+  bob.tell({ type: 'call', ...course });
+  await w.run(0.5);
+  same(bob.race(), 'busy', 'only one at a time');
+  bob.tell({ type: 'in', race: id });
+  await w.run(0.5);
+  same([ann.race().stage, ann.race().racers.length], ['call', 2], 'one comes along, and one has said nothing yet');
+  cat.tell({ type: 'out', race: id });
+  await w.run(0.5);
+  const start = ann.race().start;
+  same([ann.race().stage, bob.race().start === start, ann.race().racers.map((r) => r.id).sort()], ['race', true, ['ann', 'bob']], 'everybody has answered, so it starts at once');
+  ok(start - ann.room.now() > 6 && start - ann.room.now() < 8.5, `it starts in ${start - ann.room.now()} s`);
+
+  // Through the gates, and what cannot be
+  const pass = (p, n, at) => p.tell({ type: 'gate', race: id, gates: n, at });
+  await w.run(9);
+  pass(ann, 1, ann.room.now());
+  pass(bob, 1, ann.room.now() + 20);
+  pass(bob, 2, bob.room.now());
+  pass(cat, 1, cat.room.now());
+  await w.run(0.5);
+  same(ann.race().racers.map((r) => `${r.id} ${r.gates}`).sort(), ['ann 0', 'bob 0'], 'half a kilometer in one second, a time to come, a gate left out');
+  await w.run(12);
+  // Bob is in a tunnel, and what he says comes late but counts
+  bob.tunnel(9);
+  pass(bob, 1, bob.room.now());
+  await w.run(1);
+  pass(ann, 1, ann.room.now());
+  await w.run(9);
+  same(N.standings(ann.race()).map((r) => `${r.id} ${r.gates}`), ['bob 1', 'ann 1'], 'who was there first, not who said so first');
+  for (const n of [2, 3]) {
+    await w.run(10);
+    pass(ann, n, ann.room.now());
+    pass(bob, n, bob.room.now());
+  }
+  await w.run(10);
+  const [first, second] = [ann.room.now(), ann.room.now() + 0.05];
+  pass(ann, 4, second);
+  await w.run(0.2);
+  pass(bob, 4, first);
+  await w.run(1);
+  same([cat.race().stage, N.standings(cat.race()).map((r) => r.id), +(N.standings(cat.race())[0].at - first).toFixed(3)], ['over', ['bob', 'ann'], 0], 'won by a twentieth of a second');
+  await w.run(40);
+  same(ann.race(), null, 'and then it is history');
+
+  // Nobody comes along, and the one who called it gives up
+  cat.tell({ type: 'call', ...course });
+  await w.run(27);
+  same([cat.race().stage, cat.race().racers.length], ['race', 1], 'alone after a while');
+  cat.tell({ type: 'out', race: cat.race().id });
+  await w.run(0.5);
+  same([ann.race().stage, ann.race().racers[0].out], ['over', true], 'given up');
+
+  // The one who called it leaves before it starts, another one in the middle of it, and the server forgets everything in between
+  ann.tell({ type: 'call', ...course });
+  await w.run(0.5);
+  bob.tell({ type: 'in', race: ann.race().id });
+  await w.run(0.5);
+  ann.room.leave();
+  await w.run(0.5);
+  same([bob.race().by, bob.race().racers.map((r) => r.id)], ['bob', ['bob']], 'somebody else has the say');
+  cat.tell({ type: 'in', race: bob.race().id });
+  await w.run(5);
+  same(bob.race().stage, 'race', 'and it starts');
+  w.cloud.room(bob.room.code).crash();
+  await w.run(20);
+  same([bob.race()?.stage, cat.race()?.racers.length], ['race', 2], 'after the server started over');
+  const late = w.phone('dee');
+  late.room.on('race', (msg) => (late.race = msg.race));
+  await w.until(late.room.join(bob.room.code));
+  await w.run(1);
+  same(late.race?.id, bob.race().id, 'somebody who comes later knows about it');
+  const second4 = bob.race().id;
+  for (let n = 1; n <= 4; n++) {
+    await w.run(10);
+    cat.tell({ type: 'gate', race: second4, gates: n, at: cat.room.now() });
+  }
+  await w.run(5);
+  same([bob.race().stage, N.standings(bob.race())[0].id, bob.race().until - bob.room.now() < 60], ['race', 'cat', true], 'the last one has a minute');
+  await w.run(65);
+  ok(bob.race() === null || (bob.race().stage === 'over' && bob.race().racers.find((r) => r.id === 'bob').out), 'and then it is over without him');
+  bob.tell({ type: 'call', course: '<b>', gates: 4, length: 2000 });
+  bob.tell({ type: 'call', course: 'test', gates: 1e9, length: 2000 });
+  await w.run(1);
+  same(bob.race(), 'odd', 'a course that cannot be');
 });
 
 check('emotes', async () => {

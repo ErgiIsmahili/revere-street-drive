@@ -1,0 +1,291 @@
+/* Races: the board at the top and the cards (src/game/raceHud.ts), and the Races app (src/game/raceApp.ts) */
+.race-board {
+  position: fixed;
+  top: max(60px, calc(env(safe-area-inset-top) + 48px));
+  left: 50%;
+  z-index: 18;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.race-board .race-hud {
+  position: relative;
+  top: auto;
+  left: auto;
+  max-width: 100%;
+  transform: none;
+  pointer-events: auto;
+}
+.race-board .race-stat {
+  min-width: 52px;
+}
+.race-board .race-value small {
+  font-size: 0.72em;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.race-board .race-clock {
+  min-width: 68px;
+  color: var(--accent);
+}
+.race-leave {
+  appearance: none;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  margin: 0 -6px 0 -4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+/* Easier to hit than it looks */
+.race-leave::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.race-warn {
+  margin: 0;
+  padding: 3px 12px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #17191c;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* Who is where */
+.race-order {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.race-row {
+  display: grid;
+  grid-template-columns: 18px 9px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.race-row i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.race-row.me {
+  color: var(--accent);
+}
+.race-row.gone {
+  opacity: 0.55;
+}
+.race-place {
+  text-align: right;
+}
+.race-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.race-note {
+  font-variant-numeric: tabular-nums;
+}
+.race-field {
+  position: fixed;
+  top: 96px;
+  right: max(18px, env(safe-area-inset-right));
+  z-index: 17;
+  pointer-events: none;
+  min-width: 118px;
+  max-width: 190px;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.75), 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+/* Three, two, one */
+.race-count {
+  position: fixed;
+  top: 32%;
+  left: 50%;
+  z-index: 27;
+  color: #fff;
+  font-size: clamp(64px, 20vmin, 150px);
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5), 0 6px 34px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.race-count.in {
+  animation: race-count 0.42s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes race-count {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.7);
+  }
+}
+
+/* A race that is called, and how one went */
+.race-card {
+  display: grid;
+  gap: 2px;
+}
+.race-card .race-title {
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.race-sub {
+  color: var(--ink-muted);
+  font-size: 14.5px;
+}
+.race-card .race-order {
+  gap: 4px;
+  margin: 9px 0 3px;
+}
+.race-card .race-row {
+  font-size: 16px;
+}
+.race-won {
+  margin-top: 4px;
+  color: #4ade80;
+  font-size: 19px;
+  font-weight: 800;
+}
+.race-card .ride-timer {
+  margin-left: 0;
+}
+.race-card .ride-timer i {
+  background: var(--accent);
+}
+.race-answers {
+  display: flex;
+  gap: 8px;
+  margin-top: 11px;
+}
+.race-answers .ph-btn {
+  flex: 1;
+}
+.race-answers .main {
+  flex: 1.6;
+}
+
+/* The app */
+.phone-page .race-lead {
+  margin: 0 2px 12px;
+}
+.race-course {
+  margin-bottom: 10px;
+}
+.race-about {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.race-about .grow {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+.race-map {
+  flex: none;
+  width: 66px;
+  height: 66px;
+}
+.race-map path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3.2;
+}
+.race-map circle {
+  fill: #fff;
+  stroke: #17191c;
+  stroke-width: 1.5;
+}
+.race-course-name {
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.race-blurb {
+  display: block;
+  color: var(--ink-muted);
+  font-size: 14px;
+  line-height: 1.25;
+}
+.race-facts {
+  font-size: 14px;
+  font-weight: 600;
+}
+.race-ways {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+.race-ways.one {
+  grid-template-columns: 1fr;
+}
+.race-ways .ph-btn {
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.race-tour {
+  width: 100%;
+  margin-top: 10px;
+}
+.race-called {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  border-color: var(--accent);
+}
+
+/* On phones: under the map and the speed, with who is where beside it */
+@media (max-width: 860px), (pointer: coarse) {
+  .race-board {
+    top: max(200px, calc(env(safe-area-inset-top) + 190px));
+  }
+  .race-field {
+    top: max(296px, calc(env(safe-area-inset-top) + 286px));
+    right: max(12px, env(safe-area-inset-right));
+  }
+  .race-count {
+    top: 43%;
+  }
+}
+/* Sideways there is room at the top in the middle */
+@media (max-height: 520px) {
+  .race-board {
+    top: max(52px, calc(env(safe-area-inset-top) + 44px));
+  }
+  .race-field {
+    top: 148px;
+    right: max(14px, env(safe-area-inset-right));
+  }
+  .race-count {
+    top: 40%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .race-count.in {
+    animation: none;
+  }
+}
