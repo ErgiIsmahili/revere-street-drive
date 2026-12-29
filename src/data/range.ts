@@ -15,6 +15,8 @@ export interface TargetSpot {
   slides?: { by: number; every: number };
   /** Larger than the others by so much, to be seen from far away. */
   large?: number;
+  /** How high its middle is (m), for a plate that has to be seen over a fence. */
+  high?: number;
 }
 
 /** The near ones come first. Three of them move. */
@@ -33,9 +35,9 @@ export const TARGETS: readonly TargetSpot[] = [
 
 /** For whoever has a scope: far out to the right, over the open ground. They are not part of a round, and get up again by themselves. */
 export const FAR_TARGETS: readonly TargetSpot[] = [
-  { kind: 'plate', ahead: 24.7, right: 76.1, large: 1.6 },
-  { kind: 'plate', ahead: 29, right: 116.4, large: 2 },
-  { kind: 'plate', ahead: 29.5, right: 167.4, large: 2.5 },
+  { kind: 'plate', ahead: 24.7, right: 76.1, large: 1.8, high: 5 },
+  { kind: 'plate', ahead: 29, right: 116.4, large: 2.4, high: 5.6 },
+  { kind: 'plate', ahead: 29.5, right: 167.4, large: 3, high: 6.4 },
 ];
 
 /** Shipping containers behind it all, and concrete barriers to stand behind. `turn` is from across to ahead. */

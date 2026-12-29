@@ -101,7 +101,7 @@ export class RangeRound {
       t.y = this.height(t.x, t.z);
       t.down = Math.min(1, Math.max(0, t.down + (t.up ? -dt / RISES_S : dt / FALLS_S)));
       t.shaken += dt;
-      [t.mark.x, t.mark.y, t.mark.z] = [t.x, t.y + (kind === 'plate' ? PLATE.middle : BOARD.chest + 0.08), t.z];
+      [t.mark.x, t.mark.y, t.mark.z] = [t.x, t.y + (kind === 'plate' ? (t.spot.high ?? PLATE.middle) : BOARD.chest + 0.08), t.z];
     }
   }
 
@@ -130,7 +130,8 @@ export class RangeRound {
       const t = ((target.x - from.x) * nx + (target.z - from.z) * nz) / toward;
       if (t <= 0 || t >= (best?.far ?? far)) continue;
       const across = (from.x + way.x * t - target.x) * -nz + (from.z + way.z * t - target.z) * nx;
-      const part = partAt(target.spot.kind, across, from.y + way.y * t - target.y, grow * t, target.spot.large);
+      const { kind, large, high } = target.spot;
+      const part = partAt(kind, across, from.y + way.y * t - target.y, grow * t, large, high);
       if (part) best = { target, part, far: t };
     }
     return best;
@@ -164,8 +165,8 @@ export class RangeRound {
 }
 
 /** What of a target is there: `across` its middle and `up` from the ground, with `more` around it. */
-export function partAt(kind: TargetSpot['kind'], across: number, up: number, more: number, large = 1): Part | null {
-  if (kind === 'plate') return Math.hypot(across, up - PLATE.middle) <= PLATE.radius * large + more ? 'plate' : null;
+export function partAt(kind: TargetSpot['kind'], across: number, up: number, more: number, large = 1, high = PLATE.middle): Part | null {
+  if (kind === 'plate') return Math.hypot(across, up - high) <= PLATE.radius * large + more ? 'plate' : null;
   if (Math.hypot(across, up - BOARD.head) <= BOARD.headRadius + more * 0.5) return 'head';
   return Math.abs(across) <= BOARD.half.across + more && Math.abs(up - BOARD.chest) <= BOARD.half.up + more ? 'chest' : null;
 }

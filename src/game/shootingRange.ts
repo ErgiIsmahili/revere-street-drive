@@ -109,9 +109,10 @@ export class ShootingRange {
       hinge.rotation.order = 'YXZ';
       hinge.rotation.y = -target.faces;
       if (target.spot.kind === 'plate') {
-        add(hinge, plateLeg, dark);
-        add(hinge, plate, steel, PLATE.middle, 0.012, target.spot.large);
-        add(hinge, plateDot, yellow, PLATE.middle, 0.012 + 0.012 * (target.spot.large ?? 1), target.spot.large);
+        const { large = 1, high = PLATE.middle } = target.spot;
+        add(hinge, high === PLATE.middle ? plateLeg : leg(high), dark);
+        add(hinge, plate, steel, high, 0.012, large);
+        add(hinge, plateDot, yellow, high, 0.012 + 0.012 * large, large);
       } else {
         for (const x of [-0.16, 0.16]) {
           const post = new THREE.Mesh(boardLeg, dark);

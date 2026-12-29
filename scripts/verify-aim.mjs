@@ -432,7 +432,7 @@ console.log('The range');
   });
   check(seen.length === 3 && seen.every((s) => s.free && s.hit && s.ok) && seen[2].far > 160 && seen[2].far < G.gunInfo('silent').reach, 'three more stand far out, with nothing in the way', seen.map((s) => `${s.far.toFixed(0)} m`).join(', '));
   const scoped = G.gunInfo('sniper');
-  const misses = Math.atan(0.19 * 2.5 / seen[2].far);
+  const misses = Math.atan(0.19 * 3 / seen[2].far);
   check(scoped.stray.still * scoped.stray.aiming < misses, 'and through a scope they can be hit every time', `${(scoped.stray.still * scoped.stray.aiming * seen[2].far * 100).toFixed(0)} cm off at most`);
   round.again();
   round.shot(true);
