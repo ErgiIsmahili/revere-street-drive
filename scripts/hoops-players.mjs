@@ -17,6 +17,7 @@ buildSync({
     contents: `
       export * from './src/data/kings';
       export * from './src/game/celebrations';
+      export * from './src/game/dunkRun';
       export * from './src/game/halfCourt';
       export * from './src/game/hoopsFlight';
       export * from './src/game/hoopsMatch';
@@ -395,6 +396,12 @@ const TRICKS = {
   'crossover, then a dunk': (p, say) => {
     say.to(0.5, 0);
     say.keys.special = say.rim > 3 && p.crossoverCooldown <= 0;
+    // As soon as the button says so, and a layup when it never does
+    if (p.hud.buttons.shoot === 'Dunk' || say.rim < 1.3) say.shoot();
+  },
+  'crossover, then to the rim': (p, say) => {
+    say.to(0.5, 0);
+    say.keys.special = say.rim > 3 && p.crossoverCooldown <= 0;
     if (say.rim < 3.6) say.shoot();
   },
   'step-back, then a deep shot': (p, say) => {
@@ -410,8 +417,8 @@ const TRICKS = {
   'jumping all the time': (p, say) => Object.assign(say.keys, { sprint: true, shoot: true }),
   'reaching for the ball all the time': (p, say) => Object.assign(say.keys, { sprint: true, special: true }),
 };
-export const ATTACKS = Object.keys(TRICKS).slice(0, 3);
-export const DEFENSES = Object.keys(TRICKS).slice(3);
+export const ATTACKS = Object.keys(TRICKS).slice(0, 4);
+export const DEFENSES = Object.keys(TRICKS).slice(4);
 
 class OneTrick extends Somebody {
   #was = {};

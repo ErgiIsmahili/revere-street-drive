@@ -967,7 +967,13 @@ function getRevereRouteShieldSlot(name: string): number | null {
 // 5. MAIN BUILDER: TRAFFIC SIGNALS, SIGNS, AND PAVEMENT MARKINGS
 // ---------------------------------------------------------------------------
 /** Streets that come before the ones they cross, however little is left to drive between the parked cars. */
-const COMES_FIRST = new Set(['Ocean Avenue', 'Winthrop Avenue', 'North Shore Road']);
+const COMES_FIRST: Record<string, [twoWay: number, oneWay: number]> = {
+  'Ocean Avenue': [11.4, 8.5],
+  'Winthrop Avenue': [11.4, 8.5],
+  'North Shore Road': [11.4, 8.5],
+  'Washington Avenue': [10.6, 8.8],
+  'Malden Street': [10.6, 8.8],
+};
 
 interface JunctionLeg {
   roadIdx: number;
@@ -1033,7 +1039,7 @@ export function buildRevereTrafficAndSigns(
     const cross = isMeasuredBroadway(road) ? [6.2, 6.4, 7.4][(road.ln ?? 2) - 2] ?? 6.2 : halfW;
     // By the room there is to drive; a parking lane counts for half. The traffic plan depends on it, so streets that were
     // measured after that was made keep the place they had
-    const rank = road.pk && COMES_FIRST.has(roadName) ? (road.ow ? 8.5 : 11.4) : drive + cross;
+    const rank = road.pk && COMES_FIRST[roadName] ? COMES_FIRST[roadName][road.ow ? 1 : 0] : drive + cross;
     const roadY = road.t === 0 ? 0.115 : road.t === 1 ? 0.095 : 0.075;
     const swSpec = getRoadSidewalkSpec(road);
     const oneWay = Boolean(road.ow);

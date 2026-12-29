@@ -38,6 +38,7 @@ export interface RoadData {
   pk?: [number, number]; // measured on the aerial photo: parking lanes left and right of the driving lanes along p[] (m)
   sh?: 1; // what `pk` leaves beside the lanes is paved shoulder, where nobody parks
   nw?: 1; // the photo shows no sidewalk
+  mk?: 'none' | 'middle'; // what the photo shows of lines along it, where that is not usual: none, or only a double one in the middle
   p: [number, number][];
 }
 
