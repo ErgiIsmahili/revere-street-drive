@@ -1,7 +1,7 @@
 import workletUrl from './engine.worklet.ts?worker&url';
 import { BANK_RATE, ENGINE_BANKS, type BankName } from '../data/engineLoops';
 import { EngineMix, type Tape, type Word } from './engineVoice';
-import type { Engine } from './engines';
+import type { Engine, Motor } from './engines';
 import type { Revs } from './gearbox';
 
 const FILES = import.meta.glob<string>('../assets/engines/*.wav', { query: '?url', import: 'default', eager: true });
@@ -21,7 +21,7 @@ export class EngineSound {
   /** The recordings that have arrived, or are on their way. */
   private readonly tapes = new Map<BankName, Promise<Tape | null>>();
   private say: ((word: Word) => void) | null = null;
-  private engine: Engine | null = null;
+  private engine: Engine | Motor | null = null;
   private runs = false;
   /** It was switched off, so it needs the starter to come back. */
   private off = false;
@@ -31,18 +31,20 @@ export class EngineSound {
   }
 
   /** Call each frame while somebody drives. */
-  public drive(engine: Engine, { rpm, load, gear }: Revs, nitro: boolean): void {
+  public drive(engine: Engine | Motor, { rpm, load, gear }: Revs, nitro: boolean): void {
     if (!this.say) return;
     if (engine !== this.engine) {
       this.engine = engine;
       this.runs = false;
       this.say({ engine });
-      void this.tape(engine.tape.bank).then((tape) => {
-        // Until then it was worked out. Now the real one takes over, without the starter
-        if (!tape || engine !== this.engine) return;
-        this.say?.({ engine, tape });
-        if (this.runs) this.say?.({ run: true, crank: false });
-      });
+      if ('tape' in engine) {
+        void this.tape(engine.tape.bank).then((tape) => {
+          // Until then it was worked out. Now the real one takes over, without the starter
+          if (!tape || engine !== this.engine) return;
+          this.say?.({ engine, tape });
+          if (this.runs) this.say?.({ run: true, crank: false });
+        });
+      }
     }
     if (!this.runs) {
       this.runs = true;
