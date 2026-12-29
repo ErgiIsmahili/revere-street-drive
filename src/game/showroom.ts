@@ -5,17 +5,17 @@ import { forgetOldGarageCars, hasGarageFile, loadGarageCar } from './garageCars'
 import { keepCrisp } from './phoneMode';
 
 /** The color everything fades into, which is also that of the menus around it. */
-const DARK = '#0d131a';
+export const DARK = '#0d131a';
 /** How far away the camera stands (m). Far, like a long lens, so that cars keep their proportions. */
 const DISTANCE = 11;
 /** What the camera looks at (m above the floor), and from how far above that. */
 const EYE = 0.72;
 const TILT = THREE.MathUtils.degToRad(8);
 /** Where that is in the stage, from its top. The same as for the pictures in src/styles/garage.css. */
-const MIDDLE = 0.56;
+export const MIDDLE = 0.56;
 /** One vehicle costs little to draw, so it can be much sharper than the whole city, within a phone's memory. */
-const SHARPEST = 2;
-const MOST_PIXELS = 2_600_000;
+export const SHARPEST = 2;
+export const MOST_PIXELS = 2_600_000;
 /** Vehicles come in turned like this, which is how their small pictures show them. */
 export const AS_PICTURED = Math.PI + 0.7;
 /** Radians a second. */
@@ -255,7 +255,8 @@ export class Showroom {
 
 const size = new THREE.Vector2();
 
-function free(root: THREE.Object3D): void {
+/** Frees everything in it, what it is made of included. */
+export function free(root: THREE.Object3D): void {
   root.traverse((part) => {
     const { geometry, material } = part as THREE.Mesh;
     geometry?.dispose();
@@ -293,7 +294,7 @@ function lampRoom(): THREE.Scene {
 }
 
 /** Something lying on the floor. The room is painted with its light already in it, so it is drawn just as painted. */
-function flat(shape: THREE.BufferGeometry, map: THREE.Texture, above: number): THREE.Mesh {
+export function flat(shape: THREE.BufferGeometry, map: THREE.Texture, above: number): THREE.Mesh {
   const mesh = new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ map, transparent: above > 0, depthWrite: above === 0, toneMapped: false, dithering: true }));
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = above;
@@ -302,7 +303,7 @@ function flat(shape: THREE.BufferGeometry, map: THREE.Texture, above: number): T
   return mesh;
 }
 
-function paintPicture(w: number, h: number, paint: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+export function paintPicture(w: number, h: number, paint: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -315,7 +316,7 @@ function paintPicture(w: number, h: number, paint: (g: CanvasRenderingContext2D)
 }
 
 /** Fine grain, without which such dark, slow changes of color show as steps. */
-function grain(g: CanvasRenderingContext2D, w: number, h: number, strength: number): void {
+export function grain(g: CanvasRenderingContext2D, w: number, h: number, strength: number): void {
   const pixels = g.getImageData(0, 0, w, h);
   for (let i = 0; i < pixels.data.length; i += 4) {
     const by = (Math.random() - 0.5) * strength;
@@ -325,7 +326,7 @@ function grain(g: CanvasRenderingContext2D, w: number, h: number, strength: numb
 }
 
 /** A pool of light on concrete. */
-function floorPicture(): THREE.Texture {
+export function floorPicture(): THREE.Texture {
   return paintPicture(512, 512, (g) => {
     const light = g.createRadialGradient(256, 256, 10, 256, 256, 256);
     light.addColorStop(0, '#5a636d');

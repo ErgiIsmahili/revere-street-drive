@@ -12,6 +12,8 @@ import {
 import { isParty, newParty, partyAt, type Arm, type PartyPose } from './celebrations';
 import { CROWN_Y, buildCrown } from './crown';
 import { fingersFor, leftWristOnRacket, newStrokePose, strokeAt, StrokeName, V3 } from './tennisStrokes';
+import { holdLong, type Hand } from './gunHold';
+import type { TwoHands } from './gunMoves';
 import { assetManager, LoadedGLB } from './assetManager';
 import { loadPerson, personMaterial, PersonId, useOldPeople } from './people';
 
@@ -436,6 +438,8 @@ export interface RiggedHumanPoseInput {
   stretch?: number;
   /** For 'aim_pistol': how far loading it has come, 0..1. */
   loading?: number | null;
+  /** For 'aim_pistol': a gun that takes both hands, or null for one that hangs in the right one. */
+  hold?: TwoHands | null;
   /** For 'aim_pistol': how far the legs are turned away from where the gun points, to the left (radians). */
   legsYaw?: number;
 }
@@ -1446,6 +1450,41 @@ export class RiggedHumanActor {
       _ikTgtRPole.set(0.58, 1.5, 0.02);
       _ikTgtRAim.set(sway * 0.45, 0.9, -0.08);
       _ikTgtRPalm.set(0, 0.1, -1);
+    } else if (pose === 'aim_pistol' && input.hold) {
+      // A long gun always takes both hands: carried across the body, and raised to the right shoulder (gunHold.ts)
+      const raised = 1 - smoothstep01(0, 1, pwr);
+      const up = THREE.MathUtils.clamp(ph, -1.1, 1.2);
+      blendSpeed = 16;
+      ikBlendSpeed = 28;
+      // The left foot is ahead, more so than with a pistol, which brings the left hand forward
+      const hips = (input.legsYaw ?? 0) * raised;
+      const chest = -0.46 * raised;
+      this.tgtBodyYaw = hips;
+      ty[PoseBoneIdx.Spine] = ty[PoseBoneIdx.Spine1] = ty[PoseBoneIdx.Spine2] = (chest - hips) / 3;
+      ty[PoseBoneIdx.Head] = -chest;
+      this.tgtHipsY = -0.03 * raised;
+      tx[PoseBoneIdx.Spine1] = (0.08 - up * 0.2) * raised;
+      tx[PoseBoneIdx.Spine2] = (0.07 - up * 0.2) * raised;
+      tx[PoseBoneIdx.Head] = (-0.02 - up * 0.36) * raised;
+      const clip = this.actions[this.activeAnim];
+      const { right, left } = holdLong(input.hold, {
+        raised,
+        kick: THREE.MathUtils.clamp(input.stretch ?? 0, 0, 1),
+        up,
+        load: input.loading ?? null,
+        stride: clip ? (clip.time / Math.max(0.01, clip.getClip().duration)) * Math.PI * 2 : 0,
+        bounce: { walk: 0.5, jog: 1, run: 1.3 }[this.activeAnim as string] ?? 0,
+      });
+      const set = (hand: Hand, at: THREE.Vector3, elbow: THREE.Vector3, fingers: THREE.Vector3, palm: THREE.Vector3): void => {
+        at.fromArray(hand.at);
+        elbow.fromArray(hand.elbow);
+        fingers.fromArray(hand.fingers);
+        palm.fromArray(hand.palm);
+      };
+      set(right, _ikTgtRPos, _ikTgtRPole, _ikTgtRAim, _ikTgtRPalm);
+      set(left, _ikTgtLPos, _ikTgtLPole, _ikTgtLAim, _ikTgtLPalm);
+      tgtRightIkW = tgtLeftIkW = 1;
+      this.leftGrip = 0.85;
     } else if (pose === 'aim_pistol') {
       // Lowered (`pwr` 1), the arms do what they do without a gun: it hangs in the right hand and swings along. Raised, it is
       // beside the right cheek with both arms out, where it can be seen from behind, and goes up and down with the eyes (`ph`)

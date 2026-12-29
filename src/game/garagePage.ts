@@ -10,7 +10,7 @@ import { Purse } from './purse';
 import { type Words, askTuneWords, askWords, fareWords, offerFor, offerWords, seatWords, sentence, shelf, skills, tuneFor, tuneWords } from './shopRules';
 import { pictureWidth } from './showroom';
 
-const ICONS = {
+export const ICONS = {
   close: 'M6 6l12 12M18 6L6 18',
   gear: 'M10.1 5.3L10.4 2.7L13.6 2.7L13.9 5.3L15.5 5.9L17.4 4.3L19.7 6.6L18.1 8.5L18.7 10.1L21.3 10.4L21.3 13.6L18.7 13.9L18.1 15.5L19.7 17.4L17.4 19.7L15.5 18.1L13.9 18.7L13.6 21.3L10.4 21.3L10.1 18.7L8.5 18.1L6.6 19.7L4.3 17.4L5.9 15.5L5.3 13.9L2.7 13.6L2.7 10.4L5.3 10.1L5.9 8.5L4.3 6.6L6.6 4.3L8.5 5.9zM9.1 12a2.9 2.9 0 1 0 5.8 0a2.9 2.9 0 1 0 -5.8 0z',
   left: 'M15 5l-7 7 7 7',
@@ -37,12 +37,12 @@ const thumb = (id: CarModelId): HTMLImageElement =>
   h('img', { src: `./models/garage/thumbs/${id}.webp`, alt: '', width: 256, height: 144, decoding: 'async', draggable: false });
 
 /** Scrolls a row so that one thing in it is in the middle. */
-function center(row: HTMLElement, el: HTMLElement, behavior: ScrollBehavior): void {
+export function center(row: HTMLElement, el: HTMLElement, behavior: ScrollBehavior): void {
   row.scrollTo({ left: el.offsetLeft - row.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior });
 }
 
-/** One thing that matters about a vehicle: in words, and as a bar with a mark where the one they drive now stands. */
-class Fact {
+/** One thing that matters about a vehicle, or a gun: in words, and as a bar with a mark where the one they have now stands. */
+export class Fact {
   private readonly words = h('span', { class: 'fact-words' });
   private readonly bar = h('i');
   private readonly mark = h('b');

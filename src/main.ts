@@ -1572,8 +1572,8 @@ async function bootstrap(): Promise<void> {
     simulate(dt);
     if (!started && !(shaders.readyForFirstFrame() && shaders.sentForFirstFrame())) return;
     if (started && !drawing) return;
-    // While the Garage is open it has the screen to itself
-    if (!shop.draw()) {
+    // While the Garage or the Armory is open it has the screen to itself
+    if (!shop.draw() && !gunplay?.armory.draw()) {
       shaders.beforeFrame();
       if (postEnabled && postPipeline) postPipeline.render(elapsed);
       else renderer.render(scene, camera);

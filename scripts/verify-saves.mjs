@@ -36,7 +36,7 @@ buildSync({
   stdin: {
     contents: `export { readProfile, ProfileStore } from './src/game/profile'; export { linkTo, saveIn } from './src/game/saveLink';
       export { dryLand, clearOfThings } from './src/game/startSpot'; export { cleanName, NAME_LENGTH } from './src/net/protocol';
-      export { CHARACTERS } from './src/game/looks'; export { VEHICLES, STARTERS } from './src/data/vehicles'; export { KINGS } from './src/data/kings';
+      export { CHARACTERS } from './src/game/looks'; export { VEHICLES, STARTERS } from './src/data/vehicles'; export { GUNS } from './src/data/guns'; export { KINGS } from './src/data/kings';
       export { SpatialColliderGrid } from './src/game/spatialGrid'; export { REVERE_CITY, isOceanCoordinate, snapToNearestRoad } from './src/data/revereCity';`,
     resolveDir: root,
     loader: 'ts',
@@ -80,6 +80,8 @@ function unsound(p) {
   for (const [car, paint] of Object.entries(p.paints)) if (!p.owned.includes(car) || !(Number.isInteger(paint) && paint >= 0 && paint <= 0xffffff)) return `${car} in ${paint}`;
   if (p.vehicle.paint !== (p.paints[p.vehicle.car] ?? null)) return `drives in ${p.vehicle.paint}, which is not paid for`;
   for (const [car, steps] of Object.entries(p.tunes)) if (!p.owned.includes(car) || car === 'bicycle' || ![1, 2, 3].includes(steps)) return `${car} tuned ${steps} times`;
+  if (!Array.isArray(p.guns) || new Set(p.guns).size !== p.guns.length || !p.guns.every((id) => G.GUNS.some((g) => g.id === id))) return `guns ${p.guns}`;
+  if (p.guns.length ? !p.guns.includes(p.gun) : p.gun !== null) return `takes out a ${p.gun}`;
   if (p.spot !== null && ![p.spot.x, p.spot.z, p.spot.heading].every(Number.isFinite)) return 'spot';
   if (!['new', 'made', 'done'].includes(p.intro) || !['todo', 'done', 'skipped'].includes(p.tutorial)) return 'intro or tutorial';
   if (!Number.isInteger(p.kings) || p.kings < (p.tutorial === 'done' ? 1 : 0) || p.kings > (p.tutorial === 'todo' ? 0 : G.KINGS.length)) return `${p.kings} beaten`;
@@ -100,6 +102,8 @@ const DEE = {
   vehicle: { car: 'motorcycle', paint: 0x1b3b6f },
   paints: { camry: 0xffffff, motorcycle: 0x1b3b6f },
   tunes: { camry: 3, motorcycle: 1 },
+  guns: ['pistol', 'rifle'],
+  gun: 'rifle',
   spot: { x: 120, z: 398, heading: 1.95 },
   intro: 'done',
   tutorial: 'done',
@@ -255,6 +259,7 @@ await check('a save survives the trip through a link', async (fail) => {
     const save = G.readProfile({
       ...DEE, id: undefined, key: undefined, name: pick(['Dee', 'Nguyễn Thị', '李小龙', "Nor'easter", 'សុខា']), cash: Math.floor(Math.random() * MOST),
       look: { person: who.person, shirt: pick(who.shirts) }, owned: G.VEHICLES.filter(() => Math.random() < 0.5).map((v) => v.id), paints,
+      guns: G.GUNS.filter(() => Math.random() < 0.5).map((g) => g.id), gun: pick(G.GUNS).id,
       spot: { x: Math.random() * 6000 - 3000, z: Math.random() * 6000 - 3000, heading: Math.random() * 9 },
     });
     const back = await G.saveIn(await G.linkTo(save, `${PAGE}#something`));

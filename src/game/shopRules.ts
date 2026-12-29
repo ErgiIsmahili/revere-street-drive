@@ -202,7 +202,7 @@ export function firstWish(me: Readonly<Profile>): VehicleInfo | null {
   return forSale.some((v) => me.owned.includes(v.id)) ? null : forSale[0];
 }
 
-/** What the money was for, in a word or two after the amount. Buying a vehicle needs none: there it stands. */
+/** What the money was for, in a word or two after the amount. Buying a vehicle or a gun needs none: there it is. */
 const FOR: Record<MoneyReason, string> = {
   tutorial: 'to start',
   ride: 'ride',
@@ -213,6 +213,7 @@ const FOR: Record<MoneyReason, string> = {
   car: '',
   paint: 'paint',
   tune: 'tuning',
+  gun: '',
   refund: 'back',
   test: 'test',
 };

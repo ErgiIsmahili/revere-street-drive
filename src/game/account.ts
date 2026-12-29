@@ -48,7 +48,7 @@ const AGAIN = [15, 30, 60, 180, 300];
 const AWAY = 45;
 const MOST_STAMPS = 8;
 /** Not worth a question, or a hurry. */
-const TRIVIAL: ReadonlySet<keyof Profile> = new Set<keyof Profile>(['spot', 'vehicle']);
+const TRIVIAL: ReadonlySet<keyof Profile> = new Set<keyof Profile>(['spot', 'vehicle', 'gun']);
 
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';
 const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => LETTERS[b % LETTERS.length]).join('');
