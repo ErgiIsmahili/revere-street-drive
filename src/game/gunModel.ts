@@ -11,14 +11,27 @@ const LOOKS: Readonly<Record<Stuff, THREE.MeshStandardMaterialParameters>> = {
   steel: { color: 0x2b2f35, metalness: 0.75, roughness: 0.36 },
   black: { color: 0x191c20, metalness: 0.35, roughness: 0.55 },
   rubber: { color: 0x15171a, metalness: 0.02, roughness: 0.88 },
-  wood: { color: 0x6e3d1c, metalness: 0, roughness: 0.42 },
+  wood: { color: 0x54301a, metalness: 0, roughness: 0.42 },
   sand: { color: 0x85734f, metalness: 0.02, roughness: 0.7 },
   glass: { color: 0x2f5f7d, metalness: 0.4, roughness: 0.06 },
 };
 
 export type GunStuff = Readonly<Record<Stuff, THREE.MeshStandardMaterial>>;
-/** What guns are made of. Those that are seen in one place share it. */
-export const gunStuff = (): GunStuff => Object.fromEntries(Object.entries(LOOKS).map(([of, look]) => [of, new THREE.MeshStandardMaterial(look)])) as unknown as GunStuff;
+/**
+ * What guns are made of. Those that are seen in one place share it. Bare metal only shows what it mirrors, so out in the city, where that is
+ * nothing, it is a lighter gray instead of black.
+ */
+export const gunStuff = (mirrors: boolean): GunStuff =>
+  Object.fromEntries(
+    Object.entries(LOOKS).map(([of, look]) => {
+      const stuff = new THREE.MeshStandardMaterial(look);
+      if (!mirrors && look.metalness! > 0.1) {
+        stuff.metalness *= 0.25;
+        stuff.color.multiplyScalar(2.2);
+      }
+      return [of, stuff];
+    })
+  ) as unknown as GunStuff;
 
 /** One flat piece, cut out along its outline. */
 function cut({ at, wide, aside = 0 }: Piece): THREE.BufferGeometry {

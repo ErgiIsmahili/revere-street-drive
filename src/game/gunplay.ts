@@ -86,7 +86,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
   const round = new RangeRound((x, z) => world.getWalkSurfaceY(x, z));
   const range = new ShootingRange(round, world);
   const shots = new ShotLook();
-  const stuff = gunStuff();
+  const stuff = gunStuff(false);
   /** What is in the right hand, whichever it is. */
   const inHand = new THREE.Group();
   // Into the palm of a closed right hand

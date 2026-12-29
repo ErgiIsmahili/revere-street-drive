@@ -115,7 +115,7 @@ jobs:
 
   # On its own, since playing the rest as a computer already takes most of the time a job may
   pistol:
-    name: The pistol (${{ matrix.device }})
+    name: The guns and the Armory (${{ matrix.device }})
     needs: code
     if: github.event.repository.private == false || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]')
     runs-on: ubuntu-latest

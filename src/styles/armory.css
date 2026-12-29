@@ -8,6 +8,12 @@
   height: 100%;
 }
 
+/* All four next to each other, also on a small phone */
+.garage-card.gun {
+  flex: 0 1 112px;
+  width: auto;
+  min-width: 0;
+}
 .garage-card.gun .gun-picture {
   height: 52px;
   padding: 9px 7px 5px;

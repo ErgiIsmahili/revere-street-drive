@@ -66,7 +66,8 @@ export function holdLong(hold: TwoHands, { raised, kick, up, load, stride, bounc
   elbow = mix(elbow, [0.52, 1.16, 0.02], raised);
   const loads = load === null ? 0 : ramp(load, 0, 0.09) * (1 - ramp(load, 0.9, 1));
   if (loads > 0) {
-    at = mix(at, [0.19, 1.27, -0.23], loads);
+    // Far enough to the right to be seen from behind
+    at = mix(at, [0.27, 1.33, -0.26], loads);
     barrel = unit(mix(barrel, [-0.42, 0.2, -0.88], loads));
     elbow = mix(elbow, [0.52, 1.02, 0.08], loads);
   }

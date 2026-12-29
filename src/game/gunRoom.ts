@@ -27,7 +27,7 @@ export class GunRoom {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 1, 60);
   private readonly light: THREE.WebGLRenderTarget;
-  private readonly stuff = gunStuff();
+  private readonly stuff = gunStuff(true);
   /** Turns, and slides along with a finger. */
   private readonly stand = new THREE.Group();
   private readonly shadow: THREE.Mesh;
@@ -120,7 +120,7 @@ export class GunRoom {
 
     const { toneMapping, toneMappingExposure } = renderer;
     renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = 1.25;
+    renderer.toneMappingExposure = 1.7;
     renderer.setRenderTarget(null);
     renderer.render(this.scene, camera);
     renderer.toneMapping = toneMapping;
@@ -184,9 +184,9 @@ function boards(): THREE.Mesh {
   const picture = paintPicture(w, h, (g) => {
     for (let y = 0; y < h; y += 32) {
       const board = g.createLinearGradient(0, y, 0, y + 32);
-      board.addColorStop(0, '#4a3524');
-      board.addColorStop(0.12, '#3b2a1d');
-      board.addColorStop(0.84, '#33241a');
+      board.addColorStop(0, '#6b4d34');
+      board.addColorStop(0.12, '#553d2a');
+      board.addColorStop(0.84, '#493424');
       board.addColorStop(0.9, '#120d09');
       board.addColorStop(1, '#1b130d');
       g.fillStyle = board;
@@ -203,7 +203,14 @@ function boards(): THREE.Mesh {
     dark.addColorStop(0.97, DARK);
     g.fillStyle = dark;
     g.fillRect(0, 0, w, h);
-    for (const x of [330, w - 330]) {
+    // Behind the gun, which is dark itself
+    const glow = g.createRadialGradient(w / 2, 222, 8, w / 2, 222, 250);
+    glow.addColorStop(0, 'rgba(255, 203, 142, 0.62)');
+    glow.addColorStop(0.35, 'rgba(255, 184, 116, 0.34)');
+    glow.addColorStop(1, 'rgba(255, 170, 90, 0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, w, h);
+    for (const x of [300, w - 300]) {
       const warm = g.createRadialGradient(x, 150, 2, x, 190, 130);
       warm.addColorStop(0, 'rgba(255, 210, 150, 0.6)');
       warm.addColorStop(0.2, 'rgba(255, 184, 104, 0.25)');

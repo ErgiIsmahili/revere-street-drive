@@ -88,13 +88,15 @@ def armory(page: Any, name: str) -> None:
     page.wait_for_timeout(900)
     root, button, line = page.locator("#armory"), page.locator("#armory-go"), page.locator("#armory .garage-line")
     check(root.is_visible() and not page.locator("#garage").is_visible(), "which opens it")
+    check(page.locator("#armory .garage-name").text_content() == "Rifle", "it starts with the best that the player can buy now")
+    page.locator("#armory .garage-card[data-gun='pistol']").click()
     for i, gun in enumerate(("pistol", "smg", "shotgun", "rifle")):
         if i:
             page.locator("#armory .garage-arrow.next").click()
         step(page, 0.8)
         picture(page, f"{name}-armory-{gun}")
         said = page.evaluate("() => [document.querySelector('#armory .garage-name').textContent, document.querySelector('#armory-go').textContent]")
-        fits = page.evaluate("() => { const b = document.querySelector('#armory-go').getBoundingClientRect(); return b.bottom <= innerHeight && b.right <= innerWidth && [...document.querySelectorAll('#armory .fact-words')].every((w) => w.scrollWidth <= w.clientWidth + 1); }")
+        fits = page.evaluate("() => { const b = document.querySelector('#armory-go').getBoundingClientRect(); return b.bottom <= innerHeight && b.right <= innerWidth && [...document.querySelectorAll('#armory .fact-words, #armory .garage-card')].every((w) => w.scrollWidth <= w.clientWidth + 1 && w.getBoundingClientRect().right <= innerWidth); }")
         check(fits and said[1] == ("Take it out" if gun == "pistol" else {"smg": "Buy for $3,000", "shotgun": "Buy for $6,000", "rifle": "Buy for $15,000"}[gun]), f"the {gun}", said)
     had = page.evaluate("() => __revereBench.game().profile.me.cash")
     page.wait_for_timeout(500)
