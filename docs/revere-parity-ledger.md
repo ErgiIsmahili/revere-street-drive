@@ -29,6 +29,9 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | Mountain Ave from School St to A St (45 homes), School St from Beach St to Mountain Ave (17), Sagamore St by Shawmut St (8), Winthrop Ave from Broadway to past the Immaculate Conception School (37 homes, a shop, the senior center) | `matched to photos` | Same; see "The Way to Hill Park" | `src/data/houseSpecs.json`, `src/data/blockSpecs.json` |
 | Vane St (105 homes), Fenno St (101), Crescent Ave (98), Reservoir Ave (97), Proctor Ave (97) | `matched to photos` | Same. Open: only buildings without a photo. |
 | Tedford Ave (15), Roland Rd (30), Campbell Ave (62), Harris St (59), Warren St (61), Oakwood Ave (66), Ridge Rd (62), Lincoln St (92), Prospect Ave (85), Bellingham Ave (87), Suffolk Ave (74), Rumney Rd (69), Arnold St (60), Pearl Ave (67), Beach St (all but 8) | `matched to photos` | Same source, December 28, 2026. Open on Beach St: a new corner building at North Shore Rd (the city's photo still shows the old sub shop), a two-family house without a photo, garages and rear houses. |
+| Park Ave (151 of 161), Washington Ave (109 of 127), Endicott Ave (96 of 100), Hichborn St (52 of 56), Crest Ave (48 of 55), North Shore Rd (163 of 188), Mountain Ave (181 of 196) | `matched to photos` | Same source, December 28, 2026. Open: rear houses and garages without a photo of their own, lots that are being built on, and a parking yard on Park Ave whose old outline is no longer drawn. |
+| Broadsound Ave (44 of 53), Fenley St (47 of 51), Cushman Ave (39 of 49), Newman St (46 of 48), Taft St (41 of 47), Vinal St (41 of 46), Gore Rd (41 of 45), Larkin St (39 of 45), Derby Rd (42 of 44), Florence Ave (39 of 44), Orvis Rd (38 of 43), Sigourney St (37 of 42), Eastern Ave (41 of 41), Keayne St (39 of 41), Winthrop Pkwy (36 of 41), Patriot Pkwy (38 of 40), Cummings Ave (38 of 40), Grand View Ave (37 of 40), Arcadia St (35 of 40), Augustus St (34 of 38) | `matched to photos` | Same source, December 28, 2026. Open: rear houses, garages and a few homes without a photo of their own. |
+| Rand St (32 of 38), Geneva St (38 of 38), Salem St (27 of 34), Gage Ave (29 of 34), Beachland Ave (31 of 34), Pitcairn St (31 of 33), Davis St (31 of 33), Sumner St (27 of 32), Tapley Ave (29 of 31), Constitution Ave (23 of 31), Steeple St (29 of 30), Arlington Ave (27 of 30), Delano Ave (27 of 30), Alden Ave (29 of 30), Bay Rd (19 of 30), Bates St (28 of 30), Fowler Ave (25 of 30), Hutchinson St (17 of 29), Morris St (21 of 30), Dale St (28 of 29), Payson St (27 of 29), Bickford Ave (24 of 29), Franklin Ave (27 of 29), East Mountain Ave (28 of 28) | `matched to photos` | Same source, December 28, 2026. Open: the odd side of Hutchinson St, parts of Bay Rd and Morris St that the city's database does not list, rear houses and garages. |
 | All other homes | `believable stand-in` | Built from the footprint, using the mix of house types seen on the photographed streets | `inventSpec()` in `src/game/revereHouses.ts` |
 
 - Photos were viewed on the City of Revere assessor's public site for reference only. None are stored here, and specs hold no house numbers or owner names.
@@ -853,8 +856,13 @@ independently, a third time where the two readings differed. `src/data/homeRoofs
 
 Ranches, raised ranches and split levels could only be told roughly. `HouseSpec` in `revereHouses.ts` now also knows garage doors at ground level, gables on the
 front of a roof, parts of a front in brick, stone or siding, carports, lower or set-back parts with a roof of their own, corner porches, a second front door,
-front doors at ground level on hillsides, double doors, a portico and stone walls. Not yet: awnings over windows, arches, stairs along a side wall,
-and a roof strip between two floors.
+front doors at ground level on hillsides, double doors, a portico, stone walls, awnings, open terraces, stairs along the front or the side, arches, balconies,
+chimneys, roof strips between two floors and forward parts with a roof of their own. The first floor of a described home follows the ground at its front.
+Churches without a model of their own can be described as gabled halls (`kind: 'church'`, `gabledHalls.ts`).
+Also clipped gables, an upper floor that overhangs, door hoods, tall dormers on hip roofs, wide and side garages, ramps, corner towers, iron porch posts,
+Dutch colonials, a second roof behind the front one, saltboxes, a set-back top floor, half-timbering, glass doors and solar panels.
+Also shutters beside bow windows, porches along a side wall or around a corner, gables in another material, half-round windows and rail fences.
+Not yet: garages in a wall at the sidewalk, closed side porches, a mansard covered in siding, pitched roofs on long townhouse rows, skylights.
 
 ## Next `unverified` Queue
 
