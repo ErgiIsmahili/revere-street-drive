@@ -1,0 +1,144 @@
+import { RANGE, TARGETS, onRange, type TargetSpot } from '../data/range';
+import type { Mark, Point } from './aim';
+
+/** The targets of the range and how a round goes, without drawing any of it (shootingRange.ts does). No three.js here. */
+
+/** A board, from the ground up: where the chest and the head are, and how large (m). */
+export const BOARD = { chest: 1.18, half: { across: 0.25, up: 0.4 }, head: 1.72, headRadius: 0.13 };
+export const PLATE = { middle: 1.35, radius: 0.19 };
+/** A board takes two shots to the chest or one to the head. A plate takes one. */
+const CHEST_HITS = 2;
+/** How long a target takes to fall and to get up again (s), and how long they lie there after a round. */
+const FALLS_S = 0.32;
+const RISES_S = 0.5;
+const REST_S = 3.5;
+
+export type Part = 'chest' | 'head' | 'plate';
+
+export class Target {
+  /** The foot of it. */
+  public x = 0;
+  public z = 0;
+  public y = 0;
+  public up = true;
+  /** 0 standing, 1 flat on the ground. */
+  public down = 0;
+  /** Since it was hit last (s), for the shake that gives. */
+  public shaken = Infinity;
+  public hits = 0;
+  /** What the help for thumbs goes by. */
+  public readonly mark: Mark;
+
+  constructor(public readonly spot: TargetSpot) {
+    this.mark = { x: 0, y: 0, z: 0, radius: spot.kind === 'plate' ? PLATE.radius : BOARD.half.across };
+  }
+}
+
+export interface Struck {
+  target: Target;
+  part: Part;
+  far: number;
+}
+
+export class RangeRound {
+  public readonly targets = TARGETS.map((spot) => new Target(spot));
+  /** The clock starts with the first shot. */
+  public state: 'ready' | 'on' | 'over' = 'ready';
+  public seconds = 0;
+  public shots = 0;
+  public hits = 0;
+  private clock = 0;
+  private rest = 0;
+  private readonly marks: Mark[] = [];
+
+  /** `height` says how high the ground is. */
+  constructor(private readonly height: (x: number, z: number) => number) {
+    this.update(0);
+  }
+
+  public get left(): number {
+    return this.targets.reduce((n, t) => n + (t.up ? 1 : 0), 0);
+  }
+
+  public get accuracy(): number {
+    return this.shots ? this.hits / this.shots : 0;
+  }
+
+  /** Those still standing. Always the same list, filled in again. */
+  public standing(): readonly Mark[] {
+    this.marks.length = 0;
+    for (const t of this.targets) if (t.up) this.marks.push(t.mark);
+    return this.marks;
+  }
+
+  public update(dt: number): void {
+    this.clock += dt;
+    if (this.state === 'on') this.seconds += dt;
+    if (this.state === 'over' && (this.rest -= dt) <= 0) this.again();
+    for (const t of this.targets) {
+      const { ahead, right, slides, kind } = t.spot;
+      // One that is down stays where it fell
+      if (slides && t.up) {
+        const at = onRange(ahead, right + Math.sin((this.clock / slides.every) * Math.PI * 2) * slides.by);
+        [t.x, t.z] = [at.x, at.z];
+      } else if (!slides) ({ x: t.x, z: t.z } = onRange(ahead, right));
+      t.y = this.height(t.x, t.z);
+      t.down = Math.min(1, Math.max(0, t.down + (t.up ? -dt / RISES_S : dt / FALLS_S)));
+      t.shaken += dt;
+      [t.mark.x, t.mark.y, t.mark.z] = [t.x, t.y + (kind === 'plate' ? PLATE.middle : BOARD.chest + 0.08), t.z];
+    }
+  }
+
+  /** All targets get up, and the next shot starts the clock. */
+  public again(): void {
+    this.state = 'ready';
+    this.seconds = this.shots = this.hits = 0;
+    for (const t of this.targets) [t.up, t.hits] = [true, 0];
+  }
+
+  public shot(): void {
+    if (this.state === 'over') return;
+    if (this.state === 'ready') this.state = 'on';
+    this.shots++;
+  }
+
+  /** The first target on a line, if it is closer than `far`. `grow` makes them that much larger, as an angle. */
+  public strikes(from: Point, way: Point, far: number, grow: number): Struck | null {
+    let best: Struck | null = null;
+    // All of them face the player's end of the range
+    const [nx, nz] = [Math.sin(RANGE.heading), -Math.cos(RANGE.heading)];
+    const toward = way.x * nx + way.z * nz;
+    if (toward < 0.05) return null;
+    for (const target of this.targets) {
+      if (!target.up) continue;
+      const t = ((target.x - from.x) * nx + (target.z - from.z) * nz) / toward;
+      if (t <= 0 || t >= (best?.far ?? far)) continue;
+      const across = (from.x + way.x * t - target.x) * -nz + (from.z + way.z * t - target.z) * nx;
+      const part = partAt(target.spot.kind, across, from.y + way.y * t - target.y, grow * t);
+      if (part) best = { target, part, far: t };
+    }
+    return best;
+  }
+
+  /** Counts a hit, and says whether that one goes down. */
+  public hit({ target, part }: Struck): boolean {
+    if (this.state !== 'on') return false;
+    this.hits++;
+    target.shaken = 0;
+    target.hits++;
+    if (part === 'chest' && target.hits < CHEST_HITS) return false;
+    target.up = false;
+    if (this.left === 0) {
+      this.state = 'over';
+      this.rest = REST_S;
+    }
+    return true;
+  }
+}
+
+/** What of a target is there: `across` its middle and `up` from the ground, with `more` around it. */
+export function partAt(kind: TargetSpot['kind'], across: number, up: number, more: number): Part | null {
+  if (kind === 'plate') return Math.hypot(across, up - PLATE.middle) <= PLATE.radius + more ? 'plate' : null;
+  if (Math.hypot(across, up - BOARD.head) <= BOARD.headRadius + more * 0.5) return 'head';
+  return Math.abs(across) <= BOARD.half.across + more && Math.abs(up - BOARD.chest) <= BOARD.half.up + more ? 'chest' : null;
+}
