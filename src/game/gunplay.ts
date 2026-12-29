@@ -198,9 +198,10 @@ export function mountGunplay(ctx: GameContext): Gunplay {
 
   /** Gets what it looks like, the first time. Until then the hand is empty, which takes a moment and keeps nobody from shooting. */
   function bring(): void {
-    const { id } = model;
-    void model.load().then((there) => {
-      if (!there && model.id === id && out) ctx.toast(`The ${gun.name} did not load. Check your connection.`, 3);
+    const mine = model;
+    void mine.load().then((there) => {
+      // One that was put away in the meantime is not missed
+      if (!there && mine === model && out) ctx.toast(`The ${gun.name} did not load. Check your connection.`, 3);
     });
   }
 

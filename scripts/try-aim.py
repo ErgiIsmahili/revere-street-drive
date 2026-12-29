@@ -182,6 +182,7 @@ def armory(page: Any, name: str) -> None:
     for gun in ("smg", "shotgun", "rifle"):
         page.evaluate(f"(gun) => {{ {GUNS}.toRange(); if ({GUNS}.trigger.gun.id !== gun || !{GUNS}.out) {GUNS}.change(gun); }}", gun)
         arrived(page)
+        check("did not load" not in page.locator("#toast-banner").inner_text(), f"the {gun} is there, however quickly guns were changed before")
         step(page, 0.8)
         picture(page, f"{name}-{gun}-out")
         for i in range(90):
