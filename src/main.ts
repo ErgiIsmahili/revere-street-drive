@@ -1965,7 +1965,7 @@ async function bootstrap(): Promise<void> {
       boostBar.style.width = '0%';
       driftPill.classList.toggle('hidden', !aboard.drifting);
       setText(camBadge, CAMERA_META[cameraRig.mode].badge);
-      const engine = engineOf(aboard.car);
+      const engine = engineOf(aboard.car, aboard.street);
       const revs = engine ? gearbox.update(dt, engine, aboard.speed, null, aboard.drifting) : gearbox.now;
       audio.drive(engine, revs, { mph, drifting: aboard.drifting, nitro: aboard.boosting });
     } else if (player.active) {
