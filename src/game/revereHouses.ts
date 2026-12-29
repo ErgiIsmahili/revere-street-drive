@@ -2119,10 +2119,11 @@ export class HouseBuilder {
       if (boards) this.hung('f', s * (zf - 0.05), y0, 0.1, y1 - y0, 'solid', trim, 0.02, near);
       const pane = WINDOWS[end ?? ''];
       if (!pane || rise) continue;
-      const w = isRound(end) ? 0.8 : pane[1];
-      const [u, foot] = [zf - 0.35 - w / 2, main.y(zf - 0.35 - w) + 0.18];
-      const h = Math.min(pane[2], y1 - 0.22 - foot);
-      if (h > 0.4) this.paneAt(end, s * u, y1 - 0.22 - h, near, h, trim);
+      const w = end === 'o' ? 0.8 : pane[1];
+      const [u, foot] = [zf - 0.3 - w / 2, main.y(zf - 0.3 - w * (end === 'o' ? 0.75 : 1)) + 0.15];
+      const h = Math.min(pane[2], y1 - 0.2 - foot);
+      if (h > 0.4 && end === 'o') this.fan(s * u, y1 - 0.2 - h / 2, near, h / 2, h / 2, trim, true);
+      else if (h > 0.4) this.paneAt(end, s * u, y1 - 0.2 - h, near, h, trim);
     }
   }
 
@@ -3343,7 +3344,7 @@ export class HouseBuilder {
         continue;
       }
       const pane = WINDOWS[what === 'door' ? '1' : what[Math.min(k, what.length - 1)] ?? ''];
-      if (pane) hang(y + 0.85, Math.min(pane[1], L - 0.24), Math.min(pane[2], eave - y - 1), pane[0], trim, 0.045);
+      if (pane && eave - y > 1.7) hang(y + 0.85, Math.min(pane[1], L - 0.24), Math.min(pane[2], eave - y - 1), pane[0], trim, 0.045);
     }
   }
 
@@ -4973,7 +4974,7 @@ export function planHome(b: BuildingData): { frame: Frame; spec: HouseSpec; seed
   // The street photos were taken from below, so solar panels come from the aerial photo for these too
   if (matched && roofFor(b)?.solar) spec = { ...spec, solar: true };
   // The trimmed box already has the real size of the house in it
-  if (b.was && spec.size) spec = { ...spec, size: undefined };
+  if (b.was && (spec.size || spec.shift)) spec = { ...spec, size: undefined, shift: undefined };
   // null in the file means the house goes without
   if (b.room) spec = { ...spec, ...(Object.fromEntries(Object.entries(b.room).map(([k, v]) => [k, v ?? undefined])) as Partial<HouseSpec>) };
   return { frame, spec, seed };
