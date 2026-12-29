@@ -4212,7 +4212,8 @@ function buildResidentialYards(
 ): void {
   const driveSpots: [number, number, number, number, number][] = [];
   const fenceSpots: [number, number, number, number, number][] = [];
-  const bushSpots: [number, number, number][] = [];
+  /** x, z, size, and how far the ground is filled up there. */
+  const bushSpots: [number, number, number, number?][] = [];
   const flowerSpots: [number, number, number][] = [];
 
   for (let i = 0; i < REVERE_CITY.buildings.length; i++) {
@@ -4455,9 +4456,9 @@ function buildResidentialYards(
     buildChunkedInstancedMesh(
       bushGeom,
       bushMat,
-      bushSpots.map(([x, z, sc], i) => ({
+      bushSpots.map(([x, z, sc, up = 0], i) => ({
         x,
-        y: getTerrainHeight(x, z) - 0.08,
+        y: getTerrainHeight(x, z) - 0.08 + up,
         z,
         ry: i * 1.1,
         sx: sc * 1.22,
