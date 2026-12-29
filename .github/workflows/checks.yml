@@ -49,6 +49,8 @@ jobs:
         run: npm run verify:city
       - name: Driving feel
         run: npm run verify:driving
+      - name: Aiming
+        run: npm run verify:aim
       - name: People fit in their vehicles
         run: npm run verify:riders
       - name: Streets connect
@@ -132,6 +134,8 @@ jobs:
         env:
           PICTURES: ${{ contains(github.event.head_commit.message, '[pictures]') && '1' || '' }}
         run: python3 scripts/smoke.py --only ${{ matrix.device }}
+      - name: The pistol
+        run: python3 scripts/try-aim.py --only ${{ matrix.device }}
       - uses: actions/cache/save@v4
         with:
           key: shots-${{ matrix.device }}-${{ github.run_id }}

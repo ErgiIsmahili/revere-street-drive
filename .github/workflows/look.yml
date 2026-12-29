@@ -6,6 +6,7 @@ name: Quick look
 #   verify: courts houses       runs these checks too, before the pictures
 #   renew: golden film          takes the reference pictures (tests/golden) and the last pictures of the loading film again.
 #                               They come out of the log with scripts/read-pictures.py as well
+# With [aim] besides, it plays the pistol on the range as a computer and as a phone, with pictures (scripts/try-aim.py).
 # With [speed] besides, it also measures how fast this is next to what is online (scripts/compare-speed.py), which takes about
 # half an hour. "speed: medium phone" on a line of its own does only those of the measurements below.
 on:
@@ -52,6 +53,11 @@ jobs:
       - name: Pictures
         if: always()
         run: python3 scripts/spot-pictures.py
+      - name: The pistol
+        if: always() && contains(github.event.head_commit.message, '[aim]') && matrix.part != 1
+        env:
+          PICTURES: '1'
+        run: python3 scripts/try-aim.py --only ${{ matrix.part == 2 && 'desktop' || 'phone' }}
       - name: Pictures that are kept in the repository
         if: contains(github.event.head_commit.message, 'renew:') && matrix.part != 1
         run: |

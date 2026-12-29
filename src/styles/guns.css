@@ -1,0 +1,315 @@
+/* With a gun in hand (src/game/gunHud.ts): the crosshair, what is left to shoot, the round at the range, and the buttons for thumbs. */
+.guns {
+  position: fixed;
+  inset: 0;
+  z-index: 16;
+  color: var(--ink);
+  pointer-events: none;
+}
+.guns.hidden {
+  display: none;
+}
+
+/* Four short lines that open as far as shots may stray, and a dot where they go on average */
+.gun-cross {
+  --gap: 8px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9));
+  transition: opacity 0.12s;
+}
+.gun-cross.off {
+  opacity: 0;
+}
+.gun-cross i {
+  position: absolute;
+  background: #fff;
+}
+.gun-cross i:nth-child(1),
+.gun-cross i:nth-child(2) {
+  left: -1px;
+  width: 2px;
+  height: 9px;
+}
+.gun-cross i:nth-child(1) {
+  bottom: var(--gap);
+}
+.gun-cross i:nth-child(2) {
+  top: var(--gap);
+}
+.gun-cross i:nth-child(3),
+.gun-cross i:nth-child(4) {
+  top: -1px;
+  width: 9px;
+  height: 2px;
+}
+.gun-cross i:nth-child(3) {
+  right: var(--gap);
+}
+.gun-cross i:nth-child(4) {
+  left: var(--gap);
+}
+.gun-cross b {
+  position: absolute;
+  top: -1.5px;
+  left: -1.5px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fff;
+}
+/* On something that can be hit */
+.gun-cross.on i,
+.gun-cross.on b {
+  background: var(--accent);
+}
+
+/* A hit: four strokes on the diagonals. Yellow and larger when it goes down */
+.gun-hit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  opacity: 0;
+}
+.gun-hit i {
+  position: absolute;
+  top: -1.25px;
+  left: 0;
+  width: 10px;
+  height: 2.5px;
+  background: #fff;
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
+  transform-origin: 0 50%;
+}
+.gun-hit i:nth-child(1) {
+  transform: rotate(45deg) translateX(8px);
+}
+.gun-hit i:nth-child(2) {
+  transform: rotate(135deg) translateX(8px);
+}
+.gun-hit i:nth-child(3) {
+  transform: rotate(225deg) translateX(8px);
+}
+.gun-hit i:nth-child(4) {
+  transform: rotate(315deg) translateX(8px);
+}
+.gun-hit.hit {
+  animation: gun-hit 0.2s ease-out;
+}
+.gun-hit.down {
+  animation: gun-hit 0.34s ease-out;
+}
+.gun-hit.down i {
+  width: 14px;
+  height: 3px;
+  background: var(--accent);
+}
+@keyframes gun-hit {
+  0% {
+    opacity: 1;
+    scale: 1.35;
+  }
+  60% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.gun-round {
+  position: absolute;
+  top: calc(64px + env(safe-area-inset-top));
+  left: 50%;
+  text-align: center;
+  text-shadow: var(--edge);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.gun-round strong {
+  display: block;
+  font-size: 30px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+.gun-round span {
+  color: var(--ink-muted);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.gun-round.best strong {
+  color: var(--accent);
+}
+
+.gun-ammo {
+  position: absolute;
+  right: max(22px, env(safe-area-inset-right));
+  bottom: 104px;
+  text-align: right;
+  text-shadow: var(--edge);
+}
+.gun-ammo strong {
+  font-size: 44px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 0.9;
+}
+.gun-ammo span {
+  color: var(--ink-dim);
+  font-size: 20px;
+  font-weight: 600;
+}
+.gun-ammo.low strong {
+  color: var(--accent);
+}
+/* Fills while the gun is being loaded */
+.gun-ammo u {
+  display: block;
+  width: 86px;
+  height: 4px;
+  margin: 6px 0 0 auto;
+  background: linear-gradient(to right, var(--accent) var(--loaded, 0%), rgba(255, 255, 255, 0.28) var(--loaded, 0%));
+  opacity: 0;
+}
+.gun-ammo.loading u {
+  opacity: 1;
+}
+
+.gun-words {
+  position: absolute;
+  bottom: 26%;
+  left: 50%;
+  max-width: calc(100vw - 40px);
+  font-size: 19px;
+  font-weight: 700;
+  text-align: center;
+  text-shadow: var(--edge);
+  transform: translateX(-50%);
+}
+.gun-words kbd {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.86em;
+}
+
+/* Where the right thumb looks around. The buttons lie on top of it */
+.gun-look {
+  position: fixed;
+  top: 17%;
+  right: 0;
+  bottom: 0;
+  left: 44%;
+  z-index: 23;
+  display: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.gun-keys {
+  position: relative;
+  display: none;
+  flex: none;
+  width: 164px;
+  height: 172px;
+  pointer-events: none;
+}
+.gun-keys .touch-btn,
+.gun-keys .touch-pill {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+body.gun-out .touch-controls:not(.hidden) ~ .gun-look,
+body.gun-out .gun-keys {
+  display: block;
+}
+body.gun-out .touch-walking .touch-right-col {
+  display: none;
+}
+.touch-btn.gun-fire {
+  right: 4px;
+  bottom: 26px;
+  width: 84px;
+  height: 84px;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--tar);
+  font-size: 21px;
+  font-weight: 800;
+  text-shadow: none;
+}
+.touch-btn.gun-fire.pressed {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.touch-btn.gun-aim {
+  right: 98px;
+  bottom: 12px;
+  width: 60px;
+  height: 60px;
+}
+.touch-btn.gun-aim.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--tar);
+  text-shadow: none;
+}
+.touch-btn.gun-load {
+  right: 88px;
+  bottom: 88px;
+  width: 50px;
+  height: 50px;
+  font-size: 13.5px;
+}
+.touch-pill.gun-away {
+  top: 0;
+  right: 4px;
+}
+
+/* On phones the map is in the corner where the round would be, and thumbs cover the lower half */
+@media (max-width: 860px), (pointer: coarse) {
+  .gun-round {
+    top: calc(118px + env(safe-area-inset-top));
+  }
+  .gun-ammo {
+    bottom: calc(222px + env(safe-area-inset-bottom));
+  }
+  .gun-ammo strong {
+    font-size: 36px;
+  }
+  .gun-words {
+    bottom: calc(262px + env(safe-area-inset-bottom));
+    font-size: 17px;
+  }
+}
+@media (max-height: 520px) {
+  .gun-round {
+    top: calc(52px + env(safe-area-inset-top));
+  }
+  .gun-ammo {
+    right: calc(186px + env(safe-area-inset-right));
+    bottom: calc(40px + env(safe-area-inset-bottom));
+  }
+  .gun-words {
+    bottom: 30%;
+  }
+}
+/* What is only for driving and for talking gives way while there is something to aim at */
+body.gun-out .controls-strip,
+body.gun-out #blueline-hud,
+body.gun-out #btn-autopilot {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gun-hit.hit,
+  .gun-hit.down {
+    animation-timing-function: step-end;
+  }
+}

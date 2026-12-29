@@ -12,6 +12,8 @@ export interface BuildingCollider {
   addr?: string;
   /** What it is made of, for how it sounds when a car runs into it. Stone if it does not say. */
   of?: Solid;
+  /** How far it rises above the ground (m), when that is less than a house does. */
+  top?: number;
   _stamp?: number;
 }
 
@@ -165,11 +167,43 @@ export class SpatialColliderGrid {
           const u = (ox * dz - oz * dx) / cross;
           if (t <= 0 || t >= 1 || u < 0 || u > 1) continue;
           const [x, z] = [ax + dx * t, az + dz * t];
-          if (ay + (by - ay) * t < getTerrainHeight(x, z) + ROOF) return true;
+          if (ay + (by - ay) * t < getTerrainHeight(x, z) + (col.top ?? ROOF)) return true;
         }
       }
     }
     return false;
+  }
+
+  /**
+   * How far a line gets from a point before a building stops it (m), at most `far`. The way it goes has a length of 1. Fences let
+   * it through, and it passes over whatever is lower than it.
+   */
+  public reach(x: number, y: number, z: number, way: { x: number; y: number; z: number }, far: number): number {
+    const [dx, dz] = [way.x * far, way.z * far];
+    const steps = Math.max(1, Math.ceil((Math.hypot(dx, dz) / this.cellSize) * 2));
+    const stamp = ++this.queryStamp;
+    let first = 1;
+    for (let i = 0; i <= steps; i++) {
+      const list = this.cells.get(packCellKey(Math.floor((x + (dx * i) / steps) / this.cellSize), Math.floor((z + (dz * i) / steps) / this.cellSize)));
+      if (!list) continue;
+      for (const col of list) {
+        if (col._stamp === stamp) continue;
+        col._stamp = stamp;
+        if (Math.min(x, x + dx) > col.maxX || Math.max(x, x + dx) < col.minX || Math.min(z, z + dz) > col.maxZ || Math.max(z, z + dz) < col.minZ) continue;
+        const { pts } = col;
+        for (let j = 0, k = pts.length - 1; j < pts.length; k = j++) {
+          const [ex, ez] = [pts[j][0] - pts[k][0], pts[j][1] - pts[k][1]];
+          const cross = dx * ez - dz * ex;
+          if (Math.abs(cross) < 1e-9) continue;
+          const [ox, oz] = [pts[k][0] - x, pts[k][1] - z];
+          const t = (ox * ez - oz * ex) / cross;
+          const u = (ox * dz - oz * dx) / cross;
+          if (t <= 0 || t >= first || u < 0 || u > 1) continue;
+          if (y + way.y * far * t < getTerrainHeight(x + dx * t, z + dz * t) + (col.top ?? ROOF)) first = t;
+        }
+      }
+    }
+    return first * far;
   }
 
   /**
