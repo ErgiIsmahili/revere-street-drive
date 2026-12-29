@@ -4,7 +4,7 @@ Tries out the pistol in the built game (src/game/gunplay.ts), as a computer and 
 around with the mouse or a thumb, shoots at the targets, plays a whole round, and checks that nothing goes wrong. Pictures go to
 bench-shots and, with PICTURES=1, into the log (scripts/read-pictures.py turns them back).
 
-    npm run build && python3 scripts/try-aim.py [--only desktop|phone]
+    npm run build && python3 scripts/try-aim.py [--only desktop|phone] [--poses]
 """
 
 from __future__ import annotations
@@ -35,7 +35,11 @@ def check(ok: bool, what: str, detail: Any = "") -> None:
 def picture(page: Any, name: str) -> None:
     page.evaluate("() => __revereBench.setDrawing(true)")
     frames(page, 3)
-    img = Image.open(BytesIO(page.screenshot())).convert("RGB")
+    save(Image.open(BytesIO(page.screenshot())).convert("RGB"), name)
+    page.evaluate("() => __revereBench.setDrawing(false)")
+
+
+def save(img: Any, name: str) -> None:
     SHOTS.mkdir(exist_ok=True)
     img.save(SHOTS / f"aim-{name}.png")
     if os.environ.get("PICTURES"):
@@ -44,7 +48,6 @@ def picture(page: Any, name: str) -> None:
         text = base64.b64encode(out.getvalue()).decode()
         for i in range(0, len(text), 3000):
             print(f"PICTURE aim-{name} {i // 3000} {text[i : i + 3000]}")
-    page.evaluate("() => __revereBench.setDrawing(false)")
 
 
 def step(page: Any, seconds: float) -> None:
@@ -167,6 +170,12 @@ def try_it(browser: Any, base: str, name: str) -> None:
     page.evaluate(f"() => {GUNS}.hold(false)")
     shot = page.evaluate(f"() => ({{ shots: {GUNS}.round.shots, hits: {GUNS}.round.hits, rounds: {GUNS}.trigger.rounds }})")
     check(shot["shots"] >= 1 and shot["hits"] >= 1 and shot["rounds"] < 12, "a shot at a board hits it", shot)
+    # The crosshair stays, right after a shot and long after it
+    seen = []
+    for wait in (0.02, 0.5, 2, 4):
+        step(page, wait)
+        seen.append(page.evaluate("() => { const c = document.querySelector('.gun-cross'); return getComputedStyle(c).opacity === '1' && c.getClientRects().length > 0; }"))
+    check(all(seen), "the crosshair never goes away while the gun is out", seen)
     page.evaluate(f"() => {GUNS}.sights(true)")
     step(page, 0.6)
     aim_at(page, 3)
@@ -241,14 +250,85 @@ def try_it(browser: Any, base: str, name: str) -> None:
     ctx.close()
 
 
+def poses(browser: Any, base: str) -> None:
+    """How it looks to hold the pistol: every way of standing and walking, from the game's own camera, from the side and from the front."""
+    ctx = browser.new_context(viewport={"width": 500, "height": 500}, device_scale_factor=1)
+    ctx.add_init_script(SAME_RANDOM)
+    still_weather(ctx)
+    page = ctx.new_page()
+    page.set_default_timeout(240_000)
+    page.goto(f"{base}?bench=1&quality=low&time=day&season=summer&aim")
+    wait_ready(page)
+    page.evaluate("() => __revereBench.setDrawing(false)")
+    page.evaluate("() => { const g = __revereBench.game(); g.profile.change({ intro: 'done', tutorial: 'done' }); g.hud.setVisible(true); }")
+    step(page, 0.5)
+    page.evaluate("() => __revereBench.game().player.humanActor.hurry()")
+    page.wait_for_function("() => __revereBench.game().player.humanActor.ready", timeout=120_000)
+    page.add_style_tag(content="#app > *:not(canvas):not(.guns) { visibility: hidden !important } .guns > *:not(.gun-cross) { visibility: hidden !important }")
+    page.evaluate(f"() => {GUNS}.take(true)")
+
+    def shot(where: tuple[float, float, float] | None) -> Any:
+        if where:
+            turn, away, high = where
+            page.evaluate(
+                """([turn, away, high]) => {
+              const { player } = __revereBench.game();
+              const yaw = player.heading + turn;
+              __revereBench.setCameraPose({ x: player.x - Math.sin(yaw) * away, y: high, z: player.z + Math.cos(yaw) * away, yaw, pitch: -0.05, fov: 45, keepCar: true });
+            }""",
+                [turn, away, high],
+            )
+        page.evaluate("() => __revereBench.setDrawing(true)")
+        frames(page, 1)
+        img = Image.open(BytesIO(page.screenshot())).convert("RGB")
+        page.evaluate("() => { __revereBench.setDrawing(false); __revereBench.setCameraPose(null); }")
+        step(page, 1 / 60)
+        return img
+
+    behind, side, front = None, (-math.pi / 2, 2.3, 1.15), (math.pi - 0.55, 2.3, 1.15)
+    keys = {"f": "forward", "b": "backward", "l": "left", "r": "right"}
+    #        name            keys  aims  up     what else
+    todo = [("standing", "", False, 0, ""), ("running", "f", False, 0, ""), ("aiming", "", True, 0, ""), ("up", "", True, 0.45, ""), ("down", "", True, -0.45, ""),
+            ("kick", "", True, 0, "kick"), ("forward", "f", True, 0, ""), ("left", "l", True, 0, ""), ("right", "r", True, 0, ""), ("back", "b", True, 0, ""),
+            ("load-1", "", True, 0, "0.28"), ("load-2", "", True, 0, "0.56"), ("load-3", "", True, 0, "0.8")]  # fmt: skip
+    for sheet, part in enumerate((todo[:5], todo[5:10], todo[10:])):
+        out = Image.new("RGB", (500 * len(part), 1500), "white")
+        for column, (name, walk, aims, up, more) in enumerate(part):
+            page.evaluate(f"() => {{ {GUNS}.toRange(); {GUNS}.take(true); }}")
+            step(page, 0.3)
+            page.evaluate(f"([a, up]) => {{ {GUNS}.sights(a); {GUNS}.aim.pitch = up; }}", [aims, up])
+            for row, where in enumerate((behind, side, front)):
+                page.evaluate("(ks) => { const d = __revereBench.game().input.drive; for (const k of ks) d[k] = true; }", [keys[k] for k in walk])
+                step(page, 0.62 if row == 0 else 0.33)
+                if more == "kick":
+                    page.evaluate(f"() => {GUNS}.hold(true)")
+                    step(page, 0.034)
+                    page.evaluate(f"() => {GUNS}.hold(false)")
+                elif more:
+                    page.evaluate(f"(t) => {{ {GUNS}.trigger.rounds = 3; {GUNS}.trigger.loading = 1.35; }}", None)
+                    step(page, 1.35 * float(more))
+                out.paste(shot(where), (500 * column, 500 * row))
+                if more and more != "kick":
+                    step(page, 1.5)
+            page.evaluate("() => { const d = __revereBench.game().input.drive; d.forward = d.backward = d.left = d.right = false; }")
+            page.evaluate(f"() => {GUNS}.sights(false)")
+            print(f"  {name}", flush=True)
+        save(out, f"poses-{sheet + 1}")
+    ctx.close()
+
+
 def main() -> int:
     ask = argparse.ArgumentParser()
     ask.add_argument("--only", choices=list(DEVICES))
-    only = ask.parse_args().only
+    ask.add_argument("--poses", action="store_true", help="only pictures of how the pistol is held")
+    args = ask.parse_args()
+    only = args.only
     base = serve(ROOT / "dist")
     with sync_playwright() as p:
         browser = launch(p)
-        for name in [only] if only else DEVICES:
+        if args.poses:
+            poses(browser, base)
+        for name in [] if args.poses else [only] if only else DEVICES:
             try_it(browser, base, name)
         browser.close()
     print(f"\n{len(failed)} failed: {', '.join(failed)}" if failed else "\nAll good")

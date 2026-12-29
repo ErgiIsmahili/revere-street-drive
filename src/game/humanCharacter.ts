@@ -434,6 +434,10 @@ export interface RiggedHumanPoseInput {
   strikePoint?: V3 | null;
   /** 0..1, how far the player throws himself at a wide ball. With 'aim_pistol', the kick of a shot. */
   stretch?: number;
+  /** For 'aim_pistol': how far loading it has come, 0..1. */
+  loading?: number | null;
+  /** For 'aim_pistol': how far the legs are turned away from where the gun points, to the left (radians). */
+  legsYaw?: number;
 }
 
 const enum PoseBoneIdx {
@@ -518,6 +522,8 @@ const _handZ = new THREE.Vector3();
 const _handBasis = new THREE.Matrix4();
 const _bentFinger = new THREE.Quaternion();
 /** How far each finger joint closes around a handle, in radians. */
+/** Height of the shoulders of somebody 1.88 m tall. */
+const SHOULDERS_Y = 1.52;
 const GRIP_BEND: readonly number[] = [1.0, 1.25, 0.75];
 const _ikUpAxis = new THREE.Vector3(0, 1, 0);
 const _ikFwdAxis = new THREE.Vector3(0, 0, 1);
@@ -1441,31 +1447,67 @@ export class RiggedHumanActor {
       _ikTgtRAim.set(sway * 0.45, 0.9, -0.08);
       _ikTgtRPalm.set(0, 0.1, -1);
     } else if (pose === 'aim_pistol') {
-      // Both hands on the pistol, which goes up and down with the eyes: `ph` is that angle. `pwr` lowers it to the belt
-      const low = smoothstep01(0, 1, pwr);
+      // Lowered (`pwr` 1), the arms do what they do without a gun: it hangs in the right hand and swings along. Raised, it is
+      // beside the right cheek with both arms out, where it can be seen from behind, and goes up and down with the eyes (`ph`)
+      const raised = 1 - smoothstep01(0, 1, pwr);
       const kick = THREE.MathUtils.clamp(input.stretch ?? 0, 0, 1);
-      const up = THREE.MathUtils.clamp(ph, -1.1, 1.2) * (1 - low);
+      const up = THREE.MathUtils.clamp(ph, -1.1, 1.2);
+      const load = input.loading ?? null;
+      const loads = load === null ? 0 : smoothstep01(0, 0.1, load) * (1 - smoothstep01(0.88, 1, load));
       blendSpeed = 16;
-      ikBlendSpeed = 26;
-      this.tgtHipsY = -0.02 * (1 - low);
-      tx[PoseBoneIdx.Spine1] = 0.05 * (1 - low) - up * 0.18;
-      tx[PoseBoneIdx.Spine2] = -up * 0.2;
-      tx[PoseBoneIdx.Head] = 0.04 - up * 0.42;
-      // Around the shoulders, a little shorter while it kicks
+      ikBlendSpeed = 28;
+      // The left foot is ahead. The hips go where the legs walk, and the chest turns back to where the gun points
+      const hips = (input.legsYaw ?? 0) * raised;
+      const chest = -0.2 * raised;
+      this.tgtBodyYaw = hips;
+      const twist = (chest - hips) / 3;
+      ty[PoseBoneIdx.Spine] = ty[PoseBoneIdx.Spine1] = ty[PoseBoneIdx.Spine2] = twist;
+      ty[PoseBoneIdx.Head] = -chest;
+      this.tgtHipsY = -0.025 * raised;
+      tx[PoseBoneIdx.Spine1] = (0.06 - up * 0.2) * raised;
+      tx[PoseBoneIdx.Spine2] = (0.05 - up * 0.2) * raised;
+      tx[PoseBoneIdx.Head] = (-0.06 - up * 0.36) * raised;
+      const weight = Math.max(raised, loads);
+      tgtRightIkW = weight;
+      tgtLeftIkW = weight;
+      // `across`, `above` and `ahead` of a point between the shoulders, all of it tilted as far as the eyes look up
       const [s, c] = [Math.sin(up), Math.cos(up)];
-      const far = 0.5 - 0.05 * kick;
-      const [ks, kc] = [Math.sin(up + kick * 0.2), Math.cos(up + kick * 0.2)];
-      tgtRightIkW = 1;
-      tgtLeftIkW = 1;
-      _ikTgtRPos.set(0.055, 1.5 + s * far + kick * 0.015, -c * far).lerp(_handX.set(0.1, 1.04, -0.33), low);
-      _ikTgtRPole.set(0.4, 1.1, -0.1);
-      _ikTgtRAim.set(-0.02, ks, -kc).lerp(_handX.set(-0.14, -0.74, -0.66), low);
+      const tilt = (out: THREE.Vector3, across: number, above: number, ahead: number, from = SHOULDERS_Y): THREE.Vector3 =>
+        out.set(across, from + above * c + ahead * s, above * s - ahead * c);
+      const back = 0.055 * kick;
+      const lift = 0.34 * kick;
+      tilt(_ikTgtRPos, 0.15, 0.065 + kick * 0.02, 0.5 - back);
+      _ikTgtRPole.set(0.46, 1.12, -0.05);
+      tilt(_ikTgtRAim, -0.03, Math.sin(lift), Math.cos(lift), 0);
       _ikTgtRPalm.set(-1, 0, 0);
-      _ikTgtLPos.set(-0.05, 1.47 + s * far, -c * far + 0.035).lerp(_handX.set(0.01, 1.0, -0.33), low);
-      _ikTgtLPole.set(-0.4, 1.08, -0.1);
-      _ikTgtLAim.set(0.4, s * 0.92 + 0.04, -c * 0.92).lerp(_handX.set(0.42, -0.62, -0.62), low);
-      _ikTgtLPalm.set(0.9, 0.1, 0.35);
-      this.leftGrip = 0.85;
+      // Around the fingers of the right hand from the left and from below
+      tilt(_ikTgtLPos, 0.062, -0.012 + kick * 0.012, 0.44 - back);
+      _ikTgtLPole.set(-0.34, 1.02, -0.12);
+      tilt(_ikTgtLAim, 0.6, 0.14 + lift * 0.6, 0.78, 0);
+      tilt(_ikTgtLPalm, 0.79, 0.1, -0.6, 0);
+      this.leftGrip = 0.9 * weight;
+      if (load !== null && loads > 0) {
+        // The gun comes in to the chest. The left hand gets a magazine from the belt, pushes it in from below and pulls the slide
+        const near = (out: THREE.Vector3, x: number, y: number, z: number, share = loads): THREE.Vector3 => out.lerp(_handX.set(x, y, z), share);
+        near(_ikTgtRPos, 0.17, 1.36, -0.33);
+        near(_ikTgtRPole, 0.5, 1.0, 0.08);
+        near(_ikTgtRAim, -0.28, 0.42, -0.86);
+        near(_ikTgtRPalm, -0.92, -0.25, 0.18);
+        const toBelt = smoothstep01(0.06, 0.24, load) * (1 - smoothstep01(0.34, 0.52, load));
+        const toSlide = smoothstep01(0.6, 0.72, load);
+        const pull = smoothstep01(0.74, 0.82, load) * (1 - smoothstep01(0.84, 0.9, load));
+        near(_ikTgtLPos, 0.11, 1.24, -0.33);
+        near(_ikTgtLPole, -0.42, 0.98, 0.06);
+        near(_ikTgtLAim, 0.35, 0.62, -0.7);
+        near(_ikTgtLPalm, 0.4, 0.78, 0.3);
+        near(_ikTgtLPos, -0.2, 0.99, -0.06, toBelt * loads);
+        near(_ikTgtLAim, 0.1, -0.95, -0.25, toBelt * loads);
+        near(_ikTgtLPalm, 0.95, 0.1, 0.1, toBelt * loads);
+        near(_ikTgtLPos, 0.03, 1.47 - pull * 0.02, -0.38 + pull * 0.07, toSlide * loads);
+        near(_ikTgtLAim, 0.9, 0.05, -0.35, toSlide * loads);
+        near(_ikTgtLPalm, 0.1, -0.95, 0.1, toSlide * loads);
+        ikBlendSpeed = 20;
+      }
     } else if (pose === 'dribble_right' || pose === 'dribble_left') {
       const bounce = Math.abs(Math.sin(ph));
       const pump = 1 - bounce; // 1 when pushing ball down, 0 at apex

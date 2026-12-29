@@ -18,7 +18,7 @@ export interface Mark extends Point {
   radius: number;
 }
 
-/** How much the game helps. Nothing here ever aims for the player: a thumb that stays off the target misses it. */
+/** How much the game helps. Apart from the short swing when a thumb starts to aim, nothing here moves the view for the player. */
 export interface Help {
   /** This near a target the view starts to slow down. */
   near: number;
@@ -30,13 +30,17 @@ export interface Help {
   pull: number;
   /** Shots that miss by less than this still count. */
   grow: number;
+  /** Starting to aim this close to a target swings the view onto it, once. */
+  snap: number;
 }
 
 /** A thumb hides what it aims at and has no feel for how far it went. A mouse needs none of it. */
 export const HELP: Readonly<Record<'touch' | 'mouse', Help>> = {
-  touch: { near: 0.075, slow: 0.55, follow: 0.6, pull: 2.6, grow: 0.007 },
-  mouse: { near: 0, slow: 0, follow: 0, pull: 0, grow: 0 },
+  touch: { near: 0.075, slow: 0.55, follow: 0.6, pull: 2.6, grow: 0.007, snap: 0.17 },
+  mouse: { near: 0, slow: 0, follow: 0, pull: 0, grow: 0, snap: 0 },
 };
+/** How long that swing takes (s), and how quickly it closes in (1/s). */
+const SNAP = { lasts: 0.22, rate: 19 };
 
 /** Radians for each pixel. */
 const PER_PIXEL = { touch: 0.0046, mouse: 0.0021 };
@@ -85,6 +89,9 @@ export class Aim {
   private mark: Mark | null = null;
   private markYaw = 0;
   private markPitch = 0;
+  /** Swinging onto a target, for so much longer (s). */
+  private swing = 0;
+  private swingTo: Mark | null = null;
 
   constructor(private readonly dice: () => number = Math.random) {}
 
@@ -100,7 +107,13 @@ export class Aim {
     this.yaw = yaw;
     this.pitch = pitch;
     this.climb = this.sway = this.bloom = this.dx = this.dy = 0;
-    this.mark = null;
+    this.mark = this.swingTo = null;
+  }
+
+  /** The player starts to aim: if there is a target close to the crosshair, the view goes there. */
+  public snap(eye: Point, marks: readonly Mark[], help: Help): void {
+    this.swingTo = help.snap > 0 ? (this.closest(eye, marks, help.snap)?.mark ?? null) : null;
+    this.swing = SNAP.lasts;
   }
 
   /** Which way the crosshair points, kick included. */
@@ -123,6 +136,15 @@ export class Aim {
     this.climb *= Math.exp(-KICK.settles * dt);
     this.sway *= Math.exp(-KICK.settles * dt);
     this.bloom *= Math.exp(-STRAY.settles * dt);
+
+    if (this.swingTo) {
+      const { yaw, pitch } = wayTo(eye, this.swingTo);
+      const share = 1 - Math.exp(-SNAP.rate * dt);
+      this.yaw += angleTo(this.yaw, yaw) * share;
+      this.pitch += (pitch - this.pitch) * share;
+      // A thumb that moves on is not held back
+      if ((this.swing -= dt) <= 0 || Math.hypot(this.dx, this.dy) > 14) this.swingTo = null;
+    }
 
     const near = help.near > 0 ? this.closest(eye, marks, help.near) : null;
     let close = 0;
@@ -174,17 +196,20 @@ export class Aim {
   private closest(eye: Point, marks: readonly Mark[], within: number): { mark: Mark; yaw: number; pitch: number; off: number } | null {
     let best: { mark: Mark; yaw: number; pitch: number; off: number } | null = null;
     for (const mark of marks) {
-      const [x, y, z] = [mark.x - eye.x, mark.y - eye.y, mark.z - eye.z];
-      const flat = Math.hypot(x, z);
-      const far = Math.hypot(flat, y);
+      const { yaw, pitch, far } = wayTo(eye, mark);
       if (far > HELPS_TO || far < 0.5) continue;
-      const yaw = Math.atan2(x, -z);
-      const pitch = Math.atan2(y, flat);
       const off = Math.max(0, Math.hypot(angleTo(this.yaw, yaw) * Math.cos(this.pitch), pitch - this.pitch) - Math.atan(mark.radius / far));
       if (off < within && (!best || off < best.off)) best = { mark, yaw, pitch, off };
     }
     return best;
   }
+}
+
+/** Which way something is, and how far. */
+function wayTo(eye: Point, to: Point): { yaw: number; pitch: number; far: number } {
+  const [x, y, z] = [to.x - eye.x, to.y - eye.y, to.z - eye.z];
+  const flat = Math.hypot(x, z);
+  return { yaw: Math.atan2(x, -z), pitch: Math.atan2(y, flat), far: Math.hypot(flat, y) };
 }
 
 /** The way of length 1 for a yaw and a pitch. */
@@ -207,7 +232,7 @@ export const PISTOL = {
   reach: 140,
 } as const;
 /** A tap this long before the gun is ready again still counts (s). */
-const EARLY = 0.12;
+const EARLY = 0.2;
 
 /** The trigger and what is left to shoot. */
 export class Trigger {
