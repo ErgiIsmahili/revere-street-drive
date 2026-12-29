@@ -4453,13 +4453,13 @@ function buildResidentialYards(
   onSeason(dressBushes);
   if (bushSpots.length > 0) {
     const bushPalette = [0x6ea858, 0x7cb864, 0x5c9648, 0x86c26b, 0x64a04f];
-    // The picture has green leaves, so another color has to take out their green. None can be brighter than the picture
+    // The picture has green leaves, so another color has to take out their green. About as dark as the green ones, which are tinted too
     const leaf = new THREE.Color(0x508c36);
     const dye = (color: string): number => {
       const c = new THREE.Color(color);
       const by = [c.r / leaf.r, c.g / leaf.g, c.b / leaf.b];
       const k = Math.max(1, ...by) ** 0.75;
-      return c.setRGB(Math.min(1, by[0] / k), Math.min(1, by[1] / k), Math.min(1, by[2] / k)).getHex();
+      return c.setRGB(...(by.map((v) => Math.min(1, v / k) * 0.55) as [number, number, number])).getHex();
     };
     buildChunkedInstancedMesh(
       bushGeom,
