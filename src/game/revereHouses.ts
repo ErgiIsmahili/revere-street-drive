@@ -1516,12 +1516,15 @@ export class HouseBuilder {
     return z;
   }
 
-  /** A slim post with ornamental iron beside it. */
+  /** An ornamental iron post: two slim bars, and a thin band that runs to and fro between them. */
   private ironPost(x: number, y0: number, z: number, y1: number, color: Rgb): void {
-    this.box(x - 0.022, y0, z - 0.022, x + 0.022, y1, z + 0.022, color, 'tb');
-    const n = Math.max(1, Math.round((y1 - y0) / 0.8));
-    const at = (i: number): number => y0 + ((y1 - y0) * i) / n;
-    for (let i = 0; i < n; i++) this.panel('lattice', [x - 0.12, at(i), z + 0.03], [x + 0.12, at(i), z + 0.03], [x + 0.12, at(i + 1), z + 0.03], [x - 0.12, at(i + 1), z + 0.03], color);
+    if (this.detail.off) return;
+    for (const s of [-1, 1]) this.box(x + s * 0.085 - 0.014, y0, z - 0.014, x + s * 0.085 + 0.014, y1, z + 0.014, color, 'tb');
+    const n = Math.max(1, Math.round((y1 - y0) / 0.4));
+    for (let i = 0; i < n; i++) {
+      const [a, b, s] = [y0 + ((y1 - y0) * i) / n, y0 + ((y1 - y0) * (i + 1)) / n, i % 2 ? 0.075 : -0.075];
+      this.panel('solid', [x - s, a, z], [x + s, b - 0.035, z], [x + s, b, z], [x - s, a + 0.035, z], color);
+    }
   }
 
   /** A small roof on two brackets over a door, its underside at height y. */
