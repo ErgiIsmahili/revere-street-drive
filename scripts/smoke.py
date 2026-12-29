@@ -773,6 +773,8 @@ def play_race(page: Page, name: str) -> None:
     page.wait_for_function("() => document.querySelector('.race-count').textContent === 'Go!'", timeout=60_000)
     frames(page, 2)
     picture(page, f"{name}-race")
+    aim = page.locator(".race-goal").inner_text()
+    check(aim.startswith("Gold until "), "and says until when there is gold", aim)
     # Through the first gate, as its marks say where it is
     page.evaluate("""() => {
       const { car, scene } = __revereBench.game();
@@ -1129,6 +1131,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     frames(page, 2)
     page.evaluate("() => document.getElementById('btn-mode-run').click()")
     frames(page, 2)
+    check(page.locator(".phone-page[data-app=races] .race-medals li").count() >= 9, "with three medals each")
     check(page.locator(".phone-page[data-app=races] .race-course").count() > 3, "Race shows the courses", page.locator(".phone-page[data-app=races] .race-lead").text_content() or "")
     page.evaluate("() => document.querySelector('.race-tour').click()")
     frames(page, 2)
