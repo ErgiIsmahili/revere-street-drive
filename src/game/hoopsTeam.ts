@@ -446,7 +446,7 @@ export class HoopsTeam {
     for (const bot of this.bots) {
       if (bot instanceof Puppet || this.sideOf(bot) === this.sideOf(this.shooter)) continue;
       const [toX, toZ] = [bot.x - x, bot.z - z];
-      bot.seesShot(kind, timing, hold, Math.hypot(toX, toZ), rimX * toX + rimZ * toZ > 0, trick ? bot.expects(trick) : 0);
+      bot.seesShot(kind, timing, hold, Math.hypot(toX, toZ), rimX * toX + rimZ * toZ > 0, trick ? bot.expects(trick) : 0, Math.hypot(bot.x - hoop.rimPos.x, bot.z - hoop.rimPos.z));
     }
   }
 

@@ -346,7 +346,7 @@ def play(browser: Any, base: str, name: str) -> None:
     page.locator(".travel-drive").nth(1).click()
     frames(page, 2)
     check(state(page)["place"] == "Point of Pines", "Drive in the Jump list sets off", str(state(page)["place"]))
-    page.evaluate("() => document.getElementById('btn-mode-run').click()")
+    page.evaluate("() => { document.getElementById('btn-mode-run').click(); document.querySelector('.race-tour').click(); }")
     frames(page, 2)
     check(state(page)["place"] is None, "a race ends it")
 

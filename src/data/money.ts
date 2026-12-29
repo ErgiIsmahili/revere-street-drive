@@ -16,6 +16,8 @@ export const MONEY = {
   },
   /** For beating the bot. Less than rides pay in the same time, so that nobody has to farm it. */
   bot: { basketball: 150, tennis: 150 },
+  /** For a race against others: for each one who was slower, up to so much, and something for everybody else who got there. */
+  race: { each: 75, most: 300, finished: 25 },
   /** What players can put on a game against each other. The winner takes both. */
   bets: [0, 50, 100, 250, 500, 1000, 2500, 5000, 10000],
   /** Rides to finish before betting opens, so that nobody replays the tutorial for cash to lose to a friend. */

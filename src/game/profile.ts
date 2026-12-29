@@ -6,7 +6,7 @@ import { DEFAULT_LOOK, cleanLook } from './looks';
 import { readChoice, saveChoice } from './savedChoice';
 
 /** Where money comes from and goes to. */
-export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'bot' | 'bet' | 'car' | 'paint' | 'refund' | 'test';
+export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'bot' | 'bet' | 'race' | 'car' | 'paint' | 'refund' | 'test';
 
 export interface CourtRecord {
   won: number;
