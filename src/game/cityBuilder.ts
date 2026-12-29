@@ -2360,6 +2360,7 @@ async function buildRoadsAndSidewalks(
     let roadStyle: RoadMarkingStyle = 'local';
     if (isBeachBoulevard(road)) roadStyle = laneSpec.oneWay ? 'beach1' : 'beach2';
     else if (isMeasuredBroadway(road) && laneSpec.lanes === 2) roadStyle = 'broadway';
+    else if (road.mk) roadStyle = road.mk === 'none' ? 'local' : 'broadway';
     else if (road.sh && road.pk![0] > 0) roadStyle = laneSpec.lanes === 1 ? 'shoulders1' : laneSpec.lanes === 2 ? 'shoulders2' : 'shoulders3';
     else if (road.sh) roadStyle = laneSpec.shift < -0.17 * effW ? 'shoulder38' : 'shoulder30';
     // One-way streets with cars along both sides have no lines at all, two-way ones only those in the middle
@@ -3807,7 +3808,7 @@ function buildParkedCars(
     }
   };
 
-  const MAX_STREET_CARS = 1915;
+  const MAX_STREET_CARS = 2030;
   // Pass 1: Iconic Revere parking corridors FIRST (Revere Beach Blvd oceanfront, Broadway, Shirley Ave, Beach St, Ocean Ave, Revere St)
   // Pass 2: Distributed residential streets city-wide via coprime stride so every neighborhood gets curbside parking!
   const roadOrder: number[] = [];
@@ -3840,14 +3841,14 @@ function buildParkedCars(
   }
 
   /** How much of the parking lanes is taken on the aerial photo; Beach Street is emptier in the west. */
-  const FULLNESS: Record<string, number> = { 'Revere Street': 0.42, 'Shirley Avenue': 0.8, 'Ocean Avenue': 0.7, 'Winthrop Avenue': 0.55, 'North Shore Road': 0.5, 'Bennington Street': 0.6 };
+  const FULLNESS: Record<string, number> = { 'Revere Street': 0.42, 'Shirley Avenue': 0.8, 'Ocean Avenue': 0.7, 'Winthrop Avenue': 0.55, 'North Shore Road': 0.5, 'Bennington Street': 0.6, 'Mountain Avenue': 0.36, 'Washington Avenue': 0.22, 'Malden Street': 0.25, 'Malden Street, one way': 0.65 };
   /** Along the sides where the aerial photo shows parked cars, about as full as it does. */
   const parkMeasured = (road: RoadData, rIdx: number): void => {
     const { effW, oneWay } = getRoadLaneSpec(road);
     // Numbers of their own, so that the rest of the city keeps its cars
     let seed = rIdx * 7919 + 101;
     const rand = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const full = FULLNESS[road.n] ?? (road.p[0][0] < -500 ? 0.45 : 0.75);
+    const full = (oneWay ? FULLNESS[`${road.n}, one way`] : undefined) ?? FULLNESS[road.n] ?? (road.p[0][0] < -500 ? 0.45 : 0.75);
     const bay = 6.6;
     besideLanes(road).forEach((wide, k) => {
       if (wide <= 0) return;
