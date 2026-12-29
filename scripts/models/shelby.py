@@ -217,7 +217,7 @@ def main(path):
     car.add('tx_plate', plates.plate(1).moved(place(0, .600, 2.372) @ turn('x', 12)))
 
     name, picture = lettering(join(apart['lip']))
-    car.look('decal', base=picture, rough=.2, cutout=True)
+    car.look('decal', base=picture, rough=.2, blend=True)
     car.add('decal', name)
 
     at_hub = lambda m: m.at(TRACK[1], -AXLE[0], -AXLE[2])
