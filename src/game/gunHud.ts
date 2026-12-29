@@ -1,4 +1,5 @@
 import '../styles/guns.css';
+import type { GunInfo } from '../data/guns';
 import { h } from './dom';
 import type { InputManager } from './inputManager';
 
@@ -10,6 +11,8 @@ export interface GunPresses {
   trigger(down: boolean): void;
   aim(): void;
   reload(): void;
+  /** Changes to the next gun. */
+  next(): void;
   away(): void;
 }
 
@@ -35,19 +38,24 @@ export class GunHud {
   private readonly small = h('span');
   private readonly round = h('div', { class: 'gun-round hidden' }, this.big, this.small);
   private readonly left = h('strong');
+  private readonly all = h('span');
+  private readonly which = h('div', { class: 'gun-which' });
   private readonly ammo: HTMLElement;
   private readonly words = h('div', { class: 'gun-words hidden' });
   private readonly page: HTMLElement;
   private readonly aimKey: HTMLButtonElement;
+  private readonly swapKey: HTMLButtonElement;
   /** Where the right thumb looks around. It covers the picture there, so a mouse has to be listened to here too. */
   public readonly look = h('div', { class: 'gun-look', aria: { hidden: 'true' } });
   /** Lets go of everything the thumbs hold. */
   private readonly letGos: (() => void)[] = [];
+  /** So many rounds left are few. */
+  private few = 3;
   private said = '';
   private on = false;
 
-  constructor(magazine: number, input: InputManager, presses: GunPresses) {
-    this.ammo = h('div', { class: 'gun-ammo', aria: { label: 'Rounds left' } }, this.left, h('span', {}, ` / ${magazine}`), h('u'));
+  constructor(input: InputManager, presses: GunPresses) {
+    this.ammo = h('div', { class: 'gun-ammo', aria: { label: 'Rounds left' } }, this.which, this.left, this.all, h('u'));
     this.page = h('div', { class: 'guns hidden' }, this.cross, this.mark, this.round, this.ammo, this.words);
 
     this.drag(this.look, input, presses);
@@ -60,9 +68,24 @@ export class GunHud {
     const key = (name: string, cls: string, act: () => void): HTMLButtonElement =>
       h('button', { class: cls, on: { pointerdown: (e) => (e.preventDefault(), input.held || act()) } }, name);
     this.aimKey = key('Aim', 'touch-btn gun-aim', () => presses.aim());
-    const keys = h('div', { class: 'gun-keys' }, fire, this.aimKey, key('Load', 'touch-btn gun-load', () => presses.reload()), key('Put away', 'touch-pill gun-away', () => presses.away()));
+    this.swapKey = key('Swap', 'touch-btn gun-swap hidden', () => presses.next());
+    const keys = h('div', { class: 'gun-keys' }, fire, this.aimKey, this.swapKey, key('Load', 'touch-btn gun-load', () => presses.reload()), key('Put away', 'touch-pill gun-away', () => presses.away()));
     document.querySelector('.touch-walking')!.append(keys);
     document.getElementById('app')!.append(this.look, this.page);
+  }
+
+  /** What is in hand, and what it looks like. */
+  public setGun({ name, rounds }: GunInfo, picture: HTMLElement): void {
+    this.all.textContent = ` / ${rounds}`;
+    this.few = Math.ceil(rounds / 4);
+    this.which.title = name;
+    picture.firstElementChild!.setAttribute('preserveAspectRatio', 'xMaxYMax meet');
+    this.which.replaceChildren(picture);
+  }
+
+  /** Whether there is another one to change to. */
+  public setSwap(more: boolean): void {
+    this.swapKey.classList.toggle('hidden', !more);
   }
 
   public setOn(on: boolean): void {
@@ -85,7 +108,7 @@ export class GunHud {
     this.cross.classList.toggle('on', onTarget);
     this.aimKey.classList.toggle('on', zoomed);
     write(this.left, String(rounds));
-    this.ammo.classList.toggle('low', rounds <= 3 && loaded === null);
+    this.ammo.classList.toggle('low', rounds <= this.few && loaded === null);
     this.ammo.classList.toggle('loading', loaded !== null);
     if (loaded !== null) this.ammo.style.setProperty('--loaded', `${Math.round(loaded * 100)}%`);
     this.round.classList.toggle('hidden', !round);
