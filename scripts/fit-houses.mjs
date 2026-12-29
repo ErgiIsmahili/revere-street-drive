@@ -195,13 +195,24 @@ const spills = (m) => m.paving < -0.3 || m.cars < 0;
 function* fronts(spec) {
   const entry = spec.decks ? 'porch' : spec.entry ?? 'stoop';
   const without = spec.decks ? { decks: null, deckRoom: null, front: Array.from({ length: spec.floors }, (_, k) => spec.front?.[k] || (k ? '1@-.45 b@.45' : '')) } : {};
+  if (spec.deckOut || spec.deckBase) Object.assign(without, { deckOut: null, deckBase: null });
+  if (spec.sideDoor) without.sideDoor = null;
+  if (spec.sideGarage) without.sideGarage = null;
+  if (spec.sidePorch) without.sidePorch = null;
+  if (spec.ramp) without.ramp = null;
+  if (spec.hood) without.hood = 'none';
   const entries = [[0, {}]];
+  // A shallower deck is still more like it than none
+  if (spec.decks && spec.deckOut > 1.6) for (const share of [0.75, 0.5]) entries.push([1.4 - share, { deckOut: Math.max(1.3, spec.deckOut * share) }]);
+  if (spec.stairs?.startsWith('end')) entries.push([1, { stairs: 'front', deckOut: Math.min(spec.deckOut ?? 1.3, 1.3) }]);
+  if (spec.ramp) entries.push([1.5, { ramp: null }]);
+  if (spec.sidePorch) entries.push([1.6, { sidePorch: null }]);
   if (entry !== 'stoop') entries.push([2, { entry: 'stoop', ...without }]);
   entries.push([2.6, { entry: 'stoop', tight: true, ...without }]);
   entries.push([4.5, { entry: 'stoop', tight: true, raise: 0.4, foyer: null, garage: null, lower: null, ...without }]);
   entries.push([5.5, { entry: 'ground', raise: 0.2, foyer: null, garage: null, lower: null, ...without }]);
   const stairs = [[0, {}], [0.6, { stairs: 'left' }], [0.6, { stairs: 'right' }]];
-  const bays = [[0, {}], ...(spec.bay || spec.bay2 ? [[2.4, { bay: null, bay2: null }]] : [])];
+  const bays = [[0, {}], ...(spec.bay || spec.bay2 || spec.tower ? [[2.4, { bay: null, bay2: null, ...(spec.tower ? { tower: null } : {}) }]] : [])];
   const fences = [[0, {}], [0.4, { fence: 'none' }], [0.9, { fence: 'none', bare: true }]];
   const all = [];
   for (const e of entries) for (const s of stairs) for (const b of bays) for (const f of fences) {
@@ -211,7 +222,7 @@ function* fronts(spec) {
     if (b[0]) {
       const rows = look.front ?? spec.front ?? [];
       look.front = Array.from({ length: spec.floors }, (_, k) =>
-        [rows[k], ...[spec.bay, spec.bay2].map((v) => v && k < v[1] && `${k ? '1' : '2'}@${v[0].toFixed(2)}`)].filter(Boolean).join(' '));
+        [rows[k], ...[spec.bay, spec.bay2].map((v) => v && k < v[1] && k >= (v[2] ?? 0) && `${k ? '1' : '2'}@${v[0].toFixed(2)}`)].filter(Boolean).join(' '));
     }
     all.push([e[0] + s[0] + b[0] + f[0], look]);
   }
