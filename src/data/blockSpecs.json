@@ -213,9 +213,11 @@
 {"at":[1134.4,-828.1],"parts":[[0.2,{"kind":"garden","floors":11,"siding":false,"stucco":true,"wall":"#b9bdae","trim":"#6d6a66","balconies":false,"blank":"front"}],[0.8,{"kind":"garden","floors":11,"siding":false,"wall":"#957261","trim":"#7f6457","balconies":true}],[1,{"kind":"garden","floors":11,"siding":false,"stucco":true,"wall":"#b9bdae","trim":"#6d6a66","balconies":false,"blank":"front"}]]},
 {"at":[1281.4,-1034.9],"kind":"modern","floors":11,"wall":"#c9c7c2","wall2":"#b9b7b2","lower":"#bdbbb6","balconies":true,"blank":true,"trim":"#9a9b98","cornice":"#a5a39e"},
 {"at":[1344.5,-1135.0],"kind":"modern","floors":6,"wall":"#cfd1d3","wall2":"#5f8090","lower":"#9a7d66","balconies":true,"blank":true,"trim":"#e8e8e6","cornice":"#d9dadb"},
-{"at":[1550.6,-1350.5],"kind":"church","raise":0.9,"eaves":2.75,"pitch":0.62,"roof":"#9b9a97","wings":[2.6,"flat"],"doors":[1,"#ececea",1.8,"half"],"steps":"brick","front":[["pair",-0.74,0.9,1.8,1.4],["pair",0.74,0.9,1.8,1.4],["pair",0,3.6,1.3,0.95]],"sides":["tall",5,0.9,0.9,1.4]},
+{"at":[1550.6,-1350.5],"kind":"church","raise":0.9,"eaves":2.75,"pitch":0.62,"roof":"#9b9a97","wings":[2.6,"flat"],"doors":[1,"#ececea",1.8,"half"],"steps":"brick","front":[["pair",-0.74,0.9,1.8,1.4],["pair",0.74,0.9,1.8,1.4],["pair",0,4.5,1.2,0.85]],"sides":["tall",5,0.9,0.9,1.4]},
 {"at":[321.8,1643.7],"kind":"garden","floors":3,"siding":false,"wall":"#7c6658","trim":"#cfc6b4","balconies":false},
 {"at":[287.2,1476.5],"face":1.64,"kind":"garden","floors":3,"siding":true,"wall":"#e8ded6","trim":"#efeeea","balconies":false},
-{"at":[1004.1,-579.8],"kind":"strip","floors":1,"ground":3.0,"stucco":true,"siding":false,"wall":"#98504a","cap":"#8f7a68","cornice":"#7a6a5c","awning":"none","sign":"#98504a","trim":"#3a3a3c"}
+{"at":[1004.1,-579.8],"kind":"strip","floors":1,"ground":3.0,"stucco":true,"siding":false,"wall":"#98504a","cap":"#8f7a68","cornice":"#7a6a5c","awning":"none","sign":"#98504a","trim":"#3a3a3c"},
+{"at":[681.7,-25.8],"kind":"modern","floors":5,"wall":"#9b705a","wall2":"#5c5e63","lower":"#77736f","balconies":true,"trim":"#e4e4e0","cornice":"#5c5e63"},
+{"at":[1958.9,-1710.8],"kind":"garden","floors":2,"siding":false,"wall":"#85604f","trim":"#e9e9e5","balconies":false}
 ]
 }
