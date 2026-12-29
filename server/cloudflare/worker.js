@@ -1,4 +1,4 @@
-// Room server 1693dc85bf00
+// Room server d219f2e171ad
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -157,6 +157,7 @@ var Hub = class {
       if (kept !== void 0) part.restore?.(kept);
     }
   }
+  now;
   /** Something changed that save() has to be asked for again. */
   unsaved = false;
   members = /* @__PURE__ */ new Map();
@@ -471,6 +472,7 @@ var EmotePace = class {
   constructor(every = EVERY) {
     this.every = every;
   }
+  every;
   left = BURST2;
   countedAt = 0;
   /** Uses one up, or says false when there is none left. `now` is in seconds. */
@@ -510,6 +512,8 @@ var MONEY = {
   },
   /** For beating the bot. Less than rides pay in the same time, so that nobody has to farm it. */
   bot: { basketball: 150, tennis: 150 },
+  /** For a race against others: for each one who was slower, up to so much, and something for everybody else who got there. */
+  race: { each: 75, most: 300, finished: 25 },
   /** What players can put on a game against each other. The winner takes both. */
   bets: [0, 50, 100, 250, 500, 1e3, 2500, 5e3, 1e4],
   /** Rides to finish before betting opens, so that nobody replays the tutorial for cash to lose to a friend. */
@@ -562,6 +566,7 @@ var MatchReferee = class {
   constructor(room) {
     this.room = room;
   }
+  room;
   part = "match";
   courts = {};
   results = [];
@@ -1014,6 +1019,135 @@ function admitted({ said: [a, b] }) {
 var resultNews = ({ match, court, players, stake, winner, why, score, proof, sure }) => ({ match, court, players, stake, winner, why, score, proof, sure });
 var matchReferee = (room) => new MatchReferee(room);
 
+// src/net/race.ts
+var CALL = 25;
+var GRID = 8;
+var LATE = 60;
+var SHOWN = 30;
+var FASTEST = 75;
+var SLOWEST = 5;
+var SLACK = 90;
+var EARLY = 1;
+var DELAYED = 40;
+var inRange = (n, least, most) => typeof n === "number" && n >= least && n <= most;
+var raceDirector = (room) => {
+  let race = null;
+  let passed = /* @__PURE__ */ new Set();
+  const tell = (to) => {
+    const news = { part: "race", type: "news", race };
+    if (to === void 0) room.sendAll(news);
+    else room.send(to, news);
+  };
+  const refuse = (to, why) => room.send(to, { part: "race", type: "no", why });
+  const racing = (r) => !r.out && r.gates < race.gates;
+  const start = () => {
+    const { racers } = race;
+    for (let i = racers.length - 1; i > 0; i--) {
+      const k = Math.floor(Math.random() * (i + 1));
+      [racers[i], racers[k]] = [racers[k], racers[i]];
+    }
+    const at = room.now() + GRID;
+    Object.assign(race, { stage: "race", start: at, until: at + race.length / SLOWEST + SLACK });
+    for (const r of racers) r.at = at;
+    tell();
+  };
+  const settle = () => {
+    if (race.stage !== "race") return;
+    if (race.racers.some(racing) && room.now() < race.until) return;
+    for (const r of race.racers) r.out ||= racing(r);
+    race.stage = "over";
+    race.until = room.now() + SHOWN;
+  };
+  const drop = (id) => {
+    if (!race || race.stage === "over") return;
+    const racer = race.racers.find((r) => r.id === id);
+    if (race.stage === "race") {
+      if (!racer || !racing(racer)) return;
+      racer.out = true;
+      settle();
+    } else {
+      race.racers = race.racers.filter((r) => r !== racer);
+      if (!race.racers.length) race = null;
+      else if (race.by === id) race.by = race.racers[0].id;
+      else if (!racer) return;
+    }
+    tell();
+  };
+  const everybodyKnows = () => [...room.players().keys()].every((id) => passed.has(id) || race.racers.some((r) => r.id === id));
+  const call = (from, { course, gates, length }) => {
+    if (race && race.stage !== "over") return refuse(from, "busy");
+    if (typeof course !== "string" || !/^[a-z0-9-]{1,24}$/.test(course) || !Number.isInteger(gates) || !inRange(gates, 1, 200) || !inRange(length, 200, 3e4)) return refuse(from, "odd");
+    const now3 = room.now();
+    passed = /* @__PURE__ */ new Set();
+    race = {
+      ...{ id: `${Math.floor(now3 * 1e3).toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`, course, gates, length, by: from, stage: "call" },
+      ...{ racers: [{ id: from, gates: 0, at: 0, out: false }], until: now3 + CALL, start: null }
+    };
+    tell();
+  };
+  const gate = (from, n, at) => {
+    const racer = race.racers.find((r) => r.id === from);
+    if (race.stage !== "race" || !racer || !racing(racer) || n !== racer.gates + 1) return;
+    const now3 = room.now();
+    const each = race.length / race.gates;
+    if (!inRange(at, now3 - DELAYED, now3 + EARLY) || at < racer.at || at - race.start < n * each / FASTEST - 3) return;
+    Object.assign(racer, { gates: n, at });
+    if (n === race.gates) {
+      race.until = Math.min(race.until, now3 + LATE);
+      settle();
+    }
+    tell();
+  };
+  return {
+    part: "race",
+    joined: (id) => race && tell(id),
+    left: drop,
+    hear: (from, msg) => {
+      const said = msg;
+      if (said.type === "call") return call(from, said);
+      if (!race || said.race !== race.id) return;
+      switch (said.type) {
+        case "in":
+          if (race.stage !== "call" || race.racers.some((r) => r.id === from)) return;
+          race.racers.push({ id: from, gates: 0, at: 0, out: false });
+          passed.delete(from);
+          tell();
+          break;
+        case "out":
+          if (race.stage === "call") passed.add(from);
+          drop(from);
+          break;
+        case "go":
+          if (race.stage === "call" && race.by === from) start();
+          return;
+        case "gate":
+          return gate(from, said.gates, said.at);
+      }
+      if (race?.stage === "call" && race.racers.length > 1 && everybodyKnows()) start();
+    },
+    tick: () => {
+      if (!race) return;
+      if (race.stage === "race") {
+        settle();
+        if (race.stage === "over") tell();
+      } else if (room.now() < race.until) return;
+      else if (race.stage === "call") start();
+      else {
+        race = null;
+        tell();
+      }
+    },
+    busy: () => race !== null,
+    save: () => race && { race, passed: [...passed] },
+    restore: (saved) => {
+      const kept = saved;
+      if (!kept) return;
+      race = kept.race;
+      passed = new Set(kept.passed);
+    }
+  };
+};
+
 // src/net/weather.ts
 var WEATHERS = ["clear", "cloudy", "mist", "rain", "snow"];
 var isLater = (now3, before) => now3.at === void 0 || before.at === void 0 || now3.at > before.at;
@@ -1164,7 +1298,7 @@ var skyKeeper = (room) => {
 };
 
 // src/net/parts.ts
-var ROOM_PARTS = [matchReferee, skyKeeper, emoteRelay];
+var ROOM_PARTS = [matchReferee, skyKeeper, emoteRelay, raceDirector];
 
 // src/net/accounts.ts
 var LARGEST_SAVE = 2e4;
@@ -1420,7 +1554,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "1693dc85bf00";
+var VERSION2 = "d219f2e171ad";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
