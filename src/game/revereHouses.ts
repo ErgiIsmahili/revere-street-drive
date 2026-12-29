@@ -874,7 +874,7 @@ function rearSpec(house: HouseSpec, rear: HousePart, top: boolean): HouseSpec {
 
 /** The slopes of a dutch roof: how steep the upper one is, where it bends and how high, its ridge, and the wall and roof edge of the long dormer. */
 const dutchRoof = (pitch: number | undefined, D: number, eave: number): { m: number; steep: number; bend: V2; top: number; wall: number; sill: number; lid: number } => {
-  const [m, steep, wall, lid] = [pitch ?? Math.min(0.36, 1.5 / D), 1.8, D - 0.1, eave + 2.2];
+  const [m, steep, wall, lid] = [pitch ?? Math.min(0.5, 2.1 / D), 1.8, D - 0.1, eave + 2.2];
   const top = lid + m * wall;
   const z = Math.max(0.3, (eave - 0.1 + steep * (D + 0.3) - top) / (steep - m));
   return { m, steep, bend: [z, top - m * z], top, wall, sill: eave - 0.1 + steep * (D + 0.3 - wall), lid };
