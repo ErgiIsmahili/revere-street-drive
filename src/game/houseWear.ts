@@ -26,7 +26,7 @@ export function windowThings(h: HouseBuilder, face: Face, x: number, y: number, 
   const luck = (k: number): number => spotHash(at[0], at[2], k + Math.round(at[1] * 2));
   if (h.clean) return;
   const old = luck(1);
-  if (old < 0.62) h.stain('sill', face, x, y - 0.05, w + 0.16, 0.45 + 0.7 * luck(2), SOOT, 0.11 + 0.28 * (0.62 - old), z);
+  if (old < 0.62) h.stain('sill', face, x, y - 0.05, w + 0.16, 0.45 + 0.7 * luck(2), SOOT, 0.05 + 0.15 * (0.62 - old), z);
   // Not in wide windows, small ones or those anybody could reach from the street
   if (w > 1.3 || w < 0.8 || tall < 1.3 || y < 2.4) return;
   const share = (season() === 'winter' ? 0.015 : 0.2) * (face === 'f' ? 0.7 : 1);
