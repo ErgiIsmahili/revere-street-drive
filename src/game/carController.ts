@@ -15,7 +15,8 @@ import type { Solid } from './crashVoice';
 import { STEERING_WHEEL } from './carInterior';
 import type { Touch } from './impacts';
 import { holdInside, isBlock } from './mapEnd';
-import { Boost } from './boost';
+import { Boost, type Tank } from './boost';
+import { isElectric } from './engines';
 import { NitroFlames } from './nitro';
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
@@ -820,7 +821,7 @@ export class CarController {
 
     // Nitro flames, one out of each exhaust pipe
     if (!d.isBicycle) {
-      const nozzles = exhausts(spec).map((pipe) => ({ ...pipe, y: pipe.y + ROAD }));
+      const nozzles = (isElectric(id, streetCar?.id) ? [] : exhausts(spec)).map((pipe) => ({ ...pipe, y: pipe.y + ROAD }));
       this.flames = new NitroFlames(nozzles, d.isTwoWheeler ? null : 0.22, d.isTwoWheeler ? 0.62 : 1);
       this.bodyPivot.add(this.flames.mesh);
     }
@@ -920,6 +921,11 @@ export class CarController {
     return driveOf(this.modelId, this.tune);
   }
 
+  /** What it has to boost with. None in what is electric, also in one from the street that otherwise drives like a car with an engine. */
+  public get tank(): Tank | null {
+    return isElectric(this.modelId, this.streetCar?.id) ? null : this.drive.boost;
+  }
+
   public setHandling(mode: HandlingMode): void {
     this.handling = mode;
     this.steerSmoothed = 0;
@@ -955,7 +961,7 @@ export class CarController {
     const pilot = this.pilot;
     if (pilot) inputs = this.pilotInputs;
     this.impactShake = Math.max(0, this.impactShake - dt * 0.85);
-    this.isBoosting = this.boost.update(dt, this.drive.boost, inputs.boost && inputs.forward, this.isDrifting);
+    this.isBoosting = this.boost.update(dt, this.tank, inputs.boost && inputs.forward, this.isDrifting);
 
     s.x = this.x;
     s.z = this.z;
@@ -1023,7 +1029,7 @@ export class CarController {
     let vFwd = this.vx * fwdX + this.vz * fwdZ;
     let vLat = this.vx * rightX + this.vz * rightZ;
 
-    this.isBoosting = this.boost.update(dt, drive.boost, inputs.boost && inputs.forward, this.isDrifting);
+    this.isBoosting = this.boost.update(dt, this.tank, inputs.boost && inputs.forward, this.isDrifting);
 
     const maxRev = this.isBicycle() ? -2.5 : -16.0;
 

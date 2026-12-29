@@ -7,6 +7,7 @@ import { CAR_SPECS, exhausts } from './carController';
 import { jumped, rolled, wheelTurn } from './carMath';
 import type { GameContext } from './context';
 import type { Glimmer } from './glimmer';
+import { isElectric } from './engines';
 import { NitroFlames } from './nitro';
 import { flashSiren } from './policeCar';
 import { Presence } from './presence';
@@ -104,7 +105,7 @@ export class FriendVehicle {
     this.beams.scale.set(this.two ? 3.6 : 6.2, 1, 20);
     this.beams.position.set(0, ROAD + 0.05, -this.length / 2 - 9.8);
     if (!body.isBicycle) {
-      const nozzles = exhausts(CAR_SPECS[vehicle.id], this.length).map((pipe) => ({ ...pipe, y: pipe.y + ROAD }));
+      const nozzles = (isElectric(vehicle.id, vehicle.street?.id) ? [] : exhausts(CAR_SPECS[vehicle.id], this.length)).map((pipe) => ({ ...pipe, y: pipe.y + ROAD }));
       this.flames = new NitroFlames(nozzles, this.two ? null : ROAD + 0.05, this.two ? 0.62 : 1);
     }
     if (vehicle.id === 'cruiser') {

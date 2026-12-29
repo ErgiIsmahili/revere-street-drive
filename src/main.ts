@@ -1966,7 +1966,7 @@ async function bootstrap(): Promise<void> {
       boostMeter.fill(0);
       driftPill.classList.toggle('hidden', !aboard.drifting);
       setText(camBadge, CAMERA_META[cameraRig.mode].badge);
-      const engine = engineOf(aboard.car);
+      const engine = engineOf(aboard.car, aboard.street);
       const revs = engine ? gearbox.update(dt, engine, aboard.speed, null, aboard.drifting) : gearbox.now;
       audio.drive(engine, revs, { mph, drifting: aboard.drifting, nitro: aboard.boosting });
     } else if (player.active) {
@@ -1982,7 +1982,7 @@ async function bootstrap(): Promise<void> {
       const engine = engineOf(car.getModelId(), car.streetModel?.id, car.drive.top * 2.23694);
       const revs = engine ? gearbox.update(dt, engine, car.speed, car.throttle, car.isDrifting) : gearbox.now;
       setText(gearEl, !engine ? '🚲' : revs.gear < 0 ? 'R' : mph < 2 ? 'N' : String(Math.max(1, revs.gear)));
-      boostMeter.show(car.boost, car.drive.boost, inputs.boost);
+      boostMeter.show(car.boost, car.tank, inputs.boost);
       driftPill.classList.toggle('hidden', !car.isDrifting);
       audio.drive(engine, revs, { mph, drifting: car.isDrifting, nitro: car.isBoosting });
     }

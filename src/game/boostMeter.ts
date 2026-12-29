@@ -14,7 +14,7 @@ export class BoostMeter {
   public show({ level, empty }: Boost, tank: Tank | null, wanted: boolean): void {
     if (!tank && wanted && this.told !== 'none') {
       this.told = 'none';
-      this.tell('Electric cars have no boost. They pull hard enough without it.');
+      this.tell('Electric cars have no boost.');
     }
     this.draw(tank ? level : 0, empty, Boolean(tank));
   }

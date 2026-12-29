@@ -17,6 +17,7 @@ const G = await loadGame(`
   export * from './src/data/raceMedals';
   export * from './src/game/gpsGuide';
   export { CarController } from './src/game/carController';
+  export { NPC_CAR_FLEET } from './src/game/npcVehicleFleet';
   export { bump } from './src/game/trafficStreets';
   export { nearDeck } from './src/data/crossings';
   export { RoadClearanceGrid } from './src/game/spatialGrid';
@@ -365,6 +366,15 @@ for (const id of Object.keys(G.MEDAL_TIMES)) if (!ids.includes(id)) failed.push(
   if (!right) failed.push(`${ids[0]}: the medals do not pay once each`);
   const { bronze: least, gold: best } = G.MEDAL_TIMES[ids[0]];
   if (G.medalFor(ids[0], best) !== 'gold' || G.medalFor(ids[0], best + 0.01) !== 'silver' || G.medalFor(ids[0], least + 0.01) !== null || G.medalFor('nowhere', 1) !== null) failed.push(`${ids[0]}: a time is good for the wrong medal`);
+}
+{
+  // No electric car has a boost, also not one borrowed off the street, and everything else has
+  const car = new G.CarController(scene, 'yangwangu9');
+  if (car.tank) failed.push(`${ids[0]}: the electric car has a boost`);
+  for (const spec of G.NPC_CAR_FLEET) {
+    car.setCarModel('camry', undefined, spec);
+    if (/tesla/i.test(spec.name) ? car.tank : !car.tank) failed.push(`${ids[0]}: the ${spec.name} has ${car.tank ? 'a' : 'no'} boost`);
+  }
 }
 console.table(rows);
 if (list) for (const n of notes) console.log(n);

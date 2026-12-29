@@ -53,6 +53,8 @@ export interface Engine extends Gears {
 /** An electric car: nothing burns, so nothing fires, idles, shifts or pops (motorVoice.ts). */
 export interface Motor extends Gears {
   electric: true;
+  /** Up to four. They turn a hair apart, which is what makes a hum of them. */
+  motors: number;
   loud: number;
 }
 
@@ -182,7 +184,18 @@ const ENGINES: Record<Exclude<CarModelId, 'bicycle' | 'yangwangu9'>, Engine> = {
 };
 
 /** Four motors, one at each wheel, and one gear for all of it. */
-const YANGWANG: Motor = { electric: true, idle: 300, redline: 21000, gears: [194], revs: 1, shift: 0, glide: 1, blips: false, loud: 1.75 };
+const YANGWANG: Motor = { electric: true, motors: 4, idle: 300, redline: 21000, gears: [194], revs: 1, shift: 0, glide: 1, blips: false, loud: 1.75 };
+
+/** One for the front wheels and one for the rear ones, and one gear as well. Made for getting around: quieter than that. */
+const TESLA: Motor = { electric: true, motors: 2, idle: 260, redline: 18000, gears: [162], revs: 1, shift: 0, glide: 1, blips: false, loud: 1.5 };
+/** Cars found on the street that run on it. */
+const TESLAS: readonly string[] = ['sedan_model3', 'suv_modely'];
+
+/** Whether a car has no engine, and so no exhaust either. */
+export const isElectric = (id: CarModelId, street?: string): boolean => {
+  const engine = engineOf(id, street);
+  return engine !== null && 'electric' in engine;
+};
 
 const longer = new Map<Engine | Motor, Map<number, Engine | Motor>>();
 
@@ -206,5 +219,6 @@ function geared<E extends Engine | Motor>(engine: E, top: number): E {
 export function engineOf(id: CarModelId, street?: string, top = 0): Engine | Motor | null {
   if (id === 'bicycle') return null;
   if (id === 'yangwangu9') return geared(YANGWANG, top);
+  if (street && TESLAS.includes(street)) return TESLA;
   return street ? (STREET[street.split('_')[0]] ?? STREET.sedan) : geared(ENGINES[id], top);
 }

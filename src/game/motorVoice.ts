@@ -22,14 +22,16 @@ export class MotorVoice {
   private load = 0;
   /** Seconds since it was switched on. */
   private awake = 99;
-  private readonly turns = MOTORS.map((_, i) => i * 0.27);
+  private readonly turns: number[];
   // The rush of air: noise through two filters, and a deeper one for the shove at the start
   private low = 0;
   private band = 0;
   private deep = 0;
   private seed = 0x51f3a7;
 
-  constructor(private readonly motor: Motor, private readonly rate: number) {}
+  constructor(private readonly motor: Motor, private readonly rate: number) {
+    this.turns = MOTORS.slice(0, motor.motors).map((_, i) => i * 0.27);
+  }
 
   public tell(told: Told): void {
     this.told = told;
@@ -76,6 +78,7 @@ export class MotorVoice {
     const swell = 1 - Math.exp(-1 / ((this.alive ? 0.05 : 0.12) * rate));
     const aim = this.alive ? 1 : 0;
     const gain = motor.loud * 0.2;
+    const each = 2 / Math.sqrt(turns.length); // two are not half as loud as four
     for (let i = 0; i < n; i++) {
       this.level += (aim - this.level) * swell;
       this.rpm += (goal - this.rpm) * near;
@@ -86,7 +89,7 @@ export class MotorVoice {
         turns[m] = (turns[m] + step * MOTORS[m]) % 1;
         let note = 0;
         for (const [turn, loud] of notes) note += Math.sin(turns[m] * turn * TAU + m) * loud;
-        // One at each corner of the car
+        // Left and right in turns: with four, one at each corner of the car
         l += note * (m % 2 ? 0.34 : 0.66);
         r += note * (m % 2 ? 0.66 : 0.34);
       }
@@ -94,8 +97,8 @@ export class MotorVoice {
       this.band += wide * (noise - this.low - 1.3 * this.band);
       this.deep += (noise - this.deep) * deeper;
       const rush = this.low * air * 1.6 + this.deep * shove * 0.5;
-      left[i] = Math.tanh((l * 0.5 * hum + rush) * gain * this.level * 2);
-      right[i] = Math.tanh((r * 0.5 * hum + rush) * gain * this.level * 2);
+      left[i] = Math.tanh((l * 0.5 * each * hum + rush) * gain * this.level * 2);
+      right[i] = Math.tanh((r * 0.5 * each * hum + rush) * gain * this.level * 2);
     }
   }
 
