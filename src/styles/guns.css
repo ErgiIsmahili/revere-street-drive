@@ -17,10 +17,6 @@
   top: 50%;
   left: 50%;
   filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9));
-  transition: opacity 0.12s;
-}
-.gun-cross.off {
-  opacity: 0;
 }
 .gun-cross i {
   position: absolute;
@@ -62,7 +58,7 @@
 /* On something that can be hit */
 .gun-cross.on i,
 .gun-cross.on b {
-  background: var(--accent);
+  background: #ff5140;
 }
 
 /* A hit: four strokes on the diagonals. Yellow and larger when it goes down */
