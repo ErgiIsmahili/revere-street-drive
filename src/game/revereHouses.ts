@@ -936,8 +936,11 @@ const flushAt = (wallAt: ((x: number) => number) | undefined, x: number, z: numb
   return w < z && w > z - 0.4 ? w : z;
 };
 
-/** The middle of a board on the siding, over and over: a wall drawn with only that is smooth. */
-const SMOOTH = [0, 1, 2, 3].flatMap(() => [0.5, 1 - 14 / 256]);
+/**
+ * Place on the picture of the siding for a smooth wall: always the middle of the same board, and hardly moving along it. Without moving at all the shader
+ * would have no direction for the bumps, and speckles in the sun.
+ */
+const smooth = (uv: number[]): number[] => uv.map((v, i) => (i % 2 ? 1 - 14 / 256 : 0.5 + v * 0.01));
 
 /** Materials that hang over the level below on a raised ranch, where brick and stone stand flush with it. */
 const hangs = (kind: Skin): boolean => kind === 'siding' || kind === 'stucco';
@@ -1120,7 +1123,7 @@ export class HouseBuilder {
 
   /** Corners counterclockwise as seen from outside. */
   public quad(buf: Buf, a: V3, b: V3, c: V3, d: V3, uv: number[], color: Rgb): void {
-    if (buf === this.plaster) [buf, uv, color] = [this.wall, SMOOTH, color.map((v) => v * 0.92) as Rgb];
+    if (buf === this.plaster) [buf, uv, color] = [this.wall, smooth(uv), color.map((v) => v * 0.92) as Rgb];
     if (buf.off) return;
     if (this.cutters.length) return this.cut(buf, [a, b, c, d], uv, color);
     const [A, B, C, D] = [this.at(a), this.at(b), this.at(c), this.at(d)];
