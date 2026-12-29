@@ -287,7 +287,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       return { big: seconds(round.seconds), small: news ? `New best, ${hits}` : `${hits}, best ${seconds(best)}`, best: news };
     }
     if (round.state === 'on') return { big: `${all - round.left} of ${all}`, small: seconds(round.seconds), best: false };
-    return { big: `${all} targets`, small: best ? `Best ${seconds(best)}` : 'Your first shot starts the clock', best: false };
+    return { big: `${all} targets`, small: best ? `Best ${seconds(best)}` : 'Shoot to start', best: false };
   }
 
   function show(): void {

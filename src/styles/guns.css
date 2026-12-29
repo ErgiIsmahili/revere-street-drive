@@ -147,8 +147,9 @@
 
 .gun-ammo {
   position: absolute;
-  right: max(22px, env(safe-area-inset-right));
-  bottom: 104px;
+  /* Beside the button for the phone */
+  right: calc(78px + env(safe-area-inset-right));
+  bottom: 146px;
   text-align: right;
   text-shadow: var(--edge);
 }
@@ -279,6 +280,7 @@ body.gun-out .touch-walking .touch-right-col {
     top: calc(92px + env(safe-area-inset-top));
   }
   .gun-ammo {
+    right: max(22px, env(safe-area-inset-right));
     bottom: calc(222px + env(safe-area-inset-bottom));
   }
   .gun-ammo strong {
