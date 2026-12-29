@@ -199,6 +199,10 @@
 {"at":[-1995.2,557.4],"face":1.21,"parts":[[0.25,{"kind":"row","floors":2,"siding":false,"wall":"#674e43","trim":"#e9e2d0","cornice":"#e9e2d0","cap":"#97877a"}],[0.5,{"kind":"row","floors":2,"siding":true,"wall":"#dccfb4","lower":"#674e43","trim":"#e9e2d0","cornice":"#e9e2d0","cap":"#97877a"}],[0.75,{"kind":"row","floors":2,"siding":false,"wall":"#674e43","trim":"#e9e2d0","cornice":"#e9e2d0","cap":"#97877a"}],[1,{"kind":"row","floors":2,"siding":true,"wall":"#dccfb4","lower":"#674e43","trim":"#e9e2d0","cornice":"#e9e2d0","cap":"#97877a"}]]},
 {"at":[-1948.0,889.8],"face":2.78,"kind":"row","floors":3,"siding":true,"wall":"#bdb8b1","lower":"#b3aea6","trim":"#eeeeea","cornice":"#e6e5e1"},
 {"at":[-2909.9,48.9],"parts":[[0.55,{"kind":"strip","floors":1,"ground":3.8,"stucco":true,"wall":"#71777f","sign":"#26405a","cornice":"#26405a","awning":"none"}],[1,{"kind":"strip","floors":1,"ground":6.0,"stucco":true,"wall":"#737a82","sign":"#b0a68c","cornice":"#3b3d41","awning":"none"}]]},
-{"at":[-1923.0,854.9],"kind":"shops","floors":2,"ground":3.1,"siding":true,"wall":"#e0dac8","wall2":"#785e52","trim":"#e9e6dc","cornice":"#6b3f3a","awning":"#4fb3a9","sign":"#785e52","bays":false,"flat":true,"corner":["right",2.8]}
+{"at":[-1923.0,854.9],"kind":"shops","floors":2,"ground":3.1,"siding":true,"wall":"#e0dac8","wall2":"#785e52","trim":"#e9e6dc","cornice":"#6b3f3a","awning":"#4fb3a9","sign":"#785e52","bays":false,"flat":true,"corner":["right",2.8]},
+{"at":[-1566.2,-2579.2],"kind":"modern","floors":5,"siding":false,"wall":"#8c857e","wall2":"#5e3a40","trim":"#2f3236","cornice":"#6b4644","balconies":true},
+{"at":[-1851.2,-2058.3],"kind":"row","floors":2,"siding":true,"wall":"#e2e2e0","trim":"#eeeeea","cap":"#54575c","cornice":"#e6e6e3","awning":"none","balconies":false,"face":-1.61},
+{"at":[-1805.8,-1971.7],"kind":"row","floors":2,"siding":true,"wall":"#e2e2e0","trim":"#eeeeea","cap":"#54575c","cornice":"#e6e6e3","awning":"none","balconies":false,"face":-2.485},
+{"at":[-1831.2,-2016.5],"kind":"row","floors":2,"siding":true,"wall":"#e2e2e0","trim":"#eeeeea","cap":"#54575c","cornice":"#e6e6e3","awning":"none","balconies":false}
 ]
 }
