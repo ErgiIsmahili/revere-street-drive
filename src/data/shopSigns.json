@@ -93,6 +93,7 @@
 {"at":[-584.6,59.8],"face":1.95,"along":0.02,"y":3.75,"w":2.9,"h":0.85,"text":"Quarantello","sub":"INSURANCE AGENCY","bg":"#efefec","ink":"#26272a"},
 {"at":[297.0,1442.7],"along":0.1,"y":3.6,"w":4.6,"h":0.9,"text":"WICKED EATS","sub":"TRY SOMETHING WICKED","bg":"#e9e7ec","ink":"#b8434b"},
 {"at":[1134.4,-828.1],"along":0,"y":3.75,"w":2.2,"h":0.55,"text":"THE BREAKERS","bg":"#e8e8e4","ink":"#4a4a4c"},
-{"at":[1281.4,-1034.9],"along":0,"y":3.3,"w":5.2,"h":0.5,"text":"SEAVIEW TOWERS","bg":"#c9c7c2","ink":"#2f3033"}
+{"at":[1281.4,-1034.9],"along":0,"y":3.3,"w":5.2,"h":0.5,"text":"SEAVIEW TOWERS","bg":"#c9c7c2","ink":"#2f3033"},
+{"at":[1004.1,-579.8],"along":0,"y":5.2,"w":3.4,"h":1.25,"text":"TAQUERIA","sub":"COLIMA","even":true,"bg":"#e8e4da","ink":"#9c3b34","edge":"#5f7a55"}
 ]
 }
