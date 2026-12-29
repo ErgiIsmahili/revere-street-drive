@@ -1,15 +1,17 @@
 import { MONEY } from '../data/money';
 import { RACE_COURSES, type RaceCourse } from '../data/raceCourses';
+import { MEDAL_TIMES, medalFor, medalMoney, medalName, newMedals, type Medal } from '../data/raceMedals';
 import { PLAYER_COLORS, isCity, type PlayerCard, type PlayerId } from '../net/protocol';
 import { CALL, raceDirector, standings, type FromRace, type RaceNews, type Racer, type ToRace } from '../net/race';
 import type { RoomPart } from '../net/referee';
 import type { Feature, GameContext } from './context';
+import { dollars } from './dom';
 import type { GpsOnMinimap } from './gps';
 import { sayDistance } from './gpsGuide';
 import { mountRaceApp } from './raceApp';
 import { RaceHud, type CardView, type PlaceView } from './raceHud';
 import { RaceMarks } from './raceMarks';
-import { RaceWay, ordinal, raceTime, through } from './raceWay';
+import { RaceWay, ordinal, raceTime, through, wholeTime } from './raceWay';
 import { readChoice, saveChoice } from './savedChoice';
 
 const TIMES = 'revere_race_times';
@@ -103,6 +105,8 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
   const begun = new Set<string>();
   /** Results that were paid out. */
   const paid = new Map<string, number>();
+  /** The medals the player drove for, by race, and what they paid. */
+  const medals = new Map<string, { medal: Medal; money: number }>();
   let marks: RaceMarks | null = null;
   let run: Run | null = null;
   let sinceLook = 0;
@@ -244,6 +248,22 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
     if (run?.race.id === race.id) end();
   };
 
+  /** A time may be good for a medal. Each pays once, with those below it that they do not have yet. Returns whether it is a new one. */
+  const award = (r: Run): boolean => {
+    const { id } = r.way.course;
+    // An older best time counts too, from before there were medals
+    const medal = medalFor(id, Math.min(r.time!, best[id] ?? Infinity));
+    if (!medal) return false;
+    const fresh = newMedals(profile.me.medals[id], medal);
+    const money = medalMoney(fresh);
+    const driven = fresh.length ? medal : medalFor(id, r.time!);
+    if (driven) medals.set(r.race.id, { medal: driven, money });
+    if (!fresh.length) return false;
+    profile.change({ medals: { ...profile.me.medals, [id]: medal } });
+    profile.earn(money, 'race');
+    return true;
+  };
+
   const finish = (r: Run, at: number): void => {
     r.time = at - r.race.start!;
     letGo();
@@ -254,7 +274,13 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
       saveChoice(TIMES, JSON.stringify(best));
     }
     ctx.audio.playWhistle();
-    ctx.toast(`${raceTime(r.time)}${record && r.best !== null ? ', your best yet' : ''}`, 3);
+    const got = award(r) ? medals.get(r.race.id)! : null;
+    if (got) ctx.audio.playWin();
+    const news = got ? `. ${medalName(got.medal)} medal: +${dollars(got.money)}` : record && r.best !== null ? ', your best yet' : '';
+    ctx.toast(raceTime(r.time) + news, got ? 4 : 3);
+    // Against the clock the results are up already, without the medal
+    app.draw();
+    draw();
   };
 
   const countDown = (r: Run, left: number): void => {
@@ -311,6 +337,15 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
     return standings(r.race).sort((a, b) => (isIn(a) && isIn(b) ? far.get(b.id)! - far.get(a.id)! : 0));
   };
 
+  /** The best medal that can still be had this time. */
+  const goal = (r: Run, now: number): { medal: Medal; words: string } | null => {
+    const { id } = r.way.course;
+    const time = r.time ?? Math.max(0, now - r.race.start!);
+    const medal = medalFor(id, time);
+    if (!medal) return null;
+    return { medal, words: r.time === null ? `${medalName(medal)} until ${wholeTime(MEDAL_TIMES[id][medal])}` : `${medalName(medal)} medal` };
+  };
+
   const board = (r: Run, now: number): void => {
     const { race, way } = r;
     const places = order(r);
@@ -326,6 +361,7 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
       time: raceTime(r.time ?? Math.max(0, now - race.start!)),
     });
     hud.rank(alone ? [] : places.map((racer, i) => view(racer, i, race)));
+    hud.aim(goal(r, now));
     const first = places[0];
     const left = Math.ceil(race.until - now);
     const gate = r.time === null ? way.gate(r.through) : null;
@@ -343,6 +379,11 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
     const there = places[place].gates >= race.gates;
     const course = ways.get(race.course)?.course;
     const alone = places.length < 2;
+    const time = places[place].at - race.start!;
+    const medal = there ? medals.get(race.id) : undefined;
+    // How much was missing for the next one they do not have
+    const wanted = there ? newMedals(profile.me.medals[race.course], 'gold')[0] : undefined;
+    const missing = wanted && MEDAL_TIMES[race.course] ? time - MEDAL_TIMES[race.course][wanted] : 0;
     const again = (): void => {
       closed.add(race.id);
       if (course) call(course, where === 'room' && room.others.size ? 'room' : 'alone');
@@ -353,7 +394,9 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
       title: !there ? 'You did not finish' : alone ? raceTime(places[0].at - race.start!) : place === 0 ? 'You won!' : `You came in ${ordinal(place + 1)}`,
       sub: `${course?.name ?? 'Race'}${alone && best[race.course] ? ` · Best ${raceTime(best[race.course])}` : ''}`,
       ...(!alone && { places: places.map((r, i) => view(r, i, race)) }),
-      won: paid.get(race.id) ?? 0,
+      medal: medal?.medal ?? null,
+      won: (paid.get(race.id) ?? 0) + (medal?.money ?? 0),
+      ...(wanted && missing > 0 && { next: `${medalName(wanted)} takes ${wholeTime(MEDAL_TIMES[race.course][wanted])}, ${missing.toFixed(1)} s faster` }),
       second: {
         label: 'Done',
         press: () => {
