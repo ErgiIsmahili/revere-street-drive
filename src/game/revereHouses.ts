@@ -1290,10 +1290,14 @@ export class HouseBuilder {
     this.panel('solid', [x - w * 0.62, y + h, z + d + 0.08], [x + w * 0.62, y + h, z + d + 0.08], [x + w * 0.5, y + h + 0.32, z], [x - w * 0.5, y + h + 0.32, z], rgb('#5d5a57'));
   }
 
-  /** Full-height bay with angled sides. */
-  private tallBay(x: number, y0: number, y1: number, floors: number, floor0: number, spec: HouseSpec, wall: Rgb, trim: Rgb, roof: Rgb, gable: boolean, plinth: (x0: number, z0: number, x1: number, z1: number) => void, from = 0, D = this.f.halfD): void {
-    const w = bayHalf(this.f.halfW);
+  /** Full-height bay with angled sides. `under` is the gable above one that goes up to the eaves: how high it begins, and its pitch. */
+  private tallBay(x: number, y0: number, y1: number, floors: number, floor0: number, spec: HouseSpec, wall: Rgb, trim: Rgb, roof: Rgb, gable: boolean, plinth: (x0: number, z0: number, x1: number, z1: number) => void, under?: [number, number], from = 0, D = this.f.halfD): void {
+    const W = this.f.halfW;
+    const w = bayHalf(W);
     const d = 0.62 * w;
+    // Near the edge of a gable it ends a little lower, at most as low as the big roof there, or the edge of its own roof would show beside the
+    // slope of that one from the other side of the street: as high as the slope is behind it, seen from the corner of the lot
+    if (under && !gable && !spec.turret) y1 -= Math.max(0, Math.min(0.3, 0.39 - (W - Math.abs(x) - w * 0.55 - d * 1.6) * under[1]));
     const buf = spec.skin === 'brick' ? this.brick : this.wall;
     const seg: [number, number, number, number][] = [
       [x - w, D, x - w * 0.55, D + d],
@@ -1352,7 +1356,8 @@ export class HouseBuilder {
       [x - w - ox, y1, D], [x - w * 0.55 - ox * 0.5, y1, D + d + oz], [x + w * 0.55 + ox * 0.5, y1, D + d + oz], [x + w + ox, y1, D],
     ];
     const flat = spec.type === 'flat' && !spec.turret;
-    const peak = spec.turret ? 2.3 : 0.55;
+    let peak = spec.turret ? 2.3 : 0.55;
+    if (under && !spec.turret) peak = Math.min(peak, under[0] + (W - Math.abs(x) - (w + ox) * 0.6) * under[1] - y1);
     for (let i = 0; i < 3; i++) {
       const [p, q] = [edge[i], edge[i + 1]];
       if (flat) {
@@ -2282,11 +2287,12 @@ export class HouseBuilder {
       if (!bay) continue;
       const y1 = bay[1] >= wallFloors ? eave - 0.02 : raise + bay[1] * FLOOR + 0.05;
       const bx = Math.max(-W + bayHalf(W) + 0.12, Math.min(W - bayHalf(W) - 0.12, bay[0] * W));
+      const under: [number, number] | undefined = spec.type === 'gable' && bay[1] >= wallFloors ? [eave, spec.pitch ?? 0.72] : undefined;
       if (bay[2]) {
-        this.tallBay(bx, 0, y1, bay[1], raise, bay === spec.bay2 ? { ...spec, turret: undefined } : spec, wall, trim, roof, !!spec.bayGable && bay === spec.bay, () => {}, bay[2], wallAt(bx, 2));
+        this.tallBay(bx, 0, y1, bay[1], raise, bay === spec.bay2 ? { ...spec, turret: undefined } : spec, wall, trim, roof, !!spec.bayGable && bay === spec.bay, () => {}, under, bay[2], wallAt(bx, 2));
         continue;
       }
-      this.tallBay(bx, Math.min(0, low), y1, bay[1], raise, spec, wall, trim, roof, !!spec.bayGable && bay === spec.bay, (x0, z0, x1, z1) => plinth(x0, z0, x1, z1, Math.min(0, low), raise - 0.05));
+      this.tallBay(bx, Math.min(0, low), y1, bay[1], raise, spec, wall, trim, roof, !!spec.bayGable && bay === spec.bay, (x0, z0, x1, z1) => plinth(x0, z0, x1, z1, Math.min(0, low), raise - 0.05), under);
     }
 
     if (spec.tower) this.towerOn(spec, W, D, room, Math.min(0, low), raise, wall, trim, roof, (x0, z0, x1, z1, a, b) => plinth(x0, z0, x1, z1, a, b));
