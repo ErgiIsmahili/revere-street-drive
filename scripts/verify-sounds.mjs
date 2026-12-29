@@ -9,6 +9,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readTapes } from './engine-tapes.mjs';
 import { loadGame } from './traffic-map.mjs';
 
 const G = await loadGame(`
@@ -17,6 +18,7 @@ const G = await loadGame(`
   export { Impacts } from './src/game/impacts';
   export { EngineMix } from './src/game/engineVoice';
   export { engineOf } from './src/game/engines';
+  export { BANK_RATE, ENGINE_BANKS } from './src/data/engineLoops';
   export { mappedTrees } from './src/game/revereTrees';
   export { getCoastXAtZ } from './src/data/revereCity';
   export { isWater } from './src/data/water';`);
@@ -99,9 +101,10 @@ const once = (word, at = 0) => {
 
 // The engine everything is compared with
 const camry = G.engineOf('camry');
+const tape = readTapes(G)[camry.tape.bank];
 const engine = (rpm, load) => {
   const mix = new G.EngineMix(RATE);
-  mix.hear({ engine: camry });
+  mix.hear({ engine: camry, tape });
   mix.hear({ run: true, crank: false });
   mix.hear({ rpm, load, nitro: false });
   const [left, right] = [new Float32Array(RATE * 3), new Float32Array(RATE * 3)];
