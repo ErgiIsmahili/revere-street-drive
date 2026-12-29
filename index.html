@@ -234,8 +234,8 @@
       <div class="set">
         <span class="set-name">Handling <kbd>G</kbd></span>
         <div id="handling-picker" class="set-choice">
-          <button class="chip-btn active" data-handling="easy" type="button">Easy Cruise</button>
-          <button class="chip-btn" data-handling="classic" type="button">Original</button>
+          <button class="chip-btn active" data-handling="classic" type="button">Manual</button>
+          <button class="chip-btn" data-handling="easy" type="button">Easy Cruise</button>
         </div>
         <p>Easy Cruise follows the street when you let go of the steering.</p>
       </div>
@@ -265,29 +265,12 @@
       </div>
 
       <h3>Sky</h3>
-      <div class="set">
-        <span class="set-name">Weather</span>
-        <div id="weather-picker" class="set-choice three">
-          <button class="chip-btn" data-weather="auto" type="button">Auto</button>
-          <button class="chip-btn" data-weather="clear" type="button">Clear</button>
-          <button class="chip-btn" data-weather="cloudy" type="button">Cloudy</button>
-          <button class="chip-btn" data-weather="mist" type="button">Mist</button>
-          <button class="chip-btn" data-weather="rain" type="button">Rain</button>
-          <button class="chip-btn" data-weather="snow" type="button">Snow</button>
+      <div class="set set-way">
+        <div>
+          <span class="set-name">Weather and season</span>
+          <p id="sky-now"></p>
         </div>
-        <p id="weather-note"></p>
-        <p>The clock at the top sets the time of day.</p>
-      </div>
-      <div class="set">
-        <span class="set-name">Season</span>
-        <div id="season-picker" class="set-choice three">
-          <button class="chip-btn" data-season="auto" type="button">Auto</button>
-          <button class="chip-btn" data-season="spring" type="button">Spring</button>
-          <button class="chip-btn" data-season="summer" type="button">Summer</button>
-          <button class="chip-btn" data-season="fall" type="button">Fall</button>
-          <button class="chip-btn" data-season="winter" type="button">Winter</button>
-        </div>
-        <p>Auto is what it is in Revere right now.</p>
+        <button id="btn-weather" class="chip-btn" type="button">Weather app</button>
       </div>
 
       <h3>Graphics</h3>

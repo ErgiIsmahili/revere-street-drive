@@ -7,7 +7,8 @@ license is in public/sounds/CREDITS.md. Every recording is held at one engine sp
 and lined up with its neighbors, so that the game can go from one to the next (src/game/engineVoice.ts).
 
   StrykerGames/moogames, Jxstrr0/350Chev, justinagaudelli-eng/supercar-engine-sound, hemishgogineni/ViceRush,
-  Aleksandr-pro/Nitches, rudyrdx/night-pass, silasedel/gta-v2, martinekzeo/drivelikeg, mehmetxeyd/xotic-site
+  Aleksandr-pro/Nitches, rudyrdx/night-pass, silasedel/gta-v2, martinekzeo/drivelikeg, mehmetxeyd/xotic-site,
+  sebastienguillon/ow-game1
 
 Needs numpy, scipy and ffmpeg.
 """
@@ -265,7 +266,42 @@ def mclaren():
     off[6000]=(eq(on[6000][0],[(60,0),(400,0),(1200,-3),(4000,-8),(9000,-12)]),on[6000][1]); a=off[3000]
     for n in (2400,1900,1500): off[n]=(psola(*a,n/3000),a[1])
     off[8000]=(psola(*off[7000],8000/7000),off[7000][1]); return c,on,off
-CARS=dict(camry=camry,four=four,six=bmw,v8=v8,supra=supra,ducati=ducati,porsche=porsche,amg=amg,ferrari=ferrari,lambo=lambo,mclaren=mclaren)
+def shelby():
+    """a Mustang GT500 as it was driven, from 1,300 to 4,100 rpm: 5,000 and 5,600 of that set, and 4,400 too, are the same moment moved up"""
+    c=8; x=load(GT+'mustang_idle.wav'); idle=held(x[2*SR:9*SR],715,c,1.6); G=lambda way,n: asis(GT+f'gt500_{way}_{n}.wav',n,c)[:2]
+    # the microphone was wrapped up, which took its treble: that of the other Mustang at rest shows how much is missing
+    tone=eq(idle[0],[(60,-14),(140,-9),(300,0),(1500,2),(4000,3),(9000,0)]); on,off={},{}
+    for n in (1300,1700,2100,2600,3100,3600,4100): z,m=G('on',n); on[n]=(like(z,tone,.55 if n<3000 else .5,16),m)
+    for n in (1300,1700,2100,2600,3100,3600,4100): z,m=G('off',n); off[n]=(like(z,tone,.45,14),m)
+    k=int(.95*per(960,c)//8*8); on[960]=(like(psola(*idle,960/715,k),on[1300][0],.4),k); on[715]=idle; z,m=on[4100]; y,q=off[4100]
+    for n in (4700,5400,6200,7000,7700): on[n]=(psola(z,m,n/4100),m)
+    for n in (5000,6100,7400): off[n]=(psola(y,q,n/4100),q)
+    return c,on,off
+def jaguar():
+    """a Jaguar XK. Its loops are cut already, their sample rate only says how fast they turn: they were made at 44.1 kHz"""
+    from scipy.io import wavfile; import warnings; warnings.simplefilter('ignore',wavfile.WavFileWarning); c=8
+    def cut(name,rpm,sec=1.5,treble=0):
+        x=wavfile.read(S+f'sebastienguillon_ow-game1/assets/sounds/{name}.wav')[1]/32768; turn=2*round(44100*120/rpm/2); k=min(len(x)//turn,int(np.ceil(sec*rpm/120))); X=max(2,int(.1*rpm/120))
+        # the lower end of these loops was drawn from a car that is meant to be silent: `treble` gives it back (dB per octave above 1 kHz)
+        z=resamp(x[:k*turn],round(k*turn*SR/44100)) if k+X>len(x)//turn else closed(resamp(x[:(k+X)*turn],round((k+X)*turn*SR/44100)),rpm/15,k*c,X*c); return eq(z,[(1000,0),(8000,3*treble)]),k*c
+    def over(low,high,hz=1100):
+        """the one below, the other above, bang on bang"""
+        (z,m),(y,q)=low,high; y=resamp(np.tile(y,-(-m//q))[:round(m*len(y)/q)],len(z)); y,_=aligned(y,m,z,m,c); f=np.arange(len(z)//2+1)*SR/len(z); t=np.clip(.5+np.log2(np.maximum(f,1)/hz),0,1)
+        return np.fft.irfft(np.fft.rfft(z)*np.cos(t*np.pi/2)+np.fft.rfft(y)*np.sin(t*np.pi/2),len(z)),m
+    # revved out of gear, its bangs are one clean hum above 2,000 rpm. Less of that leaves more of the growl between them
+    growl=lambda loop,rpm,less=5: (eq(loop[0],[(q*rpm/15,v) for q,v in ((.8,0),(.93,-less),(1.07,-less),(1.2,0))]),loop[1])
+    pull=growl(cut('hush8_on4',3500,treble=3),3500); a,b,d,e=cut('hush8_off3',2000,treble=3),growl(cut('v8sport_off2',2400),2400),growl(cut('v8sport_off3',3600),3600),growl(cut('landau_off4',3700,treble=1.5),3700); off={2000:a,2400:b,3600:d}
+    # with the foot down: the Jaguar itself from 1,500 up. Where it only coasted by, its treble is still from when it pulled
+    low=(like(a[0],pull[0],.35),a[1]); mid=(like(b[0],pull[0],.35),b[1]); k=int(.95*per(1500,c)//8*8); on={3500:pull,2000:low,2400:over(mid,cut('v8sport_on2',2400)),1500:over((psola(*low,1500/2000,k),k),cut('v8sport_on1',1500))}
+    # below that there is only a Mustang's, with the Jaguar's treble
+    rest=cut('v8sport_idle',750,1.7); k=int(1.05*per(1060,c)//8*8); on[750]=rest; on[1060]=(like(psola(*rest,1060/750,k),on[1500][0],.45),k)
+    on[2900]=(like(psola(*pull,2900/3500),on[2400][0],.3),pull[1])
+    for n in (4100,4800,5500,6200,6800): on[n]=(psola(*pull,n/3500),pull[1])
+    for n in (1250,1600): k=int(per(n,c)//8*8); off[n]=(psola(*a,n/2000,k),k)
+    off[2950]=(like(psola(*d,2950/3600),b[0],.3),d[1])
+    for n in (4400,5200,6000,6800): off[n]=(psola(*e,n/3700),e[1])
+    return c,on,off
+CARS=dict(camry=camry,four=four,six=bmw,v8=v8,supra=supra,ducati=ducati,porsche=porsche,amg=amg,ferrari=ferrari,lambo=lambo,mclaren=mclaren,shelby=shelby,jaguar=jaguar)
 def longer(z,m,cyl,rpm,sec=.8,seed=5):
     """a short loop said again in another order, so that it does not flutter"""
     P=len(z)/m; u=cyl if m%cyl==0 else 1; rng=np.random.default_rng(seed); want=int(np.ceil(sec*per(rpm,cyl)/u))*u; n=int(round(want*P)); out=np.zeros(n); zz=np.concatenate([z,z,z,z])
@@ -298,12 +334,39 @@ def even(B,part=.75,lim=9,times=2):
 # what each needs: clear of rumble, and enough above the bass for a phone
 SHAPE=dict(camry=[(40,-12),(60,0),(300,0),(1200,-2),(3000,-6),(9000,-10)],four=[(40,-12),(60,0),(400,0),(1500,-1),(4000,-5),(9000,-8)],six=[(40,-10),(60,0),(200,0),(450,5),(2500,6),(9000,2)],
  v8=[(35,-16),(60,-6),(100,0),(200,1),(450,8),(2500,8),(9000,2)],supra=[(50,-12),(80,-2),(200,2),(1500,0),(3000,-3),(6000,-7),(11000,-12)],ducati=[(40,-12),(70,-3),(150,0),(300,3),(700,6),(3000,6),(9000,1)],porsche=[(40,-10),(70,0),(250,0),(500,5),(3000,6),(9000,2)],
- amg=[(35,-10),(55,1),(200,2),(1000,1),(4000,-1),(9000,-4)],ferrari=[(50,-10),(80,0),(300,1),(3000,1),(9000,-2)],lambo=[(50,-10),(80,0),(300,1),(3000,1),(9000,-2)],mclaren=[(35,-10),(55,0),(200,0),(500,5),(3000,5),(9000,1)])
+ amg=[(35,-10),(55,1),(200,2),(1000,1),(4000,-1),(9000,-4)],ferrari=[(50,-10),(80,0),(300,1),(3000,1),(9000,-2)],lambo=[(50,-10),(80,0),(300,1),(3000,1),(9000,-2)],mclaren=[(35,-10),(55,0),(200,0),(500,5),(3000,5),(9000,1)],
+ shelby=[(35,-18),(60,-7),(100,0),(250,3),(500,6),(1200,6),(3000,13),(5000,11),(9000,4)],jaguar=[(35,-10),(60,0),(110,3),(260,3),(600,1),(1500,4),(3500,4),(9000,0)])
+def calm(z,rpm,sr=SR,most=2.5):
+    """Without what makes a loop shrill: a note above 1 kHz that stands alone (the whistle of a turbo, a gear, a rattle) warbles in every
+    round, and treble that comes and goes hisses in time with it. Both are only turned down to what is around them."""
+    from scipy.ndimage import uniform_filter1d,median_filter
+    size=2048; n=len(z); hop=n/np.ceil(n/(size/4)); at=(np.round(np.arange(0,n-.5,hop)).astype(int)[:,None]+np.arange(size))%n; win=np.sin(np.pi*(np.arange(size)+.5)/size)
+    s=np.fft.rfft(z[at]*win); f=np.fft.rfftfreq(size,1/sr); p=np.abs(s)**2+1e-12
+    # a grid of a 48th of an octave: how loud a 12th of an octave is, next to two thirds of an octave around it
+    g=np.geomspace(200,sr*.47,int(48*np.log2(sr*.47/200))); c=np.concatenate([np.zeros((len(p),1)),np.cumsum(p,1)],1); df=f[1]
+    total=lambda lo,hi: np.stack([np.interp(np.r_[lo,hi]/df+.5,np.arange(c.shape[1]),row) for row in c])
+    span=lambda w: (lambda t: (t[:,len(g):]-t[:,:len(g)])/((g*w-g/w)/df))(total(g/w,g*w))
+    note=10*np.log10(uniform_filter1d(span(2**(1/24)),5,axis=0,mode='wrap')+1e-12); around=median_filter(note,size=(1,33),mode='nearest')
+    alone=-np.maximum(note-around-most,0)*.95
+    w=max(3,int(round(120/rpm*sr/hop))); wide=10*np.log10(uniform_filter1d(uniform_filter1d(span(2**(1/4)),w,axis=0,mode='wrap'),3,axis=0,mode='wrap')+1e-12); steady=np.clip(.85*(np.median(wide,0)-wide),-18,9)
+    up=lambda a,b: np.clip(np.log2(g/a)/np.log2(b/a),0,1); gain=alone*up(800,1150)+steady*up(250,900); s*=10**(np.stack([np.interp(f,g,row,left=0) for row in gain])/20)
+    out=np.zeros(n); np.add.at(out,at,np.fft.irfft(s,size)*win); over=np.zeros(n); np.add.at(over,at,np.broadcast_to(win**2,at.shape)); return out/over
+# how far each part of the treble has to stay below the middle (300 to 1000 Hz), at rest and at the redline (dB): the ear is sharpest between 2 and 5 kHz
+TREBLE=[(1000,2000,-10,-5),(2000,3500,-22,-12),(3500,6000,-32,-20),(6000,11000,-44,-31)]
+def mellow(z,revs,more=0,gas=True):
+    """not brighter than that, with the same slope to it whichever recording it is: rounder at rest, more open with revs"""
+    f=np.arange(len(z)//2+1)*SR/len(z); cut=np.zeros(4); heard=(f<1000)/(1+(300/np.maximum(f,1))**4) # the bang itself slowly moves into the middle
+    for _ in range(5):
+        x=eq(z,[(950,0)]+[((a*b)**.5,v) for (a,b,_,_),v in zip(TREBLE,cut)]+[(15000,cut[3]-6)]); X=np.abs(np.fft.rfft(x))**2; e=lambda a,b: 10*np.log10(X[(f>=a)&(f<b)].sum()+1e-12); mid=10*np.log10((X*heard).sum()+1e-12)-1
+        cut=np.minimum(cut+[(1-revs)*lo+revs*hi+more*(.5+.5*revs)-(0 if gas else 2+i)-(e(a,b)-mid) for i,(a,b,lo,hi) in enumerate(TREBLE)],0)
+    return x
+MORE=dict(ferrari=1.5,lambo=.5,ducati=.5)
 def finish(name,c,on,off):
     S={}
     for w,B in (('on',on),('off',off)):
         B={k:(longer(z,m,c,k) if len(z)/SR<.55 else shorter(z,m,c,k,1.5 if k==min(B) and w=='on' else 1.05)) for k,(z,m) in B.items()}
-        B={k:(level(eq(z-z.mean(),SHAPE[name]),m,c,k),m) for k,(z,m) in B.items()}; S[w]={k:(level(z,m,c,k),m) for k,(z,m) in even(B).items()}
+        B={k:(level(calm(calm(eq(z-z.mean(),SHAPE[name]),k),k),m,c,k),m) for k,(z,m) in B.items()}; S[w]={k:(level(z,m,c,k),m) for k,(z,m) in even(B).items()}
+        S[w]={k:(mellow(z,(np.log(k/min(on))/np.log(max(on)/min(on)))**.8,MORE.get(name,0),w=='on'),m) for k,(z,m) in S[w].items()}
     out={}
     for w,B in S.items():
         for k,(z,m) in B.items(): n=int(round(len(z)*OUT/SR)); out[w,k]=(soft(resamp(z,n)),m)
@@ -314,11 +377,11 @@ def finish(name,c,on,off):
     L={k:loudness(z) for k,(z,m) in out.items()}; room=min(-20*np.log10(np.abs(z).max()/.96)-(-L[k]) if False else (20*np.log10(.96/np.abs(z).max())+L[k]) for k,(z,m) in out.items())
     return {k:(z*10**((room-L[k])/20),m) for k,(z,m) in out.items()},room,np.mean(fits)
 
-if __name__ == '__main__':
+def make(cars):
     from scipy.io import wavfile
     folder = ROOT / 'src/assets/engines'
     lines = ['export const ENGINE_BANKS = {']
-    for name, cut_ in CARS.items():
+    for name, cut_ in cars.items():
         cylinders, on, off = cut_()[:3]
         out, loud, fit = finish(name, cylinders, on, off)
         at, waves = 0, []
@@ -337,3 +400,7 @@ if __name__ == '__main__':
     index = ROOT / 'src/data/engineLoops.ts'
     text = index.read_text()
     index.write_text(text[:text.index(lines[0])] + '\n'.join(lines) + '\n' + text[text.index('} satisfies'):])
+
+
+if __name__ == '__main__':
+    make(CARS)

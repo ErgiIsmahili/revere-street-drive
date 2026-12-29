@@ -2,7 +2,7 @@ import { getHeightNear } from '../data/elevation';
 import { snapToNearestRoad } from '../data/revereCity';
 import { vehicleInfo } from '../data/vehicles';
 import { isWater } from '../data/water';
-import type { PlayerId } from '../net/protocol';
+import { isCity, type PlayerId } from '../net/protocol';
 import { CAR_BODIES, type CarModelId } from './carModels';
 import type { GameContext } from './context';
 import { h, icon } from './dom';
@@ -12,6 +12,7 @@ import { SeatBook } from './seatBook';
 import { readVehicle } from './vehicleBody';
 
 const CHOICE = 'revere_ride_along';
+const CITY_CHOICE = 'revere_ride_along_city';
 /** How close to a car one has to stand to get in (m, from its side), and how slowly it may roll (m/s). */
 const REACH = 2.5;
 const ROLLING = 2.6;
@@ -63,7 +64,8 @@ export class RideAlong {
   private lookIn = 0;
   /** When the driver was last there, on the game's clock. */
   private driverAt = 0;
-  private welcome = readChoice(CHOICE) !== 'off';
+  /** Friends may get in unless the player says no, and people in the open city only if they say yes. */
+  private readonly may = { friends: readChoice(CHOICE) !== 'off', city: readChoice(CITY_CHOICE) === 'on' };
 
   private readonly button = h('button', { class: 'ride-offer hidden', on: { click: () => this.getIn() } });
   private readonly withWhom = h('div', { class: 'hud-pill hidden' });
@@ -97,12 +99,12 @@ export class RideAlong {
   /** A switch for whether friends may get into the player's vehicle, for the Friends app. */
   public welcomeSwitch(): HTMLElement {
     const box = h('input', { type: 'checkbox', checked: this.welcome, on: { change: () => this.setWelcome(box.checked) } });
-    return h('label', { class: 'toggle-row' }, 'Friends can ride with me', box);
+    return h('label', { class: 'toggle-row' }, this.where === 'city' ? 'Anybody can ride with me' : 'Friends can ride with me', box);
   }
 
   private setWelcome(on: boolean): void {
-    this.welcome = on;
-    saveChoice(CHOICE, on ? 'on' : 'off');
+    this.may[this.where] = on;
+    saveChoice(this.where === 'city' ? CITY_CHOICE : CHOICE, on ? 'on' : 'off');
     if (!on) for (const id of this.guests.keys()) this.ctx.room.send({ part: 'ride', type: 'no', why: 'off' }, id);
   }
 
@@ -261,6 +263,14 @@ export class RideAlong {
   }
 
   // ---------------------------------------------------------------- in the player's own car
+
+  private get where(): 'friends' | 'city' {
+    return isCity(this.ctx.room.code) ? 'city' : 'friends';
+  }
+
+  private get welcome(): boolean {
+    return this.may[this.where];
+  }
 
   private get ownSeats(): number {
     return vehicleInfo(this.ctx.car.getModelId())?.seats ?? 1;
