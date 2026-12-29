@@ -108,7 +108,8 @@ const deepest = (x, z, mid, need) => {
 
 /** The box a home is drawn from: middle, direction to the right and to the front, half width, half depth. */
 const boxOf = (b) => {
-  const { frame: f, spec } = G.planHome(b);
+  const { frame, spec } = G.planHome(b);
+  const f = spec.shift ? { ...frame, cx: frame.cx + frame.rx * spec.shift, cz: frame.cz + frame.rz * spec.shift } : frame;
   if (!spec.size) return { cx: f.cx, cz: f.cz, rx: f.rx, rz: f.rz, nx: f.nx, nz: f.nz, w: f.halfW, d: f.halfD };
   const d = spec.size[1] / 2;
   return { cx: f.cx + f.nx * (f.halfD - d), cz: f.cz + f.nz * (f.halfD - d), rx: f.rx, rz: f.rz, nx: f.nx, nz: f.nz, w: spec.size[0] / 2, d };
