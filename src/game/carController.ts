@@ -231,6 +231,19 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     body: CAR_BODIES.jaguarftype,
     pipeX: 0.55,
   },
+  yangwangu9: {
+    name: 'BYD Yangwang U9',
+    bodyColor: 0x7482b3, // the silvery blue it is mostly seen in
+    underglowColor: 0x818cf8,
+    maxSpeed: 85.8, // 192 mph
+    accel: 36.5, // 0 to 60 in 2.2 seconds: a motor at each wheel, 1,287 hp together
+    grip: 9.7, // and 5,456 pounds to hold on to the road
+    turnRate: 2.44,
+    paintRoughness: 0.13,
+    plate: '8U9 203',
+    body: CAR_BODIES.yangwangu9,
+    pipeX: 0,
+  },
 };
 
 /** Whether the Garage can paint it. Police cars keep their livery, and some bikes' colors are part of their model. */
