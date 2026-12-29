@@ -97,7 +97,9 @@ const WALL = /* glsl */ `
 `;
 
 const LOOKS: Record<Surface, string> = {
+  // Most homes in the city photos have vinyl siding that is nearly clean
   siding: `${WALL}
+    c = mix(diffuseColor.rgb, c, 0.42);
     // Boards from different boxes, and the seams where one length ends and the next begins
     float row = floor(vMapUv.y * 8.0);
     float length_ = s / 3.66 + wearHash(vec2(row, 3.0));
