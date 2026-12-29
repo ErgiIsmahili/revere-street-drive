@@ -104,7 +104,9 @@ def armory(page: Any, name: str) -> None:
         page.wait_for_function("(gun) => { const a = document.querySelector('#armory'); return a.classList.contains('real') && a.querySelector('.garage-card.on').dataset.gun === gun; }", arg=gun, timeout=60_000)
         page.wait_for_timeout(350)
         step(page, 0.8)
-        picture(page, f"{name}-armory-{gun}")
+        # One on a computer takes most of a minute to draw
+        if name == "phone" or gun in ("pistol", "magnum", "rifle", "sniper"):
+            picture(page, f"{name}-armory-{gun}")
         said = page.evaluate("() => [document.querySelector('#armory .garage-name').textContent, document.querySelector('#armory-go').textContent]")
         fits = page.evaluate("() => { const b = document.querySelector('#armory-go').getBoundingClientRect(); return b.bottom <= innerHeight && b.right <= innerWidth && [...document.querySelectorAll('#armory .fact-words')].every((w) => w.scrollWidth <= w.clientWidth + 1 && w.getBoundingClientRect().right <= innerWidth) && [...document.querySelectorAll('#armory .garage-card, #armory .garage-name')].every((w) => w.scrollWidth <= w.clientWidth + 1) && document.querySelector('#armory .garage-card.on').getBoundingClientRect().right <= innerWidth; }")
         check(fits and said[1] == ("Take it out" if gun == "pistol" else f"Buy for ${price:,}" if price <= cash else f"${price - cash:,} to go"), f"the {gun}", said)
@@ -153,7 +155,7 @@ def armory(page: Any, name: str) -> None:
         fits = page.evaluate("() => { const t = document.querySelector('.gun-tray').getBoundingClientRect(); return t.top >= 0 && t.left >= 0 && t.right <= innerWidth && [...document.querySelectorAll('.gun-tray button')].every((b) => b.scrollWidth <= b.clientWidth + 1); }")
         check(fits, "on the screen")
         picture(page, f"{name}-tray")
-        tray.locator("[data-gun='magnum']").click()
+        tray.locator("button[data-gun='magnum']").click()
         check(which() == [True, "magnum"] and not tray.is_visible(), "a tap on one takes it", which())
         page.evaluate(f"() => {GUNS}.change('pistol')")
         apart = page.evaluate("""() => {
@@ -210,7 +212,8 @@ def armory(page: Any, name: str) -> None:
         step(page, 0.9)
         aim_at(page, target)
         scoped = page.evaluate("() => document.querySelector('.guns').classList.contains('scoped')")
-        picture(page, f"{name}-{gun}-sights")
+        if name == "phone" or gun in ("magnum", "sniper"):
+            picture(page, f"{name}-{gun}-sights")
         for _ in range(3):
             aim_at(page, target)
             page.evaluate(f"() => {GUNS}.hold(true)")
@@ -224,7 +227,7 @@ def armory(page: Any, name: str) -> None:
         if gun == "hunter":
             page.evaluate(f"() => {GUNS}.sights(false)")
             step(page, 0.6)
-            picture(page, f"{name}-{gun}-bolt")
+            picture(page, f"{name}-{gun}-out")
         page.evaluate(f"() => {GUNS}.sights(false)")
         step(page, 0.3)
 

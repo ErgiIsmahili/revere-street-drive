@@ -16,7 +16,7 @@ const GREETING = 1.5;
 /** Across the screen, a gun takes up as many meters as it is long. The short ones look smaller, though not as small as they are. */
 const widthOf = (id: GunId): number => {
   const [from, to] = GUN_FITS[id].box;
-  return Math.max(1.75, ((to - from) / 100) * LARGER);
+  return Math.max(1.34, ((to - from) / 100) * LARGER);
 };
 
 /**
@@ -131,7 +131,7 @@ export class GunRoom {
 
     const { toneMapping, toneMappingExposure } = renderer;
     renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = 1.5 * (1 - 0.7 * Math.exp(-this.age * 8));
+    renderer.toneMappingExposure = 2.3 * (1 - 0.7 * Math.exp(-this.age * 8));
     renderer.setRenderTarget(null);
     renderer.render(this.scene, camera);
     renderer.toneMapping = toneMapping;

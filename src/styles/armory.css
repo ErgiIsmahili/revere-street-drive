@@ -17,6 +17,14 @@
 .garage-card.gun .gun-picture img {
   aspect-ratio: auto;
   transform: none;
+  /* Most of them are black, on a dark card */
+  filter: brightness(1.45);
+}
+.garage-card.gun {
+  background: radial-gradient(ellipse 72% 60% at 50% 38%, rgba(190, 208, 226, 0.6), rgba(176, 196, 216, 0)) rgba(13, 19, 26, 0.72);
+}
+.garage-card.gun.on {
+  background-color: rgba(58, 42, 22, 0.86);
 }
 
 /* As large as the gun will be, which takes its place */

@@ -363,8 +363,15 @@ body.gun-out .touch-walking .touch-right-col {
   scrollbar-width: none;
   pointer-events: auto;
 }
+.gun-tray.many {
+  grid-template-columns: repeat(3, min(104px, 29vw));
+}
 .gun-tray.hidden {
   display: none;
+}
+/* What it says about the one in hand is behind them */
+.guns.choosing .gun-ammo {
+  visibility: hidden;
 }
 .gun-tray button {
   appearance: none;
@@ -414,6 +421,9 @@ body.gun-out .touch-walking .touch-right-col {
   .gun-tray {
     right: 172px;
     bottom: 6px;
+  }
+  .gun-tray,
+  .gun-tray.many {
     grid-template-columns: repeat(4, 104px);
   }
   .gun-round {

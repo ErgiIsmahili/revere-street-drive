@@ -110,6 +110,8 @@ export class GunHud {
 
   private setTray(open: boolean): void {
     this.tray.classList.toggle('hidden', !open);
+    this.tray.classList.toggle('many', this.guns.length > 6);
+    this.page.classList.toggle('choosing', open);
     this.swapKey.classList.toggle('on', open);
     if (!open) return this.tray.replaceChildren();
     const card = (id: GunId): HTMLButtonElement =>

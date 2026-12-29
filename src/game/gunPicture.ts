@@ -13,7 +13,7 @@ export const gunPictureUrl = (id: GunId): string => `./models/guns/thumbs/${id}.
 export function pictureOf(id: GunId, plain = false): HTMLElement {
   const { box, picture } = GUN_FITS[id];
   const el = h('span', { class: `gun-picture${plain ? ' plain' : ''}`, data: { gun: id } });
-  el.style.setProperty('--long', Math.min(1, 0.4 + (0.6 * (box[1] - box[0])) / LONGEST).toFixed(3));
+  el.style.setProperty('--long', Math.min(1, 0.5 + (0.5 * (box[1] - box[0])) / LONGEST).toFixed(3));
   el.style.setProperty('--shape', `${picture[0]} / ${picture[1]}`);
   if (plain) {
     const shape = h('i');
