@@ -7,12 +7,14 @@
  * Fails if a line leaves the pavement, goes against a one-way street or comes too close to anything a car can hit, if a
  * gate stands in a lane or can be driven around, if somebody on the grid would not have room, or if a course cannot be
  * driven: by hand, with the gas held and the wheel touched only where the car would leave the course, and exactly along the line.
+ * The times these drives take also have to fit the medals (src/data/raceMedals.ts).
  */
 import { buildCity, loadGame } from './city-world.mjs';
 import { GATE, GRID, Ground, Line, Shortcuts, offStraight, turnsOf, wayThrough } from './race-rules.mjs';
 
 const G = await loadGame(`
   export { RACE_COURSES } from './src/data/raceCourses';
+  export * from './src/data/raceMedals';
   export * from './src/game/gpsGuide';
   export { CarController } from './src/game/carController';
   export { bump } from './src/game/trafficStreets';
@@ -224,8 +226,12 @@ function wholeWay(line) {
   return wayThrough(network, spots);
 }
 
+/** How somebody drives: how much pull to the side they trust the car with in a bend, how late they brake (m/s²), and whether they use nitro. */
+const CAREFUL = { pull: 20, brake: 12, nitro: false };
+const ALL_OUT = { pull: 26, brake: 16, nitro: true };
+
 /** By hand: foot on the gas, and the wheel turned only where the GPS says so or the car is off the line. */
-function driveByHand(line, id, place, route) {
+function driveByHand(line, id, place, route, { pull, brake, nitro } = CAREFUL) {
   const ride = new Ride(line, id, place);
   const { car } = ride;
   const gps = new G.GpsGuide(network, roads);
@@ -261,7 +267,9 @@ function driveByHand(line, id, place, route) {
       }
     }
     // And nobody goes into a sharp bend at full speed
-    if (v > ride.safeSpeed(20, 12)) Object.assign(inputs, { forward: false, backward: true });
+    const safe = ride.safeSpeed(pull, brake);
+    if (v > safe) Object.assign(inputs, { forward: false, backward: true });
+    else inputs.boost = nitro && inputs.forward && v > 8 && safe > v * 1.25;
     const end = ride.step(inputs);
     if (end) return Object.assign(ride, { end });
     gps.update(DT, car.x, car.z, car.heading, v);
@@ -329,9 +337,35 @@ for (course of RACE_COURSES.filter((c) => !only || c.id === only)) {
     check(r.touched.length === 0, `${who}: hit ${r.touched.slice(0, 4).join(', ')}`);
     check(r.time > 60 && r.time < 380, `${who}: takes ${Math.round(r.time)} s`);
   }
+  // Every medal can be won, and none comes by itself
+  const medals = G.MEDAL_TIMES[course.id];
+  if (check(medals, 'has no times for its medals') && route) {
+    const camry = driveByHand(line, 'camry', start, route, ALL_OUT);
+    const ferrari = driveByHand(line, 'ferrari458', start, route, ALL_OUT);
+    const spare = (r, medal) => medals[medal] / r.time - 1;
+    const says = (r) => `${r.time.toFixed(1)} s`;
+    check(medals.gold < medals.silver && medals.silver < medals.bronze, 'gold is not the hardest of its medals');
+    for (const r of [camry, ferrari]) check(r.end === 'finished', `all out: ${r.end}`);
+    check(spare(rides['last on the grid'], 'bronze') > 0.1, `a careful drive in the Camry has little to spare for bronze: ${says(rides['last on the grid'])}`);
+    check(spare(camry, 'silver') > 0.03 && spare(camry, 'silver') < 0.12, `silver does not fit the Camry all out: ${says(camry)}`);
+    check(spare(camry, 'gold') < -0.02, `gold comes too easily in the Camry: ${says(camry)}`);
+    check(spare(rides['fast car'], 'gold') > 0.01 && spare(rides['fast car'], 'gold') < 0.05, `gold does not fit a careful drive in the Ferrari: ${says(rides['fast car'])}`);
+    check(spare(ferrari, 'gold') > 0.05, `gold is hardly possible in the Ferrari: ${says(ferrari)}`);
+    rides['Camry all out'] = camry;
+  }
   const clock = (r) => (r ? `${Math.floor(r.time / 60)}:${String(Math.round(r.time % 60)).padStart(2, '0')}` : '-');
-  rows[course.name] = { 'lap m': Math.round(line.length), laps: course.laps, gates: course.gates.length, turns: turns.length, 'solid m': +near.wall.toFixed(1), 'parked m': near.parked > 8 ? '-' : +near.parked.toFixed(1), 'saved m': Math.max(0, Math.round(saved)), 'cut m': Math.round(cut), 'fast car': clock(rides['fast car']), 'Camry, last': clock(rides['last on the grid']), 'on the line': clock(rides['on the line']), 'top mph': Math.round((rides['fast car']?.top ?? 0) * MPH) };
+  rows[course.name] = { 'lap m': Math.round(line.length), laps: course.laps, gates: course.gates.length, turns: turns.length, 'solid m': +near.wall.toFixed(1), 'parked m': near.parked > 8 ? '-' : +near.parked.toFixed(1), 'saved m': Math.max(0, Math.round(saved)), 'cut m': Math.round(cut), 'fast car': clock(rides['fast car']), 'Camry, last': clock(rides['last on the grid']), 'Camry all out': clock(rides['Camry all out']), 'on the line': clock(rides['on the line']), ...(medals && { medals: G.MEDALS.map((m) => clock({ time: medals[m] })).join(' ') }), 'top mph': Math.round((rides['fast car']?.top ?? 0) * MPH) };
   notes.push(`${course.id}: closest to something solid at ${near.wallAt}, to a parked car at ${near.parkedAt}, ${rides['on the line'].off.toFixed(1)} m off the line at most; turns ${turns.map((t) => `${Math.round(t.at)} ${t.name}`).join(', ') || 'none'}`);
+}
+for (const id of Object.keys(G.MEDAL_TIMES)) if (!ids.includes(id)) failed.push(`${id}: has medals, but is no course`);
+{
+  // Each medal pays once, together with those below it
+  const pays = (had, won) => G.medalMoney(G.newMedals(had, won));
+  const { bronze, silver, gold } = { bronze: pays(undefined, 'bronze'), silver: pays('bronze', 'silver'), gold: pays('silver', 'gold') };
+  const right = bronze > 0 && silver > bronze && gold > silver && pays(undefined, 'gold') === bronze + silver + gold && pays('bronze', 'gold') === silver + gold && !pays('gold', 'gold') && !pays('gold', 'bronze') && !pays('silver', null);
+  if (!right) failed.push(`${ids[0]}: the medals do not pay once each`);
+  const { bronze: least, gold: best } = G.MEDAL_TIMES[ids[0]];
+  if (G.medalFor(ids[0], best) !== 'gold' || G.medalFor(ids[0], best + 0.01) !== 'silver' || G.medalFor(ids[0], least + 0.01) !== null || G.medalFor('nowhere', 1) !== null) failed.push(`${ids[0]}: a time is good for the wrong medal`);
 }
 console.table(rows);
 if (list) for (const n of notes) console.log(n);
