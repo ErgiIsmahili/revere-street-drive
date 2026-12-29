@@ -41,6 +41,8 @@ export class DrivingAudio {
   private radioStation: RadioStation = 'off';
   private radioInterval: number | null = null;
   private radioStep = 0;
+  /** Noise for shots, made with the first one. */
+  private gunNoise: AudioBuffer | null = null;
 
   public isEnabled(): boolean {
     return this.enabled;
@@ -619,11 +621,63 @@ export class DrivingAudio {
     this.notes('triangle', [523.3, 659.3, 784, 1046.5], 0.11, 0.42, 0.09);
   }
 
+  /** A shot: the crack, the thump under it, and what comes back from the houses. */
+  public playShot(): void {
+    if (!this.enabled || !this.ctx) return;
+    const { ctx } = this;
+    const at = ctx.currentTime;
+    this.gunNoise ??= noiseOf(ctx, 1.1);
+    const layer = (type: BiquadFilterType, from: number, to: number, loud: number, seconds: number, late = 0): void => {
+      const source = ctx.createBufferSource();
+      source.buffer = this.gunNoise;
+      source.playbackRate.value = 0.94 + Math.random() * 0.12;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.setValueAtTime(from, at + late);
+      filter.frequency.exponentialRampToValueAtTime(to, at + late + seconds);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, at + late);
+      gain.gain.linearRampToValueAtTime(loud, at + late + (late ? 0.03 : 0.0015));
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + late + seconds);
+      source.connect(filter).connect(gain).connect(ctx.destination);
+      source.start(at + late, Math.random() * 0.05);
+      source.stop(at + late + seconds + 0.02);
+    };
+    layer('highpass', 1800, 900, 0.2, 0.05);
+    layer('lowpass', 5200, 420, 0.5, 0.16);
+    layer('lowpass', 900, 260, 0.1, 0.75, 0.07);
+    const thump = ctx.createOscillator();
+    const gain = ctx.createGain();
+    thump.frequency.setValueAtTime(165, at);
+    thump.frequency.exponentialRampToValueAtTime(48, at + 0.12);
+    gain.gain.setValueAtTime(0.42, at);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
+    thump.connect(gain).connect(ctx.destination);
+    thump.start(at);
+    thump.stop(at + 0.16);
+  }
+
+  /** A bullet on a steel plate, or on a board, so many seconds later. */
+  public playTarget(steel: boolean, late: number): void {
+    if (steel) {
+      const pitch = 1180 + Math.random() * 90;
+      this.notes('sine', [pitch], 0, 0.7, 0.075, late);
+      this.notes('sine', [pitch * 2.76], 0, 0.34, 0.04, late);
+      this.notes('triangle', [pitch * 5.4], 0, 0.1, 0.03, late);
+    } else this.notes('triangle', [240, 150], 0.012, 0.07, 0.13, late);
+  }
+
+  /** Metal on metal: an empty gun, or one of the steps of loading it. */
+  public playGunClick(heavy: boolean): void {
+    this.hiss(heavy ? 0.045 : 0.02, heavy ? 2100 : 3600, heavy ? 0.22 : 0.13);
+    if (heavy) this.notes('square', [320], 0, 0.03, 0.03);
+  }
+
   /** Notes one after the other, `gap` seconds apart, each ringing for `ring` seconds. */
-  private notes(type: OscillatorType, pitches: readonly number[], gap: number, ring: number, loud: number): void {
+  private notes(type: OscillatorType, pitches: readonly number[], gap: number, ring: number, loud: number, late = 0): void {
     if (!this.enabled || !this.ctx) return;
     pitches.forEach((pitch, i) => {
-      const at = this.ctx!.currentTime + i * gap;
+      const at = this.ctx!.currentTime + late + i * gap;
       const osc = this.ctx!.createOscillator();
       const gain = this.ctx!.createGain();
       osc.type = type;
@@ -741,4 +795,12 @@ export class DrivingAudio {
       osc.stop(t + 0.24);
     }
   }
+}
+
+/** So many seconds of noise. */
+function noiseOf(ctx: AudioContext, seconds: number): AudioBuffer {
+  const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
+  const wave = buffer.getChannelData(0);
+  for (let i = 0; i < wave.length; i++) wave[i] = Math.random() * 2 - 1;
+  return buffer;
 }
