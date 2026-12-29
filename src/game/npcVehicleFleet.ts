@@ -106,7 +106,7 @@ export interface StreetCarModel {
   far?: THREE.BufferGeometry;
 }
 
-const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+let gltfLoader: GLTFLoader | null = null;
 export const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
 const cache = new Map<string, Promise<StreetCarModel | null>>();
 
@@ -117,7 +117,7 @@ export function loadStreetCar(spec: NpcCarSpec): Promise<StreetCarModel | null> 
   if (known) return known;
   // Simple stand-in cars are on the street until the game is up and these arrive
   const loading = gameStarted
-    .then(() => loadModel(gltfLoader, spec.url))
+    .then(() => loadModel((gltfLoader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)), spec.url))
     .then(({ scene }): StreetCarModel | null => {
       scene.updateMatrixWorld(true);
       const level = (name: string): THREE.BufferGeometry | undefined => {
