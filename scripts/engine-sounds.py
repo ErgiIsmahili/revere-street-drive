@@ -299,11 +299,37 @@ def even(B,part=.75,lim=9,times=2):
 SHAPE=dict(camry=[(40,-12),(60,0),(300,0),(1200,-2),(3000,-6),(9000,-10)],four=[(40,-12),(60,0),(400,0),(1500,-1),(4000,-5),(9000,-8)],six=[(40,-10),(60,0),(200,0),(450,5),(2500,6),(9000,2)],
  v8=[(35,-16),(60,-6),(100,0),(200,1),(450,8),(2500,8),(9000,2)],supra=[(50,-12),(80,-2),(200,2),(1500,0),(3000,-3),(6000,-7),(11000,-12)],ducati=[(40,-12),(70,-3),(150,0),(300,3),(700,6),(3000,6),(9000,1)],porsche=[(40,-10),(70,0),(250,0),(500,5),(3000,6),(9000,2)],
  amg=[(35,-10),(55,1),(200,2),(1000,1),(4000,-1),(9000,-4)],ferrari=[(50,-10),(80,0),(300,1),(3000,1),(9000,-2)],lambo=[(50,-10),(80,0),(300,1),(3000,1),(9000,-2)],mclaren=[(35,-10),(55,0),(200,0),(500,5),(3000,5),(9000,1)])
+def calm(z,rpm,sr=SR,most=2.5):
+    """Without what makes a loop shrill: a note above 1 kHz that stands alone (the whistle of a turbo, a gear, a rattle) warbles in every
+    round, and treble that comes and goes hisses in time with it. Both are only turned down to what is around them."""
+    from scipy.ndimage import uniform_filter1d,median_filter
+    size=2048; n=len(z); hop=n/np.ceil(n/(size/4)); at=(np.round(np.arange(0,n-.5,hop)).astype(int)[:,None]+np.arange(size))%n; win=np.sin(np.pi*(np.arange(size)+.5)/size)
+    s=np.fft.rfft(z[at]*win); f=np.fft.rfftfreq(size,1/sr); p=np.abs(s)**2+1e-12
+    # a grid of a 48th of an octave: how loud a 12th of an octave is, next to two thirds of an octave around it
+    g=np.geomspace(200,sr*.47,int(48*np.log2(sr*.47/200))); c=np.concatenate([np.zeros((len(p),1)),np.cumsum(p,1)],1); df=f[1]
+    total=lambda lo,hi: np.stack([np.interp(np.r_[lo,hi]/df+.5,np.arange(c.shape[1]),row) for row in c])
+    span=lambda w: (lambda t: (t[:,len(g):]-t[:,:len(g)])/((g*w-g/w)/df))(total(g/w,g*w))
+    note=10*np.log10(uniform_filter1d(span(2**(1/24)),5,axis=0,mode='wrap')+1e-12); around=median_filter(note,size=(1,33),mode='nearest')
+    alone=-np.maximum(note-around-most,0)*.95
+    w=max(3,int(round(120/rpm*sr/hop))); wide=10*np.log10(uniform_filter1d(uniform_filter1d(span(2**(1/4)),w,axis=0,mode='wrap'),3,axis=0,mode='wrap')+1e-12); steady=np.clip(.85*(np.median(wide,0)-wide),-18,9)
+    up=lambda a,b: np.clip(np.log2(g/a)/np.log2(b/a),0,1); gain=alone*up(800,1150)+steady*up(250,900); s*=10**(np.stack([np.interp(f,g,row,left=0) for row in gain])/20)
+    out=np.zeros(n); np.add.at(out,at,np.fft.irfft(s,size)*win); over=np.zeros(n); np.add.at(over,at,np.broadcast_to(win**2,at.shape)); return out/over
+# how far each part of the treble has to stay below the middle (300 to 1000 Hz), at rest and at the redline (dB): the ear is sharpest between 2 and 5 kHz
+TREBLE=[(1000,2000,-10,-5),(2000,3500,-22,-12),(3500,6000,-32,-20),(6000,11000,-44,-31)]
+def mellow(z,revs,more=0,gas=True):
+    """not brighter than that, with the same slope to it whichever recording it is: rounder at rest, more open with revs"""
+    f=np.arange(len(z)//2+1)*SR/len(z); cut=np.zeros(4); heard=(f<1000)/(1+(300/np.maximum(f,1))**4) # the bang itself slowly moves into the middle
+    for _ in range(5):
+        x=eq(z,[(950,0)]+[((a*b)**.5,v) for (a,b,_,_),v in zip(TREBLE,cut)]+[(15000,cut[3]-6)]); X=np.abs(np.fft.rfft(x))**2; e=lambda a,b: 10*np.log10(X[(f>=a)&(f<b)].sum()+1e-12); mid=10*np.log10((X*heard).sum()+1e-12)-1
+        cut=np.minimum(cut+[(1-revs)*lo+revs*hi+more*(.5+.5*revs)-(0 if gas else 2+i)-(e(a,b)-mid) for i,(a,b,lo,hi) in enumerate(TREBLE)],0)
+    return x
+MORE=dict(ferrari=1.5,lambo=.5,ducati=.5)
 def finish(name,c,on,off):
     S={}
     for w,B in (('on',on),('off',off)):
         B={k:(longer(z,m,c,k) if len(z)/SR<.55 else shorter(z,m,c,k,1.5 if k==min(B) and w=='on' else 1.05)) for k,(z,m) in B.items()}
-        B={k:(level(eq(z-z.mean(),SHAPE[name]),m,c,k),m) for k,(z,m) in B.items()}; S[w]={k:(level(z,m,c,k),m) for k,(z,m) in even(B).items()}
+        B={k:(level(calm(calm(eq(z-z.mean(),SHAPE[name]),k),k),m,c,k),m) for k,(z,m) in B.items()}; S[w]={k:(level(z,m,c,k),m) for k,(z,m) in even(B).items()}
+        S[w]={k:(mellow(z,(np.log(k/min(on))/np.log(max(on)/min(on)))**.8,MORE.get(name,0),w=='on'),m) for k,(z,m) in S[w].items()}
     out={}
     for w,B in S.items():
         for k,(z,m) in B.items(): n=int(round(len(z)*OUT/SR)); out[w,k]=(soft(resamp(z,n)),m)
@@ -314,11 +340,11 @@ def finish(name,c,on,off):
     L={k:loudness(z) for k,(z,m) in out.items()}; room=min(-20*np.log10(np.abs(z).max()/.96)-(-L[k]) if False else (20*np.log10(.96/np.abs(z).max())+L[k]) for k,(z,m) in out.items())
     return {k:(z*10**((room-L[k])/20),m) for k,(z,m) in out.items()},room,np.mean(fits)
 
-if __name__ == '__main__':
+def make(cars):
     from scipy.io import wavfile
     folder = ROOT / 'src/assets/engines'
     lines = ['export const ENGINE_BANKS = {']
-    for name, cut_ in CARS.items():
+    for name, cut_ in cars.items():
         cylinders, on, off = cut_()[:3]
         out, loud, fit = finish(name, cylinders, on, off)
         at, waves = 0, []
@@ -337,3 +363,7 @@ if __name__ == '__main__':
     index = ROOT / 'src/data/engineLoops.ts'
     text = index.read_text()
     index.write_text(text[:text.index(lines[0])] + '\n'.join(lines) + '\n' + text[text.index('} satisfies'):])
+
+
+if __name__ == '__main__':
+    make(CARS)

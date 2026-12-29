@@ -100,6 +100,57 @@ function note(engine, times) {
   return db(at((rpm / 60) * times)) - db(at((rpm / 60) * (times + 0.27)));
 }
 
+/** How strong each note is in a stretch, on average: power for each of `SIZE / 2` steps up to half the rate. */
+const SIZE = 8192;
+function spectrum(wave, [from, to]) {
+  const power = new Float64Array(SIZE / 2);
+  const [re, im] = [new Float64Array(SIZE), new Float64Array(SIZE)];
+  for (let start = Math.floor(from * RATE); start + SIZE <= to * RATE; start += SIZE / 2) {
+    for (let i = 0, j = 0; i < SIZE; i++) {
+      re[j] = wave[start + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / SIZE));
+      im[j] = 0;
+      for (let bit = SIZE >> 1; (j ^= bit) < bit && bit > 0; ) bit >>= 1;
+    }
+    for (let half = 1; half < SIZE; half *= 2) {
+      for (let k = 0; k < half; k++) {
+        const [c, s] = [Math.cos((Math.PI * k) / half), -Math.sin((Math.PI * k) / half)];
+        for (let a = k; a < SIZE; a += half * 2) {
+          const b = a + half;
+          const [x, y] = [re[b] * c - im[b] * s, re[b] * s + im[b] * c];
+          [re[b], im[b], re[a], im[a]] = [re[a] - x, im[a] - y, re[a] + x, im[a] + y];
+        }
+      }
+    }
+    for (let i = 0; i < power.length; i++) power[i] += re[i] ** 2 + im[i] ** 2;
+  }
+  return power;
+}
+
+/**
+ * What makes an engine shrill. `bands` is how loud 1 to 2, 2 to 3.5, 3.5 to 6 and 6 to 11 kHz are next to the middle (300 to
+ * 1,000 Hz): the ear is sharpest between 2 and 5 kHz, and so are phones. `note` is how far the worst single note above 1.2 kHz
+ * sticks out of what is around it, as a whistle does, `at` where that is. What nobody can hear next to the rest does not count.
+ */
+function shrill(wave, stretch) {
+  const power = spectrum(wave, stretch);
+  const sum = (a, b) => {
+    let all = 0;
+    for (let i = Math.ceil((a * SIZE) / RATE); i < (b * SIZE) / RATE; i++) all += power[i];
+    return all;
+  };
+  const level = (a, b) => 10 * Math.log10(sum(a, b) + 1e-12);
+  const middle = level(300, 1000);
+  const bands = [[1000, 2000], [2000, 3500], [3500, 6000], [6000, 11000]].map(([a, b]) => level(a, b) - middle);
+  // In steps of a 24th of an octave: a 12th of an octave, against two thirds of an octave around it
+  const steps = Array.from({ length: 95 }, (_, i) => 950 * 2 ** (i / 24)).map((hz) => [hz, level(hz * 2 ** (-1 / 24), hz * 2 ** (1 / 24)) - 10 * Math.log10(hz) + 30]);
+  let [note, at] = [0, 0];
+  for (let i = 8; i < steps.length - 8; i++) {
+    const around = steps.slice(i - 8, i + 9).map(([, v]) => v).sort((a, b) => a - b)[8];
+    if (around > middle - 62 && steps[i][1] - around > note) [note, at] = [steps[i][1] - around, steps[i][0]];
+  }
+  return { bands, note, at };
+}
+
 /** How often it changes gear once it holds a speed, at the worst speed there is for it. */
 function restless(engine) {
   let most = 0;
@@ -122,7 +173,9 @@ function restless(engine) {
 
 /** The ones that are bought for their noise. Everything else is for getting around. */
 const SPORTY = ['supra', 'motorcycle', 'porsche911', 'amggt', 'ferrari458', 'aventador', 'mclarenp1'];
-const vehicles = Object.keys(CAR_BODIES).filter((id) => id !== 'bicycle').map((id) => [id, engineOf(id)]);
+/** Next to the middle, how loud 2 to 3.5, 3.5 to 6 and 6 to 11 kHz may be (dB). */
+const TREBLE = { idle: [-17, -31, -45], pull: [-12.5, -21, -32], boost: [-11.5, -20, -32], coast: [-15, -26, -36] };
+const vehicles = [...new Set([...Object.keys(CAR_BODIES), ...SPORTY])].filter((id) => id !== 'bicycle').map((id) => [id, engineOf(id)]);
 for (const car of ['sedan_silver', 'hatchback_beige', 'suv_white', 'minivan', 'pickup_blue']) vehicles.push([car.split('_')[0], engineOf('camry', car)]);
 check(engineOf('bicycle') === null, 'a bicycle has no engine');
 const levels = {};
@@ -162,6 +215,14 @@ for (const [id, engine] of vehicles) {
   levels[id] = { idle, pull, edge: loud(left, [4, 6.9], 2500), most: Math.max(...of('pull', 'boost').map(({ rpm }) => rpm)) };
   check(pull - idle > 8 && pull - idle < 24 && pull > coast, 'loud at work, quieter off the gas, and still there at rest', `${pull.toFixed(0)}, ${coast.toFixed(0)} and ${idle.toFixed(0)} dB`);
   check(gone < -90, 'silent once it is switched off', `${gone.toFixed(0)} dB`);
+  if (!synth) {
+    const edges = Object.fromEntries(Object.entries({ idle: [1.7, 2.9], pull: [4, 6.9], boost: [7.3, 8.9], coast: [9.6, 11.4] }).map(([name, s]) => [name, shrill(left, s)]));
+    const text = Object.entries(edges).map(([name, { bands }]) => `${name} ${bands.map((v) => v.toFixed(0)).join(' ')}`).join(', ');
+    check(Object.entries(edges).every(([name, { bands: [, ...high] }]) => high.every((v, i) => v < TREBLE[name][i] && (i === 0 || v < high[i - 1]))), 'nothing about it is shrill: the higher, the fainter', `${text} dB`);
+    const worst = Object.entries(edges).sort(([, a], [, b]) => b.note - a.note)[0];
+    check(worst[1].note < 4, 'and no single note whistles above the rest', `${worst[1].note.toFixed(1)} dB at ${worst[1].at.toFixed(0)} Hz (${worst[0]})`);
+    if (SPORTY.includes(id)) check(edges.pull.bands[1] > -20 && edges.pull.bands[1] > edges.idle.bands[1] + 1.5 && edges.pull.bands[1] > edges.coast.bands[1] + 1, 'but it opens up with the foot down');
+  }
   const fires = engine.fires.length / 2;
   const heard = Math.max(note(engine, fires), note(engine, fires * 2));
   check(heard > 15, 'its note is that of its cylinders', `${heard.toFixed(0)} dB above what is next to it`);

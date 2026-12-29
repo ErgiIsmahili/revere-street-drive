@@ -1,7 +1,8 @@
 # Engine sounds
 
 The engines in the game are recordings of real vehicles. All of them were changed: cut, held at a steady engine speed,
-filtered, leveled, looped, and for the speeds in between moved up or down in pitch (`scripts/engine-sounds.py`).
+filtered, leveled, looped, and for the speeds in between moved up or down in pitch (`scripts/engine-sounds.py`). Shrill
+notes and hiss, such as the whistle of a turbo, were turned down.
 Makes and models are named only to say what was recorded. Nobody listed here endorses the game.
 
 Licenses: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) needs no credit, and is credited here with thanks.
