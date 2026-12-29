@@ -2891,7 +2891,7 @@ export class HouseBuilder {
         if (base === 'lattice') {
           const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 1.6));
           const p = (i: number, y: number): V3 => [x0 + ((x1 - x0) * i) / n, y, z0 + ((z1 - z0) * i) / n];
-          for (let i = 0; i < n; i++) this.panel('lattice', p(i, low), p(i + 1, low), p(i + 1, raise), p(i, raise), rgb(baseTone ?? spec.deckColor ?? spec.trim ?? WHITE));
+          for (let i = 0; i < n; i++) this.panel('lattice', p(i, low), p(i + 1, low), p(i + 1, raise), p(i, raise), rgb(baseTone ?? spec.deckColor ?? WHITE));
         } else if (base === 'stone') this.skin('stone', x0, z0, x1, z1, low, raise, rgb(baseTone ?? STEPS.stone));
         else if (base === 'wall') this.side(body, x0, z0, x1, z1, low, raise, wall);
         else if (base === 'brick') this.side(this.brick, x0, z0, x1, z1, low, raise, rgb(brickTone));
@@ -4668,7 +4668,16 @@ export class HouseBuilder {
       buf.colors.push(color[0] * k, color[1] * k, color[2] * k);
       buf.fourth?.push(this.clean ? 1 : Math.max(0, Math.min(0.996, (q[1] - getTerrainHeight(q[0], q[2])) / WEAR_TALL)));
     };
+    // Up and down over the picture, about as fast as around it, so that its leaves are not drawn out on a tall one
+    let v = 0;
+    const climb = (k: number): number => {
+      const [r, h] = rings[k] ?? [0, tip];
+      const by = k ? Math.min(1, Math.hypot(h - rings[k - 1][1], r - rings[k - 1][0]) / 0.85) : 0;
+      v = v + by <= 1 ? v + by : v - by >= 0 ? v - by : v < 0.5 ? 1 : 0;
+      return v;
+    };
     rings.forEach(([r, h], k) => {
+      const at = climb(k);
       const [low, next] = [rings[k - 1] ?? [r, h - 0.1], rings[k + 1] ?? [0, tip]];
       const up = (low[0] - next[0]) / Math.max(0.05, next[1] - low[1]);
       for (let i = 0; i <= n; i++) {
@@ -4676,10 +4685,10 @@ export class HouseBuilder {
         const own = r * (0.94 + 0.12 * ((Math.sin((i % n) * 12.9 + k * 78.2 + seed * 437.6) * 43758.5) % 1) ** 2);
         const [s, c] = [Math.sin(turn), Math.cos(turn)];
         // To and fro over the picture, so that no seam shows
-        add([x + s * own, y + h, z + c * own], [s, up, c], Math.abs(((i * 4) / n) % 2 - 1), Math.max(0, h) / tip);
+        add([x + s * own, y + h, z + c * own], [s, up, c], Math.abs(((i * 4) / n) % 2 - 1), at);
       }
     });
-    add([x, y + tip, z], [0, 1, 0], 0.5, 1);
+    add([x, y + tip, z], [0, 1, 0], 0.5, climb(rings.length));
     const w = n + 1;
     const last = first + rings.length * w;
     for (let k = 0; k < rings.length; k++) for (let i = 0; i < n; i++) {
@@ -4695,7 +4704,7 @@ export class HouseBuilder {
    */
   private shrubsOn(list: Exclude<HouseSpec['shrubs'], 'none' | undefined>, W: number, D: number, edges: Bay[], shut: V2[], free: (x: number, z: number) => boolean, top: (x: number, z: number) => number, world: (x: number, z: number) => V2): void {
     const before = (a: number, b: number): number => Math.max(D - 0.4, ...edges.filter((e) => e[0] < b && e[1] > a).map((e) => e[2]));
-    const GREENS = ['#3c5a30', '#456536', '#4a6a3c'];
+    const GREENS = ['#577639', '#5f7f41', '#678746'];
     for (const [kind, from, to, tall, count, color] of list) {
       const h = tall ?? { round: 1, tall: 2, hedge: 0.85, bush: 0.9 }[kind];
       const r0 = kind === 'round' ? Math.min(1.3, h * 0.6) : kind === 'tall' ? Math.min(h * 0.3, 0.45 + h * 0.07) : kind === 'bush' ? h * 0.62 : 0.28;

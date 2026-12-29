@@ -36,7 +36,7 @@ const piece = (v) => row(v, 2, across, across) && v[0] < v[1];
 /** A row of windows with their places, like one of `front`. */
 const windows = (v) => typeof v === 'string' && /^([123abdsvroghB]@-?\d*\.?\d+( |$))*$/.test(v) && v.split(' ').every((t) => !t || across(Number(t.slice(2))));
 /** What a porch or a room stands on. */
-const under = (v) => typeof v === 'string' && /^(lattice|posts|base|wall|(brick|block|concrete|stone)( #[0-9a-f]{6})?)$/.test(v);
+const under = (v) => typeof v === 'string' && /^(posts|base|wall|(lattice|brick|block|concrete|stone)( #[0-9a-f]{6})?)$/.test(v);
 const HOMES = {
   clip: (v) => num(v, 0.1, 0.7) || row(v, 2, m(0.1, 0.7), (w) => typeof w === 'string' && w.split(' ').every(of1('roof', 'deck', 'gables', 'dormers', 'fore', 'bay'))),
   overhang: (v) => row(v, 1, m(0.1, 1.5), across, across) && v.length !== 2 && (v.length < 3 || v[1] < v[2]),
