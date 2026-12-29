@@ -107,6 +107,9 @@
 {"at":[-1134.2,1769.0],"face":1.27,"along":0.9,"y":1.2,"w":1.0,"h":2.2,"text":"ATM","bg":"#3a66a0","ink":"#f2f4f6"},
 {"at":[-1398.7,1790.9],"along":-0.66,"y":3.75,"w":8.0,"h":0.95,"text":"Adult Day Health Center","bg":"#8ea2c0","ink":"#f0f2f5","edge":"#d6dade"},
 {"at":[-2476.7,1345.2],"face":0,"along":0.35,"y":5.5,"w":5.6,"h":1.8,"text":"DANDEE DONUT","sub":"FACTORY","even":true,"bg":"#dcdee1","ink":"#a83c44"},
-{"at":[112.5,1465.3],"along":0.05,"y":3.1,"w":4.2,"h":0.75,"text":"SABRINE","sub":"BAKERY & CAFE","bg":"#25272d","ink":"#f1f1ee","face":-2.7}
+{"at":[112.5,1465.3],"along":0.05,"y":3.1,"w":4.2,"h":0.75,"text":"SABRINE","sub":"BAKERY & CAFE","bg":"#25272d","ink":"#f1f1ee","face":-2.7},
+{"at":[-266.3,-137.2],"along":0.06,"y":2.75,"w":3.0,"h":0.8,"text":"AFFORDABLE CARPETING","bg":"#dcdee2","ink":"#5a626e","face":1.18},
+{"at":[124.4,1395.2],"along":-0.84,"y":2.2,"w":2.0,"h":0.7,"text":"PODIATRIST","bg":"#cfdcdc","ink":"#f7f9f9","face":-0.22},
+{"at":[-2343.5,-693.9],"along":-0.55,"y":4.9,"w":8.5,"h":1.7,"text":"Casa Lucia","sub":"Function Facility","script":true,"bg":"#a99987","ink":"#4d4a48"}
 ]
 }
