@@ -311,8 +311,8 @@ def try_it(browser: Any, base: str, name: str) -> None:
     page.goto(f"{base}?bench=1&quality={'medium' if name == 'desktop' and os.environ.get('PICTURES') else 'low'}&time=day&season=summer{query}")
     wait_ready(page)
     page.evaluate("() => __revereBench.setDrawing(false)")
-    # Somebody who has been through the beginning
-    page.evaluate("() => __revereBench.game().profile.change({ intro: 'done', tutorial: 'done' })")
+    # Somebody who has been through the beginning, but not beaten Jason, who has a pistol to give away
+    page.evaluate("() => __revereBench.game().profile.change({ intro: 'done', tutorial: 'skipped' })")
     page.evaluate("() => { const g = __revereBench.game(); g.hud.setVisible(true); }")
     step(page, 0.5)
     turn_on(page, name)

@@ -155,20 +155,21 @@ function testApp(ctx: GameContext, startOver: () => void): PhoneApp {
   // A tap only fills the command in, so that nothing is reset by mistake. What is on can be turned off that way
   const rows = GROUPS.map(({ title, list }) => ({
     title,
-    list: list.map(({ example, does, turns }) => {
+    list: list.map(({ example, does, turns, undoes }) => {
       const [name, note] = [h('b', {}, example), h('span', {}, does)];
       const row = h('button', { class: 'test-row', on: { click: () => ((box.value = name.textContent!), say(''), (app.page.scrollTop = 0)) } }, name, note);
-      return { example, does, turns, name, note, row };
+      return { example, does, turns, undoes, name, note, row };
     }),
   }));
   const bringUp = (): void => {
     const kept = before();
     const when = kept && new Date(kept.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    for (const { example, does, turns, name, note, row } of rows.flatMap((g) => g.list)) {
+    for (const { example, does, turns, undoes, name, note, row } of rows.flatMap((g) => g.list)) {
       if (example === '/restore') note.textContent = when ? `Brings back your save from ${when}, before your first command.` : does;
       if (!turns) continue;
       const on = game.isOn(turns);
       name.textContent = on ? example.replace(/on$/, 'off') : example;
+      note.textContent = on ? undoes! : does;
       row.classList.toggle('on', on);
     }
   };

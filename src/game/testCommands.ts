@@ -19,8 +19,9 @@ export interface Command {
   example: string;
   /** What it does, in a few words. */
   does: string;
-  /** What it turns on, or off again with "off". */
+  /** What it turns on, or off again with "off", and what that does. */
   turns?: Switch;
+  undoes?: string;
 }
 
 /** All of them, as they are listed in the Test app. */
@@ -28,9 +29,9 @@ export const GROUPS: readonly { title: string; list: readonly Command[] }[] = [
   {
     title: 'Guns',
     list: [
-      { example: '/guns on', does: 'Puts guns and the Armory in the game, on this device.', turns: 'guns' },
+      { example: '/guns on', does: 'Puts guns and the Armory in the game, on this device.', turns: 'guns', undoes: 'Takes guns and the Armory out of the game again.' },
       { example: '/unlock guns', does: 'Puts every gun in your Armory, or just one: /unlock shotgun' },
-      { example: '/ammo on', does: 'You never have to load.', turns: 'ammo' },
+      { example: '/ammo on', does: 'You never have to load.', turns: 'ammo', undoes: 'You have to load again.' },
       { example: '/go range', does: 'Takes you to the targets at Suffolk Downs.' },
       { example: '/reset guns', does: 'Leaves you only what you have won.' },
     ],
@@ -42,7 +43,7 @@ export const GROUPS: readonly { title: string; list: readonly Command[] }[] = [
       { example: '/unlock all', does: 'Puts every vehicle in your Garage, or just one: /unlock ferrari' },
       { example: '/car ferrari', does: 'Puts you in any vehicle right away, and it stays yours.' },
       { example: '/tune max', does: `Tunes what you drive, for free: 0 to ${TUNES}, or max.` },
-      { example: '/boost on', does: 'Your boost never runs out.', turns: 'boost' },
+      { example: '/boost on', does: 'Your boost never runs out.', turns: 'boost', undoes: 'Your boost runs out again.' },
       { example: '/reset money', does: 'Back to $0.' },
       { example: '/reset vehicles', does: 'Leaves you the Camry and the bicycle.' },
     ],
@@ -70,7 +71,7 @@ export const GROUPS: readonly { title: string; list: readonly Command[] }[] = [
     title: 'The screen',
     list: [
       { example: '/clean', does: 'Hides every button for a picture or a video, until you tap the screen.' },
-      { example: '/fps on', does: 'Shows how smoothly the game runs, in a corner.', turns: 'fps' },
+      { example: '/fps on', does: 'Shows how smoothly the game runs, in a corner.', turns: 'fps', undoes: 'Takes the numbers away again.' },
     ],
   },
   {

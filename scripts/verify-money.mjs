@@ -669,6 +669,7 @@ check('test commands: with a passenger in the back', () => {
 
 check('test commands: every example works', () => {
   assert.equal(new Set(G.COMMANDS.map((c) => c.example)).size, G.COMMANDS.length);
+  assert.ok(G.COMMANDS.every((c) => Boolean(c.turns) === c.example.endsWith(' on') && Boolean(c.turns) === Boolean(c.undoes)));
   for (const { example, does } of G.COMMANDS) {
     assert.ok(does.length < 90 || example.startsWith('/story'), `too long for a phone: ${does}`);
     const t = tester(RICH);
