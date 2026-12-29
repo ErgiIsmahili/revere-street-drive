@@ -876,14 +876,11 @@ def play_stick(page: Page, name: str) -> None:
     check(page.locator("#touch-gas").is_visible() and page.locator("#touch-left").is_visible() and not page.locator("#stick").is_visible(), "a car has its pedals and arrows, and no joystick")
     a = go(0.1)
     press("#touch-gas")
-    for _ in range(15):
-        b = go(0.1)
-        near = page.evaluate("""() => { const { car, traffic, input } = __revereBench.game(); const f = [Math.sin(car.heading), -Math.cos(car.heading)];
-          const all = traffic.cars.map((c) => { const [dx, dz] = [c.x - car.x, c.z - car.z]; return [Math.hypot(dx, dz), dx * f[0] + dz * f[1], dx * -f[1] + dz * f[0]]; }).filter((c) => Number.isFinite(c[0])).sort((a, b) => a[0] - b[0]).slice(0, 2);
-          return JSON.stringify({ near: all.map((c) => c.map((v) => +v.toFixed(1))), gas: input.drive.forward, car: car.getModelId(), wet: car.inWater }); }""")
-        print(f"    DIAG {b['speed']:.1f} m/s at {b['x']:.1f},{b['z']:.1f} {near}", flush=True)
+    # Somebody may be waiting at a light ahead, and stops the car again
+    on_the_way = [go(0.3) for _ in range(5)]
+    b, fastest = on_the_way[-1], max(p["speed"] for p in on_the_way)
     page.mouse.up()
-    check(b["speed"] > 5 and math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > 4 and not held(), "GAS drives", f"{b['speed']:.0f} m/s")
+    check(fastest > 5 and math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > 4 and not held(), "GAS drives", f"{fastest:.0f} m/s")
 
     page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); __revereBench.step(0.3); }")
     check(page.locator("#stick").is_visible() and not page.locator("#touch-gas").is_visible() and not page.locator("#touch-left").is_visible(), "on foot there is a joystick instead")

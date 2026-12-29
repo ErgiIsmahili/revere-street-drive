@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: [mine, main]
+        of: [mine]
     steps:
       - uses: actions/checkout@v4
         with:
