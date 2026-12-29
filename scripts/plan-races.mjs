@@ -12,7 +12,7 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCity, loadGame } from './city-world.mjs';
-import { GATE, GRID, Shortcuts, bendOver, turnsOf } from './race-rules.mjs';
+import { GATE, GRID, Ground, Line, Shortcuts, offStraight, turnsOf, wayThrough } from './race-rules.mjs';
 
 /** Spots to drive through, each with the way one faces there: degrees, 0 is north, clockwise. */
 const COURSES = [
@@ -47,30 +47,33 @@ const COURSES = [
     name: 'Beachmont Hill',
     blurb: 'Winthrop Parkway along Short Beach, and back over the hill on Crescent Avenue',
     laps: 2,
-    via: [[640, 2070, 142], [1080, 2800, 165], [857, 2886, -60], [299, 2335, 20]],
+    via: [[752, 2222, 148], [1080, 2800, 165], [857, 2886, -60], [299, 2335, 20], [440, 1990, 23]],
   },
   {
-    id: 'route-1-to-the-sea',
+    id: 'route-one',
     name: 'Route 1 to the Sea',
     blurb: 'All around Revere: Route 1, Squire Road, Bell Circle, Wonderland and the beach',
-    via: [[-2690, 1046, -41], [-2952, 440, 4], [-2468, -473, 44], [-1088, -376, 128], [-610, 184, 170], [-295, 1013, 48], [230, 640, 15], [560, -263, 28], [1010, -560, 25]],
+    via: [[-2690, 1046, -41], [-2952, 440, 4], [-2468, -473, 44], [-1088, -376, 128], [-610, 184, 170], [-569, 1150, 182], [-295, 1013, 48], [230, 640, 15], [560, -263, 28], [1002, -546, 25]],
   },
 ];
 
 /** In front of a course from A to B there has to be room for the cars, and after it to slow down (m). */
 const LEAD = 42;
 const RUN_OUT = 90;
+/** How far after its first spot a course may start (m). */
+const SEARCH = 90;
 /** Meters between the points the line is worked out with, and at most between those written down. */
 const STEP = 3;
 const FAR = 24;
 /** How far the written line may be from the one worked out (m). */
 const CLOSE = 0.12;
 
-const G = await loadGame(`export * from './src/game/gpsGuide'; export { posts } from './src/game/streetSpots'; export { nearDeck } from './src/data/crossings'; export { RoadClearanceGrid } from './src/game/spatialGrid';`);
+const G = await loadGame(`export * from './src/game/gpsGuide'; export { bump, wayAlong } from './src/game/trafficStreets'; export { posts } from './src/game/streetSpots'; export { nearDeck } from './src/data/crossings'; export { RoadClearanceGrid } from './src/game/spatialGrid';`);
 const { roads, meta } = G.REVERE_CITY;
 const network = new G.StreetNetwork(roads, meta.worldW / 2 - 16, meta.worldD / 2 - 16);
 const world = await buildCity(G);
-const curbs = new G.RoadClearanceGrid();
+const ground = new Ground(G, world);
+const { curbs } = ground;
 const shortcuts = new Shortcuts(network);
 const round = (v, by = 10) => Math.round(v * by) / by;
 
@@ -86,32 +89,6 @@ const isFree = (x, z) => {
   return true;
 };
 
-/** The way through all spots, as one route of the street network. */
-function wayThrough({ id, via, laps = 1 }) {
-  const spots = (laps > 1 ? [...via, via[0]] : via).map(([x, z, deg]) => ({ heading: (deg * Math.PI) / 180, at: network.nearest(x, z, (deg * Math.PI) / 180), asked: [x, z] }));
-  const whole = { points: [], roads: [], nodes: [], marks: [] };
-  for (let i = 1; i < spots.length; i++) {
-    const leg = network.route(spots[i - 1].at, spots[i].at, spots[i - 1].heading);
-    if (!leg || leg.roads.some((r) => r < 0)) throw new Error(`${id}: no way to spot ${i + 1}`);
-    if (spots[i].at.away > 20) throw new Error(`${id}: spot ${i + 1} is ${Math.round(spots[i].at.away)} m from the street`);
-    // Spots are in the middle of a stretch, where the way must go straight on
-    const from = whole.points.length ? 1 : 0;
-    if (from) {
-      const [a, b, c] = [whole.points.at(-2), whole.points.at(-1), leg.points[1]];
-      if (Math.cos(G.headingOf(b[0] - a[0], b[1] - a[1]) - G.headingOf(c[0] - b[0], c[1] - b[1])) < 0.5) throw new Error(`${id}: turns around at spot ${i} (${b.map(Math.round)})`);
-    }
-    if (from && whole.roads.at(-1) === leg.roads[0]) {
-      whole.points.pop();
-      whole.nodes.pop();
-      whole.roads.pop();
-    }
-    whole.points.push(...leg.points.slice(from));
-    whole.nodes.push(...leg.nodes.slice(from));
-    whole.roads.push(...leg.roads);
-  }
-  return whole;
-}
-
 const lengthOf = (points) => points.reduce((sum, p, i) => (i ? sum + Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) : 0), 0);
 
 /** The line the GPS would draw along a route, a point every STEP meters. */
@@ -122,9 +99,7 @@ function lineOn(route, heading) {
   const n = Math.floor(guide.route.length / STEP) + 1;
   const out = { x: new Float32Array(n), z: new Float32Array(n), s: new Float32Array(n) };
   guide.lineAhead(out, STEP, 0, guide.route.length);
-  const step = [];
-  for (let i = 0; i < n; i++) step.push(guide.spotAt(out.s[i], step.at(-1) ?? 0).i);
-  return Array.from({ length: n }, (_, i) => ({ x: out.x[i], z: out.z[i], step: step[i], s: out.s[i] }));
+  return Array.from({ length: n }, (_, i) => ({ x: out.x[i], z: out.z[i], s: out.s[i] }));
 }
 
 /** Leaves out what a straight line between its neighbors shows just as well. */
@@ -140,32 +115,21 @@ function thinOut(points) {
   return keep.map((i) => points[i]);
 }
 
-/** Where along a written line, and how it runs there. */
-function placeAt(line, far, m) {
-  let i = 0;
-  while (i < line.length - 2 && far[i + 1] < m) i++;
-  const [a, b] = [line[i], line[i + 1]];
-  const t = (m - far[i]) / (far[i + 1] - far[i]);
-  return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, i };
-}
-
 /** The gate across the street there, or null where its posts would stand in the way. */
-function gateAt(course, m) {
-  const { line, far, steps, route } = course;
-  const at = placeAt(line, far, m);
-  const [p, q] = [placeAt(line, far, Math.max(0, m - 5)), placeAt(line, far, Math.min(far.at(-1), m + 5))];
-  const heading = G.headingOf(q.x - p.x, q.z - p.z);
+function gateAt({ line, route, stepAt }, m) {
+  const [x, z] = line.at(m);
+  const heading = line.heading(m, 5);
   const [rx, rz] = [Math.cos(heading), Math.sin(heading)];
   // The middle of the street right there
-  const k = steps(m);
+  const k = stepAt(m);
   let best = Infinity;
   let middle = 0;
   let road = null;
   for (let i = Math.max(0, k - 3); i <= Math.min(route.roads.length - 1, k + 3); i++) {
     const [[ax, az], [bx, bz]] = [route.points[i], route.points[i + 1]];
     const [ex, ez] = [bx - ax, bz - az];
-    const t = Math.max(0, Math.min(1, ((at.x - ax) * ex + (at.z - az) * ez) / Math.max(1e-6, ex * ex + ez * ez)));
-    const [dx, dz] = [ax + ex * t - at.x, az + ez * t - at.z];
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / Math.max(1e-6, ex * ex + ez * ez)));
+    const [dx, dz] = [ax + ex * t - x, az + ez * t - z];
     if (Math.hypot(dx, dz) >= best) continue;
     best = Math.hypot(dx, dz);
     middle = dx * rx + dz * rz;
@@ -173,67 +137,94 @@ function gateAt(course, m) {
   }
   if (Math.abs(Math.abs(middle) - best) > 1) return null;
   const half = Math.max(G.getEffectiveRoadWidth(road) / 2, GATE.least / 2 - 0.35);
-  const sides = [-1, 1].map((side) => {
-    for (let o = half + 0.35; o < half + 3; o += 0.15) if (isFree(at.x + rx * (middle + side * o), at.z + rz * (middle + side * o))) return middle + side * o;
-    return null;
+  // A little way from the curb, as cars run wide there. Where that is taken, wherever there is room
+  const [left, right] = [-1, 1].map((side) => {
+    for (const o of [1.4, 1.1, 0.8, 0.5, 0.35, 1.7, 2, 2.3, 2.6, 2.9]) if (isFree(x + rx * (middle + side * (half + o)), z + rz * (middle + side * (half + o)))) return middle + side * (half + o);
+    return NaN;
   });
-  if (sides.includes(null)) return null;
-  const width = sides[1] - sides[0];
-  if (width < GATE.least || width > GATE.most || -sides[0] < 2 || sides[1] < 2) return null;
-  const c = (sides[0] + sides[1]) / 2;
-  return { x: round(at.x + rx * c), z: round(at.z + rz * c), heading: round(heading, 1000), width: Math.floor(width * 10) / 10, at: round(m) };
+  const width = right - left;
+  if (!(width >= GATE.least && width <= GATE.most && left < -2 && right > 2) || G.nearDeck(x, z, 9)) return null;
+  const c = (left + right) / 2;
+  return { x: round(x + rx * c), z: round(z + rz * c), heading: round(heading, 1000), width: Math.floor(width * 10) / 10, at: round(m) };
 }
 
 /** Sets the gates: one after each turn, none too close or too far apart, and no shorter way between them. */
 function setGates(course) {
-  const { lap, turns, closed } = course;
-  const options = [];
+  const { id, line, turns, route, stepAt } = course;
+  const lap = line.length;
+  const spotAt = (m) => network.nearest(...line.at(m), line.heading(m));
+  const options = [{ m: 0, spot: spotAt(0) }];
   for (let m = GATE.apart[0]; m <= lap - GATE.apart[0]; m += 4) {
-    const gate = gateAt(course, m);
-    if (gate) options.push({ m, gate, bend: Math.abs(bendOver(course, m - 14, m + 14)) });
+    const gate = turns.some((t) => m > t.at - 6 && m < t.ends + GATE.afterTurn[0]) ? null : gateAt(course, m);
+    const spot = gate && spotAt(m);
+    // Where streets run into each other, whoever looks for the way to the gate has to find it on the right one
+    if (gate && spot.road === route.roads[stepAt(m)]) options.push({ m, gate, spot, bend: Math.abs(line.bend(m - 14, m + 14)) });
   }
   const finish = gateAt(course, lap);
-  if (!finish) throw new Error(`${course.id}: no room for the finish`);
-  options.push({ m: lap, gate: finish, bend: 0 });
-  /** Turns that would be passed without a gate shortly after them. */
-  const missed = (from, to) => turns.filter((t) => t.ends > from && t.ends + GATE.afterTurn[1] < to).length;
-  const early = (m) => turns.some((t) => m > t.at - 6 && m < t.ends + GATE.afterTurn[0]);
-  const cost = (from, o) => {
-    const d = o.m - from;
+  if (!finish) return null;
+  options.push({ m: lap, gate: finish, spot: spotAt(lap), bend: 0 });
+  const known = new Map();
+  /** What it costs to have these two follow each other, but for ways across lots. */
+  const costOf = (from, to) => {
+    const d = to.m - from.m;
     if (d < GATE.apart[0] || d > GATE.apart[1]) return Infinity;
-    if (o.m < lap && early(o.m)) return Infinity;
-    const after = turns.find((t) => o.m >= t.ends && o.m <= t.ends + GATE.afterTurn[1]);
-    return ((d - 250) / 100) ** 2 + missed(from, o.m) * 1000 + o.bend * 6 + (after ? (o.m - after.ends) / 60 : 0) + (shortcuts.saved(course, from, o.m) > GATE.shortcut ? 300 : 0);
+    const missed = turns.filter((t) => t.ends > from.m && t.ends + GATE.afterTurn[1] < to.m).length;
+    const after = turns.find((t) => to.m >= t.ends && to.m <= t.ends + GATE.afterTurn[1]);
+    const saved = d - shortcuts.shortest(from.spot, to.spot);
+    // Not too many of them, on straight pieces of street, and early after a turn
+    return ((d - 280) / 100) ** 2 + to.bend * 6 + (after ? (to.m - after.ends) / 60 : 0) + missed * 1000 + (saved > GATE.shortcut ? 100 + saved : 0);
   };
-  const best = options.map((o) => ({ sum: cost(0, o), before: -1 }));
-  options.forEach((o, i) => {
-    for (let k = i - 1; k >= 0 && o.m - options[k].m <= GATE.apart[1]; k--) {
-      const sum = best[k].sum + cost(options[k].m, o);
-      if (sum < best[i].sum) best[i] = { sum, before: k };
+  const cuts = new Map();
+  const cost = (from, to) => {
+    const key = from.m * 100000 + to.m;
+    if (!known.has(key)) known.set(key, costOf(from, to));
+    return known.get(key) + ((cuts.get(key) ?? 0) / 18) ** 2;
+  };
+  // Looking for ways across lots takes a while, so only where a gate is about to be set. Then all are set again, until none is new
+  let chosen = [];
+  for (let again = true; again; ) {
+    const best = options.map((_, i) => ({ sum: i ? Infinity : 0, before: -1 }));
+    options.forEach((o, i) => {
+      for (let k = i - 1; k >= 0 && o.m - options[k].m <= GATE.apart[1]; k--) {
+        const sum = best[k].sum + cost(options[k], o);
+        if (sum < best[i].sum) best[i] = { sum, before: k };
+      }
+    });
+    if (!Number.isFinite(best.at(-1).sum)) return null;
+    chosen = [];
+    for (let i = options.length - 1; i > 0; i = best[i].before) chosen.unshift([options[best[i].before], options[i]]);
+    again = false;
+    for (const [from, to] of chosen) {
+      const key = from.m * 100000 + to.m;
+      if (cuts.has(key)) continue;
+      cuts.set(key, ground.cut(line, from.m, to.m));
+      again = true;
     }
-  });
-  if (!Number.isFinite(best.at(-1).sum)) throw new Error(`${course.id}: gates do not fit`);
+  }
   const out = [];
-  for (let i = options.length - 1; i >= 0; i = best[i].before) out.unshift(options[i].gate);
-  if (best.at(-1).sum > 300) console.warn(`${course.id}: a turn without a gate, or a shorter way between two (${Math.round(best.at(-1).sum)})`);
-  void closed;
+  for (const [from, to] of chosen) {
+    if (cost(from, to) > 100) console.warn(`${id}: between ${Math.round(from.m)} and ${Math.round(to.m)} m a turn has no gate, or another way is ${Math.round(to.m - from.m - shortcuts.shortest(from.spot, to.spot))} m shorter`);
+    out.push(to.gate);
+  }
   return out;
 }
 
 /** Six places behind the start line, side by side in the lanes of the street. */
-function setGrid(course, behind) {
+function setGrid(behind) {
   const out = [];
   for (let row = 0; row < 3; row++) {
     const m = GRID.first + row * GRID.row;
     const p = behind(m);
     const spec = G.getRoadLaneSpec(p.road);
-    const [left, right] = G.besideLanes(p.road);
-    const [mineL, mineR] = p.dir > 0 ? [left, right] : [right, left];
-    // From the middle of the street: how far left and right the middle of a car may be
-    const from = spec.oneWay ? -(spec.effW / 2 - mineL - 1.2) : 1.15;
-    const to = spec.effW / 2 - mineR - 1.2;
+    const lanes = G.besideLanes(p.road);
+    const [left, right] = p.dir > 0 ? lanes : [lanes[1], lanes[0]];
+    // From the middle of the street: how far left and right the middle of a car may be. Not on the other side of the street
+    const from = spec.oneWay ? -(spec.effW / 2 - left - 1.2) : 1.15;
+    let to = spec.effW / 2 - right - 1.2;
+    // Where nobody parks there is room beside the lane too
+    if (to - from < GRID.side) to = Math.min(from + GRID.side, spec.effW / 2 - 1.2);
     const room = to - from;
-    const middle = room >= GRID.side ? (spec.oneWay ? Math.max(from + GRID.side / 2, Math.min(to - GRID.side / 2, p.lane)) : (from + to) / 2) : to - GRID.side / 2;
+    const middle = spec.oneWay ? p.lane : (from + to) / 2;
     const gap = Math.max(GRID.side, Math.min(3.5, room));
     for (const side of [1, -1]) {
       const o = Math.min(to - gap / 2, Math.max(from + gap / 2, middle)) + (side * gap) / 2;
@@ -243,73 +234,55 @@ function setGrid(course, behind) {
   return out;
 }
 
-const made = [];
-for (const plan of COURSES) {
-  const { id, name, blurb, laps = 1, via } = plan;
+/** Everything about a course that starts `by` meters after its first spot, or what is wrong with that. */
+function layOut({ id, laps = 1, via }, route, drawn, by) {
   const closed = laps > 1;
-  const heading = (via[0][2] * Math.PI) / 180;
-  const one = wayThrough(plan);
-  let route = one;
-  let begin = LEAD;
-  if (closed) {
-    // A little of the last lap before it and of the next one after it, so that the corners there are rounded too
-    const again = (a, b) => ({ points: [...a.points.slice(0, -1), ...b.points.slice(1)], nodes: [...a.nodes.slice(0, -1), ...b.nodes.slice(1)], roads: [...a.roads.slice(0, -1), ...b.roads] });
-    route = again(again(one, one), one);
-    begin = lengthOf(one.points);
-  }
-  const drawn = lineOn(route, heading);
-  const until = closed ? begin * 2 : lengthOf(route.points) - RUN_OUT;
+  const whole = lengthOf(route.points);
+  const begin = (closed ? whole / 3 : LEAD) + by;
+  const until = closed ? begin + whole / 3 : whole - RUN_OUT;
   const cut = (s) => {
     const i = Math.min(drawn.length - 2, Math.floor(s / STEP));
     const t = s / STEP - i;
-    return { x: drawn[i].x + (drawn[i + 1].x - drawn[i].x) * t, z: drawn[i].z + (drawn[i + 1].z - drawn[i].z) * t, step: drawn[i].step, s };
-  };
-  const inside = drawn.filter((p) => p.s > begin + 1 && p.s < until - 1);
-  const points = thinOut([cut(begin), ...inside, cut(until)]);
-  const line = points.map((p) => [round(p.x), round(p.z)]);
-  if (closed) line[line.length - 1] = [...line[0]];
-  const far = [0];
-  for (let i = 1; i < line.length; i++) far.push(far[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-  const lap = far.at(-1);
-  /** Which step of the route this many meters along the line is, and how far along the route itself. */
-  const along = (m) => {
-    let i = 0;
-    while (i < far.length - 2 && far[i + 1] < m) i++;
-    return points[i].s + (points[i + 1].s - points[i].s) * Math.max(0, Math.min(1, (m - far[i]) / (far[i + 1] - far[i])));
+    return { x: drawn[i].x + (drawn[i + 1].x - drawn[i].x) * t, z: drawn[i].z + (drawn[i + 1].z - drawn[i].z) * t, s };
   };
   const reach = [0];
   for (let i = 1; i < route.points.length; i++) reach.push(reach[i - 1] + Math.hypot(route.points[i][0] - route.points[i - 1][0], route.points[i][1] - route.points[i - 1][1]));
-  const steps = (m) => {
-    const s = along(m);
+  const stepOf = (s) => {
     let i = 0;
     while (i < reach.length - 2 && reach[i + 1] < s) i++;
     return i;
   };
-  const course = { id, line, far, lap, closed, route, reach, along, steps };
-  course.turns = turnsOf(G, course, roads);
-  course.gates = setGates(course);
-  const behind = (m) => {
+  const grid = setGrid((m) => {
     const s = begin - m;
-    let i = 0;
-    while (i < reach.length - 2 && reach[i + 1] < s) i++;
+    const i = stepOf(s);
     const [[ax, az], [bx, bz]] = [route.points[i], route.points[i + 1]];
     const t = (s - reach[i]) / (reach[i + 1] - reach[i]);
-    const road = roads[route.roads[i]];
-    const h = G.headingOf(bx - ax, bz - az);
     const [x, z] = [ax + (bx - ax) * t, az + (bz - az) * t];
+    const road = roads[route.roads[i]];
     const c = cut(s);
-    const dir = Math.sign(road.p.slice(1).reduce((most, p, k) => {
-      const [ex, ez] = [p[0] - road.p[k][0], p[1] - road.p[k][1]];
-      const l = Math.hypot(ex, ez);
-      const u = Math.max(0, Math.min(1, ((x - road.p[k][0]) * ex + (z - road.p[k][1]) * ez) / (l * l)));
-      const d = Math.hypot(x - road.p[k][0] - ex * u, z - road.p[k][1] - ez * u);
-      return d < most.d ? { d, along: (ex * Math.sin(h) - ez * Math.cos(h)) / l } : most;
-    }, { d: Infinity, along: 1 }).along);
-    return { x, z, road, heading: h, dir, lane: (c.x - x) * Math.cos(h) + (c.z - z) * Math.sin(h) };
+    const heading = G.headingOf(cut(s + 4).x - cut(s - 4).x, cut(s + 4).z - cut(s - 4).z);
+    return { x, z, road, heading, dir: G.wayAlong(road, x, z, bx - ax, bz - az), lane: (c.x - x) * Math.cos(heading) + (c.z - z) * Math.sin(heading) };
+  });
+  for (const p of grid) {
+    const wrong = ground.noPlace(p);
+    if (wrong) return { wrong: `a place on the grid ${wrong}` };
+  }
+
+  const points = thinOut([cut(begin), ...drawn.filter((p) => p.s > begin + 1 && p.s < until - 1), cut(until)]);
+  const written = points.map((p) => [round(p.x), round(p.z)]);
+  if (closed) written[written.length - 1] = [...written[0]];
+  const line = new Line(written);
+  if (offStraight(line) > GRID.bow - 0.1) return { wrong: 'the start is not on a straight' };
+  /** Which step of the route this many meters along the line is. */
+  const stepAt = (m) => {
+    const i = Math.max(0, line.far.findLastIndex((f, k) => f <= m && k < line.far.length - 1));
+    return stepOf(points[i].s + ((points[i + 1].s - points[i].s) * (m - line.far[i])) / (line.far[i + 1] - line.far[i]));
   };
-  course.grid = setGrid(course, behind);
-  made.push({ id, name, blurb, laps, line, lap: round(lap), gates: course.gates.map((g, i, all) => (i === all.length - 1 ? { ...g, at: round(lap) } : g)), grid: course.grid });
-  console.log(`${name}: ${Math.round(lap)} m, ${laps} lap${laps > 1 ? 's' : ''}, ${line.length} points, ${course.gates.length} gates, ${course.turns.length} turns`);
+  const turns = turnsOf(line, (m) => roads[route.roads[stepAt(Math.max(0, Math.min(line.length, m)))]].n);
+  const gates = setGates({ id, line, route, stepAt, turns });
+  if (!gates) return { wrong: 'there is no room for the gates' };
+  const lap = round(line.length);
+  gates.at(-1).at = lap;
   if (process.argv.includes('--list')) {
     let last = '';
     route.roads.forEach((r, i) => {
@@ -317,12 +290,39 @@ for (const plan of COURSES) {
       last = roads[r].n;
       console.log(`    ${String(Math.max(0, Math.round(reach[i] - begin))).padStart(5)} m  ${last || 'ramp'} (${route.points[i].map(Math.round)})`);
     });
-    for (const t of course.turns) console.log(`    turn at ${Math.round(t.at)} to ${Math.round(t.ends)}: ${t.name}, ${Math.round((t.swing * 180) / Math.PI)} degrees`);
-    console.log(`    gates at ${course.gates.map((g) => Math.round(g.at)).join(', ')}`);
+    for (const t of turns) console.log(`    turn at ${Math.round(t.at)} to ${Math.round(t.ends)}: ${t.name}, ${Math.round((t.swing * 180) / Math.PI)} degrees`);
+    console.log(`    gates at ${gates.map((g) => Math.round(g.at)).join(', ')}`);
   }
+  return { lap, gates, grid, line: written, turns };
 }
 
-const text = (o) => JSON.stringify(o).replace(/"(\w+)":/g, '$1:').replace(/"/g, "'").replace(/([,:])(?=[^,\s])/g, (c) => c);
+const made = [];
+for (const plan of COURSES) {
+  const { id, name, blurb, laps = 1, via } = plan;
+  const spots = via.map(([x, z, deg]) => ({ x, z, heading: (deg * Math.PI) / 180 }));
+  let route;
+  try {
+    // Around a circuit there is a lap before it and one after it, so that the corners there are rounded too
+    route = wayThrough(network, laps > 1 ? [...spots, ...spots, ...spots, spots[0]] : spots);
+  } catch (e) {
+    throw new Error(`${id}: ${e.message}`);
+  }
+  const drawn = lineOn(route, spots[0].heading);
+  // The first spot is only about where it starts: a little further on, there may be nobody parked
+  let best = null;
+  let first = '';
+  for (let by = 0; by <= SEARCH && !best; by += 2) {
+    const course = layOut(plan, route, drawn, by);
+    if (course.wrong) first ||= course.wrong;
+    else best = { ...course, by };
+  }
+  if (!best) throw new Error(`${id}: no good start within ${SEARCH} m: ${first}`);
+  const { lap, gates, grid, line, turns, by } = best;
+  made.push({ id, name, blurb, laps, lap, gates, grid, line });
+  console.log(`${name}: ${Math.round(lap)} m, ${laps} lap${laps > 1 ? 's' : ''}, ${line.length} points, ${gates.length} gates, ${turns.length} turns${by ? `; starts ${by} m further on, as ${first}` : ''}`);
+}
+
+const text = (o) => `{ ${Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(', ')} }`;
 const quote = (s) => `'${s.replace(/'/g, "\\'")}'`;
 const ts = `// Made by scripts/plan-races.mjs, checked by scripts/verify-races.mjs. Change the list of courses there, not this file.
 
