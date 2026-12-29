@@ -1,10 +1,8 @@
 import type { BankName } from '../data/engineLoops';
 import type { CarModelId } from './carModels';
 
-/** What sits under the hood, for how it sounds (engineVoice.ts) and shifts (gearbox.ts). */
-export interface Engine {
-  /** The cylinders in the order they fire: when, as a part of two turns of the crank, and into which of the two pipes. */
-  fires: readonly (readonly [when: number, pipe: 0 | 1])[];
+/** How whatever drives it turns, and what is between that and the wheels (gearbox.ts). */
+export interface Gears {
   idle: number;
   redline: number;
   /** How fast each gear goes at the redline (mph). */
@@ -19,6 +17,12 @@ export interface Engine {
   glide: number;
   /** Blips the throttle to match the revs on the way down through the gears. */
   blips: boolean;
+}
+
+/** What sits under the hood, for how it sounds (engineVoice.ts). */
+export interface Engine extends Gears {
+  /** The cylinders in the order they fire: when, as a part of two turns of the crank, and into which of the two pipes. */
+  fires: readonly (readonly [when: number, pipe: 0 | 1])[];
   /** Pipes from the cylinders to where they meet, how much their lengths differ, and from there to the tailpipe (m). */
   header: number;
   uneven: number;
@@ -44,6 +48,12 @@ export interface Engine {
    * rest (Hz), and how much further up that is with the foot down at the redline.
    */
   tape: { bank: BankName; loud: number; tone: number; opens?: number };
+}
+
+/** An electric car: nothing burns, so nothing fires, idles, shifts or pops (motorVoice.ts). */
+export interface Motor extends Gears {
+  electric: true;
+  loud: number;
 }
 
 const evenly = (count: number, pipes: string): Engine['fires'] => [...pipes.repeat(count / pipes.length)].map((pipe, i) => [i / count, pipe === '1' ? 1 : 0]);
@@ -83,7 +93,7 @@ const STREET: Record<string, Engine> = {
   pickup: { ...CAMRY, fires: CHEVY, idle: 600, redline: 5600, revs: 0.58, header: 0.42, uneven: 0.2, tail: 3.2, muffler: 470, open: 0.12, cross: 0.25, intake: 0.4, airbox: 170, ticks: 0.3, loud: 1.15, tape: { bank: 'v8', loud: 0.55, tone: 850 } },
 };
 
-const ENGINES: Record<Exclude<CarModelId, 'bicycle'>, Engine> = {
+const ENGINES: Record<Exclude<CarModelId, 'bicycle' | 'yangwangu9'>, Engine> = {
   camry: CAMRY,
   // 2JZ-GTE: 3 liter straight six, two turbos, a loud pipe and a five-speed manual or so
   supra: {
@@ -171,8 +181,12 @@ const ENGINES: Record<Exclude<CarModelId, 'bicycle'>, Engine> = {
   },
 };
 
+/** Four motors, one at each wheel, and one gear for all of it. */
+const YANGWANG: Motor = { electric: true, idle: 300, redline: 21000, gears: [194], revs: 1, shift: 0, glide: 1, blips: false, loud: 1.75 };
+
 /** Null for the bicycle. `street` is the car found on the street (npcVehicleFleet.ts), which only drives like `id`. */
-export function engineOf(id: CarModelId, street?: string): Engine | null {
+export function engineOf(id: CarModelId, street?: string): Engine | Motor | null {
   if (id === 'bicycle') return null;
+  if (id === 'yangwangu9') return YANGWANG;
   return street ? (STREET[street.split('_')[0]] ?? STREET.sedan) : ENGINES[id];
 }
