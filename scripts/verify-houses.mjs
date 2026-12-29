@@ -53,6 +53,13 @@ const HOMES = {
   saltbox: (v) => row(v, 2, of1('left', 'right', 'back'), m(-6, 6)) && (v[0] === 'back' ? v[1] !== 0 : v[1] > 0),
   inset: (v) => row(v, 3, across, across, m(0.2, 4)) && v[0] < v[1],
   timber: (v) => row(v, 2, (w) => typeof w === 'string' && w.split(' ').every((s) => /^(all|attic|[0-4])$/.test(s)), color),
+  sidePorch: (v) => row(v, 4, of1('left', 'right'), m(-3, 20), m(0.8, 24), of1(0, 1, 2, 3), m(0.9, 6), of1('front', 'back', 'out', 'none'), of1(0, 1, 2)) && v[1] < v[2],
+  shuttersOn: (v) => typeof v === 'string' && v.split(' ').every((s) => /^(all|door|low|side|bay|bays|bow|attic|-?[0-5]|(-1|[0-5]|bow)@-?[0-9.]+)$/.test(s)),
+  arches: of1('door', 'porch', 'door porch', 'round', 'round porch'),
+  fence: of1('vinyl', 'chain', 'iron', 'picket', 'board', 'rail', 'hedge', 'brick', 'stone', 'none'),
+  fore: (v) => row(v, 4, across, across, m(0.2, 5), (k) => k === 'flat' || k === 'lean' || num(k, 0.15, 2), of1(0, 1)) && v[0] < v[1],
+  panels: (v) => list(v, 1, 20) && v.every((e) => row(e, 4, across, across, of1('siding', 'brick', 'stone'), color, m(-1, 5), (h) => h === 'gable' || num(h, -1, 5)) && e[0] < e[1]),
+  gables: (v) => list(v, 1, 8) && v.every((e) => row(e, 2, across, m(0.03, 1), color, (k) => k === 'hip' || num(k, 0.15, 2), m(0, 4), (w) => /^[123abdsvorh]?$/.test(w))),
   tower: (v) => row(v, 4, across, of1('round', 'square', 'eight'), m(1.4, 7), m(1, 5), m(0, 3), m(0.4, 7)) && !(v[4] >= v[3]),
 };
 /** A part behind the house or on top of it: from where to where, and how many meters behind the front it begins. */

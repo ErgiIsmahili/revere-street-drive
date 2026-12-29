@@ -6,6 +6,7 @@ runs there, for free:
 - **The game itself** is only files: the built game, which anybody can open.
 - **Players with a name and a PIN.** Their money, vehicles, wins and place are kept, and they can go on from any phone or computer.
 - **Rooms.** Friends meet there and drive around together.
+- **The open city.** Whoever plays drives around with the others who are playing, without a link or a code.
 - **The real weather in Revere,** which the server asks the National Weather Service for.
 
 The last three need a small server. [/server](https://revere-street-drive.ergi-ismahili.workers.dev/server) says that it works, and which version it is.
@@ -64,6 +65,9 @@ for the free plan. The last column is for the case that it does not. All rooms o
 Messages while everybody is at the courts are about four times as many as while driving. While all phones are
 locked, there are none, and the server sleeps.
 
+**The open city** is made of rooms like these. Driving alone in it takes about 90 requests an hour, and with others as much as with
+friends who each go their own way: 2,200 messages an hour for two, 4,200 for four, 8,100 for six, in all.
+
 ## Switch it off
 
 In Cloudflare, open **Workers & Pages**, **revere-street-drive**, **Settings**, and delete it at the bottom. **This takes the game
@@ -81,6 +85,10 @@ are on the map, and a random number that shows it is the same player when they c
 somebody leaves, what is known about them goes too, and a day after the last one has left, so does the room.
 
 **The weather service** hears nothing about players, only that a browser game asks for the weather at the airport.
+
+**About the open city:** the same as about a room, only that the others are not friends. They see the name somebody plays under, and that is
+why the server does not pass on names nobody should have to read, or phone numbers (`src/net/names.ts`): then it says "Driver". There is no
+chat there either, only the quick words. Whoever is a bother can be hidden, and everybody can switch the open city off, under **Friends**.
 
 It writes no logs, and answers only the game's own page. A room's code has five letters, so there are over six million of
 them, and nobody finds one by trying.
@@ -106,6 +114,7 @@ Good enough for a game, and for nothing else:
 | `../src/net/accounts.ts` | What the game asks about a player, and what it is told |
 | `../src/game/account.ts` | The game's side of it: when to save, and what happens without a connection or on two devices |
 | `../src/net/hub.ts` | The room itself: who is in it, passing on messages, keeping places for those who lost the connection |
+| `../src/net/city.ts`, `../src/game/openCity.ts` | The open city: asking `/city` where somebody is playing, and going there. Its rooms have codes that start with RVR, are always open, and fill up one after the other |
 | `../src/net/parts.ts` | What the room takes part in: the referee of the games, the sky, the quick words |
 | `weather.ts`, `../src/net/weather.ts` | Asks api.weather.gov about Logan airport (KBOS), and puts what it says into a few words and numbers |
 | `worker.ts`, `answers.ts`, `visits.ts`, `frontPage.ts` | Runs all that on Cloudflare: one Durable Object for each room too, with WebSockets that outlast its sleep |
@@ -115,6 +124,8 @@ Good enough for a game, and for nothing else:
 | `local.mjs` | The server on your own computer |
 
 - **To try it here:** `node server/local.mjs --port 8787`, then open the game with `?rooms=ws://127.0.0.1:8787`.
+- **The open city** is only for the game that is online, so that nobody who is playing meets a test. To try it here, add `&city` to that address
+  in two windows, one of them private, so that they are two players. `python3 scripts/try-server.py --city` does the same.
 - **After changing what the server does:** run `npm run build:rooms` and commit `cloudflare/worker.js`. `npm run verify:rooms`
   fails until that is done. Once the change is on `main`, it runs within a minute or two.
 - **The weather** here is the real one when the server is started by hand, and none in tests. A game opened from `localhost` only asks a

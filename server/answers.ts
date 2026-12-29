@@ -1,6 +1,6 @@
-import type { AccountAnswer, AccountAsk } from '../src/net/accounts';
+import { nameKey, type AccountAnswer, type AccountAsk } from '../src/net/accounts';
 import { askPlayer, type Players } from './player';
-import { WINDOW, welcome, type Visit } from './visits';
+import { WINDOW, welcome, welcomeTarget, type Visit } from './visits';
 
 /** A save and what goes with it. */
 const LARGEST_ASK = 24_000;
@@ -15,12 +15,24 @@ export async function answerGame(request: Request, page: string, address: string
   const say = (answer: AccountAnswer | null, status = 200): Response =>
     new Response(JSON.stringify(answer), {
       status,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': page, Vary: 'Origin' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': page,
+        Vary: 'Origin',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+      },
     });
   if (request.method !== 'POST') return say(null, 405);
   const ask = read(await request.text());
   if (!ask) return say(null, 400);
-  if (!welcome(address, VISITS[ask.do], Date.now() / 1000)) return say({ ok: false, why: 'wait', wait: WINDOW }, 429);
+  const at = Date.now() / 1000;
+  if (!welcome(address, VISITS[ask.do], at)) return say({ ok: false, why: 'wait', wait: WINDOW }, 429);
+  if (ask.do === 'enter') {
+    const key = nameKey(ask.name);
+    if (key && !welcomeTarget(address, key, at)) return say({ ok: false, why: 'wait', wait: WINDOW }, 429);
+  }
   try {
     return say(await askPlayer(ask, env));
   } catch {

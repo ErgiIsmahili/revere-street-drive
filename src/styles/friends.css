@@ -25,6 +25,17 @@
   margin-bottom: 8px;
   font-size: 17px;
 }
+/* The switch for meeting whoever else is playing */
+.friends-city .toggle-row {
+  font-size: 17px;
+  font-weight: 700;
+}
+.phone-page .friends-city .ph-note {
+  margin: 4px 0 0;
+}
+.friends-only {
+  margin-top: 26px;
+}
 .friends-notice {
   margin: 2px 0 14px;
   border-color: rgba(232, 155, 60, 0.6);
@@ -157,6 +168,16 @@
   grid-template-columns: 1fr 1fr;
   gap: 8px;
   margin-top: 10px;
+}
+.friends-buttons.three {
+  grid-template-columns: 1fr 1.2fr auto;
+}
+.friends-buttons.three .ph-btn {
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+.ph-btn.friends-more {
+  margin-top: 12px;
 }
 .friends-gone .ph-row {
   opacity: 0.55;
