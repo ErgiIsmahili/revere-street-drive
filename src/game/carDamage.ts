@@ -402,7 +402,7 @@ export class CarDamage {
       const [m, b] = [panel.toCar.elements, panel.back.elements];
       const at = numbersOf(whole.attributes.position);
       const to = turns && whole.attributes.normal ? numbersOf(whole.attributes.normal) : null;
-      const wheel = whole.getAttribute('wheel') as THREE.BufferAttribute | undefined;
+      const feel = whole.getAttribute('feel') as THREE.BufferAttribute | undefined; // of a car from the street, see npcVehicleFleet.ts
       const { count } = whole.attributes.position;
       let points: Float32Array | null = null;
       let normals: Float32Array | null = null;
@@ -417,7 +417,7 @@ export class CarDamage {
         if (p[1] > dents.top) continue;
         p[0] = m[0] * x + m[4] * y + m[8] * z + m[12];
         p[2] = m[2] * x + m[6] * y + m[10] * z + m[14];
-        if (wheel && wheel.getX(i) > 0.5) continue;
+        if (feel && feel.getW(i) > 0.25) continue;
         if (to) {
           const j = i * to.step + to.from;
           const a = to.array[j] * to.unit;

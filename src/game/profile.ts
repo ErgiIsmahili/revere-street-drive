@@ -1,5 +1,6 @@
 import { GUNS, gunInfo, type GunId } from '../data/guns';
 import { KINGS } from '../data/kings';
+import { isMedal, type MedalCase } from '../data/raceMedals';
 import { STARTERS, VEHICLES, vehicleInfo } from '../data/vehicles';
 import { cleanName, type LookChoice, type PlayerCard, type PlayerId, type VehicleChoice } from '../net/protocol';
 import type { CarModelId } from './carModels';
@@ -46,11 +47,13 @@ export interface Profile {
   rides: { count: number; earned: number };
   hoops: CourtRecord;
   tennis: CourtRecord;
+  /** The best medal they have won on each race course. */
+  medals: MedalCase;
 }
 
 /** What may be changed directly. Money, vehicles, their colors and guns go through earn(), spend(), unlock(), paint() and arm(). */
 export type ProfileChange = Partial<
-  Pick<Profile, 'name' | 'look' | 'vehicle' | 'gun' | 'spot' | 'intro' | 'tutorial' | 'kings' | 'rides' | 'hoops' | 'tennis'>
+  Pick<Profile, 'name' | 'look' | 'vehicle' | 'gun' | 'spot' | 'intro' | 'tutorial' | 'kings' | 'rides' | 'hoops' | 'tennis' | 'medals'>
 >;
 
 export interface ProfileNews {
@@ -80,6 +83,12 @@ function record(from: unknown): CourtRecord {
   const r = (from ?? {}) as Partial<CourtRecord>;
   const won = whole(r.won);
   return { won, lost: whole(r.lost), streak: whole(r.streak), bestStreak: whole(r.bestStreak), friends: whole(r.friends, won) };
+}
+
+function medals(from: unknown): MedalCase {
+  const won = from && typeof from === 'object' ? Object.entries(from) : [];
+  // Also those of courses this version does not know, up to a point
+  return Object.fromEntries(won.filter(([course, medal]) => /^[a-z]+(-[a-z]+)*$/.test(course) && course.length <= 24 && isMedal(medal)).slice(0, 40));
 }
 
 /** Reads a save from any version of the game, or from another device, and repairs what is missing or wrong. */
@@ -125,6 +134,7 @@ export function readProfile(from: unknown): Profile {
     rides: { count: whole(p.rides?.count), earned: whole(p.rides?.earned) },
     hoops: record(p.hoops),
     tennis: record(p.tennis),
+    medals: medals(p.medals),
   };
 }
 
@@ -179,7 +189,7 @@ export class ProfileStore {
     if (what.name !== undefined) next.name = cleanName(what.name);
     if (what.look) next.look = cleanLook(what.look);
     // Only a vehicle of theirs, in the color they paid for
-    if (what.vehicle) next.vehicle = this.owns(what.vehicle.car) ? { ...what.vehicle, paint: this.paintOf(what.vehicle.car) } : this.profile.vehicle;
+    if (what.vehicle) next.vehicle = this.owns(what.vehicle.car) ? { ...what.vehicle, paint: what.vehicle.street ? what.vehicle.paint : this.paintOf(what.vehicle.car) } : this.profile.vehicle;
     // Only a gun of theirs
     if (what.gun !== undefined && !(what.gun && this.has(what.gun))) next.gun = this.profile.gun;
     this.set(next, Object.keys(what) as (keyof Profile)[]);
