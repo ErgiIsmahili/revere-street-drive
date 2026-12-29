@@ -1,5 +1,6 @@
 import '../styles/phone.css';
 import { h, icon } from './dom';
+import { setText } from './frameSavers';
 import { isShortcut, isTyping } from './inputManager';
 
 const CHEVRON = 'M15 5l-7 7 7 7';
@@ -28,6 +29,8 @@ export interface PhoneApp {
   open(): void;
   /** A short mark on its icon, such as "2" or "!". Null takes it off. */
   badge(text: string | null): void;
+  /** A few letters under the drawing on its icon that are no news, such as the temperature. */
+  tag(text: string | null): void;
 }
 
 /**
@@ -87,10 +90,11 @@ export class Phone {
   public add(info: PhoneAppInfo): PhoneApp {
     const page = h('div', { class: 'phone-page hidden', data: { app: info.id } });
     const mark = h('span', { class: 'phone-badge hidden' });
+    const tag = h('span', { class: 'phone-tag hidden' });
     const tile = h(
       'button',
       { class: 'phone-app', data: { app: info.id }, on: { click: () => this.open(info.id) } },
-      h('span', { class: 'phone-icon', style: `background: ${info.color}` }, icon(info.icon, 26), mark),
+      h('span', { class: 'phone-icon', style: `background: ${info.color}` }, icon(info.icon, 26), tag, mark),
       h('span', { class: 'phone-name' }, info.name)
     );
     this.apps.set(info.id, { info, page, tile, mark });
@@ -107,6 +111,10 @@ export class Phone {
         mark.textContent = text ?? '';
         mark.classList.toggle('hidden', !text);
         this.dot.classList.toggle('hidden', ![...this.apps.values()].some((a) => a.mark.textContent));
+      },
+      tag: (text) => {
+        setText(tag, text ?? '');
+        tag.classList.toggle('hidden', !text);
       },
     };
   }

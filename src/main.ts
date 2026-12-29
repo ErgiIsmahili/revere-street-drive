@@ -39,11 +39,12 @@ import { setWear } from './game/wear';
 import { layGroundCover, setSnow } from './game/groundCover';
 import { windForce } from './game/revereTrees';
 import { pickSeason } from './game/season';
-import { mountSeasonChoice, mountWeatherChoice, savedWeather, type WeatherChoice } from './game/skySettings';
+import { OwnSky } from './game/ownSky';
 import { RealWeather, weatherServer } from './game/realWeather';
 import { WeatherSystem } from './game/weather';
+import { mountWeatherApp } from './game/weatherApp';
 import { cloudsIn, fogIn, isGray, snowAir } from './game/weatherLook';
-import { PICKED, WEATHERS, isLater, type WeatherNow } from './net/weather';
+import { PICKED, WEATHERS, type WeatherNow } from './net/weather';
 import { BenchCameraPose, BenchTelemetry } from './game/bench';
 import { CameraMode, CameraRig, CameraTargetOverride, CAMERA_META, CAMERA_ORDER } from './game/cameraRig';
 import { InputManager, isShortcut, isTyping } from './game/inputManager';
@@ -84,8 +85,7 @@ import { Messages } from './game/messages';
 import { mountTutorial } from './game/tutorial';
 import { mountRoom } from './net/room';
 import { roomServer } from './net/server';
-import type { RoomSky } from './net/sky';
-import { ATMOSPHERES, type AtmospherePreset, madeSky, mistSky, mixLooks, rainSky, skyAt } from './game/atmosphere';
+import { ATMOSPHERES, type AtmospherePreset, daylightOf, madeSky, mistSky, rainLightOf, rainSky, skyAt, skyIn } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
 import { mountTimeControl } from './game/timeControl';
 import { icon } from './game/dom';
@@ -228,10 +228,10 @@ async function bootstrap(): Promise<void> {
   let setHour: number | null = null;
   let sky = madeSky(timeOfDay);
   /** 0 from sunset to sunrise, 1 once the sun is well up. */
-  const daylight = () => (sky.time === sky.from && sky.mix === 0 ? Number(sky.time === 'day') : sky.to === 'day' ? sky.mix : 0);
+  const daylight = () => daylightOf(sky);
 
   /** The same under rain clouds, which hide the colors of a sunset but not all of its light. */
-  const rainLight = () => Math.max(daylight(), 0.75 * (1 - sky.look.lamps));
+  const rainLight = () => rainLightOf(sky);
 
   let postEnabled = initPreset.bloom || initPreset.ssao || initPreset.smaa;
   const _sunDirScratch = new THREE.Vector3(0.5, 0.5, 0.3).normalize();
@@ -393,8 +393,6 @@ async function bootstrap(): Promise<void> {
   const cameraRig = new CameraRig(camera, startStop.x, startStop.z, startStop.heading);
   const rush = new Rush(scene, camera, car);
   let currentWeather = PICKED.clear;
-  /** The sky follows the real weather, rather than what somebody picked. */
-  let weatherIsReal = false;
   /** How much snow lies right now, on its way to what the weather says. Starts there. */
   let snowLies: number | null = null;
   let gameMode: GameMode = 'roam';
@@ -524,7 +522,7 @@ async function bootstrap(): Promise<void> {
     const isMist = kind === 'mist';
     const rainAmt = cloudsIn(kind);
 
-    const seen = t === 'night' || !(isRain || isMist) ? p : isRain ? { ...mixLooks(p, ATMOSPHERES.day, rainLight()), ...rainSky(rainLight()) } : { ...p, ...mistSky(p, daylight()) };
+    const seen = skyIn(sky, kind);
     skyDome.uniforms.topColor.value.setHex(seen.skyTop);
     skyDome.uniforms.midColor.value.setHex(seen.skyMid);
     skyDome.uniforms.horizonColor.value.setHex(isRain && t === 'night' ? 0x0a1322 : seen.skyHorizon);
@@ -600,28 +598,22 @@ async function bootstrap(): Promise<void> {
     traffic.setNightOpacity(hlOpacity * 0.85);
   };
 
-  const applyWeather = (now: WeatherNow, real: boolean) => {
+  const applyWeather = (now: WeatherNow) => {
     // Most answers about the real weather only change a number or two
     const looksNew = now.kind !== currentWeather.kind || Math.abs(now.amount - currentWeather.amount) > 0.2;
     currentWeather = now;
-    weatherIsReal = real;
     weather.set(now);
     windForce.value = 0.5 + now.wind * 0.12;
     world.setWeather(now);
     if (looksNew) applyAtmosphere(timeOfDay, setHour);
-    showWeatherChoice();
   };
 
-  const skyNow = (): RoomSky => ({ time: timeOfDay, hour: setHour, weather: currentWeather.kind, real: weatherIsReal ? currentWeather : null });
-  const skyEars: ((sky: RoomSky, how: 'pick' | 'real') => void)[] = [];
-  /** The player chose another time of day or weather, which everyone in the room gets too. */
-  const pickSky = ({ time, hour = null, weather: w }: { time?: TimeOfDay; hour?: number | null; weather?: WeatherChoice }) => {
-    if (time) applyAtmosphere(time, hour);
-    // Until there is an answer, a clear sky with a few clouds
-    if (w) applyWeather(w === 'auto' ? (realWeather.now ?? PICKED.clear) : PICKED[w], w === 'auto');
-    for (const hear of skyEars) hear(skyNow(), 'pick');
-  };
-  const showWeatherChoice = mountWeatherChoice(() => ({ now: currentWeather, real: weatherIsReal, known: realWeather.now !== null }), (w) => pickSky({ weather: w }), showToast, bench.enabled);
+  /** What the player picked, or the real thing. Tests always start with a clear sky by day, and an address with ?time= in it says when. */
+  const ownSky = new OwnSky(timeOfDay, bench.enabled ? 'test' : new URLSearchParams(location.search).has('time') ? 'address' : 'saved');
+  ownSky.on((news, settled) => {
+    if (news === 'time') applyAtmosphere(ownSky.timeOfDay, ownSky.hour, settled);
+    else if (news === 'weather') applyWeather(ownSky.now);
+  });
 
   const bloomToggleEl = document.getElementById('toggle-bloom') as HTMLInputElement;
 
@@ -1054,16 +1046,7 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  const timeControl = mountTimeControl({
-    start: timeOfDay,
-    apply: (time, hour = null, settled = true) => (settled ? pickSky({ time, hour }) : applyAtmosphere(time, hour, false)),
-    showToast,
-    // Tests and pictures always start by day, and an address with ?time= in it says when
-    remembers: !bench.enabled && !new URLSearchParams(location.search).has('time'),
-    closeOthers: () => travelPanel.classList.add('hidden'),
-  });
-
-  mountSeasonChoice(showToast);
+  const timeControl = mountTimeControl(ownSky, { showToast, closeOthers: () => travelPanel.classList.add('hidden') });
 
   document.querySelectorAll('#camera-picker .chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1212,15 +1195,10 @@ async function bootstrap(): Promise<void> {
     ro.observe(document.getElementById('app')!);
   }
 
-  const weatherAtStart = bench.enabled ? 'clear' : savedWeather();
-  applyWeather(weatherAtStart === 'auto' ? (realWeather.now ?? PICKED.clear) : PICKED[weatherAtStart], weatherAtStart === 'auto');
-  realWeather.onAnswer((now) => {
-    // A friend may have heard of a later one already
-    if (!weatherIsReal || !isLater(now, currentWeather)) return;
-    applyWeather(now, true);
-    for (const hear of skyEars) hear(skyNow(), 'real');
-  });
-  applyAtmosphere(timeOfDay, timeControl.hour());
+  if (realWeather.now) ownSky.hear(realWeather.now);
+  realWeather.onAnswer((now) => ownSky.hear(now));
+  applyWeather(ownSky.now);
+  applyAtmosphere(ownSky.timeOfDay, ownSky.hour);
   applyQuality(currentQuality, false);
   void assetManager.preloadCoreModels();
 
@@ -1260,17 +1238,6 @@ async function bootstrap(): Promise<void> {
       get weather() {
         return currentWeather.kind;
       },
-      get real() {
-        return weatherIsReal ? currentWeather : null;
-      },
-      set: ({ time, hour, weather: w, real = null }) => {
-        if (time !== timeOfDay || hour !== setHour) {
-          applyAtmosphere(time, hour);
-          timeControl.follow(time, hour);
-        }
-        if (w !== currentWeather.kind || real || weatherIsReal) applyWeather(real ?? PICKED[w], real !== null);
-      },
-      onPick: (hear) => skyEars.push(hear),
     },
     touch: isTouchDevice,
     bench: bench.enabled,
@@ -1298,6 +1265,7 @@ async function bootstrap(): Promise<void> {
   const tutorial = mountTutorial(ctx, park, messages);
   const crashes = mountCrashes(ctx);
   const features: Feature[] = [ctx.others, crashes, mountCityAround(ctx), mountRiders(ctx), shop, rides, park, tutorial, mountKings(ctx, park, tutorial, messages), messages, mountFriends(ctx)];
+  mountWeatherApp(ctx, ownSky);
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
 
@@ -1446,7 +1414,7 @@ async function bootstrap(): Promise<void> {
     setClock: (hour) => applyAtmosphere(timeOfDay, hour),
     setSeason: (to) => pickSeason(to, false),
     setWeather: (to) => {
-      applyWeather(to === 'snowy' ? { ...PICKED.clear, lying: 1 } : PICKED[WEATHERS.find((w) => w === to) ?? 'clear'], false);
+      applyWeather(to === 'snowy' ? { ...PICKED.clear, lying: 1 } : PICKED[WEATHERS.find((w) => w === to) ?? 'clear']);
       snowLies = null;
     },
     setCameraMode: (c) => {
