@@ -95,6 +95,11 @@
 {"at":[299.7,2402.0],"face":-2.372,"along":0.15,"y":2.62,"w":5.4,"h":0.6,"text":"OLYMPIA MARKET","sub":"AMERICAN & SPANISH FOODS","bg":"#dccbb7","ink":"#a94a42"},
 {"at":[447.7,2170.3],"face":-1.37,"along":0,"y":6.3,"w":4.4,"h":1.5,"text":"BNAI ISRAEL","bg":"#c2b9af","ink":"#7d756d"},
 {"at":[292.2,2409.4],"face":-2.277,"along":0.06,"y":2.56,"w":6.4,"h":0.62,"text":"Adam Halal Market","bg":"#2d3d6b","ink":"#f0f0ee"},
-{"at":[-1782.3,-136.4],"along":0.36,"y":0.98,"w":2.6,"h":0.62,"text":"VINNY'S MARKET","bg":"#b3323f","ink":"#f4f1ea","face":2.72}
+{"at":[-1782.3,-136.4],"along":0.36,"y":0.98,"w":2.6,"h":0.62,"text":"VINNY'S MARKET","bg":"#b3323f","ink":"#f4f1ea","face":2.72},
+{"at":[791.8,2800.4],"along":-0.5,"y":1.95,"w":1.9,"h":0.55,"text":"NORTHRUP PARK AVE INC","bg":"#2b3034","ink":"#c9cfc4","edge":"#e4e4e1"},
+{"at":[297.0,1442.7],"along":0.1,"y":3.6,"w":4.6,"h":0.9,"text":"WICKED EATS","sub":"TRY SOMETHING WICKED","bg":"#e9e7ec","ink":"#b8434b"},
+{"at":[1134.4,-828.1],"along":0,"y":3.75,"w":2.2,"h":0.55,"text":"THE BREAKERS","bg":"#e8e8e4","ink":"#4a4a4c"},
+{"at":[1281.4,-1034.9],"along":0,"y":3.3,"w":5.2,"h":0.5,"text":"SEAVIEW TOWERS","bg":"#b6b3ac","ink":"#2f3033"},
+{"at":[1004.1,-579.8],"along":0,"y":5.2,"w":3.4,"h":1.25,"text":"TAQUERIA","sub":"COLIMA","even":true,"bg":"#e8e4da","ink":"#9c3b34","edge":"#5f7a55"}
 ]
 }
