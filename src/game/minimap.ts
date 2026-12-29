@@ -140,7 +140,7 @@ export class MinimapRenderer {
       ctx.strokeStyle = 'rgba(8, 20, 40, 0.9)';
       ctx.lineWidth = 8;
       ctx.stroke();
-      ctx.strokeStyle = '#2b87ff';
+      ctx.strokeStyle = gps.color ?? '#2b87ff';
       ctx.lineWidth = 5;
       ctx.stroke();
     }

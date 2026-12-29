@@ -1,10 +1,10 @@
 /**
  * Revere Street, Beach Street, Shirley Avenue, Ocean Avenue, Winthrop Avenue, North Shore Road, Squire Road, Bennington
  * Street, American Legion Highway, Revere Beach Parkway, the VFW Parkway, Lee Burbank Highway, Route 1 (the Northeast
- * Expressway and Cutler Highway) and Copeland Circle as measured on the state's 2025 aerial photo (MassGIS, 15 cm, free
- * to use): crosswalks, where along the curb nobody parks, and the wall in the middle of Route 1. How wide each piece of
- * these streets is and what is left for parking on either side, or for a shoulder, are the `w`, `pk` and `sh` of the
- * roads in revere-city.json. No three.js, so that the checks can load it.
+ * Expressway and Cutler Highway), Copeland Circle, Mountain Avenue, Washington Avenue and Malden Street as measured on
+ * the state's 2025 aerial photo (MassGIS, 15 cm, free to use): crosswalks, where along the curb nobody parks, and the
+ * wall in the middle of Route 1. How wide each piece of these streets is and what is left for parking on either side, or
+ * for a shoulder, are the `w`, `pk` and `sh` of the roads in revere-city.json. No three.js, so that the checks can load it.
  */
 import type { Pt } from './measuredLine';
 import measured from './measuredStreets.json';

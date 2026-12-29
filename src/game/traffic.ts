@@ -74,6 +74,11 @@ export class TrafficSystem {
     this.flow.setQuiet(opacity > 0.6 ? 1 : 0);
   }
 
+  /** Keeps a stretch of street free of traffic, until it is called with null. */
+  public close(place: { x: number; z: number; reach: number } | null): void {
+    this.flow.close(place);
+  }
+
   /**
    * Moves everyone. `clock` is in seconds and the same for everybody in the room. `me` is the player's car, `walker`
    * the player when they are out of it, and `others` are cars that other players are driving. Says whether a car ran
