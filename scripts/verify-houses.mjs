@@ -35,6 +35,8 @@ const masonry = (kinds) => (v) => typeof v === 'string' && kinds.test(v);
 const piece = (v) => row(v, 2, across, across) && v[0] < v[1];
 /** A row of windows with their places, like one of `front`. */
 const windows = (v) => typeof v === 'string' && /^([123abdsvroghB]@-?\d*\.?\d+( |$))*$/.test(v) && v.split(' ').every((t) => !t || across(Number(t.slice(2))));
+/** What a porch or a room stands on. */
+const under = (v) => typeof v === 'string' && /^(posts|base|wall|(lattice|brick|block|concrete|stone)( #[0-9a-f]{6})?)$/.test(v);
 const HOMES = {
   clip: (v) => num(v, 0.1, 0.7) || row(v, 2, m(0.1, 0.7), (w) => typeof w === 'string' && w.split(' ').every(of1('roof', 'deck', 'gables', 'dormers', 'fore', 'bay'))),
   overhang: (v) => row(v, 1, m(0.1, 1.5), across, across) && v.length !== 2 && (v.length < 3 || v[1] < v[2]),
@@ -89,6 +91,15 @@ const HOMES = {
   garageArch: of1(true),
   roundAwning: of1(true),
   foreColor: color,
+  foreBase: (v) => under(v) && v !== 'posts' && v !== 'base',
+  chimney: (v) => v === 'none' || HOMES.chimney2(v),
+  chimney2: (v) => row(v, 2, across, m(0, 24), color, m(0.4, 4)),
+  foyerSill: m(0, 2.2),
+  sideRooms: (v) => list(v, 1, 4) && v.every((e) => row(e, 3, of1('left', 'right'), m(0, 40), m(0.7, 44), m(0.95, 6), of1('flat', 'lean', 'gable', 'front'), of1('front', 'side', 'none'), (w) => w === 'glass' || /^[123abdsv]{0,5}(\/[123abdsv]{0,3})?$/.test(w), of1(-1, 0, 1, 2), under) && e[2] - e[1] >= 0.7),
+  roomColor: color,
+  shrubs: (v) => v === 'none' || (list(v, 1, 8) && v.every((e) => row(e, 3, of1('round', 'tall', 'hedge', 'bush'), across, across, m(0.3, 6), m(1, 20), color) && e[1] <= e[2])),
+  porchGables: (v) => HOMES.gables(v) && v.every((e) => typeof e[3] !== 'string' && !e[4]),
+  deckGableColor: color,
 };
 /** A part behind the house or on top of it: from where to where, and how many meters behind the front it begins. */
 const rear = (v, least, most) => v !== null && typeof v === 'object' && row(v.span, 2, m(-1.3, 1.3), m(-1.3, 1.3)) && v.span[0] < v.span[1] && (v.back === undefined || num(v.back, least, most)) && !v.door && !v.decks && !v.garage;
