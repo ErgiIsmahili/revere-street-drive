@@ -172,7 +172,7 @@ function restless(engine) {
 }
 
 /** The ones that are bought for their noise. Everything else is for getting around. */
-const SPORTY = ['supra', 'motorcycle', 'porsche911', 'amggt', 'ferrari458', 'aventador', 'mclarenp1'];
+const SPORTY = ['supra', 'motorcycle', 'porsche911', 'amggt', 'ferrari458', 'aventador', 'mclarenp1', 'shelbygt500', 'jaguarftype'];
 /** Next to the middle, how loud 2 to 3.5, 3.5 to 6 and 6 to 11 kHz may be (dB). */
 const TREBLE = { idle: [-17, -31, -45], pull: [-12.5, -21, -32], boost: [-11.5, -20, -32], coast: [-15, -26, -36] };
 const vehicles = [...new Set([...Object.keys(CAR_BODIES), ...SPORTY])].filter((id) => id !== 'bicycle').map((id) => [id, engineOf(id)]);

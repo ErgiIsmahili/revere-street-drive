@@ -32,11 +32,16 @@ Licenses: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) needs no
 | McLaren P1, and the Ferrari near its redline and off the gas | [McLaren 765LT](https://commons.wikimedia.org/wiki/File:McLaren_765LT_-_engine_and_exhaust_sound_(YouTube_5oSRv66QFW0).opus) | Hungarian Supercar Spotters | CC BY 3.0 |
 | the same | [McLaren 600LT with Fi Exhaust system](https://commons.wikimedia.org/wiki/File:McLaren_600LT_with_Fi_Exhaust_system_-_engine_and_exhaust_sound_(YouTube_RXj9PUkF0gk).opus) | FiExhaust | CC BY 3.0 |
 | the same | [McLaren 720S with Novitec exhaust](https://commons.wikimedia.org/wiki/File:McLaren_720S_with_Novitec_exhaust_-_engine_and_exhaust_sound_(YouTube_XfgP-gX7KNg).opus) | Supercars67 | CC BY 3.0 |
+| Mustang Shelby GT500 | Mustang GT500 [205501](https://freesound.org/s/205501/), [205508](https://freesound.org/s/205508/), [205511](https://freesound.org/s/205511/), a real one from 1,300 to 4,100 rpm. Which year it was is not said. Above that they are moved up | VacekH | CC0 1.0 |
+| the same, at rest | [Ford Mustang Engine (1985)](https://freesound.org/s/119449/) | lmbubec | CC0 1.0 |
+| Jaguar F-Type R | [Jaguar XK](https://freesound.org/s/113204/), revving. Not an F-Type: the V8 of an XK, from 2,000 to 3,700 rpm. Above that it is moved up, and down to 1,500 rpm it is moved down | victormalloy | CC0 1.0 |
+| the same, at rest and up to 1,500 rpm: only the notes below about 700 Hz, what is above them is the Jaguar | Mustang GT500 [205503](https://freesound.org/s/205503/), [205507](https://freesound.org/s/205507/), [205511](https://freesound.org/s/205511/) | VacekH | CC0 1.0 |
 
 The recordings came by way of other open projects, some of which had already cut them:
 [moogames](https://github.com/StrykerGames/moogames), [350Chev](https://github.com/Jxstrr0/350Chev),
 [supercar-engine-sound](https://github.com/justinagaudelli-eng/supercar-engine-sound) (MIT, © 2026 Justin Gaudelli),
 [ViceRush](https://github.com/hemishgogineni/ViceRush), [Nitches](https://github.com/Aleksandr-pro/Nitches),
 [night-pass](https://github.com/rudyrdx/night-pass), [gta-v2](https://github.com/silasedel/gta-v2),
-[drivelikeg](https://github.com/martinekzeo/drivelikeg) and [xotic-site](https://github.com/mehmetxeyd/xotic-site).
+[drivelikeg](https://github.com/martinekzeo/drivelikeg), [xotic-site](https://github.com/mehmetxeyd/xotic-site) and
+[ow-game1](https://github.com/sebastienguillon/ow-game1), which had already cut and filtered the Jaguar.
 The licenses are as those projects list them (December 2026).

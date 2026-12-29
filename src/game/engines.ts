@@ -36,7 +36,7 @@ export interface Engine {
   /** Whine of the gears: how often a turn, and how loud. */
   whine: readonly [teeth: number, loud: number];
   turbo?: { whistle: number; lag: number; blowOff: number; flutter: boolean };
-  /** Cracks and pops after lifting off, 0 to 1. */
+  /** Cracks and pops after lifting off: 0 for none, 1 for a lot, and above that they are louder too. */
   pops: number;
   loud: number;
   /**
@@ -152,6 +152,20 @@ const ENGINES: Record<Exclude<CarModelId, 'bicycle'>, Engine> = {
     header: 0.45, uneven: 0.05, tail: 0.9, muffler: 1700, open: 0.66, cross: 0.08,
     intake: 0.7, airbox: 420, ticks: 0.35, whine: [23, 0.028], turbo: { whistle: 0.75, lag: 0.3, blowOff: 0.8, flutter: false }, pops: 0.6, loud: 0.85,
     tape: { bank: 'mclaren', loud: 1.15, tone: 3400, opens: 0.8 },
+  },
+  // 5.2 liter V8 with a supercharger and the usual crank, and two clutches
+  shelbygt500: {
+    fires: CHEVY, idle: 760, redline: 7500, gears: [50, 78, 108, 142, 178, 212, 250], revs: 0.975, shift: 0.08, glide: 0, blips: true,
+    header: 0.42, uneven: 0.35, tail: 2.6, muffler: 900, open: 0.5, cross: 0.1,
+    intake: 0.8, airbox: 230, ticks: 0.45, whine: [15, 0.006], pops: 0.6, loud: 1,
+    tape: { bank: 'shelby', loud: 1.1, tone: 2900, opens: 0.8 },
+  },
+  // 5 liter V8 with a supercharger, and an automatic
+  jaguarftype: {
+    fires: AMG, idle: 680, redline: 6500, gears: [43, 65, 97, 122, 158, 204, 243, 290], revs: 0.975, shift: 0.14, glide: 0.15, blips: true,
+    header: 0.45, uneven: 0.3, tail: 2.3, muffler: 1100, open: 0.55, cross: 0.08,
+    intake: 0.6, airbox: 240, ticks: 0.35, whine: [13, 0.005], pops: 1.6, loud: 1,
+    tape: { bank: 'jaguar', loud: 1.05, tone: 2900, opens: 0.8 },
   },
 };
 

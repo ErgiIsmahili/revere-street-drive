@@ -13,7 +13,9 @@ export type CarModelId =
   | 'chevyvan'
   | 'bmwx5'
   | 'motorcycle'
-  | 'bicycle';
+  | 'bicycle'
+  | 'shelbygt500'
+  | 'jaguarftype';
 
 export interface BodyDef {
   id: CarModelId;
