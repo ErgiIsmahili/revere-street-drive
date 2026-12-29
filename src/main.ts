@@ -58,6 +58,7 @@ import {
   saveQualityPreference,
 } from './game/quality';
 import { assetManager } from './game/assetManager';
+import { paintName } from './game/npcVehicleFleet';
 import { engineOf } from './game/engines';
 import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
 import { Gearbox } from './game/gearbox';
@@ -872,13 +873,13 @@ async function bootstrap(): Promise<void> {
           }
         }
         if (bestSpot) {
-          car.setCarModel('camry', bestSpot.car.colorHex, bestSpot.car);
+          car.setCarModel('camry', bestSpot.paint, bestSpot.car);
           car.teleport(bestSpot.x, bestSpot.z, bestSpot.heading);
           cameraRig.snapTo(bestSpot.x, bestSpot.z, bestSpot.heading);
           bestSpot.take();
           // Friends see it too
-          profile.change({ vehicle: { car: 'camry', paint: null, street: bestSpot.car.id } });
-          enteredParkedMsg = `You took the ${bestSpot.car.name}!`;
+          profile.change({ vehicle: { car: 'camry', paint: bestSpot.paint, street: bestSpot.car.id } });
+          enteredParkedMsg = `You took the ${paintName(bestSpot.paint)} ${bestSpot.car.name}!`;
         }
       }
       player.enterCar();
@@ -1843,6 +1844,7 @@ async function bootstrap(): Promise<void> {
     focus.heading = focusHeading;
     focus.on = rideState ? 'train' : aboard ? 'passenger' : player.active ? 'foot' : 'car';
     camera.updateMatrixWorld();
+    world.drawParkedCars(camera);
     for (const feature of features) feature.update(dt, elapsed);
     player.placeBall(dt);
 

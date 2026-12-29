@@ -554,8 +554,10 @@ def play_story(page: Page, name: str) -> None:
     win(5, 3)
     after = page.evaluate(me)
     check(after["cash"] == before["cash"] + 2000 and after["kings"] == 2, "beating him pays $2,000", str(after))
+    check("yangwangu9" not in before["owned"] and "yangwangu9" in after["owned"] and "Take my BYD" in card(page), "and he hands over his car", card(page))
     tap(page, "Shake hands")
-    check("Cris: $3,000" in card(page), "and Cris is next", card(page))
+    check("Michael left you something" in card(page) and "BYD Yangwang U9: yours" in card(page) and "Cris: $3,000" in card(page), "and Cris is next", card(page))
+    show(f"{name}-yangwang-won", picture(page, f"{name}-yangwang-won"))
     # He writes while they are on the way to him. What he says is in src/data/kings.ts
     cris = texts_from("central-broadway")
     tap(page, "Cris: $3,000")
@@ -607,6 +609,11 @@ def play_story(page: Page, name: str) -> None:
     page.wait_for_timeout(600)
     check(page.locator("#garage-go").text_content() == "Drive", "the Supra stands in the Garage")
     show(f"{name}-supra", picture(page, f"{name}-supra"))
+    page.locator("#car-picker [data-car=yangwangu9]").click()
+    page.wait_for_function("() => document.querySelector('#car-picker .on')?.dataset.car === 'yangwangu9'")
+    page.wait_for_timeout(2_500)
+    check(page.locator("#garage-go").text_content() == "Drive", "and so does Michael's Yangwang")
+    show(f"{name}-yangwang", picture(page, f"{name}-yangwang"))
     page.evaluate("() => document.querySelector('.garage-round.close').click()")
     to_court("gibson-park")
     page.wait_for_timeout(6_000)
@@ -773,6 +780,8 @@ def play_race(page: Page, name: str) -> None:
     page.wait_for_function("() => document.querySelector('.race-count').textContent === 'Go!'", timeout=60_000)
     frames(page, 2)
     picture(page, f"{name}-race")
+    aim = page.locator(".race-goal").inner_text()
+    check(aim.startswith("Gold until "), "and says until when there is gold", aim)
     # Through the first gate, as its marks say where it is
     page.evaluate("""() => {
       const { car, scene } = __revereBench.game();
@@ -1129,6 +1138,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     frames(page, 2)
     page.evaluate("() => document.getElementById('btn-mode-run').click()")
     frames(page, 2)
+    check(page.locator(".phone-page[data-app=races] .race-medals li").count() >= 9, "with three medals each")
     check(page.locator(".phone-page[data-app=races] .race-course").count() > 3, "Race shows the courses", page.locator(".phone-page[data-app=races] .race-lead").text_content() or "")
     page.evaluate("() => document.querySelector('.race-tour').click()")
     frames(page, 2)

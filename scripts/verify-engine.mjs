@@ -30,7 +30,7 @@ const db = (x) => 20 * Math.log10(x + 1e-9);
 const tapes = readTapes({ BANK_RATE, ENGINE_BANKS });
 /** Without a recording, as it is while that is still on its way: npm run verify:engine -- --synth */
 const synth = process.argv.includes('--synth');
-const heardAs = (engine) => (synth ? { engine } : { engine, tape: tapes[engine.tape.bank] });
+const heardAs = (engine) => (synth || engine.electric ? { engine } : { engine, tape: tapes[engine.tape.bank] });
 
 /** Seconds of each part: it starts and stands, pulls away with the pedal down, boosts, lifts off, brakes, stands, and is switched off. */
 const PARTS = { stand: [0, 3], pull: [3, 7], boost: [7, 9], coast: [9, 11.5], brake: [11.5, 15], rest: [15, 17], off: [17, 19] };
@@ -171,26 +171,29 @@ function restless(engine) {
   return most;
 }
 
+function writeWav(id, left, right) {
+  const body = new Int16Array(left.length * 2);
+  left.forEach((l, i) => body.set([l * 32767, right[i] * 32767], i * 2));
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + body.byteLength, 4); head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22); head.writeUInt32LE(RATE, 24);
+  head.writeUInt32LE(RATE * 4, 28); head.writeUInt16LE(4, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(body.byteLength, 40);
+  writeFileSync(join(wav, `${id.replace(' ', '-')}.wav`), Buffer.concat([head, Buffer.from(body.buffer)]));
+}
+
 /** The ones that are bought for their noise. Everything else is for getting around. */
 const SPORTY = ['supra', 'motorcycle', 'porsche911', 'amggt', 'ferrari458', 'aventador', 'mclarenp1', 'shelbygt500', 'jaguarftype'];
 /** Next to the middle, how loud 2 to 3.5, 3.5 to 6 and 6 to 11 kHz may be (dB). */
 const TREBLE = { idle: [-17, -31, -45], pull: [-12.5, -21, -32], boost: [-11.5, -20, -32], coast: [-15, -26, -36] };
-const vehicles = [...new Set([...Object.keys(CAR_BODIES), ...SPORTY])].filter((id) => id !== 'bicycle').map((id) => [id, engineOf(id)]);
-for (const car of ['sedan_silver', 'hatchback_beige', 'suv_white', 'minivan', 'pickup_blue']) vehicles.push([car.split('_')[0], engineOf('camry', car)]);
+const all = [...new Set([...Object.keys(CAR_BODIES), ...SPORTY])].filter((id) => id !== 'bicycle').map((id) => [id, engineOf(id)]);
+const vehicles = all.filter(([, engine]) => !engine.electric);
+for (const car of ['sedan_corolla', 'hatchback_prius', 'suv_crv', 'minivan_odyssey', 'van_promaster', 'pickup_ranger']) vehicles.push([car.split('_')[0], engineOf('camry', car)]);
 check(engineOf('bicycle') === null, 'a bicycle has no engine');
 const levels = {};
 for (const [id, engine] of vehicles) {
   console.log(`\n${id}: ${engine.fires.length} cylinders, ${engine.gears.length} gears, ${engine.redline} rpm`);
   const { left, right, frames, busy } = drive(engine);
-  if (wav) {
-    const body = new Int16Array(left.length * 2);
-    left.forEach((l, i) => body.set([l * 32767, right[i] * 32767], i * 2));
-    const head = Buffer.alloc(44);
-    head.write('RIFF', 0); head.writeUInt32LE(36 + body.byteLength, 4); head.write('WAVEfmt ', 8);
-    head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22); head.writeUInt32LE(RATE, 24);
-    head.writeUInt32LE(RATE * 4, 28); head.writeUInt16LE(4, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(body.byteLength, 40);
-    writeFileSync(join(wav, `${id.replace(' ', '-')}.wav`), Buffer.concat([head, Buffer.from(body.buffer)]));
-  }
+  if (wav) writeWav(id, left, right);
   const of = (...parts) => frames.filter(({ part }) => parts.includes(part));
   const shifts = (list) => list.flatMap((f, i) => (i > 0 && list[i - 1].gear !== f.gear ? [f.gear - list[i - 1].gear] : []));
 
@@ -232,6 +235,30 @@ for (const [id, engine] of vehicles) {
 console.log('\nTogether');
 const pulls = Object.values(levels).map(({ pull }) => pull);
 check(Math.max(...pulls) - Math.min(...pulls) < 10, 'the quietest can still be heard next to the loudest', `${(Math.max(...pulls) - Math.min(...pulls)).toFixed(1)} dB apart`);
+
+// Electric cars: nothing fires, idles or shifts
+for (const [id, motor] of all.filter(([, engine]) => engine.electric)) {
+  console.log(`\n${id}: electric, ${motor.redline} rpm`);
+  const { left, right, frames, busy } = drive(motor);
+  if (wav) writeWav(id, left, right);
+  const of = (...parts) => frames.filter(({ part }) => parts.includes(part));
+  check(of('pull', 'boost').slice(3).every(({ gear }) => gear === 1) && of('coast', 'brake').every(({ gear }) => gear <= 1), 'one gear is enough');
+  check(of('pull', 'boost').every(({ rpm }, i, list) => i === 0 || rpm >= list[i - 1].rpm - 1), 'it turns with the wheels: faster and faster, without a break', `${Math.max(...frames.map((f) => f.rpm)).toFixed(0)} rpm at most`);
+  let [peak, broken, jump] = [0, false, 0];
+  for (let i = 0; i < left.length; i++) {
+    if (!Number.isFinite(left[i]) || !Number.isFinite(right[i])) broken = true;
+    peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
+    if (i > 0) jump = Math.max(jump, Math.abs(left[i] - left[i - 1]));
+  }
+  check(!broken && peak > 0.1 && peak < 0.98 && jump < 0.4, 'the sound is whole, never overdriven and without a click', `peak ${peak.toFixed(2)}, largest step ${jump.toFixed(2)}`);
+  const [idle, pull, coast, gone] = [[1.8, 2.9], [4, 6.9], [9.6, 11.3], [18, 19]].map((s) => loud(left, s));
+  check(idle < pull - 24 && pull > coast + 2, 'next to nothing at rest, and quieter off the pedal', `${pull.toFixed(0)}, ${coast.toFixed(0)} and ${idle.toFixed(0)} dB`);
+  check(gone < -90, 'silent once it is switched off', `${gone.toFixed(0)} dB`);
+  check(pull > levels.camry.pull - 3 && pull < Math.min(...SPORTY.map((sporty) => levels[sporty].pull)), 'about as loud as a Camry, not as a sports car', `${pull.toFixed(1)} against ${levels.camry.pull.toFixed(1)} dB`);
+  const edges = [[4, 6.9], [7.3, 8.9]].map((s) => shrill(left, s).bands);
+  check(edges.every(([, ...high]) => high.every((v, i) => v < [-12, -20, -30][i])), 'and nothing about it is shrill', `${edges.map((bands) => bands.map((v) => v.toFixed(0)).join(' ')).join(', ')} dB`);
+  check(busy < 0.12, 'easy to work out', `${(busy * 100).toFixed(1)}% of the time it plays`);
+}
 
 // The sound has to fit the car: a Camry is not a sports car
 const everyday = Object.keys(levels).filter((id) => !SPORTY.includes(id));

@@ -35,9 +35,12 @@ const USE = /* glsl */ `
  * save memory. Without it they are black there. Costs no texture, and steps aside where real reflections are on.
  */
 export function mirrorSky(material: THREE.MeshStandardMaterial): void {
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `${SKY}\nvoid main() {`)
-      .replace('#include <lights_fragment_maps>', USE);
-  };
+  material.onBeforeCompile = addMirroredSky;
+}
+
+/** The same for a material whose shader is changed in other ways too. */
+export function addMirroredSky(shader: { fragmentShader: string }): void {
+  shader.fragmentShader = shader.fragmentShader
+    .replace('void main() {', `${SKY}\nvoid main() {`)
+    .replace('#include <lights_fragment_maps>', USE);
 }

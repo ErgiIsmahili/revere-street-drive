@@ -9,7 +9,7 @@ import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { type LoadedGLB, assetManager } from './assetManager';
 import { type Drivetrain, Legs, roadShade, swingStand, turnCranks } from './bicycle';
 import { buildGarageCar, forgetOldGarageCars, garageCarLater, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
-import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
+import { type NpcCarSpec, buildStreetCar, loadStreetCar } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
 import type { Solid } from './crashVoice';
 import { STEERING_WHEEL } from './carInterior';
@@ -231,6 +231,19 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     body: CAR_BODIES.jaguarftype,
     pipeX: 0.55,
   },
+  yangwangu9: {
+    name: 'BYD Yangwang U9',
+    bodyColor: 0x7482b3, // the silvery blue it is mostly seen in
+    underglowColor: 0x818cf8,
+    maxSpeed: 85.8, // 192 mph
+    accel: 36.5, // 0 to 60 in 2.2 seconds: a motor at each wheel, 1,287 hp together
+    grip: 9.7, // and 5,456 pounds to hold on to the road
+    turnRate: 2.44,
+    paintRoughness: 0.13,
+    plate: '8U9 203',
+    body: CAR_BODIES.yangwangu9,
+    pipeX: 0,
+  },
 };
 
 /** Whether the Garage can paint it. Police cars keep their livery, and some bikes' colors are part of their model. */
@@ -348,7 +361,7 @@ export class CarController {
   private pickTicket = 0;
   private modelReadyPromise: Promise<void> = Promise.resolve();
   private paintMat: THREE.MeshPhysicalMaterial | null = null;
-  private frontWheelPivots: THREE.Group[] = [];
+  private frontWheelPivots: THREE.Object3D[] = [];
   private wheelMeshes: THREE.Object3D[] = [];
   private drivetrain: Drivetrain | null = null;
   private readonly legs = new Legs();
@@ -728,15 +741,15 @@ export class CarController {
 
     // Upgrade Ferrari 458 Italia to real Draco-compressed 3D GLB model with clearcoat paint & spinning wheels
     if (streetCar) {
-      this.modelReadyPromise = loadNormalizedCarAsset(streetCar).then((asset) => {
-        if (loadGen !== this.modelLoadGen || !asset) return;
-        const { group } = buildTrafficCarMeshFromAsset(asset, true);
-        group.position.y = 0.16;
-        group.userData.shared = true;
-        replaceStandIn(group);
-        this.damage.fit(group, d, null, []);
-        this.frontWheelPivots = [];
-        this.wheelMeshes = [];
+      this.modelReadyPromise = loadStreetCar(streetCar).then((model) => {
+        if (loadGen !== this.modelLoadGen || !model) return;
+        const { root, wheels, frontPivots } = buildStreetCar(model, customPaintHex ?? streetCar.paints[0]);
+        root.position.y = 0.16;
+        root.userData.shared = true;
+        replaceStandIn(root);
+        this.damage.fit(root, d, null, []);
+        this.frontWheelPivots = frontPivots;
+        this.wheelMeshes = wheels;
       });
     } else if (ready) {
       showGarageCar(ready);
