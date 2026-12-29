@@ -23,17 +23,22 @@ import { ShootingRange } from './shootingRange';
 
 const BEST = 'revere_range_best';
 const DRAW_KEY = 'Digit1';
-/** Past the right shoulder: how far back, how far to the side, how high (m), and how wide the view is. */
-const VIEW = { back: 2.5, aside: 0.52, up: 1.6, fov: 58 };
-const SIGHTS = { back: 1.25, aside: 0.42, up: 1.6, fov: 38 };
-/** On an upright phone there is little room beside the player, so the camera is further back and still off to the side. */
-const UPRIGHT = { back: 1.18, aside: 0.88 };
+/**
+ * How far back the camera is (m), and how wide it sees: on the move, while shooting, and while aiming. It always stays the same way
+ * past the right shoulder, so the crosshair keeps pointing at the same thing when the camera comes closer.
+ */
+const VIEW = { up: 1.7, aside: 0.55, free: { back: 3.3, fov: 58 }, shooting: { back: 2.35, fov: 55 }, aiming: { back: 1.55, fov: 40 } };
+/** An upright phone sees little to the sides. Any closer, and the player would be off the screen. */
+const UPRIGHT: typeof VIEW = { up: 1.7, aside: 0.4, free: { back: 3.7, fov: 58 }, shooting: { back: 2.75, fov: 55 }, aiming: { back: 2.25, fov: 43 } };
 /** The camera stays this far from walls (m). */
 const OFF_WALL = 0.28;
-/** After a shot the gun stays up this long (s), then it is lowered on the way. */
-const STAYS_UP = 1.8;
-/** Walking slower through the sights. */
-const SIGHTS_PACE = 0.55;
+/** After a shot the gun stays up this long (s) on the move, and this much longer while standing. */
+const STAYS_UP = 1.6;
+const STANDING = 3;
+/** Walking while the gun is up, against running freely: slower, and slower still while aiming. */
+const PACE = { shooting: 0.68, aiming: 0.46 };
+/** The body has to face about where the shot goes (radians). */
+const FACING = 0.6;
 /** The range shows how the round goes up to this far from it (m). */
 const NEAR_RANGE = 90;
 const NO_GUNS = { court: 'No guns at the courts.', playground: 'No guns at the playground.', school: 'No guns near a school.' };
@@ -76,16 +81,18 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     .then(() => ctx.scene.add(range.root));
   ctx.scene.add(shots.group);
 
-  const armed: Armed = { heading: 0, pitch: 0, lowered: 1, kick: 0, pace: 1, sprints: true };
+  const armed: Armed = { heading: 0, aims: false, pitch: 0, lowered: 1, kick: 0, loading: null, pace: 1, sprints: true };
   /** Somebody who changes into another person gets the pistol in that hand too. */
   let holder: RiggedHumanActor | null = null;
   let out = false;
   let held = false;
   let zoomed = false;
-  /** 0 past the shoulder, 1 through the sights. */
+  /** 0 past the shoulder, 1 while aiming. */
   let zoom = 0;
+  /** 0 on the move, 1 while the gun is up. */
+  let raise = 0;
   let up = 0;
-  let back = VIEW.back;
+  let back = VIEW.free.back;
   /** What was used last, a thumb or a mouse. That decides how much help there is. */
   let by: 'touch' | 'mouse' = ctx.touch ? 'touch' : 'mouse';
   let lookedAt = 0;
@@ -111,7 +118,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       by = 'touch';
       hold(down);
     },
-    aim: () => (zoomed = !zoomed),
+    aim: () => sights(!zoomed),
     reload: () => reload(),
     away: () => take(false),
   });
@@ -130,9 +137,9 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       const why = whyNot();
       if (why) return ctx.toast(why, 2);
       aim.face(player.heading, -0.03);
-      back = VIEW.back;
-      up = STAYS_UP;
-      [armed.heading, armed.lowered, armed.kick] = [player.heading, 1, 0];
+      back = VIEW.free.back;
+      up = raise = 0;
+      Object.assign(armed, { heading: player.heading, aims: false, lowered: 1, kick: 0, loading: null });
       player.arm(armed);
       audio.playGunClick(true);
     } else {
@@ -140,8 +147,6 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       held = zoomed = false;
       zoom = 0;
       if (document.pointerLockElement === canvas) document.exitPointerLock();
-      // The camera behind the player looks along the body
-      player.heading = aim.yaw;
     }
     out = on;
     pistol.group.visible = on;
@@ -153,6 +158,12 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     if (down && out && !held) trigger.press();
     held = down && out;
     if (down) up = STAYS_UP;
+  }
+
+  function sights(on: boolean): void {
+    if (on === zoomed || (on && !out)) return;
+    zoomed = on;
+    if (on) aim.snap(camera.position, round.standing(), HELP[by]);
   }
 
   function reload(): void {
@@ -194,7 +205,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       if (e.button === 0) return;
     }
     if (e.button === 0) hold(true);
-    if (e.button === 2) zoomed = true;
+    if (e.button === 2) sights(true);
   };
   for (const el of [canvas, hud.look] as HTMLElement[]) {
     el.addEventListener('pointerdown', press);
@@ -248,6 +259,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     _to.set(_from.x + _way.x * far, _from.y + _way.y * far, _from.z + _way.z * far);
     pistol.group.updateWorldMatrix(true, true);
     pistol.muzzle.getWorldPosition(_muzzle);
+    shots.eject(_look.setFromMatrixPosition(pistol.slide.matrixWorld), aim.yaw, player.y);
     // The eye may see past a corner that the gun is behind
     const gap = _muzzle.distanceTo(_to);
     if (gap > 0.5) {
@@ -299,8 +311,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     const perAngle = window.innerHeight / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     hud.show({
       gap: aim.stray * perAngle,
-      crosshair: armed.lowered < 0.5,
-      onTarget: armed.lowered < 0.5 && meets(_from, _way, HELP[by].grow).struck !== null,
+      onTarget: meets(_from, _way, HELP[by].grow).struck !== null,
       zoomed,
       rounds: trigger.rounds,
       loaded: trigger.loading > 0 ? 1 - trigger.loading / PISTOL.reload : null,
@@ -316,7 +327,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     take,
     hold,
     toRange,
-    sights: (on) => (zoomed = on),
+    sights,
     get out() {
       return out;
     },
@@ -340,14 +351,19 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       }
       const { drive } = input;
       const walks = Boolean(input.stick) || drive.forward || drive.backward || drive.left || drive.right;
-      const runs = drive.boost && drive.forward && !held && !zoomed;
-      up = held || zoomed ? STAYS_UP : Math.max(0, up - dt);
-      zoom += ((zoomed ? 1 : 0) - zoom) * (1 - Math.exp(-13 * dt));
-      const lift = trigger.loading > 0 ? 0.75 : up > 0 && !runs ? 0 : 1;
-      armed.lowered += (lift - armed.lowered) * (1 - Math.exp(-(lift < armed.lowered ? 20 : 9) * dt));
-      armed.kick *= Math.exp(-16 * dt);
-      armed.pace = 1 + (SIGHTS_PACE - 1) * zoom;
-      armed.sprints = runs;
+      up = held || zoomed ? STAYS_UP : Math.max(0, up - (walks ? dt : (dt * STAYS_UP) / (STAYS_UP + STANDING)));
+      if (drive.boost && walks && !held && !zoomed) up = 0;
+      armed.aims = up > 0;
+      const toward = (now: number, to: number, rate: number): number => now + (to - now) * (1 - Math.exp(-rate * dt));
+      zoom = toward(zoom, zoomed ? 1 : 0, 14);
+      raise = toward(raise, armed.aims ? 1 : 0, armed.aims ? 14 : 6);
+      armed.lowered = toward(armed.lowered, armed.aims ? 0 : 1, armed.aims ? 24 : 9);
+      armed.kick *= Math.exp(-15 * dt);
+      armed.loading = trigger.loading > 0 ? 1 - trigger.loading / PISTOL.reload : null;
+      armed.pace = armed.aims ? PACE.shooting + (PACE.aiming - PACE.shooting) * zoom : 1;
+      armed.sprints = !armed.aims;
+      // The slide goes back and forth faster than the arms
+      pistol.slide.position.y = -0.042 * Math.min(1, armed.kick * 1.4) * (armed.kick > 0.3 ? 1 : armed.kick / 0.3);
       const eye = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
       aim.update(dt, {
         eye,
@@ -364,25 +380,28 @@ export function mountGunplay(ctx: GameContext): Gunplay {
 
     view() {
       if (!out || !player.active) return null;
-      const mix = (a: number, b: number): number => a + (b - a) * zoom;
-      const upright = camera.aspect < 1;
+      const from = camera.aspect < 1 ? UPRIGHT : VIEW;
+      const mix = (of: 'back' | 'fov'): number => {
+        const past = from.free[of] + (from.shooting[of] - from.free[of]) * raise;
+        return past + (from.aiming[of] - past) * zoom;
+      };
       const tall = player.humanActor.height / 1.8;
       const [yaw, pitch] = [aim.lookYaw, aim.lookPitch];
-      const aside = mix(VIEW.aside, SIGHTS.aside) * (upright ? UPRIGHT.aside : 1);
+      const { aside } = from;
       // Not through a wall right beside the player either
       const { collider } = world;
-      const [headY, sideX, sideZ] = [player.y + player.jump + mix(VIEW.up, SIGHTS.up) * tall, Math.cos(yaw), Math.sin(yaw)];
+      const [headY, sideX, sideZ] = [player.y + player.jump + from.up * tall, Math.cos(yaw), Math.sin(yaw)];
       const beside = Math.max(0, Math.min(aside, collider.reach(player.x, headY, player.z, { x: sideX, y: 0, z: sideZ }, aside + OFF_WALL) - OFF_WALL));
       const [px, pz] = [player.x + sideX * beside, player.z + sideZ * beside];
       wayOf(yaw, pitch, _way);
-      const wanted = mix(VIEW.back, SIGHTS.back) * (upright ? UPRIGHT.back : 1);
+      const wanted = mix('back');
       const free = collider.reach(px, headY, pz, { x: -_way.x, y: -_way.y, z: -_way.z }, wanted + OFF_WALL) - OFF_WALL;
       // At once in front of a wall, and slowly back again
-      back = Math.min(Math.max(0.25, free), back + (wanted - back) * (1 - Math.exp(-9 * step)));
+      back = Math.min(Math.max(0.25, free), back + (wanted - back) * (1 - Math.exp(-16 * step)));
       const camX = px - _way.x * back;
       const camZ = pz - _way.z * back;
       const camY = Math.max(headY - _way.y * back, getTerrainHeight(camX, camZ) + 0.25);
-      return { camX, camY, camZ, lookX: camX + _way.x * 20, lookY: camY + _way.y * 20, lookZ: camZ + _way.z * 20, fov: mix(VIEW.fov, SIGHTS.fov), steady: true };
+      return { camX, camY, camZ, lookX: camX + _way.x * 20, lookY: camY + _way.y * 20, lookZ: camZ + _way.z * 20, fov: mix('fov'), steady: true };
     },
 
     update(dt) {
@@ -403,7 +422,8 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       shots.update(dt);
       if (!out) return;
       const loading = trigger.loading > 0;
-      if (trigger.update(dt, held, armed.lowered < 0.2 && !elsewhere())) shoot();
+      const faces = Math.abs(Math.atan2(Math.sin(player.heading - aim.yaw), Math.cos(player.heading - aim.yaw))) < FACING;
+      if (trigger.update(dt, held, armed.lowered < 0.2 && faces && !elsewhere())) shoot();
       if (!loading && trigger.loading > 0 && clicks.length === 0) clicks = [0.08, 0.72, 1.18];
       if (trigger.loading > 0) {
         while (clicks.length && PISTOL.reload - trigger.loading >= clicks[0]) {
