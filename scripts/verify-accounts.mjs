@@ -411,6 +411,19 @@ check('trying one PIN on many players', async () => {
   same(answered, 60, 'names tried in ten minutes');
   const other = await newcomer('Sea Breeze');
   same((await other.do('make', 'Sea Breeze', '4071')).ok, true, 'others are not in the way');
+  // Per-target throttle caps rapid attempts against one username from one IP even on unknown names
+  const sniper = new Device();
+  sniper.address = '7.7.7.7';
+  await sniper.start();
+  let targetAnswered = 0;
+  for (let i = 0; i < 16; i++) if ((await sniper.do('enter', 'Target Name', '4071')).why !== 'wait') targetAnswered++;
+  same(targetAnswered, 12, 'tries against one target name in ten minutes');
+  // 5,000+ other visitors must not flush an already rate-limited visitor
+  for (let i = 0; i < 5100; i++) {
+    await cloud.fetch('https://rooms.example/player', { origin: GAME, 'CF-Connecting-IP': `10.0.${Math.floor(i / 256)}.${i % 256}` }, JSON.stringify({ do: 'enter', name: 'Nobody', pin: '4071' }));
+  }
+  const afterFlood = await cloud.fetch('https://rooms.example/player', { origin: GAME, 'CF-Connecting-IP': '6.6.6.6' }, JSON.stringify({ do: 'enter', name: 'Player 999', pin: '4071' }));
+  same(afterFlood.status, 429, 'flood of other IPs does not flush rate limit for 6.6.6.6');
 });
 
 check('a new PIN, signing out, and starting over', async () => {
@@ -480,9 +493,18 @@ check('what the server turns away', async () => {
   same(Device.onServer('dee').save, { cash: 1 }, 'the save is still there');
   const kept = JSON.stringify(Device.onServer('dee'));
   ok(!kept.includes('4071') && !kept.includes(token), 'the PIN or the token can be read');
-  // Nobody can put a record of their own in place
+  // Nobody can put a record of their own in place, use an easy PIN directly against the server, or inject prototype keys
   same((await tell({ do: 'make', name: 'Dee 6', salt: 'x', devices: ['x'], pin: 'x' })).why, 'odd', 'made up');
-  same((await ask(JSON.stringify({ do: 'enter', name: 'Dee', pin: '4071' }))).headers.get('Cache-Control'), 'no-store', 'nothing is kept on the way');
+  const tellFresh = async (what) => JSON.parse((await ask(JSON.stringify({ ...good, ...what }), { origin: GAME, 'CF-Connecting-IP': '8.8.8.8' })).body);
+  for (const easy of ['1234', '0000', '2151']) {
+    same((await tellFresh({ do: 'make', name: 'Dee 7', pin: easy })).why, 'odd', `easy PIN on make (${easy})`);
+    same((await tellFresh({ do: 'pin', name: 'Dee', token, pin: easy })).why, 'odd', `easy PIN on pin (${easy})`);
+  }
+  same((await tellFresh({ do: 'make', name: 'Dee 8', save: JSON.parse('{"__proto__":{"admin":true}}') })).why, 'odd', 'prototype key on make');
+  same((await tellFresh({ do: 'save', name: 'Dee', token, save: JSON.parse('{"nested":{"constructor":{}}}') })).why, 'odd', 'prototype key on save');
+  const enterRes = await ask(JSON.stringify({ do: 'enter', name: 'Dee', pin: '4071' }));
+  same(enterRes.headers.get('Cache-Control'), 'no-store', 'nothing is kept on the way');
+  same(enterRes.headers.get('X-Content-Type-Options'), 'nosniff', 'nosniff on /player');
 });
 
 check('what an hour of playing costs', async () => {

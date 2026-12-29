@@ -1,4 +1,5 @@
 import { Letters, type SavedLetters } from './letters';
+import { nameForAll } from './names';
 import { MAX_PLAYERS, PROTOCOL, cleanName, type PartMessage, type PlayerCard, type PlayerId } from './protocol';
 import type { RoomPart, RoomPartMaker, RoomServices } from './referee';
 import { CLOSED, MOST_BYTES, type FromRoom, type PackedPose, type Refusal, type ToRoom } from './wire';
@@ -51,6 +52,16 @@ export interface SavedRoom {
   members: SavedMember[];
   parts: Record<string, unknown>;
   emptyAt: number;
+  /** A room of the open city. */
+  city?: boolean;
+}
+
+/** How full a room of the open city is. */
+export interface Crowd {
+  /** How many are playing there right now. */
+  playing: number;
+  /** Whether one more fits in. */
+  free: boolean;
 }
 
 /** Any game at a court waits this long for somebody who is away or has lost the connection (s). */
@@ -86,6 +97,8 @@ export class Hub {
   /** The room was made, so it can be joined although nobody is in it. */
   private open: boolean;
   private emptyAt = 0;
+  /** A room of the open city: always open, and full of people who do not know each other. */
+  private city: boolean;
   /** When somebody last came who may notice that another has gone silent. */
   private watchedSince: number;
 
@@ -96,6 +109,7 @@ export class Hub {
     saved: SavedRoom | null = null
   ) {
     this.open = saved !== null;
+    this.city = saved?.city === true;
     this.watchedSince = now();
     const services: RoomServices = {
       now,
@@ -122,6 +136,11 @@ export class Hub {
     return this.members.size;
   }
 
+  public get crowd(): Crowd {
+    const all = [...this.members.values()];
+    return { playing: all.filter((m) => m.goneAt === null).length, free: all.length < MAX_PLAYERS || all.some((m) => m.out) };
+  }
+
   /** Nobody has been here for a day, so the room can be forgotten. */
   public get over(): boolean {
     return !this.open || (this.members.size === 0 && this.now() - this.emptyAt >= DAY);
@@ -144,8 +163,9 @@ export class Hub {
     return due === Infinity ? null : due;
   }
 
-  /** A new connection. `whose` is given for one that stayed open while the room was forgotten. Without `mayOpen` it can only join. */
-  public connect(line: HubLine, whose: PlayerId | null = null, mayOpen = true): HubEar {
+  /** A new connection. `whose` is given for one that stayed open while the room was forgotten. Without `mayOpen` it can only join. `city`: this is a room of the open city. */
+  public connect(line: HubLine, whose: PlayerId | null = null, mayOpen = true, city = false): HubEar {
+    this.city ||= city;
     let me = whose;
     let knocks = 0;
     const known = me === null ? undefined : this.members.get(me);
@@ -207,11 +227,12 @@ export class Hub {
       })),
       parts,
       emptyAt: this.emptyAt,
+      ...(this.city && { city: true }),
     };
   }
 
   private enter(line: HubLine, hi: ToRoom & { t: 'hi' }, mayOpen: boolean): PlayerId | null {
-    const card = readCard(hi.card);
+    const card = this.readCard(hi.card);
     const refuse = (why: Refusal) => {
       line.send(JSON.stringify({ t: 'no', why, v: PROTOCOL } satisfies FromRoom));
       line.close(CLOSED.refused, why);
@@ -223,9 +244,9 @@ export class Hub {
     let member = this.members.get(id);
     if (member && member.key !== hi.key) return refuse('taken');
     if (!member) {
-      if (!this.open && !(hi.make && mayOpen)) return refuse('missing');
-      // Two people picked the same code for a new room
-      if (this.open && hi.make) return refuse('taken');
+      if (!this.open && !this.city && !(hi.make && mayOpen)) return refuse('missing');
+      // Two people picked the same code for a new room, or it is one of the open city
+      if ((this.open || this.city) && hi.make) return refuse('taken');
       if (this.members.size >= MAX_PLAYERS && !this.freeSeat()) return refuse('full');
     }
     this.open = true;
@@ -260,6 +281,12 @@ export class Hub {
     return id;
   }
 
+  /** Among friends a name is their own business. In the open city everybody has to read it. */
+  private readCard(from: unknown): PlayerCard | null {
+    const card = readCard(from);
+    return card && this.city ? { ...card, name: nameForAll(card.name) } : card;
+  }
+
   /** Everything about somebody that starts over when the room hears from them again. */
   private attention(): Pick<Member, 'heardAt' | 'allowance' | 'countedAt'> {
     return { heardAt: this.now(), allowance: BURST, countedAt: this.now() };
@@ -292,7 +319,7 @@ export class Hub {
         if (typeof msg.at !== 'number' || typeof msg.x?.part !== 'string') return;
         return this.tellOthers(id, { t: 'x', id, at: msg.at, x: msg.x });
       case 'c': {
-        const card = readCard(msg.card);
+        const card = this.readCard(msg.card);
         if (!card || card.id !== id) return;
         member.card = card;
         this.unsaved = true;
