@@ -4459,7 +4459,7 @@ function buildResidentialYards(
       const c = new THREE.Color(color);
       const by = [c.r / leaf.r, c.g / leaf.g, c.b / leaf.b];
       const k = Math.max(1, ...by) ** 0.75;
-      return c.setRGB(...(by.map((v) => Math.min(1, v / k) * 0.55) as [number, number, number])).getHex();
+      return c.setRGB(...(by.map((v) => Math.min(1, v / k) * 0.4) as [number, number, number])).getHex();
     };
     buildChunkedInstancedMesh(
       bushGeom,
