@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { getHeightNear } from '../data/elevation';
-import type { GpsGuide } from './gpsGuide';
 
 /** Meters between points of the line, how far ahead it shows, and how wide it is. */
 const SPACING = 4;
@@ -13,8 +12,19 @@ const FADE_OUT = 90;
 const LIFT = 0.18;
 const MAX_POINTS = Math.ceil(AHEAD / SPACING) + 6;
 
-/** A soft-edged blue band with arrowheads pointing the way. */
-function paintLine(): THREE.CanvasTexture {
+/** What the line needs to know: the way to somewhere, which GpsGuide has, or a race. */
+export interface WayAhead {
+  /** Null when there is none. */
+  readonly route: { readonly length: number } | null;
+  /** Meters driven along it. */
+  readonly along: number;
+  /** Another number for another way. */
+  readonly version: number;
+  lineAhead(out: { x: Float32Array; z: Float32Array; s: Float32Array }, spacing: number, behind: number, ahead: number): number;
+}
+
+/** A soft-edged band, blue for the GPS, with arrowheads pointing the way. */
+function paintLine(paint: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 64;
   c.height = 128;
@@ -26,9 +36,9 @@ function paintLine(): THREE.CanvasTexture {
   edge.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = edge;
   ctx.fillRect(0, 0, 64, 128);
-  // Blue is kept in the texture, so that the arrowheads can be white
+  // The color is kept in the texture, so that the arrowheads can be white
   ctx.globalCompositeOperation = 'source-atop';
-  ctx.fillStyle = '#2b87ff';
+  ctx.fillStyle = paint;
   ctx.fillRect(0, 0, 64, 128);
   ctx.strokeStyle = 'rgba(255,255,255,0.92)';
   ctx.lineWidth = 7;
@@ -46,7 +56,7 @@ function paintLine(): THREE.CanvasTexture {
   return tex;
 }
 
-/** The blue line on the road, one ribbon that is laid out again every few meters. */
+/** The line on the road, one ribbon that is laid out again every few meters. */
 export class GpsLine {
   private readonly mesh: THREE.Mesh;
   private readonly position: THREE.BufferAttribute;
@@ -56,7 +66,7 @@ export class GpsLine {
   private version = -1;
   private laidAt = -1;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, paint = '#2b87ff') {
     const geometry = new THREE.BufferGeometry();
     const attribute = (size: number) => new THREE.BufferAttribute(new Float32Array(MAX_POINTS * 2 * size), size).setUsage(THREE.DynamicDrawUsage);
     this.position = attribute(3);
@@ -75,7 +85,7 @@ export class GpsLine {
     this.mesh = new THREE.Mesh(
       geometry,
       new THREE.MeshBasicMaterial({
-        map: paintLine(),
+        map: paintLine(paint),
         vertexColors: true,
         transparent: true,
         opacity: 0.86,
@@ -94,7 +104,7 @@ export class GpsLine {
   }
 
   /** `y` is the height the car is at, so that the line stays on its level where streets cross on a bridge. */
-  public update(guide: GpsGuide, y: number): void {
+  public update(guide: WayAhead, y: number): void {
     this.mesh.visible = guide.route !== null;
     if (!guide.route) return;
     const at = Math.floor(guide.along / SPACING);
