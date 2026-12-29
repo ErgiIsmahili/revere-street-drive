@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import math
 import os
 import sys
 from io import BytesIO
@@ -148,12 +149,11 @@ def try_it(browser: Any, base: str, name: str) -> None:
     page.evaluate("() => (__revereBench.game().input.drive.right = false)")
     step(page, 0.4)
     after = page.evaluate("() => { const { player, guns } = __revereBench.game(); return [player.x, player.z, guns.aim.yaw]; }")
-    import math
-
     dx, dz = after[0] - before[0], after[1] - before[1]
     aside = dx * math.cos(before[2]) + dz * math.sin(before[2])
     ahead = dx * math.sin(before[2]) - dz * math.cos(before[2])
-    check(aside > 2.5 and abs(ahead) < 0.8 and abs(after[2] - before[2]) < 0.15, "the legs go sideways while the eyes stay ahead", f"{aside:.1f} m aside, {ahead:.1f} m ahead")
+    # A thumb is helped to stay on what it walks past, a mouse is not
+    check(aside > 2.5 and abs(ahead) < 1.5 and abs(after[2] - before[2]) < (0.6 if name == "phone" else 0.02), "the legs go sideways while the eyes stay ahead", f"{aside:.1f} m aside, {ahead:.1f} m ahead")
 
     # One shot
     page.evaluate(f"() => {GUNS}.toRange()")
@@ -173,6 +173,22 @@ def try_it(browser: Any, base: str, name: str) -> None:
     picture(page, f"{name}-5-sights")
     page.evaluate(f"() => {GUNS}.sights(false)")
     step(page, 0.4)
+
+    # How the hands hold it, from the front and from the side
+    for where, turn, away in (("front", math.pi - 0.5, 1.7), ("side", -math.pi / 2, 1.5)):
+        aim_at(page, 4)
+        page.evaluate(f"() => {GUNS}.hold(true)")
+        step(page, 0.05)
+        page.evaluate(f"() => {GUNS}.hold(false)")
+        step(page, 0.6)
+        page.evaluate("""([turn, away]) => {
+          const { player } = __revereBench.game();
+          const yaw = player.heading + turn;
+          __revereBench.setCameraPose({ x: player.x - Math.sin(yaw) * away, y: 1.5, z: player.z + Math.cos(yaw) * away, yaw, pitch: -0.03, fov: 45, keepCar: true });
+        }""", [turn, away])
+        picture(page, f"{name}-hands-{where}")
+        page.evaluate("() => __revereBench.setCameraPose(null)")
+        step(page, 0.3)
 
     # A whole round
     page.evaluate(f"() => {GUNS}.round.again()")

@@ -250,7 +250,7 @@ body.gun-out .touch-walking .touch-right-col {
   background: var(--accent);
 }
 .touch-btn.gun-aim {
-  right: 98px;
+  right: 93px;
   bottom: 12px;
   width: 60px;
   height: 60px;
@@ -276,7 +276,7 @@ body.gun-out .touch-walking .touch-right-col {
 /* On phones the map is in the corner where the round would be, and thumbs cover the lower half */
 @media (max-width: 860px), (pointer: coarse) {
   .gun-round {
-    top: calc(118px + env(safe-area-inset-top));
+    top: calc(92px + env(safe-area-inset-top));
   }
   .gun-ammo {
     bottom: calc(222px + env(safe-area-inset-bottom));
@@ -303,6 +303,8 @@ body.gun-out .touch-walking .touch-right-col {
 }
 /* What is only for driving and for talking gives way while there is something to aim at */
 body.gun-out .controls-strip,
+body.gun-out .hud-side,
+body.gun-out .story-pill,
 body.gun-out #blueline-hud,
 body.gun-out #btn-autopilot {
   display: none;

@@ -23,9 +23,11 @@ import { ShootingRange } from './shootingRange';
 
 const BEST = 'revere_range_best';
 const DRAW_KEY = 'Digit1';
-/** Past the right shoulder: how far back, how far to the side (less on an upright phone), how high (m), and how wide the view is. */
-const VIEW = { back: 2.5, aside: 0.52, upright: 0.34, up: 1.6, fov: 58 };
-const SIGHTS = { back: 1.25, aside: 0.42, upright: 0.3, up: 1.6, fov: 38 };
+/** Past the right shoulder: how far back, how far to the side, how high (m), and how wide the view is. */
+const VIEW = { back: 2.5, aside: 0.52, up: 1.6, fov: 58 };
+const SIGHTS = { back: 1.25, aside: 0.42, up: 1.6, fov: 38 };
+/** On an upright phone there is little room beside the player, so the camera is further back and still off to the side. */
+const UPRIGHT = { back: 1.18, aside: 0.88 };
 /** The camera stays this far from walls (m). */
 const OFF_WALL = 0.28;
 /** After a shot the gun stays up this long (s), then it is lowered on the way. */
@@ -191,7 +193,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     if (e.button === 0) hold(true);
     if (e.button === 2) zoomed = true;
   };
-  for (const el of [canvas, hud.look]) {
+  for (const el of [canvas, hud.look] as HTMLElement[]) {
     el.addEventListener('pointerdown', press);
     el.addEventListener('contextmenu', (e) => player.active && e.preventDefault());
   }
@@ -281,11 +283,11 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     if (Math.hypot(player.x - RANGE.x, player.z - RANGE.z) > NEAR_RANGE) return null;
     const all = round.targets.length;
     if (round.state === 'over') {
-      const hits = `${Math.round(round.accuracy * 100)}% of your shots hit`;
-      return { big: seconds(round.seconds), small: news ? `Your best so far. ${hits}` : `${hits}. Your best is ${seconds(best)}`, best: news };
+      const hits = `${Math.round(round.accuracy * 100)}% hit`;
+      return { big: seconds(round.seconds), small: news ? `New best, ${hits}` : `${hits}, best ${seconds(best)}`, best: news };
     }
     if (round.state === 'on') return { big: `${all - round.left} of ${all}`, small: seconds(round.seconds), best: false };
-    return { big: `${all} targets`, small: best ? `Best ${seconds(best)}` : 'The first shot starts the clock', best: false };
+    return { big: `${all} targets`, small: best ? `Best ${seconds(best)}` : 'Your first shot starts the clock', best: false };
   }
 
   function show(): void {
@@ -360,14 +362,14 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       const upright = camera.aspect < 1;
       const tall = player.humanActor.height / 1.8;
       const [yaw, pitch] = [aim.lookYaw, aim.lookPitch];
-      const aside = upright ? mix(VIEW.upright, SIGHTS.upright) : mix(VIEW.aside, SIGHTS.aside);
+      const aside = mix(VIEW.aside, SIGHTS.aside) * (upright ? UPRIGHT.aside : 1);
       // Not through a wall right beside the player either
       const { collider } = world;
       const [headY, sideX, sideZ] = [player.y + player.jump + mix(VIEW.up, SIGHTS.up) * tall, Math.cos(yaw), Math.sin(yaw)];
       const beside = Math.max(0, Math.min(aside, collider.reach(player.x, headY, player.z, { x: sideX, y: 0, z: sideZ }, aside + OFF_WALL) - OFF_WALL));
       const [px, pz] = [player.x + sideX * beside, player.z + sideZ * beside];
       wayOf(yaw, pitch, _way);
-      const wanted = mix(VIEW.back, SIGHTS.back);
+      const wanted = mix(VIEW.back, SIGHTS.back) * (upright ? UPRIGHT.back : 1);
       const free = collider.reach(px, headY, pz, { x: -_way.x, y: -_way.y, z: -_way.z }, wanted + OFF_WALL) - OFF_WALL;
       // At once in front of a wall, and slowly back again
       back = Math.min(Math.max(0.25, free), back + (wanted - back) * (1 - Math.exp(-9 * step)));
