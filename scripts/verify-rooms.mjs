@@ -138,6 +138,8 @@ check('the address in a browser', async () => {
   const w = world();
   const { status, headers, body } = await w.cloud.fetch('https://revere-rooms.somebody.workers.dev/server', {});
   same([status, headers.get('Content-Type')], [200, 'text/html; charset=utf-8'], 'the page');
+  same([headers.get('X-Content-Type-Options'), headers.get('X-Frame-Options')], ['nosniff', 'DENY'], 'security headers');
+  ok(Boolean(headers.get('Content-Security-Policy')), 'CSP header on /server');
   ok(body.includes('>https://revere-rooms.somebody.workers.dev</code>'), 'it does not show its address');
   ok(body.includes(`Version ${worker.slice(15, 27)}<`), 'it does not show its version');
   same((await w.cloud.fetch('http://"><script>x</script>/server', {}).catch(() => ({ body: '' }))).body.includes('<script>x'), false, 'an address with something in it');

@@ -28,10 +28,13 @@ interface Env extends Players {
 
 /**
  * Only the game's own page may use this server, which has the same address. So may the page at GitHub, where the game was
- * before, and those of somebody working on it.
+ * before, and local dev/CI servers (localhost / 127.0.0.1, used by npm run dev and scripts/try-server.py).
  */
 const PAGES = [/^https:\/\/ergiismahili\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 const ROOM = new RegExp(`^/room/([${CODE_LETTERS}]{${CODE_LENGTH}})$`);
+const SAFE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' } as const;
+
+const allowedPage = (page: string, origin: string): boolean => page === origin || PAGES.some((known) => known.test(page));
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -40,13 +43,13 @@ export default {
     if (pathname === '/weather') return tellWeather(request, origin);
     if (pathname === '/city') return tellCity(request, origin, env);
     const code = ROOM.exec(pathname)?.[1];
-    if (!code && pathname !== '/player') return new Response('There is nothing here.', { status: 404 });
-    if (code && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Only for the game.', { status: 426 });
+    if (!code && pathname !== '/player') return new Response('There is nothing here.', { status: 404, headers: SAFE_HEADERS });
+    if (code && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Only for the game.', { status: 426, headers: SAFE_HEADERS });
     const page = request.headers.get('Origin') ?? '';
-    if (page !== origin && !PAGES.some((known) => known.test(page))) return new Response('Only for the game.', { status: 403 });
+    if (!allowedPage(page, origin)) return new Response('Only for the game.', { status: 403, headers: SAFE_HEADERS });
     const address = request.headers.get('CF-Connecting-IP') ?? '';
     if (!code) return answerGame(request, page, address, env);
-    if (!welcome(address, makes(request) ? 'newRoom' : 'room', now())) return new Response('Too often. Wait a few minutes.', { status: 429 });
+    if (!welcome(address, makes(request) ? 'newRoom' : 'room', now())) return new Response('Too often. Wait a few minutes.', { status: 429, headers: SAFE_HEADERS });
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
   },
 };
@@ -54,11 +57,17 @@ export default {
 /** The real weather. The page itself asks without saying where from, and may keep the answer until the next one is due. */
 async function tellWeather(request: Request, origin: string): Promise<Response> {
   const page = request.headers.get('Origin') ?? origin;
-  if (page !== origin && !PAGES.some((known) => known.test(page))) return new Response('Only for the game.', { status: 403 });
-  if (!welcome(request.headers.get('CF-Connecting-IP') ?? '', 'ask', now())) return new Response('Too often. Wait a few minutes.', { status: 429 });
+  if (!allowedPage(page, origin)) return new Response('Only for the game.', { status: 403, headers: SAFE_HEADERS });
+  if (!welcome(request.headers.get('CF-Connecting-IP') ?? '', 'ask', now())) return new Response('Too often. Wait a few minutes.', { status: 429, headers: SAFE_HEADERS });
   const { weather, left } = await weatherNow(now());
   return new Response(JSON.stringify(weather), {
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${Math.round(left)}`, 'Access-Control-Allow-Origin': page, Vary: 'Origin' },
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': `public, max-age=${Math.round(left)}`,
+      'Access-Control-Allow-Origin': page,
+      Vary: 'Origin',
+      ...SAFE_HEADERS,
+    },
   });
 }
 
@@ -72,12 +81,18 @@ const full = new Map<number, number>();
 /** Where to go in the open city: where somebody is playing already, or else the first room that is empty. */
 async function tellCity(request: Request, origin: string, env: Env): Promise<Response> {
   const page = request.headers.get('Origin') ?? origin;
-  if (page !== origin && !PAGES.some((known) => known.test(page))) return new Response('Only for the game.', { status: 403 });
-  if (!welcome(request.headers.get('CF-Connecting-IP') ?? '', 'room', now())) return new Response('Too often. Wait a few minutes.', { status: 429 });
+  if (!allowedPage(page, origin)) return new Response('Only for the game.', { status: 403, headers: SAFE_HEADERS });
+  if (!welcome(request.headers.get('CF-Connecting-IP') ?? '', 'room', now())) return new Response('Too often. Wait a few minutes.', { status: 429, headers: SAFE_HEADERS });
   const say = (code: string | null, status: number): Response =>
     new Response(JSON.stringify({ code }), {
       status,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': page, Vary: 'Origin' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': page,
+        Vary: 'Origin',
+        ...SAFE_HEADERS,
+      },
     });
   try {
     const code = await findCity(env);
