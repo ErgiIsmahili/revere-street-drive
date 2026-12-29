@@ -85,6 +85,9 @@
 {"at":[623.6,-477.8],"along":-0.25,"y":4.75,"w":1.7,"h":2.9,"text":"PENNZOIL","sub":"SERVICE","bg":"#d9a91e","ink":"#2a2420","edge":"#1d1d1f","even":true},
 {"at":[90.3,1425.3],"along":0.72,"y":3.2,"w":4.2,"h":1.15,"text":"CAPRI","sub":"BISTRO & LOUNGE","bg":"#17181a","ink":"#f0efe9"},
 {"at":[74.7,1485.1],"along":0.72,"y":6.1,"w":3.4,"h":2.2,"text":"ATLAS","sub":"AUTOBODY","even":true,"bg":"#2f6a9f","ink":"#efd63c","edge":"#e9ecee"},
-{"at":[61.2,1563.5],"along":-0.35,"y":4.1,"w":5.5,"h":1.1,"text":"SERVICE GROUP","sub":"COLLISION","even":true,"bg":"#dcd5d0","ink":"#8f2320"}
+{"at":[61.2,1563.5],"along":-0.35,"y":4.1,"w":5.5,"h":1.1,"text":"SERVICE GROUP","sub":"COLLISION","even":true,"bg":"#dcd5d0","ink":"#8f2320"},
+{"at":[-2334.8,-1252.1],"along":-0.8,"y":4.0,"w":3.2,"h":0.85,"text":"BRIDGE","bg":"#d3cfca","ink":"#a8606f","face":1.99},
+{"at":[-2334.8,-1252.1],"along":-0.8,"y":3.2,"w":3.2,"h":0.6,"text":"PIZZERIA","bg":"#d3cfca","ink":"#a8606f","face":1.99},
+{"at":[-2334.8,-1252.1],"along":0.9,"y":3.2,"w":9.6,"h":0.55,"text":"ROAST BEEF  KABOB  SALAD  SEAFOOD  ICE CREAM","bg":"#3f5a80","ink":"#ecc9d2","face":1.99}
 ]
 }
