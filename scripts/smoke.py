@@ -1089,10 +1089,11 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     b = position(page)
     moved = ((a["x"] - b["x"]) ** 2 + (a["z"] - b["z"]) ** 2) ** 0.5
     check(moved > 5, "the car drives", f"{moved:.0f} m")
+    check("Manual" in (page.locator("#handling-picker .active").text_content() or ""), "the steering is the player's own")
+    # The rest of the way with Easy Cruise, which keeps to the street without anybody steering
     page.keyboard.press("g")
     frames(page, 2)
-    check("Original" in (page.locator("#handling-picker .active").text_content() or ""), "G switches driving feel")
-    page.keyboard.press("g")
+    check("Easy Cruise" in (page.locator("#handling-picker .active").text_content() or ""), "G switches driving feel")
 
     rev_it(page, name)
     run_into_it(page, name)

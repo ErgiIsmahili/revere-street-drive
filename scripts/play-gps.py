@@ -261,6 +261,8 @@ def play(browser: Any, base: str, name: str) -> None:
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
     still_weather(ctx)
+    # The hands-off parts need a car that keeps to the street by itself
+    ctx.add_init_script("try { localStorage.setItem('revere_handling', 'easy') } catch {}")
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     errors = watch_errors(page)
