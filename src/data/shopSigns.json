@@ -130,6 +130,18 @@
 {"at":[-973.9,-363.0],"face":1.01,"along":-0.88,"y":4.35,"w":4.2,"h":1.1,"text":"enterprise","bg":"#2d3032","ink":"#f0f0ee","edge":"#3f8a63"},
 {"at":[-1173.7,-499.7],"face":-0.79,"along":-0.8,"y":4.1,"w":5.0,"h":1.5,"text":"SMOKESHOP","sub":"REVERE","bg":"#e4e6e7","ink":"#8f4450","edge":"#3a3b3e"},
 {"at":[-1173.7,-499.7],"face":-0.79,"along":0.7,"y":4.0,"w":2.6,"h":0.95,"text":"Rice Passions","bg":"#bf6f57","ink":"#f0ece6","script":true},
-{"at":[-1013.8,-386.6],"along":0.86,"y":4.35,"w":3.8,"h":0.7,"text":"BARN CAR WASH","bg":"#d9d9d5","ink":"#a1484a"}
+{"at":[-1013.8,-386.6],"along":0.86,"y":4.35,"w":3.8,"h":0.7,"text":"BARN CAR WASH","bg":"#d9d9d5","ink":"#a1484a"},
+{"at":[-789.8,1911.6],"face":0.77,"along":-0.92,"y":3.75,"w":3.9,"h":1.1,"text":"ALIGNMENT · OIL CHANGE","sub":"COMPUTER CHECK","even":true,"bg":"#2b2c2f","ink":"#e6e8ea"},
+{"at":[-789.8,1911.6],"face":0.77,"along":0.05,"y":3.95,"w":2.6,"h":0.7,"text":"CERTIFIED","sub":"TECHNICIANS","even":true,"bg":"#26272a","ink":"#c9504a","edge":"#8a7a4a"},
+{"at":[-589.4,1193.2],"along":0,"y":3.75,"w":6.6,"h":0.85,"text":"CHECKS CASHED","bg":"#d2d1ca","ink":"#a5333d"},
+{"at":[-692.3,1888.1],"face":-2.25,"along":-0.55,"y":2.62,"w":5.2,"h":0.42,"text":"THE FULL RACK SMOKEHOUSE","bg":"#e2dcd2","ink":"#a04a48"},
+{"at":[-644.5,1812.6],"face":-0.67,"along":-0.85,"y":3.8,"w":5.6,"h":1.2,"text":"COMMONWEALTH","sub":"AUTO BODY","even":true,"bg":"#978778","ink":"#4f4842"},
+{"at":[-620.4,894.4],"face":1.5,"along":-0.86,"y":3.05,"w":1.9,"h":0.6,"text":"OCCENA LAW","bg":"#2c2b2a","ink":"#d8c795"},
+{"at":[-749.1,-134.4],"face":2.76,"along":-0.85,"y":4.0,"w":3.2,"h":0.75,"text":"TACKLE","bg":"#9ea3a8","ink":"#d0c0a4"},
+{"at":[-749.1,-134.4],"face":2.76,"along":0.72,"y":4.0,"w":1.7,"h":0.75,"text":"BAIT","bg":"#9ea3a8","ink":"#b07a72"},
+{"at":[-535.2,8.1],"along":0.45,"y":3.75,"w":4.6,"h":0.85,"text":"CATALDO","sub":"AMBULANCE SERVICE","even":true,"bg":"#c5c6c7","ink":"#35373b"},
+{"at":[-601.6,-134.0],"face":-0.37,"along":0.1,"y":4.5,"w":3.6,"h":1.1,"text":"Revere","bg":"#cfd0ce","ink":"#4b4d4e","script":true},
+{"at":[-601.6,-134.0],"face":-0.37,"along":0.0,"y":2.98,"w":6.2,"h":0.85,"text":"UPHOLSTERY & ACCESSORIES","sub":"CUSTOM FABRICATION · AUDIO · SECURITY","bg":"#e6e6e3","ink":"#33353a"},
+{"at":[-512.0,1000.6],"face":-0.25,"along":-0.96,"y":4.1,"w":6.4,"h":1.05,"text":"enterprise","sub":"rent-a-car","bg":"#2d3032","ink":"#f0f0ee","edge":"#3f8a63"}
 ]
 }
