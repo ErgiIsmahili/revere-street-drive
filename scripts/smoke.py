@@ -876,9 +876,11 @@ def play_stick(page: Page, name: str) -> None:
     check(page.locator("#touch-gas").is_visible() and page.locator("#touch-left").is_visible() and not page.locator("#stick").is_visible(), "a car has its pedals and arrows, and no joystick")
     a = go(0.1)
     press("#touch-gas")
-    b = go(1.5)
+    # Somebody may be waiting at a light ahead, and stops the car again
+    on_the_way = [go(0.3) for _ in range(5)]
+    b, fastest = on_the_way[-1], max(p["speed"] for p in on_the_way)
     page.mouse.up()
-    check(b["speed"] > 5 and math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > 4 and not held(), "GAS drives", f"{b['speed']:.0f} m/s")
+    check(fastest > 5 and math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > 4 and not held(), "GAS drives", f"{fastest:.0f} m/s")
 
     page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); __revereBench.step(0.3); }")
     check(page.locator("#stick").is_visible() and not page.locator("#touch-gas").is_visible() and not page.locator("#touch-left").is_visible(), "on foot there is a joystick instead")
