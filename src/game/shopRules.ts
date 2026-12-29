@@ -141,6 +141,7 @@ const FOR: Record<MoneyReason, string> = {
   tip: 'tip',
   bot: 'win',
   bet: 'bet',
+  race: 'race',
   car: '',
   paint: 'paint',
   refund: 'back',
