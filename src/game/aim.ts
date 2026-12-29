@@ -1,3 +1,4 @@
+import { GUNS, type GunInfo } from '../data/guns';
 import { angleTo, ramp } from './smooth';
 
 /**
@@ -53,11 +54,8 @@ const LOWEST = -1.0;
 /** Targets further away than this get no help (m). */
 const HELPS_TO = 70;
 
-/** Each shot lifts the view by this much. Most of it comes back down by itself. */
-const KICK = { up: 0.019, aside: 0.006, stays: 0.0025, settles: 9 };
-
-/** How far shots stray, as the angle off the middle of the crosshair. */
-const STRAY = { still: 0.0035, running: 0.021, each: 0.0065, most: 0.03, settles: 5.5, zoomed: 0.35 };
+/** How quickly the kick of a shot comes back down, and the crosshair closes again (1/s). How much there is of both depends on the gun. */
+const SETTLES = { kick: 9, stray: 5.5 };
 
 export interface AimNow {
   /** Where the eye is. */
@@ -75,6 +73,8 @@ export interface AimNow {
 export class Aim {
   public yaw = 0;
   public pitch = 0;
+  /** What is in hand. */
+  public gun: GunInfo = GUNS[0];
   /** What the gun does to the view right now. */
   private climb = 0;
   private sway = 0;
@@ -127,15 +127,16 @@ export class Aim {
 
   /** How far off the middle a shot may go right now. The crosshair opens by as much. */
   public get stray(): number {
-    return (STRAY.still + (STRAY.running - STRAY.still) * this.moving + this.bloom) * (this.zoomed ? STRAY.zoomed : 1);
+    const { still, running, aiming } = this.gun.stray;
+    return (still + (running - still) * this.moving + this.bloom) * (this.zoomed ? aiming : 1);
   }
 
   public update(dt: number, { eye, marks, help, zoomed, moving, busy, shooting }: AimNow): void {
     this.zoomed = zoomed;
     this.moving += (moving - this.moving) * (1 - Math.exp(-9 * dt));
-    this.climb *= Math.exp(-KICK.settles * dt);
-    this.sway *= Math.exp(-KICK.settles * dt);
-    this.bloom *= Math.exp(-STRAY.settles * dt);
+    this.climb *= Math.exp(-SETTLES.kick * dt);
+    this.sway *= Math.exp(-SETTLES.kick * dt);
+    this.bloom *= Math.exp(-SETTLES.stray * dt);
 
     if (this.swingTo) {
       const { yaw, pitch } = wayTo(eye, this.swingTo);
@@ -178,11 +179,12 @@ export class Aim {
 
   /** A shot has gone off. */
   public kick(): void {
+    const { kick, stray } = this.gun;
     const less = this.zoomed ? 0.7 : 1;
-    this.climb += KICK.up * less;
-    this.sway += (this.dice() * 2 - 1) * KICK.aside * less;
-    this.pitch += KICK.stays * less;
-    this.bloom = Math.min(STRAY.most, this.bloom + STRAY.each);
+    this.climb += kick.up * less;
+    this.sway += (this.dice() * 2 - 1) * kick.aside * less;
+    this.pitch += kick.stays * less;
+    this.bloom = Math.min(stray.most - stray.still, this.bloom + stray.each);
   }
 
   /** Which way the next shot goes, as a way of length 1: somewhere inside the crosshair, whose middle points this way. */
@@ -221,26 +223,31 @@ export function wayOf(yaw: number, pitch: number, out: Point): Point {
   return out;
 }
 
-/** What the pistol does: how quickly it shoots, and when it is empty. */
-export const PISTOL = {
-  rounds: 12,
-  /** Seconds between two shots: with a tap for each, and while the trigger is held. */
-  tapped: 0.15,
-  held: 0.24,
-  reload: 1.35,
-  /** Meters. */
-  reach: 140,
-} as const;
 /** A tap this long before the gun is ready again still counts (s). */
 const EARLY = 0.2;
 
-/** The trigger and what is left to shoot. */
+/** The trigger of one gun and what is left in it. */
 export class Trigger {
-  public rounds: number = PISTOL.rounds;
+  public rounds: number;
   /** Seconds until it is loaded again, 0 when it is. */
   public loading = 0;
   private since = Infinity;
   private asked = Infinity;
+
+  constructor(public readonly gun: GunInfo) {
+    this.rounds = gun.rounds;
+  }
+
+  /** How far loading has come, from 0 to 1, or null when it is loaded. */
+  public get loaded(): number | null {
+    return this.loading > 0 ? 1 - this.loading / this.gun.reload : null;
+  }
+
+  /** It is put away: nothing that was asked of it still happens, and loading starts over the next time. */
+  public rest(): void {
+    this.loading = 0;
+    this.asked = Infinity;
+  }
 
   /** The trigger goes down. */
   public press(): void {
@@ -248,8 +255,8 @@ export class Trigger {
   }
 
   public reload(): boolean {
-    if (this.loading > 0 || this.rounds === PISTOL.rounds) return false;
-    this.loading = PISTOL.reload;
+    if (this.loading > 0 || this.rounds === this.gun.rounds) return false;
+    this.loading = this.gun.reload;
     return true;
   }
 
@@ -262,15 +269,16 @@ export class Trigger {
     if (this.loading > 0) {
       this.loading = Math.max(0, this.loading - dt);
       if (this.loading > 0) return false;
-      this.rounds = PISTOL.rounds;
+      this.rounds = this.gun.rounds;
     }
     if (this.rounds === 0) {
       this.reload();
       return false;
     }
-    if (!wants || !ready || this.since < (tapped ? PISTOL.tapped : PISTOL.held) - 1e-6) return false;
+    const { held: every, tapped: soonest } = this.gun;
+    if (!wants || !ready || this.since < (tapped ? soonest : every) - 1e-6) return false;
     // Also at few frames a second as many shots a minute
-    this.since = held && !tapped && this.since < PISTOL.held + dt ? this.since - PISTOL.held : 0;
+    this.since = held && !tapped && this.since < every + dt ? this.since - every : 0;
     this.asked = Infinity;
     this.rounds--;
     return true;

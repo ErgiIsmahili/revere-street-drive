@@ -1,4 +1,5 @@
 import { RANGE, TARGETS, onRange, type TargetSpot } from '../data/range';
+import { damageAt, type GunInfo } from '../data/guns';
 import type { Mark, Point } from './aim';
 
 /** The targets of the range and how a round goes, without drawing any of it (shootingRange.ts does). No three.js here. */
@@ -6,8 +7,10 @@ import type { Mark, Point } from './aim';
 /** A board, from the ground up: where the chest and the head are, and how large (m). */
 export const BOARD = { chest: 1.18, half: { across: 0.25, up: 0.4 }, head: 1.72, headRadius: 0.13 };
 export const PLATE = { middle: 1.35, radius: 0.19 };
-/** A board takes two shots to the chest or one to the head. A plate takes one. */
-const CHEST_HITS = 2;
+/** A board falls after this much (of the 100 a player will have): two shots of the pistol to the chest, or one to the head. A plate falls at a touch. */
+export const TAKES = 60;
+/** To the head a shot counts as so many. */
+const HEAD = 3;
 /** How long a target takes to fall and to get up again (s), and how long they lie there after a round. */
 const FALLS_S = 0.32;
 const RISES_S = 0.5;
@@ -25,7 +28,8 @@ export class Target {
   public down = 0;
   /** Since it was hit last (s), for the shake that gives. */
   public shaken = Infinity;
-  public hits = 0;
+  /** What it has taken so far. */
+  public hurt = 0;
   /** What the help for thumbs goes by. */
   public readonly mark: Mark;
 
@@ -93,7 +97,7 @@ export class RangeRound {
   public again(): void {
     this.state = 'ready';
     this.seconds = this.shots = this.hits = 0;
-    for (const t of this.targets) [t.up, t.hits] = [true, 0];
+    for (const t of this.targets) [t.up, t.hurt] = [true, 0];
   }
 
   public shot(): void {
@@ -120,19 +124,23 @@ export class RangeRound {
     return best;
   }
 
-  /** Counts a hit, and says whether that one goes down. */
-  public hit({ target, part }: Struck): boolean {
-    if (this.state !== 'on') return false;
+  /** Counts what one shot has hit, which may be several with a shotgun, and says how many go down. */
+  public hit(struck: readonly Struck[], gun: GunInfo): number {
+    if (this.state !== 'on' || struck.length === 0) return 0;
     this.hits++;
-    target.shaken = 0;
-    target.hits++;
-    if (part === 'chest' && target.hits < CHEST_HITS) return false;
-    target.up = false;
+    let down = 0;
+    for (const { target, part, far } of struck) {
+      target.shaken = 0;
+      target.hurt += part === 'plate' ? TAKES : damageAt(gun, far) * (part === 'head' ? HEAD : 1);
+      if (!target.up || target.hurt < TAKES) continue;
+      target.up = false;
+      down++;
+    }
     if (this.left === 0) {
       this.state = 'over';
       this.rest = REST_S;
     }
-    return true;
+    return down;
   }
 }
 
