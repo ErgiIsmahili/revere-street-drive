@@ -1,7 +1,7 @@
 import { CitySound } from './citySound';
 import type { CityWord } from './cityVoice';
 import { EngineSound } from './engineSound';
-import type { Engine } from './engines';
+import type { Engine, Motor } from './engines';
 import type { Revs } from './gearbox';
 import { isPhoneMode } from './phoneMode';
 
@@ -399,7 +399,7 @@ export class DrivingAudio {
   }
 
   /** Call each frame while somebody drives. A bicycle has no `engine`. */
-  public drive(engine: Engine | null, revs: Revs, { mph, drifting, nitro }: { mph: number; drifting: boolean; nitro: boolean }): void {
+  public drive(engine: Engine | Motor | null, revs: Revs, { mph, drifting, nitro }: { mph: number; drifting: boolean; nitro: boolean }): void {
     this.driven = true;
     if (!this.enabled || !this.ctx || !this.engineGain || !this.driftGain) return;
     const now = this.ctx.currentTime;
