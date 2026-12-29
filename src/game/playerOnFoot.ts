@@ -19,7 +19,7 @@ import { characterOf, makeActor } from './looks';
 import { holdInside } from './mapEnd';
 import { BuiltBasketballCourt, BasketballHoop } from './parksAndCourts';
 import { BOARD_JUMP, SEALED, SEAL_PUSH, canTake, edgeOf, glideTo, readRebound, seals, takeOffAt, timingOfJump, type BoardTiming, type Rebound } from './rebound';
-import { Following, Turning, footing, paceTo, ramp } from './smooth';
+import { Following, Turning, angleTo, footing, paceTo, ramp } from './smooth';
 import { inWords, theirsOf, type MadeUp, type MatchCallbacks, type MatchEvent, type MatchLink, type MatchSetup, type SportEngine } from './sportMatch';
 import { buildStandIn, type CharacterRig } from './standInBody';
 import { StrokeName, V3 as TennisPoint } from './tennisStrokes';
@@ -90,6 +90,21 @@ export interface HoopsHudState {
   meterDisplayGreenMin: number;
   meterDisplayGreenMax: number;
   meterDisplayLabel: string;
+}
+
+/** With a gun in hand: the body faces where the eyes look, and the legs go any way. */
+export interface Armed {
+  heading: number;
+  /** How far up the eyes look, in radians. */
+  pitch: number;
+  /** 0 held up to shoot, 1 lowered. */
+  lowered: number;
+  /** 0 to 1, right after a shot. */
+  kick: number;
+  /** How fast the legs go, against the usual. */
+  pace: number;
+  /** Whether running faster is possible now. */
+  sprints: boolean;
 }
 
 /** The other player in a match, as they are seen here: the bot, or a friend a moment behind where they are. */
@@ -405,6 +420,8 @@ export class PlayerOnFoot implements SportEngine {
   private suppressBasketball = false;
   /** They have just played tennis, and are still on the court. */
   public keepsKit = false;
+  /** Null without a gun. See gunplay.ts. */
+  private armed: Armed | null = null;
 
   private streak = 0;
   private callout = '';
@@ -600,6 +617,19 @@ export class PlayerOnFoot implements SportEngine {
     this.root.position.set(x, y, z);
     this.root.rotation.y = -heading;
     this.root.visible = true;
+  }
+
+  /** Takes a gun in hand, or with null puts it away. What is in `armed` may change from frame to frame. */
+  public arm(armed: Armed | null): void {
+    if (this.armed && !armed) {
+      // The body goes on the way it faces
+      this.speed = this.velX * Math.sin(this.heading) - this.velZ * Math.cos(this.heading);
+      this.velX = this.velZ = 0;
+    } else if (armed && !this.armed) {
+      this.velX = Math.sin(this.heading) * this.speed;
+      this.velZ = -Math.cos(this.heading) * this.speed;
+    }
+    this.armed = armed;
   }
 
   public setAvatarVisible(visible: boolean): void {
@@ -2137,8 +2167,27 @@ export class PlayerOnFoot implements SportEngine {
     return away < 1.2 && moveX * toX + moveZ * toZ > 0.5 * away;
   }
 
+  /** Walking with a gun: forward, back and aside of where the player looks. */
+  private walkArmed(dt: number, inputs: OnFootInputs, { heading, pace, sprints }: Armed): void {
+    const { ahead, right } = headingFor(inputs);
+    const push = Math.hypot(ahead, right);
+    const far = Math.min(1, inputs.stick ? push / FULL_PUSH : push);
+    const sprint = sprints && inputs.sprint && ahead > 0.5 * push;
+    const most = far * pace * (sprint ? 7.8 : ahead < -0.3 * push ? 4.1 : 4.9);
+    const [fx, fz] = [Math.sin(heading), -Math.cos(heading)];
+    const [a, r] = push > 0 ? [(ahead / push) * most, (right / push) * most] : [0, 0];
+    const share = 1 - Math.exp(-11 * dt);
+    this.velX += (fx * a - fz * r - this.velX) * share;
+    this.velZ += (fz * a + fx * r - this.velZ) * share;
+    this.x += this.velX * dt;
+    this.z += this.velZ * dt;
+    this.speed = Math.hypot(this.velX, this.velZ);
+    this.heading += angleTo(this.heading, heading) * (1 - Math.exp(-24 * dt));
+  }
+
   /** Standard third-person neighborhood walking, everywhere but in a game. */
   private walk(dt: number, inputs: OnFootInputs): void {
+    if (this.armed) return this.walkArmed(dt, inputs, this.armed);
     const turnRate = 2.7;
     const { stick } = inputs;
     let turn = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
@@ -2424,9 +2473,11 @@ export class PlayerOnFoot implements SportEngine {
     const absSpeed = Math.abs(this.speed);
     const fwdX = Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
-    // On the street the body always faces the way it walks, so only signed speed matters
-    const ahead = onCourt ? this.velX * fwdX + this.velZ * fwdZ : this.speed;
-    const aside = onCourt ? -this.velX * fwdZ + this.velZ * fwdX : 0;
+    const armed = onCourt ? null : this.armed;
+    // On the street the body always faces the way it walks, unless there is a gun in hand, so only signed speed matters
+    const anyWay = onCourt || armed !== null;
+    const ahead = anyWay ? this.velX * fwdX + this.velZ * fwdZ : this.speed;
+    const aside = anyWay ? -this.velX * fwdZ + this.velZ * fwdX : 0;
 
     let anim: HumanAnimClipName = 'idle';
     let animSpeed = 1.0;
@@ -2509,6 +2560,10 @@ export class PlayerOnFoot implements SportEngine {
         this.dribbleAnim = anim;
       }
     }
+    if (armed) {
+      sportsPose = 'aim_pistol';
+      posePhase = armed.pitch;
+    }
     this.humanActor.update({
       dt,
       anim,
@@ -2516,9 +2571,10 @@ export class PlayerOnFoot implements SportEngine {
       sportsPose,
       posePhase,
       // Around to where the camera is
-      posePower: this.party ? 1 : this.shotMeter,
+      posePower: this.party ? 1 : armed ? armed.lowered : this.shotMeter,
       poseSide: this.dribbleHand,
       isFadeaway,
+      stretch: armed?.kick,
     });
   }
 
