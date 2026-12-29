@@ -96,6 +96,16 @@
 {"at":[447.7,2170.3],"face":-1.37,"along":0,"y":6.3,"w":4.4,"h":1.5,"text":"BNAI ISRAEL","bg":"#c2b9af","ink":"#7d756d"},
 {"at":[292.2,2409.4],"face":-2.277,"along":0.06,"y":2.56,"w":6.4,"h":0.62,"text":"Adam Halal Market","bg":"#2d3d6b","ink":"#f0f0ee"},
 {"at":[-1782.3,-136.4],"along":0.36,"y":0.98,"w":2.6,"h":0.62,"text":"VINNY'S MARKET","bg":"#b3323f","ink":"#f4f1ea","face":2.72},
-{"at":[791.8,2800.4],"along":-0.5,"y":1.95,"w":1.9,"h":0.55,"text":"NORTHRUP PARK AVE INC","bg":"#2b3034","ink":"#c9cfc4","edge":"#e4e4e1"}
+{"at":[791.8,2800.4],"along":-0.5,"y":1.95,"w":1.9,"h":0.55,"text":"NORTHRUP PARK AVE INC","bg":"#2b3034","ink":"#c9cfc4","edge":"#e4e4e1"},
+{"at":[297.0,1442.7],"along":0.1,"y":3.6,"w":4.6,"h":0.9,"text":"WICKED EATS","sub":"TRY SOMETHING WICKED","bg":"#e9e7ec","ink":"#b8434b"},
+{"at":[1134.4,-828.1],"along":0,"y":3.75,"w":2.2,"h":0.55,"text":"THE BREAKERS","bg":"#e8e8e4","ink":"#4a4a4c"},
+{"at":[1281.4,-1034.9],"along":0,"y":3.3,"w":5.2,"h":0.5,"text":"SEAVIEW TOWERS","bg":"#b6b3ac","ink":"#2f3033"},
+{"at":[1004.1,-579.8],"along":0,"y":5.2,"w":3.4,"h":1.25,"text":"TAQUERIA","sub":"COLIMA","even":true,"bg":"#e8e4da","ink":"#9c3b34","edge":"#5f7a55"},
+{"at":[-310.8,2026.6],"along":0.62,"y":4.4,"w":5.2,"h":0.5,"text":"REVERE FIRE DEPARTMENT","bg":"#b9bcbf","ink":"#3b3d42"},
+{"at":[-426.5,1919.3],"along":0.17,"y":4.9,"w":4.8,"h":1.0,"text":"R&R INSURANCE","sub":"B&B TAX SERVICE","even":true,"bg":"#ecebea","ink":"#7c3038","edge":"#b9b6ae"},
+{"at":[-906.6,1682.7],"face":1.98,"along":0.1,"y":12.17,"w":11,"h":1.1,"text":"Extra Space Storage","bg":"#c4c6c9","ink":"#5f9a4a"},
+{"at":[-1134.2,1769.0],"face":1.27,"along":0.9,"y":1.2,"w":1.0,"h":2.2,"text":"ATM","bg":"#3a66a0","ink":"#f2f4f6"},
+{"at":[-1398.7,1790.9],"along":-0.66,"y":3.75,"w":8.0,"h":0.95,"text":"Adult Day Health Center","bg":"#8ea2c0","ink":"#f0f2f5","edge":"#d6dade"},
+{"at":[-2476.7,1345.2],"face":0,"along":0.35,"y":5.5,"w":5.6,"h":1.8,"text":"DANDEE DONUT","sub":"FACTORY","even":true,"bg":"#dcdee1","ink":"#a83c44"}
 ]
 }
