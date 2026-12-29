@@ -79,6 +79,7 @@ function unsound(p) {
   if (!p.owned.includes(p.vehicle.car)) return `drives a ${p.vehicle.car}`;
   for (const [car, paint] of Object.entries(p.paints)) if (!p.owned.includes(car) || !(Number.isInteger(paint) && paint >= 0 && paint <= 0xffffff)) return `${car} in ${paint}`;
   if (p.vehicle.paint !== (p.paints[p.vehicle.car] ?? null)) return `drives in ${p.vehicle.paint}, which is not paid for`;
+  for (const [car, steps] of Object.entries(p.tunes)) if (!p.owned.includes(car) || car === 'bicycle' || ![1, 2, 3].includes(steps)) return `${car} tuned ${steps} times`;
   if (!Array.isArray(p.guns) || new Set(p.guns).size !== p.guns.length || !p.guns.every((id) => G.GUNS.some((g) => g.id === id))) return `guns ${p.guns}`;
   if (p.guns.length ? !p.guns.includes(p.gun) : p.gun !== null) return `takes out a ${p.gun}`;
   if (p.spot !== null && ![p.spot.x, p.spot.z, p.spot.heading].every(Number.isFinite)) return 'spot';
@@ -100,6 +101,7 @@ const DEE = {
   owned: ['camry', 'bicycle', 'yangwangu9', 'motorcycle'], // Michael's car, for who has beaten him
   vehicle: { car: 'motorcycle', paint: 0x1b3b6f },
   paints: { camry: 0xffffff, motorcycle: 0x1b3b6f },
+  tunes: { camry: 3, motorcycle: 1 },
   guns: ['pistol', 'rifle'],
   gun: 'rifle',
   spot: { x: 120, z: 398, heading: 1.95 },

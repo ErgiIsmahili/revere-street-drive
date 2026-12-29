@@ -15,22 +15,22 @@ import type { Solid } from './crashVoice';
 import { STEERING_WHEEL } from './carInterior';
 import type { Touch } from './impacts';
 import { holdInside, isBlock } from './mapEnd';
+import { Boost, type Tank } from './boost';
 import { isElectric } from './engines';
 import { NitroFlames } from './nitro';
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
+import type { Tunes } from '../data/tuning';
+import { type Drive, coast, driveOf, push, spent, topSpeed } from './drive';
 import { type Siren, flashSiren } from './policeCar';
 
 export type { CarModelId } from './carModels';
 
+/** What it looks like. How it drives is in src/data/performance.ts. */
 interface CarSpec {
   name: string;
   bodyColor: number;
   underglowColor: number;
-  maxSpeed: number;
-  accel: number;
-  grip: number;
-  turnRate: number;
   paintRoughness: number;
   plate: string;
   body: BodyDef;
@@ -46,6 +46,9 @@ const LYING = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0)
 /** How far two-wheelers lean to the left while they stand: on the rider's foot, or on their stand. */
 const RESTING = 0.075;
 
+/** How soon a slide is over with the handbrake on (1/s). */
+const SLIDING = 4.2;
+
 /** The car a new player starts in. */
 export const DEFAULT_CAR: CarModelId = 'camry';
 
@@ -54,10 +57,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Ferrari 458 Italia',
     bodyColor: 0xc8102e, // Rosso Corsa Metallic
     underglowColor: 0xff3b30,
-    maxSpeed: 88.5, // ~198 mph real top speed (~222 mph w/ nitro)
-    accel: 33,
-    grip: 9.6,
-    turnRate: 2.55,
     paintRoughness: 0.12,
     plate: '458 RVR',
     body: CAR_BODIES.ferrari458,
@@ -67,10 +66,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Porsche 911 Turbo S GT',
     bodyColor: 0xc5ccd6, // GT Silver Metallic
     underglowColor: 0xff6b35,
-    maxSpeed: 91.6, // ~205 mph real top speed
-    accel: 34,
-    grip: 9.8,
-    turnRate: 2.55,
     paintRoughness: 0.14,
     plate: '911 RVR',
     body: CAR_BODIES.porsche911,
@@ -80,10 +75,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Mercedes-AMG GT S',
     bodyColor: 0x1b3b6f, // Brilliant Blue
     underglowColor: 0x60a5fa,
-    maxSpeed: 86.3, // ~193 mph real top speed
-    accel: 31,
-    grip: 9.4,
-    turnRate: 2.48,
     paintRoughness: 0.14,
     plate: 'AMG RVR',
     body: CAR_BODIES.amggt,
@@ -93,10 +84,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'McLaren P1 GTR',
     bodyColor: 0xff6a00, // Papaya Orange
     underglowColor: 0xff8a1f,
-    maxSpeed: 97.0, // ~217 mph real top speed
-    accel: 36,
-    grip: 10.0,
-    turnRate: 2.58,
     paintRoughness: 0.12,
     plate: 'P1 RVR',
     body: CAR_BODIES.mclarenp1,
@@ -106,10 +93,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Lamborghini Aventador',
     bodyColor: 0xeab308, // Giallo Orion
     underglowColor: 0xfacc15,
-    maxSpeed: 97.0, // ~217 mph real top speed
-    accel: 35,
-    grip: 9.8,
-    turnRate: 2.5,
     paintRoughness: 0.13,
     plate: 'V12 RVR',
     body: CAR_BODIES.aventador,
@@ -119,10 +102,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Toyota Camry XSE',
     bodyColor: 0x9b1b22, // Supersonic Red
     underglowColor: 0x60a5fa,
-    maxSpeed: 60.4, // ~135 mph real top speed (~151 mph w/ nitro)
-    accel: 21,
-    grip: 8.8,
-    turnRate: 2.28,
     paintRoughness: 0.18,
     plate: '4CM 871',
     body: CAR_BODIES.camry,
@@ -132,10 +111,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Toyota Supra',
     bodyColor: 0xeef0f1, // Super White
     underglowColor: 0xf97316,
-    maxSpeed: 69.3, // ~155 mph, what the real one was held to
-    accel: 25,
-    grip: 9.2,
-    turnRate: 2.4,
     paintRoughness: 0.14,
     plate: 'SOCK',
     body: CAR_BODIES.supra,
@@ -145,10 +120,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Revere PD Cruiser',
     bodyColor: 0x111827, // Glossy Cruiser Black w/ White Doors
     underglowColor: 0x3b82f6,
-    maxSpeed: 73.5, // ~164 mph pursuit interceptor
-    accel: 27,
-    grip: 9.2,
-    turnRate: 2.42,
     paintRoughness: 0.15,
     plate: 'RPD 911',
     body: CAR_BODIES.cruiser,
@@ -158,10 +129,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Chevy van',
     bodyColor: 0xe9e6dd, // Cream white
     underglowColor: 0xfbbf24,
-    maxSpeed: 44.7, // ~100 mph
-    accel: 15,
-    grip: 7.6,
-    turnRate: 1.9,
     paintRoughness: 0.2,
     plate: '8PA 151',
     body: CAR_BODIES.chevyvan,
@@ -171,10 +138,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'BMW X5',
     bodyColor: 0x1c4a78, // Phytonic Blue
     underglowColor: 0x60a5fa,
-    maxSpeed: 61.7, // ~138 mph
-    accel: 22.5,
-    grip: 8.3,
-    turnRate: 2.12,
     paintRoughness: 0.15,
     plate: '7RV 151',
     body: CAR_BODIES.bmwx5,
@@ -184,10 +147,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Ducati SuperSport S',
     bodyColor: 0xd6131b, // Ducati red
     underglowColor: 0xef4444,
-    maxSpeed: 76.5, // ~171 mph, a little more than the real one
-    accel: 38,
-    grip: 10.6,
-    turnRate: 2.95,
     paintRoughness: 0.12,
     plate: 'MC 1871',
     body: CAR_BODIES.motorcycle,
@@ -197,10 +156,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Revere Coastal Bike',
     bodyColor: 0x18a39b, // Ocean Teal
     underglowColor: 0x38bdf8,
-    maxSpeed: 10.2, // ~23 mph coastal sprint
-    accel: 12,
-    grip: 11.8,
-    turnRate: 3.25,
     paintRoughness: 0.24,
     plate: 'BIKE',
     body: CAR_BODIES.bicycle,
@@ -210,10 +165,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Ford Mustang Shelby GT500',
     bodyColor: 0x0f4fb8, // Velocity Blue, under white stripes
     underglowColor: 0x3b82f6,
-    maxSpeed: 80.5, // 180 mph, where Ford stops it
-    accel: 31.5,
-    grip: 8.7, // 760 hp, 4,200 pounds and only the rear wheels to put them down
-    turnRate: 2.4,
     paintRoughness: 0.13,
     plate: '5GT 500',
     body: CAR_BODIES.shelbygt500,
@@ -223,10 +174,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'Jaguar F-Type R',
     bodyColor: 0x073a1e, // British Racing Green
     underglowColor: 0x34d399,
-    maxSpeed: 83.1, // 186 mph, where Jaguar stops it
-    accel: 31,
-    grip: 9.7, // all four wheels pull
-    turnRate: 2.46,
     paintRoughness: 0.13,
     plate: '6JA 575',
     body: CAR_BODIES.jaguarftype,
@@ -236,10 +183,6 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     name: 'BYD Yangwang U9',
     bodyColor: 0x7482b3, // the silvery blue it is mostly seen in
     underglowColor: 0x818cf8,
-    maxSpeed: 85.8, // 192 mph
-    accel: 36.5, // 0 to 60 in 2.2 seconds: a motor at each wheel, 1,287 hp together
-    grip: 9.7, // and 5,456 pounds to hold on to the road
-    turnRate: 2.44,
     paintRoughness: 0.13,
     plate: '8U9 203',
     body: CAR_BODIES.yangwangu9,
@@ -322,7 +265,7 @@ export class CarController {
   public vz = 0;
   public speed = 0;
   public steerAngle = 0;
-  public boostEnergy = 1.0;
+  public readonly boost = new Boost();
   public isDrifting = false;
   public isBoosting = false;
   public inWater = false;
@@ -617,6 +560,7 @@ export class CarController {
   public setCarModel(id: CarModelId, customPaintHex?: number, streetCar?: NpcCarSpec): void {
     this.modelId = id;
     this.streetCar = streetCar ?? null;
+    this.boost.fill();
     const loadGen = ++this.modelLoadGen;
     this.pickTicket++; // a car still on its way would replace this one
     const spec = CAR_SPECS[id];
@@ -960,6 +904,28 @@ export class CarController {
     this.syncTransform();
   }
 
+  /** How far the player's own vehicles are tuned. */
+  private tunes: Tunes = {};
+
+  public setTunes(tunes: Tunes): void {
+    this.tunes = tunes;
+  }
+
+  /** How far the one they are in is tuned. Nobody has tuned a car they took off the street. */
+  public get tune(): number {
+    return this.onLoan() ? 0 : (this.tunes[this.modelId] ?? 0);
+  }
+
+  /** How it drives. */
+  public get drive(): Drive {
+    return driveOf(this.modelId, this.tune);
+  }
+
+  /** What it has to boost with. None in what is electric, also in one from the street that otherwise drives like a car with an engine. */
+  public get tank(): Tank | null {
+    return isElectric(this.modelId, this.streetCar?.id) ? null : this.drive.boost;
+  }
+
   public setHandling(mode: HandlingMode): void {
     this.handling = mode;
     this.steerSmoothed = 0;
@@ -991,15 +957,11 @@ export class CarController {
     collider: SpatialColliderGrid,
     checkpoint: { x: number; z: number } | null
   ): void {
-    const spec = CAR_SPECS[this.modelId];
     const s = this.easy;
     const pilot = this.pilot;
     if (pilot) inputs = this.pilotInputs;
     this.impactShake = Math.max(0, this.impactShake - dt * 0.85);
-    this.isBoosting = inputs.boost && inputs.forward && this.boostEnergy > 0.04;
-    this.boostEnergy = this.isBoosting
-      ? Math.max(0, this.boostEnergy - dt * 0.34)
-      : Math.min(1, this.boostEnergy + dt * (this.isDrifting ? 0.3 : 0.16));
+    this.isBoosting = this.boost.update(dt, this.tank, inputs.boost && inputs.forward, this.isDrifting);
 
     s.x = this.x;
     s.z = this.z;
@@ -1017,7 +979,7 @@ export class CarController {
       stepEasyDriving(
         s,
         inputs,
-        { accel: spec.accel, maxSpeed: spec.maxSpeed, grip: spec.grip, isBicycle: this.isBicycle() },
+        { drive: this.drive, isBicycle: this.isBicycle() },
         this.isBoosting,
         moving ? Math.sin(this.slopePitch) * 4.6 : 0,
         this.roadGuide,
@@ -1054,7 +1016,7 @@ export class CarController {
       this.updateEasy(dt, elapsed, inputs, collider, checkpoint);
       return;
     }
-    const spec = CAR_SPECS[this.modelId];
+    const { drive } = this;
     const expAlpha = (rate: number) => 1 - Math.exp(-rate * dt);
 
     this.impactShake = Math.max(0, this.impactShake - dt * 0.85);
@@ -1067,16 +1029,8 @@ export class CarController {
     let vFwd = this.vx * fwdX + this.vz * fwdZ;
     let vLat = this.vx * rightX + this.vz * rightZ;
 
-    const wantsBoost = inputs.boost && inputs.forward && this.boostEnergy > 0.04;
-    this.isBoosting = wantsBoost;
-    if (wantsBoost) {
-      this.boostEnergy = Math.max(0, this.boostEnergy - dt * 0.34);
-    } else {
-      this.boostEnergy = Math.min(1, this.boostEnergy + dt * 0.16);
-    }
+    this.isBoosting = this.boost.update(dt, this.tank, inputs.boost && inputs.forward, this.isDrifting);
 
-    const boostMult = wantsBoost ? 1.12 : 1.0;
-    const maxFwd = spec.maxSpeed * boostMult;
     const maxRev = this.isBicycle() ? -2.5 : -16.0;
 
     // Progressive throttle & brake pedal feel (smooth build instead of binary snap)
@@ -1085,18 +1039,13 @@ export class CarController {
 
     let accel = 0;
     if (this.throttleSmoothed > 0.01) {
-      const speedRatio = Math.max(0, Math.min(1, vFwd / maxFwd));
-      const torqueCurve = 1.12 - speedRatio * 0.62;
-      accel +=
-        vFwd < -0.5
-          ? spec.accel * 2.2 * this.throttleSmoothed
-          : spec.accel * torqueCurve * (wantsBoost ? 1.45 : 1.0) * this.throttleSmoothed;
+      accel += (vFwd < -0.5 ? drive.brake : push(drive, vFwd, this.isBoosting)) * this.throttleSmoothed;
     }
     if (this.brakeSmoothed > 0.01) {
       accel +=
         vFwd > 0.5
-          ? -(spec.accel * 2.3 + Math.abs(vFwd) * 0.55) * this.brakeSmoothed
-          : -spec.accel * 0.72 * this.brakeSmoothed;
+          ? -(drive.brake + vFwd * 0.05) * this.brakeSmoothed
+          : -Math.min(9, drive.launch * 0.6) * this.brakeSmoothed;
     }
 
     vFwd += accel * dt;
@@ -1112,15 +1061,14 @@ export class CarController {
       vFwd *= Math.max(0, 1 - dt * hbDrag);
     }
 
-    // Natural coasting: gentle rolling resistance + realistic quadratic aerodynamic drag
+    // Off both pedals the engine and the air slow it down. With the foot down, push() has that in it already
     if (!inputs.forward && !inputs.backward) {
-      vFwd *= Math.max(0, 1 - dt * 0.22);
+      vFwd -= Math.sign(vFwd) * Math.min(Math.abs(vFwd), coast(vFwd) * dt);
       if (Math.abs(vFwd) < 0.35 && !inputs.handbrake) {
         vFwd = 0;
       }
     }
-    vFwd -= 0.00018 * vFwd * Math.abs(vFwd) * dt * 60;
-    vFwd = Math.max(maxRev, Math.min(maxFwd, vFwd));
+    vFwd = Math.max(maxRev, Math.min(topSpeed(drive, true), vFwd));
 
     // Weighty steering rack: crisp turn-in, snappy self-centering return & faster counter-steer!
     const steerRate =
@@ -1140,23 +1088,31 @@ export class CarController {
     const highSpeedDamp = 1 / (1 + Math.abs(vFwd) * 0.028);
     const dirSign = vFwd >= -0.1 ? 1 : -1;
     const driftTurnBoost = 1 + this.driftBlend * 0.34;
-    const targetYawVel =
-      this.steerSmoothed * spec.turnRate * speedFactor * highSpeedDamp * driftTurnBoost * dirSign;
-    this.yawVel += (targetYawVel - this.yawVel) * expAlpha(this.driftBlend > 0.2 ? 6.5 : 11.5);
+    const wanted = this.steerSmoothed * drive.turn * speedFactor * highSpeedDamp * driftTurnBoost;
+    // The tires only hold so much: the faster, the wider the bend. Wings help, and front wheels that also pull do not
+    const pulls = this.throttleSmoothed * spent(drive, vFwd);
+    const holds = (drive.side + drive.press * vFwd * vFwd) * (1 - drive.wide * pulls) * driftTurnBoost;
+    const most = holds / Math.max(1, Math.abs(vFwd));
+    const targetYawVel = Math.max(-most, Math.min(most, wanted)) * dirSign;
+    this.yawVel += (targetYawVel - this.yawVel) * expAlpha(this.driftBlend > 0.2 ? 6.5 : drive.answer);
     this.heading += this.yawVel * dt;
+    // Turning the wheel further than that only scrubs off speed
+    const scrubs = Math.abs(wanted) > most ? 1 - most / Math.abs(wanted) : 0;
+    vFwd -= Math.sign(vFwd) * Math.min(Math.abs(vFwd), scrubs * drive.side * 0.22 * dt);
 
-    const lateralGrip = THREE.MathUtils.lerp(spec.grip, 2.35, this.driftBlend);
+    // The car keeps going where it was going, and the tires pull it round
+    const [sin, cos] = [Math.sin(this.yawVel * dt), Math.cos(this.yawVel * dt)];
+    [vFwd, vLat] = [vFwd * cos + vLat * sin, vLat * cos - vFwd * sin];
+    // Rear wheels that have their hands full with the push let go a little in a bend
+    const hold = drive.hold * (1 - drive.loose * pulls * Math.abs(this.steerSmoothed));
+    const lateralGrip = THREE.MathUtils.lerp(hold, SLIDING, this.driftBlend);
     vLat *= Math.exp(-lateralGrip * dt);
 
     this.isDrifting =
       (this.driftBlend > 0.25 && Math.abs(vFwd) > 7 && Math.abs(this.steerSmoothed) > 0.12) ||
-      Math.abs(vLat) > 4.4;
-    if (this.isDrifting && !wantsBoost) {
-      // Reward clean drifts with gentle Nitro refill!
-      this.boostEnergy = Math.min(1, this.boostEnergy + dt * 0.14);
-    }
+      Math.abs(vLat) > 5.4;
 
-    this.moveAndAnimate(dt, elapsed, inputs, collider, checkpoint, vFwd, vLat, accel, this.steerSmoothed * speedFactor);
+    this.moveAndAnimate(dt, elapsed, inputs, collider, checkpoint, vFwd, vLat, accel, THREE.MathUtils.clamp((this.yawVel * vFwd) / 20, -1, 1));
   }
 
   /** Shared by both handling modes: moves the car, resolves walls and water, and animates the body. */
@@ -1262,8 +1218,8 @@ export class CarController {
       const { length, wheelFracs } = CAR_BODIES[this.modelId];
       lift = (wheelFracs[1] - 0.5) * length * Math.max(0, Math.sin(this.bodyPivot.rotation.x) - 0.03);
     } else {
-      roll = THREE.MathUtils.clamp(-vLat * 0.014 + lean * 0.056, -0.125, 0.125);
-      pitch = THREE.MathUtils.clamp(-accel * 0.0030 - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
+      roll = THREE.MathUtils.clamp((-vLat * 0.014 + lean * 0.05) * this.drive.lean, -0.125, 0.125);
+      pitch = THREE.MathUtils.clamp(-accel * 0.0032 * this.drive.lean - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
     }
     this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * expAlpha(10);
     this.bodyPivot.rotation.x += (pitch - this.bodyPivot.rotation.x) * expAlpha(11);
