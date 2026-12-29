@@ -70,7 +70,7 @@ export interface GameContext {
   readonly touch: boolean;
   /** Opened with ?bench=1 by a test. */
   readonly bench: boolean;
-  /** The pistol, while the address asks for it (gunplay.ts). Here for tests. */
+  /** Guns and the Armory, while the address asks for them (gunplay.ts). */
   readonly guns?: Gunplay | null;
 
   focus(): Readonly<Focus>;
