@@ -35,9 +35,9 @@ export const TARGETS: readonly TargetSpot[] = [
 
 /** For whoever has a scope: far out to the right, over the open ground. They are not part of a round, and get up again by themselves. */
 export const FAR_TARGETS: readonly TargetSpot[] = [
-  { kind: 'plate', ahead: 24.7, right: 76.1, large: 1.8, high: 5 },
-  { kind: 'plate', ahead: 29, right: 116.4, large: 2.4, high: 5.6 },
-  { kind: 'plate', ahead: 29.5, right: 167.4, large: 3, high: 6.4 },
+  { kind: 'plate', ahead: 24.7, right: 76.1, large: 3.2, high: 5 },
+  { kind: 'plate', ahead: 29, right: 116.4, large: 4.2, high: 5.8 },
+  { kind: 'plate', ahead: 29.5, right: 167.4, large: 5.2, high: 6.6 },
 ];
 
 /** Shipping containers behind it all, and concrete barriers to stand behind. `turn` is from across to ahead. */

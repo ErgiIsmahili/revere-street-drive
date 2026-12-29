@@ -111,7 +111,7 @@ export const GUNS: readonly GunInfo[] = [
     damage: 80, pellets: 1, full: 110, far: 200, least: 0.8, reach: 260,
     kick: { up: 0.05, aside: 0.008, stays: 0.006 },
     stray: { still: 0.018, running: 0.055, each: 0.02, most: 0.06, aiming: 0.03 },
-    hands: 2, raises: 11, pace: 0.86, zoom: 0.42, flash: 1.4,
+    hands: 2, raises: 11, pace: 0.86, zoom: 0.33, flash: 1.4,
   },
   {
     id: 'rifle', name: 'Carbine', kind: 'rifle', price: 15000, note: 'Fast, and it goes where you look',
@@ -135,7 +135,7 @@ export const GUNS: readonly GunInfo[] = [
     damage: 48, pellets: 1, full: 60, far: 140, least: 0.6, reach: 220,
     kick: { up: 0.013, aside: 0.005, stays: 0.0024 },
     stray: { still: 0.012, running: 0.04, each: 0.007, most: 0.045, aiming: 0.06 },
-    hands: 2, raises: 14, pace: 0.9, zoom: 0.5, flash: 0,
+    hands: 2, raises: 14, pace: 0.9, zoom: 0.4, flash: 0,
   },
   {
     id: 'sniper', name: 'Sniper rifle', kind: 'sniper', price: 40000, note: 'From one end of the beach to the other',
@@ -143,7 +143,7 @@ export const GUNS: readonly GunInfo[] = [
     damage: 95, pellets: 1, full: 220, far: 320, least: 0.9, reach: 340,
     kick: { up: 0.062, aside: 0.009, stays: 0.008 },
     stray: { still: 0.022, running: 0.065, each: 0.024, most: 0.07, aiming: 0.012 },
-    hands: 2, raises: 9, pace: 0.8, zoom: 0.3, flash: 1.8,
+    hands: 2, raises: 9, pace: 0.8, zoom: 0.2, flash: 1.8,
   },
 ]; // prettier-ignore
 

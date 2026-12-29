@@ -79,7 +79,7 @@ export class ShootingRange {
 
   private buildTargets(world: CityWorld): void {
     const paint = (color: number, roughness = 0.6): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.05 });
-    const [white, yellow, dark, steel] = [paint(0xf1efe8), paint(0xffd23f), paint(0x2b2f35), new THREE.MeshStandardMaterial({ color: 0xd8dade, metalness: 0.35, roughness: 0.45 })];
+    const [white, yellow, orange, dark, steel] = [paint(0xf1efe8), paint(0xffd23f), paint(0xff5a1c), paint(0x2b2f35), new THREE.MeshStandardMaterial({ color: 0xd8dade, metalness: 0.35, roughness: 0.45 })];
     const flat = { depth: 0.014, bevelEnabled: false, curveSegments: 14 };
     const back = new THREE.ExtrudeGeometry(boardShape(0.012), flat);
     const face = new THREE.ShapeGeometry(boardShape(-0.012), 14);
@@ -111,8 +111,9 @@ export class ShootingRange {
       if (target.spot.kind === 'plate') {
         const { large = 1, high = PLATE.middle } = target.spot;
         add(hinge, high === PLATE.middle ? plateLeg : leg(high), dark);
-        add(hinge, plate, steel, high, 0.012, large);
-        add(hinge, plateDot, yellow, high, 0.012 + 0.012 * large, large);
+        // Bright orange can be told from houses and trees far away
+        add(hinge, plate, target.far ? orange : steel, high, 0.012, large);
+        add(hinge, plateDot, target.far ? white : yellow, high, 0.012 + 0.012 * large, large);
       } else {
         for (const x of [-0.16, 0.16]) {
           const post = new THREE.Mesh(boardLeg, dark);
