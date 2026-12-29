@@ -1,7 +1,7 @@
 /**
  * Lays out the race courses and writes them to src/data/raceCourses.ts. Run it after changing streets, or the list below:
  *
- *   npm run plan:races                 takes about half a minute; add -- --json=file for the same as plain data, --list for the streets
+ *   npm run plan:races                 takes about two minutes; add -- --json=file for the same as plain data, --list for the streets
  *
  * A course is a list of spots to drive through. The way between them comes from the game's own street network, and the
  * line on it is the one the GPS draws: in the lane one drives in, with rounded corners. Gates are set so that each turn
@@ -12,7 +12,7 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCity, loadGame } from './city-world.mjs';
-import { GATE, GRID, Ground, Line, Shortcuts, offStraight, turnsOf, wayThrough } from './race-rules.mjs';
+import { GATE, GRID, Ground, Line, Shortcuts, offStraight, stretchAt, turnsOf, wayThrough } from './race-rules.mjs';
 
 /** Spots to drive through, each with the way one faces there: degrees, 0 is north, clockwise. */
 const COURSES = [
@@ -155,7 +155,7 @@ function setGates(course) {
   const spotAt = (m) => network.nearest(...line.at(m), line.heading(m));
   const options = [{ m: 0, spot: spotAt(0) }];
   for (let m = GATE.apart[0]; m <= lap - GATE.apart[0]; m += 4) {
-    const gate = turns.some((t) => m > t.at - 6 && m < t.ends + GATE.afterTurn[0]) ? null : gateAt(course, m);
+    const gate = turns.some((t) => t.parts.some(([at, ends]) => m > at - 6 && m < ends + GATE.afterTurn[0])) ? null : gateAt(course, m);
     const spot = gate && spotAt(m);
     // Where streets run into each other, whoever looks for the way to the gate has to find it on the right one
     if (gate && spot.road === route.roads[stepAt(m)]) options.push({ m, gate, spot, bend: Math.abs(line.bend(m - 14, m + 14)) });
@@ -247,14 +247,9 @@ function layOut({ id, laps = 1, via }, route, drawn, by) {
   };
   const reach = [0];
   for (let i = 1; i < route.points.length; i++) reach.push(reach[i - 1] + Math.hypot(route.points[i][0] - route.points[i - 1][0], route.points[i][1] - route.points[i - 1][1]));
-  const stepOf = (s) => {
-    let i = 0;
-    while (i < reach.length - 2 && reach[i + 1] < s) i++;
-    return i;
-  };
   const grid = setGrid((m) => {
     const s = begin - m;
-    const i = stepOf(s);
+    const i = stretchAt(reach, s);
     const [[ax, az], [bx, bz]] = [route.points[i], route.points[i + 1]];
     const t = (s - reach[i]) / (reach[i + 1] - reach[i]);
     const [x, z] = [ax + (bx - ax) * t, az + (bz - az) * t];
@@ -275,8 +270,8 @@ function layOut({ id, laps = 1, via }, route, drawn, by) {
   if (offStraight(line) > GRID.bow - 0.1) return { wrong: 'the start is not on a straight' };
   /** Which step of the route this many meters along the line is. */
   const stepAt = (m) => {
-    const i = Math.max(0, line.far.findLastIndex((f, k) => f <= m && k < line.far.length - 1));
-    return stepOf(points[i].s + ((points[i + 1].s - points[i].s) * (m - line.far[i])) / (line.far[i + 1] - line.far[i]));
+    const i = stretchAt(line.far, m);
+    return stretchAt(reach, points[i].s + ((points[i + 1].s - points[i].s) * (m - line.far[i])) / (line.far[i + 1] - line.far[i]));
   };
   const turns = turnsOf(line, (m) => roads[route.roads[stepAt(Math.max(0, Math.min(line.length, m)))]].n);
   const gates = setGates({ id, line, route, stepAt, turns });

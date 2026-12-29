@@ -6,7 +6,7 @@ export const GATE = {
   /** From one gate to the next. */
   apart: [120, 420],
   /** How soon there has to be a gate after a turn onto another street. */
-  afterTurn: [12, 75],
+  afterTurn: [12, 90],
   /** The most that any other way along the streets, even against the traffic, may be shorter than the course from one gate to the next. */
   shortcut: 25,
   /** The same for the best way across lots, yards and the middle of rotaries. */
@@ -27,11 +27,22 @@ export const GRID = {
 /** A turn bends at least this much (radians) within this length. */
 const TURN = 0.75;
 const TURN_LENGTH = 26;
-/** Turns closer together than this are one. */
+/** Turns closer together than this are one, with a gate after the last. There may be one in between too. */
 const ONE_TURN = 60;
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const headingOf = (dx, dz) => Math.atan2(dx, -dz);
+
+/** Which of these rising numbers is the last one up to a value. Never the last of all, as it is about the stretch after it. */
+export function stretchAt(far, m) {
+  let [lo, hi] = [0, far.length - 2];
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (far[mid] <= m) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
 
 /** A written line, by how far along it one is. */
 export class Line {
@@ -47,14 +58,9 @@ export class Line {
   at(m) {
     const { points, far, length, closed } = this;
     if (closed) m = ((m % length) + length) % length;
-    let [lo, hi] = [0, points.length - 2];
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (far[mid] <= m) lo = mid;
-      else hi = mid - 1;
-    }
-    const [a, b] = [points[lo], points[lo + 1]];
-    const t = (m - far[lo]) / (far[lo + 1] - far[lo]);
+    const i = stretchAt(far, m);
+    const [a, b] = [points[i], points[i + 1]];
+    const t = (m - far[i]) / (far[i + 1] - far[i]);
     return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   }
 
@@ -84,10 +90,11 @@ export function turnsOf(line, nameAt) {
   }
   const turns = found
     .map(({ swing, peak }) => ({ at: peak - 10, ends: Math.min(line.length, peak + 10), swing, from: nameAt(peak - 25), name: nameAt(peak + 25) }))
-    .filter((t) => t.from !== t.name);
+    .filter((t) => t.from !== t.name)
+    .map((t) => ({ ...t, parts: [[t.at, t.ends]] }));
   for (let i = 1; i < turns.length; i++) {
     if (turns[i].at - turns[i - 1].ends > ONE_TURN) continue;
-    turns[i - 1] = { ...turns[i - 1], ends: turns[i].ends, name: turns[i].name, swing: turns[i - 1].swing + turns[i].swing };
+    turns[i - 1] = { ...turns[i - 1], ends: turns[i].ends, name: turns[i].name, swing: turns[i - 1].swing + turns[i].swing, parts: [...turns[i - 1].parts, ...turns[i].parts] };
     turns.splice(i--, 1);
   }
   return turns;
@@ -281,6 +288,7 @@ export class Ground {
     for (const [f, r] of [[2.4, -1], [2.4, 1], [-2.4, -1], [-2.4, 1]]) {
       const [wx, wz] = [x + Math.sin(heading) * f + Math.cos(heading) * r, z - Math.cos(heading) * f + Math.sin(heading) * r];
       if (this.pavement.edgeDistance(wx, wz) > -0.05) return 'has a wheel off the pavement';
+      if (this.touchesParked(wx, wz, 0.5)) return 'is too close to a parked car';
     }
     const here = this.streetsAt(x, z, heading);
     if (!here.length) return 'is on no street';

@@ -335,6 +335,10 @@ for (course of RACE_COURSES.filter((c) => !only || c.id === only)) {
 }
 console.table(rows);
 if (list) for (const n of notes) console.log(n);
-for (const f of failed.slice(0, 60)) console.error(`FAILED  ${f}`);
+for (const id of ids) {
+  const mine = failed.filter((f) => f.startsWith(`${id}: `));
+  for (const f of mine.slice(0, 10)) console.error(`FAILED  ${f}`);
+  if (mine.length > 10) console.error(`FAILED  ${id}: and ${mine.length - 10} more`);
+}
 console.log(`${failed.length ? `verify:races FAILED: ${failed.length}` : 'verify:races PASSED'} (${((performance.now() - began) / 1000).toFixed(0)} s)`);
 process.exit(failed.length ? 1 : 0);
