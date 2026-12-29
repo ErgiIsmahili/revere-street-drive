@@ -1,5 +1,5 @@
 /**
- * Aiming and shooting (src/game/aim.ts, rangeRound.ts) without a browser: that the view turns the same at any speed of the phone,
+ * Aiming and shooting (src/game/aim.ts, rangeRound.ts) with every gun (src/data/guns.ts), without a browser: that the view turns the same at any speed of the phone,
  * how much a thumb is helped, how quickly the gun shoots, what stops a bullet, and that the range is a place where all of it works.
  *
  *   npm run verify:aim
@@ -9,6 +9,10 @@ import { loadGame } from './traffic-map.mjs';
 const G = await loadGame(`
   export * from './src/game/aim';
   export * from './src/game/rangeRound';
+  export * from './src/data/guns';
+  export * from './src/game/gunMoves';
+  export { holdLong } from './src/game/gunHold';
+  export { GUN_SHAPES, sizeOf, gunPicture } from './src/game/gunShapes';
   export { stepsWithGun } from './src/game/locomotion';
   export * from './src/data/range';
   export { gunFree } from './src/data/gunFree';
@@ -33,6 +37,7 @@ const dice = (seed) => {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 };
+const [PISTOL, , SHOTGUN] = G.GUNS;
 const deg = (r) => (r * 180) / Math.PI;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const eye = { x: 0, y: 1.6, z: 0 };
@@ -130,28 +135,106 @@ console.log('The legs while aiming');
 console.log('The trigger');
 {
   const perMinute = [25, 30, 60, 144].map((fps) => {
-    const gun = new G.Trigger();
+    const gun = new G.Trigger(PISTOL);
     let shots = 0;
     for (let i = 0; i < fps * 60; i++) if (gun.update(1 / fps, true, true)) shots++;
     return shots;
   });
   check(Math.max(...perMinute) - Math.min(...perMinute) <= 6, 'held down, it shoots as often at any number of frames', perMinute.join(', '));
-  const gun = new G.Trigger();
+  const gun = new G.Trigger(PISTOL);
   let taps = 0;
   for (let i = 0; i < 60; i++) {
     if (i % 10 === 0) gun.press();
     if (gun.update(1 / 60, false, true)) taps++;
   }
   check(taps === 6, 'quick taps each count', String(taps));
-  const empty = new G.Trigger();
+  const empty = new G.Trigger(PISTOL);
   let first = 0;
   for (let i = 0; i < 60 * 3.2; i++) if (empty.update(1 / 60, true, true)) first++;
-  check(first === G.PISTOL.rounds && empty.loading > 0, 'after the last round it loads by itself', `${first} shots`);
+  check(first === PISTOL.rounds && empty.loading > 0, 'after the last round it loads by itself', `${first} shots`);
   for (let i = 0; i < 60 * 1.5; i++) empty.update(1 / 60, false, true);
-  check(empty.rounds === G.PISTOL.rounds && empty.loading === 0, 'and is full again');
-  const low = new G.Trigger();
+  check(empty.rounds === PISTOL.rounds && empty.loading === 0, 'and is full again');
+  const low = new G.Trigger(PISTOL);
   low.press();
-  check(!low.update(1 / 60, true, false) && low.rounds === G.PISTOL.rounds, 'nothing goes off while it is lowered');
+  check(!low.update(1 / 60, true, false) && low.rounds === PISTOL.rounds, 'nothing goes off while it is lowered');
+}
+
+console.log('Every gun');
+{
+  const drops = (gun, far) => Math.ceil(G.TAKES / (G.damageAt(gun, far) * gun.pellets));
+  for (const gun of G.GUNS) {
+    const counts = [25, 30, 60, 144].map((fps) => {
+      const trigger = new G.Trigger(gun);
+      let shots = 0;
+      // As long as a magazine lasts, or a minute's worth of single shots
+      for (let i = 0; i < fps * gun.held * (gun.rounds - 1); i++) if (trigger.update(1 / fps, true, true)) shots++;
+      return shots;
+    });
+    check(Math.max(...counts) - Math.min(...counts) <= 2, `the ${gun.name} shoots as often on a slow phone as on a fast one`, `${counts.join(', ')} of ${gun.rounds}`);
+    // Somebody holds the trigger, and how far that carries the view off, without pulling against it
+    const aim = new G.Aim(dice(6));
+    aim.gun = gun;
+    const trigger = new G.Trigger(gun);
+    let [top, open] = [0, 0];
+    for (let i = 0; i < 60 && trigger.loading === 0; i++) {
+      if (trigger.update(1 / 60, true, true)) aim.kick();
+      aim.update(1 / 60, now({ shooting: true }));
+      [top, open] = [Math.max(top, aim.lookPitch), Math.max(open, aim.stray)];
+    }
+    check(deg(top) > 0.4 && deg(top) < 6, '  it kicks, and can still be held on somebody', `${deg(top).toFixed(1)} degrees up after a second, ${(Math.tan(open) * 2000).toFixed(0)} cm wide at 20 m, ${[5, 20, 50].map((m) => drops(gun, m)).join('/')} hits at 5/20/50 m`);
+    aim.gun = gun;
+    for (let i = 0; i < 200; i++) aim.update(1 / 60, now({ zoomed: true }));
+    const zoomed = aim.stray;
+    for (let i = 0; i < 200; i++) aim.update(1 / 60, now());
+    check(zoomed < aim.stray && gun.least <= 1 && gun.full < gun.far && gun.far <= gun.reach && gun.tapped <= gun.held, '  and aiming makes it surer');
+  }
+  // Against somebody with all of their 100
+  const time = (gun, far) => (Math.ceil(100 / (G.damageAt(gun, far) * gun.pellets)) - 1) * gun.held;
+  const best = [4, 14, 80].map((far) => G.GUNS.map((g) => [g.id, time(g, far)]).sort((a, b) => a[1] - b[1])[0][0]);
+  check(best.join() === 'shotgun,smg,rifle', 'nothing beats the shotgun close up, the SMG a little further away, and the rifle far away', [4, 14, 80].map((far) => `${far} m: ${G.GUNS.map((g) => time(g, far).toFixed(2)).join('/')} s`).join(', '));
+  check(drops(PISTOL, 5) === 2 && G.damageAt(SHOTGUN, 40) * 8 < G.TAKES, 'the pistol takes two to drop a board, and a shotgun does little across a street');
+  const other = new G.Trigger(SHOTGUN);
+  other.rounds = 2;
+  other.reload();
+  other.update(1, false, true);
+  other.rest();
+  check(other.loading === 0 && other.rounds === 2, 'a gun that is put away while loading is not loaded');
+}
+
+console.log('In both hands');
+{
+  const turned = ([x, y, z], a) => [x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a)];
+  const m = ([along, up]) => [along / 100, up / 100];
+  for (const gun of G.GUNS.filter((g) => g.hands === 2)) {
+    const shape = G.GUN_SHAPES[gun.id];
+    const hold = { fore: m(shape.fore), upright: shape.upright === true, well: m(shape.well), bolt: m(shape.bolt), stock: shape.stock / 100, shells: gun.pellets > 1, pump: 0, jolt: gun.kick.up / PISTOL.kick.up };
+    let [far, jump, nan] = [0, 0, false];
+    let last = null;
+    const pose = (more) => {
+      const now = { raised: 1, kick: 0, up: 0, load: null, stride: 0, bounce: 0, ...more };
+      const p = G.holdLong(hold, now);
+      // The chest turns while the gun is up, which brings the left shoulder forward
+      for (const [hand, x] of [[p.right, 0.19], [p.left, -0.19]]) {
+        const shoulder = turned([x, 1.5, 0], -0.46 * now.raised);
+        far = Math.max(far, Math.hypot(...hand.at.map((v, i) => v - shoulder[i])));
+        nan ||= [...hand.at, ...hand.elbow, ...hand.fingers, ...hand.palm].some((v) => !Number.isFinite(v));
+      }
+      if (last) jump = Math.max(jump, Math.hypot(...p.left.at.map((v, i) => v - last[i])));
+      last = p.left.at;
+    };
+    for (let i = 0; i <= 40; i++) pose({ up: -0.9 + i * 0.05 });
+    last = null;
+    for (let i = 0; i <= 60; i++) pose({ raised: i / 60, stride: i / 4, bounce: 1.3 });
+    last = null;
+    for (let i = 0; i <= gun.reload * 60; i++) pose({ load: i / (gun.reload * 60) });
+    // An arm is about 0.6 m long from the shoulder to the wrist
+    check(!nan && far < 0.62 && jump < 0.09, `the arms are long enough for the ${gun.name}, carried, raised and while loading`, `${far.toFixed(2)} m at most, ${(jump * 100).toFixed(1)} cm from frame to frame`);
+  }
+  check(G.magazineAt(null) === 0 && G.magazineAt(0) === 0 && G.magazineAt(0.3) === null && G.magazineAt(1) === 0, 'the magazine comes out and goes back in');
+  check(G.pumpAt(0) === 0 && G.pumpAt(0.39) === 1 && G.pumpAt(SHOTGUN.held) === 0, 'the pump is back in front before the next shot');
+  const long = Object.fromEntries(G.GUNS.map((g) => [g.id, G.sizeOf(G.GUN_SHAPES[g.id])]).map(([id, s]) => [id, s.to - s.from]));
+  check(long.pistol < long.smg && long.smg < long.rifle && long.rifle < 105 && Object.values(G.GUN_SHAPES).every((s) => s.muzzle[0] >= Math.max(...s.tubes.map((t) => t.to))), 'they are as long as they should be', Object.entries(long).map(([id, cm]) => `${id} ${cm.toFixed(0)} cm`).join(', '));
+  check(G.GUNS.every((g) => !/NaN|undefined/.test(G.gunPicture(g.id)) && G.gunPicture(g.id).length < 6000), 'each has a small picture');
 }
 
 console.log('Where shots go');
@@ -264,15 +347,15 @@ console.log('The range');
     while (round.state !== 'over' && guard++ < 4000) {
       const next = round.targets.find((o) => o.up);
       // Swinging over takes a while, then a shot every third of a second
-      const wait = Math.round((guard === 1 || next.hits === 0 ? 0.55 : 0.33) * fps);
+      const wait = Math.round((guard === 1 || next.hurt === 0 ? 0.55 : 0.33) * fps);
       for (let i = 0; i < wait; i++) round.update(1 / fps);
       t += wait / fps;
       const m = next.mark;
       const [dx, dy, dz] = [m.x - from.x, m.y - from.y, m.z - from.z];
       const way = G.wayOf(Math.atan2(dx, -dz) + (r() - 0.5) * off, Math.atan2(dy, Math.hypot(dx, dz)) + (r() - 0.5) * off, { x: 0, y: 0, z: 0 });
       round.shot();
-      const struck = round.strikes(from, way, G.PISTOL.reach, 0);
-      if (struck) round.hit(struck);
+      const struck = round.strikes(from, way, PISTOL.reach, 0);
+      if (struck) round.hit([struck], PISTOL);
     }
     return { seconds: round.seconds, accuracy: round.accuracy, over: round.state === 'over', t };
   };
@@ -282,6 +365,13 @@ console.log('The range');
   check(shaky.over && shaky.accuracy < 0.95 && shaky.seconds > good.seconds, 'a shaky hand takes longer', `${shaky.seconds.toFixed(1)} s, ${Math.round(shaky.accuracy * 100)}%`);
   for (let i = 0; i < 60 * 5; i++) round.update(1 / 60);
   check(round.state === 'ready' && round.left === round.targets.length && round.targets.every((o) => o.down === 0), 'then they all get up again');
+  // A shotgun hits one board several times, and may drop two
+  round.again();
+  round.shot();
+  const boards = round.targets.filter((o) => o.spot.kind !== 'plate');
+  const near = (target) => ({ target, part: 'chest', far: 6 });
+  check(round.hit([...Array(5).fill(near(boards[0])), ...Array(3).fill(near(boards[1]))], SHOTGUN) === 1 && round.hits === 1 && boards[1].hurt === 48, 'the pellets of one shot count together, as one hit');
+  round.again();
   check(round.strikes(from, G.wayOf(G.RANGE.heading + Math.PI, 0, { x: 0, y: 0, z: 0 }), 100, 0) === null, 'nothing is hit behind the player');
   check(G.partAt('board', 0, 1.72, 0) === 'head' && G.partAt('board', 0.2, 1.3, 0) === 'chest' && G.partAt('board', 0.2, 1.72, 0) === null && G.partAt('board', 0, 0.4, 0) === null, 'the head, the chest, and nothing beside them');
   // Barriers are low enough to shoot over

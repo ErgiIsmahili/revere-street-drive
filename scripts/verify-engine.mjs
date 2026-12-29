@@ -186,6 +186,9 @@ const SPORTY = ['supra', 'motorcycle', 'porsche911', 'amggt', 'ferrari458', 'ave
 /** Next to the middle, how loud 2 to 3.5, 3.5 to 6 and 6 to 11 kHz may be (dB). */
 const TREBLE = { idle: [-17, -31, -45], pull: [-12.5, -21, -32], boost: [-11.5, -20, -32], coast: [-15, -26, -36] };
 const all = [...new Set([...Object.keys(CAR_BODIES), ...SPORTY])].filter((id) => id !== 'bicycle').map((id) => [id, engineOf(id)]);
+// Teslas from the street have a motor as well
+for (const id of ['sedan_model3', 'suv_modely']) all.push([id, engineOf('camry', id)]);
+check(all.slice(-2).every(([, engine]) => engine.electric), 'a Tesla is electric');
 const vehicles = all.filter(([, engine]) => !engine.electric);
 for (const car of ['sedan_corolla', 'hatchback_prius', 'suv_crv', 'minivan_odyssey', 'van_promaster', 'pickup_ranger']) vehicles.push([car.split('_')[0], engineOf('camry', car)]);
 check(engineOf('bicycle') === null, 'a bicycle has no engine');

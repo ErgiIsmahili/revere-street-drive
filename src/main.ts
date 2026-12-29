@@ -1571,8 +1571,8 @@ async function bootstrap(): Promise<void> {
     simulate(dt);
     if (!started && !(shaders.readyForFirstFrame() && shaders.sentForFirstFrame())) return;
     if (started && !drawing) return;
-    // While the Garage is open it has the screen to itself
-    if (!shop.draw()) {
+    // While the Garage or the Armory is open it has the screen to itself
+    if (!shop.draw() && !gunplay?.armory.draw()) {
       shaders.beforeFrame();
       if (postEnabled && postPipeline) postPipeline.render(elapsed);
       else renderer.render(scene, camera);
@@ -1965,7 +1965,7 @@ async function bootstrap(): Promise<void> {
       boostBar.style.width = '0%';
       driftPill.classList.toggle('hidden', !aboard.drifting);
       setText(camBadge, CAMERA_META[cameraRig.mode].badge);
-      const engine = engineOf(aboard.car);
+      const engine = engineOf(aboard.car, aboard.street);
       const revs = engine ? gearbox.update(dt, engine, aboard.speed, null, aboard.drifting) : gearbox.now;
       audio.drive(engine, revs, { mph, drifting: aboard.drifting, nitro: aboard.boosting });
     } else if (player.active) {
