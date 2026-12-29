@@ -134,7 +134,7 @@ export class FriendVehicle {
   /** Puts people in it, by seat. `far` is how far away the player is (m). */
   public carry(people: ReadonlyMap<number, LookChoice>, far: number): void {
     const { parts } = this.body;
-    // Windows of cars from the street are part of a picture
+    // Nobody can look into cars from the street
     if (!parts || this.vehicle.street || (far > PEOPLE && !this.two)) this.seating.clear();
     else this.seating.seat({ car: this.vehicle.id, cabin: this.cabin, body: parts.root }, people);
   }
