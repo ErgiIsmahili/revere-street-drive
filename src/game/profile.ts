@@ -168,7 +168,7 @@ export class ProfileStore {
     if (what.name !== undefined) next.name = cleanName(what.name);
     if (what.look) next.look = cleanLook(what.look);
     // Only a vehicle of theirs, in the color they paid for
-    if (what.vehicle) next.vehicle = this.owns(what.vehicle.car) ? { ...what.vehicle, paint: this.paintOf(what.vehicle.car) } : this.profile.vehicle;
+    if (what.vehicle) next.vehicle = this.owns(what.vehicle.car) ? { ...what.vehicle, paint: what.vehicle.street ? what.vehicle.paint : this.paintOf(what.vehicle.car) } : this.profile.vehicle;
     this.set(next, Object.keys(what) as (keyof Profile)[]);
   }
 

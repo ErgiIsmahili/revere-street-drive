@@ -9,7 +9,7 @@ import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { type LoadedGLB, assetManager } from './assetManager';
 import { type Drivetrain, Legs, roadShade, swingStand, turnCranks } from './bicycle';
 import { buildGarageCar, forgetOldGarageCars, garageCarLater, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
-import { NpcCarSpec, buildTrafficCarMeshFromAsset, loadNormalizedCarAsset } from './npcVehicleFleet';
+import { type NpcCarSpec, buildStreetCar, loadStreetCar } from './npcVehicleFleet';
 import { EasyState, HandlingMode, RoadGuide, WantedTurn, createEasyState, stepEasyDriving } from './easyDriving';
 import type { Solid } from './crashVoice';
 import { STEERING_WHEEL } from './carInterior';
@@ -348,7 +348,7 @@ export class CarController {
   private pickTicket = 0;
   private modelReadyPromise: Promise<void> = Promise.resolve();
   private paintMat: THREE.MeshPhysicalMaterial | null = null;
-  private frontWheelPivots: THREE.Group[] = [];
+  private frontWheelPivots: THREE.Object3D[] = [];
   private wheelMeshes: THREE.Object3D[] = [];
   private drivetrain: Drivetrain | null = null;
   private readonly legs = new Legs();
@@ -728,15 +728,15 @@ export class CarController {
 
     // Upgrade Ferrari 458 Italia to real Draco-compressed 3D GLB model with clearcoat paint & spinning wheels
     if (streetCar) {
-      this.modelReadyPromise = loadNormalizedCarAsset(streetCar).then((asset) => {
-        if (loadGen !== this.modelLoadGen || !asset) return;
-        const { group } = buildTrafficCarMeshFromAsset(asset, true);
-        group.position.y = 0.16;
-        group.userData.shared = true;
-        replaceStandIn(group);
-        this.damage.fit(group, d, null, []);
-        this.frontWheelPivots = [];
-        this.wheelMeshes = [];
+      this.modelReadyPromise = loadStreetCar(streetCar).then((model) => {
+        if (loadGen !== this.modelLoadGen || !model) return;
+        const { root, wheels, frontPivots } = buildStreetCar(model, customPaintHex ?? streetCar.paints[0]);
+        root.position.y = 0.16;
+        root.userData.shared = true;
+        replaceStandIn(root);
+        this.damage.fit(root, d, null, []);
+        this.frontWheelPivots = frontPivots;
+        this.wheelMeshes = wheels;
       });
     } else if (ready) {
       showGarageCar(ready);

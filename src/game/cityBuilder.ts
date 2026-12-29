@@ -87,7 +87,8 @@ import { buildBusYard } from './busYard';
 import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, schoolyardCourtLimits, SCHOOLYARD_TREES } from './playgrounds';
 import { buildSchools, courtyardTrees, schoolShrubs } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
-import { NPC_CAR_FLEET, NpcCarSpec, mountChunkedParkedGlbFleet } from './npcVehicleFleet';
+import { NPC_CAR_FLEET, NpcCarSpec, kindOf, paintOf } from './npcVehicleFleet';
+import { ParkedFleet, type ParkedSpot } from './parkedFleet';
 import { buildRevereStreetDetails } from './streetDetails';
 import { buildStreetWear, wornPaint } from './streetWear';
 import { wearInputs, wearLook, wearSwitch } from './wear';
@@ -144,6 +145,7 @@ export interface ParkedCarSpot {
   z: number;
   heading: number;
   car: NpcCarSpec;
+  paint: number;
   /** Takes the car off the street, for when the player drives away in it. */
   take: () => void;
 }
@@ -173,6 +175,8 @@ export interface CityWorld {
   tennisCourts: BuiltTennisCourt[];
   blueLine: BlueLineSystem;
   parkedCars: ParkedCarSpot[];
+  /** Call once the camera is where it will be in this frame. */
+  drawParkedCars: (camera: THREE.Camera) => void;
   queryTrafficControl: (x: number, z: number, ux: number, uz: number) => TrafficControlState;
   /** Meters to the closest red light and stop sign lines ahead, for the autopilot. */
   queryStopLines: (x: number, z: number, ux: number, uz: number) => { red: number; sign: number; light: number };
@@ -3798,7 +3802,7 @@ function buildParkedCars(
   collider: SpatialColliderGrid,
   chunkMgr: SpatialChunkManager,
   lotCarSpots: [number, number, number][] = []
-): ParkedCarSpot[] {
+): { parkedCars: ParkedCarSpot[]; fleet: ParkedFleet | null } {
   const streetSpots: [number, number, number][] = [];
   const curbLineBuf = createBuffers();
   let rng = 4219;
@@ -4048,23 +4052,25 @@ function buildParkedCars(
     ...drivewayCars.filter(([x, z, ang]) => !crossingAt(x, z) || Math.abs(getTerrainPitchRoll(x, z, ang, 1.9).pitch) + Math.abs(getTerrainPitchRoll(x, z, ang, 1.9).roll) < 0.24).map(([x, z, ang]) => ({ x, z, ang, y: getTerrainHeight(x, z) + 0.05 })),
   ];
 
-  if (allSpots.length === 0) return [];
+  if (allSpots.length === 0) return { parkedCars: [], fleet: null };
 
   const parkedCars: ParkedCarSpot[] = [];
   const parkedGroup = new THREE.Group();
   parent.add(parkedGroup);
   const fallbackPlacements: InstancedPlacement[] = [];
-  const glbPlacementsByFleet = new Map<number, InstancedPlacement[]>();
+  const placements: ParkedSpot[] = [];
 
   for (let i = 0; i < allSpots.length; i++) {
     const sp = allSpots[i];
     if (inBarrier(sp.x, sp.z, 3.3)) continue;
-    // Deterministic hash across all 9 downloaded CC0 realistic vehicle archetypes
-    const fleetIdx = (i * 7 + Math.abs(Math.round(sp.x + sp.z))) % NPC_CAR_FLEET.length;
-    const spec = NPC_CAR_FLEET[fleetIdx];
+    // Always the same car in the same place, for everybody
+    const kind = kindOf(chanceAt(sp.x, sp.z, 1));
+    const spec = NPC_CAR_FLEET[kind];
+    const paint = paintOf(spec, chanceAt(sp.x, sp.z, 2));
     const slope = getTerrainPitchRoll(sp.x, sp.z, sp.ang, 1.9);
-    const glbList = glbPlacementsByFleet.get(fleetIdx) ?? [];
-    const placement: InstancedPlacement = {
+    const placement: ParkedSpot = {
+      kind,
+      paint,
       x: sp.x,
       y: sp.y,
       z: sp.z,
@@ -4075,22 +4081,22 @@ function buildParkedCars(
       sy: 1,
       sz: 1,
     };
-    glbList.push(placement);
+    placements.push(placement);
     parkedCars.push({
       x: sp.x,
       z: sp.z,
       heading: sp.ang,
       car: spec,
+      paint,
       take: () => {
         placement.sx = placement.sy = placement.sz = 0; // in case its model is still loading
         parkedCars.splice(parkedCars.findIndex((c) => c.car === spec && c.x === sp.x && c.z === sp.z), 1);
         chunkMgr.removeInstancesAt(parkedGroup, sp.x, sp.z);
       },
     });
-    glbPlacementsByFleet.set(fleetIdx, glbList);
 
-    const sc = spec.isSuv ? 1.04 : 0.98;
-    const sy = spec.isSuv ? 1.14 : 0.96;
+    const sc = spec.shape === 'sedan' ? 0.98 : 1.04;
+    const sy = spec.height / 1.55;
     fallbackPlacements.push({
       x: sp.x,
       y: sp.y,
@@ -4101,7 +4107,7 @@ function buildParkedCars(
       sx: sc,
       sy,
       sz: sc,
-      colorHex: spec.colorHex,
+      colorHex: paint,
     });
   }
 
@@ -4144,10 +4150,14 @@ function buildParkedCars(
     { chunkSize: 220, maxDist: 200 }
   );
 
-  // Mount 100% downloaded realistic CC0 3D car GLBs across all street & parking-lot spots!
-  mountChunkedParkedGlbFleet(glbPlacementsByFleet, parkedGroup, fallbackGroup, chunkMgr);
+  // The real models take their places as soon as they are here
+  return { parkedCars, fleet: new ParkedFleet(placements, parkedGroup, fallbackGroup, chunkMgr) };
+}
 
-  return parkedCars;
+/** A number from 0 to 1 that belongs to a place. */
+function chanceAt(x: number, z: number, salt: number): number {
+  const v = Math.sin(Math.round(x * 4) * 12.9898 + Math.round(z * 4) * 78.233 + salt * 37.719) * 43758.5453;
+  return v - Math.floor(v);
 }
 
 /**
@@ -6128,7 +6138,7 @@ export async function buildRevereWorld(
   await nextPaint();
   buildResidentialYards(group, roadGrid, collider, foliageTex, flowerBushTex, chunkMgr, windTimeUniform);
   await breathe();
-  const parkedCars = buildParkedCars(
+  const { parkedCars, fleet: parkedFleet } = buildParkedCars(
     group,
     roadGrid,
     collider,
@@ -6332,6 +6342,7 @@ export async function buildRevereWorld(
     tennisCourts: parksAndCourts.tennisCourts,
     blueLine,
     parkedCars,
+    drawParkedCars: (camera) => parkedFleet?.draw(camera),
     queryTrafficControl: trafficSignals.queryControl,
     queryStopLines: trafficSignals.stopLines,
     aerialGround,

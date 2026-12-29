@@ -176,7 +176,7 @@ const SPORTY = ['supra', 'motorcycle', 'porsche911', 'amggt', 'ferrari458', 'ave
 /** Next to the middle, how loud 2 to 3.5, 3.5 to 6 and 6 to 11 kHz may be (dB). */
 const TREBLE = { idle: [-17, -31, -45], pull: [-12.5, -21, -32], boost: [-11.5, -20, -32], coast: [-15, -26, -36] };
 const vehicles = [...new Set([...Object.keys(CAR_BODIES), ...SPORTY])].filter((id) => id !== 'bicycle').map((id) => [id, engineOf(id)]);
-for (const car of ['sedan_silver', 'hatchback_beige', 'suv_white', 'minivan', 'pickup_blue']) vehicles.push([car.split('_')[0], engineOf('camry', car)]);
+for (const car of ['sedan_corolla', 'hatchback_prius', 'suv_crv', 'minivan_odyssey', 'van_promaster', 'pickup_ranger']) vehicles.push([car.split('_')[0], engineOf('camry', car)]);
 check(engineOf('bicycle') === null, 'a bicycle has no engine');
 const levels = {};
 for (const [id, engine] of vehicles) {
