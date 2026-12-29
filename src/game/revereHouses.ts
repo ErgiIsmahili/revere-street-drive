@@ -2136,7 +2136,9 @@ export class HouseBuilder {
       const each = (wide - 0.22) / Math.max(1, panes.length);
       panes.forEach((c, i) => {
         const [cell, pw, ph] = WINDOWS[c];
-        const [u, y, h] = [x + (i - (panes.length - 1) / 2) * each, y0 + 0.2, Math.min(ph, y1 - y0 - 0.3)];
+        const [u, h] = [x + (i - (panes.length - 1) / 2) * each, Math.min(ph, y1 - y0 - (tall && !rise ? 0.45 : 0.3))];
+        // In a tall one they are closer to its roof than to its foot
+        const y = tall ? Math.max(y0 + 0.2, y1 - (rise ? 0.05 : 0.22) - h) : y0 + 0.2;
         if (shut && c !== 'o' && c !== 'v') this.leaves(u, y, Math.min(pw, each - 0.06), h, zf, each / 2 + 0.08, shut);
         if (c === 'o') this.fan(u, y + (y1 - y0 - 0.3) / 2, zf, 0.36, 0.36, trim, true);
         else if (c === 'h') this.lunette(u, y + Math.max(0, (y1 - y0 - 0.9) / 2), zf, Math.min(0.62, dw - 0.2), trim);
@@ -2834,8 +2836,8 @@ export class HouseBuilder {
 
     // ---- where the front stands: from left to right, how far out it is below the living floor, on that floor and above it, where that is not D
     const cuts: [number, number, (number | null)?, (number | null)?, (number | null)?][] = [];
+    const flush = (kind: Skin): number => (hangs(kind) ? D : D - jut);
     if (jut && spec.panels) {
-      const flush = (kind: Skin): number => (hangs(kind) ? D : D - jut);
       const plain = flush(spec.skin === 'brick' || (spec.facing && !spec.facing[2] && spec.facing[0] !== 'stucco') ? 'brick' : 'siding');
       cuts.push([-W, W, null, plain, plain]);
       for (const [a, b, kind, , from = 0, to = 9] of spec.panels) if (from <= 0 && (to === 'gable' || to >= 1)) cuts.push([a * W, b * W, null, flush(kind), flush(kind)]);
@@ -2853,8 +2855,16 @@ export class HouseBuilder {
       const lap = hangs(this.skinAt(spec, at * W, raise + 0.2, raise)[0]) ? jut : 0;
       cuts.push([(at - half) * W, (at + half) * W, D + out - lap, D + out, D + out]);
     }
-    if (spec.inset) cuts.push([spec.inset[0] * W, spec.inset[1] * W, D - spec.inset[2] - jut, D - spec.inset[2], D - spec.inset[2]]);
-    const pits = wells.map((well): (typeof cuts)[number] => [...well, D - nook, D - nook]);
+    if (spec.inset) {
+      const [a, b, back] = spec.inset;
+      cuts.push([a * W, b * W, D - back - jut, D - back, D - back]);
+      // Brick stands flush with the lower level there too
+      if (jut) for (const [p, q, kind, , from = 0, to = 9] of spec.panels ?? []) if (!hangs(kind) && from <= 0 && (to === 'gable' || to >= 1) && q > a && p < b) cuts.push([Math.max(a, p) * W, Math.min(b, q) * W, null, flush(kind) - back, flush(kind) - back]);
+      if (jut) for (const [p, q, kind, , from = 0, to = 9] of spec.panels ?? []) if (hangs(kind) && from < 0 && q > a && p < b && (to === 'gable' || to > 0)) cuts.push([Math.max(a, p) * W, Math.min(b, q) * W, null, D - jut - back, D - jut - back]);
+    }
+    /** The wall that the recess of a foyer is in, further back in a part of the front that stands back. */
+    const D0 = spec.inset && doorX > spec.inset[0] * W && doorX < spec.inset[1] * W ? D - spec.inset[2] : D;
+    const pits = wells.map((well): (typeof cuts)[number] => [...well, D0 - nook, D0 - nook]);
     cuts.push(...pits);
     /** The deck on a wall, where no part of the house stands further out than that. */
     const shelf0 = terrace && ([terrace[0], terrace[1], terrace[2], null, null] as [number, number, number, null, null]);
@@ -3391,7 +3401,7 @@ export class HouseBuilder {
     }
 
     /** The wall that the front door is in. */
-    const F = foyer ? D : wallAt(doorX);
+    const F = foyer ? D0 : wallAt(doorX);
     let openZ = D;
     /** Where the walk to the street begins, and how far the steps reach to one side of that. */
     let [walkX, aside] = [gates[0], 0];
@@ -3695,7 +3705,14 @@ export class HouseBuilder {
         const own = this.turnTo(s);
         const [u, v] = [-s * (z - 0.6), s * face + 1.15];
         this.box(u - 0.6, masonry ? Math.min(yard - 0.2, y - 0.2) : y - 0.16, v - 1.15, u + 0.6, y, v, tread, 'kb', masonry ? block : 'solid');
-        if (y - yard > 0.2) this.steps(u, v, y, spec.stepWidth ?? 1.2, 'front', tread, rail, railCell, skirt, false, flank);
+        if (y - yard > 0.2) {
+          for (const e of [-0.6, 0.6]) {
+            const [p, q]: V3[] = e < 0 ? [[u + e, 0, v - 1.15], [u + e, 0, v]] : [[u + e, 0, v], [u + e, 0, v - 1.15]];
+            if (!masonry) this.panel('lattice', [p[0], yard - 0.1, p[2]], [q[0], yard - 0.1, q[2]], [q[0], y - 0.16, q[2]], [p[0], y - 0.16, p[2]], skirt);
+            this.railing([p[0], y, p[2]], [q[0], y, q[2]], rail, railCell, 0.92, false);
+          }
+          this.steps(u, v, y, spec.stepWidth ?? 1.2, 'front', tread, rail, railCell, skirt, false, flank);
+        }
         this.f = own;
         walks.push([face + s * (1.5 + stairRun), z - 0.6]);
       } else if (at !== undefined && open && y - yard <= 0.2) walks.push([face + s * 0.6, z - 0.6]);
