@@ -36,8 +36,12 @@ interface BlockSpec extends HallSpec {
   siding?: boolean;
   /** Direction the front faces (the building's `f`), where the map has it wrong. */
   face?: number;
-  /** Plain front with a door and a row of narrow windows instead of shop windows. */
-  blank?: boolean;
+  /** Plain front with a door and a row of narrow windows instead of shop windows. With 'front' nothing at all on the ground floor in front, with 'all' on no wall. */
+  blank?: boolean | 'front' | 'all';
+  /** Windows that are round at the top: 'all' of them, or those on the 'ground' or 'top' floor. */
+  arched?: 'all' | 'ground' | 'top';
+  /** Corner of a shop cut off, with its door in there: which one as seen from the front, and how many meters of each wall it takes. */
+  corner?: ['left' | 'right', number];
   /** Height of the ground floor in meters. */
   ground?: number;
   /** Smooth stucco instead of brick. */
@@ -73,6 +77,9 @@ interface Look {
   siding: boolean;
   stucco: boolean;
   blank: boolean;
+  /** Walls with nothing on them. */
+  empty: 'front' | 'all' | null;
+  arched: 'all' | 'ground' | 'top' | null;
   bays: boolean;
   balconies: boolean;
   garage: number;
@@ -90,6 +97,8 @@ interface Wall {
   front: boolean;
   /** Touching the next building, so no windows. */
   party: boolean;
+  /** The cut-off corner with the shop door. */
+  corner?: boolean;
 }
 
 const dark = rgb('#2b2e32');
@@ -176,6 +185,8 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
     siding,
     stucco: photo?.stucco === true,
     blank: photo?.blank === true,
+    empty: typeof photo?.blank === 'string' ? photo.blank : null,
+    arched: photo?.arched ?? null,
     bays: photo?.bays ?? (kind === 'walkup' ? R() < 0.66 : kind === 'shops' && R() < 0.4),
     balconies: photo?.balconies ?? (kind === 'garden' ? R() < 0.45 : kind === 'modern' && R() < 0.6),
     garage: photo?.garage ?? 0,
@@ -185,7 +196,7 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
 }
 
 /** Outline as straight walls, small jogs and near-straight corners removed, counterclockwise from above. */
-function wallsOf(b: BuildingData, site: HouseSite): { walls: Wall[]; pts: [number, number][] } {
+function wallsOf(b: BuildingData, site: HouseSite, corner?: BlockSpec['corner']): { walls: Wall[]; pts: [number, number][] } {
   let pts = b.p.map((p): [number, number] => [p[0], p[1]]);
   if (Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.05) pts.pop();
   let area = 0;
@@ -205,6 +216,24 @@ function wallsOf(b: BuildingData, site: HouseSite): { walls: Wall[]; pts: [numbe
     }
   }
   const [fx, fz] = [Math.sin(b.f ?? 0), Math.cos(b.f ?? 0)];
+  let cutAt = -1;
+  if (corner) {
+    // The longest wall toward the front, and its end on that side
+    const edge = pts.map((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      return (-(q[1] - p[1]) * fx + (q[0] - p[0]) * fz) / L > 0.72 ? L : 0;
+    });
+    const at = (edge.indexOf(Math.max(...edge)) + (corner[0] === 'right' ? 1 : 0)) % pts.length;
+    const [p, v, q] = [pts[(at + pts.length - 1) % pts.length], pts[at], pts[(at + 1) % pts.length]];
+    const along = (e: [number, number]): [number, number] => {
+      const L = Math.hypot(e[0] - v[0], e[1] - v[1]);
+      const t = Math.min(corner[1], L * 0.45) / L;
+      return [v[0] + (e[0] - v[0]) * t, v[1] + (e[1] - v[1]) * t];
+    };
+    pts.splice(at, 1, along(p), along(q));
+    cutAt = at;
+  }
   const walls = pts.map((p, i): Wall => {
     // Clockwise in x-z is counterclockwise seen from above, so the outside is on this side
     const q = pts[(i + 1) % pts.length];
@@ -213,6 +242,7 @@ function wallsOf(b: BuildingData, site: HouseSite): { walls: Wall[]; pts: [numbe
     const [cx, cz] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
     let hits = 0;
     for (const t of [-0.35, 0, 0.35]) if (site.blocked(cx + (q[0] - p[0]) * t + nx * 1.0, cz + (q[1] - p[1]) * t + nz * 1.0, 0.05)) hits++;
+    if (i === cutAt) return { cx, cz, nx, nz, L, front: false, party: false, corner: true };
     return { cx, cz, nx, nz, L, front: nx * fx + nz * fz > 0.72, party: hits >= 2 };
   });
   if (!walls.some((w) => w.front && w.L > 2)) {
@@ -348,7 +378,7 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
     h.clean = false;
     return;
   }
-  const { walls, pts } = wallsOf(b, site);
+  const { walls, pts } = wallsOf(b, site, own.corner);
   const shopWalls = walls.filter((w) => w.L > 3 && !w.party && facesShops(w));
   const k = lookOf(b, shopWalls.length ? facesShops(shopWalls[0]) : undefined, R);
   if (k.kind === 'shops' || k.kind === 'strip') for (const w of shopWalls) w.front = true;
@@ -374,7 +404,15 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
     h.panel('solid', [ax, lo, az], [a[0], lo, a[1]], [a[0], hi, a[1]], [ax, hi, az], c);
     h.panel('solid', [d[0], lo, d[1]], [bx, lo, bz], [bx, hi, bz], [d[0], hi, d[1]], c);
   };
-  const window = (x: number, y: number, w: number, hh: number, cell: 'win' | 'winBlind' | 'winDark' | 'winPair' | 'slider', z = 0): void => {
+  const window = (x: number, y: number, w: number, hh: number, cell: 'win' | 'winBlind' | 'winDark' | 'winPair' | 'slider', z = 0, f = -1): void => {
+    if (k.arched && f >= 0 && (k.arched === 'all' || f === (k.arched === 'top' ? k.floors - 1 : 0))) {
+      // As high as the others in all
+      const up = Math.min(w / 2, 0.62);
+      h.hung('f', x, y, w, hh - up, cell, trim, 0.05, z);
+      h.fan(x, y + hh - up, z, w / 2, up, trim);
+      h.box(x - w / 2 - 0.09, y - 0.12, z, x + w / 2 + 0.09, y, z + 0.11, k.siding ? trim : stone, 'k');
+      return;
+    }
     h.hung('f', x, y, w, hh, cell, trim, 0.05, z);
     if (k.kind === 'modern') return;
     if (!k.siding && k.kind !== 'garden' && k.kind !== 'row') {
@@ -510,6 +548,21 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
     band(-L / 2, 0, L / 2, 0, tall - 0.14, tall + 0.1, 0.26, k.cornice);
   };
 
+  /** The shop door in a cut-off corner, and a window on each floor above it. */
+  const cornerDoor = (L: number, tall: number): void => {
+    const metal = rgb('#9a9ea3');
+    const w = Math.min(L - 0.5, 1.7);
+    h.hung('f', 0, 0.02, w, 2.9, 'solid', dark, 0.03, 0);
+    h.hung('f', 0, 0.05, Math.min(1.06, w - 0.1), 2.2, 'shopDoor', metal, 0.05, 0);
+    h.hung('f', 0, 2.3, Math.min(1.06, w - 0.1), 0.52, 'winSmall', metal, 0.05, 0);
+    if (k.awning) {
+      const [y, half] = [Math.max(2.75, Math.min(3.05, tall - 0.4)), L / 2 + 0.15];
+      h.quad(h.detail, [-half, y - 0.55, 1.05], [half, y - 0.55, 1.05], [half, y + 0.35, 0.06], [-half, y + 0.35, 0.06], h.cell('solid'), k.awning);
+      h.box(-half, y - 0.78, 1.02, half, y - 0.55, 1.06, k.awning, 'tb');
+    } else h.box(-L / 2 + 0.05, tall - 0.88, 0, L / 2 - 0.05, tall - 0.16, 0.16, k.sign, 'k');
+    for (let f = 1; f < k.floors; f++) window(0, floorY(f) + 0.75, Math.min(1, L - 0.7), 1.65, anyWin(), 0, f);
+  };
+
   /** Where brandBuildings.ts puts the named business on this wall, so the shop windows leave room for it. */
   const holeIn = (w: Wall): [number, number] | null => {
     if (!k.signed) return null;
@@ -548,6 +601,11 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
     if (base > 0.3 && show) h.box(a, low, 0, c, base - 0.05, 0.05, rgb('#a9a69f'), 'kb', 'concrete');
 
     if (w.party) continue;
+    if (w.corner && (k.kind === 'shops' || k.kind === 'strip')) {
+      cornerDoor(L, k.ground);
+      cornice(a, 0, c, 0, true);
+      continue;
+    }
     if (!w.front && L > 5) {
       const at = (x: number, z: number): [number, number] => [w.cx + w.nz * x + w.nx * z, w.cz - w.nx * x + w.nz * z];
       blockThings(h, L, Math.min(0.3, getTerrainHeight(...at(0, 0.3)) - y0), top, Math.max(1, k.floors * (k.kind === 'walkup' || k.kind === 'garden' ? 2 : 1)), [w.cx, w.cz], (x) => site.street(...at(x, 0.3)) > 0.9 && !site.blocked(...at(x, 0.5), 0.1));
@@ -561,8 +619,15 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
       }
     }
 
+    if (k.empty === 'all') {
+      cornice(a, 0, c, 0, front || k.kind === 'garden' || k.kind === 'row');
+      continue;
+    }
+
     if (k.kind === 'strip') {
-      if (front) {
+      if (front && k.empty) {
+        // Nothing but the wall
+      } else if (front) {
         shopfront(L, k.ground, holeIn(w));
       } else if (show) {
         for (let x = a + 2.5; x < c - 1.5; x += 6) if (R() < 0.5) h.hung('f', x, 1.9, 1.3, 0.7, 'winSmall', trim, 0.04, 0);
@@ -607,10 +672,10 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
             h.railing([x - bw, fy, 1.2], [x + bw, fy, 1.2], dark, 'iron', 1.0);
             h.railing([x - bw, fy, 0.05], [x - bw, fy, 1.2], dark, 'iron', 1.0, false);
             h.railing([x + bw, fy, 1.2], [x + bw, fy, 0.05], dark, 'iron', 1.0, false);
-          } else window(x, y, Math.min(1.7, zone / m - 0.5), 1.75, f % 3 ? 'winPair' : 'slider', zf);
+          } else window(x, y, Math.min(1.7, zone / m - 0.5), 1.75, f % 3 ? 'winPair' : 'slider', zf, f);
         }
       }
-      if (front) {
+      if (front && !k.empty) {
         // Lobby in the middle, shop glass or plain windows beside it
         const step = 3.4;
         for (let x = a + 2; x < c - 1.6; x += step) {
@@ -622,12 +687,13 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
         h.hung('f', -0.62, 0.05, 1.05, 2.2, 'shopDoor', rgb('#9a9ea3'), 0.07, 0);
         h.hung('f', 0.62, 0.05, 1.05, 2.2, 'shopDoor', rgb('#9a9ea3'), 0.07, 0);
         h.box(-1.9, 2.8, 0, 1.9, 2.98, 1.5, dark, 'k');
-      } else if (show) for (let x = a + 2; x < c - 1.2; x += 4.4) h.hung('f', x, 1.1, 1.5, 1.2, 'winPair', trim, 0.05, 0);
+      } else if (show && !front) for (let x = a + 2; x < c - 1.2; x += 4.4) h.hung('f', x, 1.1, 1.5, 1.2, 'winPair', trim, 0.05, 0);
       continue;
     }
 
     if (k.kind === 'shops') {
-      if (front) shopfront(L, k.ground, holeIn(w));
+      if (front && k.empty) band(a, 0, c, 0, k.ground - 0.14, k.ground + 0.1, 0.26, k.cornice);
+      else if (front) shopfront(L, k.ground, holeIn(w));
       else if (show && !k.signed && L > 6) for (let x = a + 3; x < c - 1.5; x += 4.6) h.hung('f', x, 1.5, 1.1, 1.2, 'winPair', trim, 0.05, 0);
       const bays = front && k.bays && L > 6.5 ? Math.max(1, Math.round(L / 7.5)) : 0;
       const taken: number[] = [];
@@ -649,7 +715,7 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
         for (let f = 1; f < k.floors; f++) for (let i = 0; i < n; i++) {
           const x = a + ((i + 0.5) * L) / n;
           if (taken.some((t) => Math.abs(t - x) < 2.0) || (!front && R() < 0.12)) continue;
-          window(x, floorY(f) + 0.75, 1.0, 1.65, anyWin());
+          window(x, floorY(f) + 0.75, 1.0, 1.65, anyWin(), 0, f);
         }
       }
       cornice(a, 0, c, 0, front);
@@ -658,7 +724,7 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
 
     // Walk-ups, garden apartments and rows
     const garden = k.kind !== 'walkup';
-    const count = !front || (L < 6 && walls.some((o) => o.front && o.L > L + 1)) ? 0 : k.kind === 'row' ? Math.max(1, Math.min(k.units, Math.floor(L / 4.4))) : Math.max(1, Math.round(L / (garden ? 15 : 14)));
+    const count = !front || k.empty || (L < 6 && walls.some((o) => o.front && o.L > L + 1)) ? 0 : k.kind === 'row' ? Math.max(1, Math.min(k.units, Math.floor(L / 4.4))) : Math.max(1, Math.round(L / (garden ? 15 : 14)));
     const doors = Array.from({ length: count }, (_, i) => a + ((i + 0.5) * L) / count);
     if (doors.length === 1 && L < 9.5 && k.kind === 'walkup') doors[0] = (R() < 0.5 ? -1 : 1) * L * 0.24;
     const bays: number[] = [];
@@ -691,7 +757,7 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
     if (show) {
       const gap = garden ? (k.kind === 'row' ? Math.max(2.2, L / Math.max(1, count) / Math.max(2, Math.round(L / Math.max(1, count) / 3.2))) : 3.3) : front ? 2.5 : 3.2;
       const n = Math.max(1, Math.round(L / gap));
-      for (let f = 0; f < k.floors; f++) for (let i = 0; i < n; i++) {
+      for (let f = front && k.empty ? 1 : 0; f < k.floors; f++) for (let i = 0; i < n; i++) {
         const x = a + ((i + 0.5) * L) / n;
         if (bays.some((t) => Math.abs(t - x) < 2.1)) continue;
         const nearDoor = k.kind === 'row' ? f === 0 && doors.some((d) => Math.abs(d - (L / count) * 0.22 - x) < 1.15) : doors.some((d) => Math.abs(d - x) < (garden ? 1.95 : f === 0 ? 1.95 : 0));
@@ -705,8 +771,8 @@ function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, see
           h.railing([x - 1.35, fy, 1.15], [x + 1.35, fy, 1.15], dark, 'iron', 0.95);
           h.railing([x - 1.35, fy, 0.05], [x - 1.35, fy, 1.15], dark, 'iron', 0.95, false);
           h.railing([x + 1.35, fy, 1.15], [x + 1.35, fy, 0.05], dark, 'iron', 0.95, false);
-        } else if (garden) window(x, y, k.kind === 'row' ? 1.25 : 1.75, 1.35, k.kind === 'row' ? 'winPair' : 'slider');
-        else window(x, y, 1.02, 1.7, anyWin());
+        } else if (garden) window(x, y, k.kind === 'row' ? 1.25 : 1.75, 1.35, k.kind === 'row' ? 'winPair' : 'slider', 0, f);
+        else window(x, y, 1.02, 1.7, anyWin(), 0, f);
       }
     }
     cornice(a, 0, c, 0, front || garden);
