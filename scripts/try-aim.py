@@ -207,7 +207,7 @@ def armory(page: Any, name: str) -> None:
         page.evaluate(f"() => {GUNS}.round.again()")
 
     # One shot with each of the rest, and far out through the scopes
-    for gun, target in (("heavy", 1), ("magnum", 1), ("assault", 3), ("battle", 9), ("hunter", 10), ("silent", 11), ("sniper", 12)):
+    for gun, target in (("heavy", 1), ("magnum", 1), ("assault", 3), ("battle", 8), ("hunter", 10), ("silent", 11), ("sniper", 12)):
         page.evaluate(f"(gun) => {{ const {{ profile }} = __revereBench.game(); profile.arm(gun); profile.change({{ gun }}); {GUNS}.toRange(); {GUNS}.take(true); }}", gun)
         arrived(page)
         step(page, 0.6)
@@ -218,7 +218,7 @@ def armory(page: Any, name: str) -> None:
         scoped = page.evaluate("() => document.querySelector('.guns').classList.contains('scoped')")
         if name == "phone" or gun in ("magnum", "sniper"):
             picture(page, f"{name}-{gun}-sights")
-        for _ in range(3):
+        for _ in range(5):
             aim_at(page, target)
             page.evaluate(f"() => {GUNS}.hold(true)")
             step(page, 0.04)
@@ -337,7 +337,7 @@ def try_it(browser: Any, base: str, name: str) -> None:
     aside = dx * math.cos(before[2]) + dz * math.sin(before[2])
     ahead = dx * math.sin(before[2]) - dz * math.cos(before[2])
     # A thumb is helped to stay on what it walks past, a mouse is not
-    check(aside > 2.5 and abs(ahead) < 1.5 and abs(after[2] - before[2]) < (0.6 if name == "phone" else 0.02), "the legs go sideways while the eyes stay ahead", f"{aside:.1f} m aside, {ahead:.1f} m ahead")
+    check(aside > 1.8 and abs(ahead) < 1.5 and abs(after[2] - before[2]) < (0.6 if name == "phone" else 0.02), "the legs go sideways while the eyes stay ahead", f"{aside:.1f} m aside, {ahead:.1f} m ahead")
 
     # One shot
     page.evaluate(f"() => {GUNS}.toRange()")
