@@ -1,4 +1,4 @@
-// Room server d219f2e171ad
+// Room server dd6432629108
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -512,8 +512,11 @@ var MONEY = {
   },
   /** For beating the bot. Less than rides pay in the same time, so that nobody has to farm it. */
   bot: { basketball: 150, tennis: 150 },
-  /** For a race against others: for each one who was slower, up to so much, and something for everybody else who got there. */
-  race: { each: 75, most: 300, finished: 25 },
+  /**
+   * For a race against others: for each one who was slower, up to so much, and something for everybody else who got there. And for a
+   * medal (raceMedals.ts), once for each on every course.
+   */
+  race: { each: 75, most: 300, finished: 25, medals: { bronze: 250, silver: 750, gold: 1500 } },
   /** What players can put on a game against each other. The winner takes both. */
   bets: [0, 50, 100, 250, 500, 1e3, 2500, 5e3, 1e4],
   /** Rides to finish before betting opens, so that nobody replays the tutorial for cash to lose to a friend. */
@@ -1554,7 +1557,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "d219f2e171ad";
+var VERSION2 = "dd6432629108";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(

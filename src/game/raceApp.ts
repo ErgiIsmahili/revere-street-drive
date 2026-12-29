@@ -1,9 +1,12 @@
+import { MONEY } from '../data/money';
 import type { RaceCourse } from '../data/raceCourses';
+import { MEDALS, MEDAL_TIMES, medalName, newMedals } from '../data/raceMedals';
 import type { RaceNews } from '../net/race';
 import type { GameContext } from './context';
-import { h } from './dom';
+import { dollars, h } from './dom';
 import { sayDistance } from './gpsGuide';
-import { raceTime, type RaceWay } from './raceWay';
+import { medalSign } from './raceHud';
+import { raceTime, wholeTime, type RaceWay } from './raceWay';
 
 /** A checkered flag. */
 const FLAG = 'M5 21V4M5 4c4-2 6 2 10 1 1.6-.3 3-1 4-1.5v10c-1 .5-2.4 1.2-4 1.5-4 1-6-3-10-1M9.5 3.8v9.5M14.5 5v9.6M5 9c4-2 6 2 10 1 1.6-.3 3-1 4-1.5';
@@ -53,6 +56,23 @@ export function mountRaceApp(ctx: GameContext, does: Does): RaceApp {
   const app = phone.add({ id: 'races', name: 'Races', icon: FLAG, color: 'linear-gradient(160deg, #3f4650, #17191c)', order: 25, onOpen: () => draw() });
   let drawn = '';
 
+  /** The three medals of a course: the time each takes, and what it pays or that they have it. */
+  const medals = (course: string): HTMLElement | null => {
+    const times = MEDAL_TIMES[course];
+    if (!times) return null;
+    const toGet = newMedals(ctx.profile.me.medals[course], 'gold');
+    return h(
+      'ul',
+      { class: 'race-medals' },
+      ...MEDALS.map((medal) => {
+        const won = !toGet.includes(medal);
+        const pays = dollars(MONEY.race.medals[medal]);
+        const words = `${medalName(medal)}: ${wholeTime(times[medal])}, ${won ? 'won' : `pays ${pays}`}`;
+        return h('li', { class: won ? 'won' : '', aria: { label: words } }, medalSign(medal, won), h('b', { class: 'tabular' }, wholeTime(times[medal])), h('span', {}, won ? 'Won' : pays));
+      })
+    );
+  };
+
   const course = (way: RaceWay, together: boolean): HTMLElement => {
     const { course } = way;
     const best = does.best(course.id);
@@ -62,6 +82,7 @@ export function mountRaceApp(ctx: GameContext, does: Does): RaceApp {
       'section',
       { class: 'ph-card race-course', data: { course: course.id } },
       h('div', { class: 'race-about' }, drawing(way), h('div', { class: 'grow' }, h('strong', { class: 'race-course-name' }, course.name), h('span', { class: 'race-blurb' }, course.blurb), h('span', { class: 'race-facts tabular' }, facts))),
+      medals(course.id),
       h('div', { class: `race-ways${together ? '' : ' one'}` }, together && button('Race the others', 'room', true), button('Beat the clock', 'alone', !together))
     );
   };
@@ -71,7 +92,7 @@ export function mountRaceApp(ctx: GameContext, does: Does): RaceApp {
     const { size } = room.others;
     const together = size > 0 && room.state === 'online';
     app.badge(called && !called.racers.some((r) => r.id === room.me) ? '!' : null);
-    const now = JSON.stringify([together, size, called?.id, called?.racers.length, does.on(), does.ways.map((way) => does.best(way.course.id))]);
+    const now = JSON.stringify([together, size, called?.id, called?.racers.length, does.on(), does.ways.map((way) => does.best(way.course.id)), ctx.profile.me.medals]);
     if (now === drawn) return;
     drawn = now;
     const words = together
