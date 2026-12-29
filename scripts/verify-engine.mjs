@@ -239,6 +239,13 @@ console.log('\nTogether');
 const pulls = Object.values(levels).map(({ pull }) => pull);
 check(Math.max(...pulls) - Math.min(...pulls) < 10, 'the quietest can still be heard next to the loudest', `${(Math.max(...pulls) - Math.min(...pulls)).toFixed(1)} dB apart`);
 
+// Tuned to go faster, they get longer gears: the first stays as it is, and the last is enough for the new top speed
+for (const [id, engine] of all.filter(([id]) => id in CAR_BODIES)) {
+  const { gears } = engineOf(id, undefined, 250);
+  const rises = gears.every((mph, i) => i === 0 || mph > gears[i - 1] * 1.12);
+  check(gears.length === engine.gears.length && rises && gears.at(-1) > 250 && (gears.length === 1 || gears[0] === engine.gears[0]) && engineOf(id, undefined, 250) === engineOf(id, undefined, 250) && engineOf(id, undefined, 90) === engine, `${id} has the gears for 250 mph`, gears.map((mph) => Math.round(mph)).join(' '));
+}
+
 // Electric cars: nothing fires, idles or shifts
 for (const [id, motor] of all.filter(([, engine]) => engine.electric)) {
   console.log(`\n${id}: electric, ${motor.redline} rpm`);

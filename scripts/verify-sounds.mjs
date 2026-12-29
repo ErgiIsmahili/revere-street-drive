@@ -165,7 +165,7 @@ for (const what of ['car', 'wood', 'brick', 'fence', 'rail']) {
 console.log('\nWhat counts as a crash');
 for (const fps of [20, 30, 60, 144]) {
   // The gas stays down in front of a wall: each frame it goes a little into it. The strongest vehicles, with boost
-  const counts = [21, 36 * 1.45, 38 * 1.45].map((gas) => {
+  const counts = [9, 21 * 1.45, 31].map((gas) => {
     const impacts = new G.Impacts();
     let hits = 0;
     if (impacts.update(1 / fps, { what: 'wood', into: 9, along: 0, nx: 0, nz: 1 }) !== null) hits++;

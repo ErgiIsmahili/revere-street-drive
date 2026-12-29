@@ -56,6 +56,9 @@ export interface CarView {
   eyes: number;
 }
 
+/** How far the camera may trail behind its place because of the speed (m). */
+const TRAILS = 5.5;
+
 const USUAL: CarView = { back: 0, up: 0, nose: 2.38, hood: [1.12, 1.22], eyes: 1.58 };
 
 export interface CameraRigUpdateInput {
@@ -213,6 +216,14 @@ export class CameraRig {
 
     const expAlpha = (rate: number) => 1 - Math.exp(-rate * dt);
 
+    // It follows softly, so the faster they go the further it falls behind. Past a few meters it keeps up
+    const keepUp = (rate: number): void => {
+      const behind = Math.min(16, velMag / rate - TRAILS);
+      if (behind <= 0) return;
+      this.desiredCamPos.x += (vx / velMag) * behind;
+      this.desiredCamPos.z += (vz / velMag) * behind;
+    };
+
     const steadyNow = Boolean(override?.steady) && !this.wasSteady;
     this.wasSteady = Boolean(override?.steady);
     if (override) {
@@ -294,6 +305,7 @@ export class CameraRig {
         this.camPos.copy(this.desiredCamPos);
         this.camTarget.copy(this.desiredLook);
       } else {
+        keepUp(9.5);
         this.camPos.lerp(this.desiredCamPos, expAlpha(9.5));
         this.camTarget.lerp(this.desiredLook, expAlpha(13.5));
       }
@@ -324,6 +336,7 @@ export class CameraRig {
         this.camPos.copy(this.desiredCamPos);
         this.camTarget.copy(this.desiredLook);
       } else {
+        keepUp(8);
         this.camPos.lerp(this.desiredCamPos, expAlpha(8.0));
         this.camTarget.lerp(this.desiredLook, expAlpha(12.0));
       }
@@ -396,6 +409,7 @@ export class CameraRig {
         this.camPos.copy(this.desiredCamPos);
         this.camTarget.copy(this.desiredLook);
       } else {
+        keepUp(7);
         this.camPos.lerp(this.desiredCamPos, expAlpha(7.0));
         this.camTarget.lerp(this.desiredLook, expAlpha(11.0));
       }
