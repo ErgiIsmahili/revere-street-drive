@@ -511,7 +511,8 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       const from = camera.aspect < 1 ? UPRIGHT : VIEW;
       const mix = (of: 'back' | 'fov'): number => {
         const past = from.free[of] + (from.shooting[of] - from.free[of]) * raise;
-        return past + (from.aiming[of] * (of === 'fov' ? gun.zoom : 1) - past) * zoom;
+        // A gun that looks closer has the camera further back, so that the player stays where they are on the screen
+        return past + (from.aiming[of] * (of === 'fov' ? gun.zoom : 1 / gun.zoom) - past) * zoom;
       };
       const tall = player.humanActor.height / 1.8;
       const [yaw, pitch] = [aim.lookYaw, aim.lookPitch];

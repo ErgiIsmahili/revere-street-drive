@@ -16,6 +16,9 @@ const LOOKS: Readonly<Record<Stuff, THREE.MeshStandardMaterialParameters>> = {
   glass: { color: 0x2f5f7d, metalness: 0.4, roughness: 0.06 },
 };
 
+/** Under the lamps of the Armory, where dark ones would only be an outline. */
+const SHOWN: Partial<Record<Stuff, number>> = { steel: 0x7f8994, black: 0x3f464f, rubber: 0x2b2f35, wood: 0x7a4622, sand: 0x978359 };
+
 export type GunStuff = Readonly<Record<Stuff, THREE.MeshStandardMaterial>>;
 /**
  * What guns are made of. Those that are seen in one place share it. Bare metal only shows what it mirrors, so out in the city, where that is
@@ -25,6 +28,8 @@ export const gunStuff = (mirrors: boolean): GunStuff =>
   Object.fromEntries(
     Object.entries(LOOKS).map(([of, look]) => {
       const stuff = new THREE.MeshStandardMaterial(look);
+      const shown = SHOWN[of as Stuff];
+      if (mirrors && shown) stuff.color.setHex(shown);
       if (!mirrors && look.metalness! > 0.1) {
         stuff.metalness *= 0.25;
         stuff.color.multiplyScalar(2.2);
