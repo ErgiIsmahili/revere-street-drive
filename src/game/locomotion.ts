@@ -70,6 +70,27 @@ export function pickLocomotion(forward: number, right: number, prev: HumanAnimCl
   return { anim, animSpeed: anim === 'walk' && forward < 0 ? -rate : rate };
 }
 
+/** No further than this do the legs turn away from the chest (radians). */
+const LEGS_TURN = 1.15;
+/** Standing with a gun up, the right foot is behind. */
+const STANCE = -0.42;
+
+/**
+ * Aiming, the chest stays on the target while the legs walk any way: they turn to where they go and walk forward there, or backward
+ * once that is behind. This is what keeps people upright, since the recorded side steps are those of a crouching defender.
+ * `legsYaw` is to the left, `along` is the speed for the legs.
+ */
+export function stepsWithGun(ahead: number, aside: number, aims: boolean, back: boolean): { along: number; legsYaw: number; back: boolean } {
+  const speed = Math.hypot(ahead, aside);
+  // Running freely, the body is on its way around to where it goes
+  if (!aims) return { along: speed, legsYaw: 0, back: false };
+  if (speed < 0.3) return { along: 0, legsYaw: STANCE, back };
+  const way = Math.atan2(aside, ahead);
+  const behind = Math.abs(way) > (back ? 1.4 : 1.8);
+  const turn = behind ? way - Math.sign(way) * Math.PI : way;
+  return { along: behind ? -speed : speed, legsYaw: -Math.max(-LEGS_TURN, Math.min(LEGS_TURN, turn)), back: behind };
+}
+
 /**
  * Where to start the next clip so the same foot stays on the ground through the blend.
  * Returns 0 when either clip isn't a stride (idle or jump).

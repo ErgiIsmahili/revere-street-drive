@@ -16,8 +16,6 @@ export interface GunPresses {
 export interface GunView {
   /** How far shots may stray, in pixels on this screen. */
   gap: number;
-  /** Off while the gun is lowered. */
-  crosshair: boolean;
   /** The crosshair is on something that can be hit. */
   onTarget: boolean;
   zoomed: boolean;
@@ -82,9 +80,8 @@ export class GunHud {
     mark.classList.add(down ? 'down' : 'hit');
   }
 
-  public show({ gap, crosshair, onTarget, zoomed, rounds, loaded, round, words }: GunView): void {
+  public show({ gap, onTarget, zoomed, rounds, loaded, round, words }: GunView): void {
     this.cross.style.setProperty('--gap', `${Math.max(3, gap).toFixed(1)}px`);
-    this.cross.classList.toggle('off', !crosshair);
     this.cross.classList.toggle('on', onTarget);
     this.aimKey.classList.toggle('on', zoomed);
     write(this.left, String(rounds));
