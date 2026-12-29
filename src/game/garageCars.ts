@@ -60,6 +60,7 @@ const FILES: Partial<Record<CarModelId, GarageFile>> = {
   bicycle: { key: 'garage_bicycle', url: './models/garage/bicycle.glb', bytes: 411_000, standard: true },
   shelbygt500: { key: 'garage_shelby', url: './models/garage/shelby.glb', bytes: 1_030_000, standard: true },
   jaguarftype: { key: 'garage_jaguar', url: './models/garage/jaguar.glb', bytes: 750_000, standard: true },
+  yangwangu9: { key: 'garage_yangwang', url: './models/garage/yangwang.glb', bytes: 590_000, standard: true },
 };
 
 const CAMRY_PANES: readonly Point[] = [[0, 1.15, -0.73], [0, 1.21, 1.65], [0.72, 1.12, -0.28], [0.71, 1.15, 0.64], [0.7, 1.13, 1.09]];

@@ -1,4 +1,4 @@
-import type { Engine } from './engines';
+import type { Engine, Gears, Motor } from './engines';
 
 /** What the engine does right now. */
 export interface Revs {
@@ -20,7 +20,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 /** Picks the gears and works out the revs from how fast a vehicle goes and how far the pedal is down. */
 export class Gearbox {
   public readonly now: Revs = { rpm: 0, load: 0, gear: 0 };
-  private engine: Engine | null = null;
+  private engine: Gears | null = null;
   private last = 0;
   private push = 0;
   /** The pedal, but slower on the way up: a foot that just came off is not a quiet drive yet. */
@@ -34,7 +34,7 @@ export class Gearbox {
    * `speed` in m/s, negative backward. `pedal` is 0 to 1, or null when only the speed is known, as in a friend's
    * car: then it is told by how the speed changes. `spin` is whether the rear wheels slide.
    */
-  public update(dt: number, engine: Engine, speed: number, pedal: number | null, spin = false): Revs {
+  public update(dt: number, engine: Engine | Motor, speed: number, pedal: number | null, spin = false): Revs {
     const { now } = this;
     if (engine !== this.engine) {
       this.engine = engine;
@@ -67,7 +67,7 @@ export class Gearbox {
     return now;
   }
 
-  private pick({ gears, redline, idle, revs, shift, blips }: Engine, speed: number, mph: number, foot: number): void {
+  private pick({ gears, redline, idle, revs, shift, blips }: Gears, speed: number, mph: number, foot: number): void {
     const { now } = this;
     if (Math.abs(speed) < ROLLS) {
       now.gear = foot > 0.05 ? 1 : 0;
@@ -111,13 +111,14 @@ export class Gearbox {
     this.since = 0;
   }
 
-  private turning({ gears, redline, idle, revs, shift }: Engine, mph: number, foot: number, spin: boolean, dt: number): number {
+  private turning(engine: Engine | Motor, mph: number, foot: number, spin: boolean, dt: number): number {
+    const { gears, redline, idle, revs, shift } = engine;
     const { now } = this;
     const top = now.gear > 0 ? gears[now.gear - 1] : gears[0] * 0.8;
     let wheels = now.gear === 0 ? 0 : (mph / top) * redline;
     if (spin && foot > 0.3) wheels *= 1.14;
-    // The clutch slips until the car catches up with it
-    const slip = now.gear === 0 ? idle : idle + (Math.min(redline * revs * 0.43, 3600) - idle) * foot;
+    // The clutch slips until the car catches up with it. A motor turns with the wheels
+    const slip = now.gear === 0 || 'electric' in engine ? idle : idle + (Math.min(redline * revs * 0.43, 3600) - idle) * foot;
     const goal = Math.min(redline * 1.01, Math.max(wheels, now.gear === 1 || now.gear === -1 ? slip : idle));
     if (this.shifting > 0) {
       const part = 1 - this.shifting / shift;
