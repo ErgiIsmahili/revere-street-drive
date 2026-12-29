@@ -37,6 +37,15 @@ export function frontPage(host: string): Response {
   button.onclick = () => navigator.clipboard.writeText(document.getElementById('address').textContent).then(() => (button.textContent = 'Copied'));
 </script>
 </html>`,
-    { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }
+    {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+      },
+    }
   );
 }

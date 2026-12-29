@@ -1,4 +1,4 @@
-// Room server eaedda904ac0
+// Room server 1693dc85bf00
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -157,7 +157,6 @@ var Hub = class {
       if (kept !== void 0) part.restore?.(kept);
     }
   }
-  now;
   /** Something changed that save() has to be asked for again. */
   unsaved = false;
   members = /* @__PURE__ */ new Map();
@@ -472,7 +471,6 @@ var EmotePace = class {
   constructor(every = EVERY) {
     this.every = every;
   }
-  every;
   left = BURST2;
   countedAt = 0;
   /** Uses one up, or says false when there is none left. `now` is in seconds. */
@@ -564,7 +562,6 @@ var MatchReferee = class {
   constructor(room) {
     this.room = room;
   }
-  room;
   part = "match";
   courts = {};
   results = [];
@@ -1169,9 +1166,6 @@ var skyKeeper = (room) => {
 // src/net/parts.ts
 var ROOM_PARTS = [matchReferee, skyKeeper, emoteRelay];
 
-// server/player.ts
-import { DurableObject } from "cloudflare:workers";
-
 // src/net/accounts.ts
 var LARGEST_SAVE = 2e4;
 function nameKey(name) {
@@ -1179,8 +1173,15 @@ function nameKey(name) {
   return key || null;
 }
 var isPin = (pin) => typeof pin === "string" && /^\d{4}$/.test(pin);
+function isEasyPin(pin) {
+  const [a, b, c, d] = [...pin].map(Number);
+  const step = b - a;
+  const steady = c - b === step && d - c === step && Math.abs(step) <= 1;
+  return steady || a === c && b === d || ["2580", "0852", "0215", "2151"].includes(pin);
+}
 
 // server/player.ts
+import { DurableObject } from "cloudflare:workers";
 var FREE_TRIES = 5;
 var WAITS = [60, 300, 900, 3600];
 var MOST_DEVICES = 8;
@@ -1192,6 +1193,17 @@ var isId = (text4) => typeof text4 === "string" && /^[a-z0-9]{8,40}$/.test(text4
 var hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 var random2 = (bytes) => hex(crypto.getRandomValues(new Uint8Array(bytes)));
 var text3 = (from) => new TextEncoder().encode(from);
+function sameHex(a, b) {
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function hasDevice(devices, candidate) {
+  let found = 0;
+  for (let i = 0; i < devices.length; i++) found |= sameHex(devices[i], candidate) ? 1 : 0;
+  return found === 1;
+}
 async function scramble(pin, salt) {
   const key = await crypto.subtle.importKey("raw", text3(pin), "PBKDF2", false, ["deriveBits"]);
   return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: text3(salt), iterations: ROUNDS }, key, 256));
@@ -1215,23 +1227,23 @@ var Player = class extends DurableObject {
     if (!me) return no(ask2.do === "enter" ? "unknown" : "out");
     if (ask2.do === "enter") return this.enter(me, ask2.pin);
     const device = isId(ask2.token) ? await digest(ask2.token) : "";
-    if (!me.devices.includes(device)) return no("out");
+    if (!hasDevice(me.devices, device)) return no("out");
     switch (ask2.do) {
       case "open":
         if (!isId(ask2.page)) return no("odd");
         await this.keep({ ...me, page: ask2.page });
-        return { ok: true, name: me.name, save: me.save, stamp: newest(me), yours: me.from === device, had: Array.isArray(ask2.last) && me.stamps.some((stamp) => ask2.last.includes(stamp)) };
+        return { ok: true, name: me.name, save: me.save, stamp: newest(me), yours: sameHex(me.from, device), had: Array.isArray(ask2.last) && me.stamps.some((stamp) => ask2.last.includes(stamp)) };
       case "save":
         if (me.page !== ask2.page) return no("elsewhere");
         if (!isSave(ask2.save) || !isId(ask2.stamp)) return no("odd");
         await this.keep({ ...me, save: ask2.save, from: device, stamps: [...me.stamps, ask2.stamp].slice(-MOST_STAMPS) });
         return { ok: true, name: me.name, stamp: ask2.stamp };
       case "pin":
-        if (!isPin(ask2.pin)) return no("odd");
+        if (!isPin(ask2.pin) || isEasyPin(ask2.pin)) return no("odd");
         await this.keep({ ...me, ...await newPin(ask2.pin), devices: [device], wrong: 0, until: 0 });
         return { ok: true, name: me.name };
       case "leave":
-        await this.keep({ ...me, devices: me.devices.filter((d) => d !== device) });
+        await this.keep({ ...me, devices: me.devices.filter((d) => !sameHex(d, device)) });
         return { ok: true, name: me.name };
       case "erase":
         await this.forget();
@@ -1242,7 +1254,7 @@ var Player = class extends DurableObject {
   }
   async make(ask2) {
     if (this.known) return no("taken");
-    if (!isPin(ask2.pin) || !isId(ask2.page) || !isId(ask2.stamp) || !isSave(ask2.save)) return no("odd");
+    if (!isPin(ask2.pin) || isEasyPin(ask2.pin) || !isId(ask2.page) || !isId(ask2.stamp) || !isSave(ask2.save)) return no("odd");
     const token = random2(20);
     const name = cleanName(ask2.name);
     const from = await digest(token);
@@ -1252,7 +1264,7 @@ var Player = class extends DurableObject {
   async enter(me, pin) {
     if (now() < me.until) return no("wait", Math.ceil(me.until - now()));
     if (!isPin(pin)) return no("odd");
-    if (await scramble(pin, me.salt) !== me.pin) {
+    if (!sameHex(await scramble(pin, me.salt), me.pin)) {
       const wrong = me.wrong + 1;
       const wait = wrong < FREE_TRIES ? 0 : WAITS[Math.min(wrong - FREE_TRIES, WAITS.length - 1)];
       await this.keep({ ...me, wrong, until: wait ? now() + wait : 0 });
@@ -1265,11 +1277,11 @@ var Player = class extends DurableObject {
   /** Whoever has this token takes another name: the whole record, to be put under that one. Null when they may not. */
   async handOver(token) {
     const me = this.known;
-    return me && isId(token) && me.devices.includes(await digest(token)) ? me : null;
+    return me && isId(token) && hasDevice(me.devices, await digest(token)) ? me : null;
   }
   /** Moves in under this name, unless somebody else has it. The same player may write it another way. */
   async moveIn(record, name) {
-    if (this.known && this.known.salt !== record.salt) return false;
+    if (this.known && !sameHex(this.known.salt, record.salt)) return false;
     await this.keep({ ...record, name });
     return true;
   }
@@ -1287,7 +1299,16 @@ async function newPin(pin) {
   const salt = random2(16);
   return { salt, pin: await scramble(pin, salt) };
 }
-var isSave = (save) => typeof save === "object" && save !== null && !Array.isArray(save) && JSON.stringify(save).length <= LARGEST_SAVE;
+var FORBIDDEN_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+function hasForbiddenKey(value, depth = 0) {
+  if (depth > 10 || typeof value !== "object" || value === null) return depth > 10;
+  if (Array.isArray(value)) return value.some((item) => hasForbiddenKey(item, depth + 1));
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key) || hasForbiddenKey(value[key], depth + 1)) return true;
+  }
+  return false;
+}
+var isSave = (save) => typeof save === "object" && save !== null && !Array.isArray(save) && !hasForbiddenKey(save) && JSON.stringify(save).length <= LARGEST_SAVE;
 async function askPlayer(ask2, env) {
   const find = (name2) => {
     const key = nameKey(name2);
@@ -1308,19 +1329,54 @@ async function askPlayer(ask2, env) {
 
 // server/visits.ts
 var WINDOW = 600;
-var MOST2 = { room: 300, newRoom: 20, ask: 900, try: 60, newPlayer: 60 };
+var MOST2 = { room: 300, newRoom: 15, ask: 900, try: 60, newPlayer: 20 };
 var MOST_KNOWN = 5e3;
+var MOST_TARGET_TRIES = 12;
+var MOST_TARGET_KNOWN = 1e4;
 var visits = /* @__PURE__ */ new Map();
+var targetTries = /* @__PURE__ */ new Map();
+function makeSpace(map, limit, now3, weight) {
+  if (map.size < limit) return;
+  for (const [key, entry] of map) {
+    if (now3 - entry.since > WINDOW) map.delete(key);
+  }
+  if (map.size >= limit) {
+    for (const [key, entry] of map) {
+      if (weight(entry) <= 2) {
+        map.delete(key);
+        if (map.size < limit) return;
+      }
+    }
+  }
+  while (map.size >= limit) {
+    const oldest = map.keys().next().value;
+    if (oldest === void 0) break;
+    map.delete(oldest);
+  }
+}
+var totalCount = ({ count: count2 }) => count2.room + count2.newRoom + count2.ask + count2.try + count2.newPlayer;
 function welcome(address, visit, now3) {
   let visitor = visits.get(address);
   if (!visitor || now3 - visitor.since > WINDOW) {
-    if (visits.size >= MOST_KNOWN) visits.clear();
+    if (visitor) visits.delete(address);
+    makeSpace(visits, MOST_KNOWN, now3, totalCount);
     visitor = { since: now3, count: { room: 0, newRoom: 0, ask: 0, try: 0, newPlayer: 0 } };
     visits.set(address, visitor);
   }
   const { count: count2 } = visitor;
   if (visit === "newRoom") count2.room++;
   return ++count2[visit] <= MOST2[visit] && count2.room <= MOST2.room;
+}
+function welcomeTarget(address, target, now3) {
+  const key = `${address}\0${target}`;
+  let entry = targetTries.get(key);
+  if (!entry || now3 - entry.since > WINDOW) {
+    if (entry) targetTries.delete(key);
+    makeSpace(targetTries, MOST_TARGET_KNOWN, now3, (e) => e.count);
+    entry = { since: now3, count: 0 };
+    targetTries.set(key, entry);
+  }
+  return ++entry.count <= MOST_TARGET_TRIES;
 }
 
 // server/answers.ts
@@ -1329,12 +1385,24 @@ var VISITS = { make: "newPlayer", enter: "try", open: "ask", save: "ask", rename
 async function answerGame(request, page, address, env) {
   const say = (answer, status = 200) => new Response(JSON.stringify(answer), {
     status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": page, Vary: "Origin" }
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": page,
+      Vary: "Origin",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer"
+    }
   });
   if (request.method !== "POST") return say(null, 405);
   const ask2 = read2(await request.text());
   if (!ask2) return say(null, 400);
-  if (!welcome(address, VISITS[ask2.do], Date.now() / 1e3)) return say({ ok: false, why: "wait", wait: WINDOW }, 429);
+  const at = Date.now() / 1e3;
+  if (!welcome(address, VISITS[ask2.do], at)) return say({ ok: false, why: "wait", wait: WINDOW }, 429);
+  if (ask2.do === "enter") {
+    const key = nameKey(ask2.name);
+    if (key && !welcomeTarget(address, key, at)) return say({ ok: false, why: "wait", wait: WINDOW }, 429);
+  }
   try {
     return say(await askPlayer(ask2, env));
   } catch {
@@ -1352,7 +1420,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "eaedda904ac0";
+var VERSION2 = "1693dc85bf00";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
@@ -1385,7 +1453,16 @@ function frontPage(host) {
   button.onclick = () => navigator.clipboard.writeText(document.getElementById('address').textContent).then(() => (button.textContent = 'Copied'));
 <\/script>
 </html>`,
-    { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }
+    {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+      }
+    }
   );
 }
 
@@ -1427,6 +1504,8 @@ async function weatherNow(now3) {
 // server/worker.ts
 var PAGES = [/^https:\/\/ergiismahili\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 var ROOM = new RegExp(`^/room/([${CODE_LETTERS}]{${CODE_LENGTH}})$`);
+var SAFE_HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
+var allowedPage = (page, origin) => page === origin || PAGES.some((known2) => known2.test(page));
 var worker_default = {
   async fetch(request, env) {
     const { pathname, host, origin } = new URL(request.url);
@@ -1434,23 +1513,29 @@ var worker_default = {
     if (pathname === "/weather") return tellWeather(request, origin);
     if (pathname === "/city") return tellCity(request, origin, env);
     const code = ROOM.exec(pathname)?.[1];
-    if (!code && pathname !== "/player") return new Response("There is nothing here.", { status: 404 });
-    if (code && request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Only for the game.", { status: 426 });
+    if (!code && pathname !== "/player") return new Response("There is nothing here.", { status: 404, headers: SAFE_HEADERS });
+    if (code && request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Only for the game.", { status: 426, headers: SAFE_HEADERS });
     const page = request.headers.get("Origin") ?? "";
-    if (page !== origin && !PAGES.some((known2) => known2.test(page))) return new Response("Only for the game.", { status: 403 });
+    if (!allowedPage(page, origin)) return new Response("Only for the game.", { status: 403, headers: SAFE_HEADERS });
     const address = request.headers.get("CF-Connecting-IP") ?? "";
     if (!code) return answerGame(request, page, address, env);
-    if (!welcome(address, makes(request) ? "newRoom" : "room", now2())) return new Response("Too often. Wait a few minutes.", { status: 429 });
+    if (!welcome(address, makes(request) ? "newRoom" : "room", now2())) return new Response("Too often. Wait a few minutes.", { status: 429, headers: SAFE_HEADERS });
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
   }
 };
 async function tellWeather(request, origin) {
   const page = request.headers.get("Origin") ?? origin;
-  if (page !== origin && !PAGES.some((known2) => known2.test(page))) return new Response("Only for the game.", { status: 403 });
-  if (!welcome(request.headers.get("CF-Connecting-IP") ?? "", "ask", now2())) return new Response("Too often. Wait a few minutes.", { status: 429 });
+  if (!allowedPage(page, origin)) return new Response("Only for the game.", { status: 403, headers: SAFE_HEADERS });
+  if (!welcome(request.headers.get("CF-Connecting-IP") ?? "", "ask", now2())) return new Response("Too often. Wait a few minutes.", { status: 429, headers: SAFE_HEADERS });
   const { weather, left } = await weatherNow(now2());
   return new Response(JSON.stringify(weather), {
-    headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${Math.round(left)}`, "Access-Control-Allow-Origin": page, Vary: "Origin" }
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": `public, max-age=${Math.round(left)}`,
+      "Access-Control-Allow-Origin": page,
+      Vary: "Origin",
+      ...SAFE_HEADERS
+    }
   });
 }
 var FULL_FOR = 15;
@@ -1458,11 +1543,17 @@ var QUIET = 3;
 var full = /* @__PURE__ */ new Map();
 async function tellCity(request, origin, env) {
   const page = request.headers.get("Origin") ?? origin;
-  if (page !== origin && !PAGES.some((known2) => known2.test(page))) return new Response("Only for the game.", { status: 403 });
-  if (!welcome(request.headers.get("CF-Connecting-IP") ?? "", "room", now2())) return new Response("Too often. Wait a few minutes.", { status: 429 });
+  if (!allowedPage(page, origin)) return new Response("Only for the game.", { status: 403, headers: SAFE_HEADERS });
+  if (!welcome(request.headers.get("CF-Connecting-IP") ?? "", "room", now2())) return new Response("Too often. Wait a few minutes.", { status: 429, headers: SAFE_HEADERS });
   const say = (code, status) => new Response(JSON.stringify({ code }), {
     status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": page, Vary: "Origin" }
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": page,
+      Vary: "Origin",
+      ...SAFE_HEADERS
+    }
   });
   try {
     const code = await findCity(env);
