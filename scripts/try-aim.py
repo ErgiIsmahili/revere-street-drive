@@ -296,7 +296,9 @@ def poses(browser: Any, base: str) -> None:
         for column, (name, walk, aims, up, more) in enumerate(part):
             page.evaluate(f"() => {{ {GUNS}.toRange(); {GUNS}.take(true); }}")
             step(page, 0.3)
-            page.evaluate(f"([a, up]) => {{ {GUNS}.sights(a); {GUNS}.aim.pitch = up; }}", [aims, up])
+            page.evaluate(f"(a) => {GUNS}.sights(a)", aims)
+            step(page, 0.3)
+            page.evaluate(f"(up) => {{ {GUNS}.aim.pitch = up; }}", up)
             for row, where in enumerate((behind, side, front)):
                 page.evaluate("(ks) => { const d = __revereBench.game().input.drive; for (const k of ks) d[k] = true; }", [keys[k] for k in walk])
                 step(page, 0.62 if row == 0 else 0.33)

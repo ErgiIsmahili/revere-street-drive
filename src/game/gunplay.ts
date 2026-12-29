@@ -27,10 +27,9 @@ const DRAW_KEY = 'Digit1';
  * How far back the camera is (m), and how wide it sees: on the move, while shooting, and while aiming. It always stays the same way
  * past the right shoulder, so the crosshair keeps pointing at the same thing when the camera comes closer.
  */
-const VIEW = { free: { back: 3.3, fov: 58 }, shooting: { back: 2.35, fov: 55 }, aiming: { back: 1.55, fov: 40 } };
-const SHOULDER = { aside: 0.55, up: 1.7 };
-/** On an upright phone there is little room beside the player, so the camera is further back and still off to the side. */
-const UPRIGHT = { back: 1.12, aside: 0.86 };
+const VIEW = { up: 1.7, aside: 0.55, free: { back: 3.3, fov: 58 }, shooting: { back: 2.35, fov: 55 }, aiming: { back: 1.55, fov: 40 } };
+/** An upright phone sees little to the sides. Any closer, and the player would be off the screen. */
+const UPRIGHT: typeof VIEW = { up: 1.7, aside: 0.4, free: { back: 3.7, fov: 58 }, shooting: { back: 2.75, fov: 55 }, aiming: { back: 2.25, fov: 43 } };
 /** The camera stays this far from walls (m). */
 const OFF_WALL = 0.28;
 /** After a shot the gun stays up this long (s) on the move, and this much longer while standing. */
@@ -381,21 +380,21 @@ export function mountGunplay(ctx: GameContext): Gunplay {
 
     view() {
       if (!out || !player.active) return null;
+      const from = camera.aspect < 1 ? UPRIGHT : VIEW;
       const mix = (of: 'back' | 'fov'): number => {
-        const past = VIEW.free[of] + (VIEW.shooting[of] - VIEW.free[of]) * raise;
-        return past + (VIEW.aiming[of] - past) * zoom;
+        const past = from.free[of] + (from.shooting[of] - from.free[of]) * raise;
+        return past + (from.aiming[of] - past) * zoom;
       };
-      const upright = camera.aspect < 1;
       const tall = player.humanActor.height / 1.8;
       const [yaw, pitch] = [aim.lookYaw, aim.lookPitch];
-      const aside = SHOULDER.aside * (upright ? UPRIGHT.aside : 1);
+      const { aside } = from;
       // Not through a wall right beside the player either
       const { collider } = world;
-      const [headY, sideX, sideZ] = [player.y + player.jump + SHOULDER.up * tall, Math.cos(yaw), Math.sin(yaw)];
+      const [headY, sideX, sideZ] = [player.y + player.jump + from.up * tall, Math.cos(yaw), Math.sin(yaw)];
       const beside = Math.max(0, Math.min(aside, collider.reach(player.x, headY, player.z, { x: sideX, y: 0, z: sideZ }, aside + OFF_WALL) - OFF_WALL));
       const [px, pz] = [player.x + sideX * beside, player.z + sideZ * beside];
       wayOf(yaw, pitch, _way);
-      const wanted = mix('back') * (upright ? UPRIGHT.back : 1);
+      const wanted = mix('back');
       const free = collider.reach(px, headY, pz, { x: -_way.x, y: -_way.y, z: -_way.z }, wanted + OFF_WALL) - OFF_WALL;
       // At once in front of a wall, and slowly back again
       back = Math.min(Math.max(0.25, free), back + (wanted - back) * (1 - Math.exp(-16 * step)));

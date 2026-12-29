@@ -1474,8 +1474,8 @@ export class RiggedHumanActor {
       const [s, c] = [Math.sin(up), Math.cos(up)];
       const tilt = (out: THREE.Vector3, across: number, above: number, ahead: number, from = SHOULDERS_Y): THREE.Vector3 =>
         out.set(across, from + above * c + ahead * s, above * s - ahead * c);
-      const back = 0.055 * kick;
-      const lift = 0.34 * kick;
+      const back = 0.075 * kick;
+      const lift = 0.46 * kick;
       tilt(_ikTgtRPos, 0.15, 0.065 + kick * 0.02, 0.5 - back);
       _ikTgtRPole.set(0.46, 1.12, -0.05);
       tilt(_ikTgtRAim, -0.03, Math.sin(lift), Math.cos(lift), 0);
