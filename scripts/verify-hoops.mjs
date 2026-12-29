@@ -7,7 +7,7 @@
  */
 import { ANYTHING, ATTACKS, DEFENSES, Eye, G, Line, NEW, PRACTICED, court, dice, frame, playerOn, somebody } from './hoops-players.mjs';
 
-const { BallFlight, HalfCourt, HoopsMatch, TOUCH, aimShot, botSkill, canTake, edgeOf, flightAt, foresee, greenFor, luckFor, readEvent, readRebound, takeOffAt, timingOfJump } = G;
+const { BallFlight, DUNK, HalfCourt, HoopsMatch, TOUCH, aimShot, botSkill, canTake, crowds, dunkDrops, dunksFrom, edgeOf, flightAt, foresee, greenFor, luckFor, readEvent, readRebound, rimmed, takeOffAt, timingOfJump } = G;
 const asked = (name, usual) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? usual);
 const MORE = asked('more', 1);
 const SEED = asked('seed', 1);
@@ -74,6 +74,16 @@ const half = new HalfCourt({ x: 3, z: 5 }, 0.6, 0.8, 27.4, 15.3);
     else odd ??= `${out.toFixed(2)}, ${side.toFixed(2)}`;
   }
   check(perfect === tries, 'a perfect one always drops, from under and behind the basket as well', `${perfect} of ${tries}${odd ? `, not from ${odd}` : ''}`);
+
+  // A dunk goes down with nobody around. One that does not stays out, and is there to be fought for
+  const rim = { x: 0, z: 0 };
+  const from = { x: 2.4, z: 0 };
+  const bother = (x, z, beaten = false) => dunkDrops(crowds({ x, z }, from, rim, beaten));
+  const order = [bother(9, 0), bother(3.6, 0), bother(1.8, 0.9, true), bother(1.8, 0.9)];
+  check(order[0] === 1 && order.every((chance, i) => i === 0 || chance < order[i - 1]), 'a dunk always goes down with nobody around, and less often the closer somebody is', order.map((chance) => percent(chance, 1)).join(' '));
+  check(dunksFrom(7) > dunksFrom(4) && dunksFrom(4) > dunksFrom(0), 'and it takes a run-up', `${dunksFrom(7)}, ${dunksFrom(4)} and ${dunksFrom(0)} m`);
+  const off = Array.from({ length: 400 }, () => foresee(rimmed(half, r), half));
+  check(off.every((fate) => fate.inAt === null && fate.outAt === null), 'one off the rim stays out of the hoop and on the court', `${off.filter((fate) => fate.inAt === null).length} of ${off.length}, ${off.filter((fate) => fate.outAt !== null).length} out`);
 
   const lines = [
     ['at the top', half.isDeep(half.x(7.25, 0), half.z(7.25, 0)), half.isDeep(half.x(7.1, 0), half.z(7.1, 0))],
@@ -719,6 +729,31 @@ console.log('Against the bot');
 
   // A phone may draw 25 frames a second and a new computer 144, and the green has to be as wide on both
   const strong = { won: 16, lost: 0 };
+
+  // A dunk is a good shot, and not one that nothing can be done about
+  {
+    const seen = { dunks: 0, in: 0, blocked: 0, shots: 0, far: 0 };
+    for (const [i, record] of [{ won: 0, lost: 0 }, even, strong].flatMap((record) => Array(40 * MORE).fill(record)).entries()) {
+      againstBot(SEED * 1e4 + 6000 + i * 2, PRACTICED, record, { watch: (player) => {
+        const { game, half } = player;
+        const enact = game.enact.bind(game);
+        const isDunk = () => game.shooter === 0 && game.shot?.kind === 'dunk';
+        game.enact = (e, by, age) => {
+          if (e.type === 'block' && isDunk()) seen.blocked++;
+          if (e.type === 'basket' && isDunk()) seen.in++;
+          if (e.type === 'shot' && by === 0) {
+            seen.shots++;
+            if (e.shot.kind === 'dunk') [seen.dunks, seen.far] = [seen.dunks + 1, Math.max(seen.far, Math.hypot(half.out(player.x, player.z), half.side(player.x, player.z)))];
+          }
+          enact(e, by, age);
+        };
+      } });
+    }
+    const [falls, stopped, often] = [seen.in / seen.dunks, seen.blocked / seen.dunks, seen.dunks / seen.shots];
+    check(falls > 0.55 && falls < 0.85 && stopped > 0.03 && often < 0.2, 'dunks usually go in, but not always, and some are blocked', `${all(falls)} of ${seen.dunks} go in, ${all(stopped)} are blocked, ${all(often)} of all shots, from ${seen.far.toFixed(1)} m at most`);
+    check(seen.far <= DUNK.sprint + 0.01, 'and nobody takes off for one from far away');
+  }
+
   const share = (games) => games.filter((g) => g.won).length / games.length;
   const many = (kind, record, games, how) => Array.from({ length: games * MORE }, (_, i) => againstBot(SEED * 1e4 + 100 + i, kind, record, how));
   const speeds = [25, 60, 144].map((frames) => ({ frames, share: share(many(PRACTICED, strong, 100, { frames })) }));

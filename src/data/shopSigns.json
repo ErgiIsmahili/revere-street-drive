@@ -94,6 +94,8 @@
 {"at":[-1645.2,-2536.8],"along":0.72,"y":3.55,"w":3.6,"h":1.3,"text":"CLEAN JOE","even":true,"bg":"#d9924f","ink":"#26406e"},
 {"at":[299.7,2402.0],"face":-2.372,"along":0.15,"y":2.62,"w":5.4,"h":0.6,"text":"OLYMPIA MARKET","sub":"AMERICAN & SPANISH FOODS","bg":"#dccbb7","ink":"#a94a42"},
 {"at":[447.7,2170.3],"face":-1.37,"along":0,"y":6.3,"w":4.4,"h":1.5,"text":"BNAI ISRAEL","bg":"#c2b9af","ink":"#7d756d"},
-{"at":[292.2,2409.4],"face":-2.277,"along":0.06,"y":2.56,"w":6.4,"h":0.62,"text":"Adam Halal Market","bg":"#2d3d6b","ink":"#f0f0ee"}
+{"at":[292.2,2409.4],"face":-2.277,"along":0.06,"y":2.56,"w":6.4,"h":0.62,"text":"Adam Halal Market","bg":"#2d3d6b","ink":"#f0f0ee"},
+{"at":[-1782.3,-136.4],"along":0.36,"y":0.98,"w":2.6,"h":0.62,"text":"VINNY'S MARKET","bg":"#b3323f","ink":"#f4f1ea","face":2.72},
+{"at":[791.8,2800.4],"along":-0.5,"y":1.95,"w":1.9,"h":0.55,"text":"NORTHRUP PARK AVE INC","bg":"#2b3034","ink":"#c9cfc4","edge":"#e4e4e1"}
 ]
 }
