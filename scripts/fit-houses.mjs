@@ -198,6 +198,7 @@ function* fronts(spec) {
   if (spec.deckOut || spec.deckBase) Object.assign(without, { deckOut: null, deckBase: null });
   if (spec.sideDoor) without.sideDoor = null;
   if (spec.sideGarage) without.sideGarage = null;
+  if (spec.sidePorch) without.sidePorch = null;
   if (spec.ramp) without.ramp = null;
   if (spec.hood) without.hood = 'none';
   const entries = [[0, {}]];
@@ -205,6 +206,7 @@ function* fronts(spec) {
   if (spec.decks && spec.deckOut > 1.6) for (const share of [0.75, 0.5]) entries.push([1.4 - share, { deckOut: Math.max(1.3, spec.deckOut * share) }]);
   if (spec.stairs?.startsWith('end')) entries.push([1, { stairs: 'front', deckOut: Math.min(spec.deckOut ?? 1.3, 1.3) }]);
   if (spec.ramp) entries.push([1.5, { ramp: null }]);
+  if (spec.sidePorch) entries.push([1.6, { sidePorch: null }]);
   if (entry !== 'stoop') entries.push([2, { entry: 'stoop', ...without }]);
   entries.push([2.6, { entry: 'stoop', tight: true, ...without }]);
   entries.push([4.5, { entry: 'stoop', tight: true, raise: 0.4, foyer: null, garage: null, lower: null, ...without }]);

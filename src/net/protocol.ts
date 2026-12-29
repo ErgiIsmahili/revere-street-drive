@@ -143,6 +143,16 @@ export function readCode(text: string): string | null {
   return code.length === CODE_LENGTH && [...code].every((c) => CODE_LETTERS.includes(c)) ? code : null;
 }
 
+/** The rooms of the open city start with these letters. Anybody who plays may be in them, not only who has the code. */
+const CITY = 'RVR';
+/** So many of them the server sends players to, one after the other as they fill up. */
+export const CITIES = 40;
+
+export const cityCode = (n: number): string => CITY + CODE_LETTERS[Math.floor(n / CODE_LETTERS.length)] + CODE_LETTERS[n % CODE_LETTERS.length];
+
+/** Whether this is a room of the open city. It is always open, and nobody has to make it. */
+export const isCity = (code: string | null): boolean => code !== null && code.startsWith(CITY);
+
 export const NAME_LENGTH = 14;
 
 /** A player's name as others see it: letters of any script, numbers and simple marks, never empty. */

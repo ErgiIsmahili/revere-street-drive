@@ -235,6 +235,20 @@ class Mesh:
         inside = np.all([mid @ n > d for n, d in planes], 0) if len(m.I) else np.zeros(0, bool)
         return join([rest, m.only(~inside)]).welded(1e-6), m.only(inside)
 
+    def depth(self, x, y, facing=-1):
+        """Where the outermost surface is at (x, y), as seen from the front (-1) or the back (1): z, or nan next to it."""
+        p = self.corners()
+        a, b, c = p[:, 0], p[:, 1], p[:, 2]
+        area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])
+        area = np.where(np.abs(area) < 1e-12, np.nan, area)
+        out = []
+        for px, py in np.stack(np.broadcast_arrays(x, y), -1).reshape(-1, 2):
+            u = ((px - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (py - a[:, 1])) / area
+            v = ((b[:, 0] - a[:, 0]) * (py - a[:, 1]) - (px - a[:, 0]) * (b[:, 1] - a[:, 1])) / area
+            z = (a[:, 2] + u * (b[:, 2] - a[:, 2]) + v * (c[:, 2] - a[:, 2]))[(u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9)]
+            out.append(np.nan if not len(z) else z.max() if facing > 0 else z.min())
+        return np.array(out).reshape(np.broadcast(x, y).shape)
+
     def colors_in(self, picture):
         """The average color of each triangle in a picture (rows x columns x channels)."""
         h, w = picture.shape[:2]
@@ -634,6 +648,7 @@ LOOKS = {
     'paint': pbr('#9aa0a8', 0.5, 0.25), 'glass': pbr('#0a0f14', 0.1, 0.1, 0.6), 'lens': pbr('#ffffff', 0.1, 0.1, 0.22),
     'tail': pbr('#a0110f', 0.1, 0.1), 'head': pbr('#fff6e2', 0.1, 0.1),
     'matte': pbr(rough=0.78), 'satin': pbr(metal=0.12, rough=0.42), 'gloss': pbr(metal=0.1, rough=0.12),
+    'stripe': pbr(metal=0.2, rough=0.16),
     'metal': pbr(metal=0.9, rough=0.42), 'alloy': pbr(metal=0.95, rough=0.24), 'chrome': pbr(metal=1.0, rough=0.1),
 }
 

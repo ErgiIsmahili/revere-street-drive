@@ -250,6 +250,8 @@ export const HELLO: Lines = {
   van: ['Plenty of room. Nobody tell my uncle.', 'I call the back row. I have thoughts to think.', 'I moved apartments twice in a van like this.'],
   suv: ['Look at us, up here over everybody.', 'We could take the whole Sunday dinner in this.', 'Does the third row have its own zip code?'],
   'Toyota Supra': ['Wait. Is this Sock’s car?', 'He just gave it to you? What did you do to him?', 'I lost ten bucks to the guy who had this car.'],
+  'Ford Mustang Shelby GT500': ['I heard you three streets ago.', 'My father had one. He still brings it up at dinner.', 'Easy on the gas. I like this street the way it is.'],
+  'Jaguar F-Type': ['So this is how people in movies get picked up.', 'I should have worn a better coat for this.', 'Does the top come down? I know it is cold. Does it?'],
   'Police cruiser': ['My neighbors are going to talk about this.', 'I swear I only asked for a ride.'],
 };
 
