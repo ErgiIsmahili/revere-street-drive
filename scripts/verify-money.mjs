@@ -21,7 +21,7 @@ const out = join(tmp, 'money.mjs');
 buildSync({
   stdin: {
     contents: `
-      export * from './src/data/vehicles'; export { KINGS, kingName } from './src/data/kings'; export { MONEY } from './src/data/money'; export { PAINTS } from './src/data/paints';
+      export * from './src/data/vehicles'; export * from './src/data/tuning'; export { FIGURES } from './src/data/performance'; export { driveOf, grips, push, timeTo, topSpeed } from './src/game/drive'; export { Boost } from './src/game/boost'; export { KINGS, kingName } from './src/data/kings'; export { MONEY } from './src/data/money'; export { PAINTS } from './src/data/paints';
       export * from './src/game/profile'; export * from './src/game/shopRules'; export { CAR_BODIES } from './src/game/carModels';
       export { CAR_SPECS, DEFAULT_CAR, takesPaint } from './src/game/carController'; export { GARAGE_FILES } from './src/game/garageCars';
       export { COMMANDS, runCommand } from './src/game/testCommands'; export { OnTheWay } from './src/game/onTheWay';`,
@@ -91,14 +91,15 @@ check('the story pays more each time, and nobody has to do it twice', () => {
   assert.equal(new Set(KINGS.map(kingName)).size, KINGS.length);
 });
 check('what is won is quicker than the first car, pays the same, and leaves something to save for', () => {
-  const won = VEHICLES.filter((v) => v.from).map((v) => ({ ...v, ...G.CAR_SPECS[v.id] }));
-  const camry = { ...vehicleInfo('camry'), ...G.CAR_SPECS.camry };
+  const won = VEHICLES.filter((v) => v.from);
+  const top = ({ id }) => G.driveOf(id).top;
+  const camry = vehicleInfo('camry');
   for (const car of won) {
     assert.equal(car.fare, camry.fare, car.id);
-    assert.ok(car.maxSpeed > camry.maxSpeed * 1.1 && car.accel > camry.accel, car.id);
+    assert.ok(top(car) > top(camry) * 1.1 && G.timeTo(G.driveOf(car.id), 60) < G.timeTo(G.driveOf('camry'), 60), car.id);
   }
-  const best = Math.max(...won.map((v) => v.maxSpeed));
-  assert.ok(VEHICLES.filter((v) => v.price > 0 && G.CAR_SPECS[v.id].maxSpeed > best).length >= 3, 'nothing to buy is faster');
+  const best = Math.max(...won.map(top));
+  assert.ok(VEHICLES.filter((v) => v.price > 0 && top(v) > best).length >= 3, 'nothing to buy is faster');
 });
 check('what is won and not bought is a surprise until then', () => {
   const GIVEAWAYS = { supra: /supra|toyota|\bkeys?\b/i, yangwangu9: /byd|yangwang|electric|\bkeys?\b/i };
@@ -142,11 +143,10 @@ for (const v of VEHICLES) {
     assert.ok(v.fare >= 0 && v.fare <= 4, `a fare of ${v.fare}`);
     assert.equal(v.fare > 0, v.seats > 1, 'it earns fares when, and only when, somebody can ride along');
     const spec = G.CAR_SPECS[v.id];
-    assert.ok(spec.maxSpeed > 5 && spec.maxSpeed < 130, `${spec.maxSpeed} m/s`);
     assert.ok(Number.isInteger(spec.bodyColor));
   });
   check(`${v.id} is told in plain words`, () => {
-    for (const words of [G.fareWords(v), G.seatWords(v)]) assert.ok(/^[A-Z0-9][\w ,%]+$/.test(words) && words.length < 32, words);
+    for (const words of [G.fareWords(v), G.seatWords(v), ...[0, G.TUNES].flatMap((tune) => Object.values(G.skills(v, tune).words))]) assert.ok(/^[A-Z0-9][\w ,.%]+$/.test(words) && words.length < 32, words);
   });
   check(`${v.id} has its picture`, () => {
     const file = join(root, `public/models/garage/thumbs/${v.id}.webp`);
@@ -168,6 +168,113 @@ for (const v of VEHICLES) {
     });
   }
 }
+// How they drive, and tuning
+const MPH = 2.23694;
+/** As fast as it gets with the foot down for so many seconds, boosting for as long as it lasts (mph). */
+const flatOut = (drive, seconds, boosts = false) => {
+  const boost = new G.Boost();
+  let v = 0;
+  for (let t = 0; t < seconds; t += 1 / 60) v += G.push(drive, v, boost.update(1 / 60, drive.boost, boosts, false)) / 60;
+  return v * MPH;
+};
+const tunable = VEHICLES.filter((v) => G.canTune(v.id));
+check('everything but the bicycle can be tuned', () => assert.deepEqual(VEHICLES.filter((v) => !tunable.includes(v)).map((v) => v.id), ['bicycle']));
+for (const v of tunable) {
+  const [stock, tuned] = [G.driveOf(v.id), G.driveOf(v.id, G.TUNES)];
+  check(`${v.id} does what the Garage says`, () => {
+    const { mph, words } = G.skills(v, 0);
+    assert.equal(mph, G.FIGURES[v.id].top);
+    assert.ok(words.speed.includes(String(mph)));
+    assert.ok(Math.abs(flatOut(stock, 40) - mph) < 1, `it gets to ${flatOut(stock, 40).toFixed(0)} mph, not ${mph}`);
+    assert.ok(Math.abs(G.timeTo(stock, 60) * 2 - G.FIGURES[v.id].sixty) < 0.1, `0 to 60 in ${G.timeTo(stock, 60).toFixed(2)} s`);
+  });
+  check(`${v.id} gets as fast as all the others`, () => {
+    assert.ok(Math.abs(flatOut(tuned, 45) - G.TUNED_TOP) < 1, `it gets to ${flatOut(tuned, 45).toFixed(0)} mph`);
+    assert.ok(Math.abs(flatOut(tuned, 45, true) - G.TUNED_TOP) < 1, 'and no faster with boost');
+    // It stays what it is
+    assert.deepEqual([tuned.side, tuned.brake, tuned.turn, tuned.answer], [stock.side, stock.brake, stock.turn, stock.answer]);
+  });
+  check(`each step of tuning ${v.id} is worth it`, () => {
+    for (let tune = 1; tune <= G.TUNES; tune++) {
+      const [was, is] = [G.driveOf(v.id, tune - 1), G.driveOf(v.id, tune)];
+      assert.ok(is.top > was.top + 3 && G.timeTo(is, 60) < G.timeTo(was, 60) - 0.02, `step ${tune}`);
+    }
+    const prices = Array.from({ length: G.TUNES }, (_, tune) => G.tunePrice(v.id, tune));
+    assert.ok(prices.every((p, i) => p >= 1000 && p % 100 === 0 && (!i || p > prices[i - 1])), prices.join(', '));
+    assert.equal(G.tunePrice(v.id, G.TUNES), null);
+  });
+}
+check('tuned or not, they do not all drive the same', () => {
+  const all = tunable.map((v) => G.driveOf(v.id, G.TUNES));
+  const spread = (of) => Math.max(...all.map(of)) / Math.min(...all.map(of));
+  assert.ok(spread((d) => G.timeTo(d, 60)) > 3 && spread((d) => G.timeTo(d, 150)) > 2.5, 'taking off');
+  assert.ok(spread((d) => d.side) > 1.6 && spread((d) => d.brake) > 1.4, 'turning and braking');
+  const quick = (id, tune) => G.timeTo(G.driveOf(id, tune), 60);
+  assert.ok(quick('mclarenp1', 0) < quick('camry', G.TUNES), 'a tuned Camry takes off like a McLaren');
+});
+check('tuning the first car takes a few hours of rides, and no longer', () => {
+  const all = [0, 1, 2].reduce((sum, tune) => sum + G.tunePrice(STARTERS[0], tune), 0);
+  assert.ok(all > 150 * 60 && all < 150 * 60 * 4, `$${all}`);
+  assert.ok(G.tunePrice(STARTERS[0], 0) < 5000, 'the first step is too far away');
+});
+check('it is paid for, step by step, and only what is theirs', () => {
+  const store = player(1_000_000);
+  const camry = vehicleInfo('camry');
+  assert.equal(G.payTune(store, last.id), false);
+  assert.equal(G.payTune(store, 'bicycle'), false);
+  let { cash } = store.me;
+  for (let tune = 0; tune < G.TUNES; tune++) {
+    const { button, saved } = G.tuneWords(store.me, camry);
+    assert.ok(button.includes(G.tunePrice('camry', tune).toLocaleString('en-US')) && saved === 1, button);
+    assert.ok(G.askTuneWords(store.me, camry).after.length < 56);
+    assert.equal(G.payTune(store, 'camry'), true);
+    cash -= G.tunePrice('camry', tune);
+    assert.deepEqual([store.me.cash, store.tuneOf('camry')], [cash, tune + 1]);
+  }
+  assert.equal(G.payTune(store, 'camry'), false);
+  assert.equal(store.me.cash, cash);
+  assert.equal(G.tuneWords(store.me, camry).button, '');
+  assert.equal(G.tuneWords(store.me, vehicleInfo('bicycle')), null);
+  // Nothing without the money
+  const poor = player(G.tunePrice('camry', 0) - 1);
+  assert.equal(G.payTune(poor, 'camry'), false);
+  assert.deepEqual([poor.me.cash, poor.me.tunes], [G.tunePrice('camry', 0) - 1, {}]);
+  assert.ok(G.tuneWords(poor.me, camry).saved < 1);
+});
+check('what is tuned stays tuned, and a damaged save makes nothing faster', () => {
+  const read = (tunes) => readProfile({ owned: ['camry', 'bicycle', 'supra'], tunes }).tunes;
+  assert.deepEqual(read({ camry: 2, supra: 3 }), { camry: 2, supra: 3 });
+  assert.deepEqual(read({ camry: 99, bicycle: 2, mclarenp1: 3, supra: -1, no: 1 }), { camry: G.TUNES });
+  for (const odd of [undefined, null, 'x', [1], { camry: 'x' }, { camry: NaN }]) assert.deepEqual(read(odd), {});
+});
+check('the boost runs out, comes back, and is its own in each', () => {
+  for (const v of VEHICLES) {
+    const tank = G.driveOf(v.id).boost;
+    const boost = new G.Boost();
+    const run = (seconds, wanted, drifts = false) => {
+      let on = 0;
+      for (let i = 0; i < Math.round(seconds * 60); i++) on += boost.update(1 / 60, tank, wanted, drifts) ? 1 / 60 : 0;
+      return on;
+    };
+    if (!tank) {
+      assert.equal(run(5, true), 0, `${v.id} boosts without a tank`);
+      continue;
+    }
+    assert.ok(tank.lasts >= 2 && tank.lasts <= 5 && tank.refills >= tank.lasts * 2.5, v.id);
+    assert.ok(Math.abs(run(tank.lasts + 2, true) - tank.lasts) < 0.05, `${v.id} does not stop`);
+    assert.ok(boost.empty);
+    // Empty, it has to fill up all the way, however hard they press
+    assert.equal(run(tank.refills * 0.8 - 2, true), 0, `${v.id} boosts while it fills`);
+    run(tank.refills * 0.2 + 1, false);
+    assert.ok(!boost.empty && boost.level === 1, `${v.id} is not full after ${tank.refills} s`);
+    // Whoever stops in time can go on with the rest
+    run(tank.lasts / 2, true);
+    run(0.2, false);
+    assert.ok(run(0.3, true) > 0.25);
+  }
+  assert.deepEqual(VEHICLES.filter((v) => !G.driveOf(v.id).boost).map((v) => v.id), ['yangwangu9'], 'only what is electric has none');
+  assert.ok(new Set(VEHICLES.map((v) => JSON.stringify(G.driveOf(v.id).boost))).size > 6);
+});
 check('what the first car earns is the measure', () => {
   assert.equal(G.fareWords(vehicleInfo(STARTERS[0])), 'Earns regular fares');
   assert.equal(G.fareWords({ fare: 1.45 }), 'Earns 45% more per ride');

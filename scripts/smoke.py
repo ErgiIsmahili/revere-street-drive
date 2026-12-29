@@ -718,6 +718,23 @@ def visit_garage(page: Page, name: str) -> None:
     painted = player()
     check(painted["paints"].get(cars[0]) == 0x141820 and painted["cash"] < 5_000_000, "keeping it is paid", str(painted["cash"]))
 
+    # Tuned in three steps, each asked about once
+    speed = "() => { const { car, profile } = __revereBench.game(); return [Math.round(car.drive.top * 2.23694), profile.me.cash]; }"
+    was = page.evaluate(speed)
+    for step in range(3):
+        page.wait_for_timeout(600)
+        check(page.locator("#garage-tune").is_visible() and "Tune for $" in (page.locator("#garage-tune").text_content() or ""), "their own can be tuned", page.locator("#garage-tune").text_content() or "")
+        tap("#garage-tune")
+        check(button() == "Tune it" and page.evaluate(speed)[1] == was[1], "it asks first", " ".join((page.locator(".garage-question").text_content() or "").split()))
+        if step == 0:
+            show(f"{name}-tune", picture(page, f"{name}-tune"))
+        tap("#garage-go")
+        now = page.evaluate(speed)
+        check(now[0] > was[0] and now[1] < was[1], "and it is faster for it", f"{was[0]} to {now[0]} mph for ${was[1] - now[1]:,}")
+        was = now
+    check(was[0] == 250 and page.locator("#garage-tune").is_hidden() and "250 mph" in (page.locator(".garage-facts").text_content() or ""), "until nothing is faster", f"{was[0]} mph")
+    picture(page, f"{name}-tuned")
+
     look_at(dear)
     check(button().startswith("Buy for $"), "with the money it can be bought", button())
     tap("#garage-go")
@@ -943,10 +960,17 @@ def rev_it(page: Page, name: str) -> None:
     check(flames[0] and flames[1] and flames[2] > 0.8, "the boost comes with flames", str(flames))
     frames(page, 2)
     show(f"{name}-boost", picture(page, f"{name}-boost"))
+    page.evaluate("() => __revereBench.step(4)")
+    frames(page, 2)
+    boost = page.evaluate("() => { const { car } = __revereBench.game(); return { on: car.isBoosting, empty: car.boost.empty, shown: document.getElementById('boost-bar').parentElement.classList.contains('empty') }; }")
+    check(boost == {"on": False, "empty": True, "shown": True}, "the boost runs out, however long they hold it", str(boost))
+    picture(page, f"{name}-boost-empty")
     page.keyboard.up("Shift")
     page.keyboard.up("ArrowUp")
     page.evaluate("() => __revereBench.step(1)")
-    check(not page.evaluate("() => __revereBench.game().car.flames.mesh.visible"), "which go out with it")
+    check(not page.evaluate("() => __revereBench.game().car.flames.mesh.visible"), "and the flames go out with it")
+    page.evaluate("() => { __revereBench.step(20); }")
+    check(page.evaluate("() => { const { boost } = __revereBench.game().car; return boost.level === 1 && !boost.empty; }"), "and after a while it is back")
     page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); }")
     page.evaluate("() => __revereBench.step(0.2)")
     page.wait_for_timeout(900)

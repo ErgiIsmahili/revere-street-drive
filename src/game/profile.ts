@@ -1,5 +1,6 @@
 import { KINGS } from '../data/kings';
 import { isMedal, type MedalCase } from '../data/raceMedals';
+import { TUNES, type Tunes, canTune } from '../data/tuning';
 import { STARTERS, VEHICLES, vehicleInfo } from '../data/vehicles';
 import { cleanName, type LookChoice, type PlayerCard, type PlayerId, type VehicleChoice } from '../net/protocol';
 import type { CarModelId } from './carModels';
@@ -7,7 +8,7 @@ import { DEFAULT_LOOK, cleanLook } from './looks';
 import { readChoice, saveChoice } from './savedChoice';
 
 /** Where money comes from and goes to. */
-export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'bot' | 'bet' | 'race' | 'car' | 'paint' | 'refund' | 'test';
+export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'bot' | 'bet' | 'race' | 'car' | 'paint' | 'tune' | 'refund' | 'test';
 
 export interface CourtRecord {
   won: number;
@@ -33,6 +34,8 @@ export interface Profile {
   vehicle: VehicleChoice & { car: CarModelId };
   /** Paid colors. They stay on a vehicle until its next paint job, whatever else is driven meanwhile. */
   paints: Partial<Record<CarModelId, number>>;
+  /** How many steps their vehicles are tuned. Those without any are not in it. */
+  tunes: Tunes;
   /** Where they left off, or null to start on Shawmut Street. */
   spot: { x: number; z: number; heading: number } | null;
   /** 'new' until they have made a character. */
@@ -47,7 +50,7 @@ export interface Profile {
   medals: MedalCase;
 }
 
-/** What may be changed directly. Money, vehicles and their colors go through earn(), spend(), unlock() and paint(). */
+/** What may be changed directly. Money, vehicles and their colors go through earn(), spend(), unlock(), paint() and tune(). */
 export type ProfileChange = Partial<
   Pick<Profile, 'name' | 'look' | 'vehicle' | 'spot' | 'intro' | 'tutorial' | 'kings' | 'rides' | 'hoops' | 'tennis' | 'medals'>
 >;
@@ -105,6 +108,11 @@ export function readProfile(from: unknown): Profile {
     const paid = color(p.paints?.[id]);
     if (paid !== null) paints[id] = paid;
   }
+  const tunes: Partial<Record<CarModelId, number>> = {};
+  for (const id of owned) {
+    const steps = whole(p.tunes?.[id], TUNES);
+    if (steps && canTune(id)) tunes[id] = steps;
+  }
   const s = p.spot;
   const spot = s && [s.x, s.z, s.heading].every((n) => Number.isFinite(n)) ? { x: s.x, z: s.z, heading: s.heading } : null;
   return {
@@ -116,6 +124,7 @@ export function readProfile(from: unknown): Profile {
     owned,
     vehicle: { car, paint: paints[car] ?? null },
     paints,
+    tunes,
     spot,
     intro: p.intro === 'made' || p.intro === 'done' ? p.intro : 'new',
     tutorial,
@@ -224,6 +233,17 @@ export class ProfileStore {
     else this.set({ ...this.profile, paints }, ['paints']);
   }
 
+  /** How many steps a vehicle of theirs is tuned. */
+  public tuneOf(car: CarModelId): number {
+    return this.profile.tunes[car] ?? 0;
+  }
+
+  /** Tunes a vehicle of theirs one step further, if there is one. Paying for it is up to the caller. */
+  public tune(car: CarModelId): void {
+    const steps = this.tuneOf(car) + 1;
+    if (this.owns(car) && canTune(car) && steps <= TUNES) this.set({ ...this.profile, tunes: { ...this.profile.tunes, [car]: steps } }, ['tunes']);
+  }
+
   /** Puts a save from another device, or from the server, in place of this one. */
   public replace(save: unknown): void {
     const next = readProfile(save);
@@ -251,7 +271,7 @@ export class ProfileStore {
     this.profile = next;
     if (!next.vehicle.street) this.ownCar = next.vehicle.car;
     // Money and what it bought is written at once. The rest can wait a moment, since it may change many times a second
-    if (money || changed.includes('owned') || changed.includes('paints')) this.write();
+    if (money || changed.includes('owned') || changed.includes('paints') || changed.includes('tunes')) this.write();
     else this.saving ||= window.setTimeout(() => this.write(), 800);
     const news: ProfileNews = { profile: next, changed: new Set(changed), money };
     for (const hear of [...this.ears]) hear(news);
