@@ -48,6 +48,8 @@ export interface GpsOnMinimap {
   /** The first point of the route still ahead. */
   next: number;
   place: GpsPlace;
+  /** Instead of the blue of the GPS. */
+  color?: string;
 }
 
 /** The GPS: pick a place on the map, then follow the line on the road and the turns in the banner. */

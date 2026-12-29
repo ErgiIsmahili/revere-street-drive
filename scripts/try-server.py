@@ -176,6 +176,7 @@ def meet(browser: Browser, base: str) -> None:
         ann, bo = pages
         for page, other in ((ann, "Bo"), (bo, "Ann")):
             check(until(page, names.replace("() => ", "() => (", 1) + f") === '{other}'"), f"and meets {other} without a link", ask(page, names))
+        race(ann, bo)
         app = friends_app(ann)
         check("driving around right now" in app.inner_text(), "the Friends app says so", " | ".join(app.inner_text().split("\n")[:8]))
         check("room=" not in ann.url, "the address stays the same", ann.url.split("?")[-1])
@@ -191,6 +192,25 @@ def meet(browser: Browser, base: str) -> None:
         check(not errors, "no script errors", " | ".join(errors[:4]))
     finally:
         server.terminate()
+
+
+def race(ann: Page, bo: Page) -> None:
+    """Ann calls a race, Bo comes along, both are on the grid with the same start, and one gives up."""
+    ann.evaluate("() => { document.getElementById('btn-mode-run').click(); }")
+    ann.evaluate("() => document.querySelector('.race-course .ph-btn.main').click()")
+    asked = until(bo, "() => document.querySelector('.race-card')?.textContent.includes('Ann wants to race')")
+    check(asked, "somebody calls a race, and the others are asked", bo.evaluate("() => document.querySelector('.race-card')?.textContent ?? ''"))
+    bo.evaluate("() => document.querySelector('.race-card .main').click()")
+    check(until(ann, "() => GAME.racing()") and until(bo, "() => GAME.racing()"), "both are on the grid")
+    spots = [ask(page, "() => [GAME.car.x, GAME.car.z]") for page in (ann, bo)]
+    apart = ((spots[0][0] - spots[1][0]) ** 2 + (spots[0][1] - spots[1][1]) ** 2) ** 0.5
+    check(2.5 < apart < 30, "next to each other", f"{apart:.1f} m")
+    check(until(ann, "() => document.querySelector('.race-count').textContent === 'Go!'") and until(bo, "() => document.querySelector('.race-count').textContent === 'Go!'"), "three, two, one, go")
+    check(until(ann, "() => document.querySelectorAll('.race-field .race-row').length === 2"), "with both of them on the board")
+    ann.evaluate("() => document.querySelector('.race-leave').click()")
+    check(until(bo, "() => document.querySelector('.race-field').textContent.includes('Out')"), "one gives up, and the other one sees it")
+    bo.evaluate("() => document.querySelector('.race-leave').click()")
+    check(until(bo, "() => !GAME.racing()"), "and then it is over")
 
 
 KEPT_FOR = """async () => {
