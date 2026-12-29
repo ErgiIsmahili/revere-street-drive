@@ -214,6 +214,7 @@
 {"at":[745.5,2734.7],"kind":"church","raise":0.15,"eaves":3.4,"pitch":1.15,"wall":"#a5a39d","lower":"#8f8778","trim":"#ddd6bb","roof":"#4d5358","doors":[0,"#5c4a40"],"front":[["point",-0.3,1.0,2.4,3.0]],"sides":["pair",6,1.0,1.5,1.2],"tower":["right",2.3,8.6,"spire"],"cross":"#d9d9d4"},
 {"at":[516.3,2649.6],"face":2.84,"kind":"walkup","floors":3,"siding":true,"bays":false,"wall":"#ddd1b0","lower":"#ddd1b0","trim":"#e9e6da","cornice":"#4a403b"},
 {"at":[721.2,2775.7],"face":2.77,"kind":"church","raise":0.35,"eaves":4.6,"pitch":0.95,"wall":"#e4e4e2","lower":"#8f8a82","trim":"#3c3d40","roof":"#62676c","doors":[1,"#3d3f43",2.4,"panel"],"steps":"wood #a5a29c","stepWidth":2.2,"front":[["pair",0.5,1.2,1.7,2.0]],"sides":["pair",5,1.2,1.5,1.9],"wings":[3.0,"flat"],"tower":["left",3.8,11,"pyramid"]},
-{"at":[478.6,2188.5],"kind":"walkup","floors":3,"siding":true,"bays":true,"wall":"#a5a6a9","wall2":"#a5a6a9","trim":"#e6e6e3","cornice":"#dededa","cap":"#4c4f53","awning":"none"}
+{"at":[478.6,2188.5],"kind":"walkup","floors":3,"siding":true,"bays":true,"wall":"#a5a6a9","wall2":"#a5a6a9","trim":"#e6e6e3","cornice":"#dededa","cap":"#4c4f53","awning":"none"},
+{"at":[-183.1,20.6],"kind":"walkup","floors":3,"siding":false,"bays":false,"wall":"#8c6557","wall2":"#8c6557","trim":"#c9bfae","cornice":"#7a5a4d","awning":"none","flat":true}
 ]
 }
