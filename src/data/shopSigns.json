@@ -69,6 +69,27 @@
 {"at":[-585.1,1122.5],"along":-0.62,"y":3.1,"w":4.6,"h":0.75,"text":"UNITED","sub":"AUTO SALES","bg":"#2b5ea8","ink":"#f2f4f7"},
 {"at":[-585.1,1122.5],"along":0.38,"y":3.1,"w":7.2,"h":0.75,"text":"WE BUY & SELL CARS","bg":"#2b5ea8","ink":"#f2f4f7"},
 {"at":[231.7,1184.8],"along":0.6,"y":3.55,"w":5.2,"h":0.55,"text":"ONE BEACH","bg":"#465061","ink":"#f2f2ee"},
-{"at":[-2909.9,48.9],"along":0.2,"y":4.6,"w":3.4,"h":0.7,"text":"RevereTV","bg":"#737a82","ink":"#1f3f86"}
+{"at":[-2101.2,789.7],"along":0.2,"y":3.02,"w":3.6,"h":0.6,"text":"Yojanni Nails","bg":"#2b2c31","ink":"#f1f1ee"},
+{"at":[1255.8,-1219.5],"along":0.72,"y":2.35,"w":1.35,"h":1.5,"text":"TUNA CLUB","sub":"BROADSOUND","bg":"#2c6a9f","ink":"#f2f4f6","edge":"#e9ecee"},
+{"at":[980.8,-942.9],"along":-0.04,"y":3.3,"w":5.0,"h":0.85,"text":"OCEAN VIEW KENNEL","bg":"#e9e9e2","ink":"#c9b32a","edge":"#2b2c2f"},
+{"at":[829.4,-775.3],"along":0.3,"y":4.0,"w":12.5,"h":0.95,"text":"European Collision Works","bg":"#cdbfa5","ink":"#a8242a"},
+{"at":[743.3,-653.9],"along":0.5,"y":2.95,"w":3.0,"h":0.85,"text":"CONVENIENCE","sub":"OAK ISLAND","bg":"#1d1c1c","ink":"#f2c832"},
+{"at":[743.3,-653.9],"face":2.21,"along":-0.2,"y":3.6,"w":2.8,"h":0.9,"text":"CONVENIENCE","sub":"OAK ISLAND","bg":"#1d1c1c","ink":"#f2c832"},
+{"at":[1233.5,-1197.4],"along":0,"y":1.75,"w":26.5,"h":3.1,"text":" ","bg":"#5c8db1","ink":"#5c8db1"},
+{"at":[829.4,-775.3],"face":0.91,"along":0.2,"y":3.75,"w":11.5,"h":0.75,"text":"European Collision Works","bg":"#d6c9b0","ink":"#a8242a"},
+{"at":[623.6,-477.8],"along":-0.25,"y":4.75,"w":1.7,"h":2.9,"text":"PENNZOIL","sub":"SERVICE","bg":"#d9a91e","ink":"#2a2420","edge":"#1d1d1f","even":true},
+{"at":[90.3,1425.3],"along":0.72,"y":3.2,"w":4.2,"h":1.15,"text":"CAPRI","sub":"BISTRO & LOUNGE","bg":"#17181a","ink":"#f0efe9"},
+{"at":[74.7,1485.1],"along":0.72,"y":6.1,"w":3.4,"h":2.2,"text":"ATLAS","sub":"AUTOBODY","even":true,"bg":"#2f6a9f","ink":"#efd63c","edge":"#e9ecee"},
+{"at":[61.2,1563.5],"along":-0.35,"y":4.1,"w":5.5,"h":1.1,"text":"SERVICE GROUP","sub":"COLLISION","even":true,"bg":"#dcd5d0","ink":"#a8413c"},
+{"at":[-2334.8,-1252.1],"along":-0.8,"y":4.0,"w":3.2,"h":0.85,"text":"BRIDGE","bg":"#d3cfca","ink":"#a8606f","face":1.99},
+{"at":[-2334.8,-1252.1],"along":-0.8,"y":3.2,"w":3.2,"h":0.6,"text":"PIZZERIA","bg":"#d3cfca","ink":"#a8606f","face":1.99},
+{"at":[-2334.8,-1252.1],"along":0.9,"y":3.2,"w":9.6,"h":0.55,"text":"ROAST BEEF  KABOB  SALAD  SEAFOOD  ICE CREAM","bg":"#3f5a80","ink":"#ecc9d2","face":1.99},
+{"at":[-2909.9,48.9],"along":0.2,"y":4.6,"w":3.4,"h":0.7,"text":"RevereTV","bg":"#737a82","ink":"#1f3f86"},
+{"at":[425.7,-16.2],"along":0.86,"y":4.05,"w":2.6,"h":1.3,"text":"Tripoli","sub":"Lofts","even":true,"bg":"#a0a4ad","ink":"#4a4c55","face":2.63},
+{"at":[196.5,891.3],"along":-0.52,"y":3.75,"w":3.4,"h":1.7,"text":"IGLESIA","sub":"DE DIOS","even":true,"bg":"#33507c","ink":"#e6e8ec"},
+{"at":[198.8,1001.0],"along":0.42,"y":3.55,"w":6.4,"h":0.95,"text":"LA JOYA","sub":"AUTO SALES & REPAIR","bg":"#d8c93a","ink":"#26261f","edge":"#3f6f45"},
+{"at":[198.8,1001.0],"along":-0.12,"y":3.55,"w":3.4,"h":0.9,"text":"AUTO REPAIR","bg":"#a8332c","ink":"#f0e9dc"},
+{"at":[187.2,1110.5],"along":-0.5,"y":3.6,"w":8.6,"h":1.2,"text":"BOB'S AUTO BODY","bg":"#e4e2de","ink":"#b0261f"},
+{"at":[198.8,1001.0],"along":0.945,"y":2.45,"w":2.3,"h":2.9,"text":"LA JOYA","sub":"AUTO SALES","even":true,"bg":"#d8c93a","ink":"#26261f"}
 ]
 }
