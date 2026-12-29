@@ -120,6 +120,17 @@
   border-radius: 16px;
   color: #fff;
 }
+/* With a few letters under the drawing, both together are as tall as the drawing of the others is with some air */
+.phone-icon:has(.phone-tag:not(.hidden)) {
+  align-content: center;
+  gap: 1px;
+}
+.phone-tag {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  text-indent: 0.2em;
+}
 .phone-app:active .phone-icon {
   transform: scale(0.94);
 }
