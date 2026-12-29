@@ -49,6 +49,8 @@ jobs:
         run: npm run verify:city
       - name: Driving feel
         run: npm run verify:driving
+      - name: Aiming
+        run: npm run verify:aim
       - name: People fit in their vehicles
         run: npm run verify:riders
       - name: Streets connect
@@ -110,6 +112,27 @@ jobs:
         with:
           key: dist-${{ github.run_id }}
           path: dist
+
+  # On its own, since playing the rest as a computer already takes most of the time a job may
+  pistol:
+    name: The pistol (${{ matrix.device }})
+    needs: code
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [desktop, phone]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          key: dist-${{ github.run_id }}
+          path: dist
+          fail-on-cache-miss: true
+      - run: pip install --quiet playwright pillow
+      - run: python3 scripts/try-aim.py --only ${{ matrix.device }}
 
   play:
     name: Play the built game (${{ matrix.device }})

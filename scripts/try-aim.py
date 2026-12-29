@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""
+Tries out the pistol in the built game (src/game/gunplay.ts), as a computer and as a phone: walks to the range, takes it out, looks
+around with the mouse or a thumb, shoots at the targets, plays a whole round, and checks that nothing goes wrong. Pictures go to
+bench-shots and, with PICTURES=1, into the log (scripts/read-pictures.py turns them back).
+
+    npm run build && python3 scripts/try-aim.py [--only desktop|phone]
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import math
+import os
+import sys
+from io import BytesIO
+from typing import Any
+
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+from play_common import DEVICES, ROOT, SAME_RANDOM, SHOTS, frames, launch, serve, still_weather, wait_ready, watch_errors
+
+failed: list[str] = []
+GUNS = "__revereBench.game().guns"
+
+
+def check(ok: bool, what: str, detail: Any = "") -> None:
+    print(f"  {'ok  ' if ok else 'FAIL'} {what}{f'  {detail}' if detail != '' else ''}", flush=True)
+    if not ok:
+        failed.append(what)
+
+
+def picture(page: Any, name: str) -> None:
+    page.evaluate("() => __revereBench.setDrawing(true)")
+    frames(page, 3)
+    img = Image.open(BytesIO(page.screenshot())).convert("RGB")
+    SHOTS.mkdir(exist_ok=True)
+    img.save(SHOTS / f"aim-{name}.png")
+    if os.environ.get("PICTURES"):
+        out = BytesIO()
+        img.save(out, "JPEG", quality=72)
+        text = base64.b64encode(out.getvalue()).decode()
+        for i in range(0, len(text), 3000):
+            print(f"PICTURE aim-{name} {i // 3000} {text[i : i + 3000]}")
+    page.evaluate("() => __revereBench.setDrawing(false)")
+
+
+def step(page: Any, seconds: float) -> None:
+    """Runs the game ahead without drawing it."""
+    page.evaluate("s => __revereBench.step(s, 1 / 60)", seconds)
+
+
+# Turns the view to the next target that stands, a little at a time as a hand would, and says how far off it still is
+AIM_AT = """(i) => {
+  const { guns, camera } = __revereBench.game();
+  const t = i === null ? guns.round.targets.find((o) => o.up) : guns.round.targets[i];
+  if (!t) return null;
+  const at = camera.position, m = t.mark;
+  const [x, y, z] = [m.x - at.x, m.y - at.y, m.z - at.z];
+  const yaw = Math.atan2(x, -z), pitch = Math.atan2(y, Math.hypot(x, z));
+  const off = Math.atan2(Math.sin(yaw - guns.aim.yaw), Math.cos(yaw - guns.aim.yaw));
+  guns.aim.yaw += off * 0.6;
+  guns.aim.pitch += (pitch - guns.aim.pitch) * 0.6;
+  return Math.hypot(off, pitch - guns.aim.pitch);
+}"""
+
+
+def aim_at(page: Any, which: int | None = None) -> None:
+    for _ in range(12):
+        page.evaluate(AIM_AT, which)
+        step(page, 1 / 60)
+
+
+def try_it(browser: Any, base: str, name: str) -> None:
+    device, query = DEVICES[name]
+    if name == "desktop":
+        device = {**device, "viewport": {"width": 1280, "height": 720}}
+    print(f"\n{name}", flush=True)
+    ctx = browser.new_context(**device)
+    ctx.add_init_script(SAME_RANDOM)
+    still_weather(ctx)
+    page = ctx.new_page()
+    page.set_default_timeout(240_000)
+    errors = watch_errors(page)
+    page.goto(f"{base}?bench=1&quality={'medium' if name == 'desktop' and os.environ.get('PICTURES') else 'low'}&time=day&season=summer{query}&aim")
+    wait_ready(page)
+    page.evaluate("() => __revereBench.setDrawing(false)")
+    # Somebody who has been through the beginning
+    page.evaluate("() => __revereBench.game().profile.change({ intro: 'done', tutorial: 'done' })")
+    page.evaluate("() => { const g = __revereBench.game(); g.hud.setVisible(true); }")
+    step(page, 0.5)
+    here = page.evaluate("() => ({ ...__revereBench.game().focus() })")
+    check(here["on"] == "foot", "the game goes to the range, on foot", {k: round(v, 1) if isinstance(v, (int, float)) else v for k, v in here.items()})
+    page.evaluate("() => __revereBench.game().player.humanActor.hurry()")
+    page.wait_for_function("() => __revereBench.game().player.humanActor.ready", timeout=120_000)
+    step(page, 1)
+    picture(page, f"{name}-1-before")
+
+    pill = page.locator(".hud-pill", has_text="Pistol")
+    check(pill.is_visible(), "there is a button for the pistol")
+    pill.click()
+    check(page.evaluate(f"() => {GUNS}.out"), "which takes it out")
+    step(page, 0.8)
+    picture(page, f"{name}-2-out")
+
+    # Looking around with what there is
+    yaw = page.evaluate(f"() => {GUNS}.aim.yaw")
+    if name == "phone":
+        area = page.locator(".gun-look")
+        check(area.is_visible() and page.locator(".gun-fire").is_visible() and page.locator("#stick").is_visible(), "a thumb has a joystick, a place to look around and a trigger")
+        check(not page.locator("#touch-sprint").is_visible(), "in place of the buttons for running")
+        box = area.bounding_box()
+        x, y = box["x"] + box["width"] * 0.4, box["y"] + box["height"] * 0.3
+        touch = lambda kind, px, py, target=".gun-look": page.evaluate(
+            """([kind, x, y, target]) => document.querySelector(target).dispatchEvent(new PointerEvent(kind, { pointerId: 7, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }))""",
+            [kind, px, py, target],
+        )
+        touch("pointerdown", x, y)
+        for i in range(10):
+            touch("pointermove", x + 6 * (i + 1), y)
+            step(page, 1 / 60)
+        touch("pointerup", x + 60, y)
+    else:
+        page.mouse.click(640, 360)
+        page.wait_for_timeout(300)
+        locked = page.evaluate("() => document.pointerLockElement !== null")
+        print(f"    the browser {'lends its mouse to the game' if locked else 'keeps its mouse'}")
+        page.mouse.move(640, 360)
+        if not locked:
+            page.mouse.down()
+        for i in range(10):
+            page.mouse.move(640 + 9 * (i + 1), 360)
+            step(page, 1 / 60)
+        if not locked:
+            page.mouse.up()
+    step(page, 0.1)
+    turned = page.evaluate(f"() => {GUNS}.aim.yaw") - yaw
+    check(0.08 < abs(turned) < 1.5, "moving it turns the view", f"{turned:.2f} rad")
+    body = page.evaluate("() => { const { player, guns } = __revereBench.game(); return Math.abs(Math.atan2(Math.sin(player.heading - guns.aim.yaw), Math.cos(player.heading - guns.aim.yaw))); }")
+    check(body < 0.1, "and the body turns along", f"{body:.3f}")
+
+    # Sideways, still facing the target
+    before = page.evaluate("() => { const { player, guns } = __revereBench.game(); return [player.x, player.z, guns.aim.yaw]; }")
+    page.evaluate("() => (__revereBench.game().input.drive.right = true)")
+    step(page, 1)
+    picture(page, f"{name}-3-sideways")
+    page.evaluate("() => (__revereBench.game().input.drive.right = false)")
+    step(page, 0.4)
+    after = page.evaluate("() => { const { player, guns } = __revereBench.game(); return [player.x, player.z, guns.aim.yaw]; }")
+    dx, dz = after[0] - before[0], after[1] - before[1]
+    aside = dx * math.cos(before[2]) + dz * math.sin(before[2])
+    ahead = dx * math.sin(before[2]) - dz * math.cos(before[2])
+    # A thumb is helped to stay on what it walks past, a mouse is not
+    check(aside > 2.5 and abs(ahead) < 1.5 and abs(after[2] - before[2]) < (0.6 if name == "phone" else 0.02), "the legs go sideways while the eyes stay ahead", f"{aside:.1f} m aside, {ahead:.1f} m ahead")
+
+    # One shot
+    page.evaluate(f"() => {GUNS}.toRange()")
+    step(page, 0.4)
+    page.evaluate(f"() => {GUNS}.take(true)")
+    step(page, 0.6)
+    aim_at(page, 1)
+    page.evaluate(f"() => {GUNS}.hold(true)")
+    step(page, 0.3)
+    picture(page, f"{name}-4-shot")
+    page.evaluate(f"() => {GUNS}.hold(false)")
+    shot = page.evaluate(f"() => ({{ shots: {GUNS}.round.shots, hits: {GUNS}.round.hits, rounds: {GUNS}.trigger.rounds }})")
+    check(shot["shots"] >= 1 and shot["hits"] >= 1 and shot["rounds"] < 12, "a shot at a board hits it", shot)
+    page.evaluate(f"() => {GUNS}.sights(true)")
+    step(page, 0.6)
+    aim_at(page, 3)
+    picture(page, f"{name}-5-sights")
+    page.evaluate(f"() => {GUNS}.sights(false)")
+    step(page, 0.4)
+
+    # How the hands hold it, from the front and from the side
+    for where, turn, away in (("front", math.pi - 0.5, 1.7), ("side", -math.pi / 2, 1.5)):
+        aim_at(page, 4)
+        page.evaluate(f"() => {GUNS}.hold(true)")
+        step(page, 0.05)
+        page.evaluate(f"() => {GUNS}.hold(false)")
+        step(page, 0.6)
+        page.evaluate("""([turn, away]) => {
+          const { player } = __revereBench.game();
+          const yaw = player.heading + turn;
+          __revereBench.setCameraPose({ x: player.x - Math.sin(yaw) * away, y: 1.5, z: player.z + Math.cos(yaw) * away, yaw, pitch: -0.03, fov: 45, keepCar: true });
+        }""", [turn, away])
+        picture(page, f"{name}-hands-{where}")
+        page.evaluate("() => __revereBench.setCameraPose(null)")
+        step(page, 0.3)
+
+    # A whole round
+    page.evaluate(f"() => {GUNS}.round.again()")
+    for _ in range(70):
+        if page.evaluate(f"() => {GUNS}.round.state") == "over":
+            break
+        aim_at(page)
+        page.evaluate(f"() => {GUNS}.hold(true)")
+        step(page, 0.12)
+        page.evaluate(f"() => {GUNS}.hold(false)")
+        step(page, 0.15)
+    end = page.evaluate(f"() => ({{ state: {GUNS}.round.state, seconds: {GUNS}.round.seconds, shots: {GUNS}.round.shots, hits: {GUNS}.round.hits }})")
+    check(end["state"] == "over", "all ten go down", end)
+    picture(page, f"{name}-6-over")
+
+    # With the phone open the mouse is for the phone, and nothing goes off
+    page.evaluate(f"() => {{ {GUNS}.round.again(); __revereBench.game().phone.open(); {GUNS}.hold(true); }}")
+    step(page, 0.5)
+    quiet = page.evaluate(f"() => [{GUNS}.round.shots, document.pointerLockElement === null]")
+    check(quiet == [0, True], "with the phone open the mouse is free and nobody shoots", quiet)
+    page.evaluate(f"() => {{ {GUNS}.hold(false); __revereBench.game().phone.close(); }}")
+    step(page, 0.3)
+
+    # Behind a container the camera comes closer instead of going through it
+    page.evaluate("""() => {
+      const { player, guns, world } = __revereBench.game();
+      const c = { x: player.x, z: player.z };
+      guns.aim.face(guns.aim.yaw + Math.PI * 0.5, 0.05);
+    }""")
+    step(page, 0.5)
+    picture(page, f"{name}-7-aside")
+
+    # No guns at a court
+    page.evaluate("() => { const g = __revereBench.game(); g.player.placeAt(-1693.9 + 24, g.world.getWalkSurfaceY(-1670, 827), 827, 0); }")
+    step(page, 0.6)
+    check(not page.evaluate(f"() => {GUNS}.out"), "at a court it goes away by itself")
+    pill.click()
+    check(not page.evaluate(f"() => {GUNS}.out"), "and stays away there", page.locator("#toast-banner").inner_text())
+    check(not errors, "no errors", "\n".join(errors[:4]))
+    ctx.close()
+
+    # Without ?aim nobody finds any of it
+    ctx = browser.new_context(**device)
+    still_weather(ctx)
+    page = ctx.new_page()
+    page.set_default_timeout(240_000)
+    page.goto(f"{base}?bench=1&quality=low{query}")
+    wait_ready(page)
+    check(page.evaluate("() => !__revereBench.game().guns && !document.querySelector('.guns, .gun-look')"), "without ?aim there is no pistol in the game")
+    ctx.close()
+
+
+def main() -> int:
+    ask = argparse.ArgumentParser()
+    ask.add_argument("--only", choices=list(DEVICES))
+    only = ask.parse_args().only
+    base = serve(ROOT / "dist")
+    with sync_playwright() as p:
+        browser = launch(p)
+        for name in [only] if only else DEVICES:
+            try_it(browser, base, name)
+        browser.close()
+    print(f"\n{len(failed)} failed: {', '.join(failed)}" if failed else "\nAll good")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

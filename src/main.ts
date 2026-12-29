@@ -31,6 +31,7 @@ import { mountGps } from './game/gps';
 import { sayDistance } from './game/gpsGuide';
 import { bump } from './game/trafficStreets';
 import { type HoopsHudState, PlayerOnFoot } from './game/playerOnFoot';
+import { mountGunplay } from './game/gunplay';
 import { HoopsHud } from './game/hoopsHud';
 import { TennisEngine, type TennisHudState } from './game/tennisEngine';
 import { TennisHud } from './game/tennisHud';
@@ -1276,6 +1277,10 @@ async function bootstrap(): Promise<void> {
   mountWeatherApp(ctx, ownSky);
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
+  // Not for players yet: only with ?aim in the address
+  const gunplay = new URLSearchParams(window.location.search).has('aim') ? mountGunplay(ctx) : null;
+  if (gunplay) features.push(gunplay);
+  ctx.guns = gunplay;
 
   setProgress(100, 'Ready to drive Revere!');
   const showGame = async () => {
@@ -1627,6 +1632,7 @@ async function bootstrap(): Promise<void> {
       // How long ago that was, for shots to be timed by the clock and not by the frame
       const changedAt = Math.max(inputMgr.changedAt, hoopsScreen.changedAt, tennisScreen.changedAt);
       onFootInputScratch.lag = THREE.MathUtils.clamp((lastTime - changedAt) / 1000, 0, dt);
+      gunplay?.before(dt);
       const hoops = player.update(
         dt,
         onFootInputScratch,
@@ -1823,6 +1829,7 @@ async function bootstrap(): Promise<void> {
         benchCameraOverride ??
         world.blueLine.getRideCameraOverride() ??
         park.view() ??
+        gunplay?.view() ??
         tennis.getCameraOverride() ??
         player.getCameraOverride(),
     });

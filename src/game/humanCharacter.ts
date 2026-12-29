@@ -57,6 +57,7 @@ export type SportsPoseMode =
   | 'defense_steal'
   | 'defense_block'
   | 'tennis_ready'
+  | 'aim_pistol'
   | 'tennis_stroke'
   /** A celebration (celebrations.ts), where `posePhase` is how long it has been on (s) and `posePower` 1 turns them around for it. */
   | PartyPose;
@@ -431,7 +432,7 @@ export interface RiggedHumanPoseInput {
   stroke?: StrokeName;
   /** Where the strings should meet the ball, from the player's feet: right, up, and minus forward. */
   strikePoint?: V3 | null;
-  /** 0..1, how far the player throws himself at a wide ball. */
+  /** 0..1, how far the player throws himself at a wide ball. With 'aim_pistol', the kick of a shot. */
   stretch?: number;
 }
 
@@ -562,6 +563,7 @@ export class RiggedHumanActor {
   private activeAnim: HumanAnimClipName = 'idle';
   private clipAge = 0;
   private rightHandAttachment: THREE.Object3D | null = null;
+  private sidearm: THREE.Object3D | null = null;
   private person: THREE.Object3D | null = null;
   // Both sets of clothes hang on the same joints, so changing only means showing the other one
   private kitMesh: THREE.SkinnedMesh | null = null;
@@ -687,11 +689,20 @@ export class RiggedHumanActor {
     this.mountAttachment();
   }
 
+  /** The pistol, next to the racket. The hand closes around it while it is `visible`. */
+  public holdSidearm(obj: THREE.Object3D): void {
+    this.sidearm = obj;
+    this.mountAttachment();
+  }
+
   private mountAttachment(): void {
-    if (!this.rightHandAttachment || !this.rightHandBone || !this.person) return;
-    // People are scaled to their height, but a racket is always the same size
-    this.rightHandAttachment.scale.setScalar(1 / this.person.scale.x);
-    this.rightHandBone.add(this.rightHandAttachment);
+    if (!this.rightHandBone || !this.person) return;
+    for (const obj of [this.rightHandAttachment, this.sidearm]) {
+      if (!obj) continue;
+      // People are scaled to their height, but a racket is always the same size
+      obj.scale.setScalar(1 / this.person.scale.x);
+      this.rightHandBone.add(obj);
+    }
   }
 
   /**
@@ -1194,7 +1205,7 @@ export class RiggedHumanActor {
 
   /** Closes the right hand around whatever it carries, and the left hand while it helps. A celebration makes fists. */
   private closeFingers(): void {
-    const right = this.rightHandAttachment?.visible ? 1 : 0;
+    const right = this.rightHandAttachment?.visible || this.sidearm?.visible ? 1 : 0;
     const { fists } = this;
     this.fingersBent = right > 0 || fists.right + fists.left > 0.01;
     if (!this.fingersBent) return;
@@ -1429,6 +1440,32 @@ export class RiggedHumanActor {
       _ikTgtRPole.set(0.58, 1.5, 0.02);
       _ikTgtRAim.set(sway * 0.45, 0.9, -0.08);
       _ikTgtRPalm.set(0, 0.1, -1);
+    } else if (pose === 'aim_pistol') {
+      // Both hands on the pistol, which goes up and down with the eyes: `ph` is that angle. `pwr` lowers it to the belt
+      const low = smoothstep01(0, 1, pwr);
+      const kick = THREE.MathUtils.clamp(input.stretch ?? 0, 0, 1);
+      const up = THREE.MathUtils.clamp(ph, -1.1, 1.2) * (1 - low);
+      blendSpeed = 16;
+      ikBlendSpeed = 26;
+      this.tgtHipsY = -0.02 * (1 - low);
+      tx[PoseBoneIdx.Spine1] = 0.05 * (1 - low) - up * 0.18;
+      tx[PoseBoneIdx.Spine2] = -up * 0.2;
+      tx[PoseBoneIdx.Head] = 0.04 - up * 0.42;
+      // Around the shoulders, a little shorter while it kicks
+      const [s, c] = [Math.sin(up), Math.cos(up)];
+      const far = 0.5 - 0.05 * kick;
+      const [ks, kc] = [Math.sin(up + kick * 0.2), Math.cos(up + kick * 0.2)];
+      tgtRightIkW = 1;
+      tgtLeftIkW = 1;
+      _ikTgtRPos.set(0.055, 1.5 + s * far + kick * 0.015, -c * far).lerp(_handX.set(0.1, 1.04, -0.33), low);
+      _ikTgtRPole.set(0.4, 1.1, -0.1);
+      _ikTgtRAim.set(-0.02, ks, -kc).lerp(_handX.set(-0.14, -0.74, -0.66), low);
+      _ikTgtRPalm.set(-1, 0, 0);
+      _ikTgtLPos.set(-0.05, 1.47 + s * far, -c * far + 0.035).lerp(_handX.set(0.01, 1.0, -0.33), low);
+      _ikTgtLPole.set(-0.4, 1.08, -0.1);
+      _ikTgtLAim.set(0.4, s * 0.92 + 0.04, -c * 0.92).lerp(_handX.set(0.42, -0.62, -0.62), low);
+      _ikTgtLPalm.set(0.9, 0.1, 0.35);
+      this.leftGrip = 0.85;
     } else if (pose === 'dribble_right' || pose === 'dribble_left') {
       const bounce = Math.abs(Math.sin(ph));
       const pump = 1 - bounce; // 1 when pushing ball down, 0 at apex
@@ -2137,7 +2174,8 @@ export class RiggedHumanActor {
     this.curRightIkW += (tgtRightIkW - this.curRightIkW) * ikAlpha;
     this.curLeftIkW += (tgtLeftIkW - this.curLeftIkW) * ikAlpha;
 
-    const tennis = pose === 'tennis_ready' || pose === 'tennis_stroke' || isParty(pose);
+    // The racket and the pistol have to point exactly where they should
+    const exact = pose === 'tennis_ready' || pose === 'tennis_stroke' || pose === 'aim_pistol' || isParty(pose);
     if (this.curRightIkW > 0.005 || this.curLeftIkW > 0.005) {
       this.container.updateWorldMatrix(true, true);
       if (this.curRightIkW > 0.005) {
@@ -2149,7 +2187,7 @@ export class RiggedHumanActor {
           this.curRightPalmNormal,
           this.curRightIkW
         );
-        if (tennis) this.turnHand('right', this.curRightHandAim, this.curRightPalmNormal, this.curRightIkW);
+        if (exact) this.turnHand('right', this.curRightHandAim, this.curRightPalmNormal, this.curRightIkW);
       }
       if (this.curLeftIkW > 0.005) {
         this.solveArmIK(
@@ -2160,7 +2198,7 @@ export class RiggedHumanActor {
           this.curLeftPalmNormal,
           this.curLeftIkW
         );
-        if (tennis) this.turnHand('left', this.curLeftHandAim, this.curLeftPalmNormal, this.curLeftIkW);
+        if (exact) this.turnHand('left', this.curLeftHandAim, this.curLeftPalmNormal, this.curLeftIkW);
       }
     }
   }
