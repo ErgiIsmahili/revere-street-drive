@@ -30,6 +30,7 @@ Agents work strictly off `needs-fix` and `unverified` entries and treat `verifie
 | Vane St (105 homes), Fenno St (101), Crescent Ave (98), Reservoir Ave (97), Proctor Ave (97) | `matched to photos` | Same. Open: only buildings without a photo. |
 | Tedford Ave (15), Roland Rd (30), Campbell Ave (62), Harris St (59), Warren St (61), Oakwood Ave (66), Ridge Rd (62), Lincoln St (92), Prospect Ave (85), Bellingham Ave (87), Suffolk Ave (74), Rumney Rd (69), Arnold St (60), Pearl Ave (67), Beach St (all but 8) | `matched to photos` | Same source, December 28, 2026. Open on Beach St: a new corner building at North Shore Rd (the city's photo still shows the old sub shop), a two-family house without a photo, garages and rear houses. |
 | Park Ave (151 of 161), Washington Ave (109 of 127), Endicott Ave (96 of 100), Hichborn St (52 of 56), Crest Ave (48 of 55), North Shore Rd (163 of 188), Mountain Ave (181 of 196) | `matched to photos` | Same source, December 28, 2026. Open: rear houses and garages without a photo of their own, lots that are being built on, and a parking yard on Park Ave whose old outline is no longer drawn. |
+| Broadsound Ave (44 of 53), Fenley St (47 of 51), Cushman Ave (39 of 49), Newman St (46 of 48), Taft St (41 of 47), Vinal St (41 of 46), Gore Rd (41 of 45), Larkin St (39 of 45), Derby Rd (42 of 44), Florence Ave (39 of 44), Orvis Rd (38 of 43), Sigourney St (37 of 42), Eastern Ave (41 of 41), Keayne St (39 of 41), Winthrop Pkwy (36 of 41), Patriot Pkwy (38 of 40), Cummings Ave (38 of 40), Grand View Ave (37 of 40), Arcadia St (35 of 40), Augustus St (34 of 38) | `matched to photos` | Same source, December 28, 2026. Open: rear houses, garages and a few homes without a photo of their own. |
 | All other homes | `believable stand-in` | Built from the footprint, using the mix of house types seen on the photographed streets | `inventSpec()` in `src/game/revereHouses.ts` |
 
 - Photos were viewed on the City of Revere assessor's public site for reference only. None are stored here, and specs hold no house numbers or owner names.
@@ -852,7 +853,9 @@ front of a roof, parts of a front in brick, stone or siding, carports, lower or 
 front doors at ground level on hillsides, double doors, a portico, stone walls, awnings, open terraces, stairs along the front or the side, arches, balconies,
 chimneys, roof strips between two floors and forward parts with a roof of their own. The first floor of a described home follows the ground at its front.
 Churches without a model of their own can be described as gabled halls (`kind: 'church'`, `gabledHalls.ts`).
-Not yet: clipped gables, an upper floor that overhangs, boarded rails on ground-floor porches, bays on the upper floor only, wheelchair ramps, corner towers.
+Also clipped gables, an upper floor that overhangs, door hoods, tall dormers on hip roofs, wide and side garages, ramps, corner towers, iron porch posts,
+Dutch colonials, a second roof behind the front one, saltboxes, a set-back top floor, half-timbering, glass doors and solar panels.
+Not yet: a porch that runs around a corner, a deck along the side of a house, garages in a wall at the sidewalk, a mansard with a hip roof on top.
 
 ## Next `unverified` Queue
 

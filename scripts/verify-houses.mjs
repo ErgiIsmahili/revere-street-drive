@@ -45,8 +45,18 @@ const HOMES = {
   sideGarage: (v) => row(v, 1, of1('left', 'right'), m(0, 25), m(2, 7)),
   foyerTop: m(2.2, 6),
   ramp: (v) => row(v, 1, of1('left', 'right', 'front'), paint, of1(0, 1)),
+  type: of1('gable', 'gambrel', 'hip', 'side', 'flat', 'mansard', 'dutch'),
+  dormer: (v) => of1(true, false, 'full', 'none')(v) || (row(v, 2, across, across) && v[0] < v[1]),
+  behind: (v) => rear(v, 1.2, 20),
+  above: (v) => rear(v, 0, 10),
+  ridge: m(-0.8, 0.8),
+  saltbox: (v) => row(v, 2, of1('left', 'right', 'back'), m(-6, 6)) && (v[0] === 'back' ? v[1] !== 0 : v[1] > 0),
+  inset: (v) => row(v, 3, across, across, m(0.2, 4)) && v[0] < v[1],
+  timber: (v) => row(v, 2, (w) => typeof w === 'string' && w.split(' ').every((s) => /^(all|attic|[0-4])$/.test(s)), color),
   tower: (v) => row(v, 4, across, of1('round', 'square', 'eight'), m(1.4, 7), m(1, 5), m(0, 3), m(0.4, 7)) && !(v[4] >= v[3]),
 };
+/** A part behind the house or on top of it: from where to where, and how many meters behind the front it begins. */
+const rear = (v, least, most) => v !== null && typeof v === 'object' && row(v.span, 2, m(-1.3, 1.3), m(-1.3, 1.3)) && v.span[0] < v.span[1] && (v.back === undefined || num(v.back, least, most)) && !v.door && !v.decks && !v.garage;
 const BLOCKS = {
   blank: of1(true, false, 'front', 'all'),
   arched: of1('all', 'ground', 'top'),
@@ -56,6 +66,7 @@ const strange = [];
 const look = (spec, rules, at) => {
   for (const [k, ok] of Object.entries(rules)) if (spec[k] !== undefined && !ok(spec[k])) strange.push(`${at}: ${k} ${JSON.stringify(spec[k])}`);
   for (const part of spec.parts ?? []) look(Array.isArray(part) ? part[1] : part, rules, at);
+  for (const part of [spec.behind, spec.above]) if (part) look(part, rules, at);
 };
 const read = (name) => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url), 'utf8'));
 for (const s of read('houseSpecs').houses) look(s, HOMES, `home at ${s.at}`);

@@ -1,3 +1,4 @@
+import type { Bank, Loop } from '../data/engineLoops';
 import type { Engine } from './engines';
 
 /** What the engine does from moment to moment. */
@@ -13,6 +14,8 @@ export interface Told {
 const HOT = 560;
 const WARM = 450;
 const TAU = Math.PI * 2;
+/** How loud a recording is played, before how hard the engine works (dB). */
+const TAPED = -20;
 
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const part = (v: number, from: number, to: number): number => Math.min(1, Math.max(0, (v - from) / (to - from)));
@@ -78,10 +81,78 @@ class Filter {
   }
 }
 
+/** A recording of a real engine: its loops, and the sound they are cut from. */
+export interface Tape {
+  bank: Bank;
+  rate: number;
+  wave: Float32Array;
+}
+
 /**
- * The sound of an engine, worked out from what makes it: every cylinder lets out a burst of hot gas each time it
- * fires, the bursts run down the pipes and echo in them, the muffler takes some of it away, and air rushes in at the
- * other end. Plain math, so that it runs on the sound thread (engine.worklet.ts) and in a test.
+ * Plays a real engine from recordings that each hold one speed. The two nearest to the speed it turns at play at once, a
+ * little faster or slower than they were recorded, with the foot down and off the gas apart. All of them follow the same
+ * crank, so that a bang in one falls on a bang in the next, and going from one to the other is not heard.
+ */
+class Player {
+  /** How often a cylinder fired so far. */
+  private fired = 0;
+  private readonly loops: Loop[] = [];
+  private readonly wants: number[] = [];
+  private readonly gains: number[] = [];
+
+  constructor(private readonly tape: Tape) {
+    for (const loop of [...tape.bank.on, ...tape.bank.off]) {
+      this.loops.push(loop);
+      this.wants.push(0);
+      this.gains.push(0);
+    }
+  }
+
+  /** `open` is how far the throttle is open, 0 to 1. */
+  public tell(rpm: number, open: number): void {
+    const { on, off } = this.tape.bank;
+    this.wants.fill(0);
+    this.pick(on, 0, rpm, Math.sin((open * Math.PI) / 2));
+    this.pick(off, on.length, rpm, Math.cos((open * Math.PI) / 2));
+  }
+
+  private pick(loops: readonly Loop[], from: number, rpm: number, much: number): void {
+    if (much < 0.004) return;
+    let i = 0;
+    while (i < loops.length - 2 && loops[i + 1][0] < rpm) i++;
+    const t = part(Math.log(rpm), Math.log(loops[i][0]), Math.log(loops[i + 1][0]));
+    // Partly the same sound and partly noise, so between adding up and evening out
+    this.wants[from + i] = much * (1 - t) ** 0.7;
+    this.wants[from + i + 1] = much * t ** 0.7;
+  }
+
+  /** The next sample, after another part of the two turns in which every cylinder fires once. */
+  public run(step: number, swift: number): number {
+    this.fired += step * this.tape.bank.cylinders;
+    const { wave } = this.tape;
+    let out = 0;
+    for (let i = 0; i < this.loops.length; i++) {
+      const gain = (this.gains[i] += (this.wants[i] - this.gains[i]) * swift);
+      if (gain < 0.0005) continue;
+      const [, at, length, count] = this.loops[i];
+      const x = ((this.fired % count) / count) * length;
+      const n = Math.floor(x);
+      const d = x - n;
+      const a = wave[at + (n > 0 ? n - 1 : length - 1)];
+      const b = wave[at + n];
+      const c = wave[at + ((n + 1) % length)];
+      const e = wave[at + ((n + 2) % length)];
+      out += gain * (b + 0.5 * d * (c - a + d * (2 * a - 5 * b + 4 * c - e + d * (3 * (b - c) + e - a))));
+    }
+    return out;
+  }
+}
+
+/**
+ * The sound of an engine: played from recordings of a real one, and until those are there worked out from what makes it.
+ * Every cylinder lets out a burst of hot gas each time it fires, the bursts run down the pipes and echo in them, the
+ * muffler takes some of it away, and air rushes in at the other end. The starter, the turbo, the pops and the nitro are
+ * always worked out. Plain math, so that it runs on the sound thread (engine.worklet.ts) and in a test.
  */
 export class EngineVoice {
   /** Falls to 0 once nothing is left to hear. */
@@ -137,8 +208,16 @@ export class EngineVoice {
   private readonly far = [0, 0];
   private low = 0;
   private readonly lows: number;
+  private readonly player: Player | null;
+  private readonly recorded: number;
+  private readonly body: Filter;
+  private readonly floor: Filter;
 
-  constructor(private readonly engine: Engine, private readonly rate: number) {
+  constructor(private readonly engine: Engine, private readonly rate: number, tape?: Tape) {
+    this.player = tape ? new Player(tape) : null;
+    this.body = new Filter(engine.tape.tone ?? 9000, 0.7, rate);
+    this.floor = new Filter(45, 0.7, rate);
+    this.recorded = tape ? engine.tape.loud * 10 ** ((TAPED - tape.bank.loud) / 20) : 0;
     const { fires, header, uneven, tail, muffler, airbox } = engine;
     const count = fires.length;
     this.turn = Float64Array.from(fires, ([when]) => 1 - when);
@@ -186,7 +265,7 @@ export class EngineVoice {
       right.fill(0);
       return;
     }
-    const { engine, rate, told, slow, quick, bang } = this;
+    const { engine, rate, told, slow, quick, bang, player } = this;
     const { idle, redline, turbo } = engine;
     const second = n / rate;
 
@@ -252,6 +331,13 @@ export class EngineVoice {
     // Quiet at rest, loud at work: a real one is some twenty decibels apart, which would be lost on a phone
     const gain = engine.loud * (0.8 + 0.2 * Math.max(load, this.nitro)) * (1 - 0.18 * revs);
 
+    // The recordings are all as loud as each other. Off the gas it is quieter, and at rest quieter still
+    const open = load ** 0.7;
+    const held = this.recorded * (cranking ? 0.3 : 10 ** (mix(6.5 * revs ** 0.6 - 15, 5 * revs ** 0.6 - 5, open) / 20));
+    player?.tell(Math.max(this.rpm, 60), open);
+    if (engine.tape.tone) this.body.tune(engine.tape.tone * (1 + 0.25 * load + 0.2 * revs), 0.7);
+    const swift = 1 - Math.exp(-1 / (0.02 * rate));
+
     for (let i = 0; i < n; i++) {
       this.level += (aim - this.level) * swell;
       this.rpm += (goal - this.rpm) * near;
@@ -266,7 +352,7 @@ export class EngineVoice {
           this.due[c] = this.way[c];
         }
         this.turn[c] = now;
-        if ((was < 0.3 && now >= 0.3)) {
+        if (!player && was < 0.3 && now >= 0.3) {
           this.draw += 1;
           this.tick += 0.5 + this.chance() * 0.6;
         }
@@ -275,7 +361,7 @@ export class EngineVoice {
           if (this.due[c] <= 0) {
             const p = this.pipeOf[c];
             const some = this.chance() + this.chance() + this.chance() - 1.5;
-            let a = strength * this.strong[c] * (1 + some * rough * 2);
+            let a = player ? 0 : strength * this.strong[c] * (1 + some * rough * 2);
             if (popping > 0 && this.chance() < popping) {
               a += 0.5 + this.chance() * 1.1;
               bang[p] += 0.5 + this.chance() * 0.9;
@@ -285,7 +371,7 @@ export class EngineVoice {
             slow[p] += a * fade ** late;
             quick[p] += a * rise ** late;
             this.due[c] = 0;
-            this.tick += 0.3 + this.chance() * 0.7;
+            if (!player) this.tick += 0.3 + this.chance() * 0.7;
           }
         }
       }
@@ -328,8 +414,18 @@ export class EngineVoice {
       }
 
       const mid = air * 0.5 + rest;
-      const l = (gas0 * 0.72 + gas1 * 0.28 + mid) * gain;
-      const r = (gas1 * 0.72 + gas0 * 0.28 + mid) * gain;
+      let l = (gas0 * 0.72 + gas1 * 0.28 + mid) * gain;
+      let r = (gas1 * 0.72 + gas0 * 0.28 + mid) * gain;
+      if (player) {
+        this.floor.run(player.run(step, swift));
+        let real = this.floor.high * held;
+        if (engine.tape.tone) {
+          this.body.run(real);
+          real = this.body.low + (this.body.band + this.body.high) * 0.12;
+        }
+        l += real;
+        r += real;
+      }
 
       const { street } = this;
       const at = this.streetAt;
@@ -379,7 +475,7 @@ export class EngineVoice {
 
 /** What the game tells the sound thread. */
 export type Word =
-  | { engine: Engine }
+  | { engine: Engine; tape?: Tape }
   /** `crank` is whether the starter has to turn it over first. */
   | { run: true; crank: boolean }
   | { run: false }
@@ -398,7 +494,7 @@ export class EngineMix {
     if ('engine' in word) {
       this.voice?.stop();
       this.leaving = this.voice;
-      this.voice = new EngineVoice(word.engine, this.rate);
+      this.voice = new EngineVoice(word.engine, this.rate, word.tape);
     } else if ('run' in word) {
       if (word.run) this.voice?.start(word.crank);
       else this.voice?.stop();
