@@ -149,6 +149,15 @@
   text-align: right;
   text-shadow: var(--edge);
 }
+.gun-which .gun-picture {
+  width: 96px;
+  height: 34px;
+  margin: 0 0 7px auto;
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9));
+}
+.gun-which .gun-picture[data-gun='pistol'] {
+  height: 27px;
+}
 .gun-ammo strong {
   font-size: 44px;
   font-weight: 800;
@@ -265,6 +274,16 @@ body.gun-out .touch-walking .touch-right-col {
   height: 50px;
   font-size: 13.5px;
 }
+.touch-btn.gun-swap {
+  right: 145px;
+  bottom: 77px;
+  width: 50px;
+  height: 50px;
+  font-size: 13.5px;
+}
+.touch-btn.gun-swap.hidden {
+  display: none;
+}
 .touch-pill.gun-away {
   top: 0;
   right: 4px;
@@ -292,7 +311,7 @@ body.gun-out .touch-walking .touch-right-col {
     top: calc(52px + env(safe-area-inset-top));
   }
   .gun-ammo {
-    right: calc(186px + env(safe-area-inset-right));
+    right: calc(214px + env(safe-area-inset-right));
     bottom: calc(40px + env(safe-area-inset-bottom));
   }
   .gun-words {

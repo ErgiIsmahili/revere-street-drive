@@ -1,3 +1,4 @@
+import { GUNS } from '../data/guns';
 import { KINGS, kingName } from '../data/kings';
 import { MONEY } from '../data/money';
 import { STARTERS, VEHICLES } from '../data/vehicles';
@@ -16,12 +17,14 @@ export interface Command {
 export const COMMANDS: readonly Command[] = [
   { example: '/money 5000', does: 'Gives you money. A minus takes it away.' },
   { example: '/unlock all', does: 'Puts every vehicle in your Garage, or just one: /unlock ferrari' },
+  { example: '/unlock guns', does: 'Puts every gun in your Armory, or just one: /unlock rifle' },
   { example: `/rides ${MONEY.ridesBeforeBets}`, does: `Sets your finished rides. Betting opens at ${MONEY.ridesBeforeBets}.` },
   { example: '/go hill park', does: 'Takes you to any place, street or corner.' },
   { example: `/story ${KINGS.length}`, does: `Skips ahead in the story: ${KINGS.map((k, i) => `${i + 1} ${kingName(k)}`).join(', ')}.` },
   { example: '/reset tutorial', does: 'Starts the story over, with its prizes.' },
   { example: '/reset money', does: 'Back to $0.' },
   { example: '/reset vehicles', does: 'Leaves you the Camry and the bicycle.' },
+  { example: '/reset guns', does: 'Leaves you only what you have won.' },
   { example: '/reset records', does: 'Rides, basketball and tennis start from zero.' },
   { example: '/reset everything', does: 'Starts over as a new player.' },
   { example: '/restore', does: 'Brings back your save from before your first command.' },
@@ -77,6 +80,12 @@ export function runCommand(typed: string, game: Game): Answer {
     }
     case 'unlock': {
       if (!what) return sorry('Which one? For example: /unlock ferrari');
+      const guns = GUNS.filter((g) => what === 'guns' || plain(g.name) === plain(what));
+      if (guns.length) {
+        game.keep();
+        for (const { id } of guns) profile.arm(id);
+        return done(`${guns.length > 1 ? 'Every gun' : `The ${guns[0].name}`} is in your Armory.`);
+      }
       const wanted = what === 'all' ? VEHICLES : VEHICLES.filter((v) => plain(v.name).includes(plain(what)) || v.id.includes(plain(what))).slice(0, 1);
       if (wanted.length === 0) return sorry(`There is no “${what}” in the Garage.`);
       game.keep();
@@ -140,6 +149,11 @@ function reset(what: string, game: Game, notNow: Answer | null): Answer {
       game.keep();
       profile.replace({ ...profile.me, owned: STARTERS, paints: {}, vehicle: fresh.vehicle });
       return done('You have the Camry and the bicycle now.');
+    case 'guns':
+    case 'armory':
+      game.keep();
+      profile.replace({ ...profile.me, guns: [], gun: null });
+      return done(profile.me.gun ? 'You have what you have won now.' : 'You have no gun now.');
     case 'records':
       game.keep();
       profile.change({ rides: fresh.rides, hoops: fresh.hoops, tennis: fresh.tennis });
@@ -150,6 +164,6 @@ function reset(what: string, game: Game, notNow: Answer | null): Answer {
       game.startOver();
       return done('Starting over…');
     default:
-      return sorry('Reset what? The tutorial, money, vehicles, records or everything.');
+      return sorry('Reset what? The tutorial, money, vehicles, guns, records or everything.');
   }
 }
