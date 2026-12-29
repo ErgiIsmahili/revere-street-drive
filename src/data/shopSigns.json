@@ -129,6 +129,7 @@
 {"at":[-973.9,-363.0],"along":0.1,"y":4.35,"w":6.2,"h":1.15,"text":"enterprise","bg":"#2d3032","ink":"#f0f0ee","edge":"#3f8a63"},
 {"at":[-973.9,-363.0],"face":1.01,"along":-0.88,"y":4.35,"w":4.2,"h":1.1,"text":"enterprise","bg":"#2d3032","ink":"#f0f0ee","edge":"#3f8a63"},
 {"at":[-1173.7,-499.7],"face":-0.79,"along":-0.8,"y":4.1,"w":5.0,"h":1.5,"text":"SMOKESHOP","sub":"REVERE","bg":"#e4e6e7","ink":"#8f4450","edge":"#3a3b3e"},
-{"at":[-1173.7,-499.7],"face":-0.79,"along":0.7,"y":4.0,"w":2.6,"h":0.95,"text":"Rice Passions","bg":"#bf6f57","ink":"#f0ece6","script":true}
+{"at":[-1173.7,-499.7],"face":-0.79,"along":0.7,"y":4.0,"w":2.6,"h":0.95,"text":"Rice Passions","bg":"#bf6f57","ink":"#f0ece6","script":true},
+{"at":[-1013.8,-386.6],"along":0.86,"y":4.35,"w":3.8,"h":0.7,"text":"BARN CAR WASH","bg":"#d9d9d5","ink":"#a1484a"}
 ]
 }
