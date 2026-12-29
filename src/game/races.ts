@@ -23,6 +23,9 @@ const WRONG = 2.2;
 const WRONG_SPEED = 6;
 /** Past a gate by this much without having gone through (m). */
 const MISSED = 45;
+/** Around the grid there is no traffic (m), until this long after the start (s). */
+const FREE = 75;
+const FREE_FOR = 4;
 /** How long "Go!" stays (s). */
 const GO = 0.9;
 
@@ -186,6 +189,7 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
     ctx.jumpTo(place);
     ctx.input.hold('race', true);
     ctx.blockJump(WHY);
+    ctx.traffic.close({ x: grid[0].x, z: grid[0].z, reach: FREE });
     marks ??= new RaceMarks(ctx.scene);
     run = { race, where, way, through: 0, along: 0, x: car.x, z: car.z, off: false, time: null, best: best[race.course] ?? null, wrong: 0, missed: false, said: 0 };
     marks.update(way, 0, 0, car.y);
@@ -196,6 +200,7 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
 
   /** The controls are the player's own again. */
   const letGo = (): void => {
+    ctx.traffic.close(null);
     ctx.input.hold('race', false);
     ctx.blockJump(null);
     marks?.hide();
@@ -451,6 +456,7 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
             hud.countdown('Go!');
             ctx.audio.playCheckpoint();
           } else if (left < -GO) hud.countdown(null);
+          if (left < -FREE_FOR) ctx.traffic.close(null);
           drive(run, dt, now);
         }
       }
