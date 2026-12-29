@@ -22,7 +22,7 @@ import { ShotLook, type Landing } from './shotLook';
 
 /**
  * Guns: taking one out, changing to another, looking over the shoulder, aiming and shooting, and the range at Suffolk Downs to try them
- * on. The first steps toward crew shootouts, and not for players yet: they are only in the game when the address has ?aim in it. Nobody
+ * on. The first steps toward crew shootouts, and not for everybody yet: the test command /guns turns them on (testPage.ts). Nobody
  * can be hit. What there is and how each one handles is in src/data/guns.ts, where they come from in armory.ts, how aiming works in
  * aim.ts, what they look like in gunModel.ts, and how the targets work in rangeRound.ts.
  */
@@ -67,6 +67,8 @@ export interface Gunplay extends Feature {
   readonly round: RangeRound;
   readonly trigger: Trigger;
   readonly out: boolean;
+  /** Nobody has to load, for whoever tries things out. */
+  endless: boolean;
   /** Takes the gun out that they had last, or puts it away. */
   take(out: boolean): void;
   /** Takes out another one of theirs. */
@@ -115,6 +117,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
   let holder: RiggedHumanActor | null = null;
   let out = false;
   let held = false;
+  let endless = false;
   let zoomed = false;
   /** 0 past the shoulder, 1 while aiming. */
   let zoom = 0;
@@ -136,7 +139,6 @@ export function mountGunplay(ctx: GameContext): Gunplay {
   let news = false;
   /** Seconds since the last frame. */
   let step = 0;
-  let trip = new URLSearchParams(window.location.search).get('aim') !== 'here';
 
   // Without a gun it is the way to one
   const pill = h('button', { class: 'hud-pill', on: { click: () => (pill.blur(), profile.me.gun ? take(!out) : armory.open()) } });
@@ -496,6 +498,13 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     get out() {
       return out;
     },
+    get endless() {
+      return endless;
+    },
+    set endless(on) {
+      endless = on;
+      trigger.fill();
+    },
 
     before(dt) {
       clock += dt;
@@ -574,10 +583,6 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       armory.update(dt);
       const onFoot = ctx.focus().on === 'foot' && player.active;
       pill.classList.toggle('hidden', !onFoot || out);
-      if (trip && ctx.hud.visible && ctx.profile.me.intro === 'done' && ctx.whyStay() === null) {
-        trip = false;
-        toRange();
-      }
       if (out && !onFoot) take(false);
       if (holder !== player.humanActor) {
         holder = player.humanActor;
@@ -590,6 +595,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       if (!out) return;
       const faces = Math.abs(Math.atan2(Math.sin(player.heading - aim.yaw), Math.cos(player.heading - aim.yaw))) < FACING;
       if (trigger.update(dt, held, armed.lowered < 0.2 && faces && !elsewhere())) shoot();
+      if (endless) trigger.fill();
       const { loaded } = trigger;
       if (loaded === null) clicks = [];
       else if (clicks.length === 0 && loaded < 0.05) clicks = [...LOADING_CLICKS[model.hold?.shells ? 'shells' : 'magazine']];

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Tries out the guns in the built game (src/game/gunplay.ts), as a computer and as a phone: walks to the range, takes the pistol out, looks
+Tries out the guns in the built game (src/game/gunplay.ts), as a computer and as a phone: turns them on with the test commands
+(src/game/testPage.ts), goes to the range, takes the pistol out, looks
 around with the mouse or a thumb, shoots at the targets, plays a whole round, buys the carbine in the Armory (src/game/armory.ts), changes
 from one gun to another, looks through a scope, and checks that nothing goes wrong. Pictures go to bench-shots and, with PICTURES=1, into the log
 (scripts/read-pictures.py turns them back).
@@ -237,6 +238,65 @@ def armory(page: Any, name: str) -> None:
         step(page, 0.3)
 
 
+def command(page: Any, typed: str) -> str:
+    """Types a test command in the app on the phone, and returns the answer."""
+    page.locator(".phone-app[data-app='test']").evaluate("(b) => b.click()")
+    page.locator(".phone-page .ph-input[aria-label='Command']").fill(typed)
+    page.locator(".phone-page form:has([aria-label='Command']) button").evaluate("(b) => b.click()")
+    return page.locator(".test-answer").text_content() or ""
+
+
+def turn_on(page: Any, name: str) -> None:
+    """Finds the test commands as somebody would, and tries what they do to the running game."""
+    have = lambda: page.evaluate("() => [Boolean(__revereBench.game().guns), Boolean(document.querySelector('.guns, .gun-look, #armory, [data-app=armory]'))]")
+    check(have() == [False, False], "at first there are no guns and no Armory in the game")
+    page.evaluate("() => { for (let i = 0; i < 5; i++) document.querySelector('#settings h3').click(); }")
+    check(page.locator(".phone-app[data-app='test']").count() == 1, "five taps in Settings bring the test commands")
+    step(page, 0.3)
+    if name == "phone":
+        picture(page, "phone-test-app")
+    now = lambda what: page.evaluate(what)
+    check("off" in command(page, "/go range"), "the range is only there with guns")
+    if name == "phone":
+        # What the others do, in the real game
+        said = command(page, "/car ferrari")
+        page.wait_for_function("() => __revereBench.game().car.getModelId() === 'ferrari458'", timeout=90_000)
+        check(True, "any vehicle", said)
+        said = command(page, "/tune max")
+        check("250" in said and now("() => __revereBench.game().profile.tuneOf('ferrari458')") == 3, "tuned", said)
+        command(page, "/boost on")
+        check(now("() => __revereBench.game().car.boost.endless"), "a boost without an end")
+        said = command(page, "/time 9 pm")
+        check(now("() => __revereBench.game().sky.time") == "night" and "9:00 PM" in said, "another time", said)
+        said = command(page, "/weather snow")
+        check(now("() => __revereBench.game().sky.weather") == "snow", "other weather", said)
+        step(page, 0.5)
+        command(page, "/fps on")
+        page.wait_for_timeout(1500)
+        check("fps" in (page.locator(".test-fps").text_content() or ""), "how fast it runs", page.locator(".test-fps").text_content())
+        command(page, "/fps off")
+        for back in ("/time day", "/weather clear", "/boost off"):
+            command(page, back)
+        check("Shawmut" in command(page, "/go shawmut street"), "another place", said)
+        check("x " in command(page, "/where"), "where that is", page.locator(".test-answer").text_content())
+        command(page, "/clean")
+        page.wait_for_function("() => document.body.classList.contains('clean-screen')", timeout=10_000)
+        seen = "() => [...document.querySelectorAll('#app button, #app a, #app p, #app h2')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && getComputedStyle(e).visibility === 'visible'; }).length"
+        hidden = now(seen)
+        picture(page, "phone-clean")
+        page.touchscreen.tap(200, 300)
+        check(hidden == 0 and now(seen) > 5, "only the picture, until a tap", f"{hidden}, then {now(seen)}")
+    said = command(page, "/guns on")
+    check(have()[0] and "Armory" in said, "a command puts guns in the game", said)
+    if name == "phone":
+        page.locator(".phone-app[data-app='test']").evaluate("(b) => b.click()")
+        picture(page, "phone-test-guns-on")
+    said = command(page, "/go range")
+    page.evaluate("() => __revereBench.game().phone.close()")
+    step(page, 0.5)
+    print(f"    {said}")
+
+
 def try_it(browser: Any, base: str, name: str) -> None:
     device, query = DEVICES[name]
     if name == "desktop":
@@ -248,15 +308,16 @@ def try_it(browser: Any, base: str, name: str) -> None:
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     errors = watch_errors(page)
-    page.goto(f"{base}?bench=1&quality={'medium' if name == 'desktop' and os.environ.get('PICTURES') else 'low'}&time=day&season=summer{query}&aim")
+    page.goto(f"{base}?bench=1&quality={'medium' if name == 'desktop' and os.environ.get('PICTURES') else 'low'}&time=day&season=summer{query}")
     wait_ready(page)
     page.evaluate("() => __revereBench.setDrawing(false)")
     # Somebody who has been through the beginning
     page.evaluate("() => __revereBench.game().profile.change({ intro: 'done', tutorial: 'done' })")
     page.evaluate("() => { const g = __revereBench.game(); g.hud.setVisible(true); }")
     step(page, 0.5)
+    turn_on(page, name)
     here = page.evaluate("() => ({ ...__revereBench.game().focus() })")
-    check(here["on"] == "foot", "the game goes to the range, on foot", {k: round(v, 1) if isinstance(v, (int, float)) else v for k, v in here.items()})
+    check(here["on"] == "foot", "and another one goes to the range, on foot", {k: round(v, 1) if isinstance(v, (int, float)) else v for k, v in here.items()})
     page.evaluate("() => __revereBench.game().player.humanActor.hurry()")
     page.wait_for_function("() => __revereBench.game().player.humanActor.ready", timeout=120_000)
     step(page, 1)
@@ -420,17 +481,28 @@ def try_it(browser: Any, base: str, name: str) -> None:
     check(not page.evaluate(f"() => {GUNS}.out"), "at a court it goes away by itself")
     pill.click()
     check(not page.evaluate(f"() => {GUNS}.out"), "and stays away there", page.locator("#toast-banner").inner_text())
+    # Never having to load
+    page.evaluate("() => { const g = __revereBench.game(); g.jumpTo({ x: g.car.x, z: g.car.z, heading: 0 }); }")
+    command(page, "/ammo on")
+    page.evaluate("() => __revereBench.game().phone.close()")
+    page.evaluate(f"() => {{ {GUNS}.toRange(false); {GUNS}.change('smg'); }}")
+    page.evaluate(f"() => {{ if (!{GUNS}.out) {GUNS}.take(true); {GUNS}.hold(true); }}")
+    step(page, 5)
+    left = page.evaluate(f"() => {{ {GUNS}.hold(false); return [{GUNS}.trigger.rounds, {GUNS}.trigger.loading, {GUNS}.round.shots]; }}")
+    check(left[0] >= 29 and left[1] == 0 and left[2] > 40, "with a command nobody has to load", left)
     check(not errors, "no errors", "\n".join(errors[:4]))
-    ctx.close()
 
-    # Without ?aim nobody finds any of it
-    ctx = browser.new_context(**device)
-    still_weather(ctx)
-    page = ctx.new_page()
-    page.set_default_timeout(240_000)
-    page.goto(f"{base}?bench=1&quality=low{query}")
+    # They stay on for the next visit, until they are turned off
+    page.evaluate("() => { window.before = true; }")
+    said = command(page, "/guns off")
+    page.wait_for_function("() => !window.before && window.__revereBench", timeout=120_000)
     wait_ready(page)
-    check(page.evaluate("() => !__revereBench.game().guns && !document.querySelector('.guns, .gun-look, #armory, [data-app=armory]')"), "without ?aim there are no guns and no Armory in the game")
+    check(page.evaluate("() => !__revereBench.game().guns && !document.querySelector('.guns, .gun-look, #armory, [data-app=armory]') && Boolean(document.querySelector('[data-app=test]'))"), "and another one takes the guns out of the game again", said)
+    if name == "phone":
+        page.evaluate("() => localStorage.setItem('revere_guns', '1')")
+        page.reload()
+        wait_ready(page)
+        check(page.evaluate("() => Boolean(__revereBench.game().guns)"), "whoever has turned them on has them the next time too")
     ctx.close()
 
 
@@ -438,10 +510,11 @@ def poses(browser: Any, base: str, guns: list[str]) -> None:
     """How it looks to hold a gun: every way of standing and walking, from the game's own camera, from the side and from the front."""
     ctx = browser.new_context(viewport={"width": 500, "height": 500}, device_scale_factor=1)
     ctx.add_init_script(SAME_RANDOM)
+    ctx.add_init_script("localStorage.setItem('revere_guns', '1')")
     still_weather(ctx)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
-    page.goto(f"{base}?bench=1&quality=low&time=day&season=summer&aim")
+    page.goto(f"{base}?bench=1&quality=low&time=day&season=summer")
     wait_ready(page)
     page.evaluate("() => __revereBench.setDrawing(false)")
     page.evaluate("() => { const g = __revereBench.game(); g.profile.change({ intro: 'done', tutorial: 'done' }); g.hud.setVisible(true); }")

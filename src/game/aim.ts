@@ -255,6 +255,12 @@ export class Trigger {
     this.asked = Infinity;
   }
 
+  /** Full again at once. */
+  public fill(): void {
+    this.rounds = this.gun.rounds;
+    this.loading = 0;
+  }
+
   /** The trigger goes down. */
   public press(): void {
     this.asked = 0;

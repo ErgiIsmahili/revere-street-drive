@@ -208,6 +208,9 @@ console.log('Every gun');
   other.update(1, false, true);
   other.rest();
   check(other.loading === 0 && other.rounds === 2, 'a gun that is put away while loading is not loaded');
+  other.reload();
+  other.fill();
+  check(other.loading === 0 && other.rounds === SHOTGUN.rounds, 'with the test command nobody has to load');
 }
 
 console.log('Keys');

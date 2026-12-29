@@ -539,9 +539,10 @@ const tester = (save = {}) => {
   const profile = new ProfileStore(true);
   profile.replace(save);
   const log = [];
+  const on = new Set(['guns']);
   let kept = null;
-  const game = { profile, whyStay: () => game.stay ?? null, stay: null, go: (to) => (log.push(`go ${to}`), to === 'nowhere' ? null : 'Hill Park'), startOver: () => log.push('over'), before: () => kept, keep: () => (kept ??= profile.me), restore: () => profile.replace(kept), off: () => log.push('off') };
-  return { profile, log, game, kept: () => kept, type: (text) => G.runCommand(text, game) };
+  const game = { profile, whyStay: () => game.stay ?? null, stay: null, go: (to) => (log.push(`go ${to}`), to === 'nowhere' ? null : 'Hill Park'), toRange: () => log.push('range'), getIn: () => log.push('in'), isOn: (what) => on.has(what), turn: (what, yes) => (log.push(`${what} ${yes}`), yes ? on.add(what) : on.delete(what)), time: (to) => log.push(to), weather: (to) => log.push(to), season: (to) => log.push(to), where: () => 'Revere Street, x 1, z 2', clean: () => log.push('clean'), startOver: () => log.push('over'), before: () => kept, keep: () => (kept ??= profile.me), restore: () => profile.replace(kept), off: () => log.push('off') };
+  return { profile, log, on, game, kept: () => kept, type: (text) => G.runCommand(text, game) };
 };
 const RICH = { cash: 800, owned: ['camry', 'bicycle', 'ferrari458'], vehicle: { car: 'ferrari458', paint: 0xff0000 }, paints: { ferrari458: 0xff0000 }, intro: 'done', tutorial: 'done', rides: { count: 9, earned: 2000 }, hoops: { won: 4, lost: 1, streak: 2, bestStreak: 3, friends: 1 }, tennis: { won: 1, lost: 0, streak: 1, bestStreak: 1, friends: 0 } };
 
@@ -551,7 +552,7 @@ check('test commands: money', () => {
     assert.ok(t.type(typed).ok, typed);
     assert.equal(t.profile.me.cash, cash, typed);
   }
-  for (const typed of ['/money', '/money lots', '/money 0', '/money 1e9', '', '/', '/fly', '/reset', '/reset city', '/unlock', '/unlock boat', '/rides -2', '/go', '/go nowhere']) {
+  for (const typed of ['/money', '/money lots', '/money 0', '/money 1e9', '', '/', '/fly', '/reset', '/reset city', '/unlock', '/unlock boat', '/rides -2', '/go', '/go nowhere', '/guns maybe', '/ammo 5', '/car', '/car boat', '/tune 4', '/tune -1', '/time', '/time 25', '/time 13 pm', '/time 9:75', '/time soon', '/weather', '/weather hail', '/season', '/season rainy']) {
     const was = JSON.stringify(t.profile.me);
     assert.equal(t.type(typed).ok, false, typed);
     assert.equal(JSON.stringify(t.profile.me), was, typed);
@@ -613,6 +614,52 @@ check('test commands: vehicles, rides and resets', () => {
   assert.equal(tester(RICH).type('/restore').ok, false, 'nothing to bring back');
 });
 
+check('test commands: what can be on or off', () => {
+  const t = tester(RICH);
+  t.on.clear();
+  assert.match(t.type('/ammo on').text, /guns on/i, 'without guns there is nothing to load');
+  assert.match(t.type('/go range').text, /guns on/i);
+  assert.match(t.type('/unlock pistol').text, /guns on/i, 'and a gun is no use yet');
+  assert.ok(t.type('/guns on').ok && t.on.has('guns') && t.type('/ammo').ok && t.on.has('ammo'), 'without a word it is the other way round');
+  assert.ok(t.type('/ammo').ok && !t.on.has('ammo') && t.type('/boost on').ok && t.type('/boost on').ok && t.on.has('boost'));
+  assert.ok(t.type('/go range').ok && t.log.at(-1) === 'range' && t.type('/guns off').ok && !t.on.has('guns'));
+});
+
+check('with the test command the boost never runs out', () => {
+  const boost = new G.Boost();
+  boost.endless = true;
+  for (let i = 0; i < 60 * 30; i++) assert.equal(boost.update(1 / 60, { lasts: 3, refills: 15 }, true, false), true);
+  assert.equal(boost.update(1 / 60, null, true, false), false, 'but there is none where there is no tank');
+  boost.endless = false;
+  for (let i = 0; i < 60 * 5; i++) boost.update(1 / 60, { lasts: 3, refills: 15 }, true, false);
+  assert.ok(boost.empty);
+});
+
+check('test commands: the city', () => {
+  const t = tester(RICH);
+  const last = (typed) => (assert.ok(t.type(typed).ok, typed), t.log.at(-1));
+  for (const [typed, hour, words] of [['/time 9 pm', 21, '9:00 PM'], ['/time 21:30', 21.5, '9:30 PM'], ['/time 12:05am', 5 / 60, '12:05 AM'], ['/time noon', 12, '12:00 PM'], ['/time 6', 6, '6:00 AM'], ['/time 6 a.m.', 6, '6:00 AM'], ['/time midnight', 0, '12:00 AM']]) {
+    assert.deepEqual(last(typed), { by: 'clock', hour }, typed);
+    assert.ok(t.type(typed).text.includes(words), t.type(typed).text);
+  }
+  assert.deepEqual([last('/time sunset'), last('/time real'), last('/weather snow'), last('/weather fog'), last('/weather real'), last('/season autumn'), last('/season real')], [{ by: 'look', time: 'golden' }, { by: 'sun' }, 'snow', 'mist', 'auto', 'fall', null]);
+  assert.match(t.type('/where').text, /Revere Street/);
+  assert.equal(last('/clean'), 'clean');
+});
+
+check('test commands: into any vehicle, tuned as far as it goes', () => {
+  const t = tester(RICH);
+  assert.ok(t.type('/car supra').ok && t.profile.owns('supra') && t.profile.me.vehicle.car === 'supra' && t.log.at(-1) === 'in' && t.profile.me.cash === 800);
+  assert.match(t.type('/tune max').text, /250 mph/);
+  assert.equal(t.profile.tuneOf('supra'), 3);
+  assert.ok(t.type('/tune 1').ok && t.profile.tuneOf('supra') === 1 && t.type('/tune 0').ok && t.profile.tuneOf('supra') === 0);
+  assert.ok(t.type('/car bicycle').ok && t.type('/tune max').ok === false, 'nobody tunes a bicycle');
+  assert.ok(t.type('/drive bmw').ok && t.profile.me.vehicle.car === 'bmwx5', 'another word for the same');
+  t.game.stay = 'Drop off your passenger first';
+  assert.equal(t.type('/car camry').ok, false);
+  assert.equal(t.profile.me.vehicle.car, 'bmwx5');
+});
+
 check('test commands: with a passenger in the back', () => {
   const t = tester(RICH);
   t.game.stay = 'Drop off your passenger first';
@@ -621,7 +668,9 @@ check('test commands: with a passenger in the back', () => {
 });
 
 check('test commands: every example works', () => {
-  for (const { example } of G.COMMANDS) {
+  assert.equal(new Set(G.COMMANDS.map((c) => c.example)).size, G.COMMANDS.length);
+  for (const { example, does } of G.COMMANDS) {
+    assert.ok(does.length < 90 || example.startsWith('/story'), `too long for a phone: ${does}`);
     const t = tester(RICH);
     t.game.keep();
     assert.ok(t.type(example).ok, example);
