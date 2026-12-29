@@ -1,3 +1,4 @@
+import type { GunId } from '../data/guns';
 import { CitySound } from './citySound';
 import type { CityWord } from './cityVoice';
 import { EngineSound } from './engineSound';
@@ -21,6 +22,15 @@ const ENGINE = 0.5;
 const UNDER_RADIO = 0.55;
 /** What is left of the city while the radio plays. Crashes go the same way. */
 const CITY_UNDER_RADIO = 0.7;
+
+type Layer = readonly [from: number, to: number, loud: number, seconds: number];
+/** What a shot sounds like: how its crack, its body, what comes back from the houses and the thump under it sweep (Hz), and for how long. */
+const SHOTS: Readonly<Record<GunId, { crack: Layer; body: Layer; tail: Layer; thump: Layer }>> = {
+  pistol: { crack: [1800, 900, 0.2, 0.05], body: [5200, 420, 0.5, 0.16], tail: [900, 260, 0.1, 0.75], thump: [165, 48, 0.42, 0.14] },
+  smg: { crack: [2400, 1200, 0.15, 0.035], body: [4600, 620, 0.34, 0.1], tail: [900, 320, 0.045, 0.34], thump: [190, 70, 0.26, 0.08] },
+  shotgun: { crack: [1400, 700, 0.2, 0.07], body: [3800, 220, 0.6, 0.3], tail: [700, 180, 0.16, 0.95], thump: [120, 36, 0.58, 0.24] },
+  rifle: { crack: [2700, 1300, 0.24, 0.05], body: [6200, 380, 0.46, 0.17], tail: [1100, 240, 0.12, 0.85], thump: [150, 46, 0.38, 0.13] },
+};
 
 export class DrivingAudio {
   private ctx: AudioContext | null = null;
@@ -622,9 +632,10 @@ export class DrivingAudio {
   }
 
   /** A shot: the crack, the thump under it, and what comes back from the houses. */
-  public playShot(): void {
+  public playShot(gun: GunId): void {
     if (!this.enabled || !this.ctx) return;
     const { ctx } = this;
+    const { crack, body, tail, thump: deep } = SHOTS[gun];
     const at = ctx.currentTime;
     this.gunNoise ??= noiseOf(ctx, 1.1);
     const layer = (type: BiquadFilterType, from: number, to: number, loud: number, seconds: number, late = 0): void => {
@@ -643,18 +654,19 @@ export class DrivingAudio {
       source.start(at + late, Math.random() * 0.05);
       source.stop(at + late + seconds + 0.02);
     };
-    layer('highpass', 1800, 900, 0.2, 0.05);
-    layer('lowpass', 5200, 420, 0.5, 0.16);
-    layer('lowpass', 900, 260, 0.1, 0.75, 0.07);
+    layer('highpass', ...crack);
+    layer('lowpass', ...body);
+    layer('lowpass', ...tail, 0.07);
+    const [from, to, loud, seconds] = deep;
     const thump = ctx.createOscillator();
     const gain = ctx.createGain();
-    thump.frequency.setValueAtTime(165, at);
-    thump.frequency.exponentialRampToValueAtTime(48, at + 0.12);
-    gain.gain.setValueAtTime(0.42, at);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
+    thump.frequency.setValueAtTime(from, at);
+    thump.frequency.exponentialRampToValueAtTime(to, at + seconds * 0.86);
+    gain.gain.setValueAtTime(loud, at);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
     thump.connect(gain).connect(ctx.destination);
     thump.start(at);
-    thump.stop(at + 0.16);
+    thump.stop(at + seconds + 0.02);
   }
 
   /** A bullet on a steel plate, or on a board, so many seconds later. */

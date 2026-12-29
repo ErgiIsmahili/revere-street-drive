@@ -1,5 +1,5 @@
 /**
- * Checks the Garage and the player's money, without a browser: the catalog, buying, painting, damaged saves,
+ * Checks the Garage, the Armory and the player's money, without a browser: the catalog, buying, painting, damaged saves,
  * and that money and vehicles only ever change hands the way they should.
  *
  *   npm run verify:money
@@ -22,7 +22,7 @@ buildSync({
   stdin: {
     contents: `
       export * from './src/data/vehicles'; export { KINGS, kingName } from './src/data/kings'; export { MONEY } from './src/data/money'; export { PAINTS } from './src/data/paints';
-      export * from './src/game/profile'; export * from './src/game/shopRules'; export { CAR_BODIES } from './src/game/carModels';
+      export * from './src/game/profile'; export * from './src/game/shopRules'; export * from './src/data/guns'; export * from './src/game/armoryRules'; export { CAR_BODIES } from './src/game/carModels';
       export { CAR_SPECS, DEFAULT_CAR, takesPaint } from './src/game/carController'; export { GARAGE_FILES } from './src/game/garageCars';
       export { COMMANDS, runCommand } from './src/game/testCommands'; export { OnTheWay } from './src/game/onTheWay';`,
     resolveDir: root,
@@ -519,6 +519,102 @@ check('test commands: every example works', () => {
     t.game.keep();
     assert.ok(t.type(example).ok, example);
   }
+});
+
+// The Armory
+const { GUNS, gunOffer, gunWords, askGun, payGun, newGun, gunInfo, GUN_FACTS } = G;
+check('nobody has a gun at first, and Jason gives them his', () => {
+  const store = player(0);
+  assert.deepEqual([store.me.guns, store.me.gun], [[], null]);
+  const [jason] = KINGS;
+  assert.equal(jason.arms, 'pistol');
+  assert.equal(gunInfo(jason.arms).from, jason.name, 'the Armory says who has it');
+  store.arm(jason.arms);
+  assert.deepEqual([store.me.guns, store.me.gun], [['pistol'], 'pistol']);
+  assert.equal(gunOffer(store.me, gunInfo('pistol')).do, 'take');
+});
+check('whoever beat him before there were guns has it too', () => {
+  assert.deepEqual(readProfile({ tutorial: 'done', kings: 3 }).guns, ['pistol']);
+  assert.deepEqual(readProfile({ tutorial: 'done' }).guns, ['pistol']);
+  assert.deepEqual(readProfile({ tutorial: 'skipped', cash: 9000 }).guns, []);
+  const { guns, gun } = readProfile({ kings: 2, tutorial: 'done', guns: ['rifle'], gun: 'rifle' });
+  assert.deepEqual([guns, gun], [['pistol', 'rifle'], 'rifle']);
+});
+check('buying a gun takes the money once and puts it in hand', () => {
+  const smg = gunInfo('smg');
+  const store = player(smg.price + 10);
+  assert.deepEqual(gunOffer(store.me, smg), { do: 'buy', price: smg.price });
+  assert.match(askGun(store.me, smg).after, /\$10 left/);
+  assert.equal(payGun(store, 'smg'), true);
+  assert.deepEqual([store.me.cash, store.me.guns, store.me.gun], [10, ['smg'], 'smg']);
+  store.earn(smg.price, 'ride');
+  assert.equal(payGun(store, 'smg'), false, 'not twice');
+  assert.equal(store.me.cash, smg.price + 10);
+});
+check('and nothing without it', () => {
+  for (const g of GUNS) {
+    const store = player(g.price - 1);
+    assert.deepEqual(gunOffer(store.me, g), { do: 'save', price: g.price, missing: 1 });
+    assert.equal(payGun(store, g.id), false);
+    assert.deepEqual([store.me.cash, store.me.guns], [g.price - 1, []]);
+  }
+  assert.equal(payGun(player(99999), 'bazooka'), false);
+  assert.equal(payGun(player(99999), '__proto__'), false);
+});
+check('only a gun of theirs is taken out', () => {
+  const store = player(0);
+  store.arm('pistol');
+  store.change({ gun: 'rifle' });
+  assert.equal(store.me.gun, 'pistol');
+  store.arm('rifle');
+  assert.equal(store.me.gun, 'rifle', 'the new one first');
+  store.change({ gun: 'pistol' });
+  assert.equal(store.me.gun, 'pistol');
+  store.change({ gun: null });
+  assert.equal(store.me.gun, 'pistol');
+});
+check('a damaged save gives nobody a gun', () => {
+  for (const guns of ['rifle', { length: 4 }, null, 7, ['bazooka', null, '__proto__', 5]]) assert.deepEqual([readProfile({ guns }).guns, readProfile({ guns, gun: 'rifle' }).gun], [[], null], JSON.stringify(guns));
+  const twice = readProfile({ guns: ['rifle', 'smg', 'rifle'], gun: 'shotgun' });
+  assert.deepEqual([twice.guns, twice.gun], [['smg', 'rifle'], 'smg']);
+});
+check('what was bought is still there next time, guns too', () => {
+  saved.clear();
+  const store = new ProfileStore();
+  store.earn(20000, 'ride');
+  assert.ok(payGun(store, 'rifle'));
+  const again = new ProfileStore();
+  assert.deepEqual([again.me.guns, again.me.gun, again.me.cash], [['rifle'], 'rifle', 5000]);
+  saved.clear();
+});
+check('the Armory says it when something new can be paid', () => {
+  assert.equal(newGun(player(3000).me, 0).id, 'smg');
+  assert.equal(newGun(player(3000).me, 3000), null, 'once');
+  assert.equal(newGun(player(20000).me, 5000).id, 'rifle');
+  const store = player(20000);
+  store.arm('rifle');
+  assert.equal(newGun(store.me, 5000).id, 'shotgun', 'not what they have');
+});
+check('the prices go up with what a gun can do, and the facts say what is true', () => {
+  assert.deepEqual(GUNS.map((g) => g.price), [250, 3000, 6000, 15000]);
+  assert.equal(MONEY.tutorialSkipped, GUNS[0].price, 'whoever skips the first game can have the pistol right away');
+  const says = GUNS.map((g) => GUN_FACTS.map(({ words }) => words(g)));
+  assert.deepEqual(says[0], ['2 hits drop a target', '4 shots a second', 'Full power up to 70 feet', '12 rounds, 1.4 s to load']);
+  assert.deepEqual(says[2], ['1 hit drops a target', '1 shot a second', 'Full power up to 25 feet', '6 shells, 2.5 s to load']);
+  for (const words of says.flat()) assert.ok(words.length <= 32, words);
+  // Everyone is the best at something
+  const best = GUN_FACTS.map(({ value }) => GUNS.reduce((a, b) => (value(b) > value(a) ? b : a)).id);
+  assert.deepEqual(best.slice(0, 3), ['shotgun', 'smg', 'rifle']);
+  assert.match(gunWords(player(0).me, GUNS[0]).line, /beat Jason/);
+  assert.match(gunWords(player(0).me, GUNS[1]).line, /more rides/);
+});
+check('test commands: guns', () => {
+  const t = tester(RICH);
+  assert.ok(t.type('/unlock guns').ok);
+  assert.deepEqual(t.profile.me.guns, GUNS.map((g) => g.id));
+  assert.ok(t.type('/reset guns').ok);
+  assert.deepEqual(t.profile.me.guns, t.profile.me.kings > 0 ? ['pistol'] : []);
+  assert.ok(t.type('/unlock rifle').ok && t.profile.has('rifle'));
 });
 
 check('a save put in place of another tells only what changed', () => {

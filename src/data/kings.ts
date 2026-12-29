@@ -2,6 +2,7 @@ import type { CarModelId } from '../game/carModels';
 import { inWords, type PlayStyle, type Sides } from '../game/sportMatch';
 import type { LookChoice } from '../net/protocol';
 import { COURT_STOPS } from './courts';
+import type { GunId } from './guns';
 import { MONEY } from './money';
 
 /** Somebody who plays basketball in the story. They are made up. */
@@ -37,6 +38,8 @@ export interface King extends Hooper {
   /** What beating them for the first time pays, and what they hand over on top of it. */
   pays: number;
   gives?: CarModelId;
+  /** A gun of theirs, for the Armory. */
+  arms?: GunId;
   /** Three on three: who plays with the player, and who with them. */
   team?: Sides<Hooper>;
   /** A message as soon as the one before is beaten, where that is not said already. */
@@ -116,6 +119,7 @@ export const KINGS: readonly King[] = [
     target: 5,
     easier: 0.25,
     pays: MONEY.tutorial,
+    arms: 'pistol',
     texts: [{ says: "Beat me at Hill Park and I'll give you $1,000." }, { says: 'You coming, or did you stop for a roast beef?' }, { says: "I see you. Hurry up, I'm getting hot." }],
     back: 'Again? Bring snacks this time.',
     hello: ['You really came. Bold.', "One on one, right now. I'll try not to embarrass you."],

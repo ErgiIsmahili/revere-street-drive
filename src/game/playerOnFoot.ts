@@ -15,6 +15,7 @@ import { Puppet } from './hoopsPuppet';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, RiggedHumanPoseInput, SportsPoseMode } from './humanCharacter';
 import { FULL_PUSH, headingFor, type Stick } from './joystick';
 import { isBallClip, pickDribble, pickGuardStep, pickLocomotion, stepsWithGun } from './locomotion';
+import type { TwoHands } from './gunMoves';
 import { characterOf, makeActor } from './looks';
 import { holdInside } from './mapEnd';
 import { BuiltBasketballCourt, BasketballHoop } from './parksAndCourts';
@@ -109,6 +110,8 @@ export interface Armed {
   pace: number;
   /** Whether running faster is possible now. */
   sprints: boolean;
+  /** A gun that takes both hands, or null for one that hangs in the right one. */
+  hold: TwoHands | null;
 }
 
 /** The other player in a match, as they are seen here: the bot, or a friend a moment behind where they are. */
@@ -2587,6 +2590,7 @@ export class PlayerOnFoot implements SportEngine {
       isFadeaway,
       stretch: armed?.kick,
       loading: armed?.loading,
+      hold: armed?.hold,
       legsYaw,
     });
   }
