@@ -108,7 +108,8 @@ const deepest = (x, z, mid, need) => {
 
 /** The box a home is drawn from: middle, direction to the right and to the front, half width, half depth. */
 const boxOf = (b) => {
-  const { frame: f, spec } = G.planHome(b);
+  const { frame, spec } = G.planHome(b);
+  const f = spec.shift ? { ...frame, cx: frame.cx + frame.rx * spec.shift, cz: frame.cz + frame.rz * spec.shift } : frame;
   if (!spec.size) return { cx: f.cx, cz: f.cz, rx: f.rx, rz: f.rz, nx: f.nx, nz: f.nz, w: f.halfW, d: f.halfD };
   const d = spec.size[1] / 2;
   return { cx: f.cx + f.nx * (f.halfD - d), cz: f.cz + f.nz * (f.halfD - d), rx: f.rx, rz: f.rz, nx: f.nx, nz: f.nz, w: spec.size[0] / 2, d };
@@ -201,6 +202,7 @@ function* fronts(spec) {
   if (spec.sidePorch) without.sidePorch = null;
   if (spec.ramp) without.ramp = null;
   if (spec.hood) without.hood = 'none';
+  if (spec.deckRows) without.deckRows = null;
   const entries = [[0, {}]];
   // A shallower deck is still more like it than none
   if (spec.decks && spec.deckOut > 1.6) for (const share of [0.75, 0.5]) entries.push([1.4 - share, { deckOut: Math.max(1.3, spec.deckOut * share) }]);
@@ -212,14 +214,17 @@ function* fronts(spec) {
   entries.push([4.5, { entry: 'stoop', tight: true, raise: 0.4, foyer: null, garage: null, lower: null, ...without }]);
   entries.push([5.5, { entry: 'ground', raise: 0.2, foyer: null, garage: null, lower: null, ...without }]);
   const stairs = [[0, {}], [0.6, { stairs: 'left' }], [0.6, { stairs: 'right' }]];
-  const bays = [[0, {}], ...(spec.bay || spec.bay2 || spec.tower ? [[2.4, { bay: null, bay2: null, ...(spec.tower ? { tower: null } : {}) }]] : [])];
-  const fences = [[0, {}], [0.4, { fence: 'none' }], [0.9, { fence: 'none', bare: true }]];
+  const beside = spec.sideBays ? { sideBays: null } : {};
+  const bays = [[0, {}], ...(spec.sideBays ? [[1.2, beside]] : []), ...(spec.bay || spec.bay2 || spec.tower ? [[2.4, { bay: null, bay2: null, ...(spec.tower ? { tower: null } : {}), ...beside }]] : [])];
+  // A wall along the sidewalk goes with the fence on it
+  const open = { fence: 'none', ...(spec.yardWall ? { yardWall: null } : {}) };
+  const fences = [[0, {}], [0.4, open], [0.9, { ...open, bare: true }]];
   const all = [];
   for (const e of entries) for (const s of stairs) for (const b of bays) for (const f of fences) {
     if (e[1].entry === 'ground' && s[0]) continue;
     const look = { edge: true, ...e[1], ...s[1], ...b[1], ...f[1] };
     // A bay that goes leaves plain windows
-    if (b[0]) {
+    if (b[1].bay === null) {
       const rows = look.front ?? spec.front ?? [];
       look.front = Array.from({ length: spec.floors }, (_, k) =>
         [rows[k], ...[spec.bay, spec.bay2].map((v) => v && k < v[1] && k >= (v[2] ?? 0) && `${k ? '1' : '2'}@${v[0].toFixed(2)}`)].filter(Boolean).join(' '));
