@@ -1,40 +1,22 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FAR_COLORS, NPC_CAR_FLEET, type NormalizedCarAsset, getVehicleContactShadowAssets, loadNormalizedCarAsset } from './npcVehicleFleet';
+import { CarCrowd, sendFirst } from './carCrowd';
+import { CAR_SHAPES, NPC_CAR_FLEET, type StreetCarModel, addMotion, getVehicleContactShadowAssets, kindOf, loadStreetCar, paintOf, shadeSize, streetCarMaterial } from './npcVehicleFleet';
+import { isPhoneMode } from './phoneMode';
 import { showOnlyShadow, unseen } from './spatialChunks';
 import { BUS, buildBus } from './trafficBus';
 import { Lamps } from './trafficLamps';
 import type { TrafficCar } from './trafficFlow';
 
 /**
- * Draws the cars of the traffic. Every kind of car is drawn in one go: the detailed models up close, two light shapes
- * in the same colors further away, and one mesh each for all shadows, all lamps and all headlight beams. Nothing
- * here is made or thrown away while driving.
+ * Draws the cars of the traffic. Every kind of car is drawn in one go: with all its detail right next to the player, a
+ * third of that along the street, and as one of a few light shapes in the same colors further away. One mesh each has
+ * all shadows, all lamps and all headlight beams. Nothing here is made or thrown away while driving.
  */
 
-interface Kind {
-  id: string;
-  /** Out of 100 cars, how many are of this kind. */
-  share: number;
-  suv: boolean;
-  /** Colors its paint may be tinted in besides its own. Only light paint can be. */
-  tints: number[];
-}
-
-/** White, black, gray and silver are what most people buy. */
-const ANY = [0xffffff, 0xffffff, 0xb9bdc2, 0x3b3e44, 0x23252a, 0x7d838b, 0x8fa3bd, 0x2f4a72, 0x7c2230, 0x5d6b5a, 0xc9b99c];
-const KINDS: Kind[] = [
-  { id: 'sedan_silver', share: 24, suv: false, tints: ANY },
-  { id: 'suv_white', share: 23, suv: true, tints: ANY },
-  { id: 'sedan_black', share: 9, suv: false, tints: [] },
-  { id: 'suv_gray', share: 9, suv: true, tints: [] },
-  { id: 'sedan_red', share: 7, suv: false, tints: [] },
-  { id: 'suv_blue', share: 7, suv: true, tints: [] },
-  { id: 'pickup_blue', share: 6, suv: true, tints: [] },
-  { id: 'hatchback_beige', share: 8, suv: false, tints: [0xffffff, 0xd8dde6, 0x9fb4c9, 0xc98f7a] },
-  { id: 'minivan', share: 7, suv: true, tints: [] },
-];
-
+/** Up to here a car is drawn in full (m). */
+const CLOSE = 18;
+const CLOSE_ON_PHONES = 10;
 /** Beyond this many meters the light shapes are enough, and beyond the second nobody sees a car's soft shadow. */
 const NEAR = 58;
 const SHADOWS = 150;
@@ -44,44 +26,16 @@ const SHADE = 120;
 const LAMPS = 320;
 const BEAMS = 130;
 
-/** A mesh for many cars, and how many of them are in the picture this time. */
-class Crowd {
-  public count = 0;
-
-  constructor(public readonly mesh: THREE.InstancedMesh) {
-    mesh.count = 0;
-    mesh.frustumCulled = false;
-    mesh.matrixAutoUpdate = false;
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  }
-
-  public begin(): void {
-    this.count = 0;
-  }
-
-  public add(m: THREE.Matrix4, color?: THREE.Color): void {
-    const { mesh } = this;
-    if (this.count >= mesh.instanceMatrix.count) return;
-    m.toArray(mesh.instanceMatrix.array, this.count * 16);
-    if (color && mesh.instanceColor) color.toArray(mesh.instanceColor.array, this.count * 3);
-    this.count++;
-  }
-
-  public end(): void {
-    const { mesh, count } = this;
-    mesh.count = count;
-    mesh.visible = count > 0;
-    if (count === 0) return;
-    send(mesh.instanceMatrix, count);
-    if (mesh.instanceColor) send(mesh.instanceColor, count);
-  }
+/** The cars of one kind that are drawn alike. */
+interface Row {
+  crowd: CarCrowd;
+  /** How the wheels of each car stand: rolled, steered, and how far the nose dips. */
+  moves: THREE.InstancedBufferAttribute;
+  /** Where the player ran into each car. */
+  dents: THREE.InstancedBufferAttribute;
 }
 
-function send(attribute: THREE.InstancedBufferAttribute, count: number): void {
-  attribute.clearUpdateRanges();
-  attribute.addUpdateRange(0, count * attribute.itemSize);
-  attribute.needsUpdate = true;
-}
+const list = (size: number, most: number): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(most * size), size).setUsage(THREE.DynamicDrawUsage);
 
 const RED = new THREE.Color(0xff1420);
 const DIM_RED = new THREE.Color(0x9c0812);
@@ -90,32 +44,29 @@ const WARM = new THREE.Color(0xfff0d2);
 
 export class TrafficFleet {
   private readonly group = new THREE.Group();
-  /** Drawn instead of the model until it has arrived, and far away. By shape: sedan, SUV. */
-  private readonly light: Crowd[];
-  /** The light shapes once more, for the shadows of all cars nearby: the models have ten times as much to draw. */
-  private readonly shade: Crowd[];
-  private readonly near: (Crowd[] | null)[] = KINDS.map(() => null);
-  /** How the wheels of each detailed car stand: rolled, steered, and how far the nose dips. Shared by its parts. */
-  private readonly moves: (THREE.InstancedBufferAttribute | null)[] = KINDS.map(() => null);
-  /** Where the player ran into each detailed car. */
-  private readonly dents: (THREE.InstancedBufferAttribute | null)[] = KINDS.map(() => null);
-  private readonly specs = KINDS.map((k) => NPC_CAR_FLEET.find((s) => s.id === k.id)!);
-  private readonly buses: Crowd;
+  /** Drawn instead of the model until it has arrived, and far away. One for each of CAR_SHAPES. */
+  private readonly light: CarCrowd[];
+  /** The light shapes once more, for the shadows of all cars nearby: the models have more to draw than those need. */
+  private readonly shade: CarCrowd[];
+  private readonly near: ({ close: Row; mid: Row } | null)[] = NPC_CAR_FLEET.map(() => null);
+  private readonly specs = NPC_CAR_FLEET;
+  private readonly full = isPhoneMode() ? CLOSE_ON_PHONES : CLOSE;
+  private readonly buses: CarCrowd;
   private readonly busMoves: THREE.InstancedBufferAttribute;
   private readonly lamps: Lamps;
-  private readonly beams: Crowd;
+  private readonly beams: CarCrowd;
   private readonly beamPaint: THREE.MeshBasicMaterial;
   private readonly busPaint: THREE.MeshStandardMaterial;
-  private readonly sizes = KINDS.map((k) => ({ width: k.suv ? 2.2 : 2, height: k.suv ? 1.86 : 1.46, length: k.suv ? 4.72 : 4.52 }));
-  private readonly shapes = [{ height: 1.45, length: 4.52 }, { height: 1.86, length: 4.72 }];
-  private readonly shadows: Crowd;
+  /** The size of each light shape, to stretch it to that of a car. */
+  private readonly shapes = CAR_SHAPES.map((shape) => (shape === 'sedan' ? { width: 1.84, height: 1.45, length: 4.52 } : { width: 1.96, height: 1.84, length: 4.72 }));
+  private readonly shadows: CarCrowd;
   private night = 0;
   private scale = 1;
 
   constructor(scene: THREE.Scene, private readonly most: number) {
     this.group.name = 'traffic';
-    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.25, envMapIntensity: 1.5 });
-    this.light = [standIn(false), standIn(true)].map((geometry) => this.crowd(geometry, paint, true));
+    const paint = streetCarMaterial({ lacquer: false });
+    this.light = CAR_SHAPES.map((shape) => this.crowd(standIn(shape !== 'sedan'), paint, true));
     this.shade = this.light.map(({ mesh }) => {
       const crowd = this.crowd(mesh.geometry, unseen, false);
       crowd.mesh.castShadow = true;
@@ -125,8 +76,9 @@ export class TrafficFleet {
     const { geom, mat } = getVehicleContactShadowAssets();
     this.shadows = this.crowd(geom, mat, false);
     const bus = buildBus();
-    bringToLife(bus.material, BUS.wheels, BUS.wheelX, false);
-    this.busMoves = new THREE.InstancedBufferAttribute(new Float32Array(this.most * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    bus.material.onBeforeCompile = (shader) => addMotion(shader, { wheels: [...BUS.wheels, BUS.wheelX], moves: 'each', marked: true });
+    bus.material.customProgramCacheKey = () => 'traffic-bus';
+    this.busMoves = list(3, this.most);
     bus.geometry.setAttribute('moves', this.busMoves);
     // It has the same shader, but is too heavy to be dented
     bus.geometry.setAttribute('dent', new THREE.InstancedBufferAttribute(new Float32Array(this.most * 4), 4));
@@ -138,40 +90,36 @@ export class TrafficFleet {
     this.lamps = new Lamps(most * 6);
     this.group.add(this.lamps.mesh);
     scene.add(this.group);
-    this.specs.forEach((spec, i) => void loadNormalizedCarAsset(spec).then((asset) => asset && this.arrived(i, asset)));
+    this.specs.forEach((spec, i) => void loadStreetCar(spec).then((model) => model && this.arrived(i, model)));
   }
 
-  private crowd(geometry: THREE.BufferGeometry, material: THREE.Material, colored: boolean): Crowd {
-    const mesh = new THREE.InstancedMesh(geometry, material, this.most);
-    if (colored) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.most * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
-    this.group.add(mesh);
-    return new Crowd(mesh);
+  private crowd(geometry: THREE.BufferGeometry, material: THREE.Material, painted: boolean): CarCrowd {
+    return CarCrowd.make(geometry, material, this.most, painted, this.group);
   }
 
-  private arrived(i: number, asset: NormalizedCarAsset): void {
-    this.sizes[i] = { width: asset.width, height: asset.height, length: asset.length };
-    const moves = new THREE.InstancedBufferAttribute(new Float32Array(this.most * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    this.moves[i] = moves;
-    const dents = new THREE.InstancedBufferAttribute(new Float32Array(this.most * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.dents[i] = dents;
-    this.near[i] = asset.parts.map(({ geom, mat }) => {
-      const material = mat.clone();
-      bringToLife(material, asset.spec.wheels, asset.wheelX, KINDS[i].tints.length > 0);
+  private arrived(i: number, { spec, close, mid, far }: StreetCarModel): void {
+    const material = streetCarMaterial({ motion: { wheels: spec.wheels, moves: 'each' } });
+    const row = (geometry: THREE.BufferGeometry): Row => {
+      const [moves, dents] = [list(3, this.most), list(4, this.most)];
       // The same shape as the parked cars', which is on the graphics chip only once
-      const own = new THREE.BufferGeometry().setIndex(geom.index);
-      for (const name in geom.attributes) own.setAttribute(name, geom.attributes[name]);
+      const own = new THREE.BufferGeometry().setIndex(geometry.index);
+      for (const name in geometry.attributes) own.setAttribute(name, geometry.attributes[name]);
+      own.boundingBox = geometry.boundingBox;
+      own.boundingSphere = geometry.boundingSphere;
       own.setAttribute('moves', moves);
       own.setAttribute('dent', dents);
-      const crowd = this.crowd(own, material, KINDS[i].tints.length > 0);
+      const crowd = this.crowd(own, material, true);
       crowd.mesh.receiveShadow = true;
-      return crowd;
-    });
-    if (!asset.far) return;
+      return { crowd, moves, dents };
+    };
+    this.near[i] = { close: row(close), mid: row(mid) };
+    if (!far) return;
     // The light shape made from the model replaces the simple one
-    const { mesh } = this.light[KINDS[i].suv ? 1 : 0];
+    const shape = CAR_SHAPES.indexOf(spec.shape);
+    const { mesh } = this.light[shape];
     mesh.geometry.dispose();
-    mesh.geometry = this.shade[KINDS[i].suv ? 1 : 0].mesh.geometry = asset.far;
-    this.shapes[KINDS[i].suv ? 1 : 0] = { height: asset.height, length: asset.length };
+    mesh.geometry = this.shade[shape].mesh.geometry = far;
+    this.shapes[shape] = { width: spec.width, height: spec.height, length: spec.targetLen };
   }
 
   /** From 0 by day to about 0.7 at night: lights go on, and glow the more the darker it is. */
@@ -197,10 +145,13 @@ export class TrafficFleet {
 
   /** Puts all cars in view into the picture, as seen from `eye`. `clock` makes the blinkers blink. */
   public draw(cars: readonly TrafficCar[], eye: THREE.Vector3, view: THREE.Frustum, clock: number): void {
-    const { m, simple, at, turn, euler, size, ball, color, light, shade, near, moves, dents, buses, shadows, beams, lamps, tint } = this;
+    const { m, simple, at, turn, euler, size, ball, color, light, shade, near, buses, shadows, beams, lamps } = this;
     for (const c of light) c.begin();
     for (const c of shade) c.begin();
-    for (const list of near) if (list) for (const c of list) c.begin();
+    for (const rows of near) {
+      rows?.close.crowd.begin();
+      rows?.mid.crowd.begin();
+    }
     buses.begin();
     shadows.begin();
     beams.begin();
@@ -211,30 +162,31 @@ export class TrafficFleet {
       ball.center.set(c.x, c.y, c.z);
       if (!view.intersectsSphere(ball)) continue;
       const kind = kindOf(c.look);
-      const spec = c.bus ? BUS : this.specs[kind];
+      const own = this.specs[kind];
+      const spec = c.bus ? BUS : own;
       const d = Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z);
       euler.set(c.pitch, -c.heading, -c.roll);
       turn.setFromEuler(euler);
       at.set(c.x, c.y, c.z);
-      const { tints, suv } = KINDS[kind];
-      const shape = suv ? 1 : 0;
+      const shape = CAR_SHAPES.indexOf(own.shape);
       if (!c.bus) {
-        const own = this.sizes[kind];
-        simple.compose(at, turn, size.set(1, own.height / this.shapes[shape].height, own.length / this.shapes[shape].length));
+        const { width, height, length } = this.shapes[shape];
+        simple.compose(at, turn, size.set(own.width / width, own.height / height, own.targetLen / length));
         if (d < SHADE) shade[shape].add(simple);
       }
       m.compose(at, turn, size.set(1, 1, 1));
-      tint.setHex(tints.length > 0 ? tints[Math.floor(((c.look * 997) % 1) * tints.length)] : 0xffffff);
       const models = d < NEAR * this.scale ? near[kind] : null;
       if (c.bus) {
         this.move(this.busMoves, buses.count, c, BUS.wheels[2]);
         buses.add(m);
-      } else if (models) {
-        this.move(moves[kind]!, models[0].count, c, this.specs[kind].wheels[2]);
-        (dents[kind]!.array as Float32Array).set(c.dent, models[0].count * 4);
-        for (const model of models) model.add(m, tint);
       } else {
-        light[shape].add(simple, color.setHex(FAR_COLORS[KINDS[kind].id]).multiply(tint));
+        color.setHex(paintOf(own, (c.look * 997) % 1));
+        if (models) {
+          const { crowd, moves, dents } = d < this.full * this.scale ? models.close : models.mid;
+          this.move(moves, crowd.count, c, own.wheels[2]);
+          (dents.array as Float32Array).set(c.dent, crowd.count * 4);
+          crowd.add(m, color);
+        } else light[shape].add(simple, color);
       }
       if (d < LAMPS) this.shine(c, spec.head, spec.tail, d, eye, clock);
       if (this.night > 0.05 && d < BEAMS) {
@@ -244,7 +196,7 @@ export class TrafficFleet {
       }
       if (d < SHADOWS) {
         at.y += 0.02;
-        shadows.add(m.compose(at, turn, c.bus ? size.set(1.3, 1, 2.2) : size.set(suv ? 1.06 : 0.96, 1, this.sizes[kind].length / 4.6)));
+        shadows.add(m.compose(at, turn, c.bus ? size.set(1.3, 1, 2.2) : size.set(shadeSize(own)[0], 1, shadeSize(own)[1])));
       }
     }
     for (const c of light) c.end();
@@ -252,16 +204,17 @@ export class TrafficFleet {
       c.end();
       c.mesh.count = 0; // until the shadows are drawn
     }
-    for (let kind = 0; kind < near.length; kind++) {
-      const list = near[kind];
-      if (!list) continue;
-      for (const c of list) c.end();
-      if (list[0].count === 0) continue;
-      send(moves[kind]!, list[0].count);
-      send(dents[kind]!, list[0].count);
+    for (const rows of near) {
+      if (!rows) continue;
+      for (const { crowd, moves, dents } of [rows.close, rows.mid]) {
+        crowd.end();
+        if (crowd.count === 0) continue;
+        sendFirst(moves, crowd.count);
+        sendFirst(dents, crowd.count);
+      }
     }
     buses.end();
-    if (buses.count > 0) send(this.busMoves, buses.count);
+    if (buses.count > 0) sendFirst(this.busMoves, buses.count);
     shadows.end();
     beams.end();
     lamps.end();
@@ -274,8 +227,6 @@ export class TrafficFleet {
     array[i * 3 + 1] = c.steer;
     array[i * 3 + 2] = c.dip;
   }
-  private readonly tint = new THREE.Color();
-
   /** The lamps of a car that are lit and can be seen from where the viewer is. */
   private shine(c: TrafficCar, head: readonly number[], tail: readonly number[], d: number, eye: THREE.Vector3, clock: number): void {
     const { night } = this;
@@ -304,76 +255,6 @@ export class TrafficFleet {
   private lamp(c: TrafficCar, climb: number, x: number, y: number, z: number, size: number, color: THREE.Color, spot: number): void {
     this.lamps.add(c.x - c.fx * z - c.fz * x, c.y + y - climb * z, c.z - c.fz * z + c.fx * x, size, color, spot);
   }
-}
-
-const upTo: number[] = [];
-KINDS.forEach((k, i) => upTo.push((upTo[i - 1] ?? 0) + k.share));
-
-/** Which kind of car goes with a number from 0 to 1. */
-export function kindOf(look: number): number {
-  const at = look * upTo[upTo.length - 1];
-  let i = 0;
-  while (at >= upTo[i] && i < upTo.length - 1) i++;
-  return i;
-}
-
-/**
- * Makes the wheels of a detailed car roll and steer and its body dip, all on the graphics chip, and lets the color of
- * an instance change only its paint: the light and colorless parts of the picture.
- */
-function bringToLife(material: THREE.Material, [front, rear, radius]: readonly number[], wheelX: number, tinted: boolean): void {
-  const wheels = { value: new THREE.Vector4(front, rear, radius, wheelX) };
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.wheels = wheels;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        attribute float wheel;
-        attribute vec3 moves;
-        attribute vec4 dent;
-        uniform vec4 wheels;`
-      )
-      .replace(
-        '#include <beginnormal_vertex>',
-        `#include <beginnormal_vertex>
-        mat3 rolled = mat3( 1.0 );
-        vec3 hub = vec3( sign( position.x ) * wheels.w, wheels.z, wheel < 1.5 ? wheels.x : wheels.y );
-        if ( wheel > 0.5 ) {
-          float c = cos( moves.x ), s = sin( moves.x );
-          rolled = mat3( 1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c );
-          if ( wheel < 1.5 ) {
-            c = cos( moves.y ), s = sin( moves.y );
-            rolled = mat3( c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c ) * rolled;
-          }
-          objectNormal = rolled * objectNormal;
-        }
-        // Pushed in the most where it was hit, and creased a little. What hangs below the bumper stays
-        vec2 fromHit = position.xz - dent.xy;
-        float struck = ( 1.0 - smoothstep( 0.1, 0.85, length( fromHit ) ) ) * smoothstep( 0.3, 0.48, position.y ) * ( 1.0 - smoothstep( 0.7, 1.0, position.y ) ) * step( wheel, 0.5 );
-        objectNormal.xz += fromHit * struck * dot( dent.zw, objectNormal.xz ) * 5.0;`
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        if ( wheel > 0.5 ) transformed = hub + rolled * ( transformed - hub );
-        else {
-          transformed.xz += dent.zw * struck * ( 0.85 + 0.25 * sin( position.y * 31.0 + ( position.x + position.z ) * 19.0 ) );
-          transformed.yz += vec2( transformed.z, 0.35 - transformed.y ) * moves.z;
-        }`
-      );
-    if (!tinted) return;
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      `#if defined( USE_COLOR )
-        float high = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );
-        float low = min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) );
-        float isPaint = smoothstep( 0.16, 0.34, high ) * ( 1.0 - smoothstep( 0.3, 0.5, ( high - low ) / max( high, 0.01 ) ) );
-        diffuseColor.rgb *= mix( vec3( 1.0 ), vColor, isPaint );
-      #endif`
-    );
-  };
-  material.customProgramCacheKey = () => (tinted ? 'traffic-tinted' : 'traffic');
 }
 
 /** The light of two headlights on the street ahead. */
@@ -432,5 +313,8 @@ function shaded(g: THREE.BufferGeometry, shade: number): THREE.BufferGeometry {
   g.deleteAttribute('uv');
   const n = g.getAttribute('position').count;
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(shade), 3));
+  const feel = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) feel.set(shade === 1 ? [0.2, 0.34, 1, 0] : [0, 0.3, 0, 0], i * 4);
+  g.setAttribute('feel', new THREE.BufferAttribute(feel, 4));
   return g;
 }
