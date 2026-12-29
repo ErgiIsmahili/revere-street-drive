@@ -131,6 +131,8 @@
 {"at":[-1173.7,-499.7],"face":-0.79,"along":-0.8,"y":4.1,"w":5.0,"h":1.5,"text":"SMOKESHOP","sub":"REVERE","bg":"#e4e6e7","ink":"#8f4450","edge":"#3a3b3e"},
 {"at":[-1173.7,-499.7],"face":-0.79,"along":0.7,"y":4.0,"w":2.6,"h":0.95,"text":"Rice Passions","bg":"#bf6f57","ink":"#f0ece6","script":true},
 {"at":[-1013.8,-386.6],"along":0.86,"y":4.35,"w":3.8,"h":0.7,"text":"BARN CAR WASH","bg":"#d9d9d5","ink":"#a1484a"},
+{"at":[-1444.7,1237.4],"along":0.05,"y":4.7,"w":4.6,"h":0.75,"text":"Revere Pet Clinic","bg":"#a5a5a6","ink":"#a84a52"},
+{"at":[-1198.9,728.2],"along":-0.55,"y":1.9,"w":1.7,"h":1.0,"text":"DENTISTRY","sub":"FAMILY & COSMETIC","bg":"#26332f","ink":"#dccfa4"},
 {"at":[-789.8,1911.6],"face":0.77,"along":-0.92,"y":3.75,"w":3.9,"h":1.1,"text":"ALIGNMENT · OIL CHANGE","sub":"COMPUTER CHECK","even":true,"bg":"#2b2c2f","ink":"#e6e8ea"},
 {"at":[-789.8,1911.6],"face":0.77,"along":0.05,"y":3.95,"w":2.6,"h":0.7,"text":"CERTIFIED","sub":"TECHNICIANS","even":true,"bg":"#26272a","ink":"#c9504a","edge":"#8a7a4a"},
 {"at":[-589.4,1193.2],"along":0,"y":3.75,"w":6.6,"h":0.85,"text":"CHECKS CASHED","bg":"#d2d1ca","ink":"#a5333d"},
