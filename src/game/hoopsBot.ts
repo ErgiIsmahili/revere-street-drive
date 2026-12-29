@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { LookChoice } from '../net/protocol';
 import { Rotation, celebration, partyPose, type CelebrationId } from './celebrations';
-import { DunkRun, SLAMMED } from './dunkRun';
+import { DunkRun, SLAMMED, crowds, dunkDrops, rimmed } from './dunkRun';
 import { TOP_OF_KEY, type HalfCourt } from './halfCourt';
 import { aimShot, type Timing, type V3 } from './hoopsFlight';
 import type { HoopsMatch, ShotKind, Side } from './hoopsMatch';
@@ -40,6 +40,8 @@ const SPUN_S = 0.7;
 /** This soon after an own rebound it goes right back up (s). */
 const PUTBACK_S = 1.2;
 const DUNKS: readonly DunkStyle[] = ['tomahawk', 'twohand', 'windmill'];
+/** A dunk is within its reach from this close to the rim (m). */
+const MEETS_M = 1.2;
 /** Where to wait for a pass, from the rim out and to the side (m): around the arc, in between, and next to the rim. */
 const OPEN_SPOTS: readonly (readonly [out: number, side: number])[] = [
   [8, 0], [6.6, 4.4], [6.6, -4.4], [1.2, 5.2], [1.2, -5.2], [4.4, 2.8], [4.4, -2.8], [1.3, 2.3], [1.3, -2.3],
@@ -151,7 +153,7 @@ export interface BotView {
 
 type AttackMove = 'probe' | 'drive' | 'stepback';
 /** Moves of the player that the bot gets used to. */
-export type Trick = 'cross' | 'stepback' | 'fadeaway';
+export type Trick = 'cross' | 'stepback' | 'fadeaway' | 'dunk';
 /** How much of that is left one possession later. */
 const FORGETS = 0.75;
 
@@ -210,7 +212,7 @@ export class HoopsBot {
   private seenZ = 0;
   private fooled = 0;
   /** How much it expects each move, from 0 to 1. */
-  private readonly habits: Record<Trick, number> = { cross: 0, stepback: 0, fadeaway: 0 };
+  private readonly habits: Record<Trick, number> = { cross: 0, stepback: 0, fadeaway: 0, dunk: 0 };
   /** Seconds left of going along with a move that it saw coming. */
   private closesOut = 0;
   private reachIn = 2;
@@ -220,6 +222,8 @@ export class HoopsBot {
   private jumpIn = -1;
   private sawRise = false;
   private swatIn = -1;
+  /** That one is a dunk, which it meets at the rim. */
+  private meetsDunk = false;
   /** The player holds it off with their back. */
   public sealed = false;
   /** It wants to box the player out on this shot, and is at it. */
@@ -262,7 +266,7 @@ export class HoopsBot {
   public hire(skill: number, style: PlayStyle = {}): void {
     this.style = style;
     this.traits = traitsOf(THREE.MathUtils.clamp(skill, EASY, 1), style);
-    this.habits.cross = this.habits.stepback = this.habits.fadeaway = 0;
+    this.habits.cross = this.habits.stepback = this.habits.fadeaway = this.habits.dunk = 0;
   }
 
   /** Runs into a defender without being the one who gives way. */
@@ -348,6 +352,7 @@ export class HoopsBot {
     this.jumpIn = -1;
     this.sawRise = false;
     this.swatIn = -1;
+    this.meetsDunk = false;
     this.closesOut = 0;
     this.flings = null;
     this.struts = false;
@@ -376,6 +381,7 @@ export class HoopsBot {
     this.habits.cross *= FORGETS;
     this.habits.stepback *= FORGETS;
     this.habits.fadeaway *= FORGETS;
+    this.habits.dunk *= FORGETS;
   }
 
   /** How much it expects a move by now, from 0 to 1. */
@@ -384,7 +390,8 @@ export class HoopsBot {
   }
 
   public learns(trick: Trick): void {
-    this.habits[trick] = Math.min(1, this.habits[trick] + this.traits.learns);
+    // Nobody likes to be dunked on, and even the worst defender remembers that
+    this.habits[trick] = Math.min(1, this.habits[trick] + this.traits.learns + (trick === 'dunk' ? 0.22 : 0));
   }
 
   /** The player made a move on it from this far away. Returns whether it fell for it. */
@@ -393,24 +400,30 @@ export class HoopsBot {
     const known = this.expects(trick);
     this.learns(trick);
     // The same trick again and again works less and less
-    const falls = this.random() < this.traits.bites * Math.pow(0.62, this.fooled++) * (1 - 0.8 * known);
-    if (falls) this.stunned = this.traits.stun;
+    // And after a dunk or two it watches the way to the rim instead of the ball
+    const wary = trick === 'cross' ? this.expects('dunk') : 0;
+    const falls = this.random() < this.traits.bites * Math.pow(0.62, this.fooled++) * (1 - 0.8 * known) * (1 - 0.6 * wary);
+    if (falls) this.stunned = this.traits.stun * (1 - 0.6 * wary);
     else this.closesOut = (trick === 'stepback' ? 1.1 : 0.8) * known;
     return falls;
   }
 
   /**
    * The player let go of a shot, or took off for a dunk that reaches the rim in `hold` seconds. `known`: how much it
-   * expected just that.
+   * expected just that. `toRim`: how far it is from the rim itself.
    */
-  public seesShot(kind: ShotKind, timing: Timing, hold: number, away: number, inFront: boolean, known: number): void {
-    if (this.stunned > 0 || !inFront) return;
-    const { blocks, meets, stretch } = this.traits;
+  public seesShot(kind: ShotKind, timing: Timing, hold: number, away: number, inFront: boolean, known: number, toRim: number): void {
+    const { blocks, meets, stretch, closeSpeed } = this.traits;
     if (kind === 'dunk') {
-      if (away > 1.9 + stretch || this.random() > meets) return;
+      // Everybody can see that one coming. What counts is who is at the rim in time, also from behind and after a move
+      const swatIn = hold * 0.82;
+      const runs = closeSpeed * (swatIn - this.stunned);
+      if (runs <= 0 || toRim - MEETS_M - stretch > runs || this.random() > (meets + 0.2 * this.expects('dunk')) * (inFront ? 1 : 0.6)) return;
       if (this.jump < 0.1) this.jumpVel = 5.2;
-      this.swatIn = hold * 0.82;
+      this.swatIn = swatIn;
+      this.meetsDunk = true;
     } else {
+      if (this.stunned > 0 || !inFront) return;
       const chance = blocks * (kind === 'layup' ? 1.6 : 1) * (timing === 'green' ? 0.45 : 1) * (1 + 0.6 * this.tall) * (1 + 1.6 * known);
       if (away > 1.45 + 0.3 * this.tall + stretch || this.random() > chance) return;
       if (this.jump < 0.1) this.jumpVel = 4.6;
@@ -730,9 +743,12 @@ export class HoopsBot {
 
   private takeOff(see: BotView): void {
     const style = DUNKS[this.dunks++ % DUNKS.length];
-    this.dunk = new DunkRun(see.hoop, this.x, see.floorY, this.z, style, 1, this.jump);
+    // The player can bother it just like it bothers them
+    const drops = this.random() < dunkDrops(crowds(see, this, see.hoop.rimPos, see.shaken));
+    const slam = drops ? SLAMMED : rimmed(see.court, this.random);
+    this.dunk = new DunkRun(see.hoop, this.x, see.floorY, this.z, style, 1, this.jump, slam);
     const { hold } = this.dunk;
-    see.game.shoot(see.side, { ...SLAMMED, kind: 'dunk', points: 1, timing: 'green', hold, style });
+    see.game.shoot(see.side, { ...slam, kind: 'dunk', points: 1, timing: drops ? 'green' : 'late', hold, style });
   }
 
   private flyToRim(dt: number): void {
@@ -824,8 +840,14 @@ export class HoopsBot {
   private chase(dt: number, see: BotView): void {
     const { game, side, ball, floorY, hoop, court } = see;
     const t = this.traits;
-    if (this.swatIn >= 0 && (this.swatIn -= dt) < 0) game.block(side, game.flightT);
     const { x: rimX, z: rimZ } = hoop.rimPos;
+    if (this.swatIn >= 0) {
+      if ((this.swatIn -= dt) < 0) {
+        const there = !this.meetsDunk || Math.hypot(this.x - rimX, this.z - rimZ) < MEETS_M + 0.4 + t.stretch;
+        this.meetsDunk = false;
+        if (there) game.block(side, game.flightT);
+      } else if (this.meetsDunk) return this.goal(rimX + hoop.inwardX * 0.95, rimZ + hoop.inwardZ * 0.95, t.closeSpeed * 1.25);
+    }
     const [frontX, frontZ] = [rimX + hoop.inwardX * 1.3, rimZ + hoop.inwardZ * 1.3];
     this.wantsToBox ??= this.random() < t.boxes;
     if (this.sealed && this.spun <= 0 && this.random() < t.spins * dt) {

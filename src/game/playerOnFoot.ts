@@ -5,7 +5,7 @@ import { BasketballView, ReboundMark } from './basketballView';
 import { CameraTargetOverride } from './cameraRig';
 import { Rotation, celebration, isMidair, partyPose, type CelebrationId } from './celebrations';
 import { SpatialColliderGrid } from './cityBuilder';
-import { DunkRun, SLAM, SLAMMED } from './dunkRun';
+import { DUNK, DunkRun, SLAM, SLAMMED, crowds, dunkDrops, dunksFrom, rimmed } from './dunkRun';
 import { GUARD_SPOT, HalfCourt, TOP_OF_KEY } from './halfCourt';
 import { CHEER_HOP, CROSS_POSE_RATE, CROSS_POSE_S, HoopsBot, botSkill, type BotView, type Trick } from './hoopsBot';
 import { BALL_RADIUS, BallFlight, TOUCH, aimShot, apexOf, flightAt, foresee, greenFor, luckFor, timingOf, type Throw, type Timing, type V3 } from './hoopsFlight';
@@ -156,6 +156,8 @@ const HELD_HIGH_S = 0.26;
 /** This soon after an own rebound, and this close to the rim, it can go right back up (s, m). */
 const PUTBACK_S = 1.4;
 const PUTBACK_M = 2.9;
+/** This close, whatever is not a dunk is a layup, even without a run-up (m). */
+const LAYUP_M = 2.55;
 const RELEASE_S = 0.54;
 const REACH_S = 0.28;
 const STEPBACK_S = 0.34;
@@ -1032,8 +1034,9 @@ export class PlayerOnFoot implements SportEngine {
         if (said.n !== game.count.n + 1) return;
         if (!has || game.mustClear) return has ? game.checkAgain(side) : undefined;
         const { kind } = said.shot;
-        const guard = kind === 'fadeaway' ? team.manOf(friend) : null;
-        if (guard && guard !== 'me') guard.learns('fadeaway');
+        const trick = kind === 'fadeaway' || kind === 'dunk' ? kind : null;
+        const guard = trick ? team.manOf(friend) : null;
+        if (trick && guard && guard !== 'me') guard.learns(trick);
         return game.shoot(side, said.shot, Math.min(1, age));
       }
       case 'cleared':
@@ -1586,7 +1589,7 @@ export class PlayerOnFoot implements SportEngine {
     const hoop = this.activeCourt!.hoops[0];
     const [rimX, rimZ] = [hoop.rimPos.x - this.x, hoop.rimPos.z - this.z];
     const [toX, toZ] = [bot.x - this.x, bot.z - this.z];
-    bot.seesShot(shot.kind, shot.timing, shot.hold, Math.hypot(toX, toZ), rimX * toX + rimZ * toZ > 0, trick ? bot.expects(trick) : 0);
+    bot.seesShot(shot.kind, shot.timing, shot.hold, Math.hypot(toX, toZ), rimX * toX + rimZ * toZ > 0, trick ? bot.expects(trick) : 0, Math.hypot(bot.x - hoop.rimPos.x, bot.z - hoop.rimPos.z));
   }
 
   /** From here on the ball flies by itself, after `hold` seconds in the hands of whoever dunks. */
@@ -1611,25 +1614,31 @@ export class PlayerOnFoot implements SportEngine {
 
   private startSlamDunk(hoop: BasketballHoop, isTurboDrive = false, isPutback = false): void {
     this.letGoOfShot();
-    this.stamina = Math.max(0, this.stamina - 0.14);
+    this.stamina = Math.max(0, this.stamina - DUNK.costs);
     const dist = Math.hypot(this.x - hoop.rimPos.x, this.z - hoop.rimPos.z);
     // Showtime windmills on turbo and takeover drives, otherwise one after the other
     const cycleIdx = this.dunkStyleCounter++;
-    const showtime = (this.takeoverTimer > 0 || (isTurboDrive && dist >= 2.7)) && cycleIdx % 2 === 1;
+    const showtime = (this.takeoverTimer > 0 || (isTurboDrive && dist >= 2.2)) && cycleIdx % 2 === 1;
     const rotation: DunkStyle[] = ['tomahawk', 'twohand', 'windmill'];
     const style = isPutback ? 'twohand' : showtime ? 'windmill' : rotation[cycleIdx % rotation.length];
-    const run = new DunkRun(hoop, this.x, this.y, this.z, style, this.size, this.jumpY);
+    // Nobody stops one with nobody around, but a hand in the way can
+    const crowd = Math.max(0, ...this.foes.map((other) => crowds(other, this, hoop.rimPos, other.stunned > 0)));
+    const drops = Math.random() < dunkDrops(this.takeoverTimer > 0 ? crowd * 0.5 : crowd);
+    const slam = drops ? SLAMMED : rimmed(this.halfOf(this.activeCourt!, hoop), Math.random);
+    const run = new DunkRun(hoop, this.x, this.y, this.z, style, this.size, this.jumpY, slam);
     this.puttingBack = isPutback;
     this.beatsClock = false;
     this.lastShotWasGreen = false;
-    this.shoot({ ...SLAMMED, kind: 'dunk', points: 1, timing: 'green', hold: run.hold, style });
-    if (this.ballState === 'air') this.dunk = run;
+    this.shoot({ ...slam, kind: 'dunk', points: 1, timing: drops ? 'green' : 'late', hold: run.hold, style });
+    if (this.ballState !== 'air') return;
+    this.dunk = run;
+    this.rivalBot?.learns('dunk');
   }
 
   private countBasket(points: number): void {
     this.streak++;
     const { shotKind, flight } = this;
-    this.addTakeover(shotKind === 'dunk' ? 0.3 : points === 2 ? 0.28 : 0.22);
+    this.addTakeover(shotKind === 'dunk' ? 0.22 : points === 2 ? 0.28 : 0.22);
     const touched = flight?.touched ?? 0;
     const how =
       this.beatsClock
@@ -1778,8 +1787,12 @@ export class PlayerOnFoot implements SportEngine {
     this.root.rotation.y = -this.heading;
     this.humanActor.update({ dt, anim: 'idle', sportsPose: 'dunk', posePhase: run.phase, dunkStyle: run.style });
     if (slam && !this.game?.blocked) {
-      this.dunkCameraKick = 0.28;
-      this.audio.playRimClank();
+      // One that comes off the ring is heard on the way
+      if (run.slam !== SLAMMED) this.say('Off the rim', 'bad', 1.2);
+      else {
+        this.dunkCameraKick = 0.28;
+        this.audio.playRimClank();
+      }
     }
     if (run.done) {
       this.dunk = null;
@@ -2363,20 +2376,17 @@ export class PlayerOnFoot implements SportEngine {
         return;
       }
     }
-    const isDrivingDunk =
-      (inputs.sprint && this.stamina > 0.05 && this.speed > 2.0 && distRim < 3.8) ||
-      distRim < 2.55;
-    const isDrivingLayup = !isDrivingDunk && distRim < 3.65 && (inputs.sprint || this.speed > 2.2);
-    const isFadeaway = !isDrivingDunk && !isDrivingLayup && inputs.backward && distRim >= 3.2;
+    const isLayup = distRim < LAYUP_M || (distRim < 3.65 && (inputs.sprint || this.speed > 2.2));
+    const isFadeaway = !isLayup && inputs.backward && distRim >= 3.2;
 
     if (shootJustPressed) {
       if (this.putbackTimer > 0 && distRim < PUTBACK_M && this.canPutBack()) return this.startSlamDunk(hoop, false, true);
-      if (isDrivingDunk && this.canDunk(hoop, distRim)) return this.startSlamDunk(hoop, inputs.sprint);
+      if (this.canDunk(hoop, distRim)) return this.startSlamDunk(hoop, inputs.sprint);
       this.charging = true;
       this.chargeTime = 0;
       this.airY = this.jumpY;
       this.airVel = this.jumpVel;
-      this.isChargingLayup = isDrivingLayup || isDrivingDunk || (this.putbackTimer > 0 && distRim < PUTBACK_M);
+      this.isChargingLayup = isLayup || (this.putbackTimer > 0 && distRim < PUTBACK_M);
       this.isChargingFadeaway = isFadeaway && !this.isChargingLayup;
       // From the moment of the press, which may be late in this frame
       this.shotMeter = (lag - dt) * this.meterRate;
@@ -2409,20 +2419,26 @@ export class PlayerOnFoot implements SportEngine {
         this.releaseShot(this.isChargingLayup, this.isChargingFadeaway);
       }
     } else if (jumpBlockPressed && this.jumpY === 0) {
-      // E with the ball: dunk when near the rim, otherwise an athletic vertical hop
-      if (distRim < 3.95 && this.canDunk(hoop, distRim)) this.startSlamDunk(hoop, inputs.sprint);
+      // E with the ball: a dunk where one is possible, otherwise an athletic vertical hop
+      if (this.canDunk(hoop, distRim)) this.startSlamDunk(hoop, inputs.sprint);
       else this.jumpVel = 5.5;
     }
   }
 
-  /** Nobody dunks through somebody who stands in the way, or in a crowd without a run-up. */
-  private canDunk(hoop: BasketballHoop, distRim: number): boolean {
-    const { rival, team } = this;
-    return (team?.foes ?? [rival]).every((other) => this.dunksPast(other, hoop, distRim));
+  /** Whoever defends. */
+  private get foes(): readonly Rival[] {
+    return this.team?.foes ?? (this.rival ? [this.rival] : []);
   }
 
-  private dunksPast(rival: Rival | null, hoop: BasketballHoop, distRim: number): boolean {
-    if (!rival || rival.stunned > 0) return true;
+  /** It takes a run at the rim and some turbo. And nobody dunks through somebody who stands in the way, or in a crowd without a run-up. */
+  private canDunk(hoop: BasketballHoop, distRim: number): boolean {
+    if (this.stamina < DUNK.needs && this.takeoverTimer <= 0) return false;
+    const atRim = (this.velX * (hoop.rimPos.x - this.x) + this.velZ * (hoop.rimPos.z - this.z)) / Math.max(0.05, distRim);
+    return distRim < dunksFrom(atRim) && this.foes.every((other) => this.dunksPast(other, hoop, distRim));
+  }
+
+  private dunksPast(rival: Rival, hoop: BasketballHoop, distRim: number): boolean {
+    if (rival.stunned > 0) return true;
     const [toX, toZ] = [rival.x - this.x, rival.z - this.z];
     const away = Math.hypot(toX, toZ);
     if (this.speed < 3 && away < 1.8) return false;
@@ -2433,8 +2449,10 @@ export class PlayerOnFoot implements SportEngine {
   /** An own rebound taken at the top of the jump can be slammed right back in, and any other one with nobody close. */
   private canPutBack(): boolean {
     const clean = this.jumpY > 0.15 && this.snatchedClean;
-    return (this.team?.foes ?? [this.rival]).every((rival) => {
-      if (!rival || rival.stunned > 0) return true;
+    const { rimPos } = this.getAttackHoop(this.activeCourt!);
+    if (Math.hypot(this.x - rimPos.x, this.z - rimPos.z) > DUNK.jog) return false;
+    return this.foes.every((rival) => {
+      if (rival.stunned > 0) return true;
       const away = Math.hypot(rival.x - this.x, rival.z - this.z);
       return away > 1.8 || (clean && away > 0.7);
     });
@@ -2951,15 +2969,14 @@ export class PlayerOnFoot implements SportEngine {
       hud.advice = better ? 'pass' : 'clear';
       return;
     }
-    const dunks = distRim < 2.55 || (distRim < 3.95 && this.speed > 2);
     if (this.putbackTimer > 0 && distRim < PUTBACK_M && game?.canShoot) {
       buttons.shoot = 'Putback';
       buttons.now = 'shoot';
       hud.advice = 'putback';
       return;
     }
-    if (dunks && this.canDunk(hoop, distRim)) buttons.shoot = 'Dunk';
-    else if (distRim < 3.65 && this.speed > 2.2) buttons.shoot = 'Layup';
+    if (this.canDunk(hoop, distRim)) buttons.shoot = 'Dunk';
+    else if (distRim < LAYUP_M || (distRim < 3.65 && this.speed > 2.2)) buttons.shoot = 'Layup';
     if (game?.phase !== 'live' || this.ballState !== 'mine') return;
     hud.advice = better ? 'pass' : this.contestPct >= 0.65 ? 'covered' : this.contestPct >= 0.25 ? 'contested' : 'open';
   }
