@@ -70,7 +70,7 @@ export interface Gunplay extends Feature {
   change(gun: GunId): void;
   hold(down: boolean): void;
   sights(on: boolean): void;
-  toRange(): void;
+  toRange(tells?: boolean): void;
 }
 
 const _way: Point = { x: 0, y: 0, z: 0 };
@@ -244,7 +244,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     whyNot,
     take,
     toRange: () => {
-      toRange();
+      toRange(false);
       take(true);
     },
     how: ({ id, name }) => (ctx.touch ? `On foot, the ${name} button takes it out.` : `On foot, ${GUNS.findIndex((g) => g.id === id) + 1} takes it out.`),
@@ -266,12 +266,14 @@ export function mountGunplay(ctx: GameContext): Gunplay {
     if (out) trigger.reload();
   }
 
-  function toRange(): void {
+  /** `tells` how to take the gun out there. */
+  function toRange(tells = true): void {
     const start = onRange(0, 0);
     ctx.jumpTo({ ...onRange(RANGE_CAR.ahead, RANGE_CAR.right), heading: RANGE.heading });
     ctx.setOnFoot(true);
     player.placeAt(start.x, world.getWalkSurfaceY(start.x, start.z), start.z, RANGE.heading);
     round.again();
+    if (!tells) return;
     if (!profile.me.gun) ctx.toast('First you need a gun. The Armory is on your phone.', 5);
     else ctx.toast(ctx.touch ? `Tap ${gun.name}, then drag with your right thumb to look.` : `Press ${GUNS.indexOf(gun) + 1} for the ${gun.name}, then click to aim.`, 5);
   }

@@ -65,7 +65,7 @@ export const GUNS: readonly GunInfo[] = [
   {
     id: 'shotgun', name: 'Shotgun', price: 6000, note: 'Nobody wants to be near it',
     rounds: 6, reload: 2.5, tapped: 0.82, held: 0.82,
-    damage: 16, pellets: 8, full: 8, far: 26, least: 0.2, reach: 60,
+    damage: 16, pellets: 8, full: 8, far: 26, least: 0.3, reach: 70,
     kick: { up: 0.06, aside: 0.012, stays: 0.006 },
     stray: { still: 0.045, running: 0.058, each: 0.01, most: 0.07, aiming: 0.75 },
     hands: 2, raises: 16, pace: 0.94, zoom: 0.96,

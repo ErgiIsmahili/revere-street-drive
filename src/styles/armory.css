@@ -8,6 +8,12 @@
   height: 100%;
 }
 
+/* On the card with what there is to do next */
+.next-row .gun-picture {
+  width: 54px;
+  height: 32px;
+}
+
 /* All four next to each other, also on a small phone */
 .garage-card.gun {
   flex: 0 1 112px;

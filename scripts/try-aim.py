@@ -158,6 +158,13 @@ def armory(page: Any, name: str) -> None:
         for i in range(90):
             if page.evaluate(f"() => {GUNS}.round.state") == "over":
                 break
+            if gun == "shotgun" and i:
+                # Nobody drops the far ones with it from the start, so the player goes up to each
+                page.evaluate(f"""() => {{
+                  const {{ player, guns, world }} = __revereBench.game(), t = guns.round.targets.find((o) => o.up), h = {GUNS}.aim.yaw;
+                  if (t) player.placeAt(t.x - Math.sin(h) * 7, world.getWalkSurfaceY(t.x, t.z), t.z + Math.cos(h) * 7, h);
+                }}""")
+                step(page, 0.1)
             aim_at(page)
             page.evaluate(f"() => {GUNS}.hold(true)")
             step(page, 0.1)
