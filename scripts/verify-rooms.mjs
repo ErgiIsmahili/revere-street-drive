@@ -386,6 +386,148 @@ check('clouds, snow and the real weather, also with an old game in the room', as
   same(heard.ann.length, 2, 'the real weather stays out once somebody has picked');
 });
 
+check('the open city', async () => {
+  const w = world();
+  const phone = (id, more) => {
+    const p = w.phone(id, { open: true, line: LINES.phone, ...more });
+    p.pose = standing();
+    p.play();
+    return p;
+  };
+  const ann = phone('ann');
+  await w.run(4);
+  ok(ann.room.state === 'online' && N.isCity(ann.room.code), `Ann is ${ann.room.state} in ${ann.room.code}`);
+  const bob = phone('bob', { name: 'sh1t head' });
+  await w.run(4);
+  same([bob.room.code, ann.names(), bob.names()], [ann.room.code, ['Driver'], ['ann']], 'the second one comes to the first, without a link');
+  bob.change({ name: 'Bobby' });
+  await w.run(1);
+  same(ann.names(), ['Bobby'], 'a name for everybody');
+  bob.change({ name: '781 555 1234' });
+  await w.run(1);
+  same(ann.names(), ['Driver'], 'a phone number');
+  bob.change({ name: 'bob' });
+
+  const more = ['cat', 'dee', 'eva', 'fay'].map((id) => phone(id));
+  await w.run(5);
+  same(new Set([ann, bob, ...more].map((p) => p.room.code)).size, 1, 'six in one place');
+  const [gus, hal] = [phone('gus'), phone('hal')];
+  await w.run(6);
+  ok(gus.room.state === 'online' && gus.room.code !== ann.room.code && gus.room.code === hal.room.code, `the seventh is in ${gus.room.code}, the eighth in ${hal.room.code}`);
+
+  // A place is free again, and the next one takes it
+  more[3].close();
+  await w.run(200);
+  const ida = phone('ida');
+  await w.run(5);
+  same([ida.room.code, ann.names()], [ann.room.code, ['bob', 'cat', 'dee', 'eva', 'ida']], 'where somebody left');
+
+  // Among friends, and back again
+  const code = await w.until(bob.room.create());
+  ok(!N.isCity(code), `a room of friends is ${code}`);
+  same(await w.until(ida.room.join(code)), 'joined', 'a friend');
+  await w.run(10);
+  same([bob.names(), ann.names()], [['ida'], ['cat', 'dee', 'eva']], 'friends are by themselves');
+  ida.room.leave();
+  await w.run(5);
+  same([ida.room.code, bob.room.code], [ann.room.code, code], 'who leaves friends is among the others again');
+
+  // Loading the page again
+  ida.close();
+  await w.run(3);
+  ida.load();
+  ida.play();
+  await w.run(4);
+  same([ida.room.code, ann.names().includes('ida')], [ann.room.code, true], 'after loading the page again');
+
+  // Without wanting to meet anybody
+  ida.city.set(false);
+  await w.run(60);
+  same([ida.room.state, ann.names()], ['solo', ['cat', 'dee', 'eva']], 'switched off');
+  ida.close();
+  await w.run(3);
+  ida.load();
+  ida.play();
+  await w.run(10);
+  same(ida.room.state, 'solo', 'and it stays off');
+  ida.city.set(true);
+  await w.run(4);
+  same(ida.room.code, ann.room.code, 'switched on again');
+
+  // Somebody the player does not want to see
+  const heard = [];
+  ann.room.on('emote', (msg) => heard.push(msg.by ?? 'x'));
+  ann.room.hide('cat');
+  await w.run(2);
+  same([ann.names(), ann.room.hidden, more[0].names()], [['dee', 'eva', 'ida'], 1, ['ann', 'dee', 'eva', 'ida']], 'hidden');
+  more[0].room.send({ part: 'ride', type: 'ask' }, 'ann');
+  const asked = [];
+  ann.room.on('ride', (msg, from) => asked.push(from));
+  more[0].switchNetwork();
+  await w.run(20);
+  same([ann.names(), asked], [['dee', 'eva', 'ida'], []], 'and stays hidden after coming back');
+  ann.close();
+  await w.run(3);
+  ann.load();
+  ann.play();
+  await w.run(5);
+  same([ann.names(), ann.room.hidden], [['dee', 'eva', 'ida'], 1], 'also after loading the page again');
+  ann.room.hideNobody();
+  await w.run(5);
+  same([ann.names(), ann.room.hidden], [['cat', 'dee', 'eva', 'ida'], 0], 'shown again');
+
+  // The same player on another device: the newer one stays, and they do not throw each other out in turns
+  const twin = phone('dee');
+  await w.run(60);
+  same([twin.room.state, more[1].room.state], ['online', 'solo'], 'the same player twice');
+});
+
+check('the open city and its server', async () => {
+  const w = world();
+  const ask = (origin, who = 'x') => w.cloud.fetch('https://revere.example/city', { ...(origin && { origin }), 'cf-connecting-ip': who });
+  const { status, headers, body } = await ask('https://revere.example');
+  same([status, headers.get('Cache-Control'), N.isCity(JSON.parse(body).code)], [200, 'no-store', true], 'an answer');
+  same([(await ask('')).status, (await ask('https://evil.example')).status], [200, 403], 'who may ask');
+  for (let i = 0; i < 400; i++) await ask('', 'pest');
+  same((await ask('', 'pest')).status, 429, 'somebody who asks all the time');
+
+  // Nobody can take a room of the open city for themselves, and it needs no opening
+  const [pat, kim] = [new Stranger(w, 'pat'), new Stranger(w, 'kim')];
+  await pat.connect(N.cityCode(5), true);
+  pat.hi({ make: true });
+  await kim.connect(N.cityCode(5));
+  kim.hi();
+  await w.run(1);
+  same([pat.last('no')?.why, kim.last('in')?.slot], ['taken', 0], 'making one, and coming into one');
+  same(new Set(Array.from({ length: N.CITIES }, (_, n) => N.readCode(N.cityCode(n)))).size, N.CITIES, 'every code can be read');
+
+  // The server forgets all about it, and still knows what kind of room it is
+  await w.run(30);
+  w.cloud.room(N.cityCode(5)).crash();
+  const lee = new Stranger(w, 'lee');
+  await lee.connect(N.cityCode(5));
+  lee.hi();
+  lee.say({ t: 'c', card: { id: 'lee', name: 'fuuuck', look: { person: 'hooper' }, vehicle: { car: 'camry', paint: null }, park: { won: 0, streak: 0 } } });
+  await w.run(1);
+  const max = new Stranger(w, 'max');
+  await max.connect(N.cityCode(5));
+  max.hi();
+  await w.run(1);
+  ok(max.last('in').players.some((p) => p.card.id === 'lee' && p.card.name === 'Driver'), 'a name after the server started over');
+
+  // Waiting for somebody costs next to nothing
+  const lone = w.phone('lone', { open: true });
+  lone.pose = along(streetDrive(3, 120));
+  lone.play();
+  await w.run(5);
+  const before = { ...w.cloud.used };
+  await w.run(1800);
+  const { used } = w.cloud;
+  const hourly = (used.messages - before.messages + used.requests - before.requests) * 2;
+  ok(hourly < 130, `driving alone in the open city: ${hourly} messages and requests an hour`);
+  ok(used.rowsWritten - before.rowsWritten < 20, `${used.rowsWritten - before.rowsWritten} rows written in half an hour alone`);
+});
+
 check('emotes', async () => {
   const w = world();
   const [ann, bob, cat] = ['ann', 'bob', 'cat'].map((id) => w.phone(id));

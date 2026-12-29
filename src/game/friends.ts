@@ -1,12 +1,14 @@
 import '../styles/friends.css';
 import { snapToNearestRoad } from '../data/revereCity';
-import { readCode, type PlayerId } from '../net/protocol';
+import { findCity, hasCity } from '../net/city';
+import { isCity, readCode, type PlayerId } from '../net/protocol';
 import { RoomError, type JoinResult, type LeaveReason, type OtherPlayer } from '../net/room';
 import { readSky, tellSky, type RoomSky } from '../net/sky';
 import type { Feature, GameContext } from './context';
 import { h } from './dom';
 import { mountEmotes } from './emoteRow';
 import { friendsPage, whereIs, type FriendsPage, type Notice } from './friendsPage';
+import { OpenCity } from './openCity';
 import { readChoice, saveChoice } from './savedChoice';
 import { clockText } from './sunOverRevere';
 
@@ -18,6 +20,10 @@ const DAY = 86_400;
 const HICCUP = 4000;
 /** Nor is looking in for less than this, as the game does to ask how one at a court ended (ms). */
 const LOOKING_IN = 1200;
+/** What was said on the Friends page is gone when it is opened again after this long (ms). */
+const OLD_NEWS = 60_000;
+/** Who is in the open city is said once the greeting at the start has been read (ms). */
+const GREET = 5000;
 /** Meeting somebody ends up this far behind them, and a little to the right, as on the street (m). */
 const BEHIND = 11;
 const ASIDE = 1.5;
@@ -27,29 +33,35 @@ const MOVED_PART = 0.15;
 
 /**
  * Playing together: the Friends app, joining by link, and everything that is the same for everyone in a room. The
- * page is in friendsPage.ts, and the quick words are in emoteRow.ts. While there is no room server, it only says
+ * page is in friendsPage.ts, the quick words are in emoteRow.ts, and meeting whoever else is playing is in openCity.ts. While there is no room server, it only says
  * that this is coming.
  */
 export function mountFriends(ctx: GameContext): Feature {
   const { room } = ctx;
   let page: FriendsPage | null = null;
+  let notice: Notice | null = null;
+  let saidAt = 0;
   const app = ctx.phone.add({
     id: 'friends',
     name: 'Friends',
     icon: PEOPLE,
     color: 'linear-gradient(160deg, #38bdf8, #2563eb)',
     order: 30,
-    onOpen: () => page?.draw(),
+    onOpen: () => {
+      if (Date.now() - saidAt > OLD_NEWS) notice = null;
+      page?.draw();
+    },
   });
   if (!room.available) {
     app.page.append(h('p', { class: 'friends-soon' }, 'Driving around with friends is coming soon.'));
     return { update: () => {} };
   }
 
-  let notice: Notice | null = null;
   /** What the player is waiting for, or nothing once they have thought better of it. */
   let waiting = '';
+  const city = hasCity(ctx.bench) ? new OpenCity({ room, find: findCity, ready: () => ctx.profile.me.intro === 'done' && !ctx.racing(), changed: () => page?.draw() }) : null;
   page = friendsPage(ctx, app.page, {
+    city,
     notice: () => notice,
     waiting: () => waiting,
     lastRoom,
@@ -66,6 +78,7 @@ export function mountFriends(ctx: GameContext): Feature {
 
   const say = (text: string, button?: Notice['button']): void => {
     notice = { text, button };
+    saidAt = Date.now();
     page?.draw();
   };
 
@@ -90,8 +103,10 @@ export function mountFriends(ctx: GameContext): Feature {
   /** Why it did not work, in words, with what to do next. */
   const explain = (why: Exclude<JoinResult, 'joined'> | 'elsewhere', code: string | null): void => {
     const again = code === null ? undefined : { label: 'Try again', press: () => void join(code) };
+    const inCity = isCity(code);
     switch (why) {
       case 'full':
+        if (inCity) return say('No room next to your friend any more: six people is the most. Start a room of your own to be together.');
         return say(`${code} is full. Six people is the most.`, again);
       case 'missing':
         return say(`There is no room ${code}. Check the letters, or ask for a new code.`);
@@ -106,6 +121,13 @@ export function mountFriends(ctx: GameContext): Feature {
       case 'updating':
         return say('Rooms are being updated. Try again in a few minutes.', again);
       case 'elsewhere':
+        if (inCity) return say('You went on playing in another tab or on another phone.', {
+            label: 'Play here instead',
+            press: () => {
+              notice = null;
+              city?.start();
+            },
+          });
         return say('You joined from another tab or phone, so you left the room here.', again && { ...again, label: 'Play here instead' });
       case 'unreachable':
         return say('Rooms cannot be reached right now. Check your connection, or try again later.', again);
@@ -119,7 +141,7 @@ export function mountFriends(ctx: GameContext): Feature {
     window.clearTimeout(quiet.get(player.id));
     quiet.delete(player.id);
     if (player.lost) {
-      if (missed.has(player.id)) return;
+      if (missed.has(player.id) || isCity(room.code)) return;
       const tell = () => {
         missed.add(player.id);
         ctx.toast(`${player.card.name} lost the connection`, 2.6);
@@ -133,7 +155,7 @@ export function mountFriends(ctx: GameContext): Feature {
   const welcome = ({ id, card }: OtherPlayer): void => {
     const tell = () => {
       newcomers.delete(id);
-      ctx.toast(`${card.name} joined`, 2.4);
+      ctx.toast(isCity(room.code) ? `${card.name} is driving around too` : `${card.name} joined`, 2.4);
     };
     newcomers.set(id, window.setTimeout(tell, LOOKING_IN));
   };
@@ -143,7 +165,7 @@ export function mountFriends(ctx: GameContext): Feature {
     quiet.delete(id);
     missed.delete(id);
     // Leaving a room is not everybody else leaving
-    if (!newcomers.delete(id) && room.state === 'online') ctx.toast(`${card.name} left`, 2.4);
+    if (!newcomers.delete(id) && room.state === 'online' && !isCity(room.code)) ctx.toast(`${card.name} left`, 2.4);
   };
 
   let was = room.state;
@@ -155,14 +177,19 @@ export function mountFriends(ctx: GameContext): Feature {
     window.clearTimeout(lost);
     if (room.state === 'online') {
       code = room.code;
-      keepInAddress(code);
-      saveChoice(LAST_ROOM, JSON.stringify({ code, at: Date.now() / 1000 }));
-      notice = null;
+      const inCity = isCity(code);
+      keepInAddress(inCity ? null : code);
+      if (!inCity) saveChoice(LAST_ROOM, JSON.stringify({ code, at: Date.now() / 1000 }));
+      else if (was === 'joining') window.setTimeout(greet, GREET);
+      // Why the player is not with friends is still worth reading in the open city
+      if (!inCity) notice = null;
       // The room says what the sky is like there, or takes it from the first one in it
       room.send({ part: 'sky', type: 'hello', ...tellSky(skyHere()) });
       if (saidLost) ctx.toast('Back in the room', 2);
       saidLost = false;
     } else if (room.state === 'lost') {
+      // Driving on alone needs no word
+      if (isCity(code) && !room.others.size) return void (was = room.state);
       lost = window.setTimeout(() => {
         saidLost = true;
         ctx.toast('Connection lost. Getting back in…', 3);
@@ -173,7 +200,7 @@ export function mountFriends(ctx: GameContext): Feature {
       following = null;
       // Loading the page again goes back into a room that could not be reached, but not into one that was left
       if (why === 'left' || why === 'missing' || (inRoom && (why === 'elsewhere' || why === 'full'))) keepInAddress(null);
-      if (inRoom && why && why !== 'left') {
+      if (inRoom && why && why !== 'left' && (!isCity(code) || why === 'elsewhere')) {
         explain(why, code);
         ctx.toast(notice!.text, 5);
       }
@@ -181,8 +208,15 @@ export function mountFriends(ctx: GameContext): Feature {
     was = room.state;
   };
 
+  /** Whoever was in the open city before the player. The others are said as they come. */
+  const greet = (): void => {
+    const { size } = room.others;
+    if (room.state === 'online' && isCity(room.code) && size) ctx.toast(size === 1 ? `${[...room.others.values()][0].card.name} is driving around too` : `${size} others are driving around Revere`, 3.2);
+  };
+
   const showSignal = (): void => {
     const { state, others } = room;
+    if (isCity(room.code)) return ctx.phone.setSignal(others.size ? `${others.size + 1} here` : '');
     ctx.phone.setSignal(state === 'online' ? `${room.code} · ${others.size + 1}` : state === 'lost' ? 'Connecting…' : '');
   };
 
@@ -253,11 +287,13 @@ export function mountFriends(ctx: GameContext): Feature {
     if (asked === null) return;
     if (!(await join(asked))) app.open();
   });
+  if (!new URLSearchParams(window.location.search).has('room')) city?.start();
 
   let sinceLook = 0;
   return {
     update: (dt) => {
       emotes.update(dt);
+      city?.update(dt);
       sinceLook += dt;
       if (sinceLook < 1) return;
       sinceLook = 0;
