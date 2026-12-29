@@ -2086,6 +2086,11 @@ export class HouseBuilder {
       const own = { ...f, halfW: ((b - a) / 2) * W, halfD: long / 2, cx: f.cx + f.rx * x + f.nx * (D - front0 - long / 2), cz: f.cz + f.rz * x + f.nz * (D - front0 - long / 2) };
       const lift = spec.behind ? (rear.raise ?? spec.raise) - spec.raise : wallFloors * FLOOR + 0.12 + (spec.type === 'mansard' ? 2.6 : spec.type === 'flat' ? 0.2 : 0);
       crown = this.build(own, rearSpec(spec, rear, !spec.behind), site, seed + 707, { side: 0, level: front + raise + lift, on: !spec.behind, eave: Infinity, pitch: 0.72, ahead: 0, behind: behind + front0 }).top - front;
+      this.f = f;
+      this.y0 = front;
+      // The underside of a floor on top that is wider than the house
+      const y = raise + lift - 0.02;
+      if (spec.above && (a < -1.01 || b > 1.01)) this.panel('solid', [a * W, y, -D], [b * W, y, -D], [b * W, y, D - front0], [a * W, y, D - front0], rgb(spec.trim ?? WHITE, 0.85));
     }
     this.f = f;
     this.y0 = front;
@@ -2790,7 +2795,7 @@ export class HouseBuilder {
       if (k === 0 && entry === 'sunporch') continue;
       if (spec.type === 'mansard' && (spec.dormers || spec.dormer === 'none') && k === spec.floors - 1) continue;
       let row = rows[k];
-      if (spec.type === 'dutch' && k === spec.floors - 1) {
+      if (spec.type === 'dutch' && k === Math.ceil(spec.floors) - 1) {
         // In the long dormer. None of them may reach past its ends
         const span = dormerSpan(spec, W);
         if (!span) continue;
@@ -2998,11 +3003,12 @@ export class HouseBuilder {
   /** The barn roof of Dutch colonials with its ridge along the street, and a long dormer in front and behind. Returns the height of the ridge. */
   private dutchOn(spec: HouseSpec, W: number, D: number, eave: number, body: Buf, wall: Rgb, trim: Rgb, roof: Rgb, join?: Join): number {
     const { m, steep, bend: [bz, by], top, wall: zf, sill, lid } = dutchRoof(spec.pitch, D, eave);
-    const foot = eave - 0.06 + steep * 0.3;
+    // The walls end a little below the slopes
+    const foot = eave - 0.14 + steep * 0.3;
     for (const s of [-1, 1]) if (join?.side !== s) {
       this.slice(body, s * W, D, eave, D, foot, wall, true);
-      this.slice(body, s * W, D, foot, bz, by, wall, true);
-      this.slice(body, s * W, bz, by, 0, top, wall, true);
+      this.slice(body, s * W, D, foot, bz, by - 0.04, wall, true);
+      this.slice(body, s * W, bz, by - 0.04, 0, top - 0.02, wall, true);
     }
     const span = dormerSpan(spec, W);
     const [l, r] = [-1, 1].map((s) => s * W + (join?.side === s ? s * 0.1 : s * 0.22));
