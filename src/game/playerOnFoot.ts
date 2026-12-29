@@ -14,7 +14,7 @@ import { HOOPS, HoopsMatch, otherSide, readEvent, type Decision, type HoopsNews,
 import { Puppet } from './hoopsPuppet';
 import { DunkStyle, HumanAnimClipName, RiggedHumanActor, RiggedHumanPoseInput, SportsPoseMode } from './humanCharacter';
 import { FULL_PUSH, headingFor, type Stick } from './joystick';
-import { isBallClip, pickDribble, pickGuardStep, pickLocomotion } from './locomotion';
+import { isBallClip, pickDribble, pickGuardStep, pickLocomotion, stepsWithGun } from './locomotion';
 import { characterOf, makeActor } from './looks';
 import { holdInside } from './mapEnd';
 import { BuiltBasketballCourt, BasketballHoop } from './parksAndCourts';
@@ -92,15 +92,19 @@ export interface HoopsHudState {
   meterDisplayLabel: string;
 }
 
-/** With a gun in hand: the body faces where the eyes look, and the legs go any way. */
+/** With a gun in hand. Lowered, the player runs wherever they like and only the camera looks. Aiming, the body faces along. */
 export interface Armed {
+  /** Where the eyes look. */
   heading: number;
+  aims: boolean;
   /** How far up the eyes look, in radians. */
   pitch: number;
   /** 0 held up to shoot, 1 lowered. */
   lowered: number;
   /** 0 to 1, right after a shot. */
   kick: number;
+  /** How far loading has come, 0 to 1, or null. */
+  loading: number | null;
   /** How fast the legs go, against the usual. */
   pace: number;
   /** Whether running faster is possible now. */
@@ -422,6 +426,8 @@ export class PlayerOnFoot implements SportEngine {
   public keepsKit = false;
   /** Null without a gun. See gunplay.ts. */
   private armed: Armed | null = null;
+  /** While aiming: the legs walk backward. */
+  private stepsBack = false;
 
   private streak = 0;
   private callout = '';
@@ -2167,13 +2173,12 @@ export class PlayerOnFoot implements SportEngine {
     return away < 1.2 && moveX * toX + moveZ * toZ > 0.5 * away;
   }
 
-  /** Walking with a gun: forward, back and aside of where the player looks. */
-  private walkArmed(dt: number, inputs: OnFootInputs, { heading, pace, sprints }: Armed): void {
+  /** Walking with a gun: forward, back and aside of where the player looks. Only while aiming does the body face that way too. */
+  private walkArmed(dt: number, inputs: OnFootInputs, { heading, aims, pace, sprints }: Armed): void {
     const { ahead, right } = headingFor(inputs);
     const push = Math.hypot(ahead, right);
     const far = Math.min(1, inputs.stick ? push / FULL_PUSH : push);
-    const sprint = sprints && inputs.sprint && ahead > 0.5 * push;
-    const most = far * pace * (sprint ? 7.8 : ahead < -0.3 * push ? 4.1 : 4.9);
+    const most = far * pace * (sprints && inputs.sprint ? 7.8 : 4.9);
     const [fx, fz] = [Math.sin(heading), -Math.cos(heading)];
     const [a, r] = push > 0 ? [(ahead / push) * most, (right / push) * most] : [0, 0];
     const share = 1 - Math.exp(-11 * dt);
@@ -2182,7 +2187,8 @@ export class PlayerOnFoot implements SportEngine {
     this.x += this.velX * dt;
     this.z += this.velZ * dt;
     this.speed = Math.hypot(this.velX, this.velZ);
-    this.heading += angleTo(this.heading, heading) * (1 - Math.exp(-24 * dt));
+    if (aims) this.heading += angleTo(this.heading, heading) * (1 - Math.exp(-24 * dt));
+    else if (push > 0) this.heading += angleTo(this.heading, heading + Math.atan2(right, ahead)) * (1 - Math.exp(-12 * dt));
   }
 
   /** Standard third-person neighborhood walking, everywhere but in a game. */
@@ -2484,6 +2490,7 @@ export class PlayerOnFoot implements SportEngine {
     let sportsPose: SportsPoseMode = 'none';
     let posePhase = this.dribblePhase;
     let isFadeaway = false;
+    let legsYaw = 0;
     const goingUp = () => {
       sportsPose = this.isChargingLayup ? 'layup' : 'shoot_charge';
       posePhase = this.shotMeter;
@@ -2521,7 +2528,11 @@ export class PlayerOnFoot implements SportEngine {
       sportsPose = this.stealAnimTimer > 0 ? 'defense_steal' : 'defense_clamp';
       if (this.stealAnimTimer > 0) posePhase = 1 - this.stealAnimTimer / REACH_S;
     } else {
-      ({ anim, animSpeed } = pickLocomotion(ahead, aside, this.locoAnim));
+      if (armed) {
+        const steps = stepsWithGun(ahead, aside, armed.aims, this.stepsBack);
+        ({ legsYaw, back: this.stepsBack } = steps);
+        ({ anim, animSpeed } = pickLocomotion(steps.along, 0, this.locoAnim));
+      } else ({ anim, animSpeed } = pickLocomotion(ahead, aside, this.locoAnim));
       this.locoAnim = anim;
       if (onCourt) {
         if (this.charging) goingUp();
@@ -2575,6 +2586,8 @@ export class PlayerOnFoot implements SportEngine {
       poseSide: this.dribbleHand,
       isFadeaway,
       stretch: armed?.kick,
+      loading: armed?.loading,
+      legsYaw,
     });
   }
 
