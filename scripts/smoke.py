@@ -776,7 +776,7 @@ def play_race(page: Page, name: str) -> None:
     # Through the first gate, as its marks say where it is
     page.evaluate("""() => {
       const { car, scene } = __revereBench.game();
-      const gate = scene.children.find((o) => o.visible && o.isGroup && o.children.length === 6);
+      const gate = scene.children.find((o) => o.visible && o.name === 'RaceGate');
       const h = -gate.rotation.y, at = (m) => { car.x = gate.position.x + Math.sin(h) * m; car.z = gate.position.z - Math.cos(h) * m; };
       let m = -6;
       at(m);

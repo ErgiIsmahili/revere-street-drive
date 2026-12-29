@@ -103,7 +103,7 @@
 }
 .race-field {
   position: fixed;
-  top: 96px;
+  top: 140px;
   right: max(18px, env(safe-area-inset-right));
   z-index: 17;
   pointer-events: none;

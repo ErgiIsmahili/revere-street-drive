@@ -78,6 +78,7 @@ class Gate {
     );
     this.ground.rotation.x = -Math.PI / 2;
     this.group.add(...this.posts, ...this.beams, this.banner, this.ground);
+    this.group.name = 'RaceGate';
     this.group.visible = false;
   }
 

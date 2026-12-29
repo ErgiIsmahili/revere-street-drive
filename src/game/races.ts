@@ -127,8 +127,15 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
     const race = msg.race && (JSON.parse(JSON.stringify(msg.race)) as RaceNews);
     const before = news[where];
     news[where] = race;
-    if (race && race.by !== room.me && race.stage === 'call' && before?.id !== race.id && mayCall(race)) ctx.audio.playPing();
     const me = race?.racers.find((r) => r.id === room.me);
+    if (race?.stage === 'call' && !me && before?.id !== race.id && where === 'room') {
+      if (mayCall(race)) ctx.audio.playPing();
+      // In the middle of something else. The others need not wait for an answer
+      else if (!closed.has(race.id)) {
+        closed.add(race.id);
+        post(where, { type: 'out', race: race.id });
+      }
+    }
     if (race && run?.race.id === race.id && run.where === where) run.race = race;
     else if (run?.where === where) end();
     if (race?.stage === 'race' && me && !me.out && !begun.has(race.id)) begin(race, where);
