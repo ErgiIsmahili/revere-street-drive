@@ -1233,9 +1233,9 @@ export class HouseBuilder {
     const W = this.f.halfW;
     const w = bayHalf(W);
     const d = 0.62 * w;
-    // Near the edge of a gable it ends a little lower, or the edge of its own roof would show beside the slope of the big one from the other
-    // side of the street: that is how high the slope is there, seen at 45 degrees
-    if (under && !gable && !spec.turret) y1 -= Math.max(0, Math.min(0.3, 0.39 - (W - Math.abs(x) - w * 0.55 - d) * under[1]));
+    // Near the edge of a gable it ends a little lower, at most as low as the big roof there, or the edge of its own roof would show beside the
+    // slope of that one from the other side of the street: as high as the slope is behind it, seen from the corner of the lot
+    if (under && !gable && !spec.turret) y1 -= Math.max(0, Math.min(0.3, 0.39 - (W - Math.abs(x) - w * 0.55 - d * 1.6) * under[1]));
     const buf = spec.skin === 'brick' ? this.brick : this.wall;
     const seg: [number, number, number, number][] = [
       [x - w, D, x - w * 0.55, D + d],
