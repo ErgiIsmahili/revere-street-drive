@@ -96,7 +96,7 @@ const DEE = {
   name: 'Dee',
   look: { person: 'ped_f4', shirt: '#2e7d78' },
   cash: 4210,
-  owned: ['camry', 'bicycle', 'motorcycle'],
+  owned: ['camry', 'bicycle', 'yangwangu9', 'motorcycle'], // Michael's car, for who has beaten him
   vehicle: { car: 'motorcycle', paint: 0x1b3b6f },
   paints: { camry: 0xffffff, motorcycle: 0x1b3b6f },
   guns: ['pistol', 'rifle'],
@@ -147,7 +147,7 @@ await check('old and half-empty saves keep what they have', (fail) => {
   if (bare.name !== 'Dee' || bare.cash !== 300 || bare.intro !== 'new' || bare.vehicle.car !== 'camry') fail(JSON.stringify(bare));
   // A vehicle that is no longer sold, or was never bought, turns into the first car. The money stays.
   const gone = G.readProfile({ ...DEE, owned: ['camry', 'hovercraft'], vehicle: { car: 'hovercraft', paint: null } });
-  if (gone.vehicle.car !== 'camry' || gone.cash !== DEE.cash || gone.owned.length !== 2) fail(JSON.stringify(gone));
+  if (gone.vehicle.car !== 'camry' || gone.cash !== DEE.cash || gone.owned.length !== 3) fail(JSON.stringify(gone));
   const two = [G.readProfile(null), G.readProfile(null)];
   if (two[0].id === two[1].id || two[0].key === two[1].key) fail('two new players are the same one');
 });

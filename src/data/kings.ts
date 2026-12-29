@@ -132,11 +132,12 @@ export const KINGS: readonly King[] = [
     target: 5,
     easier: 0.15,
     pays: 2000,
+    gives: 'yangwangu9',
     texts: [{ says: 'Jason says you got lucky. He says that about everybody.' }, { says: "Hope you have a jump shot. You're not getting inside." }, { says: "Warm up in the car. I'm not waiting." }],
     back: 'You got me once. Not twice.',
     hello: ['Jason sent you? Jason sends everybody.'],
     won: ['Told you nothing. Learned nothing.'],
-    lost: "Huh. Go see Cris. Don't let him shoot.",
+    lost: "Huh. Take my BYD, I never fit in it anyway. Cris is next. Don't let him shoot.",
   },
   {
     ...CRIS,

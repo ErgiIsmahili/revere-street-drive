@@ -1,5 +1,6 @@
 import type { Bank, Loop } from '../data/engineLoops';
-import type { Engine } from './engines';
+import type { Engine, Motor } from './engines';
+import { MotorVoice } from './motorVoice';
 
 /** What the engine does from moment to moment. */
 export interface Told {
@@ -488,7 +489,7 @@ export class EngineVoice {
 
 /** What the game tells the sound thread. */
 export type Word =
-  | { engine: Engine; tape?: Tape }
+  | { engine: Engine | Motor; tape?: Tape }
   /** `crank` is whether the starter has to turn it over first. */
   | { run: true; crank: boolean }
   | { run: false }
@@ -496,8 +497,8 @@ export type Word =
 
 /** The engine that runs, and the one before it while that dies away. */
 export class EngineMix {
-  private voice: EngineVoice | null = null;
-  private leaving: EngineVoice | null = null;
+  private voice: EngineVoice | MotorVoice | null = null;
+  private leaving: EngineVoice | MotorVoice | null = null;
   private one = new Float32Array(0);
   private two = new Float32Array(0);
 
@@ -507,7 +508,7 @@ export class EngineMix {
     if ('engine' in word) {
       this.voice?.stop();
       this.leaving = this.voice;
-      this.voice = new EngineVoice(word.engine, this.rate, word.tape);
+      this.voice = 'electric' in word.engine ? new MotorVoice(word.engine, this.rate) : new EngineVoice(word.engine, this.rate, word.tape);
     } else if ('run' in word) {
       if (word.run) this.voice?.start(word.crank);
       else this.voice?.stop();
