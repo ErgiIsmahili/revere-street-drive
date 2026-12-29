@@ -79,7 +79,7 @@ export const turnBetween = (a: number, b: number): number => Math.atan2(Math.sin
 /** How far back to look, in seconds: once for the speed, and twice that for whether it is changing. */
 const LOOK = 0.06;
 /** Faster than anything here goes (m/s): the player was moved, and did not drive there. */
-const JUMP = 120;
+const JUMP = 150;
 /** After a longer pause than this, nothing is known about how they move (s). */
 const PAUSE = 0.4;
 /** The hardest anyone brakes or takes off, in m/s². Beyond it they hit something, and will not go on like that. */

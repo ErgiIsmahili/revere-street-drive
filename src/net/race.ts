@@ -58,8 +58,8 @@ export const GRID = 8;
 export const LATE = 60;
 /** Results are kept for this long, for whoever had no connection when they came (s). */
 const SHOWN = 30;
-/** Nobody is faster than this on average, in the fastest car with nitro all the way (m/s). */
-const FASTEST = 75;
+/** Nobody is faster than this on average: it is as fast as a tuned car goes, 250 mph (m/s). */
+const FASTEST = 112;
 /** Nobody needs longer than at this speed (m/s), and this much on top (s). */
 const SLOWEST = 5;
 const SLACK = 90;
