@@ -215,6 +215,32 @@ export const CAR_BODIES: Record<CarModelId, BodyDef> = {
     isBicycle: true,
     barTurn: 0.55,
   },
+  shelbygt500: {
+    id: 'shelbygt500',
+    length: 4.81,
+    width: 1.95,
+    wheelR: 0.348,
+    wheelFracs: [0.199, 0.768],
+    headY: 0.69,
+    tailY: 0.83,
+    exhaustY: 0.47,
+    tailGlow: 0.45,
+    sportCalipers: true,
+    centerExhaust: false,
+  },
+  jaguarftype: {
+    id: 'jaguarftype',
+    length: 4.48,
+    width: 1.92,
+    wheelR: 0.352,
+    wheelFracs: [0.212, 0.795],
+    headY: 0.71,
+    tailY: 0.78,
+    exhaustY: 0.51,
+    tailGlow: 0.6,
+    sportCalipers: true,
+    centerExhaust: false,
+  },
 };
 
 /**

@@ -18,7 +18,7 @@ function matrixOf({ matrix, translation: [x, y, z] = [0, 0, 0], rotation: [a, b,
   ];
 }
 
-/** Every part of the body, without the wheels: `material`, `points` and `normals` (three numbers each), `index`, and `matrix`, the way from its file's space. */
+/** Every part of the body, without the wheels and brakes: `material`, `points` and `normals` (three numbers each), `index`, and `matrix`, the way from its file's space. */
 export async function bodyParts(name) {
   const { MeshoptDecoder } = await import('three/examples/jsm/libs/meshopt_decoder.module.js');
   await MeshoptDecoder.ready;
@@ -48,7 +48,7 @@ export async function bodyParts(name) {
   const parts = [];
   const visit = (id, above) => {
     const node = gltf.nodes[id];
-    if (/^wheel_|^steering_wheel$/.test(node.name ?? '')) return;
+    if (/^wheel_|^caliper_..$|^steering_wheel$/.test(node.name ?? '')) return;
     const matrix = times(above, matrixOf(node));
     if (node.mesh !== undefined) {
       for (const { attributes, indices, material } of gltf.meshes[node.mesh].primitives) {

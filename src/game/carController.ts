@@ -205,6 +205,32 @@ export const CAR_SPECS: Record<CarModelId, CarSpec> = {
     body: CAR_BODIES.bicycle,
     pipeX: 0,
   },
+  shelbygt500: {
+    name: 'Ford Mustang Shelby GT500',
+    bodyColor: 0x0f4fb8, // Velocity Blue, under white stripes
+    underglowColor: 0x3b82f6,
+    maxSpeed: 80.5, // 180 mph, where Ford stops it
+    accel: 31.5,
+    grip: 8.7, // 760 hp, 4,200 pounds and only the rear wheels to put them down
+    turnRate: 2.4,
+    paintRoughness: 0.13,
+    plate: '5GT 500',
+    body: CAR_BODIES.shelbygt500,
+    pipeX: 0.62,
+  },
+  jaguarftype: {
+    name: 'Jaguar F-Type R',
+    bodyColor: 0x073a1e, // British Racing Green
+    underglowColor: 0x34d399,
+    maxSpeed: 83.1, // 186 mph, where Jaguar stops it
+    accel: 31,
+    grip: 9.7, // all four wheels pull
+    turnRate: 2.46,
+    paintRoughness: 0.13,
+    plate: '6JA 575',
+    body: CAR_BODIES.jaguarftype,
+    pipeX: 0.55,
+  },
 };
 
 /** Whether the Garage can paint it. Police cars keep their livery, and some bikes' colors are part of their model. */
@@ -252,8 +278,11 @@ function disposeObjectTree(root: THREE.Object3D): void {
 
 /** Parts of a model that move by themselves, and are not dented with the body. */
 function looseParts(root: THREE.Object3D, wheels: readonly THREE.Object3D[]): THREE.Object3D[] {
-  const steering = root.getObjectByName(STEERING_WHEEL);
-  return steering ? [...wheels, steering] : [...wheels];
+  const others: THREE.Object3D[] = [];
+  root.traverse((part) => {
+    if (part.name === STEERING_WHEEL || part.name.startsWith('caliper_')) others.push(part);
+  });
+  return [...wheels, ...others];
 }
 
 export interface DriveInputs {
