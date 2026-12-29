@@ -29,7 +29,7 @@ type FenceType = 'vinyl' | 'chain' | 'iron' | 'picket' | 'board' | 'rail' | 'hed
 type DoorStyle = 'storm' | 'panel' | 'oval' | 'half';
 /** 'double' has two leaves, and 'double oval' two of that kind. */
 type FrontDoor = { at: number; color?: string; style?: DoorStyle | 'double' | `double ${DoorStyle}` };
-type Skin = 'siding' | 'brick' | 'stone';
+type Skin = 'siding' | 'brick' | 'stone' | 'stucco';
 /** Left edge, right edge, material, color, and from which height to which: 0 is the living floor, 1 the floor above it, -1 the ground, 'gable' up to the roof. */
 type Panel = [number, number, Skin, string, number?, (number | 'gable')?];
 
@@ -43,7 +43,8 @@ export interface HouseSpec {
   wall: string;
   /** Color above the first floor, when it differs. */
   wall2?: string;
-  skin?: 'clapboard' | 'brick';
+  /** 'stucco' is smooth, without boards on the walls and at the corners. */
+  skin?: 'clapboard' | 'brick' | 'stucco';
   /** A color alone is painted concrete. Brick and block can have one too: 'brick #5d4c44'. */
   base?: 'concrete' | 'wall' | 'block' | 'brick' | 'posts' | string;
   trim?: string;
@@ -63,7 +64,10 @@ export interface HouseSpec {
   /** Solar panels, on the side of the roof that gets the most sun. */
   solar?: boolean;
   shutters?: string;
-  /** Which windows have the shutters, where not all of them do: see awnings. Bow windows only have them with 'bow' in this list ('all bow'), or 'bow@.4' for one. */
+  /**
+   * Which windows have the shutters, where not all of them do: see awnings. Only with their names in this list ('all bow attic') are there any at bow windows
+   * ('bow', or 'bow@.4' for one), at those in the gables ('attic') and in the dormers ('dormers').
+   */
   shuttersOn?: string;
   /**
    * Awnings: what they hang over, their color, and that of the stripes if they have any. In the first part a floor stands for all its windows
@@ -108,10 +112,12 @@ export interface HouseSpec {
   bayGable?: boolean;
   /** The upper floors of the bays in wall2, like the wall beside them. */
   bayWall2?: boolean;
+  /** Siding of the bays, where they have a color of their own on all floors. */
+  bayColor?: string;
   /** The bays stand on masonry like the base of the house, or hang from the living floor up with nothing below. */
   bayFoot?: 'base' | 'none';
   /** Brick or stone on the front wall and its bays only, with siding on the other sides: material, color, and up to which floor (all of them if left out). */
-  facing?: ['brick' | 'stone', string, number?];
+  facing?: ['brick' | 'stone' | 'stucco', string, number?];
   /** Parts of the front in another material, the last one on top. Brick and stone stand flush with the lower level of a raised ranch, siding hangs over it. */
   panels?: Panel[];
   /**
@@ -175,10 +181,11 @@ export interface HouseSpec {
   /** From here to there the ground floor is open under the roof, with posts in front and a driveway into it. */
   carport?: [number, number];
   /**
-   * Balconies: from, to, floor, and how far they stand out. Less than 0 cuts them into the front instead, from that floor (0 or 1) up to the roof.
-   * They get a glass door where `front` has no window.
+   * Balconies: from, to, floor, and how far they stand out. Less than 0 cuts them into the front instead, from that floor (0 or 1) up to the roof, with
+   * 'gable' as the last value on into the gable over it. 'attic' as the floor is in the gable itself, the last value then how many meters above its foot.
+   * They get a glass door where `front` has no window. In the gable their rail is that of `upRail` if there is one.
    */
-  balconies?: [number, number, number, number?][];
+  balconies?: [number, number, number | 'attic', number?, (number | 'gable')?][];
   /** A rail around a flat roof, which makes it a terrace, or on that of an open porch: colors as for `rail`. */
   roofRail?: string;
   /** White columns, four of them, from here to there across the front: how many floors tall. The roof comes out over them. */
@@ -238,6 +245,28 @@ export interface HouseSpec {
   inset?: [number, number, number];
   /** Boards on the wall as on half-timbered houses: where (floors and 'attic' as in awnings) and their color. */
   timber?: [string, string];
+  /**
+   * Dormers on the slopes over the side walls of a gable, gambrel or hipped roof, in place of `dormer`, which puts one on either side: which side, from and
+   * to how many meters behind the front, their roof ('shed' as without it, reaching almost up to the ridge; 'gable', 'hip' and 'flat' are small ones, 'cross' is a
+   * gable as low at its edges as the main roof), the windows side by side and after a / the one in the end toward the street, color, and how far
+   * their wall stands in from the one below (0 for 'shed' and 'cross': one wall going up; less than 0 hangs over it), then how high it is. 'none' for certain.
+   */
+  sideDormers?: 'none' | ['left' | 'right' | 'both', number, number, ('shed' | 'gable' | 'hip' | 'flat' | 'cross')?, (string | null)?, (string | null)?, (number | null)?, number?][];
+  /** Siding of the dormers, or the frames of those in a mansard, where it differs from the wall. */
+  dormerColor?: string;
+  /**
+   * A mansard with siding on its steep sides: color (null for shingles as without it), pitch of a low hipped roof on top of it instead of a flat one, and
+   * 'gable' for small pointed roofs on its dormers.
+   */
+  slopes?: [string | null, (number | null)?, 'gable'?];
+  /** Windows in the roof: where across the front and how far up its slope (0 to 1), or on a slope to one side: which, meters behind the front, how far up. */
+  skylights?: ([number, number] | ['left' | 'right', number, number])[];
+  /** A front corner cut off on all floors: which, how many meters of each wall, and what is in the cut: the window of each floor, or 'door'. */
+  corner?: ['left' | 'right', number, string?];
+  /** A garage in the bank at the sidewalk: where, how many doors, what it is made of (as `base`, 'stone' too), and the rail on top of it. */
+  frontGarage?: [number, number?, (string | null)?, string?];
+  /** How many meters the house stands further to the right than its outline on the map, to the left with less than 0. */
+  shift?: number;
   /** Real width and depth, where the map outline is off. */
   size?: [number, number];
   /** How far the front wall stands behind the outline, where the outline takes in the porch or the bays. */
@@ -858,6 +887,8 @@ function share(spec: HouseSpec, a: number, b: number): HouseSpec {
       const [out, p = -1, q = 1] = spec.overhang;
       return q > a + 0.02 && p < b - 0.02 ? [out, Math.max(-1, to(p)), Math.min(1, to(q))] as [number, number, number] : undefined;
     })(),
+    skylights: spec.skylights?.filter((e) => typeof e[0] === 'string' || has(e[0])).map((e) => (typeof e[0] === 'string' ? e : ([to(e[0]), e[1]] as [number, number]))),
+    corner: spec.corner && (spec.corner[0] === 'left' ? a < -0.99 : b > 0.99) ? spec.corner : undefined,
     panels: spec.panels?.filter((p) => p[1] > a && p[0] < b).map((p) => [Math.max(-1, to(p[0])), Math.min(1, to(p[1])), ...p.slice(2)] as Panel),
     gables: spec.gables?.filter((g) => has(g[0])).map((g) => [to(g[0]), (g[1] * 2) / (b - a), ...g.slice(2)] as NonNullable<HouseSpec['gables']>[number]),
   };
@@ -872,6 +903,7 @@ function partSpec(house: HouseSpec, part: HousePart): HouseSpec {
     lower: undefined, foyer: undefined, attic: undefined, dormer: undefined, dormers: undefined, solar: undefined, size: undefined, back: undefined, wing: undefined,
     roofDormers: undefined, tower: undefined, overhang: undefined, ramp: undefined, clip: undefined,
     behind: undefined, above: undefined, ridge: undefined, saltbox: undefined, timber: undefined,
+    sideDormers: undefined, skylights: undefined, frontGarage: undefined, shift: undefined,
     // Paint of its own goes without the brick or stone of the rest
     ...(own.wall ? { skin: undefined, facing: undefined, wall2: undefined } : {}), ...own,
   }, ...span);
@@ -903,6 +935,28 @@ const flushAt = (wallAt: ((x: number) => number) | undefined, x: number, z: numb
   const w = wallAt?.(x) ?? z;
   return w < z && w > z - 0.4 ? w : z;
 };
+
+/** The middle of a board on the siding, over and over: a wall drawn with only that is smooth. */
+const SMOOTH = [0, 1, 2, 3].flatMap(() => [0.5, 1 - 14 / 256]);
+
+/** Materials that hang over the level below on a raised ranch, where brick and stone stand flush with it. */
+const hangs = (kind: Skin): boolean => kind === 'siding' || kind === 'stucco';
+
+/** How high a roof is at some distance from the middle of the house, and the other way round. It goes from its edge up to the ridge. */
+const roofLine = (line: V2[]): { y: (z: number) => number; z: (y: number) => number } => {
+  const between = (v: number, i: 0 | 1): number => {
+    const k = Math.max(1, line.findIndex((p) => (i ? p[1] >= v : p[0] <= v)));
+    const [p, q] = [line[k - 1], line[k]];
+    return p[1 - i] + (q[1 - i] - p[1 - i]) * Math.max(0, Math.min(1, (v - p[i]) / (q[i] - p[i])));
+  };
+  const last = line[line.length - 1];
+  return { y: (z) => (z <= last[0] ? last[1] : between(z, 0)), z: (y) => (y >= last[1] ? last[0] : between(y, 1)) };
+};
+
+/** Side dormers whose wall is that of the house going up, on one side of it: from where to where. */
+const flush = ({ sideDormers }: HouseSpec, s: number, D: number): V2[] =>
+  (sideDormers === 'none' ? [] : sideDormers ?? []).flatMap(([side, from, to, kind, , , set]): V2[] =>
+    side !== (s < 0 ? 'right' : 'left') && (set ?? (kind === 'gable' || kind === 'hip' || kind === 'flat' ? 1 : 0)) < 0.12 ? [[Math.max(0.1 - D, D - to), Math.min(D - 0.2, D - from)]] : []).sort((a, b) => a[0] - b[0]);
 
 /** Windows that are round or have a round top. */
 const isRound = (letter: string | undefined): boolean => letter === 'o' || letter === 'r' || letter === 'h';
@@ -959,6 +1013,8 @@ interface Built {
 /** A sloping plane over the plan of a house: height over its middle, how steep, and which way is down. */
 type Slope = { y: number; m: number; down: V2 };
 const high = ({ y, m, down }: Slope, x: number, z: number): number => y - m * (x * down[0] + z * down[1]);
+/** How far below a slope something is. */
+const beneath = (s: Slope): ((q: V3) => number) => (q) => high(s, q[0], q[2]) - q[1];
 
 /** What is left of an outline where `keep` is not below 0. */
 const clip = (plan: V2[], keep: (x: number, z: number) => number): V2[] =>
@@ -1064,8 +1120,9 @@ export class HouseBuilder {
 
   /** Corners counterclockwise as seen from outside. */
   public quad(buf: Buf, a: V3, b: V3, c: V3, d: V3, uv: number[], color: Rgb): void {
+    if (buf === this.plaster) [buf, uv, color] = [this.wall, SMOOTH, color.map((v) => v * 0.92) as Rgb];
     if (buf.off) return;
-    if (this.lid) return this.below(this.lid, buf, [a, b, c, d], uv, color);
+    if (this.cutters.length) return this.cut(buf, [a, b, c, d], uv, color);
     const [A, B, C, D] = [this.at(a), this.at(b), this.at(c), this.at(d)];
     const e1 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
     const e2 = [D[0] - B[0], D[1] - B[1], D[2] - B[2]];
@@ -1086,26 +1143,30 @@ export class HouseBuilder {
     buf.indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
 
-  /** The slope that everything ends under while the walls below a roof with unequal sides are drawn. */
-  private lid: Slope | null = null;
+  /** What is cut off while walls are drawn, less than 0 there: above the lower slope of a roof with unequal sides, or in front of a cut corner. */
+  private cutters: ((q: V3) => number)[] = [];
 
-  /** Draws what is left of a shape below a slope. */
-  private below(s: Slope, buf: Buf, p: V3[], uv: number[], color: Rgb): void {
-    const left: number[][] = [];
-    p.forEach((a, i) => {
-      const j = (i + 1) % p.length;
-      const [g, h] = [a, p[j]].map((q) => high(s, q[0], q[2]) - q[1]);
-      const [e, f] = [[...a, uv[i * 2], uv[i * 2 + 1]], [...p[j], uv[j * 2], uv[j * 2 + 1]]];
-      if (g >= 0) left.push(e);
-      if (g * h < 0) left.push(e.map((v, k) => v + ((f[k] - v) * g) / (g - h)));
-    });
-    this.lid = null;
+  /** Draws what is left of a shape. */
+  private cut(buf: Buf, p: V3[], uv: number[], color: Rgb): void {
+    const { cutters } = this;
+    let left = p.map((a, i): number[] => [...a, uv[i * 2], uv[i * 2 + 1]]);
+    for (const keep of cutters) {
+      const next: number[][] = [];
+      left.forEach((e, i) => {
+        const f = left[(i + 1) % left.length];
+        const [g, h] = [e, f].map((q) => keep(q as unknown as V3));
+        if (g >= 0) next.push(e);
+        if (g * h < 0) next.push(e.map((v, k) => v + ((f[k] - v) * g) / (g - h)));
+      });
+      left = next;
+    }
+    this.cutters = [];
     const at = (k: number): V3 => left[k].slice(0, 3) as V3;
     for (let i = 1; i + 1 < left.length; i += 2) {
       const four = [0, i, i + 1, Math.min(i + 2, left.length - 1)];
       this.quad(buf, at(four[0]), at(four[1]), at(four[2]), at(four[3]), four.flatMap((k) => left[k].slice(3)), color);
     }
-    this.lid = s;
+    this.cutters = cutters;
   }
 
   public cell(c: Cell, flipU = false): number[] {
@@ -1167,6 +1228,14 @@ export class HouseBuilder {
   /** How high the ground is that the lattice below a porch stands on. */
   private soil = 0;
 
+  /** Stands for smooth walls, which are drawn along with the siding. */
+  private readonly plaster: Buf = newBuf();
+
+  /** Where the walls of a house are drawn. */
+  private bodyOf({ skin }: HouseSpec): Buf {
+    return skin === 'brick' ? this.brick : skin === 'stucco' ? this.plaster : this.wall;
+  }
+
   /** Draws brick walls as smooth stucco instead. */
   public stucco = false;
 
@@ -1189,7 +1258,7 @@ export class HouseBuilder {
 
   /** Upright wall like side(), in one of the materials a front can have. */
   private skin(kind: Skin, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, color: Rgb): void {
-    if (kind !== 'stone') return this.side(kind === 'brick' ? this.brick : this.wall, x0, z0, x1, z1, y0, y1, color);
+    if (kind !== 'stone') return this.side(kind === 'brick' ? this.brick : kind === 'stucco' ? this.plaster : this.wall, x0, z0, x1, z1, y0, y1, color);
     if (y1 <= y0) return;
     const [n, m] = [Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 1.5)), Math.max(1, Math.round((y1 - y0) / 1.5))];
     for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
@@ -1227,7 +1296,7 @@ export class HouseBuilder {
       const four = [p[0], p[i], p[i + 1], p[i + 2] ?? p[i + 1]];
       const [a, b, c, d] = four.map((q): V3 => [q[0], q[1], z]);
       const uv = four.flatMap((q) => (kind === 'stone' ? [u0 + ((u1 - u0) * (q[0] - x)) / 1.5, v0 + ((v1 - v0) * (q[1] - y)) / 1.5] : [q[0] / t, q[1] / t]));
-      this.quad(kind === 'stone' ? this.detail : kind === 'brick' ? this.brick : this.wall, a, b, c, d, uv, color);
+      this.quad(kind === 'stone' ? this.detail : kind === 'brick' ? this.brick : kind === 'stucco' ? this.plaster : this.wall, a, b, c, d, uv, color);
     }
   }
 
@@ -1268,7 +1337,7 @@ export class HouseBuilder {
         return rest.filter((q) => q.length > 2 && area(q) > 0.01);
       });
     }
-    for (const p of left) this.sheet(buf === this.brick ? 'brick' : 'siding', p, on(middle(p)), wall);
+    for (const p of left) this.sheet(buf === this.brick ? 'brick' : buf === this.plaster ? 'stucco' : 'siding', p, on(middle(p)), wall);
   }
 
   /** A window high up in a gable: round, half round, or with a half round on top of it, else a plain one `h` high. */
@@ -1313,7 +1382,7 @@ export class HouseBuilder {
     if (on) return [on[2], on[3]];
     const [kind, tone, floors = 9] = spec.facing ?? [];
     if (kind && tone && y < raise + floors * FLOOR + 0.1) return [kind, tone];
-    return [spec.skin === 'brick' ? 'brick' : 'siding', (y > raise + FLOOR + 0.1 && spec.wall2) || spec.wall];
+    return [spec.skin === 'brick' || spec.skin === 'stucco' ? spec.skin : 'siding', (y > raise + FLOOR + 0.1 && spec.wall2) || spec.wall];
   }
 
   /** A flat-bottomed slice of gable wall: width at the bottom and top, at depth z. */
@@ -1509,13 +1578,14 @@ export class HouseBuilder {
 
   /** Full-height bay with angled sides. `under` is the gable above one that goes up to the eaves: how high it begins, and its pitch. */
   private tallBay(x: number, y0: number, y1: number, floors: number, floor0: number, spec: HouseSpec, wall: Rgb, trim: Rgb, roof: Rgb, gable: boolean, plinth: (x0: number, z0: number, x1: number, z1: number) => void, under?: [number, number], from = 0, D = this.f.halfD): void {
+    if (spec.bayColor) [spec, wall] = [{ ...spec, facing: undefined, skin: undefined, wall2: undefined }, rgb(spec.bayColor)];
     const W = this.f.halfW;
     const w = bayHalf(W);
     const d = 0.62 * w;
     // Near the edge of a gable it ends a little lower, at most as low as the big roof there, or the edge of its own roof would show beside the
     // slope of that one from the other side of the street: as high as the slope is behind it, seen from the corner of the lot
     if (under && !gable && !spec.turret) y1 -= Math.max(0, Math.min(0.3, 0.39 - (W - Math.abs(x) - w * 0.55 - d * 1.6) * under[1]));
-    const buf = spec.skin === 'brick' ? this.brick : this.wall;
+    const buf = this.bodyOf(spec);
     const seg: [number, number, number, number][] = [
       [x - w, D, x - w * 0.55, D + d],
       [x - w * 0.55, D + d, x + w * 0.55, D + d],
@@ -1854,7 +1924,7 @@ export class HouseBuilder {
     const turn = Math.PI / n;
     /** Corners from the back around the left side to the front and on, so that each face runs from left to right as seen from outside. */
     const spot = (i: number, k = r): V2 => [x + k * Math.sin(turn + (i * 2 * Math.PI) / n + Math.PI), z + k * Math.cos(turn + (i * 2 * Math.PI) / n + Math.PI)];
-    const body = spec.skin === 'brick' ? this.brick : this.wall;
+    const body = this.bodyOf(spec);
     const [foot, lid] = [from ? raise + from * FLOOR - 0.1 : raise, raise + floors * FLOOR + 0.2];
     const upper = spec.wall2 ? rgb(spec.wall2) : wall;
     const split = spec.wall2 ? Math.max(foot, Math.min(lid, raise + FLOOR + 0.1)) : lid;
@@ -1891,6 +1961,8 @@ export class HouseBuilder {
    * `ends`. `bent` tells how far out a roof that is not one plain slope is at some height.
    */
   private dormersOn(spec: HouseSpec, W: number, w: number, d: number, e: number, m: number, top: number, ends: boolean, body: Buf, wall: Rgb, trim: Rgb, roof: Rgb, bent?: (y: number) => number): void {
+    const shut = this.leafOn(spec, 'dormers');
+    if (spec.dormerColor) [body, wall] = [this.wall, rgb(spec.dormerColor)];
     for (const [at, wide, kind = 'gable', what, color] of spec.roofDormers ?? []) {
       const [dw, tone] = [wide / 2, color ? rgb(color) : wall];
       const set = bent ? 0.46 : Math.min(1.15, ((top - e) / m) * 0.36);
@@ -1906,40 +1978,173 @@ export class HouseBuilder {
       const open = ends && Math.abs(x) + dw > w - (y1 + rise - e) / m;
       const behind = (y: number): number => (open ? zb : roofAt(y));
       const yb = y1 + k * (zf - zb);
-      this.side(body, x - dw, zf, x + dw, zf, y0, y1, tone);
-      for (const s of [-1, 1]) {
-        const p: V3[] = [[x + s * dw, y0, zf], [x + s * dw, y0, zb], [x + s * dw, yb, zb], [x + s * dw, y1, zf]];
-        const [L, H] = [(zf - zb) / CLAP_TILE, (y1 - y0) / CLAP_TILE];
-        if (s > 0) this.quad(body, p[0], p[1], p[2], p[3], [0, 0, L, 0, L, H, 0, H], tone);
-        else this.quad(body, p[1], p[0], p[3], p[2], [0, 0, L, 0, L, H, 0, H], tone);
-      }
-      if (open) this.side(body, x + dw, zb, x - dw, zb, y0 - 0.6, yb, tone);
       const front = zf + 0.22;
-      if (!rise) this.plane([x - dw - 0.2, y1, front], [x + dw + 0.2, y1, front], [x + dw + 0.2, yb + 0.02, zb], [x - dw - 0.2, yb + 0.02, zb], roof, trim, 0.14);
-      else if (kind === 'hip') {
-        const [o, hi, r] = [dw + 0.2, y1 + rise, Math.max(zb, front - dw - 0.2)];
-        this.plane([x - o, y1, front], [x + o, y1, front], [x, hi, r], [x, hi, r], roof, trim, 0.12);
-        this.plane([x + o, y1, front], [x + o, y1, zb], [x, hi, behind(hi)], [x, hi, r], roof, trim, 0.12);
-        this.plane([x - o, y1, zb], [x - o, y1, front], [x, hi, r], [x, hi, behind(hi)], roof, trim, 0.12);
-      } else {
-        const tip = tipOf(spec, 'dormers');
-        const [o, lo, hi] = [dw + 0.16, y1 - (0.16 * rise) / dw + 0.03, y1 + rise + 0.05];
-        const [t, h] = [dw / CLAP_TILE, (rise * (1 - tip)) / CLAP_TILE];
-        this.quad(body, [x - dw, y1, zf], [x + dw, y1, zf], [x + dw * tip, y1 + rise * (1 - tip), zf], [x - dw * tip, y1 + rise * (1 - tip), zf], [0, 0, t * 2, 0, t * (1 + tip), h, t * (1 - tip), h], tone);
-        if (tip) this.clipped(x, o, lo, hi, front, behind, tip, roof, trim, 0.11);
-        else {
-          this.plane([x - o, lo, behind(lo)], [x - o, lo, front], [x, hi, front], [x, hi, behind(hi)], roof, trim, 0.11);
-          this.plane([x + o, lo, front], [x + o, lo, behind(lo)], [x, hi, behind(hi)], [x, hi, front], roof, trim, 0.11);
-        }
-      }
+      this.dormer(spec, { x, dw, zf, zb, y0, y1, yb, rise, kind, front, back: behind, open }, body, tone, trim, roof);
       const panes = [...(what ?? '1'.repeat(wide < 1.75 ? 1 : wide < 2.7 ? 2 : 3))].filter((c) => WINDOWS[c]);
       const each = (wide - 0.22) / Math.max(1, panes.length);
       panes.forEach((c, i) => {
         const [cell, pw, ph] = WINDOWS[c];
         const [u, y, h] = [x + (i - (panes.length - 1) / 2) * each, y0 + 0.2, Math.min(ph, y1 - y0 - 0.3)];
+        if (shut && c !== 'o' && c !== 'v') this.leaves(u, y, Math.min(pw, each - 0.06), h, zf, each / 2 + 0.08, shut);
         if (c === 'o') this.fan(u, y + (y1 - y0 - 0.3) / 2, zf, 0.36, 0.36, trim, true);
         else this.hung('f', u, y, Math.min(pw, each - 0.06), h, cell, trim, 0.04, zf);
       });
+    }
+  }
+
+  /**
+   * The walls and the roof of a dormer that looks along z: its middle, half its width, its front and back, heights of its foot, of the edge of its roof and of that at the
+   * back, and how much the roof rises to a point. `back` tells how far out the main roof is at some height.
+   */
+  private dormer(spec: HouseSpec, { x, dw, zf, zb, y0, y1, yb, rise, kind, front, back, open, thick = 0.11 }: { x: number; dw: number; zf: number; zb: number; y0: number; y1: number; yb: number; rise: number; kind: string; front: number; back: (y: number) => number; open: boolean; thick?: number }, body: Buf, tone: Rgb, trim: Rgb, roof: Rgb): void {
+    this.side(body, x - dw, zf, x + dw, zf, y0, y1, tone);
+    for (const s of [-1, 1]) {
+      const p: V3[] = [[x + s * dw, y0, zf], [x + s * dw, y0, zb], [x + s * dw, yb, zb], [x + s * dw, y1, zf]];
+      const [L, H] = [(zf - zb) / CLAP_TILE, (y1 - y0) / CLAP_TILE];
+      if (s > 0) this.quad(body, p[0], p[1], p[2], p[3], [0, 0, L, 0, L, H, 0, H], tone);
+      else this.quad(body, p[1], p[0], p[3], p[2], [0, 0, L, 0, L, H, 0, H], tone);
+    }
+    if (open) this.side(body, x + dw, zb, x - dw, zb, y0 - 0.6, yb, tone);
+    if (!rise) this.plane([x - dw - 0.2, y1, front], [x + dw + 0.2, y1, front], [x + dw + 0.2, yb + 0.02, zb], [x - dw - 0.2, yb + 0.02, zb], roof, trim, 0.14);
+    else if (kind === 'hip') {
+      const [o, hi, r] = [dw + 0.2, y1 + rise, Math.max(zb, front - dw - 0.2)];
+      this.plane([x - o, y1, front], [x + o, y1, front], [x, hi, r], [x, hi, r], roof, trim, 0.12);
+      this.plane([x + o, y1, front], [x + o, y1, zb], [x, hi, back(hi)], [x, hi, r], roof, trim, 0.12);
+      this.plane([x - o, y1, zb], [x - o, y1, front], [x, hi, r], [x, hi, back(hi)], roof, trim, 0.12);
+    } else {
+      const tip = tipOf(spec, 'dormers');
+      const [o, lo, hi] = [dw + 0.16, y1 - (0.16 * rise) / dw + 0.03, y1 + rise + 0.05];
+      const [t, h] = [dw / CLAP_TILE, (rise * (1 - tip)) / CLAP_TILE];
+      this.quad(body, [x - dw, y1, zf], [x + dw, y1, zf], [x + dw * tip, y1 + rise * (1 - tip), zf], [x - dw * tip, y1 + rise * (1 - tip), zf], [0, 0, t * 2, 0, t * (1 + tip), h, t * (1 - tip), h], tone);
+      if (tip) this.clipped(x, o, lo, hi, front, back, tip, roof, trim, thick);
+      else {
+        this.plane([x - o, lo, back(lo)], [x - o, lo, front], [x, hi, front], [x, hi, back(hi)], roof, trim, thick);
+        this.plane([x + o, lo, front], [x + o, lo, back(lo)], [x, hi, back(hi)], [x, hi, front], roof, trim, thick);
+      }
+    }
+  }
+
+  /** Shutters on both sides of a window in a gable or dormer, narrower where there is less `room` from its middle to the end of the wall. */
+  private leaves(x: number, y: number, w: number, h: number, z: number, room: number, color: Rgb): void {
+    const k = Math.min(0.34, room - w / 2 - 0.07);
+    if (k > 0.13) for (const s of [-1, 1]) this.hung('f', x + s * (w / 2 + 0.03 + k / 2), y, k, h, 'shutter', color, 0.04, z);
+  }
+
+  /** Color of the shutters in gables ('attic') or dormers, if they have any. */
+  private leafOn({ shutters, shuttersOn }: HouseSpec, what: 'attic' | 'dormers'): Rgb | null {
+    return shutters && names(shuttersOn, what) ? rgb(shutters) : null;
+  }
+
+  /** Points of the roof over one of the walls, from its edge up to the ridge: how far out and how high. None where there is no slope over it. */
+  private slopeOver(spec: HouseSpec, W: number, D: number, eave: number, wall: -1 | 0 | 1): V2[] | null {
+    const { type, pitch } = spec;
+    const uneven = unevenRoof(spec, W, D, eave);
+    if (type === 'hip') {
+      const [w, d, m] = [W + 0.5, D + 0.5, pitch ?? 0.52];
+      const [from, h] = [wall ? w : d, Math.min(w, d)];
+      return [[from, eave - 0.06], [from - h, eave - 0.06 + h * m]];
+    }
+    if (type === 'dutch' && !wall) {
+      const { m, bend, top, wall: z } = dutchRoof(pitch, D, eave);
+      const low = dormerSpan(spec, W) ? z : bend[0];
+      return [[low, top + 0.05 - m * low], [0, top + 0.05]];
+    }
+    if (type === 'gambrel' && wall) return [[W + 0.24, eave - 0.3], [W * 0.74 + 0.05, eave + 2.4], [0, eave + 2.35 + W * 0.74 * 0.52 + 0.06]];
+    if (type !== (wall ? 'gable' : 'side')) return null;
+    const [H, m, o] = wall ? [W, pitch ?? 0.72, 0.266] : [D, pitch ?? 0.6, uneven ? 0.266 : 0.304];
+    if (!uneven) return [[H + o, eave - o * m], [0, eave + H * m + 0.06]];
+    const s = wall || 1;
+    const k = (uneven.top - uneven.edge(s)) / (H - s * uneven.at);
+    return [[H + o, uneven.edge(s) - o * k], [s * uneven.at, uneven.top + 0.06]];
+  }
+
+  /** Turns the front to one side of the house, so that what is drawn as if it were in front stands there. Returns how it was. */
+  private turnTo(s: -1 | 1): Frame {
+    const { f } = this;
+    this.f = { ...f, nx: f.rx * s, nz: f.rz * s, rx: -f.nx * s, rz: -f.nz * s, halfW: f.halfD, halfD: f.halfW };
+    return f;
+  }
+
+  /** Dormers on the slopes over the side walls. */
+  private sideDormersOn(spec: HouseSpec, W: number, D: number, eave: number, body: Buf, wall: Rgb, trim: Rgb, roof: Rgb, join?: Join): void {
+    const list = spec.sideDormers;
+    if (!list || list === 'none') return;
+    const shut = this.leafOn(spec, 'dormers');
+    const hip = spec.type === 'hip';
+    for (const s of [-1, 1] as const) for (const [side, from, to, kind = 'shed', what, color, inset, tall] of list) {
+      const line = side === (s < 0 ? 'right' : 'left') || join?.side === s ? null : this.slopeOver(spec, W, D, eave, s);
+      const [near, far] = [Math.min(D - 0.2, D - from), Math.max(0.1 - D, D - to)];
+      if (!line || near - far < 0.7) continue;
+      const own = color ?? spec.dormerColor;
+      const [buf, tone] = own ? [this.wall, rgb(own)] : [body, wall];
+      const small = kind === 'gable' || kind === 'hip' || kind === 'flat';
+      const [set, dw, x] = [inset ?? (small ? 0.55 : 0), (near - far) / 2, (-s * (near + far)) / 2];
+      const [main, [ridge, lid], up] = [roofLine(line), line[line.length - 1], set < 0.12];
+      const edge = spec.type === 'gable' ? unevenRoof(spec, W, D, eave)?.edge(s) ?? eave : eave;
+      const zf = W - set;
+      // On a hipped roof the slope at the end is lower than the one it stands on
+      const y0 = Math.max(edge - 0.1, Math.min(up ? edge - 0.1 : main.y(zf) - 0.06, hip ? eave - 0.16 + (spec.pitch ?? 0.52) * (D + 0.5 - Math.abs(x) - dw) : 99));
+      const steep = (lid - line[0][1]) / (line[0][0] - ridge);
+      const rise = kind === 'cross' ? Math.max(0.4, Math.min(dw * Math.max(0.8, steep), lid - 0.1 - edge)) : kind === 'gable' ? Math.min(dw * 0.85, 1.25) : kind === 'hip' ? Math.min(dw * 0.55, 0.8) : 0;
+      const y1 = kind === 'cross' ? edge : Math.max(y0 + 0.7, Math.min(small ? y0 + (tall ?? 1.42) : tall ? y0 + tall : up ? edge + 2.2 : y0 + 1.6, lid - rise - (rise ? 0.05 : 0.22)));
+      // A roof without a point rises a little toward the back, until it meets the main one
+      const k = rise ? 0 : kind === 'flat' ? 0.03 : Math.max(0.04, Math.min(0.42, (lid - 0.03 - y1) / (zf - ridge)));
+      let zb = rise ? main.z(y1) : ridge;
+      if (!rise) for (let i = 1; i < line.length; i++) {
+        const [g, h] = [line[i - 1], line[i]].map(([z, y]) => y1 + k * (zf - z) - y);
+        if (g > 0 && h <= 0) zb = Math.min(zf - 0.1, line[i - 1][0] + ((line[i][0] - line[i - 1][0]) * g) / (g - h));
+      }
+      const yb = y1 + k * (zf - zb);
+      const f = this.turnTo(s);
+      const open = hip && Math.abs(x) + dw > D + 0.5 - (Math.max(yb, y1 + rise) - eave) / (spec.pitch ?? 0.52);
+      this.dormer(spec, { x, dw, zf, zb, y0, y1, yb, rise, kind: kind === 'cross' ? 'gable' : kind, front: zf + (small ? 0.22 : 0.3), back: (y) => (open ? zb : Math.min(main.z(y), zf + 0.2)), open, thick: small ? 0.11 : 0.16 }, buf, tone, trim, roof);
+      if (set < -0.05) this.panel('solid', [x - dw, y0, W], [x + dw, y0, W], [x + dw, y0, zf], [x - dw, y0, zf], trim.map((v) => v * 0.8) as Rgb);
+      const [row, end] = (what ?? '').split('/');
+      const letters = [...(row || (what === '' ? '' : kind === 'cross' ? (rise > 1.2 ? '1' : 's') : '1'.repeat(Math.max(1, Math.min(6, Math.round((dw * 2 - 0.4) / (small ? 1.3 : 2.3)))))))].filter((c) => WINDOWS[c]);
+      const each = kind === 'cross' ? 1.15 : (dw * 2 - 0.22) / Math.max(1, letters.length);
+      letters.forEach((c, i) => {
+        const [cell, pw, ph] = WINDOWS[c];
+        const u = x + (i - (letters.length - 1) / 2) * each;
+        const w = Math.min(pw, each - 0.06);
+        const h = Math.min(ph, kind === 'cross' ? rise * 0.5 : y1 - y0 - (small ? 0.3 : 0.5));
+        const y = kind === 'cross' ? edge + rise * 0.16 : small ? y0 + 0.2 : y1 - 0.24 - h;
+        if (isRound(c)) return this.paneAt(c, u, kind === 'cross' ? y : y1 - 1.1, zf, h, trim);
+        this.hung('f', u, y, w, h, cell, trim, 0.04, zf);
+        if (shut && c !== 'v' && c !== 's') this.leaves(u, y, w, h, zf, kind === 'cross' ? (dw * (rise - (y + h - edge))) / rise : each / 2, shut);
+      });
+      // Boards at the corners of long ones
+      const boards = !rise && dw > 1.2 && buf !== this.plaster;
+      if (boards) for (const e of [-1, 1]) this.hung('f', x + e * (dw - 0.05), y0, 0.1, y1 - y0, 'solid', trim, 0.02, zf);
+      this.f = f;
+      if (boards) this.hung('f', s * (zf - 0.05), y0, 0.1, y1 - y0, 'solid', trim, 0.02, near);
+      const pane = WINDOWS[end ?? ''];
+      if (!pane || rise) continue;
+      const w = isRound(end) ? 0.8 : pane[1];
+      const [u, foot] = [zf - 0.35 - w / 2, main.y(zf - 0.35 - w) + 0.18];
+      const h = Math.min(pane[2], y1 - 0.22 - foot);
+      if (h > 0.4) this.paneAt(end, s * u, y1 - 0.22 - h, near, h, trim);
+    }
+  }
+
+  /** Windows in the roof. */
+  private skylightsOn(spec: HouseSpec, W: number, D: number, eave: number): void {
+    if (this.detail.off) return;
+    for (const [where, a, b] of spec.skylights ?? []) {
+      const s = where === 'left' ? -1 : where === 'right' ? 1 : 0;
+      const line = this.slopeOver(spec, W, D, eave, s);
+      if (!line) continue;
+      const [x, up] = s ? [-s * (D - a), b ?? 0.5] : [(where as number) * W, a];
+      // Within the piece of the slope that its middle is on
+      const mid = line[0][0] + (line[line.length - 1][0] - line[0][0]) * Math.max(0.12, Math.min(0.88, up));
+      const i = Math.max(1, line.findIndex((p) => p[0] <= mid));
+      const [p, q] = [line[i - 1], line[i]];
+      const L = Math.hypot(p[0] - q[0], q[1] - p[1]);
+      const [dz, dy] = [(p[0] - q[0]) / L, (q[1] - p[1]) / L];
+      const y = p[1] + ((p[0] - mid) / dz) * dy;
+      const at = (u: number, v: number): V3 => [x + u, y + v * dy + 0.07 * dz, mid - v * dz + 0.07 * dy];
+      const f = s ? this.turnTo(s) : this.f;
+      this.panel('winDark', at(-0.4, -0.5), at(0.4, -0.5), at(0.4, 0.5), at(-0.4, 0.5), rgb('#3d3f43'));
+      this.f = f;
     }
   }
 
@@ -2091,6 +2296,10 @@ export class HouseBuilder {
       f.cz += f.nz * (f.halfD - d);
       [f.halfW, f.halfD] = [spec.size[0] / 2, d];
     }
+    if (spec.shift) {
+      f.cx += f.rx * spec.shift;
+      f.cz += f.rz * spec.shift;
+    }
     if (spec.back) {
       f.halfD -= spec.back / 2;
       f.cx -= (f.nx * spec.back) / 2;
@@ -2109,7 +2318,7 @@ export class HouseBuilder {
       f.cx -= (f.nx * ahead) / 2;
       f.cz -= (f.nz * ahead) / 2;
     }
-    const deep = parts || spec.carport || (spec.garage !== undefined && (Array.isArray(spec.garage) || spec.raise < 2)) ? 18 : 9;
+    const deep = parts || spec.carport || spec.frontGarage || (spec.garage !== undefined && (Array.isArray(spec.garage) || spec.raise < 2)) ? 18 : 9;
     const behind = join?.behind ?? (ahead || parts || spec.gables || spec.carport || spec.portico ? ahead + (spec.back ?? 0) : 0);
     // The highest part takes what the others leave of the front. Its middle is this far to the right of the middle of the house
     const whole = f.halfW;
@@ -2182,7 +2391,7 @@ export class HouseBuilder {
     const trim = rgb(spec.trim ?? WHITE);
     const roof = rgb(spec.roof ?? '#5b5c60');
     const shut = spec.shutters ? rgb(spec.shutters) : null;
-    const body = spec.skin === 'brick' ? this.brick : this.wall;
+    const body = this.bodyOf(spec);
     const gambrel = inRoof(spec.type);
     const wallFloors = gambrel ? Math.max(1, spec.floors - 1) : spec.floors;
     const eave = raise + wallFloors * FLOOR + 0.12;
@@ -2256,7 +2465,9 @@ export class HouseBuilder {
       const [s, y] = [which === 'left' ? -1 : 1, raise + floor * FLOOR] as [1 | -1, number];
       const run = Math.round(y / 0.19) * 0.265;
       const z = Math.max(1.3 - D, Math.min(D - back, D + room - 0.3 - run));
-      aisle = { s, y, z, end: z + run, open: [z - 0.7, z + run / 2, z + run].map((e) => free(s * (W + 0.6), e, 0.5)).every(Boolean) };
+      // On the ground, in the level below the living floor
+      if (floor < 0) aisle = { s, y: Math.max(low, Math.min(raise - 2.1, this.yardAt(s * (W + 0.3), z - 0.6))) + 0.03, z, end: z, open: false };
+      else aisle = { s, y, z, end: z + run, open: [z - 0.7, z + run / 2, z + run].map((e) => free(s * (W + 0.6), e, 0.5)).every(Boolean) };
     }
     /** How far the front stands forward at a spot. */
     const aheadAt = (x: number): number => Math.max(spec.fore && spec.fore[4] !== 0 && x > spec.fore[0] * W && x < spec.fore[1] * W ? spec.fore[2] : 0, ...(spec.gables ?? []).map(([at, half, , , out]) => (out && Math.abs(x - at * W) < half * W ? out : 0)));
@@ -2310,8 +2521,8 @@ export class HouseBuilder {
     // ---- where the front stands: from left to right, how far out it is below the living floor, on that floor and above it, where that is not D
     const cuts: [number, number, (number | null)?, (number | null)?, (number | null)?][] = [];
     if (jut && spec.panels) {
-      const flush = (kind: Skin): number => (kind === 'siding' ? D : D - jut);
-      const plain = flush(spec.skin === 'brick' || (spec.facing && !spec.facing[2]) ? 'brick' : 'siding');
+      const flush = (kind: Skin): number => (hangs(kind) ? D : D - jut);
+      const plain = flush(spec.skin === 'brick' || (spec.facing && !spec.facing[2] && spec.facing[0] !== 'stucco') ? 'brick' : 'siding');
       cuts.push([-W, W, null, plain, plain]);
       for (const [a, b, kind, , from = 0, to = 9] of spec.panels) if (from <= 0 && (to === 'gable' || to >= 1)) cuts.push([a * W, b * W, null, flush(kind), flush(kind)]);
     }
@@ -2320,12 +2531,12 @@ export class HouseBuilder {
     // Where it is only a step its siding hangs over the lower level
     const cellar = fore && fore.top < raise ? fore : null;
     if (cellar) cuts.push([cellar.x0, cellar.x1, cellar.z, null, null]);
-    else if (fore) cuts.push([fore.x0, fore.x1, fore.z - D < 0.75 && raise > 1.4 && this.skinAt(spec, (fore.x0 + fore.x1) / 2, raise + 0.2, raise)[0] === 'siding' ? null : fore.z, fore.z, fore.top < eave ? null : fore.z]);
+    else if (fore) cuts.push([fore.x0, fore.x1, fore.z - D < 0.75 && raise > 1.4 && hangs(this.skinAt(spec, (fore.x0 + fore.x1) / 2, raise + 0.2, raise)[0]) ? null : fore.z, fore.z, fore.top < eave ? null : fore.z]);
     // The upper floors end where the outline does, and the living floor stands back under them
     const lean = spec.overhang && wallFloors > 1 && !spec.deckIn && !(spec.decks && spec.decks[2] > 1) ? spec.overhang : null;
     if (lean) cuts.push([(lean[1] ?? -1) * W, (lean[2] ?? 1) * W, D - lean[0] - jut, D - lean[0], null]);
     for (const [at, half, , , out] of spec.gables ?? []) if (out) {
-      const lap = this.skinAt(spec, at * W, raise + 0.2, raise)[0] === 'siding' ? jut : 0;
+      const lap = hangs(this.skinAt(spec, at * W, raise + 0.2, raise)[0]) ? jut : 0;
       cuts.push([(at - half) * W, (at + half) * W, D + out - lap, D + out, D + out]);
     }
     if (spec.inset) cuts.push([spec.inset[0] * W, spec.inset[1] * W, D - spec.inset[2] - jut, D - spec.inset[2], D - spec.inset[2]]);
@@ -2336,7 +2547,8 @@ export class HouseBuilder {
     // A carport is as deep as a car is long, with a room behind it where the house is deeper
     const port: Bay | null = spec.carport ? [Math.max(-W, spec.carport[0] * W), Math.min(W, spec.carport[1] * W), Math.max(-D + 0.6, D - 5.6)] : null;
     if (port) cuts.push([port[0], port[1], port[2], port[2]]);
-    const balconies = (spec.balconies ?? []).map(([a, b, floor, out = 0.9]) => ({ x0: Math.max(-W, a * W), x1: Math.min(W, b * W), floor, out: Math.min(out, room) })).filter((e) => e.floor < wallFloors);
+    const all1 = (spec.balconies ?? []).map(([a, b, floor, out = 0.9, up]) => ({ x0: Math.max(-W, a * W), x1: Math.min(W, b * W), floor, out: Math.min(out, room), up }));
+    const balconies = all1.flatMap((e) => (typeof e.floor === 'number' && e.floor < wallFloors ? [{ ...e, floor: e.floor }] : []));
     const nooks = balconies.filter((e) => e.out < 0);
     for (const e of nooks) cuts.push([e.x0, e.x1, null, e.floor ? null : D + e.out, D + e.out]);
     /** Depth of the front at a spot: 0 for below the living floor, 1 for that floor, 2 for those above. */
@@ -2382,12 +2594,16 @@ export class HouseBuilder {
       const [near, by] = [s === 'l' ? 0 : ground1.length - 1, beside[s]];
       if (aisle && aisle.s === (s === 'l' ? -1 : 1) && Math.abs(z - aisle.z + 0.6) < 1.2 && y > aisle.y - 1.4 && y < aisle.y + 2.4) return true;
       if (along && along.floors > 1 && along.s === (s === 'l' ? -1 : 1) && z < along.near + 0.5 && z > along.far - 0.5 && y > along.y + FLOOR && y < along.y + along.floors * FLOOR) return true;
+      if (nick && nick.s === (s === 'l' ? -1 : 1) && z > nick.z - nick.c - 0.55) return true;
       if (nooks.some((e) => (s === 'l' ? e.x0 < 0.1 - W : e.x1 > W - 0.1) && y > raise + e.floor * FLOOR && z > D + e.out - 0.6)) return true;
       if (sideDoor && sideDoor.s === (s === 'l' ? -1 : 1) && Math.abs(z - sideDoor.z) < sideDoor.w / 2 + 0.6 && y < sideDoor.top + 0.1) return true;
       if (spec.chimney && Math.abs(spec.chimney[0]) > 0.98 && spec.chimney[0] > 0 === (s === 'r') && Math.abs(z - D + spec.chimney[1]) < 1) return true;
       if (sunk && this.yardAt((s === 'l' ? -1 : 1) * (W + 0.1), z) > y + 0.2) return true;
       return !!((join && join.side === (s === 'l' ? -1 : 1)) || (by && z > by[0] - 0.6 && z < by[1] + 0.6 && y < by[2]) || (y < raise + FLOOR && z > Math.min(ground1[near][2], D - jut) - 0.6 && ground1[near][2] < D - 0.5));
     };
+    /** The corner that is cut off. */
+    const nick = spec.corner && join?.side !== (spec.corner[0] === 'left' ? -1 : 1) ? { s: spec.corner[0] === 'left' ? -1 : 1, c: Math.min(spec.corner[1], W, D), z: wallAt((spec.corner[0] === 'left' ? -1 : 1) * (W - 0.1)), what: spec.corner[2] ?? '1' } : null;
+    if (nick) this.cutters.push((q) => W + nick.z - nick.c - nick.s * q[0] - q[2]);
     // Doors on the ground: the wall comes down to it beside them, and to the corner if that is near
     const garages = [spec.garage ?? []].flat();
     const gw = Math.min(spec.garageWidth ?? 2.6, W * (spec.garageWidth ? 1.85 : 1.1), ...garages.flatMap((a) => garages.map((b) => (a === b ? 9 : Math.abs(a - b) * W - 0.3))));
@@ -2523,7 +2739,8 @@ export class HouseBuilder {
     };
     if (uneven?.low) {
       const m = (uneven.top - uneven.edge(uneven.low)) / (uneven.H - uneven.low * uneven.at);
-      this.lid = { y: uneven.edge(uneven.low) + m * uneven.H - 0.02, m, down: spec.type === 'side' ? [0, uneven.low] : [uneven.low, 0] };
+      const lid: Slope = { y: uneven.edge(uneven.low) + m * uneven.H - 0.02, m, down: spec.type === 'side' ? [0, uneven.low] : [uneven.low, 0] };
+      this.cutters.push(beneath(lid));
     }
     if (two) {
       walls(raise, split, wall);
@@ -2539,7 +2756,7 @@ export class HouseBuilder {
 
     // White corner boards and downspouts
     for (const s of [-1, 1]) {
-      if (join?.side === s) continue;
+      if (join?.side === s || spec.skin === 'stucco') continue;
       const x = s * W;
       const Z = ground1[s < 0 ? 0 : ground1.length - 1][2];
       // The corner over a carport is a post
@@ -2552,7 +2769,8 @@ export class HouseBuilder {
       this.box(Math.min(x, x + s * 0.03), raise, -D - 0.02, Math.max(x, x + s * 0.03), eave, -D + 0.12, trim, 'tbk');
     }
 
-    this.lid = null;
+    this.cutters = [];
+    if (nick) this.cutCorner(nick, W, nick.z, raise, eave, wallFloors, wall, two ? upper : wall, split, body, trim, door, plinth, low);
 
     // ---- roof
     const rows = spec.front ?? [];
@@ -2574,6 +2792,8 @@ export class HouseBuilder {
       this.strip(a < -0.98 && join?.side !== -1 ? -W - 0.2 : a * W, b > 0.98 && join?.side !== 1 ? W + 0.2 : b * W, raise + k * FLOOR + 0.1, k ? Math.max(wallAt(at, 1), wallAt(at, 2)) : wallAt(at), Math.min(out, Math.max(0.3, room - 0.3)), trim, roof);
     }
     if (spec.solar) this.solarOn(spec, W, D, eave, top, uneven);
+    if (spec.sideDormers) this.sideDormersOn(spec, W, D, eave, body, upper, trim, roof, join);
+    if (spec.skylights) this.skylightsOn(spec, W, D, eave);
 
     // ---- side and rear windows
     const sideKinds: Cell[] = ['win', 'winBlind', 'winDark'];
@@ -2982,7 +3202,8 @@ export class HouseBuilder {
       if (way === 'front' && foot) walks.push(foot);
     }
     if (entry !== 'none' && !aside) for (const x of gates.slice(1)) walks.push([x, openZ]);
-    for (const { x0, x1, floor, out } of balconies) {
+    for (const e of all1) if (e.floor === 'attic') this.loft(spec, e, W, wallAt((e.x0 + e.x1) / 2, wallFloors > 1 ? 2 : 1), eave, trim, rail, railCell);
+    for (const { x0, x1, floor, out, up } of balconies) {
       const wood = spec.deckColor ? rgb(spec.deckColor) : trim;
       const [back, front, mid] = [out < 0 ? D + out : wallAt((x0 + x1) / 2, floor ? 2 : 1), out < 0 ? D : wallAt((x0 + x1) / 2, floor ? 2 : 1) + out, (x0 + x1) / 2];
       for (let k = floor; k < (out < 0 ? wallFloors : floor + 1); k++) {
@@ -2997,7 +3218,7 @@ export class HouseBuilder {
         }
         if (!(rows[k] ?? '').split(' ').some((t) => t && Number(t.slice(2)) * W > x0 && Number(t.slice(2)) * W < x1)) this.hung('f', mid, y + 0.02, Math.min(1.7, x1 - x0 - 0.3), 2.05, 'slider', trim, 0.05, back);
       }
-      if (out < 0) this.panel('solid', [x0, eave - 0.02, back], [x1, eave - 0.02, back], [x1, eave - 0.02, D], [x0, eave - 0.02, D], trim.map((v) => v * 0.8) as Rgb);
+      if (out < 0 && up !== 'gable') this.panel('solid', [x0, eave - 0.02, back], [x1, eave - 0.02, back], [x1, eave - 0.02, D], [x0, eave - 0.02, D], trim.map((v) => v * 0.8) as Rgb);
     }
     if (aisle) {
       const { s, y, z, end, open } = aisle;
@@ -3007,6 +3228,7 @@ export class HouseBuilder {
       if (names(spec.awnings?.[0], 'side')) this.awning(spec.awnings!, [s * W, z - 0.6 + s * 0.75], [s * W, z - 0.6 - s * 0.75], y + 2.5, 0.32, 0.95, 0.2);
       const [x0, x1] = s > 0 ? [W, W + 1.15] : [-W - 1.15, -W];
       const yard = this.yardAt(s * (W + 0.6), z - 0.6);
+      if ((spec.sideDoor?.[2] ?? 0) < 0 && free(s * (W + 0.8), z, 0.4)) walks.push([s * (W + 0.8), z - 0.6]);
       if (open && y - yard > 0.2) {
         const out = s * (W + 1.1);
         this.box(x0, masonry ? Math.min(yard - 0.2, y - 0.2) : y - 0.16, z - 1.2, x1, y, z, tread, 'b', masonry ? block : 'solid');
@@ -3076,11 +3298,18 @@ export class HouseBuilder {
     // As deep as the whole house, where a part of it stands behind the front
     const more = rest / 2;
     if (rest) this.f = { ...this.f, halfD: D + more, cx: this.f.cx - f.nx * more, cz: this.f.cz - f.nz * more };
+    if (all.frontGarage) {
+      const [at, doors = 1] = all.frontGarage;
+      const [x, half] = [at * whole, doors * 1.38 + 0.32];
+      const out = D + more + Math.min(...[-half, 0, half].map((e) => reach(x + e - middle))) - 0.1;
+      const way = this.bankGarage(all.frontGarage, x, half, out, Math.min(5.6, out - D - more - 0.9), trim);
+      if (way) bays.push([way[0] - middle, way[1] - middle, way[2] - more]);
+    }
     const { drive, back: end, paved } = this.yard(all, this.f, site, wide, stepZ + more, stepX, R, (x, z) => ground(x - middle, z - more), lip + more, [Math.min(stepX - 1.1, stepX + aside), Math.max(stepX + 1.1, stepX + aside)], bays.map(([a, b, z]) => [a + middle, b + middle, z + more]), walks.map(([x, z]) => [x + middle, z + more]));
     const back = end - more;
     this.f = f;
     // No meters or downspouts on a side where another part stands or the corner is open
-    const gone = [beside.l || ground1[0][2] < D - 0.5 || aisle?.s === -1 || along?.s === -1 || edgeOf(-1) < eave, beside.r || ground1[ground1.length - 1][2] < D - 0.5 || aisle?.s === 1 || along?.s === 1 || edgeOf(1) < eave];
+    const gone = [beside.l || ground1[0][2] < D - 0.5 || aisle?.s === -1 || along?.s === -1 || nick?.s === -1 || edgeOf(-1) < eave, beside.r || ground1[ground1.length - 1][2] < D - 0.5 || aisle?.s === 1 || along?.s === 1 || nick?.s === 1 || edgeOf(1) < eave];
     homeThings(this, {
       at: [f.cx, f.cz], W, D, raise, eave, drive, back, paved, room, doorX,
       homes: spec.decks ? wallFloors : wallFloors > 1 && W > 3.6 ? 2 : 1,
@@ -3091,6 +3320,96 @@ export class HouseBuilder {
     });
     this.clean = false;
     return built;
+  }
+
+  /** The wall across a corner that is cut off, with a window on each floor or a door. */
+  private cutCorner({ s, c, what }: { s: number; c: number; what: string }, W: number, Z: number, raise: number, eave: number, floors: number, wall: Rgb, upper: Rgb, split: number, body: Buf, trim: Rgb, door: FrontDoor, plinth: (x0: number, z0: number, x1: number, z1: number, low: number, raise: number) => void, low: number): void {
+    const [ax, az, bx, bz] = s > 0 ? [W - c, Z, W, Z - c] : [-W, Z - c, c - W, Z];
+    plinth(ax, az, bx, bz, low, raise);
+    this.side(body, ax, az, bx, bz, raise, Math.min(split, eave), wall);
+    if (eave > split) this.side(body, ax, az, bx, bz, split, eave, upper);
+    this.panel('solid', [s * (W - c), eave - 0.02, Z], [s * W, eave - 0.02, Z - c], [s * W, eave - 0.02, Z], [s * W, eave - 0.02, Z], trim.map((v) => v * 0.8) as Rgb);
+    const L = c * Math.SQRT2;
+    const hang = (y: number, w: number, h: number, cell: Cell, color: Rgb, out: number): void => {
+      const p = (u: number, v: number): V3 => [(ax + bx) / 2 + ((bx - ax) * u) / L + s * out * 0.71, v, (az + bz) / 2 + ((bz - az) * u) / L + out * 0.71];
+      this.panel(cell, p(-w / 2, y), p(w / 2, y), p(w / 2, y + h), p(-w / 2, y + h), color);
+    };
+    for (let k = 0; k < floors; k++) {
+      const y = raise + k * FLOOR;
+      if (what === 'door' && !k) {
+        const w = Math.min(1.12, L - 0.1);
+        hang(y, w, 2.2, 'solid', trim, 0.03);
+        hang(y + 0.02, w - 0.2, 2.06, 'doorHalf', rgb(door.color ?? WHITE), 0.05);
+        continue;
+      }
+      const pane = WINDOWS[what === 'door' ? '1' : what[Math.min(k, what.length - 1)] ?? ''];
+      if (pane) hang(y + 0.85, Math.min(pane[1], L - 0.24), Math.min(pane[2], eave - y - 1), pane[0], trim, 0.045);
+    }
+  }
+
+  /** A garage at the sidewalk whose roof is about as high as the yard behind it. Returns where its driveway begins, or nothing where there is no room for it. */
+  private bankGarage([, doors = 1, stuff, rail]: NonNullable<HouseSpec['frontGarage']>, x: number, half: number, out: number, deep: number, trim: Rgb): Bay | null {
+    if (deep < 1.4) return null;
+    const [x0, x1, back] = [x - half, x + half, out - deep];
+    const y0 = Math.min(this.yardAt(x0, out), this.yardAt(x1, out));
+    const top = y0 + 2.5;
+    const [kind, tone] = (stuff ?? 'concrete').split(' ');
+    for (const [a, b, c, d] of [[x0, out, x1, out], [x1, out, x1, back], [x1, back, x0, back], [x0, back, x0, out]]) {
+      if (kind === 'brick' || kind === 'stone') this.skin(kind, a, b, c, d, y0 - 0.6, top, rgb(tone ?? STEPS[kind]));
+      else this.side(this.plaster, a, b, c, d, y0 - 0.6, top, rgb(kind.startsWith('#') ? kind : tone ?? STEPS.concrete));
+    }
+    this.box(x0 - 0.06, top, back, x1 + 0.06, top + 0.14, out + 0.06, rgb('#c9c5bb'), 'b', 'concrete');
+    for (let i = 0; i < doors; i++) {
+      const at = x + (i - (doors - 1) / 2) * 2.76;
+      this.hung('f', at, y0, 2.5, 2.18, 'solid', trim, 0.03, out);
+      this.hung('f', at, y0 + 0.02, 2.3, 2.06, 'garage', rgb(WHITE), 0.045, out);
+    }
+    if (rail) {
+      const [bars, cell] = railOf(rail);
+      const y = top + 0.14;
+      this.railing([x0, y, out - 0.03], [x1, y, out - 0.03], bars, cell, 0.95);
+      for (const e of [x0, x1]) this.railing([e, y, back], [e, y, out - 0.03], bars, cell, 0.95, false);
+    }
+    return [x0, x1, out];
+  }
+
+  /** A balcony in the gable: in front of a glass door, or with less than 0 the floor and rail of one cut into it. */
+  private loft(spec: HouseSpec, { x0, x1, out, up }: { x0: number; x1: number; out: number; up?: number | 'gable' }, W: number, z: number, eave: number, trim: Rgb, rail: Rgb, railCell: Cell): void {
+    const y = eave + (typeof up === 'number' ? up : 0.12);
+    const [mid, back, front] = [(x0 + x1) / 2, out < 0 ? z + out : z, out < 0 ? z : z + out];
+    const wood = spec.deckColor ? rgb(spec.deckColor) : trim;
+    const [bars, cell]: [Rgb, Cell] = spec.upRail ? railOf(spec.upRail) : [spec.deckColor ? wood : rail, railCell];
+    if (out > 0.3 || out < 0) this.box(x0, y - 0.16, back, x1, y, front, wood, 'k');
+    // One inside ends at the slope of the roof
+    const over = spec.type === 'gable' ? (x: number): number => eave + (W - Math.abs(x)) * (spec.pitch ?? 0.72) : spec.type === 'gambrel' ? (x: number): number => (Math.abs(x) > W * 0.74 ? eave + ((W - Math.abs(x)) / (W * 0.26)) * 2.35 : eave + 2.35 + (W * 0.74 - Math.abs(x)) * 0.52) : (x: number): number => {
+      const g = spec.gables?.find((e) => Math.abs(mid - e[0] * W) < e[1] * W);
+      return eave + (g ? (g[1] * W - Math.abs(x - g[0] * W)) * (typeof g[3] === 'number' ? g[3] : 0.55) : 2.4);
+    };
+    const [a, b] = [x0, x1].map((x) => (out < 0 && over(x) < y + 0.9 ? Math.sign(x) * Math.max(0.6, W - (y + 0.9 - eave) / (spec.type === 'gambrel' ? 9 : spec.pitch ?? 0.72)) : x));
+    this.railing([a + 0.05, y, front - 0.05], [b - 0.05, y, front - 0.05], bars, cell, 0.92);
+    if (out > 0.12) for (const x of [x0 + 0.05, x1 - 0.05]) this.railing([x, y, back], [x, y, front - 0.05], bars, cell, 0.92, false);
+    const h = Math.min(2.05, over(mid) - y - 0.3);
+    if (h > 0.9) this.hung('f', mid, y + 0.02, Math.min(1.7, x1 - x0 - 0.2), h, 'slider', trim, 0.05, back);
+  }
+
+  /** What is cut out of the gable for balconies: from where to where, from which height on, and how deep. */
+  private holesIn({ balconies }: HouseSpec, W: number, eave: number): { x0: number; x1: number; y: number; out: number }[] {
+    return (balconies ?? []).flatMap(([a, b, floor, out = 0.9, up]) => (out < 0 && (floor === 'attic' || up === 'gable') ? [{ x0: Math.max(-W, a * W), x1: Math.min(W, b * W), y: floor === 'attic' ? eave + (typeof up === 'number' ? up : 0.12) : eave, out }] : []));
+  }
+
+  /** A gable toward the street with balconies cut into it. */
+  private openGable(spec: HouseSpec, body: Buf, D: number, outline: V2[], holes: ReturnType<HouseBuilder['holesIn']>, raise: number, wall: Rgb, trim: Rgb, wallAt: (x: number) => number): void {
+    const solid = (p: V2[]): boolean => p.length > 2 && Math.abs(p.reduce((s, a, i) => s + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0)) > 0.02;
+    let left = [outline];
+    for (const { x0, x1, y, out } of holes) {
+      left = left.flatMap((p) => [clip(p, (x) => x0 - x), clip(p, (x) => x - x1), clip(clip(clip(p, (x) => x - x0), (x) => x1 - x), (_, v) => y - v)]).filter(solid);
+      const inner = clip(clip(clip(outline, (x) => x - x0), (x) => x1 - x), (_, v) => v - y);
+      if (solid(inner)) this.sheet(body === this.brick ? 'brick' : body === this.plaster ? 'stucco' : 'siding', inner, D + out, wall);
+      const lid = (x: number): number => Math.max(...inner.filter((p) => Math.abs(p[0] - x) < 0.01).map((p) => p[1]), y);
+      this.side(body, x0, D, x0, D + out, y, lid(x0), wall);
+      this.side(body, x1, D + out, x1, D, y, lid(x1), wall);
+    }
+    for (const p of left) this.gableOn(spec, body, D, p, raise, wall, trim, wallAt);
   }
 
   /** What holds up the roof over a carport, its ceiling, and the door behind it. */
@@ -3141,6 +3460,7 @@ export class HouseBuilder {
   /** The roof of a part that stands in front of the rest. */
   private foreRoof(spec: HouseSpec, { x0, x1, z, roof: kind, top }: { x0: number; x1: number; z: number; roof: number | 'flat' | 'lean'; top: number }, W: number, D: number, eave: number, wall: Rgb, trim: Rgb, roof: Rgb, windows: boolean, raise: number): void {
     const [mid, half] = [(x0 + x1) / 2, (x1 - x0) / 2];
+    const plain = !spec.gableColor && this.skinAt(spec, mid, top - 0.2, raise)[0] === 'stucco' ? this.plaster : this.wall;
     if (typeof kind === 'number') {
       const main = spec.pitch ?? (spec.type === 'hip' ? 0.52 : 0.72);
       const sloped = spec.type === 'side' || spec.type === 'hip';
@@ -3151,23 +3471,28 @@ export class HouseBuilder {
       const t = half / CLAP_TILE;
       const tip = tipOf(spec, 'fore');
       if (tip) {
-        this.slice(this.wall, z, half, top, half * tip, top + rise * (1 - tip), wall, false, mid);
+        this.slice(plain, z, half, top, half * tip, top + rise * (1 - tip), wall, false, mid);
         this.clipped(mid, half + 0.25, top - e, peak + 0.05, front, () => back, tip, roof, trim, 0.16);
       } else {
-        if (top === eave && upTo(spec)) this.gableOn(spec, spec.skin === 'brick' && !spec.gableColor ? this.brick : this.wall, z, [[x0, top], [x1, top], [mid, peak]], raise, wall, trim);
-        else this.quad(this.wall, [x0, top, z], [x1, top, z], [mid, peak, z], [mid, peak, z], [-t, top / CLAP_TILE, t, top / CLAP_TILE, 0, peak / CLAP_TILE, 0, peak / CLAP_TILE], wall);
+        if (top === eave && upTo(spec)) this.gableOn(spec, spec.gableColor ? this.wall : this.bodyOf(spec), z, [[x0, top], [x1, top], [mid, peak]], raise, wall, trim);
+        else this.quad(plain, [x0, top, z], [x1, top, z], [mid, peak, z], [mid, peak, z], [-t, top / CLAP_TILE, t, top / CLAP_TILE, 0, peak / CLAP_TILE, 0, peak / CLAP_TILE], wall);
         this.plane([x0 - 0.25, top - e, back], [x0 - 0.25, top - e, front], [mid, peak + 0.05, front], [mid, peak + 0.05, back], roof, trim, 0.16);
         this.plane([x1 + 0.25, top - e, front], [x1 + 0.25, top - e, back], [mid, peak + 0.05, back], [mid, peak + 0.05, front], roof, trim, 0.16);
       }
       const pane = WINDOWS[(rise > 1.5 && top === eave) || (rise > 0.7 && spec.attic === 'h') ? spec.attic ?? '' : ''];
       if (pane && isRound(spec.attic)) this.paneAt(spec.attic!, mid, top + rise * (spec.attic === 'h' && rise > 1.2 ? 0.2 : 0.1), z, rise * 0.55, trim);
-      else if (pane) this.hung('f', mid, top + rise * 0.2, pane[1], Math.min(pane[2], rise * (tip ? Math.min(0.55, 0.72 - tip) : 0.55)), pane[0], trim, 0.05, z);
+      else if (pane) {
+        const h = Math.min(pane[2], rise * (tip ? Math.min(0.55, 0.72 - tip) : 0.55));
+        this.hung('f', mid, top + rise * 0.2, pane[1], h, pane[0], trim, 0.05, z);
+        const shut = this.leafOn(spec, 'attic');
+        if (shut) this.leaves(mid, top + rise * 0.2, pane[1], h, z, (half * (rise * 0.8 - h)) / rise, shut);
+      }
       return;
     }
     // That of a room in the lower level stays below the windows over it
     const [low, high] = kind === 'flat' ? [top + 0.14, top + 0.24] : [top + 0.02, spec.fore![4] === 0 ? top + 0.12 + (z - D) * 0.13 : top + 0.35 + (z - D) * 0.25];
     this.plane([x0 - 0.22, low, z + 0.28], [x1 + 0.22, low, z + 0.28], [x1 + 0.22, high, D], [x0 - 0.22, high, D], roof, trim, 0.2);
-    for (const [x, s] of [[x0, -1], [x1, 1]]) this.quad(this.wall, [x, top - 0.05, s > 0 ? z : D], [x, top - 0.05, s > 0 ? D : z], [x, high, D], [x, high, D], [0, 0, 1, 0, s > 0 ? 1 : 0, 0.4, s > 0 ? 1 : 0, 0.4], wall);
+    for (const [x, s] of [[x0, -1], [x1, 1]]) this.quad(plain, [x, top - 0.05, s > 0 ? z : D], [x, top - 0.05, s > 0 ? D : z], [x, high, D], [x, high, D], [0, 0, 1, 0, s > 0 ? 1 : 0, 0.4, s > 0 ? 1 : 0, 0.4], wall);
     if (!spec.roofRail || kind !== 'flat') return;
     const [rail, cell] = railOf(spec.roofRail);
     const y = top + 0.22;
@@ -3177,13 +3502,18 @@ export class HouseBuilder {
   }
 
   /** Two rows of solar panels on the slope that faces south most, or lying on a flat roof. */
-  private solarOn({ type, dormer, dormers, gables, roofDormers, pitch }: HouseSpec, W: number, D: number, eave: number, top: number, uneven: ReturnType<typeof unevenRoof>): void {
+  private solarOn({ type, dormer, dormers, gables, roofDormers, pitch, sideDormers }: HouseSpec, W: number, D: number, eave: number, top: number, uneven: ReturnType<typeof unevenRoof>): void {
     if (this.detail.off || type === 'mansard') return;
     // Which way is south, for the slopes this roof has
     const middle = this.at([0, 0, 0])[2];
     const south = (x: number, z: number): number => this.at([x, 0, z])[2] - middle;
     const front = south(0, 1) >= 0 && !(type === 'side' && (dormer || dormers)) && !gables && !roofDormers ? 1 : -1;
-    const right = south(1, 0) >= 0 ? 1 : -1;
+    let right = south(1, 0) >= 0 ? 1 : -1;
+    if (sideDormers && sideDormers !== 'none' && (type === 'gable' || type === 'gambrel')) {
+      const busy = (s: number): boolean => sideDormers.reduce((n, [side, from, to]) => n + (side === (s < 0 ? 'right' : 'left') ? 0 : to - from), 0) > D * 0.7;
+      if (busy(right)) right = -right;
+      if (busy(right)) return;
+    }
     const across = type === 'side' || type === 'dutch' || (type === 'hip' && W > D) ? true : type === 'hip' && Math.abs(W - D) < 0.6 ? Math.abs(south(0, 1)) > Math.abs(south(1, 0)) : type === 'flat' && W > D;
     const [along, deep, s] = across ? [W, D, front] : [D, W, right];
     // From t = 0 at the edge of the roof to 1 at its ridge
@@ -3325,14 +3655,30 @@ export class HouseBuilder {
   private roofOn(spec: HouseSpec, W: number, D: number, eave: number, over: number, body: Buf, wall: Rgb, trim: Rgb, roof: Rgb, R: () => number, raise: number, wallAt: (x: number) => number, join?: Join): number {
     /** How much the tips of the main gables are cut off. */
     const tip = tipOf(spec, 'roof');
-    const attic = (y: number, z: number, kind: string, lid = 99): void => {
+    const holes = this.holesIn(spec, W, eave);
+    const shut = this.leafOn(spec, 'attic');
+    /** The windows in the gable, for more than one side by side their letters. `half` tells how wide it is at some height. */
+    const attic = (y: number, z: number, kind: string, lid = 99, half?: (y: number) => number): void => {
       const w = WINDOWS[kind];
+      if (!w && kind.length > 1 && !uneven) {
+        const row = [...kind].filter((c) => WINDOWS[c]);
+        const each = Math.max(...row.map((c) => WINDOWS[c][1])) + (shut ? 0.82 : 0.4);
+        row.forEach((c, i) => {
+          const [cell, pw, ph] = WINDOWS[c];
+          const [x, h] = [(i - (row.length - 1) / 2) * each, Math.min(ph, 1.25, Math.max(0.5, lid - y))];
+          if (isRound(c)) return this.paneAt(c, x, y, z, h, trim);
+          this.hung('f', x, y, pw, h, cell, trim, 0.05, z);
+          if (shut) this.leaves(x, y, pw, h, z, Math.min(each / 2, (half?.(y + h) ?? 9) - Math.abs(x)), shut);
+        });
+        return;
+      }
       if (!w) return;
       if (uneven) return this.hung('f', uneven.at, y, w[1], Math.min(w[2], 1.25), w[0], trim, 0.05, z);
       if (kind === 'o') return this.fan(0, y + 0.4, z, 0.4, 0.4, trim, true);
       if (kind === 'h') return this.lunette(0, y + 0.1, z, 0.65, trim);
       const h = Math.min(w[2], 1.25, Math.max(0.5, lid - y));
       this.hung('f', 0, y, w[1], h, w[0], trim, 0.05, z);
+      if (shut && !isRound(kind) && kind !== 'v') this.leaves(0, y, w[1], h, z, half?.(y + h) ?? 9, shut);
       if (kind === 'r') this.fan(0, y + 1.2, z, w[1] / 2, w[1] / 2, trim);
       if (names(spec.awnings?.[0], 'attic')) this.awning(spec.awnings!, [-w[1] / 2 - 0.12, z], [w[1] / 2 + 0.12, z], y + h + 0.15, 0.5, 0.6);
     };
@@ -3356,26 +3702,35 @@ export class HouseBuilder {
       const x = W + over * 0.7;
       if (tip) {
         const lid = top - W * tip * pitch;
-        for (const z of [D, -D]) if (z > 0 && upTo(spec)) this.gableOn(spec, body, z, [[-W, eave], [W, eave], [W * tip, lid], [-W * tip, lid]], raise, wall, trim, wallAt);
+        for (const z of [D, -D]) if (z > 0 && holes.length) this.openGable(spec, body, z, [[-W, eave], [W, eave], [W * tip, lid], [-W * tip, lid]], holes, raise, wall, trim, wallAt);
+        else if (z > 0 && upTo(spec)) this.gableOn(spec, body, z, [[-W, eave], [W, eave], [W * tip, lid], [-W * tip, lid]], raise, wall, trim, wallAt);
         else this.slice(body, z, W, eave, W * tip, lid, wall);
         this.clipped(0, x, e, top + 0.06, D + over, () => 0, tip, roof, trim, 0.2, true);
-        if (spec.attic) attic(eave + (lid - eave) * (spec.attic === 'v' ? 0.5 : 0.24), F, spec.attic, lid - 0.12);
-        if (spec.dormer) this.shedDormer(R() < 0.5 ? -1 : 1, W, D, eave, pitch, body, wall, trim, roof);
+        if (spec.attic) attic(eave + (lid - eave) * (spec.attic === 'v' ? 0.5 : 0.24), F, spec.attic, lid - 0.12, (y) => (top - y) / pitch);
+        if (spec.dormer && !spec.sideDormers) this.shedDormer(spec, R() < 0.5 ? -1 : 1, W, D, eave, pitch, body, wall, trim, roof);
         return top;
       }
-      if (upTo(spec)) this.gableOn(spec, body, D, [[-W, eave], [W, eave], [0, top]], raise, wall, trim, wallAt);
+      if (holes.length) this.openGable(spec, body, D, [[-W, eave], [W, eave], [0, top]], holes, raise, wall, trim, wallAt);
+      else if (upTo(spec)) this.gableOn(spec, body, D, [[-W, eave], [W, eave], [0, top]], raise, wall, trim, wallAt);
       else this.slice(body, D, W, eave, 0, top, wall);
       this.slice(body, -D, W, eave, 0, top, wall);
-      this.plane([-x, e, -D - over], [-x, e, D + over], [0, top + 0.06, D + over], [0, top + 0.06, -D - over], roof, trim, 0.2);
-      this.plane([x, e, D + over], [x, e, -D - over], [0, top + 0.06, -D - over], [0, top + 0.06, D + over], roof, trim, 0.2);
-      if (spec.attic) attic(eave + (top - eave) * (spec.attic === 'v' ? 0.52 : 0.18), F, spec.attic);
-      if (spec.dormer) this.shedDormer(R() < 0.5 ? -1 : 1, W, D, eave, pitch, body, wall, trim, roof);
+      const [left, right] = [flush(spec, -1, D), flush(spec, 1, D)];
+      if (left.length) this.notched(-1, left, W, D + over, x, top + 0.06, (top + 0.06 - e) / x, roof, trim);
+      else this.plane([-x, e, -D - over], [-x, e, D + over], [0, top + 0.06, D + over], [0, top + 0.06, -D - over], roof, trim, 0.2);
+      if (right.length) this.notched(1, right, W, D + over, x, top + 0.06, (top + 0.06 - e) / x, roof, trim);
+      else this.plane([x, e, D + over], [x, e, -D - over], [0, top + 0.06, -D - over], [0, top + 0.06, D + over], roof, trim, 0.2);
+      if (spec.attic) attic(eave + (top - eave) * (spec.attic === 'v' ? 0.52 : 0.18), F, spec.attic, 99, (y) => (top - y) / pitch);
+      if (spec.dormer && !spec.sideDormers) this.shedDormer(spec, R() < 0.5 ? -1 : 1, W, D, eave, pitch, body, wall, trim, roof);
       return top;
     }
     if (spec.type === 'gambrel') {
       const [bx, by] = [W * 0.74, eave + 2.35];
       const top = by + bx * 0.52;
       for (const z of [D, -D]) {
+        if (z > 0 && holes.length) {
+          this.openGable(spec, body, z, [[-W, eave], [W, eave], [bx, by], [0, top], [-bx, by]], holes, raise, wall, trim, wallAt);
+          continue;
+        }
         if (z > 0 && upTo(spec)) {
           this.gableOn(spec, body, z, [[-W, eave], [W, eave], [bx, by], [0, top], [-bx, by]], raise, wall, trim, wallAt);
           continue;
@@ -3389,7 +3744,7 @@ export class HouseBuilder {
       this.plane([x, eave - 0.3, zf], [x, eave - 0.3, -zf], [bx + 0.05, by + 0.05, -zf], [bx + 0.05, by + 0.05, zf], roof, trim, 0.2);
       this.plane([-bx - 0.09, by, -zf], [-bx - 0.09, by, zf], [0, top + 0.06, zf], [0, top + 0.06, -zf], roof, trim, 0.2);
       this.plane([bx + 0.09, by, zf], [bx + 0.09, by, -zf], [0, top + 0.06, -zf], [0, top + 0.06, zf], roof, trim, 0.2);
-      if (spec.attic) attic(by + 0.1, F, spec.attic);
+      if (spec.attic) attic(by + 0.1, F, spec.attic, 99, (y) => (top - y) / 0.52);
       return top;
     }
     if (spec.type === 'mansard') {
@@ -3399,24 +3754,53 @@ export class HouseBuilder {
       const ring: [number, number][] = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
       ring.forEach(([ax, az], i) => {
         const [bx, bz] = ring[(i + 1) % 4];
-        this.plane([ax * (W + o), eave - 0.02, az * (D + o)], [bx * (W + o), eave - 0.02, bz * (D + o)], [bx * (W - lean), y1, bz * (D - lean)], [ax * (W - lean), y1, az * (D - lean)], roof, trim, 0.2);
+        const [a, b, c, d]: V3[] = [[ax * (W + o), eave - 0.02, az * (D + o)], [bx * (W + o), eave - 0.02, bz * (D + o)], [bx * (W - lean), y1, bz * (D - lean)], [ax * (W - lean), y1, az * (D - lean)]];
+        if (!spec.slopes?.[0]) return this.plane(a, b, c, d, roof, trim, 0.2);
+        // Boards on the slope, with an edge below them
+        const [L, H, side] = [Math.hypot(b[0] - a[0], b[2] - a[2]) / CLAP_TILE, Math.hypot(h, lean + o) / CLAP_TILE, (lean + o) / CLAP_TILE];
+        this.quad(this.wall, a, b, c, d, [0, 0, L, 0, L - side, H, side, H], rgb(spec.slopes[0]));
+        const dn = (p: V3, k = 0): V3 => [p[0] - Math.sign(p[0]) * k, p[1] - 0.2, p[2] - Math.sign(p[2]) * k];
+        this.panel('solid', dn(a), dn(b), b, a, this.fascia ?? trim);
+        this.panel('solid', dn(b), dn(a), dn(a, o), dn(b, o), trim.map((v) => v * 0.8) as Rgb);
       });
+      const cap = spec.slopes?.[1];
+      if (cap) {
+        const [w, d, y] = [W - lean + 0.32, D - lean + 0.32, y1 + 0.1];
+        const k = Math.min(w, d);
+        for (const [i, [ax, az]] of ring.entries()) {
+          const [bx, bz] = ring[(i + 1) % 4];
+          this.plane([ax * w, y, az * d], [bx * w, y, bz * d], [bx * (w - k), y + k * cap, bz * (d - k)], [ax * (w - k), y + k * cap, az * (d - k)], roof, trim, 0.16);
+        }
+      }
+      const [peak, frame] = [cap ? y1 + 0.1 + (Math.min(W, D) - lean + 0.32) * cap : y1, spec.dormerColor ? rgb(spec.dormerColor) : trim];
+      /** A small pointed roof on one of its dormers, as seen from the side it is on. */
+      const point = (x: number, y: number, z: number): void => {
+        if (spec.slopes?.[2] !== 'gable') return;
+        this.quad(this.detail, [x - 0.62, y, z + 0.01], [x + 0.62, y, z + 0.01], [x, y + 0.36, z + 0.01], [x, y + 0.36, z + 0.01], this.cell('solid'), frame);
+        for (const s of [-1, 1]) this.quad(this.roof, [x + s * 0.72, y - 0.05, s < 0 ? z - 0.8 : z + 0.12], [x + s * 0.72, y - 0.05, s < 0 ? z + 0.12 : z - 0.8], [x, y + 0.42, s < 0 ? z + 0.12 : z - 0.8], [x, y + 0.42, s < 0 ? z - 0.8 : z + 0.12], [0, 0, 0.4, 0, 0.4, 0.4, 0, 0.4], roof);
+      };
       this.box(-W + lean - 0.18, y1 - 0.02, -D + lean - 0.18, W - lean + 0.18, y1 + 0.14, D - lean + 0.18, trim, 'b');
-      if (spec.dormer === 'none') return y1;
+      if (spec.dormer === 'none') return peak;
       const n = spec.dormers;
       const row = n ? (spec.front?.[spec.floors - 1] ?? '').split(' ').filter(Boolean) : [];
       const across = row.length ? row.map((t) => Number(t.split('@')[1])) : n ? Array.from({ length: n }, (_, i) => (n === 1 ? 0 : (i / (n - 1) - 0.5) * [0, 0.9, 1.15, 1.36][n - 1])) : W > 3.4 ? [-0.56, 0, 0.56] : [-0.42, 0.42];
       for (const t of across) {
         const x = t * W;
-        this.box(x - 0.62, eave + 0.4, D - 0.75, x + 0.62, eave + 2.15, D - 0.04, trim, 'k');
+        this.box(x - 0.62, eave + 0.4, D - 0.75, x + 0.62, eave + 2.15, D - 0.04, frame, 'k');
         this.hung('f', x, eave + 0.52, 1.0, 1.45, 'win', trim, 0.03, D - 0.04);
+        point(x, eave + 2.15, D - 0.04);
       }
       for (const s of [-1, 1]) for (const z of [D * 0.4, -D * 0.4]) {
         const [xa, xb] = s > 0 ? [W - 0.75, W - 0.04] : [-W + 0.04, -W + 0.75];
-        this.box(xa, eave + 0.4, z - 0.6, xb, eave + 2.1, z + 0.6, trim, s > 0 ? 'l' : 'r');
+        this.box(xa, eave + 0.4, z - 0.6, xb, eave + 2.1, z + 0.6, frame, s > 0 ? 'l' : 'r');
         this.hung(s > 0 ? 'r' : 'l', z, eave + 0.52, 0.95, 1.4, 'winBlind', trim, -0.01);
+        if (spec.slopes?.[2] === 'gable') {
+          const f = this.turnTo(s as -1 | 1);
+          point(-s * z, eave + 2.1, W - 0.04);
+          this.f = f;
+        }
       }
-      return y1;
+      return peak;
     }
     if (spec.type === 'side') {
       const pitch = spec.pitch ?? 0.6;
@@ -3432,6 +3816,8 @@ export class HouseBuilder {
         this.plane([W + over, e, -z], [-W - over, e, -z], [-W - over, top + 0.06, 0], [W + over, top + 0.06, 0], roof, trim, 0.2);
       }
       const small = Math.min(spec.dormers ?? 0, Math.floor(W / 1.6));
+      if (spec.dormerColor) [body, wall] = [this.wall, rgb(spec.dormerColor)];
+      const shut = this.leafOn(spec, 'dormers');
       for (let i = 0; i < small; i++) {
         const x = small === 1 ? 0 : (-0.55 + (i * 1.1) / (small - 1)) * W;
         const [dw, zf, rise] = [0.72, D * 0.76, 0.62];
@@ -3454,6 +3840,7 @@ export class HouseBuilder {
           this.plane([x + dw + 0.16, lo, zf + 0.2], [x + dw + 0.16, lo, back(lo)], [x, hi, back(hi)], [x, hi, zf + 0.2], roof, trim, 0.11);
         }
         this.hung('f', x, y0 + 0.2, 0.86, Math.max(0.5, y1 - y0 - 0.28), 'win', trim, 0.04, zf);
+        if (shut) this.leaves(x, y0 + 0.2, 0.86, Math.max(0.5, y1 - y0 - 0.28), zf, dw + 0.07, shut);
       }
       if (spec.dormer && !small) {
         const full = spec.dormer === 'full';
@@ -3493,6 +3880,7 @@ export class HouseBuilder {
       if (spec.roofDormers) this.dormersOn(spec, W, w, d, e, pitch, e + h, !join, body, wall, trim, roof);
       if (spec.dormer) {
         const [dw, dh] = [0.95, 1.05];
+        if (spec.dormerColor) [body, wall] = [this.wall, rgb(spec.dormerColor)];
         const back = Math.min(1.5, (d * h) / Math.max(h, 0.1) * 0.35);
         const y0 = e + back * (h / (d - rz)) - 0.05;
         const zf = d - back;
@@ -3606,19 +3994,45 @@ export class HouseBuilder {
       const t = kind === 'brick' ? BRICK_TILE : CLAP_TILE;
       const lid = g.top - 0.05 - (g.top - 0.05 - eave) * tip;
       if (tip && kind === 'stone') this.panel('block', a, b, [g.x + g.h * tip, lid, g.z], [g.x - g.h * tip, lid, g.z], rgb(tone));
-      else if (tip) this.slice(kind === 'brick' ? this.brick : this.wall, g.z, g.h, eave, g.h * tip, lid, rgb(tone), false, g.x);
-      else if (!g.color && upTo(spec)) this.gableOn(spec, spec.skin === 'brick' ? this.brick : this.wall, g.z, [[a[0], a[1]], [b[0], b[1]], [c[0], c[1]]], raise, rgb(this.skinAt({ ...spec, panels: undefined }, g.x, eave - 0.2, raise)[1]), trim);
+      else if (tip) this.slice(kind === 'brick' ? this.brick : kind === 'stucco' ? this.plaster : this.wall, g.z, g.h, eave, g.h * tip, lid, rgb(tone), false, g.x);
+      else if (!g.color && upTo(spec)) this.gableOn(spec, this.bodyOf(spec), g.z, [[a[0], a[1]], [b[0], b[1]], [c[0], c[1]]], raise, rgb(this.skinAt({ ...spec, panels: undefined }, g.x, eave - 0.2, raise)[1]), trim);
       else if (kind === 'stone') this.panel('block', a, b, c, c, rgb(tone));
-      else this.quad(kind === 'brick' ? this.brick : this.wall, a, b, c, c, [-g.h / t, eave / t, g.h / t, eave / t, 0, g.top / t, 0, g.top / t], rgb(tone));
+      else this.quad(kind === 'brick' ? this.brick : kind === 'stucco' ? this.plaster : this.wall, a, b, c, c, [-g.h / t, eave / t, g.h / t, eave / t, 0, g.top / t, 0, g.top / t], rgb(tone));
       const rise = g.top - eave;
       const letter = g.pane ?? spec.attic ?? (rise > 1.6 ? 's' : '');
       const pane = WINDOWS[letter];
       if (pane && isRound(letter)) this.paneAt(letter, g.x, eave + rise * (letter === 'h' ? 0.18 : 0.12), g.z, rise * 0.55, trim);
-      else if (pane) this.hung('f', g.x, eave + rise * 0.2, pane[1], Math.min(pane[2], rise * (tip ? Math.min(0.55, 0.72 - tip) : 0.55)), pane[0], trim, 0.05, g.z);
+      else if (pane) {
+        const h = Math.min(pane[2], rise * (tip ? Math.min(0.55, 0.72 - tip) : 0.55));
+        this.hung('f', g.x, eave + rise * 0.2, pane[1], h, pane[0], trim, 0.05, g.z);
+        const shut = this.leafOn(spec, 'attic');
+        if (shut) this.leaves(g.x, eave + rise * 0.2, pane[1], h, g.z, (g.h * (rise * 0.8 - h)) / rise, shut);
+      }
     }
   }
 
-  private shedDormer(s: number, W: number, D: number, eave: number, pitch: number, body: Buf, wall: Rgb, trim: Rgb, roof: Rgb): void {
+  /**
+   * One slope of a gable roof whose edge is left out where dormers stand on the wall below: `gaps` from the back to the front, half the length and width of the roof, height of the
+   * ridge and pitch.
+   */
+  private notched(s: -1 | 1, gaps: V2[], W: number, far: number, w: number, top: number, m: number, roof: Rgb, trim: Rgb): void {
+    const slope: Slope = { y: top, m, down: [s, 0] };
+    const piece = (a: number, b: number, out: number, edge: (x: number, z: number) => boolean): void => {
+      if (b - a > 0.02) this.slope(s > 0 ? [[0, b], [out, b], [out, a], [0, a]] : [[-out, b], [0, b], [0, a], [-out, a]], slope, roof, trim, edge);
+    };
+    let from = -far;
+    const ends = gaps.flat();
+    const edge = (x: number, z: number): boolean => Math.abs(x) > w - 0.01 || Math.abs(z) > far - 0.01 || ends.some((e) => Math.abs(e - z) < 0.01);
+    for (const [a, b] of gaps) {
+      piece(from, a, w, edge);
+      piece(Math.max(from, a), b, W - 0.06, () => false);
+      from = Math.max(from, b);
+    }
+    piece(from, far, w, edge);
+  }
+
+  private shedDormer(spec: HouseSpec, s: number, W: number, D: number, eave: number, pitch: number, body: Buf, wall: Rgb, trim: Rgb, roof: Rgb): void {
+    if (spec.dormerColor) [body, wall] = [this.wall, rgb(spec.dormerColor)];
     const L = Math.min(D * 0.55, 3);
     const xo = s * W * 0.82;
     const y0 = eave + W * 0.18 * pitch - 0.05;
