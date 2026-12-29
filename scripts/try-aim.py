@@ -36,6 +36,9 @@ def check(ok: bool, what: str, detail: Any = "") -> None:
 
 
 def picture(page: Any, name: str) -> None:
+    # Drawing takes most of the time. Where nobody looks at the pictures, a few are enough to see that nothing goes wrong
+    if os.environ.get("CI") and not os.environ.get("PICTURES") and not name.endswith(("-2-out", "-armory-magnum", "-shotgun-out", "-sniper-sights")):
+        return
     page.evaluate("() => __revereBench.setDrawing(true)")
     frames(page, 3)
     save(Image.open(BytesIO(page.screenshot())).convert("RGB"), name)
@@ -204,7 +207,7 @@ def armory(page: Any, name: str) -> None:
 
     # One shot with each of the rest, and far out through the scopes
     for gun, target in (("heavy", 1), ("magnum", 1), ("assault", 3), ("battle", 9), ("hunter", 10), ("silent", 11), ("sniper", 12)):
-        page.evaluate(f"(gun) => {{ __revereBench.game().profile.arm(gun); {GUNS}.toRange(); {GUNS}.take(true); }}", gun)
+        page.evaluate(f"(gun) => {{ const {{ profile }} = __revereBench.game(); profile.arm(gun); profile.change({{ gun }}); {GUNS}.toRange(); {GUNS}.take(true); }}", gun)
         arrived(page)
         step(page, 0.6)
         aim_at(page, target)
@@ -223,7 +226,8 @@ def armory(page: Any, name: str) -> None:
             if down:
                 break
             step(page, 1.5)
-        check(down and scoped == (target >= 10), f"the {gun} hits what it is aimed at{', through its scope' if scoped else ''}", page.evaluate(f"() => {GUNS}.round.state"))
+        inhand = page.evaluate(f"() => {GUNS}.model.id")
+        check(down and inhand == gun and scoped == (target >= 10), f"the {gun} hits what it is aimed at{', through its scope' if scoped else ''}", page.evaluate(f"() => {GUNS}.round.state"))
         if gun == "hunter":
             page.evaluate(f"() => {GUNS}.sights(false)")
             step(page, 0.6)

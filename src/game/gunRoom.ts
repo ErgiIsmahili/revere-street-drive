@@ -155,8 +155,11 @@ export class GunRoom {
 }
 
 const size = new THREE.Vector2();
-/** Pixels a meter takes up when a gun fills a stage. */
-const scaleOf = (id: GunId, stage: { width: number; height: number }): number => Math.max(1, Math.min((stage.width * 0.95) / (widthOf(id) * 1.12), (stage.height * 0.92) / 2));
+/** Pixels a meter takes up when a gun fills a stage. The short ones leave less of the floor to be seen. */
+const scaleOf = (id: GunId, stage: { width: number; height: number }): number => {
+  const across = widthOf(id);
+  return Math.max(1, Math.min((stage.width * 0.95) / (across * 1.12), (stage.height * 0.92) / (across < 1.5 ? 1.5 : 2)));
+};
 
 /** The stand: dark rubber with a steel edge. */
 function platePicture(): THREE.Texture {
