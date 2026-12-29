@@ -12,8 +12,11 @@ import {
   latLngToWorld,
 } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
+import { snowHold } from './groundCover';
 import { standAt } from './revereGround';
+import { buildChunkedShadows, type InstancedPlacement, type SpatialChunkManager } from './spatialChunks';
 import type { RoadClearanceGrid } from './spatialGrid';
+import { notePost } from './streetSpots';
 import massdotSignsRaw from '../data/massdotSigns.json';
 
 interface MassdotSignDataset {
@@ -997,7 +1000,8 @@ interface JunctionNode {
 export function buildRevereTrafficAndSigns(
   parent: THREE.Group,
   roadGrid: RoadClearanceGrid,
-  collider: BuildingColliderLookup
+  collider: BuildingColliderLookup,
+  chunkMgr?: SpatialChunkManager
 ): TrafficSignalController {
   // 1. Build complete real intersection graph directly from REVERE_CITY.roads
   const rawNodes = new Map<string, JunctionNode>();
@@ -1695,6 +1699,7 @@ export function buildRevereTrafficAndSigns(
           const baseY = standAt(px, pz, roadGrid) - 0.14;
           const poleH = 6.70;
           mastPoles.push({ x: px, y: baseY + poleH * 0.5, z: pz, h: poleH, r: 0.16 });
+          notePost(px, pz, 0.16);
 
           // Horizontal cantilever arm reaches LEFT (-rx, -rz) over the approaching travel lanes
           const armLen = Math.min(7.8, Math.max(4.4, leg.halfW * 1.18 + 1.2));
@@ -2166,28 +2171,36 @@ export function buildRevereTrafficAndSigns(
   if (markingBuf.indices.length > 0) {
     const markingMesh = new THREE.Mesh(
       buildGeom(markingBuf),
-      new THREE.MeshLambertMaterial({
+      snowHold(new THREE.MeshLambertMaterial({
         map: markingAtlasTex,
         transparent: false,
         alphaTest: 0.35,
         polygonOffset: true,
         polygonOffsetFactor: -3,
-      })
+      }), 0)
     );
+    markingMesh.receiveShadow = true;
     trafficGroup.add(markingMesh);
   }
 
-  // 4B. Batched MUTCD Traffic Signs (single opaque alpha-cutout draw call, zero shadow overhead!)
+  // 4B. Batched MUTCD Traffic Signs (single opaque alpha-cutout draw call)
   if (signBuf.indices.length > 0) {
-    const signMesh = new THREE.Mesh(
-      buildGeom(signBuf),
-      new THREE.MeshLambertMaterial({
-        map: signAtlasTex,
-        transparent: false,
-        alphaTest: 0.35,
-        side: THREE.DoubleSide,
-      })
-    );
+    const signMaterial = new THREE.MeshLambertMaterial({
+      map: signAtlasTex,
+      transparent: false,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+    });
+    // The back of a sign is bare metal in the same outline, not its text in mirror writing
+    signMaterial.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        if ( ! gl_FrontFacing ) diffuseColor.rgb = vec3( 0.36, 0.37, 0.38 );`
+      );
+    };
+    const signMesh = new THREE.Mesh(buildGeom(signBuf), signMaterial);
+    signMesh.castShadow = signMesh.receiveShadow = true;
     trafficGroup.add(signMesh);
   }
 
@@ -2455,6 +2468,13 @@ export function buildRevereTrafficAndSigns(
     }
   }
 
+  // The meshes above are for the whole city at once. Shadows are only drawn for the signals around the player
+  if (chunkMgr) {
+    const shade = (g: THREE.BufferGeometry, at: InstancedPlacement[]): void => buildChunkedShadows(g, at, trafficGroup, chunkMgr, { chunkSize: 200, maxDist: 120 });
+    shade(new THREE.CylinderGeometry(0.75, 1, 1, 5), mastPoles.map((p) => ({ x: p.x, y: p.y, z: p.z, sx: p.r, sy: p.h, sz: p.r })));
+    shade(new THREE.BoxGeometry(1, 0.2, 0.2), mastArms.map((a) => ({ x: a.x, y: a.y, z: a.z, ry: a.rotY, sx: a.len })));
+    shade(new THREE.BoxGeometry(0.72, 1.54, 0.2), signalHeads.map((h) => ({ x: h.x, y: h.y, z: h.z, ry: h.rotY, sx: h.scale, sy: h.scale, sz: h.scale })));
+  }
   parent.add(trafficGroup);
 
   let phaseARedOrYellow = false;

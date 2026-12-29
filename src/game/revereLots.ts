@@ -11,11 +11,13 @@ import { acrossCourts } from '../data/courts';
 import { getTerrainHeight } from '../data/elevation';
 import { buildChunkedBufferMeshes, buildChunkedInstancedMesh, GeomBuffersLike, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
+import { grows, snowHold } from './groundCover';
 import { addDriveway } from './revereGround';
 import { SCHOOLYARD_MOUTHS } from './playgrounds';
 import { isDug } from '../data/suffolkDowns';
 import { DEPTH, Lot, Pt, Row, STALL, Strip, StripKind, WALK, cellKey, hash, insideRings, lotAt, put, readLots, stripAt } from './lotData';
 import { breathe } from './startup';
+import { WEAR_GRAIN, WEAR_NOISE } from './wear';
 
 /** Height of the paving above the ground, and of curbs and walks above that. */
 const PAVE = 0.068;
@@ -312,13 +314,11 @@ function bedInside(lot: Lot, ringAt: number, beds: Buf): void {
 // ---------------------------------------------------------------- looks
 
 const NOISE = /* glsl */ `
-  float lhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  vec2 lhash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
-  float lnoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(lhash(i), lhash(i + vec2(1.0, 0.0)), f.x), mix(lhash(i + vec2(0.0, 1.0)), lhash(i + vec2(1.0, 1.0)), f.x), f.y);
-  }
+  ${WEAR_NOISE}
+  ${WEAR_GRAIN}
+  float lhash(vec2 p) { return wearHash(p); }
+  vec2 lhash2(vec2 p) { return wearHash2(p); }
+  float lnoise(vec2 p) { return wearNoise(p); }
 `;
 
 /** Asphalt that grays, cracks and gets patched with age, or packed dirt in work yards. */
@@ -346,13 +346,13 @@ const LOT_LOOK = /* glsl */ `
     float mid = 1.0 - smoothstep(50.0, 130.0, dist);
     float a = seed * 6.283;
     vec2 q = vec2(w.x * cos(a) + w.y * sin(a), w.y * cos(a) - w.x * sin(a));
-    float big = lnoise(w * 0.045 + seed * 30.0), some = lnoise(w * 0.31), fine = lnoise(w * 2.3), grit = mix(0.5, lhash(floor(w * 44.0)), near);
+    float big = lnoise(w * 0.045 + seed * 30.0), some = lnoise(w * 0.31), fine = lnoise(w * 2.3), grit = mix(0.5, lhash(floor(w * 44.0)), wearGrain(w, 0.023));
     vec3 c;
     if (kind > 0.5) {
       c = mix(vec3(0.150, 0.132, 0.108), vec3(0.262, 0.240, 0.205), smoothstep(0.25, 0.75, big * 0.6 + some * 0.4)) * (0.74 + 0.24 * fine + 0.26 * grit);
     } else {
       float age = clamp(wear + (big - 0.5) * 0.22, 0.0, 1.0);
-      c = mix(vec3(0.046, 0.048, 0.052), vec3(0.150, 0.149, 0.147), age) * (0.66 + 0.30 * some + 0.16 * fine + 0.24 * grit) * (0.86 + 0.28 * lnoise(w * 0.09 + seed * 12.0));
+      c = mix(vec3(0.030, 0.031, 0.034), vec3(0.070, 0.069, 0.067), age) * (0.60 + 0.34 * some + 0.18 * fine + 0.32 * grit) * (0.86 + 0.28 * lnoise(w * 0.09 + seed * 12.0));
       float px = max(fwidth(q.x), fwidth(q.y)) + 0.010;
       // Strips left by the paver
       float strip = abs(fract(q.x / 3.9) - 0.5) * 3.9;
@@ -489,7 +489,9 @@ function groundMaterial(key: string, pars: string, look: string, wet: { value: n
     if (key === 'lot') {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, 0.46, clamp(uLotWet * 0.5, 0.0, 0.5)), 0.05, lotPuddle);')
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.4, lotPuddle);');
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.4, lotPuddle);')
+        // Dry asphalt hardly shines
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nfloat lotShine = mix(0.3, 1.0, smoothstep(0.1, 0.6, uLotWet));\nmaterial.specularColor *= lotShine;\nmaterial.specularF90 *= lotShine;');
     }
   };
   mat.customProgramCacheKey = () => `revere-lots-${key}`;
@@ -694,10 +696,11 @@ export async function buildRevereLots(
   const mesh = (buf: Buf, mat: THREE.Material, maxDist: number, order = 0) => {
     for (const m of buildChunkedBufferMeshes(buf, mat, parent, chunkMgr, finish, { chunkSize: 300, maxDist, receiveShadow: true })) m.renderOrder = order;
   };
-  mesh(ground, groundMaterial('lot', LOT_PARS, LOT_LOOK, wetness, { roughness: 0.93 }), 900);
-  mesh(paint, groundMaterial('paint', NOISE, PAINT_LOOK, wetness, { roughness: 0.8, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 340, -2);
+  // Plowed, but not as thoroughly as the streets
+  mesh(ground, snowHold(groundMaterial('lot', LOT_PARS, LOT_LOOK, wetness, { roughness: 0.93 }), 0.45), 900);
+  mesh(paint, snowHold(groundMaterial('paint', NOISE, PAINT_LOOK, wetness, { roughness: 0.8, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0.45), 340, -2);
   mesh(curbs, groundMaterial('edge', NOISE, EDGE_LOOK, wetness, { roughness: 0.92 }), 380);
-  mesh(beds, groundMaterial('bed', NOISE, BED_LOOK, wetness, { roughness: 0.98 }), 320);
+  mesh(beds, grows(groundMaterial('bed', NOISE, BED_LOOK, wetness, { roughness: 0.98 })), 320);
 
   const concrete = new THREE.MeshStandardMaterial({ color: 0xa9a7a1, roughness: 0.93 });
   const stop = box(1.8, 0.12, 0.16);

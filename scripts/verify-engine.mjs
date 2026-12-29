@@ -4,8 +4,9 @@
  *   npm run verify:engine
  *   npm run verify:engine -- --wav=folder   also writes each drive as a sound file to listen to
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readTapes } from './engine-tapes.mjs';
 import { loadGame } from './traffic-map.mjs';
 
 const { engineOf, EngineMix, Gearbox, CAR_BODIES, BANK_RATE, ENGINE_BANKS } = await loadGame(`
@@ -26,13 +27,7 @@ const BLOCK = 128;
 const FRAME = 1 / 60;
 const db = (x) => 20 * Math.log10(x + 1e-9);
 
-/** The recordings, as src/game/engineSound.ts fetches them. */
-const root = new URL('..', import.meta.url).pathname;
-const tapes = Object.fromEntries(Object.entries(ENGINE_BANKS).map(([name, bank]) => {
-  const file = readFileSync(join(root, `src/assets/engines/${name}.wav`));
-  const from = file.indexOf('data') + 8;
-  return [name, { bank, rate: BANK_RATE, wave: Float32Array.from({ length: (file.length - from) / 2 }, (_, i) => file.readInt16LE(from + i * 2) / 32768) }];
-}));
+const tapes = readTapes({ BANK_RATE, ENGINE_BANKS });
 /** Without a recording, as it is while that is still on its way: npm run verify:engine -- --synth */
 const synth = process.argv.includes('--synth');
 const heardAs = (engine) => (synth ? { engine } : { engine, tape: tapes[engine.tape.bank] });

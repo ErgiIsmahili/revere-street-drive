@@ -50,21 +50,7 @@ export const PEOPLE = {
 
 export type PersonId = keyof typeof PEOPLE;
 
-// Alternates men and women, ordered so that neighbors in the list look nothing alike
-const PEDESTRIANS: readonly PersonId[] = [
-  'ped_m3', 'ped_f1', 'ped_m5', 'ped_f5', 'ped_m1', 'ped_f4', 'ped_m7', 'ped_f2',
-  'ped_m2', 'ped_f3', 'ped_m6', 'ped_f8', 'ped_m4', 'ped_f7', 'ped_m8', 'ped_f6',
-];
-
-/** Picks who pedestrian number `i` is. Each full pass through the cast moves on to the next shirt color. */
-export function pedestrianLook(i: number): { id: PersonId; isMale: boolean; shirt?: string } {
-  const id = PEDESTRIANS[i % PEDESTRIANS.length];
-  const shirts = (PEOPLE[id] as PersonLook).shirts;
-  const pass = Math.floor(i / PEDESTRIANS.length);
-  return { id, isMale: id.startsWith('ped_m'), shirt: shirts?.[pass % shirts.length] };
-}
-
-/** `?people=old` brings back the previous characters, for comparing the two. */
+/** `?people=old` brings back the previous characters for players and at the courts, for comparing the two. */
 export function useOldPeople(): boolean {
   return new URLSearchParams(window.location.search).get('people') === 'old';
 }

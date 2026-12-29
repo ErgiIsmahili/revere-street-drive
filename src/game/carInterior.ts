@@ -536,7 +536,7 @@ export function windowGlass(): THREE.MeshStandardMaterial {
         #else
           vec3 low = hemisphereLights[ 0 ].skyColor;
         #endif
-        vec3 sky = high > 0.0 ? mix( low, hemisphereLights[ 0 ].skyColor * 1.2, min( 1.0, high * 1.6 ) ) : mix( low, hemisphereLights[ 0 ].groundColor, min( 1.0, - high * 6.0 ) );
+        vec3 sky = high > 0.0 ? mix( low, hemisphereLights[ 0 ].skyColor * 1.2, min( 1.0, high * 1.6 ) ) : mix( low, min( hemisphereLights[ 0 ].groundColor, vec3( 0.06 ) ), min( 1.0, - high * 6.0 ) );
         shine += sky * mirror * 1.5;
       #endif
       float cover = 1.0 - ( 1.0 - diffuseColor.a ) * ( 1.0 - mirror );

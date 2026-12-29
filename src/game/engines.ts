@@ -63,14 +63,14 @@ const CAMRY: Engine = {
   fires: evenly(4, '0'), idle: 700, redline: 6600, gears: [36, 62, 96, 128, 155, 190], revs: 0.56, shift: 0.3, glide: 0.55, blips: false,
   header: 0.36, uneven: 0, tail: 2.9, muffler: 380, open: 0.07, cross: 0.5,
   intake: 0.24, airbox: 210, ticks: 0.22, whine: [11, 0.0008], pops: 0, loud: 1.5,
-  tape: { bank: 'camry', loud: 0.5, tone: 900 },
+  tape: { bank: 'camry', loud: 0.76, tone: 900 },
 };
 
 /** Cars from the street, by what they are. */
 const STREET: Record<string, Engine> = {
   // 2 liters, and a little busier
-  sedan: { ...CAMRY, idle: 730, redline: 6300, revs: 0.58, tail: 2.7, muffler: 410, open: 0.08, airbox: 230, ticks: 0.26, loud: 1.48, tape: { bank: 'four', loud: 0.54, tone: 850 } },
-  hatchback: { ...CAMRY, idle: 760, redline: 6400, revs: 0.6, tail: 2.4, muffler: 450, open: 0.1, airbox: 260, ticks: 0.3, loud: 1.45, tape: { bank: 'four', loud: 0.54, tone: 1200 } },
+  sedan: { ...CAMRY, idle: 730, redline: 6300, revs: 0.58, tail: 2.7, muffler: 410, open: 0.08, airbox: 230, ticks: 0.26, loud: 1.48, tape: { bank: 'four', loud: 0.7, tone: 850 } },
+  hatchback: { ...CAMRY, idle: 760, redline: 6400, revs: 0.6, tail: 2.4, muffler: 450, open: 0.1, airbox: 260, ticks: 0.3, loud: 1.45, tape: { bank: 'four', loud: 0.66, tone: 1200 } },
   // V6
   suv: { ...CAMRY, fires: SIX, idle: 680, redline: 6300, revs: 0.56, header: 0.42, tail: 2.8, muffler: 420, open: 0.08, cross: 0.4, airbox: 200, intake: 0.3, loud: 1.2, tape: { bank: 'six', loud: 0.48, tone: 750 } },
   minivan: { ...CAMRY, fires: SIX, idle: 700, redline: 5800, revs: 0.6, header: 0.4, uneven: 0.1, tail: 3.1, muffler: 440, open: 0.1, cross: 0.4, airbox: 190, intake: 0.3, ticks: 0.36, loud: 1.15, tape: { bank: 'six', loud: 0.48, tone: 900 } },

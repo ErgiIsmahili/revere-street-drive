@@ -9,11 +9,14 @@ import * as THREE from 'three';
 import { BuildingData, REVERE_CITY, RoadData, getEffectiveRoadWidth, isOceanCoordinate } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
 import { nearDeck } from '../data/crossings';
+import { snowHold } from './groundCover';
 import { standAt } from './revereGround';
 import { wireCorners } from './revereHouses';
 import { buildChunkedInstancedMesh, getChunkCenter, getChunkKey, InstancedPlacement, SpatialChunkManager } from './spatialChunks';
 import type { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
+import { notePost } from './streetSpots';
 import { breathe } from './startup';
+import { postNotices } from './streetWear';
 
 /** Main roads with metal lamp posts and no wooden poles. */
 const METAL = /^(Revere Beach (Boulevard|Parkway)|Ocean Avenue|Tomasello Way|Winthrop Parkway|Eliot Circle|Lynnway|Patriot Parkway|Broadway|)$/;
@@ -305,13 +308,14 @@ export async function buildUtilityPoles(
   }
   const blocked = roofCheck();
   const poles = await placePoles(roadGrid, collider, homes, ramps, blocked);
+  for (const p of poles) notePost(p.x, p.z, 0.18);
   if (!poles.length) return { lights: [] };
 
   const place = (p: Pole, i: number): InstancedPlacement => ({ x: p.x, y: p.y, z: p.z, ry: Math.atan2(p.ix, p.iz), rz: (((i * 37) % 13) / 13 - 0.5) * 0.022 });
   const all = poles.map(place);
   const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.08 });
   const put = (g: THREE.BufferGeometry, test: (p: Pole) => boolean, maxDist: number, shadow = false): void => {
-    buildChunkedInstancedMesh(g, metal, all.filter((_, i) => test(poles[i])), parent, chunkMgr, { chunkSize: 300, maxDist, castShadow: shadow, shadowDist: 40 });
+    buildChunkedInstancedMesh(g, metal, all.filter((_, i) => test(poles[i])), parent, chunkMgr, { chunkSize: 300, maxDist, castShadow: shadow, shadowDist: 130 });
   };
   put(SHAPES.pole(), () => true, 330, true);
   put(SHAPES.arm(), (p) => p.main, 260);
@@ -319,6 +323,8 @@ export async function buildUtilityPoles(
   put(SHAPES.can(), (p) => p.can, 230);
   put(SHAPES.light(), (p) => p.light, 260);
   buildChunkedInstancedMesh(new THREE.BoxGeometry(0.2, 0.04, 0.42).translate(0, 8.14, 2.6), lampGlow, all.filter((_, i) => poles[i].light), parent, chunkMgr, { chunkSize: 300, maxDist: 320 });
+
+  postNotices(parent, chunkMgr, poles);
 
   // ---- wires: hairlines for power, thin tubes for the phone and cable bundles
   const CHUNK = 220;
@@ -457,7 +463,7 @@ export async function buildUtilityPoles(
     const [cx, cz] = getChunkCenter(k, CHUNK);
     chunkMgr.register(o, cx, cz, CHUNK * 0.72, 190, 0);
   }
-  const sheath = new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.7 });
+  const sheath = snowHold(new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.7 }), 0);
   for (const [k, v] of tubes) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(v.p, 3));

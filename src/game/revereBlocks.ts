@@ -6,8 +6,11 @@
  */
 import * as THREE from 'three';
 import { REVERE_CITY, type BuildingData } from '../data/revereCity';
-import { getFootprintElevationRange } from '../data/elevation';
-import { pick, rand, recordFor, rgb, wireCorners, type HouseBuilder, type HouseSite } from './revereHouses';
+import { getFootprintElevationRange, getTerrainHeight } from '../data/elevation';
+import { byPlace, houseBarrels, pick, rand, recordFor, rgb, wireCorners, type HouseBuilder, type HouseSite } from './revereHouses';
+import { blockThings } from './houseWear';
+import { hasShopSign } from './shopSigns';
+import { spotHash } from './wear';
 import blocksFile from '../data/blockSpecs.json';
 
 type Rgb = [number, number, number];
@@ -15,11 +18,13 @@ type Kind = 'walkup' | 'garden' | 'row' | 'modern' | 'shops' | 'strip' | 'tank';
 
 /** What a photo shows for one building. Anything left out follows the usual pattern for its kind. */
 interface BlockSpec {
-  at: [number, number];
+  at?: [number, number];
   kind?: Kind;
   floors?: number;
   wall?: string;
   wall2?: string;
+  /** Ground floor in a color of its own, under siding. Otherwise it has wall2. */
+  lower?: string;
   trim?: string;
   cornice?: string;
   /** Color, or 'none'. */
@@ -40,8 +45,12 @@ interface BlockSpec {
   balconies?: boolean;
   /** Nothing standing out from the walls: no steps, porch roofs or deep cornice. For walls right beside a street. */
   flat?: boolean;
+  /** Bays with a garage door instead of shop windows, counted from the right. */
+  garage?: number;
+  /** One outline on the map, several buildings in the photo: where each ends across the front (left to right, 0 to 1) and what it looks like. */
+  parts?: [number, BlockSpec][];
 }
-const photoBlocks = (blocksFile as unknown as { blocks: BlockSpec[] }).blocks;
+const photoBlockAt = byPlace((blocksFile as unknown as { blocks: BlockSpec[] }).blocks, 2);
 
 interface Look {
   kind: Kind;
@@ -53,6 +62,7 @@ interface Look {
   top: number;
   wall: Rgb;
   wall2: Rgb;
+  lower: Rgb;
   trim: Rgb;
   stone: Rgb;
   cornice: Rgb;
@@ -64,6 +74,7 @@ interface Look {
   blank: boolean;
   bays: boolean;
   balconies: boolean;
+  garage: number;
   flat: boolean;
   signed: boolean;
   units: number;
@@ -100,7 +111,7 @@ function facesShops(w: Wall): string | undefined {
 
 const photoFor = (b: BuildingData): BlockSpec | undefined => {
   const { ob } = b.was ?? b;
-  return ob && photoBlocks.find((s) => (s.at[0] - ob[0]) ** 2 + (s.at[1] - ob[1]) ** 2 < 4);
+  return ob && photoBlockAt(ob[0], ob[1]);
 };
 
 /** True for buildings matched to a photo, which skips every guess about what they are. */
@@ -148,13 +159,13 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
   const modern = kind === 'modern' ? pick([['#8d939a', '#55595f'], ['#c9ccce', '#4a4e54'], ['#d8d5cc', '#7b4a40'], ['#a9adb0', '#e4e4e0'], ['#6b7178', '#b9a58c']], R()) : null;
   const wall = photo?.wall ?? modern?.[0] ?? (siding ? pick(['#d9d4c7', '#e6e3da', '#b9bcc0', '#cdbf9f', '#9fa8a4', '#c2b7a4'], R()) : brick);
   const wall2 = photo?.wall2 ?? modern?.[1] ?? (siding ? brick : wall);
-  const signed = !!(b.n || b.br);
+  const signed = !!(b.n || b.br) && !hasShopSign(b);
   const ground = photo?.ground ?? (kind === 'shops' ? (signed ? 4.45 : 3.7) : kind === 'strip' ? Math.max(3.6, Math.min(5, b.h - 0.9)) : kind === 'modern' ? 3.3 : 2.95);
   const floor = 2.95;
   const base = kind === 'walkup' ? 0.75 : kind === 'garden' || kind === 'row' ? 0.5 : 0;
   return {
     kind, floors, ground, floor, base, top: base + ground + (floors - 1) * floor + (kind === 'strip' ? 0.95 : kind === 'garden' || kind === 'row' ? 0.25 : 0.75),
-    wall: rgb(wall), wall2: rgb(wall2),
+    wall: rgb(wall), wall2: rgb(wall2), lower: rgb(photo?.lower ?? wall2),
     trim: rgb(photo?.trim ?? (kind === 'modern' ? '#7b7f85' : '#f1f1ee')),
     stone: rgb(pick(['#cfc8b8', '#d8d3c6', '#c4bcab'], R())),
     cornice: rgb(photo?.cornice ?? (kind === 'walkup' ? pick(['#d9c48e', '#efece2', '#5d4a3a', '#e9e2cc', '#4f5a55'], R()) : pick(['#efece2', '#3b3f45', '#6b3a33', '#d8d1be'], R()))),
@@ -166,6 +177,7 @@ function lookOf(b: BuildingData, downtown: string | undefined, R: () => number):
     blank: photo?.blank === true,
     bays: photo?.bays ?? (kind === 'walkup' ? R() < 0.66 : kind === 'shops' && R() < 0.4),
     balconies: photo?.balconies ?? (kind === 'garden' ? R() < 0.45 : kind === 'modern' && R() < 0.6),
+    garage: photo?.garage ?? 0,
     flat: photo?.flat === true,
     signed, units,
   };
@@ -283,7 +295,47 @@ export function blockFloor(b: BuildingData): number {
   return ground.avgY + (ground.maxY - ground.avgY) * 0.45;
 }
 
+/** The strip of an outline between two shares of its width, seen from the front. */
+function sliceOf(b: BuildingData, face: number, from: number, to: number): BuildingData {
+  const [rx, rz] = [Math.cos(face), -Math.sin(face)];
+  const along = b.p.map((p) => p[0] * rx + p[1] * rz);
+  const [lo, wide] = [Math.min(...along), Math.max(...along) - Math.min(...along)];
+  let p = b.p;
+  for (const [cut, side] of [[lo + wide * from, 1], [lo + wide * to, -1]]) {
+    const kept: [number, number][] = [];
+    p.forEach((c, i) => {
+      const n = p[(i + 1) % p.length];
+      const [u, v] = [(c[0] * rx + c[1] * rz - cut) * side, (n[0] * rx + n[1] * rz - cut) * side];
+      if (u >= 0) kept.push(c);
+      if (u * v < 0) kept.push([c[0] + ((n[0] - c[0]) * u) / (u - v), c[1] + ((n[1] - c[1]) * u) / (u - v)]);
+    });
+    p = kept;
+  }
+  const [, , ux, uz] = b.ob!;
+  const span = (x: number, z: number): [number, number] => {
+    const at = p.map((q) => q[0] * x + q[1] * z);
+    return [(Math.max(...at) + Math.min(...at)) / 2, (Math.max(...at) - Math.min(...at)) / 2];
+  };
+  const [[l, hl], [w, hw]] = [span(ux, uz), span(-uz, ux)];
+  return { ...b, p, ob: [l * ux - w * uz, l * uz + w * ux, ux, uz, hl, hw], was: b.was ?? b };
+}
+
 export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSite, seed: number): void {
+  const photo = photoFor(building);
+  if (!photo?.parts) return drawWhole(h, building, site, seed, building);
+  let from = 0;
+  photo.parts.forEach(([to, look], i) => {
+    const part = sliceOf(building, photo.face ?? building.f ?? 0, from, to);
+    drawWhole(h, { ...part, room: { ...building.room, ...look } }, site, seed + i * 977, building);
+    from = to;
+  });
+  // The wires go to the whole building
+  const y = blockFloor(building) + 3.6;
+  wireCorners.set(building, building.p.map(([x, z]) => [x, y, z]));
+}
+
+/** `outline` is the building on the map that this one is part of, or itself. */
+function drawWhole(h: HouseBuilder, building: BuildingData, site: HouseSite, seed: number, outline: BuildingData): void {
   const face = photoFor(building)?.face;
   const b = face === undefined ? building : { ...building, f: face };
   const R = rand(seed);
@@ -297,8 +349,9 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
   const low = ground.minY - y0 - 0.4;
   const { base, top, stone, trim, wall, wall2 } = k;
   h.stucco = k.stucco;
+  h.age(b.ob![0], b.ob![1], k.kind === 'modern');
   const body = k.siding ? h.wall : h.brick;
-  wireCorners.set(b, pts.map(([x, z]) => [x, y0 + top - 0.5, z]));
+  wireCorners.set(building, pts.map(([x, z]) => [x, y0 + top - 0.5, z]));
   const floorY = (i: number): number => (i === 0 ? base : base + k.ground + (i - 1) * k.floor);
 
   /** A band standing out from a stretch of wall: sill courses, cornices and signs. */
@@ -419,6 +472,12 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
       // The named business has its own front in the middle
       if (hole && c > hole[0] && a < hole[1]) continue;
       const head = Math.min(2.95, tall - 0.95);
+      if (i >= n - k.garage) {
+        const [gw, gh] = [Math.min(3.4, c - a), Math.min(3, tall - 0.95)];
+        h.hung('f', (a + c) / 2, 0.02, gw + 0.24, gh + 0.12, 'solid', dark, 0.03, 0);
+        h.hung('f', (a + c) / 2, 0.02, gw, gh, 'garage', trim, 0.05, 0);
+        continue;
+      }
       h.panel('solid', [a, 0.02, 0.03], [c, 0.02, 0.03], [c, head, 0.03], [a, head, 0.03], dark);
       const doorAt = (i + (b.c ?? 0)) % 2 ? a + 0.62 : c - 0.62;
       const [g0, g1] = doorAt < x0 + w / 2 ? [a + 1.2, c - 0.06] : [a + 0.06, c - 1.2];
@@ -449,8 +508,8 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
     const [fx, fz] = [Math.sin(b.f ?? 0), Math.cos(b.f ?? 0)];
     let best = -Infinity;
     let hole: [number, number] | null = null;
-    b.p.forEach((p, i) => {
-      const q = b.p[(i + 1) % b.p.length];
+    outline.p.forEach((p, i) => {
+      const q = outline.p[(i + 1) % outline.p.length];
       const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (len < 0.5) return;
       const s = w.nx * -(q[1] - p[1]) + w.nz * (q[0] - p[0]) < 0 ? -1 : 1;
@@ -475,12 +534,24 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
     const lower = k.siding && (k.kind === 'shops' || k.kind === 'modern');
 
     if (lower) {
-      h.side(h.brick, a, 0, c, 0, low, k.ground, wall2);
+      h.side(h.brick, a, 0, c, 0, low, k.ground, k.lower);
       h.side(h.wall, a, 0, c, 0, k.ground, top, wall);
     } else h.side(body, a, 0, c, 0, low, top, wall);
     if (base > 0.3 && show) h.box(a, low, 0, c, base - 0.05, 0.05, rgb('#a9a69f'), 'kb', 'concrete');
 
     if (w.party) continue;
+    if (!w.front && L > 5) {
+      const at = (x: number, z: number): [number, number] => [w.cx + w.nz * x + w.nx * z, w.cz - w.nx * x + w.nz * z];
+      blockThings(h, L, Math.min(0.3, getTerrainHeight(...at(0, 0.3)) - y0), top, Math.max(1, k.floors * (k.kind === 'walkup' || k.kind === 'garden' ? 2 : 1)), [w.cx, w.cz], (x) => site.street(...at(x, 0.3)) > 0.9 && !site.blocked(...at(x, 0.5), 0.1));
+      // Carts for the shop and the flats above it, along the side wall near the street
+      const end = site.street(...at(L / 2 - 1, 1)) < site.street(...at(1 - L / 2, 1)) ? 1 : -1;
+      const carts = k.kind === 'modern' || spotHash(w.cx, w.cz, 80) < 0.35 ? 0 : 2 + Math.floor(spotHash(w.cx, w.cz, 81) * 2.9);
+      for (let i = 0; i < carts; i++) {
+        const [x, z] = at(end * (L / 2 - 1.3 - i * 0.74), 0.5);
+        if (i * 0.74 > L - 2.6 || site.curb(x, z) < 2 || site.blocked(x, z, 0.2)) continue;
+        if (h.planning) houseBarrels.push([x, z, Math.atan2(w.nx, w.nz) + (spotHash(x, z, 82) - 0.5) * 0.3, i % 2 ? 0x26282b : i ? 0x4a2a26 : 0x1d3f8a]);
+      }
+    }
 
     if (k.kind === 'strip') {
       if (front) {
@@ -536,7 +607,8 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
         const step = 3.4;
         for (let x = a + 2; x < c - 1.6; x += step) {
           if (Math.abs(x) < 1.9) continue;
-          h.hung('f', x, 0.55, 2.5, 2.1, 'shop', rgb('#7b7f85'), 0.05, 0);
+          if (k.blank) h.hung('f', x, 1.1, 1.7, 1.7, 'winPair', trim, 0.05, 0);
+          else h.hung('f', x, 0.55, 2.5, 2.1, 'shop', rgb('#7b7f85'), 0.05, 0);
         }
         h.hung('f', 0, 0.02, 2.9, 2.75, 'solid', dark, 0.04, 0);
         h.hung('f', -0.62, 0.05, 1.05, 2.2, 'shopDoor', rgb('#9a9ea3'), 0.07, 0);
@@ -556,7 +628,15 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
         taken.push(x);
         bay(x, k.ground + 0.2, top, 1, 1.35, 0.8);
       }
-      if (show) {
+      const gallery = front && k.balconies;
+      if (gallery) for (let f = 1; f < k.floors; f++) {
+        // One long balcony per floor, with glass doors behind it
+        const y = floorY(f);
+        h.box(a, y - 0.22, 0, c, y + 0.06, 1, trim, 'k');
+        h.railing([a + 0.05, y + 0.06, 0.95], [c - 0.05, y + 0.06, 0.95], dark, 'iron', 0.95);
+        for (let x = a + 1.6; x < c - 1; x += 3.3) h.hung('f', x, y + 0.1, 1.8, 2.1, 'slider', trim, 0.05, 0);
+      }
+      if (show && !gallery) {
         const n = Math.max(1, Math.round(L / (front ? 2.35 : 3.3)));
         for (let f = 1; f < k.floors; f++) for (let i = 0; i < n; i++) {
           const x = a + ((i + 0.5) * L) / n;
@@ -647,4 +727,5 @@ export function drawBlock(h: HouseBuilder, building: BuildingData, site: HouseSi
     else h.box(px - 0.1, flat, pz - 0.1, px + 0.1, flat + 0.7, pz + 0.1, rgb('#6f7175'), 'b');
   }
   h.stucco = false;
+  h.clean = false;
 }

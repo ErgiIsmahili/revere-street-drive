@@ -351,6 +351,41 @@ check('the sky is the same for everyone', async () => {
   same(heard.cat, ['now night rain'], 'Cat gets it three hours after they left');
 });
 
+check('clouds, snow and the real weather, also with an old game in the room', async () => {
+  const w = world();
+  const [ann, bob, old] = ['ann', 'bob', 'old'].map((id) => w.phone(id));
+  await w.together(ann, bob, old);
+  const heard = { ann: [], bob: [], old: [] };
+  // The old game only knows `weather`
+  for (const p of [ann, bob]) p.room.on('sky', (m) => heard[p.id].push([m.type, m.kind, m.real?.lying].filter((v) => v !== undefined).join(' ')));
+  old.room.on('sky', (m) => heard.old.push(`${m.type} ${m.weather}`));
+  const real = { kind: 'snow', amount: 0.35, clouds: 1, lying: 0.4, wind: 5, temperature: -2 };
+  const snow = { part: 'sky', time: 'day', hour: null, weather: 'mist', kind: 'snow', real };
+  ann.room.send({ ...snow, type: 'hello' });
+  await w.run(1);
+  bob.room.send({ part: 'sky', type: 'hello', time: 'day', weather: 'clear', kind: 'clear', real: null });
+  old.room.send({ part: 'sky', type: 'hello', time: 'day', hour: null, weather: 'clear' });
+  await w.run(1);
+  same(heard, { ann: [], bob: ['now snow 0.4'], old: ['now mist'] }, 'they get what Ann has');
+  bob.room.send({ ...snow, type: 'real', time: 'night', real: { ...real, lying: 0.8 } });
+  await w.run(1);
+  bob.room.send({ ...snow, type: 'real', real: { ...real, lying: 0.8 } });
+  for (const odd of [null, 'snow', { kind: 'rain' }]) bob.room.send({ ...snow, type: 'real', real: odd });
+  await w.run(1);
+  same(heard, { ann: ['real snow 0.8'], bob: ['now snow 0.4'], old: ['now mist', 'real mist'] }, 'news of the weather, once, and nothing else changes');
+  // Two copies of the server, one of which has not heard the news yet
+  for (const [lying, at] of [[0.7, 2000], [0.8, 1000], [0.7, 2000], [0.8, 1000]]) bob.room.send({ ...snow, type: 'real', real: { ...real, lying, at } });
+  await w.run(1);
+  same(heard.ann, ['real snow 0.8', 'real snow 0.7'], 'older news does not come back');
+  heard.ann.length = 1;
+  old.room.send({ part: 'sky', type: 'pick', time: 'night', hour: null, weather: 'rain' });
+  await w.run(1);
+  same([heard.ann.at(-1), heard.bob.at(-1)], ['pick rain', 'pick rain'], 'the old game picks rain');
+  bob.room.send({ ...snow, type: 'real' });
+  await w.run(1);
+  same(heard.ann.length, 2, 'the real weather stays out once somebody has picked');
+});
+
 check('emotes', async () => {
   const w = world();
   const [ann, bob, cat] = ['ann', 'bob', 'cat'].map((id) => w.phone(id));

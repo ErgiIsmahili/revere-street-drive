@@ -8,6 +8,7 @@ export interface QualityPresetConfig {
   dprCap: number;
   shadows: boolean;
   shadowMapSize: number;
+  /** Half the width of what gets shadows, in meters. sunShadow.ts puts more of it ahead than behind. */
   shadowFrustum: number;
   bloom: boolean;
   ssao: boolean;
@@ -40,7 +41,7 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPresetConfig> = {
     dprCap: 1.35,
     shadows: true,
     shadowMapSize: 1536,
-    shadowFrustum: 76,
+    shadowFrustum: 80,
     bloom: false,
     ssao: false,
     smaa: false,
@@ -54,8 +55,8 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPresetConfig> = {
     label: 'High',
     dprCap: 1.75,
     shadows: true,
-    shadowMapSize: 2048,
-    shadowFrustum: 82,
+    shadowMapSize: 2560,
+    shadowFrustum: 96,
     bloom: true,
     ssao: true,
     smaa: true,
@@ -70,7 +71,7 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPresetConfig> = {
     dprCap: 2.0,
     shadows: true,
     shadowMapSize: 3072,
-    shadowFrustum: 96,
+    shadowFrustum: 110,
     bloom: true,
     ssao: true,
     smaa: true,

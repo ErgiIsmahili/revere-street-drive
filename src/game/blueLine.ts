@@ -6,6 +6,7 @@ import { inRailCut, nearDeck, wireShare } from '../data/crossings';
 import { beachmontFloor, buildBeachmontStation, buildRaisedLine, buildWelcomeSign, HALF_LENGTH, setStationLamps } from './beachmontStation';
 import { buildRevereBeachStation, REVERE_BEACH, REVERE_BEACH_LENGTH, revereBeachFloor, revereBeachMachines } from './revereBeachStation';
 import { loadModel } from './downloads';
+import { snowHold } from './groundCover';
 import { gameStarted } from './startup';
 import { RoadClearanceGrid, SpatialColliderGrid } from './spatialGrid';
 import {
@@ -747,11 +748,11 @@ export class BlueLineSystem {
     }
 
     // 2. Twin gleaming steel rails along BOTH tracks (4 ribbons total, standard gauge 1.435m)
-    const railMat = new THREE.MeshStandardMaterial({
+    const railMat = snowHold(new THREE.MeshStandardMaterial({
       color: 0xb8c2cc,
       roughness: 0.24,
       metalness: 0.88,
-    });
+    }), 0);
     const rPos: number[] = [];
     const rNorm: number[] = [];
     const rUv: number[] = [];

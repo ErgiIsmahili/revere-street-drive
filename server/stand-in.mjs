@@ -237,6 +237,10 @@ export class Cloudflare {
   usedUp = false;
   /** Whatever the code threw. */
   errors = [];
+  /** What the server gets when it asks another one, for example for the weather. Nothing, unless a test or local.mjs sets it. */
+  outside = async () => {
+    throw new TypeError('fetch failed');
+  };
   current = null;
 
   /** `code` is server/cloudflare/worker.js. `time` can be a clock that runs faster than the real one. */
@@ -260,7 +264,8 @@ export class Cloudflare {
     };
     const module = { exports: {} };
     const context = vm.createContext({
-      ...{ module, exports: module.exports, URL, console, Response: Answer, WebSocketPair: pair, crypto, TextEncoder },
+      ...{ module, exports: module.exports, URL, console, Response: Answer, WebSocketPair: pair, crypto, TextEncoder, AbortSignal },
+      fetch: (url, init) => this.outside(url, init),
       require: () => ({ DurableObject }),
       setTimeout: (work, ms) => this.current.startTimer(work, ms),
       clearTimeout: (id) => this.current.stopTimer(id),

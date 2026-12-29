@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext } from './context';
 import { parkCourts, type ParkCourt } from './parkSpots';
+import type { Season } from './season';
 
 export interface BenchSnapshot {
   startupMs: number;
@@ -28,6 +29,8 @@ export interface BenchCameraPose {
   pitch?: number;
   fov?: number;
   relativeY?: boolean;
+  /** Leaves the player's car where it is, to take a picture of it. */
+  keepCar?: boolean;
 }
 
 /** What the checks use of the GPS. */
@@ -58,6 +61,8 @@ export interface BenchHooks {
   setHudVisible?: (visible: boolean) => void;
   setTimeOfDay: (t: 'day' | 'golden' | 'night') => void;
   setClock?: (hour: number) => void;
+  setSeason?: (season: Season) => void;
+  setWeather?: (weather: string) => void;
   setCameraMode: (c: string) => void;
   setQuality?: (q: string) => void;
   getQuality?: () => string;
@@ -91,6 +96,9 @@ export interface RevereBenchApi {
   setTimeOfDay: (t: 'day' | 'golden' | 'night') => void;
   /** The sky at an hour of the clock in Revere, 0 to 24. */
   setClock: (hour: number) => void;
+  setSeason: (season: Season) => void;
+  /** A kind of weather, or 'snowy' for snow on the ground under a clear sky. */
+  setWeather: (weather: string) => void;
   setCameraMode: (c: string) => void;
   setQuality: (q: string) => void;
   setCarModel: (id: string) => void;
@@ -174,6 +182,8 @@ export class BenchTelemetry {
       setHudVisible: (visible) => hooks.setHudVisible?.(visible),
       setTimeOfDay: (t) => hooks.setTimeOfDay(t),
       setClock: (hour) => hooks.setClock?.(hour),
+      setSeason: (season) => hooks.setSeason?.(season),
+      setWeather: (weather) => hooks.setWeather?.(weather),
       setCameraMode: (c) => hooks.setCameraMode(c),
       setQuality: (q) => hooks.setQuality?.(q),
       setCarModel: (id) => hooks.setCarModel?.(id),

@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import Page, Route, sync_playwright
 
-from play_common import DEVICES, LOADING_STEPS, ROOT, SHOTS, frames, launch, serve, show_loading_steps, wait_ready, watch_errors
+from play_common import DEVICES, LOADING_STEPS, ROOT, SHOTS, frames, launch, serve, show_loading_steps, still_weather, wait_ready, watch_errors
 
 DIST = ROOT / "dist"
 SPOTS = ["revere-beach-blvd", "city-hall", "library", "shirley-ave", "beachmont"]
@@ -883,6 +883,70 @@ def rev_it(page: Page, name: str) -> None:
     }""")
 
 
+def run_into_it(page: Page, name: str) -> None:
+    """A crash is heard, leaves its marks on the car, and is gone after a reset. verify-sounds.mjs and verify-dents.mjs have the rest."""
+    page.evaluate("""() => {
+      const { car, audio } = __revereBench.game();
+      __revereBench.setCarModel('camry');
+      __revereBench.teleportToLandmark('revere-beach-blvd');
+      if (!audio.isEnabled()) document.getElementById('btn-audio').click();
+      window.marks = () => ({ worn: car.damage.dents.worn, bent: car.damage.dents.bent, copies: car.damage.panels.filter((p) => p.bent).length });
+    }""")
+    page.wait_for_function("() => __revereBench.game().audio.city?.tell && __revereBench.game().car.damage.dents", timeout=60_000)
+    page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); }")
+    lamps = page.evaluate("() => __revereBench.game().car.damage.told?.dentLamps.value.toArray() ?? [0, 0, 0, 0]")
+    check(lamps == [0, 0, 0, 0], "a car nobody ran into has four whole lamps", str(lamps))
+    plays = page.evaluate("""() => {
+      const { audio } = __revereBench.game();
+      // The last 3 seconds, since one picture can take a whole second here and a crash is over sooner
+      const ears = [0, 0.7, 1.4, 2.1].map((late) => {
+        const ear = Object.assign(audio.ctx.createAnalyser(), { fftSize: 32768 });
+        audio.cityGain.connect(new DelayNode(audio.ctx, { maxDelayTime: 3, delayTime: late })).connect(ear);
+        return ear;
+      });
+      window.cityLevel = () => {
+        let loudest = 0;
+        for (const ear of ears) {
+          const wave = new Float32Array(ear.fftSize);
+          ear.getFloatTimeDomainData(wave);
+          for (let i = 0; i < wave.length; i += 1024) loudest = Math.max(loudest, wave.subarray(i, i + 1024).reduce((sum, v) => sum + v * v, 0));
+        }
+        return Math.sqrt(loudest / 1024);
+      };
+      return audio.ctx.state === 'running';
+    }""")
+    page.evaluate("() => __revereBench.step(1)")
+    page.wait_for_timeout(1500)
+    street = page.evaluate("() => cityLevel()")
+    # Into the nearest wall, at 35 mph
+    page.evaluate("""() => {
+      const { car, world } = __revereBench.game();
+      for (let far = 3; far < 300; far += 0.7) for (let a = 0; a < 6.28; a += 0.1) {
+        const { hit, x, z, nx, nz } = world.collider.resolveCircle(car.x + Math.sin(a) * far, car.z - Math.cos(a) * far, 1.45);
+        if (!hit) continue;
+        car.teleport(x + nx * 0.02, z + nz * 0.02, Math.atan2(-nx, nz));
+        [car.vx, car.vz] = [-nx * 15.6, -nz * 15.6];
+        __revereBench.step(0.1, 1 / 60);
+        return;
+      }
+    }""")
+    loudest = 0.0
+    for _ in range(12):
+        loudest = max(loudest, page.evaluate("() => cityLevel()"))
+        page.wait_for_timeout(40)
+    marks = page.evaluate("() => marks()")
+    if plays:
+        check(street > 0.0001 and loudest > 4 * street, "the city is heard, and a crash over it", f"{street:.4f} and {loudest:.4f}")
+    check(marks["worn"] and marks["bent"], "it leaves its marks on the car", str(marks))
+    check((marks["copies"] > 0) == (name != "phone"), "and a phone keeps no second copy of the car for them" if name == "phone" else "and bends its metal", str(marks))
+    page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); document.getElementById('btn-audio').click(); }")
+    marks = page.evaluate("() => marks()")
+    check(marks == {"worn": False, "bent": False, "copies": 0}, "it is as good as new after a reset", str(marks))
+    page.wait_for_timeout(4000)  # longer than what cityLevel listens back
+    if plays:
+        check(page.evaluate("() => cityLevel()") < 0.0001, "and all is quiet once the sound is off")
+
+
 def meet_the_end(page: Page, name: str) -> None:
     """Drives and walks into the barriers where the map ends. verify-map-end.mjs has the rest of it."""
 
@@ -920,6 +984,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     print(f"\n{name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
+    still_weather(ctx)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     page.add_init_script(LOADING_STEPS)
@@ -962,6 +1027,7 @@ def play(browser: Any, base: str, name: str) -> dict[str, Image.Image]:
     page.keyboard.press("g")
 
     rev_it(page, name)
+    run_into_it(page, name)
 
     page.evaluate("() => __revereBench.enterOnFootAt(__revereBench.getSnapshot().position.x + 4, __revereBench.getSnapshot().position.z)")
     frames(page, 8)
@@ -1034,6 +1100,7 @@ def loading_film(browser: Any, base: str, name: str) -> None:
     print(f"\nloading screen, {name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
+    still_weather(ctx)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     errors = watch_errors(page)
@@ -1083,6 +1150,7 @@ def bad_signal(browser: Any, base: str, name: str) -> None:
     print(f"\na bad signal, {name}")
     device, query = DEVICES[name]
     ctx = browser.new_context(**device)
+    still_weather(ctx)
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     crashes: list[str] = []

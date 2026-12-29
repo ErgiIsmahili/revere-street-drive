@@ -19,6 +19,6 @@ for line in sys.stdin:
 folder = Path(sys.argv[1])
 folder.mkdir(parents=True, exist_ok=True)
 for name, rows in parts.items():
-    path = folder / f"{re.sub(r'[^A-Za-z0-9._-]', '_', name)}.jpg"
+    path = folder / re.sub(r"[^A-Za-z0-9._-]", "_", name if name.endswith((".png", ".webp")) else f"{name}.jpg")
     path.write_bytes(base64.b64decode("".join(rows[k] for k in sorted(rows))))
     print(path)

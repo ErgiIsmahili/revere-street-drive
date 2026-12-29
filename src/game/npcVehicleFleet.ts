@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadModel } from './downloads';
+import { snowHold } from './groundCover';
 import { gameStarted } from './startup';
 import {
   buildChunkedInstancedMesh,
+  buildChunkedShadows,
   InstancedPlacement,
   releaseGeometryCpuArraysOnUpload,
   SpatialChunkManager,
@@ -71,6 +73,8 @@ export const FAR_COLORS: Record<string, number> = { sedan_silver: 0xc4c9ce, suv_
 const NEAR_CARS = 46;
 const FAR_CARS = 230;
 const CAR_CHUNK = 60;
+/** How far away parked cars still throw shadows. */
+const CAR_SHADOWS = 65;
 
 /**
  * Merges the points of a car model that share a small cube, and paints what is left with the picture's colors.
@@ -385,7 +389,8 @@ export function mountChunkedParkedGlbFleet(
       if (!asset) continue;
       loadedAny = true;
       for (const part of asset.parts) {
-        buildChunkedInstancedMesh(part.geom, part.mat, list, glbGroup, chunkMgr, {
+        // Snow stays on parked cars, but not on the same models driving by
+        buildChunkedInstancedMesh(part.geom, snowHold(part.mat.clone(), 1), list, glbGroup, chunkMgr, {
           chunkSize: CAR_CHUNK,
           maxDist: NEAR_CARS,
           castShadow: false,
@@ -394,7 +399,7 @@ export function mountChunkedParkedGlbFleet(
       }
     }
     // Farther away every car is one of two light shapes in its own color
-    const farPaint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.25, envMapIntensity: 1.5 });
+    const farPaint = snowHold(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.25, envMapIntensity: 1.5 }), 1);
     const shapes = results.filter((r) => r.asset?.far).map((r) => r.asset!);
     for (const shape of shapes) {
       const placed: InstancedPlacement[] = [];
@@ -407,8 +412,12 @@ export function mountChunkedParkedGlbFleet(
         minDist: NEAR_CARS,
         maxDist: FAR_CARS,
         useColors: true,
+        castShadow: true,
+        shadowDist: CAR_SHADOWS,
         receiveShadow: true,
       });
+      // Nearby the same shapes throw the shadows of the full models, at a tenth of the work
+      buildChunkedShadows(shape.far!, placed, glbGroup, chunkMgr, { chunkSize: CAR_CHUNK, maxDist: NEAR_CARS });
     }
     if (loadedAny) {
       parent.add(glbGroup);
