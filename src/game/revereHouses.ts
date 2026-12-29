@@ -4419,7 +4419,8 @@ export class HouseBuilder {
         else {
           if (top === 'rail') for (const y of [0.3, 0.7]) this.panel('solid', [p, hp + y - 0.06, mp], [q, hq + y - 0.06, mq], [q, hq + y + 0.06, mq], [p, hp + y + 0.06, mp], bar);
           else this.panel(bars, [p, hp, mp], [q, hq, mq], [q, hq + high, mq], [p, hp + high, mp], bar);
-          for (const [x, y, z] of i === 1 ? [[p, hp, mp], [q, hq, mq]] : [[q, hq, mq]]) this.box(x - 0.04, y - 0.02, z - 0.04, x + 0.04, y + high + 0.05, z + 0.04, bar, 'b');
+          // None where a pillar stands
+          for (const [x, y, z] of i === 1 ? [[p, hp, mp], [q, hq, mq]] : [[q, hq, mq]]) if (!pillars || (x > a && x < b)) this.box(x - 0.04, y - 0.02, z - 0.04, x + 0.04, y + high + 0.05, z + 0.04, bar, 'b');
         }
       }
       if (fill) {
