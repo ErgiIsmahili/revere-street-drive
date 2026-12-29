@@ -6,12 +6,14 @@
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readTapes } from './engine-tapes.mjs';
 import { loadGame } from './traffic-map.mjs';
 
-const { engineOf, EngineMix, Gearbox, CAR_BODIES } = await loadGame(`
+const { engineOf, EngineMix, Gearbox, CAR_BODIES, BANK_RATE, ENGINE_BANKS } = await loadGame(`
   export { engineOf } from './src/game/engines';
   export { EngineMix } from './src/game/engineVoice';
   export { Gearbox } from './src/game/gearbox';
+  export { BANK_RATE, ENGINE_BANKS } from './src/data/engineLoops';
   export { CAR_BODIES } from './src/game/carModels';`);
 
 let failed = 0;
@@ -25,6 +27,11 @@ const BLOCK = 128;
 const FRAME = 1 / 60;
 const db = (x) => 20 * Math.log10(x + 1e-9);
 
+const tapes = readTapes({ BANK_RATE, ENGINE_BANKS });
+/** Without a recording, as it is while that is still on its way: npm run verify:engine -- --synth */
+const synth = process.argv.includes('--synth');
+const heardAs = (engine) => (synth ? { engine } : { engine, tape: tapes[engine.tape.bank] });
+
 /** Seconds of each part: it starts and stands, pulls away with the pedal down, boosts, lifts off, brakes, stands, and is switched off. */
 const PARTS = { stand: [0, 3], pull: [3, 7], boost: [7, 9], coast: [9, 11.5], brake: [11.5, 15], rest: [15, 17], off: [17, 19] };
 const partAt = (t) => Object.keys(PARTS).find((name) => t < PARTS[name][1]) ?? 'off';
@@ -32,7 +39,7 @@ const partAt = (t) => Object.keys(PARTS).find((name) => t < PARTS[name][1]) ?? '
 function drive(engine) {
   const mix = new EngineMix(RATE);
   const box = new Gearbox();
-  mix.hear({ engine });
+  mix.hear(heardAs(engine));
   mix.hear({ run: true, crank: true });
   const seconds = PARTS.off[1];
   const [left, right] = [new Float32Array(seconds * RATE), new Float32Array(seconds * RATE)];
@@ -75,7 +82,7 @@ function loud(wave, [from, to], hz = 350) {
 /** How strong the note is that `times` a turn makes at a steady speed, against one that has no reason to be there. */
 function note(engine, times) {
   const mix = new EngineMix(RATE);
-  mix.hear({ engine });
+  mix.hear(heardAs(engine));
   mix.hear({ run: true, crank: false });
   const rpm = engine.redline * 0.6;
   mix.hear({ rpm, load: 0.8, nitro: false });
