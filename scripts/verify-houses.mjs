@@ -6,7 +6,8 @@
  *                                      add -- --at=x,z to see how one building stands
  *
  * Fails if a wall, porch, stair, bay, railing, fence or roof edge of any building is past the curb, if the
- * outline cars bump into is, if a number in its shapes is not one (a field in houseSpecs.json that cannot be), or if a wall takes up a sidewalk that has room beside it. After changing streets
+ * outline cars bump into is, if a number in its shapes is not one (a field in houseSpecs.json that cannot be), if a field of a building matched to
+ * a photo has a value the drawing code does not know, or if a wall takes up a sidewalk that has room beside it. After changing streets
  * or houses, `npm run fit:houses` works out again how each building fits.
  */
 import { createHash } from 'node:crypto';
@@ -18,6 +19,58 @@ const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slic
 const SLACK = 0.05;
 /** Paving slips a little under the edge of the asphalt, so no grass shows between them. */
 const TUCK = 0.8;
+
+// ---- values that the fields of the homes and blocks matched to photos can have, for those that the drawing code takes apart
+const num = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
+const color = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v);
+const paint = (v) => color(v) || ['white', 'iron', 'red', 'brown', 'gray', 'none'].includes(v);
+const list = (v, a, b) => Array.isArray(v) && v.length >= a && v.length <= b;
+/** A list whose entries, as far as there are any, pass one test each. null stands for one left out, except where a number has to be. */
+const row = (v, least, ...tests) => list(v, least, tests.length) && v.every((e, i) => (e === null && i >= least) || tests[i](e));
+const of1 = (...names) => (v) => names.includes(v);
+const across = (v) => num(v, -1, 1);
+const m = (a, b) => (v) => num(v, a, b);
+const HOMES = {
+  clip: (v) => num(v, 0.1, 0.7) || row(v, 2, m(0.1, 0.7), (w) => typeof w === 'string' && w.split(' ').every(of1('roof', 'deck', 'gables', 'dormers', 'fore', 'bay'))),
+  overhang: (v) => row(v, 1, m(0.1, 1.5), across, across) && v.length !== 2 && (v.length < 3 || v[1] < v[2]),
+  hood: (v) => ['none', 'gable', 'flat', 'lean'].includes(v) || row(v, 1, of1('gable', 'flat', 'lean'), m(1.2, 6), m(0.4, 2), color),
+  roofDormers: (v) => list(v, 1, 6) && v.every((e) => row(e, 2, across, m(0.8, 9), of1('gable', 'hip', 'shed', 'flat'), (w) => /^[123abdsvo]{0,6}$/.test(w), color)),
+  bay: (v) => row(v, 2, across, m(1, 5), m(0, 3)) && !(v[2] >= v[1]),
+  bay2: (v) => HOMES.bay(v),
+  deckSolid: of1(true, 'all', 'ground'),
+  deckPosts: (v) => /^(brick|stone|concrete|wood|iron)( #[0-9a-f]{6})?$/.test(v),
+  upRail: paint,
+  upPosts: (v) => paint(v) || /^iron #[0-9a-f]{6}$/.test(v),
+  garageWidth: m(2, 7),
+  sideGarage: (v) => row(v, 1, of1('left', 'right'), m(0, 25), m(2, 7)),
+  foyerTop: m(2.2, 6),
+  ramp: (v) => row(v, 1, of1('left', 'right', 'front'), paint, of1(0, 1)),
+  type: of1('gable', 'gambrel', 'hip', 'side', 'flat', 'mansard', 'dutch'),
+  dormer: (v) => of1(true, false, 'full', 'none')(v) || (row(v, 2, across, across) && v[0] < v[1]),
+  behind: (v) => rear(v, 1.2, 20),
+  above: (v) => rear(v, 0, 10),
+  ridge: m(-0.8, 0.8),
+  saltbox: (v) => row(v, 2, of1('left', 'right', 'back'), m(-6, 6)) && (v[0] === 'back' ? v[1] !== 0 : v[1] > 0),
+  inset: (v) => row(v, 3, across, across, m(0.2, 4)) && v[0] < v[1],
+  timber: (v) => row(v, 2, (w) => typeof w === 'string' && w.split(' ').every((s) => /^(all|attic|[0-4])$/.test(s)), color),
+  tower: (v) => row(v, 4, across, of1('round', 'square', 'eight'), m(1.4, 7), m(1, 5), m(0, 3), m(0.4, 7)) && !(v[4] >= v[3]),
+};
+/** A part behind the house or on top of it: from where to where, and how many meters behind the front it begins. */
+const rear = (v, least, most) => v !== null && typeof v === 'object' && row(v.span, 2, m(-1.3, 1.3), m(-1.3, 1.3)) && v.span[0] < v.span[1] && (v.back === undefined || num(v.back, least, most)) && !v.door && !v.decks && !v.garage;
+const BLOCKS = {
+  blank: of1(true, false, 'front', 'all'),
+  arched: of1('all', 'ground', 'top'),
+  corner: (v) => row(v, 2, of1('left', 'right'), m(0.8, 5)),
+};
+const strange = [];
+const look = (spec, rules, at) => {
+  for (const [k, ok] of Object.entries(rules)) if (spec[k] !== undefined && !ok(spec[k])) strange.push(`${at}: ${k} ${JSON.stringify(spec[k])}`);
+  for (const part of spec.parts ?? []) look(Array.isArray(part) ? part[1] : part, rules, at);
+  for (const part of [spec.behind, spec.above]) if (part) look(part, rules, at);
+};
+const read = (name) => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url), 'utf8'));
+for (const s of read('houseSpecs').houses) look(s, HOMES, `home at ${s.at}`);
+for (const s of read('blockSpecs').blocks) look(s, BLOCKS, `block at ${s.at}`);
 
 const started = performance.now();
 const city = await openCity(arg('root'));
@@ -72,6 +125,8 @@ const lost = Object.entries(roofsAt).filter(([at, roof]) => !mapped.has(at) || !
 console.log(`${Object.keys(roofsAt).length} roofs from the aerial photo, ${lost.length} without a building or not readable ${lost.slice(0, 5).join(' ')}`);
 console.log(`${rows.length} buildings drawn and measured in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 if (broken.length) console.log(`${broken.length} drawn with numbers that are none: ${broken.slice(0, 10).join('; ')}`);
-console.log(bad.length || lost.length || broken.length ? 'verify:houses FAILED' : 'verify:houses PASSED');
+if (strange.length) console.log(`${strange.length} fields with values that are not possible: ${strange.slice(0, 20).join('; ')}`);
+const failed = bad.length || lost.length || broken.length || strange.length;
+console.log(failed ? 'verify:houses FAILED' : 'verify:houses PASSED');
 // The game's loading helpers keep a message channel open, which would keep node waiting
-process.exit(bad.length || lost.length || broken.length ? 1 : 0);
+process.exit(failed ? 1 : 0);
