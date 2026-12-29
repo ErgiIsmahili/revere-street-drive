@@ -195,7 +195,12 @@ const spills = (m) => m.paving < -0.3 || m.cars < 0;
 function* fronts(spec) {
   const entry = spec.decks ? 'porch' : spec.entry ?? 'stoop';
   const without = spec.decks ? { decks: null, deckRoom: null, front: Array.from({ length: spec.floors }, (_, k) => spec.front?.[k] || (k ? '1@-.45 b@.45' : '')) } : {};
+  if (spec.deckOut || spec.deckBase) Object.assign(without, { deckOut: null, deckBase: null });
+  if (spec.sideDoor) without.sideDoor = null;
   const entries = [[0, {}]];
+  // A shallower deck is still more like it than none
+  if (spec.decks && spec.deckOut > 1.6) for (const share of [0.75, 0.5]) entries.push([1.4 - share, { deckOut: Math.max(1.3, spec.deckOut * share) }]);
+  if (spec.stairs?.startsWith('end')) entries.push([1, { stairs: 'front', deckOut: Math.min(spec.deckOut ?? 1.3, 1.3) }]);
   if (entry !== 'stoop') entries.push([2, { entry: 'stoop', ...without }]);
   entries.push([2.6, { entry: 'stoop', tight: true, ...without }]);
   entries.push([4.5, { entry: 'stoop', tight: true, raise: 0.4, foyer: null, garage: null, lower: null, ...without }]);
