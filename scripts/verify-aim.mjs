@@ -9,6 +9,7 @@ import { loadGame } from './traffic-map.mjs';
 const G = await loadGame(`
   export * from './src/game/aim';
   export * from './src/game/rangeRound';
+  export { stepsWithGun } from './src/game/locomotion';
   export * from './src/data/range';
   export { gunFree } from './src/data/gunFree';
   export { PLAYGROUNDS } from './src/data/streetLife';
@@ -35,7 +36,7 @@ const dice = (seed) => {
 const deg = (r) => (r * 180) / Math.PI;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const eye = { x: 0, y: 1.6, z: 0 };
-const NONE = { near: 0, slow: 0, follow: 0, pull: 0, grow: 0 };
+const NONE = { near: 0, slow: 0, follow: 0, pull: 0, grow: 0, snap: 0 };
 const now = (more) => ({ eye, marks: [], help: NONE, zoomed: false, moving: 0, busy: true, shooting: false, ...more });
 
 console.log('Looking around');
@@ -99,6 +100,31 @@ function follows(help, by, { seconds = 12, fps = 60, seed = 3, hands = true, sho
   check(follows(G.HELP.mouse, 'mouse').on === follows(NONE, 'mouse').on, 'a mouse gets no help');
   const slow = [30, 60, 120].map((fps) => mean(seeds.map((seed) => follows(G.HELP.touch, 'touch', { seed, fps }).on)));
   check(Math.max(...slow) - Math.min(...slow) < 0.12, 'as much on a slow phone as on a fast one', slow.map(say).join(', '));
+}
+
+{
+  // Starting to aim close to a target swings onto it. Further away, or with a mouse, it does not
+  const mark = { x: 0, y: 1.6, z: -15, radius: 0.25 };
+  const starts = (off, help) => {
+    const aim = new G.Aim(dice(2));
+    aim.face(off);
+    aim.snap(eye, [mark], help);
+    for (let i = 0; i < 24; i++) aim.update(1 / 60, now({ marks: [mark], help, busy: false }));
+    return Math.abs(aim.yaw);
+  };
+  check(starts(0.13, G.HELP.touch) < 0.01, 'starting to aim with a thumb swings onto a target close by', `${deg(0.13).toFixed(0)} degrees off, then ${deg(starts(0.13, G.HELP.touch)).toFixed(1)}`);
+  check(starts(0.5, G.HELP.touch) === 0.5 && starts(0.13, G.HELP.mouse) === 0.13, 'but not across half the screen, and not with a mouse');
+}
+
+console.log('The legs while aiming');
+{
+  const ways = Array.from({ length: 36 }, (_, i) => (i * Math.PI) / 18 - Math.PI);
+  const all = ways.map((w) => ({ w, s: G.stepsWithGun(Math.cos(w) * 2.2, Math.sin(w) * 2.2, true, false) }));
+  // Where the legs carry the body, against where it goes
+  const slides = all.map(({ w, s }) => Math.abs(wrap(w - (-s.legsYaw + (s.along < 0 ? Math.PI : 0)))));
+  check(Math.max(...slides) < 0.7 && all.every(({ s }) => Math.abs(s.legsYaw) < 1.2 && Math.abs(Math.abs(s.along) - 2.2) < 1e-9), 'they go wherever the player does, and the hips never twist too far', `${deg(Math.max(...slides)).toFixed(0)} degrees off at most`);
+  const forth = G.stepsWithGun(-0.2, 2, true, false);
+  check(!forth.back && G.stepsWithGun(-0.2, 2, true, true).back, 'straight to the side they keep what they were doing');
 }
 
 console.log('The trigger');
