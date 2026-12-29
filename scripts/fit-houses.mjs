@@ -200,6 +200,7 @@ function* fronts(spec) {
   if (spec.sideDoor) without.sideDoor = null;
   if (spec.sideGarage) without.sideGarage = null;
   if (spec.sidePorch) without.sidePorch = null;
+  if (spec.sideRooms) without.sideRooms = null;
   if (spec.ramp) without.ramp = null;
   if (spec.hood) without.hood = 'none';
   if (spec.deckRows) without.deckRows = null;
@@ -209,6 +210,7 @@ function* fronts(spec) {
   if (spec.stairs?.startsWith('end')) entries.push([1, { stairs: 'front', deckOut: Math.min(spec.deckOut ?? 1.3, 1.3) }]);
   if (spec.ramp) entries.push([1.5, { ramp: null }]);
   if (spec.sidePorch) entries.push([1.6, { sidePorch: null }]);
+  if (spec.sideRooms) entries.push([1.6, { sideRooms: null }]);
   if (entry !== 'stoop') entries.push([2, { entry: 'stoop', ...without }]);
   entries.push([2.6, { entry: 'stoop', tight: true, ...without }]);
   entries.push([4.5, { entry: 'stoop', tight: true, raise: 0.4, foyer: null, garage: null, lower: null, ...without }]);
