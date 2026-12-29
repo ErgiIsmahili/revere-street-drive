@@ -172,6 +172,9 @@ export function mountGunplay(ctx: GameContext): Gunplay {
   // The mouse
 
   const locked = (): boolean => document.pointerLockElement === canvas;
+  const map = document.getElementById('gps-panel')!;
+  /** The phone, the map or a full page is open, and the mouse is for that. */
+  const elsewhere = (): boolean => input.held || ctx.phone.isOpen || !map.classList.contains('hidden');
   /** Where a browser does not lend its mouse to the game, looking around takes a button held down. */
   let refused = false;
   let dragging = false;
@@ -302,7 +305,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       rounds: trigger.rounds,
       loaded: trigger.loading > 0 ? 1 - trigger.loading / PISTOL.reload : null,
       round: roundView(),
-      words: by === 'mouse' && !locked() && !refused ? [{ key: 'Click' }, ' to aim'] : null,
+      words: by === 'mouse' && !locked() && !refused && !elsewhere() ? [{ key: 'Click' }, ' to aim'] : null,
     });
   }
 
@@ -331,7 +334,10 @@ export function mountGunplay(ctx: GameContext): Gunplay {
           return;
         }
       }
-      if (input.held && locked()) document.exitPointerLock();
+      if (elsewhere()) {
+        held = zoomed = false;
+        if (locked()) document.exitPointerLock();
+      }
       const { drive } = input;
       const walks = Boolean(input.stick) || drive.forward || drive.backward || drive.left || drive.right;
       const runs = drive.boost && drive.forward && !held && !zoomed;
@@ -397,7 +403,7 @@ export function mountGunplay(ctx: GameContext): Gunplay {
       shots.update(dt);
       if (!out) return;
       const loading = trigger.loading > 0;
-      if (trigger.update(dt, held, armed.lowered < 0.2 && !input.held)) shoot();
+      if (trigger.update(dt, held, armed.lowered < 0.2 && !elsewhere())) shoot();
       if (!loading && trigger.loading > 0 && clicks.length === 0) clicks = [0.08, 0.72, 1.18];
       if (trigger.loading > 0) {
         while (clicks.length && PISTOL.reload - trigger.loading >= clicks[0]) {

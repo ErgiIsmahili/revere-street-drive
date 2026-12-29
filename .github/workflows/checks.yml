@@ -113,6 +113,27 @@ jobs:
           key: dist-${{ github.run_id }}
           path: dist
 
+  # On its own, since playing the rest as a computer already takes most of the time a job may
+  pistol:
+    name: The pistol (${{ matrix.device }})
+    needs: code
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [desktop, phone]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          key: dist-${{ github.run_id }}
+          path: dist
+          fail-on-cache-miss: true
+      - run: pip install --quiet playwright pillow
+      - run: python3 scripts/try-aim.py --only ${{ matrix.device }}
+
   play:
     name: Play the built game (${{ matrix.device }})
     needs: code
@@ -136,8 +157,6 @@ jobs:
         env:
           PICTURES: ${{ contains(github.event.head_commit.message, '[pictures]') && '1' || '' }}
         run: python3 scripts/smoke.py --only ${{ matrix.device }}
-      - name: The pistol
-        run: python3 scripts/try-aim.py --only ${{ matrix.device }}
       - uses: actions/cache/save@v4
         with:
           key: shots-${{ matrix.device }}-${{ github.run_id }}

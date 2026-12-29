@@ -84,7 +84,7 @@ def try_it(browser: Any, base: str, name: str) -> None:
     page = ctx.new_page()
     page.set_default_timeout(240_000)
     errors = watch_errors(page)
-    page.goto(f"{base}?bench=1&quality={'medium' if name == 'desktop' else 'low'}&time=day&season=summer{query}&aim")
+    page.goto(f"{base}?bench=1&quality={'medium' if name == 'desktop' and os.environ.get('PICTURES') else 'low'}&time=day&season=summer{query}&aim")
     wait_ready(page)
     page.evaluate("() => __revereBench.setDrawing(false)")
     # Somebody who has been through the beginning
@@ -203,6 +203,14 @@ def try_it(browser: Any, base: str, name: str) -> None:
     end = page.evaluate(f"() => ({{ state: {GUNS}.round.state, seconds: {GUNS}.round.seconds, shots: {GUNS}.round.shots, hits: {GUNS}.round.hits }})")
     check(end["state"] == "over", "all ten go down", end)
     picture(page, f"{name}-6-over")
+
+    # With the phone open the mouse is for the phone, and nothing goes off
+    page.evaluate(f"() => {{ {GUNS}.round.again(); __revereBench.game().phone.open(); {GUNS}.hold(true); }}")
+    step(page, 0.5)
+    quiet = page.evaluate(f"() => [{GUNS}.round.shots, document.pointerLockElement === null]")
+    check(quiet == [0, True], "with the phone open the mouse is free and nobody shoots", quiet)
+    page.evaluate(f"() => {{ {GUNS}.hold(false); __revereBench.game().phone.close(); }}")
+    step(page, 0.3)
 
     # Behind a container the camera comes closer instead of going through it
     page.evaluate("""() => {
