@@ -201,6 +201,11 @@ export interface HouseSpec {
   /** The fence, or the `yardWall`, stands only from here to there across the front, on more than one piece with a list. -1 and 1 are the ends of the lot. */
   fenceAt?: [number, number] | [number, number][];
   /**
+   * A tall vinyl fence along a side of the house, with a short piece from its front end back to the wall: which side, how high (1.75 m), and its color (white). Only
+   * homes that nobody has a photo of get one by chance.
+   */
+  sideFence?: ['left' | 'right', number?, string?];
+  /**
    * A wall along the sidewalk with openings for the steps and driveways: what it is made of ('stone', 'brick', 'concrete' or 'block', also with a color, or a color
    * alone for a plastered one), how many meters high, how high the yard behind it lies (nearly as high if left out, 0 for a wall between two yards of the same
    * height), and 1 for pillars at its ends. A `fence` of iron, wood or a hedge stands on top of it. The house stands on the raised yard, so `raise` counts from
@@ -377,6 +382,9 @@ const NAMED: Record<string, string> = { white: '#f1f1ee', iron: '#26282b', red: 
 
 /** Color and picture of a railing by the name `rail` gives it. */
 const railOf = (name: string): [Rgb, Cell] => [name === 'none' ? NO_RAIL : rgb(NAMED[name] ?? name), name === 'iron' ? 'iron' : 'balusters'];
+
+/** The share of the homes without a photo that try for a tall fence beside the house. One in five has it then: not everywhere is there room for it. */
+const SIDE_FENCES = 0.265;
 
 /** Colors of steps where only the material is given. */
 export const STEPS: Record<string, string> = { brick: '#96604e', concrete: '#a9a69f', stone: '#8f8779', wood: '#8d7358' };
@@ -937,7 +945,7 @@ function share(spec: HouseSpec, a: number, b: number): HouseSpec {
       return q > a + 0.02 && p < b - 0.02 ? [out, Math.max(-1, to(p)), Math.min(1, to(q))] as [number, number, number] : undefined;
     })(),
     skylights: spec.skylights?.filter((e) => typeof e[0] === 'string' || has(e[0])).map((e) => (typeof e[0] === 'string' ? e : ([to(e[0]), e[1]] as [number, number]))),
-    corner: spec.corner && (spec.corner[0] === 'left' ? a < -0.99 : b > 0.99) ? spec.corner : undefined,
+    corner: spec.corner && (spec.corner[0] === 'left' ? a < -0.99 : b > 0.99) ? spec.corner : undefined, sideFence: undefined,
     sideBays: spec.sideBays?.filter((e) => (e[0] === 'left' ? a < -0.99 : b > 0.99)), deckRows: spec.deckRows?.map((r) => r && row(r)), cellar: spec.cellar && row(spec.cellar),
     fenceAt: fenced(spec)?.map(([p, q]): V2 => [p < -9 ? p : to(p), q > 9 ? q : to(q)]),
     panels: spec.panels?.filter((p) => p[1] > a && p[0] < b).map((p) => [Math.max(-1, to(p[0])), Math.min(1, to(p[1])), ...p.slice(2)] as Panel),
@@ -4438,6 +4446,43 @@ export class HouseBuilder {
     }
   }
 
+  /**
+   * A tall vinyl fence beside the house, on the side `s`, with posts and a rail on top, and a piece at its front end that closes the yard. None where it would be in the
+   * way of the neighbor, of a driveway between the two houses or of a street.
+   */
+  private sideFenceOn(spec: HouseSpec, s: number, W: number, D: number, G: (x: number, z: number) => number, blocked: (x: number, z: number, r: number) => boolean, street: (x: number, z: number) => number, ways: Bay[]): void {
+    const [, h = 1.75, color] = spec.sideFence ?? [];
+    const [x, front, back] = [s * (W + 1.1), D - 0.45, -D * 0.85];
+    const n = Math.max(2, Math.round((front - back) / 2.2));
+    const at = (i: number): number => front + ((back - front) * i) / n;
+    if (ways.some(([a, b]) => x > a - 0.3 && x < b + 0.3)) return;
+    for (let i = 0; i <= n; i++) if (blocked(x, at(i), 0.15) || street(x, at(i)) < 2.4) return;
+    // How far away the house next door is. One between 3 and 4 meters from this one may have its driveway there
+    for (const z of [front, (front + back) / 2, back]) {
+      const next = [0.4, 0.8, 1.2, 1.6, 2, 2.5, 3].find((d) => blocked(x + s * d, z, 0.2)) ?? 9;
+      if (next < 0.7 || (!spec.sideFence && next > 1.7 && next < 9)) return;
+    }
+    if (this.detail.off) return;
+    const c = rgb(NAMED[color ?? ''] ?? color ?? WHITE);
+    const post = (px: number, z: number): void => {
+      const y = G(px, z);
+      this.box(px - 0.065, y - 0.15, z - 0.065, px + 0.065, y + h + 0.06, z + 0.065, c, s > 0 ? 'tbl' : 'tbr');
+      this.box(px - 0.09, y + h + 0.06, z - 0.09, px + 0.09, y + h + 0.11, z + 0.09, c, s > 0 ? 'bkl' : 'bkr');
+    };
+    const panel = (ax: number, az: number, bx: number, bz: number): void => {
+      const [p, q] = [G(ax, az), G(bx, bz)];
+      this.panel('vinyl', [ax, p - 0.05, az], [bx, q - 0.05, bz], [bx, q + h, bz], [ax, p + h, az], c);
+      // The rail: its top, and its edge toward the outside
+      const [ox, oz] = ax === bx ? [0.045 * s, 0] : [0, 0.045];
+      this.panel('solid', [ax - ox, p + h + 0.02, az - oz], [bx - ox, q + h + 0.02, bz - oz], [bx + ox, q + h + 0.02, bz + oz], [ax + ox, p + h + 0.02, az + oz], c);
+      this.panel('solid', [ax + ox, p + h - 0.07, az + oz], [bx + ox, q + h - 0.07, bz + oz], [bx + ox, q + h + 0.02, bz + oz], [ax + ox, p + h + 0.02, az + oz], c);
+    };
+    for (let i = 0; i < n; i++) panel(x, at(i), x, at(i + 1));
+    for (let i = 0; i <= n; i++) post(x, at(i));
+    if (s > 0) panel(W, front, x, front);
+    else panel(x, front, -W, front);
+  }
+
   private yard(spec: HouseSpec, f: Frame, site: HouseSite, room: number, openZ: number, doorX: number, R: () => number, ground: (x: number, z: number) => number, lip: number, taken: [number, number], bays: Bay[], walks: Walk[], bank: Bank | null, below: boolean): { drive: number; back: number; paved: boolean } {
     const { halfW: W, halfD: D } = f;
     const G = (x: number, z: number): number => ground(x, z) - this.y0;
@@ -4491,7 +4536,7 @@ export class HouseBuilder {
     let parked = false;
     for (const s of R() < 0.5 ? [1, -1] : [-1, 1]) {
       if (bays.length) break;
-      if ([spec.sideDoor?.[0], spec.ramp?.[0], spec.sidePorch?.[0], ...(spec.sideBays ?? []).filter((e) => !e[4]).map((e) => e[0])].includes(s < 0 ? 'left' : 'right')) continue;
+      if ([spec.sideDoor?.[0], spec.ramp?.[0], spec.sidePorch?.[0], spec.sideFence?.[0], ...(spec.sideBays ?? []).filter((e) => !e[4]).map((e) => e[0])].includes(s < 0 ? 'left' : 'right')) continue;
       const x = s * (W + 1.55);
       // On a corner lot one side of the house can be a street
       if (clear(x, D * 0.2, 1.25) && clear(x, D + 0.5, 1.25) && room > 0.4 && !(spec.edge && site.street(...world(x + s * 1.4, D * 0.2)) <= 0)) {
@@ -4618,20 +4663,12 @@ export class HouseBuilder {
       }
       run(from, W + (drive > 0 ? 0 : 0.6));
     }
-    // Tall vinyl fence down the side away from the driveway
-    if (R() < 0.45 && !spec.bare) {
-      let s = drive ? -drive : R() < 0.5 ? 1 : -1;
-      // Not where steps to a door in the side wall are
-      if (spec.sideDoor && !drive) s = spec.sideDoor[0] === 'left' ? 1 : -1;
-      if (spec.sidePorch && !drive) s = spec.sidePorch[0] === 'left' ? 1 : -1;
-      const x = s * (W + (spec.sideDoor && drive ? 1.4 : 0.55));
-      const n = spec.sidePorch?.[0] === (s < 0 ? 'left' : 'right') || spec.sideBays?.some((e) => !e[4] && e[0] === (s < 0 ? 'left' : 'right')) ? 0 : Math.max(2, Math.round((D * 1.3) / 2.2));
-      for (let i = 0; i < n; i++) {
-        const [a, b] = [D * 0.9 - (i * D * 1.3) / n, D * 0.9 - ((i + 1) * D * 1.3) / n];
-        if (!clear(x, a, 0.12) || !clear(x, b, 0.12)) continue;
-        this.panel('vinyl', [x, G(x, a) - 0.05, a], [x, G(x, b) - 0.05, b], [x, G(x, b) + 1.75, b], [x, G(x, a) + 1.75, a], rgb(WHITE));
-      }
-    }
+    // Tall vinyl fence down the side away from the driveway: where a line about a photo asks for one, and by chance at some of the homes without a photo
+    const luck = R();
+    const away = luck < 0.45 && !spec.bare ? (drive ? -drive : R() < 0.5 ? 1 : -1) : 0;
+    const asked = spec.sideFence ? (spec.sideFence[0] === 'left' ? -1 : 1) : 0;
+    const s = spec.bare ? 0 : asked || ('at' in spec || luck > SIDE_FENCES ? 0 : away);
+    if (s) this.sideFenceOn(spec, s, W, D, G, (x, z, r) => !clear(x, z, r), (x, z) => site.street(...world(x, z)), ways);
     // The city's blue recycling cart, and a brown or black one for trash: at the corner by the driveway, behind the car that is
     // parked there, or against the front
     const old = R() < 0.4;

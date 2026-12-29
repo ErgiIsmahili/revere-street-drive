@@ -80,6 +80,7 @@ const HOMES = {
   sideDoor: (v) => row(v, 1, of1('left', 'right'), m(0, 20), of1(-1, 0, 1, 2, 3)),
   tower: (v) => row(v, 4, across, of1('round', 'square', 'eight'), m(1.4, 7), m(1, 5), m(0, 3), m(0.4, 7)) && !(v[4] >= v[3]),
   yardWall: (v) => row(v, 2, masonry(/^(#[0-9a-f]{6}|(brick|stone|concrete|block)( #[0-9a-f]{6})?)$/), m(0.3, 1.8), m(0, 1.7), of1(0, 1)) && !(v[2] > v[1]),
+  sideFence: (v) => row(v, 1, of1('left', 'right'), m(0.8, 2.4), paint),
   fenceAt: (v) => piece(v) || (list(v, 1, 4) && v.every(piece)),
   sideBays: (v) => list(v, 1, 4) && v.every((e) => row(e, 2, of1('left', 'right'), m(0, 40), of1('bay', 'turret', 'box'), m(1, 5), of1(0, 1, 2, 3), m(1.6, 5)) && !((e[4] ?? 0) >= (e[3] ?? 9))),
   deckRows: (v) => list(v, 1, 5) && v.every((r) => r === null || windows(r)),
