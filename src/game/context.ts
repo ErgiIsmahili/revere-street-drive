@@ -5,6 +5,7 @@ import type { DrivingAudio } from './audio';
 import type { CarController } from './carController';
 import type { CityWorld, TimeOfDay } from './cityBuilder';
 import type { mountGps } from './gps';
+import type { Gunplay } from './gunplay';
 import type { Hud } from './hud';
 import type { InputManager } from './inputManager';
 import type { NpcSystem } from './npcs';
@@ -69,6 +70,8 @@ export interface GameContext {
   readonly touch: boolean;
   /** Opened with ?bench=1 by a test. */
   readonly bench: boolean;
+  /** The pistol, while the address asks for it (gunplay.ts). Here for tests. */
+  readonly guns?: Gunplay | null;
 
   focus(): Readonly<Focus>;
   /** Seconds, the same for everyone in the room, so that lights and traffic agree. Alone, the game's own clock. */
