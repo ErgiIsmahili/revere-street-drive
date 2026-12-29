@@ -37,7 +37,7 @@ interface Run {
   /** Gates they are through. */
   through: number;
   along: number;
-  /** Where the car was in the last frame. */
+  /** Where the car was in the last frame. On the grid, where it has to stay. */
   x: number;
   z: number;
   /** The countdown is over. */
@@ -440,8 +440,11 @@ export function mountRaces(ctx: GameContext, tour: () => void): Races {
       if (run) {
         const now = clockOf(run.where);
         const left = run.race.start! - now;
-        if (left > 0) countDown(run, left);
-        else {
+        if (left > 0) {
+          countDown(run, left);
+          // The street is not closed: whoever drives by must not push anybody off their place
+          Object.assign(car, { x: run.x, z: run.z, vx: 0, vz: 0, speed: 0 });
+        } else {
           if (!run.off) {
             run.off = true;
             ctx.input.hold('race', false);
