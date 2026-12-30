@@ -1,4 +1,4 @@
-// Room server 6887c91d2221
+// Room server f7b0e987a9c7
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -1310,12 +1310,6 @@ function nameKey(name) {
   return key || null;
 }
 var isPin = (pin) => typeof pin === "string" && /^\d{4}$/.test(pin);
-function isEasyPin(pin) {
-  const [a, b, c, d] = [...pin].map(Number);
-  const step = b - a;
-  const steady = c - b === step && d - c === step && Math.abs(step) <= 1;
-  return steady || a === c && b === d || ["2580", "0852", "0215", "2151"].includes(pin);
-}
 
 // server/player.ts
 import { DurableObject } from "cloudflare:workers";
@@ -1376,7 +1370,7 @@ var Player = class extends DurableObject {
         await this.keep({ ...me, save: ask2.save, from: device, stamps: [...me.stamps, ask2.stamp].slice(-MOST_STAMPS) });
         return { ok: true, name: me.name, stamp: ask2.stamp };
       case "pin":
-        if (!isPin(ask2.pin) || isEasyPin(ask2.pin)) return no("odd");
+        if (!isPin(ask2.pin)) return no("odd");
         await this.keep({ ...me, ...await newPin(ask2.pin), devices: [device], wrong: 0, until: 0 });
         return { ok: true, name: me.name };
       case "leave":
@@ -1391,7 +1385,7 @@ var Player = class extends DurableObject {
   }
   async make(ask2) {
     if (this.known) return no("taken");
-    if (!isPin(ask2.pin) || isEasyPin(ask2.pin) || !isId(ask2.page) || !isId(ask2.stamp) || !isSave(ask2.save)) return no("odd");
+    if (!isPin(ask2.pin) || !isId(ask2.page) || !isId(ask2.stamp) || !isSave(ask2.save)) return no("odd");
     const token = random2(20);
     const name = cleanName(ask2.name);
     const from = await digest(token);
@@ -1557,7 +1551,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "6887c91d2221";
+var VERSION2 = "f7b0e987a9c7";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(
