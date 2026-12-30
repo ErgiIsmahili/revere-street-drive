@@ -143,7 +143,7 @@ globalThis.fetch = (url, { method, body, signal }) => {
 };
 
 const G = load(`export { Account } from './src/game/account'; export { ProfileStore } from './src/game/profile';
-  export { nameKey, isEasyPin, isPin, LARGEST_SAVE } from './src/net/accounts';`);
+  export { nameKey, isPin, LARGEST_SAVE } from './src/net/accounts';`);
 
 const failed = [];
 let name = '';
@@ -175,11 +175,7 @@ check('names and PINs', () => {
   const others = ['សុខា', 'សុខ', 'हिन्दी', 'हन्द', '李小龙', '李小', 'محمد', 'Dee', 'Dee 2', 'Dеe'];
   ok(new Set(others.map(G.nameKey)).size === others.length, `different names are the same player: ${others.map(G.nameKey)}`);
   for (const none of ['...', "'-'", ' . ']) ok(G.nameKey(none) === null, `${none} is a name`);
-  for (const easy of ['1111', '0000', '1234', '2345', '6789', '4321', '3210', '1212', '6969', '2580', '2151', '0215']) ok(G.isEasyPin(easy), `${easy} is allowed`);
-  for (const fine of ['4071', '1357', '8264', '1112', '9031', '1123']) ok(!G.isEasyPin(fine), `${fine} is not allowed`);
-  let easy = 0;
-  for (let i = 0; i < 10_000; i++) if (G.isEasyPin(String(i).padStart(4, '0'))) easy++;
-  ok(easy < 150, `${easy} PINs are not allowed`);
+  for (let i = 0; i < 10_000; i++) ok(G.isPin(String(i).padStart(4, '0')), `${i} is not allowed`);
   for (const no of ['123', '12345', '12a4', '', ' 1234', 1234, null, '१२३४']) ok(!G.isPin(no), `${no} is a PIN`);
 });
 
@@ -358,8 +354,7 @@ check('names that are taken', async () => {
   await a.do('make', 'Slush', '4071');
   same((await b.do('make', 'SLUSH!', '4071')).why, 'taken', 'even with the same PIN');
   same((await b.do('make', '...', '4071')).why, 'odd', 'no name');
-  same((await b.do('make', 'Slush 2', '1234')).why, 'odd', 'an easy PIN');
-  same((await b.do('make', 'Slush 2', '8264')).ok, true, 'another name');
+  same((await b.do('make', 'Slush 2', '1234')).ok, true, 'another name, with a simple PIN');
   same(b.me.name, 'Slush 2', 'which is theirs now');
   same((await b.do('rename', 'slush')).why, 'taken', 'renaming to a taken one');
   same(await b.do('rename', 'SLUSH 2'), { ok: true, name: 'SLUSH 2' }, 'writing it another way');
@@ -368,7 +363,7 @@ check('names that are taken', async () => {
   b.as(() => b.page.profile.change({ name: 'Onion Rings' }));
   await run(30);
   same([Device.onServer('slush2'), Device.onServer('onionrings').save.cash, Device.onServer('onionrings').save.name], [null, 80, 'Onion Rings'], 'the old name is free');
-  const other = await signIn('Onion Rings', '8264');
+  const other = await signIn('Onion Rings', '1234');
   same(other.me.cash, 80, 'the PIN stays the same');
   same((await a.do('make', 'Slush 2', '8264')).ok, true, 'somebody else takes the old one');
 });
@@ -432,7 +427,8 @@ check('a new PIN, signing out, and starting over', async () => {
   phone.earn(60);
   await run(30);
   const laptop = await signIn('Big Dipper', '4071');
-  same((await laptop.do('changePin', '1111')).why, 'odd', 'an easy one');
+  same((await laptop.do('changePin', '111')).why, 'odd', 'three digits');
+  same((await laptop.do('changePin', '1111')).ok, true, 'a simple PIN');
   same((await laptop.do('changePin', '9031')).ok, true, 'a new PIN');
   await phone.start();
   same([phone.page.opened.is, phone.page.account.state, phone.me.cash], ['out', 'guest', 60], 'the phone is signed out, and keeps what it has');
@@ -493,12 +489,12 @@ check('what the server turns away', async () => {
   same(Device.onServer('dee').save, { cash: 1 }, 'the save is still there');
   const kept = JSON.stringify(Device.onServer('dee'));
   ok(!kept.includes('4071') && !kept.includes(token), 'the PIN or the token can be read');
-  // Nobody can put a record of their own in place, use an easy PIN directly against the server, or inject prototype keys
+  // Nobody can put a record of their own in place, use something else than four digits against the server, or inject prototype keys
   same((await tell({ do: 'make', name: 'Dee 6', salt: 'x', devices: ['x'], pin: 'x' })).why, 'odd', 'made up');
   const tellFresh = async (what) => JSON.parse((await ask(JSON.stringify({ ...good, ...what }), { origin: GAME, 'CF-Connecting-IP': '8.8.8.8' })).body);
-  for (const easy of ['1234', '0000', '2151']) {
-    same((await tellFresh({ do: 'make', name: 'Dee 7', pin: easy })).why, 'odd', `easy PIN on make (${easy})`);
-    same((await tellFresh({ do: 'pin', name: 'Dee', token, pin: easy })).why, 'odd', `easy PIN on pin (${easy})`);
+  for (const pin of ['123', '12345', 'abcd', 1234]) {
+    same((await tellFresh({ do: 'make', name: 'Dee 7', pin })).why, 'odd', `the PIN ${pin} on make`);
+    same((await tellFresh({ do: 'pin', name: 'Dee', token, pin })).why, 'odd', `the PIN ${pin} on pin`);
   }
   same((await tellFresh({ do: 'make', name: 'Dee 8', save: JSON.parse('{"__proto__":{"admin":true}}') })).why, 'odd', 'prototype key on make');
   same((await tellFresh({ do: 'save', name: 'Dee', token, save: JSON.parse('{"nested":{"constructor":{}}}') })).why, 'odd', 'prototype key on save');
