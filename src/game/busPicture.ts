@@ -1,5 +1,6 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { isPhoneMode } from './phoneMode';
+import { type Ink, Painter, type Pt, type Tile, dice, tile } from './vehicleKit';
 
 /**
  * The picture the city bus is drawn from (trafficBus.ts has its shape): both sides, the front and the back laid out flat,
@@ -19,13 +20,6 @@ export const HIGH = 3.06;
 const UP = (HIGH - LOW) * SIDE;
 const TALL = (HIGH - LOW) * END;
 
-export interface Tile {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-const tile = (x: number, y: number, w: number, h: number): Tile => ({ x, y, w, h });
 export const RIGHT = tile(0, 0, LONG * SIDE, UP);
 export const LEFT = tile(0, UP + 4, LONG * SIDE, UP);
 export const FRONT = tile(0, 2 * UP + 8, 640, TALL);
@@ -43,13 +37,7 @@ export const STEP = 80;
 const SIGNS = 2 * UP + 8 + TALL + 8;
 export const SIGN = { front: tile(0, SIGNS, 460, 74), side: tile(470, SIGNS, 210, 60), back: tile(690, SIGNS, 130, 66), white: tile(830, SIGNS, 100, 44), yellow: tile(940, SIGNS, 100, 44) } as const;
 
-/** What the bus is made of: its color, how rough and how metallic it is, and how it shines at night. */
-interface Ink {
-  color: string;
-  rough: number;
-  metal?: number;
-  light?: string;
-}
+/** What the bus is made of. */
 const INK = {
   white: { color: '#eceeec', rough: 0.34 },
   yellow: { color: '#f7b51d', rough: 0.34 },
@@ -72,94 +60,6 @@ const INK = {
 export const PLAIN = ['white', 'black', 'plastic', 'steel', 'rubber', 'dark', 'amber', 'red', 'lens', 'yellow', 'gasket'] as const;
 export type Plain = (typeof PLAIN)[number];
 export const swatch = (name: Plain): Tile => tile(1296 + PLAIN.indexOf(name) * 48, 2 * UP + 8 + 272, 40, 40);
-
-type Pt = readonly [number, number];
-
-/** Paints all three pictures at once. */
-class Painter {
-  private readonly color: CanvasRenderingContext2D;
-  private readonly feel: CanvasRenderingContext2D;
-  private readonly light: CanvasRenderingContext2D;
-
-  constructor(scale: number) {
-    const canvas = (s: number): CanvasRenderingContext2D => {
-      const el = document.createElement('canvas');
-      el.width = el.height = SIZE * s;
-      const g = el.getContext('2d')!;
-      g.scale(s, s);
-      return g;
-    };
-    this.color = canvas(scale);
-    this.feel = canvas(scale / 2);
-    this.light = canvas(scale / 2);
-    this.box(INK.white, 0, 0, SIZE, SIZE);
-  }
-
-  private each(ink: Ink, draw: (g: CanvasRenderingContext2D) => void): void {
-    this.color.fillStyle = ink.color;
-    this.feel.fillStyle = `rgb(0, ${Math.round(ink.rough * 255)}, ${Math.round((ink.metal ?? 0) * 255)})`;
-    this.light.fillStyle = ink.light ?? '#000';
-    for (const g of [this.color, this.feel, this.light]) draw(g);
-  }
-
-  public box(ink: Ink, x: number, y: number, w: number, h: number, r = 0): void {
-    this.each(ink, (g) => {
-      g.beginPath();
-      g.roundRect(x, y, w, h, r);
-      g.fill();
-    });
-  }
-
-  public shape(ink: Ink, points: readonly Pt[]): void {
-    this.each(ink, (g) => {
-      g.beginPath();
-      points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-      g.closePath();
-      g.fill();
-    });
-  }
-
-  public disc(ink: Ink, x: number, y: number, r: number): void {
-    this.each(ink, (g) => {
-      g.beginPath();
-      g.arc(x, y, r, 0, Math.PI * 2);
-      g.fill();
-    });
-  }
-
-  public words(ink: Ink, text: string, x: number, y: number, size: number, most: number, font = 'Arial, sans-serif', align: CanvasTextAlign = 'center'): void {
-    this.each(ink, (g) => {
-      g.font = `bold ${size}px ${font}`;
-      g.textAlign = align;
-      g.textBaseline = 'middle';
-      g.fillText(text, x, y, most);
-    });
-  }
-
-  /** Only what can be seen by day, or by night: shades, and what is behind the glass. */
-  public over(where: 'day' | 'night', draw: (g: CanvasRenderingContext2D) => void): void {
-    const g = where === 'day' ? this.color : this.light;
-    g.save();
-    draw(g);
-    g.restore();
-  }
-
-  public textures(): { map: THREE.Texture; feel: THREE.Texture; light: THREE.Texture } {
-    const [map, feel, light] = [this.color, this.feel, this.light].map((g) => {
-      const t = new THREE.CanvasTexture(g.canvas);
-      t.anisotropy = 8;
-      return t;
-    });
-    map.colorSpace = light.colorSpace = THREE.SRGBColorSpace;
-    return { map, feel, light };
-  }
-}
-
-/** Always the same numbers, so that every phone paints the same bus. */
-function dice(seed: number): () => number {
-  let s = seed;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
-}
 
 /** Glass, in a frame: the sky in it, and behind it seats, poles and whoever rides along. By night the lamps are on in there. */
 function pane(p: Painter, x: number, y: number, w: number, h: number, { m, seats = true, seed = 1, r = 7, lit = 1 }: { m: number; seats?: boolean; seed?: number; r?: number; lit?: number }): void {
@@ -476,7 +376,7 @@ function signs(p: Painter): void {
 
 /** Paints the bus. `around` is how far it is around the front and around the back (m). */
 export function paintBus(around: { front: number; back: number }): { map: THREE.Texture; feel: THREE.Texture; light: THREE.Texture } {
-  const p = new Painter(isPhoneMode() ? 0.5 : 1);
+  const p = new Painter(SIZE, isPhoneMode() ? 0.5 : 1, INK.white);
   side(p, RIGHT, true);
   side(p, LEFT, false);
   end(p, FRONT, around.front, true);

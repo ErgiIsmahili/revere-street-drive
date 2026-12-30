@@ -83,7 +83,6 @@ import { busWords, ladder, paintBroadway, paintStreets, twoLines, type Lay } fro
 import { buildEliotCircle, circlePavement } from './eliotCircle';
 import { buildHighSchoolSite } from './highSchoolSite';
 import { buildBreakwater } from './breakwater';
-import { buildBusYard } from './busYard';
 import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, schoolyardCourtLimits, SCHOOLYARD_TREES } from './playgrounds';
 import { buildSchools, courtyardTrees, schoolShrubs } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
@@ -127,6 +126,7 @@ import {
 import { refineAroundCourts } from './courtGround';
 import { slabOf } from '../data/courts';
 import { buildRevereTrafficAndSigns, TrafficControlState } from './trafficAndSigns';
+import { TruckYard } from './truckYard';
 import {
   SpatialChunkManager,
   batchStaticGroupByMaterial,
@@ -6170,7 +6170,7 @@ export async function buildRevereWorld(
   buildHighSchoolSite(group, chunkMgr, collider);
   buildBreakwater(group, chunkMgr);
   buildEliotCircle(group, chunkMgr, lampGlowMaterial);
-  buildBusYard(group, chunkMgr, collider);
+  const truckYard = new TruckYard(group, chunkMgr, collider);
   await breathe();
   // A few of the mapped crowns have their middle over a street
   const trees = [...mappedTrees().filter((t) => roadGrid.minCurbClearance(t.x, t.z) > -0.3 && !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4) && !onSchoolSite(t.x, t.z) && !onEliotCircle(t.x, t.z)), ...CIRCLE_TREES, ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
@@ -6351,7 +6351,10 @@ export async function buildRevereWorld(
     tennisCourts: parksAndCourts.tennisCourts,
     blueLine,
     parkedCars,
-    drawParkedCars: (camera) => parkedFleet?.draw(camera),
+    drawParkedCars: (camera) => {
+      parkedFleet?.draw(camera);
+      truckYard.draw(camera);
+    },
     queryTrafficControl: trafficSignals.queryControl,
     queryStopLines: trafficSignals.stopLines,
     aerialGround,

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BACK, FRONT, HIGH, LEFT, LINES, LONG, LOW, type Plain, RIGHT, SIGN, SIZE, STEP, type Tile, WHEELS, paintBus, swatch } from './busPicture';
+import { BACK, FRONT, HIGH, LEFT, LINES, LONG, LOW, type Plain, RIGHT, SIGN, SIZE, STEP, WHEELS, paintBus, swatch } from './busPicture';
+import { Builder as Shape, type P3, type Tile } from './vehicleKit';
 
 /**
  * A city bus of the T, as it runs from Wonderland: a 40-foot low-floor hybrid with its batteries along the roof. Measured on
@@ -24,98 +25,8 @@ export const BUS = {
 const NOSE = { deep: 0.46, square: 3 };
 const TAIL = { deep: 0.3, square: 4.6 };
 
-type P3 = [number, number, number];
+type Builder = Shape<Plain>;
 type Curve = (part: number, up: number) => { at: P3; u: number };
-
-/** Collects the corners and triangles of the whole bus. */
-class Builder {
-  private readonly pos: number[] = [];
-  private readonly normal: number[] = [];
-  private readonly uv: number[] = [];
-  private readonly wheel: number[] = [];
-  private readonly sign: number[] = [];
-  private readonly index: number[] = [];
-  /** What the next corners belong to: a wheel, or a sign that is different on each bus. */
-  public onWheel = 0;
-  public isSign = 0;
-
-  public corner([x, y, z]: P3, [nx, ny, nz]: P3, u: number, v: number): number {
-    const l = Math.hypot(nx, ny, nz) || 1;
-    this.pos.push(x, y, z);
-    this.normal.push(nx / l, ny / l, nz / l);
-    this.uv.push(u / SIZE, 1 - v / SIZE);
-    this.wheel.push(this.onWheel);
-    this.sign.push(this.isSign);
-    return this.pos.length / 3 - 1;
-  }
-
-  public face(a: number, b: number, c: number): void {
-    this.index.push(a, b, c);
-  }
-
-  /**
-   * A surface over a grid, smooth all over. `at` says where each point of it is, and in the picture. Seen from the side it faces,
-   * i goes to the right and j goes up. `around` is for those that come back to where they start.
-   */
-  public grid(ni: number, nj: number, at: (i: number, j: number) => { at: P3; uv: [number, number] }, around = false): void {
-    const points = Array.from({ length: (ni + 1) * (nj + 1) }, (_, k) => at(k % (ni + 1), Math.floor(k / (ni + 1))));
-    const get = (i: number, j: number): P3 => points[j * (ni + 1) + i].at;
-    const first = this.pos.length / 3;
-    for (let j = 0; j <= nj; j++) {
-      for (let i = 0; i <= ni; i++) {
-        const [i0, i1] = around ? [(i + ni - 1) % ni, (i % ni) + 1] : [Math.max(0, i - 1), Math.min(ni, i + 1)];
-        const [c, d] = [get(i, Math.max(0, j - 1)), get(i, Math.min(nj, j + 1))];
-        let [a, b] = [get(i0, j), get(i1, j)];
-        // Where all come together in one point, as in the middle of a wheel, the row before it says which way it faces
-        if (j > 0 && Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < 1e-6) [a, b] = [get(i0, j - 1), get(i1, j - 1)];
-        const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        const [vx, vy, vz] = [d[0] - c[0], d[1] - c[1], d[2] - c[2]];
-        const p = points[j * (ni + 1) + i];
-        this.corner(p.at, [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx], ...p.uv);
-      }
-    }
-    for (let j = 0; j < nj; j++) {
-      for (let i = 0; i < ni; i++) {
-        const a = first + j * (ni + 1) + i;
-        this.face(a, a + 1, a + ni + 2);
-        this.face(a, a + ni + 2, a + ni + 1);
-      }
-    }
-  }
-
-  /** A box around a middle, in one plain color. */
-  public box(color: Plain, [x, y, z]: P3, [w, h, l]: P3, turn = 0): void {
-    const g = new THREE.BoxGeometry(w, h, l).rotateY(turn).translate(x, y, z);
-    this.plain(color, g);
-  }
-
-  /** A pipe from one point to another. */
-  public tube(color: Plain, a: P3, b: P3, radius: number, sides = 6): void {
-    const [from, to] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
-    const way = to.clone().sub(from);
-    const g = new THREE.CylinderGeometry(radius, radius, way.length(), sides, 1, true).translate(0, way.length() / 2, 0);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize())).translate(...a);
-    this.plain(color, g);
-  }
-
-  /** Any other shape in one plain color. */
-  public plain(color: Plain, g: THREE.BufferGeometry): void {
-    const t = swatch(color);
-    const [pos, normal] = [g.getAttribute('position'), g.getAttribute('normal')];
-    const first = this.pos.length / 3;
-    for (let i = 0; i < pos.count; i++) this.corner([pos.getX(i), pos.getY(i), pos.getZ(i)], [normal.getX(i), normal.getY(i), normal.getZ(i)], t.x + t.w / 2, t.y + t.h / 2);
-    for (let i = 0; i < g.index!.count; i++) this.index.push(first + g.index!.getX(i));
-    g.dispose();
-  }
-
-  public done(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry().setIndex(this.index);
-    for (const [name, list, size] of [['position', this.pos, 3], ['normal', this.normal, 3], ['uv', this.uv, 2], ['wheel', this.wheel, 1], ['shifts', this.sign, 1]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(list, size));
-    g.computeBoundingBox();
-    g.computeBoundingSphere();
-    return g;
-  }
-}
 
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 /** Between the values given for some heights. */
@@ -173,7 +84,7 @@ const middle = (name: Plain): [number, number] => {
 
 /** The bus, with everything on it, or for further away only what can be told apart there. */
 function shape(near: boolean): THREE.BufferGeometry {
-  const b = new Builder();
+  const b = new Shape<Plain>(SIZE, swatch);
   const levels = near ? [LOW, 0.34, 0.8, 1.28, 1.8, 2.4, 2.6, 2.74, 2.86, 2.95, 3.01, 3.04] : [LOW, 0.34, 1.28, 2.6, 2.86, 3.04];
   const upper = levels.filter((y) => y >= 2.6);
   const [zFront, zRear] = [-HALF + NOSE.deep, HALF - TAIL.deep];
