@@ -139,6 +139,16 @@ button svg {
   font-weight: 600;
   line-height: 1.1;
 }
+/* With the Armory among them, a narrow phone held upright has just enough room for all */
+@media (max-width: 389px) and (max-aspect-ratio: 1 / 1) {
+  .mode-controls {
+    gap: 2px;
+  }
+  .mode-controls .hud-btn {
+    padding-inline: 2px;
+    font-size: 13.5px;
+  }
+}
 .hud-btn:hover {
   background: none;
 }

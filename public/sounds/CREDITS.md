@@ -45,3 +45,66 @@ The recordings came by way of other open projects, some of which had already cut
 [drivelikeg](https://github.com/martinekzeo/drivelikeg), [xotic-site](https://github.com/mehmetxeyd/xotic-site) and
 [ow-game1](https://github.com/sebastienguillon/ow-game1), which had already cut and filtered the Jaguar.
 The licenses are as those projects list them (December 2026).
+
+# Crash sounds
+
+The crashes in the game are recordings too (`scripts/crash-sounds.py`, `src/assets/crashes.wav`): metal that is bent and dropped,
+stones, planks, plastic, lamps and window glass, two whole car crashes, and metal and wood that are dragged along. They were cut,
+leveled and thinned out, and the game puts them together anew for each crash. Before that, others had cut, filtered and layered them:
+
+- All but the last two come from [Trollvei 84](https://github.com/matthewthedude/rallybench) by [@matthewabides](https://x.com/matthewabides),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), which added some low push and ringing. Thank you! They were made
+  from the recordings below, all of them [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- The last two come by way of [vinish-games-assets](https://github.com/devvinish/vinish-games-assets), CC0 1.0 as well.
+
+The licenses are as those projects list them (December 2026).
+
+| Recording | By |
+| --- | --- |
+| [Wood Plank Scraping Close-Mic Long.aif](https://freesound.org/people/RutgerMuller/sounds/104013/) | RutgerMuller |
+| [Metal Bend.wav](https://freesound.org/people/pwausc1/sounds/118262/) | pwausc1 |
+| [Picture frame dropped on wood floor, shatters.wav](https://freesound.org/people/SpliceSound/sounds/156578/) | SpliceSound |
+| [Small Rock and Stone Hits.wav](https://freesound.org/people/lolamadeus/sounds/179365/) | lolamadeus |
+| [glass-shattering_01.ogg](https://freesound.org/people/C_Rogers/sounds/203375/) | C_Rogers |
+| [Glass Break](https://freesound.org/people/unfa/sounds/221528/) | unfa |
+| [Glass Shards 2](https://freesound.org/people/unfa/sounds/221536/) | unfa |
+| [plastic_boxes_fall_01.wav](https://freesound.org/people/goldendiaphragm/sounds/321294/) | goldendiaphragm |
+| [splitting an old tree trunk, close up, one single crack, H6.wav](https://freesound.org/people/Bini_trns/sounds/354104/) | Bini_trns |
+| [Metal Scraping on Concrete](https://freesound.org/people/deleted_user_7146007/sounds/383794/) | deleted_user_7146007 |
+| [Glass Tinkle 2.mp3](https://freesound.org/people/FunWithSound/sounds/390730/) | FunWithSound |
+| [Glass Tinkle 1.mp3](https://freesound.org/people/FunWithSound/sounds/390731/) | FunWithSound |
+| [Glass Tinkle 3.mp3](https://freesound.org/people/FunWithSound/sounds/390732/) | FunWithSound |
+| [Wood panel board debris sharp impact hard](https://freesound.org/people/LampEight/sounds/400654/) | LampEight |
+| [Branches being snapped](https://freesound.org/people/KieranKeegan/sounds/434555/) | KieranKeegan |
+| [school bus truck destroy crush smash window break metal bend wreck crunch with forklift yes a forklift because why not.flac](https://freesound.org/people/kyles/sounds/451665/) | kyles |
+| [machine hydraulic metal cutter close crunch2.flac](https://freesound.org/people/kyles/sounds/453304/) | kyles |
+| [metal bender creaks clacks bending creaks harder.flac](https://freesound.org/people/kyles/sounds/453330/) | kyles |
+| [sheet metal pieces drag on workshop floor various2.flac](https://freesound.org/people/kyles/sounds/453366/) | kyles |
+| [metal pipe or sign sheet hit thud soft resonate.flac](https://freesound.org/people/kyles/sounds/455808/) | kyles |
+| [Small Plastic Break Sounds SFX.wav](https://freesound.org/people/knoptop/sounds/504585/) | knoptop |
+| [ZXAudiocraft - Glass - Misc 003.wav](https://freesound.org/people/zxaudiocraft/sounds/521348/) | zxaudiocraft |
+| [wood crackling-31.wav](https://freesound.org/people/wavecal22/sounds/537459/) | wavecal22 |
+| [Pine tree branch snap breaking.wav](https://freesound.org/people/AGFX/sounds/538890/) | AGFX |
+| [metal sign shake warble.wav](https://freesound.org/people/rsellick/sounds/545534/) | rsellick |
+| [FXSaSc Wood Tree Trunk Impact Ground Forest 5 Variants](https://freesound.org/people/Profispiesser/sounds/550918/) | Profispiesser |
+| [Foley_Object_Toolbox_Metal_Drop_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/556648/) | Nox_Sound |
+| [Foley_Rocks_Stones_Impacts_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/567701/) | Nox_Sound |
+| [Wood impact Single Plank 3](https://freesound.org/people/Sheyvan/sounds/569723/) | Sheyvan |
+| [Dragging a cinderblock across concrete, halting at first, then steady](https://freesound.org/people/PostProdDog/sounds/578489/) | PostProdDog |
+| [Metal drop Streetsign 1](https://freesound.org/people/SamsterBirdies/sounds/581596/) | SamsterBirdies |
+| [Foley_Object_Metal_Oven_Creaks_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/585734/) | Nox_Sound |
+| [Dropping sheet metal](https://freesound.org/people/SamsterBirdies/sounds/587442/) | SamsterBirdies |
+| [Breaking plastic](https://freesound.org/people/not_yr/sounds/669657/) | not_yr |
+| [hollow plastic box, dropped (2)](https://freesound.org/people/Lemato/sounds/697091/) | Lemato |
+| [hollow plastic box, dropped](https://freesound.org/people/Lemato/sounds/697092/) | Lemato |
+| [Metal Chair Drags 01](https://freesound.org/people/HECKFRICKER/sounds/753535/) | HECKFRICKER |
+| [Glass panel shattering](https://freesound.org/people/LukaCafuka/sounds/758207/) | LukaCafuka |
+| [MTLimpt_Metal Impact Medium Bang Resonate x17](https://freesound.org/people/harrisonlace/sounds/798843/) | harrisonlace |
+| [Glass Shards - Light Pressure and Foley](https://freesound.org/people/JelloApocalypse/sounds/802592/) | JelloApocalypse |
+| [Hard Glass Break 3](https://freesound.org/people/ElevatorFan2020/sounds/861044/) | ElevatorFan2020 |
+| [Car_hood-Slam-hollow-metallic.aif](https://freesound.org/people/nmscher/sounds/86236/) | nmscher |
+| [Tall dead tree splintering then falling to ground with crashing Impact](https://freesound.org/people/ozymandias37/sounds/869103/) | ozymandias37 |
+| [Plastic break](https://freesound.org/people/timtimmerson58/sounds/869580/) | timtimmerson58 |
+| [Car Headlight Smashing Inside Garage](https://freesound.org/people/tonu.muzic/sounds/877216/) | tonu.muzic |
+| [Car Crash (with Glass)](https://freesound.org/s/592388/) | magnuswaker |
+| [Car Crash](https://freesound.org/s/237375/) | squareal |

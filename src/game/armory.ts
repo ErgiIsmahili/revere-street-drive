@@ -203,9 +203,13 @@ export function mountArmory(ctx: GameContext, hands: Hands): Armory {
     name: 'Armory',
     icon: 'M2.5 7.5h18.5v4.2h-7.6l-1 2.8h-3.6L7.2 19.5H3.4l1.7-7.8H2.5zM9.6 11.7l-.8 2.8',
     color: 'linear-gradient(160deg, #8d9aa8, #39434e)',
-    order: 41,
+    order: 27,
     instead: () => open(),
   });
+  // At the top of the screen too, right after the Garage
+  const button = h('button', { id: 'btn-armory', class: 'hud-btn', title: 'Your guns, and more to buy', on: { click: () => (button.blur(), open()) } }, 'Armory');
+  button.type = 'button';
+  document.getElementById('btn-settings')!.after(button);
   const visited = (): void => {
     seen = profile.me.cash;
     news = null;
