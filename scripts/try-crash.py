@@ -5,7 +5,7 @@ name, safari = sys.argv[1], len(sys.argv) > 2
 base = serve(DIST)
 with sync_playwright() as p:
     browser = launch(p, safari=safari)
-    for n in range(7):
+    for n in range(5):
         device, query = DEVICES[name]
         ctx = browser.new_context(**device); still_weather(ctx); page = ctx.new_page(); page.set_default_timeout(240_000)
         page.goto(f"{base}?bench=1&quality=low{query}"); wait_ready(page)

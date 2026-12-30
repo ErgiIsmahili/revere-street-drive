@@ -1025,15 +1025,13 @@ def run_into_it(page: Page, name: str) -> None:
       meter.port.onmessage = ({ data }) => levels.push(data);
       audio.cityGain.connect(meter).connect(audio.ctx.destination);
       let from = 0;
-      window.story = () => { const heard = levels.filter(([at]) => at >= from); const first = heard.find(([, v]) => v > 0.02); return { first: first ? +(first[0] - from).toFixed(2) : null, most: +Math.max(...heard.map(([, v]) => v)).toFixed(4), heard: heard.length, until: +((heard.at(-1)?.[0] ?? from) - from).toFixed(2), holes: heard.filter(([at], i) => i && at - heard[i - 1][0] > 0.05).length, said: window.said, gaps: window.gaps }; };
-      window.said = []; const say = audio.city.say.bind(audio.city); audio.city.say = (w) => { if ('hit' in w || 'on' in w || 'reel' in w) said.push([+(audio.ctx.currentTime - from).toFixed(2), Object.keys(w)[0], w.hit?.what, w.hit?.hard]); say(w); };
-      window.gaps = []; let was = performance.now(); setInterval(() => { const now = performance.now(); if (now - was > 400) gaps.push([+(audio.ctx.currentTime - from).toFixed(2), Math.round(now - was)]); was = now; }, 20);
       window.listen = (after = 0) => (from = audio.ctx.currentTime + after);
-      /** The loudest since then, once it has listened for that long. */
-      window.cityLevel = (seconds) => new Promise((done) => {
+      /** The loudest since then: once it is louder than `enough`, or has listened for that long. */
+      window.cityLevel = (seconds, enough = Infinity) => new Promise((done) => {
         const look = () => {
-          if ((levels.at(-1)?.[0] ?? 0) < from + seconds) return setTimeout(look, 50);
-          done(levels.reduce((most, [at, level]) => (at >= from ? Math.max(most, level) : most), 0));
+          const most = levels.reduce((most, [at, level]) => (at >= from ? Math.max(most, level) : most), 0);
+          if (most > enough || (levels.at(-1)?.[0] ?? 0) >= from + seconds) done(most);
+          else setTimeout(look, 50);
         };
         look();
       });
@@ -1049,17 +1047,16 @@ def run_into_it(page: Page, name: str) -> None:
         if (!hit) continue;
         car.teleport(x + nx * 0.02, z + nz * 0.02, Math.atan2(-nx, nz));
         [car.vx, car.vz] = [-nx * 15.6, -nz * 15.6];
-        window.listen?.(); said.length = gaps.length = 0;
+        window.listen?.();
         __revereBench.step(0.1, 1 / 60);
         return;
       }
     }""")
-    loudest = page.evaluate("() => cityLevel(1)") if plays else 0
-    page.wait_for_timeout(5000)
-    print("    STORY", page.evaluate("() => JSON.stringify(story())"))
+    # In Safari the sound thread hears of it only once the picture is done, which can take seconds here
+    loudest = page.evaluate("(enough) => cityLevel(8, enough)", 10 * street) if plays else 0
     marks = page.evaluate("() => marks()")
     if plays:
-        check(street > 0.0001 and loudest > 4 * street, "the city is heard, and a crash over it", f"{street:.4f} and {loudest:.4f}")
+        check(street > 0.0001 and loudest > 10 * street, "the city is heard, and a crash over it", f"{street:.4f} and {loudest:.4f}")
     check(marks["worn"] and marks["bent"], "it leaves its marks on the car", str(marks))
     check((marks["copies"] > 0) == (name != "phone"), "and a phone keeps no second copy of the car for them" if name == "phone" else "and bends its metal", str(marks))
     page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); document.getElementById('btn-audio').click(); }")
