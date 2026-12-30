@@ -204,10 +204,13 @@ export class StreetMap {
         const [px, pz] = way.line[way.line.length - 2];
         const l = Math.hypot(x - px, z - pz);
         const [ux, uz] = [(x - px) / l, (z - pz) / l];
-        // Lines are set out from the corner straight along the street, in the middle of the side that drives up to it
+        // Lines are set out from the corner straight along the street, in the middle of the side that drives up to it. Next to
+        // parked cars that is the middle of what is left to drive on
         const back = (x - s.x) * ux + (z - s.z) * uz;
-        const off = Math.abs((s.z - z) * ux - (s.x - x) * uz - (way.road.ow ? 0 : way.half * 0.49));
-        if (back < 2 || back > l || s.dirX * ux + s.dirZ * uz < 0.995 || off >= best) continue;
+        const aside = (s.z - z) * ux - (s.x - x) * uz;
+        const lanes = way.lanes.reduce((a, b) => a + b, 0) / way.lanes.length;
+        const off = Math.min(Math.abs(aside - (way.road.ow ? 0 : way.half * 0.49)), Math.abs(aside - lanes));
+        if (back < 2 || back > Math.max(l, way.len - 2) || s.dirX * ux + s.dirZ * uz < 0.98 || off >= best) continue;
         best = off;
         found = [way, back];
       }
