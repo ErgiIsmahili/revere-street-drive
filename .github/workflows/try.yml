@@ -3,12 +3,12 @@ on: push
 jobs:
   try:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        device: [phone, desktop]
-        n: [1, 2]
+        how: [phone, desktop, phone safari]
+        busy: [0, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,4 +16,8 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund && npm run build
       - run: pip install --quiet playwright pillow
-      - run: python3 scripts/try-crash.py ${{ matrix.device }}
+      - if: contains(matrix.how, 'safari')
+        run: python3 -m playwright install --with-deps webkit
+      - run: |
+          for i in $(seq 1 ${{ matrix.busy }}); do (while :; do :; done) & done
+          python3 scripts/try-crash.py ${{ matrix.how }}
