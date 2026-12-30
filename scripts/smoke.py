@@ -1004,28 +1004,40 @@ def run_into_it(page: Page, name: str) -> None:
     page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); }")
     lamps = page.evaluate("() => __revereBench.game().car.damage.told?.dentLamps.value.toArray() ?? [0, 0, 0, 0]")
     check(lamps == [0, 0, 0, 0], "a car nobody ran into has four whole lamps", str(lamps))
-    plays = page.evaluate("""() => {
+    plays = page.evaluate("""async () => {
       const { audio } = __revereBench.game();
-      // The last 3 seconds, since one picture can take a whole second here and a crash is over sooner
-      const ears = [0, 0.7, 1.4, 2.1].map((late) => {
-        const ear = Object.assign(audio.ctx.createAnalyser(), { fftSize: 32768 });
-        audio.cityGain.connect(new DelayNode(audio.ctx, { maxDelayTime: 3, delayTime: late })).connect(ear);
-        return ear;
-      });
-      window.cityLevel = () => {
-        let loudest = 0;
-        for (const ear of ears) {
-          const wave = new Float32Array(ear.fftSize);
-          ear.getFloatTimeDomainData(wave);
-          for (let i = 0; i < wave.length; i += 1024) loudest = Math.max(loudest, wave.subarray(i, i + 1024).reduce((sum, v) => sum + v * v, 0));
+      if (audio.ctx.state !== 'running') return false;
+      // On the sound thread, which goes on while a picture takes its time: on a slow machine a crash is over before the next one
+      const source = `registerProcessor('meter', class extends AudioWorkletProcessor {
+        process([input]) {
+          this.sum = (this.sum ?? 0) + (input[0] ?? []).reduce((sum, v) => sum + v * v, 0);
+          this.n = (this.n ?? 0) + 128;
+          if (this.n === 1024) {
+            this.port.postMessage([currentTime, Math.sqrt(this.sum / 1024)]);
+            this.sum = this.n = 0;
+          }
+          return true;
         }
-        return Math.sqrt(loudest / 1024);
-      };
-      return audio.ctx.state === 'running';
+      });`;
+      await audio.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
+      const meter = new AudioWorkletNode(audio.ctx, 'meter');
+      const levels = [];
+      meter.port.onmessage = ({ data }) => levels.push(data);
+      audio.cityGain.connect(meter).connect(audio.ctx.destination);
+      let from = 0;
+      window.listen = (after = 0) => (from = audio.ctx.currentTime + after);
+      /** The loudest since then, once it has listened for that long. */
+      window.cityLevel = (seconds) => new Promise((done) => {
+        const look = () => {
+          if ((levels.at(-1)?.[0] ?? 0) < from + seconds) return setTimeout(look, 50);
+          done(levels.reduce((most, [at, level]) => (at >= from ? Math.max(most, level) : most), 0));
+        };
+        look();
+      });
+      return true;
     }""")
     page.evaluate("() => __revereBench.step(1)")
-    page.wait_for_timeout(1500)
-    street = page.evaluate("() => cityLevel()")
+    street = page.evaluate("() => (listen(), cityLevel(1.5))") if plays else 0
     # Into the nearest wall, at 35 mph
     page.evaluate("""() => {
       const { car, world } = __revereBench.game();
@@ -1034,17 +1046,12 @@ def run_into_it(page: Page, name: str) -> None:
         if (!hit) continue;
         car.teleport(x + nx * 0.02, z + nz * 0.02, Math.atan2(-nx, nz));
         [car.vx, car.vz] = [-nx * 15.6, -nz * 15.6];
+        window.listen?.();
         __revereBench.step(0.1, 1 / 60);
         return;
       }
     }""")
-    loudest = 0.0
-    # On a slow machine the sound comes a while after the picture
-    for i in range(100):
-        loudest = max(loudest, page.evaluate("() => cityLevel()"))
-        if i >= 12 and loudest > 4 * street:
-            break
-        page.wait_for_timeout(40)
+    loudest = page.evaluate("() => cityLevel(1)") if plays else 0
     marks = page.evaluate("() => marks()")
     if plays:
         check(street > 0.0001 and loudest > 4 * street, "the city is heard, and a crash over it", f"{street:.4f} and {loudest:.4f}")
@@ -1053,9 +1060,8 @@ def run_into_it(page: Page, name: str) -> None:
     page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); document.getElementById('btn-audio').click(); }")
     marks = page.evaluate("() => marks()")
     check(marks == {"worn": False, "bent": False, "copies": 0}, "it is as good as new after a reset", str(marks))
-    page.wait_for_timeout(4000)  # longer than what cityLevel listens back
     if plays:
-        check(page.evaluate("() => cityLevel()") < 0.0001, "and all is quiet once the sound is off")
+        check(page.evaluate("() => (listen(1), cityLevel(2))") < 0.0001, "and all is quiet once the sound is off")
 
 
 def meet_the_end(page: Page, name: str) -> None:
