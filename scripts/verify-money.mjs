@@ -191,8 +191,9 @@ for (const v of tunable) {
   check(`${v.id} gets as fast as all the others`, () => {
     assert.ok(Math.abs(flatOut(tuned, 45) - G.TUNED_TOP) < 1, `it gets to ${flatOut(tuned, 45).toFixed(0)} mph`);
     assert.ok(Math.abs(flatOut(tuned, 45, true) - G.TUNED_TOP) < 1, 'and no faster with boost');
-    // It stays what it is
-    assert.deepEqual([tuned.side, tuned.brake, tuned.turn, tuned.answer], [stock.side, stock.brake, stock.turn, stock.answer]);
+    // It stays what it is, with larger brakes for the speed
+    assert.deepEqual([tuned.side, tuned.turn, tuned.answer], [stock.side, stock.turn, stock.answer]);
+    assert.ok(tuned.brake > stock.brake * 1.1 && tuned.brake < stock.brake * 1.3, `it brakes ${(tuned.brake / stock.brake).toFixed(2)} times as hard`);
   });
   check(`each step of tuning ${v.id} is worth it`, () => {
     for (let tune = 1; tune <= G.TUNES; tune++) {

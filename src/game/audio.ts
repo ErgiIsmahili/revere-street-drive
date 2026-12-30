@@ -48,6 +48,7 @@ export class DrivingAudio {
   private city: CitySound | null = null;
   private cityGain: GainNode | null = null;
   private driftGain: GainNode | null = null;
+  private driftBand: BiquadFilterNode | null = null;
   private surfGain: GainNode | null = null;
   private surfFilter: BiquadFilterNode | null = null;
   private rainGain: GainNode | null = null;
@@ -251,6 +252,7 @@ export class DrivingAudio {
     band.type = 'bandpass';
     band.frequency.value = 1150;
     band.Q.value = 3.2;
+    this.driftBand = band;
 
     this.driftGain = this.ctx.createGain();
     this.driftGain.gain.value = 0;
@@ -416,15 +418,18 @@ export class DrivingAudio {
     osc.stop(now + 0.56);
   }
 
-  /** Call each frame while somebody drives. A bicycle has no `engine`. */
-  public drive(engine: Engine | Motor | null, revs: Revs, { mph, drifting, nitro }: { mph: number; drifting: boolean; nitro: boolean }): void {
+  /** Call each frame while somebody drives. A bicycle has no `engine`. `scrubs`: how much the tires slip under the brakes, 0 to 1. */
+  public drive(engine: Engine | Motor | null, revs: Revs, { mph, drifting, scrubs = 0, nitro }: { mph: number; drifting: boolean; scrubs?: number; nitro: boolean }): void {
     this.driven = true;
     if (!this.enabled || !this.ctx || !this.engineGain || !this.driftGain) return;
     const now = this.ctx.currentTime;
     if (engine) this.engine?.drive(engine, revs, nitro);
     else this.engine?.stop(true);
     this.engineGain.gain.setTargetAtTime(this.radioStation === 'off' ? ENGINE : ENGINE * UNDER_RADIO, now, 0.2);
-    this.driftGain.gain.setTargetAtTime(engine && drifting && Math.abs(mph) > 14 ? 0.055 : 0, now, 0.06);
+    // Tires that slide sideways hiss. Under the brakes they rub on the road, lower and more quietly
+    const slides = drifting && Math.abs(mph) > 14;
+    this.driftGain.gain.setTargetAtTime(!engine ? 0 : slides ? 0.055 : scrubs * 0.032, now, 0.06);
+    if (slides || scrubs > 0) this.driftBand?.frequency.setTargetAtTime(slides ? 1150 : 640, now, 0.05);
   }
 
   public playHorn(vehicleKind: 'car' | 'motorcycle' | 'bicycle' = 'car'): void {

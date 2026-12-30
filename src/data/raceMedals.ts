@@ -18,7 +18,7 @@ export const MEDAL_TIMES: Readonly<Record<string, Readonly<Record<Medal, number>
   'beach-sprint': { bronze: 85, silver: 76, gold: 62 },
   'shirley-circuit': { bronze: 175, silver: 155, gold: 135 },
   'broadway-run': { bronze: 140, silver: 120, gold: 105 },
-  'squire-road': { bronze: 225, silver: 200, gold: 175 },
+  'squire-road': { bronze: 225, silver: 200, gold: 170 },
   'beachmont-hill': { bronze: 175, silver: 155, gold: 135 },
   'route-one': { bronze: 230, silver: 200, gold: 175 },
 };

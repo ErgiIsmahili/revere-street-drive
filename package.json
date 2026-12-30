@@ -14,6 +14,7 @@
     "verify:local": "node scripts/verify-local.mjs",
     "verify:city": "node scripts/verify-city.mjs",
     "verify:driving": "node scripts/verify-driving.mjs",
+    "verify:braking": "node scripts/verify-braking.mjs",
     "verify:aim": "node scripts/verify-aim.mjs",
     "verify:riders": "node scripts/verify-riders.mjs",
     "verify:streets": "node scripts/verify-streets.mjs",
