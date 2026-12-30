@@ -91,7 +91,7 @@ export interface TrafficCar {
 
 /** Half the length and width of cars and buses, how far the middle of a bus is behind that of a car, from the middle to an axle, and `radius` for carSize(). */
 const CAR = { long: 2.35, wide: 0.95, back: 0, axle: 1.38, radius: 1.7, bus: false };
-const BUS = { long: 5.2, wide: 1.28, back: 2.85, axle: 2.9, radius: 2.5, bus: true };
+const BUS = { long: 6.1, wide: 1.29, back: 3.75, axle: 3.6, radius: 2.5, bus: true };
 /** Out of 100 groups on the bigger streets, how many are a bus. */
 const BUSES = 5;
 /** How far above the ground of the height map a street's surface is, with a little room for the tires. */
@@ -256,7 +256,7 @@ export class TrafficFlow {
       Object.assign(c.plan, this.spot);
       c.dent.fill(0);
       this.place(c, 0);
-      if (arrived && !this.couldStop(c, others)) {
+      if (arrived && (!this.couldStop(c, others) || this.cars.some((o) => isOnto(o, c) || isOnto(c, o)))) {
         this.spare.push(c);
         continue;
       }
@@ -288,7 +288,10 @@ export class TrafficFlow {
 
   // --- Driving
 
-  /** Everything the plan does not know of, and all the cars. */
+  /**
+   * Everything the plan does not know of, and the cars to look out for: those behind the plan, and those for which it has not left
+   * enough room. In a few streets that are buses, and two groups that it sends down a lane at the same time.
+   */
   private readonly strangers: Someone[] = [];
   private readonly lateOnes: TrafficCar[] = [];
 
@@ -296,7 +299,12 @@ export class TrafficFlow {
     const { strangers, lateOnes, cars } = this;
     strangers.length = lateOnes.length = 0;
     for (let i = 0; i < others.length; i++) strangers.push(others[i]);
-    for (let i = 0; i < cars.length; i++) if (cars[i].late) lateOnes.push(cars[i]);
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      let counts = c.late || c.bus;
+      for (let j = 0; j < cars.length && !counts; j++) counts = isOnto(cars[j], c);
+      if (counts) lateOnes.push(c);
+    }
   }
 
   private drive(c: TrafficCar, dt: number): void {
@@ -424,6 +432,8 @@ export class TrafficFlow {
     const fx = Math.sin(o.heading);
     const fz = -Math.cos(o.heading);
     const same = fx * c.fx + fz * c.fz;
+    // Of two in the same place one goes first
+    if (!stranger && isOnto(o as TrafficCar, c)) return;
     const crossing = speed > 1.2 && Math.abs(same) < 0.75;
     const wide = o.wide + c.wide + (stranger && c.asideFor === 0 ? 0.3 : 0.1);
     const n = Math.floor(reach / STEP);
@@ -740,8 +750,19 @@ const NOBODY: TrafficCar[] = [];
 
 const isNear = (a: { x: number; z: number }, b: { x: number; z: number }, reach: number): boolean => (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z) < reach * reach;
 
+/** Whether a car drives into the back of one from another group, or in the same place: then the one of the first round goes ahead. */
+function isOnto(c: TrafficCar, o: TrafficCar): boolean {
+  if (c.round === o.round) return false;
+  const [dx, dz] = [o.x - c.x, o.z - c.z];
+  if (Math.abs(dx) + Math.abs(dz) > 20 || c.fx * o.fx + c.fz * o.fz < 0.7 || Math.abs(o.y - c.y) > 3) return false;
+  // From the front of one to the front of the other, as a bus is longer
+  const ahead = dx * c.fx + dz * c.fz + o.long - c.long;
+  if (ahead < -0.3 || ahead > o.long * 2 + 1 || Math.abs(dz * c.fx - dx * c.fz) > c.wide + o.wide) return false;
+  return ahead > 0.3 || o.round.id < c.round.id;
+}
+
 /** Whether a group is not cars but a bus. */
-const isBus = (round: Round, group: number): boolean => round.cars > 1 && chance(round.id, group, 3) * 100 < BUSES;
+export const isBus = (round: Round, group: number): boolean => round.cars > 1 && chance(round.id, group, 3) * 100 < BUSES;
 
 /** How far a car that drives around something is to the right of its lane, `ahead` meters further on. */
 function sideOf(c: TrafficCar, ahead: number): number {
