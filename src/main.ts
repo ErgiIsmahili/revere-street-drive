@@ -1979,7 +1979,7 @@ async function bootstrap(): Promise<void> {
       boostMeter.show(car.boost, car.tank, inputs.boost);
       if (sirenButton.classList.contains('hidden') === car.hasSiren()) sirenButton.classList.toggle('hidden');
       driftPill.classList.toggle('hidden', !car.isDrifting);
-      audio.drive(engine, revs, { mph, drifting: car.isDrifting, nitro: car.isBoosting });
+      audio.drive(engine, revs, { mph, drifting: car.isDrifting, scrubs: car.scrubs, nitro: car.isBoosting });
     }
     setText(compassEl, compassCardinal(focusHeading));
 

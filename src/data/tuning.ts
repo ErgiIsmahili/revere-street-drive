@@ -3,8 +3,8 @@ import { FIGURES } from './performance';
 
 /**
  * Tuning: whatever has an engine or a motor can be made as fast as the fastest, for money and in steps. Each step brings it
- * a third of the way from the top speed it is sold with to the one that all of them end up with. It gets more power, and
- * stays what it is otherwise: how it takes off, turns and stops is its own (src/game/drive.ts).
+ * a third of the way from the top speed it is sold with to the one that all of them end up with. It gets more power and
+ * larger brakes, and stays what it is otherwise: how it takes off, turns and stops is its own (src/game/drive.ts).
  */
 export const TUNES = 3;
 /** Where all of them end up (mph). */

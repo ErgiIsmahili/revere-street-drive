@@ -21,7 +21,7 @@ import { NitroFlames } from './nitro';
 import { joinStreets } from './streetNetwork';
 import { PilotPlan, stepAutopilot } from './autopilot';
 import type { Tunes } from '../data/tuning';
-import { type Drive, coast, driveOf, push, spent, topSpeed } from './drive';
+import { type BrakePedal, type Drive, HANDBRAKE, coast, driveOf, pressBrake, push, spent, stops, topSpeed } from './drive';
 import { type Siren, flashSiren } from './policeCar';
 
 export type { CarModelId } from './carModels';
@@ -48,6 +48,14 @@ const RESTING = 0.075;
 
 /** How soon a slide is over with the handbrake on (1/s). */
 const SLIDING = 4.2;
+
+/** The springs under a car: how fast its nose goes up and down (rad/s), and how soon that is over (of critical damping). */
+const SPRINGS = { bounce: 10.5, damp: 0.5 };
+/** How far the nose goes down on the brakes, and up with the foot down (rad). More, and it would touch the road. */
+const DIVES = 0.045;
+const SQUATS = 0.038;
+/** How far a wheel goes up into the body, or down from it (m). */
+const TRAVEL = 0.13;
 
 /** The car a new player starts in. */
 export const DEFAULT_CAR: CarModelId = 'camry';
@@ -242,6 +250,17 @@ function looseParts(root: THREE.Object3D, wheels: readonly THREE.Object3D[]): TH
   return [...wheels, ...others];
 }
 
+/** A wheel with what steers it, or a brake caliper behind one. */
+interface Hub {
+  part: THREE.Object3D;
+  /** Where it is in the model at rest, and a meter up from there. */
+  rest: THREE.Vector3;
+  up: THREE.Vector3;
+  /** How far it is from the middle of the car, to the right and to the back (m). */
+  x: number;
+  z: number;
+}
+
 export interface DriveInputs {
   forward: boolean;
   backward: boolean;
@@ -281,8 +300,12 @@ export class CarController {
   private steerSmoothed = 0;
   private yawVel = 0;
   private throttleSmoothed = 0;
-  private brakeSmoothed = 0;
+  private readonly foot: BrakePedal = { brake: 0, waits: 0 };
   private driftBlend = 0;
+  /** How fast the nose is going up or down on its springs (rad/s). */
+  private nodding = 0;
+  /** How much the tires slip under the brakes, from 0 to 1. They leave marks then, and can be heard. */
+  public scrubs = 0;
   public impactShake = 0;
   /** What it ran into or slid along during the last update, or null. See crashes.ts. */
   public touch: Touch | null = null;
@@ -307,6 +330,8 @@ export class CarController {
   private paintMat: THREE.MeshPhysicalMaterial | null = null;
   private frontWheelPivots: THREE.Object3D[] = [];
   private wheelMeshes: THREE.Object3D[] = [];
+  /** What stays on the road while the body moves on its springs. Null until the wheels of the model on screen are known. */
+  private hubs: Hub[] | null = null;
   private drivetrain: Drivetrain | null = null;
   private readonly legs = new Legs();
   /** Under the car. */
@@ -330,7 +355,7 @@ export class CarController {
   private smokeTimer = 0;
 
   private skidGroup = new THREE.Group();
-  private skidPool: { mesh: THREE.Mesh; life: number }[] = [];
+  private skidPool: { mesh: THREE.Mesh; life: number; dark: number }[] = [];
   private skidCursor = 0;
   private skidTimer = 0;
 
@@ -357,6 +382,7 @@ export class CarController {
 
   private showBody(body: THREE.Object3D): void {
     this.body = body;
+    this.hubs = null;
     for (const hear of this.bodyEars) hear();
   }
 
@@ -499,7 +525,7 @@ export class CarController {
       const mesh = new THREE.Mesh(geom, mat);
       mesh.visible = false;
       this.skidGroup.add(mesh);
-      this.skidPool.push({ mesh, life: 0 });
+      this.skidPool.push({ mesh, life: 0, dark: 0 });
     }
   }
 
@@ -554,6 +580,7 @@ export class CarController {
     this.body = new THREE.Group();
     this.frontWheelPivots = [];
     this.wheelMeshes = [];
+    this.hubs = null;
   }
 
   /** Switches cars. A `streetCar` drives like the given model but looks like the car found on the street. */
@@ -895,8 +922,10 @@ export class CarController {
     this.steerSmoothed = 0;
     this.yawVel = 0;
     this.throttleSmoothed = 0;
-    this.brakeSmoothed = 0;
+    this.foot.brake = this.foot.waits = 0;
     this.driftBlend = 0;
+    this.nodding = 0;
+    this.scrubs = 0;
     this.impactShake = 0;
     this.damage.mend();
     this.inWater = false;
@@ -946,6 +975,7 @@ export class CarController {
 
   private resetEasyDriving(): void {
     this.easy = createEasyState();
+    this.foot.brake = this.foot.waits = 0;
     this.roadGuide.release();
   }
 
@@ -961,7 +991,7 @@ export class CarController {
     const pilot = this.pilot;
     if (pilot) inputs = this.pilotInputs;
     this.impactShake = Math.max(0, this.impactShake - dt * 0.85);
-    this.isBoosting = this.boost.update(dt, this.tank, inputs.boost && inputs.forward, this.isDrifting);
+    this.isBoosting = this.boost.update(dt, this.tank, inputs.boost && inputs.forward && !inputs.backward, this.isDrifting);
 
     s.x = this.x;
     s.z = this.z;
@@ -1029,37 +1059,37 @@ export class CarController {
     let vFwd = this.vx * fwdX + this.vz * fwdZ;
     let vLat = this.vx * rightX + this.vz * rightZ;
 
-    this.isBoosting = this.boost.update(dt, this.tank, inputs.boost && inputs.forward, this.isDrifting);
+    const gas = inputs.forward && !inputs.backward; // with both pedals down, the brakes win
+    this.isBoosting = this.boost.update(dt, this.tank, inputs.boost && gas, this.isDrifting);
 
     const maxRev = this.isBicycle() ? -2.5 : -16.0;
 
     // Progressive throttle & brake pedal feel (smooth build instead of binary snap)
-    this.throttleSmoothed += ((inputs.forward ? 1 : 0) - this.throttleSmoothed) * expAlpha(inputs.forward ? 7.5 : 10.0);
-    this.brakeSmoothed += ((inputs.backward ? 1 : 0) - this.brakeSmoothed) * expAlpha(9.0);
+    this.throttleSmoothed += ((gas ? 1 : 0) - this.throttleSmoothed) * expAlpha(gas ? 7.5 : inputs.backward ? 20 : 10);
+    const stopping = pressBrake(this.foot, dt, inputs.backward, inputs.forward, vFwd);
 
     let accel = 0;
     if (this.throttleSmoothed > 0.01) {
       accel += (vFwd < -0.5 ? drive.brake : push(drive, vFwd, this.isBoosting)) * this.throttleSmoothed;
     }
-    if (this.brakeSmoothed > 0.01) {
-      accel +=
-        vFwd > 0.5
-          ? -(drive.brake + vFwd * 0.05) * this.brakeSmoothed
-          : -Math.min(9, drive.launch * 0.6) * this.brakeSmoothed;
-    }
-
-    vFwd += accel * dt;
-    // Subtle hill gravity component when driving on slopes (Beachmont Hill / West Revere)
-    if (Math.abs(vFwd) > 0.35 || inputs.forward || inputs.backward) {
-      vFwd -= Math.sin(this.slopePitch) * 4.6 * dt;
-    }
+    const { brake } = this.foot;
+    if (brake > 0.01) accel -= stopping ? stops(drive, vFwd) * brake : inputs.backward ? Math.min(9, drive.launch * 0.6) * brake : 0;
 
     const steerInput = (inputs.left ? -1 : 0) + (inputs.right ? 1 : 0);
-    if (inputs.handbrake) {
-      // Preserve drift momentum while steering & sliding; firm stop when braking straight!
-      const hbDrag = steerInput !== 0 && Math.abs(vFwd) > 6 ? 0.72 : 3.4;
-      vFwd *= Math.max(0, 1 - dt * hbDrag);
+    const slides = inputs.handbrake && steerInput !== 0 && Math.abs(vFwd) > 6;
+    // Straight on the handbrake stops almost as hard as the pedal, and no harder with both
+    if (inputs.handbrake && !slides) {
+      const drag = HANDBRAKE * stops(drive, Math.abs(vFwd)) * (stopping ? 1 - brake : 1);
+      accel -= Math.sign(vFwd) * Math.min(drag, Math.abs(vFwd) / dt);
     }
+    // Brakes bring it to a stop, and not further
+    if (stopping || (inputs.handbrake && vFwd > 0)) accel = Math.max(accel, -vFwd / dt);
+    vFwd += accel * dt;
+    // Subtle hill gravity component when driving on slopes (Beachmont Hill / West Revere). Brakes hold it there
+    if (Math.abs(vFwd) > 0.35 || inputs.forward || (inputs.backward && !stopping)) {
+      vFwd -= Math.sin(this.slopePitch) * 4.6 * dt;
+    }
+    if (slides) vFwd *= Math.max(0, 1 - dt * 0.72); // a slide keeps its pace
 
     // Off both pedals the engine and the air slow it down. With the foot down, push() has that in it already
     if (!inputs.forward && !inputs.backward) {
@@ -1206,7 +1236,7 @@ export class CarController {
     const resting = this.isTwoWheeler() && Math.abs(vFwd) < 0.3 ? RESTING : 0;
     if (this.isBicycle()) {
       roll = THREE.MathUtils.clamp(-lean * 1.2, -0.4, 0.4) + resting;
-      pitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.05, 0.05);
+      pitch = THREE.MathUtils.clamp(accel * 0.0008, -0.02, 0.02);
     } else if (this.isTwoWheeler()) {
       // As far as a real one for the same turn, until the fairing would touch the road, and not all at once
       const { z } = this.bodyPivot.rotation;
@@ -1219,10 +1249,16 @@ export class CarController {
       lift = (wheelFracs[1] - 0.5) * length * Math.max(0, Math.sin(this.bodyPivot.rotation.x) - 0.03);
     } else {
       roll = THREE.MathUtils.clamp((-vLat * 0.014 + lean * 0.05) * this.drive.lean, -0.125, 0.125);
-      pitch = THREE.MathUtils.clamp(-accel * 0.0032 * this.drive.lean - (inputs.handbrake && vFwd > 5 ? 0.025 : 0), -0.075, 0.075);
+      pitch = THREE.MathUtils.clamp(accel * 0.0011 * this.drive.lean, -DIVES, SQUATS);
     }
     this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * expAlpha(10);
-    this.bodyPivot.rotation.x += (pitch - this.bodyPivot.rotation.x) * expAlpha(11);
+    if (this.isTwoWheeler()) this.bodyPivot.rotation.x += (pitch - this.bodyPivot.rotation.x) * expAlpha(11);
+    else {
+      // The nose dives on its springs, and comes up again with a little swing once the car stands
+      const { bounce, damp } = SPRINGS;
+      this.nodding += ((pitch - this.bodyPivot.rotation.x) * bounce * bounce - this.nodding * 2 * damp * bounce) * dt;
+      this.bodyPivot.rotation.x += this.nodding * dt;
+    }
     const speedBump =
       Math.abs(this.speed) > 4
         ? Math.sin(elapsed * (12 + Math.min(22, Math.abs(this.speed) * 0.45))) *
@@ -1243,6 +1279,7 @@ export class CarController {
       quaternion.multiply(LYING);
     }
 
+    if (!this.isTwoWheeler()) this.keepWheelsDown();
     for (const pivot of this.frontWheelPivots) {
       pivot.rotation.y = -this.steerAngle * (CAR_BODIES[this.modelId].barTurn ?? 1);
     }
@@ -1261,8 +1298,11 @@ export class CarController {
     }
 
     // Vivid LED brake lights + realistic night/braking road tail glow (zero daytime bumper hotspot!)
-    const braking = (inputs.backward && vFwd > 0.4) || inputs.handbrake;
+    const braking = (inputs.backward && (vFwd > 0.4 || this.foot.waits > 0 || this.easy.waits > 0)) || inputs.handbrake;
     this.isBraking = braking;
+    // Near the most they can do the tires begin to slip, which only shows at some speed
+    const hard = braking && !this.isBicycle() ? THREE.MathUtils.clamp((-accel / this.drive.brake - 0.75) * 4, 0, 1) : 0;
+    this.scrubs = hard * THREE.MathUtils.clamp((vFwd - 9) / 14, 0, 1);
     if (this.brakeLightsMat) {
       this.brakeLightsMat.color.setHex(braking ? 0xff3844 : 0xcc1d28);
     }
@@ -1312,6 +1352,32 @@ export class CarController {
     this.syncTransform();
   }
 
+  /** The wheels and calipers of the model on screen, as it is before anything has moved them. */
+  private findHubs(): Hub[] {
+    const parts = new Set<THREE.Object3D>(this.frontWheelPivots);
+    for (const wheel of this.wheelMeshes) if (!wheel.parent || !parts.has(wheel.parent)) parts.add(wheel);
+    this.body.traverse((part) => void (part.name.startsWith('caliper_r') && parts.add(part))); // those in front are on what steers
+    return [...parts].map((part) => {
+      const inCar = new THREE.Matrix4();
+      for (let node = part.parent; node && node !== this.bodyPivot; node = node.parent) {
+        node.updateMatrix();
+        inCar.premultiply(node.matrix);
+      }
+      const { x, z } = part.position.clone().applyMatrix4(inCar);
+      const up = new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(inCar.invert()));
+      return { part, rest: part.position.clone(), up, x, z };
+    });
+  }
+
+  /** The body dives, leans and bounces on its springs, and the wheels stay on the road. */
+  private keepWheelsDown(): void {
+    const { position, rotation } = this.bodyPivot;
+    const [nose, side] = [Math.sin(rotation.x), Math.sin(rotation.z)];
+    for (const { part, rest, up, x, z } of (this.hubs ??= this.findHubs())) {
+      part.position.copy(rest).addScaledVector(up, THREE.MathUtils.clamp(z * nose - x * side - position.y, -TRAVEL, TRAVEL));
+    }
+  }
+
   /** Notes what it runs into. Of several things in one frame, the one it hits the hardest. */
   private feel(what: Solid, nx: number, nz: number, vn: number): void {
     const { touching } = this;
@@ -1352,7 +1418,9 @@ export class CarController {
     const tireOffsets = isMoto ? [0] : [-0.85, 0.85];
     const skidOffsets = isMoto ? [0] : [-0.82, 0.82];
 
-    if (!isBike && this.isDrifting && Math.abs(this.speed) > 6 && this.smokeTimer > 0.04) {
+    // Under the brakes only a wisp, and only from high speed
+    const wisp = !this.isDrifting && this.scrubs > 0.8;
+    if (!isBike && (wisp || (this.isDrifting && Math.abs(this.speed) > 6)) && this.smokeTimer > (wisp ? 0.09 : 0.04)) {
       this.smokeTimer = 0;
       for (const side of tireOffsets) {
         let slot: (typeof this.smokePool)[number] | undefined;
@@ -1363,7 +1431,7 @@ export class CarController {
           }
         }
         if (!slot) break;
-        slot.life = 0.58;
+        slot.life = wisp ? 0.3 : 0.58;
         slot.mesh.visible = true;
         slot.mesh.material.color.setHex(0xffffff);
         const backDist = isMoto ? 0.72 : 1.65;
@@ -1377,8 +1445,13 @@ export class CarController {
       }
     }
 
-    // Persistent fading black rubber tire skid marks during drifts!
-    if (!isBike && this.isDrifting && Math.abs(this.speed) > 7 && this.skidTimer > 0.04) {
+    // Persistent fading black rubber tire skid marks during drifts, and fainter ones under hard braking
+    const dark = this.isDrifting && Math.abs(this.speed) > 7 ? 0.66 : this.scrubs * 0.3;
+    if (!isBike && dark > 0.04 && this.skidTimer > 0.04) {
+      // Under the brakes they are as long as the way since the last one: joined up, and nowhere twice as dark. A slide smears them
+      const way = (Math.hypot(this.vx, this.vz) * Math.min(0.1, this.skidTimer)) / 1.35;
+      const long = this.isDrifting ? Math.max(1, way) : way;
+      const wide = (isMoto ? 0.5 : 1) * (this.isDrifting ? 1 : 0.68); // as wide as the tire
       this.skidTimer = 0;
       for (const side of skidOffsets) {
         const slot = this.skidPool[this.skidCursor];
@@ -1391,8 +1464,9 @@ export class CarController {
         slot.mesh.position.set(kx, getHeightNear(kx, kz, this.y) + 0.165, kz);
         slot.mesh.rotation.order = 'YXZ';
         slot.mesh.rotation.set(this.slopePitch, -this.heading, -this.slopeRoll);
-        slot.mesh.scale.x = isMoto ? 0.5 : 1; // as wide as the tire
-        (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.66;
+        slot.mesh.scale.set(wide, 1, long);
+        slot.dark = dark;
+        (slot.mesh.material as THREE.MeshBasicMaterial).opacity = dark;
       }
     }
 
@@ -1417,7 +1491,7 @@ export class CarController {
       if (sk.life <= 0) {
         sk.mesh.visible = false;
       } else if (sk.life < 2.5) {
-        (sk.mesh.material as THREE.MeshBasicMaterial).opacity = (sk.life / 2.5) * 0.66;
+        (sk.mesh.material as THREE.MeshBasicMaterial).opacity = (sk.life / 2.5) * sk.dark;
       }
     }
   }

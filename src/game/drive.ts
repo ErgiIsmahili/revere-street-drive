@@ -13,10 +13,12 @@ import type { CarModelId } from './carModels';
  */
 
 /**
- * Taking off and braking are this many times as hard as in reality. The blocks in Revere are short, and nobody wants to wait
- * seven seconds. It is the same for all of them, so they compare as the real ones do.
+ * Taking off is this many times as hard as in reality. The blocks in Revere are short, and nobody wants to wait seven seconds.
+ * It is the same for all of them, so they compare as the real ones do.
  */
 export const PACE = 2;
+/** The same for the brakes. They have to be better than the push, or nobody dares to go fast in town. */
+const BRAKES = 2.4;
 /** The same for bends, which in a game are taken faster still. */
 const BENDS = 2.6;
 
@@ -36,7 +38,7 @@ export interface Drive {
   /** The hardest it takes off (m/s²), and power for its weight (W/kg, or m²/s³). */
   launch: number;
   power: number;
-  /** How hard it brakes (m/s²). */
+  /** How hard the tires brake (m/s²). The air and the wings help: see stops(). */
   brake: number;
   /** How hard it goes around a bend (m/s²), and how much more of that there is for each m²/s² of speed. */
   side: number;
@@ -69,6 +71,35 @@ export function push(d: Drive, speed: number, boost = false): number {
 /** How much slower it gets in a second with the foot off, at a speed (m/s²). */
 export const coast = (speed: number): number => 0.9 + Math.abs(speed) * 0.14;
 
+/** How much slower it gets in a second with the brakes all the way on, at a speed (m/s²). The faster, the more wings and the air help. */
+export const stops = (d: Drive, speed: number): number => d.brake * (1 + Math.min(0.3, (d.press * speed * speed) / d.side)) + speed * 0.09;
+/** What the handbrake can do of that. It only holds the rear wheels. */
+export const HANDBRAKE = 0.85;
+
+/** The brake pedal: how far down it is, from 0 to 1, and how long the car still stands before it backs up (s). */
+export interface BrakePedal {
+  brake: number;
+  waits: number;
+}
+
+/** How soon a foot is all the way down on the brakes, and off them again (1/s). */
+const STAMP = 20;
+const LIFT = 16;
+/** Whoever brakes to a stop stays there this long with the pedal still down. Then it backs up, like from standing. */
+const STANDS = 0.4;
+
+/**
+ * Moves the foot on the brake pedal for one frame. True while it is there to stop the car, or to keep it where it stopped;
+ * false when it backs the car up. With the gas down as well, the brakes win.
+ */
+export function pressBrake(pedal: BrakePedal, dt: number, down: boolean, gas: boolean, speed: number): boolean {
+  pedal.brake += ((down ? 1 : 0) - pedal.brake) * (1 - Math.exp(-(down ? STAMP : LIFT) * dt));
+  if (!down) pedal.waits = 0;
+  else if (speed > 0.5 || (gas && speed > -0.05)) pedal.waits = STANDS;
+  else if (speed < 0.01) pedal.waits = Math.max(0, pedal.waits - dt);
+  return down ? pedal.waits > 0 : speed > 0.5;
+}
+
 /** As fast as it goes (m/s). */
 export const topSpeed = (d: Drive, boost: boolean): number => (boost ? Math.min(NITRO.most, d.top * NITRO.top) : d.top);
 
@@ -92,7 +123,7 @@ export function timeTo(d: Drive, mph: number, boost = false): number {
 }
 
 /** Legs. The boost is standing up on the pedals. */
-const BICYCLE: Drive = { top: 10.2, launch: 7, power: 42, brake: 14, side: 15, press: 0, turn: 3.25, answer: 11.5, hold: 11.8, lean: 1, loose: 0, wide: 0, boost: { lasts: 4, refills: 12 } };
+const BICYCLE: Drive = { top: 10.2, launch: 7, power: 42, brake: 16, side: 15, press: 0, turn: 3.25, answer: 11.5, hold: 11.8, lean: 1, loose: 0, wide: 0, boost: { lasts: 4, refills: 12 } };
 
 function workOut(car: Exclude<CarModelId, 'bicycle'>, tune: number): Drive {
   const f = FIGURES[car];
@@ -101,7 +132,7 @@ function workOut(car: Exclude<CarModelId, 'bicycle'>, tune: number): Drive {
     top: f.top / MPH,
     launch: 0,
     power: ((f.hp * 745.7 * ARRIVES) / (kg + DRIVER)) * PACE,
-    brake: ((60 / MPH) ** 2 / 2 / (f.stop * 0.3048)) * PACE,
+    brake: ((60 / MPH) ** 2 / 2 / (f.stop * 0.3048)) * BRAKES,
     side: f.side * G * BENDS,
     press: ((f.press ?? 0) * G * BENDS) / (150 / MPH) ** 2,
     turn: f.turn,
@@ -121,8 +152,8 @@ function workOut(car: Exclude<CarModelId, 'bicycle'>, tune: number): Drive {
   }
   if (!tune) return stock;
   const top = topAt(car, tune) / MPH;
-  // More power, and tires that can do a little more with it
-  return { ...stock, top, power: stock.power * (top / stock.top) ** 1.3, launch: stock.launch * (1 + 0.05 * tune) };
+  // More power, tires that can do a little more with it, and larger brakes to stop again from there
+  return { ...stock, top, power: stock.power * (top / stock.top) ** 1.3, launch: stock.launch * (1 + 0.05 * tune), brake: stock.brake * (1 + 0.06 * tune) };
 }
 
 const known = new Map<string, Drive>();
