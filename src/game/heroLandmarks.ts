@@ -602,7 +602,8 @@ function buildCondoTowers(
   instParent: THREE.Group,
   chunkMgr: SpatialChunkManager,
   M: HeroMats,
-  neonList: THREE.MeshBasicMaterial[]
+  neonList: THREE.MeshBasicMaterial[],
+  roads: RoadClearanceGrid
 ): void {
   const slabs: InstancedPlacement[] = [];
   const rails: InstancedPlacement[] = [];
@@ -645,6 +646,8 @@ function buildCondoTowers(
           if (seed % 9 === 0) continue;
           const o = len / 2 + (k - (count - 1) / 2) * 4.4;
           const [bx, bz] = [ax + tx * o, az + tz * o];
+          // Where the house stands at the curb, one would hang over the street
+          if ([-1.5, 1.5].some((d) => roads.minCurbClearance(bx + nx * 1.4 + tx * d, bz + nz * 1.4 + tz * d) < 0.3)) continue;
           slabs.push({ x: bx + nx * 0.7, y: baseY + y, z: bz + nz * 0.7, ry });
           rails.push({ x: bx + nx * 1.36, y: baseY + y + 0.6, z: bz + nz * 1.36, ry });
         }
@@ -870,7 +873,7 @@ export function buildRevereHeroLandmarks(
     deckZones.push(...buildDryftPlaza(staticGroup, M, lampGlowMaterial));
   });
   safe('Revere Beach Clock and pavilions', () => buildBeachPavilions(staticGroup, M, neonList, collider));
-  safe('Condo towers', () => buildCondoTowers(staticGroup, parent, chunkMgr, M, neonList));
+  safe('Condo towers', () => buildCondoTowers(staticGroup, parent, chunkMgr, M, neonList, roadGrid));
   safe('Northgate', () => buildNorthgate(staticGroup, M, collider, REVERE_CITY.buildings.find(isNorthgateRow)));
   safe('Suffolk Downs', () => buildSuffolkDowns(staticGroup, M, collider));
   safe('Beach apartments', () => buildBeachApartments(parent, REVERE_CITY.buildings, M, chunkMgr));
