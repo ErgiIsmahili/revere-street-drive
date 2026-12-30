@@ -6,11 +6,11 @@ export interface InputActions {
   onToggleOnFoot: () => void;
   onCycleCamera: () => void;
   onCycleTime: () => void;
-  onHorn: () => void;
+  /** The siren, for vehicles that have one. */
+  onSiren: () => void;
   onToggleAudio: () => void;
   onReset: () => void;
   onSpecialAction?: () => void;
-  onTouchHorn: () => void;
   onTouchReset: () => void;
 }
 
@@ -130,7 +130,7 @@ export class InputManager {
       } else if (e.code === 'KeyT') {
         actions.onCycleTime();
       } else if (e.code === 'KeyH') {
-        actions.onHorn();
+        actions.onSiren();
       } else if (e.code === 'KeyU') {
         actions.onToggleAudio();
       } else if (e.code === 'KeyR') {
@@ -208,9 +208,9 @@ export class InputManager {
     bindHoldButton('touch-jump', 'handbrake');
     bindHoldButton('touch-sprint', 'boost');
 
-    document.getElementById('touch-horn')!.addEventListener('pointerdown', (e) => {
+    document.getElementById('touch-siren')!.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      if (!this.held) actions.onTouchHorn();
+      if (!this.held) actions.onSiren();
     });
 
     for (const id of ['touch-reset', 'touch-car']) {

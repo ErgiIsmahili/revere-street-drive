@@ -50,6 +50,8 @@ export type CityWord =
   | { air: number; pan: number }
   /** For phones: fewer voices at once. */
   | { few: boolean }
+  /** The recordings of crashes. */
+  | { reel: Float32Array }
   | { on: boolean };
 
 /** How loud each thing is when there is as much of it as there can be. The engine at full throttle is about 0.05. */
@@ -808,6 +810,8 @@ export class CityMix {
   private readonly harbor: Harbor;
   private readonly scrape: ScrapeVoice;
   private crashes: CrashVoice[] = [];
+  /** The recordings of crashes (crashClips.ts), once they have arrived. */
+  private reel: Float32Array | null = null;
   private closeBy: Voice[] = [];
   private singles: Voice[] = [];
   private birds: Bird[] = [];
@@ -849,9 +853,10 @@ export class CityMix {
     else if ('cars' in word) this.cars.forEach((voice, i) => voice.tell(word.cars[i]));
     else if ('few' in word) this.few = word.few;
     else if ('on' in word) this.turn(word.on);
+    else if ('reel' in word) this.reel = word.reel;
     else if (!this.on) return;
     else if ('hit' in word) {
-      this.crashes.push(new CrashVoice(word.hit, rate, dice));
+      this.crashes.push(new CrashVoice(word.hit, rate, dice, this.reel));
       // Whatever was before that is drowned out
       if (this.crashes.length > (this.few ? 2 : 3)) this.crashes[0].end();
     } else if ('scrape' in word) this.scrape.tell(word.scrape);
@@ -914,7 +919,7 @@ export class CityMix {
 
     this.crashes = this.crashes.filter((crash) => crash.run(close, count));
     this.closeBy = this.closeBy.filter((step) => step.run(close, count));
-    this.scrape.run(close, count);
+    this.scrape.run(close, count, this.reel);
 
     // Through the windows of a car the city is dull and quiet
     this.shut += (around.shut - this.shut) * (1 - Math.exp(-seconds / 0.25));

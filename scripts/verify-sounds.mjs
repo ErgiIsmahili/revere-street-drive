@@ -7,7 +7,7 @@
  * Fails when a crash is lost next to the engine or drowns everything, when two crashes are the same, when somebody who leans
  * on a wall hears one crash after the other, when the city covers the engine, clicks, repeats itself or does not stop.
  */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTapes } from './engine-tapes.mjs';
 import { loadGame } from './traffic-map.mjs';
@@ -16,6 +16,8 @@ const G = await loadGame(`
   export { CityMix, SILENCE } from './src/game/cityVoice';
   export { CityPlaces, PassingCars, listen } from './src/game/cityPlaces';
   export { Impacts } from './src/game/impacts';
+  export { samplesOf } from './src/game/soundFile';
+  export { CRASH_CLIPS, CRASH_RATE } from './src/data/crashClips';
   export { EngineMix } from './src/game/engineVoice';
   export { engineOf } from './src/game/engines';
   export { BANK_RATE, ENGINE_BANKS } from './src/data/engineLoops';
@@ -58,8 +60,17 @@ function loud(wave, from = 0, to = wave.length / RATE) {
   return db(Math.sqrt(sum / ((to - from) * RATE)));
 }
 
+/** The recordings of crashes, as citySound.ts fetches them for the game. */
+const file = readFileSync(new URL('../src/assets/crashes.wav', import.meta.url));
+const reel = G.samplesOf(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+function city(seed) {
+  const mix = new G.CityMix(RATE, seed);
+  mix.hear({ reel });
+  return mix;
+}
+
 /** Plays `seconds` of it. `script(mix, t)` is asked before every block, `keep` is off for long stretches of which only the loudness counts. */
-function play(seconds, script, { seed = 5, keep = true, mix = new G.CityMix(RATE, seed) } = {}) {
+function play(seconds, script, { seed = 5, keep = true, mix = city(seed) } = {}) {
   const size = keep ? Math.ceil(seconds * RATE) : BLOCK;
   const [left, right] = [new Float32Array(size), new Float32Array(size)];
   const out = { left, right, peak: 0, jump: 0, broken: false, tenths: [], busy: 0 };
@@ -115,6 +126,13 @@ const [idle, full] = [engine(camry.idle, 0.05), engine(camry.redline * 0.75, 1)]
 console.log(`The engine: ${idle.toFixed(0)} dB at idle, ${full.toFixed(0)} dB at full throttle`);
 
 console.log('\nCrashes');
+{
+  const clips = Object.entries(G.CRASH_CLIPS).flatMap(([name, kinds]) => kinds.flat().map(([at, length]) => ({ name, at, length })));
+  const most = clips.map(({ at, length }) => reel.subarray(at, at + length).reduce((top, v) => Math.max(top, Math.abs(v)), 0));
+  check(clips.every(({ at, length }) => at >= 0 && at + length <= reel.length) && Math.min(...most) > 0.15 && Math.max(...most) <= 1, 'every recording is where the list says', `${clips.length} in ${(reel.length / G.CRASH_RATE).toFixed(0)} s, loudest ${Math.min(...most).toFixed(2)} to ${Math.max(...most).toFixed(2)}`);
+  const thump = play(1, once({ hit: { what: 'brick', ride: 'car', hard: 1, pan: 0 } }), { mix: new G.CityMix(RATE, 5) });
+  check(thump.peak > 0.05 && thump.peak < 0.8 && !thump.broken, 'a dull thump until they have arrived', `peak ${thump.peak.toFixed(2)}`);
+}
 const HARD = [0.02, 0.2, 0.5, 1];
 for (const ride of ['car', 'motorcycle', 'bicycle']) {
   const all = {};

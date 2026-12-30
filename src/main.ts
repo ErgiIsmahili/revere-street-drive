@@ -419,6 +419,7 @@ async function bootstrap(): Promise<void> {
   const speedEl = document.getElementById('speed-value')!;
   const gearEl = document.getElementById('gear-value')!;
   const boostMeter = new BoostMeter((words) => showToast(words, 4));
+  const sirenButton = document.getElementById('touch-siren')!;
   const camBadge = document.getElementById('camera-badge')!;
   const driftPill = document.getElementById('drift-pill')!;
   const compassEl = document.getElementById('compass-badge')!;
@@ -826,13 +827,13 @@ async function bootstrap(): Promise<void> {
       desktopHintsEl.innerHTML = onTennis
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Drive</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob, <kbd>S</kbd>+<kbd>Q</kbd> Drop)</span><span><kbd>E</kbd> Dive</span><span><kbd>Shift</kbd> Sprint</span>'
         : onCourt && onDefense
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Guard / Box out</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span><span><kbd>X</kbd> Forfeit</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Guard / Box out</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
         : onCourt
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span>' + passHint + '<span><kbd>Q</kbd> Cross (<kbd>S</kbd>+<kbd>Q</kbd> Step-Back)</span><span><kbd>E</kbd> Dunk / Jump</span><span><kbd>Shift</kbd> Turbo</span>'
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Car / Board T</span>';
     } else {
       desktopHintsEl.innerHTML =
-        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>N</kbd> GPS</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span><span><kbd>H</kbd> Horn</span>';
+        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>N</kbd> GPS</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span>';
     }
   };
 
@@ -1124,15 +1125,12 @@ async function bootstrap(): Promise<void> {
     }
   );
 
-  /** The horn, or the siren of a police car. */
-  const honk = () => {
-    if (car.hasSiren()) {
-      const on = car.toggleSiren();
-      if (on) audio.playSirenChirp();
-      showToast(on ? '🚨 Revere PD Siren & Lightbar ON' : 'Siren OFF', 1.5);
-    } else {
-      audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
-    }
+  /** Only police cars have one. */
+  const siren = () => {
+    if (player.active || !car.hasSiren()) return;
+    const on = car.toggleSiren();
+    if (on) audio.playSirenChirp();
+    showToast(on ? '🚨 Revere PD Siren & Lightbar ON' : 'Siren OFF', 1.5);
     npcs.reactToHorn(car.x, car.z);
   };
 
@@ -1145,9 +1143,7 @@ async function bootstrap(): Promise<void> {
       onToggleOnFoot: toggleOnFoot,
       onCycleCamera: cycleCamera,
       onCycleTime: () => timeControl.next(),
-      onHorn: () => {
-        if (!player.active) honk();
-      },
+      onSiren: siren,
       onToggleAudio: () => {
         const on = audio.toggle();
         showSound(on);
@@ -1160,17 +1156,6 @@ async function bootstrap(): Promise<void> {
           cameraRig.snapTo(snapped.x, snapped.z, snapped.heading);
           showToast(`Reset onto ${snapped.roadName}`, 1.8);
         }
-      },
-      onTouchHorn: () => {
-        if (player.active) {
-          toggleOnFoot();
-          return;
-        }
-        if (!audio.isEnabled()) {
-          audio.toggle();
-          showSound(true);
-        }
-        honk();
       },
       onTouchReset: () => {
         if (player.active) {
@@ -1992,6 +1977,7 @@ async function bootstrap(): Promise<void> {
       const revs = engine ? gearbox.update(dt, engine, car.speed, car.throttle, car.isDrifting) : gearbox.now;
       setText(gearEl, !engine ? '🚲' : revs.gear < 0 ? 'R' : mph < 2 ? 'N' : String(Math.max(1, revs.gear)));
       boostMeter.show(car.boost, car.tank, inputs.boost);
+      if (sirenButton.classList.contains('hidden') === car.hasSiren()) sirenButton.classList.toggle('hidden');
       driftPill.classList.toggle('hidden', !car.isDrifting);
       audio.drive(engine, revs, { mph, drifting: car.isDrifting, scrubs: car.scrubs, nitro: car.isBoosting });
     }

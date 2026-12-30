@@ -166,7 +166,7 @@ export function mountGarage(
     // On foot, or in a friend's car
     if (ctx.focus().on !== 'car') ctx.jumpTo(besideThem());
     close();
-    if (car.hasSiren()) ctx.toast(`${ctx.touch ? 'Horn' : 'H'} turns the siren on.`, 3);
+    if (car.hasSiren()) ctx.toast(`${ctx.touch ? 'Siren' : 'H'} turns the siren on.`, 3);
   };
 
   const buy = async (): Promise<void> => {
@@ -316,7 +316,7 @@ export function mountGarage(
     name: 'Garage',
     icon: 'M3 21V9.5L12 4l9 5.5V21M7 21v-8h10v8M7 17h10',
     color: 'linear-gradient(160deg, #f0b155, #c8741c)',
-    order: 40,
+    order: 26,
     instead: open,
   });
   document.getElementById('btn-settings')!.addEventListener('click', open);
