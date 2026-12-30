@@ -1025,6 +1025,9 @@ def run_into_it(page: Page, name: str) -> None:
       meter.port.onmessage = ({ data }) => levels.push(data);
       audio.cityGain.connect(meter).connect(audio.ctx.destination);
       let from = 0;
+      window.story = () => { const heard = levels.filter(([at]) => at >= from); const first = heard.find(([, v]) => v > 0.02); return { first: first ? +(first[0] - from).toFixed(2) : null, most: +Math.max(...heard.map(([, v]) => v)).toFixed(4), heard: heard.length, until: +((heard.at(-1)?.[0] ?? from) - from).toFixed(2), holes: heard.filter(([at], i) => i && at - heard[i - 1][0] > 0.05).length, said: window.said, gaps: window.gaps }; };
+      window.said = []; const say = audio.city.say.bind(audio.city); audio.city.say = (w) => { if ('hit' in w || 'on' in w || 'reel' in w) said.push([+(audio.ctx.currentTime - from).toFixed(2), Object.keys(w)[0], w.hit?.what, w.hit?.hard]); say(w); };
+      window.gaps = []; let was = performance.now(); setInterval(() => { const now = performance.now(); if (now - was > 400) gaps.push([+(audio.ctx.currentTime - from).toFixed(2), Math.round(now - was)]); was = now; }, 20);
       window.listen = (after = 0) => (from = audio.ctx.currentTime + after);
       /** The loudest since then, once it has listened for that long. */
       window.cityLevel = (seconds) => new Promise((done) => {
@@ -1046,12 +1049,14 @@ def run_into_it(page: Page, name: str) -> None:
         if (!hit) continue;
         car.teleport(x + nx * 0.02, z + nz * 0.02, Math.atan2(-nx, nz));
         [car.vx, car.vz] = [-nx * 15.6, -nz * 15.6];
-        window.listen?.();
+        window.listen?.(); said.length = gaps.length = 0;
         __revereBench.step(0.1, 1 / 60);
         return;
       }
     }""")
     loudest = page.evaluate("() => cityLevel(1)") if plays else 0
+    page.wait_for_timeout(5000)
+    print("    STORY", page.evaluate("() => JSON.stringify(story())"))
     marks = page.evaluate("() => marks()")
     if plays:
         check(street > 0.0001 and loudest > 4 * street, "the city is heard, and a crash over it", f"{street:.4f} and {loudest:.4f}")

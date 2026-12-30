@@ -7,8 +7,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [phone, desktop, phone safari]
-        busy: [0, 6]
+        how: [phone, phone safari]
+        busy: [0, 1]
+        n: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
