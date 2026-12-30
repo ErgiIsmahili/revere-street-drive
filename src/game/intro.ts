@@ -57,7 +57,7 @@ export function mountIntro(ctx: GameContext, studio: Studio): Intro {
       const taken = reply.why === 'taken';
       const offline = reply.why === 'offline';
       if (offline && asksPin) return { offline, words: 'The server cannot be reached. Start without a PIN and add it later.' };
-      return { taken, offline, words: taken && !asksPin ? `${name} is taken.` : inWords(reply, name, pin ?? '') };
+      return { taken, offline, words: taken && !asksPin ? `${name} is taken.` : inWords(reply, name) };
     },
   });
 

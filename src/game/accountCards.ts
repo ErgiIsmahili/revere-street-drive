@@ -1,4 +1,4 @@
-import { PIN_LENGTH, isEasyPin, isPin, nameKey } from '../net/accounts';
+import { PIN_LENGTH, nameKey } from '../net/accounts';
 import { NAME_LENGTH, cleanName } from '../net/protocol';
 import type { Account, Opened, Trouble } from './account';
 import type { GameContext } from './context';
@@ -8,7 +8,7 @@ import { readProfile, type ProfileStore } from './profile';
 import { askCard, showCard, who } from './saveCard';
 
 /** What went wrong, for the player. */
-export function inWords({ why, wait = 0 }: Trouble, name: string, pin: string): string {
+export function inWords({ why, wait = 0 }: Trouble, name: string): string {
   switch (why) {
     case 'taken':
       return `${name} is taken. If that is you, sign in. If not, pick another name.`;
@@ -22,7 +22,7 @@ export function inWords({ why, wait = 0 }: Trouble, name: string, pin: string): 
     }
     case 'odd':
       if (nameKey(name) === null) return 'A name needs a letter or a number in it.';
-      return isPin(pin) && isEasyPin(pin) ? 'That PIN is too easy to guess. Pick another one.' : `A PIN has ${PIN_LENGTH} digits.`;
+      return `A PIN has ${PIN_LENGTH} digits.`;
     case 'out':
       return 'You are not signed in here any more.';
     default:
@@ -124,7 +124,7 @@ export async function signIn(account: Account, profile: ProfileStore, name = '')
     button: 'Sign in',
     send: async (typed, pin) => {
       const reply = await account.enter(typed, pin);
-      if (!reply.ok) return inWords(reply, typed, pin);
+      if (!reply.ok) return inWords(reply, typed);
       found = reply;
       return null;
     },
@@ -160,7 +160,7 @@ export function keepWithPin(account: Account, profile: ProfileStore): Promise<bo
     other: (typed) => void signIn(account, profile, typed),
     send: async (typed, pin) => {
       const reply = await account.make(typed, pin);
-      return reply.ok ? null : inWords(reply, typed, pin);
+      return reply.ok ? null : inWords(reply, typed);
     },
   });
 }
@@ -174,7 +174,7 @@ export function changePin(account: Account): Promise<boolean> {
     button: 'Change PIN',
     send: async (_, pin) => {
       const reply = await account.changePin(pin);
-      return reply.ok ? null : inWords(reply, account.name ?? '', pin);
+      return reply.ok ? null : inWords(reply, account.name ?? '');
     },
   });
 }
