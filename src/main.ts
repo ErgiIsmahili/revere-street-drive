@@ -20,6 +20,7 @@ import { CAR_BODIES } from './game/carModels';
 import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
 import { NpcSystem, mostPeople } from './game/npcs';
+import { TrashPickups } from './game/trashPickups';
 import { peopleAround } from './game/peopleAround';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
@@ -66,7 +67,7 @@ import { Gearbox } from './game/gearbox';
 import { Rush } from './game/rush';
 import { mountRaces, type Races } from './game/races';
 import { readBest, readChoice, saveChoice } from './game/savedChoice';
-import { breathe, markGameStarted } from './game/startup';
+import { breathe, gameStarted, markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
 import { type Feature, type Focus, type GameContext, MapDots } from './game/context';
@@ -378,6 +379,16 @@ async function bootstrap(): Promise<void> {
   const weather = new WeatherSystem(scene);
   const npcs = new NpcSystem(scene, mostPeople(isTouchDevice), world.footing);
   npcs.initAround(startStop.x, startStop.z);
+  const pickups = new TrashPickups(scene, traffic.plan, world.footing, npcs.crew, {
+    tips: (near, dx, dz) => audio.say({ tip: near, pan: panOf(dx, dz) }),
+    knocked: (hard, dx, dz) => audio.say({ hit: { what: 'fence', ride: 'car', hard: hard * 0.35, pan: panOf(dx, dz) } }),
+  });
+  /** Where something is, from the left to the right of the picture. */
+  const panOf = (dx: number, dz: number): number => {
+    const { elements } = camera.matrixWorld;
+    return (dx * elements[0] + dz * elements[2]) / (Math.hypot(dx, dz) + 3);
+  };
+  void gameStarted.then(() => pickups.layOut(world.parkedCars));
   const minimap = new MinimapRenderer(
     document.getElementById('minimap-canvas') as HTMLCanvasElement
   );
@@ -1778,7 +1789,9 @@ async function bootstrap(): Promise<void> {
     if (player.active) {
       traffic.update(dt, ctx.clock(), car, { x: focusX, y: rideState ? rideState.y : player.y, z: focusZ, on: rideState || aboard ? 'other' : 'foot' }, ctx.others.cars);
     }
-    npcs.update(dt, view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), camera.position);
+    view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    pickups.update(dt, ctx.clock(), traffic.cars, car, ctx.others.cars, camera.position, view);
+    npcs.update(dt, view, camera.position);
     const livingAudio = livingWorld.update(dt, elapsed, focusX, focusZ);
     const focusY = rideState ? rideState.y : player.active ? player.y : car.y;
     weather.update(dt, focusX, focusY, focusZ, lastViewH * lastViewDpr);

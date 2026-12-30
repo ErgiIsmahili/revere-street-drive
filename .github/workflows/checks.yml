@@ -80,6 +80,9 @@ jobs:
         run: npm run verify:autopilot
       - name: Traffic
         run: npm run verify:traffic
+
+      - name: Garbage trucks stop at houses, and get along with everybody
+        run: npm run verify:pickups
       - name: Race courses
         run: npm run verify:races
       - name: People on the street

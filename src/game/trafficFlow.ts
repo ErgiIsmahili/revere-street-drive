@@ -36,6 +36,8 @@ export interface TrafficCar {
   /** A bus or a truck, which takes the place of a group of two cars. Its middle is that far behind where the first of them would be (m). */
   big: boolean;
   truck: boolean;
+  /** It blinks on both sides: it stands for a house, or is about to. */
+  hazards: boolean;
   /** From its middle to an axle (m). */
   axle: number;
   back: number;
@@ -741,6 +743,7 @@ export class TrafficFlow {
     c.roll = Math.atan2(right - left, 1.6);
     c.braking = c.v < 0.4 || c.gas < -0.9 || (c.braking && c.gas < 0.1);
     c.blinker = this.signals(c);
+    c.hazards = c.leg.pickups !== null && c.leg.pickups.some((p) => p.s - c.s < 14 && p.s - c.s > -1);
   }
 
   /** Which way a car is about to turn, or to move over. */
@@ -768,6 +771,7 @@ function isOnto(c: TrafficCar, o: TrafficCar): boolean {
 
 /** What a group is if it is not cars: a bus, or a garbage truck on its round. The same for everybody. */
 export function bigOne(round: Round, group: number): typeof BUS | null {
+  if (round.pickup) return TRUCK;
   if (round.cars < 2) return null;
   const c = chance(round.id, group, 3) * 100;
   return c < BUSES ? BUS : c < BUSES + TRUCKS ? TRUCK : null;
@@ -788,7 +792,7 @@ function heightAt(x: number, z: number, track: Track): number {
 
 function newCar(): TrafficCar {
   return {
-    ...CAR, x: 0, y: 0, z: 0, heading: 0, currentSpeed: 0, pitch: 0, roll: 0, look: 0, gas: 0, driven: 0, steer: 0, dip: 0, braking: false, blinker: 0, shown: 0, dent: [0, 0, 0, 0],
+    ...CAR, x: 0, y: 0, z: 0, heading: 0, currentSpeed: 0, pitch: 0, roll: 0, look: 0, gas: 0, driven: 0, steer: 0, dip: 0, braking: false, blinker: 0, hazards: false, shown: 0, dent: [0, 0, 0, 0],
     round: null as unknown as Round, group: 0, number: 0, plan: { leg: null as unknown as Leg, s: 0, v: 0 }, leg: null as unknown as Leg, s: 0, v: 0,
     late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, forPlayer: false, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, allowed: false, fx: 0, fz: 0,
   };

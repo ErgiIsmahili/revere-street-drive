@@ -160,3 +160,71 @@ export class Drive {
     return t[lo] + (2 * x) / Math.max(0.05, v[lo] + Math.sqrt(Math.max(0, v[lo] * v[lo] + 2 * pull * x)));
   }
 }
+
+/** A garbage truck stands still for a house: where, so many meters from the start of the leg, and for how long (s). */
+export interface Pickup {
+  s: number;
+  stay: number;
+  /** When it gets there, in seconds after coming into the leg. */
+  at: number;
+}
+/** How a garbage truck goes from house to house, and on after the last one of a street (m/s, m/s²). `look` is how far before the first it is that slow (m). */
+const ROUNDS = { fast: 5.4, gas: 0.9, away: 2.3, brake: 1.25, look: 11 };
+
+/**
+ * The drive down a leg once more, with stops on the way: `times` has when, where and how fast, three numbers for each
+ * moment, and so has what comes back. Before and after the stops it goes as before, only later. Fills in when it gets
+ * to each of them.
+ */
+export function stopOnTheWay(times: Float32Array, stops: Pickup[]): Float32Array {
+  const n = times.length / 3;
+  const place = (i: number): number => times[i * 3 + 1];
+  const [first, last] = [stops[0].s - ROUNDS.look, stops[stops.length - 1].s];
+  // Every place where the speed may change, and the most it can be there
+  const at: number[] = [];
+  const most: number[] = [];
+  const stays: number[] = [];
+  const add = (s: number, v: number, stay: number): void => {
+    if (at.length > 0 && s - at[at.length - 1] < 1e-3) {
+      const k = at.length - 1;
+      most[k] = Math.min(most[k], v);
+      stays[k] += stay;
+      return;
+    }
+    at.push(s);
+    most.push(v);
+    stays.push(stay);
+  };
+  let next = 0;
+  for (let i = 0; i < n; i++) {
+    if (i > 0) {
+      const [a, b] = [place(i - 1), place(i)];
+      const [u, v] = [times[i * 3 - 1], times[i * 3 + 2]];
+      const parts = Math.max(1, Math.ceil((b - a) / 1.2));
+      for (let k = 1; k <= parts; k++) {
+        const s = a + ((b - a) * k) / parts;
+        for (; next < stops.length && stops[next].s <= s; next++) add(stops[next].s, 0, stops[next].stay);
+        if (k === parts) break;
+        const usual = Math.sqrt(u * u + (v * v - u * u) * (k / parts));
+        add(s, s > first && s < last ? Math.min(usual, ROUNDS.fast) : usual, 0);
+      }
+    }
+    // Where it stood before, it stands as long as before
+    add(place(i), times[i * 3 + 2], i > 0 && place(i) - place(i - 1) < 1e-3 ? times[i * 3] - times[i * 3 - 3] : 0);
+  }
+  const v = most.slice();
+  for (let i = v.length - 2; i >= 0; i--) if (at[i] < last) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] * v[i + 1] + 2 * ROUNDS.brake * (at[i + 1] - at[i])));
+  v[0] = times[2];
+  for (let i = 1; i < v.length; i++) if (at[i] > first) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] * v[i - 1] + 2 * (at[i] > last ? ROUNDS.away : ROUNDS.gas) * (at[i] - at[i - 1])));
+  const out: number[] = [];
+  let t = 0;
+  for (let i = 0; i < at.length; i++) {
+    if (i > 0) t += (2 * (at[i] - at[i - 1])) / Math.max(0.05, v[i] + v[i - 1]);
+    out.push(t, at[i], v[i]);
+    if (stays[i] <= 0) continue;
+    const stop = stops.find((p) => Math.abs(p.s - at[i]) < 1e-3);
+    if (stop) stop.at = t;
+    out.push((t += stays[i]), at[i], v[i]);
+  }
+  return Float32Array.from(out);
+}

@@ -283,6 +283,15 @@ check(listen(shawmut, { playing: true }).dogs === 0 && listen(shawmut, {}).dogs 
 check(places.onSand(...beach) && !places.onSand(...broadway), 'sand is at the beach');
 check(places.church(-477, 200) !== null && places.church(...beach) === null, 'bells near a church only');
 
+console.log('\nTrash day');
+{
+  const next = play(5, once({ tip: 1, pan: 0 }), { mix: new G.CityMix(RATE, 5) });
+  save('tipper', next);
+  const loudest = loud(next.left, 1.2, 2);
+  check(loudest > -52 && next.peak < 0.12 && !next.broken, 'a cart is emptied, next to you', `${loudest.toFixed(0)} dB, peak ${next.peak.toFixed(3)}`);
+  check(loud(next.left, 4.2, 5) < -90, 'and that ends', `${loud(next.left, 4.2, 5).toFixed(0)} dB after it`);
+}
+
 console.log('\nSwitching off');
 {
   const mix = new G.CityMix(RATE, 9);

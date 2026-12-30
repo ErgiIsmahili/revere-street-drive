@@ -48,6 +48,8 @@ export type CityWord =
   | { bells: number; near: number; pan: number }
   /** A bus lets the air out of its brakes. */
   | { air: number; pan: number }
+  /** A garbage truck lifts a cart, empties it and puts it down. */
+  | { tip: number; pan: number }
   /** For phones: fewer voices at once. */
   | { few: boolean }
   /** The recordings of crashes. */
@@ -55,7 +57,7 @@ export type CityWord =
   | { on: boolean };
 
 /** How loud each thing is when there is as much of it as there can be. The engine at full throttle is about 0.05. */
-const LOUD = { car: 0.1, roads: 0.03, people: 0.042, wind: 0.05, leaves: 0.026, bird: 0.014, cricket: 0.0032, dog: 0.05, siren: 0.008, mast: 0.009, buoy: 0.012, bell: 0.026, air: 0.032, step: 0.085 };
+const LOUD = { car: 0.1, roads: 0.03, people: 0.042, wind: 0.05, leaves: 0.026, bird: 0.014, cricket: 0.0032, dog: 0.05, siren: 0.008, mast: 0.009, buoy: 0.012, bell: 0.026, air: 0.032, tip: 0.085, step: 0.085 };
 
 /** A value that is only told now and then, and gets there smoothly. */
 class Gentle {
@@ -738,6 +740,59 @@ class AirBrake implements Voice {
   }
 }
 
+/** The lift at the back of a garbage truck: the pump works while the cart goes up, it bangs against the stop, what is in it falls out, and it comes down again. As long as in pickupMoves.ts. */
+class Tipper implements Voice {
+  private readonly pump: Tone;
+  private readonly wheel: Tone;
+  private readonly hollow: Tone;
+  private readonly body: Sieve;
+  private readonly trash: Sieve;
+  private readonly far: Sieve;
+  private readonly left: number;
+  private readonly right: number;
+  private readonly bangs: number[];
+  private t = 0;
+
+  constructor(private readonly rate: number, private readonly dice: Dice, near: number, pan: number) {
+    this.pump = new Tone(rate);
+    this.wheel = new Tone(rate);
+    this.hollow = new Tone(rate);
+    this.body = new Sieve(rate, 620, 0.6);
+    this.trash = new Sieve(rate, 1500, 0.8);
+    this.far = new Sieve(rate, 700 + 5200 * near, 0.7);
+    const loud = LOUD.tip * near;
+    this.left = leftOf(pan) * loud;
+    this.right = rightOf(pan) * loud;
+    this.bangs = [0.18, 1.4, 1.62, 1.84, 3.2].map((at) => at + dice.between(-0.03, 0.03));
+  }
+
+  public run({ left, right, echo }: Ears, count: number): boolean {
+    const { rate, pump, wheel, hollow, body, trash, far, dice, bangs } = this;
+    for (let i = 0; i < count; i++) {
+      const t = this.t++ / rate;
+      const during = (from: number, to: number): number => Math.max(0, Math.min(1, (t - from) * 9, (to - t) * 7));
+      const [up, down] = [during(0.2, 1.4), during(2.1, 3.2)];
+      // The pump strains on the way up, and only lets the oil back on the way down
+      const hz = 148 + 26 * up * Math.min(1, t) - 40 * down;
+      body.run(pump.buzz(hz) * (0.5 * up + 0.16 * down) + wheel.buzz(hz * 3.98) * 0.16 * up + dice.noise() * (0.05 * up + 0.2 * down));
+      let bang = 0;
+      let rush = 0;
+      for (const at of bangs) if (t > at) {
+        const since = t - at;
+        bang += Math.exp(-since * 26) * Math.min(1, since * 900);
+        rush += Math.exp(-since * 55);
+      }
+      const falls = during(1.2, 2.2) ** 2;
+      trash.run(dice.noise());
+      far.run(body.band * 0.8 + body.low * 0.25 + hollow.pure(172) * bang * 0.75 + trash.band * (rush * 0.5 + falls * 0.34 * (0.6 + 0.4 * Math.sin(t * 37) * Math.sin(t * 23))));
+      left[i] += far.low * this.left;
+      right[i] += far.low * this.right;
+      echo[i] += far.low * (this.left + this.right) * 0.2;
+    }
+    return this.t / rate < 3.7;
+  }
+}
+
 /** One step of somebody on foot: heel and toe on a sidewalk, a rustle in the grass, a push and a slide in sand. */
 class Footstep implements Voice {
   private readonly one: Sieve;
@@ -863,6 +918,7 @@ export class CityMix {
     else if ('step' in word) this.closeBy.push(new Footstep(rate, dice, word.step, word.hard));
     else if ('bells' in word) this.singles.push(new Bells(rate, dice, word.bells, word.near, word.pan));
     else if ('air' in word) this.singles.push(new AirBrake(rate, dice, word.air, word.pan));
+    else if ('tip' in word) this.singles.push(new Tipper(rate, dice, word.tip, word.pan));
   }
 
   private turn(on: boolean): void {
