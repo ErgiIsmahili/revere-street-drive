@@ -539,9 +539,10 @@ const tester = (save = {}) => {
   const profile = new ProfileStore(true);
   profile.replace(save);
   const log = [];
+  const on = new Set(['guns']);
   let kept = null;
-  const game = { profile, whyStay: () => game.stay ?? null, stay: null, go: (to) => (log.push(`go ${to}`), to === 'nowhere' ? null : 'Hill Park'), startOver: () => log.push('over'), before: () => kept, keep: () => (kept ??= profile.me), restore: () => profile.replace(kept), off: () => log.push('off') };
-  return { profile, log, game, kept: () => kept, type: (text) => G.runCommand(text, game) };
+  const game = { profile, whyStay: () => game.stay ?? null, stay: null, go: (to) => (log.push(`go ${to}`), to === 'nowhere' ? null : 'Hill Park'), toRange: () => log.push('range'), getIn: () => log.push('in'), isOn: (what) => on.has(what), turn: (what, yes) => (log.push(`${what} ${yes}`), yes ? on.add(what) : on.delete(what)), time: (to) => log.push(to), weather: (to) => log.push(to), season: (to) => log.push(to), where: () => 'Revere Street, x 1, z 2', clean: () => log.push('clean'), startOver: () => log.push('over'), before: () => kept, keep: () => (kept ??= profile.me), restore: () => profile.replace(kept), off: () => log.push('off') };
+  return { profile, log, on, game, kept: () => kept, type: (text) => G.runCommand(text, game) };
 };
 const RICH = { cash: 800, owned: ['camry', 'bicycle', 'ferrari458'], vehicle: { car: 'ferrari458', paint: 0xff0000 }, paints: { ferrari458: 0xff0000 }, intro: 'done', tutorial: 'done', rides: { count: 9, earned: 2000 }, hoops: { won: 4, lost: 1, streak: 2, bestStreak: 3, friends: 1 }, tennis: { won: 1, lost: 0, streak: 1, bestStreak: 1, friends: 0 } };
 
@@ -551,7 +552,7 @@ check('test commands: money', () => {
     assert.ok(t.type(typed).ok, typed);
     assert.equal(t.profile.me.cash, cash, typed);
   }
-  for (const typed of ['/money', '/money lots', '/money 0', '/money 1e9', '', '/', '/fly', '/reset', '/reset city', '/unlock', '/unlock boat', '/rides -2', '/go', '/go nowhere']) {
+  for (const typed of ['/money', '/money lots', '/money 0', '/money 1e9', '', '/', '/fly', '/reset', '/reset city', '/unlock', '/unlock boat', '/rides -2', '/go', '/go nowhere', '/guns maybe', '/ammo 5', '/car', '/car boat', '/tune 4', '/tune -1', '/time', '/time 25', '/time 13 pm', '/time 9:75', '/time soon', '/weather', '/weather hail', '/season', '/season rainy']) {
     const was = JSON.stringify(t.profile.me);
     assert.equal(t.type(typed).ok, false, typed);
     assert.equal(JSON.stringify(t.profile.me), was, typed);
@@ -613,6 +614,52 @@ check('test commands: vehicles, rides and resets', () => {
   assert.equal(tester(RICH).type('/restore').ok, false, 'nothing to bring back');
 });
 
+check('test commands: what can be on or off', () => {
+  const t = tester(RICH);
+  t.on.clear();
+  assert.match(t.type('/ammo on').text, /guns on/i, 'without guns there is nothing to load');
+  assert.match(t.type('/go range').text, /guns on/i);
+  assert.match(t.type('/unlock pistol').text, /guns on/i, 'and a gun is no use yet');
+  assert.ok(t.type('/guns on').ok && t.on.has('guns') && t.type('/ammo').ok && t.on.has('ammo'), 'without a word it is the other way round');
+  assert.ok(t.type('/ammo').ok && !t.on.has('ammo') && t.type('/boost on').ok && t.type('/boost on').ok && t.on.has('boost'));
+  assert.ok(t.type('/go range').ok && t.log.at(-1) === 'range' && t.type('/guns off').ok && !t.on.has('guns'));
+});
+
+check('with the test command the boost never runs out', () => {
+  const boost = new G.Boost();
+  boost.endless = true;
+  for (let i = 0; i < 60 * 30; i++) assert.equal(boost.update(1 / 60, { lasts: 3, refills: 15 }, true, false), true);
+  assert.equal(boost.update(1 / 60, null, true, false), false, 'but there is none where there is no tank');
+  boost.endless = false;
+  for (let i = 0; i < 60 * 5; i++) boost.update(1 / 60, { lasts: 3, refills: 15 }, true, false);
+  assert.ok(boost.empty);
+});
+
+check('test commands: the city', () => {
+  const t = tester(RICH);
+  const last = (typed) => (assert.ok(t.type(typed).ok, typed), t.log.at(-1));
+  for (const [typed, hour, words] of [['/time 9 pm', 21, '9:00 PM'], ['/time 21:30', 21.5, '9:30 PM'], ['/time 12:05am', 5 / 60, '12:05 AM'], ['/time noon', 12, '12:00 PM'], ['/time 6', 6, '6:00 AM'], ['/time 6 a.m.', 6, '6:00 AM'], ['/time midnight', 0, '12:00 AM']]) {
+    assert.deepEqual(last(typed), { by: 'clock', hour }, typed);
+    assert.ok(t.type(typed).text.includes(words), t.type(typed).text);
+  }
+  assert.deepEqual([last('/time sunset'), last('/time real'), last('/weather snow'), last('/weather fog'), last('/weather real'), last('/season autumn'), last('/season real')], [{ by: 'look', time: 'golden' }, { by: 'sun' }, 'snow', 'mist', 'auto', 'fall', null]);
+  assert.match(t.type('/where').text, /Revere Street/);
+  assert.equal(last('/clean'), 'clean');
+});
+
+check('test commands: into any vehicle, tuned as far as it goes', () => {
+  const t = tester(RICH);
+  assert.ok(t.type('/car supra').ok && t.profile.owns('supra') && t.profile.me.vehicle.car === 'supra' && t.log.at(-1) === 'in' && t.profile.me.cash === 800);
+  assert.match(t.type('/tune max').text, /250 mph/);
+  assert.equal(t.profile.tuneOf('supra'), 3);
+  assert.ok(t.type('/tune 1').ok && t.profile.tuneOf('supra') === 1 && t.type('/tune 0').ok && t.profile.tuneOf('supra') === 0);
+  assert.ok(t.type('/car bicycle').ok && t.type('/tune max').ok === false, 'nobody tunes a bicycle');
+  assert.ok(t.type('/drive bmw').ok && t.profile.me.vehicle.car === 'bmwx5', 'another word for the same');
+  t.game.stay = 'Drop off your passenger first';
+  assert.equal(t.type('/car camry').ok, false);
+  assert.equal(t.profile.me.vehicle.car, 'bmwx5');
+});
+
 check('test commands: with a passenger in the back', () => {
   const t = tester(RICH);
   t.game.stay = 'Drop off your passenger first';
@@ -621,7 +668,10 @@ check('test commands: with a passenger in the back', () => {
 });
 
 check('test commands: every example works', () => {
-  for (const { example } of G.COMMANDS) {
+  assert.equal(new Set(G.COMMANDS.map((c) => c.example)).size, G.COMMANDS.length);
+  assert.ok(G.COMMANDS.every((c) => Boolean(c.turns) === c.example.endsWith(' on') && Boolean(c.turns) === Boolean(c.undoes)));
+  for (const { example, does } of G.COMMANDS) {
+    assert.ok(does.length < 90 || example.startsWith('/story'), `too long for a phone: ${does}`);
     const t = tester(RICH);
     t.game.keep();
     assert.ok(t.type(example).ok, example);
@@ -697,21 +747,23 @@ check('what was bought is still there next time, guns too', () => {
 check('the Armory says it when something new can be paid', () => {
   assert.equal(newGun(player(3000).me, 0).id, 'smg');
   assert.equal(newGun(player(3000).me, 3000), null, 'once');
-  assert.equal(newGun(player(20000).me, 5000).id, 'rifle');
-  const store = player(20000);
+  assert.equal(newGun(player(16000).me, 5000).id, 'rifle');
+  const store = player(16000);
   store.arm('rifle');
-  assert.equal(newGun(store.me, 5000).id, 'shotgun', 'not what they have');
+  assert.equal(newGun(store.me, 5000).id, 'hunter', 'not what they have');
 });
 check('the prices go up with what a gun can do, and the facts say what is true', () => {
-  assert.deepEqual(GUNS.map((g) => g.price), [250, 3000, 6000, 15000]);
+  assert.deepEqual(GUNS.map((g) => g.price), [250, 1500, 3000, 4500, 6000, 9000, 12000, 15000, 20000, 26000, 40000]);
   assert.equal(MONEY.tutorialSkipped, GUNS[0].price, 'whoever skips the first game can have the pistol right away');
   const says = GUNS.map((g) => GUN_FACTS.map(({ words }) => words(g)));
   assert.deepEqual(says[0], ['2 hits drop a target', '4 shots a second', 'Full power up to 70 feet', '12 rounds, 1.4 s to load']);
-  assert.deepEqual(says[2], ['1 hit drops a target', '1 shot a second', 'Full power up to 25 feet', '6 shells, 2.5 s to load']);
+  const of = (id) => says[GUNS.findIndex((g) => g.id === id)];
+  assert.deepEqual(of('shotgun'), ['1 hit drops a target', '1 shot a second', 'Full power up to 25 feet', '6 shells, 2.5 s to load']);
+  assert.deepEqual(of('hunter'), ['1 hit drops a target', 'A shot every 1.3 seconds', 'Full power up to 360 feet', '5 rounds, 2.6 s to load']);
   for (const words of says.flat()) assert.ok(words.length <= 32, words);
   // Everyone is the best at something
   const best = GUN_FACTS.map(({ value }) => GUNS.reduce((a, b) => (value(b) > value(a) ? b : a)).id);
-  assert.deepEqual(best.slice(0, 3), ['shotgun', 'smg', 'rifle']);
+  assert.deepEqual(best.slice(0, 3), ['shotgun', 'smg', 'sniper']);
   assert.match(gunWords(player(0).me, GUNS[0]).line, /beat Jason/);
   assert.match(gunWords(player(0).me, GUNS[1]).line, /more rides/);
 });
@@ -722,6 +774,7 @@ check('test commands: guns', () => {
   assert.ok(t.type('/reset guns').ok);
   assert.deepEqual(t.profile.me.guns, t.profile.me.kings > 0 ? ['pistol'] : []);
   assert.ok(t.type('/unlock rifle').ok && t.profile.has('rifle'));
+  assert.ok(t.type('/unlock sniper rifle').ok && t.profile.has('sniper'));
 });
 
 check('a save put in place of another tells only what changed', () => {

@@ -1,15 +1,19 @@
 name: Checks
 
-# Slower jobs run only when the commit message asks: [compare], [profile], [visual], [spots], [courts], [film], [server] or [live].
-#
-# While the repository is public, everything else runs on every push, for free. In a private one GitHub only gives away about 2,000
-# minutes a month, and one full run takes 70 of them. So once it is private, nothing runs unless the commit message
-# asks: [test] for all of it, or one of the above for just that. That is enough for about one [test] a day.
+# Local-first testing: nothing auto-runs on push (public or private). Run `npm run verify:fast` or
+# `npm run verify:local -- --changed` locally first, then ask GitHub only for what you need:
+#   [code]     Types, all Node verify:* suites, build, verify:places (~12 min, no browser jobs)
+#   [play]     code + desktop & phone smoke tests + desktop/phone parity
+#   [safari]   code + iPhone Safari/WebKit smoke + GPS test
+#   [aim]      code + guns & Armory desktop & phone test
+#   [gps]      code + GPS desktop & phone test
+#   [test]     Full suite (code + play + same + gps + pistol + safari)
+#   [pictures] Full suite with screenshots written into logs
+#   Single specialized jobs: [server], [live], [spots], [courts], [film], [visual], [compare], [profile]
 # A commit with [look] runs nothing here, only the pictures in look.yml.
 # No `paths-ignore` here: with one, an empty commit that asks for [pictures] or [spots] starts nothing.
 on:
   push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -24,7 +28,12 @@ jobs:
     name: Types, city data, driving, build
     if: >-
       !contains(github.event.head_commit.message, '[look]') && (
-      github.event.repository.private == false || github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[code]') ||
+      contains(github.event.head_commit.message, '[play]') ||
+      contains(github.event.head_commit.message, '[safari]') ||
+      contains(github.event.head_commit.message, '[aim]') ||
+      contains(github.event.head_commit.message, '[gps]') ||
       contains(github.event.head_commit.message, '[test]') ||
       contains(github.event.head_commit.message, '[compare]') ||
       contains(github.event.head_commit.message, '[visual]') ||
@@ -117,7 +126,7 @@ jobs:
   pistol:
     name: The guns and the Armory (${{ matrix.device }})
     needs: code
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[aim]') || contains(github.event.head_commit.message, '[test]')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -137,7 +146,7 @@ jobs:
   play:
     name: Play the built game (${{ matrix.device }})
     needs: code
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[pictures]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[play]') || contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[pictures]')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -195,7 +204,7 @@ jobs:
     # On its own, as it takes about as long as the smoke test
     name: Use the GPS in the built game (${{ matrix.device }})
     needs: code
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[pictures]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[gps]') || contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[pictures]')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -327,7 +336,7 @@ jobs:
     # The phone version in Safari's engine, which every browser on an iPhone uses.
     name: Play it as an iPhone (Safari's engine)
     needs: code
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[pictures]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[safari]') || contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[pictures]')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

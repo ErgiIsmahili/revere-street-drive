@@ -6,7 +6,7 @@ import type { CourtKey } from '../net/matches';
 import type { LookChoice } from '../net/protocol';
 import type { Feature, GameContext } from './context';
 import { dollars, h, icon } from './dom';
-import { pictureOf } from './gunShapes';
+import { pictureOf } from './gunPicture';
 import { characterOf, portraitOf } from './looks';
 import type { Messages, Sender, Thread } from './messages';
 import { NextUp, faceOf, type NextRow } from './nextUp';

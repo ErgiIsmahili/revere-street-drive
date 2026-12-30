@@ -17,11 +17,14 @@ export class Boost {
   public level = 1;
   /** It ran out, and cannot be used until it is full. */
   public empty = false;
+  /** Never runs out, for whoever tries things out (testPage.ts). */
+  public endless = false;
   private rest = 0;
 
   /** Call every frame. True while it is on. */
   public update(dt: number, tank: Tank | null, wanted: boolean, drifting: boolean): boolean {
     if (!tank) return false;
+    if (this.endless) this.fill();
     if (wanted && !this.empty && this.level > 0) {
       this.rest = PAUSE;
       this.level = Math.max(0, this.level - dt / tank.lasts);

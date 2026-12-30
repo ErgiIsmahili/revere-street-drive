@@ -79,7 +79,7 @@ export class ShootingRange {
 
   private buildTargets(world: CityWorld): void {
     const paint = (color: number, roughness = 0.6): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.05 });
-    const [white, yellow, dark, steel] = [paint(0xf1efe8), paint(0xffd23f), paint(0x2b2f35), new THREE.MeshStandardMaterial({ color: 0xd8dade, metalness: 0.35, roughness: 0.45 })];
+    const [white, yellow, orange, dark, steel] = [paint(0xf1efe8), paint(0xffd23f), paint(0xff5a1c), paint(0x2b2f35), new THREE.MeshStandardMaterial({ color: 0xd8dade, metalness: 0.35, roughness: 0.45 })];
     const flat = { depth: 0.014, bevelEnabled: false, curveSegments: 14 };
     const back = new THREE.ExtrudeGeometry(boardShape(0.012), flat);
     const face = new THREE.ShapeGeometry(boardShape(-0.012), 14);
@@ -96,21 +96,24 @@ export class ShootingRange {
     const [boardLeg, plateLeg] = [leg(BOARD.chest - BOARD.half.up + 0.1), leg(PLATE.middle)];
     const foot = new THREE.BoxGeometry(0.5, 0.05, 0.3);
     foot.translate(0, 0.025, -0.03);
-    const add = (to: THREE.Group, g: THREE.BufferGeometry, m: THREE.Material, y = 0, z = 0): void => {
+    const add = (to: THREE.Group, g: THREE.BufferGeometry, m: THREE.Material, y = 0, z = 0, large = 1): void => {
       const mesh = new THREE.Mesh(g, m);
       mesh.position.set(0, y, z);
+      mesh.scale.setScalar(large);
       mesh.castShadow = mesh.receiveShadow = true;
       to.add(mesh);
     };
-    for (const target of this.round.targets) {
+    for (const target of this.round.all) {
       const hinge = new THREE.Group();
       // Their faces look back to where the player stands
       hinge.rotation.order = 'YXZ';
-      hinge.rotation.y = -RANGE.heading;
+      hinge.rotation.y = -target.faces;
       if (target.spot.kind === 'plate') {
-        add(hinge, plateLeg, dark);
-        add(hinge, plate, steel, PLATE.middle, 0.012);
-        add(hinge, plateDot, yellow, PLATE.middle, 0.021);
+        const { large = 1, high = PLATE.middle } = target.spot;
+        add(hinge, high === PLATE.middle ? plateLeg : leg(high), dark);
+        // Bright orange can be told from houses and trees far away
+        add(hinge, plate, target.far ? orange : steel, high, 0.012, large);
+        add(hinge, plateDot, target.far ? white : yellow, high, 0.012 + 0.012 * large, large);
       } else {
         for (const x of [-0.16, 0.16]) {
           const post = new THREE.Mesh(boardLeg, dark);
