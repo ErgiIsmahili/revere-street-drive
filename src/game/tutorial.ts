@@ -5,7 +5,7 @@ import type { Feature, GameContext } from './context';
 import { dollars, h } from './dom';
 import { setText } from './frameSavers';
 import type { GpsPlace } from './gpsGuide';
-import { challengerFor, courtOf, showNext, wishes } from './kings';
+import { armsOf, challengerFor, courtOf, showNext, wishes } from './kings';
 import { characterOf, portraitOf } from './looks';
 import type { Messages, Sender } from './messages';
 import { NextUp } from './nextUp';
@@ -130,13 +130,15 @@ export function mountTutorial(ctx: GameContext, park: ParkFeature, messages: Mes
           return;
         }
         rival!.says = JASON.lost;
-        if (first) profile.change({ tutorial: 'done', kings: 1 });
+        if (!first) return;
+        profile.change({ tutorial: 'done', kings: 1 });
+        if (JASON.arms) profile.arm(JASON.arms);
       },
       settled: () => {
         end();
         if (!first) return;
         park.quiet = true;
-        showNext(ctx, next, JASON, (index) => goTo(index), wishes(ctx), () => (park.quiet = false));
+        showNext(ctx, next, JASON, (index) => goTo(index), [...armsOf(ctx, JASON), ...wishes(ctx)], () => (park.quiet = false));
       },
       skip: () => skip(),
     };

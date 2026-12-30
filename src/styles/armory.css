@@ -1,0 +1,90 @@
+/* The Armory (src/game/armoryPage.ts), which is the Garage's page (garage.css) with guns in it. */
+
+/* On the card with what there is to do next */
+.next-row .gun-picture {
+  width: 54px;
+  height: 32px;
+}
+
+.garage-card.gun {
+  width: 104px;
+}
+.garage-card.gun .gun-picture {
+  height: 52px;
+  padding: 7px 5px 4px;
+  box-sizing: border-box;
+}
+.garage-card.gun .gun-picture img {
+  aspect-ratio: auto;
+  transform: none;
+  /* Most of them are black, on a dark card */
+  filter: brightness(1.45);
+}
+.garage-card.gun {
+  background: radial-gradient(ellipse 72% 60% at 50% 38%, rgba(190, 208, 226, 0.6), rgba(176, 196, 216, 0)) rgba(13, 19, 26, 0.72);
+}
+.garage-card.gun.on {
+  background-color: rgba(58, 42, 22, 0.86);
+}
+
+/* As large as the gun will be, which takes its place */
+.armory-picture {
+  position: absolute;
+  top: 56%;
+  left: 50%;
+  width: var(--pixels, 60%);
+  transform: translate(calc(-50% + var(--slide, 0px)), -50%);
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+.armory.real .armory-picture {
+  opacity: 0;
+}
+.armory-picture .gun-picture img {
+  width: 100%;
+}
+
+/* Without a gun there is nothing to compare with */
+.armory.unarmed .fact-bar b {
+  display: none;
+}
+.armory.unarmed .fact.better i {
+  background: var(--ink);
+}
+.armory .garage-go.plain {
+  display: none;
+}
+.armory.two .garage-go.plain {
+  display: block;
+  flex: 0 0 40%;
+}
+/* The card keeps its size when it asks */
+.armory .garage-question {
+  display: block;
+  min-height: 44px;
+  margin-top: 12px;
+}
+@media (min-aspect-ratio: 11 / 10) and (min-height: 521px) {
+  .garage.armory .garage-question {
+    min-height: 52px;
+  }
+  .garage-card.gun {
+    width: 122px;
+  }
+  .garage-card.gun .gun-picture {
+    height: 63px;
+  }
+}
+@media (max-height: 520px) {
+  .garage-card.gun {
+    width: 90px;
+  }
+  .garage-card.gun .gun-picture {
+    height: 40px;
+    padding: 5px 4px 3px;
+  }
+  .armory .garage-question {
+    min-height: 0;
+    margin-top: 5px;
+  }
+}

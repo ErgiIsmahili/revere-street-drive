@@ -20,17 +20,18 @@ export class MotorVoice {
   private told: Told = { rpm: 0, load: 0, nitro: false };
   private rpm = 0;
   private load = 0;
-  private nitro = 0;
   /** Seconds since it was switched on. */
   private awake = 99;
-  private readonly turns = MOTORS.map((_, i) => i * 0.27);
+  private readonly turns: number[];
   // The rush of air: noise through two filters, and a deeper one for the shove at the start
   private low = 0;
   private band = 0;
   private deep = 0;
   private seed = 0x51f3a7;
 
-  constructor(private readonly motor: Motor, private readonly rate: number) {}
+  constructor(private readonly motor: Motor, private readonly rate: number) {
+    this.turns = MOTORS.slice(0, motor.motors).map((_, i) => i * 0.27);
+  }
 
   public tell(told: Told): void {
     this.told = told;
@@ -58,26 +59,26 @@ export class MotorVoice {
     const { motor, rate, told, turns } = this;
     const second = n / rate;
     this.awake += second;
-    this.load += (Math.max(told.load, told.nitro ? 1 : 0) - this.load) * (1 - Math.exp(-second * 14));
-    this.nitro += ((told.nitro ? 1 : 0) - this.nitro) * (1 - Math.exp(-second * 5));
+    this.load += (told.load - this.load) * (1 - Math.exp(-second * 14));
     // Switched on, it hums up and settles
     const hello = this.awake < 1.2 ? Math.sin((Math.PI * this.awake) / 1.2) ** 2 : 0;
     const goal = Math.max(told.rpm, motor.idle) + hello * 5200;
     const near = 1 - Math.exp(-1 / (0.03 * rate));
     const fast = Math.min(1, this.rpm / motor.redline);
-    const { load, nitro } = this;
+    const { load } = this;
     // Off the pedal it slows the car down by itself, and that hums too
     const works = 0.3 + 0.7 * load;
-    const hum = (0.02 + 0.2 * hello + 0.92 * fast ** 0.45 * works) * (1 - 0.3 * fast) * (1 + 0.25 * nitro);
+    const hum = (0.02 + 0.2 * hello + 0.92 * fast ** 0.45 * works) * (1 - 0.3 * fast);
     // The faster it turns, the less there is of the high notes
     const notes = NOTES.map(([turn, loud], i) => [turn, loud * (i < 2 ? 1 : (1 - 0.55 * fast) * mix(0.5, 1, load))] as const);
-    const wide = (TAU * (240 + 900 * fast + 500 * nitro)) / rate;
-    const air = 0.1 * fast * (0.35 + 0.65 * load) + 0.3 * nitro;
-    const shove = 0.9 * load * (1 - fast) ** 3 + 0.8 * nitro;
+    const wide = (TAU * (240 + 900 * fast)) / rate;
+    const air = 0.1 * fast * (0.35 + 0.65 * load);
+    const shove = 0.9 * load * (1 - fast) ** 3;
     const deeper = 1 - Math.exp((-TAU * 85) / rate);
     const swell = 1 - Math.exp(-1 / ((this.alive ? 0.05 : 0.12) * rate));
     const aim = this.alive ? 1 : 0;
     const gain = motor.loud * 0.2;
+    const each = 2 / Math.sqrt(turns.length); // two are not half as loud as four
     for (let i = 0; i < n; i++) {
       this.level += (aim - this.level) * swell;
       this.rpm += (goal - this.rpm) * near;
@@ -88,7 +89,7 @@ export class MotorVoice {
         turns[m] = (turns[m] + step * MOTORS[m]) % 1;
         let note = 0;
         for (const [turn, loud] of notes) note += Math.sin(turns[m] * turn * TAU + m) * loud;
-        // One at each corner of the car
+        // Left and right in turns: with four, one at each corner of the car
         l += note * (m % 2 ? 0.34 : 0.66);
         r += note * (m % 2 ? 0.66 : 0.34);
       }
@@ -96,8 +97,8 @@ export class MotorVoice {
       this.band += wide * (noise - this.low - 1.3 * this.band);
       this.deep += (noise - this.deep) * deeper;
       const rush = this.low * air * 1.6 + this.deep * shove * 0.5;
-      left[i] = Math.tanh((l * 0.5 * hum + rush) * gain * this.level * 2);
-      right[i] = Math.tanh((r * 0.5 * hum + rush) * gain * this.level * 2);
+      left[i] = Math.tanh((l * 0.5 * each * hum + rush) * gain * this.level * 2);
+      right[i] = Math.tanh((r * 0.5 * each * hum + rush) * gain * this.level * 2);
     }
   }
 

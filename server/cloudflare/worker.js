@@ -1,4 +1,4 @@
-// Room server dd6432629108
+// Room server 6887c91d2221
 // Made by server/build.mjs. Do not change it here.
 // server/worker.ts
 import { DurableObject as DurableObject2 } from "cloudflare:workers";
@@ -1027,7 +1027,7 @@ var CALL = 25;
 var GRID = 8;
 var LATE = 60;
 var SHOWN = 30;
-var FASTEST = 75;
+var FASTEST = 112;
 var SLOWEST = 5;
 var SLACK = 90;
 var EARLY = 1;
@@ -1557,7 +1557,7 @@ function read2(body) {
 }
 
 // server/frontPage.ts
-var VERSION2 = "dd6432629108";
+var VERSION2 = "6887c91d2221";
 function frontPage(host) {
   const address = `https://${host.replace(/[^\w.:-]/g, "")}`;
   return new Response(

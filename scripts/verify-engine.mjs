@@ -186,6 +186,9 @@ const SPORTY = ['supra', 'motorcycle', 'porsche911', 'amggt', 'ferrari458', 'ave
 /** Next to the middle, how loud 2 to 3.5, 3.5 to 6 and 6 to 11 kHz may be (dB). */
 const TREBLE = { idle: [-17, -31, -45], pull: [-12.5, -21, -32], boost: [-11.5, -20, -32], coast: [-15, -26, -36] };
 const all = [...new Set([...Object.keys(CAR_BODIES), ...SPORTY])].filter((id) => id !== 'bicycle').map((id) => [id, engineOf(id)]);
+// Teslas from the street have a motor as well
+for (const id of ['sedan_model3', 'suv_modely']) all.push([id, engineOf('camry', id)]);
+check(all.slice(-2).every(([, engine]) => engine.electric), 'a Tesla is electric');
 const vehicles = all.filter(([, engine]) => !engine.electric);
 for (const car of ['sedan_corolla', 'hatchback_prius', 'suv_crv', 'minivan_odyssey', 'van_promaster', 'pickup_ranger']) vehicles.push([car.split('_')[0], engineOf('camry', car)]);
 check(engineOf('bicycle') === null, 'a bicycle has no engine');
@@ -235,6 +238,13 @@ for (const [id, engine] of vehicles) {
 console.log('\nTogether');
 const pulls = Object.values(levels).map(({ pull }) => pull);
 check(Math.max(...pulls) - Math.min(...pulls) < 10, 'the quietest can still be heard next to the loudest', `${(Math.max(...pulls) - Math.min(...pulls)).toFixed(1)} dB apart`);
+
+// Tuned to go faster, they get longer gears: the first stays as it is, and the last is enough for the new top speed
+for (const [id, engine] of all.filter(([id]) => id in CAR_BODIES)) {
+  const { gears } = engineOf(id, undefined, 250);
+  const rises = gears.every((mph, i) => i === 0 || mph > gears[i - 1] * 1.12);
+  check(gears.length === engine.gears.length && rises && gears.at(-1) > 250 && (gears.length === 1 || gears[0] === engine.gears[0]) && engineOf(id, undefined, 250) === engineOf(id, undefined, 250) && engineOf(id, undefined, 90) === engine, `${id} has the gears for 250 mph`, gears.map((mph) => Math.round(mph)).join(' '));
+}
 
 // Electric cars: nothing fires, idles or shifts
 for (const [id, motor] of all.filter(([, engine]) => engine.electric)) {

@@ -31,7 +31,7 @@ import { mountGps } from './game/gps';
 import { sayDistance } from './game/gpsGuide';
 import { bump } from './game/trafficStreets';
 import { type HoopsHudState, PlayerOnFoot } from './game/playerOnFoot';
-import { mountGunplay } from './game/gunplay';
+import { mountGunplay, type Gunplay } from './game/gunplay';
 import { HoopsHud } from './game/hoopsHud';
 import { TennisEngine, type TennisHudState } from './game/tennisEngine';
 import { TennisHud } from './game/tennisHud';
@@ -59,12 +59,13 @@ import {
 } from './game/quality';
 import { assetManager } from './game/assetManager';
 import { paintName } from './game/npcVehicleFleet';
+import { BoostMeter } from './game/boostMeter';
 import { engineOf } from './game/engines';
 import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
 import { Gearbox } from './game/gearbox';
 import { Rush } from './game/rush';
 import { mountRaces, type Races } from './game/races';
-import { readBest, saveChoice } from './game/savedChoice';
+import { readBest, readChoice, saveChoice } from './game/savedChoice';
 import { breathe, markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
@@ -90,6 +91,7 @@ import { mountRoom } from './net/room';
 import { roomServer } from './net/server';
 import { ATMOSPHERES, type AtmospherePreset, daylightOf, madeSky, mistSky, rainLightOf, rainSky, skyAt, skyIn } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
+import { GUNS_ON } from './game/testPage';
 import { mountTimeControl } from './game/timeControl';
 import { icon } from './game/dom';
 import { SOUND_OFF, SOUND_ON } from './game/hudIcons';
@@ -416,7 +418,7 @@ async function bootstrap(): Promise<void> {
   const districtEl = document.getElementById('district-name')!;
   const speedEl = document.getElementById('speed-value')!;
   const gearEl = document.getElementById('gear-value')!;
-  const boostBar = document.getElementById('boost-bar')!;
+  const boostMeter = new BoostMeter((words) => showToast(words, 4));
   const camBadge = document.getElementById('camera-badge')!;
   const driftPill = document.getElementById('drift-pill')!;
   const compassEl = document.getElementById('compass-badge')!;
@@ -1214,6 +1216,8 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   let elapsed = 0;
 
+  /** Null where guns are off. */
+  let gunplay: Gunplay | null = null;
   const focus: Focus = { x: startStop.x, y: car.y, z: startStop.z, heading: startStop.heading, on: 'car' };
   const phone = new Phone();
   const hud = new Hud();
@@ -1263,6 +1267,14 @@ async function bootstrap(): Promise<void> {
     onJump: (hear) => jumpEars.push(hear),
     racing: () => gameMode === 'run' || races?.on === true,
     prepare: (root) => shaders.prepare(root),
+    tools: {
+      sky: ownSky,
+      startGuns: () => {
+        if (gunplay) return;
+        ctx.guns = gunplay = mountGunplay(ctx);
+        features.push(gunplay);
+      },
+    },
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
@@ -1278,10 +1290,8 @@ async function bootstrap(): Promise<void> {
   mountWeatherApp(ctx, ownSky);
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
-  // Not for players yet: only with ?aim in the address
-  const gunplay = new URLSearchParams(window.location.search).has('aim') ? mountGunplay(ctx) : null;
-  if (gunplay) features.push(gunplay);
-  ctx.guns = gunplay;
+  // Not for everybody yet: only where the test commands have turned them on
+  if (readChoice(GUNS_ON)) ctx.tools.startGuns();
 
   setProgress(100, 'Ready to drive Revere!');
   const showGame = async () => {
@@ -1571,8 +1581,8 @@ async function bootstrap(): Promise<void> {
     simulate(dt);
     if (!started && !(shaders.readyForFirstFrame() && shaders.sentForFirstFrame())) return;
     if (started && !drawing) return;
-    // While the Garage is open it has the screen to itself
-    if (!shop.draw()) {
+    // While the Garage or the Armory is open it has the screen to itself
+    if (!shop.draw() && !gunplay?.armory.draw()) {
       shaders.beforeFrame();
       if (postEnabled && postPipeline) postPipeline.render(elapsed);
       else renderer.render(scene, camera);
@@ -1955,33 +1965,33 @@ async function bootstrap(): Promise<void> {
       const trainMph = Math.round(rideState.speedMps * 2.237);
       setText(speedEl, String(trainMph));
       setText(gearEl, 'BL');
-      boostBar.style.width = `${Math.min(100, Math.round((trainMph / 45) * 100))}%`;
+      boostMeter.fill(Math.min(1, trainMph / 45));
       driftPill.classList.add('hidden');
       setText(camBadge, rideState.camView === 'cab' ? 'CAB' : rideState.camView === 'window' ? 'WINDOW' : 'RAIL');
     } else if (aboard) {
       const mph = Math.round(Math.abs(aboard.speed) * 2.237);
       setText(speedEl, String(mph));
       setText(gearEl, aboard.speed < -0.6 ? 'R' : mph < 2 ? 'N' : 'D');
-      boostBar.style.width = '0%';
+      boostMeter.fill(0);
       driftPill.classList.toggle('hidden', !aboard.drifting);
       setText(camBadge, CAMERA_META[cameraRig.mode].badge);
-      const engine = engineOf(aboard.car);
+      const engine = engineOf(aboard.car, aboard.street);
       const revs = engine ? gearbox.update(dt, engine, aboard.speed, null, aboard.drifting) : gearbox.now;
       audio.drive(engine, revs, { mph, drifting: aboard.drifting, nitro: aboard.boosting });
     } else if (player.active) {
       const walkMph = Math.round(Math.abs(player.speed) * 2.237);
       setText(speedEl, String(walkMph));
       setText(gearEl, player.activeCourt ? '🏀' : '🚶');
-      boostBar.style.width = player.activeCourt ? '100%' : '0%';
+      boostMeter.fill(player.activeCourt ? 1 : 0);
       driftPill.classList.add('hidden');
       setText(camBadge, player.activeCourt ? 'COURT' : 'WALK');
     } else {
       const mph = car.getSpeedMph();
       setText(speedEl, String(mph));
-      const engine = engineOf(car.getModelId(), car.streetModel?.id);
+      const engine = engineOf(car.getModelId(), car.streetModel?.id, car.drive.top * 2.23694);
       const revs = engine ? gearbox.update(dt, engine, car.speed, car.throttle, car.isDrifting) : gearbox.now;
       setText(gearEl, !engine ? '🚲' : revs.gear < 0 ? 'R' : mph < 2 ? 'N' : String(Math.max(1, revs.gear)));
-      boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
+      boostMeter.show(car.boost, car.tank, inputs.boost);
       driftPill.classList.toggle('hidden', !car.isDrifting);
       audio.drive(engine, revs, { mph, drifting: car.isDrifting, nitro: car.isBoosting });
     }

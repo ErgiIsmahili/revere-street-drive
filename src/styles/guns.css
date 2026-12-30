@@ -61,6 +61,62 @@
   background: #ff5140;
 }
 
+/* Through a scope: all black but for a circle, with fine lines that are thick outside. Its middle is where shots go */
+.gun-scope {
+  --r: min(47vw, 43vh);
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle var(--r) at 50% 50%, transparent 91%, rgba(4, 6, 8, 0.72) 97%, #040608 99.5%);
+  opacity: 0;
+}
+.gun-scope.on {
+  opacity: 1;
+}
+.gun-scope i {
+  position: absolute;
+  background: rgba(5, 7, 10, 0.88);
+}
+/* Thin all the way, and thick from half the radius on */
+.gun-scope i:nth-child(1),
+.gun-scope i:nth-child(2) {
+  top: calc(50% - 0.75px);
+  left: calc(50% - var(--r));
+  width: calc(var(--r) * 2);
+  height: 1.5px;
+}
+.gun-scope i:nth-child(2) {
+  transform: rotate(90deg);
+}
+.gun-scope i:nth-child(n + 3) {
+  top: calc(50% - 2.5px);
+  left: calc(50% - var(--r));
+  width: calc(var(--r) * 0.56);
+  height: 5px;
+  background: #05070a;
+  transform-origin: var(--r) 50%;
+}
+.gun-scope i:nth-child(4) {
+  transform: rotate(-90deg);
+}
+.gun-scope i:nth-child(5) {
+  transform: rotate(180deg);
+}
+.gun-scope b {
+  position: absolute;
+  top: calc(50% - 2.5px);
+  left: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #05070a;
+}
+.gun-scope.sees b {
+  background: #ff3b2a;
+}
+.guns.scoped .gun-cross {
+  display: none;
+}
+
 /* A hit: four strokes on the diagonals. Yellow and larger when it goes down */
 .gun-hit {
   position: absolute;
@@ -148,6 +204,24 @@
   bottom: 146px;
   text-align: right;
   text-shadow: var(--edge);
+}
+.gun-which .gun-picture {
+  width: 104px;
+  height: 34px;
+  margin: 0 0 5px auto;
+  justify-content: flex-end;
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9));
+}
+.gun-which .gun-picture i {
+  -webkit-mask-position: right bottom;
+  mask-position: right bottom;
+}
+.gun-which b {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.1;
 }
 .gun-ammo strong {
   font-size: 44px;
@@ -252,7 +326,8 @@ body.gun-out .touch-walking .touch-right-col {
   width: 60px;
   height: 60px;
 }
-.touch-btn.gun-aim.on {
+.touch-btn.gun-aim.on,
+.touch-btn.gun-swap.on {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--tar);
@@ -264,6 +339,61 @@ body.gun-out .touch-walking .touch-right-col {
   width: 50px;
   height: 50px;
   font-size: 13.5px;
+}
+.touch-btn.gun-swap {
+  right: 145px;
+  bottom: 77px;
+  width: 50px;
+  height: 50px;
+  font-size: 13.5px;
+}
+.touch-btn.gun-swap.hidden {
+  display: none;
+}
+/* What there is to change to, above the thumb. The one in hand is yellow */
+.gun-tray {
+  position: absolute;
+  right: 0;
+  bottom: 182px;
+  display: grid;
+  grid-template-columns: repeat(2, 104px);
+  gap: 6px;
+  max-height: calc(100vh - 290px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+.gun-tray.many {
+  grid-template-columns: repeat(3, min(104px, 29vw));
+}
+.gun-tray.hidden {
+  display: none;
+}
+/* What it says about the one in hand is behind them */
+.guns.choosing .gun-ammo {
+  visibility: hidden;
+}
+.gun-tray button {
+  appearance: none;
+  height: 54px;
+  padding: 5px 7px 4px;
+  border: 1.5px solid rgba(255, 255, 255, 0.4);
+  border-radius: 10px;
+  background: rgba(13, 19, 26, 0.78);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.1;
+  touch-action: manipulation;
+}
+.gun-tray button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.gun-tray .gun-picture {
+  height: 26px;
+  margin-bottom: 3px;
 }
 .touch-pill.gun-away {
   top: 0;
@@ -288,11 +418,19 @@ body.gun-out .touch-walking .touch-right-col {
   }
 }
 @media (max-height: 520px) {
+  .gun-tray {
+    right: 172px;
+    bottom: 6px;
+  }
+  .gun-tray,
+  .gun-tray.many {
+    grid-template-columns: repeat(4, 104px);
+  }
   .gun-round {
     top: calc(52px + env(safe-area-inset-top));
   }
   .gun-ammo {
-    right: calc(186px + env(safe-area-inset-right));
+    right: calc(214px + env(safe-area-inset-right));
     bottom: calc(40px + env(safe-area-inset-bottom));
   }
   .gun-words {

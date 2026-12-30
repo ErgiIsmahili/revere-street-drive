@@ -1,3 +1,4 @@
+import type { GunId } from '../data/guns';
 import { CitySound } from './citySound';
 import type { CityWord } from './cityVoice';
 import { EngineSound } from './engineSound';
@@ -21,6 +22,23 @@ const ENGINE = 0.5;
 const UNDER_RADIO = 0.55;
 /** What is left of the city while the radio plays. Crashes go the same way. */
 const CITY_UNDER_RADIO = 0.7;
+
+type Layer = readonly [from: number, to: number, loud: number, seconds: number];
+/** What a shot sounds like: how its crack, its body, what comes back from the houses and the thump under it sweep (Hz), and for how long. */
+const SHOTS: Readonly<Record<GunId, { crack: Layer; body: Layer; tail: Layer; thump: Layer }>> = {
+  pistol: { crack: [1800, 900, 0.2, 0.05], body: [5200, 420, 0.5, 0.16], tail: [900, 260, 0.1, 0.75], thump: [165, 48, 0.42, 0.14] },
+  heavy: { crack: [1600, 800, 0.21, 0.055], body: [4600, 340, 0.55, 0.19], tail: [820, 220, 0.12, 0.8], thump: [142, 42, 0.5, 0.17] },
+  magnum: { crack: [1500, 700, 0.26, 0.07], body: [4900, 240, 0.64, 0.27], tail: [760, 170, 0.18, 1.05], thump: [118, 34, 0.64, 0.24] },
+  smg: { crack: [2400, 1200, 0.15, 0.035], body: [4600, 620, 0.34, 0.1], tail: [900, 320, 0.045, 0.34], thump: [190, 70, 0.26, 0.08] },
+  shotgun: { crack: [1400, 700, 0.2, 0.07], body: [3800, 220, 0.6, 0.3], tail: [700, 180, 0.16, 0.95], thump: [120, 36, 0.58, 0.24] },
+  assault: { crack: [2100, 950, 0.25, 0.055], body: [5200, 300, 0.54, 0.19], tail: [880, 200, 0.13, 0.9], thump: [132, 42, 0.46, 0.15] },
+  rifle: { crack: [2900, 1400, 0.22, 0.045], body: [6400, 430, 0.42, 0.14], tail: [1150, 260, 0.1, 0.75], thump: [160, 52, 0.33, 0.11] },
+  battle: { crack: [2500, 1100, 0.26, 0.055], body: [5700, 300, 0.54, 0.2], tail: [950, 200, 0.15, 0.95], thump: [134, 40, 0.47, 0.16] },
+  hunter: { crack: [2300, 900, 0.28, 0.07], body: [5400, 230, 0.58, 0.28], tail: [820, 150, 0.2, 1.3], thump: [112, 34, 0.56, 0.24] },
+  // Hardly more than the bolt and the air
+  silent: { crack: [3400, 2100, 0.045, 0.03], body: [1700, 380, 0.13, 0.09], tail: [600, 260, 0.012, 0.2], thump: [170, 80, 0.12, 0.06] },
+  sniper: { crack: [2500, 800, 0.32, 0.09], body: [5600, 170, 0.68, 0.36], tail: [760, 120, 0.26, 1.6], thump: [96, 28, 0.7, 0.32] },
+};
 
 export class DrivingAudio {
   private ctx: AudioContext | null = null;
@@ -622,11 +640,12 @@ export class DrivingAudio {
   }
 
   /** A shot: the crack, the thump under it, and what comes back from the houses. */
-  public playShot(): void {
+  public playShot(gun: GunId): void {
     if (!this.enabled || !this.ctx) return;
     const { ctx } = this;
+    const { crack, body, tail, thump: deep } = SHOTS[gun];
     const at = ctx.currentTime;
-    this.gunNoise ??= noiseOf(ctx, 1.1);
+    this.gunNoise ??= noiseOf(ctx, 1.8);
     const layer = (type: BiquadFilterType, from: number, to: number, loud: number, seconds: number, late = 0): void => {
       const source = ctx.createBufferSource();
       source.buffer = this.gunNoise;
@@ -643,18 +662,19 @@ export class DrivingAudio {
       source.start(at + late, Math.random() * 0.05);
       source.stop(at + late + seconds + 0.02);
     };
-    layer('highpass', 1800, 900, 0.2, 0.05);
-    layer('lowpass', 5200, 420, 0.5, 0.16);
-    layer('lowpass', 900, 260, 0.1, 0.75, 0.07);
+    layer('highpass', ...crack);
+    layer('lowpass', ...body);
+    layer('lowpass', ...tail, 0.07);
+    const [from, to, loud, seconds] = deep;
     const thump = ctx.createOscillator();
     const gain = ctx.createGain();
-    thump.frequency.setValueAtTime(165, at);
-    thump.frequency.exponentialRampToValueAtTime(48, at + 0.12);
-    gain.gain.setValueAtTime(0.42, at);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
+    thump.frequency.setValueAtTime(from, at);
+    thump.frequency.exponentialRampToValueAtTime(to, at + seconds * 0.86);
+    gain.gain.setValueAtTime(loud, at);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
     thump.connect(gain).connect(ctx.destination);
     thump.start(at);
-    thump.stop(at + 0.16);
+    thump.stop(at + seconds + 0.02);
   }
 
   /** A bullet on a steel plate, or on a board, so many seconds later. */

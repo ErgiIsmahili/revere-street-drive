@@ -718,6 +718,24 @@ def visit_garage(page: Page, name: str) -> None:
     painted = player()
     check(painted["paints"].get(cars[0]) == 0x141820 and painted["cash"] < 5_000_000, "keeping it is paid", str(painted["cash"]))
 
+    # Tuned in three steps, each asked about once
+    # They sit in a borrowed car, so what counts is what the Garage says about theirs
+    speed = "() => [Number(/up to (\\d+) mph/.exec(document.querySelector('.garage-facts').textContent)[1]), __revereBench.game().profile.me.cash]"
+    was = page.evaluate(speed)
+    for step in range(3):
+        page.wait_for_timeout(600)
+        check(page.locator("#garage-tune").is_visible() and "Tune for $" in (page.locator("#garage-tune").text_content() or ""), "their own can be tuned", page.locator("#garage-tune").text_content() or "")
+        tap("#garage-tune")
+        check(button() == "Tune it" and page.evaluate(speed)[1] == was[1], "it asks first", " ".join((page.locator(".garage-question").text_content() or "").split()))
+        if step == 0:
+            show(f"{name}-tune", picture(page, f"{name}-tune"))
+        tap("#garage-go")
+        now = page.evaluate(speed)
+        check(now[0] > was[0] and now[1] < was[1], "and it is faster for it", f"{was[0]} to {now[0]} mph for ${was[1] - now[1]:,}")
+        was = now
+    check(was[0] == 250 and page.locator("#garage-tune").is_hidden() and "250 mph" in (page.locator(".garage-facts").text_content() or ""), "until nothing is faster", f"{was[0]} mph")
+    picture(page, f"{name}-tuned")
+
     look_at(dear)
     check(button().startswith("Buy for $"), "with the money it can be bought", button())
     tap("#garage-go")
@@ -858,9 +876,11 @@ def play_stick(page: Page, name: str) -> None:
     check(page.locator("#touch-gas").is_visible() and page.locator("#touch-left").is_visible() and not page.locator("#stick").is_visible(), "a car has its pedals and arrows, and no joystick")
     a = go(0.1)
     press("#touch-gas")
-    b = go(1.5)
+    # Somebody may be waiting at a light ahead, and stops the car again
+    on_the_way = [go(0.3) for _ in range(5)]
+    b, fastest = on_the_way[-1], max(p["speed"] for p in on_the_way)
     page.mouse.up()
-    check(b["speed"] > 5 and math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > 4 and not held(), "GAS drives", f"{b['speed']:.0f} m/s")
+    check(fastest > 5 and math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > 4 and not held(), "GAS drives", f"{fastest:.0f} m/s")
 
     page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); __revereBench.step(0.3); }")
     check(page.locator("#stick").is_visible() and not page.locator("#touch-gas").is_visible() and not page.locator("#touch-left").is_visible(), "on foot there is a joystick instead")
@@ -935,18 +955,25 @@ def rev_it(page: Page, name: str) -> None:
     first = page.locator("#gear-value").text_content()
     page.evaluate("() => __revereBench.step(2.5)")
     later = page.locator("#gear-value").text_content()
-    # An everyday car such as the Camry is already in second by now, and in third or fourth after that
-    check(first in ("1", "2") and later in ("2", "3", "4") and first < later, "and it shifts up", f"{first} then {later}")
+    # An everyday car such as the Camry shifts early: it is already in second or third by now, and a gear or two further after that
+    check(first in ("1", "2", "3") and later in ("2", "3", "4", "5") and first < later, "and it shifts up", f"{first} then {later}")
     page.keyboard.down("Shift")
     page.evaluate("() => __revereBench.step(0.4)")
     flames = page.evaluate("() => { const { car } = __revereBench.game(); return [car.isBoosting, car.flames.mesh.visible, car.flames.power]; }")
     check(flames[0] and flames[1] and flames[2] > 0.8, "the boost comes with flames", str(flames))
     frames(page, 2)
     show(f"{name}-boost", picture(page, f"{name}-boost"))
+    page.evaluate("() => __revereBench.step(4)")
+    frames(page, 2)
+    boost = page.evaluate("() => { const { car } = __revereBench.game(); return { on: car.isBoosting, empty: car.boost.empty, shown: document.getElementById('boost-bar').parentElement.classList.contains('empty') }; }")
+    check(boost == {"on": False, "empty": True, "shown": True}, "the boost runs out, however long they hold it", str(boost))
+    picture(page, f"{name}-boost-empty")
     page.keyboard.up("Shift")
     page.keyboard.up("ArrowUp")
     page.evaluate("() => __revereBench.step(1)")
-    check(not page.evaluate("() => __revereBench.game().car.flames.mesh.visible"), "which go out with it")
+    check(not page.evaluate("() => __revereBench.game().car.flames.mesh.visible"), "and the flames go out with it")
+    page.evaluate("() => { __revereBench.step(20); }")
+    check(page.evaluate("() => { const { boost } = __revereBench.game().car; return boost.level === 1 && !boost.empty; }"), "and after a while it is back")
     page.evaluate("() => { const p = __revereBench.getSnapshot().position; __revereBench.enterOnFootAt(p.x + 4, p.z); }")
     page.evaluate("() => __revereBench.step(0.2)")
     page.wait_for_timeout(900)
