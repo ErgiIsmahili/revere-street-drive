@@ -154,8 +154,8 @@ export class Builder<Plain extends string> {
         const [i0, i1] = around ? [(i + ni - 1) % ni, (i % ni) + 1] : [Math.max(0, i - 1), Math.min(ni, i + 1)];
         const [c, d] = [get(i, Math.max(0, j - 1)), get(i, Math.min(nj, j + 1))];
         let [a, b] = [get(i0, j), get(i1, j)];
-        // Where all come together in one point, as in the middle of a wheel, the row before it says which way it faces
-        if (j > 0 && Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < 1e-6) [a, b] = [get(i0, j - 1), get(i1, j - 1)];
+        // Where all come together in one point, as in the middle of a wheel, the row next to it says which way it faces
+        if (Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < 1e-6) [a, b] = [get(i0, j > 0 ? j - 1 : 1), get(i1, j > 0 ? j - 1 : 1)];
         const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         const [vx, vy, vz] = [d[0] - c[0], d[1] - c[1], d[2] - c[2]];
         const p = points[j * (ni + 1) + i];
@@ -196,7 +196,39 @@ export class Builder<Plain extends string> {
     g.dispose();
   }
 
+  /**
+   * Every corner has to face somewhere. The light on one that does not is no number, and where the picture glows a single
+   * dot like that turns all of it black.
+   */
+  private faceAll(): void {
+    const { pos, normal, index } = this;
+    const lost = new Set<number>();
+    for (let i = 0; i < normal.length; i += 3) if (!(Math.hypot(normal[i], normal[i + 1], normal[i + 2]) > 1e-9)) lost.add(i / 3);
+    if (lost.size === 0) return;
+    const sum = new Map<number, P3>();
+    for (let k = 0; k < index.length; k += 3) {
+      const three = [index[k], index[k + 1], index[k + 2]];
+      if (!three.some((i) => lost.has(i))) continue;
+      const [a, b, c] = three.map((i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]);
+      const [u, v] = [[b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]];
+      const n: P3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      for (const i of three) if (lost.has(i)) {
+        const was = sum.get(i) ?? [0, 0, 0];
+        sum.set(i, [was[0] + n[0], was[1] + n[1], was[2] + n[2]]);
+      }
+    }
+    for (const i of lost) {
+      const [x, y, z] = sum.get(i) ?? [0, 0, 0];
+      const long = Math.hypot(x, y, z);
+      const [nx, ny, nz] = long > 1e-9 ? [x / long, y / long, z / long] : [0, 1, 0];
+      normal[i * 3] = nx;
+      normal[i * 3 + 1] = ny;
+      normal[i * 3 + 2] = nz;
+    }
+  }
+
   public done(): THREE.BufferGeometry {
+    this.faceAll();
     const g = new THREE.BufferGeometry().setIndex(this.index);
     for (const [name, list, size] of [['position', this.pos, 3], ['normal', this.normal, 3], ['uv', this.uv, 2], ['wheel', this.wheel, 1], ['shifts', this.sign, 1]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(list, size));
     g.computeBoundingBox();
