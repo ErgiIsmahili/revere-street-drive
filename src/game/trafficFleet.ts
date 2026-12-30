@@ -188,7 +188,7 @@ export class TrafficFleet {
       if (!view.intersectsSphere(ball)) continue;
       const kind = kindOf(c.look);
       const own = this.specs[kind];
-      const truck = c.truck ? truckOf(c.look) : null;
+      const truck = c.truck ? truckOf(c.look, c.round.pickup) : null;
       const spec = truck ? TRUCK[OUT[truck.which].kind] : c.big ? BUS : own;
       const d = Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z);
       euler.set(c.pitch, -c.heading, -c.roll);
@@ -273,18 +273,19 @@ export class TrafficFleet {
     const climb = Math.tan(c.pitch);
     // Far lamps would be smaller than a dot of the screen
     const grow = Math.max(1, d / 75);
-    const blink = c.blinker !== 0 && (clock * 1.5 + c.look * 7) % 1 < 0.55;
+    const blink = (c.blinker !== 0 || c.hazards) && (clock * 1.5 + c.look * 7) % 1 < 0.55;
     for (let side = -1; side <= 1; side += 2) {
+      const blinks = blink && (c.hazards || c.blinker === side);
       if (facing < 0.25) {
         const [x, y, z] = tail;
         if (c.braking) this.lamp(c, climb, x * side, y, z, 0.5 * grow, RED, 1);
         else if (night > 0.2) this.lamp(c, climb, x * side, y, z, 0.42 * grow, DIM_RED, 0.8);
-        if (blink && c.blinker === side) this.lamp(c, climb, (x + 0.03) * side, y - 0.13, z, 0.4 * grow, AMBER, 1);
+        if (blinks) this.lamp(c, climb, (x + 0.03) * side, y - 0.13, z, 0.4 * grow, AMBER, 1);
       }
       if (facing > -0.25) {
         const [x, y, z] = head;
         if (night > 0.2) this.lamp(c, climb, x * side, y, z, (0.55 + 0.5 * Math.max(0, facing)) * grow, WARM, 1);
-        if (blink && c.blinker === side) this.lamp(c, climb, (x + 0.12) * side, y - 0.02, z + 0.12, 0.4 * grow, AMBER, 1);
+        if (blinks) this.lamp(c, climb, (x + 0.12) * side, y - 0.02, z + 0.12, 0.4 * grow, AMBER, 1);
       }
     }
   }

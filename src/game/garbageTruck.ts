@@ -486,11 +486,11 @@ export function buildTrucks(): { shapes: Record<TruckKind, Shapes>; material: TH
 /** The same with somebody at the wheel, for the traffic (trafficFleet.ts): one for each of OUT. */
 export const buildDrivenTrucks = (): (Shapes & { material: THREE.MeshStandardMaterial })[] => OUT.map(({ kind }) => ({ ...both(kind, true), material: truckMaterial(kind) }));
 
-/** Which one of OUT a truck in the traffic is, and its `tone`. It is the same for everybody. */
-export function truckOf(look: number): { which: number; white: number; number: number } {
+/** Which one of OUT a truck in the traffic is, and its `tone`. It is the same for everybody. One that stops for houses is loaded from the back. */
+export function truckOf(look: number, pickup = false): { which: number; white: number; number: number } {
   const [other, third] = [(look * 7919) % 1, (look * 104729) % 1];
   let which = 0;
-  let rest = look;
+  let rest = pickup ? look * (OUT[0].often + OUT[1].often) : look;
   while (which < OUT.length - 1 && rest >= OUT[which].often) rest -= OUT[which++].often;
   return { which, white: other < OUT[which].white ? 1 : 0, number: Math.floor(third * NUMBERS) };
 }
