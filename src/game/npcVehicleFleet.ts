@@ -155,23 +155,26 @@ export interface CarMotion {
   wheels: readonly number[];
   /** Each car has its own `moves` and `dent` (see trafficFleet.ts), or all of a material share these moves. */
   moves: 'each' | { value: THREE.Vector3 };
-  /** The number of a wheel is in its own attribute, as on the bus. */
+  /** The number of a wheel is in its own attribute, as on the bus: 1 in front, 2 in the back, and 3 if there is one more behind it. */
   marked?: boolean;
+  /** How far behind the rear axle that one is. */
+  tandem?: number;
 }
 
 /**
  * Makes the wheels of a car roll and steer, its nose dip and its body dent, all on the graphics chip. `moves` are how
  * far the wheels have rolled and are steered, and how much the nose dips.
  */
-export function addMotion(shader: { vertexShader: string; uniforms: Record<string, THREE.IUniform> }, { wheels, moves, marked }: CarMotion): void {
+export function addMotion(shader: { vertexShader: string; uniforms: Record<string, THREE.IUniform> }, { wheels, moves, marked, tandem = 0 }: CarMotion): void {
   const each = moves === 'each';
   shader.uniforms.wheels = { value: new THREE.Vector4(...(wheels as [number, number, number, number])) };
   if (!each) shader.uniforms.moves = moves;
+  if (marked) shader.uniforms.tandem = { value: tandem };
   shader.vertexShader = shader.vertexShader
     .replace(
       '#include <common>',
       `#include <common>
-      ${marked ? 'attribute float wheel;' : ''}
+      ${marked ? 'attribute float wheel;\nuniform float tandem;' : ''}
       ${each ? 'attribute vec3 moves;\nattribute vec4 dent;' : 'uniform vec3 moves;\nconst vec4 dent = vec4( 0.0 );'}
       uniform vec4 wheels;`
     )
@@ -180,7 +183,7 @@ export function addMotion(shader: { vertexShader: string; uniforms: Record<strin
       `#include <beginnormal_vertex>
       ${marked ? '' : 'float wheel = floor( feel.w * 2.0 + 0.5 );'}
       mat3 rolled = mat3( 1.0 );
-      vec3 hub = vec3( sign( position.x ) * wheels.w, wheels.z, wheel < 1.5 ? wheels.x : wheels.y );
+      vec3 hub = vec3( sign( position.x ) * wheels.w, wheels.z, wheel < 1.5 ? wheels.x : wheels.y${marked ? ' + max( 0.0, wheel - 2.0 ) * tandem' : ''} );
       if ( wheel > 0.5 ) {
         float c = cos( moves.x ), s = sin( moves.x );
         rolled = mat3( 1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c );

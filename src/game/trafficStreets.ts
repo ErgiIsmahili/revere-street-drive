@@ -57,9 +57,9 @@ export function guideLane(road: RoadData, dir: 1 | -1 = 1): number {
   return trafficLane(road, dir, spec.oneWay ? (spec.lanes >= 4 ? 2 : 1) : spec.lanes >= 4 ? 0 : 1);
 }
 
-/** Half the length and width of a traffic car (m), by the radius it is kept with: car, delivery truck, bus. */
+/** Half the length and width of a traffic car (m), by the radius it is kept with: car, delivery truck, garbage truck, bus. */
 export function carSize(radius: number): { long: number; wide: number } {
-  return radius > 2.2 ? { long: 6.1, wide: 1.3 } : radius > 1.9 ? { long: 3.2, wide: 1.15 } : { long: 2.3, wide: 0.95 };
+  return radius > 2.4 ? { long: 6.1, wide: 1.3 } : radius > 2.2 ? { long: 5, wide: 1.3 } : radius > 1.9 ? { long: 3.2, wide: 1.15 } : { long: 2.3, wide: 0.95 };
 }
 
 /** The player's car, as a circle that is a compromise between its length and its width. */

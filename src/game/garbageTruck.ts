@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { addMirroredSky } from './mirrorSky';
-import { BODY, BOX_END, BOX_SIDE, CAB_FRONT, CAB_SIDE, GATE, HOOD_FRONT, HOOD_GLASS, HOOD_SIDE, NEXT, NUMBER, PACK, type Plain, REAR, ROOF, RUBBLE, SIZE, SLOGAN, STEP, WHEELS, paintTrucks, swatch } from './truckPicture';
+import { addMotion } from './npcVehicleFleet';
+import { BODY, BOX_END, BOX_SIDE, CAB_FRONT, CAB_SIDE, DRIVERS, GATE, HOOD_FRONT, HOOD_GLASS, HOOD_SIDE, NEXT, NUMBER, NUMBERS, PACK, type Plain, REAR, ROOF, RUBBLE, SIZE, SLOGAN, STEP, WHEELS, paintTrucks, swatch } from './truckPicture';
 import { Builder as Shape, type P3, type Tile } from './vehicleKit';
 
 /**
@@ -11,6 +12,24 @@ import { Builder as Shape, type P3, type Tile } from './vehicleKit';
 
 export type TruckKind = 'rear' | 'hood' | 'side' | 'roll' | 'box';
 export const KINDS: readonly TruckKind[] = ['rear', 'hood', 'side', 'roll', 'box'];
+/** Those that are out on the streets, and how often each of them is seen. */
+export const OUT: readonly { kind: Exclude<TruckKind, 'box'>; often: number; white: number }[] = [
+  { kind: 'rear', often: 0.45, white: 0.1 },
+  { kind: 'hood', often: 0.2, white: 0.85 },
+  { kind: 'side', often: 0.2, white: 0.15 },
+  { kind: 'roll', often: 0.15, white: 0 },
+];
+/** Where their axles and lamps are, as for the cars in npcVehicleFleet.ts: the front axle and the first of two in the back, and how far behind that the second is. */
+export const TRUCK: Record<Exclude<TruckKind, 'box'>, { wheels: [front: number, rear: number, up: number, out: number]; tandem: number; head: readonly number[]; tail: readonly number[] }> = {
+  rear: { wheels: [-3.33, 1.15, 0.52, 1.06], tandem: 1.27, head: [0.77, 1.22, -5.0], tail: [1.02, 0.9, 4.93] },
+  hood: { wheels: [-4.03, 1.15, 0.52, 1.06], tandem: 1.27, head: [0.62, 1.26, -4.95], tail: [1.02, 0.9, 4.93] },
+  side: { wheels: [-3.33, 2.0, 0.52, 1.06], tandem: 1.3, head: [0.77, 1.22, -5.0], tail: [1.02, 0.96, 5.1] },
+  roll: { wheels: [-4.03, 1.9, 0.52, 1.06], tandem: 1.3, head: [0.62, 1.26, -4.95], tail: [1.02, 0.81, 4.87] },
+};
+const axles = (kind: Exclude<TruckKind, 'box'>): { front: number; rear: readonly number[] } => {
+  const { wheels: [front, first], tandem } = TRUCK[kind];
+  return { front, rear: [first, first + tandem] };
+};
 type Builder = Shape<Plain>;
 type Pt = [number, number];
 
@@ -54,6 +73,7 @@ function across(b: Builder, half: number, line: readonly Pt[], color: Plain): vo
 function wheels(b: Builder, near: boolean, front: number, rear: readonly number[]): void {
   for (const [k, z] of [front, ...rear].entries()) {
     const back = k > 0;
+    b.onWheel = k + 1;
     const face = back ? [[0.32, 0.135], [0.3, 0.09], [0.275, -0.04], [0.19, -0.05], [0.13, 0.03], [0.1, 0.09], [0, 0.095]] : [[0.32, 0.135], [0.3, 0.105], [0.275, 0.05], [0.2, 0.065], [0.15, 0.11], [0.1, 0.14], [0, 0.148]];
     const tire = [[0.32, -0.15], [0.43, -0.15], [0.495, -0.135], [WHEEL, -0.1], [WHEEL, 0.1], [0.495, 0.135], [0.43, 0.15], [0.335, 0.145]];
     // Two tires next to each other in the back
@@ -70,6 +90,7 @@ function wheels(b: Builder, near: boolean, front: number, rear: readonly number[
       }, true);
     }
   }
+  b.onWheel = 0;
 }
 
 /** The frame, what hangs on it, and mud flaps. */
@@ -355,39 +376,61 @@ function container(b: Builder, near: boolean, z0: number, z1: number, low: numbe
   b.grid(n, m, (i, j) => ({ at: [mix(-half + 0.05, half - 0.05, i / n), low + 0.95 + (i === 0 || i === n || j === 0 || j === m ? -0.2 : bump(i, j) * 0.26), mix(z1 - 0.06, z0 + 0.06, j / m)], uv: [RUBBLE.x + 4 + (j / m) * (RUBBLE.w - 8), RUBBLE.y + 4 + (i / n) * (RUBBLE.h - 8)] }));
 }
 
-function build(kind: TruckKind, near: boolean): THREE.BufferGeometry {
+/** The driver, seen through the windshield and the window next to him. */
+function driver(b: Builder, flatOne: boolean): void {
+  const [t, s] = flatOne ? DRIVERS.flat : DRIVERS.hood;
+  if (flatOne) {
+    // Just in front of the glass, which bulges and leans
+    b.grid(4, 2, (i, j) => {
+      const up = mix(1.84, 2.76, j / 2);
+      const x = -mix(0.03, mix(1.03, 0.95, j / 2), i / 4);
+      return { at: [x, up, FRONT - 0.014 + 0.05 * x * x + (up - 1.7) * 0.11], uv: [t.x + (-x - 0.03) * 200, t.y + (2.76 - up) * 200] };
+    });
+    plate(b, -1, 1.187, [[0.36, 1.92], [0.62, 1.86], [1.2, 1.86], [1.2, 2.74], [0.4, 2.72]].map(([z, y]): Pt => [z + FRONT, y]), (z, y) => [s.x + (z - FRONT - 0.34) * 200, s.y + (2.76 - y) * 200]);
+    return;
+  }
+  const at = (px: number, py: number): P3 => {
+    const up = 1 - py / 170;
+    return [1.1 - (px / 400) * 2.2, 1.88 + up * 0.94 + 0.006, FRONT + 1.3 + up * 0.44 - 0.012];
+  };
+  const uv = (px: number, py: number): Pt => [t.x + px - 208, t.y + py - 14];
+  quad(b, [at(212, 156), at(384, 156), at(370, 16), at(210, 16)], [uv(212, 156), uv(384, 156), uv(370, 16), uv(210, 16)]);
+  plate(b, -1, 1.112, [[1.34, 1.96], [2.12, 1.92], [2.12, 2.62], [1.62, 2.6]].map(([z, y]): Pt => [z + FRONT, y]), (z, y) => [s.x + (z - FRONT - 1.32) * 200, s.y + (2.64 - y) * 200]);
+}
+
+/** `driven` puts somebody behind the wheel. */
+function build(kind: TruckKind, near: boolean, driven = false): THREE.BufferGeometry {
   const b: Builder = new Shape<Plain>(SIZE, swatch);
   if (kind === 'box') {
     container(b, near, -3.35, 3.35, 0.16, 3);
     b.box('dark', [0, 0.08, 0], [1.1, 0.16, 6.5]);
     return b.done();
   }
+  const { front, rear } = axles(kind);
+  if (driven && near) driver(b, kind === 'rear' || kind === 'side');
   if (kind === 'rear' || kind === 'hood') {
     const cab = kind === 'rear' ? flatCab(b, near) : hoodCab(b, near);
-    const rear = [1.15, 2.42];
     const z0 = cab + (kind === 'rear' ? 0.42 : 0.4);
     if (near) behindCab(b, cab);
     body(b, near, z0, 2.12, 3.5, BODY, 1.14, 5);
     tailgate(b, near);
     chassis(b, near, 3.1, rear);
-    wheels(b, near, FRONT + (kind === 'rear' ? 1.62 : 0.92), rear);
+    wheels(b, near, front, rear);
     words(b, (z0 + 2.12) / 2 + 0.05, 2.34, kind === 'rear' ? 3 : 2.7, kind === 'rear' ? [1.187, 1.5, FRONT + 0.8] : [1.112, 1.62, FRONT + 1.85]);
   } else if (kind === 'side') {
     const cab = flatCab(b, near);
-    const rear = [2.0, 3.3];
     if (near) behindCab(b, cab);
     const end = packer(b, near, cab);
     chassis(b, near, end + 0.2, rear);
-    wheels(b, near, FRONT + 1.62, rear);
+    wheels(b, near, front, rear);
     words(b, 1.7, 2.2, 3.4, [1.187, 1.5, FRONT + 0.8]);
   } else {
     const cab = hoodCab(b, near);
-    const rear = [1.9, 3.2];
     if (near) behindCab(b, cab);
     chassis(b, near, 4.6, rear);
     for (const s of [1, -1]) b.box('black', [s * 0.42, 1.2, 1.3], [0.14, 0.24, 6.9]);
     container(b, near, cab + 0.65, 4.75, 1.36, 9);
-    wheels(b, near, FRONT + 0.92, rear);
+    wheels(b, near, front, rear);
     b.box('black', [0, 0.72, 4.75], [2.3, 0.2, 0.12]);
     quad(b, [[-1.1, 0.62, 4.82], [1.1, 0.62, 4.82], [1.1, 0.9, 4.82], [-1.1, 0.9, 4.82]], flat(REAR));
     if (near) {
@@ -418,15 +461,36 @@ function addTones(shader: { vertexShader: string }): void {
   );
 }
 
-/** The shapes, each in full and as a light one for further away, and what they are made of. */
-export function buildTrucks(): { shapes: Record<TruckKind, { near: THREE.BufferGeometry; far: THREE.BufferGeometry }>; material: THREE.MeshStandardMaterial } {
-  const shapes = Object.fromEntries(KINDS.map((kind) => [kind, { near: build(kind, true), far: build(kind, false) }])) as Record<TruckKind, { near: THREE.BufferGeometry; far: THREE.BufferGeometry }>;
-  const { map, feel } = paintTrucks();
+let painted: ReturnType<typeof paintTrucks> | null = null;
+/** What all of them are made of. Those that drive around roll their wheels. */
+function truckMaterial(kind?: Exclude<TruckKind, 'box'>): THREE.MeshStandardMaterial {
+  const { map, feel } = (painted ??= paintTrucks());
   const material = new THREE.MeshStandardMaterial({ map, roughnessMap: feel, metalnessMap: feel, roughness: 1, metalness: 1 });
   material.onBeforeCompile = (shader) => {
+    if (kind) addMotion(shader, { wheels: TRUCK[kind].wheels, tandem: TRUCK[kind].tandem, moves: 'each', marked: true });
     addTones(shader);
     addMirroredSky(shader);
   };
-  material.customProgramCacheKey = () => 'garbage-truck';
-  return { shapes, material };
+  material.customProgramCacheKey = () => (kind ? 'traffic-truck' : 'garbage-truck');
+  return material;
+}
+
+type Shapes = { near: THREE.BufferGeometry; far: THREE.BufferGeometry };
+const both = (kind: TruckKind, driven: boolean): Shapes => ({ near: build(kind, true, driven), far: build(kind, false) });
+
+/** The shapes, each in full and as a light one for further away, and what they are made of. */
+export function buildTrucks(): { shapes: Record<TruckKind, Shapes>; material: THREE.MeshStandardMaterial } {
+  return { shapes: Object.fromEntries(KINDS.map((kind) => [kind, both(kind, false)])) as Record<TruckKind, Shapes>, material: truckMaterial() };
+}
+
+/** The same with somebody at the wheel, for the traffic (trafficFleet.ts): one for each of OUT. */
+export const buildDrivenTrucks = (): (Shapes & { material: THREE.MeshStandardMaterial })[] => OUT.map(({ kind }) => ({ ...both(kind, true), material: truckMaterial(kind) }));
+
+/** Which one of OUT a truck in the traffic is, and its `tone`. It is the same for everybody. */
+export function truckOf(look: number): { which: number; white: number; number: number } {
+  const [other, third] = [(look * 7919) % 1, (look * 104729) % 1];
+  let which = 0;
+  let rest = look;
+  while (which < OUT.length - 1 && rest >= OUT[which].often) rest -= OUT[which++].often;
+  return { which, white: other < OUT[which].white ? 1 : 0, number: Math.floor(third * NUMBERS) };
 }
