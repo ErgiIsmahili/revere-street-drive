@@ -1511,7 +1511,7 @@ export class PlayerOnFoot implements SportEngine {
     if (this.putbackTimer > 0 && isLayup) half *= 1.3;
     // Leaning away is harder, but keeps some of it out of the reach of a defender who does not see it coming
     const read = isFadeaway ? this.rivalBot?.expects('fadeaway') ?? 0.4 : 0.4;
-    if (isFadeaway) half *= 0.85;
+    if (isFadeaway) half *= 0.74;
     const cover = isFadeaway ? this.contestPct * (0.66 + 0.34 * read) : this.contestPct;
     if (cover > 0.12) half *= 1 - cover * 0.86;
     // Shooting right out of a step-back is easier, as long as it comes as a surprise
