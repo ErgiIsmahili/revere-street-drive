@@ -137,7 +137,11 @@ def play_courts(page: Page, name: str) -> None:
         show_card(f"{sport}-sure")
         tap(page, "Keep playing")
         check(page.evaluate("s => __revereBench.game().sports[s].match !== null", sport), "the game goes on for whoever stays")
+        # No key does it, since one is hit by accident
         page.keyboard.press("x")
+        page.evaluate("() => __revereBench.step(0.3)")
+        check("Forfeit the game?" not in card(page) and way_out.is_visible(), "and no key takes him out of it", card(page))
+        way_out.click()
         page.evaluate("() => __revereBench.step(0.3)")
         lost = "s => __revereBench.game().profile.me[s === 'tennis' ? 'tennis' : 'hoops'].lost"
         before = page.evaluate(lost, sport)

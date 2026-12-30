@@ -1,5 +1,10 @@
+import crashesUrl from '../assets/crashes.wav?url';
 import workletUrl from './city.worklet.ts?worker&url';
 import { CityMix, type CityWord } from './cityVoice';
+import { samplesOf } from './soundFile';
+
+/** Seconds until it asks again for the recordings of crashes that did not come. */
+const AGAIN = 20;
 
 /** Hands on what is to be heard of the city and of crashes to where it is worked out. */
 export class CitySound {
@@ -34,5 +39,17 @@ export class CitySound {
     }
     this.tell({ few });
     if (this.last) this.tell(this.last);
+    void this.fetchCrashes();
+  }
+
+  /** Until they are there, a crash is only a dull thump. */
+  private async fetchCrashes(): Promise<void> {
+    try {
+      const response = await fetch(crashesUrl);
+      if (!response.ok) throw new Error(`${response.status}`);
+      this.tell?.({ reel: samplesOf(await response.arrayBuffer()) });
+    } catch {
+      window.setTimeout(() => void this.fetchCrashes(), AGAIN * 1000);
+    }
   }
 }

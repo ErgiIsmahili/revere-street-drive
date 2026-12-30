@@ -95,7 +95,27 @@ def armory(page: Any, name: str) -> None:
     tile = page.locator(".phone-app[data-app='armory']")
     check(tile.is_visible(), "the Armory is an app on the phone", tile.text_content())
     picture(page, f"{name}-armory-app")
-    tile.evaluate("(b) => b.click()")
+    # Side by side with the Garage, on the phone and at the top of the screen, however a phone is held
+    sizes = [page.viewport_size] + ([{"width": 844, "height": 390}, {"width": 360, "height": 640}] if name == "phone" else [])
+    for size in sizes:
+        page.set_viewport_size(size)
+        page.wait_for_timeout(300)
+        beside = page.evaluate("""() => {
+          const [app, gun, top, armory, sound] = [".phone-app[data-app='garage']", ".phone-app[data-app='armory']", '#btn-settings', '#btn-armory', '#btn-audio'].map((q) => document.querySelector(q).getBoundingClientRect());
+          const next = (a, b, room) => Math.abs(a.top - b.top) < 3 && b.left >= a.right - 1 && b.left - a.right < room;
+          return [next(app, gun, 60), next(top, armory, 24), armory.width > 20 && sound.right <= innerWidth + 1 && Math.abs(sound.top + sound.bottom - armory.top - armory.bottom) < 12];
+        }""")
+        check(beside == [True, True, True], f"right next to the Garage, there and at the top of the screen, {size['width']} x {size['height']}", beside)
+        if size is not sizes[0]:
+            picture(page, f"{name}-armory-app-{size['width']}")
+    page.set_viewport_size(sizes[0])
+    page.wait_for_timeout(300)
+    # The computer opens it on the phone, the phone with the button at the top
+    if name == "phone":
+        page.locator(".phone-close").evaluate("(b) => b.click()")
+        page.locator("#btn-armory").evaluate("(b) => b.click()")
+    else:
+        tile.evaluate("(b) => b.click()")
     page.wait_for_timeout(900)
     root, button, line = page.locator("#armory"), page.locator("#armory-go"), page.locator("#armory .garage-line")
     check(root.is_visible() and not page.locator("#garage").is_visible(), "which opens it")
@@ -259,9 +279,16 @@ def turn_on(page: Any, name: str) -> None:
     check("off" in command(page, "/go range"), "the range is only there with guns")
     if name == "phone":
         # What the others do, in the real game
+        said = command(page, "/car police cruiser")
+        page.wait_for_function("() => __revereBench.game().car.getModelId() === 'cruiser'", timeout=90_000)
+        siren = lambda: now("() => { __revereBench.step(0.1); const b = document.querySelector('#touch-siren'); return [!b.classList.contains('hidden'), __revereBench.game().car.sirenActive]; }")
+        before = siren()
+        page.locator("#touch-siren").evaluate("(b) => b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))")
+        after = siren()
+        check(before == [True, False] and after == [True, True], "a police cruiser has a button for its siren", said)
         said = command(page, "/car ferrari")
         page.wait_for_function("() => __revereBench.game().car.getModelId() === 'ferrari458'", timeout=90_000)
-        check(True, "any vehicle", said)
+        check(not siren()[0] and page.locator("text=Horn").count() == 0, "any vehicle, and no other has a siren or a horn to press", said)
         said = command(page, "/tune max")
         check("250" in said and now("() => __revereBench.game().profile.tuneOf('ferrari458')") == 3, "tuned", said)
         command(page, "/boost on")
