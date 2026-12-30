@@ -10,6 +10,8 @@ const AGAIN = 20;
 export class CitySound {
   private tell: ((word: CityWord) => void) | null = null;
   private last: CityWord | null = null;
+  /** The recordings of crashes are there. */
+  public recorded = false;
 
   constructor(ctx: AudioContext, out: AudioNode, private readonly few: boolean) {
     void this.open(ctx, out);
@@ -48,6 +50,7 @@ export class CitySound {
       const response = await fetch(crashesUrl);
       if (!response.ok) throw new Error(`${response.status}`);
       this.tell?.({ reel: samplesOf(await response.arrayBuffer()) });
+      this.recorded = true;
     } catch {
       window.setTimeout(() => void this.fetchCrashes(), AGAIN * 1000);
     }

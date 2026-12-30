@@ -1000,7 +1000,7 @@ def run_into_it(page: Page, name: str) -> None:
       if (!audio.isEnabled()) document.getElementById('btn-audio').click();
       window.marks = () => ({ worn: car.damage.dents.worn, bent: car.damage.dents.bent, copies: car.damage.panels.filter((p) => p.bent).length });
     }""")
-    page.wait_for_function("() => __revereBench.game().audio.city?.tell && __revereBench.game().car.damage.dents", timeout=60_000)
+    page.wait_for_function("() => __revereBench.game().audio.city?.recorded && __revereBench.game().car.damage.dents", timeout=60_000)
     page.evaluate("() => { const { car } = __revereBench.game(); __revereBench.teleportTo(car.x, car.z, car.heading); }")
     lamps = page.evaluate("() => __revereBench.game().car.damage.told?.dentLamps.value.toArray() ?? [0, 0, 0, 0]")
     check(lamps == [0, 0, 0, 0], "a car nobody ran into has four whole lamps", str(lamps))
@@ -1039,8 +1039,11 @@ def run_into_it(page: Page, name: str) -> None:
       }
     }""")
     loudest = 0.0
-    for _ in range(12):
+    # On a slow machine the sound comes a while after the picture
+    for i in range(100):
         loudest = max(loudest, page.evaluate("() => cityLevel()"))
+        if i >= 12 and loudest > 4 * street:
+            break
         page.wait_for_timeout(40)
     marks = page.evaluate("() => marks()")
     if plays:

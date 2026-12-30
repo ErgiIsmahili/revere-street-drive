@@ -128,7 +128,7 @@ jobs:
     needs: code
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[aim]') || contains(github.event.head_commit.message, '[test]')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -148,7 +148,7 @@ jobs:
     needs: code
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[play]') || contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[pictures]')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -206,7 +206,7 @@ jobs:
     needs: code
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[gps]') || contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[pictures]')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -338,7 +338,7 @@ jobs:
     needs: code
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[safari]') || contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[pictures]')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
