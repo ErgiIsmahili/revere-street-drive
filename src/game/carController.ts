@@ -1249,7 +1249,7 @@ export class CarController {
       lift = (wheelFracs[1] - 0.5) * length * Math.max(0, Math.sin(this.bodyPivot.rotation.x) - 0.03);
     } else {
       roll = THREE.MathUtils.clamp((-vLat * 0.014 + lean * 0.05) * this.drive.lean, -0.125, 0.125);
-      pitch = THREE.MathUtils.clamp(accel * 0.0017 * this.drive.lean, -DIVES, SQUATS);
+      pitch = THREE.MathUtils.clamp(accel * 0.0011 * this.drive.lean, -DIVES, SQUATS);
     }
     this.bodyPivot.rotation.z += (roll - this.bodyPivot.rotation.z) * expAlpha(10);
     if (this.isTwoWheeler()) this.bodyPivot.rotation.x += (pitch - this.bodyPivot.rotation.x) * expAlpha(11);
@@ -1446,10 +1446,12 @@ export class CarController {
     }
 
     // Persistent fading black rubber tire skid marks during drifts, and fainter ones under hard braking
-    const dark = this.isDrifting && Math.abs(this.speed) > 7 ? 0.66 : this.scrubs * 0.4;
+    const dark = this.isDrifting && Math.abs(this.speed) > 7 ? 0.66 : this.scrubs * 0.3;
     if (!isBike && dark > 0.04 && this.skidTimer > 0.04) {
-      // As long as the way since the last one, so that they join up at any speed
-      const long = Math.max(1, (Math.hypot(this.vx, this.vz) * Math.min(0.1, this.skidTimer)) / 1.3);
+      // Under the brakes they are as long as the way since the last one: joined up, and nowhere twice as dark. A slide smears them
+      const way = (Math.hypot(this.vx, this.vz) * Math.min(0.1, this.skidTimer)) / 1.35;
+      const long = this.isDrifting ? Math.max(1, way) : way;
+      const wide = (isMoto ? 0.5 : 1) * (this.isDrifting ? 1 : 0.68); // as wide as the tire
       this.skidTimer = 0;
       for (const side of skidOffsets) {
         const slot = this.skidPool[this.skidCursor];
@@ -1462,7 +1464,7 @@ export class CarController {
         slot.mesh.position.set(kx, getHeightNear(kx, kz, this.y) + 0.165, kz);
         slot.mesh.rotation.order = 'YXZ';
         slot.mesh.rotation.set(this.slopePitch, -this.heading, -this.slopeRoll);
-        slot.mesh.scale.set(isMoto ? 0.5 : 1, 1, long); // as wide as the tire
+        slot.mesh.scale.set(wide, 1, long);
         slot.dark = dark;
         (slot.mesh.material as THREE.MeshBasicMaterial).opacity = dark;
       }

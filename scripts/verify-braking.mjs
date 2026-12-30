@@ -117,7 +117,7 @@ for (const id of Object.keys(G.CAR_SPECS)) {
       check(Math.max(slow.most, fast.most) < 62, `${said} stops as if it hit a wall: ${Math.max(slow.most, fast.most).toFixed(0)} m/s²`);
       row[tune ? 'tuned most' : 'most'] = Math.round(fast.most);
       if (two) continue;
-      check(slow.nose < -0.02 && slow.nose > -0.075, `${said}: the nose goes ${slow.nose < 0 ? 'down' : 'up'} by ${Math.abs(slow.nose).toFixed(3)} rad`);
+      check(slow.nose < -0.012 && slow.nose > -0.06, `${said}: the nose goes ${slow.nose < 0 ? 'down' : 'up'} by ${Math.abs(slow.nose).toFixed(3)} rad`);
       check(Math.max(slow.wheels, fast.wheels) < 0.02, `${said}: a wheel is ${(Math.max(slow.wheels, fast.wheels) * 100).toFixed(1)} cm off the road`);
     }
 
