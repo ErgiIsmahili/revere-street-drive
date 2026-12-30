@@ -1,0 +1,23 @@
+name: Try
+on: push
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        half: ['0.7', '0.62']
+        luck: ['0.75', '0.5']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: |
+          sed -i "s/if (isFadeaway) half \*= 0.7;/if (isFadeaway) half *= ${{ matrix.half }};/; s/isFadeaway ? 0.75/isFadeaway ? ${{ matrix.luck }}/" src/game/playerOnFoot.ts
+          npx tsc --noEmit
+          npm run -s verify:hoops
+      - if: always()
+        run: npm run -s verify:celebrations
