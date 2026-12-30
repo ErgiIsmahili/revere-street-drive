@@ -31,7 +31,7 @@ import { mountGps } from './game/gps';
 import { sayDistance } from './game/gpsGuide';
 import { bump } from './game/trafficStreets';
 import { type HoopsHudState, PlayerOnFoot } from './game/playerOnFoot';
-import { mountGunplay } from './game/gunplay';
+import { mountGunplay, type Gunplay } from './game/gunplay';
 import { HoopsHud } from './game/hoopsHud';
 import { TennisEngine, type TennisHudState } from './game/tennisEngine';
 import { TennisHud } from './game/tennisHud';
@@ -65,7 +65,7 @@ import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
 import { Gearbox } from './game/gearbox';
 import { Rush } from './game/rush';
 import { mountRaces, type Races } from './game/races';
-import { readBest, saveChoice } from './game/savedChoice';
+import { readBest, readChoice, saveChoice } from './game/savedChoice';
 import { breathe, markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
@@ -91,6 +91,7 @@ import { mountRoom } from './net/room';
 import { roomServer } from './net/server';
 import { ATMOSPHERES, type AtmospherePreset, daylightOf, madeSky, mistSky, rainLightOf, rainSky, skyAt, skyIn } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
+import { GUNS_ON } from './game/testPage';
 import { mountTimeControl } from './game/timeControl';
 import { icon } from './game/dom';
 import { SOUND_OFF, SOUND_ON } from './game/hudIcons';
@@ -1215,6 +1216,8 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   let elapsed = 0;
 
+  /** Null where guns are off. */
+  let gunplay: Gunplay | null = null;
   const focus: Focus = { x: startStop.x, y: car.y, z: startStop.z, heading: startStop.heading, on: 'car' };
   const phone = new Phone();
   const hud = new Hud();
@@ -1264,6 +1267,14 @@ async function bootstrap(): Promise<void> {
     onJump: (hear) => jumpEars.push(hear),
     racing: () => gameMode === 'run' || races?.on === true,
     prepare: (root) => shaders.prepare(root),
+    tools: {
+      sky: ownSky,
+      startGuns: () => {
+        if (gunplay) return;
+        ctx.guns = gunplay = mountGunplay(ctx);
+        features.push(gunplay);
+      },
+    },
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
@@ -1279,10 +1290,8 @@ async function bootstrap(): Promise<void> {
   mountWeatherApp(ctx, ownSky);
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
-  // Not for players yet: only with ?aim in the address
-  const gunplay = new URLSearchParams(window.location.search).has('aim') ? mountGunplay(ctx) : null;
-  if (gunplay) features.push(gunplay);
-  ctx.guns = gunplay;
+  // Not for everybody yet: only where the test commands have turned them on
+  if (readChoice(GUNS_ON)) ctx.tools.startGuns();
 
   setProgress(100, 'Ready to drive Revere!');
   const showGame = async () => {

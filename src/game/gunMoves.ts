@@ -5,8 +5,6 @@ import { ramp } from './smooth';
 /** How a gun is held in both hands. Meters from the fist around its handle: along the barrel, and up. */
 export interface TwoHands {
   fore: readonly [number, number];
-  /** The left hand holds it like the handle, not from below. */
-  upright: boolean;
   well: readonly [number, number];
   bolt: readonly [number, number];
   stock: number;
@@ -47,6 +45,9 @@ export function magazineAt(load: number | null): number | null {
 /** The pump after a shot, `since` that many seconds: 0 in front, 1 all the way back. */
 export const pumpAt = (since: number): number => bump(since, 0.24, 0.37, 0.41, 0.56);
 
-/** When something clicks while loading, as shares of the way, and after a shot of a gun with a pump (s). */
+/** The same for a bolt that is worked by hand: how far its handle is turned up, and how far it is back. */
+export const boltAt = (since: number): { turn: number; back: number } => ({ turn: bump(since, 0.34, 0.45, 0.89, 1), back: bump(since, 0.47, 0.62, 0.68, 0.85) });
+
+/** When something clicks while loading, as shares of the way, and after a shot of a gun that is worked by hand (s). The first of those throws out the case. */
 export const LOADING_CLICKS = { magazine: [0.1, 0.54, 0.8], shells: [0.25, 0.51, 0.78, 0.9, 0.96] } as const;
-export const PUMP_CLICKS = [0.33, 0.5] as const;
+export const WORKING_CLICKS = { pump: [0.33, 0.5], bolt: [0.6, 0.83, 0.97] } as const;
