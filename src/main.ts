@@ -1993,7 +1993,7 @@ async function bootstrap(): Promise<void> {
       setText(gearEl, !engine ? '🚲' : revs.gear < 0 ? 'R' : mph < 2 ? 'N' : String(Math.max(1, revs.gear)));
       boostMeter.show(car.boost, car.tank, inputs.boost);
       driftPill.classList.toggle('hidden', !car.isDrifting);
-      audio.drive(engine, revs, { mph, drifting: car.isDrifting, nitro: car.isBoosting });
+      audio.drive(engine, revs, { mph, drifting: car.isDrifting, scrubs: car.scrubs, nitro: car.isBoosting });
     }
     setText(compassEl, compassCardinal(focusHeading));
 
