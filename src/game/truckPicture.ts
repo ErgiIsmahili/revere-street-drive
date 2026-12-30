@@ -32,6 +32,8 @@ export const SLOGAN = tile(0, 1560, 560, 150);
 export const NUMBER = tile(570, 1560, 110, 46);
 export const NEXT = 50;
 export const NUMBERS = 9;
+/** The driver, through the windshield and through his window: in a flat cab, and behind a hood. */
+export const DRIVERS = { flat: [tile(700, 1560, 208, 188), tile(916, 1560, 180, 184)], hood: [tile(1104, 1560, 180, 146), tile(1292, 1560, 164, 148)] } as const;
 
 const INK = {
   yellow: { color: '#e2a30c', rough: 0.42 },
@@ -254,6 +256,89 @@ function cabs(p: Painter): void {
   for (const s of [0, 1]) pane(p, [[s * 196 + 16, 156], [s * 180 + 30, 16], [s * 180 + 190, 16], [s * 180 + 204, 156]].map(([x, y]) => [HOOD_GLASS.x + x, HOOD_GLASS.y + y] as const), 160);
 }
 
+/** Somebody at the wheel, in the vest they all wear, behind glass. `m` pixels are a meter, and `x`, `y` is his chin. */
+function behindGlass(p: Painter, t: Tile, x: number, y: number, m: number, aside: boolean): void {
+  p.box(INK.glass, t.x, t.y, t.w, t.h);
+  p.over('day', (g) => {
+    g.beginPath();
+    g.rect(t.x, t.y, t.w, t.h);
+    g.clip();
+    const back = g.createLinearGradient(0, t.y, 0, t.y + t.h);
+    back.addColorStop(0, '#3a464e');
+    back.addColorStop(1, '#14191c');
+    g.fillStyle = back;
+    g.fillRect(t.x, t.y, t.w, t.h);
+    g.translate(t.x + x, t.y + y);
+    g.scale(m, m);
+    // The seat
+    g.fillStyle = '#1a1d20';
+    g.beginPath();
+    g.roundRect(aside ? 0.02 : -0.24, -0.16, aside ? 0.24 : 0.48, 1, 0.08);
+    g.fill();
+    // Shoulders, the vest, and its bands
+    g.fillStyle = '#2c3440';
+    g.beginPath();
+    g.roundRect(aside ? -0.16 : -0.27, 0.05, aside ? 0.34 : 0.54, 0.9, 0.12);
+    g.fill();
+    g.fillStyle = '#b9cc2c';
+    g.beginPath();
+    g.roundRect(aside ? -0.13 : -0.2, 0.05, aside ? 0.28 : 0.4, 0.9, 0.08);
+    g.fill();
+    g.fillStyle = '#d8dcd6';
+    for (const at of aside ? [-0.02] : [-0.13, 0.08]) g.fillRect(at, 0.06, 0.05, 0.9);
+    // His head, and the cap
+    g.fillStyle = '#a87c5e';
+    g.fillRect(-0.05, -0.06, 0.1, 0.14);
+    g.beginPath();
+    g.ellipse(aside ? -0.02 : 0, -0.11, 0.095, 0.13, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#7d1c20';
+    g.beginPath();
+    g.ellipse(aside ? 0 : 0, -0.17, 0.105, 0.09, 0, Math.PI, 0);
+    g.fill();
+    g.fillRect(aside ? -0.19 : -0.1, -0.185, aside ? 0.19 : 0.2, 0.026);
+    // The wheel, and his arms on it
+    g.strokeStyle = '#2c3440';
+    g.lineWidth = 0.085;
+    g.lineCap = 'round';
+    g.beginPath();
+    if (aside) {
+      g.moveTo(-0.02, 0.2);
+      g.lineTo(-0.2, 0.36);
+      g.lineTo(-0.36, 0.26);
+    } else {
+      for (const s of [-1, 1]) {
+        g.moveTo(s * 0.24, 0.16);
+        g.lineTo(s * 0.3, 0.4);
+        g.lineTo(s * 0.17, 0.34);
+      }
+    }
+    g.stroke();
+    g.strokeStyle = '#0d0f10';
+    g.lineWidth = 0.03;
+    g.beginPath();
+    if (aside) {
+      g.moveTo(-0.42, 0.44);
+      g.lineTo(-0.34, 0.14);
+    } else g.ellipse(0, 0.46, 0.24, 0.2, 0, Math.PI, 0);
+    g.stroke();
+  });
+  // The sky in the glass lies over him
+  p.over('day', (g) => {
+    g.beginPath();
+    g.rect(t.x, t.y, t.w, t.h);
+    g.clip();
+    g.fillStyle = 'rgba(38, 48, 55, 0.3)';
+    g.fillRect(t.x, t.y, t.w, t.h);
+    g.fillStyle = 'rgba(205, 220, 230, 0.16)';
+    for (const [k, w] of [[0.1, 0.2], [0.42, 0.08]]) {
+      g.beginPath();
+      for (const [a, b] of [[k, 1], [k + w, 1], [k + w + 0.4, 0], [k + 0.4, 0]]) g.lineTo(t.x + a * t.w, t.y + b * t.h);
+      g.fill();
+    }
+  });
+}
+
 /** Below the lip at the back: lamps, tape, and a word to whoever is behind. */
 function rear(p: Painter): void {
   const { x, y, w, h } = REAR;
@@ -332,6 +417,10 @@ export function paintTrucks(): { map: THREE.Texture; feel: THREE.Texture } {
   painted(p, INK.white, STEP);
   cabs(p);
   rear(p);
+  behindGlass(p, DRIVERS.flat[0], 100, 82, 190, false);
+  behindGlass(p, DRIVERS.flat[1], 116, 78, 190, true);
+  behindGlass(p, DRIVERS.hood[0], 88, 70, 150, false);
+  behindGlass(p, DRIVERS.hood[1], 112, 72, 180, true);
   wheel(p, WHEELS[0], false);
   wheel(p, WHEELS[1], true);
   containers(p);

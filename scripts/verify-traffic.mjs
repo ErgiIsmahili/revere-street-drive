@@ -156,7 +156,8 @@ function watch(flow, seconds, clock, who) {
       if (!was) {
         if (k > 0 && d < 100) found.popped.push(`appeared ${d.toFixed(0)} m away at ${at(c)}`);
       } else {
-        if (Math.hypot(c.x - was.x, c.z - was.z) > Math.max(c.v, was.v) * 6 * DT + 0.6) found.jumps.push(`${at(c)} ${Math.hypot(c.x - was.x, c.z - was.z).toFixed(1)} m`);
+        // One that is behind the plan leaves at the end of the view, where nobody sees it, and may come back in its place
+        if (was.shown > 0 && Math.hypot(c.x - was.x, c.z - was.z) > Math.max(c.v, was.v) * 6 * DT + 0.6) found.jumps.push(`${at(c)} ${Math.hypot(c.x - was.x, c.z - was.z).toFixed(1)} m`);
         // Did it cross a line while the light was red?
         const nose = (o) => ({ x: o.x + Math.sin(o.heading) * NOSE, z: o.z - Math.cos(o.heading) * NOSE });
         const [from, to] = [nose(was), nose(c)];
@@ -167,7 +168,7 @@ function watch(flow, seconds, clock, who) {
           if (a < 0 && b >= 0 && side < 4 && G.lightAt(clock + t - 0.1, l.phase) === 'red' && G.lightAt(clock + t - 0.7, l.phase) === 'red') found.red.push(`${at(c)} ${c.leg.way.road.n} ${G.sinceGreen(clock + t, l.phase).toFixed(1)} s after green${c.late ? ' (late)' : ''}`);
         }
       }
-      last.set(id, { x: c.x, z: c.z, v: c.v, heading: c.heading, d });
+      last.set(id, { x: c.x, z: c.z, v: c.v, heading: c.heading, d, shown: c.shown });
       if (surface.edgeDistance(c.x, c.z) > 0.4) found.off.push(`${at(c)} ${c.leg.way.road.n}`);
       if (stranger && touch(c, stranger)) found.hits.push(at(c));
     }
@@ -187,20 +188,22 @@ check('red lights run', found.red.length, found.red.length === 0, 'none', found.
 check('cars that jump', found.jumps.length, found.jumps.length === 0, 'none', found.jumps);
 check('cars that appear or vanish within 100 m', found.popped.length, found.popped.length === 0, 'none', found.popped);
 
-// Along with buses, which take up more room than the plan gives a pair of cars. On Ocean and Shirley Avenue the plan sends two
-// groups down a lane at once, and one falls in behind the other: that takes a moment. It was 3176 when they did not. The plan
-// also misses the light at 277,1215, and turns cars around at the edge of the map a little wide
-{
+// Along with buses and garbage trucks, which take up more room than the plan gives a pair of cars. On Ocean and Shirley Avenue
+// the plan sends two groups down a lane at once, and one falls in behind the other: that takes a moment. It was 3176 along with
+// buses when they did not. The plan also misses the light at 277,1215, and turns cars around at the edge of the map a little wide
+for (const [ones, isTruck, most] of [['buses', false, 180], ['garbage trucks', true, 180]]) {
   const all = { ...found };
   Object.assign(found, { touching: [], off: [], red: [], jumps: [], popped: [] });
   const [p, spot] = [{ x: 0, z: 0 }, {}];
-  let [late, seen] = [0, 0];
+  let [late, seen, rode] = [0, 0, 0];
+  const isOne = (round, group) => G.bigOne(round, group % round.groups)?.truck === isTruck;
   for (const round of plan.rounds.filter((r) => r.cars > 1)) for (let k = 0; k < 4; k++) {
-    // The first bus of the round from here on, and a different part of its way each time
+    // The first one of the round from here on, and a different part of its way each time
     let group = k * 7;
-    while (group < k * 7 + round.groups && !G.isBus(round, group % round.groups)) group++;
+    while (group < k * 7 + round.groups && !isOne(round, group)) group++;
     group %= round.groups;
-    if (!G.isBus(round, group)) continue;
+    if (!isOne(round, group)) continue;
+    rode++;
     const clock = 2000 + k * (round.lap / 4);
     const flow = new G.TrafficFlow(plan, 70);
     watch(flow, 40, clock, (t) => {
@@ -211,13 +214,14 @@ check('cars that appear or vanish within 100 m', found.popped.length, found.popp
     seen += flow.cars.length;
     late += flow.cars.filter((c) => c.late).length;
   }
-  check('touching a bus or a car, along with buses', found.touching.length, found.touching.length <= 180, 'at most 180', found.touching);
+  check(`rides along with ${ones}`, rode, rode >= 12, 'at least 12');
+  check(`touching a big one or a car, along with ${ones}`, found.touching.length, found.touching.length <= most, `at most ${most}`, found.touching);
   const elsewhere = found.red.filter((r) => !/^27[78],121\d/.test(r));
-  check('red lights run, along with buses', elsewhere.length, elsewhere.length === 0, 'none', elsewhere);
+  check(`red lights run, along with ${ones}`, elsewhere.length, elsewhere.length === 0, 'none', elsewhere);
   const inside = found.off.filter((o) => !/^-2(80[01]|799),16/.test(o));
-  check('cars off the street, along with buses', inside.length, inside.length === 0, 'none', inside);
-  check('cars that jump, along with buses', found.jumps.length, found.jumps.length === 0, 'none', found.jumps);
-  check('cars behind the plan, along with buses, %', +((late / seen) * 100).toFixed(1), late / seen < 0.1, 'less than 10');
+  check(`cars off the street, along with ${ones}`, inside.length, inside.length === 0, 'none', inside);
+  check(`cars that jump, along with ${ones}`, found.jumps.length, found.jumps.length === 0, 'none', found.jumps);
+  check(`cars behind the plan, along with ${ones}, %`, +((late / seen) * 100).toFixed(1), late / seen < 0.1, 'less than 10');
   Object.assign(found, all);
 }
 

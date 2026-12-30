@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CarCrowd, sendFirst } from './carCrowd';
+import { OUT, TRUCK, buildDrivenTrucks, truckOf } from './garbageTruck';
 import { CAR_SHAPES, NPC_CAR_FLEET, type StreetCarModel, addMotion, getVehicleContactShadowAssets, kindOf, loadStreetCar, paintOf, shadeSize, streetCarMaterial } from './npcVehicleFleet';
 import { addMirroredSky } from './mirrorSky';
 import { isPhoneMode } from './phoneMode';
@@ -36,6 +37,15 @@ interface Row {
   dents: THREE.InstancedBufferAttribute;
 }
 
+/** The buses, or the garbage trucks of one kind, that are drawn alike: `own` is what is different from one to the next. */
+interface BigRow {
+  crowd: CarCrowd;
+  moves: THREE.InstancedBufferAttribute;
+  own: THREE.InstancedBufferAttribute;
+}
+/** Of a kind of truck there are never more than this in view. */
+const TRUCKS = 12;
+
 const list = (size: number, most: number): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(most * size), size).setUsage(THREE.DynamicDrawUsage);
 
 const RED = new THREE.Color(0xff1420);
@@ -53,7 +63,9 @@ export class TrafficFleet {
   private readonly specs = NPC_CAR_FLEET;
   private readonly full = isPhoneMode() ? CLOSE_ON_PHONES : CLOSE;
   /** Buses with everything on them, and those further away. */
-  private readonly buses: { crowd: CarCrowd; moves: THREE.InstancedBufferAttribute; lines: THREE.InstancedBufferAttribute }[];
+  private readonly buses: BigRow[];
+  /** The same for each kind of garbage truck. */
+  private readonly trucks: BigRow[][];
   private readonly lamps: Lamps;
   private readonly beams: CarCrowd;
   private readonly beamPaint: THREE.MeshBasicMaterial;
@@ -83,16 +95,8 @@ export class TrafficFleet {
       addMirroredSky(shader);
     };
     bus.material.customProgramCacheKey = () => 'traffic-bus';
-    this.buses = [bus.near, bus.far].map((geometry) => {
-      const [moves, lines] = [list(3, this.most), list(1, this.most)];
-      geometry.setAttribute('moves', moves);
-      geometry.setAttribute('line', lines);
-      // It has the same shader, but is too heavy to be dented
-      geometry.setAttribute('dent', new THREE.InstancedBufferAttribute(new Float32Array(this.most * 4), 4));
-      const crowd = this.crowd(geometry, bus.material, false);
-      crowd.mesh.castShadow = crowd.mesh.receiveShadow = true;
-      return { crowd, moves, lines };
-    });
+    this.buses = [bus.near, bus.far].map((geometry) => this.big(geometry, bus.material, ['line', list(1, this.most)], this.most));
+    this.trucks = buildDrivenTrucks().map(({ near, far, material }) => [near, far].map((geometry) => this.big(geometry, material, ['tone', list(2, TRUCKS)], TRUCKS)));
     this.busPaint = bus.material;
     this.beamPaint = new THREE.MeshBasicMaterial({ map: beamTexture(), color: 0xffe9b5, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
     this.beams = this.crowd(new THREE.PlaneGeometry(6, 15).rotateX(-Math.PI / 2).translate(0, 0.08, -9.4), this.beamPaint, false);
@@ -104,6 +108,17 @@ export class TrafficFleet {
 
   private crowd(geometry: THREE.BufferGeometry, material: THREE.Material, painted: boolean): CarCrowd {
     return CarCrowd.make(geometry, material, this.most, painted, this.group);
+  }
+
+  private big(geometry: THREE.BufferGeometry, material: THREE.Material, [name, own]: [string, THREE.InstancedBufferAttribute], most: number): BigRow {
+    const moves = list(3, most);
+    geometry.setAttribute('moves', moves);
+    geometry.setAttribute(name, own);
+    // It has the shader of the cars, but is too heavy to be dented
+    geometry.setAttribute('dent', new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4));
+    const crowd = CarCrowd.make(geometry, material, most, false, this.group);
+    crowd.mesh.castShadow = crowd.mesh.receiveShadow = true;
+    return { crowd, moves, own };
   }
 
   private arrived(i: number, { spec, close, mid, far }: StreetCarModel): void {
@@ -154,7 +169,7 @@ export class TrafficFleet {
 
   /** Puts all cars in view into the picture, as seen from `eye`. `clock` makes the blinkers blink. */
   public draw(cars: readonly TrafficCar[], eye: THREE.Vector3, view: THREE.Frustum, clock: number): void {
-    const { m, simple, at, turn, euler, size, ball, color, light, shade, near, buses, shadows, beams, lamps } = this;
+    const { m, simple, at, turn, euler, size, ball, color, light, shade, near, buses, trucks, shadows, beams, lamps } = this;
     for (const c of light) c.begin();
     for (const c of shade) c.begin();
     for (const rows of near) {
@@ -162,6 +177,7 @@ export class TrafficFleet {
       rows?.mid.crowd.begin();
     }
     for (const { crowd } of buses) crowd.begin();
+    for (const rows of trucks) for (const { crowd } of rows) crowd.begin();
     shadows.begin();
     beams.begin();
     lamps.begin();
@@ -172,24 +188,29 @@ export class TrafficFleet {
       if (!view.intersectsSphere(ball)) continue;
       const kind = kindOf(c.look);
       const own = this.specs[kind];
-      const spec = c.bus ? BUS : own;
+      const truck = c.truck ? truckOf(c.look) : null;
+      const spec = truck ? TRUCK[OUT[truck.which].kind] : c.big ? BUS : own;
       const d = Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z);
       euler.set(c.pitch, -c.heading, -c.roll);
       turn.setFromEuler(euler);
       at.set(c.x, c.y, c.z);
       const shape = CAR_SHAPES.indexOf(own.shape);
-      if (!c.bus) {
+      if (!c.big) {
         const { width, height, length } = this.shapes[shape];
         simple.compose(at, turn, size.set(own.width / width, own.height / height, own.targetLen / length));
         if (d < SHADE) shade[shape].add(simple);
       }
       m.compose(at, turn, size.set(1, 1, 1));
       const models = d < NEAR * this.scale ? near[kind] : null;
-      if (c.bus) {
-        const { crowd, moves, lines } = buses[d < NEAR * this.scale ? 0 : 1];
-        this.move(moves, crowd.count, c, BUS.wheels[2]);
-        lines.array[crowd.count] = lineOf(c.look);
-        crowd.add(m);
+      if (c.big) {
+        const { crowd, moves, own: mark } = (truck ? trucks[truck.which] : buses)[d < NEAR * this.scale ? 0 : 1];
+        const { count } = crowd;
+        if (!truck || count < TRUCKS) {
+          this.move(moves, count, c, spec.wheels[2]);
+          if (truck) (mark.array as Float32Array).set([truck.white, truck.number], count * 2);
+          else mark.array[count] = lineOf(c.look);
+          crowd.add(m);
+        }
       } else {
         color.setHex(paintOf(own, (c.look * 997) % 1));
         if (models) {
@@ -201,13 +222,13 @@ export class TrafficFleet {
       }
       if (d < LAMPS) this.shine(c, spec.head, spec.tail, d, eye, clock);
       if (this.night > 0.05 && d < BEAMS) {
-        if (c.bus) at.addScaledVector(this.ahead.set(c.fx, 0, c.fz), 3.8);
+        if (c.big) at.addScaledVector(this.ahead.set(c.fx, 0, c.fz), c.long - 2.3);
         beams.add(m.compose(at, turn, size.set(1, 1, 1)));
         at.set(c.x, c.y, c.z);
       }
       if (d < SHADOWS) {
         at.y += 0.02;
-        shadows.add(m.compose(at, turn, c.bus ? size.set(1.35, 1, 2.6) : size.set(shadeSize(own)[0], 1, shadeSize(own)[1])));
+        shadows.add(m.compose(at, turn, c.big ? size.set(1.35, 1, c.long * 0.426) : size.set(shadeSize(own)[0], 1, shadeSize(own)[1])));
       }
     }
     for (const c of light) c.end();
@@ -224,11 +245,13 @@ export class TrafficFleet {
         sendFirst(dents, crowd.count);
       }
     }
-    for (const { crowd, moves, lines } of buses) {
-      crowd.end();
-      if (crowd.count === 0) continue;
-      sendFirst(moves, crowd.count);
-      sendFirst(lines, crowd.count);
+    for (const rows of [buses, ...trucks]) {
+      for (const { crowd, moves, own } of rows) {
+        crowd.end();
+        if (crowd.count === 0) continue;
+        sendFirst(moves, crowd.count);
+        sendFirst(own, crowd.count);
+      }
     }
     shadows.end();
     beams.end();

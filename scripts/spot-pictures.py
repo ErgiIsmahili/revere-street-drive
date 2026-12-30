@@ -117,7 +117,7 @@ CRASH = """async ([id, kind, drive]) => {
     }
   }
   if (kind === 'traffic') {
-    const c = [...traffic.cars].filter((c) => !c.bus && c.shown > 0.9).sort((a, b) => Math.hypot(a.x - sx, a.z - sz) - Math.hypot(b.x - sx, b.z - sz))[0];
+    const c = [...traffic.cars].filter((c) => !c.big && c.shown > 0.9).sort((a, b) => Math.hypot(a.x - sx, a.z - sz) - Math.hypot(b.x - sx, b.z - sz))[0];
     car.teleport(c.x - c.fx * 4.4 - c.fz * 0.5, c.z - c.fz * 4.4 + c.fx * 0.5, c.heading);
     [car.vx, car.vz] = [c.fx * (c.currentSpeed + 14), c.fz * (c.currentSpeed + 14)];
     bench.step(0.12, 1 / 60);
