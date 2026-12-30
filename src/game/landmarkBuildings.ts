@@ -1322,7 +1322,7 @@ export function buildWonderlandGarage(parent: THREE.Group, fr: Frame, M: HeroMat
   const inside = new THREE.MeshStandardMaterial({ color: 0x3a3936, roughness: 0.95 });
   const deck = new THREE.MeshStandardMaterial({ color: 0x8d8a82, roughness: 0.95 });
   const lay = (m: THREE.Material, poly: Pt[], y0: number, y1: number, cast = false): void => void put(g, slab(poly, y0, y1), m, 0, 0, 0, 0, cast);
-  lay(inside, grown(GARAGE, -1.4), -deep, top);
+  lay(inside, grown(GARAGE, -1.4), -deep, top - 0.2); // ends inside the roof, or the two would flicker
   const [decks, back, front] = [grown(GARAGE, -0.2), grown(GARAGE, -0.3), [grown(GARAGE, 0), grown(GARAGE, 0.06)]];
   /** A wall all around, from just behind the outline to `outer`. */
   const band = (outer: Pt[], y0: number, y1: number): void => {

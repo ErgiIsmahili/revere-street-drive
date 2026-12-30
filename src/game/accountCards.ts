@@ -1,4 +1,4 @@
-import { PIN_LENGTH, nameKey } from '../net/accounts';
+import { PIN_LENGTH, isPin, nameKey } from '../net/accounts';
 import { NAME_LENGTH, cleanName } from '../net/protocol';
 import type { Account, Opened, Trouble } from './account';
 import type { GameContext } from './context';
