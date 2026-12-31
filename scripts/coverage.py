@@ -43,12 +43,21 @@ def coverage() -> tuple[Counter, Counter, int]:
     # Landmarks modeled by hand: heroLandmarks.ts lists where each stands
     for x, z in re.findall(r"key: '\w+', cx: (-?[\d.]+), cz: (-?[\d.]+)", (DATA.parent / "game" / "heroLandmarks.ts").read_text()):
         specs[round(float(x) / 10), round(float(z) / 10)].append((float(x), float(z), 3))
-    gone = set(re.findall(r"'(-?[\d.]+,-?[\d.]+)'", (DATA / "goneBuildings.ts").read_text()))
+    # Torn down and left out of the game: by address (the trailer park), by a first corner that is a little off, and by exact first corner
+    source = (DATA / "goneBuildings.ts").read_text()
+    gone = set(re.findall(r"'(-?[\d.]+,-?[\d.]+)'", source))
+    park = set(re.findall(r"'([^']+)'", re.search(r"TRAILER_PARK = \[(.*?)\]", source)[1]))
+    corners = [(float(x), float(z)) for x, z in re.findall(r"\[(-?[\d.]+), (-?[\d.]+)\]", re.search(r"CORNERS: Pt\[\] = \[(.*)\];", source)[1])]
+
+    def torn_down(b: dict) -> bool:
+        x, z = b["p"][0]
+        return "{:g},{:g}".format(x, z) in gone or b.get("ad") in park or any(abs(x - cx) < 0.2 and abs(z - cz) < 0.2 for cx, cz in corners)
+
     seen = {k for k, v in load("homeRoofs.json")["at"].items() if v[0] != "?"}
     everything, matched, roofs = Counter(), Counter(), 0
     for b in load("revere-city.json")["buildings"]:
         street = re.sub(r"^(?:[\d\-/ ]+[A-Za-z]?;?\s*)+\s(?=[A-Z])", "", b.get("ad") or "").strip()
-        if not street or "ob" not in b or b.get("a") == 6 or "{:g},{:g}".format(*b["p"][0]) in gone:
+        if not street or "ob" not in b or b.get("a") == 6 or torn_down(b):
             continue
         x, z = b["ob"][:2]
         cx, cz = (sum(p[i] for p in b["p"]) / len(b["p"]) for i in (0, 1))
