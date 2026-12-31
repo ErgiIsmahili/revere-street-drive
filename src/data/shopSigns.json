@@ -182,6 +182,9 @@
 {"at":[-398.2,1016.2],"face":-1.8,"along":-0.7,"y":4.98,"w":3.4,"h":0.66,"text":"Nino’s","bg":"#928a80","ink":"#8f3a42"},
 {"at":[-1050.9,-939.4],"face":-0.83,"along":-0.3,"y":3.1,"w":5.4,"h":0.6,"text":"J & M AUTO REPAIR","bg":"#aeaaa4","ink":"#3c3a39"},
 {"at":[-994.0,-275.6],"along":0.42,"y":3.55,"w":5.2,"h":1.25,"text":"COMUNIDADE EVANGÉLICA","sub":"INTERNACIONAL ZONA SUL","even":true,"bg":"#2c3a54","ink":"#dfe3ea"},
-{"at":[-1392.0,1089.1],"face":-2.12,"along":0.05,"y":3.0,"w":4.6,"h":1.0,"text":"EDDY’S MARKET","bg":"#2f4e86","ink":"#e9e6d8","edge":"#d9d9d6"}
+{"at":[-1392.0,1089.1],"face":-2.12,"along":0.05,"y":3.0,"w":4.6,"h":1.0,"text":"EDDY’S MARKET","bg":"#2f4e86","ink":"#e9e6d8","edge":"#d9d9d6"},
+{"at":[-1029.8,340.6],"along":-0.82,"y":3.25,"w":2.6,"h":0.75,"text":"Patriot Taxi","bg":"#e4e8ec","ink":"#3f4f7c","face":-2.61},
+{"at":[-714.2,-234.9],"along":0.03,"y":3.55,"w":3.2,"h":1.05,"text":"USED CARS","sub":"Master Auto","bg":"#e9e9e6","ink":"#33343c"},
+{"at":[-813.6,340.1],"along":-0.5,"y":3.2,"w":3.0,"h":0.62,"text":"Zulekha's Beauty Salon","bg":"#2f2f32","ink":"#d9d6cc"}
 ]
 }
