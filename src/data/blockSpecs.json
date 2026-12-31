@@ -296,6 +296,9 @@
 {"at":[-572.7,2033.2],"kind":"church","raise":0.1,"eaves":3.5,"pitch":0.2,"roof":"#7d7c7b","siding":true,"flat":true,"wall":"#dfdedb","trim":"#d2d1ce","doors":[1,"#e4e3e0",2,"storm"],"front":[],"sides":["tall",0,1.4,1,1]},
 {"at":[-460.2,1930.4],"kind":"garden","floors":3,"wall":"#6c5650","wall2":"#6c5650","trim":"#4d4440","cap":"#8b7360","cornice":"#5f4c42","awning":"none","balconies":true},
 {"at":[-483.5,1966.7],"kind":"garden","floors":3,"wall":"#6c5650","wall2":"#6c5650","trim":"#4d4440","cap":"#8b7360","cornice":"#5f4c42","awning":"none","balconies":true},
-{"at":[-504.0,1904.0],"parts":[[0.24,{"kind":"row","floors":3,"siding":true,"wall":"#e6e7e5","wall2":"#e6e7e5","lower":"#75847f","trim":"#eeeeea","cornice":"#e6e6e3","cap":"#5c6166","awning":"none","bays":false}],[0.76,{"kind":"row","floors":2,"siding":true,"wall":"#e6e7e5","wall2":"#e6e7e5","trim":"#eeeeea","cornice":"#e6e6e3","cap":"#5c6166","awning":"none","bays":false}],[1,{"kind":"row","floors":3,"siding":true,"wall":"#e6e7e5","wall2":"#e6e7e5","trim":"#eeeeea","cornice":"#e6e6e3","cap":"#5c6166","awning":"none","bays":false}]]}
+{"at":[-504.0,1904.0],"parts":[[0.24,{"kind":"row","floors":3,"siding":true,"wall":"#e6e7e5","wall2":"#e6e7e5","lower":"#75847f","trim":"#eeeeea","cornice":"#e6e6e3","cap":"#5c6166","awning":"none","bays":false}],[0.76,{"kind":"row","floors":2,"siding":true,"wall":"#e6e7e5","wall2":"#e6e7e5","trim":"#eeeeea","cornice":"#e6e6e3","cap":"#5c6166","awning":"none","bays":false}],[1,{"kind":"row","floors":3,"siding":true,"wall":"#e6e7e5","wall2":"#e6e7e5","trim":"#eeeeea","cornice":"#e6e6e3","cap":"#5c6166","awning":"none","bays":false}]]},
+{"at":[-984.7,-439.9],"kind":"garden","floors":3,"siding":false,"wall":"#aaa29a","wall2":"#aaa29a","trim":"#4b403b","cornice":"#5e4a43","awning":"none","balconies":true},
+{"at":[-959.7,-472.9],"kind":"garden","floors":3,"siding":false,"wall":"#aaa29a","wall2":"#aaa29a","trim":"#4b403b","cornice":"#5e4a43","awning":"none","balconies":true},
+{"at":[-940.8,-432.8],"kind":"garden","floors":3,"siding":false,"wall":"#aaa29a","wall2":"#aaa29a","trim":"#4b403b","cornice":"#5e4a43","awning":"none","balconies":true}
 ]
 }
