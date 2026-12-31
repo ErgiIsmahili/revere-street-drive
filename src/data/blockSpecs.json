@@ -303,10 +303,10 @@
 {"at":[-984.7,-439.9],"kind":"garden","floors":3,"siding":false,"wall":"#aaa29a","wall2":"#aaa29a","trim":"#4b403b","cornice":"#5e4a43","awning":"none","balconies":true},
 {"at":[-959.7,-472.9],"kind":"garden","floors":3,"siding":false,"wall":"#aaa29a","wall2":"#aaa29a","trim":"#4b403b","cornice":"#5e4a43","awning":"none","balconies":true},
 {"at":[-940.8,-432.8],"kind":"garden","floors":3,"siding":false,"wall":"#aaa29a","wall2":"#aaa29a","trim":"#4b403b","cornice":"#5e4a43","awning":"none","balconies":true},
-{"at":[-1123.7,1154.0],"kind":"shops","floors":1,"ground":3.7,"wall":"#80573f","wall2":"#80573f","cornice":"#7a523c","trim":"#e4e2da","awning":"none","sign":"#80573f","blank":true,"bays":false,"flat":true,"corner":["right",2.2]},
+{"at":[-1123.7,1154.0],"kind":"shops","floors":1,"ground":3.7,"wall":"#775744","wall2":"#775744","cornice":"#725241","trim":"#e4e2da","awning":"none","sign":"#775744","blank":true,"bays":false,"flat":true,"corner":["right",2.2]},
 {"at":[-1195.9,-436.7],"face":2.63,"parts":[[0.56,{"kind":"strip","floors":1,"ground":3.7,"wall":"#a08a72","wall2":"#a08a72","trim":"#e4e3df","cornice":"#c9c9c6","awning":"none","sign":"#d9cf4a","bays":false,"flat":true}],[1,{"kind":"shops","floors":2,"ground":3.6,"wall":"#d3d0c8","wall2":"#d3d0c8","trim":"#e4e3df","cornice":"#c4c2bc","awning":"none","sign":"#d3d0c8","bays":false,"flat":true}]]},
 {"at":[-1220.4,-554.8],"kind":"shops","face":-0.81,"floors":2,"ground":3.1,"wall":"#dcdbd7","wall2":"#c4beb4","trim":"#8d8d8b","cornice":"#e4e3df","awning":"none","sign":"#dfdedb","siding":true,"bays":false,"flat":true},
-{"at":[-139.1,-17.9],"kind":"church","eaves":2.9,"pitch":0.36,"raise":0.9,"wall":"#dfdedb","lower":"#80594a","roof":"#96948f","trim":"#ecece9","wings":[2.8,"lean"],"doors":[1,"#ecece9"],"steps":"brick #80594a","stepWidth":2.4,"front":[["pair",0.5,0.85,2.6,1.4],["vent",0,3.9,0.5,0.5]],"sides":["pair",3,0.9,1.4,1.3]},
-{"at":[-1099.3,1703.6],"kind":"shops","blank":true,"ground":2.9,"awning":"none","sign":"#cbccce","flat":true,"face":-1.9,"floors":2,"siding":true,"wall":"#a05752","lower":"#cbccce","trim":"#ecece9","cap":"#625b57","cornice":"#e4e4e1","bays":false}
+{"at":[-139.1,-17.9],"kind":"church","eaves":2.9,"pitch":0.36,"raise":0.9,"wall":"#dfdedb","lower":"#78594e","roof":"#96948f","trim":"#ecece9","wings":[2.8,"lean"],"doors":[1,"#ecece9"],"steps":"brick #78594e","stepWidth":2.4,"front":[["pair",0.5,0.85,2.6,1.4],["vent",0,3.9,0.5,0.5]],"sides":["pair",3,0.9,1.4,1.3]},
+{"at":[-1099.3,1703.6],"kind":"shops","blank":true,"ground":2.9,"awning":"none","sign":"#cbccce","flat":true,"face":-1.9,"floors":2,"siding":true,"wall":"#935a56","lower":"#cbccce","trim":"#ecece9","cap":"#625b57","cornice":"#e4e4e1","bays":false}
 ]
 }
