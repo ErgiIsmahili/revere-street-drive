@@ -156,6 +156,12 @@
 {"at":[-626.8,-153.6],"along":-0.4,"y":2.75,"w":4.2,"h":0.6,"text":"REVERE TANNING","bg":"#934747","ink":"#e2c566"},
 {"at":[-303.7,-163.5],"face":-0.38,"along":-0.3,"y":3.1,"w":6.6,"h":0.75,"text":"NEIGHBORHOOD PACE","bg":"#e6e6e3","ink":"#3d5570"},
 {"at":[-2014.8,-2042.8],"face":0.22,"along":-0.1,"y":3.55,"w":4.6,"h":0.7,"text":"MALDEN FIRE","bg":"#dfe1e0","ink":"#33353a"},
-{"at":[-527.0,959.2],"face":-1.82,"along":0.05,"y":3.9,"w":6.4,"h":0.9,"text":"ALL-COMM TECHNOLOGIES","bg":"#e6e6e3","ink":"#3a4a66"}
+{"at":[-527.0,959.2],"face":-1.82,"along":0.05,"y":3.9,"w":6.4,"h":0.9,"text":"ALL-COMM TECHNOLOGIES","bg":"#e6e6e3","ink":"#3a4a66"},
+{"at":[-721.8,1955.1],"along":-0.62,"y":4.75,"w":3.3,"h":0.95,"text":"TruCore","sub":"AUTO REPAIR","bg":"#202124","ink":"#cf8f5e"},
+{"at":[-721.8,1955.1],"along":0.03,"y":4.1,"w":4.2,"h":0.95,"text":"TOP AUTO","bg":"#1c1d20","ink":"#ececea"},
+{"at":[180.4,1172.1],"along":-0.685,"y":3.95,"w":5.6,"h":0.8,"text":"FAIR PRICE MARKET","bg":"#8f6d58","ink":"#f1f0ec"},
+{"at":[-1275.4,-518.5],"along":-0.76,"y":4.15,"w":2.6,"h":0.95,"text":"GOOD YEAR","bg":"#dfe3e8","ink":"#44659a"},
+{"at":[-1275.4,-518.5],"along":-0.24,"y":4.15,"w":7.0,"h":0.95,"text":"Squire Road Auto Service","bg":"#e2c795","ink":"#45508a"},
+{"at":[-1275.4,-518.5],"along":0.3,"y":4.15,"w":3.4,"h":0.95,"text":"Brakes","sub":"TUNE UPS · A/C SERVICES","bg":"#e2c795","ink":"#8a4650"}
 ]
 }
