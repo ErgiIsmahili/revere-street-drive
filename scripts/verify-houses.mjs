@@ -36,7 +36,10 @@ const piece = (v) => row(v, 2, across, across) && v[0] < v[1];
 /** A row of windows with their places, like one of `front`. */
 const windows = (v) => typeof v === 'string' && /^([123abdsvroghB]@-?\d*\.?\d+( |$))*$/.test(v) && v.split(' ').every((t) => !t || across(Number(t.slice(2))));
 /** What a porch or a room stands on. */
-const under = (v) => typeof v === 'string' && /^(posts|base|wall|(lattice|brick|block|concrete|stone)( #[0-9a-f]{6})?)$/.test(v);
+const under = (v) => typeof v === 'string' && /^(posts|base|wall|(lattice|slats|boards|brick|block|concrete|stone)( #[0-9a-f]{6})?)$/.test(v);
+/** A front door: where it is, and the glass around it. */
+const frontDoor = (v) => v !== null && typeof v === 'object' && across(v.at) && (v.pane === undefined || /^[th]?(\/(l|r|lr))?( half| grid| door)*$/.test(v.pane));
+const side = of1('left', 'right', 'front', 'back');
 /** Words in any order that say how something looks: what it is made of, its color, and a size in meters. */
 const words = (kinds, most) => (v) => typeof v === 'string' && v.split(' ').every((w) => new RegExp(`^(${kinds})$`).test(w) || color(w) || (/^[0-9.]+$/.test(w) && num(Number(w), 0.1, most)));
 const post = words('square|round|brick|stone|concrete|wood', 1);
@@ -48,6 +51,12 @@ const HOMES = {
   columns: (v) => list(v, 1, 4) && v.every((e) => row(e, 3, across, across, m(0.4, 4), (k) => k === 'flat' || num(k, 0.15, 1.5), (n) => num(n, 2, 12) || (list(n, 1, 12) && n.every(across)), post, words('brick|stone|concrete|wood', 2.6), words('siding|brick|stone|stucco|[vsohr1]', 0)) && e[0] < e[1]),
   roofStrip: (v) => row(v, 2, across, across, of1(0, 1, 2, 3), m(0.2, 3), post) && v[0] < v[1],
   foyerPane: (v) => /^[12bsohr]?(\/(l|r|lr)?)?$/.test(v),
+  door: frontDoor,
+  door2: frontDoor,
+  lowDoors: (v) => list(v, 1, 3) && v.every(frontDoor),
+  solar: (v) => of1(true, false, 'none')(v) || (typeof v === 'string' ? v.split(' ').every(side) : list(v, 1, 4) && v.every((e) => row(e, 1, side, across, across) && !(e[1] >= e[2]))),
+  deckBase: (v) => under(v),
+  deckRoof: color,
   bay: (v) => row(v, 2, across, m(1, 5), m(0, 3)) && !(v[2] >= v[1]),
   bay2: (v) => HOMES.bay(v),
   deckSolid: of1(true, 'all', 'ground'),
