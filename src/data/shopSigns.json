@@ -151,6 +151,11 @@
 {"at":[-666.5,1984.9],"along":0.03,"y":4.25,"w":10.2,"h":1.1,"text":"Majestic Motors Inc.","sub":"COLLISION · AUTOBODY REPAIR","bg":"#96414a","ink":"#efefec"},
 {"at":[-572.7,2033.2],"along":-0.55,"y":3.2,"w":1.6,"h":1.1,"text":"OILMEN'S","sub":"SERVICE AND SUPPLY","bg":"#ecebe8","ink":"#5a5f6a"},
 {"at":[-572.7,2033.2],"along":0.08,"y":3.1,"w":1.7,"h":0.7,"text":"BETTS","bg":"#ecebe8","ink":"#4a4c50"},
-{"at":[-729.9,1974.1],"face":-0.72,"along":-0.1,"y":4.5,"w":2.8,"h":1.35,"text":"AIRPORT","sub":"DINER","bg":"#e8e7e1","ink":"#38383b"}
+{"at":[-729.9,1974.1],"face":-0.72,"along":-0.1,"y":4.5,"w":2.8,"h":1.35,"text":"AIRPORT","sub":"DINER","bg":"#e8e7e1","ink":"#38383b"},
+{"at":[-688.3,-220.3],"along":-0.72,"y":3.7,"w":3.4,"h":1.3,"text":"BROTHER'S","sub":"AUTO BODY","bg":"#e9e9e4","ink":"#3f5548"},
+{"at":[-626.8,-153.6],"along":-0.4,"y":2.75,"w":4.2,"h":0.6,"text":"REVERE TANNING","bg":"#934747","ink":"#e2c566"},
+{"at":[-303.7,-163.5],"face":-0.38,"along":-0.3,"y":3.1,"w":6.6,"h":0.75,"text":"NEIGHBORHOOD PACE","bg":"#e6e6e3","ink":"#3d5570"},
+{"at":[-2014.8,-2042.8],"face":0.22,"along":-0.1,"y":3.55,"w":4.6,"h":0.7,"text":"MALDEN FIRE","bg":"#dfe1e0","ink":"#33353a"},
+{"at":[-527.0,959.2],"face":-1.82,"along":0.05,"y":3.9,"w":6.4,"h":0.9,"text":"ALL-COMM TECHNOLOGIES","bg":"#e6e6e3","ink":"#3a4a66"}
 ]
 }
