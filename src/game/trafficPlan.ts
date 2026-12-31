@@ -1,8 +1,9 @@
 import data from '../data/trafficPlan.json';
+import pickups from '../data/trashPickups.json';
 import { type RoadData } from '../data/revereCity';
 import { joinStreets } from './streetNetwork';
 import { type Stop, type Track, type Turn, type Way, bearing, cornerTrack, laneTrack, layWay } from './trafficTracks';
-import { Drive, FOLLOW, type Hop, makeHop } from './trafficTimes';
+import { Drive, FOLLOW, type Hop, type Pickup, makeHop, stopOnTheWay } from './trafficTimes';
 
 /**
  * Where the city's traffic is at any moment. scripts/plan-traffic.mjs worked out rounds along the streets, timed to
@@ -40,6 +41,8 @@ export class Leg {
   public hop!: Hop;
   public next!: Leg;
   public before!: Leg;
+  /** Where a garbage truck stops for a house, if one picks up trash here. */
+  public pickups: Pickup[] | null = null;
   /** For near(): the last time it came up. */
   public asked = 0;
   private times: Float32Array | null = null;
@@ -58,6 +61,8 @@ export class Leg {
     /** Seconds from the start of the round until a group comes in, how long it takes, and its speed on coming in. */
     public readonly from: number,
     public readonly takes: number,
+    /** How much of that a garbage truck stands in front of houses. */
+    private readonly extra: number,
     private readonly speed: number,
     /** 1 where cars give way to others at the corner. 2 if the plan leaves it to them to sort that out. */
     public readonly gives: number
@@ -84,10 +89,12 @@ export class Leg {
     let from = 0;
     for (let i = 0; i < drive.n - 1; i++) if (times[i * 3 + 2] < 0.05) from = i;
     const since = times[from * 3];
-    const pace = (this.takes - since) / Math.max(0.01, times[(drive.n - 1) * 3] - since);
+    const takes = this.takes - this.extra;
+    const pace = (takes - since) / Math.max(0.01, times[(drive.n - 1) * 3] - since);
     if (pace > 0.8 && pace < 1.25) for (let i = from + 1; i < drive.n; i++) times[i * 3] = since + (times[i * 3] - since) * pace;
-    times[(drive.n - 1) * 3] = this.takes;
-    this.times = times;
+    times[(drive.n - 1) * 3] = takes;
+    this.times = this.pickups ? stopOnTheWay(times, this.pickups) : times;
+    this.times[this.times.length - 3] = this.takes;
   }
 
   public get len(): number {
@@ -148,7 +155,12 @@ export interface Round {
   start: number;
   groups: number;
   legs: Leg[];
+  /** One garbage truck goes around here from house to house, and nobody else. */
+  pickup: boolean;
 }
+
+/** The rounds of the garbage trucks, by number: for each leg with stops how much longer it takes, then where and how long each of them is. */
+const collected = new Map(pickups.rounds.map(({ round, legs }) => [round, legs as Record<string, number[] | undefined>]));
 
 const within = (t: number, span: number): number => ((t % span) + span) % span;
 const CELL = 110;
@@ -174,7 +186,8 @@ export class TrafficPlan {
       return Object.assign(way, { start: start / 10, end: end / 10, stop: STOPS[stop] });
     });
     rounds.forEach((r, id) => {
-      const round: Round = { id, cars: r.cars, every: r.every, lap: r.lap, start: r.start, groups: Math.round(r.lap / r.every), legs: [] };
+      const round: Round = { id, cars: r.cars, every: r.every, lap: r.lap, start: r.start, groups: Math.round(r.lap / r.every), legs: [], pickup: collected.has(id) };
+      const stops = collected.get(id);
       const count = r.legs.length / LEG;
       const of = (k: number, i: number): number | null => r.legs[(within(k, count) * LEG + i) as number];
       for (let k = 0, from = 0; k < count; k++) {
@@ -182,9 +195,17 @@ export class TrafficPlan {
         const between = via[`${way.id}-${next.id}`];
         const turn: Turn = { from: way, to: next, via: between && between !== -1 ? between.map((w) => laid[w]) : [], about: between === -1 };
         const wait = of(k, 3);
-        const takes = of(k, 4)! / 100;
-        round.legs.push(new Leg(round, way, turn, of(k, 1)!, of(k + 1, 1)!, of(k, 2)! / 1000, wait === null ? null : wait / 100, from, takes, of(k - 1, 5)! / 100, of(k, 6)!));
+        const [extra = 0, ...places] = stops?.[k] ?? [];
+        const takes = of(k, 4)! / 100 + extra;
+        const leg = new Leg(round, way, turn, of(k, 1)!, of(k + 1, 1)!, of(k, 2)! / 1000, wait === null ? null : wait / 100, from, takes, extra, of(k - 1, 5)! / 100, of(k, 6)!);
+        if (extra > 0) leg.pickups = Array.from({ length: places.length / 2 }, (_, i) => ({ s: places[i * 2], stay: places[i * 2 + 1], at: 0 }));
+        round.legs.push(leg);
         from += takes;
+      }
+      // It has the whole way for itself, and is back when all its stops are done
+      if (stops) {
+        const lap = r.lap + Object.values(stops).reduce((sum, leg) => sum + leg![0], 0);
+        Object.assign(round, { lap, every: lap, groups: 1 });
       }
       round.legs.forEach((leg, k) => {
         leg.next = round.legs[(k + 1) % count];
@@ -258,6 +279,13 @@ export function whereIs(round: Round, group: number, number: number, clock: numb
     out.leg.lay();
     out.s += out.leg.len;
   }
+}
+
+/** Seconds since a garbage truck got to one of its stops on a leg, by the timetable. */
+export function sinceStop(leg: Leg, stop: number, clock: number): number {
+  const { round } = leg;
+  leg.lay();
+  return within(clock - round.start - leg.from, round.lap) - leg.pickups![stop].at;
 }
 
 function findLeg(round: Round, t: number): Leg {

@@ -20,7 +20,6 @@ export class MotorVoice {
   private told: Told = { rpm: 0, load: 0, nitro: false };
   private rpm = 0;
   private load = 0;
-  private nitro = 0;
   /** Seconds since it was switched on. */
   private awake = 99;
   private readonly turns: number[];
@@ -60,22 +59,21 @@ export class MotorVoice {
     const { motor, rate, told, turns } = this;
     const second = n / rate;
     this.awake += second;
-    this.load += (Math.max(told.load, told.nitro ? 1 : 0) - this.load) * (1 - Math.exp(-second * 14));
-    this.nitro += ((told.nitro ? 1 : 0) - this.nitro) * (1 - Math.exp(-second * 5));
+    this.load += (told.load - this.load) * (1 - Math.exp(-second * 14));
     // Switched on, it hums up and settles
     const hello = this.awake < 1.2 ? Math.sin((Math.PI * this.awake) / 1.2) ** 2 : 0;
     const goal = Math.max(told.rpm, motor.idle) + hello * 5200;
     const near = 1 - Math.exp(-1 / (0.03 * rate));
     const fast = Math.min(1, this.rpm / motor.redline);
-    const { load, nitro } = this;
+    const { load } = this;
     // Off the pedal it slows the car down by itself, and that hums too
     const works = 0.3 + 0.7 * load;
-    const hum = (0.02 + 0.2 * hello + 0.92 * fast ** 0.45 * works) * (1 - 0.3 * fast) * (1 + 0.25 * nitro);
+    const hum = (0.02 + 0.2 * hello + 0.92 * fast ** 0.45 * works) * (1 - 0.3 * fast);
     // The faster it turns, the less there is of the high notes
     const notes = NOTES.map(([turn, loud], i) => [turn, loud * (i < 2 ? 1 : (1 - 0.55 * fast) * mix(0.5, 1, load))] as const);
-    const wide = (TAU * (240 + 900 * fast + 500 * nitro)) / rate;
-    const air = 0.1 * fast * (0.35 + 0.65 * load) + 0.3 * nitro;
-    const shove = 0.9 * load * (1 - fast) ** 3 + 0.8 * nitro;
+    const wide = (TAU * (240 + 900 * fast)) / rate;
+    const air = 0.1 * fast * (0.35 + 0.65 * load);
+    const shove = 0.9 * load * (1 - fast) ** 3;
     const deeper = 1 - Math.exp((-TAU * 85) / rate);
     const swell = 1 - Math.exp(-1 / ((this.alive ? 0.05 : 0.12) * rate));
     const aim = this.alive ? 1 : 0;

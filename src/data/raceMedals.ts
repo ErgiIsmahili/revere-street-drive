@@ -12,15 +12,15 @@ export type Medal = (typeof MEDALS)[number];
  * - silver: the Camry all out, with nitro and late on the brakes, and 5 % on top
  * - gold: a careful driver in the Ferrari, and 3 % on top. It takes a fast car, and one that is driven well
  *
- * They are the same for every vehicle, so a better one is worth its money.
+ * They are the same for every vehicle, so a better one is worth its money, and so is tuning. The times are for cars as they are sold.
  */
 export const MEDAL_TIMES: Readonly<Record<string, Readonly<Record<Medal, number>>>> = {
-  'beach-sprint': { bronze: 120, silver: 110, gold: 85 },
-  'shirley-circuit': { bronze: 195, silver: 170, gold: 155 },
-  'broadway-run': { bronze: 165, silver: 140, gold: 125 },
-  'squire-road': { bronze: 250, silver: 230, gold: 200 },
-  'beachmont-hill': { bronze: 205, silver: 175, gold: 155 },
-  'route-one': { bronze: 275, silver: 240, gold: 210 },
+  'beach-sprint': { bronze: 85, silver: 76, gold: 62 },
+  'shirley-circuit': { bronze: 175, silver: 155, gold: 135 },
+  'broadway-run': { bronze: 140, silver: 120, gold: 105 },
+  'squire-road': { bronze: 225, silver: 200, gold: 170 },
+  'beachmont-hill': { bronze: 175, silver: 155, gold: 135 },
+  'route-one': { bronze: 230, silver: 200, gold: 175 },
 };
 
 /** Medals somebody has, by course. */

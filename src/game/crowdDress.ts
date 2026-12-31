@@ -115,6 +115,23 @@ export function dressUp(looks: readonly CrowdLook[], look: number, { age, jogs, 
   return { look, tall: usual, head: child ? 1.5 - usual * 0.26 : age === 'teen' ? 1.05 : 1, stoop: age === 'old' ? 0.03 + dice() * 0.09 : 0, dress };
 }
 
+/** Whoever collects the trash: a vest that nobody overlooks, work pants, gloves and a cap. */
+export function dressCrew(looks: readonly CrowdLook[], number: number, season: Season): Person {
+  // Those without a pattern on their shirt
+  const look = Math.max(0, looks.findIndex(({ id }) => id === ['ped_m1', 'ped_m5', 'ped_m8'][number % 3]));
+  let at = 0.31 + number * 0.27;
+  const person = dressUp(looks, look, { age: 'adult' }, season, () => (at = (at * 9301 + 0.49297) % 1));
+  const { dress } = person;
+  const lime = linear(0xc3d82c);
+  put(dress, AT.shirt, lime, 1);
+  put(dress, AT.coat, lime, dress[AT.coat + 3]);
+  put(dress, AT.pants, linear(0x252a33), 1);
+  put(dress, AT.hat, linear(0x7d1c20), 1);
+  const bare = !BARE.has(looks[person.look].id);
+  dress[AT.pieces] = (dress[AT.pieces] & ~(OWN_LEGS | OTHER_LEGS | bit(PIECE.skirt, PIECE.scarf, PIECE.pom, PIECE.bag, PIECE.pack))) | (bare ? OWN_LEGS : OTHER_LEGS) | (season === 'winter' ? bit(PIECE.hat) : 0);
+  return person;
+}
+
 /** Everything that anybody may have on in a season. The rest does not even have to be sent to the graphics chip. */
 export function wornIn(season: Season): number {
   const always = bit(PIECE.always, PIECE.pack, PIECE.bag, PIECE.phone) | OWN_LEGS | OTHER_LEGS;

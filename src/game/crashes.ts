@@ -107,7 +107,7 @@ export function mountCrashes({ scene, camera, car, audio, world }: GameContext):
 
   /** The other car gets one as well, where the player's hit it. */
   const dent = (c: TrafficCar, hard: number): void => {
-    if (c.bus || hard < 0.1) return;
+    if (c.big || hard < 0.1) return;
     const [x, z] = [car.x - c.x, car.z - c.z];
     const [side, back] = [(z * c.fx - x * c.fz) / c.wide, -(x * c.fx + z * c.fz) / c.long];
     const deep = 0.05 + 0.1 * hard;
