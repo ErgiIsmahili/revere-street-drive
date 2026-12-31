@@ -3314,7 +3314,7 @@ export class HouseBuilder {
       const [over, sides = ''] = glass.split('/');
       const wide = (e: FrontDoor): number => (e.style?.startsWith('double') ? 0.93 : 0.6);
       const half = wide(one);
-      const [from, to] = span ?? (level && entry === 'porch' && spec.decks && !spec.deckIn ? [Math.max(0.17 - W, spec.decks[0] * W + 0.17), Math.min(W - 0.17, spec.decks[1] * W - 0.17)] : [0.17 - W, W - 0.17]);
+      const [from, to] = span ?? (level && entry === 'porch' && spec.decks && !spec.deckIn ? [Math.max(0.17 - W, spec.decks[0] * W), Math.min(W - 0.17, spec.decks[1] * W)] : [0.17 - W, W - 0.17]);
       /** What else is in that wall: its middle and half its width. */
       const others: V2[] = span ? [] : (level ? rows[0] ?? '' : spec.lower ?? '').split(' ').filter((t) => WINDOWS[t[0]] || t[0] === 'B').map((t) => {
         const [w, at] = [WINDOWS[t[0]]?.[1] ?? 2.3, Number(t.slice(2))];
@@ -3330,7 +3330,7 @@ export class HouseBuilder {
         let room = Math.min(0.45, (s < 0 ? x - from : to - x) - half, ...others.filter(([at]) => (at - x) * s > 0).map(([at, w]) => (at - x) * s - w - half));
         // Up to where the wall steps forward or back
         if (!span) while (room > 0 && Math.abs(wallAt(x + s * (half + room), level) - z) > 0.03) room -= 0.05;
-        return !sides.includes(s < 0 ? 'l' : 'r') || room < 0.23 ? 0 : Math.min(0.3, room - 0.07);
+        return !sides.includes(s < 0 ? 'l' : 'r') || room < 0.2 ? 0 : Math.min(0.3, room - 0.07);
       }) as V2;
       // Under a low roof the door gets a little lower to leave room for the light
       const tall = Math.min(2.2, Math.max(1.7, lid - y - 0.12), over ? Math.max(1.95, lid - y - 0.42) : 9);
