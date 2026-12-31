@@ -201,6 +201,7 @@ function* fronts(spec) {
   if (spec.sideGarage) without.sideGarage = null;
   if (spec.sidePorch) without.sidePorch = null;
   if (spec.sideRooms) without.sideRooms = null;
+  if (spec.columns) without.columns = null;
   if (spec.ramp) without.ramp = null;
   if (spec.hood) without.hood = 'none';
   if (spec.deckRows) without.deckRows = null;

@@ -33,8 +33,13 @@ export interface TrafficCar {
   radius: number;
   long: number;
   wide: number;
-  /** A bus takes the place of a group of two cars. Its middle is that far behind where the first of them would be (m). */
-  bus: boolean;
+  /** A bus or a truck, which takes the place of a group of two cars. Its middle is that far behind where the first of them would be (m). */
+  big: boolean;
+  truck: boolean;
+  /** It blinks on both sides: it stands for a house, or is about to. */
+  hazards: boolean;
+  /** From its middle to an axle (m). */
+  axle: number;
   back: number;
   /** Lean of the street it stands on. */
   pitch: number;
@@ -89,11 +94,13 @@ export interface TrafficCar {
   fz: number;
 }
 
-/** Half the length and width of cars and buses, how far the middle of a bus is behind that of a car, from the middle to an axle, and `radius` for carSize(). */
-const CAR = { long: 2.35, wide: 0.95, back: 0, axle: 1.38, radius: 1.7, bus: false };
-const BUS = { long: 5.2, wide: 1.28, back: 2.85, axle: 2.9, radius: 2.5, bus: true };
-/** Out of 100 groups on the bigger streets, how many are a bus. */
+/** Half the length and width of cars, buses and garbage trucks, how far the middle of a big one is behind that of a car, from the middle to an axle, and `radius` for carSize(). */
+const CAR = { long: 2.35, wide: 0.95, back: 0, axle: 1.38, radius: 1.7, big: false, truck: false };
+const BUS = { long: 6.1, wide: 1.29, back: 3.75, axle: 3.6, radius: 2.5, big: true, truck: false };
+const TRUCK = { long: 5, wide: 1.29, back: 2.65, axle: 2.56, radius: 2.3, big: true, truck: true };
+/** Out of 100 groups on the bigger streets, how many are a bus, and how many a garbage truck. */
 const BUSES = 5;
+const TRUCKS = 4;
 /** How far above the ground of the height map a street's surface is, with a little room for the tires. */
 const ROAD = 0.125;
 
@@ -222,7 +229,7 @@ export class TrafficFlow {
 
   /** How many cars a group has: often two, sometimes one, and now and then nobody comes. */
   private sizeOf(round: Round, group: number): number {
-    if (isBus(round, group)) return 1;
+    if (bigOne(round, group)) return 1;
     const c = chance(round.id, group, 0) - this.quiet * 0.3;
     return c < 0.1 ? 0 : c < 0.38 ? 1 : Math.min(2, round.cars);
   }
@@ -252,11 +259,11 @@ export class TrafficFlow {
       if (this.isTaken(x, z, others)) continue;
       if (this.closed && Math.hypot(x - this.closed.x, z - this.closed.z) < this.closed.reach) continue;
       const c = this.spare.pop() ?? newCar();
-      Object.assign(c, isBus(round, group) ? BUS : CAR, { round, group, number, leg, s, v, late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, forPlayer: false, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, driven: 0, steer: 0, dip: 0, gas: 0, braking: v < 0.5, look: chance(round.id, group * 4 + number, 7) });
+      Object.assign(c, bigOne(round, group) ?? CAR, { round, group, number, leg, s, v, late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, forPlayer: false, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, driven: 0, steer: 0, dip: 0, gas: 0, braking: v < 0.5, look: chance(round.id, group * 4 + number, 7) });
       Object.assign(c.plan, this.spot);
       c.dent.fill(0);
       this.place(c, 0);
-      if (arrived && !this.couldStop(c, others)) {
+      if (arrived && (!this.couldStop(c, others) || this.cars.some((o) => isOnto(o, c) || isOnto(c, o)))) {
         this.spare.push(c);
         continue;
       }
@@ -288,7 +295,10 @@ export class TrafficFlow {
 
   // --- Driving
 
-  /** Everything the plan does not know of, and all the cars. */
+  /**
+   * Everything the plan does not know of, and the cars to look out for: those behind the plan, and those for which it has not left
+   * enough room. In a few streets that are buses, and two groups that it sends down a lane at the same time.
+   */
   private readonly strangers: Someone[] = [];
   private readonly lateOnes: TrafficCar[] = [];
 
@@ -296,7 +306,12 @@ export class TrafficFlow {
     const { strangers, lateOnes, cars } = this;
     strangers.length = lateOnes.length = 0;
     for (let i = 0; i < others.length; i++) strangers.push(others[i]);
-    for (let i = 0; i < cars.length; i++) if (cars[i].late) lateOnes.push(cars[i]);
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      let counts = c.late || c.big;
+      for (let j = 0; j < cars.length && !counts; j++) counts = isOnto(cars[j], c);
+      if (counts) lateOnes.push(c);
+    }
   }
 
   private drive(c: TrafficCar, dt: number): void {
@@ -424,6 +439,8 @@ export class TrafficFlow {
     const fx = Math.sin(o.heading);
     const fz = -Math.cos(o.heading);
     const same = fx * c.fx + fz * c.fz;
+    // Of two in the same place one goes first
+    if (!stranger && isOnto(o as TrafficCar, c)) return;
     const crossing = speed > 1.2 && Math.abs(same) < 0.75;
     const wide = o.wide + c.wide + (stranger && c.asideFor === 0 ? 0.3 : 0.1);
     const n = Math.floor(reach / STEP);
@@ -677,8 +694,8 @@ export class TrafficFlow {
           pointAt(spot.leg, spot.s, 0, q);
         }
         if (Math.hypot(p.x - q.x, p.z - q.z) < 3.7) return false;
-        if (!o.bus) continue;
-        // The back of a bus
+        if (!o.big) continue;
+        // The back of a bus or a truck
         if (o.late) pointAt(o.leg, o.s + Math.max(o.v, 4) * t - o.back * 2, 0, q);
         else pointAt(spot.leg, spot.s - o.back * 2, 0, q);
         if (Math.hypot(p.x - q.x, p.z - q.z) < 3.9) return false;
@@ -700,7 +717,7 @@ export class TrafficFlow {
   /** Puts a car on the street: both axles on its line, and the wheels on the ground. */
   private place(c: TrafficCar, dt: number): void {
     const { p, q } = this;
-    const { axle } = c.bus ? BUS : CAR;
+    const { axle } = c;
     pointAt(c.leg, c.s - c.back - axle, sideOf(c, -c.back - axle), p);
     pointAt(c.leg, c.s - c.back + axle, sideOf(c, -c.back + axle), q);
     const l = Math.max(0.1, Math.hypot(q.x - p.x, q.z - p.z));
@@ -726,6 +743,7 @@ export class TrafficFlow {
     c.roll = Math.atan2(right - left, 1.6);
     c.braking = c.v < 0.4 || c.gas < -0.9 || (c.braking && c.gas < 0.1);
     c.blinker = this.signals(c);
+    c.hazards = c.leg.pickups !== null && c.leg.pickups.some((p) => p.s - c.s < 14 && p.s - c.s > -1);
   }
 
   /** Which way a car is about to turn, or to move over. */
@@ -740,8 +758,24 @@ const NOBODY: TrafficCar[] = [];
 
 const isNear = (a: { x: number; z: number }, b: { x: number; z: number }, reach: number): boolean => (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z) < reach * reach;
 
-/** Whether a group is not cars but a bus. */
-const isBus = (round: Round, group: number): boolean => round.cars > 1 && chance(round.id, group, 3) * 100 < BUSES;
+/** Whether a car drives into the back of one from another group, or in the same place: then the one of the first round goes ahead. */
+function isOnto(c: TrafficCar, o: TrafficCar): boolean {
+  if (c.round === o.round) return false;
+  const [dx, dz] = [o.x - c.x, o.z - c.z];
+  if (Math.abs(dx) + Math.abs(dz) > 20 || c.fx * o.fx + c.fz * o.fz < 0.7 || Math.abs(o.y - c.y) > 3) return false;
+  // From the front of one to the front of the other, as a bus is longer
+  const ahead = dx * c.fx + dz * c.fz + o.long - c.long;
+  if (ahead < -0.3 || ahead > o.long * 2 + 1 || Math.abs(dz * c.fx - dx * c.fz) > c.wide + o.wide) return false;
+  return ahead > 0.3 || o.round.id < c.round.id;
+}
+
+/** What a group is if it is not cars: a bus, or a garbage truck on its round. The same for everybody. */
+export function bigOne(round: Round, group: number): typeof BUS | null {
+  if (round.pickup) return TRUCK;
+  if (round.cars < 2) return null;
+  const c = chance(round.id, group, 3) * 100;
+  return c < BUSES ? BUS : c < BUSES + TRUCKS ? TRUCK : null;
+}
 
 /** How far a car that drives around something is to the right of its lane, `ahead` meters further on. */
 function sideOf(c: TrafficCar, ahead: number): number {
@@ -758,7 +792,7 @@ function heightAt(x: number, z: number, track: Track): number {
 
 function newCar(): TrafficCar {
   return {
-    ...CAR, x: 0, y: 0, z: 0, heading: 0, currentSpeed: 0, pitch: 0, roll: 0, look: 0, gas: 0, driven: 0, steer: 0, dip: 0, braking: false, blinker: 0, shown: 0, dent: [0, 0, 0, 0],
+    ...CAR, x: 0, y: 0, z: 0, heading: 0, currentSpeed: 0, pitch: 0, roll: 0, look: 0, gas: 0, driven: 0, steer: 0, dip: 0, braking: false, blinker: 0, hazards: false, shown: 0, dent: [0, 0, 0, 0],
     round: null as unknown as Round, group: 0, number: 0, plan: { leg: null as unknown as Leg, s: 0, v: 0 }, leg: null as unknown as Leg, s: 0, v: 0,
     late: false, behind: 0, aside: 0, asideFor: 0, asideDone: 0, forPlayer: false, stuck: 0, blocker: null, bold: 0, shaken: 0, leave: null, stoodAt: null, stood: 0, asked: 0, allowed: false, fx: 0, fz: 0,
   };

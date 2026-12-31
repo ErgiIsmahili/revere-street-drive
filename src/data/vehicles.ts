@@ -32,7 +32,7 @@ export const VEHICLES: readonly VehicleInfo[] = [
   { id: 'motorcycle', name: 'Ducati SuperSport', kind: 'motorcycle', price: 4500, seats: 2, fare: 0.9, note: 'Quick, and room for one more' },
   { id: 'chevyvan', name: 'Chevy van', kind: 'van', price: 15000, seats: 8, fare: 1.3, note: 'Room for the whole team' },
   { id: 'cruiser', name: 'Police cruiser', kind: 'car', price: 16000, seats: 5, fare: 1.1, note: 'Siren included' },
-  { id: 'bmwx5', name: 'BMW X5', kind: 'suv', price: 25000, seats: 7, fare: 1.45, note: 'Seven seats, third row in back' },
+  { id: 'bmwx5', name: 'BMW X5', kind: 'suv', price: 25000, seats: 7, fare: 1.45, note: 'Third row in back' },
   { id: 'shelbygt500', name: 'Ford Mustang Shelby GT500', kind: 'supercar', price: 28000, seats: 2, fare: 1.45, note: '760 hp, rear-wheel drive' },
   { id: 'jaguarftype', name: 'Jaguar F-Type', kind: 'supercar', price: 32000, seats: 2, fare: 1.5, note: 'R convertible' },
   { id: 'porsche911', name: 'Porsche 911', kind: 'supercar', price: 35000, seats: 2, fare: 1.5, note: 'Turbo S GT' },

@@ -14,7 +14,7 @@ const LOOK = 0.5;
 const CARS = 1 / 15;
 /** People further away than this are not heard (m). */
 const TALK = 26;
-/** How far away the brakes of a bus are heard (m). */
+/** How far away the brakes of a bus or a truck are heard (m). */
 const BRAKES = 60;
 /** Half of the widest street with its sidewalks (m). */
 const CURB = 3.2;
@@ -91,7 +91,7 @@ export function mountCityAround(ctx: GameContext): Feature {
       audio.say({ cars: [...passing.update(sinceCars, x, y, z, elements[0], elements[2], sky.weather === 'rain', playing ? 0.5 : 1, traffic.cars, others.cars)] });
       sinceCars = 0;
       for (const c of traffic.cars) {
-        if (!c.bus) continue;
+        if (!c.big) continue;
         if (c.currentSpeed > 2) rolling.add(c);
         else if (c.currentSpeed < 0.2 && rolling.delete(c)) {
           const far = Math.hypot(c.x - x, c.z - z);

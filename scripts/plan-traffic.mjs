@@ -252,8 +252,8 @@ for (const way of open) way.lanes.forEach((_, i) => {
  */
 const FIRST = /^(Broadway|Revere Beach Parkway|North Shore Road|Squire Road|Beach Street|Revere Beach Boulevard)$/; // where people drive most
 const PARTS = [
-  { name: 'bigger streets', cars: 2, every: CYCLE, worth: (w) => (isSide(w) ? 0 : FIRST.test(w.road.n) ? 1.6 : 1), toll: (w) => (isSide(w) ? 0.5 : 0), tries: 60 },
-  { name: 'side streets', cars: 1, every: CYCLE * 4, worth: (w) => (isSide(w) ? 1 : 0), toll: (w) => (isSide(w) ? 0 : 0.5), tries: 40 },
+  { name: 'bigger streets', cars: 2, every: CYCLE, worth: (w) => (isSide(w) ? 0 : FIRST.test(w.road.n) ? 1.6 : 1), toll: (w) => (isSide(w) ? 0.5 : 0), tries: 240 },
+  { name: 'side streets', cars: 1, every: CYCLE * 4, worth: (w) => (isSide(w) ? 1 : 0), toll: (w) => (isSide(w) ? 0 : 0.5), tries: 90 },
 ];
 
 /** What a lane can go on to, at what cost: the number of the next lane, meters, and the leg. With its own number it stays empty. */
@@ -471,6 +471,8 @@ function isInTheWay({ hows, who }, i) {
   return hows[i].needs.some((n) => n.weak && ask(n.id, n.from, n.until, who, n.place, false) > 0);
 }
 const inTrouble = (r, i) => Boolean(r.hows[i].clash) || isInTheWay(r, i);
+/** Whether two groups would drive down a lane inside each other, all of it, and not only meet at a corner. */
+const isInside = (r, i) => ['lane', 'tail'].includes(r.hows[i].clash?.at);
 
 /** Finds rounds for one part of the traffic, in the gaps that earlier parts left. */
 function arrange(part) {
@@ -489,10 +491,11 @@ function arrange(part) {
     timeAll(rounds);
     const even = rounds.filter((r) => r.lap);
     const bad = even.flatMap((r) => r.hops.filter((_, i) => inTrouble(r, i)));
-    const score = km(even) - bad.length * 1.2;
+    const inside = even.reduce((n, r) => n + r.hops.filter((_, i) => isInside(r, i)).length, 0);
+    const score = km(even) - bad.length * 1.2 - inside * 15;
     if (!best || score > best.score) {
       best = { score, rounds: even };
-      say(`${part.name}: ${even.length} rounds, ${km(even).toFixed(0)} of ${all.toFixed(0)} km of lanes, ${bad.length} conflicts, ${rounds.length - even.length} rounds dropped`);
+      say(`${part.name}: ${even.length} rounds, ${km(even).toFixed(0)} of ${all.toFixed(0)} km of lanes, ${bad.length} conflicts (${inside} down a whole lane), ${rounds.length - even.length} rounds dropped`);
     }
     for (const hop of bad) costs.set(hop.key, extra(hop) + (hop.weak ? 30 : 10) + random() * 30);
     // A round that never comes out even has to go another way somewhere

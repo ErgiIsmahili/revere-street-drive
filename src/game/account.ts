@@ -1,5 +1,4 @@
 import {
-  isEasyPin,
   isPin,
   nameKey,
   type AccountAnswer,
@@ -431,7 +430,7 @@ export class Account {
 }
 
 const oddName = (name: string): Reply | null => (nameKey(name) === null ? { ok: false, why: 'odd' } : null);
-const oddPin = (pin: string): Reply | null => (!isPin(pin) || isEasyPin(pin) ? { ok: false, why: 'odd' } : null);
+const oddPin = (pin: string): Reply | null => (isPin(pin) ? null : { ok: false, why: 'odd' });
 
 /** Nobody would mind losing one of the two. */
 function sameWorth(here: Readonly<Profile>, there: object): boolean {

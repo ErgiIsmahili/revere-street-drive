@@ -72,12 +72,5 @@ export function nameKey(name: unknown): string | null {
   return key || null;
 }
 
+/** Any four digits, 1234 as well: it is only a game, and what counts is that nobody forgets theirs. */
 export const isPin = (pin: unknown): pin is string => typeof pin === 'string' && /^\d{4}$/.test(pin);
-
-/** The ones everybody tries first: 1111, 1212, 1234, 4321, 2580 down the middle of the keys, and the game's own 0215 and 2151. */
-export function isEasyPin(pin: string): boolean {
-  const [a, b, c, d] = [...pin].map(Number);
-  const step = b - a;
-  const steady = c - b === step && d - c === step && Math.abs(step) <= 1;
-  return steady || (a === c && b === d) || ['2580', '0852', '0215', '2151'].includes(pin);
-}

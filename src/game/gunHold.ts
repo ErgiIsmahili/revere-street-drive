@@ -85,7 +85,7 @@ export function holdLong(hold: TwoHands, { raised, kick, up, load, stride, bounc
   };
   const way = (across: number, high: number, along: number): V => add(add(add([0, 0, 0], side, -across), top, high), barrel, along);
   const below = (place: readonly [number, number], back = 0): Hand => around(on([place[0] - back, place[1]]), way(0.7, 0.3, 0.62), way(0.12, 0.95, -0.3), 0.02);
-  let left = hold.upright ? around(on(hold.fore), way(0.35, 0.05, 0.93), way(0.93, 0, -0.35), IN_HAND.palm) : below(hold.fore, hold.pump);
+  let left = below(hold.fore, hold.pump);
   if (load !== null) {
     const { well, belt, bolt, pull } = loadingHand(load, hold.shells);
     left = mixed(left, below(hold.well), well);
