@@ -5,7 +5,7 @@
 import { load, random } from './rooms-world.mjs';
 
 const G = load(
-  `export * from './src/game/easyDriving'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity'; export { getTerrainHeight } from './src/data/elevation';`
+  `export * from './src/game/easyDriving'; export { driveOf } from './src/game/drive'; export * from './src/game/streetNetwork'; export * from './src/game/gpsGuide'; export { REVERE_CITY, REVERE_LANDMARKS } from './src/data/revereCity'; export { getTerrainHeight } from './src/data/elevation';`
 );
 const { roads, meta } = G.REVERE_CITY;
 const stops = G.REVERE_LANDMARKS;
@@ -13,7 +13,7 @@ const network = new G.StreetNetwork(roads, meta.worldW / 2 - 16, meta.worldD / 2
 const guide = new G.RoadGuide(G.joinStreets(roads));
 export const DT = 1 / 60;
 const MPH = 2.23694;
-const CAR = { accel: 21, maxSpeed: 60.4, grip: 8.8, isBicycle: false };
+const CAR = { drive: G.driveOf('camry'), isBicycle: false };
 const line = { x: new Float32Array(128), z: new Float32Array(128), s: new Float32Array(128) };
 
 const carPose = (s, keys, boosting) => ({

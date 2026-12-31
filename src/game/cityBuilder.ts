@@ -83,7 +83,6 @@ import { busWords, ladder, paintBroadway, paintStreets, twoLines, type Lay } fro
 import { buildEliotCircle, circlePavement } from './eliotCircle';
 import { buildHighSchoolSite } from './highSchoolSite';
 import { buildBreakwater } from './breakwater';
-import { buildBusYard } from './busYard';
 import { buildPlaygrounds, cutsPlayground, isInsidePlayground, isPlaygroundFence, schoolyardCourtLimits, SCHOOLYARD_TREES } from './playgrounds';
 import { buildSchools, courtyardTrees, schoolShrubs } from './schoolBuildings';
 import { BlueLineSystem, BLUE_LINE_RAILWAY_INDICES, isObstructingBlueLineCorridor } from './blueLine';
@@ -127,6 +126,7 @@ import {
 import { refineAroundCourts } from './courtGround';
 import { slabOf } from '../data/courts';
 import { buildRevereTrafficAndSigns, TrafficControlState } from './trafficAndSigns';
+import { TruckYard } from './truckYard';
 import {
   SpatialChunkManager,
   batchStaticGroupByMaterial,
@@ -4213,7 +4213,7 @@ function buildResidentialYards(
   const driveSpots: [number, number, number, number, number][] = [];
   const fenceSpots: [number, number, number, number, number][] = [];
   /** x, z, size, and how far the ground is filled up there. */
-  const bushSpots: [number, number, number, number?][] = [];
+  const bushSpots: [number, number, number, number?, string?][] = [];
   const flowerSpots: [number, number, number][] = [];
 
   for (let i = 0; i < REVERE_CITY.buildings.length; i++) {
@@ -4453,10 +4453,18 @@ function buildResidentialYards(
   onSeason(dressBushes);
   if (bushSpots.length > 0) {
     const bushPalette = [0x6ea858, 0x7cb864, 0x5c9648, 0x86c26b, 0x64a04f];
+    // The picture has green leaves, so another color has to take out their green. About as dark as the green ones, which are tinted too
+    const leaf = new THREE.Color(0x508c36);
+    const dye = (color: string): number => {
+      const c = new THREE.Color(color);
+      const by = [c.r / leaf.r, c.g / leaf.g, c.b / leaf.b];
+      const k = Math.max(1, ...by) ** 0.75;
+      return c.setRGB(...(by.map((v) => Math.min(1, v / k) * 0.4) as [number, number, number])).getHex();
+    };
     buildChunkedInstancedMesh(
       bushGeom,
       bushMat,
-      bushSpots.map(([x, z, sc, up = 0], i) => ({
+      bushSpots.map(([x, z, sc, up = 0, color], i) => ({
         x,
         y: getTerrainHeight(x, z) - 0.08 + up,
         z,
@@ -4464,7 +4472,7 @@ function buildResidentialYards(
         sx: sc * 1.22,
         sy: sc * 0.96,
         sz: sc * 1.22,
-        colorHex: bushPalette[i % bushPalette.length],
+        colorHex: color ? dye(color) : bushPalette[i % bushPalette.length],
       })),
       parent,
       chunkMgr,
@@ -6162,7 +6170,7 @@ export async function buildRevereWorld(
   buildHighSchoolSite(group, chunkMgr, collider);
   buildBreakwater(group, chunkMgr);
   buildEliotCircle(group, chunkMgr, lampGlowMaterial);
-  buildBusYard(group, chunkMgr, collider);
+  const truckYard = new TruckYard(group, chunkMgr, collider);
   await breathe();
   // A few of the mapped crowns have their middle over a street
   const trees = [...mappedTrees().filter((t) => roadGrid.minCurbClearance(t.x, t.z) > -0.3 && !isInsideAthleticArea(t.x, t.z, 1) && !inRailCut(t.x, t.z, 0.8) && !nearDeck(t.x, t.z) && !clearedAtSuffolk(t.x, t.z) && !onStrandTrail(t.x, t.z, 0.4) && !onSchoolSite(t.x, t.z) && !onEliotCircle(t.x, t.z)), ...CIRCLE_TREES, ...SCHOOLYARD_TREES, ...courtyardTrees(), ...NORTHGATE_TREES, ...SUFFOLK_TREES];
@@ -6343,7 +6351,10 @@ export async function buildRevereWorld(
     tennisCourts: parksAndCourts.tennisCourts,
     blueLine,
     parkedCars,
-    drawParkedCars: (camera) => parkedFleet?.draw(camera),
+    drawParkedCars: (camera) => {
+      parkedFleet?.draw(camera);
+      truckYard.draw(camera);
+    },
     queryTrafficControl: trafficSignals.queryControl,
     queryStopLines: trafficSignals.stopLines,
     aerialGround,

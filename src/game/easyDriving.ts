@@ -1,4 +1,5 @@
 import { RoadData, besideLanes, getRoadLaneSpec } from '../data/revereCity';
+import { type Drive, HANDBRAKE, coast, driveOf, pressBrake, push, stops, topSpeed } from './drive';
 
 /**
  * "Easy" driving model: real momentum with a forgiving tire-grip limit, and a road guide that follows the
@@ -35,9 +36,6 @@ export const EASY_TUNING = {
   turnBrake: 30,
   /** With no side street near, the street's edge holds the car this long (s) before a held wheel turns it off. */
   letGoTime: 0.25,
-  /** Fraction of the original engine punch and the brake strength. */
-  accelScale: 0.27,
-  brake: 15,
   /** Holding the wheel over slows the car this hard, down to this speed, since slower turns are tighter. */
   turnEase: 20,
   turnSpeed: 10,
@@ -46,12 +44,19 @@ export const EASY_TUNING = {
   guideBrake: 10,
 };
 
+/** What the grip numbers above are for: a Ferrari. The others hold more or less. */
+const USUAL_SIDE = driveOf('ferrari458').side;
+
 const SAMPLE_STEP = 4;
-const MAX_SAMPLES = 56;
+/** How far ahead the guide sees at most: enough to slow down for a bend from 250 mph. */
+const MAX_SAMPLES = 156;
 const CELL = 40;
 const CAR_HALF_WIDTH = 1.0;
 /** How far down a street to look to see which way it leads (m). */
 const LOOK_DOWN = 20;
+
+/** How hard the guide slows for a bend (m/s²): gently in town, and like anybody would who comes in fast. */
+const guideBrake = (speed: number): number => EASY_TUNING.guideBrake + Math.max(0, speed - 35) * 0.12;
 
 const cellKey = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
 const nodeKey = (p: [number, number]) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
@@ -765,7 +770,8 @@ export class RoadGuide {
     if (this.settling > 0) this.settling -= dt;
     else if (!this.turn) this.quick = false;
     const v = Math.max(3, speed);
-    this.trace(x, z, 12 + v * 2.9, edgeSide === 0);
+    const gentle = guideBrake(v * 0.7);
+    this.trace(x, z, Math.max(12 + v * 2.9, 60 + (v * v) / (1.6 * gentle)), edgeSide === 0);
     if (this.count < 4) return false;
 
     if (this.roadIdx !== before && !this.turn && !this.justJoined) {
@@ -803,7 +809,7 @@ export class RoadGuide {
     // (starting with the one the car is already in)
     const now = Math.abs(Math.sin(err)) * (2 / dist);
     const cornering = this.quick ? EASY_TUNING.turnGrip * 0.85 : EASY_TUNING.guideCorner;
-    const braking = this.quick ? EASY_TUNING.turnBrake : EASY_TUNING.guideBrake;
+    const braking = this.quick ? EASY_TUNING.turnBrake : gentle;
     let safe = now > 0.004 ? Math.sqrt(cornering / now) : Infinity;
     for (let q = 1; q < this.count - 4; q++) {
       const h0 = headingOf(this.px[q + 2] - this.px[q], this.pz[q + 2] - this.pz[q]);
@@ -821,7 +827,7 @@ export class RoadGuide {
         this.roadIdx = -1;
         return false;
       }
-      safe = Math.min(safe, Math.sqrt(12 + 2 * EASY_TUNING.guideBrake * 0.7 * Math.max(0, this.endDist - 3)));
+      safe = Math.min(safe, Math.sqrt(12 + 2 * gentle * 0.7 * Math.max(0, this.endDist - 3)));
       this.safeSpeed = safe;
       return true;
     }
@@ -831,11 +837,7 @@ export class RoadGuide {
 }
 
 export interface EasySpec {
-  /** Classic engine number and top speed from CAR_SPECS */
-  accel: number;
-  maxSpeed: number;
-  /** Classic grip, used only to keep each vehicle's character */
-  grip: number;
+  drive: Drive;
   isBicycle: boolean;
 }
 
@@ -858,6 +860,7 @@ export interface EasyState {
   yaw: number; // rad/s
   throttle: number;
   brake: number;
+  waits: number; // seconds it still stands after braking to a stop, before it backs up
   drift: number; // 0..1
   steerHeld: number; // seconds the wheel has been held
   auto: boolean; // the guide is making a turn the driver asked for
@@ -870,21 +873,9 @@ export interface EasyState {
 
 export function createEasyState(): EasyState {
   return {
-    x: 0, z: 0, heading: 0, vx: 0, vz: 0, steer: 0, yaw: 0, throttle: 0, brake: 0, drift: 0,
+    x: 0, z: 0, heading: 0, vx: 0, vz: 0, steer: 0, yaw: 0, throttle: 0, brake: 0, waits: 0, drift: 0,
     steerHeld: 0, auto: false, turnDone: 0, lastSteer: 0, turnFrom: 0, assist: 0, accelNow: 0,
   };
-}
-
-/** The speed a car really settles at on the flat with the original engine and drag numbers. */
-export function settledTopSpeed(accel: number, maxSpeed: number): number {
-  let lo = 0;
-  let hi = maxSpeed;
-  for (let i = 0; i < 40; i++) {
-    const v = (lo + hi) / 2;
-    if (accel * (1.12 - (v / maxSpeed) * 0.62) > 0.0108 * v * v) lo = v;
-    else hi = v;
-  }
-  return hi;
 }
 
 /**
@@ -911,6 +902,7 @@ export function stepEasyDriving(
   dt: number
 ): void {
   const T = EASY_TUNING;
+  const { drive } = spec;
   const ease = (rate: number) => 1 - Math.exp(-rate * dt);
   const input = (inp.left ? -1 : 0) + (inp.right ? 1 : 0);
 
@@ -990,7 +982,7 @@ export function stepEasyDriving(
 
   // How much the driver means it: 0 for a tap, 1 once the wheel is clearly being held over
   const turning = input === 0 ? (guide?.isQuick ? 1 : 0) : s.auto ? clamp(s.steerHeld / 0.1, 0, 1) : clamp((s.steerHeld - T.tapTime * 0.6) / 0.15, 0, 1);
-  const grip = (T.grip + (T.turnGrip - T.grip) * turning) * clamp(spec.grip / 9.6, 0.9, 1.12);
+  const grip = (T.grip + (T.turnGrip - T.grip) * turning) * clamp(drive.side / USUAL_SIDE, 0.8, 1.15);
 
   // The speed a held wheel slows the car to (a bicycle does everything at under half a car's pace)
   const pace = spec.isBicycle ? 0.45 : 1;
@@ -1013,33 +1005,34 @@ export function stepEasyDriving(
   }
 
   // --- Gas and brakes
-  s.throttle += ((inp.forward ? 1 : 0) - s.throttle) * ease(inp.forward ? 4.5 : 9);
-  s.brake += ((inp.backward ? 1 : 0) - s.brake) * ease(8);
-  const top = settledTop(spec) * (boost ? 1.19 : 1);
-  const punch = spec.accel * T.accelScale * (boost ? 1.5 : 1);
+  const gas = inp.forward && !inp.backward;
+  s.throttle += ((gas ? 1 : 0) - s.throttle) * ease(gas ? 4.5 : inp.backward ? 20 : 9);
+  const stopping = pressBrake(s, dt, inp.backward, inp.forward, vf);
+  const pulls = push(drive, vf, boost);
   let accel = 0;
-  if (s.throttle > 0.01) {
-    accel += vf < -0.5 ? punch * 2.2 * s.throttle : punch * 1.12 * s.throttle * Math.max(0, 1 - Math.pow(Math.max(0, vf) / top, 1.9));
-  }
-  if (s.brake > 0.01) accel -= (vf > 0.5 ? T.brake : punch * 0.6) * s.brake;
-  if (vf > top) accel -= (vf - top) * 0.9;
-  if (!inp.forward && !inp.backward) accel -= Math.sign(vf) * Math.min(Math.abs(vf) * 0.14 + 0.9, Math.abs(vf) / dt);
+  if (s.throttle > 0.01) accel += (vf < -0.5 ? drive.brake : pulls) * s.throttle;
+  else if (vf > topSpeed(drive, boost)) accel += pulls;
+  if (s.brake > 0.01) accel -= stopping ? stops(drive, vf) * s.brake : inp.backward ? Math.min(5, drive.launch * 0.4) * s.brake : 0;
+  if (!inp.forward && !inp.backward) accel -= Math.sign(vf) * Math.min(coast(vf), Math.abs(vf) / dt);
 
   // Holding the wheel over slows the car, because a slower car turns tighter
   if (input !== 0 && !s.auto && vf > easeTo && !wantsDrift) {
-    accel -= ((guide?.onHighway ? 5.5 : T.turnEase) + punch * 1.1 * s.throttle) * clamp((s.steerHeld - T.tapTime * 0.8) / 0.16, 0, 1) * clamp((vf - easeTo) / 3, 0, 1);
+    accel -= ((guide?.onHighway ? 5.5 : T.turnEase) + Math.max(0, pulls) * s.throttle) * clamp((s.steerHeld - T.tapTime * 0.8) / 0.16, 0, 1) * clamp((vf - easeTo) / 3, 0, 1);
   }
   // The guide slows for bends it can see coming, more gently than the brake pedal
   if (safeSpeed < Infinity && vf > safeSpeed) {
     const over = vf - safeSpeed;
-    accel = Math.min(accel, 0) - Math.min(guide?.isQuick ? T.turnBrake * 1.1 * turning : guide?.isTurning ? 20.9 : T.guideBrake, over * 5);
+    accel = Math.min(accel, 0) - Math.min(guide?.isQuick ? T.turnBrake * 1.1 * turning : guide?.isTurning ? 20.9 : guideBrake(vf), over * 5);
   } else if (safeSpeed < Infinity && accel > 0) {
     accel *= clamp((safeSpeed - vf) / 3, 0, 1);
   }
   if (inp.handbrake) {
-    const drag = input !== 0 && Math.abs(vf) > 6 ? 3.2 : 13;
+    // In a slide it keeps its pace. Straight on it stops almost as hard as with the pedal, and no harder with both
+    const drag = input !== 0 && Math.abs(vf) > 6 ? 3.2 : HANDBRAKE * stops(drive, Math.abs(vf)) * (stopping ? 1 - s.brake : 1);
     accel -= Math.sign(vf) * Math.min(drag, Math.abs(vf) / dt);
   }
+  // Brakes bring it to a stop, and not further
+  if (stopping || (inp.handbrake && vf > 0)) accel = Math.max(accel, -vf / dt);
   s.accelNow = accel;
 
   // --- Turn the car. The rate is limited by grip, so faster always means wider and calmer.
@@ -1077,8 +1070,8 @@ export function stepEasyDriving(
   vf = s.vx * fx + s.vz * fz;
   let vl = s.vx * rx + s.vz * rz;
   const before = vf;
-  vf += (accel - slopeAccel) * dt;
-  if (accel < 0 && before > 0 && vf < 0 && !inp.backward) vf = 0;
+  if (!stopping || vf > 0) vf += (accel - slopeAccel) * dt;
+  if (accel < 0 && before > 0 && vf < 0 && (stopping || !inp.backward)) vf = 0;
   if (!inp.forward && !inp.backward && Math.abs(vf) < 0.25) vf = 0;
   vf = Math.max(vf, spec.isBicycle ? -2.5 : -9);
   const hold = grip * (1 - s.drift * 0.52) * dt;
@@ -1088,13 +1081,3 @@ export function stepEasyDriving(
   s.vz = fz * vf + rz * vl;
 }
 
-const topCache = new Map<number, number>();
-function settledTop(spec: EasySpec): number {
-  const key = spec.accel * 1000 + spec.maxSpeed;
-  let v = topCache.get(key);
-  if (v === undefined) {
-    v = settledTopSpeed(spec.accel, spec.maxSpeed) * 1.06;
-    topCache.set(key, v);
-  }
-  return v;
-}

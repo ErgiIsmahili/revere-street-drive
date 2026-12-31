@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { LARGEST_SAVE, isEasyPin, isPin, nameKey, type AccountAnswer, type AccountAsk, type AccountProblem } from '../src/net/accounts';
+import { LARGEST_SAVE, isPin, nameKey, type AccountAnswer, type AccountAsk, type AccountProblem } from '../src/net/accounts';
 import { cleanName } from '../src/net/protocol';
 
 /**
@@ -101,7 +101,7 @@ export class Player extends DurableObject {
         await this.keep({ ...me, save: ask.save, from: device, stamps: [...me.stamps, ask.stamp].slice(-MOST_STAMPS) });
         return { ok: true, name: me.name, stamp: ask.stamp };
       case 'pin':
-        if (!isPin(ask.pin) || isEasyPin(ask.pin)) return no('odd');
+        if (!isPin(ask.pin)) return no('odd');
         await this.keep({ ...me, ...(await newPin(ask.pin)), devices: [device], wrong: 0, until: 0 });
         return { ok: true, name: me.name };
       case 'leave':
@@ -117,7 +117,7 @@ export class Player extends DurableObject {
 
   private async make(ask: AccountAsk & { do: 'make' }): Promise<AccountAnswer> {
     if (this.known) return no('taken');
-    if (!isPin(ask.pin) || isEasyPin(ask.pin) || !isId(ask.page) || !isId(ask.stamp) || !isSave(ask.save)) return no('odd');
+    if (!isPin(ask.pin) || !isId(ask.page) || !isId(ask.stamp) || !isSave(ask.save)) return no('odd');
     const token = random(20);
     const name = cleanName(ask.name);
     const from = await digest(token);

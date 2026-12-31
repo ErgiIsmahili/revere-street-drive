@@ -1,11 +1,13 @@
 import '../styles/garage.css';
 import { PAINTS } from '../data/paints';
+import { TUNED_TOP, TUNES } from '../data/tuning';
 import { VEHICLES, vehicleInfo, type VehicleInfo } from '../data/vehicles';
 import { CAR_SPECS, takesPaint, type CarModelId } from './carController';
 import { dollars, h, icon } from './dom';
+import { driveOf } from './drive';
 import type { ProfileStore } from './profile';
 import { Purse } from './purse';
-import { type Words, askWords, fareWords, offerWords, seatWords, sentence, shelf } from './shopRules';
+import { type Words, askTuneWords, askWords, fareWords, offerFor, offerWords, seatWords, sentence, shelf, skills, tuneFor, tuneWords } from './shopRules';
 import { pictureWidth } from './showroom';
 
 export const ICONS = {
@@ -16,12 +18,14 @@ export const ICONS = {
   check: 'M5 12.5l4.5 4.5L19 7.5',
 };
 
-const mph = (id: CarModelId): number => Math.round(CAR_SPECS[id].maxSpeed * 2.23694);
 /** The best there is, which the bars are drawn against. */
 const MOST = {
   fare: Math.max(...VEHICLES.map((v) => v.fare)),
-  mph: Math.max(...VEHICLES.map((v) => mph(v.id))),
-  seats: Math.max(...VEHICLES.map((v) => v.seats)),
+  mph: TUNED_TOP,
+  /** The quickest one to 60 mph, once it is tuned. */
+  quick: 1 / Math.min(...VEHICLES.map((v) => skills(v, TUNES).sixty)),
+  holds: Math.max(...VEHICLES.map((v) => skills(v, 0).holds)),
+  boost: Math.max(...VEHICLES.map((v) => driveOf(v.id).boost?.lasts ?? 0)),
 };
 
 /** Set for players who asked their device for less motion. */
@@ -42,9 +46,12 @@ export class Fact {
   private readonly words = h('span', { class: 'fact-words' });
   private readonly bar = h('i');
   private readonly mark = h('b');
-  public readonly el = h('div', { class: 'fact' }, this.words, h('span', { class: 'fact-bar', aria: { hidden: 'true' } }, this.bar, this.mark));
+  /** What the next step of tuning would add. */
+  private readonly more = h('u');
+  public readonly el = h('div', { class: 'fact' }, this.words, h('span', { class: 'fact-bar', aria: { hidden: 'true' } }, this.more, this.bar, this.mark));
 
-  public set(words: string, value: number, now: number, most: number): void {
+  public set(words: string, value: number, now: number, most: number, next = 0): void {
+    this.more.style.transform = `scaleX(${(next / most).toFixed(3)})`;
     this.words.textContent = words;
     this.bar.style.transform = `scaleX(${(value / most).toFixed(3)})`;
     this.mark.style.left = `${((now / most) * 100).toFixed(1)}%`;
@@ -61,6 +68,8 @@ export interface GarageState {
   /** The color it is shown in, which may be one that is only being tried. Null for its own. */
   paint: number | null;
   step: Step;
+  /** They were asked whether to tune it, not whether to buy it. */
+  tuning: boolean;
   /** They sit in a vehicle of their own right now. */
   seated: boolean;
 }
@@ -73,6 +82,7 @@ export interface GarageActions {
   /** The one main button. */
   act(): void;
   notNow(): void;
+  tune(): void;
   settings(): void;
   close(): void;
 }
@@ -93,7 +103,8 @@ export class GaragePage {
   private readonly name = h('h3', { class: 'garage-name' });
   private readonly price = h('span', { class: 'garage-price' });
   private readonly note = h('p', { class: 'garage-note' });
-  private readonly facts = { fare: new Fact(), speed: new Fact(), seats: new Fact() };
+  private readonly facts = { fare: new Fact(), speed: new Fact(), takeoff: new Fact(), turns: new Fact(), boost: new Fact() };
+  private readonly tune: HTMLButtonElement;
   private readonly swatches: Map<number | null, HTMLButtonElement>;
   private readonly colors: HTMLElement;
   private readonly question = h('div', { class: 'garage-question', aria: { live: 'polite' } });
@@ -118,7 +129,8 @@ export class GaragePage {
     this.colors = h('div', { id: 'paint-picker', class: 'garage-colors' }, ...this.swatches.values());
     this.go = h('button', { id: 'garage-go', class: 'garage-go', on: { click: () => actions.act() } });
 
-    const { fare, speed, seats } = this.facts;
+    this.tune = h('button', { id: 'garage-tune', class: 'garage-go tune', on: { click: () => actions.tune() } });
+
     this.root = h(
       'section',
       { id: 'garage', class: 'garage hidden', role: 'dialog', aria: { label: 'Garage' } },
@@ -137,10 +149,10 @@ export class GaragePage {
         { class: 'garage-sheet' },
         h('div', { class: 'garage-title' }, this.name, this.price),
         this.note,
-        h('div', { class: 'garage-facts' }, fare.el, speed.el, seats.el),
+        h('div', { class: 'garage-facts' }, ...Object.values(this.facts).map((fact) => fact.el)),
         this.colors,
         this.question,
-        h('div', { class: 'garage-foot' }, this.line, h('div', { class: 'garage-buttons' }, h('button', { class: 'garage-go plain', on: { click: () => actions.notNow() } }, 'Not now'), this.go))
+        h('div', { class: 'garage-foot' }, this.line, h('div', { class: 'garage-buttons' }, h('button', { class: 'garage-go plain', on: { click: () => actions.notNow() } }, 'Not now'), this.tune, this.go))
       )
     );
     document.getElementById('app')!.append(this.root);
@@ -244,33 +256,46 @@ export class GaragePage {
     this.next.disabled = !this.beside(shown.id, 1);
   }
 
-  private renderVehicle({ shown, paint }: GarageState): void {
+  private renderVehicle({ shown, paint, step }: GarageState): void {
     const mine = this.profile.owns(shown.id);
     this.name.textContent = shown.name;
     this.name.style.setProperty('--letters', String(shown.name.length));
     this.price.textContent = mine ? 'Yours' : shown.from ? 'Not for sale' : dollars(shown.price);
     this.price.classList.toggle('mine', mine);
-    this.note.textContent = shown.note;
+    this.note.textContent = `${shown.note} · ${seatWords(shown)}`;
 
     const now = vehicleInfo(this.profile.own)!;
-    const { fare, speed, seats } = this.facts;
+    const { fare, speed, takeoff, turns, boost } = this.facts;
+    const is = skills(shown, this.profile.tuneOf(shown.id));
+    const mineIs = skills(now, this.profile.tuneOf(now.id));
+    const next = tuneFor(this.profile.me, shown);
+    const could = next && step !== 'yours' ? skills(shown, next.tune) : null;
+    const lasts = (car: VehicleInfo): number => driveOf(car.id).boost?.lasts ?? 0;
     fare.set(fareWords(shown), shown.fare, now.fare, MOST.fare);
-    speed.set(`Goes up to ${mph(shown.id)} mph`, mph(shown.id), mph(now.id), MOST.mph);
-    seats.set(seatWords(shown), shown.seats, now.seats, MOST.seats);
+    speed.set(is.words.speed, is.mph, mineIs.mph, MOST.mph, could?.mph);
+    takeoff.set(is.words.takeoff, 1 / is.sixty, 1 / mineIs.sixty, MOST.quick, could ? 1 / could.sixty : 0);
+    turns.set(is.words.turns, is.holds, mineIs.holds, MOST.holds);
+    boost.set(is.words.boost, lasts(shown), lasts(now), MOST.boost);
 
     this.swatches.get(null)!.style.setProperty('--paint', hash(CAR_SPECS[shown.id].bodyColor));
     for (const [hex, el] of this.swatches) el.classList.toggle('active', hex === paint);
     this.colors.classList.toggle('fixed', !takesPaint(shown.id));
   }
 
-  private renderButton({ shown, paint, step, seated }: GarageState): void {
+  private renderButton({ shown, paint, step, tuning, seated }: GarageState): void {
     const { me } = this.profile;
     const { button, line, saved }: Words = offerWords(me, shown, paint);
-    const { question, after } = step === 'sure' ? askWords(me, shown, paint) : { question: "It's yours", after: `The ${shown.name} is in your Garage for good.` };
+    const { question, after } = step === 'sure' ? (tuning ? askTuneWords(me, shown) : askWords(me, shown, paint)) : { question: "It's yours", after: `The ${shown.name} is in your Garage for good.` };
     this.question.replaceChildren(...(step === 'sure' || step === 'yours' ? [h('strong', {}, question), h('span', {}, after)] : []));
-    this.go.textContent = { look: button, sure: 'Buy it', busy: 'Getting it ready', yours: 'Take it for a drive' }[step];
+    this.go.textContent = { look: button, sure: tuning ? 'Tune it' : 'Buy it', busy: 'Getting it ready', yours: 'Take it for a drive' }[step];
     this.go.disabled = step === 'busy' || (step === 'look' && saved < 1);
     this.waiting(saved);
-    this.say(step !== 'look' ? '' : line || (shown.id === this.profile.own && seated ? "You're driving this one." : ''));
+    // Not while they try a color on, which is for sale then
+    const tune = step === 'look' && offerFor(me, shown, paint).do === 'drive' ? tuneWords(me, shown) : null;
+    this.tune.classList.toggle('hidden', !tune?.button);
+    this.tune.textContent = tune?.button ?? '';
+    this.tune.disabled = (tune?.saved ?? 1) < 1;
+    this.tune.style.setProperty('--saved', (tune?.saved ?? 1).toFixed(3));
+    this.say(step !== 'look' ? '' : line || tune?.line || (shown.id === this.profile.own && seated ? "You're driving this one." : ''));
   }
 }

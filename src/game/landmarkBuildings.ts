@@ -1293,38 +1293,76 @@ export function buildBeachmontGables(parent: THREE.Group, fr: Frame, M: HeroMats
 // ---------------------------------------------------------------------------
 // Wonderland station garage: open concrete decks behind pale bands, glass stair tower
 // ---------------------------------------------------------------------------
+
+/** An outline with all its sides moved out by this much, or in when it is below 0 (m). */
+function grown(poly: Pt[], by: number): Pt[] {
+  const turns = Math.sign(poly.reduce((sum, [x, z], i) => sum + x * poly[(i + 1) % poly.length][1] - poly[(i + 1) % poly.length][0] * z, 0));
+  const out = poly.map(([x, z], i): Pt => {
+    const [nx, nz] = poly[(i + 1) % poly.length];
+    const long = Math.hypot(nx - x, nz - z);
+    return [(turns * (nz - z)) / long, (-turns * (nx - x)) / long];
+  });
+  return poly.map(([x, z], i): Pt => {
+    const [a, b] = [out[(i + poly.length - 1) % poly.length], out[i]];
+    const k = by / (1 + a[0] * b[0] + a[1] * b[1]);
+    return [x + (a[0] + b[0]) * k, z + (a[1] + b[1]) * k];
+  });
+}
+
+/** The side of the road is cut off along the traffic circle: in a plain box around it, the building would stand in North Shore Road. */
+const GARAGE: Pt[] = [
+  [-70.1, 27.6], [56, 27.6], [56, 20.6], [73.6, 18.5], [73.6, 4.6], [70.4, 4.6], [70.4, -27.5], [-43.5, -27.2], [-50.4, -23.9], [-70.1, -8.9],
+];
+
 export function buildWonderlandGarage(parent: THREE.Group, fr: Frame, M: HeroMats): void {
   const k = mats(M);
   const { g, deep } = open(fr);
-  const [W, D] = [fr.width / 2, fr.depth / 2];
   const [levels, rise] = [6, 3.35];
+  const top = levels * rise;
   const inside = new THREE.MeshStandardMaterial({ color: 0x3a3936, roughness: 0.95 });
   const deck = new THREE.MeshStandardMaterial({ color: 0x8d8a82, roughness: 0.95 });
-  box(g, inside, -W + 1.4, W - 1.4, -deep, levels * rise, -D + 1.4, D - 1.4, false);
+  const lay = (m: THREE.Material, poly: Pt[], y0: number, y1: number, cast = false): void => void put(g, slab(poly, y0, y1), m, 0, 0, 0, 0, cast);
+  lay(inside, grown(GARAGE, -1.4), -deep, top - 0.2); // ends inside the roof, or the two would flicker
+  const [decks, back, front] = [grown(GARAGE, -0.2), grown(GARAGE, -0.3), [grown(GARAGE, 0), grown(GARAGE, 0.06)]];
+  /** A wall all around, from just behind the outline to `outer`. */
+  const band = (outer: Pt[], y0: number, y1: number): void => {
+    const s = new THREE.Shape(outer.map(([x, z]) => new THREE.Vector2(x, -z)));
+    s.holes.push(new THREE.Path(back.map(([x, z]) => new THREE.Vector2(x, -z))));
+    const wall = new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false });
+    wall.rotateX(-Math.PI / 2);
+    scaleUV(wall, 1 / 2.4);
+    put(g, wall, k.precast, 0, y0, 0, 0, true);
+  };
   for (let i = 0; i <= levels; i++) {
     const y = i * rise;
-    box(g, deck, -W + 0.2, W - 0.2, y - 0.25, y, -D + 0.2, D - 0.2, false);
+    lay(deck, decks, y - 0.25, y);
     if (!i) continue;
     // Pale wall band at each parking level, with a groove along it
-    for (const [y0, y1, o] of [[y - 0.45, y + 0.25, 0.06], [y + 0.31, y + 1.0, 0.06], [y - 0.45, y + 1.0, 0]]) {
-      box(g, k.precast, -W - o, W + o, y0, y1, D - 0.3, D + o);
-      box(g, k.precast, -W - o, W + o, y0, y1, -D - o, -D + 0.3);
-      box(g, k.precast, W - 0.3, W + o, y0, y1, -D, D);
-      box(g, k.precast, -W - o, -W + 0.3, y0, y1, -D, D);
-    }
+    band(front[1], y - 0.45, y + 0.25);
+    band(front[1], y + 0.31, y + 1.0);
+    band(front[0], y + 0.25, y + 0.31);
   }
-  const top = levels * rise;
-  for (let x = -W + 0.4; x <= W; x += (2 * W - 0.8) / Math.round((2 * W) / 9)) for (const z of [-D + 0.45, D - 0.45]) box(g, k.precast, x - 0.4, x + 0.4, -deep, top, z - 0.35, z + 0.35, false);
-  for (let z = -D + 0.45; z <= D; z += (2 * D - 0.9) / Math.round((2 * D) / 9)) for (const x of [-W + 0.45, W - 0.45]) box(g, k.precast, x - 0.35, x + 0.35, -deep, top, z - 0.4, z + 0.4, false);
+  const posts = grown(GARAGE, -0.45);
+  posts.forEach(([x, z], i) => {
+    const [nx, nz] = posts[(i + 1) % posts.length];
+    const long = Math.hypot(nx - x, nz - z);
+    const n = Math.max(1, Math.round(long / 9));
+    for (let j = 0; j < n; j++) {
+      put(g, tiledBox(0.75, top + deep, 0.75), k.precast, x + ((nx - x) * j) / n, (top - deep) / 2, z + ((nz - z) * j) / n, Math.atan2(-(nz - z), nx - x));
+    }
+  });
   // Brown banded section near one end, as on the real building
-  for (const s of [-1, 1]) for (let i = 1; i <= levels; i++) box(g, k.brownShingle, W * 0.45, W * 0.72, i * rise - 1.6, i * rise + 1.05, s > 0 ? D - 0.1 : -D - 0.12, s > 0 ? D + 0.12 : -D + 0.1, false);
+  for (let i = 1; i <= levels; i++) {
+    box(g, k.brownShingle, 26, 44, i * rise - 1.6, i * rise + 1.05, 27.4, 27.75, false);
+    box(g, k.brownShingle, 33, 53, i * rise - 1.6, i * rise + 1.05, -27.7, -27.2, false);
+  }
   // Roof lights
-  for (let x = -W + 9; x < W; x += 18) for (const z of [-D * 0.45, D * 0.45]) {
+  for (let x = -56; x < 70; x += 18) for (const z of [-12.4, 12.4]) {
     put(g, new THREE.CylinderGeometry(0.07, 0.11, 6, 6), M.aluminum, x, top + 3, z);
     put(g, new THREE.BoxGeometry(2.2, 0.12, 0.35), M.aluminum, x, top + 6, z);
   }
   // Glass stair and elevator towers
-  for (const [x, z] of [[W - 4.5, D - 3.6], [-W + 4.5, D - 3.6]]) {
+  for (const [x, z] of [[51.4, 24], [-65.6, 24]]) {
     box(g, k.trim, x - 4.4, x + 4.4, -deep, top + 3.6, z - 3.6, z + 3.75);
     box(g, M.darkGlass, x - 3.7, x + 3.7, 0.6, top + 3, z - 3, z + 3.85, false);
     for (let y = rise; y < top + 3; y += rise) box(g, M.aluminum, x - 3.75, x + 3.75, y - 0.12, y + 0.12, z + 3.8, z + 3.92, false);

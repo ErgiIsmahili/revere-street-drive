@@ -236,7 +236,7 @@ export interface Mover {
   speed: number;
 }
 
-const SIZE = { long: 2.6, bus: 8.2, wide: 1.05 };
+const SIZE = { long: 2.6, bus: 10, wide: 1.05 };
 /** Room that people want between themselves and a car: beside it (m), and before one that comes (s). */
 const BESIDE = 0.75;
 const BEFORE = 1.5;

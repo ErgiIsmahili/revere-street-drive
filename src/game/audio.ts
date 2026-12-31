@@ -27,9 +27,17 @@ type Layer = readonly [from: number, to: number, loud: number, seconds: number];
 /** What a shot sounds like: how its crack, its body, what comes back from the houses and the thump under it sweep (Hz), and for how long. */
 const SHOTS: Readonly<Record<GunId, { crack: Layer; body: Layer; tail: Layer; thump: Layer }>> = {
   pistol: { crack: [1800, 900, 0.2, 0.05], body: [5200, 420, 0.5, 0.16], tail: [900, 260, 0.1, 0.75], thump: [165, 48, 0.42, 0.14] },
+  heavy: { crack: [1600, 800, 0.21, 0.055], body: [4600, 340, 0.55, 0.19], tail: [820, 220, 0.12, 0.8], thump: [142, 42, 0.5, 0.17] },
+  magnum: { crack: [1500, 700, 0.26, 0.07], body: [4900, 240, 0.64, 0.27], tail: [760, 170, 0.18, 1.05], thump: [118, 34, 0.64, 0.24] },
   smg: { crack: [2400, 1200, 0.15, 0.035], body: [4600, 620, 0.34, 0.1], tail: [900, 320, 0.045, 0.34], thump: [190, 70, 0.26, 0.08] },
   shotgun: { crack: [1400, 700, 0.2, 0.07], body: [3800, 220, 0.6, 0.3], tail: [700, 180, 0.16, 0.95], thump: [120, 36, 0.58, 0.24] },
-  rifle: { crack: [2700, 1300, 0.24, 0.05], body: [6200, 380, 0.46, 0.17], tail: [1100, 240, 0.12, 0.85], thump: [150, 46, 0.38, 0.13] },
+  assault: { crack: [2100, 950, 0.25, 0.055], body: [5200, 300, 0.54, 0.19], tail: [880, 200, 0.13, 0.9], thump: [132, 42, 0.46, 0.15] },
+  rifle: { crack: [2900, 1400, 0.22, 0.045], body: [6400, 430, 0.42, 0.14], tail: [1150, 260, 0.1, 0.75], thump: [160, 52, 0.33, 0.11] },
+  battle: { crack: [2500, 1100, 0.26, 0.055], body: [5700, 300, 0.54, 0.2], tail: [950, 200, 0.15, 0.95], thump: [134, 40, 0.47, 0.16] },
+  hunter: { crack: [2300, 900, 0.28, 0.07], body: [5400, 230, 0.58, 0.28], tail: [820, 150, 0.2, 1.3], thump: [112, 34, 0.56, 0.24] },
+  // Hardly more than the bolt and the air
+  silent: { crack: [3400, 2100, 0.045, 0.03], body: [1700, 380, 0.13, 0.09], tail: [600, 260, 0.012, 0.2], thump: [170, 80, 0.12, 0.06] },
+  sniper: { crack: [2500, 800, 0.32, 0.09], body: [5600, 170, 0.68, 0.36], tail: [760, 120, 0.26, 1.6], thump: [96, 28, 0.7, 0.32] },
 };
 
 export class DrivingAudio {
@@ -40,6 +48,7 @@ export class DrivingAudio {
   private city: CitySound | null = null;
   private cityGain: GainNode | null = null;
   private driftGain: GainNode | null = null;
+  private driftBand: BiquadFilterNode | null = null;
   private surfGain: GainNode | null = null;
   private surfFilter: BiquadFilterNode | null = null;
   private rainGain: GainNode | null = null;
@@ -243,6 +252,7 @@ export class DrivingAudio {
     band.type = 'bandpass';
     band.frequency.value = 1150;
     band.Q.value = 3.2;
+    this.driftBand = band;
 
     this.driftGain = this.ctx.createGain();
     this.driftGain.gain.value = 0;
@@ -408,15 +418,18 @@ export class DrivingAudio {
     osc.stop(now + 0.56);
   }
 
-  /** Call each frame while somebody drives. A bicycle has no `engine`. */
-  public drive(engine: Engine | Motor | null, revs: Revs, { mph, drifting, nitro }: { mph: number; drifting: boolean; nitro: boolean }): void {
+  /** Call each frame while somebody drives. A bicycle has no `engine`. `scrubs`: how much the tires slip under the brakes, 0 to 1. */
+  public drive(engine: Engine | Motor | null, revs: Revs, { mph, drifting, scrubs = 0, nitro }: { mph: number; drifting: boolean; scrubs?: number; nitro: boolean }): void {
     this.driven = true;
     if (!this.enabled || !this.ctx || !this.engineGain || !this.driftGain) return;
     const now = this.ctx.currentTime;
     if (engine) this.engine?.drive(engine, revs, nitro);
     else this.engine?.stop(true);
     this.engineGain.gain.setTargetAtTime(this.radioStation === 'off' ? ENGINE : ENGINE * UNDER_RADIO, now, 0.2);
-    this.driftGain.gain.setTargetAtTime(engine && drifting && Math.abs(mph) > 14 ? 0.055 : 0, now, 0.06);
+    // Tires that slide sideways hiss. Under the brakes they rub on the road, lower and more quietly
+    const slides = drifting && Math.abs(mph) > 14;
+    this.driftGain.gain.setTargetAtTime(!engine ? 0 : slides ? 0.055 : scrubs * 0.032, now, 0.06);
+    if (slides || scrubs > 0) this.driftBand?.frequency.setTargetAtTime(slides ? 1150 : 640, now, 0.05);
   }
 
   public playHorn(vehicleKind: 'car' | 'motorcycle' | 'bicycle' = 'car'): void {
@@ -637,7 +650,7 @@ export class DrivingAudio {
     const { ctx } = this;
     const { crack, body, tail, thump: deep } = SHOTS[gun];
     const at = ctx.currentTime;
-    this.gunNoise ??= noiseOf(ctx, 1.1);
+    this.gunNoise ??= noiseOf(ctx, 1.8);
     const layer = (type: BiquadFilterType, from: number, to: number, loud: number, seconds: number, late = 0): void => {
       const source = ctx.createBufferSource();
       source.buffer = this.gunNoise;
