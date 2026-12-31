@@ -115,6 +115,12 @@ const HOMES = {
   shrubs: (v) => v === 'none' || (list(v, 1, 8) && v.every((e) => row(e, 3, of1('round', 'tall', 'hedge', 'bush'), across, across, m(0.3, 6), m(1, 20), color) && e[1] <= e[2])),
   porchGables: (v) => HOMES.gables(v) && v.every((e) => typeof e[3] !== 'string' && !e[4]),
   deckGableColor: color,
+  frames: (v) => typeof v === 'string' && /^(#[0-9a-f]{6}|white|iron|red|brown|gray)( (door|[0-5](@-?[0-9.]+)?))*$/.test(v),
+  stairs: of1('front', 'left', 'right', 'both', 'end left', 'end right', 'end both'),
+  hoodPosts: (v) => HOMES.upPosts(v),
+  balconyPosts: (v) => HOMES.upPosts(v),
+  upStairs: (v) => row(v, 1, of1('left', 'right', 'front'), of1(1, 2, 3, 4), across),
+  topRoom: (v) => row(v, 3, across, across, m(0.6, 5), (k) => ['flat', 'hip', 'lean'].includes(k) || num(k, 0.15, 1.5), windows, color) && v[0] < v[1],
 };
 /** A part behind the house or on top of it: from where to where, and how many meters behind the front it begins. */
 const rear = (v, least, most) => v !== null && typeof v === 'object' && row(v.span, 2, m(-1.3, 1.3), m(-1.3, 1.3)) && v.span[0] < v.span[1] && (v.back === undefined || num(v.back, least, most)) && !v.door && !v.decks && !v.garage;
@@ -122,6 +128,9 @@ const BLOCKS = {
   blank: of1(true, false, 'front', 'all'),
   arched: of1('all', 'ground', 'top'),
   corner: (v) => row(v, 2, of1('left', 'right'), m(0.8, 5)),
+  fields: (v) => list(v, 1, 8) && v.every((e) => row(e, 3, across, across, color, m(-4, 20), m(0, 20)) && e[0] < e[1]),
+  hip: of1(true),
+  awnings: (v) => list(v, 1, 8) && v.every((e) => row(e, 4, across, across, m(1, 12), color, color) && e[0] < e[1]),
 };
 const strange = [];
 const look = (spec, rules, at) => {
