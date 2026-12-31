@@ -36,7 +36,10 @@ const piece = (v) => row(v, 2, across, across) && v[0] < v[1];
 /** A row of windows with their places, like one of `front`. */
 const windows = (v) => typeof v === 'string' && /^([123abdsvroghB]@-?\d*\.?\d+( |$))*$/.test(v) && v.split(' ').every((t) => !t || across(Number(t.slice(2))));
 /** What a porch or a room stands on. */
-const under = (v) => typeof v === 'string' && /^(posts|base|wall|(lattice|brick|block|concrete|stone)( #[0-9a-f]{6})?)$/.test(v);
+const under = (v) => typeof v === 'string' && /^(posts|base|wall|(lattice|slats|boards|brick|block|concrete|stone)( #[0-9a-f]{6})?)$/.test(v);
+/** A front door: where it is, and the glass around it. */
+const frontDoor = (v) => v !== null && typeof v === 'object' && across(v.at) && (v.pane === undefined || /^[th]?(\/(l|r|lr))?( half| grid| door)*$/.test(v.pane));
+const side = of1('left', 'right', 'front', 'back');
 /** Words in any order that say how something looks: what it is made of, its color, and a size in meters. */
 const words = (kinds, most) => (v) => typeof v === 'string' && v.split(' ').every((w) => new RegExp(`^(${kinds})$`).test(w) || color(w) || (/^[0-9.]+$/.test(w) && num(Number(w), 0.1, most)));
 const post = words('square|round|brick|stone|concrete|wood', 1);
@@ -48,6 +51,12 @@ const HOMES = {
   columns: (v) => list(v, 1, 4) && v.every((e) => row(e, 3, across, across, m(0.4, 4), (k) => k === 'flat' || num(k, 0.15, 1.5), (n) => num(n, 2, 12) || (list(n, 1, 12) && n.every(across)), post, words('brick|stone|concrete|wood', 2.6), words('siding|brick|stone|stucco|[vsohr1]', 0)) && e[0] < e[1]),
   roofStrip: (v) => row(v, 2, across, across, of1(0, 1, 2, 3), m(0.2, 3), post) && v[0] < v[1],
   foyerPane: (v) => /^[12bsohr]?(\/(l|r|lr)?)?$/.test(v),
+  door: frontDoor,
+  door2: frontDoor,
+  lowDoors: (v) => list(v, 1, 3) && v.every(frontDoor),
+  solar: (v) => of1(true, false, 'none')(v) || (typeof v === 'string' ? v.split(' ').every(side) : list(v, 1, 4) && v.every((e) => row(e, 1, side, across, across) && !(e[1] >= e[2]))),
+  deckBase: (v) => under(v),
+  deckRoof: color,
   bay: (v) => row(v, 2, across, m(1, 5), m(0, 3)) && !(v[2] >= v[1]),
   bay2: (v) => HOMES.bay(v),
   deckSolid: of1(true, 'all', 'ground'),
@@ -106,6 +115,12 @@ const HOMES = {
   shrubs: (v) => v === 'none' || (list(v, 1, 8) && v.every((e) => row(e, 3, of1('round', 'tall', 'hedge', 'bush'), across, across, m(0.3, 6), m(1, 20), color) && e[1] <= e[2])),
   porchGables: (v) => HOMES.gables(v) && v.every((e) => typeof e[3] !== 'string' && !e[4]),
   deckGableColor: color,
+  frames: (v) => typeof v === 'string' && /^(#[0-9a-f]{6}|white|iron|red|brown|gray)( (door|[0-5](@-?[0-9.]+)?))*$/.test(v),
+  stairs: of1('front', 'left', 'right', 'both', 'end left', 'end right', 'end both'),
+  hoodPosts: (v) => HOMES.upPosts(v),
+  balconyPosts: (v) => HOMES.upPosts(v),
+  upStairs: (v) => row(v, 1, of1('left', 'right', 'front'), of1(1, 2, 3, 4), across),
+  topRoom: (v) => row(v, 3, across, across, m(0.6, 5), (k) => ['flat', 'hip', 'lean'].includes(k) || num(k, 0.15, 1.5), windows, color) && v[0] < v[1],
 };
 /** A part behind the house or on top of it: from where to where, and how many meters behind the front it begins. */
 const rear = (v, least, most) => v !== null && typeof v === 'object' && row(v.span, 2, m(-1.3, 1.3), m(-1.3, 1.3)) && v.span[0] < v.span[1] && (v.back === undefined || num(v.back, least, most)) && !v.door && !v.decks && !v.garage;
@@ -113,6 +128,9 @@ const BLOCKS = {
   blank: of1(true, false, 'front', 'all'),
   arched: of1('all', 'ground', 'top'),
   corner: (v) => row(v, 2, of1('left', 'right'), m(0.8, 5)),
+  fields: (v) => list(v, 1, 8) && v.every((e) => row(e, 3, across, across, color, m(-4, 20), m(0, 20)) && e[0] < e[1]),
+  hip: of1(true),
+  awnings: (v) => list(v, 1, 8) && v.every((e) => row(e, 4, across, across, m(1, 12), color, color) && e[0] < e[1]),
 };
 const strange = [];
 const look = (spec, rules, at) => {
