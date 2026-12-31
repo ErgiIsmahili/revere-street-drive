@@ -13,7 +13,7 @@ type V3 = [number, number, number];
 type Rgb = [number, number, number];
 
 /** Something on a wall: what it is, where across it (-1 to 1), how far above the floor it begins, its width and height in meters. */
-type Opening = ['tall' | 'pair' | 'arch' | 'point' | 'round' | 'niche' | 'cross' | 'vent', number, number, number, number];
+type Opening = ['tall' | 'pair' | 'arch' | 'point' | 'round' | 'niche' | 'cross' | 'vent' | 'garage' | 'door', number, number, number, number];
 
 /** What a photo shows of a church or hall. Heights count from its floor, places across the front from -1 (left) to 1 (right). */
 export interface HallSpec {
@@ -48,6 +48,12 @@ export interface HallSpec {
   tower?: ['left' | 'middle' | 'right' | 'ridge', number, number, ('spire' | 'pyramid' | 'flat')?];
   /** Color of the cross on the tower or the roof. */
   cross?: string;
+  /** Fields of the front in a color of their own, up to the roof: from, to, color, and from how many meters above the floor on and up to where, if not all the way. */
+  fields?: [number, number, string, number?, number?][];
+  /** The roof slopes down over the two ends too, instead of the gables. */
+  hip?: boolean;
+  /** Awnings on the front: from, to, how high above the floor their upper edge is, color, and that of the stripes. */
+  awnings?: [number, number, number, string, string?][];
 }
 
 /** What it shares with the other blocks. */
@@ -137,7 +143,7 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
   const floor = steps ? foot + steps * RISE : Math.min(k.raise ?? 0.2, 0.2);
   const eave = floor + (k.eaves ?? Math.max(3.4, Math.min(9, (b.h - floor) * 0.62)));
   const [N, step] = k.nave ? [k.nave[0] * W, k.nave[1]] : [0, 0];
-  const ridge = eave + W * pitch + step;
+  const ridge = eave + (k.hip && !N ? Math.min(W, D) : W) * pitch + step;
 
   // ---- materials
   const [trim, dark] = [rgb(k.trim ?? '#f1f1ee'), rgb('#2b2e32')];
@@ -186,7 +192,8 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
   const gabled = ([x0, x1, z0, z1]: Plan, whole: boolean): void => {
     const [c, w] = [(x0 + x1) / 2, (x1 - x0) / 2];
     const n = whole ? N : 0;
-    const top = (x: number): number => eave + (w - Math.abs(x)) * pitch;
+    const hip = whole && k.hip === true && !n;
+    const top = (x: number): number => (hip ? eave : eave + (w - Math.abs(x)) * pitch);
     for (const s of [1, -1]) {
       const [near, far]: V2[] = s > 0 ? [[x1, z1], [x1, z0]] : [[x0, z0], [x0, z1]];
       base(near, far);
@@ -204,7 +211,17 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
         if (e > 0) base([c, z], [c + s * w, z]);
         else base([c + s * w, z], [c, z]);
       }
-      const over = k.flat ? 0.05 : 0.35;
+      const over = hip ? 0.6 : k.flat ? 0.05 : 0.35;
+      if (hip) {
+        // One slope to a side and one to an end, each up to the ridge
+        const [a, d, m] = [w + over, (z1 - z0) / 2 + over, (z0 + z1) / 2];
+        const t = Math.min(a, d);
+        const edge = k.cornice ? rgb(k.cornice) : trim;
+        const [low1, high] = [eave - over * pitch + 0.05, eave - over * pitch + 0.05 + t * pitch];
+        h.plane([c + s * a, low1, m + s * d], [c + s * a, low1, m - s * d], [c + s * (a - t), high, m - s * (d - t)], [c + s * (a - t), high, m + s * (d - t)], roof, edge, 0.26);
+        h.plane([c - s * a, low1, m + s * d], [c + s * a, low1, m + s * d], [c + s * (a - t), high, m + s * (d - t)], [c - s * (a - t), high, m + s * (d - t)], roof, edge, 0.26);
+        continue;
+      }
       const slope = (a: number, b: number, more: number, front: number): void => {
         const [ya, yb] = [top(a) + more + 0.05, top(b) + more + 0.05];
         const back = whole ? z0 - over : z0;
@@ -272,6 +289,10 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
   function opening(what: Opening[0], x: number, y: number, w: number, tall: number, z = 0): void {
     const r = w / 2;
     if (what === 'round') return h.fan(x, y + tall / 2, z, r, tall / 2, trim, true);
+    if (what === 'garage' || what === 'door') {
+      h.hung('f', x, y, w + 0.24, tall + 0.12, 'solid', trim, 0.03, z);
+      return h.hung('f', x, y, w, tall, what === 'garage' ? 'garage' : 'doorPanel', rgb('#dcdcd8'), 0.045, z);
+    }
     if (what === 'cross') {
       h.box(x - w * 0.12, y, z, x + w * 0.12, y + tall, z + 0.08, trim, 'k');
       h.box(x - r, y + tall * 0.62, z, x + r, y + tall * 0.62 + w * 0.24, z + 0.08, trim, 'k');
@@ -322,7 +343,7 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
   const tz = place === 'ridge' ? D - t - 1.5 : Z - t + (place === 'middle' ? 0.7 : 0.2);
   let peak = ridge;
   if (k.tower) {
-    const [foot, top] = place === 'ridge' ? [ridge - t * pitch - 0.2, ridge + th] : [sill, floor + th];
+    const [foot, top] = place === 'ridge' ? [(k.hip && !N ? Math.min(ridge, eave + (D - tz - t) * pitch) : ridge - t * pitch) - 0.2, ridge + th] : [sill, floor + th];
     aim(tx, tz, 'f');
     const corners: V2[] = [[-t, t], [t, t], [t, -t], [-t, -t]];
     corners.forEach((c, i) => {
@@ -359,6 +380,23 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
   const wallAt = (x: number): number => (k.tower && place !== 'ridge' && Math.abs(x - (tx - mid)) < t ? tz + t - Z : 0);
   // The board ends at a tower on the corner
   if (k.cornice) h.box(place === 'left' ? tx - mid + t : -half - 0.3, eave - 0.4, 0, place === 'right' ? tx - mid - t : half + 0.3, eave + 0.08, 0.38, rgb(k.cornice), 'k');
+  for (const [from1, to1, color, low1 = 0, high1 = 99] of k.fields ?? []) {
+    // In two pieces where the ridge is in the middle of one
+    const roofAt = (x: number): number => Math.min(floor + high1, (k.hip && !fore && !N ? eave : eave + (half - Math.abs(x)) * pitch + (!fore && Math.abs(x) < N ? step : 0)) - (high1 < 99 ? 0 : 0.02));
+    const [a, c] = [from1 * half, to1 * half];
+    const cuts = [a, ...[0, ...(fore ? [] : [-N, N])].filter((x) => x > a + 0.05 && x < c - 0.05).sort((x, y) => x - y), c];
+    const paint = rgb(color);
+    for (let i = 1; i < cuts.length; i++) {
+      const [x0, x1, y] = [cuts[i - 1], cuts[i], floor + low1];
+      const [ya, yb] = [roofAt(x0 + 0.01), roofAt(x1 - 0.01)];
+      if (Math.min(ya, yb) < y) continue;
+      if (k.stucco || stone) h.panel('solid', [x0, y, 0.025], [x1, y, 0.025], [x1, yb, 0.025], [x0, ya, 0.025], paint);
+      else {
+        const [buf, t] = siding ? [h.wall, CLAP_TILE] : [h.brick, BRICK_TILE];
+        h.quad(buf, [x0, y, 0.025], [x1, y, 0.025], [x1, yb, 0.025], [x0, ya, 0.025], [x0 / t, y / t, x1 / t, y / t, x1 / t, yb / t, x0 / t, ya / t], paint);
+      }
+    }
+  }
   const doorAt = (i: number): number => (i - (count - 1) / 2) * gap;
   if (k.pilasters) for (let i = 0; i <= count; i++) h.box(doorAt(i - 0.5) - 0.24, floor, 0, doorAt(i - 0.5) + 0.24, eave - 0.3, 0.1, trim, 'kb');
   for (let i = 0; i < count; i++) {
@@ -368,6 +406,7 @@ export function drawHall(h: HouseBuilder, b: BuildingData, site: HouseSite, k: H
   }
   const own: Opening[] = k.front ?? [['arch', 0, eave - floor - 0.4, Math.min(2.4, half * 0.4), Math.min(3.4, half * pitch * 0.7)], ['arch', -0.68, 1.4, 1.1, 2.6], ['arch', 0.68, 1.4, 1.1, 2.6]];
   for (const [what, at, y, wide, high] of own) opening(what, at * half, floor + y, wide, high, wallAt(at * half));
+  for (const [from1, to1, y, color, stripe] of k.awnings ?? []) h.awning(stripe ? ['', color, stripe] : ['', color], [from1 * half, 0.02], [to1 * half, 0.02], floor + y, 0.5, 0.95, 0.2);
   const [kind, tone] = (k.steps ?? 'concrete').split(' ');
   const tread = rgb(tone ?? STEPS[kind]);
   const riser = tread.map((v) => v * 0.72) as Rgb;
