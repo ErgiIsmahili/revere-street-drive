@@ -147,6 +147,7 @@
 {"at":[-512.0,1000.6],"face":-0.25,"along":-0.96,"y":4.1,"w":6.4,"h":1.05,"text":"enterprise","sub":"rent-a-car","bg":"#2d3032","ink":"#f0f0ee","edge":"#3f8a63"},
 {"at":[316.0,1804.8],"along":0,"y":3.35,"w":3.4,"h":0.5,"text":"NINETY","bg":"#c6c8cb","ink":"#3b3f45"},
 {"at":[-1096.0,-796.6],"along":0,"y":10.4,"w":16,"h":1.7,"text":"Public Storage","bg":"#e4e5e1","ink":"#b4532c"},
+{"at":[-1505.0,1130.4],"along":-0.4,"y":4.2,"w":4.4,"h":1.2,"text":"SUBURBAN","sub":"COLLISION","bg":"#2c3a52","ink":"#f1f1ee"},
 {"at":[-666.5,1984.9],"along":0.03,"y":4.25,"w":10.2,"h":1.1,"text":"Majestic Motors Inc.","sub":"COLLISION · AUTOBODY REPAIR","bg":"#96414a","ink":"#efefec"},
 {"at":[-572.7,2033.2],"along":-0.55,"y":3.2,"w":1.6,"h":1.1,"text":"OILMEN'S","sub":"SERVICE AND SUPPLY","bg":"#ecebe8","ink":"#5a5f6a"},
 {"at":[-572.7,2033.2],"along":0.08,"y":3.1,"w":1.7,"h":0.7,"text":"BETTS","bg":"#ecebe8","ink":"#4a4c50"},
