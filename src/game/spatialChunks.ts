@@ -104,7 +104,7 @@ export function showOnlyShadow(mesh: THREE.InstancedMesh, all = (): number => me
  * For the shadows of instances without holes in them. three.js has one material for all shadows, and works out its shader anew each time
  * an instanced shape follows on a single one, which in a street is a hundred times per frame.
  */
-const manyShadows = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+export const manyShadows = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
 
 const _tmpBox = new THREE.Box3();
 const _tmpCenter = new THREE.Vector3();

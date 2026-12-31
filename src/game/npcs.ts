@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { type Moment } from '../data/streetLife';
-import { holds, wornIn } from './crowdDress';
+import { dressCrew, holds, wornIn } from './crowdDress';
 import { CrowdDraw, Detail } from './crowdDraw';
 import { Paths } from './crowdPaths';
 import { type CloseUp, type Crowd, PIECE, readCloseUp, readCrowd } from './crowdFile';
@@ -11,7 +11,7 @@ import { isLightMode, isPhoneMode } from './phoneMode';
 import { onSeason, season } from './season';
 import { angleTo, ramp } from './smooth';
 import { gameStarted } from './startup';
-import { type Ground, type Player, StreetPeople, type Traffic, type Walker } from './streetPeople';
+import { type Ground, type Player, StreetPeople, type Traffic, Walker } from './streetPeople';
 
 /** Everything the people on the street go by. main.ts hands it over once the game is put together. */
 export interface Surroundings {
@@ -31,6 +31,8 @@ const closeUps = (scale: number): { most: number; reach: number } => (scale < 0.
 const FAR = 38;
 /** The most who are drawn at a time. */
 const MOST_SHOWN = 110;
+/** How many garbage trucks have somebody on the back at a time. */
+const CREW = 3;
 /** Seconds that a change of what the arms do takes. */
 const CHANGE = 0.35;
 /** The hands of the dog's leash, see crowd.mjs: where its last joint was drawn. */
@@ -75,6 +77,9 @@ export class NpcSystem {
   /** Everyone on foot, for the autopilot to look out for. The same list from the start, and nobody in it until they are there. */
   public readonly people: readonly Passerby[];
   private readonly places: Passerby[];
+  /** Who works on the back of garbage trucks. trashPickups.ts moves them, and here they are only drawn. */
+  public readonly crew: readonly Walker[];
+  private everybody: readonly Walker[] = [];
 
   private crowd: Crowd | null = null;
   private street: StreetPeople | null = null;
@@ -99,12 +104,14 @@ export class NpcSystem {
     private readonly ground: Ground
   ) {
     this.people = this.places = Array.from({ length: count }, () => ({ renderX: 1e6, renderZ: 1e6, heading: 0, doing: '' }));
+    this.crew = Array.from({ length: CREW }, (_, i) => new Walker(count + i));
     this.group.matrixAutoUpdate = false;
     scene.add(this.group);
     onSeason((now) => {
       this.draw?.setWorn(wornIn(now));
       this.asked.clear();
       this.street?.forget();
+      this.dressCrew();
     });
     void this.load();
   }
@@ -118,10 +125,20 @@ export class NpcSystem {
     }
     const paths = await Paths.lay(() => new Promise((go) => setTimeout(go, 0)));
     this.street = new StreetPeople(paths, this.ground, this.crowd.looks, this.count);
-    this.figures = this.street.walkers.map(({ seed }) => ({ row: -1, step: seed, arms: seed, doing: null, before: null, changed: 1, gone: 0, x: 0, y: 0, z: 0, waited: 1, glance: 0, close: false }));
-    const shown = Math.min(MOST_SHOWN, this.count);
+    this.everybody = [...this.street.walkers, ...this.crew];
+    this.dressCrew();
+    this.figures = this.everybody.map(({ seed }) => ({ row: -1, step: seed, arms: seed, doing: null, before: null, changed: 1, gone: 0, x: 0, y: 0, z: 0, waited: 1, glance: 0, close: false }));
+    const shown = Math.min(MOST_SHOWN, this.count + CREW);
     for (let row = shown - 1; row >= 0; row--) this.rows.push(row);
     this.draw = new CrowdDraw(this.group, this.crowd.looks, shown, wornIn(season()));
+  }
+
+  private dressCrew(): void {
+    if (!this.crowd) return;
+    for (const [i, who] of this.crew.entries()) {
+      who.person = dressCrew(this.crowd.looks, i, season());
+      who.fresh = true;
+    }
   }
 
   public meet(around: Surroundings): void {
@@ -156,12 +173,14 @@ export class NpcSystem {
     const { inView } = this;
     inView.length = 0;
     const reach = 125 * this.scale;
-    for (const w of street.walkers) {
-      const place = this.places[w.row];
-      place.renderX = w.renderX;
-      place.renderZ = w.renderZ;
-      place.heading = w.heading;
-      place.doing = w.thing ?? w.stay?.what ?? w.act;
+    for (const w of this.everybody) {
+      if (w.row < this.count) {
+        const place = this.places[w.row];
+        place.renderX = w.renderX;
+        place.renderZ = w.renderZ;
+        place.heading = w.heading;
+        place.doing = w.thing ?? w.stay?.what ?? w.act;
+      }
       w.seen = false;
       if (!w.active) continue;
       const d = Math.hypot(w.renderX - eye.x, w.renderY + 1 - eye.y, w.renderZ - eye.z);
@@ -176,7 +195,7 @@ export class NpcSystem {
     inView.sort((a, b) => a.d - b.d);
     for (let i = MOST_SHOWN; i < inView.length; i++) inView[i].w.seen = false;
     inView.length = Math.min(inView.length, MOST_SHOWN);
-    for (const { seen, row } of street.walkers) {
+    for (const { seen, row } of this.everybody) {
       const f = this.figures[row];
       if (seen || f.row < 0) continue;
       this.rows.push(f.row);
@@ -293,7 +312,7 @@ export class NpcSystem {
       const jogs = w.pace > 1.95 && (w.jogs || w.act === 'play' || w.pace > 2.2);
       const clip = jogs ? clips.jog : clips.walk;
       // As far as they have come, so that no foot slides
-      f.step += Math.max(0, come) / (clip.pace * clip.seconds * leg);
+      f.step += (w.row < this.count ? Math.max(0, come) : come) / (clip.pace * clip.seconds * leg);
       const going = ramp(w.pace, 0.04, 0.55);
       if (going < 1) sample(clips.stand, f.arms / clips.stand.seconds + w.seed * 3, pose);
       if (going > 0) {

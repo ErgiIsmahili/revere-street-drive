@@ -680,7 +680,7 @@ class Car:
         return self
 
     def look(self, name, **how):
-        """A look with pictures: base, normal, orm (as glTF packs them), quality, size, metal, rough, alpha, and how
+        """A look with pictures: base, normal, orm (as glTF packs them), quality, size, metal, rough, color, alpha, and how
         often they repeat."""
         self.textures[name] = how
 
@@ -749,7 +749,7 @@ class Car:
                     q, s, again = h.get('quality', 82), h.get('size', 1024), h.get('repeat')
                     if 'base' in h: r['baseColorTexture'] = picture(h['base'], q, s, again)
                     if 'orm' in h: r['metallicRoughnessTexture'] = picture(h['orm'], q, h.get('orm_size', s // 2), again)
-                    if 'alpha' in h: r['baseColorFactor'] = [1, 1, 1, h['alpha']]
+                    if 'alpha' in h or 'color' in h: r['baseColorFactor'] = [*(round(float(x), 5) for x in linear(h.get('color', '#ffffff'))), h.get('alpha', 1)]
                     m = dict(name=look, pbrMetallicRoughness=r, doubleSided=True)
                     if 'normal' in h: m['normalTexture'] = dict(picture(h['normal'], q, s, again), scale=h.get('bump', 1))
                     if h.get('blend'): m['alphaMode'] = 'BLEND'

@@ -139,6 +139,16 @@ button svg {
   font-weight: 600;
   line-height: 1.1;
 }
+/* With the Armory among them, a narrow phone held upright has just enough room for all */
+@media (max-width: 389px) and (max-aspect-ratio: 1 / 1) {
+  .mode-controls {
+    gap: 2px;
+  }
+  .mode-controls .hud-btn {
+    padding-inline: 2px;
+    font-size: 13.5px;
+  }
+}
 .hud-btn:hover {
   background: none;
 }
@@ -265,6 +275,13 @@ button svg {
 .boost-fill {
   background: var(--accent);
 }
+/* It ran out, and fills up again */
+.boost-track.empty .boost-fill {
+  background: rgba(255, 255, 255, 0.85);
+}
+.boost-track.none {
+  visibility: hidden;
+}
 .drift-pill {
   top: auto;
   right: 2px;
@@ -326,7 +343,18 @@ kbd,
   border-color: var(--accent);
 }
 .boost-pill {
+  background: linear-gradient(to right, rgba(255, 210, 63, 0.32) var(--left, 100%), transparent var(--left, 100%)), var(--clear);
   color: var(--accent);
+}
+.boost-pill.empty,
+.boost-pill.empty.pressed {
+  border-color: rgba(255, 255, 255, 0.6);
+  background: linear-gradient(to right, rgba(255, 255, 255, 0.3) var(--left, 0%), transparent var(--left, 0%)), var(--clear);
+  color: rgba(255, 255, 255, 0.75);
+  text-shadow: var(--edge);
+}
+.boost-pill.none {
+  display: none;
 }
 .brake-btn {
   font-size: 15px;

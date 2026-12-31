@@ -150,7 +150,7 @@ def visit(page: Page, court: dict) -> None:
     picture(page, f"{name}-shot", 100)
     page.evaluate("() => __revereBench.step(6)")
     check(page.evaluate(playing, [court["sport"]]), "the game is still on after ten seconds")
-    page.keyboard.press("x")
+    page.locator(".park-exit").click()
     page.evaluate("() => __revereBench.step(0.4)")
     tap(page, "Forfeit")
     tap(page, "Leave")

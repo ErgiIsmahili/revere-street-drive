@@ -4,7 +4,7 @@ import { GUNS, gunInfo, type GunId, type GunInfo } from '../data/guns';
 import { GUN_FACTS, askGun, gunWords } from './armoryRules';
 import { dollars, h, icon } from './dom';
 import { Fact, ICONS, calm, center } from './garagePage';
-import { pictureOf } from './gunShapes';
+import { pictureOf } from './gunPicture';
 import type { ProfileStore } from './profile';
 import { Purse } from './purse';
 
@@ -51,6 +51,7 @@ export class ArmoryPage {
   private readonly root: HTMLElement;
   private readonly cards: Map<GunId, HTMLButtonElement>;
   private readonly strip: HTMLElement;
+  /** There until the gun itself is, and all there is on devices that only get pictures. */
   private readonly picture = h('div', { class: 'armory-picture', aria: { hidden: 'true' } });
   private readonly hello = h('p', { class: 'garage-hello hidden' });
   private readonly prev: HTMLButtonElement;
@@ -115,10 +116,28 @@ export class ArmoryPage {
   /** Brings a gun up, from the left (-1), from the right (1) or without coming from anywhere. */
   public turnTo(id: GunId, from: number): void {
     if (from) this.hello.classList.add('hidden');
+    this.root.classList.remove('real');
     const big = pictureOf(id);
     if (from && !calm.matches) big.animate([{ transform: `translateX(${from * 45}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
     this.picture.replaceChildren(big);
     center(this.strip, this.cards.get(id)!, from && !calm.matches ? 'smooth' : 'instant');
+  }
+
+  /** The gun itself hangs there now. */
+  public showReal(): void {
+    this.root.classList.add('real');
+  }
+
+  /** How wide the picture has to be so that it is as large as the gun will be. */
+  public setPixels(pixels: number): void {
+    this.picture.style.setProperty('--pixels', `${pixels.toFixed(0)}px`);
+  }
+
+  /** How far a gun's download is, from 0 to 1. Null when there is none. */
+  public loading(gun: GunId, part: number | null): void {
+    const card = this.cards.get(gun);
+    card?.classList.toggle('loading', part !== null);
+    card?.style.setProperty('--loaded', (part ?? 0).toFixed(3));
   }
 
   public slide(pixels: number): void {

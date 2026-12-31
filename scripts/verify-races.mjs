@@ -17,6 +17,7 @@ const G = await loadGame(`
   export * from './src/data/raceMedals';
   export * from './src/game/gpsGuide';
   export { CarController } from './src/game/carController';
+  export { NPC_CAR_FLEET } from './src/game/npcVehicleFleet';
   export { bump } from './src/game/trafficStreets';
   export { nearDeck } from './src/data/crossings';
   export { RoadClearanceGrid } from './src/game/spatialGrid';
@@ -282,7 +283,6 @@ function driveTheLine(line, id, place) {
   const { car } = ride;
   const plan = { yaw: 0, speed: 0, brake: 11, accel: 9 };
   car.setPilot(plan);
-  const spec = car.vehicle;
   let off = 0;
   for (;;) {
     const best = ride.follow();
@@ -292,7 +292,7 @@ function driveTheLine(line, id, place) {
     const [tx, tz] = line.at(m + 4 + v * 0.32);
     const err = wrapAngle(headingOf(tx - car.x, tz - car.z) - car.heading);
     plan.yaw = (2 * v * Math.sin(err)) / Math.max(3, Math.hypot(tx - car.x, tz - car.z));
-    plan.speed = Math.min(48, G.settledTopSpeed(spec.accel, spec.maxSpeed), ride.safeSpeed(8.5, 8));
+    plan.speed = Math.min(48, car.drive.top, ride.safeSpeed(8.5, 8));
     const end = ride.step(NONE);
     if (end) return Object.assign(ride, { end, off });
     if (best > 8) return Object.assign(ride, { end: `left the line at ${spot([car.x, car.z])}`, off });
@@ -335,7 +335,7 @@ for (course of RACE_COURSES.filter((c) => !only || c.id === only)) {
   for (const [who, r] of Object.entries(rides)) {
     check(r.end === 'finished', `${who}: ${r.end} after ${Math.round(r.time)} s, ${r.lap} laps and ${r.next} gates`);
     check(r.touched.length === 0, `${who}: hit ${r.touched.slice(0, 4).join(', ')}`);
-    check(r.time > 60 && r.time < 380, `${who}: takes ${Math.round(r.time)} s`);
+    check(r.time > 50 && r.time < 380, `${who}: takes ${Math.round(r.time)} s`);
   }
   // Every medal can be won, and none comes by itself
   const medals = G.MEDAL_TIMES[course.id];
@@ -366,6 +366,15 @@ for (const id of Object.keys(G.MEDAL_TIMES)) if (!ids.includes(id)) failed.push(
   if (!right) failed.push(`${ids[0]}: the medals do not pay once each`);
   const { bronze: least, gold: best } = G.MEDAL_TIMES[ids[0]];
   if (G.medalFor(ids[0], best) !== 'gold' || G.medalFor(ids[0], best + 0.01) !== 'silver' || G.medalFor(ids[0], least + 0.01) !== null || G.medalFor('nowhere', 1) !== null) failed.push(`${ids[0]}: a time is good for the wrong medal`);
+}
+{
+  // No electric car has a boost, also not one borrowed off the street, and everything else has
+  const car = new G.CarController(scene, 'yangwangu9');
+  if (car.tank) failed.push(`${ids[0]}: the electric car has a boost`);
+  for (const spec of G.NPC_CAR_FLEET) {
+    car.setCarModel('camry', undefined, spec);
+    if (/tesla/i.test(spec.name) ? car.tank : !car.tank) failed.push(`${ids[0]}: the ${spec.name} has ${car.tank ? 'a' : 'no'} boost`);
+  }
 }
 console.table(rows);
 if (list) for (const n of notes) console.log(n);

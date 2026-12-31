@@ -41,8 +41,6 @@ const LAST_POINT = 6;
 const WALKS_ON = 0.8;
 /** Spots further away than this do not matter (m). */
 const AROUND = 60;
-/** Asks whether the player wants out of the game, on devices with a keyboard. */
-const EXIT_KEY = 'KeyX';
 /** A result does not let anybody get into the car this soon: they were still pressing the button to jump (s). */
 const LETS_GO = 1;
 /** A challenger waits this far from the middle of the court, towards its spot and along it (m), with whoever is with them on both sides. The player's own people stand next to those. */
@@ -91,6 +89,7 @@ class Park implements ParkFeature {
   private readonly app: ReturnType<typeof mountParkApp>;
   /** The way out of a game, on screen for as long as it lasts. */
   private readonly exitWord = h('span', {});
+  /** Only a button. A key for it is hit by accident in the middle of a game. */
   private readonly exit = h('button', { class: 'hud-pill park-exit hidden', on: { click: () => this.askToLeave() } }, this.exitWord);
   /** The court whose spot the player has stepped on, until they leave it. */
   private at: ParkCourt | null = null;
@@ -178,10 +177,8 @@ class Park implements ParkFeature {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || isShortcut(e) || isTyping(e) || input.held) return;
       if (e.code === CARD_KEY) this.cards.press();
-      else if (e.code === EXIT_KEY) this.askToLeave();
     });
     hud.add('cards', 40, this.cards.el);
-    if (!ctx.touch) this.exit.append(h('kbd', {}, EXIT_KEY.slice(3)));
     hud.add('side', 30, this.exit);
     hud.add('side', 31, this.watch);
     this.app = mountParkApp(ctx, {
