@@ -169,6 +169,12 @@
 {"at":[-840.7,1889.0],"along":-0.05,"y":3.8,"w":2.6,"h":0.75,"text":"SERVICE","bg":"#e2e4e6","ink":"#4b6288"},
 {"at":[-840.7,1889.0],"along":0.45,"y":3.8,"w":2.6,"h":0.75,"text":"SALES","bg":"#e2e4e6","ink":"#4b6288"},
 {"at":[-782.6,1854.9],"along":0.45,"y":3.9,"w":3.4,"h":1.5,"text":"BEACH","sub":"SUPPLY","even":true,"bg":"#2f3b36","ink":"#a9c4b6"},
-{"at":[-797.9,1933.0],"along":0.72,"y":4.5,"w":7.5,"h":1.2,"text":"ATLANTIC","bg":"#e0e4e8","ink":"#4a6f96"}
+{"at":[-797.9,1933.0],"along":0.72,"y":4.5,"w":7.5,"h":1.2,"text":"ATLANTIC","bg":"#e0e4e8","ink":"#4a6f96"},
+{"at":[-398.2,1016.2],"face":-1.8,"along":0.62,"y":4.98,"w":4.6,"h":0.72,"text":"HALAL FOOD","bg":"#928a80","ink":"#8f3a42"},
+{"at":[-398.2,1016.2],"face":-1.8,"along":0.24,"y":4.98,"w":3.6,"h":0.66,"text":"MARKET","bg":"#928a80","ink":"#33466a"},
+{"at":[-398.2,1016.2],"face":-1.8,"along":-0.1,"y":4.98,"w":3.0,"h":0.6,"text":"SUBWAY","bg":"#928a80","ink":"#d8c98a"},
+{"at":[-398.2,1016.2],"face":-1.8,"along":-0.7,"y":4.98,"w":3.4,"h":0.66,"text":"Nino’s","bg":"#928a80","ink":"#8f3a42"},
+{"at":[-1050.9,-939.4],"face":-0.83,"along":-0.3,"y":3.1,"w":5.4,"h":0.6,"text":"J & M AUTO REPAIR","bg":"#aeaaa4","ink":"#3c3a39"},
+{"at":[-994.0,-275.6],"along":0.42,"y":3.55,"w":5.2,"h":1.25,"text":"COMUNIDADE EVANGÉLICA","sub":"INTERNACIONAL ZONA SUL","even":true,"bg":"#2c3a54","ink":"#dfe3ea"}
 ]
 }
