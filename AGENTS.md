@@ -39,13 +39,17 @@ npm run verify:visual -- --corridor <corridor>   # or --anchor <id>
 ## 5. Scoped Commits
 - Keep commits scoped by corridor or subsystem (e.g., `feat(broadway): ...`, `fix(northgate): ...`, `feat(graphics): ...`) so any visual regression is easy to `git bisect` or revert without losing unrelated Street View fixes.
 
-## 6. Going Online, and Tests on GitHub
-- The game is online at https://revere-street-drive.ergi-ismahili.workers.dev. Cloudflare builds `main` after every push and puts it online within about two minutes (`wrangler.jsonc`, `server/README.md`), whether or not GitHub's tests have passed. So test **before** merging into `main`.
-- **While the repository is public,** GitHub runs its tests on every push. Read their result before merging.
-- **Once it is private,** they no longer start by themselves, because only about 2,000 minutes a month are free and a full run takes 70. They have to be asked for:
-  - Run the `verify:` scripts that fit the change on your own machine first.
-  - Put `[test]` into the message of the last commit on the branch, and merge only when that run has passed. There is room for about 30 a month, so ask once, when the branch is finished.
-  - Only text changed? Then no run is needed.
-  - If the free minutes are used up, say so to the user instead of merging untested.
-- The words for single jobs (`[server]`, `[live]`, `[spots]`, `[visual]`, ...) are at the top of `.github/workflows/checks.yml`.
+## 6. Going Online, and Local-First Tests
+- The game is online at https://revere-street-drive.ergi-ismahili.workers.dev. Cloudflare builds `main` after every push and puts it online within about two minutes (`wrangler.jsonc`, `server/README.md`), whether or not GitHub's tests have passed. So test **locally before** merging into `main`.
+- **Tests are local-first:** `.github/workflows/checks.yml` never auto-runs on push (whether public or private). Run tests on your machine first:
+  - `npm run verify:fast` (`tsc` + core fast gates in ~50 s, or ~20 s with `-- --no-tsc`)
+  - `npm run verify:local -- --changed` (runs `tsc` + `verify:city` + only the `verify:*` suites touched by your diff)
+  - `npm run verify:local` (full Node suite matching GitHub's `code` job; add `-- --build --smoke` to also build and smoke-test locally)
+- **Opt-in GitHub Actions tags** (only use when you actually need GitHub runners—e.g. Safari/WebKit, live Cloudflare checks, or remote screenshots—since a private repo only gets 2,000 free minutes/month):
+  - `[code]` — `tsc`, all Node `verify:*` suites, build & `verify:places` (~12 min, no browser matrix)
+  - `[play]`, `[safari]`, `[aim]`, `[gps]` — `code` + only that specific browser job
+  - `[test]` — full suite (~88 min; save for major finished branches)
+  - `[look]` — quick visual pictures only via `.github/workflows/look.yml` (skips `checks.yml`)
+  - Other single jobs (`[server]`, `[live]`, `[spots]`, `[courts]`, `[film]`, `[visual]`, `[compare]`, `[profile]`) are listed at the top of `.github/workflows/checks.yml`.
+  - If free GitHub minutes are used up, rely on local tests and tell the user rather than pushing untested.
 - Cloudflare's free builds are limited too (3,000 minutes a month): merge finished branches, not every small step.

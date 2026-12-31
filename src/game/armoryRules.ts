@@ -62,10 +62,11 @@ export const GUN_FACTS: readonly { value(gun: GunInfo): number; words(gun: GunIn
   {
     value: (g) => 1 / g.held,
     words: (g) => {
+      if (g.held > 0.9) return `A shot every ${g.held.toFixed(1)} seconds`;
       const shots = Math.round(1 / g.held);
       return `${shots} ${shots === 1 ? 'shot' : 'shots'} a second`;
     },
   },
   { value: (g) => g.full, words: (g) => `Full power up to ${Math.round((g.full * 3.2808) / 5) * 5} feet` },
-  { value: (g) => g.rounds, words: (g) => `${g.rounds} ${g.id === 'shotgun' ? 'shells' : 'rounds'}, ${g.reload.toFixed(1)} s to load` },
+  { value: (g) => g.rounds, words: (g) => `${g.rounds} ${g.pellets > 1 ? 'shells' : 'rounds'}, ${g.reload.toFixed(1)} s to load` },
 ];

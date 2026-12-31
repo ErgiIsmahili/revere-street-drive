@@ -20,6 +20,7 @@ import { CAR_BODIES } from './game/carModels';
 import { mountHandlingToggle } from './game/handlingToggle';
 import { TrafficSystem } from './game/traffic';
 import { NpcSystem, mostPeople } from './game/npcs';
+import { TrashPickups } from './game/trashPickups';
 import { peopleAround } from './game/peopleAround';
 import { createSkyDome } from './game/textures';
 import { DrivingAudio, RADIO_LABELS, RadioStation } from './game/audio';
@@ -31,7 +32,7 @@ import { mountGps } from './game/gps';
 import { sayDistance } from './game/gpsGuide';
 import { bump } from './game/trafficStreets';
 import { type HoopsHudState, PlayerOnFoot } from './game/playerOnFoot';
-import { mountGunplay } from './game/gunplay';
+import { mountGunplay, type Gunplay } from './game/gunplay';
 import { HoopsHud } from './game/hoopsHud';
 import { TennisEngine, type TennisHudState } from './game/tennisEngine';
 import { TennisHud } from './game/tennisHud';
@@ -59,13 +60,14 @@ import {
 } from './game/quality';
 import { assetManager } from './game/assetManager';
 import { paintName } from './game/npcVehicleFleet';
+import { BoostMeter } from './game/boostMeter';
 import { engineOf } from './game/engines';
 import { ShaderWarmUp, setText, skipHiddenObjects } from './game/frameSavers';
 import { Gearbox } from './game/gearbox';
 import { Rush } from './game/rush';
 import { mountRaces, type Races } from './game/races';
-import { readBest, saveChoice } from './game/savedChoice';
-import { breathe, markGameStarted } from './game/startup';
+import { readBest, readChoice, saveChoice } from './game/savedChoice';
+import { breathe, gameStarted, markGameStarted } from './game/startup';
 import { forgetCrashes, isLightMode, keepsCrashing, noteGraphicsCrash, packShapes, phoneModeReady, startPhoneMode } from './game/phoneMode';
 import { loadCoastalHdri } from './game/externalModels';
 import { type Feature, type Focus, type GameContext, MapDots } from './game/context';
@@ -90,6 +92,7 @@ import { mountRoom } from './net/room';
 import { roomServer } from './net/server';
 import { ATMOSPHERES, type AtmospherePreset, daylightOf, madeSky, mistSky, rainLightOf, rainSky, skyAt, skyIn } from './game/atmosphere';
 import { setLampLight } from './game/lampLight';
+import { GUNS_ON } from './game/testPage';
 import { mountTimeControl } from './game/timeControl';
 import { icon } from './game/dom';
 import { SOUND_OFF, SOUND_ON } from './game/hudIcons';
@@ -376,6 +379,16 @@ async function bootstrap(): Promise<void> {
   const weather = new WeatherSystem(scene);
   const npcs = new NpcSystem(scene, mostPeople(isTouchDevice), world.footing);
   npcs.initAround(startStop.x, startStop.z);
+  const pickups = new TrashPickups(scene, traffic.plan, world.footing, npcs.crew, {
+    tips: (near, dx, dz) => audio.say({ tip: near, pan: panOf(dx, dz) }),
+    knocked: (hard, dx, dz) => audio.say({ hit: { what: 'fence', ride: 'car', hard: hard * 0.35, pan: panOf(dx, dz) } }),
+  });
+  /** Where something is, from the left to the right of the picture. */
+  const panOf = (dx: number, dz: number): number => {
+    const { elements } = camera.matrixWorld;
+    return (dx * elements[0] + dz * elements[2]) / (Math.hypot(dx, dz) + 3);
+  };
+  void gameStarted.then(() => pickups.layOut(world.parkedCars));
   const minimap = new MinimapRenderer(
     document.getElementById('minimap-canvas') as HTMLCanvasElement
   );
@@ -416,7 +429,8 @@ async function bootstrap(): Promise<void> {
   const districtEl = document.getElementById('district-name')!;
   const speedEl = document.getElementById('speed-value')!;
   const gearEl = document.getElementById('gear-value')!;
-  const boostBar = document.getElementById('boost-bar')!;
+  const boostMeter = new BoostMeter((words) => showToast(words, 4));
+  const sirenButton = document.getElementById('touch-siren')!;
   const camBadge = document.getElementById('camera-badge')!;
   const driftPill = document.getElementById('drift-pill')!;
   const compassEl = document.getElementById('compass-badge')!;
@@ -824,13 +838,13 @@ async function bootstrap(): Promise<void> {
       desktopHintsEl.innerHTML = onTennis
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Footwork &amp; Aim</span><span><kbd>Space</kbd> Serve / Drive</span><span><kbd>Q</kbd> Slice (<kbd>W</kbd>+<kbd>Q</kbd> Lob, <kbd>S</kbd>+<kbd>Q</kbd> Drop)</span><span><kbd>E</kbd> Dive</span><span><kbd>Shift</kbd> Sprint</span>'
         : onCourt && onDefense
-        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Guard / Box out</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span><span><kbd>X</kbd> Forfeit</span>'
+        ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Slide</span><span><kbd>Shift</kbd> Guard / Box out</span><span><kbd>E</kbd> Block / Rebound</span><span><kbd>Q</kbd> Steal</span>'
         : onCourt
         ? '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Dribble</span><span><kbd>Space</kbd> Shoot / Dunk</span>' + passHint + '<span><kbd>Q</kbd> Cross (<kbd>S</kbd>+<kbd>Q</kbd> Step-Back)</span><span><kbd>E</kbd> Dunk / Jump</span><span><kbd>Shift</kbd> Turbo</span>'
         : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Space</kbd> Jump</span><span><kbd>E</kbd> Car / Board T</span>';
     } else {
       desktopHintsEl.innerHTML =
-        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>N</kbd> GPS</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span><span><kbd>H</kbd> Horn</span>';
+        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span><span><kbd>E</kbd> Walk</span><span><kbd>N</kbd> GPS</span><span><kbd>C</kbd> Camera</span><span><kbd>T</kbd> Time</span><span><kbd>F</kbd> Radio</span>';
     }
   };
 
@@ -1122,15 +1136,12 @@ async function bootstrap(): Promise<void> {
     }
   );
 
-  /** The horn, or the siren of a police car. */
-  const honk = () => {
-    if (car.hasSiren()) {
-      const on = car.toggleSiren();
-      if (on) audio.playSirenChirp();
-      showToast(on ? '🚨 Revere PD Siren & Lightbar ON' : 'Siren OFF', 1.5);
-    } else {
-      audio.playHorn(car.isBicycle() ? 'bicycle' : car.isTwoWheeler() ? 'motorcycle' : 'car');
-    }
+  /** Only police cars have one. */
+  const siren = () => {
+    if (player.active || !car.hasSiren()) return;
+    const on = car.toggleSiren();
+    if (on) audio.playSirenChirp();
+    showToast(on ? '🚨 Revere PD Siren & Lightbar ON' : 'Siren OFF', 1.5);
     npcs.reactToHorn(car.x, car.z);
   };
 
@@ -1143,9 +1154,7 @@ async function bootstrap(): Promise<void> {
       onToggleOnFoot: toggleOnFoot,
       onCycleCamera: cycleCamera,
       onCycleTime: () => timeControl.next(),
-      onHorn: () => {
-        if (!player.active) honk();
-      },
+      onSiren: siren,
       onToggleAudio: () => {
         const on = audio.toggle();
         showSound(on);
@@ -1158,17 +1167,6 @@ async function bootstrap(): Promise<void> {
           cameraRig.snapTo(snapped.x, snapped.z, snapped.heading);
           showToast(`Reset onto ${snapped.roadName}`, 1.8);
         }
-      },
-      onTouchHorn: () => {
-        if (player.active) {
-          toggleOnFoot();
-          return;
-        }
-        if (!audio.isEnabled()) {
-          audio.toggle();
-          showSound(true);
-        }
-        honk();
       },
       onTouchReset: () => {
         if (player.active) {
@@ -1214,6 +1212,8 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   let elapsed = 0;
 
+  /** Null where guns are off. */
+  let gunplay: Gunplay | null = null;
   const focus: Focus = { x: startStop.x, y: car.y, z: startStop.z, heading: startStop.heading, on: 'car' };
   const phone = new Phone();
   const hud = new Hud();
@@ -1263,6 +1263,14 @@ async function bootstrap(): Promise<void> {
     onJump: (hear) => jumpEars.push(hear),
     racing: () => gameMode === 'run' || races?.on === true,
     prepare: (root) => shaders.prepare(root),
+    tools: {
+      sky: ownSky,
+      startGuns: () => {
+        if (gunplay) return;
+        ctx.guns = gunplay = mountGunplay(ctx);
+        features.push(gunplay);
+      },
+    },
   } as Omit<GameContext, 'room' | 'others'> as { -readonly [K in keyof GameContext]: GameContext[K] };
   ctx.room = mountRoom(ctx);
   ctx.others = mountOtherPlayers(ctx);
@@ -1278,10 +1286,8 @@ async function bootstrap(): Promise<void> {
   mountWeatherApp(ctx, ownSky);
   const intro = mountIntro(ctx, { rig: cameraRig, shaders, sharpen: (on) => (sharp = on) });
   features.push(intro);
-  // Not for players yet: only with ?aim in the address
-  const gunplay = new URLSearchParams(window.location.search).has('aim') ? mountGunplay(ctx) : null;
-  if (gunplay) features.push(gunplay);
-  ctx.guns = gunplay;
+  // Not for everybody yet: only where the test commands have turned them on
+  if (readChoice(GUNS_ON)) ctx.tools.startGuns();
 
   setProgress(100, 'Ready to drive Revere!');
   const showGame = async () => {
@@ -1783,7 +1789,9 @@ async function bootstrap(): Promise<void> {
     if (player.active) {
       traffic.update(dt, ctx.clock(), car, { x: focusX, y: rideState ? rideState.y : player.y, z: focusZ, on: rideState || aboard ? 'other' : 'foot' }, ctx.others.cars);
     }
-    npcs.update(dt, view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), camera.position);
+    view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    pickups.update(dt, ctx.clock(), traffic.cars, car, ctx.others.cars, camera.position, view);
+    npcs.update(dt, view, camera.position);
     const livingAudio = livingWorld.update(dt, elapsed, focusX, focusZ);
     const focusY = rideState ? rideState.y : player.active ? player.y : car.y;
     weather.update(dt, focusX, focusY, focusZ, lastViewH * lastViewDpr);
@@ -1955,14 +1963,14 @@ async function bootstrap(): Promise<void> {
       const trainMph = Math.round(rideState.speedMps * 2.237);
       setText(speedEl, String(trainMph));
       setText(gearEl, 'BL');
-      boostBar.style.width = `${Math.min(100, Math.round((trainMph / 45) * 100))}%`;
+      boostMeter.fill(Math.min(1, trainMph / 45));
       driftPill.classList.add('hidden');
       setText(camBadge, rideState.camView === 'cab' ? 'CAB' : rideState.camView === 'window' ? 'WINDOW' : 'RAIL');
     } else if (aboard) {
       const mph = Math.round(Math.abs(aboard.speed) * 2.237);
       setText(speedEl, String(mph));
       setText(gearEl, aboard.speed < -0.6 ? 'R' : mph < 2 ? 'N' : 'D');
-      boostBar.style.width = '0%';
+      boostMeter.fill(0);
       driftPill.classList.toggle('hidden', !aboard.drifting);
       setText(camBadge, CAMERA_META[cameraRig.mode].badge);
       const engine = engineOf(aboard.car, aboard.street);
@@ -1972,18 +1980,19 @@ async function bootstrap(): Promise<void> {
       const walkMph = Math.round(Math.abs(player.speed) * 2.237);
       setText(speedEl, String(walkMph));
       setText(gearEl, player.activeCourt ? '🏀' : '🚶');
-      boostBar.style.width = player.activeCourt ? '100%' : '0%';
+      boostMeter.fill(player.activeCourt ? 1 : 0);
       driftPill.classList.add('hidden');
       setText(camBadge, player.activeCourt ? 'COURT' : 'WALK');
     } else {
       const mph = car.getSpeedMph();
       setText(speedEl, String(mph));
-      const engine = engineOf(car.getModelId(), car.streetModel?.id);
+      const engine = engineOf(car.getModelId(), car.streetModel?.id, car.drive.top * 2.23694);
       const revs = engine ? gearbox.update(dt, engine, car.speed, car.throttle, car.isDrifting) : gearbox.now;
       setText(gearEl, !engine ? '🚲' : revs.gear < 0 ? 'R' : mph < 2 ? 'N' : String(Math.max(1, revs.gear)));
-      boostBar.style.width = `${Math.round(car.boostEnergy * 100)}%`;
+      boostMeter.show(car.boost, car.tank, inputs.boost);
+      if (sirenButton.classList.contains('hidden') === car.hasSiren()) sirenButton.classList.toggle('hidden');
       driftPill.classList.toggle('hidden', !car.isDrifting);
-      audio.drive(engine, revs, { mph, drifting: car.isDrifting, nitro: car.isBoosting });
+      audio.drive(engine, revs, { mph, drifting: car.isDrifting, scrubs: car.scrubs, nitro: car.isBoosting });
     }
     setText(compassEl, compassCardinal(focusHeading));
 

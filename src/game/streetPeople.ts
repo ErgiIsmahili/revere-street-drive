@@ -131,7 +131,7 @@ const REACH = { many: 135, few: 90 };
 const EDGE = { from: -30, to: 18, gone: 38 };
 /** Not much more than this many in one crossing at a time. */
 const CHECKS = 2;
-const CURB = 0.7;
+const CURB = 0.9;
 const SQUARE = 4;
 const squareOf = (x: number, z: number): number => (Math.floor(x / SQUARE) + 2048) * 8192 + Math.floor(z / SQUARE) + 2048;
 

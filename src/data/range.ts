@@ -1,5 +1,5 @@
 /**
- * The place to try out the pistol: the open ground north of the steel frame at Suffolk Downs. Places are in meters from where the
+ * The place to try out guns: the open ground north of the steel frame at Suffolk Downs. Places are in meters from where the
  * player stands, `ahead` toward the frame and `right` across. No three.js, so that scripts/verify-aim.mjs can use it.
  */
 export const RANGE = { x: 4, z: 2344, heading: 2.88 };
@@ -13,6 +13,10 @@ export interface TargetSpot {
   right: number;
   /** Slides to and fro: how far to each side (m), and how long there and back takes (s). */
   slides?: { by: number; every: number };
+  /** Larger than the others by so much, to be seen from far away. */
+  large?: number;
+  /** How high its middle is (m), for a plate that has to be seen over a fence. */
+  high?: number;
 }
 
 /** The near ones come first. Three of them move. */
@@ -27,6 +31,13 @@ export const TARGETS: readonly TargetSpot[] = [
   { kind: 'plate', ahead: 30, right: -2.4 },
   { kind: 'board', ahead: 34, right: 9 },
   { kind: 'board', ahead: 39, right: -4.5, slides: { by: 4.2, every: 7.5 } },
+];
+
+/** For whoever has a scope: far out to the right, over the open ground. They are not part of a round, and get up again by themselves. */
+export const FAR_TARGETS: readonly TargetSpot[] = [
+  { kind: 'plate', ahead: 24.7, right: 76.1, large: 3.2, high: 5 },
+  { kind: 'plate', ahead: 29, right: 116.4, large: 4.2, high: 5.8 },
+  { kind: 'plate', ahead: 29.5, right: 167.4, large: 5.2, high: 6.6 },
 ];
 
 /** Shipping containers behind it all, and concrete barriers to stand behind. `turn` is from across to ahead. */

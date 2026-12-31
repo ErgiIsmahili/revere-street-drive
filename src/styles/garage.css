@@ -308,6 +308,15 @@ body.in-garage .toast-banner {
 .fact.better i {
   background: var(--accent);
 }
+/* What the next step of tuning would add */
+.fact-bar u {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: rgba(142, 230, 173, 0.75);
+  transform-origin: left;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
 /* What the player drives now */
 .fact-bar b {
   position: absolute;
@@ -427,6 +436,19 @@ body.in-garage .toast-banner {
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   touch-action: manipulation;
+}
+.garage-go.tune {
+  flex: 0 0 auto;
+  padding: 0 16px;
+  white-space: nowrap;
+  border: 2px solid #8ee6ad;
+  background: none;
+  color: #8ee6ad;
+}
+.garage-go.tune:disabled {
+  border-color: rgba(142, 230, 173, 0.4);
+  background: linear-gradient(90deg, rgba(142, 230, 173, 0.3) calc(var(--saved) * 100%), transparent 0);
+  color: var(--ink);
 }
 .garage-go:active:not(:disabled) {
   transform: scale(0.98);

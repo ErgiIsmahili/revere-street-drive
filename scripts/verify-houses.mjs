@@ -37,11 +37,17 @@ const piece = (v) => row(v, 2, across, across) && v[0] < v[1];
 const windows = (v) => typeof v === 'string' && /^([123abdsvroghB]@-?\d*\.?\d+( |$))*$/.test(v) && v.split(' ').every((t) => !t || across(Number(t.slice(2))));
 /** What a porch or a room stands on. */
 const under = (v) => typeof v === 'string' && /^(posts|base|wall|(lattice|brick|block|concrete|stone)( #[0-9a-f]{6})?)$/.test(v);
+/** Words in any order that say how something looks: what it is made of, its color, and a size in meters. */
+const words = (kinds, most) => (v) => typeof v === 'string' && v.split(' ').every((w) => new RegExp(`^(${kinds})$`).test(w) || color(w) || (/^[0-9.]+$/.test(w) && num(Number(w), 0.1, most)));
+const post = words('square|round|brick|stone|concrete|wood', 1);
 const HOMES = {
   clip: (v) => num(v, 0.1, 0.7) || row(v, 2, m(0.1, 0.7), (w) => typeof w === 'string' && w.split(' ').every(of1('roof', 'deck', 'gables', 'dormers', 'fore', 'bay'))),
   overhang: (v) => row(v, 1, m(0.1, 1.5), across, across) && v.length !== 2 && (v.length < 3 || v[1] < v[2]),
   hood: (v) => ['none', 'gable', 'flat', 'lean'].includes(v) || row(v, 1, of1('gable', 'flat', 'lean'), m(1.2, 6), m(0.4, 2), color),
-  roofDormers: (v) => list(v, 1, 6) && v.every((e) => row(e, 2, across, m(0.8, 9), of1('gable', 'hip', 'shed', 'flat'), (w) => /^[123abdsvo]{0,6}$/.test(w), color)),
+  roofDormers: (v) => list(v, 1, 6) && v.every((e) => row(e, 2, across, m(0.8, 14), of1('gable', 'hip', 'shed', 'flat'), (w) => /^[123abdsvorh]{0,6}$/.test(w), color, m(0, 3), m(0.7, 3.4))),
+  columns: (v) => list(v, 1, 4) && v.every((e) => row(e, 3, across, across, m(0.4, 4), (k) => k === 'flat' || num(k, 0.15, 1.5), (n) => num(n, 2, 12) || (list(n, 1, 12) && n.every(across)), post, words('brick|stone|concrete|wood', 2.6), words('siding|brick|stone|stucco|[vsohr1]', 0)) && e[0] < e[1]),
+  roofStrip: (v) => row(v, 2, across, across, of1(0, 1, 2, 3), m(0.2, 3), post) && v[0] < v[1],
+  foyerPane: (v) => /^[12bsohr]?(\/(l|r|lr)?)?$/.test(v),
   bay: (v) => row(v, 2, across, m(1, 5), m(0, 3)) && !(v[2] >= v[1]),
   bay2: (v) => HOMES.bay(v),
   deckSolid: of1(true, 'all', 'ground'),
@@ -62,7 +68,7 @@ const HOMES = {
   timber: (v) => row(v, 2, (w) => typeof w === 'string' && w.split(' ').every((s) => /^(all|attic|[0-4])$/.test(s)), color),
   sidePorch: (v) => row(v, 4, of1('left', 'right'), m(-3, 20), m(0.8, 24), of1(0, 1, 2, 3), m(0.9, 6), of1('front', 'back', 'out', 'none'), of1(0, 1, 2)) && v[1] < v[2],
   shuttersOn: (v) => typeof v === 'string' && v.split(' ').every((s) => /^(all|door|low|side|bay|bays|bow|attic|dormers|-?[0-5]|(-1|[0-5]|bow)@-?[0-9.]+)$/.test(s)),
-  arches: of1('door', 'porch', 'door porch', 'round', 'round porch'),
+  arches: (v) => typeof v === 'string' && v.split(' ').every(of1('door', 'porch', 'round', 'dormers')),
   fence: of1('vinyl', 'chain', 'iron', 'picket', 'board', 'rail', 'hedge', 'brick', 'stone', 'none'),
   fore: (v) => row(v, 4, across, across, m(0.2, 5), (k) => k === 'flat' || k === 'lean' || num(k, 0.15, 2), of1(0, 1)) && v[0] < v[1],
   panels: (v) => list(v, 1, 20) && v.every((e) => row(e, 4, across, across, of1('siding', 'brick', 'stone', 'stucco'), color, m(-1, 5), (h) => h === 'gable' || num(h, -1, 5)) && e[0] < e[1]),
@@ -79,7 +85,7 @@ const HOMES = {
   corner: (v) => row(v, 2, of1('left', 'right'), m(0.5, 4), (w) => w === 'door' || /^[123abdsvg]{0,5}$/.test(w)),
   frontGarage: (v) => row(v, 1, across, m(1, 4), (w) => /^(#[0-9a-f]{6}|(brick|stone|concrete)( #[0-9a-f]{6})?)$/.test(w), paint),
   shift: m(-8, 8),
-  sideDoor: (v) => row(v, 1, of1('left', 'right'), m(0, 20), of1(-1, 0, 1, 2, 3)),
+  sideDoor: (v) => row(v, 1, of1('left', 'right'), m(-6, 20), of1(-1, 0, 1, 2, 3)) && !(v[1] < 0 && v[2]),
   tower: (v) => row(v, 4, across, of1('round', 'square', 'eight'), m(1.4, 7), m(1, 5), m(0, 3), m(0.4, 7)) && !(v[4] >= v[3]),
   yardWall: (v) => row(v, 2, masonry(/^(#[0-9a-f]{6}|(brick|stone|concrete|block)( #[0-9a-f]{6})?)$/), m(0.3, 1.8), m(0, 1.7), of1(0, 1)) && !(v[2] > v[1]),
   sideFence: (v) => row(v, 1, of1('left', 'right'), m(0.8, 2.4), paint),
@@ -95,7 +101,7 @@ const HOMES = {
   chimney: (v) => v === 'none' || HOMES.chimney2(v),
   chimney2: (v) => row(v, 2, across, m(0, 24), color, m(0.4, 4)),
   foyerSill: m(0, 2.2),
-  sideRooms: (v) => list(v, 1, 4) && v.every((e) => row(e, 3, of1('left', 'right'), m(0, 40), m(0.7, 44), m(0.95, 6), of1('flat', 'lean', 'gable', 'front'), of1('front', 'side', 'none'), (w) => w === 'glass' || /^[123abdsv]{0,5}(\/[123abdsv]{0,3})?$/.test(w), of1(-1, 0, 1, 2), under) && e[2] - e[1] >= 0.7),
+  sideRooms: (v) => list(v, 1, 4) && v.every((e) => row(e, 3, of1('left', 'right'), m(0, 40), m(0.7, 44), m(0.95, 6), of1('flat', 'lean', 'gable', 'front'), of1('front', 'side', 'none'), (w) => w === 'glass' || /^[123abdsv]{0,5}(\/[123abdsv]{0,3})?$/.test(w), of1(-1, 0, 1, 2), under, of1(1, 2, 3)) && e[2] - e[1] >= 0.7),
   roomColor: color,
   shrubs: (v) => v === 'none' || (list(v, 1, 8) && v.every((e) => row(e, 3, of1('round', 'tall', 'hedge', 'bush'), across, across, m(0.3, 6), m(1, 20), color) && e[1] <= e[2])),
   porchGables: (v) => HOMES.gables(v) && v.every((e) => typeof e[3] !== 'string' && !e[4]),

@@ -14,7 +14,7 @@ stay, bench, train, kellys, play, dog, stroller). What each picture costs goes i
 
 "crash: name car soft|corner|rear|scrape|sparks|traffic [drive] [day|golden|night] [low|high]" runs a car of the Garage into a wall, or along it,
 stands it on the boulevard with the damage toward the light, and takes a picture from close by, or with "drive" the way the driver
-sees it. "traffic" is the car in front that was hit: "crash: porsche-corner porsche911 corner". Not from a commit message, it goes without the colon.
+sees it. "brakes" is the car hard on its brakes on the boulevard, from the side, and "gas" the same one taking off. "traffic" is the car in front that was hit: "crash: porsche-corner porsche911 corner". Not from a commit message, it goes without the colon.
 """
 
 from __future__ import annotations
@@ -72,6 +72,7 @@ CRASH = """async ([id, kind, drive]) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   bench.setDrawing(false);
   clearInterval(window.holding);
+  delete car.update;
   if (!audio.isEnabled()) document.getElementById('btn-audio').click();
   for (let i = 0; i < 50 && !audio.city?.tell; i++) await wait(100);
   if (!window.ear) audio.cityGain.connect((window.ear = audio.ctx.createAnalyser()));
@@ -81,6 +82,26 @@ CRASH = """async ([id, kind, drive]) => {
   const [sx, sz] = [168, 420];
   bench.teleportTo(sx, sz, 0);
   bench.step(2, 1 / 30); // the last crash is long over, and the traffic of this place is here
+  if (kind === 'brakes' || kind === 'gas') {
+    const [way, speed, seconds] = kind === 'brakes' ? [0.39, 34, 0.7] : [0.39, 1, 0.6];
+    const [hx, hz] = [Math.sin(way), -Math.cos(way)];
+    car.teleport(652 - hx * 20, 142 - hz * 20, way);
+    [car.vx, car.vz] = [hx * speed, hz * speed];
+    const keys = bench.game().input.drive;
+    keys[kind === 'brakes' ? 'backward' : 'forward'] = true;
+    bench.step(seconds, 1 / 60);
+    const said = `${(car.speed * 2.237).toFixed(0)} mph, nose ${(car.bodyPivot.rotation.x * 57.3).toFixed(1)} degrees, tires ${car.scrubs.toFixed(2)}`;
+    car.update = () => {}; // it stays like that for the picture
+    keys.backward = keys.forward = false;
+    bench.setDrawing(true);
+    // From the side that the light comes from
+    let sun = 0;
+    scene.traverse((o) => { if (o.isDirectionalLight && o.intensity > 0) sun = Math.atan2(o.position.x - o.target.position.x, -(o.position.z - o.target.position.z)); });
+    const side = Math.sin(sun - way) > 0 ? 1 : -1;
+    const eye = [car.x - hz * 5.4 * side - hx * 1.6, car.z + hx * 5.4 * side - hz * 1.6];
+    const yaw = Math.atan2(car.x - hx * 0.4 - eye[0], eye[1] - (car.z - hz * 0.4));
+    return { said, pose: drive ? null : { x: eye[0], y: 1.05, z: eye[1], yaw, pitch: -0.06, fov: 52, keepCar: true } };
+  }
   let wall = null;
   const metal = (x, z) => {
     const r = world.collider.resolveCircle(x, z, 1.45);
@@ -96,7 +117,7 @@ CRASH = """async ([id, kind, drive]) => {
     }
   }
   if (kind === 'traffic') {
-    const c = [...traffic.cars].filter((c) => !c.bus && c.shown > 0.9).sort((a, b) => Math.hypot(a.x - sx, a.z - sz) - Math.hypot(b.x - sx, b.z - sz))[0];
+    const c = [...traffic.cars].filter((c) => !c.big && c.shown > 0.9).sort((a, b) => Math.hypot(a.x - sx, a.z - sz) - Math.hypot(b.x - sx, b.z - sz))[0];
     car.teleport(c.x - c.fx * 4.4 - c.fz * 0.5, c.z - c.fz * 4.4 + c.fx * 0.5, c.heading);
     [car.vx, car.vz] = [c.fx * (c.currentSpeed + 14), c.fz * (c.currentSpeed + 14)];
     bench.step(0.12, 1 / 60);
@@ -188,7 +209,7 @@ def main() -> None:
         page.wait_for_timeout(5_000)
         shown = "medium"
         for job in todo:
-            run_into = job[0] == "crash" and len(job) > 3 and job[3] in ("soft", "corner", "rear", "scrape", "sparks", "traffic")
+            run_into = job[0] == "crash" and len(job) > 3 and job[3] in ("soft", "corner", "rear", "scrape", "sparks", "traffic", "brakes", "gas")
             if run_into:
                 _, name, car, kind, *rest = job
             else:

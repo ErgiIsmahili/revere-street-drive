@@ -3,18 +3,9 @@ import { BANK_RATE, ENGINE_BANKS, type BankName } from '../data/engineLoops';
 import { EngineMix, type Tape, type Word } from './engineVoice';
 import type { Engine, Motor } from './engines';
 import type { Revs } from './gearbox';
+import { samplesOf } from './soundFile';
 
 const FILES = import.meta.glob<string>('../assets/engines/*.wav', { query: '?url', import: 'default', eager: true });
-
-/** The samples of a plain 16 bit sound file with one channel. */
-function samples(file: ArrayBuffer): Float32Array {
-  const view = new DataView(file);
-  let at = 12;
-  while (view.getUint32(at) !== 0x64617461) at += 8 + view.getUint32(at + 4, true); // "data"
-  const wave = new Float32Array(view.getUint32(at + 4, true) / 2);
-  for (let i = 0; i < wave.length; i++) wave[i] = view.getInt16(at + 8 + i * 2, true) / 32768;
-  return wave;
-}
 
 /** The engine of the vehicle the player is in. */
 export class EngineSound {
@@ -66,7 +57,7 @@ export class EngineSound {
     let tape = this.tapes.get(name);
     if (!tape) {
       tape = fetch(FILES[`../assets/engines/${name}.wav`])
-        .then(async (response) => (response.ok ? { bank: ENGINE_BANKS[name], rate: BANK_RATE, wave: samples(await response.arrayBuffer()) } : null))
+        .then(async (response) => (response.ok ? { bank: ENGINE_BANKS[name], rate: BANK_RATE, wave: samplesOf(await response.arrayBuffer()) } : null))
         .catch(() => null)
         .then((got) => {
           if (!got) this.tapes.delete(name); // the next time somebody gets in, it tries again

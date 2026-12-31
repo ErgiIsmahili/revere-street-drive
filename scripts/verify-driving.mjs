@@ -18,7 +18,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'revere-driving-'));
 const out = join(tmp, 'driving.mjs');
 buildSync({
   stdin: {
-    contents: `export * from './src/game/easyDriving'; export { joinStreets } from './src/game/streetNetwork'; export { REVERE_CITY } from './src/data/revereCity';`,
+    contents: `export * from './src/game/easyDriving'; export { driveOf, timeTo } from './src/game/drive'; export { joinStreets } from './src/game/streetNetwork'; export { REVERE_CITY } from './src/data/revereCity';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -28,16 +28,16 @@ buildSync({
   outfile: out,
   logLevel: 'error',
 });
-const { RoadGuide, REVERE_CITY, joinStreets, createEasyState, stepEasyDriving } = await import(pathToFileURL(out).href);
+const { RoadGuide, REVERE_CITY, joinStreets, createEasyState, stepEasyDriving, driveOf } = await import(pathToFileURL(out).href);
 rmSync(tmp, { recursive: true, force: true });
 
 const DT = 1 / 60;
 const MPH = 2.23694;
 const CARS = {
-  porsche: { accel: 34, maxSpeed: 91.6, grip: 9.8, isBicycle: false },
-  mclaren: { accel: 36, maxSpeed: 97.0, grip: 10.0, isBicycle: false }, // the fastest
-  ferrari: { accel: 33, maxSpeed: 88.5, grip: 9.6, isBicycle: false }, // the car everybody starts in
-  camry: { accel: 21, maxSpeed: 60.4, grip: 8.8, isBicycle: false },
+  porsche: { drive: driveOf('porsche911'), isBicycle: false },
+  mclaren: { drive: driveOf('mclarenp1', 3), isBicycle: false }, // the fastest, as fast as it gets
+  ferrari: { drive: driveOf('ferrari458'), isBicycle: false },
+  camry: { drive: driveOf('camry'), isBicycle: false }, // the car everybody starts in
 };
 const keys = (o = {}) => ({ forward: false, backward: false, left: false, right: false, handbrake: false, ...o });
 const start = (x, z, heading, mph) => {
@@ -116,6 +116,24 @@ for (const r of roads) {
   else worst.push([r.n, Math.round(s.x), Math.round(s.z), Math.round(mph(s)), +t.toFixed(1)]);
 }
 report['streets driven hands-off'] = total;
+// And the same as fast as anything goes, wherever there is room for it
+let heldTuned = 0;
+let topTuned = 0;
+for (const r of roads) {
+  const [a, b] = r.p;
+  const s = start(a[0] + (b[0] - a[0]) * 0.3, a[1] + (b[1] - a[1]) * 0.3, Math.atan2(b[0] - a[0], -(b[1] - a[1])), 30);
+  guide.release();
+  let off = false;
+  for (let t = 0; t < 40; t += DT) {
+    step(s, keys({ forward: true }), CARS.mclaren, guide, t > 8);
+    if (guide.roadIdx < 0 || guide.pathEndsWithin(6)) break;
+    topTuned = Math.max(topTuned, mph(s));
+    if (guide.edgeDistance(s.x, s.z) > 0.4) { off = true; break; }
+  }
+  if (!off) heldTuned++;
+}
+report['tuned McLaren: stayed on the road %'] = +((heldTuned / roads.length) * 100).toFixed(1);
+report['tuned McLaren: fastest anywhere, mph'] = Math.round(topTuned);
 report['stayed on the road %'] = +((held / total) * 100).toFixed(1);
 report['time near or past the edge %'] = +((offSeconds / seconds) * 100).toFixed(2);
 report['median mph'] = Math.round(median(speeds));
@@ -218,6 +236,8 @@ console.table(report);
 
 const limits = [
   ['stayed on the road %', (v) => v >= 98.5, 'at least 98.5'],
+  ['tuned McLaren: stayed on the road %', (v) => v >= 97, 'at least 97'],
+  ['tuned McLaren: fastest anywhere, mph', (v) => v >= 240, 'at least 240 (there has to be room for what is sold)'],
   ['time near or past the edge %', (v) => v <= 0.4, 'at most 0.4'],
   ['median mph', (v) => v >= 60, 'at least 60 (easy must not mean slow)'],
   ['99th pct cornering g', (v) => v <= 1.9, 'at most 1.9'],
