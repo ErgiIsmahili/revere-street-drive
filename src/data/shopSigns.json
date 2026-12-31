@@ -156,6 +156,7 @@
 {"at":[-626.8,-153.6],"along":-0.4,"y":2.75,"w":4.2,"h":0.6,"text":"REVERE TANNING","bg":"#934747","ink":"#e2c566"},
 {"at":[-303.7,-163.5],"face":-0.38,"along":-0.3,"y":3.1,"w":6.6,"h":0.75,"text":"NEIGHBORHOOD PACE","bg":"#e6e6e3","ink":"#3d5570"},
 {"at":[-2014.8,-2042.8],"face":0.22,"along":-0.1,"y":3.55,"w":4.6,"h":0.7,"text":"MALDEN FIRE","bg":"#dfe1e0","ink":"#33353a"},
-{"at":[-527.0,959.2],"face":-1.82,"along":0.05,"y":3.9,"w":6.4,"h":0.9,"text":"ALL-COMM TECHNOLOGIES","bg":"#e6e6e3","ink":"#3a4a66"}
+{"at":[-527.0,959.2],"face":-1.82,"along":0.05,"y":3.9,"w":6.4,"h":0.9,"text":"ALL-COMM TECHNOLOGIES","bg":"#e6e6e3","ink":"#3a4a66"},
+{"at":[-742.8,1961.4],"along":0.35,"y":3.95,"w":4.4,"h":0.8,"text":"CORPORATE AUTO SALES","sub":"FULL SERVICE REPAIR CENTER","bg":"#dfe0df","ink":"#6d7076"}
 ]
 }
