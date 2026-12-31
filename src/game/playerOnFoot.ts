@@ -1511,7 +1511,7 @@ export class PlayerOnFoot implements SportEngine {
     if (this.putbackTimer > 0 && isLayup) half *= 1.3;
     // Leaning away is harder, but keeps some of it out of the reach of a defender who does not see it coming
     const read = isFadeaway ? this.rivalBot?.expects('fadeaway') ?? 0.4 : 0.4;
-    if (isFadeaway) half *= 0.85;
+    if (isFadeaway) half *= 0.7;
     const cover = isFadeaway ? this.contestPct * (0.66 + 0.34 * read) : this.contestPct;
     if (cover > 0.12) half *= 1 - cover * 0.86;
     // Shooting right out of a step-back is easier, as long as it comes as a surprise
@@ -1521,9 +1521,10 @@ export class PlayerOnFoot implements SportEngine {
   }
 
   /** Chance that a shot drops that was not quite right. */
-  private luckOf(timing: Timing, isLayup: boolean, deep: boolean): number {
+  private luckOf(timing: Timing, isLayup: boolean, deep: boolean, isFadeaway: boolean): number {
     if (timing === 'green') return 1;
-    return luckFor(deep, isLayup) * (timing === 'miss' ? 0.12 : 1) * (1 - 0.8 * this.contestPct);
+    // Leaning away from the rim, only good timing helps
+    return luckFor(deep, isLayup) * (isFadeaway ? 0.75 : 1) * (timing === 'miss' ? 0.12 : 1) * (1 - 0.8 * this.contestPct);
   }
 
   private releaseShot(isLayup = false, isFadeaway = false): void {
@@ -1578,7 +1579,7 @@ export class PlayerOnFoot implements SportEngine {
       _hand.set(this.x + fwdX * 0.34, this.y + this.jumpY + (isLayup ? 2.18 : 2.08), this.z + fwdZ * 0.34);
     }
     const from: V3 = [half.out(_hand.x, _hand.z), half.side(_hand.x, _hand.z), _hand.y - hoop.rimPos.y];
-    const drops = Math.random() < this.luckOf(timing, isLayup, deep);
+    const drops = Math.random() < this.luckOf(timing, isLayup, deep, isFadeaway);
     const thrown = aimShot({ from, out, side, timing, late: err > 0, layup: isLayup, fadeaway: isFadeaway }, drops, Math.random);
     const kind = isLayup ? 'layup' : isFadeaway ? 'fadeaway' : 'jumper';
     this.letGoOfShot();

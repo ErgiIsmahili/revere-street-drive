@@ -9,7 +9,7 @@ import { isShortcut } from './inputManager';
 import type { PhoneApp } from './phone';
 import { isLightMode } from './phoneMode';
 import { readChoice, saveChoice } from './savedChoice';
-import { firstWish, newlyAffordable, offerFor, oldPick, pay } from './shopRules';
+import { firstWish, newlyAffordable, offerFor, oldPick, pay, payTune, skills, tuneFor } from './shopRules';
 import { Showroom } from './showroom';
 import { onSwipe } from './swipe';
 
@@ -55,6 +55,8 @@ export function mountGarage(
   let shown = vehicleInfo(profile.own)!;
   let paint: number | null = null;
   let step: Step = 'look';
+  /** What they are being asked is whether to tune it. */
+  let tuning = false;
   let room: Showroom | null = null;
   let rest = 0;
   let joy = 0;
@@ -74,13 +76,14 @@ export function mountGarage(
   /** In a vehicle of their own: not on foot, not riding along, and not in a car taken off the street. */
   const seated = (): boolean => ctx.focus().on === 'car' && !car.onLoan();
   const render = (): void => {
-    page.render({ shown, paint, step, seated: seated() });
+    page.render({ shown, paint, step, tuning, seated: seated() });
     if (does === page.go.textContent) return;
     does = page.go.textContent!;
     settled = performance.now() + SETTLE_MS;
   };
-  const to = (next: Step): void => {
+  const to = (next: Step, tune = false): void => {
     step = next;
+    tuning = tune;
     render();
   };
   /** Says why something did not happen, where the player is looking. */
@@ -163,7 +166,7 @@ export function mountGarage(
     // On foot, or in a friend's car
     if (ctx.focus().on !== 'car') ctx.jumpTo(besideThem());
     close();
-    if (car.hasSiren()) ctx.toast(`${ctx.touch ? 'Horn' : 'H'} turns the siren on.`, 3);
+    if (car.hasSiren()) ctx.toast(`${ctx.touch ? 'Siren' : 'H'} turns the siren on.`, 3);
   };
 
   const buy = async (): Promise<void> => {
@@ -184,9 +187,17 @@ export function mountGarage(
     void drive();
   };
 
+  const tuneIt = (): void => {
+    if (!payTune(profile, shown.id)) return to('look');
+    ctx.audio.playCash();
+    room?.greet();
+    to('look');
+    page.say(`Done. It goes up to ${skills(shown, profile.tuneOf(shown.id)).mph} mph now.`);
+  };
+
   const act = (): void => {
     if (performance.now() < settled) return;
-    if (step === 'sure') return void buy();
+    if (step === 'sure') return tuning ? tuneIt() : void buy();
     if (step === 'yours') return enjoy();
     const offer = offerFor(profile.me, shown, paint);
     if (offer.do === 'drive') void drive();
@@ -215,6 +226,11 @@ export function mountGarage(
       to('look');
     },
     notNow: () => to('look'),
+    tune: () => {
+      if (performance.now() < settled || step !== 'look') return;
+      const next = tuneFor(profile.me, shown);
+      if (next && !next.missing) to('sure', true);
+    },
     settings: () => {
       close();
       settings.open();
@@ -300,7 +316,7 @@ export function mountGarage(
     name: 'Garage',
     icon: 'M3 21V9.5L12 4l9 5.5V21M7 21v-8h10v8M7 17h10',
     color: 'linear-gradient(160deg, #f0b155, #c8741c)',
-    order: 40,
+    order: 26,
     instead: open,
   });
   document.getElementById('btn-settings')!.addEventListener('click', open);
@@ -324,6 +340,7 @@ export function mountGarage(
 
   /** Keeps the car on the street in the color it was given, and in step with a save from another device. */
   const follow = (): void => {
+    car.setTunes(profile.me.tunes);
     if (car.onLoan()) return;
     const { car: id, paint: color } = profile.me.vehicle;
     if (id !== car.getModelId()) void car.pickCar(id, color ?? undefined);
@@ -331,14 +348,14 @@ export function mountGarage(
   };
   follow();
   profile.on(({ changed }) => {
-    if (changed.has('vehicle')) follow();
+    if (changed.has('vehicle') || changed.has('tunes')) follow();
     if (changed.has('owned')) {
       const { owned } = profile.me;
       const won = owned.map(vehicleInfo).find((v) => v?.from && !had.has(v.id));
       if (won && !opened) gift = won;
       had = new Set(owned);
     }
-    if (!changed.has('cash') && !changed.has('owned') && !changed.has('paints')) return;
+    if (!changed.has('cash') && !changed.has('owned') && !changed.has('paints') && !changed.has('tunes')) return;
     if (!opened) tell(newlyAffordable(profile.me, seen));
     else if (step === 'look') render();
   });

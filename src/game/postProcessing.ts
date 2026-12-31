@@ -217,6 +217,8 @@ class Ps5DepthAtmospherePass extends Pass {
             }
           }
 
+          // One dot that is no number would turn the whole picture black once it glows
+          if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
           gl_FragColor = vec4(col, base.a);
         }
       `,

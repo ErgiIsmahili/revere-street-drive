@@ -1,8 +1,10 @@
 import { MONEY } from '../data/money';
 import { PAINTS } from '../data/paints';
+import { topAt, tunePrice } from '../data/tuning';
 import { STARTERS, VEHICLES, vehicleInfo, type VehicleInfo } from '../data/vehicles';
 import type { CarModelId } from './carModels';
 import { dollars } from './dom';
+import { driveOf, grips, timeTo } from './drive';
 import type { MoneyReason, Profile, ProfileStore } from './profile';
 
 /** What the Garage sells and says, without the screen, so that scripts/verify-money.mjs can check it. */
@@ -27,6 +29,72 @@ export function fareWords({ fare }: VehicleInfo): string {
 }
 
 export const seatWords = ({ seats }: VehicleInfo): string => (seats === 1 ? '1 seat' : `${seats} seats`);
+
+const seconds = (s: number): string => (Number.isInteger(s) ? String(s) : s.toFixed(1));
+
+/** How something drives after so many steps of tuning: what the Garage says about it, and how much of it there is, for its bars. */
+export interface Skills {
+  mph: number;
+  /** Seconds from 0 to 60 mph. Infinity on a bicycle. */
+  sixty: number;
+  /** How hard it holds in turns. */
+  holds: number;
+  words: { speed: string; takeoff: string; turns: string; boost: string };
+}
+
+export function skills({ id, kind }: VehicleInfo, tune: number): Skills {
+  const drive = driveOf(id, tune);
+  const mph = Math.round(drive.top * 2.23694);
+  const sixty = timeTo(drive, 60);
+  const holds = kind === 'bicycle' ? 1 : grips(drive);
+  const turns = holds >= 1.2 ? 'Glued to the road in turns' : kind === 'bicycle' ? 'Turns on a dime' : holds >= 1 ? 'Sharp in turns' : holds >= 0.9 ? 'Quick in turns' : holds >= 0.75 ? 'Steady in turns' : 'Wide in turns';
+  return {
+    ...{ mph, sixty, holds },
+    words: {
+      speed: `Goes up to ${mph} mph`,
+      takeoff: sixty < 60 ? `0 to 60 in ${sixty.toFixed(1)} seconds` : 'Never sees 60 mph',
+      turns,
+      boost: drive.boost ? `${seconds(drive.boost.lasts)} s of boost, back in ${seconds(drive.boost.refills)} s` : 'No boost, all electric',
+    },
+  };
+}
+
+/** The next step of tuning for a vehicle of theirs, or null when there is none. */
+export function tuneFor(me: Readonly<Profile>, { id }: VehicleInfo): { price: number; missing: number; tune: number } | null {
+  if (!me.owned.includes(id)) return null;
+  const tune = me.tunes[id] ?? 0;
+  const price = tunePrice(id, tune);
+  return price === null ? null : { price, missing: Math.max(0, price - me.cash), tune: tune + 1 };
+}
+
+/** What the Garage says about tuning it, or null for what cannot be tuned at all. No button when it is as fast as it gets. */
+export function tuneWords(me: Readonly<Profile>, car: VehicleInfo): Words | null {
+  const next = tuneFor(me, car);
+  if (!next) return me.owned.includes(car.id) && me.tunes[car.id] ? { button: '', line: 'Fully tuned. Nothing goes faster.', saved: 1 } : null;
+  const { price, missing, tune } = next;
+  const top = car.id === 'bicycle' ? 0 : topAt(car.id, tune);
+  return {
+    button: `Tune for ${dollars(price)}`,
+    line: missing ? `${ridesWords(ridesFor(me, missing))} to tune it up to ${top} mph` : `Tuning gets it up to ${top} mph.`,
+    saved: me.cash >= price ? 1 : me.cash / price,
+  };
+}
+
+/** Asked once before it is tuned. */
+export function askTuneWords(me: Readonly<Profile>, car: VehicleInfo): { question: string; after: string } {
+  const { price, tune } = tuneFor(me, car)!;
+  const { mph, sixty } = skills(car, tune);
+  return { question: `Tune it for ${dollars(price)}?`, after: `${mph} mph, 0 to 60 in ${sixty.toFixed(1)} s. You'll have ${dollars(me.cash - price)} left.` };
+}
+
+/** Pays for the next step. False, with nothing changed, when there is none or not enough money. */
+export function payTune(store: ProfileStore, id: CarModelId): boolean {
+  const car = vehicleInfo(id);
+  const next = car && tuneFor(store.me, car);
+  if (!next || next.missing || !store.spend(next.price, 'tune')) return false;
+  store.tune(id);
+  return true;
+}
 
 /** A usual trip, for telling how many rides something costs (km). */
 export const USUAL_TRIP = 1.7;
@@ -144,6 +212,7 @@ const FOR: Record<MoneyReason, string> = {
   race: 'race',
   car: '',
   paint: 'paint',
+  tune: 'tuning',
   gun: '',
   refund: 'back',
   test: 'test',

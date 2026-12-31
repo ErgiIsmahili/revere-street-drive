@@ -8,6 +8,21 @@
 .phone-page .test-answer.no {
   color: #fca5a5;
 }
+.phone-page .test-title {
+  margin: 0 2px 7px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+.phone-page .test-rows + .test-title {
+  margin-top: 18px;
+}
+.test-row.on b::after {
+  content: 'On now';
+  margin-left: 8px;
+  color: #a7e8b8;
+  font-size: 12px;
+}
 .test-rows {
   overflow: hidden;
   border: 1px solid var(--border);
@@ -42,4 +57,26 @@
 .test-row:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/* Only the picture, for photos and videos. The #app is there for good, and so is what draws in it */
+body.clean-screen #app > *:not(canvas) {
+  visibility: hidden !important;
+}
+body.clean-screen #app > *:not(canvas) * {
+  visibility: hidden !important;
+}
+.test-fps {
+  position: fixed;
+  top: calc(4px + env(safe-area-inset-top));
+  left: calc(6px + env(safe-area-inset-left));
+  z-index: 60;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(8, 12, 16, 0.75);
+  color: #a7e8b8;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
