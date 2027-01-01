@@ -7,6 +7,7 @@ import { createRadialGradientTexture } from './textures';
 import { CarDamage } from './carDamage';
 import { BodyDef, CAR_BODIES, CarModelId, buildCarBody } from './carModels';
 import { type LoadedGLB, assetManager } from './assetManager';
+import { disposeObjectTree } from './gltfLoader';
 import { type Drivetrain, Legs, roadShade, swingStand, turnCranks } from './bicycle';
 import { buildGarageCar, forgetOldGarageCars, garageCarLater, hasGarageFile, isStandardGarageCar, loadGarageCar, readyGarageCar } from './garageCars';
 import { type NpcCarSpec, buildStreetCar, loadStreetCar } from './npcVehicleFleet';
@@ -221,24 +222,6 @@ export function carPaint(id: CarModelId, color?: number): THREE.MeshPhysicalMate
 export function exhausts({ body, pipeX }: CarSpec, length = body.length): { x: number; y: number; z: number; up: number }[] {
   if (body.pipes) return body.pipes.map(([y, z, up]) => ({ x: pipeX, y, z, up }));
   return [-pipeX, pipeX].map((x) => ({ x, y: body.exhaustY - ROAD, z: length / 2, up: 0 }));
-}
-
-function disposeObjectTree(root: THREE.Object3D): void {
-  if (root.userData.shared) return; // other cars in the city use the same shapes
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.isMesh) {
-      mesh.geometry?.dispose();
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) {
-        if (!m) continue;
-        // Plates and badges are drawn for this car alone
-        const { map } = m as THREE.MeshBasicMaterial;
-        if (map instanceof THREE.CanvasTexture) map.dispose();
-        m.dispose();
-      }
-    }
-  });
 }
 
 /** Parts of a model that move by themselves, and are not dented with the body. */

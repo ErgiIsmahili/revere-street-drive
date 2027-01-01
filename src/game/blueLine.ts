@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { cloneTransformableGeometry, sharedGltfLoader } from './gltfLoader';
 import { REVERE_CITY } from '../data/revereCity';
 import { getTerrainHeight } from '../data/elevation';
 import { inRailCut, nearDeck, wireShare } from '../data/crossings';
@@ -152,7 +152,7 @@ const CROSSOVER_SPEED = 7.2;
 const MIN_TRACK_SEP = 3.96; // enforce clean 3.96m center-to-center double-track spacing
 
 const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
-const gltfLoader = new GLTFLoader();
+const gltfLoader = sharedGltfLoader();
 
 interface TrackPolyline {
   pts: [number, number][];
@@ -1411,7 +1411,7 @@ export class BlueLineSystem {
           if (!(obj as THREE.Mesh).isMesh) return;
           const m = obj as THREE.Mesh;
           if (!m.geometry) return;
-          const g = m.geometry.clone();
+          const g = cloneTransformableGeometry(m.geometry);
           g.applyMatrix4(m.matrixWorld);
           g.translate(-center.x, -box.min.y, -center.z);
           g.scale(sx, sy, sz);
@@ -1471,7 +1471,7 @@ export class BlueLineSystem {
             if (!(obj as THREE.Mesh).isMesh) return;
             const m = obj as THREE.Mesh;
             if (!m.geometry) return;
-            const g = m.geometry.clone();
+            const g = cloneTransformableGeometry(m.geometry);
             g.applyMatrix4(m.matrixWorld);
             g.translate(-center.x, -box.min.y, -center.z);
             g.scale(scale, scale, scale);

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { TimeOfDay } from './cityBuilder';
 import { keepAsking, loadModel, loadPicture } from './downloads';
+import { cloneTransformableGeometry, sharedGltfLoader } from './gltfLoader';
 import { gameStarted } from './startup';
 
-const gltfLoader = new GLTFLoader();
+const gltfLoader = sharedGltfLoader();
 const rgbeLoader = new RGBELoader();
 const texLoader = new THREE.TextureLoader();
 
@@ -168,7 +168,7 @@ export function upgradeInstancedGltfProp(
           const mat = Array.isArray(m.material) ? m.material[0] : m.material;
           if (!mat) return;
           // Normalize geometry into centered, grounded, real-world meters
-          const g = m.geometry.clone();
+          const g = cloneTransformableGeometry(m.geometry);
           g.applyMatrix4(m.matrixWorld);
           g.translate(offsetX, offsetY, offsetZ);
           g.scale(normScale, normScale, normScale);
