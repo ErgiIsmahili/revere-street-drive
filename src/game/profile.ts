@@ -9,7 +9,13 @@ import { DEFAULT_LOOK, cleanLook } from './looks';
 import { readChoice, saveChoice } from './savedChoice';
 
 /** Where money comes from and goes to. */
-export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'bot' | 'bet' | 'race' | 'car' | 'paint' | 'tune' | 'gun' | 'refund' | 'test';
+export type MoneyReason = 'tutorial' | 'ride' | 'tip' | 'dispatch' | 'bot' | 'bet' | 'race' | 'car' | 'paint' | 'tune' | 'gun' | 'refund' | 'test';
+
+export interface DispatchRecord {
+  busts: number;
+  earned: number;
+  bestStreak: number;
+}
 
 export interface CourtRecord {
   won: number;
@@ -48,6 +54,7 @@ export interface Profile {
   /** How many of those in kings.ts they have beaten, one after the other. */
   kings: number;
   rides: { count: number; earned: number };
+  dispatch: DispatchRecord;
   hoops: CourtRecord;
   tennis: CourtRecord;
   /** The best medal they have won on each race course. */
@@ -56,7 +63,7 @@ export interface Profile {
 
 /** What may be changed directly. Money, vehicles, their colors and tuning, and guns go through earn(), spend(), unlock(), paint(), tune() and arm(). */
 export type ProfileChange = Partial<
-  Pick<Profile, 'name' | 'look' | 'vehicle' | 'gun' | 'spot' | 'intro' | 'tutorial' | 'kings' | 'rides' | 'hoops' | 'tennis' | 'medals'>
+  Pick<Profile, 'name' | 'look' | 'vehicle' | 'gun' | 'spot' | 'intro' | 'tutorial' | 'kings' | 'rides' | 'dispatch' | 'hoops' | 'tennis' | 'medals'>
 >;
 
 export interface ProfileNews {
@@ -141,6 +148,11 @@ export function readProfile(from: unknown): Profile {
     tutorial,
     kings,
     rides: { count: whole(p.rides?.count), earned: whole(p.rides?.earned) },
+    dispatch: {
+      busts: whole(p.dispatch?.busts),
+      earned: whole(p.dispatch?.earned),
+      bestStreak: whole(p.dispatch?.bestStreak, whole(p.dispatch?.busts)),
+    },
     hoops: record(p.hoops),
     tennis: record(p.tennis),
     medals: medals(p.medals),

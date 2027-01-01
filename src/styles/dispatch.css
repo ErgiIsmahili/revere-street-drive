@@ -1,0 +1,318 @@
+/* Revere PD Dispatch: HUD card (src/game/dispatchCard.ts) and phone app (src/game/dispatchApp.ts) */
+.dispatch-card {
+  --pd-blue: #3b82f6;
+  --pd-red: #ef4444;
+  --pd-green: #4ade80;
+  padding: 12px 14px 10px 12px;
+}
+.dispatch-top {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dispatch-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(155deg, #2563eb, #0f172a);
+  color: #dbeafe;
+}
+.dispatch-card[data-show='pursuit'] .dispatch-badge {
+  animation: pd-flash 0.7s steps(2, end) infinite;
+}
+.dispatch-card.busted .dispatch-badge {
+  background: linear-gradient(155deg, #16a34a, #0b2618);
+  color: #dcfce7;
+}
+.dispatch-card.escaped .dispatch-badge {
+  background: linear-gradient(155deg, #b91c1c, #270e12);
+  color: #fee2e2;
+}
+@keyframes pd-flash {
+  0% {
+    background: #2563eb;
+    color: #eff6ff;
+  }
+  50% {
+    background: #dc2626;
+    color: #fef2f2;
+  }
+}
+.dispatch-words {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+.dispatch-name {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dispatch-where,
+.dispatch-facts {
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dispatch-card[data-show='offer'] .dispatch-where,
+.dispatch-card[data-show='offer'] .dispatch-facts {
+  white-space: normal;
+}
+.dispatch-pay {
+  flex: none;
+  color: #93c5fd;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.dispatch-card.busted .dispatch-pay {
+  color: var(--pd-green);
+}
+.dispatch-card.escaped .dispatch-pay {
+  color: #fca5a5;
+}
+.dispatch-card.danger .dispatch-where {
+  color: #fca5a5;
+}
+.dispatch-card.boxing .dispatch-pay {
+  color: var(--accent, #facc15);
+}
+.dispatch-more {
+  flex: none;
+  display: grid;
+  margin: 0 -4px;
+  color: var(--ink-dim);
+}
+
+.dispatch-meter {
+  height: 4px;
+  margin: 8px 0 0;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.dispatch-meter i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transition: transform 0.09s linear;
+}
+.dispatch-timer i {
+  background: linear-gradient(90deg, var(--pd-blue), var(--pd-red));
+}
+.dispatch-bust i {
+  background: linear-gradient(90deg, #3b82f6, #facc15 65%, #4ade80);
+}
+.dispatch-card.danger .dispatch-bust i {
+  background: var(--pd-red);
+}
+
+.dispatch-answers {
+  display: grid;
+  grid-template-columns: 1fr 1.7fr;
+  gap: 8px;
+  margin: 9px 0 2px;
+}
+.dispatch-answers kbd {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.22);
+  font: inherit;
+  font-size: 12px;
+}
+
+.dispatch-card:not([data-show='offer']) :is(.dispatch-facts, .dispatch-timer, .dispatch-answers),
+.dispatch-card:not([data-show='pursuit']) :is(.dispatch-bust, .dispatch-more) {
+  display: none;
+}
+
+/* Slim pursuit bar on the road */
+.dispatch-card[data-show='pursuit'] {
+  padding: 6px 10px 7px 8px;
+  border-radius: var(--radius-sm, 12px);
+}
+.dispatch-card[data-show='pursuit'] .dispatch-top {
+  gap: 8px;
+  min-height: 40px;
+}
+.dispatch-card[data-show='pursuit'] .dispatch-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.dispatch-card[data-show='pursuit'] .dispatch-bust {
+  margin-top: 5px;
+}
+.dispatch-card.says .dispatch-name,
+.dispatch-card.says .dispatch-pay {
+  display: none;
+}
+.dispatch-card.says .dispatch-where {
+  color: #eff6ff;
+  line-height: 1.25;
+  white-space: normal;
+  text-wrap: balance;
+}
+.dispatch-card[data-show='receipt'] .dispatch-where {
+  white-space: normal;
+}
+
+/* Phone layout compatibility while pursuing */
+@media (max-width: 860px) and (min-height: 521px), (pointer: coarse) and (min-height: 521px) {
+  .on-dispatch .hud-cards {
+    bottom: max(148px, calc(env(safe-area-inset-bottom) + 140px));
+  }
+  .dispatch-card[data-show='pursuit'] .dispatch-more {
+    display: none;
+  }
+}
+
+/* Phone app page */
+.dispatch-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 10px;
+  padding: 16px 14px;
+  border-radius: var(--radius-md, 16px);
+  background: var(--center-line, none), radial-gradient(circle at 42px 50%, rgba(59, 130, 246, 0.3), transparent 50%), linear-gradient(165deg, #1e3a8a, #0f172a);
+}
+.dispatch-hero[data-stage='offline'],
+.dispatch-hero[data-stage='locked'] {
+  background: var(--center-line, none), linear-gradient(165deg, #243349, #131b27);
+}
+.dispatch-hero[data-stage='pursuit'] {
+  background: var(--center-line, none), radial-gradient(circle at 42px 50%, rgba(239, 68, 68, 0.35), transparent 52%), linear-gradient(165deg, #1e3a8a, #27111a);
+}
+.dispatch-shield {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  color: #93c5fd;
+}
+.dispatch-hero[data-stage='offline'] .dispatch-shield,
+.dispatch-hero[data-stage='locked'] .dispatch-shield {
+  color: var(--ink-dim);
+}
+.dispatch-hero[data-stage='looking'] .dispatch-shield {
+  animation: pd-pulse 1.8s ease-in-out infinite;
+}
+.dispatch-hero[data-stage='pursuit'] .dispatch-shield {
+  animation: pd-shield-flash 0.75s steps(2, end) infinite;
+}
+@keyframes pd-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes pd-shield-flash {
+  0% {
+    color: #60a5fa;
+  }
+  50% {
+    color: #f87171;
+  }
+}
+.dispatch-status {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.dispatch-status b {
+  font-size: 17px;
+}
+.dispatch-status span {
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+.dispatch-box {
+  margin-top: 10px;
+}
+.dispatch-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 3px 0;
+}
+.dispatch-line span {
+  color: var(--ink-muted);
+}
+.dispatch-line b {
+  font-weight: 600;
+  text-align: right;
+}
+.dispatch-rank {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+.dispatch-rank-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+.dispatch-rank-pill {
+  font-weight: 700;
+  font-size: 14px;
+}
+.dispatch-rank-bar {
+  height: 5px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+}
+.dispatch-rank-bar i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transition: transform 0.25s ease;
+}
+.dispatch-cruiser {
+  display: grid;
+  gap: 2px;
+}
+.dispatch-totals {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+.dispatch-totals > div {
+  display: grid;
+  gap: 1px;
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  text-align: center;
+}
+.dispatch-totals b {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.dispatch-totals span {
+  color: var(--ink-muted);
+  font-size: 12px;
+}

@@ -207,6 +207,7 @@ const FOR: Record<MoneyReason, string> = {
   tutorial: 'to start',
   ride: 'ride',
   tip: 'tip',
+  dispatch: 'bust',
   bot: 'win',
   bet: 'bet',
   race: 'race',
