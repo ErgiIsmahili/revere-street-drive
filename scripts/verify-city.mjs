@@ -20,7 +20,7 @@ const ROOT = path.resolve(__dirname, '..');
 
 const CITY_PATH = path.join(ROOT, 'src/data/revere-city.json');
 const OVERRIDES_PATH = path.join(ROOT, 'src/data/verified-businesses.json');
-const BRANDS_TS_PATH = path.join(ROOT, 'src/game/brandBuildings.ts');
+const BRANDS_TS_PATH = path.join(ROOT, 'src/data/brandStyles.ts');
 const BASELINE_PATH = path.join(ROOT, 'tests/city-baseline.json');
 
 const GENERIC_ARCHITECTURAL_BRANDS = new Set(['bank', 'church', 'civic', 'convenient', 'school']);
@@ -119,9 +119,9 @@ function loadGitJson(relPath) {
 
 function parseBrandStyleKeys() {
   const ts = fs.readFileSync(BRANDS_TS_PATH, 'utf8');
-  const m = ts.match(/const BRAND_STYLES:\s*Record<string,\s*BrandStyle>\s*=\s*\{([\s\S]*?)\n\};/);
+  const m = ts.match(/(?:export\s+)?const BRAND_STYLES:\s*Record<string,\s*BrandStyle>\s*=\s*\{([\s\S]*?)\n\};/);
   if (!m) {
-    throw new Error('Could not parse BRAND_STYLES from src/game/brandBuildings.ts');
+    throw new Error(`Could not parse BRAND_STYLES from ${path.relative(ROOT, BRANDS_TS_PATH)}`);
   }
   const keys = new Set(GENERIC_ARCHITECTURAL_BRANDS);
   const re = /^\s{2}([a-zA-Z0-9_]+):\s*\{/gm;
