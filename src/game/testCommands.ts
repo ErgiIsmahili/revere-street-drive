@@ -315,7 +315,7 @@ function reset(what: string, game: Game, notNow: Answer | null): Answer {
       return done(profile.me.gun ? 'You have what you have won now.' : 'You have no gun now.');
     case 'records':
       game.keep();
-      profile.change({ rides: fresh.rides, hoops: fresh.hoops, tennis: fresh.tennis, medals: fresh.medals });
+      profile.change({ rides: fresh.rides, dispatch: fresh.dispatch, hoops: fresh.hoops, tennis: fresh.tennis, medals: fresh.medals });
       return done('Your records start from zero.');
     case 'everything':
     case 'all':

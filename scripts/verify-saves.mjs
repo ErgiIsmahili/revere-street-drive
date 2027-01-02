@@ -86,6 +86,7 @@ function unsound(p) {
   if (!['new', 'made', 'done'].includes(p.intro) || !['todo', 'done', 'skipped'].includes(p.tutorial)) return 'intro or tutorial';
   if (!Number.isInteger(p.kings) || p.kings < (p.tutorial === 'done' ? 1 : 0) || p.kings > (p.tutorial === 'todo' ? 0 : G.KINGS.length)) return `${p.kings} beaten`;
   if (![p.rides.count, p.rides.earned].every(wholeUpTo)) return 'rides';
+  if (![p.dispatch.busts, p.dispatch.earned, p.dispatch.bestStreak].every(wholeUpTo) || p.dispatch.bestStreak > p.dispatch.busts) return 'dispatch';
   for (const r of [p.hoops, p.tennis]) if (![r.won, r.lost, r.streak, r.bestStreak, r.friends].every(wholeUpTo)) return 'records';
   if (!Object.entries(p.medals).every(([course, medal]) => /^[a-z-]{1,24}$/.test(course) && ['bronze', 'silver', 'gold'].includes(medal))) return `medals ${JSON.stringify(p.medals)}`;
   if (JSON.stringify(p).length > 4000) return 'much too large';
@@ -109,6 +110,7 @@ const DEE = {
   tutorial: 'done',
   kings: 3,
   rides: { count: 12, earned: 2310 },
+  dispatch: { busts: 4, earned: 1920, bestStreak: 2 },
   hoops: { won: 5, lost: 3, streak: 2, bestStreak: 4, friends: 2 },
   tennis: { won: 1, lost: 0, streak: 1, bestStreak: 1, friends: 0 },
   medals: { 'beach-sprint': 'gold', 'route-one': 'bronze' },

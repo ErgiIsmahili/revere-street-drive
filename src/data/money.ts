@@ -27,4 +27,13 @@ export const MONEY = {
   ridesBeforeBets: 3,
   /** A new color. The vehicle's own color is free. */
   paint: 250,
+  /** Revere PD Dispatch: base payout per callout tier, plus quick-bust and streak bonuses. */
+  dispatch: {
+    base: { speeder: 320, reckless: 480, hitrun: 550, racer: 750 },
+    /** Bonus share for stopping the suspect quickly. */
+    quickBonus: 0.35,
+    /** Added share per consecutive bust on a shift, capped at maxStreakBonus. */
+    streakStep: 0.15,
+    maxStreakBonus: 0.6,
+  },
 } as const;
